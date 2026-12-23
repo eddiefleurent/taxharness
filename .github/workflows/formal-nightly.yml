@@ -1,0 +1,84 @@
+name: Formal Nightly
+
+on:
+  schedule:
+    - cron: "0 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: formal-nightly
+  cancel-in-progress: false
+
+jobs:
+  formal-reference:
+    name: Nightly uncached formal verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      Z3_SOLVER_VERSION: "5.4.1.0"
+      TAXHARNESS_Z3_RETRY_TIMEOUT_MS: "0"
+      TAXHARNESS_FORMAL_NOCACHE: "1"
+      TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES: "1"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Bun and install dependencies
+        uses: ./.github/actions/setup-bun
+
+      - name: Restore IRS form templates
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: assets/forms
+          key: irs-forms-${{ runner.os }}-${{ hashFiles('config/forms-*.manifest.json', 'src/export/acroform-manifest.ts', 'scripts/dev/form-manifest.ts', 'scripts/dev/fetch-forms.sh', 'scripts/dev/fetch-state-urls.sh', 'scripts/dev/forms-*.sha256') }}
+          restore-keys: irs-forms-${{ runner.os }}-
+
+      - name: Fetch IRS form templates
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPAIR_CACHED_FORMS: "1"
+        run: make fetch-forms
+
+      - name: Detect Python version and patch level
+        id: python-version
+        run: echo "version=$(python3 -c 'import re, sys; print(re.sub(r"[^A-Za-z0-9._-]+", "-", sys.version))')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Z3 Python virtualenv
+        id: z3-venv-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: formal/.venv
+          key: z3-venv-${{ runner.os }}-${{ runner.arch }}-py${{ steps.python-version.outputs.version }}-z3-solver-${{ env.Z3_SOLVER_VERSION }}
+
+      - name: Cache pip
+        if: steps.z3-venv-cache.outputs.cache-hit != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-${{ runner.arch }}-py${{ steps.python-version.outputs.version }}-z3-solver-${{ env.Z3_SOLVER_VERSION }}
+
+      - name: Install Z3
+        if: steps.z3-venv-cache.outputs.cache-hit != 'true'
+        run: |
+          python3 -m venv formal/.venv
+          formal/.venv/bin/pip install "z3-solver==${Z3_SOLVER_VERSION}"
+
+      - name: Verify export gates (uncached)
+        run: make verify-export-gates
+
+      - name: Verify state tax and TXF properties (uncached)
+        run: make verify-formal-states-txf
+
+      - name: Verify Z3 and state-graph formal checks (uncached)
+        run: make verify-formal-z3
+
+      - name: Verify full mutation fidelity and coverage manifest
+        if: ${{ !cancelled() }}
+        run: make verify-formal-mutation

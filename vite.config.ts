@@ -1,0 +1,153 @@
+import react from "@vitejs/plugin-react";
+import { defineConfig, type Plugin, type ProxyOptions } from "vite";
+
+const ZOD_TO_JSON_SCHEMA_STUB = [
+  'const u = () => { throw new Error("JSON Schema serialization is unavailable in browser builds."); };',
+  "export const createStandardJSONSchemaMethod = () => u;",
+  "export const createToJSONSchemaMethod = () => u;",
+  "export const extractDefs = u;",
+  "export const finalize = u;",
+  "export const handleUnrepresentable = u;",
+  "export const initializeContext = u;",
+  "export const process = u;",
+  "export const processSchema = u;",
+].join("\n");
+
+const ZOD_JSON_SCHEMA_PROCESSOR_NAMES = [
+  "anyProcessor",
+  "arrayProcessor",
+  "bigintProcessor",
+  "booleanProcessor",
+  "catchProcessor",
+  "customProcessor",
+  "dateProcessor",
+  "defaultProcessor",
+  "enumProcessor",
+  "fileProcessor",
+  "functionProcessor",
+  "intersectionProcessor",
+  "lazyProcessor",
+  "literalProcessor",
+  "mapProcessor",
+  "nanProcessor",
+  "neverProcessor",
+  "nonoptionalProcessor",
+  "nullProcessor",
+  "nullableProcessor",
+  "numberProcessor",
+  "objectProcessor",
+  "optionalProcessor",
+  "pipeProcessor",
+  "prefaultProcessor",
+  "promiseProcessor",
+  "readonlyProcessor",
+  "recordProcessor",
+  "setProcessor",
+  "stringProcessor",
+  "successProcessor",
+  "symbolProcessor",
+  "templateLiteralProcessor",
+  "toJSONSchema",
+  "transformProcessor",
+  "tupleProcessor",
+  "undefinedProcessor",
+  "unionProcessor",
+  "unknownProcessor",
+  "voidProcessor",
+] as const;
+
+const ZOD_JSON_SCHEMA_PROCESSORS_STUB = [
+  'const u = () => { throw new Error("JSON Schema serialization is unavailable in browser builds."); };',
+  "export const aggregateChecks = () => ({});",
+  "export const allProcessors = {};",
+  ...ZOD_JSON_SCHEMA_PROCESSOR_NAMES.map((name) => `export const ${name} = u;`),
+].join("\n");
+
+function stripBrowserZodJsonSchemaPlugin(): Plugin {
+  return {
+    name: "strip-browser-zod-json-schema",
+    apply(config, { command }) {
+      return command === "build" && !config.build?.ssr && !process.env.VITEST;
+    },
+    load(id) {
+      const cleanId = id.split("?", 1)[0]?.replaceAll("\\", "/") ?? "";
+      if (cleanId.endsWith("/zod/v4/core/json-schema-processors.js")) return ZOD_JSON_SCHEMA_PROCESSORS_STUB;
+      if (cleanId.endsWith("/zod/v4/core/to-json-schema.js")) return ZOD_TO_JSON_SCHEMA_STUB;
+      return null;
+    },
+  };
+}
+
+const ALLOWED_BUILD_WARNING_CODES = new Set<string>([]);
+const REACT_VENDOR_MODULE_PATTERN =
+  /(?:[\\/]node_modules[\\/](?:react|react-dom|scheduler)[\\/]|[\\/]src[\\/]ui[\\/](?:chunk-recovery\.ts|components[\\/](?:LazyBoundary|ConfirmDialog|ErrorBoundary|primitives|Field|Dialog|LiveAnnouncer)\.tsx))/;
+const TAX_BREAKS_PATTERN =
+  /[\\/]src[\\/]tax[\\/](?:(?:business-investor|oil-gas|schedule-c)-breaks|individual-break-warnings|opportunity-zones|charitable-gifts|statutory-exclusions|form-1116-[a-z-]+)\./;
+const TAX_STATE_HELPERS_PATTERN =
+  /(?:[\\/]src[\\/]tax[\\/]states[\\/](?:apportionment-ratio|brackets|joint-spouse|move-dates|jurisdictions[\\/]or-federal-subtraction|provisional-params)|[\\/]src[\\/]tax[\\/]core[\\/]box14-ny)\./;
+
+function failOnUnexpectedBuildWarning(warning: { code?: string; message?: string }): void {
+  if (warning.code && ALLOWED_BUILD_WARNING_CODES.has(warning.code)) return;
+  const code = warning.code ? `[${warning.code}] ` : "";
+  throw new Error(`Unexpected Vite/Rolldown build warning: ${code}${warning.message ?? String(warning)}`);
+}
+
+const LOCAL_SERVER_ORIGIN = "http://127.0.0.1:8787";
+
+const LOCAL_SERVER_PROXY: ProxyOptions = {
+  target: LOCAL_SERVER_ORIGIN,
+  changeOrigin: true,
+  configure(proxy) {
+    proxy.on("proxyReq", (proxyReq, req) => {
+      if (req.headers.origin === `http://${req.headers.host}`) proxyReq.setHeader("origin", LOCAL_SERVER_ORIGIN);
+    });
+  },
+};
+
+export default defineConfig({
+  define: { __TAXHARNESS_BUILD__: JSON.stringify(process.env.GITHUB_SHA || new Date().toISOString()) },
+
+  envDir: process.env.TAXHARNESS_DISABLE_DOTENV === "1" ? false : undefined,
+  plugins: [react(), stripBrowserZodJsonSchemaPlugin()],
+  build: {
+    outDir: "dist",
+    emptyOutDir: true,
+    target: "es2022",
+    modulePreload: { polyfill: false },
+    chunkSizeWarningLimit: 1200,
+    rolldownOptions: {
+      input: { main: "index.html" },
+      onwarn(warning) {
+        failOnUnexpectedBuildWarning(warning);
+      },
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: "react-vendor", test: REACT_VENDOR_MODULE_PATTERN, priority: 20 },
+            { name: "tax-breaks", test: TAX_BREAKS_PATTERN, priority: 10, includeDependenciesRecursively: false },
+            { name: "tax-provenance", test: /[\\/]src[\\/]tax[\\/]provenance[\\/]/, priority: 10, includeDependenciesRecursively: false },
+            { name: "tax-retirement", test: /[\\/]form-5329/, priority: 10, includeDependenciesRecursively: false },
+            { name: "tax-state-helpers", test: TAX_STATE_HELPERS_PATTERN, priority: 10, includeDependenciesRecursively: false },
+          ],
+        },
+      },
+    },
+  },
+  server: {
+    port: 5173,
+    fs: {
+      deny: [
+        ".env",
+        ".env.*",
+        "*.{crt,pem,key,p12,pfx,cer,der}",
+        ".npmrc",
+        ".yarnrc.yml",
+        "**/.git/**",
+        "**/data/private/**",
+        "**/tests/fixtures/private/**",
+        "**/.dev.vars*",
+      ],
+    },
+    proxy: { "/api": LOCAL_SERVER_PROXY, "/health": LOCAL_SERVER_PROXY },
+  },
+});

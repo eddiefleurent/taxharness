@@ -1,0 +1,48 @@
+[
+  {
+    "id": "niit-addl-medicare-2025",
+    "sourceCitation": "IRS Instructions for Form 8960 (2025) and Form 8959 (2025), Line 1–17 and Part I–V, pages 2–7; https://www.irs.gov/pub/irs-prior/i8960--2025.pdf",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-08",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "none",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "BigTech",
+          "box1WagesCents": 25000000,
+          "box2FedWithheldCents": 0,
+          "box5MedicareWagesCents": 25000000,
+          "box6MedicareWithheldCents": 362500
+        }
+      ],
+      "form1099Ints": [{ "id": "i1", "payer": "Treasury Bank", "box1InterestCents": 3000000 }]
+    },
+    "expected": { "federal.agiCents": 28000000, "federal.niitCents": 114000, "federal.additionalMedicareTaxCents": 45000 }
+  },
+  {
+    "id": "amt-iso-6251-2024",
+    "sourceCitation": "IRS Instructions for Form 6251 (2024), Alternative Minimum Tax—Individuals, Lines 1–11, pages 1–8; https://www.irs.gov/pub/irs-prior/i6251--2024.pdf",
+    "taxYear": 2024,
+    "frozenAt": "2026-12-08",
+    "input": {
+      "taxYear": 2024,
+      "filingStatus": "single",
+      "state": "none",
+      "roundingMode": "wholeDollar",
+      "w2s": [{ "id": "w1", "owner": "primary", "employer": "Startup Inc", "box1WagesCents": 15000000, "box2FedWithheldCents": 0 }],
+      "isoBargainElementCents": 20000000
+    },
+    "expected": {
+      "federal.taxableIncomeCents": 13540000,
+      "federal.incomeTaxCents": 2553900,
+      "federal.form6251.amtiCents": 35000000,
+      "federal.form6251.tentativeMinimumTaxCents": 6935200,
+      "federal.amtCents": 4381300
+    }
+  }
+]

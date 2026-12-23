@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+export PATH="$HOME/.bun/bin:$PATH"
+
+make secret-scan-staged
+bunx biome check --staged --error-on-warnings --no-errors-on-unmatched
+staged_python="$(git diff --cached --name-only -- \
+  'pyproject.toml' \
+  ':(glob)formal/**/*.py' \
+  ':(glob)formal/**/*.pyi' \
+  ':(glob)formal/**/*.ipynb' \
+  ':(glob)scripts/**/*.py' \
+  ':(glob)scripts/**/*.pyi' \
+  ':(glob)scripts/**/*.ipynb')"
+if [ -n "$staged_python" ]; then
+  RUFF_VENV="${RUFF_VENV:-$HOME/.local/share/taxharness/ruff-venv}"
+  if [ -x "$RUFF_VENV/bin/ruff" ] || [ -x "$HOME/.local/bin/ruff" ] || command -v ruff >/dev/null 2>&1; then
+    make lint-python
+  else
+    echo "Note: ruff is not installed; skipping make lint-python (install with: make install-ruff)" >&2
+  fi
+fi
+make typecheck
+make lint-comments
+make lint-filesize
+make lint-exports
+bunx vitest run tests/infra/structural-invariants.test.ts

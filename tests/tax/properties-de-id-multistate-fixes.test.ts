@@ -1,0 +1,281 @@
+import { describe, expect, it } from "vitest";
+import type { FilingStatus, TaxReturnInputDraft, TaxYear } from "../../src/tax/core/schemas.js";
+import { calculateReturn } from "../../src/tax/engine.js";
+
+const YEARS: readonly TaxYear[] = [2022, 2023, 2024, 2025, 2026];
+const RESIDENCIES = ["nonresident", "part_year"] as const;
+const usd = (dollars: number) => Math.round(dollars * 100);
+
+function halfUp(num: bigint, den: bigint): number {
+  return Number((2n * num + den) / (2n * den));
+}
+
+interface ScheduleRow {
+  over: number;
+  baseCents: number;
+  ratePerMillion: bigint;
+}
+
+function scheduleTaxCents(taxableCents: number, schedule: readonly ScheduleRow[]): number {
+  const row = schedule.filter((entry) => taxableCents > usd(entry.over)).at(-1);
+  return row ? row.baseCents + halfUp(BigInt(taxableCents - usd(row.over)) * row.ratePerMillion, 1_000_000n) : 0;
+}
+
+const DE_RATE_SCHEDULE: readonly ScheduleRow[] = [
+  { over: 2_000, baseCents: 0, ratePerMillion: 22_000n },
+  { over: 5_000, baseCents: 6_600, ratePerMillion: 39_000n },
+  { over: 10_000, baseCents: 26_100, ratePerMillion: 48_000n },
+  { over: 20_000, baseCents: 74_100, ratePerMillion: 52_000n },
+  { over: 25_000, baseCents: 100_100, ratePerMillion: 55_500n },
+  { over: 60_000, baseCents: 294_350, ratePerMillion: 66_000n },
+];
+
+function pitNonTaxCents(sourceCents: number, deAgiCents: number, filingStatus: FilingStatus): number {
+  const joint = filingStatus === "mfj";
+  const decimal = BigInt(Math.min(10_000, halfUp(BigInt(sourceCents) * 10_000n, BigInt(deAgiCents))));
+  const line42 = Math.max(0, deAgiCents - usd(joint ? 6_500 : 3_250));
+  const line43 = halfUp(BigInt(scheduleTaxCents(line42, DE_RATE_SCHEDULE)) * decimal, 10_000n);
+  const line44a = halfUp(BigInt(usd(joint ? 220 : 110)) * decimal, 10_000n);
+  return Math.max(0, line43 - line44a);
+}
+
+const ID_LINE_20_SINGLE: Record<TaxYear, { federalDeduction: number; schedule: readonly ScheduleRow[]; food: number }> = {
+  2022: {
+    federalDeduction: 12_950,
+    schedule: [
+      { over: 0, baseCents: 0, ratePerMillion: 10_000n },
+      { over: 1_662, baseCents: 1_662, ratePerMillion: 30_000n },
+      { over: 4_987, baseCents: 11_637, ratePerMillion: 45_000n },
+      { over: 8_311, baseCents: 26_595, ratePerMillion: 60_000n },
+    ],
+    food: 100,
+  },
+  2023: { federalDeduction: 13_850, schedule: [{ over: 4_489, baseCents: 0, ratePerMillion: 58_000n }], food: 120 },
+  2024: { federalDeduction: 14_600, schedule: [{ over: 4_673, baseCents: 0, ratePerMillion: 56_950n }], food: 120 },
+  2025: { federalDeduction: 15_750, schedule: [{ over: 4_811, baseCents: 0, ratePerMillion: 53_000n }], food: 155 },
+  2026: { federalDeduction: 16_100, schedule: [{ over: 4_938, baseCents: 0, ratePerMillion: 53_000n }], food: 155 },
+};
+
+const PBF_CENTS = 1_000;
+
+function draft(
+  taxYear: TaxYear,
+  state: "DE" | "ID" | "NY",
+  wages: number,
+  interest: number,
+  extra: Partial<TaxReturnInputDraft> = {},
+): TaxReturnInputDraft {
+  return {
+    taxYear,
+    filingStatus: "single",
+    state,
+    roundingMode: "cents",
+    primaryAge: 40,
+    spouseAge: 40,
+    w2s: [{ id: "w", owner: "primary", employer: "Synthetic Corp", box1WagesCents: usd(wages), box2FedWithheldCents: 0, state }],
+    form1099Ints: interest > 0 ? [{ id: "i", payer: "Synthetic Bank", owner: "primary", box1InterestCents: usd(interest) }] : [],
+    ...extra,
+  };
+}
+
+function rowFor(input: TaxReturnInputDraft, state: string) {
+  const row = calculateReturn(input).stateReturns?.find((entry) => entry.code === state);
+  if (!row) throw new Error(`Missing ${state} return`);
+  return row;
+}
+
+const amountOf = (row: ReturnType<typeof rowFor>, line: string) => row.lines.find((entry) => entry.line === line)?.amountCents;
+
+function children(count: number): Partial<TaxReturnInputDraft> {
+  return {
+    federalDependentCredits: {
+      primaryTin: "work_ssn",
+      spouseTin: "work_ssn",
+      dependents: Array.from({ length: count }, () => ({
+        age: 8,
+        tin: "work_ssn" as const,
+        meetsCitizenshipRequirement: true,
+        qualifyingChildUnder17: true,
+      })),
+    },
+  };
+}
+
+describe("Delaware PIT-NON proration (30 Del. C. 1121, PIT-NON tax liability computation)", () => {
+  it("charges 55% of the full-income tax on $66,000 of $120,000", () => {
+    for (const taxYear of YEARS) {
+      for (const residency of RESIDENCIES) {
+        const row = rowFor(
+          draft(taxYear, "DE", 110_000, 10_000, { partYearStates: [{ state: "DE", residency, stateSourceIncomeCents: usd(66_000) }] }),
+          "DE",
+        );
+        expect(row.totalTaxCents).toBe(361_845);
+      }
+    }
+  });
+
+  it("matches the form's rate schedule and four-place decimal across years, incomes and shares", () => {
+    for (const taxYear of YEARS) {
+      for (const filingStatus of ["single", "mfj", "mfs", "hoh"] as const) {
+        for (const residency of RESIDENCIES) {
+          for (const income of [4_100, 12_000, 31_777, 63_251, 120_000, 407_313]) {
+            for (const share of [0, 1, 37, 41.667, 83.3333, 100]) {
+              const sourceCents = Math.round(income * share);
+              const input = draft(taxYear, "DE", income, 0, {
+                filingStatus,
+                partYearStates: [{ state: "DE", residency, stateSourceIncomeCents: sourceCents }],
+              });
+              expect(rowFor(input, "DE").totalTaxCents).toBe(pitNonTaxCents(sourceCents, usd(income), filingStatus));
+            }
+          }
+        }
+      }
+    }
+  });
+
+  it("rounds 5,000 / 12,000 to the 0.4167 shown in the instructions", () => {
+    const row = rowFor(
+      draft(2025, "DE", 12_000, 0, { partYearStates: [{ state: "DE", residency: "nonresident", stateSourceIncomeCents: usd(5_000) }] }),
+      "DE",
+    );
+    expect(row.apportionmentRatio).toBe(0.4167);
+    expect(row.totalTaxCents).toBe(4_260);
+  });
+
+  it("taxes a fixed Delaware amount at a higher average rate as outside income rises", () => {
+    for (const taxYear of YEARS) {
+      const taxes = [30_000, 60_000, 120_000, 480_000].map(
+        (income) =>
+          rowFor(
+            draft(taxYear, "DE", income, 0, {
+              partYearStates: [{ state: "DE", residency: "nonresident", stateSourceIncomeCents: usd(30_000) }],
+            }),
+            "DE",
+          ).totalTaxCents,
+      );
+      expect(taxes).toEqual([...taxes].sort((left, right) => left - right));
+      expect(new Set(taxes).size).toBe(taxes.length);
+    }
+  });
+});
+
+describe("Idaho credit for tax paid to other states (Form 39R Part C, Form 40)", () => {
+  it("credits $1,054.05 on $24,000 of $120,000 taxed by New York in 2025", () => {
+    const row = rowFor(
+      draft(2025, "ID", 110_000, 10_000, {
+        partYearStates: [
+          { state: "ID", residency: "full_year" },
+          { state: "NY", residency: "nonresident", stateSourceIncomeCents: usd(24_000) },
+        ],
+      }),
+      "ID",
+    );
+    expect(row.otherStateTaxCreditCents).toBe(105_405);
+    expect(row.totalTaxCents).toBe(527_027 + PBF_CENTS - 15_500 - 105_405);
+  });
+
+  it("limits the credit to its share of income tax and never to the permanent building fund tax", () => {
+    for (const taxYear of YEARS) {
+      const { federalDeduction, schedule, food } = ID_LINE_20_SINGLE[taxYear];
+      for (const income of [45_000, 120_000, 260_000]) {
+        const line20 = scheduleTaxCents(usd(income - federalDeduction), schedule);
+        for (const percent of [1, 20, 55, 100]) {
+          const row = rowFor(
+            draft(taxYear, "ID", income, 0, {
+              partYearStates: [
+                {
+                  state: "ID",
+                  residency: "full_year",
+                  otherStateCredits: [
+                    { otherState: "NY", doubleTaxedIncomeCents: income * percent, actualOtherStateTaxPaidCents: usd(100_000) },
+                  ],
+                },
+                { state: "NY", residency: "nonresident", stateSourceIncomeCents: income * percent },
+              ],
+            }),
+            "ID",
+          );
+          const credit = halfUp(BigInt(line20) * BigInt(percent), 100n);
+          expect(row.otherStateTaxCreditCents).toBe(credit);
+          expect(row.totalTaxCents - (row.refundableCreditsCents ?? 0)).toBe(line20 - credit + PBF_CENTS - usd(food));
+        }
+      }
+    }
+  });
+
+  it("applies the child tax credit only to tax left after the other-state credit", () => {
+    for (const taxYear of [2022, 2023, 2024, 2025] as const) {
+      const settle = (percent: number) => {
+        const row = rowFor(
+          draft(taxYear, "ID", 70_000, 0, {
+            filingStatus: "mfj",
+            ...children(3),
+            partYearStates: [
+              {
+                state: "ID",
+                residency: "full_year",
+                otherStateCredits: [
+                  { otherState: "NY", doubleTaxedIncomeCents: 70_000 * percent, actualOtherStateTaxPaidCents: usd(100_000) },
+                ],
+              },
+              { state: "NY", residency: "nonresident", stateSourceIncomeCents: 70_000 * percent },
+            ],
+          }),
+          "ID",
+        );
+        const line20 = amountOf(row, "4") ?? 0;
+        const credit = halfUp(BigInt(line20) * BigInt(percent), 100n);
+        const childCredit = Math.min(usd(3 * 205), line20 - credit);
+        expect(row.otherStateTaxCreditCents).toBe(credit);
+        expect(amountOf(row, "4a")).toBe(childCredit);
+        expect(row.totalTaxCents - (row.refundableCreditsCents ?? 0)).toBe(
+          line20 - credit - childCredit + PBF_CENTS - usd(5 * ID_LINE_20_SINGLE[taxYear].food),
+        );
+      };
+      for (const percent of [10, 60, 85, 100]) settle(percent);
+    }
+  });
+
+  it("uses Form 43 line 42 tax, without the building fund tax, for a part-year resident", () => {
+    for (const taxYear of YEARS) {
+      const { federalDeduction, schedule } = ID_LINE_20_SINGLE[taxYear];
+      const row = rowFor(
+        draft(taxYear, "ID", 120_000, 0, {
+          partYearStates: [
+            {
+              state: "ID",
+              residency: "part_year",
+              stateSourceIncomeCents: usd(60_000),
+              otherStateCredits: [{ otherState: "NY", doubleTaxedIncomeCents: usd(15_000), actualOtherStateTaxPaidCents: usd(100_000) }],
+            },
+            { state: "NY", residency: "nonresident", stateSourceIncomeCents: usd(15_000) },
+          ],
+        }),
+        "ID",
+      );
+      const line42 = halfUp(BigInt(scheduleTaxCents(usd(120_000 - federalDeduction), schedule)), 2n);
+      expect(row.otherStateTaxCreditCents).toBe(halfUp(BigInt(line42), 4n));
+    }
+  });
+
+  it("counts Idaho tax net of the child tax credit when another state credits it", () => {
+    const row = rowFor(
+      draft(2025, "NY", 100_000, 0, {
+        filingStatus: "mfj",
+        ...children(2),
+        partYearStates: [
+          {
+            state: "NY",
+            residency: "part_year",
+            stateSourceIncomeCents: usd(80_000),
+            otherStateCredits: [{ otherState: "ID", doubleTaxedIncomeCents: usd(50_000) }],
+          },
+          { state: "ID", residency: "part_year", stateSourceIncomeCents: usd(50_000), residentDays: 365 },
+        ],
+      }),
+      "NY",
+    );
+    const line42 = halfUp(BigInt(usd(100_000 - 31_500 - 9_622)) * 53n, 2_000n);
+    expect(row.otherStateTaxCredits.map((item) => item.nonresidentTaxPaidOnOverlapCents)).toEqual([line42 - usd(410)]);
+  });
+});

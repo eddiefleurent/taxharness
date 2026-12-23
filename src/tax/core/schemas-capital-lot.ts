@@ -1,0 +1,67 @@
+import { z } from "zod";
+import { CentsSchema, NonNegativeCentsSchema, nonEmpty, optText, zeroCents } from "./schemas-primitives.js";
+
+const LOT_BASIS_FIELDS = {
+  esppOrdinaryIncomeCents: NonNegativeCentsSchema.optional(),
+  washBasisAdjustmentCents: NonNegativeCentsSchema.optional(),
+  basisReductionCents: NonNegativeCentsSchema.optional(),
+  basisAcquisitionId: optText,
+};
+
+const QSBS_LOT_FIELDS = {
+  isQsbs: z.boolean().optional(),
+  qsbsIssuer: optText,
+  qsbsAcquiredDate: z.string().optional(),
+  qsbsExclusionPercent: z.union([z.literal(50), z.literal(75), z.literal(100)]).optional(),
+  qsbsPriorExcludedCents: NonNegativeCentsSchema.optional(),
+  qsbsAggregateBasisCents: NonNegativeCentsSchema.optional(),
+  section1045RolloverCostCents: NonNegativeCentsSchema.optional(),
+  section1045ReplacementDate: z.string().optional(),
+  section1045ReplacementIssuer: optText,
+};
+
+const QOF_LOT_FIELDS = {
+  qofDeferredGainCents: NonNegativeCentsSchema.optional(),
+  qofEin: optText,
+  qofInvestmentDate: z.string().optional(),
+  isMarkToMarket: z.boolean().optional(),
+};
+
+export const CapitalAdjustmentCodeSchema = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(/^[A-Z](?:[ ,]*[A-Z])*$/)
+  .transform((codes) => [...new Set(codes.replace(/[ ,]/g, ""))].sort().join(""));
+
+export const CapitalLotSchema = z.object({
+  id: nonEmpty,
+  source: z.enum(["1099-b", "crypto"]),
+  broker: nonEmpty,
+  description: nonEmpty,
+  symbol: optText,
+  cusip: optText,
+  accountId: optText,
+  accountType: optText,
+  quantity: z.number().positive().optional(),
+  term: z.enum(["short", "long"]),
+  covered: z.boolean().default(true),
+  reportedOn1099B: z.boolean().optional(),
+  dateAcquired: z.string().optional(),
+  dateSold: z.string().optional(),
+  proceedsCents: CentsSchema,
+  costBasisCents: CentsSchema,
+  washSaleDisallowedCents: zeroCents,
+  ...LOT_BASIS_FIELDS,
+  adjustmentCents: CentsSchema.optional().describe(
+    "Signed Form 8949 column (g) gain/loss adjustment in integer cents — NEGATIVE increases basis (e.g. Code B on a $0-basis RSU lot with $18,000 FMV is -1800000, opposite FreeTaxUSA's positive corrected basis).",
+  ),
+  adjustmentCode: CapitalAdjustmentCodeSchema.optional().describe(
+    'Form 8949 column (f) adjustment code(s), e.g. "B" for RSU/ESPP basis adjustment.',
+  ),
+  ...QSBS_LOT_FIELDS,
+  ...QOF_LOT_FIELDS,
+  owner: z.enum(["primary", "spouse", "joint"]).optional(),
+});
+
+export type CapitalLot = z.infer<typeof CapitalLotSchema>;

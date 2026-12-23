@@ -1,0 +1,246 @@
+import { z } from "zod";
+import { maskAccountId } from "../../redaction/index.js";
+import type { TaxReturnInput } from "../../tax/core/schemas.js";
+import {
+  type EquityCompReturnReconciliation,
+  equityCompWarnings,
+  excludesSpouseForInput,
+  groupWashSaleLinksBySecurity,
+  inspectWashSaleChains,
+  previewWalletBasisForReturn,
+  reconcileEquityCompForReturn,
+  type WalletBasisPreviewData,
+  type WalletLotMethod,
+  walletKey,
+} from "../../tax/index.js";
+import { INTENT_SCHEMA_PROPERTY } from "./intent.js";
+import { labelsFrom, parseTaxInput } from "./parse-input.js";
+import type { McpToolCallResult, McpToolDefinition } from "./protocol.js";
+import { isRecord, toolResult } from "./result.js";
+import {
+  type ComplexityLimits,
+  createDiagnosticSanitizer,
+  exceedsComplexityLimits,
+  sanitizeDiagnostics,
+  sanitizeIssues,
+} from "./sanitize.js";
+import { COMPACT_TAX_INPUT_PROPERTY, READ_ONLY_ANNOTATIONS } from "./tool-schemas.js";
+
+export const RECONCILE_EQUITY_COMP_TOOL: McpToolDefinition = {
+  name: "taxharness_reconcile_equity_comp",
+  title: "Reconcile equity comp",
+  description: "RSU/ESPP/ISO/NSO Code B/W-2; neededAdjustmentCents=capitalLots[].adjustmentCents (negative increases basis).",
+  inputSchema: {
+    type: "object",
+    properties: {
+      input: COMPACT_TAX_INPUT_PROPERTY,
+      factIds: { type: "array", items: { type: "string" }, maxItems: 5000 },
+      intent: INTENT_SCHEMA_PROPERTY,
+    },
+    required: ["input"],
+    additionalProperties: false,
+  },
+  annotations: READ_ONLY_ANNOTATIONS,
+};
+
+export const FILL_WALLET_BASIS_TOOL: McpToolDefinition = {
+  name: "taxharness_fill_wallet_basis",
+  title: "Fill 1099-DA wallet basis",
+  description: "Preview FIFO/HIFO 1099-DA basis fills;",
+  inputSchema: {
+    type: "object",
+    properties: {
+      input: COMPACT_TAX_INPUT_PROPERTY,
+      method: { type: "string", enum: ["fifo", "hifo"] },
+      specificIds: { type: "object", additionalProperties: { type: "array", items: { type: "string" } } },
+      intent: INTENT_SCHEMA_PROPERTY,
+    },
+    required: ["input"],
+    additionalProperties: false,
+  },
+  annotations: READ_ONLY_ANNOTATIONS,
+};
+
+export const INSPECT_WASH_SALES_TOOL: McpToolDefinition = {
+  name: "taxharness_inspect_wash_sales",
+  title: "Inspect wash-sale chains",
+  description: "Wash sales, deferred basis, IRA rules.",
+  inputSchema: {
+    type: "object",
+    properties: { input: COMPACT_TAX_INPUT_PROPERTY, intent: INTENT_SCHEMA_PROPERTY },
+    required: ["input"],
+    additionalProperties: false,
+  },
+  annotations: READ_ONLY_ANNOTATIONS,
+};
+
+export const INVESTOR_TOOLS: readonly McpToolDefinition[] = [RECONCILE_EQUITY_COMP_TOOL, FILL_WALLET_BASIS_TOOL, INSPECT_WASH_SALES_TOOL];
+export const INVESTOR_TOOL_NAMES: ReadonlySet<string> = new Set(INVESTOR_TOOLS.map((tool) => tool.name));
+
+const FactIdsSchema = z.array(z.string().min(1).max(200)).max(5000);
+const WalletMethodSchema = z.enum(["fifo", "hifo"]);
+const SpecificIdsSchema = z.record(z.string().min(1).max(200), z.array(z.string().min(1).max(200)).max(500));
+
+export function parseFactIds(raw: unknown): { ok: true; factIds: ReadonlySet<string> | undefined } | { ok: false; error: string } {
+  if (raw === undefined) return { ok: true, factIds: undefined };
+  const parsed = FactIdsSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: "factIds must be an array of non-empty strings." };
+  return { ok: true, factIds: new Set(parsed.data) };
+}
+
+export function parseWalletBasisOptions(
+  args: Record<string, unknown>,
+): { ok: true; method: WalletLotMethod; specificIds: Record<string, string[]> | undefined } | { ok: false; error: string } {
+  let method: WalletLotMethod = "fifo";
+  if (args.method !== undefined) {
+    const parsedMethod = WalletMethodSchema.safeParse(args.method);
+    if (!parsedMethod.success) return { ok: false, error: "method must be 'fifo' or 'hifo'." };
+    method = parsedMethod.data;
+  }
+  let specificIds: Record<string, string[]> | undefined;
+  if (args.specificIds !== undefined) {
+    const parsedIds = SpecificIdsSchema.safeParse(args.specificIds);
+    if (!parsedIds.success) return { ok: false, error: "specificIds must map lot IDs to arrays of acquisition IDs." };
+    specificIds = parsedIds.data;
+  }
+  return { ok: true, method, specificIds };
+}
+
+export function buildEquityCompPayload(
+  input: TaxReturnInput,
+  result: EquityCompReturnReconciliation,
+  labels: readonly string[],
+  applied = false,
+) {
+  const sanitize = createDiagnosticSanitizer(labels);
+  const warnings = sanitizeDiagnostics(equityCompWarnings(input, result.excludesSpouse), sanitize);
+  return {
+    applied,
+    excludesSpouse: result.excludesSpouse,
+    adjustmentConvention:
+      "neededAdjustmentCents is the signed value to put directly into capitalLots[].adjustmentCents; negative increases basis (Form 8949 col (g)).",
+    lots: result.reconciliation.lots,
+    fixes: result.reconciliation.fixes,
+    totalOrdinaryIncomeCents: result.reconciliation.totalOrdinaryIncomeCents,
+    totalAdjustmentChangeCents: result.reconciliation.totalAdjustmentChangeCents,
+    totalDoubleTaxedCents: result.totalDoubleTaxedCents,
+    w2: result.reconciliation.w2,
+    w2ShortfallCents: result.reconciliation.w2ShortfallCents,
+    warnings,
+  };
+}
+
+function formatSanitizedWallet(broker: string, accountId: string | undefined, sanitize: (message: string) => string): string {
+  const safeBroker = broker.trim().length > 0 ? sanitize(broker.trim()) : "";
+  const trimmedAccount = accountId?.trim() ?? "";
+  const safeAccount = trimmedAccount.length > 0 ? sanitize(maskAccountId(trimmedAccount)) : "";
+  return [safeBroker, safeAccount].filter((part) => part.length > 0).join(" ");
+}
+
+export function buildWalletBasisPayload(preview: WalletBasisPreviewData, labels: readonly string[], applied = false) {
+  const sanitizeLabels = createDiagnosticSanitizer(labels);
+  const walletSanitizers = new Map<string, (message: string) => string>();
+  const sanitizerFor = (broker: string, accountId: string | undefined) => {
+    const key = walletKey(broker, accountId);
+    const existing = walletSanitizers.get(key);
+    if (existing) return existing;
+    const own = createDiagnosticSanitizer([broker.trim(), accountId?.trim() ?? ""].filter((label) => label.length >= 2));
+    const combined = (message: string) => sanitizeLabels(own(message));
+    walletSanitizers.set(key, combined);
+    return combined;
+  };
+  const lotById = new Map(preview.lots.map((lot) => [lot.id, lot]));
+  return {
+    applied,
+    method: preview.method,
+    excludesSpouse: preview.excludesSpouse,
+    rows: preview.rows.map((row) => {
+      const lot = lotById.get(row.rowId);
+      const sanitize = lot !== undefined ? sanitizerFor(lot.broker, lot.accountId) : sanitizeLabels;
+      const wallet =
+        lot !== undefined
+          ? formatSanitizedWallet(lot.broker, lot.accountId, sanitize)
+          : row.wallet !== undefined
+            ? sanitize(row.wallet)
+            : undefined;
+      return { ...row, description: sanitize(row.description), ...(wallet !== undefined ? { wallet } : {}) };
+    }),
+    basisAddedCents: preview.basisAddedCents,
+    assignmentCount: preview.assignments.length,
+    shortfallCount: preview.shortfallCount,
+    shortfalls: preview.shortfalls.map((entry) => {
+      const [broker = "", account = ""] = entry.wallet.split("\0");
+      const sanitize = sanitizerFor(broker, account || undefined);
+      return {
+        disposalId: entry.disposalId,
+        rowId: entry.rowId,
+        wallet: formatSanitizedWallet(broker, account || undefined, sanitize),
+        assetKey: sanitize(entry.assetKey),
+        microUnits: entry.microUnits,
+        proceedsCents: entry.proceedsCents,
+        ...(entry.missingBasisAcquisitionId !== undefined ? { missingBasisAcquisitionId: entry.missingBasisAcquisitionId } : {}),
+      };
+    }),
+  };
+}
+
+function buildWashSalesPayload(input: TaxReturnInput, labels: readonly string[]) {
+  const sanitize = createDiagnosticSanitizer(labels);
+  const spouseOut = excludesSpouseForInput(input);
+  const chain = inspectWashSaleChains(input.capitalLots, input.capitalAcquisitions, spouseOut);
+  const chains = groupWashSaleLinksBySecurity(chain.links).map(([securityKey, links]) => ({
+    securityKey: sanitize(securityKey),
+    links: links.map((link) => ({ ...link, securityKey: sanitize(link.securityKey) })),
+  }));
+  const deferred = chain.deferred.map((entry) => ({ ...entry, securityKey: sanitize(entry.securityKey) }));
+  return {
+    excludesSpouse: spouseOut,
+    appliedDisallowedCents: chain.appliedDisallowedCents,
+    deferredBasisCarryforwardCents: chain.deferredBasisCarryforwardCents,
+    permanentIraDisallowedCents: chain.permanentIraDisallowedCents,
+    linkCount: chain.links.length,
+    chains,
+    deferred,
+  };
+}
+
+function parseInputOrError(
+  rawInput: unknown,
+  limits?: ComplexityLimits,
+): { ok: true; data: TaxReturnInput; labels: string[] } | { ok: false; error: McpToolCallResult } {
+  const parsed = parseTaxInput(rawInput, limits);
+  const labels = labelsFrom(rawInput);
+  if (!parsed.ok) {
+    return { ok: false, error: toolResult({ error: "Invalid TaxReturnInput", issues: sanitizeIssues(parsed.issues, labels) }, true) };
+  }
+  return { ok: true, data: parsed.data, labels };
+}
+
+export function dispatchInvestorTool(name: string, rawArgs: unknown, limits?: ComplexityLimits): McpToolCallResult {
+  if (exceedsComplexityLimits(rawArgs, limits)) {
+    return toolResult({ error: "Input exceeds maximum allowed length or complexity limits." }, true);
+  }
+  const args = isRecord(rawArgs) ? rawArgs : {};
+  const parsed = parseInputOrError(args.input, limits);
+  if (!parsed.ok) return parsed.error;
+  if (name === RECONCILE_EQUITY_COMP_TOOL.name) {
+    const ids = parseFactIds(args.factIds);
+    if (!ids.ok) return toolResult({ error: ids.error }, true);
+    const result = reconcileEquityCompForReturn(parsed.data, ids.factIds);
+    return toolResult(buildEquityCompPayload(parsed.data, result, parsed.labels, false));
+  }
+  if (name === FILL_WALLET_BASIS_TOOL.name) {
+    const opts = parseWalletBasisOptions(args);
+    if (!opts.ok) return toolResult({ error: opts.error }, true);
+    const preview = previewWalletBasisForReturn(parsed.data.capitalLots, parsed.data.capitalAcquisitions, {
+      method: opts.method,
+      specificIds: opts.specificIds,
+      excludesSpouse: excludesSpouseForInput(parsed.data),
+    });
+    return toolResult(buildWalletBasisPayload(preview, parsed.labels, false));
+  }
+  if (name === INSPECT_WASH_SALES_TOOL.name) {
+    return toolResult(buildWashSalesPayload(parsed.data, parsed.labels));
+  }
+  return toolResult({ error: "Unknown investor tool." }, true);
+}

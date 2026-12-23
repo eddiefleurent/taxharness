@@ -1,0 +1,37 @@
+.dialog:has(.confirm-dialog) {
+  max-width: 28rem;
+  padding: 1.5rem;
+  background: var(--card-raised);
+  border-color: rgb(255 255 255 / 0.1);
+}
+
+.confirm-dialog {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.confirm-dialog-body {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.confirm-dialog-title {
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.confirm-dialog-description {
+  font-size: var(--fs-sm);
+  color: var(--muted-foreground);
+  line-height: 1.55;
+}
+
+.confirm-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  padding-top: 0.25rem;
+}

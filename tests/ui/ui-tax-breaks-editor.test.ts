@@ -1,0 +1,186 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
+import { calculateReturn } from "../../src/tax/engine.js";
+import {
+  addAdoptionCarryforward,
+  addAdoptionChild,
+  addCasualtyEvent,
+  addCasualtyProperty,
+  breaksImpact,
+  removeAdoptionCarryforward,
+  removeAdoptionChild,
+  removeCasualtyProperty,
+  setAdoptionChildField,
+  setCasualtyPropertyField,
+  setHsaCoverage,
+  setHsaField,
+  setHsaSpouseCoverage,
+  setIraField,
+  setSaversField,
+  setSectionField,
+  validateBreaks,
+} from "../../src/ui/review/break-edits.js";
+import { QuickEditInspector } from "../../src/ui/review/QuickEditInspector.js";
+import { TaxBreaksEditor } from "../../src/ui/review/TaxBreaksEditor.js";
+import {
+  FORM_4684_ANCHOR,
+  FORM_5695_ANCHOR,
+  HSA_FORM_8889_ANCHOR,
+  JSON_BACKED_REVIEW_ANCHORS,
+} from "../../src/ui/shared/review-anchor-registry.js";
+import { warningAnchor } from "../../src/ui/shared/review-targets.js";
+import { runProperty } from "../helpers/property-harness.js";
+
+const dollars = (value: number): number => value * 100;
+const HSA_SELF_ONLY_2025 = dollars(4_300);
+const IRA_LIMIT_2025 = dollars(7_000);
+const STUDENT_LOAN_INTEREST_CAP = dollars(2_500);
+const WAGES = dollars(50_000);
+
+const BASE: TaxReturnInputDraft = {
+  taxYear: 2025,
+  filingStatus: "single",
+  state: "none",
+  roundingMode: "cents",
+  federalDependentCredits: { primaryTin: "work_ssn", spouseTin: "work_ssn", specialSituations: false, dependents: [] },
+  w2s: [{ id: "w2-breaks", owner: "primary", employer: "Example", box1WagesCents: WAGES, box2FedWithheldCents: dollars(5_000) }],
+};
+
+const BREAK_ANCHORS = [
+  "review-section-breaks",
+  HSA_FORM_8889_ANCHOR,
+  FORM_4684_ANCHOR,
+  FORM_5695_ANCHOR,
+  "review-section-breaks-educatorExpenses",
+  "review-section-breaks-iraDeduction",
+  "review-section-breaks-studentLoanInterest",
+  "review-section-breaks-seRetirement",
+  "review-section-breaks-seHealthInsurance",
+  "review-section-breaks-saversCredit",
+  "review-section-breaks-adoptionCredit",
+];
+
+function withBreaks(hsa: number, ira: number, loan: number): TaxReturnInputDraft {
+  const covered = setHsaField(setHsaCoverage(BASE, "self"), "directContributionsCents", hsa);
+  const withIra = setIraField(covered, "primary", "traditionalContributionCents", ira);
+  return setSectionField(withIra, "studentLoanInterest", "interestPaidCents", loan);
+}
+
+function valid(input: TaxReturnInputDraft): TaxReturnInputDraft {
+  expect(TaxReturnInputSchema.safeParse(input).success).toBe(true);
+  return input;
+}
+
+describe("tax breaks and credits edits", () => {
+  it("adds and clears HSA, IRA, Saver's credit and educator facts without leaving empty objects", () => {
+    const input = valid(withBreaks(dollars(3_000), dollars(5_000), dollars(1_200)));
+    expect(input.hsa).toEqual({ coverage: "self", directContributionsCents: dollars(3_000) });
+    expect(input.iraDeduction).toEqual({ primary: { traditionalContributionCents: dollars(5_000) } });
+    expect(setHsaCoverage(input, "none")).not.toHaveProperty("hsa");
+    expect(setHsaSpouseCoverage(BASE, "family")).toBe(BASE);
+    expect(setIraField(input, "primary", "traditionalContributionCents", undefined)).not.toHaveProperty("iraDeduction");
+    expect(setSectionField(input, "studentLoanInterest", "interestPaidCents", undefined)).not.toHaveProperty("studentLoanInterest");
+    const savers = valid(setSaversField(BASE, "spouse", "contributionsCents", dollars(1_000)));
+    expect(savers.saversCredit).toEqual({ primary: {}, spouse: { contributionsCents: dollars(1_000) } });
+    expect(setSaversField(savers, "spouse", "contributionsCents", undefined)).not.toHaveProperty("saversCredit");
+    const educator = setSectionField(BASE, "educatorExpenses", "primaryEligibleEducator", false);
+    expect(educator.educatorExpenses).toEqual({ primaryEligibleEducator: false });
+    expect(setSectionField(educator, "educatorExpenses", "primaryEligibleEducator", undefined)).not.toHaveProperty("educatorExpenses");
+  });
+
+  it("adds, edits and removes adoption children, carryforwards and disaster losses", () => {
+    const adoption = valid(addAdoptionCarryforward(setAdoptionChildField(addAdoptionChild(BASE), 0, "qualifiedExpensesCents", 900)));
+    expect(adoption.adoptionCredit?.children?.[0]?.qualifiedExpensesCents).toBe(900);
+    expect(adoption.adoptionCredit?.carryforwards).toEqual([{ originYear: 2024, amountCents: 0 }]);
+    expect(removeAdoptionCarryforward(removeAdoptionChild(adoption, 0), 0)).not.toHaveProperty("adoptionCredit");
+    const disaster = valid(setCasualtyPropertyField(addCasualtyProperty(addCasualtyEvent(BASE), 0), 0, 1, "fmvBeforeCents", 500));
+    expect(disaster.form4684?.sectionAEvents?.[0]?.properties).toEqual([{}, { fmvBeforeCents: 500 }]);
+    const onePropertyLeft = removeCasualtyProperty(disaster, 0, 0);
+    expect(onePropertyLeft.form4684?.sectionAEvents?.[0]?.properties).toEqual([{ fmvBeforeCents: 500 }]);
+    expect(removeCasualtyProperty(onePropertyLeft, 0, 0)).not.toHaveProperty("form4684");
+  });
+
+  it("flags spouse-only amounts on a single return and a value that rises after a disaster", () => {
+    const draft = setCasualtyPropertyField(
+      setCasualtyPropertyField(
+        addCasualtyEvent(setHsaField(setHsaCoverage(BASE, "self"), "spouseDirectContributionsCents", 100)),
+        0,
+        0,
+        "fmvBeforeCents",
+        10,
+      ),
+      0,
+      0,
+      "fmvAfterCents",
+      20,
+    );
+    expect(validateBreaks(draft)).toEqual([
+      "Spouse HSA amounts only count on a joint return.",
+      "Disaster 1: the value after the disaster is higher than the value before it.",
+    ]);
+    expect(validateBreaks(withBreaks(dollars(1_000), 0, 0))).toEqual([]);
+  });
+});
+
+describe("live tax breaks recalculation", () => {
+  it("matches the published 2025 HSA, IRA and student loan limits", () => {
+    const base = calculateReturn(BASE).federal;
+    const result = calculateReturn(withBreaks(dollars(5_000), dollars(9_000), dollars(3_000)));
+    expect(result.federal.hsa?.deductionCents).toBe(HSA_SELF_ONLY_2025);
+    expect(result.federal.individualBreaks?.iraDeduction?.deductionCents).toBe(IRA_LIMIT_2025);
+    expect(result.federal.individualBreaks?.studentLoanInterest?.deductionCents).toBe(STUDENT_LOAN_INTEREST_CAP);
+    expect(base.agiCents - result.federal.agiCents).toBe(HSA_SELF_ONLY_2025 + IRA_LIMIT_2025 + STUDENT_LOAN_INTEREST_CAP);
+    const impact = breaksImpact(calculateReturn(withBreaks(dollars(5_000), dollars(9_000), dollars(3_000))));
+    expect(impact?.find((row) => row.key === "agi")?.cents).toBe(WAGES - HSA_SELF_ONLY_2025 - IRA_LIMIT_2025 - STUDENT_LOAN_INTEREST_CAP);
+    expect(breaksImpact(null)).toBeNull();
+  });
+
+  it("Property: every dollar of HSA, IRA or student loan interest under its limit lowers AGI by exactly that dollar", () => {
+    runProperty({
+      name: "tax breaks lower AGI dollar for dollar under the limits",
+      runs: 25,
+      baseSeed: 0x7a8b_2025,
+      generate: (rng) => ({
+        hsa: rng.int(0, HSA_SELF_ONLY_2025),
+        ira: rng.int(0, IRA_LIMIT_2025),
+        loan: rng.int(0, STUDENT_LOAN_INTEREST_CAP),
+      }),
+      check: ({ hsa, ira, loan }) => {
+        const before = calculateReturn(BASE).federal;
+        const after = calculateReturn(withBreaks(hsa, ira, loan)).federal;
+        expect(before.agiCents - after.agiCents).toBe(hsa + ira + loan);
+        expect(after.totalTaxCents).toBeLessThanOrEqual(before.totalTaxCents);
+      },
+    });
+  });
+});
+
+describe("tax breaks editor rendering and routing", () => {
+  it("renders every break anchor once in the inspector and stops routing to the JSON fallback", () => {
+    const input = withBreaks(dollars(3_000), dollars(2_000), dollars(1_000));
+    const result = calculateReturn(input);
+    const inspector = renderToStaticMarkup(createElement(QuickEditInspector, { input, result, onChange: () => undefined }));
+    for (const anchor of BREAK_ANCHORS) {
+      expect(inspector.split(`id="${anchor}"`).length - 1).toBe(1);
+      expect(JSON_BACKED_REVIEW_ANCHORS).not.toContain(anchor);
+    }
+    expect(inspector).toContain(`data-testid="breaks-result-hsa" data-cents="${dollars(3_000)}"`);
+    expect(inspector).toContain(`data-testid="breaks-impact-agi" data-cents="${result.federal.agiCents}"`);
+    expect(warningAnchor("SCHEDULE_1_LINE_20", input)).toBe("review-section-breaks-iraDeduction");
+    expect(warningAnchor("HSA_EXCESS_CONTRIBUTION", input)).toBe(HSA_FORM_8889_ANCHOR);
+  });
+
+  it("shows spouse fields only on joint returns and energy costs only through 2025", () => {
+    const single = renderToStaticMarkup(createElement(TaxBreaksEditor, { input: setHsaCoverage(BASE, "self"), onChange: () => undefined }));
+    expect(single).not.toContain("Spouse&#x27;s HSA coverage");
+    expect(single).toContain("Solar electric property");
+    const joint: TaxReturnInputDraft = { ...setHsaCoverage(BASE, "family"), filingStatus: "mfj", taxYear: 2026 };
+    const jointHtml = renderToStaticMarkup(createElement(TaxBreaksEditor, { input: joint, onChange: () => undefined }));
+    expect(jointHtml).toContain("Spouse&#x27;s HSA coverage");
+    expect(jointHtml).toContain("Spouse&#x27;s traditional IRA contributions");
+    expect(jointHtml).not.toContain("Solar electric property");
+    expect(jointHtml).toContain("ended for costs paid after 2025");
+  });
+});

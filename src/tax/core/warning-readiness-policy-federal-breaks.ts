@@ -1,0 +1,43 @@
+import type { WarningReadinessPolicy } from "./warning-readiness-policy-state.js";
+
+export const FEDERAL_BREAKS_WARNING_READINESS_POLICY = {
+  SE_MULTIPLE_BUSINESSES_REVIEW: {
+    disposition: "blocking",
+    manualStep: "Recalculate applicable Form 7206 and retirement deductions separately by sponsoring business before filing.",
+  },
+  CHARITABLE_GIFT_ANNUITY_FORM_1099R_REVIEW: {
+    disposition: "confirmable",
+    manualStep:
+      "Confirm whether IRC section 1011(b) bargain-sale gain is reported ratably on Form 1099-R (code F) or as a lump sum on Schedule D, and verify annual annuity payouts under IRC section 72.",
+    confirmLabel: "Confirm as accurate",
+    confirmedSummary: "Charitable gift annuity Form 1099-R and Schedule D reporting confirmed",
+  },
+  OIL_GAS_ROYALTY_SCHEDULE_E: {
+    disposition: "confirmable",
+    manualStep:
+      "Confirm that standalone oil and gas royalty income and allowed depletion routed to Schedule E are not duplicated on Form 1099-MISC Box 2 or another Schedule E royalty property.",
+    confirmLabel: "Confirm as accurate",
+    confirmedSummary: "Oil and gas Schedule E royalty reconciliation confirmed",
+  },
+  QOF_DECEMBER_31_2026_INCLUSION: {
+    disposition: "confirmable",
+    manualStep:
+      "Confirm the mandatory December 31, 2026 IRC section 1400Z-2(b)(1)(B) QOF gain inclusion, any 5-year or 7-year basis step-up, and Form 8949 / Form 8997 Part III reconciliation.",
+    confirmLabel: "Confirm as accurate",
+    confirmedSummary: "December 31, 2026 QOF mandatory inclusion confirmed",
+  },
+  QOF_INCLUSION_REPORT_ON_8949: {
+    disposition: "confirmable",
+    manualStep:
+      "Confirm that Form 8997 Part III QOF inclusion gains flowed to Schedule D match Form 8949 and are not double-counted with an existing capital lot.",
+    confirmLabel: "Confirm as accurate",
+    confirmedSummary: "QOF Part III inclusion and Form 8949 reconciliation confirmed",
+  },
+  STATUTORY_EXCLUSION_REPORTED_AS_TAXABLE: {
+    disposition: "confirmable",
+    manualStep:
+      "Confirm that the statutory tax-free receipts subtracted on Schedule 1 were actually included in gross income (such as W-2 or Form 1099-MISC) before filing.",
+    confirmLabel: "Confirm as accurate",
+    confirmedSummary: "Statutory tax-free receipt inclusion in gross income confirmed",
+  },
+} satisfies Record<string, WarningReadinessPolicy>;

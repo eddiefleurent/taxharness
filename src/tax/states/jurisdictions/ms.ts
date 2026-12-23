@@ -1,0 +1,220 @@
+import { isSubjectToEarlyDistributionPenalty, taxableAmountFor1099R } from "../../core/form-1099r-helpers.js";
+import { d, isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../core/index.js";
+import { sumSafeCents } from "../../core/money.js";
+import type { FilingStatus, TaxYear } from "../../core/schemas.js";
+import {
+  bracketTable,
+  buildCalculatedStateResult,
+  computeBracketTaxCents,
+  dependentCount,
+  federalSaltCapCents,
+  federalTreasuryIncomeCents,
+  filerCount,
+  isJointSpouseReturn,
+  type ProgressiveBracket,
+  resolveStateDeduction,
+  seniorCount,
+  stateItemizedDeductionCents,
+} from "../brackets.js";
+import { stateMuniInterestSummary } from "../muni-interest.js";
+import { proratedDeductionApportionment } from "../part-year-methods.js";
+import { ptetAddbackForStateCents } from "../ptet-settlement.js";
+import type { StateModule } from "../types.js";
+
+const FORM_NAME = "Mississippi Form 80-105";
+
+const BRACKETS: Record<TaxYear, readonly ProgressiveBracket[]> = {
+  2022: bracketTable([5_000, 10_000], [0, 40_000, 50_000]),
+  2023: bracketTable([10_000], [0, 50_000]),
+  2024: bracketTable([10_000], [0, 47_000]),
+  2025: bracketTable([10_000], [0, 44_000]),
+  2026: bracketTable([10_000], [0, 40_000]),
+};
+
+const STANDARD_DEDUCTION_CENTS: Record<FilingStatus, number> = { single: d(2_300), mfj: d(4_600), hoh: d(3_400), mfs: d(2_300) };
+
+const PERSONAL_EXEMPTION_CENTS: Record<FilingStatus, number> = { single: d(6_000), mfj: d(12_000), hoh: d(8_000), mfs: d(6_000) };
+
+const MS_PART_YEAR_ITEMIZED_WARNING = {
+  code: "MS_PART_YEAR_ITEMIZED_ESTIMATE",
+  message:
+    "Mississippi Form 80-205 allows only qualifying itemized expenses paid during Mississippi residency; this estimate uses the full-year Schedule A. Enter only Mississippi-period expenses before filing.",
+};
+
+export const MS_STATE_MODULE: StateModule<"MS"> = {
+  code: "MS",
+  calculate: (input, federal, math) => {
+    const treasuryCents = federalTreasuryIncomeCents(federal, math);
+    const addBacksCents = sumSafeCents([
+      Math.max(0, federal.educatorExpenseDeductionCents ?? 0),
+      Math.max(0, federal.studentLoanInterestDeductionCents ?? 0),
+    ]);
+    const ssSubtractionCents = federal.socialSecurityTaxableCents ?? 0;
+    const jointSpouse = isJointSpouseReturn(input);
+    const primaryRetirementCents = Math.max(
+      0,
+      sumSafeCents([math.line(federal.primaryTaxableNonIraPensionCents ?? 0), math.line(federal.primaryTaxableIraDistributionCents ?? 0)]),
+    );
+    const spouseRetirementCents = jointSpouse
+      ? Math.max(
+          0,
+          sumSafeCents([
+            math.line(federal.spouseTaxableNonIraPensionCents ?? 0),
+            math.line(federal.spouseTaxableIraDistributionCents ?? 0),
+          ]),
+        )
+      : 0;
+    const earlyDistributionCentsFor = (owner: "primary" | "spouse"): number => {
+      const recipientAge =
+        (owner === "primary" ? input.primaryAge : input.spouseAge) ??
+        (owner === "primary"
+          ? isPrimaryAtLeastAge(input, 65)
+            ? 65
+            : isPrimaryAtLeastAge(input, 60)
+              ? 60
+              : undefined
+          : isSpouseAtLeastAge(input, 65)
+            ? 65
+            : isSpouseAtLeastAge(input, 60)
+              ? 60
+              : undefined);
+      return Math.max(
+        0,
+        sumSafeCents(
+          input.form1099Rs
+            .filter((form) => (form.owner ?? "primary") === owner && isSubjectToEarlyDistributionPenalty(form, recipientAge))
+            .map((form) => taxableAmountFor1099R(form)),
+        ),
+      );
+    };
+    const primaryQualifiedRetirementCents = Math.max(
+      0,
+      sumSafeCents([primaryRetirementCents, -Math.min(earlyDistributionCentsFor("primary"), primaryRetirementCents)]),
+    );
+    const spouseQualifiedRetirementCents = Math.max(
+      0,
+      sumSafeCents([spouseRetirementCents, -Math.min(earlyDistributionCentsFor("spouse"), spouseRetirementCents)]),
+    );
+    const primaryAtLeast60 = isPrimaryAtLeastAge(input, 60) || isPrimaryAtLeastAge(input, 65);
+    const spouseAtLeast60 = jointSpouse && (isSpouseAtLeastAge(input, 60) || isSpouseAtLeastAge(input, 65));
+    const retirementSubtractionCents = sumSafeCents([
+      primaryAtLeast60 ? primaryQualifiedRetirementCents : 0,
+      spouseAtLeast60 ? spouseQualifiedRetirementCents : 0,
+    ]);
+    const under60NonEarlyRetirementCents = sumSafeCents([
+      primaryAtLeast60 ? 0 : primaryQualifiedRetirementCents,
+      spouseAtLeast60 ? 0 : spouseQualifiedRetirementCents,
+    ]);
+    const ptetAddbackCents = ptetAddbackForStateCents(input, "MS", math);
+    const muni = stateMuniInterestSummary(input, "MS", math);
+    const msAgiCents = Math.max(
+      0,
+      sumSafeCents([
+        federal.agiCents,
+        addBacksCents,
+        ptetAddbackCents,
+        muni.outOfStateMuniInterestCents,
+        -treasuryCents,
+        -ssSubtractionCents,
+        -retirementSubtractionCents,
+      ]),
+    );
+    const standardDeductionCents = STANDARD_DEDUCTION_CENTS[input.filingStatus];
+    const itemizedDeductionCents = input.scheduleA
+      ? stateItemizedDeductionCents(input, federal.agiCents, { realEstateTaxCapCents: federalSaltCapCents(input, federal.agiCents, math) })
+      : 0;
+    const { deductionCents, usedItemized } = resolveStateDeduction(input, standardDeductionCents, itemizedDeductionCents);
+    const blindCount = (input.primaryBlind === true ? 1 : 0) + (isJointSpouseReturn(input) && input.spouseBlind === true ? 1 : 0);
+    const exemptionCents = sumSafeCents([
+      PERSONAL_EXEMPTION_CENTS[input.filingStatus],
+      d(1_500) * (dependentCount(input) + seniorCount(input) + blindCount),
+    ]);
+    const taxableIncomeCents = Math.max(0, sumSafeCents([msAgiCents, -deductionCents, -exemptionCents]));
+    const earnedByOwner = (owner: "primary" | "spouse"): number =>
+      Math.max(
+        0,
+        sumSafeCents([
+          ...input.w2s.filter((w2) => w2.owner === owner).map((w2) => math.line(w2.box1WagesCents)),
+          math.line(owner === "primary" ? (federal.primarySeProfitCents ?? 0) : (federal.spouseSeProfitCents ?? 0)),
+        ]),
+      );
+    const earned = [earnedByOwner("primary"), earnedByOwner("spouse")];
+    const taxOn = (taxableCents: number) => {
+      const secondShare = filerCount(input) === 2 ? Math.min(earned[0] ?? 0, earned[1] ?? 0, Math.floor(taxableCents / 2)) : 0;
+      return sumSafeCents([
+        computeBracketTaxCents(taxableCents - secondShare, BRACKETS[input.taxYear], "perBracket"),
+        computeBracketTaxCents(secondShare, BRACKETS[input.taxYear], "perBracket"),
+      ]);
+    };
+    const taxCents = taxOn(taxableIncomeCents);
+    const resident = buildCalculatedStateResult(input, math, {
+      code: "MS",
+      formName: FORM_NAME,
+      taxableIncomeCents,
+      totalTaxCents: taxCents,
+      lines: [
+        { line: "1", label: "Federal AGI", amountCents: federal.agiCents },
+        ...(ptetAddbackCents > 0 ? [{ line: "PTET-ADD", label: "Mississippi PTET add-back", amountCents: ptetAddbackCents }] : []),
+        ...(muni.outOfStateMuniInterestCents > 0
+          ? [
+              {
+                line: "MUNI-ADD",
+                label: "Mississippi taxable out-of-state municipal bond interest",
+                amountCents: muni.outOfStateMuniInterestCents,
+              },
+            ]
+          : []),
+        { line: "2", label: "US Treasury interest/dividends subtraction", amountCents: treasuryCents },
+        ...(retirementSubtractionCents > 0
+          ? [{ line: "Ret", label: "Retirement income subtraction", amountCents: retirementSubtractionCents }]
+          : []),
+        {
+          line: "3",
+          label: usedItemized ? "Mississippi itemized deductions" : "Mississippi standard deduction",
+          amountCents: deductionCents,
+        },
+        { line: "4", label: "Mississippi personal exemption", amountCents: exemptionCents },
+        { line: "5", label: "Mississippi taxable income", amountCents: taxableIncomeCents },
+        { line: "6", label: "Mississippi income tax", amountCents: taxCents },
+      ],
+      warnings: [
+        ...(filerCount(input) === 2 && federal.agiCents !== sumSafeCents(earned)
+          ? [
+              {
+                code: "MS_SPOUSE_INCOME_ALLOCATION_REVIEW",
+                message:
+                  "Review the combined-return spouse income and deduction allocations; this estimate uses attributable earned income (wages, self-employment, and nonemployee compensation).",
+              },
+            ]
+          : []),
+        ...(under60NonEarlyRetirementCents > 0
+          ? [
+              {
+                code: "MS_UNDER60_RETIREMENT_REVIEW",
+                message:
+                  "Mississippi exempts retirement income once the recipient has met the retirement plan requirements, even under age 60; this estimate taxes non-early retirement income for under-60 filers. Verify plan retirement-age and service requirements before filing.",
+              },
+            ]
+          : []),
+        ...muni.muniInterestWarnings,
+      ],
+      stateNamedPaymentLines: { withholding: "12", refund: "15", owed: "14" },
+    });
+    return {
+      ...resident,
+      apportionment: proratedDeductionApportionment(
+        {
+          code: "MS",
+          formName: "Mississippi Form 80-205",
+          totalIncomeCents: msAgiCents,
+          deductionCents: sumSafeCents([deductionCents, exemptionCents]),
+          taxBeforeCredits: taxOn,
+          credits: { nonrefundableCents: 0, refundableCents: 0 },
+          ...(usedItemized && { partYearWarnings: [MS_PART_YEAR_ITEMIZED_WARNING] }),
+          lines: { income: "MS AGI", deduction: "Prorated", taxable: "Taxable", tax: "Tax" },
+        },
+        math,
+      ),
+    };
+  },
+};

@@ -1,0 +1,47 @@
+[
+  {
+    "id": "obbb-senior-tips-overtime-2025",
+    "sourceCitation": "IRS Instructions for Form 1040 (2025), Schedule 1-A (OBBBA) Additional Deductions, Senior, Tips, and Overtime Worksheets; https://www.irs.gov/pub/irs-prior/i1040gi--2025.pdf",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-08",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "primaryAge": 67,
+      "state": "none",
+      "roundingMode": "wholeDollar",
+      "w2s": [{ "id": "w1", "owner": "primary", "employer": "Hospitality Co", "box1WagesCents": 9500000, "box2FedWithheldCents": 0 }],
+      "obbbDeductions": { "qualifiedTipsCents": 1000000, "qualifiedOvertimeCents": 800000, "primaryAge65OrOlder": true }
+    },
+    "expected": {
+      "federal.agiCents": 9500000,
+      "federal.deductionCents": 1775000,
+      "federal.obbbDeductions.seniorDeductionCents": 480000,
+      "federal.obbbDeductions.tipsDeductionCents": 1000000,
+      "federal.obbbDeductions.overtimeDeductionCents": 800000,
+      "federal.obbbDeductionsCents": 2280000,
+      "federal.taxableIncomeCents": 5445000
+    }
+  },
+  {
+    "id": "obbb-salt-phasedown-2026",
+    "sourceCitation": "IRS Instructions for Schedule A (2026), State and Local Taxes Deduction Worksheet (OBBBA SALT Cap Phase-Down); https://www.irs.gov/pub/irs-pdf/i1040sa.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2026-12-08",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "mfj",
+      "state": "none",
+      "roundingMode": "wholeDollar",
+      "w2s": [{ "id": "w1", "owner": "primary", "employer": "Partners LLP", "box1WagesCents": 55500000, "box2FedWithheldCents": 0 }],
+      "scheduleA": { "stateAndLocalTaxesCents": 3500000, "realEstateTaxesCents": 1500000, "mortgageInterestCents": 1200000 }
+    },
+    "expected": {
+      "federal.agiCents": 55500000,
+      "federal.scheduleA.saltLimitCents": 2540000,
+      "federal.scheduleA.saltCappedCents": 2540000,
+      "federal.deductionCents": 3740000,
+      "federal.taxableIncomeCents": 51760000
+    }
+  }
+]

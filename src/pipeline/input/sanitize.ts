@@ -1,0 +1,221 @@
+import { isCallerLabelKey } from "../../redaction/diagnostic-catalog.js";
+import { redactUnmaskedTins } from "../../redaction/tax-ids.js";
+
+const EMAIL_PATTERN = /[\p{L}\p{N}_.%+'-]{1,64}@(?:[\p{L}\p{N}-]{1,63}\.){1,8}[\p{L}\p{N}]{2,24}/gu;
+
+const MAX_COLLECTED_LABELS = 256;
+const MAX_COLLECT_NODES = 20_000;
+const MAX_SHORT_LABEL_LENGTH = 128;
+const MAX_LONG_LABEL_LENGTH = 1_024;
+const MAX_CHUNKS_PER_LABEL = 4;
+const MAX_TOTAL_LABEL_CHARS = 32_768;
+const MAX_SANITIZED_ISSUES = 50;
+
+function isRecordValue(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function boundedLabelParts(label: string): string[] {
+  if (label.length <= MAX_LONG_LABEL_LENGTH) return [label];
+  const parts: string[] = [];
+  const headLimit = (MAX_CHUNKS_PER_LABEL - 1) * MAX_LONG_LABEL_LENGTH;
+  for (let offset = 0; offset < Math.min(label.length, headLimit); offset += MAX_LONG_LABEL_LENGTH) {
+    parts.push(label.slice(offset, offset + MAX_LONG_LABEL_LENGTH));
+  }
+  const tail = label.slice(-MAX_LONG_LABEL_LENGTH);
+  if (tail.length >= 2) parts.push(tail);
+  return parts;
+}
+
+type LabelQueueItem = { kind: "record"; value: Record<string, unknown> } | { kind: "array"; items: readonly unknown[]; index: number };
+
+const PRIORITY_LABEL_KEYS: ReadonlySet<string> = new Set([
+  "accountId",
+  "accountNumber",
+  "ssn",
+  "ein",
+  "broker",
+  "employer",
+  "payer",
+  "institution",
+  "firstName",
+  "lastName",
+  "recipientName",
+  "payerName",
+  "lenderName",
+  "address",
+]);
+
+function addLabelBounded(raw: string, out: Set<string>, budget: { chars: number }): void {
+  const trimmed = raw.trim();
+  if (trimmed.length < 2) return;
+  for (const part of boundedLabelParts(trimmed)) {
+    if (out.size >= MAX_COLLECTED_LABELS) return;
+    if (out.has(part)) continue;
+    if (budget.chars + part.length > MAX_TOTAL_LABEL_CHARS) continue;
+    out.add(part);
+    budget.chars += part.length;
+  }
+}
+
+function visitRecord(
+  record: Record<string, unknown>,
+  queue: LabelQueueItem[],
+  priority: Set<string>,
+  priorityBudget: { chars: number },
+  secondary: Set<string>,
+  secondaryBudget: { chars: number },
+): void {
+  for (const [key, entry] of Object.entries(record)) {
+    if (isCallerLabelKey(key) && typeof entry === "string") {
+      if (PRIORITY_LABEL_KEYS.has(key)) addLabelBounded(entry, priority, priorityBudget);
+      else addLabelBounded(entry, secondary, secondaryBudget);
+    } else if (Array.isArray(entry)) {
+      if (entry.length > 0) queue.push({ kind: "array", items: entry, index: 0 });
+    } else if (isRecordValue(entry)) {
+      queue.push({ kind: "record", value: entry });
+    }
+  }
+}
+
+export function collectCallerLabels(value: unknown, out: Set<string>): void {
+  const queue: LabelQueueItem[] = [];
+  if (Array.isArray(value)) {
+    if (value.length > 0) queue.push({ kind: "array", items: value, index: 0 });
+  } else if (isRecordValue(value)) {
+    queue.push({ kind: "record", value });
+  }
+  const priority = new Set<string>();
+  const secondary = new Set<string>();
+  const priorityBudget = { chars: 0 };
+  const secondaryBudget = { chars: 0 };
+  let head = 0;
+  let nodes = 0;
+  while (head < queue.length) {
+    const current = queue[head];
+    head += 1;
+    if (current === undefined) break;
+    nodes += 1;
+    if (nodes > MAX_COLLECT_NODES || priority.size >= MAX_COLLECTED_LABELS) break;
+    if (current.kind === "record") {
+      visitRecord(current.value, queue, priority, priorityBudget, secondary, secondaryBudget);
+      continue;
+    }
+    const entry = current.items[current.index];
+    if (current.index + 1 < current.items.length) {
+      queue.push({ kind: "array", items: current.items, index: current.index + 1 });
+    }
+    if (Array.isArray(entry)) {
+      if (entry.length > 0) queue.push({ kind: "array", items: entry, index: 0 });
+    } else if (isRecordValue(entry)) {
+      visitRecord(entry, queue, priority, priorityBudget, secondary, secondaryBudget);
+    }
+  }
+  const budget = { chars: 0 };
+  for (const existing of out) budget.chars += existing.length;
+  for (const label of priority) addLabelBounded(label, out, budget);
+  for (const label of secondary) addLabelBounded(label, out, budget);
+}
+
+export interface ComplexityLimits {
+  maxDepth?: number;
+  maxNodes?: number;
+  maxArrayLength?: number;
+}
+
+export function exceedsComplexityLimits(value: unknown, limits?: ComplexityLimits): boolean {
+  const maxDepth = limits?.maxDepth ?? 24;
+  const maxNodes = limits?.maxNodes ?? 20_000;
+  const maxArrayLength = limits?.maxArrayLength ?? 2_500;
+  const stack: Array<{ value: unknown; depth: number }> = [{ value, depth: 0 }];
+  let nodes = 0;
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (current === undefined) break;
+    nodes += 1;
+    if (nodes > maxNodes || current.depth > maxDepth) return true;
+    if (Array.isArray(current.value)) {
+      if (current.value.length > maxArrayLength) return true;
+      for (const item of current.value) stack.push({ value: item, depth: current.depth + 1 });
+      continue;
+    }
+    if (!isRecordValue(current.value)) continue;
+    for (const entry of Object.values(current.value)) stack.push({ value: entry, depth: current.depth + 1 });
+  }
+  return false;
+}
+
+export function hasOversizedArray(value: unknown, maxLength: number, maxNodes: number = MAX_COLLECT_NODES): boolean {
+  const stack: unknown[] = [value];
+  let nodes = 0;
+  while (stack.length > 0) {
+    const current = stack.pop();
+    nodes += 1;
+    if (nodes > maxNodes) return true;
+    if (Array.isArray(current)) {
+      if (current.length > maxLength) return true;
+      for (const item of current) {
+        if (typeof item === "object" && item !== null) stack.push(item);
+      }
+      continue;
+    }
+    if (!isRecordValue(current)) continue;
+    for (const entry of Object.values(current)) {
+      if (typeof entry === "object" && entry !== null) stack.push(entry);
+    }
+  }
+  return false;
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+export function createDiagnosticSanitizer(labels: readonly string[]): (message: string) => string {
+  const expanded = new Set<string>();
+  for (const label of labels) {
+    if (label.length === 0) continue;
+    for (const part of boundedLabelParts(label)) expanded.add(part);
+  }
+  const unique: string[] = [];
+  let totalChars = 0;
+  for (const label of [...expanded].sort((a, b) => b.length - a.length)) {
+    if (unique.length >= MAX_COLLECTED_LABELS) break;
+    if (totalChars + label.length > MAX_TOTAL_LABEL_CHARS) continue;
+    unique.push(label);
+    totalChars += label.length;
+  }
+  const longLabels = unique.filter((label) => label.length > MAX_SHORT_LABEL_LENGTH);
+  const shortLabels = unique.filter((label) => label.length <= MAX_SHORT_LABEL_LENGTH);
+  const longPattern = longLabels.length > 0 ? new RegExp(longLabels.map(escapeRegExp).join("|"), "giu") : null;
+  const shortPattern =
+    shortLabels.length > 0
+      ? new RegExp(`(?<![\\p{L}\\p{N}])(?:${shortLabels.map(escapeRegExp).join("|")})(?![\\p{L}\\p{N}])`, "giu")
+      : null;
+  return (message: string): string => {
+    const afterLong = longPattern ? message.replace(longPattern, "[redacted]") : message;
+    const stripped = shortPattern ? afterLong.replace(shortPattern, "[redacted]") : afterLong;
+    return redactUnmaskedTins(stripped.replace(EMAIL_PATTERN, "[redacted]"));
+  };
+}
+
+export function sanitizeDiagnosticMessage(message: string, labels: readonly string[]): string {
+  return createDiagnosticSanitizer(labels)(message);
+}
+
+const SAFE_PATH_SEGMENT = /^(?:(?=[A-Za-z0-9_]*[A-Za-z])[A-Za-z0-9_]{1,64}|\d{1,5})$/;
+
+function sanitizeIssuePath(path: string): string {
+  if (!path) return "root";
+  return path
+    .split(".")
+    .map((segment) => (SAFE_PATH_SEGMENT.test(segment) ? segment : "[invalid_key]"))
+    .join(".");
+}
+
+export function sanitizeIssues<T extends { path: string; message: string }>(issues: readonly T[], labels: readonly string[]): T[] {
+  const sanitize = createDiagnosticSanitizer(labels);
+  return issues
+    .slice(0, MAX_SANITIZED_ISSUES)
+    .map((issue) => ({ ...issue, path: sanitizeIssuePath(issue.path), message: sanitize(issue.message) }));
+}

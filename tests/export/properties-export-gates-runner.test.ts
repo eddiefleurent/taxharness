@@ -1,0 +1,321 @@
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { computeFormalCacheKey } from "../../scripts/verify/formal-cache.js";
+import {
+  defaultExportGateChecks,
+  EXPORT_RECONCILIATION_TEMPLATE_INPUTS,
+  exportGateCacheMap,
+  runExportGates,
+} from "../../scripts/verify/run-export-gates.js";
+import { type FormalCheckSpec, formatReport } from "../../scripts/verify/run-formal-z3.js";
+import { CREDIT_SCHEDULE_STATE_FORM_TEMPLATE_KEYS, OFFICIAL_STATE_FORM_TEMPLATE_KEYS } from "../../src/export/acroform-manifest.js";
+import { SUPPORTING_FORM_KEYS, supportingTemplateKey } from "../../src/export/federal/supporting-forms.js";
+
+describe("export-gates parallel runner", () => {
+  it("builds all three export gate check specs with bun and template cache inputs", () => {
+    const formalDir = "formal";
+    const specs = defaultExportGateChecks({ formalDir, bunPath: "/usr/local/bin/bun" });
+
+    expect(specs.map((spec) => spec.name)).toEqual(["export-reconciliation", "export-gate", "readiness-matrix"]);
+    expect(specs.every((spec) => spec.command === "/usr/local/bin/bun")).toBe(true);
+    expect(specs.map((spec) => path.basename(spec.args[0]!))).toEqual([
+      "check-export-reconciliation.ts",
+      "check-export-gate.ts",
+      "check-readiness-matrix.ts",
+    ]);
+
+    const reconciliation = specs.find((spec) => spec.name === "export-reconciliation");
+    expect(reconciliation?.env?.TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES).toBe("1");
+    expect(reconciliation?.cache?.entrypoints).toEqual([path.join(formalDir, "export", "check-export-reconciliation.ts")]);
+    for (const input of EXPORT_RECONCILIATION_TEMPLATE_INPUTS) {
+      expect(reconciliation?.cache?.extraInputs).toContain(input);
+    }
+    expect(reconciliation?.cache?.extraInputs).toContain("assets/forms/2025/*.pdf");
+    expect(reconciliation?.cache?.extraInputs).toContain("assets/forms/2025/states/*.pdf");
+    expect(reconciliation?.cache?.extraInputs).toContain("src/export/acroform-manifest.ts");
+
+    const report = formatReport(
+      specs.map((spec) => ({ name: spec.name, exitCode: 0, signal: null, durationMs: 500, stdout: "RESULT ok\n", stderr: "" })),
+      750,
+      "verify-export-gates",
+    );
+    expect(report).toContain("=== verify-export-gates summary (wall 0.75s) ===");
+  });
+
+  it("invalidates export-reconciliation cache keys when 2025 PDFs or acroform-manifest change", async () => {
+    const workspace = mkdtempSync(path.join(tmpdir(), "taxharness-export-gates-cache-"));
+    try {
+      const formalDir = "formal";
+      mkdirSync(path.join(workspace, formalDir, "export"), { recursive: true });
+      mkdirSync(path.join(workspace, "assets/forms/2025"), { recursive: true });
+      mkdirSync(path.join(workspace, "src/export"), { recursive: true });
+      writeFileSync(path.join(workspace, "tsconfig.json"), "{}\n");
+      writeFileSync(path.join(workspace, "package.json"), '{"name":"fixture"}\n');
+      writeFileSync(path.join(workspace, formalDir, "export", "check-export-reconciliation.ts"), "export const ok = true;\n");
+      writeFileSync(path.join(workspace, "src/export/acroform-manifest.ts"), 'export const CORE = ["f1040"];\n');
+      writeFileSync(path.join(workspace, "assets/forms/2025/f1040.pdf"), "%PDF-1.7-v1\n");
+
+      const cacheSpec = exportGateCacheMap(formalDir)["export-reconciliation"]!;
+      const keyInitial = await computeFormalCacheKey({ name: "export-reconciliation", cwd: workspace, ...cacheSpec });
+
+      writeFileSync(path.join(workspace, "assets/forms/2025/f1040.pdf"), "%PDF-1.7-v2\n");
+      const keyPdfChanged = await computeFormalCacheKey({ name: "export-reconciliation", cwd: workspace, ...cacheSpec });
+      expect(keyPdfChanged).not.toBe(keyInitial);
+
+      rmSync(path.join(workspace, "assets/forms/2025/f1040.pdf"));
+      const keyPdfRemoved = await computeFormalCacheKey({ name: "export-reconciliation", cwd: workspace, ...cacheSpec });
+      expect(keyPdfRemoved).not.toBe(keyPdfChanged);
+      expect(keyPdfRemoved).not.toBe(keyInitial);
+
+      writeFileSync(path.join(workspace, "src/export/acroform-manifest.ts"), 'export const CORE = ["f1040", "f8949"];\n');
+      const keyManifestChanged = await computeFormalCacheKey({ name: "export-reconciliation", cwd: workspace, ...cacheSpec });
+      expect(keyManifestChanged).not.toBe(keyPdfRemoved);
+
+      mkdirSync(path.join(workspace, "assets/forms/2025/states"), { recursive: true });
+      writeFileSync(path.join(workspace, "assets/forms/2025/states/me_1040me.pdf"), "%PDF-1.7-state-v1\n");
+      const keyStateAdded = await computeFormalCacheKey({ name: "export-reconciliation", cwd: workspace, ...cacheSpec });
+      expect(keyStateAdded).not.toBe(keyManifestChanged);
+
+      writeFileSync(path.join(workspace, "assets/forms/2025/states/me_1040me.pdf"), "%PDF-1.7-state-v2\n");
+      const keyStateChanged = await computeFormalCacheKey({ name: "export-reconciliation", cwd: workspace, ...cacheSpec });
+      expect(keyStateChanged).not.toBe(keyStateAdded);
+
+      rmSync(path.join(workspace, "assets/forms/2025/states/me_1040me.pdf"));
+      const keyStateRemoved = await computeFormalCacheKey({ name: "export-reconciliation", cwd: workspace, ...cacheSpec });
+      expect(keyStateRemoved).not.toBe(keyStateChanged);
+      expect(keyStateRemoved).not.toBe(keyStateAdded);
+    } finally {
+      rmSync(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it("caches passing export gates, skips caching failures, and propagates non-zero exit codes", async () => {
+    const workspace = mkdtempSync(path.join(tmpdir(), "taxharness-export-gates-run-"));
+    const cacheDir = mkdtempSync(path.join(tmpdir(), "taxharness-export-gates-dir-"));
+    try {
+      mkdirSync(path.join(workspace, "checks"), { recursive: true });
+      writeFileSync(path.join(workspace, "checks/a.ts"), "export const a = 1;\n");
+      writeFileSync(path.join(workspace, "checks/b.ts"), "export const b = 2;\n");
+
+      let callsA = 0;
+      let callsB = 0;
+      let failB = true;
+
+      const specs: FormalCheckSpec[] = [
+        { name: "gate-a", command: "bun", args: ["checks/a.ts"], cache: { entrypoints: ["checks/a.ts"], extraInputs: [] } },
+        { name: "gate-b", command: "bun", args: ["checks/b.ts"], cache: { entrypoints: ["checks/b.ts"], extraInputs: [] } },
+      ];
+
+      const runCheck = async (spec: FormalCheckSpec) => {
+        if (spec.name === "gate-a") {
+          callsA += 1;
+          return { name: spec.name, exitCode: 0, signal: null, durationMs: 10, stdout: "ok\n", stderr: "" };
+        }
+        callsB += 1;
+        return {
+          name: spec.name,
+          exitCode: failB ? 2 : 0,
+          signal: null,
+          durationMs: 12,
+          stdout: "",
+          stderr: failB ? "missing template\n" : "",
+        };
+      };
+
+      const first = await runExportGates(specs, { cwd: workspace, cacheDir, env: {}, runCheck });
+      expect(first.exitCode).toBe(2);
+      expect(callsA).toBe(1);
+      expect(callsB).toBe(1);
+
+      failB = false;
+      const second = await runExportGates(specs, { cwd: workspace, cacheDir, env: {}, runCheck });
+      expect(second.exitCode).toBe(0);
+      expect(callsA).toBe(1);
+      expect(callsB).toBe(2);
+      expect(second.results[0]?.stdout).toContain("[formal-cache] HIT");
+    } finally {
+      rmSync(workspace, { recursive: true, force: true });
+      rmSync(cacheDir, { recursive: true, force: true });
+    }
+  });
+
+  it("fails closed when 2025 IRS PDFs are absent under TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES=1", () => {
+    const emptyCwd = mkdtempSync(path.join(tmpdir(), "taxharness-missing-pdfs-"));
+    try {
+      const checkScript = path.resolve(process.cwd(), "formal/export/check-export-reconciliation.ts");
+      const result = spawnSync(
+        "bun",
+        ["-e", `const mod = await import(${JSON.stringify(checkScript)}); await mod.verifyExportReconciliation();`],
+        { cwd: emptyCwd, encoding: "utf8", env: { ...process.env, TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES: "1" } },
+      );
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain("Official 2025 IRS or state templates are missing");
+    } finally {
+      rmSync(emptyCwd, { recursive: true, force: true });
+    }
+  });
+
+  it("throws an error naming the missing state key when requireTemplates is true and one state PDF is missing", () => {
+    const workspace = mkdtempSync(path.join(tmpdir(), "taxharness-missing-one-state-"));
+    try {
+      const formsDir = path.join(workspace, "assets/forms/2025");
+      const statesDir = path.join(formsDir, "states");
+      mkdirSync(statesDir, { recursive: true });
+      const federalFiles = [
+        "f1040.pdf",
+        "f1040sd.pdf",
+        "f8949.pdf",
+        "f1040sb.pdf",
+        "f1040s8.pdf",
+        ...SUPPORTING_FORM_KEYS.map((key) => `${supportingTemplateKey(key)}.pdf`),
+      ];
+      for (const file of federalFiles) {
+        writeFileSync(path.join(formsDir, file), "%PDF-1.7\n");
+      }
+      for (const key of OFFICIAL_STATE_FORM_TEMPLATE_KEYS) {
+        if (key === "me_1040me") continue;
+        writeFileSync(path.join(statesDir, `${key}.pdf`), "%PDF-1.7\n");
+      }
+      for (const key of CREDIT_SCHEDULE_STATE_FORM_TEMPLATE_KEYS) {
+        writeFileSync(path.join(statesDir, `${key}.pdf`), "%PDF-1.7\n");
+      }
+      const checkScript = path.resolve(process.cwd(), "formal/export/check-export-reconciliation.ts");
+      const result = spawnSync(
+        "bun",
+        [
+          "-e",
+          `const mod = await import(${JSON.stringify(checkScript)}); await mod.verifyExportReconciliation({ requireTemplates: true });`,
+        ],
+        { cwd: workspace, encoding: "utf8" },
+      );
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain("me_1040me");
+    } finally {
+      rmSync(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it("runs all present state vectors and reports the missing state key when requireTemplates is false with 78 of 79 state PDFs", () => {
+    const workspace = mkdtempSync(path.join(tmpdir(), "taxharness-non-strict-78-states-"));
+    try {
+      const formsDir = path.join(workspace, "assets/forms/2025");
+      const statesDir = path.join(formsDir, "states");
+      mkdirSync(statesDir, { recursive: true });
+      const federalFiles = [
+        "f1040.pdf",
+        "f1040sd.pdf",
+        "f8949.pdf",
+        "f1040sb.pdf",
+        "f1040s8.pdf",
+        ...SUPPORTING_FORM_KEYS.map((key) => `${supportingTemplateKey(key)}.pdf`),
+      ];
+      for (const file of federalFiles) {
+        writeFileSync(path.join(formsDir, file), "%PDF-1.7\n");
+      }
+      for (const key of OFFICIAL_STATE_FORM_TEMPLATE_KEYS) {
+        if (key === "me_1040me") continue;
+        writeFileSync(path.join(statesDir, `${key}.pdf`), "%PDF-1.7\n");
+      }
+      for (const key of CREDIT_SCHEDULE_STATE_FORM_TEMPLATE_KEYS) {
+        writeFileSync(path.join(statesDir, `${key}.pdf`), "%PDF-1.7\n");
+      }
+      const checkScript = path.resolve(process.cwd(), "formal/export/check-export-reconciliation.ts");
+      const script = [
+        `const mod = await import(${JSON.stringify(checkScript)});`,
+        "const report = await mod.verifyExportReconciliation({",
+        "  requireTemplates: false,",
+        "  runTasks: async (tasks) => tasks.map((task) => ({",
+        '    pdfFields: task.kind === "pdf" ? 1 : 0,',
+        '    scheduleChecks: task.kind === "schedule" ? 1 : 0,',
+        "    transferChecks: 0,",
+        '    statePdfFields: task.kind === "state" ? 1 : 0,',
+        "  })),",
+        "});",
+        "console.log(JSON.stringify(report));",
+      ].join("\n");
+      const result = spawnSync("bun", ["-e", script], { cwd: workspace, encoding: "utf8" });
+      expect(result.status, result.stderr).toBe(0);
+      const parsed: unknown = JSON.parse(result.stdout.trim().split("\n").at(-1) ?? "{}");
+      expect(parsed).toMatchObject({ templatesFound: true, stateTemplatesFound: false, missingStateTemplates: ["me_1040me"] });
+      if (typeof parsed !== "object" || parsed === null) throw new Error("expected report object");
+      const vectors = Reflect.get(parsed, "statePdfVectors");
+      const fields = Reflect.get(parsed, "statePdfFields");
+      expect(typeof vectors).toBe("number");
+      expect(vectors).toBeGreaterThanOrEqual(90);
+      expect(fields).toBe(vectors);
+    } finally {
+      rmSync(workspace, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  const realFormsDir = path.resolve(process.cwd(), "assets/forms/2025");
+  const realStatesDir = path.join(realFormsDir, "states");
+  const hasRealForms =
+    existsSync(path.join(realFormsDir, "f1040.pdf")) &&
+    OFFICIAL_STATE_FORM_TEMPLATE_KEYS.filter((key) => key !== "me_1040me").every((key) =>
+      existsSync(path.join(realStatesDir, `${key}.pdf`)),
+    ) &&
+    CREDIT_SCHEDULE_STATE_FORM_TEMPLATE_KEYS.every((key) => existsSync(path.join(realStatesDir, `${key}.pdf`)));
+
+  it.skipIf(!hasRealForms && process.env.TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES !== "1")(
+    "loads present state PDFs without failing when one state PDF is absent on disk",
+    () => {
+      const workspace = mkdtempSync(path.join(tmpdir(), "taxharness-real-60-states-"));
+      try {
+        const formsDir = path.join(workspace, "assets/forms/2025");
+        const statesDir = path.join(formsDir, "states");
+        mkdirSync(statesDir, { recursive: true });
+        for (const entry of readdirSync(realFormsDir)) {
+          if (!entry.endsWith(".pdf")) continue;
+          symlinkSync(path.join(realFormsDir, entry), path.join(formsDir, entry));
+        }
+        for (const key of OFFICIAL_STATE_FORM_TEMPLATE_KEYS) {
+          if (key === "me_1040me") continue;
+          symlinkSync(path.join(realStatesDir, `${key}.pdf`), path.join(statesDir, `${key}.pdf`));
+        }
+        for (const key of CREDIT_SCHEDULE_STATE_FORM_TEMPLATE_KEYS) {
+          symlinkSync(path.join(realStatesDir, `${key}.pdf`), path.join(statesDir, `${key}.pdf`));
+        }
+        const checkScript = path.resolve(process.cwd(), "formal/export/check-export-reconciliation.ts");
+        const result = spawnSync(
+          "bun",
+          [
+            "-e",
+            `const mod = await import(${JSON.stringify(checkScript)}); const res = await mod.runReconciliationTask({ kind: "state", index: 0 }); console.log(JSON.stringify(res));`,
+          ],
+          { cwd: workspace, encoding: "utf8" },
+        );
+        expect(result.status, result.stderr).toBe(0);
+        const parsed: unknown = JSON.parse(result.stdout.trim().split("\n").at(-1) ?? "{}");
+        expect(parsed).toMatchObject({ pdfFields: 0, scheduleChecks: 0, transferChecks: 0 });
+        expect(typeof parsed === "object" && parsed !== null && "statePdfFields" in parsed && Number(parsed.statePdfFields) > 0).toBe(true);
+      } finally {
+        rmSync(workspace, { recursive: true, force: true });
+      }
+    },
+    30_000,
+  );
+
+  it.skipIf(!hasRealForms && process.env.TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES !== "1")(
+    "lists exact missing template keys in stderr from audit-pdf-visuals.ts when a pinned template is missing",
+    () => {
+      const workspace = mkdtempSync(path.join(tmpdir(), "taxharness-audit-missing-state-"));
+      try {
+        const formsDir = path.join(workspace, "assets/forms/2025");
+        mkdirSync(formsDir, { recursive: true });
+        symlinkSync(path.resolve(process.cwd(), "src"), path.join(workspace, "src"));
+        symlinkSync(path.join(realFormsDir, "f1040.pdf"), path.join(formsDir, "f1040.pdf"));
+        const auditScript = path.resolve(process.cwd(), "scripts/verify/audit-pdf-visuals.ts");
+        const result = spawnSync("bun", [auditScript, workspace], { cwd: process.cwd(), encoding: "utf8" });
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain("me_1040me");
+      } finally {
+        rmSync(workspace, { recursive: true, force: true });
+      }
+    },
+    30_000,
+  );
+});

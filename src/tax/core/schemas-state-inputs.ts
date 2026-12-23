@@ -1,0 +1,183 @@
+import { z } from "zod";
+import { CentsSchema, falseBool, monthCount, NonNegativeCentsSchema, US_STATE_CODES, zeroCents } from "./schemas-forms.js";
+import { InCountySchema, MdCountySchema } from "./state-counties.js";
+
+export { IN_COUNTIES, type InCounty, InCountySchema, MD_COUNTIES, type MdCounty, MdCountySchema } from "./state-counties.js";
+
+const MctmtZoneSchema = z.enum(["zone1", "zone2", "none"]);
+export type MctmtZone = z.infer<typeof MctmtZoneSchema>;
+
+const NyLocalResidencyInputSchema = z.object({
+  nycFullYearResident: z.boolean().optional(),
+  yonkersFullYearResident: z.boolean().optional(),
+  nycPartYearResident: z.boolean().optional(),
+  nycMonthsResident: z.number().int().min(1).max(12).optional(),
+  nycPartYearTaxableIncomeCents: NonNegativeCentsSchema.optional(),
+  yonkersPartYearResident: z.boolean().optional(),
+  yonkersIncomePercentageBps: z.number().int().min(0).max(10_000).optional(),
+  yonkersMonthsResident: z.number().int().min(1).max(12).optional(),
+  yonkersPartYearNetStateTaxCents: NonNegativeCentsSchema.optional(),
+  mctmtZone: MctmtZoneSchema.optional(),
+  useTaxCents: zeroCents,
+  nycUnder4CareExpensesCents: NonNegativeCentsSchema.optional(),
+});
+
+const OrLocalResidencyInputSchema = z.object({ metroShsResident: z.boolean().optional(), multnomahPfaResident: z.boolean().optional() });
+
+export const OtherStateCreditInputSchema = z.object({
+  otherState: z.enum(US_STATE_CODES),
+  doubleTaxedIncomeCents: NonNegativeCentsSchema.optional(),
+  actualOtherStateTaxPaidCents: NonNegativeCentsSchema.optional(),
+  entityLevelPtetPaidCents: NonNegativeCentsSchema.optional(),
+});
+export type OtherStateCreditInput = z.infer<typeof OtherStateCreditInputSchema>;
+
+export const StateResidencySchema = z
+  .object({
+    state: z.enum(US_STATE_CODES),
+    residency: z.enum(["full_year", "part_year", "nonresident"]),
+    apportionmentRatio: z.number().min(0).optional(),
+    stateSourceIncomeCents: CentsSchema.optional(),
+    stateSourceFederalAgiCents: CentsSchema.optional(),
+    coSourceModifiedAmtiCents: CentsSchema.optional(),
+    mdSourceNetCapitalGainCents: NonNegativeCentsSchema.optional(),
+    stateSourceLongTermCapitalGainCents: NonNegativeCentsSchema.optional(),
+    doubleTaxedIncomeCents: NonNegativeCentsSchema.optional(),
+    actualOtherStateTaxPaidCents: NonNegativeCentsSchema.optional(),
+    otherStateCredits: z.array(OtherStateCreditInputSchema).max(60).optional(),
+    residentDays: z.number().int().min(0).max(366).optional(),
+    residentMonths: monthCount.optional(),
+    startDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional(),
+    endDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional(),
+  })
+  .refine((entry) => entry.residency !== "full_year" || (entry.apportionmentRatio ?? 1) === 1, {
+    path: ["apportionmentRatio"],
+    message: "Full-year residency uses an apportionment ratio of 1",
+  })
+  .refine((entry) => entry.state === "NY" || entry.state === "NC" || (entry.apportionmentRatio ?? 0) <= 1, {
+    path: ["apportionmentRatio"],
+    message: "Apportionment ratio must not exceed 1 outside New York and North Carolina",
+  });
+export type StateResidency = z.infer<typeof StateResidencySchema>;
+
+const NyRealPropertyTaxCreditInputSchema = z.object({
+  tenure: z.enum(["renter", "homeowner"]),
+  rentPaidCents: zeroCents,
+  rentIncludesHeat: falseBool,
+  rentIncludesGas: falseBool,
+  rentIncludesElectricity: falseBool,
+  rentIncludesFurnishings: falseBool,
+  rentIncludesBoard: falseBool,
+  monthsRentPaid: monthCount.optional(),
+  propertyTaxesPaidCents: zeroCents,
+  specialAssessmentsCents: zeroCents,
+  householdMember65OrOlder: z.boolean().optional(),
+  occupiedSixMonthsOrMore: z.boolean().default(true),
+  ownedRealPropertyOver85k: falseBool,
+  residenceExemptFromRealPropertyTax: falseBool,
+});
+
+export const STATE_ADJUSTMENT_INPUT_FIELDS = {
+  caScheduleCaAdditionsCents: zeroCents,
+  caScheduleCaSubtractionsCents: zeroCents,
+  caUseTaxCents: zeroCents,
+  nyLocalResidency: NyLocalResidencyInputSchema.optional().describe(
+    "New York City / Yonkers residency and MCTMT zone (zone1 | zone2 | none).",
+  ),
+  mctmtZone: MctmtZoneSchema.optional().describe("Optional explicit NY MCTMT zone (zone1 | zone2 | none) for self-employed filers."),
+  nyPretaxBenefitsAdditionCents: zeroCents,
+  nyAlimonyPaidSubtractionCents: zeroCents,
+  nyRealPropertyTaxCredit: NyRealPropertyTaxCreditInputSchema.optional(),
+  nyStarCreditCents: zeroCents,
+  ilEducationExpensesCents: zeroCents,
+  ilScheduleMOtherAdditionsCents: zeroCents,
+  ncScheduleSAdditionsCents: zeroCents,
+  ncUseTaxCents: zeroCents,
+  ncApplyToEstimatedTaxCents: zeroCents,
+  ncVoluntaryContributionsCents: zeroCents,
+  mdCounty: MdCountySchema.optional().describe(
+    "Maryland county of residence or Baltimore City for Form 502 local income tax. Clears MD_LOCAL_INCOME_TAX_NOT_INCLUDED.",
+  ),
+  mdLocalTaxRateOverride: z
+    .number()
+    .positive()
+    .max(0.05)
+    .optional()
+    .describe("Optional Maryland local income tax rate override as a decimal (e.g. 0.032 for 3.20%)."),
+  mdExemptCapitalGainsCents: NonNegativeCentsSchema.optional().describe(
+    "Maryland Form 502CG exempt capital gains excluded from the 2% capital gains surtax, in integer cents.",
+  ),
+  mdSourceNetCapitalGainCents: NonNegativeCentsSchema.optional().describe(
+    "Maryland-sourced net capital gain for Form 505 or part-year Form 502CG 2% surtax before exclusions, in integer cents.",
+  ),
+  inCounty: InCountySchema.optional().describe(
+    "Indiana county of residence on January 1 for Form IT-40 Schedule CT-40 county income tax. Clears IN_COUNTY_INCOME_TAX_NOT_INCLUDED.",
+  ),
+  inNonresidentWorkCounty: InCountySchema.optional().describe(
+    "Indiana county of principal employment on January 1 for Form IT-40PNR nonresident county income tax.",
+  ),
+  iaSchoolDistrictCode: z
+    .string()
+    .trim()
+    .min(1)
+    .max(20)
+    .optional()
+    .describe("Optional Iowa school district number or name for IA 1040 line 19 surtax."),
+  iaSchoolDistrictSurtaxRate: z
+    .number()
+    .min(0)
+    .max(0.2)
+    .optional()
+    .describe(
+      "Iowa school district surtax rate as a decimal (e.g. 0.05 for 5%, or 0 if no surtax applies). Clears IA_LOCAL_SURTAX_NOT_INCLUDED.",
+    ),
+  iaEmsSurtaxRate: z
+    .number()
+    .min(0)
+    .max(0.01)
+    .optional()
+    .describe("Optional Iowa Emergency Medical Services (EMS) surtax rate as a decimal (e.g. 0.01 for 1%)."),
+  scheduleDRateGainConfirmed: z
+    .boolean()
+    .optional()
+    .describe(
+      "Confirm $0 of 28% collectibles gain (Schedule D line 18) and $0 of 25% unrecaptured section 1250 gain (line 19). Clears SCHEDULE_D_RATE_GAIN_REVIEW.",
+    ),
+  or2024TaxLiabilityCents: NonNegativeCentsSchema.optional().describe(
+    "2025 Oregon kicker worksheet Part A line 3 for a filed 2024 return (OR-40 line 24, OR-40-P line 49 or OR-40-N line 50 less credits 802/815). Use only when Part A determines the claim.",
+  ),
+  orLocalResidency: OrLocalResidencyInputSchema.optional().describe(
+    "Oregon Portland Metro Supportive Housing Services and Multnomah County Preschool for All residency. Clears OR_LOCAL_TAX_NOT_INCLUDED when specified.",
+  ),
+  waExemptCapitalGainsCents: NonNegativeCentsSchema.optional().describe(
+    "Washington capital gains exempt from RCW 82.87 excise tax (real estate, retirement accounts), in integer cents.",
+  ),
+  waPost2021LossCarryforwardCents: NonNegativeCentsSchema.optional().describe(
+    "Washington-allowable post-2021 (2022+) long-term capital loss carryforward, in integer cents.",
+  ),
+  waExemptLossOffsetCents: NonNegativeCentsSchema.optional().describe(
+    "Long-term capital losses from exempt Washington transactions added back under RCW 82.87, in integer cents.",
+  ),
+  waOtherDeductionsCents: NonNegativeCentsSchema.optional().describe(
+    "Other statutory Washington capital gains deductions (qualified family-owned small business, charitable), in integer cents.",
+  ),
+  waCapitalGainsConfirmed: z
+    .boolean()
+    .optional()
+    .describe(
+      "Confirm Washington capital-gains exemption review is complete. Clears WA_CAPITAL_GAINS_EXCISE_TAX and includes computed excise tax.",
+    ),
+  nhExemptMunicipalInterestCents: NonNegativeCentsSchema.optional().describe(
+    "New Hampshire-exempt municipal bond interest and exempt-interest dividends (NH issuers), in integer cents. Clears NH_INTEREST_DIVIDENDS_TAX.",
+  ),
+  ptetNotElectedConfirmed: z
+    .boolean()
+    .optional()
+    .describe("Confirm no pass-through entity elected state PTET for this tax year. Clears STATE_PTET_REVIEW."),
+} as const;

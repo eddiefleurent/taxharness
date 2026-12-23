@@ -1,0 +1,141 @@
+import type { Form1098Record } from "../ai/index.js";
+import { sumSafeCents } from "../tax/core/money.js";
+import type { FilingStatus, TaxReturnInputDraft } from "../tax/core/schemas.js";
+import { type ScheduleAStateWithholdingSources, stateWithholdingCentsForScheduleA } from "../tax/index.js";
+import { hasNonSaltScheduleA, mergeScheduleA } from "./return-merge-schedule-a.js";
+
+function excludeDuplicateForm1098Contributions(
+  scheduleA: TaxReturnInputDraft["scheduleA"],
+  duplicates: readonly Form1098Record[] | undefined,
+): TaxReturnInputDraft["scheduleA"] {
+  if (!scheduleA || !duplicates || duplicates.length === 0) return scheduleA;
+  const totals = duplicates.reduce(
+    (acc, record) => ({
+      mortgageInterestCents: sumSafeCents([acc.mortgageInterestCents, record.box1MortgageInterestCents, record.box6PointsPaidCents]),
+      mortgageAverageBalanceCents: sumSafeCents([acc.mortgageAverageBalanceCents, record.box2OutstandingPrincipalCents ?? 0]),
+      mortgageInsurancePremiumsCents: sumSafeCents([acc.mortgageInsurancePremiumsCents, record.box5MortgageInsurancePremiumsCents ?? 0]),
+      realEstateTaxesCents: sumSafeCents([acc.realEstateTaxesCents, record.box10PropertyTaxesCents]),
+    }),
+    { mortgageInterestCents: 0, mortgageAverageBalanceCents: 0, mortgageInsurancePremiumsCents: 0, realEstateTaxesCents: 0 },
+  );
+  const next = {
+    ...scheduleA,
+    mortgageInterestCents: Math.max(0, sumSafeCents([scheduleA.mortgageInterestCents ?? 0, -totals.mortgageInterestCents])),
+  };
+  const reduceOptional = (
+    field: "mortgageAverageBalanceCents" | "mortgageInsurancePremiumsCents" | "realEstateTaxesCents",
+    duplicateCents: number,
+  ): void => {
+    const current = next[field];
+    if (current === undefined) return;
+    const remaining = Math.max(0, sumSafeCents([current, -duplicateCents]));
+    if (remaining === 0 && duplicateCents > 0) delete next[field];
+    else next[field] = remaining;
+  };
+  reduceOptional("mortgageAverageBalanceCents", totals.mortgageAverageBalanceCents);
+  reduceOptional("mortgageInsurancePremiumsCents", totals.mortgageInsurancePremiumsCents);
+  reduceOptional("realEstateTaxesCents", totals.realEstateTaxesCents);
+  return next;
+}
+
+type WithholdingInput = Partial<
+  Pick<
+    TaxReturnInputDraft,
+    | "w2s"
+    | "form1099Rs"
+    | "form1099Necs"
+    | "form1099Miscs"
+    | "form1099Ints"
+    | "form1099Divs"
+    | "form1099Gs"
+    | "form1099Ks"
+    | "formW2Gs"
+    | "filingStatus"
+    | "scheduleCOwner"
+  >
+>;
+
+export function scheduleAWithholdingCents(
+  input: WithholdingInput,
+  filingStatus?: FilingStatus,
+  scheduleCOwner?: "primary" | "spouse",
+): number {
+  const sources: ScheduleAStateWithholdingSources = {
+    w2s: input.w2s ?? [],
+    form1099Rs: input.form1099Rs ?? [],
+    form1099Necs: input.form1099Necs ?? [],
+    form1099Miscs: input.form1099Miscs ?? [],
+    form1099Ints: input.form1099Ints ?? [],
+    form1099Divs: input.form1099Divs ?? [],
+    form1099Gs: input.form1099Gs ?? [],
+    form1099Ks: input.form1099Ks ?? [],
+    formW2Gs: input.formW2Gs ?? [],
+  };
+  return stateWithholdingCentsForScheduleA(
+    sources,
+    filingStatus ?? input.filingStatus ?? "mfj",
+    scheduleCOwner ?? input.scheduleCOwner ?? "primary",
+  );
+}
+
+export function mergeScheduleAWithSeeding(args: {
+  base: TaxReturnInputDraft["scheduleA"];
+  incoming: TaxReturnInputDraft["scheduleA"];
+  baseWithheldCents: number;
+  incomingWithheldCents: number;
+  mergedWithheldCents: number;
+  skippedWithheldCents: number;
+  lumpSumItemizedCents?: number | undefined;
+}): TaxReturnInputDraft["scheduleA"] {
+  const incomingSaltCents = args.incoming?.stateAndLocalTaxesCents ?? 0;
+  const incomingExplicit = args.incoming !== undefined && incomingSaltCents !== args.incomingWithheldCents;
+  if (args.base === undefined) {
+    if (args.incoming === undefined) return undefined;
+    if (incomingExplicit) return args.incoming;
+    if ((args.lumpSumItemizedCents ?? 0) > 0 && !hasNonSaltScheduleA(args.incoming)) return undefined;
+    return { ...args.incoming, stateAndLocalTaxesCents: args.mergedWithheldCents };
+  }
+  const baseSaltCents = args.base.stateAndLocalTaxesCents ?? 0;
+  const baseAuto = baseSaltCents === args.baseWithheldCents;
+  if (!baseAuto) {
+    if (args.incoming === undefined) return args.base;
+    const explicitIncoming = incomingExplicit ? Math.max(0, sumSafeCents([incomingSaltCents, -args.skippedWithheldCents])) : 0;
+    return mergeScheduleA(args.base, { ...args.incoming, stateAndLocalTaxesCents: explicitIncoming });
+  }
+  if (args.incoming === undefined) {
+    if (baseSaltCents === args.mergedWithheldCents) return args.base;
+    return { ...args.base, stateAndLocalTaxesCents: args.mergedWithheldCents };
+  }
+  if (incomingExplicit) {
+    const explicitIncoming = Math.max(0, sumSafeCents([incomingSaltCents, -args.skippedWithheldCents]));
+    return mergeScheduleA(args.base, { ...args.incoming, stateAndLocalTaxesCents: explicitIncoming });
+  }
+  const saltDelta = Math.max(0, sumSafeCents([args.mergedWithheldCents, -baseSaltCents]));
+  return mergeScheduleA(args.base, { ...args.incoming, stateAndLocalTaxesCents: saltDelta });
+}
+
+export function mergeBatchScheduleA(args: {
+  base: TaxReturnInputDraft;
+  incoming: TaxReturnInputDraft;
+  merged: TaxReturnInputDraft;
+  skippedSources: ScheduleAStateWithholdingSources;
+  recordsAdded: number;
+  duplicatesSkipped: number;
+  allowMerge: boolean;
+  duplicateForm1098s?: readonly Form1098Record[];
+}): TaxReturnInputDraft["scheduleA"] {
+  const incoming = excludeDuplicateForm1098Contributions(args.incoming.scheduleA, args.duplicateForm1098s);
+  const skipDuplicateOnly = args.duplicatesSkipped > 0 && args.recordsAdded === 0 && !hasNonSaltScheduleA(incoming);
+  if (!args.allowMerge || skipDuplicateOnly) return undefined;
+  const filingStatus = args.incoming.filingStatus ?? args.base.filingStatus ?? "mfj";
+  const scheduleCOwner = args.incoming.scheduleCOwner ?? args.base.scheduleCOwner ?? "primary";
+  return mergeScheduleAWithSeeding({
+    base: args.base.scheduleA,
+    incoming,
+    baseWithheldCents: scheduleAWithholdingCents(args.base, filingStatus, scheduleCOwner),
+    incomingWithheldCents: scheduleAWithholdingCents(args.incoming, filingStatus, scheduleCOwner),
+    mergedWithheldCents: scheduleAWithholdingCents(args.merged, filingStatus, scheduleCOwner),
+    skippedWithheldCents: stateWithholdingCentsForScheduleA(args.skippedSources, filingStatus, scheduleCOwner),
+    lumpSumItemizedCents: args.merged.itemizedDeductionsCents,
+  });
+}

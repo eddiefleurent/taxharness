@@ -1,0 +1,79 @@
+.shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+  align-content: start;
+  width: 100%;
+  max-width: var(--content-width);
+  margin: 0 auto;
+  padding: 1.25rem var(--gutter) 3rem;
+}
+
+.shell > * {
+  min-width: 0;
+}
+
+.recovery-shell {
+  min-height: 100dvh;
+  align-content: center;
+}
+
+.recovery-card {
+  display: grid;
+  gap: 1rem;
+  padding: clamp(1.5rem, 3vw, 2rem);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--card-raised);
+  box-shadow: var(--shadow-md);
+}
+
+.recovery-card:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.recovery-card-shell {
+  max-width: 36rem;
+  width: 100%;
+  margin: 3rem auto;
+}
+
+.recovery-head {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.recovery-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--badge-danger-border);
+  border-radius: var(--radius-sm);
+  background: var(--badge-danger-bg);
+  color: var(--destructive);
+}
+
+.recovery-title {
+  font-size: 1.0625rem;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.recovery-description {
+  max-width: 32rem;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+
+.recovery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.25rem;
+}

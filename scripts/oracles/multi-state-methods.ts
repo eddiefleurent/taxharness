@@ -1,0 +1,204 @@
+import type { FilingStateCode } from "../../src/tax/states/registry.js";
+
+export type ApportionedResidency = "nonresident" | "part_year";
+
+export type OracleMethod =
+  | { kind: "resident"; refundableCredits?: readonly string[]; unproratedTaxes?: readonly string[] }
+  | {
+      kind: "ratio_of_tax";
+      residentOnlyCredits?: readonly string[];
+      unproratedTaxes?: readonly string[];
+      roundedRate?: { taxableVariable: string; taxVariable: string; decimals: number };
+      surtax?: { taxableVariable: string; rate: number };
+    }
+  | {
+      kind: "apportioned_income";
+      entity: "person" | "tax_unit";
+      taxableVariable: string;
+      taxVariable: string;
+      deductions: "prorated" | "full";
+    }
+  | { kind: "scope_gap"; reason: string };
+
+export interface CitedMethod {
+  method: OracleMethod;
+  citation: string;
+}
+
+const RATIO_OF_TAX: CitedMethod = {
+  method: { kind: "ratio_of_tax" },
+  citation: "Default method: resident tax on all income multiplied by the in-state income ratio",
+};
+
+function apportioned(
+  state: string,
+  citation: string,
+  options: { deductions?: "prorated" | "full"; before?: string; taxable?: string; person?: string } = {},
+): CitedMethod {
+  return {
+    method: {
+      kind: "apportioned_income",
+      entity: options.person ? "person" : "tax_unit",
+      taxableVariable: options.person ?? options.taxable ?? `${state}_taxable_income`,
+      taxVariable: options.before ?? `${state}_income_tax_before_non_refundable_credits`,
+      deductions: options.deductions ?? "prorated",
+    },
+    citation,
+  };
+}
+
+const gap = (reason: string, citation: string): CitedMethod => ({ method: { kind: "scope_gap", reason }, citation });
+
+const both = (entry: CitedMethod): Record<ApportionedResidency, CitedMethod> => ({ nonresident: entry, part_year: entry });
+
+const STATE_METHODS: Partial<Record<FilingStateCode, Partial<Record<ApportionedResidency, CitedMethod>>>> = {
+  AL: {
+    nonresident: apportioned(
+      "al",
+      "2025 Alabama Form 40NR booklet, line 10 percentage applied to the standard deduction (line 13), federal tax deduction (Part IV) and personal exemption (line 15)",
+    ),
+    part_year: gap(
+      "Part-year Alabama residents keep the full exemption and prorate only some deductions, which one PolicyEngine deduction total cannot separate",
+      "2025 Alabama Form 40NR booklet, Special Rules: the total personal and dependent exemption is claimed on the part-year Form 40",
+    ),
+  },
+  AZ: {
+    part_year: apportioned(
+      "az",
+      "A.R.S. § 43-1095 apportions the standard deduction for a nonresident taxpayer only; part-year residents keep the full amount",
+      { deductions: "full" },
+    ),
+  },
+  CA: both({
+    method: {
+      kind: "ratio_of_tax",
+      roundedRate: { taxableVariable: "ca_taxable_income", taxVariable: "ca_income_tax_before_credits", decimals: 4 },
+    },
+    citation: "2025 California Form 540NR booklet, line 36: tax on total taxable income becomes a rate rounded to four digits",
+  }),
+  CO: both({
+    method: { kind: "ratio_of_tax", residentOnlyCredits: ["co_sales_tax_refund"] },
+    citation:
+      "2025 Form DR 0104PN lines 34-36; Colorado DOR Income Tax Topics: State Sales Tax Refund excludes part-year residents and nonresidents",
+  }),
+  DC: {
+    nonresident: gap("The District does not tax nonresident individuals", "D.C. Code § 1-206.02(a)(5)"),
+    part_year: apportioned(
+      "dc",
+      "DC OTR Individual Income Tax Filing FAQ: part-year residents prorate the standard deduction on Form D-40",
+      { taxable: "dc_taxable_income_joint", before: "dc_income_tax_before_credits_joint" },
+    ),
+  },
+  HI: both(
+    apportioned(
+      "hi",
+      "Hawaii Form N-15 (Rev. 2024) lines 37, 40b, 42b and 43: deduction and exemptions multiplied by the Hawaii AGI ratio",
+    ),
+  ),
+  ID: {
+    nonresident: {
+      method: { kind: "ratio_of_tax", residentOnlyCredits: ["id_grocery_credit"], unproratedTaxes: ["id_pbf"] },
+      citation:
+        "2025 Idaho Form 43 instructions: nonresidents do not qualify for the food tax credit (line 63); $10 PBF tax is flat (line 52)",
+    },
+    part_year: {
+      method: { kind: "ratio_of_tax", unproratedTaxes: ["id_pbf"] },
+      citation:
+        "2025 Idaho Form 43 instructions: the food tax credit is prorated for part-year residents (line 63); $10 PBF tax is flat (line 52)",
+    },
+  },
+  KY: both(
+    apportioned(
+      "ky",
+      "2025 Kentucky Form 740-NP instructions lines 10-14: standard deduction entered in full, percentage applied to itemized deductions",
+      { deductions: "full", person: "ky_taxable_income_joint", before: "ky_income_tax_before_non_refundable_credits_joint" },
+    ),
+  ),
+  MD: {
+    nonresident: {
+      method: { kind: "ratio_of_tax", surtax: { taxableVariable: "md_taxable_income", rate: 0.0225 } },
+      citation:
+        "Md. Code, Tax-Gen. § 10-105(d)(2): tax on total taxable income multiplied by the Maryland fraction; § 10-106.1 adds the lowest county rate (2.25%)",
+    },
+    part_year: apportioned(
+      "md",
+      "Md. Code, Tax-Gen. § 10-220: a part-year resident claims only the deductions and exemptions attributable to Maryland",
+      { before: "md_income_tax_before_credits" },
+    ),
+  },
+  MS: both(
+    apportioned(
+      "ms",
+      "Mississippi Form 80-100 instructions, Form 80-205 lines 13c, 14b and 15b: deductions and exemptions multiplied by the income ratio",
+      { person: "ms_taxable_income_joint", before: "ms_income_tax_before_credits_unit" },
+    ),
+  ),
+  NJ: {
+    part_year: gap(
+      "New Jersey taxes a part-year resident on income of the residence period, which PolicyEngine's annual household cannot express",
+      "N.J.S.A. 54A:2-1.1(a) limits the resident-tax ratio method to nonresident taxpayers",
+    ),
+  },
+  OR: {
+    nonresident: apportioned(
+      "or",
+      "2025 Oregon Form OR-40-N instructions: deductions multiplied by the Oregon percentage (line 42), tax from the rate charts (line 46)",
+      { before: "or_income_tax_before_credits" },
+    ),
+    part_year: {
+      method: { kind: "ratio_of_tax" },
+      citation: "2025 Oregon Form OR-40-P instructions line 45: tax on taxable income multiplied by the Oregon percentage",
+    },
+  },
+  SC: both(
+    apportioned(
+      "sc",
+      "2025 South Carolina Schedule NR instructions line 45 proration, applied to deductions before line 48 taxable income",
+    ),
+  ),
+  VA: both(
+    apportioned(
+      "va",
+      "Va. Code § 58.1-325(A): nonresident taxable income is the Virginia-source share of taxable income computed as a resident",
+    ),
+  ),
+  DE: both({
+    method: { kind: "ratio_of_tax" },
+    citation:
+      "2025 Delaware Form PIT-NON lines 38-43: tax on total taxable income multiplied by the proration decimal (line 30A / line 30B)",
+  }),
+};
+
+export function methodFor(state: FilingStateCode, residency: ApportionedResidency): CitedMethod {
+  return STATE_METHODS[state]?.[residency] ?? RATIO_OF_TAX;
+}
+
+const RESIDENT_CREDIT_METHODS: Partial<Record<FilingStateCode, CitedMethod>> = {
+  CO: {
+    method: { kind: "resident", refundableCredits: ["co_sales_tax_refund"] },
+    citation: "Colorado DOR Income Tax Topics: the State Sales Tax Refund is a refundable credit, so it does not reduce the credit limit",
+  },
+  ID: {
+    method: { kind: "resident", refundableCredits: ["id_grocery_credit"], unproratedTaxes: ["id_pbf"] },
+    citation: "2025 Idaho Form 39R Part C line 1 limits the credit to Form 40 line 20 tax; the permanent building fund tax is line 31",
+  },
+};
+
+export function residentCreditMethodFor(state: FilingStateCode): CitedMethod {
+  return (
+    RESIDENT_CREDIT_METHODS[state] ?? {
+      method: { kind: "resident" },
+      citation:
+        "Default method: credit is the lesser of the other state's tax and resident tax multiplied by the double-taxed income share",
+    }
+  );
+}
+
+export interface EngineDefect {
+  state: FilingStateCode;
+  residencies: readonly ("full_year" | ApportionedResidency)[];
+  summary: string;
+  citation: string;
+}
+
+export const REPORTED_ENGINE_DEFECTS: readonly EngineDefect[] = [];

@@ -1,0 +1,23 @@
+.pass-through-list {
+  display: grid;
+  gap: 0.25rem 1rem;
+  margin: 0.5rem 0 0;
+}
+
+.pass-through-list > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: baseline;
+}
+
+.pass-through-list dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.pass-through-amount {
+  font-variant-numeric: tabular-nums;
+  min-height: 24px;
+  min-width: 24px;
+}

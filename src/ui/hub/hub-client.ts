@@ -1,0 +1,136 @@
+import { z } from "zod";
+import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../tax/core/schemas.js";
+import { apiFetch, subscribeEvents } from "../shared/local-client.js";
+
+const STATUSES = ["draft", "ready", "filed", "amended"] as const;
+export const ReturnRowSchema = z.object({
+  workspaceId: z.string(),
+  householdId: z.string(),
+  taxYear: z.number().int(),
+  label: z.string(),
+  status: z.enum(STATUSES),
+  revision: z.number().int(),
+  archivedAt: z.string().optional(),
+  rolledForwardFrom: z.string().optional(),
+  amendedFrom: z.string().optional(),
+  state: z.enum(["workspace", "missing", "corrupt"]).optional(),
+});
+const DeltaSchema = z.object({
+  category: z.string(),
+  kind: z.string(),
+  recordedCents: z.number(),
+  currentCents: z.number(),
+  deltaCents: z.number(),
+});
+const LineageSchema = z.union([
+  z.object({ kind: z.literal("root") }),
+  z.object({ kind: z.literal("amendment"), parentId: z.string() }),
+  z.object({
+    kind: z.literal("rolled_forward"),
+    parentId: z.string(),
+    parentHeadChanged: z.boolean(),
+    stale: z.boolean(),
+    deltas: z.array(DeltaSchema),
+  }),
+]);
+const DraftSchema = z.custom<TaxReturnInputDraft>((value) => TaxReturnInputSchema.safeParse(value).success);
+export const ReadSchema = z.object({ entry: ReturnRowSchema, head: z.number().int(), input: DraftSchema, lineage: LineageSchema });
+const CheckoffReplySchema = z.object({ checkoffs: z.record(z.string(), z.record(z.string(), z.string())) });
+export const PatchSchema = z.object({ entry: ReturnRowSchema, head: z.number().int(), adjusted: z.boolean().optional() });
+const EventSchema = z.union([
+  z.object({ type: z.literal("workspace_changed"), workspaceId: z.string(), revision: z.number().int() }),
+  z.object({ type: z.literal("checkoffs_changed"), workspaceId: z.string() }),
+]);
+
+export interface HubActiveReturn {
+  workspaceId: string;
+  label: string;
+  taxYear: number;
+  revision: number;
+  head: number;
+  lineage: z.infer<typeof LineageSchema>;
+}
+
+export const HUB_WORKSPACES = "/api/hub/workspaces";
+export const hubReturnPath = (workspaceId: string) => `${HUB_WORKSPACES}/${encodeURIComponent(workspaceId)}`;
+
+export const hubJson = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+type HubFailure = { kind: "missing" } | { kind: "failed" };
+type HubRead = { kind: "read"; head: number; input: TaxReturnInputDraft };
+type HubSaveOutcome = { kind: "filed" } | { kind: "saved"; head: number; adjusted: boolean } | { kind: "conflict" } | HubFailure;
+
+export interface HubSyncApi {
+  read(workspaceId: string): Promise<HubRead | HubFailure>;
+  save(workspaceId: string, expectedHead: number, input: TaxReturnInputDraft, explicit?: boolean): Promise<HubSaveOutcome>;
+}
+
+export function hubActiveReturn({ entry, head, lineage }: z.infer<typeof ReadSchema>): HubActiveReturn {
+  const { workspaceId, label, taxYear, revision } = entry;
+  return { workspaceId, label, taxYear, revision, head, lineage };
+}
+
+export async function readHubReturn(workspaceId: string): Promise<(HubRead & { active: HubActiveReturn }) | HubFailure> {
+  try {
+    const response = await apiFetch(hubReturnPath(workspaceId));
+    if (response.status === 404) return { kind: "missing" };
+    const read = ReadSchema.safeParse(await response.json());
+    if (!read.success) return { kind: "failed" };
+    return { kind: "read", head: read.data.head, input: read.data.input, active: hubActiveReturn(read.data) };
+  } catch {
+    return { kind: "failed" };
+  }
+}
+
+export const hubSyncApi: HubSyncApi = {
+  read: readHubReturn,
+  async save(workspaceId, expectedHead, input, explicit = false) {
+    try {
+      const response = await apiFetch(
+        hubReturnPath(workspaceId),
+        hubJson("PATCH", { input: { automatic: !explicit, expectedHead, value: input } }),
+      );
+      if (response.status === 404) return { kind: "missing" };
+      if (response.status === 412) return { kind: "filed" };
+      if (response.status === 409) return { kind: "conflict" };
+      const saved = PatchSchema.safeParse(await response.json());
+      return saved.success ? { kind: "saved", head: saved.data.head, adjusted: saved.data.adjusted === true } : { kind: "failed" };
+    } catch {
+      return { kind: "failed" };
+    }
+  },
+};
+
+async function checkoffRequest(workspaceId: string, init?: RequestInit) {
+  try {
+    const response = await apiFetch(hubReturnPath(workspaceId), init);
+    const reply = CheckoffReplySchema.safeParse(await response.json());
+    return response.ok && reply.success ? reply.data.checkoffs : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface RunnerDelta {
+  provider: string;
+  set: Record<string, string>;
+  remove: string[];
+}
+
+export const hubCheckoffApi = {
+  read: (workspaceId: string) => checkoffRequest(workspaceId),
+  save: (workspaceId: string, checkoffs: RunnerDelta) => checkoffRequest(workspaceId, hubJson("PATCH", { checkoffs })),
+};
+
+export function subscribeHubRevisions(workspaceId: string, onRevision: (revision: number) => void, onCheckoffs: () => void): () => void {
+  return subscribeEvents(`${hubReturnPath(workspaceId)}/events`, (data) => {
+    const event = EventSchema.safeParse(data);
+    if (!event.success || event.data.workspaceId !== workspaceId) return;
+    if (event.data.type === "workspace_changed") onRevision(event.data.revision);
+    onCheckoffs();
+  });
+}

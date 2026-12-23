@@ -1,0 +1,208 @@
+import { sumSafeCents } from "./core/money.js";
+import type { Filed1040LineKey, Filed1040Lines } from "./cross-check-1040.js";
+import { isPriorYear1040Text } from "./prior-return-summary.js";
+
+interface LinePattern {
+  key: Filed1040LineKey;
+  id: string;
+  label: RegExp;
+}
+
+const LINE_PATTERNS: readonly LinePattern[] = [
+  { key: "line1zWagesCents", id: "1z", label: /add lines 1a through 1h|\btotal (?:amount of )?wages\b/i },
+  { key: "line2bTaxableInterestCents", id: "2b", label: /\btaxable interest\b/i },
+  { key: "line3bOrdinaryDividendsCents", id: "3b", label: /\bordinary dividends\b/i },
+  { key: "line7CapitalGainLossCents", id: "7a?", label: /capital gain or \(?loss\)?/i },
+  { key: "line9TotalIncomeCents", id: "9", label: /\bthis is your total income\b|\btotal income\b/i },
+  { key: "line10AdjustmentsCents", id: "10", label: /\badjustments to income\b/i },
+  { key: "line11AgiCents", id: "11[ab]?", label: /\badjusted gross income\b/i },
+  { key: "line12DeductionCents", id: "12[a-e]?", label: /\bstandard (?:deduction|or itemized)\b/i },
+  { key: "line15TaxableIncomeCents", id: "15", label: /\btaxable income\b/i },
+  { key: "line16TaxCents", id: "16", label: /\btax \(see instructions\)|^\W*(?:line\s*)?16\W+tax\b/i },
+  { key: "line24TotalTaxCents", id: "24", label: /\bthis is your total tax\b|\btotal tax\b/i },
+  { key: "line25dWithholdingCents", id: "25d", label: /add lines 25a through 25c|\bfederal (?:income )?tax withheld\b/i },
+  { key: "line33TotalPaymentsCents", id: "33", label: /\bthis is your total payments\b|\btotal payments\b/i },
+  { key: "line34RefundCents", id: "34", label: /\bamount you overpaid\b|\boverpaid\b|\boverpayment\b/i },
+  { key: "line37AmountOwedCents", id: "37", label: /\bamount you owe\b/i },
+];
+
+const MAX_LINE_CHARS = 400;
+const MAX_WINDOW_LINES = 3;
+const MIN_LINES_WITHOUT_TITLE = 3;
+const MAX_PARSED_LINES = 2_000;
+const AMOUNT_SOURCE = String.raw`(?:\(\s*(?:\$\s*)?\d[\d,]*(?:\.\d{1,2})?\s*\)|(?:-\s*)?(?:\$\s*)?\d[\d,]*(?:\.\d{1,2})?|-0-)`;
+const ANCHORED_AMOUNT = new RegExp(`^${AMOUNT_SOURCE}$`);
+const MAX_SAFE_CENTS = BigInt(Number.MAX_SAFE_INTEGER);
+
+export function parseFiled1040Amount(raw: string): number | undefined {
+  const token = raw.replace(/[\s$,*]/g, "");
+  if (token === "-0-") return 0;
+  const match = /^(\()?(-?)(\d+)(?:\.(\d{1,2}))?(\))?$/.exec(token);
+  if (!match || Boolean(match[1]) !== Boolean(match[5]) || (match[1] && match[2])) return undefined;
+  const magnitude = BigInt(match[3] ?? "0") * 100n + BigInt((match[4] ?? "").padEnd(2, "0") || "0");
+  if (magnitude > MAX_SAFE_CENTS) return undefined;
+  const cents = Number(magnitude) * (match[1] || match[2] ? -1 : 1);
+  return sumSafeCents([cents]) === 0 ? 0 : cents;
+}
+
+interface TrailingAmount {
+  token: string;
+  start: number;
+}
+
+function trailingAmount(text: string): TrailingAmount | undefined {
+  let end = text.length;
+  while (end > 0) {
+    const char = text[end - 1];
+    if (char === undefined || !/[\s|*]/.test(char)) break;
+    end -= 1;
+  }
+  if (end === 0) return undefined;
+  let start = end;
+  if (text.slice(Math.max(0, end - 3), end) === "-0-" && !/\d/.test(text[end - 1] ?? "")) {
+    start = end - 3;
+  } else if (text[end - 1] === ")") {
+    start = end - 1;
+    while (start > 0 && /[\d,.$\s]/.test(text[start - 1] ?? "")) start -= 1;
+    if (start === 0 || text[start - 1] !== "(") return undefined;
+    start -= 1;
+  } else {
+    if (!/\d/.test(text[end - 1] ?? "")) return undefined;
+    let fracStart = end;
+    while (fracStart > 0 && /\d/.test(text[fracStart - 1] ?? "")) fracStart -= 1;
+    const centsDigit = text[fracStart - 2];
+    if (fracStart > 1 && end - fracStart <= 2 && text[fracStart - 1] === "." && centsDigit !== undefined && /\d/.test(centsDigit)) {
+      start = fracStart - 1;
+    } else {
+      start = end;
+    }
+    while (start > 0) {
+      const digit = text[start - 1];
+      if (digit === undefined || !/[\d,]/.test(digit)) break;
+      start -= 1;
+    }
+    let cursor = start - 1;
+    while (cursor >= 0) {
+      const gap = text[cursor];
+      if (gap === undefined || !/\s/.test(gap)) break;
+      cursor -= 1;
+    }
+    if (cursor >= 0 && text[cursor] === "$") {
+      start = cursor;
+      cursor -= 1;
+      while (cursor >= 0) {
+        const gap = text[cursor];
+        if (gap === undefined || !/\s/.test(gap)) break;
+        cursor -= 1;
+      }
+      if (cursor >= 0 && text[cursor] === "-") start = cursor;
+    } else if (cursor >= 0 && text[cursor] === "-") {
+      start = cursor;
+    }
+  }
+  if (start < 0 || start >= end) return undefined;
+  const token = text.slice(start, end);
+  if (!ANCHORED_AMOUNT.test(token)) return undefined;
+  const boundary = text[start - 1];
+  if (start > 0 && (boundary === undefined || !/[\s:|.$(]/.test(boundary))) return undefined;
+  return { token, start };
+}
+
+interface CompiledPattern extends LinePattern {
+  anchored: RegExp;
+  startsWithWord: RegExp;
+  startsWithId: RegExp;
+}
+
+function compile(pattern: LinePattern): CompiledPattern {
+  const lead = String.raw`^[\s|*#>_-]*`;
+  return {
+    ...pattern,
+    anchored: new RegExp(String.raw`(?:^|[^\w.])${pattern.id}[\s.|:*$]*$`, "i"),
+    startsWithWord: new RegExp(String.raw`${lead}line\s*${pattern.id}\b[^\d]*$`, "i"),
+    startsWithId: new RegExp(String.raw`${lead}${pattern.id}\b[^\d]*$`, "i"),
+  };
+}
+
+const COMPILED_PATTERNS: readonly CompiledPattern[] = LINE_PATTERNS.map(compile);
+
+function amountFromLine(text: string, anchored: RegExp): number | undefined {
+  const tail = trailingAmount(text);
+  if (!tail) return undefined;
+  if (!anchored.test(text.slice(0, tail.start))) return undefined;
+  return parseFiled1040Amount(tail.token);
+}
+
+function explicitLineAmount(text: string, compiled: CompiledPattern): number | undefined {
+  const tail = trailingAmount(text);
+  if (!tail) return undefined;
+  const before = text.slice(0, tail.start);
+  if (compiled.startsWithWord.test(before)) return parseFiled1040Amount(tail.token);
+  if (compiled.label.test(text) && compiled.startsWithId.test(before)) return parseFiled1040Amount(tail.token);
+  return undefined;
+}
+
+function labelOnlyAmount(line: string): number | undefined {
+  const tail = trailingAmount(line);
+  if (!tail) return undefined;
+  const token = tail.token;
+  const cued = /[$.,()-]/.test(token) || /[:|]/.test(line.slice(0, tail.start + 1)) || token.replace(/\D/g, "").length >= 3;
+  return cued ? parseFiled1040Amount(token) : undefined;
+}
+
+function findLine(lines: readonly string[], compiled: CompiledPattern): number | undefined {
+  for (let index = 0; index < lines.length; index++) {
+    const lineText = lines[index];
+    if (lineText === undefined) throw new Error("Filed 1040 line is missing");
+    const explicit = explicitLineAmount(lineText, compiled);
+    if (explicit !== undefined) return explicit;
+    if (!compiled.label.test(lineText)) continue;
+    for (let width = 1; width <= MAX_WINDOW_LINES && index + width <= lines.length; width++) {
+      const window = lines
+        .slice(index, index + width)
+        .join(" ")
+        .replace(/\s+/g, " ")
+        .trim();
+      const value = amountFromLine(window, compiled.anchored);
+      if (value !== undefined) return value;
+    }
+  }
+  for (const line of lines) {
+    if (!compiled.label.test(line)) continue;
+    const value = labelOnlyAmount(line);
+    if (value !== undefined) return value;
+  }
+  return undefined;
+}
+
+function detectTaxYear(text: string): number | undefined {
+  const patterns = [
+    /\bjan(?:uary|\.)?\s*1\s*[-–—]\s*dec(?:ember|\.)?\s*31,?\s*(20[12]\d)\b/i,
+    /\bform\s*1040(?:\s*-\s*sr)?\b[^\n]{0,80}?\b(20[12]\d)\b/i,
+    /\b(20[12]\d)\b[^\n]{0,40}\bform\s*1040\b/i,
+  ];
+  for (const pattern of patterns) {
+    const year = pattern.exec(text)?.[1];
+    if (year) return Number(year);
+  }
+  return undefined;
+}
+
+export function parseFiled1040LinesFromText(text: string): Filed1040Lines {
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) => line.replace(/\*\*/g, "").replace(/\u00A0/g, " "))
+    .filter((line) => line.length <= MAX_LINE_CHARS)
+    .slice(0, MAX_PARSED_LINES);
+  const found: Filed1040Lines = {};
+  let count = 0;
+  for (const pattern of COMPILED_PATTERNS) {
+    const value = findLine(lines, pattern);
+    if (value === undefined) continue;
+    found[pattern.key] = value;
+    count++;
+  }
+  if (count < MIN_LINES_WITHOUT_TITLE && !isPriorYear1040Text(text)) return {};
+  const taxYear = detectTaxYear(text);
+  return taxYear === undefined ? found : { taxYear, ...found };
+}

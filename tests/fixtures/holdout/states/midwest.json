@@ -1,0 +1,379 @@
+[
+  {
+    "id": "ia-1040-2025",
+    "sourceCitation": "Iowa DOR Form IA 1040 Expanded Instructions (2025), Line 5 3.80% Flat Rate and Personal Exemption Credit, pages 12-16; https://revenue.iowa.gov/taxes/tax-guidance/individual-income-tax",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "IA",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Heartland Grain",
+          "box1WagesCents": 6000000,
+          "box2FedWithheldCents": 0,
+          "state": "IA",
+          "box16StateWagesCents": 6000000,
+          "box17StateWithheldCents": 180000
+        }
+      ]
+    },
+    "expected": { "ia.taxableIncomeCents": 4425000, "ia.totalTaxCents": 164200, "ia.refundCents": 15800 }
+  },
+  {
+    "id": "il-1040-2025",
+    "sourceCitation": "Illinois DOR Form IL-1040 Instructions (2025), Line 10 Exemption Allowance and Line 12 4.95% Net Income Tax, pages 8-12; https://tax.illinois.gov/forms/incometax/individualincome.html",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "IL",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Prairie Rail",
+          "box1WagesCents": 6000000,
+          "box2FedWithheldCents": 0,
+          "state": "IL",
+          "box16StateWagesCents": 6000000,
+          "box17StateWithheldCents": 300000
+        }
+      ]
+    },
+    "expected": { "il.taxableIncomeCents": 5715000, "il.totalTaxCents": 282900, "il.refundCents": 17100 }
+  },
+  {
+    "id": "in-it40-2025",
+    "sourceCitation": "Indiana DOR Form IT-40 Instruction Booklet (2025), Line 6 Personal Exemptions and Line 8 3.00% State Tax, pages 16-20; https://www.in.gov/dor/tax-forms/individual/",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "IN",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Hoosier Tool",
+          "box1WagesCents": 6000000,
+          "box2FedWithheldCents": 0,
+          "state": "IN",
+          "box16StateWagesCents": 6000000,
+          "box17StateWithheldCents": 185000
+        }
+      ]
+    },
+    "expected": { "in.taxableIncomeCents": 5900000, "in.totalTaxCents": 177000, "in.refundCents": 8000 }
+  },
+  {
+    "id": "ks-k40-2025",
+    "sourceCitation": "Kansas DOR Form K-40 Instruction Booklet (2025), Standard Deduction, Personal Exemption, and Tax Computation Schedule, pages 14-20; https://www.ksrevenue.gov/forms-ii.html",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "KS",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Sunflower Co",
+          "box1WagesCents": 6000000,
+          "box2FedWithheldCents": 0,
+          "state": "KS",
+          "box16StateWagesCents": 6000000,
+          "box17StateWithheldCents": 250000
+        }
+      ]
+    },
+    "expected": { "ks.taxableIncomeCents": 4723500, "ks.totalTaxCents": 254800, "ks.amountOwedCents": 4800 }
+  },
+  {
+    "id": "ks-k40-2025-hoh",
+    "sourceCitation": "Kansas DOR Form K-40 Instruction Booklet (2025), Head of Household Standard Deduction and Personal Exemption Worksheet, pages 14-20; https://www.ksrevenue.gov/forms-ii.html",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "hoh",
+      "state": "KS",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Flint Hills Inc",
+          "box1WagesCents": 7000000,
+          "box2FedWithheldCents": 0,
+          "state": "KS",
+          "box16StateWagesCents": 7000000,
+          "box17StateWithheldCents": 260000
+        }
+      ]
+    },
+    "expected": { "ks.taxableIncomeCents": 5234000, "ks.totalTaxCents": 283300, "ks.amountOwedCents": 23300 }
+  },
+  {
+    "id": "mi-1040-2025",
+    "sourceCitation": "Michigan Treasury Form MI-1040 Instruction Booklet (2025), Line 15 Personal Exemption ($5,800) and Line 17 4.25% Tax Rate, pages 12-15; https://www.michigan.gov/taxes/iit/forms",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "MI",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Great Lakes Mfg",
+          "box1WagesCents": 6000000,
+          "box2FedWithheldCents": 0,
+          "state": "MI",
+          "box16StateWagesCents": 6000000,
+          "box17StateWithheldCents": 240000
+        }
+      ]
+    },
+    "expected": { "mi.taxableIncomeCents": 5420000, "mi.totalTaxCents": 230400, "mi.refundCents": 9600 }
+  },
+  {
+    "id": "mn-m1-2026",
+    "sourceCitation": "Minnesota Form M1 Instructions (2026), Standard Deduction and Tax Table ($49,700-$49,799 band), pages 14-18; https://www.revenue.state.mn.us/sites/default/files/2026-12/m1-inst-26_0.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2026-12-08",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "single",
+      "state": "MN",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "North Star Co",
+          "box1WagesCents": 6500000,
+          "box2FedWithheldCents": 0,
+          "state": "MN",
+          "box16StateWagesCents": 6500000,
+          "box17StateWithheldCents": 250000
+        }
+      ]
+    },
+    "expected": { "mn.taxableIncomeCents": 4970000, "mn.totalTaxCents": 290000, "mn.amountOwedCents": 40000 }
+  },
+  {
+    "id": "mn-m1-2025-hoh",
+    "sourceCitation": "Minnesota DOR Form M1 Instructions (2025), Head of Household Standard Deduction and Tax Rate Schedule, pages 14-20; https://www.revenue.state.mn.us/individual-income-tax-forms-and-instructions",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "hoh",
+      "state": "MN",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Twin Cities Co",
+          "box1WagesCents": 8500000,
+          "box2FedWithheldCents": 0,
+          "state": "MN",
+          "box16StateWagesCents": 8500000,
+          "box17StateWithheldCents": 400000
+        }
+      ]
+    },
+    "expected": { "mn.taxableIncomeCents": 6250000, "mn.totalTaxCents": 367200, "mn.refundCents": 32800 }
+  },
+  {
+    "id": "mo-1040-2025",
+    "sourceCitation": "Missouri DOR Form MO-1040 Instructions (2025), Line 13 Federal Tax Deduction and Tax Rate Schedule, pages 10-16; https://dor.mo.gov/forms/",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "MO",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Gateway Logistics",
+          "box1WagesCents": 6000000,
+          "box2FedWithheldCents": 0,
+          "state": "MO",
+          "box16StateWagesCents": 6000000,
+          "box17StateWithheldCents": 200000
+        }
+      ]
+    },
+    "expected": { "mo.taxableIncomeCents": 4348900, "mo.totalTaxCents": 186800, "mo.refundCents": 13200 }
+  },
+  {
+    "id": "nd-nd1-2025",
+    "sourceCitation": "North Dakota Office of State Tax Commissioner Form ND-1 Instructions (2025), Line 19 Tax Rate Schedule, pages 12-16; https://www.tax.nd.gov/forms",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "ND",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Red River Co",
+          "box1WagesCents": 7500000,
+          "box2FedWithheldCents": 0,
+          "state": "ND",
+          "box16StateWagesCents": 7500000,
+          "box17StateWithheldCents": 25000
+        }
+      ]
+    },
+    "expected": { "nd.taxableIncomeCents": 5925000, "nd.totalTaxCents": 21000, "nd.refundCents": 4000 }
+  },
+  {
+    "id": "ne-1040n-2025",
+    "sourceCitation": "Nebraska DOR Form 1040N Instruction Booklet (2025), Standard Deduction, Tax Rate Schedule, and Personal Exemption Credit, pages 14-22; https://revenue.nebraska.gov/individuals/individual-income-tax-forms",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "NE",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Platte River Inc",
+          "box1WagesCents": 6000000,
+          "box2FedWithheldCents": 0,
+          "state": "NE",
+          "box16StateWagesCents": 6000000,
+          "box17StateWithheldCents": 220000
+        }
+      ]
+    },
+    "expected": { "ne.taxableIncomeCents": 5140000, "ne.totalTaxCents": 202400, "ne.refundCents": 17600 }
+  },
+  {
+    "id": "oh-it1040-2025",
+    "sourceCitation": "Ohio Department of Taxation Form IT 1040 Instructions (2025), Line 4 Personal Exemption and Ohio Income Tax Table, pages 16-24; https://tax.ohio.gov/individual/get-a-form/tax-forms",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "OH",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Buckeye Steel",
+          "box1WagesCents": 6000000,
+          "box2FedWithheldCents": 0,
+          "state": "OH",
+          "box16StateWagesCents": 6000000,
+          "box17StateWithheldCents": 130000
+        }
+      ]
+    },
+    "expected": { "oh.taxableIncomeCents": 5785000, "oh.totalTaxCents": 121700, "oh.refundCents": 8300 }
+  },
+  {
+    "id": "oh-it1040-2025-schedule-e-bid",
+    "sourceCitation": "Ohio Department of Taxation Form IT 1040 Instructions (2025), Schedule of Business Income (IT BUS) Business Income Deduction and 3% Tax Rate, pages 16-24; https://tax.ohio.gov/individual/get-a-form/tax-forms",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-20",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "OH",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Buckeye Steel",
+          "box1WagesCents": 6000000,
+          "box2FedWithheldCents": 0,
+          "state": "OH",
+          "box16StateWagesCents": 6000000,
+          "box17StateWithheldCents": 300000
+        }
+      ],
+      "ohioScheduleEBusinessCents": 30000000,
+      "scheduleEOrdinaryIncomeCents": 30000000
+    },
+    "expected": { "oh.taxableIncomeCents": 10810000, "oh.totalTaxCents": 272300, "oh.refundCents": 27700 }
+  },
+  {
+    "id": "wi-form1-2024",
+    "sourceCitation": "Wisconsin Form 1 Instructions (2024), Standard Deduction Table, Exemptions, and Tax Computation Worksheet, pages 30–35; https://www.revenue.wi.gov/TaxForms2024/2024-Form1-inst.pdf",
+    "taxYear": 2024,
+    "frozenAt": "2026-12-08",
+    "input": {
+      "taxYear": 2024,
+      "filingStatus": "single",
+      "state": "WI",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Badger Mfg",
+          "box1WagesCents": 4500000,
+          "box2FedWithheldCents": 0,
+          "state": "WI",
+          "box16StateWagesCents": 4500000,
+          "box17StateWithheldCents": 150000
+        }
+      ]
+    },
+    "expected": { "wi.taxableIncomeCents": 3418200, "wi.totalTaxCents": 142500, "wi.refundCents": 7500 }
+  },
+  {
+    "id": "wi-form1-2025-mfs",
+    "sourceCitation": "Wisconsin DOR Form 1 Instructions (2025), Married Filing Separately Sliding-Scale Standard Deduction and Tax Computation Worksheet, pages 30-36; https://www.revenue.wi.gov/Pages/Form/2025-Individual.aspx",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "mfs",
+      "state": "WI",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Lakefront Co",
+          "box1WagesCents": 5000000,
+          "box2FedWithheldCents": 0,
+          "state": "WI",
+          "box16StateWagesCents": 5000000,
+          "box17StateWithheldCents": 220000
+        }
+      ]
+    },
+    "expected": { "wi.taxableIncomeCents": 4461100, "wi.totalTaxCents": 197300, "wi.refundCents": 22700 }
+  }
+]

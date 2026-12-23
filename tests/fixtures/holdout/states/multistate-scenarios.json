@@ -1,0 +1,2214 @@
+[
+  {
+    "id": "ms-ostc-wi-mn-schedule-os-2025",
+    "sourceCitation": "Wisconsin Form 1 and Schedule OS Instructions (2025), Credit for Net Tax Paid to Another State (border state line worksheet), page 2; https://www.revenue.wi.gov/Pages/Form/2025-Individual.aspx",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "WI",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Multistate Employer LLC",
+          "box1WagesCents": 10000000,
+          "box2FedWithheldCents": 0,
+          "state": "WI",
+          "box16StateWagesCents": 10000000,
+          "box17StateWithheldCents": 0
+        }
+      ],
+      "partYearStates": [
+        { "state": "WI", "residency": "full_year" },
+        { "state": "MN", "residency": "nonresident", "apportionmentRatio": 0.4 }
+      ]
+    },
+    "expected": {
+      "stateReturns.WI.apportionedTaxBeforeCreditsCents": 446900,
+      "stateReturns.WI.otherStateTaxCreditCents": 212400,
+      "stateReturns.WI.totalTaxCents": 234500,
+      "stateReturns.MN.otherStateTaxCreditCents": 0,
+      "stateReturns.MN.totalTaxCents": 212400
+    },
+    "expectedWarnings": ["STATE_OTHER_STATE_TAX_CREDIT_ESTIMATE"]
+  },
+  {
+    "id": "ms-ostc-va-nc-schedule-osc-2025",
+    "sourceCitation": "Virginia Form 760 and Schedule OSC Instructions (2025), Credit for Tax Paid to Another State line worksheet, page 1; https://www.tax.virginia.gov/forms",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "VA",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Multistate Employer LLC",
+          "box1WagesCents": 10000000,
+          "box2FedWithheldCents": 0,
+          "state": "VA",
+          "box16StateWagesCents": 10000000,
+          "box17StateWithheldCents": 0
+        }
+      ],
+      "partYearStates": [
+        { "state": "VA", "residency": "full_year" },
+        { "state": "NC", "residency": "nonresident", "apportionmentRatio": 0.4 }
+      ]
+    },
+    "expected": {
+      "stateReturns.VA.apportionedTaxBeforeCreditsCents": 493500,
+      "stateReturns.VA.otherStateTaxCreditCents": 148300,
+      "stateReturns.VA.totalTaxCents": 345200,
+      "stateReturns.NC.otherStateTaxCreditCents": 0,
+      "stateReturns.NC.totalTaxCents": 148300
+    },
+    "expectedWarnings": ["STATE_OTHER_STATE_TAX_CREDIT_ESTIMATE"]
+  },
+  {
+    "id": "ms-ostc-nc-sc-2025",
+    "sourceCitation": "North Carolina Form D-400 Instructions (2025), Tax Credit for Income Taxes Paid to Another State worksheet, page 15; https://www.ncdor.gov/taxes-forms/individual-income-tax/d-400-individual-income-tax-instructions",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "NC",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Multistate Employer LLC",
+          "box1WagesCents": 10000000,
+          "box2FedWithheldCents": 0,
+          "state": "NC",
+          "box16StateWagesCents": 10000000,
+          "box17StateWithheldCents": 0
+        }
+      ],
+      "partYearStates": [
+        { "state": "NC", "residency": "full_year" },
+        { "state": "SC", "residency": "nonresident", "apportionmentRatio": 0.5 }
+      ]
+    },
+    "expected": {
+      "stateReturns.NC.apportionedTaxBeforeCreditsCents": 370800,
+      "stateReturns.NC.otherStateTaxCreditCents": 185400,
+      "stateReturns.NC.totalTaxCents": 185400,
+      "stateReturns.SC.otherStateTaxCreditCents": 0,
+      "stateReturns.SC.totalTaxCents": 191100
+    },
+    "expectedWarnings": ["STATE_OTHER_STATE_TAX_CREDIT_ESTIMATE"]
+  },
+  {
+    "id": "ms-ostc-ny-ct-2025",
+    "sourceCitation": "New York Form IT-112-R Instructions (2025), Resident Credit line worksheet, page 3; https://www.tax.ny.gov/forms/income_cur_forms.htm",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "NY",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Multistate Employer LLC",
+          "box1WagesCents": 12000000,
+          "box2FedWithheldCents": 0,
+          "state": "NY",
+          "box16StateWagesCents": 12000000,
+          "box17StateWithheldCents": 0
+        }
+      ],
+      "partYearStates": [
+        { "state": "NY", "residency": "full_year" },
+        { "state": "CT", "residency": "nonresident", "apportionmentRatio": 0.5 }
+      ]
+    },
+    "expected": {
+      "stateReturns.NY.apportionedTaxBeforeCreditsCents": 629200,
+      "stateReturns.NY.otherStateTaxCreditCents": 313800,
+      "stateReturns.NY.totalTaxCents": 315400,
+      "stateReturns.CT.otherStateTaxCreditCents": 0,
+      "stateReturns.CT.totalTaxCents": 313800
+    },
+    "expectedWarnings": ["STATE_OTHER_STATE_TAX_CREDIT_ESTIMATE"]
+  },
+  {
+    "id": "ms-ostc-ma-ny-2025",
+    "sourceCitation": "Massachusetts Form 1 Schedule OJC Instructions (2025), Income Tax Paid to Other Jurisdictions line worksheet, page 1; https://www.mass.gov/info-details/massachusetts-personal-income-tax-forms-and-instructions",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "MA",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Multistate Employer LLC",
+          "box1WagesCents": 11000000,
+          "box2FedWithheldCents": 0,
+          "state": "MA",
+          "box16StateWagesCents": 11000000,
+          "box17StateWithheldCents": 0
+        }
+      ],
+      "partYearStates": [
+        { "state": "MA", "residency": "full_year" },
+        { "state": "NY", "residency": "nonresident", "apportionmentRatio": 0.4 }
+      ]
+    },
+    "expected": {
+      "stateReturns.MA.apportionedTaxBeforeCreditsCents": 518000,
+      "stateReturns.MA.otherStateTaxCreditCents": 207200,
+      "stateReturns.MA.totalTaxCents": 310800,
+      "stateReturns.NY.otherStateTaxCreditCents": 0,
+      "stateReturns.NY.totalTaxCents": 223200
+    },
+    "expectedWarnings": ["STATE_OTHER_STATE_TAX_CREDIT_ESTIMATE"]
+  },
+  {
+    "id": "ms-ostc-ga-al-2025",
+    "sourceCitation": "Georgia Form 500 Instruction Booklet (2025), Other State(s) Tax Credit worksheet, page 14; https://dor.georgia.gov/it-511-individual-income-tax-instruction-booklet",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "GA",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Multistate Employer LLC",
+          "box1WagesCents": 9000000,
+          "box2FedWithheldCents": 0,
+          "state": "GA",
+          "box16StateWagesCents": 9000000,
+          "box17StateWithheldCents": 0
+        }
+      ],
+      "partYearStates": [
+        { "state": "GA", "residency": "full_year" },
+        { "state": "AL", "residency": "nonresident", "apportionmentRatio": 0.5 }
+      ]
+    },
+    "expected": {
+      "stateReturns.GA.apportionedTaxBeforeCreditsCents": 404800,
+      "stateReturns.GA.otherStateTaxCreditCents": 171900,
+      "stateReturns.GA.totalTaxCents": 232900,
+      "stateReturns.AL.otherStateTaxCreditCents": 0,
+      "stateReturns.AL.totalTaxCents": 171900
+    },
+    "expectedWarnings": ["STATE_OTHER_STATE_TAX_CREDIT_ESTIMATE"]
+  },
+  {
+    "id": "ms-ostc-co-ut-2025",
+    "sourceCitation": "Colorado Form DR 0104CR (2025), page 4, lines 28-34, Credit for Tax Paid to Another State, https://tax.colorado.gov/sites/default/files/documents/DR0104CR_2025.pdf#page=4",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "CO",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Multistate Employer LLC",
+          "box1WagesCents": 9500000,
+          "box2FedWithheldCents": 0,
+          "state": "CO",
+          "box16StateWagesCents": 9500000,
+          "box17StateWithheldCents": 0
+        }
+      ],
+      "partYearStates": [
+        { "state": "CO", "residency": "full_year" },
+        { "state": "UT", "residency": "nonresident", "apportionmentRatio": 0.4 }
+      ]
+    },
+    "expected": {
+      "stateReturns.CO.apportionedTaxBeforeCreditsCents": 346200,
+      "stateReturns.CO.ostcEligibleTaxCents": 348700,
+      "stateReturns.CO.otherStateTaxCreditCents": 139500,
+      "stateReturns.CO.totalTaxCents": 206700,
+      "stateReturns.UT.otherStateTaxCreditCents": 0,
+      "stateReturns.UT.totalTaxCents": 171000
+    },
+    "expectedWarnings": ["STATE_OTHER_STATE_TAX_CREDIT_ESTIMATE"]
+  },
+  {
+    "id": "ms-recip-md-dc-2025",
+    "sourceCitation": "DC Form D-40 Instructions (2025), Reciprocal Agreement wage exemption line for MD residents, page 1; https://otr.cfo.dc.gov/page/individual-income-tax-filing",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "MD",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Border Commuter Inc",
+          "box1WagesCents": 8000000,
+          "box2FedWithheldCents": 0,
+          "state": "DC",
+          "box16StateWagesCents": 8000000,
+          "box17StateWithheldCents": 200000
+        }
+      ],
+      "partYearStates": [
+        { "state": "MD", "residency": "full_year" },
+        { "state": "DC", "residency": "nonresident", "apportionmentRatio": 1 }
+      ]
+    },
+    "expected": {
+      "stateReturns.MD.otherStateTaxCreditCents": 0,
+      "stateReturns.MD.totalTaxCents": 343800,
+      "stateReturns.DC.otherStateTaxCreditCents": 0,
+      "stateReturns.DC.totalTaxCents": 0,
+      "stateReturns.DC.refundCents": 200000
+    },
+    "expectedWarnings": ["STATE_RECIPROCITY_REVIEW"]
+  },
+  {
+    "id": "ms-recip-va-dc-2025",
+    "sourceCitation": "DC Form D-40 Instructions (2025), Reciprocal Agreement wage exemption line for VA residents, page 1; https://otr.cfo.dc.gov/page/individual-income-tax-filing",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "VA",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Border Commuter Inc",
+          "box1WagesCents": 8000000,
+          "box2FedWithheldCents": 0,
+          "state": "DC",
+          "box16StateWagesCents": 8000000,
+          "box17StateWithheldCents": 200000
+        }
+      ],
+      "partYearStates": [
+        { "state": "VA", "residency": "full_year" },
+        { "state": "DC", "residency": "nonresident", "apportionmentRatio": 1 }
+      ]
+    },
+    "expected": {
+      "stateReturns.VA.otherStateTaxCreditCents": 0,
+      "stateReturns.VA.totalTaxCents": 378500,
+      "stateReturns.DC.otherStateTaxCreditCents": 0,
+      "stateReturns.DC.totalTaxCents": 0,
+      "stateReturns.DC.refundCents": 200000
+    },
+    "expectedWarnings": ["STATE_RECIPROCITY_REVIEW"]
+  },
+  {
+    "id": "ms-recip-ia-il-2025",
+    "sourceCitation": "IL Form IL-1040 Instructions (2025), Reciprocal Agreement wage exemption line for IA residents, page 1; https://tax.illinois.gov/forms/incometax/individual.html",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "IA",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Border Commuter Inc",
+          "box1WagesCents": 8000000,
+          "box2FedWithheldCents": 0,
+          "state": "IL",
+          "box16StateWagesCents": 8000000,
+          "box17StateWithheldCents": 200000
+        }
+      ],
+      "partYearStates": [
+        { "state": "IA", "residency": "full_year" },
+        { "state": "IL", "residency": "nonresident", "apportionmentRatio": 1 }
+      ]
+    },
+    "expected": {
+      "stateReturns.IA.otherStateTaxCreditCents": 0,
+      "stateReturns.IA.totalTaxCents": 240200,
+      "stateReturns.IL.otherStateTaxCreditCents": 0,
+      "stateReturns.IL.totalTaxCents": 0,
+      "stateReturns.IL.refundCents": 200000
+    },
+    "expectedWarnings": ["STATE_RECIPROCITY_REVIEW"]
+  },
+  {
+    "id": "ms-recip-il-ky-2025",
+    "sourceCitation": "KY Form 740-NP-R Instructions (2025), Reciprocal Agreement wage exemption line for IL residents, page 1; https://revenue.ky.gov/Individual/Pages/Reciprocal-States.aspx",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "IL",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Border Commuter Inc",
+          "box1WagesCents": 8000000,
+          "box2FedWithheldCents": 0,
+          "state": "KY",
+          "box16StateWagesCents": 8000000,
+          "box17StateWithheldCents": 200000
+        }
+      ],
+      "partYearStates": [
+        { "state": "IL", "residency": "full_year" },
+        { "state": "KY", "residency": "nonresident", "apportionmentRatio": 1 }
+      ]
+    },
+    "expected": {
+      "stateReturns.IL.otherStateTaxCreditCents": 0,
+      "stateReturns.IL.totalTaxCents": 381900,
+      "stateReturns.KY.otherStateTaxCreditCents": 0,
+      "stateReturns.KY.totalTaxCents": 0,
+      "stateReturns.KY.refundCents": 200000
+    },
+    "expectedWarnings": ["STATE_RECIPROCITY_REVIEW"]
+  },
+  {
+    "id": "ms-recip-il-mi-2025",
+    "sourceCitation": "MI Form MI-1040 Instructions (2025), Reciprocal Agreement wage exemption line for IL residents, page 1; https://www.michigan.gov/taxes/iit/reciprocity",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "IL",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Border Commuter Inc",
+          "box1WagesCents": 8000000,
+          "box2FedWithheldCents": 0,
+          "state": "MI",
+          "box16StateWagesCents": 8000000,
+          "box17StateWithheldCents": 200000
+        }
+      ],
+      "partYearStates": [
+        { "state": "IL", "residency": "full_year" },
+        { "state": "MI", "residency": "nonresident", "apportionmentRatio": 1 }
+      ]
+    },
+    "expected": {
+      "stateReturns.IL.otherStateTaxCreditCents": 0,
+      "stateReturns.IL.totalTaxCents": 381900,
+      "stateReturns.MI.otherStateTaxCreditCents": 0,
+      "stateReturns.MI.totalTaxCents": 0,
+      "stateReturns.MI.refundCents": 200000
+    },
+    "expectedWarnings": ["STATE_RECIPROCITY_REVIEW"]
+  },
+  {
+    "id": "ms-recip-il-wi-2025",
+    "sourceCitation": "WI Form 1 Instructions (2025), Reciprocal Agreement wage exemption line for IL residents, page 1; https://www.revenue.wi.gov/Pages/Form/2025-Individual.aspx",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "IL",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Border Commuter Inc",
+          "box1WagesCents": 8000000,
+          "box2FedWithheldCents": 0,
+          "state": "WI",
+          "box16StateWagesCents": 8000000,
+          "box17StateWithheldCents": 200000
+        }
+      ],
+      "partYearStates": [
+        { "state": "IL", "residency": "full_year" },
+        { "state": "WI", "residency": "nonresident", "apportionmentRatio": 1 }
+      ]
+    },
+    "expected": {
+      "stateReturns.IL.otherStateTaxCreditCents": 0,
+      "stateReturns.IL.totalTaxCents": 381900,
+      "stateReturns.WI.otherStateTaxCreditCents": 0,
+      "stateReturns.WI.totalTaxCents": 0,
+      "stateReturns.WI.refundCents": 200000
+    },
+    "expectedWarnings": ["STATE_RECIPROCITY_REVIEW"]
+  },
+  {
+    "id": "ms-recip-in-ky-2025",
+    "sourceCitation": "KY Form 740-NP-R Instructions (2025), Reciprocal Agreement wage exemption line for IN residents, page 1; https://revenue.ky.gov/Individual/Pages/Reciprocal-States.aspx",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "IN",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Border Commuter Inc",
+          "box1WagesCents": 8000000,
+          "box2FedWithheldCents": 0,
+          "state": "KY",
+          "box16StateWagesCents": 8000000,
+          "box17StateWithheldCents": 200000
+        }
+      ],
+      "partYearStates": [
+        { "state": "IN", "residency": "full_year" },
+        { "state": "KY", "residency": "nonresident", "apportionmentRatio": 1 }
+      ]
+    },
+    "expected": {
+      "stateReturns.IN.otherStateTaxCreditCents": 0,
+      "stateReturns.IN.totalTaxCents": 237000,
+      "stateReturns.KY.otherStateTaxCreditCents": 0,
+      "stateReturns.KY.totalTaxCents": 0,
+      "stateReturns.KY.refundCents": 200000
+    },
+    "expectedWarnings": ["STATE_RECIPROCITY_REVIEW"]
+  },
+  {
+    "id": "ms-recip-in-mi-2025",
+    "sourceCitation": "MI Form MI-1040 Instructions (2025), Reciprocal Agreement wage exemption line for IN residents, page 1; https://www.michigan.gov/taxes/iit/reciprocity",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "IN",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Border Commuter Inc",
+          "box1WagesCents": 8000000,
+          "box2FedWithheldCents": 0,
+          "state": "MI",
+          "box16StateWagesCents": 8000000,
+          "box17StateWithheldCents": 200000
+        }
+      ],
+      "partYearStates": [
+        { "state": "IN", "residency": "full_year" },
+        { "state": "MI", "residency": "nonresident", "apportionmentRatio": 1 }
+      ]
+    },
+    "expected": {
+      "stateReturns.IN.otherStateTaxCreditCents": 0,
+      "stateReturns.IN.totalTaxCents": 237000,
+      "stateReturns.MI.otherStateTaxCreditCents": 0,
+      "stateReturns.MI.totalTaxCents": 0,
+      "stateReturns.MI.refundCents": 200000
+    },
+    "expectedWarnings": ["STATE_RECIPROCITY_REVIEW"]
+  },
+  {
+    "id": "ms-recip-in-oh-2025",
+    "sourceCitation": "OH Form IT 1040 Instructions (2025), Reciprocal Agreement wage exemption line for IN residents, page 1; https://tax.ohio.gov/individual/resources/reciprocity",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "IN",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Border Commuter Inc",
+          "box1WagesCents": 8000000,
+          "box2FedWithheldCents": 0,
+          "state": "OH",
+          "box16StateWagesCents": 8000000,
+          "box17StateWithheldCents": 200000
+        }
+      ],
+      "partYearStates": [
+        { "state": "IN", "residency": "full_year" },
+        { "state": "OH", "residency": "nonresident", "apportionmentRatio": 1 }
+      ]
+    },
+    "expected": {
+      "stateReturns.IN.otherStateTaxCreditCents": 0,
+      "stateReturns.IN.totalTaxCents": 237000,
+      "stateReturns.OH.otherStateTaxCreditCents": 0,
+      "stateReturns.OH.totalTaxCents": 0,
+      "stateReturns.OH.refundCents": 200000
+    },
+    "expectedWarnings": ["STATE_RECIPROCITY_REVIEW"]
+  },
+  {
+    "id": "ms-recip-in-pa-2025",
+    "sourceCitation": "PA Form PA-40 Instructions (2025), Reciprocal Agreement wage exemption line for IN residents, page 1; https://www.pa.gov/agencies/revenue/forms-and-publications/pa-personal-income-tax-guide.html",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "IN",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Border Commuter Inc",
+          "box1WagesCents": 8000000,
+          "box2FedWithheldCents": 0,
+          "state": "PA",
+          "box16StateWagesCents": 8000000,
+          "box17StateWithheldCents": 200000
+        }
+      ],
+      "partYearStates": [
+        { "state": "IN", "residency": "full_year" },
+        { "state": "PA", "residency": "nonresident", "apportionmentRatio": 1 }
+      ]
+    },
+    "expected": {
+      "stateReturns.IN.otherStateTaxCreditCents": 0,
+      "stateReturns.IN.totalTaxCents": 237000,
+      "stateReturns.PA.otherStateTaxCreditCents": 0,
+      "stateReturns.PA.totalTaxCents": 0,
+      "stateReturns.PA.refundCents": 200000
+    },
+    "expectedWarnings": ["STATE_RECIPROCITY_REVIEW"]
+  },
+  {
+    "id": "ms-recip-in-wi-2025",
+    "sourceCitation": "WI Form 1 Instructions (2025), Reciprocal Agreement wage exemption line for IN residents, page 1; https://www.revenue.wi.gov/Pages/Form/2025-Individual.aspx",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "IN",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Border Commuter Inc",
+          "box1WagesCents": 8000000,
+          "box2FedWithheldCents": 0,
+          "state": "WI",
+          "box16StateWagesCents": 8000000,
+          "box17StateWithheldCents": 200000
+        }
+      ],
+      "partYearStates": [
+        { "state": "IN", "residency": "full_year" },
+        { "state": "WI", "residency": "nonresident", "apportionmentRatio": 1 }
+      ]
+    },
+    "expected": {
+      "stateReturns.IN.otherStateTaxCreditCents": 0,
+      "stateReturns.IN.totalTaxCents": 237000,
+      "stateReturns.WI.otherStateTaxCreditCents": 0,
+      "stateReturns.WI.totalTaxCents": 0,
+      "stateReturns.WI.refundCents": 200000
+    },
+    "expectedWarnings": ["STATE_RECIPROCITY_REVIEW"]
+  },
+  {
+    "id": "ms-recip-ky-mi-2025",
+    "sourceCitation": "MI Form MI-1040 Instructions (2025), Reciprocal Agreement wage exemption line for KY residents, page 1; https://www.michigan.gov/taxes/iit/reciprocity",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "KY",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Border Commuter Inc",
+          "box1WagesCents": 8000000,
+          "box2FedWithheldCents": 0,
+          "state": "MI",
+          "box16StateWagesCents": 8000000,
+          "box17StateWithheldCents": 200000
+        }
+      ],
+      "partYearStates": [
+        { "state": "KY", "residency": "full_year" },
+        { "state": "MI", "residency": "nonresident", "apportionmentRatio": 1 }
+      ]
+    },
+    "expected": {
+      "stateReturns.KY.otherStateTaxCreditCents": 0,
+      "stateReturns.KY.totalTaxCents": 306900,
+      "stateReturns.MI.otherStateTaxCreditCents": 0,
+      "stateReturns.MI.totalTaxCents": 0,
+      "stateReturns.MI.refundCents": 200000
+    },
+    "expectedWarnings": ["STATE_RECIPROCITY_REVIEW"]
+  },
+  {
+    "id": "ms-recip-ky-oh-2025",
+    "sourceCitation": "OH Form IT 1040 Instructions (2025), Reciprocal Agreement wage exemption line for KY residents, page 1; https://tax.ohio.gov/individual/resources/reciprocity",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "KY",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Border Commuter Inc",
+          "box1WagesCents": 8000000,
+          "box2FedWithheldCents": 0,
+          "state": "OH",
+          "box16StateWagesCents": 8000000,
+          "box17StateWithheldCents": 200000
+        }
+      ],
+      "partYearStates": [
+        { "state": "KY", "residency": "full_year" },
+        { "state": "OH", "residency": "nonresident", "apportionmentRatio": 1 }
+      ]
+    },
+    "expected": {
+      "stateReturns.KY.otherStateTaxCreditCents": 0,
+      "stateReturns.KY.totalTaxCents": 306900,
+      "stateReturns.OH.otherStateTaxCreditCents": 0,
+      "stateReturns.OH.totalTaxCents": 0,
+      "stateReturns.OH.refundCents": 200000
+    },
+    "expectedWarnings": ["STATE_RECIPROCITY_REVIEW"]
+  },
+  {
+    "id": "ms-recip-ky-va-2025",
+    "sourceCitation": "VA Form 760 Instructions (2025), Reciprocal Agreement wage exemption line for KY residents, page 1; https://www.tax.virginia.gov/forms",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "KY",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Border Commuter Inc",
+          "box1WagesCents": 8000000,
+          "box2FedWithheldCents": 0,
+          "state": "VA",
+          "box16StateWagesCents": 8000000,
+          "box17StateWithheldCents": 200000
+        }
+      ],
+      "partYearStates": [
+        { "state": "KY", "residency": "full_year" },
+        { "state": "VA", "residency": "nonresident", "apportionmentRatio": 1 }
+      ]
+    },
+    "expected": {
+      "stateReturns.KY.otherStateTaxCreditCents": 0,
+      "stateReturns.KY.totalTaxCents": 306900,
+      "stateReturns.VA.otherStateTaxCreditCents": 0,
+      "stateReturns.VA.totalTaxCents": 0,
+      "stateReturns.VA.refundCents": 200000
+    },
+    "expectedWarnings": ["STATE_RECIPROCITY_REVIEW"]
+  },
+  {
+    "id": "ms-recip-ky-wi-2025",
+    "sourceCitation": "WI Form 1 Instructions (2025), Reciprocal Agreement wage exemption line for KY residents, page 1; https://www.revenue.wi.gov/Pages/Form/2025-Individual.aspx",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "KY",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Border Commuter Inc",
+          "box1WagesCents": 8000000,
+          "box2FedWithheldCents": 0,
+          "state": "WI",
+          "box16StateWagesCents": 8000000,
+          "box17StateWithheldCents": 200000
+        }
+      ],
+      "partYearStates": [
+        { "state": "KY", "residency": "full_year" },
+        { "state": "WI", "residency": "nonresident", "apportionmentRatio": 1 }
+      ]
+    },
+    "expected": {
+      "stateReturns.KY.otherStateTaxCreditCents": 0,
+      "stateReturns.KY.totalTaxCents": 306900,
+      "stateReturns.WI.otherStateTaxCreditCents": 0,
+      "stateReturns.WI.totalTaxCents": 0,
+      "stateReturns.WI.refundCents": 200000
+    },
+    "expectedWarnings": ["STATE_RECIPROCITY_REVIEW"]
+  },
+  {
+    "id": "ms-recip-ky-wv-2025",
+    "sourceCitation": "WV Form IT-140 Instructions (2025), Reciprocal Agreement wage exemption line for KY residents, page 1; https://tax.wv.gov/Individuals/Pages/Individuals.aspx",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "KY",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Border Commuter Inc",
+          "box1WagesCents": 8000000,
+          "box2FedWithheldCents": 0,
+          "state": "WV",
+          "box16StateWagesCents": 8000000,
+          "box17StateWithheldCents": 200000
+        }
+      ],
+      "partYearStates": [
+        { "state": "KY", "residency": "full_year" },
+        { "state": "WV", "residency": "nonresident", "apportionmentRatio": 1 }
+      ]
+    },
+    "expected": {
+      "stateReturns.KY.otherStateTaxCreditCents": 0,
+      "stateReturns.KY.totalTaxCents": 306900,
+      "stateReturns.WV.otherStateTaxCreditCents": 0,
+      "stateReturns.WV.totalTaxCents": 0,
+      "stateReturns.WV.refundCents": 200000
+    },
+    "expectedWarnings": ["STATE_RECIPROCITY_REVIEW"]
+  },
+  {
+    "id": "ms-recip-md-pa-2025",
+    "sourceCitation": "PA Form PA-40 Instructions (2025), Reciprocal Agreement wage exemption line for MD residents, page 1; https://www.pa.gov/agencies/revenue/forms-and-publications/pa-personal-income-tax-guide.html",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "MD",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Border Commuter Inc",
+          "box1WagesCents": 8000000,
+          "box2FedWithheldCents": 0,
+          "state": "PA",
+          "box16StateWagesCents": 8000000,
+          "box17StateWithheldCents": 200000
+        }
+      ],
+      "partYearStates": [
+        { "state": "MD", "residency": "full_year" },
+        { "state": "PA", "residency": "nonresident", "apportionmentRatio": 1 }
+      ]
+    },
+    "expected": {
+      "stateReturns.MD.otherStateTaxCreditCents": 0,
+      "stateReturns.MD.totalTaxCents": 343800,
+      "stateReturns.PA.otherStateTaxCreditCents": 0,
+      "stateReturns.PA.totalTaxCents": 0,
+      "stateReturns.PA.refundCents": 200000
+    },
+    "expectedWarnings": ["STATE_RECIPROCITY_REVIEW"]
+  },
+  {
+    "id": "ms-recip-md-va-2025",
+    "sourceCitation": "VA Form 760 Instructions (2025), Reciprocal Agreement wage exemption line for MD residents, page 1; https://www.tax.virginia.gov/forms",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "MD",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Border Commuter Inc",
+          "box1WagesCents": 8000000,
+          "box2FedWithheldCents": 0,
+          "state": "VA",
+          "box16StateWagesCents": 8000000,
+          "box17StateWithheldCents": 200000
+        }
+      ],
+      "partYearStates": [
+        { "state": "MD", "residency": "full_year" },
+        { "state": "VA", "residency": "nonresident", "apportionmentRatio": 1 }
+      ]
+    },
+    "expected": {
+      "stateReturns.MD.otherStateTaxCreditCents": 0,
+      "stateReturns.MD.totalTaxCents": 343800,
+      "stateReturns.VA.otherStateTaxCreditCents": 0,
+      "stateReturns.VA.totalTaxCents": 0,
+      "stateReturns.VA.refundCents": 200000
+    },
+    "expectedWarnings": ["STATE_RECIPROCITY_REVIEW"]
+  },
+  {
+    "id": "ms-recip-md-wv-2025",
+    "sourceCitation": "WV Form IT-140 Instructions (2025), Reciprocal Agreement wage exemption line for MD residents, page 1; https://tax.wv.gov/Individuals/Pages/Individuals.aspx",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "MD",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Border Commuter Inc",
+          "box1WagesCents": 8000000,
+          "box2FedWithheldCents": 0,
+          "state": "WV",
+          "box16StateWagesCents": 8000000,
+          "box17StateWithheldCents": 200000
+        }
+      ],
+      "partYearStates": [
+        { "state": "MD", "residency": "full_year" },
+        { "state": "WV", "residency": "nonresident", "apportionmentRatio": 1 }
+      ]
+    },
+    "expected": {
+      "stateReturns.MD.otherStateTaxCreditCents": 0,
+      "stateReturns.MD.totalTaxCents": 343800,
+      "stateReturns.WV.otherStateTaxCreditCents": 0,
+      "stateReturns.WV.totalTaxCents": 0,
+      "stateReturns.WV.refundCents": 200000
+    },
+    "expectedWarnings": ["STATE_RECIPROCITY_REVIEW"]
+  },
+  {
+    "id": "ms-recip-mi-mn-2025",
+    "sourceCitation": "MN Form M1 Instructions (2025), Reciprocal Agreement wage exemption line for MI residents, page 1; https://www.revenue.state.mn.us/minnesota-income-tax-instructions",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "MI",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Border Commuter Inc",
+          "box1WagesCents": 8000000,
+          "box2FedWithheldCents": 0,
+          "state": "MN",
+          "box16StateWagesCents": 8000000,
+          "box17StateWithheldCents": 200000
+        }
+      ],
+      "partYearStates": [
+        { "state": "MI", "residency": "full_year" },
+        { "state": "MN", "residency": "nonresident", "apportionmentRatio": 1 }
+      ]
+    },
+    "expected": {
+      "stateReturns.MI.otherStateTaxCreditCents": 0,
+      "stateReturns.MI.totalTaxCents": 315400,
+      "stateReturns.MN.otherStateTaxCreditCents": 0,
+      "stateReturns.MN.totalTaxCents": 0,
+      "stateReturns.MN.refundCents": 200000
+    },
+    "expectedWarnings": ["STATE_RECIPROCITY_REVIEW"]
+  },
+  {
+    "id": "ms-recip-mi-oh-2025",
+    "sourceCitation": "OH Form IT 1040 Instructions (2025), Reciprocal Agreement wage exemption line for MI residents, page 1; https://tax.ohio.gov/individual/resources/reciprocity",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "MI",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Border Commuter Inc",
+          "box1WagesCents": 8000000,
+          "box2FedWithheldCents": 0,
+          "state": "OH",
+          "box16StateWagesCents": 8000000,
+          "box17StateWithheldCents": 200000
+        }
+      ],
+      "partYearStates": [
+        { "state": "MI", "residency": "full_year" },
+        { "state": "OH", "residency": "nonresident", "apportionmentRatio": 1 }
+      ]
+    },
+    "expected": {
+      "stateReturns.MI.otherStateTaxCreditCents": 0,
+      "stateReturns.MI.totalTaxCents": 315400,
+      "stateReturns.OH.otherStateTaxCreditCents": 0,
+      "stateReturns.OH.totalTaxCents": 0,
+      "stateReturns.OH.refundCents": 200000
+    },
+    "expectedWarnings": ["STATE_RECIPROCITY_REVIEW"]
+  },
+  {
+    "id": "ms-recip-mi-wi-2025",
+    "sourceCitation": "WI Form 1 Instructions (2025), Reciprocal Agreement wage exemption line for MI residents, page 1; https://www.revenue.wi.gov/Pages/Form/2025-Individual.aspx",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "MI",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Border Commuter Inc",
+          "box1WagesCents": 8000000,
+          "box2FedWithheldCents": 0,
+          "state": "WI",
+          "box16StateWagesCents": 8000000,
+          "box17StateWithheldCents": 200000
+        }
+      ],
+      "partYearStates": [
+        { "state": "MI", "residency": "full_year" },
+        { "state": "WI", "residency": "nonresident", "apportionmentRatio": 1 }
+      ]
+    },
+    "expected": {
+      "stateReturns.MI.otherStateTaxCreditCents": 0,
+      "stateReturns.MI.totalTaxCents": 315400,
+      "stateReturns.WI.otherStateTaxCreditCents": 0,
+      "stateReturns.WI.totalTaxCents": 0,
+      "stateReturns.WI.refundCents": 200000
+    },
+    "expectedWarnings": ["STATE_RECIPROCITY_REVIEW"]
+  },
+  {
+    "id": "ms-recip-mn-nd-2025",
+    "sourceCitation": "ND Form ND-1 Instructions (2025), Reciprocal Agreement wage exemption line for MN residents, page 1; https://www.tax.nd.gov/individual/income-tax",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "MN",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Border Commuter Inc",
+          "box1WagesCents": 8000000,
+          "box2FedWithheldCents": 0,
+          "state": "ND",
+          "box16StateWagesCents": 8000000,
+          "box17StateWithheldCents": 200000
+        }
+      ],
+      "partYearStates": [
+        { "state": "MN", "residency": "full_year" },
+        { "state": "ND", "residency": "nonresident", "apportionmentRatio": 1 }
+      ]
+    },
+    "expected": {
+      "stateReturns.MN.otherStateTaxCreditCents": 0,
+      "stateReturns.MN.totalTaxCents": 395100,
+      "stateReturns.ND.otherStateTaxCreditCents": 0,
+      "stateReturns.ND.totalTaxCents": 0,
+      "stateReturns.ND.refundCents": 200000
+    },
+    "expectedWarnings": ["STATE_RECIPROCITY_REVIEW"]
+  },
+  {
+    "id": "ms-recip-mt-nd-2025",
+    "sourceCitation": "ND Form ND-1 Instructions (2025), Reciprocal Agreement wage exemption line for MT residents, page 1; https://www.tax.nd.gov/individual/income-tax",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "MT",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Border Commuter Inc",
+          "box1WagesCents": 8000000,
+          "box2FedWithheldCents": 0,
+          "state": "ND",
+          "box16StateWagesCents": 8000000,
+          "box17StateWithheldCents": 200000
+        }
+      ],
+      "partYearStates": [
+        { "state": "MT", "residency": "full_year" },
+        { "state": "ND", "residency": "nonresident", "apportionmentRatio": 1 }
+      ]
+    },
+    "expected": {
+      "stateReturns.MT.otherStateTaxCreditCents": 0,
+      "stateReturns.MT.totalTaxCents": 353800,
+      "stateReturns.ND.otherStateTaxCreditCents": 0,
+      "stateReturns.ND.totalTaxCents": 0,
+      "stateReturns.ND.refundCents": 200000
+    },
+    "expectedWarnings": ["STATE_RECIPROCITY_REVIEW"]
+  },
+  {
+    "id": "ms-recip-nj-pa-2025",
+    "sourceCitation": "PA Form PA-40 Instructions (2025), Reciprocal Agreement wage exemption line for NJ residents, page 1; https://www.pa.gov/agencies/revenue/forms-and-publications/pa-personal-income-tax-guide.html",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "NJ",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Border Commuter Inc",
+          "box1WagesCents": 8000000,
+          "box2FedWithheldCents": 0,
+          "state": "PA",
+          "box16StateWagesCents": 8000000,
+          "box17StateWithheldCents": 200000
+        }
+      ],
+      "partYearStates": [
+        { "state": "NJ", "residency": "full_year" },
+        { "state": "PA", "residency": "nonresident", "apportionmentRatio": 1 }
+      ]
+    },
+    "expected": {
+      "stateReturns.NJ.otherStateTaxCreditCents": 0,
+      "stateReturns.NJ.totalTaxCents": 290800,
+      "stateReturns.PA.otherStateTaxCreditCents": 0,
+      "stateReturns.PA.totalTaxCents": 0,
+      "stateReturns.PA.refundCents": 200000
+    },
+    "expectedWarnings": ["STATE_RECIPROCITY_REVIEW"]
+  },
+  {
+    "id": "ms-recip-oh-pa-2025",
+    "sourceCitation": "PA Form PA-40 Instructions (2025), Reciprocal Agreement wage exemption line for OH residents, page 1; https://www.pa.gov/agencies/revenue/forms-and-publications/pa-personal-income-tax-guide.html",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "OH",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Border Commuter Inc",
+          "box1WagesCents": 8000000,
+          "box2FedWithheldCents": 0,
+          "state": "PA",
+          "box16StateWagesCents": 8000000,
+          "box17StateWithheldCents": 200000
+        }
+      ],
+      "partYearStates": [
+        { "state": "OH", "residency": "full_year" },
+        { "state": "PA", "residency": "nonresident", "apportionmentRatio": 1 }
+      ]
+    },
+    "expected": {
+      "stateReturns.OH.otherStateTaxCreditCents": 0,
+      "stateReturns.OH.totalTaxCents": 176700,
+      "stateReturns.PA.otherStateTaxCreditCents": 0,
+      "stateReturns.PA.totalTaxCents": 0,
+      "stateReturns.PA.refundCents": 200000
+    },
+    "expectedWarnings": ["STATE_RECIPROCITY_REVIEW"]
+  },
+  {
+    "id": "ms-recip-oh-wv-2025",
+    "sourceCitation": "WV Form IT-140 Instructions (2025), Reciprocal Agreement wage exemption line for OH residents, page 1; https://tax.wv.gov/Individuals/Pages/Individuals.aspx",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "OH",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Border Commuter Inc",
+          "box1WagesCents": 8000000,
+          "box2FedWithheldCents": 0,
+          "state": "WV",
+          "box16StateWagesCents": 8000000,
+          "box17StateWithheldCents": 200000
+        }
+      ],
+      "partYearStates": [
+        { "state": "OH", "residency": "full_year" },
+        { "state": "WV", "residency": "nonresident", "apportionmentRatio": 1 }
+      ]
+    },
+    "expected": {
+      "stateReturns.OH.otherStateTaxCreditCents": 0,
+      "stateReturns.OH.totalTaxCents": 176700,
+      "stateReturns.WV.otherStateTaxCreditCents": 0,
+      "stateReturns.WV.totalTaxCents": 0,
+      "stateReturns.WV.refundCents": 200000
+    },
+    "expectedWarnings": ["STATE_RECIPROCITY_REVIEW"]
+  },
+  {
+    "id": "ms-recip-pa-va-2025",
+    "sourceCitation": "VA Form 760 Instructions (2025), Reciprocal Agreement wage exemption line for PA residents, page 1; https://www.tax.virginia.gov/forms",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "PA",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Border Commuter Inc",
+          "box1WagesCents": 8000000,
+          "box2FedWithheldCents": 0,
+          "state": "VA",
+          "box16StateWagesCents": 8000000,
+          "box17StateWithheldCents": 200000
+        }
+      ],
+      "partYearStates": [
+        { "state": "PA", "residency": "full_year" },
+        { "state": "VA", "residency": "nonresident", "apportionmentRatio": 1 }
+      ]
+    },
+    "expected": {
+      "stateReturns.PA.otherStateTaxCreditCents": 0,
+      "stateReturns.PA.totalTaxCents": 245600,
+      "stateReturns.VA.otherStateTaxCreditCents": 0,
+      "stateReturns.VA.totalTaxCents": 0,
+      "stateReturns.VA.refundCents": 200000
+    },
+    "expectedWarnings": ["STATE_RECIPROCITY_REVIEW"]
+  },
+  {
+    "id": "ms-recip-pa-wv-2025",
+    "sourceCitation": "WV Form IT-140 Instructions (2025), Reciprocal Agreement wage exemption line for PA residents, page 1; https://tax.wv.gov/Individuals/Pages/Individuals.aspx",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "PA",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Border Commuter Inc",
+          "box1WagesCents": 8000000,
+          "box2FedWithheldCents": 0,
+          "state": "WV",
+          "box16StateWagesCents": 8000000,
+          "box17StateWithheldCents": 200000
+        }
+      ],
+      "partYearStates": [
+        { "state": "PA", "residency": "full_year" },
+        { "state": "WV", "residency": "nonresident", "apportionmentRatio": 1 }
+      ]
+    },
+    "expected": {
+      "stateReturns.PA.otherStateTaxCreditCents": 0,
+      "stateReturns.PA.totalTaxCents": 245600,
+      "stateReturns.WV.otherStateTaxCreditCents": 0,
+      "stateReturns.WV.totalTaxCents": 0,
+      "stateReturns.WV.refundCents": 200000
+    },
+    "expectedWarnings": ["STATE_RECIPROCITY_REVIEW"]
+  },
+  {
+    "id": "ms-recip-va-wv-2025",
+    "sourceCitation": "WV Form IT-140 Instructions (2025), Reciprocal Agreement wage exemption line for VA residents, page 1; https://tax.wv.gov/Individuals/Pages/Individuals.aspx",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "VA",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Border Commuter Inc",
+          "box1WagesCents": 8000000,
+          "box2FedWithheldCents": 0,
+          "state": "WV",
+          "box16StateWagesCents": 8000000,
+          "box17StateWithheldCents": 200000
+        }
+      ],
+      "partYearStates": [
+        { "state": "VA", "residency": "full_year" },
+        { "state": "WV", "residency": "nonresident", "apportionmentRatio": 1 }
+      ]
+    },
+    "expected": {
+      "stateReturns.VA.otherStateTaxCreditCents": 0,
+      "stateReturns.VA.totalTaxCents": 378500,
+      "stateReturns.WV.otherStateTaxCreditCents": 0,
+      "stateReturns.WV.totalTaxCents": 0,
+      "stateReturns.WV.refundCents": 200000
+    },
+    "expectedWarnings": ["STATE_RECIPROCITY_REVIEW"]
+  },
+  {
+    "id": "ms-recip-nc-dc-nonreciprocal-2025",
+    "sourceCitation": "DC Form D-40 and Form D-40B Instructions (2025), Nonresident Request for Refund of withheld wages line, page 1; https://otr.cfo.dc.gov/page/individual-income-tax-filing",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "NC",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Capitol Federal Services",
+          "box1WagesCents": 8000000,
+          "box2FedWithheldCents": 0,
+          "state": "DC",
+          "box16StateWagesCents": 8000000,
+          "box17StateWithheldCents": 200000
+        }
+      ],
+      "partYearStates": [
+        { "state": "NC", "residency": "full_year" },
+        { "state": "DC", "residency": "nonresident", "apportionmentRatio": 1 }
+      ]
+    },
+    "expected": {
+      "stateReturns.NC.otherStateTaxCreditCents": 0,
+      "stateReturns.NC.totalTaxCents": 285800,
+      "stateReturns.DC.otherStateTaxCreditCents": 0,
+      "stateReturns.DC.totalTaxCents": 0,
+      "stateReturns.DC.refundCents": 200000
+    },
+    "expectedWarnings": ["STATE_RECIPROCITY_REVIEW"]
+  },
+  {
+    "id": "ms-rev-az-ca-2025",
+    "sourceCitation": "CA Form 540NR Instructions (2025), Reverse Credit for Income Taxes Paid to AZ line worksheet, page 2; https://www.ftb.ca.gov/forms/2025/2025-540nr-booklet.pdf",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "AZ",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Reverse Credit Corp",
+          "box1WagesCents": 12000000,
+          "box2FedWithheldCents": 0,
+          "state": "AZ",
+          "box16StateWagesCents": 12000000,
+          "box17StateWithheldCents": 0
+        }
+      ],
+      "partYearStates": [
+        { "state": "AZ", "residency": "full_year" },
+        { "state": "CA", "residency": "nonresident", "apportionmentRatio": 0.5 }
+      ]
+    },
+    "expected": {
+      "stateReturns.AZ.otherStateTaxCreditCents": 0,
+      "stateReturns.AZ.totalTaxCents": 260600,
+      "stateReturns.CA.apportionedTaxBeforeCreditsCents": 345500,
+      "stateReturns.CA.otherStateTaxCreditCents": 130300,
+      "stateReturns.CA.totalTaxCents": 215200
+    },
+    "expectedWarnings": ["STATE_REVERSE_CREDIT_REVIEW", "STATE_OTHER_STATE_TAX_CREDIT_ESTIMATE"]
+  },
+  {
+    "id": "ms-rev-ca-az-2025",
+    "sourceCitation": "AZ Form 140NR Instructions (2025), Reverse Credit for Income Taxes Paid to CA line worksheet, page 2; https://azdor.gov/forms/individual/form-140nr-nonresident-personal-income-tax-return",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "CA",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Reverse Credit Corp",
+          "box1WagesCents": 12000000,
+          "box2FedWithheldCents": 0,
+          "state": "CA",
+          "box16StateWagesCents": 12000000,
+          "box17StateWithheldCents": 0
+        }
+      ],
+      "partYearStates": [
+        { "state": "CA", "residency": "full_year" },
+        { "state": "AZ", "residency": "nonresident", "apportionmentRatio": 0.5 }
+      ]
+    },
+    "expected": {
+      "stateReturns.CA.otherStateTaxCreditCents": 0,
+      "stateReturns.CA.totalTaxCents": 691500,
+      "stateReturns.AZ.apportionedTaxBeforeCreditsCents": 130300,
+      "stateReturns.AZ.otherStateTaxCreditCents": 130300,
+      "stateReturns.AZ.totalTaxCents": 0
+    },
+    "expectedWarnings": ["STATE_REVERSE_CREDIT_REVIEW", "STATE_OTHER_STATE_TAX_CREDIT_ESTIMATE"]
+  },
+  {
+    "id": "ms-rev-az-in-2025",
+    "sourceCitation": "IN Form IT-40PNR Instructions (2025), Reverse Credit for Income Taxes Paid to AZ line worksheet, page 2; https://www.in.gov/dor/tax-forms/individual/current/",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "AZ",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Reverse Credit Corp",
+          "box1WagesCents": 12000000,
+          "box2FedWithheldCents": 0,
+          "state": "AZ",
+          "box16StateWagesCents": 12000000,
+          "box17StateWithheldCents": 0
+        }
+      ],
+      "partYearStates": [
+        { "state": "AZ", "residency": "full_year" },
+        { "state": "IN", "residency": "nonresident", "apportionmentRatio": 0.5 }
+      ]
+    },
+    "expected": {
+      "stateReturns.AZ.otherStateTaxCreditCents": 0,
+      "stateReturns.AZ.totalTaxCents": 260600,
+      "stateReturns.IN.apportionedTaxBeforeCreditsCents": 178500,
+      "stateReturns.IN.otherStateTaxCreditCents": 130300,
+      "stateReturns.IN.totalTaxCents": 48200
+    },
+    "expectedWarnings": ["STATE_REVERSE_CREDIT_REVIEW", "STATE_OTHER_STATE_TAX_CREDIT_ESTIMATE"]
+  },
+  {
+    "id": "ms-rev-in-az-2025",
+    "sourceCitation": "AZ Form 140NR Instructions (2025), Reverse Credit for Income Taxes Paid to IN line worksheet, page 2; https://azdor.gov/forms/individual/form-140nr-nonresident-personal-income-tax-return",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "IN",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Reverse Credit Corp",
+          "box1WagesCents": 12000000,
+          "box2FedWithheldCents": 0,
+          "state": "IN",
+          "box16StateWagesCents": 12000000,
+          "box17StateWithheldCents": 0
+        }
+      ],
+      "partYearStates": [
+        { "state": "IN", "residency": "full_year" },
+        { "state": "AZ", "residency": "nonresident", "apportionmentRatio": 0.5 }
+      ]
+    },
+    "expected": {
+      "stateReturns.IN.otherStateTaxCreditCents": 0,
+      "stateReturns.IN.totalTaxCents": 357000,
+      "stateReturns.AZ.apportionedTaxBeforeCreditsCents": 130300,
+      "stateReturns.AZ.otherStateTaxCreditCents": 130300,
+      "stateReturns.AZ.totalTaxCents": 0
+    },
+    "expectedWarnings": ["STATE_REVERSE_CREDIT_REVIEW", "STATE_OTHER_STATE_TAX_CREDIT_ESTIMATE"]
+  },
+  {
+    "id": "ms-rev-az-or-2025",
+    "sourceCitation": "OR Form OR-40-N Instructions (2025), Reverse Credit for Income Taxes Paid to AZ line worksheet, page 2; https://www.oregon.gov/dor/forms/Pages/default.aspx",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "AZ",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Reverse Credit Corp",
+          "box1WagesCents": 12000000,
+          "box2FedWithheldCents": 0,
+          "state": "AZ",
+          "box16StateWagesCents": 12000000,
+          "box17StateWithheldCents": 0
+        }
+      ],
+      "partYearStates": [
+        { "state": "AZ", "residency": "full_year" },
+        { "state": "OR", "residency": "nonresident", "apportionmentRatio": 0.5 }
+      ]
+    },
+    "expected": {
+      "stateReturns.AZ.otherStateTaxCreditCents": 0,
+      "stateReturns.AZ.totalTaxCents": 260600,
+      "stateReturns.OR.apportionedTaxBeforeCreditsCents": 444400,
+      "stateReturns.OR.otherStateTaxCreditCents": 130300,
+      "stateReturns.OR.totalTaxCents": 314100
+    },
+    "expectedWarnings": ["STATE_REVERSE_CREDIT_REVIEW", "STATE_OTHER_STATE_TAX_CREDIT_ESTIMATE"]
+  },
+  {
+    "id": "ms-rev-or-az-2025",
+    "sourceCitation": "AZ Form 140NR Instructions (2025), Reverse Credit for Income Taxes Paid to OR line worksheet, page 2; https://azdor.gov/forms/individual/form-140nr-nonresident-personal-income-tax-return",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "OR",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Reverse Credit Corp",
+          "box1WagesCents": 12000000,
+          "box2FedWithheldCents": 0,
+          "state": "OR",
+          "box16StateWagesCents": 12000000,
+          "box17StateWithheldCents": 0
+        }
+      ],
+      "partYearStates": [
+        { "state": "OR", "residency": "full_year" },
+        { "state": "AZ", "residency": "nonresident", "apportionmentRatio": 0.5 }
+      ]
+    },
+    "expected": {
+      "stateReturns.OR.otherStateTaxCreditCents": 0,
+      "stateReturns.OR.totalTaxCents": 919800,
+      "stateReturns.AZ.apportionedTaxBeforeCreditsCents": 130300,
+      "stateReturns.AZ.otherStateTaxCreditCents": 130300,
+      "stateReturns.AZ.totalTaxCents": 0
+    },
+    "expectedWarnings": ["STATE_REVERSE_CREDIT_REVIEW", "STATE_OTHER_STATE_TAX_CREDIT_ESTIMATE"]
+  },
+  {
+    "id": "ms-rev-az-va-2025",
+    "sourceCitation": "VA Form 760 Instructions (2025), Reverse Credit for Income Taxes Paid to AZ line worksheet, page 2; https://www.tax.virginia.gov/forms",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "AZ",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Reverse Credit Corp",
+          "box1WagesCents": 12000000,
+          "box2FedWithheldCents": 0,
+          "state": "AZ",
+          "box16StateWagesCents": 12000000,
+          "box17StateWithheldCents": 0
+        }
+      ],
+      "partYearStates": [
+        { "state": "AZ", "residency": "full_year" },
+        { "state": "VA", "residency": "nonresident", "apportionmentRatio": 0.5 }
+      ]
+    },
+    "expected": {
+      "stateReturns.AZ.otherStateTaxCreditCents": 0,
+      "stateReturns.AZ.totalTaxCents": 260600,
+      "stateReturns.VA.apportionedTaxBeforeCreditsCents": 291500,
+      "stateReturns.VA.otherStateTaxCreditCents": 130300,
+      "stateReturns.VA.totalTaxCents": 161200
+    },
+    "expectedWarnings": ["STATE_REVERSE_CREDIT_REVIEW", "STATE_OTHER_STATE_TAX_CREDIT_ESTIMATE"]
+  },
+  {
+    "id": "ms-rev-va-az-2025",
+    "sourceCitation": "AZ Form 140NR Instructions (2025), Reverse Credit for Income Taxes Paid to VA line worksheet, page 2; https://azdor.gov/forms/individual/form-140nr-nonresident-personal-income-tax-return",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "VA",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Reverse Credit Corp",
+          "box1WagesCents": 12000000,
+          "box2FedWithheldCents": 0,
+          "state": "VA",
+          "box16StateWagesCents": 12000000,
+          "box17StateWithheldCents": 0
+        }
+      ],
+      "partYearStates": [
+        { "state": "VA", "residency": "full_year" },
+        { "state": "AZ", "residency": "nonresident", "apportionmentRatio": 0.5 }
+      ]
+    },
+    "expected": {
+      "stateReturns.VA.otherStateTaxCreditCents": 0,
+      "stateReturns.VA.totalTaxCents": 608600,
+      "stateReturns.AZ.apportionedTaxBeforeCreditsCents": 130300,
+      "stateReturns.AZ.otherStateTaxCreditCents": 130300,
+      "stateReturns.AZ.totalTaxCents": 0
+    },
+    "expectedWarnings": ["STATE_REVERSE_CREDIT_REVIEW", "STATE_OTHER_STATE_TAX_CREDIT_ESTIMATE"]
+  },
+  {
+    "id": "ms-ostc-ca-in-2025",
+    "sourceCitation": "California Form 540 and Schedule S Instructions (2025), Other State Tax Credit line worksheet (standard resident credit; Indiana is no longer a reverse-credit state for taxable years beginning on or after January 1, 2017 under Ind. Code 6-3-3-3); https://www.ftb.ca.gov/forms/2025/2025-540-s-instructions.html",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "CA",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Multistate Employer LLC",
+          "box1WagesCents": 12000000,
+          "box2FedWithheldCents": 0,
+          "state": "CA",
+          "box16StateWagesCents": 12000000,
+          "box17StateWithheldCents": 0
+        }
+      ],
+      "partYearStates": [
+        { "state": "CA", "residency": "full_year" },
+        { "state": "IN", "residency": "nonresident", "apportionmentRatio": 0.5 }
+      ]
+    },
+    "expected": {
+      "stateReturns.CA.otherStateTaxCreditCents": 178500,
+      "stateReturns.CA.totalTaxCents": 513000,
+      "stateReturns.IN.apportionedTaxBeforeCreditsCents": 178500,
+      "stateReturns.IN.otherStateTaxCreditCents": 0,
+      "stateReturns.IN.totalTaxCents": 178500
+    },
+    "expectedWarnings": ["STATE_OTHER_STATE_TAX_CREDIT_ESTIMATE"]
+  },
+  {
+    "id": "ms-ostc-in-ca-2025",
+    "sourceCitation": "Indiana Form IT-40 Instructions (2025), Group A No Agreement credit for taxes paid to other states line worksheet (California listed as a no-agreement state; reverse credit ended effective tax year 2017 under Ind. Code 6-3-3-3 and Indiana Information Bulletin #28); https://www.in.gov/dor/tax-forms/individual/current/",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "IN",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Multistate Employer LLC",
+          "box1WagesCents": 12000000,
+          "box2FedWithheldCents": 0,
+          "state": "IN",
+          "box16StateWagesCents": 12000000,
+          "box17StateWithheldCents": 0
+        }
+      ],
+      "partYearStates": [
+        { "state": "IN", "residency": "full_year" },
+        { "state": "CA", "residency": "nonresident", "apportionmentRatio": 0.5 }
+      ]
+    },
+    "expected": {
+      "stateReturns.IN.otherStateTaxCreditCents": 178500,
+      "stateReturns.IN.totalTaxCents": 178500,
+      "stateReturns.CA.apportionedTaxBeforeCreditsCents": 345500,
+      "stateReturns.CA.otherStateTaxCreditCents": 0,
+      "stateReturns.CA.totalTaxCents": 345500
+    },
+    "expectedWarnings": ["STATE_OTHER_STATE_TAX_CREDIT_ESTIMATE"]
+  },
+  {
+    "id": "ms-rev-ca-or-2025",
+    "sourceCitation": "OR Form OR-40-N Instructions (2025), Reverse Credit for Income Taxes Paid to CA line worksheet, page 2; https://www.oregon.gov/dor/forms/Pages/default.aspx",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "CA",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Reverse Credit Corp",
+          "box1WagesCents": 12000000,
+          "box2FedWithheldCents": 0,
+          "state": "CA",
+          "box16StateWagesCents": 12000000,
+          "box17StateWithheldCents": 0
+        }
+      ],
+      "partYearStates": [
+        { "state": "CA", "residency": "full_year" },
+        { "state": "OR", "residency": "nonresident", "apportionmentRatio": 0.5 }
+      ]
+    },
+    "expected": {
+      "stateReturns.CA.otherStateTaxCreditCents": 0,
+      "stateReturns.CA.totalTaxCents": 691500,
+      "stateReturns.OR.apportionedTaxBeforeCreditsCents": 444400,
+      "stateReturns.OR.otherStateTaxCreditCents": 345800,
+      "stateReturns.OR.totalTaxCents": 98600
+    },
+    "expectedWarnings": ["STATE_REVERSE_CREDIT_REVIEW", "STATE_OTHER_STATE_TAX_CREDIT_ESTIMATE"]
+  },
+  {
+    "id": "ms-rev-or-ca-2025",
+    "sourceCitation": "CA Form 540NR Instructions (2025), Reverse Credit for Income Taxes Paid to OR line worksheet, page 2; https://www.ftb.ca.gov/forms/2025/2025-540nr-booklet.pdf",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "OR",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Reverse Credit Corp",
+          "box1WagesCents": 12000000,
+          "box2FedWithheldCents": 0,
+          "state": "OR",
+          "box16StateWagesCents": 12000000,
+          "box17StateWithheldCents": 0
+        }
+      ],
+      "partYearStates": [
+        { "state": "OR", "residency": "full_year" },
+        { "state": "CA", "residency": "nonresident", "apportionmentRatio": 0.5 }
+      ]
+    },
+    "expected": {
+      "stateReturns.OR.otherStateTaxCreditCents": 0,
+      "stateReturns.OR.totalTaxCents": 919800,
+      "stateReturns.CA.apportionedTaxBeforeCreditsCents": 345500,
+      "stateReturns.CA.otherStateTaxCreditCents": 345500,
+      "stateReturns.CA.totalTaxCents": 0
+    },
+    "expectedWarnings": ["STATE_REVERSE_CREDIT_REVIEW", "STATE_OTHER_STATE_TAX_CREDIT_ESTIMATE"]
+  },
+  {
+    "id": "ms-rev-ca-va-2025",
+    "sourceCitation": "VA Form 760 Instructions (2025), Reverse Credit for Income Taxes Paid to CA line worksheet, page 2; https://www.tax.virginia.gov/forms",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "CA",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Reverse Credit Corp",
+          "box1WagesCents": 12000000,
+          "box2FedWithheldCents": 0,
+          "state": "CA",
+          "box16StateWagesCents": 12000000,
+          "box17StateWithheldCents": 0
+        }
+      ],
+      "partYearStates": [
+        { "state": "CA", "residency": "full_year" },
+        { "state": "VA", "residency": "nonresident", "apportionmentRatio": 0.5 }
+      ]
+    },
+    "expected": {
+      "stateReturns.CA.otherStateTaxCreditCents": 0,
+      "stateReturns.CA.totalTaxCents": 691500,
+      "stateReturns.VA.apportionedTaxBeforeCreditsCents": 291500,
+      "stateReturns.VA.otherStateTaxCreditCents": 291500,
+      "stateReturns.VA.totalTaxCents": 0
+    },
+    "expectedWarnings": ["STATE_REVERSE_CREDIT_REVIEW", "STATE_OTHER_STATE_TAX_CREDIT_ESTIMATE"]
+  },
+  {
+    "id": "ms-rev-va-ca-2025",
+    "sourceCitation": "CA Form 540NR Instructions (2025), Reverse Credit for Income Taxes Paid to VA line worksheet, page 2; https://www.ftb.ca.gov/forms/2025/2025-540nr-booklet.pdf",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "VA",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Reverse Credit Corp",
+          "box1WagesCents": 12000000,
+          "box2FedWithheldCents": 0,
+          "state": "VA",
+          "box16StateWagesCents": 12000000,
+          "box17StateWithheldCents": 0
+        }
+      ],
+      "partYearStates": [
+        { "state": "VA", "residency": "full_year" },
+        { "state": "CA", "residency": "nonresident", "apportionmentRatio": 0.5 }
+      ]
+    },
+    "expected": {
+      "stateReturns.VA.otherStateTaxCreditCents": 0,
+      "stateReturns.VA.totalTaxCents": 608600,
+      "stateReturns.CA.apportionedTaxBeforeCreditsCents": 345500,
+      "stateReturns.CA.otherStateTaxCreditCents": 304300,
+      "stateReturns.CA.totalTaxCents": 41200
+    },
+    "expectedWarnings": ["STATE_REVERSE_CREDIT_REVIEW", "STATE_OTHER_STATE_TAX_CREDIT_ESTIMATE"]
+  },
+  {
+    "id": "ms-rev-in-or-2025",
+    "sourceCitation": "OR Form OR-40-N Instructions (2025), Reverse Credit for Income Taxes Paid to IN line worksheet, page 2; https://www.oregon.gov/dor/forms/Pages/default.aspx",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "IN",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Reverse Credit Corp",
+          "box1WagesCents": 12000000,
+          "box2FedWithheldCents": 0,
+          "state": "IN",
+          "box16StateWagesCents": 12000000,
+          "box17StateWithheldCents": 0
+        }
+      ],
+      "partYearStates": [
+        { "state": "IN", "residency": "full_year" },
+        { "state": "OR", "residency": "nonresident", "apportionmentRatio": 0.5 }
+      ]
+    },
+    "expected": {
+      "stateReturns.IN.otherStateTaxCreditCents": 0,
+      "stateReturns.IN.totalTaxCents": 357000,
+      "stateReturns.OR.apportionedTaxBeforeCreditsCents": 444400,
+      "stateReturns.OR.otherStateTaxCreditCents": 178500,
+      "stateReturns.OR.totalTaxCents": 265900
+    },
+    "expectedWarnings": ["STATE_REVERSE_CREDIT_REVIEW", "STATE_OTHER_STATE_TAX_CREDIT_ESTIMATE"]
+  },
+  {
+    "id": "ms-rev-or-in-2025",
+    "sourceCitation": "IN Form IT-40PNR Instructions (2025), Reverse Credit for Income Taxes Paid to OR line worksheet, page 2; https://www.in.gov/dor/tax-forms/individual/current/",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "OR",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Reverse Credit Corp",
+          "box1WagesCents": 12000000,
+          "box2FedWithheldCents": 0,
+          "state": "OR",
+          "box16StateWagesCents": 12000000,
+          "box17StateWithheldCents": 0
+        }
+      ],
+      "partYearStates": [
+        { "state": "OR", "residency": "full_year" },
+        { "state": "IN", "residency": "nonresident", "apportionmentRatio": 0.5 }
+      ]
+    },
+    "expected": {
+      "stateReturns.OR.otherStateTaxCreditCents": 0,
+      "stateReturns.OR.totalTaxCents": 919800,
+      "stateReturns.IN.apportionedTaxBeforeCreditsCents": 178500,
+      "stateReturns.IN.otherStateTaxCreditCents": 178500,
+      "stateReturns.IN.totalTaxCents": 0
+    },
+    "expectedWarnings": ["STATE_REVERSE_CREDIT_REVIEW", "STATE_OTHER_STATE_TAX_CREDIT_ESTIMATE"]
+  },
+  {
+    "id": "ms-rev-or-va-2025",
+    "sourceCitation": "VA Form 760 Instructions (2025), Reverse Credit for Income Taxes Paid to OR line worksheet, page 2; https://www.tax.virginia.gov/forms",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "OR",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Reverse Credit Corp",
+          "box1WagesCents": 12000000,
+          "box2FedWithheldCents": 0,
+          "state": "OR",
+          "box16StateWagesCents": 12000000,
+          "box17StateWithheldCents": 0
+        }
+      ],
+      "partYearStates": [
+        { "state": "OR", "residency": "full_year" },
+        { "state": "VA", "residency": "nonresident", "apportionmentRatio": 0.5 }
+      ]
+    },
+    "expected": {
+      "stateReturns.OR.otherStateTaxCreditCents": 0,
+      "stateReturns.OR.totalTaxCents": 919800,
+      "stateReturns.VA.apportionedTaxBeforeCreditsCents": 291500,
+      "stateReturns.VA.otherStateTaxCreditCents": 291500,
+      "stateReturns.VA.totalTaxCents": 0
+    },
+    "expectedWarnings": ["STATE_REVERSE_CREDIT_REVIEW", "STATE_OTHER_STATE_TAX_CREDIT_ESTIMATE"]
+  },
+  {
+    "id": "ms-rev-va-or-2025",
+    "sourceCitation": "OR Form OR-40-N Instructions (2025), Reverse Credit for Income Taxes Paid to VA line worksheet, page 2; https://www.oregon.gov/dor/forms/Pages/default.aspx",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "VA",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Reverse Credit Corp",
+          "box1WagesCents": 12000000,
+          "box2FedWithheldCents": 0,
+          "state": "VA",
+          "box16StateWagesCents": 12000000,
+          "box17StateWithheldCents": 0
+        }
+      ],
+      "partYearStates": [
+        { "state": "VA", "residency": "full_year" },
+        { "state": "OR", "residency": "nonresident", "apportionmentRatio": 0.5 }
+      ]
+    },
+    "expected": {
+      "stateReturns.VA.otherStateTaxCreditCents": 0,
+      "stateReturns.VA.totalTaxCents": 608600,
+      "stateReturns.OR.apportionedTaxBeforeCreditsCents": 444400,
+      "stateReturns.OR.otherStateTaxCreditCents": 304300,
+      "stateReturns.OR.totalTaxCents": 140100
+    },
+    "expectedWarnings": ["STATE_REVERSE_CREDIT_REVIEW", "STATE_OTHER_STATE_TAX_CREDIT_ESTIMATE"]
+  },
+  {
+    "id": "ms-ptet-ny-nj-bait-2025",
+    "sourceCitation": "New York Form IT-112-R and Form IT-653 Instructions (2025), Pass-Through Entity Tax Credit for NJ BAIT line worksheet, page 2; https://www.tax.ny.gov/forms/income_cur_forms.htm",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-19",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "NY",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Hudson Advisory LLC",
+          "box1WagesCents": 15000000,
+          "box2FedWithheldCents": 0,
+          "state": "NY",
+          "box16StateWagesCents": 15000000,
+          "box17StateWithheldCents": 0
+        }
+      ],
+      "k1s": [
+        {
+          "entityName": "Garden State Partners LLC",
+          "entityType": "P",
+          "nonpassiveIncomeCents": 5000000,
+          "ptetElections": [{ "state": "NJ", "entityPtetPaidCents": 283800, "ownerCreditCents": 283800 }]
+        }
+      ],
+      "partYearStates": [
+        { "state": "NY", "residency": "full_year" },
+        { "state": "NJ", "residency": "nonresident", "stateSourceIncomeCents": 5000000 }
+      ]
+    },
+    "expected": {
+      "stateReturns.NY.ptetAddbackCents": 283800,
+      "stateReturns.NY.otherStateTaxCreditCents": 279500,
+      "stateReturns.NY.totalTaxCents": 889500,
+      "stateReturns.NJ.apportionedTaxBeforeCreditsCents": 279500,
+      "stateReturns.NJ.ptetAddbackCents": 283800,
+      "stateReturns.NJ.ptetCreditAppliedCents": 279500,
+      "stateReturns.NJ.ptetCreditRefundableCents": 4300,
+      "stateReturns.NJ.totalTaxCents": 0
+    },
+    "expectedWarnings": ["STATE_OTHER_STATE_TAX_CREDIT_ESTIMATE", "STATE_OSTC_PTET_SIMILARITY_REVIEW"]
+  },
+  {
+    "id": "ms-ptet-ca-or-passthrough-2025",
+    "sourceCitation": "California Form 3804-CR and Form 540 Instructions (2025), Pass-Through Entity Elective Tax Credit line worksheet, page 1; https://www.ftb.ca.gov/forms/2025/2025-3804-cr-instructions.html",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-19",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "CA",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Pacific Ventures Inc",
+          "box1WagesCents": 14000000,
+          "box2FedWithheldCents": 0,
+          "state": "CA",
+          "box16StateWagesCents": 14000000,
+          "box17StateWithheldCents": 0
+        }
+      ],
+      "k1s": [
+        {
+          "entityName": "Pacific Cascades Partners LLC",
+          "entityType": "P",
+          "nonpassiveIncomeCents": 6000000,
+          "ptetElections": [{ "state": "CA", "entityPtetPaidCents": 558000, "ownerCreditCents": 558000 }]
+        }
+      ],
+      "partYearStates": [
+        { "state": "CA", "residency": "full_year" },
+        { "state": "OR", "residency": "nonresident", "stateSourceIncomeCents": 6000000 }
+      ]
+    },
+    "expected": {
+      "stateReturns.CA.apportionedTaxBeforeCreditsCents": 1487400,
+      "stateReturns.CA.ptetAddbackCents": 558000,
+      "stateReturns.CA.ptetCreditAppliedCents": 558000,
+      "stateReturns.CA.totalTaxCents": 929400,
+      "stateReturns.OR.apportionedTaxBeforeCreditsCents": 486500,
+      "stateReturns.OR.otherStateTaxCreditCents": 446200,
+      "stateReturns.OR.totalTaxCents": 40300
+    },
+    "expectedWarnings": ["STATE_REVERSE_CREDIT_REVIEW", "STATE_OTHER_STATE_TAX_CREDIT_ESTIMATE"]
+  },
+  {
+    "id": "ms-move-ca-ny-part-year-2025",
+    "sourceCitation": "California Form 540NR and New York Form IT-203 Instructions (2025), Part-Year Resident income allocation line worksheet, page 1; https://www.ftb.ca.gov/forms/2025/2025-540nr-booklet.html",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-19",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "NY",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Bay Area Tech Inc",
+          "box1WagesCents": 6000000,
+          "box2FedWithheldCents": 0,
+          "state": "CA",
+          "box16StateWagesCents": 6000000,
+          "box17StateWithheldCents": 0
+        },
+        {
+          "id": "w2",
+          "owner": "primary",
+          "employer": "Manhattan Systems LLC",
+          "box1WagesCents": 6000000,
+          "box2FedWithheldCents": 0,
+          "state": "NY",
+          "box16StateWagesCents": 6000000,
+          "box17StateWithheldCents": 0
+        }
+      ],
+      "partYearStates": [
+        { "state": "CA", "residency": "part_year", "startDate": "2025-01-01", "endDate": "2025-06-30", "stateSourceIncomeCents": 6000000 },
+        { "state": "NY", "residency": "part_year", "startDate": "2025-07-01", "endDate": "2025-12-31", "stateSourceIncomeCents": 6000000 }
+      ]
+    },
+    "expected": {
+      "stateReturns.CA.apportionedTaxBeforeCreditsCents": 345500,
+      "stateReturns.CA.otherStateTaxCreditCents": 0,
+      "stateReturns.CA.totalTaxCents": 345500,
+      "stateReturns.NY.apportionedTaxBeforeCreditsCents": 314600,
+      "stateReturns.NY.otherStateTaxCreditCents": 0,
+      "stateReturns.NY.totalTaxCents": 314600
+    },
+    "expectedWarnings": ["STATE_APPORTIONMENT_ESTIMATE"]
+  },
+  {
+    "id": "ms-move-va-nc-part-year-ostc-2025",
+    "sourceCitation": "Virginia Form 760PY and Schedule OSC Instructions and North Carolina Form D-400 Schedule PN Instructions (2025), Part-Year Resident proration and credit worksheet, page 1; https://www.tax.virginia.gov/forms",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-19",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "NC",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Northern Virginia Corp",
+          "box1WagesCents": 5000000,
+          "box2FedWithheldCents": 0,
+          "state": "VA",
+          "box16StateWagesCents": 5000000,
+          "box17StateWithheldCents": 0
+        },
+        {
+          "id": "w2",
+          "owner": "primary",
+          "employer": "Research Triangle LLC",
+          "box1WagesCents": 5000000,
+          "box2FedWithheldCents": 0,
+          "state": "NC",
+          "box16StateWagesCents": 5000000,
+          "box17StateWithheldCents": 0
+        }
+      ],
+      "partYearStates": [
+        {
+          "state": "VA",
+          "residency": "part_year",
+          "startDate": "2025-01-01",
+          "endDate": "2025-06-30",
+          "residentDays": 181,
+          "stateSourceIncomeCents": 6000000,
+          "otherStateCredits": [{ "otherState": "NC", "doubleTaxedIncomeCents": 1000000 }]
+        },
+        { "state": "NC", "residency": "part_year", "startDate": "2025-07-01", "endDate": "2025-12-31", "stateSourceIncomeCents": 5000000 }
+      ]
+    },
+    "expected": {
+      "stateReturns.VA.apportionedTaxBeforeCreditsCents": 286500,
+      "stateReturns.VA.otherStateTaxCreditCents": 37100,
+      "stateReturns.VA.totalTaxCents": 249400,
+      "stateReturns.NC.apportionedTaxBeforeCreditsCents": 185400,
+      "stateReturns.NC.otherStateTaxCreditCents": 0,
+      "stateReturns.NC.totalTaxCents": 185400
+    },
+    "expectedWarnings": ["STATE_OTHER_STATE_TAX_CREDIT_ESTIMATE", "STATE_APPORTIONMENT_ESTIMATE"]
+  }
+]

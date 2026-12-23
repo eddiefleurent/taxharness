@@ -1,0 +1,310 @@
+import type { EngineWarning } from "./engine-warning.js";
+import { individualBreaksParamsFor } from "./individual-breaks-params.js";
+import type { LineMath } from "./line-math.js";
+import { formatUsd, sumSafeCents } from "./money.js";
+import type { ReturnTaxParams } from "./params.js";
+import { normalizeBox12Code, type TaxReturnInput, type TaxYear, type W2 } from "./schemas.js";
+import { SECTION_402G_BOX12_CODES } from "./w2-box12-evidence.js";
+
+const SECTION_402G_PRETAX_BOX12_CODES = ["D", "E", "F", "S"] as const;
+const SECTION_402G_ROTH_BOX12_CODES = ["AA", "BB"] as const;
+
+const SECTION_402G_CODE_SET: ReadonlySet<string> = new Set(SECTION_402G_BOX12_CODES);
+const SECTION_402G_PRETAX_SET: ReadonlySet<string> = new Set(SECTION_402G_PRETAX_BOX12_CODES);
+const SECTION_402G_ROTH_SET: ReadonlySet<string> = new Set(SECTION_402G_ROTH_BOX12_CODES);
+
+interface ElectiveDeferralLimits {
+  baseLimitCents: number;
+  catchUpLimitCents: number;
+  combinedLimitCents: number;
+  maxAgeCatchUpLimitCents: number;
+  maxPossibleCombinedLimitCents: number;
+  mandatoryRothCatchUpFicaThresholdCents: number;
+}
+
+interface OwnerElectiveDeferralResult {
+  owner: "primary" | "spouse";
+  pretaxDeferralsCents: number;
+  rothDeferralsCents: number;
+  totalDeferralsCents: number;
+  baseLimitCents: number;
+  catchUpLimitCents: number;
+  combinedLimitCents: number;
+  maxPossibleCombinedLimitCents: number;
+  employerCount: number;
+  excessCents: number;
+  pretaxExcessCents: number;
+  rothExcessCents: number;
+  taxableExcessAddBackCents: number;
+  suppressedAddBackCents: number;
+  ageUnconfirmedSuppressed: boolean;
+  ownerUncertainSuppressed: boolean;
+}
+
+export interface ElectiveDeferralsResult {
+  primary?: OwnerElectiveDeferralResult;
+  spouse?: OwnerElectiveDeferralResult;
+  totalDeferralsCents: number;
+  totalExcessCents: number;
+  totalTaxableExcessAddBackCents: number;
+  totalSuppressedAddBackCents: number;
+}
+
+interface ElectiveDeferralsEvaluation {
+  result?: ElectiveDeferralsResult;
+  warnings: EngineWarning[];
+}
+
+export function catchUpLimitForAge(age: number | undefined, catchUp50PlusCents: number, superCatchUp60To63Cents: number): number {
+  if (age === undefined || age < 50) return 0;
+  if (age >= 60 && age <= 63 && superCatchUp60To63Cents > 0) return superCatchUp60To63Cents;
+  return catchUp50PlusCents;
+}
+
+function electiveDeferralLimitsForOwner(taxYear: TaxYear, age: number | undefined): ElectiveDeferralLimits {
+  const yearLimits = individualBreaksParamsFor(taxYear).seRetirement;
+  const baseLimitCents = yearLimits.electiveDeferral402gCents;
+  const catchUpLimitCents = catchUpLimitForAge(age, yearLimits.catchUp50PlusCents, yearLimits.superCatchUp60To63Cents);
+  const combinedLimitCents = sumSafeCents([baseLimitCents, catchUpLimitCents]);
+  const maxAgeCatchUpLimitCents = Math.max(yearLimits.catchUp50PlusCents, yearLimits.superCatchUp60To63Cents);
+  const maxPossibleCombinedLimitCents = sumSafeCents([baseLimitCents, maxAgeCatchUpLimitCents]);
+  return {
+    baseLimitCents,
+    catchUpLimitCents,
+    combinedLimitCents,
+    maxAgeCatchUpLimitCents,
+    maxPossibleCombinedLimitCents,
+    mandatoryRothCatchUpFicaThresholdCents: yearLimits.mandatoryRothCatchUpFicaThresholdCents,
+  };
+}
+
+export function ownerW2ElectiveDeferralsCents(w2s: readonly W2[], owner: "primary" | "spouse"): number {
+  return sumSafeCents(
+    w2s
+      .filter((w2) => w2.owner === owner)
+      .flatMap((w2) =>
+        (w2.box12 ?? []).filter((entry) => SECTION_402G_CODE_SET.has(normalizeBox12Code(entry.code))).map((entry) => entry.amountCents),
+      ),
+  );
+}
+
+interface IndexedW2 {
+  w2: W2;
+  index: number;
+}
+
+function normalizeEmployer(employer: string): string {
+  return employer.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+function evaluateOwnerElectiveDeferrals(
+  owner: "primary" | "spouse",
+  ownerAge: number | undefined,
+  taxYear: TaxYear,
+  ownerEntries: readonly IndexedW2[],
+  line: (cents: number) => number,
+): { result?: OwnerElectiveDeferralResult; warnings: EngineWarning[] } {
+  const pretaxParts: number[] = [];
+  const rothParts: number[] = [];
+  const contributing: IndexedW2[] = [];
+  let has403b = false;
+  let hasSepOrSimple = false;
+
+  for (const entry of ownerEntries) {
+    let w2HasDeferral = false;
+    for (const box12 of entry.w2.box12 ?? []) {
+      const code = normalizeBox12Code(box12.code);
+      if (box12.amountCents <= 0) continue;
+      if (code === "F" || code === "S") hasSepOrSimple = true;
+      if (code === "E" || code === "BB") has403b = true;
+      if (SECTION_402G_PRETAX_SET.has(code)) {
+        pretaxParts.push(box12.amountCents);
+        w2HasDeferral = true;
+      } else if (SECTION_402G_ROTH_SET.has(code)) {
+        rothParts.push(box12.amountCents);
+        w2HasDeferral = true;
+      }
+    }
+    if (w2HasDeferral) contributing.push(entry);
+  }
+
+  if (contributing.length === 0) return { warnings: [] };
+
+  const pretaxDeferralsCents = sumSafeCents(pretaxParts);
+  const rothDeferralsCents = sumSafeCents(rothParts);
+  const totalDeferralsCents = sumSafeCents([pretaxDeferralsCents, rothDeferralsCents]);
+  const employerSet = new Set(contributing.map(({ w2 }) => normalizeEmployer(w2.employer)));
+  const employerCount = employerSet.size;
+  const isMultiEmployer = employerCount > 1;
+  const hasUnconfirmedOwnership = contributing.some(({ w2 }) => w2.ownerUncertain === true);
+  const limits = electiveDeferralLimitsForOwner(taxYear, ownerAge);
+  const firstIndex = contributing[0]?.index ?? 0;
+  const firstTarget = { group: "w2s" as const, index: firstIndex };
+  const deadline = `April 15, ${taxYear + 1}`;
+  const note403b = has403b
+    ? " If eligible for the special 15-year 403(b) catch-up election under IRC §402(g)(7), confirm the adjusted limit with your plan administrator."
+    : "";
+
+  const warnings: EngineWarning[] = [];
+  const ageMissingAboveBase = ownerAge === undefined && totalDeferralsCents > limits.baseLimitCents;
+  const inCatchUpBandWithMissingAge = ageMissingAboveBase && totalDeferralsCents <= limits.maxPossibleCombinedLimitCents;
+  const effectiveLimitCents = ownerAge !== undefined ? limits.combinedLimitCents : limits.maxPossibleCombinedLimitCents;
+  const rawExcessCents = Math.max(0, sumSafeCents([totalDeferralsCents, -effectiveLimitCents]));
+  const rawPretaxExcessCents = Math.min(rawExcessCents, pretaxDeferralsCents);
+  const rawRothExcessCents = sumSafeCents([rawExcessCents, -rawPretaxExcessCents]);
+
+  let excessCents = rawExcessCents;
+  let pretaxExcessCents = rawPretaxExcessCents;
+  let rothExcessCents = rawRothExcessCents;
+  let taxableExcessAddBackCents = 0;
+  let suppressedAddBackCents = 0;
+  let ageUnconfirmedSuppressed = false;
+  let ownerUncertainSuppressed = false;
+
+  if (ageMissingAboveBase) {
+    if (inCatchUpBandWithMissingAge) {
+      ageUnconfirmedSuppressed = true;
+      const baseExcess = sumSafeCents([totalDeferralsCents, -limits.baseLimitCents]);
+      suppressedAddBackCents = line(Math.min(baseExcess, pretaxDeferralsCents));
+      warnings.push({
+        code: "ELECTIVE_DEFERRAL_AGE_UNCONFIRMED",
+        message: `${owner} W-2 Box 12 elective deferrals (${formatUsd(totalDeferralsCents)}) exceed the ${taxYear} base IRC §402(g) limit (${formatUsd(limits.baseLimitCents)}) but fall within the age catch-up ceiling (${formatUsd(limits.maxPossibleCombinedLimitCents)}). Enter ${owner} age to confirm catch-up eligibility; automatic Form 1040 line 1h add-back is suppressed.`,
+        target: firstTarget,
+      });
+    } else {
+      warnings.push({
+        code: "ELECTIVE_DEFERRAL_AGE_UNCONFIRMED",
+        message: `${owner} age is omitted and W-2 Box 12 elective deferrals (${formatUsd(totalDeferralsCents)}) exceed even the maximum ${taxYear} catch-up ceiling (${formatUsd(limits.maxPossibleCombinedLimitCents)}). Enter ${owner} age so the exact IRC §402(g)/414(v) limit applies.`,
+        target: firstTarget,
+      });
+    }
+  }
+
+  if (hasUnconfirmedOwnership && rawExcessCents > 0) {
+    ownerUncertainSuppressed = true;
+    suppressedAddBackCents = sumSafeCents([suppressedAddBackCents, line(rawPretaxExcessCents)]);
+    excessCents = 0;
+    pretaxExcessCents = 0;
+    rothExcessCents = 0;
+    const uncertainIndex = contributing.find(({ w2 }) => w2.ownerUncertain === true)?.index ?? firstIndex;
+    warnings.push({
+      code: "EXCESS_402G_OWNER_UNCONFIRMED",
+      message: `${owner} W-2 ownership is unconfirmed. Potential excess IRC §402(g) deferral add-back (${formatUsd(rawPretaxExcessCents)}) is not added to Form 1040 line 1h. Confirm each W-2 owner in Review & Fix.`,
+      target: { group: "w2s" as const, index: uncertainIndex },
+    });
+  } else if (rawExcessCents > 0) {
+    taxableExcessAddBackCents = line(rawPretaxExcessCents);
+    const planNote =
+      hasSepOrSimple && taxYear >= 2023
+        ? " Box 12 codes F and S are assumed pre-tax. Check for Roth SEP or SIMPLE amounts already included in Box 1 before using line 1h."
+        : "";
+    const allocationNote =
+      rothDeferralsCents > 0 && pretaxDeferralsCents > 0
+        ? " This estimate allocates excess to pre-tax contributions first. Confirm the allocation with your plans before filing. Roth corrections already included in wages must be excluded from line 1h."
+        : "";
+    if (rawPretaxExcessCents === 0 && rawRothExcessCents > 0) {
+      warnings.push({
+        code: "EXCESS_402G_ROTH_ONLY",
+        message: `${owner} designated Roth elective deferrals (${formatUsd(rothDeferralsCents)}) exceed the ${taxYear} IRC §402(g) limit (${formatUsd(effectiveLimitCents)}) by ${formatUsd(rawRothExcessCents)}. No amount is added to Form 1040 line 1h because Roth deferrals are already included in W-2 Box 1 wages. Request a corrective distribution by ${deadline} under IRC §402(g)(2).${note403b}${allocationNote}${planNote}`,
+        target: firstTarget,
+      });
+    } else if (isMultiEmployer) {
+      warnings.push({
+        code: "EXCESS_402G_CROSS_EMPLOYER",
+        message: `${owner} combined W-2 Box 12 elective deferrals across ${employerCount} employers (${formatUsd(totalDeferralsCents)}) exceed the ${taxYear} IRC §402(g) limit (${formatUsd(effectiveLimitCents)}) by ${formatUsd(rawExcessCents)}. Pre-tax excess of ${formatUsd(taxableExcessAddBackCents)} is added to Form 1040 line 1h. Request a corrective distribution by ${deadline} under IRC §402(g)(2) to avoid double taxation.${note403b}${allocationNote}${planNote}`,
+        target: firstTarget,
+      });
+    } else {
+      warnings.push({
+        code: "EXCESS_402G_SINGLE_EMPLOYER",
+        message: `${owner} W-2 Box 12 elective deferrals (${formatUsd(totalDeferralsCents)}) from one employer exceed the ${taxYear} IRC §402(g) limit (${formatUsd(effectiveLimitCents)}) by ${formatUsd(rawExcessCents)}. Pre-tax excess of ${formatUsd(taxableExcessAddBackCents)} is added to Form 1040 line 1h. Contact your employer plan administrator for a corrective distribution by ${deadline} under IRC §402(g)(2).${note403b}${allocationNote}${planNote}`,
+        target: firstTarget,
+      });
+    }
+  }
+
+  if (
+    limits.mandatoryRothCatchUpFicaThresholdCents > 0 &&
+    ownerAge !== undefined &&
+    ownerAge >= 50 &&
+    pretaxDeferralsCents > limits.baseLimitCents
+  ) {
+    const eligible = contributing.find(({ w2 }) =>
+      w2.box12?.some(({ code, amountCents }) => amountCents > 0 && ["D", "E"].includes(normalizeBox12Code(code))),
+    );
+    if (eligible) {
+      warnings.push({
+        code: "MANDATORY_ROTH_CATCHUP_414V7_REVIEW",
+        message: `${owner} has pre-tax deferrals above the base limit. For each 401(k) or 403(b) plan, check whether ${taxYear - 1} FICA wages from that employer exceeded ${formatUsd(limits.mandatoryRothCatchUpFicaThresholdCents)}. If so, confirm with the plan that any age-based catch-up contributions were designated Roth under IRC §414(v)(7).`,
+        target: { group: "w2s", index: eligible.index },
+      });
+    }
+  }
+
+  return {
+    result: {
+      owner,
+      pretaxDeferralsCents,
+      rothDeferralsCents,
+      totalDeferralsCents,
+      baseLimitCents: limits.baseLimitCents,
+      catchUpLimitCents: limits.catchUpLimitCents,
+      combinedLimitCents: effectiveLimitCents,
+      maxPossibleCombinedLimitCents: limits.maxPossibleCombinedLimitCents,
+      employerCount,
+      excessCents,
+      pretaxExcessCents,
+      rothExcessCents,
+      taxableExcessAddBackCents,
+      suppressedAddBackCents,
+      ageUnconfirmedSuppressed,
+      ownerUncertainSuppressed,
+    },
+    warnings,
+  };
+}
+
+export function evaluateElectiveDeferrals(
+  input: Pick<TaxReturnInput, "w2s" | "primaryAge" | "spouseAge">,
+  params: Pick<ReturnTaxParams, "taxYear" | "includesSpouseWages">,
+  math?: Pick<LineMath, "line">,
+): ElectiveDeferralsEvaluation {
+  const line = math ? math.line : (cents: number) => cents;
+  const primaryEntries: IndexedW2[] = [];
+  const spouseEntries: IndexedW2[] = [];
+  input.w2s.forEach((w2, index) => {
+    if (w2.owner === "spouse") {
+      if (params.includesSpouseWages) spouseEntries.push({ w2, index });
+    } else {
+      primaryEntries.push({ w2, index });
+    }
+  });
+
+  const primaryEval = evaluateOwnerElectiveDeferrals("primary", input.primaryAge, params.taxYear, primaryEntries, line);
+  const spouseEval = params.includesSpouseWages
+    ? evaluateOwnerElectiveDeferrals("spouse", input.spouseAge, params.taxYear, spouseEntries, line)
+    : { warnings: [] };
+
+  const warnings = [...primaryEval.warnings, ...spouseEval.warnings];
+  if (!primaryEval.result && !spouseEval.result) {
+    return { warnings };
+  }
+
+  return {
+    result: {
+      ...(primaryEval.result && { primary: primaryEval.result }),
+      ...(spouseEval.result && { spouse: spouseEval.result }),
+      totalDeferralsCents: sumSafeCents([primaryEval.result?.totalDeferralsCents ?? 0, spouseEval.result?.totalDeferralsCents ?? 0]),
+      totalExcessCents: sumSafeCents([primaryEval.result?.excessCents ?? 0, spouseEval.result?.excessCents ?? 0]),
+      totalTaxableExcessAddBackCents: sumSafeCents([
+        primaryEval.result?.taxableExcessAddBackCents ?? 0,
+        spouseEval.result?.taxableExcessAddBackCents ?? 0,
+      ]),
+      totalSuppressedAddBackCents: sumSafeCents([
+        primaryEval.result?.suppressedAddBackCents ?? 0,
+        spouseEval.result?.suppressedAddBackCents ?? 0,
+      ]),
+    },
+    warnings,
+  };
+}

@@ -1,0 +1,81 @@
+import { sumSafeCents } from "../../tax/core/money.js";
+import { form1040Line38PenaltyCents, form1040LineLabels, form1040NetBalanceCents } from "../../tax/index.js";
+import type { Federal1040Result } from "../../tax/results.js";
+
+type Step = { label: string; start: number; end: number; line: string; editor?: string; tone: "total" | "subtract" | "add" };
+
+function total(label: string, end: number, line: string, editor?: string): Step {
+  return { label, start: 0, end, line, tone: "total", ...(editor ? { editor } : {}) };
+}
+
+function change(label: string, start: number, end: number, line: string, editor?: string): Step {
+  return { label, start, end, line, tone: end < start ? "subtract" : "add", ...(editor ? { editor } : {}) };
+}
+
+export function buildTaxWaterfall(fed: Federal1040Result) {
+  const f1040Lines = form1040LineLabels(fed.taxYear);
+  const afterBaseDeduction = sumSafeCents([fed.agiCents, -fed.deductionCents]);
+  const afterAdditionalDeductions = sumSafeCents([afterBaseDeduction, -fed.obbbDeductionsCents]);
+  const beforeFloor = sumSafeCents([afterAdditionalDeductions, -fed.qbiDeductionCents]);
+  const taxBeforeCredits = sumSafeCents([fed.incomeTaxCents, fed.amtCents, fed.excessAptcRepaymentCents]);
+  const additionalTaxes = sumSafeCents([
+    fed.seTaxCents,
+    fed.niitCents,
+    fed.additionalMedicareTaxCents,
+    fed.earlyDistributionPenaltyCents,
+    fed.form5329?.totalPartThreeTaxCents ?? 0,
+    fed.form5329?.totalPartFourTaxCents ?? 0,
+    fed.form5329?.totalPartNineTaxCents ?? 0,
+    fed.hsa?.additionalTaxesCents ?? 0,
+    fed.otherTaxesCents,
+  ]);
+  const taxAfterCredits = sumSafeCents([fed.totalTaxCents, -additionalTaxes]);
+  const afterWithholding = sumSafeCents([-fed.totalTaxCents, fed.totalWithheldCents]);
+  const afterEstimatedPayments = sumSafeCents([afterWithholding, fed.estimatedPaymentsCents]);
+  const income: Step[] = [
+    total("Total income", fed.totalIncomeCents, "9"),
+    change("Adjustments", fed.totalIncomeCents, fed.agiCents, f1040Lines.agi, "review-section-breaks"),
+    change(
+      fed.deductionUsed === "standard" ? "Standard deduction" : "Itemized deductions",
+      fed.agiCents,
+      afterBaseDeduction,
+      f1040Lines.deduction,
+      "review-section-obbb",
+    ),
+  ];
+  if (fed.obbbDeductionsCents !== 0) {
+    income.push(change("Schedule 1-A deductions", afterBaseDeduction, afterAdditionalDeductions, "15", "review-section-obbb"));
+  }
+  if (fed.qbiDeductionCents !== 0) {
+    income.push(
+      change("Qualified business income deduction", afterAdditionalDeductions, beforeFloor, "15", "review-section-business-rentals"),
+    );
+  }
+  if (beforeFloor < 0) income.push(change("Taxable income floor", beforeFloor, fed.taxableIncomeCents, "15"));
+  income.push(total("Taxable income", fed.taxableIncomeCents, "15"));
+
+  const tax: Step[] = [
+    total("Income tax", fed.incomeTaxCents, "16"),
+    change("AMT and premium credit repayment", fed.incomeTaxCents, taxBeforeCredits, "24", "review-section-tech"),
+    change("Nonrefundable credits", taxBeforeCredits, taxAfterCredits, "24", "review-section-breaks"),
+    change("Other taxes", taxAfterCredits, fed.totalTaxCents, "23", "review-section-tech"),
+    total("Total tax", fed.totalTaxCents, "24"),
+  ];
+
+  const penaltyCents = form1040Line38PenaltyCents(fed);
+  const netCents = form1040NetBalanceCents(fed);
+  const settlement: Step[] = [
+    total("Tax to cover", -fed.totalTaxCents, "24"),
+    change("Federal withholding", -fed.totalTaxCents, afterWithholding, "25d"),
+    change("Estimated payments", afterWithholding, afterEstimatedPayments, "33", "review-section-manual"),
+    change("Refundable credits", afterEstimatedPayments, fed.refundOrOwedCents, "33", "review-section-dependents"),
+    ...(penaltyCents > 0 ? [change("Estimated tax penalty", fed.refundOrOwedCents, netCents, netCents < 0 ? "37" : "34")] : []),
+    total(netCents > 0 ? "Refund" : netCents < 0 ? "Balance due" : "No refund or balance due", netCents, netCents < 0 ? "37" : "34"),
+  ];
+
+  return [
+    { label: "Income to taxable income", steps: income },
+    { label: "Income tax to total tax", steps: tax },
+    { label: "Tax, payments and refund", steps: settlement },
+  ];
+}

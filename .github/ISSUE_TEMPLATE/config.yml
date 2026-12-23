@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a Security Vulnerability or Privacy/PII Leak (Private)
+    url: https://github.com/eddiefleurent/taxharness/security/advisories/new
+    about: Never post real taxpayer PII, SSNs, raw PDFs, or API keys in public issues. Use GitHub Private Vulnerability Reporting instead.

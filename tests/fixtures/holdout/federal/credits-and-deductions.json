@@ -1,0 +1,134 @@
+[
+  {
+    "id": "ctc-odc-phaseout-2025",
+    "sourceCitation": "IRS Instructions for Schedule 8812 (2025), Credit for Qualifying Children and Other Dependents Worksheet, pages 4–6; https://www.irs.gov/pub/irs-prior/i1040s8--2025.pdf",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-08",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "mfj",
+      "state": "none",
+      "roundingMode": "wholeDollar",
+      "w2s": [{ "id": "w1", "owner": "primary", "employer": "Tech Co", "box1WagesCents": 42500000, "box2FedWithheldCents": 0 }],
+      "federalDependentCredits": {
+        "primaryTin": "work_ssn",
+        "spouseTin": "work_ssn",
+        "specialSituations": false,
+        "dependents": [
+          { "qualifyingChildUnder17": true, "meetsCitizenshipRequirement": true, "tin": "work_ssn", "age": 8 },
+          { "qualifyingChildUnder17": true, "meetsCitizenshipRequirement": true, "tin": "work_ssn", "age": 12 },
+          { "qualifyingChildUnder17": false, "meetsCitizenshipRequirement": true, "tin": "other_timely_tin", "age": 19 }
+        ]
+      }
+    },
+    "expected": { "federal.agiCents": 42500000, "federal.childTaxCreditAndOdcCents": 365000, "federal.additionalChildTaxCreditCents": 0 }
+  },
+  {
+    "id": "savers-credit-50-2024",
+    "sourceCitation": "IRS Form 8880 (2024), Credit for Qualified Retirement Savings Contributions, lines 1–12; https://www.irs.gov/pub/irs-prior/f8880--2024.pdf",
+    "taxYear": 2024,
+    "frozenAt": "2026-12-08",
+    "input": {
+      "taxYear": 2024,
+      "filingStatus": "mfj",
+      "state": "none",
+      "roundingMode": "wholeDollar",
+      "w2s": [{ "id": "w1", "owner": "primary", "employer": "Retail Inc", "box1WagesCents": 4500000, "box2FedWithheldCents": 0 }],
+      "saversCredit": { "primary": { "contributionsCents": 200000, "distributionsCents": 0 } }
+    },
+    "expected": { "federal.agiCents": 4500000, "federal.individualBreaks.saversCredit.creditCents": 100000 }
+  },
+  {
+    "id": "savers-credit-20-2025",
+    "sourceCitation": "IRS Form 8880 (2025), Credit for Qualified Retirement Savings Contributions, lines 1–12; https://www.irs.gov/pub/irs-prior/f8880--2025.pdf",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-08",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "mfj",
+      "state": "none",
+      "roundingMode": "wholeDollar",
+      "w2s": [{ "id": "w1", "owner": "primary", "employer": "Services LLC", "box1WagesCents": 5000000, "box2FedWithheldCents": 0 }],
+      "saversCredit": {
+        "primary": { "contributionsCents": 200000, "distributionsCents": 0 },
+        "spouse": { "contributionsCents": 150000, "distributionsCents": 0 }
+      }
+    },
+    "expected": { "federal.agiCents": 5000000, "federal.individualBreaks.saversCredit.creditCents": 70000 }
+  },
+  {
+    "id": "savers-credit-10-2026",
+    "sourceCitation": "IRS Form 8880 (2026), Credit for Qualified Retirement Savings Contributions, lines 1–12; https://www.irs.gov/pub/irs-pdf/f8880.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2026-12-08",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "single",
+      "state": "none",
+      "roundingMode": "wholeDollar",
+      "w2s": [{ "id": "w1", "owner": "primary", "employer": "Shop Co", "box1WagesCents": 3500000, "box2FedWithheldCents": 0 }],
+      "saversCredit": { "primary": { "contributionsCents": 200000, "distributionsCents": 0 } }
+    },
+    "expected": { "federal.agiCents": 3500000, "federal.individualBreaks.saversCredit.creditCents": 20000 }
+  },
+  {
+    "id": "hsa-form8889-2024",
+    "sourceCitation": "IRS Instructions for Form 8889 (2024), Health Savings Accounts, Line 3 Limitation Chart and Worksheet, page 4; https://www.irs.gov/pub/irs-prior/i8889--2024.pdf",
+    "taxYear": 2024,
+    "frozenAt": "2026-12-08",
+    "input": {
+      "taxYear": 2024,
+      "filingStatus": "single",
+      "state": "none",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Health Corp",
+          "box1WagesCents": 8000000,
+          "box2FedWithheldCents": 0,
+          "box12": [{ "code": "W", "amountCents": 150000 }]
+        }
+      ],
+      "hsa": { "coverage": "family", "directContributionsCents": 700000, "age55OrOlder": true, "eligibleMonths": 12 }
+    },
+    "expected": { "federal.hsa.deductionCents": 700000, "federal.adjustmentsCents": 700000, "federal.agiCents": 7300000 }
+  },
+  {
+    "id": "form8606-prorata-2025",
+    "sourceCitation": "IRS Instructions for Form 8606 (2025), Nondeductible IRAs, Part I Lines 1–15, pages 6–8; https://www.irs.gov/pub/irs-prior/i8606--2025.pdf",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-08",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "none",
+      "roundingMode": "wholeDollar",
+      "w2s": [{ "id": "w1", "owner": "primary", "employer": "Firm LLP", "box1WagesCents": 10000000, "box2FedWithheldCents": 0 }],
+      "form1099Rs": [
+        {
+          "id": "r1",
+          "payer": "Custodian",
+          "box1GrossDistributionCents": 2000000,
+          "box2bTaxableAmountNotDetermined": true,
+          "iraSepSimple": true,
+          "box7DistributionCode": "7"
+        }
+      ],
+      "form8606": {
+        "nondeductibleBasisCents": 700000,
+        "priorBasisCents": 1300000,
+        "yearEndTraditionalIraValueCents": 8000000,
+        "traditionalIraDistributionsCents": 2000000,
+        "rothConversionCents": 0
+      }
+    },
+    "expected": {
+      "federal.form8606.nontaxableDistributionCents": 400000,
+      "federal.form8606.taxableTraditionalIraDistributionsCents": 1600000,
+      "federal.form8606.remainingBasisCarryforwardCents": 1600000,
+      "federal.agiCents": 11600000
+    }
+  }
+]

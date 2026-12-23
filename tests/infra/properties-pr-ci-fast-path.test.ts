@@ -1,0 +1,400 @@
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { parse } from "yaml";
+
+const ROOT = process.cwd();
+const CI_WORKFLOW = join(ROOT, ".github/workflows/ci.yml");
+const NIGHTLY_WORKFLOW = join(ROOT, ".github/workflows/formal-nightly.yml");
+
+interface WorkflowStep {
+  name?: string;
+  id?: string;
+  if?: string;
+  uses?: string;
+  with?: Record<string, unknown>;
+  env?: Record<string, string>;
+  run?: string;
+}
+
+interface WorkflowJob {
+  if?: string;
+  needs?: string[] | string;
+  "runs-on"?: string[] | string;
+  permissions?: Record<string, string>;
+  steps?: WorkflowStep[];
+}
+
+interface WorkflowTrigger {
+  branches?: string[];
+}
+
+interface Workflow {
+  on: Record<string, WorkflowTrigger | null | undefined>;
+  permissions?: Record<string, string>;
+  jobs: Record<string, WorkflowJob>;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parseWorkflow(path: string): Workflow {
+  const raw: unknown = parse(readFileSync(path, "utf8"));
+  if (!isRecord(raw) || !isRecord(raw.on) || !isRecord(raw.jobs)) {
+    throw new Error(`invalid workflow structure in ${path}`);
+  }
+  const on: Record<string, WorkflowTrigger | null | undefined> = {};
+  for (const [key, value] of Object.entries(raw.on)) {
+    if (value === null || value === undefined) {
+      on[key] = value;
+    } else if (isRecord(value)) {
+      const branches = Array.isArray(value.branches)
+        ? value.branches.filter((item): item is string => typeof item === "string")
+        : undefined;
+      on[key] = branches ? { branches } : {};
+    }
+  }
+  const permissions: Record<string, string> | undefined = isRecord(raw.permissions)
+    ? Object.fromEntries(Object.entries(raw.permissions).filter((entry): entry is [string, string] => typeof entry[1] === "string"))
+    : undefined;
+  const jobs: Record<string, WorkflowJob> = {};
+  for (const [jobId, jobRaw] of Object.entries(raw.jobs)) {
+    if (!isRecord(jobRaw)) continue;
+    const steps: WorkflowStep[] = [];
+    if (Array.isArray(jobRaw.steps)) {
+      for (const stepRaw of jobRaw.steps) {
+        if (!isRecord(stepRaw)) continue;
+        const env = isRecord(stepRaw.env)
+          ? Object.fromEntries(Object.entries(stepRaw.env).filter((entry): entry is [string, string] => typeof entry[1] === "string"))
+          : undefined;
+        steps.push({
+          name: typeof stepRaw.name === "string" ? stepRaw.name : undefined,
+          id: typeof stepRaw.id === "string" ? stepRaw.id : undefined,
+          if: typeof stepRaw.if === "string" ? stepRaw.if : undefined,
+          uses: typeof stepRaw.uses === "string" ? stepRaw.uses : undefined,
+          with: isRecord(stepRaw.with) ? stepRaw.with : undefined,
+          env,
+          run: typeof stepRaw.run === "string" ? stepRaw.run : undefined,
+        });
+      }
+    }
+    const runsOn =
+      typeof jobRaw["runs-on"] === "string"
+        ? jobRaw["runs-on"]
+        : Array.isArray(jobRaw["runs-on"])
+          ? jobRaw["runs-on"].filter((item): item is string => typeof item === "string")
+          : undefined;
+    const needs =
+      typeof jobRaw.needs === "string"
+        ? jobRaw.needs
+        : Array.isArray(jobRaw.needs)
+          ? jobRaw.needs.filter((item): item is string => typeof item === "string")
+          : undefined;
+    const jobPermissions = isRecord(jobRaw.permissions)
+      ? Object.fromEntries(Object.entries(jobRaw.permissions).filter((entry): entry is [string, string] => typeof entry[1] === "string"))
+      : undefined;
+    jobs[jobId] = {
+      if: typeof jobRaw.if === "string" ? jobRaw.if : undefined,
+      needs,
+      "runs-on": runsOn,
+      permissions: jobPermissions,
+      steps,
+    };
+  }
+  return { on, permissions, jobs };
+}
+
+const workflow = parseWorkflow(CI_WORKFLOW);
+const nightlyWorkflow = parseWorkflow(NIGHTLY_WORKFLOW);
+
+const PUSH_ONLY_JOBS = [
+  "build",
+  "static-checks",
+  "unit-and-acroform",
+  "formal-and-eval",
+  "export-gates",
+  "e2e-browser",
+  "mcp-contracts",
+  "formal-verify",
+] as const;
+
+const SHA_PINNED_USES = /^[^@]+@[0-9a-f]{40}$/;
+
+function envVarFor(jobId: string): string {
+  return jobId.toUpperCase().replaceAll("-", "_");
+}
+
+function jobSteps(jobId: string): WorkflowStep[] {
+  const job = workflow.jobs[jobId];
+  if (job === undefined) throw new Error(`missing job ${jobId}`);
+  return job.steps ?? [];
+}
+
+function stepRun(jobId: string, stepName: string): string {
+  const step = jobSteps(jobId).find((candidate) => candidate.name === stepName);
+  if (step?.run === undefined) throw new Error(`missing run step ${jobId}/${stepName}`);
+  return step.run;
+}
+
+function needsList(job: WorkflowJob): string[] {
+  if (job.needs === undefined) return [];
+  return Array.isArray(job.needs) ? job.needs : [job.needs];
+}
+
+describe("CI workflow: GitHub-hosted ubuntu-latest posture and PR fast path", () => {
+  it("triggers on pull_request plus the full-suite events for main", () => {
+    const triggers = workflow.on;
+    expect(Object.keys(triggers).sort()).toEqual(["merge_group", "pull_request", "push", "workflow_dispatch"]);
+    expect(triggers.push?.branches).toEqual(["main"]);
+    expect(triggers.pull_request?.branches).toEqual(["main"]);
+  });
+
+  it("never uses pull_request_target or self-hosted runners in CI workflows", () => {
+    for (const [label, wf] of [
+      ["ci.yml", workflow],
+      ["formal-nightly.yml", nightlyWorkflow],
+    ] as const) {
+      expect(Object.keys(wf.on), `${label} must not trigger on pull_request_target`).not.toContain("pull_request_target");
+      expect(wf.permissions, `${label} must declare read-only contents permission`).toEqual({ contents: "read" });
+      for (const [jobId, job] of Object.entries(wf.jobs)) {
+        expect(job["runs-on"], `${label}/${jobId} must run on ubuntu-latest`).toBe("ubuntu-latest");
+      }
+    }
+  });
+
+  it("SHA-pins every external action and disables persist-credentials on every checkout", () => {
+    for (const [label, wf] of [
+      ["ci.yml", workflow],
+      ["formal-nightly.yml", nightlyWorkflow],
+    ] as const) {
+      for (const [jobId, job] of Object.entries(wf.jobs)) {
+        for (const step of job.steps ?? []) {
+          if (step.uses === undefined) continue;
+          if (!step.uses.startsWith("./")) {
+            expect(step.uses, `${label}/${jobId}/${step.name ?? step.uses} must be SHA-pinned`).toMatch(SHA_PINNED_USES);
+          }
+          if (step.uses.startsWith("actions/checkout@")) {
+            expect(step.with?.["persist-credentials"], `${label}/${jobId} checkout must disable persist-credentials`).toBe(false);
+          }
+        }
+      }
+    }
+  });
+
+  it("runs exactly one pull_request job, pr-check, on ubuntu-latest", () => {
+    const prOnlyJobs = Object.entries(workflow.jobs)
+      .filter(([, job]) => job.if === "github.event_name == 'pull_request'")
+      .map(([jobId]) => jobId);
+    expect(prOnlyJobs).toEqual(["pr-check"]);
+    expect(workflow.jobs["pr-check"]?.["runs-on"]).toBe("ubuntu-latest");
+    for (const jobId of PUSH_ONLY_JOBS) {
+      expect(workflow.jobs[jobId]?.if, `${jobId} must be skipped on pull_request`).toBe("github.event_name != 'pull_request'");
+    }
+  });
+
+  it("checks out full history and installs dependencies via ./.github/actions/setup-bun in pr-check", () => {
+    const steps = jobSteps("pr-check");
+    const checkout = steps.filter((step) => step.uses?.startsWith("actions/checkout@") ?? false);
+    expect(checkout).toHaveLength(1);
+    expect(checkout[0]?.with?.["fetch-depth"]).toBe(0);
+    expect(checkout[0]?.with?.["persist-credentials"]).toBe(false);
+
+    const setupBun = steps.filter((step) => step.uses === "./.github/actions/setup-bun");
+    expect(setupBun).toHaveLength(1);
+    expect(setupBun[0]?.if).toBeUndefined();
+
+    const uses = steps.map((step) => step.uses).filter((value): value is string => value !== undefined);
+    expect(uses.some((ref) => ref.startsWith("actions/setup-node@"))).toBe(false);
+    expect(uses.some((ref) => ref.startsWith("oven-sh/setup-bun@"))).toBe(false);
+  });
+
+  it("caches and repairs IRS form templates before running pr-check", () => {
+    const steps = jobSteps("pr-check");
+    const names = steps.map((step) => step.name);
+    const cacheIndex = names.indexOf("Cache IRS form templates");
+    const fetchIndex = names.indexOf("Fetch IRS form templates");
+    const runIndex = names.indexOf("Run parallel PR check");
+    expect(cacheIndex).toBeGreaterThan(-1);
+    expect(fetchIndex).toBeGreaterThan(cacheIndex);
+    expect(runIndex).toBeGreaterThan(fetchIndex);
+    expect(steps[fetchIndex]?.env?.REPAIR_CACHED_FORMS).toBe("1");
+  });
+
+  it("runs the parallel pr-check script against origin/$PR_BASE_REF with stderr failures enabled", () => {
+    const step = jobSteps("pr-check").find((candidate) => candidate.name === "Run parallel PR check");
+    expect(step?.run).toBe('bun scripts/verify/pr-check.ts --base "origin/$PR_BASE_REF"');
+    expect(step?.env?.PR_BASE_REF).toBe("$" + "{{ github.base_ref }}");
+    expect(step?.env?.TAXHARNESS_FAIL_ON_STDERR).toBe("1");
+    expect(step?.env?.VITEST_FS_MODULE_CACHE).toBe("0");
+  });
+
+  it("verifies pr-check on pull_request and every push-only job elsewhere in the aggregator", () => {
+    const verify = workflow.jobs.verify;
+    expect(verify, "verify job missing").not.toBeUndefined();
+    if (verify === undefined) return;
+    expect(verify.if).toBe("always()");
+    expect(verify["runs-on"]).toBe("ubuntu-latest");
+    expect(needsList(verify)).toEqual(["pr-check", ...PUSH_ONLY_JOBS]);
+    for (const jobId of needsList(verify)) {
+      expect(workflow.jobs[jobId], `verify needs unknown job ${jobId}`).not.toBeUndefined();
+    }
+    const step = jobSteps("verify").find((candidate) => candidate.name === "Verify all required checks succeeded");
+    expect(step?.env?.EVENT_NAME).toBe("$" + "{{ github.event_name }}");
+    for (const jobId of ["pr-check", ...PUSH_ONLY_JOBS]) {
+      expect(step?.env?.[envVarFor(jobId)]).toBe(`\${{ needs.${jobId}.result }}`);
+    }
+  });
+});
+
+describe("verify aggregator behavior: PR accepts only pr-check, full-suite events require every sharded job", () => {
+  function verifyRun(eventName: string, overrides: Record<string, string> = {}): { status: number | null; output: string } {
+    const script = stepRun("verify", "Verify all required checks succeeded");
+    const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, EVENT_NAME: eventName };
+    for (const jobId of ["pr-check", ...PUSH_ONLY_JOBS]) {
+      const isPrOnly = jobId === "pr-check";
+      const expected = (eventName === "pull_request") === isPrOnly ? "success" : "skipped";
+      env[envVarFor(jobId)] = expected;
+    }
+    for (const [jobId, result] of Object.entries(overrides)) env[envVarFor(jobId)] = result;
+    const run = spawnSync("bash", ["-c", script], { cwd: ROOT, env, encoding: "utf8" });
+    return { status: run.status, output: `${run.stdout}${run.stderr}` };
+  }
+
+  it("passes when pull_request pr-check succeeded and all push-only jobs were skipped", () => {
+    const result = verifyRun("pull_request");
+    expect(result.status, result.output).toBe(0);
+    expect(result.output).toContain("pr-check: success");
+    expect(result.output).toContain("build: skipped");
+  });
+
+  it("fails a pull_request when pr-check failed, was cancelled, or a push-only job unexpectedly ran", () => {
+    const overridesList: Array<Record<string, string>> = [
+      { "pr-check": "failure" },
+      { "pr-check": "cancelled" },
+      { "pr-check": "skipped" },
+      { build: "success" },
+      { "e2e-browser": "failure" },
+    ];
+    for (const overrides of overridesList) {
+      const result = verifyRun("pull_request", overrides);
+      expect(result.status, `${JSON.stringify(overrides)} -> ${result.output}`).toBe(1);
+      expect(result.output).toContain("::error::");
+    }
+  });
+
+  it("passes on push, merge_group, and workflow_dispatch when every push-only job succeeded and pr-check was skipped", () => {
+    for (const eventName of ["push", "merge_group", "workflow_dispatch"]) {
+      const result = verifyRun(eventName);
+      expect(result.status, `${eventName}: ${result.output}`).toBe(0);
+      expect(result.output).toContain("pr-check: skipped");
+      expect(result.output).toContain("unit-and-acroform: success");
+    }
+  });
+
+  it("fails a full-suite event when any push-only job is not success or pr-check unexpectedly ran", () => {
+    const cases: Array<[string, Record<string, string>]> = [
+      ["push", { "unit-and-acroform": "failure" }],
+      ["push", { "export-gates": "skipped" }],
+      ["push", { "pr-check": "success" }],
+      ["merge_group", { "formal-verify": "cancelled" }],
+      ["workflow_dispatch", { "mcp-contracts": "failure" }],
+    ];
+    for (const [eventName, overrides] of cases) {
+      const result = verifyRun(eventName, overrides);
+      expect(result.status, `${eventName} ${JSON.stringify(overrides)} -> ${result.output}`).toBe(1);
+      expect(result.output).toContain("::error::");
+    }
+  });
+});
+
+const tempDirs: string[] = [];
+
+function tempDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterAll(() => {
+  for (const dir of tempDirs) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe("pr-check conditional agent-browser Chrome setup", () => {
+  const script = stepRun("pr-check", "Ensure Chrome for agent-browser when E2E is planned");
+
+  function setupChromeWorkspace(e2eSkipped: boolean, preinstalled = false): { workspace: string; home: string; logFile: string } {
+    const dir = tempDir("taxharness-e2e-chrome-");
+    const workspace = join(dir, "ws");
+    const home = join(dir, "home");
+    const logFile = join(dir, "agent-browser.log");
+    mkdirSync(join(workspace, "node_modules", ".bin"), { recursive: true });
+    mkdirSync(join(workspace, "scripts", "verify"), { recursive: true });
+    mkdirSync(home, { recursive: true });
+    writeFileSync(
+      join(workspace, "scripts", "verify", "pr-check.ts"),
+      `process.stdout.write(JSON.stringify({ steps: [{ name: "e2e", skipped: ${String(e2eSkipped)} }] }) + "\\n");\n`,
+    );
+    writeFileSync(
+      join(workspace, "node_modules", ".bin", "agent-browser"),
+      `#!/usr/bin/env bash
+if [ "$1" = "--version" ]; then
+  echo "agent-browser 0.25.0"
+  exit 0
+fi
+printf '%s\\n' "$*" >> ${JSON.stringify(logFile)}
+`,
+      { mode: 0o755 },
+    );
+    if (preinstalled) {
+      mkdirSync(join(home, ".agent-browser", "browsers"), { recursive: true });
+      writeFileSync(join(home, ".agent-browser", "browsers", ".version-0.25.0"), "");
+    }
+    return { workspace, home, logFile };
+  }
+
+  it("skips Chrome setup when e2e is skipped in the pr-check plan", () => {
+    const { workspace, home, logFile } = setupChromeWorkspace(true);
+    const run = spawnSync("bash", ["-c", script], {
+      cwd: workspace,
+      encoding: "utf8",
+      env: { PATH: process.env.PATH, HOME: home, PR_BASE_REF: "public" },
+    });
+    expect(run.status, `${run.stdout}${run.stderr}`).toBe(0);
+    expect(run.stdout).toContain("e2e skipped in pr-check plan");
+    expect(existsSync(logFile)).toBe(false);
+  });
+
+  it("skips Chrome install when e2e is planned and the version marker already exists", () => {
+    const { workspace, home, logFile } = setupChromeWorkspace(false, true);
+    const run = spawnSync("bash", ["-c", script], {
+      cwd: workspace,
+      encoding: "utf8",
+      env: { PATH: process.env.PATH, HOME: home, PR_BASE_REF: "public" },
+    });
+    expect(run.status, `${run.stdout}${run.stderr}`).toBe(0);
+    expect(existsSync(logFile)).toBe(false);
+  });
+
+  it("installs Chrome and records the version marker when e2e is planned and not cached", () => {
+    const { workspace, home, logFile } = setupChromeWorkspace(false, false);
+    const run = spawnSync("bash", ["-c", script], {
+      cwd: workspace,
+      encoding: "utf8",
+      env: { PATH: process.env.PATH, HOME: home, PR_BASE_REF: "public" },
+    });
+    expect(run.status, `${run.stdout}${run.stderr}`).toBe(0);
+    expect(readFileSync(logFile, "utf8").trim()).toBe("install");
+    expect(existsSync(join(home, ".agent-browser", "browsers", ".version-0.25.0"))).toBe(true);
+
+    const names = jobSteps("pr-check").map((step) => step.name);
+    expect(names.indexOf("Ensure Chrome for agent-browser when E2E is planned")).toBeGreaterThan(
+      names.indexOf("Set up Bun and install dependencies"),
+    );
+    expect(names.indexOf("Ensure Chrome for agent-browser when E2E is planned")).toBeLessThan(names.indexOf("Run parallel PR check"));
+  });
+});

@@ -1,0 +1,43 @@
+name: Missing Tax Rule / Form / State Support
+description: Request a missing IRS form, deduction/credit rule, or state tax rule without personal information.
+title: "[Missing Rule]: "
+labels: ["tax-law", "enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Privacy Warning:** NEVER paste SSNs, EINs, names, street addresses, account numbers, employer/payer/broker names, or raw PDFs.
+        Strip personal info (names, SSNs, addresses, account numbers) from any example before posting.
+  - type: input
+    id: tax-year
+    attributes:
+      label: Tax Year & Jurisdiction
+      placeholder: "2025 Federal / CA"
+    validations:
+      required: true
+  - type: input
+    id: form-ref
+    attributes:
+      label: Missing Form, Schedule, or Statute
+      placeholder: "Form 8889 / IRC §223 / State Schedule"
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Rule Description & Expected Behavior
+      description: Describe the rule, statutory authority, and expected integer-cent behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: reproducer
+    attributes:
+      label: Example Input (Optional)
+      description: Paste a minimal example input with personal information removed, if applicable.
+  - type: checkboxes
+    id: pii-check
+    attributes:
+      label: Zero-PII Confirmation
+      options:
+        - label: I confirmed this report contains zero PII (no names, SSNs, EINs, addresses, or raw PDFs).
+          required: true

@@ -1,0 +1,62 @@
+import { federalTaxTableMidpointCents } from "../brackets.js";
+import { type Ctx, finish, trace } from "./line-provenance-support.js";
+import type { LineProvenance } from "./line-provenance-types.js";
+
+export function line16(ctx: Ctx): LineProvenance {
+  const { input, fed, final } = ctx;
+  const t = trace("16", "Tax");
+  const taxable = t.step(
+    "taxable-income",
+    "1040.15.taxable",
+    "Form 1040 line 15",
+    "Taxable income from line 15",
+    [final.get("15") ?? ""],
+    fed.taxableIncomeCents,
+  );
+  if (fed.form8615?.applies) {
+    t.step("income-tax", "1040.16.form8615", "Form 8615 line 18", "Tax as computed under Form 8615", [taxable], fed.incomeTaxCents);
+    return finish(ctx, t);
+  }
+  const worksheet = fed.taxEvaluatedPreferentialWorksheet ?? fed.preferentialTaxCents > 0;
+  const midpoint = worksheet ? undefined : federalTaxTableMidpointCents(fed.taxableIncomeCents, input.roundingMode);
+  const ordinaryBase =
+    midpoint === undefined
+      ? taxable
+      : t.step(
+          "table-midpoint",
+          "1040.16.table-midpoint",
+          "Form 1040 Tax Table",
+          "Use the tax-table income band midpoint as the bracket calculation base",
+          [taxable],
+          midpoint,
+        );
+  const ord = t.step(
+    "ordinary",
+    "1040.16.ordinary",
+    "IRC §1; Tax Table / Tax Computation Worksheet",
+    worksheet
+      ? "Ordinary tax component after the preferential worksheet comparison"
+      : midpoint === undefined
+        ? "Apply the ordinary brackets directly to taxable income"
+        : "Apply the ordinary brackets to the tax-table midpoint",
+    [ordinaryBase],
+    fed.ordinaryTaxCents,
+  );
+  const pref = t.component(
+    "preferential",
+    {
+      ruleId: "1040.16.preferential",
+      citation: "IRC §1(h); Qualified Dividends and Capital Gain Tax Worksheet",
+      statement: "Tax on qualified dividends and net capital gain at preferential rates",
+      zeroStatement: "No preferential-rate income -> $0",
+      zeroReason: "No qualified dividends or net capital gain taxed at preferential rates",
+    },
+    [taxable],
+    fed.preferentialTaxCents,
+  );
+  t.total("income-tax", "1040.16.total", "Form 1040 line 16", "Tax is ordinary plus preferential-rate tax", [
+    { id: ord, amountCents: fed.ordinaryTaxCents },
+    { id: pref, amountCents: fed.preferentialTaxCents },
+  ]);
+  return finish(ctx, t);
+}

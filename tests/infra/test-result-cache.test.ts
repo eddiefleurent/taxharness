@@ -1,0 +1,323 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  defaultWorkerArgs,
+  filesForGroups,
+  parseRunnerArgs,
+  parseShardSpec,
+  passedFiles,
+  resolveVitestExitCode,
+  runCachedTests,
+  shardTestFiles,
+} from "../../scripts/verify/run-tests-cached.js";
+import { computeTestKeys, listTestFiles, planTestRun, recordTestPasses } from "../../scripts/verify/test-cache.js";
+import { runGraph } from "../../scripts/verify/verify-all.js";
+import { isIsolatedTest, partitionTestFiles } from "../../vitest-projects.js";
+
+const workspaces: string[] = [];
+
+function workspace(files: Record<string, string>): string {
+  const root = mkdtempSync(path.join(os.tmpdir(), "taxharness-test-cache-"));
+  workspaces.push(root);
+  for (const [name, text] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+    writeFileSync(path.join(root, name), text);
+  }
+  return root;
+}
+
+function write(root: string, name: string, text: string): void {
+  writeFileSync(path.join(root, name), text);
+}
+
+const BASE = {
+  "package.json": "{}\n",
+  "src/a.ts": "export const a = 1;\n",
+  "src/b.ts": "export const b = 2;\n",
+  "src/server.ts": 'export const entry = "dist/index.html";\n',
+  "tests/helpers/h.ts": "export const helper = 1;\n",
+  "tests/a.test.ts": 'import { a } from "../src/a.js";\nexport const x = a;\n',
+  "tests/b.test.ts": 'import { b } from "../src/b.js";\nexport const y = b;\n',
+  "tests/server.test.ts": 'import { entry } from "../src/server.js";\nexport const z = entry;\n',
+  "dist/index.html": "<html></html>\n",
+  "docs/guide.md": "# Guide\n",
+  "tests/docs.test.ts": 'export const ref = "docs/guide.md";\n',
+};
+
+afterEach(() => {
+  for (const root of workspaces.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+describe("content-hashed test result cache", () => {
+  it("re-keys exactly the tests whose import graph, shared inputs, or referenced build output changed", () => {
+    const root = workspace(BASE);
+    const files = listTestFiles(root);
+    expect(files).toEqual(["tests/a.test.ts", "tests/b.test.ts", "tests/docs.test.ts", "tests/server.test.ts"]);
+    const env = { PATH: "/bin" };
+    const before = computeTestKeys(files, { cwd: root, env });
+    expect(computeTestKeys(files, { cwd: root, env })).toEqual(before);
+
+    write(root, "src/a.ts", "export const a = 3;\n");
+    const afterSource = computeTestKeys(files, { cwd: root, env });
+    expect(afterSource.get("tests/a.test.ts")).not.toBe(before.get("tests/a.test.ts"));
+    expect(afterSource.get("tests/b.test.ts")).toBe(before.get("tests/b.test.ts"));
+    expect(afterSource.get("tests/server.test.ts")).toBe(before.get("tests/server.test.ts"));
+
+    write(root, "dist/index.html", "<html>changed</html>\n");
+    const afterDist = computeTestKeys(files, { cwd: root, env });
+    expect(afterDist.get("tests/server.test.ts")).not.toBe(afterSource.get("tests/server.test.ts"));
+    expect(afterDist.get("tests/b.test.ts")).toBe(afterSource.get("tests/b.test.ts"));
+
+    write(root, "docs/guide.md", "# Updated Guide\n");
+    const afterDocs = computeTestKeys(files, { cwd: root, env });
+    expect(afterDocs.get("tests/docs.test.ts")).not.toBe(afterDist.get("tests/docs.test.ts"));
+    expect(afterDocs.get("tests/b.test.ts")).toBe(afterDist.get("tests/b.test.ts"));
+    expect(afterDocs.get("tests/a.test.ts")).toBe(afterDist.get("tests/a.test.ts"));
+
+    write(root, "package.json", '{"changed":true}\n');
+    const afterGlobal = computeTestKeys(files, { cwd: root, env });
+    for (const file of files) expect(afterGlobal.get(file)).not.toBe(afterDocs.get(file));
+
+    const afterEnv = computeTestKeys(files, { cwd: root, env: { ...env, TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES: "1" } });
+    for (const file of files) expect(afterEnv.get(file)).not.toBe(afterGlobal.get(file));
+  });
+
+  it("isolates root documentation edits from unrelated tests while re-keying referencing tests", () => {
+    const root = workspace({
+      "package.json": "{}\n",
+      "README.md": "# v1\n",
+      "AGENTS.md": "# agents v1\n",
+      LICENSE: "MIT v1\n",
+      "src/a.ts": "export const a = 1;\n",
+      "tests/unrelated.test.ts": 'import { a } from "../src/a.js";\nexport const x = a;\n',
+      "tests/readme.test.ts": 'export const ref = "README.md";\n',
+      "tests/agents.test.ts": 'export const ref = "./AGENTS.md";\n',
+      "tests/license.test.ts": 'export const ref = "LICENSE";\n',
+    });
+    const files = listTestFiles(root);
+    const env = { PATH: "/bin" };
+    const initial = computeTestKeys(files, { cwd: root, env });
+
+    write(root, "README.md", "# v2\n");
+    const afterReadme = computeTestKeys(files, { cwd: root, env });
+    expect(afterReadme.get("tests/readme.test.ts")).not.toBe(initial.get("tests/readme.test.ts"));
+    expect(afterReadme.get("tests/unrelated.test.ts")).toBe(initial.get("tests/unrelated.test.ts"));
+    expect(afterReadme.get("tests/agents.test.ts")).toBe(initial.get("tests/agents.test.ts"));
+    expect(afterReadme.get("tests/license.test.ts")).toBe(initial.get("tests/license.test.ts"));
+
+    write(root, "AGENTS.md", "# agents v2\n");
+    const afterAgents = computeTestKeys(files, { cwd: root, env });
+    expect(afterAgents.get("tests/agents.test.ts")).not.toBe(afterReadme.get("tests/agents.test.ts"));
+    expect(afterAgents.get("tests/unrelated.test.ts")).toBe(afterReadme.get("tests/unrelated.test.ts"));
+    expect(afterAgents.get("tests/readme.test.ts")).toBe(afterReadme.get("tests/readme.test.ts"));
+    expect(afterAgents.get("tests/license.test.ts")).toBe(afterReadme.get("tests/license.test.ts"));
+
+    write(root, "LICENSE", "MIT v2\n");
+    const afterLicense = computeTestKeys(files, { cwd: root, env });
+    expect(afterLicense.get("tests/license.test.ts")).not.toBe(afterAgents.get("tests/license.test.ts"));
+    expect(afterLicense.get("tests/unrelated.test.ts")).toBe(afterAgents.get("tests/unrelated.test.ts"));
+    expect(afterLicense.get("tests/readme.test.ts")).toBe(afterAgents.get("tests/readme.test.ts"));
+    expect(afterLicense.get("tests/agents.test.ts")).toBe(afterAgents.get("tests/agents.test.ts"));
+
+    write(root, "package.json", '{"changed":true}\n');
+    const afterConfig = computeTestKeys(files, { cwd: root, env });
+    for (const file of files) expect(afterConfig.get(file)).not.toBe(afterLicense.get(file));
+  });
+
+  it("reuses only recorded passes that are fresh, and bypasses the cache when asked", () => {
+    const root = workspace(BASE);
+    const cacheDir = path.join(root, ".cache");
+    const files = listTestFiles(root);
+    const now = Date.parse("2026-12-01T00:00:00Z");
+    const options = { cwd: root, cacheDir, env: { PATH: "/bin" }, now };
+    const cold = planTestRun(files, options);
+    expect(cold.cached).toEqual([]);
+    expect(recordTestPasses(cold, ["tests/a.test.ts", "tests/b.test.ts"], options)).toBe(2);
+
+    const warm = planTestRun(files, options);
+    expect(warm.cached).toEqual(["tests/a.test.ts", "tests/b.test.ts"]);
+    expect(warm.run).toEqual(["tests/docs.test.ts", "tests/server.test.ts"]);
+
+    write(root, "src/b.ts", "export const b = 4;\n");
+    expect(planTestRun(files, options).run).toEqual(["tests/b.test.ts", "tests/docs.test.ts", "tests/server.test.ts"]);
+    expect(planTestRun(files, { ...options, now: now + 25 * 60 * 60 * 1000 }).cached).toEqual([]);
+    const bypassed = planTestRun(files, { ...options, env: { PATH: "/bin", TAXHARNESS_TEST_NOCACHE: "1" } });
+    expect(bypassed).toMatchObject({ bypassed: true, cached: [], run: files });
+    expect(recordTestPasses(bypassed, files, options)).toBe(0);
+  });
+
+  it("maps vitest JSON results to repo-relative passing files and parses runner groups", () => {
+    const root = workspace(BASE);
+    const report = {
+      testResults: [
+        { name: path.join(root, "tests/a.test.ts"), status: "passed" },
+        { name: path.join(root, "tests/b.test.ts"), status: "failed" },
+      ],
+    };
+    expect(passedFiles(report, root)).toEqual(["tests/a.test.ts"]);
+    expect(parseRunnerArgs(["--group=shared", "--testTimeout=9", "--group=isolated"])).toEqual({
+      groups: ["shared", "isolated"],
+      extraArgs: ["--testTimeout=9"],
+    });
+    expect(parseRunnerArgs(["--shard=2/3", "--maxWorkers=4"])).toEqual({
+      groups: [],
+      shard: { index: 2, count: 3 },
+      extraArgs: ["--maxWorkers=4"],
+    });
+    expect(parseRunnerArgs(["--shard", "1/3"])).toEqual({ groups: [], shard: { index: 1, count: 3 }, extraArgs: [] });
+    expect(() => parseShardSpec("0/3")).toThrow(/Invalid --shard/);
+    expect(() => parseShardSpec("4/3")).toThrow(/Invalid --shard/);
+    expect(() => parseShardSpec("bad")).toThrow(/Invalid --shard/);
+    expect(filesForGroups([], root)).toEqual(listTestFiles(root));
+
+    const allFiles = ["tests/a.test.ts", "tests/b.test.ts", "tests/c.test.ts", "tests/d.test.ts", "tests/e.test.ts"];
+    const shards = [1, 2, 3].map((index) => shardTestFiles(allFiles, { index, count: 3 }));
+    expect(shards.flat().sort()).toEqual(allFiles);
+    expect(new Set(shards.flat()).size).toBe(allFiles.length);
+    expect(shardTestFiles([...allFiles].reverse(), { index: 2, count: 3 })).toEqual(shards[1]);
+    expect(resolveVitestExitCode(0, "", true)).toBe(0);
+    expect(resolveVitestExitCode(0, "   \n", true)).toBe(0);
+    expect(resolveVitestExitCode(0, "Warning: noisy stderr\n", true)).toBe(1);
+    expect(resolveVitestExitCode(0, "Warning: noisy stderr\n", false)).toBe(0);
+    expect(resolveVitestExitCode(2, "Warning: noisy stderr\n", true)).toBe(2);
+  });
+
+  it("memoizes CONDITIONAL_TREES matches across shared transitive dependencies", () => {
+    const root = workspace({
+      "package.json": "{}\n",
+      "src/shared-ref.ts": 'export const assets = ["dist/app.js", "docs/readme.md"];\n',
+      "src/plain.ts": "export const value = 1;\n",
+      "src/extra.ts": "export const extra = 2;\n",
+      "dist/app.js": "console.log(1);\n",
+      "docs/readme.md": "# v1\n",
+      "tests/t1.test.ts": 'import { assets } from "../src/shared-ref.js";\nexport const a = assets;\n',
+      "tests/t2.test.ts": 'import { assets } from "../src/shared-ref.js";\nexport const b = assets;\n',
+      "tests/t3.test.ts": 'import { assets } from "../src/shared-ref.js";\nexport const c = assets;\n',
+      "tests/plain.test.ts": 'import { value } from "../src/plain.js";\nexport const d = value;\n',
+    });
+    const files = listTestFiles(root);
+    const env = { PATH: "/bin" };
+    const initial = computeTestKeys(files, { cwd: root, env });
+
+    write(root, "dist/app.js", "console.log(2);\n");
+    const afterDist = computeTestKeys(files, { cwd: root, env });
+    for (const file of ["tests/t1.test.ts", "tests/t2.test.ts", "tests/t3.test.ts"]) {
+      expect(afterDist.get(file)).not.toBe(initial.get(file));
+    }
+    expect(afterDist.get("tests/plain.test.ts")).toBe(initial.get("tests/plain.test.ts"));
+
+    write(root, "docs/readme.md", "# v2\n");
+    const afterDocs = computeTestKeys(files, { cwd: root, env });
+    for (const file of ["tests/t1.test.ts", "tests/t2.test.ts", "tests/t3.test.ts"]) {
+      expect(afterDocs.get(file)).not.toBe(afterDist.get(file));
+    }
+    expect(afterDocs.get("tests/plain.test.ts")).toBe(afterDist.get("tests/plain.test.ts"));
+
+    write(root, "src/extra.ts", "export const extra = 3;\n");
+    const afterUnusedSrc = computeTestKeys(files, { cwd: root, env });
+    expect(afterUnusedSrc).toEqual(afterDocs);
+  });
+
+  it("returns immediately on full cache hits without running Vitest", async () => {
+    const root = workspace(BASE);
+    const cacheDir = path.join(root, ".cache");
+    const files = listTestFiles(root);
+    const now = Date.parse("2026-12-01T00:00:00Z");
+    const env = { PATH: "/bin" };
+    const cold = planTestRun(files, { cwd: root, cacheDir, env, now });
+    expect(recordTestPasses(cold, files, { cwd: root, cacheDir, env, now })).toBe(files.length);
+
+    const result = await runCachedTests({ cwd: root, cacheDir, env, now, shard: { index: 1, count: 2 } });
+    expect(result.exitCode).toBe(0);
+    expect(result.recorded).toBe(0);
+    expect(result.plan.run).toEqual([]);
+    expect(result.plan.cached.length).toBe(2);
+  });
+});
+
+describe("default vitest workers", () => {
+  it("stays small enough for a 4 GiB runner whatever the host reports, and yields to an explicit choice", () => {
+    expect(defaultWorkerArgs([])).toEqual(["--maxWorkers=2"]);
+    expect(defaultWorkerArgs(["--testTimeout=9"])).toEqual(["--maxWorkers=2"]);
+    expect(defaultWorkerArgs(["--maxWorkers=16"])).toEqual([]);
+  });
+});
+
+describe("vitest isolation partition", () => {
+  it("partitions tests declaratively by directory: tests/isolated/ is isolated and all other subdirectories are shared", () => {
+    const root = workspace({
+      "tests/helpers/dom.ts": 'import { Window } from "happy-dom";\nexport const make = () => new Window();\n',
+      "tests/isolated/dom.test.ts": 'import { make } from "../helpers/dom.js";\nexport const w = make;\n',
+      "tests/isolated/env-mutate.test.ts": 'process.env.FLAG = "1";\n',
+      "tests/tax/pure.test.ts": "export const t = 4;\n",
+      "tests/export/pdf.test.ts": "export const p = 1;\n",
+    });
+    expect(isIsolatedTest("tests/isolated/dom.test.ts")).toBe(true);
+    expect(isIsolatedTest("./tests/isolated/env-mutate.test.ts")).toBe(true);
+    expect(isIsolatedTest("tests/tax/pure.test.ts")).toBe(false);
+    expect(isIsolatedTest("tests/export/pdf.test.ts")).toBe(false);
+    expect(partitionTestFiles(root)).toEqual({
+      isolated: ["tests/isolated/dom.test.ts", "tests/isolated/env-mutate.test.ts"],
+      shared: ["tests/export/pdf.test.ts", "tests/tax/pure.test.ts"],
+    });
+    expect(filesForGroups(["shared"], root)).toEqual(["tests/export/pdf.test.ts", "tests/tax/pure.test.ts"]);
+    expect(filesForGroups(["isolated"], root)).toEqual(["tests/isolated/dom.test.ts", "tests/isolated/env-mutate.test.ts"]);
+  });
+
+  it("keeps the repository tests that fail without module isolation in the isolated project", () => {
+    const { isolated, shared } = partitionTestFiles();
+    const leakSensitive = [
+      "ui-a11y-errors-and-live-announcer",
+      "ui-cross-check-panel",
+      "ui-quick-check-e2e",
+      "ui-review-help-and-focus",
+    ].map((name) => `tests/isolated/${name}.test.ts`);
+    expect(leakSensitive.filter((file) => !isolated.includes(file))).toEqual([]);
+    expect(shared).toContain("tests/export/properties-pdf-visual-integrity.test.ts");
+    expect(new Set([...isolated, ...shared]).size).toBe(listTestFiles().length);
+  });
+});
+
+describe("verify-all dependency graph", () => {
+  it("runs dependents after their prerequisites and skips them when a prerequisite fails", async () => {
+    const results = await runGraph(
+      [
+        { name: "slow", cmd: ["sh", "-c", "sleep 0.2"] },
+        { name: "after-slow", cmd: ["true"], after: ["slow"] },
+        { name: "env", cmd: ["sh", "-c", 'test "$GRAPH_FLAG" = on'], env: { GRAPH_FLAG: "on" } },
+      ],
+      { failFast: false },
+    );
+    const byName = new Map(results.map((result) => [result.name, result]));
+    expect(results.map((result) => result.code)).toEqual([0, 0, 0]);
+    expect(byName.get("after-slow")!.startMs).toBeGreaterThanOrEqual(byName.get("slow")!.startMs + byName.get("slow")!.ms);
+
+    const failing = await runGraph([
+      { name: "broken", cmd: ["false"] },
+      { name: "blocked", cmd: ["true"], after: ["broken"] },
+      { name: "long", cmd: ["sh", "-c", "sleep 5"] },
+    ]);
+    const outcome = new Map(failing.map((result) => [result.name, result]));
+    expect(outcome.get("broken")!.code).not.toBe(0);
+    expect(outcome.get("blocked")!.skipped).toBe(true);
+    expect(outcome.get("long")!.code).not.toBe(0);
+    expect(outcome.get("long")!.ms).toBeLessThan(4_000);
+  });
+
+  it("caps concurrent steps when maxConcurrency is specified", async () => {
+    const results = await runGraph(
+      [
+        { name: "a", cmd: ["sh", "-c", "sleep 0.12"] },
+        { name: "b", cmd: ["sh", "-c", "sleep 0.12"] },
+        { name: "c", cmd: ["sh", "-c", "sleep 0.12"] },
+        { name: "d", cmd: ["sh", "-c", "sleep 0.12"] },
+      ],
+      { maxConcurrency: 2 },
+    );
+    expect(results.map((r) => r.code)).toEqual([0, 0, 0, 0]);
+    const starts = results.map((r) => r.startMs).sort((a, b) => a - b);
+    expect(starts[2]).toBeGreaterThanOrEqual(80);
+  });
+});

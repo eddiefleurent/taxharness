@@ -1,0 +1,5 @@
+% Use integer-cent helpers in src/tax/core/ (line-math, money, tapers) instead of raw Math.round in src/tax/.
+
+ts:method_call(_, "round", File, Line),
+startsWith(File, "src/tax/"),
+!startsWith(File, "src/tax/core/")

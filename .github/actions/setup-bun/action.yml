@@ -1,0 +1,49 @@
+name: Set up Bun and install dependencies
+description: Sets up Bun, restores the Bun install cache, and installs frozen lockfile dependencies.
+
+inputs:
+  cache-mode:
+    description: >-
+      "save" also saves the populated Bun cache after install (only the one
+      designated saver job per workflow may use it); anything else is
+      restore-only, so parallel jobs cannot storm cache reservations.
+    required: false
+    default: "restore"
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Bun
+      uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      with:
+        bun-version-file: ".bun-version"
+
+    # Some packages run a `node` postinstall (for example agent-browser copies its
+    # platform binary into bin/), and some runner images carry no Node.
+    # Without it `bun install` still succeeds but leaves a dangling .bin symlink.
+    - name: Set up Node
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version-file: ".node-version"
+
+    - name: Restore Bun package cache
+      id: bun-cache-restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.bun/install/cache
+        key: bun-${{ runner.os }}-${{ hashFiles('.bun-version') }}-${{ hashFiles('bun.lock') }}
+        restore-keys: |
+          bun-${{ runner.os }}-${{ hashFiles('.bun-version') }}-
+
+    - name: Install dependencies
+      shell: bash
+      run: bun install --frozen-lockfile
+
+    # Save-only, after install so the populated cache is captured. Gated on an
+    # exact-key miss: saving over an existing key would fail the saver job.
+    - name: Save Bun package cache
+      if: inputs.cache-mode == 'save' && steps.bun-cache-restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.bun/install/cache
+        key: bun-${{ runner.os }}-${{ hashFiles('.bun-version') }}-${{ hashFiles('bun.lock') }}

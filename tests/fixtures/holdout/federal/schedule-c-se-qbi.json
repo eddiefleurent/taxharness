@@ -1,0 +1,25 @@
+[
+  {
+    "id": "schedule-c-se-qbi-2024",
+    "sourceCitation": "IRS Instructions for Schedule SE (2024) and Form 8995 (2024), Qualified Business Income Deduction Simplified Computation, pages 1–3; https://www.irs.gov/pub/irs-prior/i1040sse--2024.pdf",
+    "taxYear": 2024,
+    "frozenAt": "2026-12-08",
+    "input": {
+      "taxYear": 2024,
+      "filingStatus": "single",
+      "state": "none",
+      "roundingMode": "wholeDollar",
+      "scheduleCNetProfitCents": 8000000
+    },
+    "expected": {
+      "federal.seNetEarningsCents": 7388000,
+      "federal.seTaxCents": 1130400,
+      "federal.deductibleHalfSeTaxCents": 565200,
+      "federal.agiCents": 7434800,
+      "federal.qbiDeductionCents": 1195000,
+      "federal.taxableIncomeCents": 4779800,
+      "federal.incomeTaxCents": 556400,
+      "federal.totalTaxCents": 1686800
+    }
+  }
+]

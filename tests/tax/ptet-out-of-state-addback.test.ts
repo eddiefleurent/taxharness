@@ -1,0 +1,277 @@
+import { describe, expect, it } from "vitest";
+import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
+import { warningReadinessPolicy } from "../../src/tax/core/warning-readiness-policy.js";
+import { calculateReturn } from "../../src/tax/engine.js";
+import { CALCULATED_STATES, PTET_RULES, ptetOutOfStateAddbackTreatmentFor } from "../../src/tax/states/index.js";
+
+function nyNycMfjBase(overrides: Partial<TaxReturnInputDraft> = {}): TaxReturnInputDraft {
+  return {
+    taxYear: 2025,
+    filingStatus: "mfj",
+    roundingMode: "cents",
+    state: "NY",
+    nyLocalResidency: { nycFullYearResident: true },
+    w2s: [
+      { id: "w1", owner: "primary", employer: "Metro Corp", state: "NY", box1WagesCents: 50_000_000, box2FedWithheldCents: 10_000_000 },
+    ],
+    k1s: [{ entityName: "Garden State Partners LP", entityType: "P", nonpassiveIncomeCents: 10_000_000 }],
+    partYearStates: [
+      { state: "NY", residency: "full_year", otherStateCredits: [{ otherState: "NJ", doubleTaxedIncomeCents: 10_000_000 }] },
+      { state: "NJ", residency: "nonresident", stateSourceIncomeCents: 10_000_000 },
+    ],
+    ...overrides,
+  };
+}
+
+describe("Out-of-state PTET add-back rules and resident settlement", () => {
+  it("defines outOfStateAddbackTreatment for all 42 calculated states", () => {
+    for (const code of CALCULATED_STATES) {
+      expect(["when_ostc_creditable", "all_out_of_state", "none"]).toContain(PTET_RULES[code]?.outOfStateAddbackTreatment);
+    }
+    for (const code of ["NY", "NJ", "CT", "MD", "VA", "MA", "OR", "CO", "IL", "PA", "VT"] as const) {
+      expect(ptetOutOfStateAddbackTreatmentFor(code)).not.toBe("none");
+    }
+    for (const code of ["HI", "MI", "UT", "NC", "AL", "DC", "DE", "ME", "ND"] as const) {
+      expect(ptetOutOfStateAddbackTreatmentFor(code)).toBe("none");
+    }
+  });
+
+  it("adds $50,000 NJ PTET to NY and NYC resident AGI, increasing NY tax by $3,425 and NYC tax by $1,938 ($5,363 total) before OSTC", () => {
+    const withoutPtet = calculateReturn(nyNycMfjBase({ ptetNotElectedConfirmed: true }));
+    const withPtet = calculateReturn(
+      nyNycMfjBase({
+        k1s: [
+          {
+            entityName: "Garden State Partners LP",
+            entityType: "P",
+            nonpassiveIncomeCents: 10_000_000,
+            ptetElections: [{ state: "NJ", entityPtetPaidCents: 5_000_000, ownerCreditCents: 5_000_000 }],
+          },
+        ],
+      }),
+    );
+
+    const nyBase = withoutPtet.stateReturns?.find((row) => row.code === "NY");
+    const nyWith = withPtet.stateReturns?.find((row) => row.code === "NY");
+    const njWith = withPtet.stateReturns?.find((row) => row.code === "NJ");
+    expect(nyBase?.status).toBe("calculated");
+    expect(nyWith?.status).toBe("calculated");
+    expect(njWith?.status).toBe("calculated");
+
+    const nyAgiBase = nyBase?.lines.find((line) => line.line === "33")?.amountCents ?? 0;
+    const nyAgiWith = nyWith?.lines.find((line) => line.line === "33")?.amountCents ?? 0;
+    expect(nyAgiWith - nyAgiBase).toBe(5_000_000);
+
+    const nysTaxBase = nyBase?.lines.find((line) => line.line === "46")?.amountCents ?? 0;
+    const nysTaxWith = nyWith?.lines.find((line) => line.line === "46")?.amountCents ?? 0;
+    expect(nysTaxWith - nysTaxBase).toBe(342_500);
+
+    const nycTaxDelta = (nyWith?.localTaxCents ?? 0) - (nyBase?.localTaxCents ?? 0);
+    expect(nycTaxDelta).toBe(193_800);
+
+    const totalBeforeOstcDelta = (nyWith?.apportionedTaxBeforeCreditsCents ?? 0) - (nyBase?.apportionedTaxBeforeCreditsCents ?? 0);
+    expect(totalBeforeOstcDelta).toBe(536_300);
+
+    expect(nyWith?.ptetAddbackCents).toBe(5_000_000);
+    expect(nyWith?.outOfStatePtetAddbackCents).toBe(5_000_000);
+    expect(nyWith?.inStatePtetAddbackCents).toBeUndefined();
+    expect(nyWith?.lines.find((line) => line.line === "PTET-OOS-ADD")?.amountCents).toBe(5_000_000);
+    expect(nyWith?.lines.find((line) => line.line === "PTET-ADD")).toBeUndefined();
+
+    expect(njWith?.ptetAddbackCents).toBe(5_000_000);
+    expect(njWith?.inStatePtetAddbackCents).toBe(5_000_000);
+    expect(njWith?.outOfStatePtetAddbackCents).toBeUndefined();
+  });
+
+  it("applies resident out-of-state PTET add-back on single-state returns without partYearStates, including PA and VT", () => {
+    for (const residentState of ["NY", "CT", "MD", "VA", "PA", "VT"] as const) {
+      const base: TaxReturnInputDraft = {
+        taxYear: 2025,
+        filingStatus: "single",
+        roundingMode: "cents",
+        state: residentState,
+        w2s: [
+          {
+            id: "w1",
+            owner: "primary",
+            employer: "Home Corp",
+            state: residentState,
+            box1WagesCents: 15_000_000,
+            box2FedWithheldCents: 2_500_000,
+          },
+        ],
+        k1s: [{ entityName: "OutOfState LP", entityType: "P", nonpassiveIncomeCents: 5_000_000 }],
+        ptetNotElectedConfirmed: true,
+      };
+      const withoutPtet = calculateReturn(base);
+      const withPtet = calculateReturn({
+        ...base,
+        ptetNotElectedConfirmed: false,
+        k1s: [
+          {
+            entityName: "OutOfState LP",
+            entityType: "P",
+            nonpassiveIncomeCents: 5_000_000,
+            ptetElections: [{ state: "NJ", entityPtetPaidCents: 2_000_000, ownerCreditCents: 2_000_000 }],
+          },
+        ],
+      });
+
+      expect(withPtet.state.taxableIncomeCents - withoutPtet.state.taxableIncomeCents, `${residentState} taxable income`).toBe(2_000_000);
+      expect(withPtet.state.ptetAddbackCents, `${residentState} ptetAddbackCents`).toBe(2_000_000);
+      expect(withPtet.state.outOfStatePtetAddbackCents, `${residentState} outOfStatePtetAddbackCents`).toBe(2_000_000);
+      expect(withPtet.state.inStatePtetAddbackCents, `${residentState} inStatePtetAddbackCents`).toBeUndefined();
+      expect(withPtet.state.lines.find((line) => line.line === "PTET-OOS-ADD")?.amountCents, `${residentState} PTET-OOS-ADD`).toBe(
+        2_000_000,
+      );
+    }
+  });
+
+  it("uses federalDeductionAddbackCents when provided and separates in-state from out-of-state lines without double counting", () => {
+    const result = calculateReturn({
+      taxYear: 2025,
+      filingStatus: "single",
+      roundingMode: "cents",
+      state: "NY",
+      w2s: [{ id: "w1", owner: "primary", employer: "Acme", state: "NY", box1WagesCents: 15_000_000, box2FedWithheldCents: 2_500_000 }],
+      k1s: [
+        {
+          entityName: "Dual State LP",
+          entityType: "P",
+          nonpassiveIncomeCents: 10_000_000,
+          ptetElections: [
+            { state: "NY", entityPtetPaidCents: 1_000_000, ownerCreditCents: 1_000_000 },
+            { state: "NJ", entityPtetPaidCents: 2_000_000, ownerCreditCents: 2_000_000, federalDeductionAddbackCents: 1_800_000 },
+          ],
+        },
+      ],
+    });
+
+    expect(result.state.inStatePtetAddbackCents).toBe(1_000_000);
+    expect(result.state.outOfStatePtetAddbackCents).toBe(1_800_000);
+    expect(result.state.ptetAddbackCents).toBe(2_800_000);
+    expect(result.state.lines.find((line) => line.line === "PTET-ADD")?.amountCents).toBe(1_000_000);
+    expect(result.state.lines.find((line) => line.line === "PTET-OOS-ADD")?.amountCents).toBe(1_800_000);
+  });
+
+  it("never includes out-of-state PTET in nonresident sourced income for NY, NJ, or CA", () => {
+    for (const nrState of ["NY", "NJ", "CA"] as const) {
+      const unrelatedPtetState = "CT" as const;
+      const makeDraft = (includeUnrelatedPtet: boolean): TaxReturnInputDraft => ({
+        taxYear: 2025,
+        filingStatus: "single",
+        roundingMode: "cents",
+        state: "VA",
+        w2s: [{ id: "w1", owner: "primary", employer: "Home", state: "VA", box1WagesCents: 10_000_000, box2FedWithheldCents: 1_500_000 }],
+        k1s: [
+          {
+            entityName: "MultiState LP",
+            entityType: "P",
+            nonpassiveIncomeCents: 10_000_000,
+            ...(includeUnrelatedPtet
+              ? {
+                  ptetElections: [
+                    { state: nrState, entityPtetPaidCents: 500_000, ownerCreditCents: 500_000 },
+                    { state: unrelatedPtetState, entityPtetPaidCents: 2_500_000, ownerCreditCents: 2_500_000 },
+                  ],
+                }
+              : { ptetElections: [{ state: nrState, entityPtetPaidCents: 500_000, ownerCreditCents: 500_000 }] }),
+          },
+        ],
+        partYearStates: [
+          { state: "VA", residency: "full_year", otherStateCredits: [{ otherState: nrState, doubleTaxedIncomeCents: 10_000_000 }] },
+          { state: nrState, residency: "nonresident", stateSourceIncomeCents: 10_000_000 },
+        ],
+      });
+
+      const baseline = calculateReturn(makeDraft(false)).stateReturns?.find((row) => row.code === nrState);
+      const withUnrelated = calculateReturn(makeDraft(true)).stateReturns?.find((row) => row.code === nrState);
+      expect(withUnrelated?.taxableIncomeCents, `${nrState} NR taxableIncomeCents`).toBe(baseline?.taxableIncomeCents);
+      expect(withUnrelated?.apportionedTaxBeforeCreditsCents, `${nrState} NR tax`).toBe(baseline?.apportionedTaxBeforeCreditsCents);
+      expect(withUnrelated?.ptetAddbackCents, `${nrState} NR ptetAddbackCents`).toBe(500_000);
+      expect(withUnrelated?.inStatePtetAddbackCents, `${nrState} NR inStatePtetAddbackCents`).toBe(500_000);
+      expect(withUnrelated?.outOfStatePtetAddbackCents, `${nrState} NR outOfStatePtetAddbackCents`).toBeUndefined();
+    }
+  });
+
+  it("keeps part-year NY sourced income scoped strictly to in-state PTET while adding out-of-state PTET to worldwide AGI", () => {
+    const result = calculateReturn({
+      taxYear: 2025,
+      filingStatus: "single",
+      roundingMode: "cents",
+      state: "NY",
+      w2s: [{ id: "w1", owner: "primary", employer: "Acme", state: "NY", box1WagesCents: 10_000_000, box2FedWithheldCents: 1_500_000 }],
+      k1s: [
+        {
+          entityName: "PartYear LP",
+          entityType: "P",
+          nonpassiveIncomeCents: 10_000_000,
+          ptetElections: [
+            { state: "NY", entityPtetPaidCents: 600_000, ownerCreditCents: 600_000 },
+            { state: "NJ", entityPtetPaidCents: 2_000_000, ownerCreditCents: 2_000_000 },
+          ],
+        },
+      ],
+      partYearStates: [
+        { state: "NY", residency: "part_year", stateSourceIncomeCents: 10_000_000 },
+        { state: "FL", residency: "part_year", stateSourceIncomeCents: 10_000_000 },
+      ],
+    });
+    const ny = result.stateReturns?.find((row) => row.code === "NY");
+    expect(ny?.lines.find((line) => line.line === "31 NY")?.amountCents).toBe(10_600_000);
+    expect(ny?.lines.find((line) => line.line === "31")?.amountCents).toBe(22_600_000);
+    expect(ny?.inStatePtetAddbackCents).toBe(600_000);
+    expect(ny?.outOfStatePtetAddbackCents).toBe(2_000_000);
+    expect(ny?.ptetAddbackCents).toBe(2_600_000);
+  });
+
+  it("deduplicates K-1 ptetElections against otherStateCredits.entityLevelPtetPaidCents and warns when only otherStateCredits supplies it", () => {
+    const bothProvided = calculateReturn(
+      nyNycMfjBase({
+        k1s: [
+          {
+            entityName: "Garden State Partners LP",
+            entityType: "P",
+            nonpassiveIncomeCents: 10_000_000,
+            ptetElections: [{ state: "NJ", entityPtetPaidCents: 5_000_000, ownerCreditCents: 5_000_000 }],
+          },
+        ],
+        partYearStates: [
+          {
+            state: "NY",
+            residency: "full_year",
+            otherStateCredits: [{ otherState: "NJ", doubleTaxedIncomeCents: 10_000_000, entityLevelPtetPaidCents: 5_000_000 }],
+          },
+          { state: "NJ", residency: "nonresident", stateSourceIncomeCents: 10_000_000 },
+        ],
+      }),
+    );
+    const nyBoth = bothProvided.stateReturns?.find((row) => row.code === "NY");
+    expect(nyBoth?.ptetAddbackCents).toBe(5_000_000);
+    expect(nyBoth?.outOfStatePtetAddbackCents).toBe(5_000_000);
+    expect(nyBoth?.warnings.some((w) => w.code === "STATE_OSTC_PTET_ADDBACK_REVIEW")).toBe(false);
+
+    const ostcOnly = calculateReturn(
+      nyNycMfjBase({
+        k1s: [{ entityName: "Garden State Partners LP", entityType: "P", nonpassiveIncomeCents: 10_000_000 }],
+        ptetNotElectedConfirmed: true,
+        partYearStates: [
+          {
+            state: "NY",
+            residency: "full_year",
+            otherStateCredits: [
+              { otherState: "NJ", doubleTaxedIncomeCents: 10_000_000, actualOtherStateTaxPaidCents: 0, entityLevelPtetPaidCents: 350_000 },
+            ],
+          },
+          { state: "NJ", residency: "nonresident", stateSourceIncomeCents: 10_000_000 },
+        ],
+      }),
+    );
+    const nyOstcOnly = ostcOnly.stateReturns?.find((row) => row.code === "NY");
+    expect(nyOstcOnly?.ptetAddbackCents).toBe(350_000);
+    expect(nyOstcOnly?.outOfStatePtetAddbackCents).toBe(350_000);
+    expect(nyOstcOnly?.warnings.some((w) => w.code === "STATE_OSTC_PTET_ADDBACK_REVIEW")).toBe(true);
+    expect(ostcOnly.invariants).toEqual([]);
+    expect(warningReadinessPolicy("STATE_OSTC_PTET_ADDBACK_REVIEW")?.disposition).toBe("advisory");
+  });
+});

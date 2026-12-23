@@ -1,0 +1,19 @@
+{
+  "files": {
+    "formal/export/check-export-gate.ts": 1079,
+    "formal/export/check-txf-export.ts": 653,
+    "formal/federal/check-federal-forms-invariants.ts": 1622,
+    "formal/federal/check-readiness-matrix.ts": 2230,
+    "formal/states/check-state-tax.ts": 1639,
+    "formal/states/cliff-catalog.ts": 1864,
+    "formal/states/state-apportionment-plains-mountain-oracle.ts": 1121,
+    "formal/states/state-apportionment-northeast-plains-mountain-oracle.ts": 713,
+    "formal/states/state-apportionment-coastal-interior-oracle.ts": 688,
+    "formal/states/state-local-tax-oracle.ts": 871,
+    "formal/states/state-ptet-and-community-property-oracle.ts": 764,
+    "formal/states/state-ratio-and-ostc-oracle.ts": 890,
+    "formal/states/state-specialized-calculators-oracle.ts": 804,
+    "formal/states/state-thresholds.ts": 1045,
+    "src/ui/styles/base.css": 640
+  }
+}

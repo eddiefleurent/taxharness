@@ -1,0 +1,238 @@
+import type { EngineWarning } from "../../core/engine-warning.js";
+import { d, isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../core/index.js";
+import type { LineMath } from "../../core/line-math.js";
+import { sumSafeCents } from "../../core/money.js";
+import type { FilingStatus, TaxReturnInput } from "../../core/schemas.js";
+import {
+  buildCalculatedStateResult,
+  computeProgressiveTaxCents,
+  federalSaltCapCents,
+  filerCount,
+  isQss,
+  resolveStateDeduction,
+  seniorCount,
+  splitRefundableCredits,
+  stateItemizedDeductionCents,
+} from "../brackets.js";
+import { stateMuniInterestSummary } from "../muni-interest.js";
+import { exemptionCount, jointSpouseAgiPortionsCents, stateAgiCents, treasuryInterestCents } from "../northeast-helpers.js";
+import { proratedDeductionApportionment } from "../part-year-methods.js";
+import type { StateFederalContext, StateModule } from "../types.js";
+
+const DE_RATES = [0, 22_000, 39_000, 48_000, 52_000, 55_500, 66_000];
+const DE_TOPS = [2_000, 5_000, 10_000, 20_000, 25_000, 60_000];
+
+const DE_STANDARD: Record<FilingStatus, number> = { single: 325_000, hoh: 325_000, mfs: 325_000, mfj: 650_000 };
+
+export const DE_PERSONAL_CREDIT_CENTS = 11_000;
+export const DE_FORM_NAME = "Form PIT-RES";
+
+const DE_LOCAL_INCOME_TAX_WARNING: EngineWarning = {
+  code: "DE_LOCAL_INCOME_TAX",
+  message:
+    "Delaware local wage taxes (such as the City of Wilmington earned income tax) are not included. Review any applicable local return separately.",
+};
+
+function dePensionByOwnerCents(input: TaxReturnInput, owner: "primary" | "spouse" | "code1") {
+  return sumSafeCents(
+    input.form1099Rs
+      .filter((r) => (owner === "code1" ? r.box7DistributionCode === "1" : r.owner === owner && r.box7DistributionCode !== "1"))
+      .map((r) => r.box2aTaxableAmountCents ?? 0),
+  );
+}
+
+function computeDePensionExclusion(input: TaxReturnInput, eligibleCents: number, pAge60: boolean, sAge60: boolean, math: LineMath) {
+  const joint = filerCount(input) === 2;
+  const pOwnedCents = dePensionByOwnerCents(input, "primary");
+  const sOwnedCents = joint ? dePensionByOwnerCents(input, "spouse") : 0;
+  const eligiblePoolCents = Math.max(0, sumSafeCents([eligibleCents, -dePensionByOwnerCents(input, "code1")]));
+  let unattributedPoolCents = Math.max(0, sumSafeCents([eligiblePoolCents, -pOwnedCents, -sOwnedCents]));
+  const totalPensionCents = sumSafeCents(
+    input.form1099Rs.filter((r) => r.box7DistributionCode !== "1").map((r) => r.box2aTaxableAmountCents ?? 0),
+  );
+  let unattributedPensionCents = Math.min(
+    unattributedPoolCents,
+    Math.max(0, sumSafeCents([totalPensionCents, -pOwnedCents, -sOwnedCents])),
+  );
+  let pExclusion = 0;
+  let sExclusion = 0;
+  const applyUnder60 = (ownedCents: number, isAge60: boolean) => {
+    if (isAge60) return 0;
+    const exclusionCents = Math.min(d(2_000), sumSafeCents([ownedCents, unattributedPensionCents]));
+    const fromUnattributedCents = Math.max(0, sumSafeCents([exclusionCents, -ownedCents]));
+    unattributedPensionCents = Math.max(0, sumSafeCents([unattributedPensionCents, -fromUnattributedCents]));
+    unattributedPoolCents = Math.max(0, sumSafeCents([unattributedPoolCents, -fromUnattributedCents]));
+    return exclusionCents;
+  };
+  pExclusion = sumSafeCents([pExclusion, applyUnder60(pOwnedCents, pAge60)]);
+  if (joint) sExclusion = sumSafeCents([sExclusion, applyUnder60(sOwnedCents, sAge60)]);
+  const seniors60 = (pAge60 ? 1 : 0) + (joint && sAge60 ? 1 : 0);
+  let unattributedWarning = false;
+  if (seniors60 === 1) {
+    if (pAge60) pExclusion = sumSafeCents([pExclusion, Math.min(d(12_500), sumSafeCents([pOwnedCents, unattributedPoolCents]))]);
+    if (joint && sAge60) sExclusion = sumSafeCents([sExclusion, Math.min(d(12_500), sumSafeCents([sOwnedCents, unattributedPoolCents]))]);
+  } else if (seniors60 === 2) {
+    const pCapOwn = Math.min(d(12_500), pOwnedCents);
+    const sCapOwn = Math.min(d(12_500), sOwnedCents);
+    const pRoom = Math.max(0, d(12_500) - pCapOwn);
+    const sRoom = Math.max(0, d(12_500) - sCapOwn);
+    const unattributedAllowed = Math.min(d(12_500), unattributedPoolCents, sumSafeCents([pRoom, sRoom]));
+    const pHalf = Math.min(pRoom, math.applyRationalRate(unattributedAllowed, 1n, 2n));
+    const sUnattr = Math.min(sRoom, sumSafeCents([unattributedAllowed, -pHalf]));
+    const pUnattr = sumSafeCents([pHalf, Math.min(Math.max(0, pRoom - pHalf), sumSafeCents([unattributedAllowed, -pHalf, -sUnattr]))]);
+    pExclusion = sumSafeCents([pExclusion, pCapOwn, pUnattr]);
+    sExclusion = sumSafeCents([sExclusion, sCapOwn, sUnattr]);
+    unattributedWarning = unattributedPoolCents > 0;
+  }
+  return { total: sumSafeCents([pExclusion, sExclusion]), pExclusion, sExclusion, unattributedWarning };
+}
+
+function calculateDe(input: TaxReturnInput, federal: StateFederalContext, math: LineMath) {
+  const muni = stateMuniInterestSummary(input, "DE", math);
+  const baseAgiCents = Math.max(
+    0,
+    sumSafeCents([stateAgiCents(federal, math), muni.outOfStateMuniInterestCents, -(federal.socialSecurityTaxableCents ?? 0)]),
+  );
+  const pSenior = isPrimaryAtLeastAge(input, 65) ? 1 : 0;
+  const sSenior = filerCount(input) === 2 && isSpouseAtLeastAge(input, 65) ? 1 : 0;
+  const seniors = seniorCount(input);
+  const eligibleRetirementInvestmentCents = Math.max(
+    0,
+    sumSafeCents([
+      federal.taxableIraAndPensionCents ?? 0,
+      federal.taxableInterestCents,
+      federal.ordinaryDividendsCents,
+      Math.max(0, federal.combinedCapitalGainLossCents),
+      Math.max(0, federal.scheduleEOrdinaryIncomeCents ?? 0),
+      -treasuryInterestCents(federal, math),
+    ]),
+  );
+  const pAge60 = isPrimaryAtLeastAge(input, 60) || isPrimaryAtLeastAge(input, 65);
+  const sAge60 = filerCount(input) === 2 && (isSpouseAtLeastAge(input, 60) || isSpouseAtLeastAge(input, 65));
+  const pensionExclusion = computeDePensionExclusion(input, eligibleRetirementInvestmentCents, pAge60, sAge60, math);
+  const agiCents = Math.max(0, sumSafeCents([baseAgiCents, -pensionExclusion.total]));
+  const blindCount = Number(input.primaryBlind === true) + Number(filerCount(input) === 2 && input.spouseBlind === true);
+  const standardWithSeniorCents = sumSafeCents([
+    DE_STANDARD[isQss(input) ? "single" : input.filingStatus],
+    d(2_500) * (seniors + blindCount),
+  ]);
+  const itemizedCents = input.scheduleA
+    ? stateItemizedDeductionCents(input, agiCents, { realEstateTaxCapCents: federalSaltCapCents(input, federal.agiCents, math) })
+    : 0;
+  const { deductionCents, usedItemized: itemizing } = resolveStateDeduction(input, standardWithSeniorCents, itemizedCents);
+  const taxableCents = Math.max(0, sumSafeCents([agiCents, -deductionCents]));
+  const taxOn = (amount: number) => computeProgressiveTaxCents(amount, DE_TOPS, DE_RATES, input.roundingMode);
+  let beforeCreditCents = taxOn(taxableCents);
+  const creditAge60Count = (pAge60 ? 1 : 0) + (sAge60 ? 1 : 0);
+  const creditCents = DE_PERSONAL_CREDIT_CENTS * (exemptionCount(input) + creditAge60Count);
+  if (agiCents > 0) {
+    const portions = jointSpouseAgiPortionsCents(input, federal, baseAgiCents, federal.spouseSocialSecurityTaxableCents ?? 0);
+    if (portions) {
+      const pAgi = Math.max(0, sumSafeCents([portions.primaryCents, -pensionExclusion.pExclusion]));
+      const sAgi = Math.max(0, sumSafeCents([portions.spouseCents, -pensionExclusion.sExclusion]));
+      const pDed = itemizing
+        ? math.applyRationalRate(itemizedCents, 1n, 2n)
+        : sumSafeCents([DE_STANDARD.single, d(2_500) * (pSenior + Number(input.primaryBlind === true))]);
+      const sDed = itemizing
+        ? sumSafeCents([itemizedCents, -pDed])
+        : sumSafeCents([DE_STANDARD.single, d(2_500) * (sSenior + Number(input.spouseBlind === true))]);
+      const pTaxable = Math.max(0, sumSafeCents([pAgi, -pDed]));
+      const sTaxable = Math.max(0, sumSafeCents([sAgi, -sDed]));
+      const combinedTax = sumSafeCents([taxOn(pTaxable), taxOn(sTaxable)]);
+      if (combinedTax < beforeCreditCents) {
+        beforeCreditCents = combinedTax;
+      }
+    }
+  }
+  const deResidency = input.partYearStates?.find((entry) => entry.state === "DE")?.residency ?? "full_year";
+  const deNonresident = deResidency === "nonresident";
+  const appliedPersonalCreditCents = Math.min(beforeCreditCents, creditCents);
+  const afterPersonalCreditCents = beforeCreditCents - appliedPersonalCreditCents;
+  const fullCdccPotentialCents = math.applyRationalRate(federal.childAndDependentCareCreditCents ?? 0, 50n, 100n);
+  const cdccPotentialCents = deNonresident ? 0 : fullCdccPotentialCents;
+  const cdccCents = Math.min(afterPersonalCreditCents, cdccPotentialCents);
+  const afterCdccCents = afterPersonalCreditCents - cdccCents;
+  const federalEicCents = federal.earnedIncomeCreditCents ?? 0;
+  const fullNonrefEitcPotentialCents = math.applyRationalRate(federalEicCents, 20n, 100n);
+  const nonrefEitcPotentialCents = deNonresident ? 0 : fullNonrefEitcPotentialCents;
+  const nonrefEitcCents = Math.min(afterCdccCents, nonrefEitcPotentialCents);
+  const fullRefEitcCents = math.applyRationalRate(federalEicCents, 45n, 1_000n);
+  const refEitcCents = deNonresident ? 0 : fullRefEitcCents;
+  const eitcCents = Math.max(nonrefEitcCents, refEitcCents);
+  const { totalTaxCents: taxCents, refundableCreditsCents, ostcEligibleTaxCents } = splitRefundableCredits(afterCdccCents, eitcCents);
+  const resident = buildCalculatedStateResult(input, math, {
+    code: "DE",
+    formName: DE_FORM_NAME,
+    taxableIncomeCents: taxableCents,
+    totalTaxCents: taxCents,
+    ostcEligibleTaxCents,
+    refundableCreditsCents,
+    appliedCreditsCents: sumSafeCents([appliedPersonalCreditCents, cdccCents, eitcCents]),
+    withholdingLine: "withholding",
+    refundLine: "refund",
+    amountOwedLine: "owed",
+    warnings: [
+      DE_LOCAL_INCOME_TAX_WARNING,
+      ...muni.muniInterestWarnings,
+      ...(pensionExclusion.unattributedWarning
+        ? [
+            {
+              code: "DE_PENSION_EXCLUSION_UNATTRIBUTED_OWNER",
+              message:
+                "Delaware age-60+ pension and investment exclusion is capped at $12,500 per qualifying spouse; unattributed retirement/investment income was conservatively capped at $12,500.",
+            },
+          ]
+        : []),
+    ],
+    lines: [
+      { line: "1", label: "Delaware AGI", amountCents: agiCents },
+      ...(muni.outOfStateMuniInterestCents > 0
+        ? [
+            {
+              line: "MUNI-ADD",
+              label: "Delaware taxable out-of-state municipal bond interest",
+              amountCents: muni.outOfStateMuniInterestCents,
+            },
+          ]
+        : []),
+      { line: "1t", label: "U.S. Treasury interest subtraction", amountCents: treasuryInterestCents(federal, math) },
+      { line: "20", label: itemizing ? "Delaware itemized deduction" : "Delaware standard deduction", amountCents: deductionCents },
+      { line: "21", label: "Delaware taxable income", amountCents: taxableCents },
+      { line: "27", label: "Personal credit", amountCents: appliedPersonalCreditCents },
+      { line: "29", label: "Delaware child and dependent care credit (50%)", amountCents: cdccCents },
+      { line: "30", label: "Delaware earned income tax credit", amountCents: eitcCents },
+      { line: "28", label: "Delaware income tax", amountCents: taxCents },
+    ],
+  });
+  return {
+    ...resident,
+    apportionment: proratedDeductionApportionment(
+      {
+        code: "DE",
+        formName: "Form 200-02",
+        totalIncomeCents: agiCents,
+        deductionCents,
+        ratioScale: 10_000n,
+        taxBeforeCredits: (_sourceTaxableCents, prorate) => prorate(taxOn(taxableCents)),
+        credits: (taxBeforeCreditsCents, prorate, entry) => {
+          if (entry.residency === "nonresident") {
+            return { nonrefundableCents: creditCents, refundableCents: 0 };
+          }
+          const baseNonrefCents = sumSafeCents([creditCents, fullCdccPotentialCents]);
+          const afterBaseNonrefCents = Math.max(0, taxBeforeCreditsCents - Math.min(taxBeforeCreditsCents, prorate(baseNonrefCents)));
+          const partYearNonrefEitcCents = Math.min(afterBaseNonrefCents, prorate(fullNonrefEitcPotentialCents));
+          const partYearRefEitcCents = prorate(fullRefEitcCents);
+          const electRefundable = partYearRefEitcCents > partYearNonrefEitcCents;
+          return {
+            nonrefundableCents: sumSafeCents([baseNonrefCents, electRefundable ? 0 : fullNonrefEitcPotentialCents]),
+            refundableCents: electRefundable ? fullRefEitcCents : 0,
+          };
+        },
+        lines: { income: "1", deduction: "20", taxable: "21", tax: "28" },
+      },
+      math,
+    ),
+  };
+}
+
+export const DE_STATE_MODULE: StateModule<"DE"> = { code: "DE", calculate: calculateDe };

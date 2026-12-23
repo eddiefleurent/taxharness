@@ -1,0 +1,160 @@
+import { form8949AdjustmentCents, form8949AdjustmentCode, effectiveWashSaleCents as washSale } from "../tax/core/capital-adjustments.js";
+import type { CapitalLot } from "../tax/core/schemas.js";
+import { normalizeParty } from "./multi-account-summary.js";
+
+export function capitalLotValueKey({ id: _id, ...fields }: CapitalLot): string {
+  return JSON.stringify(fields);
+}
+
+export function saleDateKey(date: string | undefined): string {
+  const text = date?.trim().toLowerCase() ?? "";
+  if (!text.includes("/")) return text;
+  const mdy = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text);
+  if (!mdy) return text;
+  const [, month, day, year] = mdy;
+  return `${year}-${(month ?? "").padStart(2, "0")}-${(day ?? "").padStart(2, "0")}`;
+}
+
+export function normalizeAccountId(accountId: string | undefined): string {
+  return accountId?.trim().toLowerCase() ?? "";
+}
+export function isTokenizedAccountId(accountId: string | undefined): boolean {
+  return /^<[a-z0-9_]+_[0-9a-f]+>$/.test(normalizeAccountId(accountId));
+}
+
+const LABELED_LAST_FOUR = /\b(?:ending\s+in|last[\s-]*(?:4|four))\b/i;
+const PLACEHOLDER_ACCOUNT_IDS = new Set(["unknown", "n/a", "na", "none", "redacted", "missing", "unassigned", "-"]);
+const PLACEHOLDER_BROKERS = new Set([
+  "",
+  "unknown",
+  "unknown broker",
+  "unknown payer",
+  "n/a",
+  "na",
+  "none",
+  "redacted",
+  "missing",
+  "unassigned",
+  "-",
+]);
+
+export function isMaskedAccountId(accountId: string | undefined): boolean {
+  const normalized = normalizeAccountId(accountId);
+  if (normalized === "" || isTokenizedAccountId(normalized)) return false;
+  if (LABELED_LAST_FOUR.test(normalized)) return true;
+  if (/[*•#]/.test(normalized)) return true;
+  const stripped = normalized.replace(/[- \t_.]/g, "");
+  if (/^[x*•#]{2,}\d+$/.test(stripped)) return true;
+  if (/^[x*•#]{2,}[- \t_.]*[x*•#]*\d+/.test(normalized)) return true;
+  const digits = normalized.replace(/\D/g, "");
+  if (/x/.test(normalized) && digits.length <= 4) return true;
+  return /^\d{1,4}$/.test(stripped);
+}
+
+export function hasVerifiedAccountId(accountId: string | undefined): boolean {
+  const normalized = normalizeAccountId(accountId);
+  if (normalized === "" || PLACEHOLDER_ACCOUNT_IDS.has(normalized) || isTokenizedAccountId(normalized) || isMaskedAccountId(normalized))
+    return false;
+  const stripped = normalized.replace(/[- \t_.]/g, "");
+  return stripped !== "" && !/^\d{1,4}$/.test(stripped);
+}
+
+export function canonicalAdjustmentKey(lot: CapitalLot): (string | number)[] {
+  return [form8949AdjustmentCode(lot), form8949AdjustmentCents(lot)];
+}
+function encStr(value: string | undefined): string {
+  return value === undefined ? "u" : `${value.length}:${value}`;
+}
+
+function encNum(value: number | undefined): string {
+  return value === undefined ? "u" : String(value);
+}
+
+export function structuredLotKey(lot: CapitalLot): string {
+  const accountId = normalizeAccountId(lot.accountId);
+  const adjCents = form8949AdjustmentCents(lot);
+  const adjCode = form8949AdjustmentCode(lot);
+  return (
+    `${encStr(lot.source)}|${encStr(normalizeParty(lot.broker))}|${encStr(lot.description)}` +
+    `|${encStr(lot.symbol)}|${encStr(lot.cusip)}|${encStr(accountId || undefined)}` +
+    `|${encStr(lot.accountType)}|${encNum(lot.quantity)}|${lot.term}|${lot.covered ? "1" : "0"}` +
+    `|${lot.reportedOn1099B === false ? "0" : "1"}` +
+    `|${lot.dateAcquired !== undefined ? encStr(saleDateKey(lot.dateAcquired)) : "u"}` +
+    `|${lot.dateSold !== undefined ? encStr(saleDateKey(lot.dateSold)) : "u"}` +
+    `|${lot.proceedsCents}|${lot.costBasisCents}|${adjCents}` +
+    `|${encNum(lot.esppOrdinaryIncomeCents)}|${encNum(lot.washBasisAdjustmentCents)}` +
+    `|${encNum(lot.basisReductionCents)}|${encStr(lot.basisAcquisitionId)}|${lot.owner ?? "primary"}` +
+    `|${encStr(adjCode)}`
+  );
+}
+export function effectiveWashSaleCents(lot: CapitalLot): number {
+  return washSale(lot);
+}
+export function hasVerifiedLotIdentity(lot: CapitalLot): boolean {
+  const broker = normalizeParty(lot.broker);
+  return !PLACEHOLDER_BROKERS.has(broker) && hasVerifiedAccountId(lot.accountId);
+}
+export function reconcileVerifiedExtractedLots(
+  extractedLots: readonly CapitalLot[],
+  structuredLots: readonly CapitalLot[],
+  extractedAccounts?: WeakMap<object, string>,
+  structuredAccounts?: WeakMap<object, string>,
+): { kept: CapitalLot[]; dropped: number; ambiguous: number; matchedStructured: Set<CapitalLot> } {
+  const availableByKey = new Map<string, CapitalLot[]>();
+  const accountless = new Map<string, number>();
+  for (const lot of structuredLots) {
+    const structuredAccount = structuredAccounts?.get(lot) ?? lot.accountId;
+    const withStructuredAccount = structuredAccount ? { ...lot, accountId: structuredAccount } : lot;
+    const bare = structuredLotKey({ ...withStructuredAccount, accountId: undefined });
+    accountless.set(bare, (accountless.get(bare) ?? 0) + 1);
+    if (!hasVerifiedLotIdentity(withStructuredAccount)) continue;
+    const key = structuredLotKey(withStructuredAccount);
+    const list = availableByKey.get(key) ?? [];
+    list.push(lot);
+    availableByKey.set(key, list);
+  }
+  const kept: CapitalLot[] = [];
+  const matchedStructured = new Set<CapitalLot>();
+  let dropped = 0;
+  let ambiguous = 0;
+  for (const lot of extractedLots) {
+    const accountId = extractedAccounts?.get(lot) ?? lot.accountId;
+    const withAccount = accountId ? { ...lot, accountId } : lot;
+    const bare = structuredLotKey({ ...withAccount, accountId: undefined });
+    if (!hasVerifiedLotIdentity(withAccount)) {
+      if ((accountless.get(bare) ?? 0) > 0) ambiguous++;
+      kept.push(lot);
+      continue;
+    }
+    const key = structuredLotKey(withAccount);
+    const available = availableByKey.get(key);
+    const matched = available?.shift();
+    if (matched) {
+      matchedStructured.add(matched);
+      dropped++;
+    } else {
+      if ((accountless.get(bare) ?? 0) > 0) ambiguous++;
+      kept.push(lot);
+    }
+  }
+  return { kept, dropped, ambiguous, matchedStructured };
+}
+
+export function reconcileTxfLots(lots: readonly CapitalLot[], lotKeyCounts: Map<string, number>): { kept: CapitalLot[]; dropped: number } {
+  const current = new Map<string, number>();
+  const kept: CapitalLot[] = [];
+  let dropped = 0;
+  for (const lot of lots) {
+    if (!hasVerifiedLotIdentity(lot)) {
+      kept.push(lot);
+      continue;
+    }
+    const key = structuredLotKey(lot);
+    const occurrence = current.get(key) ?? 0;
+    current.set(key, occurrence + 1);
+    if (occurrence < (lotKeyCounts.get(key) ?? 0)) dropped++;
+    else kept.push(lot);
+  }
+  for (const [key, count] of current) lotKeyCounts.set(key, Math.max(lotKeyCounts.get(key) ?? 0, count));
+  return { kept, dropped };
+}

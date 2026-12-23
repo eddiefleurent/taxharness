@@ -1,0 +1,222 @@
+import { calculateReturn } from "../../tax/engine.js";
+import { buildCalculationReceipts } from "../../tax/index.js";
+import type { ApportionedStateReturn, StateReturnResult } from "../../tax/states/client.js";
+import { CROSS_CHECK_TOOL, dispatchCrossCheck } from "./cross-check-tool.js";
+import { dispatchExportToolCall, EXPORT_TOOLS } from "./export-tools.js";
+import { findUnknownKeys, readinessReport, unitSanityHints, unknownKeyIssues } from "./input-diagnostics.js";
+import { validateIntent } from "./intent.js";
+import { dispatchInterview, INTERVIEW_TOOL } from "./interview-tool.js";
+import { labelsFrom, parseTaxInput } from "./parse-input.js";
+import { passThroughSummary } from "./pass-through-summary.js";
+import type { McpToolCallResult, McpToolDefinition } from "./protocol.js";
+import { isRecord, toolResult, unexpectedArgument } from "./result.js";
+import { pendingExtractionReviews, withPendingExtractionReviews } from "./review-queue.js";
+import {
+  type ComplexityLimits,
+  collectCallerLabels,
+  createDiagnosticSanitizer,
+  exceedsComplexityLimits,
+  sanitizeDiagnostics,
+  sanitizeIssues,
+} from "./sanitize.js";
+import { dispatchTemplateCall, TEMPLATE_TOOL } from "./template-tool.js";
+import {
+  CALCULATION_OUTPUT_SCHEMA,
+  COMPACT_TAX_INPUT_OBJECT_SCHEMA,
+  READ_ONLY_ANNOTATIONS,
+  TAX_INPUT_OBJECT_SCHEMA,
+  VALIDATE_OUTPUT_SCHEMA,
+} from "./tool-schemas.js";
+import { dispatchWorkpaperVerify, WORKPAPER_VERIFY_TOOL } from "./workpaper-tool.js";
+
+export { MAX_FILED_TEXT_CHARS } from "./cross-check-tool.js";
+export { parseTaxInput } from "./parse-input.js";
+export { isRecord, toolResult } from "./result.js";
+export { collectCallerLabels, sanitizeDiagnosticMessage } from "./sanitize.js";
+
+export const MCP_TOOLS: readonly McpToolDefinition[] = [
+  TEMPLATE_TOOL,
+  {
+    name: "taxharness_validate",
+    title: "Validate input",
+    description: "Unknown keys/hints/readiness",
+    inputSchema: TAX_INPUT_OBJECT_SCHEMA,
+    outputSchema: VALIDATE_OUTPUT_SCHEMA,
+    annotations: READ_ONLY_ANNOTATIONS,
+  },
+  {
+    name: "taxharness_calculate",
+    title: "Calculate return",
+    description: "Integer-cent engine; sanitized federal/state summary+readiness",
+    inputSchema: TAX_INPUT_OBJECT_SCHEMA,
+    outputSchema: CALCULATION_OUTPUT_SCHEMA,
+    annotations: READ_ONLY_ANNOTATIONS,
+  },
+  {
+    name: "taxharness_receipts",
+    title: "Calculation receipts",
+    description: "Receipts; citations/steps",
+    inputSchema: COMPACT_TAX_INPUT_OBJECT_SCHEMA,
+    outputSchema: {
+      type: "object",
+      properties: { schemaVersion: { type: "string" }, taxYear: { type: "integer" }, receipts: { type: "array" } },
+      additionalProperties: true,
+    },
+    annotations: READ_ONLY_ANNOTATIONS,
+  },
+  INTERVIEW_TOOL,
+  CROSS_CHECK_TOOL,
+  ...EXPORT_TOOLS,
+  WORKPAPER_VERIFY_TOOL,
+];
+
+function summarizeState(state: StateReturnResult | ApportionedStateReturn) {
+  const base = {
+    code: state.code,
+    name: state.name,
+    status: state.status,
+    formName: state.formName,
+    taxableIncomeCents: state.taxableIncomeCents,
+    totalTaxCents: state.totalTaxCents,
+    withholdingCents: state.withholdingCents,
+    estimatedPaymentsCents: state.estimatedPaymentsCents,
+    refundCents: state.refundCents,
+    amountOwedCents: state.amountOwedCents,
+  };
+  return "residency" in state
+    ? {
+        ...base,
+        residency: state.residency,
+        apportionmentRatio: state.apportionmentRatio,
+        otherStateTaxCreditCents: state.otherStateTaxCreditCents,
+      }
+    : base;
+}
+
+const MISSING_INPUT = { ok: false, issues: [{ path: "input", message: "Missing required argument: input" }] };
+
+function validateInput(rawArgs: unknown, limits?: ComplexityLimits): McpToolCallResult {
+  if (!isRecord(rawArgs) || !("input" in rawArgs)) return toolResult(MISSING_INPUT, true);
+  const labels = labelsFrom(rawArgs.input);
+  const unknownKeys = findUnknownKeys(rawArgs.input);
+  const parsed = parseTaxInput(rawArgs.input, limits);
+  if (!parsed.ok || unknownKeys.length > 0) {
+    const issues = parsed.ok ? unknownKeyIssues(unknownKeys) : parsed.issues;
+    return toolResult({ ok: false, issues: sanitizeIssues(issues, labels), unknownKeys });
+  }
+  const sanitize = createDiagnosticSanitizer(labels);
+  const reviews = pendingExtractionReviews(rawArgs.input, parsed.data);
+  try {
+    return toolResult({
+      ok: true,
+      issues: [],
+      hints: unitSanityHints(parsed.data),
+      ...withPendingExtractionReviews(readinessReport(parsed.data, calculateReturn(parsed.data), sanitize), reviews),
+    });
+  } catch {
+    return toolResult({
+      ok: true,
+      issues: [],
+      hints: unitSanityHints(parsed.data),
+      ...withPendingExtractionReviews(
+        {
+          filingReadiness: "draft",
+          blockingReasons: [
+            { code: "CALCULATION_FAILED", message: "Calculation could not complete; resolve tax invariants before filing." },
+          ],
+          manualSteps: [],
+        },
+        reviews,
+      ),
+    });
+  }
+}
+
+function calculateInput(name: string, rawArgs: unknown, limits?: ComplexityLimits): McpToolCallResult {
+  const rawInput = isRecord(rawArgs) ? rawArgs.input : undefined;
+  const parsed = parseTaxInput(rawInput, limits);
+  if (!parsed.ok) return toolResult({ error: "Invalid TaxReturnInput", issues: sanitizeIssues(parsed.issues, labelsFrom(rawInput)) }, true);
+  const result = calculateReturn(parsed.data);
+  if (name === "taxharness_receipts") return toolResult(buildCalculationReceipts(parsed.data, result));
+  const f = result.federal;
+  const states = (result.stateReturns ?? (result.state.status !== "federal_only" ? [result.state] : [])).map(summarizeState);
+  const callerLabelSet = new Set<string>();
+  collectCallerLabels(parsed.data, callerLabelSet);
+  const sanitizeMessage = createDiagnosticSanitizer([...callerLabelSet].sort((a, b) => b.length - a.length));
+  return toolResult({
+    taxYear: f.taxYear,
+    filingStatus: result.filingStatus,
+    roundingMode: f.roundingMode,
+    federal: {
+      wagesCents: f.wagesCents,
+      totalIncomeCents: f.totalIncomeCents,
+      adjustmentsCents: f.adjustmentsCents,
+      agiCents: f.agiCents,
+      deductionUsed: f.deductionUsed,
+      deductionCents: f.deductionCents,
+      qbiDeductionCents: f.qbiDeductionCents,
+      obbbDeductionsCents: f.obbbDeductionsCents,
+      taxableIncomeCents: f.taxableIncomeCents,
+      incomeTaxCents: f.incomeTaxCents,
+      amtCents: f.amtCents,
+      priorYearAmtCreditUsedCents: f.priorYearAmtCreditUsedCents,
+      earlyDistributionPenaltyCents: f.earlyDistributionPenaltyCents,
+      seTaxCents: f.seTaxCents,
+      niitCents: f.niitCents,
+      additionalMedicareTaxCents: f.additionalMedicareTaxCents,
+      foreignTaxCreditCents: f.foreignTaxCreditCents,
+      childAndDependentCareCreditCents: f.childAndDependentCareCreditCents,
+      educationNonrefundableCreditCents: f.educationNonrefundableCreditCents,
+      educationRefundableCreditCents: f.educationRefundableCreditCents,
+      netPremiumTaxCreditCents: f.netPremiumTaxCreditCents,
+      excessAptcRepaymentCents: f.excessAptcRepaymentCents,
+      earnedIncomeCreditCents: f.earnedIncomeCreditCents,
+      excessSocialSecurityCreditCents: f.excessSocialSecurityCreditCents,
+      childTaxCreditAndOdcCents: f.childTaxCreditAndOdcCents,
+      additionalChildTaxCreditCents: f.additionalChildTaxCreditCents,
+      scheduleRCreditCents: f.scheduleRCreditCents ?? 0,
+      otherTaxesCents: f.otherTaxesCents,
+      totalTaxCents: f.totalTaxCents,
+      totalWithheldCents: f.totalWithheldCents,
+      estimatedPaymentsCents: f.estimatedPaymentsCents,
+      totalPaymentsCents: f.totalPaymentsCents,
+      refundOrOwedCents: f.refundOrOwedCents,
+    },
+    states,
+    ...passThroughSummary(f),
+    warnings: sanitizeDiagnostics(result.warnings, sanitizeMessage),
+    invariants: sanitizeDiagnostics(result.invariants, sanitizeMessage),
+    ...withPendingExtractionReviews(readinessReport(parsed.data, result, sanitizeMessage), pendingExtractionReviews(rawInput, parsed.data)),
+  });
+}
+
+export function dispatchToolCall(name: string, rawArgs: unknown, limits?: ComplexityLimits): McpToolCallResult {
+  if (exceedsComplexityLimits(rawArgs, limits))
+    return toolResult({ error: "Input exceeds maximum allowed length or complexity limits." }, true);
+  const intentCheck = validateIntent(rawArgs);
+  if (!intentCheck.ok) return intentCheck.result;
+  const tool = MCP_TOOLS.find((candidate) => candidate.name === name);
+  const unexpected = tool && isRecord(rawArgs) ? unexpectedArgument(tool, rawArgs) : null;
+  if (unexpected) return unexpected;
+  switch (name) {
+    case "taxharness_template":
+      return dispatchTemplateCall(rawArgs);
+    case "taxharness_validate":
+      return validateInput(rawArgs, limits);
+    case "taxharness_calculate":
+    case "taxharness_receipts":
+      return calculateInput(name, rawArgs, limits);
+    case "taxharness_interview":
+      return dispatchInterview(rawArgs, limits);
+    case "taxharness_cross_check":
+      return dispatchCrossCheck(rawArgs, limits);
+    case "taxharness_workpaper_verify":
+      return dispatchWorkpaperVerify(rawArgs);
+    default:
+      return dispatchExportToolCall(name, rawArgs, limits) ?? toolResult({ error: "Unknown tool." }, true);
+  }
+}
+
+export async function dispatchToolCallAsync(name: string, rawArgs: unknown, limits?: ComplexityLimits): Promise<McpToolCallResult> {
+  return dispatchToolCall(name, rawArgs, limits);
+}

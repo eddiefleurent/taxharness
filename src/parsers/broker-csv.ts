@@ -1,0 +1,355 @@
+import type { CapitalLot } from "../tax/core/schemas.js";
+import { capitalDateWarnings, inferHoldingPeriod, parseHoldingPeriod } from "../tax/index.js";
+import { parseMoneyCents, parseQuantity, requiredMoneyCents } from "./amount.js";
+import {
+  type ActiveSection,
+  acceptedAdjustments,
+  brokerIncludedWashInAdjustment,
+  type CapitalCsvResult,
+  type CapitalRowsOptions,
+  createActiveSection,
+  cryptoGainWarning,
+  cryptoProceedsWarning,
+  inferDefaultSource,
+  missingCoverageWarning,
+  negativeBasisMessage,
+  parseAdjustmentCodeFast,
+  resolveProceedsWithFee,
+  validateCapitalLotFast,
+} from "./broker-csv-checks.js";
+import { createConsolidatedCsvAccumulator, isConsolidated1099Csv } from "./broker-csv-consolidated.js";
+import { createIbkrCsvAccumulator, isIbkrMultiSectionCsv } from "./broker-csv-ibkr.js";
+import { parseCapitalCsvStream } from "./broker-csv-stream.js";
+import {
+  BASIS_HEADER_SET,
+  type CapitalColumns,
+  columnsFor,
+  coveredStatus,
+  coveredStatusFromNoncovered,
+  DESCRIPTION_HEADER_SET,
+  detectBrokerDialect,
+  isBrokerDisclaimerRow,
+  isCryptoIncomeType,
+  isDigitalAssetBox,
+  isSplitGainsSummary,
+  isTotalOrSummaryRow,
+  normalizeDateCell,
+  normalizeHeader,
+  normalizeOptionalPlaceholder,
+  OPTIONAL_PLACEHOLDER,
+  PROCEEDS_HEADER_SET,
+  reportingBox,
+} from "./broker-dialects.js";
+import { enforceRowsBounds, resolveParserBounds } from "./row-limit.js";
+
+export { type ActiveSection, type CapitalCsvResult, type CapitalRowsOptions, createActiveSection } from "./broker-csv-checks.js";
+export { type BrokerDialect, detectBrokerDialect } from "./broker-dialects.js";
+export { type ReadCsvOptions, readCsv } from "./csv-reader.js";
+
+function optionalMoney(raw: string, roundFractional: boolean): number | null {
+  const trimmed = raw.trim();
+  return !trimmed || OPTIONAL_PLACEHOLDER.test(trimmed) ? null : parseMoneyCents(trimmed, roundFractional);
+}
+
+function washMoney(raw: string, roundFractional: boolean, genericWashColumn: boolean): number | null {
+  const trimmed = raw.trim();
+  if (genericWashColumn && /^(?:no|false)$/i.test(trimmed)) return null;
+  return optionalMoney(trimmed, roundFractional);
+}
+
+function cleanSymbol(raw: string): string | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 24 || /[\s,]/.test(trimmed)) return undefined;
+  return trimmed;
+}
+
+function buildDescription(cols: CapitalColumns, cell: (index: number) => string): string {
+  const primary = cell(cols.description);
+  const symbol = cols.symbol >= 0 ? cell(cols.symbol) : "";
+  const assetName = cols.assetName >= 0 ? cell(cols.assetName) : "";
+  if (cols.has1099DaHeaders && symbol && assetName && normalizeHeader(symbol) !== normalizeHeader(assetName)) {
+    if (cols.description === cols.symbol || cols.description === cols.assetName) {
+      return `${symbol} - ${assetName}`;
+    }
+  }
+  return primary || assetName || symbol || "Unknown asset";
+}
+
+function hasAsciiLetter(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if ((code >= 65 && code <= 90) || (code >= 97 && code <= 122)) return true;
+  }
+  return false;
+}
+
+export function isCapitalHeaderRow(row: string[]): boolean {
+  let hasDescription = false;
+  let hasProceeds = false;
+  let hasBasis = false;
+  let hasCurrency = false;
+  let hasCurrencyDate = false;
+  for (let i = 0; i < row.length; i++) {
+    const cell = row[i];
+    if (!cell || cell.length < 4) continue;
+    const c0 = cell.charCodeAt(0);
+    const c1 = cell.charCodeAt(1);
+    if (c0 >= 48 && c0 <= 57 && c1 >= 48 && c1 <= 57) continue;
+    if (!hasAsciiLetter(cell)) continue;
+    const normalized = normalizeHeader(cell);
+    if (normalized.length < 4) continue;
+    if (!hasDescription && DESCRIPTION_HEADER_SET.has(normalized)) hasDescription = true;
+    if (!hasProceeds && PROCEEDS_HEADER_SET.has(normalized)) hasProceeds = true;
+    if (!hasBasis && BASIS_HEADER_SET.has(normalized)) hasBasis = true;
+    if (!hasDescription) {
+      if (normalized === "currency") hasCurrency = true;
+      else if (normalized === "datereceived" || normalized === "datedisposed") hasCurrencyDate = true;
+      if (hasCurrency && hasCurrencyDate) hasDescription = true;
+    }
+    if (hasDescription && hasProceeds && hasBasis) return true;
+  }
+  return false;
+}
+
+export function parseCapitalCsv(input: string, broker: string, filename = "", options: CapitalRowsOptions = {}): CapitalCsvResult {
+  return parseCapitalCsvStream(input, broker, filename, options, { isHeaderRow: isCapitalHeaderRow, parseRow: parseCapitalLotRow });
+}
+
+export function parseCapitalRows(rows: string[][], broker: string, filename = "", options: CapitalRowsOptions = {}): CapitalCsvResult {
+  if (options.bounds || options.rowBudget) {
+    enforceRowsBounds(rows, resolveParserBounds(options.bounds), options.rowBudget);
+  }
+  const kind = options.kind ?? "CSV";
+  if (isConsolidated1099Csv(rows)) {
+    const feed = (overrideDefaultSource?: CapitalLot["source"]) => {
+      const acc = createConsolidatedCsvAccumulator(broker, filename, options, parseCapitalLotRow, overrideDefaultSource);
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i];
+        if (row) acc.onRow(row, i);
+      }
+      return acc;
+    };
+    const first = feed();
+    return first.needsCryptoRetry() ? feed("crypto").finalize() : first.finalize();
+  }
+  if (isIbkrMultiSectionCsv(rows)) {
+    const feed = (cryptoHeaderIndices?: ReadonlySet<number>) => {
+      const acc = createIbkrCsvAccumulator(broker, filename, options, parseCapitalLotRow, cryptoHeaderIndices);
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i];
+        if (row) acc.onRow(row, i);
+      }
+      return acc;
+    };
+    const first = feed();
+    const retryHeaders = first.retryCryptoHeaders();
+    return retryHeaders.size > 0 ? feed(retryHeaders).finalize() : first.finalize();
+  }
+  const header = rows.findIndex(isCapitalHeaderRow);
+  if (header < 0) throw new Error(`${kind} missing required columns (description, proceeds, cost basis)`);
+
+  const firstHeaders = rows[header] ?? [];
+  const firstCols = columnsFor(firstHeaders);
+  if (isSplitGainsSummary(firstCols)) {
+    throw new Error(`${kind} contains position totals. Export the individual tax lots.`);
+  }
+
+  const primarySection = createActiveSection(
+    firstHeaders,
+    firstCols,
+    broker,
+    inferDefaultSource(firstCols, firstHeaders, rows, broker, filename, options.source, header + 1),
+  );
+  const dialect = detectBrokerDialect(firstHeaders, broker, filename);
+  const capitalLots: CapitalLot[] = [];
+  const warnings: string[] = [];
+  const warnedMissingCoverage = new Set<ActiveSection>();
+
+  const preserveNegativeBasis = dialect === "ibkr";
+  for (let i = header + 1; i < rows.length; i++) {
+    const row = rows[i] ?? [];
+    if (row.every((field) => !field)) continue;
+    parseCapitalLotRow(row, i, primarySection, broker, options, preserveNegativeBasis, capitalLots, warnings, warnedMissingCoverage);
+  }
+
+  return { capitalLots, warnings, dialect };
+}
+
+export function parseCapitalLotRow(
+  row: string[],
+  i: number,
+  active: ActiveSection,
+  broker: string,
+  options: CapitalRowsOptions,
+  preserveNegativeBasis: boolean,
+  capitalLots: CapitalLot[],
+  warnings: string[],
+  warnedMissingCoverage: Set<ActiveSection>,
+): void {
+  const { headers, normalizedHeaders, cols, isGenericWash, brokerSlug, defaultSource } = active;
+  if (row.length === headers.length && row.every((field, j) => normalizeHeader(field) === normalizedHeaders[j])) {
+    return;
+  }
+  if (isBrokerDisclaimerRow(row, cols)) return;
+
+  const rowLabel = options.rowLabel?.(i) ?? `CSV record ${i + 1}`;
+  const cell = (index: number) => (index >= 0 ? (row[index] ?? "") : "");
+  const rawDescription = cell(cols.description);
+  const totalLabel = rawDescription || cell(cols.symbol) || cell(0);
+  const rawAcquired = cell(cols.acquired);
+  const rawSold = cell(cols.sold);
+  const rawType = cell(cols.transactionType);
+  if (isTotalOrSummaryRow(totalLabel, rawType, rawAcquired, rawSold)) {
+    warnings.push(`${rowLabel}: skipped a total row`);
+    return;
+  }
+  const extraNonEmpty = row.length > headers.length && row.slice(headers.length).some((cellValue) => cellValue.trim() !== "");
+  if (extraNonEmpty || (row.length < headers.length && row.length <= Math.max(cols.proceeds, cols.basis))) {
+    throw new Error(`${rowLabel}: unexpected column count`);
+  }
+  if (defaultSource === "crypto" && isCryptoIncomeType(rawType)) {
+    warnings.push(`${rowLabel}: skipped ordinary crypto income. Review and report it separately.`);
+    return;
+  }
+  try {
+    const rawBox = normalizeOptionalPlaceholder(cell(cols.box), "box");
+    const rawCoverage = normalizeOptionalPlaceholder(cell(cols.covered), "coverage");
+    const rawNoncovered = normalizeOptionalPlaceholder(cell(cols.noncovered), "coverage");
+    const isUndeterminedBoxX = /^x$/i.test(rawBox.trim());
+    const box = isUndeterminedBoxX ? undefined : (reportingBox(rawBox) ?? reportingBox(rawCoverage));
+    const source: CapitalLot["source"] = options.source ?? (box ? (isDigitalAssetBox(box) ? "crypto" : "1099-b") : defaultSource);
+    const crypto = source === "crypto";
+    if (rawBox && !box && !isUndeterminedBoxX && coveredStatus(rawBox) === undefined) {
+      throw new Error("Unrecognized reporting box");
+    }
+    if (isUndeterminedBoxX) {
+      warnings.push(`${rowLabel}: undetermined Form 8949 box X (noncovered); verify holding period and cost basis before filing`);
+    }
+    if (box && options.source === "1099-b" && isDigitalAssetBox(box)) {
+      throw new Error("Unrecognized reporting box");
+    }
+    const boxTerm = box ? ("ABCGHI".includes(box) ? "short" : "long") : undefined;
+    const explicitTerm = parseHoldingPeriod(cell(cols.term));
+    if (boxTerm && explicitTerm && boxTerm !== explicitTerm) {
+      throw new Error("Reporting box conflicts with the holding period");
+    }
+    const dateAcquired = normalizeDateCell(rawAcquired);
+    const dateSold = normalizeDateCell(rawSold);
+    const term = boxTerm ?? explicitTerm ?? inferHoldingPeriod(dateAcquired, dateSold);
+    const optionalProceeds = crypto ? optionalMoney(cell(cols.proceeds), true) : null;
+    const missingCryptoProceeds = crypto && optionalProceeds === null;
+    if (missingCryptoProceeds) warnings.push(cryptoProceedsWarning(rowLabel));
+    const rawProceeds = crypto ? (optionalProceeds ?? 0) : requiredMoneyCents(cell(cols.proceeds));
+    const parsedBasis = optionalMoney(cell(cols.basis), crypto);
+    if (parsedBasis !== null && parsedBasis < 0) warnings.push(negativeBasisMessage(rowLabel, preserveNegativeBasis));
+    const basis = parsedBasis !== null && !preserveNegativeBasis ? Math.max(0, parsedBasis) : parsedBasis;
+    const coverageFlag = coveredStatus(rawCoverage || rawBox);
+    const noncoveredCoverageFlag = coveredStatusFromNoncovered(rawNoncovered);
+    const covered =
+      basis !== null &&
+      (crypto
+        ? box
+          ? box === "G" || box === "J"
+          : rawCoverage
+            ? coverageFlag === true
+            : rawNoncovered
+              ? noncoveredCoverageFlag === true
+              : coverageFlag === true
+        : box
+          ? box === "A" || box === "D"
+          : isUndeterminedBoxX
+            ? false
+            : (coverageFlag ?? (rawNoncovered ? noncoveredCoverageFlag === true : !rawCoverage)));
+    const rawCodes = cell(cols.codes).trim();
+    let adjustmentCode =
+      rawCodes && !/^[-–—]+$/.test(rawCodes) && !OPTIONAL_PLACEHOLDER.test(rawCodes) ? parseAdjustmentCodeFast(rawCodes) : undefined;
+    const parsedAdjustmentCents = optionalMoney(cell(cols.adjustment), crypto);
+    const dedicatedWash = washMoney(cell(cols.wash), crypto, isGenericWash);
+    const adjustmentCents =
+      parsedAdjustmentCents === 0 && adjustmentCode === undefined && dedicatedWash !== null && dedicatedWash !== 0
+        ? null
+        : parsedAdjustmentCents;
+    if (adjustmentCode === "W" && adjustmentCents !== null) {
+      if (adjustmentCents < 0) throw new Error("Wash sale adjustment must be positive");
+      if (dedicatedWash !== null && adjustmentCents !== Math.abs(dedicatedWash)) {
+        throw new Error("Wash sale columns disagree");
+      }
+    }
+    const wash = Math.abs(dedicatedWash ?? (adjustmentCode === "W" ? adjustmentCents : null) ?? 0);
+    const feeCents = optionalMoney(cell(cols.fee), crypto);
+    const feeAbs = feeCents === null ? 0 : Math.abs(feeCents);
+    const gain = cols.gain >= 0 ? optionalMoney(cell(cols.gain), crypto) : null;
+    const adjustments = acceptedAdjustments(adjustmentCents, wash, cols.adjustment >= 0, adjustmentCode);
+    const proceeds = missingCryptoProceeds
+      ? rawProceeds
+      : resolveProceedsWithFee(
+          rawProceeds,
+          basis,
+          feeAbs,
+          cols.proceedsIsNet,
+          gain,
+          adjustments,
+          !crypto && cols.gain >= 0 && (basis === null || basis >= 0),
+        );
+    if (dedicatedWash !== null && brokerIncludedWashInAdjustment(proceeds, basis, adjustmentCents, wash, gain, adjustmentCode, crypto)) {
+      adjustmentCode = adjustmentCode ? parseAdjustmentCodeFast(`${adjustmentCode}W`) : adjustmentCents === wash ? "W" : "OW";
+    }
+    const gainWarning = crypto ? cryptoGainWarning(rowLabel, proceeds, basis, adjustments, gain) : null;
+    if (gainWarning) warnings.push(gainWarning);
+    if (
+      options.kind === undefined &&
+      !crypto &&
+      cols.covered < 0 &&
+      cols.noncovered < 0 &&
+      cols.box < 0 &&
+      !warnedMissingCoverage.has(active)
+    ) {
+      warnedMissingCoverage.add(active);
+      warnings.push(missingCoverageWarning(rowLabel));
+    }
+    if (basis === null) {
+      warnings.push(
+        crypto
+          ? `${rowLabel}: missing cost basis. Uses $0 until you supply the acquisition cost. Verify before filing.`
+          : `${rowLabel}: missing cost basis`,
+      );
+    }
+    if (!term) warnings.push(`${rowLabel}: unknown holding period, uses short term`);
+    if (!box && ((rawCoverage && coverageFlag === undefined) || (rawNoncovered && noncoveredCoverageFlag === undefined))) {
+      warnings.push(`${rowLabel}: unknown coverage, uses noncovered`);
+    }
+    const symbol = cols.symbol >= 0 ? cleanSymbol(cell(cols.symbol)) : undefined;
+    const cusip = cols.cusip >= 0 ? cell(cols.cusip).trim() || undefined : undefined;
+    const accountId = cols.accountId >= 0 ? cell(cols.accountId).trim() || undefined : undefined;
+    const accountType = cols.accountType >= 0 ? cell(cols.accountType).trim() || undefined : undefined;
+    const quantity = cols.quantity >= 0 ? parseQuantity(cell(cols.quantity)) : undefined;
+    const unreported = box === "C" || box === "F" || box === "I" || box === "L";
+    const lot = validateCapitalLotFast({
+      id: options.lotId?.(source, i) ?? `${source}-${brokerSlug}-${i + 1}`,
+      source,
+      broker,
+      description: buildDescription(cols, cell),
+      ...(symbol ? { symbol } : {}),
+      ...(cusip ? { cusip } : {}),
+      ...(accountId ? { accountId } : {}),
+      ...(accountType ? { accountType } : {}),
+      ...(quantity !== undefined ? { quantity } : {}),
+      term: term ?? "short",
+      covered,
+      ...(unreported ? { reportedOn1099B: false } : {}),
+      dateAcquired: dateAcquired || undefined,
+      dateSold: dateSold || undefined,
+      proceedsCents: proceeds,
+      costBasisCents: basis ?? 0,
+      washSaleDisallowedCents: wash,
+      ...(adjustmentCents === null ? {} : { adjustmentCents }),
+      ...(adjustmentCode === undefined ? {} : { adjustmentCode }),
+    });
+    capitalLots.push(lot);
+    warnings.push(...capitalDateWarnings(lot).map((warning) => `${rowLabel}: ${warning.message}`));
+  } catch (err) {
+    throw new Error(`${rowLabel}: ${err instanceof Error ? err.message : "invalid lot"}`, { cause: err });
+  }
+}
+
+export const parseBrokerCsv = (input: string, broker = "Brokerage"): CapitalCsvResult => parseCapitalCsv(input, broker);

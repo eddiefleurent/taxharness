@@ -1,0 +1,159 @@
+"""Bounded Z3 proofs and concrete evaluator for Form 2555 exclusions, housing and the Foreign Earned Income Tax Worksheet."""
+
+from __future__ import annotations
+
+from z3 import And, If, Ints, IntVal, Not, Or
+
+from common import concrete_values, parse_tables, read
+from qdcg import qdcg_expected
+
+FEIE_LIMIT_CENTS = {2022: 11_200_000, 2023: 12_000_000, 2024: 12_650_000, 2025: 13_000_000, 2026: 13_290_000}
+_TABLES: dict | None = None
+
+
+def _table(year: int, status: str) -> dict:
+    global _TABLES
+    if _TABLES is None:
+        _TABLES = {(t["year"], t["status"]): t for t in parse_tables(read("src/tax/core/params-years.ts"))}
+    return _TABLES[(year, status)]
+
+
+def _max0(v):
+    return If(v > 0, v, IntVal(0))
+
+
+def _min(a, b):
+    return If(a < b, a, b)
+
+
+def _round(num, den, mode: str):
+    """Half-up rounding of num/den for nonnegative operands, to cents or whole dollars."""
+    if mode == "cents":
+        return (2 * num + den) / (2 * den)
+    return ((num + 50 * den) / (100 * den)) * 100
+
+
+def _line(v, mode: str):
+    z = IntVal(v) if isinstance(v, int) else v
+    return z if mode == "cents" else ((z + 50) / 100) * 100
+
+
+def form_2555_person_model(c: dict, mode: str, *, cap_housing_by_wages: bool = True):
+    year_days = 366 if c["year"] % 4 == 0 else 365
+    qualifies = c["days"] > 0 and (c["test"] == "bona_fide_residence" or c.get("ppDays", 0) >= 330)
+    days = IntVal(min(c["days"], year_days) if qualifies else 0)
+    max_cents = IntVal(FEIE_LIMIT_CENTS[c["year"]])
+    limit = _round(max_cents * days, IntVal(year_days), mode)
+    base = _round(max_cents * 16 * days, IntVal(100 * year_days), mode)
+    cap = (
+        _round(max_cents * 30 * days, IntVal(100 * year_days), mode)
+        if c.get("highCost") is None
+        else _round(IntVal(c["highCost"]) * days, IntVal(year_days), mode)
+    )
+    wages, se = _line(c["wages"], mode), _line(c["se"], mode)
+    fei = wages + se
+    housing = _max0(_min(_line(c["expenses"], mode), cap) - base) if qualifies else IntVal(0)
+    employer_share = If(
+        fei > 0,
+        _min(wages, _round(housing * wages, If(fei > 0, fei, IntVal(1)), mode)),
+        IntVal(0),
+    )
+    hx = (employer_share if cap_housing_by_wages else housing) if c.get("electHousing", True) else IntVal(0)
+    feie = _min(limit, _max0(fei - hx)) if c.get("electFeie", True) else IntVal(0)
+    total = feie + hx
+    ded44 = _min(_line(c["ded44"], mode), total)
+    deduction_base = If(se > 0, housing - employer_share, IntVal(0))
+    deduction_limit = _max0(fei - total)
+    current = _min(deduction_base, deduction_limit)
+    carry_in = _min(_line(c["prior"], mode), deduction_limit - current)
+    ftax = _line(c["ftax"], mode)
+    disallowed = If(fei > 0, _min(ftax, _round(ftax * total, If(fei > 0, fei, IntVal(1)), mode)), IntVal(0))
+    return {
+        "limit": limit, "base": base, "cap": cap, "housing": housing, "hx": hx, "feie": feie, "total": total,
+        "net": total - ded44, "deduction": current + carry_in, "carry": deduction_base - current, "disallowed": disallowed,
+        "fei": fei, "qualifies": If(days > 0, IntVal(1), IntVal(0)),
+    }
+
+
+def form_2555_expected(case: dict) -> dict:
+    v = concrete_values(form_2555_person_model(case, case["mode"]))
+    keys = ("qualifies", "limit", "base", "cap", "housing", "hx", "feie", "net", "deduction", "carry", "disallowed")
+    person = [v[k] for k in keys]
+    table = _table(case["year"], case["status"])
+    stack = v["net"] + v["deduction"]
+    ti = case["ti"]
+    line4 = qdcg_expected(ti + stack, case["ncg"], table["ordinary"], table["ltcg"], case["mode"])
+    line5 = qdcg_expected(stack, 0, table["ordinary"], table["ltcg"], case["mode"])["incomeTaxCents"]
+    tax = max(0, line4["incomeTaxCents"] - line5) if ti > 0 else 0
+    pref = min(line4["preferentialTaxCents"], tax)
+    return {"person": person, "tax": [tax, pref, tax - pref]}
+
+
+def form_2555_cases() -> list[dict]:
+    def c(year=2025, status="single", mode="cents", test="bona_fide_residence", days=365, pp_days=None, wages=0, se=0, expenses=0,
+          high_cost=None, ded44=0, ftax=0, prior=0, elect_feie=True, elect_housing=True, ti=5_000_000, ncg=0):
+        case = {"year": year, "status": status, "mode": mode, "test": test, "days": days, "wages": wages, "se": se,
+                "expenses": expenses, "ded44": ded44, "ftax": ftax, "prior": prior, "electFeie": elect_feie,
+                "electHousing": elect_housing, "ti": ti, "ncg": ncg}
+        if pp_days is not None:
+            case["ppDays"] = pp_days
+        if high_cost is not None:
+            case["highCost"] = high_cost
+        return case
+
+    return [
+        c(wages=18_000_000, expenses=3_500_000, ti=2_005_000),
+        c(year=2022, wages=10_000_000, expenses=4_000_000, ftax=900_000, ti=1_000_000),
+        c(year=2023, test="physical_presence", pp_days=330, days=200, wages=9_000_000, expenses=2_000_000),
+        c(year=2024, test="physical_presence", pp_days=329, days=300, wages=9_000_000, expenses=2_000_000),
+        c(year=2024, days=366, wages=20_000_000, expenses=9_000_000, high_cost=8_400_000, mode="wholeDollar", ti=3_000_049),
+        c(year=2026, wages=0, se=16_000_000, expenses=5_000_000, prior=300_000, ti=4_000_000, ncg=500_000),
+        c(year=2026, wages=1_000_000, se=14_000_000, expenses=5_000_000, prior=10_000_000, ti=0),
+        c(wages=5_000_000, se=1_000_000, expenses=4_500_000, ded44=200_000, ftax=1_234_567, ti=6_000_000, ncg=7_000_000),
+        c(wages=20_000_000, expenses=4_000_000, elect_feie=False, ti=10_000_000, status="mfj"),
+        c(wages=20_000_000, expenses=4_000_000, elect_housing=False, ti=10_000_000, status="hoh", mode="wholeDollar"),
+        c(days=0, wages=9_000_000, expenses=2_000_000),
+        c(days=1, wages=9_000_000, expenses=2_000_000, ded44=99_999_999, ftax=1, ti=1),
+        c(wages=13_000_001, ti=1, ncg=1),
+        c(wages=10_335_002, ti=1, ncg=0),
+        c(wages=1, se=1, expenses=1, prior=1, ftax=1, ti=1),
+        c(wages=0, ftax=7),
+        c(wages=1, ftax=5),
+        c(wages=0, se=1, expenses=3_000_000),
+        c(wages=1, expenses=3_000_000),
+        c(wages=500_000, expenses=5_000_000, elect_feie=False, elect_housing=False, mode="wholeDollar"),
+        c(year=2025, status="mfs", wages=30_000_000, se=5_000_000, expenses=9_999_999, high_cost=0, ftax=3_000_000, ti=25_000_000),
+        c(year=2025, status="single", wages=5_000_000, se=15_000_000, expenses=3_900_000, ftax=4_000_000, ti=10_000_000),
+        c(year=2025, status="single", wages=5_000_000, se=15_000_000, expenses=3_900_000, elect_housing=False, mode="wholeDollar"),
+    ]
+
+
+def prove_form_2555(prove, expect_counterexample) -> None:
+    days, wages, se, expenses, prior, ftax, ded44 = Ints("f2555Days f2555Wages f2555Se f2555Exp f2555Prior f2555Ftax f2555Ded")
+    bound = 10**9
+    domain = And(days >= 1, days <= 365, wages >= 0, wages <= bound, se >= 0, se <= bound, expenses >= 0, expenses <= bound,
+                 prior >= 0, prior <= bound, ftax >= 0, ftax <= bound, ded44 >= 0, ded44 <= bound)
+    max_cents = IntVal(FEIE_LIMIT_CENTS[2025])
+    limit = (2 * max_cents * days + 365) / (2 * 365)
+    base = (2 * max_cents * 16 * days + 36_500) / (2 * 36_500)
+    cap = (2 * max_cents * 30 * days + 36_500) / (2 * 36_500)
+    fei = wages + se
+    housing = _max0(_min(expenses, cap) - base)
+    employer_share = If(fei > 0, _min(wages, (2 * housing * wages + fei) / (2 * If(fei > 0, fei, IntVal(1)))), IntVal(0))
+    hx = employer_share
+    feie = _min(limit, _max0(fei - hx))
+    total = feie + hx
+    deduction_base = If(se > 0, housing - employer_share, IntVal(0))
+    current = _min(deduction_base, _max0(fei - total))
+    carry_in = _min(prior, _max0(fei - total) - current)
+    disallowed = If(fei > 0, _min(ftax, (2 * ftax * total + fei) / (2 * If(fei > 0, fei, IntVal(1)))), IntVal(0))
+    prove("Form 2555 exclusions never exceed foreign earned income", [domain, total > fei])
+    prove("Form 2555 foreign earned income exclusion never exceeds the prorated 2025 limit", [domain, Or(feie > limit, limit > max_cents)])
+    prove("Form 2555 housing deduction stays within foreign earned income left after exclusions", [
+        domain, Or(current < 0, carry_in < 0, current + carry_in > _max0(fei - total)),
+    ])
+    prove("Form 2555 housing exclusion and deduction never exceed the housing amount", [domain, hx + deduction_base > housing])
+    prove("Form 2555 disallowed foreign tax never exceeds foreign tax on earned income", [domain, Or(disallowed > ftax, disallowed < 0)])
+    loose_hx = housing
+    loose_total = _min(limit, _max0(fei - loose_hx)) + loose_hx
+    expect_counterexample("Form 2555 housing exclusion without the employer-provided amount cap", [domain, Not(loose_total <= fei)])

@@ -1,0 +1,53 @@
+[
+  {
+    "id": "pub915-2024-example-1",
+    "sourceCitation": "IRS Publication 915 (2024), Examples, Example 1 and Worksheet 1, pages 6–7; https://www.irs.gov/pub/irs-prior/p915--2024.pdf",
+    "taxYear": 2024,
+    "frozenAt": "2026-12-08",
+    "input": {
+      "taxYear": 2024,
+      "filingStatus": "single",
+      "state": "none",
+      "roundingMode": "wholeDollar",
+      "w2s": [{ "id": "w1", "owner": "primary", "employer": "Employer", "box1WagesCents": 940000, "box2FedWithheldCents": 0 }],
+      "form1099Rs": [{ "id": "r1", "payer": "Pension", "box1GrossDistributionCents": 1860000, "box2aTaxableAmountCents": 1860000 }],
+      "form1099Ints": [{ "id": "i1", "payer": "Bank", "box1InterestCents": 99000 }],
+      "ssa1099s": [{ "box5NetBenefitsCents": 598000 }]
+    },
+    "expected": { "federal.socialSecurityGrossCents": 598000, "federal.socialSecurityTaxableCents": 299000 }
+  },
+  {
+    "id": "pub915-2025-example-2",
+    "sourceCitation": "IRS Publication 915 (2025), Examples, Example 2 and Worksheet 1, pages 8–9; https://www.irs.gov/pub/irs-prior/p915--2025.pdf",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-08",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "mfj",
+      "state": "none",
+      "roundingMode": "wholeDollar",
+      "adjustmentsToIncomeCents": 100000,
+      "w2s": [{ "id": "w1", "owner": "spouse", "employer": "Employer", "box1WagesCents": 1400000, "box2FedWithheldCents": 0 }],
+      "form1099Rs": [{ "id": "r1", "payer": "Pension", "box1GrossDistributionCents": 1550000, "box2aTaxableAmountCents": 1550000 }],
+      "form1099Ints": [{ "id": "i1", "payer": "Bank", "box1InterestCents": 25000 }],
+      "ssa1099s": [{ "box5NetBenefitsCents": 560000 }]
+    },
+    "expected": { "federal.socialSecurityGrossCents": 560000, "federal.socialSecurityTaxableCents": 0 }
+  },
+  {
+    "id": "pub915-2026-example-4",
+    "sourceCitation": "IRS Publication 915 (2026), Examples, Example 4 and Worksheet 1, page 10; https://www.irs.gov/pub/irs-prior/p915--2026.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2026-12-08",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "mfs",
+      "state": "none",
+      "roundingMode": "wholeDollar",
+      "mfsLivedApartAllYear": false,
+      "w2s": [{ "id": "w1", "owner": "primary", "employer": "Employer", "box1WagesCents": 800000, "box2FedWithheldCents": 0 }],
+      "ssa1099s": [{ "box5NetBenefitsCents": 400000 }]
+    },
+    "expected": { "federal.socialSecurityGrossCents": 400000, "federal.socialSecurityTaxableCents": 340000 }
+  }
+]

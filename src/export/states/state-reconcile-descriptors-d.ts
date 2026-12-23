@@ -1,0 +1,187 @@
+import { sumSafeCents } from "../../tax/core/money.js";
+import type { StateResidency } from "../../tax/core/schemas.js";
+import { VT_IN111_FIELDS } from "./de-vt-field-maps.js";
+import { ME_1040ME_FIELDS } from "./me-mo-field-maps.js";
+import { ND_ND1_FIELDS } from "./nd-ri-field-maps.js";
+import { AR_AR1000NR_FIELDS, MS_80205_FIELDS } from "./pynr-ar-ms-field-maps.js";
+import { ME_1040ME_NR_FIELDS, ND_1NR_FIELDS, VT_IN113_FIELDS } from "./pynr-me-vt-nd-field-maps.js";
+import { mePyNrLines, vtPyNrLines } from "./pynr-mountain-east-lines.js";
+import { RI_1040NR_FIELDS, riAllocatedAmounts } from "./pynr-ri-field-map.js";
+import { stateLineCents } from "./state-field-map-kit.js";
+import type { StateFieldReconcileCheck, StateReconciliationDescriptor } from "./state-pdf-plan.js";
+import { std } from "./state-reconcile-ostc.js";
+
+const isPyOrNr = (res?: StateResidency): boolean => res !== undefined && res.residency !== "full_year";
+
+const riCentsField = (dollarsField: string): string => {
+  const index = dollarsField.lastIndexOf("[0]");
+  return `${dollarsField.slice(0, index)}-00[0]`;
+};
+
+export const VT_IN111_PYNR_FIELDS: readonly StateFieldReconcileCheck[] = [
+  {
+    field: VT_IN111_FIELDS.standardDeduction,
+    expectedCents: (i, s, r, res) => (isPyOrNr(res) ? vtPyNrLines(i, s, r).standardDeduction : undefined),
+  },
+  {
+    field: VT_IN111_FIELDS.personalExemptionAmount,
+    expectedCents: (i, s, r, res) => (isPyOrNr(res) ? vtPyNrLines(i, s, r).personalExemptionAmount : undefined),
+  },
+  {
+    field: VT_IN111_FIELDS.totalExemptionsDeduction,
+    expectedCents: (i, s, r, res) => (isPyOrNr(res) ? vtPyNrLines(i, s, r).totalExemptionsDeduction : undefined),
+  },
+  {
+    field: VT_IN111_FIELDS.taxableIncome,
+    expectedCents: (_i, s, _r, res) => (isPyOrNr(res) ? (stateLineCents(s, "Base") ?? s.taxableIncomeCents) : s.taxableIncomeCents),
+  },
+];
+
+export const ND_ND1_PYNR_FIELDS: readonly StateFieldReconcileCheck[] = [
+  {
+    field: ND_ND1_FIELDS.ndTaxableIncome,
+    expectedCents: (_i, s, _r, res) => (isPyOrNr(res) ? (stateLineCents(s, "Base") ?? s.taxableIncomeCents) : s.taxableIncomeCents),
+  },
+];
+
+export const ME_1040ME_PYNR_FIELDS: readonly StateFieldReconcileCheck[] = [
+  { field: ME_1040ME_FIELDS.deduction, expectedCents: (i, s, r, res) => (isPyOrNr(res) ? mePyNrLines(i, s, r).deduction : undefined) },
+  { field: ME_1040ME_FIELDS.exemption, expectedCents: (i, s, r, res) => (isPyOrNr(res) ? mePyNrLines(i, s, r).exemption : undefined) },
+  {
+    field: ME_1040ME_FIELDS.taxableIncome,
+    expectedCents: (_i, s, _r, res) => (isPyOrNr(res) ? (stateLineCents(s, "Base") ?? s.taxableIncomeCents) : s.taxableIncomeCents),
+  },
+  { field: ME_1040ME_FIELDS.totalTax, expectedCents: (_i, s, _r, res) => (isPyOrNr(res) ? s.totalTaxCents : undefined), whenPresent: true },
+];
+
+export const STATE_RECONCILE_DESCRIPTORS_D = {
+  ar_ar1000nr: std({
+    agi: AR_AR1000NR_FIELDS.agi25ColA,
+    tax: AR_AR1000NR_FIELDS.apportionedTax38D,
+    withholdingWithLocal: AR_AR1000NR_FIELDS.withholding39a,
+    estimated: AR_AR1000NR_FIELDS.estimated40,
+    refund: AR_AR1000NR_FIELDS.refund50,
+    owed: AR_AR1000NR_FIELDS.totalDue52c,
+    extra: [{ field: AR_AR1000NR_FIELDS.taxableIncome28ColA, expectedCents: (_i, s) => stateLineCents(s, "Base") ?? s.taxableIncomeCents }],
+    radios: [
+      { field: "ARNR-21", expected: (_i, _s, _r, res) => (res?.residency === "part_year" ? "Part" : "Non") },
+      {
+        field: "ARNR-34",
+        expected: (i) =>
+          i.filingStatus === "mfj" && i.qualifyingSurvivingSpouse === true
+            ? "6"
+            : i.filingStatus === "mfj"
+              ? "2"
+              : i.filingStatus === "hoh"
+                ? "3"
+                : i.filingStatus === "mfs"
+                  ? "5"
+                  : "1",
+      },
+    ],
+  }),
+  me_1040me_nr: {
+    fields: [
+      { field: ME_1040ME_NR_FIELDS.federalIncome1a, expectedCents: (_i, _s, r) => r.federal.agiCents },
+      { field: ME_1040ME_NR_FIELDS.maineIncomeTax8, expectedCents: (_i, s) => stateLineCents(s, "Full") ?? s.totalTaxCents },
+      {
+        field: ME_1040ME_NR_FIELDS.nonresidentCredit9,
+        expectedCents: (_i, s) => Math.max(0, sumSafeCents([stateLineCents(s, "Full") ?? s.totalTaxCents, -s.totalTaxCents])),
+      },
+    ],
+  },
+  vt_in113: {
+    fields: [
+      { field: VT_IN113_FIELDS.agi27, expectedCents: (_i, _s, r) => r.federal.agiCents },
+      { field: VT_IN113_FIELDS.agiPart2Line30, expectedCents: (_i, _s, r) => r.federal.agiCents },
+    ],
+  },
+  nd_1nr: {
+    fields: [
+      { field: ND_1NR_FIELDS.agiFed16a, expectedCents: (_i, _s, r) => r.federal.agiCents },
+      { field: ND_1NR_FIELDS.ndTaxableIncome21a, expectedCents: (_i, s) => stateLineCents(s, "Base") ?? s.taxableIncomeCents },
+      { field: ND_1NR_FIELDS.fullYearTax22, expectedCents: (_i, s) => stateLineCents(s, "Full") ?? s.totalTaxCents },
+      { field: ND_1NR_FIELDS.ndSourceTax23, expectedCents: (_i, s) => s.totalTaxCents },
+    ],
+    checkboxes: [
+      { field: ND_1NR_FIELDS.nonresidentPrimaryCheckbox, expected: (_i, _s, _r, res) => res?.residency !== "part_year" },
+      { field: ND_1NR_FIELDS.partYearPrimaryCheckbox, expected: (_i, _s, _r, res) => res?.residency === "part_year" },
+    ],
+  },
+  ms_80205: std({
+    taxable: MS_80205_FIELDS.taxableTaxpayer19A,
+    tax: MS_80205_FIELDS.totalTaxDue25,
+    withholdingWithLocal: MS_80205_FIELDS.withholding26,
+    estimated: MS_80205_FIELDS.estimatedPayments27,
+    refund: MS_80205_FIELDS.refund35,
+    owed: MS_80205_FIELDS.totalDue38,
+    checkboxes: [
+      { field: MS_80205_FIELDS.nonresidentCheckbox, expected: (_i, _s, _r, res) => res?.residency !== "part_year" },
+      { field: MS_80205_FIELDS.partYearCheckbox, expected: (_i, _s, _r, res) => res?.residency === "part_year" },
+    ],
+  }),
+  ri_1040nr: {
+    dollarCentPairs: [
+      {
+        label: "taxableIncome",
+        dollarsField: RI_1040NR_FIELDS.taxableIncome,
+        centsField: riCentsField(RI_1040NR_FIELDS.taxableIncome),
+        expectedCents: (_i, s) => stateLineCents(s, "Base") ?? s.taxableIncomeCents,
+        rounding: "cents",
+      },
+      {
+        label: "allocatedTax11",
+        dollarsField: RI_1040NR_FIELDS.allocatedTax11,
+        centsField: riCentsField(RI_1040NR_FIELDS.allocatedTax11),
+        expectedCents: (_i, s, r, res) => riAllocatedAmounts(s, r, res).allocatedTax,
+        rounding: "cents",
+      },
+      {
+        label: "totalTax16a",
+        dollarsField: RI_1040NR_FIELDS.totalTax16a,
+        centsField: riCentsField(RI_1040NR_FIELDS.totalTax16a),
+        expectedCents: (_i, s, r, res) => riAllocatedAmounts(s, r, res).allocatedTax,
+        rounding: "cents",
+      },
+      {
+        label: "totalTax16b",
+        dollarsField: RI_1040NR_FIELDS.totalTax16b,
+        centsField: riCentsField(RI_1040NR_FIELDS.totalTax16b),
+        expectedCents: (_i, s, r, res) => riAllocatedAmounts(s, r, res).allocatedTax,
+        rounding: "cents",
+      },
+      {
+        label: "withholding17a",
+        dollarsField: RI_1040NR_FIELDS.withholding17a,
+        centsField: riCentsField(RI_1040NR_FIELDS.withholding17a),
+        expectedCents: (_i, s) => sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]),
+        rounding: "cents",
+      },
+      {
+        label: "estimatedPayments17b",
+        dollarsField: RI_1040NR_FIELDS.estimatedPayments17b,
+        centsField: riCentsField(RI_1040NR_FIELDS.estimatedPayments17b),
+        expectedCents: (_i, s) => s.estimatedPaymentsCents,
+        rounding: "cents",
+      },
+      {
+        label: "refund20",
+        dollarsField: RI_1040NR_FIELDS.refund20,
+        centsField: riCentsField(RI_1040NR_FIELDS.refund20),
+        expectedCents: (_i, s) => s.refundCents,
+        rounding: "cents",
+      },
+      {
+        label: "totalAmountDue18c",
+        dollarsField: RI_1040NR_FIELDS.totalAmountDue18c,
+        centsField: riCentsField(RI_1040NR_FIELDS.totalAmountDue18c),
+        expectedCents: (_i, s) => s.amountOwedCents,
+        rounding: "cents",
+      },
+    ],
+    checkboxes: [
+      { field: RI_1040NR_FIELDS.nonresidentCheckbox, expected: (_i, _s, _r, res) => res?.residency !== "part_year" },
+      { field: RI_1040NR_FIELDS.partYearCheckbox, expected: (_i, _s, _r, res) => res?.residency === "part_year" },
+    ],
+  },
+} as const satisfies Record<string, StateReconciliationDescriptor>;

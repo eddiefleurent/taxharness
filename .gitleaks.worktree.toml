@@ -1,0 +1,23 @@
+title = "TaxHarness gitleaks working-tree config"
+
+[extend]
+path = ".gitleaks.toml"
+
+# Paths-only and used ONLY for local `make secret-scan` (`gitleaks detect
+# --no-git` over the whole working tree). Untracked gitignored build/report/
+# cache artifacts, local env files, and private data directories would
+# otherwise produce noise findings. Commit-history scans use `.gitleaks.toml`
+# directly, so a `.env`, `data/private/`, or `tests/fixtures/private/` secret
+# committed and later removed is still caught in history;
+# `scripts/lint/lint-secrets.ts --filenames-only` rejects any force-added
+# secret file in the current tree.
+[[allowlists]]
+description = "Gitignored local build/report/cache artifacts, env files, and private data (working tree scan only)"
+paths = [
+  '''^reports/''',
+  '''^dist/''',
+  '''^\.tcb-snapshots/''',
+  '''(^|/)\.env(\..*)?$''',
+  '''(^|/)data/private/''',
+  '''(^|/)tests/fixtures/private/''',
+]

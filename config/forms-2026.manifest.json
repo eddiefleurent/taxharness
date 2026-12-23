@@ -1,0 +1,500 @@
+{
+  "taxYear": 2026,
+  "states": {
+    "NJ": { "fullYear": "NJ-1040", "partYear": "NJ-1040 (Part-Year)", "nonresident": "NJ-1040NR" },
+    "VA": { "fullYear": "760", "partYear": "760PY", "nonresident": "763" }
+  },
+  "federal": {
+    "core": {
+      "f1040": true,
+      "f1040sb": true,
+      "f1040sd": true,
+      "f1040s8": true
+    },
+    "supporting": {
+      "f1040sei": true,
+      "f1040s1": true,
+      "f1040s1a": true,
+      "f1040s2": true,
+      "f1040s3": true,
+      "f1040sc": true,
+      "f1040se": true,
+      "f1040sf": true,
+      "f1040sh": true,
+      "f1040sj": true,
+      "f1040sr": true,
+      "f1040sse": true,
+      "f1116": true,
+      "f2106": true,
+      "f2441": true,
+      "f3903": true,
+      "f4137": true,
+      "f461": true,
+      "f4684": true,
+      "f4952": true,
+      "f5329": true,
+      "f5695": true,
+      "f6251": true,
+      "f6252": true,
+      "f6781": true,
+      "f7206": true,
+      "f8283": true,
+      "f8396": true,
+      "f8582": true,
+      "f8606": true,
+      "f8801": true,
+      "f8815": true,
+      "f8824": true,
+      "f8829": true,
+      "f8839": true,
+      "f8853": true,
+      "f8863": true,
+      "f8880": true,
+      "f8889": true,
+      "f8915f": true,
+      "f8919": true,
+      "f8958": true,
+      "f8959": true,
+      "f8960": true,
+      "f8962": true,
+      "f982": true
+    },
+    "paymentVoucher": {
+      "f1040v": true,
+      "f1040es": true
+    },
+    "amendment": {
+      "f1040x": true
+    }
+  },
+  "stateTemplates": {
+    "official": {
+      "nj_1040": "NJ",
+      "nj_1040nr": "NJ",
+      "va_760": "VA",
+      "va_760py": "VA",
+      "va_763": "VA"
+    },
+    "creditSchedules": {},
+    "amendment": {},
+    "packetSources": {
+      "fullYear": [
+        "va_760"
+      ],
+      "residency": [
+        "nj_1040",
+        "nj_1040nr",
+        "va_760py",
+        "va_763"
+      ]
+    }
+  },
+  "downloads": {
+    "f1040": {
+      "file": "f1040.pdf",
+      "jurisdiction": "US",
+      "category": "core",
+      "fetchMode": "tax_year",
+      "sha256": "b9c7d6f6027374fdd5dc4688bd9c8b1098084fabe719910aa2607c8e897ee2ef"
+    },
+    "f1040sb": {
+      "file": "f1040sb.pdf",
+      "jurisdiction": "US",
+      "category": "core",
+      "fetchMode": "tax_year",
+      "sha256": "f4b1827b12113dcdc2b5e14181b3c658fa5553a277dea02e5106000b592815af"
+    },
+    "f1040sd": {
+      "file": "f1040sd.pdf",
+      "jurisdiction": "US",
+      "category": "core",
+      "fetchMode": "tax_year",
+      "sha256": "740d5abb79630ef1ef30e2b199e53685b666f9ec8aaf3137b221204eca6d0f9e"
+    },
+    "f1040s8": {
+      "file": "f1040s8.pdf",
+      "jurisdiction": "US",
+      "category": "core",
+      "fetchMode": "tax_year",
+      "sha256": "05b96bd809b37cfd0c223ac0909d2d82645eb8bfd6244701189f40ab8a4ab45c"
+    },
+    "f1040x": {
+      "file": "f1040x.pdf",
+      "jurisdiction": "US",
+      "category": "amendment_irs",
+      "fetchMode": "continuous",
+      "sha256": "e4d8d7df37209218d0d63d06e988004306365354873481726e93916accf3013e"
+    },
+    "f1040sei": {
+      "file": "f1040sei.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "c46a19f4dc50bfaa6d676579a529602653a4035dabdfeb6112a2a32ce4de631c"
+    },
+    "f1040s1": {
+      "file": "f1040s1.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "975a0829bf951d2fd8e9120a7e24b795eed4d7651b0fd5969cca2c7188cb62c7"
+    },
+    "f1040s1a": {
+      "file": "f1040s1a.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "d9fa8bcd087b92d10cad7be644b7369e18ecd719d9524f5b0849d2a9a2840b54"
+    },
+    "f1040s2": {
+      "file": "f1040s2.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "f77ecdf5d4cd5096e544e4f93c3263bbb0bd444f4dc20b08c627b6d01190ae88"
+    },
+    "f1040s3": {
+      "file": "f1040s3.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "86c6d0c15c80a287c61cbc01fa9c15690aaa4bec6f4d5a918eef2c3b1703f92c"
+    },
+    "f1040sc": {
+      "file": "f1040sc.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "cc44e7d1150e54d991835814c1191f60a32617730ca9e50e6f532b51293a86b4"
+    },
+    "f1040se": {
+      "file": "f1040se.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "e42733cb9e7e8de228a0d8d98a0194600d62d344db5e41c77fe3f8b66e64dafa"
+    },
+    "f1040sf": {
+      "file": "f1040sf.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "7f09a6b4d6bd6488a5be43a563cd22b7bbb9ac8f46211e5372521d5ac0a7ae47"
+    },
+    "f1040sh": {
+      "file": "f1040sh.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "c973eae618b95f5fa15364c51c81d72af497c9f84ea83c08e812c670fcdf2a1e"
+    },
+    "f1040sj": {
+      "file": "f1040sj.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "8555c3bef6213007bd6c9bafd92f228ead78e5aaf14600345a826ce3693b5d5f"
+    },
+    "f1040sr": {
+      "file": "f1040sr.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "945275e6be3cc7353a3faf165ddd7ccb79e3c8a43abe6678d4c47f8207594cb5"
+    },
+    "f1040sse": {
+      "file": "f1040sse.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "a42f5a19c0e84a966a49b5f4ca021d3f49c4fda2e087da0b00bf2003525f8655"
+    },
+    "f1116": {
+      "file": "f1116.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "de2091db7845ee7e6ac4a0a2ee0b493787651205d90817378d2cc034e1697691"
+    },
+    "f2106": {
+      "file": "f2106.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "794f7d7f84fd3a878e18751622949403d8499474c807fb05b3ee2e0bd811bc1b"
+    },
+    "f2441": {
+      "file": "f2441.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "c2ce8c73aba7257f08716ea4345b47c1284fda17b05d77807b5ac7582447a360"
+    },
+    "f3903": {
+      "file": "f3903.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "d1d0b934ba9b046509b33f1aa7617d619241c3334b476f233dfb8e04a9902373"
+    },
+    "f4137": {
+      "file": "f4137.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "9bd93a180bb4e438fc7fa6c0f912f696e14f40d3e8fb62e5749b8c925900980a"
+    },
+    "f461": {
+      "file": "f461.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "4cfda7e078889ea96d3f0421587c13d8c6b2a9186589dcdf8789212b7250cae1"
+    },
+    "f4684": {
+      "file": "f4684.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "3959d42d8ab31b725aee9c28f7a05b40fe01e976256a143bf24e0a2453908cc0"
+    },
+    "f4952": {
+      "file": "f4952.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "90b9fc0bd6778983521b61ed5c94cc5668e62af858e38e94a1a6fd4b631bfb6d"
+    },
+    "f5329": {
+      "file": "f5329.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "ebc438f7a940285815d43980a59c6cd5fed3ac76c4aab0e85ce0895df53fca2e"
+    },
+    "f5695": {
+      "file": "f5695.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "d3a88424317c94e0a3939779236c101b955910ff406fb2fe93f914c83600be5a"
+    },
+    "f6251": {
+      "file": "f6251.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "e5fda128e9345ae30e3ac45d21abb093303018882e378b39b80303280d60d38c"
+    },
+    "f6252": {
+      "file": "f6252.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "efecc62a9ed84ba8328eaceecc71305b7176ffa072ad24a30bb9cb4d5ded9310"
+    },
+    "f6781": {
+      "file": "f6781.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "40cf032ef46535e8695ffe22d6c76e0524f5be0eb9bc97ddd5a72207010c73c4"
+    },
+    "f7206": {
+      "file": "f7206.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "863c82bd31b674d693653546a6479c34b8fa0b2e8a2a97a7a11d0d4f5030c9bb"
+    },
+    "f8283": {
+      "file": "f8283.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "continuous",
+      "sha256": "389ab1b7c01b542724092f82a55dd43ab00792770b5254a87c4cd4082d8d4c69"
+    },
+    "f8396": {
+      "file": "f8396.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "03a71f003aceca829496943bbd59e016417a64b38f826e42abbc7b27abd0d546"
+    },
+    "f8582": {
+      "file": "f8582.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "0eb48cf44c2631dfba8fcbc750b4bee620a79235da0f3901630647924deb97cc"
+    },
+    "f8606": {
+      "file": "f8606.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "eeb2c5a11da6903e30c468572da0242c28f19ee135b9853562d7ce9fc037cb56"
+    },
+    "f8801": {
+      "file": "f8801.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "782d879f1d6e3ca636c129a61092f957f86e028e056e5261e5feb3895410d8f1"
+    },
+    "f8815": {
+      "file": "f8815.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "d4d100ec4c5e18b5ecb5f0b185965a18a158a4d2da64c377dd2c40d344964419"
+    },
+    "f8824": {
+      "file": "f8824.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "7f9da3429cffd9469b8268665c376051abe0ed09be93445b607cf74229df5542"
+    },
+    "f8829": {
+      "file": "f8829.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "b2b1a269a18d254818ed084f1796223b94c4ea731d81dc2cd9bebd03f9e49c24"
+    },
+    "f8839": {
+      "file": "f8839.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "6e32ea8ea4120914b66b7ec1de2847dccf538278e8801ad48adb0c818c0c4e8b"
+    },
+    "f8853": {
+      "file": "f8853.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "d37747ef64372b62936c7de14e1abb82e3e138df3e57049f8fc1cf7cd46588d7"
+    },
+    "f8863": {
+      "file": "f8863.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "290771de5dbbbede2de9e7cb2ba8a7d51a08aa10e89b4ed74cfdbdb631af167f"
+    },
+    "f8880": {
+      "file": "f8880.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "a85be44f0743eb3c4df9cb7523b452553275fc6725e6cf9ad28b63c7354a4802"
+    },
+    "f8889": {
+      "file": "f8889.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "e206d84f0ce3b2a4add7a97e5de8f873b11bd0a16e34e7cd98f9c4dcc87a178d"
+    },
+    "f8915f": {
+      "file": "f8915f.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "continuous",
+      "sha256": "8923937e0ad78ad9b0b3d7cd213282e567cc11d4ae177abe480effc4907692c7"
+    },
+    "f8919": {
+      "file": "f8919.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "b7bfa1eb7b4b1893acdcc6399103e8cc0388e4dd64c9522e586adccdba0b42dc"
+    },
+    "f8958": {
+      "file": "f8958.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "continuous",
+      "sha256": "832d72587bc2175e9015c8f29c7773211bab9cff39319f9c4e7727e32bac5775"
+    },
+    "f8959": {
+      "file": "f8959.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "ee48624dcd7a58e11f907e6c9ff832df605a536d6f286724683467f9bc6717fe"
+    },
+    "f8960": {
+      "file": "f8960.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "1f830ecfc27b7500bb3057fd9a8836f521f27532d9d5d2e3a0360cc801b2c42b"
+    },
+    "f8962": {
+      "file": "f8962.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "19388aeb13202fbffcc118935845fdf8d5499d17e832a4476997e65a3a8cca53"
+    },
+    "f982": {
+      "file": "f982.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "continuous",
+      "sha256": "2ef53d44f52617e93b7fc2b987e84986fcde26b6a5cf45415f5679299d1e8678"
+    },
+    "f1040v": {
+      "file": "f1040v.pdf",
+      "jurisdiction": "US",
+      "category": "payment_voucher",
+      "fetchMode": "tax_year",
+      "sha256": "7533914c5674c1486e4c60dba1e852d65669aece7b840c3644761bac64e64335"
+    },
+    "f1040es": {
+      "file": "f1040es.pdf",
+      "jurisdiction": "US",
+      "category": "payment_voucher",
+      "fetchMode": "tax_year",
+      "sha256": "396ffad25baa737b33a67d27624f7444be3ac4e7245d287aebe5f89864f90b54"
+    },
+    "nj_1040": {
+      "file": "states/nj_1040.pdf",
+      "jurisdiction": "NJ",
+      "category": "state_official",
+      "url": "https://www.nj.gov/treasury/taxation/pdf/current/1040.pdf",
+      "sha256": "ff69d2f2f90195a297cfc67919b768c462ad2fecc217910e1c35c342b45c36a3"
+    },
+    "nj_1040nr": {
+      "file": "states/nj_1040nr.pdf",
+      "jurisdiction": "NJ",
+      "category": "state_official",
+      "url": "https://www.nj.gov/treasury/taxation/pdf/current/1040nr.pdf",
+      "sha256": "50cea655542bef1c7ede24c594f3de370de054029cfcc89d9fe0d622860c1602"
+    },
+    "va_760": {
+      "file": "states/va_760.pdf",
+      "jurisdiction": "VA",
+      "category": "state_official",
+      "url": "https://www.tax.virginia.gov/sites/default/files/taxforms/individual-income-tax/2026/760-2026.pdf",
+      "sha256": "52eaec8708e66bf5b8b70113a254c58da9e77182a8a57cdd5359c3aaf2781490"
+    },
+    "va_760py": {
+      "file": "states/va_760py.pdf",
+      "jurisdiction": "VA",
+      "category": "state_official",
+      "url": "https://www.tax.virginia.gov/sites/default/files/taxforms/individual-income-tax/2026/760py-2026.pdf",
+      "sha256": "84817e2b98d316fe3761f56dec35bdb2cea01eda836520e56b8032a21568df3f"
+    },
+    "va_763": {
+      "file": "states/va_763.pdf",
+      "jurisdiction": "VA",
+      "category": "state_official",
+      "url": "https://www.tax.virginia.gov/sites/default/files/taxforms/individual-income-tax/2026/763-2026.pdf",
+      "sha256": "cc0b38985d0e673c5087e50aefd425fbff8784185d7c180c86bd25ee410da87b"
+    }
+  }
+}

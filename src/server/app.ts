@@ -1,0 +1,204 @@
+import { type Context, Hono } from "hono";
+import type { AmendmentStateTemplateKey, OfficialIrsFormKey, OfficialStateTemplateKey } from "../export/index.js";
+import { evaluateExportGate } from "../export/index.js";
+import { mcpRoutes } from "../mcp/core/http.js";
+import {
+  bodyLimit,
+  capRequestBody,
+  genericErrorHandler,
+  INGEST_MAX_FILE_BYTES,
+  ingestLimitsFor,
+  localApiGuard,
+  parseJsonBody,
+  securityHeaders,
+} from "../security/index.js";
+import { TaxReturnInputSchema } from "../tax/core/schemas.js";
+import { handleExportPdf, renderFilingPacketPdf } from "./export-pdf.js";
+import {
+  type HubEnv,
+  handleHubCreate,
+  handleHubDelete,
+  handleHubDiff,
+  handleHubEvents,
+  handleHubHouseholdRename,
+  handleHubList,
+  handleHubPatch,
+  handleHubRead,
+  handleHubRollForward,
+  handleHubWorkpaper,
+  handleWorkpaperVerify,
+} from "./hub-routes.js";
+import type { IngestServerEnv } from "./ingest/index.js";
+import { respondToIngest } from "./ingest/index.js";
+
+export interface Env extends IngestServerEnv, HubEnv {
+  LOAD_OFFICIAL_IRS_TEMPLATE?: (key: OfficialIrsFormKey, taxYear?: number) => Promise<Uint8Array | undefined>;
+  LOAD_OFFICIAL_STATE_TEMPLATE?: (
+    key: OfficialStateTemplateKey | AmendmentStateTemplateKey,
+    taxYear?: number,
+  ) => Promise<Uint8Array | undefined>;
+}
+
+type AppContext = Context<{ Bindings: Env }>;
+
+export function createApp() {
+  const limits = ingestLimitsFor();
+  const app = new Hono<{ Bindings: Env }>();
+  app.use("*", async (c, next) => {
+    const url = new URL(c.req.url);
+    if (/^\/mcp\/+$/.test(url.pathname)) {
+      url.pathname = "/mcp";
+      return app.fetch(new Request(url, c.req.raw), c.env);
+    }
+    await next();
+    return;
+  });
+  app.use("*", securityHeaders);
+  app.onError(genericErrorHandler);
+  app.use("/api/*", async (c, next) => {
+    const blocked = c.req.raw.headers.get("host") === null ? null : localApiGuard(c.req.raw);
+    if (blocked) return blocked;
+    await next();
+    return;
+  });
+  const computeGuard = bodyLimit(limits.maxJsonBodyBytes);
+  app.use("/api/calculate", computeGuard);
+  app.use("/api/export/*", computeGuard);
+  app.use("/api/filed-packet/*", bodyLimit(INGEST_MAX_FILE_BYTES));
+  app.use("/api/hub/*", computeGuard);
+  app.route("/mcp", mcpRoutes);
+  app.get("/health", handleHealth);
+  app.post("/api/calculate", handleCalculate);
+  app.post("/api/export/sheet", handleExportSheet);
+  app.post("/api/export/txf", handleExportTxf);
+  app.post("/api/export/pdf", handleExportPdf);
+  app.post("/api/ingest", (c) => handleIngest(c, limits));
+  app.post("/api/filed-packet/extract", handleFiledPacket);
+  app.get("/api/hub/workspaces", handleHubList);
+  app.post("/api/hub/workspaces", handleHubCreate);
+  app.get("/api/hub/workspaces/:id", handleHubRead);
+  app.get("/api/hub/workspaces/:id/diff", handleHubDiff);
+  app.get("/api/hub/workspaces/:id/events", handleHubEvents);
+  app.patch("/api/hub/workspaces/:id", handleHubPatch);
+  app.delete("/api/hub/workspaces/:id", handleHubDelete);
+  app.patch("/api/hub/households/:id", handleHubHouseholdRename);
+  app.post("/api/hub/workspaces/:id/roll-forward", handleHubRollForward);
+  app.post("/api/hub/workspaces/:id/workpaper", (c) =>
+    handleHubWorkpaper(c, (inner, input) => loadFilingPacket(inner.req.url, inner.env, input)),
+  );
+  app.post("/api/hub/workpaper/verify", handleWorkpaperVerify);
+  return app;
+}
+
+export const app = createApp();
+
+async function loadFilingPacket(
+  url: string,
+  env: Env,
+  input: Record<string, unknown>,
+): Promise<{ ok: true; pdf: Uint8Array } | { ok: false; error: string }> {
+  const checked = TaxReturnInputSchema.safeParse(input);
+  if (!checked.success) return { ok: false, error: "invalid_input" };
+  const rendered = await renderFilingPacketPdf(checked.data, { env, requestUrl: url });
+  if (!rendered.ok) return { ok: false, error: rendered.error };
+  return { ok: true, pdf: rendered.pdf };
+}
+
+async function handleFiledPacket(c: AppContext): Promise<Response> {
+  const { handleFiledPacketExtract } = await import("./ingest/index.js");
+  return handleFiledPacketExtract(c.req.raw, c.env ?? {});
+}
+
+function handleHealth(c: AppContext): Response {
+  return c.json({ ok: true, service: "taxharness" });
+}
+
+async function handleCalculate(c: AppContext): Promise<Response> {
+  const parsed = await parseJsonBody(c, TaxReturnInputSchema);
+  if (!parsed.ok) return parsed.response;
+  const { calculateReturn } = await import("../tax/engine.js");
+  return c.json(calculateReturn(parsed.data));
+}
+
+async function handleExportSheet(c: AppContext): Promise<Response> {
+  const parsed = await parseJsonBody(c, TaxReturnInputSchema);
+  if (!parsed.ok) return parsed.response;
+  const input = parsed.data;
+  const [{ calculateReturn }, { buildFilingTransferSheet }, { ExportReconciliationError, reconcileTransferSheet }] = await Promise.all([
+    import("../tax/engine.js"),
+    import("../export/transfer-sheet.js"),
+    import("../export/index.js"),
+  ]);
+  const result = calculateReturn(input);
+  const gate = evaluateExportGate(input, result);
+  if (!gate.ok) return gate.response;
+  const lines = buildFilingTransferSheet(result);
+  try {
+    reconcileTransferSheet(result, lines);
+  } catch (error) {
+    if (error instanceof ExportReconciliationError) {
+      return c.json({ error: "export_reconciliation_failed", code: error.code, details: error.issues }, 422);
+    }
+    throw error;
+  }
+  return c.json({ lines, result, readiness: gate.readiness }, 200, gate.headers);
+}
+
+async function handleExportTxf(c: AppContext): Promise<Response> {
+  const parsed = await parseJsonBody(c, TaxReturnInputSchema);
+  if (!parsed.ok) return parsed.response;
+  const input = parsed.data;
+  const [{ exportTxf, ExportReconciliationError }, { calculateReturn }] = await Promise.all([
+    import("../export/index.js"),
+    import("../tax/engine.js"),
+  ]);
+  const result = calculateReturn(input);
+  const gate = evaluateExportGate(input, result);
+  if (!gate.ok) return gate.response;
+  let body: string;
+  try {
+    body = exportTxf(input, result);
+  } catch (error) {
+    if (error instanceof ExportReconciliationError) {
+      return c.json({ error: "export_reconciliation_failed", code: error.code, details: error.issues }, 422);
+    }
+    throw error;
+  }
+  return new Response(body, {
+    headers: {
+      ...gate.headers,
+      "Content-Type": "text/plain; charset=utf-8",
+      "Content-Disposition": `attachment; filename="taxharness-${parsed.data.taxYear}.txf"`,
+    },
+  });
+}
+
+async function handleIngest(c: AppContext, limits: ReturnType<typeof ingestLimitsFor> = ingestLimitsFor()): Promise<Response> {
+  const env = c.env ?? {};
+  const tooLarge = await capRequestBody(c, limits.maxBodyBytes);
+  if (tooLarge) return tooLarge;
+  const { finishIngest, ingestDeps, ingestErrorResponse, parseIngestForm, renderPageImageFromTriageImages } = await import(
+    "./ingest/index.js"
+  );
+  const form = await c.req.formData().catch(() => null);
+  if (form === null) return c.json({ error: "invalid_form" }, 400);
+  const parsed = await parseIngestForm(form, limits);
+  if (parsed instanceof Response) return parsed;
+  const { docs, options, caseId } = parsed;
+
+  return respondToIngest(c, async (onProgress, signal) => {
+    const { ingestDocuments } = await import("../pipeline/index.js");
+    let deps: ReturnType<typeof ingestDeps>;
+    let ingested: Awaited<ReturnType<typeof ingestDocuments>>;
+    try {
+      deps = ingestDeps(env, options, {}, renderPageImageFromTriageImages(parsed.triageImages), limits);
+      ingested = await ingestDocuments(docs, caseId, options.taxYear, { ...deps, onProgress, signal });
+    } catch (error) {
+      const mapped = ingestErrorResponse(error);
+      if (mapped) return mapped;
+      throw error;
+    }
+
+    return finishIngest(caseId, ingested, signal);
+  });
+}

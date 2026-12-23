@@ -1,0 +1,415 @@
+[
+  {
+    "id": "ct-1040-2025",
+    "sourceCitation": "Connecticut DRS Form CT-1040 Instruction Booklet (2025), Tax Calculation Schedule, Phase-Out Add-Back, and Personal Tax Credit, pages 26-34; https://portal.ct.gov/drs/individuals/individual-income-tax-portal/resident-income-tax-forms",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "CT",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Nutmeg Corp",
+          "box1WagesCents": 6000000,
+          "box2FedWithheldCents": 0,
+          "state": "CT",
+          "box16StateWagesCents": 6000000,
+          "box17StateWithheldCents": 300000
+        }
+      ]
+    },
+    "expected": { "ct.taxableIncomeCents": 6000000, "ct.totalTaxCents": 231800, "ct.refundCents": 68200 }
+  },
+  {
+    "id": "ct-1040-2025-hoh",
+    "sourceCitation": "Connecticut DRS Form CT-1040 Instruction Booklet (2025), Head of Household Tax Calculation Schedule and Phase-Out Worksheet, pages 26-34; https://portal.ct.gov/drs/individuals/individual-income-tax-portal/resident-income-tax-forms",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "hoh",
+      "state": "CT",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Hartford Bio",
+          "box1WagesCents": 8500000,
+          "box2FedWithheldCents": 0,
+          "state": "CT",
+          "box16StateWagesCents": 8500000,
+          "box17StateWithheldCents": 400000
+        }
+      ]
+    },
+    "expected": { "ct.taxableIncomeCents": 8500000, "ct.totalTaxCents": 355600, "ct.refundCents": 44400 }
+  },
+  {
+    "id": "ct-1040-2025-mfs",
+    "sourceCitation": "Connecticut DRS Form CT-1040 Instruction Booklet (2025), Married Filing Separately Tax Calculation Schedule and Phase-Out Worksheet, pages 26-34; https://portal.ct.gov/drs/individuals/individual-income-tax-portal/resident-income-tax-forms",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "mfs",
+      "state": "CT",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "New Haven Labs",
+          "box1WagesCents": 5500000,
+          "box2FedWithheldCents": 0,
+          "state": "CT",
+          "box16StateWagesCents": 5500000,
+          "box17StateWithheldCents": 250000
+        }
+      ]
+    },
+    "expected": { "ct.taxableIncomeCents": 5500000, "ct.totalTaxCents": 232600, "ct.refundCents": 17400 }
+  },
+  {
+    "id": "ma-form1-2024",
+    "sourceCitation": "Massachusetts Form 1 Resident Income Tax Instructions (2024), Line 15 Exemptions and 5.0% Tax Rate, pages 22–26; https://www.mass.gov/doc/2024-form-1-instructions/download",
+    "taxYear": 2024,
+    "frozenAt": "2026-12-08",
+    "input": {
+      "taxYear": 2024,
+      "filingStatus": "single",
+      "state": "MA",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Beacon LLC",
+          "box1WagesCents": 6000000,
+          "box2FedWithheldCents": 0,
+          "state": "MA",
+          "box16StateWagesCents": 6000000,
+          "box17StateWithheldCents": 280000
+        }
+      ]
+    },
+    "expected": { "ma.taxableIncomeCents": 5360000, "ma.totalTaxCents": 268000, "ma.refundCents": 12000 }
+  },
+  {
+    "id": "ma-form1-2025-surtax-charity",
+    "sourceCitation": "Massachusetts Form 1 Resident Income Tax Instructions (2025), Line 15 Exemptions, Schedule Y Charitable Deduction, and Line 28b 4% Surtax, pages 22-28; https://www.mass.gov/doc/2025-form-1-instructions/download",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-20",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "MA",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Beacon LLC",
+          "box1WagesCents": 120000000,
+          "box2FedWithheldCents": 0,
+          "state": "MA",
+          "box16StateWagesCents": 120000000,
+          "box17StateWithheldCents": 6500000
+        }
+      ],
+      "scheduleA": { "charitableCashCents": 5000000 }
+    },
+    "expected": { "ma.taxableIncomeCents": 119360000, "ma.totalTaxCents": 5959800, "ma.refundCents": 540200 }
+  },
+  {
+    "id": "me-1040me-2025",
+    "sourceCitation": "Maine Revenue Services Form 1040ME Instruction Booklet (2025), Line 17 Standard Deduction, Line 18 Personal Exemption, and Tax Rate Schedule, pages 10-16; https://www.maine.gov/revenue/tax-return-forms/individual-income-tax",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "ME",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Pine Tree Works",
+          "box1WagesCents": 6000000,
+          "box2FedWithheldCents": 0,
+          "state": "ME",
+          "box16StateWagesCents": 6000000,
+          "box17StateWithheldCents": 270000
+        }
+      ]
+    },
+    "expected": { "me.taxableIncomeCents": 3985000, "me.totalTaxCents": 243500, "me.refundCents": 26500 }
+  },
+  {
+    "id": "nj-1040-2025",
+    "sourceCitation": "New Jersey Form NJ-1040 Instructions (2025), Exemptions and Tax Rate Schedules, pages 36–41; https://www.nj.gov/treasury/taxation/pdf/current/1040i.pdf",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-08",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "NJ",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Garden State Co",
+          "box1WagesCents": 5000000,
+          "box2FedWithheldCents": 0,
+          "state": "NJ",
+          "box16StateWagesCents": 5000000,
+          "box17StateWithheldCents": 100000
+        }
+      ]
+    },
+    "expected": { "nj.taxableIncomeCents": 4900000, "nj.totalTaxCents": 121600, "nj.amountOwedCents": 21600 }
+  },
+  {
+    "id": "nj-1040-2025-hoh",
+    "sourceCitation": "New Jersey Form NJ-1040 Instructions (2025), Head of Household Tax Rate Schedule B, pages 36-41; https://www.nj.gov/treasury/taxation/pdf/current/1040i.pdf",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "hoh",
+      "state": "NJ",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Raritan Medical",
+          "box1WagesCents": 8500000,
+          "box2FedWithheldCents": 0,
+          "state": "NJ",
+          "box16StateWagesCents": 8500000,
+          "box17StateWithheldCents": 260000
+        }
+      ]
+    },
+    "expected": { "nj.taxableIncomeCents": 8400000, "nj.totalTaxCents": 186700, "nj.refundCents": 73300 }
+  },
+  {
+    "id": "nj-1040-2025-mfs",
+    "sourceCitation": "New Jersey Form NJ-1040 Instructions (2025), Married Filing Separately Tax Rate Schedule A, pages 36-41; https://www.nj.gov/treasury/taxation/pdf/current/1040i.pdf",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "mfs",
+      "state": "NJ",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Princeton Logistics",
+          "box1WagesCents": 6000000,
+          "box2FedWithheldCents": 0,
+          "state": "NJ",
+          "box16StateWagesCents": 6000000,
+          "box17StateWithheldCents": 180000
+        }
+      ]
+    },
+    "expected": { "nj.taxableIncomeCents": 5900000, "nj.totalTaxCents": 176900, "nj.refundCents": 3100 }
+  },
+  {
+    "id": "ny-it201-2025",
+    "sourceCitation": "New York State Form IT-201-I Instructions (2025), New York State Tax Rate Schedule, pages 48–52; https://www.tax.ny.gov/pdf/current_forms/it/it201i.pdf",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-08",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "NY",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Hudson Co",
+          "box1WagesCents": 9000000,
+          "box2FedWithheldCents": 0,
+          "state": "NY",
+          "box16StateWagesCents": 9000000,
+          "box17StateWithheldCents": 400000
+        }
+      ]
+    },
+    "expected": { "ny.taxableIncomeCents": 8200000, "ny.totalTaxCents": 435200, "ny.amountOwedCents": 35200 }
+  },
+  {
+    "id": "ny-it201-2025-hoh",
+    "sourceCitation": "New York State Form IT-201-I Instructions (2025), Head of Household Standard Deduction ($11,200) and Tax Rate Schedule, pages 48-52; https://www.tax.ny.gov/pdf/current_forms/it/it201i.pdf",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "hoh",
+      "state": "NY",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Empire Media",
+          "box1WagesCents": 9500000,
+          "box2FedWithheldCents": 0,
+          "state": "NY",
+          "box16StateWagesCents": 9500000,
+          "box17StateWithheldCents": 480000
+        }
+      ]
+    },
+    "expected": { "ny.taxableIncomeCents": 8380000, "ny.totalTaxCents": 436000, "ny.refundCents": 44000 }
+  },
+  {
+    "id": "ny-it201-2025-mfs",
+    "sourceCitation": "New York State Form IT-201-I Instructions (2025), Married Filing Separately Standard Deduction ($8,000) and Tax Rate Schedule, pages 48-52; https://www.tax.ny.gov/pdf/current_forms/it/it201i.pdf",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "mfs",
+      "state": "NY",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Mohawk Labs",
+          "box1WagesCents": 8000000,
+          "box2FedWithheldCents": 0,
+          "state": "NY",
+          "box16StateWagesCents": 8000000,
+          "box17StateWithheldCents": 400000
+        }
+      ]
+    },
+    "expected": { "ny.taxableIncomeCents": 7200000, "ny.totalTaxCents": 379500, "ny.refundCents": 20500 }
+  },
+  {
+    "id": "pa-40-2025",
+    "sourceCitation": "Pennsylvania Form PA-40 Instructions (2025), Line 12 PA Tax Liability, pages 18–20; https://www.revenue.pa.gov/FormsandPublications/FormsforIndividuals/PIT/Documents/2025/2025_pa-40in.pdf",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-08",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "PA",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Keystone Co",
+          "box1WagesCents": 7500000,
+          "box2FedWithheldCents": 0,
+          "state": "PA",
+          "box16StateWagesCents": 7500000,
+          "box17StateWithheldCents": 250000
+        }
+      ],
+      "form1099Ints": [{ "id": "i1", "payer": "PA Bank", "box1InterestCents": 200000 }]
+    },
+    "expected": { "pa.taxableIncomeCents": 7700000, "pa.totalTaxCents": 236400, "pa.refundCents": 13600 }
+  },
+  {
+    "id": "pa-40-2025-deferrals-muni",
+    "sourceCitation": "Pennsylvania Form PA-40 Instructions (2025), Line 1a Gross Compensation and Line 2 Interest Income, pages 10-14; https://www.revenue.pa.gov/FormsandPublications/FormsforIndividuals/PIT/Documents/2025/2025_pa-40in.pdf",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-20",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "PA",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Keystone Co",
+          "box1WagesCents": 7000000,
+          "box2FedWithheldCents": 0,
+          "state": "PA",
+          "box16StateWagesCents": 0,
+          "box17StateWithheldCents": 300000,
+          "box12": [{ "code": "D", "amountCents": 1000000 }, { "code": "W", "amountCents": 300000 }]
+        }
+      ],
+      "form1099Ints": [
+        {
+          "id": "i1",
+          "payer": "NY Muni Trust",
+          "box1InterestCents": 100000,
+          "box8TaxExemptInterestCents": 400000,
+          "bondIssuerState": "NY"
+        },
+        { "id": "i2", "payer": "PA Muni Trust", "box1InterestCents": 0, "box8TaxExemptInterestCents": 500000, "bondIssuerState": "PA" }
+      ]
+    },
+    "expected": { "pa.taxableIncomeCents": 8500000, "pa.totalTaxCents": 261000, "pa.refundCents": 39000 }
+  },
+  {
+    "id": "ri-1040-2025",
+    "sourceCitation": "Rhode Island Division of Taxation Form RI-1040 Instructions (2025), Line 4 Standard Deduction, Line 6 Exemption, and Tax Computation Worksheet, pages 10-16; https://tax.ri.gov/forms/individual-tax-forms/personal-income-tax-forms",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "RI",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Narragansett Co",
+          "box1WagesCents": 6000000,
+          "box2FedWithheldCents": 0,
+          "state": "RI",
+          "box16StateWagesCents": 6000000,
+          "box17StateWithheldCents": 200000
+        }
+      ]
+    },
+    "expected": { "ri.taxableIncomeCents": 4400000, "ri.totalTaxCents": 165100, "ri.refundCents": 34900 }
+  },
+  {
+    "id": "vt-in111-2025",
+    "sourceCitation": "Vermont Department of Taxes Form IN-111 Instruction Booklet (2025), Line 4 Standard Deduction, Line 5 Exemptions, and Tax Rate Schedule, pages 12-18; https://tax.vermont.gov/individuals/income-tax/forms",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "VT",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Green Mountain Co",
+          "box1WagesCents": 6000000,
+          "box2FedWithheldCents": 0,
+          "state": "VT",
+          "box16StateWagesCents": 6000000,
+          "box17StateWithheldCents": 220000
+        }
+      ]
+    },
+    "expected": { "vt.taxableIncomeCents": 4705000, "vt.totalTaxCents": 157600, "vt.refundCents": 62400 }
+  }
+]

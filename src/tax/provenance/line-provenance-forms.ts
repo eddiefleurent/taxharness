@@ -1,0 +1,310 @@
+import { form1040LineLabels } from "../core/index.js";
+import { nonItemizerCharitableDeductionCents, scheduleOneADeductionsCents } from "../obbb-deductions.js";
+import { type Ctx, finish, formTrace, includedW2Entries, priorLine, trace } from "./line-provenance-support.js";
+import type { LineProvenance } from "./line-provenance-types.js";
+
+export function lastStepId(line: LineProvenance): string {
+  const id = line.steps.at(-1)?.id;
+  if (!id) throw new Error(`Missing provenance step for ${line.form} ${line.line}`);
+  return id;
+}
+
+export function singleFactLine(
+  ctx: Ctx,
+  scope: string,
+  form: string,
+  line: string,
+  label: string,
+  ruleId: string,
+  citation: string,
+  statement: string,
+  source: string,
+  amountCents: number,
+  extraFrom: readonly string[] = [],
+): LineProvenance {
+  const t = formTrace(scope, form, line, label);
+  const f = t.fact(`${scope}.${line}`, label, source, amountCents);
+  t.step("val", ruleId, citation, statement, [...extraFrom, f], amountCents);
+  return finish(ctx, t);
+}
+
+export function buildSchedule1AAndLine13b(ctx: Ctx): LineProvenance[] {
+  const { fed } = ctx;
+  if (fed.obbbDeductionsCents === 0) return [];
+  const lines = form1040LineLabels(fed.taxYear);
+  const charitableLine = lines.nonItemizerCharitable;
+  const out: LineProvenance[] = [];
+  const partSteps: string[] = [];
+  const o = fed.obbbDeductions;
+  if (o) {
+    const items: readonly [string, string, number, string][] = [
+      ["Part II", "Qualified tips deduction", o.tipsDeductionCents, "Schedule 1-A Part II; IRC §224"],
+      ["Part III", "Qualified overtime deduction", o.overtimeDeductionCents, "Schedule 1-A Part III; IRC §225"],
+      ["Part IV", "Qualified auto loan interest deduction", o.autoLoanInterestDeductionCents, "Schedule 1-A Part IV; IRC §163(h)(4)"],
+      ["Part V", "Senior deduction (age 65+)", o.seniorDeductionCents, "Schedule 1-A Part V; IRC §151(d)(5)"],
+      [
+        "Charitable",
+        "Non-itemizer charitable deduction",
+        charitableLine ? 0 : o.nonItemizerCharitableDeductionCents,
+        "Schedule 1-A; IRC §170(p)",
+      ],
+    ];
+    for (const [line, label, amt, cite] of items) {
+      if (amt === 0) continue;
+      const built = singleFactLine(
+        ctx,
+        "sched1A",
+        "Schedule 1-A",
+        line,
+        label,
+        `schedule-1a.${line.toLowerCase().replace(/\s+/g, "-")}`,
+        cite,
+        label,
+        "input.obbbDeductions",
+        amt,
+      );
+      out.push(built);
+      const last = built.steps.at(-1);
+      if (last) partSteps.push(last.id);
+    }
+  }
+  const charityCents = charitableLine ? nonItemizerCharitableDeductionCents(fed) : 0;
+  if (charitableLine && charityCents !== 0) {
+    const t12f = trace(charitableLine, "Charitable contributions deduction for non-itemizers");
+    t12f.step(
+      "charity",
+      `1040.${charitableLine}.charity`,
+      `Form 1040 line ${charitableLine}; IRC §170(p)`,
+      "Cash gifts to charity deducted by a filer who takes the standard deduction",
+      [t12f.fact("charity", "Non-itemizer charitable deduction", "input.obbbDeductions", charityCents)],
+      charityCents,
+    );
+    out.push(finish(ctx, t12f));
+  }
+  const scheduleOneACents = charitableLine ? scheduleOneADeductionsCents(fed) : fed.obbbDeductionsCents;
+  if (scheduleOneACents === 0) return out;
+  const line = lines.scheduleOneA;
+  const tLine = trace(line, "Additional deductions (Schedule 1-A)");
+  const fromParts =
+    partSteps.length > 0 ? partSteps : [tLine.fact("obbb", "Schedule 1-A deductions", "input.obbbDeductions", scheduleOneACents)];
+  tLine.step(
+    "obbb",
+    `1040.${line}.schedule1a`,
+    `Form 1040 line ${line}; Schedule 1-A`,
+    "Additional deductions carried from Schedule 1-A",
+    fromParts,
+    scheduleOneACents,
+  );
+  out.push(finish(ctx, tLine));
+  return out;
+}
+
+export function buildForm8995AndLine13(ctx: Ctx): LineProvenance[] {
+  const { input, fed } = ctx;
+  if (fed.qbiDeductionCents === 0 && fed.qbiLossCarryforwardOutCents === 0) return [];
+  const out: LineProvenance[] = [];
+  const form = fed.qbiAboveThreshold ? "Form 8995-A" : "Form 8995";
+  const lineNum = fed.qbiAboveThreshold ? "39" : "15";
+  const qbiSource = input.qbiTrades?.length
+    ? "input.qbiTrades"
+    : input.scheduleCBusinesses?.length
+      ? "input.scheduleCBusinesses"
+      : input.scheduleCNetProfitCents !== 0
+        ? "input.scheduleCNetProfitCents"
+        : "input.scheduleEOrdinaryIncomeCents";
+  const qbiFormLine = singleFactLine(
+    ctx,
+    fed.qbiAboveThreshold ? "f8995a" : "f8995",
+    form,
+    lineNum,
+    "Qualified business income deduction",
+    `${fed.qbiAboveThreshold ? "8995a.39" : "8995.15"}.qbi`,
+    `${form} line ${lineNum}; IRC §199A`,
+    "Qualified business income deduction (up to 20% of qualified business income subject to taxable income and W-2/UBIA limits)",
+    qbiSource,
+    fed.qbiDeductionCents,
+  );
+  out.push(qbiFormLine);
+
+  if (fed.qbiDeductionCents !== 0) {
+    const qbiLine = form1040LineLabels(fed.taxYear).qbi;
+    const t13 = trace(qbiLine, `Qualified business income deduction (${form})`);
+    const qbiStepId = qbiFormLine.steps.at(-1)?.id;
+    t13.step(
+      "qbi",
+      `1040.${qbiLine}.qbi`,
+      `Form 1040 line ${qbiLine}; ${form} line ${lineNum}; IRC §199A`,
+      `Qualified business income deduction carried from ${form}`,
+      qbiStepId ? [qbiStepId] : [t13.fact("qbi", "Qualified business income", qbiSource, fed.qbiDeductionCents)],
+      fed.qbiDeductionCents,
+    );
+    out.push(finish(ctx, t13));
+  }
+  return out;
+}
+
+export function buildForm6251(ctx: Ctx): LineProvenance[] {
+  const { input, fed, final } = ctx;
+  const f6251 = fed.form6251;
+  if (!f6251) return [];
+  const out: LineProvenance[] = [];
+  const line15Ref = priorLine(final, "15");
+  const line16Ref = priorLine(final, "16");
+
+  const t4 = formTrace("f6251", "Form 6251", "4", "Alternative minimum taxable income (AMTI)");
+  const from4 = [line15Ref];
+  if (input.isoBargainElementCents > 0) {
+    from4.push(t4.fact("iso", "ISO bargain element", "input.isoBargainElementCents", input.isoBargainElementCents));
+  }
+  t4.step("amti", "6251.4.amti", "Form 6251 line 4; IRC §55(b)(2)", "Alternative minimum taxable income (AMTI)", from4, f6251.amtiCents);
+  const b4 = finish(ctx, t4);
+  out.push(b4);
+
+  const t5 = formTrace("f6251", "Form 6251", "5", "AMT exemption");
+  const statusFact = t5.fact(
+    "status",
+    "Filing status",
+    "input.filingStatus",
+    undefined,
+    `${input.filingStatus}, tax year ${input.taxYear}`,
+  );
+  t5.step(
+    "exemption",
+    "6251.5.exemption",
+    "Form 6251 line 5; IRC §55(d)",
+    "AMT exemption after phaseout above threshold",
+    [lastStepId(b4), statusFact],
+    f6251.exemptionCents,
+  );
+  const b5 = finish(ctx, t5);
+  out.push(b5);
+
+  const t9 = formTrace("f6251", "Form 6251", "9", "Tentative minimum tax");
+  t9.step(
+    "tmt",
+    "6251.9.tmt",
+    "Form 6251 line 9; IRC §55(b)(1)",
+    "Tentative minimum tax (26%/28% AMT brackets and preferential capital gain rates)",
+    [lastStepId(b4), lastStepId(b5)],
+    f6251.tentativeMinimumTaxCents,
+  );
+  const b9 = finish(ctx, t9);
+  out.push(b9);
+
+  const t11 = formTrace("f6251", "Form 6251", "11", "Alternative minimum tax (AMT)");
+  const amtFrom = [lastStepId(b9), line16Ref];
+  if (fed.amtCents === 0) {
+    amtFrom.push(
+      t11.assume("no-amt", "Tentative minimum tax does not exceed regular tax -> $0", "Regular tax exceeds tentative minimum tax", 0),
+    );
+  }
+  t11.step(
+    "amt",
+    "6251.11.amt",
+    "Form 6251 line 11; Schedule 2 line 2; IRC §55(a)",
+    "Excess of tentative minimum tax over regular tax",
+    amtFrom,
+    fed.amtCents,
+  );
+  out.push(finish(ctx, t11));
+  return out;
+}
+
+export function buildForm8960And8959(ctx: Ctx): LineProvenance[] {
+  const { input, fed, final } = ctx;
+  const out: LineProvenance[] = [];
+  const agiLine = form1040LineLabels(fed.taxYear).agi;
+
+  const tNiit = formTrace("f8960", "Form 8960 / 8959", "NIIT", "Net Investment Income Tax (3.8%)");
+  const sched2Niit = final.get("Schedule 2::12");
+  const niitFrom = sched2Niit
+    ? [sched2Niit]
+    : [
+        priorLine(final, agiLine),
+        tNiit.assume("no-niit", "No Net Investment Income Tax -> $0", "MAGI below NIIT threshold or no net investment income", 0),
+      ];
+  tNiit.step("niit", "8960.niit", "Form 8960; Schedule 2 line 12; IRC §1411", "3.8% Net Investment Income Tax", niitFrom, fed.niitCents);
+  out.push(finish(ctx, tNiit));
+
+  const tMed = formTrace("f8959", "Form 8960 / 8959", "Addl Med", "Additional Medicare Tax (0.9%)");
+  const sched2Med = final.get("Schedule 2::11");
+  const w2Facts = includedW2Entries(input).map(({ w2, index }) =>
+    tMed.fact(
+      `w2.${index + 1}`,
+      `W-2 #${index + 1}`,
+      `input.w2s[${index}]`,
+      w2.box5MedicareWagesCents ?? w2.box1WagesCents,
+      "box 5 Medicare wages",
+    ),
+  );
+  const medFrom = sched2Med
+    ? [sched2Med]
+    : [...w2Facts, tMed.assume("no-addl-med", "No Additional Medicare Tax -> $0", "Medicare wages and SE income below threshold", 0)];
+  tMed.step(
+    "addl-med",
+    "8959.addl-med",
+    "Form 8959; Schedule 2 line 11; IRC §3101(b)(2)",
+    "0.9% Additional Medicare Tax above threshold",
+    medFrom,
+    fed.additionalMedicareTaxCents,
+  );
+  out.push(finish(ctx, tMed));
+  return out;
+}
+
+export function buildForm8962(ctx: Ctx): LineProvenance[] {
+  const { fed } = ctx;
+  const f8962 = fed.form8962;
+  if (!f8962) return [];
+  const out: LineProvenance[] = [];
+  const b24 = singleFactLine(
+    ctx,
+    "f8962",
+    "Form 8962",
+    "24",
+    "Premium tax credit",
+    "8962.24.ptc",
+    "Form 8962 line 24; IRC §36B",
+    "Total annual premium tax credit",
+    "input.form8962",
+    f8962.totalPtcCents,
+  );
+  const b25 = singleFactLine(
+    ctx,
+    "f8962",
+    "Form 8962",
+    "25",
+    "Advance premium tax credit",
+    "8962.25.aptc",
+    "Form 8962 line 25; Form 1095-A; IRC §36B",
+    "Total advance payments of premium tax credit",
+    "input.form8962",
+    f8962.totalAptcCents,
+  );
+  out.push(b24, b25);
+
+  const s24 = lastStepId(b24);
+  const s25 = lastStepId(b25);
+  const t26 = formTrace("f8962", "Form 8962", "26", "Net premium tax credit");
+  t26.step(
+    "net-ptc",
+    "8962.26.net-ptc",
+    "Form 8962 line 26; Schedule 3 line 9; IRC §36B",
+    "Net premium tax credit (excess of PTC over APTC)",
+    [s24, s25],
+    fed.netPremiumTaxCreditCents,
+  );
+  out.push(finish(ctx, t26));
+
+  const t29 = formTrace("f8962", "Form 8962", "29", "Excess advance credit repayment");
+  t29.step(
+    "repayment",
+    "8962.29.repayment",
+    "Form 8962 line 29; Schedule 2 line 1a; IRC §36B(f)(2)",
+    "Excess advance premium tax credit repayment (subject to statutory repayment cap)",
+    [s24, s25],
+    fed.excessAptcRepaymentCents,
+  );
+  out.push(finish(ctx, t29));
+  return out;
+}

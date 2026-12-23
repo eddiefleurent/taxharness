@@ -1,0 +1,186 @@
+.form-preview {
+  min-width: 0;
+  margin-top: 0.75rem;
+}
+
+.form-preview-intro {
+  margin: 0 0 0.75rem;
+  color: var(--muted-foreground);
+}
+
+.form-preview-picker {
+  display: grid;
+  gap: 0.25rem;
+  width: min(100%, 26rem);
+  margin-bottom: 0.75rem;
+  font-weight: 600;
+}
+
+.form-preview-picker select {
+  min-height: 2.75rem;
+  min-width: 0;
+  font: inherit;
+}
+
+.form-preview-sheet {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid currentColor;
+}
+
+.form-preview-sheet > header {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 1rem clamp(0.65rem, 2vw, 1.5rem);
+  border-bottom: 3px double currentColor;
+}
+
+.form-preview-sheet header span {
+  color: var(--muted-foreground);
+  text-transform: uppercase;
+  font-size: 0.7rem;
+  letter-spacing: 0.1em;
+}
+
+.form-preview-sheet h3,
+.form-preview-sheet header strong {
+  margin: 0;
+  font-family: Georgia, serif;
+  font-size: clamp(1.2rem, 4vw, 2rem);
+  line-height: 1.15;
+}
+
+.form-preview-sheet table {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+
+.form-preview-sheet :is(th, td) {
+  padding: 0.35rem clamp(0.3rem, 1.3vw, 0.7rem);
+  border-bottom: 1px solid var(--muted-foreground);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.form-preview-sheet thead th {
+  font-size: 0.75rem;
+}
+
+.form-preview-sheet :is(th, td):first-child {
+  width: 13%;
+}
+
+.form-preview-sheet :is(th, td):last-child:not([colspan]) {
+  width: 29%;
+  text-align: right;
+}
+
+.form-preview-sheet th button {
+  min-height: 44px;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+  cursor: pointer;
+}
+
+.form-preview-sheet th button:focus-visible {
+  outline: 2px solid var(--badge-accent-fg);
+  outline-offset: 2px;
+}
+
+.form-preview-sheet :is([data-relation], .form-preview-trace, tr.is-inspected) {
+  background: var(--badge-accent-bg);
+}
+
+.form-preview-sheet tr.is-inspected {
+  box-shadow: inset 3px 0 0 var(--badge-accent-fg);
+}
+
+.form-preview-value {
+  font-variant-numeric: tabular-nums;
+}
+
+.form-preview-delta,
+.form-preview-relation {
+  display: block;
+  color: var(--badge-accent-fg);
+}
+
+.form-preview-sheet .form-preview-trace td {
+  padding: 0.75rem 0.85rem;
+}
+
+.form-preview-trace :is(h4, p, ul, ol) {
+  margin: 0.35rem 0;
+}
+
+.form-preview-trace :is(ul, ol) {
+  padding-inline-start: 1.2rem;
+}
+
+.form-preview-trace li small {
+  display: block;
+  color: var(--muted-foreground);
+}
+
+.opinion-panel {
+  min-width: 0;
+  box-sizing: border-box;
+  margin-block: 0.75rem;
+  padding: 0.8rem;
+  border: 1px solid currentColor;
+  border-radius: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.opinion-panel summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.opinion-panel label,
+.opinion-panel textarea,
+.opinion-overlay {
+  display: block;
+  margin-block: 0.5rem;
+}
+
+.opinion-panel .opinion-pdf-drop {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.opinion-pdf-drop input[type="file"] {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.opinion-panel textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font-family: monospace;
+}
+
+.opinion-results ol {
+  max-height: 26rem;
+  overflow: auto;
+  padding-inline-start: 1.75rem;
+}
+
+.opinion-results li {
+  padding: 0.5rem 0;
+}

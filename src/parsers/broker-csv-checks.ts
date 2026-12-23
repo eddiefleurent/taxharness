@@ -1,0 +1,270 @@
+import { sumSafeCents } from "../tax/core/money.js";
+import { CapitalAdjustmentCodeSchema, type CapitalLot, CapitalLotSchema, type Form1099Div, type Form1099Int } from "../tax/core/schemas.js";
+import { form8949GainLossCents } from "../tax/index.js";
+import {
+  type BrokerDialect,
+  type CapitalColumns,
+  detectBrokerDialect,
+  isDigitalAssetBox,
+  normalizeHeader,
+  reportingBox,
+} from "./broker-dialects.js";
+import type { IncomeIdentities } from "./income-identity.js";
+import type { ParserBounds, RowBudget } from "./row-limit.js";
+
+export interface CapitalCsvResult {
+  capitalLots: CapitalLot[];
+  form1099Ints?: Form1099Int[];
+  form1099Divs?: Form1099Div[];
+  warnings: string[];
+  dialect?: BrokerDialect;
+}
+
+export interface CapitalRowsOptions {
+  incomeIdentities?: IncomeIdentities;
+  rowLabel?: (rowIndex: number) => string;
+  lotId?: (source: "1099-b" | "crypto", rowIndex: number) => string;
+  kind?: string;
+  source?: CapitalLot["source"];
+  bounds?: Partial<ParserBounds>;
+  rowBudget?: RowBudget;
+}
+
+export interface ActiveSection {
+  headers: string[];
+  normalizedHeaders: string[];
+  cols: CapitalColumns;
+  isGenericWash: boolean;
+  brokerSlug: string;
+  defaultSource: CapitalLot["source"];
+}
+
+export type CapitalLotRowParser = (
+  row: string[],
+  i: number,
+  active: ActiveSection,
+  broker: string,
+  options: CapitalRowsOptions,
+  preserveNegativeBasis: boolean,
+  capitalLots: CapitalLot[],
+  warnings: string[],
+  warnedMissingCoverage: Set<ActiveSection>,
+) => void;
+
+export interface StreamBoxTracker {
+  sawDaBox: boolean;
+  deferredError: unknown;
+}
+
+export function createStreamBoxTracker(): StreamBoxTracker {
+  return { sawDaBox: false, deferredError: undefined };
+}
+
+export function parseTrackedCapitalRow(
+  row: string[],
+  rowIndex: number,
+  section: ActiveSection,
+  tracker: StreamBoxTracker,
+  broker: string,
+  options: CapitalRowsOptions,
+  preserveNegativeBasis: boolean,
+  capitalLots: CapitalLot[],
+  warnings: string[],
+  warnedMissingCoverage: Set<ActiveSection>,
+  parseRow: CapitalLotRowParser,
+): void {
+  const boxIdx = section.cols.box;
+
+  if (boxIdx >= 0 && options.source === undefined && section.defaultSource !== "crypto") {
+    const parsedBox = reportingBox(row[boxIdx] ?? "");
+    if (parsedBox !== undefined && isDigitalAssetBox(parsedBox)) tracker.sawDaBox = true;
+  }
+  if (tracker.deferredError !== undefined) return;
+  try {
+    parseRow(row, rowIndex, section, broker, options, preserveNegativeBasis, capitalLots, warnings, warnedMissingCoverage);
+  } catch (error) {
+    tracker.deferredError = error;
+  }
+}
+
+export function createActiveSection(
+  headers: string[],
+  cols: CapitalColumns,
+  broker: string,
+  defaultSource: CapitalLot["source"],
+): ActiveSection {
+  const normalizedHeaders = headers.map(normalizeHeader);
+  return {
+    headers,
+    normalizedHeaders,
+    cols,
+    isGenericWash: cols.wash >= 0 && normalizedHeaders[cols.wash] === "washsale",
+    brokerSlug: broker.toLowerCase().replace(/\W+/g, "-"),
+    defaultSource,
+  };
+}
+
+const STOCK_DIALECTS = new Set(["fidelity", "schwab", "vanguard", "robinhood", "ibkr", "etrade"]);
+const MAX_LOT_TEXT_LENGTH = 500;
+const ADJUSTMENT_CODE_RE = /^[A-Z](?:[ ,]*[A-Z])*$/;
+
+export function parseAdjustmentCodeFast(raw: string): string {
+  const upper = raw.trim().toUpperCase();
+  if (!ADJUSTMENT_CODE_RE.test(upper)) return CapitalAdjustmentCodeSchema.parse(raw);
+  if (upper.length === 1) return upper;
+  return [...new Set(upper.replace(/[ ,]/g, ""))].sort().join("");
+}
+
+function isValidNonEmpty(value: string): boolean {
+  return value.length >= 1 && value.length <= MAX_LOT_TEXT_LENGTH;
+}
+
+function isValidOptText(value: string | undefined): boolean {
+  if (value === undefined) return true;
+  if (value.length > MAX_LOT_TEXT_LENGTH) return false;
+  const trimmed = value.trim();
+  return trimmed.length >= 1 && trimmed === value;
+}
+
+export function validateCapitalLotFast(lot: CapitalLot): CapitalLot {
+  if (
+    isValidNonEmpty(lot.id) &&
+    isValidNonEmpty(lot.broker) &&
+    isValidNonEmpty(lot.description) &&
+    isValidOptText(lot.symbol) &&
+    isValidOptText(lot.cusip) &&
+    isValidOptText(lot.accountId) &&
+    isValidOptText(lot.accountType) &&
+    (lot.quantity === undefined || (Number.isFinite(lot.quantity) && lot.quantity > 0)) &&
+    Number.isSafeInteger(lot.proceedsCents) &&
+    Number.isSafeInteger(lot.costBasisCents) &&
+    Number.isSafeInteger(lot.washSaleDisallowedCents) &&
+    lot.washSaleDisallowedCents >= 0 &&
+    (lot.adjustmentCents === undefined || Number.isSafeInteger(lot.adjustmentCents)) &&
+    (lot.adjustmentCode === undefined || ADJUSTMENT_CODE_RE.test(lot.adjustmentCode))
+  ) {
+    return lot;
+  }
+  return CapitalLotSchema.parse(lot);
+}
+
+export function inferDefaultSource(
+  cols: CapitalColumns,
+  headers: string[],
+  dataRows: readonly (readonly string[])[],
+  broker: string,
+  filename: string,
+  explicitSource: CapitalLot["source"] | undefined,
+  startIndex = 0,
+): CapitalLot["source"] {
+  if (explicitSource) return explicitSource;
+  let hasDaBox = false;
+  let has1099BBox = false;
+  if (cols.box >= 0) {
+    for (let i = startIndex; i < dataRows.length; i++) {
+      const b = reportingBox(dataRows[i]?.[cols.box] ?? "");
+      if (b === undefined) continue;
+      if (isDigitalAssetBox(b)) hasDaBox = true;
+      else has1099BBox = true;
+      if (hasDaBox && has1099BBox) break;
+    }
+  }
+  const brokerageColumns = !cols.has1099DaHeaders && !hasDaBox && (cols.box >= 0 || cols.covered >= 0 || cols.noncovered >= 0);
+  const nameHint = /\b(coinbase|kraken|cointracker|koinly|crypto|gemini|btc|eth|1099[\s-]?da)\b/i.test(
+    `${filename} ${broker}`.replace(/_/g, " "),
+  );
+  const stockLayout = STOCK_DIALECTS.has(detectBrokerDialect(headers, broker, filename));
+  const hint = nameHint || (cols.crypto && !stockLayout);
+  return cols.has1099DaHeaders || hasDaBox || (!brokerageColumns && !has1099BBox && hint) ? "crypto" : "1099-b";
+}
+
+const gainDifference = (proceeds: number, basis: number, adjustments: readonly number[], gain: number): number =>
+  Math.min(...adjustments.map((adjustment) => Math.abs(gain - form8949GainLossCents(proceeds, basis, adjustment))));
+
+export function acceptedAdjustments(
+  adjustmentCents: number | null,
+  wash: number,
+  hasAdjustmentColumn: boolean,
+  adjustmentCode?: string,
+): number[] {
+  if (adjustmentCents !== null) {
+    if (wash > 0 && !adjustmentCode?.includes("W")) {
+      return [sumSafeCents([adjustmentCents, wash]), adjustmentCents];
+    }
+    return [adjustmentCents];
+  }
+  return hasAdjustmentColumn || wash === 0 ? [wash] : [wash, 0];
+}
+
+export function brokerIncludedWashInAdjustment(
+  proceeds: number,
+  basis: number | null,
+  adjustmentCents: number | null,
+  wash: number,
+  gain: number | null,
+  adjustmentCode: string | undefined,
+  crypto: boolean,
+): boolean {
+  if (basis === null || gain === null || adjustmentCents === null || adjustmentCents === 0 || wash <= 0) return false;
+  if (adjustmentCode?.includes("W")) return false;
+  const rawDiff = Math.abs(gain - form8949GainLossCents(proceeds, basis, adjustmentCents));
+  const combinedDiff = Math.abs(gain - form8949GainLossCents(proceeds, basis, sumSafeCents([adjustmentCents, wash])));
+  return rawDiff < combinedDiff && rawDiff <= (crypto ? 1 : 0);
+}
+
+export function resolveProceedsWithFee(
+  proceeds: number,
+  basis: number | null,
+  feeAbs: number,
+  proceedsIsNet: boolean,
+  gain: number | null,
+  adjustments: readonly number[],
+  strictGainCheck: boolean,
+): number {
+  const comparable = basis !== null && gain !== null;
+  const diff = (p: number) => (comparable ? gainDifference(p, basis, adjustments, gain) : 0);
+  const mismatch = () => new Error("Gain differs from proceeds minus cost plus adjustment");
+  const verify = (p: number) => {
+    if (strictGainCheck && diff(p) !== 0) throw mismatch();
+    return p;
+  };
+  if (feeAbs <= 0 || proceedsIsNet) return verify(proceeds);
+  const netProceeds = sumSafeCents([proceeds, -feeAbs]);
+  if (!comparable) return netProceeds;
+  const rawDiff = diff(proceeds);
+  const netDiff = diff(netProceeds);
+  if (rawDiff === 0) return proceeds;
+  if (netDiff === 0) return netProceeds;
+  if (strictGainCheck) throw mismatch();
+  if (rawDiff <= 1 && netDiff > rawDiff) return proceeds;
+  if (netDiff <= 1 && rawDiff > netDiff) return netProceeds;
+  return netProceeds;
+}
+
+export function cryptoGainWarning(
+  rowLabel: string,
+  proceeds: number,
+  basis: number | null,
+  adjustments: readonly number[],
+  gain: number | null,
+): string | null {
+  if (basis === null || gain === null || gainDifference(proceeds, basis, adjustments, gain) <= 1) return null;
+  return `${rowLabel}: the gain column differs from proceeds minus cost basis. Verify the amounts before filing.`;
+}
+
+export function cryptoProceedsWarning(rowLabel: string): string {
+  return `${rowLabel}: blank proceeds. Uses $0 until you supply the sale proceeds. Verify before filing.`;
+}
+
+export function negativeBasisMessage(rowLabel: string, preserved = false): string {
+  return preserved
+    ? `${rowLabel}: negative cost basis was preserved. Verify short-sale cost basis before filing.`
+    : `${rowLabel}: negative cost basis was set to $0. Verify the cost basis before filing.`;
+}
+
+export function missingCoverageWarning(rowLabel: string): string {
+  return (
+    `${rowLabel}: no coverage column found, so lots default to covered (basis reported to the IRS). ` +
+    "Verify covered versus noncovered status before filing."
+  );
+}

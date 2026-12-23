@@ -1,0 +1,55 @@
+title = "TaxHarness gitleaks config"
+
+[extend]
+useDefault = true
+
+# Intentional fixtures only: short fake keys used by tests. Realistic-length
+# keys still match the default rules (length thresholds / entropy),
+# including under all tracked paths. NOTE: in a plain allowlist, `paths` and
+# `regexes` are ORed -- putting any tracked file in `paths` skips the whole
+# file. This history-safe config has no path allowlists at all; exact synthetic
+# placeholders and public oracle hashes are covered by the AND-scoped
+# [[allowlists]] block below instead. The working-tree-only path allowlists
+# live in `.gitleaks.worktree.toml`, which extends this file. (Gitleaks 8.30
+# forbids mixing the legacy [allowlist] table with [[allowlists]], so this
+# global block is [[allowlists]] without a condition.)
+[[allowlists]]
+description = "TaxHarness intentional fake test keys"
+regexes = [
+  '''sk-or-v1-replace-me\b''',
+  '''test-secret-[0-9a-f]{20,}\b''',
+  '''w2OwnershipUncertain''',
+]
+
+# AND-scoped, regex-only: a finding is allowlisted ONLY when the matched
+# secret itself is one of these exact anchored synthetic placeholders or
+# public oracle file digests. Any other secret -- e.g. a realistic-length
+# sk_live_ key planted in any tracked file or committed then deleted in
+# history -- still fails.
+# No path allowlist belongs in this config: verified against gitleaks 8.30.1,
+# a path entry makes the directory walker skip the whole file during working
+# tree scans and skips the path during git history scans too. Local working
+# tree exclusions live in `.gitleaks.worktree.toml` instead.
+[[allowlists]]
+description = "Exact synthetic placeholder strings and public oracle hashes (allowlisted repo-wide in their exact anchored form)"
+condition = "AND"
+regexes = [
+  '''^0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef$''',
+  '''^replace-me-min-32-characters$''',
+  '''^sk-or-v1-0123456789abcdef0123456789abcdef$''',
+  '''^tpbt1_[A-Za-z0-9_-]+$''',
+  '''^d48d2a1faf38a3bfc9716ba11c3a13a86058ca9ae95d0410e1e9a1d2ea6a62e9$''',
+  '''^891bbed3719bc7f9cc1c14cb035b53a73a349094e68bb03c12e50bd7abe4cbba$''',
+  '''^dd288863e7f2dfd3459e9980c23d78b0ed07b0026b3a819de2df489668fe4d91$''',
+  '''^f0f7e76dcbb886e7e8e7434557d0810b7c1f3d681332bfa54168307f1f931fd7$''',
+  '''^3e75b4f76fc00b23f455ca090236189f5d2a35a18e12ca7c9f613ec94b4faef7$''',
+  '''^1705867d48b51406621cf7286cfeff3b7d362b46c97e4be9809a5dc357162b8e$''',
+  '''^6d5e60bdd39817e9275f45a26ac3674ea0274a2951bb73b79e04912f938cd563$''',
+  '''^c45457801ad07e401d262c9c50cff0b2e57682d31f15ca11fba7a30b6e695a2e$''',
+]
+
+[[rules]]
+id = "taxharness-openrouter-key"
+description = "OpenRouter API key"
+regex = '''\bsk-or-v1-[A-Za-z0-9]{32,}\b'''
+entropy = 3.5

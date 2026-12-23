@@ -1,0 +1,132 @@
+.deductions-editor {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  padding: 0.75rem 1rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.deductions-compare {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.deductions-compare-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 0.5rem;
+}
+
+.deductions-tile {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--card-raised);
+}
+
+.deductions-tile.is-used {
+  border-color: var(--control-active-border);
+}
+
+.deductions-tile-label {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  color: var(--muted-foreground);
+  font-size: var(--fs-xs);
+}
+
+.deductions-tile-amount {
+  font-family: var(--font-mono);
+  font-size: var(--fs-md);
+  font-variant-numeric: tabular-nums;
+}
+
+.deductions-group {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--card-raised);
+}
+
+.deductions-group legend {
+  padding: 0 0.25rem;
+  font-weight: 600;
+}
+
+.deductions-subgroup {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.deductions-subgroup h4 {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
+.deductions-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: 0.75rem;
+  align-items: end;
+  min-width: 0;
+}
+
+.deductions-lines {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+
+.deductions-lines > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.deductions-lines dd {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.deductions-lines > div:last-child {
+  padding-top: 0.25rem;
+  border-top: 1px solid var(--border-subtle);
+  font-weight: 600;
+}
+
+.deductions-issues {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+@media (max-width: 640px) {
+  .deductions-editor {
+    padding: 0.75rem;
+  }
+
+  .deductions-group {
+    padding: 0.5rem 0.625rem 0.625rem;
+  }
+
+  .deductions-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

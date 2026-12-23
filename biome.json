@@ -1,0 +1,52 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": {
+    "ignoreUnknown": false,
+    "includes": [
+      "src/**",
+      "scripts/**",
+      "tests/**",
+      "!**/*.md",
+      "vite.config.ts",
+      "vitest-projects.ts",
+      "vitest.config.ts",
+      "package.json",
+      "tsconfig.json",
+      "biome.json"
+    ]
+  },
+  "formatter": { "enabled": true, "indentStyle": "space", "indentWidth": 2, "lineWidth": 140, "expand": "never" },
+  "javascript": { "formatter": { "quoteStyle": "double" } },
+  "linter": {
+    "enabled": true,
+    "domains": { "react": "recommended" },
+    "rules": { "preset": "recommended", "style": { "noNonNullAssertion": "off" }, "suspicious": { "noEmptyBlockStatements": "error" } }
+  },
+  "assist": { "enabled": true, "actions": { "source": { "organizeImports": "on" } } },
+  "overrides": [
+    {
+      "includes": ["**/*.css"],
+      "linter": { "rules": { "complexity": { "noImportantStyles": "off" }, "style": { "noDescendingSpecificity": "off" } } }
+    },
+    {
+      "includes": ["src/export/txf/txf-export.ts", "src/parsers/zip.ts"],
+      "linter": { "rules": { "suspicious": { "noControlCharactersInRegex": "off" } } }
+    },
+    { "includes": ["tests/**"], "linter": { "rules": { "correctness": { "noComponentHookFactories": "off" } } } },
+    { "includes": ["tests/infra/lint-comments.test.ts"], "linter": { "rules": { "suspicious": { "noTemplateCurlyInString": "off" } } } },
+    {
+      "includes": ["tests/isolated/ui-a11y-errors-and-live-announcer.test.ts"],
+      "linter": { "rules": { "correctness": { "noChildrenProp": "off" } } }
+    },
+    {
+      "includes": ["src/ui/review/ReturnBar.tsx", "src/ui/review/TransferSheetTable.tsx"],
+      "linter": { "rules": { "a11y": { "useSemanticElements": "off" } } }
+    },
+    {
+      "includes": ["src/ui/review/CrossCheckPanel.tsx", "src/ui/components/Dialog.tsx"],
+      "linter": { "rules": { "a11y": { "noStaticElementInteractions": "off" } } }
+    },
+    { "includes": ["src/ui/components/primitives.tsx"], "linter": { "rules": { "a11y": { "noNoninteractiveTabindex": "off" } } } }
+  ]
+}

@@ -1,0 +1,35 @@
+[
+  {
+    "id": "qdcg-stacking-2024",
+    "sourceCitation": "IRS Instructions for Form 1040 (2024), Qualified Dividends and Capital Gain Tax Worksheet, page 36; https://www.irs.gov/pub/irs-prior/i1040gi--2024.pdf",
+    "taxYear": 2024,
+    "frozenAt": "2026-12-08",
+    "input": {
+      "taxYear": 2024,
+      "filingStatus": "single",
+      "state": "none",
+      "roundingMode": "wholeDollar",
+      "w2s": [{ "id": "w1", "owner": "primary", "employer": "Acme Corp", "box1WagesCents": 5002500, "box2FedWithheldCents": 0 }],
+      "form1099Divs": [{ "id": "d1", "payer": "Brokerage", "box1aOrdinaryDividendsCents": 400000, "box1bQualifiedDividendsCents": 400000 }],
+      "capitalLots": [
+        {
+          "id": "lot1",
+          "source": "1099-b",
+          "broker": "Brokerage",
+          "description": "Index ETF",
+          "term": "long",
+          "proceedsCents": 2500000,
+          "costBasisCents": 1500000
+        }
+      ]
+    },
+    "expected": {
+      "federal.agiCents": 6402500,
+      "federal.deductionCents": 1460000,
+      "federal.taxableIncomeCents": 4942500,
+      "federal.ordinaryTaxCents": 401900,
+      "federal.preferentialTaxCents": 36000,
+      "federal.incomeTaxCents": 437900
+    }
+  }
+]

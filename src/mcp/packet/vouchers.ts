@@ -1,0 +1,120 @@
+import { join } from "node:path";
+import {
+  buildPaymentVouchersPacket,
+  type PaymentVoucherFiler,
+  type PaymentVoucherFormKey,
+  type PaymentVoucherTemplates,
+} from "../../export/index.js";
+import type { TaxReturnInput } from "../../tax/core/schemas.js";
+import type { TaxCalculationResult } from "../../tax/engine.js";
+import { loadLocalTemplate, readLocalPdfTemplate } from "../../workspace/local-templates.js";
+import type { FilerIdentity } from "../filer/input.js";
+import { writePdfExclusive } from "../io/local-fs.js";
+import type { StatePacketFile } from "./states.js";
+
+interface VoucherPacketOptions {
+  includeVouchers: boolean;
+  includeExtension4868: boolean;
+  amountPayingCents?: number;
+}
+
+type VoucherOptionsParse = { ok: true; options: VoucherPacketOptions } | { ok: false; error: string };
+
+interface VoucherPacketSummary {
+  balanceDueCents: number;
+  estimatedTaxThresholdMet: boolean;
+  totalEstimatedTaxCents: number;
+}
+
+const VOUCHER_FILES: ReadonlyArray<{ key: PaymentVoucherFormKey; kind: string; filename: string; template: string }> = [
+  { key: "f1040v", kind: "form_1040v_voucher", filename: "04-form-1040v-payment-voucher.pdf", template: "f1040v.pdf" },
+  { key: "f4868", kind: "form_4868_extension", filename: "05-form-4868-extension.pdf", template: "f4868.pdf" },
+  { key: "f1040es", kind: "form_1040es_quarterly", filename: "06-form-1040es-quarterly.pdf", template: "f1040es.pdf" },
+];
+
+export function parseVoucherOptions(rawArgs: Record<string, unknown>): VoucherOptionsParse {
+  for (const name of ["includeVouchers", "includeExtension4868"] as const) {
+    if (rawArgs[name] !== undefined && typeof rawArgs[name] !== "boolean") {
+      return { ok: false, error: `Invalid ${name}: must be a boolean.` };
+    }
+  }
+  const amount = rawArgs.amountPayingCents;
+  if (amount !== undefined && (typeof amount !== "number" || !Number.isSafeInteger(amount) || amount < 0)) {
+    return { ok: false, error: "Invalid amountPayingCents: must be a non-negative integer number of cents." };
+  }
+  return {
+    ok: true,
+    options: {
+      includeVouchers: rawArgs.includeVouchers !== false,
+      includeExtension4868: rawArgs.includeExtension4868 === true,
+      ...(typeof amount === "number" ? { amountPayingCents: amount } : {}),
+    },
+  };
+}
+
+function toPaymentVoucherFiler(filer: FilerIdentity | undefined): PaymentVoucherFiler | undefined {
+  if (!filer) return undefined;
+  return {
+    firstName: filer.primary.first,
+    lastName: filer.primary.last,
+    ssn: filer.primary.ssn,
+    ...(filer.spouse ? { spouseFirstName: filer.spouse.first, spouseLastName: filer.spouse.last, spouseSsn: filer.spouse.ssn } : {}),
+    address: filer.streetAddress,
+    ...(filer.apt ? { apartment: filer.apt } : {}),
+    city: filer.city,
+    state: filer.state,
+    zipCode: filer.zip,
+  };
+}
+
+export async function writeVoucherPackets(args: {
+  input: TaxReturnInput;
+  result: TaxCalculationResult;
+  templatesRoot: string | null;
+  repoRoot?: string;
+  filer: FilerIdentity | undefined;
+  flatten: boolean;
+  outputDir: string;
+  writtenPaths: string[];
+  files: StatePacketFile[];
+  options: VoucherPacketOptions;
+}): Promise<{ summary: VoucherPacketSummary; voucherWarnings: string[] }> {
+  const { input, result, templatesRoot, filer, flatten, outputDir, writtenPaths, files, options } = args;
+  const templates: PaymentVoucherTemplates = {};
+  if (templatesRoot !== null) {
+    for (const voucher of VOUCHER_FILES) {
+      const bytes = args.repoRoot
+        ? await loadLocalTemplate(args.repoRoot, input.taxYear, voucher.key)
+        : await readLocalPdfTemplate(join(templatesRoot, voucher.template));
+      if (bytes) templates[voucher.key] = bytes;
+    }
+  }
+  const packet = await buildPaymentVouchersPacket(input, result, templates, {
+    filer: toPaymentVoucherFiler(filer),
+    flatten,
+    strict: true,
+    includeForm1040V: options.includeVouchers,
+    includeForm4868: options.includeExtension4868,
+    includeForm1040ES: options.includeVouchers,
+    ...(options.amountPayingCents !== undefined ? { amountPayingCents: options.amountPayingCents } : {}),
+  });
+  if (templatesRoot !== null) {
+    const missing = packet.warnings.find((warning) => /template not provided; skipped\.$/.test(warning));
+    if (missing) throw new Error("Export blocked: required IRS PDF template is missing locally. Run make fetch-forms.");
+  }
+  for (const voucher of VOUCHER_FILES) {
+    const bytes = packet.forms[voucher.key];
+    if (!bytes) continue;
+    const path = join(outputDir, voucher.filename);
+    writePdfExclusive(path, bytes, writtenPaths);
+    files.push({ kind: voucher.kind, path, bytes: bytes.byteLength, isOfficialForm: true });
+  }
+  return {
+    summary: {
+      balanceDueCents: packet.balanceDueCents,
+      estimatedTaxThresholdMet: packet.quarterlyEstimatedTax.thresholdMet,
+      totalEstimatedTaxCents: packet.totalEstimatedTaxCents,
+    },
+    voucherWarnings: packet.warnings,
+  };
+}

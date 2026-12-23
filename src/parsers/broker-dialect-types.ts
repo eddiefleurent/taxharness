@@ -1,0 +1,33 @@
+export type BrokerDialect =
+  "fidelity" | "schwab" | "vanguard" | "robinhood" | "robinhood_crypto" | "ibkr" | "etrade" | "coinbase" | "kraken" | "generic";
+
+export type ReportingBoxLetter = "A" | "B" | "C" | "D" | "E" | "F" | "G" | "H" | "I" | "J" | "K" | "L";
+
+export interface CapitalColumns {
+  description: number;
+  symbol: number;
+  assetName: number;
+  cusip: number;
+  accountId: number;
+  accountType: number;
+  quantity: number;
+  acquired: number;
+  sold: number;
+  proceeds: number;
+  proceedsIsNet: boolean;
+  basis: number;
+  fee: number;
+  wash: number;
+  term: number;
+  transactionType: number;
+  covered: number;
+  box: number;
+  noncovered: number;
+  codes: number;
+  adjustment: number;
+  gain: number;
+  splitGains: boolean;
+  ibkrRowType: number;
+  has1099DaHeaders: boolean;
+  crypto: boolean;
+}

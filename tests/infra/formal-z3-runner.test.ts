@@ -1,0 +1,162 @@
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+
+const ROOT = process.cwd();
+const FORMAL_DIR = join(ROOT, "formal");
+const CHECK_TAX = join(FORMAL_DIR, "z3", "check-tax.py");
+const Z3_DIR = join(FORMAL_DIR, "z3");
+const VENV_PYTHON = join(FORMAL_DIR, ".venv/bin/python");
+
+function candidates(): string[] {
+  return [process.env.TAXHARNESS_PYTHON, VENV_PYTHON, "python3"].filter((candidate): candidate is string => Boolean(candidate));
+}
+
+function findZ3Python(): string | null {
+  for (const candidate of candidates()) {
+    if (!existsSync(candidate) && candidate.includes("/")) continue;
+    if (spawnSync(candidate, ["-c", "import z3"], { encoding: "utf8" }).status === 0) return candidate;
+  }
+  return null;
+}
+
+const z3Python = findZ3Python();
+
+function runPythonSnippet(code: string, extraEnv: Record<string, string> = {}): { status: number; stdout: string; stderr: string } {
+  if (!z3Python) throw new Error("no python interpreter with z3 available");
+  const env: Record<string, string | undefined> = { ...process.env, PYTHONDONTWRITEBYTECODE: "1", ...extraEnv };
+  const run = spawnSync(z3Python, ["-c", code], { cwd: ROOT, encoding: "utf8", timeout: 60_000, env });
+  return { status: run.status ?? -1, stdout: run.stdout, stderr: run.stderr };
+}
+
+describe("Z3 formal runner speedup and soundness", () => {
+  it.skipIf(!z3Python)("formats retry durations in seconds without dividing by 1000 and sets max_tasks_per_child=1", () => {
+    const code = `
+import importlib.util, json, sys
+spec = importlib.util.spec_from_file_location("check_tax", ${JSON.stringify(CHECK_TAX)})
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+out = {
+    "start": mod.format_retry_start("qdcg_cents", 90.0, "solver timeout or unknown: timeout", 600000),
+    "summary_pass": mod.format_retry_summary("qdcg_cents", 90.0, "pass", 12.5),
+    "summary_fail": mod.format_retry_summary("qdcg_cents", 180.0, "fail", 600.0),
+    "pool_kwargs": mod._executor_kwargs(8),
+    "py_minor": sys.version_info[:2],
+}
+print(json.dumps(out))
+`;
+    const run = runPythonSnippet(code);
+    expect(run.status, run.stderr).toBe(0);
+    const parsed = JSON.parse(run.stdout) as {
+      start: string;
+      summary_pass: string;
+      summary_fail: string;
+      pool_kwargs: Record<string, unknown>;
+      py_minor: [number, number];
+    };
+    expect(parsed.start).toContain("after 90.00s");
+    expect(parsed.start).not.toContain("0.09s");
+    expect(parsed.summary_pass).toContain("after 90.00s");
+    expect(parsed.summary_pass).toContain("proved after 12.50s");
+    expect(parsed.summary_fail).toContain("after 180.00s");
+    expect(parsed.summary_fail).toContain("still fail after 600.00s");
+    expect(parsed.pool_kwargs.max_workers).toBe(8);
+    if (parsed.py_minor[0] > 3 || (parsed.py_minor[0] === 3 && parsed.py_minor[1] >= 11)) {
+      expect(parsed.pool_kwargs.max_tasks_per_child).toBe(1);
+    }
+  });
+
+  it.skipIf(!z3Python)("verifies every sat model and translates raced worker models back to main_ctx queries", () => {
+    const code = `
+import json, sys, threading, time
+sys.path.insert(0, ${JSON.stringify(Z3_DIR)})
+from z3 import Int, Solver, main_ctx, sat, unsat
+import common
+from common import CheckError, _verify_sat_model, solve
+
+x = Int("runnerX")
+res, slv = solve([x > 10, x < 20])
+assert res == sat
+m = slv.model()
+eval_val = m.eval(x, model_completion=True)
+decl_val = m[x.decl()]
+assert eval_val.ctx == main_ctx()
+assert decl_val is not None and decl_val.ctx == main_ctx()
+val = eval_val.as_long()
+assert 10 < val < 20
+assert decl_val.as_long() == val
+
+res_u, _ = solve([x > 10, x < 5])
+assert res_u == unsat
+
+bad_solver = Solver()
+bad_solver.add(x == 5)
+assert bad_solver.check() == sat
+rejected = False
+try:
+    _verify_sat_model(bad_solver.model(), [x == 6])
+except CheckError as exc:
+    rejected = "unsound sat model" in str(exc)
+
+orig_thread = common.threading.Thread
+class DelayedThread(orig_thread):
+    _seq = 0
+    def start(self):
+        DelayedThread._seq += 1
+        idx = DelayedThread._seq
+        orig_run = self.run
+        def wrapped():
+            if idx > 1:
+                time.sleep(0.05)
+            orig_run()
+        self.run = wrapped
+        return super().start()
+
+common.threading.Thread = DelayedThread
+try:
+    t0 = time.perf_counter()
+    res_late, _ = solve([x > 10, x < 20], timeout_ms=5000)
+    late_elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    assert res_late == sat
+finally:
+    common.threading.Thread = orig_thread
+
+print(json.dumps({"val": val, "rejected": rejected, "late_elapsed_ms": late_elapsed_ms}))
+`;
+    const run = runPythonSnippet(code, { TAXHARNESS_Z3_FAST_PATH_MS: "0" });
+    expect(run.status, run.stderr).toBe(0);
+    const parsed = JSON.parse(run.stdout) as { val: number; rejected: boolean; late_elapsed_ms: number };
+    expect(parsed.val).toBeGreaterThan(10);
+    expect(parsed.val).toBeLessThan(20);
+    expect(parsed.rejected).toBe(true);
+    expect(parsed.late_elapsed_ms).toBeLessThan(2000);
+  });
+
+  it.skipIf(!z3Python)(
+    "converges on default and explicit-tactic proofs with zero retries",
+    () => {
+      const run = spawnSync(
+        z3Python!,
+        [CHECK_TAX, "--only", "obbb,qdcg_cents,form_8863,qbi_sstb_loss,qbi_multi,deduction_credit_worksheets"],
+        {
+          cwd: ROOT,
+          encoding: "utf8",
+          timeout: 90_000,
+          env: {
+            ...process.env,
+            PYTHONDONTWRITEBYTECODE: "1",
+            TAXHARNESS_Z3_RETRY_TIMEOUT_MS: "0",
+            TAXHARNESS_Z3_TIMEOUT_MS: "30000",
+            TAXHARNESS_Z3_WORKERS: "2",
+          },
+        },
+      );
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.stdout).toContain("retry timeout 0 ms");
+      expect(run.stdout).not.toMatch(/^[ \t]*retry:/m);
+      expect(run.stdout).toContain("RESULT ok");
+    },
+    120_000,
+  );
+});

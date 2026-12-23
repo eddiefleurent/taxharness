@@ -1,0 +1,182 @@
+import { sumSafeCents } from "../../tax/core/money.js";
+import { taxParamsFor } from "../../tax/core/params.js";
+import type { CapitalLot, RoundingMode, TaxReturnInput } from "../../tax/core/schemas.js";
+import type { TaxCalculationResult } from "../../tax/engine.js";
+import {
+  type ColumnCents,
+  exactLotColumns,
+  form8949Box,
+  form8949Lots,
+  type HomeSaleExclusionResult,
+  lotsInBoxes,
+  type ReportingBox,
+  roundColumnTotals,
+  sumColumns,
+} from "../../tax/index.js";
+import type { Federal1040Result } from "../../tax/results.js";
+import { lineRound } from "../field-format.js";
+
+export {
+  type AllocatedForm8949Lot,
+  allocateForm8949Lots,
+  type ColumnCents,
+  exactLotColumns,
+  roundColumnTotals,
+  sumColumns,
+} from "../../tax/index.js";
+export { form8949Box };
+
+export interface ScheduleDPrintLine {
+  totals: ColumnCents;
+  count: number;
+}
+
+interface ScheduleDPrint {
+  line1b: ScheduleDPrintLine;
+  line2: ScheduleDPrintLine;
+  line3: ScheduleDPrintLine;
+  line8b: ScheduleDPrintLine;
+  line9: ScheduleDPrintLine;
+  line10: ScheduleDPrintLine;
+  line4Cents: number;
+  line5Cents: number;
+  line6Cents: number;
+  line7Cents: number;
+  line11Cents: number;
+  line12Cents: number;
+  line13Cents: number;
+  line14Cents: number;
+  line15Cents: number;
+  line16Cents: number;
+  allowableCents: number;
+}
+
+function lineFor(
+  lots: readonly CapitalLot[],
+  boxes: readonly ReportingBox[],
+  mode: RoundingMode,
+  supporting: readonly ColumnCents[] = [],
+): ScheduleDPrintLine {
+  const matched = lotsInBoxes(lots, boxes);
+  const rows = [...matched.map(exactLotColumns), ...supporting];
+  return { totals: roundColumnTotals(sumColumns(rows), mode), count: rows.length };
+}
+
+function homeSaleRow(homeSale: HomeSaleExclusionResult | undefined, taxableCents: number): ColumnCents[] {
+  if (!homeSale || taxableCents <= 0) return [];
+  return [
+    {
+      proceedsCents: homeSale.amountRealizedCents,
+      basisCents: homeSale.adjustedBasisCents,
+      adjustmentCents: sumSafeCents([taxableCents, -homeSale.realizedGainOrLossCents]),
+      gainLossCents: taxableCents,
+    },
+  ];
+}
+
+function includedCapitalInput(input: TaxReturnInput): TaxReturnInput {
+  const includesSpouse = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true).includesSpouseWages;
+  return includesSpouse ? input : { ...input, capitalLots: input.capitalLots.filter((lot) => lot.owner !== "spouse") };
+}
+
+export function printedScheduleD(input: TaxReturnInput, federal: Federal1040Result): ScheduleDPrint {
+  const mode = federal.roundingMode;
+  const sd = federal.scheduleD;
+  const homeSale = federal.individualBreaks?.homeSale;
+  const lots = form8949Lots(includedCapitalInput(input), mode);
+  const line1b = lineFor(lots, ["A", "G"], mode);
+  const line2 = lineFor(lots, ["B", "H"], mode);
+  const line3 = lineFor(lots, ["C", "I"], mode, homeSaleRow(homeSale, sd.homeSaleShortTermGainCents ?? 0));
+  const line8b = lineFor(lots, ["D", "J"], mode);
+  const line9 = lineFor(lots, ["E", "K"], mode);
+  const line10 = lineFor(lots, ["F", "L"], mode, homeSaleRow(homeSale, sd.homeSaleTaxableGainCents ?? 0));
+  const shortTermGainCents = sumSafeCents([line1b, line2, line3].map((row) => row.totals.gainLossCents));
+  const longTermGainCents = sumSafeCents([line8b, line9, line10].map((row) => row.totals.gainLossCents));
+  const line4Cents = sumSafeCents([
+    sd.form6252ShortTermGainCents ?? 0,
+    sd.form8824ShortTermGainCents ?? 0,
+    sd.form6781ShortTermGainLossCents ?? 0,
+    sd.section1244ShortTermLossCents ?? 0,
+    sd.involuntaryConversionShortTermGainCents ?? 0,
+    sd.capitalLossSpecialShortTermLossCents ?? 0,
+    sd.form4684ShortTermGainCents ?? 0,
+    sd.qofInclusionShortTermGainCents ?? 0,
+    sd.giftAnnuityShortTermGainCents ?? 0,
+  ]);
+  const line5Cents = sd.k1ShortTermGainLossCents;
+  const line6Cents = lineRound(input.priorShortTermLossCarryforwardCents, mode);
+  const line7Cents = sumSafeCents([shortTermGainCents, line4Cents, line5Cents, -line6Cents]);
+  const line11Cents = sumSafeCents([
+    sd.form4797Section1231GainLossCents,
+    sd.form6252LongTermGainCents ?? 0,
+    sd.form8824LongTermGainCents ?? 0,
+    sd.form6781LongTermGainLossCents ?? 0,
+    sd.section1244LongTermLossCents ?? 0,
+    sd.involuntaryConversionLongTermGainCents ?? 0,
+    sd.capitalLossSpecialLongTermLossCents ?? 0,
+    sd.form4684LongTermGainCents ?? 0,
+    sd.qofInclusionLongTermGainCents ?? 0,
+    sd.giftAnnuityLongTermGainCents ?? 0,
+  ]);
+  const line12Cents = sd.k1LongTermGainLossCents;
+  const line13Cents = sd.capitalGainDistributionsCents;
+  const line14Cents = lineRound(input.priorLongTermLossCarryforwardCents, mode);
+  const line15Cents = sumSafeCents([longTermGainCents, line11Cents, line12Cents, line13Cents, -line14Cents]);
+  const line16Cents = sumSafeCents([line7Cents, line15Cents]);
+  const allowableCents = sd.allowableCapitalGainLossCents;
+  return {
+    line1b,
+    line2,
+    line3,
+    line8b,
+    line9,
+    line10,
+    line4Cents,
+    line5Cents,
+    line6Cents,
+    line7Cents,
+    line11Cents,
+    line12Cents,
+    line13Cents,
+    line14Cents,
+    line15Cents,
+    line16Cents,
+    allowableCents,
+  };
+}
+
+export function isScheduleDTriggered(input: TaxReturnInput, result: TaxCalculationResult): boolean {
+  const sd = result.federal.scheduleD;
+  return (
+    form8949Lots(includedCapitalInput(input), result.federal.roundingMode).length > 0 ||
+    sd.k1ShortTermGainLossCents !== 0 ||
+    sd.k1LongTermGainLossCents !== 0 ||
+    sd.form4797Section1231GainLossCents !== 0 ||
+    input.priorShortTermLossCarryforwardCents !== 0 ||
+    input.priorLongTermLossCarryforwardCents !== 0 ||
+    (sd.homeSaleShortTermGainCents ?? 0) !== 0 ||
+    (sd.homeSaleTaxableGainCents ?? 0) !== 0 ||
+    (sd.form6252ShortTermGainCents ?? 0) !== 0 ||
+    (sd.form6252LongTermGainCents ?? 0) !== 0 ||
+    (sd.form8824ShortTermGainCents ?? 0) !== 0 ||
+    (sd.form8824LongTermGainCents ?? 0) !== 0 ||
+    (sd.form6781ShortTermGainLossCents ?? 0) !== 0 ||
+    (sd.form6781LongTermGainLossCents ?? 0) !== 0 ||
+    (sd.section1244ShortTermLossCents ?? 0) !== 0 ||
+    (sd.section1244LongTermLossCents ?? 0) !== 0 ||
+    (sd.involuntaryConversionShortTermGainCents ?? 0) !== 0 ||
+    (sd.involuntaryConversionLongTermGainCents ?? 0) !== 0 ||
+    (sd.capitalLossSpecialShortTermLossCents ?? 0) !== 0 ||
+    (sd.capitalLossSpecialLongTermLossCents ?? 0) !== 0 ||
+    (sd.form4684ShortTermGainCents ?? 0) !== 0 ||
+    (sd.form4684LongTermGainCents ?? 0) !== 0 ||
+    (sd.qofInclusionShortTermGainCents ?? 0) !== 0 ||
+    (sd.qofInclusionLongTermGainCents ?? 0) !== 0 ||
+    (sd.giftAnnuityShortTermGainCents ?? 0) !== 0 ||
+    (sd.giftAnnuityLongTermGainCents ?? 0) !== 0
+  );
+}
+
+export function isScheduleDNotRequired(input: TaxReturnInput, result: TaxCalculationResult): boolean {
+  return result.federal.scheduleD.capitalGainDistributionsCents > 0 && !isScheduleDTriggered(input, result);
+}

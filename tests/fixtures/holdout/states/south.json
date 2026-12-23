@@ -1,0 +1,479 @@
+[
+  {
+    "id": "al-form40-2025",
+    "sourceCitation": "Alabama DOR Form 40 Instruction Booklet (2025), Schedule A FICA Deduction, Line 12 Federal Tax Deduction, and Tax Rate Schedule, pages 10-18; https://www.revenue.alabama.gov/individual-corporate/forms/",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "AL",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Gulf Coast Co",
+          "box1WagesCents": 6000000,
+          "box2FedWithheldCents": 0,
+          "state": "AL",
+          "box16StateWagesCents": 6000000,
+          "box17StateWithheldCents": 260000
+        }
+      ]
+    },
+    "expected": { "al.taxableIncomeCents": 4883500, "al.totalTaxCents": 240200, "al.refundCents": 19800 }
+  },
+  {
+    "id": "ar-ar1000f-2025",
+    "sourceCitation": "Arkansas DFA Form AR1000F Instruction Booklet (2025), Line 26 Standard Deduction, Tax Rate Schedule, and Personal Tax Credit, pages 14-20; https://www.dfa.arkansas.gov/income-tax/individual-income-tax/forms/",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "AR",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Ozark Foods",
+          "box1WagesCents": 6000000,
+          "box2FedWithheldCents": 0,
+          "state": "AR",
+          "box16StateWagesCents": 6000000,
+          "box17StateWithheldCents": 210000
+        }
+      ]
+    },
+    "expected": { "ar.taxableIncomeCents": 5753000, "ar.totalTaxCents": 179500, "ar.refundCents": 30500 }
+  },
+  {
+    "id": "dc-d40-2025",
+    "sourceCitation": "District of Columbia OTR Form D-40 Individual Income Tax Booklet (2025), Line 17 Standard Deduction and Tax Computation Worksheet, pages 16-24; https://otr.cfo.dc.gov/page/individual-income-tax-forms",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "DC",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Potomac Advisory",
+          "box1WagesCents": 7000000,
+          "box2FedWithheldCents": 0,
+          "state": "DC",
+          "box16StateWagesCents": 7000000,
+          "box17StateWithheldCents": 380000
+        }
+      ]
+    },
+    "expected": { "dc.taxableIncomeCents": 5500000, "dc.totalTaxCents": 317500, "dc.refundCents": 62500 }
+  },
+  {
+    "id": "dc-d40-2025-hoh",
+    "sourceCitation": "District of Columbia OTR Form D-40 Individual Income Tax Booklet (2025), Head of Household Standard Deduction ($22,500) and Tax Computation Worksheet, pages 16-24; https://otr.cfo.dc.gov/page/individual-income-tax-forms",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "hoh",
+      "state": "DC",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Capitol Civic",
+          "box1WagesCents": 8500000,
+          "box2FedWithheldCents": 0,
+          "state": "DC",
+          "box16StateWagesCents": 8500000,
+          "box17StateWithheldCents": 450000
+        }
+      ]
+    },
+    "expected": { "dc.taxableIncomeCents": 6250000, "dc.totalTaxCents": 371300, "dc.refundCents": 78700 }
+  },
+  {
+    "id": "de-pitres-2025",
+    "sourceCitation": "Delaware Division of Revenue Form PIT-RES Instructions (2025), Line 20 Standard Deduction, Tax Rate Schedule, and Line 27 Personal Credit, pages 10-16; https://revenue.delaware.gov/personal-income-tax-forms/",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "DE",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Brandywine Corp",
+          "box1WagesCents": 6000000,
+          "box2FedWithheldCents": 0,
+          "state": "DE",
+          "box16StateWagesCents": 6000000,
+          "box17StateWithheldCents": 300000
+        }
+      ]
+    },
+    "expected": { "de.taxableIncomeCents": 5675000, "de.totalTaxCents": 265300, "de.refundCents": 34700 }
+  },
+  {
+    "id": "ga-500-2025",
+    "sourceCitation": "Georgia DOR Form 500 Instruction Booklet (2025), Line 11 Standard Deduction ($12,000) and Line 16 5.19% Flat Rate, pages 14-18; https://dor.georgia.gov/taxes/individual-taxes",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "GA",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Peachtree Tech",
+          "box1WagesCents": 6000000,
+          "box2FedWithheldCents": 0,
+          "state": "GA",
+          "box16StateWagesCents": 6000000,
+          "box17StateWithheldCents": 260000
+        }
+      ]
+    },
+    "expected": { "ga.taxableIncomeCents": 4800000, "ga.totalTaxCents": 249100, "ga.refundCents": 10900 }
+  },
+  {
+    "id": "ga-500-2025-mfs",
+    "sourceCitation": "Georgia DOR Form 500 Instruction Booklet (2025), Married Filing Separately Standard Deduction ($12,000) and Line 16 5.19% Flat Rate, pages 14-18; https://dor.georgia.gov/taxes/individual-taxes",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "mfs",
+      "state": "GA",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Savannah Freight",
+          "box1WagesCents": 6000000,
+          "box2FedWithheldCents": 0,
+          "state": "GA",
+          "box16StateWagesCents": 6000000,
+          "box17StateWithheldCents": 260000
+        }
+      ]
+    },
+    "expected": { "ga.taxableIncomeCents": 4800000, "ga.totalTaxCents": 249100, "ga.refundCents": 10900 }
+  },
+  {
+    "id": "ky-740-2025",
+    "sourceCitation": "Kentucky DOR Form 740 Instruction Booklet (2025), Line 10 Standard Deduction ($3,270) and Line 12 4.0% Flat Tax, pages 8-12; https://revenue.ky.gov/Forms/Pages/default.aspx",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "KY",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Bluegrass Co",
+          "box1WagesCents": 6000000,
+          "box2FedWithheldCents": 0,
+          "state": "KY",
+          "box16StateWagesCents": 6000000,
+          "box17StateWithheldCents": 240000
+        }
+      ]
+    },
+    "expected": { "ky.taxableIncomeCents": 5673000, "ky.totalTaxCents": 226900, "ky.refundCents": 13100 }
+  },
+  {
+    "id": "la-it540-2025",
+    "sourceCitation": "Louisiana DOR Form IT-540 Instructions (2025), Line 10 Standard Deduction ($12,500) and Line 12 3.0% Flat Rate, pages 10-14; https://revenue.louisiana.gov/TaxForms",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "LA",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Bayou Marine",
+          "box1WagesCents": 6000000,
+          "box2FedWithheldCents": 0,
+          "state": "LA",
+          "box16StateWagesCents": 6000000,
+          "box17StateWithheldCents": 150000
+        }
+      ]
+    },
+    "expected": { "la.taxableIncomeCents": 4750000, "la.totalTaxCents": 142500, "la.refundCents": 7500 }
+  },
+  {
+    "id": "md-502-2025",
+    "sourceCitation": "Comptroller of Maryland Form 502 Resident Tax Booklet (2025), Line 17 Standard Deduction, Line 19 Exemptions, and Tax Rate Schedules, pages 16-24; https://www.marylandtaxes.gov/individual/income/forms/index.php",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "MD",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Chesapeake Bio",
+          "box1WagesCents": 6000000,
+          "box2FedWithheldCents": 0,
+          "state": "MD",
+          "box16StateWagesCents": 6000000,
+          "box17StateWithheldCents": 280000
+        }
+      ]
+    },
+    "expected": { "md.taxableIncomeCents": 5345000, "md.totalTaxCents": 248800, "md.refundCents": 31200 }
+  },
+  {
+    "id": "md-502-2025-hoh",
+    "sourceCitation": "Comptroller of Maryland Form 502 Resident Tax Booklet (2025), Head of Household Standard Deduction and Schedule II Tax Computation, pages 16-24; https://www.marylandtaxes.gov/individual/income/forms/index.php",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "hoh",
+      "state": "MD",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Harbor Systems",
+          "box1WagesCents": 7500000,
+          "box2FedWithheldCents": 0,
+          "state": "MD",
+          "box16StateWagesCents": 7500000,
+          "box17StateWithheldCents": 350000
+        }
+      ]
+    },
+    "expected": { "md.taxableIncomeCents": 6510000, "md.totalTaxCents": 304100, "md.refundCents": 45900 }
+  },
+  {
+    "id": "ms-80105-2025",
+    "sourceCitation": "Mississippi DOR Form 80-105 Instruction Booklet (2025), Standard Deduction, Personal Exemption, and 4.4% Rate over $10,000, pages 10-14; https://www.dor.ms.gov/individual/individual-income-tax-forms",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "MS",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Magnolia Mfg",
+          "box1WagesCents": 6000000,
+          "box2FedWithheldCents": 0,
+          "state": "MS",
+          "box16StateWagesCents": 6000000,
+          "box17StateWithheldCents": 200000
+        }
+      ]
+    },
+    "expected": { "ms.taxableIncomeCents": 5170000, "ms.totalTaxCents": 183500, "ms.refundCents": 16500 }
+  },
+  {
+    "id": "nc-d400-2025",
+    "sourceCitation": "North Carolina Form D-400 Instructions (2025), Line 14 NC Tax Computation, pages 10–12; https://www.ncdor.gov/taxes-forms/individual-income-tax/d-400-individual-income-tax-instructions",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-08",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "mfj",
+      "state": "NC",
+      "roundingMode": "wholeDollar",
+      "ncQualifyingChildCount": 2,
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Piedmont Inc",
+          "box1WagesCents": 9800000,
+          "box2FedWithheldCents": 0,
+          "state": "NC",
+          "box16StateWagesCents": 9800000,
+          "box17StateWithheldCents": 300000
+        }
+      ],
+      "form1099Ints": [{ "id": "i1", "payer": "US Treasury", "box1InterestCents": 0, "box3UsTreasuryInterestCents": 200000 }]
+    },
+    "expected": { "state.taxableIncomeCents": 6950000, "state.totalTaxCents": 295400, "state.refundCents": 4600 }
+  },
+  {
+    "id": "nc-d400-2025-hoh",
+    "sourceCitation": "North Carolina Form D-400 Instructions (2025), Head of Household Standard Deduction ($19,125) and Line 15 4.25% Tax Computation, pages 10-12; https://www.ncdor.gov/taxes-forms/individual-income-tax/d-400-individual-income-tax-instructions",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "hoh",
+      "state": "NC",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Triangle Labs",
+          "box1WagesCents": 8000000,
+          "box2FedWithheldCents": 0,
+          "state": "NC",
+          "box16StateWagesCents": 8000000,
+          "box17StateWithheldCents": 270000
+        }
+      ]
+    },
+    "expected": { "state.taxableIncomeCents": 6087500, "state.totalTaxCents": 258700, "state.refundCents": 11300 }
+  },
+  {
+    "id": "nc-d400-2025-mfs",
+    "sourceCitation": "North Carolina Form D-400 Instructions (2025), Married Filing Separately Standard Deduction ($12,750) and Line 15 4.25% Tax Computation, pages 10-12; https://www.ncdor.gov/taxes-forms/individual-income-tax/d-400-individual-income-tax-instructions",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "mfs",
+      "state": "NC",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Blue Ridge Co",
+          "box1WagesCents": 6000000,
+          "box2FedWithheldCents": 0,
+          "state": "NC",
+          "box16StateWagesCents": 6000000,
+          "box17StateWithheldCents": 210000
+        }
+      ]
+    },
+    "expected": { "state.taxableIncomeCents": 4725000, "state.totalTaxCents": 200800, "state.refundCents": 9200 }
+  },
+  {
+    "id": "ok-511-2025",
+    "sourceCitation": "Oklahoma Tax Commission Form 511 Resident Income Tax Packet (2025), Line 10 Standard Deduction, Line 11 Exemption, and Tax Rate Schedule, pages 12-18; https://oklahoma.gov/tax/forms.html",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "OK",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Red Earth Energy",
+          "box1WagesCents": 6000000,
+          "box2FedWithheldCents": 0,
+          "state": "OK",
+          "box16StateWagesCents": 6000000,
+          "box17StateWithheldCents": 250000
+        }
+      ]
+    },
+    "expected": { "ok.taxableIncomeCents": 5265000, "ok.totalTaxCents": 231200, "ok.refundCents": 18800 }
+  },
+  {
+    "id": "sc-sc1040-2025",
+    "sourceCitation": "South Carolina DOR Form SC1040 Instructions (2025), Line 5 Taxable Income and SC1040 Tax Rate Schedule, pages 10-16; https://dor.sc.gov/forms",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "SC",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Palmetto Works",
+          "box1WagesCents": 6000000,
+          "box2FedWithheldCents": 0,
+          "state": "SC",
+          "box16StateWagesCents": 6000000,
+          "box17StateWithheldCents": 240000
+        }
+      ]
+    },
+    "expected": { "sc.taxableIncomeCents": 4500000, "sc.totalTaxCents": 206100, "sc.refundCents": 33900 }
+  },
+  {
+    "id": "va-760-2025",
+    "sourceCitation": "Virginia Department of Taxation Form 760 Instructions (2025), Line 11 Standard Deduction ($8,750), Line 12 Exemptions, and Tax Rate Schedule, pages 14-22; https://www.tax.virginia.gov/forms",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "VA",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Shenandoah Co",
+          "box1WagesCents": 6000000,
+          "box2FedWithheldCents": 0,
+          "state": "VA",
+          "box16StateWagesCents": 6000000,
+          "box17StateWithheldCents": 270000
+        }
+      ]
+    },
+    "expected": { "va.taxableIncomeCents": 5032000, "va.totalTaxCents": 263500, "va.refundCents": 6500 }
+  },
+  {
+    "id": "wv-it140-2025",
+    "sourceCitation": "West Virginia Tax Division Form IT-140 Instruction Booklet (2025), Line 6 Personal Exemptions ($2,000) and Rate Schedule I, pages 16-22; https://tax.wv.gov/Individuals/Pages/Individuals.aspx",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "WV",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Appalachian Power Co",
+          "box1WagesCents": 6000000,
+          "box2FedWithheldCents": 0,
+          "state": "WV",
+          "box16StateWagesCents": 6000000,
+          "box17StateWithheldCents": 250000
+        }
+      ]
+    },
+    "expected": { "wv.taxableIncomeCents": 5800000, "wv.totalTaxCents": 196500, "wv.refundCents": 53500 }
+  }
+]

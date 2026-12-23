@@ -1,0 +1,70 @@
+import { containsUnmaskedTin } from "../../redaction/index.js";
+import { hasExplicitSummaryEvidence } from "../multi-account-summary.js";
+import { ownerForRecipient } from "../owner.js";
+import type { W2OwnerHints } from "../types.js";
+
+export type NativeIdentity = {
+  payerOrEmployerName?: string;
+  recipientName?: string;
+  employeeName?: string;
+  accountLast4?: string;
+  corrected?: boolean;
+  voided?: boolean;
+  ownerHint?: string;
+};
+export type NativeSummaryIdentity = { copyLabel?: string; isSummary?: boolean };
+
+export const nativeIdentities = new WeakMap<object, NativeIdentity & NativeSummaryIdentity>();
+
+export function safePayer(value: string | undefined, fallback: string): string {
+  return value && !containsUnmaskedTin(value) ? value : fallback;
+}
+
+export function hasPrintedValues(record: object): boolean {
+  return Object.entries(record).some(
+    ([key, value]) =>
+      ((key.endsWith("Cents") || key.endsWith("Micros")) && typeof value === "number") ||
+      (key === "sharesTransferred" && typeof value === "string") ||
+      (Array.isArray(value) && value.some((row) => row !== null && typeof row === "object" && hasPrintedValues(row))),
+  );
+}
+
+export function mapNativeRecords<Row extends NativeIdentity & NativeSummaryIdentity, Output extends object>(
+  rows: readonly Row[] | undefined,
+  idPrefix: string,
+  map: (row: Row, id: string, payer: string) => Output | undefined,
+  failures?: string[],
+): Output[] {
+  return (rows ?? []).flatMap((row, index) => {
+    if (row.voided || !hasPrintedValues(row)) return [];
+    try {
+      const result = map(row, `${idPrefix}-${index}`, safePayer(row.payerOrEmployerName, "Unknown payer"));
+      if (!result) return [];
+      nativeIdentities.set(result, {
+        accountLast4: row.accountLast4,
+        recipientName: row.recipientName ?? row.employeeName,
+        copyLabel: row.copyLabel,
+        isSummary: hasExplicitSummaryEvidence(row.isSummary, row.copyLabel),
+        corrected: row.corrected,
+        ownerHint: row.ownerHint,
+      });
+      return [result];
+    } catch {
+      failures?.push(idPrefix);
+      return [];
+    }
+  });
+}
+
+export function importedOwner(row: NativeIdentity): "primary" | "spouse" {
+  return row.ownerHint === "spouse" ? "spouse" : "primary";
+}
+
+export function recipientOwner(
+  row: { recipientName?: string; ownerHint?: string },
+  hints: W2OwnerHints | undefined,
+): "primary" | "spouse" | undefined {
+  const ownership = ownerForRecipient(row.recipientName, hints, row.ownerHint);
+  if (!ownership.uncertain) return ownership.owner;
+  return row.ownerHint === "spouse" || row.ownerHint === "primary" ? row.ownerHint : undefined;
+}

@@ -1,0 +1,168 @@
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { SeededRng } from "../helpers/property-harness.js";
+
+const ROOT = process.cwd();
+const FORMAL_DIR = join(ROOT, "formal");
+const POLICY = join(FORMAL_DIR, "z3/retry_policy.py");
+const CHECK_TAX = join(FORMAL_DIR, "z3", "check-tax.py");
+const VENV_PYTHON = join(FORMAL_DIR, ".venv/bin/python");
+
+type AttemptStatus = "pass" | "counterexample" | "timeout" | "error";
+type Attempt = { status: AttemptStatus; durationMs: number };
+type Decision = { outcome: "pass" | "retry" | "fail"; retry: boolean; reason: string };
+
+function candidates(): string[] {
+  return [process.env.TAXHARNESS_PYTHON, VENV_PYTHON, "python3"].filter((candidate): candidate is string => Boolean(candidate));
+}
+
+function findPython(probe: string): string | null {
+  for (const candidate of candidates()) {
+    if (!existsSync(candidate) && candidate.includes("/")) continue;
+    if (spawnSync(candidate, ["-c", probe], { encoding: "utf8" }).status === 0) return candidate;
+  }
+  return null;
+}
+
+const policyPython = findPython("pass");
+const z3Python = findPython("import z3");
+
+function runPolicy(mode: "--decide" | "--classify", cases: unknown): unknown[] {
+  if (!policyPython) throw new Error("no python interpreter available for retry_policy.py");
+  const run = spawnSync(policyPython, [POLICY, mode], { cwd: ROOT, encoding: "utf8", input: JSON.stringify({ cases }) });
+  if (run.status !== 0) {
+    throw new Error(`retry_policy.py ${mode} exited ${run.status}: ${run.stderr}`);
+  }
+  return JSON.parse(run.stdout) as unknown[];
+}
+
+describe("Z3 proof retry policy", () => {
+  it("classifies solver timeouts apart from real counterexamples and tooling errors", () => {
+    const statuses = runPolicy("--classify", [
+      { code: null, message: null },
+      { code: 1, message: "solver timeout or unknown: timeout" },
+      { code: 1, message: "solver timeout or unknown: canceled" },
+      { code: 1, message: "FAIL proof qdcg monotonicity: ti=1 ncg=2" },
+      { code: 2, message: "FAIL mutant qdcg without clamp: the broken worksheet still satisfied the property" },
+      { code: 3, message: "drift: parsed 19 bracket rows, expected 20" },
+    ]);
+    expect(statuses).toEqual([
+      { status: "pass" },
+      { status: "timeout" },
+      { status: "timeout" },
+      { status: "counterexample" },
+      { status: "counterexample" },
+      { status: "error" },
+    ]);
+  });
+
+  it("fails immediately on solver timeouts by default and keeps a real witness terminal", () => {
+    const decisions = runPolicy("--decide", [
+      [{ status: "counterexample", duration_ms: 120 }],
+      [{ status: "timeout", duration_ms: 180_000 }],
+      [
+        { status: "timeout", duration_ms: 180_000 },
+        { status: "pass", duration_ms: 90_000 },
+      ],
+      [{ status: "pass", duration_ms: 21_500 }],
+    ]) as Decision[];
+    expect(decisions.map((decision) => [decision.outcome, decision.retry, decision.reason])).toEqual([
+      ["fail", false, "counterexample"],
+      ["fail", false, "timeout-no-retry"],
+      ["fail", false, "timeout-no-retry"],
+      ["pass", false, "first-attempt-passed"],
+    ]);
+
+    const diagnosticDecisions = runPolicy("--decide", [
+      { attempts: [{ status: "timeout", duration_ms: 180_000 }], allow_retry: true },
+      {
+        attempts: [
+          { status: "timeout", duration_ms: 180_000 },
+          { status: "pass", duration_ms: 90_000 },
+        ],
+        allow_retry: true,
+      },
+      {
+        attempts: [
+          { status: "timeout", duration_ms: 180_000 },
+          { status: "timeout", duration_ms: 600_000 },
+        ],
+        allow_retry: true,
+      },
+    ]) as Decision[];
+    expect(diagnosticDecisions.map((decision) => [decision.outcome, decision.retry, decision.reason])).toEqual([
+      ["retry", true, "timeout-first-attempt"],
+      ["pass", true, "retry-passed"],
+      ["fail", true, "timeout-after-retry"],
+    ]);
+  });
+
+  it("holds the zero-retry default laws across seeded attempt sequences", () => {
+    const rng = new SeededRng(0x5a17_2b33);
+    const statuses: AttemptStatus[] = ["pass", "counterexample", "timeout", "error"];
+    const cases: Attempt[][] = [];
+    for (let trial = 0; trial < 64; trial++) {
+      const first = rng.pick(statuses);
+      const attempts: Attempt[] = [{ status: first, durationMs: rng.int(1, 180_000) }];
+      if (first === "timeout" ? rng.bool(0.75) : rng.bool(0.2)) {
+        attempts.push({ status: rng.pick(statuses), durationMs: rng.int(1, 600_000) });
+      }
+      cases.push(attempts);
+    }
+    const decisions = runPolicy("--decide", cases) as Decision[];
+    decisions.forEach((decision, index) => {
+      const attempts = cases[index]!;
+      const first = attempts[0]!;
+      if (first.status === "pass") {
+        expect(decision).toMatchObject({ outcome: "pass", retry: false });
+      } else if (first.status === "timeout") {
+        expect(decision).toMatchObject({ outcome: "fail", retry: false, reason: "timeout-no-retry" });
+      } else {
+        expect(decision).toMatchObject({ outcome: "fail", retry: false, reason: first.status });
+      }
+    });
+  });
+
+  it.skipIf(!z3Python)(
+    "passes a real check-tax.py run with TAXHARNESS_Z3_RETRY_TIMEOUT_MS=0 and zero retry lines",
+    () => {
+      const run = spawnSync(z3Python!, [CHECK_TAX, "--only", "form_2441,qdcg_cents"], {
+        cwd: ROOT,
+        encoding: "utf8",
+        timeout: 180_000,
+        env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1", TAXHARNESS_Z3_WORKERS: "2", TAXHARNESS_Z3_RETRY_TIMEOUT_MS: "0" },
+      });
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.stdout).toContain("retry timeout 0 ms");
+      expect(run.stdout).toContain("RESULT ok");
+      expect(run.stdout).not.toMatch(/^retry:/m);
+    },
+    240_000,
+  );
+
+  it.skipIf(!z3Python)(
+    "exits non-zero without retrying when TAXHARNESS_Z3_TIMEOUT_MS=1 forces a solver timeout",
+    () => {
+      const run = spawnSync(z3Python!, [CHECK_TAX, "--only", "form_1116"], {
+        cwd: ROOT,
+        encoding: "utf8",
+        timeout: 60_000,
+        env: {
+          ...process.env,
+          PYTHONDONTWRITEBYTECODE: "1",
+          TAXHARNESS_Z3_WORKERS: "1",
+          TAXHARNESS_Z3_TIMEOUT_MS: "1",
+          TAXHARNESS_Z3_RETRY_TIMEOUT_MS: "0",
+        },
+      });
+      expect(run.status, run.stderr).toBe(1);
+      expect(run.signal).toBeNull();
+      expect(run.stdout).not.toContain("RESULT ok");
+      expect(`${run.stdout}\n${run.stderr}`).not.toMatch(/^[ \t]*retry:/m);
+      expect(`${run.stdout}\n${run.stderr}`).toContain("solver timeout or unknown");
+    },
+    120_000,
+  );
+});

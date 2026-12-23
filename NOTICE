@@ -1,0 +1,45 @@
+TaxHarness
+Copyright (c) 2025-2026 TaxHarness contributors
+
+This project is licensed under the GNU Affero General Public License v3.0
+(AGPL-3.0-only). See the LICENSE file for the full license text.
+
+================================================================================
+Third-Party Data & Attribution
+================================================================================
+
+Every Tax Break Catalog
+-----------------------
+`data/reference/everytaxbreak-coverage.json` incorporates catalog metadata from
+Every Tax Break (https://everytaxbreak.com / https://everytaxbreak.com/agent),
+licensed under the Creative Commons Attribution 4.0 International License
+(CC BY 4.0): https://creativecommons.org/licenses/by/4.0/
+
+Modifications made by TaxHarness:
+- Converted and structured catalog entries into a TaxHarness coverage-tracking
+  schema (`taxHarnessStatus`, `taxHarnessRefs`, `taxHarnessSupport`, and summary
+  counts) for verifying federal and state tax-engine coverage.
+- Added record-count reconciliation metadata and TaxHarness implementation
+  references.
+
+IRS and State Tax Form PDF Templates
+------------------------------------
+Official IRS and state tax form PDF templates are NOT redistributed in this
+source repository. When needed for local PDF filling, templates are fetched
+from official government sources (such as irs.gov and state revenue department
+websites) via local scripts and cached locally, with a SHA-256-verified GitHub
+Release mirror fallback (`forms-<year>-mirror`) for WAF-blocked or rolling
+state form URLs.
+
+Third-Party Software Dependencies
+---------------------------------
+Runtime software dependencies and their licenses are documented in
+THIRD_PARTY_NOTICES.md.
+
+TaxCalcBench TY2025
+-------------------
+Column Tax, Inc. (copyright 2025) publishes TaxCalcBench at
+https://github.com/column-tax/tax-calc-bench. The evaluation uses the
+correction ledger from https://github.com/pramaana-labs/pramaana-tcb-1040
+(copyright 2026 Pramaana Labs). Both are MIT licensed. See
+scripts/eval/taxcalcbench/LICENSE.column-tax and LICENSE.pramaana.

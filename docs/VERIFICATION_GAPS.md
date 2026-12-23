@@ -1,0 +1,51 @@
+# Verification Gaps & Open Coverage
+
+Public tracker of verification coverage, provisional parameters, and open technical gaps.
+
+## 1. Tax-Year Coverage & AcroForm Export Status
+
+- **2025 official PDF packets:** `make fetch-forms` downloads `63` federal templates and `77` official state templates across **38 jurisdictions** (37 states + DC), plus `2` state credit schedules (CA Schedule S, NY Form IT-112-R) and `13` full-year state amendments. Fill-and-readback verification checks mapped AcroForm fields against engine outputs.
+- **Flat-PDF state exceptions (2025):** Several states publish flat PDFs with zero interactive AcroForm fields (including CT-1040, NM PIT-1/PIT-B, SC, and WV); those jurisdictions export a `DO-NOT-MAIL` calculation worksheet instead of a mail-ready form.
+- **2026 official PDF packets (blocked on upstream):** Tax year 2026 calculations run for federal and all 50 states + DC, but official filled PDF packet export remains gated to 2025 in `src/export/acroform-years.ts` until the remaining final 2026 IRS and state AcroForm PDFs publish and pass fill-and-readback verification. Tax year 2026 exports transfer sheets and calculation worksheets in the meantime.
+
+## 2. Provisional 2026 State Parameters
+
+Tracked in `src/tax/states/provisional-params.ts` (3 confirmed, 9 blocking pending final 2026 state forms):
+
+- **Confirmed (3):** NY IT-214 (`NY_IT214_2026_ESTIMATE`), DC standard deduction (`DC_STANDARD_DEDUCTION_2026_ESTIMATE`, `$15,000/$22,500/$30,000`), and Multnomah County PFA (`OR_MULTNOMAH_PFA_2026_RATE_REVIEW`, 1.5%/3.0%).
+- **Provisional / blocking (9 across 5 states):**
+  - **AR (3):** regular tax tables/standard deduction (`AR_TAX_TABLES_2026_ESTIMATE`), low-income tables (`AR_LOW_INCOME_TABLE_2026_ESTIMATE`), and additional credit (`AR_ADDITIONAL_CREDIT_2026_ESTIMATE`) — awaiting 2026 Form AR1000F.
+  - **ID (1):** zero-tax thresholds (`ID_ZERO_TAX_THRESHOLD_2026_ESTIMATE`) — awaiting 2026 Form 40 rate schedule.
+  - **MD (1):** CDCC AGI cap (`MD_CDCC_AGI_CAP_2026_ESTIMATE`) — awaiting 2026 Form 502CR.
+  - **NY (1):** STAR credit reporting (`NY_STAR_CREDIT_2026_ESTIMATE`).
+  - **OR (3):** final OR-40 tax tables (`OR_TAX_TABLES_2026_ESTIMATE`), Kids Credit (`OR_KIDS_CREDIT_2026_ESTIMATE`), and WFHDC (`OR_WFHDC_2026_ESTIMATE`) — awaiting 2026 OR-40/WFHDC instructions.
+
+## 3. Federal Engine & External Oracles
+
+- **Scope fences:** MFS itemizing, Form 2210 underpayment review (`FORM_2210_UNDERPAYMENT_REVIEW`, `FORM_2210_PENALTY_UNRESOLVED`), and Form 6251 private-activity bond review (`FORM_6251_PRIVATE_ACTIVITY_BOND_REVIEW`) emit readiness gates for manual review.
+- **Partial form depth (open tails):**
+  - **Form 6251 / 8801 (AMT/ISO):** Z3 + Bun replay cover all five filing statuses (2025–2026) and both rounding modes; upstream entity-level AMT eligibility remains open.
+  - **Form 1116 (FTC):** Passive, general, foreign branch, and §951A/GILTI baskets with 10-year FIFO vintages are Z3 + Bun verified; Line 4b interest, Line 16 losses, §911 branch income, K-3 gross, prior-year recomputation, amended carrybacks, and AMT FTC carryovers remain open.
+  - **Schedule K-1 / Forms 7203, 6198, 8801:** Basis, at-risk, passive (Form 8582), QBI, over-basis gain, and §1231(c) are Z3 + mutation verified; uncommon Box 13 codes, PTP loss carryforwards, §751, and K-2/K-3 remain fenced.
+  - **Form 2555 (FEIE):** §911 limits (2022–2026), daily proration, housing exclusion/deduction, and QDCG stacking are Z3 + mutation verified; worksheet Line 2b, uncommon MAGI adjustments, and the fillable 2555 PDF remain open.
+  - **Form 8938 / FBAR:** Threshold checks and Schedule B Part III answers feed the transfer sheet; FX valuation, Form 8938 exceptions/PDF, and Form 3520 remain manual.
+  - **Schedule 8812:** Lines `2a`–`2d` territory exclusions and Part II-B RRTA/uncollected FICA are computed deterministically; unmodeled `specialSituations` without structured inputs remain manual-review.
+- **Cross-account / IRA wash sales:** Applied deterministically when both sides include share counts, dates, a symbol or CUSIP, and distinct known accounts, with open-position deferred basis persisted in `deferredWashSaleBasisCents`/`deferredWashSaleLots`. Crypto, description-only, unquantified, unknown-account, and broker-adjusted lots stay advisory.
+- **External oracle coverage:**
+  - **PolicyEngine-US (2022–2024):** Differential sweeps pass with zero discrepancies on covered federal profiles.
+  - **NBER TAXSIM-35:** Live sweeps cover 2022–2024; 2025–2026 live execution remains blocked upstream (TAXSIM-35 beta rejects `>= 2025`), and multi-trade SSTB / W-2 / UBIA QBI limits have no TAXSIM-35 input columns. Reference threshold checks (`scripts/taxsim/oracle-taxsim.ts --reference`) pass for 2025–2026.
+
+## 4. State Engine & Parity Gaps
+
+- **Holdout & BigInt oracle coverage:** Booklet holdouts (`tests/fixtures/holdout/states/*.json`) cover 42 income-tax jurisdictions across filing statuses, and `tests/tax/properties-whole-return-cross-checks.test.ts` plus `formal/states/check-state-tax.ts` verify exact-rational brackets, cliffs, and statutory apportionment/OSTC rules.
+- **Open state parity areas:**
+  - Local city/county taxes, PTE entity-level credits, and state-specific retirement/pension or property-tax credits across several states.
+  - Table-rounding edge cases vs. state tax tables (for example RI/CA/AL/OR whole-dollar boundary quirks) and state-specific basis/carryover divergence.
+  - Independent real-world filed-return cross-checks across additional states and non-MFJ filing statuses.
+
+## 5. Structured Imports, BYOK Extraction & Local Tooling
+
+- **Structured CSV, TXF & Excel imports:** Synthetic TXF v042 (2025–2026, crypto 1099-DA, ESPP, wash sales) is verified by `formal/export/check-txf-export.ts`; real-world broker format variations (custom Excel templates, missing coverage columns, non-standard fee/timestamp columns) remain an ongoing parser expansion area.
+- **Optional BYOK PDF/image extraction:** Dual-model agreement does not guarantee error-free transcription of degraded scans, unformatted amounts, or complex multi-page consolidated 1099s and K-1s. Dispute calibration is tracked in `scripts/eval/eval-dispute-calibration.ts` (offline in `make eval`, opt-in live via `--mode live`).
+- **Filed-return PDF import & Form 1040-X:** MCP page triage provides printed-title hints only; text-free scans still require visual review. Rolled-over `CarryoverLedger` balances remain unreviewed until explicitly confirmed. Form 1040-X handoff pre-fills the baseline and differing lines; full narrative review remains the user's responsibility.
+- **Large-PDF throughput:** Local server memory and concurrency tuning on 20–50+ page consolidated PDFs with live OpenRouter extraction remains an open benchmark area.

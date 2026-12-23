@@ -1,0 +1,200 @@
+import { type ChildProcess, spawn } from "node:child_process";
+import { availableParallelism } from "node:os";
+
+export interface Step {
+  name: string;
+  cmd: string[];
+  after?: string[];
+  env?: Record<string, string>;
+}
+
+export interface StepResult {
+  name: string;
+  code: number;
+  startMs: number;
+  ms: number;
+  output: string;
+  skipped?: boolean;
+}
+
+export interface RunGraphOptions {
+  failFast?: boolean;
+  maxConcurrency?: number;
+}
+
+export function defaultConcurrency(): number {
+  const override = process.env.TAXHARNESS_CHECK_CONCURRENCY;
+  if (override) {
+    const parsed = Number.parseInt(override, 10);
+    if (Number.isFinite(parsed) && parsed >= 1) return parsed;
+  }
+  return Math.max(1, Math.min(4, availableParallelism()));
+}
+
+export const STATIC_CHECK_STEPS: readonly Step[] = [
+  { name: "lint-semguard", cmd: ["make", "lint-semguard"] },
+  { name: "typecheck", cmd: ["make", "typecheck"] },
+  { name: "check-biome", cmd: ["make", "check-biome"] },
+  { name: "lint-python", cmd: ["make", "lint-python"] },
+  { name: "check-active-docs", cmd: ["make", "check-active-docs"] },
+  { name: "check-coverage-tracker", cmd: ["make", "check-coverage-tracker"] },
+  { name: "lint-comments", cmd: ["make", "lint-comments"] },
+  { name: "lint-duplicates", cmd: ["make", "lint-duplicates"] },
+  { name: "lint-filesize", cmd: ["make", "lint-filesize"] },
+  { name: "lint-exports", cmd: ["make", "lint-exports"] },
+];
+
+export const CHECK_FAST_STEPS: readonly Step[] = [
+  { name: "lint-semguard", cmd: ["make", "lint-semguard"] },
+  { name: "typecheck", cmd: ["make", "typecheck"] },
+  { name: "build", cmd: ["make", "build"] },
+  { name: "check-biome", cmd: ["make", "check-biome"] },
+  { name: "secret-scan", cmd: ["make", "secret-scan"] },
+  { name: "lint-python", cmd: ["make", "lint-python"] },
+  { name: "check-active-docs", cmd: ["make", "check-active-docs"] },
+  { name: "check-coverage-tracker", cmd: ["make", "check-coverage-tracker"] },
+  { name: "lint-comments", cmd: ["make", "lint-comments"] },
+  { name: "lint-duplicates", cmd: ["make", "lint-duplicates"] },
+  { name: "lint-filesize", cmd: ["make", "lint-filesize"] },
+  { name: "lint-exports", cmd: ["make", "lint-exports"] },
+];
+
+function resolveCommand(cmd: readonly string[]): string[] {
+  if (cmd[0] !== "make") return [...cmd];
+  const resolved = [...cmd];
+  const target = cmd[1];
+  if (target === "lint-python" && process.env.RUFF) resolved.push(`RUFF=${process.env.RUFF}`);
+  if (target === "lint-semguard" && process.env.SEMGUARD) resolved.push(`SEMGUARD=${process.env.SEMGUARD}`);
+  if (process.env.BUN) resolved.push(`BUN=${process.env.BUN}`);
+  if (process.env.VERBOSE) resolved.push(`VERBOSE=${process.env.VERBOSE}`);
+  return resolved;
+}
+
+function launch(step: Step, origin: number, children: Set<ChildProcess>): Promise<StepResult> {
+  const startMs = Date.now() - origin;
+  return new Promise((resolve) => {
+    const resolved = resolveCommand(step.cmd);
+    const command = resolved[0];
+    if (command === undefined) throw new Error(`step ${step.name} has an empty command`);
+    const child = spawn(command, resolved.slice(1), {
+      stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env, ...step.env },
+      detached: true,
+    });
+    children.add(child);
+    const chunks: Buffer[] = [];
+    child.stdout?.on("data", (d: Buffer) => chunks.push(d));
+    child.stderr?.on("data", (d: Buffer) => chunks.push(d));
+    const finish = (code: number) => {
+      children.delete(child);
+      resolve({ name: step.name, code, startMs, ms: Date.now() - origin - startMs, output: Buffer.concat(chunks).toString("utf8") });
+    };
+    child.on("error", () => finish(1));
+    child.on("close", (code) => finish(code ?? 1));
+  });
+}
+
+function stopAll(children: Set<ChildProcess>): void {
+  for (const child of children) {
+    if (child.pid === undefined) continue;
+    try {
+      process.kill(-child.pid, "SIGTERM");
+    } catch {
+      child.kill("SIGTERM");
+    }
+  }
+}
+
+function createLimiter(maxConcurrency: number | undefined): { acquire: () => Promise<void>; release: () => void } {
+  const limit = maxConcurrency !== undefined && maxConcurrency >= 1 ? maxConcurrency : Number.POSITIVE_INFINITY;
+  let active = 0;
+  const waiters: Array<() => void> = [];
+  return {
+    acquire: () => {
+      if (active < limit) {
+        active += 1;
+        return Promise.resolve();
+      }
+      return new Promise((resolve) => {
+        waiters.push(() => {
+          active += 1;
+          resolve();
+        });
+      });
+    },
+    release: () => {
+      active -= 1;
+      const next = waiters.shift();
+      if (next) next();
+    },
+  };
+}
+
+export async function runGraph(steps: readonly Step[], options: RunGraphOptions = {}): Promise<StepResult[]> {
+  const origin = Date.now();
+  const children = new Set<ChildProcess>();
+  const results = new Map<string, Promise<StepResult>>();
+  const limiter = createLimiter(options.maxConcurrency);
+  let failed = false;
+  const schedule = (step: Step): Promise<StepResult> => {
+    const existing = results.get(step.name);
+    if (existing) return existing;
+    const promise = (async () => {
+      const deps = await Promise.all(
+        (step.after ?? []).map((name) => {
+          const dependency = steps.find((candidate) => candidate.name === name);
+          if (dependency === undefined) throw new Error(`unknown step dependency ${name}`);
+          return schedule(dependency);
+        }),
+      );
+      if (failed || deps.some((dep) => dep.code !== 0)) {
+        return { name: step.name, code: 1, startMs: Date.now() - origin, ms: 0, output: "", skipped: true };
+      }
+      await limiter.acquire();
+      try {
+        if (failed) {
+          return { name: step.name, code: 1, startMs: Date.now() - origin, ms: 0, output: "", skipped: true };
+        }
+        const result = await launch(step, origin, children);
+        if (result.code !== 0 && !failed && options.failFast !== false) {
+          failed = true;
+          stopAll(children);
+        }
+        return result;
+      } finally {
+        limiter.release();
+      }
+    })();
+    results.set(step.name, promise);
+    return promise;
+  };
+  return Promise.all(steps.map(schedule));
+}
+
+export function reportGraph(label: string, results: readonly StepResult[], totalMs: number): boolean {
+  const firstFailure = results.filter((r) => r.code !== 0 && !r.skipped).sort((a, b) => a.startMs + a.ms - (b.startMs + b.ms))[0];
+  for (const r of [...results].sort((a, b) => a.startMs + a.ms - (b.startMs + b.ms))) {
+    const status = r.skipped ? "SKIP" : r.code === 0 ? "PASS" : r === firstFailure ? "FAIL" : "STOP";
+    const window = `${(r.startMs / 1000).toFixed(1)}s -> ${((r.startMs + r.ms) / 1000).toFixed(1)}s`;
+    console.log(`  ${status}  ${r.name.padEnd(26)} ${(r.ms / 1000).toFixed(1).padStart(6)}s  (${window})`);
+    if (process.env.VERBOSE === "1" && r.output) console.log(`\n--- ${r.name} output ---\n${r.output}`);
+  }
+  if (firstFailure) console.error(`\n--- ${firstFailure.name} output ---\n${firstFailure.output}`);
+  const ok = !firstFailure && results.every((r) => r.code === 0);
+  console.log(`\n${label} ${ok ? "PASS" : "FAIL"} (total wall ${(totalMs / 1000).toFixed(1)}s)`);
+  return ok;
+}
+
+if (import.meta.main) {
+  const mode = process.argv[2];
+  const steps = mode === "check-static" ? STATIC_CHECK_STEPS : mode === "check-fast" ? CHECK_FAST_STEPS : undefined;
+  if (!steps || !mode) {
+    console.error("usage: bun scripts/verify/run-graph.ts <check-static|check-fast>");
+    process.exit(2);
+  }
+  const maxConcurrency = defaultConcurrency();
+  const started = Date.now();
+  console.log(`=== ${mode}: running ${steps.length} checks (max concurrency ${maxConcurrency}) ===`);
+  const results = await runGraph(steps, { maxConcurrency });
+  if (!reportGraph(mode, results, Date.now() - started)) process.exit(1);
+}

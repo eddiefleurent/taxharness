@@ -1,0 +1,327 @@
+[
+  {
+    "id": "az-140-2025",
+    "sourceCitation": "Arizona DOR Form 140 Resident Personal Income Tax Booklet (2025), Line 45 Standard Deduction and 2.5% Flat Tax Rate, pages 18-22; https://azdor.gov/forms/individual/form-140-resident-personal-income-tax-booklet",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "AZ",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Sonoran LLC",
+          "box1WagesCents": 6000000,
+          "box2FedWithheldCents": 0,
+          "state": "AZ",
+          "box16StateWagesCents": 6000000,
+          "box17StateWithheldCents": 120000
+        }
+      ]
+    },
+    "expected": { "az.taxableIncomeCents": 4425000, "az.totalTaxCents": 110600, "az.refundCents": 9400 }
+  },
+  {
+    "id": "ca-540-2024",
+    "sourceCitation": "California FTB Form 540 Personal Income Tax Booklet (2024), Tax Rate Schedules and Exemption Credits, pages 72–76; https://www.ftb.ca.gov/forms/2024/2024-540-booklet.pdf",
+    "taxYear": 2024,
+    "frozenAt": "2026-12-08",
+    "input": {
+      "taxYear": 2024,
+      "filingStatus": "single",
+      "state": "CA",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Bay Co",
+          "box1WagesCents": 8000000,
+          "box2FedWithheldCents": 0,
+          "state": "CA",
+          "box16StateWagesCents": 8000000,
+          "box17StateWithheldCents": 350000
+        }
+      ]
+    },
+    "expected": { "ca.taxableIncomeCents": 7446000, "ca.totalTaxCents": 332200, "ca.refundCents": 17800 }
+  },
+  {
+    "id": "ca-540-2025-hoh",
+    "sourceCitation": "California FTB Form 540 Personal Income Tax Booklet (2025), Head of Household Standard Deduction and Schedule Z Rate Schedule, pages 70-76; https://www.ftb.ca.gov/forms/2025/2025-540-booklet.pdf",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "hoh",
+      "state": "CA",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Sierra Tech",
+          "box1WagesCents": 9500000,
+          "box2FedWithheldCents": 0,
+          "state": "CA",
+          "box16StateWagesCents": 9500000,
+          "box17StateWithheldCents": 350000
+        }
+      ]
+    },
+    "expected": { "ca.taxableIncomeCents": 8358800, "ca.totalTaxCents": 223600, "ca.refundCents": 126400 }
+  },
+  {
+    "id": "ca-540-2025-mfs",
+    "sourceCitation": "California FTB Form 540 Personal Income Tax Booklet (2025), Married Filing Separately Standard Deduction and Schedule X Rate Schedule, pages 70-76; https://www.ftb.ca.gov/forms/2025/2025-540-booklet.pdf",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "mfs",
+      "state": "CA",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Pacific Labs",
+          "box1WagesCents": 8000000,
+          "box2FedWithheldCents": 0,
+          "state": "CA",
+          "box16StateWagesCents": 8000000,
+          "box17StateWithheldCents": 350000
+        }
+      ]
+    },
+    "expected": { "ca.taxableIncomeCents": 7429400, "ca.totalTaxCents": 319600, "ca.refundCents": 30400 }
+  },
+  {
+    "id": "co-dr0104-2025",
+    "sourceCitation": "Colorado DOR Form DR 0104 Individual Income Tax Booklet (2025), Line 14 4.40% Tax Computation and Line 32b TABOR Refund, pages 8-14; https://tax.colorado.gov/DR0104",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "CO",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Front Range Co",
+          "box1WagesCents": 7000000,
+          "box2FedWithheldCents": 0,
+          "state": "CO",
+          "box16StateWagesCents": 7000000,
+          "box17StateWithheldCents": 250000
+        }
+      ]
+    },
+    "expected": { "co.taxableIncomeCents": 5425000, "co.totalTaxCents": 236200, "co.refundCents": 13800 }
+  },
+  {
+    "id": "hi-n11-2025",
+    "sourceCitation": "Hawaii DOTAX Form N-11 Instructions (2025), Standard Deduction, Personal Exemptions, and Tax Rate Schedules, pages 22-35; https://tax.hawaii.gov/forms/a1_b1_1income/",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "HI",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Aloha Works",
+          "box1WagesCents": 5500000,
+          "box2FedWithheldCents": 0,
+          "state": "HI",
+          "box16StateWagesCents": 5500000,
+          "box17StateWithheldCents": 350000
+        }
+      ]
+    },
+    "expected": { "hi.taxableIncomeCents": 4945600, "hi.totalTaxCents": 265000, "hi.refundCents": 85000 }
+  },
+  {
+    "id": "hi-n11-2025-mfs",
+    "sourceCitation": "Hawaii DOTAX Form N-11 Instructions (2025), Married Filing Separately Standard Deduction and Schedule I Rate Table, pages 22-35; https://tax.hawaii.gov/forms/a1_b1_1income/",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "mfs",
+      "state": "HI",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Koa Marine",
+          "box1WagesCents": 6000000,
+          "box2FedWithheldCents": 0,
+          "state": "HI",
+          "box16StateWagesCents": 6000000,
+          "box17StateWithheldCents": 380000
+        }
+      ]
+    },
+    "expected": { "hi.taxableIncomeCents": 5445600, "hi.totalTaxCents": 303000, "hi.refundCents": 77000 }
+  },
+  {
+    "id": "id-form40-2025",
+    "sourceCitation": "Idaho State Tax Commission Form 40 Instructions (2025), Line 20 Tax Computation (5.3% over $4,811), Grocery Credit, and Line 29 Building Fund, pages 10-16; https://tax.idaho.gov/taxes/income-tax/individual-income/forms/",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "ID",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Boise Timber",
+          "box1WagesCents": 6000000,
+          "box2FedWithheldCents": 0,
+          "state": "ID",
+          "box16StateWagesCents": 6000000,
+          "box17StateWithheldCents": 220000
+        }
+      ]
+    },
+    "expected": { "id.taxableIncomeCents": 4425000, "id.totalTaxCents": 194500, "id.refundCents": 25500 }
+  },
+  {
+    "id": "mt-form2-2025",
+    "sourceCitation": "Montana DOR Form 2 Individual Income Tax Instructions (2025), Line 6 Taxable Income and Two-Bracket Tax Rate Schedule, pages 8-12; https://mtrevenue.gov/taxes/individual-income-tax/",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "MT",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Big Sky Ops",
+          "box1WagesCents": 6500000,
+          "box2FedWithheldCents": 0,
+          "state": "MT",
+          "box16StateWagesCents": 6500000,
+          "box17StateWithheldCents": 280000
+        }
+      ]
+    },
+    "expected": { "mt.taxableIncomeCents": 4925000, "mt.totalTaxCents": 265300, "mt.refundCents": 14700 }
+  },
+  {
+    "id": "nm-pit1-2025",
+    "sourceCitation": "New Mexico TRD Form PIT-1 Instructions (2025), Line 17 Taxable Income and New Mexico Tax Rate Schedule, pages 14-20; https://www.tax.newmexico.gov/individuals/personal-income-tax-information-overview/",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "NM",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Mesa Systems",
+          "box1WagesCents": 6000000,
+          "box2FedWithheldCents": 0,
+          "state": "NM",
+          "box16StateWagesCents": 6000000,
+          "box17StateWithheldCents": 200000
+        }
+      ]
+    },
+    "expected": { "nm.taxableIncomeCents": 4425000, "nm.totalTaxCents": 167100, "nm.refundCents": 32900 }
+  },
+  {
+    "id": "or-or40-2025",
+    "sourceCitation": "Oregon DOR Form OR-40 Instructions (2025), Line 10 Federal Tax Subtraction, Line 17 Standard Deduction, and Tax Rate Charts, pages 22-36; https://www.oregon.gov/dor/forms/Pages/default.aspx",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "OR",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Cascade Goods",
+          "box1WagesCents": 7500000,
+          "box2FedWithheldCents": 0,
+          "state": "OR",
+          "box16StateWagesCents": 7500000,
+          "box17StateWithheldCents": 550000
+        }
+      ]
+    },
+    "expected": { "or.taxableIncomeCents": 6421000, "or.totalTaxCents": 505200, "or.refundCents": 44800 }
+  },
+  {
+    "id": "or-or40-2025-hoh",
+    "sourceCitation": "Oregon DOR Form OR-40 Instructions (2025), Head of Household Standard Deduction and Chart J Rate Schedule, pages 24-36; https://www.oregon.gov/dor/forms/Pages/default.aspx",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "hoh",
+      "state": "OR",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Willamette Co",
+          "box1WagesCents": 8500000,
+          "box2FedWithheldCents": 0,
+          "state": "OR",
+          "box16StateWagesCents": 8500000,
+          "box17StateWithheldCents": 600000
+        }
+      ]
+    },
+    "expected": { "or.taxableIncomeCents": 7341500, "or.totalTaxCents": 554800, "or.refundCents": 45200 }
+  },
+  {
+    "id": "ut-tc40-2025",
+    "sourceCitation": "Utah State Tax Commission Form TC-40 Instructions (2025), Line 16 4.50% Tax Rate and Taxpayer Tax Credit Worksheet, pages 10-15; https://incometax.utah.gov/forms",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-18",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "single",
+      "state": "UT",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Wasatch Inc",
+          "box1WagesCents": 7000000,
+          "box2FedWithheldCents": 0,
+          "state": "UT",
+          "box16StateWagesCents": 7000000,
+          "box17StateWithheldCents": 280000
+        }
+      ]
+    },
+    "expected": { "ut.taxableIncomeCents": 7000000, "ut.totalTaxCents": 287800, "ut.amountOwedCents": 7800 }
+  }
+]

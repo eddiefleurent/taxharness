@@ -1,0 +1,282 @@
+import { FILING_STATUSES, STATE_CODES, TAX_YEARS } from "../../tax/core/schemas.js";
+import { ALL_FILING_STATES, CALCULATED_STATES, NO_INCOME_TAX_STATES } from "../../tax/states/client.js";
+import { taxInputJsonSchema } from "./input-diagnostics.js";
+import type { McpResource, McpResourceContent } from "./protocol.js";
+import { MCP_TOOLS } from "./tools.js";
+
+export const MCP_RESOURCES: readonly McpResource[] = [
+  {
+    uri: "taxharness://catalog",
+    name: "catalog",
+    title: "TaxHarness catalog",
+    description:
+      "Supported tax years, filing statuses, state codes, and every tool name: the 11 HTTP tools plus the stdio-only packet, ingest, workspace, hub, amendment, reasoning, investor and UI bridge tools.",
+    mimeType: "application/json",
+  },
+  {
+    uri: "taxharness://schema/tax-return-input",
+    name: "tax-return-input-schema",
+    title: "TaxReturnInput schema",
+    description: "Full JSON schema for TaxReturnInput, generated on demand.",
+    mimeType: "application/json",
+  },
+  {
+    uri: "taxharness://guides/interview",
+    name: "interview-guide",
+    title: "Interview guide",
+    description: "Concise deterministic interview and privacy workflow guide.",
+    mimeType: "text/markdown",
+  },
+  {
+    uri: "taxharness://guides/filing",
+    name: "filing-guide",
+    title: "Filing bridge guide",
+    description: "Last-mile filing bridge workflow for e-file transfer, external reconciliation, and local paper packets.",
+    mimeType: "text/markdown",
+  },
+];
+
+export const WORKSPACE_GUIDE_URI = "taxharness://guides/workspace";
+export const EXTRACTION_RECORDS_GUIDE_URI = "taxharness://guides/extraction-records";
+const WORKSPACE_RESOURCE: McpResource = {
+  uri: WORKSPACE_GUIDE_URI,
+  name: "workspace-guide",
+  title: "Local workspace guide",
+  description: "Local stdio workspace workflow: open, patch, explain, compare, check readiness, and opt in to local browser review.",
+  mimeType: "text/markdown",
+};
+const EXTRACTION_RECORDS_RESOURCE: McpResource = {
+  uri: EXTRACTION_RECORDS_GUIDE_URI,
+  name: "extraction-records-guide",
+  title: "Extraction records guide",
+  description: "Compact field guide for taxharness_submit_extraction record arrays and taxharness_ingest_files brokerage CSV headers.",
+  mimeType: "text/markdown",
+};
+export const LOCAL_MCP_RESOURCES = [...MCP_RESOURCES, WORKSPACE_RESOURCE, EXTRACTION_RECORDS_RESOURCE];
+
+const WORKSPACE_NOTE =
+  "Available only over local stdio (bun run mcp; equivalent to bun src/mcp/server.ts); keeps a return in a local workspace with a revision log.";
+const STDIO_ONLY_TOOLS: ReadonlyArray<{ name: string; note: string }> = [
+  {
+    name: "taxharness_filing_packet",
+    note: "Available only over local stdio (bun run mcp; equivalent to bun src/mcp/server.ts); writes PDFs to a local outputDir.",
+  },
+  {
+    name: "taxharness_ingest_files",
+    note: "Available only over local stdio (bun run mcp; equivalent to bun src/mcp/server.ts); reads tax documents from local paths.",
+  },
+  {
+    name: "taxharness_submit_extraction",
+    note: "Available only over local stdio (bun run mcp; equivalent to bun src/mcp/server.ts); merges records your agent read from documents into a draft or workspace.",
+  },
+  ...[
+    "taxharness_workspace_open",
+    "taxharness_workspace_patch",
+    "taxharness_workspace_undo",
+    "taxharness_workspace_redo",
+    "taxharness_workspace_status",
+    "taxharness_workspace_export_snapshot",
+    "taxharness_workspace_export_carryforward",
+    "taxharness_workspace_confirm",
+    "taxharness_roll_forward",
+  ].map((name) => ({ name, note: WORKSPACE_NOTE })),
+  {
+    name: "taxharness_amend_return",
+    note: "Local stdio only: prepare a Form 1040-X amendment draft (2022–2026; full multi-form packets for 2025). Nothing filed.",
+  },
+  ...[
+    "taxharness_hub_list",
+    "taxharness_hub_manage",
+    "taxharness_hub_archive",
+    "taxharness_hub_lineage",
+    "taxharness_workspace_export_workpaper",
+  ].map((name) => ({ name, note: WORKSPACE_NOTE })),
+  ...["taxharness_explain_line", "taxharness_diff_returns", "taxharness_check_gaps", "taxharness_second_opinion"].map((name) => ({
+    name,
+    note: "Available only over local stdio (bun run mcp; equivalent to bun src/mcp/server.ts); explains a return or a workspace revision.",
+  })),
+  ...["taxharness_reconcile_equity_comp", "taxharness_fill_wallet_basis", "taxharness_inspect_wash_sales"].map((name) => ({
+    name,
+    note: "Available only over local stdio (bun run mcp; equivalent to bun src/mcp/server.ts); previews or atomically applies investor adjustments on a local workspace.",
+  })),
+  ...["taxharness_ui_bridge_start", "taxharness_ui_bridge_stop"].map((name) => ({
+    name,
+    note: "Available only over local stdio (bun run mcp; equivalent to bun src/mcp/server.ts); links a local browser tab to a workspace over 127.0.0.1.",
+  })),
+];
+
+let cachedSchema: string | null = null;
+
+function schemaText(): string {
+  if (cachedSchema === null) cachedSchema = JSON.stringify(taxInputJsonSchema(), null, 2);
+  return cachedSchema;
+}
+
+function catalogText(headless = false): string {
+  const stdioTools = headless ? STDIO_ONLY_TOOLS.filter((tool) => !tool.name.startsWith("taxharness_ui_bridge_")) : STDIO_ONLY_TOOLS;
+  return JSON.stringify(
+    {
+      taxYears: [...TAX_YEARS],
+      filingStatuses: [...FILING_STATUSES],
+      stateCodes: [...STATE_CODES],
+      filingStates: [...ALL_FILING_STATES],
+      calculatedStates: [...CALCULATED_STATES],
+      noIncomeTaxStates: [...NO_INCOME_TAX_STATES],
+      tools: [...MCP_TOOLS.map((tool) => tool.name), ...stdioTools.map((tool) => tool.name)],
+      httpTools: MCP_TOOLS.map((tool) => tool.name),
+      stdioOnlyTools: stdioTools.map(({ name, note }) => ({ name, stdioOnly: true, note })),
+    },
+    null,
+    2,
+  );
+}
+
+const INTERVIEW_GUIDE = [
+  "# TaxHarness interview guide",
+  "",
+  "1. Start from `taxharness_template` (or read `taxharness://schema/tax-return-input`) and remove example records.",
+  "2. Call `taxharness_interview` with `input` and caller-held `answers` (plus optional non-PII `intent`); ask the question it returns as `next`, then repeat with confirmed answers.",
+  "3. Never send real SSNs, passwords, PINs, or bank details. Use anonymous local labels for people, employers, and accounts.",
+  "4. Keep all tax arithmetic in TaxHarness: call `taxharness_validate` then `taxharness_calculate`. Do not compute taxes in the agent.",
+  "5. For filing prep, call `taxharness_transfer_sheet` for reconciled filing lines and `taxharness_txf` for a TXF exchange file; both block on unresolved invariants and never echo caller labels such as employer or payer names.",
+  "6. Treat every result as provisional until the taxpayer reviews and files with a filing provider. TaxHarness never files for anyone.",
+  "7. Never interpret a missing document as zero income, and discard dependent answers after household or tax-year changes.",
+  "",
+].join("\n");
+
+const FILING_GUIDE = [
+  "# TaxHarness filing bridge guide",
+  "",
+  "1. Pre-flight: call `taxharness_validate`, `taxharness_calculate`, and `taxharness_filing_plan`. If `readyToFile` is `false`, resolve `blockingReasons` before transferring.",
+  "2. Choose a path: present all eligible `options[]` (FreeTaxUSA, Cash App Taxes, OLT, IRS Free File Fillable Forms, Paper Filing, TXF) with costs, pros, and cons.",
+  "3. Transfer: follow `sections[]` in wizard order. Keep SSNs, bank numbers, 2FA, CAPTCHAs, and final Submit strictly in human control; never bypass CAPTCHAs, bot checks, or provider Terms of Service.",
+  "4. Reconcile: before handing off to the human to sign and submit an e-file return, call `taxharness_reconcile_external` with the provider's Summary totals (default $1 / 100-cent tolerance) and require `readyToSubmit === true`.",
+  "5. Paper packet (local stdio MCP only): call `taxharness_filing_packet` with an absolute `outputDir` to write `00-cover-checklist.pdf`, `01-federal-1040-packet.pdf`, and one `02-state-<CODE>-packet.pdf` (or `02-state-<CODE>-worksheet-DO-NOT-MAIL.pdf`, which is not mail-ready) per income-tax state (2 + N PDFs). Optionally pass `filer` (name, SSN, address, direct deposit) to pre-fill identity fields locally; it is never stored or echoed.",
+  "6. Free/direct options: `taxharness_filing_plan` takes an optional `irsFreeFileAgiLimitCents` (default 5,100,000 = $51,000) for IRS Free File guided-software eligibility. IRS Direct File is not an option TaxHarness can check or assume; confirm current availability and your state's participation on irs.gov. For state returns, use your state revenue department's official portal or direct e-file program where offered.",
+  "7. `taxharness_reconcile_external` sign convention: `refundOrOwedCents` is positive for a refund and negative for an amount owed, for both federal and each state. Use the bottom-line federal amount (Form 1040 line 35a or 37), which includes any line 38 estimated tax penalty that `taxharness_calculate` leaves out of its own `refundOrOwedCents`.",
+  "",
+].join("\n");
+
+const WORKSPACE_GUIDE_BASE = [
+  "# TaxHarness local workspace guide",
+  "",
+  "Workspaces are local stdio only. Start with `bun run mcp` from the TaxHarness checkout (equivalent to `bun src/mcp/server.ts`). Workspaces live under `taxharness/workspaces/<id>` in the OS per-user app-data directory by default; set `TAXHARNESS_WORKSPACE_DIR` to change the root, or pass an absolute directory path as `workspace`.",
+  "",
+  "`taxharness_workspace_patch` examples (`field` is a top-level `TaxReturnInput` key, never a dotted path; replace whole nested objects, shallow-merge with `merge`, or use `collection`/`id`/`changes`):",
+  "```json",
+  '{"workspace":"my-return","expectedRevision":1,"operations":[',
+  '  {"op":"set","field":"roundingMode","value":"wholeDollar"},',
+  '  {"op":"set","field":"scheduleA","value":{"charitableCashCents":50000}}',
+  "]}",
+  "```",
+  "```json",
+  '{"workspace":"my-return","expectedRevision":2,"operations":[',
+  '  {"op":"add","collection":"form1099Ints","record":{"id":"int-1","payer":"Bank","box1InterestCents":1200}},',
+  '  {"op":"update","collection":"w2s","id":"w2-1","changes":{"box1WagesCents":8500000}}',
+  "]}",
+  "```",
+  "```json",
+  '{"workspace":"my-return","expectedRevision":3,"operations":[',
+  '  {"op":"merge","field":"scheduleA","value":{"charitableCashCents":75000}}',
+  "]}",
+  "```",
+  "",
+  '1. Create a blank draft with `taxharness_workspace_open` and `{"workspace":"my-return","taxYear":2025,"filingStatus":"single","state":"NC"}`. Use the taxpayer’s confirmed year, filing status and state. Pass only `{"workspace":"my-return"}` to reopen it, or seed a new workspace with `input` or `inputPath`.',
+  "2. Keep the returned `revision`. Use `taxharness_workspace_patch` with `expectedRevision` and typed `operations`. Amounts are integer cents. If the revision moved, read `taxharness_workspace_status` and inspect the changes before retrying.",
+  "3. A blank draft is not filing-ready: it starts in cents mode with an unconfirmed dependent roster. For filing, set `roundingMode` to `wholeDollar` and supply the confirmed `federalDependentCredits` roster. Use `{dependents:[]}` only when confirmed. Recheck `blockingReasons`.",
+  "4. For a filed packet, use `taxharness_second_opinion` with workspace and either `packet` (required `taxYear` matching the workspace year plus typed JSON lines) or `packetPdfPath` (absolute path to a local TaxHarness 2025 AcroForm PDF, max 25 MB). For flattened, scanned, or non-TaxHarness PDFs, triage pages with `taxharness_ingest_files` pdfPages (form_1040, schedule_d, form_8949, form_1116, form_8582, form_8801, state_return), then transcribe printed amounts into packet with line evidence `{page,printedLabel,legibility}`, one verified year at a time; do not merge prior packets or invent omitted amounts. `amendReadiness` lists differing, hard-to-read and unsourced lines before a 1040-X. To seed next year from a confirmed prior-year packet, pass it to `taxharness_workspace_open` as `rollForwardFromPacket`; show the user its unreviewed carryover ledger, then after they confirm it and this year’s records are in, call `taxharness_workspace_confirm` with `confirmCarryoverLedger: {sourceYear, entryCount}` (adding records clears the review). Confirm all filed source inputs before replay. Unresolved differences are not evidence of preparer error.",
+  "5. Explain a line with `taxharness_explain_line {workspace,line}`; add `state` and omit `line` to list state lines. Compare with `taxharness_diff_returns {before:{workspace,revision},after:{workspace}}`. Use `taxharness_check_gaps {workspace}` for questions to ask; an unreported category does not mean a document is missing.",
+  "6. `taxharness_workspace_undo` and `taxharness_workspace_redo` move the head. Workspace `intent` is ignored, not stored or echoed; don’t send sensitive notes in it.",
+  "7. Call `taxharness_validate`, `taxharness_calculate` and `taxharness_filing_plan` with `{workspace}`. Review results and blockers with the taxpayer; TaxHarness never files.",
+];
+
+const WORKSPACE_GUIDE_UI_BRIDGE_STEP =
+  "8. If asked for live review, run the local UI on the same machine; call `taxharness_ui_bridge_start` with `{workspace,uiOrigin}` (default `http://127.0.0.1:8787`). Give `uiUrl` privately to that user because it contains a temporary credential. The README’s Local UI bridge protocol documents the routes. Call `taxharness_ui_bridge_stop` when done.";
+
+const WORKSPACE_GUIDE = [...WORKSPACE_GUIDE_BASE, WORKSPACE_GUIDE_UI_BRIDGE_STEP, ""].join("\n");
+const HEADLESS_WORKSPACE_GUIDE = [...WORKSPACE_GUIDE_BASE, ""].join("\n");
+
+const EXTRACTION_RECORDS_GUIDE = [
+  "# Extraction records & CSV header guide",
+  "",
+  "All money fields end in `Cents` and must be **integer cents** (e.g. `$1,234.56` = `123456`). Do not send dollar strings on engine records.",
+  "Masking: `accountId` lives on `capitalLots[].accountId` and is automatically masked in echoed drafts. Do not put SSNs, full account numbers, or passwords in `id`, `payer`, `employer`, or `description`.",
+  "",
+  "## `taxharness_submit_extraction` document wrapper",
+  "Pass `documents: [{ pageNumber, pageKind, legibility, ...recordArrays }]` (or `batch` for large PDFs). Pass `includeInput: false` with `workspace` to skip echoing the full `draft`.",
+  "",
+  "## Common record arrays",
+  "",
+  "### `w2s`",
+  "Required: `id`, `owner` (`primary`|`spouse`), `employer`, `box1WagesCents`, `box2FedWithheldCents`. Common optional: `box3SsWagesCents`, `socialSecurityTaxWithheldCents`, `box5MedicareWagesCents`, `box6MedicareWithheldCents`, `state`, `box16StateWagesCents`, `box17StateWithheldCents`, `box12` (`[{code,amountCents}]`), `box14Items` (`[{code,amountCents}]`).",
+  "```json",
+  '{"w2s":[{"id":"w2-1","owner":"primary","employer":"Acme Corp","box1WagesCents":8500000,"box2FedWithheldCents":1200000,"state":"NC","box16StateWagesCents":8500000,"box17StateWithheldCents":350000}]}',
+  "```",
+  "",
+  "### `form1099Ints`",
+  "Required: `id`, `payer`, `box1InterestCents` (**exclude** Box 3 U.S. Treasury interest). Common optional: `owner`, `box2EarlyWithdrawalPenaltyCents`, `box3UsTreasuryInterestCents`, `box4FedWithheldCents`, `box6ForeignTaxPaidCents`, `box8TaxExemptInterestCents`, `state`, `box17StateWithholdingCents`.",
+  "```json",
+  '{"form1099Ints":[{"id":"int-1","payer":"Safe Bank","box1InterestCents":42500,"box3UsTreasuryInterestCents":10000}]}',
+  "```",
+  "",
+  "### `form1099Divs`",
+  "Required: `id`, `payer`, `box1aOrdinaryDividendsCents`. Common optional: `owner`, `box1bQualifiedDividendsCents`, `box2aCapitalGainDistCents`, `box3NondividendDistributionsCents`, `box4FedWithheldCents`, `section199aDividendsCents`, `box7ForeignTaxPaidCents`, `exemptInterestDividendsCents`, `usTreasuryDividendCents`, `state`, `box16StateWithholdingCents`.",
+  "```json",
+  '{"form1099Divs":[{"id":"div-1","payer":"Index Fund","box1aOrdinaryDividendsCents":200000,"box1bQualifiedDividendsCents":180000}]}',
+  "```",
+  "",
+  "### `form1099Rs`",
+  'Required: `id`, `payer`, `box1GrossDistributionCents`. Common optional: `owner`, `box2aTaxableAmountCents`, `box2bTaxableAmountNotDetermined`, `box2bTotalDistribution`, `box4FedWithheldCents`, `box7DistributionCode` (default `"7"`), `iraSepSimple`, `isRothConversion`, `state`, `stateWithheldCents`.',
+  "```json",
+  '{"form1099Rs":[{"id":"r-1","payer":"Retirement Trust","box1GrossDistributionCents":1500000,"box2aTaxableAmountCents":1500000,"box4FedWithheldCents":150000,"box7DistributionCode":"7"}]}',
+  "```",
+  "",
+  "### `form1099Necs`",
+  "Required: `id`, `payer`, `box1NonemployeeCompensationCents`. Common optional: `owner` (default `primary`), `box4FedWithheldCents`, `state`, `stateWithheldCents`.",
+  "```json",
+  '{"form1099Necs":[{"id":"nec-1","payer":"Client LLC","owner":"primary","box1NonemployeeCompensationCents":500000}]}',
+  "```",
+  "",
+  "### `capitalLots`",
+  'Required: `id`, `source` (`1099-b`|`crypto`), `broker`, `description`, `term` (`short`|`long`), `proceedsCents`, `costBasisCents`. Common optional: `accountId` (masked on output), `symbol`, `cusip`, `quantity`, `covered` (default `true`), `dateAcquired`, `dateSold`, `washSaleDisallowedCents`, `adjustmentCode` (e.g. `"B"`), `adjustmentCents` (signed; negative increases basis), `owner`.',
+  "```json",
+  '{"capitalLots":[{"id":"lot-1","source":"1099-b","broker":"Example Broker","accountId":"1234","description":"ETF","term":"long","covered":true,"dateAcquired":"2023-01-10","dateSold":"2025-06-15","proceedsCents":500000,"costBasisCents":400000}]}',
+  "```",
+  "",
+  "## Generic brokerage CSV headers (`taxharness_ingest_files`)",
+  "Header matching ignores case, spaces, and punctuation. Required: a description column, a proceeds column, and a cost basis column.",
+  "- **Description:** `Description`, `Description of Property`, `Security Description`, `Security Name`, `Symbol`, `Ticker`",
+  "- **Account:** `Account Number`, `Account`, `Account ID`, `Account No`, `Account Name` (mapped to `capitalLots[].accountId`)",
+  "- **Dates:** `Date Acquired`, `Date Sold`",
+  "- **Amounts:** `Proceeds` (or `Net Proceeds`), `Cost Basis`, `Wash Sale`, `Quantity` / `Shares`",
+  "- **Classification:** `Term` (`Holding Period`, `Short/Long Term`), `Covered` / `Basis Reported to IRS` (`Covered Status`, `Tax Reporting Status`), `Noncovered`, `Box` (`Form 8949 Box`), `Codes` (`Adjustment Code`)",
+  "",
+  "If no coverage column is present, lots default to `covered: true` and emit an ingest warning persisted to the workspace. Crypto exports (for example an `Asset` column) instead default to `covered: false`.",
+  "",
+].join("\n");
+
+export function readMcpResource(
+  uri: unknown,
+  localStdio = false,
+  headless = false,
+): { ok: true; content: McpResourceContent } | { ok: false } {
+  if (typeof uri !== "string") return { ok: false };
+  if (localStdio && uri === WORKSPACE_GUIDE_URI)
+    return {
+      ok: true,
+      content: { uri, mimeType: WORKSPACE_RESOURCE.mimeType, text: headless ? HEADLESS_WORKSPACE_GUIDE : WORKSPACE_GUIDE },
+    };
+  if (localStdio && uri === EXTRACTION_RECORDS_GUIDE_URI)
+    return { ok: true, content: { uri, mimeType: EXTRACTION_RECORDS_RESOURCE.mimeType, text: EXTRACTION_RECORDS_GUIDE } };
+  const resource = MCP_RESOURCES.find((entry) => entry.uri === uri);
+  if (!resource) return { ok: false };
+  const text =
+    uri === "taxharness://catalog"
+      ? catalogText(headless)
+      : uri === "taxharness://schema/tax-return-input"
+        ? schemaText()
+        : uri === "taxharness://guides/filing"
+          ? FILING_GUIDE
+          : INTERVIEW_GUIDE;
+  return { ok: true, content: { uri: resource.uri, mimeType: resource.mimeType, text } };
+}

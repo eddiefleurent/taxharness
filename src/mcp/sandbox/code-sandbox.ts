@@ -1,0 +1,182 @@
+import { Worker, type WorkerOptions } from "node:worker_threads";
+import { isRecord } from "../../tax/core/guards.js";
+import type { McpToolCallResult, McpToolDefinition } from "../core/protocol.js";
+import { toolResult } from "../core/result.js";
+import { CODE_LIMITS, type CodeHost, type CodeLimits } from "./code-execute.js";
+
+const MIB = 1024 * 1024;
+const WORKER_OLD_GEN_HEADROOM_MB = 64;
+const MIN_WORKER_OLD_GEN_MB = 192;
+const WORKER_YOUNG_GEN_MB = 48;
+
+export const CODE_EXECUTE_TOOL: McpToolDefinition = {
+  name: "taxharness_code_execute",
+  title: "Run a TaxHarness script",
+  description: `Run an async JS body in a QuickJS sandbox (no fs, network, env or imports) to chain, filter and compare TaxHarness tool output in one step; return a small value. await taxharness.call(name, args) or taxharness.<tool>(args), await taxharness.search(query, category), console.log. Never do tax math in JS: get every figure from taxharness.call. Limits: ${CODE_LIMITS.timeoutMs / 1000} s, ${CODE_LIMITS.memoryBytes / MIB} MB, ${CODE_LIMITS.maxCalls} calls, ${CODE_LIMITS.maxResultBytes / 1024} KB result. Returns {result, logs, calls}.`,
+  inputSchema: {
+    type: "object",
+    properties: { code: { type: "string", minLength: 1, maxLength: 20_000 } },
+    required: ["code"],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+};
+
+const BOOT_LIMIT_MS = 15_000;
+const GRACE_MS = 1_000;
+const ACTIVE_SETTLE_GRACE_MS = 500;
+
+function isToolResult(value: unknown): value is McpToolCallResult {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.content) &&
+    value.content.every((item) => isRecord(item) && item.type === "text" && typeof item.text === "string")
+  );
+}
+
+export function workerOptionsFor(
+  limits: CodeLimits,
+  versions: Readonly<Record<string, string | undefined>> = process.versions,
+): WorkerOptions | undefined {
+  if ("bun" in versions) return undefined;
+  return {
+    resourceLimits: {
+      maxOldGenerationSizeMb: Math.max(MIN_WORKER_OLD_GEN_MB, Math.ceil(limits.memoryBytes / MIB) + WORKER_OLD_GEN_HEADROOM_MB),
+      maxYoungGenerationSizeMb: WORKER_YOUNG_GEN_MB,
+    },
+  };
+}
+
+export function runCodeInWorker(code: string, host: CodeHost, limits: CodeLimits = CODE_LIMITS): Promise<McpToolCallResult> {
+  return new Promise((resolve) => {
+    const worker = new Worker(new URL("./code-worker.ts", import.meta.url), workerOptionsFor(limits));
+    const calls: { name: string; ok: boolean }[] = [];
+    const active = new Set<Promise<void>>();
+    const callQueue: { id: unknown; name: string; args: Record<string, unknown> }[] = [];
+    const maxCalls = Math.min(limits.maxCalls, CODE_LIMITS.maxCalls);
+    let deadline = Number.POSITIVE_INFINITY;
+    let started = false;
+    let callRunning = false;
+    let finished = false;
+    const finish = (buildResult: () => McpToolCallResult) => {
+      if (finished) return;
+      finished = true;
+      callQueue.length = 0;
+      clearTimeout(timer);
+      void (async () => {
+        const keepAlive = setInterval(() => undefined, 1_000);
+        try {
+          await worker.terminate().catch(() => undefined);
+          if (active.size > 0) {
+            let settleTimer: ReturnType<typeof setTimeout> | undefined;
+            try {
+              await Promise.race([
+                Promise.allSettled([...active]),
+                new Promise<void>((done) => {
+                  settleTimer = setTimeout(done, ACTIVE_SETTLE_GRACE_MS);
+                }),
+              ]);
+            } finally {
+              if (settleTimer !== undefined) clearTimeout(settleTimer);
+            }
+          }
+        } finally {
+          clearInterval(keepAlive);
+        }
+        resolve(buildResult());
+      })();
+    };
+    const stopped = (error: string) => finish(() => toolResult({ error, logs: [], calls }, true));
+    let timer = setTimeout(() => stopped("Script sandbox did not start in time."), BOOT_LIMIT_MS);
+    const reply = (id: unknown, outcome: unknown) => {
+      if (!finished) worker.postMessage({ type: "reply", id, outcome });
+    };
+    const pumpCallQueue = () => {
+      if (callRunning || finished || callQueue.length === 0) return;
+      if (Date.now() >= deadline) {
+        stopped("Script stopped at the time limit.");
+        return;
+      }
+      const next = callQueue.shift();
+      if (!next) return;
+      callRunning = true;
+      const record = { name: next.name, ok: false };
+      calls.push(record);
+      const task = Promise.resolve()
+        .then(() => host.call(next.name, next.args))
+        .then(
+          (outcome) => {
+            record.ok = outcome.ok;
+            reply(next.id, outcome);
+          },
+          () => reply(next.id, { ok: false, error: "Tool call failed." }),
+        )
+        .finally(() => {
+          active.delete(task);
+          callRunning = false;
+          pumpCallQueue();
+        });
+      active.add(task);
+    };
+    worker.on("message", (message: unknown) => {
+      if (finished || !isRecord(message)) return;
+      if (message.type === "started") {
+        if (started) return;
+        started = true;
+        clearTimeout(timer);
+        deadline = Date.now() + limits.timeoutMs;
+        timer = setTimeout(() => stopped("Script stopped at the time limit."), limits.timeoutMs + GRACE_MS);
+        return;
+      }
+      if (message.type === "done") {
+        if (isToolResult(message.result)) {
+          const doneResult = message.result;
+          finish(() => doneResult);
+        } else {
+          stopped("Script failed.");
+        }
+        return;
+      }
+      if (message.type === "search") {
+        if (calls.length + callQueue.length >= maxCalls) {
+          reply(message.id, { ok: false, error: `Tool-call limit of ${maxCalls} reached.` });
+          return;
+        }
+        const record = { name: "taxharness_tool_search", ok: false };
+        calls.push(record);
+        const task = Promise.resolve()
+          .then(() => host.search(message.query, message.category))
+          .then(
+            (outcome) => {
+              record.ok = outcome.ok;
+              reply(message.id, outcome);
+            },
+            () => reply(message.id, { ok: false, error: "Tool search failed." }),
+          )
+          .finally(() => {
+            active.delete(task);
+          });
+        active.add(task);
+        return;
+      }
+      if (message.type !== "call") return;
+      const { name, args } = message;
+      if (typeof name !== "string" || !isRecord(args)) {
+        reply(message.id, { ok: false, error: "Tool call refused." });
+        return;
+      }
+      if (calls.length + callQueue.length >= maxCalls) {
+        reply(message.id, { ok: false, error: `Tool-call limit of ${maxCalls} reached.` });
+        return;
+      }
+      callQueue.push({ id: message.id, name, args });
+      pumpCallQueue();
+    });
+    worker.on("error", (error: unknown) => {
+      const code = isRecord(error) && typeof error.code === "string" ? error.code : "";
+      stopped(code === "ERR_WORKER_OUT_OF_MEMORY" ? "Script exceeded the memory limit." : "Script failed.");
+    });
+    worker.on("exit", () => stopped("Script failed."));
+    worker.postMessage({ type: "run", code, limits });
+  });
+}

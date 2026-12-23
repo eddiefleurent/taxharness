@@ -1,0 +1,192 @@
+import { sumSafeCents } from "./core/money.js";
+import { taxParamsFor } from "./core/params.js";
+import { type CapitalAcquisition, type CapitalLot, type TaxReturnInput, type TaxReturnInputDraft, TaxYearSchema } from "./core/schemas.js";
+import {
+  assignWalletBasis,
+  type WalletBasisAssignment,
+  type WalletBasisResult,
+  type WalletLotMethod,
+  type WalletLotOptions,
+  type WalletShortfall,
+} from "./crypto-1099da-lots.js";
+import {
+  type EquityCompReconciliation,
+  type EquityLotReconciliation,
+  fixedEquityLot,
+  reconcileEquityComp,
+} from "./equity-comp-reconciler.js";
+import { applyWashSaleChains, type WashSaleChainLink, type WashSaleChainResult, withoutLossLots } from "./wash-sale-chains.js";
+
+export interface LotDiffRow {
+  rowId: string;
+  sourceId: string;
+  kind: "changed" | "added";
+  description: string;
+  wallet?: string;
+  quantity?: number;
+  proceedsCents: number;
+  basisBeforeCents: number;
+  basisAfterCents: number;
+  dateAcquiredBefore?: string;
+  dateAcquiredAfter?: string;
+  termBefore: CapitalLot["term"];
+  termAfter: CapitalLot["term"];
+}
+
+export interface WalletBasisPreviewData {
+  method: WalletLotMethod;
+  excludesSpouse: boolean;
+  rows: LotDiffRow[];
+  basisAddedCents: number;
+  shortfallCount: number;
+  assignments: WalletBasisAssignment[];
+  shortfalls: WalletShortfall[];
+  lots: CapitalLot[];
+}
+
+export interface EquityCompReturnReconciliation {
+  excludesSpouse: boolean;
+  reconciliation: EquityCompReconciliation;
+  totalDoubleTaxedCents: number;
+}
+
+export function excludesSpouseForInput(
+  input: Pick<TaxReturnInputDraft, "taxYear" | "filingStatus" | "qualifyingSurvivingSpouse">,
+): boolean {
+  const year = TaxYearSchema.safeParse(input.taxYear);
+  if (!year.success) return false;
+  return !taxParamsFor(year.data, input.filingStatus ?? "mfj", input.qualifyingSurvivingSpouse === true).includesSpouseWages;
+}
+
+export function filterEquityReconciliation(
+  result: EquityCompReconciliation,
+  capitalLots: readonly CapitalLot[],
+  spouseOut: boolean,
+  factIds?: ReadonlySet<string>,
+): EquityCompReconciliation {
+  const fixes = result.fixes.filter(
+    (entry) => !(spouseOut && capitalLots[entry.lotIndex]?.owner === "spouse") && (!factIds || factIds.has(entry.factId)),
+  );
+  const totalAdjustmentChangeCents = sumSafeCents(
+    fixes.map((entry) => sumSafeCents([entry.neededAdjustmentCents, -entry.currentAdjustmentCents])),
+  );
+  return { ...result, fixes, totalAdjustmentChangeCents };
+}
+
+export function reconcileEquityCompForReturn(
+  input: Pick<TaxReturnInput, "taxYear" | "filingStatus" | "qualifyingSurvivingSpouse" | "capitalLots" | "equityCompFacts" | "w2s">,
+  factIds?: ReadonlySet<string>,
+): EquityCompReturnReconciliation {
+  const spouseOut = excludesSpouseForInput(input);
+  const w2s = spouseOut ? input.w2s.filter((w2) => w2.owner !== "spouse") : input.w2s;
+  const raw = reconcileEquityComp({ capitalLots: input.capitalLots, equityCompFacts: input.equityCompFacts, w2s }, spouseOut);
+  const reconciliation = filterEquityReconciliation(raw, input.capitalLots, spouseOut, factIds);
+  const totalDoubleTaxedCents = sumSafeCents(reconciliation.fixes.map((entry) => entry.doubleTaxedCents));
+  return { excludesSpouse: spouseOut, reconciliation, totalDoubleTaxedCents };
+}
+
+export function applyEquityCompFixesForReturn<
+  T extends Pick<TaxReturnInput, "taxYear" | "filingStatus" | "qualifyingSurvivingSpouse" | "capitalLots" | "equityCompFacts" | "w2s">,
+>(
+  input: T,
+  factIds?: ReadonlySet<string>,
+): { input: T; applied: EquityLotReconciliation[]; reconciliation: EquityCompReturnReconciliation } {
+  const reconciliation = reconcileEquityCompForReturn(input, factIds);
+  const fixes = reconciliation.reconciliation.fixes;
+  if (fixes.length === 0) return { input, applied: [], reconciliation };
+  const capitalLots = [...input.capitalLots];
+  for (const entry of fixes) {
+    const lot = capitalLots[entry.lotIndex];
+    if (lot) capitalLots[entry.lotIndex] = fixedEquityLot(lot, entry);
+  }
+  return { input: { ...input, capitalLots }, applied: fixes, reconciliation };
+}
+
+function walletDiffRow(before: CapitalLot | undefined, after: CapitalLot, sourceId: string): LotDiffRow {
+  return {
+    rowId: after.id,
+    sourceId,
+    kind: before ? "changed" : "added",
+    description: after.description,
+    wallet: [after.broker, after.accountId].filter((part) => part?.trim()).join(" "),
+    ...(after.quantity !== undefined ? { quantity: after.quantity } : {}),
+    proceedsCents: after.proceedsCents,
+    basisBeforeCents: before?.costBasisCents ?? 0,
+    basisAfterCents: after.costBasisCents,
+    ...(before?.dateAcquired !== undefined ? { dateAcquiredBefore: before.dateAcquired } : {}),
+    ...(after.dateAcquired !== undefined ? { dateAcquiredAfter: after.dateAcquired } : {}),
+    termBefore: before?.term ?? after.term,
+    termAfter: after.term,
+  };
+}
+
+export function buildWalletBasisDiffRows(beforeLots: readonly CapitalLot[], result: WalletBasisResult): LotDiffRow[] {
+  const sourceOf = new Map([...result.assignments, ...result.shortfalls].map((row) => [row.rowId, row.disposalId]));
+  return result.lots.flatMap((lot, index) => {
+    const before = beforeLots[index];
+    if (before === lot) return [];
+    return [walletDiffRow(before, lot, sourceOf.get(lot.id) ?? lot.id)];
+  });
+}
+
+export function previewWalletBasisForReturn(
+  capitalLots: readonly CapitalLot[],
+  capitalAcquisitions: readonly CapitalAcquisition[],
+  options: WalletLotOptions & { excludesSpouse?: boolean } = {},
+): WalletBasisPreviewData {
+  const method: WalletLotMethod = options.method ?? "fifo";
+  const spouseOut = options.excludesSpouse === true;
+  let mergedResult: WalletBasisResult;
+  if (!spouseOut) {
+    mergedResult = assignWalletBasis(capitalLots, capitalAcquisitions, { method, specificIds: options.specificIds });
+  } else {
+    const activeIndices: number[] = [];
+    const activeLots: CapitalLot[] = [];
+    capitalLots.forEach((lot, index) => {
+      if (lot.owner !== "spouse") {
+        activeIndices.push(index);
+        activeLots.push(lot);
+      }
+    });
+    const activeResult = assignWalletBasis(activeLots, capitalAcquisitions, { method, specificIds: options.specificIds });
+    const reassembled = [...capitalLots];
+    activeIndices.forEach((origIndex, activeIndex) => {
+      const updated = activeResult.lots[activeIndex];
+      if (updated !== undefined) reassembled[origIndex] = updated;
+    });
+    const appended = activeResult.lots.slice(activeLots.length);
+    mergedResult = { ...activeResult, lots: [...reassembled, ...appended] };
+  }
+  const rows = buildWalletBasisDiffRows(capitalLots, mergedResult);
+  return {
+    method,
+    excludesSpouse: spouseOut,
+    rows,
+    basisAddedCents: sumSafeCents(mergedResult.assignments.map((row) => row.costBasisCents)),
+    shortfallCount: mergedResult.shortfalls.length,
+    assignments: mergedResult.assignments,
+    shortfalls: mergedResult.shortfalls,
+    lots: mergedResult.lots,
+  };
+}
+
+export function inspectWashSaleChains(
+  capitalLots: readonly CapitalLot[],
+  capitalAcquisitions: readonly CapitalAcquisition[],
+  excludesSpouse = false,
+): WashSaleChainResult {
+  const chain = applyWashSaleChains(capitalLots, capitalAcquisitions);
+  if (!excludesSpouse) return chain;
+  return withoutLossLots(chain, new Set(capitalLots.filter((lot) => lot.owner === "spouse").map((lot) => lot.id)));
+}
+
+export function groupWashSaleLinksBySecurity(links: readonly WashSaleChainLink[]): Array<[string, WashSaleChainLink[]]> {
+  const groups = new Map<string, WashSaleChainLink[]>();
+  for (const link of links) groups.set(link.securityKey, [...(groups.get(link.securityKey) ?? []), link]);
+  return [...groups.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, rows]) => [
+      key,
+      [...rows].sort((x, y) => x.lossSoldDate.localeCompare(y.lossSoldDate) || x.lossLotId.localeCompare(y.lossLotId)),
+    ]);
+}

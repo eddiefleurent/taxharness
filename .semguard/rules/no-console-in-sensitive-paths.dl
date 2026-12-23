@@ -1,0 +1,15 @@
+% Never log from redaction, ingest pipeline, AI extraction, workspace, parser, MCP, server, or UI modules (AGENTS.md: never log private data).
+
+sensitive_path(File) :- ts:file(File), startsWith(File, "src/redaction/").
+sensitive_path(File) :- ts:file(File), startsWith(File, "src/pipeline/").
+sensitive_path(File) :- ts:file(File), startsWith(File, "src/ai/").
+sensitive_path(File) :- ts:file(File), startsWith(File, "src/workspace/").
+sensitive_path(File) :- ts:file(File), startsWith(File, "src/parsers/").
+sensitive_path(File) :- ts:file(File), startsWith(File, "src/mcp/").
+sensitive_path(File) :- ts:file(File), startsWith(File, "src/server/").
+sensitive_path(File) :- ts:file(File), startsWith(File, "src/ui/").
+
+ts:expr(Member, _, "member", _, File, Line),
+ts:operand(Member, 0, Receiver),
+ts:expr(Receiver, _, "name", "console", File, _),
+sensitive_path(File)

@@ -1,0 +1,162 @@
+import { deflateSync } from "node:zlib";
+import { PDFDocument } from "pdf-lib";
+import { describe, expect, it } from "vitest";
+import {
+  countPdfPageObjects,
+  INGEST_MAX_PDF_IMAGE_DIMENSION,
+  INGEST_MAX_PDF_STREAM_BYTES,
+  preflightEncryptedPdfStructure,
+  preflightPdfBytes,
+  preflightPdfStructure,
+} from "../../src/security/pdf-preflight.js";
+import { findEnclosingDict, parseTopLevelDict } from "../../src/security/pdf-preflight-lexer.js";
+
+const encoder = new TextEncoder();
+
+function concatBytes(parts: readonly Uint8Array[]): Uint8Array<ArrayBuffer> {
+  const total = parts.reduce((sum, part) => sum + part.byteLength, 0);
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const part of parts) {
+    out.set(part, offset);
+    offset += part.byteLength;
+  }
+  return out;
+}
+
+function wrapStreamPdf(dictBody: string, body: Uint8Array, extraObjs = ""): Uint8Array<ArrayBuffer> {
+  return concatBytes([
+    encoder.encode(`%PDF-1.5\n${extraObjs}1 0 obj\n<< ${dictBody} /Length ${body.byteLength} >>\nstream\n`),
+    body,
+    encoder.encode("\nendstream\nendobj\n%%EOF\n"),
+  ]);
+}
+
+function deflateStages(payload: Uint8Array, stages: number): Uint8Array<ArrayBuffer> {
+  let current: Uint8Array = payload;
+  for (let i = 0; i < stages; i++) current = new Uint8Array(deflateSync(current));
+  return new Uint8Array(current);
+}
+
+describe("findEnclosingDict budget exhaustion", () => {
+  it("never returns a spoofed inner dictionary when the scan budget runs out before the real opener", () => {
+    const head = "<< /Filter [/FlateDecode /FlateDecode /FlateDecode] /S (";
+    const junk = "\\(<<".repeat(9000);
+    const tail = "<< ) /Type /ObjStm /Length 10 >>\nstream\n";
+    const text = head + junk + tail;
+    const found = findEnclosingDict(encoder.encode(text), text.indexOf("/Type"));
+    expect(found === null || found.start === 0).toBe(true);
+  });
+
+  it("finds the real dictionary for a small honest object stream header", () => {
+    const text = "<< /Filter /FlateDecode /Type /ObjStm /Length 4 >>\nstream\n";
+    const found = findEnclosingDict(encoder.encode(text), text.indexOf("/Type"));
+    expect(found?.start).toBe(0);
+  });
+});
+
+describe("compressed PDF scan work", () => {
+  it.each([1000, 2000, 4000])("bounds repeated comment lookahead for %i tokens", async (count) => {
+    const bytes = encoder.encode(`%PDF-1.5\n% ${"/Type%".repeat(count)}\n/Other\n`);
+    await expect(preflightPdfBytes(bytes, bytes.length)).rejects.toMatchObject({ reason: "too_complex" });
+    expect(() => countPdfPageObjects(bytes)).toThrow("too_complex");
+  });
+
+  it.each(["ObjStm", "XRef"])("checks overlapping %s markers inside type lookahead", async (type) => {
+    const bytes = encoder.encode(
+      `%PDF-1.5\n<< /Type % << /Type /${type} /Filter 9 0 R /Size 999999 >> stream\n/ObjStm /Length 0 >> stream\nendstream\n`,
+    );
+    await expect(preflightPdfBytes(bytes, bytes.length)).rejects.toMatchObject({ reason: "too_complex" });
+  });
+});
+
+describe("parseTopLevelDict key-value pairing", () => {
+  it("skips unknown key values including tracked names, refs, nested dicts, arrays, strings, and names over 64 bytes", () => {
+    const longKey = `/${"K".repeat(80)}`;
+    const longVal = `/${"V".repeat(80)}`;
+    const dict = [
+      "<<",
+      "/A /Subtype",
+      "/B /Type",
+      "/C /Filter",
+      "/Ref 12 0 R",
+      "/Nested << /Filter /LZWDecode /Subtype /Image /Width 99999 >>",
+      "/Arr [/Subtype /Image /Filter [/LZWDecode] << /Type /XRef >> (nested\\)text)]",
+      "/Lit (\\( /Filter /LZWDecode \\))",
+      "/Hex <48656c6c6f>",
+      `${longKey} ${longVal}`,
+      "/Scalar 3.14",
+      "/Flag true",
+      "/Filter [/FlateDecode /FlateDecode /FlateDecode]",
+      "/Type /XObject",
+      "/Subtype /Form",
+      "/Length 42",
+      ">>",
+    ].join(" ");
+    const bytes = encoder.encode(dict);
+    const info = parseTopLevelDict(bytes, 0, bytes.length);
+    expect(info.invalid).toBe(false);
+    expect(info.filters).toEqual(["FlateDecode", "FlateDecode", "FlateDecode"]);
+    expect(info.type).toBe("XObject");
+    expect(info.subtype).toBe("Form");
+    expect(info.length).toBe(42);
+    expect(info.filterInvalid).toBe(false);
+    expect(info.typeInvalid).toBe(false);
+    expect(info.subtypeInvalid).toBe(false);
+  });
+
+  it.each(["/X /Subtype", "/X /Type", "/X /Filter", `/${"A".repeat(72)} /Subtype`])(
+    "rejects a crafted 3-stage /FlateDecode inflation bomb hidden behind %s",
+    async (decoyPair) => {
+      const bomb = deflateStages(new Uint8Array(INGEST_MAX_PDF_STREAM_BYTES + 4 * 1024 * 1024), 3);
+      const pdf = wrapStreamPdf(`${decoyPair} /Filter [/FlateDecode /FlateDecode /FlateDecode]`, bomb);
+      await expect(preflightPdfBytes(pdf, 20_000_000)).rejects.toMatchObject({ reason: "too_large" });
+    },
+  );
+
+  it.each(["/X /Subtype", "/X /Type", "/X /Filter", "/Ref 9 0 R", `/${"B".repeat(72)} /Type`])(
+    "rejects an oversized /Subtype /Image stream hidden behind %s",
+    async (decoyPair) => {
+      const fakeJpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+      const pdf = wrapStreamPdf(
+        `${decoyPair} /Type /XObject /Subtype /Image /Width ${INGEST_MAX_PDF_IMAGE_DIMENSION + 1} /Height 100 /Filter /DCTDecode`,
+        fakeJpeg,
+      );
+      await expect(preflightPdfBytes(pdf, 20_000_000)).rejects.toMatchObject({ reason: "too_large" });
+      expect(() => preflightPdfStructure(pdf, 20_000_000)).toThrow("too_large");
+    },
+  );
+
+  it("fails closed on malformed Stream, Image, XRef, and ObjStm dictionaries", async () => {
+    const body = deflateStages(encoder.encode("ok"), 1);
+    const wrapRaw = (dict: string) =>
+      concatBytes([encoder.encode(`%PDF-1.5\n1 0 obj\n<< ${dict} >>\nstream\n`), body, encoder.encode("\nendstream\nendobj\n%%EOF\n")]);
+    const malformedStreams = [
+      `123 /Filter /FlateDecode /Length ${body.byteLength}`,
+      `/Filter /FlateDecode /Length ${body.byteLength} /DanglingKey`,
+      `/Arr [1 2 /Filter /FlateDecode /Length ${body.byteLength}`,
+      `/Bad ] /Filter /FlateDecode /Length ${body.byteLength}`,
+      `/Type /XObject /Subtype /Image /Width 10 /Height 10 /Filter /FlateDecode /Length ${body.byteLength} /Dangling`,
+      `/Type /XRef /Size 10 /W [1 2 1] 999 /Filter /FlateDecode /Length ${body.byteLength}`,
+    ];
+    for (const dict of malformedStreams) {
+      await expect(preflightPdfBytes(wrapRaw(dict), 20_000_000), dict).rejects.toMatchObject({ reason: "too_complex" });
+    }
+    const malformedObjStm = wrapRaw(`/Type /ObjStm /N 1 /First 0 999 /Filter /FlateDecode /Length ${body.byteLength}`);
+    await expect(preflightPdfBytes(malformedObjStm, 20_000_000)).rejects.toMatchObject({ reason: "unreadable" });
+  });
+
+  it("keeps valid pdf-lib documents and unknown-key stream dictionaries passing all preflight entrypoints", async () => {
+    const doc = await PDFDocument.create();
+    doc.addPage([300, 400]).drawText("Key-value preflight check");
+    const bytes = await doc.save({ useObjectStreams: true });
+    expect(preflightPdfStructure(bytes, 20_000_000)).toEqual({ compressed: true });
+    await expect(preflightEncryptedPdfStructure(bytes, 20_000_000)).resolves.toEqual({ compressed: true });
+    await expect(preflightPdfBytes(bytes, 20_000_000)).resolves.toEqual({ compressed: true });
+
+    const small = deflateStages(encoder.encode("BT (Hi) Tj ET"), 1);
+    const benign = wrapStreamPdf(`/X /Subtype /Y /Type /Z 5 0 R /Long${"N".repeat(70)} /Val${"M".repeat(70)} /Filter /FlateDecode`, small);
+    expect(preflightPdfStructure(benign, 20_000_000)).toEqual({ compressed: false });
+    await expect(preflightPdfBytes(benign, 20_000_000)).resolves.toEqual({ compressed: false });
+  });
+});

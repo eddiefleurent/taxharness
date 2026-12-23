@@ -1,0 +1,397 @@
+import { spawnSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
+import { filterPlanByMode } from "../../scripts/verify/pr-check.js";
+import { planPrCheck } from "../../scripts/verify/pr-check-plan.js";
+
+const ROOT = process.cwd();
+const WORKFLOWS_DIR = ".github/workflows";
+const ACTIONS_DIR = ".github/actions";
+const WORKFLOW_FILE = /\.ya?ml$/;
+const ACTION_FILE = /^action\.ya?ml$/;
+const BLOCK_SCALAR_HEADER = /^([ \t]*)(?:-\s+)?[^#\n]+:\s*[>|][0-9+-]*\s*(?:#.*)?$/;
+const USES_LINE = /^[ \t]*(?:-\s+)?uses:\s*(.+?)\s*$/;
+const LOCAL_OR_DOCKER_REF = /^(?:['"])?(?:\.\/|docker:\/\/)/;
+const PINNED_ACTION_REF = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*@[0-9a-f]{40}\s+#\s*v\S+$/;
+
+interface UsesReference {
+  line: number;
+  value: string;
+}
+
+function indentWidth(line: string): number {
+  let width = 0;
+  for (const ch of line) {
+    if (ch === " ") width += 1;
+    else if (ch === "\t") width += 2;
+    else break;
+  }
+  return width;
+}
+
+function extractUsesReferences(yaml: string): UsesReference[] {
+  const refs: UsesReference[] = [];
+  const lines = yaml.split(/\r\n|\r|\n/);
+  let blockIndent: number | null = null;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    const trimmed = line.trim();
+
+    if (blockIndent !== null) {
+      if (trimmed.length === 0 || indentWidth(line) > blockIndent) continue;
+      blockIndent = null;
+    }
+
+    if (trimmed.length === 0 || trimmed.startsWith("#")) continue;
+
+    const usesMatch = USES_LINE.exec(line);
+    if (usesMatch) {
+      refs.push({ line: i + 1, value: usesMatch[1]! });
+      continue;
+    }
+
+    const blockMatch = BLOCK_SCALAR_HEADER.exec(line);
+    if (blockMatch) {
+      blockIndent = indentWidth(blockMatch[1]!);
+    }
+  }
+
+  return refs;
+}
+
+function findUnpinnedUses(file: string, yaml: string): string[] {
+  const violations: string[] = [];
+  for (const ref of extractUsesReferences(yaml)) {
+    if (LOCAL_OR_DOCKER_REF.test(ref.value)) continue;
+    if (!PINNED_ACTION_REF.test(ref.value)) {
+      violations.push(`${file}:${ref.line}: uses: ${ref.value}`);
+    }
+  }
+  return violations;
+}
+
+function listWorkflowFiles(): string[] {
+  return readdirSync(join(ROOT, WORKFLOWS_DIR))
+    .filter((name) => WORKFLOW_FILE.test(name))
+    .sort()
+    .map((name) => join(WORKFLOWS_DIR, name));
+}
+
+function listCompositeActionFiles(dir: string = ACTIONS_DIR): string[] {
+  const absolute = join(ROOT, dir);
+  if (!existsSync(absolute)) {
+    throw new Error(`${dir} is missing; composite action uses: pins would go unscanned`);
+  }
+  const files: string[] = [];
+  for (const entry of readdirSync(absolute, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) files.push(...listCompositeActionFiles(path));
+    else if (ACTION_FILE.test(entry.name)) files.push(path);
+  }
+  return files.sort();
+}
+
+function listPinnedActionFiles(): string[] {
+  return [...listWorkflowFiles(), ...listCompositeActionFiles()].sort();
+}
+
+describe("CI workflow invariants: external GitHub Actions are pinned to commit SHAs", () => {
+  it("pins every external uses: step across workflows and composite actions to a 40-char lowercase SHA with a version comment", () => {
+    const files = listPinnedActionFiles();
+    expect(files.length).toBeGreaterThan(0);
+
+    let externalUsesCount = 0;
+    const violations: string[] = [];
+
+    for (const file of files) {
+      const content = readFileSync(join(ROOT, file), "utf8");
+      for (const ref of extractUsesReferences(content)) {
+        if (!LOCAL_OR_DOCKER_REF.test(ref.value)) externalUsesCount += 1;
+      }
+      violations.push(...findUnpinnedUses(file, content));
+    }
+
+    expect(externalUsesCount).toBeGreaterThan(0);
+    expect(violations).toEqual([]);
+  });
+
+  it("scans composite action.yml files, not only .github/workflows/*.yml", () => {
+    const actionFiles = listCompositeActionFiles();
+    expect(actionFiles).toContain(".github/actions/setup-bun/action.yml");
+
+    const externalRefs = actionFiles.flatMap((file) =>
+      extractUsesReferences(readFileSync(join(ROOT, file), "utf8")).filter((ref) => !LOCAL_OR_DOCKER_REF.test(ref.value)),
+    );
+    expect(externalRefs.length).toBeGreaterThan(0);
+  });
+
+  it("rejects mutable tags, uppercase or short SHAs, and missing version comments while allowing local and docker references", () => {
+    const sample = [
+      "jobs:",
+      "  test:",
+      "    steps:",
+      "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1",
+      "      - uses: ./local/action",
+      "      - uses: docker://alpine:3.20",
+      "      # - uses: actions/checkout@v7",
+      "      - name: Script mentioning uses",
+      "        run: |",
+      "          echo 'uses: actions/checkout@v7'",
+      "      - uses: actions/checkout@v7",
+      "      - uses: actions/cache@55CC8345863C7CC4C66A329AEC7E433D2D1C52A9 # v6.1.0",
+      "      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+      "      - uses: oven-sh/setup-bun@0c5077e51419 # v2.2.0",
+    ].join("\n");
+
+    expect(findUnpinnedUses("sample.yml", sample)).toEqual([
+      "sample.yml:11: uses: actions/checkout@v7",
+      "sample.yml:12: uses: actions/cache@55CC8345863C7CC4C66A329AEC7E433D2D1C52A9 # v6.1.0",
+      "sample.yml:13: uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+      "sample.yml:14: uses: oven-sh/setup-bun@0c5077e51419 # v2.2.0",
+    ]);
+  });
+});
+
+type WorkflowStep = {
+  name?: string;
+  id?: string;
+  if?: string;
+  uses?: string;
+  with?: Record<string, unknown>;
+  env?: Record<string, string>;
+  run?: string;
+};
+type WorkflowJob = {
+  needs?: string[] | string;
+  env?: Record<string, string>;
+  strategy?: { matrix?: Record<string, unknown> };
+  steps?: WorkflowStep[];
+};
+
+function workflowJobs(file: string): Record<string, WorkflowJob> {
+  return (parse(readFileSync(join(ROOT, file), "utf8")) as { jobs: Record<string, WorkflowJob> }).jobs;
+}
+
+function jobSteps(jobs: Record<string, WorkflowJob>, jobId: string): WorkflowStep[] {
+  const job = jobs[jobId];
+  expect(job, `${jobId} job missing`).not.toBeUndefined();
+  return job?.steps ?? [];
+}
+
+function needsList(job: WorkflowJob): string[] {
+  if (job.needs === undefined) return [];
+  return Array.isArray(job.needs) ? job.needs : [job.needs];
+}
+
+const CACHE_PIN = "@55cc8345863c7cc4c66a329aec7e433d2d1c52a9";
+
+describe("CI workflow structure: build split, single Bun-cache saver, and Vitest shards", () => {
+  const ci = workflowJobs(".github/workflows/ci.yml");
+
+  it("builds dist and checks bundle budgets without running static checks or uploading artifacts, and is downstream jobs' only gate", () => {
+    const buildRuns = jobSteps(ci, "build").map((step) => step.run ?? "");
+    const buildRunText = buildRuns.join("\n");
+    expect(buildRunText).toContain("make build");
+    expect(buildRunText).toContain("make bundle-budget");
+    expect(jobSteps(ci, "build").some((step) => step.uses?.startsWith("actions/upload-artifact@"))).toBe(false);
+    for (const staticRun of [
+      "make check-static",
+      "make lint",
+      "make lint-python",
+      "make typecheck",
+      "make format-check",
+      "make secret-scan",
+    ]) {
+      expect(
+        buildRuns.some((run) => run.includes(staticRun)),
+        `build must not run ${staticRun}`,
+      ).toBe(false);
+    }
+    for (const downstream of ["unit-and-acroform", "e2e-browser", "mcp-contracts"]) {
+      expect(needsList(ci[downstream]!), `${downstream} needs`).toEqual(["build"]);
+    }
+  });
+
+  it("runs static-checks independently of build and caches Ruff and Semguard tools and analysis", () => {
+    const staticSteps = jobSteps(ci, "static-checks");
+    const staticRuns = staticSteps.map((step) => step.run ?? "").join("\n");
+    for (const expected of ["make secret-scan", "make install-ruff", "make install-semguard", "make check-static"]) {
+      expect(staticRuns, `static-checks missing ${expected}`).toContain(expected);
+    }
+    for (const moved of ["make build", "make bundle-budget"]) {
+      expect(staticRuns, `static-checks should not run ${moved}`).not.toContain(moved);
+    }
+    expect(ci["static-checks"]?.needs).toBeUndefined();
+    expect(staticSteps.some((step) => step.uses?.startsWith("actions/download-artifact@"))).toBe(false);
+    const cachePaths = staticSteps
+      .filter((step) => step.uses?.startsWith(`actions/cache${CACHE_PIN}`))
+      .map((step) => String(step.with?.path ?? ""));
+    expect(cachePaths).toContain("$" + "{{ runner.temp }}/taxharness-ruff");
+    expect(cachePaths).toContain("~/.local/bin/semguard");
+    expect(cachePaths).toContain("~/.semguard");
+  });
+
+  it("shards the unit suite 4-way with PR test caching and runs no browser fuzzer jobs", () => {
+    const unit = ci["unit-and-acroform"]!;
+    expect(unit.strategy?.matrix?.shard).toEqual([1, 2, 3, 4]);
+    expect(unit.env?.TAXHARNESS_TEST_NOCACHE).toBe("$" + "{{ github.event_name == 'push' && '1' || '0' }}");
+    const unitSteps = jobSteps(ci, "unit-and-acroform");
+    const cacheStep = unitSteps.find((step) => step.name === "Cache unit test verdicts");
+    expect(cacheStep, "unit test cache step missing").not.toBeUndefined();
+    expect(cacheStep?.if).toBe("env.TAXHARNESS_TEST_NOCACHE != '1'");
+    expect(cacheStep?.with?.path).toBe("~/.cache/taxharness-tests");
+    const testStep = unitSteps.find((step) => step.name === "Unit tests and AcroForm contracts");
+    expect(testStep?.run).toBe("make test TEST_SHARD=" + "$" + "{{ matrix.shard }}/4");
+  });
+
+  it("requires the PR check job and every push-only job in the verify aggregator", () => {
+    const verify = ci.verify!;
+    expect(needsList(verify)).toEqual([
+      "pr-check",
+      "build",
+      "static-checks",
+      "unit-and-acroform",
+      "formal-and-eval",
+      "export-gates",
+      "e2e-browser",
+      "mcp-contracts",
+      "formal-verify",
+    ]);
+    const checkStep = jobSteps(ci, "verify").find((step) => step.name === "Verify all required checks succeeded");
+    expect(checkStep, "verify result-check step missing").not.toBeUndefined();
+    expect(checkStep?.env?.EVENT_NAME).toBe("$" + "{{ github.event_name }}");
+    expect(checkStep?.env?.PR_CHECK).toBe("$" + "{{ needs.pr-check.result }}");
+    expect(checkStep?.env?.BUILD).toBe("$" + "{{ needs.build.result }}");
+    expect(checkStep?.env?.STATIC_CHECKS).toBe("$" + "{{ needs.static-checks.result }}");
+    expect(checkStep?.env?.MCP_CONTRACTS).toBe("$" + "{{ needs.mcp-contracts.result }}");
+    const runText = checkStep?.run ?? "";
+    for (const jobId of needsList(verify)) expect(runText).toContain(`"${jobId}:`);
+  });
+
+  it("saves the Bun cache from exactly one CI job (build) and restores it everywhere else", () => {
+    const ciText = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8");
+    expect(ciText.match(/cache-mode: save/g)).toHaveLength(1);
+    expect(jobSteps(ci, "build").find((step) => step.uses === "./.github/actions/setup-bun")?.with?.["cache-mode"]).toBe("save");
+
+    const setupBun = parse(readFileSync(join(ROOT, ".github/actions/setup-bun/action.yml"), "utf8")) as {
+      inputs?: Record<string, { default?: string }>;
+      runs: { steps: WorkflowStep[] };
+    };
+    expect(setupBun.inputs?.["cache-mode"]?.default).toBe("restore");
+    const saveSteps = setupBun.runs.steps.filter((step) => step.uses?.startsWith(`actions/cache/save${CACHE_PIN}`));
+    const restoreSteps = setupBun.runs.steps.filter((step) => step.uses?.startsWith(`actions/cache/restore${CACHE_PIN}`));
+    expect(saveSteps).toHaveLength(1);
+    expect(saveSteps[0]?.if).toContain("inputs.cache-mode == 'save'");
+    expect(restoreSteps).toHaveLength(1);
+    const names = setupBun.runs.steps.map((step) => step.name);
+    expect(names.indexOf("Save Bun package cache")).toBeGreaterThan(names.indexOf("Install dependencies"));
+  });
+
+  it("keys the agent-browser Chrome cache on the agent-browser version, not bun.lock", () => {
+    const e2eSteps = jobSteps(ci, "e2e-browser");
+    const versionStep = e2eSteps.find((step) => step.id === "agent-browser-version");
+    expect(versionStep?.run).toContain("agent-browser --version");
+    const chromeCache = e2eSteps.find((step) => step.id === "agent-browser-cache");
+    expect(chromeCache, "agent-browser Chrome cache step missing").not.toBeUndefined();
+    expect(chromeCache?.with?.key).toBe(
+      "agent-browser-" + "$" + "{{ runner.os }}-" + "$" + "{{ steps.agent-browser-version.outputs.version }}",
+    );
+    expect(String(chromeCache?.with?.key)).not.toContain("bun.lock");
+  });
+});
+
+describe("CI workflow invariants: concurrency, dead plumbing removed, and formal wiring", () => {
+  it("cancels superseded runs only on pull_request and never cancels main push runs", () => {
+    const parsed: unknown = parse(readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"));
+    expect(parsed).toHaveProperty("concurrency", {
+      group: "ci-$" + "{{ github.event.pull_request.number || github.sha }}",
+      "cancel-in-progress": "$" + "{{ github.event_name == 'pull_request' }}",
+    });
+  });
+
+  it("removes the dead select-job action, dead PR_BASE_SHA branches, and stale job names", () => {
+    expect(existsSync(join(ROOT, ".github/actions/select-job"))).toBe(false);
+    const ciRaw = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8");
+    expect(ciRaw).not.toContain("select-job");
+    expect(ciRaw).not.toContain("PR_BASE_SHA");
+    expect(ciRaw).not.toContain("Build application and upload dist");
+    expect(ciRaw).not.toContain("Spock and Z3 formal models");
+    expect(ciRaw).toContain("Z3 and state-graph formal checks");
+  });
+
+  it("wires diff-scoped mutation and manifest checks into formal-verify and full mutation verification into formal-nightly", () => {
+    const ci = workflowJobs(".github/workflows/ci.yml");
+    const formalSteps = jobSteps(ci, "formal-verify");
+    const checkout = formalSteps.find((step) => step.uses?.startsWith("actions/checkout@"));
+    expect(checkout?.with?.["fetch-depth"]).toBe(0);
+    const formalRuns = formalSteps.map((step) => step.run ?? "").join("\n");
+    expect(formalRuns).toContain("formal/mutation/coverage-manifest.ts");
+    expect(formalRuns).toContain("formal/mutation/check-mutation-fidelity.ts");
+    expect(formalRuns).toContain("--changed-from");
+    expect(formalRuns).toContain("formal/mutation/federal-conservation.ts");
+
+    const nightly = workflowJobs(".github/workflows/formal-nightly.yml");
+    const nightlyRuns = jobSteps(nightly, "formal-reference")
+      .map((step) => step.run ?? "")
+      .join("\n");
+    expect(nightlyRuns).toContain("make verify-formal-mutation");
+  });
+
+  it("runs the nightly full mutation check after a failed proof step, uncached and with the same solver strategy as CI", () => {
+    const nightly = workflowJobs(".github/workflows/formal-nightly.yml");
+    const steps = jobSteps(nightly, "formal-reference");
+    const mutationIndex = steps.findIndex((step) => step.run === "make verify-formal-mutation");
+    const proofIndex = steps.findIndex((step) => step.run === "make verify-formal-z3");
+    expect(proofIndex).toBeGreaterThanOrEqual(0);
+    expect(mutationIndex).toBeGreaterThan(proofIndex);
+    expect(steps[mutationIndex]?.if).toBe("$" + "{{ !cancelled() }}");
+    expect(nightly["formal-reference"]?.env?.TAXHARNESS_FORMAL_NOCACHE).toBe("1");
+    expect(nightly["formal-reference"]?.env).not.toHaveProperty("TAXHARNESS_FORMAL_REFERENCE");
+    expect(steps.map((step) => step.name ?? "").join("\n")).not.toContain("Spock");
+  });
+
+  it("keeps scripts/dev/bootstrap-worktree.sh present and executable", () => {
+    const scriptPath = join(ROOT, "scripts/dev/bootstrap-worktree.sh");
+    expect(existsSync(scriptPath)).toBe(true);
+    expect((statSync(scriptPath).mode & 0o111) !== 0).toBe(true);
+  });
+
+  it("partitions pr-check steps between tests and gates and rejects invalid --mode values", () => {
+    const taxPlan = planPrCheck({ base: "origin/main", changed: ["src/tax/calc.ts"], root: ROOT });
+    const testsOnly = filterPlanByMode(taxPlan, "tests").steps;
+    const taxGates = filterPlanByMode(taxPlan, "gates").steps;
+    expect(testsOnly.some((s) => s.name === "tests")).toBe(true);
+    expect(testsOnly.some((s) => s.name === "formal-z3" || s.name === "e2e")).toBe(false);
+    expect(taxGates.some((s) => s.name === "formal-z3" && !s.skipped)).toBe(true);
+    expect(taxGates.some((s) => s.name === "tests" || s.name === "vite-build")).toBe(false);
+
+    const uiGates = filterPlanByMode(planPrCheck({ base: "origin/main", changed: ["src/ui/App.tsx"], root: ROOT }), "gates").steps;
+    expect(uiGates.some((s) => s.name === "e2e" && !s.skipped)).toBe(true);
+    expect(uiGates.some((s) => s.name === "vite-build" && !s.skipped)).toBe(true);
+
+    const docsGates = filterPlanByMode(planPrCheck({ base: "origin/main", changed: ["README.md"], root: ROOT }), "gates").steps;
+    expect(docsGates.every((s) => s.skipped)).toBe(true);
+
+    const bad = spawnSync("bun", ["scripts/verify/pr-check.ts", "--base", "HEAD", "--mode=bogus", "--dry-run"], {
+      cwd: ROOT,
+      encoding: "utf8",
+    });
+    expect(bad.status).toBe(2);
+    expect(bad.stderr).toContain("--mode all|tests|gates");
+  });
+
+  it("caches and fetches all configured multi-year form manifests in CI without hardcoding a single year", () => {
+    const ci = workflowJobs(".github/workflows/ci.yml");
+    for (const jobId of ["pr-check", "build", "unit-and-acroform", "export-gates", "e2e-browser"]) {
+      const steps = jobSteps(ci, jobId);
+      const cacheStep = steps.find((step) => step.uses?.startsWith("actions/cache") && step.with?.path === "assets/forms");
+      expect(cacheStep, `${jobId} missing multi-year assets/forms cache step`).not.toBeUndefined();
+      const key = String(cacheStep?.with?.key ?? "");
+      expect(key).toContain("config/forms-*.manifest.json");
+      expect(key).toContain("scripts/dev/forms-*.sha256");
+    }
+  });
+});

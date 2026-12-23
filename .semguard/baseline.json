@@ -1,0 +1,1992 @@
+{
+  "version": 1,
+  "violations": [
+    {
+      "rule": "python/deep-nesting",
+      "bindings": {
+        "D": 5,
+        "F": "formal/z3/bun_sync.py#bun_check"
+      }
+    },
+    {
+      "rule": "python/deep-nesting",
+      "bindings": {
+        "D": 5,
+        "F": "formal/z3/eic.py#prove_eic"
+      }
+    },
+    {
+      "rule": "python/deep-nesting",
+      "bindings": {
+        "D": 5,
+        "F": "formal/z3/extra_form_cases.py#extra_form_cases"
+      }
+    },
+    {
+      "rule": "python/function-size",
+      "bindings": {
+        "F": "formal/z3/anchors.py#_scan",
+        "Kind": "function",
+        "N": 89
+      }
+    },
+    {
+      "rule": "python/function-size",
+      "bindings": {
+        "F": "formal/z3/bun_sync.py#bun_check",
+        "Kind": "function",
+        "N": 233
+      }
+    },
+    {
+      "rule": "python/function-size",
+      "bindings": {
+        "F": "formal/z3/common.py#_race_solve",
+        "Kind": "function",
+        "N": 115
+      }
+    },
+    {
+      "rule": "python/function-size",
+      "bindings": {
+        "F": "formal/z3/eic.py#eic_model",
+        "Kind": "function",
+        "N": 101
+      }
+    },
+    {
+      "rule": "python/function-size",
+      "bindings": {
+        "F": "formal/z3/eic.py#prove_eic",
+        "Kind": "function",
+        "N": 126
+      }
+    },
+    {
+      "rule": "python/function-size",
+      "bindings": {
+        "F": "formal/z3/federal_credits_surtax_cases.py#federal_credits_surtax_cases",
+        "Kind": "function",
+        "N": 275
+      }
+    },
+    {
+      "rule": "python/function-size",
+      "bindings": {
+        "F": "formal/z3/form_1116.py#prove_form_1116",
+        "Kind": "function",
+        "N": 218
+      }
+    },
+    {
+      "rule": "python/function-size",
+      "bindings": {
+        "F": "formal/z3/form_2210_proofs.py#prove_form_2210",
+        "Kind": "function",
+        "N": 198
+      }
+    },
+    {
+      "rule": "python/function-size",
+      "bindings": {
+        "F": "formal/z3/form_2441.py#form_2441_model",
+        "Kind": "function",
+        "N": 103
+      }
+    },
+    {
+      "rule": "python/function-size",
+      "bindings": {
+        "F": "formal/z3/form_2441_proofs.py#prove_form_2441",
+        "Kind": "function",
+        "N": 199
+      }
+    },
+    {
+      "rule": "python/function-size",
+      "bindings": {
+        "F": "formal/z3/form_6251_proofs.py#prove_form_6251",
+        "Kind": "function",
+        "N": 232
+      }
+    },
+    {
+      "rule": "python/function-size",
+      "bindings": {
+        "F": "formal/z3/form_8582.py#prove_form_8582",
+        "Kind": "function",
+        "N": 128
+      }
+    },
+    {
+      "rule": "python/function-size",
+      "bindings": {
+        "F": "formal/z3/form_8606.py#prove_form_8606",
+        "Kind": "function",
+        "N": 122
+      }
+    },
+    {
+      "rule": "python/function-size",
+      "bindings": {
+        "F": "formal/z3/form_8863.py#prove_form_8863",
+        "Kind": "function",
+        "N": 83
+      }
+    },
+    {
+      "rule": "python/function-size",
+      "bindings": {
+        "F": "formal/z3/form_8889.py#hsa_account_model",
+        "Kind": "function",
+        "N": 126
+      }
+    },
+    {
+      "rule": "python/function-size",
+      "bindings": {
+        "F": "formal/z3/form_8889.py#hsa_case_model",
+        "Kind": "function",
+        "N": 104
+      }
+    },
+    {
+      "rule": "python/function-size",
+      "bindings": {
+        "F": "formal/z3/form_8889_proofs.py#prove_hsa",
+        "Kind": "function",
+        "N": 226
+      }
+    },
+    {
+      "rule": "python/function-size",
+      "bindings": {
+        "F": "formal/z3/form_8960.py#prove_form_8960",
+        "Kind": "function",
+        "N": 109
+      }
+    },
+    {
+      "rule": "python/function-size",
+      "bindings": {
+        "F": "formal/z3/form_8962.py#form_8962_model",
+        "Kind": "function",
+        "N": 101
+      }
+    },
+    {
+      "rule": "python/function-size",
+      "bindings": {
+        "F": "formal/z3/form_8962.py#prove_form_8962",
+        "Kind": "function",
+        "N": 134
+      }
+    },
+    {
+      "rule": "python/function-size",
+      "bindings": {
+        "F": "formal/z3/form_8995a.py#prove_qbi",
+        "Kind": "function",
+        "N": 147
+      }
+    },
+    {
+      "rule": "python/function-size",
+      "bindings": {
+        "F": "formal/z3/form_8995a.py#qbi_z3",
+        "Kind": "function",
+        "N": 82
+      }
+    },
+    {
+      "rule": "python/function-size",
+      "bindings": {
+        "F": "formal/z3/form_8995a_proofs.py#prove_qbi_aggregation",
+        "Kind": "function",
+        "N": 103
+      }
+    },
+    {
+      "rule": "python/function-size",
+      "bindings": {
+        "F": "formal/z3/obbb.py#prove_obbb_deductions",
+        "Kind": "function",
+        "N": 95
+      }
+    },
+    {
+      "rule": "python/function-size",
+      "bindings": {
+        "F": "formal/z3/tapers.py#prove_tapers",
+        "Kind": "function",
+        "N": 143
+      }
+    },
+    {
+      "rule": "python/function-size",
+      "bindings": {
+        "F": "formal/z3/witness_cases.py#extract_z3_witnesses",
+        "Kind": "function",
+        "N": 364
+      }
+    },
+    {
+      "rule": "python/no-global-statement",
+      "bindings": {
+        "S": "formal/z3/common.py#set_timeout_floor_ms"
+      }
+    },
+    {
+      "rule": "python/no-global-statement",
+      "bindings": {
+        "S": "formal/z3/form_8960.py#_standard_deduction_cents"
+      }
+    },
+    {
+      "rule": "python/no-print",
+      "bindings": {
+        "Callee": "print",
+        "S": "formal/z3/anchor_mutants.py#main"
+      }
+    },
+    {
+      "rule": "python/no-print",
+      "bindings": {
+        "Callee": "print",
+        "S": "formal/z3/anchors.py#anchors"
+      }
+    },
+    {
+      "rule": "python/no-print",
+      "bindings": {
+        "Callee": "print",
+        "S": "formal/z3/anchors.py#self_test"
+      }
+    },
+    {
+      "rule": "python/no-print",
+      "bindings": {
+        "Callee": "print",
+        "S": "formal/z3/bun_sync.py#bun_check"
+      },
+      "count": 8
+    },
+    {
+      "rule": "python/no-print",
+      "bindings": {
+        "Callee": "print",
+        "S": "formal/z3/bun_sync_composed.py#prove_composed_federal"
+      }
+    },
+    {
+      "rule": "python/no-print",
+      "bindings": {
+        "Callee": "print",
+        "S": "formal/z3/bun_sync_federal_worksheets.py#prove_federal_worksheets"
+      }
+    },
+    {
+      "rule": "python/no-print",
+      "bindings": {
+        "Callee": "print",
+        "S": "formal/z3/bun_sync_state_cliffs.py#prove_state_cliffs"
+      }
+    },
+    {
+      "rule": "python/no-print",
+      "bindings": {
+        "Callee": "print",
+        "S": "formal/z3/check-tax.py"
+      }
+    },
+    {
+      "rule": "python/no-print",
+      "bindings": {
+        "Callee": "print",
+        "S": "formal/z3/check-tax.py#_retry_undecided"
+      }
+    },
+    {
+      "rule": "python/no-print",
+      "bindings": {
+        "Callee": "print",
+        "S": "formal/z3/check-tax.py#main"
+      },
+      "count": 5
+    },
+    {
+      "rule": "python/no-print",
+      "bindings": {
+        "Callee": "print",
+        "S": "formal/z3/common.py#expect_counterexample"
+      }
+    },
+    {
+      "rule": "python/no-print",
+      "bindings": {
+        "Callee": "print",
+        "S": "formal/z3/common.py#parse_tables"
+      }
+    },
+    {
+      "rule": "python/no-print",
+      "bindings": {
+        "Callee": "print",
+        "S": "formal/z3/common.py#prove"
+      }
+    },
+    {
+      "rule": "python/no-print",
+      "bindings": {
+        "Callee": "print",
+        "S": "formal/z3/federal_gaps_sweep.py#replay_federal_gaps_sweep"
+      }
+    },
+    {
+      "rule": "python/no-print",
+      "bindings": {
+        "Callee": "print",
+        "S": "formal/z3/form_8889_proofs.py#prove_hsa"
+      }
+    },
+    {
+      "rule": "python/no-print",
+      "bindings": {
+        "Callee": "print",
+        "S": "formal/z3/form_8995a.py#prove_qbi"
+      }
+    },
+    {
+      "rule": "python/no-print",
+      "bindings": {
+        "Callee": "print",
+        "S": "formal/z3/federal_worksheet_gaps.py#replay_federal_worksheet_gaps"
+      }
+    },
+    {
+      "rule": "python/no-print",
+      "bindings": {
+        "Callee": "print",
+        "S": "formal/z3/qdcg.py#minimal_whole_dollar_drop"
+      }
+    },
+    {
+      "rule": "python/no-print",
+      "bindings": {
+        "Callee": "print",
+        "S": "formal/z3/retry_policy.py#_main"
+      }
+    },
+    {
+      "rule": "python/no-print",
+      "bindings": {
+        "Callee": "print",
+        "S": "formal/z3/state_ostc.py#replay_state_ostc"
+      }
+    },
+    {
+      "rule": "python/no-sys-path-mutation",
+      "bindings": {},
+      "count": 2
+    },
+    {
+      "rule": "structure/duplicate-helpers",
+      "bindings": {
+        "Name": "blankAsZero"
+      },
+      "count": 4
+    },
+    {
+      "rule": "structure/duplicate-helpers",
+      "bindings": {
+        "Name": "depCount"
+      },
+      "count": 9
+    },
+    {
+      "rule": "structure/duplicate-helpers",
+      "bindings": {
+        "Name": "expectedFormName"
+      },
+      "count": 3
+    },
+    {
+      "rule": "structure/duplicate-helpers",
+      "bindings": {
+        "Name": "lineOf"
+      },
+      "count": 22
+    },
+    {
+      "rule": "structure/duplicate-helpers",
+      "bindings": {
+        "Name": "localResult"
+      },
+      "count": 3
+    },
+    {
+      "rule": "structure/duplicate-helpers",
+      "bindings": {
+        "Name": "pairsToText"
+      },
+      "count": 3
+    },
+    {
+      "rule": "structure/duplicate-helpers",
+      "bindings": {
+        "Name": "postWorkerMessage"
+      },
+      "count": 3
+    },
+    {
+      "rule": "structure/long-files",
+      "bindings": {},
+      "count": 1
+    },
+    {
+      "rule": "structure/utils-dumping-ground",
+      "bindings": {
+        "Name": "common.py"
+      }
+    },
+    {
+      "rule": "structure/wide-modules",
+      "bindings": {
+        "M": "scripts/e2e",
+        "N": 26
+      }
+    },
+    {
+      "rule": "structure/wide-modules",
+      "bindings": {
+        "M": "scripts/eval/taxcalcbench",
+        "N": 27
+      }
+    },
+    {
+      "rule": "typescript/nested-closures",
+      "bindings": {
+        "F": "formal/conservation/conservation-scenarios.ts#observationOrders~f1~f0~f0",
+        "G": "formal/conservation/conservation-scenarios.ts#observationOrders~f1~f0",
+        "H": "formal/conservation/conservation-scenarios.ts#observationOrders~f1",
+        "I": "formal/conservation/conservation-scenarios.ts#observationOrders"
+      }
+    },
+    {
+      "rule": "typescript/nested-closures",
+      "bindings": {
+        "F": "formal/export/check-txf-export.ts#verifyIncome~forms~f0~f0",
+        "G": "formal/export/check-txf-export.ts#verifyIncome~forms~f0",
+        "H": "formal/export/check-txf-export.ts#verifyIncome~forms",
+        "I": "formal/export/check-txf-export.ts#verifyIncome"
+      }
+    },
+    {
+      "rule": "typescript/nested-closures",
+      "bindings": {
+        "F": "formal/export/check-txf-export.ts#verifyIncome~forms~f1~f0",
+        "G": "formal/export/check-txf-export.ts#verifyIncome~forms~f1",
+        "H": "formal/export/check-txf-export.ts#verifyIncome~forms",
+        "I": "formal/export/check-txf-export.ts#verifyIncome"
+      }
+    },
+    {
+      "rule": "typescript/nested-closures",
+      "bindings": {
+        "F": "formal/export/check-txf-export.ts#verifyIncome~forms~row~f0",
+        "G": "formal/export/check-txf-export.ts#verifyIncome~forms~row",
+        "H": "formal/export/check-txf-export.ts#verifyIncome~forms",
+        "I": "formal/export/check-txf-export.ts#verifyIncome"
+      }
+    },
+    {
+      "rule": "typescript/nested-closures",
+      "bindings": {
+        "F": "formal/export/check-txf-export.ts#verifyIncome~forms~row~f1",
+        "G": "formal/export/check-txf-export.ts#verifyIncome~forms~row",
+        "H": "formal/export/check-txf-export.ts#verifyIncome~forms",
+        "I": "formal/export/check-txf-export.ts#verifyIncome"
+      }
+    },
+    {
+      "rule": "typescript/nested-closures",
+      "bindings": {
+        "F": "formal/federal/check-readiness-matrix.ts#matrixARows~f1~f0~f0",
+        "G": "formal/federal/check-readiness-matrix.ts#matrixARows~f1~f0",
+        "H": "formal/federal/check-readiness-matrix.ts#matrixARows~f1",
+        "I": "formal/federal/check-readiness-matrix.ts#matrixARows"
+      }
+    },
+    {
+      "rule": "typescript/nested-closures",
+      "bindings": {
+        "F": "formal/security/check-privacy-boundary.ts#verifyPrivacyBoundary~f0~f1~f0",
+        "G": "formal/security/check-privacy-boundary.ts#verifyPrivacyBoundary~f0~f1",
+        "H": "formal/security/check-privacy-boundary.ts#verifyPrivacyBoundary~f0",
+        "I": "formal/security/check-privacy-boundary.ts#verifyPrivacyBoundary"
+      }
+    },
+    {
+      "rule": "typescript/nested-closures",
+      "bindings": {
+        "F": "formal/states/state-schedule-oracle.ts#buildStateScheduleProbeBundle~f0~f0~f0",
+        "G": "formal/states/state-schedule-oracle.ts#buildStateScheduleProbeBundle~f0~f0",
+        "H": "formal/states/state-schedule-oracle.ts#buildStateScheduleProbeBundle~f0",
+        "I": "formal/states/state-schedule-oracle.ts#buildStateScheduleProbeBundle"
+      }
+    },
+    {
+      "rule": "typescript/nested-closures",
+      "bindings": {
+        "F": "formal/states/state-schedule-oracle.ts#buildStateScheduleProbeBundle~f0~f1~f0",
+        "G": "formal/states/state-schedule-oracle.ts#buildStateScheduleProbeBundle~f0~f1",
+        "H": "formal/states/state-schedule-oracle.ts#buildStateScheduleProbeBundle~f0",
+        "I": "formal/states/state-schedule-oracle.ts#buildStateScheduleProbeBundle"
+      }
+    },
+    {
+      "rule": "typescript/nested-closures",
+      "bindings": {
+        "F": "formal/states/state-thresholds.ts#statutoryCliffs~f0~f0~f0",
+        "G": "formal/states/state-thresholds.ts#statutoryCliffs~f0~f0",
+        "H": "formal/states/state-thresholds.ts#statutoryCliffs~f0",
+        "I": "formal/states/state-thresholds.ts#statutoryCliffs"
+      }
+    },
+    {
+      "rule": "typescript/nested-closures",
+      "bindings": {
+        "F": "scripts/dev/test-mcp-live-shared.ts#freePort~f0~f0~f0",
+        "G": "scripts/dev/test-mcp-live-shared.ts#freePort~f0~f0",
+        "H": "scripts/dev/test-mcp-live-shared.ts#freePort~f0",
+        "I": "scripts/dev/test-mcp-live-shared.ts#freePort"
+      }
+    },
+    {
+      "rule": "typescript/nested-closures",
+      "bindings": {
+        "F": "scripts/eval/taxcalcbench/live-transport.ts#liveTransport~f0~f0~f0",
+        "G": "scripts/eval/taxcalcbench/live-transport.ts#liveTransport~f0~f0",
+        "H": "scripts/eval/taxcalcbench/live-transport.ts#liveTransport~f0",
+        "I": "scripts/eval/taxcalcbench/live-transport.ts#liveTransport"
+      }
+    },
+    {
+      "rule": "typescript/nested-closures",
+      "bindings": {
+        "F": "src/ai/native-pdf/native-pdf-crossfoot.ts#partitionsConserve~f0~f1~f0",
+        "G": "src/ai/native-pdf/native-pdf-crossfoot.ts#partitionsConserve~f0~f1",
+        "H": "src/ai/native-pdf/native-pdf-crossfoot.ts#partitionsConserve~f0",
+        "I": "src/ai/native-pdf/native-pdf-crossfoot.ts#partitionsConserve"
+      }
+    },
+    {
+      "rule": "typescript/nested-closures",
+      "bindings": {
+        "F": "src/ai/native-pdf/native-pdf-crossfoot.ts#partitionsConserve~f0~f1~f1",
+        "G": "src/ai/native-pdf/native-pdf-crossfoot.ts#partitionsConserve~f0~f1",
+        "H": "src/ai/native-pdf/native-pdf-crossfoot.ts#partitionsConserve~f0",
+        "I": "src/ai/native-pdf/native-pdf-crossfoot.ts#partitionsConserve"
+      }
+    },
+    {
+      "rule": "typescript/nested-closures",
+      "bindings": {
+        "F": "src/ai/native-pdf/native-pdf-crossfoot.ts#partitionsConserve~f0~f1~f2",
+        "G": "src/ai/native-pdf/native-pdf-crossfoot.ts#partitionsConserve~f0~f1",
+        "H": "src/ai/native-pdf/native-pdf-crossfoot.ts#partitionsConserve~f0",
+        "I": "src/ai/native-pdf/native-pdf-crossfoot.ts#partitionsConserve"
+      }
+    },
+    {
+      "rule": "typescript/nested-closures",
+      "bindings": {
+        "F": "src/ai/native-pdf/native-pdf-money.ts#contradictsZero~f0~f0~f0",
+        "G": "src/ai/native-pdf/native-pdf-money.ts#contradictsZero~f0~f0",
+        "H": "src/ai/native-pdf/native-pdf-money.ts#contradictsZero~f0",
+        "I": "src/ai/native-pdf/native-pdf-money.ts#contradictsZero"
+      }
+    },
+    {
+      "rule": "typescript/nested-closures",
+      "bindings": {
+        "F": "src/ai/native-pdf/native-pdf-statement.ts#verifyStatementTotals~f9~f1~f0",
+        "G": "src/ai/native-pdf/native-pdf-statement.ts#verifyStatementTotals~f9~f1",
+        "H": "src/ai/native-pdf/native-pdf-statement.ts#verifyStatementTotals~f9",
+        "I": "src/ai/native-pdf/native-pdf-statement.ts#verifyStatementTotals"
+      }
+    },
+    {
+      "rule": "typescript/nested-closures",
+      "bindings": {
+        "F": "src/ai/native-pdf/native-pdf-statement.ts#verifyStatementTotals~f9~f1~f1",
+        "G": "src/ai/native-pdf/native-pdf-statement.ts#verifyStatementTotals~f9~f1",
+        "H": "src/ai/native-pdf/native-pdf-statement.ts#verifyStatementTotals~f9",
+        "I": "src/ai/native-pdf/native-pdf-statement.ts#verifyStatementTotals"
+      }
+    },
+    {
+      "rule": "typescript/nested-closures",
+      "bindings": {
+        "F": "src/ai/native-pdf/native-pdf.ts#judgePatch~f1~f0~f0",
+        "G": "src/ai/native-pdf/native-pdf.ts#judgePatch~f1~f0",
+        "H": "src/ai/native-pdf/native-pdf.ts#judgePatch~f1",
+        "I": "src/ai/native-pdf/native-pdf.ts#judgePatch"
+      }
+    },
+    {
+      "rule": "typescript/nested-closures",
+      "bindings": {
+        "F": "src/tax/form-8949-allocation.ts#partitionForm8949~paginate~f0~f0",
+        "G": "src/tax/form-8949-allocation.ts#partitionForm8949~paginate~f0",
+        "H": "src/tax/form-8949-allocation.ts#partitionForm8949~paginate",
+        "I": "src/tax/form-8949-allocation.ts#partitionForm8949"
+      }
+    },
+    {
+      "rule": "typescript/nested-closures",
+      "bindings": {
+        "F": "src/ui/components/LazyBoundary.tsx#LazyBoundary~f0~f1~f0",
+        "G": "src/ui/components/LazyBoundary.tsx#LazyBoundary~f0~f1",
+        "H": "src/ui/components/LazyBoundary.tsx#LazyBoundary~f0",
+        "I": "src/ui/components/LazyBoundary.tsx#LazyBoundary"
+      }
+    },
+    {
+      "rule": "typescript/nested-closures",
+      "bindings": {
+        "F": "src/ui/review/CrossCheckPanel.tsx#CrossCheckPanel~f4~f0~f0",
+        "G": "src/ui/review/CrossCheckPanel.tsx#CrossCheckPanel~f4~f0",
+        "H": "src/ui/review/CrossCheckPanel.tsx#CrossCheckPanel~f4",
+        "I": "src/ui/review/CrossCheckPanel.tsx#CrossCheckPanel"
+      }
+    },
+    {
+      "rule": "typescript/nested-closures",
+      "bindings": {
+        "F": "src/ui/review/FilingTracker.tsx#FilingTracker~f1~f0~f0",
+        "G": "src/ui/review/FilingTracker.tsx#FilingTracker~f1~f0",
+        "H": "src/ui/review/FilingTracker.tsx#FilingTracker~f1",
+        "I": "src/ui/review/FilingTracker.tsx#FilingTracker"
+      }
+    },
+    {
+      "rule": "typescript/nested-closures",
+      "bindings": {
+        "F": "src/ui/review/TaxWaterfallChart.tsx#TaxWaterfallChart~f0~f2~f0",
+        "G": "src/ui/review/TaxWaterfallChart.tsx#TaxWaterfallChart~f0~f2",
+        "H": "src/ui/review/TaxWaterfallChart.tsx#TaxWaterfallChart~f0",
+        "I": "src/ui/review/TaxWaterfallChart.tsx#TaxWaterfallChart"
+      }
+    },
+    {
+      "rule": "typescript/nested-closures",
+      "bindings": {
+        "F": "src/ui/review/TransferSheetTable.tsx#TransferSheetTable~toggle~f0~f0",
+        "G": "src/ui/review/TransferSheetTable.tsx#TransferSheetTable~toggle~f0",
+        "H": "src/ui/review/TransferSheetTable.tsx#TransferSheetTable~toggle",
+        "I": "src/ui/review/TransferSheetTable.tsx#TransferSheetTable"
+      }
+    },
+    {
+      "rule": "typescript/nested-closures",
+      "bindings": {
+        "F": "src/ui/shared/review-targets.ts#useRecordJump~f1~f0~f0",
+        "G": "src/ui/shared/review-targets.ts#useRecordJump~f1~f0",
+        "H": "src/ui/shared/review-targets.ts#useRecordJump~f1",
+        "I": "src/ui/shared/review-targets.ts#useRecordJump"
+      }
+    },
+    {
+      "rule": "typescript/nested-closures",
+      "bindings": {
+        "F": "src/ui/workbench/workspace-ingest-actions.ts#createWorkspaceIngestActions~filterQueuedFiles~f1~f0",
+        "G": "src/ui/workbench/workspace-ingest-actions.ts#createWorkspaceIngestActions~filterQueuedFiles~f1",
+        "H": "src/ui/workbench/workspace-ingest-actions.ts#createWorkspaceIngestActions~filterQueuedFiles",
+        "I": "src/ui/workbench/workspace-ingest-actions.ts#createWorkspaceIngestActions"
+      }
+    },
+    {
+      "rule": "typescript/no-await-in-loop",
+      "bindings": {
+        "Aw": 189
+      }
+    },
+    {
+      "rule": "typescript/no-await-in-loop",
+      "bindings": {
+        "Aw": 212
+      }
+    },
+    {
+      "rule": "typescript/no-await-in-loop",
+      "bindings": {
+        "Aw": 227
+      }
+    },
+    {
+      "rule": "typescript/no-await-in-loop",
+      "bindings": {
+        "Aw": 246
+      }
+    },
+    {
+      "rule": "typescript/no-await-in-loop",
+      "bindings": {
+        "Aw": 291
+      }
+    },
+    {
+      "rule": "typescript/no-await-in-loop",
+      "bindings": {
+        "Aw": 315
+      }
+    },
+    {
+      "rule": "typescript/no-await-in-loop",
+      "bindings": {
+        "Aw": 340
+      }
+    },
+    {
+      "rule": "typescript/no-await-in-loop",
+      "bindings": {
+        "Aw": 366
+      }
+    },
+    {
+      "rule": "typescript/no-await-in-loop",
+      "bindings": {
+        "Aw": 469
+      }
+    },
+    {
+      "rule": "typescript/no-await-in-loop",
+      "bindings": {
+        "Aw": 501
+      }
+    },
+    {
+      "rule": "typescript/no-await-in-loop",
+      "bindings": {
+        "Aw": 550
+      }
+    },
+    {
+      "rule": "typescript/no-await-in-loop",
+      "bindings": {
+        "Aw": 704
+      }
+    },
+    {
+      "rule": "typescript/no-await-in-loop",
+      "bindings": {
+        "Aw": 786
+      }
+    },
+    {
+      "rule": "typescript/no-await-in-loop",
+      "bindings": {
+        "Aw": 795
+      }
+    },
+    {
+      "rule": "typescript/no-await-in-loop",
+      "bindings": {
+        "Aw": 823
+      }
+    },
+    {
+      "rule": "typescript/no-await-in-loop",
+      "bindings": {
+        "Aw": 1034
+      }
+    },
+    {
+      "rule": "typescript/no-await-in-loop",
+      "bindings": {
+        "Aw": 1149
+      }
+    },
+    {
+      "rule": "typescript/no-await-in-loop",
+      "bindings": {
+        "Aw": 1175
+      }
+    },
+    {
+      "rule": "typescript/no-await-in-loop",
+      "bindings": {
+        "Aw": 1410
+      }
+    },
+    {
+      "rule": "typescript/no-await-in-loop",
+      "bindings": {
+        "Aw": 1678
+      }
+    },
+    {
+      "rule": "typescript/no-barrel-reexports",
+      "bindings": {
+        "F": "src/ai/index.ts"
+      }
+    },
+    {
+      "rule": "typescript/no-barrel-reexports",
+      "bindings": {
+        "F": "src/export/index.ts"
+      }
+    },
+    {
+      "rule": "typescript/no-barrel-reexports",
+      "bindings": {
+        "F": "src/mcp/core/server.ts"
+      }
+    },
+    {
+      "rule": "typescript/no-barrel-reexports",
+      "bindings": {
+        "F": "src/pipeline/index.ts"
+      }
+    },
+    {
+      "rule": "typescript/no-barrel-reexports",
+      "bindings": {
+        "F": "src/security/index.ts"
+      }
+    },
+    {
+      "rule": "typescript/no-barrel-reexports",
+      "bindings": {
+        "F": "src/tax/core/index.ts"
+      }
+    },
+    {
+      "rule": "typescript/no-barrel-reexports",
+      "bindings": {
+        "F": "src/tax/core/schemas-forms.ts"
+      }
+    },
+    {
+      "rule": "typescript/no-barrel-reexports",
+      "bindings": {
+        "F": "src/tax/core/schemas.ts"
+      }
+    },
+    {
+      "rule": "typescript/no-barrel-reexports",
+      "bindings": {
+        "F": "src/tax/credits.ts"
+      }
+    },
+    {
+      "rule": "typescript/no-barrel-reexports",
+      "bindings": {
+        "F": "src/tax/index.ts"
+      }
+    },
+    {
+      "rule": "typescript/no-barrel-reexports",
+      "bindings": {
+        "F": "src/ui/shared/review-targets.ts"
+      }
+    },
+    {
+      "rule": "typescript/no-console",
+      "bindings": {
+        "Call": "formal/conservation/check-conservation.ts~e18",
+        "Console": "formal/conservation/check-conservation.ts~e21",
+        "Member": "formal/conservation/check-conservation.ts~e19",
+        "Method": "log"
+      }
+    },
+    {
+      "rule": "typescript/no-console",
+      "bindings": {
+        "Call": "formal/conservation/check-conservation.ts~e26",
+        "Console": "formal/conservation/check-conservation.ts~e29",
+        "Member": "formal/conservation/check-conservation.ts~e27",
+        "Method": "log"
+      }
+    },
+    {
+      "rule": "typescript/no-console",
+      "bindings": {
+        "Call": "formal/conservation/check-conservation.ts~e30",
+        "Console": "formal/conservation/check-conservation.ts~e33",
+        "Member": "formal/conservation/check-conservation.ts~e31",
+        "Method": "log"
+      }
+    },
+    {
+      "rule": "typescript/no-console",
+      "bindings": {
+        "Call": "formal/export/check-export-gate.ts~e35",
+        "Console": "formal/export/check-export-gate.ts~e38",
+        "Member": "formal/export/check-export-gate.ts~e36",
+        "Method": "log"
+      }
+    },
+    {
+      "rule": "typescript/no-console",
+      "bindings": {
+        "Call": "formal/export/check-export-reconciliation.ts#printReport~e0",
+        "Console": "formal/export/check-export-reconciliation.ts#printReport~e3",
+        "Member": "formal/export/check-export-reconciliation.ts#printReport~e1",
+        "Method": "log"
+      }
+    },
+    {
+      "rule": "typescript/no-console",
+      "bindings": {
+        "Call": "formal/export/check-export-reconciliation.ts#printReport~e10",
+        "Console": "formal/export/check-export-reconciliation.ts#printReport~e13",
+        "Member": "formal/export/check-export-reconciliation.ts#printReport~e11",
+        "Method": "log"
+      }
+    },
+    {
+      "rule": "typescript/no-console",
+      "bindings": {
+        "Call": "formal/export/check-export-reconciliation.ts#printReport~e18",
+        "Console": "formal/export/check-export-reconciliation.ts#printReport~e21",
+        "Member": "formal/export/check-export-reconciliation.ts#printReport~e19",
+        "Method": "log"
+      }
+    },
+    {
+      "rule": "typescript/no-console",
+      "bindings": {
+        "Call": "formal/export/check-export-reconciliation.ts#printReport~e28",
+        "Console": "formal/export/check-export-reconciliation.ts#printReport~e31",
+        "Member": "formal/export/check-export-reconciliation.ts#printReport~e29",
+        "Method": "log"
+      }
+    },
+    {
+      "rule": "typescript/no-console",
+      "bindings": {
+        "Call": "formal/export/check-export-reconciliation.ts#printReport~e36",
+        "Console": "formal/export/check-export-reconciliation.ts#printReport~e39",
+        "Member": "formal/export/check-export-reconciliation.ts#printReport~e37",
+        "Method": "log"
+      }
+    },
+    {
+      "rule": "typescript/no-console",
+      "bindings": {
+        "Call": "formal/export/check-export-reconciliation.ts#printReport~e44",
+        "Console": "formal/export/check-export-reconciliation.ts#printReport~e47",
+        "Member": "formal/export/check-export-reconciliation.ts#printReport~e45",
+        "Method": "log"
+      }
+    },
+    {
+      "rule": "typescript/no-console",
+      "bindings": {
+        "Call": "formal/export/check-export-reconciliation.ts#printReport~e54",
+        "Console": "formal/export/check-export-reconciliation.ts#printReport~e57",
+        "Member": "formal/export/check-export-reconciliation.ts#printReport~e55",
+        "Method": "log"
+      }
+    },
+    {
+      "rule": "typescript/no-console",
+      "bindings": {
+        "Call": "formal/export/check-txf-export.ts~e11",
+        "Console": "formal/export/check-txf-export.ts~e14",
+        "Member": "formal/export/check-txf-export.ts~e12",
+        "Method": "log"
+      }
+    },
+    {
+      "rule": "typescript/no-console",
+      "bindings": {
+        "Call": "formal/export/check-txf-export.ts~e27",
+        "Console": "formal/export/check-txf-export.ts~e30",
+        "Member": "formal/export/check-txf-export.ts~e28",
+        "Method": "log"
+      }
+    },
+    {
+      "rule": "typescript/no-console",
+      "bindings": {
+        "Call": "formal/federal/check-federal-forms-invariants.ts~e22",
+        "Console": "formal/federal/check-federal-forms-invariants.ts~e25",
+        "Member": "formal/federal/check-federal-forms-invariants.ts~e23",
+        "Method": "log"
+      }
+    },
+    {
+      "rule": "typescript/no-console",
+      "bindings": {
+        "Call": "formal/federal/check-federal-forms-invariants.ts~e44",
+        "Console": "formal/federal/check-federal-forms-invariants.ts~e47",
+        "Member": "formal/federal/check-federal-forms-invariants.ts~e45",
+        "Method": "log"
+      }
+    },
+    {
+      "rule": "typescript/no-console",
+      "bindings": {
+        "Call": "formal/federal/check-federal-forms-invariants.ts~e52",
+        "Console": "formal/federal/check-federal-forms-invariants.ts~e55",
+        "Member": "formal/federal/check-federal-forms-invariants.ts~e53",
+        "Method": "log"
+      }
+    },
+    {
+      "rule": "typescript/no-console",
+      "bindings": {
+        "Call": "formal/federal/check-readiness-matrix.ts~e10",
+        "Console": "formal/federal/check-readiness-matrix.ts~e13",
+        "Member": "formal/federal/check-readiness-matrix.ts~e11",
+        "Method": "log"
+      }
+    },
+    {
+      "rule": "typescript/no-console",
+      "bindings": {
+        "Call": "formal/federal/check-readiness-matrix.ts~e24",
+        "Console": "formal/federal/check-readiness-matrix.ts~e27",
+        "Member": "formal/federal/check-readiness-matrix.ts~e25",
+        "Method": "log"
+      }
+    },
+    {
+      "rule": "typescript/no-console",
+      "bindings": {
+        "Call": "formal/security/check-privacy-boundary.ts~e4",
+        "Console": "formal/security/check-privacy-boundary.ts~e7",
+        "Member": "formal/security/check-privacy-boundary.ts~e5",
+        "Method": "log"
+      }
+    },
+    {
+      "rule": "typescript/no-console",
+      "bindings": {
+        "Call": "formal/states/check-state-tax.ts~e45",
+        "Console": "formal/states/check-state-tax.ts~e48",
+        "Member": "formal/states/check-state-tax.ts~e46",
+        "Method": "log"
+      }
+    },
+    {
+      "rule": "typescript/no-console",
+      "bindings": {
+        "Call": "formal/states/state-apportionment-coastal-interior-oracle.ts~e10",
+        "Console": "formal/states/state-apportionment-coastal-interior-oracle.ts~e13",
+        "Member": "formal/states/state-apportionment-coastal-interior-oracle.ts~e11",
+        "Method": "log"
+      }
+    },
+    {
+      "rule": "typescript/no-console",
+      "bindings": {
+        "Call": "formal/states/state-apportionment-coastal-interior-oracle.ts~e15",
+        "Console": "formal/states/state-apportionment-coastal-interior-oracle.ts~e18",
+        "Member": "formal/states/state-apportionment-coastal-interior-oracle.ts~e16",
+        "Method": "log"
+      }
+    },
+    {
+      "rule": "typescript/no-console",
+      "bindings": {
+        "Call": "formal/states/state-ratio-and-ostc-oracle.ts~e10",
+        "Console": "formal/states/state-ratio-and-ostc-oracle.ts~e13",
+        "Member": "formal/states/state-ratio-and-ostc-oracle.ts~e11",
+        "Method": "log"
+      }
+    },
+    {
+      "rule": "typescript/no-console",
+      "bindings": {
+        "Call": "formal/states/state-ratio-and-ostc-oracle.ts~e15",
+        "Console": "formal/states/state-ratio-and-ostc-oracle.ts~e18",
+        "Member": "formal/states/state-ratio-and-ostc-oracle.ts~e16",
+        "Method": "log"
+      }
+    },
+    {
+      "rule": "typescript/no-console",
+      "bindings": {
+        "Call": "formal/z3/bun_sync_composed.js~e17",
+        "Console": "formal/z3/bun_sync_composed.js~e20",
+        "Member": "formal/z3/bun_sync_composed.js~e18",
+        "Method": "log"
+      }
+    },
+    {
+      "rule": "typescript/no-console",
+      "bindings": {
+        "Call": "formal/z3/bun_sync_federal_gaps_sweep.js~e26",
+        "Console": "formal/z3/bun_sync_federal_gaps_sweep.js~e29",
+        "Member": "formal/z3/bun_sync_federal_gaps_sweep.js~e27",
+        "Method": "log"
+      }
+    },
+    {
+      "rule": "typescript/no-console",
+      "bindings": {
+        "Call": "formal/z3/bun_sync_federal_worksheets.js~e29",
+        "Console": "formal/z3/bun_sync_federal_worksheets.js~e32",
+        "Member": "formal/z3/bun_sync_federal_worksheets.js~e30",
+        "Method": "log"
+      }
+    },
+    {
+      "rule": "typescript/no-console",
+      "bindings": {
+        "Call": "formal/z3/bun_sync_federal_worksheet_gaps.js~e25",
+        "Console": "formal/z3/bun_sync_federal_worksheet_gaps.js~e28",
+        "Member": "formal/z3/bun_sync_federal_worksheet_gaps.js~e26",
+        "Method": "log"
+      }
+    },
+    {
+      "rule": "typescript/no-console",
+      "bindings": {
+        "Call": "formal/z3/bun_sync_state_cliffs.js~e46",
+        "Console": "formal/z3/bun_sync_state_cliffs.js~e49",
+        "Member": "formal/z3/bun_sync_state_cliffs.js~e47",
+        "Method": "log"
+      }
+    },
+    {
+      "rule": "typescript/no-console",
+      "bindings": {
+        "Call": "formal/z3/bun_sync_state_ostc.js~e116",
+        "Console": "formal/z3/bun_sync_state_ostc.js~e119",
+        "Member": "formal/z3/bun_sync_state_ostc.js~e117",
+        "Method": "log"
+      }
+    },
+    {
+      "rule": "typescript/no-console",
+      "bindings": {
+        "Call": "formal/z3/bun_sync_state_ostc.js~e4",
+        "Console": "formal/z3/bun_sync_state_ostc.js~e7",
+        "Member": "formal/z3/bun_sync_state_ostc.js~e5",
+        "Method": "log"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/ai/gateway.ts#DEFAULT_CHAT_URL~e0",
+        "Text": "https://openrouter.ai/api/v1/chat/completions"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e101",
+        "Text": "https://latap.revenue.louisiana.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e102",
+        "Text": "https://www.revenue.louisiana.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e104",
+        "Text": "https://www.mass.gov/orgs/massachusetts-department-of-revenue"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e105",
+        "Text": "https://www.mass.gov/orgs/massachusetts-department-of-revenue"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e107",
+        "Text": "https://www.marylandtaxes.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e108",
+        "Text": "https://www.marylandtaxes.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e110",
+        "Text": "https://www.maine.gov/revenue/taxes/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e111",
+        "Text": "https://www.maine.gov/tax/portal/portal/individual/individual.html"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e113",
+        "Text": "https://www.michigan.gov/taxes/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e114",
+        "Text": "https://www.michigan.gov/taxes/individuals/payments"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e116",
+        "Text": "https://mn.gov/revenue/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e117",
+        "Text": "https://mn.gov/revenue/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e119",
+        "Text": "https://mytax.mo.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e120",
+        "Text": "https://dor.mo.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e122",
+        "Text": "https://tap.dor.ms.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e123",
+        "Text": "https://www.dor.ms.gov/taxpayer-access-point-tap"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e125",
+        "Text": "https://tap.dor.mt.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e126",
+        "Text": "https://tap.dor.mt.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e128",
+        "Text": "https://www.ncdor.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e129",
+        "Text": "https://www.ncdor.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e131",
+        "Text": "https://dor.nd.gov/file-efile"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e132",
+        "Text": "https://dor.nd.gov/pay"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e134",
+        "Text": "https://revenue.nebraska.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e135",
+        "Text": "https://revenue.nebraska.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e137",
+        "Text": "https://www.nj.gov/treasury/taxation/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e138",
+        "Text": "https://www.nj.gov/treasury/taxation/payments/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e140",
+        "Text": "https://www.tax.newmexico.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e141",
+        "Text": "https://tap.tax.newmexico.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e143",
+        "Text": "https://www.tax.ny.gov/pit/file/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e144",
+        "Text": "https://www.tax.ny.gov/pay/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e146",
+        "Text": "https://eservices.tax.ohio.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e147",
+        "Text": "https://tax.ohio.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e149",
+        "Text": "https://oktap.tax.ok.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e150",
+        "Text": "https://oklahoma.gov/tax.html"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e152",
+        "Text": "https://www.oregon.gov/dor/Pages/index.aspx"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e153",
+        "Text": "https://www.oregon.gov/dor/Pages/index.aspx"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e155",
+        "Text": "https://mypath.pa.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e156",
+        "Text": "https://www.pa.gov/agencies/revenue.html"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e158",
+        "Text": "https://www.ri.gov/taxation/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e159",
+        "Text": "https://www.ri.gov/taxation/payments/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e161",
+        "Text": "https://mydorway.dor.sc.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e162",
+        "Text": "https://dor.sc.gov/pay/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e164",
+        "Text": "https://tap.utah.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e165",
+        "Text": "https://tap.utah.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e167",
+        "Text": "https://www.tax.virginia.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e168",
+        "Text": "https://www.tax.virginia.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e170",
+        "Text": "https://www.myvtax.vermont.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e171",
+        "Text": "https://tax.vermont.gov/pay/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e173",
+        "Text": "https://www.revenue.wi.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e174",
+        "Text": "https://www.revenue.wi.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e176",
+        "Text": "https://mytaxes.wvtax.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e177",
+        "Text": "https://tax.wv.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e53",
+        "Text": "https://myalabamataxes.alabama.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e54",
+        "Text": "https://revenue.alabama.gov/pay/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e56",
+        "Text": "https://atap.arkansas.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e57",
+        "Text": "https://www.dfa.arkansas.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e59",
+        "Text": "https://azdor.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e60",
+        "Text": "https://azdor.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e62",
+        "Text": "https://www.ftb.ca.gov/file/ways-to-file/online/calfile/index.asp"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e63",
+        "Text": "https://www.ftb.ca.gov/pay/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e65",
+        "Text": "https://tax.colorado.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e66",
+        "Text": "https://tax.colorado.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e68",
+        "Text": "https://drs.ct.gov/ets/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e69",
+        "Text": "https://drs.ct.gov/pay/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e71",
+        "Text": "https://mytax.dc.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e72",
+        "Text": "https://otr.cfo.dc.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e74",
+        "Text": "https://revenue.delaware.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e75",
+        "Text": "https://revenue.delaware.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e77",
+        "Text": "https://gtc.dor.ga.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e78",
+        "Text": "https://dor.georgia.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e80",
+        "Text": "https://hitax.hawaii.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e81",
+        "Text": "https://hitax.hawaii.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e83",
+        "Text": "https://tax.iowa.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e84",
+        "Text": "https://tax.iowa.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e86",
+        "Text": "https://tap.tax.idaho.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e87",
+        "Text": "https://tax.idaho.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e89",
+        "Text": "https://mytax.illinois.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e90",
+        "Text": "https://mytax.illinois.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e92",
+        "Text": "https://intime.dor.in.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e93",
+        "Text": "https://www.in.gov/dor/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e95",
+        "Text": "https://www.ksrevenue.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e96",
+        "Text": "https://www.ksrevenue.gov/"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e98",
+        "Text": "https://www.revenue.ky.gov/Pages/Individual-Tax.aspx"
+      }
+    },
+    {
+      "rule": "typescript/no-hardcoded-urls",
+      "bindings": {
+        "E": "src/export/state-filing-portals.ts#PORTALS~e99",
+        "Text": "https://www.revenue.ky.gov/Pages/default.aspx"
+      }
+    },
+    {
+      "rule": "typescript/sort-has-comparator",
+      "bindings": {
+        "Call": "formal/conservation/conservation-oracle.ts#slots~e2"
+      }
+    },
+    {
+      "rule": "typescript/sort-has-comparator",
+      "bindings": {
+        "Call": "formal/conservation/conservation-report.ts#verifySourceConservation~e82"
+      }
+    },
+    {
+      "rule": "typescript/sort-has-comparator",
+      "bindings": {
+        "Call": "formal/states/check-state-tax.ts#verifyStateTax~e15"
+      }
+    },
+    {
+      "rule": "typescript/sort-has-comparator",
+      "bindings": {
+        "Call": "formal/states/check-state-tax.ts#verifyStateTax~e16"
+      }
+    },
+    {
+      "rule": "typescript/sort-has-comparator",
+      "bindings": {
+        "Call": "formal/states/check-state-tax.ts#verifyStateTax~e27"
+      }
+    },
+    {
+      "rule": "typescript/sort-has-comparator",
+      "bindings": {
+        "Call": "formal/states/check-state-tax.ts#verifyStateTax~e28"
+      }
+    },
+    {
+      "rule": "typescript/sort-has-comparator",
+      "bindings": {
+        "Call": "scripts/dev/replay-parity.ts#sorted~e0"
+      }
+    },
+    {
+      "rule": "typescript/sort-has-comparator",
+      "bindings": {
+        "Call": "scripts/eval/dispute-calibration-lib.ts#canonical~e22"
+      }
+    },
+    {
+      "rule": "typescript/sort-has-comparator",
+      "bindings": {
+        "Call": "scripts/eval/eval-pdf-vs-image.ts#renderPdfToJpegs~e36"
+      }
+    },
+    {
+      "rule": "typescript/sort-has-comparator",
+      "bindings": {
+        "Call": "scripts/eval/eval-synthetic-colab.ts#formTags~e151"
+      }
+    },
+    {
+      "rule": "typescript/sort-has-comparator",
+      "bindings": {
+        "Call": "scripts/eval/eval-synthetic-colab.ts#formatSummary~e52"
+      }
+    },
+    {
+      "rule": "typescript/sort-has-comparator",
+      "bindings": {
+        "Call": "scripts/eval/taxcalcbench/depreciation.ts#amortizableDepreciation~e1"
+      }
+    },
+    {
+      "rule": "typescript/sort-has-comparator",
+      "bindings": {
+        "Call": "scripts/eval/taxcalcbench/fields.ts#Fields.finish~e19"
+      }
+    },
+    {
+      "rule": "typescript/sort-has-comparator",
+      "bindings": {
+        "Call": "scripts/eval/taxcalcbench/regression.ts#lineReport~e1"
+      }
+    },
+    {
+      "rule": "typescript/sort-has-comparator",
+      "bindings": {
+        "Call": "scripts/eval/taxcalcbench/regression.ts#lineReport~e2"
+      }
+    },
+    {
+      "rule": "typescript/sort-has-comparator",
+      "bindings": {
+        "Call": "scripts/eval/taxcalcbench/run-tcb.ts#run~e222"
+      }
+    },
+    {
+      "rule": "typescript/sort-has-comparator",
+      "bindings": {
+        "Call": "scripts/eval/taxcalcbench/run-tcb.ts#run~e329"
+      }
+    },
+    {
+      "rule": "typescript/sort-has-comparator",
+      "bindings": {
+        "Call": "scripts/eval/taxcalcbench/scheduleb-link.ts#applyScheduleBOwners~e0"
+      }
+    },
+    {
+      "rule": "typescript/sort-has-comparator",
+      "bindings": {
+        "Call": "scripts/eval/taxcalcbench/schedulec-link.ts#applyScheduleCLinkage~e0"
+      }
+    },
+    {
+      "rule": "typescript/sort-has-comparator",
+      "bindings": {
+        "Call": "scripts/lint/lint-comments.ts#listSourceFiles~e8"
+      }
+    },
+    {
+      "rule": "typescript/sort-has-comparator",
+      "bindings": {
+        "Call": "scripts/lint/lint-comments.ts#updateRatchet~e14"
+      }
+    },
+    {
+      "rule": "typescript/sort-has-comparator",
+      "bindings": {
+        "Call": "scripts/lint/lint-filesize.ts#checkRatchet~e1"
+      }
+    },
+    {
+      "rule": "typescript/sort-has-comparator",
+      "bindings": {
+        "Call": "scripts/lint/lint-filesize.ts#updateRatchet~e2"
+      }
+    },
+    {
+      "rule": "typescript/sort-has-comparator",
+      "bindings": {
+        "Call": "scripts/lint/lint-secrets.ts#listFiles~e17"
+      }
+    },
+    {
+      "rule": "typescript/sort-has-comparator",
+      "bindings": {
+        "Call": "scripts/verify/check-bundle-budget.ts#collectHtmlEntries~e4"
+      }
+    },
+    {
+      "rule": "typescript/sort-has-comparator",
+      "bindings": {
+        "Call": "scripts/verify/formal-cache.ts#computeFormalCacheKey~e99"
+      }
+    },
+    {
+      "rule": "typescript/sort-has-comparator",
+      "bindings": {
+        "Call": "scripts/verify/test-cache.ts#envDigest~e0"
+      }
+    },
+    {
+      "rule": "typescript/sort-has-comparator",
+      "bindings": {
+        "Call": "scripts/verify/test-cache.ts#listTestFiles~e13"
+      }
+    },
+    {
+      "rule": "typescript/sort-has-comparator",
+      "bindings": {
+        "Call": "src/ai/native-pdf/native-pdf-diff.ts#priorNonMoneySignature~e7"
+      }
+    },
+    {
+      "rule": "typescript/sort-has-comparator",
+      "bindings": {
+        "Call": "src/ai/native-pdf/native-pdf-lock.ts#restoreRows~f0~e2"
+      }
+    },
+    {
+      "rule": "typescript/sort-has-comparator",
+      "bindings": {
+        "Call": "src/mcp/core/return-diff.ts#diffSnapshots~e9"
+      }
+    },
+    {
+      "rule": "typescript/sort-has-comparator",
+      "bindings": {
+        "Call": "src/pipeline/duplicates.ts#pdfSaleOverlapWarnings~e45"
+      }
+    },
+    {
+      "rule": "typescript/sort-has-comparator",
+      "bindings": {
+        "Call": "src/server/build.ts#readDistBuild~e24"
+      }
+    },
+    {
+      "rule": "typescript/sort-has-comparator",
+      "bindings": {
+        "Call": "src/server/build.ts#readServerSourceStamp~e10"
+      }
+    },
+    {
+      "rule": "typescript/sort-has-comparator",
+      "bindings": {
+        "Call": "src/tax/core/param-indexing.ts#auditSeriesDrift~e17"
+      }
+    },
+    {
+      "rule": "typescript/sort-has-comparator",
+      "bindings": {
+        "Call": "src/tax/qsbs.ts#mergeAdjustmentCode~e3"
+      }
+    },
+    {
+      "rule": "typescript/sort-has-comparator",
+      "bindings": {
+        "Call": "src/tax/states/warnings.ts#crossStateW2Warnings~e5"
+      }
+    }
+  ]
+}

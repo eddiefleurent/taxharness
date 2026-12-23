@@ -1,0 +1,653 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  merge_group:
+  workflow_dispatch:
+
+# Read-only token. No job here needs to write to the repo, and no secrets are used:
+# `make check` and `make eval` (offline) need no API keys.
+# `actions/checkout` disables `persist-credentials`, and `github.token` is passed
+# only as `GH_TOKEN` to `make fetch-forms` on non-fork runs.
+permissions:
+  contents: read
+
+# Newer pushes to the same PR cancel the superseded run; pushes to main,
+# merge_group, and workflow_dispatch each run in their own commit group without cancelling.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  pr-check:
+    name: PR check (fast)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Bun and install dependencies
+        uses: ./.github/actions/setup-bun
+
+      - name: Cache IRS form templates
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: assets/forms
+          key: irs-forms-${{ runner.os }}-${{ hashFiles('config/forms-*.manifest.json', 'src/export/acroform-manifest.ts', 'scripts/dev/form-manifest.ts', 'scripts/dev/fetch-forms.sh', 'scripts/dev/fetch-state-urls.sh', 'scripts/dev/forms-*.sha256') }}
+          restore-keys: irs-forms-${{ runner.os }}-
+
+      - name: Fetch IRS form templates
+        env:
+          GH_TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.token || '' }}
+          REPAIR_CACHED_FORMS: "1"
+        run: make fetch-forms
+
+      - name: Install Poppler for the offline return lab
+        run: |
+          if ! command -v pdftotext >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y poppler-utils
+          fi
+
+      - name: Install PR check tools
+        run: |
+          make install-gitleaks install-semguard install-ruff RUFF_VENV="$RUNNER_TEMP/taxharness-ruff"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/taxharness-ruff/bin" >> "$GITHUB_PATH"
+          python3 -m venv formal/.venv
+          formal/.venv/bin/pip install "z3-solver==5.4.1.0"
+
+      - name: Ensure Chrome for agent-browser when E2E is planned
+        env:
+          PR_BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          plan="$(bun scripts/verify/pr-check.ts --base "origin/${PR_BASE_REF}" --dry-run --json)"
+          needs_e2e="$(printf '%s' "${plan}" | bun -e 'const p = JSON.parse(await Bun.stdin.text()); console.log(p.steps.some((s) => s.name === "e2e" && !s.skipped) ? "true" : "false");')"
+          if [ "${needs_e2e}" != "true" ]; then
+            echo "e2e skipped in pr-check plan; skipping Chrome setup"
+            exit 0
+          fi
+          version="$(./node_modules/.bin/agent-browser --version | awk '{print $NF}')"
+          test -n "${version}"
+          mkdir -p "$HOME/.agent-browser/browsers"
+          marker="$HOME/.agent-browser/browsers/.version-${version}"
+          if [ ! -f "$marker" ]; then
+            if command -v flock >/dev/null 2>&1; then
+              flock "$HOME/.agent-browser/browsers/.install.lock" bash -c '
+                set -euo pipefail
+                if [ ! -f "$1" ]; then
+                  ./node_modules/.bin/agent-browser install
+                  touch "$1"
+                fi
+              ' _ "$marker"
+            else
+              ./node_modules/.bin/agent-browser install
+              touch "$marker"
+            fi
+          fi
+
+      - name: Run parallel PR check
+        env:
+          PR_BASE_REF: ${{ github.base_ref }}
+          TAXHARNESS_FAIL_ON_STDERR: "1"
+          VITEST_FS_MODULE_CACHE: "0"
+        run: bun scripts/verify/pr-check.ts --base "origin/$PR_BASE_REF"
+
+  # Fast path: build dist and check bundle budgets so downstream jobs never wait
+  # on static checks. This is also the workflow's single Bun-cache saver and
+  # IRS-forms-cache saver; every other job restores those caches read-only.
+  build:
+    name: Build application and bundle budget
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Bun and install dependencies
+        uses: ./.github/actions/setup-bun
+        with:
+          cache-mode: save
+
+      - name: Cache IRS form templates
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: assets/forms
+          key: irs-forms-${{ runner.os }}-${{ hashFiles('config/forms-*.manifest.json', 'src/export/acroform-manifest.ts', 'scripts/dev/form-manifest.ts', 'scripts/dev/fetch-forms.sh', 'scripts/dev/fetch-state-urls.sh', 'scripts/dev/forms-*.sha256') }}
+          restore-keys: irs-forms-${{ runner.os }}-
+
+      - name: Fetch IRS form templates
+        env:
+          GH_TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.token || '' }}
+          REPAIR_CACHED_FORMS: "1"
+        run: make fetch-forms
+
+      - name: Build application and stage AcroForm templates
+        env:
+          TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES: "1"
+        run: |
+          set -euo pipefail
+          err_log="$(mktemp)"
+          trap 'rm -f "$err_log"' EXIT
+          status=0
+          make build 2>"$err_log" || status=$?
+          if [ -s "$err_log" ]; then
+            cat "$err_log" >&2
+          fi
+          if [ "$status" -ne 0 ]; then
+            exit "$status"
+          fi
+          if [ -s "$err_log" ]; then
+            echo "::error::Unexpected stderr output during make build" >&2
+            exit 1
+          fi
+
+      - name: Bundle size budget
+        run: make bundle-budget
+
+  # Static checks start immediately in parallel with `build`; bundle budgets
+  # run directly in `build` once dist is produced. The `verify` aggregator
+  # requires both `build` and `static-checks`, so decoupling weakens no check.
+  static-checks:
+    name: Static checks
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Bun and install dependencies
+        uses: ./.github/actions/setup-bun
+
+      - name: Cache gitleaks binary
+        id: gitleaks-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/bin/gitleaks
+          key: gitleaks-${{ runner.os }}-${{ runner.arch }}-8.30.1
+
+      - name: Install gitleaks
+        if: steps.gitleaks-cache.outputs.cache-hit != 'true'
+        run: make install-gitleaks
+
+      - name: Secret scan
+        env:
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [ -n "${PUSH_BEFORE_SHA}" ] && [ "${PUSH_BEFORE_SHA}" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${PUSH_BEFORE_SHA}^{commit}" 2>/dev/null; then
+            log_opts="${PUSH_BEFORE_SHA}..HEAD"
+          else
+            log_opts="HEAD"
+          fi
+          make secret-scan REQUIRE_GITLEAKS=1 GITLEAKS_LOG_OPTS="${log_opts}"
+
+      - name: Detect Python version for Ruff cache
+        id: ruff-python-version
+        run: echo "version=$(python3 -c 'import re, sys; print(re.sub(r"[^A-Za-z0-9._-]+", "-", sys.version))')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Ruff virtualenv
+        id: ruff-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/taxharness-ruff
+          key: ruff-venv-${{ runner.os }}-${{ runner.arch }}-py${{ steps.ruff-python-version.outputs.version }}-0.15.1
+
+      - name: Install Ruff
+        if: steps.ruff-cache.outputs.cache-hit != 'true'
+        run: make install-ruff RUFF_VENV="$RUNNER_TEMP/taxharness-ruff"
+
+      - name: Cache Semguard binary
+        id: semguard-bin-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/bin/semguard
+          key: semguard-${{ runner.os }}-${{ runner.arch }}-0.11.0
+
+      - name: Install Semguard
+        if: steps.semguard-bin-cache.outputs.cache-hit != 'true'
+        run: make install-semguard
+
+      - name: Cache Semguard analysis
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.semguard
+          key: semguard-cache-${{ runner.os }}-${{ runner.arch }}-0.11.0-${{ hashFiles('semguard.toml', '.semguard/rules/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            semguard-cache-${{ runner.os }}-${{ runner.arch }}-0.11.0-${{ hashFiles('semguard.toml', '.semguard/rules/**') }}-
+            semguard-cache-${{ runner.os }}-${{ runner.arch }}-0.11.0-
+
+      - name: Required static checks
+        run: make check-static RUFF="$RUNNER_TEMP/taxharness-ruff/bin/ruff"
+
+  unit-and-acroform:
+    name: Unit tests and AcroForm contracts (shard ${{ matrix.shard }}/4)
+    if: github.event_name != 'pull_request'
+    needs: [build]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    # The unsharded suite is ~4m23s at 2 workers locally (~3,983 tests) and the full job was
+    # canceled at 9m43s on a 2-core runner. 15 minutes per shard keeps generous headroom.
+    timeout-minutes: 15
+    env:
+      TAXHARNESS_TEST_NOCACHE: ${{ github.event_name == 'push' && '1' || '0' }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Bun and install dependencies
+        uses: ./.github/actions/setup-bun
+
+      - name: Install Poppler for the offline return lab
+        run: |
+          if ! command -v pdftotext >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y poppler-utils
+          fi
+
+      - name: Restore IRS form templates
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: assets/forms
+          key: irs-forms-${{ runner.os }}-${{ hashFiles('config/forms-*.manifest.json', 'src/export/acroform-manifest.ts', 'scripts/dev/form-manifest.ts', 'scripts/dev/fetch-forms.sh', 'scripts/dev/fetch-state-urls.sh', 'scripts/dev/forms-*.sha256') }}
+          restore-keys: irs-forms-${{ runner.os }}-
+
+      - name: Fetch IRS form templates
+        env:
+          GH_TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.token || '' }}
+          REPAIR_CACHED_FORMS: "1"
+        run: make fetch-forms
+
+      - name: Build application and stage AcroForm templates
+        env:
+          TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES: "1"
+        run: make build
+
+      - name: Cache unit test verdicts
+        if: env.TAXHARNESS_TEST_NOCACHE != '1'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/taxharness-tests
+          key: test-cache-shard-${{ matrix.shard }}-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            test-cache-shard-${{ matrix.shard }}-${{ runner.os }}-
+
+      # run-tests-cached.ts deterministically partitions test files across the 4 shards
+      # before cache filtering, so each file belongs to exactly one shard across the matrix.
+      # Pushes to main set TAXHARNESS_TEST_NOCACHE=1 to execute all unit tests uncached.
+      - name: Unit tests and AcroForm contracts
+        env:
+          TAXHARNESS_FAIL_ON_STDERR: "1"
+          TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES: "1"
+        run: make test TEST_SHARD=${{ matrix.shard }}/4
+
+  formal-and-eval:
+    name: State/TXF formal checks and offline eval
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TAXHARNESS_FORMAL_NOCACHE: ${{ github.event_name == 'push' && '1' || '0' }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Bun and install dependencies
+        uses: ./.github/actions/setup-bun
+
+      - name: Cache formal verification verdicts
+        if: env.TAXHARNESS_FORMAL_NOCACHE != '1'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/taxharness-formal
+          key: formal-cache-${{ github.job }}-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            formal-cache-${{ github.job }}-${{ runner.os }}-
+
+      - name: Verify state tax and TXF properties
+        run: make verify-formal-states-txf
+
+      # Offline by default: deterministic mock router, no network, no API key.
+      # Exits 1 if any enforced gate fails.
+      - name: Domain eval (offline)
+        run: make eval
+
+  export-gates:
+    name: Export reconciliation, TXF, gate, and readiness checks
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES: "1"
+      TAXHARNESS_FORMAL_NOCACHE: ${{ github.event_name == 'push' && '1' || '0' }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Bun and install dependencies
+        uses: ./.github/actions/setup-bun
+
+      - name: Restore IRS form templates
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: assets/forms
+          key: irs-forms-${{ runner.os }}-${{ hashFiles('config/forms-*.manifest.json', 'src/export/acroform-manifest.ts', 'scripts/dev/form-manifest.ts', 'scripts/dev/fetch-forms.sh', 'scripts/dev/fetch-state-urls.sh', 'scripts/dev/forms-*.sha256') }}
+          restore-keys: irs-forms-${{ runner.os }}-
+
+      - name: Fetch IRS form templates
+        env:
+          GH_TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.token || '' }}
+          REPAIR_CACHED_FORMS: "1"
+        run: make fetch-forms
+
+      - name: Cache formal verification verdicts
+        if: env.TAXHARNESS_FORMAL_NOCACHE != '1'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/taxharness-formal
+          key: formal-cache-${{ github.job }}-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            formal-cache-${{ github.job }}-${{ runner.os }}-
+
+      - name: Verify export gates
+        run: make verify-export-gates
+
+  e2e-browser:
+    name: Headless browser E2E
+    if: github.event_name != 'pull_request'
+    needs: [build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Bun and install dependencies
+        uses: ./.github/actions/setup-bun
+
+      - name: Restore IRS form templates
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: assets/forms
+          key: irs-forms-${{ runner.os }}-${{ hashFiles('config/forms-*.manifest.json', 'src/export/acroform-manifest.ts', 'scripts/dev/form-manifest.ts', 'scripts/dev/fetch-forms.sh', 'scripts/dev/fetch-state-urls.sh', 'scripts/dev/forms-*.sha256') }}
+          restore-keys: irs-forms-${{ runner.os }}-
+
+      - name: Fetch IRS form templates
+        env:
+          GH_TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.token || '' }}
+          REPAIR_CACHED_FORMS: "1"
+        run: make fetch-forms
+
+      - name: Build application and stage AcroForm templates
+        env:
+          TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES: "1"
+        run: make build
+
+      # Key on the installed agent-browser version (which pins the Chrome
+      # build it downloads), not bun.lock: unrelated lockfile changes must
+      # not miss and re-save the ~1.75m Chrome download. No restore-keys:
+      # a different version's Chrome must not be restored as a partial hit.
+      - name: Detect agent-browser version
+        id: agent-browser-version
+        run: |
+          version="$(./node_modules/.bin/agent-browser --version | awk '{print $NF}')"
+          test -n "${version}"
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+
+      - name: Cache agent-browser Chrome binary
+        id: agent-browser-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.agent-browser/browsers
+          key: agent-browser-${{ runner.os }}-${{ steps.agent-browser-version.outputs.version }}
+
+      - name: Install Chrome for agent-browser
+        if: steps.agent-browser-cache.outputs.cache-hit != 'true'
+        run: ./node_modules/.bin/agent-browser install
+
+      - name: Run headless browser tests
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/taxharness-e2e-server.log"
+          port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
+          hub_root="$(mktemp -d "$RUNNER_TEMP/taxharness-e2e-hub.XXXXXX")"
+          TAXHARNESS_WORKSPACE_DIR="$hub_root" TAXHARNESS_PORT="$port" bun src/server/local-server.ts >"$log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          if ! kill -0 "$server_pid" 2>/dev/null; then
+            echo "e2e server exited before readiness checks; log: $log" >&2
+            cat "$log" >&2 || true
+            exit 1
+          fi
+          ready=0
+          health_body=""
+          for _ in $(seq 1 100); do
+            if ! kill -0 "$server_pid" 2>/dev/null; then
+              echo "e2e server died during startup; log: $log" >&2
+              cat "$log" >&2 || true
+              exit 1
+            fi
+            health="$(curl --silent --show-error --max-time 2 --write-out '\n%{http_code}' "http://127.0.0.1:$port/health" || true)"
+            health_status="${health##*$'\n'}"
+            health_body="${health%$'\n'*}"
+            if [ "$health_status" = "200" ]; then
+              ready=1
+              break
+            fi
+            sleep 0.1
+          done
+          if [ "$ready" -ne 1 ]; then
+            echo "e2e server never became healthy; last /health response: ${health_body}" >&2
+            echo "e2e server log: $log" >&2
+            cat "$log" >&2 || true
+            exit 1
+          fi
+          TAXHARNESS_URL="http://127.0.0.1:$port" make e2e
+
+  mcp-contracts:
+    name: MCP live contracts and UI-to-MCP parity
+    if: github.event_name != 'pull_request'
+    needs: [build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Bun and install dependencies
+        uses: ./.github/actions/setup-bun
+
+      - name: Build application for MCP smoke tests
+        run: make build
+
+      - name: Run live MCP smoke tests
+        run: bun run test:mcp:live
+
+      - name: Verify UI-to-MCP replay parity
+        run: bun scripts/dev/replay-parity.ts
+
+  # Branch-protection compatibility: the required check name is unchanged. On
+  # pull requests this aggregates the single `pr-check` job (every push-only job
+  # is skipped); everywhere else it requires the full sharded suite and expects
+  # `pr-check` to be skipped.
+  verify:
+    name: Typecheck, build, tests, formal checks, parity, E2E, eval, budgets
+    needs:
+      [
+        pr-check,
+        build,
+        static-checks,
+        unit-and-acroform,
+        formal-and-eval,
+        export-gates,
+        e2e-browser,
+        mcp-contracts,
+        formal-verify,
+      ]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify all required checks succeeded
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_CHECK: ${{ needs.pr-check.result }}
+          BUILD: ${{ needs.build.result }}
+          STATIC_CHECKS: ${{ needs.static-checks.result }}
+          UNIT_AND_ACROFORM: ${{ needs.unit-and-acroform.result }}
+          FORMAL_AND_EVAL: ${{ needs.formal-and-eval.result }}
+          EXPORT_GATES: ${{ needs.export-gates.result }}
+          E2E_BROWSER: ${{ needs.e2e-browser.result }}
+          MCP_CONTRACTS: ${{ needs.mcp-contracts.result }}
+          FORMAL_VERIFY: ${{ needs.formal-verify.result }}
+        run: |
+          set -euo pipefail
+          if [ "${EVENT_NAME}" = "pull_request" ]; then
+            expected_pr="success"
+            expected_push="skipped"
+          else
+            expected_pr="skipped"
+            expected_push="success"
+          fi
+          failed=0
+          for pair in \
+            "pr-check:${PR_CHECK}" \
+            "build:${BUILD}" \
+            "static-checks:${STATIC_CHECKS}" \
+            "unit-and-acroform:${UNIT_AND_ACROFORM}" \
+            "formal-and-eval:${FORMAL_AND_EVAL}" \
+            "export-gates:${EXPORT_GATES}" \
+            "e2e-browser:${E2E_BROWSER}" \
+            "mcp-contracts:${MCP_CONTRACTS}" \
+            "formal-verify:${FORMAL_VERIFY}"; do
+            job="${pair%%:*}"
+            result="${pair#*:}"
+            if [ "${job}" = "pr-check" ]; then
+              expected="${expected_pr}"
+            else
+              expected="${expected_push}"
+            fi
+            echo "${job}: ${result} (expected ${expected} on ${EVENT_NAME})"
+            if [ "${result}" != "${expected}" ]; then
+              echo "::error::${job} finished ${result}, expected ${expected} on ${EVENT_NAME}" >&2
+              failed=1
+            fi
+          done
+          exit "${failed}"
+
+  formal-verify:
+    name: Z3 and state-graph formal checks
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    # Z3 timeout retries are disabled (TAXHARNESS_Z3_RETRY_TIMEOUT_MS=0), so 10 min
+    # bounds the job without budgeting for a 600 s retry.
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      Z3_SOLVER_VERSION: "5.4.1.0"
+      TAXHARNESS_Z3_RETRY_TIMEOUT_MS: "0"
+      TAXHARNESS_FORMAL_NOCACHE: ${{ github.event_name == 'push' && '1' || '0' }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Bun and install dependencies
+        uses: ./.github/actions/setup-bun
+
+      - name: Cache formal verification verdicts
+        if: env.TAXHARNESS_FORMAL_NOCACHE != '1'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/taxharness-formal
+          key: formal-cache-${{ github.job }}-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            formal-cache-${{ github.job }}-${{ runner.os }}-
+
+      - name: Detect Python version and patch level
+        id: python-version
+        run: echo "version=$(python3 -c 'import re, sys; print(re.sub(r"[^A-Za-z0-9._-]+", "-", sys.version))')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Z3 Python virtualenv
+        id: z3-venv-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: formal/.venv
+          key: z3-venv-${{ runner.os }}-${{ runner.arch }}-py${{ steps.python-version.outputs.version }}-z3-solver-${{ env.Z3_SOLVER_VERSION }}
+
+      - name: Cache pip
+        if: steps.z3-venv-cache.outputs.cache-hit != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-${{ runner.arch }}-py${{ steps.python-version.outputs.version }}-z3-solver-${{ env.Z3_SOLVER_VERSION }}
+
+      - name: Install Z3
+        if: steps.z3-venv-cache.outputs.cache-hit != 'true'
+        run: |
+          python3 -m venv formal/.venv
+          formal/.venv/bin/pip install "z3-solver==${Z3_SOLVER_VERSION}"
+
+      - name: Verify Z3 and state-graph models
+        run: make verify-formal-z3
+
+      - name: Verify mutation coverage manifest and docs
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: bun formal/mutation/coverage-manifest.ts --python formal/.venv/bin/python
+
+      - name: Verify diff-scoped mutation fidelity and federal conservation
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          base_ref="${PUSH_BEFORE_SHA:-}"
+          if [ -z "$base_ref" ] || [ "$base_ref" = "0000000000000000000000000000000000000000" ]; then
+            base_ref="HEAD~1"
+          fi
+          if ! git rev-parse --verify "$base_ref" >/dev/null 2>&1; then
+            echo "base ref $base_ref unavailable; running federal conservation check only"
+            bun formal/mutation/federal-conservation.ts formal/.venv/bin/python
+            exit 0
+          fi
+          if [ -n "$(git diff --name-only "${base_ref}...HEAD" -- src/tax/ formal/)" ]; then
+            bun formal/mutation/check-mutation-fidelity.ts --python formal/.venv/bin/python --changed-from "$base_ref"
+            bun formal/mutation/federal-conservation.ts formal/.venv/bin/python
+          else
+            echo "no changes under src/tax/ or formal/ since $base_ref; skipping diff-scoped mutation gate"
+          fi

@@ -1,0 +1,345 @@
+import type { z } from "zod";
+import {
+  CapitalLotSchema,
+  Form1098ESchema,
+  Form1098Schema,
+  Form1099DivSchema,
+  Form1099GSchema,
+  Form1099IntSchema,
+  Form1099KSchema,
+  Form1099MiscSchema,
+  Form1099NecSchema,
+  Form1099RSchema,
+  Form1099SaSchema,
+  FormSSA1099Schema,
+  FormW2GSchema,
+  type TaxReturnInputDraft,
+  type UnreadPage,
+  W2Schema,
+} from "../tax/core/schemas.js";
+import { Form1099QSchema } from "../tax/core/schemas-forms.js";
+import { mergeForm8863, mergeForm8962, type ScheduleAStateWithholdingSources } from "../tax/index.js";
+import { assertCapitalLotLimit } from "./capital-lot-limit.js";
+import { mergeDraftCapitalLots } from "./capital-lot-merge.js";
+import {
+  form1098EDedupKey,
+  form1098RecordKey,
+  form1099DivDedupKey,
+  form1099GDedupKey,
+  form1099IntDedupKey,
+  form1099KDedupKey,
+  form1099MiscDedupKey,
+  form1099NecDedupKey,
+  form1099QDedupKey,
+  form1099RDedupKey,
+  form1099SaDedupKey,
+  formSsa1099DedupKey,
+  formW2GDedupKey,
+  structuredLotKey,
+  w2DedupKey,
+} from "./dedupe.js";
+import { type KindMergeResult, mergeRecordsWithUniqueIds, uniqueId } from "./dedupe-record-merge.js";
+import { mergeCarryforwardFields, mergeDraftIso, mergeFileKeys, mergeSpecialFormFields } from "./return-merge-schedule-a.js";
+import { mergeBatchScheduleA } from "./schedule-a-merge.js";
+import { mergeScheduleK1Records } from "./schedule-k1-merge.js";
+import type { IngestPipelineResult, PageAuditRecord, PdfSource, RecordSources } from "./types.js";
+
+export {
+  CARRYFORWARD_FIELD_REGISTRY,
+  type CarryforwardFieldKey,
+  type CarryforwardMergeKind,
+  extractCarryforwardDraft,
+  hasNonSaltScheduleA,
+  type MergeWarningEntry,
+  mergeAcceleratedDeathBenefits,
+  mergeCarryforwardFields,
+  mergeDraftIso,
+  mergeFileKeys,
+  mergeForm982,
+  mergeIso,
+  mergeScheduleA,
+  SCHEDULE_A_MERGE_STRATEGIES,
+  type ScheduleAMergeStrategy,
+} from "./return-merge-schedule-a.js";
+export { mergeForm8863, mergeForm8962, uniqueId };
+
+export const RECORD_KINDS = [
+  "w2s",
+  "form1099Ints",
+  "form1099Divs",
+  "form1099Rs",
+  "form1099Necs",
+  "form1099Miscs",
+  "capitalLots",
+  "form1099Gs",
+  "form1099Ks",
+  "formW2Gs",
+  "form1098Es",
+  "form1098s",
+  "form1099Qs",
+  "form1099SAs",
+  "ssa1099s",
+] as const;
+
+export type RecordKind = (typeof RECORD_KINDS)[number];
+
+type DraftRecord<K extends RecordKind> = NonNullable<TaxReturnInputDraft[K]>[number];
+
+export interface DraftMergeStats {
+  recordsAdded: number;
+  duplicatesSkipped: number;
+  filesAdded: number;
+  changed: boolean;
+}
+
+export interface DraftMergeBase {
+  taxInput: TaxReturnInputDraft;
+  audit: readonly PageAuditRecord[];
+  fileKeys?: readonly string[];
+  recordSources?: RecordSources;
+  importWarnings: IngestPipelineResult["importWarnings"];
+  totalCostUsd: number;
+}
+
+interface DraftMergeBatch {
+  taxInput: TaxReturnInputDraft;
+  audit?: readonly PageAuditRecord[];
+  fileKeys?: readonly string[];
+  records?: RecordSources;
+  importWarnings?: IngestPipelineResult["importWarnings"];
+  totalCostUsd?: number;
+}
+
+interface DraftMergeOptions {
+  remapSource?: (source: PdfSource) => PdfSource;
+  mergeUnreadPages?: (
+    existing: readonly UnreadPage[] | undefined,
+    incoming: readonly UnreadPage[] | undefined,
+    uploadMap: readonly number[],
+    offset: number,
+  ) => UnreadPage[] | undefined;
+}
+
+export interface DraftMergeOutcome {
+  taxInput: TaxReturnInputDraft;
+  audit: readonly PageAuditRecord[];
+  fileKeys: string[];
+  uploadMap: number[];
+  records: Partial<Record<RecordKind | "scheduleK1s", Partial<Record<number, PdfSource>>>>;
+  importWarnings: IngestPipelineResult["importWarnings"];
+  totalCostUsd: number;
+  carryforwardChanged: boolean;
+  stats: DraftMergeStats;
+}
+
+function keyed<S extends z.ZodType>(schema: S, key: (record: z.output<S>) => string): (record: unknown) => string {
+  return (record) => {
+    const parsed = schema.safeParse(record);
+    if (!parsed.success) return JSON.stringify(["unparsed", record]);
+    try {
+      return key(parsed.data);
+    } catch {
+      return JSON.stringify(["unkeyed", record]);
+    }
+  };
+}
+
+export const RECORD_KEYS: Record<RecordKind, (record: unknown) => string> = {
+  w2s: keyed(W2Schema, (record) => w2DedupKey(record.ownerUncertain ? { ...record, owner: "primary" } : record)),
+  form1099Ints: keyed(Form1099IntSchema, form1099IntDedupKey),
+  form1099Divs: keyed(Form1099DivSchema, form1099DivDedupKey),
+  form1099Rs: keyed(Form1099RSchema, form1099RDedupKey),
+  form1099Necs: keyed(Form1099NecSchema, form1099NecDedupKey),
+  form1099Miscs: keyed(Form1099MiscSchema, form1099MiscDedupKey),
+  capitalLots: keyed(CapitalLotSchema, structuredLotKey),
+  form1099Gs: keyed(Form1099GSchema, form1099GDedupKey),
+  form1099Ks: keyed(Form1099KSchema, form1099KDedupKey),
+  formW2Gs: keyed(FormW2GSchema, formW2GDedupKey),
+  form1098Es: keyed(Form1098ESchema, form1098EDedupKey),
+  form1099Qs: keyed(Form1099QSchema, form1099QDedupKey),
+  form1099SAs: keyed(Form1099SaSchema, form1099SaDedupKey),
+  ssa1099s: keyed(FormSSA1099Schema, formSsa1099DedupKey),
+  form1098s: keyed(Form1098Schema, form1098RecordKey),
+};
+
+export function mergeRecordKind<T>(
+  kind: RecordKind,
+  existing: readonly T[],
+  incoming: readonly T[],
+  options?: {
+    keyOf?: (record: T) => string;
+    existingSources?: Partial<Record<number, PdfSource>>;
+    incomingSources?: Partial<Record<number, PdfSource>>;
+    remap?: (source: PdfSource) => PdfSource;
+  },
+): KindMergeResult<T> {
+  return mergeRecordsWithUniqueIds(existing, incoming, options?.keyOf ?? RECORD_KEYS[kind], {
+    fallbackPrefix: kind,
+    preserveIds: kind === "ssa1099s",
+    existingSources: options?.existingSources,
+    incomingSources: options?.incomingSources,
+    remap: options?.remap,
+  });
+}
+
+function dedupeByJson<T>(items: readonly T[]): T[] {
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    const key = JSON.stringify(item);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function auditKey(record: PageAuditRecord): string {
+  return JSON.stringify([record.source?.uploadIndex ?? null, record.source?.physicalPage ?? null, record.filename, record.pageIndex]);
+}
+
+export function mergeDraftBatch(base: DraftMergeBase, batch: DraftMergeBatch, options?: DraftMergeOptions): DraftMergeOutcome {
+  const existingKeys = base.fileKeys ?? [];
+  const { fileKeys, uploadMap, filesAdded } = mergeFileKeys(existingKeys, batch.fileKeys ?? []);
+  const offset = existingKeys.length;
+  const remap = options?.remapSource;
+  const warnings: IngestPipelineResult["importWarnings"] = [];
+  const taxInput: TaxReturnInputDraft = { ...base.taxInput };
+  const records: Partial<Record<RecordKind | "scheduleK1s", Partial<Record<number, PdfSource>>>> = {};
+  const skippedSources: ScheduleAStateWithholdingSources = {
+    w2s: [],
+    form1099Rs: [],
+    form1099Necs: [],
+    form1099Miscs: [],
+    form1099Ints: [],
+    form1099Divs: [],
+    form1099Gs: [],
+    form1099Ks: [],
+    formW2Gs: [],
+  };
+  let recordsAdded = 0;
+  let duplicatesSkipped = 0;
+  const scheduleCOwner = base.taxInput.scheduleCOwner ?? batch.taxInput.scheduleCOwner ?? "primary";
+  const miscKey = keyed(Form1099MiscSchema, (record) => form1099MiscDedupKey(record, scheduleCOwner));
+  const applyKind = <K extends RecordKind>(
+    kind: K,
+    existing: readonly DraftRecord<K>[] | undefined,
+    incoming: readonly DraftRecord<K>[] | undefined,
+  ): DraftRecord<K>[] => {
+    const merged = mergeRecordKind(kind, existing ?? [], incoming ?? [], {
+      keyOf: kind === "form1099Miscs" ? miscKey : undefined,
+      existingSources: base.recordSources?.[kind],
+      incomingSources: batch.records?.[kind],
+      remap,
+    });
+    recordsAdded += merged.added;
+    duplicatesSkipped += merged.skipped;
+    if (merged.sources) records[kind] = merged.sources;
+    const rows = merged.added > 0 ? merged.records : existing !== undefined ? [...existing] : undefined;
+    if (rows !== undefined) Object.assign(taxInput, { [kind]: rows });
+    return merged.skippedRecords;
+  };
+  skippedSources.w2s = applyKind("w2s", base.taxInput.w2s, batch.taxInput.w2s);
+  skippedSources.form1099Ints = applyKind("form1099Ints", base.taxInput.form1099Ints, batch.taxInput.form1099Ints);
+  skippedSources.form1099Divs = applyKind("form1099Divs", base.taxInput.form1099Divs, batch.taxInput.form1099Divs);
+  skippedSources.form1099Rs = applyKind("form1099Rs", base.taxInput.form1099Rs, batch.taxInput.form1099Rs);
+  skippedSources.form1099Necs = applyKind("form1099Necs", base.taxInput.form1099Necs, batch.taxInput.form1099Necs);
+  skippedSources.form1099Miscs = applyKind("form1099Miscs", base.taxInput.form1099Miscs, batch.taxInput.form1099Miscs);
+  const lots = mergeDraftCapitalLots(base, batch, { uploadMap, filesAdded, offset, remap, resolveId: uniqueId });
+  if (lots.rows !== undefined) assertCapitalLotLimit(lots.rows);
+  recordsAdded += lots.added;
+  duplicatesSkipped += lots.skipped;
+  warnings.push(...lots.warnings);
+  if (lots.sources) records.capitalLots = lots.sources;
+  if (lots.rows !== undefined) taxInput.capitalLots = lots.rows;
+  skippedSources.form1099Gs = applyKind("form1099Gs", base.taxInput.form1099Gs, batch.taxInput.form1099Gs);
+  skippedSources.form1099Ks = applyKind("form1099Ks", base.taxInput.form1099Ks, batch.taxInput.form1099Ks);
+  skippedSources.formW2Gs = applyKind("formW2Gs", base.taxInput.formW2Gs, batch.taxInput.formW2Gs);
+  applyKind("form1098Es", base.taxInput.form1098Es, batch.taxInput.form1098Es);
+  applyKind("form1099Qs", base.taxInput.form1099Qs, batch.taxInput.form1099Qs);
+  applyKind("form1099SAs", base.taxInput.form1099SAs, batch.taxInput.form1099SAs);
+  applyKind("ssa1099s", base.taxInput.ssa1099s, batch.taxInput.ssa1099s);
+  const form1098s = applyKind("form1098s", base.taxInput.form1098s, batch.taxInput.form1098s);
+  const scheduleK1s = mergeScheduleK1Records(base.taxInput.scheduleK1s, batch.taxInput.scheduleK1s, {
+    existingSources: base.recordSources?.scheduleK1s,
+    incomingSources: batch.records?.scheduleK1s,
+    remap,
+  });
+  recordsAdded += scheduleK1s.added;
+  duplicatesSkipped += scheduleK1s.skipped;
+  if (scheduleK1s.sources) records.scheduleK1s = scheduleK1s.sources;
+  const k1Rows =
+    scheduleK1s.added > 0 ? scheduleK1s.records : base.taxInput.scheduleK1s !== undefined ? [...base.taxInput.scheduleK1s] : undefined;
+  if (k1Rows !== undefined) taxInput.scheduleK1s = k1Rows;
+  if (scheduleK1s.skipped > 0) {
+    warnings.push({
+      filename: "Schedule K-1",
+      message: `Skipped ${scheduleK1s.skipped} duplicate Schedule K-1 record(s) already present in the draft. If these are distinct K-1s with identical amounts, verify recipient names or account numbers before filing.`,
+    });
+  }
+  const iso = mergeDraftIso(base.taxInput, batch.taxInput);
+  warnings.push(...iso.warnings);
+  recordsAdded += iso.added;
+  duplicatesSkipped += iso.skipped;
+  if (iso.isoBargainElementCents !== (base.taxInput.isoBargainElementCents ?? 0))
+    taxInput.isoBargainElementCents = iso.isoBargainElementCents;
+  if (iso.isoExercises !== undefined && iso.isoExercises !== base.taxInput.isoExercises) taxInput.isoExercises = iso.isoExercises;
+  if (base.taxInput.primaryAge === undefined && batch.taxInput.primaryAge !== undefined) taxInput.primaryAge = batch.taxInput.primaryAge;
+  if (base.taxInput.spouseAge === undefined && batch.taxInput.spouseAge !== undefined) taxInput.spouseAge = batch.taxInput.spouseAge;
+  const carryforwardUpdates = mergeCarryforwardFields(base.taxInput, batch.taxInput);
+  Object.assign(taxInput, carryforwardUpdates);
+  const form8863 = mergeForm8863(base.taxInput.form8863, batch.taxInput.form8863, (message) =>
+    warnings.push({ filename: "Form 1098-T", message }),
+  );
+  if (form8863) taxInput.form8863 = form8863;
+  const form8962 = mergeForm8962(
+    base.taxInput.form8962,
+    batch.fileKeys?.length && filesAdded === 0 ? undefined : batch.taxInput.form8962,
+    (message) => warnings.push({ filename: "Form 1095-A", message }),
+    filesAdded > 0,
+  );
+  if (form8962) taxInput.form8962 = form8962;
+  const specialStats = mergeSpecialFormFields(base.taxInput, batch.taxInput, taxInput, warnings, { distinctFile: filesAdded > 0 });
+  recordsAdded += specialStats.added;
+  duplicatesSkipped += specialStats.skipped;
+  const unreadPages = options?.mergeUnreadPages
+    ? options.mergeUnreadPages(base.taxInput.unreadPages, batch.taxInput.unreadPages, uploadMap, offset)
+    : dedupeByJson([...(base.taxInput.unreadPages ?? []), ...(batch.taxInput.unreadPages ?? [])]);
+  if (unreadPages && unreadPages.length > 0) taxInput.unreadPages = unreadPages;
+  const existingAudit = new Set(base.audit.map(auditKey));
+  const newAudit = (batch.audit ?? [])
+    .map((record) => (record.source && remap ? { ...record, source: remap(record.source) } : record))
+    .filter((record) => !existingAudit.has(auditKey(record)));
+  const audit = newAudit.length > 0 ? [...base.audit, ...newAudit] : base.audit;
+  const incomingWarnings = (batch.importWarnings ?? []).map((warning) =>
+    warning.sources && remap ? { ...warning, sources: warning.sources.map(remap) } : warning,
+  );
+  const importWarnings = dedupeByJson([...base.importWarnings, ...incomingWarnings, ...warnings]);
+  const allowScheduleAMerge = filesAdded > 0 || newAudit.length > 0 || (batch.fileKeys === undefined && batch.audit === undefined);
+  const scheduleA = mergeBatchScheduleA({
+    base: base.taxInput,
+    incoming: batch.taxInput,
+    merged: taxInput,
+    skippedSources,
+    recordsAdded,
+    duplicatesSkipped,
+    allowMerge: allowScheduleAMerge,
+    duplicateForm1098s: form1098s,
+  });
+  if (scheduleA) taxInput.scheduleA = scheduleA;
+  const changed =
+    recordsAdded > 0 ||
+    filesAdded > 0 ||
+    newAudit.length > 0 ||
+    importWarnings.length !== base.importWarnings.length ||
+    JSON.stringify(taxInput) !== JSON.stringify(base.taxInput);
+  return {
+    taxInput: changed ? taxInput : base.taxInput,
+    audit,
+    fileKeys,
+    uploadMap,
+    records,
+    importWarnings: changed ? importWarnings : base.importWarnings,
+    totalCostUsd: base.totalCostUsd + (batch.totalCostUsd ?? 0),
+    carryforwardChanged: Object.keys(carryforwardUpdates).length > 0,
+    stats: { recordsAdded, duplicatesSkipped, filesAdded, changed },
+  };
+}

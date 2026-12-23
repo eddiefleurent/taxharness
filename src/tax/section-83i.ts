@@ -1,0 +1,37 @@
+import type { EngineWarning } from "./core/engine-warning.js";
+import { formatUsd } from "./core/money.js";
+import type { EquityCompFact, EquityCompPlan } from "./core/schemas.js";
+
+const W2_MEMO_PLANS: readonly EquityCompPlan[] = ["rsu", "espp", "iso", "nso", "83i"];
+export const EQUITY_PLAN_LABEL: Record<EquityCompPlan, string> = { rsu: "RSU", espp: "ESPP", iso: "ISO", nso: "NSO", "83i": "IRC 83(i)" };
+
+export function section83iW2Warnings(
+  box12GGCents: number,
+  box12HHCents: number,
+  equityCompFacts: readonly EquityCompFact[],
+): EngineWarning[] {
+  const warnings: EngineWarning[] = [];
+  if (box12HHCents > 0) {
+    warnings.push({
+      code: "SECTION_83I_DEFERRED_INCOME_TRACKING",
+      message: `W-2 Box 12 code HH reports ${formatUsd(box12HHCents)} of aggregate deferred income under IRC 83(i) at year-end. Track the 5-year deferral deadline and inclusion events for these qualified equity grants.`,
+      target: { section: "review-group-w2s" },
+    });
+  }
+  if (box12GGCents > 0 && !equityCompFacts.some((fact) => fact.plan === "83i")) {
+    warnings.push({
+      code: "SECTION_83I_BOX12_GG_INCLUDED",
+      message: `W-2 Box 12 code GG reports ${formatUsd(box12GGCents)} of IRC 83(i) qualified equity grant income included in W-2 Box 1 wages. Add an IRC 83(i) equity-comp fact if any of these shares were sold to avoid double-taxing basis.`,
+      target: { section: "review-group-capitalLots" },
+    });
+  }
+  return warnings;
+}
+
+export function equityCompShortfallWarnings(w2ShortfallCents: Record<EquityCompPlan, number>): EngineWarning[] {
+  return W2_MEMO_PLANS.filter((plan) => w2ShortfallCents[plan] > 0).map((plan) => ({
+    code: "EQUITY_COMP_W2_INCOME_UNCONFIRMED",
+    message: `${EQUITY_PLAN_LABEL[plan]} ordinary income of ${formatUsd(w2ShortfallCents[plan])} for sold shares is not matched by W-2 Box 12 Code ${plan === "83i" ? "GG" : "V"} or a Box 14 memo. Confirm it is in W-2 Box 1 wages, or report it as wages.`,
+    target: { section: "review-group-capitalLots" },
+  }));
+}

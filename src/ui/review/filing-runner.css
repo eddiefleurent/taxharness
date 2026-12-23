@@ -1,0 +1,89 @@
+.filing-runner,
+.external-summary {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.filing-runner {
+  padding-top: 0.75rem;
+}
+
+.filing-runner .sheet-controls {
+  font-size: var(--fs-sm);
+}
+
+.external-summary {
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+}
+
+.external-summary h3 {
+  font-size: var(--fs-md);
+}
+
+.filing-runner-warning {
+  color: var(--warning);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+
+.external-summary-cents {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.external-summary-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.75rem;
+}
+
+.external-summary-entry {
+  display: flex;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.external-summary-entry select {
+  flex: 0 0 7.25rem;
+}
+
+.external-summary-entry .money-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.external-summary tr:is(.is-match, .is-within-tolerance) td.external-summary-diff {
+  color: var(--success);
+}
+
+.external-summary tr.is-differs td.external-summary-diff {
+  color: var(--destructive);
+}
+
+@media (max-width: 640px) {
+  .filing-runner .table-wrap table {
+    min-width: 0;
+  }
+
+  .filing-runner :is(th, td) {
+    padding-inline: 0.375rem;
+  }
+
+  .filing-runner .col-line {
+    width: auto;
+  }
+
+  .filing-runner td:nth-child(3) {
+    overflow-wrap: anywhere;
+  }
+
+  .filing-runner td.num {
+    white-space: normal;
+  }
+}

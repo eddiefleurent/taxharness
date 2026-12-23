@@ -1,0 +1,332 @@
+import { describe, expect, it } from "vitest";
+import { EXPORT_BLOCKED_ERROR, type ExportBlockedBody, evaluateExportGate } from "../../src/export/export-gate.js";
+import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
+import { WARNING_READINESS_POLICY, warningReadinessPolicy } from "../../src/tax/core/warning-readiness-policy.js";
+import { calculateReturn, type TaxCalculationResult } from "../../src/tax/engine.js";
+import { filingReadiness } from "../../src/tax/filing-readiness.js";
+import { runProperty } from "../helpers/property-harness.js";
+import { cleanReturn, confirmableFederalWarningCases, hardBlockingFederalWarningCases } from "../helpers/warning-readiness-fixtures.js";
+
+const dollars = (n: number): number => n * 100;
+
+describe("typed warning readiness contract", () => {
+  it("property: Form 8824 non-real-property exchanges never defer gain and always block export", () => {
+    runProperty({
+      name: "form8824 non-real-property zero deferral",
+      runs: 25,
+      baseSeed: 0x8824_2026,
+      generate: (rng) => ({
+        basisCents: rng.cents(dollars(10_000), dollars(200_000)),
+        gainCents: rng.cents(dollars(1_000), dollars(300_000)),
+        cashBootCents: rng.cents(0, dollars(50_000)),
+      }),
+      check: ({ basisCents, gainCents, cashBootCents }) => {
+        const fmvReceivedCents = Math.max(0, basisCents + gainCents - cashBootCents);
+        const input = cleanReturn({
+          form8824: {
+            relinquishedBasisCents: basisCents,
+            likeKindFmvReceivedCents: fmvReceivedCents,
+            cashBootReceivedCents: cashBootCents,
+            isRealProperty: false,
+          },
+        });
+        const result = calculateReturn(input);
+        const f8824 = result.federal.form8824;
+        expect(f8824?.deferredGainCents).toBe(0);
+        expect(f8824?.recognizedGainCents).toBe(Math.max(0, f8824?.realizedGainOrLossCents ?? -1));
+        expect(result.invariants).toEqual([]);
+        expect(result.warnings.some((w) => w.code === "FORM_8824_NON_REAL_PROPERTY_INELIGIBLE")).toBe(true);
+
+        const gate = evaluateExportGate(input, result);
+        expect(gate.ok).toBe(false);
+        expect(gate.readiness.status).toBe("draft");
+        expect(gate.readiness.reasons.map((r) => r.code)).toContain("FORM_8824_NON_REAL_PROPERTY_INELIGIBLE");
+      },
+    });
+  });
+
+  it("blocks all reproduced false-ready cases with HTTP 422 ExportBlockedBody", async () => {
+    const cases: Array<{ name: string; code: string; draft: TaxReturnInputDraft }> = [
+      {
+        name: "TY2025 1099-DA missing basis",
+        code: "FORM_1099_DA_MISSING_BASIS",
+        draft: cleanReturn({
+          capitalLots: [
+            {
+              id: "da-missing-basis",
+              source: "crypto",
+              broker: "Exchange",
+              description: "1 BTC",
+              symbol: "BTC",
+              term: "short",
+              reportedOn1099B: true,
+              covered: false,
+              proceedsCents: dollars(50_000),
+              costBasisCents: 0,
+              dateSold: "2025-04-15",
+            },
+          ],
+        }),
+      },
+      {
+        name: "cross-state W-2 mismatch",
+        code: "STATE_W2_STATE_MISMATCH",
+        draft: cleanReturn({
+          state: "NC",
+          w2s: [
+            {
+              id: "w-ny",
+              owner: "primary",
+              employer: "Remote Inc",
+              state: "NY",
+              box1WagesCents: dollars(75_000),
+              box2FedWithheldCents: dollars(10_000),
+              box16StateWagesCents: dollars(75_000),
+              box17StateWithheldCents: dollars(2_500),
+            },
+          ],
+        }),
+      },
+      {
+        name: "non-real-property Form 8824 exchange",
+        code: "FORM_8824_NON_REAL_PROPERTY_INELIGIBLE",
+        draft: cleanReturn({
+          form8824: {
+            relinquishedBasisCents: dollars(50_000),
+            likeKindFmvReceivedCents: dollars(90_000),
+            cashBootReceivedCents: dollars(5_000),
+            isRealProperty: false,
+          },
+        }),
+      },
+      {
+        name: "Form 1099 state withholding missing state code",
+        code: "FORM_1099_STATE_MISSING",
+        draft: cleanReturn({
+          form1099Ints: [{ id: "i1", payer: "Bank", box1InterestCents: dollars(1_000), box17StateWithholdingCents: dollars(50) }],
+        }),
+      },
+    ];
+
+    for (const { name, code, draft } of cases) {
+      const result = calculateReturn(draft);
+      expect(result.invariants, name).toEqual([]);
+      const readiness = filingReadiness(draft, result);
+      expect(readiness.status, name).toBe("draft");
+      expect(
+        readiness.reasons.map((r) => r.code),
+        name,
+      ).toContain(code);
+
+      const gate = evaluateExportGate(draft, result);
+      expect(gate.ok, name).toBe(false);
+      if (!gate.ok) {
+        expect(gate.response.status, name).toBe(422);
+        const body: ExportBlockedBody = await gate.response.json();
+        expect(body.error, name).toBe(EXPORT_BLOCKED_ERROR);
+        expect(body.status, name).toBe("draft");
+        expect(
+          body.reasons.map((r) => r.code),
+          name,
+        ).toContain(code);
+      }
+    }
+  });
+
+  it("blocks 2026 AR low-income, ID, and OR provisional returns while keeping 2025 ready", () => {
+    const cases: Array<{
+      state: "AR" | "ID" | "OR";
+      wagesCents: number;
+      code: string;
+      earnedIncomeCredit?: TaxReturnInputDraft["earnedIncomeCredit"];
+    }> = [
+      {
+        state: "AR",
+        wagesCents: dollars(15_000),
+        code: "AR_LOW_INCOME_TABLE_2026_ESTIMATE",
+        earnedIncomeCredit: { qualifyingChildrenCount: 0, meetsAgeAndResidencyRules: false },
+      },
+      { state: "ID", wagesCents: dollars(60_000), code: "ID_ZERO_TAX_THRESHOLD_2026_ESTIMATE" },
+      { state: "OR", wagesCents: dollars(60_000), code: "OR_TAX_TABLES_2026_ESTIMATE" },
+    ];
+    for (const { state, wagesCents, code, earnedIncomeCredit } of cases) {
+      const draft2026 = cleanReturn({
+        taxYear: 2026,
+        state,
+        ...(earnedIncomeCredit ? { earnedIncomeCredit } : {}),
+        w2s: [
+          {
+            id: "w1",
+            owner: "primary",
+            employer: "Acme",
+            state,
+            box1WagesCents: wagesCents,
+            box2FedWithheldCents: dollars(5_000),
+            box16StateWagesCents: wagesCents,
+            box17StateWithheldCents: dollars(1_000),
+          },
+        ],
+      });
+      const res2026 = calculateReturn(draft2026);
+      expect(res2026.invariants).toEqual([]);
+      expect(res2026.warnings.map((w) => w.code)).toContain(code);
+      const gate2026 = evaluateExportGate(draft2026, res2026);
+      expect(gate2026.ok).toBe(false);
+      expect(gate2026.readiness.status).toBe("draft");
+      expect(gate2026.readiness.reasons.map((r) => r.code)).toContain(code);
+
+      const draft2025: TaxReturnInputDraft = { ...draft2026, taxYear: 2025 };
+      const res2025 = calculateReturn(draft2025);
+      expect(res2025.warnings.map((w) => w.code)).not.toContain(code);
+      expect(filingReadiness(draft2025, res2025).status).toBe("ready");
+    }
+  });
+
+  it("keeps advisory warnings out of result.invariants and out of readiness blockers", () => {
+    const clean = cleanReturn();
+    const res = calculateReturn(clean);
+    expect(filingReadiness(clean, res).status).toBe("ready");
+    for (const [code, policy] of Object.entries(WARNING_READINESS_POLICY)) {
+      expect(["advisory", "blocking", "confirmable"]).toContain(policy.disposition);
+      expect(warningReadinessPolicy(code)?.disposition).toBe(policy.disposition);
+    }
+  });
+
+  it("blocks all 22 audited federal warnings by default, never bypasses 16 hard blockers, and confirms 6 confirmable warnings", async () => {
+    const hardBlockingCases = hardBlockingFederalWarningCases();
+    const confirmableCases = confirmableFederalWarningCases();
+
+    expect(hardBlockingCases).toHaveLength(16);
+    expect(confirmableCases).toHaveLength(6);
+
+    for (const { code, draft } of hardBlockingCases) {
+      expect(warningReadinessPolicy(code)?.disposition, code).toBe("blocking");
+      const result = calculateReturn(draft);
+      expect(result.invariants, code).toEqual([]);
+      expect(
+        result.warnings.map((w) => w.code),
+        code,
+      ).toContain(code);
+
+      const gate = evaluateExportGate(draft, result);
+      expect(gate.ok, code).toBe(false);
+      expect(gate.readiness.status, code).toBe("draft");
+      expect(
+        gate.readiness.reasons.map((r) => r.code),
+        code,
+      ).toContain(code);
+      if (!gate.ok) {
+        expect(gate.response.status, code).toBe(422);
+        const body: ExportBlockedBody = await gate.response.json();
+        expect(body.error, code).toBe(EXPORT_BLOCKED_ERROR);
+        expect(
+          body.reasons.map((r) => r.code),
+          code,
+        ).toContain(code);
+      }
+
+      const attemptedBypass: TaxReturnInputDraft = { ...draft, reviewedWarnings: [code] };
+      expect(TaxReturnInputSchema.safeParse(attemptedBypass).success, code).toBe(true);
+      const bypassGate = evaluateExportGate(attemptedBypass, result);
+      expect(bypassGate.ok, `${code} must not be bypassed`).toBe(false);
+      expect(bypassGate.readiness.status, `${code} must stay draft`).toBe("draft");
+      expect(
+        bypassGate.readiness.reasons.map((r) => r.code),
+        code,
+      ).toContain(code);
+    }
+
+    for (const { code, draft } of confirmableCases) {
+      expect(warningReadinessPolicy(code)?.disposition, code).toBe("confirmable");
+      const result = calculateReturn(draft);
+      expect(result.invariants, code).toEqual([]);
+      expect(
+        result.warnings.map((w) => w.code),
+        code,
+      ).toContain(code);
+
+      const gate = evaluateExportGate(draft, result);
+      expect(gate.ok, code).toBe(false);
+      expect(gate.readiness.status, code).toBe("draft");
+      expect(
+        gate.readiness.reasons.map((r) => r.code),
+        code,
+      ).toContain(code);
+      if (!gate.ok) {
+        expect(gate.response.status, code).toBe(422);
+        expect(gate.response.headers.get("X-TaxHarness-Readiness"), code).toBe("draft");
+        const body: ExportBlockedBody = await gate.response.json();
+        expect(body.error, code).toBe(EXPORT_BLOCKED_ERROR);
+      }
+
+      const confirmed: TaxReturnInputDraft = { ...draft, reviewedWarnings: [code] };
+      expect(TaxReturnInputSchema.safeParse(confirmed).success, code).toBe(true);
+      const confirmedGate = evaluateExportGate(confirmed, result);
+      expect(confirmedGate.ok, `${code} should unblock after confirmation`).toBe(true);
+      expect(confirmedGate.readiness.status, code).toBe("ready");
+      expect(confirmedGate.readiness.reasons, code).toEqual([]);
+    }
+  });
+
+  it("property: reviewedWarnings clears only confirmed confirmable codes and never clears blocking or unconfirmed codes", () => {
+    const clean = cleanReturn();
+    const baseResult = calculateReturn(clean);
+    const blockingPool = Object.entries(WARNING_READINESS_POLICY)
+      .filter(([, p]) => p.disposition === "blocking" && !("requiresTaxableIncome" in p && p.requiresTaxableIncome))
+      .map(([code]) => code)
+      .filter((code) => code !== "W2_OWNER_UNCONFIRMED" && code !== "W2_STATE_MISSING");
+    const confirmablePool = Object.entries(WARNING_READINESS_POLICY)
+      .filter(([, p]) => p.disposition === "confirmable")
+      .map(([code]) => code);
+    const advisoryPool = Object.entries(WARNING_READINESS_POLICY)
+      .filter(([, p]) => p.disposition === "advisory")
+      .map(([code]) => code);
+
+    runProperty({
+      name: "reviewedWarnings exact readiness reason partition",
+      runs: 50,
+      baseSeed: 0xc0f1_2026,
+      generate: (rng) => {
+        const pickSubset = (pool: string[], maxCount: number): string[] => {
+          const count = rng.int(0, Math.min(maxCount, pool.length));
+          const chosen = new Set<string>();
+          for (let i = 0; i < count; i++) chosen.add(pool[rng.int(0, pool.length - 1)]!);
+          return [...chosen];
+        };
+        const activeBlocking = pickSubset(blockingPool, 3);
+        const activeConfirmable = pickSubset(confirmablePool, 4);
+        const activeAdvisory = pickSubset(advisoryPool, 3);
+        const reviewed = [...activeBlocking, ...activeConfirmable, ...activeAdvisory].filter(() => rng.int(0, 1) === 1);
+        return { activeBlocking, activeConfirmable, activeAdvisory, reviewed };
+      },
+      check: ({ activeBlocking, activeConfirmable, activeAdvisory, reviewed }) => {
+        const reviewedSet = new Set(reviewed);
+        const warnings = [...activeBlocking, ...activeConfirmable, ...activeAdvisory].map((code) => ({
+          code,
+          message: `Synthetic ${code}`,
+        }));
+        const synthetic: TaxCalculationResult = { ...baseResult, warnings, state: { ...baseResult.state, warnings: [] } };
+        const draft: TaxReturnInputDraft = { ...clean, reviewedWarnings: reviewed };
+        const readiness = filingReadiness(draft, synthetic);
+        const expectedCodes = new Set([...activeBlocking, ...activeConfirmable.filter((code) => !reviewedSet.has(code))]);
+        expect(new Set(readiness.reasons.map((r) => r.code))).toEqual(expectedCodes);
+        expect(readiness.status).toBe(expectedCodes.size === 0 ? "ready" : "draft");
+        expect(evaluateExportGate(draft, synthetic).ok).toBe(expectedCodes.size === 0);
+      },
+    });
+  });
+
+  it("validates reviewedWarnings against known warning codes and bounded lengths", () => {
+    expect(TaxReturnInputSchema.safeParse(cleanReturn({ reviewedWarnings: ["FORM_1099SA_QUALIFIED_EXPENSES_UNCONFIRMED"] })).success).toBe(
+      true,
+    );
+    expect(TaxReturnInputSchema.safeParse(cleanReturn({ reviewedWarnings: ["NOT_A_REAL_WARNING_CODE"] })).success).toBe(false);
+    expect(TaxReturnInputSchema.safeParse(cleanReturn({ reviewedWarnings: [""] })).success).toBe(false);
+    expect(TaxReturnInputSchema.safeParse(cleanReturn({ reviewedWarnings: ["A".repeat(121)] })).success).toBe(false);
+    expect(
+      TaxReturnInputSchema.safeParse(
+        cleanReturn({ reviewedWarnings: Array.from({ length: 201 }, () => "FORM_1099SA_QUALIFIED_EXPENSES_UNCONFIRMED") }),
+      ).success,
+    ).toBe(false);
+  });
+});

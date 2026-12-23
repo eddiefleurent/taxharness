@@ -1,0 +1,126 @@
+import { carryForwardConfirmations, parseRevisionConfirmations, type WorkspaceConfirmations } from "./confirmations.js";
+import type { StoreResult } from "./fs-safe.js";
+import { DEFAULT_MAX_REVISIONS } from "./retention.js";
+import { sameReviewedWarningsBasis } from "./return-edits.js";
+import { readWorkspaceSidecar, type WorkspaceSidecar, withSidecarRollback } from "./sidecar-store.js";
+import {
+  appendRevision as appendRevisionCore,
+  appendRevisionUnlocked as appendRevisionUnlockedCore,
+  initWorkspaceEntry,
+  type RevisionEntryOf,
+  type RevisionRecordOf,
+  readRevisionWith,
+  type WorkspaceRef,
+  withLock,
+} from "./store.js";
+import {
+  carryForwardProvenance,
+  isForm8962Populated,
+  isScheduleAPopulated,
+  parseRevisionProvenance,
+  type SubmittedProvenanceEntry,
+} from "./submitted-provenance.js";
+
+type RevisionExtras = { confirmations?: WorkspaceConfirmations; submittedProvenance?: SubmittedProvenanceEntry[] };
+export type RevisionRecord = RevisionRecordOf<RevisionExtras>;
+export type RevisionEntry = RevisionEntryOf<RevisionExtras>;
+
+function parseRevisionExtras(raw: Record<string, unknown>): RevisionExtras | null {
+  const confirmations = parseRevisionConfirmations(raw.confirmations);
+  const provenance = parseRevisionProvenance(raw.submittedProvenance);
+  if (!confirmations.ok || !provenance.ok) return null;
+  const extras: RevisionExtras = {};
+  if (confirmations.value) extras.confirmations = confirmations.value;
+  if (provenance.value) extras.submittedProvenance = provenance.value;
+  return extras;
+}
+
+export function readRevision(ref: WorkspaceRef, revision: number): StoreResult<RevisionRecord> {
+  return readRevisionWith(ref, revision, parseRevisionExtras);
+}
+
+export interface InitWorkspaceOptions {
+  confirmations?: WorkspaceConfirmations;
+  submittedProvenance?: SubmittedProvenanceEntry[];
+  beforePublish?: (target: WorkspaceRef) => void;
+}
+
+export function initWorkspace(
+  ref: WorkspaceRef,
+  input: Record<string, unknown>,
+  createdAt: string,
+  options?: InitWorkspaceOptions,
+): RevisionRecord {
+  const entry: RevisionEntry = { parent: null, op: "init", changes: [], input, createdAt };
+  if (options?.confirmations) entry.confirmations = options.confirmations;
+  if (options?.submittedProvenance) entry.submittedProvenance = options.submittedProvenance;
+  return initWorkspaceEntry(ref, entry, options?.beforePublish);
+}
+
+export function appendRevisionUnlocked(ref: WorkspaceRef, entry: RevisionEntry, maxRevisions = DEFAULT_MAX_REVISIONS): RevisionRecord {
+  return appendRevisionUnlockedCore(ref, entry, maxRevisions);
+}
+
+export function appendRevision(
+  ref: WorkspaceRef,
+  expectedHead: number,
+  entry: RevisionEntry,
+  maxRevisions = DEFAULT_MAX_REVISIONS,
+): RevisionRecord {
+  return appendRevisionCore(ref, expectedHead, entry, maxRevisions);
+}
+
+export function applyEditSidecarCleanup(
+  sidecar: WorkspaceSidecar,
+  previous: Record<string, unknown>,
+  nextInput: Record<string, unknown>,
+): { sidecar: WorkspaceSidecar; changed: boolean } {
+  const clearedAggregate =
+    (isScheduleAPopulated(previous) && !isScheduleAPopulated(nextInput)) ||
+    (isForm8962Populated(previous) && !isForm8962Populated(nextInput));
+  const shouldDropLegacyDigests = clearedAggregate && !isScheduleAPopulated(nextInput) && !isForm8962Populated(nextInput);
+  const shouldStripReviewed = !sameReviewedWarningsBasis(previous, nextInput);
+  let next = sidecar;
+  let changed = false;
+  if (shouldStripReviewed && next.confirmations?.reviewedWarnings?.length) {
+    const { confirmations: _legacy, ...rest } = next;
+    const { reviewedWarnings: _removed, ...remaining } = next.confirmations;
+    next = { ...rest, confirmations: remaining };
+    changed = true;
+  }
+  if (shouldDropLegacyDigests && next.submittedPathDigests?.length) {
+    const { submittedPathDigests: _dropped, ...rest } = next;
+    next = rest;
+    changed = true;
+  }
+  return { sidecar: next, changed };
+}
+
+export function appendWorkspaceEditUnlocked(
+  ref: WorkspaceRef,
+  previous: Pick<RevisionRecord, "input" | "confirmations" | "submittedProvenance">,
+  entry: RevisionEntry,
+): RevisionRecord {
+  const current = readWorkspaceSidecar(ref);
+  if (!current.ok) throw new Error(current.error);
+  const cleaned = applyEditSidecarCleanup(current.value, previous.input, entry.input);
+  const confirmations = carryForwardConfirmations(entry.confirmations ?? previous.confirmations, entry.input);
+  const provenance = carryForwardProvenance(entry.submittedProvenance ?? previous.submittedProvenance, entry.input);
+  const { confirmations: _ignoredConfirmations, submittedProvenance: _ignoredProvenance, ...restEntry } = entry;
+  const persisted: RevisionEntry = {
+    ...restEntry,
+    ...(confirmations ? { confirmations } : {}),
+    ...(provenance ? { submittedProvenance: provenance } : {}),
+  };
+  const append = () => appendRevisionUnlocked(ref, persisted);
+  return cleaned.changed ? withSidecarRollback(ref, cleaned.sidecar, append) : append();
+}
+
+export function appendWorkspaceEdit(
+  ref: WorkspaceRef,
+  expected: number,
+  previous: Pick<RevisionRecord, "input" | "confirmations" | "submittedProvenance">,
+  entry: RevisionEntry,
+): RevisionRecord {
+  return withLock(ref, expected, () => appendWorkspaceEditUnlocked(ref, previous, entry));
+}

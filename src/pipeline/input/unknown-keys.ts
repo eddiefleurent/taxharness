@@ -1,0 +1,119 @@
+import { z } from "zod";
+import { isRecord } from "../../tax/core/guards.js";
+import { TaxReturnInputSchema } from "../../tax/core/schemas.js";
+
+type JsonSchema = Record<string, unknown>;
+
+interface UnknownKey {
+  path: string;
+  key: string;
+  suggestion?: string;
+}
+
+const MAX_UNKNOWN_KEYS = 25;
+const MAX_DEPTH = 64;
+const IDENTIFIER = /^(?=.*[A-Za-z])[A-Za-z0-9_]{1,64}$/;
+let cachedSchema: JsonSchema | null = null;
+
+export function taxInputJsonSchema(): JsonSchema {
+  if (cachedSchema === null) cachedSchema = z.toJSONSchema(TaxReturnInputSchema, { io: "input" });
+  return cachedSchema;
+}
+
+function letters(key: string): string {
+  return key.toLowerCase().replace(/[^a-z]/g, "");
+}
+
+function suggestionFor(key: string, known: readonly string[]): string | undefined {
+  const needle = letters(key);
+  if (needle.length < 3) return undefined;
+  return known.find((candidate) => {
+    const hay = letters(candidate);
+    return hay.includes(needle) || needle.includes(hay);
+  });
+}
+
+export function safeKeyLabel(key: string): string {
+  return IDENTIFIER.test(key) ? key : "<non-identifier key>";
+}
+
+function describeUnknown(key: string, path: string, known: readonly string[]): UnknownKey {
+  const safe = IDENTIFIER.test(key);
+  const suggestion = safe ? suggestionFor(key, known) : undefined;
+  return { path, key: safe ? key : "<non-identifier key>", ...(suggestion ? { suggestion } : {}) };
+}
+
+function matchesKind(alt: JsonSchema, value: unknown): boolean {
+  if (Array.isArray(alt.anyOf) || Array.isArray(alt.oneOf)) return true;
+  if (Array.isArray(value)) return alt.type === "array";
+  return isRecord(value) && (alt.type === "object" || isRecord(alt.properties));
+}
+
+function knownMatches(schema: unknown, value: unknown): number {
+  if (!isRecord(schema) || !isRecord(value) || !isRecord(schema.properties)) return 0;
+  let matches = 0;
+  for (const key of Object.keys(value)) if (Object.hasOwn(schema.properties, key)) matches += 1;
+  return matches;
+}
+
+function collect(schema: unknown, value: unknown, path: string, depth: number): UnknownKey[] {
+  if (!isRecord(schema) || depth > MAX_DEPTH) return [];
+  const alts: unknown[] = Array.isArray(schema.anyOf) ? schema.anyOf : Array.isArray(schema.oneOf) ? schema.oneOf : [];
+  if (alts.length > 0) {
+    let best: UnknownKey[] | null = null;
+    let bestMatches = -1;
+    for (const alt of alts) {
+      if (!isRecord(alt) || !matchesKind(alt, value)) continue;
+      const found = collect(alt, value, path, depth + 1);
+      const matches = knownMatches(alt, value);
+      if (best === null || found.length < best.length || (found.length === best.length && matches > bestMatches)) {
+        best = found;
+        bestMatches = matches;
+      }
+    }
+    return best ?? [];
+  }
+  if (Array.isArray(value)) {
+    return schema.type === "array" && isRecord(schema.items)
+      ? value.flatMap((item, index) => collect(schema.items, item, path ? `${path}.${index}` : String(index), depth + 1))
+      : [];
+  }
+  if (!isRecord(value)) return [];
+  const props = isRecord(schema.properties) ? schema.properties : undefined;
+  const extra = isRecord(schema.additionalProperties) ? schema.additionalProperties : undefined;
+  if (props === undefined && extra === undefined) return [];
+  const open = (schema.additionalProperties !== undefined && schema.additionalProperties !== false) || schema.propertyNames !== undefined;
+  const found: UnknownKey[] = [];
+  const known = props === undefined ? [] : Object.keys(props);
+  for (const [key, child] of Object.entries(value)) {
+    if (props !== undefined && Object.hasOwn(props, key)) {
+      found.push(...collect(props[key], child, path ? `${path}.${key}` : key, depth + 1));
+    } else if (extra !== undefined) {
+      const segment = safeKeyLabel(key);
+      found.push(...collect(extra, child, path ? `${path}.${segment}` : segment, depth + 1));
+    } else if (!open && !(depth === 0 && key === "$schema")) {
+      found.push(describeUnknown(key, path, known));
+    }
+  }
+  return found;
+}
+
+export function findUnknownKeys(raw: unknown, schema: Record<string, unknown> = taxInputJsonSchema()): UnknownKey[] {
+  return collect(schema, raw, "", 0).slice(0, MAX_UNKNOWN_KEYS);
+}
+
+export function unknownKeyIssues(
+  unknownKeys: readonly UnknownKey[],
+  handling: "ignore" | "reject" = "ignore",
+): Array<{ path: string; message: string }> {
+  return unknownKeys.map((entry) => {
+    const path = entry.path ? `${entry.path}.${entry.key}` : entry.key;
+    const where = entry.path ? ` in "${entry.path}"` : "";
+    const hint = entry.suggestion ? ` Did you mean "${entry.suggestion}"?` : "";
+    const effect = handling === "reject" ? "is not accepted" : "would be silently ignored";
+    return {
+      path,
+      message: `Unknown field "${entry.key}"${where} ${effect}.${hint} Check spelling against taxharness://schema/tax-return-input.`,
+    };
+  });
+}

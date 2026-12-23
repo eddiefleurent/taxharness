@@ -1,0 +1,301 @@
+import { randomUUID } from "node:crypto";
+import { closeSync, constants, fstatSync, linkSync, lstatSync, openSync, unlinkSync, writeFileSync } from "node:fs";
+import { hostname, uptime } from "node:os";
+import { errorCode, readFileRegularNoFollow } from "./fs-safe.js";
+
+export class WorkspaceConflictError extends Error {}
+export class WorkspaceBusyError extends Error {}
+
+export function storeErrorFlags(err: unknown): { conflict: boolean; busy: boolean; storage: boolean } {
+  const conflict = err instanceof WorkspaceConflictError;
+  const busy = err instanceof WorkspaceBusyError;
+  return { conflict, busy, storage: !conflict && !busy };
+}
+
+export function sanitizeStoreError(err: unknown): string {
+  if (err instanceof WorkspaceConflictError) return "Workspace changed concurrently; read status and retry.";
+  if (err instanceof WorkspaceBusyError) return "Workspace is busy with another write; retry shortly.";
+  const code = errorCode(err);
+  if (code === "EACCES" || code === "EPERM") return "Permission denied writing the workspace.";
+  if (code === "ELOOP") return "Symlink rejected inside the workspace.";
+  if (code === "ENOSPC") return "Disk full while writing the workspace.";
+  return "Workspace storage failed.";
+}
+
+const UNREADABLE_LOCK_STALE_MS = 2_000;
+const LIVE_LOCK_STALE_MS = 10 * 60_000;
+const MAX_HOST_BYTES = 64;
+const MAX_LOCK_BYTES = 256;
+const LOCK_PATTERN = /^(\S{1,64}) (\d{1,10}) (\d{1,12}) ([0-9a-f-]{36})$/;
+const STARTED = Math.round(Date.now() / 1000 - process.uptime());
+const START_SLACK_S = 2;
+const ACQUIRE_ATTEMPTS = 5;
+const BACKOFF_MS = [15, 30, 60, 120] as const;
+const GATE_ATTEMPTS = 4;
+const GATE_BACKOFF_MS = [5, 10, 20] as const;
+const RELEASE_GATE_ATTEMPTS = 3;
+const MAX_GATE_DEPTH = 3;
+const WAIT_WORD = new Int32Array(new SharedArrayBuffer(4));
+
+export function normalizeLockHost(raw: string): string {
+  const sanitized = raw.replace(/\s/g, "_");
+  let out = "";
+  let bytes = 0;
+  for (const ch of sanitized) {
+    const chBytes = Buffer.byteLength(ch, "utf8");
+    if (bytes + chBytes > MAX_HOST_BYTES) break;
+    out += ch;
+    bytes += chBytes;
+  }
+  return out || "unknown-host";
+}
+
+const HOST = normalizeLockHost(hostname());
+
+type Held = { fd: number; contents: string };
+type Observed = { contents: string; ageMs: number } | null;
+type AcquireAttempt = { status: "acquired"; held: Held } | { status: "busy" };
+
+function readContents(path: string): string | null {
+  const read = readFileRegularNoFollow(path, MAX_LOCK_BYTES, "workspace lock");
+  if (read.ok) return new TextDecoder().decode(read.bytes);
+  return read.code === "ENOENT" ? null : "";
+}
+
+function observe(path: string): Observed {
+  let ageMs: number;
+  try {
+    const stat = lstatSync(path);
+    if (stat.isSymbolicLink()) throw Object.assign(new Error(`Workspace lock is a symbolic link: ${path}`), { code: "ELOOP" });
+    ageMs = Date.now() - stat.mtimeMs;
+  } catch (err) {
+    if (errorCode(err) === "ENOENT") return null;
+    throw err;
+  }
+  const contents = readContents(path);
+  if (contents === null) return null;
+  return { contents, ageMs };
+}
+
+function processAlive(pid: number, started: number): boolean {
+  if (pid === process.pid) return Math.abs(started - STARTED) <= START_SLACK_S;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return errorCode(err) !== "ESRCH";
+  }
+}
+
+function isStale(lock: { contents: string; ageMs: number }): boolean {
+  const match = LOCK_PATTERN.exec(lock.contents);
+  if (!match) return lock.ageMs >= UNREADABLE_LOCK_STALE_MS;
+  if (match[1] !== HOST) return lock.ageMs >= LIVE_LOCK_STALE_MS;
+  const pid = Number(match[2]);
+  const started = Number(match[3]);
+  if (pid === process.pid) return !processAlive(pid, started);
+  if (lock.ageMs >= LIVE_LOCK_STALE_MS) return true;
+  const hostBootS = Math.round(Date.now() / 1000 - uptime());
+  if (started + START_SLACK_S < hostBootS) return true;
+  return !processAlive(pid, started);
+}
+
+function unlinkIfPresent(path: string): void {
+  try {
+    unlinkSync(path);
+  } catch (err) {
+    if (errorCode(err) !== "ENOENT") throw err;
+  }
+}
+
+function openExclusive(path: string): number {
+  return openSync(path, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600);
+}
+
+function sleepSync(ms: number): void {
+  Atomics.wait(WAIT_WORD, 0, 0, ms);
+}
+
+function sleepAsync(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function matchesHeldInode(path: string, heldDev: bigint, heldIno: bigint): boolean {
+  try {
+    const stat = lstatSync(path, { bigint: true });
+    return !stat.isSymbolicLink() && stat.dev === heldDev && stat.ino === heldIno;
+  } catch (err) {
+    if (errorCode(err) === "ENOENT") return false;
+    throw err;
+  }
+}
+
+function createLockRaw(path: string): Held {
+  const token = randomUUID();
+  const staging = `${path}.${token}`;
+  const contents = `${HOST} ${process.pid} ${STARTED} ${token}`;
+  const fd = openExclusive(staging);
+  try {
+    writeFileSync(fd, contents);
+    linkSync(staging, path);
+  } catch (err) {
+    closeSync(fd);
+    throw err;
+  } finally {
+    unlinkIfPresent(staging);
+  }
+  return { fd, contents };
+}
+
+function releaseLockRaw(path: string, held: Held): void {
+  try {
+    const heldStat = fstatSync(held.fd, { bigint: true });
+    if (matchesHeldInode(path, heldStat.dev, heldStat.ino)) unlinkIfPresent(path);
+  } finally {
+    closeSync(held.fd);
+  }
+}
+
+function acquireGate(gatePath: string, depth = 0): Held {
+  const attempts = depth === 0 ? GATE_ATTEMPTS : 1;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      return createLockRaw(gatePath);
+    } catch (err) {
+      if (errorCode(err) !== "EEXIST") throw err;
+      const existing = observe(gatePath);
+      if (existing === null) continue;
+      if (isStale(existing)) {
+        if (depth >= MAX_GATE_DEPTH) throw new WorkspaceBusyError("Workspace is busy.");
+        try {
+          withGate(
+            gatePath,
+            () => {
+              const current = observe(gatePath);
+              if (current && current.contents === existing.contents && isStale(current)) unlinkIfPresent(gatePath);
+            },
+            depth + 1,
+          );
+          continue;
+        } catch (breakErr) {
+          if (!(breakErr instanceof WorkspaceBusyError) || attempt + 1 >= attempts) throw breakErr;
+          sleepSync(GATE_BACKOFF_MS[attempt] ?? 20);
+          continue;
+        }
+      }
+      if (attempt + 1 >= attempts) throw new WorkspaceBusyError("Workspace is busy.");
+      sleepSync(GATE_BACKOFF_MS[attempt] ?? 20);
+    }
+  }
+  try {
+    return createLockRaw(gatePath);
+  } catch (err) {
+    if (errorCode(err) === "EEXIST") throw new WorkspaceBusyError("Workspace is busy.");
+    throw err;
+  }
+}
+
+function withGate<T>(path: string, fn: () => T, depth = 0): T {
+  const gatePath = `${path}.break`;
+  const gateHeld = acquireGate(gatePath, depth);
+  try {
+    return fn();
+  } finally {
+    releaseLockRaw(gatePath, gateHeld);
+  }
+}
+
+function tryAcquireUnderGate(path: string): AcquireAttempt {
+  return withGate(path, () => {
+    try {
+      return { status: "acquired", held: createLockRaw(path) };
+    } catch (err) {
+      if (errorCode(err) !== "EEXIST") throw err;
+    }
+    const existing = observe(path);
+    if (existing === null) {
+      try {
+        return { status: "acquired", held: createLockRaw(path) };
+      } catch (err) {
+        if (errorCode(err) === "EEXIST") return { status: "busy" };
+        throw err;
+      }
+    }
+    if (!isStale(existing)) return { status: "busy" };
+    unlinkIfPresent(path);
+    try {
+      return { status: "acquired", held: createLockRaw(path) };
+    } catch (err) {
+      if (errorCode(err) === "EEXIST") return { status: "busy" };
+      throw err;
+    }
+  });
+}
+
+function acquireLock(path: string): Held {
+  for (let attempt = 0; attempt < ACQUIRE_ATTEMPTS; attempt += 1) {
+    try {
+      const result = tryAcquireUnderGate(path);
+      if (result.status === "acquired") return result.held;
+    } catch (err) {
+      if (!(err instanceof WorkspaceBusyError)) throw err;
+    }
+    if (attempt + 1 >= ACQUIRE_ATTEMPTS) throw new WorkspaceBusyError("Workspace is busy.");
+    sleepSync(BACKOFF_MS[attempt] ?? 120);
+  }
+  throw new WorkspaceBusyError("Workspace is busy.");
+}
+
+async function acquireLockAsync(path: string): Promise<Held> {
+  for (let attempt = 0; attempt < ACQUIRE_ATTEMPTS; attempt += 1) {
+    try {
+      const result = tryAcquireUnderGate(path);
+      if (result.status === "acquired") return result.held;
+    } catch (err) {
+      if (!(err instanceof WorkspaceBusyError)) throw err;
+    }
+    if (attempt + 1 >= ACQUIRE_ATTEMPTS) throw new WorkspaceBusyError("Workspace is busy.");
+    await sleepAsync(BACKOFF_MS[attempt] ?? 120);
+  }
+  throw new WorkspaceBusyError("Workspace is busy.");
+}
+
+function releaseLock(path: string, held: Held): void {
+  try {
+    const heldStat = fstatSync(held.fd, { bigint: true });
+    if (!matchesHeldInode(path, heldStat.dev, heldStat.ino)) return;
+    for (let attempt = 0; attempt < RELEASE_GATE_ATTEMPTS; attempt += 1) {
+      try {
+        withGate(path, () => {
+          if (matchesHeldInode(path, heldStat.dev, heldStat.ino)) unlinkIfPresent(path);
+        });
+        return;
+      } catch (err) {
+        if (!(err instanceof WorkspaceBusyError)) throw err;
+        if (!matchesHeldInode(path, heldStat.dev, heldStat.ino)) return;
+        if (attempt + 1 >= RELEASE_GATE_ATTEMPTS) return;
+        sleepSync(GATE_BACKOFF_MS[attempt] ?? 20);
+      }
+    }
+  } finally {
+    closeSync(held.fd);
+  }
+}
+
+export function withFileLock<T>(path: string, fn: () => T): T {
+  const held = acquireLock(path);
+  try {
+    return fn();
+  } finally {
+    releaseLock(path, held);
+  }
+}
+
+export async function withFileLockAsync<T>(path: string, fn: () => Promise<T>): Promise<T> {
+  const held = await acquireLockAsync(path);
+  try {
+    return await fn();
+  } finally {
+    releaseLock(path, held);
+  }
+}

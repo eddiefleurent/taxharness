@@ -1,0 +1,458 @@
+.amend-panel {
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.amend-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 1.125rem 1.25rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.amend-header h2 {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--foreground);
+}
+
+.amend-session-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.amend-setup {
+  display: grid;
+  gap: 1.125rem;
+  padding: 1.25rem;
+  min-width: 0;
+}
+
+.amend-intro {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+
+.filed-picker {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.filed-picker-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.filed-picker-controls label {
+  display: grid;
+  gap: 0.375rem;
+  min-width: 0;
+  color: var(--foreground);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+
+.filed-picker-controls select,
+.filed-picker-controls input[type="file"] {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 24px;
+}
+
+.filed-archive-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--background);
+  min-width: 0;
+}
+
+.filed-archive-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.625rem;
+  min-width: 0;
+  flex: 1 1 14rem;
+}
+
+.filed-archive-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.125rem;
+  height: 2.125rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--card-raised);
+  color: var(--success);
+  flex-shrink: 0;
+}
+
+.filed-archive-details {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.filed-archive-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.filed-archive-name {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+
+.filed-archive-sub {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: var(--fs-xs);
+  overflow-wrap: anywhere;
+}
+
+.filed-archive-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.filed-picker-status {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: var(--fs-sm);
+}
+
+.filed-picker-warning {
+  margin: 0;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid var(--badge-warning-border);
+  border-radius: var(--radius-sm);
+  background: var(--badge-warning-bg);
+  color: var(--badge-warning-fg);
+  font-size: var(--fs-sm);
+}
+
+.amend-form {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.amend-field {
+  display: grid;
+  gap: 0.375rem;
+  min-width: 0;
+  color: var(--muted-foreground);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+}
+
+.amend-field textarea,
+.amend-field select,
+.amend-field input {
+  width: 100%;
+  min-width: 0;
+}
+
+.amend-field textarea {
+  min-height: 5.5rem;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+}
+
+.amend-inputs-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.amend-state-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.amend-money-input {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.amend-confirm {
+  display: flex;
+  align-items: center;
+  min-height: 24px;
+  gap: 0.625rem;
+  color: var(--foreground);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  cursor: pointer;
+}
+
+.amend-confirm input[type="checkbox"] {
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  flex-shrink: 0;
+}
+
+.amend-submit-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.amend-alert {
+  margin: 0;
+  padding: 0.75rem 0.875rem;
+  border: 1px solid var(--badge-danger-border);
+  border-radius: var(--radius-sm);
+  background: var(--badge-danger-bg);
+  color: var(--badge-danger-fg);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+
+.amend-report {
+  border-top: 1px solid var(--border);
+  min-width: 0;
+}
+
+.amend-report-body {
+  display: grid;
+  gap: 1rem;
+  padding: 1.25rem;
+  min-width: 0;
+}
+
+.amend-report-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem 1.25rem;
+}
+
+.amend-report-header h3 {
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.amend-summary-figures {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.75rem 1.5rem;
+}
+
+.amend-figure {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  font-size: var(--fs-sm);
+  color: var(--muted-foreground);
+}
+
+.amend-figure strong {
+  font-family: var(--font-mono);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
+}
+
+.amend-figure-refund strong {
+  color: var(--success);
+}
+
+.amend-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--background);
+}
+
+.amend-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.amend-table thead tr {
+  border-bottom: 1px solid var(--border);
+  background: var(--card-raised);
+}
+
+.amend-table th,
+.amend-table td {
+  padding: 0.625rem 0.875rem;
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+
+.amend-table thead th {
+  color: var(--muted-foreground);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+}
+
+.amend-table tbody tr {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.amend-table tbody tr:first-child {
+  border-top: 0;
+}
+
+.amend-table tbody th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--foreground);
+  white-space: normal;
+  min-width: 11rem;
+}
+
+.amend-table thead th:first-child {
+  text-align: left;
+}
+
+.amend-table tbody td {
+  font-family: var(--font-mono);
+  color: var(--foreground);
+}
+
+.amend-table tbody td:nth-child(2) {
+  color: var(--muted-foreground);
+}
+
+.amend-part-ii,
+.amend-state-note,
+.amend-warning-item {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+
+.amend-state-block {
+  display: grid;
+  gap: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--border-subtle);
+  min-width: 0;
+}
+
+.amend-state-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+}
+
+.amend-state-block h4 {
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.amend-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.875rem 1.25rem;
+  padding: 1.125rem 1.25rem;
+  border-top: 1px solid var(--border);
+  background: var(--card-raised);
+}
+
+.amend-footer-actions {
+  display: grid;
+  gap: 0.625rem;
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+
+.amend-footer-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.875rem 1.25rem;
+}
+
+.amend-footer-guidance {
+  margin: 0;
+  flex: 1 1 18rem;
+  color: var(--muted-foreground);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+}
+
+@media (max-width: 960px) {
+  .amend-inputs-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .amend-header,
+  .amend-setup,
+  .amend-report-body,
+  .amend-footer {
+    padding: 1rem;
+  }
+
+  .amend-inputs-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .amend-table th,
+  .amend-table td {
+    padding: 0.5rem 0.625rem;
+    font-size: var(--fs-xs);
+  }
+
+  .amend-table tbody th {
+    min-width: 8.5rem;
+  }
+}

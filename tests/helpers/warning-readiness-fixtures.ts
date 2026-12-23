@@ -1,0 +1,303 @@
+import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
+
+const dollars = (n: number): number => n * 100;
+
+export function cleanReturn(overrides: Partial<TaxReturnInputDraft> = {}): TaxReturnInputDraft {
+  const state = overrides.state ?? "NC";
+  const w2State = state === "none" ? "" : state;
+  return {
+    taxYear: 2025,
+    filingStatus: "single",
+    roundingMode: "wholeDollar",
+    state,
+    federalDependentCredits: { primaryTin: "work_ssn", specialSituations: false, dependents: [] },
+    w2s: [
+      {
+        id: "w1",
+        owner: "primary",
+        employer: "Acme Corp",
+        state: w2State,
+        box1WagesCents: dollars(75_000),
+        box2FedWithheldCents: dollars(20_000),
+        box16StateWagesCents: dollars(75_000),
+        box17StateWithheldCents: state === "none" ? 0 : dollars(2_500),
+      },
+    ],
+    ...overrides,
+  };
+}
+
+export interface AuditedWarningCase {
+  code: string;
+  draft: TaxReturnInputDraft;
+}
+
+const w2 = (id: string, owner: "primary" | "spouse", wages: number, box12?: Array<{ code: "D" | "V"; amountCents: number }>) => ({
+  id,
+  owner,
+  employer: owner === "primary" ? "Acme" : "Beta",
+  state: "NC",
+  box1WagesCents: dollars(wages),
+  box2FedWithheldCents: dollars(Math.round(wages * 0.12)),
+  box16StateWagesCents: dollars(wages),
+  box17StateWithheldCents: dollars(Math.round(wages * 0.03)),
+  ...(box12 ? { box12 } : {}),
+});
+
+const qbiTrade = (id: string, qbi: number, wages: number, isSstb = false) => ({
+  id,
+  qbiCents: dollars(qbi),
+  w2WagesCents: dollars(wages),
+  ubiaCents: 0,
+  isSstb,
+  materialParticipation: true,
+});
+
+const nsoLot = (id: string, costBasis: number) => ({
+  id,
+  source: "1099-b" as const,
+  broker: "Broker",
+  description: "ACME",
+  quantity: 5,
+  term: "short" as const,
+  covered: true,
+  dateAcquired: "2025-02-01",
+  dateSold: "2025-05-01",
+  proceedsCents: dollars(600),
+  costBasisCents: dollars(costBasis),
+  washSaleDisallowedCents: 0,
+});
+
+export function hardBlockingFederalWarningCases(): AuditedWarningCase[] {
+  return [
+    {
+      code: "FORM_1099SA_MSA_FORM_8853_REVIEW",
+      draft: cleanReturn({
+        form1099SAs: [
+          {
+            id: "sa1",
+            payerName: "MSA Bank",
+            owner: "primary",
+            accountType: "archerMsa",
+            box1GrossDistributionCents: dollars(1_000),
+            distributionCode: "1",
+          },
+        ],
+      }),
+    },
+    {
+      code: "FORM_1099SA_DEATH_DISTRIBUTION_REVIEW",
+      draft: cleanReturn({
+        form1099SAs: [
+          {
+            id: "sa2",
+            payerName: "HSA Bank",
+            owner: "primary",
+            accountType: "hsa",
+            box1GrossDistributionCents: dollars(2_000),
+            distributionCode: "6",
+          },
+        ],
+      }),
+    },
+    {
+      code: "ELECTIVE_DEFERRAL_AGE_UNCONFIRMED",
+      draft: cleanReturn({ w2s: [w2("w1", "primary", 75_000, [{ code: "D", amountCents: dollars(25_000) }])] }),
+    },
+    { code: "SPOUSE_INCOME_ON_NON_JOINT_RETURN", draft: cleanReturn({ w2s: [w2("w1", "primary", 75_000), w2("w2", "spouse", 20_000)] }) },
+    {
+      code: "SPOUSE_FORM_1099R_ON_NON_JOINT_RETURN",
+      draft: cleanReturn({
+        form1099Rs: [
+          {
+            id: "r1",
+            payer: "Custodian",
+            owner: "spouse",
+            box1GrossDistributionCents: dollars(5_000),
+            box2aTaxableAmountCents: dollars(5_000),
+          },
+        ],
+      }),
+    },
+    {
+      code: "SPOUSE_FORM_5329_ON_NON_JOINT_RETURN",
+      draft: cleanReturn({
+        form5329: { spouseRmd: { requiredMinimumDistributionCents: dollars(4_000), actualDistributionCents: dollars(1_000) } },
+      }),
+    },
+    { code: "SPOUSE_FORM_8606_ON_NON_JOINT_RETURN", draft: cleanReturn({ spouseForm8606: { priorBasisCents: dollars(5_000) } }) },
+    {
+      code: "SE_HEALTH_INSURANCE_PTC_CIRCULAR_REVIEW",
+      draft: cleanReturn({
+        taxYear: 2026,
+        scheduleCNetProfitCents: dollars(22_000),
+        seHealthInsurance: { premiumsPaidCents: dollars(12_000) },
+        form8962: { familySize: 2, annual: { enrollmentPremiumsCents: dollars(12_000), slcspCents: dollars(12_000), aptcCents: 0 } },
+      }),
+    },
+    {
+      code: "FORM_982_ATTRIBUTE_REDUCTION_REVIEW",
+      draft: cleanReturn({
+        form982: {
+          canceledDebtCents: dollars(20_000),
+          liabilitiesBeforeDischargeCents: dollars(100_000),
+          assetsFmvBeforeDischargeCents: dollars(70_000),
+          insolvency: true,
+        },
+      }),
+    },
+    {
+      code: "FORM_4562_BONUS_40_PERCENT_ELECTION_INCONSISTENT",
+      draft: cleanReturn({
+        scheduleCNetProfitCents: dollars(50_000),
+        form4562: {
+          assets: [
+            {
+              activity: "scheduleC",
+              costBasisCents: dollars(20_000),
+              placedInServiceDate: "2025-03-15",
+              acquisitionDate: "2025-02-01",
+              bonusElection: "40_percent",
+              recoveryPeriodYears: 5,
+              bonusEligible: true,
+            },
+            {
+              activity: "scheduleC",
+              costBasisCents: dollars(10_000),
+              placedInServiceDate: "2025-03-15",
+              acquisitionDate: "2025-02-01",
+              recoveryPeriodYears: 5,
+              bonusEligible: true,
+            },
+          ],
+        },
+      }),
+    },
+    {
+      code: "FORM_4562_BONUS_ACQUISITION_DATE_UNCONFIRMED",
+      draft: cleanReturn({
+        scheduleCNetProfitCents: dollars(50_000),
+        form4562: {
+          assets: [
+            {
+              activity: "scheduleC",
+              costBasisCents: dollars(20_000),
+              placedInServiceDate: "2025-03-15",
+              recoveryPeriodYears: 5,
+              bonusEligible: true,
+            },
+          ],
+        },
+      }),
+    },
+    {
+      code: "FORM_4562_SCHEDULE_E_UNLINKED_DEPRECIATION",
+      draft: cleanReturn({
+        scheduleEProperties: [
+          { name: "Rental A", rentsReceivedCents: dollars(20_000) },
+          { name: "Rental B", rentsReceivedCents: dollars(30_000) },
+        ],
+        form4562: {
+          assets: [
+            { activity: "scheduleE", costBasisCents: dollars(275_000), placedInServiceDate: "2025-01-15", recoveryPeriodYears: 27.5 },
+          ],
+        },
+      }),
+    },
+    {
+      code: "QBI_AGGREGATION_IGNORED",
+      draft: cleanReturn({ qbiTrades: [qbiTrade("t1", 50_000, 20_000)], qbiAggregations: [{ id: "agg1", tradeIds: ["t1", "missing"] }] }),
+    },
+    {
+      code: "QBI_AGGREGATION_SSTB_REJECTED",
+      draft: cleanReturn({
+        qbiTrades: [qbiTrade("t1", 50_000, 0, true), qbiTrade("t2", 50_000, 50_000)],
+        qbiAggregations: [{ id: "agg2", tradeIds: ["t1", "t2"] }],
+      }),
+    },
+    {
+      code: "QBI_AGGREGATION_DUPLICATE_TRADE",
+      draft: cleanReturn({
+        qbiTrades: [qbiTrade("t1", 40_000, 20_000), qbiTrade("t2", 40_000, 20_000), qbiTrade("t3", 40_000, 20_000)],
+        qbiAggregations: [
+          { id: "agg1", tradeIds: ["t1", "t2"] },
+          { id: "agg2", tradeIds: ["t2", "t3"] },
+        ],
+      }),
+    },
+    {
+      code: "MORTGAGE_BALANCE_SPLIT_AMBIGUOUS_REVIEW",
+      draft: cleanReturn({
+        scheduleA: {
+          mortgageInterestCents: dollars(30_000),
+          mortgagePreDec2017Grandfathered: true,
+          mortgageAverageBalanceCents: dollars(600_000),
+          mortgagePostDec2017AverageBalanceCents: dollars(400_000),
+        },
+      }),
+    },
+  ];
+}
+
+export function confirmableFederalWarningCases(): AuditedWarningCase[] {
+  return [
+    {
+      code: "FORM_1099SA_QUALIFIED_EXPENSES_UNCONFIRMED",
+      draft: cleanReturn({
+        form1099SAs: [
+          {
+            id: "sa3",
+            payerName: "HSA Bank",
+            owner: "primary",
+            accountType: "hsa",
+            box1GrossDistributionCents: dollars(1_500),
+            distributionCode: "1",
+          },
+        ],
+      }),
+    },
+    {
+      code: "SCHEDULE_C_NEC_AND_NET_PROFIT_COMBINED",
+      draft: cleanReturn({
+        form1099Necs: [{ id: "nec1", payer: "Client LLC", owner: "primary", box1NonemployeeCompensationCents: dollars(10_000) }],
+        scheduleCNetProfitCents: dollars(20_000),
+      }),
+    },
+    {
+      code: "SCHEDULE_C_BUSINESSES_AND_SCALAR_COMBINED",
+      draft: cleanReturn({
+        scheduleCBusinesses: [{ id: "biz1", businessName: "Studio", owner: "primary", grossReceiptsCents: dollars(15_000) }],
+        scheduleCNetProfitCents: dollars(5_000),
+      }),
+    },
+    {
+      code: "EQUITY_COMP_BASIS_MISMATCH",
+      draft: cleanReturn({
+        w2s: [w2("w1", "primary", 75_000, [{ code: "V", amountCents: dollars(400) }])],
+        capitalLots: [nsoLot("nso1", 100)],
+        equityCompFacts: [
+          { id: "eq1", lotId: "nso1", plan: "nso", quantity: 5, actualCostCents: dollars(100), acquisitionFmvCents: dollars(500) },
+        ],
+      }),
+    },
+    {
+      code: "EQUITY_COMP_W2_INCOME_UNCONFIRMED",
+      draft: cleanReturn({
+        capitalLots: [nsoLot("nso2", 500)],
+        equityCompFacts: [
+          { id: "eq2", lotId: "nso2", plan: "nso", quantity: 5, actualCostCents: dollars(100), acquisitionFmvCents: dollars(500) },
+        ],
+      }),
+    },
+    {
+      code: "MORTGAGE_MIXED_GRANDFATHERED_DEBT_REVIEW",
+      draft: cleanReturn({
+        scheduleA: {
+          mortgageInterestCents: dollars(35_000),
+          mortgagePreDec2017Grandfathered: true,
+          mortgageAverageBalanceCents: dollars(900_000),
+        },
+      }),
+    },
+  ];
+}

@@ -1,0 +1,98 @@
+import type { TaxReturnInput } from "../../tax/core/schemas.js";
+import { calculateReturn } from "../../tax/engine.js";
+import type { TaxCalculationResult } from "../../tax/results.js";
+import { findDuplicateCollectionIdIssues } from "../../workspace/hub-service.js";
+import { LOCAL_COMPLEXITY_LIMITS } from "../../workspace/local-limits.js";
+import { type BlockingReason, findUnknownKeys, readinessReport, unknownKeyIssues } from "../core/input-diagnostics.js";
+import { labelsFrom, parseTaxInput } from "../core/parse-input.js";
+import { type ReturnSnapshot, snapshotReturn } from "../core/return-diff.js";
+import { withConfirmable } from "../core/review-queue.js";
+import { createDiagnosticSanitizer, sanitizeDiagnostics, sanitizeIssues } from "../core/sanitize.js";
+
+export { findDuplicateCollectionIdIssues };
+
+export interface WorkspaceEvaluation {
+  data: TaxReturnInput;
+  result: TaxCalculationResult | null;
+  snapshot: ReturnSnapshot | null;
+  report: {
+    filingReadiness: "ready" | "draft";
+    blockingReasons: BlockingReason[];
+    manualSteps: BlockingReason[];
+    warnings: Array<{ code: string; message: string; confirmable: boolean }>;
+    invariants: Array<{ code: string; message: string }>;
+  };
+}
+
+type EvaluationOutcome = { ok: true; evaluation: WorkspaceEvaluation } | { ok: false; issues: Array<{ path: string; message: string }> };
+
+export function evaluateWorkspaceInput(raw: unknown): EvaluationOutcome {
+  const labels = labelsFrom(raw);
+  const unknownKeys = findUnknownKeys(raw);
+  const parsed = parseTaxInput(raw, LOCAL_COMPLEXITY_LIMITS);
+  const duplicateIds = findDuplicateCollectionIdIssues(raw);
+  if (!parsed.ok || unknownKeys.length > 0 || duplicateIds.length > 0) {
+    const issues = parsed.ok ? unknownKeyIssues(unknownKeys, "reject") : parsed.issues;
+    return { ok: false, issues: sanitizeIssues([...issues, ...duplicateIds], labels) };
+  }
+  const sanitize = createDiagnosticSanitizer(labels);
+  let result: TaxCalculationResult | null = null;
+  try {
+    result = calculateReturn(parsed.data);
+  } catch {
+    result = null;
+  }
+  if (result === null) {
+    return {
+      ok: true,
+      evaluation: {
+        data: parsed.data,
+        result,
+        snapshot: null,
+        report: {
+          filingReadiness: "draft",
+          blockingReasons: [
+            { code: "CALCULATION_FAILED", message: "Calculation could not complete; resolve tax invariants before filing." },
+          ],
+          manualSteps: [],
+          warnings: [],
+          invariants: [],
+        },
+      },
+    };
+  }
+  return {
+    ok: true,
+    evaluation: {
+      data: parsed.data,
+      result,
+      snapshot: snapshotReturn(result),
+      report: {
+        ...readinessReport(parsed.data, result, sanitize),
+        warnings: withConfirmable(sanitizeDiagnostics(result.warnings, sanitize)),
+        invariants: sanitizeDiagnostics(result.invariants, sanitize),
+      },
+    },
+  };
+}
+
+export function totalsOf(evaluation: WorkspaceEvaluation): Record<string, unknown> | null {
+  const snapshot = evaluation.snapshot;
+  if (!snapshot) return null;
+  return {
+    taxYear: snapshot.taxYear,
+    filingStatus: snapshot.filingStatus,
+    federal: {
+      agiCents: snapshot.federal.agiCents,
+      taxableIncomeCents: snapshot.federal.taxableIncomeCents,
+      totalTaxCents: snapshot.federal.totalTaxCents,
+      totalPaymentsCents: snapshot.federal.totalPaymentsCents,
+      refundOrOwedCents: snapshot.federal.refundOrOwedCents,
+    },
+    states: Object.entries(snapshot.states).map(([code, state]) => ({
+      code,
+      totalTaxCents: state.totalTaxCents,
+      refundOrOwedCents: state.refundOrOwedCents,
+    })),
+  };
+}

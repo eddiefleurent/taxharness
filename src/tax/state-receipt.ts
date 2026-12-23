@@ -1,0 +1,92 @@
+import type { TaxReturnInputDraft } from "./core/schemas.js";
+import type { ApportionedStateReturn, StateReturnResult } from "./core/state-types.js";
+import { stateTaxStatutes } from "./state-citations.js";
+
+export interface ReceiptAmount {
+  label: string;
+  amountCents: number;
+  statute?: string;
+}
+
+export interface ReceiptFact extends ReceiptAmount {
+  factId: string;
+}
+
+export interface CalculationReceipt {
+  id: string;
+  form: string;
+  line: string;
+  label: string;
+  amountCents: number;
+  citation: string;
+  statute?: string;
+  ruleId: string;
+  evidenceTier: "statutory_exact" | "worksheet_verified" | "estimate";
+  inputs: ReceiptFact[];
+  steps: ReceiptAmount[];
+  notes: string[];
+}
+
+const RESIDENCY_LABELS = { full_year: "full-year resident", part_year: "part-year resident", nonresident: "nonresident" };
+const amount = (label: string, amountCents: number, statute?: string): ReceiptAmount =>
+  statute === undefined ? { label, amountCents } : { label, amountCents, statute };
+const fact = (factId: string, label: string, amountCents: number, statute?: string): ReceiptFact =>
+  statute === undefined ? { factId, label, amountCents } : { factId, label, amountCents, statute };
+
+export function stateReceipt(state: StateReturnResult | ApportionedStateReturn, input: TaxReturnInputDraft): CalculationReceipt {
+  const apportioned = "residency" in state ? state : undefined;
+  const entry = input.partYearStates?.find(({ state: code }) => code === state.code);
+  const residency = apportioned?.residency ?? "full_year";
+  const form = state.formName ?? `${state.code} individual income tax return`;
+  const label = `${state.name} income tax`;
+  const statutes = stateTaxStatutes(state.code);
+  const inputs = [fact(`state.${state.code}.taxable_income`, "State taxable income", state.taxableIncomeCents, statutes?.statute)];
+  if (entry?.stateSourceIncomeCents !== undefined && residency !== "full_year") {
+    inputs.push(fact(`state.${state.code}.source_income`, "Entered state-source income", entry.stateSourceIncomeCents));
+  }
+  if (entry?.stateSourceFederalAgiCents !== undefined && residency !== "full_year") {
+    inputs.push(fact(`state.${state.code}.source_federal_agi`, "Entered state-source federal AGI", entry.stateSourceFederalAgiCents));
+  }
+
+  const steps = [amount("State taxable income", state.taxableIncomeCents, statutes?.statute)];
+  if (apportioned) {
+    steps.push(
+      amount("Apportioned state tax before other-state credit", apportioned.apportionedTaxBeforeCreditsCents, statutes?.statute),
+      amount(
+        "Subtract credit for tax paid to other states",
+        0 - apportioned.otherStateTaxCreditCents,
+        statutes?.ostcStatute ?? statutes?.statute,
+      ),
+    );
+    const localSurtaxOstcAdjustmentCents = apportioned.localSurtaxOstcAdjustmentCents ?? apportioned.yonkersOstcAdjustmentCents ?? 0;
+    if (localSurtaxOstcAdjustmentCents > 0) {
+      const adjustmentLabel =
+        state.code === "NY"
+          ? "Subtract Yonkers surcharge reduction from other-state credit"
+          : "Subtract local surtax reduction from other-state credit";
+      steps.push(amount(adjustmentLabel, 0 - localSurtaxOstcAdjustmentCents, statutes?.ostcStatute ?? statutes?.statute));
+    }
+  }
+  steps.push(amount(label, state.totalTaxCents, statutes?.statute));
+
+  const citationPrefix = statutes ? `${statutes.statute}; ` : "";
+  return {
+    id: `state.${state.code}`,
+    form,
+    line: "Tax summary",
+    label,
+    amountCents: state.totalTaxCents,
+    citation: `${citationPrefix}${state.name} ${form} instructions; ${residency === "full_year" ? "residency and tax computation" : "residency, income allocation, and tax computation"}`,
+    statute: statutes?.statute,
+    ruleId: `state.${state.code}.total_tax.${residency}`,
+    evidenceTier: "estimate",
+    inputs,
+    steps,
+    notes: [
+      `Residency: ${RESIDENCY_LABELS[residency]}.`,
+      ...(apportioned && residency !== "full_year"
+        ? [`Applied apportionment ratio (shown to seven significant digits): ${apportioned.apportionmentRatio.toPrecision(7)}.`]
+        : []),
+    ],
+  };
+}

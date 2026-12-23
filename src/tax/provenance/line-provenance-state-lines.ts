@@ -1,0 +1,248 @@
+import { formatUsd, sumSafeCents } from "../core/index.js";
+import type { TaxReturnInput } from "../core/schemas.js";
+import type { ApportionedStateReturn, StateReturnLine, StateReturnResult } from "../core/state-types.js";
+import { summarizeMultiStateReturns } from "../states/apportionment.js";
+import { includedDivEntries, includedIntEntries } from "./line-provenance-support.js";
+import { LineTrace } from "./line-provenance-trace.js";
+import type { LineProvenance } from "./line-provenance-types.js";
+
+type StateRet = StateReturnResult | ApportionedStateReturn;
+
+function ncLineFacts(t: LineTrace, input: TaxReturnInput, row: StateReturnLine, summaryFinals: ReadonlyMap<string, string>): string[] {
+  if (row.line === "6") {
+    return [t.fact("filing-state", "Federal AGI carried to NC D-400", "input.state", row.amountCents, "NC D-400 line 6")];
+  }
+  if (row.line === "9") {
+    const facts = [
+      ...includedIntEntries(input).flatMap(({ int: f, index: i }) =>
+        f.box3UsTreasuryInterestCents > 0
+          ? [
+              t.fact(
+                `int.${i + 1}.b3`,
+                `1099-INT #${i + 1}`,
+                `input.form1099Ints[${i}]`,
+                f.box3UsTreasuryInterestCents,
+                "box 3 U.S. Treasury interest",
+              ),
+            ]
+          : [],
+      ),
+      ...includedDivEntries(input).flatMap(({ div: f, index: i }) =>
+        (f.usTreasuryDividendCents ?? 0) > 0
+          ? [
+              t.fact(
+                `div.${i + 1}.usgov`,
+                `1099-DIV #${i + 1}`,
+                `input.form1099Divs[${i}]`,
+                f.usTreasuryDividendCents,
+                "U.S. government obligations dividends",
+              ),
+            ]
+          : [],
+      ),
+    ];
+    return facts.length > 0
+      ? facts
+      : [t.assume("no-ust", "No U.S. Treasury interest or dividends -> $0", "No U.S. government obligation interest reported", 0)];
+  }
+  if (row.line === "10b") {
+    return row.amountCents > 0
+      ? [t.fact("nc-children", "NC child deduction", "input.ncQualifyingChildren", row.amountCents)]
+      : [t.assume("no-nc-child", "No NC child deduction -> $0", "No qualifying children or above AGI threshold", 0)];
+  }
+  if (row.line === "11") {
+    return [t.fact("filing-status", "Filing status", "input.filingStatus", undefined, `${input.filingStatus}, tax year ${input.taxYear}`)];
+  }
+  if (row.line === "14") {
+    const ti = summaryFinals.get("taxable-income");
+    return ti ? [ti] : [];
+  }
+  if (row.line === "15") {
+    const tax = summaryFinals.get("total-tax");
+    return tax ? [tax] : [];
+  }
+  if (row.line === "20") {
+    const pay = summaryFinals.get("payments");
+    return pay ? [pay] : [];
+  }
+  if (row.line === "27" || /amount owed/i.test(row.label)) {
+    const owed = summaryFinals.get("owed");
+    return owed ? [owed] : [];
+  }
+  if (/overpayment|refund/i.test(row.label)) {
+    const refund = summaryFinals.get("refund");
+    return refund ? [refund] : [];
+  }
+  return [];
+}
+
+function genericStateRef(row: StateReturnLine, summaryFinals: ReadonlyMap<string, string>): string | undefined {
+  if (/\btaxable income$/i.test(row.label)) return summaryFinals.get("taxable-income");
+  if (!/^federal\b/i.test(row.label) && /\badjusted gross income$/i.test(row.label)) return summaryFinals.get("agi");
+  if (/\btax before credits$/i.test(row.label)) return summaryFinals.get("tax-before-credits");
+  if (/\btotal tax$/i.test(row.label) || /\bincome tax\b/i.test(row.label)) return summaryFinals.get("total-tax");
+  if (/\btotal payments$/i.test(row.label) || /\bwithholding & estimated/i.test(row.label)) return summaryFinals.get("payments");
+  if (/\bincome tax withheld$/i.test(row.label)) return summaryFinals.get("withholding");
+  if (/\bamount owed$/i.test(row.label)) return summaryFinals.get("owed");
+  if (/\brefund$|overpayment/i.test(row.label)) return summaryFinals.get("refund");
+  return undefined;
+}
+
+export function buildPrintedStateLines(input: TaxReturnInput, s: StateRet, summaryFinals: ReadonlyMap<string, string>): LineProvenance[] {
+  const code = s.code;
+  const form = s.formName ?? `${code} return`;
+  const existingSummaryKeys = new Set(summaryFinals.keys());
+  const printedFinals = new Map<string, string>();
+  const out: LineProvenance[] = [];
+  const seenLines = new Set<string>();
+
+  for (const row of s.lines) {
+    const lineKey = row.line.trim();
+    if (!lineKey || existingSummaryKeys.has(lineKey) || seenLines.has(lineKey)) continue;
+    seenLines.add(lineKey);
+    const t = new LineTrace(`state.${code}.printed`, form, lineKey, row.label);
+    let from: string[] = [];
+
+    if (code === "NC" && lineKey === "12a") {
+      const dedRefs = ["9", "9s", "10b", "11"].map((k) => printedFinals.get(k)).filter((id): id is string => id !== undefined);
+      from = dedRefs.length > 0 ? dedRefs : [t.fact("nc-ded", "NC deductions", "input.state", row.amountCents)];
+    } else if (code === "NC") {
+      from = ncLineFacts(t, input, row, summaryFinals);
+    } else {
+      const ref = genericStateRef(row, summaryFinals);
+      if (ref) from = [ref];
+    }
+
+    if (from.length === 0) {
+      const fallbackRef = summaryFinals.get("taxable-income") ?? summaryFinals.get("total-tax");
+      from = fallbackRef ? [fallbackRef] : [t.fact("state", "Filing state", "input.state", undefined, code)];
+    }
+
+    const stepId = t.step("line", `${code}.line.${lineKey}`, `${form} line ${lineKey}`, row.label, from, row.amountCents);
+    printedFinals.set(lineKey, stepId);
+    out.push(t.build());
+  }
+
+  return out;
+}
+
+export function buildMultiStateSummaryLines(stateReturns: readonly ApportionedStateReturn[]): LineProvenance[] {
+  const form = "Multi-State Summary";
+  const summary = summarizeMultiStateReturns(stateReturns);
+  const out: LineProvenance[] = [];
+  const stateNetSteps: string[] = [];
+
+  for (const entry of stateReturns) {
+    const residency = entry.residency === "full_year" ? "Full-Year" : entry.residency === "part_year" ? "Part-Year" : "Nonresident";
+    const creditNote = entry.otherStateTaxCreditCents > 0 ? `, credit ${formatUsd(entry.otherStateTaxCreditCents)}` : "";
+    const label = `${entry.code} (${residency} ${entry.apportionmentRatio.toFixed(4)}${creditNote}) net tax`;
+    const t = new LineTrace("state.MULTI", form, entry.code, label);
+    const residencyFact = t.fact(
+      `residency.${entry.code}`,
+      `${entry.code} residency (${residency})`,
+      "input.partYearStates",
+      entry.totalTaxCents,
+      `${entry.code} apportioned net tax`,
+    );
+    const stepId = t.step(
+      `net.${entry.code}`,
+      `MULTI.${entry.code}.net-tax`,
+      `${entry.formName ?? `${entry.code} return`} total tax`,
+      `${entry.code} net state tax after other-state credits`,
+      [residencyFact],
+      entry.totalTaxCents,
+    );
+    stateNetSteps.push(stepId);
+    out.push(t.build());
+  }
+
+  const grossTrace = new LineTrace("state.MULTI", form, "Gross Tax", "Total apportioned state tax before credits");
+  const grossFacts = stateReturns.map((entry) =>
+    grossTrace.fact(
+      `gross.${entry.code}`,
+      `${entry.code} apportioned tax before credits`,
+      "input.partYearStates",
+      entry.apportionedTaxBeforeCreditsCents,
+    ),
+  );
+  const grossStep = grossTrace.step(
+    "gross-tax",
+    "MULTI.gross-tax",
+    "Multi-State Summary Gross Tax",
+    "Sum of apportioned state tax before other-state credits",
+    grossFacts,
+    summary.totalTaxBeforeCreditsCents,
+  );
+  out.push(grossTrace.build());
+
+  let creditsStep: string | undefined;
+  if (summary.totalOtherStateTaxCreditCents > 0) {
+    const creditsTrace = new LineTrace("state.MULTI", form, "Credits", "Total other-state tax credits");
+    const creditFacts = stateReturns
+      .filter((entry) => entry.otherStateTaxCreditCents > 0)
+      .map((entry) =>
+        creditsTrace.fact(
+          `credit.${entry.code}`,
+          `${entry.code} other-state credit`,
+          "input.partYearStates",
+          entry.otherStateTaxCreditCents,
+        ),
+      );
+    creditsStep = creditsTrace.step(
+      "credits",
+      "MULTI.credits",
+      "Multi-State Summary Credits",
+      "Sum of credits for income taxes paid to other states",
+      creditFacts,
+      summary.totalOtherStateTaxCreditCents,
+    );
+    out.push(creditsTrace.build());
+  }
+
+  const totalTaxTrace = new LineTrace("state.MULTI", form, "Total Tax", "Total multi-state income tax");
+  const totalTaxStep = totalTaxTrace.step(
+    "total-tax",
+    "MULTI.total-tax",
+    "Multi-State Summary Total Tax",
+    "Combined net income tax across all filing states",
+    creditsStep ? [grossStep, creditsStep] : stateNetSteps,
+    summary.totalTaxCents,
+  );
+  out.push(totalTaxTrace.build());
+
+  const paymentsTrace = new LineTrace("state.MULTI", form, "Payments", "Total multi-state withholding & payments");
+  const paymentFacts = stateReturns.map((entry) =>
+    paymentsTrace.fact(
+      `pay.${entry.code}`,
+      `${entry.code} withholding, estimated payments, and refundable credits`,
+      "input.partYearStates",
+      sumSafeCents([entry.withholdingCents, entry.estimatedPaymentsCents, entry.refundableCreditsCents ?? 0]),
+    ),
+  );
+  const paymentsStep = paymentsTrace.step(
+    "payments",
+    "MULTI.payments",
+    "Multi-State Summary Payments",
+    "Combined state withholding, estimated payments, and refundable credits",
+    paymentFacts,
+    summary.totalPaymentsCents,
+  );
+  out.push(paymentsTrace.build());
+
+  const isRefund = summary.netBalanceCents >= 0;
+  const balanceLine = isRefund ? "Net Refund" : "Net Owed";
+  const balanceLabel = isRefund ? "Combined multi-state net refund" : "Combined multi-state net amount owed";
+  const balanceTrace = new LineTrace("state.MULTI", form, balanceLine, balanceLabel);
+  balanceTrace.step(
+    isRefund ? "net-refund" : "net-owed",
+    isRefund ? "MULTI.net-refund" : "MULTI.net-owed",
+    `Multi-State Summary ${balanceLine}`,
+    isRefund
+      ? "Combined multi-state payments minus combined multi-state tax"
+      : "Combined multi-state tax minus combined multi-state payments",
+    [paymentsStep, totalTaxStep],
+    Math.abs(summary.netBalanceCents),
+  );
+  out.push(balanceTrace.build());
+  return out;
+}

@@ -1,0 +1,301 @@
+import type { McpToolCallResult, McpToolDefinition } from "./core/protocol.js";
+import { toolResult } from "./core/result.js";
+import { compactToolDefinitions } from "./core/tool-list.js";
+import { validateStdioToolArgs } from "./io/stdio-envelope.js";
+import type { HostOutcome } from "./sandbox/code-execute.js";
+import { CODE_LIMITS, type CodeLimits } from "./sandbox/code-execute.js";
+import { CODE_EXECUTE_TOOL, runCodeInWorker } from "./sandbox/code-sandbox.js";
+import type { StdioToolDispatcher, StdioToolOutcome } from "./stdio-dispatch.js";
+
+export const TOOL_CATEGORIES = [
+  "calculate",
+  "workspace",
+  "ingest",
+  "export",
+  "filing-packet",
+  "amend",
+  "hub",
+  "workpaper",
+  "reasoning",
+  "investor",
+  "ui",
+] as const;
+type ToolCategory = (typeof TOOL_CATEGORIES)[number];
+
+const CATEGORY_TOOLS: Readonly<Record<ToolCategory, readonly string[]>> = {
+  calculate: ["template", "validate", "calculate", "receipts"],
+  workspace: [
+    "workspace_open",
+    "workspace_patch",
+    "workspace_undo",
+    "workspace_redo",
+    "workspace_status",
+    "workspace_confirm",
+    "workspace_export_snapshot",
+    "workspace_export_carryforward",
+    "roll_forward",
+  ],
+  ingest: ["ingest_files", "submit_extraction"],
+  export: ["transfer_sheet", "txf", "filing_plan"],
+  "filing-packet": ["filing_packet"],
+  amend: ["amend_return"],
+  hub: ["hub_list", "hub_manage", "hub_archive", "hub_lineage"],
+  workpaper: ["workspace_export_workpaper", "workpaper_verify"],
+  reasoning: ["interview", "cross_check", "reconcile_external", "explain_line", "diff_returns", "check_gaps", "second_opinion"],
+  investor: ["reconcile_equity_comp", "fill_wallet_basis", "inspect_wash_sales"],
+  ui: ["ui_bridge_start", "ui_bridge_stop"],
+};
+
+export function toolCategory(name: string): ToolCategory | undefined {
+  return TOOL_CATEGORIES.find((category) => CATEGORY_TOOLS[category].some((short) => `taxharness_${short}` === name));
+}
+
+function activeCategories(registered: readonly McpToolDefinition[]): readonly ToolCategory[] {
+  const present = new Set(registered.map((tool) => toolCategory(tool.name)));
+  return TOOL_CATEGORIES.filter((category) => present.has(category));
+}
+
+const ANY_TOOL = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true };
+
+function buildToolSearchTool(categories: readonly ToolCategory[]): McpToolDefinition {
+  return {
+    name: "taxharness_tool_search",
+    title: "Search TaxHarness tools",
+    description: `Find TaxHarness tax tools. Areas: ${categories.join(", ")}. No query: browse every tool by area. Gives input schemas for names, includeSchema or <=3 matches. Run one with taxharness_tool_call, or chain several in taxharness_code_execute.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string", maxLength: 200 },
+        names: { type: "array", items: { type: "string", maxLength: 100 }, maxItems: 20 },
+        category: { type: "string", enum: [...categories] },
+        includeSchema: { type: "boolean" },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  };
+}
+
+const TOOL_SEARCH_TOOL: McpToolDefinition = buildToolSearchTool(TOOL_CATEGORIES);
+
+const TOOL_CALL_TOOL: McpToolDefinition = {
+  name: "taxharness_tool_call",
+  title: "Call a TaxHarness tool",
+  description:
+    "Run a TaxHarness tool by exact name with its arguments. Same validation, local path guards and result as a direct call. Get names and schemas from taxharness_tool_search.",
+  inputSchema: {
+    type: "object",
+    properties: { name: { type: "string", maxLength: 100 }, arguments: { type: "object" } },
+    required: ["name"],
+    additionalProperties: false,
+  },
+  annotations: ANY_TOOL,
+};
+
+export const DISCOVERY_TOOLS: readonly McpToolDefinition[] = [TOOL_SEARCH_TOOL, TOOL_CALL_TOOL, CODE_EXECUTE_TOOL];
+
+export function discoveryToolsFor(registered: readonly McpToolDefinition[]): readonly McpToolDefinition[] {
+  return [buildToolSearchTool(activeCategories(registered)), TOOL_CALL_TOOL, CODE_EXECUTE_TOOL];
+}
+
+const META_NAMES = new Set(DISCOVERY_TOOLS.map((tool) => tool.name));
+const MAX_MATCHES = 10;
+const SCHEMA_MATCH_LIMIT = 3;
+
+type ToolMode = "compact" | "full";
+
+export function resolveToolMode(
+  env: Readonly<Record<string, string | undefined>>,
+  argv: readonly string[],
+): { ok: true; mode: ToolMode } | { ok: false; error: string } {
+  let flag: string | undefined;
+  for (let index = 0; index < argv.length; index++) {
+    const arg = argv[index];
+    if (arg === undefined) continue;
+    if (arg === "--tool-mode") {
+      const value = argv[index + 1];
+      if (value === undefined || value.startsWith("-") || value.trim().length === 0) {
+        return { ok: false, error: "Missing value for --tool-mode (expected compact or full)." };
+      }
+      flag = value;
+      index++;
+      continue;
+    }
+    if (arg.startsWith("--tool-mode=")) {
+      flag = arg.slice("--tool-mode=".length);
+    }
+  }
+  const raw = (flag ?? env.TAXHARNESS_MCP_TOOL_MODE ?? "compact").trim().toLowerCase();
+  if (raw === "compact" || raw === "full") return { ok: true, mode: raw };
+  return { ok: false, error: "Tool mode must be compact or full (--tool-mode or TAXHARNESS_MCP_TOOL_MODE)." };
+}
+
+const fail = (error: string): McpToolCallResult => toolResult({ error }, true);
+
+function tokens(query: string): string[] {
+  return query
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((token) => token.length > 1 && token !== "taxharness");
+}
+
+function score(tool: McpToolDefinition, category: string, words: readonly string[]): number {
+  const name = tool.name.replace(/^taxharness_/, "").replaceAll("_", " ");
+  const title = (tool.title ?? "").toLowerCase();
+  const description = tool.description.toLowerCase();
+  return words.reduce(
+    (total, word) =>
+      total +
+      (name.includes(word) ? 3 : 0) +
+      (category.includes(word) ? 2 : 0) +
+      (title.includes(word) ? 2 : 0) +
+      (description.includes(word) ? 1 : 0),
+    0,
+  );
+}
+
+function browse(tools: readonly McpToolDefinition[]): McpToolCallResult {
+  const areas: Record<string, Record<string, string>> = {};
+  for (const tool of tools) {
+    const area = toolCategory(tool.name) ?? "other";
+    areas[area] = { ...areas[area], [tool.name]: tool.title ? `${tool.title}: ${tool.description}` : tool.description };
+  }
+  return toolResult({
+    total: tools.length,
+    areas,
+    next: "Search with query or category for input schemas; run a tool with taxharness_tool_call.",
+  });
+}
+
+export function searchTools(registered: readonly McpToolDefinition[], args: Record<string, unknown>): McpToolCallResult {
+  const { query, names, category, includeSchema } = args;
+  if (query !== undefined && typeof query !== "string") return fail("query must be a string.");
+  const categories = activeCategories(registered);
+  if (category !== undefined && !categories.some((known) => known === category)) return fail("Unknown category.");
+  if (includeSchema !== undefined && typeof includeSchema !== "boolean") return fail("includeSchema must be a boolean.");
+  const tools = compactToolDefinitions(registered);
+  if (names !== undefined) {
+    if (!Array.isArray(names) || names.length > 20 || !names.every((item) => typeof item === "string" && item.length <= 100)) {
+      return fail("names must be an array of up to 20 tool name strings.");
+    }
+    const byName = new Map(tools.map((tool) => [tool.name.toLowerCase(), tool]));
+    const seen = new Set<string>();
+    const found: McpToolDefinition[] = [];
+    const notFound: string[] = [];
+    for (const rawName of names) {
+      const trimmed = rawName.trim();
+      const key = trimmed.toLowerCase();
+      if (!trimmed || seen.has(key)) continue;
+      seen.add(key);
+      const match = byName.get(key);
+      if (match) found.push(match);
+      else notFound.push(trimmed);
+    }
+    const withSchema = includeSchema !== false;
+    return toolResult({
+      total: found.length,
+      matches: found.map((tool) => ({
+        name: tool.name,
+        area: toolCategory(tool.name) ?? "other",
+        ...(tool.title && { title: tool.title }),
+        description: tool.description,
+        annotations: tool.annotations,
+        ...(withSchema && { inputSchema: tool.inputSchema }),
+      })),
+      ...(notFound.length > 0 && { notFound }),
+    });
+  }
+  const text = (query ?? "").trim();
+  if (text.length === 0 && category === undefined) return browse(tools);
+  const inArea = tools.filter((tool) => category === undefined || toolCategory(tool.name) === category);
+  const exact = inArea.filter((tool) => tool.name === text.toLowerCase());
+  const words = tokens(text);
+  const ranked =
+    exact.length > 0 || words.length === 0
+      ? exact.length > 0
+        ? exact
+        : inArea
+      : inArea
+          .map((tool) => ({ tool, points: score(tool, toolCategory(tool.name) ?? "", words) }))
+          .filter((entry) => entry.points > 0)
+          .sort((a, b) => b.points - a.points || a.tool.name.localeCompare(b.tool.name))
+          .map((entry) => entry.tool);
+  const shown = ranked.slice(0, MAX_MATCHES);
+  const withSchema = includeSchema === true || ranked.length <= SCHEMA_MATCH_LIMIT;
+  return toolResult({
+    total: ranked.length,
+    matches: shown.map((tool) => ({
+      name: tool.name,
+      area: toolCategory(tool.name) ?? "other",
+      ...(tool.title && { title: tool.title }),
+      description: tool.description,
+      annotations: tool.annotations,
+      ...(withSchema && { inputSchema: tool.inputSchema }),
+    })),
+    ...(ranked.length === 0 && { next: "No tools matched. Omit query to browse every tool by area." }),
+  });
+}
+
+function outcomeResult(outcome: StdioToolOutcome): unknown {
+  return outcome.kind === "result" ? outcome.result : fail(outcome.error.message);
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function firstText(result: Record<string, unknown>): unknown {
+  const first = Array.isArray(result.content) ? result.content[0] : undefined;
+  if (!isPlainRecord(first) || typeof first.text !== "string") return null;
+  try {
+    return JSON.parse(first.text);
+  } catch {
+    return first.text;
+  }
+}
+
+function hostOutcome(result: unknown): HostOutcome {
+  if (!isPlainRecord(result)) return { ok: false, error: "Tool call failed." };
+  if (result.isError === true) {
+    const payload = firstText(result);
+    return { ok: false, error: isPlainRecord(payload) && typeof payload.error === "string" ? payload.error : "Tool call failed." };
+  }
+  return { ok: true, data: result.structuredContent ?? firstText(result) };
+}
+
+export function createDiscoveryDispatcher(
+  registered: readonly McpToolDefinition[],
+  dispatch: StdioToolDispatcher,
+  codeLimits: CodeLimits = CODE_LIMITS,
+): StdioToolDispatcher {
+  const discoveryTools = discoveryToolsFor(registered);
+  const toolSearch = discoveryTools[0];
+  const names = new Set(registered.map((tool) => tool.name));
+  const runTool = async (target: unknown, args: unknown): Promise<unknown> => {
+    if (typeof target !== "string" || META_NAMES.has(target) || !names.has(target)) {
+      return fail("Unknown TaxHarness tool. Use taxharness_tool_search to find tool names.");
+    }
+    if (!isPlainRecord(args)) return fail("arguments must be an object.");
+    return outcomeResult(await dispatch(target, args));
+  };
+  const codeHost = {
+    call: async (target: string, args: Record<string, unknown>) => hostOutcome(await runTool(target, args)),
+    search: async (query: unknown, category: unknown) =>
+      hostOutcome(searchTools(registered, { ...(query !== undefined && { query }), ...(category !== undefined && { category }) })),
+  };
+  return async (name, rawArgs, requestParams) => {
+    const meta = discoveryTools.find((tool) => tool.name === name);
+    if (!meta) return dispatch(name, rawArgs, requestParams);
+    const envelope = validateStdioToolArgs(meta, rawArgs);
+    if (!envelope.ok) return { kind: "result", result: envelope.result };
+    if (meta === toolSearch) return { kind: "result", result: searchTools(registered, envelope.args) };
+    if (meta === CODE_EXECUTE_TOOL) {
+      const { code } = envelope.args;
+      if (typeof code !== "string" || code.length === 0 || code.length > 20_000) {
+        return { kind: "result", result: fail("code must be a script body of up to 20,000 characters.") };
+      }
+      return { kind: "result", result: await runCodeInWorker(code, codeHost, codeLimits) };
+    }
+    return { kind: "result", result: await runTool(envelope.args.name, envelope.args.arguments ?? {}) };
+  };
+}
