@@ -18,7 +18,7 @@ export function openWorkbenchWithSample(session: BrowserSession, baseUrl: string
   session.goto(new URL("/", baseUrl).href);
   session.waitFn("!!document.querySelector('.topbar .badge')");
   loadSample(session, false);
-  session.waitText("292,250.00");
+  session.waitText("168,500.00");
 }
 
 function inspectGlassbox(session: BrowserSession, selector: string, label: string): void {
@@ -40,13 +40,12 @@ export function runWorkbenchFlow(session: BrowserSession, dir: string): void {
   console.log("==> 2. Loading the 2025 sample return from the workbench header");
   loadSample(session, false);
   session.clickButton("4. File");
-  session.waitText("292,250.00");
-  session.waitText("NC income tax (4.25%)");
+  session.waitText("168,500.00");
+  session.waitText("Ohio income tax");
   const body2025 = session.bodyText();
-  requireIncludes(body2025, "$292,250.00", "2025 Federal AGI");
-  requireIncludes(body2025, "4.25%", "2025 NC rate");
-  requireIncludes(body2025, "US Treasury interest/dividends deduction", "US Treasury deduction row");
-  console.log("    2025 AGI ($292,250.00) + NC 4.25% + US Treasury deduction verified.");
+  requireIncludes(body2025, "$168,500.00", "2025 Federal AGI");
+  requireIncludes(body2025, "Ohio personal exemption", "2025 Ohio personal exemption row");
+  console.log("    2025 AGI ($168,500.00) + Ohio income tax verified.");
 
   console.log("==> 3. Inspecting Glassbox provenance from the summary and the transfer sheet");
   inspectGlassbox(session, 'button.summary-inspect-btn[aria-label^="Inspect Federal AGI"]', "Federal AGI card");
@@ -57,9 +56,9 @@ export function runWorkbenchFlow(session: BrowserSession, dir: string): void {
   console.log("==> 4. Quick-editing W-2 wages in the review inspector");
   session.clickButton("2. Review");
   session.waitFn(`!!document.querySelector(${JSON.stringify(QUICK_EDIT_WAGES)})`);
-  session.fill(QUICK_EDIT_WAGES, "170000.00");
-  session.waitText("302,250.00");
-  requireIncludes(session.run(["get", "text", '[data-testid="json-inspector-text"]']), "17000000", "JSON inspector reflects edit");
+  session.fill(QUICK_EDIT_WAGES, "102000.00");
+  session.waitText("178,500.00");
+  requireIncludes(session.run(["get", "text", '[data-testid="json-inspector-text"]']), "10200000", "JSON inspector reflects edit");
   console.log("    Quick edit recalculated AGI and the JSON inspector shows integer cents.");
 
   console.log("==> 4b. Edited sample asks before replace and cancel preserves the edit");
@@ -67,7 +66,7 @@ export function runWorkbenchFlow(session: BrowserSession, dir: string): void {
   session.waitFn('!!document.querySelector("[data-testid=\\"sample-replace-confirm\\"]")');
   session.clickButton("Keep my draft");
   session.waitFn('document.querySelector("[data-testid=\\"sample-replace-confirm\\"]") === null');
-  requireIncludes(session.bodyText(), "302,250.00", "edited sample preserved after cancel");
+  requireIncludes(session.bodyText(), "178,500.00", "edited sample preserved after cancel");
   session.screenshot(process.env.E2E_SCREENSHOT_PATH ?? join(dir, "taxharness-e2e-2025.png"));
 
   console.log("==> 5. Opening the Document Processing Log");
@@ -79,11 +78,13 @@ export function runWorkbenchFlow(session: BrowserSession, dir: string): void {
   session.waitText("Form 1040");
 
   console.log("==> 6. Switching Tax Year to 2026 and recalculating");
+  const summary2025 = session.eval('document.querySelector(".grid").innerText');
   session.select('select[aria-label="Tax year"]', "2026");
   loadSample(session, true);
   session.clickButton("4. File");
-  session.waitText("3.99%");
-  console.log("    2026 NC rate (3.99%) verified.");
+  session.waitFn(`document.querySelector(".grid").innerText !== ${JSON.stringify(summary2025)}`);
+  session.waitText("Ohio income tax");
+  console.log("    2026 Ohio recalculation verified.");
 
   console.log("==> 7. Switching filing status and state");
   const before = session.eval('document.querySelector(".grid").innerText');
@@ -91,10 +92,10 @@ export function runWorkbenchFlow(session: BrowserSession, dir: string): void {
   const after = session.eval('document.querySelector(".grid").innerText');
   if (before === after) throw new Error("FAIL: filing status did not recalculate");
   session.select('select[aria-label="State"]', "none");
-  session.waitFn('!document.querySelector(".grid").innerText.includes("NC Refund")');
+  session.waitFn('!document.querySelector(".grid").innerText.includes("OH ")');
   const federal = session.eval('document.querySelector(".grid").innerText + document.querySelector(".table-wrap").innerText');
-  if (federal.includes("NC D-400") || federal.includes("NC Refund") || federal.includes("NC Owed")) {
-    throw new Error("FAIL: NC results shown for federal-only return");
+  if (federal.includes("OH IT 1040") || federal.includes("OH Refund") || federal.includes("OH Owed")) {
+    throw new Error("FAIL: OH results shown for federal-only return");
   }
 
   console.log("==> 8. Verifying the filing PDF export endpoint via browser fetch");
