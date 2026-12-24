@@ -13,13 +13,17 @@ export const LONG_TERM_LINE_BOXES = [
   ["F", "L"],
 ] as const satisfies readonly (readonly ReportingBox[])[];
 
+export function isBrokerReportedLot(lot: Pick<CapitalLot, "reportedOn1099B">): boolean {
+  return lot.reportedOn1099B !== false;
+}
+
 export function form8949Box(lot: CapitalLot): ReportingBox {
   if (lot.source === "crypto") {
-    if (lot.reportedOn1099B === false) return lot.term === "short" ? "I" : "L";
+    if (!isBrokerReportedLot(lot)) return lot.term === "short" ? "I" : "L";
     if (lot.covered) return lot.term === "short" ? "G" : "J";
     return lot.term === "short" ? "H" : "K";
   }
-  if (lot.reportedOn1099B === false) return lot.term === "short" ? "C" : "F";
+  if (!isBrokerReportedLot(lot)) return lot.term === "short" ? "C" : "F";
   if (lot.covered) return lot.term === "short" ? "A" : "D";
   return lot.term === "short" ? "B" : "E";
 }

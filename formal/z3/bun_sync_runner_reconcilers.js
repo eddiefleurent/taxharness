@@ -100,7 +100,7 @@ export function runReconcilers(extraForms) {
     if (c.kind === "missing_basis") {
       const lot = {
         id: "da-1", source: c.isCrypto ? "crypto" : "1099-b", broker: "Coinbase", description: "BTC", symbol: "BTC",
-        term: "short", covered: c.covered, reportedOn1099B: c.reportedOn1099B, dateSold: "2025-05-01",
+        term: "short", covered: c.covered, ...(c.reportedOn1099B != null ? { reportedOn1099B: c.reportedOn1099B } : {}), dateSold: "2025-05-01",
         proceedsCents: c.proceedsCents, costBasisCents: c.costBasisCents, washSaleDisallowedCents: 0,
         ...(c.hasBasisAcquisitionId ? { basisAcquisitionId: "acq-1" } : {}),
       };

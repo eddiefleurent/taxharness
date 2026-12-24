@@ -1,6 +1,7 @@
 import { sumSafeCents } from "./core/money.js";
 import type { CapitalAcquisition, CapitalLot } from "./core/schemas.js";
 import { form1099DAAssetKey } from "./form-1099-da-reconcile.js";
+import { isBrokerReportedLot } from "./form-8949-boxes.js";
 import { dayNumber, inferHoldingPeriod } from "./holding-period.js";
 import { SHARE_SCALE, shareUnits } from "./wash-sale-ledger.js";
 
@@ -91,7 +92,7 @@ export function walletKey(broker: string, accountId: string | undefined): string
 export function isMissingBasisDisposal(lot: CapitalLot): boolean {
   return (
     lot.source === "crypto" &&
-    lot.reportedOn1099B === true &&
+    isBrokerReportedLot(lot) &&
     lot.proceedsCents > 0 &&
     lot.costBasisCents === 0 &&
     !lot.covered &&

@@ -91,7 +91,7 @@ def crypto_1099da_lots_expected(case: dict) -> dict:
     if case["kind"] == "missing_basis":
         pred = missing_basis_predicate_z3(
             BoolVal(case["isCrypto"]),
-            BoolVal(case["reportedOn1099B"]),
+            BoolVal(case["reportedOn1099B"] is not False),
             IntVal(case["proceedsCents"]),
             IntVal(case["costBasisCents"]),
             BoolVal(case["covered"]),

@@ -207,7 +207,7 @@ def _ordered_reconcilers() -> dict[str, list[str]]:
         "src/tax/crypto-1099da-lots.ts": [
             "export function isMissingBasisDisposal(lot: CapitalLot): boolean {",
             'lot.source === "crypto" &&',
-            "lot.reportedOn1099B === true &&",
+            "isBrokerReportedLot(lot) &&",
             "lot.proceedsCents > 0 &&",
             "lot.costBasisCents === 0 &&",
             "!lot.covered &&",
@@ -262,9 +262,11 @@ def _ordered_reconcilers() -> dict[str, list[str]]:
         "src/tax/form-8949-boxes.ts": [
             "export const SHORT_TERM_LINE_BOXES = [",
             "export const LONG_TERM_LINE_BOXES = [",
+            'export function isBrokerReportedLot(lot: Pick<CapitalLot, "reportedOn1099B">): boolean {',
+            "return lot.reportedOn1099B !== false;",
             "export function form8949Box(lot: CapitalLot): ReportingBox {",
             'if (lot.source === "crypto") {',
-            'if (lot.reportedOn1099B === false) return lot.term === "short" ? "I" : "L";',
+            'if (!isBrokerReportedLot(lot)) return lot.term === "short" ? "I" : "L";',
             'if (lot.covered) return lot.term === "short" ? "G" : "J";',
             'return lot.term === "short" ? "H" : "K";',
         ],
