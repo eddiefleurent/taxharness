@@ -118,4 +118,50 @@ describe("pr-check path triggers", () => {
     const run = spawnSync(biomeBin, args.slice(1), { cwd: process.cwd(), encoding: "utf8" });
     expect(run.status).toBe(0);
   });
+
+  it("triggers formal-mutation on all 6 anchored pipeline and native-pdf modules and excludes src/redaction/", () => {
+    const anchored = [
+      "src/pipeline/crossfoot.ts",
+      "src/pipeline/dedupe.ts",
+      "src/pipeline/dedupe-info-returns.ts",
+      "src/pipeline/dedupe-lots.ts",
+      "src/ai/native-pdf/native-pdf-crossfoot.ts",
+      "src/ai/native-pdf/native-pdf-statement.ts",
+    ];
+    for (const file of anchored) {
+      const plan = planPrCheck({ base: "origin/main", changed: [file], root: workspace([file]) });
+      const gate = step(plan, "formal-mutation");
+      expect(gate.skipped).toBe(false);
+      expect(gate.commands).toEqual([
+        { command: "bun", args: ["formal/mutation/coverage-manifest.ts", "--python", "formal/.venv/bin/python"] },
+        {
+          command: "bun",
+          args: ["formal/mutation/check-mutation-fidelity.ts", "--python", "formal/.venv/bin/python", "--changed-from", "origin/main"],
+        },
+        { command: "bun", args: ["formal/mutation/federal-conservation.ts", "formal/.venv/bin/python"] },
+      ]);
+    }
+
+    const redactionFile = "src/redaction/tax-ids.ts";
+    const redactionPlan = planPrCheck({ base: "origin/main", changed: [redactionFile], root: workspace([redactionFile]) });
+    expect(step(redactionPlan, "formal-mutation").skipped).toBe(true);
+    expect(step(redactionPlan, "formal-mutation").commands).toEqual([]);
+  });
+
+  it("fails closed to full check-mutation-fidelity.ts without --changed-from when diffFailed is true or base is empty", () => {
+    const expectedFull = [
+      { command: "bun", args: ["formal/mutation/coverage-manifest.ts", "--python", "formal/.venv/bin/python"] },
+      { command: "bun", args: ["formal/mutation/check-mutation-fidelity.ts", "--python", "formal/.venv/bin/python"] },
+      { command: "bun", args: ["formal/mutation/federal-conservation.ts", "formal/.venv/bin/python"] },
+    ];
+
+    const diffFailedPlan = planPrCheck({ base: "origin/main", changed: [], diffFailed: true, root: process.cwd() });
+    expect(step(diffFailedPlan, "formal-mutation").skipped).toBe(false);
+    expect(step(diffFailedPlan, "formal-mutation").commands).toEqual(expectedFull);
+
+    const file = "src/tax/core/tapers.ts";
+    const emptyBasePlan = planPrCheck({ base: "   ", changed: [file], diffFailed: false, root: workspace([file]) });
+    expect(step(emptyBasePlan, "formal-mutation").skipped).toBe(false);
+    expect(step(emptyBasePlan, "formal-mutation").commands).toEqual(expectedFull);
+  });
 });

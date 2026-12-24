@@ -644,13 +644,22 @@ jobs:
             base_ref="HEAD~1"
           fi
           if ! git rev-parse --verify "$base_ref" >/dev/null 2>&1; then
-            echo "base ref $base_ref unavailable; running federal conservation check only"
+            echo "base ref $base_ref unavailable; running full mutation fidelity and federal conservation checks"
+            bun formal/mutation/check-mutation-fidelity.ts --python formal/.venv/bin/python
             bun formal/mutation/federal-conservation.ts formal/.venv/bin/python
             exit 0
           fi
-          if [ -n "$(git diff --name-only "${base_ref}...HEAD" -- src/tax/ formal/)" ]; then
+          if [ -n "$(git diff --name-only "${base_ref}...HEAD" -- \
+            src/tax/ \
+            formal/ \
+            src/pipeline/crossfoot.ts \
+            src/pipeline/dedupe.ts \
+            src/pipeline/dedupe-info-returns.ts \
+            src/pipeline/dedupe-lots.ts \
+            src/ai/native-pdf/native-pdf-crossfoot.ts \
+            src/ai/native-pdf/native-pdf-statement.ts)" ]; then
             bun formal/mutation/check-mutation-fidelity.ts --python formal/.venv/bin/python --changed-from "$base_ref"
             bun formal/mutation/federal-conservation.ts formal/.venv/bin/python
           else
-            echo "no changes under src/tax/ or formal/ since $base_ref; skipping diff-scoped mutation gate"
+            echo "no changes under src/tax/, formal/, or anchored pipeline/native-pdf modules since $base_ref; skipping diff-scoped mutation gate"
           fi
