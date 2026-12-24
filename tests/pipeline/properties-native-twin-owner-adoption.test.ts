@@ -1,6 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { NativePageExtractionSchema, normalizePageToCents } from "../../src/ai/index.js";
+import { dispatchLocalSubmitExtraction } from "../../src/mcp/submit/extraction.js";
 import { createNativeRecordSinks, pushNativeRecords } from "../../src/pipeline/ingest-records.js";
 import { adoptNativeAttribution, type RecordTwinGroups } from "../../src/pipeline/native-attribution.js";
 import { nativePageRecords } from "../../src/pipeline/native-pdf/native-pdf-records.js";
@@ -24,6 +25,11 @@ import { Form1099QSchema } from "../../src/tax/core/schemas-forms.js";
 type NativePageInput = Record<string, unknown>;
 
 const MFJ_HINTS: W2OwnerHints = { primaryNames: ["Alice Smith"], spouseNames: ["Bob Smith"] };
+
+const permutationsOf = <T>(items: readonly T[]): T[][] =>
+  items.length <= 1
+    ? [[...items]]
+    : items.flatMap((item, i) => permutationsOf(items.filter((_, j) => j !== i)).map((rest) => [item, ...rest]));
 
 function assembleMfjNativePages(
   pages: readonly { doc: number; page: number; payload: NativePageInput }[],
@@ -473,6 +479,49 @@ describe("MFJ post-extraction assembly twin grouping and owner adoption", () => 
     ]);
     expect(diffCorrectedMeta.twinGroups.size).toBe(2);
     expect(diffCorrected.deduped.form1099Necs).toHaveLength(2);
+  });
+
+  it("counts an unnamed copy once alongside distinct spouse and primary W-2s with matching amounts", () => {
+    const row = { payerOrEmployerName: "Acme Corp", box1Wages: "120000.00", box2FedWithheld: "18000.00" };
+    const named = [{ ...row, employeeName: "Bob Smith" }, { ...row, employeeName: "Zoe Smith" }, row];
+    const hints: W2OwnerHints = { primaryNames: ["Zoe Smith"], spouseNames: ["Bob Smith"] };
+    for (const ordered of permutationsOf(named)) {
+      const { assembled } = assembleMfjNativePages(
+        ordered.map((r, page) => ({ doc: 0, page, payload: { w2s: [r] } })),
+        hints,
+      );
+      expect(assembled.reconciled.w2s).toHaveLength(2);
+      expect(assembled.reconciled.w2s.map((w) => w.owner).sort()).toEqual(["primary", "spouse"]);
+      expect(assembled.reconciled.w2s.reduce((sum, w) => sum + w.box1WagesCents, 0)).toBe(24_000_000);
+      expect(assembled.deduped.duplicatesDropped).toBe(1);
+    }
+  });
+
+  it("keeps the primary filer W-2 when MCP receives same-employer equal-amount forms with different explicit owners", async () => {
+    for (const reverse of [false, true]) {
+      const rows = [
+        { id: "w2-primary", employer: "Acme Corp", owner: "primary", box1WagesCents: 12_000_000, box2FedWithheldCents: 1_800_000 },
+        {
+          id: "w2-spouse",
+          employer: "Acme Corp",
+          owner: "spouse",
+          ownerHint: "spouse",
+          box1WagesCents: 12_000_000,
+          box2FedWithheldCents: 1_800_000,
+        },
+      ];
+      const result = await dispatchLocalSubmitExtraction({
+        taxYear: 2025,
+        filingStatus: "mfj",
+        state: "NC",
+        documents: [{ sourcePath: "/tmp/twin-owner.pdf", w2s: reverse ? [...rows].reverse() : rows }],
+      });
+      expect(result.isError).toBeUndefined();
+      const payload = JSON.parse(result.content[0]?.text ?? "{}") as { draft: { w2s: Array<{ owner: string; box1WagesCents: number }> } };
+      expect(payload.draft.w2s).toHaveLength(2);
+      expect(payload.draft.w2s.map((w) => w.owner).sort()).toEqual(["primary", "spouse"]);
+      expect(payload.draft.w2s.reduce((sum, w) => sum + w.box1WagesCents, 0)).toBe(24_000_000);
+    }
   });
 
   it("conserves exact spouse income regardless of copy order for randomized MFJ W-2 and 1099-NEC amounts", () => {
