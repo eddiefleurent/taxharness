@@ -100,6 +100,7 @@ export function oracleForm1116Worksheet(args: {
   topRatePercent?: 37 | 28;
   stackingBaseCents?: number;
   worldwide25Cents?: number;
+  worldwide28Cents?: number;
   partThreeApplies?: boolean;
   amt?: { regularOrdinaryCents: number; rate28ThresholdCents: number };
 }) {
@@ -114,8 +115,9 @@ export function oracleForm1116Worksheet(args: {
   const line18 = Math.max(0, args.line18TaxableIncomeCents);
   const stackBase = Math.min(line18, Math.max(0, args.stackingBaseCents ?? line18));
   const ww25 = Math.min(stackBase, Math.max(0, args.worldwide25Cents ?? 0));
-  const wwPref = Math.min(stackBase - ww25, Math.max(0, args.worldwideNcgCents));
-  const totalPref = wwPref + ww25;
+  const ww28 = args.topRatePercent === 28 ? 0 : Math.min(stackBase - ww25, Math.max(0, args.worldwide28Cents ?? 0));
+  const wwPref = Math.min(stackBase - ww25 - ww28, Math.max(0, args.worldwideNcgCents));
+  const totalPref = wwPref + ww25 + ww28;
   const stackOrd = stackBase - totalPref;
   const rateBase = Math.max(0, args.amt?.regularOrdinaryCents ?? stackOrd);
   const qdcgTop = rateBase + wwPref;
@@ -152,7 +154,8 @@ export function oracleForm1116Worksheet(args: {
             wwNonPref +
               oracleRoundQuotient(BigInt(ww15) * 15n, denom, args.mode) +
               oracleRoundQuotient(BigInt(ww20) * 20n, denom, args.mode) +
-              oracleRoundQuotient(BigInt(ww25) * 25n, denom, args.mode),
+              oracleRoundQuotient(BigInt(ww25) * 25n, denom, args.mode) +
+              oracleRoundQuotient(BigInt(ww28) * 28n, denom, args.mode),
           );
   }
   const netFor = Math.max(0, adjFor - allocDed);
