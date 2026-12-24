@@ -22,8 +22,15 @@ export const Form1099RSchema = z.object({
   box2bTotalDistribution: z.boolean().optional(),
   box4FedWithheldCents: zeroCents,
   box7DistributionCode: z.string().trim().toUpperCase().default("7"),
-  iraSepSimple: falseBool,
-  isRothConversion: falseBool,
+  rolloverCents: NonNegativeCentsSchema.optional().describe(
+    "Portion of Box 1 rolled over within 60 days to another traditional IRA or qualified plan in integer cents (excluded from taxable income, Form 8606 Line 7, and early-distribution penalty; use box7DistributionCode G for direct rollovers).",
+  ),
+  iraSepSimple: falseBool.describe(
+    "Check if Box 7 IRA/SEP/SIMPLE is checked. When form8606 or spouseForm8606 is present, non-conversion traditional IRA 1099-R Box 1 amounts (less rolloverCents) flow to Form 8606 Line 7 and override Box 2a.",
+  ),
+  isRothConversion: falseBool.describe(
+    "True when this 1099-R reports a Roth IRA conversion (Form 8606 Line 8 instead of Line 7). For a single partly converted 1099-R, split it into separate distribution and conversion records so the converted portion is not counted in both Line 7 and Line 8.",
+  ),
   earlyDistributionException: falseBool,
   earlyDistributionExceptionCode: Form5329ExceptionCodeSchema.optional(),
   isPublicSafetyEmployee: z.boolean().optional(),

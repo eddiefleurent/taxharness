@@ -345,6 +345,17 @@ export function retirementLines(input: TaxReturnInput, federal: TaxCalculationRe
     federal.spouseForm8606 ? (qcd?.spouse?.excludedQcdCents ?? 0) : 0,
     federal.spouseForm8606?.rothConversionCents ?? 0,
   ]);
-  const iraGrossCents = Math.max(sumSafeCents([separateIraGrossCents, form8606GrossCents]), iraTaxableCents);
+  const coveredRolloverCents = lineRound(
+    sumSafeCents(
+      retirementForms
+        .filter((form) => {
+          const ownerForm = form.owner === "spouse" ? federal.spouseForm8606 : federal.form8606;
+          return Boolean(ownerForm) && isCoveredTraditionalDistribution(form);
+        })
+        .map((form) => Math.min(form.box1GrossDistributionCents, form.rolloverCents ?? 0)),
+    ),
+    mode,
+  );
+  const iraGrossCents = Math.max(sumSafeCents([separateIraGrossCents, form8606GrossCents, coveredRolloverCents]), iraTaxableCents);
   return { iraGrossCents, iraTaxableCents, pensionGrossCents, pensionTaxableCents };
 }

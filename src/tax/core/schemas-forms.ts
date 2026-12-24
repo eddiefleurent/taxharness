@@ -28,8 +28,12 @@ export const Form8606InputSchema = z.object({
   nondeductibleBasisCents: zeroCents,
   priorBasisCents: zeroCents,
   yearEndTraditionalIraValueCents: zeroCents,
-  traditionalIraDistributionsCents: zeroCents,
-  rothConversionCents: zeroCents,
+  traditionalIraDistributionsCents: zeroCents.describe(
+    "Form 8606 Line 7 non-rollover, non-conversion IRA distributions; floored by covered non-conversion IRA 1099-R Box 1 less rolloverCents.",
+  ),
+  rothConversionCents: zeroCents.describe(
+    "Form 8606 Line 8 net Roth conversions; defaults to isRothConversion 1099-Rs. Split partly converted 1099-Rs to avoid counting them in both Line 7 and Line 8.",
+  ),
 });
 export type Form8606Input = z.infer<typeof Form8606InputSchema>;
 

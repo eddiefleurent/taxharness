@@ -1,5 +1,10 @@
 import type { EngineWarning } from "./core/engine-warning.js";
-import { isEarlyDistribution, isSubjectToEarlyDistributionPenalty, taxableAmountFor1099R } from "./core/form-1099r-helpers.js";
+import {
+  isEarlyDistribution,
+  isSubjectToEarlyDistributionPenalty,
+  nonRollover1099RGrossCents,
+  taxableAmountFor1099R,
+} from "./core/form-1099r-helpers.js";
 import type { LineMath } from "./core/line-math.js";
 import { formatUsd, sumSafeCents } from "./core/money.js";
 import { type Form1099R, type Form8606Input, Form8606InputSchema } from "./core/schemas.js";
@@ -113,14 +118,16 @@ function evaluateOwnerDistributions(
   math: LineMath,
   qcdExcludedCents = 0,
   recipientAge?: number,
+  ownerLabel = "Primary",
 ) {
   const { line, applyRationalRate } = math;
+  const warnings: EngineWarning[] = [];
   const reportedConversion1099RCents = line(
     sumSafeCents(form1099Rs.filter((f) => f.isRothConversion).map((f) => f.box1GrossDistributionCents)),
   );
 
   const covered = form8606Input ? form1099Rs.filter(isCoveredTraditionalDistribution) : [];
-  const coveredGrossCents = sumSafeCents(covered.map((form) => form.box1GrossDistributionCents));
+  const coveredGrossCents = sumSafeCents(covered.map(nonRollover1099RGrossCents));
   let form8606QcdCapCents = 0;
   let form8606QcdExcludedCents = 0;
   if (form8606Input) {
@@ -132,6 +139,27 @@ function evaluateOwnerDistributions(
     const otherwiseTaxablePoolCents = Math.max(0, sumSafeCents([preQcdTotalIraCents, -totalBasisCents]));
     form8606QcdCapCents = Math.min(grossDistCents, otherwiseTaxablePoolCents);
     form8606QcdExcludedCents = Math.min(line(qcdExcludedCents), form8606QcdCapCents);
+    const overriddenBox2a = covered.filter((form) => {
+      const netGross = nonRollover1099RGrossCents(form);
+      return (
+        netGross > 0 &&
+        form.box2aTaxableAmountCents !== undefined &&
+        form.box2aTaxableAmountCents < netGross &&
+        !form.box2bTaxableAmountNotDetermined
+      );
+    });
+    if (overriddenBox2a.length > 0) {
+      warnings.push({
+        code: "FORM_8606_OVERRIDES_1099R_BOX2A",
+        message: `${ownerLabel} Form 8606 computes taxable traditional IRA distributions from Box 1 gross less rolloverCents (${formatUsd(coveredGrossCents)}), overriding a lower Form 1099-R Box 2a. If any portion was a 60-day indirect rollover, enter it in rolloverCents (or use box7DistributionCode G for a direct rollover).`,
+      });
+    }
+    if (coveredGrossCents > form8606Input.traditionalIraDistributionsCents && explicitConversionCents > reportedConversion1099RCents) {
+      warnings.push({
+        code: "FORM_8606_POTENTIAL_CONVERSION_DOUBLE_COUNT",
+        message: `${ownerLabel} non-conversion IRA 1099-R gross distributions (${formatUsd(coveredGrossCents)}) exceeded form8606.traditionalIraDistributionsCents (${formatUsd(form8606Input.traditionalIraDistributionsCents)}) while rothConversionCents (${formatUsd(explicitConversionCents)}) exceeded 1099-Rs marked isRothConversion (${formatUsd(reportedConversion1099RCents)}). If a 1099-R was fully or partly converted to Roth, mark it isRothConversion: true or split it into separate distribution and conversion records to avoid double-counting in Form 8606 Lines 7 and 8.`,
+      });
+    }
   }
   const form8606 = form8606Input
     ? calculateForm8606(
@@ -153,8 +181,9 @@ function evaluateOwnerDistributions(
     if (form.isRothConversion && form8606) continue;
     const isSimpleEarly = form.box7DistributionCode.startsWith("S");
     if (form8606 && isCoveredTraditionalDistribution(form)) {
-      if (isSubjectToEarlyDistributionPenalty(form, recipientAge)) {
-        (isSimpleEarly ? coveredSimpleEarlyGrossParts : coveredEarlyGrossParts).push(form.box1GrossDistributionCents);
+      const nonRollover = nonRollover1099RGrossCents(form);
+      if (nonRollover > 0 && isSubjectToEarlyDistributionPenalty(form, recipientAge)) {
+        (isSimpleEarly ? coveredSimpleEarlyGrossParts : coveredEarlyGrossParts).push(nonRollover);
       }
       continue;
     }
@@ -195,6 +224,7 @@ function evaluateOwnerDistributions(
     pensions,
     earlyTaxableParts,
     simpleEarlyTaxableParts,
+    warnings,
   };
 }
 
@@ -231,14 +261,16 @@ export function calculateRetirementDistributions(
   );
   const fedWithheld1099RCents = sumSafeCents(activeForms.map((form) => form.box4FedWithheldCents));
   const spouseNeedsForm = includesSpouseWages && (spouseInput || spouseForms.some((form) => form.isRothConversion));
-  const primary = evaluateOwnerDistributions(primaryForms, form8606Input, math, primaryQcdExcludedCents, primaryAge);
+  const primary = evaluateOwnerDistributions(primaryForms, form8606Input, math, primaryQcdExcludedCents, primaryAge, "Primary");
   const spouse = evaluateOwnerDistributions(
     spouseForms,
     spouseNeedsForm ? (spouseInput ?? Form8606InputSchema.parse({})) : undefined,
     math,
     includesSpouseWages ? spouseQcdExcludedCents : 0,
     spouseAge,
+    "Spouse",
   );
+  warnings.push(...primary.warnings, ...spouse.warnings);
   const { form8606 } = primary;
   const { form8606: spouseForm8606 } = spouse;
   const earlyAtTenPercentCents = line(sumSafeCents([...primary.earlyTaxableParts, ...spouse.earlyTaxableParts]));

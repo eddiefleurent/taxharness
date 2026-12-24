@@ -179,6 +179,8 @@ export const FEDERAL_WARNING_READINESS_POLICY = {
   FORM_8606_MISSING_BALANCE_FOR_SAME_YEAR_BASIS: blockStep(
     "Enter Form 8606 prior basis and year-end traditional, SEP, and SIMPLE IRA balances to compute the pro-rata nontaxable share.",
   ),
+  FORM_8606_OVERRIDES_1099R_BOX2A: ADVISORY,
+  FORM_8606_POTENTIAL_CONVERSION_DOUBLE_COUNT: ADVISORY,
   FORM_8606_PRO_RATA_TAXABLE_CONVERSION: ADVISORY,
   FORM_8615_PARENT_INFO_MISSING: blockReason(
     "Form 8615 applies but parent filing status or parent taxable income is missing; enter the parent information required for the kiddie-tax computation.",
