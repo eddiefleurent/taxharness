@@ -1,7 +1,7 @@
 import { type NormalizedPage, verifyW2Identities } from "../../ai/index.js";
 import { crossfootBoxes } from "../../pipeline/crossfoot.js";
 import { hasVerifiedLotIdentity, isMaskedAccountId, structuredLotKey } from "../../pipeline/dedupe-lots.js";
-import { reconcileCrossBatchKind } from "../../pipeline/draft-lifecycle-merge.js";
+import { normalizePersistedAccountLast4, reconcileCrossBatchKind } from "../../pipeline/draft-lifecycle-merge.js";
 import { normalizeNativeOwnerHint, normalizeNativeRecipient } from "../../pipeline/ingest-records.js";
 import { reconcileNativeBrokerSales } from "../../pipeline/native-pdf/native-1099-b.js";
 import { collectNativePageWarnings } from "../../pipeline/native-pdf/native-page-warnings.js";
@@ -92,8 +92,7 @@ export function reconcileSubmittedPages(
         const kind = entry.lot.source === "crypto" ? "crypto" : "1099_b";
         const isCorrectedLot = Boolean(native?.corrected || entry.detail?.corrected);
         if (isCorrectedLot) entry.lot.corrected = true;
-        const accountDigits = account ? account.replace(/\D/g, "") : "";
-        const accountSuffix = account ? (accountDigits.length >= 4 ? accountDigits.slice(-4) : account.slice(-4)) : undefined;
+        const accountSuffix = normalizePersistedAccountLast4(account);
         if (accountSuffix && !entry.lot.accountLast4) entry.lot.accountLast4 = accountSuffix;
         attachRecordLifecycles(
           [entry.lot],

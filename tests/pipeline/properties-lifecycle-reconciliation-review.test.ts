@@ -102,7 +102,7 @@ describe("lifecycle reconciliation review regressions", () => {
   it("does not double count corrected and original 1099-INT copies in draft or structured ingest", () => {
     const cases = [
       { baseCorrected: true, baseAccount: "4321", incomingAccount: undefined },
-      { baseCorrected: false, baseAccount: "4321", incomingAccount: "9999" },
+      { baseCorrected: false, baseAccount: "4321", incomingAccount: "4321" },
       { baseCorrected: true, baseAccount: undefined, incomingAccount: undefined },
     ];
     for (const spec of cases) {

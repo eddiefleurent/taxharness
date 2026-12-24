@@ -340,6 +340,8 @@ export const EQUIVALENT_MUTANTS_AST: Readonly<Record<string, string>> = {
     "when stackingCents === 0, foreignEarnedIncomeTax computes calculateScheduleDTaxWorksheet(taxable + 0) minus ordinaryIncomeTax(0) = 0, returning identical tax",
 
   // wash-sale-rollover.ts
+  ['src/tax/form-1040x.ts|computeRefundableCredits|(before.irc1341CreditCents ?? 0) > 0 || (after.irc1341?.schedule3Line13zCreditCents ?? 0) > 0 ? "IRC 1341" : "",|before.irc1341CreditCents ?? 0->before.irc1341CreditCents#1']: UNDEF_GT_ZERO,
+  ['src/tax/form-1040x.ts|computeRefundableCredits|(before.irc1341CreditCents ?? 0) > 0 || (after.irc1341?.schedule3Line13zCreditCents ?? 0) > 0 ? "IRC 1341" : "",|after.irc1341?.schedule3Line13zCreditCents ?? 0->after.irc1341?.schedule3Line13zCreditCents#1']: UNDEF_GT_ZERO,
   ["src/tax/wash-sale-rollover.ts|brokerAdjusted|(lot.washBasisAdjustmentCents ?? 0) > 0 |||lot.washBasisAdjustmentCents ?? 0->lot.washBasisAdjustmentCents#1"]:
     UNDEF_GT_ZERO,
   ["src/tax/wash-sale-rollover.ts|brokerAdjusted|/[BW]/.test(lot.adjustmentCode ?? \"\")|lot.adjustmentCode ?? \"\"->lot.adjustmentCode#1"]:

@@ -19,6 +19,7 @@ import {
 import { Form1099QSchema } from "../tax/core/schemas-forms.js";
 import { ScheduleK1DetailSchema } from "../tax/core/schemas-k1.js";
 import { isTokenizedAccountId } from "./dedupe-lots.js";
+import { pairSameAmountCorrections } from "./draft-same-amount-match.js";
 import {
   type LifecycleReconcileResult,
   type RecordLifecycleMeta,
@@ -57,7 +58,9 @@ interface CrossBatchReconcileResult<T> {
 }
 
 const EMPTY_RECONCILE = { w2s: [], form1099Ints: [], form1099Divs: [], capitalLots: [] };
-const DEDUP_IGNORED_FIELDS = new Set(["id", "accountLast4", "recipientName", "ownerHint", "corrected"]);
+const DEDUP_IGNORED_FIELDS = new Set(["id", "accountId", "accountLast4", "recipientName", "ownerHint", "corrected"]);
+
+const MASKED_TOKEN_PREFIX = /^\*+(?=[<[])/;
 
 function dedupSignature(record: object): string {
   return JSON.stringify(
@@ -92,8 +95,8 @@ function strProp(record: object, key: string): string | undefined {
   return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
 }
 
-function normalizePersistedAccountLast4(raw: string | null | undefined): string | undefined {
-  const trimmed = raw?.trim();
+export function normalizePersistedAccountLast4(raw: string | null | undefined): string | undefined {
+  const trimmed = raw?.trim().replace(MASKED_TOKEN_PREFIX, "");
   if (!trimmed || /^\[PII:/i.test(trimmed) || isTokenizedAccountId(trimmed)) return undefined;
   const digits = trimmed.replace(/\D/g, "");
   if (digits.length >= 4) return digits.slice(-4);
@@ -140,7 +143,7 @@ function accountOfDraftRecord(record: object, kind: LifecycleDraftKind): string 
     return einLast4 ?? strProp(record, "accountLast4") ?? null;
   }
   if (kind === "capitalLots") {
-    return strProp(record, "accountLast4") ?? strProp(record, "accountId") ?? null;
+    return (strProp(record, "accountLast4") ?? strProp(record, "accountId"))?.replace(MASKED_TOKEN_PREFIX, "") ?? null;
   }
   return strProp(record, "accountLast4") ?? null;
 }
@@ -326,18 +329,22 @@ export function reconcileCrossBatchKind<T>(args: {
     parsedToIndex.set(parsed.data, index);
     parsedEntries.push({ data: parsed.data, index, batch, batchIndex, signature: dedupSignature(parsed.data) });
   });
-  const correctedSignatures =
-    kind === "form1098s" || kind === "scheduleK1s"
-      ? undefined
-      : new Set(parsedEntries.filter((entry) => isCorrectedDraftRecord(entry.data)).map((entry) => entry.signature));
-  for (const entry of parsedEntries) {
-    const meta = lifecycleMetaFor(entry.data, kind, entry.batch, entry.batchIndex, sources?.[entry.index]);
-    if (correctedSignatures && !isCorrectedDraftRecord(entry.data) && correctedSignatures.has(entry.signature)) {
-      meta.lifecycle = "superseded_original";
-    }
-    lifecycles.set(entry.data, meta);
-  }
-  const reconciled = RECONCILERS[kind](parsedList, lifecycles);
+  const entries = parsedEntries.map((entry) => ({
+    data: entry.data,
+    signature: entry.signature,
+    meta: lifecycleMetaFor(entry.data, kind, entry.batch, entry.batchIndex, sources?.[entry.index]),
+  }));
+  for (const entry of entries) lifecycles.set(entry.data, entry.meta);
+  const paired = kind === "form1098s" || kind === "scheduleK1s" ? new Set<object>() : pairSameAmountCorrections(entries);
+  const pairedResult = RECONCILERS[kind](
+    parsedList.filter((record) => paired.has(record)),
+    lifecycles,
+  );
+  const openResult = RECONCILERS[kind](
+    parsedList.filter((record) => !paired.has(record)),
+    lifecycles,
+  );
+  const reconciled = { kept: [...pairedResult.kept, ...openResult.kept], warnings: [...pairedResult.warnings, ...openResult.warnings] };
   const keptIndices = new Set<number>(unparsedIndices);
   for (const keptObj of reconciled.kept) {
     const idx = parsedToIndex.get(keptObj);
