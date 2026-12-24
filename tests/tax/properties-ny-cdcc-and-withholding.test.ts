@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { exportTxf } from "../../src/export/txf/txf-export.js";
 import { mapNativeW2s } from "../../src/pipeline/native-pdf/native-w2-records.js";
 import { d } from "../../src/tax/core/index.js";
-import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
+import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { filingReadiness } from "../../src/tax/filing-readiness.js";
+import { stateWithholdingCentsForScheduleA } from "../../src/tax/index.js";
 import { runProperty } from "../helpers/property-harness.js";
 
 function w2(
@@ -355,6 +357,65 @@ describe("NY W-2 local withholding deduplication and conflict handling", () => {
         const line = isNyc ? "73" : "74";
         expect(lineCents(res.state.lines, line)).toBe(d(expectedW1 + secondW2));
         expect(res.warnings.some((item) => item.code === "NY_W2_LOCAL_WITHHOLDING_CONFLICT")).toBe(dedicated !== genericVal);
+      },
+    });
+  });
+
+  it("property: Schedule A SALT seeding and TXF W-2 export share the NY local withholding deduplication and conflict rule", () => {
+    const txfLocalCents = (txf: string, code: 463 | 509): number => {
+      const blocks = txf.split("^");
+      let total = 0;
+      for (const block of blocks) {
+        const lines = block
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter(Boolean);
+        if (!lines.includes(`N${code}`)) continue;
+        const amt = lines.find((l) => l.startsWith("$"));
+        if (amt) total += Math.round(Number(amt.slice(1)) * 100);
+      }
+      return total;
+    };
+
+    runProperty({
+      name: "Schedule A and TXF share NY W-2 local withholding rule",
+      runs: 40,
+      baseSeed: 0x4e59_5a7f,
+      generate: (rng) => ({
+        locality: rng.pick(["NYC", "New York City", "Yonkers", "YON"] as const),
+        dedicated: rng.int(100, 3_000),
+        generic: rng.int(100, 3_000),
+        equalize: rng.bool(),
+        otherDedicated: rng.bool() ? rng.int(50, 500) : 0,
+        owner: rng.pick(["primary", "spouse"] as const),
+      }),
+      check: ({ locality, dedicated, generic, equalize, otherDedicated, owner }) => {
+        const isNyc = locality.toUpperCase().startsWith("N");
+        const genericVal = equalize ? dedicated : generic;
+        const w2Row = w2(60_000, {
+          id: "w1",
+          owner,
+          box17StateWithheldCents: d(2_000),
+          box19LocalWithheldCents: d(genericVal),
+          box20LocalityName: locality,
+          ...(isNyc
+            ? { box19NycWithheldCents: d(dedicated), ...(otherDedicated > 0 ? { box19YonkersWithheldCents: d(otherDedicated) } : {}) }
+            : { box19YonkersWithheldCents: d(dedicated), ...(otherDedicated > 0 ? { box19NycWithheldCents: d(otherDedicated) } : {}) }),
+        });
+        const input = TaxReturnInputSchema.parse({
+          taxYear: 2025,
+          filingStatus: "mfj",
+          state: "NY",
+          roundingMode: "wholeDollar",
+          w2s: [w2Row],
+          nyLocalResidency: { nycFullYearResident: true, yonkersFullYearResident: true },
+        });
+        const expectedLocalCents = d(Math.min(dedicated, genericVal) + otherDedicated);
+        expect(stateWithholdingCentsForScheduleA(input, "mfj")).toBe(d(2_000) + expectedLocalCents);
+        const txf = exportTxf(input);
+        expect(txfLocalCents(txf, owner === "spouse" ? 509 : 463)).toBe(-expectedLocalCents);
+        const res = calculateReturn(input);
+        expect(lineCents(res.state.lines, "73") + lineCents(res.state.lines, "74")).toBe(expectedLocalCents);
       },
     });
   });

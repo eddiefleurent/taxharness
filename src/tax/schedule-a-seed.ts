@@ -1,4 +1,5 @@
 import { lotStateWithheldCents } from "./core/capital-lot-withholding.js";
+import { w2LocalWithholdingAmounts } from "./core/index.js";
 import { sumSafeCents } from "./core/money.js";
 import { miscOwner } from "./core/params.js";
 import type { FilingStatus, TaxReturnInputDraft } from "./core/schemas.js";
@@ -17,24 +18,6 @@ export interface ScheduleAStateWithholdingSources {
   capitalLots: readonly NonNullable<TaxReturnInputDraft["capitalLots"]>[number][];
 }
 
-const NYC_LOCALITY = /^(?:nyc|new york(?: city)?)$/;
-const YONKERS_LOCALITY = /^(?:yonkers|yon)$/;
-
-function localWithholdingAmounts(w2: ScheduleAStateWithholdingSources["w2s"][number]): number[] {
-  const nyc = w2.box19NycWithheldCents ?? 0;
-  const yonkers = w2.box19YonkersWithheldCents ?? 0;
-  if (!w2.localWithholdingRows?.length) return [w2.box19LocalWithheldCents ?? 0, nyc, yonkers];
-  const otherRows = w2.localWithholdingRows.filter((row) => {
-    if (row.state.trim().toUpperCase() !== "NY") return true;
-    const locality = row.locality
-      .trim()
-      .toLowerCase()
-      .replace(/[\s_-]+/g, " ");
-    return !(nyc > 0 && NYC_LOCALITY.test(locality)) && !(yonkers > 0 && YONKERS_LOCALITY.test(locality));
-  });
-  return [...otherRows.map((row) => row.withheldCents), nyc, yonkers];
-}
-
 export function stateWithholdingCentsForScheduleA(
   sources: ScheduleAStateWithholdingSources,
   filingStatus: FilingStatus,
@@ -48,7 +31,7 @@ export function stateWithholdingCentsForScheduleA(
       w2.unallocatedLocalWithheldCents ?? 0,
       ...(w2.additionalStates ?? []).map((r) => r.withheldCents),
       w2.box17StateWithheldCents ?? 0,
-      ...localWithholdingAmounts(w2),
+      ...w2LocalWithholdingAmounts(w2),
     );
   }
   for (const row of sources.form1099Rs)
