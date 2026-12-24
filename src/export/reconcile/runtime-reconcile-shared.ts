@@ -167,7 +167,12 @@ export function reconcileTransferSheet(
     }
   }
   if (supportingForms) {
-    reconcileTransferSheetAgainstSchedules(result, byFormLine, supportingForms, issues);
+    const wholeDollar = f.roundingMode === "wholeDollar";
+    const compare = (form: FormFieldValues, field: string, transferCents: number, code: string, label: string) => {
+      const mappedCents = readFieldCents(issues, "transfer_sheet", form.text, field);
+      checkEqual(issues, "transfer_sheet", code, roundCents(BigInt(transferCents), wholeDollar), mappedCents, label);
+    };
+    reconcileTransferSheetAgainstSchedules(result, byFormLine, supportingForms, compare);
   }
 
   const stateEntries = result.stateReturns && result.stateReturns.length > 0 ? result.stateReturns : [result.state];

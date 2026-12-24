@@ -3,15 +3,8 @@ import { form1040LineLabels } from "../../tax/index.js";
 import { acroFormYearPipeline } from "../acroform-year-registry.js";
 import { SCHEDULE_1_FIELDS, type Schedule1FieldMap } from "../federal/f1040s1-fields.js";
 import { SCHEDULE_1_2026_FIELDS } from "../federal/f1040s1-fields-2026.js";
+import type { SupportingIrsFormKey } from "../federal/supporting-forms.js";
 import type { FormFieldValues } from "../field-format.js";
-import {
-  checkEqual,
-  type ExportReconciliationIssue,
-  readFieldCents,
-  roundCents,
-  type SupportingFormValuesMap,
-  selectFieldsForYear,
-} from "./runtime-reconcile-shared.js";
 
 export const GUARDED_SCHEDULE_KEYS = [
   "Form 1040::Sch 1 L8a",
@@ -40,33 +33,34 @@ export const GUARDED_SCHEDULE_KEYS = [
   "Form 5329::Sch 2 L5 / L18",
 ] as const;
 
-function primaryForm(forms: SupportingFormValuesMap, key: "f1040s1" | "f1040s2" | "f1040s3"): FormFieldValues | undefined {
+type SupportingScheduleForms = Partial<Record<SupportingIrsFormKey, FormFieldValues | readonly FormFieldValues[]>>;
+
+type CompareScheduleField = (form: FormFieldValues, field: string, transferCents: number, code: string, label: string) => void;
+
+function isFormFieldValues(entry: FormFieldValues | readonly FormFieldValues[]): entry is FormFieldValues {
+  return "text" in entry;
+}
+
+function primaryForm(forms: SupportingScheduleForms, key: "f1040s1" | "f1040s2" | "f1040s3"): FormFieldValues | undefined {
   const entry = forms[key];
   if (!entry) return undefined;
-  return Array.isArray(entry) ? entry[0] : (entry as FormFieldValues);
+  return isFormFieldValues(entry) ? entry : entry[0];
 }
 
 export function reconcileTransferSheetAgainstSchedules(
   result: TaxCalculationResult,
   byFormLine: ReadonlyMap<string, number>,
-  supportingForms: SupportingFormValuesMap,
-  issues: ExportReconciliationIssue[],
+  supportingForms: SupportingScheduleForms,
+  compare: CompareScheduleField,
 ): void {
   const f = result.federal;
-  const wholeDollar = f.roundingMode === "wholeDollar";
-  const exact = (cents: number) => roundCents(BigInt(cents), wholeDollar);
   const f1040Lines = form1040LineLabels(f.taxYear);
   const yearSupporting = acroFormYearPipeline(f.taxYear).supportingReconcile;
   const get = (key: string) => byFormLine.get(key) ?? 0;
 
-  const compare = (form: FormFieldValues, field: string, transferCents: number, code: string, label: string) => {
-    const mappedCents = readFieldCents(issues, "transfer_sheet", form.text, field);
-    checkEqual(issues, "transfer_sheet", code, exact(transferCents), mappedCents, label);
-  };
-
   const s1 = primaryForm(supportingForms, "f1040s1");
   if (s1) {
-    const s1Fields = selectFieldsForYear<Schedule1FieldMap>(f.taxYear, SCHEDULE_1_FIELDS, { 2026: SCHEDULE_1_2026_FIELDS });
+    const s1Fields: Schedule1FieldMap = f.taxYear === 2026 ? SCHEDULE_1_2026_FIELDS : SCHEDULE_1_FIELDS;
     const s1Checks: ReadonlyArray<[string, number, string]> = [
       [s1Fields.line1TaxableStateTaxRefunds, get("Form 1040::Sch 1 L1"), "Form 1040::Sch 1 L1"],
       [s1Fields.line3BusinessIncome, get("Form 1040::Sch 1 L3"), "Form 1040::Sch 1 L3"],
