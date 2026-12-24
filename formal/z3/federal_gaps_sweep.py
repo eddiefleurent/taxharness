@@ -15,8 +15,8 @@ from z3 import And, If, Implies, Ints, IntVal, Not, Or, Sum, simplify
 
 from anchors import AnchorDrift, check_snippets
 from common import (
-    ROOT, ROUNDING_MODES, CheckError, _line_nonneg, _max0, _min2, _round_nonneg,
-    concrete_values, expect_counterexample, prove, read,
+    ROOT, ROUNDING_MODES, CheckError, _line_nonneg, _line_signed, _max0, _min2, _round_nonneg,
+    concrete_cents, concrete_values, expect_counterexample, prove, read,
 )
 from form_6251 import AMT_PARAMS, _amt_schedule_tax_z3
 
@@ -143,16 +143,9 @@ def _concrete(value):
     return value if isinstance(value, int) else value.as_long()
 
 
-def _line_int(cents, mode):
-    if mode == "cents":
-        return cents
-    magnitude = (abs(cents) + 50) // 100 * 100
-    return -magnitude if cents < 0 else magnitude
-
-
 def _qbi_shared(values, year, status, mode, mutant):
     half, pension, health = [_line_nonneg(v, mode) for v in values[:3]]
-    lined = [_line_int(_concrete(q), mode) for q in values[3:6]]
+    lined = [concrete_cents({"v": _line_signed(IntVal(_concrete(q)), mode)})["v"] for q in values[3:6]]
     kinds = [_concrete(f) for f in values[6:9]]
     owners = [_concrete(f) for f in values[9:11]]
     every, eligible = [k > 0 for k in kinds], [[k == 1 for k in kinds]]

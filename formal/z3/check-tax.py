@@ -62,7 +62,7 @@ import z3  # noqa: E402
 
 from anchors import anchors  # noqa: E402
 from bun_sync import bun_check  # noqa: E402
-from common import CheckError, env_int, expect_counterexample, parse_tables, prove, read, set_timeout_floor_ms  # noqa: E402
+from common import CheckError, env_int, expect_counterexample, parse_tables, prove, read, set_race_threads, set_timeout_floor_ms  # noqa: E402
 from credit_waterfall import prove_credit_waterfall  # noqa: E402
 from dependent_credits import prove_dependent_credits  # noqa: E402
 from eic import prove_eic  # noqa: E402
@@ -145,13 +145,14 @@ _REPLAY_TASKS = {
 }
 
 
-def _run_proof_task(task: tuple[str, object], floor_ms: int = 0) -> tuple[str, object, str, tuple[int, str] | None, float]:
+def _run_proof_task(task: tuple[str, object], floor_ms: int = 0, race_threads: int | None = None) -> tuple[str, object, str, tuple[int, str] | None, float]:
     name, arg = task
     started = time.perf_counter()
     buf = io.StringIO()
     val = None
     err: tuple[int, str] | None = None
     set_timeout_floor_ms(floor_ms)
+    set_race_threads(race_threads)
     try:
         with contextlib.redirect_stdout(buf):
             if name == "schedule_d":
@@ -210,6 +211,7 @@ def _run_proof_task(task: tuple[str, object], floor_ms: int = 0) -> tuple[str, o
         err = (exc.code, str(exc))
     finally:
         set_timeout_floor_ms(0)
+        set_race_threads(None)
     return name, val, buf.getvalue(), err, time.perf_counter() - started
 
 
@@ -238,7 +240,7 @@ def _run_first_attempts(
     task_specs: list[tuple[str, object]], workers: int, allow_retry: bool = False
 ) -> tuple[dict[str, tuple[str, object, str, tuple[int, str] | None, float]], dict[str, dict]]:
     with concurrent.futures.ProcessPoolExecutor(**_executor_kwargs(workers)) as pool:
-        entries = list(pool.map(_run_proof_task, task_specs, itertools.repeat(0)))
+        entries = list(pool.map(_run_proof_task, task_specs, itertools.repeat(0), itertools.repeat(1 if workers > 1 else None)))
     results = {entry[0]: entry for entry in entries}
     decisions = {
         name: decide([{"status": _status(entry), "duration_ms": entry[4] * 1000.0}], allow_retry=allow_retry)

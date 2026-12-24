@@ -2,7 +2,7 @@
 
 from z3 import BoolVal, If, Ints, IntVal, Or
 
-from common import ROUNDING_MODES, prove
+from common import ROUNDING_MODES, expect_counterexample, prove
 from form_8880 import SAVERS_LIMITS, form_8880_model
 from form_8949_adjustments import form_8949_lot_model
 from form_8959 import FORM_8959_THRESHOLDS, form_8959_model
@@ -25,6 +25,13 @@ def prove_lot_carry():
             loss >= 0, ordinary >= 0, ordinary <= loss, wash >= 0, cap > 0,
             Or(accounted != loss - other, deferred > loss, recognized > 0),
         ])
+    broken = schedule_d_model(recognized, other, taxable, cap, cap_on=False)
+    broken_residual = If(broken["combined"] > 0, broken["combined"], 0)
+    broken_accounted = deferred + broken["used"] + broken["st"] + broken["lt"] - broken_residual
+    expect_counterexample("8949 to Schedule D mutant without loss cap breaks conservation or cap", [
+        loss >= 0, ordinary >= 0, ordinary <= loss, wash >= 0, cap > 0,
+        Or(broken_accounted != loss - other, broken["used"] > cap),
+    ])
 
 
 def prove_surtaxes(mode):
