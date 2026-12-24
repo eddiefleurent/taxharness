@@ -2,15 +2,15 @@ import type { Form1098Record } from "../ai/index.js";
 import { sumSafeCents } from "../tax/core/money.js";
 import type { FilingStatus, TaxReturnInputDraft } from "../tax/core/schemas.js";
 import { type ScheduleAStateWithholdingSources, stateWithholdingCentsForScheduleA } from "../tax/index.js";
-import { mergeForm1098ScheduleA } from "./ingest-records.js";
 import { hasNonSaltScheduleA, mergeScheduleA } from "./return-merge-schedule-a.js";
 
-export function excludeForm1098Contributions(
-  scheduleA: TaxReturnInputDraft["scheduleA"],
-  excluded: readonly Form1098Record[] | undefined,
-): TaxReturnInputDraft["scheduleA"] {
-  if (!scheduleA || !excluded || excluded.length === 0) return scheduleA;
-  const totals = excluded.reduce(
+function sumForm1098Amounts(records: readonly Form1098Record[]): {
+  mortgageInterestCents: number;
+  mortgageAverageBalanceCents: number;
+  mortgageInsurancePremiumsCents: number;
+  realEstateTaxesCents: number;
+} {
+  return records.reduce(
     (acc, record) => ({
       mortgageInterestCents: sumSafeCents([acc.mortgageInterestCents, record.box1MortgageInterestCents, record.box6PointsPaidCents]),
       mortgageAverageBalanceCents: sumSafeCents([acc.mortgageAverageBalanceCents, record.box2OutstandingPrincipalCents ?? 0]),
@@ -19,6 +19,35 @@ export function excludeForm1098Contributions(
     }),
     { mortgageInterestCents: 0, mortgageAverageBalanceCents: 0, mortgageInsurancePremiumsCents: 0, realEstateTaxesCents: 0 },
   );
+}
+
+export function mergeForm1098ScheduleA(
+  base: TaxReturnInputDraft["scheduleA"],
+  form1098s: readonly Form1098Record[],
+  stateTaxWithheldCents = 0,
+): TaxReturnInputDraft["scheduleA"] {
+  const t = sumForm1098Amounts(form1098s);
+  if (Object.values(t).every((v) => v === 0) && (stateTaxWithheldCents === 0 || base?.stateAndLocalTaxesCents !== undefined)) return base;
+  const opt = (cur: number | undefined, add: number) => (add > 0 || cur !== undefined ? sumSafeCents([cur ?? 0, add]) : undefined);
+  const mortgageAverageBalanceCents = opt(base?.mortgageAverageBalanceCents, t.mortgageAverageBalanceCents);
+  const mortgageInsurancePremiumsCents = opt(base?.mortgageInsurancePremiumsCents, t.mortgageInsurancePremiumsCents);
+  const realEstateTaxesCents = opt(base?.realEstateTaxesCents, t.realEstateTaxesCents);
+  return {
+    ...base,
+    mortgageInterestCents: sumSafeCents([base?.mortgageInterestCents ?? 0, t.mortgageInterestCents]),
+    stateAndLocalTaxesCents: base?.stateAndLocalTaxesCents ?? stateTaxWithheldCents,
+    ...(mortgageAverageBalanceCents !== undefined ? { mortgageAverageBalanceCents } : {}),
+    ...(mortgageInsurancePremiumsCents !== undefined ? { mortgageInsurancePremiumsCents } : {}),
+    ...(realEstateTaxesCents !== undefined ? { realEstateTaxesCents } : {}),
+  };
+}
+
+export function excludeForm1098Contributions(
+  scheduleA: TaxReturnInputDraft["scheduleA"],
+  excluded: readonly Form1098Record[] | undefined,
+): TaxReturnInputDraft["scheduleA"] {
+  if (!scheduleA || !excluded || excluded.length === 0) return scheduleA;
+  const totals = sumForm1098Amounts(excluded);
   const next = {
     ...scheduleA,
     mortgageInterestCents: Math.max(0, sumSafeCents([scheduleA.mortgageInterestCents ?? 0, -totals.mortgageInterestCents])),

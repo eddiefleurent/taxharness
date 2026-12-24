@@ -1,6 +1,5 @@
 import { type EngineRecords, type Form1098Record, type Form3922Record, sumForm1098Totals } from "../ai/index.js";
-import { sumSafeCents } from "../tax/core/money.js";
-import type { FilingStatus, TaxReturnInputDraft } from "../tax/core/schemas.js";
+import type { FilingStatus } from "../tax/core/schemas.js";
 import { mergeLineageAncestors } from "./copy-supersession.js";
 import {
   capitalLotValueKey,
@@ -371,23 +370,4 @@ export function form1098ImportWarning(
   };
 }
 
-export function mergeForm1098ScheduleA(
-  base: TaxReturnInputDraft["scheduleA"],
-  form1098s: readonly Form1098Record[],
-  stateTaxWithheldCents = 0,
-): TaxReturnInputDraft["scheduleA"] {
-  const t = sumForm1098Totals(form1098s);
-  if (Object.values(t).every((v) => v === 0) && (stateTaxWithheldCents === 0 || base?.stateAndLocalTaxesCents !== undefined)) return base;
-  const opt = (cur: number | undefined, add: number) => (add > 0 || cur !== undefined ? sumSafeCents([cur ?? 0, add]) : undefined);
-  const mortgageAverageBalanceCents = opt(base?.mortgageAverageBalanceCents, t.box2OutstandingPrincipalCents);
-  const mortgageInsurancePremiumsCents = opt(base?.mortgageInsurancePremiumsCents, t.box5MortgageInsurancePremiumsCents);
-  const realEstateTaxesCents = opt(base?.realEstateTaxesCents, t.propertyTaxesCents);
-  return {
-    ...base,
-    mortgageInterestCents: sumSafeCents([base?.mortgageInterestCents ?? 0, t.mortgageInterestCents]),
-    stateAndLocalTaxesCents: base?.stateAndLocalTaxesCents ?? stateTaxWithheldCents,
-    ...(mortgageAverageBalanceCents !== undefined ? { mortgageAverageBalanceCents } : {}),
-    ...(mortgageInsurancePremiumsCents !== undefined ? { mortgageInsurancePremiumsCents } : {}),
-    ...(realEstateTaxesCents !== undefined ? { realEstateTaxesCents } : {}),
-  };
-}
+export { mergeForm1098ScheduleA } from "./schedule-a-merge.js";
