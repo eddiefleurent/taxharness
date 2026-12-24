@@ -65,7 +65,7 @@ export function evaluateCoAmt(
           amount: 0,
           warnings: [
             {
-              code: "CO_AMT_SOURCE_REQUIRED",
+              code: "CO_AMT_SOURCE_REQUIRED" as const,
               message: "Enter Colorado modified AMTI from DR 0104AMT worksheet line 9. Apportioned AMT is pending.",
             },
           ],

@@ -36,10 +36,10 @@ export function disabilityPensionReview(input: TaxReturnInputDraft) {
       row.box7DistributionCode?.trim().startsWith("3") &&
       row.box1GrossDistributionCents > 0,
   )
-    ? {
+    ? ({
         code: "DISABILITY_PENSION_REVIEW",
         message:
           "Check Form 1099-R code 3 with your plan. Taxable employer disability payments before minimum retirement age generally count as wages. TaxHarness treated this as a retirement distribution. Verify income classification and earned income credits with your filer.",
-      }
+      } as const)
     : undefined;
 }

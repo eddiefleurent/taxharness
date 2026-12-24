@@ -174,7 +174,7 @@ export const MA_STATE_MODULE: StateModule<"MA"> = {
       cftcEligible && cftc.unknownDependentEligibility
         ? [
             {
-              code: "MA_CFTC_DEPENDENT_AGE_UNKNOWN",
+              code: "MA_CFTC_DEPENDENT_AGE_UNKNOWN" as const,
               message:
                 "Massachusetts Child and Family Tax Credit applies to dependents under age 13, age 65+, or incapable of self-care. Enter dependent age/disability or dependentCareQualifyingPersons to claim the credit.",
             },
@@ -304,7 +304,7 @@ export const MA_STATE_MODULE: StateModule<"MA"> = {
             ...(entry.residency === "part_year" && resolvedResidentDays === undefined
               ? [
                   {
-                    code: "MA_RESIDENCY_DAYS_REQUIRED",
+                    code: "MA_RESIDENCY_DAYS_REQUIRED" as const,
                     message:
                       "Enter Massachusetts residency days or dates to calculate the Form 1-NR/PY part-year personal exemption, EITC, and Child and Family Tax Credit.",
                   },
@@ -313,7 +313,7 @@ export const MA_STATE_MODULE: StateModule<"MA"> = {
             ...(shortTermGainCents > 0 && ratio.num > 0n && ratio.num < ratio.den
               ? [
                   {
-                    code: "MA_PART_A_GAIN_PRORATED_ESTIMATE",
+                    code: "MA_PART_A_GAIN_PRORATED_ESTIMATE" as const,
                     message:
                       "Massachusetts Part A short-term capital gains were prorated by overall income ratio; verify MA-sourced gains on Form 1-NR/PY.",
                   },

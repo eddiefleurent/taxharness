@@ -1,9 +1,10 @@
-import type { EngineWarning } from "../core/engine-warning.js";
+import type { EngineWarning, EngineWarningCode } from "../core/engine-warning.js";
 import type { StateCode, TaxYear } from "../core/schemas.js";
 
 export type ProvisionalParamStatus = "confirmed" | "provisional" | "carried_over";
 
-export type Provisional2026WarningCode =
+export type Provisional2026WarningCode = Extract<
+  EngineWarningCode,
   | "AR_ADDITIONAL_CREDIT_2026_ESTIMATE"
   | "AR_LOW_INCOME_TABLE_2026_ESTIMATE"
   | "AR_TAX_TABLES_2026_ESTIMATE"
@@ -15,10 +16,11 @@ export type Provisional2026WarningCode =
   | "OR_KIDS_CREDIT_2026_ESTIMATE"
   | "OR_MULTNOMAH_PFA_2026_RATE_REVIEW"
   | "OR_TAX_TABLES_2026_ESTIMATE"
-  | "OR_WFHDC_2026_ESTIMATE";
+  | "OR_WFHDC_2026_ESTIMATE"
+>;
 
 export interface ProvisionalParamEntry {
-  readonly code: string;
+  readonly code: EngineWarningCode;
   readonly state: "AR" | "DC" | "ID" | "MD" | "NY" | "OR";
   readonly taxYear: TaxYear;
   readonly parameter: string;

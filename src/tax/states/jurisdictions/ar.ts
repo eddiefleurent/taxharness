@@ -34,7 +34,7 @@ import {
 const FORM_NAME = "Arkansas AR1000F";
 
 const LOW_INCOME_ALL_SOURCES_WARNING = {
-  code: "AR_LOW_INCOME_TABLE_ALL_SOURCES_REVIEW",
+  code: "AR_LOW_INCOME_TABLE_ALL_SOURCES_REVIEW" as const,
   message:
     "Arkansas Low-Income Tax Table eligibility requires total income from all sources, including nontaxable Social Security benefits if any.",
 };

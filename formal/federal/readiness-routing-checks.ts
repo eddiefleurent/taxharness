@@ -4,6 +4,7 @@ import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { evaluateExportGate } from "../../src/export/export-gate.js";
 import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
+import type { EngineWarning } from "../../src/tax/core/engine-warning.js";
 import {
   STATE_WARNING_READINESS_POLICY,
   WARNING_READINESS_POLICY,
@@ -25,6 +26,10 @@ const NON_WARNING_TAX_FILES = new Set([
   "src/tax/core/warning-readiness-policy.ts",
   "src/tax/core/warning-readiness-policy-state.ts",
   "src/tax/core/warning-readiness-policy-federal.ts",
+  "src/tax/core/warning-readiness-policy-amt.ts",
+  "src/tax/core/warning-readiness-policy-federal-breaks.ts",
+  "src/tax/core/warning-readiness-policy-international.ts",
+  "src/tax/core/warning-readiness-policy-pass-through.ts",
 ]);
 
 function walkTsFiles(dir: string): string[] {
@@ -80,10 +85,24 @@ function isStatePolicyCode(code: string): boolean {
   return Object.hasOwn(STATE_WARNING_READINESS_POLICY, code);
 }
 
-function withFederalWarningOnly(base: TaxCalculationResult, warning: { code: string; message: string }): TaxCalculationResult {
+interface SyntheticWarning {
+  code: string;
+  message: string;
+}
+
+function isEngineWarning(warning: SyntheticWarning): warning is SyntheticWarning & EngineWarning {
+  return typeof warning.code === "string";
+}
+
+function asSyntheticEngineWarning(warning: SyntheticWarning): EngineWarning {
+  if (!isEngineWarning(warning)) throw new Error("Expected synthetic warning with string code");
+  return warning;
+}
+
+function withFederalWarningOnly(base: TaxCalculationResult, warning: SyntheticWarning): TaxCalculationResult {
   return {
     ...base,
-    warnings: [warning],
+    warnings: [asSyntheticEngineWarning(warning)],
     state: { ...base.state, warnings: [] },
     stateReturns: undefined,
   };
@@ -91,20 +110,20 @@ function withFederalWarningOnly(base: TaxCalculationResult, warning: { code: str
 
 function withPrimaryStateWarningOnly(
   base: TaxCalculationResult,
-  warning: { code: string; message: string },
+  warning: SyntheticWarning,
   taxableIncomeCents: number,
 ): TaxCalculationResult {
   return {
     ...base,
     warnings: [],
-    state: { ...base.state, taxableIncomeCents, warnings: [warning] },
+    state: { ...base.state, taxableIncomeCents, warnings: [asSyntheticEngineWarning(warning)] },
     stateReturns: undefined,
   };
 }
 
 function withSecondaryStateWarningOnly(
   base: TaxCalculationResult,
-  warning: { code: string; message: string },
+  warning: SyntheticWarning,
   primaryTaxableIncomeCents: number,
   secondaryTaxableIncomeCents: number,
 ): TaxCalculationResult {
@@ -117,7 +136,7 @@ function withSecondaryStateWarningOnly(
     otherStateTaxCreditCents: 0,
     otherStateTaxCredits: [],
     taxableIncomeCents: secondaryTaxableIncomeCents,
-    warnings: [warning],
+    warnings: [asSyntheticEngineWarning(warning)],
   };
   return {
     ...base,
@@ -250,7 +269,34 @@ export function verifyWarningPolicyExhaustiveness(): number {
     checks++;
   }
 
+  checks += verifyUnknownWarningCodeFailClosed(cleanDraft, cleanResult);
   checks += verifyNegativeRoutingChecks(cleanDraft, cleanResult);
+  return checks;
+}
+
+function verifyUnknownWarningCodeFailClosed(cleanDraft: TaxReturnInputDraft, cleanResult: TaxCalculationResult): number {
+  let checks = 0;
+  const unknownCode = "UNCLASSIFIED_RUNTIME_WARNING_TEST";
+  assert.equal(warningReadinessPolicy(unknownCode), undefined, "Test unknown warning code must be absent from WARNING_READINESS_POLICY");
+  const withUnknown = withFederalWarningOnly(cleanResult, { code: unknownCode, message: `Synthetic ${unknownCode}` });
+  const readiness = filingReadiness(cleanDraft, withUnknown);
+  assert.equal(readiness.status, "draft", "Unclassified runtime warning must force draft");
+  assert.ok(readiness.reasons.some((r) => r.code === unknownCode), "Unclassified runtime warning missing from reasons");
+  assert.equal(evaluateExportGate(cleanDraft, withUnknown).ok, false, "Unclassified runtime warning must block export");
+  assert.notEqual(
+    readiness.reasons.find((r) => r.code === unknownCode)?.confirmable,
+    true,
+    "Unclassified runtime warning must not be confirmable",
+  );
+  const withReviewed: TaxReturnInputDraft = { ...cleanDraft, reviewedWarnings: [unknownCode] };
+  const reviewedReadiness = filingReadiness(withReviewed, withUnknown);
+  assert.equal(reviewedReadiness.status, "draft", "Unclassified runtime warning with reviewedWarnings must force draft");
+  assert.ok(
+    reviewedReadiness.reasons.some((r) => r.code === unknownCode),
+    "Unclassified runtime warning with reviewedWarnings missing from reasons",
+  );
+  assert.equal(evaluateExportGate(withReviewed, withUnknown).ok, false, "Unclassified runtime warning with reviewedWarnings must block export");
+  checks++;
   return checks;
 }
 

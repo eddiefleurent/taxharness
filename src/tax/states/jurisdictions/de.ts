@@ -177,7 +177,7 @@ function calculateDe(input: TaxReturnInput, federal: StateFederalContext, math: 
       ...(pensionExclusion.unattributedWarning
         ? [
             {
-              code: "DE_PENSION_EXCLUSION_UNATTRIBUTED_OWNER",
+              code: "DE_PENSION_EXCLUSION_UNATTRIBUTED_OWNER" as const,
               message:
                 "Delaware age-60+ pension and investment exclusion is capped at $12,500 per qualifying spouse; unattributed retirement/investment income was conservatively capped at $12,500.",
             },

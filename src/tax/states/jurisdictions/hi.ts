@@ -69,7 +69,7 @@ export const HI_PARAMS: Record<TaxYear, HiYearParams> = mapTaxYears((year) => {
 export const HI_FORM_NAME = "Form N-11";
 
 const HI_FOOD_EXCISE_PRESENCE_WARNING = {
-  code: "HI_FOOD_EXCISE_PRESENCE_REQUIRED",
+  code: "HI_FOOD_EXCISE_PRESENCE_REQUIRED" as const,
   message:
     "Hawaii refundable food/excise tax credit (Form N-311) requires physical presence in Hawaii for more than 9 months; enter residentDays, residentMonths, or move dates for the Hawaii part-year entry to claim it. $0 food/excise credit applied.",
 };
@@ -84,19 +84,19 @@ const HI_ITEMIZED_PHASEOUT_THRESHOLD_CENTS: Record<FilingStatus, number> = {
 const HI_SALT_AGI_GATE_CENTS: Record<FilingStatus, number> = { single: d(100_000), mfs: d(100_000), hoh: d(150_000), mfj: d(200_000) };
 
 const HI_PENSION_CONTRIBUTORY_WARNING = {
-  code: "HI_PENSION_CONTRIBUTORY_REVIEW",
+  code: "HI_PENSION_CONTRIBUTORY_REVIEW" as const,
   message:
     "Hawaii subtracts distributions from employer-funded pension plans only when the employee did not contribute to the plan; contributory plans, deferred compensation plans (such as 401(k) plans), and hybrid plans are partially or fully taxable and require Schedule J. The subtraction applied here assumes an employer-funded qualifying pension; verify plan contributions before filing.",
 };
 
 const HI_PART_YEAR_CDCC_RESIDENCY_EXPENSES = {
-  code: "HI_PART_YEAR_CDCC_RESIDENCY_EXPENSES",
+  code: "HI_PART_YEAR_CDCC_RESIDENCY_EXPENSES" as const,
   message:
     "Hawaii Form N-15 Schedule X Part II allows part-year residents only child and dependent care expenses incurred and paid during the Hawaii residency period, with earned income limited to the residency period; this estimate uses full-year expenses and earned income. Enter only residency-period amounts before filing.",
 };
 
 const HI_PART_YEAR_LTCG_SOURCE_REVIEW = {
-  code: "HI_PART_YEAR_LTCG_SOURCE_REVIEW",
+  code: "HI_PART_YEAR_LTCG_SOURCE_REVIEW" as const,
   message:
     "Hawaii-source capital gains must be identified separately on Form N-15; the 7.25% capital gains rate was not applied to federal long-term gains, so Hawaii taxable income was taxed at ordinary rates.",
 };
@@ -208,7 +208,7 @@ function calculateHi(input: TaxReturnInput, federal: StateFederalContext, math: 
     ...(input.dependentCareExpensesCents > 0 && input.dependentCareQualifyingPersons === undefined && !hasDepAges && qualifyingPersons === 0
       ? [
           {
-            code: "HI_CDCC_QUALIFYING_PERSONS_REQUIRED",
+            code: "HI_CDCC_QUALIFYING_PERSONS_REQUIRED" as const,
             message:
               "Hawaii child and dependent care credit requires qualifying persons under age 13 or incapable of self-care; enter dependentCareQualifyingPersons to claim the credit.",
           },

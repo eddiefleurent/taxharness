@@ -374,7 +374,7 @@ describe("Statutory state bug fixes pinned by generalized property tests", () =>
         const rawExpected = taxYear <= 2024 ? Math.min(ltcg, Math.max(d(1_000), Math.round((ltcg * 40) / 100))) : Math.min(ltcg, d(2_500));
         const expected = filingStatus === "mfs" ? Math.round(rawExpected / 2) : rawExpected;
         expect(lineCents(result, "CG")).toBe(expected);
-        expect(result.warnings.some((w) => w.code === "NM_CAPITAL_GAINS_DEDUCTION_NOT_MODELED")).toBe(false);
+        expect(result.warnings.some((w) => String(w.code) === "NM_CAPITAL_GAINS_DEDUCTION_NOT_MODELED")).toBe(false);
       },
     });
   });

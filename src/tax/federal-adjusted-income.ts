@@ -1,6 +1,6 @@
 import { evaluateForm461ForAdjustedIncome, evaluateForm982ForAdjustedIncome } from "./business-investor-breaks.js";
 import { calculateHsaDeduction, form1099SaWarnings } from "./core/form-8889.js";
-import { calculateSocialSecurityBenefits } from "./core/index.js";
+import { calculateSocialSecurityBenefits, type EngineWarningCode } from "./core/index.js";
 import { calculateEducatorExpenses, calculateStudentLoanInterest } from "./core/individual-adjustments.js";
 import type { LineMath } from "./core/line-math.js";
 import { formatUsd, sumSafeCents } from "./core/money.js";
@@ -332,7 +332,7 @@ export function calculateFederalAdjustedIncome(
     ...f5329Excess.warnings,
     ...form8606SameYearBasisWarnings(input, params, iraDeduction),
   );
-  const warn = (code: string, message: string) => warnings.push({ code, message });
+  const warn = (code: EngineWarningCode, message: string) => warnings.push({ code, message });
   const { grossCents: socialSecurityGrossCents, taxableCents: socialSecurityTaxableCents } = socialSecurity;
   if (manualSliCents > 0 && form1098EInterestCents > 0)
     warn(

@@ -347,7 +347,7 @@ export const CA_STATE_MODULE: StateModule<"CA"> = {
             entry.residency === "part_year" && earlyWithdrawalTaxCents > 0
               ? [
                   {
-                    code: "CA_540NR_EARLY_DISTRIBUTION_SOURCING",
+                    code: "CA_540NR_EARLY_DISTRIBUTION_SOURCING" as const,
                     message:
                       "Form 540NR early-distribution tax is prorated; confirm the distribution was California-source during your part-year residency before filing.",
                   },

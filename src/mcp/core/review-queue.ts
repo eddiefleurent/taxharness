@@ -1,3 +1,4 @@
+import type { EngineWarningCode } from "../../tax/core/engine-warning.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import { warningReadinessPolicy } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
@@ -7,7 +8,7 @@ import { type SanitizedDiagnostic, sanitizeDiagnostics } from "./sanitize.js";
 const MAX_RELATED_MESSAGES = 25;
 const MAX_PAGES_IN_MESSAGE = 5;
 
-export const EXTRACTION_REVIEW_CODE = "EXTRACTION_NEEDS_REVIEW";
+export const EXTRACTION_REVIEW_CODE = "EXTRACTION_NEEDS_REVIEW" satisfies EngineWarningCode;
 
 export interface ExtractionReview {
   code: string;

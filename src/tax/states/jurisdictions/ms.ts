@@ -36,7 +36,7 @@ const STANDARD_DEDUCTION_CENTS: Record<FilingStatus, number> = { single: d(2_300
 const PERSONAL_EXEMPTION_CENTS: Record<FilingStatus, number> = { single: d(6_000), mfj: d(12_000), hoh: d(8_000), mfs: d(6_000) };
 
 const MS_PART_YEAR_ITEMIZED_WARNING = {
-  code: "MS_PART_YEAR_ITEMIZED_ESTIMATE",
+  code: "MS_PART_YEAR_ITEMIZED_ESTIMATE" as const,
   message:
     "Mississippi Form 80-205 allows only qualifying itemized expenses paid during Mississippi residency; this estimate uses the full-year Schedule A. Enter only Mississippi-period expenses before filing.",
 };
@@ -181,7 +181,7 @@ export const MS_STATE_MODULE: StateModule<"MS"> = {
         ...(filerCount(input) === 2 && federal.agiCents !== sumSafeCents(earned)
           ? [
               {
-                code: "MS_SPOUSE_INCOME_ALLOCATION_REVIEW",
+                code: "MS_SPOUSE_INCOME_ALLOCATION_REVIEW" as const,
                 message:
                   "Review the combined-return spouse income and deduction allocations; this estimate uses attributable earned income (wages, self-employment, and nonemployee compensation).",
               },
@@ -190,7 +190,7 @@ export const MS_STATE_MODULE: StateModule<"MS"> = {
         ...(under60NonEarlyRetirementCents > 0
           ? [
               {
-                code: "MS_UNDER60_RETIREMENT_REVIEW",
+                code: "MS_UNDER60_RETIREMENT_REVIEW" as const,
                 message:
                   "Mississippi exempts retirement income once the recipient has met the retirement plan requirements, even under age 60; this estimate taxes non-early retirement income for under-60 filers. Verify plan retirement-age and service requirements before filing.",
               },

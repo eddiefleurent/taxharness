@@ -209,7 +209,7 @@ export function ncStateResult(input: TaxReturnInput, nc: NcD400Result, ssDeducti
     ...(input.filingStatus === "mfs" && mfsMortgageAndPropertyCents > NC_MORTGAGE_PROPERTY_CAP_CENTS.mfs
       ? [
           {
-            code: "NC_MFS_MORTGAGE_PROPERTY_CAP_REVIEW",
+            code: "NC_MFS_MORTGAGE_PROPERTY_CAP_REVIEW" as const,
             message:
               "North Carolina limits the combined mortgage interest and real estate property tax deduction to $20,000 for spouses filing separately (modeled as $10,000 per spouse); verify the combined allocation with your spouse on Form D-400 Schedule A.",
           },

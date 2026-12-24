@@ -1,3 +1,4 @@
+import type { EngineWarning } from "../../core/engine-warning.js";
 import { d, includedSsa1099s, isPrimaryAtLeastAge, isSpouseAtLeastAge, miscOwner } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
 import { sumSafeCents } from "../../core/money.js";
@@ -54,12 +55,12 @@ const BRACKETS: Record<TaxYear, readonly TaxScheduleBand[]> = {
 };
 
 const LOCAL_EARNINGS_WARNING = {
-  code: "MO_LOCAL_EARNINGS_TAX",
+  code: "MO_LOCAL_EARNINGS_TAX" as const,
   message: "Kansas City and St. Louis levy a local earnings tax. Review the local return.",
 };
 
 const COMBINED_SPOUSE_ESTIMATE_WARNING = {
-  code: "MO_COMBINED_SPOUSE_ESTIMATE",
+  code: "MO_COMBINED_SPOUSE_ESTIMATE" as const,
   message:
     "Missouri combined-separate spouse split estimates shares using attributable earned and retirement income; review per-spouse unearned income allocation.",
 };
@@ -116,7 +117,7 @@ const MO_SS_AGI_THRESHOLD_CENTS: Record<FilingStatus, number> = { single: d(85_0
 
 interface MoSocialSecurityExemptionResult {
   ssExemptionCents: number;
-  warning?: { code: string; message: string };
+  warning?: EngineWarning;
 }
 
 function moSocialSecurityExemption(
@@ -163,7 +164,7 @@ function moSocialSecurityExemption(
   const hasOmittedRecipientMixedAge =
     isJoint && primaryQualified !== spouseQualified && ssa1099s.some((s) => s.box5NetBenefitsCents > 0 && s.recipient === undefined);
 
-  let warning: { code: string; message: string } | undefined;
+  let warning: EngineWarning | undefined;
   if (ineligibleGrossCents > 0 || hasOmittedRecipientMixedAge) {
     const attributionNote = hasOmittedRecipientMixedAge ? " Confirm SSA-1099 recipient attribution between spouses." : "";
     warning = {
@@ -176,7 +177,7 @@ function moSocialSecurityExemption(
 }
 
 const MO_PRIVATE_PENSION_SOURCE_WARNING = {
-  code: "MO_PENSION_SOURCE_CHECK",
+  code: "MO_PENSION_SOURCE_CHECK" as const,
   message:
     "Missouri private pension exemption was claimed on taxable pension/IRA income; public pensions are exempt under Form MO-A Part 3 Section A up to the maximum Social Security benefit instead. Verify the pension source before filing.",
 };
@@ -316,7 +317,7 @@ const MO_RESIDENT_MODULE: StateModule<"MO"> = {
       : 0;
     const taxCents = sumSafeCents([taxBeforeCreditsCents, -wftcCents]);
     const hasWages = input.w2s.some((w2) => w2.box1WagesCents > 0);
-    const warnings = [
+    const warnings: EngineWarning[] = [
       ...(hasWages ? [LOCAL_EARNINGS_WARNING] : []),
       ...(splitApproximated ? [COMBINED_SPOUSE_ESTIMATE_WARNING] : []),
       ...(ssWarning ? [ssWarning] : []),
