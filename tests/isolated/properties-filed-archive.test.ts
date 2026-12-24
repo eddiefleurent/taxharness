@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import * as fc from "fast-check";
 import { Window } from "happy-dom";
 import { act, createElement } from "react";
@@ -10,6 +11,7 @@ import { createArchive, deleteArchive, listArchives, loadArchive, readArchive, s
 import { DEVICE_OWNER, draftKeyForOwner } from "../../src/ui/draft/draft-keys.js";
 import { FilingTracker } from "../../src/ui/review/FilingTracker.js";
 import { recordPacket } from "../../src/ui/shared/packet-digests.js";
+import { canonicalJson } from "../../src/workspace/return-snapshot.js";
 
 function single(n: number) {
   return AuditInputSchema.parse({
@@ -61,6 +63,23 @@ it("hashes actual packet bytes and rejects changed data and wrong years", async 
     JSON.stringify(data).replace('"1":100000', '"1":200000'),
   ])
     await expect(readArchive(raw, 2025)).rejects.toThrow();
+});
+it("loads legacy archives whose frozen values omit irc1341CreditCents", async () => {
+  await fc.assert(
+    fc.asyncProperty(fc.integer({ min: 1, max: 5000000 }), async (n) => {
+      const input = single(n);
+      const current = await createArchive(input, calculateReturn(input));
+      const { irc1341CreditCents: _added, ...legacyValues } = current.body.values;
+      const legacyBody = { ...current.body, values: legacyValues };
+      const raw = JSON.stringify({ body: legacyBody, checksum: createHash("sha256").update(canonicalJson(legacyBody)).digest("hex") });
+      const loaded = await readArchive(raw, 2025);
+      const { irc1341CreditCents, ...rest } = loaded.body.values;
+      expect(irc1341CreditCents).toBe(0);
+      expect(rest).toEqual(legacyValues);
+      expect(loaded.body.id).toBe(current.body.id);
+    }),
+    { numRuns: 10 },
+  );
 });
 it("uses frozen values even if today's engine computes a different baseline and honors adjustments", async () => {
   const original = single(90000);

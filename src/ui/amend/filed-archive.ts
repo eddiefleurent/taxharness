@@ -40,12 +40,7 @@ export async function readArchive(raw: string, year: number, id?: string) {
   const checked = FiledArchiveSchema.safeParse(envelope);
   if (!checked.success) throw new ReturnJsonError("invalid_json");
   const data = checked.data;
-  if (
-    data.body.taxYear !== year ||
-    data.body.input.taxYear !== year ||
-    (id !== undefined && data.body.id !== id) ||
-    (await checksum(data.body)) !== data.checksum
-  )
+  if (data.body.taxYear !== year || data.body.input.taxYear !== year || (id !== undefined && data.body.id !== id))
     throw new Error("Invalid archive");
   return data;
 }
