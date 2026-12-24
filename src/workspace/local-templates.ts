@@ -99,6 +99,24 @@ export function localTemplatePath(rootDir: string, taxYear: number, key: string,
   return resolveLocalTemplate(rootDir, taxYear, key, state).path;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function isUnpinnedNextYearTemplate(rootDir: string, taxYear: number, entryName: string): boolean {
+  const manifestPath = join(rootDir, "config", `forms-${normalizeFormsYear(taxYear)}.manifest.json`);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(manifestPath, "utf8"));
+  } catch {
+    return false;
+  }
+  if (!isRecord(parsed) || !isRecord(parsed.downloads)) return false;
+  return Object.values(parsed.downloads).some(
+    (entry) => isRecord(entry) && entry.file === entryName && entry.fetchMode === "next_year" && entry.sha256 === "",
+  );
+}
+
 export async function readLocalPdfTemplate(
   path: string,
   options?: { rootDir?: string; taxYear?: number; entryName?: string },
@@ -125,7 +143,10 @@ export async function readLocalPdfTemplate(
       const manifest = readSha256Manifest(candidate);
       if (!manifest) continue;
       const expected = manifest.get(options.entryName);
-      if (!expected) throw new Error(`Missing SHA-256 entry for PDF template ${options.entryName}.`);
+      if (!expected) {
+        if (isUnpinnedNextYearTemplate(options.rootDir, options.taxYear, options.entryName)) return undefined;
+        throw new Error(`Missing SHA-256 entry for PDF template ${options.entryName}.`);
+      }
       const actual = createHash("sha256").update(bytes).digest("hex");
       if (actual !== expected) {
         throw new Error(`SHA-256 mismatch for PDF template ${options.entryName}.`);

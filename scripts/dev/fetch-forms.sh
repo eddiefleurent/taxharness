@@ -163,7 +163,7 @@ fetch_next_year_irs_form() {
   local required="${2:-required}"
   local expected_year="$((TAX_YEAR + 1))"
   local dest="${OUT_DIR}/${name}"
-  if cached_form_matches "${name}" "${dest}" && is_valid_pdf "${dest}" && pdf_has_year "${dest}" "${expected_year}"; then
+  if [ "${required}" != "optional" ] && is_valid_pdf "${dest}" && pdf_has_year "${dest}" "${expected_year}" && cached_form_matches "${name}" "${dest}"; then
     echo "Skipping ${name} (cached valid ${expected_year} PDF at ${dest})"
     return 0
   fi

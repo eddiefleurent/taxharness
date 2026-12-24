@@ -96,6 +96,23 @@ export interface VerifySchemaParityOptions {
   readonly dedicatedKeys?: readonly string[];
 }
 
+function yearMatch(text: string | undefined, expectedYear: number): boolean | null {
+  if (!text) return null;
+  const years = text.match(/[12][0-9]{3}/g);
+  if (!years) return null;
+  return years.includes(String(expectedYear));
+}
+
+export async function pdfHasRevisionYear(pdfBytes: Uint8Array, expectedYear: number): Promise<boolean> {
+  const doc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
+  const titleMatch = yearMatch(doc.getTitle(), expectedYear);
+  if (titleMatch !== null) return titleMatch;
+  for (const value of [doc.getSubject(), doc.getKeywords()]) {
+    if (value?.includes(String(expectedYear))) return true;
+  }
+  return new TextDecoder("latin1").decode(pdfBytes).includes(String(expectedYear));
+}
+
 export async function extractAcroFormSchema(pdfBytes: Uint8Array): Promise<Map<string, string>> {
   const doc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
   doc.catalog.getAcroForm()?.dict.delete(PDFName.of("XFA"));
@@ -175,9 +192,12 @@ export async function verify2026FederalSchemaParity(options: VerifySchemaParityO
     const unpinnedNextYear = entry.fetchMode === "next_year" && entry.sha256.length === 0;
     const has2025 = existsSync(path2025);
     const has2026 = existsSync(path2026);
-    if (!has2026 && unpinnedNextYear) {
-      awaitingRelease.push(key);
-      continue;
+    if (unpinnedNextYear) {
+      const matchesRevision = has2026 && (await pdfHasRevisionYear(new Uint8Array(readFileSync(path2026)), manifest2026.taxYear + 1));
+      if (!matchesRevision) {
+        awaitingRelease.push(key);
+        continue;
+      }
     }
     if (!has2025 || !has2026) {
       if (requireTemplates) {

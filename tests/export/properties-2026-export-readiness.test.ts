@@ -107,7 +107,6 @@ const ANCHOR_VERIFIED_2026_FORM_KEYS = [
   "f8962",
   "f982",
   "f1040v",
-  "f1040es",
   "f1040x",
   "nj_1040",
   "nj_1040nr",

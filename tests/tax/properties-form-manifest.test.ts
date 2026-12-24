@@ -254,7 +254,9 @@ describe("single declarative PDF form manifest invariants", () => {
     for (const year of listManifestYears()) {
       const yearManifest = loadFormManifest(year);
       for (const [key, entry] of Object.entries(yearManifest.downloads)) {
-        expect(bundleText.includes(entry.sha256), `${year} ${key} sha256 leaked into dist/assets`).toBe(false);
+        if (entry.sha256.length > 0) {
+          expect(bundleText.includes(entry.sha256), `${year} ${key} sha256 leaked into dist/assets`).toBe(false);
+        }
         if (entry.url) {
           expect(bundleText.includes(entry.url), `${year} ${key} url leaked into dist/assets`).toBe(false);
         }

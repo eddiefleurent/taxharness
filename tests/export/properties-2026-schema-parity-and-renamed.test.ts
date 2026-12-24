@@ -97,7 +97,7 @@ async function fillReadbackAndReconcile(
 }
 
 describe("2026 readiness promotion, f1040es fetchMode parity, and schema-parity gate", () => {
-  it("reports all 53 staged 2026 federal templates as mapped with draftReadbackCovered=true", () => {
+  it("reports 52 released staged 2026 federal templates as mapped while f1040es awaits release", () => {
     const stagedFederalKeys = [
       ...Object.keys(manifest2026.federal.core),
       ...Object.keys(manifest2026.federal.supporting),
@@ -110,8 +110,9 @@ describe("2026 readiness promotion, f1040es fetchMode parity, and schema-parity 
     for (const key of stagedFederalKeys) {
       const entry = byKey.get(key);
       expect(entry?.formKey, `missing matrix entry for ${key}`).toBe(key);
-      expect(entry?.mappingStatus, `${key} mappingStatus`).toBe("mapped");
-      expect(entry?.draftReadbackCovered, `${key} draftReadbackCovered`).toBe(true);
+      const awaitingVoucher = key === "f1040es";
+      expect(entry?.mappingStatus, `${key} mappingStatus`).toBe(awaitingVoucher ? "pending" : "mapped");
+      expect(entry?.draftReadbackCovered, `${key} draftReadbackCovered`).toBe(!awaitingVoucher);
     }
 
     const summary = summarize2026Readiness();
@@ -119,8 +120,9 @@ describe("2026 readiness promotion, f1040es fetchMode parity, and schema-parity 
       Object.keys(manifest2026.stateTemplates.official).length +
       Object.keys(manifest2026.stateTemplates.creditSchedules).length +
       Object.keys(manifest2026.stateTemplates.amendment).length;
-    expect(summary.formsByMappingStatus.mapped).toBe(stagedFederalKeys.length + stagedStateCount);
-    expect(summary.draftReadbackCoveredCount).toBe(stagedFederalKeys.length + stagedStateCount);
+    const mappedCount = stagedFederalKeys.length - 1 + stagedStateCount;
+    expect(summary.formsByMappingStatus.mapped).toBe(mappedCount);
+    expect(summary.draftReadbackCoveredCount).toBe(mappedCount);
   });
 
   it("configures f1040es in 2026 manifest with fetchMode next_year and without duplicating the 2025 voucher hash", () => {

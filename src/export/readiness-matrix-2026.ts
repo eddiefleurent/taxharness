@@ -117,7 +117,6 @@ const MAPPED_2026_FORM_KEYS = new Set<string>([
   "f8962",
   "f982",
   "f1040v",
-  "f1040es",
   "f1040x",
   "nj_1040",
   "nj_1040nr",

@@ -7,7 +7,7 @@ import {
 } from "../../export/index.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import { loadLocalTemplate, readLocalPdfTemplate } from "../../workspace/local-templates.js";
+import { isUnpinnedNextYearTemplate, loadLocalTemplate, readLocalPdfTemplate } from "../../workspace/local-templates.js";
 import type { FilerIdentity } from "../filer/input.js";
 import { writePdfExclusive } from "../io/local-fs.js";
 import type { StatePacketFile } from "./states.js";
@@ -31,6 +31,17 @@ const VOUCHER_FILES: ReadonlyArray<{ key: PaymentVoucherFormKey; kind: string; f
   { key: "f4868", kind: "form_4868_extension", filename: "05-form-4868-extension.pdf", template: "f4868.pdf" },
   { key: "f1040es", kind: "form_1040es_quarterly", filename: "06-form-1040es-quarterly.pdf", template: "f1040es.pdf" },
 ];
+
+const VOUCHER_WARNING_PREFIXES: ReadonlyArray<readonly [string, string]> = [
+  ["Form 1040-V", "f1040v.pdf"],
+  ["Form 4868", "f4868.pdf"],
+  ["Form 1040-ES", "f1040es.pdf"],
+];
+
+function isAwaitingOptionalVoucher(warning: string, rootDir: string, taxYear: number): boolean {
+  const match = VOUCHER_WARNING_PREFIXES.find(([prefix]) => warning.startsWith(`${prefix} template not provided; skipped.`));
+  return match ? isUnpinnedNextYearTemplate(rootDir, taxYear, match[1]) : false;
+}
 
 export function parseVoucherOptions(rawArgs: Record<string, unknown>): VoucherOptionsParse {
   for (const name of ["includeVouchers", "includeExtension4868"] as const) {
@@ -99,7 +110,10 @@ export async function writeVoucherPackets(args: {
     ...(options.amountPayingCents !== undefined ? { amountPayingCents: options.amountPayingCents } : {}),
   });
   if (templatesRoot !== null) {
-    const missing = packet.warnings.find((warning) => /template not provided; skipped\.$/.test(warning));
+    const manifestRoot = args.repoRoot ?? templatesRoot;
+    const missing = packet.warnings.find(
+      (warning) => /template not provided; skipped\.$/.test(warning) && !isAwaitingOptionalVoucher(warning, manifestRoot, input.taxYear),
+    );
     if (missing) throw new Error("Export blocked: required IRS PDF template is missing locally. Run make fetch-forms.");
   }
   for (const voucher of VOUCHER_FILES) {
