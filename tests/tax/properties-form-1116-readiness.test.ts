@@ -80,6 +80,63 @@ describe("Form 1116 unmodeled credit-reduction readiness gates", () => {
     });
   });
 
+  it("property: a category loss with no other positive foreign category does not raise FTC_FORM_1116_CATEGORY_LOSS", () => {
+    runProperty({
+      name: "form1116 sole category loss does not block export",
+      runs: 25,
+      baseSeed: 0x1116_0110,
+      generate: (rng) => ({
+        passiveIncome: rng.int(10_000, 35_000),
+        loss: rng.int(5_000, 20_000),
+        foreignTax: rng.int(1_000, 4_000),
+        generalIncome: rng.int(60_000, 140_000),
+      }),
+      check: ({ passiveIncome, loss, foreignTax, generalIncome }) => {
+        const soleLoss = baseFtcReturn({
+          form1099Divs: [
+            {
+              id: "div-loss",
+              payer: "Global Fund",
+              box1aOrdinaryDividendsCents: dollars(passiveIncome),
+              box1bQualifiedDividendsCents: 0,
+              box7ForeignTaxPaidCents: dollars(foreignTax),
+            },
+          ],
+          foreignPassiveIncomeCents: dollars(passiveIncome),
+          foreignPassiveExpensesCents: dollars(passiveIncome + loss),
+        });
+        const soleResult = calculateReturn(soleLoss);
+        expect(soleResult.invariants).toEqual([]);
+        expect(soleResult.federal.foreignTaxCreditCents).toBe(0);
+        expect(soleResult.warnings.some((w) => w.code === "FTC_FORM_1116_CATEGORY_LOSS")).toBe(false);
+        expect(filingReadiness(soleLoss, soleResult).status).toBe("ready");
+        expect(evaluateExportGate(soleLoss, soleResult).ok).toBe(true);
+
+        const withPositive = baseFtcReturn({
+          form1099Divs: [
+            {
+              id: "div-loss",
+              payer: "Global Fund",
+              box1aOrdinaryDividendsCents: dollars(passiveIncome),
+              box1bQualifiedDividendsCents: 0,
+              box7ForeignTaxPaidCents: dollars(foreignTax),
+            },
+          ],
+          foreignPassiveIncomeCents: dollars(passiveIncome),
+          foreignPassiveExpensesCents: dollars(passiveIncome + loss),
+          foreignGeneralIncomeCents: dollars(generalIncome),
+          foreignGeneralTaxPaidCents: dollars(foreignTax),
+          foreignGeneralExpensesCents: 0,
+        });
+        const positiveResult = calculateReturn(withPositive);
+        expect(positiveResult.invariants).toEqual([]);
+        expect(positiveResult.warnings.some((w) => w.code === "FTC_FORM_1116_CATEGORY_LOSS")).toBe(true);
+        expect(filingReadiness(withPositive, positiveResult).status).toBe("draft");
+        expect(evaluateExportGate(withPositive, positiveResult).ok).toBe(false);
+      },
+    });
+  });
+
   it("property: FTC_FORM_1116_LINE_2_REVIEW blocks export until line 2 expenses (including 0) or reviewedWarnings are provided", () => {
     runProperty({
       name: "form1116 line 2 review confirmable gate",

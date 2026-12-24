@@ -122,14 +122,17 @@ export function form1116PartOneWarnings(
         "This return has business expenses, but none are entered against the general or foreign branch income. If part of that income comes from a business, enter its income before expenses and enter the expenses for Form 1116 line 2. Otherwise the credit may be too high. If none of the expenses relate to it, enter 0.",
       target,
     });
-  const lossNames = baskets
-    .filter(
-      ({ basket }) =>
-        basket &&
-        Math.max(basket.foreignPassiveIncomeCents, basket.relatedExpensesCents) > 0 &&
-        sumSafeCents([basket.adjustedForeignPassiveIncomeCents, -basket.relatedExpensesCents, -basket.allocatedDeductionCents]) < 0,
-    )
-    .map(({ name }) => name);
+  const categoryNetCents = (basket: Form1116PassiveResult) =>
+    sumSafeCents([basket.adjustedForeignPassiveIncomeCents, -basket.relatedExpensesCents, -basket.allocatedDeductionCents]);
+  const hasPositiveCategory = baskets.some(({ basket }) => basket !== undefined && categoryNetCents(basket) > 0);
+  const lossNames = hasPositiveCategory
+    ? baskets
+        .filter(
+          ({ basket }) =>
+            basket && Math.max(basket.foreignPassiveIncomeCents, basket.relatedExpensesCents) > 0 && categoryNetCents(basket) < 0,
+        )
+        .map(({ name }) => name)
+    : [];
   if (lossNames.length > 0)
     warnings.push({
       code: "FTC_FORM_1116_CATEGORY_LOSS",
