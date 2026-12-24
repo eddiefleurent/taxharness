@@ -269,7 +269,7 @@ export async function validateXrefStreamOffsets(options: ValidateXrefOptions): P
         }
       }
       if (!next) continue;
-      if (isOffsetInRanges(sectionOffset, excluded)) onTooComplex();
+      if (isOffsetInRanges(sectionOffset, excluded) || isOffsetInRanges(pos, excluded)) onTooComplex();
       visitedSections.add(sectionOffset);
       if (visitedSections.size > MAX_XREF_SECTIONS) onTooComplex();
       if (next.xrefStm !== null && next.xrefStm !== undefined) queue.unshift(next.xrefStm);
