@@ -166,4 +166,26 @@ describe("pr-check path triggers", () => {
     expect(step(emptyBasePlan, "formal-mutation").skipped).toBe(false);
     expect(step(emptyBasePlan, "formal-mutation").commands).toEqual(expectedFull);
   });
+
+  it("skips export-gates and formal-states-txf when only formal/z3 or formal/mutation files change", () => {
+    const files = ["formal/z3/wave1_calculators.py", "formal/mutation/manifest-allowlist.ts"];
+    const plan = planPrCheck({ base: "origin/main", changed: files, root: workspace(files) });
+    expect(step(plan, "formal-z3").skipped).toBe(false);
+    expect(step(plan, "formal-mutation").skipped).toBe(false);
+    expect(step(plan, "export-gates").skipped).toBe(true);
+    expect(step(plan, "formal-states-txf").skipped).toBe(true);
+
+    for (const file of ["formal/export/check-txf-export.ts", "formal/federal/check-readiness-matrix.ts"]) {
+      const scoped = planPrCheck({ base: "origin/main", changed: [file], root: workspace([file]) });
+      expect(step(scoped, "export-gates").skipped).toBe(false);
+      expect(step(scoped, "formal-states-txf").skipped).toBe(false);
+    }
+    const statesOnly = planPrCheck({
+      base: "origin/main",
+      changed: ["formal/states/check-state-tax.ts"],
+      root: workspace(["formal/states/check-state-tax.ts"]),
+    });
+    expect(step(statesOnly, "formal-states-txf").skipped).toBe(false);
+    expect(step(statesOnly, "export-gates").skipped).toBe(true);
+  });
 });
