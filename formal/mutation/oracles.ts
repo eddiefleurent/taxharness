@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 export interface ProcResult {
   code: number | null;
@@ -21,6 +22,7 @@ export interface Oracle {
   name: string;
   args: string[];
   input: string;
+  timeoutMs?: number;
   verdict(result: ProcResult): string | null;
 }
 
@@ -28,8 +30,9 @@ export const REPLAY_RUNNER = "formal/z3/bun_sync_runner.js";
 export const AST_CHECK_RUNNER = "formal/z3/bun_sync_ast_checks.js";
 export const GAP_RUNNER = "formal/z3/bun_sync_federal_gaps_sweep.js";
 const ORACLE_TASKS = "minimal_drop_and_bun_check,federal_gaps_sweep";
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
-export function run(command: string, args: string[], cwd: string, input = "", env: NodeJS.ProcessEnv = process.env): Promise<ProcResult> {
+export function run(command: string, args: string[], cwd: string, input = "", env: NodeJS.ProcessEnv = process.env, timeoutMs = 120_000): Promise<ProcResult> {
   return new Promise((resolve) => {
     const child = spawn(command, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
     const out: Buffer[] = [];
@@ -39,7 +42,7 @@ export function run(command: string, args: string[], cwd: string, input = "", en
     const timer = setTimeout(() => {
       timedOut = true;
       child.kill("SIGKILL");
-    }, 120_000);
+    }, timeoutMs);
     child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
     child.stderr.on("data", (chunk: Buffer) => err.push(chunk));
     child.on("error", (error) => {
@@ -63,7 +66,7 @@ export function run(command: string, args: string[], cwd: string, input = "", en
 }
 
 const INFRA_ERROR_RE =
-  /Cannot find module|ResolveMessage|Failed to resolve|SyntaxError|ReferenceError|ENOENT|Unable to open|Unexpected token|ParseError/;
+  /Cannot find module|ResolveMessage|Failed to resolve|ENOENT|Unable to open|Unexpected token|ParseError/;
 
 function assertHealthyProcess(name: string, result: ProcResult): void {
   if (result.spawnError !== null) throw new Error(`${name} spawn failed: ${result.spawnError}`);
@@ -142,7 +145,7 @@ function firstDifference(actual: Record<string, unknown[]>, expected: Record<str
 }
 
 export function replayOracle(name: string, replay: CertifiedReplay, slice?: readonly string[]): Oracle {
-  const script = readFileSync(path.resolve(import.meta.dir, "../..", REPLAY_RUNNER), "utf8");
+  const script = readFileSync(path.resolve(REPO_ROOT, REPLAY_RUNNER), "utf8");
   const keep = slice ? new Set(slice.map((entry) => entry.split(".").at(-1) ?? entry)) : undefined;
   const expected = keep
     ? Object.fromEntries(Object.entries(replay.certified).map(([k, v]) => [k, keep.has(k) ? v : []]))
@@ -153,6 +156,7 @@ export function replayOracle(name: string, replay: CertifiedReplay, slice?: read
     args: ["-e", script],
     input: JSON.stringify(slice ? slicePayload(replay.payload, slice) : replay.payload),
     verdict(result) {
+      if (result.timedOut) return "crash timed out";
       assertHealthyProcess(name, result);
       if (result.code !== 0) {
         if (!/RangeError|Error:/.test(result.stderr)) {
@@ -170,12 +174,14 @@ export function replayOracle(name: string, replay: CertifiedReplay, slice?: read
 }
 
 export function astCheckOracle(replay: CertifiedReplay): Oracle {
-  const script = readFileSync(path.resolve(import.meta.dir, "../..", AST_CHECK_RUNNER), "utf8");
+  const script = readFileSync(path.resolve(REPO_ROOT, AST_CHECK_RUNNER), "utf8");
   return {
     name: "ast-check",
     args: ["-e", script],
     input: JSON.stringify(replay.payload),
+    timeoutMs: 30_000,
     verdict(result) {
+      if (result.timedOut) return "probe failed timed out";
       assertHealthyProcess("ast-check", result);
       if (result.code !== 0) {
         if (!/RangeError|Error:/.test(result.stderr)) {
@@ -195,6 +201,7 @@ export function gapSweepOracle(replay: CertifiedReplay): Oracle {
     args: [GAP_RUNNER],
     input: JSON.stringify(replay.gapCases),
     verdict(result) {
+      if (result.timedOut) return "mismatch timed out";
       assertHealthyProcess("gap-sweep", result);
       if (result.code !== 0) {
         if (!/got |RangeError|Error:/.test(result.stderr)) {

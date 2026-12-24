@@ -294,6 +294,9 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
     rel: "src/tax/form-461.ts",
     slice: ["extraForms.form461"],
   },
+  { rel: "src/tax/form-8824-section121.ts", slice: ["extraForms.form8824"] },
+  { rel: "src/tax/trader-mtm.ts", slice: ["extraForms.traderMtm"] },
+  { rel: "src/tax/core/eic-params.ts", slice: ["extraForms.eic"] },
   {
     rel: "src/tax/schedule-8812-worksheet-b.ts",
     slice: ["extraForms.schedule8812WorksheetB"],

@@ -4,7 +4,6 @@ const S = "src/tax/qbi-shared-deductions.ts";
 const B = "src/tax/brackets.ts";
 const E = "src/tax/core/eic.ts";
 const R = "src/tax/form-8582.ts";
-const F982 = "src/tax/form-982.ts";
 const S1244 = "src/tax/section-1244.ts";
 const P1 = "src/tax/form-5329-part1.ts";
 const P9 = "src/tax/form-5329-part9.ts";
@@ -18,7 +17,6 @@ const UNDEF_GT_ZERO =
   "in JavaScript, undefined > 0 evaluates to false identically to 0 > 0, so removing ?? 0 before > 0 is equivalent";
 const UNDEF_GTE_25 =
   "in JavaScript, undefined >= 25 evaluates to false identically to 0 >= 25, so removing ?? 0 before >= 25 is equivalent";
-const WARNING_PROSE_ONLY = "warning prose only; warning codes and all computed amounts are unchanged";
 const SORT_SIGN = "Array.prototype.sort only reads the comparator sign";
 
 const NET_QBI = "netNonPositive || weight <= 0 ? 0 : sumSafeCents([weight, -(poolAllocated[index] ?? 0)]),";
@@ -110,21 +108,12 @@ export const EQUIVALENT_MUTANTS_AST: Readonly<Record<string, string>> = {
     SAME_LEN_NULLISH,
 
   // form-982.ts
-  [`${F982}|calculateForm982|? \`Form 982 excludes \${formatUsd(excludedCanceledDebtCents)} of qualified principal residence debt under IRC 108(a)(1)(E); enter the required principal residence basis reduction on Form 982 Line 10b under IRC 108(h)(1).\`|\`Form 982 excludes \${formatUsd(excludedCanceledDebtCents)} of qualified principal residence debt under IRC 108(a)(1)(E); enter the required principal residence basis reduction on Form 982 Line 10b under IRC 108(h)(1).\`\n          : \`Form 982 excludes \${formatUsd(excludedCanceledDebtCents)} of canceled debt under IRC 108; reduce tax attributes (NOLs, credits, capital losses, or property basis) in Part II under IRC 108(b).\`->\`Form 982 excludes \${formatUsd(excludedCanceledDebtCents)} of canceled debt under IRC 108; reduce tax attributes (NOLs, credits, capital losses, or property basis) in Part II under IRC 108(b).\` : \`Form 982 excludes \${formatUsd(excludedCanceledDebtCents)} of qualified principal residence debt under IRC 108(a)(1)(E); enter the required principal residence basis reduction on Form 982 Line 10b under IRC 108(h)(1).\`#1`]:
-    WARNING_PROSE_ONLY,
-  [`${F982}|calculateForm982|? \`Canceled principal residence debt exceeding the \${formatUsd(principalResidenceCapCents)} IRC 108(h)(2) cap\`|\`Canceled principal residence debt exceeding the \${formatUsd(principalResidenceCapCents)} IRC 108(h)(2) cap\`\n        : appliedExclusion === "insolvency"\n          ? "Canceled debt exceeding insolvency"\n          : "Canceled debt not excluded on Form 982"->(appliedExclusion === "insolvency"\n          ? "Canceled debt exceeding insolvency"\n          : "Canceled debt not excluded on Form 982") : \`Canceled principal residence debt exceeding the \${formatUsd(principalResidenceCapCents)} IRC 108(h)(2) cap\`#1`]:
-    WARNING_PROSE_ONLY,
-  [`${F982}|calculateForm982|? "Canceled debt exceeding insolvency"|"Canceled debt exceeding insolvency"\n          : "Canceled debt not excluded on Form 982"->"Canceled debt not excluded on Form 982" : "Canceled debt exceeding insolvency"#1`]:
-    WARNING_PROSE_ONLY,
-  [`${F982}|calculateForm982|appliedExclusion === "principal_residence"|===->!==#2`]: WARNING_PROSE_ONLY,
 
   // section-1244.ts
   [`${S1244}|calculateSection1244|const ordinaryLossCents = ordinaryByIndex.get(item.index) ?? 0;|ordinaryByIndex.get(item.index) ?? 0->ordinaryByIndex.get(item.index)#1`]:
     SAME_LEN_NULLISH,
 
   // form-5329-part1.ts & part9.ts
-  [`${P1}|evaluateOwnerPartOne|const ownerPrefix = owner === "spouse" ? "Spouse 1099-R" : "1099-R";|"Spouse 1099-R" : "1099-R"->"1099-R" : "Spouse 1099-R"#1`]:
-    WARNING_PROSE_ONLY,
   [`${P1}|evaluateOwnerPartOne|const ok = recipientAge === undefined || recipientAge >= 50 || (form.publicSafetyYearsOfService ?? 0) >= 25;|form.publicSafetyYearsOfService ?? 0->form.publicSafetyYearsOfService#1`]:
     UNDEF_GTE_25,
   [`${P1}|evaluateOwnerPartOne|excluded = preallocatedExclusion.get(formIndex) ?? 0;|preallocatedExclusion.get(formIndex) ?? 0->preallocatedExclusion.get(formIndex)#1`]:
@@ -137,8 +126,6 @@ export const EQUIVALENT_MUTANTS_AST: Readonly<Record<string, string>> = {
     "unreachable: every eligible code 09/19/22 form was populated into preallocatedExclusion by allocateDeterministic",
   [`${P1}|evaluateOwnerPartOne|excluded = preallocatedExclusion.get(formIndex) ?? 0;|0->1#3`]:
     "unreachable: every eligible code 09/19/22 form was populated into preallocatedExclusion by allocateDeterministic",
-  [`${P9}|evaluateOwnerPartNine|const ownerLabel = owner === "spouse" ? "Spouse Form 5329 Part IX" : "Form 5329 Part IX";|"Spouse Form 5329 Part IX" : "Form 5329 Part IX"->"Form 5329 Part IX" : "Spouse Form 5329 Part IX"#1`]:
-    WARNING_PROSE_ONLY,
   [`${P9}|evaluateOwnerPartNine|const rateNum = useReduced ? yearParams.rmdReducedRateNum : yearParams.rmdStandardRateNum;|yearParams.rmdReducedRateNum : yearParams.rmdStandardRateNum->yearParams.rmdStandardRateNum : yearParams.rmdReducedRateNum#1`]:
     "every shipped tax year (2022-2026) has rmdReducedRateNum === rmdStandardRateNum === 1n (1/2, 1/4, or 1/10)",
 
@@ -378,4 +365,66 @@ export const EQUIVALENT_MUTANTS_AST: Readonly<Record<string, string>> = {
     "ECMAScript Array.prototype.sort is stable and passes tied elements with a.index > b.index >= 0, so a.index - b.index > 0 and a.index + b.index > 0 are identical",
   ["src/tax/wash-sale-rollover.ts|applyWashSaleRollover|a.order - b.order,|-->+#1"]:
     "ECMAScript Array.prototype.sort is stable and passes tied elements with a.order > b.order >= 0, so a.order - b.order > 0 and a.order + b.order > 0 are identical",
+  ["src/tax/core/form-2441.ts|evaluateForm2441Benefits|const qualifyingPersons = input.dependentCareQualifyingPersons ?? fallback?.count ?? 0;|input.dependentCareQualifyingPersons ?? fallback?.count ?? 0->input.dependentCareQualifyingPersons ?? fallback?.count#1"]:
+    "when the explicit count is undefined the fallback count is always computed as a number, so the final zero fallback is unreachable under valid schema inputs",
+  ["src/tax/core/form-8962.ts|calculateForm8962|const slcsp = slcsps[i] ?? 0;|slcsps[i] ?? 0->slcsps[i]#1"]:
+    "the per-month arrays are dense and pushed once for every month, so every index in the monthResults map is defined",
+  ["src/tax/core/form-8962.ts|calculateForm8962|const aptc = aptcs[i] ?? 0;|aptcs[i] ?? 0->aptcs[i]#1"]:
+    "the per-month arrays are dense and pushed once for every month, so every index in the monthResults map is defined",
+  ["src/tax/core/form-8962.ts|calculateForm8962|const effectivePtc = (alternativeMarriageYearUsed ? altPtcs[i] : ptcs[i]) ?? 0;|(alternativeMarriageYearUsed ? altPtcs[i] : ptcs[i]) ?? 0->(alternativeMarriageYearUsed ? altPtcs[i] : ptcs[i])#1"]:
+    "the per-month arrays are dense and pushed once for every month, so every index in the monthResults map is defined",
+  ["src/tax/federal-other-taxes.ts|calculateNetInvestmentIncomeTax|? input.scheduleEProperties?.[activity.sourceIndex ?? -1]|activity.sourceIndex ?? -1->activity.sourceIndex#1"]:
+    "scheduleEProperties is a dense array, so both index -1 and index undefined miss the array and yield the same undefined source",
+  ["src/tax/federal-other-taxes.ts|calculateFederalOtherTaxes|traderMtmNetOrdinaryGainLossCents: sources.traderMtm?.netOrdinaryGainLossCents ?? 0,|sources.traderMtm?.netOrdinaryGainLossCents ?? 0->sources.traderMtm?.netOrdinaryGainLossCents#1"]:
+    "the downstream net investment income helper applies its own zero fallback to the same undefined value, so passing undefined or zero is identical",
+  ["src/tax/federal-other-taxes.ts|calculateFederalOtherTaxes|if (extraMedicareWagesCents > 0) {|>->>=#1"]:
+    "extra Medicare wages are nonnegative; at zero the branch recomputes the same wage and self-employment Medicare tax as the baseline calculation",
+  ["src/tax/federal-other-taxes.ts|calculateFederalOtherTaxes|additionalMedicareWageTaxCents = math.applyRate(Math.max(0, sumSafeCents([combinedMedicareWagesCents, -thresholdCents])), rate);|0->1#1"]:
+    "clamping to 1 instead of 0 only changes a nonpositive base to one cent, which rounds to zero cents at the 0.9 percent additional Medicare rate",
+  ["src/tax/federal-other-taxes.ts|calculateFederalOtherTaxes|additionalMedicareSeTaxCents = math.applyRate(Math.max(0, sumSafeCents([sources.seNetEarningsCents, -remainingThresholdCents])), rate);|0->1#1"]:
+    "clamping to 1 instead of 0 only changes a nonpositive base to one cent, which rounds to zero cents at the 0.9 percent additional Medicare rate",
+  ["src/tax/federal-other-taxes.ts|calculateFederalOtherTaxes|...(generalIncome && { generalIncome }),|&&->||#1"]:
+    "generalCategoryIncome uses ctx.generalIncome ?? fallback, so an absent property and a present undefined property both fall back identically",
+  ["src/tax/form-8863-merge.ts|canonicalStudentDetails|details.name ?? null,|details.name ?? null->details.name#1"]:
+    "canonicalStudentDetails is only serialized in an array by JSON.stringify, which encodes undefined entries identically to null",
+  ["src/tax/form-8863-merge.ts|canonicalStudentDetails|details.ssn ?? null,|details.ssn ?? null->details.ssn#1"]:
+    "canonicalStudentDetails is only serialized in an array by JSON.stringify, which encodes undefined entries identically to null",
+  ["src/tax/form-8863-merge.ts|canonicalStudentDetails|details.noSecondInstitution ?? null,|details.noSecondInstitution ?? null->details.noSecondInstitution#1"]:
+    "canonicalStudentDetails is only serialized in an array by JSON.stringify, which encodes undefined entries identically to null",
+  ["src/tax/form-8863-merge.ts|canonicalStudentDetails|details.institution ?? null,|details.institution ?? null->details.institution#1"]:
+    "canonicalStudentDetails is only serialized in an array by JSON.stringify, which encodes undefined entries identically to null",
+  ["src/tax/form-8863-merge.ts|canonicalStudentDetails|details.address ?? null,|details.address ?? null->details.address#1"]:
+    "canonicalStudentDetails is only serialized in an array by JSON.stringify, which encodes undefined entries identically to null",
+  ["src/tax/form-8863-merge.ts|canonicalStudentDetails|details.ein ?? null,|details.ein ?? null->details.ein#1"]:
+    "canonicalStudentDetails is only serialized in an array by JSON.stringify, which encodes undefined entries identically to null",
+  ["src/tax/form-8863-merge.ts|canonicalStudentDetails|details.received1098T ?? null,|details.received1098T ?? null->details.received1098T#1"]:
+    "canonicalStudentDetails is only serialized in an array by JSON.stringify, which encodes undefined entries identically to null",
+  ["src/tax/form-8863-merge.ts|canonicalStudentDetails|details.prior1098TBox7 ?? null,|details.prior1098TBox7 ?? null->details.prior1098TBox7#1"]:
+    "canonicalStudentDetails is only serialized in an array by JSON.stringify, which encodes undefined entries identically to null",
+  ["src/tax/form-8863-merge.ts|canonicalStudentDetails|details.fourPriorYears ?? null,|details.fourPriorYears ?? null->details.fourPriorYears#1"]:
+    "canonicalStudentDetails is only serialized in an array by JSON.stringify, which encodes undefined entries identically to null",
+  ["src/tax/form-8863-merge.ts|canonicalStudentDetails|details.halfTime ?? null,|details.halfTime ?? null->details.halfTime#1"]:
+    "canonicalStudentDetails is only serialized in an array by JSON.stringify, which encodes undefined entries identically to null",
+  ["src/tax/form-8863-merge.ts|canonicalStudentDetails|details.completedFourYears ?? null,|details.completedFourYears ?? null->details.completedFourYears#1"]:
+    "canonicalStudentDetails is only serialized in an array by JSON.stringify, which encodes undefined entries identically to null",
+  ["src/tax/form-8863-merge.ts|canonicalStudentDetails|details.felony ?? null,|details.felony ?? null->details.felony#1"]:
+    "canonicalStudentDetails is only serialized in an array by JSON.stringify, which encodes undefined entries identically to null",
+  ["src/tax/form-8949-allocation.ts|allocateForm8949Lots|const proceedsCents = proceeds[idx] ?? 0;|proceeds[idx] ?? 0->proceeds[idx]#1"]:
+    "allocateWholeDollarsCents returns a dense array with the same length as the ordered lot rows, so every allocated index is defined",
+  ["src/tax/form-8949-allocation.ts|allocateForm8949Lots|const basisCents = basis[idx] ?? 0;|basis[idx] ?? 0->basis[idx]#1"]:
+    "allocateWholeDollarsCents returns a dense array with the same length as the ordered lot rows, so every allocated index is defined",
+  ["src/tax/form-8949-allocation.ts|allocateForm8949Lots|const adjustmentCents = adjustments[idx] ?? 0;|adjustments[idx] ?? 0->adjustments[idx]#1"]:
+    "allocateWholeDollarsCents returns a dense array with the same length as the ordered lot rows, so every allocated index is defined",
+  ["src/tax/individual-credits.ts|calculateSaversCredit|const povertyCap = ablePovertyLineCapCents(params.taxYear, person.ableJurisdiction ?? \"contiguous\");|person.ableJurisdiction ?? \"contiguous\"->person.ableJurisdiction#1"]:
+    "ablePovertyLineCapCents defaults an undefined jurisdiction to contiguous, so passing undefined is identical to passing contiguous explicitly",
+  ["src/tax/non-joint-spouse-guards.ts|excludedCategory|let firstIndex = -1;|1->2#1"]:
+    "starting at -2 instead of -1 preserves firstIndex < 0 until the first spouse row sets it to the same index",
+  ["src/tax/non-joint-spouse-guards.ts|nonJointSpouseWarnings|(f) => (f.recipient ?? \"primary\") === \"spouse\",|f.recipient ?? \"primary\"->f.recipient#1"]:
+    "the SSA spouse predicate compares only against the string spouse, so undefined, null and primary all evaluate identically false",
+  ["src/tax/schedule-d.ts|scheduleDReturnInput|const provided = providedLotContext ?? buildCapitalLotContext(sourceInput.capitalLots, sourceInput.capitalAcquisitions);|providedLotContext ?? buildCapitalLotContext(sourceInput.capitalLots, sourceInput.capitalAcquisitions)->providedLotContext#1"]:
+    "withWashSaleChains rebuilds the lot context from the same source input when its context argument is undefined, so removing the prebuild is identical",
+  ["src/tax/schedule-r.ts|calculateScheduleR|const qualifying = members.filter((m) => (m.age ?? 0) >= ELDERLY_AGE || m.disabled);|m.age ?? 0->m.age#1"]:
+    "age is optional and numeric; undefined or null age compares below 65 exactly like zero in the elderly test",
+  ["src/tax/schedule-r.ts|calculateScheduleR|qualifying.map((m) => ((m.age ?? 0) >= ELDERLY_AGE ? initialCents : disabilityPensionEarnedIncomeCents(input, params, math, m.owner))),|m.age ?? 0->m.age#1"]:
+    "age is optional and numeric; undefined or null age compares below 65 exactly like zero in the elderly test",
 };

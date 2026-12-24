@@ -94,7 +94,7 @@ function oracleChains(targets: readonly MutationTarget[], replay: CertifiedRepla
 
 async function judge(dir: string, oracles: Oracle[]): Promise<{ killer: string | null; detail: string }> {
   for (const oracle of oracles) {
-    const verdict = oracle.verdict(await run(process.execPath, oracle.args, dir, oracle.input));
+    const verdict = oracle.verdict(await run(process.execPath, oracle.args, dir, oracle.input, process.env, oracle.timeoutMs));
     if (verdict !== null) return { killer: oracle.name, detail: verdict };
   }
   return { killer: null, detail: "agrees with every certified Z3 replay row" };
