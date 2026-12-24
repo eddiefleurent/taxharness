@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { isBiomeConfiguredPath, loadBiomeScope } from "./pr-check-biome.js";
 
 export type PrCheckStepKind =
   | "typecheck"
@@ -173,7 +174,10 @@ export function normalizeChangedFiles(changed: readonly string[]): string[] {
 }
 
 export function selectBiomeFiles(changed: readonly string[], root = process.cwd()): string[] {
-  return changed.filter((file) => BIOME_EXTENSIONS.test(file) && existsSync(join(root, file))).sort();
+  const scope = loadBiomeScope(root);
+  return changed
+    .filter((file) => BIOME_EXTENSIONS.test(file) && isBiomeConfiguredPath(file, root, scope) && existsSync(join(root, file)))
+    .sort();
 }
 
 export function fullSuiteCommand(allTests: readonly string[]): PrCheckCommand {

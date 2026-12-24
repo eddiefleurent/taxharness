@@ -90,4 +90,18 @@ describe("pr-check path triggers", () => {
       },
     ]);
   });
+
+  it("skips biome when only biome-ignored JS/TS/JSON files under formal/ or config/ change", () => {
+    const ignored = ["formal/mutation/manifest-allowlist.ts", "formal/z3/bun_sync_wave1_calculators.js", "config/forms-2025.manifest.json"];
+    const plan = planPrCheck({ base: "origin/main", changed: ignored, root: workspace(ignored) });
+    expect(step(plan, "biome").skipped).toBe(true);
+    expect(step(plan, "biome").commands).toEqual([]);
+
+    const mixed = [...ignored, "scripts/verify/pr-check-plan.ts"];
+    const mixedPlan = planPrCheck({ base: "origin/main", changed: mixed, root: workspace(mixed) });
+    expect(step(mixedPlan, "biome").skipped).toBe(false);
+    expect(step(mixedPlan, "biome").commands).toEqual([
+      { command: "bunx", args: ["biome", "check", "--error-on-warnings", "scripts/verify/pr-check-plan.ts"] },
+    ]);
+  });
 });
