@@ -8,7 +8,6 @@ import type { ReturnImportWarnings } from "../draft/return-state.js";
 import { engineNotices, legibilityPrompts } from "../shared/filing-notices.js";
 import type { ReviewFinding } from "../shared/review-findings.js";
 import {
-  fieldAnchorId,
   recordAnchorForSource,
   STATE_REFUND_WORKSHEET_ID,
   UNREAD_PAGES_ANCHOR,
@@ -239,7 +238,7 @@ export function buildReviewQueue({
 
   for (const finding of openFindings) {
     const w2Meta = parseW2FindingKey(finding.key);
-    const anchor = w2Meta?.kind === "state" ? fieldAnchorId("w2s", w2Meta.index, "state") : finding.anchor;
+    const anchor = finding.anchor;
     items.push({
       id: `finding-${finding.key}`,
       category: "finding",

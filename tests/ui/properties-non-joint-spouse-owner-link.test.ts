@@ -10,7 +10,8 @@ import { ReviewQueueRail } from "../../src/ui/review/ReviewQueueRail.js";
 import { correctSpouseOwnersToPrimary } from "../../src/ui/review/review-edits.js";
 import { buildReviewQueue } from "../../src/ui/review/review-queue.js";
 import { fieldAnchorId } from "../../src/ui/shared/review-anchor-registry.js";
-import { warningAnchor } from "../../src/ui/shared/review-targets.js";
+import { reviewFindingsForW2s } from "../../src/ui/shared/review-findings.js";
+import { recordAnchorId, warningAnchor } from "../../src/ui/shared/review-targets.js";
 import { runProperty } from "../helpers/property-harness.js";
 import { cleanReturn } from "../helpers/warning-readiness-fixtures.js";
 
@@ -141,6 +142,55 @@ describe("non-joint spouse income warning targets and corrections", () => {
         const queued = queue.items.find((item) => item.code === "SPOUSE_INCOME_ON_NON_JOINT_RETURN");
         expect(queued?.category).toBe("blocking");
         expect(queued?.anchor).toBe(anchor);
+      },
+    });
+  });
+
+  it("property: W-2 state withholding without a state targets the existing W-2 record anchor", () => {
+    runProperty({
+      name: "W-2 missing state anchor resolves to W-2 record",
+      runs: 36,
+      baseSeed: 0x5011_2025,
+      generate: (rng) => ({
+        mode: rng.pick(NON_JOINT_MODES),
+        owner: rng.pick(["primary", "spouse"] as const),
+        withheldCents: rng.cents(1, 9_000),
+        count: rng.int(1, 3),
+      }),
+      check: ({ mode, owner, withheldCents, count }) => {
+        const input = baseReturn({
+          filingStatus: mode.filingStatus,
+          ...(mode.qualifyingSurvivingSpouse ? { qualifyingSurvivingSpouse: true } : {}),
+          w2s: Array.from({ length: count }, (_, index) => ({
+            id: `w2-${index}`,
+            owner: index === 0 ? owner : ("primary" as const),
+            employer: "Acme Corp",
+            state: index === 0 ? "" : "NC",
+            box1WagesCents: d(10_000),
+            box2FedWithheldCents: d(1_000),
+            box16StateWagesCents: d(10_000),
+            box17StateWithheldCents: index === 0 ? withheldCents : d(100),
+          })),
+        });
+        const result = calculateReturn(input);
+        const readiness = filingReadiness(input, result);
+        expect(readiness.reasons.map((reason) => reason.code)).toContain("W2_STATE_MISSING");
+        const recordAnchor = recordAnchorId("w2s", 0);
+        const queue = buildReviewQueue({
+          input,
+          result,
+          readiness,
+          openFindings: reviewFindingsForW2s(input.w2s, []),
+          audit: [],
+          importWarnings: [],
+        });
+        const readinessItem = queue.items.find((item) => item.category === "blocking" && item.code === "W2_STATE_MISSING");
+        expect(readinessItem?.anchor).toBe(recordAnchor);
+        const findingItem = queue.items.find((item) => item.id === "finding-w2-0-state");
+        expect(findingItem?.anchor).toBe(recordAnchor);
+        const html = renderToStaticMarkup(createElement(QuickEditInspector, { input, result, onChange: () => undefined }));
+        expect(html).toContain(`id="${recordAnchor}"`);
+        expect(html.includes(`id="review-field-w2s-0-state"`)).toBe(false);
       },
     });
   });
