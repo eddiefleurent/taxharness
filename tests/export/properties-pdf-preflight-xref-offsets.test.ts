@@ -470,6 +470,31 @@ describe("PDF preflight xref stream offset validation", { timeout: 120_000 }, ()
     });
   });
 
+  it("property: startxref pointing at whitespace before xref accepts clean PDFs and rejects hidden streams", async () => {
+    await runAsyncProperty({
+      name: "whitespace-prefixed xref target handling",
+      runs: 10,
+      baseSeed: 0x4ef0_0005,
+      generate: (rng) => ({
+        prefixLength: rng.int(0, 64),
+        hidden: rng.bool(),
+        whitespaceBeforeXref: rng.pick(["\n", "\r\n", " \n"] as const),
+      }),
+      check: async ({ prefixLength, hidden, whitespaceBeforeXref }) => {
+        const base = buildPrefixedPdf({ prefixLength, offsetOrigin: "file", hidden });
+        const xrefOffset = findXrefStartOffset(base);
+        expect(xrefOffset).toBeGreaterThan(0);
+        const prefixed = concatBytes([base.slice(0, xrefOffset), ascii(whitespaceBeforeXref), base.slice(xrefOffset)]);
+        const withOffset = withStartXrefValue(prefixed, xrefOffset);
+        if (hidden) {
+          await expect(preflightPdfBytes(withOffset, 20_000_000)).rejects.toMatchObject({ reason: "too_complex" });
+        } else {
+          await expect(preflightPdfBytes(withOffset, 20_000_000)).resolves.toEqual({ compressed: false });
+        }
+      },
+    });
+  });
+
   it("property: repeated full xref revisions count distinct objects rather than superseded rows", async () => {
     await runAsyncProperty({
       name: "repeated xref revisions dedupe entries",

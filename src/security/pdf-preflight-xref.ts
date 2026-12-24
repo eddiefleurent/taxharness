@@ -261,7 +261,7 @@ export async function validateXrefStreamOffsets(options: ValidateXrefOptions): P
       const pos = skipWsAndComments(bytes, sectionOffset, bytes.length);
       let next: { prev: number | null; xrefStm?: number | null } | null = null;
       if (matchesKeyword(bytes, pos, XREF_WORD)) {
-        next = parsePlainXrefSection(bytes, sectionOffset, seenObjNums, liveOffsets, maxEntries, offsetShift, onTooComplex);
+        next = parsePlainXrefSection(bytes, pos, seenObjNums, liveOffsets, maxEntries, offsetShift, onTooComplex);
       } else {
         const afterObj = parseIndirectObjHeader(bytes, pos);
         if (afterObj >= 0) {
