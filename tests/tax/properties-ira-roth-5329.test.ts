@@ -477,3 +477,120 @@ describe.skipIf(!HAS_TEMPLATES)("Form 5329 Parts III & IV official IRS AcroForm 
     }
   }, 15_000);
 });
+
+const TRAD_PHASEOUT_ORACLE: Record<TaxYear, { single: [number, number]; mfj: [number, number]; mfs: [number, number] }> = {
+  2022: { single: [6_800_000, 7_800_000], mfj: [10_900_000, 12_900_000], mfs: [0, 1_000_000] },
+  2023: { single: [7_300_000, 8_300_000], mfj: [11_600_000, 13_600_000], mfs: [0, 1_000_000] },
+  2024: { single: [7_700_000, 8_700_000], mfj: [12_300_000, 14_300_000], mfs: [0, 1_000_000] },
+  2025: { single: [7_900_000, 8_900_000], mfj: [12_600_000, 14_600_000], mfs: [0, 1_000_000] },
+  2026: { single: [8_100_000, 9_100_000], mfj: [12_900_000, 14_900_000], mfs: [0, 1_000_000] },
+};
+
+function pub590APhaseoutCents(maxLimit: number, [start, end]: [number, number], magi: number): number {
+  if (magi <= start) return maxLimit;
+  if (magi >= end) return 0;
+  const denom = BigInt(end - start) * 1000n;
+  return Math.min(maxLimit, Math.max(20_000, Number(((BigInt(maxLimit) * BigInt(end - magi) + denom - 1n) / denom) * 1000n)));
+}
+
+const pickRange = (
+  row: { single: [number, number]; mfj: [number, number]; mfs: [number, number] },
+  status: FilingStatus,
+  livedApart: boolean,
+): [number, number] => (status === "mfj" ? row.mfj : status === "mfs" && !livedApart ? row.mfs : row.single);
+
+describe("property: IRA MAGI Form 8815 bond deduplication and cross-form adoption benefits (2022-2026)", () => {
+  it("deduplicates Form 8815 bond interest, preserves standalone manual add-back, and reconciles section 137 adoption benefits", () => {
+    runProperty({
+      name: "ira-magi-form-8815-and-adoption",
+      runs: 200,
+      baseSeed: 8815_137,
+      generate: (rng) => {
+        const taxYear = rng.pick(ALL_YEARS);
+        const filingStatus = rng.pick(ALL_STATUSES);
+        const mfsLivedApartAllYear = filingStatus === "mfs" && rng.bool(0.4);
+        const hasForm8815 = rng.bool(0.7);
+        const ownerAge24 = rng.bool(0.7);
+        const targetRoth = rng.bool(0.5);
+        const [start, end] = pickRange(
+          targetRoth ? ROTH_PHASEOUT_ORACLE[taxYear] : TRAD_PHASEOUT_ORACLE[taxYear],
+          filingStatus,
+          mfsLivedApartAllYear,
+        );
+        const proceeds = hasForm8815 ? rng.int(2_000, 15_000) * 100 : 0;
+        const interest = hasForm8815 ? (rng.bool(0.2) ? proceeds + rng.int(500, 3_000) * 100 : rng.int(1_000, proceeds / 100) * 100) : 0;
+        const redeemed = Math.min(interest, proceeds);
+        const manualBond = rng.pick([0, redeemed, Math.max(0, redeemed - 1_000_00), redeemed + rng.int(500, 4_000) * 100]);
+        const ad = () => rng.pick([0, rng.int(1_000, 12_000) * 100]);
+        const intIncome = interest + rng.int(0, 2_000) * 100;
+        const wages = Math.max(15_000_00, start - intIncome - 8_000_00 + rng.int(0, Math.round((end - start + 12_000_00) / 100)) * 100);
+        const cap = ROTH_PHASEOUT_ORACLE[taxYear].limit;
+        const [trad, roth] = targetRoth ? [0, cap] : [cap, 0];
+        return {
+          taxYear,
+          filingStatus,
+          mfsLivedApartAllYear,
+          hasForm8815,
+          ownerAge24,
+          proceeds,
+          interest,
+          manualBond,
+          iraAd: ad(),
+          f8815Ad: ad(),
+          f8582Ad: ad(),
+          intIncome,
+          wages,
+          trad,
+          roth,
+        };
+      },
+      check: (c) => {
+        const includeF8815 = c.hasForm8815 || c.f8815Ad > 0;
+        const res = calculateReturn(
+          baseReturn({
+            taxYear: c.taxYear,
+            filingStatus: c.filingStatus,
+            mfsLivedApartAllYear: c.mfsLivedApartAllYear,
+            w2s: [w2("w1", "primary", c.wages)],
+            form1099Ints: [{ id: "int1", payer: "Treasury", box1InterestCents: c.intIncome }],
+            ...(includeF8815 && {
+              form8815: {
+                totalProceedsCents: c.proceeds,
+                interestRedeemedCents: c.interest,
+                qualifiedHigherEducationExpensesCents: c.proceeds,
+                ownerAge24BeforeIssue: c.ownerAge24,
+                excludedEmployerAdoptionBenefitsCents: c.f8815Ad,
+              },
+            }),
+            ...(c.f8582Ad > 0 && { form8582MagiAdjustments: { excludedEmployerAdoptionBenefitsCents: c.f8582Ad } }),
+            iraDeduction: {
+              primary: { traditionalContributionCents: c.trad, rothContributionCents: c.roth, coveredByWorkplacePlan: true },
+              excludedSavingsBondInterestCents: c.manualBond,
+              excludedEmployerAdoptionBenefitsCents: c.iraAd,
+            },
+          }),
+        );
+        expect(res.invariants).toEqual([]);
+        const ira = res.federal.individualBreaks?.iraDeduction;
+        if (!ira) throw new Error("Missing IRA result");
+        const redeemed = includeF8815 ? Math.min(c.interest, c.proceeds) : 0;
+        const expectedMagi = c.wages + c.intIncome + Math.max(0, c.manualBond - redeemed) + Math.max(c.iraAd, c.f8815Ad, c.f8582Ad);
+        const cap = ROTH_PHASEOUT_ORACLE[c.taxYear].limit;
+        const tradLim = pub590APhaseoutCents(
+          cap,
+          pickRange(TRAD_PHASEOUT_ORACLE[c.taxYear], c.filingStatus, c.mfsLivedApartAllYear),
+          expectedMagi,
+        );
+        const rothLim = Math.min(
+          pub590APhaseoutCents(cap, pickRange(ROTH_PHASEOUT_ORACLE[c.taxYear], c.filingStatus, c.mfsLivedApartAllYear), expectedMagi),
+          Math.max(0, cap - c.trad),
+        );
+        expect(ira.magiCents).toBe(expectedMagi);
+        expect(ira.rothMagiCents).toBe(expectedMagi);
+        expect(ira.primary.deductionCents).toBe(Math.min(c.trad, tradLim));
+        expect(ira.primary.rothContributionLimitCents).toBe(rothLim);
+        expect(res.federal.form5329?.totalPartFourTaxCents ?? 0).toBe(oracleExcise6PctCents(Math.max(0, c.roth - rothLim), "cents"));
+      },
+    });
+  });
+});

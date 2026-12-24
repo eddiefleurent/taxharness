@@ -251,10 +251,19 @@ export function calculateIraDeduction(
     : 0;
 
   const form2555Magi = resolveForm2555MagiContext(input, math);
+  const form8815BondInterestCents = input.form8815
+    ? Math.min(line(input.form8815.interestRedeemedCents), line(input.form8815.totalProceedsCents))
+    : 0;
+  const savingsBondAddBackCents = Math.max(0, sumSafeCents([line(iraInput.excludedSavingsBondInterestCents), -form8815BondInterestCents]));
+  const adoptionBenefitsAddBackCents = Math.max(
+    line(iraInput.excludedEmployerAdoptionBenefitsCents),
+    line(input.form8815?.excludedEmployerAdoptionBenefitsCents ?? 0),
+    line(input.form8582MagiAdjustments?.excludedEmployerAdoptionBenefitsCents ?? 0),
+  );
   const iraMagiAddBacksCents = sumSafeCents([
     form2555Magi.totalSection911AddBackCents,
-    line(iraInput.excludedSavingsBondInterestCents),
-    line(iraInput.excludedEmployerAdoptionBenefitsCents),
+    savingsBondAddBackCents,
+    adoptionBenefitsAddBackCents,
   ]);
   const effectiveMagiCents = sumSafeCents([magiCents, iraMagiAddBacksCents]);
   const taxableRothConversionCents = line(comp.taxableRothConversionCents ?? 0);
