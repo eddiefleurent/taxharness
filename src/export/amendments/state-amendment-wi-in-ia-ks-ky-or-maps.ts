@@ -1,4 +1,4 @@
-import { roundToWholeDollarsCents as round, sumSafeCents } from "../../tax/core/money.js";
+import { allocateWholeDollarsCents, roundToWholeDollarsCents as round, sumSafeCents } from "../../tax/core/money.js";
 import type { FormFieldValues } from "../field-format.js";
 import { IN_IT40_FIELDS, mapInIt40Fields } from "../states/co-az-md-in-field-maps.js";
 import { KY_740_FIELDS, mapKy740Fields } from "../states/la-ky-or-field-maps.js";
@@ -102,18 +102,26 @@ export function planWiInIaKsKyOrAmendment({
     const F = WI_FORM1_FIELDS;
     const A = WI_FORM1_AMENDED_FIELDS;
     const wiTax27 = parseWholeDollarsCents(v.text[F.totalTax]);
-    const basePayments37 = sumSafeCents([
-      parseWholeDollarsCents(v.text[F.withholding]),
-      parseWholeDollarsCents(v.text[F.estimatedPayments]),
-      parseWholeDollarsCents(v.text[F.eitc]),
-      parseWholeDollarsCents(v.text[F.farmlandA]),
-      parseWholeDollarsCents(v.text[F.farmlandB]),
-      parseWholeDollarsCents(v.text[F.repaymentCredit]),
-      parseWholeDollarsCents(v.text[F.homesteadCredit]),
-      parseWholeDollarsCents(v.text[F.veteransCredit]),
-      parseWholeDollarsCents(v.text[F.refundableScheduleCr]),
-    ]);
-    const total37 = sumSafeCents([basePayments37, paid]);
+    const paymentFields = [
+      F.withholding,
+      F.estimatedPayments,
+      F.eitc,
+      F.farmlandA,
+      F.farmlandB,
+      F.repaymentCredit,
+      F.homesteadCredit,
+      F.veteransCredit,
+      F.refundableScheduleCr,
+    ] as const;
+    const mappedPayments = paymentFields.map((field) => parseWholeDollarsCents(v.text[field]));
+    const targetNet39 = sumSafeCents([wiTax27, refund, -due]);
+    const targetTotal37 = sumSafeCents([targetNet39, prior]);
+    const targetBasePayments = Math.max(0, sumSafeCents([targetTotal37, -paid]));
+    const allocatedPayments = allocateWholeDollarsCents(mappedPayments, targetBasePayments);
+    for (const [index, field] of paymentFields.entries()) {
+      v.text[field] = w(allocatedPayments[index] ?? 0);
+    }
+    const total37 = sumSafeCents([targetBasePayments, paid]);
     const net39 = sumSafeCents([total37, -prior]);
     const wiOverpaid = Math.max(0, sumSafeCents([net39, -wiTax27]));
     const wiUnderpaid = Math.max(0, sumSafeCents([wiTax27, -net39]));

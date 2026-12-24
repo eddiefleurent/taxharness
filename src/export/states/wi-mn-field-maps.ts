@@ -1,5 +1,5 @@
 import { isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../tax/core/index.js";
-import { mulRateHalfUp, sumSafeCents } from "../../tax/core/money.js";
+import { allocateWholeDollarsCents, mulRateHalfUp, sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInputDraft, TaxYear } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import { bracketTable, computeBracketTaxCents, type StateReturnResult } from "../../tax/states/client.js";
@@ -218,6 +218,10 @@ export function mapWiForm1Fields(input: TaxReturnInputDraft, s: StateReturnResul
   const withholding = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]);
   const totalPayments = sumSafeCents([withholding, s.estimatedPaymentsCents, eitcFull]);
   const overpaid = Math.max(0, sumSafeCents([totalPayments, -netTax]));
+  const [allocatedWithholding = 0, allocatedEstimated = 0, allocatedEitc = 0] = allocateWholeDollarsCents(
+    [withholding, s.estimatedPaymentsCents, eitcFull],
+    totalPayments,
+  );
   return {
     text: {
       ...pairsToText([
@@ -250,9 +254,9 @@ export function mapWiForm1Fields(input: TaxReturnInputDraft, s: StateReturnResul
         [F.penalties, 0],
         [F.otherPenalties, 0],
         [F.totalTax, netTax],
-        [F.withholding, withholding],
-        [F.estimatedPayments, s.estimatedPaymentsCents],
-        [F.eitc, eitcFull],
+        [F.withholding, allocatedWithholding],
+        [F.estimatedPayments, allocatedEstimated],
+        [F.eitc, allocatedEitc],
         [F.farmlandA, 0],
         [F.farmlandB, 0],
         [F.repaymentCredit, 0],
