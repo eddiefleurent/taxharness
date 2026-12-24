@@ -1,14 +1,6 @@
-import { FORM_5695_2022, FORM_5695_2026_OBBB_SUNSET, FORM_5695_IRA_2023_TO_2025, type Form5695YearParams } from "./form-5695-params.js";
 import type { FilingStatus, TaxYear } from "./schemas.js";
 
-export type { Form5695YearParams };
-
 const d = (dollars: number): number => Math.round(dollars * 100);
-
-interface StudentLoanPhaseout {
-  startCents: number;
-  endCents: number;
-}
 
 interface SaversCreditAgiLimits {
   fiftyPercentCents: number;
@@ -76,16 +68,33 @@ interface Form4562YearParams {
   irc280f: Irc280fVehicleYearParams;
 }
 
-interface Form8815Phaseout {
-  startCents: number;
-  endCents: number;
+type Form5695PartIIRegime = "pre_ira_2022" | "ira_2023_2025" | "repealed_2026";
+
+export interface Form5695YearParams {
+  partIPropertyActive: boolean;
+  partICarryforwardAllowed: boolean;
+  partIRatePercent: number;
+  batteryStorageEligible: boolean;
+  batteryStorageMinKwh: number;
+  fuelCellCapPerHalfKwCents: number;
+  partIIActive: boolean;
+  partIIRegime: Form5695PartIIRegime;
+  partIIRatePercent: number;
+  generalAnnualCapCents: number;
+  exteriorDoorPerDoorCapCents: number;
+  exteriorDoorsMaxCapCents: number;
+  windowsAndSkylightsCapCents: number;
+  homeEnergyAuditCapCents: number;
+  residentialEnergyPropertyItemCapCents: number;
+  furnaceOrBoilerCapCents: number;
+  heatPumpAndBiomassAnnualCapCents: number;
 }
 
 interface IndividualBreaksYearParams {
   sources: { revenueProcedure: string; retirementNotice: string };
   educatorExpenseCapCents: number;
   studentLoanInterestMaxCents: number;
-  studentLoanPhaseout: Record<FilingStatus, StudentLoanPhaseout | null>;
+  studentLoanPhaseout: Record<FilingStatus, IraPhaseoutRange | null>;
   saversContributionBaseCents: number;
   saversCredit: Record<FilingStatus, SaversCreditAgiLimits>;
   adoption: AdoptionCreditYearParams;
@@ -96,10 +105,10 @@ interface IndividualBreaksYearParams {
   qcdAnnualCapCents: number;
   form4562: Form4562YearParams;
   form5695: Form5695YearParams;
-  form8815Phaseout: Record<FilingStatus, Form8815Phaseout | null>;
+  form8815Phaseout: Record<FilingStatus, IraPhaseoutRange | null>;
 }
 
-const sl = (start: number, end: number): StudentLoanPhaseout => ({ startCents: d(start), endCents: d(end) });
+const sl = (start: number, end: number): IraPhaseoutRange => ({ startCents: d(start), endCents: d(end) });
 const s179 = (dollarLimit: number, phaseoutThreshold: number): Section179StatusLimit => ({
   dollarLimitCents: d(dollarLimit),
   phaseoutThresholdCents: d(phaseoutThreshold),
@@ -112,7 +121,7 @@ const v280f = (suv: number, y1Bonus: number, y1NoBonus: number, y2: number, y3: 
   passengerAutoYear3Cents: d(y3),
   passengerAutoYear4PlusCents: d(y4),
 });
-const f8815 = (start: number, end: number): Form8815Phaseout => ({ startCents: d(start), endCents: d(end) });
+const f8815 = sl;
 const sv = (fifty: number, twenty: number, ten: number): SaversCreditAgiLimits => ({
   fiftyPercentCents: d(fifty),
   twentyPercentCents: d(twenty),
@@ -141,6 +150,13 @@ const seRet = (
 
 const iraRange = (start: number, end: number): IraPhaseoutRange => ({ startCents: d(start), endCents: d(end) });
 const MFS_IRA_PHASEOUT: IraPhaseoutRange = iraRange(0, 10_000);
+const iraRule = (
+  coveredPhaseout: IraPhaseoutRange,
+  nonCoveredSpouseCoveredPhaseout: IraPhaseoutRange | null,
+  rothPhaseout: IraPhaseoutRange,
+  mfsLivedApartUsesSingleRules = false,
+  allowsSpousalIra = false,
+): IraStatusRules => ({ coveredPhaseout, nonCoveredSpouseCoveredPhaseout, rothPhaseout, mfsLivedApartUsesSingleRules, allowsSpousalIra });
 const iraYear = (
   limit: number,
   catchUp: number,
@@ -153,46 +169,64 @@ const iraYear = (
   contributionLimitCents: d(limit),
   catchUpLimitCents: d(catchUp),
   byStatus: {
-    single: {
-      coveredPhaseout: iraRange(single[0], single[1]),
-      nonCoveredSpouseCoveredPhaseout: null,
-      rothPhaseout: iraRange(rothSingle[0], rothSingle[1]),
-      mfsLivedApartUsesSingleRules: false,
-      allowsSpousalIra: false,
-    },
-    hoh: {
-      coveredPhaseout: iraRange(single[0], single[1]),
-      nonCoveredSpouseCoveredPhaseout: null,
-      rothPhaseout: iraRange(rothSingle[0], rothSingle[1]),
-      mfsLivedApartUsesSingleRules: false,
-      allowsSpousalIra: false,
-    },
-    mfj: {
-      coveredPhaseout: iraRange(mfjCovered[0], mfjCovered[1]),
-      nonCoveredSpouseCoveredPhaseout: iraRange(mfjNonCovered[0], mfjNonCovered[1]),
-      rothPhaseout: iraRange(rothMfj[0], rothMfj[1]),
-      mfsLivedApartUsesSingleRules: false,
-      allowsSpousalIra: true,
-    },
-    mfs: {
-      coveredPhaseout: MFS_IRA_PHASEOUT,
-      nonCoveredSpouseCoveredPhaseout: MFS_IRA_PHASEOUT,
-      rothPhaseout: MFS_IRA_PHASEOUT,
-      mfsLivedApartUsesSingleRules: true,
-      allowsSpousalIra: false,
-    },
+    single: iraRule(iraRange(single[0], single[1]), null, iraRange(rothSingle[0], rothSingle[1])),
+    hoh: iraRule(iraRange(single[0], single[1]), null, iraRange(rothSingle[0], rothSingle[1])),
+    mfj: iraRule(
+      iraRange(mfjCovered[0], mfjCovered[1]),
+      iraRange(mfjNonCovered[0], mfjNonCovered[1]),
+      iraRange(rothMfj[0], rothMfj[1]),
+      false,
+      true,
+    ),
+    mfs: iraRule(MFS_IRA_PHASEOUT, MFS_IRA_PHASEOUT, MFS_IRA_PHASEOUT, true, false),
   },
 });
 
 const ADOPTION_ALLOWED_BY_STATUS: Record<FilingStatus, boolean> = { single: true, hoh: true, mfj: true, mfs: false };
-const ADOPTION_CARRYFORWARD_NEEDS_JOINT_ORIGIN_BY_STATUS: Record<FilingStatus, boolean> = {
-  single: false,
-  hoh: false,
-  mfj: false,
-  mfs: true,
-};
+const ADOPTION_CF_JOINT_ORIGIN: Record<FilingStatus, boolean> = { single: false, hoh: false, mfj: false, mfs: true };
 const STUDENT_LOAN_INTEREST_MAX_CENTS = d(2_500);
 const SAVERS_CONTRIBUTION_BASE_CENTS = d(2_000);
+const FORM_5695_IRA_2023_TO_2025: Form5695YearParams = {
+  partIPropertyActive: true,
+  partICarryforwardAllowed: true,
+  partIRatePercent: 30,
+  batteryStorageEligible: true,
+  batteryStorageMinKwh: 3,
+  fuelCellCapPerHalfKwCents: d(500),
+  partIIActive: true,
+  partIIRegime: "ira_2023_2025",
+  partIIRatePercent: 30,
+  generalAnnualCapCents: d(1_200),
+  exteriorDoorPerDoorCapCents: d(250),
+  exteriorDoorsMaxCapCents: d(500),
+  windowsAndSkylightsCapCents: d(600),
+  homeEnergyAuditCapCents: d(150),
+  residentialEnergyPropertyItemCapCents: d(600),
+  furnaceOrBoilerCapCents: d(600),
+  heatPumpAndBiomassAnnualCapCents: d(2_000),
+};
+const FORM_5695_2022: Form5695YearParams = {
+  ...FORM_5695_IRA_2023_TO_2025,
+  batteryStorageEligible: false,
+  partIIActive: true,
+  partIIRegime: "pre_ira_2022",
+  partIIRatePercent: 10,
+  generalAnnualCapCents: d(500),
+  exteriorDoorPerDoorCapCents: d(500),
+  exteriorDoorsMaxCapCents: d(500),
+  windowsAndSkylightsCapCents: d(200),
+  homeEnergyAuditCapCents: 0,
+  residentialEnergyPropertyItemCapCents: d(300),
+  furnaceOrBoilerCapCents: d(150),
+  heatPumpAndBiomassAnnualCapCents: d(300),
+};
+const FORM_5695_2026_OBBB_SUNSET: Form5695YearParams = {
+  ...FORM_5695_IRA_2023_TO_2025,
+  partIPropertyActive: false,
+  batteryStorageEligible: false,
+  partIIActive: false,
+  partIIRegime: "repealed_2026",
+};
 
 export const INDIVIDUAL_BREAKS_PARAMS: Record<TaxYear, IndividualBreaksYearParams> = {
   2022: {
@@ -209,7 +243,7 @@ export const INDIVIDUAL_BREAKS_PARAMS: Record<TaxYear, IndividualBreaksYearParam
     },
     adoption: adoption(14_890, 223_410, 263_410, 0),
     adoptionAllowedByStatus: ADOPTION_ALLOWED_BY_STATUS,
-    adoptionCarryforwardNeedsJointOriginByStatus: ADOPTION_CARRYFORWARD_NEEDS_JOINT_ORIGIN_BY_STATUS,
+    adoptionCarryforwardNeedsJointOriginByStatus: ADOPTION_CF_JOINT_ORIGIN,
     seRetirement: seRet(61_000, 20_500, 6_500, 0),
     ira: iraYear(6_000, 1_000, [68_000, 78_000], [109_000, 129_000], [204_000, 214_000], [129_000, 144_000], [204_000, 214_000]),
     qcdAnnualCapCents: d(100_000),
@@ -240,7 +274,7 @@ export const INDIVIDUAL_BREAKS_PARAMS: Record<TaxYear, IndividualBreaksYearParam
     },
     adoption: adoption(15_950, 239_230, 279_230, 0),
     adoptionAllowedByStatus: ADOPTION_ALLOWED_BY_STATUS,
-    adoptionCarryforwardNeedsJointOriginByStatus: ADOPTION_CARRYFORWARD_NEEDS_JOINT_ORIGIN_BY_STATUS,
+    adoptionCarryforwardNeedsJointOriginByStatus: ADOPTION_CF_JOINT_ORIGIN,
     seRetirement: seRet(66_000, 22_500, 7_500, 0),
     ira: iraYear(6_500, 1_000, [73_000, 83_000], [116_000, 136_000], [218_000, 228_000], [138_000, 153_000], [218_000, 228_000]),
     qcdAnnualCapCents: d(100_000),
@@ -271,7 +305,7 @@ export const INDIVIDUAL_BREAKS_PARAMS: Record<TaxYear, IndividualBreaksYearParam
     },
     adoption: adoption(16_810, 252_150, 292_150, 0),
     adoptionAllowedByStatus: ADOPTION_ALLOWED_BY_STATUS,
-    adoptionCarryforwardNeedsJointOriginByStatus: ADOPTION_CARRYFORWARD_NEEDS_JOINT_ORIGIN_BY_STATUS,
+    adoptionCarryforwardNeedsJointOriginByStatus: ADOPTION_CF_JOINT_ORIGIN,
     seRetirement: seRet(69_000, 23_000, 7_500, 0),
     ira: iraYear(7_000, 1_000, [77_000, 87_000], [123_000, 143_000], [230_000, 240_000], [146_000, 161_000], [230_000, 240_000]),
     qcdAnnualCapCents: d(105_000),
@@ -302,7 +336,7 @@ export const INDIVIDUAL_BREAKS_PARAMS: Record<TaxYear, IndividualBreaksYearParam
     },
     adoption: adoption(17_280, 259_190, 299_190, 5_000),
     adoptionAllowedByStatus: ADOPTION_ALLOWED_BY_STATUS,
-    adoptionCarryforwardNeedsJointOriginByStatus: ADOPTION_CARRYFORWARD_NEEDS_JOINT_ORIGIN_BY_STATUS,
+    adoptionCarryforwardNeedsJointOriginByStatus: ADOPTION_CF_JOINT_ORIGIN,
     seRetirement: seRet(70_000, 23_500, 7_500, 11_250),
     ira: iraYear(7_000, 1_000, [79_000, 89_000], [126_000, 146_000], [236_000, 246_000], [150_000, 165_000], [236_000, 246_000]),
     qcdAnnualCapCents: d(108_000),
@@ -333,7 +367,7 @@ export const INDIVIDUAL_BREAKS_PARAMS: Record<TaxYear, IndividualBreaksYearParam
     },
     adoption: adoption(17_670, 265_080, 305_080, 5_120),
     adoptionAllowedByStatus: ADOPTION_ALLOWED_BY_STATUS,
-    adoptionCarryforwardNeedsJointOriginByStatus: ADOPTION_CARRYFORWARD_NEEDS_JOINT_ORIGIN_BY_STATUS,
+    adoptionCarryforwardNeedsJointOriginByStatus: ADOPTION_CF_JOINT_ORIGIN,
     seRetirement: seRet(72_000, 24_500, 8_000, 11_250, 150_000),
     ira: iraYear(7_500, 1_100, [81_000, 91_000], [129_000, 149_000], [242_000, 252_000], [153_000, 168_000], [242_000, 252_000]),
     qcdAnnualCapCents: d(111_000),
