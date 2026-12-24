@@ -220,7 +220,7 @@ describe("PDF preflight indirect stream references", { timeout: 120_000 }, () =>
     const body = new Uint8Array(deflateSync(ascii("test")));
     const length = singleLengthObject(9, 0, String(body.length));
     for (const objects of [
-      singleLengthObject(9, 0, body.length + " junk"),
+      singleLengthObject(9, 0, `${body.length} junk`),
       singleLengthObject(9, 0, "10 0 R junk") + singleLengthObject(10, 0, String(body.length)),
       length + "(".repeat(100_000),
     ]) {

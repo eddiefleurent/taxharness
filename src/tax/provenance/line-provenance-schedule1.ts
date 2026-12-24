@@ -272,6 +272,17 @@ export function buildSchedule1(ctx: Ctx): LineProvenance[] {
   );
   emitPartLine(
     ctx,
+    "24f",
+    "Contributions to section 501(c)(18)(D) pension plans",
+    fed.section501c18dCents,
+    "input.w2s",
+    "Schedule 1 line 24f; IRC §501(c)(18)(D); IRC §219(b)(3)",
+    "W-2 Box 12 code H contributions to a section 501(c)(18)(D) plan, limited to the lesser of $7,000 or 25% of compensation",
+    part2Parts,
+    out,
+  );
+  emitPartLine(
+    ctx,
     "24z",
     "Other adjustments to income",
     fed.otherAdjustmentsCents,

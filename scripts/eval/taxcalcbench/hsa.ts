@@ -21,13 +21,15 @@ function ownerCoverage(hsa: Fields, partial: Fields, suffix: "TP" | "SP"): Owner
   const base: Coverage | undefined = status === "FAMILY" ? "family" : status === "SELF" || status === "SELF_ONLY" ? "self" : undefined;
   const over55Months =
     monthCount(partial, `hsaMonthsOver55NoMedSelf${suffix}`) + monthCount(partial, `hsaMonthsOver55NoMedFamily${suffix}`);
-  if (familyHelpers.statedNo(hsa.value(`hsaStatusChange${suffix === "TP" ? "DurYrTP" : "DurYrSP"}`))) {
-    return base ? { coverage: base, months: 12, over55: false } : undefined;
-  }
   const selfMonths = monthCount(partial, `hsaMonthsCoverSelf${suffix}`);
   const familyMonths = monthCount(partial, `hsaMonthsCoverFamily${suffix}`);
   const months = Math.min(12, selfMonths + familyMonths);
-  if (months === 0) return undefined;
+  if (months === 0) {
+    if (familyHelpers.statedNo(hsa.value(`hsaStatusChange${suffix === "TP" ? "DurYrTP" : "DurYrSP"}`))) {
+      return base ? { coverage: base, months: 12, over55: false } : undefined;
+    }
+    return undefined;
+  }
   if (selfMonths > 0 && familyMonths > 0)
     hsa.warnings.push("HSA coverage changed between self-only and family during the year. Limit uses the longer coverage type.");
   return { coverage: familyMonths >= selfMonths ? "family" : "self", months, over55: over55Months > 0 };

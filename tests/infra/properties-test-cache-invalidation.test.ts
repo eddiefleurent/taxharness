@@ -84,9 +84,9 @@ describe("test cache invalidation scope", () => {
     const keys = (PATH: string) => computeTestKeys([scan, tool, fixture], { cwd: root, env: { PATH } });
     expect(keys("/bin").get(tool)).not.toBe(keys("/other").get(tool));
     for (const dir of ["tests/fixtures", "scripts", "formal", "migrations", "public", "calculators", "privacy", "refunds", "terms"]) {
-      write(root, dir + "/input.txt", "before");
+      write(root, `${dir}/input.txt`, "before");
       const before = keys("/bin");
-      write(root, dir + "/input.txt", "after");
+      write(root, `${dir}/input.txt`, "after");
       if (dir === "tests/fixtures") expect(keys("/bin").get(fixture)).not.toBe(before.get(fixture));
       expect(keys("/bin").get(scan)).not.toBe(before.get(scan));
     }

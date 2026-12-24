@@ -52,7 +52,7 @@ function transferActivities(
 ) {
   const amounts = new Map<string, number>();
   for (const [i, a] of (f.form8582?.activities ?? []).entries()) {
-    const source = (a.sourceKind ?? "passive_activity") + ":" + (a.sourceIndex ?? i);
+    const source = `${a.sourceKind ?? "passive_activity"}:${a.sourceIndex ?? i}`;
     amounts.set(source, a.disallowedCarryforwardOutCents);
     if (a.disallowedCarryforwardOutCents)
       entries.push({ kind: "passive", amountCents: a.disallowedCarryforwardOutCents, source, provenance: "calculated" });
@@ -63,7 +63,7 @@ function transferActivities(
       name: a.name,
       activityKind: a.activityKind,
       currentIncomeOrLossCents: 0,
-      priorSuspendedLossCents: amounts.get("passive_activity:" + i) ?? 0,
+      priorSuspendedLossCents: amounts.get(`passive_activity:${i}`) ?? 0,
       activeRentalParticipation: a.activeRentalParticipation,
     }));
   if (input.scheduleEProperties?.length)
@@ -74,14 +74,14 @@ function transferActivities(
       propertyType: a.propertyType,
       isRoyalty: a.isRoyalty,
       activeRentalParticipation: a.activeRentalParticipation,
-      priorSuspendedLossCents: amounts.get("schedule_e_property:" + i) ?? 0,
+      priorSuspendedLossCents: amounts.get(`schedule_e_property:${i}`) ?? 0,
     }));
   if (input.k1s?.length)
     seed.k1s = input.k1s.map((a, i) => ({
       id: a.id,
       entityName: a.entityName,
       entityType: a.entityType,
-      priorSuspendedLossCents: amounts.get("k1:" + i) ?? 0,
+      priorSuspendedLossCents: amounts.get(`k1:${i}`) ?? 0,
     }));
   const k1Offset = input.k1s?.length ?? 0;
   if (input.scheduleK1s?.length)

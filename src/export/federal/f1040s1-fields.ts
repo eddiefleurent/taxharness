@@ -36,6 +36,7 @@ export const SCHEDULE_1_FIELDS = {
   line18EarlyWithdrawalPenalty: p2("08"),
   line20IraDeduction: p2("12"),
   line21StudentLoanInterest: p2("13"),
+  line24fSection501c18d: p2("21"),
   line24hDiscriminationLegalFees: p2("23"),
   line24iWhistleblowerLegalFees: p2("24"),
   line24jForeignHousingDeduction: p2("25"),
@@ -56,6 +57,7 @@ interface ScheduleOneAmounts {
   seHealthInsuranceCents: number;
   iraDeductionCents: number;
   studentLoanInterestCents: number;
+  section501c18dCents: number;
   legalFees24hCents: number;
   legalFees24iCents: number;
   foreignHousingDeductionCents: number;
@@ -87,6 +89,7 @@ function scheduleOneAmounts(input: TaxReturnInput, result: TaxCalculationResult)
     seHealthInsuranceCents: breaks.seHealthInsuranceDeductionCents,
     iraDeductionCents: breaks.iraDeductionCents,
     studentLoanInterestCents: breaks.studentLoanInterestDeductionCents,
+    section501c18dCents: federal.section501c18dCents,
     legalFees24hCents: federal.legalFeeAdjustments?.schedule1Line24hCents ?? 0,
     legalFees24iCents: federal.legalFeeAdjustments?.schedule1Line24iCents ?? 0,
     foreignHousingDeductionCents: federal.form2555?.housingDeductionCents ?? 0,
@@ -190,6 +193,7 @@ export function mapSchedule1Fields(input: TaxReturnInput, result: TaxCalculation
   out.nonZero(F.line18EarlyWithdrawalPenalty, amounts.earlyWithdrawalPenaltyCents);
   out.nonZero(F.line20IraDeduction, amounts.iraDeductionCents);
   out.nonZero(F.line21StudentLoanInterest, amounts.studentLoanInterestCents);
+  out.nonZero(F.line24fSection501c18d, amounts.section501c18dCents);
   out.nonZero(F.line24hDiscriminationLegalFees, amounts.legalFees24hCents);
   out.nonZero(F.line24iWhistleblowerLegalFees, amounts.legalFees24iCents);
   if (amounts.otherAdjustmentsCents !== 0) {
@@ -198,6 +202,7 @@ export function mapSchedule1Fields(input: TaxReturnInput, result: TaxCalculation
   }
   out.nonZero(F.line24jForeignHousingDeduction, amounts.foreignHousingDeductionCents);
   const line25Cents = sumSafeCents([
+    amounts.section501c18dCents,
     amounts.legalFees24hCents,
     amounts.legalFees24iCents,
     amounts.foreignHousingDeductionCents,

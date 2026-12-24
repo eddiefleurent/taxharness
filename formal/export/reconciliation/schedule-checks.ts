@@ -198,6 +198,9 @@ export function checkScheduleBag(
       checks++;
     }
   }
+  if (engine.section501c18dCents > 0 && bagHas(bag, "f1040s1")) {
+    checks += checkAmounts("f1040s1", [[SCHEDULE_1_FIELDS.line24fSection501c18d, engine.section501c18dCents]]);
+  }
   if (engine.legalFeeAdjustments && bagHas(bag, "f1040s1")) {
     if (engine.legalFeeAdjustments.schedule1Line24hCents > 0) {
       checks += checkAmounts("f1040s1", [[SCHEDULE_1_FIELDS.line24hDiscriminationLegalFees, engine.legalFeeAdjustments.schedule1Line24hCents]]);

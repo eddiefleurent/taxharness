@@ -99,6 +99,7 @@ export function checkTransferSheet(
   checkPair("Sch 1 L14", optLine("Form 1040", "Sch 1 L14"), BigInt(f.form3903?.schedule1Line14Cents ?? 0), s1?.(SCHEDULE_1_FIELDS.line14MovingExpenses));
   checkPair("Sch 1 L15", optLine("Form 1040", "Sch 1 L15"), BigInt(f.deductibleHalfSeTaxCents), s1?.(SCHEDULE_1_FIELDS.line15HalfSeTax));
   checkPair("Sch 1 L18", optLine("Form 1040", "Sch 1 L18"), BigInt(f.earlyWithdrawalPenaltyCents), s1?.(SCHEDULE_1_FIELDS.line18EarlyWithdrawalPenalty));
+  checkPair("Sch 1 L24f", optLine("Form 1040", "Sch 1 L24f"), BigInt(f.section501c18dCents), s1?.(SCHEDULE_1_FIELDS.line24fSection501c18d));
   checkPair("Sch 1 L24h", optLine("Form 1040", "Sch 1 L24h"), BigInt(f.legalFeeAdjustments?.schedule1Line24hCents ?? 0), s1?.(SCHEDULE_1_FIELDS.line24hDiscriminationLegalFees));
   checkPair("Sch 1 L24i", optLine("Form 1040", "Sch 1 L24i"), BigInt(f.legalFeeAdjustments?.schedule1Line24iCents ?? 0), s1?.(SCHEDULE_1_FIELDS.line24iWhistleblowerLegalFees));
   checkPair("Sch 1 L24z", optLine("Form 1040", "Sch 1 L24z"), BigInt(f.otherAdjustmentsCents), s1?.(SCHEDULE_1_FIELDS.line24zOtherAdjustments));
@@ -112,6 +113,7 @@ export function checkTransferSheet(
     optLine("Form 1040", "Sch 1 L15") +
     optLine("Form 1040", "Sch 1 L18") +
     optLine("Form 1040", "Sch 1 L21") +
+    optLine("Form 1040", "Sch 1 L24f") +
     optLine("Form 1040", "Sch 1 L24h") +
     optLine("Form 1040", "Sch 1 L24i") +
     optLine("Form 1040", "Sch 1 L24z");

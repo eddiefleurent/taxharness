@@ -7,6 +7,7 @@ import type { Form8962Result } from "./core/form-8962.js";
 import type { ElectiveDeferralsResult, Form8958Result } from "./core/index.js";
 import type { FilingStatus, RoundingMode, TaxYear } from "./core/schemas.js";
 import type { ApportionedStateReturn, StateReturnResult } from "./core/state-types.js";
+import type { Section501c18dResult } from "./core/w2-box12-evidence.js";
 import type { Form1116BasketSummary, Form1116PassiveResult } from "./credits.js";
 import type { DependentCreditsResult } from "./dependent-credits.js";
 import type { ScheduleFResult, ScheduleJResult } from "./farm-schedule.js";
@@ -169,6 +170,7 @@ export interface Federal1040Result {
   form2106?: Form2106Result;
   form3903?: Form3903Result;
   legalFeeAdjustments?: LegalFeeAdjustmentsResult;
+  section501c18d?: Section501c18dResult;
   irc1341?: Irc1341Result;
   publicSafety402l?: PublicSafety402lResult;
   clergyTax?: ClergyTaxResult;
@@ -201,6 +203,8 @@ export interface Federal1040Result {
   deductibleHalfSeTaxCents: number;
   earlyWithdrawalPenaltyCents: number;
   otherAdjustmentsCents: number;
+  section501c18dCents: number;
+  schedule1Line24fCents: number;
   totalIncomeCents: number;
   adjustmentsCents: number;
   agiCents: number;

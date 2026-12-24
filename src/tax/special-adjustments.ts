@@ -11,6 +11,7 @@ import type {
   LegalFeeAdjustmentInput,
   TaxReturnInput,
 } from "./core/schemas.js";
+import { evaluateSection501c18d, type Section501c18dResult } from "./core/w2-box12-evidence.js";
 
 const PERFORMING_ARTIST_AGI_CAP_CENTS = 1_600_000;
 const PERFORMING_ARTIST_MIN_WAGES_CENTS = 20_000;
@@ -328,8 +329,10 @@ interface SpecialAdjustmentsEval {
   form2106?: Form2106Result;
   form3903?: Form3903Result;
   legalFeeAdjustments?: LegalFeeAdjustmentsResult;
+  section501c18d?: Section501c18dResult;
   schedule1Line12Cents: number;
   schedule1Line14Cents: number;
+  schedule1Line24fCents: number;
   schedule1Line24hCents: number;
   schedule1Line24iCents: number;
   totalAboveLineCents: number;
@@ -338,37 +341,58 @@ interface SpecialAdjustmentsEval {
 }
 
 export function evaluateSpecialAdjustmentsForIncome(
-  input: {
-    form2106?: Form2106Input | undefined;
-    form3903?: Form3903Input | undefined;
-    legalFeeAdjustments?: LegalFeeAdjustmentInput | undefined;
-    educatorExpenses?: TaxReturnInput["educatorExpenses"];
-  },
+  input: Pick<TaxReturnInput, "form2106" | "form3903" | "legalFeeAdjustments" | "educatorExpenses" | "w2s">,
   agiBeforeForm2106Cents: number,
   params: ReturnTaxParams,
   math: LineMath,
+  electiveDeferrals?: { primary?: { section501c18dExcessCents?: number }; spouse?: { section501c18dExcessCents?: number } },
 ): SpecialAdjustmentsEval {
   const f2106 = calculateForm2106(input.form2106, agiBeforeForm2106Cents, params, math);
   const f3903 = calculateForm3903(input.form3903, math);
   const legal = calculateLegalFeeAdjustments(input.legalFeeAdjustments, math);
   const educatorExcess = calculateEducatorExcessItemizedCents(input.educatorExpenses, params, math);
+  const section501c18d = evaluateSection501c18d(input.w2s, params.includesSpouseWages, math, electiveDeferrals);
   const schedule1Line12Cents = f2106?.result.schedule1Line12Cents ?? 0;
   const schedule1Line14Cents = f3903?.result.schedule1Line14Cents ?? 0;
+  const schedule1Line24fCents = section501c18d?.deductionCents ?? 0;
   const schedule1Line24hCents = legal?.result.schedule1Line24hCents ?? 0;
   const schedule1Line24iCents = legal?.result.schedule1Line24iCents ?? 0;
+  const section501c18dWarnings: EngineWarning[] =
+    section501c18d && section501c18d.preRoundingDeductionCents < section501c18d.contributionsCents
+      ? [
+          {
+            code: "SECTION_501C18D_DEDUCTION_CAPPED",
+            message: `W-2 Box 12 code H contributions (${formatUsd(section501c18d.contributionsCents)}) are limited by the section 501(c)(18)(D) deduction cap of $7,000 or 25% of compensation and the IRC §402(g) elective deferral limit; ${formatUsd(section501c18d.deductionCents)} is deducted on Schedule 1 line 24f.`,
+          },
+        ]
+      : [];
   return {
     ...(f2106 && { form2106: f2106.result }),
     ...(f3903 && { form3903: f3903.result }),
     ...(legal && { legalFeeAdjustments: legal.result }),
+    ...(section501c18d && { section501c18d }),
     schedule1Line12Cents,
     schedule1Line14Cents,
+    schedule1Line24fCents,
     schedule1Line24hCents,
     schedule1Line24iCents,
-    totalAboveLineCents: sumSafeCents([schedule1Line12Cents, schedule1Line14Cents, schedule1Line24hCents, schedule1Line24iCents]),
+    totalAboveLineCents: sumSafeCents([
+      schedule1Line12Cents,
+      schedule1Line14Cents,
+      schedule1Line24fCents,
+      schedule1Line24hCents,
+      schedule1Line24iCents,
+    ]),
     specialLine16Extras: {
       impairmentRelatedWorkExpensesCents: f2106?.result.scheduleALine16Cents ?? 0,
       excessEducatorExpensesCents: educatorExcess.excessCents,
     },
-    warnings: [...(f2106?.warnings ?? []), ...(f3903?.warnings ?? []), ...(legal?.warnings ?? []), ...educatorExcess.warnings],
+    warnings: [
+      ...(f2106?.warnings ?? []),
+      ...(f3903?.warnings ?? []),
+      ...(legal?.warnings ?? []),
+      ...section501c18dWarnings,
+      ...educatorExcess.warnings,
+    ],
   };
 }

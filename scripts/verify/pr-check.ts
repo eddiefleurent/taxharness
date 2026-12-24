@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { type PrCheckCommand, type PrCheckPlan, planPrCheck } from "./pr-check-plan.js";
+import { createStderrProgress } from "./pr-check-progress.js";
 import {
   allTopLevelTests,
   capFailureOutput,
@@ -164,7 +165,7 @@ async function main(argv: readonly string[]): Promise<number> {
     printPlan(plan, options.json);
     return 0;
   }
-  const steps = await executePlan(plan, root);
+  const steps = await executePlan(plan, root, options.json ? {} : createStderrProgress());
   const totalMs = Math.round(performance.now() - started);
   const summary: PrCheckSummary = {
     ok: steps.every((step) => step.status !== "failed"),

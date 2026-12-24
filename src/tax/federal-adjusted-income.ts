@@ -28,7 +28,6 @@ import { evaluateRentalSafeHarbors } from "./rental-safe-harbors.js";
 import { calculateSeHealthInsuranceDeduction, calculateSeRetirementDeduction, seBusinessWarnings } from "./se-benefits.js";
 import { evaluateSpecialAdjustmentsForIncome } from "./special-adjustments.js";
 import { taxableStateTaxRefundCents } from "./state-tax-refund.js";
-
 export function calculateFederalAdjustedIncome(
   input: TaxReturnInput,
   params: ReturnTaxParams,
@@ -179,7 +178,6 @@ export function calculateFederalAdjustedIncome(
       const { form8606, spouseForm8606, form5329, warnings: retirementWarnings } = refreshed;
       ret = { ...refreshed, form8606, spouseForm8606, form5329, retirementWarnings };
     }
-
     const incomeBeforeScheduleECents = sumSafeCents([
       wagesCents,
       taxableInterestCents,
@@ -272,6 +270,7 @@ export function calculateFederalAdjustedIncome(
       sumSafeCents([f8815.totalIncomeCents, nolLine8aCents, -baseAdjustmentsCents]),
       params,
       math,
+      sources.electiveDeferrals.result,
     );
     const adjustmentsCents = sumSafeCents([baseAdjustmentsCents, special.totalAboveLineCents]);
     const preNolAgiCents = sumSafeCents([f8815.totalIncomeCents, -adjustmentsCents]);
@@ -302,7 +301,6 @@ export function calculateFederalAdjustedIncome(
     };
   };
   const cycle = resolveAdjustedIncomeFixedPoint(input.iraDeduction !== undefined, evaluateCycle);
-
   const {
     passiveOutcome,
     form461Eval,
@@ -357,7 +355,6 @@ export function calculateFederalAdjustedIncome(
       "PASSIVE_LOSS_LIMITED_FORM_8582",
       `Carry forward ${formatUsd(passiveLossDisallowedCents)} of disallowed passive rental loss from Form 8582.`,
     );
-
   return {
     ...cycleFields,
     form5329: f5329Excess.form5329,
@@ -392,6 +389,9 @@ export function calculateFederalAdjustedIncome(
     form2106: special.form2106,
     form3903: special.form3903,
     legalFeeAdjustments: special.legalFeeAdjustments,
+    section501c18d: special.section501c18d,
+    section501c18dCents: special.schedule1Line24fCents,
+    schedule1Line24fCents: special.schedule1Line24fCents,
     specialLine16Extras: special.specialLine16Extras,
     adjustmentsCents,
     agiCents: sumSafeCents([totalIncomeCents, -adjustmentsCents]),

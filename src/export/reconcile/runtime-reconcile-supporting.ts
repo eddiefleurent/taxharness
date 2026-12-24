@@ -61,6 +61,7 @@ export function reconcileSupportingForms(
     check(s1, SCHEDULE_1_FIELDS.line10AdditionalIncome, scheduleOneAdditionalIncomeCents(f));
     check(s1, SCHEDULE_1_FIELDS.line12Form2106, f.form2106?.schedule1Line12Cents ?? 0);
     check(s1, SCHEDULE_1_FIELDS.line14MovingExpenses, f.form3903?.schedule1Line14Cents ?? 0);
+    check(s1, SCHEDULE_1_FIELDS.line24fSection501c18d, f.section501c18dCents);
     check(s1, SCHEDULE_1_FIELDS.line24hDiscriminationLegalFees, f.legalFeeAdjustments?.schedule1Line24hCents ?? 0);
     check(s1, SCHEDULE_1_FIELDS.line24iWhistleblowerLegalFees, f.legalFeeAdjustments?.schedule1Line24iCents ?? 0);
     check(s1, SCHEDULE_1_FIELDS.line26Adjustments, f.adjustmentsCents);

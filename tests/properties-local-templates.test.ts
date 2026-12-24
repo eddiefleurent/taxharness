@@ -26,7 +26,7 @@ it.each([false, true])("loads mixed roots and checks packaged bytes for state=%s
     expect(await load()).toEqual(new Uint8Array(bytes));
     writeFileSync(path, "%PDF-1.6\n%%EOF\n");
     await expect(load()).rejects.toThrow(/SHA-256 mismatch/);
-    for (const invalid of ["", "bad", "0".repeat(64) + "  unrelated.pdf"]) {
+    for (const invalid of ["", "bad", `${"0".repeat(64)}  unrelated.pdf`]) {
       writeFileSync(manifest, invalid);
       await expect(load()).rejects.toThrow(/SHA-256/);
     }

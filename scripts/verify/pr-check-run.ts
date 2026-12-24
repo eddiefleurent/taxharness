@@ -1,9 +1,12 @@
-import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { availableParallelism } from "node:os";
 import { allTestFiles } from "../../vitest-projects.js";
+import { type ConcurrencyGate, createConcurrencyGate } from "./concurrency-gate.js";
+import { failOnStderrEnv, runCommands, runTrackedCommand, type StepRun } from "./pr-check-commands.js";
+import { capFailureOutput } from "./pr-check-output.js";
 import { fullSuiteCommand, type PrCheckCommand, type PrCheckPlan, type PrCheckStepKind, type PrCheckStepPlan } from "./pr-check-plan.js";
+import { type PrCheckProgress, parsePositiveInt } from "./pr-check-progress.js";
+
+export { capFailureOutput, MAX_FAILURE_OUTPUT_CHARS } from "./pr-check-output.js";
 
 export const HEAVY_GATE_KINDS = new Set<PrCheckStepKind>([
   "formal-z3",
@@ -17,22 +20,6 @@ export const HEAVY_GATE_KINDS = new Set<PrCheckStepKind>([
 export type PrCheckStepStatus = "passed" | "failed" | "skipped";
 export type PrCheckMode = "all" | "tests" | "gates";
 
-export const MAX_FAILURE_OUTPUT_CHARS = 20_000;
-const FAILURE_OUTPUT_HEAD_CHARS = 2_000;
-
-export function capFailureOutput(output: string, maxChars = MAX_FAILURE_OUTPUT_CHARS): string {
-  if (maxChars <= 0) return "";
-  if (output.length <= maxChars) return output;
-  if (maxChars < 64) return output.slice(output.length - maxChars);
-  const headBudget = Math.min(FAILURE_OUTPUT_HEAD_CHARS, Math.floor(maxChars / 4));
-  const head = output.slice(0, headBudget);
-  const markerReserve = `\n... [${output.length} chars omitted] ...\n`.length;
-  const tailBudget = Math.max(1, maxChars - head.length - markerReserve);
-  const tail = output.slice(output.length - tailBudget);
-  const omitted = output.length - head.length - tail.length;
-  return `${head}\n... [${omitted} chars omitted] ...\n${tail}`;
-}
-
 export interface PrCheckStepResult {
   name: string;
   status: PrCheckStepStatus;
@@ -42,18 +29,8 @@ export interface PrCheckStepResult {
   output: string;
 }
 
-interface CommandOutcome {
-  code: number;
-  stdout: string;
-  stderr: string;
-  durationMs: number;
-  missing: boolean;
-}
-
-interface PreparedCommand {
-  command: PrCheckCommand;
-  env: NodeJS.ProcessEnv;
-  cleanup: () => void;
+export interface ExecutePlanOptions extends PrCheckProgress {
+  lightConcurrency?: number;
 }
 
 interface AffectedPayload {
@@ -61,19 +38,12 @@ interface AffectedPayload {
   affected: string[];
 }
 
-interface StepRun {
-  code: number;
-  durationMs: number;
-  stdout: string;
-  stderr: string;
-  skipped: boolean;
-  reason: string | null;
-}
-
 interface ExecutionState {
   root: string;
   plan: PrCheckPlan;
   isCi: boolean;
+  progress: PrCheckProgress;
+  lightGate: ConcurrencyGate;
   promises: Map<string, Promise<PrCheckStepResult>>;
   affected: Map<string, AffectedPayload>;
   heavyQueue: Promise<void>;
@@ -98,81 +68,6 @@ function isCiEnvironment(): boolean {
   return value !== "0" && value !== "false";
 }
 
-function isMissingExecutable(error: Error): boolean {
-  return "code" in error && error.code === "ENOENT";
-}
-
-function runCommand(command: string, args: readonly string[], root: string, env: NodeJS.ProcessEnv): Promise<CommandOutcome> {
-  const started = performance.now();
-  return new Promise((done) => {
-    let stdout = "";
-    let stderr = "";
-    let missing = false;
-    let settled = false;
-    const child = spawn(command, [...args], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
-    const finish = (code: number) => {
-      if (settled) return;
-      settled = true;
-      done({ code, stdout, stderr, durationMs: Math.round(performance.now() - started), missing });
-    };
-    child.stdout?.setEncoding("utf8");
-    child.stderr?.setEncoding("utf8");
-    child.stdout?.on("data", (chunk: string) => {
-      stdout += chunk;
-    });
-    child.stderr?.on("data", (chunk: string) => {
-      stderr += chunk;
-    });
-    child.on("error", (error: Error) => {
-      if (isMissingExecutable(error)) missing = true;
-      stderr += `${error.message}\n`;
-      finish(1);
-    });
-    child.on("close", (code) => {
-      finish(code ?? 1);
-    });
-  });
-}
-
-function withToolPath(command: PrCheckCommand): PrCheckCommand {
-  if (command.command === "ruff") {
-    const bin = process.env.RUFF;
-    if (bin !== undefined && bin.length > 0) return { command: bin, args: command.args };
-  }
-  if (command.command === "semguard") {
-    const bin = process.env.SEMGUARD;
-    if (bin !== undefined && bin.length > 0) return { command: bin, args: command.args };
-  }
-  return command;
-}
-
-function failOnStderrEnv(): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env };
-  if (env.TAXHARNESS_FAIL_ON_STDERR === undefined) env.TAXHARNESS_FAIL_ON_STDERR = "1";
-  return env;
-}
-
-function prepareCommands(step: PrCheckStepPlan, root: string): PreparedCommand[] {
-  if (step.kind !== "vite-build") {
-    const env = step.kind === "tests" ? failOnStderrEnv() : process.env;
-    return step.commands.map((command) => ({ command: withToolPath(command), env, cleanup: () => undefined }));
-  }
-  const tempDir = mkdtempSync(join(tmpdir(), "taxharness-pr-check-"));
-  const configPath = join(tempDir, "vite.config.mts");
-  const cacheDir = join(root, ".cache", "vite-pr-check");
-  const configText = [
-    `import base from ${JSON.stringify(resolve(root, "vite.config.ts"))};`,
-    `export default { ...base, root: ${JSON.stringify(resolve(root))}, cacheDir: ${JSON.stringify(cacheDir)} };`,
-    "",
-  ].join("\n");
-  writeFileSync(configPath, configText);
-  return step.commands.map((command) => ({
-    command: { command: command.command, args: [...command.args, "--config", configPath] },
-    env: process.env,
-    cleanup: () => rmSync(tempDir, { recursive: true, force: true }),
-  }));
-}
-
 function combineOutput(stdout: string, stderr: string): string {
   if (stdout.length === 0) return stderr;
   if (stderr.length === 0) return stdout;
@@ -194,32 +89,6 @@ function finish(
     reason,
     output: status === "failed" ? capFailureOutput(output) : output,
   };
-}
-
-async function runCommands(state: ExecutionState, step: PrCheckStepPlan): Promise<StepRun> {
-  let durationMs = 0;
-  let stdout = "";
-  let stderr = "";
-  const prepared = prepareCommands(step, state.root);
-  try {
-    for (const item of prepared) {
-      const outcome = await runCommand(item.command.command, item.command.args, state.root, item.env);
-      durationMs += outcome.durationMs;
-      stdout += outcome.stdout;
-      stderr += outcome.stderr;
-      if (outcome.missing && step.kind === "gitleaks" && !state.isCi) {
-        return { code: 0, durationMs: 0, stdout: "", stderr: "", skipped: true, reason: "gitleaks not found on PATH" };
-      }
-      if (outcome.missing) {
-        stderr += `${item.command.command} not found on PATH${state.isCi ? " (required in CI)" : ""}\n`;
-        return { code: 1, durationMs, stdout, stderr, skipped: false, reason: null };
-      }
-      if (outcome.code !== 0) return { code: outcome.code, durationMs, stdout, stderr, skipped: false, reason: null };
-    }
-    return { code: 0, durationMs, stdout, stderr, skipped: false, reason: null };
-  } finally {
-    for (const item of prepared) item.cleanup();
-  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -263,7 +132,7 @@ async function executeAffectedTests(
   } else {
     command = fullSuiteCommand(allTopLevelTests(state.root));
   }
-  const outcome = await runCommand(command.command, command.args, state.root, failOnStderrEnv());
+  const outcome = await runTrackedCommand(state, step, command, failOnStderrEnv(), 0, 1);
   if (outcome.missing) {
     const output = combineOutput(outcome.stdout, `${outcome.stderr}${command.command} not found\n`);
     return finish(step, "failed", outcome.durationMs, null, output);
@@ -272,47 +141,71 @@ async function executeAffectedTests(
   return finish(step, outcome.code === 0 ? "passed" : "failed", outcome.durationMs, null, output);
 }
 
-async function executeStep(state: ExecutionState, step: PrCheckStepPlan): Promise<PrCheckStepResult> {
-  if (step.skipped) return finish(step, "skipped", 0, step.skipReason, "");
-  try {
-    const deps = await Promise.all(
-      step.after.map((name) => {
-        const dependency = state.plan.steps.find((candidate) => candidate.name === name);
-        if (dependency === undefined) throw new Error(`unknown step dependency ${name}`);
-        return runStep(state, dependency);
-      }),
-    );
-    if (step.kind === "bundle-budget" && deps.some((dep) => dep.status !== "passed")) {
-      return finish(step, "skipped", 0, "vite-build did not pass", "");
-    }
-    if (step.kind === "e2e" && deps.some((dep) => dep.name === "vite-build" && dep.status === "failed")) {
-      return finish(step, "skipped", 0, "vite-build did not pass", "");
-    }
-    if (step.kind === "tests" && step.after.length > 0) return await executeAffectedTests(state, step, deps);
-    let run: StepRun;
-    if (HEAVY_GATE_KINDS.has(step.kind)) {
-      const testsStep = state.plan.steps.find((candidate) => candidate.kind === "tests" && !candidate.skipped);
-      if (testsStep !== undefined) await runStep(state, testsStep);
-      run = await enqueueHeavy(state, () => runCommands(state, step));
-    } else {
-      run = await runCommands(state, step);
-    }
-    const output = combineOutput(run.stdout, run.stderr);
-    if (step.kind === "affected-tests" && !run.skipped) {
-      if (run.code !== 0) return finish(step, "failed", run.durationMs, null, output);
-      const parsed = parseAffected(run.stdout);
-      if (parsed === null) {
-        return finish(step, "failed", run.durationMs, null, combineOutput(run.stdout, `${run.stderr}invalid affected-tests JSON\n`));
-      }
-      state.affected.set(step.name, parsed);
-      return finish(step, "passed", run.durationMs, null, output);
-    }
-    if (run.skipped) return finish(step, "skipped", 0, run.reason, output);
-    return finish(step, run.code === 0 ? "passed" : "failed", run.durationMs, null, output);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return finish(step, "failed", 0, null, `${message}\n`);
+async function executeActiveStep(state: ExecutionState, step: PrCheckStepPlan): Promise<PrCheckStepResult> {
+  const deps = await Promise.all(
+    step.after.map((name) => {
+      const dependency = state.plan.steps.find((candidate) => candidate.name === name);
+      if (dependency === undefined) throw new Error(`unknown step dependency ${name}`);
+      return runStep(state, dependency);
+    }),
+  );
+  if (step.kind === "bundle-budget" && deps.some((dep) => dep.status !== "passed")) {
+    return finish(step, "skipped", 0, "vite-build did not pass", "");
   }
+  if (step.kind === "e2e" && deps.some((dep) => dep.name === "vite-build" && dep.status === "failed")) {
+    return finish(step, "skipped", 0, "vite-build did not pass", "");
+  }
+  if (step.kind === "tests" && step.after.length > 0) {
+    state.progress.onStepStart?.(step);
+    return await executeAffectedTests(state, step, deps);
+  }
+  const start = async (): Promise<StepRun> => {
+    state.progress.onStepStart?.(step);
+    return await runCommands(state, step);
+  };
+  let run: StepRun;
+  if (HEAVY_GATE_KINDS.has(step.kind)) {
+    const testsStep = state.plan.steps.find((candidate) => candidate.kind === "tests" && !candidate.skipped);
+    if (testsStep !== undefined) await runStep(state, testsStep);
+    run = await enqueueHeavy(state, start);
+  } else if (step.kind !== "tests" && step.kind !== "affected-tests") {
+    await state.lightGate.acquire();
+    try {
+      run = await start();
+    } finally {
+      state.lightGate.release();
+    }
+  } else {
+    run = await start();
+  }
+  const output = combineOutput(run.stdout, run.stderr);
+  if (step.kind === "affected-tests" && !run.skipped) {
+    if (run.code !== 0) return finish(step, "failed", run.durationMs, null, output);
+    const parsed = parseAffected(run.stdout);
+    if (parsed === null) {
+      return finish(step, "failed", run.durationMs, null, combineOutput(run.stdout, `${run.stderr}invalid affected-tests JSON\n`));
+    }
+    state.affected.set(step.name, parsed);
+    return finish(step, "passed", run.durationMs, null, output);
+  }
+  if (run.skipped) return finish(step, "skipped", 0, run.reason, output);
+  return finish(step, run.code === 0 ? "passed" : "failed", run.durationMs, null, output);
+}
+
+async function executeStep(state: ExecutionState, step: PrCheckStepPlan): Promise<PrCheckStepResult> {
+  let result: PrCheckStepResult;
+  if (step.skipped) {
+    result = finish(step, "skipped", 0, step.skipReason, "");
+  } else {
+    try {
+      result = await executeActiveStep(state, step);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      result = finish(step, "failed", 0, null, `${message}\n`);
+    }
+  }
+  state.progress.onStepFinish?.(step, { name: result.name, status: result.status, durationMs: result.durationMs, reason: result.reason });
+  return result;
 }
 
 function runStep(state: ExecutionState, step: PrCheckStepPlan): Promise<PrCheckStepResult> {
@@ -323,11 +216,22 @@ function runStep(state: ExecutionState, step: PrCheckStepPlan): Promise<PrCheckS
   return promise;
 }
 
-export async function executePlan(plan: PrCheckPlan, root: string): Promise<PrCheckStepResult[]> {
+function defaultLightConcurrency(): number {
+  const override = parsePositiveInt(process.env.TAXHARNESS_PR_CHECK_CONCURRENCY);
+  if (override !== undefined) return override;
+  const cores = availableParallelism();
+  if (cores <= 2) return 1;
+  if (cores <= 4) return 2;
+  return Math.min(4, cores - 2);
+}
+
+export async function executePlan(plan: PrCheckPlan, root: string, options: ExecutePlanOptions = {}): Promise<PrCheckStepResult[]> {
   const state: ExecutionState = {
     root,
     plan,
     isCi: isCiEnvironment(),
+    progress: options,
+    lightGate: createConcurrencyGate(options.lightConcurrency ?? defaultLightConcurrency()),
     promises: new Map(),
     affected: new Map(),
     heavyQueue: Promise.resolve(),

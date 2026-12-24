@@ -47,7 +47,7 @@ To evaluate additional structured inputs, a **synthetic** fixture can include an
 }
 ```
 
-The mapper defaults to `followStatedNo: true`. A contradictory amount is suppressed when its governing answer explicitly says No. Tests can exercise the alternate interpretation with `followStatedNo: false`. Qualifying surviving spouse uses the engine's married-filing-jointly proxy and emits a warning.
+The mapper defaults to `followStatedNo: false`. A stated `No` does not discard an explicit non-zero dollar amount beside it, so the amount governs. Tests can exercise the alternate stated-No-wins interpretation with `followStatedNo: true`. Qualifying surviving spouse uses the engine's married-filing-jointly proxy and emits a warning.
 
 ## Scoring
 
