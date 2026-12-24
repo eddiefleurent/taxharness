@@ -25,6 +25,7 @@ import { TaxReturnInputSchema } from "./src/tax/core/schemas.ts";
 import { runFederalGroup } from "./formal/z3/bun_sync_runner_federal.js";
 import { runLossAmendment } from "./formal/z3/bun_sync_runner_loss_amendment.js";
 import { runReconcilers } from "./formal/z3/bun_sync_runner_reconcilers.js";
+import { runAstMutationChecks } from "./formal/z3/bun_sync_runner_ast_checks.js";
 import { runForm8582Activities } from "./formal/z3/bun_sync_form8582_activities.js";
 import { runForm461, runWorksheetB } from "./formal/z3/bun_sync_business_loss_credit_rows.js";
 import { runScheduleAValidation } from "./formal/z3/bun_sync_runner_schedule_a_validation.js";
@@ -800,4 +801,5 @@ const printedTariffs = input.printedTariffs.map((c) => {
 const { form8959, form8960, form8949, form8880, form8863, form8839, eic, creditWaterfall } = runFederalGroup(input.extraForms, taxInput);
 const lossAmendment = runLossAmendment(input.extraForms);
 const reconcilers = runReconcilers(input.extraForms);
+runAstMutationChecks(input);
 console.log(JSON.stringify({ qdcg, scheduleDWorksheet, qbi, carry, scheduleA, form8582, hsa, dependent, se, form1116, form1116Baskets, form6251, form8606, retirement, form2210, form2441, obbb, qbiMulti, form461, schedule8812WorksheetB, form8582Activities, form8962, socialSecurity, tapers, printedTariffs, form8959, form8960, form8949, form8880, form8863, form8839, eic, creditWaterfall, ...lossAmendment, ...reconcilers }));

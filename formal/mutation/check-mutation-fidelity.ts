@@ -188,7 +188,7 @@ async function main(): Promise<number> {
     if (stat.isSymbolicLink() || !stat.isFile()) throw new Error(`target ${t.rel} must be a regular file`);
   }
   const originals = new Map(targets.map((t) => [t.rel, readFileSync(path.join(ROOT, t.rel), "utf8")]));
-  const generated = targets.flatMap((t) => generateMutants(t.rel, required(originals.get(t.rel), `original ${t.rel}`), t.functions));
+  const generated = targets.flatMap((t) => generateMutants(t.rel, required(originals.get(t.rel), `original ${t.rel}`), t.excludeFunctions));
   assertUniqueEquivalenceKeys(generated);
   const { live: allLive, invalid, typeOnly } = transpileFilter(generated, originals);
   assertLiveEquivalences(new Set(allLive.map(equivalenceKey)), targets.length === MUTATION_TARGETS.length ? undefined : new Set(originals.keys()));

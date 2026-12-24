@@ -1,3 +1,5 @@
+import { EQUIVALENT_MUTANTS_AST } from "./equivalent-mutants-ast.ts";
+
 const T = "src/tax/core/tapers.ts";
 const P = "src/tax/core/printed-tariff.ts";
 const Q = "src/tax/form-8995a.ts";
@@ -486,6 +488,7 @@ export const EQUIVALENT_MUTANTS: Readonly<Record<string, string>> = {
     "an adoptionCredit with zero children and zero carryforwards contributes no credit, and when any other Worksheet B credit exists the OR is already true",
   ["src/tax/schedule-8812-worksheet-b.ts|coordinateSchedule8812WorksheetB|const mortgageInterestCreditCents = form8396Eval?.result.creditCents ?? 0;|0->1#1"]:
     "the non-Worksheet-B branch only runs when form8396 is absent, so the 0 to 1 fallback feeds adoption and Form 5695 calculators that have no credit input and is unobservable",
+  ...EQUIVALENT_MUTANTS_AST,
 };
 
 export function assertLiveEquivalences(liveKeys: ReadonlySet<string>, selectedFiles?: ReadonlySet<string>): void {

@@ -26,7 +26,7 @@ function isIndexedPath(rel: string): boolean {
 }
 
 function makeTarget(rel: string, slice = "form.value"): MutationTarget {
-  return { rel, functions: ["fn"], slice: [slice] };
+  return { rel, slice: [slice] };
 }
 
 function makeTargets(rels: readonly string[]): MutationTarget[] {

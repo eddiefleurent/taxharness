@@ -187,7 +187,7 @@ describe("shrink-only anchored coverage manifest", () => {
     if (!firstAllowlisted) throw new Error("allowlist must not be empty");
     const swapped = evaluateCoverageManifest(
       [...anchored.filter((rel) => rel !== firstAllowlisted.rel), newAnchored],
-      [...MUTATION_TARGETS, { rel: firstAllowlisted.rel, functions: ["calculateNewAnchoredForm"], slice: [firstAllowlisted.targetSlice] }],
+      [...MUTATION_TARGETS, { rel: firstAllowlisted.rel, slice: [firstAllowlisted.targetSlice] }],
       [
         ...UNCOVERED_ANCHORED_ALLOWLIST.filter((entry) => entry.rel !== firstAllowlisted.rel),
         { rel: newAnchored, wave: firstAllowlisted.wave, targetSlice: firstAllowlisted.targetSlice },
