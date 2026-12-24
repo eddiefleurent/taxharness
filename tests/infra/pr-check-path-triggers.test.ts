@@ -90,4 +90,19 @@ describe("pr-check path triggers", () => {
       },
     ]);
   });
+
+  it("skips unrelated export-gates and formal-states-txf on formal/z3-only changes while keeping formal/states triggers", () => {
+    const z3File = "formal/z3/state_brackets.py";
+    const z3Plan = planPrCheck({ base: "origin/main", changed: [z3File], root: workspace([z3File]) });
+    expect(step(z3Plan, "formal-z3").skipped).toBe(false);
+    expect(step(z3Plan, "formal-mutation").skipped).toBe(false);
+    expect(step(z3Plan, "export-gates").skipped).toBe(true);
+    expect(step(z3Plan, "formal-states-txf").skipped).toBe(true);
+    expect(step(z3Plan, "formal-return-merge").skipped).toBe(true);
+
+    const cliffFile = "formal/states/cliff-catalog.ts";
+    const cliffPlan = planPrCheck({ base: "origin/main", changed: [cliffFile], root: workspace([cliffFile]) });
+    expect(step(cliffPlan, "export-gates").skipped).toBe(false);
+    expect(step(cliffPlan, "formal-states-txf").skipped).toBe(false);
+  });
 });
