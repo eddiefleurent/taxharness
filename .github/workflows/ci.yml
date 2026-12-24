@@ -26,7 +26,10 @@ jobs:
     name: PR check (fast)
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Cold tests plus serial tax/Z3, export, state, and mutation gates need
+    # substantially more than 15 minutes on a 4-vCPU runner; progress keeps
+    # logs observable throughout the run.
+    timeout-minutes: 45
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
