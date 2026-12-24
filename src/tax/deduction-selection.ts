@@ -72,7 +72,24 @@ export function selectDeductions(
         section911AddBackCents,
       )
     : undefined;
-  if (input.scheduleA) warnings.push(...scheduleAWarnings(input.scheduleA, params, math));
+  if (input.scheduleA) {
+    warnings.push(...scheduleAWarnings(input.scheduleA, params, math));
+    const form8396PaidCents = line(input.form8396?.mortgageInterestPaidCents ?? 0);
+    const hasScheduleAMortgageInterest = line(input.scheduleA.mortgageInterestCents) > 0;
+    if (form8396PaidCents > 0 && !hasScheduleAMortgageInterest && hasEnteredScheduleAEntries(input.scheduleA)) {
+      const creditReductionCents = Math.max(0, line(mccInterestReductionCents));
+      const deductibleBalanceCents = Math.max(0, sumSafeCents([form8396PaidCents, -creditReductionCents]));
+      const hasCa = input.state === "CA" || (input.partYearStates ?? []).some((entry) => entry.state === "CA");
+      const caNote = hasCa
+        ? " On California Schedule CA (540), Part II, line 8, column C, California restores the federal Form 8396 reduction so the full qualified mortgage interest is deductible on CA up to CA debt limits."
+        : "";
+      warnings.push({
+        code: "FORM_8396_SCHEDULE_A_MORTGAGE_INTEREST_MISSING",
+        message: `Form 8396 reports ${formatUsd(form8396PaidCents)} of mortgage interest paid while Schedule A has other itemized amounts but $0 mortgage interest. Enter the Form 1098 mortgage interest in scheduleA.mortgageInterestCents so Schedule A line 8 reflects the deductible balance (${formatUsd(deductibleBalanceCents)} after the ${formatUsd(creditReductionCents)} Form 8396 line 3 reduction under IRC section 163(g)); it is not added automatically.${caNote}`,
+        target: { section: "review-section-obbb", field: "scheduleA" },
+      });
+    }
+  }
   const enteredItemizedCents = line(input.itemizedDeductionsCents);
   const subtotalMccReductionCents =
     !scheduleABeforeLimit &&
