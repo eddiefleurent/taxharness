@@ -67,14 +67,17 @@ export function adoptNativeAttribution(
       .map((record) => {
         const meta = lifecycles.get(record);
         const explicitOwner = explicitOwnerOf(record, recordOwners);
-        const attribution = [meta?.recipient ?? "", meta?.ownerHint ?? "", explicitOwner];
-        return { record, attribution, explicitOwner, owner: ownerSignal(record, meta?.ownerHint, explicitOwner) };
+        const ownerHint = normalizedOwner(meta?.ownerHint);
+        const canonicalOwner = explicitOwner || ownerHint;
+        const attribution = [meta?.recipient ?? "", canonicalOwner, explicitOwner];
+        return { record, attribution, ownerHint, explicitOwner, owner: ownerSignal(record, meta?.ownerHint, explicitOwner) };
       })
       .sort((a, b) => JSON.stringify(a.attribution).localeCompare(JSON.stringify(b.attribution)));
     const recipients = new Set(ranked.map(({ attribution }) => attribution[0]).filter((value) => value !== ""));
-    const ownerHints = new Set(ranked.map(({ attribution }) => attribution[1]).filter((value) => value !== ""));
+    const ownerHints = new Set(ranked.map(({ ownerHint }) => ownerHint).filter((value) => value !== ""));
     const explicitOwners = new Set(ranked.map(({ explicitOwner }) => explicitOwner).filter((value) => value !== ""));
-    const hasConflictingAttribution = recipients.size > 1 || ownerHints.size > 1 || explicitOwners.size > 1;
+    const canonicalOwners = new Set(ranked.map(({ attribution }) => attribution[1]).filter((value) => value !== ""));
+    const hasConflictingAttribution = recipients.size > 1 || ownerHints.size > 1 || explicitOwners.size > 1 || canonicalOwners.size > 1;
     const maximal = ranked.filter((entry) => !ranked.some((other) => isMoreAttributed(other.attribution, entry.attribution)));
     for (const { record, attribution, explicitOwner } of ranked) {
       const candidates = maximal.filter((other) => isMoreAttributed(other.attribution, attribution));

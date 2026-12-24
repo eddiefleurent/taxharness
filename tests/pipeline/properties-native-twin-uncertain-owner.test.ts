@@ -73,4 +73,33 @@ describe("uncertain native twin owner adoption", () => {
       }),
     );
   });
+
+  it("counts a hinted uncertain W-2 and an explicit-owner copy once in either order", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.integer({ min: 100, max: 50_000_000 }),
+        fc.constantFrom<"primary" | "spouse">("primary", "spouse"),
+        fc.boolean(),
+        async (wagesCents, hintedOwner, hintedFirst) => {
+          const base = { employer: "Acme Corp", box1WagesCents: wagesCents, box2FedWithheldCents: Math.floor(wagesCents / 10) };
+          const hinted = { id: "w2-hinted", ...base, owner: hintedOwner, ownerUncertain: true, ownerHint: "spouse" };
+          const explicit = { id: "w2-explicit", ...base, owner: "spouse" };
+          const result = await dispatchLocalSubmitExtraction({
+            taxYear: 2025,
+            filingStatus: "mfj",
+            state: "NC",
+            documents: [{ sourcePath: "/tmp/twin-hinted.pdf", w2s: hintedFirst ? [hinted, explicit] : [explicit, hinted] }],
+          });
+          expect(result.isError).toBeUndefined();
+          const payload = JSON.parse(result.content[0]?.text ?? "{}") as {
+            draft: { w2s: Array<{ owner: string; ownerUncertain?: boolean; box1WagesCents: number }> };
+          };
+          expect(payload.draft.w2s).toHaveLength(1);
+          expect(payload.draft.w2s[0]?.owner).toBe("spouse");
+          expect(payload.draft.w2s[0]?.ownerUncertain).not.toBe(true);
+          expect(payload.draft.w2s[0]?.box1WagesCents).toBe(wagesCents);
+        },
+      ),
+    );
+  });
 });
