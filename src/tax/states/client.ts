@@ -21,6 +21,7 @@ export {
 } from "./brackets.js";
 export { reconcileStateCommunityEstimatedPayments } from "./community-property.js";
 export {
+  appliesPriorYearAndExtensionPayments,
   combinedExtraStatePaymentsCents,
   enteredStateEstimatedPaymentEntries,
   enteredStateEstimatedPayments,

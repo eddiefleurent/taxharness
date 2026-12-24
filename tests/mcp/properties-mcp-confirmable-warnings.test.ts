@@ -275,6 +275,7 @@ describe("MCP confirmable blocking warnings parity", () => {
     );
     expect(patched.error).toBe(false);
     expect(patched.body.revision).toBe(2);
+    expect(patched.body.clearedReviewedWarnings).toEqual([HSA_CODE]);
     const status = parseTool(await dispatchWorkspaceTool("taxharness_workspace_status", { workspace: ws }, { root }));
     expect(status.body.filingReadiness).toBe("draft");
   });

@@ -202,6 +202,7 @@ function patchWorkspace(args: Record<string, unknown>, root: string, now: () => 
     });
   }
   try {
+    const beforeInput = loadEffectiveWorkspaceInput(loaded.loaded).input;
     const confirmations = carryForwardConfirmations(record.confirmations, normalized);
     const next = appendWorkspaceEdit(ref, head.head, record, {
       parent: head.head,
@@ -216,7 +217,7 @@ function patchWorkspace(args: Record<string, unknown>, root: string, now: () => 
     return toolResult({
       applied: applied.changes.length,
       changes: applied.changes,
-      ...clearedReviewedWarnings(record.input, normalized),
+      ...clearedReviewedWarnings(beforeInput, loadEffectiveWorkspaceInput(nextLoaded).input),
       delta: deltaPayload(evaluateLoaded(loaded.loaded), nextEval),
       ...statusPayload(nextLoaded, nextEval, { historyLimit: 5, includeHistory: args.includeHistory !== false }),
     });

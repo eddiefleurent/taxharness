@@ -122,7 +122,7 @@ export function stateApportionedEstimatedLabel(code: FilingStateCode): string {
 export function unusedStateEstimatedPaymentWarnings(
   input: Pick<TaxReturnInput, "state" | "partYearStates" | "stateEstimatedPaymentsCents" | "ncEstimatedPaymentsCents">,
 ): EngineWarning[] {
-  const active = new Set<string>(input.partYearStates ? input.partYearStates.map((entry) => entry.state) : [input.state]);
+  const active = activeStateCodes(input);
   const warnings: EngineWarning[] = Object.entries(input.stateEstimatedPaymentsCents ?? {})
     .filter(([code, cents]) => cents > 0 && !active.has(code))
     .map(([code]) => ({
@@ -162,11 +162,19 @@ function unappliedPaymentAdjustmentMessage(
   return `${field}.${code} (${amount}) was not applied because ${kind} via ${field} are only modeled for CA, NY, and VA. If ${code} combines ${kind} with estimated payments on one line, move this amount into stateEstimatedPaymentsCents.${code}; otherwise remove ${field}.${code} and report it directly on your ${code} return before filing.`;
 }
 
+function activeStateCodes(input: Pick<TaxReturnInput, "state" | "partYearStates">): Set<string> {
+  return new Set<string>(input.partYearStates ? input.partYearStates.map((entry) => entry.state) : [input.state]);
+}
+
+export function appliesPriorYearAndExtensionPayments(input: Pick<TaxReturnInput, "state" | "partYearStates">, code: string): boolean {
+  return SUPPORTED_PRIOR_AND_EXTENSION_STATES.has(code) && activeStateCodes(input).has(code);
+}
+
 function unusedStatePaymentAdjustmentWarnings(
   input: Pick<TaxReturnInput, "state" | "partYearStates"> &
     Partial<Pick<TaxReturnInput, "stateExtensionPaymentsCents" | "statePriorYearAppliedCents" | "stateUseTaxCents">>,
 ): EngineWarning[] {
-  const active = new Set<string>(input.partYearStates ? input.partYearStates.map((entry) => entry.state) : [input.state]);
+  const active = activeStateCodes(input);
   const warnings: EngineWarning[] = [];
   const specs: ReadonlyArray<
     readonly [

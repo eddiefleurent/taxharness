@@ -10,7 +10,7 @@ import {
 } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import { applyScheduleEDepreciation } from "../../tax/index.js";
-import { enteredStateEstimatedPayments } from "../../tax/states/client.js";
+import { appliesPriorYearAndExtensionPayments, enteredStateEstimatedPayments } from "../../tax/states/client.js";
 import { parseExportInput } from "../parse-export-input.js";
 import {
   gamblingSlipFields,
@@ -234,12 +234,12 @@ export function buildExtraFilingPlanSections(
   }
   for (const [code, amount] of Object.entries(input.statePriorYearAppliedCents ?? {})) {
     const validState = safeStateCode(code);
-    if (!validState) continue;
+    if (!validState || !appliesPriorYearAndExtensionPayments(parsedBusinessInput, validState)) continue;
     pushPositive(payItems, `${validState} prior-year overpayment applied`, amount);
   }
   for (const [code, amount] of Object.entries(input.stateExtensionPaymentsCents ?? {})) {
     const validState = safeStateCode(code);
-    if (!validState) continue;
+    if (!validState || !appliesPriorYearAndExtensionPayments(parsedBusinessInput, validState)) continue;
     pushPositive(payItems, `${validState} extension tax payment`, amount);
   }
   sections.push({

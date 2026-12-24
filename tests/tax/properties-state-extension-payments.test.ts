@@ -453,6 +453,9 @@ describe("state extension, prior-year applied, and use-tax payment handling", ()
         expect(msg).toContain(expectedState);
         expect(msg).toContain(formatUsd(amountCents));
 
+        const planned = buildFilingPlan(draft, res).sections.find((section) => section.id === "estimated_payments");
+        expect((planned?.items ?? []).filter((item) => /prior-year overpayment|extension tax payment/.test(item.label))).toEqual([]);
+
         const readiness = filingReadiness(draft, res);
         expect(readiness.status).toBe("draft");
         expect(readiness.reasons.map((r) => r.code)).toContain("STATE_PAYMENT_ADJUSTMENT_NOT_APPLIED");
