@@ -1,11 +1,181 @@
 import { sumSafeCents } from "../tax/core/money.js";
 import type { TaxCalculationResult } from "../tax/engine.js";
 import { internationalTransferLines } from "../tax/index.js";
+import { schedule2LineLabels } from "./schedule-descriptors.js";
 
 type AddLine = (form: string, line: string, label: string, amountCents: number) => void;
 
+type SupportingTransferRow = readonly [form: string, line: string, label: string, amountCents: number, code: string];
+
+export function supportingBreakdownRows(f: TaxCalculationResult["federal"]): SupportingTransferRow[] {
+  const rows: SupportingTransferRow[] = [];
+  const push = (form: string, line: string, label: string, amountCents: number, code: string) => {
+    rows.push([form, line, label, amountCents, code]);
+  };
+  const s2 = schedule2LineLabels(f.taxYear);
+  const f5695 = f.individualBreaks?.form5695;
+  if (f5695 && (f5695.totalCreditCents > 0 || f5695.carryforwardToNextYearCents > 0)) {
+    if (f.taxYear >= 2026) {
+      if (f5695.partI.priorYearCarryforwardCents > 0) {
+        push(
+          "Form 5695",
+          "1",
+          "Prior-year residential clean energy credit carryforward",
+          f5695.partI.priorYearCarryforwardCents,
+          "form5695_mismatch",
+        );
+      }
+      if (f5695.partI.creditCents > 0) {
+        push("Form 5695", "3 (Sch 3 L5a)", "Residential clean energy credit", f5695.partI.creditCents, "form5695_mismatch");
+      }
+      if (f5695.partI.carryforwardToNextYearCents > 0) {
+        push(
+          "Form 5695",
+          "4 (Carryfwd)",
+          "Residential clean energy credit carryforward",
+          f5695.partI.carryforwardToNextYearCents,
+          "form5695_mismatch",
+        );
+      }
+    } else {
+      if (f5695.partI.totalAvailableCents > 0) {
+        push("Form 5695", "13", "Total residential clean energy credit available", f5695.partI.totalAvailableCents, "form5695_mismatch");
+      }
+      if (f5695.partI.creditCents > 0) {
+        push("Form 5695", "15 (Sch 3 L5a)", "Residential clean energy credit", f5695.partI.creditCents, "form5695_mismatch");
+      }
+      if (f5695.partI.carryforwardToNextYearCents > 0) {
+        push(
+          "Form 5695",
+          "16 (Carryfwd)",
+          "Residential clean energy credit carryforward",
+          f5695.partI.carryforwardToNextYearCents,
+          "form5695_mismatch",
+        );
+      }
+      if (f5695.partII.creditCents > 0) {
+        push("Form 5695", "32 (Sch 3 L5b)", "Energy efficient home improvement credit", f5695.partII.creditCents, "form5695_mismatch");
+      }
+    }
+  }
+  const f8396 = f.individualBreaks?.form8396;
+  if (f8396 && (f8396.creditCents > 0 || f8396.carryforwardOutCents > 0)) {
+    if (f8396.currentYearCreditCents > 0) {
+      push("Form 8396", "3", "Current-year mortgage interest credit", f8396.currentYearCreditCents, "form8396_mismatch");
+    }
+    if (f8396.creditCents > 0) {
+      push("Form 8396", "9 (Sch 3 L6g)", "Mortgage interest credit", f8396.creditCents, "form8396_mismatch");
+    }
+    if (f8396.carryforwardOutCents > 0) {
+      push("Form 8396", "Carryfwd", "Mortgage interest credit carryforward", f8396.carryforwardOutCents, "form8396_mismatch");
+    }
+  }
+  if (f.form6781) {
+    push("Form 6781", "7", "Net gain or (loss) from section 1256 contracts", f.form6781.line7NetGainLossCents, "form6781_mismatch");
+    push(
+      "Form 6781",
+      "8 (Sch D L4)",
+      "Short-term capital gain or (loss) (40%)",
+      f.form6781.line8ShortTermGainLossCents,
+      "form6781_mismatch",
+    );
+    push(
+      "Form 6781",
+      "9 (Sch D L11)",
+      "Long-term capital gain or (loss) (60%)",
+      f.form6781.line9LongTermGainLossCents,
+      "form6781_mismatch",
+    );
+  }
+  if (f.form8615?.applies && !f.form8615.parentInfoMissing) {
+    push("Form 8615", "5", "Net unearned income", f.form8615.line5NetUnearnedIncomeCents, "form8615_mismatch");
+    push("Form 8615", "13", "Allocable parental tax", f.form8615.line13AllocableParentalTaxCents, "form8615_mismatch");
+    push(
+      "Form 8615",
+      "18 (1040 L16)",
+      "Tax for certain children who have unearned income",
+      f.form8615.line18FinalTaxCents,
+      "form8615_mismatch",
+    );
+  }
+  if (f.form8958 && f.form8958.lines.length > 0) {
+    push(
+      "Form 8958",
+      "Total",
+      "Total community and separate income/withholding allocated",
+      f.form8958.totalAmountCents,
+      "form8958_mismatch",
+    );
+    push("Form 8958", "Taxpayer", "Taxpayer allocated share (Form 8958)", f.form8958.totalTaxpayerAllocatedCents, "form8958_mismatch");
+    push("Form 8958", "Spouse", "Spouse allocated share (Form 8958)", f.form8958.totalSpouseAllocatedCents, "form8958_mismatch");
+  }
+  if (f.scheduleH && f.scheduleH.totalTaxCents > 0) {
+    if (f.scheduleH.socialSecurityTaxCents > 0) {
+      push("Schedule H", "2", "Social security tax on household wages", f.scheduleH.socialSecurityTaxCents, "schedule_h_mismatch");
+    }
+    if (f.scheduleH.medicareTaxCents > 0) {
+      push("Schedule H", "4", "Medicare tax on household wages", f.scheduleH.medicareTaxCents, "schedule_h_mismatch");
+    }
+    if (f.scheduleH.federalIncomeTaxWithheldCents > 0) {
+      push(
+        "Schedule H",
+        "7",
+        "Federal income tax withheld from household wages",
+        f.scheduleH.federalIncomeTaxWithheldCents,
+        "schedule_h_mismatch",
+      );
+    }
+    if (f.scheduleH.futaTaxCents > 0) {
+      push("Schedule H", "24", "FUTA tax on household wages", f.scheduleH.futaTaxCents, "schedule_h_mismatch");
+    }
+    push("Schedule H", `26 (Sch 2 L${s2.scheduleH})`, "Total household employment taxes", f.scheduleH.totalTaxCents, "schedule_h_mismatch");
+  }
+  if (f.form982) {
+    if (f.form982.excludedCanceledDebtCents > 0) {
+      push("Form 982", "2", "Total canceled debt excluded from gross income", f.form982.excludedCanceledDebtCents, "form982_mismatch");
+    }
+    if (f.form982.taxableCanceledDebtCents > 0) {
+      push("Form 982", "Taxable", "Taxable canceled debt (Schedule 1, line 8z)", f.form982.taxableCanceledDebtCents, "form982_mismatch");
+    }
+    if (f.form982.attributeReductions.totalReportedReductionCents > 0) {
+      push(
+        "Form 982",
+        "Part II",
+        "Total tax attribute reductions",
+        f.form982.attributeReductions.totalReportedReductionCents,
+        "form982_mismatch",
+      );
+    }
+  }
+  if (f.form1099Q) {
+    if (f.form1099Q.totalGrossDistributionCents > 0) {
+      push("Form 1099-Q", "Box 1", "Gross education account distributions", f.form1099Q.totalGrossDistributionCents, "form1099q_mismatch");
+    }
+    if (f.form1099Q.totalTaxableEarningsCents > 0) {
+      push(
+        "Form 1099-Q",
+        "Taxable (Sch 1 L8z)",
+        "Taxable education distribution earnings",
+        f.form1099Q.totalTaxableEarningsCents,
+        "form1099q_mismatch",
+      );
+    }
+    if (f.form1099Q.totalAdditionalTaxCents > 0) {
+      push(
+        "Form 1099-Q",
+        `Addl Tax (Sch 2 L${s2.earlyDistAnd1099Q})`,
+        "Additional 10% tax on taxable education earnings",
+        f.form1099Q.totalAdditionalTaxCents,
+        "form1099q_mismatch",
+      );
+    }
+  }
+  return rows;
+}
+
 export function appendSpecializedTransferLines(f: TaxCalculationResult["federal"], add: AddLine): void {
   for (const [form, line, label, cents] of internationalTransferLines(f)) add(form, line, label, cents);
+  for (const [form, line, label, cents] of supportingBreakdownRows(f)) add(form, line, label, cents);
   if (f.scheduleJ?.applied) {
     add("Schedule J", "2a", "Elected farm income", f.scheduleJ.line2aElectedFarmIncomeCents);
     add("Schedule J", "23 (1040 L16)", "Income tax using farm income averaging", f.scheduleJ.line23ScheduleJTaxCents);
