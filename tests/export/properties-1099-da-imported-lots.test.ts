@@ -4,6 +4,7 @@ import { reconcileTxfExport } from "../../src/export/reconcile/runtime-reconcile
 import { exportTxf } from "../../src/export/txf/txf-export.js";
 import { parseCapitalCsv } from "../../src/parsers/broker-csv.js";
 import { reconcileNativeBrokerSales } from "../../src/pipeline/native-pdf/native-1099-b.js";
+import { capitalWarnings } from "../../src/tax/capital-warnings.js";
 import { sumSafeCents } from "../../src/tax/core/money.js";
 import { type CapitalAcquisition, type CapitalLot, type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { assignWalletBasis, isMissingBasisDisposal } from "../../src/tax/crypto-1099da-lots.js";
@@ -339,6 +340,78 @@ describe("Form 1099-DA imported lot reconciliation and wallet basis alignment", 
         const txf = exportTxf(TaxReturnInputSchema.parse(draft), result);
         expect(txf.split(/\r?\n/)).toContain(independentTxfCodeFor(term, covered, reportedOn1099B));
         expect(() => reconcileTxfExport(draft, result, txf)).not.toThrow();
+      },
+    });
+  });
+
+  it("reconciles boxless wallet history against a saved broker lot with explicit reportedOn1099B true", () => {
+    runProperty({
+      name: "1099-da-boxless-wallet-vs-saved-broker",
+      runs: 200,
+      baseSeed: 0xda_b0a1,
+      generate: (rng) => ({
+        asset: rng.pick(ASSETS),
+        dayOffset: rng.int(0, 60),
+        brokerProceedsCents: rng.int(10_000, 1_000_000),
+        delta: rng.pick([-250, -101, -100, -50, 0, 50, 100, 101, 250, rng.int(-500, 500)]),
+        reverse: rng.bool(),
+      }),
+      check: ({ asset, dayOffset, brokerProceedsCents, delta, reverse }) => {
+        const walletProceedsCents = sumSafeCents([brokerProceedsCents, -delta]);
+        const actualDiff = sumSafeCents([brokerProceedsCents, -walletProceedsCents]);
+        const brokerLot: CapitalLot = {
+          id: "broker-saved",
+          source: "crypto",
+          broker: "Coinbase",
+          description: `${asset} Disposal`,
+          symbol: asset,
+          term: "short",
+          covered: true,
+          reportedOn1099B: true,
+          dateAcquired: "2024-01-15",
+          dateSold: isoDate(dayOffset),
+          proceedsCents: brokerProceedsCents,
+          costBasisCents: 1_000,
+          washSaleDisallowedCents: 0,
+        };
+        const walletLot: CapitalLot = {
+          id: "wallet-csv",
+          source: "crypto",
+          broker: "Self-Custody",
+          description: ` ${asset.toLowerCase()} `,
+          symbol: asset,
+          term: "short",
+          covered: false,
+          dateAcquired: "2024-01-15",
+          dateSold: isoDate(dayOffset),
+          proceedsCents: walletProceedsCents,
+          costBasisCents: 1_000,
+          washSaleDisallowedCents: 0,
+        };
+        const lots = reverse ? [walletLot, brokerLot] : [brokerLot, walletLot];
+        const rec = reconcileForm1099DA(lots);
+        const warnings = capitalWarnings(lots).filter(
+          (warning) => warning.code === "FORM_1099_DA_DUPLICATE_DISPOSAL" || warning.code === "FORM_1099_DA_PROCEEDS_MISMATCH",
+        );
+        if (Math.abs(actualDiff) <= 100) {
+          expect(rec.duplicateDisposals).toHaveLength(1);
+          expect(rec.duplicateDisposals[0]).toMatchObject({
+            reportedLotId: "broker-saved",
+            csvLotId: "wallet-csv",
+            proceedsDiffCents: actualDiff,
+          });
+          expect(rec.proceedsMismatches).toEqual([]);
+          expect(warnings.map((warning) => warning.code)).toEqual(["FORM_1099_DA_DUPLICATE_DISPOSAL"]);
+        } else {
+          expect(rec.duplicateDisposals).toEqual([]);
+          expect(rec.proceedsMismatches).toHaveLength(1);
+          expect(rec.proceedsMismatches[0]).toMatchObject({
+            reportedLotId: "broker-saved",
+            csvLotId: "wallet-csv",
+            proceedsDiffCents: actualDiff,
+          });
+          expect(warnings.map((warning) => warning.code)).toEqual(["FORM_1099_DA_PROCEEDS_MISMATCH"]);
+        }
       },
     });
   });

@@ -54,6 +54,12 @@ interface GroupBucket {
   csv: NormalizedCryptoLot[];
 }
 
+interface BucketCandidates {
+  assetKey: string;
+  soldDay: number;
+  entries: NormalizedCryptoLot[];
+}
+
 interface AcceptedDuplicate {
   repIdx: number;
   csvIdx: number;
@@ -203,45 +209,45 @@ function reconcileBucket(
 }
 
 export function reconcileForm1099DA(lots: readonly CapitalLot[]): Form1099DAReconciliation {
-  const reportedLots: NormalizedCryptoLot[] = [];
-  const csvLots: NormalizedCryptoLot[] = [];
+  const cryptoLots: NormalizedCryptoLot[] = [];
   for (const lot of lots) {
     if (lot.source !== "crypto") continue;
-    const normalized: NormalizedCryptoLot = { lot, assetKey: form1099DAAssetKey(lot), soldDay: dayNumber(lot.dateSold) };
-    if (isBrokerReportedLot(lot)) {
-      reportedLots.push(normalized);
-    } else {
-      csvLots.push(normalized);
-    }
+    cryptoLots.push({ lot, assetKey: form1099DAAssetKey(lot), soldDay: dayNumber(lot.dateSold) });
   }
-  reportedLots.sort(compareNormalizedLot);
-  csvLots.sort(compareNormalizedLot);
+  cryptoLots.sort(compareNormalizedLot);
+  const reportedLots = cryptoLots.filter((entry) => isBrokerReportedLot(entry.lot));
 
-  const buckets = new Map<string, GroupBucket>();
-  const getBucket = (assetKey: string, soldDay: number): GroupBucket => {
-    const key = `${assetKey}\0${soldDay}`;
+  const buckets = new Map<string, BucketCandidates>();
+  const getBucket = (entry: NormalizedCryptoLot, soldDay: number): BucketCandidates => {
+    const key = `${entry.assetKey}\0${soldDay}`;
     let bucket = buckets.get(key);
     if (!bucket) {
-      bucket = { assetKey, soldDay, reported: [], csv: [] };
+      bucket = { assetKey: entry.assetKey, soldDay, entries: [] };
       buckets.set(key, bucket);
     }
     return bucket;
   };
-  for (const entry of reportedLots) {
+  for (const entry of cryptoLots) {
     if (entry.soldDay === undefined) continue;
-    getBucket(entry.assetKey, entry.soldDay).reported.push(entry);
-  }
-  for (const entry of csvLots) {
-    if (entry.soldDay === undefined) continue;
-    getBucket(entry.assetKey, entry.soldDay).csv.push(entry);
+    getBucket(entry, entry.soldDay).entries.push(entry);
   }
 
   const orderedBuckets = [...buckets.values()].sort((a, b) => compareText(a.assetKey, b.assetKey) || compareNumber(a.soldDay, b.soldDay));
   const duplicateDisposals: Form1099DADuplicateDisposal[] = [];
   const proceedsMismatches: Form1099DAProceedsMismatch[] = [];
   for (const bucket of orderedBuckets) {
-    if (bucket.reported.length === 0 || bucket.csv.length === 0) continue;
-    reconcileBucket(bucket, duplicateDisposals, proceedsMismatches);
+    const treatsUnspecifiedAsCsv = bucket.entries.some((entry) => entry.lot.reportedOn1099B === true);
+    const reported: NormalizedCryptoLot[] = [];
+    const csv: NormalizedCryptoLot[] = [];
+    for (const entry of bucket.entries) {
+      if (entry.lot.reportedOn1099B === true || (entry.lot.reportedOn1099B === undefined && !treatsUnspecifiedAsCsv)) {
+        reported.push(entry);
+      } else {
+        csv.push(entry);
+      }
+    }
+    if (reported.length === 0 || csv.length === 0) continue;
+    reconcileBucket({ assetKey: bucket.assetKey, soldDay: bucket.soldDay, reported, csv }, duplicateDisposals, proceedsMismatches);
   }
 
   const missingBasisLots: Form1099DAMissingBasisLot[] = [];

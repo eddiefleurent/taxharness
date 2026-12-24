@@ -1,5 +1,18 @@
 import type { CapitalLot, Form1099Div, Form1099Int, RoundingMode, TaxReturnInputDraft, TaxYear, W2 } from "../../src/tax/core/schemas.js";
 import { mulRateHalfUp, roundToWholeDollarsCents } from "../../src/tax/engine.js";
+import { form1099DAAssetKey } from "../../src/tax/form-1099-da-reconcile.js";
+import { dayNumber } from "../../src/tax/holding-period.js";
+
+export function expectedReportedSide(lot: CapitalLot, lots: readonly CapitalLot[]): boolean {
+  if (lot.reportedOn1099B !== undefined) return lot.reportedOn1099B;
+  const key = `${form1099DAAssetKey(lot)}\0${dayNumber(lot.dateSold)}`;
+  return !lots.some(
+    (candidate) =>
+      candidate.source === "crypto" &&
+      candidate.reportedOn1099B === true &&
+      `${form1099DAAssetKey(candidate)}\0${dayNumber(candidate.dateSold)}` === key,
+  );
+}
 
 export function mulberry32(seed: number): () => number {
   let state = seed >>> 0;
