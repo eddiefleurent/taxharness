@@ -30,6 +30,13 @@ function norm1099r(f) {
   };
 }
 
+function warningLabel(message) {
+  for (const prefix of ["Spouse Form 5329 Part IX", "Form 5329 Part IX", "Spouse 1099-R", "1099-R", "Spouse Form 5329"]) {
+    if (message.startsWith(prefix)) return prefix;
+  }
+  return message;
+}
+
 export function runLossAmendment(extraForms) {
   const form982 = (extraForms.form982 ?? []).map((c) => {
     const out = calculateForm982(Form982InputSchema.parse(c), taxParamsFor(c.year, c.status), makeLineMath(c.mode));
@@ -44,6 +51,7 @@ export function runLossAmendment(extraForms) {
       requiredAttributeReductionCents: out.result.requiredAttributeReductionCents,
       totalReportedReductionCents: out.result.attributeReductions.totalReportedReductionCents,
       warningCodes: out.warnings.map((w) => w.code),
+      warningMessages: out.warnings.map((w) => w.message),
     };
   });
 
@@ -141,6 +149,7 @@ export function runLossAmendment(extraForms) {
         ]),
       ),
       warningCodes: warnings.map((w) => w.code),
+      warningLabels: warnings.map((w) => warningLabel(w.message)),
     };
   });
 
@@ -184,6 +193,7 @@ export function runLossAmendment(extraForms) {
       primaryDisasterDeferredIraCents: out.result.primaryDisasterDeferredIraCents,
       spouseDisasterDeferredIraCents: out.result.spouseDisasterDeferredIraCents,
       warningCodes: out.warnings.map((w) => w.code),
+      warningLabels: out.warnings.map((w) => warningLabel(w.message)),
     };
   });
 

@@ -831,8 +831,33 @@ const qbiMulti = input.extraForms.qbiMulti.map((c) => {
     makeLineMath(c.mode),
   );
   const { warnings, ...rest } = res;
-  return warnings && warnings.length > 0 ? { ...rest, warningCodes: warnings.map((w) => w.code) } : rest;
+  return warnings !== undefined ? { ...rest, warningCodes: warnings.map((w) => w.code) } : rest;
 });
+if (input.extraForms.form8582Activities.length > 0) {
+  const nonBusinessRental = limitPassiveRentalLoss(
+    taxInput(
+      { year: 2025, status: "single", mode: "cents" },
+      {
+        scheduleEProperties: [
+          {
+            propertyType: "1",
+            rentsReceivedCents: 100_000,
+            section162RentalBusiness: false,
+          },
+        ],
+      },
+    ),
+    taxParamsFor(2025, "single"),
+    5_000_000,
+    0,
+    makeLineMath("cents"),
+  );
+  if (nonBusinessRental.scheduleEBusinessNetCents !== 0 || nonBusinessRental.scheduleEOrdinaryIncomeCents !== 100_000) {
+    throw new RangeError(
+      `Form 8582 section162RentalBusiness=false expected businessNet 0 / ordinary 100000, got ${nonBusinessRental.scheduleEBusinessNetCents}/${nonBusinessRental.scheduleEOrdinaryIncomeCents}`,
+    );
+  }
+}
 const form8582Activities = input.extraForms.form8582Activities.map((c) => {
   const filing = taxInput(c, {
     ...(c.omitActivities ? {} : { passiveActivities: c.activities }),

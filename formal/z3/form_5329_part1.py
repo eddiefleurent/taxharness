@@ -322,6 +322,7 @@ def evaluate_owner_part1_concrete(
         "disasterDistributionCents": disaster_dist,
         "byFormId": by_form_id,
         "warningCodes": warnings,
+        "warningLabels": ["1099-R"] * len(warnings),
     }
 
 

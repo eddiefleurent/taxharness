@@ -504,18 +504,39 @@ export function generateMutants(rel: string, source: string, functions: readonly
       });
     }
   }
-  const seen = new Map<string, number>();
+  const seenId = new Map<string, number>();
+  const seenKey = new Map<string, number>();
   for (const mutant of mutants) {
-    const count = (seen.get(mutant.id) ?? 0) + 1;
-    seen.set(mutant.id, count);
-    mutant.occurrence = count;
-    if (count > 1) mutant.id = `${mutant.id}#${count}`;
+    const idCount = (seenId.get(mutant.id) ?? 0) + 1;
+    seenId.set(mutant.id, idCount);
+    if (idCount > 1) mutant.id = `${mutant.id}#${idCount}`;
+    const baseKey = `${mutant.rel}|${mutant.fn}|${mutant.lineText}|${mutant.before}->${mutant.after}`;
+    const keyCount = (seenKey.get(baseKey) ?? 0) + 1;
+    seenKey.set(baseKey, keyCount);
+    mutant.occurrence = keyCount;
   }
   return mutants;
 }
 
 export function equivalenceKey(mutant: Mutant): string {
   return `${mutant.rel}|${mutant.fn}|${mutant.lineText}|${mutant.before}->${mutant.after}#${mutant.occurrence}`;
+}
+
+export function assertUniqueEquivalenceKeys(mutants: readonly Mutant[]): void {
+  const seen = new Map<string, Mutant>();
+  const collisions: string[] = [];
+  for (const mutant of mutants) {
+    const key = equivalenceKey(mutant);
+    const prior = seen.get(key);
+    if (prior) {
+      collisions.push(`${key} (lines ${prior.line} and ${mutant.line})`);
+    } else {
+      seen.set(key, mutant);
+    }
+  }
+  if (collisions.length > 0) {
+    throw new Error(`DUPLICATE equivalenceKey(s):\n${collisions.join("\n")}`);
+  }
 }
 
 function bodyBrace(masked: string, from: number): number {
