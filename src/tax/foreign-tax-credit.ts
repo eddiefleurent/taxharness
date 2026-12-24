@@ -1,8 +1,8 @@
+import { resolveRegularForm1116RateGroups } from "./brackets.js";
 import type { LineMath } from "./core/line-math.js";
 import { sumSafeCents } from "./core/money.js";
 import { type ReturnTaxParams, STATUTORY_PARAMS_BY_STATUS, type TaxBracket, taxParamsFor } from "./core/params.js";
 import type { FilingStatus, TaxReturnInput } from "./core/schemas.js";
-import { resolveRegularForm1116RateGroups } from "./form-1116-gross-income.js";
 import type { VintageLedger } from "./form-1116-vintage-ledger.js";
 
 export const DIRECT_FOREIGN_TAX_CREDIT_CAP_MFJ_CENTS = STATUTORY_PARAMS_BY_STATUS.mfj.directForeignTaxCreditCapCents;
