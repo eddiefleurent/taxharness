@@ -107,7 +107,11 @@ describe("pr-check path triggers", () => {
   });
 
   it("skips biome when only biome-ignored JS/TS/JSON files under formal/ or config/ change", () => {
-    const ignored = ["formal/mutation/manifest-allowlist.ts", "formal/z3/bun_sync_wave1_calculators.js", "config/forms-2025.manifest.json"];
+    const ignored = [
+      "formal/mutation/manifest-allowlist.ts",
+      "formal/z3/bun_sync_business_loss_qbi_credit.js",
+      "config/forms-2025.manifest.json",
+    ];
     const plan = planPrCheck({ base: "origin/main", changed: ignored, root: workspace(ignored) });
     expect(step(plan, "biome").skipped).toBe(true);
     expect(step(plan, "biome").commands).toEqual([]);
@@ -117,6 +121,19 @@ describe("pr-check path triggers", () => {
     expect(step(mixedPlan, "biome").skipped).toBe(false);
     expect(step(mixedPlan, "biome").commands).toEqual([
       { command: "bunx", args: ["biome", "check", "--error-on-warnings", "--no-errors-on-unmatched", "scripts/verify/pr-check-plan.ts"] },
+    ]);
+  });
+
+  it("honors wildcard globs in biome.json files.includes", () => {
+    const root = workspace(["src/tax/engine.ts", "src/core/tapers.ts", "formal/tool.ts"]);
+    writeFileSync(join(root, "biome.json"), JSON.stringify({ files: { includes: ["src/**/*.ts", "!**/*.md"] } }));
+    const plan = planPrCheck({ base: "origin/main", changed: ["src/tax/engine.ts", "src/core/tapers.ts", "formal/tool.ts"], root });
+    expect(step(plan, "biome").skipped).toBe(false);
+    expect(step(plan, "biome").commands).toEqual([
+      {
+        command: "bunx",
+        args: ["biome", "check", "--error-on-warnings", "--no-errors-on-unmatched", "src/core/tapers.ts", "src/tax/engine.ts"],
+      },
     ]);
   });
 
@@ -167,7 +184,7 @@ describe("pr-check path triggers", () => {
   });
 
   it("skips export-gates and formal-states-txf when only formal/z3 or formal/mutation files change", () => {
-    const files = ["formal/z3/wave1_calculators.py", "formal/mutation/manifest-allowlist.ts"];
+    const files = ["formal/z3/business_loss_qbi_credit_calculators.py", "formal/mutation/manifest-allowlist.ts"];
     const plan = planPrCheck({ base: "origin/main", changed: files, root: workspace(files) });
     expect(step(plan, "formal-z3").skipped).toBe(false);
     expect(step(plan, "formal-mutation").skipped).toBe(false);

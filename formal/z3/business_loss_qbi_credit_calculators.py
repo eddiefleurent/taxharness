@@ -1,4 +1,4 @@
-"""Wave 1 Z3 proofs and Bun sync replay for Form 461, QBI shared SE deductions, and Schedule 8812 Worksheet B."""
+"""Z3 proofs and Bun sync replay for Form 461 excess business loss, QBI shared SE deduction allocation, and Schedule 8812 Worksheet B credit calculators."""
 
 from __future__ import annotations
 
@@ -290,11 +290,11 @@ def _prove_worksheet_b() -> None:
         expect_counterexample(f"Schedule8812WorksheetB mutant {mutant}", [*domain, Not(broken)])
 
 
-def prove_wave1_calculators() -> None:
+def prove_business_loss_qbi_credit_calculators() -> None:
     _prove_form_461()
     _prove_qbi_hamilton()
     _prove_worksheet_b()
-    print("  wave1_calculators: Form 461, QBI Hamilton, and Schedule 8812 Worksheet B proved")
+    print("  business_loss_qbi_credit_calculators: Form 461, QBI Hamilton, and Schedule 8812 Worksheet B proved")
 
 
 def _worksheet_b_expected_case(row) -> dict[str, int]:
@@ -339,7 +339,7 @@ def _worksheet_b_expected_case(row) -> dict[str, int]:
     }
 
 
-def replay_wave1_calculators() -> None:
+def replay_business_loss_qbi_credit_calculators() -> None:
     cases: list[dict] = []
     for year in (2023, 2024, 2025, 2026):
         for status in ("single", "mfj", "qss"):
@@ -353,11 +353,11 @@ def replay_wave1_calculators() -> None:
     for row in _WORKSHEET_B_CASES:
         cases.append({"kind": "worksheet_b", "params": list(row), "expected": _worksheet_b_expected_case(row)})
 
-    runner = Path(__file__).with_name("bun_sync_wave1_calculators.js")
+    runner = Path(__file__).with_name("bun_sync_business_loss_qbi_credit.js")
     try:
         result = subprocess.run(["bun", str(runner)], input=json.dumps(cases), cwd=ROOT, capture_output=True, text=True, timeout=120)
     except (OSError, subprocess.TimeoutExpired) as exc:
-        raise CheckError(3, f"Wave 1 Bun replay failed: {exc}") from exc
+        raise CheckError(3, f"Form 461, QBI, and Worksheet B Bun replay failed: {exc}") from exc
     if result.returncode or result.stdout.strip() != str(len(cases)):
-        raise CheckError(3, f"Wave 1 engine drift: {result.stderr or result.stdout}")
-    print(f"  wave1_calculators replay: {len(cases)} engine cases")
+        raise CheckError(3, f"Form 461, QBI, and Worksheet B engine drift: {result.stderr or result.stdout}")
+    print(f"  business_loss_qbi_credit_calculators replay: {len(cases)} engine cases")

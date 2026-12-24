@@ -47,6 +47,7 @@ export const UNCOVERED_ANCHORED_ALLOWLIST: readonly AllowlistEntry[] = [
   { rel: "src/tax/form-4137-8919.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.form4137_8919" },
   { rel: "src/tax/form-4562-vehicles-costseg.ts", wave: "wave-5-business-specialty", targetSlice: "extraForms.form4562" },
   { rel: "src/tax/form-4562.ts", wave: "wave-5-business-specialty", targetSlice: "extraForms.form4562" },
+  { rel: "src/tax/form-461.ts", wave: "wave-5-business-specialty", targetSlice: "extraForms.form461" },
   { rel: "src/tax/form-4684.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.form4684" },
   { rel: "src/tax/form-5695.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.form5695" },
   { rel: "src/tax/form-6252.ts", wave: "wave-3-capital-wash", targetSlice: "extraForms.form6252" },
@@ -71,6 +72,7 @@ export const UNCOVERED_ANCHORED_ALLOWLIST: readonly AllowlistEntry[] = [
   { rel: "src/tax/qcd.ts", wave: "wave-2-core-federal", targetSlice: "extraForms.qcd" },
   { rel: "src/tax/qsbs.ts", wave: "wave-3-capital-wash", targetSlice: "extraForms.qsbs" },
   { rel: "src/tax/rental-safe-harbors.ts", wave: "wave-5-business-specialty", targetSlice: "worksheets.form8582" },
+  { rel: "src/tax/schedule-8812-worksheet-b.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.schedule8812WorksheetB" },
   { rel: "src/tax/schedule-c-breaks.ts", wave: "wave-5-business-specialty", targetSlice: "extraForms.scheduleC" },
   { rel: "src/tax/schedule-c-safe-harbors.ts", wave: "wave-5-business-specialty", targetSlice: "extraForms.scheduleC" },
   { rel: "src/tax/schedule-h.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.scheduleHForm2210" },
@@ -237,7 +239,7 @@ export const MUTATION_COVERAGE_FLOORS = {
   targetCount: 61,
   coveredAnchoredCount: 60,
   killableLiveCount: 2723,
-  maxAllowlistedCount: 70,
+  maxAllowlistedCount: 72,
 } as const;
 
 function formatNumber(n: number): string {

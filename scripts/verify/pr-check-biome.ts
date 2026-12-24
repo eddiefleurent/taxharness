@@ -30,12 +30,30 @@ function loadBiomeIncludes(root: string): readonly string[] {
 
 function matchesBiomePattern(file: string, pattern: string): boolean {
   const norm = pattern.replace(/^\.\//, "");
-  if (norm.endsWith("/**")) return file === norm.slice(0, -3) || file.startsWith(`${norm.slice(0, -3)}/`);
-  if (norm.startsWith("**/")) {
-    const suffix = norm.slice(3);
-    return suffix.startsWith("*.") ? file.endsWith(suffix.slice(1)) : file === suffix || file.endsWith(`/${suffix}`);
+  let regex = "^";
+  for (let index = 0; index < norm.length; index += 1) {
+    const ch = norm[index];
+    if (ch === "*") {
+      if (norm[index + 1] === "*") {
+        index += 1;
+        if (norm[index + 1] === "/") {
+          index += 1;
+          regex += "(?:.*/)?";
+        } else if (index === norm.length - 1 && regex.endsWith("/")) {
+          regex = `${regex.slice(0, -1)}(?:/.*)?`;
+        } else {
+          regex += ".*";
+        }
+      } else {
+        regex += "[^/]*";
+      }
+    } else if (ch === "?") {
+      regex += "[^/]";
+    } else {
+      regex += (ch ?? "").replace(/[.+^${}()|[\]\\]/g, "\\$&");
+    }
   }
-  return file === norm;
+  return new RegExp(`${regex}$`).test(file);
 }
 
 export function isBiomeConfiguredPath(file: string, root: string, includes = loadBiomeIncludes(root)): boolean {

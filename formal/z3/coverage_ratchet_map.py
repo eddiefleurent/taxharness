@@ -60,8 +60,13 @@ ANCHORED_FILE_VERIFICATION: dict[str, tuple[str, str]] = {
     "src/tax/form-2210.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_federal.js"),
     "src/tax/form-4137-8919.ts": ("supplemental_income_worksheets", "bun_sync_worksheets.js"),
     "src/tax/form-4562-vehicles-costseg.ts": ("specialty_income_calculators", "bun_sync_specialty_income.js"),
+<<<<<<< HEAD
     "src/tax/form-4562.ts": ("federal_worksheets", "bun_sync_federal_worksheets.js"),
-    "src/tax/form-461.ts": ("wave1_calculators", "bun_sync_wave1_calculators.js"),
+    "src/tax/form-461.ts": ("business_loss_qbi_credit_calculators", "bun_sync_business_loss_qbi_credit.js"),
+=======
+    "src/tax/form-4562.ts": ("deduction_credit_worksheets", "bun_sync_worksheets.js"),
+    "src/tax/form-461.ts": ("business_loss_qbi_credit_calculators", "bun_sync_business_loss_qbi_credit.js"),
+>>>>>>> 70318da (fix: address Greptile review findings)
     "src/tax/form-4684.ts": ("specialty_income_calculators", "bun_sync_specialty_income.js"),
     "src/tax/form-4952.ts": ("federal_worksheets", "bun_sync_federal_worksheets.js"),
     "src/tax/form-5329-ira-excess.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_loss_amendment.js"),
@@ -111,13 +116,23 @@ ANCHORED_FILE_VERIFICATION: dict[str, tuple[str, str]] = {
     "src/tax/oil-gas-breaks.ts": ("specialty_income_calculators", "bun_sync_specialty_income.js"),
     "src/tax/oil-gas-fixed-point.ts": ("oil_gas_fixed_point", "bun_sync_oil_gas_fixed_point.js"),
     "src/tax/opportunity-zones.ts": ("specialty_income_calculators", "bun_sync_specialty_income.js"),
+<<<<<<< HEAD
     "src/tax/pre-nol-deductions.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_loss_amendment.js"),
-    "src/tax/qbi-shared-deductions.ts": ("wave1_calculators", "bun_sync_wave1_calculators.js"),
+    "src/tax/qbi-shared-deductions.ts": ("business_loss_qbi_credit_calculators", "bun_sync_business_loss_qbi_credit.js"),
     "src/tax/qcd.ts": ("supplemental_income_worksheets", "bun_sync_worksheets.js"),
     "src/tax/qsbs.ts": ("deduction_credit_worksheets", "bun_sync_worksheets.js"),
     "src/tax/rental-safe-harbors.ts": ("deduction_election_calculators", "bun_sync_deduction_elections.js"),
-    "src/tax/schedule-8812-worksheet-b.ts": ("wave1_calculators", "bun_sync_wave1_calculators.js"),
+    "src/tax/schedule-8812-worksheet-b.ts": ("business_loss_qbi_credit_calculators", "bun_sync_business_loss_qbi_credit.js"),
     "src/tax/schedule-a.ts": ("minimal_drop_and_bun_check", "bun_sync_runner.js"),
+=======
+    "src/tax/pre-nol-deductions.ts": ("loss_amendment_federal", "bun_sync_runner_loss_amendment.js"),
+    "src/tax/qbi-shared-deductions.ts": ("business_loss_qbi_credit_calculators", "bun_sync_business_loss_qbi_credit.js"),
+    "src/tax/qcd.ts": ("supplemental_income_worksheets", "bun_sync_worksheets.js"),
+    "src/tax/qsbs.ts": ("deduction_credit_worksheets", "bun_sync_worksheets.js"),
+    "src/tax/rental-safe-harbors.ts": ("deduction_election_calculators", "bun_sync_deduction_elections.js"),
+    "src/tax/schedule-8812-worksheet-b.ts": ("business_loss_qbi_credit_calculators", "bun_sync_business_loss_qbi_credit.js"),
+    "src/tax/schedule-a.ts": ("schedule_a", "bun_sync_runner.js"),
+>>>>>>> 70318da (fix: address Greptile review findings)
     "src/tax/schedule-c-breaks.ts": ("deduction_election_calculators", "bun_sync_deduction_elections.js"),
     "src/tax/schedule-c-safe-harbors.ts": ("deduction_election_calculators", "bun_sync_deduction_elections.js"),
     "src/tax/schedule-d.ts": ("minimal_drop_and_bun_check", "bun_sync_runner.js"),
