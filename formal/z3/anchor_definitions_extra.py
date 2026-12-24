@@ -8,7 +8,8 @@ def _ordered_multi_item() -> dict[str, list[str]]:
         "src/tax/form-4562.ts": [
             "const useScaled = BigInt(roundRationalHalfUpToCents(useRate.num * 10_000n, useRate.den));",
             "const section179PhaseoutReductionCents = Math.max(0, sumSafeCents([section179TotalPropertyCostCents, -section179PhaseoutThresholdCents]));",
-            "const section179ReducedDollarLimitCents = Math.max(0, sumSafeCents([section179DollarLimitCents, -section179PhaseoutReductionCents]));",
+            "const section179PreSplitLimitCents = Math.max(0, sumSafeCents([section179DollarLimitCents, -section179PhaseoutReductionCents]));",
+            "const section179ReducedDollarLimitCents =",
             "const tentative = Math.min(p.eligible179Cents, remaining179DollarCap);",
             "const section179AllowedCents = Math.min(section179TentativeCents, section179ReducedDollarLimitCents, section179BusinessIncomeLimitCents);",
             "const section179CarryforwardOutCents = sumSafeCents([section179TentativeCents, -section179AllowedCents]);",

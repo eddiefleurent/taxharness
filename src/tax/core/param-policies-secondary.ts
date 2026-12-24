@@ -135,6 +135,7 @@ export const SECONDARY_FEDERAL_PARAM_POLICIES: Record<string, ParamIndexingPolic
   "individualBreaks.qcdAnnualCapCents": frozen("IRC § 408(d)(8)(A) & (G) (SECURE 2.0 § 307 indexing from 2024)", 2006, undefined, 2023),
   "individualBreaks.form4562.section179.*.dollarLimitCents": indexed("IRC § 179(b)(6)"),
   "individualBreaks.form4562.section179.*.phaseoutThresholdCents": indexed("IRC § 179(b)(6)"),
+  "individualBreaks.form4562.section179.*.allocationSharePercent": frozen("IRC § 179(b)(4)", 1981),
   "individualBreaks.form4562.bonusDepreciation.defaultRatePercent": frozen("IRC § 168(k)(6)", undefined, {
     2023: amend("TCJA § 13201 scheduled bonus depreciation step-down to 80%", (from, to) => from === 100 && to === 80),
     2024: amend("TCJA § 13201 scheduled bonus depreciation step-down to 60%", (from, to) => from === 80 && to === 60),

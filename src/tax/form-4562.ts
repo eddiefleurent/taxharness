@@ -102,8 +102,11 @@ export function calculateForm4562(
   if (rawAssets.length === 0 && priorCfIn <= 0 && k1Section179RequestedCents <= 0) return undefined;
 
   const warnings: EngineWarning[] = [];
-  const { dollarLimitCents: section179DollarLimitCents, phaseoutThresholdCents: section179PhaseoutThresholdCents } =
-    individualBreaksParamsFor(params.taxYear).form4562.section179[params.filingStatus];
+  const {
+    dollarLimitCents: section179DollarLimitCents,
+    phaseoutThresholdCents: section179PhaseoutThresholdCents,
+    allocationSharePercent: section179AllocationSharePercent,
+  } = individualBreaksParamsFor(params.taxYear).form4562.section179[params.filingStatus];
 
   const costSegExpansion = expandCostSegregationAssets(rawAssets, math);
   warnings.push(...costSegExpansion.warnings);
@@ -159,7 +162,11 @@ export function calculateForm4562(
     prepared.filter((p) => p.inCurrentYear && !p.isRealProperty).map((p) => p.depreciableBasisCents),
   );
   const section179PhaseoutReductionCents = Math.max(0, sumSafeCents([section179TotalPropertyCostCents, -section179PhaseoutThresholdCents]));
-  const section179ReducedDollarLimitCents = Math.max(0, sumSafeCents([section179DollarLimitCents, -section179PhaseoutReductionCents]));
+  const section179PreSplitLimitCents = Math.max(0, sumSafeCents([section179DollarLimitCents, -section179PhaseoutReductionCents]));
+  const section179ReducedDollarLimitCents =
+    section179AllocationSharePercent === 100
+      ? section179PreSplitLimitCents
+      : applyRationalRate(section179PreSplitLimitCents, BigInt(section179AllocationSharePercent), 100n);
 
   let remaining179DollarCap = section179ReducedDollarLimitCents;
   const assetTentative179 = prepared.map((p) => {
@@ -172,6 +179,14 @@ export function calculateForm4562(
     line(priorCfIn),
     ...rawAssets.map((a) => line(a.priorYearSection179CarryforwardCents)),
   ]);
+  const claimsSection179 =
+    prepared.some((p) => p.requested179Cents > 0) || k1Section179RequestedCents > 0 || section179PriorCarryforwardInCents > 0;
+  if (section179AllocationSharePercent < 100 && claimsSection179) {
+    warnings.push({
+      code: "FORM_4562_SECTION_179_MFS_DEFAULT_SPLIT",
+      message: `Married Filing Separately Section 179 limit assumes the default ${section179AllocationSharePercent}% split under IRC § 179(b)(4) and does not combine a spouse's separate Section 179 property costs.`,
+    });
+  }
 
   const bonusClaims: BonusClaim[] = [];
   const assetBonusAndMacrs = prepared.map((p, idx) => {

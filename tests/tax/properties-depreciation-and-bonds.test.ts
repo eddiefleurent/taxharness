@@ -50,7 +50,6 @@ describe("Form 4562 depreciation, §179 expensing, and §168(k) bonus properties
       }),
       check: ({ taxYear, filingStatus, excessOverThresholdCents }) => {
         const stat = SECTION_179_STATUTORY[taxYear];
-        const expectedCap = filingStatus === "mfs" ? stat.mfsLimit : stat.standardLimit;
         const costCents = stat.phaseoutThreshold + excessOverThresholdCents;
         const res = calculateReturn(
           baseReturn({
@@ -72,13 +71,15 @@ describe("Form 4562 depreciation, §179 expensing, and §168(k) bonus properties
           }),
         );
         const f4562 = res.federal.form4562!;
-        const expectedReduced = Math.max(0, expectedCap - excessOverThresholdCents);
+        const preSplitReduced = Math.max(0, stat.standardLimit - excessOverThresholdCents);
+        const expectedReduced = filingStatus === "mfs" ? Math.round(preSplitReduced / 2) : preSplitReduced;
         expect(res.invariants).toEqual([]);
-        expect(f4562.section179DollarLimitCents).toBe(expectedCap);
+        expect(f4562.section179DollarLimitCents).toBe(stat.standardLimit);
         expect(f4562.section179PhaseoutThresholdCents).toBe(stat.phaseoutThreshold);
         expect(f4562.section179ReducedDollarLimitCents).toBe(expectedReduced);
         expect(f4562.section179AllowedCents).toBe(expectedReduced);
         expect(f4562.section179CarryforwardOutCents).toBe(0);
+        expect(res.warnings.some((w) => w.code === "FORM_4562_SECTION_179_MFS_DEFAULT_SPLIT")).toBe(filingStatus === "mfs");
       },
     });
   });
