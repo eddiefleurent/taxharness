@@ -131,8 +131,11 @@ export function resolveForeignTaxCredit(input: TaxReturnInput, ctx: ForeignTaxCr
     !passiveLedger?.priorCents &&
     !!(passiveLedger?.expiredCents || generalLedger?.expiredCents);
   const hasGeneral = generalActivity || (!!generalLedger?.expiredCents && !onlyExpired);
+  const directCapCents = params?.federal.directForeignTaxCreditCapCents ?? directForeignTaxCreditCapCents(input.filingStatus);
+  const requiresPassiveBasket =
+    hasPassiveHistory || (rawForeignPassive !== undefined && (rawForeignPassive > 0 || ctx.foreignTaxPaidCents > directCapCents));
 
-  if (!hasGeneral && !onlyExpired && ((rawForeignPassive ?? 0) > 0 || hasPassiveHistory)) {
+  if (!hasGeneral && !onlyExpired && requiresPassiveBasket) {
     const form1116 = computePassiveBasket(input, ctx, math, params, rawForeignPassive ?? 0, passiveLedger?.priorCents);
     const warnings: EngineWarning[] = [];
     passiveLedger?.settle(form1116, warnings);
@@ -141,7 +144,7 @@ export function resolveForeignTaxCredit(input: TaxReturnInput, ctx: ForeignTaxCr
       ...section904jForm1116Warnings(
         ctx.foreignTaxPaidCents,
         ctx.incomeTaxCents,
-        params?.federal.directForeignTaxCreditCapCents ?? directForeignTaxCreditCapCents(input.filingStatus),
+        directCapCents,
         form1116.priorCarryforwardCents,
         form1116.allowedCreditCents,
         form1116.carryforwardOutCents,

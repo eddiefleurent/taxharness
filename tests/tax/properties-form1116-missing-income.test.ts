@@ -306,6 +306,54 @@ describe("Form 1116 missing category foreign-source income validation across all
     });
   });
 
+  it("property: explicit $0 passive income above the direct-credit cap preserves carryforward instead of taking a direct credit", () => {
+    const roundWholeDollar = (cents: number): number => Math.floor((cents + 50) / 100) * 100;
+    runProperty({
+      name: "explicit zero passive income above cap uses Form 1116 carryforward",
+      runs: 50,
+      baseSeed: 0x1116_c009,
+      generate: (rng) => {
+        const filingStatus = rng.pick(["single", "mfj"] as const);
+        const capCents = directCreditCapOracle(filingStatus);
+        return {
+          taxYear: rng.pick(TAX_YEARS),
+          filingStatus,
+          foreignTaxCents: capCents + rng.int(100, 500_000),
+          roundingMode: rng.pick(["cents", "wholeDollar"] as const),
+        };
+      },
+      check: (c) => {
+        const expectedCarryforward = c.roundingMode === "wholeDollar" ? roundWholeDollar(c.foreignTaxCents) : c.foreignTaxCents;
+        const draft = baseReturn({
+          taxYear: c.taxYear,
+          filingStatus: c.filingStatus,
+          roundingMode: c.roundingMode,
+          form1099Divs: [
+            {
+              id: "div-direct-zero-above-cap",
+              payer: "Global Fund",
+              owner: "primary",
+              box1aOrdinaryDividendsCents: dollars(5_000),
+              box1bQualifiedDividendsCents: 0,
+              box7ForeignTaxPaidCents: c.foreignTaxCents,
+            },
+          ],
+          foreignPassiveIncomeCents: 0,
+        });
+        const result = calculateReturn(draft);
+        expect(result.federal.foreignTaxCreditCents).toBe(0);
+        expect(result.federal.foreignTaxCreditCarryforwardOutCents).toBe(expectedCarryforward);
+        expect(result.federal.form1116?.carryforwardOutCents).toBe(expectedCarryforward);
+        if (c.roundingMode === "wholeDollar") {
+          assertReadyControl(draft, result);
+        } else {
+          expect(result.invariants).toEqual([]);
+          expect(filingReadiness(draft, result).reasons.map((reason) => reason.code)).not.toContain("FTC_FORM_1116_REQUIRED");
+        }
+      },
+    });
+  });
+
   it("property: whole-dollar rounding of passive foreign tax matches whether missing passive income blocks export", () => {
     const roundWholeDollar = (cents: number): number => Math.floor((cents + 50) / 100) * 100;
     runProperty({
