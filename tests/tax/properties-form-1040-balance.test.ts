@@ -77,6 +77,13 @@ describe("Form 1040 lines 34, 35a and 37 carry the line 38 penalty", () => {
         const explained = (line: string) =>
           provenance.federal.find((entry) => entry.form === "Form 1040" && entry.line === line)?.amountCents ?? 0;
         expect([explained("34"), explained("37"), explained("38")]).toEqual([Math.max(0, balance), owed, penalty]);
+        const line35aTrace = provenance.federal.find((entry) => entry.form === "Form 1040" && entry.line === "35a");
+        if (owed > 0) {
+          expect(line35aTrace).toBeUndefined();
+        } else {
+          expect(line35aTrace?.amountCents).toBe(balance - penalty);
+          expect(line35aTrace?.steps.length ?? 0).toBeGreaterThan(0);
+        }
         const settlement = buildTaxWaterfall(result.federal).at(-1)?.steps.at(-1);
         expect(settlement?.end).toBe(form1040NetBalanceCents(result.federal));
         if (testCase.roundingMode === "cents") expect(settlement?.line).toBe(owed > 0 ? "37" : "34");
@@ -110,5 +117,29 @@ describe("Form 1040 lines 34, 35a and 37 carry the line 38 penalty", () => {
     expect(lines(10_100_00, 300_00)).toMatchObject({ overpaymentCents: 100_00, refundCents: 0, owedCents: 200_00 });
     expect(lines(9_000_00, 300_00)).toMatchObject({ overpaymentCents: 0, refundCents: 0, owedCents: 1_300_00 });
     expect(lines(10_000_00, 0)).toMatchObject({ overpaymentCents: 0, refundCents: 0, owedCents: 0 });
+  });
+
+  it("omits line 35a provenance on a balance-due return with an estimated tax penalty", () => {
+    const input = household({ roundingMode: "cents", withheldCents: 0, latePaymentCents: 0, letIrsCalculatePenalty: false });
+    const base = calculateReturn(input);
+    const result = {
+      ...base,
+      federal: {
+        ...base.federal,
+        roundingMode: "cents" as const,
+        totalTaxCents: 12_000_00,
+        totalPaymentsCents: 10_800_00,
+        refundOrOwedCents: -1_200_00,
+        form2210: base.federal.form2210 ? { ...base.federal.form2210, estimatedPenaltyCents: 300_00 } : undefined,
+      },
+    };
+    expect(result.federal.form2210?.estimatedPenaltyCents).toBe(300_00);
+    const provenance = buildReturnProvenance(TaxReturnInputSchema.parse(input), result);
+    const byLine = (line: string) => provenance.federal.find((entry) => entry.form === "Form 1040" && entry.line === line);
+    expect(byLine("34")?.amountCents).toBe(0);
+    expect(byLine("37")?.amountCents).toBe(1_500_00);
+    expect(byLine("38")?.amountCents).toBe(300_00);
+    expect(byLine("35a")).toBeUndefined();
+    expect(provenance.federal.some((entry) => entry.line === "35a")).toBe(false);
   });
 });

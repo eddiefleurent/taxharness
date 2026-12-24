@@ -1,5 +1,6 @@
 import { sumSafeCents } from "../core/money.js";
 import { scheduleThreeCreditsCents } from "../family-filing-readiness.js";
+import { form1040BalanceLines } from "../form-1040-balance.js";
 import {
   absentDocs,
   type Ctx,
@@ -8,6 +9,7 @@ import {
   includedIntEntries,
   includedW2Entries,
   nonEmptyOr,
+  priorLine,
   trace,
   w2DocFacts,
 } from "./line-provenance-support.js";
@@ -191,4 +193,32 @@ export function line26(ctx: Ctx): LineProvenance {
     fed.estimatedPaymentsCents,
   );
   return finish(ctx, t);
+}
+
+export function line35aIfActive(ctx: Ctx): LineProvenance[] {
+  const { fed, final } = ctx;
+  const { refundCents, penaltyCents, owedCents } = form1040BalanceLines(fed);
+  if (owedCents > 0) return [];
+  const t = trace("35a", "Amount of line 34 you want refunded to you");
+  const hasPenalty = penaltyCents > 0;
+  const none =
+    refundCents === 0
+      ? [
+          t.assume(
+            "zero-refund",
+            hasPenalty ? "Estimated tax penalty absorbs or exceeds overpayment -> refund $0" : "No overpayment on line 34 -> refund $0",
+            "Refund cannot be negative",
+            0,
+          ),
+        ]
+      : [];
+  t.step(
+    "refund",
+    "1040.35a",
+    "Form 1040 line 35a",
+    hasPenalty ? "Overpayment on line 34 reduced by the line 38 estimated tax penalty" : "Overpayment on line 34 refunded to you",
+    [priorLine(final, "34"), ...(hasPenalty ? [priorLine(final, "38")] : []), ...none],
+    refundCents,
+  );
+  return [finish(ctx, t)];
 }
