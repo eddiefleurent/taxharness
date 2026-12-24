@@ -214,7 +214,10 @@ describe("single declarative PDF form manifest invariants", () => {
     }
 
     for (const [key, entry] of Object.entries(manifest2026.downloads)) {
-      expect(entry.sha256, `2026 ${key} sha256`).toMatch(/^[0-9a-f]{64}$/);
+      const isUnpinnedNextYear = entry.fetchMode === "next_year" && entry.sha256 === "";
+      if (!isUnpinnedNextYear) {
+        expect(entry.sha256, `2026 ${key} sha256`).toMatch(/^[0-9a-f]{64}$/);
+      }
       const isState = entry.category === "state_official" || entry.category === "state_amendment";
       if (isState) {
         expect(entry.file).toBe(`states/${key}.pdf`);
@@ -230,8 +233,12 @@ describe("single declarative PDF form manifest invariants", () => {
     }
 
     const shaMap2026 = parseSha256File(readFileSync(checksumsPathForYear(2026), "utf8"));
-    const expected2026 = new Map(Object.values(manifest2026.downloads).map((entry) => [entry.file, entry.sha256]));
-    expect(shaMap2026.size).toBe(all2026Keys.length);
+    const expected2026 = new Map(
+      Object.values(manifest2026.downloads)
+        .filter((entry) => entry.sha256.length > 0)
+        .map((entry) => [entry.file, entry.sha256]),
+    );
+    expect(shaMap2026.size).toBe(expected2026.size);
     for (const [file, sha] of expected2026) {
       expect(shaMap2026.get(file), `2026 ${file}`).toBe(sha);
     }
@@ -247,7 +254,9 @@ describe("single declarative PDF form manifest invariants", () => {
     for (const year of listManifestYears()) {
       const yearManifest = loadFormManifest(year);
       for (const [key, entry] of Object.entries(yearManifest.downloads)) {
-        expect(bundleText.includes(entry.sha256), `${year} ${key} sha256 leaked into dist/assets`).toBe(false);
+        if (entry.sha256.length > 0) {
+          expect(bundleText.includes(entry.sha256), `${year} ${key} sha256 leaked into dist/assets`).toBe(false);
+        }
         if (entry.url) {
           expect(bundleText.includes(entry.url), `${year} ${key} url leaked into dist/assets`).toBe(false);
         }

@@ -160,9 +160,10 @@ fetch_irs_form() {
 
 fetch_next_year_irs_form() {
   local name="$1"
+  local required="${2:-required}"
   local expected_year="$((TAX_YEAR + 1))"
   local dest="${OUT_DIR}/${name}"
-  if cached_form_matches "${name}" "${dest}" && is_valid_pdf "${dest}" && pdf_has_year "${dest}" "${expected_year}"; then
+  if [ "${required}" != "optional" ] && is_valid_pdf "${dest}" && pdf_has_year "${dest}" "${expected_year}" && cached_form_matches "${name}" "${dest}"; then
     echo "Skipping ${name} (cached valid ${expected_year} PDF at ${dest})"
     return 0
   fi
@@ -174,6 +175,11 @@ fetch_next_year_irs_form() {
   fi
   echo "Falling back to ${current_url} -> ${dest}"
   if try_download "${current_url}" "${dest}" "${name}" "${expected_year}"; then
+    return 0
+  fi
+  if [ "${required}" = "optional" ]; then
+    echo "Notice: ${name} (${expected_year}) is not available on irs.gov; awaiting IRS release." >&2
+    UNAVAILABLE_FORMS+=("${name}")
     return 0
   fi
   echo "Error: could not download a ${expected_year} revision of ${name}" >&2
@@ -243,6 +249,7 @@ fetch_year_forms() {
     case "${mode}" in
       continuous) fetch_continuous_use_irs_form "${file}" ;;
       next_year) fetch_next_year_irs_form "${file}" ;;
+      next_year_optional) fetch_next_year_irs_form "${file}" optional ;;
       tax_year) fetch_irs_form "${file}" ;;
       *)
         echo "Error: unknown fetch mode ${mode} for ${file}" >&2

@@ -458,8 +458,8 @@
       "file": "f1040es.pdf",
       "jurisdiction": "US",
       "category": "payment_voucher",
-      "fetchMode": "tax_year",
-      "sha256": "396ffad25baa737b33a67d27624f7444be3ac4e7245d287aebe5f89864f90b54"
+      "fetchMode": "next_year",
+      "sha256": ""
     },
     "nj_1040": {
       "file": "states/nj_1040.pdf",

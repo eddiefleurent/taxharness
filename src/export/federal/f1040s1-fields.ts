@@ -36,6 +36,7 @@ export const SCHEDULE_1_FIELDS = {
   line18EarlyWithdrawalPenalty: p2("08"),
   line20IraDeduction: p2("12"),
   line21StudentLoanInterest: p2("13"),
+  line24aJuryDutyPay: "topmostSubform[0].Page2[0].Line24a_ReadOrder[0].f2_16[0]",
   line24fSection501c18d: p2("21"),
   line24hDiscriminationLegalFees: p2("23"),
   line24iWhistleblowerLegalFees: p2("24"),
@@ -112,11 +113,17 @@ export function scheduleOneTriggered(input: TaxReturnInput, result: TaxCalculati
   );
 }
 
-export function mapSchedule1Fields(input: TaxReturnInput, result: TaxCalculationResult): SupportingFormFields {
+export type Schedule1FieldMap = Record<keyof typeof SCHEDULE_1_FIELDS, string>;
+
+export function mapSchedule1WithFields(
+  input: TaxReturnInput,
+  result: TaxCalculationResult,
+  fields: Schedule1FieldMap,
+): SupportingFormFields {
   const { federal } = result;
   const out = supportingFieldWriter(federal.roundingMode);
   const amounts = scheduleOneAmounts(input, result);
-  const F = SCHEDULE_1_FIELDS;
+  const F = fields;
 
   const taxableStateTaxRefundCents = federal.taxableStateTaxRefundCents ?? 0;
   out.nonZero(F.line1TaxableStateTaxRefunds, taxableStateTaxRefundCents);
@@ -253,4 +260,8 @@ export function mapSchedule1Fields(input: TaxReturnInput, result: TaxCalculation
     });
   }
   return out.done();
+}
+
+export function mapSchedule1Fields(input: TaxReturnInput, result: TaxCalculationResult): SupportingFormFields {
+  return mapSchedule1WithFields(input, result, SCHEDULE_1_FIELDS);
 }

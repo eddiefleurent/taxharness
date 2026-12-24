@@ -162,7 +162,9 @@ export function loadFormManifest(year: number, rootDir = ROOT_DIR): FormManifest
 }
 
 export function formatManifestSha256Lines(manifest: FormManifest): string[] {
-  return Object.values(manifest.downloads).map((entry) => `${entry.sha256}  ${entry.file}`);
+  return Object.values(manifest.downloads)
+    .filter((entry) => entry.sha256.length > 0)
+    .map((entry) => `${entry.sha256}  ${entry.file}`);
 }
 
 export function parseSha256File(content: string): Map<string, string> {
@@ -187,7 +189,8 @@ function irsFetchList(manifest: FormManifest): string[] {
   return keys.map((key) => {
     const entry = manifest.downloads[key];
     if (!entry?.fetchMode) throw new Error(`Missing IRS download metadata for ${key}`);
-    return `${entry.fetchMode} ${entry.file}`;
+    const mode = entry.fetchMode === "next_year" && entry.sha256.length === 0 ? "next_year_optional" : entry.fetchMode;
+    return `${mode} ${entry.file}`;
   });
 }
 
@@ -261,7 +264,11 @@ function runCli(argv: readonly string[]): number {
   }
   if (action === "--check-sha256") {
     const actual = parseSha256File(readFileSync(checksumsPathForYear(year), "utf8"));
-    const expected = new Map(Object.values(manifest.downloads).map((e) => [e.file, e.sha256]));
+    const expected = new Map(
+      Object.values(manifest.downloads)
+        .filter((e) => e.sha256.length > 0)
+        .map((e) => [e.file, e.sha256]),
+    );
     if (actual.size !== expected.size) {
       console.error(`Checksum count mismatch: sha256 has ${actual.size}, manifest has ${expected.size}`);
       return 1;

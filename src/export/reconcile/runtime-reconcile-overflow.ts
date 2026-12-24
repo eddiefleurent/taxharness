@@ -4,7 +4,8 @@ import { FORM_4137_FIELDS, FORM_4137_MAX_EMPLOYER_ROWS, form4137EmployerRowField
 import { FORM_4562_MAX_SECTION_179_ROWS, form4562GdsRealRowFields, form4562Section179RowFields } from "../federal/f4562-fields.js";
 import { FORM_4797_PART2_LINE10_ROWS } from "../federal/f4797-fields.js";
 import { FORM_8582_FIELDS, FORM_8582_MAX_TABLE_ROWS, form8582PartFiveRow, form8582PartFourRow } from "../federal/f8582-fields.js";
-import { FORM_8839_FIELDS, FORM_8839_MAX_CHILDREN_PER_COPY } from "../federal/f8839-fields.js";
+import { FORM_8839_FIELDS, FORM_8839_MAX_CHILDREN_PER_COPY, type Form8839FieldMap } from "../federal/f8839-fields.js";
+import { FORM_8839_2026_FIELDS } from "../federal/f8839-fields-2026.js";
 import { FORM_8919_FIELDS, FORM_8919_MAX_FIRM_ROWS, form8919FirmRowFields } from "../federal/f8919-fields.js";
 import { FORM_8995_FIELDS, FORM_8995_MAX_TRADE_ROWS, form8995TradeRowFields } from "../federal/f8995-fields.js";
 import { FORM_8995A_FIELDS, FORM_8995A_MAX_TRADES, form8995aPartTwoColFields } from "../federal/f8995a-fields.js";
@@ -18,7 +19,7 @@ import {
 import type { SupportingIrsFormKey } from "../federal/supporting-forms.js";
 import type { FormFieldValues } from "../field-format.js";
 import type { SupportingFormValuesMap } from "./runtime-reconcile-shared.js";
-import { checkEqual, type ExportReconciliationIssue, readFieldCents, roundCents } from "./runtime-reconcile-shared.js";
+import { checkEqual, type ExportReconciliationIssue, readFieldCents, roundCents, selectFieldsForYear } from "./runtime-reconcile-shared.js";
 
 function copiesOf(forms: SupportingFormValuesMap, key: SupportingIrsFormKey): readonly FormFieldValues[] | undefined {
   const entry = forms[key];
@@ -304,35 +305,29 @@ export function reconcileOverflowAndMultiCopyForms(
     const expectedCopies = Math.max(1, Math.ceil(adoption.children.length / FORM_8839_MAX_CHILDREN_PER_COPY));
     checkEqual(issues, "supporting", "copy_count_mismatch", BigInt(f8839Copies.length), BigInt(expectedCopies), "f8839");
     if (primary) {
+      const f8839Fields = selectFieldsForYear<Form8839FieldMap>(f.taxYear, FORM_8839_FIELDS, { 2026: FORM_8839_2026_FIELDS });
       let afterPhaseoutSum = 0n;
       let refundableSum = 0n;
       const refundableCapCents = BigInt(individualBreaksParamsFor(f.taxYear).adoption.refundableCapCents);
       for (const copy of f8839Copies) {
-        for (const field of FORM_8839_FIELDS.line11aAfterPhaseout) {
+        for (const field of f8839Fields.line11aAfterPhaseout) {
           afterPhaseoutSum += readFieldCents(issues, "supporting", copy.text, field);
         }
-        for (const field of FORM_8839_FIELDS.line11bRefundablePerChild) {
+        for (const field of f8839Fields.line11bRefundablePerChild) {
           const refundableCents = readFieldCents(issues, "supporting", copy.text, field);
           if (refundableCents > refundableCapCents) issues.push({ scope: "supporting", code: "cap_exceeded", field });
           refundableSum += refundableCents;
         }
       }
-      const line12 = readFieldCents(issues, "supporting", primary.text, FORM_8839_FIELDS.line12TotalAfterPhaseout);
-      const line11c = readFieldCents(issues, "supporting", primary.text, FORM_8839_FIELDS.line11cRefundableTotal);
-      const line13 = readFieldCents(issues, "supporting", primary.text, FORM_8839_FIELDS.line13RefundableCredit);
-      const line14 = readFieldCents(issues, "supporting", primary.text, FORM_8839_FIELDS.line14NonrefundableCurrentYear);
-      checkEqual(issues, "supporting", "multi_copy_sum_mismatch", afterPhaseoutSum, line12, FORM_8839_FIELDS.line12TotalAfterPhaseout);
-      checkEqual(issues, "supporting", "multi_copy_sum_mismatch", refundableSum, line11c, FORM_8839_FIELDS.line11cRefundableTotal);
-      checkEqual(issues, "supporting", "line_mismatch", line11c, line13, FORM_8839_FIELDS.line13RefundableCredit);
-      checkEqual(issues, "supporting", "line_mismatch", line14, line12 - line13, FORM_8839_FIELDS.line14NonrefundableCurrentYear);
-      checkEqual(
-        issues,
-        "supporting",
-        "line_mismatch",
-        line13,
-        exact(adoption.refundableCreditCents),
-        FORM_8839_FIELDS.line13RefundableCredit,
-      );
+      const line12 = readFieldCents(issues, "supporting", primary.text, f8839Fields.line12TotalAfterPhaseout);
+      const line11c = readFieldCents(issues, "supporting", primary.text, f8839Fields.line11cRefundableTotal);
+      const line13 = readFieldCents(issues, "supporting", primary.text, f8839Fields.line13RefundableCredit);
+      const line14 = readFieldCents(issues, "supporting", primary.text, f8839Fields.line14NonrefundableCurrentYear);
+      checkEqual(issues, "supporting", "multi_copy_sum_mismatch", afterPhaseoutSum, line12, f8839Fields.line12TotalAfterPhaseout);
+      checkEqual(issues, "supporting", "multi_copy_sum_mismatch", refundableSum, line11c, f8839Fields.line11cRefundableTotal);
+      checkEqual(issues, "supporting", "line_mismatch", line11c, line13, f8839Fields.line13RefundableCredit);
+      checkEqual(issues, "supporting", "line_mismatch", line14, line12 - line13, f8839Fields.line14NonrefundableCurrentYear);
+      checkEqual(issues, "supporting", "line_mismatch", line13, exact(adoption.refundableCreditCents), f8839Fields.line13RefundableCredit);
     }
   }
 }

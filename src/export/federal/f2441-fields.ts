@@ -46,6 +46,8 @@ export const FORM_2441_FIELDS = {
   line31: p2(20),
 } as const;
 
+export type Form2441FieldMap = Record<keyof typeof FORM_2441_FIELDS, string>;
+
 export function form2441Triggered(_input: TaxReturnInput, result: TaxCalculationResult): boolean {
   const form = result.federal.form2441;
   return !!form && (form.creditCents > 0 || form.employerDependentCareBenefitsCents > 0);
@@ -56,8 +58,9 @@ function fillPartThree(
   form: NonNullable<TaxCalculationResult["federal"]["form2441"]>,
   exclusionLimitCents: number,
   spouseEarnedCents: number,
+  fields: Form2441FieldMap,
 ): number {
-  const F = FORM_2441_FIELDS;
+  const F = fields;
   const line17 = Math.min(form.employerDependentCareBenefitsCents, form.qualifyingExpensesCents);
   const line20 = Math.min(line17, form.primaryEarnedIncomeCents, spouseEarnedCents);
   const line25 = Math.min(line20, exclusionLimitCents);
@@ -92,11 +95,11 @@ function fillPartThree(
   return line29 > 0 ? line31 : 0;
 }
 
-export function mapForm2441Fields(input: TaxReturnInput, result: TaxCalculationResult): SupportingFormFields {
+export function mapForm2441WithFields(input: TaxReturnInput, result: TaxCalculationResult, fields: Form2441FieldMap): SupportingFormFields {
   const { federal } = result;
   const out = supportingFieldWriter(federal.roundingMode);
   const form = federal.form2441;
-  const F = FORM_2441_FIELDS;
+  const F = fields;
   if (!form) return out.done();
   const params = returnParams(input);
   const cfg = params.federal.form2441[input.filingStatus];
@@ -107,7 +110,7 @@ export function mapForm2441Fields(input: TaxReturnInput, result: TaxCalculationR
   }
   const line3 =
     form.employerDependentCareBenefitsCents > 0
-      ? fillPartThree(out, form, cfg.exclLimit, spouseEarnedCents)
+      ? fillPartThree(out, form, cfg.exclLimit, spouseEarnedCents, F)
       : Math.min(form.qualifyingExpensesCents, form.dollarLimitCents);
   const stopAfterLine29 = form.employerDependentCareBenefitsCents > 0 && line3 === 0 && form.creditCents === 0;
   if (!stopAfterLine29) {
@@ -145,4 +148,8 @@ export function mapForm2441Fields(input: TaxReturnInput, result: TaxCalculationR
       "Form 2441, lines 1 and 2: enter each care provider and qualifying person with their identifying numbers and the expenses paid for each person.",
   });
   return out.done();
+}
+
+export function mapForm2441Fields(input: TaxReturnInput, result: TaxCalculationResult): SupportingFormFields {
+  return mapForm2441WithFields(input, result, FORM_2441_FIELDS);
 }
