@@ -165,8 +165,8 @@ def form_7203_expected(case: dict) -> dict:
         return {"gain": v["gain"], "ending": v["ending"], "allowed": [v[f"a{i}"] for i in range(n)], "carry": [v[f"c{i}"] for i in range(n)]}
     loans = [(BoolVal(ln["kind"] != "guarantee"), IntVal(ln["balance"]), IntVal(ln["add"]), IntVal(ln["repay"]), IntVal(ln["basis"])) for ln in case["loans"]]
     m = form_7203_model(
-        IntVal(case["begin"]), IntVal(case["contrib"]), IntVal(case["increase"]), IntVal(case["dist"]), IntVal(case["nonded"]),
-        IntVal(case["otherDec"]), _totals(case), loans, elect=case["elect"],
+        IntVal(case["begin"]), IntVal(case["contrib"]), IntVal(case["increase"]), IntVal(case["dist"]),
+        IntVal(case["nonded"] + case.get("nondedCarry", 0)), IntVal(case["otherDec"]), _totals(case), loans, elect=case["elect"],
     )
     fields = {k: m[k] for k in ("gain", "line11", "line12", "line15", "nondedCarry")}
     for key in ("fromStock", "fromDebt", "carry", "line31", "gain34", "nontax"):
@@ -237,6 +237,21 @@ def prove_form_7203(prove, expect_counterexample) -> None:
     prove(
         "Form 7203 debt basis restoration never exceeds the prior reduction, the net increase, or the loan face",
         [domain, *ctx.constraints, Not(And(m["line12"] <= _max0(m["netIncrease"]), m["line12"] <= bal - basis, m["line24"][0] <= m["balance"][0]))],
+    )
+    c_l1, c_l2, c_nd = Ints("f72CarryL1 f72CarryL2 f72CarryNd")
+    cdom = And(domain, c_l1 >= 0, c_l1 <= bound, c_l2 >= 0, c_l2 <= bound, c_nd >= 0, c_nd <= bound)
+    cctx = Contracts("f72cy")
+    with_carry = form_7203_model(
+        begin, contrib, inc, dist, nonded + c_nd, other, [l1 + c_l1, l2 + c_l2], loan, ctx=cctx,
+    )
+    prove(
+        "Form 7203 prior-year loss and nondeductible carryovers reduce net increase for debt basis restoration",
+        [
+            cdom,
+            *ctx.constraints,
+            *cctx.constraints,
+            Not(with_carry["netIncrease"] == m["netIncrease"] - c_nd - c_l1 - c_l2),
+        ],
     )
     prove(
         "Form 7203 repayment splits into a nontaxable part within debt basis and a reportable gain",
