@@ -42,7 +42,13 @@ export function californiaAdjustments(data: Fields, form: Fields, followStatedNo
   const schedule = data.group("ca_form540_schca");
   schedule.ignore("reqd_employee_for_ca");
   const diff = federalData ? californiaDepreciationDifferenceCents(federalData) : 0;
-  const additions = sumSafeCents([schedule.dollars("add_gross_income"), schedule.dollars("add_net_loss"), Math.max(0, diff)]);
+  const whistleblowerFees = federalData ? Math.max(0, federalData.group("adjustments").dollars("attorneyFeesIRSAward")) : 0;
+  const additions = sumSafeCents([
+    schedule.dollars("add_gross_income"),
+    schedule.dollars("add_net_loss"),
+    Math.max(0, diff),
+    whistleblowerFees,
+  ]);
   const subtractions = sumSafeCents([
     schedule.dollars("sub_net_profit"),
     schedule.dollars("sub_setax"),

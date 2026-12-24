@@ -177,7 +177,7 @@ export function amortizableDepreciation(row: Fields, finishRow = true): number {
     const fraction = period === undefined ? 0 : period > 1 ? period / 100 : period;
     totalCents = sumSafeCents([totalCents, Math.round(amountCents * fraction)]);
   }
-  row.value("previous_costs");
+  totalCents = sumSafeCents([totalCents, row.dollars("previous_costs")]);
   if (finishRow) row.finish();
   return totalCents;
 }
