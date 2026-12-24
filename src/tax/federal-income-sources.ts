@@ -18,6 +18,7 @@ import { calculateSelfEmploymentTax, summarizeNecAndMisc, w2Box3MissingSeWarning
 import { includedSsa1099s } from "./core/social-security.js";
 import { disabilityPensionEarnedIncomeCents } from "./disability-retirement.js";
 import { calculateScheduleF } from "./farm-schedule.js";
+import { form2555ExcludedEarnedIncome } from "./form-2555.js";
 import { ssTaxableTipsAndWagesByOwner } from "./form-4137-8919.js";
 import { calculateForm4562 } from "./form-4562.js";
 import { calculateForm4684Income } from "./form-4684.js";
@@ -126,15 +127,9 @@ export function calculateFederalIncomeSources(
     math,
   );
   const k1After4562 = applyForm4562ToK1s(input, k1Expansion, k1In.k1Section179Cents, form4562Eval?.result.k1Section179AllowedByIndexCents);
-  const { effectiveInput } = k1After4562;
-  const primaryProfitAfterDepCents = sumSafeCents([
-    adjustedPrimarySeProfitBeforeDepCents,
-    -(form4562Eval?.result.primaryScheduleCDepreciationCents ?? 0),
-  ]);
-  const spouseProfitAfterDepCents = sumSafeCents([
-    adjustedSpouseSeProfitBeforeDepCents,
-    -(form4562Eval?.result.spouseScheduleCDepreciationCents ?? 0),
-  ]);
+  const dep = form4562Eval?.result;
+  const primaryProfitAfterDepCents = sumSafeCents([adjustedPrimarySeProfitBeforeDepCents, -(dep?.primaryScheduleCDepreciationCents ?? 0)]);
+  const spouseProfitAfterDepCents = sumSafeCents([adjustedSpouseSeProfitBeforeDepCents, -(dep?.spouseScheduleCDepreciationCents ?? 0)]);
   const form8829 = calculateSimplifiedForm8829(
     input.homeOffice,
     input.scheduleCOwner,
@@ -167,11 +162,13 @@ export function calculateFederalIncomeSources(
     form4684GainOffsetsFor(involuntaryConversionEval?.result, input.involuntaryConversion?.term ?? "long"),
   );
   const form6252Eval = calculateForm6252(input.form6252, math);
-  const section121Context =
+  const form8824Eval = calculateForm8824(
+    input.form8824,
+    math,
     input.form8824?.combinedSection121Exclusion && homeSaleEval
       ? { applicableCapCents: homeSaleEval.result.applicableCapCents }
-      : undefined;
-  const form8824Eval = calculateForm8824(input.form8824, math, section121Context);
+      : undefined,
+  );
   const combined121HandledBy8824 = Boolean(input.form8824?.combinedSection121Exclusion && homeSaleEval && form8824Eval);
   const combined121HandledBy1033 = Boolean(
     homeSaleEval &&
@@ -186,9 +183,8 @@ export function calculateFederalIncomeSources(
   const ozEval = applyOpportunityZones(qsbsEval.lots, input.opportunityZones, math, params.taxYear);
   const cgaGain = resolveGiftAnnuityScheduleDGain(input, math);
   const capLossSpecialEval = calculateCapitalLossSpecial(input.worthlessSecurities, input.nonbusinessBadDebts, params.taxYear, math);
-  const scheduleDInput = { ...input, capitalLots: ozEval.lots };
   const scheduleD = calculateScheduleD(
-    scheduleDInput,
+    { ...input, capitalLots: ozEval.lots },
     params,
     capitalGainDistributionsCents,
     math,
@@ -255,7 +251,7 @@ export function calculateFederalIncomeSources(
   const spouseClergySeExempt = clergyEval?.result.owner === "spouse" && clergyEval.result.seExempt;
   const exemptProfitCents =
     input.clergyTax?.ministerialScheduleCProfitCents !== undefined ? line(input.clergyTax.ministerialScheduleCProfitCents) : undefined;
-  const k1Se = k1SeEarnings(effectiveInput.k1s ?? [], params.includesSpouseWages, line);
+  const k1Se = k1SeEarnings(k1After4562.effectiveInput.k1s ?? [], params.includesSpouseWages, line);
   const sePriorSsWages = ssTaxableTipsAndWagesByOwner(input, params, math);
   const seAdjustments = {
     primaryFarmProfitCents,
@@ -281,6 +277,7 @@ export function calculateFederalIncomeSources(
       seEarnings,
       primaryDisabilityPensionCents: disabilityPensionEarnedIncomeCents(input, params, math, "primary"),
       spouseDisabilityPensionCents: disabilityPensionEarnedIncomeCents(input, params, math, "spouse"),
+      ...form2555ExcludedEarnedIncome(input, params, math),
     },
     math,
   );
@@ -362,7 +359,7 @@ export function calculateFederalIncomeSources(
     standalonePassiveOilGasWorkingInterests: biSources.standalonePassiveOilGasWorkingInterests,
     form4562: form4562Eval?.result,
     form4562Warnings: form4562Eval?.warnings ?? [],
-    effectiveInput,
+    effectiveInput: k1After4562.effectiveInput,
     form8829,
     primarySeProfitCents,
     spouseSeProfitCents,
