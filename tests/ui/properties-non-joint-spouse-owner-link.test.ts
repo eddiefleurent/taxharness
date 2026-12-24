@@ -25,16 +25,19 @@ const NON_JOINT_MODES: readonly { filingStatus: FilingStatus; qualifyingSurvivin
 
 interface SpouseFormCase {
   name: string;
+  expectedAnchor: string;
   makeDraft: (amountCents: number) => Partial<TaxReturnInputDraft>;
 }
 
 const SPOUSE_FORM_CASES: readonly SpouseFormCase[] = [
   {
     name: "form1099Ints",
+    expectedAnchor: fieldAnchorId("form1099Ints", 0, "owner"),
     makeDraft: (amountCents) => ({ form1099Ints: [{ id: "int-s", payer: "Bank", owner: "spouse", box1InterestCents: amountCents }] }),
   },
   {
     name: "form1099Divs",
+    expectedAnchor: fieldAnchorId("form1099Divs", 0, "owner"),
     makeDraft: (amountCents) => ({
       form1099Divs: [
         {
@@ -49,22 +52,26 @@ const SPOUSE_FORM_CASES: readonly SpouseFormCase[] = [
   },
   {
     name: "form1099Necs",
+    expectedAnchor: "review-section-tech",
     makeDraft: (amountCents) => ({
       form1099Necs: [{ id: "nec-s", payer: "Client", owner: "spouse", box1NonemployeeCompensationCents: amountCents }],
     }),
   },
   {
     name: "form1099Miscs",
+    expectedAnchor: "review-section-tech",
     makeDraft: (amountCents) => ({ form1099Miscs: [{ id: "misc-s", payer: "Payer", owner: "spouse", box3OtherIncomeCents: amountCents }] }),
   },
   {
     name: "form1099Gs",
+    expectedAnchor: fieldAnchorId("form1099Gs", 0, "owner"),
     makeDraft: (amountCents) => ({
       form1099Gs: [{ id: "g-s", payerName: "State UI", owner: "spouse", box1UnemploymentCents: amountCents }],
     }),
   },
   {
     name: "form1099Ks",
+    expectedAnchor: fieldAnchorId("form1099Ks", 0, "owner"),
     makeDraft: (amountCents) => ({
       form1099Ks: [
         { id: "k-s", payerName: "Processor", owner: "spouse", box1aGrossAmountCents: amountCents, isPersonalOrNonBusiness: true },
@@ -73,13 +80,19 @@ const SPOUSE_FORM_CASES: readonly SpouseFormCase[] = [
   },
   {
     name: "formW2Gs",
+    expectedAnchor: fieldAnchorId("formW2Gs", 0, "owner"),
     makeDraft: (amountCents) => ({
       formW2Gs: [{ id: "w2g-s", payerName: "Casino", owner: "spouse", box1GrossWinningsCents: amountCents }],
     }),
   },
-  { name: "ssa1099s", makeDraft: (amountCents) => ({ ssa1099s: [{ recipient: "spouse", box5NetBenefitsCents: amountCents }] }) },
+  {
+    name: "ssa1099s",
+    expectedAnchor: "review-group-ssa1099s",
+    makeDraft: (amountCents) => ({ ssa1099s: [{ recipient: "spouse", box5NetBenefitsCents: amountCents }] }),
+  },
   {
     name: "capitalLots",
+    expectedAnchor: fieldAnchorId("capitalLots", 0, "owner"),
     makeDraft: (amountCents) => ({
       capitalLots: [
         {
@@ -118,9 +131,9 @@ describe("non-joint spouse income warning targets and corrections", () => {
         });
         const result = calculateReturn(input);
         const warning = result.warnings.find((item) => item.code === "SPOUSE_INCOME_ON_NON_JOINT_RETURN");
-        expect(warning).toBeDefined();
+        expect(warning?.code).toBe("SPOUSE_INCOME_ON_NON_JOINT_RETURN");
         const anchor = warningAnchor(warning!.code, input, warning!.target);
-        expect(anchor).toBeTruthy();
+        expect(anchor).toBe(formCase.expectedAnchor);
         const html = renderToStaticMarkup(createElement(QuickEditInspector, { input, result, onChange: () => undefined }));
         expect(html.includes(`id="${anchor}"`)).toBe(true);
         const readiness = filingReadiness(input, result);
