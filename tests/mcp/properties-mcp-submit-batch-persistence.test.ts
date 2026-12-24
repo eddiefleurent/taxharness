@@ -376,7 +376,7 @@ describe("disk-backed staged batch persistence and workspace/draft binding", () 
 
     const remainingAfterDiscard = readdirSync(join(root, STAGED_BATCHES_DIR)).filter((name) => name.endsWith(".json"));
     expect(remainingAfterDiscard).not.toContain(`${tokens[0]}.json`);
-    expect(remainingAfterDiscard).toHaveLength(MAX_ACTIVE_BATCHES - 1);
+    expect(remainingAfterDiscard).toHaveLength(0);
 
     const afterExpiry = parseResult(await staged.dispatch({ action: "start", documentId: docId, taxYear: 2025 }));
     expect(afterExpiry.isError).toBe(false);

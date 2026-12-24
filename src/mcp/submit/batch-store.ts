@@ -300,6 +300,11 @@ export function sweepExpiredBatches(root: string, nowMs: number): number {
   return withStagedBatchesDirLock(dir, () => sweepExpiredBatchesLocked(dir, nowMs));
 }
 
+export function trySweepExpiredBatches(dir: string, nowMs: number): boolean {
+  const attempt = tryWithFileLock(join(dir, DIR_LOCK_FILE), () => sweepExpiredBatchesWithCountsLocked(dir, nowMs).removed);
+  return attempt.acquired;
+}
+
 export function purgeExpiredBatches(root: string, nowMs: number = Date.now()): number {
   const dir = existingStagedBatchesDir(root);
   if (dir === null) return 0;
