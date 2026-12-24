@@ -1,5 +1,6 @@
 import { sumSafeCents } from "./core/money.js";
 import type { CapitalLot } from "./core/schemas.js";
+import { isBrokerReportedLot } from "./form-8949-boxes.js";
 import { dayNumber } from "./holding-period.js";
 
 export const FORM_1099_DA_DUPLICATE_TOLERANCE_CENTS = 100;
@@ -207,7 +208,7 @@ export function reconcileForm1099DA(lots: readonly CapitalLot[]): Form1099DAReco
   for (const lot of lots) {
     if (lot.source !== "crypto") continue;
     const normalized: NormalizedCryptoLot = { lot, assetKey: form1099DAAssetKey(lot), soldDay: dayNumber(lot.dateSold) };
-    if (lot.reportedOn1099B === true) {
+    if (isBrokerReportedLot(lot)) {
       reportedLots.push(normalized);
     } else {
       csvLots.push(normalized);

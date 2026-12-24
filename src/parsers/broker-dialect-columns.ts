@@ -1,6 +1,7 @@
 import { ACQUIRED_ALIASES, BASIS_ALIASES, FEE_ALIASES, PROCEEDS_ALIASES, SOLD_ALIASES } from "./broker-dialect-aliases.js";
 import {
   CRYPTO_HEADERS,
+  DA_FORM_HEADERS,
   DA_SPECIFIC_HEADERS,
   NET_PROCEEDS_HEADERS,
   normalizeHeader,
@@ -51,6 +52,7 @@ export function columnsFor(row: string[]): CapitalColumns {
   const washGeneric = headers.findIndex((h, idx) => h === "washsale" && !/\?\s*$/.test(row[idx] ?? ""));
   const proceeds = col(...PROCEEDS_ALIASES);
   const has1099DaHeaders = headers.some((h) => DA_SPECIFIC_HEADERS.has(h));
+  const has1099DaFormHeaders = headers.some((h) => DA_FORM_HEADERS.has(h));
   const currencyAsset =
     headers.includes("currency") && (headers.includes("datereceived") || headers.includes("datedisposed")) ? ["currency"] : [];
   const ibkrRowType = row.length >= 4 && normalizeHeader(row[0] ?? "") !== "" && headers[1] === "header" ? 1 : -1;
@@ -195,6 +197,7 @@ export function columnsFor(row: string[]): CapitalColumns {
     splitGains: col("shorttermgainloss") >= 0 && col("longtermgainloss") >= 0,
     ibkrRowType,
     has1099DaHeaders,
+    has1099DaFormHeaders,
     crypto: has1099DaHeaders || currencyAsset.length > 0 || headers.some((h) => CRYPTO_HEADERS.has(h)),
   };
 }

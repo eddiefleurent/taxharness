@@ -323,7 +323,9 @@ export function parseCapitalLotRow(
     const accountId = cols.accountId >= 0 ? cell(cols.accountId).trim() || undefined : undefined;
     const accountType = cols.accountType >= 0 ? cell(cols.accountType).trim() || undefined : undefined;
     const quantity = cols.quantity >= 0 ? parseQuantity(cell(cols.quantity)) : undefined;
-    const unreported = box === "C" || box === "F" || box === "I" || box === "L";
+    const boxlessCryptoHistory =
+      crypto && box === undefined && !cols.has1099DaFormHeaders && cols.box < 0 && cols.covered < 0 && cols.noncovered < 0;
+    const unreported = box === "C" || box === "F" || box === "I" || box === "L" || boxlessCryptoHistory;
     const lot = validateCapitalLotFast({
       id: options.lotId?.(source, i) ?? `${source}-${brokerSlug}-${i + 1}`,
       source,
