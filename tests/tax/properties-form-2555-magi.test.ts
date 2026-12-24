@@ -411,4 +411,170 @@ describe("Canonical IRC section 911 MAGI context and federal worksheet parity", 
     expect(ctx.niitNetAddBackCents).toBe(d(105_000));
     expect(ctx.hasSection911Benefit).toBe(true);
   });
+
+  it("matches exact Form 2441 statutory outcomes when Form 2555 excludes foreign wages or housing", () => {
+    const mfjCare = (
+      taxYear: TaxYear,
+      spouseWages: number,
+      foreign: NonNullable<TaxReturnInputDraft["foreignEarnedIncome"]>[number],
+      expenses = d(6_000),
+      box10 = 0,
+    ) =>
+      calculateReturn(
+        expatBase({
+          taxYear,
+          filingStatus: "mfj",
+          w2s: [
+            {
+              id: "p",
+              employer: "US Co",
+              owner: "primary",
+              box1WagesCents: d(120_000),
+              box2FedWithheldCents: 0,
+              ...(box10 > 0 && { box10DependentCareBenefitsCents: box10 }),
+            },
+            { id: "s", employer: "Foreign Co", owner: "spouse", box1WagesCents: spouseWages, box2FedWithheldCents: 0 },
+          ],
+          foreignEarnedIncome: [foreign],
+          dependentCareExpensesCents: expenses,
+          dependentCareQualifyingPersons: 2,
+        }),
+      );
+
+    const mfj2025ZeroCredit = mfjCare(2025, d(80_000), {
+      owner: "spouse",
+      qualifyingTest: "bona_fide_residence",
+      qualifyingDays: 365,
+      foreignEarnedWagesCents: d(80_000),
+    });
+    expect(mfj2025ZeroCredit.federal.form2441?.spouseEarnedIncomeCents).toBe(0);
+    expect(mfj2025ZeroCredit.federal.form2441?.earnedIncomeLimitCents).toBe(0);
+    expect(mfj2025ZeroCredit.federal.form2441?.creditCents).toBe(0);
+
+    const mfj2026Box10 = mfjCare(
+      2026,
+      d(80_000),
+      { owner: "spouse", qualifyingTest: "bona_fide_residence", qualifyingDays: 365, foreignEarnedWagesCents: d(80_000) },
+      d(7_500),
+      d(7_500),
+    );
+    expect(mfj2026Box10.federal.form2441?.excludedEmployerBenefitsCents).toBe(0);
+    expect(mfj2026Box10.federal.form2441?.taxableEmployerBenefitsCents).toBe(d(7_500));
+    expect(mfj2026Box10.federal.form2441?.creditCents).toBe(0);
+
+    const nonQualifying = mfjCare(2025, d(80_000), {
+      owner: "spouse",
+      qualifyingTest: "physical_presence",
+      qualifyingDays: 200,
+      physicalPresenceFullDays: 200,
+      foreignEarnedWagesCents: d(80_000),
+    });
+    expect(nonQualifying.federal.form2441?.spouseEarnedIncomeCents).toBe(d(80_000));
+    expect(nonQualifying.federal.form2441?.creditCents).toBe(d(1_200));
+
+    const housingExcl = mfjCare(2025, d(135_000), {
+      owner: "spouse",
+      qualifyingTest: "bona_fide_residence",
+      qualifyingDays: 365,
+      foreignEarnedWagesCents: d(135_000),
+      housingExpensesCents: d(30_000),
+      electHousingExclusion: true,
+    });
+    expect(housingExcl.federal.form2441?.spouseEarnedIncomeCents).toBe(0);
+    expect(housingExcl.federal.form2441?.creditCents).toBe(0);
+  });
+
+  it("property: Form 2441 subtracts per-owner Form 2555 exclusions across 2022-2026 for full/partial FEIE, Box 10 benefits, and deemed months", () => {
+    const oracleForm2441Rate = (year: TaxYear, agiCents: number): number => {
+      if (year < 2026) return agiCents <= d(15_000) ? 35 : Math.max(20, 35 - Math.ceil((agiCents - d(15_000)) / d(2_000)));
+      let rate = agiCents > d(15_000) ? Math.max(35, 50 - Math.ceil((agiCents - d(15_000)) / d(2_000))) : 50;
+      if (agiCents > d(150_000)) rate = Math.max(20, rate - Math.ceil((agiCents - d(150_000)) / d(4_000)));
+      return rate;
+    };
+
+    runProperty({
+      name: "Form 2441 earned income minus IRC 911 exclusion oracle",
+      runs: 100,
+      baseSeed: 0x911_2441,
+      generate: (rng) => {
+        const taxYear = rng.pick(YEARS);
+        const cap = d(FEIE_CAP_DOLLARS[taxYear]);
+        const mode = rng.pick(["full", "partial", "overExcluded"] as const);
+        const spouseForeignWagesCents = mode === "partial" ? cap + rng.int(d(500), d(8_000)) : rng.int(d(20_000), cap);
+        const spouseW2WagesCents =
+          mode === "overExcluded" ? Math.max(0, spouseForeignWagesCents - rng.int(d(1_000), d(10_000))) : spouseForeignWagesCents;
+        return {
+          taxYear,
+          roundingMode: rng.pick(MODES),
+          qualifyingPersons: rng.pick([1, 2] as const),
+          primaryWagesCents: rng.int(d(60_000), d(160_000)),
+          spouseW2WagesCents,
+          spouseForeignWagesCents,
+          box10Cents: rng.pick([0, rng.int(d(1_000), d(7_500))]),
+          expensesCents: rng.int(d(1_500), d(9_000)),
+          spouseDeemedMonths: rng.pick([0, rng.int(1, 12)]),
+        };
+      },
+      check: (c) => {
+        const res = calculateReturn(
+          expatBase({
+            taxYear: c.taxYear,
+            filingStatus: "mfj",
+            roundingMode: c.roundingMode,
+            w2s: [
+              {
+                id: "p",
+                employer: "US Co",
+                owner: "primary",
+                box1WagesCents: c.primaryWagesCents,
+                box2FedWithheldCents: 0,
+                box10DependentCareBenefitsCents: c.box10Cents,
+              },
+              { id: "s", employer: "Foreign Co", owner: "spouse", box1WagesCents: c.spouseW2WagesCents, box2FedWithheldCents: 0 },
+            ],
+            foreignEarnedIncome: [
+              {
+                owner: "spouse",
+                qualifyingTest: "bona_fide_residence",
+                qualifyingDays: c.taxYear % 4 === 0 ? 366 : 365,
+                foreignEarnedWagesCents: c.spouseForeignWagesCents,
+              },
+            ],
+            dependentCareExpensesCents: c.expensesCents,
+            dependentCareQualifyingPersons: c.qualifyingPersons,
+            dependentCareSpouseStudentOrDisabledMonths: c.spouseDeemedMonths,
+          }),
+        );
+        const primaryLine = roundLine(c.primaryWagesCents, c.roundingMode);
+        const spouseLine = roundLine(c.spouseW2WagesCents, c.roundingMode);
+        const excl = Math.min(roundLine(c.spouseForeignWagesCents, c.roundingMode), d(FEIE_CAP_DOLLARS[c.taxYear]));
+        const expectedSpouseEarned = Math.max(
+          Math.max(0, spouseLine - excl),
+          c.spouseDeemedMonths * (c.qualifyingPersons === 1 ? d(250) : d(500)),
+        );
+        const expectedLimit = Math.min(primaryLine, expectedSpouseEarned);
+        const box10Line = roundLine(c.box10Cents, c.roundingMode);
+        const expensesLine = roundLine(c.expensesCents, c.roundingMode);
+        const expectedExclBen = Math.min(box10Line, expensesLine, c.taxYear >= 2026 ? d(7_500) : d(5_000), expectedLimit);
+        const expectedEligible = Math.min(
+          expensesLine - expectedExclBen,
+          Math.max(0, (c.qualifyingPersons === 1 ? d(3_000) : d(6_000)) - expectedExclBen),
+          expectedLimit,
+        );
+        const expectedTentative = halfUpDiv(
+          BigInt(expectedEligible) * BigInt(oracleForm2441Rate(c.taxYear, res.federal.agiCents)),
+          100n,
+          c.roundingMode,
+        );
+        expect(res.federal.form2441?.primaryEarnedIncomeCents).toBe(primaryLine);
+        expect(res.federal.form2441?.spouseEarnedIncomeCents).toBe(expectedSpouseEarned);
+        expect(res.federal.form2441?.earnedIncomeLimitCents).toBe(expectedLimit);
+        expect(res.federal.form2441?.excludedEmployerBenefitsCents).toBe(expectedExclBen);
+        expect(res.federal.form2441?.taxableEmployerBenefitsCents).toBe(Math.max(0, box10Line - expectedExclBen));
+        expect(res.federal.form2441?.eligibleExpensesCents).toBe(expectedEligible);
+        expect(res.federal.form2441?.tentativeCreditCents).toBe(expectedTentative);
+        expect(res.invariants).toEqual([]);
+      },
+    });
+  });
 });
