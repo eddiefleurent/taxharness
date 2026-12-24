@@ -1,7 +1,6 @@
 import { validateIntent } from "../core/intent.js";
 import type { McpToolCallResult, McpToolDefinition } from "../core/protocol.js";
-import { toolResult, unexpectedArgument } from "../core/result.js";
-import { LEGACY_FILED_VALUE_KEYS } from "../packet/amend.js";
+import { LEGACY_FILED_VALUE_KEYS, toolResult, unexpectedArgument } from "../core/result.js";
 
 type StdioEnvelopeResult = { ok: true; args: Record<string, unknown> } | { ok: false; result: McpToolCallResult };
 

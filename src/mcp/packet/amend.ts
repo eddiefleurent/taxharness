@@ -22,7 +22,7 @@ import {
 } from "../../tax/index.js";
 import { isRecord, readFileRegularNoFollow, validateOutputDir } from "../../workspace/fs-safe.js";
 import { INTENT_SCHEMA_PROPERTY } from "../core/intent.js";
-import { toolResult } from "../core/result.js";
+import { LEGACY_FILED_VALUE_KEYS, toolResult } from "../core/result.js";
 import { extractionReviewReasons, pendingExtractionReviews } from "../core/review-queue.js";
 import { collectCallerLabels, createDiagnosticSanitizer, sanitizeDiagnostics } from "../core/sanitize.js";
 import { cleanupWrittenFiles, writePdfExclusive } from "../io/local-fs.js";
@@ -30,7 +30,6 @@ import { cleanupWrittenFiles, writePdfExclusive } from "../io/local-fs.js";
 const taxInput = { type: "object" };
 const amount = { type: "integer", minimum: 0 };
 const filedValueProperty = { type: "object" };
-export const LEGACY_FILED_VALUE_KEYS = ["filed", "frozenFiledValues", "filedArchive", "archivedReturn", "archive"] as const;
 const FILED_VALUE_KEYS = ["filedValues", ...LEGACY_FILED_VALUE_KEYS] as const;
 const FILED_VALUE_KEY_SET = new Set<string>(FILED_VALUE_KEYS);
 export const amendmentSchema = {
