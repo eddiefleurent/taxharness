@@ -195,10 +195,11 @@ export function line26(ctx: Ctx): LineProvenance {
   return finish(ctx, t);
 }
 
-export function line35a(ctx: Ctx): LineProvenance {
+export function line35aIfActive(ctx: Ctx): LineProvenance[] {
   const { fed, final } = ctx;
+  const { refundCents, penaltyCents, owedCents } = form1040BalanceLines(fed);
+  if (owedCents > 0) return [];
   const t = trace("35a", "Amount of line 34 you want refunded to you");
-  const { refundCents, penaltyCents } = form1040BalanceLines(fed);
   const hasPenalty = penaltyCents > 0;
   const none =
     refundCents === 0
@@ -219,5 +220,5 @@ export function line35a(ctx: Ctx): LineProvenance {
     [priorLine(final, "34"), ...(hasPenalty ? [priorLine(final, "38")] : []), ...none],
     refundCents,
   );
-  return finish(ctx, t);
+  return [finish(ctx, t)];
 }

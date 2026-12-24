@@ -9,7 +9,7 @@ import {
   line19IfActive,
   line20,
   line26,
-  line35a,
+  line35aIfActive,
 } from "./line-provenance-1040-extra.js";
 import { buildForm8949AndScheduleD } from "./line-provenance-capital.js";
 import {
@@ -83,7 +83,7 @@ export function buildFederalLines(
     line26(ctx),
     line33(ctx),
     balanceLine(ctx, "34"),
-    line35a(ctx),
+    ...line35aIfActive(ctx),
     balanceLine(ctx, "37"),
     ...buildScheduleB(ctx),
     ...buildOtherSchedules(ctx),

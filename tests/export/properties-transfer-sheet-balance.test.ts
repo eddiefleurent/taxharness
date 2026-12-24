@@ -52,7 +52,7 @@ const parsedField = (text: Record<string, string>, field: string): number | null
   return raw === undefined ? null : parseFiledDollarCents(raw);
 };
 
-const form1040Snapshot = (input: TaxReturnInputDraft, result: ReturnType<typeof calculateReturn>): BalanceSnapshot => {
+const mappedForm1040Snapshot = (input: TaxReturnInputDraft, result: ReturnType<typeof calculateReturn>): BalanceSnapshot => {
   if (input.taxYear === 2026) {
     const { text } = mapForm10402026Fields(input, result);
     return {
@@ -68,6 +68,29 @@ const form1040Snapshot = (input: TaxReturnInputDraft, result: ReturnType<typeof 
     line35a: parsedField(text, FORM_1040_FIELDS.line35aRefunded),
     line37: parsedField(text, FORM_1040_FIELDS.line37AmountOwed),
     line38: parsedField(text, FORM_1040_FIELDS.line38EstimatedTaxPenalty),
+  };
+};
+
+const wholeDollars = (cents: number, mode: RoundingMode): number => {
+  if (mode === "cents") return cents;
+  const magnitude = BigInt(cents < 0 ? -cents : cents);
+  const rounded = Number(((magnitude + 50n) / 100n) * 100n);
+  return cents < 0 ? -rounded : rounded;
+};
+
+const expectedBalanceSnapshot = (result: ReturnType<typeof calculateReturn>): BalanceSnapshot => {
+  const f = result.federal;
+  const taxCents = wholeDollars(f.totalTaxCents, f.roundingMode);
+  const paymentsCents = wholeDollars(f.totalPaymentsCents, f.roundingMode);
+  const penaltyCents =
+    f.form2210?.letIrsCalculatePenalty === true ? 0 : Math.max(0, wholeDollars(f.form2210?.estimatedPenaltyCents ?? 0, f.roundingMode));
+  const differenceCents = paymentsCents - taxCents;
+  const owedCents = Math.max(0, penaltyCents - differenceCents);
+  return {
+    line34: differenceCents >= 0 ? differenceCents : null,
+    line35a: owedCents > 0 ? null : differenceCents - penaltyCents,
+    line37: owedCents > 0 ? owedCents : null,
+    line38: penaltyCents > 0 ? penaltyCents : null,
   };
 };
 
@@ -94,16 +117,21 @@ describe("Transfer Sheet balance lines match Form 1040 lines 34, 35a, 37, and 38
       check: (testCase) => {
         const input = makeReturn(testCase);
         const result = calculateReturn(input);
-        const expected = form1040Snapshot(input, result);
+        const expected = expectedBalanceSnapshot(result);
         const sheet = buildFilingTransferSheet(result);
         const actual = transferSheetSnapshot(sheet);
         expect(actual).toEqual(expected);
+        expect(mappedForm1040Snapshot(input, result)).toEqual(expected);
         expect(() => reconcileTransferSheet(result, sheet)).not.toThrow();
         const provenance = buildReturnProvenance(TaxReturnInputSchema.parse(input), result);
         const line35aTrace = provenance.federal.find((entry) => entry.form === "Form 1040" && entry.line === "35a");
-        expect(line35aTrace).toBeDefined();
-        expect(line35aTrace?.steps.length ?? 0).toBeGreaterThan(0);
-        expect(line35aTrace?.amountCents).toBe(actual.line35a ?? 0);
+        if (actual.line35a === null) {
+          expect(line35aTrace).toBeUndefined();
+        } else {
+          expect(line35aTrace).toBeDefined();
+          expect(line35aTrace?.steps.length ?? 0).toBeGreaterThan(0);
+          expect(line35aTrace?.amountCents).toBe(actual.line35a);
+        }
 
         seen.add(`year-${testCase.taxYear}`);
         seen.add(`mode-${testCase.roundingMode}`);
@@ -163,10 +191,11 @@ describe("Transfer Sheet balance lines match Form 1040 lines 34, 35a, 37, and 38
           },
         };
         expect(result.federal.refundOrOwedCents).toBeLessThan(0);
-        const expected = form1040Snapshot(input, result);
+        const expected = expectedBalanceSnapshot(result);
         const sheet = buildFilingTransferSheet(result);
         const actual = transferSheetSnapshot(sheet);
         expect(actual).toEqual(expected);
+        expect(mappedForm1040Snapshot(input, result)).toEqual(expected);
         expect(actual).toEqual({ line34: 0, line35a: 0, line37: null, line38: null });
         expect(() => reconcileTransferSheet(result, sheet)).not.toThrow();
       }
@@ -195,10 +224,11 @@ describe("Transfer Sheet balance lines match Form 1040 lines 34, 35a, 37, and 38
           letIrsCalculatePenalty: false,
         });
         const result = calculateReturn(input);
-        const expected = form1040Snapshot(input, result);
+        const expected = expectedBalanceSnapshot(result);
         const sheet = buildFilingTransferSheet(result);
         const actual = transferSheetSnapshot(sheet);
         expect(actual).toEqual(expected);
+        expect(mappedForm1040Snapshot(input, result)).toEqual(expected);
         expect(actual.line34).not.toBeNull();
         expect(actual.line34).toBeGreaterThanOrEqual(0);
         expect(actual.line35a).toBeNull();
