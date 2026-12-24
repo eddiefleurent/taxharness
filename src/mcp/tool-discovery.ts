@@ -146,6 +146,18 @@ function browse(tools: readonly McpToolDefinition[]): McpToolCallResult {
   });
 }
 
+function formatSearchMatch(tool: McpToolDefinition, withSchema: boolean) {
+  return {
+    name: tool.name,
+    area: toolCategory(tool.name) ?? "other",
+    ...(tool.title && { title: tool.title }),
+    description: tool.description,
+    annotations: tool.annotations,
+    ...(withSchema && { inputSchema: tool.inputSchema }),
+    ...(withSchema && tool.outputSchema && { outputSchema: tool.outputSchema }),
+  };
+}
+
 export function searchTools(registered: readonly McpToolDefinition[], args: Record<string, unknown>): McpToolCallResult {
   const { query, names, category, includeSchema } = args;
   if (query !== undefined && typeof query !== "string") return fail("query must be a string.");
@@ -173,14 +185,7 @@ export function searchTools(registered: readonly McpToolDefinition[], args: Reco
     const withSchema = includeSchema !== false;
     return toolResult({
       total: found.length,
-      matches: found.map((tool) => ({
-        name: tool.name,
-        area: toolCategory(tool.name) ?? "other",
-        ...(tool.title && { title: tool.title }),
-        description: tool.description,
-        annotations: tool.annotations,
-        ...(withSchema && { inputSchema: tool.inputSchema }),
-      })),
+      matches: found.map((tool) => formatSearchMatch(tool, withSchema)),
       ...(notFound.length > 0 && { notFound }),
     });
   }
@@ -192,14 +197,7 @@ export function searchTools(registered: readonly McpToolDefinition[], args: Reco
   const withSchema = includeSchema === true || ranked.length <= SCHEMA_MATCH_LIMIT;
   return toolResult({
     total: ranked.length,
-    matches: shown.map((tool) => ({
-      name: tool.name,
-      area: toolCategory(tool.name) ?? "other",
-      ...(tool.title && { title: tool.title }),
-      description: tool.description,
-      annotations: tool.annotations,
-      ...(withSchema && { inputSchema: tool.inputSchema }),
-    })),
+    matches: shown.map((tool) => formatSearchMatch(tool, withSchema)),
     ...(ranked.length === 0 && { next: "No tools matched. Omit query to browse every tool by area." }),
   });
 }
