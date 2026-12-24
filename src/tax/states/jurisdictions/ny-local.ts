@@ -306,13 +306,17 @@ export function calculateNyLocalTax(params: NyLocalInputs): NyLocalResult {
     });
   }
   if (nycCdccResult.warning) warnings.push(nycCdccResult.warning);
+  const local = input.nyLocalResidency;
+  const fullYearNo = local?.nycFullYearResident === false && local?.yonkersFullYearResident === false;
+  const partYearNo = local?.nycPartYearResident === false && local?.yonkersPartYearResident === false;
+  const localExplicitlyNo = nyFullYearAllowed ? fullYearNo : nyPartYearAllowed ? partYearNo : fullYearNo || partYearNo;
   if (unsupportedLocalWithholding) {
     warnings.push({
       code: "NY_LOCAL_WITHHOLDING_UNSUPPORTED",
       message:
         "Local NYC or Yonkers withholding is present without local residency enabled. Set nyLocalResidency: { nycFullYearResident: true } (or yonkersFullYearResident: true); for a part-year NY return set nycPartYearResident: true (or yonkersPartYearResident: true) to calculate Form IT-360.1 NYC/Yonkers tax and credit local withholding.",
     });
-  } else if (!nycActive && !yonkersActive) {
+  } else if (!nycActive && !yonkersActive && !localExplicitlyNo) {
     warnings.push({
       code: "NY_LOCAL_INCOME_TAX_NOT_INCLUDED",
       message:
