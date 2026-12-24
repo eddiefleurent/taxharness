@@ -35,8 +35,18 @@ export const ScheduleCBusinessSchema = z.object({
   costOfGoodsSoldCents: zeroCents,
   otherIncomeCents: zeroCents,
   advertisingCents: zeroCents,
-  carAndTruckCents: zeroCents,
-  vehicleMethod: z.enum(["actual", "standard_mileage"]).optional(),
+  carAndTruckCents: zeroCents.describe(
+    "Actual car and truck expenses in integer cents (Line 9). Ignored when vehicleMethod is standard_mileage; enter business parking fees and tolls in parkingAndTollsCents.",
+  ),
+  parkingAndTollsCents: zeroCents.describe(
+    "Business-related parking fees and tolls in integer cents (added to Schedule C Line 9 under both standard_mileage and actual vehicle methods).",
+  ),
+  vehicleMethod: z
+    .enum(["actual", "standard_mileage"])
+    .optional()
+    .describe(
+      "Vehicle expense method for Schedule C Line 9: actual expenses (carAndTruckCents) or IRS standard mileage rate (businessMiles).",
+    ),
   businessMiles: z.number().int().min(0).max(1_000_000).optional(),
   businessMilesSecondHalf2022: z.number().int().min(0).max(1_000_000).optional(),
   commissionsAndFeesCents: zeroCents,
@@ -153,6 +163,7 @@ export function computeScheduleCBusinessAmounts(
   const totalExpensesCents = sumSafeCents([
     line(business.advertisingCents),
     line(business.carAndTruckCents),
+    line(business.parkingAndTollsCents),
     line(business.commissionsAndFeesCents),
     line(business.contractLaborCents),
     line(business.depletionCents),
