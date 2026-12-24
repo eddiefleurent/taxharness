@@ -1,5 +1,6 @@
 import type { EngineWarning } from "./core/engine-warning.js";
 import { formatUsd, sumSafeCents } from "./core/money.js";
+import { taxParamsFor } from "./core/params.js";
 import { Form982InputSchema, type ScheduleAInput, ScheduleAInputSchema, type TaxReturnInput } from "./core/schemas.js";
 import {
   type AcceleratedDeathBenefitsInput,
@@ -20,7 +21,7 @@ function foldForm1098s(input: TaxReturnInput, warnings: EngineWarning[]): Schedu
   const box5PmiCents = sumSafeCents(form1098s.map((r) => r.box5MortgageInsurancePremiumsCents ?? 0));
   const propertyTaxesCents = sumSafeCents(form1098s.map((r) => r.box10PropertyTaxesCents));
   const hasTotals = mortgageInterestCents > 0 || box2PrincipalCents > 0 || box5PmiCents > 0 || propertyTaxesCents > 0;
-  const debtLimitCents = input.filingStatus === "mfs" ? 37_500_000 : 75_000_000;
+  const debtLimitCents = taxParamsFor(input.taxYear, input.filingStatus).federal.mortgageDebtLimitCents;
   if (hasTotals) {
     const balanceNote =
       form1098s.length > 1 || box2PrincipalCents > debtLimitCents
