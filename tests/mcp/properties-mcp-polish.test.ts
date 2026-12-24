@@ -344,7 +344,7 @@ describe("MCP ergonomics round 2 polish", () => {
       expect(cachedResult.resources).toEqual(direct);
 
       const catalog = direct.find((resource) => resource.uri === "taxharness://catalog");
-      expect(catalog).toBeDefined();
+      expect(catalog?.name).toBe("catalog");
       const workspace = direct.find((resource) => resource.uri === WORKSPACE_GUIDE_URI);
       expect(Boolean(workspace)).toBe(localStdio);
 
