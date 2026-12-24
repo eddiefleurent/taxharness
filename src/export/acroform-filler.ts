@@ -3,11 +3,11 @@ import type { TaxReturnInputDraft } from "../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../tax/engine.js";
 import { type FamilyFilingItem, SCHEDULE_8812_TEMPLATE_MISSING } from "../tax/index.js";
 import type { OfficialStateTemplateKey } from "./acroform-manifest.js";
+import { acroFormYearPipeline } from "./acroform-year-registry.js";
 import { FEDERAL_ATTACHMENT_ORDER } from "./federal/irs-attachment-order.js";
 import {
   countForm8949Sheets,
   type FormFieldValues,
-  mapForm1040Fields,
   mapSchedule8812Fields,
   mapScheduleBFields,
   mapScheduleDFields,
@@ -256,13 +256,8 @@ export async function assembleOfficialIrsDocument(
     packet.warnings.push(message);
   };
   if (templates.f1040) {
-    readbackCore.form1040 = await attachForm(
-      packet,
-      "f1040",
-      "Form 1040",
-      templates.f1040,
-      mapForm1040Fields(input, result, plan.attached),
-    );
+    const map1040 = acroFormYearPipeline(input.taxYear).mapForm1040Fields;
+    readbackCore.form1040 = await attachForm(packet, "f1040", "Form 1040", templates.f1040, map1040(input, result, plan.attached));
     packet.warnings.push(...manualSteps.map((step) => step.message));
   } else noteMissing("f1040", "Form 1040 template not provided; skipped.");
 

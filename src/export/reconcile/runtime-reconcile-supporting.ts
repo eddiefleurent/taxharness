@@ -7,20 +7,17 @@ import {
   scheduleOneAdditionalIncomeCents,
   scheduleThreeCreditsCents,
   scheduleThreePaymentsCents,
-  scheduleTwoPartTwoTaxCents,
 } from "../../tax/index.js";
+import { acroFormYearPipeline } from "../acroform-year-registry.js";
 import { SCHEDULE_1_FIELDS, type Schedule1FieldMap } from "../federal/f1040s1-fields.js";
 import { SCHEDULE_1_2026_FIELDS } from "../federal/f1040s1-fields-2026.js";
-import { hsaScheduleTwoAmounts, SCHEDULE_2_FIELDS } from "../federal/f1040s2-fields.js";
-import { SCHEDULE_3_FIELDS } from "../federal/f1040s3-fields.js";
-import { SCHEDULE_3_2026_FIELDS } from "../federal/f1040s3-fields-2026.js";
+import { hsaScheduleTwoAmounts } from "../federal/f1040s2-fields.js";
 import { SCHEDULE_A_FIELDS } from "../federal/f1040sa-fields.js";
 import { SCHEDULE_E_FIELDS } from "../federal/f1040se-fields.js";
 import { SCHEDULE_SE_FIELDS } from "../federal/f1040sse-fields.js";
 import { FORM_2210_FIELDS } from "../federal/f2210-fields.js";
 import { FORM_2441_FIELDS, type Form2441FieldMap } from "../federal/f2441-fields.js";
 import { FORM_2441_2026_FIELDS } from "../federal/f2441-fields-2026.js";
-import { FORM_5329_FIELDS } from "../federal/f5329-fields.js";
 import { FORM_6251_FIELDS } from "../federal/f6251-fields.js";
 import { FORM_7206_FIELDS } from "../federal/f7206-fields.js";
 import { FORM_8582_FIELDS } from "../federal/f8582-fields.js";
@@ -29,7 +26,6 @@ import { FORM_8815_FIELDS } from "../federal/f8815-fields.js";
 import { FORM_8824_FIELDS } from "../federal/f8824-fields.js";
 import { FORM_8880_FIELDS } from "../federal/f8880-fields.js";
 import { FORM_8889_FIELDS } from "../federal/f8889-fields.js";
-import { FORM_8959_FIELDS } from "../federal/f8959-fields.js";
 import { FORM_8960_FIELDS } from "../federal/f8960-fields.js";
 import { FORM_8962_FIELDS } from "../federal/f8962-fields.js";
 import { FORM_8995_FIELDS } from "../federal/f8995-fields.js";
@@ -43,6 +39,7 @@ import { reconcileForm1116Forms } from "./runtime-reconcile-f1116.js";
 import { createSupportingReconciler } from "./runtime-reconcile-helpers.js";
 import { reconcileOverflowAndMultiCopyForms } from "./runtime-reconcile-overflow.js";
 import { reconcileSchedule1AAndForm8863 } from "./runtime-reconcile-s1a-8863.js";
+import { reconcileSchedule2AndForm8959 } from "./runtime-reconcile-s2-8959.js";
 import { reconcileScheduleHAndForm8615 } from "./runtime-reconcile-sch-h-8615.js";
 import { reconcileScheduleFAndForm2106 } from "./runtime-reconcile-sf-2106.js";
 import type { SupportingFormValuesMap } from "./runtime-reconcile-shared.js";
@@ -100,45 +97,11 @@ export function reconcileSupportingForms(
     check(s1, s1Fields.line8zOtherIncome, line8zCents);
   }
   reconcileSchedule1AAndForm8863(result, forms, issues);
-  const s2 = primary("f1040s2");
-  if (s2) {
-    const partOne = sumSafeCents([f.amtCents, f.excessAptcRepaymentCents]);
-    if (partOne > 0) {
-      check(s2, SCHEDULE_2_FIELDS.line3PartOneTotal, partOne);
-      checkNz(s2, SCHEDULE_2_FIELDS.line2Amt, f.amtCents);
-      checkNz(s2, SCHEDULE_2_FIELDS.line1aExcessAptc, f.excessAptcRepaymentCents);
-    }
-    const partTwo = scheduleTwoPartTwoTaxCents(f);
-    if (partTwo > 0) {
-      const hsa = hsaScheduleTwoAmounts(f);
-      check(s2, SCHEDULE_2_FIELDS.line21TotalOtherTaxes, partTwo);
-      checkNz(s2, SCHEDULE_2_FIELDS.line4SelfEmploymentTax, f.seTaxCents);
-      checkNz(
-        s2,
-        SCHEDULE_2_FIELDS.line8AdditionalRetirementTax,
-        sumSafeCents([
-          f.earlyDistributionPenaltyCents,
-          f.form5329?.totalPartThreeTaxCents ?? 0,
-          f.form5329?.totalPartFourTaxCents ?? 0,
-          f.form5329?.totalPartNineTaxCents ?? 0,
-          hsa.excessContributionExciseCents,
-          f.form1099Q?.totalAdditionalTaxCents ?? 0,
-        ]),
-      );
-      checkNz(s2, SCHEDULE_2_FIELDS.line9HouseholdEmploymentTaxes, f.scheduleH?.totalTaxCents ?? 0);
-      checkNz(s2, SCHEDULE_2_FIELDS.line11AdditionalMedicareTax, f.additionalMedicareTaxCents);
-      checkNz(s2, SCHEDULE_2_FIELDS.line12NetInvestmentIncomeTax, f.niitCents);
-      checkNz(s2, SCHEDULE_2_FIELDS.line13UncollectedFicaTax, f.uncollectedFicaTaxCents);
-      check(s2, SCHEDULE_2_FIELDS.line17cHsaDistributionTax, hsa.distributionTaxCents);
-      check(s2, SCHEDULE_2_FIELDS.line17dHsaEligibilityTax, hsa.eligibilityTaxCents);
-      check(s2, SCHEDULE_2_FIELDS.line18TotalAdditionalTaxes, sumSafeCents([hsa.distributionTaxCents, hsa.eligibilityTaxCents]));
-    }
-  }
+  reconcileSchedule2AndForm8959(result, forms, issues, input);
+  const yearSupporting = acroFormYearPipeline(f.taxYear).supportingReconcile;
   const s3 = primary("f1040s3");
   if (s3) {
-    const s3Fields = selectFieldsForYear<Record<keyof typeof SCHEDULE_3_FIELDS, string>>(f.taxYear, SCHEDULE_3_FIELDS, {
-      2026: { ...SCHEDULE_3_FIELDS, ...SCHEDULE_3_2026_FIELDS },
-    });
+    const s3Fields = yearSupporting.f1040s3;
     if (breaks.saversCreditCents !== 0 || f.foreignTaxCreditCents !== 0) {
       checkNz(s3, s3Fields.line1ForeignTaxCredit, f.foreignTaxCreditCents);
       checkNz(s3, s3Fields.line4RetirementSavingsCredit, breaks.saversCreditCents);
@@ -249,11 +212,12 @@ export function reconcileSupportingForms(
   }
   const f5329Copies = copiesOf("f5329");
   if (f5329Copies && f5329Copies.length > 0) {
-    sumCheck(f5329Copies, FORM_5329_FIELDS.line4AdditionalTax, f.earlyDistributionPenaltyCents);
-    sumCheck(f5329Copies, FORM_5329_FIELDS.line17AdditionalTax, f.form5329?.totalPartThreeTaxCents ?? 0);
-    sumCheck(f5329Copies, FORM_5329_FIELDS.line25AdditionalTax, f.form5329?.totalPartFourTaxCents ?? 0);
-    sumCheck(f5329Copies, FORM_5329_FIELDS.line49AdditionalTax, hsaScheduleTwoAmounts(f).excessContributionExciseCents);
-    sumCheck(f5329Copies, FORM_5329_FIELDS.line55TotalRmdTax, f.form5329?.totalPartNineTaxCents ?? 0);
+    const f5329Fields = yearSupporting.f5329;
+    sumCheck(f5329Copies, f5329Fields.line4AdditionalTax, f.earlyDistributionPenaltyCents);
+    sumCheck(f5329Copies, f5329Fields.line17AdditionalTax, f.form5329?.totalPartThreeTaxCents ?? 0);
+    sumCheck(f5329Copies, f5329Fields.line25AdditionalTax, f.form5329?.totalPartFourTaxCents ?? 0);
+    sumCheck(f5329Copies, f5329Fields.line49AdditionalTax, hsaScheduleTwoAmounts(f).excessContributionExciseCents);
+    sumCheck(f5329Copies, f5329Fields.line55TotalRmdTax, f.form5329?.totalPartNineTaxCents ?? 0);
   }
 
   const f6251 = primary("f6251");
@@ -297,9 +261,6 @@ export function reconcileSupportingForms(
       sumCheck(f8889Copies, field, sumSafeCents(accounts.map(pick)));
     }
   }
-
-  const f8959 = primary("f8959");
-  if (f8959) check(f8959, FORM_8959_FIELDS.line18TotalTax, f.additionalMedicareTaxCents);
 
   const f8960 = primary("f8960");
   if (f8960) {

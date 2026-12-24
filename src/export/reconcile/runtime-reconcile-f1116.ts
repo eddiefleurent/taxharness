@@ -1,10 +1,9 @@
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { Form1116PassiveResult } from "../../tax/index.js";
-import { FORM_1116_FIELDS } from "../federal/f1116-fields.js";
-import { FORM_1116_2026_FIELDS } from "../federal/f1116-fields-2026.js";
+import { acroFormYearPipeline } from "../acroform-year-registry.js";
 import { createSupportingReconciler } from "./runtime-reconcile-helpers.js";
 import type { SupportingFormValuesMap } from "./runtime-reconcile-shared.js";
-import { checkEqual, type ExportReconciliationIssue, selectFieldsForYear } from "./runtime-reconcile-shared.js";
+import { checkEqual, type ExportReconciliationIssue } from "./runtime-reconcile-shared.js";
 
 type Form1116Category = "passive" | "general" | "foreign_branch" | "section_951a";
 
@@ -29,9 +28,7 @@ export function reconcileForm1116Forms(
   if (!f1116Copies) return;
 
   const f = result.federal;
-  const f1116Fields = selectFieldsForYear<Record<keyof typeof FORM_1116_FIELDS, string>>(f.taxYear, FORM_1116_FIELDS, {
-    2026: FORM_1116_2026_FIELDS,
-  });
+  const f1116Fields = acroFormYearPipeline(f.taxYear).supportingReconcile.f1116;
   const baskets = (
     [
       { category: "passive", basket: activeBasket(f.form1116) },

@@ -2,6 +2,7 @@ import type { TaxReturnInput, TaxReturnInputDraft } from "../../tax/core/schemas
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { AttachedIrsForm, FamilyFilingItem } from "../../tax/index.js";
 import { hasFormTemplateForYear } from "../acroform-manifest.js";
+import { hasAcroFormYearPipeline } from "../acroform-year-registry.js";
 import { hasOfficialAcroFormTemplates } from "../acroform-years.js";
 import { parseExportInput } from "../parse-export-input.js";
 import { form461Triggered, mapForm461Fields } from "./f461-fields.js";
@@ -329,7 +330,10 @@ export function planSupportingForms(
   const manualSteps: FamilyFilingItem[] = [];
   const reasons: FamilyFilingItem[] = [];
   const failureByKey = new Map(loadFailures.map((failure) => [failure.key, failure.reason]));
-  for (const key of triggeredSupportingForms(input, result, { parsedInput: input })) {
+  for (const key of triggeredSupportingForms(input, result, {
+    parsedInput: input,
+    includeUnsupportedYears: hasAcroFormYearPipeline(result.federal.taxYear),
+  })) {
     const definition = SUPPORTING_FORMS[key];
     const values = resolveSupportingFormMapper(definition, result.federal.taxYear)(input, result);
     if (values.divergence) {
