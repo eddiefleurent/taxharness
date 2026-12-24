@@ -50,6 +50,7 @@ ANCHORED_FILE_VERIFICATION: dict[str, tuple[str, str]] = {
     "src/tax/filed-values.ts": ("federal_worksheets", "bun_sync_federal_worksheets.js"),
     "src/tax/foreign-tax-credit.ts": ("form_1116", "bun_sync_runner.js"),
     "src/tax/form-1040x.ts": ("federal_worksheets", "bun_sync_federal_worksheets.js"),
+    "src/tax/form-collection-expansion.ts": ("composed_federal", "bun_sync_composed.js"),
     "src/tax/form-1099-da-reconcile.ts": ("crypto_1099da_lots", "bun_sync_runner_reconcilers.js"),
     "src/tax/form-1099q.ts": ("supplemental_income_worksheets", "bun_sync_worksheets.js"),
     "src/tax/form-1116-baskets.ts": ("form_1116_baskets", "bun_sync_runner_federal.js"),

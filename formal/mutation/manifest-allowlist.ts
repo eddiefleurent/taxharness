@@ -62,6 +62,7 @@ export const UNCOVERED_ANCHORED_ALLOWLIST: readonly string[] = [
   "src/tax/form-8949-allocation.ts",
   "src/tax/form-8949-boxes.ts",
   "src/tax/form-8958.ts",
+  "src/tax/form-collection-expansion.ts",
   "src/tax/health-exclusions.ts",
   "src/tax/home-sale-exclusion.ts",
   "src/tax/individual-credits.ts",
