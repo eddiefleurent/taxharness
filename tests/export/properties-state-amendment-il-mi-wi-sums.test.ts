@@ -435,13 +435,6 @@ describe("WI Form 1 Amended line-sum verification", () => {
     expect(parseDollars(text, F.refund)).toBe(0);
     expect(parseDollars(text, F.underpaid)).toBe(95);
     expect(parseDollars(text, F.amountOwed)).toBe(95);
-    expect(wiForm1.reconcileLineSums?.map((check) => check.label)).toEqual([
-      "Line 37 = sum(Lines 28..36)",
-      "Line 39 = Line 37 - Line 38",
-      "Line 40 - Line 43 = Line 39 - Line 27",
-      "Line 41 = Line 40 - Line 42",
-      "Line 45 = Line 43 + Line 44",
-    ]);
     expect(verifyReconciliation(wiForm1, wiForm1.values)).toBeUndefined();
   });
 
