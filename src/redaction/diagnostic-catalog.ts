@@ -103,6 +103,8 @@ export const STATIC_DIAGNOSTIC_MESSAGES: Readonly<Record<string, string>> = {
     "Combined W-2 Box 12 elective deferrals across employers exceed the IRC section 402(g) limit; the pre-tax excess is added to Form 1040 line 1h. Request a corrective distribution under IRC section 402(g)(2).",
   EXCESS_402G_SINGLE_EMPLOYER:
     "W-2 Box 12 elective deferrals from one employer exceed the IRC section 402(g) limit; the pre-tax excess is added to Form 1040 line 1h. Contact the employer plan administrator for a corrective distribution under IRC section 402(g)(2).",
+  EXCESS_SIMPLE_IRA_OWNER_UNCONFIRMED:
+    "W-2 ownership is unconfirmed; potential excess IRC section 408(p)(2)(E) SIMPLE IRA deferral add-back is not included on Form 1040 line 1h.",
   MANDATORY_ROTH_CATCHUP_414V7_REVIEW:
     "Pre-tax deferrals exceed the base IRC section 402(g) limit; confirm whether any age-based catch-up contributions were designated Roth under IRC section 414(v)(7).",
   FORM_4562_COST_SEGREGATION_STUDY:
