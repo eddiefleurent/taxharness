@@ -148,6 +148,7 @@ function scanCompressedStructures(bytes: Uint8Array, maxTotalBytes: number): Pre
   const [seenStreamStarts, seenDictStarts, seenTypeOffsets] = [new Set<number>(), new Set<number>(), new Map<number, number>()];
   const valueAfter = typeValueScanner(bytes);
   const loop2Budget = { remaining: bytes.length * 2 + 262_144 };
+  const dictScanCache = { safeBelow: 0 };
   let resolver: IndirectObjectResolver | null = null;
   let [indirectCandidates, loop2Candidates, objectStreamCount, compressedBytes, totalStreamBytes, totalImagePixels] = [0, 0, 0, 0, 0, 0];
   let compressed = false;
@@ -166,7 +167,7 @@ function scanCompressedStructures(bytes: Uint8Array, maxTotalBytes: number): Pre
   };
   const findDictBounded = (pivot: number) => {
     if (++loop2Candidates > INGEST_MAX_PDF_OBJECT_STREAMS * 4 || loop2Budget.remaining <= 0) throwTooComplex();
-    const dict = findEnclosingDict(bytes, pivot, loop2Budget);
+    const dict = findEnclosingDict(bytes, pivot, loop2Budget, dictScanCache);
     if (loop2Budget.remaining <= 0) throwTooComplex();
     return dict;
   };

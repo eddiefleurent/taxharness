@@ -3,7 +3,6 @@ export const SLASH = 0x2f;
 const [HASH, PERCENT, LPAREN, RPAREN, LT, GT, LBRACKET, BACKSLASH, RBRACKET] = [0x23, 0x25, 0x28, 0x29, 0x3c, 0x3e, 0x5b, 0x5c, 0x5d];
 const [MAX_DICT_SCAN_BYTES, MAX_NAME_LEN, MAX_FILTER_ARRAY_LEN] = [64 * 1024, 64, 64];
 const MAX_DICT_SCAN_BUDGET = MAX_DICT_SCAN_BYTES * 4;
-const MAX_DICT_SCAN_WINDOW = MAX_DICT_SCAN_BYTES * 2;
 export interface ParsedDictInfo {
   filterRef?: string;
   filters: string[];
@@ -206,11 +205,13 @@ export function findEnclosingDict(
   bytes: Uint8Array,
   pivot: number,
   scanBudget?: { remaining: number },
+  scanCache?: { safeBelow: number },
 ): { start: number; end: number } | null {
   const initial = scanBudget ? scanBudget.remaining : MAX_DICT_SCAN_BUDGET;
   if (initial <= 0) return null;
-  const scanWindow = Math.min(bytes.length, scanBudget ? MAX_DICT_SCAN_WINDOW : MAX_DICT_SCAN_BYTES);
-  const minStart = Math.max(0, pivot - scanWindow);
+  const scanWindow = scanBudget ? Math.max(MAX_DICT_SCAN_BYTES, Math.min(bytes.length, initial)) : MAX_DICT_SCAN_BYTES;
+  const cachedFloor = scanCache && pivot >= scanCache.safeBelow ? scanCache.safeBelow : 0;
+  const minStart = Math.max(0, pivot - scanWindow, cachedFloor);
   const budget = { remaining: initial };
   const finish = (res: { start: number; end: number } | null) => {
     if (scanBudget) scanBudget.remaining -= initial - Math.max(0, budget.remaining);
@@ -218,6 +219,7 @@ export function findEnclosingDict(
   };
   let best: { start: number; end: number } | null = null;
   let sawLexicalOpener = false;
+  let safePrefix = true;
   for (let i = pivot - 1; i >= minStart; i--) {
     if (budget.remaining <= 0) return finish(null);
     budget.remaining -= 1;
@@ -232,11 +234,13 @@ export function findEnclosingDict(
         if (parsed?.sawPivot && parsed.end > pivot) {
           best = { start, end: parsed.end };
           sawLexicalOpener = false;
-        }
+        } else if (!parsed || parsed.end > pivot) safePrefix = false;
       }
       i -= 1;
     }
   }
+  if (scanCache && best === null && safePrefix && budget.remaining > 0 && pivot - scanWindow <= cachedFloor)
+    scanCache.safeBelow = Math.max(scanCache.safeBelow, pivot);
   return finish(best);
 }
 function readDirectName(bytes: Uint8Array, offset: number, limit: number): { name: string; end: number } | null {

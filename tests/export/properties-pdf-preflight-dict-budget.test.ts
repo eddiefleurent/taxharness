@@ -219,7 +219,7 @@ describe("compressed PDF scan work", () => {
       generate: (rng) => ({
         kind: rng.pick(["ObjStm", "XRef"] as const),
         padPosition: rng.pick(["before", "after"] as const),
-        padLength: rng.pick([65_536, 70_000, 96_000]),
+        padLength: rng.pick([65_536, 70_000, 96_000, 140_000, 192_000]),
         payload: new Uint8Array(deflateSync(new Uint8Array(rng.int(0, 64)).fill(rng.int(0, 255)))),
       }),
       check: async ({ kind, padPosition, padLength, payload }) => {
@@ -236,6 +236,52 @@ describe("compressed PDF scan work", () => {
       },
     });
   });
+
+  it.each(["ObjStm", "XRef"] as const)("detects overlapping %s stream dictionaries larger than 128 KiB within budget", async (kind) => {
+    await runAsyncProperty({
+      name: "oversized overlapping compressed stream dictionaries are found",
+      runs: 4,
+      baseSeed: 0x0f1a_0099,
+      generate: (rng) => ({
+        padBefore: rng.bool(),
+        padLength: rng.int(132_000, 160_000),
+        payload: new Uint8Array(deflateSync(encoder.encode(`payload-${rng.digits(6)}`))),
+      }),
+      check: async ({ padBefore, padLength, payload }) => {
+        const fields = kind === "XRef" ? "/Size 10 /W [1 2 1]" : "/N 1 /First 0";
+        const pad = `/Pad (${"A".repeat(padLength)})`;
+        const dict = padBefore
+          ? `<< ${pad} /Type /${kind} ${fields} /Filter /FlateDecode /Length ${payload.byteLength} >>`
+          : `<< /Type /${kind} ${fields} ${pad} /Filter /FlateDecode /Length ${payload.byteLength} >>`;
+        const pdf = wrapOverlappingStreamPdfWithPrefix(payload, encoder.encode(`${dict}\nstream\n`));
+        expect(preflightPdfStructure(pdf, 20_000_000)).toEqual({ compressed: true });
+        await expect(preflightPdfBytes(pdf, 20_000_000)).resolves.toEqual({ compressed: true });
+      },
+    });
+  });
+
+  it.each(["ObjStm", "XRef"] as const)(
+    "rejects a compressed bomb inside an overlapping %s dictionary larger than 128 KiB",
+    async (kind) => {
+      const bomb = deflateStages(new Uint8Array(INGEST_MAX_PDF_STREAM_BYTES + 64 * 1024), 1);
+      await runAsyncProperty({
+        name: "oversized overlapping stream dictionaries keep decompression limits enforced",
+        runs: 2,
+        baseSeed: 0x0f1a_009a,
+        generate: (rng) => ({ padBefore: rng.bool(), padLength: rng.int(132_000, 150_000) }),
+        check: async ({ padBefore, padLength }) => {
+          const fields = kind === "XRef" ? "/Size 10 /W [1 2 1]" : "/N 1 /First 0";
+          const pad = `/Pad (${"A".repeat(padLength)})`;
+          const dict = padBefore
+            ? `<< ${pad} /Type /${kind} ${fields} /Filter /FlateDecode /Length ${bomb.byteLength} >>`
+            : `<< /Type /${kind} ${fields} ${pad} /Filter /FlateDecode /Length ${bomb.byteLength} >>`;
+          const pdf = wrapOverlappingStreamPdfWithPrefix(bomb, encoder.encode(`${dict}\nstream\n`));
+          expect(preflightPdfStructure(pdf, 20_000_000)).toEqual({ compressed: true });
+          await expect(preflightPdfBytes(pdf, 20_000_000)).rejects.toMatchObject({ reason: "too_large" });
+        },
+      });
+    },
+  );
 
   it("rejects a compressed bomb hidden inside an outer declared stream body", async () => {
     const bomb = deflateStages(new Uint8Array(INGEST_MAX_PDF_STREAM_BYTES + 64 * 1024), 1);
