@@ -135,6 +135,8 @@ export const w2DedupKey = (w: W2): string =>
     sortedAdditionalStates(w.additionalStates),
   ]);
 
+export const w2TwinKey = (w: W2): string => w2DedupKey({ ...w, owner: "primary" });
+
 function dedupeW2Exact(records: readonly W2[], identities?: RecordIdentities): W2[] {
   const at = new Map<string, number>();
   const out: W2[] = [];

@@ -7,8 +7,14 @@ def _loan(balance: int, basis: int, add: int = 0, repay: int = 0, kind: str = "f
     return {"balance": balance, "basis": basis, "add": add, "repay": repay, "kind": kind, "heldOverOneYear": held}
 
 
-def _s(begin: int, increase: int, dist: int, nonded: int, losses: list, loans: list, *, contrib: int = 0, other: int = 0, elect: bool = False) -> dict:
-    return {"kind": "scorp", "begin": begin, "contrib": contrib, "increase": increase, "dist": dist, "nonded": nonded, "otherDec": other, "losses": losses, "loans": loans, "elect": elect}
+def _s(
+    begin: int, increase: int, dist: int, nonded: int, losses: list, loans: list, *,
+    contrib: int = 0, other: int = 0, elect: bool = False, nonded_carry: int = 0,
+) -> dict:
+    return {
+        "kind": "scorp", "begin": begin, "contrib": contrib, "increase": increase, "dist": dist,
+        "nonded": nonded, "nondedCarry": nonded_carry, "otherDec": other, "losses": losses, "loans": loans, "elect": elect,
+    }
 
 
 def _p(begin: int, income: int, dist: int, nonded: int, losses: list, *, contrib: int = 0, up: int = 0, down: int = 0) -> dict:
@@ -23,6 +29,7 @@ def form_7203_cases() -> list[dict]:
         _s(0, 1_200_000, 0, 0, [], [_loan(2_000_000, 500_000, repay=1_000_000)]),
         _s(0, 900_000, 0, 0, [], [_loan(1_000_000, 0), _loan(2_000_000, 1_000_000)]),
         _s(0, 900_000, 0, 0, [(0, 300_000)], [_loan(1_000_000, 0), _loan(2_000_000, 1_000_000)]),
+        _s(0, 1_000_000, 100_000, 50_000, [(200_000, 400_000)], [_loan(1_000_000, 200_000, repay=500_000)], nonded_carry=300_000),
         _s(0, 0, 0, 0, [(700_001, 0), (299_999, 0), (1, 0)], [_loan(333_333, 333_333)]),
         _s(500_000, 0, 0, 0, [(250_000, 250_001)], []),
         _s(200_000, 0, 0, 150_000, [(300_000, 0)], [_loan(100_000, 100_000)], elect=True),

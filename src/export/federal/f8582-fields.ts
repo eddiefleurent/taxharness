@@ -110,11 +110,9 @@ interface Form8582Summary {
   releasedOutsideFormCents: number;
 }
 
-function makeRow(name: string, currentCents: number, priorLossCents: number): Form8582ActivityRow {
-  const income = positive(currentCents);
-  const loss = positive(-currentCents);
-  const net = minus(currentCents, priorLossCents);
-  return { name, income, loss, priorLoss: priorLossCents, overallGain: positive(net), overallLoss: positive(-net) };
+function makeRow(name: string, cur: number, priorLoss: number): Form8582ActivityRow {
+  const net = minus(cur, priorLoss);
+  return { name, income: positive(cur), loss: positive(-cur), priorLoss, overallGain: positive(net), overallLoss: positive(-net) };
 }
 
 function summarizeForm8582(input: TaxReturnInput, result: TaxCalculationResult): Form8582Summary {
@@ -138,7 +136,10 @@ function summarizeForm8582(input: TaxReturnInput, result: TaxCalculationResult):
   const passiveInput = applied.passiveInput;
   const props = passiveInput.scheduleEProperties ?? [];
   const k1s = input.k1s ?? [];
-  const hasStructuredScheduleE = props.length > 0 || k1s.length > 0;
+  const oilGasWorking = (federal.oilGasBreaks?.properties ?? []).filter(
+    (p) => p.source === "standalone" && p.isWorkingInterest && !p.nonpassiveWorkingInterest,
+  );
+  const hasStructuredScheduleE = props.length > 0 || k1s.length > 0 || oilGasWorking.length > 0;
   let extraRoyaltiesCents = 0;
 
   if ((input.passiveActivities && input.passiveActivities.length > 0) || hasStructuredScheduleE) {
@@ -176,6 +177,16 @@ function summarizeForm8582(input: TaxReturnInput, result: TaxCalculationResult):
         });
       }
     });
+    oilGasWorking.forEach((prop, index) => {
+      combined.push({
+        ...(prop.id !== undefined && { id: prop.id }),
+        name: prop.propertyName || `Oil & Gas Working Interest ${index + 1}`,
+        currentIncomeOrLossCents: prop.netOilGasIncomeCents,
+        priorSuspendedLossCents: 0,
+        activeRentalParticipation: false,
+        disposedInFull: false,
+      });
+    });
     for (const [i, act] of combined.entries()) {
       const cur = line(act.currentIncomeOrLossCents);
       const prior = line(act.priorSuspendedLossCents);
@@ -188,9 +199,7 @@ function summarizeForm8582(input: TaxReturnInput, result: TaxCalculationResult):
       const reProPriorUsed = treatedAsNonPassive ? Math.min(prior, positive(cur)) : 0;
       const reProRemainingPrior = treatedAsNonPassive && !disposedInFull ? minus(prior, reProPriorUsed) : 0;
       if (treatedAsNonPassive) {
-        const releasedCurLoss = positive(-cur);
-        const releasedPrior = disposedInFull ? prior : reProPriorUsed;
-        releasedOutsideFormCents = sumSafeCents([releasedOutsideFormCents, releasedCurLoss, releasedPrior]);
+        releasedOutsideFormCents = sumSafeCents([releasedOutsideFormCents, positive(-cur), disposedInFull ? prior : reProPriorUsed]);
       } else if (edpaLossRelease) {
         releasedOutsideFormCents = sumSafeCents([releasedOutsideFormCents, positive(-cur), prior]);
       }
@@ -198,11 +207,10 @@ function summarizeForm8582(input: TaxReturnInput, result: TaxCalculationResult):
       const passivePrior = treatedAsNonPassive ? reProRemainingPrior : edpaLossRelease ? 0 : prior;
       if (passiveCur === 0 && passivePrior === 0) continue;
       const row = makeRow(act.name ?? act.id ?? `Passive activity ${i + 1}`, passiveCur, passivePrior);
-      if (!treatedAsNonPassive && !edpaLossRelease && act.activeRentalParticipation && !isShortTermRentalActivity(act)) {
-        activeRows.push(row);
-      } else {
-        otherRows.push(row);
-      }
+      (!treatedAsNonPassive && !edpaLossRelease && act.activeRentalParticipation && !isShortTermRentalActivity(act)
+        ? activeRows
+        : otherRows
+      ).push(row);
     }
   } else {
     const rentalCents = line(sumSafeCents([input.scheduleEOrdinaryIncomeCents, applied.additionalRentalCents]));

@@ -124,7 +124,7 @@ function capabilities() {
     [...shared, "taxharness://guides/extraction-records", "taxharness://guides/workspace"].sort(compareNames),
   );
   return [
-    `Local stdio starts in compact mode: \`tools/list\` shows only ${DISCOVERY.map((name) => `\`${name}\``).join(", ")}. Every tool below is found with the first, run with the second or chained in the sandboxed third, and can still be called directly. Start it with \`--tool-mode=full\` (\`bun run mcp:full\`) to list all ${stdio.length} tools up front.`,
+    `Local stdio starts in compact mode: \`tools/list\` shows only ${DISCOVERY.map((name) => `\`${name}\``).join(", ")}. Every tool below is found with the first, run with the second, and can still be called directly; read-only local tools can also be chained in the sandboxed third. Start it with \`--tool-mode=full\` (\`bun run mcp:full\`) to list all ${stdio.length} tools up front.`,
     "",
     `| Tool | Local stdio (${stdio.length}) | Local HTTP (${http.length}) |`,
     "| :--- | :---: | :---: |",

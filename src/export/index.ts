@@ -8,6 +8,7 @@ export * from "./amendments/state-amendment-ny-nj-maps.js";
 export * from "./amendments/state-amendment-packet.js";
 export * from "./amendments/state-amendment-worksheet-pdf.js";
 export * from "./export-gate.js";
+export * from "./export-readiness.js";
 export * from "./f1040x-fields.js";
 export * from "./f1040x-preflight.js";
 export * from "./federal/capital-form-amounts.js";

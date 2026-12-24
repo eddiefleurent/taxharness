@@ -23,6 +23,7 @@ import {
   payersCompatible,
   resetMatchContext,
 } from "./dedupe-payer-index.js";
+import { pushImportWarning } from "./import-warnings.js";
 
 export { accountsConflict, payersCompatible };
 
@@ -346,13 +347,13 @@ export function reconcileStructuredIncome(
   const dropped = intResult.dropped.length + divResult.dropped.length;
   sink.duplicatesDropped += dropped;
   if (dropped > 0)
-    sink.importWarnings.push({
+    pushImportWarning(
+      sink.importWarnings,
       filename,
-      message:
-        `${dropped} 1099-INT or 1099-DIV record(s) in ${filename} repeat records from an earlier CSV or spreadsheet with identical ` +
+      `${dropped} 1099-INT or 1099-DIV record(s) in ${filename} repeat records from an earlier CSV or spreadsheet with identical ` +
         "payer and box amounts and were dropped. Check that the uploaded files do not overlap. If they are separate accounts, " +
         "add an account identifier to each file.",
-    });
+    );
   return { ints: intResult.kept, divs: divResult.kept };
 }
 

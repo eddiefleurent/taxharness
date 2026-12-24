@@ -420,6 +420,63 @@ describe("UI vs MCP shared return-merge parity", () => {
     expect(ui.taxInput.form8863).toEqual(base.form8863);
   });
 
+  it("flags conflicting Form 1098-T records for the same named student in both MCP and UI paths", async () => {
+    const base = TaxReturnInputSchema.parse({
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "NC",
+      form8863: {
+        students: [
+          {
+            id: "1098t-0",
+            creditType: "aotc",
+            qualifiedExpensesCents: 400_000,
+            meetsAotcEligibility: true,
+            details: { name: "Alex Smith", institution: "State University", received1098T: true, halfTime: true },
+          },
+        ],
+      },
+    });
+    const mcpResult = payloadOf(
+      await dispatchLocalSubmitExtraction({
+        draft: base,
+        documents: [
+          {
+            form1098Ts: [
+              {
+                payerOrEmployerName: "State University",
+                recipientName: "Alex Smith",
+                box1PaymentsReceived: "3,500.00",
+                box8AtLeastHalfTime: true,
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(mcpResult.needs_review).toMatchObject([{ code: "form_1098t_student_conflict" }]);
+    expect(mcpResult.appliedCount).toBe(0);
+    expect(TaxReturnInputSchema.parse(mcpResult.draft).form8863?.students).toHaveLength(1);
+
+    const uiResult = uiMerge(base, {
+      form8863: {
+        students: [
+          {
+            id: "1098t-0",
+            creditType: "aotc",
+            qualifiedExpensesCents: 350_000,
+            meetsAotcEligibility: true,
+            details: { name: "Alex Smith", institution: "State University", received1098T: true, halfTime: true },
+          },
+        ],
+      },
+    });
+    expect(uiResult.stats.recordsAdded).toBe(0);
+    expect(uiResult.stats.duplicatesSkipped).toBe(1);
+    expect(uiResult.taxInput.form8863?.students).toHaveLength(1);
+    expect(uiResult.importWarnings.some((w) => w.filename === "Form 1098-T" && w.message.includes("conflicting"))).toBe(true);
+  });
+
   it("reconciles documented Form 3921 detail against a legacy scalar ISO amount conservatively with 1 warning identically to UI mergeIngestBatch", async () => {
     const baseDraft = TaxReturnInputSchema.parse({ taxYear: 2025, filingStatus: "single", state: "CA", isoBargainElementCents: 400_000 });
 

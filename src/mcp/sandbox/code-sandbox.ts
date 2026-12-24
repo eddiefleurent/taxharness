@@ -13,14 +13,14 @@ const WORKER_YOUNG_GEN_MB = 48;
 export const CODE_EXECUTE_TOOL: McpToolDefinition = {
   name: "taxharness_code_execute",
   title: "Run a TaxHarness script",
-  description: `Run an async JS body in a QuickJS sandbox (no fs, network, env or imports) to chain, filter and compare TaxHarness tool output in one step; return a small value. await taxharness.call(name, args) or taxharness.<tool>(args), await taxharness.search(query, category), console.log. Never do tax math in JS: get every figure from taxharness.call. Limits: ${CODE_LIMITS.timeoutMs / 1000} s, ${CODE_LIMITS.memoryBytes / MIB} MB, ${CODE_LIMITS.maxCalls} calls, ${CODE_LIMITS.maxResultBytes / 1024} KB result. Returns {result, logs, calls}.`,
+  description: `Run an async JS body in a QuickJS sandbox (no fs, network, env or imports) to chain, filter and compare read-only local TaxHarness tools in one step; return a small value. await taxharness.call(name, args) or taxharness.<tool>(args) (read-only local tools only; use taxharness_tool_call for mutating, file-writing, or network tools), await taxharness.search(query, category), console.log. Never do tax math in JS: get every figure from taxharness.call. Limits: ${CODE_LIMITS.timeoutMs / 1000} s, ${CODE_LIMITS.memoryBytes / MIB} MB, ${CODE_LIMITS.maxCalls} calls, ${CODE_LIMITS.maxResultBytes / 1024} KB result. Returns {result, logs, calls}.`,
   inputSchema: {
     type: "object",
     properties: { code: { type: "string", minLength: 1, maxLength: 20_000 } },
     required: ["code"],
     additionalProperties: false,
   },
-  annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 };
 
 const BOOT_LIMIT_MS = 15_000;
@@ -51,6 +51,7 @@ export function workerOptionsFor(
 export function runCodeInWorker(code: string, host: CodeHost, limits: CodeLimits = CODE_LIMITS): Promise<McpToolCallResult> {
   return new Promise((resolve) => {
     const worker = new Worker(new URL("./code-worker.ts", import.meta.url), workerOptionsFor(limits));
+    const controller = new AbortController();
     const calls: { name: string; ok: boolean }[] = [];
     const active = new Set<Promise<void>>();
     const callQueue: { id: unknown; name: string; args: Record<string, unknown> }[] = [];
@@ -64,6 +65,7 @@ export function runCodeInWorker(code: string, host: CodeHost, limits: CodeLimits
       finished = true;
       callQueue.length = 0;
       clearTimeout(timer);
+      controller.abort();
       void (async () => {
         const keepAlive = setInterval(() => undefined, 1_000);
         try {
@@ -104,7 +106,7 @@ export function runCodeInWorker(code: string, host: CodeHost, limits: CodeLimits
       const record = { name: next.name, ok: false };
       calls.push(record);
       const task = Promise.resolve()
-        .then(() => host.call(next.name, next.args))
+        .then(() => host.call(next.name, next.args, controller.signal))
         .then(
           (outcome) => {
             record.ok = outcome.ok;
@@ -146,7 +148,7 @@ export function runCodeInWorker(code: string, host: CodeHost, limits: CodeLimits
         const record = { name: "taxharness_tool_search", ok: false };
         calls.push(record);
         const task = Promise.resolve()
-          .then(() => host.search(message.query, message.category))
+          .then(() => host.search(message.query, message.category, controller.signal))
           .then(
             (outcome) => {
               record.ok = outcome.ok;

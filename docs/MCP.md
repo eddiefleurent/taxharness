@@ -13,7 +13,7 @@ Local stdio starts in **compact mode** by default so `tools/list` returns only t
 
 - `taxharness_tool_search` — browse or search tools by area and inspect their JSON schemas.
 - `taxharness_tool_call` — invoke any tool by name with identical validation and path guards.
-- `taxharness_code_execute` — run a short async JavaScript snippet in a QuickJS WebAssembly sandbox to chain multiple tool calls and return compact results.
+- `taxharness_code_execute` — run a short async JavaScript snippet in a QuickJS WebAssembly sandbox to chain read-only local tool calls and return compact results.
 
 Direct `tools/call` still works for every tool even in compact mode. For clients that require the full tool catalog up front, start the server with `--tool-mode=full` (`bun run mcp:full` or `TAXHARNESS_MCP_TOOL_MODE=full`).
 
@@ -21,8 +21,8 @@ Direct `tools/call` still works for every tool even in compact mode. For clients
 
 `taxharness_code_execute` isolates **guest JavaScript** inside a QuickJS WebAssembly runtime:
 
-- **Guest isolation:** Guest code has no filesystem, network, environment variables, or module imports. It can only call TaxHarness tools via `taxharness.call(name, args)` and `taxharness.search(query, category)`.
-- **Host tool capabilities:** Calls made through `taxharness.call` still execute on the host with the same permissions and side effects as calling those MCP tools directly (for example, reading paths you pass to `taxharness_ingest_files` or writing PDFs to `outputDir` in `taxharness_filing_packet`). The sandbox prevents arbitrary JS execution, not host tool actions you authorize.
+- **Guest isolation:** Guest code has no filesystem, network, environment variables, or module imports. It can only call read-only local TaxHarness tools via `taxharness.call(name, args)` (or `taxharness.<tool>(args)`) and search tools via `taxharness.search(query, category)`.
+- **Read-only allowlist:** `taxharness.call` permits only local tools annotated `readOnlyHint: true` without `openWorldHint: true`, and rejects file-writing arguments (`outputPath`, `outputDir`). Mutating, file-writing, or network tools (for example, `taxharness_ingest_files`, `taxharness_filing_packet`, `taxharness_txf`, and `taxharness_ui_bridge_start`) must be called directly via `taxharness_tool_call`. Allowed calls still execute on the host with the same permissions as calling those MCP tools directly; the sandbox prevents arbitrary JS execution, not host tool actions you authorize.
 - **Resource limits:**
   - Wall-clock timeout: **30 s** (`TAXHARNESS_MCP_CODE_TIMEOUT_MS` can only shorten this, down to 100 ms).
   - Memory limit: **128 MB** inside the QuickJS WebAssembly heap (note: under Bun, this caps guest WASM heap allocations, not host process memory used by host tool calls).

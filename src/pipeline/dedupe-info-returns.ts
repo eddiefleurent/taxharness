@@ -70,6 +70,14 @@ export const form1099SaDedupKey = (f: Form1099Sa): string =>
 export const formSsa1099DedupKey = (f: FormSSA1099): string =>
   JSON.stringify([f.recipient ?? "primary", f.box5NetBenefitsCents, f.box6FederalTaxWithheldCents]);
 
+export const form1099GTwinKey = (f: Form1099G): string => form1099GDedupKey({ ...f, owner: "primary" });
+export const form1099KTwinKey = (f: Form1099K): string => form1099KDedupKey({ ...f, owner: "primary" });
+export const formW2GTwinKey = (f: FormW2G): string => formW2GDedupKey({ ...f, owner: "primary" });
+export const form1098ETwinKey = (f: Form1098E): string => form1098EDedupKey({ ...f, owner: "primary" });
+export const form1099QTwinKey = (f: Form1099Q): string => form1099QDedupKey({ ...f, owner: "primary" });
+export const form1099SaTwinKey = (f: Form1099Sa): string => form1099SaDedupKey({ ...f, owner: "primary" });
+export const formSsa1099TwinKey = (f: FormSSA1099): string => formSsa1099DedupKey({ ...f, recipient: "primary" });
+
 export function dedupeBy<T extends object>(
   records: readonly T[] | undefined,
   keyOf: (r: T) => string,

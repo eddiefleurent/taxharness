@@ -46,6 +46,7 @@ interface IraYearParams {
 interface Section179StatusLimit {
   dollarLimitCents: number;
   phaseoutThresholdCents: number;
+  allocationSharePercent: number;
 }
 
 interface BonusDepreciationYearParams {
@@ -109,9 +110,10 @@ interface IndividualBreaksYearParams {
 }
 
 const sl = (start: number, end: number): IraPhaseoutRange => ({ startCents: d(start), endCents: d(end) });
-const s179 = (dollarLimit: number, phaseoutThreshold: number): Section179StatusLimit => ({
+const s179 = (dollarLimit: number, phaseoutThreshold: number, allocationSharePercent: number): Section179StatusLimit => ({
   dollarLimitCents: d(dollarLimit),
   phaseoutThresholdCents: d(phaseoutThreshold),
+  allocationSharePercent,
 });
 const v280f = (suv: number, y1Bonus: number, y1NoBonus: number, y2: number, y3: number, y4: number): Irc280fVehicleYearParams => ({
   heavySuvSection179CapCents: d(suv),
@@ -249,10 +251,10 @@ export const INDIVIDUAL_BREAKS_PARAMS: Record<TaxYear, IndividualBreaksYearParam
     qcdAnnualCapCents: d(100_000),
     form4562: {
       section179: {
-        single: s179(1_080_000, 2_700_000),
-        hoh: s179(1_080_000, 2_700_000),
-        mfj: s179(1_080_000, 2_700_000),
-        mfs: s179(540_000, 2_700_000),
+        single: s179(1_080_000, 2_700_000, 100),
+        hoh: s179(1_080_000, 2_700_000, 100),
+        mfj: s179(1_080_000, 2_700_000, 100),
+        mfs: s179(1_080_000, 2_700_000, 50),
       },
       bonusDepreciation: { defaultRatePercent: 100 },
       irc280f: v280f(27_000, 19_200, 11_200, 18_000, 10_800, 6_460),
@@ -280,10 +282,10 @@ export const INDIVIDUAL_BREAKS_PARAMS: Record<TaxYear, IndividualBreaksYearParam
     qcdAnnualCapCents: d(100_000),
     form4562: {
       section179: {
-        single: s179(1_160_000, 2_890_000),
-        hoh: s179(1_160_000, 2_890_000),
-        mfj: s179(1_160_000, 2_890_000),
-        mfs: s179(580_000, 2_890_000),
+        single: s179(1_160_000, 2_890_000, 100),
+        hoh: s179(1_160_000, 2_890_000, 100),
+        mfj: s179(1_160_000, 2_890_000, 100),
+        mfs: s179(1_160_000, 2_890_000, 50),
       },
       bonusDepreciation: { defaultRatePercent: 80 },
       irc280f: v280f(28_900, 20_200, 12_200, 19_500, 11_700, 6_960),
@@ -311,10 +313,10 @@ export const INDIVIDUAL_BREAKS_PARAMS: Record<TaxYear, IndividualBreaksYearParam
     qcdAnnualCapCents: d(105_000),
     form4562: {
       section179: {
-        single: s179(1_220_000, 3_050_000),
-        hoh: s179(1_220_000, 3_050_000),
-        mfj: s179(1_220_000, 3_050_000),
-        mfs: s179(610_000, 3_050_000),
+        single: s179(1_220_000, 3_050_000, 100),
+        hoh: s179(1_220_000, 3_050_000, 100),
+        mfj: s179(1_220_000, 3_050_000, 100),
+        mfs: s179(1_220_000, 3_050_000, 50),
       },
       bonusDepreciation: { defaultRatePercent: 60 },
       irc280f: v280f(30_500, 20_400, 12_400, 19_800, 11_900, 7_160),
@@ -342,10 +344,10 @@ export const INDIVIDUAL_BREAKS_PARAMS: Record<TaxYear, IndividualBreaksYearParam
     qcdAnnualCapCents: d(108_000),
     form4562: {
       section179: {
-        single: s179(2_500_000, 4_000_000),
-        hoh: s179(2_500_000, 4_000_000),
-        mfj: s179(2_500_000, 4_000_000),
-        mfs: s179(1_250_000, 4_000_000),
+        single: s179(2_500_000, 4_000_000, 100),
+        hoh: s179(2_500_000, 4_000_000, 100),
+        mfj: s179(2_500_000, 4_000_000, 100),
+        mfs: s179(2_500_000, 4_000_000, 50),
       },
       bonusDepreciation: { defaultRatePercent: 100, preJan20RatePercent: 40 },
       irc280f: v280f(31_300, 20_200, 12_200, 19_600, 11_800, 7_060),
@@ -373,10 +375,10 @@ export const INDIVIDUAL_BREAKS_PARAMS: Record<TaxYear, IndividualBreaksYearParam
     qcdAnnualCapCents: d(111_000),
     form4562: {
       section179: {
-        single: s179(2_560_000, 4_090_000),
-        hoh: s179(2_560_000, 4_090_000),
-        mfj: s179(2_560_000, 4_090_000),
-        mfs: s179(1_280_000, 4_090_000),
+        single: s179(2_560_000, 4_090_000, 100),
+        hoh: s179(2_560_000, 4_090_000, 100),
+        mfj: s179(2_560_000, 4_090_000, 100),
+        mfs: s179(2_560_000, 4_090_000, 50),
       },
       bonusDepreciation: { defaultRatePercent: 100, preJan20RatePercent: 20 },
       irc280f: v280f(32_000, 20_300, 12_300, 19_800, 11_900, 7_160),

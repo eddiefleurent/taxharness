@@ -213,7 +213,11 @@ export async function dispatchLocalSubmitExtraction(
       form8962Populated,
       skippedForm1095As,
     );
-    eduContrib[docIndex] = { form1098T: Boolean(eduPage?.form1098Ts.length), form1095A: Boolean(eduPage?.form1095As.length) };
+    eduContrib[docIndex] = {
+      form1098T: Boolean(eduPage?.form1098Ts.length),
+      form1095A: Boolean(eduPage?.form1095As.length),
+      documentNumber,
+    };
     specialContrib[docIndex] = {
       form1099Ltc: (state.counts.form1099Ltcs ?? 0) > 0,
       form1099C: (state.counts.form1099Cs ?? 0) > 0,
