@@ -160,6 +160,7 @@ NON_COMPUTATIONAL_ALLOWLIST: frozenset[str] = frozenset({
     "src/tax/federal-state-context.ts",
     "src/tax/filed-1040-text.ts",
     "src/tax/guards.ts",
+    "src/tax/non-joint-spouse-guards.ts",
     "src/tax/holding-period.ts",
     "src/tax/household-credits.ts",
     "src/tax/index.ts",

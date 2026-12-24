@@ -1,5 +1,6 @@
 import type { RecordKind } from "../../pipeline/return-merge.js";
 import type { PdfSource, RecordSources } from "../../pipeline/types.js";
+import { sumSafeCents } from "../../tax/core/money.js";
 import type { CapitalLot, Form1099Div, Form1099Int, TaxReturnInputDraft, UnreadPage, W2 } from "../../tax/core/schemas.js";
 import { isW2Jurisdiction, warningReadinessPolicy } from "../../tax/index.js";
 import type { CaseAuditSnapshot } from "../shared/api.js";
@@ -144,6 +145,84 @@ export function confirmW2Owner(input: TaxReturnInputDraft, index: number, owner:
   if (!current) return input;
   rows[index] = { ...current, owner, ownerUncertain: false };
   return { ...input, w2s: rows };
+}
+
+function retagSpouseOwners<T>(rows: T[] | undefined, retag: (row: T) => T): T[] | undefined {
+  if (!rows) return undefined;
+  let changed = false;
+  const next = rows.map((row) => {
+    const retagged = retag(row);
+    if (retagged !== row) changed = true;
+    return retagged;
+  });
+  return changed ? next : rows;
+}
+
+export function correctSpouseOwnersToPrimary(input: TaxReturnInputDraft): TaxReturnInputDraft {
+  const w2sChanged = input.w2s?.some((row) => row.owner === "spouse") ?? false;
+  const w2s = w2sChanged
+    ? input.w2s?.map((row) => (row.owner === "spouse" ? { ...row, owner: "primary" as const, ownerUncertain: false } : row))
+    : input.w2s;
+  const ssaChanged = input.ssa1099s?.some((row) => row.recipient === "spouse") ?? false;
+  const ssa1099s = ssaChanged
+    ? input.ssa1099s?.map((row) => (row.recipient === "spouse" ? { ...row, recipient: "primary" as const } : row))
+    : input.ssa1099s;
+  const form1099Ints = retagSpouseOwners(input.form1099Ints, (row) =>
+    row.owner === "spouse" ? { ...row, owner: "primary" as const } : row,
+  );
+  const form1099Divs = retagSpouseOwners(input.form1099Divs, (row) =>
+    row.owner === "spouse" ? { ...row, owner: "primary" as const } : row,
+  );
+  const form1099Necs = retagSpouseOwners(input.form1099Necs, (row) =>
+    row.owner === "spouse" ? { ...row, owner: "primary" as const } : row,
+  );
+  const form1099Miscs = retagSpouseOwners(input.form1099Miscs, (row) =>
+    row.owner === "spouse" ? { ...row, owner: "primary" as const } : row,
+  );
+  const form1099Gs = retagSpouseOwners(input.form1099Gs, (row) => (row.owner === "spouse" ? { ...row, owner: "primary" as const } : row));
+  const form1099Ks = retagSpouseOwners(input.form1099Ks, (row) => (row.owner === "spouse" ? { ...row, owner: "primary" as const } : row));
+  const formW2Gs = retagSpouseOwners(input.formW2Gs, (row) => (row.owner === "spouse" ? { ...row, owner: "primary" as const } : row));
+  const capitalLots = retagSpouseOwners(input.capitalLots, (row) => (row.owner === "spouse" ? { ...row, owner: "primary" as const } : row));
+  const scheduleCBusinesses = retagSpouseOwners(input.scheduleCBusinesses, (row) =>
+    row.owner === "spouse" ? { ...row, owner: "primary" as const } : row,
+  );
+  const scheduleCOwner = input.scheduleCOwner === "spouse" ? "primary" : input.scheduleCOwner;
+  const spouseScheduleCNetProfitCents = input.spouseScheduleCNetProfitCents ?? 0;
+  const hasSpouseScheduleCScalar = spouseScheduleCNetProfitCents !== 0;
+  const scheduleCNetProfitCents = hasSpouseScheduleCScalar
+    ? sumSafeCents([input.scheduleCNetProfitCents ?? 0, spouseScheduleCNetProfitCents])
+    : input.scheduleCNetProfitCents;
+  const changed =
+    w2sChanged ||
+    ssaChanged ||
+    form1099Ints !== input.form1099Ints ||
+    form1099Divs !== input.form1099Divs ||
+    form1099Necs !== input.form1099Necs ||
+    form1099Miscs !== input.form1099Miscs ||
+    form1099Gs !== input.form1099Gs ||
+    form1099Ks !== input.form1099Ks ||
+    formW2Gs !== input.formW2Gs ||
+    capitalLots !== input.capitalLots ||
+    scheduleCBusinesses !== input.scheduleCBusinesses ||
+    scheduleCOwner !== input.scheduleCOwner ||
+    hasSpouseScheduleCScalar;
+  if (!changed) return input;
+  return {
+    ...input,
+    ...(w2sChanged ? { w2s } : {}),
+    ...(ssaChanged ? { ssa1099s } : {}),
+    ...(form1099Ints !== input.form1099Ints ? { form1099Ints } : {}),
+    ...(form1099Divs !== input.form1099Divs ? { form1099Divs } : {}),
+    ...(form1099Necs !== input.form1099Necs ? { form1099Necs } : {}),
+    ...(form1099Miscs !== input.form1099Miscs ? { form1099Miscs } : {}),
+    ...(form1099Gs !== input.form1099Gs ? { form1099Gs } : {}),
+    ...(form1099Ks !== input.form1099Ks ? { form1099Ks } : {}),
+    ...(formW2Gs !== input.formW2Gs ? { formW2Gs } : {}),
+    ...(capitalLots !== input.capitalLots ? { capitalLots } : {}),
+    ...(scheduleCBusinesses !== input.scheduleCBusinesses ? { scheduleCBusinesses } : {}),
+    ...(scheduleCOwner !== input.scheduleCOwner ? { scheduleCOwner } : {}),
+    ...(hasSpouseScheduleCScalar ? { scheduleCNetProfitCents, spouseScheduleCNetProfitCents: 0 } : {}),
+  };
 }
 
 export function confirmReviewedWarning(input: TaxReturnInputDraft, code: string): TaxReturnInputDraft {

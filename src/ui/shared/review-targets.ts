@@ -145,8 +145,6 @@ export function warningAnchor(code: string, input: TaxReturnInputDraft | null | 
   }
   const blockerAnchor = BLOCKER_FIELD_ANCHORS[code];
   if (blockerAnchor) return blockerAnchor;
-  const structured = resolveTargetAnchor(target);
-  if (structured) return structured;
   const w2s = input?.w2s ?? [];
   if (code === "W2_OWNER_UNCONFIRMED") {
     const index = w2s.findIndex((row) => row.ownerUncertain);
@@ -156,6 +154,8 @@ export function warningAnchor(code: string, input: TaxReturnInputDraft | null | 
     const index = w2s.findIndex((row) => (row.box17StateWithheldCents ?? 0) > 0 && !isW2Jurisdiction(row.state));
     return index >= 0 ? recordAnchorId("w2s", index) : "review-group-w2s";
   }
+  const structured = resolveTargetAnchor(target);
+  if (structured) return structured;
   if (code === "CAPITAL_LOT_INVALID_DATE" || code === "CAPITAL_LOT_DATE_ORDER") {
     const lots = input?.capitalLots ?? [];
     const index = lots.findIndex((lot) =>

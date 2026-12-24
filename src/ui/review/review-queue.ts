@@ -8,7 +8,6 @@ import type { ReturnImportWarnings } from "../draft/return-state.js";
 import { engineNotices, legibilityPrompts } from "../shared/filing-notices.js";
 import type { ReviewFinding } from "../shared/review-findings.js";
 import {
-  fieldAnchorId,
   recordAnchorForSource,
   STATE_REFUND_WORKSHEET_ID,
   UNREAD_PAGES_ANCHOR,
@@ -175,6 +174,10 @@ export function buildReviewQueue({
   }
 
   const engine = result ? engineNotices(result) : null;
+  const warningTargets = new Map<string, WarningTarget | undefined>();
+  for (const warning of result?.warnings ?? []) {
+    if (!warningTargets.has(warning.code)) warningTargets.set(warning.code, warning.target);
+  }
   if (engine) {
     for (const notice of engine.blocking) {
       blockingCodes.add(notice.code);
@@ -197,7 +200,7 @@ export function buildReviewQueue({
     for (const reason of readiness.reasons) {
       if (blockingCodes.has(reason.code)) continue;
       blockingCodes.add(reason.code);
-      const anchor = warningAnchor(reason.code, input) ?? "review-section-manual";
+      const anchor = warningAnchor(reason.code, input, warningTargets.get(reason.code)) ?? "review-section-manual";
       const sources = resolveQueueSources(records, anchor, input);
       items.push({
         id: `readiness-${reason.code}`,
@@ -235,7 +238,7 @@ export function buildReviewQueue({
 
   for (const finding of openFindings) {
     const w2Meta = parseW2FindingKey(finding.key);
-    const anchor = w2Meta?.kind === "state" ? fieldAnchorId("w2s", w2Meta.index, "state") : finding.anchor;
+    const anchor = finding.anchor;
     items.push({
       id: `finding-${finding.key}`,
       category: "finding",
@@ -282,7 +285,7 @@ export function buildReviewQueue({
   if (readiness) {
     for (const step of readiness.manualSteps) {
       if (blockingCodes.has(step.code)) continue;
-      const anchor = warningAnchor(step.code, input) ?? "review-section-manual";
+      const anchor = warningAnchor(step.code, input, warningTargets.get(step.code)) ?? "review-section-manual";
       const sources = resolveQueueSources(records, anchor, input);
       items.push({
         id: `manual-${step.code}`,

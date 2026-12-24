@@ -306,7 +306,7 @@ describe("Structured warning targets and fallback registry", () => {
 
     const stateWarn = result.warnings.find((item) => item.code === "W2_STATE_MISSING");
     expect(stateWarn?.target).toEqual({ group: "w2s", index: 0, field: "state" });
-    expect(warningAnchor(stateWarn!.code, input, stateWarn!.target)).toBe(fieldAnchorId("w2s", 0, "state"));
+    expect(warningAnchor(stateWarn!.code, input, stateWarn!.target)).toBe(recordAnchorId("w2s", 0));
 
     const f2210Warn = result.warnings.find((item) => item.code === "FORM_2210_ANNUAL_TOTALS_ONLY");
     expect(f2210Warn?.target).toEqual({ section: "review-section-tech" });
