@@ -33,7 +33,7 @@ it("keeps an empty destination untouched while preparing the snapshot and preser
 it.each(["missing", "corrupt"])("restores exact metadata with a %s rollback backup", (fault) => {
   const ref = target();
   const path = join(ref.dir, "sidecar.json");
-  const original = ' { "schemaVersion":1, "filingProgress":{"federal":"pending"}, "submittedPathDigests":["' + "a".repeat(64) + '"] }\n';
+  const original = ` { "schemaVersion":1, "filingProgress":{"federal":"pending"}, "submittedPathDigests":["${"a".repeat(64)}"] }\n`;
   writeFileSync(path, original);
   expect(() =>
     withSidecarRollback(ref, { schemaVersion: 1 }, () => {

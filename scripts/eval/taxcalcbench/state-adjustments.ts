@@ -80,10 +80,8 @@ export function newYorkCredits(forms: Fields): Pick<TaxReturnInputDraft, "nyReal
   rent.ignore("property_taxes_paid", "reside_in_nursing_home");
   rent.finish();
   const star = forms.group("ny_IT119");
-  const underpaid =
-    star.value("received_star_notice") === false
-      ? 0
-      : sumSafeCents([star.dollars("underpayment_amount1"), star.dollars("underpayment_amount2")]);
+  const underpaid = sumSafeCents([star.dollars("underpayment_amount1"), star.dollars("underpayment_amount2")]);
+  star.ignore("received_star_notice");
   star.ignore(...Object.keys(star.data).filter((key) => /^(star_|property\d|have_|who_)/.test(key)));
   star.finish();
   return { nyRealPropertyTaxCredit: claim, nyStarCreditCents: underpaid };

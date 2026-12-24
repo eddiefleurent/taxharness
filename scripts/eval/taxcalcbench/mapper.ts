@@ -138,7 +138,7 @@ export function mapHousehold(
   saltElection: "G" | "L" | undefined;
 } {
   const warnings: string[] = [];
-  const followStatedNo = options.followStatedNo ?? true;
+  const followStatedNo = options.followStatedNo ?? false;
   const root = new Fields(remainingData, "remaining_data", warnings);
   const input = root.group("input");
   input.ignore("return_header");

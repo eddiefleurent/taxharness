@@ -28,7 +28,6 @@ import { evaluateRentalSafeHarbors } from "./rental-safe-harbors.js";
 import { calculateSeHealthInsuranceDeduction, calculateSeRetirementDeduction, seBusinessWarnings } from "./se-benefits.js";
 import { evaluateSpecialAdjustmentsForIncome } from "./special-adjustments.js";
 import { taxableStateTaxRefundCents } from "./state-tax-refund.js";
-
 export function calculateFederalAdjustedIncome(
   input: TaxReturnInput,
   params: ReturnTaxParams,
@@ -179,7 +178,6 @@ export function calculateFederalAdjustedIncome(
       const { form8606, spouseForm8606, form5329, warnings: retirementWarnings } = refreshed;
       ret = { ...refreshed, form8606, spouseForm8606, form5329, retirementWarnings };
     }
-
     const incomeBeforeScheduleECents = sumSafeCents([
       wagesCents,
       taxableInterestCents,
@@ -302,7 +300,6 @@ export function calculateFederalAdjustedIncome(
     };
   };
   const cycle = resolveAdjustedIncomeFixedPoint(input.iraDeduction !== undefined, evaluateCycle);
-
   const {
     passiveOutcome,
     form461Eval,
@@ -392,6 +389,9 @@ export function calculateFederalAdjustedIncome(
     form2106: special.form2106,
     form3903: special.form3903,
     legalFeeAdjustments: special.legalFeeAdjustments,
+    section501c18d: special.section501c18d,
+    section501c18dCents: special.schedule1Line24fCents,
+    schedule1Line24fCents: special.schedule1Line24fCents,
     specialLine16Extras: special.specialLine16Extras,
     adjustmentsCents,
     agiCents: sumSafeCents([totalIncomeCents, -adjustmentsCents]),

@@ -4,6 +4,7 @@ import type { LineMath } from "./core/line-math.js";
 import { formatUsd, sumSafeCents } from "./core/money.js";
 import type { ReturnTaxParams } from "./core/params.js";
 import type { Irc1341RepaymentInput, TaxReturnInput } from "./core/schemas.js";
+import type { Section501c18dResult } from "./core/w2-box12-evidence.js";
 import { calculateScheduleJ, type ScheduleFResult, type ScheduleJCurrentYearGains, type ScheduleJResult } from "./farm-schedule.js";
 import type { ClergyTaxResult, PublicSafety402lResult } from "./occupation-rules.js";
 import type { ScheduleALine16Extras } from "./schedule-a.js";
@@ -182,7 +183,12 @@ export function specialCasesFederalFields(
     scheduleF?: ScheduleFResult;
     statutoryExclusions?: StatutoryExclusionsResult;
   },
-  adj: { form2106?: Form2106Result; form3903?: Form3903Result; legalFeeAdjustments?: LegalFeeAdjustmentsResult },
+  adj: {
+    form2106?: Form2106Result;
+    form3903?: Form3903Result;
+    legalFeeAdjustments?: LegalFeeAdjustmentsResult;
+    section501c18d?: Section501c18dResult;
+  },
   irc1341?: Irc1341Result,
   scheduleJ?: ScheduleJResult,
 ) {
@@ -194,6 +200,7 @@ export function specialCasesFederalFields(
     ...(adj.form2106 && { form2106: adj.form2106 }),
     ...(adj.form3903 && { form3903: adj.form3903 }),
     ...(adj.legalFeeAdjustments && { legalFeeAdjustments: adj.legalFeeAdjustments }),
+    ...(adj.section501c18d && { section501c18d: adj.section501c18d }),
     ...(irc1341 && { irc1341 }),
     ...(scheduleJ && { scheduleJ }),
   };

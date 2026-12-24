@@ -108,6 +108,7 @@ export function buildFilingTransferSheet(res: TaxCalculationResult): FilingLine[
   f1040Nz("Sch 1 L15", "Deductible part of self-employment tax (Schedule SE)", f.deductibleHalfSeTaxCents);
   f1040Nz("Sch 1 L18", "Penalty on early withdrawal of savings", f.earlyWithdrawalPenaltyCents);
   f1040Nz("Sch 1 L21", "Student loan interest deduction", breaks.studentLoanInterestDeductionCents);
+  f1040Nz("Sch 1 L24f", "Contributions to section 501(c)(18)(D) pension plans", f.section501c18dCents);
   f1040Nz(
     "Sch 1 L24h",
     "Attorney fees and court costs for unlawful discrimination claims",

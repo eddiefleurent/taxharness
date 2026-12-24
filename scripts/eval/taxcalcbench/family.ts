@@ -139,16 +139,18 @@ export function illinoisInputs(data: Fields, form: Fields) {
       }),
   );
   const expenses = data.group("il_sch_il1299_c").group("il_step2");
-  const propertyTaxCents =
-    property.value("paid_property_tax") === true
-      ? Math.max(0, sumSafeCents([property.dollars("step2_property_tax"), -property.dollars("step2_business_prop_tax_deduction_amt")]))
-      : 0;
+  const propertyTaxCents = Math.max(
+    0,
+    sumSafeCents([property.dollars("step2_property_tax"), -property.dollars("step2_business_prop_tax_deduction_amt")]),
+  );
+  property.ignore("paid_property_tax");
   const result = {
     propertyTaxCents,
     primaryEducatorCents: expenses.dollars("materials_supplies_credit_pri_qualified_exp"),
     spouseEducatorCents: expenses.dollars("materials_supplies_credit_spo_qualified_exp"),
-    useTaxCents: form.value("paid_use_tax") === true ? form.dollars("use_tax") : 0,
+    useTaxCents: form.dollars("use_tax"),
   };
+  form.ignore("paid_use_tax");
   const ilScheduleMOtherAdditionsCents = sumSafeCents(
     data.list("il_sch_ilk1_p").map((k1) => {
       k1.value("steps1_and2_share_percentage_input");

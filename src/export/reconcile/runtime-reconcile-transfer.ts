@@ -69,6 +69,7 @@ export function supportingTransferPairs(f: Federal): TransferPair[] {
   nz1040("Sch 1 L15", f.deductibleHalfSeTaxCents, "schedule_1_mismatch");
   nz1040("Sch 1 L18", f.earlyWithdrawalPenaltyCents, "schedule_1_mismatch");
   nz1040("Sch 1 L21", breaks.studentLoanInterestDeductionCents, "schedule_1_mismatch");
+  nz1040("Sch 1 L24f", f.section501c18dCents, "schedule_1_mismatch");
   nz1040("Sch 1 L24h", f.legalFeeAdjustments?.schedule1Line24hCents ?? 0, "schedule_1_mismatch");
   nz1040("Sch 1 L24i", f.legalFeeAdjustments?.schedule1Line24iCents ?? 0, "schedule_1_mismatch");
   nz1040("Sch 1 L24z", f.otherAdjustmentsCents, "schedule_1_mismatch");

@@ -31,16 +31,14 @@ describe("TaxCalcBench correction ledger", () => {
     expect(() => parseCsv('a,"closed" followed by junk')).toThrow("Invalid CSV");
   });
 
-  it("loads all 46 vendor corrections in the eight categories and preserves the published key", () => {
+  it("loads all 34 vendor corrections in the six categories and preserves the published key", () => {
     const index = indexCorrections(ledger);
     const rows = [...index.values()].flatMap((group) => [...group.values()]);
-    expect(rows).toHaveLength(46);
+    expect(rows).toHaveLength(34);
     expect([...new Set(rows.map((row) => row.category))].sort()).toEqual([
       "ca-009-mortgage-interest",
       "ny-tuition-credit",
-      "stated-no-beside-amount",
-      "stated-no-beside-amount,attorney-fees-double-count",
-      "stated-no-beside-amount,sep-cap,attorney-fees-double-count",
+      "sep-cap",
       "va-19a-19b",
       "va-age-blind-vs-eitc",
       "va-age-deduction",
@@ -115,7 +113,7 @@ describe("TaxCalcBench TY2025 input mapper", () => {
     });
     expect(base.w2s).toHaveLength(0);
   });
-  it("uses source-dollar amounts, honors No by default and reports unmapped fields", () => {
+  it("uses source-dollar amounts, prioritizes explicit amounts over No, and reports unmapped fields", () => {
     const fixture = questionnaire({
       irs1040_schedule1: {
         paid_student_loan_interest: { value: "No" },
@@ -136,15 +134,16 @@ describe("TaxCalcBench TY2025 input mapper", () => {
       primaryAge: 40,
       educatorExpenses: { primaryExpensesCents: 25_000 },
     });
-    expect(mapped.input.studentLoanInterest).toBeUndefined();
-    expect(mapped.input.iraDeduction).toBeUndefined();
-    expect(mapped.input.hsa).toBeUndefined();
-    expect(mapped.warnings.filter((item) => item.includes("followed No"))).toHaveLength(3);
+    expect(mapped.input.studentLoanInterest?.interestPaidCents).toBe(9_812);
+    expect(mapped.input.iraDeduction?.primary?.traditionalContributionCents).toBe(200_000);
+    expect(mapped.input.hsa?.directContributionsCents).toBe(250_000);
+    expect(mapped.warnings.filter((item) => item.includes("used stated amount"))).toHaveLength(3);
     expect(mapped.warnings.join("\n")).toContain("unknown_expense");
-    const alternate = mapHousehold(fixture, "ny", { followStatedNo: false });
-    expect(alternate.input.studentLoanInterest?.interestPaidCents).toBe(9_812);
-    expect(alternate.input.iraDeduction?.primary?.traditionalContributionCents).toBe(200_000);
-    expect(alternate.input.hsa?.directContributionsCents).toBe(250_000);
+    const alternate = mapHousehold(fixture, "ny", { followStatedNo: true });
+    expect(alternate.input.studentLoanInterest).toBeUndefined();
+    expect(alternate.input.iraDeduction).toBeUndefined();
+    expect(alternate.input.hsa).toBeUndefined();
+    expect(alternate.warnings.filter((item) => item.includes("followed No"))).toHaveLength(3);
   });
 });
 

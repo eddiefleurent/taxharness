@@ -4,7 +4,7 @@ import type { LineMath } from "./line-math.js";
 import { formatUsd, sumSafeCents } from "./money.js";
 import type { ReturnTaxParams } from "./params.js";
 import { normalizeBox12Code, type TaxReturnInput, type TaxYear, type W2 } from "./schemas.js";
-import { SECTION_402G_BOX12_CODES } from "./w2-box12-evidence.js";
+import { SECTION_402G_BOX12_CODES, SECTION_501C18D_BOX12_CODE } from "./w2-box12-evidence.js";
 
 const SECTION_402G_PRETAX_BOX12_CODES = ["D", "E", "F", "S"] as const;
 const SECTION_402G_ROTH_BOX12_CODES = ["AA", "BB"] as const;
@@ -26,6 +26,7 @@ interface OwnerElectiveDeferralResult {
   owner: "primary" | "spouse";
   pretaxDeferralsCents: number;
   rothDeferralsCents: number;
+  section501c18dDeferralsCents: number;
   totalDeferralsCents: number;
   baseLimitCents: number;
   catchUpLimitCents: number;
@@ -35,6 +36,7 @@ interface OwnerElectiveDeferralResult {
   excessCents: number;
   pretaxExcessCents: number;
   rothExcessCents: number;
+  section501c18dExcessCents: number;
   taxableExcessAddBackCents: number;
   suppressedAddBackCents: number;
   ageUnconfirmedSuppressed: boolean;
@@ -45,6 +47,7 @@ export interface ElectiveDeferralsResult {
   primary?: OwnerElectiveDeferralResult;
   spouse?: OwnerElectiveDeferralResult;
   totalDeferralsCents: number;
+  totalSection501c18dDeferralsCents: number;
   totalExcessCents: number;
   totalTaxableExcessAddBackCents: number;
   totalSuppressedAddBackCents: number;
@@ -106,6 +109,7 @@ function evaluateOwnerElectiveDeferrals(
 ): { result?: OwnerElectiveDeferralResult; warnings: EngineWarning[] } {
   const pretaxParts: number[] = [];
   const rothParts: number[] = [];
+  const section501c18dParts: number[] = [];
   const contributing: IndexedW2[] = [];
   let has403b = false;
   let hasSepOrSimple = false;
@@ -117,7 +121,10 @@ function evaluateOwnerElectiveDeferrals(
       if (box12.amountCents <= 0) continue;
       if (code === "F" || code === "S") hasSepOrSimple = true;
       if (code === "E" || code === "BB") has403b = true;
-      if (SECTION_402G_PRETAX_SET.has(code)) {
+      if (code === SECTION_501C18D_BOX12_CODE) {
+        section501c18dParts.push(box12.amountCents);
+        w2HasDeferral = true;
+      } else if (SECTION_402G_PRETAX_SET.has(code)) {
         pretaxParts.push(box12.amountCents);
         w2HasDeferral = true;
       } else if (SECTION_402G_ROTH_SET.has(code)) {
@@ -132,7 +139,8 @@ function evaluateOwnerElectiveDeferrals(
 
   const pretaxDeferralsCents = sumSafeCents(pretaxParts);
   const rothDeferralsCents = sumSafeCents(rothParts);
-  const totalDeferralsCents = sumSafeCents([pretaxDeferralsCents, rothDeferralsCents]);
+  const section501c18dDeferralsCents = sumSafeCents(section501c18dParts);
+  const totalDeferralsCents = sumSafeCents([pretaxDeferralsCents, rothDeferralsCents, section501c18dDeferralsCents]);
   const employerSet = new Set(contributing.map(({ w2 }) => normalizeEmployer(w2.employer)));
   const employerCount = employerSet.size;
   const isMultiEmployer = employerCount > 1;
@@ -152,10 +160,13 @@ function evaluateOwnerElectiveDeferrals(
   const rawExcessCents = Math.max(0, sumSafeCents([totalDeferralsCents, -effectiveLimitCents]));
   const rawPretaxExcessCents = Math.min(rawExcessCents, pretaxDeferralsCents);
   const rawRothExcessCents = sumSafeCents([rawExcessCents, -rawPretaxExcessCents]);
+  const rawSection501c18dExcessCents = Math.min(rawRothExcessCents, section501c18dDeferralsCents);
+  const rawDesignatedRothExcessCents = sumSafeCents([rawRothExcessCents, -rawSection501c18dExcessCents]);
 
   let excessCents = rawExcessCents;
   let pretaxExcessCents = rawPretaxExcessCents;
-  let rothExcessCents = rawRothExcessCents;
+  let rothExcessCents = rawDesignatedRothExcessCents;
+  let section501c18dExcessCents = rawSection501c18dExcessCents;
   let taxableExcessAddBackCents = 0;
   let suppressedAddBackCents = 0;
   let ageUnconfirmedSuppressed = false;
@@ -186,6 +197,7 @@ function evaluateOwnerElectiveDeferrals(
     excessCents = 0;
     pretaxExcessCents = 0;
     rothExcessCents = 0;
+    section501c18dExcessCents = 0;
     const uncertainIndex = contributing.find(({ w2 }) => w2.ownerUncertain === true)?.index ?? firstIndex;
     warnings.push({
       code: "EXCESS_402G_OWNER_UNCONFIRMED",
@@ -202,10 +214,22 @@ function evaluateOwnerElectiveDeferrals(
       rothDeferralsCents > 0 && pretaxDeferralsCents > 0
         ? " This estimate allocates excess to pre-tax contributions first. Confirm the allocation with your plans before filing. Roth corrections already included in wages must be excluded from line 1h."
         : "";
-    if (rawPretaxExcessCents === 0 && rawRothExcessCents > 0) {
+    if (rawPretaxExcessCents === 0 && rawDesignatedRothExcessCents > 0 && rawSection501c18dExcessCents === 0) {
       warnings.push({
         code: "EXCESS_402G_ROTH_ONLY",
-        message: `${owner} designated Roth elective deferrals (${formatUsd(rothDeferralsCents)}) exceed the ${taxYear} IRC §402(g) limit (${formatUsd(effectiveLimitCents)}) by ${formatUsd(rawRothExcessCents)}. No amount is added to Form 1040 line 1h because Roth deferrals are already included in W-2 Box 1 wages. Request a corrective distribution by ${deadline} under IRC §402(g)(2).${note403b}${allocationNote}${planNote}`,
+        message: `${owner} designated Roth elective deferrals (${formatUsd(rothDeferralsCents)}) exceed the ${taxYear} IRC §402(g) limit (${formatUsd(effectiveLimitCents)}) by ${formatUsd(rawDesignatedRothExcessCents)}. No amount is added to Form 1040 line 1h because Roth deferrals are already included in W-2 Box 1 wages. Request a corrective distribution by ${deadline} under IRC §402(g)(2).${note403b}${allocationNote}${planNote}`,
+        target: firstTarget,
+      });
+    } else if (rawPretaxExcessCents === 0 && rawSection501c18dExcessCents > 0 && rawDesignatedRothExcessCents === 0) {
+      warnings.push({
+        code: "EXCESS_402G_SECTION501C18D_ONLY",
+        message: `${owner} section 501(c)(18)(D) elective deferrals (${formatUsd(section501c18dDeferralsCents)}) exceed the ${taxYear} IRC §402(g) limit (${formatUsd(effectiveLimitCents)}) by ${formatUsd(rawSection501c18dExcessCents)}. No amount is added to Form 1040 line 1h because section 501(c)(18)(D) deferrals are already included in W-2 Box 1 wages. Request a corrective distribution by ${deadline} under IRC §402(g)(2).${note403b}${allocationNote}${planNote}`,
+        target: firstTarget,
+      });
+    } else if (rawPretaxExcessCents === 0 && rawRothExcessCents > 0) {
+      warnings.push({
+        code: "EXCESS_402G_INCLUDED_IN_WAGES",
+        message: `${owner} designated Roth and section 501(c)(18)(D) elective deferrals (${formatUsd(totalDeferralsCents)}) exceed the ${taxYear} IRC §402(g) limit (${formatUsd(effectiveLimitCents)}) by ${formatUsd(rawRothExcessCents)}. No amount is added to Form 1040 line 1h because those deferrals are already included in W-2 Box 1 wages. Request a corrective distribution by ${deadline} under IRC §402(g)(2).${note403b}${allocationNote}${planNote}`,
         target: firstTarget,
       });
     } else if (isMultiEmployer) {
@@ -246,6 +270,7 @@ function evaluateOwnerElectiveDeferrals(
       owner,
       pretaxDeferralsCents,
       rothDeferralsCents,
+      section501c18dDeferralsCents,
       totalDeferralsCents,
       baseLimitCents: limits.baseLimitCents,
       catchUpLimitCents: limits.catchUpLimitCents,
@@ -255,6 +280,7 @@ function evaluateOwnerElectiveDeferrals(
       excessCents,
       pretaxExcessCents,
       rothExcessCents,
+      section501c18dExcessCents,
       taxableExcessAddBackCents,
       suppressedAddBackCents,
       ageUnconfirmedSuppressed,
@@ -295,6 +321,10 @@ export function evaluateElectiveDeferrals(
       ...(primaryEval.result && { primary: primaryEval.result }),
       ...(spouseEval.result && { spouse: spouseEval.result }),
       totalDeferralsCents: sumSafeCents([primaryEval.result?.totalDeferralsCents ?? 0, spouseEval.result?.totalDeferralsCents ?? 0]),
+      totalSection501c18dDeferralsCents: sumSafeCents([
+        primaryEval.result?.section501c18dDeferralsCents ?? 0,
+        spouseEval.result?.section501c18dDeferralsCents ?? 0,
+      ]),
       totalExcessCents: sumSafeCents([primaryEval.result?.excessCents ?? 0, spouseEval.result?.excessCents ?? 0]),
       totalTaxableExcessAddBackCents: sumSafeCents([
         primaryEval.result?.taxableExcessAddBackCents ?? 0,

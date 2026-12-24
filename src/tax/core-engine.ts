@@ -351,6 +351,8 @@ export function calculateReturnWithState(
       deductibleHalfSeTaxCents: sources.deductibleHalfSeTaxCents,
       earlyWithdrawalPenaltyCents: adj.earlyWithdrawalPenaltyCents,
       otherAdjustmentsCents: adj.otherAdjustmentsCents,
+      section501c18dCents: adj.section501c18dCents,
+      schedule1Line24fCents: adj.schedule1Line24fCents,
       totalIncomeCents,
       adjustmentsCents: adj.adjustmentsCents,
       agiCents,
