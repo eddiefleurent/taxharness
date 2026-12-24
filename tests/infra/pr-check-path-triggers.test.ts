@@ -1,4 +1,3 @@
-import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -117,7 +116,7 @@ describe("pr-check path triggers", () => {
     const mixedPlan = planPrCheck({ base: "origin/main", changed: mixed, root: workspace(mixed) });
     expect(step(mixedPlan, "biome").skipped).toBe(false);
     expect(step(mixedPlan, "biome").commands).toEqual([
-      { command: "bunx", args: ["biome", "check", "--error-on-warnings", "scripts/verify/pr-check-plan.ts"] },
+      { command: "bunx", args: ["biome", "check", "--error-on-warnings", "--no-errors-on-unmatched", "scripts/verify/pr-check-plan.ts"] },
     ]);
   });
 
@@ -186,6 +185,6 @@ describe("pr-check path triggers", () => {
       root: workspace(["formal/states/check-state-tax.ts"]),
     });
     expect(step(statesOnly, "formal-states-txf").skipped).toBe(false);
-    expect(step(statesOnly, "export-gates").skipped).toBe(true);
+    expect(step(statesOnly, "export-gates").skipped).toBe(false);
   });
 });

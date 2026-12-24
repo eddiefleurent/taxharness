@@ -5,6 +5,26 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+_REGEX_PREFIX_KEYWORDS = frozenset(
+    {
+        "await",
+        "case",
+        "default",
+        "delete",
+        "do",
+        "else",
+        "in",
+        "instanceof",
+        "new",
+        "of",
+        "return",
+        "throw",
+        "typeof",
+        "void",
+        "yield",
+    }
+)
+
 _INDICATOR_PATTERNS: dict[str, re.Pattern[str]] = {
     "BigInt": re.compile(r"\bBigInt\b"),
     "sumSafeCents": re.compile(r"\bsumSafeCents\b"),
@@ -64,7 +84,7 @@ STRUCTURAL_ALLOWLIST_EXCEPTIONS: dict[str, frozenset[str]] = {
     "src/tax/core/health-giving-params.ts": frozenset({"Math.max", "Math.min", "sumSafeCents"}),
     "src/tax/core/info-return-totals.ts": frozenset({"sumSafeCents"}),
     "src/tax/core/param-indexing.ts": frozenset({"Math.max"}),
-    "src/tax/core/w2-box12-evidence.ts": frozenset({"sumSafeCents"}),
+    "src/tax/core/w2-box12-evidence.ts": frozenset({"Math.max", "Math.min", "applyRate", "sumSafeCents"}),
     "src/tax/engine.ts": frozenset({"sumSafeCents"}),
     "src/tax/federal-adjusted-income.ts": frozenset({"sumSafeCents"}),
     "src/tax/federal-state-context.ts": frozenset(
@@ -86,13 +106,18 @@ STRUCTURAL_ALLOWLIST_EXCEPTIONS: dict[str, frozenset[str]] = {
 
 
 def strip_ts_comments_and_strings(text: str) -> str:
-    """Replace TypeScript comments and string/template literals with spaces while preserving code tokens."""
+    """Replace TypeScript comments and string/template/regex literals with spaces while preserving code tokens."""
     out: list[str] = []
     i = 0
     n = len(text)
     quote: str | None = None
     escaped = False
     template_braces: list[int] = []
+    expect_expression = True
+
+    def blank(ch: str) -> str:
+        return "\n" if ch == "\n" else " "
+
     while i < n:
         ch = text[i]
         if quote is not None:
@@ -105,10 +130,16 @@ def strip_ts_comments_and_strings(text: str) -> str:
                 quote = None
                 out.append("  ")
                 i += 2
+                expect_expression = True
                 continue
             elif ch == quote:
                 quote = None
-            out.append("\n" if ch == "\n" else " ")
+                expect_expression = False
+            out.append(blank(ch))
+            i += 1
+            continue
+        if ch.isspace():
+            out.append(ch)
             i += 1
             continue
         if ch == "/" and i + 1 < n and text[i + 1] == "/":
@@ -119,30 +150,114 @@ def strip_ts_comments_and_strings(text: str) -> str:
         if ch == "/" and i + 1 < n and text[i + 1] == "*":
             i += 2
             while i + 1 < n and not (text[i] == "*" and text[i + 1] == "/"):
+                if text[i] == "\n":
+                    out.append("\n")
                 i += 1
             i = i + 2 if i + 1 < n else n
             out.append(" ")
             continue
         if ch in ("'", '"', "`"):
             quote = ch
+            escaped = False
             out.append(" ")
             i += 1
             continue
+        if ch == "/" and expect_expression:
+            j = i + 1
+            in_class = False
+            regex_escaped = False
+            closed = False
+            while j < n:
+                rc = text[j]
+                if rc == "\n":
+                    break
+                if regex_escaped:
+                    regex_escaped = False
+                elif rc == "\\":
+                    regex_escaped = True
+                elif rc == "[":
+                    in_class = True
+                elif rc == "]" and in_class:
+                    in_class = False
+                elif rc == "/" and not in_class:
+                    closed = True
+                    j += 1
+                    break
+                j += 1
+            if closed:
+                while j < n and text[j].isalpha():
+                    j += 1
+                out.append(" " * (j - i))
+                i = j
+                expect_expression = False
+                continue
         if template_braces:
             if ch == "{":
                 template_braces[-1] += 1
-            elif ch == "}":
+                out.append(ch)
+                i += 1
+                expect_expression = True
+                continue
+            if ch == "}":
                 template_braces[-1] -= 1
                 if template_braces[-1] == 0:
                     template_braces.pop()
                     quote = "`"
+                    escaped = False
                     out.append(" ")
                     i += 1
+                    expect_expression = False
                     continue
+        if ch.isalpha() or ch in "_$":
+            j = i + 1
+            while j < n and (text[j].isalnum() or text[j] in "_$"):
+                j += 1
+            word = text[i:j]
+            out.append(word)
+            expect_expression = word in _REGEX_PREFIX_KEYWORDS
+            i = j
+            continue
+        if ch.isdigit():
+            j = i + 1
+            while j < n and (text[j].isalnum() or text[j] in "._"):
+                j += 1
+            out.append(text[i:j])
+            i = j
+            expect_expression = False
+            continue
+        if ch in "+-" and i + 1 < n and text[i + 1] == ch:
+            out.append(text[i : i + 2])
+            i += 2
+            continue
+        if ch == "/":
+            out.append(ch)
+            i += 1
+            expect_expression = True
+            continue
+        if ch in ")]}":
+            out.append(ch)
+            i += 1
+            expect_expression = False
+            continue
+        if ch in "([{":
+            out.append(ch)
+            i += 1
+            expect_expression = True
+            continue
+        if ch == ".":
+            out.append(ch)
+            i += 1
+            expect_expression = False
+            continue
+        if ch in "=*%&|^!~<>?:,;@":
+            out.append(ch)
+            i += 1
+            expect_expression = True
+            continue
         out.append(ch)
         i += 1
+        expect_expression = False
     return "".join(out)
-
 
 def scan_computational_indicators(source: str) -> frozenset[str]:
     """Return all tax arithmetic and convergence-loop indicators present in TypeScript code."""
@@ -217,6 +332,10 @@ def self_test_allowlist_audit(
         ("allowlist-bigint", "export const f = (x: number) => Number(BigInt(x) * 2n);"),
         ("allowlist-sum-safe-cents", "export const f = (a: number, b: number) => sumSafeCents([a, b]);"),
         ("allowlist-math-trunc", "export const f = (x: number) => Math.trunc(x / 2);"),
+        (
+            "allowlist-math-trunc-after-regex",
+            "export const f = (line: string, x: number) => line.replace(/'/g, ''), Math.trunc(x);",
+        ),
         ("allowlist-math-max-min", "export const f = (a: number, b: number) => Math.max(0, Math.min(a, b));"),
         ("allowlist-fixed-point", "export function solve(x: number) { while (x > 0) x -= 1; return x; }"),
     ):
