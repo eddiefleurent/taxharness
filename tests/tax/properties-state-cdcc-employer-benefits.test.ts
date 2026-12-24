@@ -331,4 +331,78 @@ describe("State child and dependent care provisions with employer benefits (W-2 
       },
     });
   });
+
+  it("SC SC1040 Line 11 reduces both federal dollar cap and expenses by excluded W-2 box 10 benefits (7% of Form 2441 expense)", () => {
+    const base = calculateReturn({
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "SC",
+      roundingMode: "wholeDollar",
+      w2s: [w2("SC", 80_000)],
+      federalDependentCredits: { primaryTin: "work_ssn", dependents: [child(5), child(8)] },
+    });
+    const expBound = calculateReturn({
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "SC",
+      roundingMode: "wholeDollar",
+      w2s: [w2("SC", 80_000, { box10DependentCareBenefitsCents: d(3_000) })],
+      dependentCareExpensesCents: d(4_000),
+      dependentCareQualifyingPersons: 2,
+      federalDependentCredits: { primaryTin: "work_ssn", dependents: [child(5), child(8)] },
+    });
+    expect(expBound.invariants).toEqual([]);
+    expect(base.state.totalTaxCents - expBound.state.totalTaxCents).toBe(d(70));
+
+    const capBound = calculateReturn({
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "SC",
+      roundingMode: "wholeDollar",
+      w2s: [w2("SC", 80_000, { box10DependentCareBenefitsCents: d(2_000) })],
+      dependentCareExpensesCents: d(8_000),
+      dependentCareQualifyingPersons: 2,
+      federalDependentCredits: { primaryTin: "work_ssn", dependents: [child(5), child(8)] },
+    });
+    expect(capBound.invariants).toEqual([]);
+    expect(base.state.totalTaxCents - capBound.state.totalTaxCents).toBe(d(280));
+
+    runProperty({
+      name: "SC SC1040 Line 11 with W-2 box 10 employer benefits",
+      runs: 30,
+      baseSeed: 0x5343_2441,
+      generate: (rng) => ({
+        taxYear: rng.pick([2024, 2025] as const satisfies readonly TaxYear[]),
+        persons: rng.pick([1, 2] as const),
+        expensesDollars: rng.int(1_000, 10_000),
+        box10Dollars: rng.int(0, 5_000),
+      }),
+      check: ({ taxYear, persons, expensesDollars, box10Dollars }) => {
+        const excluded = Math.min(box10Dollars, expensesDollars, 5_000);
+        const taxableAdd = Math.max(0, box10Dollars - excluded);
+        const noCareSameAgi = calculateReturn({
+          taxYear,
+          filingStatus: "single",
+          state: "SC",
+          roundingMode: "wholeDollar",
+          w2s: [w2("SC", 80_000 + taxableAdd)],
+          federalDependentCredits: { primaryTin: "work_ssn", dependents: Array.from({ length: persons }, () => child(5)) },
+        });
+        const withCare = calculateReturn({
+          taxYear,
+          filingStatus: "single",
+          state: "SC",
+          roundingMode: "wholeDollar",
+          w2s: [w2("SC", 80_000, { box10DependentCareBenefitsCents: d(box10Dollars) })],
+          dependentCareExpensesCents: d(expensesDollars),
+          dependentCareQualifyingPersons: persons,
+          federalDependentCredits: { primaryTin: "work_ssn", dependents: Array.from({ length: persons }, () => child(5)) },
+        });
+        const cap = persons >= 2 ? 6_000 : 3_000;
+        const form2441Eligible = Math.min(Math.max(0, expensesDollars - excluded), Math.max(0, cap - excluded));
+        const expectedCredit = Math.round(form2441Eligible * 0.07);
+        expect(noCareSameAgi.state.totalTaxCents - withCare.state.totalTaxCents).toBe(d(expectedCredit));
+      },
+    });
+  });
 });

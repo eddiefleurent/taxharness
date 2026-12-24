@@ -1,5 +1,6 @@
 import { isSubjectToEarlyDistributionPenalty, taxableAmountFor1099R } from "../../core/form-1099r-helpers.js";
 import { d, form1099MiscSeCents, isPrimaryAtLeastAge, isSpouseAtLeastAge, miscOwner, taxTableBandMidpointCents } from "../../core/index.js";
+import type { LineMath } from "../../core/line-math.js";
 import { mulRateHalfUp, roundToWholeDollarsCents, sumSafeCents } from "../../core/money.js";
 import type { FilingStatus, TaxReturnInput, TaxYear } from "../../core/schemas.js";
 import {
@@ -15,6 +16,7 @@ import {
   qualifyingChildUnder17Count,
   taxableAfter,
 } from "../brackets.js";
+import { excludedDependentCareBenefitsCents } from "../dependent-care-benefits.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { proratedDeductionApportionment } from "../part-year-methods.js";
 import { ptetExclusionForStateCents } from "../ptet-settlement.js";
@@ -112,14 +114,18 @@ function scSpouseEarnedCents(input: TaxReturnInput, owner: "primary" | "spouse",
   return Math.max(0, sumSafeCents([...w2, se, ...nec, ...misc]));
 }
 
-function scCdccExpensesCents(input: TaxReturnInput, federal?: StateFederalContext): number {
+function scCdccExpensesCents(input: TaxReturnInput, federal: StateFederalContext, math: LineMath): number {
   const persons = input.dependentCareQualifyingPersons ?? qualifyingChildUnder17Count(input);
   if (persons <= 0 || input.dependentCareExpensesCents <= 0) return 0;
   const rawCapCents = persons >= 2 ? d(6_000) : d(3_000);
-  const netCapCents = Math.max(0, sumSafeCents([rawCapCents, -input.employerDependentCareBenefitsCents]));
   const primaryEarned = scSpouseEarnedCents(input, "primary", federal);
-  const earnedCap = filerCount(input) === 2 ? Math.min(primaryEarned, scSpouseEarnedCents(input, "spouse", federal)) : primaryEarned;
-  return Math.min(input.dependentCareExpensesCents, netCapCents, earnedCap);
+  const earnedCap =
+    federal.form2441EarnedIncomeLimitCents ??
+    (filerCount(input) === 2 ? Math.min(primaryEarned, scSpouseEarnedCents(input, "spouse", federal)) : primaryEarned);
+  const excludedCents = excludedDependentCareBenefitsCents(input, federal, input.dependentCareExpensesCents, earnedCap, math);
+  const netCapCents = Math.max(0, sumSafeCents([rawCapCents, -excludedCents]));
+  const netExpensesCents = Math.max(0, sumSafeCents([input.dependentCareExpensesCents, -excludedCents]));
+  return Math.min(netExpensesCents, netCapCents, earnedCap);
 }
 
 function scIncomeTaxCents(taxableIncomeCents: number, year: TaxYear): number {
@@ -192,7 +198,7 @@ export const SC_STATE_MODULE: StateModule<"SC"> = {
     const twoWageCreditCents = lowerSpouseEarned > 0 ? math.applyRationalRate(Math.min(lowerSpouseEarned, twoWageCapCents), 7n, 1000n) : 0;
     const scCdccCents =
       filingStatus !== "mfs" && (federal.childAndDependentCareCreditCents ?? 0) > 0
-        ? math.applyRationalRate(scCdccExpensesCents(input, federal), 7n, 100n)
+        ? math.applyRationalRate(scCdccExpensesCents(input, federal, math), 7n, 100n)
         : 0;
     const eitcNum = taxYear === 2022 ? 10_417n : 12_500n;
     const eitcRawCents = math.applyRationalRate(federal.earnedIncomeCreditCents ?? 0, eitcNum, 10_000n);
