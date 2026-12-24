@@ -3,7 +3,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { getMcpPrompt } from "../../src/mcp/core/prompts.js";
-import { EXTRACTION_RECORDS_GUIDE_URI, LOCAL_MCP_RESOURCES, MCP_RESOURCES, readMcpResource } from "../../src/mcp/core/resources.js";
+import {
+  EXTRACTION_RECORDS_GUIDE_URI,
+  LOCAL_MCP_RESOURCES,
+  listMcpResources,
+  MCP_RESOURCES,
+  readMcpResource,
+  WORKSPACE_GUIDE_URI,
+} from "../../src/mcp/core/resources.js";
+import { handleMcpRequest } from "../../src/mcp/core/server.js";
 import { compactToolDefinitions } from "../../src/mcp/core/tool-list.js";
 import { dispatchLocalIngestFiles } from "../../src/mcp/ingest/tool.js";
 import { dispatchLocalReasoningTool } from "../../src/mcp/reasoning/reasoning.js";
@@ -301,5 +309,56 @@ describe("MCP ergonomics round 2 polish", () => {
     expect(await warningCount()).toBe(onNewBranch);
     await run("taxharness_workspace_redo");
     expect(await warningCount()).toBeGreaterThan(onNewBranch);
+  });
+
+  it("selects headless resource metadata in resources/list across all localStdio and headless combinations", () => {
+    const baseUris = MCP_RESOURCES.map((resource) => resource.uri);
+    const localUris = LOCAL_MCP_RESOURCES.map((resource) => resource.uri);
+    const combinations: ReadonlyArray<{ localStdio: boolean; headless: boolean }> = [
+      { localStdio: false, headless: false },
+      { localStdio: false, headless: true },
+      { localStdio: true, headless: false },
+      { localStdio: true, headless: true },
+    ];
+
+    for (const { localStdio, headless } of combinations) {
+      const expectedUris = localStdio ? localUris : baseUris;
+      const direct = listMcpResources(localStdio, headless);
+      expect(direct.map((resource) => resource.uri)).toEqual(expectedUris);
+
+      const standard = handleMcpRequest({ jsonrpc: "2.0", id: 1, method: "resources/list" }, { localStdio, headless });
+      expect(standard && "result" in standard).toBe(true);
+      if (!standard || !("result" in standard)) continue;
+      const standardResult = asRecord(standard.result);
+      expect(standardResult.ttlMs).toBeUndefined();
+      expect(standardResult.resources).toEqual(direct);
+
+      const cached = handleMcpRequest(
+        { jsonrpc: "2.0", id: 2, method: "resources/list" },
+        { localStdio, headless, protocolVersion: "2026-07-28" },
+      );
+      expect(cached && "result" in cached).toBe(true);
+      if (!cached || !("result" in cached)) continue;
+      const cachedResult = asRecord(cached.result);
+      expect(cachedResult.ttlMs).toBe(3600000);
+      expect(cachedResult.resources).toEqual(direct);
+
+      const catalog = direct.find((resource) => resource.uri === "taxharness://catalog");
+      expect(catalog).toBeDefined();
+      const workspace = direct.find((resource) => resource.uri === WORKSPACE_GUIDE_URI);
+      expect(Boolean(workspace)).toBe(localStdio);
+
+      if (headless) {
+        const serialized = JSON.stringify(direct);
+        expect(serialized).not.toMatch(/ui bridge|taxharness_ui_bridge_|browser review/i);
+      } else {
+        expect(catalog?.description).toMatch(/UI bridge/i);
+        if (localStdio) expect(workspace?.description).toMatch(/local browser review/i);
+        expect(direct).toEqual(localStdio ? LOCAL_MCP_RESOURCES : MCP_RESOURCES);
+      }
+    }
+
+    expect(MCP_RESOURCES.find((resource) => resource.uri === "taxharness://catalog")?.description).toMatch(/UI bridge/i);
+    expect(LOCAL_MCP_RESOURCES.find((resource) => resource.uri === WORKSPACE_GUIDE_URI)?.description).toMatch(/local browser review/i);
   });
 });
