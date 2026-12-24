@@ -17,6 +17,8 @@ import {
 import { createWorkbookBudget, MAX_CELL_CHARS, WorkbookError } from "../../src/parsers/workbook-core.js";
 import { readXlsx } from "../../src/parsers/xlsx.js";
 import { importStructuredDocument, type StructuredImportSink } from "../../src/pipeline/structured-import.js";
+import { MAX_TAX_FORM_RECORDS } from "../../src/tax/core/schemas.js";
+import { MAX_TEXT_FIELD_LENGTH } from "../../src/tax/core/schemas-primitives.js";
 import { makeZip, txfFile, txfRecord } from "../helpers/import-fixtures.js";
 
 function makeAliasedXlsx(sheetsXml: string, relsXml: string, sheetParts: Array<{ name: string; xml: string }>): Uint8Array {
@@ -229,6 +231,83 @@ describe("structured parser bounds, XLSX deduplication, and IBKR linear indexing
     const parsed = parseTxf(twoRecords, { bounds: { maxTxfRecords: 2 }, rowBudget: okBudget });
     expect(parsed.capitalLots).toHaveLength(2);
     expect(okBudget.used).toBe(2);
+  });
+
+  it("rejects oversized TXF exporter, broker, payer, and copy/line fields before buffering records", () => {
+    const rec = txfRecord(287, ["$10.00"]);
+    const atLimit = "B".repeat(MAX_TEXT_FIELD_LENGTH);
+    const overLimit = "B".repeat(MAX_TEXT_FIELD_LENGTH + 1);
+    const hugeExporter = "E".repeat(60_000);
+
+    const okTxf = `V042\nA${atLimit}\nD01/15/2026\n^\n${rec}\n`;
+    expect(parseTxf(okTxf).form1099Ints[0]?.payer).toBe(atLimit);
+
+    expect(() => parseTxf(`V042\nA${overLimit}\nD01/15/2026\n^\n${rec}\n`)).toThrow(ParserLimitError);
+    expect(() => parseTxf(`V042\nA${hugeExporter}\nD01/15/2026\n^\n${rec}\n`)).toThrow(ParserLimitError);
+    expect(() => parseTxf(txfFile([rec]), { broker: overLimit })).toThrow(ParserLimitError);
+    expect(() => parseTxf(txfFile([txfRecord(287, [`P${overLimit}`, "$10.00"])]))).toThrow(ParserLimitError);
+    expect(() => parseTxf(txfFile([`TD\nN287\nC${overLimit}\nL1\n$10.00\n^`]))).toThrow(ParserLimitError);
+    expect(() => parseTxf(txfFile([`TD\nN287\nC1\nL${overLimit}\n$10.00\n^`]))).toThrow(ParserLimitError);
+  });
+
+  it("caps TXF totals map size inside the loop while allowing valid forms and repeated payers", () => {
+    const maxTotals = 2 * MAX_TAX_FORM_RECORDS;
+    const validRecords = [
+      ...Array.from({ length: MAX_TAX_FORM_RECORDS }, (_, i) => txfRecord(287, [`PIntPayer${i}`, "$1.00"])),
+      ...Array.from({ length: MAX_TAX_FORM_RECORDS }, (_, i) => txfRecord(286, [`PDivPayer${i}`, "$2.00"])),
+    ];
+    const valid = parseTxf(txfFile(validRecords));
+    expect(valid.form1099Ints).toHaveLength(MAX_TAX_FORM_RECORDS);
+    expect(valid.form1099Divs).toHaveLength(MAX_TAX_FORM_RECORDS);
+
+    const repeatedSamePayer = Array.from({ length: maxTotals + 200 }, () => txfRecord(287, ["PSame Bank", "$1.00"]));
+    const aggregated = parseTxf(txfFile(repeatedSamePayer));
+    expect(aggregated.form1099Ints).toHaveLength(1);
+    expect(aggregated.form1099Ints[0]?.box1InterestCents).toBe((maxTotals + 200) * 100);
+
+    const tooManyPayers = Array.from({ length: maxTotals + 1 }, (_, i) => txfRecord(287, [`PPayer${i}`, "$1.00"]));
+    expect(() => parseTxf(txfFile(tooManyPayers))).toThrow(ParserLimitError);
+
+    const thousandsOfPayers = Array.from({ length: 2_000 }, (_, i) => txfRecord(287, [`PManyPayer${i}`, "$1.00"]));
+    expect(() => parseTxf(txfFile(thousandsOfPayers))).toThrow(ParserLimitError);
+  });
+
+  it("caps TXF warnings for thousands of unsupported reference codes and preserves accountKeys", () => {
+    const unsupportedCount = MAX_TAX_FORM_RECORDS + 300;
+    const unsupported = Array.from({ length: unsupportedCount }, () => txfRecord(999, ["$1.00"]));
+    const parsed = parseTxf(txfFile(unsupported));
+    expect(parsed.warnings).toHaveLength(MAX_TAX_FORM_RECORDS + 1);
+    expect(parsed.warnings[0]).toBe("TXF record 1 (N999): unsupported reference code");
+    expect(parsed.warnings.at(-1)).toContain("300 additional warnings omitted");
+
+    const accountKeys = new Map<string, string>();
+    const mixed = parseTxf(
+      txfFile([
+        txfRecord(321, ["PAAPL", "D01/05/2025", "D06/10/2025", "$100.00", "$150.00"]),
+        txfRecord(287, ["PBank A", "$10.00"]),
+        txfRecord(286, ["PFund B", "$20.00"]),
+      ]),
+      { broker: "Apex", accountKeys },
+    );
+    expect(accountKeys.get(mixed.capitalLots[0]?.id ?? "")).toBe(JSON.stringify(["Apex", "1", "1"]));
+    expect(accountKeys.get(mixed.form1099Ints[0]?.id ?? "")).toBe(JSON.stringify(["Apex", "1", "1"]));
+    expect(accountKeys.get(mixed.form1099Divs[0]?.id ?? "")).toBe(JSON.stringify(["Apex", "1", "1"]));
+  });
+
+  it("fuzzes parseTxf exporter length bounds with fast-check", () => {
+    const rec = txfRecord(287, ["$5.00"]);
+    fc.assert(
+      fc.property(fc.integer({ min: MAX_TEXT_FIELD_LENGTH - 5, max: MAX_TEXT_FIELD_LENGTH + 5 }), (len) => {
+        const name = "X".repeat(len);
+        const txf = `V042\nA${name}\nD01/15/2026\n^\n${rec}\n`;
+        if (len > MAX_TEXT_FIELD_LENGTH) {
+          expect(() => parseTxf(txf)).toThrow(ParserLimitError);
+        } else {
+          expect(parseTxf(txf).form1099Ints[0]?.payer).toBe(name);
+        }
+      }),
+      { numRuns: 30 },
+    );
   });
 
   it("fuzzes parseTxf record and rowBudget caps with fast-check", () => {

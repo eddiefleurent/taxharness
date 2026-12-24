@@ -22,7 +22,24 @@ export function centsToDollarText(cents: number): string {
   return `${sign}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, "0")}`;
 }
 
-export function cellText(cell: Cell | undefined, date1904: boolean): string {
+function formatExactFloat(value: number): string {
+  if (!Number.isFinite(value)) return String(value);
+  if (value === 0) return "0";
+  const text = String(value);
+  const sci = /^(-?)(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/.exec(text);
+  if (!sci) return text;
+  const sign = sci[1] ?? "";
+  const intPart = sci[2] ?? "";
+  const fracPart = sci[3] ?? "";
+  const exp = Number(sci[4]);
+  const digits = intPart + fracPart;
+  const decimalPos = intPart.length + exp;
+  if (decimalPos <= 0) return `${sign}0.${"0".repeat(-decimalPos)}${digits}`;
+  if (decimalPos >= digits.length) return `${sign}${digits}${"0".repeat(decimalPos - digits.length)}`;
+  return `${sign}${digits.slice(0, decimalPos)}.${digits.slice(decimalPos)}`;
+}
+
+export function cellText(cell: Cell | undefined, date1904: boolean, preserveTinyRaw = true): string {
   if (!cell) return "";
   switch (cell.kind) {
     case "string":
@@ -41,12 +58,26 @@ export function cellText(cell: Cell | undefined, date1904: boolean): string {
       if (cell.raw !== undefined && /^-?\d+(?:\.\d{1,2})?$/.test(cell.raw)) {
         return cell.raw;
       }
-      if (Number.isInteger(cell.value) && Math.abs(cell.value) < MAX_SAFE_DOLLARS) return String(cell.value);
-      try {
-        return centsToDollarText(floatDollarsToCents(cell.value));
-      } catch {
-        return Math.abs(cell.value) < MAX_SAFE_DOLLARS ? cell.value.toFixed(6) : String(cell.value);
+      if (Number.isInteger(cell.value) && Math.abs(cell.value) < MAX_SAFE_DOLLARS) {
+        return String(cell.value === 0 ? 0 : cell.value);
       }
+      if (Number.isFinite(cell.value) && Math.abs(cell.value) < MAX_SAFE_DOLLARS) {
+        const scaled = cell.value * 100;
+        const cents = Math.round(scaled);
+        const nearZero = cents === 0 && Math.abs(cell.value) < 1e-9;
+        if (Number.isSafeInteger(cents)) {
+          if (cents !== 0 && Math.abs(scaled - cents) <= Math.abs(scaled) * 1e-12) {
+            return centsToDollarText(cents);
+          }
+          if (nearZero && (!preserveTinyRaw || !(cell.raw !== undefined && /^-?\d+(?:\.\d+)?$/.test(cell.raw)))) {
+            return centsToDollarText(cents);
+          }
+        }
+      }
+      if (cell.raw !== undefined && /^-?\d+(?:\.\d+)?$/.test(cell.raw)) {
+        return cell.raw;
+      }
+      return formatExactFloat(cell.value);
     }
     default: {
       const exhaustive: never = cell;

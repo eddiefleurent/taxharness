@@ -450,7 +450,7 @@ describe("Excel 1099 workbooks (.xls BIFF8 / .xlsx)", () => {
           ["1a", "Total ordinary dividends", 1500.25],
           ["1b", "Qualified dividends", 1200],
           ["2a", "Total capital gain distr.", 30],
-          ["2b", "Unrecap. Sec. 1250 gain", 5],
+          ["2c", "Section 1202 gain", 7],
           ["4", "Federal income tax withheld", 0],
           ["5", "Section 199A dividends", 12.5],
           ["7", "Foreign tax paid", "($3.21)"],

@@ -95,7 +95,7 @@ def installment(xs, mode, broken, table):
 
 def exchange(xs, mode, broken, table):
     basis, fmv, cash, paid, relieved, assumed, costs, requested = (line(x, mode) for x in xs)
-    boot = cash + pos(relieved - assumed - paid)
+    boot = pos(cash + pos(relieved - assumed - paid) - costs)
     realized = fmv + cash + relieved - basis - paid - assumed - costs
     recognized = pos(realized) if broken else low(pos(realized), boot)
     gain, loss = pos(realized) - recognized, pos(-realized)

@@ -113,14 +113,19 @@ export function registerNativeBatchMeta(
   const nextLifecycle = attachRecordLifecycles(batch.records, meta.lifecycles, statementMeta, prevPageLifecycle, item);
   const occurrences = options.occurrences ?? new Map<string, number>();
   const keyedRecords = isCrypto && !isPdf ? [] : pageRecordKeys(batch, scheduleCOwner);
-  for (const { record, key: valueKey } of keyedRecords) {
+  const twinKeyedRecords = isNative && !isLot ? pageRecordKeys(batch, scheduleCOwner, true) : [];
+  for (let index = 0; index < keyedRecords.length; index++) {
+    const entry = keyedRecords[index];
+    if (!entry) continue;
+    const { record, key: valueKey } = entry;
     const key = nativeIdentityKey(record, valueKey, pageIdentity, meta.accountIds, meta.lifecycles, item, batch.kind);
     const occurrence = isNative && !isLot ? 0 : (occurrences.get(key) ?? 0);
     occurrences.set(key, occurrence + 1);
     meta.identities.set(record, JSON.stringify([key, occurrence]));
     const native = nativeRecordIdentity(record);
     if (native && isNative && !isLot) {
-      const twinKey = JSON.stringify([batch.kind, pageIdentity, native.accountLast4 ?? null, Boolean(native.corrected), valueKey]);
+      const twinValueKey = twinKeyedRecords[index]?.key ?? valueKey;
+      const twinKey = JSON.stringify([batch.kind, pageIdentity, native.accountLast4 ?? null, Boolean(native.corrected), twinValueKey]);
       const twins = meta.twinGroups.get(twinKey);
       if (twins) twins.push(record);
       else meta.twinGroups.set(twinKey, [record]);
@@ -196,7 +201,7 @@ export function assemblePostExtractionRecords(input: {
   meta: NativeAssemblyMeta;
 }): PostExtractionAssemblyResult {
   const { sinks, capitalLots, educationHealth = [], specialForms = [], scheduleCOwner = "primary", meta } = input;
-  adoptNativeAttribution(meta.twinGroups, meta.identities, meta.lifecycles, sinks);
+  adoptNativeAttribution(meta.twinGroups, meta.identities, meta.lifecycles, sinks, meta.recordOwners);
   const deduped = dedupeExtractedRecords(
     { ...sinks, scheduleCOwner },
     meta.identities,

@@ -1,9 +1,9 @@
 import type { Form1098Record, Form3921Record, Form3922Record } from "../ai/index.js";
 import type { Form1099Div, Form1099Int, Form1099Misc, Form1099Nec, Form1099R, W2 } from "../tax/core/schemas.js";
 import { normState, reconcileSameDocCopies, sortedAdditionalStates } from "./copy-supersession.js";
-import { dedupeW2Records, w2DedupKey } from "./dedupe-w2.js";
+import { dedupeW2Records, w2DedupKey, w2TwinKey } from "./dedupe-w2.js";
 
-export { w2DedupKey };
+export { w2DedupKey, w2TwinKey };
 
 import { dedupeBy, dedupeInfoReturnRecords } from "./dedupe-info-returns.js";
 import {
@@ -20,12 +20,19 @@ import type { ExtractedInfoRecordLists, ReadonlyExtractedInfoRecordLists } from 
 
 export {
   form1098EDedupKey,
+  form1098ETwinKey,
   form1099GDedupKey,
+  form1099GTwinKey,
   form1099KDedupKey,
+  form1099KTwinKey,
   form1099QDedupKey,
+  form1099QTwinKey,
   form1099SaDedupKey,
+  form1099SaTwinKey,
   formSsa1099DedupKey,
+  formSsa1099TwinKey,
   formW2GDedupKey,
+  formW2GTwinKey,
 } from "./dedupe-info-returns.js";
 export {
   canonicalAdjustmentKey,
@@ -169,6 +176,12 @@ export const form1099MiscDedupKey = (f: Form1099Misc, scheduleCOwner: "primary" 
     f.stateWithheldCents ?? 0,
     sortedAdditionalStates(f.additionalStates),
   ]);
+
+export const form1099IntTwinKey = (f: Form1099Int): string => form1099IntDedupKey({ ...f, owner: "primary" });
+export const form1099DivTwinKey = (f: Form1099Div): string => form1099DivDedupKey({ ...f, owner: "primary" });
+export const form1099RTwinKey = (f: Form1099R): string => form1099RDedupKey({ ...f, owner: "primary" });
+export const form1099NecTwinKey = (f: Form1099Nec): string => form1099NecDedupKey({ ...f, owner: "primary" });
+export const form1099MiscTwinKey = (f: Form1099Misc): string => form1099MiscDedupKey({ ...f, owner: "primary" }, "primary");
 
 export const form3921DedupKey = (f: Form3921Record): string =>
   JSON.stringify([

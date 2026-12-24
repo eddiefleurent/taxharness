@@ -213,7 +213,11 @@ export async function dispatchLocalSubmitExtraction(
       form8962Populated,
       skippedForm1095As,
     );
-    eduContrib[docIndex] = { form1098T: Boolean(eduPage?.form1098Ts.length), form1095A: Boolean(eduPage?.form1095As.length) };
+    eduContrib[docIndex] = {
+      form1098T: Boolean(eduPage?.form1098Ts.length),
+      form1095A: Boolean(eduPage?.form1095As.length),
+      documentNumber,
+    };
     specialContrib[docIndex] = {
       form1099Ltc: (state.counts.form1099Ltcs ?? 0) > 0,
       form1099C: (state.counts.form1099Cs ?? 0) > 0,
@@ -360,9 +364,8 @@ export async function dispatchLocalSubmitExtraction(
       : undefined;
   const includeDraft = !(args.includeInput === false && ws.loaded !== null);
   const maskedDraft = includeDraft ? maskAccountIds(commitInput) : undefined;
-  const preview = {
+  const baseResult = {
     ...(maskedDraft !== undefined ? { draft: maskedDraft } : {}),
-    ...(ws.loaded ? { workspace: ws.loaded.ref.id, revision: Number.MAX_SAFE_INTEGER } : {}),
     ...(priorApplied.priorReturnSummary ? { priorReturnSummary: priorApplied.priorReturnSummary } : {}),
     appliedCount,
     deduplicatedCount,
@@ -370,6 +373,7 @@ export async function dispatchLocalSubmitExtraction(
     warnings,
     documents: documentsOut,
   };
+  const preview = { ...baseResult, ...(ws.loaded ? { workspace: ws.loaded.ref.id, revision: Number.MAX_SAFE_INTEGER } : {}) };
   if (options.maxResultBytes !== undefined && Buffer.byteLength(JSON.stringify(preview)) > options.maxResultBytes) {
     return localResult({ error: "Final result exceeds the bounded batch budget." }, true);
   }
@@ -384,14 +388,5 @@ export async function dispatchLocalSubmitExtraction(
       )
     : null;
   if (commit && !commit.ok) return localResult({ error: commit.error, ...(commit.extra ?? {}), needs_review: needsReview, warnings }, true);
-  return localResult({
-    ...(maskedDraft !== undefined ? { draft: maskedDraft } : {}),
-    ...(commit ? { workspace: commit.workspace, revision: commit.revision } : {}),
-    ...(priorApplied.priorReturnSummary ? { priorReturnSummary: priorApplied.priorReturnSummary } : {}),
-    appliedCount,
-    deduplicatedCount,
-    needs_review: needsReview,
-    warnings,
-    documents: documentsOut,
-  });
+  return localResult({ ...baseResult, ...(commit ? { workspace: commit.workspace, revision: commit.revision } : {}) });
 }

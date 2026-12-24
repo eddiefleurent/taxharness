@@ -1,6 +1,6 @@
 import { evaluateForm461ForAdjustedIncome, evaluateForm982ForAdjustedIncome } from "./business-investor-breaks.js";
 import { calculateHsaDeduction, form1099SaWarnings } from "./core/form-8889.js";
-import { calculateSocialSecurityBenefits, type EngineWarningCode } from "./core/index.js";
+import { calculateSocialSecurityBenefits, type EngineWarningCode, studentLoanExclusionAddBackCents } from "./core/index.js";
 import { calculateEducatorExpenses, calculateStudentLoanInterest } from "./core/individual-adjustments.js";
 import type { LineMath } from "./core/line-math.js";
 import { formatUsd, sumSafeCents } from "./core/money.js";
@@ -261,6 +261,7 @@ export function calculateFederalAdjustedIncome(
       -iraDeductionCents,
       -specialAboveLineCents,
       form2555.totalSection911AddBackCents,
+      studentLoanExclusionAddBackCents(input, f8815.form8815?.appliedExclusionCents ?? 0, math),
     ]);
     const studentLoanInterest = calculateStudentLoanInterest(studentLoanInput, params, magiForStudentLoanCents, math);
     const studentLoanDeductionCents = studentLoanInterest?.deductionCents ?? 0;
@@ -316,7 +317,6 @@ export function calculateFederalAdjustedIncome(
     ...cycleFields
   } = cycle;
   const { scheduleEOrdinaryIncomeCents, passiveLossAllowedCents, passiveLossDisallowedCents, form8582 } = passiveOutcome;
-  const { socialSecurity } = cycleFields;
   const iraDeduction = iraEval?.result;
   const f5329Excess = applyForm5329IraExcessParts(cycleFields.form5329, {
     iraDeduction,
@@ -327,13 +327,13 @@ export function calculateFederalAdjustedIncome(
   });
   warnings.push(
     ...form1099SaWarnings(input, params),
-    ...socialSecurity.warnings,
+    ...cycleFields.socialSecurity.warnings,
     ...(qcdEval?.warnings ?? []),
     ...f5329Excess.warnings,
     ...form8606SameYearBasisWarnings(input, params, iraDeduction),
   );
   const warn = (code: EngineWarningCode, message: string) => warnings.push({ code, message });
-  const { grossCents: socialSecurityGrossCents, taxableCents: socialSecurityTaxableCents } = socialSecurity;
+  const { grossCents: socialSecurityGrossCents, taxableCents: socialSecurityTaxableCents } = cycleFields.socialSecurity;
   if (manualSliCents > 0 && form1098EInterestCents > 0)
     warn(
       "STUDENT_LOAN_INTEREST_OVERLAP_REVIEW",

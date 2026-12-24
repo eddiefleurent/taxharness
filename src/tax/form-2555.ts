@@ -200,6 +200,11 @@ export function form2555AgiItems(input: TaxReturnInput, params: ReturnTaxParams,
   };
 }
 
+export function form2555ExcludedEarnedIncome(input: TaxReturnInput, params: ReturnTaxParams, math: LineMath) {
+  const { primaryExcludedForeignEarnedIncomeCents, spouseExcludedForeignEarnedIncomeCents } = form2555AgiItems(input, params, math);
+  return { primaryExcludedForeignEarnedIncomeCents, spouseExcludedForeignEarnedIncomeCents };
+}
+
 export function expandForm2555(input: TaxReturnInput, params: ReturnTaxParams, math: LineMath): TaxReturnInput {
   const f = calculateForm2555(input, params, math);
   if (!f) return input;

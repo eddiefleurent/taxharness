@@ -4,6 +4,19 @@ import type { FilingStatus, TaxReturnInputDraft } from "../tax/core/schemas.js";
 import { type ScheduleAStateWithholdingSources, stateWithholdingCentsForScheduleA } from "../tax/index.js";
 import { hasNonSaltScheduleA, mergeScheduleA } from "./return-merge-schedule-a.js";
 
+export const SCHEDULE_A_RECORD_KINDS: ReadonlySet<string> = new Set([
+  "w2s",
+  "form1099Ints",
+  "form1099Divs",
+  "form1099Rs",
+  "form1099Necs",
+  "form1099Miscs",
+  "form1099Gs",
+  "form1099Ks",
+  "formW2Gs",
+  "form1098s",
+]);
+
 function sumForm1098Amounts(records: readonly Form1098Record[]): {
   mortgageInterestCents: number;
   mortgageAverageBalanceCents: number;

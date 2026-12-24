@@ -1,26 +1,8 @@
 import { type EngineRecords, type Form1098Record, type Form3922Record, sumForm1098Totals } from "../ai/index.js";
 import type { FilingStatus } from "../tax/core/schemas.js";
 import { mergeLineageAncestors } from "./copy-supersession.js";
-import {
-  capitalLotValueKey,
-  form1098DedupKey,
-  form1098EDedupKey,
-  form1099DivDedupKey,
-  form1099GDedupKey,
-  form1099IntDedupKey,
-  form1099KDedupKey,
-  form1099MiscDedupKey,
-  form1099NecDedupKey,
-  form1099QDedupKey,
-  form1099RDedupKey,
-  form1099SaDedupKey,
-  form3921DedupKey,
-  form3922DedupKey,
-  formSsa1099DedupKey,
-  formW2GDedupKey,
-  type RecordAccountIds,
-  w2DedupKey,
-} from "./dedupe.js";
+import type { RecordAccountIds } from "./dedupe.js";
+import * as dedupe from "./dedupe.js";
 import { nativeRecordIdentity } from "./native-pdf/native-pdf-records.js";
 import { attachRecordLifecycles, type RecordLifecycles } from "./statement-lifecycle.js";
 import type { ExtractedInfoRecordLists, PdfSource, RecordMergeLineage, RecordSources } from "./types.js";
@@ -28,43 +10,49 @@ import type { ExtractedInfoRecordLists, PdfSource, RecordMergeLineage, RecordSou
 export function pageRecordKeys(
   payload: EngineRecords,
   scheduleCOwner: "primary" | "spouse" = "primary",
+  ownerAgnostic = false,
 ): Array<{ record: object; key: string }> {
+  const map = <T extends object>(records: readonly T[], keyOf: (record: T) => string) =>
+    records.map((record) => ({ record, key: keyOf(record) }));
   switch (payload.kind) {
     case "w2":
-      return payload.records.map((record) => ({ record, key: w2DedupKey(record) }));
+      return map(payload.records, ownerAgnostic ? dedupe.w2TwinKey : dedupe.w2DedupKey);
     case "1099_int":
-      return payload.records.map((record) => ({ record, key: form1099IntDedupKey(record) }));
+      return map(payload.records, ownerAgnostic ? dedupe.form1099IntTwinKey : dedupe.form1099IntDedupKey);
     case "1099_div":
-      return payload.records.map((record) => ({ record, key: form1099DivDedupKey(record) }));
+      return map(payload.records, ownerAgnostic ? dedupe.form1099DivTwinKey : dedupe.form1099DivDedupKey);
     case "1099_b":
     case "crypto":
-      return payload.records.map((record) => ({ record, key: capitalLotValueKey(record) }));
+      return map(payload.records, dedupe.capitalLotValueKey);
     case "1099_r":
-      return payload.records.map((record) => ({ record, key: form1099RDedupKey(record) }));
+      return map(payload.records, ownerAgnostic ? dedupe.form1099RTwinKey : dedupe.form1099RDedupKey);
     case "1099_nec":
-      return payload.records.map((record) => ({ record, key: form1099NecDedupKey(record) }));
+      return map(payload.records, ownerAgnostic ? dedupe.form1099NecTwinKey : dedupe.form1099NecDedupKey);
     case "1099_misc":
-      return payload.records.map((record) => ({ record, key: form1099MiscDedupKey(record, scheduleCOwner) }));
+      return map(
+        payload.records,
+        ownerAgnostic ? dedupe.form1099MiscTwinKey : (record) => dedupe.form1099MiscDedupKey(record, scheduleCOwner),
+      );
     case "form_3921":
-      return payload.records.map((record) => ({ record, key: form3921DedupKey(record) }));
+      return map(payload.records, dedupe.form3921DedupKey);
     case "form_3922":
-      return payload.records.map((record) => ({ record, key: form3922DedupKey(record) }));
+      return map(payload.records, dedupe.form3922DedupKey);
     case "form_1098":
-      return payload.records.map((record) => ({ record, key: form1098DedupKey(record) }));
+      return map(payload.records, dedupe.form1098DedupKey);
     case "1099_g":
-      return payload.records.map((record) => ({ record, key: form1099GDedupKey(record) }));
+      return map(payload.records, ownerAgnostic ? dedupe.form1099GTwinKey : dedupe.form1099GDedupKey);
     case "1099_k":
-      return payload.records.map((record) => ({ record, key: form1099KDedupKey(record) }));
+      return map(payload.records, ownerAgnostic ? dedupe.form1099KTwinKey : dedupe.form1099KDedupKey);
     case "w2_g":
-      return payload.records.map((record) => ({ record, key: formW2GDedupKey(record) }));
+      return map(payload.records, ownerAgnostic ? dedupe.formW2GTwinKey : dedupe.formW2GDedupKey);
     case "form_1098e":
-      return payload.records.map((record) => ({ record, key: form1098EDedupKey(record) }));
+      return map(payload.records, ownerAgnostic ? dedupe.form1098ETwinKey : dedupe.form1098EDedupKey);
     case "1099_q":
-      return payload.records.map((record) => ({ record, key: form1099QDedupKey(record) }));
+      return map(payload.records, ownerAgnostic ? dedupe.form1099QTwinKey : dedupe.form1099QDedupKey);
     case "1099_sa":
-      return payload.records.map((record) => ({ record, key: form1099SaDedupKey(record) }));
+      return map(payload.records, ownerAgnostic ? dedupe.form1099SaTwinKey : dedupe.form1099SaDedupKey);
     case "ssa_1099":
-      return payload.records.map((record) => ({ record, key: formSsa1099DedupKey(record) }));
+      return map(payload.records, ownerAgnostic ? dedupe.formSsa1099TwinKey : dedupe.formSsa1099DedupKey);
     default: {
       const _exhaustive: never = payload;
       return _exhaustive;
