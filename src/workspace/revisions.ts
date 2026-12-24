@@ -7,6 +7,7 @@ import {
   appendRevision as appendRevisionCore,
   appendRevisionUnlocked as appendRevisionUnlockedCore,
   initWorkspaceEntry,
+  listRevisionNumbers,
   type RevisionEntryOf,
   type RevisionRecordOf,
   readRevisionWith,
@@ -113,7 +114,8 @@ export function appendWorkspaceEditUnlocked(
     ...(provenance ? { submittedProvenance: provenance } : {}),
   };
   const append = () => appendRevisionUnlocked(ref, persisted);
-  return cleaned.changed ? withSidecarRollback(ref, cleaned.sidecar, append) : append();
+  const nextRevision = (listRevisionNumbers(ref).at(-1) ?? 0) + 1;
+  return cleaned.changed ? withSidecarRollback(ref, cleaned.sidecar, append, nextRevision) : append();
 }
 
 export function appendWorkspaceEdit(

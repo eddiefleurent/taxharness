@@ -96,6 +96,11 @@ function hubIndexProblems(index: HubIndex): string[] {
   return problems;
 }
 
+export function parseHubReturn(raw: unknown): HubReturn | null {
+  const parsed = ReturnSchema.safeParse(raw);
+  return parsed.success ? parsed.data : null;
+}
+
 export function validHubIndex(index: HubIndex): StoreResult<HubIndex> {
   const parsed = IndexSchema.safeParse(index);
   if (!parsed.success) return { ok: false, error: "Hub change rejected: invalid id, label, tax year or timestamp." };

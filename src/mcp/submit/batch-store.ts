@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { parseReturnJson } from "../../security/json-guard.js";
-import { errorCode, isRecord, readFileRegularNoFollow } from "../../workspace/fs-safe.js";
+import { errorCode, isRecord, readFileRegularNoFollow, syncDir } from "../../workspace/fs-safe.js";
 import { WorkspaceBusyError, withFileLock, withFileLockAsync } from "../../workspace/lock.js";
 import { realRoot } from "../../workspace/store.js";
 import { ID, TOKEN_UUID } from "./batch-schema.js";
@@ -135,19 +135,6 @@ export function writeBatchAtomic(dir: string, batch: PersistedBatch): void {
     throw err;
   }
   syncDir(dir);
-}
-
-function syncDir(dir: string): void {
-  try {
-    const fd = openSync(dir, constants.O_RDONLY | (constants.O_DIRECTORY ?? 0));
-    try {
-      fsyncSync(fd);
-    } finally {
-      closeSync(fd);
-    }
-  } catch {
-    return;
-  }
 }
 
 function parsePersistedPages(raw: unknown): Record<string, PersistedPage> | null {
