@@ -47,7 +47,6 @@ export const UNCOVERED_ANCHORED_ALLOWLIST: readonly AllowlistEntry[] = [
   { rel: "src/tax/form-4137-8919.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.form4137_8919" },
   { rel: "src/tax/form-4562-vehicles-costseg.ts", wave: "wave-5-business-specialty", targetSlice: "extraForms.form4562" },
   { rel: "src/tax/form-4562.ts", wave: "wave-5-business-specialty", targetSlice: "extraForms.form4562" },
-  { rel: "src/tax/form-461.ts", wave: "wave-5-business-specialty", targetSlice: "extraForms.form461" },
   { rel: "src/tax/form-4684.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.form4684" },
   { rel: "src/tax/form-5695.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.form5695" },
   { rel: "src/tax/form-6252.ts", wave: "wave-3-capital-wash", targetSlice: "extraForms.form6252" },
@@ -72,7 +71,6 @@ export const UNCOVERED_ANCHORED_ALLOWLIST: readonly AllowlistEntry[] = [
   { rel: "src/tax/qcd.ts", wave: "wave-2-core-federal", targetSlice: "extraForms.qcd" },
   { rel: "src/tax/qsbs.ts", wave: "wave-3-capital-wash", targetSlice: "extraForms.qsbs" },
   { rel: "src/tax/rental-safe-harbors.ts", wave: "wave-5-business-specialty", targetSlice: "worksheets.form8582" },
-  { rel: "src/tax/schedule-8812-worksheet-b.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.schedule8812WorksheetB" },
   { rel: "src/tax/schedule-c-breaks.ts", wave: "wave-5-business-specialty", targetSlice: "extraForms.scheduleC" },
   { rel: "src/tax/schedule-c-safe-harbors.ts", wave: "wave-5-business-specialty", targetSlice: "extraForms.scheduleC" },
   { rel: "src/tax/schedule-h.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.scheduleHForm2210" },
@@ -122,7 +120,6 @@ export const ALLOWLIST_CEILING_RELS: ReadonlySet<string> = new Set([
   "src/tax/form-4137-8919.ts",
   "src/tax/form-4562-vehicles-costseg.ts",
   "src/tax/form-4562.ts",
-  "src/tax/form-461.ts",
   "src/tax/form-4684.ts",
   "src/tax/form-5695.ts",
   "src/tax/form-6252.ts",
@@ -147,7 +144,6 @@ export const ALLOWLIST_CEILING_RELS: ReadonlySet<string> = new Set([
   "src/tax/qcd.ts",
   "src/tax/qsbs.ts",
   "src/tax/rental-safe-harbors.ts",
-  "src/tax/schedule-8812-worksheet-b.ts",
   "src/tax/schedule-c-breaks.ts",
   "src/tax/schedule-c-safe-harbors.ts",
   "src/tax/schedule-h.ts",
@@ -236,10 +232,10 @@ export interface MutationSummary {
 }
 
 export const MUTATION_COVERAGE_FLOORS = {
-  targetCount: 61,
-  coveredAnchoredCount: 60,
-  killableLiveCount: 2723,
-  maxAllowlistedCount: 72,
+  targetCount: 63,
+  coveredAnchoredCount: 63,
+  killableLiveCount: 2810,
+  maxAllowlistedCount: 70,
 } as const;
 
 function formatNumber(n: number): string {

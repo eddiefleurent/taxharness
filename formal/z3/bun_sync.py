@@ -42,6 +42,7 @@ from social_security import social_security_expected
 from tapers import taper_cases, taper_expected
 from loss_amendment_cases import loss_amendment_extra_cases
 from loss_amendment_tasks import LOSS_AMENDMENT_EVALUATORS, LOSS_AMENDMENT_SYNC_SPECS
+from business_loss_qbi_credit_sync import form_461_sync_cases, form_461_sync_expected, worksheet_b_sync_cases, _worksheet_b_sync_expected
 
 _WORKSHEET_MODULES = frozenset({"scheduleA", "hsa", "dependent", "se", "form8582"})
 _CHUNK_SIZES: dict[str, int] = {
@@ -73,6 +74,7 @@ _DIRECT_EVALUATORS = {
     "form8863": form_8863_expected,
     "form8839": form_8839_expected,
     "eic": eic_expected,
+    "form461": form_461_sync_expected, "schedule8812WorksheetB": _worksheet_b_sync_expected,
     **LOSS_AMENDMENT_EVALUATORS,
     **RECONCILER_EVALUATORS,
 }
@@ -146,6 +148,8 @@ def _build_sync_jobs(
         ("form8949", extra_forms["form8949"], False),
         *((k, extra_forms[k], False) for k in LOSS_AMENDMENT_EVALUATORS),
         *((k, extra_forms[k], False) for k in RECONCILER_EVALUATORS),
+        ("form461", extra_forms["form461"], False),
+        ("schedule8812WorksheetB", extra_forms["schedule8812WorksheetB"], False),
     ]
     jobs: list[tuple[str, int, list[dict], dict[tuple[int, str], dict] | None]] = []
     for kind, cases, needs_tables in series:
@@ -224,6 +228,8 @@ def bun_check(tables: list[dict], witness: dict) -> None:
 
     worksheets = worksheet_cases(tables)
     extra_forms = {**extra_form_cases(tables), **federal_credits_surtax_cases(tables), **loss_amendment_extra_cases(), **reconciler_extra_cases()}
+    extra_forms["form461"] = form_461_sync_cases()
+    extra_forms["schedule8812WorksheetB"] = worksheet_b_sync_cases()
     extra_forms["form8949"].extend(form8949_basis_reduction_cases())
     add_conservation_rows(extra_forms, carry_cases)
     extra_forms["form6251"].extend(z3_w["form6251"])
@@ -337,6 +343,8 @@ def bun_check(tables: list[dict], witness: dict) -> None:
         ("form8839", "Form 8839 Adoption Credit rows across all 20 year/status pairs and both modes"),
         ("eic", "Schedule EIC rows across all 20 year/status pairs and both modes"),
         ("creditWaterfall", "federal nonrefundable credit waterfall rows across all 20 year/status pairs and both modes"),
+        ("form461", "Form 461 rows across statuses, modes, and carryforward merge paths"),
+        ("schedule8812WorksheetB", "Schedule 8812 Worksheet B rows across both modes"),
         *LOSS_AMENDMENT_SYNC_SPECS,
         *RECONCILER_SYNC_SPECS,
     )

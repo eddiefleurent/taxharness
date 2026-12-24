@@ -25,6 +25,8 @@ import { TaxReturnInputSchema } from "./src/tax/core/schemas.ts";
 import { runFederalGroup } from "./formal/z3/bun_sync_runner_federal.js";
 import { runLossAmendment } from "./formal/z3/bun_sync_runner_loss_amendment.js";
 import { runReconcilers } from "./formal/z3/bun_sync_runner_reconcilers.js";
+import { runForm8582Activities } from "./formal/z3/bun_sync_form8582_activities.js";
+import { runForm461, runWorksheetB } from "./formal/z3/bun_sync_business_loss_credit_rows.js";
 import { runWave1Checks } from "./formal/z3/bun_sync_runner_wave1.js";
 const input = JSON.parse(await Bun.stdin.text());
 runWave1Checks(input);
@@ -833,54 +835,9 @@ const qbiMulti = input.extraForms.qbiMulti.map((c) => {
   const { warnings, ...rest } = res;
   return warnings !== undefined ? { ...rest, warningCodes: warnings.map((w) => w.code) } : rest;
 });
-if (input.extraForms.form8582Activities.length > 0) {
-  const nonBusinessRental = limitPassiveRentalLoss(
-    taxInput(
-      { year: 2025, status: "single", mode: "cents" },
-      {
-        scheduleEProperties: [
-          {
-            propertyType: "1",
-            rentsReceivedCents: 100_000,
-            section162RentalBusiness: false,
-          },
-        ],
-      },
-    ),
-    taxParamsFor(2025, "single"),
-    5_000_000,
-    0,
-    makeLineMath("cents"),
-  );
-  if (nonBusinessRental.scheduleEBusinessNetCents !== 0 || nonBusinessRental.scheduleEOrdinaryIncomeCents !== 100_000) {
-    throw new RangeError(
-      `Form 8582 section162RentalBusiness=false expected businessNet 0 / ordinary 100000, got ${nonBusinessRental.scheduleEBusinessNetCents}/${nonBusinessRental.scheduleEOrdinaryIncomeCents}`,
-    );
-  }
-}
-const form8582Activities = input.extraForms.form8582Activities.map((c) => {
-  const filing = taxInput(c, {
-    ...(c.omitActivities ? {} : { passiveActivities: c.activities }),
-    ...(c.properties ? { scheduleEProperties: c.properties } : {}),
-    ...(c.k1s ? { k1s: c.k1s } : {}),
-    ...(c.scalarScheduleE !== undefined ? { scheduleEOrdinaryIncomeCents: c.scalarScheduleE } : {}),
-    realEstateProfessional: c.rePro,
-    scheduleEMfsLivedApartAllYear: c.livedApart,
-    disposedAllPassiveActivities: c.disposedAll ?? false,
-  });
-  const { eicScheduleEInvestmentIncomeCents: _, ...rest } = limitPassiveRentalLoss(
-    filing,
-    taxParamsFor(c.year, c.status),
-    c.incomeBefore,
-    c.adjustments,
-    makeLineMath(c.mode),
-    c.additionalRental ?? 0,
-    c.portfolioRoyalties ?? 0,
-    c.halfSe ?? 0,
-    c.passiveOilGasWorkingInterests ?? [],
-  );
-  return rest;
-});
+const form8582Activities = runForm8582Activities(input);
+const form461 = input.extraForms.form461.map((c) => runForm461(c));
+const schedule8812WorksheetB = input.extraForms.schedule8812WorksheetB.map((c) => runWorksheetB(c));
 const form8962 = input.extraForms.form8962.map((c) => {
   const f8962Input = Form8962InputSchema.parse({
     familySize: c.familySize,
@@ -1033,4 +990,4 @@ const printedTariffs = input.printedTariffs.map((c) => {
 const { form8959, form8960, form8949, form8880, form8863, form8839, eic, creditWaterfall } = runFederalGroup(input.extraForms, taxInput);
 const lossAmendment = runLossAmendment(input.extraForms);
 const reconcilers = runReconcilers(input.extraForms);
-console.log(JSON.stringify({ qdcg, scheduleDWorksheet, qbi, carry, scheduleA, form8582, hsa, dependent, se, form1116, form1116Baskets, form6251, form8606, retirement, form2210, form2441, obbb, qbiMulti, form8582Activities, form8962, socialSecurity, tapers, printedTariffs, form8959, form8960, form8949, form8880, form8863, form8839, eic, creditWaterfall, ...lossAmendment, ...reconcilers }));
+console.log(JSON.stringify({ qdcg, scheduleDWorksheet, qbi, carry, scheduleA, form8582, hsa, dependent, se, form1116, form1116Baskets, form6251, form8606, retirement, form2210, form2441, obbb, qbiMulti, form461, schedule8812WorksheetB, form8582Activities, form8962, socialSecurity, tapers, printedTariffs, form8959, form8960, form8949, form8880, form8863, form8839, eic, creditWaterfall, ...lossAmendment, ...reconcilers }));

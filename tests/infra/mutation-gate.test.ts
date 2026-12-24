@@ -221,7 +221,7 @@ describe("shrink-only anchored coverage manifest", () => {
 
   it("treats mutation floors as monotonic lower bounds and maxAllowlistedCount as a hard ceiling", () => {
     const doc = [
-      "Current result: **2,723/2,723** killable live mutants across **61 modules** (253 equivalent, **0 anchor-only** kills; `60/130` anchored modules covered).",
+      "Current result: **2,810/2,810** killable live mutants across **63 modules** (257 equivalent, **0 anchor-only** kills; `63/133` anchored modules covered).",
       "Reference: https://example.invalid/forms/2025/2025-540nr-booklet.html",
     ].join("\n");
     const higherSummary: MutationSummary = {
@@ -251,7 +251,7 @@ describe("shrink-only anchored coverage manifest", () => {
     ]);
     expect(checkDocContent("formal/README.md", doc, regressedSummary)).toHaveLength(3);
 
-    const missingPolicyDoc = "Current result: **2,723/2,723** killable mutants across **61 modules** (`60/130` anchored modules).";
+    const missingPolicyDoc = "Current result: **2,810/2,810** killable mutants across **63 modules** (`63/133` anchored modules).";
     expect(checkDocContent("formal/README.md", missingPolicyDoc, higherSummary)).toEqual([
       "formal/README.md: missing 0 anchor-only kill policy statement",
     ]);
