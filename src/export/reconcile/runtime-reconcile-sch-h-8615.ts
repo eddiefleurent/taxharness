@@ -1,12 +1,11 @@
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import { SCHEDULE_2_FIELDS } from "../federal/f1040s2-fields.js";
+import { acroFormYearPipeline } from "../acroform-year-registry.js";
 import { SCHEDULE_H_FIELDS } from "../federal/f1040sh-fields.js";
 import { SCHEDULE_SE_FIELDS } from "../federal/f1040sse-fields.js";
 import { FORM_4137_FIELDS } from "../federal/f4137-fields.js";
 import { FORM_8615_FIELDS } from "../federal/f8615-fields.js";
 import { FORM_8919_FIELDS } from "../federal/f8919-fields.js";
-import { FORM_8959_FIELDS } from "../federal/f8959-fields.js";
 import type { FormFieldValues } from "../field-format.js";
 import { createSupportingReconciler } from "./runtime-reconcile-helpers.js";
 import type { SupportingFormValuesMap } from "./runtime-reconcile-shared.js";
@@ -19,6 +18,7 @@ export function reconcileScheduleHAndForm8615(
 ): void {
   const f = result.federal;
   const { primary, check, checkNz, copiesOf, sumCheckNz: sumCheck } = createSupportingReconciler(result, forms, issues);
+  const yearSupporting = acroFormYearPipeline(f.taxYear).supportingReconcile;
   const sh = primary("f1040sh");
   if (sh && f.scheduleH) {
     const h = SCHEDULE_H_FIELDS;
@@ -136,18 +136,24 @@ export function reconcileScheduleHAndForm8615(
   }
   const s2 = primary("f1040s2");
   if (s2) {
-    checkNz(s2, SCHEDULE_2_FIELDS.line5Form4137Tax, f.form4137?.schedule2Line5Cents ?? 0);
-    checkNz(s2, SCHEDULE_2_FIELDS.line6Form8919Tax, f.form8919?.schedule2Line6Cents ?? 0);
-    checkNz(
-      s2,
-      SCHEDULE_2_FIELDS.line7SsMedicareSubtotal,
-      sumSafeCents([f.form4137?.schedule2Line5Cents ?? 0, f.form8919?.schedule2Line6Cents ?? 0]),
-    );
+    const s2Year = yearSupporting.f1040s2;
+    if (s2Year.layout === "2026") {
+      const F = s2Year.fields;
+      checkNz(s2, F.line16aForm4137Tax, f.form4137?.schedule2Line5Cents ?? 0);
+      checkNz(s2, F.line16bForm8919Tax, f.form8919?.schedule2Line6Cents ?? 0);
+      checkNz(s2, F.line16cSsMedicareSubtotal, sumSafeCents([f.form4137?.schedule2Line5Cents ?? 0, f.form8919?.schedule2Line6Cents ?? 0]));
+    } else {
+      const F = s2Year.fields;
+      checkNz(s2, F.line5Form4137Tax, f.form4137?.schedule2Line5Cents ?? 0);
+      checkNz(s2, F.line6Form8919Tax, f.form8919?.schedule2Line6Cents ?? 0);
+      checkNz(s2, F.line7SsMedicareSubtotal, sumSafeCents([f.form4137?.schedule2Line5Cents ?? 0, f.form8919?.schedule2Line6Cents ?? 0]));
+    }
   }
   const f8959 = primary("f8959");
   if (f8959) {
-    checkNz(f8959, FORM_8959_FIELDS.line2Form4137Tips, f.form4137?.medicareTaxableTipsCents ?? 0);
-    checkNz(f8959, FORM_8959_FIELDS.line3Form8919Wages, f.form8919?.totalWagesCents ?? 0);
+    const f8959Fields = yearSupporting.f8959.fields;
+    checkNz(f8959, f8959Fields.line2Form4137Tips, f.form4137?.medicareTaxableTipsCents ?? 0);
+    checkNz(f8959, f8959Fields.line3Form8919Wages, f.form8919?.totalWagesCents ?? 0);
   }
   const sseCopies = copiesOf("f1040sse");
   if (sseCopies && sseCopies.length > 0) {

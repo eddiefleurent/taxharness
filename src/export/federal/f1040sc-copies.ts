@@ -94,7 +94,7 @@ export const SCHEDULE_C_FIELDS = {
   line48TotalOtherExpenses: p2("f2_33[0]"),
 } as const;
 
-const SCHEDULE_C_FIELDS_2026 = {
+export const SCHEDULE_C_FIELDS_2026 = {
   ...SCHEDULE_C_FIELDS,
   lineBBusinessCode: p1("f1_4[0]"),
   lineDEin: p1("BoxD[0].f1_6[0]"),
@@ -147,7 +147,7 @@ export function scheduleCFieldsForYear(taxYear: number) {
   return taxYear >= 2026 ? SCHEDULE_C_FIELDS_2026 : SCHEDULE_C_FIELDS;
 }
 
-function scheduleCPartVRowsForYear(taxYear: number) {
+export function scheduleCPartVRowsForYear(taxYear: number) {
   return taxYear >= 2026 ? SCHEDULE_C_PART_V_ROWS_2026 : SCHEDULE_C_PART_V_ROWS;
 }
 

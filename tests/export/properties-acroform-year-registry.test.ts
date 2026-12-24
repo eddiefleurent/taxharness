@@ -16,16 +16,19 @@ import { SCHEDULE_2_FIELDS } from "../../src/export/federal/f1040s2-fields.js";
 import { SCHEDULE_2_2026_FIELDS } from "../../src/export/federal/f1040s2-fields-2026.js";
 import { SCHEDULE_3_FIELDS } from "../../src/export/federal/f1040s3-fields.js";
 import { SCHEDULE_3_2026_FIELDS } from "../../src/export/federal/f1040s3-fields-2026.js";
-import { SCHEDULE_C_FIELDS } from "../../src/export/federal/f1040sc-fields.js";
+import { SCHEDULE_C_FIELDS, SCHEDULE_C_FIELDS_2026 } from "../../src/export/federal/f1040sc-fields.js";
 import { SCHEDULE_SE_FIELDS } from "../../src/export/federal/f1040sse-fields.js";
 import { FORM_1116_FIELDS } from "../../src/export/federal/f1116-fields.js";
 import { FORM_1116_2026_FIELDS } from "../../src/export/federal/f1116-fields-2026.js";
+import { FORM_4137_FIELDS, FORM_4137_MAX_EMPLOYER_ROWS, form4137EmployerRowFields } from "../../src/export/federal/f4137-fields.js";
 import { FORM_5329_FIELDS } from "../../src/export/federal/f5329-fields.js";
 import { FORM_5329_2026_FIELDS } from "../../src/export/federal/f5329-fields-2026.js";
 import { FORM_8959_FIELDS } from "../../src/export/federal/f8959-fields.js";
 import { FORM_8959_2026_FIELDS } from "../../src/export/federal/f8959-fields-2026.js";
 import { FORM_8960_FIELDS } from "../../src/export/federal/f8960-fields.js";
-import { FORM_8995_FIELDS } from "../../src/export/federal/f8995-fields.js";
+import { FORM_8995_FIELDS, FORM_8995_MAX_TRADE_ROWS, form8995TradeRowFields } from "../../src/export/federal/f8995-fields.js";
+import { loadSupportingTemplates, planSupportingForms } from "../../src/export/federal/supporting-forms.js";
+import { formatIrsDollarString } from "../../src/export/field-format.js";
 import { ExportReconciliationError, reconcileOfficialPdfFields } from "../../src/export/reconcile/runtime-reconcile.js";
 import { roundToWholeDollarsCents } from "../../src/tax/core/money.js";
 import { type TaxReturnInputDraft, US_STATE_CODES } from "../../src/tax/core/schemas.js";
@@ -74,21 +77,31 @@ async function syntheticPdfForFields(fieldMap: unknown, extraFields: readonly st
 
 async function syntheticTemplatesForYear(taxYear: 2025 | 2026): Promise<OfficialIrsTemplates> {
   const is2026 = taxYear === 2026;
-  const [f1040, f1040s1, f1040s1a, f1040s2, f1040s3, f1040sc, f1040sse, f1116, f5329, f8959, f8960, f8995] = await Promise.all([
+  const [f1040, f1040s1, f1040s1a, f1040s2, f1040s3, f1040sc, f1040sse, f4137, f1116, f5329, f8959, f8960, f8995] = await Promise.all([
     syntheticPdfForFields(is2026 ? FORM_1040_2026_FIELDS : FORM_1040_FIELDS),
     syntheticPdfForFields(SCHEDULE_1_FIELDS),
     syntheticPdfForFields(is2026 ? SCHEDULE_1A_2026_FIELDS : SCHEDULE_1A_FIELDS),
     syntheticPdfForFields(is2026 ? SCHEDULE_2_2026_FIELDS : SCHEDULE_2_FIELDS),
     syntheticPdfForFields(is2026 ? SCHEDULE_3_2026_FIELDS : SCHEDULE_3_FIELDS),
-    syntheticPdfForFields(SCHEDULE_C_FIELDS),
+    syntheticPdfForFields(is2026 ? SCHEDULE_C_FIELDS_2026 : SCHEDULE_C_FIELDS),
     syntheticPdfForFields(SCHEDULE_SE_FIELDS),
+    syntheticPdfForFields(FORM_4137_FIELDS, [
+      ...Array.from({ length: FORM_4137_MAX_EMPLOYER_ROWS }, (_, index) => Object.values(form4137EmployerRowFields(index))).flat(),
+    ]),
     syntheticPdfForFields(is2026 ? FORM_1116_2026_FIELDS : FORM_1116_FIELDS),
     syntheticPdfForFields(is2026 ? FORM_5329_2026_FIELDS : FORM_5329_FIELDS),
     syntheticPdfForFields(is2026 ? FORM_8959_2026_FIELDS : FORM_8959_FIELDS),
     syntheticPdfForFields(FORM_8960_FIELDS),
-    syntheticPdfForFields(FORM_8995_FIELDS),
+    syntheticPdfForFields(FORM_8995_FIELDS, [
+      ...Array.from({ length: FORM_8995_MAX_TRADE_ROWS }, (_, index) => Object.values(form8995TradeRowFields(index))).flat(),
+    ]),
   ]);
-  return { f1040, f1040s1, f1040s1a, f1040s2, f1040s3, f1040sc, f1040sse, f1116, f5329, f8959, f8960, f8995 };
+  return { f1040, f1040s1, f1040s1a, f1040s2, f1040s3, f1040sc, f1040sse, f4137, f1116, f5329, f8959, f8960, f8995 };
+}
+
+async function readPdfFieldText(bytes: Uint8Array, fieldName: string): Promise<string | undefined> {
+  const form = (await PDFDocument.load(bytes)).getForm();
+  return form.getTextField(fieldName).getText();
 }
 
 function buildRichReturn(
@@ -329,6 +342,137 @@ describe("Unified tax-year AcroForm pipeline registry", () => {
     },
     30_000,
   );
+
+  it("loads triggered 2026 supporting templates through the supplied loader and plans them as attached", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.integer({ min: 22_000_000, max: 35_000_000 }),
+        fc.integer({ min: 500_000, max: 2_000_000 }),
+        async (wagesCents, earlyDistCents) => {
+          const input = buildRichReturn(2026, {
+            wagesCents,
+            fedWithheldCents: 5_000_000,
+            earlyDistCents,
+            foreignTaxCents: 40_000,
+            charitableCashCents: 80_000,
+            overtimeCents: 100_000,
+          });
+          const result = calculateReturn(input);
+          const requested: string[] = [];
+          const loaded = await loadSupportingTemplates(input, result, async (key) => {
+            requested.push(key);
+            return new Uint8Array([1]);
+          });
+          expect(requested).toContain("f1040s2");
+          expect(loaded.failures).toEqual([]);
+          expect(loaded.templates.f1040s2).toBeInstanceOf(Uint8Array);
+          const plan = planSupportingForms(input, result, loaded.templates, loaded.failures);
+          expect(plan.reasons).toEqual([]);
+          expect(plan.attached.has("f1040s2")).toBe(true);
+          expect(plan.attached.has("f1040s3")).toBe(true);
+          expect(plan.attached.has("f5329")).toBe(true);
+          expect(plan.attached.has("f8959")).toBe(true);
+        },
+      ),
+      { numRuns: 6 },
+    );
+  });
+
+  it("strictly fills and reconciles Form 4137 tips tax on the year-correct Schedule 2 line without retirement tax", async () => {
+    const [templates2025, templates2026] = await Promise.all([syntheticTemplatesForYear(2025), syntheticTemplatesForYear(2026)]);
+    const rateCents = (baseCents: number, num: bigint, den: bigint): number => Number((2n * BigInt(baseCents) * num + den) / (2n * den));
+    await fc.assert(
+      fc.asyncProperty(
+        fc.constantFrom<2025 | 2026>(2025, 2026),
+        fc.integer({ min: 2_000_000, max: 8_000_000 }),
+        fc.integer({ min: 10_000, max: 500_000 }),
+        async (taxYear, wagesCents, tipsCents) => {
+          const input: TaxReturnInputDraft = {
+            taxYear,
+            filingStatus: "single",
+            state: "none",
+            roundingMode: "cents",
+            w2s: [
+              {
+                id: "w1",
+                owner: "primary",
+                employer: "Job",
+                box1WagesCents: wagesCents,
+                box2FedWithheldCents: Math.round(wagesCents * 0.1),
+                box3SsWagesCents: wagesCents,
+                box5MedicareWagesCents: wagesCents,
+              },
+            ],
+            form4137: {
+              employers: [{ employerName: "Cafe", owner: "primary", cashTipsReceivedCents: tipsCents, tipsReportedToEmployerCents: 0 }],
+            },
+          };
+          const result = calculateReturn(input);
+          const expectedTaxCents = rateCents(tipsCents, 62n, 1000n) + rateCents(tipsCents, 145n, 10000n);
+          expect(result.federal.form4137?.schedule2Line5Cents).toBe(expectedTaxCents);
+          const templates = taxYear === 2026 ? templates2026 : templates2025;
+          const filled = await fillOfficialIrsForms(input, result, templates, { strict: true });
+          expect(filled.diagnostics).toEqual([]);
+          expect(filled.attachedForms).toContain("f4137");
+          expect(filled.attachedForms).toContain("f1040s2");
+          const s2 = filled.forms.f1040s2;
+          if (!s2) throw new Error("Expected filled Schedule 2");
+          const tipsField = taxYear === 2026 ? SCHEDULE_2_2026_FIELDS.line16aForm4137Tax : SCHEDULE_2_FIELDS.line5Form4137Tax;
+          const retirementField =
+            taxYear === 2026 ? SCHEDULE_2_2026_FIELDS.line5AdditionalRetirementTax : SCHEDULE_2_FIELDS.line8AdditionalRetirementTax;
+          expect(await readPdfFieldText(s2, tipsField)).toBe(formatIrsDollarString(expectedTaxCents, "cents"));
+          const retirementText = await readPdfFieldText(s2, retirementField);
+          expect(retirementText === undefined || retirementText === "").toBe(true);
+        },
+      ),
+      { numRuns: 8 },
+    );
+  }, 60_000);
+
+  it("extracts Schedule C line 31 net profit from filled 2025 and 2026 packets using the year-correct field map", async () => {
+    const [templates2025, templates2026] = await Promise.all([syntheticTemplatesForYear(2025), syntheticTemplatesForYear(2026)]);
+    await fc.assert(
+      fc.asyncProperty(
+        fc.constantFrom<2025 | 2026>(2025, 2026),
+        fc.integer({ min: 6_000_000, max: 30_000_000 }),
+        fc.integer({ min: 500_000, max: 2_000_000 }),
+        async (taxYear, grossReceiptsCents, expensesCents) => {
+          const input: TaxReturnInputDraft = {
+            taxYear,
+            filingStatus: "single",
+            state: "none",
+            roundingMode: "cents",
+            scheduleCBusinesses: [
+              {
+                owner: "primary",
+                principalBusiness: "Consulting",
+                businessCode: "541511",
+                businessName: "Acme Consulting",
+                accountingMethod: "cash",
+                materialParticipation: true,
+                grossReceiptsCents,
+                advertisingCents: expensesCents,
+              },
+            ],
+          };
+          const result = calculateReturn(input);
+          const expectedNetProfitCents = grossReceiptsCents - expensesCents;
+          expect(result.federal.scheduleCNetProfitCents).toBe(expectedNetProfitCents);
+          const templates = taxYear === 2026 ? templates2026 : templates2025;
+          const filled = await fillOfficialIrsForms(input, result, templates, { strict: true });
+          expect(filled.diagnostics).toEqual([]);
+          expect(filled.attachedForms).toContain("f1040sc");
+          const extracted = await acroformToFiledPacket(filled.pdf, { taxYear });
+          expect(extracted.ok).toBe(true);
+          if (!extracted.ok) return;
+          const got = lineMap(extracted.packet.lines);
+          expect(got.get("Schedule C::31")).toBe(expectedNetProfitCents);
+          expect(got.get("Schedule C::28")).toBeUndefined();
+        },
+      ),
+      { numRuns: 8 },
+    );
+  }, 60_000);
 
   it("classifies 2026 NJ and VA states as official while keeping unmapped 2026 states as worksheet and preserving 2025 tiers", () => {
     const states2025 = new Set(Object.keys(manifest2025.states));

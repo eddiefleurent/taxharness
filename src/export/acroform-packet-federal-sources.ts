@@ -14,7 +14,7 @@ import {
   scheduleBDividendRowFields,
   scheduleBInterestRowFields,
 } from "./federal/f1040sb-fields.js";
-import { SCHEDULE_C_FIELDS } from "./federal/f1040sc-fields.js";
+import { SCHEDULE_C_FIELDS, SCHEDULE_C_FIELDS_2026 } from "./federal/f1040sc-fields.js";
 import { SCHEDULE_D_FIELDS } from "./federal/f1040sd-fields.js";
 import { SCHEDULE_E_FIELDS } from "./federal/f1040se-field-defs.js";
 import { SCHEDULE_SE_FIELDS } from "./federal/f1040sse-fields.js";
@@ -22,61 +22,67 @@ import { SCHEDULE_SE_FIELDS } from "./federal/f1040sse-fields.js";
 const rowFields = (count: number, row: (index: number) => { payer: string; amount: string }): string[] =>
   Array.from({ length: count }, (_, index) => Object.values(row(index))).flat();
 
-const SHARED_FEDERAL_SCHEDULE_SOURCES: readonly FormSource[] = [
-  source("f1040s1", "Schedule 1", SCHEDULE_1_FIELDS, [
-    ["1", "line1TaxableStateTaxRefunds"],
-    ["3", "line3BusinessIncome"],
-    ["4", "line4OtherGainsLosses"],
-    ["5", "line5RentalIncome"],
-    ["7", "line7Unemployment"],
-    ["8b", "line8bGambling"],
-    ["10", "line10AdditionalIncome"],
-    ["15", "line15HalfSeTax"],
-    ["18", "line18EarlyWithdrawalPenalty"],
-    ["26", "line26Adjustments"],
-  ]),
-  source("f1040sa", "Schedule A", SCHEDULE_A_FIELDS, [
-    ["4", "line4MedicalDeduction"],
-    ["5e", "line5eSaltDeduction"],
-    ["9", "line9Interest"],
-    ["17", "line17Total"],
-  ]),
-  source(
-    "f1040sb",
-    "Schedule B",
-    SCHEDULE_B_FIELDS,
-    [
-      ["4", "part1Line4TaxableInterest"],
-      ["6", "part2Line6TotalDividends"],
-    ],
-    {
-      signature: [
-        ...rowFields(SCHEDULE_B_PART1_MAX_ROWS, scheduleBInterestRowFields),
-        ...rowFields(SCHEDULE_B_PART2_MAX_ROWS, scheduleBDividendRowFields),
+function sharedFederalScheduleSources(scheduleCSource: FormSource): readonly FormSource[] {
+  return [
+    source("f1040s1", "Schedule 1", SCHEDULE_1_FIELDS, [
+      ["1", "line1TaxableStateTaxRefunds"],
+      ["3", "line3BusinessIncome"],
+      ["4", "line4OtherGainsLosses"],
+      ["5", "line5RentalIncome"],
+      ["7", "line7Unemployment"],
+      ["8b", "line8bGambling"],
+      ["10", "line10AdditionalIncome"],
+      ["15", "line15HalfSeTax"],
+      ["18", "line18EarlyWithdrawalPenalty"],
+      ["26", "line26Adjustments"],
+    ]),
+    source("f1040sa", "Schedule A", SCHEDULE_A_FIELDS, [
+      ["4", "line4MedicalDeduction"],
+      ["5e", "line5eSaltDeduction"],
+      ["9", "line9Interest"],
+      ["17", "line17Total"],
+    ]),
+    source(
+      "f1040sb",
+      "Schedule B",
+      SCHEDULE_B_FIELDS,
+      [
+        ["4", "part1Line4TaxableInterest"],
+        ["6", "part2Line6TotalDividends"],
       ],
-    },
-  ),
-  source("f1040sc", "Schedule C", SCHEDULE_C_FIELDS, [["31", "line31NetProfit"]], { copies: "sum" }),
-  source("f1040sd", "Schedule D", SCHEDULE_D_FIELDS, [
-    ["7", "line7NetShortTerm"],
-    ["13", "line13CapGainDistributions"],
-    ["15", "line15NetLongTerm"],
-    ["16", "line16CombinedGainLoss"],
-  ]),
-  source("f1040se", "Schedule E", SCHEDULE_E_FIELDS, [["41", "line41TotalIncomeOrLoss"]]),
-  source(
-    "f1040sse",
-    "Schedule SE",
-    SCHEDULE_SE_FIELDS,
-    [
-      ["12", "line12SelfEmploymentTax"],
-      ["13", "line13HalfSeTax"],
-    ],
-    { copies: "sum" },
-  ),
-];
+      {
+        signature: [
+          ...rowFields(SCHEDULE_B_PART1_MAX_ROWS, scheduleBInterestRowFields),
+          ...rowFields(SCHEDULE_B_PART2_MAX_ROWS, scheduleBDividendRowFields),
+        ],
+      },
+    ),
+    scheduleCSource,
+    source("f1040sd", "Schedule D", SCHEDULE_D_FIELDS, [
+      ["7", "line7NetShortTerm"],
+      ["13", "line13CapGainDistributions"],
+      ["15", "line15NetLongTerm"],
+      ["16", "line16CombinedGainLoss"],
+    ]),
+    source("f1040se", "Schedule E", SCHEDULE_E_FIELDS, [["41", "line41TotalIncomeOrLoss"]]),
+    source(
+      "f1040sse",
+      "Schedule SE",
+      SCHEDULE_SE_FIELDS,
+      [
+        ["12", "line12SelfEmploymentTax"],
+        ["13", "line13HalfSeTax"],
+      ],
+      { copies: "sum" },
+    ),
+  ];
+}
 
-const [SCH1, ...TAIL_SCHEDULES] = SHARED_FEDERAL_SCHEDULE_SOURCES;
+const scheduleCSource = (fields: typeof SCHEDULE_C_FIELDS | typeof SCHEDULE_C_FIELDS_2026): FormSource =>
+  source("f1040sc", "Schedule C", fields, [["31", "line31NetProfit"]], { copies: "sum" });
+
+const [SCH1, ...TAIL_SCHEDULES] = sharedFederalScheduleSources(scheduleCSource(SCHEDULE_C_FIELDS));
+const [SCH1_2026, ...TAIL_SCHEDULES_2026] = sharedFederalScheduleSources(scheduleCSource(SCHEDULE_C_FIELDS_2026));
 
 export const FEDERAL_FORM_SOURCES: readonly FormSource[] = [
   source("f1040", "Form 1040", FORM_1040_FIELDS, [
@@ -158,7 +164,7 @@ export const FEDERAL_FORM_SOURCES_2026: readonly FormSource[] = [
     ["37", "line37AmountOwed"],
     ["38", "line38EstimatedTaxPenalty"],
   ]),
-  ...(SCH1 ? [SCH1] : []),
+  ...(SCH1_2026 ? [SCH1_2026] : []),
   source("f1040s2", "Schedule 2", SCHEDULE_2_2026_FIELDS, [
     ["1a", "line1aExcessAptc"],
     ["2", "line2Amt"],
@@ -177,5 +183,5 @@ export const FEDERAL_FORM_SOURCES_2026: readonly FormSource[] = [
     ["11", "line11ExcessSocialSecurity"],
     ["15", "line15OtherPayments"],
   ]),
-  ...TAIL_SCHEDULES,
+  ...TAIL_SCHEDULES_2026,
 ];
