@@ -295,3 +295,183 @@ it("keeps Line 4b at zero for 2022-2024 and reports Schedule 1-A deductions for 
     expect(row4b?.changeCents).toBe(row4b?.correctedCents);
   }
 });
+
+type GeneratedDependent = {
+  tin: "work_ssn" | "other_timely_tin" | "none";
+  meetsCitizenshipRequirement: boolean;
+  qualifyingChildUnder17: boolean;
+  isDisabled: boolean | undefined;
+  monthsInUs: number | undefined;
+  qualifyingForEic: boolean | undefined;
+  studentUnder24: boolean | undefined;
+  disabled: boolean | undefined;
+};
+
+function parsedDependent(d: GeneratedDependent) {
+  const eicDetails = {
+    ...(d.monthsInUs !== undefined ? { monthsInUs: d.monthsInUs } : {}),
+    ...(d.qualifyingForEic !== undefined ? { qualifyingForEic: d.qualifyingForEic } : {}),
+    ...(d.studentUnder24 !== undefined ? { studentUnder24: d.studentUnder24 } : {}),
+    ...(d.disabled !== undefined ? { disabled: d.disabled } : {}),
+  };
+  return {
+    tin: d.tin,
+    meetsCitizenshipRequirement: d.meetsCitizenshipRequirement,
+    qualifyingChildUnder17: d.qualifyingChildUnder17,
+    ...(d.isDisabled !== undefined ? { isDisabled: d.isDisabled } : {}),
+    ...(Object.keys(eicDetails).length > 0 ? { eicDetails } : {}),
+  };
+}
+
+function dependentOracle(d: GeneratedDependent) {
+  const livedIn = d.monthsInUs !== undefined && d.monthsInUs > 6;
+  const creditClass =
+    d.tin === "none" || !d.meetsCitizenshipRequirement ? "none" : d.tin !== "work_ssn" ? "odc" : d.qualifyingChildUnder17 ? "ctc" : "odc";
+  return {
+    livedWithYouMoreThanHalfYear: d.qualifyingChildUnder17 || d.qualifyingForEic === true || livedIn,
+    livedInUsMoreThanHalfYear: livedIn,
+    fullTimeStudent: d.studentUnder24 === true,
+    permanentlyDisabled: d.isDisabled === true || d.disabled === true,
+    childTaxCredit: creditClass === "ctc",
+    creditForOtherDependents: creditClass === "odc",
+  };
+}
+
+const dependentArb = fc.record({
+  tin: fc.constantFrom("work_ssn" as const, "other_timely_tin" as const, "none" as const),
+  meetsCitizenshipRequirement: fc.boolean(),
+  qualifyingChildUnder17: fc.boolean(),
+  isDisabled: fc.option(fc.boolean(), { nil: undefined }),
+  monthsInUs: fc.option(fc.integer({ min: 0, max: 12 }), { nil: undefined }),
+  qualifyingForEic: fc.option(fc.boolean(), { nil: undefined }),
+  studentUnder24: fc.option(fc.boolean(), { nil: undefined }),
+  disabled: fc.option(fc.boolean(), { nil: undefined }),
+});
+
+it("derives Line 30 residency, student, disability and credit flags for generated dependent rosters", () => {
+  fc.assert(
+    fc.property(fc.array(dependentArb, { minLength: 0, maxLength: 5 }), (rawDeps) => {
+      const original = AuditInputSchema.parse({
+        taxYear: 2025,
+        filingStatus: "single",
+        roundingMode: "cents",
+        state: "none",
+        w2s: [{ id: "w", owner: "primary", employer: "Co", box1WagesCents: 5_000_000, box2FedWithheldCents: 0 }],
+        federalDependentCredits: { primaryTin: "work_ssn", specialSituations: false, dependents: [] },
+      });
+      const corrected = AuditInputSchema.parse({
+        ...original,
+        federalDependentCredits: { primaryTin: "work_ssn", specialSituations: false, dependents: rawDeps.map(parsedDependent) },
+      });
+      const report = calculateAmendment(
+        corrected,
+        { original, previouslyAdjusted: false, paidCents: 0, overpaymentCents: 0, reason: "credits", confirmed: true },
+        calculateReturn,
+      );
+      const oracle = rawDeps.map(dependentOracle);
+      const oracleChildren = oracle.filter((flags) => flags.livedWithYouMoreThanHalfYear).length;
+      const oracleOther = rawDeps.length - oracleChildren;
+      expect(report.dependents.changed).toBe(rawDeps.length > 0);
+      expect(report.dependents.children).toEqual({ originalCount: 0, changeCount: oracleChildren, correctedCount: oracleChildren });
+      expect(report.dependents.other).toEqual({ originalCount: 0, changeCount: oracleOther, correctedCount: oracleOther });
+      expect(report.dependents.moreThanFour).toBe(rawDeps.length > 4);
+      expect(report.dependents.line30).toEqual(oracle);
+    }),
+    { numRuns: 40 },
+  );
+});
+
+it("reports Schedule J on Line 6 only when Schedule J reduces tax for generated farm elections", () => {
+  const wageArb = fc.oneof(fc.integer({ min: 0, max: 1_575_000 }), fc.integer({ min: 2_575_000, max: 30_000_000 }));
+  const electedArb = fc.oneof(fc.constant(0), fc.integer({ min: 100, max: 30_000_000 }));
+  const zeroBaseYears = {
+    baseYear1TaxableIncomeCents: -100_000_000,
+    baseYear1TaxCents: 0,
+    baseYear2TaxableIncomeCents: -100_000_000,
+    baseYear2TaxCents: 0,
+    baseYear3TaxableIncomeCents: -100_000_000,
+    baseYear3TaxCents: 0,
+  };
+  const expensiveBaseYears = {
+    baseYear1TaxableIncomeCents: 1_000_000_000,
+    baseYear1TaxCents: 0,
+    baseYear2TaxableIncomeCents: 1_000_000_000,
+    baseYear2TaxCents: 0,
+    baseYear3TaxableIncomeCents: 1_000_000_000,
+    baseYear3TaxCents: 0,
+  };
+  fc.assert(
+    fc.property(wageArb, electedArb, (wages, elected) => {
+      const original = AuditInputSchema.parse({
+        taxYear: 2025,
+        filingStatus: "single",
+        roundingMode: "cents",
+        state: "none",
+        w2s: [{ id: "w", owner: "primary", employer: "Co", box1WagesCents: wages, box2FedWithheldCents: 0 }],
+      });
+      const args = { original, previouslyAdjusted: false, paidCents: 0, overpaymentCents: 0, reason: "other", confirmed: true };
+      const taxableCents = Math.max(0, wages - 1_575_000);
+      const applies = taxableCents > 0 && elected > 0;
+      const electedReturn = AuditInputSchema.parse({ ...original, scheduleJ: { electedFarmIncomeCents: elected, ...zeroBaseYears } });
+      const report = calculateAmendment(electedReturn, args, calculateReturn);
+      expect(report.taxMethod.includes("Schedule J")).toBe(applies);
+      const rejectedReturn = AuditInputSchema.parse({ ...original, scheduleJ: { electedFarmIncomeCents: elected, ...expensiveBaseYears } });
+      const rejected = calculateAmendment(rejectedReturn, args, calculateReturn);
+      expect(rejected.taxMethod).not.toContain("Schedule J");
+    }),
+    { numRuns: 30 },
+  );
+});
+
+it("reports IRC 1341 and adoption credit sources on Line 15 Other across generated amendments", () => {
+  const wageArb = fc.integer({ min: 0, max: 1_500_000 });
+  const ircArb = fc.record({
+    repaid: fc.oneof(fc.constantFrom(0, 300_000, 300_001), fc.integer({ min: 0, max: 2_000_000 })),
+    prior: fc.oneof(fc.constantFrom(0, 1), fc.integer({ min: 0, max: 2_000_000 })),
+  });
+  const adoptionArb = fc.oneof(fc.constantFrom(0, 1, 250_000), fc.integer({ min: 0, max: 1_000_000 }));
+  const makeReturn = (wages: number, irc: { repaid: number; prior: number } | undefined, adoption: number | undefined) =>
+    AuditInputSchema.parse({
+      taxYear: 2025,
+      filingStatus: "single",
+      roundingMode: "cents",
+      state: "none",
+      w2s: [{ id: "w", owner: "primary", employer: "Co", box1WagesCents: wages, box2FedWithheldCents: 0 }],
+      ...(irc ? { irc1341Repayment: { repaidAmountCents: irc.repaid, priorYearTaxReductionCents: irc.prior } } : {}),
+      ...(adoption !== undefined
+        ? {
+            adoptionCredit: {
+              children: [{ id: "adopt", qualifiedExpensesCents: adoption, priorYearExpensesCents: 0, specialNeedsFinalized: false }],
+            },
+          }
+        : {}),
+    });
+  const ircCredit = (irc: { repaid: number; prior: number } | undefined) => irc !== undefined && irc.repaid > 300_000 && irc.prior > 0;
+  const adoptionCredit = (cents: number | undefined) => cents !== undefined && cents > 0;
+  fc.assert(
+    fc.property(
+      wageArb,
+      fc.option(ircArb, { nil: undefined }),
+      fc.option(adoptionArb, { nil: undefined }),
+      fc.option(ircArb, { nil: undefined }),
+      fc.option(adoptionArb, { nil: undefined }),
+      (wages, originalIrc, originalAdoption, correctedIrc, correctedAdoption) => {
+        const original = makeReturn(wages, originalIrc, originalAdoption);
+        const corrected = makeReturn(wages, correctedIrc, correctedAdoption);
+        const report = calculateAmendment(
+          corrected,
+          { original, previouslyAdjusted: false, paidCents: 0, overpaymentCents: 0, reason: "credits", confirmed: true },
+          calculateReturn,
+        );
+        const sources = [
+          adoptionCredit(originalAdoption) || adoptionCredit(correctedAdoption) ? "Form 8839" : "",
+          ircCredit(originalIrc) || ircCredit(correctedIrc) ? "IRC 1341" : "",
+        ].filter(Boolean);
+        const expected = sources.length > 0 ? sources.join(", ") : undefined;
+        expect(report.refundableCredits.other).toBe(expected);
+        expect(Boolean(report.refundableCredits.other?.includes("IRC 1341"))).toBe(ircCredit(originalIrc) || ircCredit(correctedIrc));
+      },
+    ),
+    { numRuns: 30 },
+  );
+});
