@@ -556,4 +556,43 @@ describe("taxharness_code_execute sandbox", () => {
     expect(limitPayload.calls).toContainEqual({ name: "taxharness_tool_search", ok: true });
     expect(limitPayload.calls).toContainEqual({ name: "taxharness_template", ok: true });
   }, 30_000);
+
+  it("preserves structured error details with parity against taxharness_tool_call for caught and uncaught errors", async () => {
+    const cases: [string, string, Record<string, unknown>, string][] = [
+      ["calculate", "taxharness_calculate", { input: { taxYear: 1999 } }, "Invalid TaxReturnInput"],
+      ["validate", "taxharness_validate", {}, "Missing required argument: input"],
+    ];
+    const mk = (id: number, name: string, a: Record<string, unknown>) =>
+      JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: a } });
+    const reqs = cases.flatMap(([short, full, args], i) => [
+      mk(i * 3 + 1, "taxharness_tool_call", { name: full, arguments: args }),
+      mk(i * 3 + 2, "taxharness_code_execute", {
+        code: `try { await taxharness.${short}(${JSON.stringify(args)}); } catch (e) { return { message: e.message, details: e.details }; }`,
+      }),
+      mk(i * 3 + 3, "taxharness_code_execute", { code: `return await taxharness.${short}(${JSON.stringify(args)});` }),
+    ]);
+    const stdout = await new Promise<string>((done, fail) => {
+      const child = spawn("bun", [MCP_LOCAL_SERVER], { stdio: ["pipe", "pipe", "pipe"] });
+      let out = "";
+      child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+        out += chunk;
+      });
+      child.on("error", fail).on("close", () => done(out));
+      child.stdin.end(`${reqs.join("\n")}\n`);
+    });
+    const byId = new Map<unknown, Record<string, unknown>>();
+    for (const line of stdout.trim().split("\n")) {
+      const r = asRecord(JSON.parse(line));
+      byId.set(r.id, asRecord(r.result));
+    }
+    const body = (id: number) => {
+      const content = byId.get(id)?.content;
+      return asRecord(JSON.parse(String(asRecord(Array.isArray(content) ? content[0] : {}).text ?? "{}")));
+    };
+    cases.forEach(([, , , msg], i) => {
+      const direct = body(i * 3 + 1);
+      expect(asRecord(asRecord(byId.get(i * 3 + 2)?.structuredContent).result)).toEqual({ message: msg, details: direct });
+      expect(body(i * 3 + 3)).toMatchObject({ error: `Error: ${msg}`, details: direct });
+    });
+  }, 30_000);
 });
