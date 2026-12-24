@@ -134,7 +134,6 @@ describe("consolidated CSV 1099-DIV and 1099-INT state mapping and unmapped warn
     expect(parsed.capitalLots[0]).toMatchObject({ description: "AAPL", proceedsCents: 120000, costBasisCents: 100000 });
     expect(parsed.warnings).toEqual([
       'CSV record 2: unsupported 1099-DIV column "NON DIVIDEND DIST" has non-zero amount and requires review',
-      'CSV record 3: unsupported 1099-DIV column "NON DIVIDEND DIST" has non-zero amount and requires review',
       'CSV record 3: unsupported 1099-DIV column "COLLECTIBLES 28%" has non-zero amount and requires review',
       "CSV record 3: skipped 1099-DIV row with no mapped non-zero boxes; unmapped columns (NON DIVIDEND DIST, COLLECTIBLES 28%) require review",
       'CSV record 5: unsupported 1099-INT column "FOR TAX PD" has non-zero amount and requires review',

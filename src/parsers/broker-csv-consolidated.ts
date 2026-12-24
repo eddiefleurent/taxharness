@@ -10,6 +10,7 @@ import {
   inferDefaultSource,
   parseTrackedCapitalRow,
 } from "./broker-csv-checks.js";
+import { createConsolidatedWarningTracker, truncateColLabel } from "./broker-csv-consolidated-warnings.js";
 import {
   type BrokerDialect,
   columnsFor,
@@ -23,12 +24,6 @@ import { incomeIdentity } from "./income-identity.js";
 const CONSOLIDATED_DIV_TAG = "1099div";
 const CONSOLIDATED_INT_TAG = "1099int";
 const CONSOLIDATED_B_TAG = "1099b";
-
-const NON_AMOUNT_METADATA_HEADERS = new Set(
-  "1099div 1099int 1099b form formtype recordtype taxyear year payer payername payername1 payername2 payeraddress payercity payerstate payerzip payerzipcode payerpostalcode payercountry payerphone payertin payerein payerfedid payerfederalid payerstateid payerstateno payerstatenumber payerstateid1 payerstateid2 payerstateno1 payerstateno2 recipient recipientname recipientname1 recipientname2 recipientaddress recipientcity recipientstate recipientzip recipientzipcode recipientpostalcode recipienttin recipientssn recipientid recipientaccount recipientaccountnumber account accountid accountno accountnumber acctid acctno acctnumber tin ein ssn fedid federalid stateid stateidno stateidnumber stateidentificationno stateidentificationnumber stateid1 stateid2 stateidno1 stateidno2 state2 statecode2 box14state2 box15state2 box15stateid 15stateid box16stateid 16stateid cusip cusipno cusipnumber symbol ticker corrected void fatca fatcafilingrequirement foreigncountry foreigncountryorpossession foreigncountryoruspossession zip zipcode postalcode phone telephone".split(
-    " ",
-  ),
-);
 
 interface ConsolidatedCsvAccumulator {
   onRow: (row: string[], i: number) => void;
@@ -50,17 +45,6 @@ function normalizeState(raw: string): string | undefined {
   return trimmed.toUpperCase();
 }
 
-function unmappedNonZeroCents(raw: string): number | null {
-  const trimmed = raw.trim();
-  if (!trimmed || OPTIONAL_PLACEHOLDER.test(trimmed)) return null;
-  try {
-    const parsed = parseMoneyCents(trimmed, true);
-    return parsed !== null && parsed !== 0 ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
 function colIndex(headers: readonly string[], ...names: string[]): number {
   for (const name of names) {
     const idx = headers.indexOf(name);
@@ -74,34 +58,6 @@ function readMappedCell(row: readonly string[], headers: readonly string[], mapp
   if (idx < 0) return "";
   mappedIndices.add(idx);
   return row[idx] ?? "";
-}
-
-function warnUnmappedColumns(
-  row: readonly string[],
-  activeHeaders: readonly string[],
-  activeRawHeaders: readonly string[],
-  mappedIndices: ReadonlySet<number>,
-  formTag: "DIV" | "INT",
-  label: string,
-  hasMappedAmount: boolean,
-  warnings: string[],
-): void {
-  const unmappedCols: string[] = [];
-  const totalCols = Math.max(activeHeaders.length, row.length);
-  for (let col = 1; col < totalCols; col++) {
-    if (mappedIndices.has(col)) continue;
-    const normalized = activeHeaders[col] ?? "";
-    if (normalized && NON_AMOUNT_METADATA_HEADERS.has(normalized)) continue;
-    if (unmappedNonZeroCents(row[col] ?? "") === null) continue;
-    const colName = (activeRawHeaders[col] ?? "").trim() || normalized || `column ${col + 1}`;
-    unmappedCols.push(colName);
-    warnings.push(`${label}: unsupported 1099-${formTag} column "${colName}" has non-zero amount and requires review`);
-  }
-  if (!hasMappedAmount && unmappedCols.length > 0) {
-    warnings.push(
-      `${label}: skipped 1099-${formTag} row with no mapped non-zero boxes; unmapped columns (${unmappedCols.join(", ")}) require review`,
-    );
-  }
 }
 
 function resolvePayer(row: readonly string[], headers: readonly string[], fallback: string): string {
@@ -161,7 +117,7 @@ export function createConsolidatedCsvAccumulator(
   const form1099Ints: Form1099Int[] = [];
   const form1099Divs: Form1099Div[] = [];
   const capitalLots: CapitalLot[] = [];
-  const sectionWarnings: string[] = [];
+  const warningTracker = createConsolidatedWarningTracker();
   const lotWarnings: string[] = [];
   const warnedMissingCoverage = new Set<ActiveSection>();
 
@@ -209,12 +165,14 @@ export function createConsolidatedCsvAccumulator(
       activeKind = "div";
       activeRawHeaders = row;
       activeHeaders = row.map(normalizeHeader);
+      warningTracker.resetSection();
       return;
     }
     if (tag === CONSOLIDATED_INT_TAG && isConsolidatedHeader(row, CONSOLIDATED_INT_TAG)) {
       activeKind = "int";
       activeRawHeaders = row;
       activeHeaders = row.map(normalizeHeader);
+      warningTracker.resetSection();
       return;
     }
     if (tag === CONSOLIDATED_B_TAG) {
@@ -236,17 +194,17 @@ export function createConsolidatedCsvAccumulator(
       activeKind = "other";
       activeRawHeaders = row;
       activeHeaders = row.map(normalizeHeader);
-      const rawTag = (row[0] ?? "").trim().toUpperCase();
+      const rawTag = truncateColLabel((row[0] ?? "").trim().toUpperCase());
       if (!warnedOtherSections.has(rawTag)) {
         warnedOtherSections.add(rawTag);
-        sectionWarnings.push(`${label}: unsupported ${rawTag} section ignored; enter manually if applicable`);
+        warningTracker.push(`${label}: unsupported ${rawTag} section ignored; enter manually if applicable`);
       }
       return;
     }
 
     if (activeKind === "div") {
       if (tag !== CONSOLIDATED_DIV_TAG || row.length < 4) {
-        sectionWarnings.push(`${label}: skipped unrecognized row in 1099-DIV section`);
+        warningTracker.push(`${label}: skipped unrecognized row in 1099-DIV section`);
         return;
       }
       try {
@@ -292,7 +250,7 @@ export function createConsolidatedCsvAccumulator(
           form1099Divs.push(record);
           attachIdentity(record, row);
         }
-        warnUnmappedColumns(row, activeHeaders, activeRawHeaders, mappedIndices, "DIV", label, hasMappedAmount, sectionWarnings);
+        warningTracker.warnUnmappedColumns(row, activeHeaders, activeRawHeaders, mappedIndices, "DIV", label, hasMappedAmount);
       } catch (err) {
         throw new Error(`${label}: ${err instanceof Error ? err.message : "invalid 1099-DIV row"}`, { cause: err });
       }
@@ -301,7 +259,7 @@ export function createConsolidatedCsvAccumulator(
 
     if (activeKind === "int") {
       if (tag !== CONSOLIDATED_INT_TAG || row.length < 4) {
-        sectionWarnings.push(`${label}: skipped unrecognized row in 1099-INT section`);
+        warningTracker.push(`${label}: skipped unrecognized row in 1099-INT section`);
         return;
       }
       try {
@@ -343,7 +301,7 @@ export function createConsolidatedCsvAccumulator(
           form1099Ints.push(record);
           attachIdentity(record, row);
         }
-        warnUnmappedColumns(row, activeHeaders, activeRawHeaders, mappedIndices, "INT", label, hasMappedAmount, sectionWarnings);
+        warningTracker.warnUnmappedColumns(row, activeHeaders, activeRawHeaders, mappedIndices, "INT", label, hasMappedAmount);
       } catch (err) {
         throw new Error(`${label}: ${err instanceof Error ? err.message : "invalid 1099-INT row"}`, { cause: err });
       }
@@ -352,7 +310,7 @@ export function createConsolidatedCsvAccumulator(
 
     if (activeKind === "b") {
       if (tag !== CONSOLIDATED_B_TAG) {
-        sectionWarnings.push(`${label}: skipped unrecognized row in 1099-B section`);
+        warningTracker.push(`${label}: skipped unrecognized row in 1099-B section`);
         return;
       }
       if (!bSection) return;
@@ -376,8 +334,9 @@ export function createConsolidatedCsvAccumulator(
 
   const finalize = (): CapitalCsvResult => {
     if (boxTracker.deferredError !== undefined) throw boxTracker.deferredError;
-    if (!bSection) return { capitalLots: [], form1099Ints, form1099Divs, warnings: sectionWarnings, dialect: "robinhood" };
-    return { capitalLots, form1099Ints, form1099Divs, warnings: [...sectionWarnings, ...lotWarnings], dialect };
+    const warnings = warningTracker.finalize(bSection ? lotWarnings : undefined);
+    if (!bSection) return { capitalLots: [], form1099Ints, form1099Divs, warnings, dialect: "robinhood" };
+    return { capitalLots, form1099Ints, form1099Divs, warnings, dialect };
   };
 
   return { onRow, needsCryptoRetry, finalize };
