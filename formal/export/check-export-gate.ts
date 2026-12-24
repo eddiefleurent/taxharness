@@ -28,6 +28,7 @@ import { PROVISIONAL_2026_PARAMS, type Provisional2026WarningCode } from "../../
 import { type TaxReturnInput, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { defaultSyntheticStateTemplate } from "../../tests/helpers/synthetic-templates.js";
 import { CSV } from "../../tests/helpers/hardening-harness.js";
+import { verifyRealWarningFixturesHttpGate } from "./real-warning-http-gate.js";
 
 const routes = [
   { path: "/api/export/sheet", query: "" },
@@ -1062,15 +1063,14 @@ export async function verifyExportGate(): Promise<ExportGateReport> {
   await verifySchedule8812NoSourceGate();
   combinations += await verifyReviewedWarningsHttpGate();
   combinations += await verifyProvisional2026ParamsHttpGate();
+  combinations += await verifyRealWarningFixturesHttpGate(dynamicTemplateLoader, defaultSyntheticStateTemplate);
   combinations += await verifyAmendmentDualReturnGate();
   return { combinations };
 }
 
 if ("main" in import.meta && import.meta.main === true) {
   const report = await verifyExportGate();
-  const floors: ReadonlyArray<readonly [keyof ExportGateReport, number]> = [
-    ["combinations", 502],
-  ];
+  const floors: ReadonlyArray<readonly [keyof ExportGateReport, number]> = [["combinations", 700]];
   for (const [key, floor] of floors) {
     if (report[key] < floor) throw new Error(`export gate coverage drift: ${key} = ${report[key]}, expected >= ${floor}`);
   }

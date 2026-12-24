@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -89,5 +90,17 @@ describe("pr-check path triggers", () => {
         args: ["detect", "--source", ".", "--config", ".gitleaks.worktree.toml", "--no-git", "--no-banner", "--redact"],
       },
     ]);
+  });
+
+  it("succeeds when scoped biome runs against changed files ignored by biome.json", () => {
+    const file = "formal/federal/check-readiness-matrix.ts";
+    const plan = planPrCheck({ base: "origin/main", changed: [file], root: process.cwd() });
+    const biomeStep = step(plan, "biome");
+    expect(biomeStep.skipped).toBe(false);
+    const args = biomeStep.commands[0]?.args ?? [];
+    expect(args).toEqual(["biome", "check", "--error-on-warnings", "--no-errors-on-unmatched", file]);
+    const biomeBin = join(process.cwd(), "node_modules", ".bin", "biome");
+    const run = spawnSync(biomeBin, args.slice(1), { cwd: process.cwd(), encoding: "utf8" });
+    expect(run.status).toBe(0);
   });
 });
