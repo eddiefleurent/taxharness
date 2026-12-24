@@ -276,13 +276,14 @@ describe("Code H within the IRC 402(g) elective deferral limit", () => {
         const result = calculateReturn(draft);
         const excess = total - d(23_500);
         const warning = result.warnings.find((entry) => entry.code === "EXCESS_402G_SECTION501C18D_ONLY");
-        expect(warning).toBeDefined();
-        expect(warning?.message).toContain(`combined W-2 Box 12 §402(g) elective deferrals (${formatUsd(total)})`);
-        expect(warning?.message).toContain(`exceed the 2025 IRC §402(g) limit (${formatUsd(d(23_500))}) by ${formatUsd(excess)}`);
-        expect(warning?.message).toContain(
+        if (!warning) throw new Error("expected EXCESS_402G_SECTION501C18D_ONLY warning");
+        expect(warning.code).toBe("EXCESS_402G_SECTION501C18D_ONLY");
+        expect(warning.message).toContain(`combined W-2 Box 12 §402(g) elective deferrals (${formatUsd(total)})`);
+        expect(warning.message).toContain(`exceed the 2025 IRC §402(g) limit (${formatUsd(d(23_500))}) by ${formatUsd(excess)}`);
+        expect(warning.message).toContain(
           `${formatUsd(excess)} of section 501(c)(18)(D) deferrals (${formatUsd(codeH)}) is treated as excess`,
         );
-        expect(warning?.message).not.toContain(`section 501(c)(18)(D) elective deferrals (${formatUsd(codeH)}) exceed`);
+        expect(warning.message).not.toContain(`section 501(c)(18)(D) elective deferrals (${formatUsd(codeH)}) exceed`);
       },
     });
   });
