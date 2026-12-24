@@ -87,6 +87,7 @@ export interface Form5695YearParams {
   windowsAndSkylightsCapCents: number;
   homeEnergyAuditCapCents: number;
   residentialEnergyPropertyItemCapCents: number;
+  furnaceOrBoilerCapCents: number;
   heatPumpAndBiomassAnnualCapCents: number;
 }
 
@@ -206,6 +207,7 @@ const FORM_5695_IRA_2023_TO_2025: Form5695YearParams = {
   windowsAndSkylightsCapCents: d(600),
   homeEnergyAuditCapCents: d(150),
   residentialEnergyPropertyItemCapCents: d(600),
+  furnaceOrBoilerCapCents: d(600),
   heatPumpAndBiomassAnnualCapCents: d(2_000),
 };
 const FORM_5695_2022: Form5695YearParams = {

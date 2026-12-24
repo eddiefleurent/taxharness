@@ -121,6 +121,42 @@ describe("Form 5695 Part II — 2022 pre-IRA Nonbusiness Energy Property Credit 
     expect(ineligible2023Items.warnings.some((w) => w.code === "FORM_5695_PART_II_INACTIVE_YEAR")).toBe(false);
   });
 
+  it("caps separate 2022 heat pump and heat pump water heater credits at $300 each within the $500 lifetime cap", () => {
+    const result = calculateReturn({
+      ...return2022(80_000_00),
+      form5695: { heatPumpCostCents: 5_000_00, heatPumpWaterHeaterCostCents: 2_000_00 },
+    });
+    expect(result.invariants).toEqual([]);
+    const partII = result.federal.individualBreaks?.form5695?.partII;
+    expect(partII?.heatPumpAndBiomassCreditCents).toBe(60_000);
+    expect(partII?.tentativeCreditCents).toBe(50_000);
+    expect(partII?.creditCents).toBe(50_000);
+    expect(result.federal.individualBreaks?.form5695?.partIICreditCents).toBe(50_000);
+
+    const threeItems = calculateReturn({
+      ...return2022(80_000_00),
+      form5695: { heatPumpCostCents: 5_000_00, heatPumpWaterHeaterCostCents: 5_000_00, biomassStoveOrBoilerCostCents: 5_000_00 },
+    });
+    const threePartII = threeItems.federal.individualBreaks?.form5695?.partII;
+    expect(threePartII?.heatPumpAndBiomassCreditCents).toBe(90_000);
+    expect(threePartII?.tentativeCreditCents).toBe(50_000);
+    expect(threePartII?.creditCents).toBe(50_000);
+  });
+
+  it("counts prior window credits toward the 2022 overall lifetime cap even when the overall prior field is omitted", () => {
+    const result = calculateReturn({
+      ...return2022(80_000_00),
+      form5695: { insulationAndAirSealingCostCents: 5_000_00, priorYearLifetimeWindowsCreditCents: 20_000 },
+    });
+    expect(result.invariants).toEqual([]);
+    const partII = result.federal.individualBreaks?.form5695?.partII;
+    expect(partII?.insulationCreditCents).toBe(50_000);
+    expect(partII?.generalBucketCappedCents).toBe(30_000);
+    expect(partII?.tentativeCreditCents).toBe(30_000);
+    expect(partII?.creditCents).toBe(30_000);
+    expect(result.federal.individualBreaks?.form5695?.partIICreditCents).toBe(30_000);
+  });
+
   it("matches independent statutory oracle across randomized 2022 pre-IRA inputs, prior lifetime credits, and tax limits", () => {
     fc.assert(
       fc.property(
@@ -173,7 +209,7 @@ describe("Form 5695 Part II — 2022 pre-IRA Nonbusiness Energy Property Credit 
           expect(result.warnings.some((w) => w.code === "FORM_5695_HOME_ENERGY_AUDIT_INELIGIBLE_2022")).toBe(c.audit > 0);
           if (!f5695) throw new Error("expected form5695 result");
 
-          const remainingLifetime = Math.max(0, 50_000 - c.priorLifetime);
+          const remainingLifetime = Math.max(0, 50_000 - Math.max(c.priorLifetime, c.priorWindows));
           const remainingWindows = Math.max(0, 20_000 - c.priorWindows);
           const insCr = Math.min(tenPercentCents(c.insulation), 50_000);
           const sortedDoors = c.doors.filter((v) => v > 0).sort((a, b) => b - a);
@@ -184,7 +220,7 @@ describe("Form 5695 Part II — 2022 pre-IRA Nonbusiness Energy Property Credit 
           const acCr = Math.min(c.centralAc, 30_000);
           const whCr = Math.min(c.waterHeater, 30_000);
           const furnCr = Math.min(c.furnace, 15_000);
-          const hpCr = Math.min(c.heatPump + c.hpWaterHeater + c.biomass, 30_000);
+          const hpCr = Math.min(c.heatPump, 30_000) + Math.min(c.hpWaterHeater, 30_000) + Math.min(c.biomass, 30_000);
           const expectedTentative = Math.min(insCr + doorsCr + winCr + acCr + whCr + furnCr + hpCr, remainingLifetime);
           const expectedCredit = Math.min(expectedTentative, baseline.federal.incomeTaxCents);
 

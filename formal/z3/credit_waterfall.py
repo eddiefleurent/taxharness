@@ -218,11 +218,13 @@ def _form5695_part2_tentative_cents(case: dict, year: int, mode: str) -> int:
     hp_keys = ("heatPumpCostCents", "heatPumpWaterHeaterCostCents", "biomassStoveOrBoilerCostCents")
     hp_cost = sum(_lin(form.get(k, 0)) for k in hp_keys) if sec_b else 0
     if year == 2022:
-        rem_life = max(0, 50_000 - _lin(form.get("priorYearLifetimeSection25cCreditCents", 0)))
+        prior_life = max(_lin(form.get("priorYearLifetimeSection25cCreditCents", 0)), _lin(form.get("priorYearLifetimeWindowsCreditCents", 0)))
+        rem_life = max(0, 50_000 - prior_life)
         rem_win = max(0, 20_000 - _lin(form.get("priorYearLifetimeWindowsCreditCents", 0)))
         env = (_pct(form.get("insulationAndAirSealingCostCents", 0), 10) + min(_pct(form.get("windowsAndSkylightsCostCents", 0), 10), rem_win)) if sec_a else 0
+        hp_each = sum(min(_lin(form.get(k, 0)), 30_000) for k in hp_keys) if sec_b else 0
         prop = (min(_lin(form.get("centralAirConditionerCostCents", 0)), 30_000) + min(_lin(form.get("waterHeaterCostCents", 0)), 30_000)
-                + min(_lin(form.get("furnaceOrBoilerCostCents", 0)), 15_000) + min(hp_cost, 30_000)) if sec_b else 0
+                + min(_lin(form.get("furnaceOrBoilerCostCents", 0)), 15_000) + hp_each) if sec_b else 0
         return min(env + prop, rem_life)
     audit_ok = form.get("homeEnergyAuditCertified", True) and form.get("mainHomeInUs", True)
     general_items = (

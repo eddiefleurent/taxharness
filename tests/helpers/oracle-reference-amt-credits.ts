@@ -275,7 +275,8 @@ export function referenceForm5695PartII(draft: TaxReturnInputDraft, taxLimitCent
   if (!input || !extra.form5695.partIIActive) return 0;
   if (extra.form5695.partIIRegime === "pre_ira_2022") {
     const pct10 = (c: number): number => mulRate(c, 10, 100);
-    const remainingLifetime = Math.max(0, 50_000 - (input.priorYearLifetimeSection25cCreditCents ?? 0));
+    const priorLifetime = Math.max(input.priorYearLifetimeSection25cCreditCents ?? 0, input.priorYearLifetimeWindowsCreditCents ?? 0);
+    const remainingLifetime = Math.max(0, 50_000 - priorLifetime);
     const remainingWindows = Math.max(0, 20_000 - (input.priorYearLifetimeWindowsCreditCents ?? 0));
     const secA =
       (input.mainHomeInUs ?? true) &&
@@ -299,10 +300,11 @@ export function referenceForm5695PartII(draft: TaxReturnInputDraft, taxLimitCent
     const ac = secB ? Math.min(input.centralAirConditionerCostCents ?? 0, 30_000) : 0;
     const wh = secB ? Math.min(input.waterHeaterCostCents ?? 0, 30_000) : 0;
     const furn = secB ? Math.min(input.furnaceOrBoilerCostCents ?? 0, 15_000) : 0;
-    const hpCost = secB
-      ? (input.heatPumpCostCents ?? 0) + (input.heatPumpWaterHeaterCostCents ?? 0) + (input.biomassStoveOrBoilerCostCents ?? 0)
+    const hp = secB
+      ? Math.min(input.heatPumpCostCents ?? 0, 30_000) +
+        Math.min(input.heatPumpWaterHeaterCostCents ?? 0, 30_000) +
+        Math.min(input.biomassStoveOrBoilerCostCents ?? 0, 30_000)
       : 0;
-    const hp = Math.min(hpCost, 30_000);
     const tentative = Math.min(ins + doors + win + ac + wh + furn + hp, remainingLifetime);
     return Math.min(tentative, Math.max(0, taxLimitCents));
   }

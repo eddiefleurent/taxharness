@@ -184,7 +184,8 @@ export function calculateForm5695PartII(
 
   const rate = (c: number) => applyPercent(math, c, p.partIIRatePercent);
   const remCap = (cap: number, prior: number) => Math.max(0, sumSafeCents([cap, -line(prior)]));
-  const remainingLifetimeCapCents = remCap(p.generalAnnualCapCents, input.priorYearLifetimeSection25cCreditCents);
+  const priorLifetimeCents = Math.max(line(input.priorYearLifetimeSection25cCreditCents), line(input.priorYearLifetimeWindowsCreditCents));
+  const remainingLifetimeCapCents = remCap(p.generalAnnualCapCents, priorLifetimeCents);
   const remainingWindowsCapCents = remCap(p.windowsAndSkylightsCapCents, input.priorYearLifetimeWindowsCreditCents);
   const sectionAEligible =
     p.partIIActive && input.mainHomeInUs && input.originalUser && input.expectedUseAtLeast5Years && !input.relatedToNewConstruction;
@@ -210,19 +211,18 @@ export function calculateForm5695PartII(
   const heatPumpCostCents = secB(input.heatPumpCostCents);
   const heatPumpWaterHeaterCostCents = secB(input.heatPumpWaterHeaterCostCents);
   const biomassStoveOrBoilerCostCents = secB(input.biomassStoveOrBoilerCostCents);
-  const heatPumpAndBiomassCostCents = sumSafeCents([heatPumpCostCents, heatPumpWaterHeaterCostCents, biomassStoveOrBoilerCostCents]);
+  const hpCosts = [heatPumpCostCents, heatPumpWaterHeaterCostCents, biomassStoveOrBoilerCostCents];
+  const heatPumpAndBiomassCostCents = sumSafeCents(hpCosts);
   const hasEnabledPropertyInReturn =
     centralAirConditionerCostCents + waterHeaterCostCents + furnaceOrBoilerCostCents + heatPumpAndBiomassCostCents > 0;
   const electricalPanelEligible =
     !isPreIra2022 && sectionBEligible && (input.electricalPanelEnabledPropertyInstalled || hasEnabledPropertyInReturn);
   const electricalPanelCostCents = electricalPanelEligible ? line(input.electricalPanelCostCents) : 0;
   const electricalPanelCreditCents = Math.min(rate(electricalPanelCostCents), itemCap);
-
   const homeEnergyAuditEligible = !isPreIra2022 && p.partIIActive && input.homeEnergyAuditCertified && input.mainHomeInUs;
   const homeEnergyAuditCostCents = homeEnergyAuditEligible ? line(input.homeEnergyAuditCostCents) : 0;
   const homeEnergyAuditCreditCents = Math.min(rate(homeEnergyAuditCostCents), p.homeEnergyAuditCapCents);
-
-  const preIraHpCreditCents = Math.min(heatPumpAndBiomassCostCents, p.heatPumpAndBiomassAnnualCapCents);
+  const preIraHpCreditCents = sumSafeCents(hpCosts.map((c) => itemCr(c, itemCap)));
   const generalBucketUncappedCents = sumSafeCents([
     insulationCreditCents,
     doors.exteriorDoorsCreditCents,
