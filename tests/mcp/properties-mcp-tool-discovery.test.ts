@@ -182,6 +182,24 @@ describe("compact tool discovery", () => {
     expect(foundNames({ query: "K 1" })).not.toContain("taxharness_validate");
   });
 
+  it("falls back to the bare numeric base for generic spaced, hyphenated and compact form variants", () => {
+    const foundNames = (args: Record<string, unknown>) => matches(searchTools(registered, args)).map((match) => String(match.name));
+    const generic1099 = foundNames({ query: "1099" });
+    expect(generic1099).toContain("taxharness_ingest_files");
+    fc.assert(
+      fc.property(fc.constantFrom("INT", "DIV", "NEC", "MISC", "R", "G", "K", "Q", "SA"), (suffix) => {
+        for (const query of [`1099 ${suffix}`, `1099-${suffix}`, `1099${suffix}`]) {
+          expect(foundNames({ query })).toEqual(generic1099);
+        }
+      }),
+      { numRuns: 36 },
+    );
+    expect(foundNames({ query: "ssa 1099" })).toEqual(generic1099);
+    expect(foundNames({ query: "SSA-1099" })).toEqual(generic1099);
+    expect(foundNames({ query: "1099 DA" })).toEqual(foundNames({ query: "1099-DA" }));
+    expect(foundNames({ query: "1099 DA" })).not.toEqual(generic1099);
+  });
+
   it("returns zero matches with browse guidance for punctuation-only, 1-char, or prefix-only queries", () => {
     for (const query of ["???", "a", "taxharness"]) {
       const payload = structured(searchTools(registered, { query }));

@@ -38,7 +38,13 @@ const LETTER_FORM_PLURAL_RE = /^(w|k)-?(\d+)s$/;
 const NUMERIC_FORM_COMPACT_RE = /^(1040|1095|1098|1099|5498)([a-z]{1,4})$/;
 const NUMERIC_FORM_PLURAL_RE = /^(\d{4})s$/;
 const ALPHA_RE = /^[a-z]+$/;
+const NUMERIC_PART_RE = /^\d+[a-z]?$/;
 const KNOWN_NUMERIC_BASES: ReadonlySet<string> = new Set(["1040", "1095", "1098", "1099", "5498"]);
+const SPECIFIC_FORM_TOKENS: ReadonlySet<string> = new Set(
+  Object.values(TOOL_SEARCH_ALIASES)
+    .flatMap((aliases) => aliases.flatMap((alias) => alias.toLowerCase().match(SEGMENT_RE) ?? []))
+    .filter((token) => HYPHENATED_FORM_RE.test(token)),
+);
 const COMMON_SPACED_WORDS: ReadonlySet<string> = new Set([
   "and",
   "box",
@@ -90,9 +96,9 @@ function spacedFormToken(segment: string, next: string): string | undefined {
 
 function pushFormToken(out: string[], form: string, includeBase: boolean): void {
   out.push(form);
-  if (!includeBase) return;
-  const base = form.split("-")[0];
-  if (base && base.length > 1 && base !== form) out.push(base);
+  const parts = form.split("-");
+  const base = parts.find((part) => NUMERIC_PART_RE.test(part) && part.length > 1) ?? parts[0];
+  if (base && base.length > 1 && base !== form && (includeBase || !SPECIFIC_FORM_TOKENS.has(form))) out.push(base);
 }
 
 function isFormToken(token: string): boolean {
