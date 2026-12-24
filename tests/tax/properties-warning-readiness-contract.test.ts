@@ -339,10 +339,11 @@ describe("typed warning readiness contract", () => {
         const draft: TaxReturnInputDraft = attemptReviewedBypass ? { ...clean, reviewedWarnings: [unknownCode] } : clean;
         const readiness = filingReadiness(draft, synthetic);
         expect(readiness.status).toBe("draft");
+        const expectedMessage = includeMessage
+          ? `Unknown issue ${suffix}`
+          : `Unclassified warning (${unknownCode}) requires manual review.`;
         const reason = readiness.reasons.find((r) => r.code === unknownCode);
-        expect(reason).toBeDefined();
-        expect(reason?.confirmable).not.toBe(true);
-        expect(reason?.message.length).toBeGreaterThan(0);
+        expect(reason).toEqual({ code: unknownCode, message: expectedMessage });
 
         const gate = evaluateExportGate(draft, synthetic);
         expect(gate.ok).toBe(false);
