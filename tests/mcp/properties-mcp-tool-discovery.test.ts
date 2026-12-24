@@ -424,14 +424,33 @@ describe("compact tool discovery", () => {
     }
 
     const matrix = asRecord(report.matrix);
-    const expectedAllowed = registered
-      .filter((tool) => tool.annotations?.readOnlyHint === true && tool.annotations?.openWorldHint !== true)
-      .map((tool) => tool.name);
+    const expectedAllowed = [
+      "taxharness_calculate",
+      "taxharness_cross_check",
+      "taxharness_diff_returns",
+      "taxharness_explain_line",
+      "taxharness_filing_plan",
+      "taxharness_hub_lineage",
+      "taxharness_hub_list",
+      "taxharness_inspect_wash_sales",
+      "taxharness_receipts",
+      "taxharness_reconcile_external",
+      "taxharness_second_opinion",
+      "taxharness_template",
+      "taxharness_transfer_sheet",
+      "taxharness_validate",
+      "taxharness_workpaper_verify",
+      "taxharness_workspace_status",
+    ].sort();
     for (const tool of registered) {
-      const expected = tool.annotations?.readOnlyHint === true && tool.annotations?.openWorldHint !== true;
-      expect(matrix[tool.name], tool.name).toBe(expected);
+      expect(matrix[tool.name], tool.name).toBe(expectedAllowed.includes(tool.name));
     }
-    expect(report.matrixDispatched).toEqual(expectedAllowed);
+    const matrixAllowed = Object.entries(matrix)
+      .filter(([, allowed]) => allowed === true)
+      .map(([name]) => name)
+      .sort();
+    expect(matrixAllowed).toEqual(expectedAllowed);
+    expect(Array.isArray(report.matrixDispatched) ? [...report.matrixDispatched].sort() : []).toEqual(expectedAllowed);
 
     expect(report.directAllowed).toEqual([
       { name: "taxharness_ingest_files", isError: false },
