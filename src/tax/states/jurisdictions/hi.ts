@@ -200,10 +200,7 @@ function calculateHi(input: TaxReturnInput, federal: StateFederalContext, math: 
   const foodPresenceWarning = foodPresence.needsWarning && rawFoodExciseCents > 0 ? [HI_FOOD_EXCISE_PRESENCE_WARNING] : [];
   const { count: qualifyingPersons, hasDepAges } = hiCdccQualifyingPersons(input);
   const hiEntry = input.partYearStates?.find((item) => item.state === "HI");
-  const cdccCents =
-    hiEntry?.residency === "nonresident"
-      ? 0
-      : hiCdccCents(input, hiAgiCents, federal.form2441EarnedIncomeLimitCents, qualifyingPersons, math);
+  const cdccCents = hiEntry?.residency === "nonresident" ? 0 : hiCdccCents(input, federal, hiAgiCents, qualifyingPersons, math);
   const warnings = [
     ...(input.dependentCareExpensesCents > 0 && input.dependentCareQualifyingPersons === undefined && !hasDepAges && qualifyingPersons === 0
       ? [

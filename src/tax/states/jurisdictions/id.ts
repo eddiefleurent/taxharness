@@ -17,6 +17,7 @@ import {
   stateLines,
   taxableAfter,
 } from "../brackets.js";
+import { excludedDependentCareBenefitsCents } from "../dependent-care-benefits.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { provisional2026WarningsIf } from "../provisional-params.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
@@ -99,13 +100,19 @@ export const ID_STATE_MODULE: StateModule<"ID"> = {
   calculate: (input, federal, math) => {
     const careQualifyingPersons = input.dependentCareQualifyingPersons ?? qualifyingChildUnder17Count(input);
     const careEligible = !ID_CARE_MFS_REQUIRES_EXCEPTION[input.filingStatus] || input.dependentCareMfsException;
+    const careEarnedLimitCents = federal.form2441EarnedIncomeLimitCents ?? input.dependentCareExpensesCents;
+    const careExcludedCents = excludedDependentCareBenefitsCents(
+      input,
+      federal,
+      input.dependentCareExpensesCents,
+      careEarnedLimitCents,
+      math,
+    );
+    const careNetExpensesCents = Math.max(0, sumSafeCents([input.dependentCareExpensesCents, -careExcludedCents]));
+    const careReducedCapCents = Math.max(0, sumSafeCents([ID_CARE_DEDUCTION_CAP_CENTS, -careExcludedCents]));
     const careDeductionCents =
-      careEligible && input.dependentCareExpensesCents > 0 && careQualifyingPersons > 0
-        ? Math.min(
-            input.dependentCareExpensesCents,
-            federal.form2441EarnedIncomeLimitCents ?? input.dependentCareExpensesCents,
-            ID_CARE_DEDUCTION_CAP_CENTS,
-          )
+      careEligible && careNetExpensesCents > 0 && careReducedCapCents > 0 && careQualifyingPersons > 0
+        ? Math.min(careNetExpensesCents, careEarnedLimitCents, careReducedCapCents)
         : 0;
     const obbbSubtractionCents =
       input.taxYear >= 2025

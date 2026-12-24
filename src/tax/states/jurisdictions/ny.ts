@@ -34,6 +34,7 @@ import {
   nyTableMidpointCents,
 } from "./ny-local.js";
 import { nyPensionAnnuityExclusionCents, nyPensionExclusionWarnings } from "./ny-pension.js";
+import { nyLocalWithholdingSummary } from "./ny-withholding.js";
 import { allocateYonkersIncome } from "./ny-yonkers.js";
 
 type Schedule = "single" | "mfj" | "hoh";
@@ -171,21 +172,7 @@ export const NY_STATE_MODULE: StateModule<"NY"> = {
       math.line(input.nyAlimonyPaidSubtractionCents),
     ]);
     const agiCents = Math.max(0, sumSafeCents([subtotal, -subtractions]));
-    const nyLocWh = (names: readonly string[], field: "box19NycWithheldCents" | "box19YonkersWithheldCents") =>
-      math.line(
-        sumSafeCents(
-          input.w2s.map((w) =>
-            sumSafeCents([
-              w[field] ?? 0,
-              w.state.trim().toUpperCase() === "NY" && names.includes((w.box20LocalityName ?? "").trim().toUpperCase())
-                ? (w.box19LocalWithheldCents ?? 0)
-                : 0,
-            ]),
-          ),
-        ),
-      );
-    const nyc = nyLocWh(["NYC", "NEW YORK", "NEW YORK CITY"], "box19NycWithheldCents");
-    const yonkers = nyLocWh(["YONKERS", "YON"], "box19YonkersWithheldCents");
+    const { nycCents: nyc, yonkersCents: yonkers, warnings: localWithholdingWarnings } = nyLocalWithholdingSummary(input, math);
     const standardCents =
       input.filingStatus === "single" && input.primaryClaimable === true
         ? d(NY_DEPENDENT_SINGLE_DEDUCTION_DOLLARS)
@@ -253,6 +240,7 @@ export const NY_STATE_MODULE: StateModule<"NY"> = {
       amountOwedLine: "80",
       warnings: [
         ...local.warnings,
+        ...localWithholdingWarnings,
         ...muni.muniInterestWarnings,
         ...(mfsHouseholdWarning ? [mfsHouseholdWarning] : []),
         ...(householdCreditCents > 0 || local.nycHouseholdCreditCents > 0 ? [NY_HOUSEHOLD_DEPENDENT_WARNING] : []),

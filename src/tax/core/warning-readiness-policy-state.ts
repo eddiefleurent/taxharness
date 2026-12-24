@@ -196,6 +196,7 @@ export const STATE_WARNING_READINESS_POLICY = {
       "Confirm with NYS that a STAR credit amount belongs on 2026 Form IT-201-ATT other refundable credits (line 71); tax.ny.gov says STAR credits received are not reported on the return.",
   },
   NY_TUITION_BILLS_REQUIRED: ADVISORY,
+  NY_W2_LOCAL_WITHHOLDING_CONFLICT: ADVISORY,
   OH_LOCAL_INCOME_TAX: ADVISORY,
   OH_SCHEDULE_E_REVIEW: ADVISORY,
   OK_FORM_538S_HOUSEHOLD_INCOME_REVIEW: ADVISORY,

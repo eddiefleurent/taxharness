@@ -136,6 +136,8 @@ export interface StateFederalContext {
   netPremiumTaxCreditCents?: number;
   form2441EarnedIncomeLimitCents?: number;
   form2441CreditRatePercent?: number;
+  form2441ExcludedEmployerBenefitsCents?: number;
+  form2441EligibleExpensesCents?: number;
   form6251?: StateFederalForm6251Context;
   form8958?: Form8958Result;
 }

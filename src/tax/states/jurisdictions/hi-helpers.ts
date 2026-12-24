@@ -3,7 +3,9 @@ import type { LineMath } from "../../core/line-math.js";
 import { sumSafeCents } from "../../core/money.js";
 import type { FilingStatus, TaxReturnInput } from "../../core/schemas.js";
 import { applyMillionths, computeBracketTaxCents, computeFlatTaxCents, exemptionCount, type ProgressiveBracket } from "../brackets.js";
+import { excludedDependentCareBenefitsCents } from "../dependent-care-benefits.js";
 import { dayOfYear, daysInTaxYear, parseIsoDate } from "../move-dates.js";
+import type { StateFederalContext } from "../types.js";
 
 const HI_CAPITAL_GAIN_RATE = 72_500;
 const HI_CDCC_ONE_CAP_CENTS = d(10_000);
@@ -112,15 +114,20 @@ export function hiCdccQualifyingPersons(input: TaxReturnInput): { count: number;
 
 export function hiCdccCents(
   input: TaxReturnInput,
+  federal: StateFederalContext,
   hiAgiCents: number,
-  earnedIncomeLimitCents: number | undefined,
   qualifyingPersons: number,
   math: LineMath,
 ): number {
   const mfsBlocked = (HI_CDCC_MFS_BLOCKED[input.filingStatus] ?? false) && !input.dependentCareMfsException;
   if (mfsBlocked || qualifyingPersons <= 0 || input.dependentCareExpensesCents <= 0) return 0;
   const capCents = qualifyingPersons >= 2 ? HI_CDCC_TWO_CAP_CENTS : HI_CDCC_ONE_CAP_CENTS;
-  const eligibleCents = Math.min(input.dependentCareExpensesCents, capCents, earnedIncomeLimitCents ?? Number.MAX_SAFE_INTEGER);
+  const earnedLimitCents = federal.form2441EarnedIncomeLimitCents ?? Number.MAX_SAFE_INTEGER;
+  const excludedCents = excludedDependentCareBenefitsCents(input, federal, input.dependentCareExpensesCents, earnedLimitCents, math);
+  const reducedCapCents = Math.max(0, sumSafeCents([capCents, -excludedCents]));
+  const netExpensesCents = Math.max(0, sumSafeCents([input.dependentCareExpensesCents, -excludedCents]));
+  const eligibleCents = Math.min(netExpensesCents, reducedCapCents, earnedLimitCents);
+  if (eligibleCents <= 0) return 0;
   const rateMillionths = HI_CDCC_TIERS.find((tier) => hiAgiCents <= tier.maxAgiCents)?.rateMillionths ?? 150_000;
   return applyMillionths(eligibleCents, rateMillionths, math);
 }
