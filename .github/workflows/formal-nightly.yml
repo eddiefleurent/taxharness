@@ -79,6 +79,67 @@ jobs:
       - name: Verify Z3 and state-graph formal checks (uncached)
         run: make verify-formal-z3
 
-      - name: Verify full mutation fidelity and coverage manifest
+      - name: Verify mutation coverage manifest
         if: ${{ !cancelled() }}
-        run: make verify-formal-mutation
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: bun formal/mutation/coverage-manifest.ts --python formal/.venv/bin/python
+
+      - name: Verify federal conservation
+        if: ${{ !cancelled() }}
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: bun formal/mutation/federal-conservation.ts formal/.venv/bin/python
+
+  formal-mutation:
+    name: Nightly full mutation fidelity (shard ${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      Z3_SOLVER_VERSION: "5.4.1.0"
+      TAXHARNESS_Z3_RETRY_TIMEOUT_MS: "0"
+      TAXHARNESS_FORMAL_NOCACHE: "1"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Bun and install dependencies
+        uses: ./.github/actions/setup-bun
+
+      - name: Detect Python version and patch level
+        id: python-version
+        run: echo "version=$(python3 -c 'import re, sys; print(re.sub(r"[^A-Za-z0-9._-]+", "-", sys.version))')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Z3 Python virtualenv
+        id: z3-venv-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: formal/.venv
+          key: z3-venv-${{ runner.os }}-${{ runner.arch }}-py${{ steps.python-version.outputs.version }}-z3-solver-${{ env.Z3_SOLVER_VERSION }}
+
+      - name: Cache pip
+        if: steps.z3-venv-cache.outputs.cache-hit != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-${{ runner.arch }}-py${{ steps.python-version.outputs.version }}-z3-solver-${{ env.Z3_SOLVER_VERSION }}
+
+      - name: Install Z3
+        if: steps.z3-venv-cache.outputs.cache-hit != 'true'
+        run: |
+          python3 -m venv formal/.venv
+          formal/.venv/bin/pip install "z3-solver==${Z3_SOLVER_VERSION}"
+
+      - name: Verify full mutation fidelity
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+          MUTATION_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+        run: bun formal/mutation/check-mutation-fidelity.ts --python formal/.venv/bin/python --shard "$MUTATION_SHARD"

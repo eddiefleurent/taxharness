@@ -168,7 +168,7 @@ type WorkflowJob = {
   needs?: string[] | string;
   env?: Record<string, string>;
   "timeout-minutes"?: number;
-  strategy?: { matrix?: Record<string, unknown> };
+  strategy?: { "fail-fast"?: boolean; matrix?: Record<string, unknown> };
   steps?: WorkflowStep[];
 };
 
@@ -182,11 +182,18 @@ function jobSteps(jobs: Record<string, WorkflowJob>, jobId: string): WorkflowSte
   return job?.steps ?? [];
 }
 
+function jobRuns(jobs: Record<string, WorkflowJob>, jobId: string): string {
+  return jobSteps(jobs, jobId)
+    .map((step) => step.run ?? "")
+    .join("\n");
+}
+
 function needsList(job: WorkflowJob): string[] {
   if (job.needs === undefined) return [];
   return Array.isArray(job.needs) ? job.needs : [job.needs];
 }
 
+const FIDELITY = "formal/mutation/check-mutation-fidelity.ts";
 const CACHE_PIN = "@55cc8345863c7cc4c66a329aec7e433d2d1c52a9";
 
 describe("CI workflow structure: build split, single Bun-cache saver, and Vitest shards", () => {
@@ -260,6 +267,7 @@ describe("CI workflow structure: build split, single Bun-cache saver, and Vitest
       "e2e-browser",
       "mcp-contracts",
       "formal-verify",
+      "formal-mutation",
     ]);
     const checkStep = jobSteps(ci, "verify").find((step) => step.name === "Verify all required checks succeeded");
     expect(checkStep, "verify result-check step missing").not.toBeUndefined();
@@ -323,16 +331,18 @@ describe("CI workflow invariants: concurrency, dead plumbing removed, and formal
     expect(ciRaw).toContain("Z3 and state-graph formal checks");
   });
 
-  it("wires diff-scoped mutation and manifest checks into formal-verify and full mutation verification into formal-nightly", () => {
+  it("wires manifest and conservation checks into formal-verify and diff-scoped mutant replay into formal-mutation", () => {
     const ci = workflowJobs(".github/workflows/ci.yml");
-    const formalSteps = jobSteps(ci, "formal-verify");
-    const checkout = formalSteps.find((step) => step.uses?.startsWith("actions/checkout@"));
+    const verifyRuns = jobRuns(ci, "formal-verify");
+    expect(verifyRuns).toContain("formal/mutation/coverage-manifest.ts");
+    expect(verifyRuns).toContain("formal/mutation/federal-conservation.ts");
+    expect(verifyRuns).not.toContain(FIDELITY);
+
+    const mutationSteps = jobSteps(ci, "formal-mutation");
+    const checkout = mutationSteps.find((step) => step.uses?.startsWith("actions/checkout@"));
     expect(checkout?.with?.["fetch-depth"]).toBe(0);
-    const formalRuns = formalSteps.map((step) => step.run ?? "").join("\n");
-    expect(formalRuns).toContain("formal/mutation/coverage-manifest.ts");
-    expect(formalRuns).toContain("formal/mutation/check-mutation-fidelity.ts");
-    expect(formalRuns).toContain("--changed-from");
-    expect(formalRuns).toContain("formal/mutation/federal-conservation.ts");
+    const mutationRuns = jobRuns(ci, "formal-mutation");
+    expect(mutationRuns).toContain("--changed-from");
     for (const anchored of [
       "src/pipeline/crossfoot.ts",
       "src/pipeline/dedupe.ts",
@@ -341,29 +351,53 @@ describe("CI workflow invariants: concurrency, dead plumbing removed, and formal
       "src/ai/native-pdf/native-pdf-crossfoot.ts",
       "src/ai/native-pdf/native-pdf-statement.ts",
     ]) {
-      expect(formalRuns).toContain(anchored);
+      expect(mutationRuns).toContain(anchored);
     }
-    expect(formalRuns).toContain("bun formal/mutation/check-mutation-fidelity.ts --python formal/.venv/bin/python\n");
     expect(ci["pr-check"]?.["timeout-minutes"]).toBeGreaterThanOrEqual(30);
     expect(ci["formal-verify"]?.["timeout-minutes"]).toBeGreaterThanOrEqual(30);
-
-    const nightly = workflowJobs(".github/workflows/formal-nightly.yml");
-    const nightlyRuns = jobSteps(nightly, "formal-reference")
-      .map((step) => step.run ?? "")
-      .join("\n");
-    expect(nightlyRuns).toContain("make verify-formal-mutation");
   });
 
-  it("runs the nightly full mutation check after a failed proof step, uncached and with the same solver strategy as CI", () => {
+  it.each([
+    [".github/workflows/ci.yml", 2],
+    [".github/workflows/formal-nightly.yml", 1],
+  ])("replays every mutant shard exactly once in %s", (file, invocations) => {
+    const job = workflowJobs(file)["formal-mutation"];
+    const shards = job?.strategy?.matrix?.shard;
+    if (!Array.isArray(shards)) throw new Error(`${file} formal-mutation has no shard matrix`);
+    expect(shards.length).toBeGreaterThanOrEqual(3);
+    expect(shards).toEqual(Array.from({ length: shards.length }, (_, index) => index + 1));
+    expect(Object.keys(job?.strategy?.matrix ?? {})).toEqual(["shard"]);
+    expect(job?.strategy?.["fail-fast"]).toBe(false);
+    expect(job?.["timeout-minutes"]).toBeGreaterThanOrEqual(30);
+    const replays = (job?.steps ?? []).flatMap((step) =>
+      (step.run ?? "")
+        .split("\n")
+        .filter((line) => line.includes(FIDELITY))
+        .map((line) => ({ line, shard: step.env?.MUTATION_SHARD })),
+    );
+    expect(replays).toHaveLength(invocations);
+    for (const { line, shard } of replays) {
+      expect(line).toContain('--shard "$MUTATION_SHARD"');
+      expect(shard).toBe("$" + "{{ matrix.shard }}/" + "$" + "{{ strategy.job-total }}");
+    }
+  });
+
+  it("runs the nightly mutation checks after a failed proof step, uncached and with the same solver strategy as CI", () => {
     const nightly = workflowJobs(".github/workflows/formal-nightly.yml");
     const steps = jobSteps(nightly, "formal-reference");
-    const mutationIndex = steps.findIndex((step) => step.run === "make verify-formal-mutation");
     const proofIndex = steps.findIndex((step) => step.run === "make verify-formal-z3");
     expect(proofIndex).toBeGreaterThanOrEqual(0);
-    expect(mutationIndex).toBeGreaterThan(proofIndex);
-    expect(steps[mutationIndex]?.if).toBe("$" + "{{ !cancelled() }}");
-    expect(nightly["formal-reference"]?.env?.TAXHARNESS_FORMAL_NOCACHE).toBe("1");
-    expect(nightly["formal-reference"]?.env).not.toHaveProperty("TAXHARNESS_FORMAL_REFERENCE");
+    for (const script of ["formal/mutation/coverage-manifest.ts", "formal/mutation/federal-conservation.ts"]) {
+      const index = steps.findIndex((step) => step.run?.includes(script));
+      expect(index, script).toBeGreaterThan(proofIndex);
+      expect(steps[index]?.if).toBe("$" + "{{ !cancelled() }}");
+    }
+    expect(needsList(nightly["formal-mutation"]!)).toEqual([]);
+    expect(jobRuns(nightly, "formal-mutation")).not.toContain("--changed-from");
+    for (const jobId of ["formal-reference", "formal-mutation"]) {
+      expect(nightly[jobId]?.env?.TAXHARNESS_FORMAL_NOCACHE).toBe("1");
+      expect(nightly[jobId]?.env).not.toHaveProperty("TAXHARNESS_FORMAL_REFERENCE");
+    }
     expect(steps.map((step) => step.name ?? "").join("\n")).not.toContain("Spock");
   });
 

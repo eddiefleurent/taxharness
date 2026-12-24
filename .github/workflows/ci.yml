@@ -531,6 +531,7 @@ jobs:
         e2e-browser,
         mcp-contracts,
         formal-verify,
+        formal-mutation,
       ]
     if: always()
     runs-on: ubuntu-latest
@@ -548,6 +549,7 @@ jobs:
           E2E_BROWSER: ${{ needs.e2e-browser.result }}
           MCP_CONTRACTS: ${{ needs.mcp-contracts.result }}
           FORMAL_VERIFY: ${{ needs.formal-verify.result }}
+          FORMAL_MUTATION: ${{ needs.formal-mutation.result }}
         run: |
           set -euo pipefail
           if [ "${EVENT_NAME}" = "pull_request" ]; then
@@ -567,7 +569,8 @@ jobs:
             "export-gates:${EXPORT_GATES}" \
             "e2e-browser:${E2E_BROWSER}" \
             "mcp-contracts:${MCP_CONTRACTS}" \
-            "formal-verify:${FORMAL_VERIFY}"; do
+            "formal-verify:${FORMAL_VERIFY}" \
+            "formal-mutation:${FORMAL_MUTATION}"; do
             job="${pair%%:*}"
             result="${pair#*:}"
             if [ "${job}" = "pr-check" ]; then
@@ -587,10 +590,9 @@ jobs:
     name: Z3 and state-graph formal checks
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    # Z3 timeout retries are disabled (TAXHARNESS_Z3_RETRY_TIMEOUT_MS=0), while
-    # fail-closed full-suite mutation runs (formal harness edits or missing base_ref)
-    # need headroom comparable to formal-nightly's 30-minute budget.
-    timeout-minutes: 40
+    # Z3 timeout retries are disabled (TAXHARNESS_Z3_RETRY_TIMEOUT_MS=0). Mutant
+    # replay runs in the sharded formal-mutation job.
+    timeout-minutes: 30
     permissions:
       contents: read
     env:
@@ -601,7 +603,6 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - name: Set up Bun and install dependencies
@@ -648,10 +649,67 @@ jobs:
           PYTHONDONTWRITEBYTECODE: "1"
         run: bun formal/mutation/coverage-manifest.ts --python formal/.venv/bin/python
 
-      - name: Verify diff-scoped mutation fidelity and federal conservation
+      - name: Verify federal conservation
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: bun formal/mutation/federal-conservation.ts formal/.venv/bin/python
+
+  # A full mutant sweep exceeds one runner's job timeout, so every shard replays a
+  # disjoint slice. Add shards here as mutation coverage grows.
+  formal-mutation:
+    name: Mutation fidelity (shard ${{ matrix.shard }})
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      Z3_SOLVER_VERSION: "5.4.1.0"
+      TAXHARNESS_Z3_RETRY_TIMEOUT_MS: "0"
+      TAXHARNESS_FORMAL_NOCACHE: "1"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Bun and install dependencies
+        uses: ./.github/actions/setup-bun
+
+      - name: Detect Python version and patch level
+        id: python-version
+        run: echo "version=$(python3 -c 'import re, sys; print(re.sub(r"[^A-Za-z0-9._-]+", "-", sys.version))')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Z3 Python virtualenv
+        id: z3-venv-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: formal/.venv
+          key: z3-venv-${{ runner.os }}-${{ runner.arch }}-py${{ steps.python-version.outputs.version }}-z3-solver-${{ env.Z3_SOLVER_VERSION }}
+
+      - name: Cache pip
+        if: steps.z3-venv-cache.outputs.cache-hit != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-${{ runner.arch }}-py${{ steps.python-version.outputs.version }}-z3-solver-${{ env.Z3_SOLVER_VERSION }}
+
+      - name: Install Z3
+        if: steps.z3-venv-cache.outputs.cache-hit != 'true'
+        run: |
+          python3 -m venv formal/.venv
+          formal/.venv/bin/pip install "z3-solver==${Z3_SOLVER_VERSION}"
+
+      - name: Verify diff-scoped mutation fidelity
         env:
           PYTHONDONTWRITEBYTECODE: "1"
           PUSH_BEFORE_SHA: ${{ github.event.before }}
+          MUTATION_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
         run: |
           set -euo pipefail
           base_ref="${PUSH_BEFORE_SHA:-}"
@@ -659,9 +717,8 @@ jobs:
             base_ref="HEAD~1"
           fi
           if ! git rev-parse --verify "$base_ref" >/dev/null 2>&1; then
-            echo "base ref $base_ref unavailable; running full mutation fidelity and federal conservation checks"
-            bun formal/mutation/check-mutation-fidelity.ts --python formal/.venv/bin/python
-            bun formal/mutation/federal-conservation.ts formal/.venv/bin/python
+            echo "base ref $base_ref unavailable; running full mutation fidelity checks"
+            bun formal/mutation/check-mutation-fidelity.ts --python formal/.venv/bin/python --shard "$MUTATION_SHARD"
             exit 0
           fi
           if [ -n "$(git diff --name-only "${base_ref}...HEAD" -- \
@@ -673,8 +730,7 @@ jobs:
             src/pipeline/dedupe-lots.ts \
             src/ai/native-pdf/native-pdf-crossfoot.ts \
             src/ai/native-pdf/native-pdf-statement.ts)" ]; then
-            bun formal/mutation/check-mutation-fidelity.ts --python formal/.venv/bin/python --changed-from "$base_ref"
-            bun formal/mutation/federal-conservation.ts formal/.venv/bin/python
+            bun formal/mutation/check-mutation-fidelity.ts --python formal/.venv/bin/python --changed-from "$base_ref" --shard "$MUTATION_SHARD"
           else
             echo "no changes under src/tax/, formal/, or anchored pipeline/native-pdf modules since $base_ref; skipping diff-scoped mutation gate"
           fi

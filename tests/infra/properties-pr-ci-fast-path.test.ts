@@ -120,6 +120,7 @@ const PUSH_ONLY_JOBS = [
   "e2e-browser",
   "mcp-contracts",
   "formal-verify",
+  "formal-mutation",
 ] as const;
 
 const SHA_PINNED_USES = /^[^@]+@[0-9a-f]{40}$/;
@@ -302,6 +303,7 @@ describe("verify aggregator behavior: PR accepts only pr-check, full-suite event
       ["push", { "export-gates": "skipped" }],
       ["push", { "pr-check": "success" }],
       ["merge_group", { "formal-verify": "cancelled" }],
+      ["push", { "formal-mutation": "cancelled" }],
       ["workflow_dispatch", { "mcp-contracts": "failure" }],
     ];
     for (const [eventName, overrides] of cases) {
