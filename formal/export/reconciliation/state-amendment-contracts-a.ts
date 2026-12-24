@@ -343,6 +343,7 @@ const STATE_AMENDMENT_CONTRACTS_PART_A: readonly StateAmendmentContract[] = [
       const F = MI_1040_FIELDS;
       const line25 = readDollarInt(rb, F.totalTaxLiability, ctx.label);
       const line28b = readOptionalDollarInt(rb, F.michiganEitc);
+      const line30 = readOptionalDollarInt(rb, F.ptetCredit);
       const line31 = readDollarInt(rb, F.withholding, ctx.label);
       const line32 = readDollarInt(rb, F.estimatedPayments, ctx.label);
       const line33c = readDollarInt(rb, "Line 33c", ctx.label);
@@ -350,7 +351,11 @@ const STATE_AMENDMENT_CONTRACTS_PART_A: readonly StateAmendmentContract[] = [
       const line36 = readDollarInt(rb, F.amountOwed, ctx.label);
       const line37 = readDollarInt(rb, F.overpayment, ctx.label);
       const line39 = readDollarInt(rb, F.refund, ctx.label);
-      assertLineEquation(`${ctx.label} Line 34 = Line 28b + Line 31 + Line 32 + Line 33c`, line34, line28b + line31 + line32 + line33c);
+      assertLineEquation(
+        `${ctx.label} Line 34 = Line 28b + Line 30 + Line 31 + Line 32 + Line 33c`,
+        line34,
+        line28b + line30 + line31 + line32 + line33c,
+      );
       assertLineEquation(`${ctx.label} Line 37 - Line 36 = Line 34 - Line 25`, line37 - line36, line34 - line25);
       assertLineEquation(`${ctx.label} Line 39 = Line 37`, line39, line37);
       return 3;

@@ -4,7 +4,7 @@ import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { AmendmentReport, StateAmendmentReport } from "../../tax/index.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
-import { GA_500_FIELDS, mapGa500Fields, mapMi1040Fields, mapOhIt1040Fields } from "../states/il-pa-oh-ga-mi-field-maps.js";
+import { GA_500_FIELDS, MI_1040_FIELDS, mapGa500Fields, mapMi1040Fields, mapOhIt1040Fields } from "../states/il-pa-oh-ga-mi-field-maps.js";
 import type { StateAmendmentFieldInput } from "../states/state-field-map-kit.js";
 export interface StateAmendmentPlanArgs {
   code: string;
@@ -156,10 +156,11 @@ export function residentAmendment({
     v.checkboxes["Line 33b Checkbox"] = paid > 0;
     const miTax = textDollarsToCents(v, "Line 25");
     const miEitc = textDollarsToCents(v, "Line 28b");
+    const miPtet = textDollarsToCents(v, MI_1040_FIELDS.ptetCredit);
     const miWithholding = textDollarsToCents(v, "Line 31");
     const miEstimated = textDollarsToCents(v, "Line 32");
     const miLine33c = sumSafeCents([paid, -prior]);
-    const miLine34 = sumSafeCents([miEitc, miWithholding, miEstimated, miLine33c]);
+    const miLine34 = sumSafeCents([miEitc, miPtet, miWithholding, miEstimated, miLine33c]);
     const miDue = Math.max(0, sumSafeCents([miTax, -miLine34]));
     const miRefund = Math.max(0, sumSafeCents([miLine34, -miTax]));
     Object.assign(v.text, {
