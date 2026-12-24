@@ -53,6 +53,28 @@ describe("findEnclosingDict budget exhaustion", () => {
     const found = findEnclosingDict(encoder.encode(text), text.indexOf("/Type"));
     expect(found?.start).toBe(0);
   });
+
+  it("ignores /Type tokens nested inside arrays while still resolving post-array and inner-dict keys", () => {
+    const inArray = "<< /Arr [/Type /ObjStm /Type /XRef] /Length 4 >>";
+    expect(findEnclosingDict(encoder.encode(inArray), inArray.indexOf("/Type"))).toBeNull();
+
+    const inNestedArray = "<< /Arr [[/Type /ObjStm]] /Length 4 >>";
+    expect(findEnclosingDict(encoder.encode(inNestedArray), inNestedArray.indexOf("/Type"))).toBeNull();
+
+    const afterArray = "<< /Filter [/FlateDecode /Fl] /Type /ObjStm /Length 4 >>";
+    expect(findEnclosingDict(encoder.encode(afterArray), afterArray.indexOf("/Type"))).toEqual({ start: 0, end: afterArray.length });
+
+    const dictInArray = "<< /Arr [ << /Type /ObjStm >> ] /Length 4 >>";
+    const innerStart = dictInArray.indexOf("<<", 2);
+    expect(findEnclosingDict(encoder.encode(dictInArray), dictInArray.indexOf("/Type"))).toEqual({
+      start: innerStart,
+      end: dictInArray.indexOf(">>", innerStart) + 2,
+    });
+
+    const budget = { remaining: 20 };
+    expect(findEnclosingDict(encoder.encode(afterArray), afterArray.indexOf("/Type"), budget)).toBeNull();
+    expect(budget.remaining).toBeLessThanOrEqual(0);
+  });
 });
 
 describe("compressed PDF scan work", () => {
@@ -67,6 +89,37 @@ describe("compressed PDF scan work", () => {
       `%PDF-1.5\n<< /Type % << /Type /${type} /Filter 9 0 R /Size 999999 >> stream\n/ObjStm /Length 0 >> stream\nendstream\n`,
     );
     await expect(preflightPdfBytes(bytes, bytes.length)).rejects.toMatchObject({ reason: "too_complex" });
+  });
+
+  it.each(["ObjStm", "XRef"])(
+    "completes in linear time for thousands of repeated /Type /%s tokens inside a stream dictionary array",
+    async (type) => {
+      const body = deflateStages(encoder.encode("ok"), 1);
+      const repeated = `/Type /${type} `.repeat(4000);
+      const pdf = wrapStreamPdf(`/Arr [${repeated}] /Filter /FlateDecode`, body);
+      const started = performance.now();
+      await expect(preflightPdfBytes(pdf, 20_000_000)).rejects.toMatchObject({
+        reason: expect.stringMatching(/^(unreadable|too_complex)$/),
+      });
+      expect(performance.now() - started).toBeLessThan(50);
+    },
+  );
+
+  it("fails fast with too_complex when Loop 2 cumulative candidate or byte scan budget is exceeded", async () => {
+    const paddedNonStream = `%PDF-1.5\n1 0 obj\n<< /Pad (${"a".repeat(40_000)}) ${"/Type 1 0 R ".repeat(50)} >>\nendobj\n%%EOF\n`;
+    const pdf = encoder.encode(paddedNonStream);
+    const started = performance.now();
+    await expect(preflightPdfBytes(pdf, 20_000_000)).rejects.toMatchObject({ reason: "too_complex" });
+    expect(performance.now() - started).toBeLessThan(50);
+  });
+
+  it("caches visited stream dictionaries across Loop 1 and Loop 2 for repeated flat tokens without stalling", async () => {
+    const body = deflateStages(encoder.encode("ok"), 1);
+    const flatTokens = Array.from({ length: 3000 }, (_, idx) => `/K${idx} /Type /V${idx} /ObjStm`).join(" ");
+    const pdf = wrapStreamPdf(`${flatTokens} /Filter /FlateDecode`, body);
+    const started = performance.now();
+    await expect(preflightPdfBytes(pdf, 20_000_000)).resolves.toEqual({ compressed: false });
+    expect(performance.now() - started).toBeLessThan(50);
   });
 });
 
