@@ -8,10 +8,11 @@ import { FORM_5695_FIELDS } from "../federal/f5695-fields.js";
 import { FORM_8396_FIELDS } from "../federal/f8396-fields.js";
 import { FORM_8801_FIELDS } from "../federal/f8801-fields.js";
 import { FORM_8829_FIELDS } from "../federal/f8829-fields.js";
-import { FORM_8839_FIELDS } from "../federal/f8839-fields.js";
+import { FORM_8839_FIELDS, type Form8839FieldMap } from "../federal/f8839-fields.js";
+import { FORM_8839_2026_FIELDS } from "../federal/f8839-fields-2026.js";
 import { createSupportingReconciler } from "./runtime-reconcile-helpers.js";
 import type { SupportingFormValuesMap } from "./runtime-reconcile-shared.js";
-import { checkEqual, type ExportReconciliationIssue, readFieldCents } from "./runtime-reconcile-shared.js";
+import { checkEqual, type ExportReconciliationIssue, readFieldCents, selectFieldsForYear } from "./runtime-reconcile-shared.js";
 
 const SCHEDULE_F_CASH_PART_I_FIELDS: readonly string[] = [
   SCHEDULE_F_FIELDS.line1aPurchasedLivestockSales,
@@ -123,7 +124,11 @@ export function reconcileScheduleFAndForm2106(
   if (f8396 && f.individualBreaks?.form8396) check(f8396, FORM_8396_FIELDS.line9Credit, f.individualBreaks.form8396.creditCents);
   const f8839 = primary("f8839");
   if (f8839 && f.individualBreaks?.adoptionCredit) {
-    check(f8839, FORM_8839_FIELDS.line18NonrefundableCredit, f.individualBreaks.adoptionCredit.nonrefundableCreditCents);
+    const f8839Fields = selectFieldsForYear<Form8839FieldMap>(f.taxYear, FORM_8839_FIELDS, { 2026: FORM_8839_2026_FIELDS });
+    check(f8839, f8839Fields.line18NonrefundableCredit, f.individualBreaks.adoptionCredit.nonrefundableCreditCents);
+    if (f8839Fields.line18bCarryforwardOut) {
+      checkNz(f8839, f8839Fields.line18bCarryforwardOut, f.individualBreaks.adoptionCredit.carryforwardOutCents);
+    }
   }
   const f8829 = primary("f8829");
   if (f8829 && f.individualBreaks?.form8829?.method === "regular") {

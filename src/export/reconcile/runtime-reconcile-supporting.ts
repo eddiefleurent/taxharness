@@ -9,7 +9,8 @@ import {
   scheduleThreePaymentsCents,
   scheduleTwoPartTwoTaxCents,
 } from "../../tax/index.js";
-import { SCHEDULE_1_FIELDS } from "../federal/f1040s1-fields.js";
+import { SCHEDULE_1_FIELDS, type Schedule1FieldMap } from "../federal/f1040s1-fields.js";
+import { SCHEDULE_1_2026_FIELDS } from "../federal/f1040s1-fields-2026.js";
 import { hsaScheduleTwoAmounts, SCHEDULE_2_FIELDS } from "../federal/f1040s2-fields.js";
 import { SCHEDULE_3_FIELDS } from "../federal/f1040s3-fields.js";
 import { SCHEDULE_3_2026_FIELDS } from "../federal/f1040s3-fields-2026.js";
@@ -17,7 +18,8 @@ import { SCHEDULE_A_FIELDS } from "../federal/f1040sa-fields.js";
 import { SCHEDULE_E_FIELDS } from "../federal/f1040se-fields.js";
 import { SCHEDULE_SE_FIELDS } from "../federal/f1040sse-fields.js";
 import { FORM_2210_FIELDS } from "../federal/f2210-fields.js";
-import { FORM_2441_FIELDS } from "../federal/f2441-fields.js";
+import { FORM_2441_FIELDS, type Form2441FieldMap } from "../federal/f2441-fields.js";
+import { FORM_2441_2026_FIELDS } from "../federal/f2441-fields-2026.js";
 import { FORM_5329_FIELDS } from "../federal/f5329-fields.js";
 import { FORM_6251_FIELDS } from "../federal/f6251-fields.js";
 import { FORM_7206_FIELDS } from "../federal/f7206-fields.js";
@@ -57,31 +59,32 @@ export function reconcileSupportingForms(
   const breaks = individualBreakAmounts(f.individualBreaks);
   const s1 = primary("f1040s1");
   if (s1) {
-    checkNz(s1, SCHEDULE_1_FIELDS.line6FarmIncome, f.scheduleF?.line34NetFarmProfitCents ?? 0);
-    check(s1, SCHEDULE_1_FIELDS.line10AdditionalIncome, scheduleOneAdditionalIncomeCents(f));
-    check(s1, SCHEDULE_1_FIELDS.line12Form2106, f.form2106?.schedule1Line12Cents ?? 0);
-    check(s1, SCHEDULE_1_FIELDS.line14MovingExpenses, f.form3903?.schedule1Line14Cents ?? 0);
-    check(s1, SCHEDULE_1_FIELDS.line24hDiscriminationLegalFees, f.legalFeeAdjustments?.schedule1Line24hCents ?? 0);
-    check(s1, SCHEDULE_1_FIELDS.line24iWhistleblowerLegalFees, f.legalFeeAdjustments?.schedule1Line24iCents ?? 0);
-    check(s1, SCHEDULE_1_FIELDS.line26Adjustments, f.adjustmentsCents);
-    check(s1, SCHEDULE_1_FIELDS.line8gAlaskaDividends, f.alaskaPermanentFundDividendsCents ?? 0);
-    check(s1, SCHEDULE_1_FIELDS.line8bGambling, f.gamblingWinningsCents ?? 0);
+    const s1Fields = selectFieldsForYear<Schedule1FieldMap>(f.taxYear, SCHEDULE_1_FIELDS, { 2026: SCHEDULE_1_2026_FIELDS });
+    checkNz(s1, s1Fields.line6FarmIncome, f.scheduleF?.line34NetFarmProfitCents ?? 0);
+    check(s1, s1Fields.line10AdditionalIncome, scheduleOneAdditionalIncomeCents(f));
+    check(s1, s1Fields.line12Form2106, f.form2106?.schedule1Line12Cents ?? 0);
+    check(s1, s1Fields.line14MovingExpenses, f.form3903?.schedule1Line14Cents ?? 0);
+    check(s1, s1Fields.line24hDiscriminationLegalFees, f.legalFeeAdjustments?.schedule1Line24hCents ?? 0);
+    check(s1, s1Fields.line24iWhistleblowerLegalFees, f.legalFeeAdjustments?.schedule1Line24iCents ?? 0);
+    check(s1, s1Fields.line26Adjustments, f.adjustmentsCents);
+    check(s1, s1Fields.line8gAlaskaDividends, f.alaskaPermanentFundDividendsCents ?? 0);
+    check(s1, s1Fields.line8bGambling, f.gamblingWinningsCents ?? 0);
     const unempCents = f.unemploymentCompensationCents ?? 0;
     const refundCents = f.taxableStateTaxRefundCents ?? 0;
-    check(s1, SCHEDULE_1_FIELDS.line7Unemployment, unempCents);
-    check(s1, SCHEDULE_1_FIELDS.line1TaxableStateTaxRefunds, refundCents);
-    check(s1, SCHEDULE_1_FIELDS.line9TotalOtherIncome, sumSafeCents([f.otherIncomeCents, -unempCents, -refundCents]));
+    check(s1, s1Fields.line7Unemployment, unempCents);
+    check(s1, s1Fields.line1TaxableStateTaxRefunds, refundCents);
+    check(s1, s1Fields.line9TotalOtherIncome, sumSafeCents([f.otherIncomeCents, -unempCents, -refundCents]));
     const hsaOtherIncomeCents = f.hsa
       ? sumSafeCents([f.hsa.primary.taxableDistributionCents, f.hsa.spouse?.taxableDistributionCents ?? 0, f.hsa.part3TotalIncomeCents])
       : 0;
-    check(s1, SCHEDULE_1_FIELDS.line8fForm8889, hsaOtherIncomeCents);
+    check(s1, s1Fields.line8fForm8889, hsaOtherIncomeCents);
     const nolCents = f.nolCarryforward?.schedule1Line8aCents ?? 0;
-    check(s1, SCHEDULE_1_FIELDS.line8aNetOperatingLoss, Math.abs(nolCents));
+    check(s1, s1Fields.line8aNetOperatingLoss, Math.abs(nolCents));
     const excessBusinessLossLine8pCents = f.form461?.schedule1Line8pCents ?? f.excessBusinessLoss?.schedule1Line8pCents ?? 0;
-    check(s1, SCHEDULE_1_FIELDS.line8pExcessBusinessLoss, excessBusinessLossLine8pCents);
+    check(s1, s1Fields.line8pExcessBusinessLoss, excessBusinessLossLine8pCents);
     const foreignExclusionCents = f.form2555?.netExclusionCents ?? 0;
-    check(s1, SCHEDULE_1_FIELDS.line8dForeignEarnedIncomeExclusion, -foreignExclusionCents);
-    check(s1, SCHEDULE_1_FIELDS.line24jForeignHousingDeduction, f.form2555?.housingDeductionCents ?? 0);
+    check(s1, s1Fields.line8dForeignEarnedIncomeExclusion, -foreignExclusionCents);
+    check(s1, s1Fields.line24jForeignHousingDeduction, f.form2555?.housingDeductionCents ?? 0);
     const line8zCents = sumSafeCents([
       f.otherIncomeCents,
       foreignExclusionCents,
@@ -93,7 +96,7 @@ export function reconcileSupportingForms(
       -unempCents,
       -refundCents,
     ]);
-    check(s1, SCHEDULE_1_FIELDS.line8zOtherIncome, line8zCents);
+    check(s1, s1Fields.line8zOtherIncome, line8zCents);
   }
   reconcileSchedule1AAndForm8863(result, forms, issues);
   const s2 = primary("f1040s2");
@@ -238,9 +241,10 @@ export function reconcileSupportingForms(
   }
   const f2441 = primary("f2441");
   if (f2441 && f.form2441) {
-    checkIfPresent(f2441, FORM_2441_FIELDS.line11Credit, f.form2441.creditCents);
-    checkNz(f2441, FORM_2441_FIELDS.line25Excluded, f.form2441.excludedEmployerBenefitsCents);
-    checkNz(f2441, FORM_2441_FIELDS.line26Taxable, f.form2441.taxableEmployerBenefitsCents);
+    const f2441Fields = selectFieldsForYear<Form2441FieldMap>(f.taxYear, FORM_2441_FIELDS, { 2026: FORM_2441_2026_FIELDS });
+    checkIfPresent(f2441, f2441Fields.line11Credit, f.form2441.creditCents);
+    checkNz(f2441, f2441Fields.line25Excluded, f.form2441.excludedEmployerBenefitsCents);
+    checkNz(f2441, f2441Fields.line26Taxable, f.form2441.taxableEmployerBenefitsCents);
   }
   const f5329Copies = copiesOf("f5329");
   if (f5329Copies && f5329Copies.length > 0) {

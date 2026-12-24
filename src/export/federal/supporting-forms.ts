@@ -7,6 +7,7 @@ import { parseExportInput } from "../parse-export-input.js";
 import { form461Triggered, mapForm461Fields } from "./f461-fields.js";
 import { form982Triggered, mapForm982Fields } from "./f982-fields.js";
 import { mapSchedule1Fields, scheduleOneTriggered } from "./f1040s1-fields.js";
+import { mapSchedule12026Fields } from "./f1040s1-fields-2026.js";
 import { mapSchedule1AFields, scheduleOneATriggered } from "./f1040s1a-fields.js";
 import { mapSchedule1A2026Fields } from "./f1040s1a-fields-2026.js";
 import { mapSchedule2Fields, scheduleTwoTriggered } from "./f1040s2-fields.js";
@@ -26,6 +27,7 @@ import { form1116Triggered, mapForm1116Fields } from "./f1116-fields.js";
 import { form2106Triggered, mapForm2106Fields } from "./f2106-fields.js";
 import { form2210Triggered, mapForm2210Fields } from "./f2210-fields.js";
 import { form2441Triggered, mapForm2441Fields } from "./f2441-fields.js";
+import { mapForm24412026Fields } from "./f2441-fields-2026.js";
 import { form3903Triggered, mapForm3903Fields } from "./f3903-fields.js";
 import { form4137Triggered, mapForm4137Fields } from "./f4137-fields.js";
 import { form4562Triggered, mapForm4562Fields } from "./f4562-fields.js";
@@ -49,6 +51,7 @@ import { form8815Triggered, mapForm8815Fields } from "./f8815-fields.js";
 import { form8824Triggered, mapForm8824Fields } from "./f8824-fields.js";
 import { form8829Triggered, mapForm8829Fields } from "./f8829-fields.js";
 import { form8839Triggered, mapForm8839Fields } from "./f8839-fields.js";
+import { mapForm88392026Fields } from "./f8839-fields-2026.js";
 import { form8853Triggered, mapForm8853Fields } from "./f8853-fields.js";
 import { form8863Triggered, mapForm8863Fields } from "./f8863-fields.js";
 import { form8880Triggered, mapForm8880Fields } from "./f8880-fields.js";
@@ -102,6 +105,7 @@ export const SUPPORTING_FORMS: Record<SupportingIrsFormKey, SupportingFormDefini
     label: "Schedule 1",
     triggered: scheduleOneTriggered,
     map: mapSchedule1Fields,
+    mapByYear: { 2026: mapSchedule12026Fields },
     unattachedStep: unattached("SCHEDULE_1_LINES_8_10", "Schedule 1", "lines 8 and 10"),
   },
   f1040s1a: {
@@ -142,7 +146,7 @@ export const SUPPORTING_FORMS: Record<SupportingIrsFormKey, SupportingFormDefini
         "Complete and attach Form 2210 (including Schedule AI or Part II, box C, D, or E, if applicable) to figure or reduce the estimated tax penalty.",
     },
   },
-  f2441: { label: "Form 2441", triggered: form2441Triggered, map: mapForm2441Fields },
+  f2441: { label: "Form 2441", triggered: form2441Triggered, map: mapForm2441Fields, mapByYear: { 2026: mapForm24412026Fields } },
   f3903: { label: "Form 3903", triggered: form3903Triggered, map: mapForm3903Fields },
   f4137: {
     label: "Form 4137",
@@ -192,7 +196,7 @@ export const SUPPORTING_FORMS: Record<SupportingIrsFormKey, SupportingFormDefini
   f8815: { label: "Form 8815", triggered: form8815Triggered, map: mapForm8815Fields },
   f8824: { label: "Form 8824", triggered: form8824Triggered, map: mapForm8824Fields },
   f8829: { label: "Form 8829", triggered: form8829Triggered, map: mapForm8829Fields },
-  f8839: { label: "Form 8839", triggered: form8839Triggered, map: mapForm8839Fields },
+  f8839: { label: "Form 8839", triggered: form8839Triggered, map: mapForm8839Fields, mapByYear: { 2026: mapForm88392026Fields } },
   f8853: { label: "Form 8853", triggered: form8853Triggered, map: mapForm8853Fields },
   f8863: {
     label: "Form 8863",
