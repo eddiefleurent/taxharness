@@ -374,11 +374,15 @@ describe("disk-backed staged batch persistence and workspace/draft binding", () 
     expect(expiredRead.isError).toBe(true);
     expect(String(expiredRead.payload.error)).toBe("Batch not found or expired.");
 
-    const remaining = readdirSync(join(root, STAGED_BATCHES_DIR)).filter((name) => name.endsWith(".json"));
-    expect(remaining).toHaveLength(0);
+    const remainingAfterDiscard = readdirSync(join(root, STAGED_BATCHES_DIR)).filter((name) => name.endsWith(".json"));
+    expect(remainingAfterDiscard).not.toContain(`${tokens[0]}.json`);
+    expect(remainingAfterDiscard).toHaveLength(0);
 
     const afterExpiry = parseResult(await staged.dispatch({ action: "start", documentId: docId, taxYear: 2025 }));
     expect(afterExpiry.isError).toBe(false);
+
+    const remainingAfterStart = readdirSync(join(root, STAGED_BATCHES_DIR)).filter((name) => name.endsWith(".json"));
+    expect(remainingAfterStart).toEqual([`${String(afterExpiry.payload.token)}.json`]);
   });
 
   it("enforces directory and file permissions, rejects symlinks, and rejects traversal tokens", async () => {

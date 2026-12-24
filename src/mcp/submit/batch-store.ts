@@ -16,7 +16,7 @@ import {
 import { join } from "node:path";
 import { parseReturnJson } from "../../security/json-guard.js";
 import { errorCode, isRecord, readFileRegularNoFollow } from "../../workspace/fs-safe.js";
-import { WorkspaceBusyError, withFileLock, withFileLockAsync } from "../../workspace/lock.js";
+import { type TryLockResult, tryWithFileLock, WorkspaceBusyError, withFileLock, withFileLockAsync } from "../../workspace/lock.js";
 import { realRoot } from "../../workspace/store.js";
 import { ID, TOKEN_UUID } from "./batch-schema.js";
 
@@ -239,6 +239,10 @@ export function withStagedBatchesDirLock<T>(dir: string, fn: () => T): T {
   return withFileLock(join(dir, DIR_LOCK_FILE), fn);
 }
 
+export function tryWithBatchLock<T>(dir: string, token: string, fn: () => T): TryLockResult<T> {
+  return tryWithFileLock(batchLockPath(dir, token), fn);
+}
+
 export function withBatchLock<T>(dir: string, token: string, fn: () => T): T {
   return withFileLock(batchLockPath(dir, token), fn);
 }
@@ -269,7 +273,7 @@ function sweepExpiredBatchesWithCountsLocked(dir: string, nowMs: number): { acti
     if (!match?.[1]) continue;
     const token = match[1];
     try {
-      const alive = withBatchLock(dir, token, () => {
+      const attempt = tryWithBatchLock(dir, token, () => {
         const batch = readBatch(dir, token);
         if (!batch || (batch.expiresAt <= nowMs && !isFinalizingActive(batch, nowMs))) {
           deleteBatchFile(dir, token);
@@ -277,7 +281,7 @@ function sweepExpiredBatchesWithCountsLocked(dir: string, nowMs: number): { acti
         }
         return true;
       });
-      if (alive) active += 1;
+      if (!attempt.acquired || attempt.value) active += 1;
       else removed += 1;
     } catch (err) {
       if (err instanceof WorkspaceBusyError) active += 1;
@@ -294,6 +298,11 @@ export function sweepExpiredBatches(root: string, nowMs: number): number {
   const dir = existingStagedBatchesDir(root);
   if (dir === null) return 0;
   return withStagedBatchesDirLock(dir, () => sweepExpiredBatchesLocked(dir, nowMs));
+}
+
+export function trySweepExpiredBatches(dir: string, nowMs: number): boolean {
+  const attempt = tryWithFileLock(join(dir, DIR_LOCK_FILE), () => sweepExpiredBatchesWithCountsLocked(dir, nowMs).removed);
+  return attempt.acquired;
 }
 
 export function purgeExpiredBatches(root: string, nowMs: number = Date.now()): number {
@@ -316,13 +325,13 @@ export function purgeAllStagedBatches(root: string, nowMs: number = Date.now()):
       if (!match?.[1]) continue;
       const token = match[1];
       try {
-        const deleted = withBatchLock(dir, token, () => {
+        const attempt = tryWithBatchLock(dir, token, () => {
           const batch = readBatch(dir, token);
           if (batch && isFinalizingActive(batch, nowMs)) return false;
           deleteBatchFile(dir, token);
           return true;
         });
-        if (deleted) removed += 1;
+        if (attempt.acquired && attempt.value) removed += 1;
       } catch (err) {
         if (err instanceof WorkspaceBusyError || errorCode(err) === "ELOOP") continue;
         throw err;

@@ -6,10 +6,18 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { afterEach, describe, expect, it } from "vitest";
 import { createStagedSubmit } from "../../src/mcp/submit/batch.js";
-import { STAGED_BATCHES_DIR, withBatchLockAsync } from "../../src/mcp/submit/batch-store.js";
+import {
+  MAX_ACTIVE_BATCHES,
+  purgeAllStagedBatches,
+  purgeExpiredBatches,
+  STAGED_BATCHES_DIR,
+  sweepExpiredBatches,
+  tryWithBatchLock,
+  withBatchLockAsync,
+} from "../../src/mcp/submit/batch-store.js";
 import { dispatchWorkspaceTool } from "../../src/mcp/workspace/tools.js";
 import { isRecord } from "../../src/workspace/fs-safe.js";
-import { WorkspaceBusyError, withFileLockAsync } from "../../src/workspace/lock.js";
+import { tryWithFileLock, WorkspaceBusyError, withFileLockAsync } from "../../src/workspace/lock.js";
 import { MCP_LOCAL_SERVER } from "../helpers/mcp-server.js";
 
 const dirs: string[] = [];
@@ -291,6 +299,287 @@ describe("staged batch async lock and multi-process concurrency", () => {
       expect(restored.payload.input).toEqual(status.payload.input);
     } finally {
       await Promise.all([serverA.stopGraceful(), serverB.stopGraceful()]);
+    }
+  });
+
+  it("acquires unlocked locks via tryWithFileLock and tryWithBatchLock and returns immediately when contended", async () => {
+    const root = tempDir();
+    const lockPath = join(root, ".try-lock-test.lock");
+
+    const acquired = tryWithFileLock(lockPath, () => {
+      expect(existsSync(lockPath)).toBe(true);
+      return 42;
+    });
+    expect(acquired).toEqual({ acquired: true, value: 42 });
+    expect(existsSync(lockPath)).toBe(false);
+
+    expect(() =>
+      tryWithFileLock(lockPath, () => {
+        throw new Error("try-boom");
+      }),
+    ).toThrow("try-boom");
+    expect(existsSync(lockPath)).toBe(false);
+
+    let releaseFileLock: (() => void) | undefined;
+    const fileLockGate = new Promise<void>((resolveGate) => {
+      releaseFileLock = resolveGate;
+    });
+    const fileHolder = withFileLockAsync(lockPath, async () => {
+      await fileLockGate;
+    });
+
+    const t0 = performance.now();
+    const contendedFile = tryWithFileLock(lockPath, () => "unreachable");
+    const elapsedFile = performance.now() - t0;
+    expect(contendedFile).toEqual({ acquired: false });
+    expect(elapsedFile).toBeLessThan(50);
+
+    releaseFileLock?.();
+    await fileHolder;
+
+    const staged = createStagedSubmit({ root });
+    const started = parseResult(await staged.dispatch({ action: "start", documentId: makeDocumentId(1, "try-batch"), taxYear: 2025 }));
+    expect(started.isError).toBe(false);
+    const token = String(started.payload.token);
+    const batchesDir = join(root, STAGED_BATCHES_DIR);
+
+    expect(tryWithBatchLock(batchesDir, token, () => "batch-ok")).toEqual({ acquired: true, value: "batch-ok" });
+
+    let releaseBatchLock: (() => void) | undefined;
+    const batchLockGate = new Promise<void>((resolveGate) => {
+      releaseBatchLock = resolveGate;
+    });
+    const batchHolder = withBatchLockAsync(batchesDir, token, async () => {
+      await batchLockGate;
+    });
+
+    const t1 = performance.now();
+    const contendedBatch = tryWithBatchLock(batchesDir, token, () => "unreachable");
+    const elapsedBatch = performance.now() - t1;
+    expect(contendedBatch).toEqual({ acquired: false });
+    expect(elapsedBatch).toBeLessThan(50);
+
+    releaseBatchLock?.();
+    await batchHolder;
+  });
+
+  it("runs unrelated append, read, and discard promptly without dir lock contention while other batches are locked", async () => {
+    const root = tempDir();
+    const staged = createStagedSubmit({ root });
+    const lockedDocA = makeDocumentId(1, "locked-a");
+    const lockedDocB = makeDocumentId(1, "locked-b");
+    const appendDoc = makeDocumentId(1, "unrelated-append");
+    const readDoc = makeDocumentId(1, "unrelated-read");
+    const discardDoc = makeDocumentId(1, "unrelated-discard");
+
+    const tokenLockedA = String(
+      parseResult(await staged.dispatch({ action: "start", documentId: lockedDocA, taxYear: 2025 })).payload.token,
+    );
+    const tokenLockedB = String(
+      parseResult(await staged.dispatch({ action: "start", documentId: lockedDocB, taxYear: 2025 })).payload.token,
+    );
+    const tokenAppend = String(parseResult(await staged.dispatch({ action: "start", documentId: appendDoc, taxYear: 2025 })).payload.token);
+    const tokenRead = String(parseResult(await staged.dispatch({ action: "start", documentId: readDoc, taxYear: 2025 })).payload.token);
+    const tokenDiscard = String(
+      parseResult(await staged.dispatch({ action: "start", documentId: discardDoc, taxYear: 2025 })).payload.token,
+    );
+
+    expect(
+      parseResult(
+        await staged.dispatch({ action: "append", token: tokenRead, documents: [makeLotPage(readDoc, 1, "Read Lot", "100.00", "50.00")] }),
+      ).isError,
+    ).toBe(false);
+    expect(parseResult(await staged.dispatch({ action: "finalize", token: tokenRead })).isError).toBe(false);
+
+    const batchesDir = join(root, STAGED_BATCHES_DIR);
+    let releaseLocks: (() => void) | undefined;
+    const gate = new Promise<void>((resolveGate) => {
+      releaseLocks = resolveGate;
+    });
+    const holderA = withBatchLockAsync(batchesDir, tokenLockedA, async () => {
+      await gate;
+    });
+    const holderB = withBatchLockAsync(batchesDir, tokenLockedB, async () => {
+      await gate;
+    });
+    const dirLockHolder = withFileLockAsync(join(batchesDir, ".dir.lock"), async () => {
+      await gate;
+    });
+
+    try {
+      const tAppend = performance.now();
+      const appendRes = parseResult(
+        await staged.dispatch({
+          action: "append",
+          token: tokenAppend,
+          documents: [makeLotPage(appendDoc, 1, "Append Lot", "110.00", "60.00")],
+        }),
+      );
+      expect(performance.now() - tAppend).toBeLessThan(50);
+      expect(appendRes.isError).toBe(false);
+      expect(appendRes.payload.pagesComplete).toBe(1);
+
+      const tRead = performance.now();
+      const readRes = parseResult(await staged.dispatch({ action: "read", token: tokenRead, offset: 0 }));
+      expect(performance.now() - tRead).toBeLessThan(50);
+      expect(readRes.isError).toBe(false);
+
+      const tDiscard = performance.now();
+      const discardRes = parseResult(await staged.dispatch({ action: "discard", token: tokenDiscard }));
+      expect(performance.now() - tDiscard).toBeLessThan(50);
+      expect(discardRes.isError).toBe(false);
+      expect(discardRes.payload.discarded).toBe(true);
+    } finally {
+      releaseLocks?.();
+      await Promise.all([holderA, holderB, dirLockHolder]);
+    }
+  });
+
+  it("skips locked batches in sweeps and admits concurrent child start at batch capacity without busy errors", {
+    timeout: 30_000,
+  }, async () => {
+    const root = tempDir();
+    const realNow = Date.now();
+    let nowMs = realNow;
+    const staged = createStagedSubmit({ root, now: () => nowMs });
+    const server = await startStdioServer(root);
+
+    const lockedA = String(
+      parseResult(await staged.dispatch({ action: "start", documentId: makeDocumentId(1, "cap-lock-a"), taxYear: 2025 })).payload.token,
+    );
+    const lockedB = String(
+      parseResult(await staged.dispatch({ action: "start", documentId: makeDocumentId(1, "cap-lock-b"), taxYear: 2025 })).payload.token,
+    );
+
+    nowMs = realNow - 31 * 60 * 1000;
+    const expiredTokens: string[] = [];
+    for (let i = 2; i < MAX_ACTIVE_BATCHES; i += 1) {
+      const started = parseResult(await staged.dispatch({ action: "start", documentId: makeDocumentId(1, `cap-${i}`), taxYear: 2025 }));
+      expect(started.isError).toBe(false);
+      expiredTokens.push(String(started.payload.token));
+    }
+
+    const batchesDir = join(root, STAGED_BATCHES_DIR);
+    let releaseLocks: (() => void) | undefined;
+    const gate = new Promise<void>((resolveGate) => {
+      releaseLocks = resolveGate;
+    });
+    const holderA = withBatchLockAsync(batchesDir, lockedA, async () => {
+      await gate;
+    });
+    const holderB = withBatchLockAsync(batchesDir, lockedB, async () => {
+      await gate;
+    });
+
+    try {
+      const tSweep = performance.now();
+      const activeBeforeExpiry = sweepExpiredBatches(root, nowMs);
+      expect(performance.now() - tSweep).toBeLessThan(50);
+      expect(activeBeforeExpiry).toBe(MAX_ACTIVE_BATCHES);
+
+      const childStartPromise = server.batchCall({ action: "start", documentId: makeDocumentId(1, "child-start"), taxYear: 2025 });
+      const tConcurrentSweep = performance.now();
+      sweepExpiredBatches(root, realNow);
+      expect(performance.now() - tConcurrentSweep).toBeLessThan(50);
+
+      const childStart = await childStartPromise;
+      expect(childStart.isError).toBe(false);
+      expect(childStart.payload.busy).toBeUndefined();
+      expect(typeof childStart.payload.token).toBe("string");
+      expect(existsSync(join(batchesDir, `${lockedA}.json`))).toBe(true);
+      expect(existsSync(join(batchesDir, `${lockedB}.json`))).toBe(true);
+      for (const expiredToken of expiredTokens) {
+        expect(existsSync(join(batchesDir, `${expiredToken}.json`))).toBe(false);
+      }
+    } finally {
+      releaseLocks?.();
+      await Promise.all([holderA, holderB, server.stopGraceful()]);
+    }
+  });
+
+  it("deletes expired target batches on append, read, discard, and finalize and returns the standard expired error", async () => {
+    const root = tempDir();
+    let nowMs = 1_700_000_000_000;
+    const staged = createStagedSubmit({ root, now: () => nowMs });
+    const batchesDir = join(root, STAGED_BATCHES_DIR);
+
+    const actions = ["append", "read", "discard", "finalize"] as const;
+    for (const action of actions) {
+      const docId = makeDocumentId(1, `expire-${action}`);
+      const started = parseResult(await staged.dispatch({ action: "start", documentId: docId, taxYear: 2025 }));
+      expect(started.isError).toBe(false);
+      const token = String(started.payload.token);
+      if (action === "read" || action === "finalize") {
+        expect(
+          parseResult(
+            await staged.dispatch({ action: "append", token, documents: [makeLotPage(docId, 1, `Lot ${action}`, "100.00", "50.00")] }),
+          ).isError,
+        ).toBe(false);
+      }
+      if (action === "read") {
+        expect(parseResult(await staged.dispatch({ action: "finalize", token })).isError).toBe(false);
+      }
+
+      nowMs += 31 * 60 * 1000;
+      const req =
+        action === "append"
+          ? { action: "append", token, documents: [makeLotPage(docId, 1, "Expired Append", "100.00", "50.00")] }
+          : action === "read"
+            ? { action: "read", token, offset: 0 }
+            : { action, token };
+      const res = parseResult(await staged.dispatch(req));
+      expect(res.isError).toBe(true);
+      expect(res.payload.error).toBe("Batch not found or expired.");
+      expect(existsSync(join(batchesDir, `${token}.json`))).toBe(false);
+    }
+  });
+
+  it("skips locked batches without stalling during explicit purgeExpiredBatches and purgeAllStagedBatches", async () => {
+    const root = tempDir();
+    const nowMs = 1_700_000_000_000;
+    const staged = createStagedSubmit({ root, now: () => nowMs });
+    const batchesDir = join(root, STAGED_BATCHES_DIR);
+
+    const lockedToken = String(
+      parseResult(await staged.dispatch({ action: "start", documentId: makeDocumentId(1, "purge-lock"), taxYear: 2025 })).payload.token,
+    );
+    const unlockedExpiredToken = String(
+      parseResult(await staged.dispatch({ action: "start", documentId: makeDocumentId(1, "purge-exp"), taxYear: 2025 })).payload.token,
+    );
+    const unlockedActiveToken = String(
+      parseResult(await staged.dispatch({ action: "start", documentId: makeDocumentId(1, "purge-act"), taxYear: 2025 })).payload.token,
+    );
+
+    let releaseLock: (() => void) | undefined;
+    const gate = new Promise<void>((resolveGate) => {
+      releaseLock = resolveGate;
+    });
+    const holder = withBatchLockAsync(batchesDir, lockedToken, async () => {
+      await gate;
+    });
+
+    try {
+      const tPurgeExpired = performance.now();
+      const removedExpired = purgeExpiredBatches(root, nowMs + 31 * 60 * 1000);
+      expect(performance.now() - tPurgeExpired).toBeLessThan(50);
+      expect(removedExpired).toBe(2);
+      expect(existsSync(join(batchesDir, `${lockedToken}.json`))).toBe(true);
+      expect(existsSync(join(batchesDir, `${unlockedExpiredToken}.json`))).toBe(false);
+      expect(existsSync(join(batchesDir, `${unlockedActiveToken}.json`))).toBe(false);
+
+      const activeForAll = String(
+        parseResult(await staged.dispatch({ action: "start", documentId: makeDocumentId(1, "purge-all-act"), taxYear: 2025 })).payload
+          .token,
+      );
+      const tPurgeAll = performance.now();
+      const removedAll = purgeAllStagedBatches(root, nowMs);
+      expect(performance.now() - tPurgeAll).toBeLessThan(50);
+      expect(removedAll).toBe(1);
+      expect(existsSync(join(batchesDir, `${lockedToken}.json`))).toBe(true);
+      expect(existsSync(join(batchesDir, `${activeForAll}.json`))).toBe(false);
+    } finally {
+      releaseLock?.();
+      await holder;
     }
   });
 });

@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as fc from "fast-check";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { normalizeLockHost, WorkspaceBusyError, withFileLock, withFileLockAsync } from "../../src/workspace/lock.js";
+import { normalizeLockHost, tryWithFileLock, WorkspaceBusyError, withFileLock, withFileLockAsync } from "../../src/workspace/lock.js";
 
 const HOST = normalizeLockHost(hostname());
 const TOKEN = "00000000-0000-4000-8000-000000000001";
@@ -218,6 +218,30 @@ describe("Sidecar gate serialization and inode-verified release", () => {
     children.push(releaser);
     expect(withFileLock(lockPath, () => "after-gate-release")).toBe("after-gate-release");
     await stopChild(child);
+  });
+
+  it("returns busy immediately from tryWithFileLock while a live .break gate is held and recovers a stale gate on try", async () => {
+    const root = tempRoot();
+    const { child, pid } = await spawnSleeper();
+    const liveGateLock = join(root, ".trylive.lock");
+    writeFileSync(`${liveGateLock}.break`, lockLine(HOST, pid, Math.round(Date.now() / 1000)));
+
+    const tLive = performance.now();
+    expect(tryWithFileLock(liveGateLock, () => "bypassed")).toEqual({ acquired: false });
+    expect(performance.now() - tLive).toBeLessThan(30);
+    expect(existsSync(liveGateLock)).toBe(false);
+    await stopChild(child);
+
+    const exited = await deadPid();
+    const nowS = Math.round(Date.now() / 1000);
+    const staleGateLock = join(root, ".trystale.lock");
+    writeFileSync(`${staleGateLock}.break`, lockLine(HOST, exited, nowS));
+    writeFileSync(`${staleGateLock}.break.break`, lockLine(HOST, exited, nowS));
+    const tStale = performance.now();
+    expect(tryWithFileLock(staleGateLock, () => "try-recovered")).toEqual({ acquired: true, value: "try-recovered" });
+    expect(performance.now() - tStale).toBeLessThan(30);
+    expect(existsSync(staleGateLock)).toBe(false);
+    expect(existsSync(`${staleGateLock}.break`)).toBe(false);
   });
 
   it("recovers stale .break chains up to bounded depth and rejects deeper chains", async () => {

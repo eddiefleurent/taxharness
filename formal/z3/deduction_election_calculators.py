@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 from pathlib import Path
-from z3 import And, BoolVal, Ints, IntVal, Not
+from z3 import And, Bools, BoolVal, Ints, IntVal, Not
 
 from common import ROOT, ROUNDING_MODES, CheckError, concrete_values, expect_counterexample, prove
 from deduction_election_models import (
@@ -31,9 +31,9 @@ def prove_deduction_election_calculators() -> None:
         # 1. Charitable gifts
         mi, cf, cp, cb, af, ab, lf, lb, ef, ec = Ints("cg_mi cg_cf cg_cp cg_cb cg_af cg_ab cg_lf cg_lb cg_ef cg_ec")
         cdom = [And(x >= 0, x <= 20_000_000) for x in (mi, cf, cp, cb, af, ab, lf, lb, ef, ec)]
-        for clt, arl, lo in ((True, True, True), (False, False, False)):
-            _, law = _charitable_gifts_model(mi, cf, cp, cb, BoolVal(clt), af, ab, BoolVal(arl), lf, lb, BoolVal(lo), ef, ec, mode)
-            prove(f"deduction_election charitable-gifts {mode} clt={clt}", [*cdom, Not(law)])
+        clt, arl, lo = Bools("cg_clt cg_arl cg_lo")
+        _, law = _charitable_gifts_model(mi, cf, cp, cb, clt, af, ab, arl, lf, lb, lo, ef, ec, mode)
+        prove(f"deduction_election charitable-gifts {mode}", [*cdom, Not(law)])
         for mut, flags in (
             ("drop_cga_basis_allocation", (True, True, True)),
             ("art_unrelated_uses_fmv", (True, False, True)),
@@ -119,9 +119,9 @@ def prove_deduction_election_calculators() -> None:
             sh_ad >= 0, sh_ad <= 30,
             sh_ar >= 0, sh_ar <= 500_000,
         ]
-        for ok_flag in (False, True):
-            _, law = _schedule_c_safe_harbors_model(sh_af, BoolVal(ok_flag), sh_du, sh_dq, BoolVal(ok_flag), sh_ph, sh_pp, sh_cl, BoolVal(ok_flag), sh_ad, sh_ar, mode)
-            prove(f"deduction_election schedule-c-safe-harbors {mode} ok={ok_flag}", [*shdom, Not(law)])
+        away_and_biz, has_afs, clothes_ok = Bools("sh_away_and_biz sh_has_afs sh_clothes_ok")
+        _, law = _schedule_c_safe_harbors_model(sh_af, away_and_biz, sh_du, sh_dq, has_afs, sh_ph, sh_pp, sh_cl, clothes_ok, sh_ad, sh_ar, mode)
+        prove(f"deduction_election schedule-c-safe-harbors {mode}", [*shdom, Not(law)])
         for mut in ("allow_de_minimis_over_cap", "allow_augusta_schedule_c_deduction"):
             _, broken = _schedule_c_safe_harbors_model(sh_af, BoolVal(True), sh_du, sh_dq, BoolVal(False), sh_ph, sh_pp, sh_cl, BoolVal(True), sh_ad, sh_ar, mode, mut)
             expect_counterexample(f"deduction_election schedule-c-safe-harbors {mode} {mut} mutant", [*shdom, Not(broken)])
