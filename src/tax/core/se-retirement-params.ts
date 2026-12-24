@@ -8,6 +8,9 @@ export interface SeRetirementYearParams {
   simpleIraDeferralCapCents: number;
   simpleIraCatchUp50PlusCents: number;
   simpleIraSuperCatchUp60To63Cents: number;
+  simpleApplicableIraDeferralCapCents: number;
+  simpleApplicableIraCatchUp50PlusCents: number;
+  simpleApplicableIraSuperCatchUp60To63Cents: number;
   mandatoryRothCatchUpFicaThresholdCents: number;
 }
 
@@ -20,6 +23,9 @@ export const seRet = (
   simpleCatchUp50: number,
   simpleSuper60To63: number,
   mandatoryRothFica = 0,
+  simpleApplicableBase = 0,
+  simpleApplicableCatchUp50 = 0,
+  simpleApplicableSuper60To63 = 0,
 ): SeRetirementYearParams => ({
   section415cLimitCents: d(limit415c),
   electiveDeferral402gCents: d(deferral402g),
@@ -28,5 +34,8 @@ export const seRet = (
   simpleIraDeferralCapCents: d(simpleBase),
   simpleIraCatchUp50PlusCents: d(simpleCatchUp50),
   simpleIraSuperCatchUp60To63Cents: d(simpleSuper60To63),
+  simpleApplicableIraDeferralCapCents: d(simpleApplicableBase),
+  simpleApplicableIraCatchUp50PlusCents: d(simpleApplicableCatchUp50),
+  simpleApplicableIraSuperCatchUp60To63Cents: d(simpleApplicableSuper60To63),
   mandatoryRothCatchUpFicaThresholdCents: d(mandatoryRothFica),
 });

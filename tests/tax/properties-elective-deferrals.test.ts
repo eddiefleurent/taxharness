@@ -27,6 +27,15 @@ const IRS_SIMPLE_NOTICE_LIMITS: Record<TaxYear, { base: number; catchUp50: numbe
   2026: { base: 17_000_00, catchUp50: 4_000_00, super60To63: 5_250_00 },
 };
 
+type SimpleLimitTable = Record<TaxYear, { base: number; catchUp50: number; super60To63: number }>;
+const IRS_SIMPLE_APPLICABLE_LIMITS: SimpleLimitTable = {
+  2022: { base: 0, catchUp50: 0, super60To63: 0 },
+  2023: { base: 0, catchUp50: 0, super60To63: 0 },
+  2024: { base: 17_600_00, catchUp50: 3_850_00, super60To63: 0 },
+  2025: { base: 17_600_00, catchUp50: 3_850_00, super60To63: 5_250_00 },
+  2026: { base: 18_100_00, catchUp50: 3_850_00, super60To63: 5_250_00 },
+};
+
 function oracleCeiling(taxYear: TaxYear, age: number): number {
   const row = IRS_NOTICE_LIMITS[taxYear];
   if (age < 50) return row.base;
@@ -34,10 +43,11 @@ function oracleCeiling(taxYear: TaxYear, age: number): number {
   return row.base + row.catchUp50;
 }
 
-function oracleSimpleCeiling(taxYear: TaxYear, age: number): number {
-  const row = IRS_SIMPLE_NOTICE_LIMITS[taxYear];
+function oracleSimpleCeiling(taxYear: TaxYear, age: number, table: SimpleLimitTable = IRS_SIMPLE_NOTICE_LIMITS): number {
+  const row = table[taxYear];
+  if (row.base === 0) return 0;
   if (age < 50) return row.base;
-  if (age >= 60 && age <= 63) return row.base + row.super60To63;
+  if (age >= 60 && age <= 63 && row.super60To63 > 0) return row.base + row.super60To63;
   return row.base + row.catchUp50;
 }
 
@@ -108,7 +118,12 @@ describe("properties: IRC 402(g) elective deferrals and Form 1040 line 1h", () =
         const simpleCeiling = oracleSimpleCeiling(taxYear, primaryAge);
         const totalDeferrals = def1Cents + def2Cents;
         const simpleDeferrals = (code1 === "S" ? def1Cents : 0) + (code2 === "S" ? def2Cents : 0);
-        const rawExcess = Math.max(0, totalDeferrals - ceiling, simpleDeferrals - simpleCeiling);
+        const combinedExcess = Math.max(0, totalDeferrals - ceiling);
+        const simpleExcess = multiEmployer
+          ? Math.max(0, (code1 === "S" ? def1Cents : 0) - simpleCeiling, (code2 === "S" ? def2Cents : 0) - simpleCeiling)
+          : Math.max(0, simpleDeferrals - simpleCeiling);
+        const rawExcess = Math.max(combinedExcess, simpleExcess);
+        const simpleBinding = simpleExcess > 0 && simpleExcess >= combinedExcess;
         const expectedAddBack = roundingMode === "wholeDollar" ? roundWholeDollar(rawExcess) : rawExcess;
 
         expect(res.invariants).toEqual([]);
@@ -123,7 +138,9 @@ describe("properties: IRC 402(g) elective deferrals and Form 1040 line 1h", () =
 
         const codes = res.warnings.map((w) => w.code);
         if (rawExcess > 0) {
-          const expectedCode = multiEmployer ? "EXCESS_402G_CROSS_EMPLOYER" : "EXCESS_402G_SINGLE_EMPLOYER";
+          const expectedCode = simpleBinding
+            ? `EXCESS_SIMPLE_IRA_${multiEmployer ? "CROSS" : "SINGLE"}_EMPLOYER`
+            : `EXCESS_402G_${multiEmployer ? "CROSS" : "SINGLE"}_EMPLOYER`;
           expect(codes).toContain(expectedCode);
           const warning = res.warnings.find((w) => w.code === expectedCode);
           if (taxYear >= 2023 && [code1, code2].some((code) => code === "F" || code === "S")) {
@@ -131,8 +148,7 @@ describe("properties: IRC 402(g) elective deferrals and Form 1040 line 1h", () =
           }
           expect(warning?.message).toContain(`April 15, ${taxYear + 1}`);
         } else {
-          expect(codes).not.toContain("EXCESS_402G_CROSS_EMPLOYER");
-          expect(codes).not.toContain("EXCESS_402G_SINGLE_EMPLOYER");
+          expect(codes.filter((code) => code.startsWith("EXCESS_") && code.endsWith("_EMPLOYER"))).toEqual([]);
         }
       },
     });
@@ -532,7 +548,7 @@ describe("properties: IRC 402(g) elective deferrals and Form 1040 line 1h", () =
       expect(r.invariants).toEqual([]);
       expect(r.federal.electiveDeferrals?.totalTaxableExcessAddBackCents).toBe(expectedExcess);
       expect(r.federal.wagesCents).toBe(90_000_00 + expectedExcess);
-      expect(r.warnings.map((w) => w.code)).toContain("EXCESS_402G_SINGLE_EMPLOYER");
+      expect(r.warnings.map((w) => w.code)).toContain("EXCESS_SIMPLE_IRA_SINGLE_EMPLOYER");
     }
 
     const age61In2025 = run(2025, [mkW2("s61", "SmallCo", "S", 34_000_00, 120_000_00)], 61);
@@ -560,7 +576,9 @@ describe("properties: IRC 402(g) elective deferrals and Form 1040 line 1h", () =
         expect(res.federal.electiveDeferrals?.totalTaxableExcessAddBackCents).toBe(expectedExcess);
         expect(res.federal.wagesCents).toBe((k401Cents > 0 ? 160_000_00 : 80_000_00) + expectedExcess);
         const hasSecure2Note = res.warnings.some((w) => w.message.includes("SECURE 2.0 §117"));
-        expect(hasSecure2Note).toBe(taxYear >= 2024 && simpleExcess > 0 && simpleCents <= Math.trunc((simpleLimit * 11) / 10));
+        expect(hasSecure2Note).toBe(
+          taxYear >= 2024 && simpleExcess > 0 && simpleCents <= oracleSimpleCeiling(taxYear, primaryAge, IRS_SIMPLE_APPLICABLE_LIMITS),
+        );
       },
     });
 
@@ -576,6 +594,6 @@ describe("properties: IRC 402(g) elective deferrals and Form 1040 line 1h", () =
     const ownerUnc = run(2025, [mkW2("su", "SmallCo", "S", 20_000_00, 80_000_00, true)], 40, "mfj");
     expect(ownerUnc.federal.electiveDeferrals?.totalTaxableExcessAddBackCents).toBe(0);
     expect(ownerUnc.federal.electiveDeferrals?.primary?.ownerUncertainSuppressed).toBe(true);
-    expect(ownerUnc.warnings.map((w) => w.code)).toContain("EXCESS_402G_OWNER_UNCONFIRMED");
+    expect(ownerUnc.warnings.map((w) => w.code)).toContain("EXCESS_SIMPLE_IRA_OWNER_UNCONFIRMED");
   });
 });

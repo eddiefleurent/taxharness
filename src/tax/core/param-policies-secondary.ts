@@ -111,6 +111,38 @@ export const SECONDARY_FEDERAL_PARAM_POLICIES: Record<string, ParamIndexingPolic
     },
     2025,
   ),
+  "individualBreaks.seRetirement.simpleApplicableIraDeferralCapCents": frozen(
+    "SECURE 2.0 § 117 / IRC § 408(p)(2)(E)(i)(I) & (II)",
+    undefined,
+    {
+      2024: amend("SECURE 2.0 § 117 applicable SIMPLE limit $17,600", (from, to) => from === 0 && to === 1_760_000),
+      2025: amend("Notice 2024-80 applicable SIMPLE limit unchanged at $17,600", 1_760_000),
+      2026: amend("Notice 2025-67 applicable SIMPLE limit increased to $18,100", 1_810_000),
+    },
+    2025,
+  ),
+  "individualBreaks.seRetirement.simpleApplicableIraCatchUp50PlusCents": frozen(
+    "SECURE 2.0 § 117(b) / IRC § 414(v)(2)(B)(iii)",
+    undefined,
+    {
+      2024: amend("SECURE 2.0 § 117(b) applicable SIMPLE catch-up $3,850", (from, to) => from === 0 && to === 385_000),
+      2025: amend("Notice 2024-80 applicable SIMPLE catch-up unchanged at $3,850", 385_000),
+      2026: amend("Notice 2025-67 applicable SIMPLE catch-up unchanged at $3,850", 385_000),
+    },
+    2025,
+  ),
+  "individualBreaks.seRetirement.simpleApplicableIraSuperCatchUp60To63Cents": frozen(
+    "SECURE 2.0 § 109 / IRC § 414(v)(2)(E)(ii)",
+    undefined,
+    {
+      2025: amend(
+        "Notice 2024-80 SIMPLE age 60-63 catch-up $5,250 applies to applicable plans",
+        (from, to) => from === 0 && to === 525_000,
+      ),
+      2026: amend("Notice 2025-67 SIMPLE age 60-63 catch-up unchanged at $5,250", 525_000),
+    },
+    2025,
+  ),
   "individualBreaks.seRetirement.mandatoryRothCatchUpFicaThresholdCents": frozen(
     "IRC § 414(v)(7)",
     undefined,

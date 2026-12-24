@@ -229,7 +229,7 @@ export const INDIVIDUAL_BREAKS_PARAMS: Record<TaxYear, IndividualBreaksYearParam
     adoption: adoption(14_890, 223_410, 263_410, 0),
     adoptionAllowedByStatus: ADOPTION_ALLOWED_BY_STATUS,
     adoptionCarryforwardNeedsJointOriginByStatus: ADOPTION_CARRYFORWARD_NEEDS_JOINT_ORIGIN_BY_STATUS,
-    seRetirement: seRet(61_000, 20_500, 6_500, 0, 14_000, 3_000, 0),
+    seRetirement: seRet(61_000, 20_500, 6_500, 0, 14_000, 3_000, 0, 0, 0, 0, 0),
     ira: iraYear(6_000, 1_000, [68_000, 78_000], [109_000, 129_000], [204_000, 214_000], [129_000, 144_000], [204_000, 214_000]),
     qcdAnnualCapCents: d(100_000),
     form4562: {
@@ -260,7 +260,7 @@ export const INDIVIDUAL_BREAKS_PARAMS: Record<TaxYear, IndividualBreaksYearParam
     adoption: adoption(15_950, 239_230, 279_230, 0),
     adoptionAllowedByStatus: ADOPTION_ALLOWED_BY_STATUS,
     adoptionCarryforwardNeedsJointOriginByStatus: ADOPTION_CARRYFORWARD_NEEDS_JOINT_ORIGIN_BY_STATUS,
-    seRetirement: seRet(66_000, 22_500, 7_500, 0, 15_500, 3_500, 0),
+    seRetirement: seRet(66_000, 22_500, 7_500, 0, 15_500, 3_500, 0, 0, 0, 0, 0),
     ira: iraYear(6_500, 1_000, [73_000, 83_000], [116_000, 136_000], [218_000, 228_000], [138_000, 153_000], [218_000, 228_000]),
     qcdAnnualCapCents: d(100_000),
     form4562: {
@@ -291,7 +291,7 @@ export const INDIVIDUAL_BREAKS_PARAMS: Record<TaxYear, IndividualBreaksYearParam
     adoption: adoption(16_810, 252_150, 292_150, 0),
     adoptionAllowedByStatus: ADOPTION_ALLOWED_BY_STATUS,
     adoptionCarryforwardNeedsJointOriginByStatus: ADOPTION_CARRYFORWARD_NEEDS_JOINT_ORIGIN_BY_STATUS,
-    seRetirement: seRet(69_000, 23_000, 7_500, 0, 16_000, 3_500, 0),
+    seRetirement: seRet(69_000, 23_000, 7_500, 0, 16_000, 3_500, 0, 0, 17_600, 3_850, 0),
     ira: iraYear(7_000, 1_000, [77_000, 87_000], [123_000, 143_000], [230_000, 240_000], [146_000, 161_000], [230_000, 240_000]),
     qcdAnnualCapCents: d(105_000),
     form4562: {
@@ -322,7 +322,7 @@ export const INDIVIDUAL_BREAKS_PARAMS: Record<TaxYear, IndividualBreaksYearParam
     adoption: adoption(17_280, 259_190, 299_190, 5_000),
     adoptionAllowedByStatus: ADOPTION_ALLOWED_BY_STATUS,
     adoptionCarryforwardNeedsJointOriginByStatus: ADOPTION_CARRYFORWARD_NEEDS_JOINT_ORIGIN_BY_STATUS,
-    seRetirement: seRet(70_000, 23_500, 7_500, 11_250, 16_500, 3_500, 5_250),
+    seRetirement: seRet(70_000, 23_500, 7_500, 11_250, 16_500, 3_500, 5_250, 0, 17_600, 3_850, 5_250),
     ira: iraYear(7_000, 1_000, [79_000, 89_000], [126_000, 146_000], [236_000, 246_000], [150_000, 165_000], [236_000, 246_000]),
     qcdAnnualCapCents: d(108_000),
     form4562: {
@@ -353,7 +353,7 @@ export const INDIVIDUAL_BREAKS_PARAMS: Record<TaxYear, IndividualBreaksYearParam
     adoption: adoption(17_670, 265_080, 305_080, 5_120),
     adoptionAllowedByStatus: ADOPTION_ALLOWED_BY_STATUS,
     adoptionCarryforwardNeedsJointOriginByStatus: ADOPTION_CARRYFORWARD_NEEDS_JOINT_ORIGIN_BY_STATUS,
-    seRetirement: seRet(72_000, 24_500, 8_000, 11_250, 17_000, 4_000, 5_250, 150_000),
+    seRetirement: seRet(72_000, 24_500, 8_000, 11_250, 17_000, 4_000, 5_250, 150_000, 18_100, 3_850, 5_250),
     ira: iraYear(7_500, 1_100, [81_000, 91_000], [129_000, 149_000], [242_000, 252_000], [153_000, 168_000], [242_000, 252_000]),
     qcdAnnualCapCents: d(111_000),
     form4562: {
