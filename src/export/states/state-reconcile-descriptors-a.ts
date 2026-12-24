@@ -35,7 +35,7 @@ import { STATE_CHECKBOX_CHECKS, STATE_RADIO_CHECKS } from "./state-reconcile-sel
 import { AR_AR1000F_FIELDS } from "./ut-ar-field-maps.js";
 import { UT_TC40_FIELDS } from "./ut-ia-ks-field-maps.js";
 import { VA_760PY_FIELDS, VA_763_FIELDS } from "./va-pynr-field-maps.js";
-import { MN_M1_FIELDS, WI_FORM1_FIELDS } from "./wi-mn-field-maps.js";
+import { MN_M1_FIELDS, WI_FORM1_FIELDS, wiForm1AllocatedPaymentCents } from "./wi-mn-field-maps.js";
 
 export { std };
 
@@ -317,10 +317,12 @@ export const STATE_RECONCILE_DESCRIPTORS_A = {
   }),
   wi_form1: std({
     taxable: WI_FORM1_FIELDS.taxableIncome,
-    withholdingWithLocal: WI_FORM1_FIELDS.withholding,
-    estimated: WI_FORM1_FIELDS.estimatedPayments,
     refund: WI_FORM1_FIELDS.refund,
     owed: WI_FORM1_FIELDS.amountOwed,
+    extra: [
+      { field: WI_FORM1_FIELDS.withholding, expectedCents: (i, s, r) => wiForm1AllocatedPaymentCents(i, s, r)[0] },
+      { field: WI_FORM1_FIELDS.estimatedPayments, expectedCents: (i, s, r) => wiForm1AllocatedPaymentCents(i, s, r)[1] },
+    ],
     checkboxes: STATE_CHECKBOX_CHECKS.wi_form1,
   }),
   mn_m1: std({

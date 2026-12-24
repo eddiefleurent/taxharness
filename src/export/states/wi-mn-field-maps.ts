@@ -149,6 +149,32 @@ function wiMarriedCoupleCents(input: TaxReturnInputDraft): number {
   return lower > 0 ? mulRateHalfUp(Math.min(lower, 1_600_000), 3, 100) : 0;
 }
 
+export function wiForm1RawPaymentCents(
+  input: TaxReturnInputDraft,
+  s: StateReturnResult,
+  r: TaxCalculationResult,
+): [number, number, number] {
+  const restricted = (s.lines.find((row) => row.line === "4d")?.label ?? "").includes("credits restricted");
+  const children =
+    input.earnedIncomeCredit?.qualifyingChildrenCount ??
+    input.federalDependentCredits?.dependents?.filter((dep) => dep.qualifyingChildUnder17 === true).length ??
+    0;
+  const eitcPct = restricted ? 0 : children >= 3 ? 34 : children === 2 ? 11 : children === 1 ? 4 : 0;
+  const eitcFull = mulRateHalfUp(r.federal.earnedIncomeCreditCents ?? 0, eitcPct, 100);
+  const withholding = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]);
+  return [withholding, s.estimatedPaymentsCents, eitcFull];
+}
+
+export function wiForm1AllocatedPaymentCents(
+  input: TaxReturnInputDraft,
+  s: StateReturnResult,
+  r: TaxCalculationResult,
+): [number, number, number] {
+  const raw = wiForm1RawPaymentCents(input, s, r);
+  const allocated = allocateWholeDollarsCents(raw, sumSafeCents(raw));
+  return [allocated[0] ?? 0, allocated[1] ?? 0, allocated[2] ?? 0];
+}
+
 export function mnDependentExemptionCents(input: TaxReturnInputDraft, agiCents: number): number {
   const deps = input.federalDependentCredits?.dependents?.length ?? 0;
   if (deps <= 0) return 0;
@@ -197,12 +223,7 @@ export function mapWiForm1Fields(input: TaxReturnInputDraft, s: StateReturnResul
   const itemizedCredit = line("13");
   const schoolCredit = line("12");
   const restricted = (s.lines.find((row) => row.line === "4d")?.label ?? "").includes("credits restricted");
-  const children =
-    input.earnedIncomeCredit?.qualifyingChildrenCount ??
-    input.federalDependentCredits?.dependents?.filter((dep) => dep.qualifyingChildUnder17 === true).length ??
-    0;
-  const eitcPct = restricted ? 0 : children >= 3 ? 34 : children === 2 ? 11 : children === 1 ? 4 : 0;
-  const eitcFull = mulRateHalfUp(r.federal.earnedIncomeCreditCents ?? 0, eitcPct, 100);
+  const [withholding, estimatedPayments, eitcFull] = wiForm1RawPaymentCents(input, s, r);
   const eitcExcess = s.refundableCreditsCents ?? 0;
   const taxBeforeEitc = sumSafeCents([s.totalTaxCents, eitcFull, -eitcExcess]);
   const ostcCents = otherStateCreditCentsOf(s);
@@ -215,11 +236,10 @@ export function mapWiForm1Fields(input: TaxReturnInputDraft, s: StateReturnResul
   const marriedCredit = Math.min(marriedFull, Math.max(0, sumSafeCents([afterKnown, -cdccCredit])));
   const residualCredits = Math.max(0, sumSafeCents([afterKnown, -cdccCredit, -marriedCredit]));
   const netTax = Math.max(0, sumSafeCents([grossTax, -totalCredits]));
-  const withholding = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]);
-  const totalPayments = sumSafeCents([withholding, s.estimatedPaymentsCents, eitcFull]);
+  const totalPayments = sumSafeCents([withholding, estimatedPayments, eitcFull]);
   const overpaid = Math.max(0, sumSafeCents([totalPayments, -netTax]));
   const [allocatedWithholding = 0, allocatedEstimated = 0, allocatedEitc = 0] = allocateWholeDollarsCents(
-    [withholding, s.estimatedPaymentsCents, eitcFull],
+    [withholding, estimatedPayments, eitcFull],
     totalPayments,
   );
   return {

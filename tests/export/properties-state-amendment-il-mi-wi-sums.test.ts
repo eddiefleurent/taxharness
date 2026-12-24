@@ -4,6 +4,7 @@ import { IL_1040X_FIELDS, mapIl1040XFields } from "../../src/export/amendments/s
 import { planStateAmendmentEntries } from "../../src/export/amendments/state-amendment-plans.js";
 import { verifyReconciliation } from "../../src/export/amendments/state-amendment-verify.js";
 import { MI_1040_FIELDS } from "../../src/export/states/il-pa-oh-ga-mi-field-maps.js";
+import { reconcileStateReadback, STATE_ACROFORM_REGISTRY } from "../../src/export/states/state-acroform-registry.js";
 import { WI_FORM1_FIELDS } from "../../src/export/states/wi-mn-field-maps.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { AuditInputSchema, calculateAmendment } from "../../src/tax/index.js";
@@ -69,7 +70,13 @@ function buildMiInput(ptetCreditDollars: number, withheldDollars: number, intere
   });
 }
 
-function buildWiInput(withheldCents: number, estimatedCents: number, interestCents: number, roundingMode: "wholeDollar" | "cents") {
+function buildWiInput(
+  withheldCents: number,
+  estimatedCents: number,
+  interestCents: number,
+  roundingMode: "wholeDollar" | "cents",
+  wagesCents = 7_500_000,
+) {
   return AuditInputSchema.parse({
     taxYear: 2025,
     filingStatus: "single",
@@ -82,10 +89,10 @@ function buildWiInput(withheldCents: number, estimatedCents: number, interestCen
         id: "w1",
         owner: "primary",
         employer: "Badger Corp",
-        box1WagesCents: 7_500_000,
+        box1WagesCents: wagesCents,
         box2FedWithheldCents: 1_500_000,
         state: "WI",
-        box16StateWagesCents: 7_500_000,
+        box16StateWagesCents: wagesCents,
         box17StateWithheldCents: withheldCents,
       },
     ],
@@ -264,6 +271,117 @@ describe("MI-1040 Amended PTET credit payment sums and verification", () => {
 });
 
 describe("WI Form 1 Amended line-sum verification", () => {
+  it("reconciles an original Form 1 cents export with allocated payment lines", () => {
+    const input = buildWiInput(100_050, 50_050, 15_049, "cents");
+    const result = calculateReturn(input);
+    const spec = STATE_ACROFORM_REGISTRY.WI(undefined).find((candidate) => candidate.key === "wi_form1");
+    if (!spec || result.state.status !== "calculated") throw new Error("missing WI Form 1 spec");
+    const mapped = spec.mapFields(input, result.state, result);
+    expect(parseDollars(mapped.text, WI_FORM1_FIELDS.withholding)).toBe(1_001);
+    expect(parseDollars(mapped.text, WI_FORM1_FIELDS.estimatedPayments)).toBe(500);
+    expect(() => reconcileStateReadback(spec, mapped, input, result.state, result)).not.toThrow();
+  });
+
+  it("caps amended WI Form 1 payments at the rounded amount actually paid", () => {
+    const original = buildWiInput(100_050, 50_050, 10_049, "cents", 3_360_112);
+    const corrected = buildWiInput(100_050, 50_050, 15_049, "cents", 3_360_112);
+    const before = calculateReturn(original);
+    const after = calculateReturn(corrected);
+    const report = calculateAmendment(
+      corrected,
+      {
+        original,
+        previouslyAdjusted: false,
+        paidCents: 0,
+        overpaymentCents: 0,
+        statePayments: { WI: { paidCents: 0, overpaymentCents: 0 } },
+        reason: "income",
+        confirmed: true,
+      },
+      calculateReturn,
+    );
+    const stateReport = report.states.find((item) => item.code === "WI");
+    const settlement = stateReport?.settlement;
+    if (!stateReport || !settlement) throw new Error("missing WI state settlement");
+    expect(settlement.additionalRefundCents).toBe(70_050);
+    const entries = planStateAmendmentEntries({
+      code: "WI",
+      input: corrected,
+      beforeState: before.state,
+      before,
+      afterState: after.state,
+      after,
+      stateReport,
+      report,
+      amendInput: {
+        isAmended: true,
+        priorPaidCents: settlement.priorPaidCents,
+        priorOverpaymentCents: settlement.priorOverpaymentCents,
+        explanation: report.explanation,
+      },
+    });
+    const wiForm1 = entries?.find((entry) => entry.templateKey === "wi_form1");
+    if (!wiForm1) throw new Error("missing WI Form 1 amended entry");
+    const F = WI_FORM1_FIELDS;
+    const text = wiForm1.values.text;
+    expect(parseDollars(text, F.totalTax)).toBe(801);
+    expect(parseDollars(text, F.withholding)).toBe(1_001);
+    expect(parseDollars(text, F.estimatedPayments)).toBe(500);
+    expect(parseDollars(text, F.totalPayments)).toBe(1_501);
+    expect(parseDollars(text, F.refund)).toBe(700);
+    expect(verifyReconciliation(wiForm1, wiForm1.values)).toBeUndefined();
+  });
+
+  it("rounds a ten-cent amended WI Form 1 refund to zero instead of overstating it", () => {
+    const original = buildWiInput(0, 0, 10_049, "cents", 3_767_782);
+    const corrected = buildWiInput(0, 0, 15_049, "cents", 3_767_782);
+    const before = calculateReturn(original);
+    const after = calculateReturn(corrected);
+    const report = calculateAmendment(
+      corrected,
+      {
+        original,
+        previouslyAdjusted: false,
+        paidCents: 0,
+        overpaymentCents: 0,
+        statePayments: { WI: { paidCents: 100_150, overpaymentCents: 0 } },
+        reason: "income",
+        confirmed: true,
+      },
+      calculateReturn,
+    );
+    const stateReport = report.states.find((item) => item.code === "WI");
+    const settlement = stateReport?.settlement;
+    if (!stateReport || !settlement) throw new Error("missing WI state settlement");
+    expect(settlement.additionalRefundCents).toBe(10);
+    const entries = planStateAmendmentEntries({
+      code: "WI",
+      input: corrected,
+      beforeState: before.state,
+      before,
+      afterState: after.state,
+      after,
+      stateReport,
+      report,
+      amendInput: {
+        isAmended: true,
+        priorPaidCents: settlement.priorPaidCents,
+        priorOverpaymentCents: settlement.priorOverpaymentCents,
+        explanation: report.explanation,
+      },
+    });
+    const wiForm1 = entries?.find((entry) => entry.templateKey === "wi_form1");
+    if (!wiForm1) throw new Error("missing WI Form 1 amended entry");
+    const F = WI_FORM1_FIELDS;
+    const text = wiForm1.values.text;
+    expect(parseDollars(text, F.totalTax)).toBe(1_001);
+    expect(parseDollars(text, F.previousPayments)).toBe(1_001);
+    expect(parseDollars(text, F.totalPayments)).toBe(1_001);
+    expect(parseDollars(text, F.refund)).toBe(0);
+    expect(parseDollars(text, F.amountOwed)).toBe(0);
+    expect(verifyReconciliation(wiForm1, wiForm1.values)).toBeUndefined();
+  });
+
   it("reconciles WI Form 1 payments with the amended settlement when payment lines have cents", () => {
     const original = buildWiInput(100_050, 50_050, 10_049, "cents");
     const corrected = buildWiInput(100_050, 50_050, 15_049, "cents");
@@ -314,7 +432,7 @@ describe("WI Form 1 Amended line-sum verification", () => {
     expect(verifyReconciliation(wiForm1, wiForm1.values)).toBeUndefined();
   });
 
-  it("matches WI settlement net and verifies every WI line-sum equation across rounding modes", () => {
+  it("reconciles WI Form 1 within one dollar of settlement net and verifies every line-sum equation across rounding modes", () => {
     fc.assert(
       fc.property(
         fc.integer({ min: 100_000, max: 500_000 }),
@@ -369,10 +487,15 @@ describe("WI Form 1 Amended line-sum verification", () => {
             settlement.additionalRefundCents > 0
               ? Math.round(settlement.additionalRefundCents / 100)
               : -Math.round(settlement.additionalOwedCents / 100);
+          const refund = parseDollars(text, F.refund);
+          const owed = parseDollars(text, F.amountOwed);
+          const formNet = refund - owed;
           expect(parseDollars(text, F.totalTax)).toBe(Math.round(after.state.totalTaxCents / 100));
-          expect(parseDollars(text, F.previousPayments)).toBe(Math.round(settlement.priorPaidCents / 100));
+          expect(Math.abs(parseDollars(text, F.previousPayments) - Math.round(settlement.priorPaidCents / 100))).toBeLessThanOrEqual(1);
           expect(parseDollars(text, F.previousRefunds)).toBe(Math.round(settlement.priorOverpaymentCents / 100));
-          expect(parseDollars(text, F.refund) - parseDollars(text, F.amountOwed)).toBe(expectedNetDollars);
+          expect(refund === 0 || owed === 0).toBe(true);
+          expect(Math.abs(formNet - expectedNetDollars)).toBeLessThanOrEqual(1);
+          expect(formNet * expectedNetDollars).toBeGreaterThanOrEqual(0);
           expect(verifyReconciliation(wiForm1, wiForm1.values)).toBeUndefined();
 
           const lineSumOnly = { ...wiForm1, reconcileFields: [], reconcileCheckboxes: [], reconcileRadios: [] };

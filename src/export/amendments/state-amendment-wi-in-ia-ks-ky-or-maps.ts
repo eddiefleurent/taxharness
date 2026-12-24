@@ -5,7 +5,7 @@ import { KY_740_FIELDS, mapKy740Fields } from "../states/la-ky-or-field-maps.js"
 import { mapOr40Fields } from "../states/or-field-map.js";
 import { statePaymentsTotal, wholeDollarDigits as w } from "../states/state-field-map-kit.js";
 import { IA_1040_FIELDS, KS_K40_FIELDS, mapIa1040Fields, mapKsK40Fields } from "../states/ut-ia-ks-field-maps.js";
-import { mapWiForm1Fields, WI_FORM1_FIELDS } from "../states/wi-mn-field-maps.js";
+import { mapWiForm1Fields, WI_FORM1_FIELDS, wiForm1RawPaymentCents } from "../states/wi-mn-field-maps.js";
 import type { StateAmendmentPlanArgs } from "./state-amendment-resident-maps.js";
 import {
   makeAmendedFormEntry as makeEntry,
@@ -102,6 +102,7 @@ export function planWiInIaKsKyOrAmendment({
     const F = WI_FORM1_FIELDS;
     const A = WI_FORM1_AMENDED_FIELDS;
     const wiTax27 = parseWholeDollarsCents(v.text[F.totalTax]);
+    const rawPayments = wiForm1RawPaymentCents(input, s, after);
     const paymentFields = [
       F.withholding,
       F.estimatedPayments,
@@ -112,22 +113,21 @@ export function planWiInIaKsKyOrAmendment({
       F.homesteadCredit,
       F.veteransCredit,
       F.refundableScheduleCr,
+      F.previousPayments,
     ] as const;
-    const mappedPayments = paymentFields.map((field) => parseWholeDollarsCents(v.text[field]));
+    const paymentAmounts = [rawPayments[0], rawPayments[1], rawPayments[2], 0, 0, 0, 0, 0, 0, settlement.priorPaidCents];
     const targetNet39 = sumSafeCents([wiTax27, refund, -due]);
-    const targetTotal37 = sumSafeCents([targetNet39, prior]);
-    const targetBasePayments = Math.max(0, sumSafeCents([targetTotal37, -paid]));
-    const allocatedPayments = allocateWholeDollarsCents(mappedPayments, targetBasePayments);
+    const targetTotal37 = Math.max(0, Math.min(sumSafeCents([targetNet39, prior]), round(sumSafeCents(paymentAmounts))));
+    const allocatedPayments = allocateWholeDollarsCents(paymentAmounts, targetTotal37);
     for (const [index, field] of paymentFields.entries()) {
       v.text[field] = w(allocatedPayments[index] ?? 0);
     }
-    const total37 = sumSafeCents([targetBasePayments, paid]);
+    const total37 = sumSafeCents(allocatedPayments);
     const net39 = sumSafeCents([total37, -prior]);
     const wiOverpaid = Math.max(0, sumSafeCents([net39, -wiTax27]));
     const wiUnderpaid = Math.max(0, sumSafeCents([wiTax27, -net39]));
     v.checkboxes[A.amendedCheckbox] = true;
     Object.assign(v.text, {
-      [F.previousPayments]: w(paid),
       [F.totalPayments]: w(total37),
       [F.previousRefunds]: w(prior),
       [F.netPayments]: w(net39),
