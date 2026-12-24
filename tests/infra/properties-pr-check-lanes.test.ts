@@ -142,7 +142,7 @@ describe("shards partition their work", () => {
     });
   });
 
-  it("gives every mutant to exactly one shard and spreads the slow ones evenly", () => {
+  it("gives every mutant to exactly one shard even when runners list mutants in different orders", () => {
     runProperty({
       name: "mutation shards are disjoint, complete, and balanced",
       runs: 60,
@@ -152,9 +152,17 @@ describe("shards partition their work", () => {
         count: rng.int(1, 6),
       }),
       check: ({ mutants, count }) => {
-        const shards = Array.from({ length: count }, (_, index) =>
-          mutantsForShard(mutants, parseShardSpec(`${index + 1}/${count}`), (mutant) => mutant.slow),
-        );
+        const shards = Array.from({ length: count }, (_, index) => {
+          const cut = Math.floor((mutants.length * index) / count);
+          const runnerOrder = [...mutants.slice(cut), ...mutants.slice(0, cut)];
+          const spec = parseShardSpec(`${index + 1}/${count}`);
+          return mutantsForShard(
+            runnerOrder,
+            spec,
+            (mutant) => `m${mutant.id}`,
+            (mutant) => mutant.slow,
+          );
+        });
         expect(
           shards
             .flat()
