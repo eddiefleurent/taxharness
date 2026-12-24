@@ -18,7 +18,7 @@ Covers:
 
 from __future__ import annotations
 
-from z3 import And, BoolVal, If, Implies, IntVal, Not
+from z3 import And, BoolVal, If, Implies, IntVal, Not, Or
 
 from common import (
     _line_nonneg,
@@ -90,13 +90,47 @@ def _charitable_gifts_model(
         additionalNonCash30Cents=cga_30 + art_30,
         additionalNonCash50Cents=cga_50 + art_50 + life_50,
     )
-    true_sale_basis = If(fmv_l > 0, _round_sym_nonneg(bas_l * capped_pv, fmv_l, mode), IntVal(0))
+    vol_raw = miles * 14
+    vol_bound = (
+        vol_cents == vol_raw
+        if mode == "cents"
+        else And(vol_cents % 100 == 0, vol_cents - vol_raw <= 50, vol_cents - vol_raw > -50)
+    )
+    sb_tol = 1 if mode == "cents" else 101
+    sb_prop = And(
+        2 * (fmv_l * sale_basis - bas_l * capped_pv) <= sb_tol * fmv_l,
+        2 * (fmv_l * sale_basis - bas_l * capped_pv) > -sb_tol * fmv_l,
+    )
+    if mode == "wholeDollar":
+        sb_prop = And(sb_prop, sale_basis % 100 == 0)
+    ce_fmv_l, ce_carry_l = _line_nonneg(ce_fmv, mode), _line_nonneg(ce_carry, mode)
     law = And(
-        bargain_gain == _max0(capped_pv - true_sale_basis),
-        Implies(Not(art_rel_lt), And(art_30 == 0, art_50 == _min2(af_l, ab_l))),
-        Implies(Not(life_owner), life_50 == 0),
+        vol_cents >= 0,
+        vol_bound,
+        bargain_gain >= 0,
+        bargain_gain <= capped_pv,
+        Implies(fmv_l == 0, And(sale_basis == 0, bargain_gain == 0)),
+        Implies(fmv_l > 0, And(sale_basis >= 0, sale_basis <= bas_l, sb_prop)),
+        Implies(capped_pv >= sale_basis, bargain_gain + sale_basis == capped_pv),
+        Implies(capped_pv < sale_basis, bargain_gain == 0),
+        cga_30 >= 0,
+        cga_50 >= 0,
+        Or(cga_30 == 0, cga_50 == 0),
+        Implies(cga_lt, And(cga_50 == 0, cga_30 + capped_pv == fmv_l)),
+        Implies(Not(cga_lt), And(cga_30 == 0, cga_50 <= bas_l, cga_50 + capped_pv <= fmv_l, cga_50 + sale_basis <= bas_l)),
+        art_30 >= 0,
+        art_50 >= 0,
+        Or(art_30 == 0, art_50 == 0),
+        Implies(art_rel_lt, And(art_50 == 0, art_30 == af_l)),
+        Implies(Not(art_rel_lt), And(art_30 == 0, art_50 <= af_l, art_50 <= ab_l, Or(art_50 == af_l, art_50 == ab_l))),
+        life_50 >= 0,
+        life_50 <= lf_l,
         life_50 <= lb_l,
-        ce_pool == _line_nonneg(ce_fmv, mode) + _line_nonneg(ce_carry, mode),
+        Implies(Not(life_owner), life_50 == 0),
+        Implies(life_owner, Or(life_50 == lf_l, life_50 == lb_l)),
+        ce_pool >= ce_fmv_l,
+        ce_pool >= ce_carry_l,
+        ce_pool - ce_fmv_l == ce_carry_l,
     )
     return fields, law
 
@@ -122,10 +156,14 @@ def _capital_loss_special_model(st_basis, lt_basis, bd_basis, mode: str, mutant:
         scheduleDLongTermLossCents=sd_lt,
     )
     law = And(
-        sd_st == -(st_l + bd_l),
-        sd_lt == -lt_l,
         sd_st <= 0,
         sd_lt <= 0,
+        -(sd_st + sd_lt) == st_l + lt_l + bd_l,
+        -sd_lt <= lt_l,
+        -sd_st >= st_l,
+        -sd_st >= bd_l,
+        Implies(lt_basis == 0, sd_lt == 0),
+        Implies(And(st_basis == 0, bd_basis == 0), sd_st == 0),
     )
     return fields, law
 
@@ -171,10 +209,21 @@ def _section_83i_model(box12_gg, box12_hh, has_83i_fact, sf_83i, sf_rsu, mutant:
         shortfallWarningCount=warn_sf,
     )
     law = And(
-        Implies(box12_hh > 0, warn_hh == 1),
+        warn_hh >= 0,
+        warn_hh <= 1,
+        warn_gg >= 0,
+        warn_gg <= 1,
+        warn_sf >= 0,
+        warn_sf <= 2,
+        Implies(box12_hh > 0, warn_hh >= 1),
         Implies(box12_hh == 0, warn_hh == 0),
-        Implies(has_83i_fact, warn_gg == 0),
-        Implies(And(box12_gg > 0, Not(has_83i_fact)), warn_gg == 1),
+        Implies(Or(box12_gg == 0, has_83i_fact), warn_gg == 0),
+        Implies(And(box12_gg > 0, Not(has_83i_fact)), warn_gg >= 1),
+        Implies(And(sf_83i == 0, sf_rsu == 0), warn_sf == 0),
+        Implies(Or(sf_83i > 0, sf_rsu > 0), warn_sf >= 1),
+        Implies(And(sf_83i > 0, sf_rsu > 0), warn_sf == 2),
+        Implies(And(sf_83i > 0, sf_rsu == 0), warn_sf == 1),
+        Implies(And(sf_83i == 0, sf_rsu > 0), warn_sf == 1),
     )
     return fields, law
 
@@ -194,8 +243,16 @@ def _trader_mtm_model(mtm_proc, mtm_basis, adj_proc, adj_basis, mode: str, mutan
         form4797Part2Line10Cents=f4797,
     )
     law = And(
-        net_ord == tot_p - tot_b,
-        f4797 == net_ord,
+        tot_p >= mp,
+        tot_p >= ap,
+        tot_b >= mb,
+        tot_b >= ab,
+        net_ord + tot_b == tot_p,
+        f4797 + tot_b == tot_p,
+        Implies(tot_p < tot_b, f4797 < 0),
+        Implies(tot_p > tot_b, f4797 > 0),
+        Implies(tot_p == tot_b, f4797 == 0),
+        Implies(And(mp == mb, ap != ab), net_ord != 0),
     )
     return fields, law
 

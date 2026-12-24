@@ -2,7 +2,7 @@
 
 from z3 import BoolVal, If, Ints, IntVal, Or
 
-from common import ROUNDING_MODES, prove
+from common import ROUNDING_MODES, expect_counterexample, prove
 from form_8880 import SAVERS_LIMITS, form_8880_model
 from form_8949_adjustments import form_8949_lot_model
 from form_8959 import FORM_8959_THRESHOLDS, form_8959_model
@@ -25,6 +25,17 @@ def prove_lot_carry():
             loss >= 0, ordinary >= 0, ordinary <= loss, wash >= 0, cap > 0,
             Or(accounted != loss - other, deferred > loss, recognized > 0),
         ])
+        broken_lot = form_8949_lot_model(0, loss - ordinary, wash, 0, False, 0, False)
+        b_rec = broken_lot["form8949GainLossCents"]
+        b_def = broken_lot["effectiveWashSaleCents"]
+        b_short, b_long = (b_rec, other) if label == "short" else (other, b_rec)
+        b_res = schedule_d_model(b_short, b_long, taxable, cap)
+        b_resid = If(b_res["combined"] > 0, b_res["combined"], 0)
+        b_acc = b_def + b_res["used"] + b_res["st"] + b_res["lt"] - b_resid
+        expect_counterexample(f"8949 to Schedule D {label} omit ESPP ordinary adjustment mutant", [
+            loss >= 0, ordinary >= 0, ordinary <= loss, wash >= 0, cap > 0,
+            Or(b_acc != loss - other, b_def > loss, b_rec > 0),
+        ])
 
 
 def prove_surtaxes(mode):
@@ -38,6 +49,11 @@ def prove_surtaxes(mode):
         increased = form_8959_model(wage, zero, se + unit, status, mode)
         delta = increased["additionalMedicareTaxCents"] - med["additionalMedicareTaxCents"]
         prove(f"8959 SE marginal step {status} {mode}", [*dom, delta != 0, delta != unit])
+        oversized = form_8959_model(wage, zero, se + 200 * unit, status, mode)
+        bad_delta = oversized["additionalMedicareTaxCents"] - med["additionalMedicareTaxCents"]
+        expect_counterexample(f"8959 SE marginal step {status} {mode} 200-unit step mutant", [
+            *dom, bad_delta != 0, bad_delta != unit,
+        ])
         # Holding AGI fixed, reclassify wage income as interest on a wage/interest-only return.
         shift = Ints("shift")[0]
         agi = wage + interest
@@ -47,6 +63,11 @@ def prove_surtaxes(mode):
         above = wage - before["thresholdCents"]
         expected = If(above <= 0, 0, If(above < shift, above, shift))
         prove(f"8960 AGI-neutral interest shift {status} {mode}", [*dom, shift >= 0, shift <= wage, diff != expected])
+        after_non_neutral = form_8960_model(interest + shift, zero, zero, zero, agi + shift, status, mode)
+        bad_diff = after_non_neutral["niitBaseCents"] - before["niitBaseCents"]
+        expect_counterexample(f"8960 AGI-neutral interest shift {status} {mode} shifted-AGI mutant", [
+            *dom, shift >= 0, shift <= wage, bad_diff != expected,
+        ])
 
 
 def prove_savers(mode):
@@ -63,6 +84,12 @@ def prove_savers(mode):
             deposit >= 0, distribution >= 0, tax >= 0, contribution >= 0,
             Or(left["creditCents"] != right["creditCents"],
                left["primaryContributionBaseCents"] != right["spouseContributionBaseCents"]),
+        ])
+        right_drop_dist = credit(contribution, zero, deposit, zero)
+        expect_counterexample(f"8880 MFJ swap invariance {year} {mode} drop spouse distribution mutant", [
+            deposit >= 0, distribution >= 0, tax >= 0, contribution >= 0,
+            Or(left["creditCents"] != right_drop_dist["creditCents"],
+               left["primaryContributionBaseCents"] != right_drop_dist["spouseContributionBaseCents"]),
         ])
 
 
@@ -82,6 +109,11 @@ def prove_ptc(mode):
         prove(f"8962 twelve-month advance settlement {year} {mode}", [
             advance >= 0, enrollment >= 0, benchmark >= 0,
             Or(repayment + forgiven - net != balance, repayment < 0, net < 0,
+               result["totalPtcCents"] > result["totalEnrollmentPremiumsCents"]),
+        ])
+        expect_counterexample(f"8962 twelve-month advance settlement {year} {mode} inverted net PTC sign mutant", [
+            advance >= 0, enrollment >= 0, benchmark >= 0,
+            Or(repayment + forgiven + net != balance, repayment < 0, net < 0,
                result["totalPtcCents"] > result["totalEnrollmentPremiumsCents"]),
         ])
 
