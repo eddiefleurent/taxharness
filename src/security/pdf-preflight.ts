@@ -20,7 +20,10 @@ import {
   skipWsAndComments,
 } from "./pdf-preflight-lexer.js";
 import {
+  advancePastDict,
+  classifyStreamKind,
   decodeStreamFilters,
+  hasStreamKeywordAfter,
   INGEST_MAX_PDF_IMAGE_DIMENSION,
   INGEST_MAX_PDF_IMAGE_PIXELS,
   INGEST_MAX_PDF_STREAMS,
@@ -36,8 +39,7 @@ import {
 import { type ByteRange, validateXrefStreamOffsets } from "./pdf-preflight-xref.js";
 import { validateXRefDictInfo } from "./pdf-preflight-xref-decode.js";
 
-const asciiBytes = (s: string) => Uint8Array.from(s, (ch) => ch.charCodeAt(0));
-const [PDF_HEADER_BYTES, STREAM_BYTES] = [asciiBytes("%PDF-"), asciiBytes("stream")];
+const PDF_HEADER_BYTES = Uint8Array.from("%PDF-", (ch) => ch.charCodeAt(0));
 const PDF_HEADER_SEARCH_LIMIT = 1024;
 
 export const INGEST_MAX_FILES = 100;
@@ -114,23 +116,6 @@ export function countPdfPageObjects(bytes: Uint8Array): number {
     }
   }
   return count;
-}
-
-function hasStreamKeywordAfter(bytes: Uint8Array, from: number): boolean {
-  const keywordOffset = skipWsAndComments(bytes, from, bytes.length);
-  if (!matchesAt(bytes, keywordOffset, STREAM_BYTES)) return false;
-  const after = bytes[keywordOffset + STREAM_BYTES.length];
-  return after === undefined || !isAsciiLetter(after);
-}
-
-const classifyStreamKind = (d: ParsedDictInfo): StreamKind =>
-  d.type === "XRef" ? "XRef" : d.type === "ObjStm" ? "ObjStm" : d.subtype === "Image" ? "Image" : "Stream";
-
-function advancePastDict(bytes: Uint8Array, i: number, from: number, dictEnd: number): number {
-  for (let p = from; p < dictEnd; p++) {
-    if (bytes[p] === 0x25 || bytes[p] === 0x28 || (bytes[p] === 0x3c && bytes[p + 1] === 0x3c)) return Math.max(i, p - 1);
-  }
-  return Math.max(i, dictEnd - 1);
 }
 
 interface PreflightScanResult {
@@ -210,8 +195,8 @@ function scanCompressedStructures(bytes: Uint8Array, maxTotalBytes: number): Pre
         if (objectStreamCount > INGEST_MAX_PDF_OBJECT_STREAMS || compressedBytes > INGEST_MAX_PDF_COMPRESSED_BYTES) throwTooLarge();
       }
       spans.push({ filterRef: dictInfo.filterRef, kind, start: span.start, end: span.end, filters });
-      excludedRanges.push({ start: span.start, end: span.end });
       streamEndAt.set(span.start, span.end);
+      excludedRanges.push({ start: span.start, end: span.end });
     }
     return span.afterEndstream;
   };
@@ -381,9 +366,9 @@ function validateXref(bytes: Uint8Array, structures: PreflightScanResult): Promi
     maxEntries: INGEST_MAX_PDF_XREF_ENTRIES,
     maxStreamBytes: INGEST_MAX_PDF_STREAM_BYTES,
     resolveDeclaredLength: structures.resolveDeclaredLength,
-    streamBodyAfter,
     validateXRefDict,
     onTooComplex: throwTooComplex,
+    onTooLarge: throwTooLarge,
   });
 }
 export function preflightPdfStructure(bytes: Uint8Array, maxTotalBytes: number): { compressed: boolean } {

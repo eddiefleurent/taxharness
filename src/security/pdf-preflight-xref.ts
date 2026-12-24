@@ -9,7 +9,7 @@ import {
   parseTopLevelDict,
   skipWsAndComments,
 } from "./pdf-preflight-lexer.js";
-import { decodeStreamFilters } from "./pdf-preflight-streams.js";
+import { decodeStreamFilters, streamBodyAfter } from "./pdf-preflight-streams.js";
 import { parseXrefAuxDict, readUnsignedInt, unpredictXrefStream } from "./pdf-preflight-xref-decode.js";
 
 export interface ByteRange {
@@ -24,13 +24,9 @@ interface ValidateXrefOptions {
   maxEntries: number;
   maxStreamBytes: number;
   resolveDeclaredLength: (dictInfo: ParsedDictInfo, maxLen: number) => number | null;
-  streamBodyAfter: (
-    bytes: Uint8Array,
-    from: number,
-    declaredLength?: number | null,
-  ) => { start: number; end: number; afterEndstream: number } | null;
   validateXRefDict: (info: ParsedDictInfo) => void;
   onTooComplex: () => never;
+  onTooLarge: () => never;
 }
 
 const STARTXREF_WORD = Uint8Array.from("startxref", (c) => c.charCodeAt(0));
@@ -202,7 +198,15 @@ async function parseXrefStreamSection(
   const rowWidth = w0 + w1 + w2;
   const aux = parseXrefAuxDict(bytes, dictStart, dictEnd);
   if (aux.invalid) return onTooComplex();
-  const span = options.streamBodyAfter(bytes, dictEnd, options.resolveDeclaredLength(dictInfo, maxStreamBytes));
+  const span = streamBodyAfter(
+    bytes,
+    dictEnd,
+    options.resolveDeclaredLength(dictInfo, maxStreamBytes),
+    maxStreamBytes,
+    { remaining: bytes.length * 2 + 262_144 },
+    onTooComplex,
+    options.onTooLarge,
+  );
   if (!span) return onTooComplex();
   const decodedRes = await decodeStreamFilters(
     "XRef",

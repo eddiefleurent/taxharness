@@ -1,4 +1,13 @@
-import { isPdfSpace, matchesAt, type ParsedDictInfo, readPdfName, SLASH, skipComment, skipWsAndComments } from "./pdf-preflight-lexer.js";
+import {
+  isAsciiLetter,
+  isPdfSpace,
+  matchesAt,
+  type ParsedDictInfo,
+  readPdfName,
+  SLASH,
+  skipComment,
+  skipWsAndComments,
+} from "./pdf-preflight-lexer.js";
 
 export type StreamKind = "XRef" | "ObjStm" | "Image" | "Stream";
 const [STREAM_BYTES, ENDSTREAM_BYTES] = [
@@ -93,6 +102,23 @@ export function streamBodyAfter(
   return { start, end: bodyEnd, afterEndstream: end + ENDSTREAM_BYTES.length };
 }
 
+export function hasStreamKeywordAfter(bytes: Uint8Array, from: number): boolean {
+  const keywordOffset = skipWsAndComments(bytes, from, bytes.length);
+  if (!matchesAt(bytes, keywordOffset, STREAM_BYTES)) return false;
+  const after = bytes[keywordOffset + STREAM_BYTES.length];
+  return after === undefined || !isAsciiLetter(after);
+}
+
+export const classifyStreamKind = (d: ParsedDictInfo): StreamKind =>
+  d.type === "XRef" ? "XRef" : d.type === "ObjStm" ? "ObjStm" : d.subtype === "Image" ? "Image" : "Stream";
+
+export function advancePastDict(bytes: Uint8Array, i: number, from: number, dictEnd: number): number {
+  for (let p = from; p < dictEnd; p++) {
+    if (bytes[p] === 0x25 || bytes[p] === 0x28 || (bytes[p] === 0x3c && bytes[p + 1] === 0x3c)) return Math.max(i, p - 1);
+  }
+  return Math.max(i, dictEnd - 1);
+}
+
 export function scanStreamCompressedTypeMarkers(
   bytes: Uint8Array,
   start: number,
@@ -100,16 +126,29 @@ export function scanStreamCompressedTypeMarkers(
   valueAfter: (from: number, limit: number) => number,
   visit: (offset: number, kind: "ObjStm" | "XRef") => void,
 ): void {
+  let commentStart = -1;
+  let commentEnd = -1;
+  const commentEndAt = (offset: number): number => {
+    if (commentStart >= 0 && offset >= commentStart && offset < commentEnd) return commentEnd;
+    commentStart = offset;
+    commentEnd = skipComment(bytes, offset, end);
+    return commentEnd;
+  };
   for (let i = start; i < end; i++) {
-    const b = bytes[i];
-    if (b === 0x25) {
-      i = Math.min(skipComment(bytes, i, end), end) - 1;
-      continue;
-    }
-    if (b !== SLASH) continue;
+    if (bytes[i] !== SLASH) continue;
     const key = readPdfName(bytes, i, end);
     if (key?.name !== "Type") continue;
-    const cursor = valueAfter(key.end, end);
+    let cursor = key.end;
+    for (;;) {
+      let next = cursor;
+      while (next < end && isPdfSpace(bytes[next] ?? 0)) next += 1;
+      if (next < end && bytes[next] === 0x25) {
+        cursor = commentEndAt(next);
+        continue;
+      }
+      cursor = valueAfter(cursor, end);
+      break;
+    }
     if (cursor >= end || bytes[cursor] !== SLASH) continue;
     const val = readPdfName(bytes, cursor, end);
     if (val && (val.name === "ObjStm" || val.name === "XRef")) visit(i, val.name);
