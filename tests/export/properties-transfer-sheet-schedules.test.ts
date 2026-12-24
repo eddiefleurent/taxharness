@@ -6,7 +6,10 @@ import { mapSchedule2Fields, SCHEDULE_2_FIELDS } from "../../src/export/federal/
 import { mapSchedule22026Fields, SCHEDULE_2_2026_FIELDS } from "../../src/export/federal/f1040s2-fields-2026.js";
 import { mapSchedule3Fields, SCHEDULE_3_FIELDS } from "../../src/export/federal/f1040s3-fields.js";
 import { mapSchedule32026Fields, SCHEDULE_3_2026_FIELDS } from "../../src/export/federal/f1040s3-fields-2026.js";
+import type { FormFieldValues } from "../../src/export/field-format.js";
 import { ExportReconciliationError, reconcileTransferSheet } from "../../src/export/reconcile/runtime-reconcile.js";
+import { reconcileOfficialPdfFields } from "../../src/export/reconcile/runtime-reconcile-pdf.js";
+import { reconcileTransferSheetAgainstSchedules } from "../../src/export/reconcile/runtime-reconcile-transfer-schedules.js";
 import { buildFilingTransferSheet, type FilingLine } from "../../src/export/transfer-sheet.js";
 import { sumSafeCents } from "../../src/tax/core/money.js";
 import { type RoundingMode, type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
@@ -302,6 +305,94 @@ describe("Transfer Sheet year-aware schedule parity and supporting breakdowns", 
         expect(() => reconcileTransferSheet(result, sheet, { f1040s3: driftedS3 })).toThrow(ExportReconciliationError);
       }
     }
+  });
+
+  it("reconciles Schedule 1 line 18 from the federal result across filing statuses and spouse-owned 1099-INT penalties", () => {
+    runProperty({
+      name: "transfer-sheet-schedule1-line18-owner-scope",
+      runs: 48,
+      baseSeed: 2025_2026_18,
+      generate: (rng) => ({
+        taxYear: rng.pick([2025, 2026] as const),
+        filingStatus: rng.pick(["single", "mfs", "hoh", "mfj"] as const),
+        roundingMode: rng.pick(ROUNDING_MODES),
+        primaryPenaltyCents: rng.bool(0.8) ? rng.int(1, 5000) * 100 + rng.int(0, 99) : 0,
+        spousePenaltyCents: rng.bool(0.8) ? rng.int(1, 5000) * 100 + rng.int(0, 99) : 0,
+        wagesCents: rng.int(50_000, 90_000) * 100,
+      }),
+      check: (c) => {
+        const draft: TaxReturnInputDraft = {
+          taxYear: c.taxYear,
+          filingStatus: c.filingStatus,
+          roundingMode: c.roundingMode,
+          state: "none",
+          w2s: [{ id: "w1", owner: "primary", employer: "Co", box1WagesCents: c.wagesCents, box2FedWithheldCents: 0 }],
+          form1099Ints: [
+            {
+              id: "p1",
+              payer: "Primary Bank",
+              owner: "primary",
+              box1InterestCents: 5_000,
+              box2EarlyWithdrawalPenaltyCents: c.primaryPenaltyCents,
+            },
+            {
+              id: "s1",
+              payer: "Spouse Bank",
+              owner: "spouse",
+              box1InterestCents: 7_000,
+              box2EarlyWithdrawalPenaltyCents: c.spousePenaltyCents,
+            },
+          ],
+        };
+        const input = TaxReturnInputSchema.parse(draft);
+        const result = calculateReturn(input);
+        const unrounded = c.filingStatus === "mfj" ? c.primaryPenaltyCents + c.spousePenaltyCents : c.primaryPenaltyCents;
+        const expected = c.roundingMode === "wholeDollar" ? Math.floor((unrounded + 50) / 100) * 100 : unrounded;
+        expect(result.federal.earlyWithdrawalPenaltyCents).toBe(expected);
+        const sheet = buildFilingTransferSheet(result);
+        const s1 = c.taxYear === 2026 ? mapSchedule12026Fields(input, result) : mapSchedule1Fields(input, result);
+        const F = c.taxYear === 2026 ? SCHEDULE_1_2026_FIELDS : SCHEDULE_1_FIELDS;
+        expect(rowCents(sheet, "Form 1040", "Sch 1 L18")).toBe(expected);
+        expect(parsed(s1.text, F.line18EarlyWithdrawalPenalty)).toBe(expected);
+        expect(() => reconcileOfficialPdfFields(draft, result, { transferSheet: sheet, supportingForms: { f1040s1: s1 } })).not.toThrow();
+      },
+    });
+  });
+
+  it("validates Form 8889 Schedule 1 line 8f cent sums during reconciliation", () => {
+    const result = calculateReturn(
+      TaxReturnInputSchema.parse({ taxYear: 2025, filingStatus: "single", roundingMode: "cents", state: "none", w2s: [] }),
+    );
+    runProperty({
+      name: "transfer-sheet-schedule1-line8f-safe-sum",
+      runs: 96,
+      baseSeed: 8889_8,
+      generate: (rng) => ({ a: Number.MAX_SAFE_INTEGER - rng.int(0, 2000), b: rng.int(0, 4000) }),
+      check: (c) => {
+        const total = BigInt(c.a) + BigInt(c.b);
+        const safe = total <= BigInt(Number.MAX_SAFE_INTEGER);
+        let observed: number | undefined;
+        const compare = (_form: FormFieldValues, field: string, amount: number) => {
+          if (field === SCHEDULE_1_FIELDS.line8fForm8889) observed = amount;
+        };
+        const run = () =>
+          reconcileTransferSheetAgainstSchedules(
+            result,
+            new Map([
+              ["Form 8889::16 (Sch 1 L8f)", c.a],
+              ["Form 8889::20 (Sch 1 L8f)", c.b],
+            ]),
+            { f1040s1: { text: {}, checkboxes: {}, warnings: [] } },
+            compare,
+          );
+        if (safe) {
+          expect(run).not.toThrow();
+          expect(observed).toBe(Number(total));
+        } else {
+          expect(run).toThrow(RangeError);
+        }
+      },
+    });
   });
 
   it("emits and reconciles Transfer Sheet breakdowns for Forms 5695, 8396, 6781, 8615, 8958, 982, 1099-Q, and Schedule H", () => {

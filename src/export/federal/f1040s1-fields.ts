@@ -1,7 +1,7 @@
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import { individualBreakAmounts, scheduleOneAdditionalIncomeCents, taxParamsFor } from "../../tax/index.js";
+import { individualBreakAmounts, scheduleOneAdditionalIncomeCents } from "../../tax/index.js";
 import { lineRound } from "../field-format.js";
 import { form4797Triggered } from "./f4797-fields.js";
 import { type SupportingFormFields, supportingFieldWriter } from "./supporting-kit.js";
@@ -74,15 +74,7 @@ function scheduleOneAmounts(input: TaxReturnInput, result: TaxCalculationResult)
   return {
     farmIncomeCents,
     line10AdditionalIncomeCents: scheduleOneAdditionalIncomeCents(federal),
-    earlyWithdrawalPenaltyCents: lineRound(
-      sumSafeCents(
-        (taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true).includesSpouseWages
-          ? input.form1099Ints
-          : input.form1099Ints.filter((f) => f.owner !== "spouse")
-        ).map((form) => form.box2EarlyWithdrawalPenaltyCents ?? 0),
-      ),
-      mode,
-    ),
+    earlyWithdrawalPenaltyCents: lineRound(federal.earlyWithdrawalPenaltyCents, mode),
     educatorExpensesCents: breaks.educatorExpenseDeductionCents,
     form2106Cents: federal.form2106?.schedule1Line12Cents ?? 0,
     form3903Cents: federal.form3903?.schedule1Line14Cents ?? 0,

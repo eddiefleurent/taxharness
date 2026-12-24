@@ -1,3 +1,4 @@
+import { sumSafeCents } from "../../tax/core/money.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import { form1040LineLabels } from "../../tax/index.js";
 import { acroFormYearPipeline } from "../acroform-year-registry.js";
@@ -71,7 +72,7 @@ export function reconcileTransferSheetAgainstSchedules(
       [s1Fields.line8aNetOperatingLoss, Math.abs(get("Form 1040::Sch 1 L8a")), "Form 1040::Sch 1 L8a"],
       [s1Fields.line8bGambling, get("Form 1040::Sch 1 L8b"), "Form 1040::Sch 1 L8b"],
       [s1Fields.line8dForeignEarnedIncomeExclusion, get("Form 1040::Sch 1 L8d"), "Form 1040::Sch 1 L8d"],
-      [s1Fields.line8fForm8889, get("Form 8889::16 (Sch 1 L8f)") + get("Form 8889::20 (Sch 1 L8f)"), "Form 8889::Sch 1 L8f"],
+      [s1Fields.line8fForm8889, sumSafeCents([get("Form 8889::16 (Sch 1 L8f)"), get("Form 8889::20 (Sch 1 L8f)")]), "Form 8889::Sch 1 L8f"],
       [s1Fields.line8gAlaskaDividends, get("Form 1040::Sch 1 L8g"), "Form 1040::Sch 1 L8g"],
       [s1Fields.line8pExcessBusinessLoss, get("Form 1040::Sch 1 L8p"), "Form 1040::Sch 1 L8p"],
       [s1Fields.line8zOtherIncome, get("Form 1040::Sch 1 L8z"), "Form 1040::Sch 1 L8z"],
