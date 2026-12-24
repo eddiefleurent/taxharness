@@ -44,7 +44,13 @@ describe("SSA-1099 native-pdf -> pipeline -> tax engine -> merge properties", ()
           const batches = nativePageRecords(page, "native-0-0", undefined, "mfj");
           const ssaBatch = batches.find((b) => b.kind === "ssa_1099");
           expect(ssaBatch?.records).toEqual([
-            { box5NetBenefitsCents: box5Cents, box6FederalTaxWithheldCents: box6Cents, recipient: owner },
+            {
+              box5NetBenefitsCents: box5Cents,
+              box6FederalTaxWithheldCents: box6Cents,
+              recipient: owner,
+              recipientName: owner === "spouse" ? "Spouse Taxpayer" : "Primary Taxpayer",
+              ownerHint: owner,
+            },
           ]);
 
           const baseInput = createBlankReturnInput({ taxYear: 2025, filingStatus: "mfj", state: "CA", roundingMode: "cents" });
