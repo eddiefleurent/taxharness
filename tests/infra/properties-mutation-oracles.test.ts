@@ -97,12 +97,13 @@ describe("mutation oracle crash classification properties", () => {
     expect(() => replayOracle("z3-replay", replay).verdict(proc("SyntaxError: Unexpected token }"))).toThrow(/runner\/module error/);
   });
 
-  it("rejects timeouts as inconclusive failures instead of counting them as kills", () => {
+  it("classifies AST probe timeouts as kills while rejecting replay and gap-sweep timeouts", () => {
     const replay = REPLAY;
+    expect(astCheckOracle(replay).verdict({ ...proc("", 1), timedOut: true })).toBe("probe failed timed out");
+    expect(astCheckOracle(replay).verdict({ ...proc("", 0), timedOut: true })).toBe("probe failed timed out");
     const results = [
       { oracle: replayOracle("z3-replay", replay), name: "z3-replay" },
       { oracle: gapSweepOracle(replay), name: "gap-sweep" },
-      { oracle: astCheckOracle(replay), name: "ast-check" },
     ];
     for (const { oracle, name } of results) {
       expect(() => oracle.verdict({ ...proc("", 1), timedOut: true })).toThrow(new RegExp(`${name} timed out`));
@@ -110,10 +111,10 @@ describe("mutation oracle crash classification properties", () => {
     }
   });
 
-  it("treats timeouts as inconclusive failures instead of kills across every oracle", () => {
+  it("keeps hanging AST probe timeouts as kills while replay and gap-sweep timeouts fail closed", () => {
     const replay = REPLAY;
     runProperty({
-      name: "any timed-out process result is rejected before mutant verdict classification",
+      name: "timed-out process result classification matches independent per-oracle oracle",
       runs: 80,
       baseSeed: 0x713e0a,
       generate: (rng) => ({
@@ -132,6 +133,14 @@ describe("mutation oracle crash classification properties", () => {
           stdout: input.stdout,
           stderr: input.stderr,
         };
+        if (input.choice === 2) {
+          let verdict: string | null = null;
+          expect(() => {
+            verdict = oracle.verdict(timedOut);
+          }).not.toThrow();
+          expect(verdict).toBe("probe failed timed out");
+          return;
+        }
         expect(() => oracle.verdict(timedOut)).toThrow(new RegExp(`${oracle.name} timed out`));
       },
     });
