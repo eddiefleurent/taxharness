@@ -105,6 +105,31 @@ function assertIsolatedRegularFile(dir: string, file: string): void {
   if (!fileReal.startsWith(`${rootReal}${path.sep}`)) throw new Error(`refusing to mutate path outside ${rootReal}: ${fileReal}`);
 }
 
+async function verifyPristineOracles(dirs: string[], chains: Map<string, Oracle[]>): Promise<void> {
+  const seen = new Set<Oracle>();
+  const checks: { rel: string; oracle: Oracle }[] = [];
+  for (const [rel, oracles] of chains) {
+    for (const oracle of oracles) {
+      if (seen.has(oracle)) continue;
+      seen.add(oracle);
+      checks.push({ rel, oracle });
+    }
+  }
+  let next = 0;
+  const worker = async (dir: string): Promise<void> => {
+    while (next < checks.length) {
+      const check = checks[next];
+      next += 1;
+      if (check === undefined) return;
+      const pristine = await judge(dir, [check.oracle]);
+      if (pristine.killer !== null) {
+        throw new Error(`pristine ${check.rel} disagrees with certified oracle ${pristine.killer}: ${pristine.detail}`);
+      }
+    }
+  };
+  await Promise.all(dirs.map(worker));
+}
+
 async function replayMutants(dirs: string[], mutants: Mutant[], chains: Map<string, Oracle[]>) {
   const results = new Map<string, { killer: string | null; detail: string }>();
   let next = 0;
@@ -181,10 +206,7 @@ async function main(): Promise<number> {
     const firstDir = required(dirs[0], "first worker dir");
     const [replay, anchors] = await Promise.all([certify(pythonPath, firstDir, scratch), anchorVerdicts(pythonPath, live)]);
     const chains = oracleChains(targets, replay);
-    for (const [rel, oracles] of chains) {
-      const pristine = await judge(firstDir, oracles);
-      if (pristine.killer !== null) throw new Error(`pristine ${rel} disagrees with certified oracle ${pristine.killer}: ${pristine.detail}`);
-    }
+    await verifyPristineOracles(dirs, chains);
     const rows = Object.values(replay.certified).reduce((acc, list) => acc + list.length, 0);
     console.log(`oracle: ${rows} Z3-certified rows from ${REPLAY_RUNNER} and ${replay.gapCases.length} federal gap-sweep rows; pristine engine agrees`);
     const verdicts = await replayMutants(dirs, live, chains);

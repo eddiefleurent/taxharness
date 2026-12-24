@@ -26,7 +26,7 @@ jobs:
     name: PR check (fast)
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -570,9 +570,10 @@ jobs:
     name: Z3 and state-graph formal checks
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    # Z3 timeout retries are disabled (TAXHARNESS_Z3_RETRY_TIMEOUT_MS=0), so 10 min
-    # bounds the job without budgeting for a 600 s retry.
-    timeout-minutes: 10
+    # Z3 timeout retries are disabled (TAXHARNESS_Z3_RETRY_TIMEOUT_MS=0), while
+    # fail-closed full-suite mutation runs (formal harness edits or missing base_ref)
+    # need headroom comparable to formal-nightly's 30-minute budget.
+    timeout-minutes: 40
     permissions:
       contents: read
     env:
