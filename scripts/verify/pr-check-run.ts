@@ -2,6 +2,7 @@ import { availableParallelism } from "node:os";
 import { allTestFiles } from "../../vitest-projects.js";
 import { type ConcurrencyGate, createConcurrencyGate } from "./concurrency-gate.js";
 import { failOnStderrEnv, runCommands, runTrackedCommand, type StepRun } from "./pr-check-commands.js";
+import { selectShardTests } from "./pr-check-lanes.js";
 import { capFailureOutput } from "./pr-check-output.js";
 import { fullSuiteCommand, type PrCheckCommand, type PrCheckPlan, type PrCheckStepKind, type PrCheckStepPlan } from "./pr-check-plan.js";
 import { type PrCheckProgress, parsePositiveInt } from "./pr-check-progress.js";
@@ -14,6 +15,7 @@ export const HEAVY_GATE_KINDS = new Set<PrCheckStepKind>([
   "export-gates",
   "formal-states-txf",
   "formal-mutation",
+  "formal-conservation",
   "e2e",
 ]);
 
@@ -119,18 +121,19 @@ async function executeAffectedTests(
   step: PrCheckStepPlan,
   deps: readonly PrCheckStepResult[],
 ): Promise<PrCheckStepResult> {
+  const allTests = () => selectShardTests(allTopLevelTests(state.root), step.shard, state.root);
   const resolverPassed = deps.length > 0 && deps.every((dep) => dep.status === "passed");
   const payload = state.affected.get("affected-tests");
   let command: PrCheckCommand;
   if (resolverPassed && payload !== undefined) {
-    const files = payload.affected.length > 0 ? payload.affected : payload.fullSuite ? allTopLevelTests(state.root) : [];
-    if (files.length === 0 && !payload.fullSuite) return finish(step, "skipped", 0, "no affected tests", "");
-    command =
-      files.length > 0
-        ? { command: "bun", args: ["scripts/verify/run-tests-fast.ts", ...files] }
-        : fullSuiteCommand(allTopLevelTests(state.root));
+    const files =
+      payload.affected.length > 0 ? selectShardTests(payload.affected, step.shard, state.root) : payload.fullSuite ? allTests() : [];
+    if (files.length === 0 && (payload.affected.length > 0 || !payload.fullSuite)) {
+      return finish(step, "skipped", 0, step.shard === undefined ? "no affected tests" : "no affected tests in this shard", "");
+    }
+    command = files.length > 0 ? { command: "bun", args: ["scripts/verify/run-tests-fast.ts", ...files] } : fullSuiteCommand(allTests());
   } else {
-    command = fullSuiteCommand(allTopLevelTests(state.root));
+    command = fullSuiteCommand(allTests());
   }
   const outcome = await runTrackedCommand(state, step, command, failOnStderrEnv(), 0, 1);
   if (outcome.missing) {

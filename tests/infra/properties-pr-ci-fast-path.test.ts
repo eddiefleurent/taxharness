@@ -226,7 +226,8 @@ describe("CI workflow: GitHub-hosted ubuntu-latest posture and PR fast path", ()
 
   it("runs the parallel pr-check script against origin/$PR_BASE_REF with stderr failures enabled", () => {
     const step = jobSteps("pr-check").find((candidate) => candidate.name === "Run parallel PR check");
-    expect(step?.run).toBe('bun scripts/verify/pr-check.ts --base "origin/$PR_BASE_REF"');
+    expect(step?.run).toBe('bun scripts/verify/pr-check.ts --base "origin/$PR_BASE_REF" --lane "$PR_CHECK_LANE"');
+    expect(step?.env?.PR_CHECK_LANE).toBe("$" + "{{ matrix.lane }}");
     expect(step?.env?.PR_BASE_REF).toBe("$" + "{{ github.base_ref }}");
     expect(step?.env?.TAXHARNESS_FAIL_ON_STDERR).toBe("1");
     expect(step?.env?.VITEST_FS_MODULE_CACHE).toBe("0");
@@ -363,7 +364,7 @@ printf '%s\\n' "$*" >> ${JSON.stringify(logFile)}
     const run = spawnSync("bash", ["-c", script], {
       cwd: workspace,
       encoding: "utf8",
-      env: { PATH: process.env.PATH, HOME: home, PR_BASE_REF: "public" },
+      env: { PATH: process.env.PATH, HOME: home, PR_BASE_REF: "public", PR_CHECK_LANE: "checks" },
     });
     expect(run.status, `${run.stdout}${run.stderr}`).toBe(0);
     expect(run.stdout).toContain("e2e skipped in pr-check plan");
@@ -375,7 +376,7 @@ printf '%s\\n' "$*" >> ${JSON.stringify(logFile)}
     const run = spawnSync("bash", ["-c", script], {
       cwd: workspace,
       encoding: "utf8",
-      env: { PATH: process.env.PATH, HOME: home, PR_BASE_REF: "public" },
+      env: { PATH: process.env.PATH, HOME: home, PR_BASE_REF: "public", PR_CHECK_LANE: "checks" },
     });
     expect(run.status, `${run.stdout}${run.stderr}`).toBe(0);
     expect(existsSync(logFile)).toBe(false);
@@ -386,7 +387,7 @@ printf '%s\\n' "$*" >> ${JSON.stringify(logFile)}
     const run = spawnSync("bash", ["-c", script], {
       cwd: workspace,
       encoding: "utf8",
-      env: { PATH: process.env.PATH, HOME: home, PR_BASE_REF: "public" },
+      env: { PATH: process.env.PATH, HOME: home, PR_BASE_REF: "public", PR_CHECK_LANE: "checks" },
     });
     expect(run.status, `${run.stdout}${run.stderr}`).toBe(0);
     expect(readFileSync(logFile, "utf8").trim()).toBe("install");

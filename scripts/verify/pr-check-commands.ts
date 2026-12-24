@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { PrCheckCommand, PrCheckStepPlan } from "./pr-check-plan.js";
 import { type HeartbeatHandle, type PrCheckProgress, startHeartbeat } from "./pr-check-progress.js";
@@ -100,9 +100,21 @@ export function failOnStderrEnv(): NodeJS.ProcessEnv {
   return env;
 }
 
+const MAX_FORMAL_WORKERS = 4;
+
+function formalWorkerEnv(): NodeJS.ProcessEnv {
+  return { TAXHARNESS_FORMAL_WORKERS: String(Math.min(MAX_FORMAL_WORKERS, availableParallelism())), ...process.env };
+}
+
+function stepEnv(step: PrCheckStepPlan): NodeJS.ProcessEnv {
+  if (step.kind === "tests") return failOnStderrEnv();
+  if (step.kind === "export-gates" || step.kind === "formal-states-txf") return formalWorkerEnv();
+  return process.env;
+}
+
 function prepareCommands(step: PrCheckStepPlan, root: string): PreparedCommand[] {
   if (step.kind !== "vite-build") {
-    const env = step.kind === "tests" ? failOnStderrEnv() : process.env;
+    const env = stepEnv(step);
     return step.commands.map((command) => ({ command: withToolPath(command), env, cleanup: () => undefined }));
   }
   const tempDir = mkdtempSync(join(tmpdir(), "taxharness-pr-check-"));

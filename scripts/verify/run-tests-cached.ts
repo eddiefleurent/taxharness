@@ -4,7 +4,10 @@ import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
 import { allTestFiles, partitionTestFiles } from "../../vitest-projects.js";
+import { parseShardSpec, type TestShard } from "./shard-spec.js";
 import { planTestRun, recordTestPasses, type TestCacheOptions, type TestCachePlan } from "./test-cache.js";
+
+export { parseShardSpec, type TestShard } from "./shard-spec.js";
 
 interface VitestFileResult {
   name: string;
@@ -62,22 +65,6 @@ function readReport(jsonPath: string): { testResults?: VitestFileResult[] } {
 }
 
 export type TestGroup = "shared" | "isolated";
-
-export interface TestShard {
-  index: number;
-  count: number;
-}
-
-export function parseShardSpec(raw: string): TestShard {
-  const match = /^(\d+)\/(\d+)$/.exec(raw.trim());
-  if (!match) throw new Error(`Invalid --shard value "${raw}"; expected <index>/<count> (e.g. 1/3)`);
-  const index = Number(match[1]);
-  const count = Number(match[2]);
-  if (!Number.isInteger(index) || !Number.isInteger(count) || count < 1 || index < 1 || index > count) {
-    throw new Error(`Invalid --shard range "${raw}"; expected 1 <= index <= count`);
-  }
-  return { index, count };
-}
 
 export function shardTestFiles(files: readonly string[], shard?: TestShard): string[] {
   const sorted = [...files].sort();
