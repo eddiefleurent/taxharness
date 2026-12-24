@@ -111,6 +111,7 @@ from specialty_income_calculators import prove_specialty_income_calculators, rep
 from deduction_election_calculators import prove_deduction_election_calculators, replay_deduction_election_calculators  # noqa: E402
 from loss_amendment_tasks import prove_loss_amendment_federal  # noqa: E402
 from oil_gas_fixed_point import prove_oil_gas_fixed_point, replay_oil_gas_fixed_point  # noqa: E402
+from wave1_calculators import prove_wave1_calculators, replay_wave1_calculators  # noqa: E402
 
 _PROVE_PAIR_TASKS = {
     "form_1116": prove_form_1116,
@@ -152,6 +153,7 @@ _REPLAY_TASKS = {
     "specialty_income_calculators": (prove_specialty_income_calculators, replay_specialty_income_calculators),
     "deduction_election_calculators": (prove_deduction_election_calculators, replay_deduction_election_calculators),
     "oil_gas_fixed_point": (prove_oil_gas_fixed_point, replay_oil_gas_fixed_point),
+    "wave1_calculators": (prove_wave1_calculators, replay_wave1_calculators),
 }
 
 _ZERO_ARG_TASKS = {
@@ -336,6 +338,7 @@ def main() -> int:
         ("specialty_income_calculators", None),
         ("deduction_election_calculators", None),
         ("oil_gas_fixed_point", None),
+        ("wave1_calculators", None),
         ("form_8582", None),
         ("dependent_credits", None),
         ("form_8880", None),
