@@ -103,13 +103,14 @@ describe("Excel numeric box identifier properties", () => {
     );
   });
 
-  it("preserves exact 1099-INT numeric box amounts and emits a review warning iff Box 9 is nonzero", async () => {
+  it("preserves exact 1099-INT numeric box amounts including Box 9 and emits a review warning iff Box 5 is nonzero", async () => {
     await fc.assert(
       fc.asyncProperty(
         fc.record({
           box1: centsArb,
           box3: centsArb,
           box4: centsArb,
+          box5: fc.oneof(fc.constant(0), nonzeroCentsArb),
           box8: centsArb,
           box9: fc.oneof(fc.constant(0), nonzeroCentsArb),
           asString: fc.boolean(),
@@ -124,6 +125,7 @@ describe("Excel numeric box identifier properties", () => {
             makeIncomeRow(boxCell(4, g.asString, false), g.withDesc ? "WH" : undefined, g.box4, g.spacer, g.spacer),
             makeIncomeRow(boxCell(8, g.asString, false), g.withDesc ? "Exempt" : undefined, g.box8, g.spacer, g.spacer),
             makeIncomeRow(boxCell(9, g.asString, false), g.withDesc ? "PAB" : undefined, g.box9, g.spacer, g.spacer),
+            makeIncomeRow(boxCell(5, g.asString, false), g.withDesc ? "InvExp" : undefined, g.box5, g.spacer, g.spacer),
           ];
           const bytes = g.useXls ? makeXls([{ name: "1099-INT", rows }]) : makeXlsx([{ name: "1099-INT", rows }]);
           const result = await parseExcel1099(bytes, { broker: "Prop Bank" });
@@ -133,7 +135,8 @@ describe("Excel numeric box identifier properties", () => {
           expect(form?.box3UsTreasuryInterestCents).toBe(g.box3);
           expect(form?.box4FedWithheldCents).toBe(g.box4);
           expect(form?.box8TaxExemptInterestCents).toBe(g.box8);
-          expect(result.warnings).toEqual(g.box9 > 0 ? ["Sheet 1 row 5: unsupported 1099-INT box requires review"] : []);
+          expect(form?.box9PrivateActivityBondInterestCents).toBe(g.box9);
+          expect(result.warnings).toEqual(g.box5 > 0 ? ["Sheet 1 row 6: unsupported 1099-INT box requires review"] : []);
         },
       ),
       { numRuns: 30 },
@@ -174,6 +177,7 @@ describe("Excel numeric box identifier properties", () => {
           [4, "Fed WH", 15],
           ["8", "Muni", 22.75],
           [9, "PAB", 18.5],
+          [5, "Inv exp", 6.25],
           ["Box 18", "Other", 9.25],
           ["Box 19", "Zero other", 0],
         ],
@@ -214,6 +218,7 @@ describe("Excel numeric box identifier properties", () => {
           box3UsTreasuryInterestCents: 4025,
           box4FedWithheldCents: 1500,
           box8TaxExemptInterestCents: 2275,
+          box9PrivateActivityBondInterestCents: 1850,
         },
         {
           id: "xls-int-3-1",
@@ -222,11 +227,12 @@ describe("Excel numeric box identifier properties", () => {
           box3UsTreasuryInterestCents: 7550,
           box4FedWithheldCents: 1000,
           box8TaxExemptInterestCents: 0,
+          box9PrivateActivityBondInterestCents: 0,
         },
       ]);
       expect(result.warnings).toEqual([
-        "Sheet 2 row 6: unsupported 1099-INT box requires review",
-        "Sheet 2 row 7: unrecognized 1099-INT box requires review",
+        "Sheet 2 row 7: unsupported 1099-INT box requires review",
+        "Sheet 2 row 8: unrecognized 1099-INT box requires review",
       ]);
     }
   });
