@@ -212,6 +212,125 @@ function findXrefStartOffset(pdf: Uint8Array): number {
   return idx >= 0 ? idx + 1 : -1;
 }
 
+function indexOfAscii(bytes: Uint8Array, text: string): number {
+  const pattern = ascii(text);
+  outer: for (let i = 0; i + pattern.length <= bytes.length; i++) {
+    for (let j = 0; j < pattern.length; j++) {
+      if (bytes[i + j] !== pattern[j]) continue outer;
+    }
+    return i;
+  }
+  return -1;
+}
+
+function withStartXrefValue(pdf: Uint8Array<ArrayBuffer>, value: number): Uint8Array<ArrayBuffer> {
+  const marker = ascii("startxref");
+  let markerStart = -1;
+  outer: for (let i = pdf.length - marker.length; i >= 0; i--) {
+    for (let j = 0; j < marker.length; j++) {
+      if (pdf[i + j] !== marker[j]) continue outer;
+    }
+    markerStart = i;
+    break;
+  }
+  if (markerStart < 0) throw new Error("startxref marker missing");
+  let cursor = markerStart + marker.length;
+  while (cursor < pdf.length && (pdf[cursor] === 0x20 || pdf[cursor] === 0x0a || pdf[cursor] === 0x0d || pdf[cursor] === 0x09)) {
+    cursor += 1;
+  }
+  let end = cursor;
+  while (end < pdf.length && (pdf[end] ?? 0) >= 0x30 && (pdf[end] ?? 0) <= 0x39) end += 1;
+  return concatBytes([pdf.slice(0, cursor), ascii(String(value)), pdf.slice(end)]);
+}
+
+function buildPrefixedPdf(options: { prefixLength: number; offsetOrigin: "file" | "header"; hidden: boolean }): Uint8Array<ArrayBuffer> {
+  const chunks: Uint8Array[] = [];
+  const offsets = new Map<number, number>();
+  let cursor = 0;
+  const push = (chunk: Uint8Array): number => {
+    const start = cursor;
+    chunks.push(chunk);
+    cursor += chunk.byteLength;
+    return start;
+  };
+  push(ascii("J".repeat(options.prefixLength)));
+  const headerStart = cursor;
+  push(ascii("%PDF-1.4\n"));
+  offsets.set(1, push(ascii("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n")));
+  offsets.set(2, push(ascii("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n")));
+  offsets.set(3, push(ascii("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 5 0 R >>\nendobj\n")));
+  const hiddenObj = buildHiddenStreamObject(5, ascii("BT (PrefixedHidden) Tj ET"));
+  if (options.hidden) {
+    const pad = ascii("A".repeat(96));
+    const decoyBody = concatBytes([pad, hiddenObj]);
+    offsets.set(4, push(ascii(`4 0 obj\n<< /Length ${decoyBody.byteLength} >>\nstream\n`)));
+    const bodyStart = cursor;
+    push(decoyBody);
+    offsets.set(5, bodyStart + pad.byteLength);
+    push(ascii("\nendstream\nendobj\n"));
+  } else {
+    const body = ascii("C".repeat(1200));
+    offsets.set(4, push(ascii(`4 0 obj\n<< /Length ${body.byteLength} >>\nstream\n`)));
+    push(body);
+    push(ascii("\nendstream\nendobj\n"));
+    offsets.set(5, push(buildHiddenStreamObject(5, ascii("BT (PrefixedClean) Tj ET"))));
+  }
+  const stored = (absolute: number): number => (options.offsetOrigin === "file" ? absolute : absolute - headerStart);
+  const xrefOffset = cursor;
+  const rows = ["xref\n0 6\n", "0000000000 65535 f \n"];
+  for (let id = 1; id <= 5; id++) rows.push(`${padOffset(stored(offsets.get(id) ?? 0))} 00000 n \n`);
+  push(ascii(rows.join("")));
+  push(ascii(`trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${stored(xrefOffset)}\n%%EOF\n`));
+  return concatBytes(chunks);
+}
+
+function buildRepeatedXrefPdf(options: { entryCount: number; revisions: number; hidden: boolean }): Uint8Array<ArrayBuffer> {
+  const chunks: Uint8Array[] = [];
+  const offsets = new Map<number, number>();
+  let cursor = 0;
+  const push = (chunk: Uint8Array): number => {
+    const start = cursor;
+    chunks.push(chunk);
+    cursor += chunk.byteLength;
+    return start;
+  };
+  push(ascii("%PDF-1.4\n"));
+  offsets.set(1, push(ascii("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n")));
+  offsets.set(2, push(ascii("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n")));
+  offsets.set(3, push(ascii("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 5 0 R >>\nendobj\n")));
+  if (options.hidden) {
+    const hiddenObj = buildHiddenStreamObject(5, ascii("BT (RevisionHidden) Tj ET"));
+    const pad = ascii("A".repeat(64));
+    const decoyBody = concatBytes([pad, hiddenObj]);
+    offsets.set(4, push(ascii(`4 0 obj\n<< /Length ${decoyBody.byteLength} >>\nstream\n`)));
+    const bodyStart = cursor;
+    push(decoyBody);
+    offsets.set(5, bodyStart + pad.byteLength);
+    push(ascii("\nendstream\nendobj\n"));
+  } else {
+    offsets.set(4, push(ascii("4 0 obj\n<< /Length 4 >>\nstream\ndata\nendstream\nendobj\n")));
+    offsets.set(5, push(buildHiddenStreamObject(5, ascii("BT (RevisionClean) Tj ET"))));
+  }
+  const rows = ["0000000000 65535 f \n"];
+  for (let id = 1; id < options.entryCount; id++) {
+    const offset = offsets.get(id);
+    rows.push(offset === undefined ? "0000000000 00000 f \n" : `${padOffset(offset)} 00000 n \n`);
+  }
+  const table = rows.join("");
+  let prev: number | null = null;
+  for (let revision = 0; revision < options.revisions; revision++) {
+    const xrefOffset = cursor;
+    const prevEntry = prev === null ? "" : ` /Prev ${prev}`;
+    push(
+      ascii(
+        `xref\n0 ${options.entryCount}\n${table}trailer\n<< /Size ${options.entryCount} /Root 1 0 R${prevEntry} >>\nstartxref\n${xrefOffset}\n%%EOF\n`,
+      ),
+    );
+    prev = xrefOffset;
+  }
+  return concatBytes(chunks);
+}
+
 describe("PDF preflight xref stream offset validation", { timeout: 120_000 }, () => {
   it("rejects hidden streams inside decoy streams, literal strings, and comments referenced by plain-text xref", async () => {
     for (const hideIn of ["decoy_stream", "top_literal", "dict_literal", "comment"] as const) {
@@ -313,5 +432,63 @@ describe("PDF preflight xref stream offset validation", { timeout: 120_000 }, ()
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("property: prefixed PDFs validate objects using the xref offset origin", async () => {
+    await runAsyncProperty({
+      name: "prefixed pdf offset origin handling",
+      runs: 12,
+      baseSeed: 0x4ef0_0002,
+      generate: (rng) => ({ prefixLength: rng.int(200, 400), offsetOrigin: rng.pick(["file", "header"] as const), hidden: rng.bool() }),
+      check: async ({ prefixLength, offsetOrigin, hidden }) => {
+        const pdf = buildPrefixedPdf({ prefixLength, offsetOrigin, hidden });
+        if (hidden) {
+          await expect(preflightPdfBytes(pdf, 20_000_000), `${prefixLength}/${offsetOrigin}`).rejects.toMatchObject({
+            reason: "too_complex",
+          });
+        } else {
+          await expect(preflightPdfBytes(pdf, 20_000_000), `${prefixLength}/${offsetOrigin}`).resolves.toEqual({ compressed: false });
+        }
+      },
+    });
+  });
+
+  it("property: unreadable startxref targets fail closed instead of skipping xref validation", async () => {
+    await runAsyncProperty({
+      name: "unreadable startxref fail closed",
+      runs: 8,
+      baseSeed: 0x4ef0_0003,
+      generate: (rng) => ({ hidden: rng.bool(), target: rng.pick(["object", "out_of_range"] as const), objectNum: rng.int(1, 4) }),
+      check: async ({ hidden, target, objectNum }) => {
+        const base = buildPrefixedPdf({ prefixLength: 0, offsetOrigin: "file", hidden });
+        const value = target === "object" ? indexOfAscii(base, `${objectNum} 0 obj`) : base.byteLength + 500;
+        expect(value).toBeGreaterThanOrEqual(0);
+        const pdf = withStartXrefValue(base, value);
+        await expect(preflightPdfBytes(pdf, 20_000_000)).rejects.toMatchObject({ reason: "too_complex" });
+        await expect(countPdfPagesAsync(pdf)).rejects.toMatchObject({ reason: "too_complex" });
+      },
+    });
+  });
+
+  it("property: repeated full xref revisions count distinct objects rather than superseded rows", async () => {
+    await runAsyncProperty({
+      name: "repeated xref revisions dedupe entries",
+      runs: 5,
+      baseSeed: 0x4ef0_0004,
+      generate: (rng) => {
+        const entryCount = rng.int(5500, 6500);
+        const minRevisions = Math.ceil(100_001 / entryCount);
+        return { entryCount, revisions: minRevisions + rng.int(0, 3), hidden: rng.bool() };
+      },
+      check: async ({ entryCount, revisions, hidden }) => {
+        const pdf = buildRepeatedXrefPdf({ entryCount, revisions, hidden });
+        expect(entryCount * revisions).toBeGreaterThan(100_000);
+        if (hidden) {
+          await expect(preflightPdfBytes(pdf, 20_000_000)).rejects.toMatchObject({ reason: "too_complex" });
+        } else {
+          await expect(preflightPdfBytes(pdf, 20_000_000)).resolves.toEqual({ compressed: false });
+        }
+      },
+    });
   });
 });
