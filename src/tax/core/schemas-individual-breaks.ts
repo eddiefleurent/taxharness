@@ -343,6 +343,8 @@ export const Form5695InputSchema = z.object({
   heatPumpCostCents: zeroCents,
   heatPumpWaterHeaterCostCents: zeroCents,
   biomassStoveOrBoilerCostCents: zeroCents,
+  priorYearLifetimeSection25cCreditCents: zeroCents,
+  priorYearLifetimeWindowsCreditCents: zeroCents,
 });
 export type Form5695Input = z.infer<typeof Form5695InputSchema>;
 

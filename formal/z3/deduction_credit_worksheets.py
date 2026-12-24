@@ -15,12 +15,10 @@ def _pct(amount, pct_val, mode):
 def form_5695_part2(xs, mode, broken, p):
     d1, d2, d3, win, ins, hp, limit = (line(x, mode) for x in xs[:7])
     f = p["form5695"]
-    active = f["partIIActive"]
+    active, pre_ira = f["partIIActive"], f.get("partIIRegime") == "pre_ira_2022"
     r = f["partIIRatePercent"]
-    gen_cap = IntVal(f["generalAnnualCapCents"])
-    door1_cap = IntVal(f["exteriorDoorPerDoorCapCents"])
-    doors_cap = IntVal(f["exteriorDoorsMaxCapCents"])
-    win_cap = IntVal(f["windowsAndSkylightsCapCents"])
+    gen_cap, door1_cap = IntVal(f["generalAnnualCapCents"]), IntVal(f["exteriorDoorPerDoorCapCents"])
+    doors_cap, win_cap = IntVal(f["exteriorDoorsMaxCapCents"]), IntVal(f["windowsAndSkylightsCapCents"])
     hp_cap = IntVal(f["heatPumpAndBiomassAnnualCapCents"])
     eff_active = active or (not active and bool(broken))
     if eff_active:
@@ -28,12 +26,12 @@ def form_5695_part2(xs, mode, broken, p):
         door1_cr = low(_pct(d1, r, mode), door1_cap)
         doors_cr = low(door1_cr + _pct(d2 + d3, r, mode), doors_cap)
         win_cr = low(_pct(win, r, mode), win_cap)
-        gen_uncapped = ins_cr + doors_cr + win_cr
+        hp_cr = low(hp, hp_cap) if pre_ira else low(_pct(hp, r, mode), hp_cap)
+        gen_uncapped = ins_cr + doors_cr + win_cr + (hp_cr if pre_ira else IntVal(0))
         gen_capped = gen_uncapped if (active and bool(broken)) else low(gen_uncapped, gen_cap)
-        hp_cr = low(_pct(hp, r, mode), hp_cap)
     else:
         door1_cr = doors_cr = win_cr = gen_uncapped = gen_capped = hp_cr = IntVal(0)
-    tent = gen_capped + hp_cr
+    tent = gen_capped if pre_ira else gen_capped + hp_cr
     credit = low(tent, limit)
     fields = dict(
         mostExpensiveDoorCreditCents=door1_cr,
@@ -51,7 +49,7 @@ def form_5695_part2(xs, mode, broken, p):
         win_cr <= win_cap,
         gen_capped <= gen_cap,
         hp_cr <= hp_cap,
-        tent <= gen_cap + hp_cap,
+        tent <= (gen_cap if pre_ira else gen_cap + hp_cap),
         credit >= 0,
         credit <= tent,
         credit <= limit,

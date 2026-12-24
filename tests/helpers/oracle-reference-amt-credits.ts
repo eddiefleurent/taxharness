@@ -273,6 +273,39 @@ export function referenceEic(
 export function referenceForm5695PartII(draft: TaxReturnInputDraft, taxLimitCents: number, extra: RefExtraYearParams): number {
   const input = draft.form5695;
   if (!input || !extra.form5695.partIIActive) return 0;
+  if (extra.form5695.partIIRegime === "pre_ira_2022") {
+    const pct10 = (c: number): number => mulRate(c, 10, 100);
+    const remainingLifetime = Math.max(0, 50_000 - (input.priorYearLifetimeSection25cCreditCents ?? 0));
+    const remainingWindows = Math.max(0, 20_000 - (input.priorYearLifetimeWindowsCreditCents ?? 0));
+    const secA =
+      (input.mainHomeInUs ?? true) &&
+      (input.originalUser ?? true) &&
+      (input.expectedUseAtLeast5Years ?? true) &&
+      !(input.relatedToNewConstruction ?? false);
+    const ins = secA ? Math.min(pct10(input.insulationAndAirSealingCostCents ?? 0), 50_000) : 0;
+    let doors = 0;
+    if (secA) {
+      const list = (input.exteriorDoorCostsCents ?? []).filter((c) => c > 0).sort((a, b) => b - a);
+      if (list.length > 0) {
+        const first = Math.min(pct10(list[0] ?? 0), 50_000);
+        const rest = pct10(sumOf(list.slice(1)));
+        doors = Math.min(first + rest, 50_000);
+      } else if ((input.exteriorDoorsCostCents ?? 0) > 0) {
+        doors = Math.min(pct10(input.exteriorDoorsCostCents ?? 0), 50_000);
+      }
+    }
+    const win = secA ? Math.min(pct10(input.windowsAndSkylightsCostCents ?? 0), remainingWindows) : 0;
+    const secB = (input.residenceInUs ?? true) && (input.originallyPlacedInServiceByTaxpayer ?? true);
+    const ac = secB ? Math.min(input.centralAirConditionerCostCents ?? 0, 30_000) : 0;
+    const wh = secB ? Math.min(input.waterHeaterCostCents ?? 0, 30_000) : 0;
+    const furn = secB ? Math.min(input.furnaceOrBoilerCostCents ?? 0, 15_000) : 0;
+    const hpCost = secB
+      ? (input.heatPumpCostCents ?? 0) + (input.heatPumpWaterHeaterCostCents ?? 0) + (input.biomassStoveOrBoilerCostCents ?? 0)
+      : 0;
+    const hp = Math.min(hpCost, 30_000);
+    const tentative = Math.min(ins + doors + win + ac + wh + furn + hp, remainingLifetime);
+    return Math.min(tentative, Math.max(0, taxLimitCents));
+  }
   const pct = (c: number): number => mulRate(c, 30, 100);
   const secA =
     (input.mainHomeInUs ?? true) &&

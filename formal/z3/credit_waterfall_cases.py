@@ -9,7 +9,7 @@ def extra_credit_waterfall_cases(row: dict, year: int, status: str) -> list[dict
     """Build Schedule R and Form 5695 Parts I/II waterfall replay fixtures."""
     out: list[dict] = []
 
-    # Form 5695 Part II (active 2023-2025, zero in 2022 & 2026) and Part I
+    # Form 5695 Part II (active 2022-2025, zero in 2026) and Part I
     # (new property active 2022-2025, prior-year carryforward active across
     # all years including 2026) competing inside the ten-stage waterfall.
     out.append({
@@ -83,7 +83,7 @@ def assert_credit_waterfall_witnesses(cases: list[dict], actual: list[dict], exp
                     f"creditWaterfall Form 5695 witness mismatch {case}: engine {got} model {want}",
                 )
             year = case["year"]
-            if 2023 <= year <= 2025:
+            if 2022 <= year <= 2025:
                 f5695_part2_active += 1
                 if got["form5695PartIICreditCents"] <= 0:
                     raise CheckError(5, f"creditWaterfall Form 5695 Part II should be > 0 in {year}: {got}")
