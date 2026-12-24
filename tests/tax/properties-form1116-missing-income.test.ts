@@ -271,4 +271,26 @@ describe("Form 1116 missing category foreign-source income validation across all
       expect(body.reasons.map((r: { code: string }) => r.code)).toEqual(["FTC_FORM_1116_REQUIRED"]);
     }
   });
+
+  it("treats explicit top-level $0 foreignPassiveIncomeCents as complete even with 1099-DIV foreign tax paid and carryforward", () => {
+    const readyInput = baseReturn({
+      form1099Divs: [
+        {
+          id: "div-zero-passive",
+          payer: "Global Fund",
+          owner: "primary",
+          box1aOrdinaryDividendsCents: dollars(5_000),
+          box1bQualifiedDividendsCents: 0,
+          box7ForeignTaxPaidCents: dollars(200),
+        },
+      ],
+      foreignPassiveIncomeCents: 0,
+      foreignGeneralIncomeCents: 0,
+      foreignGeneralTaxPaidCents: dollars(200),
+      priorForeignTaxCreditCarryforwardCents: dollars(550),
+      priorForeignGeneralTaxCreditCarryforwardCents: dollars(550),
+    });
+    const result = calculateReturn(readyInput);
+    assertReadyControl(readyInput, result);
+  });
 });
