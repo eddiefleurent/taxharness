@@ -17,6 +17,43 @@ export const INTERNATIONAL_WARNING_READINESS_POLICY = {
   FORM_2555_TEST_NOT_MET: ADVISORY,
   FTC_904J_CARRYOVER_FORFEITED: ADVISORY,
   FTC_904J_ELECTION_AVAILABLE: ADVISORY,
+  FTC_FORM_1116_AMT_NON_PASSIVE_REVIEW: ADVISORY,
+  FTC_FORM_1116_BRANCH_CARRYFORWARD: ADVISORY,
+  FTC_FORM_1116_CARRYFORWARD: ADVISORY,
+  FTC_FORM_1116_CATEGORY_LOSS: {
+    disposition: "blocking",
+    manualStep:
+      "Allocate the separate limitation category loss across other positive Form 1116 categories on Form 1116 line 16 under IRC section 904(f)(5) and track any future recapture before filing.",
+  },
+  FTC_FORM_1116_EXPIRED: ADVISORY,
+  FTC_FORM_1116_GENERAL_CARRYFORWARD: ADVISORY,
+  FTC_FORM_1116_GROSS_INCOME_REVIEW: ADVISORY,
+  FTC_FORM_1116_LINE_2_REVIEW: {
+    disposition: "confirmable",
+    manualStep:
+      "Enter any business expenses definitely related to general or foreign branch income on Form 1116 line 2 (enter $0 if none apply), or confirm that no business expenses reduce your foreign-source income.",
+    confirmLabel: "Confirm as accurate",
+    confirmedSummary: "Form 1116 line 2 business expenses verified",
+  },
+  FTC_FORM_1116_LINE_3A_LUMP_SUM_REVIEW: ADVISORY,
+  FTC_FORM_1116_LINE_4_INTEREST_REVIEW: {
+    disposition: "confirmable",
+    manualStep:
+      "Apportion home mortgage and investment interest expense on Form 1116 lines 4a and 4b under the Treas. Reg. 1.861-9T asset method, or confirm that no further interest reduction applies to your foreign-source income.",
+    confirmLabel: "Confirm as accurate",
+    confirmedSummary: "Form 1116 lines 4a and 4b interest apportionment verified",
+  },
+  FTC_FORM_1116_QDCG_ADJUSTMENT: {
+    disposition: "blocking",
+    reason:
+      "Form 1116 is used with qualified dividends or net capital gains outside the $20,000 adjustment exception; set foreignQualifiedDividendsAndLtcgCents to compute the Form 1116 Line 18 rate-differential adjustment.",
+  },
+  FTC_FORM_1116_REGULAR_TAX_CAP: ADVISORY,
+  FTC_FORM_1116_REQUIRED: {
+    disposition: "blocking",
+    reason: "Reported foreign tax exceeds the supported direct-credit handling; review Form 1116 requirements.",
+  },
+  FTC_FORM_1116_SECTION_951A_NO_CARRYOVER: ADVISORY,
   FOREIGN_FBAR_REQUIRED: ADVISORY,
   FOREIGN_TRUST_FORM_3520_REVIEW: ADVISORY,
   FOREIGN_FORM_8938_REQUIRED: {
