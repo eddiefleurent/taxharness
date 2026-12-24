@@ -1,4 +1,4 @@
-import { isPdfSpace, matchesAt, type ParsedDictInfo, skipWsAndComments } from "./pdf-preflight-lexer.js";
+import { isPdfSpace, matchesAt, type ParsedDictInfo, readPdfName, SLASH, skipWsAndComments } from "./pdf-preflight-lexer.js";
 
 export type StreamKind = "XRef" | "ObjStm" | "Image" | "Stream";
 const [STREAM_BYTES, ENDSTREAM_BYTES] = [
@@ -91,6 +91,24 @@ export function streamBodyAfter(
   if (bodyEnd > start && bytes[bodyEnd - 1] === 0x0a) bodyEnd -= 1;
   if (bodyEnd > start && bytes[bodyEnd - 1] === 0x0d) bodyEnd -= 1;
   return { start, end: bodyEnd, afterEndstream: end + ENDSTREAM_BYTES.length };
+}
+
+export function scanStreamCompressedTypeMarkers(
+  bytes: Uint8Array,
+  start: number,
+  end: number,
+  valueAfter: (from: number) => number,
+  visit: (offset: number, kind: "ObjStm" | "XRef") => void,
+): void {
+  for (let i = start; i < end; i++) {
+    if (bytes[i] !== SLASH) continue;
+    const key = readPdfName(bytes, i, end);
+    if (key?.name !== "Type") continue;
+    const cursor = valueAfter(key.end);
+    if (cursor >= end || bytes[cursor] !== SLASH) continue;
+    const val = readPdfName(bytes, cursor, end);
+    if (val && (val.name === "ObjStm" || val.name === "XRef")) visit(i, val.name);
+  }
 }
 
 export function validateImageFilterNames(filters: readonly string[], maxStages: number, onTooComplex: () => never): readonly string[] {

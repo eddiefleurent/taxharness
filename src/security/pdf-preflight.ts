@@ -27,6 +27,7 @@ import {
   INGEST_MAX_PDF_TOTAL_IMAGE_PIXELS,
   type StreamKind,
   type StreamSpan,
+  scanStreamCompressedTypeMarkers,
   streamBodyAfter,
   validateImageDimensions,
   validateImageFilterNames,
@@ -213,7 +214,14 @@ function scanCompressedStructures(bytes: Uint8Array, maxTotalBytes: number): Pre
     }
     return span.afterEndstream;
   };
-
+  const recordCompressed = (pivot: number, kind: "ObjStm" | "XRef") => {
+    const dict = findDictBounded(pivot);
+    if (!dict) throw new PdfPageCountError("unreadable");
+    if (seenDictStarts.has(dict.start)) return dict;
+    seenDictStarts.add(dict.start);
+    recordStreamSpan(kind, dict.end, parseTopLevelDict(bytes, dict.start, dict.end));
+    return dict;
+  };
   let pos = 0;
   while (pos < bytes.length) {
     const b = bytes[pos];
@@ -239,6 +247,7 @@ function scanCompressedStructures(bytes: Uint8Array, maxTotalBytes: number): Pre
   for (let i = 0; i < bytes.length; i++) {
     const bodyEnd = streamEndAt.get(i);
     if (bodyEnd !== undefined && bodyEnd > i) {
+      scanStreamCompressedTypeMarkers(bytes, i, bodyEnd, valueAfter, recordCompressed);
       i = bodyEnd - 1;
       continue;
     }
@@ -278,12 +287,7 @@ function scanCompressedStructures(bytes: Uint8Array, maxTotalBytes: number): Pre
     }
     const val = readPdfName(bytes, cursor);
     if (!val || (val.name !== "ObjStm" && val.name !== "XRef")) continue;
-    const dict = findDictBounded(i);
-    if (!dict) throw new PdfPageCountError("unreadable");
-    if (!seenDictStarts.has(dict.start)) {
-      seenDictStarts.add(dict.start);
-      recordStreamSpan(val.name, dict.end, parseTopLevelDict(bytes, dict.start, dict.end));
-    }
+    const dict = recordCompressed(i, val.name);
     i = advancePastDict(bytes, i, key.end, dict.end);
   }
   return { compressed, spans, excludedRanges, seenStreamStarts, resolveDeclaredLength };

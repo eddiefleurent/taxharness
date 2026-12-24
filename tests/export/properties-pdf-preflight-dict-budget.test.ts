@@ -10,6 +10,7 @@ import {
   preflightPdfStructure,
 } from "../../src/security/pdf-preflight.js";
 import { findEnclosingDict, parseTopLevelDict } from "../../src/security/pdf-preflight-lexer.js";
+import { runAsyncProperty } from "../helpers/property-harness.js";
 
 const encoder = new TextEncoder();
 
@@ -29,6 +30,20 @@ function wrapStreamPdf(dictBody: string, body: Uint8Array, extraObjs = ""): Uint
     encoder.encode(`%PDF-1.5\n${extraObjs}1 0 obj\n<< ${dictBody} /Length ${body.byteLength} >>\nstream\n`),
     body,
     encoder.encode("\nendstream\nendobj\n%%EOF\n"),
+  ]);
+}
+
+function wrapOverlappingStreamPdf(kind: "ObjStm" | "XRef", innerBody: Uint8Array, padding: string): Uint8Array<ArrayBuffer> {
+  const fields = kind === "XRef" ? "/Size 10 /W [1 2 1]" : "/N 1 /First 0";
+  const innerPrefix = encoder.encode(
+    `${padding}<< /Type /${kind} ${fields} /Filter /FlateDecode /Length ${innerBody.byteLength} >>\nstream\n`,
+  );
+  const innerSuffix = encoder.encode("\nendstream\n");
+  const outerBody = concatBytes([innerPrefix, innerBody, innerSuffix]);
+  return concatBytes([
+    encoder.encode(`%PDF-1.5\n1 0 obj\n<< /Length ${outerBody.byteLength} >>\nstream\n`),
+    outerBody,
+    encoder.encode("endstream\nendobj\n%%EOF\n"),
   ]);
 }
 
@@ -150,6 +165,31 @@ describe("compressed PDF scan work", () => {
     const withComments = build(true);
     expect(preflightPdfStructure(withComments, 20_000_000)).toEqual(baseline);
     await expect(preflightPdfBytes(withComments, 20_000_000)).resolves.toEqual(baseline);
+  });
+
+  it("detects compressed stream dictionaries hidden inside an outer declared stream body", async () => {
+    await runAsyncProperty({
+      name: "overlapped compressed stream dictionaries are recorded",
+      runs: 12,
+      baseSeed: 0x0f1a_0093,
+      generate: (rng) => ({
+        kind: rng.pick(["ObjStm", "XRef"] as const),
+        padding: "P".repeat(rng.int(0, 96)),
+        payload: new Uint8Array(deflateSync(new Uint8Array(rng.int(0, 256)).fill(rng.int(0, 255)))),
+      }),
+      check: async ({ kind, padding, payload }) => {
+        const pdf = wrapOverlappingStreamPdf(kind, payload, padding);
+        expect(preflightPdfStructure(pdf, 20_000_000)).toEqual({ compressed: true });
+        await expect(preflightPdfBytes(pdf, 20_000_000)).resolves.toEqual({ compressed: true });
+      },
+    });
+  });
+
+  it("rejects a compressed bomb hidden inside an outer declared stream body", async () => {
+    const bomb = deflateStages(new Uint8Array(INGEST_MAX_PDF_STREAM_BYTES + 64 * 1024), 1);
+    const pdf = wrapOverlappingStreamPdf("ObjStm", bomb, "P");
+    expect(preflightPdfStructure(pdf, 20_000_000)).toEqual({ compressed: true });
+    await expect(preflightPdfBytes(pdf, 20_000_000)).rejects.toMatchObject({ reason: "too_large" });
   });
 
   it("fails fast with too_complex when Loop 2 cumulative candidate or byte scan budget is exceeded", async () => {
