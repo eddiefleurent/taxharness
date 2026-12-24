@@ -69,7 +69,8 @@ export function adoptNativeAttribution(
         const explicitOwner = explicitOwnerOf(record, recordOwners);
         const ownerHint = normalizedOwner(meta?.ownerHint);
         const canonicalOwner = explicitOwner || ownerHint;
-        const attribution = [meta?.recipient ?? "", canonicalOwner, explicitOwner];
+        const corroboratingHint = explicitOwner && ownerHint === explicitOwner ? ownerHint : "";
+        const attribution = [meta?.recipient ?? "", canonicalOwner, explicitOwner, corroboratingHint];
         return { record, attribution, ownerHint, explicitOwner, owner: ownerSignal(record, meta?.ownerHint, explicitOwner) };
       })
       .sort((a, b) => JSON.stringify(a.attribution).localeCompare(JSON.stringify(b.attribution)));
