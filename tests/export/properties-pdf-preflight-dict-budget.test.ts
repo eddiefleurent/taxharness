@@ -122,6 +122,20 @@ describe("compressed PDF scan work", () => {
     expect(performance.now() - started).toBeLessThan(250);
   });
 
+  it.each(["ObjStm", "XRef"])(
+    "fails closed on hidden %s stream dictionaries behind a non-name /Type decoy and literal string",
+    async (kind) => {
+      const body = deflateStages(encoder.encode("ok"), 1);
+      const fields = kind === "XRef" ? "/Size 10 /W [1 2 1]" : "/N 1 /First 0";
+      const inner = `<< /Foo /Type (stop) /Type /${kind} ${fields} /Filter /FlateDecode /Length ${body.byteLength} >>`;
+      const pdf = concatBytes([encoder.encode(`%PDF-1.5\n<< /Outer ${inner} stream\n`), body, encoder.encode("\nendstream >>\n%%EOF\n")]);
+      await expect(preflightPdfBytes(pdf, 20_000_000)).rejects.toMatchObject({
+        reason: expect.stringMatching(/^(too_complex|unreadable)$/),
+      });
+      expect(() => preflightPdfStructure(pdf, 20_000_000)).toThrow(/pdf_page_count_(too_complex|unreadable)/);
+    },
+  );
+
   it("accepts legitimate multi-ObjStm PDFs with thousands of indirect objects without exhausting Loop 2 budget", async () => {
     const doc = await PDFDocument.create();
     doc.addPage([200, 200]);

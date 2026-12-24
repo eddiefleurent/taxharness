@@ -267,7 +267,8 @@ function scanCompressedStructures(bytes: Uint8Array, maxTotalBytes: number): Pre
       if (dict && hasStreamKeywordAfter(bytes, dict.end)) {
         if (!seenDictStarts.has(dict.start)) {
           seenDictStarts.add(dict.start);
-          if (parseTopLevelDict(bytes, dict.start, dict.end).typeInvalid) throwTooComplex();
+          const dictInfo = parseTopLevelDict(bytes, dict.start, dict.end);
+          recordStreamSpan(classifyStreamKind(dictInfo), dict.end, dictInfo);
         }
         i = advancePastDict(bytes, i, key.end, dict.end);
       } else if (!dict && readIndirectRef(bytes, cursor, bytes.length) && !isInsideCommentOrLiteralOnLine(bytes, i)) {
