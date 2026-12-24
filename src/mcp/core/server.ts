@@ -21,7 +21,7 @@ import {
   SUPPORTED_PROTOCOL_VERSIONS,
   UNSUPPORTED_PROTOCOL_VERSION,
 } from "./protocol.js";
-import { LOCAL_MCP_RESOURCES, MCP_RESOURCES, readMcpResource, WORKSPACE_GUIDE_URI } from "./resources.js";
+import { listMcpResources, readMcpResource, WORKSPACE_GUIDE_URI } from "./resources.js";
 import { isRecord } from "./result.js";
 import type { ComplexityLimits } from "./sanitize.js";
 import { compactToolDefinitions } from "./tool-list.js";
@@ -170,7 +170,7 @@ function parseToolCall(
   if (method === "resources/list")
     return {
       kind: "done",
-      response: okResponse(responseId, cacheable({ resources: context?.localStdio ? LOCAL_MCP_RESOURCES : MCP_RESOURCES }, stateless2026)),
+      response: okResponse(responseId, cacheable({ resources: listMcpResources(context?.localStdio, context?.headless) }, stateless2026)),
     };
   if (method === "resources/read") {
     const uri = isRecord(params) ? params.uri : undefined;

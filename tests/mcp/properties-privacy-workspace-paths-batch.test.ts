@@ -11,7 +11,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import * as fc from "fast-check";
 import { afterEach, describe, expect, it } from "vitest";
@@ -25,6 +25,7 @@ import {
   purgeAllStagedBatches,
   purgeExpiredBatches,
   STAGED_BATCHES_DIR,
+  sweepExpiredBatches,
   writeBatchAtomic,
 } from "../../src/mcp/submit/batch-store.js";
 import { pathDigestFor } from "../../src/mcp/submit/extraction.js";
@@ -36,6 +37,7 @@ import {
   validateOutputDir,
   validateSafeLocalPath,
 } from "../../src/workspace/fs-safe.js";
+import { normalizeLockHost } from "../../src/workspace/lock.js";
 import { resolveDefaultWorkspaceRoot } from "../../src/workspace/store.js";
 import viteConfig from "../../vite.config.js";
 
@@ -209,6 +211,61 @@ describe("Staged-batch startup cleanup and explicit purge helpers", () => {
 
     expect(purgeAllStagedBatches(root, nowMs + 60_001)).toBe(1);
     expect(readdirSync(dir).filter((name) => name.endsWith(".json"))).toEqual([]);
+  });
+
+  it("sweeps other expired batches on discard while preserving active, finalizing, and locked batches", async () => {
+    const root = makeTempDir("taxharness-batch-discard-sweep-");
+    const nowMs = 1_700_000_000_000;
+    const staged = createStagedSubmit({ root, now: () => nowMs });
+    const dir = ensureStagedBatchesDir(root);
+    const targetToken = randomUUID();
+    const expiredOtherToken = randomUUID();
+    const activeToken = randomUUID();
+    const finalizingToken = randomUUID();
+    const lockedExpiredToken = randomUUID();
+    writeBatchAtomic(dir, makeBatch(targetToken, nowMs - 1));
+    writeBatchAtomic(dir, makeBatch(expiredOtherToken, nowMs - 1));
+    writeBatchAtomic(dir, makeBatch(activeToken, nowMs + 60_000));
+    writeBatchAtomic(dir, makeBatch(finalizingToken, nowMs - 1, nowMs + 60_000));
+    writeBatchAtomic(dir, makeBatch(lockedExpiredToken, nowMs - 1));
+    const host = normalizeLockHost(hostname());
+    const startedSeconds = Math.round(Date.now() / 1000 - process.uptime());
+    writeFileSync(join(dir, `.${lockedExpiredToken}.lock`), `${host} ${process.pid} ${startedSeconds} ${randomUUID()}`, { mode: 0o600 });
+
+    const discarded = await staged.dispatch({ action: "discard", token: targetToken });
+    expect(JSON.parse(discarded.content[0]?.text ?? "null")).toEqual({ error: "Batch not found or expired." });
+    expect(existsSync(join(dir, `${targetToken}.json`))).toBe(false);
+    expect(existsSync(join(dir, `${expiredOtherToken}.json`))).toBe(false);
+    expect(existsSync(join(dir, `${activeToken}.json`))).toBe(true);
+    expect(existsSync(join(dir, `${finalizingToken}.json`))).toBe(true);
+    expect(existsSync(join(dir, `${lockedExpiredToken}.json`))).toBe(true);
+  });
+
+  it("skips batches with live .break gates promptly during sweeps without deleting them", () => {
+    const root = makeTempDir("taxharness-batch-gate-sweep-");
+    const dir = ensureStagedBatchesDir(root);
+    const nowMs = 1_700_000_000_000;
+    const tokens = Array.from({ length: 6 }, () => randomUUID());
+    for (const token of tokens) writeBatchAtomic(dir, makeBatch(token, nowMs - 1));
+    const host = normalizeLockHost(hostname());
+    const startedSeconds = Math.round(Date.now() / 1000 - process.uptime());
+    const gatePaths = tokens.map((token) => {
+      const gatePath = join(dir, `.${token}.lock.break`);
+      writeFileSync(gatePath, `${host} ${process.pid} ${startedSeconds} ${randomUUID()}`, { mode: 0o600 });
+      return gatePath;
+    });
+
+    const tSweep = performance.now();
+    expect(sweepExpiredBatches(root, nowMs)).toBe(tokens.length);
+    expect(performance.now() - tSweep).toBeLessThan(100);
+    for (const token of tokens) expect(existsSync(join(dir, `${token}.json`))).toBe(true);
+    for (const gatePath of gatePaths) {
+      expect(existsSync(gatePath)).toBe(true);
+      rmSync(gatePath, { force: true });
+    }
+
+    expect(sweepExpiredBatches(root, nowMs)).toBe(0);
+    for (const token of tokens) expect(existsSync(join(dir, `${token}.json`))).toBe(false);
   });
 });
 

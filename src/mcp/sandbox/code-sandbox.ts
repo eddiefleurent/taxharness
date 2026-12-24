@@ -3,6 +3,7 @@ import { isRecord } from "../../tax/core/guards.js";
 import type { McpToolCallResult, McpToolDefinition } from "../core/protocol.js";
 import { toolResult } from "../core/result.js";
 import { CODE_LIMITS, type CodeHost, type CodeLimits } from "./code-execute.js";
+import { isMemoryExhaustionError, MEMORY_LIMIT_ERROR, SCRIPT_FAILED_ERROR } from "./sandbox-guards.js";
 
 const MIB = 1024 * 1024;
 const WORKER_OLD_GEN_HEADROOM_MB = 64;
@@ -173,8 +174,7 @@ export function runCodeInWorker(code: string, host: CodeHost, limits: CodeLimits
       pumpCallQueue();
     });
     worker.on("error", (error: unknown) => {
-      const code = isRecord(error) && typeof error.code === "string" ? error.code : "";
-      stopped(code === "ERR_WORKER_OUT_OF_MEMORY" ? "Script exceeded the memory limit." : "Script failed.");
+      stopped(isMemoryExhaustionError(error) ? MEMORY_LIMIT_ERROR : SCRIPT_FAILED_ERROR);
     });
     worker.on("exit", () => stopped("Script failed."));
     worker.postMessage({ type: "run", code, limits });
