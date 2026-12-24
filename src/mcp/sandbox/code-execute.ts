@@ -11,21 +11,21 @@ import { isRecord } from "../../tax/core/guards.js";
 import type { McpToolCallResult } from "../core/protocol.js";
 import { toolResult } from "../core/result.js";
 import {
-  extractGuestErrorParts,
   formatGuestLog,
   type GuestBridge,
   installGuestBridge,
   MAX_SERIALIZE_DEPTH,
+  newGuestError,
   serializeErrorMessage,
   serializeFromGuest,
 } from "./guest-bridge.js";
 import {
   disposeSessionResources,
-  guestErrorMessage,
   isMemoryExhaustionError,
   isMemoryNearLimit,
   isWasmMemoryTrap,
   MEMORY_LIMIT_ERROR,
+  readGuestError,
   SCRIPT_FAILED_ERROR,
   ScriptLimitError,
   safeDispose,
@@ -54,7 +54,7 @@ export function resolveCodeLimits(env: Readonly<Record<string, string | undefine
   return { ...CODE_LIMITS, timeoutMs: Math.min(CODE_LIMITS.timeoutMs, Math.max(MIN_TIMEOUT_MS, timeoutMs)) };
 }
 
-export type HostOutcome = { ok: true; data: unknown } | { ok: false; error: string };
+export type HostOutcome = { ok: true; data: unknown } | { ok: false; error: string; details?: unknown };
 
 export interface CodeHost {
   call(name: string, args: Record<string, unknown>): Promise<HostOutcome>;
@@ -102,16 +102,6 @@ interface Session {
   fatal: Promise<never>;
 }
 
-function readGuestError(session: Session, errorHandle: QuickJSHandle, deadline: number): string {
-  const extracted = extractGuestErrorParts(session.ctx, session.bridge, errorHandle);
-  if (!extracted.ok) {
-    if (Date.now() > deadline) return "Script stopped at the time limit.";
-    if (memoryFull(session)) return MEMORY_LIMIT_ERROR;
-    return SCRIPT_FAILED_ERROR;
-  }
-  return guestErrorMessage({ name: extracted.name, message: extracted.message }, memoryFull(session));
-}
-
 function installHost(session: Session, host: CodeHost, limits: CodeLimits): void {
   const { ctx } = session;
   const json = ctx.getProp(ctx.global, "JSON");
@@ -153,7 +143,9 @@ function installHost(session: Session, host: CodeHost, limits: CodeLimits): void
           safeDispose(value);
           value = undefined;
         } else {
-          error = ctx.newError(outcome.ok ? "Tool result is too large for the sandbox." : outcome.error);
+          error = outcome.ok
+            ? ctx.newError("Tool result is too large for the sandbox.")
+            : newGuestError(ctx, parse, outcome.error, outcome.details);
           promise.reject(error);
           safeDispose(error);
           error = undefined;
@@ -286,9 +278,9 @@ async function runScript(session: Session, code: string, limits: CodeLimits, dea
   const { ctx } = session;
   const evaluated = ctx.evalCode(`(async () => {\n${code}\n})()`, "taxharness-code.js");
   if (evaluated.error) {
-    const message = readGuestError(session, evaluated.error, deadline);
+    const guestError = readGuestError(ctx, session.bridge, evaluated.error, deadline, memoryFull(session));
     safeDispose(evaluated.error);
-    throw new ScriptLimitError(message);
+    throw new ScriptLimitError(guestError.message, guestError.details);
   }
   const promise = evaluated.value;
   const settled = ctx.resolvePromise(promise);
@@ -301,9 +293,9 @@ async function runScript(session: Session, code: string, limits: CodeLimits, dea
   try {
     const result = await Promise.race([settled, timeout, session.fatal]);
     if (result.error) {
-      const message = readGuestError(session, result.error, deadline);
+      const guestError = readGuestError(ctx, session.bridge, result.error, deadline, memoryFull(session));
       safeDispose(result.error);
-      throw new ScriptLimitError(message);
+      throw new ScriptLimitError(guestError.message, guestError.details);
     }
     const serialized = serializeFromGuest(ctx, session.bridge, result.value, limits.maxResultBytes, MAX_SERIALIZE_DEPTH);
     safeDispose(result.value);
@@ -373,7 +365,7 @@ export async function executeCode(
     logs: session.droppedLogs > 0 ? [...session.logs, `(${session.droppedLogs} more log lines dropped)`] : session.logs,
     calls: session.calls,
   });
-  let outcome: { ok: true; result: unknown } | { ok: false; error: string };
+  let outcome: { ok: true; result: unknown } | { ok: false; error: string; details?: unknown };
   try {
     installHost(session, host, limits);
     const result = await runScript(session, code, limits, deadline);
@@ -386,12 +378,15 @@ export async function executeCode(
         ? "Script stopped at the time limit."
         : SCRIPT_FAILED_ERROR;
     const message = error instanceof ScriptLimitError ? error.message : fallback;
-    outcome = { ok: false, error: message };
+    const details = error instanceof ScriptLimitError ? error.details : undefined;
+    outcome = details !== undefined ? { ok: false, error: message, details } : { ok: false, error: message };
   } finally {
     disposeSessionResources(session);
     if (session.active.size > 0) {
       await Promise.allSettled([...session.active]);
     }
   }
-  return outcome.ok ? toolResult({ result: outcome.result, ...report() }) : toolResult({ error: outcome.error, ...report() }, true);
+  return outcome.ok
+    ? toolResult({ result: outcome.result, ...report() })
+    : toolResult({ error: outcome.error, ...(outcome.details !== undefined ? { details: outcome.details } : {}), ...report() }, true);
 }

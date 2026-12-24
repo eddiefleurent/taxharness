@@ -5,7 +5,8 @@ import { CODE_LIMITS, type CodeLimits, executeCode, type HostOutcome } from "./c
 
 function asOutcome(value: unknown): HostOutcome {
   if (isRecord(value) && value.ok === true) return { ok: true, data: value.data };
-  return { ok: false, error: isRecord(value) && typeof value.error === "string" ? value.error : "Tool call failed." };
+  const error = isRecord(value) && typeof value.error === "string" ? value.error : "Tool call failed.";
+  return isRecord(value) && value.details !== undefined ? { ok: false, error, details: value.details } : { ok: false, error };
 }
 
 function capped(value: unknown, ceiling: number): number {

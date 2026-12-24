@@ -1,16 +1,23 @@
+import type { QuickJSContext, QuickJSHandle } from "quickjs-emscripten-core";
 import { isRecord } from "../../tax/core/guards.js";
-import { MAX_ERROR_CHARS } from "./guest-bridge.js";
+import { extractGuestErrorParts, type GuestBridge, MAX_ERROR_CHARS } from "./guest-bridge.js";
 
 export const MEMORY_LIMIT_ERROR = "Script exceeded the memory limit.";
 export const SCRIPT_FAILED_ERROR = "Script failed.";
 
-export class ScriptLimitError extends Error {}
+export class ScriptLimitError extends Error {
+  readonly details: unknown;
+  constructor(message: string, details?: unknown) {
+    super(message);
+    this.details = details;
+  }
+}
 
 const MEMORY_LIMIT_RATIO = 0.9;
 const WASM_TRAP_PATTERN = /out of bounds|memory access|unreachable/i;
 const MEMORY_ERROR_PATTERN = /out of memory|out of bounds memory access|memory access out of bounds/i;
 
-export function guestErrorMessage(value: unknown, memoryFull: boolean): string {
+function guestErrorMessage(value: unknown, memoryFull: boolean): string {
   const raw = isRecord(value) && typeof value.message === "string" ? value.message : typeof value === "string" ? value : "";
   const name = isRecord(value) && typeof value.name === "string" ? value.name : "Error";
   if (/interrupted/i.test(raw)) return "Script stopped at the time limit.";
@@ -18,6 +25,23 @@ export function guestErrorMessage(value: unknown, memoryFull: boolean): string {
   if (raw === "") return SCRIPT_FAILED_ERROR;
   if (/stack overflow/i.test(raw)) return "Script exceeded the stack limit.";
   return `${name}: ${raw}`.slice(0, MAX_ERROR_CHARS);
+}
+
+export function readGuestError(
+  ctx: QuickJSContext,
+  bridge: GuestBridge | undefined,
+  errorHandle: QuickJSHandle,
+  deadline: number,
+  isMemoryFull: boolean,
+): { message: string; details?: unknown } {
+  const extracted = extractGuestErrorParts(ctx, bridge, errorHandle);
+  if (!extracted.ok) {
+    if (Date.now() > deadline) return { message: "Script stopped at the time limit." };
+    if (isMemoryFull) return { message: MEMORY_LIMIT_ERROR };
+    return { message: SCRIPT_FAILED_ERROR };
+  }
+  const message = guestErrorMessage({ name: extracted.name, message: extracted.message }, isMemoryFull);
+  return extracted.details !== undefined ? { message, details: extracted.details } : { message };
 }
 
 export function isWasmMemoryTrap(error: unknown): boolean {
