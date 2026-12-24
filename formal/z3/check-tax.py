@@ -62,7 +62,7 @@ import z3  # noqa: E402
 
 from anchors import anchors  # noqa: E402
 from bun_sync import bun_check  # noqa: E402
-from common import CheckError, env_int, expect_counterexample, parse_tables, prove, read, set_timeout_floor_ms  # noqa: E402
+from common import CheckError, env_int, expect_counterexample, parse_tables, prove, read, set_race_threads, set_timeout_floor_ms  # noqa: E402
 from credit_waterfall import prove_credit_waterfall  # noqa: E402
 from dependent_credits import prove_dependent_credits  # noqa: E402
 from eic import prove_eic  # noqa: E402
@@ -147,60 +147,52 @@ _REPLAY_TASKS = {
 }
 
 
-def _run_proof_task(task: tuple[str, object], floor_ms: int = 0) -> tuple[str, object, str, tuple[int, str] | None, float]:
+_ZERO_ARG_TASKS = {
+    "schedule_d": prove_schedule_d,
+    "continuity": prove_continuity,
+    "state_cliffs": prove_state_cliffs,
+    "deduction_credit_worksheets": prove_deduction_credit_worksheets,
+    "supplemental_income_worksheets": prove_supplemental_income_worksheets,
+    "form_8582": prove_form_8582,
+    "qdcg_cents": prove_qdcg_cents,
+    "schedule_d_worksheet": prove_schedule_d_worksheet,
+    "qdcg_wd_joint": prove_qdcg_wd_joint,
+    "qdcg_wd_bounds": prove_qdcg_wd_bounds,
+    "hsa": prove_hsa,
+    "dependent_credits": prove_dependent_credits,
+    "se": prove_se,
+    "tapers": prove_tapers,
+    "printed_tariff": prove_printed_tariff,
+}
+
+
+def _run_proof_task(task: tuple[str, object], floor_ms: int = 0, race_threads: int | None = None) -> tuple[str, object, str, tuple[int, str] | None, float]:
     name, arg = task
     started = time.perf_counter()
     buf = io.StringIO()
     val = None
     err: tuple[int, str] | None = None
     set_timeout_floor_ms(floor_ms)
+    set_race_threads(race_threads)
     try:
         with contextlib.redirect_stdout(buf):
-            if name == "schedule_d":
-                prove_schedule_d()
+            if name in _ZERO_ARG_TASKS:
+                _ZERO_ARG_TASKS[name]()
             elif name == "federal_conservation":
                 from federal_conservation import prove_conservation
                 prove_conservation()
             elif name == "composed_federal":
                 prove_composed_federal(arg)
-            elif name == "continuity":
-                prove_continuity()
-            elif name == "state_cliffs":
-                prove_state_cliffs()
             elif name in _REPLAY_TASKS:
                 prove_fn, replay_fn = _REPLAY_TASKS[name]
                 prove_fn()
                 replay_fn()
             elif name == "federal_worksheets":
                 prove_federal_worksheets(arg)
-            elif name == "deduction_credit_worksheets":
-                prove_deduction_credit_worksheets()
-            elif name == "supplemental_income_worksheets":
-                prove_supplemental_income_worksheets()
-            elif name == "form_8582":
-                prove_form_8582()
-            elif name == "qdcg_cents":
-                prove_qdcg_cents()
-            elif name == "schedule_d_worksheet":
-                prove_schedule_d_worksheet()
-            elif name == "qdcg_wd_joint":
-                prove_qdcg_wd_joint()
-            elif name == "qdcg_wd_bounds":
-                prove_qdcg_wd_bounds()
             elif name == "qbi":
                 prove_qbi(arg)
             elif name == "schedule_a":
                 prove_schedule_a(arg)
-            elif name == "hsa":
-                prove_hsa()
-            elif name == "dependent_credits":
-                prove_dependent_credits()
-            elif name == "se":
-                prove_se()
-            elif name == "tapers":
-                prove_tapers()
-            elif name == "printed_tariff":
-                prove_printed_tariff()
             elif name in _PROVE_PAIR_TASKS:
                 _PROVE_PAIR_TASKS[name](prove, expect_counterexample)
             elif name == "minimal_drop_and_bun_check":
@@ -212,6 +204,7 @@ def _run_proof_task(task: tuple[str, object], floor_ms: int = 0) -> tuple[str, o
         err = (exc.code, str(exc))
     finally:
         set_timeout_floor_ms(0)
+        set_race_threads(None)
     return name, val, buf.getvalue(), err, time.perf_counter() - started
 
 
@@ -240,7 +233,7 @@ def _run_first_attempts(
     task_specs: list[tuple[str, object]], workers: int, allow_retry: bool = False
 ) -> tuple[dict[str, tuple[str, object, str, tuple[int, str] | None, float]], dict[str, dict]]:
     with concurrent.futures.ProcessPoolExecutor(**_executor_kwargs(workers)) as pool:
-        entries = list(pool.map(_run_proof_task, task_specs, itertools.repeat(0)))
+        entries = list(pool.map(_run_proof_task, task_specs, itertools.repeat(0), itertools.repeat(1 if workers > 1 else None)))
     results = {entry[0]: entry for entry in entries}
     decisions = {
         name: decide([{"status": _status(entry), "duration_ms": entry[4] * 1000.0}], allow_retry=allow_retry)

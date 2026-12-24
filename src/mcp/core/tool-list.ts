@@ -25,15 +25,19 @@ function isBareType(value: unknown): boolean {
   return isPlainRecord(value) && Object.keys(value).length === 1 && typeof value.type === "string";
 }
 
-function compactOutputSchema(schema: Record<string, unknown>): Record<string, unknown> {
+function compactOutputSchema(schema: Record<string, unknown>): Record<string, unknown> | undefined {
   const compacted = compactSchema(schema, false);
   const properties = compacted.properties;
-  if (!isPlainRecord(properties)) return compacted;
-  const required = new Set(Array.isArray(compacted.required) ? compacted.required : []);
-  const kept = Object.entries(properties).filter(([key, value]) => required.has(key) || !isBareType(value));
-  if (kept.length === Object.keys(properties).length) return compacted;
-  const { properties: _all, ...rest } = compacted;
-  return kept.length === 0 ? rest : { ...rest, properties: Object.fromEntries(kept) };
+  let result = compacted;
+  if (isPlainRecord(properties)) {
+    const required = new Set(Array.isArray(compacted.required) ? compacted.required : []);
+    const kept = Object.entries(properties).filter(([key, value]) => required.has(key) || !isBareType(value));
+    if (kept.length !== Object.keys(properties).length) {
+      const { properties: _all, ...rest } = compacted;
+      result = kept.length === 0 ? rest : { ...rest, properties: Object.fromEntries(kept) };
+    }
+  }
+  return isBareType(result) && result.type === "object" ? undefined : result;
 }
 
 function compactAnnotations(annotations: McpToolAnnotations): McpToolAnnotations {
@@ -49,10 +53,13 @@ function compactAnnotations(annotations: McpToolAnnotations): McpToolAnnotations
 }
 
 export function compactToolDefinitions(tools: readonly McpToolDefinition[]): McpToolDefinition[] {
-  return tools.map((tool) => ({
-    ...tool,
-    inputSchema: compactSchema(tool.inputSchema, true),
-    ...(tool.outputSchema && { outputSchema: compactOutputSchema(tool.outputSchema) }),
-    annotations: compactAnnotations(tool.annotations),
-  }));
+  return tools.map(({ outputSchema: rawOutput, ...tool }) => {
+    const outputSchema = rawOutput ? compactOutputSchema(rawOutput) : undefined;
+    return {
+      ...tool,
+      inputSchema: compactSchema(tool.inputSchema, true),
+      ...(outputSchema && { outputSchema }),
+      annotations: compactAnnotations(tool.annotations),
+    };
+  });
 }

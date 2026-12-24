@@ -99,6 +99,22 @@ export async function startHeadless(dir: string, calls: string[], options: Start
       if (isError !== expectError) throw new Error(`${name}: unexpected outcome ${JSON.stringify(payload)}`);
       return payload;
     }
+    async function listResources() {
+      const result = z
+        .object({
+          resources: z.array(
+            z.object({
+              uri: z.string(),
+              name: z.string(),
+              title: z.string().optional(),
+              description: z.string().optional(),
+              mimeType: z.string().optional(),
+            }),
+          ),
+        })
+        .parse(await request("resources/list", {}));
+      return result.resources;
+    }
     async function readResource(uri: string) {
       const result = z
         .object({ contents: z.array(z.object({ uri: z.string(), mimeType: z.string().optional(), text: z.string() })).min(1) })
@@ -111,6 +127,7 @@ export async function startHeadless(dir: string, calls: string[], options: Start
       call: (name: string, args: Args) => tool(name, args, false),
       error: (name: string, args: Args) => tool(name, args, true),
       rawToolCall,
+      listResources,
       readResource,
       stop,
       kill,

@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { chmodSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { errorCode, type StoreResult, writeAtomicReplace } from "./fs-safe.js";
+import { recoverHubCommitJournal, removeHubCommitJournal, stageHubCommitJournal, sweepStaleHubTrash } from "./commit-journal.js";
+import { type StoreResult, syncDir, writeAtomicReplace } from "./fs-safe.js";
 import {
   HUB_INDEX_FILE,
   type HubHousehold,
@@ -9,6 +10,7 @@ import {
   type HubReturn,
   type HubStatus,
   LabelSchema,
+  parseHubReturn,
   readHubIndex,
   validHubIndex,
 } from "./hub-index.js";
@@ -19,6 +21,7 @@ import { appendWorkspaceEditUnlocked, readRevision } from "./revisions.js";
 import { readEffectiveRevisionInput } from "./sidecar-store.js";
 import {
   initWorkspaceEntry,
+  listRevisionNumbers,
   readHead,
   readRevisionBase,
   resolveWorkspaceRef,
@@ -32,7 +35,6 @@ import {
 export { HubInputInvalidError, LabelSchema };
 
 const HUB_LOCK_FILE = ".hub-index.lock";
-const TRASH_DIR_PATTERN = /^\.trash-(\d+)-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.([\w-]+)$/;
 
 export class HubNotFoundError extends Error {}
 export class HubRuleError extends Error {}
@@ -86,47 +88,25 @@ function writeIndex(root: string, next: HubIndex): HubIndex {
   return checked.value;
 }
 
-function isPidDead(pid: number): boolean {
-  if (!Number.isSafeInteger(pid) || pid <= 0 || pid === process.pid) return false;
-  try {
-    process.kill(pid, 0);
-    return false;
-  } catch (err) {
-    return errorCode(err) === "ESRCH";
-  }
-}
-
-function sweepStaleTrash(root: string): void {
-  let entries: string[];
-  try {
-    entries = readdirSync(root);
-  } catch {
-    return;
-  }
-  for (const name of entries) {
-    const match = TRASH_DIR_PATTERN.exec(name);
-    if (!match?.[1] || !match[2] || !isPidDead(Number(match[1]))) continue;
-    const candidate = join(root, name);
-    try {
-      const stat = lstatSync(candidate);
-      if (!stat.isDirectory() || stat.isSymbolicLink()) continue;
-      const id = match[2];
-      if (loadIndex(root).returns.some((entry) => entry.workspaceId === id)) {
-        const ref = workspaceRef(root, id);
-        if (workspaceState(ref) === "missing") renameSync(candidate, ref.dir);
-      } else {
-        rmSync(candidate, { recursive: true, force: true });
-      }
-    } catch (err) {
-      void err;
-    }
-  }
-}
-
 function withHubLock<T>(rawRoot: string, fn: (root: string) => T): T {
   const root = hubRoot(rawRoot, true);
   return withFileLock(join(root, HUB_LOCK_FILE), () => {
-    sweepStaleTrash(root);
+    sweepStaleHubTrash(root, {
+      hasReturn: (id) => loadIndex(root).returns.some((entry) => entry.workspaceId === id),
+      restoreTarget: (id) => {
+        const ref = workspaceRef(root, id);
+        return { dir: ref.dir, missing: workspaceState(ref) === "missing" };
+      },
+    });
+    recoverHubCommitJournal(root, {
+      readIndex: () => loadIndex(root),
+      writeIndex: (next) => writeIndex(root, next),
+      resolveWorkspaceDir: (id) => {
+        const ref = resolveWorkspaceRef(id, root);
+        return ref.ok ? ref.value.dir : null;
+      },
+      parseEntry: parseHubReturn,
+    });
     return fn(root);
   });
 }
@@ -280,6 +260,7 @@ interface PatchHubReturnRequest {
   expectedRevision?: number;
   patch?: HubReturnPatch;
   input?: { expectedHead: number; automatic?: boolean | undefined; value: Record<string, unknown> };
+  beforeIndexWrite?: () => void;
   now: string;
 }
 
@@ -322,19 +303,29 @@ export function patchHubReturn(rawRoot: string, id: string, request: PatchHubRet
     }
     let head: number;
     let adjusted = false;
+    let journalStaged = false;
     if (request.input !== undefined) {
       const { expectedHead, value } = request.input;
       const record = withLock(ref, expectedHead, () => {
         const previous = readRevision(ref, expectedHead);
         if (!previous.ok) throw new HubNotFoundError(previous.error);
         const nextInput = inputAfterEdit(previous.value.input, value);
-        return appendWorkspaceEditUnlocked(ref, previous.value, {
-          parent: expectedHead,
-          op: "edit",
-          changes: [],
-          input: nextInput,
-          createdAt: request.now,
-        });
+        const targetHead = (listRevisionNumbers(ref).at(-1) ?? 0) + 1;
+        stageHubCommitJournal(root, id, targetHead, entry);
+        journalStaged = true;
+        try {
+          return appendWorkspaceEditUnlocked(ref, previous.value, {
+            parent: expectedHead,
+            op: "edit",
+            changes: [],
+            input: nextInput,
+            createdAt: request.now,
+          });
+        } catch (err) {
+          const currentHead = readHead(ref);
+          if (!currentHead.ok || currentHead.value.head !== targetHead) removeHubCommitJournal(root);
+          throw err;
+        }
       });
       head = record.revision;
       adjusted = record.input !== value;
@@ -343,7 +334,9 @@ export function patchHubReturn(rawRoot: string, id: string, request: PatchHubRet
       if (!currentHead.ok) throw new HubNotFoundError(currentHead.error);
       head = currentHead.value.head;
     }
+    request.beforeIndexWrite?.();
     if (willWriteIndex) writeIndex(root, { ...next, revision: current.revision + 1 });
+    if (journalStaged) removeHubCommitJournal(root);
     return { entry, head, ...(adjusted && { adjusted }) };
   });
 }
@@ -366,13 +359,16 @@ export function deleteHubReturn(rawRoot: string, id: string, expectedRevision: n
     withWorkspaceLock(ref, () => {
       const trash = join(root, `.trash-${process.pid}-${randomUUID()}.${id}`);
       renameSync(ref.dir, trash);
+      syncDir(root);
       try {
         writeIndex(root, nextIndex);
       } catch (err) {
         renameSync(trash, ref.dir);
+        syncDir(root);
         throw err;
       }
       rmSync(trash, { recursive: true, force: true });
+      syncDir(root);
     });
   });
 }

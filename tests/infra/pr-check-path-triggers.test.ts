@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -91,20 +92,6 @@ describe("pr-check path triggers", () => {
     ]);
   });
 
-  it("skips biome when only biome-ignored JS/TS/JSON files under formal/ or config/ change", () => {
-    const ignored = ["formal/mutation/manifest-allowlist.ts", "formal/z3/bun_sync_wave1_calculators.js", "config/forms-2025.manifest.json"];
-    const plan = planPrCheck({ base: "origin/main", changed: ignored, root: workspace(ignored) });
-    expect(step(plan, "biome").skipped).toBe(true);
-    expect(step(plan, "biome").commands).toEqual([]);
-
-    const mixed = [...ignored, "scripts/verify/pr-check-plan.ts"];
-    const mixedPlan = planPrCheck({ base: "origin/main", changed: mixed, root: workspace(mixed) });
-    expect(step(mixedPlan, "biome").skipped).toBe(false);
-    expect(step(mixedPlan, "biome").commands).toEqual([
-      { command: "bunx", args: ["biome", "check", "--error-on-warnings", "scripts/verify/pr-check-plan.ts"] },
-    ]);
-  });
-
   it("skips export-gates and formal-states-txf when only formal/z3 or formal/mutation files change", () => {
     const files = ["formal/z3/wave1_calculators.py", "formal/mutation/manifest-allowlist.ts"];
     const plan = planPrCheck({ base: "origin/main", changed: files, root: workspace(files) });
@@ -125,5 +112,17 @@ describe("pr-check path triggers", () => {
     });
     expect(step(statesOnly, "formal-states-txf").skipped).toBe(false);
     expect(step(statesOnly, "export-gates").skipped).toBe(true);
+  });
+
+  it("succeeds when scoped biome runs against changed files ignored by biome.json", () => {
+    const file = "formal/federal/check-readiness-matrix.ts";
+    const plan = planPrCheck({ base: "origin/main", changed: [file], root: process.cwd() });
+    const biomeStep = step(plan, "biome");
+    expect(biomeStep.skipped).toBe(false);
+    const args = biomeStep.commands[0]?.args ?? [];
+    expect(args).toEqual(["biome", "check", "--error-on-warnings", "--no-errors-on-unmatched", file]);
+    const biomeBin = join(process.cwd(), "node_modules", ".bin", "biome");
+    const run = spawnSync(biomeBin, args.slice(1), { cwd: process.cwd(), encoding: "utf8" });
+    expect(run.status).toBe(0);
   });
 });

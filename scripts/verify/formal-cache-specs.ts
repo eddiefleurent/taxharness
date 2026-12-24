@@ -35,7 +35,8 @@ export function formalZ3CacheMap(formalDir: string, pythonPath: string): Record<
       extraInputs: [
         ...commonConfig,
         formal("z3/check-tax.py"),
-        path.join(formalDir, "z3/**"),
+        path.join(formalDir, "z3/**/*.py"),
+        path.join(formalDir, "z3/**/*.js"),
         "src/tax/**",
         "src/pipeline/**",
         "src/ai/**",

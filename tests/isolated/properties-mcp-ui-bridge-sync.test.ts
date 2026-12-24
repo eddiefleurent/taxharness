@@ -15,7 +15,7 @@ import {
   createBridgeClient,
   MAX_KEEPALIVE_BODY_BYTES,
 } from "../../src/ui/workbench/local-bridge.js";
-import { storeErrorFlags, WorkspaceConflictError } from "../../src/workspace/lock.js";
+import { storeErrorFlags, WorkspaceConflictError, withFileLockAsync } from "../../src/workspace/lock.js";
 import { applyOperations } from "../../src/workspace/patch.js";
 import { moveHead, readHead, resolveWorkspaceRef } from "../../src/workspace/store.js";
 import { mergeInputs } from "../../src/workspace/three-way-merge.js";
@@ -284,8 +284,8 @@ describe("browser sync keeps the user's edits", () => {
     expect((await agentPatch(ws, "w2-a", 5_100_000)).isError).toBeUndefined();
     expect(existsSync(lock)).toBe(false);
     expect(existsSync(`${lock}.break`)).toBe(false);
-    writeFileSync(lock, `${host} ${process.pid} ${started} ${randomUUID()}`);
-    expect(JSON.parse((await agentPatch(ws, "w2-a", 5_150_000)).content[0]?.text ?? "{}")).toMatchObject({ busy: true });
+    const heldBusy = await withFileLockAsync(lock, () => agentPatch(ws, "w2-a", 5_150_000));
+    expect(JSON.parse(heldBusy.content[0]?.text ?? "{}")).toMatchObject({ busy: true });
     writeFileSync(lock, `${host} ${process.pid} ${started - 3600} ${randomUUID()}`);
     expect((await agentPatch(ws, "w2-a", 5_150_000)).isError).toBeUndefined();
     expect(existsSync(lock)).toBe(false);

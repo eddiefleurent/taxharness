@@ -2,6 +2,7 @@ import type { QuickJSContext, QuickJSHandle } from "quickjs-emscripten-core";
 
 export const MAX_SERIALIZE_DEPTH = 64;
 export const MAX_ERROR_CHARS = 500;
+const MAX_ERROR_DETAILS_BYTES = 16 * 1024;
 const MAX_LOG_DEPTH = 32;
 
 export interface GuestBridge {
@@ -202,7 +203,7 @@ const GUEST_BRIDGE_SOURCE = `(() => {
     return out;
   };
 
-  const extractError = (value, maxChars) => {
+  const extractError = (value, maxChars, maxDetailsBytes, maxDetailsDepth) => {
     if (typeof value === "string") return '["Error",' + stringifyPrimitive(slice(value, 0, maxChars)) + "]";
     if (value !== null && typeof value === "object") {
       const readProp = (key, fallback) => {
@@ -213,7 +214,17 @@ const GUEST_BRIDGE_SOURCE = `(() => {
           return fallback;
         }
       };
-      return "[" + stringifyPrimitive(readProp("name", "Error")) + "," + stringifyPrimitive(readProp("message", "")) + "]";
+      let detailsJson = "";
+      try {
+        const rawDetails = value.details;
+        if (rawDetails !== null && typeof rawDetails === "object") {
+          const serialized = serializeJson(rawDetails, maxDetailsBytes, maxDetailsDepth);
+          if (charCodeAt(serialized, 0) === 48) detailsJson = "," + slice(serialized, 1);
+        }
+      } catch {
+        detailsJson = "";
+      }
+      return "[" + stringifyPrimitive(readProp("name", "Error")) + "," + stringifyPrimitive(readProp("message", "")) + detailsJson + "]";
     }
     return '["Error",""]';
   };
@@ -283,18 +294,54 @@ export function serializeFromGuest(
   }
 }
 
+export function newGuestError(ctx: QuickJSContext, parse: QuickJSHandle, message: string, details: unknown): QuickJSHandle {
+  const error = ctx.newError(message);
+  if (details === undefined) return error;
+  let text: QuickJSHandle | undefined;
+  let detailsHandle: QuickJSHandle | undefined;
+  try {
+    const serialized = JSON.stringify(details);
+    if (serialized === undefined || Buffer.byteLength(serialized) > MAX_ERROR_DETAILS_BYTES) return error;
+    text = ctx.newString(serialized);
+    const parsed = ctx.callFunction(parse, ctx.undefined, text);
+    if (parsed.error) {
+      parsed.error.dispose();
+      return error;
+    }
+    detailsHandle = parsed.value;
+    ctx.setProp(error, "details", detailsHandle);
+  } catch {
+    return error;
+  } finally {
+    text?.dispose();
+    detailsHandle?.dispose();
+  }
+  return error;
+}
+
 export function extractGuestErrorParts(
   ctx: QuickJSContext,
   bridge: GuestBridge | undefined,
   errorHandle: QuickJSHandle,
-): { ok: true; name: string; message: string } | { ok: false } {
+): { ok: true; name: string; message: string; details?: unknown } | { ok: false } {
   if (!bridge) return { ok: false };
   const maxCharsHandle = ctx.newNumber(MAX_ERROR_CHARS);
+  const maxDetailsBytesHandle = ctx.newNumber(MAX_ERROR_DETAILS_BYTES);
+  const maxDetailsDepthHandle = ctx.newNumber(MAX_SERIALIZE_DEPTH);
   let callResult: ReturnType<QuickJSContext["callFunction"]>;
   try {
-    callResult = ctx.callFunction(bridge.extractError, ctx.undefined, errorHandle, maxCharsHandle);
+    callResult = ctx.callFunction(
+      bridge.extractError,
+      ctx.undefined,
+      errorHandle,
+      maxCharsHandle,
+      maxDetailsBytesHandle,
+      maxDetailsDepthHandle,
+    );
   } finally {
     maxCharsHandle.dispose();
+    maxDetailsBytesHandle.dispose();
+    maxDetailsDepthHandle.dispose();
   }
   if (callResult.error) {
     callResult.error.dispose();
@@ -303,9 +350,13 @@ export function extractGuestErrorParts(
   const outputHandle = callResult.value;
   try {
     if (ctx.typeof(outputHandle) !== "string") return { ok: false };
-    const parsed: unknown = JSON.parse(ctx.getString(outputHandle));
+    const raw = ctx.getString(outputHandle);
+    if (Buffer.byteLength(raw) > MAX_ERROR_CHARS * 12 + MAX_ERROR_DETAILS_BYTES + 64) return { ok: false };
+    const parsed: unknown = JSON.parse(raw);
     if (Array.isArray(parsed) && typeof parsed[0] === "string" && typeof parsed[1] === "string") {
-      return { ok: true, name: parsed[0], message: parsed[1] };
+      return parsed.length >= 3 && parsed[2] !== undefined
+        ? { ok: true, name: parsed[0], message: parsed[1], details: parsed[2] }
+        : { ok: true, name: parsed[0], message: parsed[1] };
     }
     return { ok: false };
   } catch {

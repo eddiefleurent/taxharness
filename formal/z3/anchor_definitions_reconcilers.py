@@ -288,7 +288,11 @@ def _ordered_reconcilers() -> dict[str, list[str]]:
             "return leftLow <= rightHigh && rightLow <= leftHigh;",
         ],
         "src/ai/native-pdf/native-pdf-statement.ts": [
-            "import { conservedBuckets, crossfootSales, type IntervalTerm, signedIntervalSumContainsZero } from \"./native-pdf-crossfoot.js\";",
+            'term: box ? ("ABCGHI".includes(box) ? ("short" as const) : ("long" as const)) : row.term,',
+            'covered: box ? "ADGJ".includes(box) : row.covered,',
+            "const anniversary = `${Number(acquired.slice(0, 4)) + 1}${acquired.slice(4)}`;",
+            'return sold > anniversary ? "long" : "short";',
+            "sumSafeCents([summary.proceedsCents, -summary.basisCents, summary.washSaleCents ?? 0]) === gain);",
             "signedIntervalSumContainsZero(terms);",
             "if (sumSafeCents(operands) !== 0 && signedIntervalSumContainsZero(terms)) {",
         ],

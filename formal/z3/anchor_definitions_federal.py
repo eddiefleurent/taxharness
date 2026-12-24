@@ -6,6 +6,10 @@ from __future__ import annotations
 def _ordered_federal_groups() -> dict[str, list[str]]:
     return {
         "src/tax/core/schemas-info-returns.ts": [
+            "export const normalizeBox12Code = (code: string): string => code.trim().toUpperCase();",
+            "export const Box12EntrySchema = z.object({ code: z.string().transform(normalizeBox12Code), amountCents: NonNegativeCentsSchema });",
+            "bondIssuerState: z.string().trim().length(2).optional(),",
+            "box3RefundYear: z.number().int().min(1990).max(2100).optional(),",
             "return w.box5MedicareWagesCents ?? ((w.rrtaCompensationCents ?? 0) > 0 ? 0 : w.box1WagesCents);",
         ],
         "src/tax/additional-medicare.ts": [

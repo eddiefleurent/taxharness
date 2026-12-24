@@ -1,6 +1,5 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { isBiomeConfiguredPath, loadBiomeScope } from "./pr-check-biome.js";
 
 export type PrCheckStepKind =
   | "typecheck"
@@ -174,10 +173,7 @@ export function normalizeChangedFiles(changed: readonly string[]): string[] {
 }
 
 export function selectBiomeFiles(changed: readonly string[], root = process.cwd()): string[] {
-  const scope = loadBiomeScope(root);
-  return changed
-    .filter((file) => BIOME_EXTENSIONS.test(file) && isBiomeConfiguredPath(file, root, scope) && existsSync(join(root, file)))
-    .sort();
+  return changed.filter((file) => BIOME_EXTENSIONS.test(file) && existsSync(join(root, file))).sort();
 }
 
 export function fullSuiteCommand(allTests: readonly string[]): PrCheckCommand {
@@ -201,7 +197,9 @@ function planBiome(changed: readonly string[], root: string, diffFailed: boolean
   }
   const files = selectBiomeFiles(changed, root);
   if (files.length === 0) return skippedStep("biome", "biome", "no changed biome files");
-  return activeStep("biome", "biome", [{ command: "bunx", args: ["biome", "check", "--error-on-warnings", ...files] }]);
+  return activeStep("biome", "biome", [
+    { command: "bunx", args: ["biome", "check", "--error-on-warnings", "--no-errors-on-unmatched", ...files] },
+  ]);
 }
 
 function planGitleaks(base: string, diffFailed: boolean): PrCheckStepPlan {

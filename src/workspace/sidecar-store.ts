@@ -1,11 +1,10 @@
-import { randomUUID } from "node:crypto";
-import { linkSync, renameSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { ProgressSchema } from "../pipeline/filing-progress.js";
 import { exceedsComplexityLimits } from "../pipeline/input/sanitize.js";
 import { parseReturnJson } from "../security/json-guard.js";
 import { AnswersSchema, EXPECTED_CATEGORIES, InventorySchema, PriorYearReturnSummarySchema } from "../tax/index.js";
+import { inferNextTargetHead, removeWorkspaceCommitJournal, stageWorkspaceCommitJournal } from "./commit-journal.js";
 import { applyWorkspaceConfirmations, WorkspaceConfirmationsSchema } from "./confirmations.js";
 import { ArchivedFiledReturnSchema } from "./filed-archive-schema.js";
 import { readFileRegularNoFollow, type StoreResult, writeAtomicReplace } from "./fs-safe.js";
@@ -86,7 +85,7 @@ export function readEffectiveRevisionInput(
   return { input: legacy ? applyWorkspaceConfirmations(record.input, legacy, record.revision) : record.input };
 }
 
-export function writeWorkspaceSidecarUnlocked(ref: WorkspaceRef, next: WorkspaceSidecar): StoreResult<WorkspaceSidecar> {
+function prepareWorkspaceSidecar(next: WorkspaceSidecar): StoreResult<{ value: WorkspaceSidecar; bytes: string }> {
   if (exceedsComplexityLimits(next, LOCAL_COMPLEXITY_LIMITS)) {
     return { ok: false, error: "Workspace sidecar exceeds complexity limits." };
   }
@@ -96,44 +95,35 @@ export function writeWorkspaceSidecarUnlocked(ref: WorkspaceRef, next: Workspace
   }
   const bytes = `${JSON.stringify(validated.data, null, 2)}\n`;
   if (Buffer.byteLength(bytes) > LOCAL_STDIO_MAX_FILE_BYTES) return { ok: false, error: "Workspace sidecar too large." };
-  writeAtomicReplace(join(ref.dir, SIDECAR_FILE), bytes);
-  return { ok: true, value: validated.data };
+  return { ok: true, value: { value: validated.data, bytes } };
 }
 
-function discardBackup(path: string): void {
-  try {
-    unlinkSync(path);
-  } catch {
-    return;
-  }
+export function writeWorkspaceSidecarUnlocked(ref: WorkspaceRef, next: WorkspaceSidecar): StoreResult<WorkspaceSidecar> {
+  const prepared = prepareWorkspaceSidecar(next);
+  if (!prepared.ok) return prepared;
+  writeAtomicReplace(join(ref.dir, SIDECAR_FILE), prepared.value.bytes);
+  return { ok: true, value: prepared.value.value };
 }
 
-export function withSidecarRollback<T>(ref: WorkspaceRef, next: WorkspaceSidecar, append: (value: WorkspaceSidecar) => T): T {
-  const path = join(ref.dir, SIDECAR_FILE);
-  const backup = join(ref.dir, `.tmp-${randomUUID()}`);
-  const original = readFileRegularNoFollow(path, LOCAL_STDIO_MAX_FILE_BYTES, "workspace sidecar");
-  if (!original.ok && original.code !== "ENOENT") throw new Error(original.error);
-  if (original.ok) linkSync(path, backup);
-  let published = false;
-  let cleanup = original.ok;
+export function withSidecarRollback<T>(
+  ref: WorkspaceRef,
+  next: WorkspaceSidecar,
+  append: (value: WorkspaceSidecar) => T,
+  targetHead?: number,
+): T {
+  const prepared = prepareWorkspaceSidecar(next);
+  if (!prepared.ok) throw new Error(prepared.error);
+  const resolvedTarget = targetHead ?? inferNextTargetHead(ref.dir);
+  stageWorkspaceCommitJournal(ref.dir, resolvedTarget, prepared.value.value);
+  let committed = false;
   try {
-    const written = writeWorkspaceSidecarUnlocked(ref, next);
-    if (!written.ok) throw new Error(written.error);
-    published = true;
-    return append(written.value);
+    const result = append(prepared.value.value);
+    committed = true;
+    writeAtomicReplace(join(ref.dir, SIDECAR_FILE), prepared.value.bytes);
+    removeWorkspaceCommitJournal(ref.dir);
+    return result;
   } catch (err) {
-    if (published && original.ok) {
-      cleanup = false;
-      const saved = readFileRegularNoFollow(backup, LOCAL_STDIO_MAX_FILE_BYTES, "sidecar backup");
-      if (saved.ok && Buffer.from(original.bytes).equals(saved.bytes)) renameSync(backup, path);
-      else {
-        writeAtomicReplace(path, original.bytes);
-        cleanup = true;
-      }
-    }
-    if (published && !original.ok) unlinkSync(path);
+    if (!committed) removeWorkspaceCommitJournal(ref.dir);
     throw err;
-  } finally {
-    if (cleanup) discardBackup(backup);
   }
 }
