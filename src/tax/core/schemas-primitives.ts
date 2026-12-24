@@ -14,6 +14,12 @@ export const MAX_TEXT_FIELD_LENGTH = 500;
 export const nonEmpty = z.string().min(1).max(MAX_TEXT_FIELD_LENGTH);
 export const optText = z.string().max(MAX_TEXT_FIELD_LENGTH).trim().min(1).optional();
 export const ownerSchema = z.enum(["primary", "spouse"]);
+export const STATEMENT_LIFECYCLE_FIELDS = {
+  accountLast4: optText,
+  recipientName: optText,
+  ownerHint: z.enum(["primary", "spouse", "joint", "unknown"]).optional(),
+  corrected: z.boolean().optional(),
+} as const;
 export const QualifyingChildCountSchema = z.number().int().min(0).max(99);
 
 export const FILING_STATUSES = ["single", "mfj", "hoh", "mfs"] as const;

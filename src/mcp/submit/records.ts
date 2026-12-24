@@ -296,11 +296,11 @@ export function engineRecord(
     return;
   }
   for (const field of ["copyLabel", "isSummary"]) delete clean[field];
-  if (key !== "form1098s") {
+  if (key === "form1099Ltcs" || key === "form1099Cs" || key === "form3921s" || key === "form3922s") {
     delete clean.ownerHint;
     delete clean.corrected;
+    delete clean.accountLast4;
   }
-  if (key !== "scheduleK1s" && key !== "form1098s") delete clean.accountLast4;
   const special =
     key === "form3921s" ||
     key === "form3922s" ||
@@ -372,11 +372,12 @@ export function engineRecord(
     state.engineEvidence.set(record, engineSaleEvidence(prepared, row.gainLossCents, Boolean(missingPayer)));
   } else if (meta && batch) {
     const accountLast4 = typeof row.accountLast4 === "string" && row.accountLast4.trim() ? row.accountLast4.trim() : undefined;
+    const recipientName = typeof row.recipientName === "string" && row.recipientName.trim() ? row.recipientName.trim() : undefined;
     const copyLabel = typeof row.copyLabel === "string" && row.copyLabel.trim() ? row.copyLabel.trim() : undefined;
     const ownerHint = typeof row.ownerHint === "string" && row.ownerHint.trim() ? row.ownerHint.trim() : undefined;
     const corrected = row.corrected === true;
     const isSummary = hasExplicitSummaryEvidence(row.isSummary === true ? true : undefined, copyLabel);
-    nativeIdentities.set(record, { accountLast4, copyLabel, isSummary, corrected, ownerHint });
+    nativeIdentities.set(record, { accountLast4, recipientName, copyLabel, isSummary, corrected, ownerHint });
     registerNativeBatchMeta(meta.assembly, batch, {
       documentIndex: meta.documentNumber,
       pageIndex: Math.max(0, (state.pageNumber ?? docIndex + 1) - 1),

@@ -1,6 +1,7 @@
 import { type NormalizedPage, verifyW2Identities } from "../../ai/index.js";
 import { crossfootBoxes } from "../../pipeline/crossfoot.js";
 import { hasVerifiedLotIdentity, isMaskedAccountId, structuredLotKey } from "../../pipeline/dedupe-lots.js";
+import { normalizePersistedAccountLast4, reconcileCrossBatchKind } from "../../pipeline/draft-lifecycle-merge.js";
 import { normalizeNativeOwnerHint, normalizeNativeRecipient } from "../../pipeline/ingest-records.js";
 import { reconcileNativeBrokerSales } from "../../pipeline/native-pdf/native-1099-b.js";
 import { collectNativePageWarnings } from "../../pipeline/native-pdf/native-page-warnings.js";
@@ -89,17 +90,14 @@ export function reconcileSubmittedPages(
         const recipient = normalizeNativeRecipient(native?.recipientName);
         const ownerHint = normalizeNativeOwnerHint(native?.ownerHint);
         const kind = entry.lot.source === "crypto" ? "crypto" : "1099_b";
+        const isCorrectedLot = Boolean(native?.corrected || entry.detail?.corrected);
+        if (isCorrectedLot) entry.lot.corrected = true;
+        const accountSuffix = normalizePersistedAccountLast4(account);
+        if (accountSuffix && !entry.lot.accountLast4) entry.lot.accountLast4 = accountSuffix;
         attachRecordLifecycles(
           [entry.lot],
           lifecycles,
-          {
-            lifecycle: native?.corrected || entry.detail?.corrected ? "corrected" : "normal",
-            account,
-            uniqueAccount: null,
-            recipient,
-            ownerHint,
-            continuation: false,
-          },
+          { lifecycle: isCorrectedLot ? "corrected" : "normal", account, uniqueAccount: null, recipient, ownerHint, continuation: false },
           "normal",
           {
             documentIndex: groupDocumentIndex,
@@ -229,7 +227,7 @@ export function mergeSubmittedLots(
 ): { lots: CapitalLot[]; warnedExisting: Set<object>; keptOriginals: Set<object> } {
   const rows = [...existing];
   const takenIds = new Set(existing.map((row) => row.id));
-  const keptOriginals = new Set<object>();
+  const keptOriginals = new Set<CapitalLot>();
   const pushLot = (lot: CapitalLot) => {
     const id = uniqueId(lot.id, takenIds);
     takenIds.add(id);
@@ -338,7 +336,17 @@ export function mergeSubmittedLots(
       });
     }
   }
-  return { lots: rows, warnedExisting, keptOriginals };
+  const reconciledLots = reconcileCrossBatchKind({
+    kind: "capitalLots",
+    existingCount: existing.length,
+    merged: rows,
+    keptIncoming: [...keptOriginals],
+  });
+  for (const warning of reconciledLots.warnings) {
+    warnings?.push({ code: "statement_lifecycle", message: warning.message });
+  }
+  const finalKeptOriginals = new Set<object>(reconciledLots.keptIncoming);
+  return { lots: reconciledLots.records, warnedExisting, keptOriginals: finalKeptOriginals };
   function isSubmittedLot(row: object): row is CapitalLot {
     return submitted.has(row);
   }

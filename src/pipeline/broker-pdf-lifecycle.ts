@@ -4,8 +4,71 @@ import { saleMatchKey } from "./cross-format-warnings.js";
 import { form1099DivDedupKey, form1099IntDedupKey, type RecordAccountIds, reconcileVerifiedExtractedLots } from "./dedupe.js";
 import { dedupeBrokerIncome } from "./duplicates.js";
 import { type LifecycleReconcileResult, type RecordLifecycles, reconcileStatementLifecycle } from "./statement-lifecycle.js";
+import { normalizeLifecycleParty } from "./statement-scope.js";
 import { dropMatchedByKey, dropMatchedIncome, payerlessDivKey, payerlessIntKey } from "./structured-digest.js";
 import type { IngestPipelineResult } from "./types.js";
+
+const BROKER_LIFECYCLE_WARNING_RE = /\bForm 1099-(?:INT|DIV|B|DA)\b/;
+
+function nonEmptyTrimmed(value: string | undefined | null): string | null {
+  const trimmed = value?.trim();
+  return trimmed && trimmed.length > 0 ? trimmed : null;
+}
+
+function registerStructuredBrokerLifecycles(
+  lifecycles: RecordLifecycles,
+  structured: {
+    structured1099Ints: readonly Form1099Int[];
+    structured1099Divs: readonly Form1099Div[];
+    capitalLots: readonly CapitalLot[];
+    tabularIncomeIdentities: IncomeIdentities;
+    accountIds?: RecordAccountIds;
+  },
+): void {
+  const attach = (
+    record: { accountLast4?: string; recipientName?: string; ownerHint?: string; corrected?: boolean },
+    index: number,
+    kind: "1099_int" | "1099_div" | "1099_b",
+    account: string | null,
+    broker?: string,
+  ) => {
+    if (lifecycles.has(record)) return;
+    const recipient = nonEmptyTrimmed(record.recipientName)?.replace(/\s+/g, " ").toLowerCase() ?? null;
+    const hint = record.ownerHint?.trim().toLowerCase();
+    const ownerHint = hint === "primary" || hint === "spouse" || hint === "joint" ? hint : null;
+    const statementKey =
+      kind === "1099_b"
+        ? `structured:1099_b:${normalizeLifecycleParty(broker ?? "")}:${account ?? ""}:${recipient ?? ""}:${index}`
+        : `structured:${kind}:${account ?? ""}:${index}`;
+    lifecycles.set(record, {
+      lifecycle: record.corrected === true ? "corrected" : "normal",
+      account,
+      recipient,
+      ...(ownerHint ? { ownerHint } : {}),
+      documentIndex: 0,
+      pageIndex: index,
+      statementKey,
+    });
+  };
+  structured.structured1099Ints.forEach((record, index) => {
+    const account =
+      nonEmptyTrimmed(structured.accountIds?.get(record)) ??
+      nonEmptyTrimmed(structured.tabularIncomeIdentities.get(record)?.account) ??
+      nonEmptyTrimmed(record.accountLast4);
+    attach(record, index, "1099_int", account);
+  });
+  structured.structured1099Divs.forEach((record, index) => {
+    const account =
+      nonEmptyTrimmed(structured.accountIds?.get(record)) ??
+      nonEmptyTrimmed(structured.tabularIncomeIdentities.get(record)?.account) ??
+      nonEmptyTrimmed(record.accountLast4);
+    attach(record, index, "1099_div", account);
+  });
+  structured.capitalLots.forEach((lot, index) => {
+    const account = nonEmptyTrimmed(structured.accountIds?.get(lot)) ?? nonEmptyTrimmed(lot.accountLast4) ?? nonEmptyTrimmed(lot.accountId);
+    attach(lot, index, "1099_b", account, lot.broker);
+  });
+}
 
 export async function reconcileIngestRecords(input: {
   deduped: Omit<Parameters<typeof reconcileStatementLifecycle>[0], "capitalLots">;
@@ -31,9 +94,81 @@ export async function reconcileIngestRecords(input: {
   ambiguousVerifiedLots: number;
   crossFormatWarnings: IngestPipelineResult["importWarnings"];
 }> {
-  const { structured1099Ints: rawTabularInts, structured1099Divs: rawTabularDivs, capitalLots: tabularLots } = input.structured;
-  const reconciled =
-    input.reconciled ?? reconcileStatementLifecycle({ ...input.deduped, capitalLots: [...input.extractedLots] }, input.lifecycles);
+  const { structured1099Ints: rawTabularInts, structured1099Divs: rawTabularDivs, capitalLots: rawTabularLots } = input.structured;
+  registerStructuredBrokerLifecycles(input.lifecycles, input.structured);
+  const tabularIntSet = new Set<Form1099Int>(rawTabularInts);
+  const tabularDivSet = new Set<Form1099Div>(rawTabularDivs);
+  const tabularLotSet = new Set<CapitalLot>(rawTabularLots);
+  const hasStructuredBroker = rawTabularInts.length > 0 || rawTabularDivs.length > 0 || rawTabularLots.length > 0;
+  const hasNonNormalBrokerLifecycle =
+    hasStructuredBroker &&
+    [
+      ...input.deduped.form1099Ints,
+      ...rawTabularInts,
+      ...input.deduped.form1099Divs,
+      ...rawTabularDivs,
+      ...input.extractedLots,
+      ...rawTabularLots,
+    ].some((record) => {
+      const lc = input.lifecycles.get(record)?.lifecycle;
+      return lc !== undefined && lc !== "normal";
+    });
+  let reconciled: LifecycleReconcileResult;
+  let remainingTabularInts: Form1099Int[];
+  let remainingTabularDivs: Form1099Div[];
+  let tabularLots: CapitalLot[];
+  if (!input.reconciled) {
+    const combined = reconcileStatementLifecycle(
+      {
+        ...input.deduped,
+        form1099Ints: [...input.deduped.form1099Ints, ...rawTabularInts],
+        form1099Divs: [...input.deduped.form1099Divs, ...rawTabularDivs],
+        capitalLots: [...input.extractedLots, ...rawTabularLots],
+      },
+      input.lifecycles,
+    );
+    remainingTabularInts = combined.form1099Ints.filter((r) => tabularIntSet.has(r));
+    remainingTabularDivs = combined.form1099Divs.filter((r) => tabularDivSet.has(r));
+    tabularLots = combined.capitalLots.filter((r) => tabularLotSet.has(r));
+    reconciled = {
+      ...combined,
+      form1099Ints: combined.form1099Ints.filter((r) => !tabularIntSet.has(r)),
+      form1099Divs: combined.form1099Divs.filter((r) => !tabularDivSet.has(r)),
+      capitalLots: combined.capitalLots.filter((r) => !tabularLotSet.has(r)),
+    };
+  } else if (hasNonNormalBrokerLifecycle) {
+    const pdfBrokerSuperseded =
+      input.deduped.form1099Ints.length -
+      input.reconciled.form1099Ints.length +
+      (input.deduped.form1099Divs.length - input.reconciled.form1099Divs.length) +
+      (input.extractedLots.length - input.reconciled.capitalLots.length);
+    const brokerCombined = reconcileStatementLifecycle(
+      {
+        w2s: [],
+        form1099Ints: [...input.deduped.form1099Ints, ...rawTabularInts],
+        form1099Divs: [...input.deduped.form1099Divs, ...rawTabularDivs],
+        capitalLots: [...input.extractedLots, ...rawTabularLots],
+      },
+      input.lifecycles,
+    );
+    remainingTabularInts = brokerCombined.form1099Ints.filter((r) => tabularIntSet.has(r));
+    remainingTabularDivs = brokerCombined.form1099Divs.filter((r) => tabularDivSet.has(r));
+    tabularLots = brokerCombined.capitalLots.filter((r) => tabularLotSet.has(r));
+    const nonBrokerWarnings = input.reconciled.warnings.filter((w) => !BROKER_LIFECYCLE_WARNING_RE.test(w.message));
+    reconciled = {
+      ...input.reconciled,
+      form1099Ints: brokerCombined.form1099Ints.filter((r) => !tabularIntSet.has(r)),
+      form1099Divs: brokerCombined.form1099Divs.filter((r) => !tabularDivSet.has(r)),
+      capitalLots: brokerCombined.capitalLots.filter((r) => !tabularLotSet.has(r)),
+      supersededCount: Math.max(0, input.reconciled.supersededCount - pdfBrokerSuperseded) + brokerCombined.supersededCount,
+      warnings: [...nonBrokerWarnings, ...brokerCombined.warnings],
+    };
+  } else {
+    reconciled = input.reconciled;
+    remainingTabularInts = [...rawTabularInts];
+    remainingTabularDivs = [...rawTabularDivs];
+    tabularLots = [...rawTabularLots];
+  }
   const verifiedAiLots = reconcileVerifiedExtractedLots(
     reconciled.capitalLots,
     tabularLots,
@@ -43,13 +178,13 @@ export async function reconcileIngestRecords(input: {
   const keptAiLots = new Set(verifiedAiLots.kept);
   reconciled.capitalLots = reconciled.capitalLots.filter((lot) => keptAiLots.has(lot));
   const identifiedInts = dedupeBrokerIncome(
-    [...rawTabularInts],
+    remainingTabularInts,
     form1099IntDedupKey,
     input.structured.pdfIncomeIdentities,
     input.structured.tabularIncomeIdentities,
   );
   const identifiedDivs = dedupeBrokerIncome(
-    [...rawTabularDivs],
+    remainingTabularDivs,
     form1099DivDedupKey,
     input.structured.pdfIncomeIdentities,
     input.structured.tabularIncomeIdentities,
@@ -103,12 +238,12 @@ export async function reconcileIngestRecords(input: {
     });
   }
   const duplicateIncomeDropped =
-    rawTabularInts.length - identifiedInts.length + rawTabularDivs.length - identifiedDivs.length + crossFormatIncomeDropped;
+    remainingTabularInts.length - identifiedInts.length + remainingTabularDivs.length - identifiedDivs.length + crossFormatIncomeDropped;
   return {
     reconciled,
     tabularInts,
     tabularDivs,
-    tabularLots: [...tabularLots],
+    tabularLots,
     duplicateIncomeDropped,
     verifiedLotsDropped: verifiedAiLots.dropped + cryptoMatch.dropped.length,
     ambiguousVerifiedLots: verifiedAiLots.ambiguous,

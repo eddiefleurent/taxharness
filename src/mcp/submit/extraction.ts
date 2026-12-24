@@ -56,7 +56,6 @@ function localResult(payload: Record<string, unknown>, isError = false): McpTool
   const text = JSON.stringify(payload, null, 2);
   return isError ? { content: [{ type: "text", text }], isError: true } : { content: [{ type: "text", text }], structuredContent: payload };
 }
-
 const EPHEMERAL_PATH_DIGEST_KEY = randomBytes(32);
 
 export function pathDigestFor(raw: unknown): string | null {
@@ -306,9 +305,10 @@ export async function dispatchLocalSubmitExtraction(
   });
   const { appliedCount, newlyAppliedDigests, documents: documentsOut } = docSummary;
   for (const warning of iso.warnings) warningsList.push({ code: "iso_bargain_element_conflict", message: warning.message });
+  const { form1098s: _mergedForm1098s, ...mergedCoreRecords } = mergedRecords.records;
   const merged: TaxReturnInputDraft = {
     ...draft,
-    ...mergedRecords.records,
+    ...mergedCoreRecords,
     capitalLots: lotMerge.lots,
     ...(assembly.apply8863 && assembly.form8863 ? { form8863: assembly.form8863 } : {}),
     ...(assembly.form8962 ? { form8962: assembly.form8962 } : {}),

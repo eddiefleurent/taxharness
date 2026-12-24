@@ -4,12 +4,13 @@ import type { FilingStatus, TaxReturnInputDraft } from "../tax/core/schemas.js";
 import { type ScheduleAStateWithholdingSources, stateWithholdingCentsForScheduleA } from "../tax/index.js";
 import { hasNonSaltScheduleA, mergeScheduleA } from "./return-merge-schedule-a.js";
 
-function excludeDuplicateForm1098Contributions(
-  scheduleA: TaxReturnInputDraft["scheduleA"],
-  duplicates: readonly Form1098Record[] | undefined,
-): TaxReturnInputDraft["scheduleA"] {
-  if (!scheduleA || !duplicates || duplicates.length === 0) return scheduleA;
-  const totals = duplicates.reduce(
+function sumForm1098Amounts(records: readonly Form1098Record[]): {
+  mortgageInterestCents: number;
+  mortgageAverageBalanceCents: number;
+  mortgageInsurancePremiumsCents: number;
+  realEstateTaxesCents: number;
+} {
+  return records.reduce(
     (acc, record) => ({
       mortgageInterestCents: sumSafeCents([acc.mortgageInterestCents, record.box1MortgageInterestCents, record.box6PointsPaidCents]),
       mortgageAverageBalanceCents: sumSafeCents([acc.mortgageAverageBalanceCents, record.box2OutstandingPrincipalCents ?? 0]),
@@ -18,6 +19,35 @@ function excludeDuplicateForm1098Contributions(
     }),
     { mortgageInterestCents: 0, mortgageAverageBalanceCents: 0, mortgageInsurancePremiumsCents: 0, realEstateTaxesCents: 0 },
   );
+}
+
+export function mergeForm1098ScheduleA(
+  base: TaxReturnInputDraft["scheduleA"],
+  form1098s: readonly Form1098Record[],
+  stateTaxWithheldCents = 0,
+): TaxReturnInputDraft["scheduleA"] {
+  const t = sumForm1098Amounts(form1098s);
+  if (Object.values(t).every((v) => v === 0) && (stateTaxWithheldCents === 0 || base?.stateAndLocalTaxesCents !== undefined)) return base;
+  const opt = (cur: number | undefined, add: number) => (add > 0 || cur !== undefined ? sumSafeCents([cur ?? 0, add]) : undefined);
+  const mortgageAverageBalanceCents = opt(base?.mortgageAverageBalanceCents, t.mortgageAverageBalanceCents);
+  const mortgageInsurancePremiumsCents = opt(base?.mortgageInsurancePremiumsCents, t.mortgageInsurancePremiumsCents);
+  const realEstateTaxesCents = opt(base?.realEstateTaxesCents, t.realEstateTaxesCents);
+  return {
+    ...base,
+    mortgageInterestCents: sumSafeCents([base?.mortgageInterestCents ?? 0, t.mortgageInterestCents]),
+    stateAndLocalTaxesCents: base?.stateAndLocalTaxesCents ?? stateTaxWithheldCents,
+    ...(mortgageAverageBalanceCents !== undefined ? { mortgageAverageBalanceCents } : {}),
+    ...(mortgageInsurancePremiumsCents !== undefined ? { mortgageInsurancePremiumsCents } : {}),
+    ...(realEstateTaxesCents !== undefined ? { realEstateTaxesCents } : {}),
+  };
+}
+
+export function excludeForm1098Contributions(
+  scheduleA: TaxReturnInputDraft["scheduleA"],
+  excluded: readonly Form1098Record[] | undefined,
+): TaxReturnInputDraft["scheduleA"] {
+  if (!scheduleA || !excluded || excluded.length === 0) return scheduleA;
+  const totals = sumForm1098Amounts(excluded);
   const next = {
     ...scheduleA,
     mortgageInterestCents: Math.max(0, sumSafeCents([scheduleA.mortgageInterestCents ?? 0, -totals.mortgageInterestCents])),
@@ -123,14 +153,24 @@ export function mergeBatchScheduleA(args: {
   duplicatesSkipped: number;
   allowMerge: boolean;
   duplicateForm1098s?: readonly Form1098Record[];
+  supersededBaseForm1098s?: readonly Form1098Record[];
+  supersededIncomingForm1098s?: readonly Form1098Record[];
+  keptIncomingForm1098s?: readonly Form1098Record[];
 }): TaxReturnInputDraft["scheduleA"] {
-  const incoming = excludeDuplicateForm1098Contributions(args.incoming.scheduleA, args.duplicateForm1098s);
-  const skipDuplicateOnly = args.duplicatesSkipped > 0 && args.recordsAdded === 0 && !hasNonSaltScheduleA(incoming);
+  const excludedIncoming = [...new Set([...(args.duplicateForm1098s ?? []), ...(args.supersededIncomingForm1098s ?? [])])];
+  const baseScheduleA = excludeForm1098Contributions(args.base.scheduleA, args.supersededBaseForm1098s);
+  const rawIncoming = excludeForm1098Contributions(args.incoming.scheduleA, excludedIncoming);
+  const incoming =
+    rawIncoming === undefined && (args.supersededBaseForm1098s?.length ?? 0) > 0 && (args.keptIncomingForm1098s?.length ?? 0) > 0
+      ? mergeForm1098ScheduleA(undefined, args.keptIncomingForm1098s ?? [], 0)
+      : rawIncoming;
+  const hasSupersededBase = (args.supersededBaseForm1098s?.length ?? 0) > 0;
+  const skipDuplicateOnly = !hasSupersededBase && args.duplicatesSkipped > 0 && args.recordsAdded === 0 && !hasNonSaltScheduleA(incoming);
   if (!args.allowMerge || skipDuplicateOnly) return undefined;
   const filingStatus = args.incoming.filingStatus ?? args.base.filingStatus ?? "mfj";
   const scheduleCOwner = args.incoming.scheduleCOwner ?? args.base.scheduleCOwner ?? "primary";
   return mergeScheduleAWithSeeding({
-    base: args.base.scheduleA,
+    base: baseScheduleA,
     incoming,
     baseWithheldCents: scheduleAWithholdingCents(args.base, filingStatus, scheduleCOwner),
     incomingWithheldCents: scheduleAWithholdingCents(args.incoming, filingStatus, scheduleCOwner),

@@ -250,7 +250,7 @@ function federalOtherTaxesChecks() {
   const base = calculateFederalOtherTaxes(input, params, math, sources, values);
   assertEq(
     Object.keys(base.otherTaxesSection).sort().join(","),
-    "additionalMedicareTaxCents,additionalMedicareWithheldCents,foreignTaxCreditCarryforwardOutCents,foreignTaxCreditCents,niitCents,niitMagiCents,otherTaxesCents,uncollectedFicaTaxCents",
+    "additionalMedicareSeTaxCents,additionalMedicareTaxCents,additionalMedicareWageAndRrtaTaxCents,additionalMedicareWithheldCents,foreignTaxCreditCarryforwardOutCents,foreignTaxCreditCents,niitCents,niitMagiCents,otherTaxesCents,uncollectedFicaTaxCents",
     "federalOtherTaxes base other section keys",
   );
   assertEq(base.netInvestmentIncomeCents, 0, "federalOtherTaxes base niit base");
@@ -323,6 +323,10 @@ function federalOtherTaxesChecks() {
   const wageBranch = calculateFederalOtherTaxes(wageBranchInput, params, math, { ...sources, seNetEarningsCents: 5 }, values);
   assertEq(wageBranch.additionalMedicareWageTaxCents, 9, "federalOtherTaxes extra tips wage tax");
   assertEq(wageBranch.additionalMedicareSeTaxCents, 0, "federalOtherTaxes extra tips se tax");
+  assertEq(wageBranch.otherTaxesSection.additionalMedicareWageAndRrtaTaxCents, 9, "federalOtherTaxes disclosed wage tax");
+  const rrtaW2 = { ...overThresholdW2, rrtaCompensationCents: threshold + 2000 };
+  const rrtaBranch = calculateFederalOtherTaxes({ ...input, w2s: [rrtaW2] }, params, math, { ...sources, seNetEarningsCents: 0 }, values);
+  assertEq(rrtaBranch.otherTaxesSection.additionalMedicareWageAndRrtaTaxCents, 27, "federalOtherTaxes disclosed wage and rrta tax");
   const wageBranchRounded = calculateFederalOtherTaxes(wageBranchInput, params, math, { ...sources, seNetEarningsCents: 56 }, values);
   assertEq(wageBranchRounded.additionalMedicareSeTaxCents, 1, "federalOtherTaxes extra tips se rounding");
   const belowThresholdW2 = { ...overThresholdW2, box1WagesCents: 1000, box5MedicareWagesCents: 1000 };

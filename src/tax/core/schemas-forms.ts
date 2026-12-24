@@ -10,6 +10,7 @@ import {
   nonEmpty,
   optText,
   ownerSchema,
+  STATEMENT_LIFECYCLE_FIELDS,
   signedZeroCents,
   zeroCents,
 } from "./schemas-primitives.js";
@@ -82,6 +83,7 @@ export const Form1099QSchema = z.object({
     "Beneficiary's total 529-to-Roth rollovers from all prior years and all 529 accounts, in integer cents. Repeat the same total on each form; it is counted once per beneficiary.",
   ),
   beneficiaryIraContributionsCents: NonNegativeCentsSchema.optional(),
+  ...STATEMENT_LIFECYCLE_FIELDS,
 });
 export type Form1099Q = z.infer<typeof Form1099QSchema>;
 
@@ -213,6 +215,7 @@ export const Form1099SaSchema = z.object({
   distributionCode: z.enum(["1", "2", "3", "4", "5", "6"]).optional(),
   box4FmvOnDateOfDeathCents: NonNegativeCentsSchema.optional(),
   accountType: z.enum(["hsa", "archerMsa", "maMsa"]).optional(),
+  ...STATEMENT_LIFECYCLE_FIELDS,
 });
 export type Form1099Sa = z.infer<typeof Form1099SaSchema>;
 

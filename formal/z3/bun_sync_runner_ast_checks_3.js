@@ -88,6 +88,21 @@ export function runAstMutationChecks3(input) {
     assertEq(rAfter.refundableCredits.form8863, true, "1040x refCred after 8863");
     assertEq(rAfter.refundableCredits.form8962, true, "1040x refCred after 8962");
     assertEq(rAfter.refundableCredits.other, "Form 8839", "1040x refCred after adoption");
+
+    const claimBefore = calculateAmendment(baseInput, raw, () => mkCalcRes(), { ...filedBase, irc1341CreditCents: 1 });
+    assertEq(claimBefore.refundableCredits.other, "IRC 1341", "1040x refCred before claim of right");
+    const claimAfter = calculateAmendment(baseInput, raw, () => mkCalcRes({ irc1341: { schedule3Line13zCreditCents: 1 } }), filedBase);
+    assertEq(claimAfter.refundableCredits.other, "IRC 1341", "1040x refCred after claim of right");
+
+    const settle = (roundingMode) => {
+      const original = TaxReturnInputSchema.parse({ taxYear: 2025, filingStatus: "single", roundingMode });
+      const amounts = { incomeTaxCents: 20_049, totalTaxCents: 20_049, totalWithheldCents: 10_050, estimatedPaymentsCents: 3_050, earnedIncomeCreditCents: 2_049, totalPaymentsCents: 16_199 };
+      return calculateAmendment(original, { ...raw, original, paidCents: 7_050, overpaymentCents: 1_049 }, () => mkCalcRes(amounts), filedBase).settlement;
+    };
+    const cents = settle("cents");
+    assertEq(["16", "17", "18", "19", "20", "21"].map((line) => cents[line]).join(","), "7050,23249,1049,22200,0,2151", "1040x cents settlement");
+    const dollars = settle("wholeDollar");
+    assertEq(["16", "17", "18", "19", "20", "21"].map((line) => dollars[line]).join(","), "7100,23400,1000,22400,0,2400", "1040x whole-dollar settlement");
   }
 
   if ((extra.form2555 ?? []).length > 0) {

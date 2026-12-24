@@ -40,14 +40,27 @@ export function mapNativeRecords<Row extends NativeIdentity & NativeSummaryIdent
     try {
       const result = map(row, `${idPrefix}-${index}`, safePayer(row.payerOrEmployerName, "Unknown payer"));
       if (!result) return [];
+      const recipientName = row.recipientName ?? row.employeeName;
       nativeIdentities.set(result, {
         accountLast4: row.accountLast4,
-        recipientName: row.recipientName ?? row.employeeName,
+        recipientName,
         copyLabel: row.copyLabel,
         isSummary: hasExplicitSummaryEvidence(row.isSummary, row.copyLabel),
         corrected: row.corrected,
         ownerHint: row.ownerHint,
       });
+      const isUnset = (key: string) => Reflect.get(result, key) === undefined;
+      if (row.corrected === true && isUnset("corrected")) Reflect.set(result, "corrected", true);
+      if (row.accountLast4?.trim() && isUnset("accountLast4")) Reflect.set(result, "accountLast4", row.accountLast4.trim());
+      if (recipientName?.trim() && !containsUnmaskedTin(recipientName) && isUnset("recipientName")) {
+        Reflect.set(result, "recipientName", recipientName.trim());
+      }
+      if (
+        (row.ownerHint === "primary" || row.ownerHint === "spouse" || row.ownerHint === "joint" || row.ownerHint === "unknown") &&
+        isUnset("ownerHint")
+      ) {
+        Reflect.set(result, "ownerHint", row.ownerHint);
+      }
       return [result];
     } catch {
       failures?.push(idPrefix);
