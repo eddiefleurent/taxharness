@@ -1,17 +1,26 @@
 import type { CapitalLot, Form1099Div, Form1099Int, RoundingMode, TaxReturnInputDraft, TaxYear, W2 } from "../../src/tax/core/schemas.js";
 import { mulRateHalfUp, roundToWholeDollarsCents } from "../../src/tax/engine.js";
-import { form1099DAAssetKey } from "../../src/tax/form-1099-da-reconcile.js";
-import { dayNumber } from "../../src/tax/holding-period.js";
 
-export function expectedReportedSide(lot: CapitalLot, lots: readonly CapitalLot[]): boolean {
-  if (lot.reportedOn1099B !== undefined) return lot.reportedOn1099B;
-  const key = `${form1099DAAssetKey(lot)}\0${dayNumber(lot.dateSold)}`;
-  return !lots.some(
-    (candidate) =>
-      candidate.source === "crypto" &&
-      candidate.reportedOn1099B === true &&
-      `${form1099DAAssetKey(candidate)}\0${dayNumber(candidate.dateSold)}` === key,
-  );
+export function expectedReportedSide(lot: CapitalLot): boolean {
+  return lot.reportedOn1099B === true || lot.reportedOn1099B === undefined;
+}
+
+export function oracle1099DAAssetKey(lot: CapitalLot): string {
+  const symbol = lot.symbol?.trim();
+  if (symbol) return symbol.toUpperCase();
+  const cusip = lot.cusip?.trim();
+  if (cusip) return cusip.toUpperCase();
+  return lot.description.trim().toUpperCase();
+}
+
+export function oracleDayNumber(date: string | undefined): number | undefined {
+  if (!date) return undefined;
+  const trimmed = date.trim();
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (iso) return Math.floor(Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3])) / 86_400_000);
+  const us = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(trimmed);
+  if (us) return Math.floor(Date.UTC(Number(us[3]), Number(us[1]) - 1, Number(us[2])) / 86_400_000);
+  return undefined;
 }
 
 export function mulberry32(seed: number): () => number {

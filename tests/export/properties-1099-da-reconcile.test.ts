@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { capitalWarnings } from "../../src/tax/capital-warnings.js";
 import type { CapitalLot } from "../../src/tax/core/schemas.js";
-import { FORM_1099_DA_DUPLICATE_TOLERANCE_CENTS, form1099DAAssetKey, reconcileForm1099DA } from "../../src/tax/form-1099-da-reconcile.js";
-import { dayNumber } from "../../src/tax/holding-period.js";
-import { expectedReportedSide, runProperty, type SeededRng } from "../helpers/property-harness.js";
+import { FORM_1099_DA_DUPLICATE_TOLERANCE_CENTS, reconcileForm1099DA } from "../../src/tax/form-1099-da-reconcile.js";
+import { expectedReportedSide, oracle1099DAAssetKey, oracleDayNumber, runProperty, type SeededRng } from "../helpers/property-harness.js";
 
 const DUPLICATE_CODE = "FORM_1099_DA_DUPLICATE_DISPOSAL";
 const MISMATCH_CODE = "FORM_1099_DA_PROCEEDS_MISMATCH";
@@ -160,13 +159,13 @@ describe("Form 1099-DA crypto lot reconciler laws", () => {
           const csv = byId.get(dup.csvLotId)!;
           expect(rep.source).toBe("crypto");
           expect(csv.source).toBe("crypto");
-          expect(expectedReportedSide(rep, lots)).toBe(true);
-          expect(expectedReportedSide(csv, lots)).toBe(false);
+          expect(expectedReportedSide(rep)).toBe(true);
+          expect(expectedReportedSide(csv)).toBe(false);
           expect(dup.proceedsDiffCents).toBe(rep.proceedsCents - csv.proceedsCents);
           expect(Math.abs(dup.proceedsDiffCents)).toBeLessThanOrEqual(FORM_1099_DA_DUPLICATE_TOLERANCE_CENTS);
-          const groupKey = `${form1099DAAssetKey(rep)}\0${dayNumber(rep.dateSold)}`;
-          expect(form1099DAAssetKey(csv)).toBe(form1099DAAssetKey(rep));
-          expect(dayNumber(csv.dateSold)).toBe(dayNumber(rep.dateSold));
+          const groupKey = `${oracle1099DAAssetKey(rep)}\0${oracleDayNumber(rep.dateSold)}`;
+          expect(oracle1099DAAssetKey(csv)).toBe(oracle1099DAAssetKey(rep));
+          expect(oracleDayNumber(csv.dateSold)).toBe(oracleDayNumber(rep.dateSold));
           matchedPerGroup.set(groupKey, (matchedPerGroup.get(groupKey) ?? 0) + 1);
         }
 
@@ -179,13 +178,13 @@ describe("Form 1099-DA crypto lot reconciler laws", () => {
           const csv = byId.get(mis.csvLotId)!;
           expect(rep.source).toBe("crypto");
           expect(csv.source).toBe("crypto");
-          expect(expectedReportedSide(rep, lots)).toBe(true);
-          expect(expectedReportedSide(csv, lots)).toBe(false);
+          expect(expectedReportedSide(rep)).toBe(true);
+          expect(expectedReportedSide(csv)).toBe(false);
           expect(mis.proceedsDiffCents).toBe(rep.proceedsCents - csv.proceedsCents);
           expect(Math.abs(mis.proceedsDiffCents)).toBeGreaterThan(FORM_1099_DA_DUPLICATE_TOLERANCE_CENTS);
-          const groupKey = `${form1099DAAssetKey(rep)}\0${dayNumber(rep.dateSold)}`;
-          expect(form1099DAAssetKey(csv)).toBe(form1099DAAssetKey(rep));
-          expect(dayNumber(csv.dateSold)).toBe(dayNumber(rep.dateSold));
+          const groupKey = `${oracle1099DAAssetKey(rep)}\0${oracleDayNumber(rep.dateSold)}`;
+          expect(oracle1099DAAssetKey(csv)).toBe(oracle1099DAAssetKey(rep));
+          expect(oracleDayNumber(csv.dateSold)).toBe(oracleDayNumber(rep.dateSold));
           matchedPerGroup.set(groupKey, (matchedPerGroup.get(groupKey) ?? 0) + 1);
         }
 
@@ -193,10 +192,10 @@ describe("Form 1099-DA crypto lot reconciler laws", () => {
         const csvCounts = new Map<string, number>();
         for (const lot of lots) {
           if (lot.source !== "crypto") continue;
-          const soldDay = dayNumber(lot.dateSold);
+          const soldDay = oracleDayNumber(lot.dateSold);
           if (soldDay === undefined) continue;
-          const groupKey = `${form1099DAAssetKey(lot)}\0${soldDay}`;
-          if (expectedReportedSide(lot, lots)) {
+          const groupKey = `${oracle1099DAAssetKey(lot)}\0${soldDay}`;
+          if (expectedReportedSide(lot)) {
             reportedCounts.set(groupKey, (reportedCounts.get(groupKey) ?? 0) + 1);
           } else {
             csvCounts.set(groupKey, (csvCounts.get(groupKey) ?? 0) + 1);
@@ -403,15 +402,15 @@ describe("Form 1099-DA crypto lot reconciler laws", () => {
     const cmpText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
     const cmpNum = (a: number, b: number) => (a < b ? -1 : a > b ? 1 : 0);
     const referenceReconcile = (lots: readonly CapitalLot[]) => {
-      const norm = (lot: CapitalLot) => ({ lot, assetKey: form1099DAAssetKey(lot), soldDay: dayNumber(lot.dateSold) });
+      const norm = (lot: CapitalLot) => ({ lot, assetKey: oracle1099DAAssetKey(lot), soldDay: oracleDayNumber(lot.dateSold) });
       const cmpNorm = (a: ReturnType<typeof norm>, b: ReturnType<typeof norm>) =>
         cmpText(a.assetKey, b.assetKey) ||
         cmpText(a.lot.dateSold ?? "", b.lot.dateSold ?? "") ||
         cmpNum(a.lot.proceedsCents, b.lot.proceedsCents) ||
         cmpText(a.lot.id, b.lot.id);
       const crypto = lots.filter((lot) => lot.source === "crypto").map(norm);
-      const repAll = crypto.filter((e) => expectedReportedSide(e.lot, lots)).sort(cmpNorm);
-      const csvAll = crypto.filter((e) => !expectedReportedSide(e.lot, lots)).sort(cmpNorm);
+      const repAll = crypto.filter((e) => expectedReportedSide(e.lot)).sort(cmpNorm);
+      const csvAll = crypto.filter((e) => !expectedReportedSide(e.lot)).sort(cmpNorm);
       const buckets = new Map<string, { assetKey: string; soldDay: number; rep: typeof repAll; csv: typeof csvAll }>();
       const pushBucket = (e: ReturnType<typeof norm>, side: "rep" | "csv") => {
         if (e.soldDay === undefined) return;
@@ -469,7 +468,7 @@ describe("Form 1099-DA crypto lot reconciler laws", () => {
         }
       }
       const missingBasisLots = crypto
-        .filter((e) => e.lot.reportedOn1099B !== false)
+        .filter((e) => expectedReportedSide(e.lot))
         .sort(cmpNorm)
         .filter((e) => e.lot.proceedsCents > 0 && e.lot.costBasisCents === 0 && !e.lot.covered)
         .map((e) => ({
