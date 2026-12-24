@@ -94,7 +94,7 @@ describe("filing readiness", () => {
   });
 
   it("marks known unsupported Form 1116 cases but not ordinary warnings", () => {
-    for (const foreignTax of [30001, 60001, 100000]) {
+    for (const foreignTax of [30100, 60100, 100000]) {
       const input: TaxReturnInputDraft = {
         ...readyBase,
         filingStatus: "single",
