@@ -196,16 +196,22 @@ export type Form1099Nec = z.infer<typeof Form1099NecSchema>;
 export const MAX_CAPITAL_LOTS = 5_000,
   MAX_TAX_FORM_RECORDS = 200;
 const MAX_PART_YEAR_STATES = 60;
+const optBool = z.boolean().optional();
+const formArray = <T extends z.ZodTypeAny>(item: T) => z.array(item).max(MAX_TAX_FORM_RECORDS).default([]);
 const returnSchema = z.object({
   carryoverLedger: CarryoverLedgerSchema.optional(),
   reviewedWarnings: ReviewedWarningsSchema.optional(),
   taxYear: TaxYearSchema.describe("Tax year: 2022-2026."),
-  filingStatus: FilingStatusSchema.default("mfj").describe("single | mfj | hoh | mfs. Defaults to mfj when omitted, so set it explicitly."),
-  primaryBlind: z.boolean().optional(),
-  spouseBlind: z.boolean().optional(),
-  primaryClaimable: z.boolean().optional(),
-  spouseClaimable: z.boolean().optional(),
-  qualifyingSurvivingSpouse: z.boolean().optional(),
+  filingStatus: FilingStatusSchema.default("mfj").describe(
+    'single | mfj | hoh | mfs (defaults to mfj). For Qualifying Surviving Spouse (QSS), use "mfj" with qualifyingSurvivingSpouse: true.',
+  ),
+  primaryBlind: optBool,
+  spouseBlind: optBool,
+  primaryClaimable: optBool,
+  spouseClaimable: optBool,
+  qualifyingSurvivingSpouse: optBool.describe(
+    'Only pair true with filingStatus: "mfj" for Qualifying Surviving Spouse (IRC 2(a)); other statuses block filing.',
+  ),
   nyModifications: z
     .object({ welfareSurchargeCents: zeroCents, businessTaxAddbackCents: zeroCents, helpInterestCents: zeroCents })
     .optional(),
@@ -236,29 +242,15 @@ const returnSchema = z.object({
       "State residency entries must be unique by state",
     )
     .optional(),
-  w2s: z
-    .array(W2Schema)
-    .max(MAX_TAX_FORM_RECORDS)
-    .default([])
-    .describe("W-2 records. Every amount is integer cents (e.g. $85,000 = 8500000)."),
-  form1099Ints: z
-    .array(Form1099IntSchema)
-    .max(MAX_TAX_FORM_RECORDS)
-    .default([])
-    .describe("1099-INT records. Every amount is integer cents."),
-  form1099Divs: z
-    .array(Form1099DivSchema)
-    .max(MAX_TAX_FORM_RECORDS)
-    .default([])
-    .describe("1099-DIV records. Every amount is integer cents."),
-  form1099Rs: z.array(Form1099RSchema).max(MAX_TAX_FORM_RECORDS).default([]),
-  ssa1099s: z.array(FormSSA1099Schema).max(MAX_TAX_FORM_RECORDS).default([]),
-  mfsLivedApartAllYear: z.boolean().optional(),
-  form1099Necs: z
-    .array(Form1099NecSchema)
-    .max(MAX_TAX_FORM_RECORDS)
-    .default([])
-    .describe("1099-NEC nonemployee compensation records; drives Schedule C and Schedule SE. Every amount is integer cents."),
+  w2s: formArray(W2Schema).describe("W-2 records. Every amount is integer cents (e.g. $85,000 = 8500000)."),
+  form1099Ints: formArray(Form1099IntSchema).describe("1099-INT records. Every amount is integer cents."),
+  form1099Divs: formArray(Form1099DivSchema).describe("1099-DIV records. Every amount is integer cents."),
+  form1099Rs: formArray(Form1099RSchema),
+  ssa1099s: formArray(FormSSA1099Schema),
+  mfsLivedApartAllYear: optBool,
+  form1099Necs: formArray(Form1099NecSchema).describe(
+    "1099-NEC nonemployee compensation records; drives Schedule C and Schedule SE. Every amount is integer cents.",
+  ),
   form1099Miscs: z
     .array(Form1099MiscSchema)
     .max(MAX_TAX_FORM_RECORDS)
