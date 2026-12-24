@@ -197,17 +197,24 @@ def _special_adjustments_model(veh, meals, reimb_a, reimb_b, res_miles, mov_good
 
 
 # 13. src/tax/core/elective-deferrals.ts
-def _elective_deferrals_model(pretax, roth, age, owner_uncertain, mode: str, mutant: str | None = None):
-    # 2025 limits: base $23,500; 50+ catch-up $7,500; 60-63 super catch-up $11,250
+def _elective_deferrals_model(pretax, simple, roth, age, owner_uncertain, mode: str, mutant: str | None = None):
+    # 2025 limits: 402(g) $23,500 / 50+ $7,500 / 60-63 $11,250; SIMPLE $16,500 / 50+ $3,500 / 60-63 $5,250
     base = IntVal(2_350_000)
+    simple_base = IntVal(1_650_000)
     if mutant == "drop_super_catchup_60_63":
         catch_up = If(age < 50, IntVal(0), IntVal(750_000))
+        simple_cu = If(age < 50, IntVal(0), IntVal(350_000))
     else:
         catch_up = If(age < 50, IntVal(0), If(And(age >= 60, age <= 63), IntVal(1_125_000), IntVal(750_000)))
+        simple_cu = If(age < 50, IntVal(0), If(And(age >= 60, age <= 63), IntVal(525_000), IntVal(350_000)))
     combined = base + catch_up
-    total = pretax + roth
-    raw_excess = _max0(total - combined)
-    raw_pretax_ex = _min2(raw_excess, pretax)
+    simple_combined = simple_base + simple_cu
+    total_pretax = pretax + simple
+    total = total_pretax + roth
+    raw_combined_excess = _max0(total - combined)
+    raw_simple_excess = IntVal(0) if mutant == "ignore_simple_ira_cap" else _max0(simple - simple_combined)
+    raw_excess = If(raw_combined_excess >= raw_simple_excess, raw_combined_excess, raw_simple_excess)
+    raw_pretax_ex = _min2(raw_excess, total_pretax)
     raw_roth_ex = raw_excess - raw_pretax_ex
 
     suppressed_flag = BoolVal(False) if mutant == "ignore_owner_uncertain_suppression" else And(owner_uncertain, raw_excess > 0)
@@ -226,10 +233,14 @@ def _elective_deferrals_model(pretax, roth, age, owner_uncertain, mode: str, mut
         suppressedAddBackCents=suppressed_addback,
     )
     true_cu = If(age < 50, IntVal(0), If(And(age >= 60, age <= 63), IntVal(1_125_000), IntVal(750_000)))
+    true_simple_cu = If(age < 50, IntVal(0), If(And(age >= 60, age <= 63), IntVal(525_000), IntVal(350_000)))
+    true_simple_ex = _max0(simple - (simple_base + true_simple_cu))
     law = And(
         combined == base + true_cu,
+        raw_excess >= true_simple_ex,
+        raw_excess >= _max0(total - (base + true_cu)),
         Implies(And(owner_uncertain, raw_excess > 0), And(taxable_addback == 0, suppressed_addback == _line_nonneg(raw_pretax_ex, mode))),
         Implies(Not(owner_uncertain), taxable_addback == _line_nonneg(raw_pretax_ex, mode)),
-        taxable_addback <= _line_nonneg(pretax, mode),
+        taxable_addback <= _line_nonneg(total_pretax, mode),
     )
     return fields, law

@@ -19,6 +19,11 @@ interface ElectiveDeferralLimits {
   combinedLimitCents: number;
   maxAgeCatchUpLimitCents: number;
   maxPossibleCombinedLimitCents: number;
+  simpleBaseLimitCents: number;
+  simpleCatchUpLimitCents: number;
+  simpleCombinedLimitCents: number;
+  simpleMaxAgeCatchUpLimitCents: number;
+  simpleMaxPossibleCombinedLimitCents: number;
   mandatoryRothCatchUpFicaThresholdCents: number;
 }
 
@@ -71,12 +76,26 @@ function electiveDeferralLimitsForOwner(taxYear: TaxYear, age: number | undefine
   const combinedLimitCents = sumSafeCents([baseLimitCents, catchUpLimitCents]);
   const maxAgeCatchUpLimitCents = Math.max(yearLimits.catchUp50PlusCents, yearLimits.superCatchUp60To63Cents);
   const maxPossibleCombinedLimitCents = sumSafeCents([baseLimitCents, maxAgeCatchUpLimitCents]);
+  const simpleBaseLimitCents = yearLimits.simpleIraDeferralCapCents;
+  const simpleCatchUpLimitCents = catchUpLimitForAge(
+    age,
+    yearLimits.simpleIraCatchUp50PlusCents,
+    yearLimits.simpleIraSuperCatchUp60To63Cents,
+  );
+  const simpleCombinedLimitCents = sumSafeCents([simpleBaseLimitCents, simpleCatchUpLimitCents]);
+  const simpleMaxAgeCatchUpLimitCents = Math.max(yearLimits.simpleIraCatchUp50PlusCents, yearLimits.simpleIraSuperCatchUp60To63Cents);
+  const simpleMaxPossibleCombinedLimitCents = sumSafeCents([simpleBaseLimitCents, simpleMaxAgeCatchUpLimitCents]);
   return {
     baseLimitCents,
     catchUpLimitCents,
     combinedLimitCents,
     maxAgeCatchUpLimitCents,
     maxPossibleCombinedLimitCents,
+    simpleBaseLimitCents,
+    simpleCatchUpLimitCents,
+    simpleCombinedLimitCents,
+    simpleMaxAgeCatchUpLimitCents,
+    simpleMaxPossibleCombinedLimitCents,
     mandatoryRothCatchUpFicaThresholdCents: yearLimits.mandatoryRothCatchUpFicaThresholdCents,
   };
 }
@@ -108,6 +127,7 @@ function evaluateOwnerElectiveDeferrals(
   line: (cents: number) => number,
 ): { result?: OwnerElectiveDeferralResult; warnings: EngineWarning[] } {
   const pretaxParts: number[] = [];
+  const simpleParts: number[] = [];
   const rothParts: number[] = [];
   const section501c18dParts: number[] = [];
   const contributing: IndexedW2[] = [];
@@ -120,6 +140,7 @@ function evaluateOwnerElectiveDeferrals(
       const code = normalizeBox12Code(box12.code);
       if (box12.amountCents <= 0) continue;
       if (code === "F" || code === "S") hasSepOrSimple = true;
+      if (code === "S") simpleParts.push(box12.amountCents);
       if (code === "E" || code === "BB") has403b = true;
       if (code === SECTION_501C18D_BOX12_CODE) {
         section501c18dParts.push(box12.amountCents);
@@ -138,6 +159,7 @@ function evaluateOwnerElectiveDeferrals(
   if (contributing.length === 0) return { warnings: [] };
 
   const pretaxDeferralsCents = sumSafeCents(pretaxParts);
+  const simpleDeferralsCents = sumSafeCents(simpleParts);
   const rothDeferralsCents = sumSafeCents(rothParts);
   const section501c18dDeferralsCents = sumSafeCents(section501c18dParts);
   const totalDeferralsCents = sumSafeCents([pretaxDeferralsCents, rothDeferralsCents, section501c18dDeferralsCents]);
@@ -154,11 +176,19 @@ function evaluateOwnerElectiveDeferrals(
     : "";
 
   const warnings: EngineWarning[] = [];
-  const ageMissingAboveBase = ownerAge === undefined && totalDeferralsCents > limits.baseLimitCents;
-  const inCatchUpBandWithMissingAge = ageMissingAboveBase && totalDeferralsCents <= limits.maxPossibleCombinedLimitCents;
+  const combinedAgeMissingAboveBase = ownerAge === undefined && totalDeferralsCents > limits.baseLimitCents;
+  const simpleAgeMissingAboveBase = ownerAge === undefined && simpleDeferralsCents > limits.simpleBaseLimitCents;
+  const ageMissingAboveBase = combinedAgeMissingAboveBase || simpleAgeMissingAboveBase;
+  const inCatchUpBandWithMissingAge =
+    ageMissingAboveBase &&
+    totalDeferralsCents <= limits.maxPossibleCombinedLimitCents &&
+    simpleDeferralsCents <= limits.simpleMaxPossibleCombinedLimitCents;
   const effectiveLimitCents = ownerAge !== undefined ? limits.combinedLimitCents : limits.maxPossibleCombinedLimitCents;
-  const rawExcessCents = Math.max(0, sumSafeCents([totalDeferralsCents, -effectiveLimitCents]));
-  const rawSection501c18dExcessCents = Math.min(rawExcessCents, section501c18dDeferralsCents);
+  const effectiveSimpleLimitCents = ownerAge !== undefined ? limits.simpleCombinedLimitCents : limits.simpleMaxPossibleCombinedLimitCents;
+  const rawCombinedExcessCents = Math.max(0, sumSafeCents([totalDeferralsCents, -effectiveLimitCents]));
+  const rawSimpleExcessCents = Math.max(0, sumSafeCents([simpleDeferralsCents, -effectiveSimpleLimitCents]));
+  const rawExcessCents = Math.max(rawCombinedExcessCents, rawSimpleExcessCents);
+  const rawSection501c18dExcessCents = Math.min(sumSafeCents([rawExcessCents, -rawSimpleExcessCents]), section501c18dDeferralsCents);
   const rawPretaxExcessCents = Math.min(sumSafeCents([rawExcessCents, -rawSection501c18dExcessCents]), pretaxDeferralsCents);
   const rawRothExcessCents = sumSafeCents([rawExcessCents, -rawPretaxExcessCents]);
   const rawDesignatedRothExcessCents = sumSafeCents([rawRothExcessCents, -rawSection501c18dExcessCents]);
@@ -175,17 +205,26 @@ function evaluateOwnerElectiveDeferrals(
   if (ageMissingAboveBase) {
     if (inCatchUpBandWithMissingAge) {
       ageUnconfirmedSuppressed = true;
-      const baseExcess = sumSafeCents([totalDeferralsCents, -limits.baseLimitCents]);
+      const baseCombinedExcess = Math.max(0, sumSafeCents([totalDeferralsCents, -limits.baseLimitCents]));
+      const baseSimpleExcess = Math.max(0, sumSafeCents([simpleDeferralsCents, -limits.simpleBaseLimitCents]));
+      const baseExcess = Math.max(baseCombinedExcess, baseSimpleExcess);
       suppressedAddBackCents = line(Math.min(baseExcess, pretaxDeferralsCents));
+      const simpleOnly = simpleAgeMissingAboveBase && !combinedAgeMissingAboveBase;
       warnings.push({
         code: "ELECTIVE_DEFERRAL_AGE_UNCONFIRMED",
-        message: `${owner} W-2 Box 12 elective deferrals (${formatUsd(totalDeferralsCents)}) exceed the ${taxYear} base IRC §402(g) limit (${formatUsd(limits.baseLimitCents)}) but fall within the age catch-up ceiling (${formatUsd(limits.maxPossibleCombinedLimitCents)}). Enter ${owner} age to confirm catch-up eligibility; automatic Form 1040 line 1h add-back is suppressed.`,
+        message: simpleOnly
+          ? `${owner} W-2 Box 12 Code S SIMPLE IRA deferrals (${formatUsd(simpleDeferralsCents)}) exceed the ${taxYear} base IRC §408(p)(2)(E) SIMPLE limit (${formatUsd(limits.simpleBaseLimitCents)}) but fall within the SIMPLE age catch-up ceiling (${formatUsd(limits.simpleMaxPossibleCombinedLimitCents)}). Enter ${owner} age to confirm catch-up eligibility; automatic Form 1040 line 1h add-back is suppressed.`
+          : `${owner} W-2 Box 12 elective deferrals (${formatUsd(totalDeferralsCents)}) exceed the ${taxYear} base IRC §402(g) limit (${formatUsd(limits.baseLimitCents)}) but fall within the age catch-up ceiling (${formatUsd(limits.maxPossibleCombinedLimitCents)}). Enter ${owner} age to confirm catch-up eligibility; automatic Form 1040 line 1h add-back is suppressed.`,
         target: firstTarget,
       });
     } else {
+      const simpleOnlyCeiling =
+        simpleDeferralsCents > limits.simpleMaxPossibleCombinedLimitCents && totalDeferralsCents <= limits.maxPossibleCombinedLimitCents;
       warnings.push({
         code: "ELECTIVE_DEFERRAL_AGE_UNCONFIRMED",
-        message: `${owner} age is omitted and W-2 Box 12 elective deferrals (${formatUsd(totalDeferralsCents)}) exceed even the maximum ${taxYear} catch-up ceiling (${formatUsd(limits.maxPossibleCombinedLimitCents)}). Enter ${owner} age so the exact IRC §402(g)/414(v) limit applies.`,
+        message: simpleOnlyCeiling
+          ? `${owner} age is omitted and W-2 Box 12 Code S SIMPLE IRA deferrals (${formatUsd(simpleDeferralsCents)}) exceed even the maximum ${taxYear} SIMPLE catch-up ceiling (${formatUsd(limits.simpleMaxPossibleCombinedLimitCents)}). Enter ${owner} age so the exact IRC §408(p)(2)(E)/414(v) limit applies.`
+          : `${owner} age is omitted and W-2 Box 12 elective deferrals (${formatUsd(totalDeferralsCents)}) exceed even the maximum ${taxYear} catch-up ceiling (${formatUsd(limits.maxPossibleCombinedLimitCents)}). Enter ${owner} age so the exact IRC §402(g)/414(v) limit applies.`,
         target: firstTarget,
       });
     }
@@ -214,6 +253,12 @@ function evaluateOwnerElectiveDeferrals(
       rothDeferralsCents > 0 && pretaxDeferralsCents > 0
         ? " This estimate allocates excess to section 501(c)(18)(D) and pre-tax contributions first. Confirm the allocation with your plans before filing. Roth corrections already included in wages must be excluded from line 1h."
         : "";
+    const secure2SimpleCapCents = Math.trunc((effectiveSimpleLimitCents * 11) / 10);
+    const secure2SimpleNote =
+      taxYear >= 2024 && rawSimpleExcessCents > 0 && simpleDeferralsCents <= secure2SimpleCapCents
+        ? ` Under SECURE 2.0 §117, eligible small employers (25 or fewer employees, or 26-100 employees meeting enhanced contribution rules) may qualify for a 110% SIMPLE IRA limit (${formatUsd(secure2SimpleCapCents)}); verify employer size with your plan administrator.`
+        : "";
+    const simpleBinding = rawSimpleExcessCents > 0 && rawSimpleExcessCents >= rawCombinedExcessCents;
     if (rawPretaxExcessCents === 0 && rawDesignatedRothExcessCents > 0 && rawSection501c18dExcessCents === 0) {
       warnings.push({
         code: "EXCESS_402G_ROTH_ONLY",
@@ -235,13 +280,17 @@ function evaluateOwnerElectiveDeferrals(
     } else if (isMultiEmployer) {
       warnings.push({
         code: "EXCESS_402G_CROSS_EMPLOYER",
-        message: `${owner} combined W-2 Box 12 elective deferrals across ${employerCount} employers (${formatUsd(totalDeferralsCents)}) exceed the ${taxYear} IRC §402(g) limit (${formatUsd(effectiveLimitCents)}) by ${formatUsd(rawExcessCents)}. Pre-tax excess of ${formatUsd(taxableExcessAddBackCents)} is added to Form 1040 line 1h. Request a corrective distribution by ${deadline} under IRC §402(g)(2) to avoid double taxation.${note403b}${allocationNote}${planNote}`,
+        message: simpleBinding
+          ? `${owner} W-2 Box 12 Code S SIMPLE IRA deferrals (${formatUsd(simpleDeferralsCents)}) across ${employerCount} employers exceed the ${taxYear} IRC §408(p)(2)(E) SIMPLE IRA limit (${formatUsd(effectiveSimpleLimitCents)}) by ${formatUsd(rawExcessCents)}. Pre-tax excess of ${formatUsd(taxableExcessAddBackCents)} is added to Form 1040 line 1h. Request a corrective distribution by ${deadline} under IRC §402(g)(2) to avoid double taxation.${note403b}${allocationNote}${planNote}${secure2SimpleNote}`
+          : `${owner} combined W-2 Box 12 elective deferrals across ${employerCount} employers (${formatUsd(totalDeferralsCents)}) exceed the ${taxYear} IRC §402(g) limit (${formatUsd(effectiveLimitCents)}) by ${formatUsd(rawExcessCents)}. Pre-tax excess of ${formatUsd(taxableExcessAddBackCents)} is added to Form 1040 line 1h. Request a corrective distribution by ${deadline} under IRC §402(g)(2) to avoid double taxation.${note403b}${allocationNote}${planNote}${secure2SimpleNote}`,
         target: firstTarget,
       });
     } else {
       warnings.push({
         code: "EXCESS_402G_SINGLE_EMPLOYER",
-        message: `${owner} W-2 Box 12 elective deferrals (${formatUsd(totalDeferralsCents)}) from one employer exceed the ${taxYear} IRC §402(g) limit (${formatUsd(effectiveLimitCents)}) by ${formatUsd(rawExcessCents)}. Pre-tax excess of ${formatUsd(taxableExcessAddBackCents)} is added to Form 1040 line 1h. Contact your employer plan administrator for a corrective distribution by ${deadline} under IRC §402(g)(2).${note403b}${allocationNote}${planNote}`,
+        message: simpleBinding
+          ? `${owner} W-2 Box 12 Code S SIMPLE IRA deferrals (${formatUsd(simpleDeferralsCents)}) from one employer exceed the ${taxYear} IRC §408(p)(2)(E) SIMPLE IRA limit (${formatUsd(effectiveSimpleLimitCents)}) by ${formatUsd(rawExcessCents)}. Pre-tax excess of ${formatUsd(taxableExcessAddBackCents)} is added to Form 1040 line 1h. Contact your employer plan administrator for a corrective distribution by ${deadline} under IRC §402(g)(2).${note403b}${allocationNote}${planNote}${secure2SimpleNote}`
+          : `${owner} W-2 Box 12 elective deferrals (${formatUsd(totalDeferralsCents)}) from one employer exceed the ${taxYear} IRC §402(g) limit (${formatUsd(effectiveLimitCents)}) by ${formatUsd(rawExcessCents)}. Pre-tax excess of ${formatUsd(taxableExcessAddBackCents)} is added to Form 1040 line 1h. Contact your employer plan administrator for a corrective distribution by ${deadline} under IRC §402(g)(2).${note403b}${allocationNote}${planNote}${secure2SimpleNote}`,
         target: firstTarget,
       });
     }

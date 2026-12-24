@@ -97,6 +97,20 @@ export const SECONDARY_FEDERAL_PARAM_POLICIES: Record<string, ParamIndexingPolic
     },
     2025,
   ),
+  "individualBreaks.seRetirement.simpleIraDeferralCapCents": indexed("IRC § 408(p)(2)(E)"),
+  "individualBreaks.seRetirement.simpleIraCatchUp50PlusCents": indexed("IRC § 414(v)(2)(B)(ii) & (C)", {
+    2024: amend("Notice 2023-75 rounded $500-increment SIMPLE catch-up unchanged at $3,500", 350_000),
+    2025: amend("Notice 2024-80 rounded $500-increment SIMPLE catch-up unchanged at $3,500", 350_000),
+  }),
+  "individualBreaks.seRetirement.simpleIraSuperCatchUp60To63Cents": frozen(
+    "IRC § 414(v)(2)(E)(ii)",
+    undefined,
+    {
+      2025: amend("SECURE 2.0 § 109 enacted $5,250 SIMPLE age 60-63 catch-up limit", (from, to) => from === 0 && to === 525_000),
+      2026: amend("Notice 2025-67 SIMPLE age 60-63 catch-up unchanged at $5,250", 525_000),
+    },
+    2025,
+  ),
   "individualBreaks.seRetirement.mandatoryRothCatchUpFicaThresholdCents": frozen(
     "IRC § 414(v)(7)",
     undefined,
