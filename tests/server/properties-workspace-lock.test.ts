@@ -371,29 +371,76 @@ describe("Sidecar gate serialization and inode-verified release", () => {
     const root = tempRoot();
 
     const syncLock = join(root, ".contested-sync.lock");
+    const syncStartedAt = Date.now();
     const syncResult = withFileLock(syncLock, () => {
       writeFileSync(`${syncLock}.break`, "");
       return "sync-done";
     });
     expect(syncResult).toBe("sync-done");
-    expect(existsSync(syncLock)).toBe(false);
+    expect(Date.now() - syncStartedAt).toBeLessThan(1_000);
+    expect(existsSync(syncLock)).toBe(true);
+    unlinkSync(`${syncLock}.break`);
     expect(withFileLock(syncLock, () => "sync-followup")).toBe("sync-followup");
+    expect(existsSync(syncLock)).toBe(false);
 
     const asyncLock = join(root, ".contested-async.lock");
-    let ticksDuringRelease = 0;
+    let maxTimerGapMs = 0;
+    let lastTickAt = Date.now();
     let timer: ReturnType<typeof setInterval> | undefined;
     const asyncResult = await withFileLockAsync(asyncLock, async () => {
       writeFileSync(`${asyncLock}.break`, "");
+      lastTickAt = Date.now();
       timer = setInterval(() => {
-        ticksDuringRelease += 1;
-      }, 50);
+        const now = Date.now();
+        maxTimerGapMs = Math.max(maxTimerGapMs, now - lastTickAt);
+        lastTickAt = now;
+      }, 5);
       return "async-done";
     });
     if (timer) clearInterval(timer);
     expect(asyncResult).toBe("async-done");
-    expect(ticksDuringRelease).toBeGreaterThan(0);
+    expect(maxTimerGapMs).toBeLessThan(30);
     expect(existsSync(asyncLock)).toBe(false);
     expect(await withFileLockAsync(asyncLock, async () => "async-followup")).toBe("async-followup");
+  }, 15_000);
+
+  it("does not stall sync release or pause async timers while a live .break gate stays busy", async () => {
+    const root = tempRoot();
+    const { pid } = await spawnSleeper();
+    const liveGate = lockLine(HOST, pid, Math.round(Date.now() / 1000));
+
+    const syncLock = join(root, ".live-gate-sync.lock");
+    const syncStartedAt = Date.now();
+    const syncResult = withFileLock(syncLock, () => {
+      writeFileSync(`${syncLock}.break`, liveGate);
+      return "sync-live-done";
+    });
+    expect(syncResult).toBe("sync-live-done");
+    expect(Date.now() - syncStartedAt).toBeLessThan(1_000);
+    expect(existsSync(syncLock)).toBe(true);
+    unlinkSync(`${syncLock}.break`);
+    expect(withFileLock(syncLock, () => "sync-live-followup")).toBe("sync-live-followup");
+
+    const asyncLock = join(root, ".live-gate-async.lock");
+    let maxTimerGapMs = 0;
+    let lastTickAt = Date.now();
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const asyncResult = await withFileLockAsync(asyncLock, async () => {
+      writeFileSync(`${asyncLock}.break`, liveGate);
+      lastTickAt = Date.now();
+      timer = setInterval(() => {
+        const now = Date.now();
+        maxTimerGapMs = Math.max(maxTimerGapMs, now - lastTickAt);
+        lastTickAt = now;
+      }, 5);
+      return "async-live-done";
+    });
+    if (timer) clearInterval(timer);
+    expect(asyncResult).toBe("async-live-done");
+    expect(maxTimerGapMs).toBeLessThan(30);
+    expect(existsSync(asyncLock)).toBe(true);
+    unlinkSync(`${asyncLock}.break`);
+    expect(await withFileLockAsync(asyncLock, async () => "async-live-followup")).toBe("async-live-followup");
   }, 15_000);
 
   it("recovers orphaned same-PID lock immediately after persistent gate contention while preserving return and error semantics", async () => {

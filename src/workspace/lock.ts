@@ -35,6 +35,7 @@ const GATE_ATTEMPTS = 4;
 const GATE_BACKOFF_MS = [5, 10, 20] as const;
 const RELEASE_GATE_BACKOFF_MS = [10, 20, 40, 80, 150] as const;
 const RELEASE_GATE_BUDGET_MS = UNREADABLE_LOCK_STALE_MS + 500;
+const RELEASE_GATE_SYNC_BUDGET_MS = 120;
 const MAX_GATE_DEPTH = 3;
 const WAIT_WORD = new Int32Array(new SharedArrayBuffer(4));
 const ACTIVE_TOKENS_KEY = Symbol.for("taxharness.workspace.lock.activeTokens");
@@ -171,8 +172,8 @@ function releaseLockRaw(path: string, held: Held): void {
   }
 }
 
-function acquireGate(gatePath: string, depth = 0): Held {
-  const attempts = depth === 0 ? GATE_ATTEMPTS : 1;
+function acquireGate(gatePath: string, depth = 0, maxAttempts?: number): Held {
+  const attempts = maxAttempts ?? (depth === 0 ? GATE_ATTEMPTS : 1);
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     try {
       return createLockRaw(gatePath);
@@ -210,9 +211,9 @@ function acquireGate(gatePath: string, depth = 0): Held {
   }
 }
 
-function withGate<T>(path: string, fn: () => T, depth = 0): T {
+function withGate<T>(path: string, fn: () => T, depth = 0, gateAttempts?: number): T {
   const gatePath = `${path}.break`;
-  const gateHeld = acquireGate(gatePath, depth);
+  const gateHeld = acquireGate(gatePath, depth, gateAttempts);
   try {
     return fn();
   } finally {
@@ -329,9 +330,14 @@ async function acquireLockAsync(path: string): Promise<Held> {
 
 function tryUnlinkHeldUnderGate(path: string, heldDev: bigint, heldIno: bigint): boolean {
   try {
-    withGate(path, () => {
-      if (matchesHeldInode(path, heldDev, heldIno)) unlinkIfPresent(path);
-    });
+    withGate(
+      path,
+      () => {
+        if (matchesHeldInode(path, heldDev, heldIno)) unlinkIfPresent(path);
+      },
+      0,
+      1,
+    );
     return true;
   } catch (err) {
     if (!(err instanceof WorkspaceBusyError)) throw err;
@@ -343,7 +349,7 @@ function releaseLock(path: string, held: Held): void {
   try {
     const heldStat = fstatSync(held.fd, { bigint: true });
     if (!matchesHeldInode(path, heldStat.dev, heldStat.ino)) return;
-    const deadline = Date.now() + RELEASE_GATE_BUDGET_MS;
+    const deadline = Date.now() + RELEASE_GATE_SYNC_BUDGET_MS;
     for (let attempt = 0; ; attempt += 1) {
       if (tryUnlinkHeldUnderGate(path, heldStat.dev, heldStat.ino)) return;
       const remaining = deadline - Date.now();
