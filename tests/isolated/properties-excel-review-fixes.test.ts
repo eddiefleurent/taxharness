@@ -8,6 +8,7 @@ import { makeZip } from "../helpers/import-fixtures.js";
 
 const WORKBOOK_XML = `<?xml version="1.0" encoding="UTF-8"?><workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="1099-DIV" sheetId="1" r:id="rId1"/></sheets></workbook>`;
 const WORKBOOK_DA_XML = `<?xml version="1.0" encoding="UTF-8"?><workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="1099-DA" sheetId="1" r:id="rId1"/></sheets></workbook>`;
+const WORKBOOK_B_XML = `<?xml version="1.0" encoding="UTF-8"?><workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="1099-B" sheetId="1" r:id="rId1"/></sheets></workbook>`;
 const RELS_XML = `<?xml version="1.0" encoding="UTF-8"?><Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>`;
 
 function paddedRawXlsx(raw: string): Uint8Array<ArrayBuffer> {
@@ -23,6 +24,15 @@ function tinyQuantityDaXlsx(raw: string): Uint8Array<ArrayBuffer> {
   const sheet = `<?xml version="1.0" encoding="UTF-8"?><worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Asset</t></is></c><c r="B1" t="inlineStr"><is><t>Quantity</t></is></c><c r="C1" t="inlineStr"><is><t>Date Acquired</t></is></c><c r="D1" t="inlineStr"><is><t>Date Sold</t></is></c><c r="E1" t="inlineStr"><is><t>Proceeds</t></is></c><c r="F1" t="inlineStr"><is><t>Cost Basis</t></is></c><c r="G1" t="inlineStr"><is><t>Box</t></is></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>BTC</t></is></c><c r="B2"><v>${raw}</v></c><c r="C2" t="inlineStr"><is><t>01/02/2025</t></is></c><c r="D2" t="inlineStr"><is><t>03/04/2025</t></is></c><c r="E2"><v>1</v></c><c r="F2"><v>0.5</v></c><c r="G2" t="inlineStr"><is><t>G</t></is></c></row></sheetData></worksheet>`;
   return makeZip([
     { name: "xl/workbook.xml", content: WORKBOOK_DA_XML, method: 8 },
+    { name: "xl/_rels/workbook.xml.rels", content: RELS_XML, method: 8 },
+    { name: "xl/worksheets/sheet1.xml", content: sheet, method: 8 },
+  ]);
+}
+
+function tinyQuantityAndProceedsBxlsx(raw: string): Uint8Array<ArrayBuffer> {
+  const sheet = `<?xml version="1.0" encoding="UTF-8"?><worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Description</t></is></c><c r="B1" t="inlineStr"><is><t>Quantity</t></is></c><c r="C1" t="inlineStr"><is><t>Date Acquired</t></is></c><c r="D1" t="inlineStr"><is><t>Date Sold</t></is></c><c r="E1" t="inlineStr"><is><t>Proceeds</t></is></c><c r="F1" t="inlineStr"><is><t>Cost Basis</t></is></c><c r="G1" t="inlineStr"><is><t>Box</t></is></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>AAPL</t></is></c><c r="B2"><v>${raw}</v></c><c r="C2" t="inlineStr"><is><t>01/02/2025</t></is></c><c r="D2" t="inlineStr"><is><t>03/04/2025</t></is></c><c r="E2"><v>${raw}</v></c><c r="F2"><v>0.5</v></c><c r="G2" t="inlineStr"><is><t>A</t></is></c></row></sheetData></worksheet>`;
+  return makeZip([
+    { name: "xl/workbook.xml", content: WORKBOOK_B_XML, method: 8 },
     { name: "xl/_rels/workbook.xml.rels", content: RELS_XML, method: 8 },
     { name: "xl/worksheets/sheet1.xml", content: sheet, method: 8 },
   ]);
@@ -181,6 +191,24 @@ describe("Excel parser review-fix properties", () => {
         const result = await parseExcel1099(tinyQuantityDaXlsx(raw), { broker: "Quantity Broker" });
         expect(result.capitalLots).toHaveLength(1);
         expect(result.capitalLots[0]?.quantity).toBe(value);
+      }),
+      { numRuns: 16 },
+    );
+  });
+
+  it("Property: tiny 1099-B proceeds cells round to zero cents while tiny quantities stay exact", async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.integer({ min: 1, max: 999 }), async (units) => {
+        const raw = `0.${String(units).padStart(12, "0")}`;
+        const value = Number(raw);
+        expect(cellText({ kind: "number", value, raw, date: false }, false)).toBe(raw);
+        expect(cellText({ kind: "number", value, raw, date: false }, false, false)).toBe("0.00");
+        const result = await parseExcel1099(tinyQuantityAndProceedsBxlsx(raw), { broker: "Tiny Proceeds Broker" });
+        expect(result.capitalLots).toHaveLength(1);
+        expect(result.capitalLots[0]?.quantity).toBe(value);
+        expect(result.capitalLots[0]?.proceedsCents).toBe(0);
+        expect(result.capitalLots[0]?.costBasisCents).toBe(50);
+        expect(result.warnings).toEqual([]);
       }),
       { numRuns: 16 },
     );

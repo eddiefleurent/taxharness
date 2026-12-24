@@ -336,12 +336,13 @@ export function createExcelWorkbookConsumer(options: ExcelImportOptions = {}) {
 
     onRow(rowIndex: number, cells: readonly (Cell | undefined)[]): void {
       const row: string[] = [];
+      const quantityCol = activeLotBlock?.effectiveCols.quantity ?? -1;
       let hasError = false;
       for (let c = 0; c < cells.length; c++) {
         const cell = cells[c];
         if (cell?.kind === "error") hasError = true;
         try {
-          row.push(cellText(cell, date1904));
+          row.push(cellText(cell, date1904, c === quantityCol));
         } catch (error) {
           throw new Error(`${label} row ${rowIndex + 1}: ${error instanceof Error ? error.message : "invalid cell"}`, { cause: error });
         }

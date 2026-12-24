@@ -39,7 +39,7 @@ function formatExactFloat(value: number): string {
   return `${sign}${digits.slice(0, decimalPos)}.${digits.slice(decimalPos)}`;
 }
 
-export function cellText(cell: Cell | undefined, date1904: boolean): string {
+export function cellText(cell: Cell | undefined, date1904: boolean, preserveTinyRaw = true): string {
   if (!cell) return "";
   switch (cell.kind) {
     case "string":
@@ -69,7 +69,7 @@ export function cellText(cell: Cell | undefined, date1904: boolean): string {
           if (cents !== 0 && Math.abs(scaled - cents) <= Math.abs(scaled) * 1e-12) {
             return centsToDollarText(cents);
           }
-          if (nearZero && !(cell.raw !== undefined && /^-?\d+(?:\.\d+)?$/.test(cell.raw))) {
+          if (nearZero && (!preserveTinyRaw || !(cell.raw !== undefined && /^-?\d+(?:\.\d+)?$/.test(cell.raw)))) {
             return centsToDollarText(cents);
           }
         }
