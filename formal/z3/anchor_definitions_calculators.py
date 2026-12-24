@@ -112,8 +112,11 @@ def _ordered_calculators() -> dict[str, list[str]]:
         "src/tax/core/elective-deferrals.ts": [
             "export function catchUpLimitForAge(age: number | undefined, catchUp50PlusCents: number, superCatchUp60To63Cents: number): number {",
             "if (age >= 60 && age <= 63 && superCatchUp60To63Cents > 0) return superCatchUp60To63Cents;",
-            "const rawExcessCents = Math.max(0, sumSafeCents([totalDeferralsCents, -effectiveLimitCents]));",
-            "const rawSection501c18dExcessCents = Math.min(rawExcessCents, section501c18dDeferralsCents);",
+            "const rawCombinedExcessCents = Math.max(0, sumSafeCents([totalDeferralsCents, -effectiveLimitCents]));",
+            "const rawSimpleExcessCents = Math.max(0, ...simplePlanTotalsCents.map((cents) => sumSafeCents([cents, -effectiveSimpleLimitCents])));",
+            "const rawExcessCents = Math.max(rawCombinedExcessCents, rawSimpleExcessCents);",
+            "const rawSimpleBinding = rawSimpleExcessCents > 0 && rawSimpleExcessCents >= rawCombinedExcessCents;",
+            "const rawSection501c18dExcessCents = Math.min(sumSafeCents([rawExcessCents, -rawSimpleExcessCents]), section501c18dDeferralsCents);",
             "const rawPretaxExcessCents = Math.min(sumSafeCents([rawExcessCents, -rawSection501c18dExcessCents]), pretaxDeferralsCents);",
             "const rawRothExcessCents = sumSafeCents([rawExcessCents, -rawPretaxExcessCents]);",
             "const rawDesignatedRothExcessCents = sumSafeCents([rawRothExcessCents, -rawSection501c18dExcessCents]);",

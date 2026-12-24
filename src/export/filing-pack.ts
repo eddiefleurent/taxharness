@@ -5,10 +5,8 @@ import {
   type FamilyFilingItem,
   type FilingReadiness,
   type FilingReadinessReason,
-  familyFilingReadiness,
   filingReadiness,
   SCHEDULE_8812_TEMPLATE_MISSING,
-  scopeFences,
 } from "../tax/index.js";
 import {
   assembleForm8949Document,
@@ -58,17 +56,10 @@ export function packetReadiness(
     stateExports?: readonly StatePdfExportSummary[];
   },
 ): FilingReadiness {
-  const base = filingReadiness(input, res, [...(filled.reasons ?? [])]);
-  const family = familyFilingReadiness(input, res, attachedIrsFormSet(filled.attachedForms));
-  return {
-    ...base,
-    manualSteps: [
-      ...family.manualSteps,
-      ...filled.manualSteps,
-      ...scopeFences(input, res).manualSteps,
-      ...stateExportManualSteps(filled.stateExports),
-    ],
-  };
+  return filingReadiness(input, res, [...(filled.reasons ?? [])], {
+    attachedForms: attachedIrsFormSet(filled.attachedForms),
+    manualSteps: [...filled.manualSteps, ...stateExportManualSteps(filled.stateExports)],
+  });
 }
 
 export interface FilingPacketOptions {

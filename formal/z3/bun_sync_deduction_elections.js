@@ -284,7 +284,7 @@ for (let i = 0; i < cases.length; i++) {
     assertEq(i, c.kind, "schedule1Line24hCents", legal.result.schedule1Line24hCents, e.schedule1Line24hCents);
     assertEq(i, c.kind, "excessEducatorExpensesCents", edu.excessCents, e.excessEducatorExpensesCents);
   } else if (c.kind === "electiveDeferrals") {
-    const [pretax, roth, age, unc] = v;
+    const [pretax, simple, roth, age, unc] = v;
     const ev = evaluateElectiveDeferrals(
       {
         primaryAge: age,
@@ -297,6 +297,7 @@ for (let i = 0; i < cases.length; i++) {
             ownerUncertain: unc,
             box12: [
               ...(pretax > 0 ? [{ code: "D", amountCents: pretax }] : []),
+              ...(simple > 0 ? [{ code: "S", amountCents: simple }] : []),
               ...(roth > 0 ? [{ code: "AA", amountCents: roth }] : []),
             ],
           },

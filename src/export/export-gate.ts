@@ -12,7 +12,7 @@ export interface ExportBlockedBody {
   manualSteps: FilingReadiness["manualSteps"];
 }
 
-type ExportGateResult =
+export type ExportGateResult =
   { ok: true; readiness: FilingReadiness; headers: Record<string, string> } | { ok: false; readiness: FilingReadiness; response: Response };
 
 export function exportBlockedResponse(readiness: FilingReadiness): Response {

@@ -38,7 +38,7 @@ export interface ParsedDictInfo {
 }
 export const isPdfSpace = (b: number): boolean => b === 0x20 || b === 0x09 || b === 0x0a || b === 0x0c || b === 0x0d || b === 0x00;
 const PDF_DELIMITERS = new Set([LPAREN, RPAREN, LT, GT, LBRACKET, RBRACKET, 0x7b, 0x7d, SLASH, PERCENT]);
-const isPdfDelimiter = (b: number): boolean => PDF_DELIMITERS.has(b);
+export const isPdfDelimiter = (b: number): boolean => PDF_DELIMITERS.has(b);
 export const isAsciiLetter = (b: number): boolean => (b >= 0x41 && b <= 0x5a) || (b >= 0x61 && b <= 0x7a);
 const hexNibble = (b: number): number =>
   b >= 0x30 && b <= 0x39 ? b - 0x30 : b >= 0x41 && b <= 0x46 ? b - 0x37 : b >= 0x61 && b <= 0x66 ? b - 0x57 : -1;
@@ -174,6 +174,7 @@ function readFilterValue(bytes: Uint8Array, offset: number, limit: number): { fi
   }
 }
 
+type ByteRange = { start: number; end: number };
 function parseDictEnd(
   bytes: Uint8Array,
   start: number,
@@ -181,6 +182,7 @@ function parseDictEnd(
   pivot: number,
   budget: { remaining: number },
   innerStart: number | null,
+  excluded?: ByteRange[],
 ): { end: number; sawPivot: boolean } | null {
   let depth = 1;
   let sawPivot = false;
@@ -200,6 +202,7 @@ function parseDictEnd(
             ? skipLiteralString(bytes, i, maxEnd)
             : skipHexString(bytes, i, maxEnd);
       if (next < 0) return null;
+      if (b === LPAREN && excluded) excluded.push({ start: i, end: next });
       budget.remaining -= next - i - 1;
       i = next;
     } else if (b === LT) {
@@ -215,7 +218,6 @@ function parseDictEnd(
   }
   return null;
 }
-
 export function findEnclosingDict(bytes: Uint8Array, pivot: number): { start: number; end: number } | null {
   const minStart = Math.max(0, pivot - MAX_DICT_SCAN_BYTES);
   const budget = { remaining: MAX_DICT_SCAN_BUDGET };
@@ -254,12 +256,10 @@ function readIntOrRef(bytes: Uint8Array, offset: number, limit: number): { value
   if (!num || num.value < 0) return null;
   return { value: num.value, ref: null, end: num.end };
 }
-
-export function findTopLevelDictEnd(bytes: Uint8Array, start: number, limit: number): number {
-  const parsed = parseDictEnd(bytes, start, limit, -1, { remaining: limit - start + 2 }, null);
+export function findTopLevelDictEnd(bytes: Uint8Array, start: number, limit: number, excluded?: ByteRange[]): number {
+  const parsed = parseDictEnd(bytes, start, limit, -1, { remaining: limit - start + 2 }, null, excluded);
   return parsed ? parsed.end : -1;
 }
-
 function skipArray(bytes: Uint8Array, start: number, limit: number): number {
   if (bytes[start] !== LBRACKET) return -1;
   let depth = 1;
@@ -285,7 +285,7 @@ function skipTokenTail(bytes: Uint8Array, start: number, limit: number): number 
   return end;
 }
 
-function skipPdfValue(bytes: Uint8Array, offset: number, limit: number): number {
+export function skipPdfValue(bytes: Uint8Array, offset: number, limit: number): number {
   const i = skipWsAndComments(bytes, offset, limit);
   if (i >= limit) return -1;
   const b = bytes[i] ?? 0;

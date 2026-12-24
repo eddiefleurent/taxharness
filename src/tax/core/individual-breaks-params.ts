@@ -1,4 +1,5 @@
 import type { FilingStatus, TaxYear } from "./schemas.js";
+import { type SeRetirementYearParams, seRet } from "./se-retirement-params.js";
 
 const d = (dollars: number): number => Math.round(dollars * 100);
 
@@ -19,14 +20,6 @@ interface AdoptionCreditYearParams {
   phaseoutEndCents: number;
   refundableCapCents: number;
   carryforwardYears: number;
-}
-
-interface SeRetirementYearParams {
-  section415cLimitCents: number;
-  electiveDeferral402gCents: number;
-  catchUp50PlusCents: number;
-  superCatchUp60To63Cents: number;
-  mandatoryRothCatchUpFicaThresholdCents: number;
 }
 
 export interface IraPhaseoutRange {
@@ -51,6 +44,7 @@ interface IraYearParams {
 interface Section179StatusLimit {
   dollarLimitCents: number;
   phaseoutThresholdCents: number;
+  allocationSharePercent: number;
 }
 
 interface BonusDepreciationYearParams {
@@ -73,10 +67,7 @@ interface Form4562YearParams {
   irc280f: Irc280fVehicleYearParams;
 }
 
-interface Form8815Phaseout {
-  startCents: number;
-  endCents: number;
-}
+type Form8815Phaseout = StudentLoanPhaseout;
 
 export interface Form5695YearParams {
   partIPropertyActive: boolean;
@@ -115,9 +106,10 @@ interface IndividualBreaksYearParams {
 }
 
 const sl = (start: number, end: number): StudentLoanPhaseout => ({ startCents: d(start), endCents: d(end) });
-const s179 = (dollarLimit: number, phaseoutThreshold: number): Section179StatusLimit => ({
+const s179 = (dollarLimit: number, phaseoutThreshold: number, allocationSharePercent: number): Section179StatusLimit => ({
   dollarLimitCents: d(dollarLimit),
   phaseoutThresholdCents: d(phaseoutThreshold),
+  allocationSharePercent,
 });
 const v280f = (suv: number, y1Bonus: number, y1NoBonus: number, y2: number, y3: number, y4: number): Irc280fVehicleYearParams => ({
   heavySuvSection179CapCents: d(suv),
@@ -139,19 +131,6 @@ const adoption = (max: number, start: number, end: number, refundable: number): 
   phaseoutEndCents: d(end),
   refundableCapCents: d(refundable),
   carryforwardYears: 5,
-});
-const seRet = (
-  limit415c: number,
-  deferral402g: number,
-  catchUp50: number,
-  super60To63: number,
-  mandatoryRothFica = 0,
-): SeRetirementYearParams => ({
-  section415cLimitCents: d(limit415c),
-  electiveDeferral402gCents: d(deferral402g),
-  catchUp50PlusCents: d(catchUp50),
-  superCatchUp60To63Cents: d(super60To63),
-  mandatoryRothCatchUpFicaThresholdCents: d(mandatoryRothFica),
 });
 
 const iraRange = (start: number, end: number): IraPhaseoutRange => ({ startCents: d(start), endCents: d(end) });
@@ -249,15 +228,15 @@ export const INDIVIDUAL_BREAKS_PARAMS: Record<TaxYear, IndividualBreaksYearParam
     adoption: adoption(14_890, 223_410, 263_410, 0),
     adoptionAllowedByStatus: ADOPTION_ALLOWED_BY_STATUS,
     adoptionCarryforwardNeedsJointOriginByStatus: ADOPTION_CARRYFORWARD_NEEDS_JOINT_ORIGIN_BY_STATUS,
-    seRetirement: seRet(61_000, 20_500, 6_500, 0),
+    seRetirement: seRet(61_000, 20_500, 6_500, 0, 14_000, 3_000, 0, 0, 0, 0, 0),
     ira: iraYear(6_000, 1_000, [68_000, 78_000], [109_000, 129_000], [204_000, 214_000], [129_000, 144_000], [204_000, 214_000]),
     qcdAnnualCapCents: d(100_000),
     form4562: {
       section179: {
-        single: s179(1_080_000, 2_700_000),
-        hoh: s179(1_080_000, 2_700_000),
-        mfj: s179(1_080_000, 2_700_000),
-        mfs: s179(540_000, 2_700_000),
+        single: s179(1_080_000, 2_700_000, 100),
+        hoh: s179(1_080_000, 2_700_000, 100),
+        mfj: s179(1_080_000, 2_700_000, 100),
+        mfs: s179(1_080_000, 2_700_000, 50),
       },
       bonusDepreciation: { defaultRatePercent: 100 },
       irc280f: v280f(27_000, 19_200, 11_200, 18_000, 10_800, 6_460),
@@ -280,15 +259,15 @@ export const INDIVIDUAL_BREAKS_PARAMS: Record<TaxYear, IndividualBreaksYearParam
     adoption: adoption(15_950, 239_230, 279_230, 0),
     adoptionAllowedByStatus: ADOPTION_ALLOWED_BY_STATUS,
     adoptionCarryforwardNeedsJointOriginByStatus: ADOPTION_CARRYFORWARD_NEEDS_JOINT_ORIGIN_BY_STATUS,
-    seRetirement: seRet(66_000, 22_500, 7_500, 0),
+    seRetirement: seRet(66_000, 22_500, 7_500, 0, 15_500, 3_500, 0, 0, 0, 0, 0),
     ira: iraYear(6_500, 1_000, [73_000, 83_000], [116_000, 136_000], [218_000, 228_000], [138_000, 153_000], [218_000, 228_000]),
     qcdAnnualCapCents: d(100_000),
     form4562: {
       section179: {
-        single: s179(1_160_000, 2_890_000),
-        hoh: s179(1_160_000, 2_890_000),
-        mfj: s179(1_160_000, 2_890_000),
-        mfs: s179(580_000, 2_890_000),
+        single: s179(1_160_000, 2_890_000, 100),
+        hoh: s179(1_160_000, 2_890_000, 100),
+        mfj: s179(1_160_000, 2_890_000, 100),
+        mfs: s179(1_160_000, 2_890_000, 50),
       },
       bonusDepreciation: { defaultRatePercent: 80 },
       irc280f: v280f(28_900, 20_200, 12_200, 19_500, 11_700, 6_960),
@@ -311,15 +290,15 @@ export const INDIVIDUAL_BREAKS_PARAMS: Record<TaxYear, IndividualBreaksYearParam
     adoption: adoption(16_810, 252_150, 292_150, 0),
     adoptionAllowedByStatus: ADOPTION_ALLOWED_BY_STATUS,
     adoptionCarryforwardNeedsJointOriginByStatus: ADOPTION_CARRYFORWARD_NEEDS_JOINT_ORIGIN_BY_STATUS,
-    seRetirement: seRet(69_000, 23_000, 7_500, 0),
+    seRetirement: seRet(69_000, 23_000, 7_500, 0, 16_000, 3_500, 0, 0, 17_600, 3_850, 0),
     ira: iraYear(7_000, 1_000, [77_000, 87_000], [123_000, 143_000], [230_000, 240_000], [146_000, 161_000], [230_000, 240_000]),
     qcdAnnualCapCents: d(105_000),
     form4562: {
       section179: {
-        single: s179(1_220_000, 3_050_000),
-        hoh: s179(1_220_000, 3_050_000),
-        mfj: s179(1_220_000, 3_050_000),
-        mfs: s179(610_000, 3_050_000),
+        single: s179(1_220_000, 3_050_000, 100),
+        hoh: s179(1_220_000, 3_050_000, 100),
+        mfj: s179(1_220_000, 3_050_000, 100),
+        mfs: s179(1_220_000, 3_050_000, 50),
       },
       bonusDepreciation: { defaultRatePercent: 60 },
       irc280f: v280f(30_500, 20_400, 12_400, 19_800, 11_900, 7_160),
@@ -342,15 +321,15 @@ export const INDIVIDUAL_BREAKS_PARAMS: Record<TaxYear, IndividualBreaksYearParam
     adoption: adoption(17_280, 259_190, 299_190, 5_000),
     adoptionAllowedByStatus: ADOPTION_ALLOWED_BY_STATUS,
     adoptionCarryforwardNeedsJointOriginByStatus: ADOPTION_CARRYFORWARD_NEEDS_JOINT_ORIGIN_BY_STATUS,
-    seRetirement: seRet(70_000, 23_500, 7_500, 11_250),
+    seRetirement: seRet(70_000, 23_500, 7_500, 11_250, 16_500, 3_500, 5_250, 0, 17_600, 3_850, 5_250),
     ira: iraYear(7_000, 1_000, [79_000, 89_000], [126_000, 146_000], [236_000, 246_000], [150_000, 165_000], [236_000, 246_000]),
     qcdAnnualCapCents: d(108_000),
     form4562: {
       section179: {
-        single: s179(2_500_000, 4_000_000),
-        hoh: s179(2_500_000, 4_000_000),
-        mfj: s179(2_500_000, 4_000_000),
-        mfs: s179(1_250_000, 4_000_000),
+        single: s179(2_500_000, 4_000_000, 100),
+        hoh: s179(2_500_000, 4_000_000, 100),
+        mfj: s179(2_500_000, 4_000_000, 100),
+        mfs: s179(2_500_000, 4_000_000, 50),
       },
       bonusDepreciation: { defaultRatePercent: 100, preJan20RatePercent: 40 },
       irc280f: v280f(31_300, 20_200, 12_200, 19_600, 11_800, 7_060),
@@ -373,15 +352,15 @@ export const INDIVIDUAL_BREAKS_PARAMS: Record<TaxYear, IndividualBreaksYearParam
     adoption: adoption(17_670, 265_080, 305_080, 5_120),
     adoptionAllowedByStatus: ADOPTION_ALLOWED_BY_STATUS,
     adoptionCarryforwardNeedsJointOriginByStatus: ADOPTION_CARRYFORWARD_NEEDS_JOINT_ORIGIN_BY_STATUS,
-    seRetirement: seRet(72_000, 24_500, 8_000, 11_250, 150_000),
+    seRetirement: seRet(72_000, 24_500, 8_000, 11_250, 17_000, 4_000, 5_250, 150_000, 18_100, 3_850, 5_250),
     ira: iraYear(7_500, 1_100, [81_000, 91_000], [129_000, 149_000], [242_000, 252_000], [153_000, 168_000], [242_000, 252_000]),
     qcdAnnualCapCents: d(111_000),
     form4562: {
       section179: {
-        single: s179(2_560_000, 4_090_000),
-        hoh: s179(2_560_000, 4_090_000),
-        mfj: s179(2_560_000, 4_090_000),
-        mfs: s179(1_280_000, 4_090_000),
+        single: s179(2_560_000, 4_090_000, 100),
+        hoh: s179(2_560_000, 4_090_000, 100),
+        mfj: s179(2_560_000, 4_090_000, 100),
+        mfs: s179(2_560_000, 4_090_000, 50),
       },
       bonusDepreciation: { defaultRatePercent: 100, preJan20RatePercent: 20 },
       irc280f: v280f(32_000, 20_300, 12_300, 19_800, 11_900, 7_160),

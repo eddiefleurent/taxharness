@@ -20,7 +20,7 @@ const GENERAL_FILTERS = new Set(["FlateDecode", "Fl", "ASCIIHexDecode", "AHx", "
 const IMAGE_CODEC_FILTERS = new Set(["DCTDecode", "DCT", "CCITTFaxDecode", "CCF", "JBIG2Decode", "JPXDecode"]);
 
 type StageResult = { kind: "ok"; size: number; output: Uint8Array | null } | { kind: "too_large" } | { kind: "unreadable" };
-type DecodeChainResult = { kind: "ok"; bytes: number } | { kind: "too_large" } | { kind: "unreadable" };
+type DecodeChainResult = { kind: "ok"; bytes: number; output?: Uint8Array } | { kind: "too_large" } | { kind: "unreadable" };
 
 function hexValue(b: number): number {
   if (b >= 0x30 && b <= 0x39) return b - 0x30;
@@ -229,12 +229,13 @@ export async function decodeStreamFilters(
   filters: readonly string[],
   maxStreamBytes: number,
   remainingTotalCap: number,
+  collectOutput = false,
 ): Promise<DecodeChainResult> {
   const decodable = filters.length > 0 && IMAGE_CODEC_FILTERS.has(filters[filters.length - 1] ?? "") ? filters.slice(0, -1) : filters;
   if (decodable.length === 0) {
     if (kind === "Image" && filters.length > 0) return { kind: "ok", bytes: 0 };
     if (body.byteLength > maxStreamBytes || body.byteLength > remainingTotalCap) return { kind: "too_large" };
-    return { kind: "ok", bytes: body.byteLength };
+    return collectOutput ? { kind: "ok", bytes: body.byteLength, output: body } : { kind: "ok", bytes: body.byteLength };
   }
   let current = body;
   let cumulative = 0;
@@ -243,7 +244,7 @@ export async function decodeStreamFilters(
     const remaining = remainingTotalCap - cumulative;
     const cap = Math.min(maxStreamBytes, remaining);
     if (cap < 0) return { kind: "too_large" };
-    const collect = stage < decodable.length - 1;
+    const collect = collectOutput || stage < decodable.length - 1;
     let result: StageResult;
     if (filter === "FlateDecode" || filter === "Fl") {
       result = await inflateSingleStage(current, cap, collect);
@@ -278,5 +279,5 @@ export async function decodeStreamFilters(
       current = result.output;
     }
   }
-  return { kind: "ok", bytes: cumulative };
+  return collectOutput ? { kind: "ok", bytes: cumulative, output: current } : { kind: "ok", bytes: cumulative };
 }
