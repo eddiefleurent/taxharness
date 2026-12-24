@@ -30,6 +30,7 @@ import {
   PER_SHARE_MONEY_KEYS,
   RECORD_ARRAY_KEYS,
   ScheduleK1Extract,
+  stripUnsupported1099MiscBoxes,
   toEngine1098,
   toEngine3921,
   toEngine3922,
@@ -91,6 +92,7 @@ const MONEY_BASES = new Set<string>([...MONEY_KEYS, ...PER_SHARE_MONEY_KEYS]);
 export const ALL_ARRAY_KEYS: readonly string[] = [...RECORD_ARRAY_KEYS];
 const DOCUMENT_METADATA_KEY_SET: ReadonlySet<string> = new Set<string>(DOCUMENT_METADATA_KEYS);
 export const NATIVE_ONLY_KEYS = new Set<string>(["form1099BSummaries", "form1098Ts", "form1095As"]);
+const SPECIAL_ENGINE_KEYS = new Set<string>(["form3921s", "form3922s", "form1098s", "form1099Ltcs", "form1099Cs", "scheduleK1s"]);
 const FORM_TYPE_KEYS = new Map<string, string>([
   ["w-2", "w2s"],
   ["1099-int", "form1099Ints"],
@@ -301,13 +303,7 @@ export function engineRecord(
     delete clean.corrected;
     delete clean.accountLast4;
   }
-  const special =
-    key === "form3921s" ||
-    key === "form3922s" ||
-    key === "form1098s" ||
-    key === "form1099Ltcs" ||
-    key === "form1099Cs" ||
-    key === "scheduleK1s";
+  const special = SPECIAL_ENGINE_KEYS.has(key);
   const payerField = PAYER_FIELDS[key] ?? (key === "ssa1099s" || key === "form1099Qs" ? undefined : "payer");
   const baseId = `local-${docIndex}-${key}-${rowIndex}`;
   const id = typeof clean.id === "string" && clean.id ? clean.id : tagLocalLotId(baseId, key === "capitalLots" ? state.pathDigest : null);
@@ -316,6 +312,9 @@ export function engineRecord(
   if (!special && missingPayer) prepared[payerField] = "Unknown payer";
   const saleFinding = (message: string) => addFinding("box_total_mismatch", message);
   if (key === "capitalLots") prepareEngineCapitalBox(prepared, saleFinding);
+  if (key === "form1099Miscs") {
+    for (const message of stripUnsupported1099MiscBoxes(prepared)) addFinding("unsupported_1099_misc_box", message);
+  }
   const wrap = (record: object | undefined): { record: object } | undefined => (record ? { record } : undefined);
   const routes: Partial<Record<string, () => { record: object; batch?: EngineRecords } | undefined>> = {
     w2s: () => storeBatch(StrictW2, sinks.w2s, prepared, (r) => ({ kind: "w2", records: [r] })),

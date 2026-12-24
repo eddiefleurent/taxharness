@@ -184,7 +184,8 @@ export function reconcileSubmittedPages(
         item.code === "w2_multi_state" ||
         item.code === "w2_local_withholding" ||
         item.code === "w2_generic_section_125" ||
-        item.code === "form_1099_multi_state"
+        item.code === "form_1099_multi_state" ||
+        item.code === "unsupported_1099_misc_box"
       )
         warnings.push(item);
     }

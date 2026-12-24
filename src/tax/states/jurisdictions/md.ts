@@ -1,5 +1,5 @@
 import type { EngineWarning } from "../../core/engine-warning.js";
-import { d, miscOwner } from "../../core/index.js";
+import { d, form1099MiscOtherIncomeCents, miscOwner } from "../../core/index.js";
 import { sumSafeCents } from "../../core/money.js";
 import type { FilingStatus, TaxYear } from "../../core/schemas.js";
 import { clampUnit, roundStateRatio } from "../apportionment-ratio.js";
@@ -130,8 +130,8 @@ export const MD_STATE_MODULE: StateModule<"MD"> = {
     const spouseMiscCents = sumSafeCents([
       federal.spouseNetMiscRentsCents ?? 0,
       ...input.form1099Miscs
-        .filter((f) => miscOwner(f, input) === "spouse" && !f.subjectToSeTax)
-        .flatMap((f) => [f.box2RoyaltiesCents, f.box3OtherIncomeCents, f.box8SubstitutePaymentsCents]),
+        .filter((f) => miscOwner(f, input) === "spouse")
+        .flatMap((f) => [f.subjectToSeTax ? 0 : f.box2RoyaltiesCents, form1099MiscOtherIncomeCents(f)]),
     ]);
     const spousePensionCents = sumSafeCents([federal.spouseTaxableIraDistributionCents ?? 0, federal.spouseTaxableNonIraPensionCents ?? 0]);
     const earnedFor = (owner: "primary" | "spouse", idx: 0 | 1): number =>

@@ -1,5 +1,5 @@
 import { isSubjectToEarlyDistributionPenalty, taxableAmountFor1099R } from "../../core/form-1099r-helpers.js";
-import { d, isPrimaryAtLeastAge, isSpouseAtLeastAge, taxTableBandMidpointCents } from "../../core/index.js";
+import { d, form1099MiscSeCents, isPrimaryAtLeastAge, isSpouseAtLeastAge, miscOwner, taxTableBandMidpointCents } from "../../core/index.js";
 import { mulRateHalfUp, roundToWholeDollarsCents, sumSafeCents } from "../../core/money.js";
 import type { FilingStatus, TaxReturnInput, TaxYear } from "../../core/schemas.js";
 import {
@@ -108,7 +108,8 @@ function scSpouseEarnedCents(input: TaxReturnInput, owner: "primary" | "spouse",
   if (federalSe !== undefined) return Math.max(0, sumSafeCents([...w2, federalSe]));
   const se = input.scheduleCOwner === owner ? input.scheduleCNetProfitCents : 0;
   const nec = input.form1099Necs.filter((f) => (f.owner ?? "primary") === owner).map((f) => f.box1NonemployeeCompensationCents);
-  return Math.max(0, sumSafeCents([...w2, se, ...nec]));
+  const misc = input.form1099Miscs.filter((f) => miscOwner(f, input) === owner).map(form1099MiscSeCents);
+  return Math.max(0, sumSafeCents([...w2, se, ...nec, ...misc]));
 }
 
 function scCdccExpensesCents(input: TaxReturnInput, federal?: StateFederalContext): number {

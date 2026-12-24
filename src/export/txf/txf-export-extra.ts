@@ -112,6 +112,8 @@ export function form1099MiscRecords(input: TaxReturnInput): TxfRecord[] {
         [555, form.box1RentsCents],
         [556, form.box2RoyaltiesCents],
         [557, form.box3OtherIncomeCents],
+        [559, form.box5FishingBoatProceedsCents],
+        [560, form.box6MedicalHealthCarePaymentsCents],
         [674, form.box8SubstitutePaymentsCents],
         [558, form.box4FedWithheldCents],
         [563, form.stateWithheldCents ?? 0],

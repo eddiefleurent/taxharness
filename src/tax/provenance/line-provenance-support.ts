@@ -3,8 +3,9 @@ import type { Form2441Result } from "../core/form-2441.js";
 import { type ElectiveDeferralsResult, SECTION_402G_BOX12_CODES } from "../core/index.js";
 import { makeLineMath } from "../core/line-math.js";
 import { sumSafeCents } from "../core/money.js";
-import { taxParamsFor } from "../core/params.js";
+import { miscOwner, taxParamsFor } from "../core/params.js";
 import { type CapitalLot, normalizeBox12Code, type TaxReturnInput } from "../core/schemas.js";
+import { form1099MiscSeCents } from "../core/self-employment.js";
 import type { TaxCalculationResult } from "../results.js";
 import { LineTrace } from "./line-provenance-trace.js";
 import type { LineProvenance } from "./line-provenance-types.js";
@@ -370,6 +371,25 @@ export function infoReturnWithholdingFacts(t: LineTrace, input: TaxReturnInput):
       return [t.fact(`lot.${index + 1}`, label, `input.capitalLots[${index}]`, cents, "box 4 federal tax withheld")];
     }),
   ];
+}
+
+export function seSlipFacts(t: LineTrace, input: TaxReturnInput, joint: boolean): string[] {
+  const necs = input.form1099Necs.flatMap((f, i) =>
+    !joint && f.owner === "spouse"
+      ? []
+      : [t.fact(`form1099Necs.${i + 1}`, `1099-NEC #${i + 1}`, `input.form1099Necs[${i}]`, f.box1NonemployeeCompensationCents, "box 1")],
+  );
+  const miscs = input.form1099Miscs.flatMap((f, i) => {
+    const seCents = form1099MiscSeCents(f);
+    if ((!joint && miscOwner(f, input) === "spouse") || seCents === 0) return [];
+    const boxes = [
+      ...(f.box5FishingBoatProceedsCents > 0 ? ["box 5"] : []),
+      ...(f.box6MedicalHealthCarePaymentsCents > 0 && f.box6SubjectToSeTax !== false ? ["box 6"] : []),
+      ...(f.subjectToSeTax ? ["SE boxes"] : []),
+    ].join(", ");
+    return [t.fact(`form1099Miscs.${i + 1}`, `1099-MISC #${i + 1}`, `input.form1099Miscs[${i}]`, seCents, boxes || "SE income")];
+  });
+  return [...necs, ...miscs];
 }
 
 export function w2Withheld(ctx: Ctx): number {

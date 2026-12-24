@@ -205,6 +205,8 @@ export function miscellaneousSlipFields(slip: Slip<"form1099Miscs">, index: numb
     .money("Box 2 Royalties", slip.box2RoyaltiesCents)
     .money("Box 3 Other income", slip.box3OtherIncomeCents)
     .money("Box 4 Federal withheld", slip.box4FedWithheldCents)
+    .money("Box 5 Fishing boat proceeds", slip.box5FishingBoatProceedsCents)
+    .money("Box 6 Medical and health care payments", slip.box6MedicalHealthCarePaymentsCents)
     .money("Box 8 Substitute payments", slip.box8SubstitutePaymentsCents)
     .money("Box 16 State withheld", slip.stateWithheldCents)
     .value("Box 17 State", safeStateCode(slip.state))

@@ -206,6 +206,18 @@ export const Form1099MiscSchema = z.object({
   box2RoyaltiesCents: zeroCents,
   box3OtherIncomeCents: zeroCents,
   box4FedWithheldCents: zeroCents,
+  box5FishingBoatProceedsCents: zeroCents.describe(
+    "Box 5 fishing boat proceeds in integer cents; reported on Schedule C and subject to Schedule SE tax.",
+  ),
+  box6MedicalHealthCarePaymentsCents: zeroCents.describe(
+    "Box 6 medical and health care payments in integer cents; reported on Schedule C for individuals unless box6SubjectToSeTax is false.",
+  ),
+  box6SubjectToSeTax: z
+    .boolean()
+    .optional()
+    .describe(
+      "Whether Box 6 medical and health care payments are self-employment income on Schedule C and Schedule SE. Omitting it defaults to Schedule C/SE with a review warning; set true to confirm SE tax or false to report on Schedule 1 line 8z without SE tax.",
+    ),
   box8SubstitutePaymentsCents: zeroCents,
   subjectToSeTax: falseBool,
   owner: ownerSchema.optional(),

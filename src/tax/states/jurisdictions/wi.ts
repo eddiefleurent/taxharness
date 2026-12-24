@@ -1,5 +1,5 @@
 import type { EngineWarning } from "../../core/engine-warning.js";
-import { d, isPrimaryAtLeastAge, isSpouseAtLeastAge, linearPhaseoutCents, miscOwner } from "../../core/index.js";
+import { d, form1099MiscSeCents, isPrimaryAtLeastAge, isSpouseAtLeastAge, linearPhaseoutCents, miscOwner } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
 import { sumSafeCents } from "../../core/money.js";
 import type { FilingStatus, TaxReturnInput, TaxYear } from "../../core/schemas.js";
@@ -71,7 +71,8 @@ function wiSpouseEarnedCents(input: TaxReturnInput, owner: "primary" | "spouse",
   if (federalSe !== undefined) return Math.max(0, sumSafeCents([...w2, federalSe]));
   const se = input.scheduleCOwner === owner ? input.scheduleCNetProfitCents : 0;
   const nec = input.form1099Necs.filter((f) => (f.owner ?? "primary") === owner).map((f) => f.box1NonemployeeCompensationCents);
-  return Math.max(0, sumSafeCents([...w2, se, ...nec]));
+  const misc = input.form1099Miscs.filter((f) => miscOwner(f, input) === owner).map(form1099MiscSeCents);
+  return Math.max(0, sumSafeCents([...w2, se, ...nec, ...misc]));
 }
 
 function wiSourcedEarnedCents(
@@ -94,13 +95,9 @@ function wiSourcedEarnedCents(
     if (normState(nec.state) === "WI") wiCents = sumSafeCents([wiCents, nec.box1NonemployeeCompensationCents]);
     else if (normState(nec.state) === "") unattributedCents = sumSafeCents([unattributedCents, nec.box1NonemployeeCompensationCents]);
   }
-  for (const misc of input.form1099Miscs.filter((item) => item.subjectToSeTax && miscOwner(item, input) === owner)) {
-    const amountCents = sumSafeCents([
-      misc.box1RentsCents,
-      misc.box2RoyaltiesCents,
-      misc.box3OtherIncomeCents,
-      misc.box8SubstitutePaymentsCents,
-    ]);
+  for (const misc of input.form1099Miscs.filter((item) => miscOwner(item, input) === owner)) {
+    const amountCents = form1099MiscSeCents(misc);
+    if (amountCents === 0) continue;
     seComponentCents = sumSafeCents([seComponentCents, amountCents]);
     if (normState(misc.state) === "WI") wiCents = sumSafeCents([wiCents, amountCents]);
     else if (normState(misc.state) === "") unattributedCents = sumSafeCents([unattributedCents, amountCents]);

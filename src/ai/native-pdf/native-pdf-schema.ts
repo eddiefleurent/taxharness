@@ -7,6 +7,7 @@ import {
   Form1099CExtract,
   Form1099KExtract,
   Form1099LtcExtract,
+  Form1099MiscExtract,
   Form1099QExtract,
   Form1099SaExtract,
   FormSsa1099Extract,
@@ -22,6 +23,7 @@ export {
   Form1099CExtract,
   Form1099KExtract,
   Form1099LtcExtract,
+  Form1099MiscExtract,
   Form1099QExtract,
   Form1099SaExtract,
   FormSsa1099Extract,
@@ -245,16 +247,6 @@ export const Form1099NecExtract = z.object({
   ...RecordIdentityShape,
   box1NonemployeeComp: Money,
   box4FedWithheld: Money,
-  states: z.array(StateRow).max(4).optional(),
-});
-
-export const Form1099MiscExtract = z.object({
-  ...RecordIdentityShape,
-  box1Rents: Money,
-  box2Royalties: Money,
-  box3OtherIncome: Money,
-  box4FedWithheld: Money,
-  box8SubstitutePayments: Money,
   states: z.array(StateRow).max(4).optional(),
 });
 

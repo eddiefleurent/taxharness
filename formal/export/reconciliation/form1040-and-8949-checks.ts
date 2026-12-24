@@ -540,7 +540,7 @@ export function checkForm1040Lines(
       ...owned(input.form1099Divs),
       ...owned(input.form1099Rs),
       ...owned(input.form1099Necs),
-      ...input.form1099Miscs.filter((form) => includesSpouse || (form.owner ?? (form.subjectToSeTax ? input.scheduleCOwner : "primary")) !== "spouse"),
+      ...input.form1099Miscs.filter((form) => includesSpouse || (form.owner ?? (form.subjectToSeTax || form.box5FishingBoatProceedsCents > 0 || (form.box6MedicalHealthCarePaymentsCents > 0 && form.box6SubjectToSeTax !== false) ? input.scheduleCOwner : "primary")) !== "spouse"),
     ].reduce((sum, form) => sum + BigInt(form.box4FedWithheldCents), 0n) +
     [...owned(input.form1099Gs), ...owned(input.form1099Ks), ...owned(input.formW2Gs)].reduce(
       (sum, form) => sum + BigInt(form.box4FederalWithholdingCents),

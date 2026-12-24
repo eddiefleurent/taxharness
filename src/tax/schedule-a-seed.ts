@@ -56,7 +56,7 @@ export function stateWithholdingCentsForScheduleA(
   for (const row of sources.form1099Necs)
     if (included(row.owner)) amounts.push(...(row.additionalStates ?? []).map((r) => r.withheldCents), row.stateWithheldCents ?? 0);
   for (const row of sources.form1099Miscs)
-    if (included(miscOwner({ owner: row.owner, subjectToSeTax: row.subjectToSeTax ?? false }, { scheduleCOwner })))
+    if (included(miscOwner(row, { scheduleCOwner })))
       amounts.push(...(row.additionalStates ?? []).map((r) => r.withheldCents), row.stateWithheldCents ?? 0);
   for (const row of sources.form1099Ints)
     if (included(row.owner)) amounts.push(...(row.additionalStates ?? []).map((r) => r.withheldCents), row.box17StateWithholdingCents ?? 0);

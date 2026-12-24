@@ -94,8 +94,13 @@ function moSpouseIncomeCents(input: TaxReturnInput, federal: StateFederalContext
   const w2 = input.w2s.filter((w) => w.owner === owner).map((w) => w.box1WagesCents);
   const se = Math.max(0, scheduleCProfitForOwner(input, owner, filerCount(input) === 2));
   const misc = input.form1099Miscs
-    .filter((f) => !f.subjectToSeTax && miscOwner(f, input) === owner)
-    .map((f) => sumSafeCents([f.box1RentsCents, f.box2RoyaltiesCents, f.box3OtherIncomeCents]));
+    .filter((f) => miscOwner(f, input) === owner)
+    .map((f) =>
+      sumSafeCents([
+        ...(f.subjectToSeTax ? [] : [f.box1RentsCents, f.box2RoyaltiesCents, f.box3OtherIncomeCents]),
+        f.box6SubjectToSeTax === false ? f.box6MedicalHealthCarePaymentsCents : 0,
+      ]),
+    );
   const ret = input.form1099Rs
     .filter((f) => (f.owner ?? "primary") === owner)
     .map((f) => f.box2aTaxableAmountCents ?? f.box1GrossDistributionCents);

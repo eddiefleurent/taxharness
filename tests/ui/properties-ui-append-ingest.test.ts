@@ -82,6 +82,8 @@ function make1099Misc(rng: SeededRng, idx: number): Form1099Misc {
     box2RoyaltiesCents: rng.cents(0, 2_000),
     box3OtherIncomeCents: rng.cents(0, 3_000),
     box4FedWithheldCents: 0,
+    box5FishingBoatProceedsCents: 0,
+    box6MedicalHealthCarePaymentsCents: 0,
     box8SubstitutePaymentsCents: 0,
     subjectToSeTax: false,
   };

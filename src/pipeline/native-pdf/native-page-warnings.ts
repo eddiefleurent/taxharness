@@ -1,4 +1,4 @@
-import { type NormalizedPage, verifyLotRowChecksums, verifyW2Identities } from "../../ai/index.js";
+import { type NormalizedPage, unsupportedForm1099MiscBoxWarnings, verifyLotRowChecksums, verifyW2Identities } from "../../ai/index.js";
 import { sumSafeCents } from "../../tax/core/money.js";
 import { crossfootBoxes } from "../crossfoot.js";
 import { needsStateReview } from "./native-state-rows.js";
@@ -13,7 +13,8 @@ interface NativePageWarning {
     | "w2_local_withholding"
     | "w2_multi_state"
     | "w2_generic_section_125"
-    | "form_1099_multi_state";
+    | "form_1099_multi_state"
+    | "unsupported_1099_misc_box";
   message: string;
   path?: string;
 }
@@ -76,12 +77,14 @@ function collectBoxConsistencyWarnings(page: NormalizedPage): string[] {
       r.box1RentsCents ?? 0,
       r.box2RoyaltiesCents ?? 0,
       r.box3OtherIncomeCents ?? 0,
+      r.box5FishingBoatProceedsCents ?? 0,
+      r.box6MedicalHealthCarePaymentsCents ?? 0,
       r.box8SubstitutePaymentsCents ?? 0,
     ]);
     gt(
       r.box4FedWithheldCents,
       gross,
-      "1099-MISC federal withholding exceeds income in Boxes 1, 2, 3, and 8; income in other boxes is not imported",
+      "1099-MISC federal withholding exceeds income in Boxes 1, 2, 3, 5, 6, and 8; income in other boxes is not imported",
     );
   }
   return [...out];
@@ -133,6 +136,12 @@ export function collectNativePageWarnings(
       message:
         "A W-2 Box 14 reports a generic Section 125 amount (code 125 or IRC125). Confirm NYC flexible benefits program participation before treating any of it as a New York addition; it was not added to New York pretax wages automatically.",
     });
+  }
+  for (const r of page.form1099Miscs ?? []) {
+    if (r.voided) continue;
+    for (const message of unsupportedForm1099MiscBoxWarnings(r)) {
+      warnings.push({ code: "unsupported_1099_misc_box", message });
+    }
   }
   const multiStateForms: ReadonlyArray<readonly [string, ReadonlyArray<Parameters<typeof needsStateReview>[0]> | undefined]> = [
     ["Form 1099-INT", page.form1099Ints],

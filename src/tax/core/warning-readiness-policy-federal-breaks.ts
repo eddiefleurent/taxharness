@@ -55,4 +55,18 @@ export const FEDERAL_BREAKS_WARNING_READINESS_POLICY = {
   FORM_1099_LTC_MIXED_ILLNESS_STATUS: { disposition: "advisory" },
   FORM_1099_LTC_MIXED_PAYMENT_TYPE: { disposition: "advisory" },
   FORM_1099_LTC_ADB_MISMATCH: { disposition: "advisory" },
+  FORM_1099_MISC_BOX6_SE_TAX_REVIEW: {
+    disposition: "confirmable",
+    manualStep:
+      "Confirm whether Form 1099-MISC Box 6 medical and health care payments are self-employment income (set box6SubjectToSeTax true for Schedule C/SE or false for Schedule 1 line 8z).",
+    confirmLabel: "Confirm as self-employment income",
+    confirmedSummary: "Form 1099-MISC Box 6 self-employment treatment confirmed",
+  },
+  SCHEDULE_C_MISC_AND_NET_PROFIT_COMBINED: {
+    disposition: "confirmable",
+    manualStep:
+      "Remove any duplicated Form 1099-MISC self-employment income from Schedule C business receipts or net profit, or confirm that they represent separate business income streams.",
+    confirmLabel: "Confirm as accurate",
+    confirmedSummary: "Separate 1099-MISC and Schedule C streams confirmed",
+  },
 } satisfies Record<string, WarningReadinessPolicy>;

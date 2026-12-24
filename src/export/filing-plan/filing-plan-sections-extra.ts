@@ -1,5 +1,5 @@
 import { sumSafeCents } from "../../tax/core/money.js";
-import { taxParamsFor } from "../../tax/core/params.js";
+import { miscOwner, taxParamsFor } from "../../tax/core/params.js";
 import {
   computeScheduleEPropertyNetCents,
   computeScheduleEPropertyTotalExpensesCents,
@@ -124,7 +124,9 @@ export function buildExtraFilingPlanSections(
     items: gItems,
   });
 
-  const miscItems = filterOwner(input.form1099Miscs).flatMap(miscellaneousSlipFields);
+  const miscItems = (input.form1099Miscs ?? [])
+    .filter((item) => includesSpouse || miscOwner(item, parsedBusinessInput) !== "spouse")
+    .flatMap(miscellaneousSlipFields);
   sections.push({
     id: "form_1099_misc",
     title: "Miscellaneous Income (1099-MISC)",

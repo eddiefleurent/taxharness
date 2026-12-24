@@ -95,7 +95,11 @@ export function hasInvestmentOrPassiveIncome(input: TaxReturnInput): boolean {
     input.form1099Miscs.some(
       (form) =>
         (includesSpouse || miscOwner(form, input) !== "spouse") &&
-        (form.box1RentsCents > 0 || form.box2RoyaltiesCents > 0 || form.box3OtherIncomeCents > 0 || form.box8SubstitutePaymentsCents > 0),
+        (form.box1RentsCents > 0 ||
+          form.box2RoyaltiesCents > 0 ||
+          form.box3OtherIncomeCents > 0 ||
+          form.box8SubstitutePaymentsCents > 0 ||
+          (form.box6SubjectToSeTax === false && form.box6MedicalHealthCarePaymentsCents > 0)),
     ) ||
     input.capitalLots.length > 0 ||
     input.scheduleEOrdinaryIncomeCents !== 0 ||

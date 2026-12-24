@@ -227,10 +227,27 @@ export function taxParamsFor(taxYear: TaxYear, filingStatus: FilingStatus, quali
   };
 }
 
+function isMiscBox6SelfEmployment(f: Partial<Pick<Form1099Misc, "box6MedicalHealthCarePaymentsCents" | "box6SubjectToSeTax">>): boolean {
+  return (f.box6MedicalHealthCarePaymentsCents ?? 0) > 0 && f.box6SubjectToSeTax !== false;
+}
+
+function miscHasScheduleCIncome(
+  f: Partial<
+    Pick<Form1099Misc, "subjectToSeTax" | "box5FishingBoatProceedsCents" | "box6MedicalHealthCarePaymentsCents" | "box6SubjectToSeTax">
+  >,
+): boolean {
+  return f.subjectToSeTax === true || (f.box5FishingBoatProceedsCents ?? 0) > 0 || isMiscBox6SelfEmployment(f);
+}
+
 export const miscOwner = (
-  f: Pick<Form1099Misc, "owner" | "subjectToSeTax">,
+  f: Partial<
+    Pick<
+      Form1099Misc,
+      "owner" | "subjectToSeTax" | "box5FishingBoatProceedsCents" | "box6MedicalHealthCarePaymentsCents" | "box6SubjectToSeTax"
+    >
+  >,
   input: Pick<TaxReturnInput, "scheduleCOwner">,
-): "primary" | "spouse" => f.owner ?? (f.subjectToSeTax ? input.scheduleCOwner : "primary");
+): "primary" | "spouse" => f.owner ?? (miscHasScheduleCIncome(f) ? input.scheduleCOwner : "primary");
 
 export function excludeSpouseW2sAndMiscs<
   T extends Pick<

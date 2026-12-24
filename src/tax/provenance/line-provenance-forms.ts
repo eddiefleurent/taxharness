@@ -1,4 +1,4 @@
-import { form1040LineLabels } from "../core/index.js";
+import { form1040LineLabels, form1099MiscSeCents } from "../core/index.js";
 import { nonItemizerCharitableDeductionCents, scheduleOneADeductionsCents } from "../obbb-deductions.js";
 import { type Ctx, finish, formTrace, includedW2Entries, priorLine, trace } from "./line-provenance-support.js";
 import type { LineProvenance } from "./line-provenance-types.js";
@@ -111,7 +111,9 @@ export function buildForm8995AndLine13(ctx: Ctx): LineProvenance[] {
       ? "input.scheduleCBusinesses"
       : input.scheduleCNetProfitCents !== 0
         ? "input.scheduleCNetProfitCents"
-        : "input.scheduleEOrdinaryIncomeCents";
+        : input.form1099Miscs.some((f) => form1099MiscSeCents(f) > 0)
+          ? "input.form1099Miscs"
+          : "input.scheduleEOrdinaryIncomeCents";
   const qbiFormLine = singleFactLine(
     ctx,
     fed.qbiAboveThreshold ? "f8995a" : "f8995",

@@ -150,9 +150,15 @@ export function mapMs80105Fields(
     (input.form1099Ks ?? []).some((f) => f.owner === "spouse" && f.isPersonalOrNonBusiness !== true && nz(f.box1aGrossAmountCents) > 0) ||
     (input.form1099Miscs ?? []).some(
       (f) =>
-        miscOwner({ owner: f.owner, subjectToSeTax: f.subjectToSeTax ?? false }, { scheduleCOwner: input.scheduleCOwner ?? "primary" }) ===
-          "spouse" &&
-        sumSafeCents([nz(f.box1RentsCents), nz(f.box2RoyaltiesCents), nz(f.box3OtherIncomeCents), nz(f.box8SubstitutePaymentsCents)]) !== 0,
+        miscOwner(f, { scheduleCOwner: input.scheduleCOwner ?? "primary" }) === "spouse" &&
+        sumSafeCents([
+          nz(f.box1RentsCents),
+          nz(f.box2RoyaltiesCents),
+          nz(f.box3OtherIncomeCents),
+          nz(f.box5FishingBoatProceedsCents),
+          nz(f.box6MedicalHealthCarePaymentsCents),
+          nz(f.box8SubstitutePaymentsCents),
+        ]) !== 0,
     ) ||
     (input.form1099Ints ?? []).some(
       (f) => f.owner === "spouse" && sumSafeCents([nz(f.box1InterestCents), nz(f.box3UsTreasuryInterestCents)]) > 0,

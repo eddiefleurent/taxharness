@@ -67,7 +67,16 @@ export const ExtractedForm1099MiscSchema = z.object({
   box2RoyaltiesCents: BoxCents,
   box3OtherIncomeCents: BoxCents,
   box4FedWithheldCents: BoxCents,
+  box5FishingBoatProceedsCents: BoxCents,
+  box6MedicalHealthCarePaymentsCents: BoxCents,
   box8SubstitutePaymentsCents: BoxCents,
+  box9CropInsuranceProceedsCents: BoxCents,
+  box10GrossProceedsPaidToAttorneyCents: BoxCents,
+  box11FishPurchasedForResaleCents: BoxCents,
+  box12Section409aDeferralsCents: BoxCents,
+  box14ExcessGoldenParachutePaymentsCents: BoxCents,
+  box14OvertimeCompensationCents: BoxCents,
+  box15NonqualifiedDeferredCompensationCents: BoxCents,
   state: z.string().trim().toUpperCase().nullable().optional(),
   box16StateWithheldCents: BoxCents,
   evidence: EvidenceSchema,
@@ -231,6 +240,49 @@ function form1099MiscNeedsSeTaxReview(
   );
 }
 
+const UNSUPPORTED_1099_MISC_BOXES: ReadonlyArray<readonly [string, string]> = [
+  ["9", "Box 9 (crop insurance proceeds)"],
+  ["10", "Box 10 (gross proceeds paid to an attorney)"],
+  ["11", "Box 11 (fish purchased for resale)"],
+  ["12", "Box 12 (section 409A deferrals)"],
+  ["14", "Box 14 (excess golden parachute payments / overtime compensation)"],
+  ["15", "Box 15 (nonqualified deferred compensation)"],
+];
+
+const UNSUPPORTED_1099_MISC_KEY_RE = /^box(9|10|11|12|14|15)(?:[A-Z_]|$)/;
+
+function isNonZeroUnsupportedBoxValue(value: unknown): boolean {
+  if (typeof value === "number") return Number.isFinite(value) && value !== 0;
+  if (typeof value === "string") {
+    const cleaned = value.trim().replace(/[$,\s]/g, "");
+    if (!cleaned) return false;
+    const numeric = Number(cleaned);
+    return Number.isFinite(numeric) ? numeric !== 0 : true;
+  }
+  return false;
+}
+
+export function unsupportedForm1099MiscBoxWarnings(record: Record<string, unknown>): string[] {
+  const seen = new Set<string>();
+  for (const [key, value] of Object.entries(record)) {
+    const match = UNSUPPORTED_1099_MISC_KEY_RE.exec(key);
+    if (match?.[1] && isNonZeroUnsupportedBoxValue(value)) seen.add(match[1]);
+  }
+  const labels = UNSUPPORTED_1099_MISC_BOXES.filter(([num]) => seen.has(num)).map(([, label]) => label);
+  if (labels.length === 0) return [];
+  return [
+    `Form 1099-MISC reports unsupported ${labels.join(", ")} which ${labels.length === 1 ? "is" : "are"} not modeled for tax calculation and was not imported. Review and enter manually if applicable.`,
+  ];
+}
+
+export function stripUnsupported1099MiscBoxes(record: Record<string, unknown>): string[] {
+  const warnings = unsupportedForm1099MiscBoxWarnings(record);
+  for (const key of Object.keys(record)) {
+    if (UNSUPPORTED_1099_MISC_KEY_RE.test(key)) delete record[key];
+  }
+  return warnings;
+}
+
 export function toEngine1099Misc(r: ExtractedForm1099Misc, warnings?: string[]): Form1099Misc {
   const record: Form1099Misc = {
     id: r.id,
@@ -240,12 +292,17 @@ export function toEngine1099Misc(r: ExtractedForm1099Misc, warnings?: string[]):
     box2RoyaltiesCents: blankAsZero(r.box2RoyaltiesCents),
     box3OtherIncomeCents: blankAsZero(r.box3OtherIncomeCents),
     box4FedWithheldCents: blankAsZero(r.box4FedWithheldCents),
+    box5FishingBoatProceedsCents: blankAsZero(r.box5FishingBoatProceedsCents),
+    box6MedicalHealthCarePaymentsCents: blankAsZero(r.box6MedicalHealthCarePaymentsCents),
     box8SubstitutePaymentsCents: blankAsZero(r.box8SubstitutePaymentsCents),
     subjectToSeTax: false,
     ...(r.state ? { state: r.state } : {}),
     ...(r.box16StateWithheldCents !== null && r.box16StateWithheldCents > 0 ? { stateWithheldCents: r.box16StateWithheldCents } : {}),
   };
-  if (warnings && form1099MiscNeedsSeTaxReview(record)) warnings.push(FORM_1099_MISC_SE_TAX_REVIEW_WARNING);
+  if (warnings) {
+    if (form1099MiscNeedsSeTaxReview(record)) warnings.push(FORM_1099_MISC_SE_TAX_REVIEW_WARNING);
+    warnings.push(...unsupportedForm1099MiscBoxWarnings(r));
+  }
   return record;
 }
 

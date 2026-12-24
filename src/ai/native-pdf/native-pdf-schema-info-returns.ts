@@ -116,3 +116,22 @@ export const Form1099CExtract = z.object({
     .nullish(),
   box7FairMarketValueOfProperty: Money,
 });
+
+export const Form1099MiscExtract = z.object({
+  ...RecordIdentityShape,
+  box1Rents: Money,
+  box2Royalties: Money,
+  box3OtherIncome: Money,
+  box4FedWithheld: Money,
+  box5FishingBoatProceeds: Money,
+  box6MedicalHealthCarePayments: Money,
+  box8SubstitutePayments: Money,
+  box9CropInsuranceProceeds: Money,
+  box10GrossProceedsPaidToAttorney: Money,
+  box11FishPurchasedForResale: Money,
+  box12Section409aDeferrals: Money,
+  box14ExcessGoldenParachutePayments: Money,
+  box14OvertimeCompensation: Money,
+  box15NonqualifiedDeferredCompensation: Money,
+  states: z.array(StateRow).max(4).optional(),
+});
