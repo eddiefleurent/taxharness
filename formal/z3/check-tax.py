@@ -106,6 +106,7 @@ from reconciler_tasks import RECONCILER_PROOFS  # noqa: E402
 from specialty_income_calculators import prove_specialty_income_calculators, replay_specialty_income_calculators  # noqa: E402
 from deduction_election_calculators import prove_deduction_election_calculators, replay_deduction_election_calculators  # noqa: E402
 from loss_amendment_tasks import prove_loss_amendment_federal  # noqa: E402
+from wave1_calculators import prove_wave1_calculators, replay_wave1_calculators  # noqa: E402
 
 _PROVE_PAIR_TASKS = {
     "form_1116": prove_form_1116,
@@ -142,6 +143,7 @@ _REPLAY_TASKS = {
     "federal_gaps_sweep": (prove_federal_gaps_sweep, replay_federal_gaps_sweep),
     "specialty_income_calculators": (prove_specialty_income_calculators, replay_specialty_income_calculators),
     "deduction_election_calculators": (prove_deduction_election_calculators, replay_deduction_election_calculators),
+    "wave1_calculators": (prove_wave1_calculators, replay_wave1_calculators),
 }
 
 
@@ -328,6 +330,7 @@ def main() -> int:
         ("federal_gaps_sweep", None),
         ("specialty_income_calculators", None),
         ("deduction_election_calculators", None),
+        ("wave1_calculators", None),
         ("form_8582", None),
         ("dependent_credits", None),
         ("form_8880", None),

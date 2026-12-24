@@ -6,6 +6,7 @@ import ast
 import re
 from pathlib import Path
 
+from allowlist_audit import STRUCTURAL_ALLOWLIST_EXCEPTIONS, audit_non_computational_allowlist, self_test_allowlist_audit
 from coverage_ratchet_map import ANCHORED_FILE_VERIFICATION
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -25,19 +26,11 @@ NON_COMPUTATIONAL_ALLOWLIST: frozenset[str] = frozenset({
     "src/tax/carryover-ledger.ts",
     "src/tax/carryover-pass-through.ts",
     "src/tax/pass-through-basis.ts",
-    "src/tax/credits.ts",
     "src/tax/cross-check-1040.ts",
     "src/tax/form-1040-balance.ts",
-    # Form 1116 line 3e: sums amounts from anchored modules; oracle in properties-form-1116-line-3e-gross-income.test.ts
-    "src/tax/form-1116-gross-income.ts",
     "src/tax/form-8962-merge.ts",
     "src/tax/engine.ts",
-    "src/tax/form-461.ts",
-    "src/tax/federal-adjusted-income-fixed-point.ts",
     "src/tax/federal-adjusted-income.ts",
-    # Rev. Proc. 2014-41 fixed-point orchestrator over federal-adjusted-income.ts and the anchored form-8962.ts
-    "src/tax/se-health-ptc-iteration.ts",
-    "src/tax/federal-deductions.ts",
     "src/tax/federal-state-context.ts",
     "src/tax/filed-1040-text.ts",
     "src/tax/guards.ts",
@@ -56,13 +49,10 @@ NON_COMPUTATIONAL_ALLOWLIST: frozenset[str] = frozenset({
     "src/tax/investor-workflows.ts",
     "src/tax/prior-return-summary.ts",
     "src/tax/qbi-inputs.ts",
-    "src/tax/qbi-shared-deductions.ts",
     "src/tax/receipts.ts",
     "src/tax/results.ts",
-    "src/tax/schedule-8812-worksheet-b.ts",
     "src/tax/schedule-a-seed.ts",
     "src/tax/supporting-forms.ts",
-    "src/tax/core/form-2555-magi.ts",  # MAGI helper feeding form-2555.ts
     # Readiness / warnings / scope fences / citations / second-opinion / quick-check
     "src/tax/capital-warnings.ts",
     "src/tax/credit-readiness.ts",
@@ -150,7 +140,6 @@ NON_COMPUTATIONAL_ALLOWLIST: frozenset[str] = frozenset({
     "src/tax/core/schemas-state-payments.ts",
     "src/tax/core/schemas-state-refund.ts",
     "src/tax/core/schemas.ts",
-    "src/tax/core/standard-deduction.ts",
     "src/tax/core/state-counties.ts",
     "src/tax/core/state-types.ts",
     "src/tax/core/tax-year.ts",
@@ -173,7 +162,18 @@ NON_COMPUTATIONAL_ALLOWLIST: frozenset[str] = frozenset({
 
 # Ratchet debt: computational src/tax/ calculators that still lack ordered anchors. This set may
 # only shrink. Anchoring one of these files without removing it here fails the ratchet.
-UNANCHORED_CALCULATOR_BACKLOG: frozenset[str] = frozenset()
+# Wave 1 (anchored & proved): form-461.ts, qbi-shared-deductions.ts, schedule-8812-worksheet-b.ts.
+UNANCHORED_CALCULATOR_BACKLOG: frozenset[str] = frozenset({
+    # Wave 2: standalone federal calculators
+    "src/tax/form-1116-gross-income.ts",
+    "src/tax/core/form-2555-magi.ts",
+    "src/tax/core/standard-deduction.ts",
+    "src/tax/credits.ts",
+    "src/tax/federal-deductions.ts",
+    # Wave 3: iterative fixed-point solvers (invariant and convergence-step proofs)
+    "src/tax/se-health-ptc-iteration.ts",
+    "src/tax/federal-adjusted-income-fixed-point.ts",
+})
 
 
 def discover_registered_proof_tasks(root: Path = ROOT) -> frozenset[str]:
@@ -280,6 +280,9 @@ def check_coverage_ratchet(
     state_files: list[str] | None = None,
     state_ordered: dict[str, list[str]] | None = None,
     root: Path = ROOT,
+    allowlist: frozenset[str] = NON_COMPUTATIONAL_ALLOWLIST,
+    allowlist_sources: dict[str, str] | None = None,
+    allowlist_exceptions: dict[str, frozenset[str]] = STRUCTURAL_ALLOWLIST_EXCEPTIONS,
     backlog: frozenset[str] = UNANCHORED_CALCULATOR_BACKLOG,
     state_backlog: frozenset[str] = STATE_UNANCHORED_SHARED_BACKLOG,
     verification_map: dict[str, tuple[str, str]] | None = None,
@@ -289,7 +292,7 @@ def check_coverage_ratchet(
     discovered = _discover_federal_tax_files(root) if files is None else list(files)
     present = set(discovered)
     anchored = set(ordered.keys())
-    exempt = NON_COMPUTATIONAL_ALLOWLIST | backlog
+    exempt = allowlist | backlog
     problems: list[str] = []
     missing = sorted(rel for rel in discovered if rel not in anchored and rel not in exempt)
     if missing:
@@ -300,9 +303,10 @@ def check_coverage_ratchet(
     redundant = sorted(exempt & anchored)
     if redundant:
         problems.append(f"anchored file(s) still exempted (remove from coverage_ratchet.py): {', '.join(redundant)}")
-    overlap = sorted(NON_COMPUTATIONAL_ALLOWLIST & backlog)
+    overlap = sorted(allowlist & backlog)
     if overlap:
         problems.append(f"file(s) both non-computational and backlog: {', '.join(overlap)}")
+    problems.extend(audit_non_computational_allowlist(allowlist, root=root, sources=allowlist_sources, exceptions=allowlist_exceptions))
 
     vmap = ANCHORED_FILE_VERIFICATION if verification_map is None else verification_map
     tasks = discover_registered_proof_tasks(root) if registered_tasks is None else registered_tasks
@@ -313,26 +317,14 @@ def check_coverage_ratchet(
     stale_vmap = sorted(rel for rel in vmap if rel not in anchored)
     if stale_vmap:
         problems.append(f"stale verification mapping(s) for unanchored file(s): {', '.join(stale_vmap)}")
-    missing_proof_tasks = sorted(
-        f"{rel} -> {task}"
-        for rel, (task, _runner) in vmap.items()
-        if rel in anchored and (not task or task not in tasks)
-    )
+    missing_proof_tasks = sorted(f"{rel} -> {task}" for rel, (task, _) in vmap.items() if rel in anchored and (not task or task not in tasks))
     if missing_proof_tasks:
         problems.append(f"anchored file(s) mapped to unregistered Z3 proof task(s): {', '.join(missing_proof_tasks)}")
-    missing_bun_runners = sorted(
-        f"{rel} -> {runner}"
-        for rel, (_task, runner) in vmap.items()
-        if rel in anchored and (not runner or not (z3_dir / runner).is_file())
-    )
+    missing_bun_runners = sorted(f"{rel} -> {runner}" for rel, (_, runner) in vmap.items() if rel in anchored and (not runner or not (z3_dir / runner).is_file()))
     if missing_bun_runners:
         problems.append(f"anchored file(s) missing Bun sync runner(s): {', '.join(missing_bun_runners)}")
 
-    discovered_state = (
-        _discover_shared_state_tax_files(root)
-        if state_files is None
-        else [rel for rel in state_files if not is_per_state_module(rel)]
-    )
+    discovered_state = _discover_shared_state_tax_files(root) if state_files is None else [rel for rel in state_files if not is_per_state_module(rel)]
     state_present = set(discovered_state)
     resolved_state_ordered = state_anchors() if state_ordered is None else state_ordered
     state_anchored = set(resolved_state_ordered.keys()) | {k for k in anchored if k.startswith("src/tax/states/")}
@@ -396,3 +388,4 @@ def self_test_coverage_ratchet(ordered: dict[str, list[str]]) -> None:
     _expect_ratchet_failure("state-redundant", s_backlog, ordered, state_ordered={**s_ordered, s_backlog: ["anchor"]})
     s_allow = sorted(STATE_NON_COMPUTATIONAL_ALLOWLIST)[0]
     _expect_ratchet_failure("state-overlap", s_allow, ordered, state_ordered=s_ordered, state_backlog=STATE_UNANCHORED_SHARED_BACKLOG | {s_allow})
+    self_test_allowlist_audit(check_coverage_ratchet, _expect_ratchet_failure, ordered, files, NON_COMPUTATIONAL_ALLOWLIST)
