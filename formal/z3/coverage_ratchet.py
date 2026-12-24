@@ -214,19 +214,17 @@ STATE_NON_COMPUTATIONAL_ALLOWLIST: frozenset[str] = frozenset({
     "src/tax/states/warnings.ts",
 })
 
-# Shrink-only debt: shared computational src/tax/states/ modules currently verified by
-# formal/states/check-state-tax.ts BigInt oracles but not yet Z3-anchored.
+# Shrink-only debt: 9 remaining shared src/tax/states/ engines lacking Z3 anchors (formal/states/check-state-tax.ts
+# tests only finite sampled vectors and lacks direct oracle references for most of these modules).
+# Wave 2: apportionment.ts, apportionment-summary.ts, reciprocity.ts, northeast-helpers.ts.
+# Wave 3: state-withholding.ts, estimated-payments.ts, schedule-e-structured.ts, mfs-deduction.ts, dispositions.ts.
 STATE_UNANCHORED_SHARED_BACKLOG: frozenset[str] = frozenset({
-    "src/tax/states/apportionment-ratio.ts",
     "src/tax/states/apportionment-summary.ts",
     "src/tax/states/apportionment.ts",
-    "src/tax/states/brackets.ts",
     "src/tax/states/dispositions.ts",
     "src/tax/states/estimated-payments.ts",
     "src/tax/states/mfs-deduction.ts",
-    "src/tax/states/move-dates.ts",
     "src/tax/states/northeast-helpers.ts",
-    "src/tax/states/part-year-methods.ts",
     "src/tax/states/reciprocity.ts",
     "src/tax/states/schedule-e-structured.ts",
     "src/tax/states/state-withholding.ts",
@@ -246,9 +244,9 @@ def is_per_state_module(rel: str) -> bool:
 
 
 def state_anchors() -> dict[str, list[str]]:
-    from state_anchor_definitions import STATE_COMMUNITY_PROPERTY_ANCHORS, STATE_MUNI_INTEREST_ANCHORS, STATE_OSTC_ANCHORS, STATE_PTET_ANCHORS
+    from state_anchor_definitions import STATE_APPORTIONMENT_RATIO_ANCHORS, STATE_BRACKETS_ANCHORS, STATE_COMMUNITY_PROPERTY_ANCHORS, STATE_MOVE_DATES_ANCHORS, STATE_MUNI_INTEREST_ANCHORS, STATE_OSTC_ANCHORS, STATE_PART_YEAR_METHODS_ANCHORS, STATE_PTET_ANCHORS
 
-    return {**STATE_OSTC_ANCHORS, **STATE_PTET_ANCHORS, **STATE_COMMUNITY_PROPERTY_ANCHORS, **STATE_MUNI_INTEREST_ANCHORS}
+    return {**STATE_OSTC_ANCHORS, **STATE_PTET_ANCHORS, **STATE_COMMUNITY_PROPERTY_ANCHORS, **STATE_MUNI_INTEREST_ANCHORS, **STATE_BRACKETS_ANCHORS, **STATE_APPORTIONMENT_RATIO_ANCHORS, **STATE_PART_YEAR_METHODS_ANCHORS, **STATE_MOVE_DATES_ANCHORS}
 
 
 def _discover_federal_tax_files(root: Path = ROOT) -> list[str]:

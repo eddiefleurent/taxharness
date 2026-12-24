@@ -83,9 +83,9 @@ const EXPORT_GATES_TRIGGERS: readonly RegExp[] = [
   /^config\/forms-\d{4}\.manifest\.json$/,
   /^scripts\/dev\/forms-\d{4}\.sha256$/,
   /^src\/tax\//,
-  /^formal\//,
+  /^formal\/(?:export|federal|states)\//,
 ];
-const FORMAL_STATES_TXF_TRIGGERS: readonly RegExp[] = [/^src\/tax\//, /^src\/export\//, /^formal\//];
+const FORMAL_STATES_TXF_TRIGGERS: readonly RegExp[] = [/^src\/tax\//, /^src\/export\//, /^formal\/(?:states|federal|export)\//];
 const FORMAL_MUTATION_TRIGGERS: readonly RegExp[] = [/^src\/tax\//, /^formal\//];
 const ACTIVE_DOCS_TRIGGERS: readonly RegExp[] = [/\.md$/, /^src\/mcp\//, /^scripts\/verify\/check-active-docs\.ts$/];
 const COVERAGE_TRACKER_TRIGGERS: readonly RegExp[] = [
