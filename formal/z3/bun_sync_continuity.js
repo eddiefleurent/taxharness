@@ -14,6 +14,7 @@ if (payload.action === "continuity_expiry") {
     state: "none",
     priorShortTermLossCarryforwardCents: 12345,
     foreignPassiveIncomeCents: 0,
+    foreignBranchIncomeCents: 0,
     foreignTaxCreditVintages: [
       { basket: "passive", taxYear: 2015, amountCents: 321 },
       { basket: "foreign_branch", taxYear: 2015, amountCents: 654 },
@@ -38,6 +39,7 @@ if (payload.action === "continuity_expiry") {
       draft.foreignTaxCreditVintages?.find((v) => v.basket === "foreign_branch")?.amountCents ?? 0,
     ]);
     draft.foreignPassiveIncomeCents = 0;
+    draft.foreignBranchIncomeCents = 0;
   }
   console.log(JSON.stringify(checks));
 } else if (payload.action === "deferred_credits") {
