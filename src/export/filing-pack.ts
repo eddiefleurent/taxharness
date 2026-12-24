@@ -274,7 +274,7 @@ async function buildTransferSheetDocument(res: TaxCalculationResult, readiness: 
     const wrappedLabel = wrapPdfTextLines(row.label, font, 9, 460 - labelX);
     const labelLines = wrappedLabel.length > 0 ? wrappedLabel : [""];
     const rowHeight = labelLines.length * 12 + 2;
-    if (ensureSpace(row.form !== lastForm ? 68 + rowHeight : 44 + rowHeight)) {
+    if (ensureSpace(row.form !== lastForm ? 64 + rowHeight : 40 + rowHeight)) {
       lastForm = "";
     }
     if (row.form !== lastForm) {
