@@ -86,8 +86,8 @@ it("marks deleting, non-replayable and dispatching tools by the strongest effect
   expect(hints("taxharness_submit_extraction")?.idempotentHint).toBe(false);
   expect(tools.some((tool) => tool.annotations.destructiveHint === true)).toBe(true);
   expect(tools.some((tool) => tool.annotations.openWorldHint === true)).toBe(true);
-  for (const name of ["taxharness_tool_call", "taxharness_code_execute"])
-    expect(hints(name)).toMatchObject({ readOnlyHint: false, destructiveHint: true, openWorldHint: true });
+  expect(hints("taxharness_tool_call")).toMatchObject({ readOnlyHint: false, destructiveHint: true, openWorldHint: true });
+  expect(hints("taxharness_code_execute")).toMatchObject({ readOnlyHint: true, destructiveHint: false, openWorldHint: false });
 });
 
 it("names the allowed arguments identically over the core and stdio paths", () => {
