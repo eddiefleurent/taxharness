@@ -25,7 +25,9 @@ import { TaxReturnInputSchema } from "./src/tax/core/schemas.ts";
 import { runFederalGroup } from "./formal/z3/bun_sync_runner_federal.js";
 import { runLossAmendment } from "./formal/z3/bun_sync_runner_loss_amendment.js";
 import { runReconcilers } from "./formal/z3/bun_sync_runner_reconcilers.js";
+import { runWave1Checks } from "./formal/z3/bun_sync_runner_wave1.js";
 const input = JSON.parse(await Bun.stdin.text());
+runWave1Checks(input);
 function taxInput(c, fields) {
   return TaxReturnInputSchema.parse({
     taxYear: c.year, filingStatus: c.status, roundingMode: c.mode, ...fields,

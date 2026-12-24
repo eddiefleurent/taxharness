@@ -17,7 +17,7 @@ describe("file-size ratchet", () => {
     expect(countLines(source)).toBe(lines);
   });
 
-  it("lists sorted TypeScript files under the scan roots", () => {
+  it("lists sorted TypeScript and JavaScript files under the scan roots", () => {
     const root = mkdtempSync(join(tmpdir(), "taxharness-filesize-"));
     try {
       for (const file of [
@@ -28,6 +28,7 @@ describe("file-size ratchet", () => {
         "scripts/reports/generated.py",
         "scripts/.venv/lib/hidden.py",
         "formal/z3/proof.py",
+        "formal/z3/runner.js",
         "formal/.venv/lib/hidden.py",
         "formal/example.ts",
         "src/ignored.py",
@@ -45,6 +46,7 @@ describe("file-size ratchet", () => {
       expect(listSourceFiles(root)).toEqual([
         "formal/example.ts",
         "formal/z3/proof.py",
+        "formal/z3/runner.js",
         "scripts/generate.py",
         "scripts/run.ts",
         "src/types.d.ts",
@@ -72,6 +74,12 @@ describe("file-size ratchet", () => {
     const file = `${dir}/file.ts`;
     expect(checkRatchet({ [file]: limit }, { files: {} })).toEqual([]);
     expect(checkRatchet({ [file]: limit + 1 }, { files: {} })).toEqual([{ file, count: limit + 1, ceiling: limit }]);
+  });
+
+  it("enforces the formal 600-line ceiling on JavaScript files", () => {
+    const file = "formal/z3/runner.js";
+    expect(checkRatchet({ [file]: 600 }, { files: {} })).toEqual([]);
+    expect(checkRatchet({ [file]: 601 }, { files: {} })).toEqual([{ file, count: 601, ceiling: 600 }]);
   });
 
   it("enforces the 600-line ceiling on CSS files under src/", () => {

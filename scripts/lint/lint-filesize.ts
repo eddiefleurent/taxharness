@@ -34,7 +34,8 @@ export function listSourceFiles(root: string): string[] {
       const rel = relative(root, path).split(sep).join("/");
       const isPython = entry.name.endsWith(".py") && (rel.startsWith("scripts/") || rel.startsWith("formal/"));
       const isCss = entry.name.endsWith(".css") && rel.startsWith("src/");
-      if (isPython || isCss || /\.tsx?$/.test(entry.name)) {
+      const isJavaScript = entry.name.endsWith(".js");
+      if (isPython || isCss || isJavaScript || /\.tsx?$/.test(entry.name)) {
         files.push(rel);
       }
     }
