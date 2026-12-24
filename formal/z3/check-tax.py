@@ -89,8 +89,12 @@ from bun_sync_worksheets import prove_deduction_credit_worksheets, prove_supplem
 from federal_worksheet_gaps import prove_federal_worksheet_gaps, replay_federal_worksheet_gaps  # noqa: E402
 from federal_gaps_sweep import prove_federal_gaps_sweep, replay_federal_gaps_sweep  # noqa: E402
 from bun_sync_state_cliffs import prove_state_cliffs  # noqa: E402
+from state_apportionment_ratio import prove_state_apportionment_ratio, replay_state_apportionment_ratio  # noqa: E402
+from state_brackets import prove_state_brackets, replay_state_brackets  # noqa: E402
 from state_community_property import prove_state_community_property, replay_state_community_property  # noqa: E402
+from state_move_dates import prove_state_move_dates, replay_state_move_dates  # noqa: E402
 from state_ostc import prove_state_ostc, replay_state_ostc  # noqa: E402
+from state_part_year_methods import prove_state_part_year_methods, replay_state_part_year_methods  # noqa: E402
 from state_ptet import prove_state_ptet, replay_state_ptet  # noqa: E402
 from obbb import prove_obbb_deductions  # noqa: E402
 from printed_tariff import prove_printed_tariff  # noqa: E402
@@ -138,10 +142,39 @@ _REPLAY_TASKS = {
     "state_ostc": (prove_state_ostc, replay_state_ostc),
     "state_ptet": (prove_state_ptet, replay_state_ptet),
     "state_community_property": (prove_state_community_property, replay_state_community_property),
+    "state_brackets": (prove_state_brackets, replay_state_brackets),
+    "state_apportionment_ratio": (prove_state_apportionment_ratio, replay_state_apportionment_ratio),
+    "state_part_year_methods": (prove_state_part_year_methods, replay_state_part_year_methods),
+    "state_move_dates": (prove_state_move_dates, replay_state_move_dates),
     "federal_worksheet_gaps": (prove_federal_worksheet_gaps, replay_federal_worksheet_gaps),
     "federal_gaps_sweep": (prove_federal_gaps_sweep, replay_federal_gaps_sweep),
     "specialty_income_calculators": (prove_specialty_income_calculators, replay_specialty_income_calculators),
     "deduction_election_calculators": (prove_deduction_election_calculators, replay_deduction_election_calculators),
+}
+
+_ZERO_ARG_TASKS = {
+    "schedule_d": prove_schedule_d,
+    "continuity": prove_continuity,
+    "state_cliffs": prove_state_cliffs,
+    "deduction_credit_worksheets": prove_deduction_credit_worksheets,
+    "supplemental_income_worksheets": prove_supplemental_income_worksheets,
+    "form_8582": prove_form_8582,
+    "qdcg_cents": prove_qdcg_cents,
+    "schedule_d_worksheet": prove_schedule_d_worksheet,
+    "qdcg_wd_joint": prove_qdcg_wd_joint,
+    "qdcg_wd_bounds": prove_qdcg_wd_bounds,
+    "hsa": prove_hsa,
+    "dependent_credits": prove_dependent_credits,
+    "se": prove_se,
+    "tapers": prove_tapers,
+    "printed_tariff": prove_printed_tariff,
+}
+
+_TABLE_ARG_TASKS = {
+    "composed_federal": prove_composed_federal,
+    "federal_worksheets": prove_federal_worksheets,
+    "qbi": prove_qbi,
+    "schedule_a": prove_schedule_a,
 }
 
 
@@ -154,51 +187,17 @@ def _run_proof_task(task: tuple[str, object], floor_ms: int = 0) -> tuple[str, o
     set_timeout_floor_ms(floor_ms)
     try:
         with contextlib.redirect_stdout(buf):
-            if name == "schedule_d":
-                prove_schedule_d()
-            elif name == "federal_conservation":
+            if name == "federal_conservation":
                 from federal_conservation import prove_conservation
                 prove_conservation()
-            elif name == "composed_federal":
-                prove_composed_federal(arg)
-            elif name == "continuity":
-                prove_continuity()
-            elif name == "state_cliffs":
-                prove_state_cliffs()
+            elif name in _ZERO_ARG_TASKS:
+                _ZERO_ARG_TASKS[name]()
+            elif name in _TABLE_ARG_TASKS:
+                _TABLE_ARG_TASKS[name](arg)
             elif name in _REPLAY_TASKS:
                 prove_fn, replay_fn = _REPLAY_TASKS[name]
                 prove_fn()
                 replay_fn()
-            elif name == "federal_worksheets":
-                prove_federal_worksheets(arg)
-            elif name == "deduction_credit_worksheets":
-                prove_deduction_credit_worksheets()
-            elif name == "supplemental_income_worksheets":
-                prove_supplemental_income_worksheets()
-            elif name == "form_8582":
-                prove_form_8582()
-            elif name == "qdcg_cents":
-                prove_qdcg_cents()
-            elif name == "schedule_d_worksheet":
-                prove_schedule_d_worksheet()
-            elif name == "qdcg_wd_joint":
-                prove_qdcg_wd_joint()
-            elif name == "qdcg_wd_bounds":
-                prove_qdcg_wd_bounds()
-            elif name == "qbi":
-                prove_qbi(arg)
-            elif name == "schedule_a":
-                prove_schedule_a(arg)
-            elif name == "hsa":
-                prove_hsa()
-            elif name == "dependent_credits":
-                prove_dependent_credits()
-            elif name == "se":
-                prove_se()
-            elif name == "tapers":
-                prove_tapers()
-            elif name == "printed_tariff":
-                prove_printed_tariff()
             elif name in _PROVE_PAIR_TASKS:
                 _PROVE_PAIR_TASKS[name](prove, expect_counterexample)
             elif name == "minimal_drop_and_bun_check":
@@ -321,6 +320,10 @@ def main() -> int:
         ("state_ostc", None),
         ("state_ptet", None),
         ("state_community_property", None),
+        ("state_brackets", None),
+        ("state_apportionment_ratio", None),
+        ("state_part_year_methods", None),
+        ("state_move_dates", None),
         ("federal_worksheets", tables),
         ("deduction_credit_worksheets", None),
         ("supplemental_income_worksheets", None),

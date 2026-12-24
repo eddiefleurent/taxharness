@@ -1,0 +1,93 @@
+import { makeLineMath } from "../../src/tax/core/line-math.ts";
+import { proratedDeductionApportionment, ratioOfTaxApportionment } from "../../src/tax/states/part-year-methods.ts";
+
+const { rows } = await Bun.stdin.json();
+let checked = 0;
+
+for (const { vector, expected } of rows) {
+  const math = makeLineMath(vector.mode);
+  const ratio = { num: BigInt(vector.num), den: BigInt(vector.den) };
+
+  if (vector.kind === "ratio") {
+    const resident = {
+      state: {
+        code: "CA",
+        name: "California",
+        status: "calculated",
+        formName: "Form 540",
+        taxableIncomeCents: vector.resTaxable,
+        totalTaxCents: vector.resTotalTax,
+        withholdingCents: 0,
+        estimatedPaymentsCents: 0,
+        ...(vector.resRefExcess > 0 ? { refundableCreditsCents: vector.resRefExcess } : {}),
+        refundCents: 0,
+        amountOwedCents: vector.resTotalTax,
+        lines: [],
+        warnings: [],
+      },
+      nc: null,
+      ostcEligibleTaxCents: vector.resOstcBase,
+      postApportionmentCreditCents: vector.resPostCredit,
+      ...(vector.resAbsorbedRef > 0 ? { absorbedRefundableCreditsCents: vector.resAbsorbedRef } : {}),
+    };
+    const onSourceFn = vector.hasOnSource ? () => resident : undefined;
+    const app = ratioOfTaxApportionment("CA", "Form 540NR", resident, vector.worldwide, math, [], onSourceFn);
+    const out = app.calculate(
+      { state: "CA", residency: "part_year", stateSourceIncomeCents: vector.source },
+      ratio,
+    );
+    const actual = {
+      taxableIncomeCents: out.taxableIncomeCents,
+      totalTaxCents: out.totalTaxCents,
+      ostcEligibleTaxCents: out.ostcEligibleTaxCents ?? 0,
+      absorbedRefundableCreditsCents: out.absorbedRefundableCreditsCents ?? 0,
+      refundableCreditsCents: out.refundableCreditsCents ?? 0,
+      outOfStateLossWarning: out.warnings.some((w) => w.code === "STATE_PART_YEAR_OUT_OF_STATE_LOSS_REVIEW") ? 1 : 0,
+    };
+    for (const [key, value] of Object.entries(expected)) {
+      if (actual[key] !== value) {
+        throw new Error(`Part-year ratio ${JSON.stringify(vector)}: ${key} got ${actual[key]}, expected ${value}`);
+      }
+    }
+  } else {
+    const app = proratedDeductionApportionment(
+      {
+        code: "VA",
+        formName: "Form 760PY",
+        totalIncomeCents: vector.totalIncome,
+        deductionCents: vector.deduction,
+        unproratedDeductionCents: vector.unproratedDeduction,
+        taxBeforeCredits: (taxableCents) => math.applyRationalRate(taxableCents, BigInt(vector.rateMillionths), 1_000_000n),
+        credits: { nonrefundableCents: vector.nonrefOrig, refundableCents: vector.refOrig },
+        lines: { income: "L1", deduction: "L2", taxable: "L3", tax: "L4" },
+      },
+      math,
+    );
+    const entry = vector.hasExplicitSource
+      ? { state: "VA", residency: "part_year", stateSourceIncomeCents: vector.sourceIncome }
+      : { state: "VA", residency: "part_year", apportionmentRatio: vector.num / vector.den };
+    const out = app.calculate(entry, ratio);
+    const incomeLine = out.lines.find((l) => l.line === "L1")?.amountCents ?? 0;
+    const deductionLine = out.lines.find((l) => l.line === "L2")?.amountCents ?? 0;
+    const creditsLine = out.lines.find((l) => l.line === "Credits")?.amountCents ?? 0;
+    const actual = {
+      incomeCents: incomeLine,
+      deductionCents: deductionLine,
+      taxableIncomeCents: out.taxableIncomeCents,
+      nonrefundableCents: creditsLine,
+      totalTaxCents: out.totalTaxCents,
+      ostcEligibleTaxCents: out.ostcEligibleTaxCents ?? 0,
+      refundableCreditsCents: out.refundableCreditsCents ?? 0,
+      absorbedRefundableCreditsCents: out.absorbedRefundableCreditsCents ?? 0,
+      hasCreditWarning: out.warnings.some((w) => w.code === "STATE_PART_YEAR_CREDIT_PRORATION") ? 1 : 0,
+    };
+    for (const [key, value] of Object.entries(expected)) {
+      if (actual[key] !== value) {
+        throw new Error(`Part-year prorated ${JSON.stringify(vector)}: ${key} got ${actual[key]}, expected ${value}`);
+      }
+    }
+  }
+  checked++;
+}
+
+console.log(checked);
