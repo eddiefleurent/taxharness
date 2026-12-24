@@ -60,10 +60,7 @@ describe("biome configured path wildcard properties", () => {
   it("uses configured includes when selecting changed files for pr-check", () => {
     const files = ["src/tax/engine.ts", "src/tax/readme.md", "src/tax/nested/tool.ts", "scripts/keep.ts", "scripts/skip.js"];
     const root = workspace(files);
-    writeFileSync(
-      join(root, "biome.json"),
-      JSON.stringify({ files: { includes: ["./src/**/*.ts", "scripts/keep.ts", "!**/*.md"] } }),
-    );
+    writeFileSync(join(root, "biome.json"), JSON.stringify({ files: { includes: ["./src/**/*.ts", "scripts/keep.ts", "!**/*.md"] } }));
     const plan = planPrCheck({ base: "origin/main", changed: files, root });
     const biome = plan.steps.find((step) => step.name === "biome");
     expect(biome?.skipped).toBe(false);
