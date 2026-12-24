@@ -160,7 +160,12 @@ export const FederalDependentCreditsSchema = z.object({
   dependents: z.array(FederalDependentSchema).max(99).optional(),
   primaryTin: TimelyTinSchema.optional(),
   spouseTin: TimelyTinSchema.optional(),
-  specialSituations: z.boolean().optional(),
+  specialSituations: z
+    .boolean()
+    .optional()
+    .describe(
+      "Whether any Schedule 8812 Part I lines 2a-2c exclusions apply: excluded Puerto Rico income (puertoRicoExcludedIncomeCents), Form 2555 lines 45 and 50 foreign earned income/housing exclusions (form2555ExclusionCents), or Form 4563 line 15 American Samoa exclusion (form4563ExclusionCents). Set false if none apply; child tax credit and credit for other dependents are withheld ($0) until answered.",
+    ),
   puertoRicoExcludedIncomeCents: NonNegativeCentsSchema.optional(),
   form2555ExclusionCents: NonNegativeCentsSchema.optional(),
   form4563ExclusionCents: NonNegativeCentsSchema.optional(),

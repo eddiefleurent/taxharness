@@ -2,11 +2,11 @@ import { isRecord } from "../../tax/core/guards.js";
 import { FILING_STATUSES, STATE_CODES, TAX_YEARS } from "../../tax/core/schemas.js";
 import type { McpPrompt, McpPromptMessage } from "./protocol.js";
 
-const TAX_YEAR_ARGUMENT = { name: "taxYear", description: "Supported tax year.", required: false };
+const TAX_YEAR_ARGUMENT = { name: "taxYear", description: `Supported tax year (${TAX_YEARS.join(", ")}).`, required: false };
 const HOUSEHOLD_ARGUMENTS = [
   TAX_YEAR_ARGUMENT,
-  { name: "filingStatus", description: "Filing status.", required: false },
-  { name: "state", description: "State code or none.", required: false },
+  { name: "filingStatus", description: `Filing status (${FILING_STATUSES.join(", ")}).`, required: false },
+  { name: "state", description: `State code or none (${STATE_CODES.join(", ")}).`, required: false },
 ];
 
 export const MCP_PROMPTS: readonly McpPrompt[] = [
@@ -130,28 +130,34 @@ const PROMPT_LINES: Record<string, (context: string, year: string) => string[]> 
   ],
 };
 
+const PROMPT_NAMES = MCP_PROMPTS.map((prompt) => prompt.name).join(", ");
+const UNKNOWN_PROMPT_ERROR = `Unknown prompt. Allowed prompts: ${PROMPT_NAMES}.`;
+const TAX_YEAR_ERROR = `Invalid argument "taxYear". Allowed values: ${TAX_YEARS.join(", ")}.`;
+const FILING_STATUS_ERROR = `Invalid argument "filingStatus". Allowed values: ${FILING_STATUSES.join(", ")}.`;
+const STATE_ERROR = `Invalid argument "state". Allowed values: ${STATE_CODES.join(", ")}.`;
+
 export function getMcpPrompt(
   name: unknown,
   args: unknown,
-): { ok: true; prompt: { description: string; messages: McpPromptMessage[] } } | { ok: false } {
-  if (typeof name !== "string") return { ok: false };
+): { ok: true; prompt: { description: string; messages: McpPromptMessage[] } } | { ok: false; error: string } {
+  if (typeof name !== "string") return { ok: false, error: UNKNOWN_PROMPT_ERROR };
   const definition = MCP_PROMPTS.find((prompt) => prompt.name === name);
   const lines = PROMPT_LINES[name];
-  if (definition === undefined || lines === undefined) return { ok: false };
+  if (definition === undefined || lines === undefined) return { ok: false, error: UNKNOWN_PROMPT_ERROR };
+  if (args !== undefined && !isRecord(args)) return { ok: false, error: "Prompt arguments must be an object." };
   const values: Record<string, unknown> = isRecord(args) ? args : {};
-  if (args !== undefined && !isRecord(args)) return { ok: false };
   const taxYear = parseTaxYear(values.taxYear);
-  if (taxYear === null) return { ok: false };
+  if (taxYear === null) return { ok: false, error: TAX_YEAR_ERROR };
   const declares = (field: string) => definition.arguments?.some((argument) => argument.name === field) === true;
   const context = [taxYear !== undefined ? `Tax year: ${taxYear}.` : null];
   if (declares("filingStatus") && values.filingStatus !== undefined) {
     const filingStatus = FILING_STATUSES.find((candidate) => candidate === values.filingStatus);
-    if (filingStatus === undefined) return { ok: false };
+    if (filingStatus === undefined) return { ok: false, error: FILING_STATUS_ERROR };
     context.push(`Filing status: ${filingStatus}.`);
   }
   if (declares("state") && values.state !== undefined) {
     const state = STATE_CODES.find((candidate) => candidate === values.state);
-    if (state === undefined) return { ok: false };
+    if (state === undefined) return { ok: false, error: STATE_ERROR };
     context.push(`State: ${state}.`);
   }
   const year = taxYear !== undefined ? ` Tax year: ${taxYear}.` : "";

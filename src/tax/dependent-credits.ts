@@ -117,7 +117,12 @@ export function calculateDependentCredits(
     };
   }
   if (!facts || !dependents) {
-    result.finding = { kind: "missing", code: "dependent_roster", message: "Add your federal dependents or confirm that you have none." };
+    result.finding = {
+      kind: "missing",
+      code: "dependent_roster",
+      message:
+        "Add federalDependentCredits.dependents (or { dependents: [] } to confirm none). If you have dependents, also set federalDependentCredits.specialSituations (false if none of these Schedule 8812 Part I lines 2a-2c exclusions apply: excluded Puerto Rico income [puertoRicoExcludedIncomeCents], Form 2555 lines 45 and 50 foreign earned income/housing exclusions [form2555ExclusionCents], or Form 4563 line 15 American Samoa exclusion [form4563ExclusionCents]). Child tax credit and credit for other dependents are withheld ($0) until answered.",
+    };
     return result;
   }
   if (input.includeMedicaidWaiverInEarnedIncome === undefined && hasPositiveW2Box12Code(input.w2s, input, "II")) {
@@ -142,7 +147,8 @@ export function calculateDependentCredits(
     result.finding = {
       kind: "unsupported",
       code: "special_situations",
-      message: "A special tax situation requires manual review of Schedule 8812.",
+      message:
+        "A Schedule 8812 special tax situation requires manual review: (1) excluded Puerto Rico income (Schedule 8812 line 2a, puertoRicoExcludedIncomeCents), (2) Form 2555 lines 45 and 50 foreign earned income/housing exclusions (line 2b, form2555ExclusionCents), or (3) Form 4563 line 15 American Samoa exclusion (line 2c, form4563ExclusionCents). Enter the matching field(s) or set federalDependentCredits.specialSituations: false if none apply. Child tax credit and credit for other dependents are withheld ($0) until resolved.",
     };
     return result;
   }
@@ -150,7 +156,8 @@ export function calculateDependentCredits(
     result.finding = {
       kind: "missing",
       code: "special_situations",
-      message: "Confirm whether any of the listed special tax situations apply.",
+      message:
+        "Set federalDependentCredits.specialSituations (false if none apply, or true / enter the Schedule 8812 Part I lines 2a-2c exclusion fields): (1) excluded Puerto Rico income (line 2a, puertoRicoExcludedIncomeCents), (2) Form 2555 lines 45 and 50 foreign earned income/housing exclusions (line 2b, form2555ExclusionCents), or (3) Form 4563 line 15 American Samoa exclusion (line 2c, form4563ExclusionCents). Child tax credit and credit for other dependents are withheld ($0) until answered.",
     };
     return result;
   }

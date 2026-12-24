@@ -30,6 +30,7 @@ import { amendReturn } from "../packet/amend.js";
 import {
   appendWorkspaceEdit,
   CORRUPT_WORKSPACE_ERROR,
+  checkExpectedRevision,
   inputAfterEdit,
   loadWorkspaceState,
   normalizeWorkspaceInput,
@@ -175,9 +176,8 @@ function patchWorkspace(args: Record<string, unknown>, root: string, now: () => 
   if (!loaded.ok) return fail(loaded.error);
   const { ref, head, record } = loaded.loaded;
   if (invalidIncludeHistory(args.includeHistory)) return fail("includeHistory must be a boolean.");
-  if (args.expectedRevision !== undefined && args.expectedRevision !== head.head) {
-    return fail("Workspace is not at expectedRevision; read status and retry.", { revision: head.head, conflict: true });
-  }
+  const revError = checkExpectedRevision(args.expectedRevision, head.head);
+  if (revError) return fail(revError.error, revError.extra);
   const operations = parseOperations(args.operations);
   if (!operations.ok)
     return fail("Invalid operations", {
@@ -234,6 +234,8 @@ function stepWorkspace(direction: "undo" | "redo", args: Record<string, unknown>
     return withWorkspaceLock(ref, () => {
       const currentHead = readHead(ref);
       if (!currentHead.ok) return fail(currentHead.error);
+      const revError = checkExpectedRevision(args.expectedRevision, currentHead.value.head);
+      if (revError) return fail(revError.error, revError.extra);
       const currentRecord = readRevision(ref, currentHead.value.head);
       if (!currentRecord.ok) return fail(currentRecord.error);
       const beforeEval = evaluateLoaded({ ref, head: currentHead.value, record: currentRecord.value });
@@ -325,14 +327,8 @@ export async function dispatchWorkspaceTool(
                 warningCount: preview.warnings.length,
                 review: LEDGER_REVIEW,
               };
-              const summary = {
-                sourceYear: preview.sourceYear,
-                targetYear: preview.targetYear,
-                rows: preview.rows,
-                totals: preview.totals,
-                warnings: preview.warnings,
-                digest: preview.digest,
-              };
+              const { sourceYear, targetYear, rows, totals, warnings, digest } = preview;
+              const summary = { sourceYear, targetYear, rows, totals, warnings, digest };
               return toolResult({ created: true, workspace: entry.workspaceId, revision: 1, entry, preview: summary, continuity });
             } catch (err) {
               if (err instanceof HubNotFoundError || err instanceof HubRuleError) return fail(err.message);
