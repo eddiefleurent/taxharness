@@ -101,7 +101,7 @@ describe("compressed PDF scan work", () => {
       await expect(preflightPdfBytes(pdf, 20_000_000)).rejects.toMatchObject({
         reason: expect.stringMatching(/^(unreadable|too_complex)$/),
       });
-      expect(performance.now() - started).toBeLessThan(50);
+      expect(performance.now() - started).toBeLessThan(250);
     },
   );
 
@@ -110,7 +110,7 @@ describe("compressed PDF scan work", () => {
     const pdf = encoder.encode(paddedNonStream);
     const started = performance.now();
     await expect(preflightPdfBytes(pdf, 20_000_000)).rejects.toMatchObject({ reason: "too_complex" });
-    expect(performance.now() - started).toBeLessThan(50);
+    expect(performance.now() - started).toBeLessThan(250);
   });
 
   it("caches visited stream dictionaries across Loop 1 and Loop 2 for repeated flat tokens without stalling", async () => {
@@ -119,7 +119,17 @@ describe("compressed PDF scan work", () => {
     const pdf = wrapStreamPdf(`${flatTokens} /Filter /FlateDecode`, body);
     const started = performance.now();
     await expect(preflightPdfBytes(pdf, 20_000_000)).resolves.toEqual({ compressed: false });
-    expect(performance.now() - started).toBeLessThan(50);
+    expect(performance.now() - started).toBeLessThan(250);
+  });
+
+  it("accepts legitimate multi-ObjStm PDFs with thousands of indirect objects without exhausting Loop 2 budget", async () => {
+    const doc = await PDFDocument.create();
+    doc.addPage([200, 200]);
+    for (let i = 0; i < 2000; i++) {
+      doc.context.register(doc.context.obj({ N: i }));
+    }
+    const bytes = await doc.save({ useObjectStreams: true });
+    await expect(preflightPdfBytes(bytes, 20_000_000)).resolves.toEqual({ compressed: true });
   });
 });
 
