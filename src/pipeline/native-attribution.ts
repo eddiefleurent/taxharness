@@ -14,9 +14,9 @@ function normalizedOwner(value: unknown): string {
 }
 
 function explicitOwnerOf(record: object, recordOwners?: RecordOwners): string {
+  if (!isNonNullObject(record) || record.ownerUncertain === true) return "";
   const mapped = normalizedOwner(recordOwners?.get(record));
   if (mapped) return mapped;
-  if (!isNonNullObject(record) || record.ownerUncertain === true) return "";
   const owner = normalizedOwner(record.owner);
   if (!owner) return "";
   const w2 = typeof record.employer === "string" || "box1WagesCents" in record;
