@@ -140,22 +140,39 @@ describe("properties: SIMPLE IRA per-plan limits, audit trail, MCP wording, and 
     expect(limitFacts[0]?.source).toContain("simpleLimitCents");
   });
 
-  it("property: MCP sanitization preserves SIMPLE limit wording and SECURE 2.0 advisory instead of 402(g) wording", () => {
+  it("property: MCP sanitization preserves the engine's conditional SECURE 2.0 advisory and SIMPLE limit wording", () => {
     runProperty({
-      name: "simple-ira-mcp-static-warning",
-      runs: 60,
+      name: "simple-ira-mcp-conditional-advisory",
+      runs: 120,
       baseSeed: 408204,
-      generate: (rng) => ({ simpleCents: rng.cents(17_000, 26_000, false) }),
-      check: ({ simpleCents }) => {
-        const result = run(2025, [mkW2("s1", "SmallCo", simpleCents)], 40);
-        expect(result.warnings.some((w) => w.code === "EXCESS_SIMPLE_IRA_SINGLE_EMPLOYER")).toBe(true);
+      generate: (rng) => ({
+        taxYear: rng.pick(ALL_YEARS),
+        primaryAge: rng.pick([32, 49, 50, 58, 60, 61, 63, 65]),
+        simpleCents: rng.cents(14_000, 26_000, false),
+      }),
+      check: ({ taxYear, primaryAge, simpleCents }) => {
+        const result = run(taxYear, [mkW2("s1", "SmallCo", simpleCents)], primaryAge);
+        const simpleLimit = ceiling(IRS_SIMPLE_LIMITS, taxYear, primaryAge);
+        const applicableLimit = ceiling(IRS_SIMPLE_APPLICABLE_LIMITS, taxYear, primaryAge);
+        const expectedExcess = Math.max(0, simpleCents - simpleLimit);
+        expect(result.federal.electiveDeferrals?.totalTaxableExcessAddBackCents).toBe(expectedExcess);
+        if (expectedExcess === 0) return;
+        const engineWarning = result.warnings.find((w) => w.code === "EXCESS_SIMPLE_IRA_SINGLE_EMPLOYER");
+        expect(engineWarning?.code).toBe("EXCESS_SIMPLE_IRA_SINGLE_EMPLOYER");
         const sanitized = sanitizeDiagnostics(result.warnings, (message) => message);
         const warning = sanitized.find((w) => w.code === "EXCESS_SIMPLE_IRA_SINGLE_EMPLOYER");
+        expect(warning?.message).toBe(engineWarning?.message);
         expect(warning?.message).toContain("408(p)(2)(E)");
-        expect(warning?.message).toContain("SECURE 2.0 section 117");
         expect(warning?.message).not.toContain("exceed the IRC section 402(g) limit");
+        const advisoryExpected = taxYear >= 2024 && applicableLimit > 0 && simpleCents <= applicableLimit;
+        expect(warning?.message.includes("SECURE 2.0 §117")).toBe(advisoryExpected);
       },
     });
+    const y2022 = run(2022, [mkW2("s1", "SmallCo", 20_000_00)], 40);
+    const y2022Sanitized = sanitizeDiagnostics(y2022.warnings, (message) => message);
+    const y2022Warning = y2022Sanitized.find((w) => w.code === "EXCESS_SIMPLE_IRA_SINGLE_EMPLOYER");
+    expect(y2022Warning?.message).toContain("$14,000");
+    expect(y2022Warning?.message).not.toContain("SECURE 2.0");
     const crossResult = run(2025, [mkW2("s1", "Employer One", 18_000_00), mkW2("s2", "Employer Two", 4_000_00)], 40);
     expect(crossResult.warnings.map((w) => w.code)).toContain("EXCESS_SIMPLE_IRA_CROSS_EMPLOYER");
     const crossSanitized = sanitizeDiagnostics(crossResult.warnings, (message) => message);
