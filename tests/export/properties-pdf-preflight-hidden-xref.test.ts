@@ -57,6 +57,49 @@ function buildPdfWithXrefTableInStream(options: { hidden: boolean; bodyPadding: 
   return concatBytes(chunks);
 }
 
+function buildPrefixedPdfWithAttachmentXref(prefixLength: number): Uint8Array<ArrayBuffer> {
+  const chunks: Uint8Array[] = [];
+  const offsets = new Map<number, number>();
+  const afterStream = ascii("\nendstream\nendobj\n");
+  let cursor = 0;
+  const push = (chunk: Uint8Array): number => {
+    const start = cursor;
+    chunks.push(chunk);
+    cursor += chunk.byteLength;
+    return start;
+  };
+  const headerStart = prefixLength;
+  const record = (id: number): void => {
+    offsets.set(id, cursor - headerStart);
+  };
+  push(ascii("J".repeat(prefixLength)));
+  push(ascii("%PDF-1.4\n"));
+  record(1);
+  push(ascii("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"));
+  record(2);
+  push(ascii("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n"));
+  record(3);
+  push(ascii("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>\nendobj\n"));
+  const innerRows = ["xref\n0 5\n", "0000000000 65535 f \n"];
+  for (let id = 1; id <= 4; id++) innerRows.push("0000000000 00000 n \n");
+  innerRows.push("trailer\n<< /Size 5 /Root 1 0 R >>\n");
+  const innerXref = ascii(innerRows.join(""));
+  const bodyLength = prefixLength - 1 - afterStream.byteLength;
+  if (bodyLength < innerXref.byteLength) throw new Error("prefix too short");
+  const body = concatBytes([innerXref, ascii(" ".repeat(bodyLength - innerXref.byteLength))]);
+  record(4);
+  push(ascii(`4 0 obj\n<< /Length ${body.byteLength} >>\nstream\n`));
+  push(body);
+  push(afterStream);
+  const mainXrefAbs = cursor;
+  const rows = ["xref\n0 5\n", "0000000000 65535 f \n"];
+  for (let id = 1; id <= 4; id++) rows.push(`${padOffset(offsets.get(id) ?? 0)} 00000 n \n`);
+  push(ascii(rows.join("")));
+  const mainXrefRel = mainXrefAbs - headerStart;
+  push(ascii(`trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n${mainXrefRel}\n%%EOF\n`));
+  return concatBytes(chunks);
+}
+
 describe("PDF preflight hidden xref target validation", { timeout: 120_000 }, () => {
   it("property: rejects xref tables entered through whitespace inside excluded stream bodies", async () => {
     await runAsyncProperty({
@@ -71,6 +114,19 @@ describe("PDF preflight hidden xref target validation", { timeout: 120_000 }, ()
         } else {
           await expect(preflightPdfBytes(pdf, 20_000_000), whitespace || "empty").resolves.toEqual({ compressed: false });
         }
+      },
+    });
+  });
+
+  it("property: prefixed PDFs with header-relative offsets and attachment xref tables pass", async () => {
+    await runAsyncProperty({
+      name: "prefixed pdf attachment xref probe falls back to header offset",
+      runs: 10,
+      baseSeed: 0x4ef0_0007,
+      generate: (rng) => ({ prefixLength: rng.int(240, 480) }),
+      check: async ({ prefixLength }) => {
+        const pdf = buildPrefixedPdfWithAttachmentXref(prefixLength);
+        await expect(preflightPdfBytes(pdf, 20_000_000), `prefix=${prefixLength}`).resolves.toEqual({ compressed: false });
       },
     });
   });
