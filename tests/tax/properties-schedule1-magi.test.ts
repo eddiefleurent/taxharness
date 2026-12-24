@@ -563,4 +563,23 @@ describe("student loan MAGI adds back IRC 135 savings bond and IRC 137 adoption 
       },
     });
   });
+
+  it("adds back savings bond interest reported under IRA or Form 8582 adjustments when Form 8815 carries only adoption benefits", () => {
+    for (const source of [
+      { iraDeduction: { excludedSavingsBondInterestCents: dollars(5_000) } },
+      { form8582MagiAdjustments: { excludedSavingsBondInterestCents: dollars(5_000) } },
+    ]) {
+      const result = calculateReturn(
+        baseReturn(dollars(80_000), {
+          ...source,
+          form8815: { excludedEmployerAdoptionBenefitsCents: dollars(15_000) },
+          studentLoanInterest: { interestPaidCents: dollars(2_500), form1098EReceived: true },
+        }),
+      );
+      expect(result.invariants).toEqual([]);
+      expect(result.federal.individualBreaks?.studentLoanInterest?.magiCents).toBe(dollars(100_000));
+      expect(result.federal.individualBreaks?.studentLoanInterest?.deductionCents).toBe(0);
+      expect(result.federal.agiCents).toBe(dollars(80_000));
+    }
+  });
 });

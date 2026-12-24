@@ -86,12 +86,11 @@ export function studentLoanExclusionAddBackCents(
   f8815AppliedExclusionCents: number,
   { line }: Pick<LineMath, "line">,
 ): number {
-  const savingsBondCents = input.form8815
-    ? f8815AppliedExclusionCents
-    : Math.max(
-        line(input.iraDeduction?.excludedSavingsBondInterestCents ?? 0),
-        line(input.form8582MagiAdjustments?.excludedSavingsBondInterestCents ?? 0),
-      );
+  const savingsBondCents = Math.max(
+    f8815AppliedExclusionCents,
+    line(input.iraDeduction?.excludedSavingsBondInterestCents ?? 0),
+    line(input.form8582MagiAdjustments?.excludedSavingsBondInterestCents ?? 0),
+  );
   const adoptionCents = Math.max(
     line(input.iraDeduction?.excludedEmployerAdoptionBenefitsCents ?? 0),
     line(input.form8815?.excludedEmployerAdoptionBenefitsCents ?? 0),
