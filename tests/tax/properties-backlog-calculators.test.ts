@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { calculateForm8863 } from "../../src/tax/core/form-8863.js";
 import { makeLineMath } from "../../src/tax/core/line-math.js";
+import { taxParamsFor } from "../../src/tax/core/params.js";
 import { Form1099RSchema, ScheduleEPropertyInputSchema, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { disabilityPensionEarnedIncomeCents, disabilityPensionReview } from "../../src/tax/disability-retirement.js";
 import type { Form4562Result } from "../../src/tax/form-4562-types.js";
 import { applyScheduleEDepreciation } from "../../src/tax/form-8582-depreciation.js";
-import { type Form8863Student, mergeForm8863 } from "../../src/tax/form-8863-merge.js";
+import { type Form8863Student, mergeForm8863, mergeForm8863WithStats } from "../../src/tax/form-8863-merge.js";
 import { runProperty } from "../helpers/property-harness.js";
 
 function makeForm4562(assets: Array<{ activityIndex?: number; totalDepreciationCents: number }>): Form4562Result {
@@ -340,5 +342,110 @@ describe("property: Form 8863 student merge key-order invariance and cap", () =>
     const mergedToCap = mergeForm8863(nineteenBase, { students: [mk(19, false), mk(20, false)] }, (msg) => partialOverflows.push(msg));
     expect(mergedToCap?.students).toHaveLength(20);
     expect(partialOverflows).toHaveLength(1);
+  });
+
+  it("deduplicates corrected and second-school Form 1098-T students by SSN or normalized name and caps tentative AOTC at $2,500", () => {
+    runProperty({
+      name: "form-8863-identity-dedup-and-conflict",
+      runs: 80,
+      baseSeed: 0x2026_8864,
+      generate: (rng) => ({
+        originalExpensesCents: rng.int(100_000, 600_000),
+        correctedExpensesCents: rng.int(100_000, 600_000),
+        useSsn: rng.bool(),
+        ssnTail: String(rng.int(1000, 9999)),
+        secondSchool: rng.bool(),
+        creditFlip: rng.bool(),
+      }),
+      check: (c) => {
+        const baseStudent: Form8863Student = {
+          id: "1098t-0",
+          creditType: "aotc",
+          qualifiedExpensesCents: c.originalExpensesCents,
+          meetsAotcEligibility: true,
+          details: {
+            name: "Alex Smith",
+            ...(c.useSsn ? { ssn: `000-00-${c.ssnTail}` } : {}),
+            institution: "State University",
+            received1098T: true,
+            halfTime: true,
+          },
+        };
+        const incomingStudent: Form8863Student = {
+          id: "1098t-0",
+          creditType: c.creditFlip ? "llc" : "aotc",
+          qualifiedExpensesCents: c.correctedExpensesCents,
+          meetsAotcEligibility: !c.creditFlip,
+          details: {
+            name: c.useSsn ? "A. Smith" : "  alex   SMITH ",
+            ...(c.useSsn ? { ssn: `00000${c.ssnTail}` } : {}),
+            institution: c.secondSchool ? "Community College" : "State University",
+            received1098T: true,
+            halfTime: !c.creditFlip,
+          },
+        };
+        const conflicts: string[] = [];
+        const base = { students: [baseStudent] };
+        const result = mergeForm8863WithStats(base, { students: [incomingStudent] }, undefined, (msg) => conflicts.push(msg));
+        expect(result.form8863).toBe(base);
+        expect(result.form8863?.students).toHaveLength(1);
+        expect(result.added).toBe(0);
+        expect(result.skipped).toBe(1);
+        const differs = c.originalExpensesCents !== c.correctedExpensesCents || c.secondSchool || c.creditFlip;
+        expect(conflicts).toHaveLength(differs ? 1 : 0);
+
+        const calc = calculateForm8863(
+          {
+            underAge24KiddieTaxIneligible: false,
+            students: result.form8863!.students.map((s) => ({ ...s, meetsAotcEligibility: s.meetsAotcEligibility ?? true })),
+          },
+          taxParamsFor(2025, "single"),
+          6_000_000,
+          1_000_000,
+          makeLineMath("cents"),
+        );
+        expect(calc.result.tentativeAotcCents).toBeLessThanOrEqual(250_000);
+      },
+    });
+
+    const unnamedBase = {
+      students: [
+        { id: "1098t-0", creditType: "aotc" as const, qualifiedExpensesCents: 400_000, details: { institution: "State University" } },
+      ],
+    };
+    const unnamedDistinct = {
+      students: [
+        { id: "1098t-0", creditType: "aotc" as const, qualifiedExpensesCents: 350_000, details: { institution: "State University" } },
+      ],
+    };
+    const unnamedConflicts: string[] = [];
+    const mergedUnnamed = mergeForm8863WithStats(unnamedBase, unnamedDistinct, undefined, (msg) => unnamedConflicts.push(msg));
+    expect(mergedUnnamed.form8863?.students).toHaveLength(2);
+    expect(mergedUnnamed.added).toBe(1);
+    expect(mergedUnnamed.skipped).toBe(0);
+    expect(unnamedConflicts).toHaveLength(0);
+
+    const dupUnnamed = mergeForm8863WithStats(unnamedBase, unnamedBase, undefined, (msg) => unnamedConflicts.push(msg));
+    expect(dupUnnamed.form8863).toBe(unnamedBase);
+    expect(dupUnnamed.added).toBe(0);
+    expect(dupUnnamed.skipped).toBe(1);
+    expect(unnamedConflicts).toHaveLength(0);
+
+    const initialConflicts: string[] = [];
+    const initialDup = mergeForm8863WithStats(
+      undefined,
+      {
+        students: [
+          { id: "1098t-0", creditType: "aotc", qualifiedExpensesCents: 400_000, details: { name: "Alex Smith", institution: "State U" } },
+          { id: "1098t-1", creditType: "aotc", qualifiedExpensesCents: 350_000, details: { name: "Alex Smith", institution: "State U" } },
+        ],
+      },
+      undefined,
+      (msg) => initialConflicts.push(msg),
+    );
+    expect(initialDup.form8863?.students).toHaveLength(1);
+    expect(initialDup.added).toBe(1);
+    expect(initialDup.skipped).toBe(1);
+    expect(initialConflicts).toHaveLength(1);
   });
 });

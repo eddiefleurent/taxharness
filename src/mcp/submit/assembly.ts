@@ -277,11 +277,21 @@ export function applyGlobalAssemblies(args: AssemblyArgs) {
     });
   }
   for (const warning of education.warnings) warningsList.push({ code: "education_health", message: warning.message });
-  const mergedForm8863 = mergeForm8863(draft.form8863, education.form8863, (message) => {
-    docStates.forEach((state, index) => {
-      if (eduContrib[index]?.form1098T) pushDocFinding(args, index, { code: "student_limit", message, pathDigest: state.pathDigest });
-    });
-  });
+  const mergedForm8863 = mergeForm8863(
+    draft.form8863,
+    education.form8863,
+    (message) => {
+      docStates.forEach((state, index) => {
+        if (eduContrib[index]?.form1098T) pushDocFinding(args, index, { code: "student_limit", message, pathDigest: state.pathDigest });
+      });
+    },
+    (message) => {
+      docStates.forEach((state, index) => {
+        if (eduContrib[index]?.form1098T)
+          pushDocFinding(args, index, { code: "form_1098t_student_conflict", message, pathDigest: state.pathDigest });
+      });
+    },
+  );
   const apply8863 = mergedForm8863 !== undefined && mergedForm8863 !== draft.form8863;
   const form1095AStatusByDoc = docStates.map((state, index) => {
     if (!eduContrib[index]?.form1095A) return null;

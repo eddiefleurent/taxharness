@@ -294,5 +294,50 @@ describe("appending a second upload to an existing return", () => {
     expect(mergeForm8863(mergedBatch.taxInput.form8863, second8863)).toBe(mergedBatch.taxInput.form8863);
     expect(mergeForm8863(undefined, first8863)).toBe(first8863);
     expect(mergeForm8863(first8863, undefined)).toBe(first8863);
+    expect(mergedBatch.stats.recordsAdded).toBe(1);
+    expect(mergedBatch.stats.duplicatesSkipped).toBe(1);
+  });
+
+  it("reports Form 1098-T recordsAdded on initial import and warns without duplicating corrected or second-school Form 1098-T", () => {
+    const original = reconcile([tuition({ recipientName: "Alex Smith", box1PaymentsReceived: "4000.00", box5ScholarshipsGrants: "0.00" })])
+      .assembly.form8863!;
+    const corrected = reconcile([tuition({ recipientName: "Alex Smith", box1PaymentsReceived: "3500.00", box5ScholarshipsGrants: "0.00" })])
+      .assembly.form8863!;
+    const secondSchool = reconcile([
+      tuition({
+        payerOrEmployerName: "City College",
+        recipientName: "  alex smith ",
+        box1PaymentsReceived: "2000.00",
+        box5ScholarshipsGrants: "0.00",
+      }),
+    ]).assembly.form8863!;
+
+    const initial = mergeIngestBatch(
+      { taxInput: withWages(5_000_000, {}), audit: [], importWarnings: [], totalCostUsd: 0 },
+      { taxInput: { taxYear: 2025, form8863: original }, audit: [] },
+    );
+    expect(initial.stats.recordsAdded).toBe(1);
+    expect(initial.stats.duplicatesSkipped).toBe(0);
+    expect(initial.taxInput.form8863?.students).toHaveLength(1);
+
+    const afterCorrected = mergeIngestBatch(
+      { taxInput: initial.taxInput, audit: initial.audit, importWarnings: initial.importWarnings, totalCostUsd: 0 },
+      { taxInput: { taxYear: 2025, form8863: corrected }, audit: [] },
+    );
+    expect(afterCorrected.stats.recordsAdded).toBe(0);
+    expect(afterCorrected.stats.duplicatesSkipped).toBe(1);
+    expect(afterCorrected.taxInput.form8863?.students).toHaveLength(1);
+    expect(afterCorrected.taxInput.form8863?.students[0]?.qualifiedExpensesCents).toBe(400_000);
+    expect(afterCorrected.importWarnings.some((w) => w.filename === "Form 1098-T" && w.message.includes("conflicting"))).toBe(true);
+    expect(educationCreditCents(afterCorrected.taxInput)).toBe(250_000);
+
+    const afterSecondSchool = mergeIngestBatch(
+      { taxInput: initial.taxInput, audit: initial.audit, importWarnings: initial.importWarnings, totalCostUsd: 0 },
+      { taxInput: { taxYear: 2025, form8863: secondSchool }, audit: [] },
+    );
+    expect(afterSecondSchool.stats.recordsAdded).toBe(0);
+    expect(afterSecondSchool.stats.duplicatesSkipped).toBe(1);
+    expect(afterSecondSchool.taxInput.form8863?.students).toHaveLength(1);
+    expect(afterSecondSchool.importWarnings.some((w) => w.filename === "Form 1098-T" && w.message.includes("conflicting"))).toBe(true);
   });
 });
