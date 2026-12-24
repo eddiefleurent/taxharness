@@ -5,6 +5,22 @@ from __future__ import annotations
 
 def _ordered_worksheets() -> dict[str, list[str]]:
     return {
+        "src/tax/form-5695-pre-ira.ts": [
+            "return cents > 0 && ratePercent > 0 ? math.applyRationalRate(cents, BigInt(ratePercent), 100n) : 0;",
+            "const mostExpensiveDoorCreditCents = Math.min(rate(mostExpensiveDoorCostCents), p.exteriorDoorPerDoorCapCents);",
+            "const remainingLifetimeCapCents = Math.max(",
+            "sumSafeCents([p.generalAnnualCapCents, -line(input.priorYearLifetimeSection25cCreditCents)]),",
+            "const remainingWindowsCapCents = Math.max(",
+            "sumSafeCents([p.windowsAndSkylightsCapCents, -line(input.priorYearLifetimeWindowsCreditCents)]),",
+            "const insulationCredit = Math.min(rate(insulationCost), p.generalAnnualCapCents);",
+            "const windowsCredit = Math.min(rate(windowsCost), remainingWindowsCapCents);",
+            "const acCredit = Math.min(acCost, p.residentialEnergyPropertyItemCapCents);",
+            "const whCredit = Math.min(whCost, p.residentialEnergyPropertyItemCapCents);",
+            "const furnaceCredit = Math.min(furnaceCost, p.furnaceOrBoilerCapCents);",
+            "const hpCredit = Math.min(hpTotalCost, p.heatPumpAndBiomassAnnualCapCents);",
+            "const capped = Math.min(uncapped, remainingLifetimeCapCents);",
+            "const credit = Math.min(capped, limitCents);",
+        ],
         "src/tax/form-5695.ts": [
             "function computeExteriorDoors(input: Form5695Input, p: Form5695YearParams, math: LineMath, warnings: EngineWarning[]) {",
             "const mostExpensiveDoorCreditCents = Math.min(rate(mostExpensiveDoorCostCents), p.exteriorDoorPerDoorCapCents);",

@@ -31,12 +31,12 @@ describe("Form 5695 Part II — 2022 pre-IRA Nonbusiness Energy Property Credit 
     const f5695 = result.federal.individualBreaks?.form5695;
     expect(result.invariants).toEqual([]);
     expect(result.warnings.some((w) => w.code === "FORM_5695_PART_II_INACTIVE_YEAR")).toBe(false);
-    expect(f5695).toBeDefined();
-    expect(f5695?.partIICreditCents).toBe(50_000);
-    expect(f5695?.partII.insulationCreditCents).toBe(30_000);
-    expect(f5695?.partII.windowsAndSkylightsCreditCents).toBe(20_000);
-    expect(f5695?.partII.tentativeCreditCents).toBe(50_000);
-    expect(f5695?.partII.creditCents).toBe(50_000);
+    if (!f5695) throw new Error("expected form5695 result");
+    expect(f5695.partIICreditCents).toBe(50_000);
+    expect(f5695.partII.insulationCreditCents).toBe(30_000);
+    expect(f5695.partII.windowsAndSkylightsCreditCents).toBe(20_000);
+    expect(f5695.partII.tentativeCreditCents).toBe(50_000);
+    expect(f5695.partII.creditCents).toBe(50_000);
     expect(form5695Triggered(input, result)).toBe(true);
 
     const mapped = mapForm5695Fields(input, result);
@@ -171,8 +171,7 @@ describe("Form 5695 Part II — 2022 pre-IRA Nonbusiness Energy Property Credit 
           expect(result.warnings.some((w) => w.code === "FORM_5695_PART_II_INACTIVE_YEAR")).toBe(false);
           expect(result.warnings.some((w) => w.code === "FORM_5695_ELECTRICAL_PANEL_INELIGIBLE_2022")).toBe(c.panel > 0);
           expect(result.warnings.some((w) => w.code === "FORM_5695_HOME_ENERGY_AUDIT_INELIGIBLE_2022")).toBe(c.audit > 0);
-          expect(f5695).toBeDefined();
-          if (!f5695) return;
+          if (!f5695) throw new Error("expected form5695 result");
 
           const remainingLifetime = Math.max(0, 50_000 - c.priorLifetime);
           const remainingWindows = Math.max(0, 20_000 - c.priorWindows);
