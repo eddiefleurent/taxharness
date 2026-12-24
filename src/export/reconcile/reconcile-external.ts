@@ -314,7 +314,7 @@ export function reconcileExternalTotals(
       );
     }
     if (badFed.has("totalWithheldCents")) {
-      likelyCauses.push("Withholding differs: check W-2 Box 2, 1099-INT/DIV/R/NEC Box 4 federal withholding, or estimated payments.");
+      likelyCauses.push("Withholding differs: check W-2 Box 2, 1099-INT/DIV/R/NEC/B/DA Box 4 federal withholding, or estimated payments.");
     }
     if (stateDiffs.some((d) => !d.withinTolerance)) {
       likelyCauses.push(

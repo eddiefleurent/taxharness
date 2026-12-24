@@ -126,6 +126,7 @@ export function form1040WithholdingAmounts(input: TaxReturnInput, federal: TaxCa
   const includedGs = includesSpouse ? input.form1099Gs : input.form1099Gs.filter((f) => f.owner !== "spouse");
   const includedKs = includesSpouse ? input.form1099Ks : input.form1099Ks.filter((f) => f.owner !== "spouse");
   const includedW2Gs = includesSpouse ? input.formW2Gs : input.formW2Gs.filter((f) => f.owner !== "spouse");
+  const includedLots = includesSpouse ? input.capitalLots : input.capitalLots.filter((lot) => lot.owner !== "spouse");
   const form1099WithheldCents = lineRound(
     sumSafeCents([
       ...includedInts.map((f) => f.box4FedWithheldCents),
@@ -136,6 +137,7 @@ export function form1040WithholdingAmounts(input: TaxReturnInput, federal: TaxCa
       ...includedGs.map((f) => f.box4FederalWithholdingCents),
       ...includedKs.map((f) => f.box4FederalWithholdingCents),
       ...includedW2Gs.map((f) => f.box4FederalWithholdingCents),
+      ...includedLots.map((lot) => lot.box4FedWithheldCents ?? 0),
       ...includedSsa1099s(input.ssa1099s, includesSpouse).map((s) => s.box6FederalTaxWithheldCents),
     ]),
     mode,

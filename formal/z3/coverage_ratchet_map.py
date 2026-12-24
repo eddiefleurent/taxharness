@@ -227,6 +227,7 @@ NON_COMPUTATIONAL_ALLOWLIST: frozenset[str] = frozenset({
     # Types, schemas, parameter tables, and core utilities
     "src/tax/core/schemas-safe-harbors.ts",
     "src/tax/core/box14-ny.ts",
+    "src/tax/core/capital-lot-withholding.ts",
     "src/tax/core/business-investor-params.ts",
     "src/tax/core/community-property-domicile.ts",
     "src/tax/core/continuity.ts",

@@ -1,3 +1,4 @@
+import { withholdingOnFirstPiece } from "./core/capital-lot-withholding.js";
 import type { EngineWarning } from "./core/engine-warning.js";
 import { formatUsd, sumSafeCents } from "./core/money.js";
 import type { CapitalLot, TaxReturnInput } from "./core/schemas.js";
@@ -126,7 +127,7 @@ function pieceLots(lot: CapitalLot, units: number, takes: readonly Take[], suffi
     const tacked = t?.open.entry.tackedAcquiredDate;
     const term = tacked === undefined ? lot.term : (inferHoldingPeriod(tacked, sold) ?? lot.term);
     return {
-      ...lot,
+      ...withholdingOnFirstPiece(lot, i),
       id: i === 0 ? lot.id : suffix(i + 1),
       quantity: whole ? lot.quantity : part / SHARE_SCALE,
       proceedsCents: proceeds[i] ?? 0,

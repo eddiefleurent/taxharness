@@ -21,6 +21,7 @@ import {
   type PriorSubmissionProvenance,
 } from "../../workspace/submitted-provenance.js";
 import { readWorkspaceSidecar, type WorkspaceSidecar } from "../workspace/sidecar.js";
+import type { mergeSubmittedLots } from "./crossfoot.js";
 import { applyForm1098ScheduleAAssembly } from "./form1098-assembly.js";
 import type { DocState, Finding } from "./records.js";
 import { applySpecialFormAssemblies, type EngineSpecialForms, type SpecialContrib } from "./special.js";
@@ -179,7 +180,7 @@ type AssemblyArgs = {
   scheduleCOwner: "primary" | "spouse";
   assembled: PostExtractionAssemblyResult;
   mergedRecords: ReturnType<typeof mergeReconciledWithDraft>;
-  newLots: TaxReturnInput["capitalLots"];
+  lotMerge: ReturnType<typeof mergeSubmittedLots>;
   education: ReturnType<typeof assembleEducationHealth>;
   docStates: DocState[];
   eduContrib: readonly EduContribution[];
@@ -199,7 +200,7 @@ function pushDocFinding(args: AssemblyArgs, index: number, finding: Finding): vo
 }
 
 export function applyGlobalAssemblies(args: AssemblyArgs) {
-  const { draft, filingStatus, scheduleCOwner, assembled, mergedRecords, newLots, education, docStates, eduContrib } = args;
+  const { draft, filingStatus, scheduleCOwner, assembled, mergedRecords, lotMerge, education, docStates, eduContrib } = args;
   const { keptObjects, mergeLineage, warningsList, hasWorkspace, priorProvenance } = args;
   const { reconciled } = assembled;
   for (const warning of assembled.duplicateWarnings) warningsList.push({ code: "native_duplicate", message: warning.message });
@@ -213,7 +214,7 @@ export function applyGlobalAssemblies(args: AssemblyArgs) {
   for (const warning of crossFormatDuplicateWarnings({
     pdfInts: mergedRecords.keptByKind.form1099Ints,
     pdfDivs: mergedRecords.keptByKind.form1099Divs,
-    pdfLots: keptNew(newLots),
+    pdfLots: keptNew(reconciled.capitalLots).filter((lot) => !lotMerge.warnedExisting.has(lot)),
     structuredInts: draft.form1099Ints,
     structuredDivs: draft.form1099Divs,
     structuredLots: draft.capitalLots,
@@ -255,7 +256,7 @@ export function applyGlobalAssemblies(args: AssemblyArgs) {
     draft,
     filingStatus,
     scheduleCOwner,
-    mergedRecords: mergedRecords.records,
+    mergedRecords: { ...mergedRecords.records, capitalLots: lotMerge.lots },
     activeForm1098s,
     scheduleAPopulated,
     hasWorkspace,

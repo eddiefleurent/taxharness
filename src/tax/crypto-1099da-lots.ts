@@ -1,3 +1,4 @@
+import { withholdingOnFirstPiece } from "./core/capital-lot-withholding.js";
 import { sumSafeCents } from "./core/money.js";
 import type { CapitalAcquisition, CapitalLot } from "./core/schemas.js";
 import { form1099DAAssetKey } from "./form-1099-da-reconcile.js";
@@ -305,7 +306,7 @@ export function assignWalletBasis(
       }
       const amounts = splitAmounts(cumulativeUnits);
       if (!unmatched) {
-        const row = pieceLot(disposal.lot, rowId, chunk, proceedsCents, disposal.units, amounts);
+        const row = pieceLot(withholdingOnFirstPiece(disposal.lot, position), rowId, chunk, proceedsCents, disposal.units, amounts);
         if (position === 0) output[disposal.index] = row;
         else appended.push(row);
       }

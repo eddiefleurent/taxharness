@@ -1,7 +1,8 @@
+import { lotFederalWithheldCents } from "./capital-lot-withholding.js";
 import { sumSafeCents } from "./money.js";
 import type { Form1099K, TaxReturnInput } from "./schemas.js";
 
-type InfoInput = Pick<TaxReturnInput, "form1099Gs" | "form1099Ks" | "formW2Gs" | "form1098Es" | "gamblingWinningsCents">;
+type InfoInput = Pick<TaxReturnInput, "form1099Gs" | "form1099Ks" | "formW2Gs" | "form1098Es" | "gamblingWinningsCents" | "capitalLots">;
 
 export function unemploymentCompensationCents(input: InfoInput): number {
   return sumSafeCents(input.form1099Gs.map((f) => f.box1UnemploymentCents));
@@ -24,6 +25,7 @@ export function infoReturnFederalWithheldCents(input: InfoInput): number {
     sumSafeCents(input.form1099Gs.map((f) => f.box4FederalWithholdingCents)),
     sumSafeCents(input.form1099Ks.map((f) => f.box4FederalWithholdingCents)),
     sumSafeCents(input.formW2Gs.map((f) => f.box4FederalWithholdingCents)),
+    lotFederalWithheldCents(input.capitalLots),
   ]);
 }
 

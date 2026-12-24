@@ -1,6 +1,7 @@
 import { CapitalLotSchema, type TaxReturnInputDraft } from "../tax/core/schemas.js";
 import { hasVerifiedLotIdentity, isMaskedAccountId, structuredLotKey } from "./dedupe-lots.js";
 import type { MergeWarningEntry } from "./iso-merge.js";
+import { carryDroppedLotWithholding, LOT_WITHHOLDING_CONFLICT_MESSAGE } from "./lot-withholding-merge.js";
 import type { PageAuditRecord, PdfSource } from "./types.js";
 
 type DraftCapitalLot = NonNullable<TaxReturnInputDraft["capitalLots"]>[number];
@@ -12,6 +13,7 @@ interface CapitalLotMergeResult<T> {
   skipped: number;
   keptIncoming: T[];
   skippedRecords: T[];
+  stateCarriedCount: number;
   warnings: MergeWarningEntry[];
 }
 
@@ -53,7 +55,11 @@ function remappedUploadIndex(
   return undefined;
 }
 
-function mergeCapitalLots<T>(existing: readonly T[], incoming: readonly T[], options: CapitalLotMergeOptions<T>): CapitalLotMergeResult<T> {
+function mergeCapitalLots<T extends DraftCapitalLot>(
+  existing: readonly T[],
+  incoming: readonly T[],
+  options: CapitalLotMergeOptions<T>,
+): CapitalLotMergeResult<T> {
   const replayAvailable = new Map<string, number>();
   const duplicateAvailable = new Map<string, number>();
   for (const record of existing) {
@@ -116,6 +122,7 @@ function mergeCapitalLots<T>(existing: readonly T[], incoming: readonly T[], opt
     records.push(id !== recordId && typeof record === "object" && record !== null && !Array.isArray(record) ? { ...record, id } : record);
   });
 
+  const { stateCarried, conflicts } = carryDroppedLotWithholding(records, existing.length, skippedRecords, capitalLotKeyOf);
   const warnings: MergeWarningEntry[] = [];
   const filename = warningFilename ?? options.filename ?? "Add to current return";
   const label = warningFilename ?? options.filename ?? "the new upload";
@@ -138,6 +145,8 @@ function mergeCapitalLots<T>(existing: readonly T[], incoming: readonly T[], opt
     });
   }
 
+  if (conflicts > 0) warnings.push({ filename, message: `${conflicts} ${LOT_WITHHOLDING_CONFLICT_MESSAGE}` });
+
   const hasSources = options.existingSources !== undefined || Object.keys(sources).length > 0;
   return {
     records,
@@ -145,7 +154,8 @@ function mergeCapitalLots<T>(existing: readonly T[], incoming: readonly T[], opt
     added: records.length - existing.length,
     skipped,
     keptIncoming,
-    skippedRecords,
+    skippedRecords: skippedRecords.filter((record) => !stateCarried.has(record)),
+    stateCarriedCount: stateCarried.size,
     warnings,
   };
 }
@@ -190,6 +200,8 @@ export function mergeDraftCapitalLots(
   sources: Partial<Record<number, PdfSource>> | undefined;
   added: number;
   skipped: number;
+  skippedRecords: DraftCapitalLot[];
+  stateCarriedCount: number;
   warnings: MergeWarningEntry[];
 } {
   const existing = base.taxInput.capitalLots;
@@ -212,10 +224,12 @@ export function mergeDraftCapitalLots(
     resolveId: context.resolveId,
   });
   return {
-    rows: merged.added > 0 ? merged.records : existing !== undefined ? [...existing] : undefined,
+    rows: merged.added > 0 || existing !== undefined ? merged.records : undefined,
     sources: merged.sources,
     added: merged.added,
     skipped: merged.skipped,
+    skippedRecords: merged.skippedRecords,
+    stateCarriedCount: merged.stateCarriedCount,
     warnings: merged.warnings,
   };
 }

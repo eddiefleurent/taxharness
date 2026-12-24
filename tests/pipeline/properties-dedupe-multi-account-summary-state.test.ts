@@ -54,6 +54,7 @@ function runAssembledScenario(input: {
       form1099Gs: [],
       form1099Ks: [],
       formW2Gs: [],
+      capitalLots: [],
     },
     "single",
   );

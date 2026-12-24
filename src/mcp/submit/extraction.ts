@@ -269,7 +269,7 @@ export async function dispatchLocalSubmitExtraction(
     scheduleCOwner,
     assembled,
     mergedRecords,
-    newLots: assembled.reconciled.capitalLots.filter((lot) => !lotMerge.warnedExisting.has(lot)),
+    lotMerge,
     education,
     docStates,
     eduContrib,

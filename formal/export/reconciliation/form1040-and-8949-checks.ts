@@ -531,11 +531,25 @@ export function checkForm1040Lines(
     + exact(engine.uncollectedFicaTaxCents));
   assertCents(`${label} line 24`, line(F.line24TotalTax), line(F.line22TaxAfterCredits) + line(F.line23OtherTaxes));
   assertCents(`${label} engine line 24`, line(F.line24TotalTax), exact(engine.totalTaxCents));
-  const necs = input.form1099Necs.filter((form) => input.filingStatus === "mfj" || form.owner !== "spouse");
+  const includesSpouse = input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse !== true;
+  const owned = <T extends { owner?: string }>(items: readonly T[]): readonly T[] =>
+    includesSpouse ? items : items.filter((item) => item.owner !== "spouse");
   const withheld1099 =
-    [...input.form1099Ints, ...input.form1099Divs, ...input.form1099Rs, ...necs, ...input.form1099Miscs]
-      .reduce((sum, form) => sum + BigInt(form.box4FedWithheldCents), 0n) +
-    input.ssa1099s.reduce((sum, form) => sum + BigInt(form.box6FederalTaxWithheldCents), 0n);
+    [
+      ...owned(input.form1099Ints),
+      ...owned(input.form1099Divs),
+      ...owned(input.form1099Rs),
+      ...owned(input.form1099Necs),
+      ...input.form1099Miscs.filter((form) => includesSpouse || (form.owner ?? (form.subjectToSeTax ? input.scheduleCOwner : "primary")) !== "spouse"),
+    ].reduce((sum, form) => sum + BigInt(form.box4FedWithheldCents), 0n) +
+    [...owned(input.form1099Gs), ...owned(input.form1099Ks), ...owned(input.formW2Gs)].reduce(
+      (sum, form) => sum + BigInt(form.box4FederalWithholdingCents),
+      0n,
+    ) +
+    owned(input.capitalLots).reduce((sum, lot) => sum + BigInt(lot.box4FedWithheldCents ?? 0), 0n) +
+    input.ssa1099s
+      .filter((form) => includesSpouse || form.recipient !== "spouse")
+      .reduce((sum, form) => sum + BigInt(form.box6FederalTaxWithheldCents), 0n);
   const printed25b = roundCents(withheld1099, wholeDollar);
   assertCents(`${label} line 25a`, line(F.line25aW2Withholding),
     exact(engine.totalWithheldCents) - printed25b - exact(engine.additionalMedicareWithheldCents));

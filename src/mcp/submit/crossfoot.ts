@@ -3,6 +3,7 @@ import { crossfootBoxes } from "../../pipeline/crossfoot.js";
 import { hasVerifiedLotIdentity, isMaskedAccountId, structuredLotKey } from "../../pipeline/dedupe-lots.js";
 import { normalizePersistedAccountLast4, reconcileCrossBatchKind } from "../../pipeline/draft-lifecycle-merge.js";
 import { normalizeNativeOwnerHint, normalizeNativeRecipient } from "../../pipeline/ingest-records.js";
+import { carryDroppedLotWithholding, LOT_WITHHOLDING_CONFLICT_MESSAGE } from "../../pipeline/lot-withholding-merge.js";
 import { reconcileNativeBrokerSales } from "../../pipeline/native-pdf/native-1099-b.js";
 import { collectNativePageWarnings } from "../../pipeline/native-pdf/native-page-warnings.js";
 import { nativeRecordIdentity } from "../../pipeline/native-pdf/native-pdf-records.js";
@@ -259,6 +260,8 @@ export function mergeSubmittedLots(
     let verifiedDropped = 0;
     let maskedKept = 0;
     let unverifiedKept = 0;
+    const priorRowCount = rows.length;
+    const droppedLots: CapitalLot[] = [];
     for (const row of state.extracted) {
       if (!isSubmittedLot(row)) continue;
       const key = structuredLotKey(row);
@@ -280,9 +283,13 @@ export function mergeSubmittedLots(
       if (hasVerifiedLotIdentity(row)) {
         if (count <= (verifiedSeen.get(key) ?? 0)) {
           if (!isSameDocReplay) verifiedDropped++;
+          droppedLots.push(row);
           continue;
         }
-        if (isMaskedReplay) continue;
+        if (isMaskedReplay) {
+          droppedLots.push(maskedLot ?? row);
+          continue;
+        }
         verifiedSeen.set(key, count);
         pushLot(row);
         if (matchesMaskedOther) {
@@ -290,7 +297,10 @@ export function mergeSubmittedLots(
           warnedExisting.add(row);
         }
       } else {
-        if (isSameDocReplay || isMaskedReplay) continue;
+        if (isSameDocReplay || isMaskedReplay) {
+          droppedLots.push(isSameDocReplay ? row : (maskedLot ?? row));
+          continue;
+        }
         pushLot(row);
         const priorDocs = seenDocsByKey.get(key);
         const matchesEarlierDoc = priorDocs !== undefined && [...priorDocs].some((prior) => prior !== docKey);
@@ -304,6 +314,15 @@ export function mergeSubmittedLots(
       const docs = seenDocsByKey.get(key) ?? new Set<string>();
       docs.add(docKey);
       seenDocsByKey.set(key, docs);
+    }
+    const { conflicts } = carryDroppedLotWithholding(rows, priorRowCount, droppedLots, structuredLotKey);
+    if (conflicts > 0) {
+      warnings?.push({
+        code: "duplicate_lot",
+        message: `${conflicts} ${LOT_WITHHOLDING_CONFLICT_MESSAGE}`,
+        pageNumber: state.pageNumber,
+        pathDigest: state.pathDigest,
+      });
     }
     if (maskedKept > 0) {
       warnings?.push({

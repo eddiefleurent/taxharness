@@ -1,3 +1,4 @@
+import { lotFormName } from "../../tax/core/capital-lot-withholding.js";
 import { includedSsa1099s, miscOwner } from "../../tax/core/index.js";
 import { sumSafeCents } from "../../tax/core/money.js";
 import { taxParamsFor } from "../../tax/core/params.js";
@@ -78,6 +79,11 @@ function federalWithholdingAttachments(input: TaxReturnInput, includesSpouse: bo
   const includedMiscs = includesSpouse ? input.form1099Miscs : input.form1099Miscs.filter((form) => miscOwner(form, input) !== "spouse");
   if (includedMiscs.some((form) => form.box4FedWithheldCents > 0)) {
     attachments.push("Form 1099-MISC (attach to front of Form 1040 — federal tax withheld in Box 4)");
+  }
+  for (const form of ["1099-B", "1099-DA"] as const) {
+    if (filterOwner(input.capitalLots).some((lot) => lotFormName(lot) === form && (lot.box4FedWithheldCents ?? 0) > 0)) {
+      attachments.push(`Form ${form} (attach to front of Form 1040 — federal tax withheld in Box 4)`);
+    }
   }
   return attachments;
 }
@@ -163,6 +169,10 @@ function stateWithholdingAttachments(input: TaxReturnInput, code: FilingStateCod
   check1099State(filterOwner(input.form1099Necs), (form) => form.stateWithheldCents ?? 0, "Form 1099-NEC");
   const includedMiscs = includesSpouse ? input.form1099Miscs : input.form1099Miscs.filter((form) => miscOwner(form, input) !== "spouse");
   check1099State(includedMiscs, (form) => form.stateWithheldCents ?? 0, "Form 1099-MISC");
+  for (const form of ["1099-B", "1099-DA"] as const) {
+    const lots = filterOwner(input.capitalLots).filter((lot) => lotFormName(lot) === form);
+    check1099State(lots, (lot) => lot.box16StateWithholdingCents ?? 0, `Form ${form}`);
+  }
 
   return attachments;
 }

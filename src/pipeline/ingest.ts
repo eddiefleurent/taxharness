@@ -288,17 +288,17 @@ export async function ingestDocuments(
   const carryforwardFields = structured.carryforwardTaxInput;
   const allInts = reconciled.form1099Ints.concat(tabularInts);
   const allDivs = reconciled.form1099Divs.concat(tabularDivs);
+  const allLots = tabularLots.concat(reconciled.capitalLots);
   const scheduleA =
     carryforwardFields.itemizedDeductionsCents && !carryforwardFields.scheduleA
       ? undefined
       : assembleScheduleAWithSeeding({
           baseScheduleA: carryforwardFields.scheduleA,
           form1098s: reconciled.form1098s,
-          sources: { ...reconciled, form1099Ints: allInts, form1099Divs: allDivs },
+          sources: { ...reconciled, form1099Ints: allInts, form1099Divs: allDivs, capitalLots: allLots },
           filingStatus,
           scheduleCOwner,
         }).scheduleA;
-  const allLots = tabularLots.concat(reconciled.capitalLots);
   const educationHealth = assembleEducationHealth(
     [{ form1098Ts: reconciled.form1098Ts, form1095As: reconciled.form1095As }],
     filingStatus,

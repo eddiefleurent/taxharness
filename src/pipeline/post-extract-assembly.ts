@@ -277,6 +277,7 @@ export function assembleScheduleAWithSeeding(input: {
     form1099Gs: LifecycleReconcileResult["form1099Gs"];
     form1099Ks: LifecycleReconcileResult["form1099Ks"];
     formW2Gs: LifecycleReconcileResult["formW2Gs"];
+    capitalLots: readonly CapitalLot[];
   };
   filingStatus: FilingStatus;
   scheduleCOwner?: "primary" | "spouse";

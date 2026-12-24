@@ -177,6 +177,11 @@ function form1099StateWithholdingWarnings(input: TaxReturnInput): EngineWarning[
     input.formW2Gs.map((row) => ({ state: row.state, stateWithheldCents: row.box15StateWithholdingCents, owner: row.owner })),
     "formW2Gs",
   );
+  check(
+    "Form 1099-B or 1099-DA lot",
+    input.capitalLots.map((row) => ({ state: row.state, stateWithheldCents: row.box16StateWithholdingCents, owner: row.owner })),
+    "capitalLots",
+  );
   return warnings;
 }
 

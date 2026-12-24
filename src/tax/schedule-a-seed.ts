@@ -1,3 +1,4 @@
+import { lotStateWithheldCents } from "./core/capital-lot-withholding.js";
 import { sumSafeCents } from "./core/money.js";
 import { miscOwner } from "./core/params.js";
 import type { FilingStatus, TaxReturnInputDraft } from "./core/schemas.js";
@@ -13,6 +14,7 @@ export interface ScheduleAStateWithholdingSources {
   form1099Gs: readonly NonNullable<TaxReturnInputDraft["form1099Gs"]>[number][];
   form1099Ks: readonly NonNullable<TaxReturnInputDraft["form1099Ks"]>[number][];
   formW2Gs: readonly NonNullable<TaxReturnInputDraft["formW2Gs"]>[number][];
+  capitalLots: readonly NonNullable<TaxReturnInputDraft["capitalLots"]>[number][];
 }
 
 const NYC_LOCALITY = /^(?:nyc|new york(?: city)?)$/;
@@ -66,5 +68,6 @@ export function stateWithholdingCentsForScheduleA(
     if (included(row.owner)) amounts.push(...(row.additionalStates ?? []).map((r) => r.withheldCents), row.box8StateWithholdingCents ?? 0);
   for (const row of sources.formW2Gs)
     if (included(row.owner)) amounts.push(...(row.additionalStates ?? []).map((r) => r.withheldCents), row.box15StateWithholdingCents ?? 0);
+  amounts.push(lotStateWithheldCents(sources.capitalLots.filter((lot) => included(lot.owner))));
   return sumSafeCents(amounts);
 }

@@ -534,6 +534,7 @@ describe("property: Schedule A sales tax election, Form 1098 ingest, return-merg
           box15StateWithholdingCents: 10_00,
         },
       ],
+      capitalLots: [],
     };
     const total = stateWithholdingCentsForScheduleA(sources, "mfj");
     expect(total).toBe(2_195_00);
@@ -555,6 +556,7 @@ describe("property: Schedule A sales tax election, Form 1098 ingest, return-merg
         form1099Gs: sources.form1099Gs,
         form1099Ks: [],
         formW2Gs: [],
+        capitalLots: [],
       },
       "mfj",
     );

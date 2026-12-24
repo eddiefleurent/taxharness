@@ -1,3 +1,4 @@
+import { lotFormName } from "../core/capital-lot-withholding.js";
 import type { Form2441Result } from "../core/form-2441.js";
 import { type ElectiveDeferralsResult, SECTION_402G_BOX12_CODES } from "../core/index.js";
 import { makeLineMath } from "../core/line-math.js";
@@ -362,6 +363,12 @@ export function infoReturnWithholdingFacts(t: LineTrace, input: TaxReturnInput):
     ...factFor(input.form1099Gs, "g", "1099-G"),
     ...factFor(input.form1099Ks, "k", "1099-K"),
     ...factFor(input.formW2Gs, "w2g", "W-2G"),
+    ...includedOwnerEntries(input.capitalLots, input).flatMap(({ doc, index }) => {
+      const cents = doc.box4FedWithheldCents ?? 0;
+      if (cents === 0) return [];
+      const label = `${lotFormName(doc)} lot #${index + 1}`;
+      return [t.fact(`lot.${index + 1}`, label, `input.capitalLots[${index}]`, cents, "box 4 federal tax withheld")];
+    }),
   ];
 }
 

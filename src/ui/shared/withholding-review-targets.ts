@@ -10,6 +10,7 @@ const targetsByGroup: Readonly<Record<string, { anchor: string; label: string }>
   form1099Gs: { anchor: "review-group-form1099Gs", label: "Review 1099-G withholding" },
   form1099Ks: { anchor: "review-group-form1099Ks", label: "Review 1099-K withholding" },
   formW2Gs: { anchor: "review-group-formW2Gs", label: "Review W-2G withholding" },
+  capitalLots: { anchor: "review-group-capitalLots", label: "Review 1099-B or 1099-DA withholding" },
   ssa1099s: { anchor: "review-group-ssa1099s", label: "Review SSA-1099 withholding" },
 };
 

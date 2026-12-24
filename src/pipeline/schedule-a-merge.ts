@@ -80,17 +80,14 @@ type WithholdingInput = Partial<
     | "form1099Gs"
     | "form1099Ks"
     | "formW2Gs"
+    | "capitalLots"
     | "filingStatus"
     | "scheduleCOwner"
   >
 >;
 
-export function scheduleAWithholdingCents(
-  input: WithholdingInput,
-  filingStatus?: FilingStatus,
-  scheduleCOwner?: "primary" | "spouse",
-): number {
-  const sources: ScheduleAStateWithholdingSources = {
+export function scheduleAWithholdingSources(input: WithholdingInput): ScheduleAStateWithholdingSources {
+  return {
     w2s: input.w2s ?? [],
     form1099Rs: input.form1099Rs ?? [],
     form1099Necs: input.form1099Necs ?? [],
@@ -100,9 +97,17 @@ export function scheduleAWithholdingCents(
     form1099Gs: input.form1099Gs ?? [],
     form1099Ks: input.form1099Ks ?? [],
     formW2Gs: input.formW2Gs ?? [],
+    capitalLots: input.capitalLots ?? [],
   };
+}
+
+export function scheduleAWithholdingCents(
+  input: WithholdingInput,
+  filingStatus?: FilingStatus,
+  scheduleCOwner?: "primary" | "spouse",
+): number {
   return stateWithholdingCentsForScheduleA(
-    sources,
+    scheduleAWithholdingSources(input),
     filingStatus ?? input.filingStatus ?? "mfj",
     scheduleCOwner ?? input.scheduleCOwner ?? "primary",
   );
@@ -152,6 +157,7 @@ export function mergeBatchScheduleA(args: {
   recordsAdded: number;
   duplicatesSkipped: number;
   allowMerge: boolean;
+  hasCarriedStateWithholding?: boolean;
   duplicateForm1098s?: readonly Form1098Record[];
   supersededBaseForm1098s?: readonly Form1098Record[];
   supersededIncomingForm1098s?: readonly Form1098Record[];
@@ -165,7 +171,12 @@ export function mergeBatchScheduleA(args: {
       ? mergeForm1098ScheduleA(undefined, args.keptIncomingForm1098s ?? [], 0)
       : rawIncoming;
   const hasSupersededBase = (args.supersededBaseForm1098s?.length ?? 0) > 0;
-  const skipDuplicateOnly = !hasSupersededBase && args.duplicatesSkipped > 0 && args.recordsAdded === 0 && !hasNonSaltScheduleA(incoming);
+  const skipDuplicateOnly =
+    !hasSupersededBase &&
+    !args.hasCarriedStateWithholding &&
+    args.duplicatesSkipped > 0 &&
+    args.recordsAdded === 0 &&
+    !hasNonSaltScheduleA(incoming);
   if (!args.allowMerge || skipDuplicateOnly) return undefined;
   const filingStatus = args.incoming.filingStatus ?? args.base.filingStatus ?? "mfj";
   const scheduleCOwner = args.incoming.scheduleCOwner ?? args.base.scheduleCOwner ?? "primary";
