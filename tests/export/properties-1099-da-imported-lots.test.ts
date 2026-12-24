@@ -540,4 +540,35 @@ describe("Form 1099-DA imported lot reconciliation and wallet basis alignment", 
       },
     });
   });
+
+  it("treats boxless Digital Asset Name wallet CSV sales as unreported I/L without broker missing-basis warnings", () => {
+    runProperty({
+      name: "1099-da-digital-asset-name-wallet",
+      runs: 120,
+      baseSeed: 0xda_11_7e,
+      generate: (rng) => ({
+        asset: rng.pick(ASSETS),
+        longTerm: rng.bool(),
+        dayOffset: rng.int(0, 60),
+        proceedsCents: rng.int(10_000, 2_000_000),
+      }),
+      check: ({ asset, longTerm, dayOffset, proceedsCents }) => {
+        const dateAcquired = longTerm ? "2023-01-10" : "2025-01-10";
+        const csv = [
+          "Symbol,Digital Asset Name,Quantity,Date Acquired,Date Sold,Proceeds,Cost Basis",
+          [asset, `${asset} Token`, "1", dateAcquired, isoDate(dayOffset), centsToUsd(proceedsCents), "0.00"].join(","),
+        ].join("\n");
+        const parsed = parseCapitalCsv(csv, "Self-Custody", "crypto-wallet.csv");
+        expect(parsed.capitalLots).toHaveLength(1);
+        const lot = parsed.capitalLots[0]!;
+        expect(lot.source).toBe("crypto");
+        expect(lot.covered).toBe(false);
+        expect(lot.reportedOn1099B).toBe(false);
+        expect(form8949Box(lot)).toBe(longTerm ? "L" : "I");
+        expect(isMissingBasisDisposal(lot)).toBe(false);
+        expect(reconcileForm1099DA([lot]).missingBasisLots).toEqual([]);
+        expect(capitalWarnings([lot]).filter((warning) => warning.code === "FORM_1099_DA_MISSING_BASIS")).toEqual([]);
+      },
+    });
+  });
 });

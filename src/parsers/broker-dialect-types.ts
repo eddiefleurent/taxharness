@@ -29,5 +29,6 @@ export interface CapitalColumns {
   splitGains: boolean;
   ibkrRowType: number;
   has1099DaHeaders: boolean;
+  has1099DaFormHeaders: boolean;
   crypto: boolean;
 }

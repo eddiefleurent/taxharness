@@ -42,7 +42,7 @@ const NET_PROCEEDS_HEADER_LIST = [
 
 export const NET_PROCEEDS_HEADERS = new Set<string>(NET_PROCEEDS_HEADER_LIST);
 
-export const DA_SPECIFIC_HEADERS = new Set([
+export const DA_FORM_HEADERS = new Set([
   "1acodefordigitalasset",
   "1bnameofdigitalasset",
   "1cnumberofunits",
@@ -61,11 +61,9 @@ export const DA_SPECIFIC_HEADERS = new Set([
   "1099dabox",
   "1099dacategory",
   "form1099dabox",
-  "digitalasset",
-  "digitalassetcode",
-  "digitalassetname",
-  "costbasissource",
 ]);
+
+export const DA_SPECIFIC_HEADERS = new Set([...DA_FORM_HEADERS, "digitalasset", "digitalassetcode", "digitalassetname", "costbasissource"]);
 
 export const CRYPTO_HEADERS = new Set([
   "asset",
