@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { mapSchedule1Fields } from "../../src/export/federal/f1040s1-fields.js";
 import { FORM_7206_FIELDS, mapForm7206Fields } from "../../src/export/federal/f7206-fields.js";
 import { formatIrsDollarString } from "../../src/export/field-format.js";
+import { buildFilingPlan } from "../../src/export/filing-plan/filing-plan.js";
+import { readMcpResource } from "../../src/mcp/core/resources.js";
 import { sumSafeCents } from "../../src/tax/core/money.js";
 import { type FilingStatus, TaxReturnInputSchema, type TaxYear } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
@@ -10,6 +12,7 @@ import {
   FORM_8829_SIMPLIFIED_MAX_SQFT,
   FORM_8829_SIMPLIFIED_RATE_CENTS,
 } from "../../src/tax/form-8829.js";
+import { buildReturnProvenance } from "../../src/tax/provenance/line-provenance.js";
 import { applyRationalTestRate, ROUNDING_MODES, runProperty } from "../helpers/property-harness.js";
 
 const SE_BENEFIT_YEARS: readonly TaxYear[] = [2024, 2025, 2026];
@@ -388,5 +391,168 @@ describe("properties: self-employed health insurance deduction (IRC 162(l), Form
         expect(res.invariants).toEqual([]);
       },
     });
+  });
+});
+
+const OASDI_BASE_BY_YEAR: Record<2024 | 2025 | 2026, number> = { 2024: 168_600_00, 2025: 176_100_00, 2026: 184_500_00 };
+
+function halfSeTaxOracle(combinedProfitCents: number, taxYear: 2024 | 2025 | 2026, wholeDollar: boolean): number {
+  if (combinedProfitCents <= 0) return 0;
+  const seNet = applyRationalTestRate(combinedProfitCents, 9235n, 10000n, wholeDollar);
+  if (seNet < 400_00) return 0;
+  const oasdi = applyRationalTestRate(Math.min(seNet, OASDI_BASE_BY_YEAR[taxYear]), 124n, 1000n, wholeDollar);
+  const medicare = applyRationalTestRate(seNet, 29n, 1000n, wholeDollar);
+  return applyRationalTestRate(oasdi + medicare, 1n, 2n, wholeDollar);
+}
+
+describe("properties: per-business SEP/SE retirement limit (IRC 404(a)(8)(C)-(D), 401(c)(2), Pub. 560)", () => {
+  it("isolates a named profitable business from another business loss and warns when unnamed", () => {
+    runProperty({
+      name: "sep-per-business-profit-and-loss",
+      runs: 100,
+      baseSeed: 4048801,
+      generate: (rng) => ({
+        taxYear: rng.pick([2024, 2025, 2026] as const),
+        roundingMode: rng.pick(ROUNDING_MODES),
+        profitA: rng.cents(2_000, 80_000, false),
+        lossB: rng.cents(1_000, 50_000, false),
+        sepRequest: rng.cents(500, 20_000, false),
+      }),
+      check: ({ taxYear, roundingMode, profitA, lossB, sepRequest }) => {
+        const wholeDollar = roundingMode === "wholeDollar";
+        const businesses = [
+          { id: "biz-plan", owner: "primary" as const, businessName: "Consulting", grossReceiptsCents: profitA },
+          { id: "biz-loss", owner: "primary" as const, businessName: "Accounting", suppliesCents: lossB },
+        ];
+        const halfSe = halfSeTaxOracle(profitA - lossB, taxYear, wholeDollar);
+        const named = calculateReturn({
+          taxYear,
+          filingStatus: "single",
+          roundingMode,
+          state: "none",
+          scheduleCBusinesses: businesses,
+          seRetirement: { planType: "sep_ira", scheduleCBusinessId: "biz-plan", employerContributionCents: sepRequest },
+        });
+        const expectedNet = Math.max(0, profitA - halfSe);
+        const expectedCap = Math.min(applyRationalTestRate(expectedNet, 1n, 5n, wholeDollar), EXPECTED_LIMITS[taxYear].limit415c);
+        const namedSep = named.federal.individualBreaks?.seRetirement;
+        expect(namedSep?.netAdjustedSeEarningsCents).toBe(expectedNet);
+        expect(namedSep?.employerContributionCapCents).toBe(expectedCap);
+        expect(namedSep?.deductionCents).toBe(Math.min(sepRequest, expectedCap));
+        expect(namedSep?.sponsoringBusinessId).toBe("biz-plan");
+        expect(namedSep?.sponsoringBusinessName).toBe("Consulting");
+        expect(named.warnings.some((w) => w.code === "SE_MULTIPLE_BUSINESSES_REVIEW")).toBe(false);
+        expect(named.invariants).toEqual([]);
+
+        const unnamed = calculateReturn({
+          taxYear,
+          filingStatus: "single",
+          roundingMode,
+          state: "none",
+          scheduleCBusinesses: businesses,
+          seRetirement: { planType: "sep_ira", employerContributionCents: sepRequest },
+        });
+        const combinedNet = Math.max(0, profitA - lossB - halfSe);
+        const combinedCap = Math.min(applyRationalTestRate(combinedNet, 1n, 5n, wholeDollar), EXPECTED_LIMITS[taxYear].limit415c);
+        expect(unnamed.federal.individualBreaks?.seRetirement?.deductionCents).toBe(Math.min(sepRequest, combinedCap));
+        const multiWarn = unnamed.warnings.find((w) => w.code === "SE_MULTIPLE_BUSINESSES_REVIEW");
+        expect(multiWarn?.code).toBe("SE_MULTIPLE_BUSINESSES_REVIEW");
+        expect(multiWarn?.message.toLowerCase()).toContain("loss");
+        expect(unnamed.invariants).toEqual([]);
+      },
+    });
+  });
+
+  it("allocates half-SE tax proportionally across multiple profitable businesses and zeroes a loss business", () => {
+    runProperty({
+      name: "sep-per-business-two-profitable-proportionate-half-se",
+      runs: 100,
+      baseSeed: 4048802,
+      generate: (rng) => ({
+        taxYear: rng.pick([2024, 2025, 2026] as const),
+        roundingMode: rng.pick(ROUNDING_MODES),
+        profitA: rng.cents(5_000, 120_000, false),
+        profitB: rng.cents(5_000, 120_000, false),
+        sepRequest: rng.cents(1_000, 40_000, false),
+      }),
+      check: ({ taxYear, roundingMode, profitA, profitB, sepRequest }) => {
+        const wholeDollar = roundingMode === "wholeDollar";
+        const businesses = [
+          { id: "biz-a", owner: "primary" as const, businessName: "Alpha", grossReceiptsCents: profitA },
+          { id: "biz-b", owner: "primary" as const, businessName: "Beta", grossReceiptsCents: profitB },
+        ];
+        const totalHalfSe = halfSeTaxOracle(profitA + profitB, taxYear, wholeDollar);
+        const shareHalfSe = applyRationalTestRate(totalHalfSe, BigInt(profitA), BigInt(profitA + profitB), wholeDollar);
+        const expectedNet = Math.max(0, profitA - shareHalfSe);
+        const expectedCap = Math.min(applyRationalTestRate(expectedNet, 1n, 5n, wholeDollar), EXPECTED_LIMITS[taxYear].limit415c);
+        const res = calculateReturn({
+          taxYear,
+          filingStatus: "single",
+          roundingMode,
+          state: "none",
+          scheduleCBusinesses: businesses,
+          seRetirement: { planType: "sep_ira", scheduleCBusinessId: "biz-a", employerContributionCents: sepRequest },
+        });
+        expect(res.federal.individualBreaks?.seRetirement?.netAdjustedSeEarningsCents).toBe(expectedNet);
+        expect(res.federal.individualBreaks?.seRetirement?.employerContributionCapCents).toBe(expectedCap);
+        expect(res.federal.individualBreaks?.seRetirement?.deductionCents).toBe(Math.min(sepRequest, expectedCap));
+        expect(res.invariants).toEqual([]);
+      },
+    });
+  });
+
+  it("matches $10k profit / $6k loss worked example and surfaces business scoping in provenance, filing plan, and MCP schema", () => {
+    const raw = {
+      taxYear: 2025 as const,
+      filingStatus: "single" as const,
+      roundingMode: "wholeDollar" as const,
+      state: "none" as const,
+      scheduleCBusinesses: [
+        { id: "consulting", owner: "primary" as const, businessName: "Consulting", grossReceiptsCents: 10_000_00 },
+        { id: "accounting", owner: "primary" as const, businessName: "Accounting", suppliesCents: 6_000_00 },
+      ],
+      seRetirement: { planType: "sep_ira" as const, scheduleCBusinessId: "consulting", employerContributionCents: 1_500_00 },
+    };
+    const parsed = TaxReturnInputSchema.parse(raw);
+    const res = calculateReturn(parsed);
+    expect(res.federal.deductibleHalfSeTaxCents).toBe(283_00);
+    expect(res.federal.individualBreaks?.seRetirement?.netAdjustedSeEarningsCents).toBe(9_717_00);
+    expect(res.federal.individualBreaks?.seRetirement?.employerContributionCapCents).toBe(1_943_00);
+    expect(res.federal.individualBreaks?.seRetirement?.deductionCents).toBe(1_500_00);
+    const lossNamed = calculateReturn({
+      ...raw,
+      seRetirement: { planType: "sep_ira", scheduleCBusinessId: "accounting", employerContributionCents: 1_500_00 },
+    });
+    expect(lossNamed.federal.individualBreaks?.seRetirement?.deductionCents).toBe(0);
+    const provenance = buildReturnProvenance(parsed, res);
+    const line16 = provenance.federal.find((entry) => entry.form === "Schedule 1" && entry.line === "16");
+    expect(line16?.steps.at(-1)?.statement).toContain("Consulting");
+    const plan = buildFilingPlan(parsed, res);
+    const contribSection = plan.sections.find((s) => s.id === "contributions");
+    expect(contribSection?.notes.join(" ")).toContain("Consulting");
+    const schemaRes = readMcpResource("taxharness://schema/tax-return-input");
+    if (!schemaRes.ok) throw new Error("expected MCP schema resource");
+    const schema = JSON.parse(schemaRes.content.text) as {
+      properties: Record<string, { description?: string; properties?: Record<string, { description?: string }> }>;
+    };
+    expect(schema.properties.seRetirement?.description).toContain("scheduleCBusinessId");
+    expect(schema.properties.seRetirement?.properties?.scheduleCBusinessId?.description).toBeTypeOf("string");
+
+    const byName = calculateReturn({
+      ...raw,
+      scheduleCBusinesses: [
+        { owner: "primary", businessName: "Consulting", grossReceiptsCents: 10_000_00 },
+        { owner: "primary", businessName: "Accounting", suppliesCents: 6_000_00 },
+      ],
+      seRetirement: { planType: "sep_ira", scheduleCBusinessId: "Consulting", employerContributionCents: 1_500_00 },
+    });
+    expect(byName.federal.individualBreaks?.seRetirement?.deductionCents).toBe(1_500_00);
+
+    const missing = calculateReturn({
+      ...raw,
+      seRetirement: { planType: "sep_ira", scheduleCBusinessId: "nonexistent", employerContributionCents: 1_500_00 },
+    });
+    expect(missing.warnings.some((w) => w.code === "SE_RETIREMENT_BUSINESS_NOT_FOUND")).toBe(true);
+    expect(missing.federal.individualBreaks?.seRetirement?.deductionCents).toBe(743_00);
   });
 });

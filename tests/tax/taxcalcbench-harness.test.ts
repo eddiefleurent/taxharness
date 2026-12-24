@@ -31,14 +31,13 @@ describe("TaxCalcBench correction ledger", () => {
     expect(() => parseCsv('a,"closed" followed by junk')).toThrow("Invalid CSV");
   });
 
-  it("loads all 34 vendor corrections in the six categories and preserves the published key", () => {
+  it("loads all 29 vendor corrections in the five categories and preserves the published key", () => {
     const index = indexCorrections(ledger);
     const rows = [...index.values()].flatMap((group) => [...group.values()]);
-    expect(rows).toHaveLength(34);
+    expect(rows).toHaveLength(29);
     expect([...new Set(rows.map((row) => row.category))].sort()).toEqual([
       "ca-009-mortgage-interest",
       "ny-tuition-credit",
-      "sep-cap",
       "va-19a-19b",
       "va-age-blind-vs-eitc",
       "va-age-deduction",

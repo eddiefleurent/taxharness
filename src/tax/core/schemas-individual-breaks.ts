@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { Form4684InputSchema, InvoluntaryConversionInputSchema } from "./schemas-form-4684.js";
-import { falseBool, monthCount, NonNegativeCentsSchema, nonEmpty, ownerSchema, zeroCents } from "./schemas-forms.js";
+import { falseBool, monthCount, NonNegativeCentsSchema, nonEmpty, optText, ownerSchema, zeroCents } from "./schemas-forms.js";
 import { ABLE_TO_WORK_CONTRIBUTOR_FIELDS, HEALTH_GIVING_INPUT_FIELDS } from "./schemas-health-giving.js";
 import { FORM_4562_VEHICLE_COSTSEG_FIELDS } from "./schemas-safe-harbors.js";
 
@@ -103,6 +103,9 @@ export type HomeOfficeInput = z.infer<typeof HomeOfficeInputSchema>;
 const SeRetirementInputSchema = z.object({
   planType: z.enum(["sep_ira", "solo_401k"]).default("sep_ira"),
   owner: ownerSchema.optional(),
+  scheduleCBusinessId: optText.describe(
+    "Optional id or exact businessName of the sponsoring Schedule C entry in scheduleCBusinesses. Limits contributions to that business's net profit minus its proportionate share of the owner's deductible half of SE tax (IRC 404(a)(8), IRS Pub. 560). Omit to combine all SE earnings for the owner.",
+  ),
   employerContributionCents: zeroCents,
   employeeDeferralCents: zeroCents,
 });
@@ -359,7 +362,7 @@ export const INDIVIDUAL_BREAKS_INPUT_FIELDS = {
     "Home office deduction facts for Schedule C (Form 8829 or simplified method). Amounts are integer cents.",
   ),
   seRetirement: SeRetirementInputSchema.optional().describe(
-    "Self-employed retirement plan (SEP-IRA, SIMPLE, Solo 401(k)) contribution facts. Amounts are integer cents.",
+    "Self-employed retirement plan (SEP-IRA, SIMPLE, Solo 401(k)) contribution facts. Amounts are integer cents. Set scheduleCBusinessId to an entry's id or businessName in scheduleCBusinesses when only one business established the plan.",
   ),
   seHealthInsurance: SeHealthInsuranceInputSchema.optional(),
   homeSale: HomeSaleInputSchema.optional(),

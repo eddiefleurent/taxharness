@@ -197,20 +197,24 @@ export function buildExtraFilingPlanSections(
     pushPositive(contribItems, "HSA direct contributions (primary)", input.hsa.directContributionsCents);
     if (includesSpouse) pushPositive(contribItems, "HSA direct contributions (spouse)", input.hsa.spouseDirectContributionsCents);
   }
-  if (input.seRetirement && (includesSpouse || (input.seRetirement.owner ?? input.scheduleCOwner) !== "spouse")) {
+  const contribNotes: string[] = [];
+  const seRetOwner = f.individualBreaks?.seRetirement?.owner ?? input.seRetirement?.owner ?? input.scheduleCOwner;
+  if (input.seRetirement && (includesSpouse || seRetOwner !== "spouse")) {
     pushPositive(
       contribItems,
       "Self-employed retirement contribution (SEP-IRA/SIMPLE/Solo 401(k))",
       input.seRetirement.employerContributionCents,
     );
     pushPositive(contribItems, "Self-employed retirement employee deferral", input.seRetirement.employeeDeferralCents);
+    const sponsor = f.individualBreaks?.seRetirement?.sponsoringBusinessName ?? f.individualBreaks?.seRetirement?.sponsoringBusinessId;
+    if (sponsor) contribNotes.push(`Self-employed retirement plan limit uses earned income from Schedule C business "${sponsor}".`);
   }
   sections.push({
     id: "contributions",
     title: "IRA / HSA / Retirement Contributions",
     wizardOrder: 8.8,
     present: contribItems.length > 0,
-    notes: [],
+    notes: contribNotes,
     items: contribItems,
   });
 

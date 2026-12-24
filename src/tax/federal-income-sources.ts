@@ -269,6 +269,7 @@ export function calculateFederalIncomeSources(
     { primarySeProfitCents, spouseSeProfitCents, primaryFarmProfitCents, spouseFarmProfitCents, ...k1Se },
     se,
     params.includesSpouseWages,
+    biSources.scheduleCBusinessProfits,
   );
   const care = evaluateForm2441Benefits(
     input,

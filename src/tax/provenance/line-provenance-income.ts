@@ -289,7 +289,9 @@ export function line11(ctx: Ctx): LineProvenance {
       "Self-employed retirement deduction",
       "input.seRetirement",
       breaks?.seRetirement?.deductionCents ?? 0,
-      "SEP/SIMPLE/solo 401(k) deduction",
+      breaks?.seRetirement?.sponsoringBusinessName || breaks?.seRetirement?.sponsoringBusinessId
+        ? `SEP/SIMPLE/solo 401(k) deduction (${breaks.seRetirement.sponsoringBusinessName ?? breaks.seRetirement.sponsoringBusinessId})`
+        : "SEP/SIMPLE/solo 401(k) deduction",
     ],
     [
       "se-health",

@@ -188,6 +188,8 @@ export const WARNING_CODE_TARGETS: Readonly<Record<string, string>> = {
   SCHEDULE_E_REQUIRED: SCHEDULE_E_ANCHOR,
   SCHEDULE_J_PRE_2022_BASE_RATE_APPROXIMATED: "review-section-business-rentals",
   SE_HEALTH_INSURANCE_PTC_CIRCULAR_REVIEW: "review-section-breaks-seHealthInsurance",
+  SE_MULTIPLE_BUSINESSES_REVIEW: "review-section-breaks-seRetirement",
+  SE_RETIREMENT_BUSINESS_NOT_FOUND: "review-section-breaks-seRetirement",
   SINGLE_EMPLOYER_EXCESS_SOCIAL_SECURITY: "review-group-w2s",
   SPOUSE_FORM_1099R_ON_NON_JOINT_RETURN: "review-section-tech",
   SPOUSE_FORM_5329_ON_NON_JOINT_RETURN: "review-section-tech",

@@ -111,6 +111,16 @@ function anonymizeTxfInput(input: TaxReturnInput): TaxReturnInput {
       ...business,
       ...(business.businessName !== undefined ? { businessName: label("Business", business.businessName) } : {}),
     })),
+    ...(input.seRetirement?.scheduleCBusinessId !== undefined
+      ? {
+          seRetirement: {
+            ...input.seRetirement,
+            scheduleCBusinessId: (input.scheduleCBusinesses ?? []).some((b) => b.id === input.seRetirement?.scheduleCBusinessId)
+              ? input.seRetirement.scheduleCBusinessId
+              : label("Business", input.seRetirement.scheduleCBusinessId),
+          },
+        }
+      : {}),
     scheduleEProperties: (input.scheduleEProperties ?? []).map((prop) => ({
       ...prop,
       ...("description" in prop && typeof prop.description === "string" ? { description: label("Property", prop.description) } : {}),

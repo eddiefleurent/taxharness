@@ -215,14 +215,18 @@ export function buildSchedule1(ctx: Ctx): LineProvenance[] {
     part2Parts,
     out,
   );
+  const seRetSponsor =
+    fed.individualBreaks?.seRetirement?.sponsoringBusinessName ?? fed.individualBreaks?.seRetirement?.sponsoringBusinessId;
   emitPartLine(
     ctx,
     "16",
     "Self-employed SEP, SIMPLE, and qualified plans",
     breaks.seRetirementDeductionCents,
-    "input.seRetirement",
-    "Schedule 1 line 16; IRC §404",
-    "Self-employed retirement plan contribution deduction",
+    seRetSponsor ? "input.seRetirement + input.scheduleCBusinesses" : "input.seRetirement",
+    seRetSponsor ? "Schedule 1 line 16; IRC §404(a)(8); IRC §401(c)(2); IRS Pub. 560" : "Schedule 1 line 16; IRC §404",
+    seRetSponsor
+      ? `Self-employed retirement plan contribution deduction limited to sponsoring business "${seRetSponsor}" earned income`
+      : "Self-employed retirement plan contribution deduction",
     part2Parts,
     out,
   );

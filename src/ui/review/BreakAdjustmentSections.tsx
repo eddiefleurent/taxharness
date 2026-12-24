@@ -245,6 +245,14 @@ function SelfEmployedFields({ input, result, onChange }: BreakSectionProps) {
   const plan = input.seRetirement;
   const breaks = result?.federal.individualBreaks;
   const fallback = result ? 0 : undefined;
+  const planOwner = plan?.owner ?? input.scheduleCOwner ?? "primary";
+  const sponsorOptions = (input.scheduleCBusinesses ?? [])
+    .filter((b) => (isJoint(input) ? (b.owner ?? "primary") === planOwner : (b.owner ?? "primary") !== "spouse"))
+    .map((b, idx) => ({
+      value: b.id ?? b.businessName ?? "",
+      label: b.businessName ?? b.principalBusiness ?? b.id ?? `Business ${idx + 1}`,
+    }))
+    .filter((opt) => opt.value.length > 0);
   return (
     <>
       <fieldset
@@ -319,7 +327,26 @@ function SelfEmployedFields({ input, result, onChange }: BreakSectionProps) {
             <OwnerField
               label="Whose business sponsors the plan"
               owner={plan?.owner}
-              onSelect={(owner) => onChange(setSectionField(input, "seRetirement", "owner", owner))}
+              onSelect={(owner) => {
+                const next = setSectionField(input, "seRetirement", "owner", owner);
+                const nextOwner = owner ?? input.scheduleCOwner ?? "primary";
+                const ref = next.seRetirement?.scheduleCBusinessId;
+                const valid =
+                  !ref ||
+                  (next.scheduleCBusinesses ?? []).some(
+                    (b) => (b.owner ?? "primary") === nextOwner && (b.id === ref || b.businessName === ref),
+                  );
+                onChange(valid ? next : setSectionField(next, "seRetirement", "scheduleCBusinessId", undefined));
+              }}
+            />
+          )}
+          {sponsorOptions.length > 0 && (
+            <SelectField
+              label="Sponsoring Schedule C business"
+              value={plan?.scheduleCBusinessId ?? ""}
+              options={[{ value: "", label: "All businesses (combined SE earnings)" }, ...sponsorOptions]}
+              testId="breaks-se-retirement-business"
+              onChange={(value) => onChange(setSectionField(input, "seRetirement", "scheduleCBusinessId", value || undefined))}
             />
           )}
         </div>

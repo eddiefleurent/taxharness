@@ -86,6 +86,7 @@ export function calculateFederalDeductions(
               deductibleHalfSeTaxCents: sumSafeCents([sources.deductibleHalfSeTaxCents, -sources.k1DeductibleHalfSeTaxCents]),
               seRetirementDeductionCents,
               seRetirementOwner: adj.seRetirement?.owner,
+              seRetirementBusinessId: adj.seRetirement?.sponsoringBusinessId,
               seHealthInsuranceDeductionCents,
               seHealthInsuranceOwner: seHealthInsurance?.owner,
               section199aDividendsCents: Math.max(0, reitAndPtpCents),

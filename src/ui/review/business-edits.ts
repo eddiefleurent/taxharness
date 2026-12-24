@@ -102,10 +102,18 @@ export function addScheduleCBusiness(input: TaxReturnInputDraft): TaxReturnInput
 }
 
 export function removeScheduleCBusiness(input: TaxReturnInputDraft, index: number): TaxReturnInputDraft {
-  return withBusinesses(
+  const removed = (input.scheduleCBusinesses ?? [])[index];
+  const next = withBusinesses(
     input,
     (input.scheduleCBusinesses ?? []).filter((_, position) => position !== index),
   );
+  const plan = next.seRetirement;
+  const ref = plan?.scheduleCBusinessId;
+  if (removed && plan && ref && (removed.id === ref || removed.businessName === ref)) {
+    const { scheduleCBusinessId: _cleared, ...restPlan } = plan;
+    return { ...next, seRetirement: Object.keys(restPlan).length > 0 ? restPlan : undefined };
+  }
+  return next;
 }
 
 export function updateScheduleCBusiness(input: TaxReturnInputDraft, index: number, patch: Partial<ScheduleCDraft>): TaxReturnInputDraft {

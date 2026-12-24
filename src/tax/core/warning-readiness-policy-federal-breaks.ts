@@ -5,6 +5,10 @@ export const FEDERAL_BREAKS_WARNING_READINESS_POLICY = {
     disposition: "blocking",
     manualStep: "Recalculate applicable Form 7206 and retirement deductions separately by sponsoring business before filing.",
   },
+  SE_RETIREMENT_BUSINESS_NOT_FOUND: {
+    disposition: "blocking",
+    manualStep: "Select an existing Schedule C business for the self-employed retirement plan or clear scheduleCBusinessId before filing.",
+  },
   CHARITABLE_GIFT_ANNUITY_FORM_1099R_REVIEW: {
     disposition: "confirmable",
     manualStep:
