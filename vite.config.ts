@@ -82,7 +82,7 @@ const ALLOWED_BUILD_WARNING_CODES = new Set<string>([]);
 const REACT_VENDOR_MODULE_PATTERN =
   /(?:[\\/]node_modules[\\/](?:react|react-dom|scheduler)[\\/]|[\\/]src[\\/]ui[\\/](?:chunk-recovery\.ts|components[\\/](?:LazyBoundary|ConfirmDialog|ErrorBoundary|primitives|Field|Dialog|LiveAnnouncer)\.tsx))/;
 const TAX_BREAKS_PATTERN =
-  /[\\/]src[\\/]tax[\\/](?:(?:business-investor|oil-gas|schedule-c)-breaks|individual-break-warnings|opportunity-zones|charitable-gifts|statutory-exclusions|form-1116-[a-z-]+|form-5695)\./;
+  /[\\/]src[\\/]tax[\\/](?:(?:business-investor|oil-gas|schedule-c)-breaks|individual-break-warnings|opportunity-zones|charitable-gifts|statutory-exclusions|form-1040x-(?:settlement|dependents)|form-1116-[a-z-]+|form-5695)\./;
 const TAX_STATE_HELPERS_PATTERN =
   /(?:[\\/]src[\\/]tax[\\/]states[\\/](?:apportionment-ratio|brackets|joint-spouse|move-dates|jurisdictions[\\/]or-federal-subtraction|provisional-params)|[\\/]src[\\/]tax[\\/]core[\\/]box14-ny)\./;
 
