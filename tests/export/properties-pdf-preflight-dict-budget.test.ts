@@ -263,6 +263,50 @@ describe("compressed PDF scan work", () => {
     expect(preflightPdfStructure(bytes, 20_000_000)).toEqual({ compressed: false });
     await expect(preflightPdfBytes(bytes, 20_000_000)).resolves.toEqual({ compressed: false });
   });
+
+  it.each(["ObjStm", "XRef"])("accepts valid uncompressed stream text containing /Type /%s", async (kind) => {
+    await runAsyncProperty({
+      name: "uncompressed stream text markers are not treated as hidden streams",
+      runs: 10,
+      baseSeed: 0x0f1a_0094,
+      generate: (rng) => ({ prefix: "x".repeat(rng.int(0, 64)), suffix: "y".repeat(rng.int(0, 64)) }),
+      check: async ({ prefix, suffix }) => {
+        const doc = await PDFDocument.create();
+        doc.addPage([200, 200]);
+        const body = encoder.encode(`${prefix}/Type /${kind}${suffix}`);
+        doc.context.register(PDFRawStream.of(doc.context.obj({ Type: "EmbeddedFile", Length: body.byteLength }), body));
+        const bytes = await doc.save({ useObjectStreams: false });
+        expect(preflightPdfStructure(bytes, 20_000_000)).toEqual({ compressed: false });
+        await expect(preflightPdfBytes(bytes, 20_000_000)).resolves.toEqual({ compressed: false });
+        const loaded = await PDFDocument.load(bytes);
+        expect(loaded.getPageCount()).toBe(1);
+      },
+    });
+  });
+
+  it.each([3, 6])("accepts an uncompressed stream whose long line begins with %i /Type comment prefixes", async (count) => {
+    await runAsyncProperty({
+      name: "stream body comment lookahead stays linear and bounded",
+      runs: 6,
+      baseSeed: 0x0f1a_0095 + count,
+      generate: (rng) => ({
+        markers: Array.from({ length: count }, (_, i) => `/Type %${i}`).join(""),
+        padding: "A".repeat(rng.int(260_000, 360_000)),
+        trailing: rng.pick(["\n", ""]),
+      }),
+      check: async ({ markers, padding, trailing }) => {
+        const doc = await PDFDocument.create();
+        doc.addPage([200, 200]);
+        const body = encoder.encode(`${markers}${padding}${trailing}`);
+        doc.context.register(PDFRawStream.of(doc.context.obj({ Length: body.byteLength }), body));
+        const bytes = await doc.save({ useObjectStreams: false });
+        expect(preflightPdfStructure(bytes, 20_000_000)).toEqual({ compressed: false });
+        await expect(preflightPdfBytes(bytes, 20_000_000)).resolves.toEqual({ compressed: false });
+        const loaded = await PDFDocument.load(bytes);
+        expect(loaded.getPageCount()).toBe(1);
+      },
+    });
+  });
 });
 
 describe("parseTopLevelDict key-value pairing", () => {

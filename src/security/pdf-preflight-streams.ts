@@ -1,4 +1,4 @@
-import { isPdfSpace, matchesAt, type ParsedDictInfo, readPdfName, SLASH, skipWsAndComments } from "./pdf-preflight-lexer.js";
+import { isPdfSpace, matchesAt, type ParsedDictInfo, readPdfName, SLASH, skipComment, skipWsAndComments } from "./pdf-preflight-lexer.js";
 
 export type StreamKind = "XRef" | "ObjStm" | "Image" | "Stream";
 const [STREAM_BYTES, ENDSTREAM_BYTES] = [
@@ -97,14 +97,19 @@ export function scanStreamCompressedTypeMarkers(
   bytes: Uint8Array,
   start: number,
   end: number,
-  valueAfter: (from: number) => number,
+  valueAfter: (from: number, limit: number) => number,
   visit: (offset: number, kind: "ObjStm" | "XRef") => void,
 ): void {
   for (let i = start; i < end; i++) {
-    if (bytes[i] !== SLASH) continue;
+    const b = bytes[i];
+    if (b === 0x25) {
+      i = Math.min(skipComment(bytes, i, end), end) - 1;
+      continue;
+    }
+    if (b !== SLASH) continue;
     const key = readPdfName(bytes, i, end);
     if (key?.name !== "Type") continue;
-    const cursor = valueAfter(key.end);
+    const cursor = valueAfter(key.end, end);
     if (cursor >= end || bytes[cursor] !== SLASH) continue;
     const val = readPdfName(bytes, cursor, end);
     if (val && (val.name === "ObjStm" || val.name === "XRef")) visit(i, val.name);

@@ -90,8 +90,8 @@ export function hasEncryptDictionary(bytes: Uint8Array): boolean {
 }
 function typeValueScanner(bytes: Uint8Array) {
   let remaining = bytes.length * 2 + 65536;
-  return (from: number): number => {
-    const cursor = skipWsAndComments(bytes, from, bytes.length);
+  return (from: number, limit = bytes.length): number => {
+    const cursor = skipWsAndComments(bytes, from, limit);
     remaining -= cursor - from;
     if (remaining < 0) throw new PdfPageCountError("too_complex");
     return cursor;
@@ -216,7 +216,7 @@ function scanCompressedStructures(bytes: Uint8Array, maxTotalBytes: number): Pre
   };
   const recordCompressed = (pivot: number, kind: "ObjStm" | "XRef") => {
     const dict = findDictBounded(pivot);
-    if (!dict) throw new PdfPageCountError("unreadable");
+    if (!dict) return null;
     if (seenDictStarts.has(dict.start)) return dict;
     seenDictStarts.add(dict.start);
     recordStreamSpan(kind, dict.end, parseTopLevelDict(bytes, dict.start, dict.end));
@@ -288,6 +288,7 @@ function scanCompressedStructures(bytes: Uint8Array, maxTotalBytes: number): Pre
     const val = readPdfName(bytes, cursor);
     if (!val || (val.name !== "ObjStm" && val.name !== "XRef")) continue;
     const dict = recordCompressed(i, val.name);
+    if (!dict) throw new PdfPageCountError("unreadable");
     i = advancePastDict(bytes, i, key.end, dict.end);
   }
   return { compressed, spans, excludedRanges, seenStreamStarts, resolveDeclaredLength };
