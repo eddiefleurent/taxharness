@@ -56,7 +56,7 @@ describe("pr-check planning contracts", () => {
     expect(plan.diffFailed).toBe(false);
     expect(step(plan, "typecheck").commands).toEqual([{ command: "bun", args: ["check", "--no-script"] }]);
     expect(step(plan, "biome").skipped).toBe(false);
-    expect(biomeArgs(plan)).toEqual(["biome", "check", "--error-on-warnings", "src/ai/gateway.ts"]);
+    expect(biomeArgs(plan)).toEqual(["biome", "check", "--error-on-warnings", "--no-errors-on-unmatched", "src/ai/gateway.ts"]);
     expect(biomeArgs(plan)).not.toContain(".");
     expect(step(plan, "ruff").skipped).toBe(true);
     expect(step(plan, "ruff").commands).toEqual([]);
@@ -71,7 +71,7 @@ describe("pr-check planning contracts", () => {
   it("scopes biome to existing changed files and skips when none exist", () => {
     const root = workspace(["src/tax/engine.ts"]);
     const plan = planPrCheck({ base: "origin/main", changed: ["src/tax/engine.ts", "README.md", "deleted.ts"], root });
-    expect(biomeArgs(plan)).toEqual(["biome", "check", "--error-on-warnings", "src/tax/engine.ts"]);
+    expect(biomeArgs(plan)).toEqual(["biome", "check", "--error-on-warnings", "--no-errors-on-unmatched", "src/tax/engine.ts"]);
     const none = planPrCheck({ base: "origin/main", changed: ["README.md"], root });
     expect(step(none, "biome").skipped).toBe(true);
     expect(step(none, "biome").commands).toEqual([]);
@@ -532,7 +532,7 @@ describe("pr-check planning properties", () => {
             expect(biome.commands).toEqual([]);
           } else {
             expect(biome.skipped).toBe(false);
-            expect(biomeArgs(plan)).toEqual(["biome", "check", "--error-on-warnings", ...biomeFiles]);
+            expect(biomeArgs(plan)).toEqual(["biome", "check", "--error-on-warnings", "--no-errors-on-unmatched", ...biomeFiles]);
           }
         }
 

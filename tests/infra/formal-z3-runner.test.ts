@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { DEFAULT_CHECK_TIMEOUT_MS, formatReport, resolveCheckTimeoutMs, runSingleCheck } from "../../scripts/verify/run-formal-z3.js";
 
 const ROOT = process.cwd();
 const FORMAL_DIR = join(ROOT, "formal");
@@ -159,4 +160,77 @@ print(json.dumps({"val": val, "rejected": rejected, "late_elapsed_ms": late_elap
     },
     120_000,
   );
+
+  it.skipIf(!z3Python)("bounds fallback solver threads to sequential execution when TAXHARNESS_Z3_RACE_THREADS=1", () => {
+    const code = `
+import json, sys
+sys.path.insert(0, ${JSON.stringify(Z3_DIR)})
+from z3 import Int, sat, unsat
+import common
+from common import set_race_threads, solve
+
+spawned = 0
+orig_thread = common.threading.Thread
+class CountingThread(orig_thread):
+    def start(self):
+        global spawned
+        spawned += 1
+        return super().start()
+
+common.threading.Thread = CountingThread
+try:
+    x = Int("seqX")
+    set_race_threads(1)
+    res_s, slv_s = solve([x > 10, x < 20], timeout_ms=5000)
+    assert res_s == sat
+    val = slv_s.model().eval(x, model_completion=True).as_long()
+    assert 10 < val < 20
+    res_u, _ = solve([x > 10, x < 5], timeout_ms=5000)
+    assert res_u == unsat
+finally:
+    set_race_threads(None)
+    common.threading.Thread = orig_thread
+
+print(json.dumps({"spawned": spawned, "val": val}))
+`;
+    const run = runPythonSnippet(code, { TAXHARNESS_Z3_FAST_PATH_MS: "0" });
+    expect(run.status, run.stderr).toBe(0);
+    const parsed = JSON.parse(run.stdout) as { spawned: number; val: number };
+    expect(parsed.spawned).toBe(0);
+    expect(parsed.val).toBeGreaterThan(10);
+    expect(parsed.val).toBeLessThan(20);
+  });
+
+  it("terminates timed-out subprocesses with SIGTERM and escalates to SIGKILL when SIGTERM is ignored", async () => {
+    expect(resolveCheckTimeoutMs({}, {})).toBe(DEFAULT_CHECK_TIMEOUT_MS);
+    expect(resolveCheckTimeoutMs({}, { TAXHARNESS_FORMAL_CHECK_TIMEOUT_MS: "45000" })).toBe(45_000);
+    expect(resolveCheckTimeoutMs({ timeoutMs: 250 }, { TAXHARNESS_FORMAL_CHECK_TIMEOUT_MS: "45000" })).toBe(250);
+
+    const termResult = await runSingleCheck({
+      name: "hang-term",
+      command: process.execPath,
+      args: ["-e", "setInterval(() => {}, 1000);"],
+      timeoutMs: 120,
+      killGraceMs: 200,
+    });
+    expect(termResult.timedOut).toBe(true);
+    expect(termResult.exitCode).toBe(124);
+    expect(termResult.signal).toBe("SIGTERM");
+    expect(termResult.spawnError).toContain("timed out after 120ms");
+    const termReport = formatReport([termResult], termResult.durationMs);
+    expect(termReport).toContain("timed out");
+    expect(termReport).toContain("spawn error: timed out after 120ms");
+
+    const killResult = await runSingleCheck({
+      name: "hang-kill",
+      command: process.execPath,
+      args: ["-e", 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000);'],
+      env: { TAXHARNESS_FORMAL_CHECK_TIMEOUT_MS: "120" },
+      killGraceMs: 100,
+    });
+    expect(killResult.timedOut).toBe(true);
+    expect(killResult.exitCode).toBe(124);
+    expect(killResult.signal).toBe("SIGKILL");
+    expect(killResult.spawnError).toContain("timed out after 120ms");
+  }, 15_000);
 });

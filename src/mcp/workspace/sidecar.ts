@@ -101,6 +101,7 @@ interface EffectiveWorkspace {
 
 interface SidecarReconciliationPlan {
   nextSidecar: WorkspaceSidecar | null;
+  targetRevision: number;
   changed: boolean;
   effective: EffectiveWorkspace;
 }
@@ -127,7 +128,12 @@ function effectiveWorkspaceFromSidecar(
 export function planSidecarReconciliation(ref: WorkspaceRef, targetRecord: RevisionRecord): SidecarReconciliationPlan {
   const inspected = inspectWorkspaceSidecar(ref);
   if (!inspected.ok) {
-    return { nextSidecar: null, changed: false, effective: effectiveWorkspaceFromSidecar(targetRecord, null, inspected.warning) };
+    return {
+      nextSidecar: null,
+      targetRevision: targetRecord.revision,
+      changed: false,
+      effective: effectiveWorkspaceFromSidecar(targetRecord, null, inspected.warning),
+    };
   }
   const reconciled = reconcileSidecarConfirmations(inspected.sidecar.confirmations, targetRecord);
   const reconciledDigests = reconcileSidecarSubmittedPathDigests(inspected.sidecar.submittedPathDigests, targetRecord);
@@ -141,7 +147,12 @@ export function planSidecarReconciliation(ref: WorkspaceRef, targetRecord: Revis
       ...(reconciledDigests.next ? { submittedPathDigests: reconciledDigests.next } : {}),
     };
   }
-  return { nextSidecar, changed, effective: effectiveWorkspaceFromSidecar(targetRecord, nextSidecar) };
+  return {
+    nextSidecar,
+    targetRevision: targetRecord.revision,
+    changed,
+    effective: effectiveWorkspaceFromSidecar(targetRecord, nextSidecar),
+  };
 }
 
 export function commitSidecarReconciliationUnlocked(ref: WorkspaceRef, plan: SidecarReconciliationPlan, commit: () => void): void {
@@ -149,9 +160,14 @@ export function commitSidecarReconciliationUnlocked(ref: WorkspaceRef, plan: Sid
     commit();
     return;
   }
-  withSidecarRollback(ref, plan.nextSidecar, () => {
-    commit();
-  });
+  withSidecarRollback(
+    ref,
+    plan.nextSidecar,
+    () => {
+      commit();
+    },
+    plan.targetRevision,
+  );
 }
 
 export function reconcileWorkspaceSidecarUnlocked(ref: WorkspaceRef, targetRecord: RevisionRecord, commit: () => void): void {

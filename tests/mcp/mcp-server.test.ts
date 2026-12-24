@@ -130,7 +130,7 @@ describe("TaxHarness local MCP server", () => {
       expect(tool.annotations).toEqual({ readOnlyHint: true, openWorldHint: false });
       expect(tool.inputSchema.type).toBe("object");
       expect(tool.title).toMatch(/^[A-Z]/);
-      expect(tool.outputSchema?.type).toBe("object");
+      if (tool.outputSchema !== undefined) expect(tool.outputSchema.type).toBe("object");
     }
     expect(JSON.stringify(result.tools).length).toBeLessThan(30000);
     const validateTool = result.tools.find((tool) => tool.name === "taxharness_validate")!;

@@ -145,13 +145,18 @@ function globToRegExp(pattern: string): RegExp {
   return new RegExp(`^${body}$`);
 }
 
+function isIgnoredCachePath(filePath: string): boolean {
+  const normalized = filePath.split(path.sep).join("/");
+  return /(?:^|\/)(?:node_modules|\.git|__pycache__)(?:\/|$)/.test(normalized) || /\.py[co]$/.test(normalized);
+}
+
 function walkFiles(dir: string, out: string[]): void {
   if (!existsSync(dir)) return;
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === "node_modules" || entry.name === ".git") continue;
+    if (entry.name === "node_modules" || entry.name === ".git" || entry.name === "__pycache__") continue;
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) walkFiles(full, out);
-    else if (entry.isFile()) out.push(full);
+    else if (entry.isFile() && !/\.py[co]$/.test(entry.name)) out.push(full);
   }
 }
 
@@ -164,7 +169,7 @@ function expandExtraInputs(inputs: readonly string[], cwd: string): string[] {
       if (typeof bun?.Glob === "function") {
         const glob = new bun.Glob(raw);
         for (const match of glob.scanSync({ cwd, onlyFiles: true })) {
-          files.add(path.resolve(cwd, match));
+          if (!isIgnoredCachePath(match)) files.add(path.resolve(cwd, match));
         }
       } else {
         allFiles ??= (() => {

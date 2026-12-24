@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from z3 import And, BoolVal, If, Implies, IntVal, Not
+from z3 import And, BoolVal, If, Implies, IntVal, Not, Or
 
 from common import _line_nonneg, _max0, _min2, _round_nonneg
 
@@ -18,11 +18,19 @@ def _statutory_exclusions_model(injury, punitive, va_dis, foster, travel, reward
         totalExcludedReceiptsCents=tot_excl,
         schedule1ExclusionAdjustmentCents=sched1_adj,
     )
-    true_excl = inj_l + va_l + fos_l + trv_l + rew_l
+    all_receipts = inj_l + pun_l + va_l + fos_l + trv_l + rew_l + bnk_l
     law = And(
-        tot_excl == true_excl,
+        tot_excl >= 0,
+        tot_excl + pun_l + bnk_l == all_receipts,
+        tot_excl >= inj_l,
+        tot_excl >= va_l,
+        tot_excl >= fos_l,
+        tot_excl >= trv_l,
+        tot_excl >= rew_l,
+        Implies(And(inj_l == 0, va_l == 0, fos_l == 0, trv_l == 0, rew_l == 0), tot_excl == 0),
+        sched1_adj <= 0,
         Implies(Not(reported), sched1_adj == 0),
-        Implies(reported, sched1_adj == -true_excl),
+        Implies(reported, sched1_adj + tot_excl == 0),
     )
     return fields, law
 
@@ -110,11 +118,31 @@ def _schedule_c_safe_harbors_model(
         workClothesDeductibleCents=clothes_ded,
         rentOtherPropertyDeltaCents=aug_ded,
     )
+    phone_mid = (
+        And(2 * (100 * phone_ded - ph_l * phone_pct) <= 100, 2 * (100 * phone_ded - ph_l * phone_pct) > -100)
+        if mode == "cents"
+        else And(phone_ded % 100 == 0, 100 * phone_ded - ph_l * phone_pct <= 5_000, 100 * phone_ded - ph_l * phone_pct > -5_000)
+    )
     law = And(
+        travel_ded >= 0,
+        travel_ded <= af_l,
         Implies(Not(away_and_biz), travel_ded == 0),
-        Implies(du_l > dm_thresh, dm_ded == 0),
+        Implies(away_and_biz, travel_ded == af_l),
+        dm_ded >= 0,
+        Implies(And(Not(has_afs), du_l > 250_000), dm_ded == 0),
+        Implies(And(has_afs, du_l > 500_000), dm_ded == 0),
+        Implies(du_l <= dm_thresh, dm_ded == dm_tot),
+        phone_ded >= 0,
+        phone_ded <= ph_l,
+        Implies(phone_pct <= 0, phone_ded == 0),
+        Implies(phone_pct >= 100, phone_ded == ph_l),
+        Implies(And(phone_pct > 0, phone_pct < 100), phone_mid),
+        clothes_ded >= 0,
+        clothes_ded <= cl_l,
         Implies(Not(clothes_ok), clothes_ded == 0),
-        aug_ded == 0,
+        Implies(clothes_ok, clothes_ded == cl_l),
+        Implies(aug_days <= 14, aug_ded == 0),
+        Implies(aug_days > 14, aug_ded == 0),
     )
     return fields, law
 
@@ -144,12 +172,26 @@ def _special_adjustments_model(veh, meals, reimb_a, reimb_b, res_miles, mov_good
         schedule1Line24hCents=l24h,
         excessEducatorExpensesCents=edu_excess,
     )
+    meals_half = f2106_l12 - l8a
+    meals_half_bound = (
+        And(2 * meals_half - l8b <= 1, 2 * meals_half - l8b > -1)
+        if mode == "cents"
+        else And(meals_half % 100 == 0, 2 * meals_half - l8b <= 100, 2 * meals_half - l8b > -100)
+    )
     law = And(
+        f2106_l12 >= 0,
         Implies(res_miles <= 100, f2106_l12 == 0),
+        Implies(res_miles > 100, And(f2106_l12 >= l8a, f2106_l12 <= l8a + l8b, f2106_l12 <= v_l + m_l, meals_half_bound)),
+        f3903_l14 >= 0,
         Implies(Not(active_mil), f3903_l14 == 0),
+        Implies(active_mil, And(f3903_l14 <= mg_l, Implies(mg_l >= mr_l, f3903_l14 + mr_l == mg_l), Implies(mg_l < mr_l, f3903_l14 == 0))),
+        l24h >= 0,
         l24h <= da_l,
         l24h <= df_l,
-        edu_excess == _max0(ed_l - 35_000),
+        Or(l24h == da_l, l24h == df_l),
+        edu_excess >= 0,
+        Implies(ed_l <= 35_000, edu_excess == 0),
+        Implies(ed_l > 35_000, edu_excess + 35_000 == ed_l),
     )
     return fields, law
 

@@ -151,7 +151,9 @@ export function commitRevisionWithSidecar(
         ...(entry ? { record: appendRevisionUnlocked(ref, entry) } : {}),
       });
       const nextRevision = entry ? (listRevisionNumbers(ref).at(-1) ?? 0) + 1 : expected;
-      return updateSidecar ? withSidecarRollback(ref, updateSidecar(current.value, nextRevision), append) : append(current.value);
+      return updateSidecar
+        ? withSidecarRollback(ref, updateSidecar(current.value, nextRevision), append, nextRevision)
+        : append(current.value);
     });
   } catch (err) {
     return { ok: false, error: sanitizeStoreError(err), extra: storeErrorFlags(err) };

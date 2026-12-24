@@ -227,6 +227,11 @@ def _ordered() -> dict[str, list[str]]:
             'allowsSpouseHsaCoverage: (filingStatus === "mfj" && !isQualifyingSurvivingSpouse) || filingStatus === "mfs",',
         ],
         "src/tax/federal-income-sources.ts": [
+            'const spouseW2WagesCents = params.includesSpouseWages ? line(sumSafeCents(input.w2s.filter((w) => w.owner === "spouse").map((w) => w.box1WagesCents))) : 0;',
+            'const primarySeProfitCents = sumSafeCents([primaryProfitAfterDepCents, -(form8829?.owner === "primary" ? form8829.deductionCents : 0)]);',
+            "const scheduleCNetProfitCents = sumSafeCents([primarySeProfitCents, spouseSeProfitCents]);",
+            "const suppressHomeSaleOnScheduleD = combined121HandledBy8824 || combined121HandledBy1033;",
+            "const rate28GainCents = Math.min(prefCapGainCents, Math.max(0, sumSafeCents([totalRate28SourceCents, -netStLossCents, -priorLtLossCents])));",
             "wagesBeforeTipsCents: sumSafeCents([w2WagesCents, care.result?.taxableEmployerBenefitsCents ?? 0, electiveDeferrals.result?.totalTaxableExcessAddBackCents ?? 0, clergyEval?.result.taxableExcessHousingAllowanceCents ?? 0]),",
         ],
         "src/tax/oil-gas-fixed-point.ts": [

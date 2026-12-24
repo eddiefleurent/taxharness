@@ -1,5 +1,4 @@
 import { PAGE_KINDS, RECORD_ARRAY_KEYS } from "../../ai/native-pdf/native-pdf-schema.js";
-import { TAX_YEARS } from "../../tax/core/schemas.js";
 import { INTENT_SCHEMA_PROPERTY } from "../core/intent.js";
 import type { McpToolDefinition } from "../core/protocol.js";
 import { SUBMIT_BATCH_SCHEMA } from "./batch-schema.js";
@@ -11,6 +10,10 @@ const DOCUMENT_ITEM_PROPERTIES: Record<string, unknown> = {
   sourcePath: { type: "string" },
   documentId: { type: "string" },
   taxYear: { type: "integer" },
+  formType: { type: "string" },
+  record: { type: "object" },
+  kind: { type: "string" },
+  records: { type: "array" },
   priorYearForm1040: { type: "object" },
   ...Object.fromEntries(RECORD_ARRAY_KEYS.map((key) => [key, { type: "array" }])),
 };
@@ -28,12 +31,15 @@ export const LOCAL_SUBMIT_EXTRACTION_TOOL: McpToolDefinition = {
       expectedRevision: { type: "integer" },
       includeInput: { type: "boolean" },
       documents: { type: "array", items: { type: "object", properties: DOCUMENT_ITEM_PROPERTIES } },
-      taxYear: { type: "integer", enum: [...TAX_YEARS] },
+      taxYear: { type: "integer" },
       filingStatus: { type: "string", enum: ["single", "mfj", "hoh", "mfs"] },
       state: { type: "string" },
       intent: INTENT_SCHEMA_PROPERTY,
     },
-    anyOf: [{ required: ["documents"] }, { required: ["batch"] }],
+    oneOf: [
+      { required: ["documents"], not: { required: ["batch"] } },
+      { required: ["batch"], properties: { batch: {}, includeInput: {}, intent: {} }, additionalProperties: false },
+    ],
     additionalProperties: false,
   },
   outputSchema: {

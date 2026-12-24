@@ -6,6 +6,7 @@ import type { HostOutcome } from "./sandbox/code-execute.js";
 import { CODE_LIMITS, type CodeLimits } from "./sandbox/code-execute.js";
 import { CODE_EXECUTE_TOOL, runCodeInWorker } from "./sandbox/code-sandbox.js";
 import type { StdioToolDispatcher, StdioToolOutcome } from "./stdio-dispatch.js";
+import { rankTools } from "./tool-search.js";
 
 export const TOOL_CATEGORIES = [
   "calculate",
@@ -132,28 +133,6 @@ export function resolveToolMode(
 
 const fail = (error: string): McpToolCallResult => toolResult({ error }, true);
 
-function tokens(query: string): string[] {
-  return query
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter((token) => token.length > 1 && token !== "taxharness");
-}
-
-function score(tool: McpToolDefinition, category: string, words: readonly string[]): number {
-  const name = tool.name.replace(/^taxharness_/, "").replaceAll("_", " ");
-  const title = (tool.title ?? "").toLowerCase();
-  const description = tool.description.toLowerCase();
-  return words.reduce(
-    (total, word) =>
-      total +
-      (name.includes(word) ? 3 : 0) +
-      (category.includes(word) ? 2 : 0) +
-      (title.includes(word) ? 2 : 0) +
-      (description.includes(word) ? 1 : 0),
-    0,
-  );
-}
-
 function browse(tools: readonly McpToolDefinition[]): McpToolCallResult {
   const areas: Record<string, Record<string, string>> = {};
   for (const tool of tools) {
@@ -165,6 +144,18 @@ function browse(tools: readonly McpToolDefinition[]): McpToolCallResult {
     areas,
     next: "Search with query or category for input schemas; run a tool with taxharness_tool_call.",
   });
+}
+
+function formatSearchMatch(tool: McpToolDefinition, withSchema: boolean) {
+  return {
+    name: tool.name,
+    area: toolCategory(tool.name) ?? "other",
+    ...(tool.title && { title: tool.title }),
+    description: tool.description,
+    annotations: tool.annotations,
+    ...(withSchema && { inputSchema: tool.inputSchema }),
+    ...(withSchema && tool.outputSchema && { outputSchema: tool.outputSchema }),
+  };
 }
 
 export function searchTools(registered: readonly McpToolDefinition[], args: Record<string, unknown>): McpToolCallResult {
@@ -194,44 +185,19 @@ export function searchTools(registered: readonly McpToolDefinition[], args: Reco
     const withSchema = includeSchema !== false;
     return toolResult({
       total: found.length,
-      matches: found.map((tool) => ({
-        name: tool.name,
-        area: toolCategory(tool.name) ?? "other",
-        ...(tool.title && { title: tool.title }),
-        description: tool.description,
-        annotations: tool.annotations,
-        ...(withSchema && { inputSchema: tool.inputSchema }),
-      })),
+      matches: found.map((tool) => formatSearchMatch(tool, withSchema)),
       ...(notFound.length > 0 && { notFound }),
     });
   }
   const text = (query ?? "").trim();
   if (text.length === 0 && category === undefined) return browse(tools);
   const inArea = tools.filter((tool) => category === undefined || toolCategory(tool.name) === category);
-  const exact = inArea.filter((tool) => tool.name === text.toLowerCase());
-  const words = tokens(text);
-  const ranked =
-    exact.length > 0 || words.length === 0
-      ? exact.length > 0
-        ? exact
-        : inArea
-      : inArea
-          .map((tool) => ({ tool, points: score(tool, toolCategory(tool.name) ?? "", words) }))
-          .filter((entry) => entry.points > 0)
-          .sort((a, b) => b.points - a.points || a.tool.name.localeCompare(b.tool.name))
-          .map((entry) => entry.tool);
+  const ranked = rankTools(inArea, text, toolCategory);
   const shown = ranked.slice(0, MAX_MATCHES);
   const withSchema = includeSchema === true || ranked.length <= SCHEMA_MATCH_LIMIT;
   return toolResult({
     total: ranked.length,
-    matches: shown.map((tool) => ({
-      name: tool.name,
-      area: toolCategory(tool.name) ?? "other",
-      ...(tool.title && { title: tool.title }),
-      description: tool.description,
-      annotations: tool.annotations,
-      ...(withSchema && { inputSchema: tool.inputSchema }),
-    })),
+    matches: shown.map((tool) => formatSearchMatch(tool, withSchema)),
     ...(ranked.length === 0 && { next: "No tools matched. Omit query to browse every tool by area." }),
   });
 }
@@ -254,11 +220,29 @@ function firstText(result: Record<string, unknown>): unknown {
   }
 }
 
+function firstIssueMessage(issues: unknown): string | undefined {
+  if (!Array.isArray(issues)) return undefined;
+  for (const issue of issues) {
+    if (isPlainRecord(issue) && typeof issue.message === "string" && issue.message.length > 0) return issue.message;
+  }
+  return undefined;
+}
+
+function errorMessageFromPayload(payload: unknown): string {
+  if (isPlainRecord(payload)) {
+    if (typeof payload.error === "string" && payload.error.length > 0) return payload.error;
+    return firstIssueMessage(payload.issues) ?? "Tool call failed.";
+  }
+  if (typeof payload === "string" && payload.length > 0) return payload;
+  return "Tool call failed.";
+}
+
 function hostOutcome(result: unknown): HostOutcome {
   if (!isPlainRecord(result)) return { ok: false, error: "Tool call failed." };
   if (result.isError === true) {
-    const payload = firstText(result);
-    return { ok: false, error: isPlainRecord(payload) && typeof payload.error === "string" ? payload.error : "Tool call failed." };
+    const payload = result.structuredContent ?? firstText(result);
+    const error = errorMessageFromPayload(payload);
+    return typeof payload === "object" && payload !== null ? { ok: false, error, details: payload } : { ok: false, error };
   }
   return { ok: true, data: result.structuredContent ?? firstText(result) };
 }

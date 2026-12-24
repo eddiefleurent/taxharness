@@ -4,15 +4,23 @@ import { taxInputJsonSchema } from "./input-diagnostics.js";
 import type { McpResource, McpResourceContent } from "./protocol.js";
 import { MCP_TOOLS } from "./tools.js";
 
+const CATALOG_RESOURCE: McpResource = {
+  uri: "taxharness://catalog",
+  name: "catalog",
+  title: "TaxHarness catalog",
+  description:
+    "Supported tax years, filing statuses, state codes, and every tool name: the 11 HTTP tools plus the stdio-only packet, ingest, workspace, hub, amendment, reasoning, investor and UI bridge tools.",
+  mimeType: "application/json",
+};
+
+const HEADLESS_CATALOG_RESOURCE: McpResource = {
+  ...CATALOG_RESOURCE,
+  description:
+    "Supported tax years, filing statuses, state codes, and every tool name: the 11 HTTP tools plus the stdio-only packet, ingest, workspace, hub, amendment, reasoning, and investor tools.",
+};
+
 export const MCP_RESOURCES: readonly McpResource[] = [
-  {
-    uri: "taxharness://catalog",
-    name: "catalog",
-    title: "TaxHarness catalog",
-    description:
-      "Supported tax years, filing statuses, state codes, and every tool name: the 11 HTTP tools plus the stdio-only packet, ingest, workspace, hub, amendment, reasoning, investor and UI bridge tools.",
-    mimeType: "application/json",
-  },
+  CATALOG_RESOURCE,
   {
     uri: "taxharness://schema/tax-return-input",
     name: "tax-return-input-schema",
@@ -45,6 +53,10 @@ const WORKSPACE_RESOURCE: McpResource = {
   description: "Local stdio workspace workflow: open, patch, explain, compare, check readiness, and opt in to local browser review.",
   mimeType: "text/markdown",
 };
+const HEADLESS_WORKSPACE_RESOURCE: McpResource = {
+  ...WORKSPACE_RESOURCE,
+  description: "Local stdio workspace workflow: open, patch, explain, compare, and check readiness.",
+};
 const EXTRACTION_RECORDS_RESOURCE: McpResource = {
   uri: EXTRACTION_RECORDS_GUIDE_URI,
   name: "extraction-records-guide",
@@ -53,6 +65,17 @@ const EXTRACTION_RECORDS_RESOURCE: McpResource = {
   mimeType: "text/markdown",
 };
 export const LOCAL_MCP_RESOURCES = [...MCP_RESOURCES, WORKSPACE_RESOURCE, EXTRACTION_RECORDS_RESOURCE];
+const HEADLESS_MCP_RESOURCES: readonly McpResource[] = [HEADLESS_CATALOG_RESOURCE, ...MCP_RESOURCES.slice(1)];
+const HEADLESS_LOCAL_MCP_RESOURCES: readonly McpResource[] = [
+  ...HEADLESS_MCP_RESOURCES,
+  HEADLESS_WORKSPACE_RESOURCE,
+  EXTRACTION_RECORDS_RESOURCE,
+];
+
+export function listMcpResources(localStdio = false, headless = false): readonly McpResource[] {
+  if (localStdio) return headless ? HEADLESS_LOCAL_MCP_RESOURCES : LOCAL_MCP_RESOURCES;
+  return headless ? HEADLESS_MCP_RESOURCES : MCP_RESOURCES;
+}
 
 const WORKSPACE_NOTE =
   "Available only over local stdio (bun run mcp; equivalent to bun src/mcp/server.ts); keeps a return in a local workspace with a revision log.";

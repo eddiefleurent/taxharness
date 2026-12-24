@@ -479,18 +479,20 @@ describe("structural invariant: UI network boundaries", () => {
 
 describe("structural invariant: formal verification avoids fake-proof smells", () => {
   const formalDir = "formal";
+  const z3Modules = readdirSync(join(ROOT, formalDir, "z3"))
+    .filter((name) => name.endsWith(".py"))
+    .sort()
+    .map((name) => `${formalDir}/z3/${name}`);
 
-  it("keeps a single Z3 AST without duplicate *_py() concrete mirrors", () => {
-    const z3Modules = readdirSync(join(ROOT, formalDir, "z3"))
-      .filter((name) => name.endsWith(".py"))
-      .sort()
-      .map((name) => `z3/${name}`);
+  it("keeps a single Z3 AST without duplicate *_py() or concrete rounding mirrors", () => {
     expect(z3Modules.length).toBeGreaterThan(0);
-    const mirrors = scanFiles(
-      z3Modules.map((file) => `${formalDir}/${file}`),
-      /^\s*def\s+\w+_py\s*\(/,
-    );
-    expect(mirrors, "evaluate the proven Z3 AST directly via concrete_cents() instead of maintaining *_py() mirrors").toEqual([]);
+    const mirrorRe = /^\s*def\s+(?:\w+_py|_?line_int)\s*\(|\(\s*(?:abs\([^)]+\)|[\w.]+)\s*\+\s*50\s*\)\s*\/\/\s*100/;
+    expect(scanFiles(z3Modules, mirrorRe), "use concrete_cents() on Z3 AST instead of Python mirrors").toEqual([]);
+  });
+
+  it("requires at least one expect_counterexample() call in every formal/z3/*.py module calling prove()", () => {
+    const missingMutants = z3Modules.filter((file) => /\bprove\s*\(/.test(read(file)) && !/\bexpect_counterexample\s*\(/.test(read(file)));
+    expect(missingMutants, "every formal/z3/*.py module calling prove() must call expect_counterexample()").toEqual([]);
   });
 
   it("forbids self-tautological src/ oracle imports in export and state checkers", () => {
@@ -501,16 +503,12 @@ describe("structural invariant: formal verification avoids fake-proof smells", (
     expect(fnStart).toBeGreaterThan(-1);
     const fnEnd = stateSrc.indexOf("\nfunction ", fnStart + 1);
     const fnBody = fnEnd === -1 ? stateSrc.slice(fnStart) : stateSrc.slice(fnStart, fnEnd);
-    expect(fnBody, "use an independent BigInt oracle in verifyApportionmentAndOstc, not src/tax/line-math.ts").not.toMatch(
-      /\bapplyRationalRate\b/,
-    );
+    expect(fnBody, "use an independent BigInt oracle in verifyApportionmentAndOstc").not.toMatch(/\bapplyRationalRate\b/);
   });
 
   it("forbids post-hoc string-literal and mock-body mutant theater in TS formal checkers", () => {
-    const tsFiles = listSource(formalDir);
     const theater = /assert\.throws\(\s*\(\)\s*=>\s*assert\.equal\(\s*["']|\b(?:injectRawIdentifier|stripProviderZdr)\b/;
-    const offenders = scanFiles(tsFiles, theater);
-    expect(offenders, "remove fake mutant theater; test real src/ behavior or use Bun.build source-mutation probes").toEqual([]);
+    expect(scanFiles(listSource(formalDir), theater), "remove fake mutant theater in TS formal checkers").toEqual([]);
   });
 });
 

@@ -1,19 +1,14 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
-import { join, relative, sep } from "node:path";
-import { fileURLToPath } from "node:url";
 import { evaluateExportGate } from "../../src/export/export-gate.js";
 import { calculateReturn, type TaxCalculationResult } from "../../src/tax/engine.js";
 import type { DependentCreditClass, DependentCreditFinding } from "../../src/tax/dependent-credits.js";
 import { filingReadiness, markUnresolvedW2Owners, type FilingReadiness } from "../../src/tax/filing-readiness.js";
-import {
-  WARNING_READINESS_POLICY,
-  warningReadinessPolicy,
-  type EngineWarningCode,
-} from "../../src/tax/core/warning-readiness-policy.js";
+import { warningReadinessPolicy, type EngineWarningCode } from "../../src/tax/core/warning-readiness-policy.js";
 import type { FederalDependent, FilingStatus, RoundingMode, TaxReturnInputDraft, TaxYear, TimelyTin } from "../../src/tax/core/schemas.js";
-import { PROVISIONAL_2026_PARAMS } from "../../src/tax/states/provisional-params.js";
 import { SUPPORTING_FORMS } from "../../src/tax/supporting-forms.js";
+import { verifyWarningPolicyExhaustiveness } from "./readiness-routing-checks.js";
+import { verifyRealBlockingEmissionFixtures } from "./real-emission-fixtures-blocking.js";
+import { verifyRealConfirmableEmissionFixtures } from "./real-emission-fixtures-confirmable.js";
 
 const FILING_STATUSES = ["single", "mfj", "mfs", "hoh"] as const;
 const TAX_YEARS = [2022, 2023, 2024, 2025, 2026] as const;
@@ -25,10 +20,14 @@ const TIN_VALUES: readonly (TimelyTin | undefined)[] = ["work_ssn", "other_timel
 const OPTIONAL_BOOLS: readonly (boolean | undefined)[] = [true, false, undefined];
 const ROSTER_MODES = ["missing_facts", "missing_dependents", "empty_dependents", "with_child"] as const;
 const PRECEDENCE_TINS: readonly ("work_ssn" | "none" | undefined)[] = ["work_ssn", "none", undefined];
+const CONFIRMABLE_MODES = ["none", "unreviewed", "reviewed"] as const;
+const STATE_FENCE_MODES = ["none", "md_taxable", "md_zero_taxable"] as const;
 
 type MultiStateMode = (typeof MULTI_STATE_MODES)[number];
 type MatrixState = (typeof STATES)[number];
 type RosterMode = (typeof ROSTER_MODES)[number];
+type ConfirmableMode = (typeof CONFIRMABLE_MODES)[number];
+type StateFenceMode = (typeof STATE_FENCE_MODES)[number];
 
 interface MatrixARow {
   filingStatus: FilingStatus;
@@ -61,6 +60,8 @@ interface PrecedenceRow {
   specialSituations: boolean | undefined;
   ftcOverCap: boolean;
   primaryTin: "work_ssn" | "none" | undefined;
+  confirmableMode: ConfirmableMode;
+  stateFenceMode: StateFenceMode;
 }
 
 interface ObservedOutcome {
@@ -321,8 +322,6 @@ function matrixBRows(): MatrixBRow[] {
 }
 
 function precedenceRows(): PrecedenceRow[] {
-
-
   const seeds: PrecedenceRow[] = [];
   for (const rosterMode of ROSTER_MODES) {
     for (const box12II of FLAGS) {
@@ -335,6 +334,26 @@ function precedenceRows(): PrecedenceRow[] {
             specialSituations,
             ftcOverCap,
             primaryTin: "work_ssn",
+            confirmableMode: "none",
+            stateFenceMode: "none",
+          });
+        }
+      }
+    }
+  }
+  for (const confirmableMode of CONFIRMABLE_MODES) {
+    for (const stateFenceMode of STATE_FENCE_MODES) {
+      for (const box12II of FLAGS) {
+        for (const ftcOverCap of FLAGS) {
+          seeds.push({
+            taxYear: 2025,
+            rosterMode: "empty_dependents",
+            box12II,
+            specialSituations: false,
+            ftcOverCap,
+            primaryTin: "work_ssn",
+            confirmableMode,
+            stateFenceMode,
           });
         }
       }
@@ -348,6 +367,8 @@ function precedenceRows(): PrecedenceRow[] {
       specialSituations: OPTIONAL_BOOLS,
       ftcOverCap: FLAGS,
       primaryTin: PRECEDENCE_TINS,
+      confirmableMode: CONFIRMABLE_MODES,
+      stateFenceMode: STATE_FENCE_MODES,
     },
     seeds,
     (raw) => ({
@@ -357,6 +378,8 @@ function precedenceRows(): PrecedenceRow[] {
       specialSituations: pickFrom(OPTIONAL_BOOLS, raw.specialSituations, "specialSituations"),
       ftcOverCap: pickFrom(FLAGS, raw.ftcOverCap, "ftcOverCap"),
       primaryTin: pickFrom(PRECEDENCE_TINS, raw.primaryTin, "primaryTin"),
+      confirmableMode: pickFrom(CONFIRMABLE_MODES, raw.confirmableMode, "confirmableMode"),
+      stateFenceMode: pickFrom(STATE_FENCE_MODES, raw.stateFenceMode, "stateFenceMode"),
     }),
   );
 }
@@ -481,22 +504,28 @@ function buildPrecedenceInput(row: PrecedenceRow): TaxReturnInputDraft {
             ? { dependents: [VALID_CHILD] }
             : {}),
       };
+  const state = row.stateFenceMode === "none" ? "NC" : "MD";
+  const wagesCents = row.stateFenceMode === "md_zero_taxable" ? 100_000 : 8_000_000;
+  const fedWithheldCents = row.stateFenceMode === "md_zero_taxable" ? 0 : 2_000_000;
   return {
     taxYear: row.taxYear,
     filingStatus: "single",
     roundingMode: "wholeDollar",
-    state: "NC",
+    state,
     w2s: [{
       id: "w1",
       owner: "primary",
       employer: "Synthetic Employer",
-      box1WagesCents: 8_000_000,
-      box2FedWithheldCents: 2_000_000,
-      state: "NC",
-      box16StateWagesCents: 8_000_000,
+      box1WagesCents: wagesCents,
+      box2FedWithheldCents: fedWithheldCents,
+      state,
+      box16StateWagesCents: wagesCents,
       box17StateWithheldCents: 0,
       ...(row.box12II ? { box12: [{ code: "II", amountCents: 500_000 }] } : {}),
     }],
+    ...(row.stateFenceMode === "md_zero_taxable"
+      ? { earnedIncomeCredit: { qualifyingChildrenCount: 0, meetsAgeAndResidencyRules: false } }
+      : {}),
     ...(row.ftcOverCap
       ? {
           form1099Divs: [{
@@ -505,6 +534,25 @@ function buildPrecedenceInput(row: PrecedenceRow): TaxReturnInputDraft {
             box1aOrdinaryDividendsCents: 100_000,
             box7ForeignTaxPaidCents: 30_100,
           }],
+        }
+      : {}),
+    ...(row.confirmableMode !== "none"
+      ? {
+          form1099SAs: [{
+            id: "sa-prec-1",
+            payerName: "HSA Bank",
+            box1GrossDistributionCents: 100_000,
+            distributionCode: "1",
+            accountType: "hsa" as const,
+          }],
+        }
+      : {}),
+    ...(row.confirmableMode === "reviewed"
+      ? {
+          reviewedWarnings: [
+            "FORM_1099SA_QUALIFIED_EXPENSES_UNCONFIRMED",
+            ...(row.stateFenceMode !== "none" ? ["MD_LOCAL_INCOME_TAX_NOT_INCLUDED"] : []),
+          ],
         }
       : {}),
     ...(federalDependentCredits !== undefined ? { federalDependentCredits } : {}),
@@ -742,8 +790,14 @@ function assertPrecedence(row: PrecedenceRow, observed: ObservedOutcome): void {
   if (row.box12II && expectedFinding !== "medicaid_waiver") {
     expectedCodes.push("MEDICAID_WAIVER_REVIEW");
   }
+  if (row.stateFenceMode === "md_taxable") {
+    expectedCodes.push("MD_LOCAL_INCOME_TAX_NOT_INCLUDED");
+  }
   if (row.ftcOverCap) {
     expectedCodes.push("FTC_FORM_1116_REQUIRED");
+  }
+  if (row.confirmableMode === "unreviewed") {
+    expectedCodes.push("FORM_1099SA_QUALIFIED_EXPENSES_UNCONFIRMED");
   }
   const actualCodes = observed.readiness.reasons.map((r) => r.code);
   assert.deepEqual(actualCodes, expectedCodes, "Precedence readiness reason codes");
@@ -751,6 +805,10 @@ function assertPrecedence(row: PrecedenceRow, observed: ObservedOutcome): void {
     !(actualCodes.includes("DEPENDENT_CREDIT_MEDICAID_WAIVER") && actualCodes.includes("MEDICAID_WAIVER_REVIEW")),
     "Medicaid waiver findings must remain mutually exclusive",
   );
+  if (row.stateFenceMode === "md_zero_taxable") {
+    assert.equal(observed.result.state.taxableIncomeCents, 0, "md_zero_taxable row must have zero MD taxable income");
+    assert.ok(!actualCodes.includes("MD_LOCAL_INCOME_TAX_NOT_INCLUDED"), "Zero MD taxable income must not block");
+  }
   assert.equal(observed.readiness.status, expectedCodes.length === 0 ? "ready" : "draft");
 }
 
@@ -2008,170 +2066,6 @@ function verifyAdditionalReadinessCodes(): number {
   return checks;
 }
 
-const NON_WARNING_TAX_FILES = new Set([
-  "src/tax/invariants.ts",
-  "src/tax/scope-fences.ts",
-  "src/tax/family-filing-readiness.ts",
-  "src/tax/individual-break-steps.ts",
-  "src/tax/pass-through-filing-steps.ts",
-  "src/tax/international-filing-steps.ts",
-  "src/tax/filing-readiness.ts",
-  "src/tax/state-scope-fences.ts",
-  "src/tax/core/warning-readiness-policy.ts",
-  "src/tax/core/warning-readiness-policy-state.ts",
-  "src/tax/core/warning-readiness-policy-federal.ts",
-]);
-
-function walkTsFiles(dir: string): string[] {
-  const out: string[] = [];
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) out.push(...walkTsFiles(full));
-    else if (entry.name.endsWith(".ts")) out.push(full);
-  }
-  return out;
-}
-
-function collectEmittedWarningCodesFromSource(repoRoot: string): string[] {
-  const codes = new Set<string>();
-  for (const file of walkTsFiles(join(repoRoot, "src", "tax"))) {
-    const rel = relative(repoRoot, file).split(sep).join("/");
-    if (NON_WARNING_TAX_FILES.has(rel)) continue;
-    const text = readFileSync(file, "utf8");
-    for (const match of text.matchAll(/code:\s*"([A-Z][A-Z0-9_]{3,})"/g)) {
-      if (match[1]) codes.add(match[1]);
-    }
-    for (const match of text.matchAll(/code:\s*[^?\n]+\?\s*"([A-Z][A-Z0-9_]{3,})"\s*:\s*"([A-Z][A-Z0-9_]{3,})"/g)) {
-      if (match[1]) codes.add(match[1]);
-      if (match[2]) codes.add(match[2]);
-    }
-  }
-  return [...codes].sort((a, b) => a.localeCompare(b));
-}
-
-function verifyWarningPolicyExhaustiveness(): number {
-  const repoRoot = join(fileURLToPath(new URL(".", import.meta.url)), "..", "..");
-  const emittedCodes = collectEmittedWarningCodesFromSource(repoRoot);
-  assert.ok(emittedCodes.length > 0, "Expected to discover emitted warning codes in src/tax/");
-
-  const missingCodes = emittedCodes.filter((code) => warningReadinessPolicy(code) === undefined);
-  assert.deepEqual(missingCodes, [], `Unclassified warning codes absent from WARNING_READINESS_POLICY: ${missingCodes.join(", ")}`);
-
-  const cleanDraft: TaxReturnInputDraft = {
-    taxYear: 2025,
-    filingStatus: "single",
-    roundingMode: "wholeDollar",
-    state: "NC",
-    w2s: [
-      {
-        id: "w1",
-        owner: "primary",
-        employer: "Synthetic Employer",
-        box1WagesCents: 6_000_000,
-        box2FedWithheldCents: 800_000,
-        state: "NC",
-        box16StateWagesCents: 6_000_000,
-        box17StateWithheldCents: 200_000,
-      },
-    ],
-    federalDependentCredits: { primaryTin: "work_ssn", specialSituations: false, dependents: [] },
-  };
-  const cleanResult = calculateReturn(cleanDraft);
-  let checks = 0;
-
-  for (const [code, policy] of Object.entries(WARNING_READINESS_POLICY)) {
-    assert.ok(
-      policy.disposition === "advisory" || policy.disposition === "blocking" || policy.disposition === "confirmable",
-      `Invalid disposition for ${code}`,
-    );
-    const syntheticWarning = { code, message: `Synthetic ${code}` };
-    const withReviewed: TaxReturnInputDraft = { ...cleanDraft, reviewedWarnings: [code] };
-    if (policy.disposition === "blocking") {
-      if ("requiresTaxableIncome" in policy && policy.requiresTaxableIncome) {
-        const withTaxable: TaxCalculationResult = {
-          ...cleanResult,
-          warnings: [syntheticWarning],
-          state: { ...cleanResult.state, taxableIncomeCents: 100_000, warnings: [syntheticWarning] },
-        };
-        const blocked = filingReadiness(cleanDraft, withTaxable);
-        assert.equal(blocked.status, "draft", `Blocking warning ${code} with taxable income must force draft`);
-        assert.ok(blocked.reasons.some((r) => r.code === code), `Blocking warning ${code} missing from reasons`);
-        assert.equal(evaluateExportGate(cleanDraft, withTaxable).ok, false, `Blocking warning ${code} must block export`);
-
-        const stillBlocked = filingReadiness(withReviewed, withTaxable);
-        assert.equal(stillBlocked.status, "draft", `Blocking warning ${code} must not be bypassed by reviewedWarnings`);
-        assert.ok(stillBlocked.reasons.some((r) => r.code === code), `Blocking warning ${code} must remain in reasons`);
-
-        const zeroTaxable: TaxCalculationResult = {
-          ...cleanResult,
-          warnings: [syntheticWarning],
-          state: { ...cleanResult.state, taxableIncomeCents: 0, warnings: [syntheticWarning] },
-        };
-        const unblocked = filingReadiness(cleanDraft, zeroTaxable);
-        assert.ok(
-          !unblocked.reasons.some((r) => r.code === code),
-          `Conditional blocking warning ${code} must not block when taxableIncomeCents === 0`,
-        );
-      } else {
-        const withWarning: TaxCalculationResult = {
-          ...cleanResult,
-          warnings: [syntheticWarning],
-          state: { ...cleanResult.state, warnings: [syntheticWarning] },
-        };
-        const blocked = filingReadiness(cleanDraft, withWarning);
-        assert.equal(blocked.status, "draft", `Blocking warning ${code} must force draft`);
-        assert.ok(blocked.reasons.some((r) => r.code === code), `Blocking warning ${code} missing from reasons`);
-        assert.equal(evaluateExportGate(cleanDraft, withWarning).ok, false, `Blocking warning ${code} must block export`);
-
-        const stillBlocked = filingReadiness(withReviewed, withWarning);
-        assert.equal(stillBlocked.status, "draft", `Blocking warning ${code} must not be bypassed by reviewedWarnings`);
-        assert.ok(stillBlocked.reasons.some((r) => r.code === code), `Blocking warning ${code} must remain in reasons`);
-        assert.equal(evaluateExportGate(withReviewed, withWarning).ok, false, `Blocking warning ${code} must remain blocked`);
-      }
-    } else if (policy.disposition === "confirmable") {
-      const withWarning: TaxCalculationResult = {
-        ...cleanResult,
-        warnings: [syntheticWarning],
-        state: { ...cleanResult.state, warnings: [syntheticWarning] },
-      };
-      const blocked = filingReadiness(cleanDraft, withWarning);
-      assert.equal(blocked.status, "draft", `Confirmable warning ${code} must force draft by default`);
-      assert.ok(blocked.reasons.some((r) => r.code === code), `Confirmable warning ${code} missing from reasons`);
-      assert.equal(evaluateExportGate(cleanDraft, withWarning).ok, false, `Confirmable warning ${code} must block export by default`);
-
-      const confirmed = filingReadiness(withReviewed, withWarning);
-      assert.equal(confirmed.status, "ready", `Confirmable warning ${code} must clear when included in reviewedWarnings`);
-      assert.deepEqual(confirmed.reasons, [], `Confirmable warning ${code} must not leave reasons when confirmed`);
-      assert.equal(evaluateExportGate(withReviewed, withWarning).ok, true, `Confirmable warning ${code} must pass export gate when confirmed`);
-    } else {
-      const withAdvisory: TaxCalculationResult = {
-        ...cleanResult,
-        warnings: [syntheticWarning],
-        state: { ...cleanResult.state, warnings: [syntheticWarning] },
-      };
-      const ready = filingReadiness(cleanDraft, withAdvisory);
-      assert.equal(ready.status, "ready", `Advisory warning ${code} must not force draft`);
-      assert.deepEqual(ready.reasons, [], `Advisory warning ${code} must not add readiness reasons`);
-    }
-    checks++;
-  }
-
-  for (const entry of Object.values(PROVISIONAL_2026_PARAMS)) {
-    const policy = warningReadinessPolicy(entry.code);
-    assert.ok(policy !== undefined, `Provisional 2026 parameter ${entry.code} is absent from WARNING_READINESS_POLICY`);
-    if (entry.status !== "confirmed") {
-      assert.equal(
-        policy.disposition,
-        "blocking",
-        `Non-confirmed provisional 2026 parameter ${entry.code} (status: ${entry.status}) must resolve to blocking, not ${policy.disposition}`,
-      );
-    }
-    checks++;
-  }
-
-  return checks;
-}
-
 export function verifyReadinessMatrix(): ReadinessMatrixReport {
   const seenA = new Set<string>();
   for (const row of matrixARows()) {
@@ -2209,7 +2103,10 @@ export function verifyReadinessMatrix(): ReadinessMatrixReport {
     }
   }
 
-  const additionalReasonChecks = verifyAdditionalReadinessCodes();
+  const additionalReasonChecks =
+    verifyAdditionalReadinessCodes() +
+    verifyRealBlockingEmissionFixtures() +
+    verifyRealConfirmableEmissionFixtures();
   const policyChecks = verifyWarningPolicyExhaustiveness();
 
   return {

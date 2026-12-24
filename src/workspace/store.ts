@@ -3,12 +3,14 @@ import { chmodSync, type FSWatcher, mkdirSync, readdirSync, realpathSync, rename
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, posix, resolve, win32 } from "node:path";
 import { z } from "zod";
+import { recoverWorkspaceOnLock } from "./commit-journal.js";
 import {
   entryKind,
   errorCode,
   isRecord,
   readJson,
   type StoreResult,
+  syncDir,
   validateOutputDir,
   writeAtomicExclusive,
   writeAtomicReplace,
@@ -136,8 +138,9 @@ export function initWorkspaceEntry<Extras extends object>(
   entry: RevisionEntryOf<Extras>,
   beforePublish?: (target: WorkspaceRef) => void,
 ): RevisionRecordOf<Extras> {
-  mkdirSync(dirname(ref.dir), { recursive: true, mode: 0o700 });
-  const staging: WorkspaceRef = { id: ref.id, dir: join(dirname(ref.dir), `.tmp-ws-${process.pid}-${randomUUID()}`) };
+  const parentDir = dirname(ref.dir);
+  mkdirSync(parentDir, { recursive: true, mode: 0o700 });
+  const staging: WorkspaceRef = { id: ref.id, dir: join(parentDir, `.tmp-ws-${process.pid}-${randomUUID()}`) };
   mkdirSync(staging.dir, { mode: 0o700 });
   try {
     mkdirSync(join(staging.dir, REVISIONS_DIR), { mode: 0o700 });
@@ -145,7 +148,9 @@ export function initWorkspaceEntry<Extras extends object>(
     const record = appendRevisionUnlocked(staging, entry);
     beforePublish?.(staging);
     writeMeta(staging, entry.createdAt);
+    syncDir(staging.dir);
     renameSync(staging.dir, ref.dir);
+    syncDir(parentDir);
     return record;
   } catch (err) {
     rmSync(staging.dir, { recursive: true, force: true });
@@ -280,7 +285,10 @@ function sameHead(current: WorkspaceHead, expected: number | WorkspaceHead): boo
 }
 
 export function withWorkspaceLock<T>(ref: WorkspaceRef, fn: () => T): T {
-  return withFileLock(join(ref.dir, LOCK_FILE), fn);
+  return withFileLock(join(ref.dir, LOCK_FILE), () => {
+    recoverWorkspaceOnLock(ref.dir);
+    return fn();
+  });
 }
 
 export function withLock<T>(ref: WorkspaceRef, expected: number | WorkspaceHead, fn: () => T): T {

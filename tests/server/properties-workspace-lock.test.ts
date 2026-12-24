@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as fc from "fast-check";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { normalizeLockHost, WorkspaceBusyError, withFileLock, withFileLockAsync } from "../../src/workspace/lock.js";
+import { normalizeLockHost, tryWithFileLock, WorkspaceBusyError, withFileLock, withFileLockAsync } from "../../src/workspace/lock.js";
 
 const HOST = normalizeLockHost(hostname());
 const TOKEN = "00000000-0000-4000-8000-000000000001";
@@ -69,6 +69,41 @@ async function deadPid(): Promise<number> {
   const { child, pid } = await spawnSleeper();
   await stopChild(child);
   return pid;
+}
+
+function expectSyncGateRelease(lockPath: string, gateContents: string, expected: string): void {
+  const startedAt = Date.now();
+  const result = withFileLock(lockPath, () => {
+    writeFileSync(`${lockPath}.break`, gateContents);
+    return expected;
+  });
+  expect(result).toBe(expected);
+  expect(Date.now() - startedAt).toBeLessThan(1_000);
+  expect(existsSync(lockPath)).toBe(true);
+  unlinkSync(`${lockPath}.break`);
+}
+
+async function expectAsyncGateRelease(lockPath: string, gateContents: string, expected: string, lockRemaining: boolean): Promise<void> {
+  let maxTimerGapMs = 0;
+  let lastTickAt = Date.now();
+  let timer: ReturnType<typeof setInterval> | undefined;
+  try {
+    const result = await withFileLockAsync(lockPath, async () => {
+      writeFileSync(`${lockPath}.break`, gateContents);
+      lastTickAt = Date.now();
+      timer = setInterval(() => {
+        const now = Date.now();
+        maxTimerGapMs = Math.max(maxTimerGapMs, now - lastTickAt);
+        lastTickAt = now;
+      }, 5);
+      return expected;
+    });
+    expect(result).toBe(expected);
+  } finally {
+    if (timer) clearInterval(timer);
+  }
+  expect(maxTimerGapMs).toBeLessThan(30);
+  expect(existsSync(lockPath)).toBe(lockRemaining);
 }
 
 afterEach(async () => {
@@ -136,18 +171,38 @@ describe("Same-host stale lock boot-time and age bounds", () => {
     expect(withFileLock(lockPath, () => "recovered-after-exit")).toBe("recovered-after-exit");
   });
 
-  it("preserves live same-PID locks regardless of mtime while recovering mismatched same-PID locks", () => {
+  it("preserves live same-PID locks regardless of mtime while recovering mismatched and unregistered same-PID locks", async () => {
     const root = tempRoot();
     const liveLock = join(root, ".live.lock");
     withFileLock(liveLock, () => {
       utimesSync(liveLock, 1, 1);
       expect(() => withFileLock(liveLock, () => "stolen")).toThrow(WorkspaceBusyError);
     });
+    expect(
+      tryWithFileLock(liveLock, () => {
+        expect(tryWithFileLock(liveLock, () => "stolen")).toEqual({ acquired: false });
+        return "try-live";
+      }),
+    ).toEqual({ acquired: true, value: "try-live" });
+
+    const asyncLiveLock = join(root, ".async-live.lock");
+    await withFileLockAsync(asyncLiveLock, async () => {
+      utimesSync(asyncLiveLock, 1, 1);
+      expect(() => withFileLock(asyncLiveLock, () => "stolen")).toThrow(WorkspaceBusyError);
+      await expect(withFileLockAsync(asyncLiveLock, async () => "stolen")).rejects.toThrow(WorkspaceBusyError);
+    });
 
     const reusedPidLock = join(root, ".reused.lock");
-    const wrongStarted = Math.max(0, processStartSeconds() - 60);
-    writeFileSync(reusedPidLock, lockLine(HOST, process.pid, wrongStarted));
+    writeFileSync(reusedPidLock, lockLine(HOST, process.pid, Math.max(0, processStartSeconds() - 60)));
     expect(withFileLock(reusedPidLock, () => "reused-pid-recovered")).toBe("reused-pid-recovered");
+
+    const orphanSyncLock = join(root, ".orphan-sync.lock");
+    writeFileSync(orphanSyncLock, lockLine(HOST, process.pid, processStartSeconds()));
+    expect(withFileLock(orphanSyncLock, () => "orphan-sync-recovered")).toBe("orphan-sync-recovered");
+
+    const orphanAsyncLock = join(root, ".orphan-async.lock");
+    writeFileSync(orphanAsyncLock, lockLine(HOST, process.pid, processStartSeconds()));
+    expect(await withFileLockAsync(orphanAsyncLock, async () => "orphan-async-recovered")).toBe("orphan-async-recovered");
   });
 
   it("matches the independent staleness oracle across host, PID, boot-time, and age combinations", async () => {
@@ -160,16 +215,44 @@ describe("Same-host stale lock boot-time and age bounds", () => {
     fc.assert(
       fc.property(
         fc.constantFrom<"same" | "foreign">("same", "foreign"),
-        fc.constantFrom<"self-live" | "self-old" | "other-live" | "other-dead">("self-live", "self-old", "other-live", "other-dead"),
+        fc.constantFrom<"self-live" | "self-orphan" | "self-old" | "other-live" | "other-dead">(
+          "self-live",
+          "self-orphan",
+          "self-old",
+          "other-live",
+          "other-dead",
+        ),
         fc.boolean(),
         fc.boolean(),
         (hostKind, pidKind, preBoot, expiredAge) => {
           const root = tempRoot();
           const lockPath = join(root, ".lock");
+          if (hostKind === "same" && pidKind === "self-live") {
+            withFileLock(lockPath, () => {
+              if (expiredAge) {
+                const oldAt = new Date(Date.now() - OVER_CAP_MS);
+                utimesSync(lockPath, oldAt, oldAt);
+              }
+              expect(() => withFileLock(lockPath, () => "stolen")).toThrow(WorkspaceBusyError);
+            });
+            return;
+          }
+
           const host = hostKind === "same" ? HOST : "other-host.local";
-          const pid = pidKind === "self-live" || pidKind === "self-old" ? process.pid : pidKind === "other-live" ? liveOtherPid : exitedPid;
+          const pid =
+            pidKind === "self-live" || pidKind === "self-orphan" || pidKind === "self-old"
+              ? process.pid
+              : pidKind === "other-live"
+                ? liveOtherPid
+                : exitedPid;
           const started =
-            pidKind === "self-live" ? selfStartS : pidKind === "self-old" ? Math.max(0, selfStartS - 60) : preBoot ? preBootS : nowS;
+            pidKind === "self-live" || pidKind === "self-orphan"
+              ? selfStartS
+              : pidKind === "self-old"
+                ? Math.max(0, selfStartS - 60)
+                : preBoot
+                  ? preBootS
+                  : nowS;
 
           writeFileSync(lockPath, lockLine(host, pid, started));
           if (expiredAge) {
@@ -180,11 +263,9 @@ describe("Same-host stale lock boot-time and age bounds", () => {
           const expectedStale =
             hostKind === "foreign"
               ? expiredAge
-              : pidKind === "self-live"
-                ? false
-                : pidKind === "self-old"
-                  ? true
-                  : expiredAge || preBoot || pidKind === "other-dead";
+              : pidKind === "self-orphan" || pidKind === "self-old"
+                ? true
+                : expiredAge || preBoot || pidKind === "other-dead";
 
           if (expectedStale) {
             expect(withFileLock(lockPath, () => "acquired")).toBe("acquired");
@@ -193,7 +274,7 @@ describe("Same-host stale lock boot-time and age bounds", () => {
           }
         },
       ),
-      { numRuns: 16 },
+      { numRuns: 20 },
     );
   }, 15_000);
 });
@@ -210,14 +291,36 @@ describe("Sidecar gate serialization and inode-verified release", () => {
     await expect(withFileLockAsync(lockPath, async () => "bypassed")).rejects.toThrow(WorkspaceBusyError);
     expect(existsSync(lockPath)).toBe(false);
 
-    const releaser = spawn(
-      "bun",
-      ["-e", `setTimeout(() => { require("node:fs").rmSync(process.argv[1], { force: true }); }, 35);`, gatePath],
-      { stdio: "ignore" },
-    );
+    const releaser = spawn("bun", ["-e", `setTimeout(()=>require("node:fs").rmSync(process.argv[1],{force:true}),35);`, gatePath], {
+      stdio: "ignore",
+    });
     children.push(releaser);
     expect(withFileLock(lockPath, () => "after-gate-release")).toBe("after-gate-release");
     await stopChild(child);
+  });
+
+  it("returns busy immediately from tryWithFileLock while a live .break gate is held and recovers a stale gate on try", async () => {
+    const root = tempRoot();
+    const { child, pid } = await spawnSleeper();
+    const liveGateLock = join(root, ".trylive.lock");
+    writeFileSync(`${liveGateLock}.break`, lockLine(HOST, pid, Math.round(Date.now() / 1000)));
+
+    const tLive = performance.now();
+    expect(tryWithFileLock(liveGateLock, () => "bypassed")).toEqual({ acquired: false });
+    expect(performance.now() - tLive).toBeLessThan(30);
+    expect(existsSync(liveGateLock)).toBe(false);
+    await stopChild(child);
+
+    const exited = await deadPid();
+    const nowS = Math.round(Date.now() / 1000);
+    const staleGateLock = join(root, ".trystale.lock");
+    writeFileSync(`${staleGateLock}.break`, lockLine(HOST, exited, nowS));
+    writeFileSync(`${staleGateLock}.break.break`, lockLine(HOST, exited, nowS));
+    const tStale = performance.now();
+    expect(tryWithFileLock(staleGateLock, () => "try-recovered")).toEqual({ acquired: true, value: "try-recovered" });
+    expect(performance.now() - tStale).toBeLessThan(30);
+    expect(existsSync(staleGateLock)).toBe(false);
+    expect(existsSync(`${staleGateLock}.break`)).toBe(false);
   });
 
   it("recovers stale .break chains up to bounded depth and rejects deeper chains", async () => {
@@ -301,6 +404,59 @@ describe("Sidecar gate serialization and inode-verified release", () => {
     expect(symResult).toBe("sym-ok");
     expect(lstatSync(symLock).isSymbolicLink()).toBe(true);
   });
+
+  it("clears contested empty .break gates past unreadable stale window without blocking async event loop", async () => {
+    const root = tempRoot();
+
+    const syncLock = join(root, ".contested-sync.lock");
+    expectSyncGateRelease(syncLock, "", "sync-done");
+    expect(withFileLock(syncLock, () => "sync-followup")).toBe("sync-followup");
+    expect(existsSync(syncLock)).toBe(false);
+
+    const asyncLock = join(root, ".contested-async.lock");
+    await expectAsyncGateRelease(asyncLock, "", "async-done", false);
+    expect(await withFileLockAsync(asyncLock, async () => "async-followup")).toBe("async-followup");
+  }, 15_000);
+
+  it("does not stall sync release or pause async timers while a live .break gate stays busy", async () => {
+    const root = tempRoot();
+    const { pid } = await spawnSleeper();
+    const liveGate = lockLine(HOST, pid, Math.round(Date.now() / 1000));
+
+    const syncLock = join(root, ".live-gate-sync.lock");
+    expectSyncGateRelease(syncLock, liveGate, "sync-live-done");
+    expect(withFileLock(syncLock, () => "sync-live-followup")).toBe("sync-live-followup");
+
+    const asyncLock = join(root, ".live-gate-async.lock");
+    await expectAsyncGateRelease(asyncLock, liveGate, "async-live-done", true);
+    unlinkSync(`${asyncLock}.break`);
+    expect(await withFileLockAsync(asyncLock, async () => "async-live-followup")).toBe("async-live-followup");
+  }, 15_000);
+
+  it("recovers orphaned same-PID lock immediately after persistent gate contention while preserving return and error semantics", async () => {
+    const root = tempRoot();
+    const { pid } = await spawnSleeper();
+    const liveGate = lockLine(HOST, pid, Math.round(Date.now() / 1000));
+
+    const returnLock = join(root, ".persist-return.lock");
+    const returnGate = `${returnLock}.break`;
+    await expectAsyncGateRelease(returnLock, liveGate, "kept-value", true);
+    unlinkSync(returnGate);
+    expect(withFileLock(returnLock, () => "recovered-sync")).toBe("recovered-sync");
+
+    const errorLock = join(root, ".persist-error.lock");
+    const errorGate = `${errorLock}.break`;
+    const boom = new Error("callback-boom");
+    await expect(
+      withFileLockAsync(errorLock, async () => {
+        writeFileSync(errorGate, liveGate);
+        throw boom;
+      }),
+    ).rejects.toBe(boom);
+    expect(existsSync(errorLock)).toBe(true);
+    unlinkSync(errorGate);
+    expect(await withFileLockAsync(errorLock, async () => "recovered-async")).toBe("recovered-async");
+  }, 15_000);
 
   it("maintains strict mutual exclusion across concurrent processes racing stale recovery, creation, and release", async () => {
     const root = tempRoot();
