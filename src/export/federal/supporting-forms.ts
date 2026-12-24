@@ -1,7 +1,7 @@
 import type { TaxReturnInput, TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { AttachedIrsForm, FamilyFilingItem } from "../../tax/index.js";
-import { hasFormTemplateForYear } from "../acroform-manifest.js";
+import { acroFormTemplatesForYear, hasFormTemplateForYear } from "../acroform-manifest.js";
 import { hasOfficialAcroFormTemplates } from "../acroform-years.js";
 import { parseExportInput } from "../parse-export-input.js";
 import { form461Triggered, mapForm461Fields } from "./f461-fields.js";
@@ -329,7 +329,10 @@ export function planSupportingForms(
   const manualSteps: FamilyFilingItem[] = [];
   const reasons: FamilyFilingItem[] = [];
   const failureByKey = new Map(loadFailures.map((failure) => [failure.key, failure.reason]));
-  for (const key of triggeredSupportingForms(input, result, { parsedInput: input })) {
+  for (const key of triggeredSupportingForms(input, result, {
+    parsedInput: input,
+    includeUnsupportedYears: acroFormTemplatesForYear(result.federal.taxYear) !== undefined,
+  })) {
     const definition = SUPPORTING_FORMS[key];
     const values = resolveSupportingFormMapper(definition, result.federal.taxYear)(input, result);
     if (values.divergence) {
@@ -369,7 +372,9 @@ export async function loadSupportingTemplates(
   result: TaxCalculationResult,
   load: (key: SupportingIrsFormKey) => Promise<Uint8Array | undefined>,
 ): Promise<SupportingTemplateLoadResult> {
-  const keys = triggeredSupportingForms(rawInput, result);
+  const keys = triggeredSupportingForms(rawInput, result, {
+    includeUnsupportedYears: acroFormTemplatesForYear(result.federal.taxYear) !== undefined,
+  });
   const templateKeys = [...new Set(keys.map(supportingTemplateKey))];
   const templates: SupportingTemplates = {};
   const failures: SupportingTemplateLoadFailure[] = [];

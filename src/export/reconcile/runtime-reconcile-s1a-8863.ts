@@ -1,8 +1,7 @@
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import { scheduleOneADeductionsCents } from "../../tax/index.js";
-import { SCHEDULE_1A_FIELDS } from "../federal/f1040s1a-fields.js";
-import { SCHEDULE_1A_2026_FIELDS } from "../federal/f1040s1a-fields-2026.js";
+import { acroFormYearPipeline } from "../acroform-year-registry.js";
 import { FORM_8863_FIELDS } from "../federal/f8863-fields.js";
 import { createSupportingReconciler } from "./runtime-reconcile-helpers.js";
 import type { SupportingFormValuesMap } from "./runtime-reconcile-shared.js";
@@ -34,10 +33,10 @@ export function reconcileSchedule1AAndForm8863(
 
   const s1a = primary("f1040s1a");
   if (s1a) {
-    const is2026 = f.taxYear >= 2026;
-    const fields = is2026 ? SCHEDULE_1A_2026_FIELDS : SCHEDULE_1A_FIELDS;
-    const totalField = is2026 ? SCHEDULE_1A_2026_FIELDS.line44Total : SCHEDULE_1A_FIELDS.line38Total;
-    const expectedTotal = is2026 ? scheduleOneADeductionsCents(f) : f.obbbDeductionsCents;
+    const s1aYear = acroFormYearPipeline(f.taxYear).supportingReconcile.f1040s1a;
+    const fields = s1aYear.fields;
+    const totalField = s1aYear.layout === "2026" ? s1aYear.fields.line44Total : s1aYear.fields.line38Total;
+    const expectedTotal = s1aYear.layout === "2026" ? scheduleOneADeductionsCents(f) : f.obbbDeductionsCents;
     if (f.obbbDeductions) {
       check(s1a, fields.line2bForm2555Exclusion, f.obbbDeductions.form2555ExclusionAddBackCents);
       check(s1a, fields.line2cForm2555HousingDeduction, f.obbbDeductions.form2555HousingDeductionAddBackCents);

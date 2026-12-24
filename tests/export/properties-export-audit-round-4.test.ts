@@ -1,5 +1,6 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { acroFormYearPipeline } from "../../src/export/acroform-year-registry.js";
 import { FORM_1040_FIELDS, mapForm1040Fields } from "../../src/export/federal/f1040-fields.js";
 import { mapScheduleDFields, SCHEDULE_D_FIELDS } from "../../src/export/federal/f1040sd-fields.js";
 import { countForm8949Sheets, mapForm8949Sheets } from "../../src/export/federal/f8949-fields.js";
@@ -98,8 +99,9 @@ describe("export audit round 4", () => {
           }),
         );
         const result = calculateReturn(input);
-        const mapped = mapForm1040Fields(input, result);
-        expect(mapped.checkboxes[FORM_1040_FIELDS.digitalAssetsYes]).toBe(joint);
+        const yearPipeline = acroFormYearPipeline(taxYear);
+        const mapped = yearPipeline.mapForm1040Fields(input, result);
+        expect(mapped.checkboxes[yearPipeline.form1040.fields.digitalAssetsYes]).toBe(joint);
         expect(() => reconcileOfficialPdfFields(input, result, { form1040: mapped })).not.toThrow();
       }
     }

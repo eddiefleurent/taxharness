@@ -8,7 +8,8 @@ import type { FormFieldValues } from "../field-format.js";
 import { fillOilGasScheduleCCopy, fillScalarScheduleCCopy, scheduleCFieldsForYear, writePartVExpenses } from "./f1040sc-copies.js";
 import { divergence, returnParams, type SupportingFormFields, supportingFieldWriter } from "./supporting-kit.js";
 
-export { SCHEDULE_C_FIELDS, SCHEDULE_C_PART_V_ROWS } from "./f1040sc-copies.js";
+export { scheduleCFieldsForYear, scheduleCPartVRowsForYear } from "./f1040sc-copies.js";
+export { SCHEDULE_C_FIELDS, SCHEDULE_C_PART_V_ROWS } from "./f1040sc-field-defs.js";
 
 function fillItemizedScheduleCCopy(
   biz: ScheduleCBusiness,

@@ -2,7 +2,7 @@ import { sumSafeCents } from "../../tax/core/money.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import { FORM_461_FIELDS } from "../federal/f461-fields.js";
 import { FORM_982_FIELDS } from "../federal/f982-fields.js";
-import { SCHEDULE_C_FIELDS, SCHEDULE_C_PART_V_ROWS } from "../federal/f1040sc-fields.js";
+import { scheduleCFieldsForYear, scheduleCPartVRowsForYear } from "../federal/f1040sc-fields.js";
 import {
   FORM_4562_FIELDS,
   FORM_4562_PART_VI_ROWS,
@@ -22,39 +22,40 @@ import { createSupportingReconciler } from "./runtime-reconcile-helpers.js";
 import type { SupportingFormValuesMap } from "./runtime-reconcile-shared.js";
 import { checkEqual, type ExportReconciliationIssue, readFieldCents } from "./runtime-reconcile-shared.js";
 
-const SCHEDULE_C_EXPENSE_FIELDS = [
-  SCHEDULE_C_FIELDS.line8Advertising,
-  SCHEDULE_C_FIELDS.line9CarAndTruck,
-  SCHEDULE_C_FIELDS.line10CommissionsFees,
-  SCHEDULE_C_FIELDS.line11ContractLabor,
-  SCHEDULE_C_FIELDS.line12Depletion,
-  SCHEDULE_C_FIELDS.line13Depreciation,
-  SCHEDULE_C_FIELDS.line14EmployeeBenefits,
-  SCHEDULE_C_FIELDS.line15Insurance,
-  SCHEDULE_C_FIELDS.line16aInterestMortgage,
-  SCHEDULE_C_FIELDS.line16bInterestOther,
-  SCHEDULE_C_FIELDS.line17LegalProfessional,
-  SCHEDULE_C_FIELDS.line18OfficeExpense,
-  SCHEDULE_C_FIELDS.line19PensionProfitSharing,
-  SCHEDULE_C_FIELDS.line20aRentVehicles,
-  SCHEDULE_C_FIELDS.line20bRentOtherProperty,
-  SCHEDULE_C_FIELDS.line21RepairsMaintenance,
-  SCHEDULE_C_FIELDS.line22Supplies,
-  SCHEDULE_C_FIELDS.line23TaxesLicenses,
-  SCHEDULE_C_FIELDS.line24aTravel,
-  SCHEDULE_C_FIELDS.line24bDeductibleMeals,
-  SCHEDULE_C_FIELDS.line25Utilities,
-  SCHEDULE_C_FIELDS.line26Wages,
-  SCHEDULE_C_FIELDS.line27aEnergyEfficient,
-  SCHEDULE_C_FIELDS.line27bOtherExpenses,
-] as const;
-
 export function reconcileScheduleCForms(
   result: TaxCalculationResult,
   forms: SupportingFormValuesMap,
   issues: ExportReconciliationIssue[],
 ): void {
   const f = result.federal;
+  const F = scheduleCFieldsForYear(f.taxYear);
+  const partVRows = scheduleCPartVRowsForYear(f.taxYear);
+  const expenseFields = [
+    F.line8Advertising,
+    F.line9CarAndTruck,
+    F.line10CommissionsFees,
+    F.line11ContractLabor,
+    F.line12Depletion,
+    F.line13Depreciation,
+    F.line14EmployeeBenefits,
+    F.line15Insurance,
+    F.line16aInterestMortgage,
+    F.line16bInterestOther,
+    F.line17LegalProfessional,
+    F.line18OfficeExpense,
+    F.line19PensionProfitSharing,
+    F.line20aRentVehicles,
+    F.line20bRentOtherProperty,
+    F.line21RepairsMaintenance,
+    F.line22Supplies,
+    F.line23TaxesLicenses,
+    F.line24aTravel,
+    F.line24bDeductibleMeals,
+    F.line25Utilities,
+    F.line26Wages,
+    F.line27aEnergyEfficient,
+    F.line27bOtherExpenses,
+  ] as const;
   const { copiesOf, sumCheck } = createSupportingReconciler(result, forms, issues);
   const scTriggered = f.scheduleCNetProfitCents !== 0 || f.hasScheduleCActivity === true;
   const scCopies = copiesOf("f1040sc");
@@ -68,30 +69,30 @@ export function reconcileScheduleCForms(
       continue;
     }
     let partVSum = 0n;
-    for (const row of SCHEDULE_C_PART_V_ROWS) {
+    for (const row of partVRows) {
       partVSum += readFieldCents(issues, "supporting", copy.text, row.amount);
     }
-    const line48 = readFieldCents(issues, "supporting", copy.text, SCHEDULE_C_FIELDS.line48TotalOtherExpenses);
-    const line27b = readFieldCents(issues, "supporting", copy.text, SCHEDULE_C_FIELDS.line27bOtherExpenses);
-    checkEqual(issues, "supporting", "part_v_sum_mismatch", partVSum, line48, SCHEDULE_C_FIELDS.line48TotalOtherExpenses);
-    checkEqual(issues, "supporting", "line_mismatch", line48, line27b, SCHEDULE_C_FIELDS.line27bOtherExpenses);
+    const line48 = readFieldCents(issues, "supporting", copy.text, F.line48TotalOtherExpenses);
+    const line27b = readFieldCents(issues, "supporting", copy.text, F.line27bOtherExpenses);
+    checkEqual(issues, "supporting", "part_v_sum_mismatch", partVSum, line48, F.line48TotalOtherExpenses);
+    checkEqual(issues, "supporting", "line_mismatch", line48, line27b, F.line27bOtherExpenses);
 
     let expenseSum = 0n;
-    for (const field of SCHEDULE_C_EXPENSE_FIELDS) {
+    for (const field of expenseFields) {
       expenseSum += readFieldCents(issues, "supporting", copy.text, field);
     }
-    const line28 = readFieldCents(issues, "supporting", copy.text, SCHEDULE_C_FIELDS.line28TotalExpenses);
-    checkEqual(issues, "supporting", "line_mismatch", expenseSum, line28, SCHEDULE_C_FIELDS.line28TotalExpenses);
+    const line28 = readFieldCents(issues, "supporting", copy.text, F.line28TotalExpenses);
+    checkEqual(issues, "supporting", "line_mismatch", expenseSum, line28, F.line28TotalExpenses);
 
-    const line7 = readFieldCents(issues, "supporting", copy.text, SCHEDULE_C_FIELDS.line7GrossIncome);
-    const line29 = readFieldCents(issues, "supporting", copy.text, SCHEDULE_C_FIELDS.line29TentativeProfit);
-    checkEqual(issues, "supporting", "line_mismatch", line7 - line28, line29, SCHEDULE_C_FIELDS.line29TentativeProfit);
+    const line7 = readFieldCents(issues, "supporting", copy.text, F.line7GrossIncome);
+    const line29 = readFieldCents(issues, "supporting", copy.text, F.line29TentativeProfit);
+    checkEqual(issues, "supporting", "line_mismatch", line7 - line28, line29, F.line29TentativeProfit);
 
-    const line30 = readFieldCents(issues, "supporting", copy.text, SCHEDULE_C_FIELDS.line30HomeOffice);
-    const line31 = readFieldCents(issues, "supporting", copy.text, SCHEDULE_C_FIELDS.line31NetProfit);
-    checkEqual(issues, "supporting", "line_mismatch", line29 - line30, line31, SCHEDULE_C_FIELDS.line31NetProfit);
+    const line30 = readFieldCents(issues, "supporting", copy.text, F.line30HomeOffice);
+    const line31 = readFieldCents(issues, "supporting", copy.text, F.line31NetProfit);
+    checkEqual(issues, "supporting", "line_mismatch", line29 - line30, line31, F.line31NetProfit);
   }
-  sumCheck(scCopies, SCHEDULE_C_FIELDS.line31NetProfit, f.scheduleCNetProfitCents);
+  sumCheck(scCopies, F.line31NetProfit, f.scheduleCNetProfitCents);
 }
 
 export function reconcileBusinessInvestorBreaks(

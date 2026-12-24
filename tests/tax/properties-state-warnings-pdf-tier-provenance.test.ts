@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { hasOfficialAcroFormTemplates } from "../../src/export/acroform-years.js";
+import manifest2025 from "../../config/forms-2025.manifest.json";
+import manifest2026 from "../../config/forms-2026.manifest.json";
 import { planStatePdfExports } from "../../src/export/states/state-acroform-registry.js";
 import { type StateCode, type TaxReturnInputDraft, TaxReturnInputSchema, US_STATE_CODES } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
@@ -93,22 +94,29 @@ describe("Cross-state W-2 warning false positives", () => {
   });
 });
 
+const OFFICIAL_STATES_BY_YEAR: Readonly<Record<number, ReadonlySet<string>>> = {
+  [manifest2025.taxYear]: new Set(Object.keys(manifest2025.states)),
+  [manifest2026.taxYear]: new Set(Object.keys(manifest2026.states)),
+};
+
 describe("State PDF tier follows the tax year", () => {
-  it("is official only in years that have official AcroForm templates", () => {
+  it("is official only for states mapped in that tax year manifest", () => {
     for (const taxYear of TAX_YEARS) {
       for (const code of US_STATE_CODES) {
-        const expected = hasOfficialAcroFormTemplates(taxYear) && statePdfExportTier(code) === "official" ? "official" : "worksheet";
+        const expected = OFFICIAL_STATES_BY_YEAR[taxYear]?.has(code) ? "official" : "worksheet";
         expect(statePdfExportTier(code, "full_year", taxYear)).toBe(expected);
         expect(statePdfExportLabel(code, "full_year", taxYear)).toBe(expected === "official" ? "Official PDF" : "Filing worksheet PDF");
       }
     }
     expect(statePdfExportTier("NC", "full_year", 2025)).toBe("official");
     expect(statePdfExportTier("NC", "full_year", 2026)).toBe("worksheet");
+    expect(statePdfExportTier("NJ", "full_year", 2026)).toBe("official");
+    expect(statePdfExportTier("VA", "full_year", 2026)).toBe("official");
   });
 });
 
 describe("State PDF export plan follows the return tax year", () => {
-  it("plans 2026 state returns as worksheets even for official-template states", () => {
+  it("plans state returns using that tax year official manifest tier", () => {
     runProperty({
       name: "state pdf plan tier by tax year",
       runs: 80,
@@ -148,7 +156,8 @@ describe("State PDF export plan follows the return tax year", () => {
         const result = calculateReturn(input);
         const plans = planStatePdfExports(input, result).filter((plan) => plan.code === code);
         expect(plans, `${taxYear} ${code} ${residency}`).toHaveLength(1);
-        expect(plans[0]?.tier, `${taxYear} ${code} ${residency}`).toBe(taxYear === 2025 ? "official" : "worksheet");
+        const expectedTier = OFFICIAL_STATES_BY_YEAR[taxYear]?.has(code) ? "official" : "worksheet";
+        expect(plans[0]?.tier, `${taxYear} ${code} ${residency}`).toBe(expectedTier);
         expect(plans[0]?.tier).toBe(statePdfExportTier(code, residency, taxYear));
       },
     });

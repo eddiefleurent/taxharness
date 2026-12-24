@@ -14,7 +14,9 @@ export const LONG_TERM_LINE_BOXES = [
 ] as const satisfies readonly (readonly ReportingBox[])[];
 
 export function isBrokerReportedLot(lot: Pick<CapitalLot, "reportedOn1099B">): boolean {
-  return lot.reportedOn1099B !== false;
+  const reported = lot.reportedOn1099B;
+  if (reported === false) return false;
+  return true;
 }
 
 export function form8949Box(lot: CapitalLot): ReportingBox {
