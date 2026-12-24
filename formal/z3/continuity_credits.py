@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+from pathlib import Path
 
 from z3 import And, BoolVal, If, Implies, Ints, IntVal, Not, Or, simplify
 
@@ -233,133 +234,48 @@ def _adoption_chain_expected(witness) -> list[dict]:
     return [_adoption_summary(first, origins, year), _adoption_summary(second, origins, year + 1)]
 
 
+def _run_continuity_bun(action: str, rows: tuple | None = None) -> object:
+    runner = Path(__file__).with_name("bun_sync_continuity.js")
+    payload: dict[str, object] = {"action": action}
+    if rows is not None:
+        payload["rows"] = rows
+    output = subprocess.check_output(["bun", str(runner)], cwd=ROOT, input=json.dumps(payload), text=True)
+    return json.loads(output)
+
+
 def _replay_mortgage_ladder() -> None:
-    source = """
-    import {finalizeForm8396Credit} from "./src/tax/form-8396.ts";
-    import {makeLineMath} from "./src/tax/core/line-math.ts";
-    const math=makeLineMath("cents");
-    const rows=JSON.parse(await Bun.stdin.text());
-    console.log(JSON.stringify(rows.map(([current,three,two,one,used])=>{
-      const currentYear={mortgageInterestPaidCents:0,certificateCreditRatePercent:0,
-        rawCurrentYearCreditCents:current,highRateCapApplied:false,highRateCapCents:current,
-        currentYearCreditCents:current,scheduleAMortgageInterestReductionCents:current};
-      const input={mortgageInterestPaidCents:0,certificateCreditRatePercent:0,
-        carryforwardFromThreeYearsAgoCents:three,carryforwardFromTwoYearsAgoCents:two,
-        carryforwardFromOneYearAgoCents:one};
-      const res=finalizeForm8396Credit(input,currentYear,used,math).result;
-      return [res.carryforwardOutFromTwoYearsAgoCents,
-        res.carryforwardOutFromOneYearAgoCents,res.carryforwardOutFromCurrentYearCents,
-        res.expiredCarryforwardCents,res.creditCents];
-    })));
-    """
-    output = subprocess.check_output(
-        ["bun", "-e", source], cwd=ROOT, input=json.dumps(MORTGAGE_WITNESSES), text=True,
-    )
+    actual = _run_continuity_bun("mortgage_ladder", MORTGAGE_WITNESSES)
     expected = []
     for witness in MORTGAGE_WITNESSES:
         m = _mortgage_ladder(*map(IntVal, witness))
         expected.append([
             simplify(m[key]).as_long() for key in ("next_three", "next_two", "next_one", "expired", "used")
         ])
-    if json.loads(output) != expected:
-        raise ValueError(f"Form 8396 ladder model disagrees with finalizeForm8396Credit: {output} != {expected}")
+    if actual != expected:
+        raise ValueError(f"Form 8396 ladder model disagrees with finalizeForm8396Credit: {actual} != {expected}")
 
 
 def _replay_adoption_chain() -> None:
-    source = """
-    import {calculateAdoptionCredit} from "./src/tax/individual-credits.ts";
-    import {taxParamsFor} from "./src/tax/core/params.ts";
-    import {makeLineMath} from "./src/tax/core/line-math.ts";
-    const math=makeLineMath("cents");
-    const rows=JSON.parse(await Bun.stdin.text());
-    console.log(JSON.stringify(rows.map(([year,oldOrigin,newOrigin,oldAmount,newAmount,limitOne,limitTwo])=>{
-      let carryforwards=[
-        {originYear:oldOrigin,amountCents:oldAmount,fromPriorJointReturn:true},
-        {originYear:newOrigin,amountCents:newAmount,fromPriorJointReturn:true},
-      ];
-      return [[year,limitOne],[year+1,limitTwo]].map(([taxYear,taxLimit])=>{
-        const res=calculateAdoptionCredit(
-          {children:[],carryforwards},
-          taxParamsFor(taxYear,"single"),0,taxLimit,math);
-        carryforwards=res.carryforwardsOut.map((b)=>({
-          originYear:b.originYear,amountCents:b.amountCents,fromPriorJointReturn:b.fromPriorJointReturn,
-        }));
-        return {
-          nonrefundableCreditCents:res.nonrefundableCreditCents,
-          lapsedCarryforwardCents:res.lapsedCarryforwardCents,
-          expiredCarryforwardCents:res.expiredCarryforwardCents,
-          carryforwardOutCents:res.carryforwardOutCents,
-          carryforwardsOut:res.carryforwardsOut,
-        };
-      });
-    })));
-    """
-    output = subprocess.check_output(
-        ["bun", "-e", source], cwd=ROOT, input=json.dumps(ADOPTION_WITNESSES), text=True,
-    )
+    actual = _run_continuity_bun("adoption_chain", ADOPTION_WITNESSES)
     expected = [_adoption_chain_expected(witness) for witness in ADOPTION_WITNESSES]
-    if json.loads(output) != expected:
-        raise ValueError(f"Form 8839 multi-year chain disagrees with calculateAdoptionCredit: {output} != {expected}")
+    if actual != expected:
+        raise ValueError(f"Form 8839 multi-year chain disagrees with calculateAdoptionCredit: {actual} != {expected}")
 
 
 def _replay_investment_interest() -> None:
-    source = """
-    import {rollForward} from "./src/tax/carryover-ledger.ts";
-    import {calculateReturn} from "./src/tax/engine.ts";
-    import {TaxReturnInputSchema as schema} from "./src/tax/core/schemas.ts";
-    const interest=(cents)=>[{id:"int",payer:"Synthetic",box1InterestCents:cents}];
-    const rows=JSON.parse(await Bun.stdin.text()).map(([opening,incomeOne,expenseOne,incomeTwo])=>{
-        let draft={taxYear:2024,state:"none",priorYearInvestmentInterestCarryforwardCents:opening,
-            form1099Ints:interest(incomeOne),scheduleA:{investmentInterest:{investmentExpensesCents:expenseOne}}};
-        const closing=[];
-        for(const income of [null,incomeTwo]){
-            if(income!==null) draft={...draft,form1099Ints:interest(income)};
-            const parsed=schema.parse(draft);
-            draft=rollForward(calculateReturn(parsed),parsed);
-            closing.push(draft.priorYearInvestmentInterestCarryforwardCents??0);
-        }
-        return closing;
-    });
-    console.log(JSON.stringify(rows));
-    """
-    output = subprocess.check_output(
-        ["bun", "-e", source], cwd=ROOT, input=json.dumps(INTEREST_WITNESSES), text=True,
-    )
+    actual = _run_continuity_bun("investment_interest", INTEREST_WITNESSES)
     expected = [
         [simplify(v).as_long() for v in _interest_years(*map(IntVal, witness))] for witness in INTEREST_WITNESSES
     ]
-    if json.loads(output) != expected:
-        raise ValueError(f"Investment interest model disagrees with rollForward: {output} != {expected}")
+    if actual != expected:
+        raise ValueError(f"Investment interest model disagrees with rollForward: {actual} != {expected}")
 
 
 def _replay() -> None:
-    source = """
-    import {rollForward} from "./src/tax/carryover-ledger.ts";
-    import {calculateReturn} from "./src/tax/engine.ts";
-    import {TaxReturnInputSchema as schema} from "./src/tax/core/schemas.ts";
-    let draft=schema.parse({taxYear:2024,state:"none",priorYearInvestmentInterestCarryforwardCents:101,
-        form5695:{priorYearCarryforwardCents:202},
-        form8396:{carryforwardFromThreeYearsAgoCents:303,carryforwardFromTwoYearsAgoCents:404,
-            carryforwardFromOneYearAgoCents:505},
-        adoptionCredit:{carryforwards:[{originYear:2020,amountCents:606},{originYear:2019,amountCents:707}]},
-        homeOffice:{priorYearOperatingCarryoverCents:808,priorYearDepreciationCarryoverCents:909},
-        oilGasBreaks:{properties:[{propertyName:"Well",priorDepletionCarryforwardCents:1111}]},
-        foreignEarnedIncome:[{qualifyingTest:"bona_fide_residence",qualifyingDays:366,
-            foreignSelfEmploymentIncomeCents:5000000,housingExpensesCents:100000000}]});
-    const checks=[];
-    const kinds=["investmentInterest","cleanEnergyCredit","mortgageCredit","adoptionCredit","homeOfficeOperating",
-        "homeOfficeDepreciation","depletion","form2555HousingDeduction"];
-    for(let i=0;i<2;i++){
-        const seed=rollForward(calculateReturn(draft),draft);
-        checks.push(kinds.map(k=>seed.carryoverLedger.entries.filter(r=>r.kind===k).reduce((s,r)=>s+r.amountCents,0)));
-        draft=schema.parse(seed);
-    }
-    console.log(JSON.stringify(checks));
-    """
-    output = subprocess.check_output(["bun", "-e", source], cwd=ROOT, text=True)
+    actual = _run_continuity_bun("deferred_credits")
     expected = [[101, 202, 909, 606, 808, 909, 1111, 1771000], [101, 202, 505, 0, 808, 909, 1111, 0]]
-    if json.loads(output) != expected:
-        raise ValueError(f"Deferred carryforward replay did not conserve balances: {output}")
+    if actual != expected:
+        raise ValueError(f"Deferred carryforward replay did not conserve balances: {actual}")
 
 
 def prove_deferred_credits() -> None:
