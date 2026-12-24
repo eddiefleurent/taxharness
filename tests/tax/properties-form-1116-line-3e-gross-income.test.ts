@@ -429,7 +429,18 @@ describe("Form 1116 line 3e is gross income from all sources", () => {
     expect(grossCodes(form1116Of(foreignShop).result)).toEqual(["FTC_FORM_1116_LINE_2_REVIEW"]);
     expect(grossCodes(form1116Of({ ...foreignShop, foreignGeneralExpensesCents: 0 }).result)).toEqual([]);
     const readiness = filingReadiness(TaxReturnInputSchema.parse(foreignShop), calculateReturn(foreignShop));
-    expect(JSON.stringify(readiness.reasons)).not.toContain("FTC_FORM_1116");
+    expect(readiness.status).toBe("draft");
+    expect(readiness.reasons.map((r) => r.code)).toContain("FTC_FORM_1116_LINE_2_REVIEW");
+    const readinessZeroExpenses = filingReadiness(
+      TaxReturnInputSchema.parse({ ...foreignShop, foreignGeneralExpensesCents: 0 }),
+      calculateReturn({ ...foreignShop, foreignGeneralExpensesCents: 0 }),
+    );
+    expect(JSON.stringify(readinessZeroExpenses.reasons)).not.toContain("FTC_FORM_1116");
+    const readinessConfirmed = filingReadiness(
+      TaxReturnInputSchema.parse({ ...foreignShop, reviewedWarnings: ["FTC_FORM_1116_LINE_2_REVIEW"] }),
+      calculateReturn(foreignShop),
+    );
+    expect(JSON.stringify(readinessConfirmed.reasons)).not.toContain("FTC_FORM_1116");
     const { form1099Divs: _dividends, ...noForeignTax } = BASE;
     expect(grossCodes(calculateReturn({ ...noForeignTax, scheduleCNetProfitCents: c(20_000) }))).toEqual([]);
   });
