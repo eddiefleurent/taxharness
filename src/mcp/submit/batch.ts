@@ -14,8 +14,8 @@ import {
   purgeExpiredBatches,
   readBatch,
   sanitizeBatchStoreError,
-  sweepExpiredBatches,
   sweepExpiredBatchesLocked,
+  trySweepExpiredBatches,
   withBatchLock,
   withBatchLockAsync,
   withStagedBatchesDirLock,
@@ -132,17 +132,24 @@ export function createStagedSubmit(submitOptions: StagedSubmitOptions = {}) {
           return result({ token, pageCount });
         });
       }
-      sweepExpiredBatches(root, nowMs);
       const dir = existingStagedBatchesDir(root);
       if (dir === null) return error("Batch not found or expired.");
       if (action.action === "discard") {
-        return withBatchLock(dir, action.token, () => {
-          const state = loadActiveBatch(dir, action.token, nowMs);
-          if (!state) return error("Batch not found or expired.");
-          if (isFinalizingActive(state, nowMs)) return result({ error: FINALIZING_IN_PROGRESS_ERROR, busy: true }, true);
-          deleteBatchFile(dir, action.token);
-          return result({ discarded: true });
-        });
+        try {
+          return withBatchLock(dir, action.token, () => {
+            const state = loadActiveBatch(dir, action.token, nowMs);
+            if (!state) return error("Batch not found or expired.");
+            if (isFinalizingActive(state, nowMs)) return result({ error: FINALIZING_IN_PROGRESS_ERROR, busy: true }, true);
+            deleteBatchFile(dir, action.token);
+            return result({ discarded: true });
+          });
+        } finally {
+          try {
+            trySweepExpiredBatches(dir, nowMs);
+          } catch {
+            undefined;
+          }
+        }
       }
       if (action.action === "read") {
         return withBatchLock(dir, action.token, () => {

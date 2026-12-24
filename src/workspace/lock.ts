@@ -205,31 +205,77 @@ function withGate<T>(path: string, fn: () => T, depth = 0): T {
   }
 }
 
-function tryAcquireUnderGate(path: string): AcquireAttempt {
-  return withGate(path, () => {
-    try {
-      return { status: "acquired", held: createLockRaw(path) };
-    } catch (err) {
-      if (errorCode(err) !== "EEXIST") throw err;
-    }
-    const existing = observe(path);
-    if (existing === null) {
-      try {
-        return { status: "acquired", held: createLockRaw(path) };
-      } catch (err) {
-        if (errorCode(err) === "EEXIST") return { status: "busy" };
-        throw err;
-      }
-    }
-    if (!isStale(existing)) return { status: "busy" };
-    unlinkIfPresent(path);
+function tryCreateLockRaw(path: string): Held {
+  try {
+    return createLockRaw(path);
+  } catch (err) {
+    if (errorCode(err) === "EEXIST") throw new WorkspaceBusyError("Workspace is busy.");
+    throw err;
+  }
+}
+
+function tryAcquireGate(gatePath: string, depth = 0): Held {
+  try {
+    return createLockRaw(gatePath);
+  } catch (err) {
+    if (errorCode(err) !== "EEXIST") throw err;
+  }
+  const existing = observe(gatePath);
+  if (existing === null) return tryCreateLockRaw(gatePath);
+  if (!isStale(existing)) throw new WorkspaceBusyError("Workspace is busy.");
+  if (depth >= MAX_GATE_DEPTH) throw new WorkspaceBusyError("Workspace is busy.");
+  tryWithGate(
+    gatePath,
+    () => {
+      const current = observe(gatePath);
+      if (current && current.contents === existing.contents && isStale(current)) unlinkIfPresent(gatePath);
+    },
+    depth + 1,
+  );
+  return tryCreateLockRaw(gatePath);
+}
+
+function tryWithGate<T>(path: string, fn: () => T, depth = 0): T {
+  const gatePath = `${path}.break`;
+  const gateHeld = tryAcquireGate(gatePath, depth);
+  try {
+    return fn();
+  } finally {
+    releaseLockRaw(gatePath, gateHeld);
+  }
+}
+
+function attemptAcquireLocked(path: string): AcquireAttempt {
+  try {
+    return { status: "acquired", held: createLockRaw(path) };
+  } catch (err) {
+    if (errorCode(err) !== "EEXIST") throw err;
+  }
+  const existing = observe(path);
+  if (existing === null) {
     try {
       return { status: "acquired", held: createLockRaw(path) };
     } catch (err) {
       if (errorCode(err) === "EEXIST") return { status: "busy" };
       throw err;
     }
-  });
+  }
+  if (!isStale(existing)) return { status: "busy" };
+  unlinkIfPresent(path);
+  try {
+    return { status: "acquired", held: createLockRaw(path) };
+  } catch (err) {
+    if (errorCode(err) === "EEXIST") return { status: "busy" };
+    throw err;
+  }
+}
+
+function tryAcquireUnderGate(path: string): AcquireAttempt {
+  return withGate(path, () => attemptAcquireLocked(path));
+}
+
+function tryAcquireUnderGateOnce(path: string): AcquireAttempt {
+  return tryWithGate(path, () => attemptAcquireLocked(path));
 }
 
 function acquireLock(path: string): Held {
@@ -279,6 +325,24 @@ function releaseLock(path: string, held: Held): void {
     }
   } finally {
     closeSync(held.fd);
+  }
+}
+
+export type TryLockResult<T> = { acquired: true; value: T } | { acquired: false };
+
+export function tryWithFileLock<T>(path: string, fn: () => T): TryLockResult<T> {
+  let result: AcquireAttempt;
+  try {
+    result = tryAcquireUnderGateOnce(path);
+  } catch (err) {
+    if (err instanceof WorkspaceBusyError) return { acquired: false };
+    throw err;
+  }
+  if (result.status !== "acquired") return { acquired: false };
+  try {
+    return { acquired: true, value: fn() };
+  } finally {
+    releaseLock(path, result.held);
   }
 }
 
