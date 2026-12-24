@@ -240,17 +240,34 @@ export function buildForm4684And5695(ctx: Ctx): LineProvenance[] {
   }
   const f5695 = fed.individualBreaks?.form5695;
   if (f5695) {
-    const energyRows: readonly [string, string, number, string][] = [
-      ["15", "Residential clean energy credit (Part I)", f5695.partICreditCents, "Form 5695 Part I line 15; Schedule 3 line 5a; IRC §25D"],
-      [
+    const p1 = f5695.partI;
+    const add5695 = (line: string, label: string, cents: number, cite: string) => {
+      if (cents > 0) out.push(singleFactLine(ctx, "f5695", "Form 5695", line, label, `5695.${line}`, cite, label, "input.form5695", cents));
+    };
+    if (fed.taxYear >= 2026) {
+      add5695(
+        "1",
+        "Prior-year residential clean energy credit carryforward",
+        p1.priorYearCarryforwardCents,
+        "Form 5695 Part I line 1; IRC §25D",
+      );
+      add5695("3", "Residential clean energy credit (Part I)", p1.creditCents, "Form 5695 Part I line 3; Schedule 3 line 5a; IRC §25D");
+      add5695("4", "Residential clean energy credit carryforward", p1.carryforwardToNextYearCents, "Form 5695 Part I line 4; IRC §25D(c)");
+    } else {
+      add5695("13", "Total residential clean energy credit available", p1.totalAvailableCents, "Form 5695 Part I line 13; IRC §25D");
+      add5695("15", "Residential clean energy credit (Part I)", p1.creditCents, "Form 5695 Part I line 15; Schedule 3 line 5a; IRC §25D");
+      add5695(
+        "16",
+        "Residential clean energy credit carryforward",
+        p1.carryforwardToNextYearCents,
+        "Form 5695 Part I line 16; IRC §25D(c)",
+      );
+      add5695(
         "32",
         "Energy efficient home improvement credit (Part II)",
-        f5695.partIICreditCents,
+        f5695.partII.creditCents,
         "Form 5695 Part II line 32; Schedule 3 line 5b; IRC §25C",
-      ],
-    ];
-    for (const [line, label, cents, cite] of energyRows) {
-      if (cents > 0) out.push(singleFactLine(ctx, "f5695", "Form 5695", line, label, `5695.${line}`, cite, label, "input.form5695", cents));
+      );
     }
   }
   return out;

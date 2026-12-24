@@ -8,10 +8,9 @@ import {
   form1040LineLabels,
   individualBreakAmounts,
   passThroughTransferLines,
-  scheduleThreeCreditsCents,
-  scheduleThreePaymentsCents,
 } from "../tax/index.js";
 import { summarizeMultiStateReturns } from "../tax/states/client.js";
+import { describeSchedule1, describeSchedule2, describeSchedule3 } from "./schedule-descriptors.js";
 import { appendSpecializedTransferLines } from "./transfer-sheet-supporting.js";
 
 export { FILING_STATUS_LABELS, formatUsd };
@@ -71,52 +70,14 @@ export function buildFilingTransferSheet(res: TaxCalculationResult): FilingLine[
     f1040("6d", "MFS lived apart from spouse all year (checked)", 0);
   }
   f1040(f1040Lines.capitalGain, "Capital gain or (loss) (Schedule D)", f.scheduleD.allowableCapitalGainLossCents);
-  f1040Nz("Sch 1 L1", "Taxable refunds, credits, or offsets of state and local income taxes", f.taxableStateTaxRefundCents ?? 0);
-  f1040Nz("Sch 1 L3", "Business income or (loss) (Schedule C)", f.scheduleCNetProfitCents);
-  f1040Nz("Sch 1 L4", "Other gains or (losses) (Form 4797)", f.form4797OrdinaryLossCents);
-  f1040Nz("Sch 1 L5", "Partnership / S-Corp income or (loss) (Schedule E)", f.scheduleEOrdinaryIncomeCents);
-  f1040Nz("Sch 1 L6", "Farm income or (loss) (Schedule F)", f.scheduleF?.line34NetFarmProfitCents ?? 0);
-  const gambling = f.gamblingWinningsCents ?? 0;
-  f1040Nz("Sch 1 L8b", "Gambling winnings", gambling);
-  const unemployment = f.unemploymentCompensationCents ?? 0;
-  f1040Nz("Sch 1 L7", "Unemployment compensation", unemployment);
-  const alaska = f.alaskaPermanentFundDividendsCents ?? 0;
-  f1040Nz("Sch 1 L8g", "Alaska Permanent Fund dividends", alaska);
-  const hsaOtherIncomeCents = f.hsa
-    ? sumSafeCents([f.hsa.primary.taxableDistributionCents, f.hsa.spouse?.taxableDistributionCents ?? 0, f.hsa.part3TotalIncomeCents])
-    : 0;
+  const sch1 = describeSchedule1(f);
+  const sch2 = describeSchedule2(f);
+  const sch3 = describeSchedule3(f);
   const form461 = f.form461 ?? f.excessBusinessLoss;
-  const excessBusinessLossLine8pCents = form461?.schedule1Line8pCents ?? 0;
-  f1040Nz("Sch 1 L8p", "Excess business loss (Form 461)", excessBusinessLossLine8pCents);
-  f1040Nz("Sch 1 L8d", "Foreign earned income exclusion (Form 2555)", -(f.form2555?.netExclusionCents ?? 0));
-  const sch1Line8zCents = sumSafeCents([
-    f.otherIncomeCents,
-    f.form2555?.netExclusionCents ?? 0,
-    -gambling,
-    -alaska,
-    -hsaOtherIncomeCents,
-    -excessBusinessLossLine8pCents,
-    -unemployment,
-    -(f.taxableStateTaxRefundCents ?? 0),
-  ]);
-  f1040Nz("Sch 1 L8z", "Other income (Form 1099-MISC)", sch1Line8zCents);
+  for (const entry of sch1.partOneLines) f1040Nz(entry.line, entry.label, entry.amountCents);
   f1040("9", "Total income", f.totalIncomeCents);
-  f1040Nz("Sch 1 L11", "Educator expenses", breaks.educatorExpenseDeductionCents);
-  f1040Nz("Sch 1 L12", "Certain business expenses (Form 2106)", f.form2106?.schedule1Line12Cents ?? 0);
-  f1040Nz("Sch 1 L14", "Moving expenses for members of the Armed Forces (Form 3903)", f.form3903?.schedule1Line14Cents ?? 0);
-  f1040Nz("Sch 1 L15", "Deductible part of self-employment tax (Schedule SE)", f.deductibleHalfSeTaxCents);
-  f1040Nz("Sch 1 L18", "Penalty on early withdrawal of savings", f.earlyWithdrawalPenaltyCents);
-  f1040Nz("Sch 1 L21", "Student loan interest deduction", breaks.studentLoanInterestDeductionCents);
-  f1040Nz("Sch 1 L24f", "Contributions to section 501(c)(18)(D) pension plans", f.section501c18dCents);
-  f1040Nz(
-    "Sch 1 L24h",
-    "Attorney fees and court costs for unlawful discrimination claims",
-    f.legalFeeAdjustments?.schedule1Line24hCents ?? 0,
-  );
-  f1040Nz("Sch 1 L24i", "Attorney fees and court costs for IRS whistleblower awards", f.legalFeeAdjustments?.schedule1Line24iCents ?? 0);
-  f1040Nz("Sch 1 L24j", "Housing deduction (Form 2555)", f.form2555?.housingDeductionCents ?? 0);
-  f1040Nz("Sch 1 L24z", "Other adjustments to income", f.otherAdjustmentsCents);
-  f1040Nz("10", "Adjustments to income (Schedule 1, line 26)", f.adjustmentsCents);
+  for (const entry of sch1.partTwoLines) f1040Nz(entry.line, entry.label, entry.amountCents);
+  f1040Nz("10", "Adjustments to income (Schedule 1, line 26)", sch1.adjustmentsTotalCents);
   f1040(f1040Lines.agi, "Adjusted Gross Income (AGI)", f.agiCents);
   f1040(
     f1040Lines.deduction,
@@ -154,8 +115,8 @@ export function buildFilingTransferSheet(res: TaxCalculationResult): FilingLine[
   if (f.dependentCredits.schedule8812) {
     f1040("19", "Child tax credit and credit for other dependents", f.childTaxCreditAndOdcCents);
   }
-  f1040("20", "Schedule 3 nonrefundable credits (line 8)", scheduleThreeCreditsCents(f));
-  f1040Nz("Sch 3 L1", "Foreign tax credit", f.foreignTaxCreditCents);
+  f1040("20", "Schedule 3 nonrefundable credits (line 8)", sch3.nonrefundableTotalCents);
+  for (const entry of sch3.nonrefundableCreditLines) f1040Nz(entry.line, entry.label, entry.amountCents);
   if (f.childAndDependentCareCreditCents !== 0) {
     add("Form 2441", "11 (Sch 3 L2)", "Child and dependent care credit", f.childAndDependentCareCreditCents);
   }
@@ -187,30 +148,15 @@ export function buildFilingTransferSheet(res: TaxCalculationResult): FilingLine[
   if (f.dependentCredits.schedule8812?.lines[27] !== undefined) {
     f1040("28", "Additional child tax credit", f.additionalChildTaxCreditCents);
   }
-  f1040Nz("Sch 2 L1a", "Excess advance premium tax credit repayment", f.excessAptcRepaymentCents);
+  f1040Nz("Sch 2 L1a", "Excess advance premium tax credit repayment", sch2.partOneExcessAptcCents);
   f1040Nz("30 (Form 8839 L13)", "Refundable adoption credit", breaks.adoptionRefundableCreditCents);
-  f1040Nz("Sch 3 L13b", "IRC 1341 claim of right credit", f.irc1341?.schedule3Line13zCreditCents ?? 0);
-  f1040Nz("31", "Schedule 3 payments", scheduleThreePaymentsCents(f));
+  for (const entry of sch3.paymentLines) f1040Nz(entry.line, entry.label, entry.amountCents);
+  f1040Nz("31", "Schedule 3 payments", sch3.paymentsTotalCents);
   f1040Nz("32", "Other payments and refundable credits", form1040Line32OtherPaymentsCents(f));
   f1040("25d", "Total withholding", f.totalWithheldCents);
   f1040("26", "Estimated tax payments", f.estimatedPaymentsCents);
-  const hsaExcessExciseCents = sumSafeCents([
-    f.hsa?.primary.excessContributionExciseCents ?? 0,
-    f.hsa?.spouse?.excessContributionExciseCents ?? 0,
-  ]);
-  const tradIraExcessExciseCents = f.form5329?.totalPartThreeTaxCents ?? 0;
-  const rothIraExcessExciseCents = f.form5329?.totalPartFourTaxCents ?? 0;
-  const rmdExciseCents = f.form5329?.totalPartNineTaxCents ?? 0;
-  const form5329TotalCents = sumSafeCents([
-    f.earlyDistributionPenaltyCents,
-    tradIraExcessExciseCents,
-    rothIraExcessExciseCents,
-    rmdExciseCents,
-    hsaExcessExciseCents,
-  ]);
-  f1040Nz("Sch 2 L4", "Self-employment tax (Schedule SE)", f.seTaxCents);
-  f1040Nz("Sch 2 L8", "Additional tax on IRAs and other tax-favored accounts (Form 5329)", form5329TotalCents);
-  f1040Nz("Sch 2 L13", "Uncollected social security/Medicare tax on W-2 Box 12", f.uncollectedFicaTaxCents);
+  for (const entry of sch2.partTwoLines) f1040Nz(entry.line, entry.label, entry.amountCents);
+  f1040Nz("23", "Other taxes (Schedule 2, line 21)", sch2.partTwoTotalCents);
   f1040("24", "Total Federal tax", f.totalTaxCents);
   f1040("33", "Total Federal payments & withholding", f.totalPaymentsCents);
   const balance = form1040BalanceLines(f);
@@ -288,40 +234,24 @@ export function buildFilingTransferSheet(res: TaxCalculationResult): FilingLine[
   if (f.spouseForm8606) addForm8606("Form 8606 (Spouse)", f.spouseForm8606);
   if (f.hsa) {
     const hsaDistTaxable = sumSafeCents([f.hsa.primary.taxableDistributionCents, f.hsa.spouse?.taxableDistributionCents ?? 0]);
-    const hsaDistTax = sumSafeCents([f.hsa.primary.distributionAdditionalTaxCents, f.hsa.spouse?.distributionAdditionalTaxCents ?? 0]);
     if (f.hsa.deductionCents > 0) {
       add("Form 8889", "13 (Sch 1 L13)", "Health savings account (HSA) deduction", f.hsa.deductionCents);
     }
     if (hsaDistTaxable > 0) {
       add("Form 8889", "16 (Sch 1 L8f)", "Taxable HSA distributions", hsaDistTaxable);
     }
-    if (hsaDistTax > 0) {
-      add("Form 8889", "17b (Sch 2 L17c)", "Additional 20% tax on HSA distributions", hsaDistTax);
+    if (sch2.hsaDistTaxCents > 0) {
+      add("Form 8889", `17b (Sch 2 L${sch2.labels.hsaDistTax})`, "Additional 20% tax on HSA distributions", sch2.hsaDistTaxCents);
     }
     if (f.hsa.part3TotalIncomeCents > 0) {
       add("Form 8889", "20 (Sch 1 L8f)", "HSA Part III testing-period recapture income", f.hsa.part3TotalIncomeCents);
     }
-    if (f.hsa.part3AdditionalTaxCents > 0) {
-      add("Form 8889", "21 (Sch 2 L17d)", "Additional 10% tax on HSA Part III recapture", f.hsa.part3AdditionalTaxCents);
+    if (sch2.hsaEligTaxCents > 0) {
+      add("Form 8889", `21 (Sch 2 L${sch2.labels.hsaEligTax})`, "Additional 10% tax on HSA Part III recapture", sch2.hsaEligTaxCents);
     }
   }
-  if (form5329TotalCents > 0) {
-    if (f.earlyDistributionPenaltyCents > 0) {
-      add("Form 5329", "4 (Sch 2 L8)", "Additional tax on early retirement distributions", f.earlyDistributionPenaltyCents);
-    }
-    if (tradIraExcessExciseCents > 0) {
-      add("Form 5329", "17 (Sch 2 L8)", "Additional 6% tax on excess traditional IRA contributions", tradIraExcessExciseCents);
-    }
-    if (rothIraExcessExciseCents > 0) {
-      add("Form 5329", "25 (Sch 2 L8)", "Additional 6% tax on excess Roth IRA contributions", rothIraExcessExciseCents);
-    }
-    if (hsaExcessExciseCents > 0) {
-      add("Form 5329", "49 (Sch 2 L8)", "Additional 6% tax on excess HSA contributions", hsaExcessExciseCents);
-    }
-    if (rmdExciseCents > 0) {
-      add("Form 5329", "55 (Sch 2 L8)", "Additional tax on excess accumulation in qualified retirement plans", rmdExciseCents);
-    }
-    add("Form 5329", "Sch 2 L8", "Total Form 5329 additional tax (Schedule 2, line 8)", form5329TotalCents);
+  for (const entry of sch2.form5329Lines) {
+    add("Form 5329", entry.line, entry.label, entry.amountCents);
   }
   if (f.passiveLossDisallowedCents > 0 || f.form8582) {
     if (f.form8582 && f.form8582.specialAllowanceCents > 0) {

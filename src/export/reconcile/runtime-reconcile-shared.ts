@@ -6,6 +6,7 @@ import type { SupportingIrsFormKey } from "../federal/supporting-forms.js";
 import type { FormFieldValues } from "../field-format.js";
 import type { FilingLine } from "../transfer-sheet.js";
 import { supportingTransferPairs } from "./runtime-reconcile-transfer.js";
+import { GUARDED_SCHEDULE_KEYS, reconcileTransferSheetAgainstSchedules } from "./runtime-reconcile-transfer-schedules.js";
 
 export type SupportingFormValuesMap = Partial<Record<SupportingIrsFormKey, FormFieldValues | readonly FormFieldValues[]>>;
 
@@ -79,7 +80,11 @@ export function readFieldCents(
   return parsed;
 }
 
-export function reconcileTransferSheet(result: TaxCalculationResult, lines: readonly FilingLine[]): void {
+export function reconcileTransferSheet(
+  result: TaxCalculationResult,
+  lines: readonly FilingLine[],
+  supportingForms?: SupportingFormValuesMap,
+): void {
   const issues: ExportReconciliationIssue[] = [];
   const f = result.federal;
   const f1040Lines = form1040LineLabels(f.taxYear);
@@ -151,15 +156,23 @@ export function reconcileTransferSheet(result: TaxCalculationResult, lines: read
   }
   for (const [form, line, expected, code] of federalPairs) expectLine(form, line, expected, code);
   const expectedKeys = new Set(federalPairs.map(([form, line]) => `${form}::${line}`));
-  for (const key of ["Form 1040::Sch 1 L8p", "Form 1040::Sch 1 L8z"] as const) {
+  for (const key of GUARDED_SCHEDULE_KEYS) {
     if (!expectedKeys.has(key) && byFormLine.has(key)) {
-      checkEqual(issues, "transfer_sheet", "schedule_1_mismatch", BigInt(byFormLine.get(key) ?? 0), 0n, key);
+      issues.push({ scope: "transfer_sheet", code: "unexpected_line", field: key });
     }
   }
   for (const key of ["Form 1040::34", "Form 1040::35a", "Form 1040::37", "Form 1040::38"] as const) {
     if (!expectedKeys.has(key) && byFormLine.has(key)) {
       issues.push({ scope: "transfer_sheet", code: "unexpected_line", field: key });
     }
+  }
+  if (supportingForms) {
+    const wholeDollar = f.roundingMode === "wholeDollar";
+    const compare = (form: FormFieldValues, field: string, transferCents: number, code: string, label: string) => {
+      const mappedCents = readFieldCents(issues, "transfer_sheet", form.text, field);
+      checkEqual(issues, "transfer_sheet", code, roundCents(BigInt(transferCents), wholeDollar), mappedCents, label);
+    };
+    reconcileTransferSheetAgainstSchedules(result, byFormLine, supportingForms, compare);
   }
 
   const stateEntries = result.stateReturns && result.stateReturns.length > 0 ? result.stateReturns : [result.state];

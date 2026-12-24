@@ -7,8 +7,9 @@ import {
   individualBreakAmounts,
   internationalTransferLines,
   passThroughTransferLines,
-  scheduleThreePaymentsCents,
 } from "../../tax/index.js";
+import { describeSchedule1, describeSchedule2, describeSchedule3 } from "../schedule-descriptors.js";
+import { supportingBreakdownRows } from "../transfer-sheet-supporting.js";
 
 type TransferPair = [string, string, number, string];
 
@@ -29,50 +30,13 @@ export function supportingTransferPairs(f: Federal): TransferPair[] {
     add("Form 1040", "6b", f.socialSecurityTaxableCents ?? 0, "f1040_line_mismatch");
   }
   if (f.socialSecurityMfsLivedApart) add("Form 1040", "6d", 0, "f1040_line_mismatch");
-  nz1040("Sch 1 L1", f.taxableStateTaxRefundCents ?? 0, "schedule_1_mismatch");
-  nz1040("Sch 1 L3", f.scheduleCNetProfitCents, "schedule_1_mismatch");
-  nz1040("Sch 1 L4", f.form4797OrdinaryLossCents, "schedule_1_mismatch");
-  nz1040("Sch 1 L5", f.scheduleEOrdinaryIncomeCents, "schedule_1_mismatch");
-  nz1040("Sch 1 L6", f.scheduleF?.line34NetFarmProfitCents ?? 0, "schedule_1_mismatch");
-  const gambling = f.gamblingWinningsCents ?? 0;
-  nz1040("Sch 1 L8b", gambling, "schedule_1_mismatch");
-  const unemployment = f.unemploymentCompensationCents ?? 0;
-  nz1040("Sch 1 L7", unemployment, "schedule_1_mismatch");
-  const alaska = f.alaskaPermanentFundDividendsCents ?? 0;
-  nz1040("Sch 1 L8g", alaska, "schedule_1_mismatch");
-  const hsaOtherIncomeCents = f.hsa
-    ? sumSafeCents([f.hsa.primary.taxableDistributionCents, f.hsa.spouse?.taxableDistributionCents ?? 0, f.hsa.part3TotalIncomeCents])
-    : 0;
+  const sch1 = describeSchedule1(f);
+  const sch2 = describeSchedule2(f);
+  const sch3 = describeSchedule3(f);
   const form461 = f.form461 ?? f.excessBusinessLoss;
-  const excessBusinessLossLine8pCents = form461?.schedule1Line8pCents ?? 0;
-  nz1040("Sch 1 L8p", excessBusinessLossLine8pCents, "schedule_1_mismatch");
-  nz1040("Sch 1 L8d", -(f.form2555?.netExclusionCents ?? 0), "schedule_1_mismatch");
-  nz1040("Sch 1 L24j", f.form2555?.housingDeductionCents ?? 0, "schedule_1_mismatch");
-  nz1040(
-    "Sch 1 L8z",
-    sumSafeCents([
-      f.otherIncomeCents,
-      f.form2555?.netExclusionCents ?? 0,
-      -gambling,
-      -alaska,
-      -hsaOtherIncomeCents,
-      -excessBusinessLossLine8pCents,
-      -unemployment,
-      -(f.taxableStateTaxRefundCents ?? 0),
-    ]),
-    "schedule_1_mismatch",
-  );
-  nz1040("Sch 1 L11", breaks.educatorExpenseDeductionCents, "schedule_1_mismatch");
-  nz1040("Sch 1 L12", f.form2106?.schedule1Line12Cents ?? 0, "schedule_1_mismatch");
-  nz1040("Sch 1 L14", f.form3903?.schedule1Line14Cents ?? 0, "schedule_1_mismatch");
-  nz1040("Sch 1 L15", f.deductibleHalfSeTaxCents, "schedule_1_mismatch");
-  nz1040("Sch 1 L18", f.earlyWithdrawalPenaltyCents, "schedule_1_mismatch");
-  nz1040("Sch 1 L21", breaks.studentLoanInterestDeductionCents, "schedule_1_mismatch");
-  nz1040("Sch 1 L24f", f.section501c18dCents, "schedule_1_mismatch");
-  nz1040("Sch 1 L24h", f.legalFeeAdjustments?.schedule1Line24hCents ?? 0, "schedule_1_mismatch");
-  nz1040("Sch 1 L24i", f.legalFeeAdjustments?.schedule1Line24iCents ?? 0, "schedule_1_mismatch");
-  nz1040("Sch 1 L24z", f.otherAdjustmentsCents, "schedule_1_mismatch");
-  nz1040("10", f.adjustmentsCents);
+  for (const entry of sch1.partOneLines) nz1040(entry.line, entry.amountCents, "schedule_1_mismatch");
+  for (const entry of sch1.partTwoLines) nz1040(entry.line, entry.amountCents, "schedule_1_mismatch");
+  nz1040("10", sch1.adjustmentsTotalCents);
   for (const { kind, line, cents } of form1040DeductionLines(f)) {
     if (cents === 0) continue;
     if (kind !== "scheduleOneA") {
@@ -97,7 +61,7 @@ export function supportingTransferPairs(f: Federal): TransferPair[] {
     add("Form 6251", "9", f.form6251.tentativeMinimumTaxCents, "form6251_mismatch");
     add("Form 6251", `11 (Sch 2 L${f1040Lines.schedule2Amt})`, f.amtCents, "form6251_mismatch");
   }
-  nz1040("Sch 3 L1", f.foreignTaxCreditCents, "schedule_3_mismatch");
+  for (const entry of sch3.nonrefundableCreditLines) nz1040(entry.line, entry.amountCents, "schedule_3_mismatch");
   const activeBasket = (basket: typeof f.form1116) =>
     basket && (basket.foreignTaxPaidCents > 0 || basket.priorCarryforwardCents > 0 || basket.carryforwardOutCents > 0) ? basket : undefined;
   const form1116Baskets = (
@@ -124,6 +88,7 @@ export function supportingTransferPairs(f: Federal): TransferPair[] {
   if (breaks.saversCreditCents !== 0) add("Form 8880", "12 (Sch 3 L4)", breaks.saversCreditCents, "form8880_mismatch");
   for (const [form, line, , cents] of passThroughTransferLines(f)) add(form, line, cents, "pass_through_mismatch");
   for (const [form, line, , cents] of internationalTransferLines(f)) add(form, line, cents, "international_mismatch");
+  for (const [form, line, , cents, code] of supportingBreakdownRows(f)) add(form, line, cents, code);
   if (f.earnedIncomeCredit) add("Form 1040", "27a", f.earnedIncomeCreditCents, "f1040_line_mismatch");
   if (f.form8863) {
     add("Form 8863", "19 (Sch 3 L3)", f.educationNonrefundableCreditCents, "form8863_mismatch");
@@ -142,22 +107,13 @@ export function supportingTransferPairs(f: Federal): TransferPair[] {
   if ((f.scheduleRCreditCents ?? 0) !== 0) {
     add("Schedule R", "(Sch 3 L6d)", f.scheduleRCreditCents ?? 0, "schedule_r_mismatch");
   }
-  nz1040("Sch 2 L1a", f.excessAptcRepaymentCents, "schedule_2_mismatch");
+  nz1040("Sch 2 L1a", sch2.partOneExcessAptcCents, "schedule_2_mismatch");
   nz1040("30 (Form 8839 L13)", breaks.adoptionRefundableCreditCents);
-  nz1040("Sch 3 L13b", f.irc1341?.schedule3Line13zCreditCents ?? 0, "schedule_3_mismatch");
-  nz1040("31", scheduleThreePaymentsCents(f));
+  for (const entry of sch3.paymentLines) nz1040(entry.line, entry.amountCents, "schedule_3_mismatch");
+  nz1040("31", sch3.paymentsTotalCents);
   nz1040("32", form1040Line32OtherPaymentsCents(f));
-  nz1040("Sch 2 L4", f.seTaxCents, "schedule_2_mismatch");
-
-  const hsaExcessExciseCents = sumSafeCents([
-    f.hsa?.primary.excessContributionExciseCents ?? 0,
-    f.hsa?.spouse?.excessContributionExciseCents ?? 0,
-  ]);
-  const tradIraExcessExciseCents = f.form5329?.totalPartThreeTaxCents ?? 0;
-  const rothIraExcessExciseCents = f.form5329?.totalPartFourTaxCents ?? 0;
-  const rmdExciseCents = f.form5329?.totalPartNineTaxCents ?? 0;
-  const form5329TotalCents = sumSafeCents([f.form5329?.totalAdditionalTaxCents ?? f.earlyDistributionPenaltyCents, hsaExcessExciseCents]);
-  nz1040("Sch 2 L8", form5329TotalCents, "schedule_2_mismatch");
+  for (const entry of sch2.partTwoLines) nz1040(entry.line, entry.amountCents, "schedule_2_mismatch");
+  nz1040("23", sch2.partTwoTotalCents, "schedule_2_mismatch");
 
   const addForm8606 = (form: "Form 8606" | "Form 8606 (Spouse)", form8606: NonNullable<typeof f.form8606>) => {
     if (form8606.rothConversionCents > 0) {
@@ -170,35 +126,21 @@ export function supportingTransferPairs(f: Federal): TransferPair[] {
 
   if (f.hsa) {
     const hsaDistTaxable = sumSafeCents([f.hsa.primary.taxableDistributionCents, f.hsa.spouse?.taxableDistributionCents ?? 0]);
-    const hsaDistTax = sumSafeCents([f.hsa.primary.distributionAdditionalTaxCents, f.hsa.spouse?.distributionAdditionalTaxCents ?? 0]);
     if (f.hsa.deductionCents > 0) add("Form 8889", "13 (Sch 1 L13)", f.hsa.deductionCents, "form8889_mismatch");
     if (hsaDistTaxable > 0) add("Form 8889", "16 (Sch 1 L8f)", hsaDistTaxable, "form8889_mismatch");
-    if (hsaDistTax > 0) add("Form 8889", "17b (Sch 2 L17c)", hsaDistTax, "form8889_mismatch");
+    if (sch2.hsaDistTaxCents > 0) {
+      add("Form 8889", `17b (Sch 2 L${sch2.labels.hsaDistTax})`, sch2.hsaDistTaxCents, "form8889_mismatch");
+    }
     if (f.hsa.part3TotalIncomeCents > 0) {
       add("Form 8889", "20 (Sch 1 L8f)", f.hsa.part3TotalIncomeCents, "form8889_mismatch");
     }
-    if (f.hsa.part3AdditionalTaxCents > 0) {
-      add("Form 8889", "21 (Sch 2 L17d)", f.hsa.part3AdditionalTaxCents, "form8889_mismatch");
+    if (sch2.hsaEligTaxCents > 0) {
+      add("Form 8889", `21 (Sch 2 L${sch2.labels.hsaEligTax})`, sch2.hsaEligTaxCents, "form8889_mismatch");
     }
   }
 
-  if (form5329TotalCents > 0) {
-    if (f.earlyDistributionPenaltyCents > 0) {
-      add("Form 5329", "4 (Sch 2 L8)", f.earlyDistributionPenaltyCents, "form5329_mismatch");
-    }
-    if (tradIraExcessExciseCents > 0) {
-      add("Form 5329", "17 (Sch 2 L8)", tradIraExcessExciseCents, "form5329_mismatch");
-    }
-    if (rothIraExcessExciseCents > 0) {
-      add("Form 5329", "25 (Sch 2 L8)", rothIraExcessExciseCents, "form5329_mismatch");
-    }
-    if (hsaExcessExciseCents > 0) {
-      add("Form 5329", "49 (Sch 2 L8)", hsaExcessExciseCents, "form5329_mismatch");
-    }
-    if (rmdExciseCents > 0) {
-      add("Form 5329", "55 (Sch 2 L8)", rmdExciseCents, "form5329_mismatch");
-    }
-    add("Form 5329", "Sch 2 L8", form5329TotalCents, "form5329_mismatch");
+  for (const entry of sch2.form5329Lines) {
+    add("Form 5329", entry.line, entry.amountCents, "form5329_mismatch");
   }
 
   if (f.passiveLossDisallowedCents > 0 || f.form8582) {

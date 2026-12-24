@@ -152,6 +152,22 @@ export function buildSchedule3(ctx: Ctx): LineProvenance[] {
     "Schedule 3 line 4; Form 8880; IRC §25B",
   );
   addCredit(
+    "5a",
+    "Residential clean energy credit (Form 5695)",
+    breaks.form5695PartICreditCents,
+    "input.form5695",
+    "Schedule 3 line 5a; Form 5695; IRC §25D",
+  );
+  if (fed.taxYear < 2026) {
+    addCredit(
+      "5b",
+      "Energy efficient home improvement credit (Form 5695)",
+      breaks.form5695PartIICreditCents,
+      "input.form5695",
+      "Schedule 3 line 5b; Form 5695; IRC §25C",
+    );
+  }
+  addCredit(
     "6b",
     "Credit for prior year minimum tax",
     fed.priorYearAmtCreditUsedCents,
@@ -171,6 +187,13 @@ export function buildSchedule3(ctx: Ctx): LineProvenance[] {
     fed.scheduleRCreditCents ?? 0,
     "input.scheduleR",
     "Schedule 3 line 6d; Schedule R; IRC §22",
+  );
+  addCredit(
+    "6g",
+    "Mortgage interest credit (Form 8396)",
+    breaks.mortgageInterestCreditCents,
+    "input.form8396",
+    "Schedule 3 line 6g; Form 8396; IRC §25",
   );
 
   const totalNonref = scheduleThreeCreditsCents(fed);
