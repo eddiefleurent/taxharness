@@ -62,6 +62,65 @@ describe("mutation gate target selection", () => {
     const unrelated = selectTargetsForChangedFiles(["docs/README.md"], MUTATION_TARGETS, graph);
     expect(unrelated.targets).toEqual([]);
   });
+
+  it("walks multi-hop transitive reverse imports across src/tax/ with cycle protection", () => {
+    const graph = buildReverseTaxImportGraph(ROOT);
+    const multiHop = selectTargetsForChangedFiles(["src/tax/form-1116-warnings.ts"], MUTATION_TARGETS, graph);
+    expect(multiHop.targets.length).toBeGreaterThan(0);
+
+    const form8615 = selectTargetsForChangedFiles(["src/tax/form-8615.ts"], MUTATION_TARGETS, graph);
+    expect(form8615.targets.length).toBeGreaterThan(0);
+
+    const syntheticGraph = new Map<string, Set<string>>([
+      ["src/tax/core/deep-leaf.ts", new Set(["src/tax/core/mid-a.ts"])],
+      ["src/tax/core/mid-a.ts", new Set(["src/tax/core/mid-b.ts", "src/tax/core/deep-leaf.ts"])],
+      ["src/tax/core/mid-b.ts", new Set(["src/tax/core/mid-b.ts", "src/tax/schedule-a.ts"])],
+    ]);
+    const cyclic = selectTargetsForChangedFiles(["src/tax/core/deep-leaf.ts"], MUTATION_TARGETS, syntheticGraph);
+    expect(cyclic.targets.map((t) => t.rel)).toEqual(["src/tax/schedule-a.ts"]);
+  });
+
+  it("indexes src/pipeline/ and src/ai/native-pdf/ imports while excluding src/redaction/", () => {
+    const graph = buildReverseTaxImportGraph(ROOT);
+    expect([...graph.keys()].some((k) => k.startsWith("src/pipeline/"))).toBe(true);
+    expect([...graph.keys()].some((k) => k.startsWith("src/ai/native-pdf/"))).toBe(true);
+    expect([...graph.keys()].some((k) => k.startsWith("src/redaction/"))).toBe(false);
+    for (const dependents of graph.values()) {
+      expect([...dependents].some((d) => d.startsWith("src/redaction/"))).toBe(false);
+    }
+
+    const syntheticGraph = new Map<string, Set<string>>([
+      ["src/pipeline/crossfoot.ts", new Set(["src/ai/native-pdf/native-pdf-crossfoot.ts"])],
+      ["src/ai/native-pdf/native-pdf-crossfoot.ts", new Set(["src/tax/core/tapers.ts"])],
+      ["src/redaction/tax-ids.ts", new Set(["src/tax/core/tapers.ts"])],
+    ]);
+    const viaPipeline = selectTargetsForChangedFiles(["src/pipeline/crossfoot.ts"], MUTATION_TARGETS, syntheticGraph);
+    expect(viaPipeline.targets.map((t) => t.rel)).toEqual(["src/tax/core/tapers.ts"]);
+
+    const viaRedaction = selectTargetsForChangedFiles(["src/redaction/tax-ids.ts"], MUTATION_TARGETS, syntheticGraph);
+    expect(viaRedaction.targets).toEqual([]);
+  });
+
+  it("escalates to all MUTATION_TARGETS on formal/mutation/ or unmatched formal/z3/ helper edits", () => {
+    const graph = buildReverseTaxImportGraph(ROOT);
+    const harnessEdit = selectTargetsForChangedFiles(["formal/mutation/oracles.ts"], MUTATION_TARGETS, graph);
+    expect(harnessEdit.targets).toHaveLength(MUTATION_TARGETS.length);
+    expect(harnessEdit.targets.map((t) => t.rel)).toEqual(MUTATION_TARGETS.map((t) => t.rel));
+
+    const combinedEdit = selectTargetsForChangedFiles(
+      ["formal/mutation/equivalent-mutants.ts", "src/tax/core/salt-limit.ts"],
+      MUTATION_TARGETS,
+      graph,
+    );
+    expect(combinedEdit.targets).toHaveLength(MUTATION_TARGETS.length);
+
+    const sharedZ3Helper = selectTargetsForChangedFiles(["formal/z3/anchor_mutants.py"], MUTATION_TARGETS, graph);
+    expect(sharedZ3Helper.targets).toHaveLength(MUTATION_TARGETS.length);
+
+    const scopedZ3Proof = selectTargetsForChangedFiles(["formal/z3/salt_limit.py"], MUTATION_TARGETS, graph);
+    expect(scopedZ3Proof.targets.length).toBeGreaterThan(0);
+    expect(scopedZ3Proof.targets.length).toBeLessThan(MUTATION_TARGETS.length);
+  });
 });
 
 function firstTarget() {

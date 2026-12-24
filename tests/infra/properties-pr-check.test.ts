@@ -312,6 +312,7 @@ describe("pr-check path-gated pre-merge checks", () => {
     expect(step(plan, "formal-mutation").skipped).toBe(false);
     expect(step(plan, "formal-mutation").commands).toEqual([
       { command: "bun", args: ["formal/mutation/coverage-manifest.ts", "--python", "formal/.venv/bin/python"] },
+      { command: "bun", args: ["formal/mutation/check-mutation-fidelity.ts", "--python", "formal/.venv/bin/python"] },
       { command: "bun", args: ["formal/mutation/federal-conservation.ts", "formal/.venv/bin/python"] },
     ]);
   });
@@ -588,7 +589,9 @@ describe("pr-check planning properties", () => {
         ]) {
           expect(step(plan, gate).skipped).toBe(false);
         }
-        expect(step(plan, "formal-mutation").commands.flatMap((item) => item.args)).not.toContain("--changed-from");
+        const mutationArgs = step(plan, "formal-mutation").commands.flatMap((item) => item.args);
+        expect(mutationArgs).toContain("formal/mutation/check-mutation-fidelity.ts");
+        expect(mutationArgs).not.toContain("--changed-from");
       },
     });
   });

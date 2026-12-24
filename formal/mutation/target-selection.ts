@@ -4,18 +4,23 @@ import path from "node:path";
 import type { MutationTarget } from "./mutants.ts";
 
 const IMPORT_RE = /(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?["'](\.[^"']+)["']/g;
+const INDEXED_SOURCE_ROOTS = ["src/tax/", "src/pipeline/", "src/ai/native-pdf/"] as const;
 
 function normalizeRel(root: string, filePath: string): string {
   return path.relative(root, filePath).split(path.sep).join("/");
 }
 
-function listTaxTsFiles(root: string, dir: string): string[] {
+function isIndexedSourcePath(rel: string): boolean {
+  return INDEXED_SOURCE_ROOTS.some((prefix) => rel.startsWith(prefix));
+}
+
+function listIndexedTsFiles(root: string, dir: string): string[] {
   const out: string[] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      if (entry.name === "states") continue;
-      out.push(...listTaxTsFiles(root, full));
+      if (normalizeRel(root, full) === "src/tax/states") continue;
+      out.push(...listIndexedTsFiles(root, full));
     } else if (entry.isFile() && entry.name.endsWith(".ts")) {
       out.push(normalizeRel(root, full));
     }
@@ -36,23 +41,25 @@ function resolveRelativeTsImport(root: string, fromRel: string, specifier: strin
 }
 
 export function buildReverseTaxImportGraph(root: string): Map<string, Set<string>> {
-  const taxDir = path.join(root, "src/tax");
   const reverse = new Map<string, Set<string>>();
-  if (!existsSync(taxDir)) return reverse;
-  for (const rel of listTaxTsFiles(root, taxDir)) {
-    const text = readFileSync(path.join(root, rel), "utf8");
-    IMPORT_RE.lastIndex = 0;
-    for (let m = IMPORT_RE.exec(text); m !== null; m = IMPORT_RE.exec(text)) {
-      const spec = m[1];
-      if (!spec) continue;
-      const imported = resolveRelativeTsImport(root, rel, spec);
-      if (!imported || !imported.startsWith("src/tax/")) continue;
-      let deps = reverse.get(imported);
-      if (!deps) {
-        deps = new Set<string>();
-        reverse.set(imported, deps);
+  for (const prefix of INDEXED_SOURCE_ROOTS) {
+    const dir = path.join(root, prefix.slice(0, -1));
+    if (!existsSync(dir)) continue;
+    for (const rel of listIndexedTsFiles(root, dir)) {
+      const text = readFileSync(path.join(root, rel), "utf8");
+      IMPORT_RE.lastIndex = 0;
+      for (let m = IMPORT_RE.exec(text); m !== null; m = IMPORT_RE.exec(text)) {
+        const spec = m[1];
+        if (!spec) continue;
+        const imported = resolveRelativeTsImport(root, rel, spec);
+        if (!imported || !isIndexedSourcePath(imported)) continue;
+        let deps = reverse.get(imported);
+        if (!deps) {
+          deps = new Set<string>();
+          reverse.set(imported, deps);
+        }
+        deps.add(rel);
       }
-      deps.add(rel);
     }
   }
   return reverse;
@@ -99,26 +106,25 @@ export function selectTargetsForChangedFiles(
 ): { targets: MutationTarget[]; reason: string } {
   const byRel = new Map(targets.map((t) => [t.rel, t]));
   const selected = new Map<string, MutationTarget>();
+  const visited = new Set<string>();
   let touchedFormalHarness = false;
 
   for (const rel of changedFiles) {
-    if (rel.startsWith("src/tax/")) {
-      const direct = byRel.get(rel);
-      if (direct) selected.set(direct.rel, direct);
-      const dependents = reverseTaxImports.get(rel);
-      if (dependents) {
+    if (isIndexedSourcePath(rel)) {
+      if (visited.has(rel)) continue;
+      const queue: string[] = [rel];
+      visited.add(rel);
+      for (let i = 0; i < queue.length; i++) {
+        const current = queue[i];
+        if (current === undefined) continue;
+        const target = byRel.get(current);
+        if (target) selected.set(target.rel, target);
+        const dependents = reverseTaxImports.get(current);
+        if (!dependents) continue;
         for (const dep of dependents) {
-          const target = byRel.get(dep);
-          if (target) selected.set(target.rel, target);
-          if (dep.endsWith("/index.ts")) {
-            const barrelDependents = reverseTaxImports.get(dep);
-            if (barrelDependents) {
-              for (const bDep of barrelDependents) {
-                const bTarget = byRel.get(bDep);
-                if (bTarget) selected.set(bTarget.rel, bTarget);
-              }
-            }
-          }
+          if (visited.has(dep)) continue;
+          visited.add(dep);
+          queue.push(dep);
         }
       }
       continue;
@@ -134,10 +140,8 @@ export function selectTargetsForChangedFiles(
     }
   }
 
-  if (selected.size === 0 && touchedFormalHarness) {
-    const smoke = targets.filter((t) => t.rel === "src/tax/core/salt-limit.ts" || t.rel === "src/tax/core/tapers.ts");
-    for (const target of smoke) selected.set(target.rel, target);
-    return { targets: [...selected.values()], reason: "formal harness smoke targets" };
+  if (touchedFormalHarness) {
+    return { targets: [...targets], reason: "full suite (formal harness changed)" };
   }
 
   return { targets: [...selected.values()], reason: "diff-scoped targets" };

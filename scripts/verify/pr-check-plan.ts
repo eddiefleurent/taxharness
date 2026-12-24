@@ -86,7 +86,7 @@ const EXPORT_GATES_TRIGGERS: readonly RegExp[] = [
   /^formal\//,
 ];
 const FORMAL_STATES_TXF_TRIGGERS: readonly RegExp[] = [/^src\/tax\//, /^src\/export\//, /^formal\//];
-const FORMAL_MUTATION_TRIGGERS: readonly RegExp[] = [/^src\/tax\//, /^formal\//];
+const FORMAL_MUTATION_TRIGGERS: readonly RegExp[] = FORMAL_Z3_TRIGGERS;
 const ACTIVE_DOCS_TRIGGERS: readonly RegExp[] = [/\.md$/, /^src\/mcp\//, /^scripts\/verify\/check-active-docs\.ts$/];
 const COVERAGE_TRACKER_TRIGGERS: readonly RegExp[] = [
   /^data\/reference\/everytaxbreak-coverage\.json$/,
@@ -263,15 +263,15 @@ function planPathGates(changed: readonly string[], diffFailed: boolean): PrCheck
 function planFormalMutation(base: string, changed: readonly string[], diffFailed: boolean): PrCheckStepPlan {
   const triggered = diffFailed || changed.some((file) => FORMAL_MUTATION_TRIGGERS.some((pattern) => pattern.test(file)));
   if (!triggered) return skippedStep("formal-mutation", "formal-mutation", "no formal or tax changes");
-  const commands: PrCheckCommand[] = [{ command: "bun", args: ["formal/mutation/coverage-manifest.ts", "--python", FORMAL_PYTHON] }];
-  if (!diffFailed && base.trim().length > 0) {
-    commands.push({
-      command: "bun",
-      args: ["formal/mutation/check-mutation-fidelity.ts", "--python", FORMAL_PYTHON, "--changed-from", base],
-    });
-  }
-  commands.push({ command: "bun", args: ["formal/mutation/federal-conservation.ts", FORMAL_PYTHON] });
-  return activeStep("formal-mutation", "formal-mutation", commands);
+  const fidelityArgs =
+    !diffFailed && base.trim().length > 0
+      ? ["formal/mutation/check-mutation-fidelity.ts", "--python", FORMAL_PYTHON, "--changed-from", base]
+      : ["formal/mutation/check-mutation-fidelity.ts", "--python", FORMAL_PYTHON];
+  return activeStep("formal-mutation", "formal-mutation", [
+    { command: "bun", args: ["formal/mutation/coverage-manifest.ts", "--python", FORMAL_PYTHON] },
+    { command: "bun", args: fidelityArgs },
+    { command: "bun", args: ["formal/mutation/federal-conservation.ts", FORMAL_PYTHON] },
+  ]);
 }
 
 function planTests(base: string, diffFailed: boolean, allTests: readonly string[]): PrCheckStepPlan[] {
