@@ -7,7 +7,7 @@ import {
   Form1099IntSchema,
   MAX_TAX_FORM_RECORDS,
 } from "../tax/core/schemas.js";
-import { MAX_TEXT_FIELD_LENGTH } from "../tax/core/schemas-primitives.js";
+import { MAX_TEXT_FIELD_LENGTH } from "../tax/core/schemas-forms.js";
 import { type HoldingPeriod, inferHoldingPeriod } from "../tax/index.js";
 import { parseMoneyCents, requiredMoneyCents } from "./amount.js";
 import {
