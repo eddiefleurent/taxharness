@@ -97,16 +97,52 @@ describe("mutation oracle crash classification properties", () => {
     expect(() => replayOracle("z3-replay", replay).verdict(proc("SyntaxError: Unexpected token }"))).toThrow(/runner\/module error/);
   });
 
-  it("classifies timeouts as kills and keeps spawn, signal, and runner path exports covered", () => {
+  it("rejects timeouts as inconclusive failures instead of counting them as kills", () => {
+    const replay = REPLAY;
+    const results = [
+      { oracle: replayOracle("z3-replay", replay), name: "z3-replay" },
+      { oracle: gapSweepOracle(replay), name: "gap-sweep" },
+      { oracle: astCheckOracle(replay), name: "ast-check" },
+    ];
+    for (const { oracle, name } of results) {
+      expect(() => oracle.verdict({ ...proc("", 1), timedOut: true })).toThrow(new RegExp(`${name} timed out`));
+    }
+  });
+
+  it("treats timeouts as inconclusive failures instead of kills across every oracle", () => {
+    const replay = REPLAY;
+    runProperty({
+      name: "any timed-out process result is rejected before mutant verdict classification",
+      runs: 80,
+      baseSeed: 0x713e0a,
+      generate: (rng) => ({
+        choice: rng.int(0, 2),
+        code: rng.pick([null, 0, 1, 2, 137] as const),
+        stdout: rng.pick(["", "RESULT ok", "{}", JSON.stringify({ rows: [] })] as const),
+        stderr: rng.pick(["", "Error: partial output", "SyntaxError: partial output"] as const),
+      }),
+      check: (input) => {
+        const { oracle } = runtimeOracle(input.choice, replay);
+        const timedOut: ProcResult = {
+          code: input.code,
+          signal: null,
+          timedOut: true,
+          spawnError: null,
+          stdout: input.stdout,
+          stderr: input.stderr,
+        };
+        expect(() => oracle.verdict(timedOut)).toThrow(new RegExp(`${oracle.name} timed out`));
+      },
+    });
+  });
+
+  it("keeps spawn, signal, and runner path exports covered", () => {
     expect([REPLAY_RUNNER, GAP_RUNNER, AST_CHECK_RUNNER]).toEqual([
       "formal/z3/bun_sync_runner.js",
       "formal/z3/bun_sync_federal_gaps_sweep.js",
       "formal/z3/bun_sync_ast_checks.js",
     ]);
     const oracle = replayOracle("z3-replay", REPLAY);
-    expect(oracle.verdict({ ...proc("", 1), timedOut: true })).toBe("crash timed out");
-    expect(astCheckOracle(REPLAY).verdict({ ...proc("", 1), timedOut: true })).toBe("probe failed timed out");
-    expect(gapSweepOracle(REPLAY).verdict({ ...proc("", 1), timedOut: true })).toBe("mismatch timed out");
     expect(() => oracle.verdict({ ...proc("", 1), spawnError: "boom" })).toThrow(/spawn failed/);
     expect(() => oracle.verdict({ ...proc("", 1), signal: "SIGKILL" })).toThrow(/terminated by signal/);
   });

@@ -70,7 +70,7 @@ const INFRA_ERROR_RE =
 
 function assertHealthyProcess(name: string, result: ProcResult): void {
   if (result.spawnError !== null) throw new Error(`${name} spawn failed: ${result.spawnError}`);
-  if (result.timedOut) throw new Error(`${name} timed out after 120s`);
+  if (result.timedOut) throw new Error(`${name} timed out`);
   if (result.signal !== null) throw new Error(`${name} terminated by signal ${result.signal}`);
   if (result.code !== 0 && INFRA_ERROR_RE.test(result.stderr)) {
     throw new Error(`${name} runner/module error (exit ${result.code}): ${errorLine(result)}`);
@@ -156,7 +156,6 @@ export function replayOracle(name: string, replay: CertifiedReplay, slice?: read
     args: ["-e", script],
     input: JSON.stringify(slice ? slicePayload(replay.payload, slice) : replay.payload),
     verdict(result) {
-      if (result.timedOut) return "crash timed out";
       assertHealthyProcess(name, result);
       if (result.code !== 0) {
         if (!/RangeError|Error:/.test(result.stderr)) {
@@ -181,7 +180,6 @@ export function astCheckOracle(replay: CertifiedReplay): Oracle {
     input: JSON.stringify(replay.payload),
     timeoutMs: 30_000,
     verdict(result) {
-      if (result.timedOut) return "probe failed timed out";
       assertHealthyProcess("ast-check", result);
       if (result.code !== 0) {
         if (!/RangeError|Error:/.test(result.stderr)) {
@@ -201,7 +199,6 @@ export function gapSweepOracle(replay: CertifiedReplay): Oracle {
     args: [GAP_RUNNER],
     input: JSON.stringify(replay.gapCases),
     verdict(result) {
-      if (result.timedOut) return "mismatch timed out";
       assertHealthyProcess("gap-sweep", result);
       if (result.code !== 0) {
         if (!/got |RangeError|Error:/.test(result.stderr)) {
