@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 import { FORM_982_FIELDS, form982Triggered, mapForm982Fields } from "../../src/export/federal/f982-fields.js";
 import { mapScheduleCFields, scheduleCFieldsForYear } from "../../src/export/federal/f1040sc-fields.js";
 import { formatIrsDollarString } from "../../src/export/field-format.js";
-import { type FilingStatus, type TaxReturnInputDraft, TaxReturnInputSchema, type TaxYear } from "../../src/tax/core/schemas.js";
+import {
+  type FilingStatus,
+  ScheduleCBusinessSchema,
+  type TaxReturnInputDraft,
+  TaxReturnInputSchema,
+  type TaxYear,
+} from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { filingReadiness } from "../../src/tax/filing-readiness.js";
 import { runProperty } from "../helpers/property-harness.js";
@@ -544,5 +550,28 @@ describe("business and investor tax breaks property tests", () => {
     expect(actualWithTolls.invariants).toEqual([]);
     expect(actualWithTolls.federal.scheduleCNetProfitCents).toBe(40_000_00 - 3_075_00);
     expect(actualWithTolls.warnings.some((w) => w.code === "SCHEDULE_C_CAR_AND_TRUCK_IGNORED_WITH_STANDARD_MILEAGE")).toBe(false);
+
+    const stdMileageWithLoanAndTax = calc({
+      taxYear: 2025,
+      scheduleCBusinesses: [
+        {
+          businessName: "Courier Co",
+          grossReceiptsCents: 60_000_00,
+          vehicleMethod: "standard_mileage",
+          businessMiles: 1_000,
+          parkingAndTollsCents: 150_00,
+          interestOtherCents: 420_00,
+          taxesAndLicensesCents: 280_00,
+        },
+      ],
+    });
+    expect(stdMileageWithLoanAndTax.federal.scheduleCNetProfitCents).toBe(60_000_00 - 700_00 - 150_00 - 420_00 - 280_00);
+    const bizShape = ScheduleCBusinessSchema.shape;
+    const parkingDesc = bizShape.parkingAndTollsCents.description ?? "";
+    const vehicleDesc = bizShape.vehicleMethod.description ?? "";
+    expect(parkingDesc).toContain("interestOtherCents");
+    expect(parkingDesc).toContain("taxesAndLicensesCents");
+    expect(vehicleDesc).toContain("interestOtherCents");
+    expect(vehicleDesc).toContain("taxesAndLicensesCents");
   });
 });

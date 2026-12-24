@@ -39,13 +39,13 @@ export const ScheduleCBusinessSchema = z.object({
     "Actual car and truck expenses in integer cents (Line 9). Ignored when vehicleMethod is standard_mileage; enter business parking fees and tolls in parkingAndTollsCents.",
   ),
   parkingAndTollsCents: zeroCents.describe(
-    "Business-related parking fees and tolls in integer cents (added to Schedule C Line 9 under both standard_mileage and actual vehicle methods).",
+    "Business-related parking fees and tolls in integer cents (added to Schedule C Line 9 under both standard_mileage and actual vehicle methods). Under standard_mileage, also report the business share of vehicle loan interest in interestOtherCents (Line 16b) and vehicle personal property tax in taxesAndLicensesCents (Line 23) per Schedule C instructions and Pub. 463.",
   ),
   vehicleMethod: z
     .enum(["actual", "standard_mileage"])
     .optional()
     .describe(
-      "Vehicle expense method for Schedule C Line 9: actual expenses (carAndTruckCents) or IRS standard mileage rate (businessMiles).",
+      "Vehicle expense method for Schedule C Line 9: actual expenses (carAndTruckCents) or IRS standard mileage rate (businessMiles). Under standard_mileage, business parking/tolls go in parkingAndTollsCents (Line 9), business vehicle loan interest goes in interestOtherCents (Line 16b), and business vehicle personal property tax goes in taxesAndLicensesCents (Line 23) per Pub. 463.",
     ),
   businessMiles: z.number().int().min(0).max(1_000_000).optional(),
   businessMilesSecondHalf2022: z.number().int().min(0).max(1_000_000).optional(),
