@@ -27,6 +27,7 @@ import {
   structuredLotKey,
 } from "./dedupe.js";
 import { recordStructuredFileIntake, type StructuredFileIntakeStats } from "./dedupe-intake-stats.js";
+import { pushImportWarning } from "./import-warnings.js";
 import type { RecordLifecycles } from "./statement-lifecycle.js";
 import {
   carryforwardWarnings,
@@ -102,7 +103,7 @@ export async function* expandDocuments(
       }
     }
     if (members.length === 0) throw new DocumentImportError("ZIP contains no supported documents");
-    importWarnings?.push(...unpacked.warnings);
+    for (const warning of unpacked.warnings) pushImportWarning(importWarnings, warning.filename, warning.message);
     yield* members;
   }
 }
@@ -151,7 +152,7 @@ export async function importStructuredDocument(
   zipBudget?: ZipBudget,
 ): Promise<boolean> {
   const { capitalLots, structured1099Ints, structured1099Divs, importWarnings } = sink;
-  const warn = (message: string) => importWarnings.push({ filename: doc.filename, message });
+  const warn = (message: string) => pushImportWarning(importWarnings, doc.filename, message);
   const identify = <T extends { id: string }>(record: T): T => ({ ...record, id: `import-${documentIndex}-${record.id}` });
   const push = <T extends { id: string }>(record: T, target: T[], format: SourceFormat): void => {
     const identified = identify(record);
@@ -311,7 +312,7 @@ export async function importStructuredDocument(
         identity,
         parsed.capitalLots.length + parsed.form1099Ints.length + parsed.form1099Divs.length,
       );
-      for (const message of parsed.warnings) importWarnings.push({ filename: doc.filename, message });
+      for (const message of parsed.warnings) warn(message);
     } catch (error) {
       if (error instanceof IngestRowLimitError) throw error;
       const message = error instanceof Error ? error.message : "Invalid spreadsheet";
@@ -366,7 +367,7 @@ export async function importStructuredDocument(
           identity,
           parsed.capitalLots.length + parsed.form1099Ints.length + parsed.form1099Divs.length,
         );
-        for (const message of parsed.warnings) importWarnings.push({ filename: doc.filename, message });
+        for (const message of parsed.warnings) warn(message);
       } else {
         const rawDigest = await contentDigest(input);
         const identity = establishedBrokerIdentity(doc, input, parserBudget);
@@ -386,7 +387,7 @@ export async function importStructuredDocument(
           identity,
           parsed.capitalLots.length + (parsed.form1099Ints?.length ?? 0) + (parsed.form1099Divs?.length ?? 0),
         );
-        for (const message of parsed.warnings) importWarnings.push({ filename: doc.filename, message });
+        for (const message of parsed.warnings) warn(message);
       }
     } catch (error) {
       if (error instanceof IngestRowLimitError) throw error;
