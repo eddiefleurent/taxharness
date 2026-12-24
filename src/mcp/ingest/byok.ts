@@ -179,7 +179,9 @@ export async function runByokPdfIngest(args: {
   ingestFn?: typeof ingestDocuments;
   renderPageImage?: IngestPipelineDeps["renderPageImage"];
   structuredProvenance?: StructuredRecordProvenance;
+  signal?: AbortSignal;
 }): Promise<ByokIngestSuccess | { ok: false; error: string }> {
+  if (args.signal?.aborted) return { ok: false, error: "BYOK PDF extraction aborted." };
   if (args.pdfDocs.length === 0) {
     return {
       ok: true,
@@ -201,6 +203,7 @@ export async function runByokPdfIngest(args: {
       ...(args.primaryNames?.length ? { primaryNames: args.primaryNames } : {}),
       ...(args.spouseNames?.length ? { spouseNames: args.spouseNames } : {}),
       defaultConcurrency: LOCAL_INGEST_CONCURRENCY,
+      ...(args.signal ? { signal: args.signal } : {}),
     },
     args.transport,
     args.renderPageImage ?? renderer?.renderPageImage,
@@ -307,6 +310,7 @@ export async function runByokPdfIngest(args: {
       form1098sCount: ingested.taxInput.form1098s?.length ?? ingested.form1098s?.length ?? 0,
     };
   } catch (err) {
+    if (args.signal?.aborted) return { ok: false, error: "BYOK PDF extraction aborted." };
     return { ok: false, error: mapByokError(err) };
   } finally {
     await renderer?.close();
