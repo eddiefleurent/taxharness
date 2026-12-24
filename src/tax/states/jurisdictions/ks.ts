@@ -125,6 +125,7 @@ const KS_RESIDENT_MODULE: StateModule<"KS"> = {
       totalTaxCents: taxCents,
       refundableCreditsCents,
       ostcEligibleTaxCents,
+      absorbedRefundableCreditsCents,
     } = splitRefundableCredits(taxAfterFoodSalesCents, ksEitcCents);
     return buildCalculatedStateResult(input, math, {
       code: "KS",
@@ -133,6 +134,7 @@ const KS_RESIDENT_MODULE: StateModule<"KS"> = {
       totalTaxCents: taxCents,
       ostcEligibleTaxCents,
       refundableCreditsCents,
+      absorbedRefundableCreditsCents,
       appliedCreditsCents: sumSafeCents([appliedCdccCents, appliedFoodSalesCreditCents, ksEitcCents]),
       ...(muni.muniInterestWarnings.length > 0 ? { warnings: muni.muniInterestWarnings } : {}),
       lines: [

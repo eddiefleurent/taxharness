@@ -273,6 +273,7 @@ export const WI_STATE_MODULE: StateModule<"WI"> = {
       totalTaxCents: taxCents,
       ostcEligibleTaxCents: chosen.ostcEligibleTaxCents,
       refundableCreditsCents,
+      absorbedRefundableCreditsCents: Math.min(chosen.ostcEligibleTaxCents, chosenEitcCents),
       ...(warnings.length > 0 && { warnings }),
       lines: [
         { line: "1", label: "Federal AGI", amountCents: federal.agiCents },

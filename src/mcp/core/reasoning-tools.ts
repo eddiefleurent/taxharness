@@ -193,22 +193,31 @@ function explainLine(args: Record<string, unknown>, limits?: ComplexityLimits, i
     .replace(/^line\s*/, "");
   const form = typeof args.form === "string" ? args.form.trim().toLowerCase() : null;
   const matches = pool.filter((line) => line.line.toLowerCase() === wanted && (form === null || line.form.toLowerCase().includes(form)));
-  const [selected] = matches;
+  const subLines = !stateCode
+    ? pool.filter((line) => line.form === "Form 1040" && line.line.toLowerCase().replace(/[a-z]+$/, "") === wanted)
+    : [];
+  let [selected] = matches;
+  let subLineNote: string | undefined;
+  if (!selected && (form === null || "form 1040".includes(form))) {
+    if (subLines.length === 1) {
+      selected = subLines[0];
+      subLineNote = `Form 1040 uses line ${selected?.line} for tax year ${provenance.taxYear}.`;
+    } else if (subLines.length > 1) {
+      const error = `Form 1040 splits line ${wanted} into ${subLines.map((l) => l.line).join(", ")}; pass the specific line.`;
+      return toolResult({ error, scope, available: subLines.map((l) => ({ form: l.form, line: l.line, label: l.label })) }, true);
+    }
+  }
   if (!selected) return toolResult({ error: "No explainable line matches.", scope, available }, true);
-  if (matches.length > 1) {
+  if (matches.length > 1)
     return toolResult(
-      {
-        error: "Several forms have that line; pass form.",
-        scope,
-        available: matches.map((line) => ({ form: line.form, line: line.line })),
-      },
+      { error: "Several forms have that line; pass form.", scope, available: matches.map((l) => ({ form: l.form, line: l.line })) },
       true,
     );
-  }
-  const form1040Matches =
-    form === null && !stateCode && selected.form !== "Form 1040"
-      ? pool.filter((line) => line.form === "Form 1040" && line.line.toLowerCase().replace(/[a-z]+$/, "") === wanted)
-      : [];
+  const note =
+    subLineNote ??
+    (form === null && selected.form !== "Form 1040" && subLines.length > 0
+      ? `This is ${selected.form}. For Form 1040, ask for line ${subLines.map((l) => l.line).join(" or ")}.`
+      : undefined);
   const sanitize = createDiagnosticSanitizer(labels);
   const localInput = includeLocalRecordIds ? data : undefined;
   const includeGraph = args.includeGraph !== false;
@@ -239,9 +248,7 @@ function explainLine(args: Record<string, unknown>, limits?: ComplexityLimits, i
     filingStatus: provenance.filingStatus,
     scope,
     line: sanitizeLine(selected, sanitize, localInput),
-    ...(form1040Matches.length > 0
-      ? { note: `This is ${selected.form}. For Form 1040, ask for line ${form1040Matches.map((line) => line.line).join(" or ")}.` }
-      : {}),
+    ...(note ? { note } : {}),
     ...(graph ? { graph } : {}),
     warnings: withConfirmable(sanitizeDiagnostics(result.warnings, sanitize)),
   });

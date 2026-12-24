@@ -320,7 +320,13 @@ export function calculateApportionedStateReturns(
       totalTaxCents,
       balanceCents,
     );
-    const { refundableCreditsCents: _r, localTaxCents: fullLocalTax, localWithholdingCents: fullLocalWh, ...baseState } = postOstc.state;
+    const {
+      refundableCreditsCents: _r,
+      absorbedRefundableCreditsCents: _a,
+      localTaxCents: fullLocalTax,
+      localWithholdingCents: fullLocalWh,
+      ...baseState
+    } = postOstc.state;
     const statutoryPaymentsAdjustmentCents = postOstc.statutory?.paymentsAdjustmentCents;
     const isFull = entry.residency === "full_year";
     const resolvedLocalTax =
@@ -350,6 +356,7 @@ export function calculateApportionedStateReturns(
         ...(postOstc.deltaCents > 0 && { localSurtaxOstcAdjustmentCents: postOstc.deltaCents }),
         ...(postOstc.deltaCents > 0 && entry.state === "NY" && { yonkersOstcAdjustmentCents: postOstc.deltaCents }),
         ...(refundableCreditsCents > 0 && { refundableCreditsCents }),
+        ...(remainingAbsorbedRefundableCents > 0 && { absorbedRefundableCreditsCents: remainingAbsorbedRefundableCents }),
         ...(adjPayments && { paymentsAdjustmentCents: adjPayments }),
         code: entry.state,
         residency: entry.residency,

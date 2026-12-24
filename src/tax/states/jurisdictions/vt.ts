@@ -124,6 +124,7 @@ function calculateVt(input: TaxReturnInput, federal: StateFederalContext, math: 
     totalTaxCents: taxCents,
     refundableCreditsCents,
     ostcEligibleTaxCents,
+    absorbedRefundableCreditsCents,
   } = splitRefundableCredits(
     sumSafeCents([taxAfterNonrefCents, childCareContributionCents]),
     sumSafeCents([eitcCents, cdccCents, vtCtcCents]),
@@ -135,6 +136,7 @@ function calculateVt(input: TaxReturnInput, federal: StateFederalContext, math: 
     totalTaxCents: taxCents,
     ostcEligibleTaxCents,
     refundableCreditsCents,
+    absorbedRefundableCreditsCents,
     withholdingLine: "withholding",
     refundLine: "refund",
     amountOwedLine: "owed",

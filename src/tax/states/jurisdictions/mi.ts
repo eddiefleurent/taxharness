@@ -127,7 +127,10 @@ export const MI_STATE_MODULE: StateModule<"MI"> = {
     const taxBeforeCreditsCents = computeFlatTaxCents(taxableIncomeCents, rate, input.roundingMode);
     const eitcRate = input.taxYear === 2022 ? 6n : 30n;
     const eitcCents = math.applyRationalRate(federal.earnedIncomeCreditCents ?? 0, eitcRate, 100n);
-    const { totalTaxCents, refundableCreditsCents, ostcEligibleTaxCents } = splitRefundableCredits(taxBeforeCreditsCents, eitcCents);
+    const { totalTaxCents, refundableCreditsCents, ostcEligibleTaxCents, absorbedRefundableCreditsCents } = splitRefundableCredits(
+      taxBeforeCreditsCents,
+      eitcCents,
+    );
     const warnings: EngineWarning[] = [
       MI_LOCAL_INCOME_TAX_WARNING,
       ...muni.muniInterestWarnings,
@@ -148,6 +151,7 @@ export const MI_STATE_MODULE: StateModule<"MI"> = {
       totalTaxCents,
       ostcEligibleTaxCents,
       refundableCreditsCents,
+      absorbedRefundableCreditsCents,
       warnings,
       lines: stateLines([
         ["1", "Federal AGI", federal.agiCents],

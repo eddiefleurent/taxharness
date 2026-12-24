@@ -292,6 +292,7 @@ function calculateNmPit1Output(input: TaxReturnInput, federal: StateFederalConte
     totalTaxCents: taxCents,
     refundableCreditsCents,
     ostcEligibleTaxCents,
+    absorbedRefundableCreditsCents,
   } = splitRefundableCredits(taxBeforeCreditsCents, totalRefundableCents);
   const warnings: EngineWarning[] = [...muni.muniInterestWarnings];
   if (childDayCareCents > 0) {
@@ -343,6 +344,7 @@ function calculateNmPit1Output(input: TaxReturnInput, federal: StateFederalConte
     totalTaxCents: taxCents,
     ostcEligibleTaxCents,
     refundableCreditsCents,
+    absorbedRefundableCreditsCents,
     appliedCreditsCents: totalRefundableCents,
     lines: [
       { line: "AGI", label: "Federal AGI", amountCents: federal.agiCents },

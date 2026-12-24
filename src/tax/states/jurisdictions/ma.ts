@@ -252,10 +252,12 @@ export const MA_STATE_MODULE: StateModule<"MA"> = {
         ["46", "Child and family tax credit", full.scaledCftcCents],
       ]),
     });
+    const { absorbedRefundableCreditsCents: _maAbsorbed, ...maBaseState } = residentBase.state;
+    const { absorbedRefundableCreditsCents: _maOutAbsorbed, ...maBaseOut } = residentBase;
     const resident = {
-      ...residentBase,
+      ...maBaseOut,
       state: {
-        ...residentBase.state,
+        ...maBaseState,
         totalTaxCents: math.line(full.totalTaxCents),
         ...(full.refundableCreditsCents > 0 ? { refundableCreditsCents: math.line(full.refundableCreditsCents) } : {}),
       },

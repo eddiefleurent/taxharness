@@ -159,7 +159,12 @@ function calculateDe(input: TaxReturnInput, federal: StateFederalContext, math: 
   const fullRefEitcCents = math.applyRationalRate(federalEicCents, 45n, 1_000n);
   const refEitcCents = deNonresident ? 0 : fullRefEitcCents;
   const eitcCents = Math.max(nonrefEitcCents, refEitcCents);
-  const { totalTaxCents: taxCents, refundableCreditsCents, ostcEligibleTaxCents } = splitRefundableCredits(afterCdccCents, eitcCents);
+  const {
+    totalTaxCents: taxCents,
+    refundableCreditsCents,
+    ostcEligibleTaxCents,
+    absorbedRefundableCreditsCents,
+  } = splitRefundableCredits(afterCdccCents, eitcCents);
   const resident = buildCalculatedStateResult(input, math, {
     code: "DE",
     formName: DE_FORM_NAME,
@@ -167,6 +172,7 @@ function calculateDe(input: TaxReturnInput, federal: StateFederalContext, math: 
     totalTaxCents: taxCents,
     ostcEligibleTaxCents,
     refundableCreditsCents,
+    absorbedRefundableCreditsCents,
     appliedCreditsCents: sumSafeCents([appliedPersonalCreditCents, cdccCents, eitcCents]),
     withholdingLine: "withholding",
     refundLine: "refund",

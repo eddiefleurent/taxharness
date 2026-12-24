@@ -218,7 +218,7 @@ const OK_RESIDENT_MODULE: StateModule<"OK"> = {
     const appliedChildCreditCents = Math.min(grossTaxCents, okChildCreditCents);
     const taxAfterNonrefundableCents = taxableAfter(grossTaxCents, okChildCreditCents);
     const totalRefundableCents = sumSafeCents([okEitcCents, salesTaxReliefCents]);
-    const { totalTaxCents, refundableCreditsCents, ostcEligibleTaxCents } = splitRefundableCredits(
+    const { totalTaxCents, refundableCreditsCents, ostcEligibleTaxCents, absorbedRefundableCreditsCents } = splitRefundableCredits(
       taxAfterNonrefundableCents,
       totalRefundableCents,
     );
@@ -229,6 +229,7 @@ const OK_RESIDENT_MODULE: StateModule<"OK"> = {
       totalTaxCents,
       ostcEligibleTaxCents,
       refundableCreditsCents,
+      absorbedRefundableCreditsCents,
       appliedCreditsCents: sumSafeCents([appliedChildCreditCents, totalRefundableCents]),
       ...(warnings.length > 0 ? { warnings } : {}),
       lines: [

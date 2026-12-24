@@ -294,10 +294,12 @@ export const NY_STATE_MODULE: StateModule<"NY"> = {
       builtResident.state.estimatedPaymentsCents,
       math.line(refundableCreditsTotalCents),
     ]);
+    const { absorbedRefundableCreditsCents: _nyAbsorbed, ...nyBaseState } = builtResident.state;
+    const { absorbedRefundableCreditsCents: _nyOutAbsorbed, ...nyBaseResident } = builtResident;
     const resident: typeof builtResident = {
-      ...builtResident,
+      ...nyBaseResident,
       state: {
-        ...builtResident.state,
+        ...nyBaseState,
         totalTaxCents: math.line(totalTaxLine62Cents),
         ...(refundableCreditsTotalCents > 0 ? { refundableCreditsCents: math.line(refundableCreditsTotalCents) } : {}),
         ...(local.creditedLocalWithholdingCents > 0 ? { localWithholdingCents: math.line(local.creditedLocalWithholdingCents) } : {}),

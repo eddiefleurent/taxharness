@@ -199,13 +199,14 @@ export function stateLines(rows: readonly (readonly [string, string, number])[])
 export function splitRefundableCredits(
   taxBeforeRefundableCents: number,
   refundableTotalCents: number,
-): { totalTaxCents: number; refundableCreditsCents: number; ostcEligibleTaxCents: number } {
+): { totalTaxCents: number; refundableCreditsCents: number; ostcEligibleTaxCents: number; absorbedRefundableCreditsCents: number } {
   const taxCents = Math.max(0, taxBeforeRefundableCents);
   const creditsCents = Math.max(0, refundableTotalCents);
   return {
     totalTaxCents: Math.max(0, sumSafeCents([taxCents, -creditsCents])),
     refundableCreditsCents: Math.max(0, sumSafeCents([creditsCents, -taxCents])),
     ostcEligibleTaxCents: taxCents,
+    absorbedRefundableCreditsCents: Math.min(taxCents, creditsCents),
   };
 }
 
@@ -300,6 +301,7 @@ export function buildCalculatedStateResult(input: TaxReturnInput, math: LineMath
       withholdingCents,
       estimatedPaymentsCents,
       ...(excessRefundableCents > 0 ? { refundableCreditsCents: excessRefundableCents } : {}),
+      ...(absorbedRefundableCreditsCents > 0 ? { absorbedRefundableCreditsCents } : {}),
       refundCents: Math.max(0, balanceCents),
       amountOwedCents: Math.max(0, -balanceCents),
       lines: [...lines.map((row) => ({ ...row, amountCents: math.line(row.amountCents) })), ...paymentLines],

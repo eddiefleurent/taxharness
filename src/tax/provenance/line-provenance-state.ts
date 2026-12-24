@@ -103,7 +103,9 @@ function stateLines(input: TaxReturnInput, s: StateRet): LineProvenance[] {
   done(ti);
 
   const apportioned = isApportioned(s);
-  const refundable = s.refundableCreditsCents ?? 0;
+  const absorbed = s.absorbedRefundableCreditsCents ?? 0;
+  const refundable = sumSafeCents([s.refundableCreditsCents ?? 0, absorbed]);
+  const displayTotalTax = sumSafeCents([s.totalTaxCents, absorbed]);
   if (apportioned) {
     const pre = mk("tax-before-credits", "State tax before credits");
     pre.step(
@@ -112,7 +114,7 @@ function stateLines(input: TaxReturnInput, s: StateRet): LineProvenance[] {
       `${form} apportioned tax`,
       "State tax before other-state credits",
       [finalId("taxable-income")],
-      s.apportionedTaxBeforeCreditsCents,
+      sumSafeCents([s.apportionedTaxBeforeCreditsCents, absorbed]),
     );
     done(pre);
   }
@@ -164,7 +166,7 @@ function stateLines(input: TaxReturnInput, s: StateRet): LineProvenance[] {
       `${form} total tax`,
       "State total tax after other-state credit (refundable credits are payments, not tax reductions)",
       [finalId("tax-before-credits"), otherStateId ?? ""],
-      s.totalTaxCents,
+      displayTotalTax,
     );
   else {
     const applied = s.lines.filter((l) => /credit/i.test(l.label) && l.amountCents !== 0);
@@ -172,11 +174,13 @@ function stateLines(input: TaxReturnInput, s: StateRet): LineProvenance[] {
       "tax",
       `${code}.total-tax`,
       cite(form, printed(s.lines, /\btax\b/i), "tax computation"),
-      applied.length > 0
-        ? `Total state tax after credits applied inside the state computation (${applied.map((l) => l.label).join("; ")})`
-        : "Total state tax from taxable income (nonrefundable credits, if any, are applied inside the state computation)",
+      absorbed > 0
+        ? "Total state tax before refundable credits (nonrefundable credits, if any, are applied inside the state computation; refundable credits are reported in payments)"
+        : applied.length > 0
+          ? `Total state tax after credits applied inside the state computation (${applied.map((l) => l.label).join("; ")})`
+          : "Total state tax from taxable income (nonrefundable credits, if any, are applied inside the state computation)",
       [finalId("taxable-income")],
-      s.totalTaxCents,
+      displayTotalTax,
     );
   }
   done(tax);

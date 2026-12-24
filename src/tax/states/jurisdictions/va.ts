@@ -186,7 +186,7 @@ export const VA_STATE_MODULE: StateModule<"VA"> = {
     let chosen = optionAge;
     if (optionLitc.netPositionCents < chosen.netPositionCents) chosen = optionLitc;
     if (optionEitc.netPositionCents < chosen.netPositionCents) chosen = optionEitc;
-    const { totalTaxCents, refundableCreditsCents, ostcEligibleTaxCents } = splitRefundableCredits(
+    const { totalTaxCents, refundableCreditsCents, ostcEligibleTaxCents, absorbedRefundableCreditsCents } = splitRefundableCredits(
       chosen.taxAfterStaCents,
       chosen.chosenCreditCents,
     );
@@ -207,6 +207,7 @@ export const VA_STATE_MODULE: StateModule<"VA"> = {
       totalTaxCents,
       ostcEligibleTaxCents,
       refundableCreditsCents,
+      absorbedRefundableCreditsCents,
       ...(stateWarnings.length > 0 ? { warnings: stateWarnings } : {}),
       withholdingLine: "19a–19b",
       refundLine: "36",
@@ -358,6 +359,9 @@ export const VA_STATE_MODULE: StateModule<"VA"> = {
             totalTaxCents: pySplit.totalTaxCents,
             ostcEligibleTaxCents: pySplit.ostcEligibleTaxCents,
             ...(pySplit.refundableCreditsCents > 0 ? { refundableCreditsCents: pySplit.refundableCreditsCents } : {}),
+            ...(pySplit.absorbedRefundableCreditsCents > 0
+              ? { absorbedRefundableCreditsCents: pySplit.absorbedRefundableCreditsCents }
+              : {}),
             paymentsAdjustmentCents: settlement.paymentsAdjustmentCents,
             paymentLines,
             lines: [

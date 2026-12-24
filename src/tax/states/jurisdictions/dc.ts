@@ -142,6 +142,7 @@ function calculateDc(input: TaxReturnInput, federal: StateFederalContext, math: 
     totalTaxCents: taxCents,
     refundableCreditsCents,
     ostcEligibleTaxCents,
+    absorbedRefundableCreditsCents,
   } = splitRefundableCredits(afterCdccCents, sumSafeCents([eitcCents, ctcCents]));
   const resident = buildCalculatedStateResult(input, math, {
     code: "DC",
@@ -150,6 +151,7 @@ function calculateDc(input: TaxReturnInput, federal: StateFederalContext, math: 
     totalTaxCents: taxCents,
     ostcEligibleTaxCents,
     refundableCreditsCents,
+    absorbedRefundableCreditsCents,
     withholdingLine: "withholding",
     refundLine: "refund",
     amountOwedLine: "owed",

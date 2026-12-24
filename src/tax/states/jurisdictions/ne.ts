@@ -154,6 +154,7 @@ const NE_RESIDENT_MODULE: StateModule<"NE"> = {
       totalTaxCents: taxCents,
       refundableCreditsCents,
       ostcEligibleTaxCents,
+      absorbedRefundableCreditsCents,
     } = splitRefundableCredits(taxAfterExemptionCents, sumSafeCents([cdccCents, eitcCents]));
     return buildCalculatedStateResult(input, math, {
       code: "NE",
@@ -162,6 +163,7 @@ const NE_RESIDENT_MODULE: StateModule<"NE"> = {
       totalTaxCents: taxCents,
       ostcEligibleTaxCents,
       refundableCreditsCents,
+      absorbedRefundableCreditsCents,
       appliedCreditsCents: sumSafeCents([creditCents, cdccCents, eitcCents]),
       ...(muni.muniInterestWarnings.length > 0 ? { warnings: muni.muniInterestWarnings } : {}),
       lines: [

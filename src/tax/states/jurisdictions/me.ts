@@ -277,6 +277,7 @@ function calculateMe(
     totalTaxCents: taxCents,
     refundableCreditsCents,
     ostcEligibleTaxCents,
+    absorbedRefundableCreditsCents,
   } = splitRefundableCredits(
     sumSafeCents([taxBeforeCreditsCents, -cdccNonrefundableCents, -depNonrefundableCents, -eitcNonrefundableCents]),
     sumSafeCents([cdccRefundableCents, depRefundableCents, eitcRefundableCents, stfcCents]),
@@ -288,6 +289,7 @@ function calculateMe(
     totalTaxCents: taxCents,
     ostcEligibleTaxCents,
     refundableCreditsCents,
+    absorbedRefundableCreditsCents,
     withholdingLine: "withholding",
     refundLine: "refund",
     amountOwedLine: "owed",

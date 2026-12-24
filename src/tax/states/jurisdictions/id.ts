@@ -171,7 +171,10 @@ export const ID_STATE_MODULE: StateModule<"ID"> = {
       exemptionCount(input) * schedule.groceryCreditPerPersonCents,
       seniorCount(input) * schedule.grocerySeniorBonusCents,
     ]);
-    const { totalTaxCents, refundableCreditsCents } = splitRefundableCredits(taxBeforeGroceryCents, groceryCreditCents);
+    const { totalTaxCents, refundableCreditsCents, absorbedRefundableCreditsCents } = splitRefundableCredits(
+      taxBeforeGroceryCents,
+      groceryCreditCents,
+    );
     const resident = buildCalculatedStateResult(input, math, {
       code: "ID",
       formName: "Form 40",
@@ -180,6 +183,7 @@ export const ID_STATE_MODULE: StateModule<"ID"> = {
       totalTaxCents,
       ostcEligibleTaxCents: taxBeforeCreditsCents,
       refundableCreditsCents,
+      absorbedRefundableCreditsCents,
       warnings: [
         ...provisional2026WarningsIf(input.taxYear, taxableIncomeCents > 0, "ID_ZERO_TAX_THRESHOLD_2026_ESTIMATE"),
         ...muni.muniInterestWarnings,
@@ -232,16 +236,18 @@ export const ID_STATE_MODULE: StateModule<"ID"> = {
           const apportionedTaxAfterCtcCents = Math.max(0, sumSafeCents([apportionedTaxBeforeCreditsCents, -apportionedCtcCents]));
           const apportionedPbfCents = apportionedTaxableCents > 0 && !blindPbfWaived ? ID_PERMANENT_BUILDING_FUND_CENTS : 0;
           const apportionedGroceryCents = partYear ? prorate(groceryCreditCents) : 0;
-          const { totalTaxCents: apportionedTotalTaxCents, refundableCreditsCents: apportionedRefundableCents } = splitRefundableCredits(
-            sumSafeCents([apportionedTaxAfterCtcCents, apportionedPbfCents]),
-            apportionedGroceryCents,
-          );
+          const {
+            totalTaxCents: apportionedTotalTaxCents,
+            refundableCreditsCents: apportionedRefundableCents,
+            absorbedRefundableCreditsCents: apportionedAbsorbedCents,
+          } = splitRefundableCredits(sumSafeCents([apportionedTaxAfterCtcCents, apportionedPbfCents]), apportionedGroceryCents);
           return {
             formName: "Form 43",
             taxableIncomeCents: apportionedTaxableCents,
             totalTaxCents: apportionedTotalTaxCents,
             ostcEligibleTaxCents: apportionedTaxBeforeCreditsCents,
             ...(apportionedRefundableCents > 0 ? { refundableCreditsCents: apportionedRefundableCents } : {}),
+            ...(apportionedAbsorbedCents > 0 ? { absorbedRefundableCreditsCents: apportionedAbsorbedCents } : {}),
             paymentLines: { withholding: "46", estimated: "47", refund: "55", owed: "52" },
             ...(ctcWarnings.length > 0 && { warnings: ctcWarnings }),
             lines: stateLines([
