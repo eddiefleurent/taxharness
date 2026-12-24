@@ -214,6 +214,17 @@ export const RESIDENT_AMENDMENT_LINE_SUMS = {
     sumCheck("TOTAL AMOUNT DUE = TAX_DUE", [term("TOTAL AMOUNT DUE")], [term("TAX_DUE")]),
     sumCheck("NET_REFUND = OVERPAYMENT", [term("NET_REFUND")], [term("OVERPAYMENT")]),
   ],
+  WI: [
+    sumCheck(
+      "Line 37 = sum(Lines 28..36)",
+      [term("37")],
+      terms(["line28", "line29", "line30", "line31a", "line31b", "line32", "33", "34", "35", "36"]),
+    ),
+    sumCheck("Line 39 = Line 37 - Line 38", [term("39")], [term("37"), term("38", -1)]),
+    sumCheck("Line 40 - Line 43 = Line 39 - Line 27", [term("40"), term("43", -1)], [term("39"), term("27", -1)]),
+    sumCheck("Line 41 = Line 40 - Line 42", [term("41")], [term("40"), term("42", -1)]),
+    sumCheck("Line 45 = Line 43 + Line 44", [term("45")], terms(["43", "44"])),
+  ],
   RI: [
     sumCheck(
       "Line 14g = sum(14a..14f)",

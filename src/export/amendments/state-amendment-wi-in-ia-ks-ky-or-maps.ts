@@ -1,13 +1,18 @@
-import { roundToWholeDollarsCents as round, sumSafeCents } from "../../tax/core/money.js";
+import { allocateWholeDollarsCents, roundToWholeDollarsCents as round, sumSafeCents } from "../../tax/core/money.js";
 import type { FormFieldValues } from "../field-format.js";
 import { IN_IT40_FIELDS, mapInIt40Fields } from "../states/co-az-md-in-field-maps.js";
 import { KY_740_FIELDS, mapKy740Fields } from "../states/la-ky-or-field-maps.js";
 import { mapOr40Fields } from "../states/or-field-map.js";
 import { statePaymentsTotal, wholeDollarDigits as w } from "../states/state-field-map-kit.js";
 import { IA_1040_FIELDS, KS_K40_FIELDS, mapIa1040Fields, mapKsK40Fields } from "../states/ut-ia-ks-field-maps.js";
-import { mapWiForm1Fields, WI_FORM1_FIELDS } from "../states/wi-mn-field-maps.js";
+import { mapWiForm1Fields, WI_FORM1_FIELDS, wiForm1RawPaymentCents } from "../states/wi-mn-field-maps.js";
 import type { StateAmendmentPlanArgs } from "./state-amendment-resident-maps.js";
-import { makeAmendedFormEntry as makeEntry, type OfficialAmendedFormEntry, parseWholeDollarsCents } from "./state-amendment-verify.js";
+import {
+  makeAmendedFormEntry as makeEntry,
+  type OfficialAmendedFormEntry,
+  parseWholeDollarsCents,
+  RESIDENT_AMENDMENT_LINE_SUMS,
+} from "./state-amendment-verify.js";
 
 export const WI_SCHEDULE_AR_2025_TEMPLATE_SHA256 = "dfbf3d55b7469e4c28b0f6cbb1ad1b5158e33eb1a208373f9bf97b2c2be06bce";
 export const IA_102_2025_TEMPLATE_SHA256 = "5b7e6a1aecf96d2bc8f4352256b9a4e8d1db7ef41caba505f6d5c7d6de3b0963";
@@ -96,19 +101,44 @@ export function planWiInIaKsKyOrAmendment({
     const v = mapWiForm1Fields(input, s, after);
     const F = WI_FORM1_FIELDS;
     const A = WI_FORM1_AMENDED_FIELDS;
-    const basePayments37 = parseWholeDollarsCents(v.text[F.totalPayments]);
-    const total37 = sumSafeCents([basePayments37, paid]);
+    const wiTax27 = parseWholeDollarsCents(v.text[F.totalTax]);
+    const rawPayments = wiForm1RawPaymentCents(input, s, after);
+    const paymentFields = [
+      F.withholding,
+      F.estimatedPayments,
+      F.eitc,
+      F.farmlandA,
+      F.farmlandB,
+      F.repaymentCredit,
+      F.homesteadCredit,
+      F.veteransCredit,
+      F.refundableScheduleCr,
+      F.previousPayments,
+    ] as const;
+    const paymentAmounts = [rawPayments[0], rawPayments[1], rawPayments[2], 0, 0, 0, 0, 0, 0, settlement.priorPaidCents];
+    const targetNet39 = sumSafeCents([wiTax27, refund, -due]);
+    const paymentFloorTotal = sumSafeCents(paymentAmounts.map((amount) => Math.floor(amount / 100) * 100));
+    const targetTotal37 = Math.max(
+      paymentFloorTotal,
+      Math.max(0, Math.min(sumSafeCents([targetNet39, prior]), round(sumSafeCents(paymentAmounts)))),
+    );
+    const allocatedPayments = allocateWholeDollarsCents(paymentAmounts, targetTotal37);
+    for (const [index, field] of paymentFields.entries()) {
+      v.text[field] = w(allocatedPayments[index] ?? 0);
+    }
+    const total37 = sumSafeCents(allocatedPayments);
     const net39 = sumSafeCents([total37, -prior]);
+    const wiOverpaid = Math.max(0, sumSafeCents([net39, -wiTax27]));
+    const wiUnderpaid = Math.max(0, sumSafeCents([wiTax27, -net39]));
     v.checkboxes[A.amendedCheckbox] = true;
     Object.assign(v.text, {
-      [F.previousPayments]: w(paid),
       [F.totalPayments]: w(total37),
       [F.previousRefunds]: w(prior),
       [F.netPayments]: w(net39),
-      [F.overpaid]: w(refund),
-      [F.refund]: w(refund),
-      [F.underpaid]: w(due),
-      [F.amountOwed]: w(due),
+      [F.overpaid]: w(wiOverpaid),
+      [F.refund]: w(wiOverpaid),
+      [F.underpaid]: w(wiUnderpaid),
+      [F.amountOwed]: w(wiUnderpaid),
     });
     return [
       makeEntry(
@@ -128,6 +158,8 @@ export function planWiInIaKsKyOrAmendment({
         [A.amendedCheckbox],
         RESIDENT_SHA256.wi_form1 ?? "",
         [0, 1, 2, 3, 4],
+        undefined,
+        RESIDENT_AMENDMENT_LINE_SUMS.WI,
       ),
     ];
   }
