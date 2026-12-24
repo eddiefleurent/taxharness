@@ -181,7 +181,8 @@ export function astCheckOracle(replay: CertifiedReplay): Oracle {
     input: JSON.stringify(replay.payload),
     timeoutMs: 30_000,
     verdict(result) {
-      if (result.timedOut) return "probe failed timed out";
+      if (result.timedOut && result.stdout.trim() === "RESULT ok") return null;
+      if (result.timedOut) throw new Error("ast-check timed out without confirmed mutant hang");
       assertHealthyProcess("ast-check", result);
       if (result.code !== 0) {
         if (!/RangeError|Error:/.test(result.stderr)) {

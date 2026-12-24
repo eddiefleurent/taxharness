@@ -92,9 +92,25 @@ function oracleChains(targets: readonly MutationTarget[], replay: CertifiedRepla
   return new Map(targets.map((t) => [t.rel, [replayOracle("z3-replay", replay, t.slice), gaps, full, probes]]));
 }
 
-async function judge(dir: string, oracles: Oracle[]): Promise<{ killer: string | null; detail: string }> {
+async function judge(dir: string, oracles: Oracle[], controlDir: string): Promise<{ killer: string | null; detail: string }> {
   for (const oracle of oracles) {
-    const verdict = oracle.verdict(await run(process.execPath, oracle.args, dir, oracle.input, process.env, oracle.timeoutMs));
+    const result = await run(process.execPath, oracle.args, dir, oracle.input, process.env, oracle.timeoutMs);
+    if (oracle.name === "ast-check" && result.timedOut && result.stdout.trim() !== "RESULT ok") {
+      const control = await run(process.execPath, oracle.args, controlDir, oracle.input, process.env, oracle.timeoutMs);
+      if (control.timedOut || control.signal !== null || control.code !== 0 || control.stdout.trim() !== "RESULT ok") {
+        throw new Error(
+          `ast-check timed out without a passing pristine control (exit ${control.code}, signal ${control.signal}, control timed out ${control.timedOut})`,
+        );
+      }
+      const repeat = await run(process.execPath, oracle.args, dir, oracle.input, process.env, oracle.timeoutMs);
+      if (repeat.timedOut && repeat.stdout.trim() !== "RESULT ok") {
+        return { killer: oracle.name, detail: "probe failed timed out after passing pristine control" };
+      }
+      const repeatedVerdict = oracle.verdict(repeat);
+      if (repeatedVerdict !== null) return { killer: oracle.name, detail: repeatedVerdict };
+      continue;
+    }
+    const verdict = oracle.verdict(result);
     if (verdict !== null) return { killer: oracle.name, detail: verdict };
   }
   return { killer: null, detail: "agrees with every certified Z3 replay row" };
@@ -108,7 +124,7 @@ function assertIsolatedRegularFile(dir: string, file: string): void {
   if (!fileReal.startsWith(`${rootReal}${path.sep}`)) throw new Error(`refusing to mutate path outside ${rootReal}: ${fileReal}`);
 }
 
-async function verifyPristineOracles(dirs: string[], chains: Map<string, Oracle[]>): Promise<void> {
+async function verifyPristineOracles(dirs: string[], chains: Map<string, Oracle[]>, controlDir: string): Promise<void> {
   const seen = new Set<Oracle>();
   const checks: { rel: string; oracle: Oracle }[] = [];
   for (const [rel, oracles] of chains) {
@@ -124,7 +140,7 @@ async function verifyPristineOracles(dirs: string[], chains: Map<string, Oracle[
       const check = checks[next];
       next += 1;
       if (check === undefined) return;
-      const pristine = await judge(dir, [check.oracle]);
+      const pristine = await judge(dir, [check.oracle], controlDir);
       if (pristine.killer !== null) {
         throw new Error(`pristine ${check.rel} disagrees with certified oracle ${pristine.killer}: ${pristine.detail}`);
       }
@@ -133,7 +149,7 @@ async function verifyPristineOracles(dirs: string[], chains: Map<string, Oracle[
   await Promise.all(dirs.map(worker));
 }
 
-async function replayMutants(dirs: string[], mutants: Mutant[], chains: Map<string, Oracle[]>) {
+async function replayMutants(dirs: string[], mutants: Mutant[], chains: Map<string, Oracle[]>, controlDir: string) {
   const results = new Map<string, { killer: string | null; detail: string }>();
   let next = 0;
   const worker = async (dir: string): Promise<void> => {
@@ -146,7 +162,7 @@ async function replayMutants(dirs: string[], mutants: Mutant[], chains: Map<stri
       const original = readFileSync(file, "utf8");
       writeFileSync(file, mutant.text);
       try {
-        results.set(mutant.id, await judge(dir, required(chains.get(mutant.rel), `oracle chain for ${mutant.rel}`)));
+        results.set(mutant.id, await judge(dir, required(chains.get(mutant.rel), `oracle chain for ${mutant.rel}`), controlDir));
       } finally {
         writeFileSync(file, original);
       }
@@ -214,13 +230,15 @@ async function main(): Promise<number> {
   try {
     const dirs = Array.from({ length: Math.max(1, Math.min(workerCount, live.length)) }, (_, i) => path.join(scratch, `w${i}`));
     for (const dir of dirs) prepareCopy(dir);
+    const controlDir = path.join(scratch, "control");
+    prepareCopy(controlDir);
     const firstDir = required(dirs[0], "first worker dir");
     const [replay, anchors] = await Promise.all([certify(pythonPath, firstDir, scratch), anchorVerdicts(pythonPath, live)]);
     const chains = oracleChains(targets, replay);
-    await verifyPristineOracles(dirs, chains);
+    await verifyPristineOracles(dirs, chains, controlDir);
     const rows = Object.values(replay.certified).reduce((acc, list) => acc + list.length, 0);
     console.log(`oracle: ${rows} Z3-certified rows from ${REPLAY_RUNNER} and ${replay.gapCases.length} federal gap-sweep rows; pristine engine agrees`);
-    const verdicts = await replayMutants(dirs, live, chains);
+    const verdicts = await replayMutants(dirs, live, chains, controlDir);
     const outcomes: Outcome[] = live.map((mutant) => ({ mutant, ...required(verdicts.get(mutant.id), `verdict for ${mutant.id}`), anchor: anchors.get(mutant.id) ?? null }));
     const equivalents = outcomes.filter((o) => equivalentIds.has(o.mutant.id));
     const stale = equivalents.filter((o) => o.killer !== null);

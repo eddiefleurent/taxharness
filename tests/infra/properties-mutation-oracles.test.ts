@@ -98,13 +98,12 @@ describe("mutation oracle crash classification properties", () => {
     expect(() => replayOracle("z3-replay", replay).verdict(proc("SyntaxError: Unexpected token }"))).toThrow(/runner\/module error/);
   });
 
-  it("classifies an AST probe timeout as a kill while rejecting other oracle timeouts", () => {
+  it("rejects unconfirmed AST probe timeouts while accepting completed RESULT ok probes", () => {
     const replay = REPLAY;
     for (const code of [0, 1, null]) {
       const timedOut: ProcResult = { ...proc("", code ?? 1), code, signal: "SIGKILL", timedOut: true };
-      const verdict = astCheckOracle(replay).verdict(timedOut);
-      expect(verdict).toContain("probe failed");
-      expect(verdict).toContain("timed out");
+      expect(() => astCheckOracle(replay).verdict(timedOut)).toThrow(/ast-check timed out/);
+      expect(astCheckOracle(replay).verdict({ ...timedOut, stdout: "RESULT ok\n" })).toBeNull();
     }
     const fatal = [
       { oracle: replayOracle("z3-replay", replay), name: "z3-replay" },
@@ -119,7 +118,7 @@ describe("mutation oracle crash classification properties", () => {
   it("applies the independent timeout policy across every oracle and exit shape", () => {
     const replay = REPLAY;
     runProperty({
-      name: "timed-out AST probes yield kill verdicts while replay and gap oracles fail closed",
+      name: "unconfirmed AST probe timeouts fail closed, completed probes pass, and other oracle timeouts fail closed",
       runs: 96,
       baseSeed: 0x713e0a,
       generate: (rng) => ({
@@ -139,14 +138,8 @@ describe("mutation oracle crash classification properties", () => {
           stdout: input.stdout,
           stderr: input.stderr,
         };
-        const expectedKill = oracle.name === "ast-check";
-        if (expectedKill) {
-          let verdict: string | null = null;
-          expect(() => {
-            verdict = oracle.verdict(timedOut);
-          }).not.toThrow();
-          expect(verdict).not.toBeNull();
-          expect(verdict).toContain("timed out");
+        if (oracle.name === "ast-check" && input.stdout.trim() === "RESULT ok") {
+          expect(oracle.verdict(timedOut)).toBeNull();
           return;
         }
         expect(() => oracle.verdict(timedOut)).toThrow(new RegExp(`${oracle.name} timed out`));
