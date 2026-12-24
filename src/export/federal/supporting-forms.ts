@@ -306,16 +306,18 @@ export function triggeredSupportingForms(
   return SUPPORTING_FORM_KEYS.filter((key) => SUPPORTING_FORMS[key].triggered(input, result));
 }
 
-export function supportingFormDivergenceReasons(rawInput: TaxReturnInputDraft, result: TaxCalculationResult): FamilyFilingItem[] {
+export function supportingFormDivergenceReasons(
+  rawInput: TaxReturnInputDraft,
+  result: TaxCalculationResult,
+  parsedInput?: TaxReturnInput,
+): FamilyFilingItem[] {
   if (!hasOfficialAcroFormTemplates(result.federal.taxYear)) return [];
-  const input = parseExportInput(rawInput);
-  const reasons: FamilyFilingItem[] = [];
-  for (const key of SUPPORTING_FORM_KEYS) {
-    if (!SUPPORTING_FORMS[key].triggered(input, result)) continue;
-    const values = resolveSupportingFormMapper(SUPPORTING_FORMS[key], result.federal.taxYear)(input, result);
-    if (values.divergence) reasons.push(values.divergence);
-  }
-  return reasons;
+  const input = parsedInput ?? parseExportInput(rawInput);
+  return SUPPORTING_FORM_KEYS.flatMap((key) => {
+    if (!SUPPORTING_FORMS[key].triggered(input, result)) return [];
+    const { divergence } = resolveSupportingFormMapper(SUPPORTING_FORMS[key], result.federal.taxYear)(input, result);
+    return divergence ? [divergence] : [];
+  });
 }
 
 export function planSupportingForms(
@@ -386,11 +388,8 @@ export async function loadSupportingTemplates(
       }
       try {
         const bytes = await load(key);
-        if (bytes) {
-          templates[key] = bytes;
-        } else {
-          failures.push({ key, reason: "missing" });
-        }
+        if (bytes) templates[key] = bytes;
+        else failures.push({ key, reason: "missing" });
       } catch {
         failures.push({ key, reason: "load_error" });
       }
