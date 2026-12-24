@@ -105,6 +105,36 @@ describe("compressed PDF scan work", () => {
     },
   );
 
+  it.each([1_000, 10_000])("rejects %i unmatched opening parentheses in a stream body without unbounded rescanning", async (count) => {
+    const pdf = wrapStreamPdf("/Filter /FlateDecode", encoder.encode("(".repeat(count)));
+    const started = performance.now();
+    await expect(preflightPdfBytes(pdf, 20_000_000)).rejects.toMatchObject({ reason: "too_complex" });
+    expect(performance.now() - started).toBeLessThan(250);
+  });
+
+  it("accepts a stream body with one unmatched opening parenthesis", async () => {
+    const pdf = wrapStreamPdf("", encoder.encode(`(${"x".repeat(32)}`));
+    expect(preflightPdfStructure(pdf, 20_000_000)).toEqual({ compressed: false });
+    await expect(preflightPdfBytes(pdf, 20_000_000)).resolves.toEqual({ compressed: false });
+  });
+
+  it.each(["ObjStm", "XRef"])("detects a nested %s stream dictionary between comment lines containing parentheses", async (kind) => {
+    const body = encoder.encode("0 0");
+    const fields = kind === "ObjStm" ? "/N 1 /First 0" : "/Size 1 /W [1 2 1]";
+    const inner = `<< /Type /${kind} ${fields} /Length ${body.byteLength} >> stream\n`;
+    const build = (comments: boolean) =>
+      concatBytes([
+        encoder.encode(`%PDF-1.5\n${comments ? "% ( open comment\n" : ""}<< /Outer ${inner}`),
+        body,
+        encoder.encode(`\nendstream >>\n${comments ? "% ) close comment\n" : ""}%%EOF\n`),
+      ]);
+    const baseline = preflightPdfStructure(build(false), 20_000_000);
+    expect(baseline).toEqual({ compressed: true });
+    const withComments = build(true);
+    expect(preflightPdfStructure(withComments, 20_000_000)).toEqual(baseline);
+    await expect(preflightPdfBytes(withComments, 20_000_000)).resolves.toEqual(baseline);
+  });
+
   it("fails fast with too_complex when Loop 2 cumulative candidate or byte scan budget is exceeded", async () => {
     const paddedNonStream = `%PDF-1.5\n1 0 obj\n<< /Pad (${"a".repeat(40_000)}) ${"/Type 1 0 R ".repeat(50)} >>\nendobj\n%%EOF\n`;
     const pdf = encoder.encode(paddedNonStream);

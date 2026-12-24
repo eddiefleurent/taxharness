@@ -233,10 +233,14 @@ function scanCompressedStructures(bytes: Uint8Array, maxTotalBytes: number): Pre
     } else pos += 1;
   }
 
+  let commentEnd = 0;
   for (let i = 0; i < bytes.length; i++) {
     const b = bytes[i];
-    if (b === 0x28 || (b === 0x3c && bytes[i + 1] !== 0x3c)) {
+    if (b === 0x25 && i >= commentEnd) commentEnd = skipComment(bytes, i, bytes.length);
+    if (i >= commentEnd && (b === 0x28 || (b === 0x3c && bytes[i + 1] !== 0x3c))) {
       const next = b === 0x28 ? skipLiteralString(bytes, i, bytes.length) : skipHexString(bytes, i, bytes.length);
+      loop2Budget.remaining -= (next < 0 ? bytes.length : next) - i - 1;
+      if (loop2Budget.remaining < 0) throwTooComplex();
       if (next > i) i = next - 1;
       continue;
     }
