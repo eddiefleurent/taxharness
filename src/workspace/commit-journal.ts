@@ -2,7 +2,6 @@ import { lstatSync, readdirSync, renameSync, rmSync, unlinkSync } from "node:fs"
 import { join } from "node:path";
 import { parseReturnJson } from "../security/json-guard.js";
 import { errorCode, isPidDead, isRecord, readFileRegularNoFollow, readJson, syncDir, writeAtomicReplace } from "./fs-safe.js";
-import type { HubIndex, HubReturn } from "./hub-index.js";
 import { LOCAL_STDIO_MAX_FILE_BYTES } from "./local-limits.js";
 
 export const WORKSPACE_COMMIT_JOURNAL_FILE = ".commit-journal.json";
@@ -141,7 +140,12 @@ export function recoverWorkspaceOnLock(dir: string): void {
   removeWorkspaceCommitJournal(dir);
 }
 
-export function stageHubCommitJournal(root: string, workspaceId: string, targetHead: number, entry: HubReturn): void {
+export function stageHubCommitJournal<TReturn extends { workspaceId: string }>(
+  root: string,
+  workspaceId: string,
+  targetHead: number,
+  entry: TReturn,
+): void {
   const payload = { schemaVersion: 1, workspaceId, targetHead, entry };
   writeAtomicReplace(join(root, HUB_COMMIT_JOURNAL_FILE), `${JSON.stringify(payload, null, 2)}\n`);
 }
@@ -150,17 +154,17 @@ export function removeHubCommitJournal(root: string): void {
   if (unlinkIfPresent(join(root, HUB_COMMIT_JOURNAL_FILE))) syncDir(root);
 }
 
-interface HubJournalRecoveryOps {
-  readIndex: () => HubIndex;
-  writeIndex: (next: HubIndex) => void;
+interface HubJournalRecoveryOps<TReturn extends { workspaceId: string }, TIndex extends { revision: number; returns: TReturn[] }> {
+  readIndex: () => TIndex;
+  writeIndex: (next: TIndex) => void;
   resolveWorkspaceDir: (id: string) => string | null;
-  parseEntry: (raw: unknown) => HubReturn | null;
+  parseEntry: (raw: unknown) => TReturn | null;
 }
 
-function parseHubJournal(
+function parseHubJournal<TReturn extends { workspaceId: string }>(
   bytes: Uint8Array,
-  parseEntry: (raw: unknown) => HubReturn | null,
-): { workspaceId: string; targetHead: number; entry: HubReturn } | null {
+  parseEntry: (raw: unknown) => TReturn | null,
+): { workspaceId: string; targetHead: number; entry: TReturn } | null {
   let parsed: unknown;
   try {
     parsed = parseReturnJson(new TextDecoder("utf-8", { fatal: true }).decode(bytes), LOCAL_STDIO_MAX_FILE_BYTES);
@@ -175,7 +179,10 @@ function parseHubJournal(
   return { workspaceId: parsed.workspaceId, targetHead: parsed.targetHead, entry };
 }
 
-export function recoverHubCommitJournal(root: string, ops: HubJournalRecoveryOps): void {
+export function recoverHubCommitJournal<TReturn extends { workspaceId: string }, TIndex extends { revision: number; returns: TReturn[] }>(
+  root: string,
+  ops: HubJournalRecoveryOps<TReturn, TIndex>,
+): void {
   sweepDeadPidTemps(root);
   const journalPath = join(root, HUB_COMMIT_JOURNAL_FILE);
   const read = readFileRegularNoFollow(journalPath, LOCAL_STDIO_MAX_FILE_BYTES, "hub commit journal");
