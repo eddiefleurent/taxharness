@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { parse } from "yaml";
+import { planPrCheck } from "../../scripts/verify/pr-check-plan.js";
 
 const ROOT = process.cwd();
 const CI_WORKFLOW = join(ROOT, ".github/workflows/ci.yml");
@@ -396,5 +397,27 @@ printf '%s\\n' "$*" >> ${JSON.stringify(logFile)}
       names.indexOf("Set up Bun and install dependencies"),
     );
     expect(names.indexOf("Ensure Chrome for agent-browser when E2E is planned")).toBeLessThan(names.indexOf("Run parallel PR check"));
+  });
+
+  it("skips biome when only biome-ignored JS/JSON paths change and scopes mixed changes to included paths", () => {
+    const ignoredOnly = planPrCheck({
+      base: "origin/main",
+      changed: ["formal/z3/bun_sync_continuity.js", "formal/z3/bun_sync_oil_gas_fixed_point.js", "config/forms-2025.manifest.json"],
+      root: ROOT,
+    });
+    const ignoredBiome = ignoredOnly.steps.find((candidate) => candidate.name === "biome");
+    expect(ignoredBiome?.skipped).toBe(true);
+    expect(ignoredBiome?.commands).toEqual([]);
+
+    const mixed = planPrCheck({
+      base: "origin/main",
+      changed: ["formal/z3/bun_sync_continuity.js", "scripts/verify/pr-check-plan.ts"],
+      root: ROOT,
+    });
+    const mixedBiome = mixed.steps.find((candidate) => candidate.name === "biome");
+    expect(mixedBiome?.skipped).toBe(false);
+    expect(mixedBiome?.commands).toEqual([
+      { command: "bunx", args: ["biome", "check", "--error-on-warnings", "scripts/verify/pr-check-plan.ts"] },
+    ]);
   });
 });
