@@ -255,21 +255,21 @@ export function createDiscoveryDispatcher(
   const discoveryTools = discoveryToolsFor(registered);
   const toolSearch = discoveryTools[0];
   const names = new Set(registered.map((tool) => tool.name));
-  const runTool = async (target: unknown, args: unknown): Promise<unknown> => {
+  const runTool = async (target: unknown, args: unknown, signal?: AbortSignal): Promise<unknown> => {
     if (typeof target !== "string" || META_NAMES.has(target) || !names.has(target)) {
       return fail("Unknown TaxHarness tool. Use taxharness_tool_search to find tool names.");
     }
     if (!isPlainRecord(args)) return fail("arguments must be an object.");
-    return outcomeResult(await dispatch(target, args));
+    return outcomeResult(await dispatch(target, args, undefined, signal));
   };
   const codeHost = {
-    call: async (target: string, args: Record<string, unknown>) => hostOutcome(await runTool(target, args)),
+    call: async (target: string, args: Record<string, unknown>, signal?: AbortSignal) => hostOutcome(await runTool(target, args, signal)),
     search: async (query: unknown, category: unknown) =>
       hostOutcome(searchTools(registered, { ...(query !== undefined && { query }), ...(category !== undefined && { category }) })),
   };
-  return async (name, rawArgs, requestParams) => {
+  return async (name, rawArgs, requestParams, signal) => {
     const meta = discoveryTools.find((tool) => tool.name === name);
-    if (!meta) return dispatch(name, rawArgs, requestParams);
+    if (!meta) return dispatch(name, rawArgs, requestParams, signal);
     const envelope = validateStdioToolArgs(meta, rawArgs);
     if (!envelope.ok) return { kind: "result", result: envelope.result };
     if (meta === toolSearch) return { kind: "result", result: searchTools(registered, envelope.args) };
@@ -280,6 +280,6 @@ export function createDiscoveryDispatcher(
       }
       return { kind: "result", result: await runCodeInWorker(code, codeHost, codeLimits) };
     }
-    return { kind: "result", result: await runTool(envelope.args.name, envelope.args.arguments ?? {}) };
+    return { kind: "result", result: await runTool(envelope.args.name, envelope.args.arguments ?? {}, signal) };
   };
 }
