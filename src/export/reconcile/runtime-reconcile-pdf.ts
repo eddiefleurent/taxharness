@@ -157,7 +157,7 @@ export function reconcileOfficialPdfFields(
   mapped: OfficialPdfReconcileInput,
 ): void {
   const input: TaxReturnInput = parseExportInput(rawInput);
-  if (mapped.transferSheet) reconcileTransferSheet(result, mapped.transferSheet);
+  if (mapped.transferSheet) reconcileTransferSheet(result, mapped.transferSheet, mapped.supportingForms);
   const issues: ExportReconciliationIssue[] = [];
   const f = result.federal;
   const exact = (cents: number) => roundCents(BigInt(cents), f.roundingMode === "wholeDollar");

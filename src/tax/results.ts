@@ -228,6 +228,8 @@ export interface Federal1040Result {
   niitMagiCents: number;
   niitCents: number;
   additionalMedicareTaxCents: number;
+  additionalMedicareSeTaxCents?: number;
+  additionalMedicareWageAndRrtaTaxCents?: number;
   additionalMedicareWithheldCents: number;
   foreignTaxCreditCents: number;
   foreignTaxCreditCarryforwardOutCents: number;

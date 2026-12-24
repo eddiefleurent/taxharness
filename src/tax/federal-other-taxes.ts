@@ -266,6 +266,8 @@ export function calculateFederalOtherTaxes(
     niitMagiCents,
     niitCents,
     additionalMedicareTaxCents,
+    additionalMedicareSeTaxCents,
+    additionalMedicareWageAndRrtaTaxCents: sumSafeCents([additionalMedicareWageTaxCents, additionalMedicareRrtaTaxCents]),
     additionalMedicareWithheldCents,
     foreignTaxCreditCents: regularForeignCreditCents,
     foreignTaxCreditCarryforwardOutCents,

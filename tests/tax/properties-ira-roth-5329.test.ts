@@ -421,8 +421,8 @@ describe("filing readiness, receipts, provenance, and transfer sheet integration
     expect(prov.federal.find((l) => l.line === "23")?.amountCents).toBeGreaterThanOrEqual(210_00);
 
     const sheet = buildFilingTransferSheet(result);
-    expect(sheet.find((l) => l.form === "Form 5329" && l.line === "17 (Sch 2 L8)")?.amountCents).toBe(90_00);
-    expect(sheet.find((l) => l.form === "Form 5329" && l.line === "25 (Sch 2 L8)")?.amountCents).toBe(120_00);
+    expect(sheet.find((l) => l.form === "Form 5329" && l.line === "17 (Sch 2 L18)")?.amountCents).toBe(90_00);
+    expect(sheet.find((l) => l.form === "Form 5329" && l.line === "25 (Sch 2 L18)")?.amountCents).toBe(120_00);
   });
 });
 
