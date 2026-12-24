@@ -13,7 +13,7 @@ export interface WarningTarget {
 }
 
 export interface EngineWarning {
-  code: EngineWarningCode | (string & {});
+  code: EngineWarningCode;
   message: string;
   target?: WarningTarget;
 }

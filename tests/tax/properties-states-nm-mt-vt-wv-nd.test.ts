@@ -59,7 +59,7 @@ describe("NM statutory rules", () => {
     );
     expect(lineOf(result, "10")).toBe(d(20_000));
     expect(result.state.taxableIncomeCents).toBe(d(163_000));
-    expect(result.state.warnings.some((warning) => warning.code === "NM_ITEMIZED_SALT_ADD_BACK_REVIEW")).toBe(false);
+    expect(result.state.warnings.some((warning) => String(warning.code) === "NM_ITEMIZED_SALT_ADD_BACK_REVIEW")).toBe(false);
   });
 
   it("proportions the SALT add-back when the federal SALT cap binds", () => {

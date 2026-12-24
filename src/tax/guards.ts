@@ -332,7 +332,7 @@ export function collectWarnings(
     ...(input.carryoverLedger && !input.carryoverLedger.reviewed
       ? [
           {
-            code: "CARRYOVER_REVIEW",
+            code: "CARRYOVER_REVIEW" as const,
             message:
               "Review the opening ledger against prior returns. Missing history is not confirmed zero. Check prior issuers and remaining balances.",
           },
@@ -353,7 +353,7 @@ export function collectWarnings(
     ...(missingStateW2Index >= 0
       ? [
           {
-            code: "W2_STATE_MISSING",
+            code: "W2_STATE_MISSING" as const,
             message: "Enter a valid Box 15 jurisdiction for each W-2 with state withholding.",
             target: { group: "w2s" as const, index: missingStateW2Index, field: "state" },
           },
@@ -366,7 +366,7 @@ export function collectWarnings(
     ...(input.disposedAllPassiveActivities || (input.passiveActivities ?? []).some((a) => a.disposedInFull)
       ? [
           {
-            code: "PASSIVE_DISPOSITION_SECTION_469G",
+            code: "PASSIVE_DISPOSITION_SECTION_469G" as const,
             message:
               "Full passive loss release under IRC section 469(g) requires disposing of your entire interest in the activity to an unrelated party in a fully taxable transaction. Confirm eligibility before filing.",
             target: { section: "review-section-tech" },

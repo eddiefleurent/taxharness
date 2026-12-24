@@ -90,7 +90,7 @@ function njMonthsAreEstimated(entry: StateResidency | undefined, taxYear: TaxYea
 }
 
 const NJ_PART_YEAR_MONTHS_ESTIMATED_WARNING = {
-  code: "NJ_PART_YEAR_MONTHS_ESTIMATED",
+  code: "NJ_PART_YEAR_MONTHS_ESTIMATED" as const,
   message:
     "New Jersey EITC and Child Tax Credit for a part-year resident are prorated by qualifying calendar months in New Jersey (a month counts only with at least 15 resident days, so Jan 18–Feb 14 qualifies for 0 months). " +
     "No explicit move dates or resident-month count was provided, so months were estimated from resident days or the apportionment ratio; enter actual dates or months to remove this estimate.",

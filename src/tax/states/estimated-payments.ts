@@ -28,7 +28,7 @@ export function unusedStateEstimatedPaymentWarnings(
   input: Pick<TaxReturnInput, "state" | "partYearStates" | "stateEstimatedPaymentsCents" | "ncEstimatedPaymentsCents">,
 ): EngineWarning[] {
   const active = new Set<string>(input.partYearStates ? input.partYearStates.map((entry) => entry.state) : [input.state]);
-  const warnings = Object.entries(input.stateEstimatedPaymentsCents ?? {})
+  const warnings: EngineWarning[] = Object.entries(input.stateEstimatedPaymentsCents ?? {})
     .filter(([code, cents]) => cents > 0 && !active.has(code))
     .map(([code]) => ({
       code: "STATE_ESTIMATED_PAYMENTS_NOT_APPLIED",

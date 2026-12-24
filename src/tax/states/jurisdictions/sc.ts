@@ -139,7 +139,7 @@ function scIncomeTaxCents(taxableIncomeCents: number, year: TaxYear): number {
 const OBBBA_STD_DEDUCTION_BUMP_CENTS: Record<FilingStatus, number> = { single: d(750), mfs: d(750), hoh: d(1_125), mfj: d(1_500) };
 
 const SC_SUBTRACTION_SOURCING_REVIEW = {
-  code: "SC_PART_YEAR_SUBTRACTION_SOURCING_REVIEW",
+  code: "SC_PART_YEAR_SUBTRACTION_SOURCING_REVIEW" as const,
   message:
     "Schedule NR sources South Carolina additions and subtractions (US Treasury interest, Social Security, capital-gain deduction, retirement and age-65 deductions) individually to Column B; they were prorated with deductions by the income ratio here. Verify the Column B amounts.",
 };

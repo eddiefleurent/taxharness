@@ -305,7 +305,7 @@ describe("Midwest and South statutory schedules", () => {
           const higher = calculateReturn(wageReturn("MO", year, status, wages + delta));
           expect(base.state.totalTaxCents).toBeLessThanOrEqual(Math.ceil(base.state.taxableIncomeCents * topRates[year]));
           expect(higher.state.totalTaxCents).toBeGreaterThanOrEqual(base.state.totalTaxCents);
-          expect(base.state.warnings.some(({ code }) => code === "MO_MFJ_SEPARATE_SPOUSE_TAX")).toBe(false);
+          expect(base.state.warnings.some(({ code }) => String(code) === "MO_MFJ_SEPARATE_SPOUSE_TAX")).toBe(false);
         },
       });
     }

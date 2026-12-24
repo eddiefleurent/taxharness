@@ -134,7 +134,7 @@ export const MI_STATE_MODULE: StateModule<"MI"> = {
       ...(seniorCount(input) > 0 && !hasExactAge
         ? [
             {
-              code: "MI_SENIOR_DEDUCTION_BIRTH_YEAR",
+              code: "MI_SENIOR_DEDUCTION_BIRTH_YEAR" as const,
               message:
                 "Michigan retirement/pension and senior standard deductions depend on birth-year tier (generally age 67+ for the full deduction). Review Form MI-1040 Schedule 1.",
             },

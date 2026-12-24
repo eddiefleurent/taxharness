@@ -240,11 +240,11 @@ export const MN_STATE_MODULE: StateModule<"MN"> = {
         : "Minnesota Credit for Qualifying Older Children (Schedule M1CWFC line 5) requires a qualifying older child age 18+ who is permanently and totally disabled, under 19, or a full-time student under 24; student/disability status for a dependent age 19-23 is unverified in this input, so no older-child amount is counted. Verify Schedule M1DQC rows 9-12 and studentUnder24/disabled facts.";
     const warnings: EngineWarning[] = [
       ...(olderChildReview
-        ? [{ code: "MN_OLDER_CHILD_WFC_REVIEW", message: olderChildMessage }]
+        ? [{ code: "MN_OLDER_CHILD_WFC_REVIEW" as const, message: olderChildMessage }]
         : hasUnaccountedNonUnder17Dependent
           ? [
               {
-                code: "MN_OLDER_CHILD_WFC_REVIEW",
+                code: "MN_OLDER_CHILD_WFC_REVIEW" as const,
                 message:
                   "A dependent age 18 or older is present; verify Schedule M1DQC qualifying-older-child status (disabled, under 19, or full-time student under 24) before claiming the Minnesota Credit for Qualifying Older Children on Schedule M1CWFC.",
               },
@@ -329,7 +329,7 @@ export const MN_STATE_MODULE: StateModule<"MN"> = {
             excessNiiCents > 0 && ratio.num > 0n
               ? [
                   {
-                    code: "MN_NIIT_APPORTIONMENT_REVIEW",
+                    code: "MN_NIIT_APPORTIONMENT_REVIEW" as const,
                     message:
                       "Minnesota 1% net investment income tax is apportioned using MN-allocable NII / total NII on Schedule NIIT; verify Minnesota-sourced net investment income before filing.",
                   },

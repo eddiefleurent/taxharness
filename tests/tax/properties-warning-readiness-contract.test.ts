@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EXPORT_BLOCKED_ERROR, type ExportBlockedBody, evaluateExportGate } from "../../src/export/export-gate.js";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
-import { WARNING_READINESS_POLICY, warningReadinessPolicy } from "../../src/tax/core/warning-readiness-policy.js";
+import { type EngineWarningCode, WARNING_READINESS_POLICY, warningReadinessPolicy } from "../../src/tax/core/warning-readiness-policy.js";
 import { calculateReturn, type TaxCalculationResult } from "../../src/tax/engine.js";
 import { filingReadiness } from "../../src/tax/filing-readiness.js";
 import { runProperty } from "../helpers/property-harness.js";
@@ -302,7 +302,7 @@ describe("typed warning readiness contract", () => {
       check: ({ activeBlocking, activeConfirmable, activeAdvisory, reviewed }) => {
         const reviewedSet = new Set(reviewed);
         const warnings = [...activeBlocking, ...activeConfirmable, ...activeAdvisory].map((code) => ({
-          code,
+          code: code as EngineWarningCode,
           message: `Synthetic ${code}`,
         }));
         const synthetic: TaxCalculationResult = { ...baseResult, warnings, state: { ...baseResult.state, warnings: [] } };
@@ -312,6 +312,43 @@ describe("typed warning readiness contract", () => {
         expect(new Set(readiness.reasons.map((r) => r.code))).toEqual(expectedCodes);
         expect(readiness.status).toBe(expectedCodes.size === 0 ? "ready" : "draft");
         expect(evaluateExportGate(draft, synthetic).ok).toBe(expectedCodes.size === 0);
+      },
+    });
+  });
+
+  it("property: unclassified runtime warning codes always fail closed and cannot be cleared via reviewedWarnings", () => {
+    const clean = cleanReturn();
+    const baseResult = calculateReturn(clean);
+    const asEngineWarningCode = (code: string): EngineWarningCode => code as EngineWarningCode;
+
+    runProperty({
+      name: "unclassified runtime warning fail-closed readiness",
+      runs: 30,
+      baseSeed: 0xfa11_c105,
+      generate: (rng) => ({ suffix: rng.int(1000, 999_999), includeMessage: rng.bool(), attemptReviewedBypass: rng.bool() }),
+      check: ({ suffix, includeMessage, attemptReviewedBypass }) => {
+        const unknownCode = `UNCLASSIFIED_TEST_WARNING_${suffix}`;
+        expect(warningReadinessPolicy(unknownCode)).toBeUndefined();
+        expect(TaxReturnInputSchema.safeParse(cleanReturn({ reviewedWarnings: [unknownCode] })).success).toBe(false);
+
+        const synthetic: TaxCalculationResult = {
+          ...baseResult,
+          warnings: [{ code: asEngineWarningCode(unknownCode), message: includeMessage ? `Unknown issue ${suffix}` : "" }],
+          state: { ...baseResult.state, warnings: [] },
+        };
+        const draft: TaxReturnInputDraft = attemptReviewedBypass ? { ...clean, reviewedWarnings: [unknownCode] } : clean;
+        const readiness = filingReadiness(draft, synthetic);
+        expect(readiness.status).toBe("draft");
+        const expectedMessage = includeMessage
+          ? `Unknown issue ${suffix}`
+          : `Unclassified warning (${unknownCode}) requires manual review.`;
+        const reason = readiness.reasons.find((r) => r.code === unknownCode);
+        expect(reason).toEqual({ code: unknownCode, message: expectedMessage });
+
+        const gate = evaluateExportGate(draft, synthetic);
+        expect(gate.ok).toBe(false);
+        expect(gate.readiness.status).toBe("draft");
+        expect(gate.readiness.reasons.map((r) => r.code)).toContain(unknownCode);
       },
     });
   });

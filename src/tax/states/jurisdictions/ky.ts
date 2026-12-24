@@ -235,7 +235,7 @@ export const KY_STATE_MODULE: StateModule<"KY"> = {
       (isJointSpouseReturn(input) && kyRetirementIncomeCents(federal, "spouse") > KY_PENSION_EXCLUSION_CAP_CENTS)
         ? [
             {
-              code: "KY_SCHEDULE_P_REVIEW",
+              code: "KY_SCHEDULE_P_REVIEW" as const,
               message:
                 "Kentucky Schedule P may exclude pension income attributable to federal, Commonwealth of Kentucky, or Kentucky local government service earned before January 1, 1998 (and supplemental Tier 2 railroad benefits) in addition to the $31,110 exclusion computed here; complete Schedule P if that service applies.",
             },
@@ -244,7 +244,7 @@ export const KY_STATE_MODULE: StateModule<"KY"> = {
       ...(exemptInterestCents > 0
         ? [
             {
-              code: "KY_MGI_MUNICIPAL_BOND_REVIEW",
+              code: "KY_MGI_MUNICIPAL_BOND_REVIEW" as const,
               message:
                 "Kentucky modified gross income for the Family Size Tax Credit includes tax-exempt interest from non-Kentucky municipal bonds; this estimate includes all reported tax-exempt interest. Verify the non-Kentucky portion before filing.",
             },

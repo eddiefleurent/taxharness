@@ -104,7 +104,7 @@ export const IL_STATE_MODULE: StateModule<"IL"> = {
       ...(ilCreditsUnsupported
         ? [
             {
-              code: "IL_CREDITS_YEAR_UNSUPPORTED",
+              code: "IL_CREDITS_YEAR_UNSUPPORTED" as const,
               message:
                 "Illinois expanded EITC for childless workers ages 18-24 or 65 and older applies beginning tax year 2023; review Schedule IL-E/EIC for the applicable tax year.",
             },
@@ -113,7 +113,7 @@ export const IL_STATE_MODULE: StateModule<"IL"> = {
       ...(propertyFallbackCents > 0 && federal.agiCents <= limit
         ? [
             {
-              code: "IL_PROPERTY_TAX_PRINCIPAL_RESIDENCE_CHECK",
+              code: "IL_PROPERTY_TAX_PRINCIPAL_RESIDENCE_CHECK" as const,
               message:
                 "Illinois property tax credit used the Federal Schedule A real-estate tax total because no Schedule ICR amount was entered; only taxes paid on an Illinois principal residence you own qualify (35 ILCS 5/208).",
             },
@@ -123,7 +123,7 @@ export const IL_STATE_MODULE: StateModule<"IL"> = {
       ...(enteredUseTaxCents > useTaxThresholdCents
         ? [
             {
-              code: "IL_USE_TAX_REQUIRES_ST44",
+              code: "IL_USE_TAX_REQUIRES_ST44" as const,
               message:
                 "Illinois use tax above $600 ($1,200 on a joint return) cannot be reported on Form IL-1040; report it separately on Form ST-44. The IL-1040 use tax line is $0.",
             },

@@ -108,8 +108,8 @@ export function filingReadiness(
   for (const warning of result.warnings) {
     if (warning.code === "W2_OWNER_UNCONFIRMED" || warning.code === "W2_STATE_MISSING") continue;
     const policy = warningReadinessPolicy(warning.code);
-    if (!policy || policy.requiresTaxableIncome || policy.disposition === "advisory") continue;
-    if (policy.disposition === "confirmable" && reviewedWarnings.has(warning.code)) continue;
+    if (policy?.requiresTaxableIncome || policy?.disposition === "advisory") continue;
+    if (policy?.disposition === "confirmable" && reviewedWarnings.has(warning.code)) continue;
     const existing = blockingWarningsByCode.get(warning.code);
     if (existing) existing.push(warning.message);
     else blockingWarningsByCode.set(warning.code, [warning.message]);
@@ -119,7 +119,7 @@ export function filingReadiness(
     const isConfirmable = policy?.disposition === "confirmable";
     addReason(
       code,
-      policy?.reason ?? [...new Set(messages)].join(" "),
+      policy?.reason ?? ([...new Set(messages)].filter(Boolean).join(" ") || `Unclassified warning (${code}) requires manual review.`),
       policy?.manualStep,
       isConfirmable,
       isConfirmable ? (policy.confirmLabel ?? "Confirm as accurate") : undefined,

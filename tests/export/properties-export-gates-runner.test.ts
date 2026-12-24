@@ -93,6 +93,42 @@ describe("export-gates parallel runner", () => {
     }
   });
 
+  it("invalidates readiness-matrix cache keys when any src/tax or src/mcp file is added or modified", async () => {
+    const workspace = mkdtempSync(path.join(tmpdir(), "taxharness-readiness-matrix-cache-"));
+    try {
+      const formalDir = "formal";
+      mkdirSync(path.join(workspace, formalDir, "federal"), { recursive: true });
+      mkdirSync(path.join(workspace, "src/tax"), { recursive: true });
+      mkdirSync(path.join(workspace, "src/mcp"), { recursive: true });
+      writeFileSync(path.join(workspace, "tsconfig.json"), "{}\n");
+      writeFileSync(path.join(workspace, "package.json"), '{"name":"fixture"}\n');
+      writeFileSync(path.join(workspace, formalDir, "federal", "check-readiness-matrix.ts"), "export const ok = true;\n");
+      writeFileSync(path.join(workspace, "src/tax/unimported.ts"), "export const a = 1;\n");
+      writeFileSync(path.join(workspace, "src/mcp/unimported.ts"), "export const b = 1;\n");
+
+      const cacheSpec = exportGateCacheMap(formalDir)["readiness-matrix"]!;
+      expect(cacheSpec.extraInputs).toContain("src/tax/**/*.ts");
+      expect(cacheSpec.extraInputs).toContain("src/mcp/**/*.ts");
+
+      const keyInitial = await computeFormalCacheKey({ name: "readiness-matrix", cwd: workspace, ...cacheSpec });
+
+      writeFileSync(path.join(workspace, "src/tax/unimported.ts"), "export const a = 2;\n");
+      const keyTaxChanged = await computeFormalCacheKey({ name: "readiness-matrix", cwd: workspace, ...cacheSpec });
+      expect(keyTaxChanged).not.toBe(keyInitial);
+
+      writeFileSync(path.join(workspace, "src/mcp/unimported.ts"), "export const b = 2;\n");
+      const keyMcpChanged = await computeFormalCacheKey({ name: "readiness-matrix", cwd: workspace, ...cacheSpec });
+      expect(keyMcpChanged).not.toBe(keyTaxChanged);
+      expect(keyMcpChanged).not.toBe(keyInitial);
+
+      writeFileSync(path.join(workspace, "src/tax/new-unimported.ts"), "export const c = 3;\n");
+      const keyTaxAdded = await computeFormalCacheKey({ name: "readiness-matrix", cwd: workspace, ...cacheSpec });
+      expect(keyTaxAdded).not.toBe(keyMcpChanged);
+    } finally {
+      rmSync(workspace, { recursive: true, force: true });
+    }
+  });
+
   it("caches passing export gates, skips caching failures, and propagates non-zero exit codes", async () => {
     const workspace = mkdtempSync(path.join(tmpdir(), "taxharness-export-gates-run-"));
     const cacheDir = mkdtempSync(path.join(tmpdir(), "taxharness-export-gates-dir-"));

@@ -1,4 +1,5 @@
 import { basename } from "node:path";
+import type { EngineWarningCode } from "../../tax/core/engine-warning.js";
 import { isRecord } from "../../workspace/fs-safe.js";
 import type { IngestWarningEntry, WorkspaceSidecar } from "../../workspace/sidecar-store.js";
 import type { McpToolCallResult } from "../core/protocol.js";
@@ -17,6 +18,7 @@ import {
 import { loadEffectiveWorkspaceInput } from "./sidecar.js";
 
 const NAMES_PER_SANITIZER = 64;
+const INGEST_WARNING_CODE = "INGEST_WARNING" satisfies EngineWarningCode;
 
 function redactFileNames(names: readonly string[]): (message: string) => string {
   const all = [...new Set(names.flatMap((name) => [name, basename(name)]))].sort((a, b) => b.length - a.length);
@@ -45,7 +47,7 @@ export function withIngestWarnings(
 }
 
 export function stripReviewedIngestWarning(input: Record<string, unknown>): Record<string, unknown> {
-  return stripReviewedWarning(input, "INGEST_WARNING");
+  return stripReviewedWarning(input, INGEST_WARNING_CODE);
 }
 
 function branchIngestWarnings(sidecar: WorkspaceSidecar | null | undefined, loaded: WorkspaceLoadedState): IngestWarningEntry[] {
@@ -57,7 +59,7 @@ function activeIngestWarnings(
   loaded: WorkspaceLoadedState,
   input: Record<string, unknown>,
 ): IngestWarningEntry[] {
-  return isWarningReviewed(input, "INGEST_WARNING") ? [] : branchIngestWarnings(sidecar, loaded);
+  return isWarningReviewed(input, INGEST_WARNING_CODE) ? [] : branchIngestWarnings(sidecar, loaded);
 }
 
 export function sidecarStatusFields(
@@ -91,7 +93,7 @@ export function activeConfirmableWarnings(
 ): string[] {
   const { ingestWarnings, blockingReasons, warnings } = sidecarStatusFields(sidecar, loaded, input, report);
   const codes = [...blockingReasons, ...warnings].filter(({ confirmable }) => confirmable).map(({ code }) => code);
-  if (ingestWarnings) codes.push("INGEST_WARNING");
+  if (ingestWarnings) codes.push(INGEST_WARNING_CODE);
   return [...new Set(codes)].filter((code) => !isWarningReviewed(input, code)).sort();
 }
 
@@ -106,14 +108,14 @@ export function appendIngestWarningsToGaps(result: McpToolCallResult, workspace:
   const { message } = first;
   const relatedMessages = rest.map((w) => w.message).slice(0, 25);
   const payload = result.structuredContent;
-  if (isWarningReviewed(effective.input, "INGEST_WARNING")) {
+  if (isWarningReviewed(effective.input, INGEST_WARNING_CODE)) {
     const existing = Array.isArray(payload.confirmedWarnings) ? payload.confirmedWarnings : [];
-    return toolResult({ ...payload, confirmedWarnings: [...existing, { code: "INGEST_WARNING", message, confirmable: true }] });
+    return toolResult({ ...payload, confirmedWarnings: [...existing, { code: INGEST_WARNING_CODE, message, confirmable: true }] });
   }
   const existingQueue = Array.isArray(payload.reviewQueue) ? payload.reviewQueue : [];
   const item = {
     category: "notice",
-    code: "INGEST_WARNING",
+    code: INGEST_WARNING_CODE,
     message,
     confirmable: true,
     ...(relatedMessages.length > 0 ? { relatedMessages } : {}),

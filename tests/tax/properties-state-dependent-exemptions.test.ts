@@ -219,7 +219,7 @@ describe("State dependent exemptions (IL, MI, IN, OH, VT, ME, RI, DE)", () => {
         expect(me1.taxableIncomeCents).toBe(me0.taxableIncomeCents);
         expect(me1.lines.find((l) => l.line === "25d")?.amountCents).toBe(expectedMe);
         expect(me0.totalTaxCents - me1.totalTaxCents).toBeGreaterThanOrEqual(expectedMe);
-        expect(me1.warnings.some((w) => w.code === "ME_DEPENDENT_EXEMPTION_CREDIT_NOT_INCLUDED")).toBe(false);
+        expect(me1.warnings.some((w) => String(w.code) === "ME_DEPENDENT_EXEMPTION_CREDIT_NOT_INCLUDED")).toBe(false);
 
         const ri0 = calculateReturn(makeReturn("RI", taxYear, filingStatus, wagesCents, [])).state;
         const ri1 = calculateReturn(makeReturn("RI", taxYear, filingStatus, wagesCents, oneDep)).state;

@@ -217,7 +217,7 @@ export const ID_STATE_MODULE: StateModule<"ID"> = {
             partYear && entry.residentDays === undefined && childTaxCreditCents > 0
               ? [
                   {
-                    code: "ID_CTC_RESIDENCY_DAYS_REQUIRED",
+                    code: "ID_CTC_RESIDENCY_DAYS_REQUIRED" as const,
                     message: "Enter Idaho residency days to prorate the part-year Idaho child tax credit (Form 43).",
                   },
                 ]
