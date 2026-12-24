@@ -202,14 +202,16 @@ export const form1098DedupKey = (f: Form1098Record): string =>
     f.box10PropertyTaxesCents,
   ]);
 
-export const form1098RecordKey = (f: Form1098Record): string =>
+const form1098IdentityKey = (f: Form1098Record): string =>
   JSON.stringify([
-    form1098DedupKey(f),
+    normalizeParty(f.lender),
     f.accountLast4?.trim().toLowerCase() ?? "",
     f.recipientName?.trim().toLowerCase() ?? "",
     f.ownerHint ?? "",
-    f.corrected === true,
   ]);
+
+export const form1098RecordKey = (f: Form1098Record): string =>
+  JSON.stringify([form1098DedupKey(f), form1098IdentityKey(f), f.corrected === true]);
 
 export interface DedupeResult extends ExtractedInfoRecordLists {
   duplicatesDropped: number;

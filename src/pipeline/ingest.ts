@@ -4,6 +4,7 @@ import { applyPriorReturnSummaryToInput } from "../tax/index.js";
 import { reconcileIngestRecords } from "./broker-pdf-lifecycle.js";
 import { assertCapitalLotLimit } from "./capital-lot-limit.js";
 import { form3921DedupKey } from "./dedupe.js";
+import { attachPersistedLifecycleMeta } from "./draft-lifecycle-merge.js";
 import { crossFormatDuplicateWarnings, type PdfSalePage, pdfSaleOverlapWarnings } from "./duplicates.js";
 import { prepareCrossFormatIncomes, type StructuredSource } from "./import-reconcile.js";
 import {
@@ -314,27 +315,28 @@ export async function ingestDocuments(
     if (src) sources.set(k1, src);
   });
   importWarnings.push(...educationHealth.warnings, ...specialWarnings);
+  const withMeta = <T extends object>(rows: readonly T[]) => attachPersistedLifecycleMeta(rows, lifecycles, accountIds);
   const assembledInput: TaxReturnInputDraft = {
     taxYear,
     filingStatus: deps.filingStatus ?? "mfj",
     roundingMode: "cents",
     state: deps.state ?? "none",
     ...carryforwardFields,
-    w2s: reconciled.w2s,
-    form1099Ints: allInts,
-    form1099Divs: allDivs,
-    form1099Rs: reconciled.form1099Rs,
-    form1099Necs: reconciled.form1099Necs,
-    form1099Miscs: reconciled.form1099Miscs,
-    form1099Gs: reconciled.form1099Gs,
-    form1099Ks: reconciled.form1099Ks,
-    formW2Gs: reconciled.formW2Gs,
-    form1098Es: reconciled.form1098Es,
-    ...(reconciled.form1098s.length > 0 ? { form1098s: reconciled.form1098s } : {}),
-    form1099Qs: reconciled.form1099Qs,
-    form1099SAs: reconciled.form1099SAs,
-    ssa1099s: reconciled.ssa1099s,
-    capitalLots: allLots,
+    w2s: withMeta(reconciled.w2s),
+    form1099Ints: withMeta(allInts),
+    form1099Divs: withMeta(allDivs),
+    form1099Rs: withMeta(reconciled.form1099Rs),
+    form1099Necs: withMeta(reconciled.form1099Necs),
+    form1099Miscs: withMeta(reconciled.form1099Miscs),
+    form1099Gs: withMeta(reconciled.form1099Gs),
+    form1099Ks: withMeta(reconciled.form1099Ks),
+    formW2Gs: withMeta(reconciled.formW2Gs),
+    form1098Es: withMeta(reconciled.form1098Es),
+    ...(reconciled.form1098s.length > 0 ? { form1098s: withMeta(reconciled.form1098s) } : {}),
+    form1099Qs: withMeta(reconciled.form1099Qs),
+    form1099SAs: withMeta(reconciled.form1099SAs),
+    ssa1099s: withMeta(reconciled.ssa1099s),
+    capitalLots: withMeta(allLots),
     ...(educationHealth.form8863 ? { form8863: educationHealth.form8863 } : {}),
     ...(educationHealth.form8962 ? { form8962: educationHealth.form8962 } : {}),
     ...specialFields,

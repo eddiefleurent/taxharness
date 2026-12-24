@@ -40,14 +40,27 @@ export function mapNativeRecords<Row extends NativeIdentity & NativeSummaryIdent
     try {
       const result = map(row, `${idPrefix}-${index}`, safePayer(row.payerOrEmployerName, "Unknown payer"));
       if (!result) return [];
+      const recipientName = row.recipientName ?? row.employeeName;
       nativeIdentities.set(result, {
         accountLast4: row.accountLast4,
-        recipientName: row.recipientName ?? row.employeeName,
+        recipientName,
         copyLabel: row.copyLabel,
         isSummary: hasExplicitSummaryEvidence(row.isSummary, row.copyLabel),
         corrected: row.corrected,
         ownerHint: row.ownerHint,
       });
+      const rec = result as Record<string, unknown>;
+      if (row.corrected === true && rec.corrected === undefined) rec.corrected = true;
+      if (row.accountLast4?.trim() && rec.accountLast4 === undefined) rec.accountLast4 = row.accountLast4.trim();
+      if (recipientName?.trim() && !containsUnmaskedTin(recipientName) && rec.recipientName === undefined) {
+        rec.recipientName = recipientName.trim();
+      }
+      if (
+        (row.ownerHint === "primary" || row.ownerHint === "spouse" || row.ownerHint === "joint" || row.ownerHint === "unknown") &&
+        rec.ownerHint === undefined
+      ) {
+        rec.ownerHint = row.ownerHint;
+      }
       return [result];
     } catch {
       failures?.push(idPrefix);

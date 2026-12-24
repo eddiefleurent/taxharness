@@ -1,6 +1,7 @@
 import { ScheduleK1DetailSchema } from "../tax/core/schemas-k1.js";
 import { type KindMergeResult, mergeRecordsWithUniqueIds } from "./dedupe-record-merge.js";
-import type { PdfSource } from "./types.js";
+import { reconcileCrossBatchKind } from "./draft-lifecycle-merge.js";
+import type { IngestPipelineResult, PdfSource } from "./types.js";
 
 const normText = (value: unknown): string | undefined => {
   if (typeof value !== "string") return undefined;
@@ -36,6 +37,12 @@ export function scheduleK1DetailKey(k1: { id: string }): string {
   );
 }
 
+interface ScheduleK1MergeResult<T> extends KindMergeResult<T> {
+  supersededExisting: T[];
+  supersededIncoming: T[];
+  warnings: IngestPipelineResult["importWarnings"];
+}
+
 export function mergeScheduleK1Records<T extends { id: string }>(
   base: readonly T[] | undefined,
   incoming: readonly T[] | undefined,
@@ -44,13 +51,32 @@ export function mergeScheduleK1Records<T extends { id: string }>(
     incomingSources?: Partial<Record<number, PdfSource>>;
     remap?: (source: PdfSource) => PdfSource;
   },
-): KindMergeResult<T> {
-  return mergeRecordsWithUniqueIds(base ?? [], incoming ?? [], scheduleK1DetailKey, {
+): ScheduleK1MergeResult<T> {
+  const existing = base ?? [];
+  const merged = mergeRecordsWithUniqueIds(existing, incoming ?? [], scheduleK1DetailKey, {
     fallbackPrefix: "scheduleK1s",
     existingSources: options?.existingSources,
     incomingSources: options?.incomingSources,
     remap: options?.remap,
   });
+  const reconciled = reconcileCrossBatchKind({
+    kind: "scheduleK1s",
+    existingCount: existing.length,
+    merged: merged.records,
+    sources: merged.sources,
+    keptIncoming: merged.keptIncoming,
+  });
+  return {
+    records: reconciled.records,
+    sources: reconciled.sources,
+    added: reconciled.added,
+    skipped: merged.skipped,
+    keptIncoming: reconciled.keptIncoming,
+    skippedRecords: merged.skippedRecords,
+    supersededExisting: reconciled.supersededExisting,
+    supersededIncoming: reconciled.supersededIncoming,
+    warnings: reconciled.warnings,
+  };
 }
 
 export function mergeScheduleK1Lists<T extends { id: string }>(

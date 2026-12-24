@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CentsSchema, NonNegativeCentsSchema, nonEmpty, optText, zeroCents } from "./schemas-primitives.js";
+import { CentsSchema, NonNegativeCentsSchema, nonEmpty, optText, STATEMENT_LIFECYCLE_FIELDS, zeroCents } from "./schemas-primitives.js";
 
 const LOT_BASIS_FIELDS = {
   esppOrdinaryIncomeCents: NonNegativeCentsSchema.optional(),
@@ -62,6 +62,7 @@ export const CapitalLotSchema = z.object({
   ...QSBS_LOT_FIELDS,
   ...QOF_LOT_FIELDS,
   owner: z.enum(["primary", "spouse", "joint"]).optional(),
+  ...STATEMENT_LIFECYCLE_FIELDS,
 });
 
 export type CapitalLot = z.infer<typeof CapitalLotSchema>;

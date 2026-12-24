@@ -204,9 +204,21 @@ export function partyOwnerKey(scope: ScopeKey): string {
   return `${scope.party}\u0000${scope.owner ?? ""}`;
 }
 
+function isMaskedOrLast4(value: string): boolean {
+  const digits = value.replace(/\D/g, "");
+  return digits.length === 4 || (digits.length >= 4 && /[x*]/i.test(value));
+}
+
 export function accountsCompatible(left: string | null, right: string | null): boolean {
   if (left === null || right === null) return true;
-  return left === right || left.toLowerCase() === right.toLowerCase();
+  if (left === right || left.toLowerCase() === right.toLowerCase()) return true;
+  if (PII_ACCOUNT_TOKEN_RE.test(left.toLowerCase()) || PII_ACCOUNT_TOKEN_RE.test(right.toLowerCase())) return false;
+  const leftDigits = left.replace(/\D/g, "");
+  const rightDigits = right.replace(/\D/g, "");
+  if (leftDigits.length >= 4 && rightDigits.length >= 4 && (isMaskedOrLast4(left) || isMaskedOrLast4(right))) {
+    return leftDigits.slice(-4) === rightDigits.slice(-4);
+  }
+  return false;
 }
 
 export function ownerHintsCompatible(left: string | null | undefined, right: string | null | undefined): boolean {

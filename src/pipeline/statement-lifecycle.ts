@@ -1,4 +1,5 @@
 import type { CapitalLot, Form1099Div, Form1099Int, W2 } from "../tax/core/schemas.js";
+import type { ScheduleK1Detail } from "../tax/core/schemas-k1.js";
 import type { Native1095A, Native1098T } from "./native-pdf/native-education-health.js";
 import type { NativeScheduleK1 } from "./native-pdf/native-schedule-k1.js";
 import type { Native1099C, Native1099Ltc } from "./native-pdf/native-special-forms.js";
@@ -228,13 +229,14 @@ export interface LifecycleReconcileResult extends ExtractedInfoRecordLists {
   form1099Ltcs: Native1099Ltc[];
   form1099Cs: Native1099C[];
   scheduleK1s: NativeScheduleK1[];
+  scheduleK1Details?: ScheduleK1Detail[];
   capitalLots: CapitalLot[];
   supersededCount: number;
   warnings: IngestPipelineResult["importWarnings"];
 }
 
 type LifecycleReconcileRecords = {
-  [K in keyof Omit<LifecycleReconcileResult, "supersededCount" | "warnings">]?: readonly LifecycleReconcileResult[K][number][];
+  [K in keyof Omit<LifecycleReconcileResult, "supersededCount" | "warnings">]?: readonly NonNullable<LifecycleReconcileResult[K]>[number][];
 } & { w2s: readonly W2[]; form1099Ints: readonly Form1099Int[]; form1099Divs: readonly Form1099Div[]; capitalLots: readonly CapitalLot[] };
 
 export function reconcileStatementLifecycle(records: LifecycleReconcileRecords, lifecycles?: RecordLifecycles): LifecycleReconcileResult {
@@ -269,6 +271,9 @@ export function reconcileStatementLifecycle(records: LifecycleReconcileRecords, 
     ]);
     return records.capitalLots.filter((r) => keptLots.has(r));
   };
+  const k1Entity = (r: { entityName: string }) => r.entityName;
+  const k1Owner = (r: { owner?: string }) => r.owner;
+  const k1Details = records.scheduleK1Details ? run(records.scheduleK1Details, () => "Schedule K-1", k1Entity, k1Owner) : undefined;
 
   return {
     w2s: run(
@@ -384,11 +389,8 @@ export function reconcileStatementLifecycle(records: LifecycleReconcileRecords, 
       () => "Form 1099-C",
       (r) => r.creditor,
     ),
-    scheduleK1s: run(
-      records.scheduleK1s,
-      () => "Schedule K-1",
-      (r) => r.entityName,
-    ),
+    scheduleK1s: run(records.scheduleK1s, () => "Schedule K-1", k1Entity, k1Owner),
+    ...(k1Details ? { scheduleK1Details: k1Details } : {}),
     capitalLots: reconcileCapitalLots(),
     supersededCount,
     warnings,

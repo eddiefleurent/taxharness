@@ -278,10 +278,10 @@ describe("explicit totals without a printed payer", () => {
     check([a, b, { ...total, box4FedWithheldCents: 29 }], []);
     check([a, b, total, row("other", "Bank", 300, 30)], []);
     check([a, b, named, row("other", "Unknown payer", 300, 30)], []);
-    const primary = { ...a, ownerHint: "primary" };
-    const spouse = { ...b, ownerHint: "spouse" };
+    const primary = { ...a, ownerHint: "primary" as const };
+    const spouse = { ...b, ownerHint: "spouse" as const };
     check([primary, spouse, total], [], [primary, spouse]);
-    check([primary, b, { ...total, ownerHint: "spouse" }], [], [primary, b]);
+    check([primary, b, { ...total, ownerHint: "spouse" as const }], [], [primary, b]);
     check([a, b, { ...total, stateCode: "NC" }], []);
   });
 
