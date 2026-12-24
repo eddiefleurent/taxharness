@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertLiveEquivalences, EQUIVALENT_MUTANTS } from "./equivalent-mutants.ts";
 import { assertUniqueEquivalenceKeys, equivalenceKey, generateMutants, MUTATION_TARGETS, type Mutant, type MutationTarget } from "./mutants.ts";
-import { astCheckOracle, type CertifiedReplay, certify, gapSweepOracle, type Oracle, REPLAY_RUNNER, replayOracle, run } from "./oracles.ts";
+import { astCheckOracle, type CertifiedReplay, certify, gapSweepOracle, judge, type Oracle, REPLAY_RUNNER, replayOracle, run } from "./oracles.ts";
 import { type Outcome, report } from "./report.ts";
 import { parseShardSpec } from "../../scripts/verify/shard-spec.ts";
 import { mutantsForShard } from "./shard.ts";
@@ -90,30 +90,6 @@ function oracleChains(targets: readonly MutationTarget[], replay: CertifiedRepla
   const gaps = gapSweepOracle(replay);
   const probes = astCheckOracle(replay);
   return new Map(targets.map((t) => [t.rel, [replayOracle("z3-replay", replay, t.slice), gaps, full, probes]]));
-}
-
-async function judge(dir: string, oracles: Oracle[], controlDir: string): Promise<{ killer: string | null; detail: string }> {
-  for (const oracle of oracles) {
-    const result = await run(process.execPath, oracle.args, dir, oracle.input, process.env, oracle.timeoutMs);
-    if (oracle.name === "ast-check" && result.timedOut && result.stdout.trim() !== "RESULT ok") {
-      const control = await run(process.execPath, oracle.args, controlDir, oracle.input, process.env, oracle.timeoutMs);
-      if (control.timedOut || control.signal !== null || control.code !== 0 || control.stdout.trim() !== "RESULT ok") {
-        throw new Error(
-          `ast-check timed out without a passing pristine control (exit ${control.code}, signal ${control.signal}, control timed out ${control.timedOut})`,
-        );
-      }
-      const repeat = await run(process.execPath, oracle.args, dir, oracle.input, process.env, oracle.timeoutMs);
-      if (repeat.timedOut && repeat.stdout.trim() !== "RESULT ok") {
-        return { killer: oracle.name, detail: "probe failed timed out after passing pristine control" };
-      }
-      const repeatedVerdict = oracle.verdict(repeat);
-      if (repeatedVerdict !== null) return { killer: oracle.name, detail: repeatedVerdict };
-      continue;
-    }
-    const verdict = oracle.verdict(result);
-    if (verdict !== null) return { killer: oracle.name, detail: verdict };
-  }
-  return { killer: null, detail: "agrees with every certified Z3 replay row" };
 }
 
 function assertIsolatedRegularFile(dir: string, file: string): void {

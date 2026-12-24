@@ -213,3 +213,65 @@ export function gapSweepOracle(replay: CertifiedReplay): Oracle {
     },
   };
 }
+
+export interface JudgeResult {
+  killer: string | null;
+  detail: string;
+}
+
+function completedProbe(oracle: Oracle, result: ProcResult): boolean {
+  return oracle.name === "ast-check" && result.stdout.trim() === "RESULT ok";
+}
+
+function timeoutKillDetail(oracle: Oracle): string {
+  return oracle.name === "ast-check"
+    ? "probe failed timed out after passing pristine control"
+    : `${oracle.name} timed out after passing pristine control`;
+}
+
+function assertPristineControlPasses(oracle: Oracle, control: ProcResult): void {
+  const prefix = `${oracle.name} timed out without a passing pristine control`;
+  if (control.timedOut || control.signal !== null || control.spawnError !== null || control.code !== 0) {
+    throw new Error(
+      `${prefix} (exit ${control.code}, signal ${control.signal}, control timed out ${control.timedOut})`,
+    );
+  }
+  let controlVerdict: string | null;
+  try {
+    controlVerdict = oracle.verdict(control);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`${prefix} (control ${message})`);
+  }
+  if (controlVerdict !== null) throw new Error(`${prefix} (control ${controlVerdict})`);
+}
+
+export async function judge(dir: string, oracles: Oracle[], controlDir: string): Promise<JudgeResult> {
+  for (const oracle of oracles) {
+    const result = await run(process.execPath, oracle.args, dir, oracle.input, process.env, oracle.timeoutMs);
+    if (completedProbe(oracle, result)) {
+      const verdict = oracle.verdict(result);
+      if (verdict !== null) return { killer: oracle.name, detail: verdict };
+      continue;
+    }
+    if (result.timedOut) {
+      const control = await run(process.execPath, oracle.args, controlDir, oracle.input, process.env, oracle.timeoutMs);
+      assertPristineControlPasses(oracle, control);
+      const repeat = await run(process.execPath, oracle.args, dir, oracle.input, process.env, oracle.timeoutMs);
+      if (repeat.timedOut) {
+        if (completedProbe(oracle, repeat)) {
+          const repeatedVerdict = oracle.verdict(repeat);
+          if (repeatedVerdict !== null) return { killer: oracle.name, detail: repeatedVerdict };
+          continue;
+        }
+        return { killer: oracle.name, detail: timeoutKillDetail(oracle) };
+      }
+      const repeatedVerdict = oracle.verdict(repeat);
+      if (repeatedVerdict !== null) return { killer: oracle.name, detail: repeatedVerdict };
+      continue;
+    }
+    const verdict = oracle.verdict(result);
+    if (verdict !== null) return { killer: oracle.name, detail: verdict };
+  }
+  return { killer: null, detail: "agrees with every certified Z3 replay row" };
+}
