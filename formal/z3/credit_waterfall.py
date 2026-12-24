@@ -203,31 +203,37 @@ def _schedule_r_tentative_cents(case: dict, agi: int, status: str, mode: str) ->
 
 def _form5695_part2_tentative_cents(case: dict, year: int, mode: str) -> int:
     form = case.get("form5695")
-    if not form or not (2023 <= year <= 2025):
+    if not form or not (2022 <= year <= 2025):
         return 0
+    def _lin(c: int) -> int:
+        return 0 if c <= 0 else concrete_cents({"v": _line_nonneg(IntVal(c), mode)})["v"]
 
-    def _pct30(cents: int) -> int:
-        return 0 if cents <= 0 else concrete_cents({"v": _round_nonneg(_line_nonneg(IntVal(cents), mode) * 30, 100, mode)})["v"]
-
+    def _pct(c: int, r: int) -> int:
+        return 0 if c <= 0 else concrete_cents({"v": _round_nonneg(_line_nonneg(IntVal(c), mode) * r, 100, mode)})["v"]
     sec_a = (
         form.get("mainHomeInUs", True) and form.get("originalUser", True)
         and form.get("expectedUseAtLeast5Years", True) and not form.get("relatedToNewConstruction", False)
     )
     sec_b = form.get("residenceInUs", True) and form.get("originallyPlacedInServiceByTaxpayer", True)
+    hp_keys = ("heatPumpCostCents", "heatPumpWaterHeaterCostCents", "biomassStoveOrBoilerCostCents")
+    hp_cost = sum(_lin(form.get(k, 0)) for k in hp_keys) if sec_b else 0
+    if year == 2022:
+        prior_life = max(_lin(form.get("priorYearLifetimeSection25cCreditCents", 0)), _lin(form.get("priorYearLifetimeWindowsCreditCents", 0)))
+        rem_life = max(0, 50_000 - prior_life)
+        rem_win = max(0, 20_000 - _lin(form.get("priorYearLifetimeWindowsCreditCents", 0)))
+        env = (_pct(form.get("insulationAndAirSealingCostCents", 0), 10) + min(_pct(form.get("windowsAndSkylightsCostCents", 0), 10), rem_win)) if sec_a else 0
+        hp_each = sum(min(_lin(form.get(k, 0)), 30_000) for k in hp_keys) if sec_b else 0
+        prop = (min(_lin(form.get("centralAirConditionerCostCents", 0)), 30_000) + min(_lin(form.get("waterHeaterCostCents", 0)), 30_000)
+                + min(_lin(form.get("furnaceOrBoilerCostCents", 0)), 15_000) + hp_each) if sec_b else 0
+        return min(env + prop, rem_life)
     audit_ok = form.get("homeEnergyAuditCertified", True) and form.get("mainHomeInUs", True)
     general_items = (
-        (sec_a, "insulationAndAirSealingCostCents", 120_000),
-        (sec_a, "windowsAndSkylightsCostCents", 60_000),
-        (sec_b, "centralAirConditionerCostCents", 60_000),
-        (sec_b, "waterHeaterCostCents", 60_000),
-        (sec_b, "furnaceOrBoilerCostCents", 60_000),
-        (audit_ok, "homeEnergyAuditCostCents", 15_000),
+        (sec_a, "insulationAndAirSealingCostCents", 120_000), (sec_a, "windowsAndSkylightsCostCents", 60_000),
+        (sec_b, "centralAirConditionerCostCents", 60_000), (sec_b, "waterHeaterCostCents", 60_000),
+        (sec_b, "furnaceOrBoilerCostCents", 60_000), (audit_ok, "homeEnergyAuditCostCents", 15_000),
     )
-    general_capped = min(sum(min(_pct30(form.get(k, 0)), cap) for ok, k, cap in general_items if ok), 120_000)
-    hp_keys = ("heatPumpCostCents", "heatPumpWaterHeaterCostCents", "biomassStoveOrBoilerCostCents")
-    hp_cost = sum(concrete_cents({"v": _line_nonneg(IntVal(form.get(k, 0)), mode)})["v"] for k in hp_keys) if sec_b else 0
-    hp_credit = min(concrete_cents({"v": _round_nonneg(IntVal(hp_cost) * 30, 100, mode)})["v"], 200_000) if hp_cost > 0 else 0
-    return general_capped + hp_credit
+    general_capped = min(sum(min(_pct(form.get(k, 0), 30), cap) for ok, k, cap in general_items if ok), 120_000)
+    return general_capped + (min(_pct(hp_cost, 30), 200_000) if hp_cost > 0 else 0)
 
 
 def _form5695_part1_tentative_cents(case: dict, year: int, mode: str) -> int:

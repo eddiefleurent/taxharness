@@ -25,7 +25,7 @@ const BASE_5695 = {
   originallyPlacedInServiceByTaxpayer: true, centralAirConditionerCostCents: 0, waterHeaterCostCents: 0,
   furnaceOrBoilerCostCents: 0, electricalPanelCostCents: 0, electricalPanelEnabledPropertyInstalled: false,
   homeEnergyAuditCostCents: 0, homeEnergyAuditCertified: false, heatPumpCostCents: 0, heatPumpWaterHeaterCostCents: 0,
-  biomassStoveOrBoilerCostCents: 0,
+  biomassStoveOrBoilerCostCents: 0, priorYearLifetimeSection25cCreditCents: 0, priorYearLifetimeWindowsCreditCents: 0,
 };
 
 const ACCT_TYPES_1099Q = ["529", "rothRolled529", "coverdell"];

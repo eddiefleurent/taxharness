@@ -93,6 +93,7 @@ export interface RefForm5695YearParams {
   partICarryforwardAllowed: boolean;
   batteryEligible: boolean;
   partIIActive: boolean;
+  partIIRegime: "pre_ira_2022" | "ira_2023_2025" | "repealed_2026";
 }
 
 export interface RefExtraYearParams {
@@ -341,7 +342,13 @@ const EXTRA_ROWS: Record<RefTaxYear, RefExtraYearParams> = {
       completedPhaseoutJointCents: [2_261_000, 4_962_200, 5_552_900, 5_918_700],
     },
     ira: ira(6_000, 1_000, [68_000, 78_000], [109_000, 129_000], [204_000, 214_000]),
-    form5695: { partIActive: true, partICarryforwardAllowed: true, batteryEligible: false, partIIActive: false },
+    form5695: {
+      partIActive: true,
+      partICarryforwardAllowed: true,
+      batteryEligible: false,
+      partIIActive: true,
+      partIIRegime: "pre_ira_2022",
+    },
   },
   2023: {
     agedAdditionalCents: aged(1_500, 1_850),
@@ -385,7 +392,13 @@ const EXTRA_ROWS: Record<RefTaxYear, RefExtraYearParams> = {
       completedPhaseoutJointCents: [2_421_000, 5_312_000, 5_947_800, 6_339_800],
     },
     ira: ira(6_500, 1_000, [73_000, 83_000], [116_000, 136_000], [218_000, 228_000]),
-    form5695: { partIActive: true, partICarryforwardAllowed: true, batteryEligible: true, partIIActive: true },
+    form5695: {
+      partIActive: true,
+      partICarryforwardAllowed: true,
+      batteryEligible: true,
+      partIIActive: true,
+      partIIRegime: "ira_2023_2025",
+    },
   },
   2024: {
     agedAdditionalCents: aged(1_550, 1_950),
@@ -429,7 +442,13 @@ const EXTRA_ROWS: Record<RefTaxYear, RefExtraYearParams> = {
       completedPhaseoutJointCents: [2_551_100, 5_600_400, 6_268_800, 6_681_900],
     },
     ira: ira(7_000, 1_000, [77_000, 87_000], [123_000, 143_000], [230_000, 240_000]),
-    form5695: { partIActive: true, partICarryforwardAllowed: true, batteryEligible: true, partIIActive: true },
+    form5695: {
+      partIActive: true,
+      partICarryforwardAllowed: true,
+      batteryEligible: true,
+      partIIActive: true,
+      partIIRegime: "ira_2023_2025",
+    },
   },
   2025: {
     agedAdditionalCents: aged(1_600, 2_000),
@@ -474,7 +493,13 @@ const EXTRA_ROWS: Record<RefTaxYear, RefExtraYearParams> = {
       completedPhaseoutJointCents: [2_621_400, 5_755_400, 6_443_000, 6_867_500],
     },
     ira: ira(7_000, 1_000, [79_000, 89_000], [126_000, 146_000], [236_000, 246_000]),
-    form5695: { partIActive: true, partICarryforwardAllowed: true, batteryEligible: true, partIIActive: true },
+    form5695: {
+      partIActive: true,
+      partICarryforwardAllowed: true,
+      batteryEligible: true,
+      partIIActive: true,
+      partIIRegime: "ira_2023_2025",
+    },
   },
   2026: {
     agedAdditionalCents: aged(1_650, 2_050),
@@ -516,7 +541,13 @@ const EXTRA_ROWS: Record<RefTaxYear, RefExtraYearParams> = {
       completedPhaseoutJointCents: [2_682_000, 5_886_300, 6_589_900, 7_024_400],
     },
     ira: ira(7_500, 1_100, [81_000, 91_000], [129_000, 149_000], [242_000, 252_000]),
-    form5695: { partIActive: false, partICarryforwardAllowed: true, batteryEligible: false, partIIActive: false },
+    form5695: {
+      partIActive: false,
+      partICarryforwardAllowed: true,
+      batteryEligible: false,
+      partIIActive: false,
+      partIIRegime: "repealed_2026",
+    },
   },
 };
 

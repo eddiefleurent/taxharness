@@ -41,6 +41,7 @@ for (const year of YEARS) {
         batteryStorageEligible: breaks.form5695.batteryStorageEligible,
         fuelCellCapPerHalfKwCents: breaks.form5695.fuelCellCapPerHalfKwCents,
         partIIActive: breaks.form5695.partIIActive,
+        partIIRegime: breaks.form5695.partIIRegime,
         partIIRatePercent: breaks.form5695.partIIRatePercent,
         generalAnnualCapCents: breaks.form5695.generalAnnualCapCents,
         exteriorDoorPerDoorCapCents: breaks.form5695.exteriorDoorPerDoorCapCents,
