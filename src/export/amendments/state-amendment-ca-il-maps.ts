@@ -139,7 +139,7 @@ export function mapCaSchXFields(
 
 export function mapIl1040XFields(
   input: TaxReturnInputDraft,
-  beforeState: StateReturnResult,
+  _beforeState: StateReturnResult,
   afterState: StateReturnResult,
   after: TaxCalculationResult,
   stateReport: StateAmendmentReport,
@@ -158,7 +158,7 @@ export function mapIl1040XFields(
   const ostc = otherStateCreditCentsOf(afterState);
   const nonrefLine18 = stateLineCents(afterState, "18") ?? 0;
   const totalNonrefCredits = sumSafeCents([nonrefLine18, ostc]);
-  const useTax = stateLineCents(beforeState, "21") ?? stateLineCents(afterState, "21") ?? 0;
+  const useTax = stateLineCents(afterState, "21") ?? 0;
   const grossTax =
     stateLineCents(afterState, "12") ??
     stateLineCents(afterState, "14") ??

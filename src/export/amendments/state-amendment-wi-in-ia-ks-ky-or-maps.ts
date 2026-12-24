@@ -7,7 +7,12 @@ import { statePaymentsTotal, wholeDollarDigits as w } from "../states/state-fiel
 import { IA_1040_FIELDS, KS_K40_FIELDS, mapIa1040Fields, mapKsK40Fields } from "../states/ut-ia-ks-field-maps.js";
 import { mapWiForm1Fields, WI_FORM1_FIELDS } from "../states/wi-mn-field-maps.js";
 import type { StateAmendmentPlanArgs } from "./state-amendment-resident-maps.js";
-import { makeAmendedFormEntry as makeEntry, type OfficialAmendedFormEntry, parseWholeDollarsCents } from "./state-amendment-verify.js";
+import {
+  makeAmendedFormEntry as makeEntry,
+  type OfficialAmendedFormEntry,
+  parseWholeDollarsCents,
+  RESIDENT_AMENDMENT_LINE_SUMS,
+} from "./state-amendment-verify.js";
 
 export const WI_SCHEDULE_AR_2025_TEMPLATE_SHA256 = "dfbf3d55b7469e4c28b0f6cbb1ad1b5158e33eb1a208373f9bf97b2c2be06bce";
 export const IA_102_2025_TEMPLATE_SHA256 = "5b7e6a1aecf96d2bc8f4352256b9a4e8d1db7ef41caba505f6d5c7d6de3b0963";
@@ -96,19 +101,32 @@ export function planWiInIaKsKyOrAmendment({
     const v = mapWiForm1Fields(input, s, after);
     const F = WI_FORM1_FIELDS;
     const A = WI_FORM1_AMENDED_FIELDS;
-    const basePayments37 = parseWholeDollarsCents(v.text[F.totalPayments]);
+    const wiTax27 = parseWholeDollarsCents(v.text[F.totalTax]);
+    const basePayments37 = sumSafeCents([
+      parseWholeDollarsCents(v.text[F.withholding]),
+      parseWholeDollarsCents(v.text[F.estimatedPayments]),
+      parseWholeDollarsCents(v.text[F.eitc]),
+      parseWholeDollarsCents(v.text[F.farmlandA]),
+      parseWholeDollarsCents(v.text[F.farmlandB]),
+      parseWholeDollarsCents(v.text[F.repaymentCredit]),
+      parseWholeDollarsCents(v.text[F.homesteadCredit]),
+      parseWholeDollarsCents(v.text[F.veteransCredit]),
+      parseWholeDollarsCents(v.text[F.refundableScheduleCr]),
+    ]);
     const total37 = sumSafeCents([basePayments37, paid]);
     const net39 = sumSafeCents([total37, -prior]);
+    const wiOverpaid = Math.max(0, sumSafeCents([net39, -wiTax27]));
+    const wiUnderpaid = Math.max(0, sumSafeCents([wiTax27, -net39]));
     v.checkboxes[A.amendedCheckbox] = true;
     Object.assign(v.text, {
       [F.previousPayments]: w(paid),
       [F.totalPayments]: w(total37),
       [F.previousRefunds]: w(prior),
       [F.netPayments]: w(net39),
-      [F.overpaid]: w(refund),
-      [F.refund]: w(refund),
-      [F.underpaid]: w(due),
-      [F.amountOwed]: w(due),
+      [F.overpaid]: w(wiOverpaid),
+      [F.refund]: w(wiOverpaid),
+      [F.underpaid]: w(wiUnderpaid),
+      [F.amountOwed]: w(wiUnderpaid),
     });
     return [
       makeEntry(
@@ -128,6 +146,8 @@ export function planWiInIaKsKyOrAmendment({
         [A.amendedCheckbox],
         RESIDENT_SHA256.wi_form1 ?? "",
         [0, 1, 2, 3, 4],
+        undefined,
+        RESIDENT_AMENDMENT_LINE_SUMS.WI,
       ),
     ];
   }
