@@ -254,11 +254,29 @@ function firstText(result: Record<string, unknown>): unknown {
   }
 }
 
+function firstIssueMessage(issues: unknown): string | undefined {
+  if (!Array.isArray(issues)) return undefined;
+  for (const issue of issues) {
+    if (isPlainRecord(issue) && typeof issue.message === "string" && issue.message.length > 0) return issue.message;
+  }
+  return undefined;
+}
+
+function errorMessageFromPayload(payload: unknown): string {
+  if (isPlainRecord(payload)) {
+    if (typeof payload.error === "string" && payload.error.length > 0) return payload.error;
+    return firstIssueMessage(payload.issues) ?? "Tool call failed.";
+  }
+  if (typeof payload === "string" && payload.length > 0) return payload;
+  return "Tool call failed.";
+}
+
 function hostOutcome(result: unknown): HostOutcome {
   if (!isPlainRecord(result)) return { ok: false, error: "Tool call failed." };
   if (result.isError === true) {
-    const payload = firstText(result);
-    return { ok: false, error: isPlainRecord(payload) && typeof payload.error === "string" ? payload.error : "Tool call failed." };
+    const payload = result.structuredContent ?? firstText(result);
+    const error = errorMessageFromPayload(payload);
+    return typeof payload === "object" && payload !== null ? { ok: false, error, details: payload } : { ok: false, error };
   }
   return { ok: true, data: result.structuredContent ?? firstText(result) };
 }
