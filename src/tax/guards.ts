@@ -6,16 +6,17 @@ import { isW2Jurisdiction, sumW2Box12CodeByOwner } from "./core/index.js";
 import { formatUsd, sumSafeCents } from "./core/money.js";
 import { miscOwner, TAX_PARAMS, taxParamsFor } from "./core/params.js";
 import type { TaxReturnInput, W2 } from "./core/schemas.js";
-import { type AmtForm1116BasketsInputs, socialSecurityWithholdingByOwner, totalForeignPassiveIncomeCents } from "./credits.js";
+import { type AmtForm1116BasketsInputs, socialSecurityWithholdingByOwner } from "./credits.js";
 import { disabilityPensionReview } from "./disability-retirement.js";
 import { equityCompWarnings } from "./equity-comp-reconciler.js";
-import { basketVintages } from "./form-1116-vintages.js";
+import { foreignTaxCapViolations } from "./form-1116-guards.js";
 import type { Form6251Result } from "./form-6251.js";
 import { nonJointSpouseWarnings } from "./non-joint-spouse-guards.js";
 import { hasConfirmedPriorYearStateRefundWorksheet, isMissingPriorYearSaltCapFor2026 } from "./state-tax-refund.js";
 import type { WashSaleChainResult } from "./wash-sale-chains.js";
 
 export type { EngineWarning };
+export { foreignTaxCapViolations };
 
 export function amtForm6251Warnings(
   amtCents: number,
@@ -54,45 +55,6 @@ export function amtForm6251Warnings(
     });
   }
   return warnings;
-}
-
-export function foreignTaxCapViolations(input: TaxReturnInput): EngineWarning[] {
-  const params = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true);
-  if (totalForeignPassiveIncomeCents(input) !== undefined) return [];
-  if (input.foreignGeneralIncomeCents !== undefined) return [];
-  const prior =
-    basketVintages(input, "passive", input.priorForeignTaxCreditCarryforwardCents)?.priorCents ??
-    input.priorForeignTaxCreditCarryforwardCents;
-  if (prior > 0) {
-    return [
-      {
-        code: "FTC_FORM_1116_REQUIRED",
-        message: `A prior-year foreign tax credit carryforward (${formatUsd(prior)}) disqualifies the direct-credit election. Provide foreign passive income to compute Form 1116; the carryforward is not claimed without it.`,
-        target: { section: "review-section-advanced-forms-form1116" },
-      },
-    ];
-  }
-  const includedOwner = (owner?: string) => params.includesSpouseWages || owner !== "spouse";
-  const paidCents = sumSafeCents([
-    ...input.form1099Divs.filter((f) => includedOwner(f.owner)).map((f) => f.box7ForeignTaxPaidCents),
-    ...input.form1099Ints.filter((f) => includedOwner(f.owner)).map((f) => f.box6ForeignTaxPaidCents ?? 0),
-  ]);
-  const capCents = params.federal.directForeignTaxCreditCapCents;
-  if (paidCents <= capCents) return [];
-  const divIndex = input.form1099Divs.findIndex((f) => includedOwner(f.owner) && f.box7ForeignTaxPaidCents > 0);
-  const intIndex = input.form1099Ints.findIndex((f) => includedOwner(f.owner) && (f.box6ForeignTaxPaidCents ?? 0) > 0);
-  return [
-    {
-      code: "FTC_FORM_1116_REQUIRED",
-      message: `Foreign tax paid (${formatUsd(paidCents)}) exceeds the direct-credit cap (${formatUsd(capCents)}) without complete passive foreign-source income inputs. Provide foreign passive income for every slip with foreign tax (or total passive income) to compute Form 1116; the credit is capped at ${formatUsd(capCents)}.`,
-      target:
-        divIndex >= 0
-          ? { group: "form1099Divs", index: divIndex, field: "box7ForeignTaxPaidCents" }
-          : intIndex >= 0
-            ? { group: "form1099Ints", index: intIndex, field: "box6ForeignTaxPaidCents" }
-            : { section: "review-section-advanced-forms-form1116" },
-    },
-  ];
 }
 
 function lumpSumWarnings(input: TaxReturnInput): EngineWarning[] {
