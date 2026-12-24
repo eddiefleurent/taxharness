@@ -128,9 +128,10 @@ describe("Transfer Sheet balance lines match Form 1040 lines 34, 35a, 37, and 38
         if (actual.line35a === null) {
           expect(line35aTrace).toBeUndefined();
         } else {
-          expect(line35aTrace).toBeDefined();
+          expect(line35aTrace?.form).toBe("Form 1040");
+          expect(line35aTrace?.line).toBe("35a");
+          expect(line35aTrace?.amountCents).toBe(expected.line35a);
           expect(line35aTrace?.steps.length ?? 0).toBeGreaterThan(0);
-          expect(line35aTrace?.amountCents).toBe(actual.line35a);
         }
 
         seen.add(`year-${testCase.taxYear}`);

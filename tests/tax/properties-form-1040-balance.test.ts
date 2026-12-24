@@ -133,7 +133,7 @@ describe("Form 1040 lines 34, 35a and 37 carry the line 38 penalty", () => {
         form2210: base.federal.form2210 ? { ...base.federal.form2210, estimatedPenaltyCents: 300_00 } : undefined,
       },
     };
-    expect(result.federal.form2210).toBeDefined();
+    expect(result.federal.form2210?.estimatedPenaltyCents).toBe(300_00);
     const provenance = buildReturnProvenance(TaxReturnInputSchema.parse(input), result);
     const byLine = (line: string) => provenance.federal.find((entry) => entry.form === "Form 1040" && entry.line === line);
     expect(byLine("34")?.amountCents).toBe(0);
