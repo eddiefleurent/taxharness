@@ -16,6 +16,7 @@ export type StdioToolDispatcher = (
   name: string,
   rawArgs: Record<string, unknown>,
   requestParams?: Record<string, unknown>,
+  signal?: AbortSignal,
 ) => Promise<StdioToolOutcome>;
 
 function toolFailure(error: string) {
@@ -37,11 +38,13 @@ export function createStdioToolDispatcher(headless: boolean, tools: ReadonlyMap<
     return "error" in response ? { kind: "error", error: response.error } : done(response.result);
   };
 
-  const localFileTool = async (toolName: string, args: Record<string, unknown>): Promise<unknown> => {
+  const localFileTool = async (toolName: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> => {
     try {
+      if (signal?.aborted) return toolFailure("Tool call aborted.");
       const resolved = await resolveLocalToolArgs(toolName, args);
       if (!resolved.ok) return toolFailure(resolved.error);
-      if (toolName === LOCAL_INGEST_TOOL.name) return await dispatchLocalIngestFiles(resolved.args);
+      if (signal?.aborted) return toolFailure("Tool call aborted.");
+      if (toolName === LOCAL_INGEST_TOOL.name) return await dispatchLocalIngestFiles(resolved.args, signal ? { signal } : {});
       if (toolName === LOCAL_SUBMIT_EXTRACTION_TOOL.name) {
         if (resolved.args.batch === undefined) return await dispatchLocalSubmitExtraction(resolved.args);
         const { batch, includeInput, ...rest } = resolved.args;
@@ -71,7 +74,8 @@ export function createStdioToolDispatcher(headless: boolean, tools: ReadonlyMap<
     }
   };
 
-  return async (name, rawArgs, requestParams) => {
+  return async (name, rawArgs, requestParams, signal) => {
+    if (signal?.aborted) return done(toolFailure("Tool call aborted."));
     if (headless && UI_BRIDGE_TOOL_NAMES.has(name)) return done(toolFailure("UI bridge tools are disabled in headless mode."));
     const tool = tools.get(name);
     if (!tool) return viaCore(name, rawArgs, requestParams);
@@ -88,7 +92,7 @@ export function createStdioToolDispatcher(headless: boolean, tools: ReadonlyMap<
     if (WORKSPACE_TOOL_NAMES.has(name) || REASONING_TOOL_NAMES.has(name) || UI_BRIDGE_TOOL_NAMES.has(name)) {
       return done(await localTool(name, args));
     }
-    if (LOCAL_FILE_TOOLS.has(name)) return done(await localFileTool(name, args));
+    if (LOCAL_FILE_TOOLS.has(name)) return done(await localFileTool(name, args, signal));
     let resolved: Awaited<ReturnType<typeof resolveLocalToolArgs>>;
     try {
       resolved = await resolveLocalToolArgs(name, args);

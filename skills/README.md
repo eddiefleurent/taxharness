@@ -81,7 +81,7 @@ Only local stdio accepts `filer` for `taxharness_filing_packet`. Run `bun run te
 Run `tools/list` on the selected transport for its exact input schemas. Regenerate this matrix with `bun scripts/verify/check-active-docs.ts --write`.
 
 <!-- BEGIN generated MCP capabilities -->
-Local stdio starts in compact mode: `tools/list` shows only `taxharness_tool_search`, `taxharness_tool_call`, `taxharness_code_execute`. Every tool below is found with the first, run with the second or chained in the sandboxed third, and can still be called directly. Start it with `--tool-mode=full` (`bun run mcp:full`) to list all 38 tools up front.
+Local stdio starts in compact mode: `tools/list` shows only `taxharness_tool_search`, `taxharness_tool_call`, `taxharness_code_execute`. Every tool below is found with the first, run with the second, and can still be called directly; read-only local tools can also be chained in the sandboxed third. Start it with `--tool-mode=full` (`bun run mcp:full`) to list all 38 tools up front.
 
 | Tool | Local stdio (38) | Local HTTP (11) |
 | :--- | :---: | :---: |

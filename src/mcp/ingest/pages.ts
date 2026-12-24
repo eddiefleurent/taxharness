@@ -96,7 +96,12 @@ function boundedText(text: string, offset: number, budget: number) {
 
 type PageResponse = { error: string } | { documentId: string; pageCount: number; pages: object[]; nextRange?: object };
 
-export async function ingestPdfPages(args: Record<string, unknown>, limits: Required<IngestLimits>): Promise<PageResponse> {
+export async function ingestPdfPages(
+  args: Record<string, unknown>,
+  limits: Required<IngestLimits>,
+  signal?: AbortSignal,
+): Promise<PageResponse> {
+  if (signal?.aborted) return { error: "Local ingest aborted." };
   const parsed = request.safeParse(args.pdfPages);
   if (
     !parsed.success ||
@@ -113,7 +118,8 @@ export async function ingestPdfPages(args: Record<string, unknown>, limits: Requ
   const file = readFileRegularNoFollow(discovery.paths[0], limits.maxFileBytes, "PDF");
   if (!file.ok) return { error: "Could not read PDF within local limits." };
   try {
-    const prepared = await prepareLocalPdf(file.bytes, limits);
+    const prepared = await prepareLocalPdf(file.bytes, limits, signal);
+    if (signal?.aborted) return { error: "Local ingest aborted." };
     if (prepared.kind !== "plain" && prepared.kind !== "unlocked")
       return { error: "PDF unlock failed. Configure TAXHARNESS_PDF_PASSWORD privately on the local server. Never send passwords." };
     const bytes = prepared.kind === "plain" ? file.bytes : prepared.bytes;
