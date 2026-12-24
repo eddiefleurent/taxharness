@@ -77,7 +77,7 @@ export function calculateReturnWithState(
     ...(ded.form1116Itemized && { form1116Itemized: ded.form1116Itemized }),
     taxableIncomeBeforeFloorCents: clampedTaxableIncomeBeforeFloorCents,
     obbbDeductions,
-    netCapitalGainCents,
+    capitalGainRates: t,
     incomeTaxCents: form8615Eval?.result.line18FinalTaxCents ?? incomeTaxCents,
     preScheduleJIncomeTaxCents: form8615Eval?.result.line18FinalTaxCents ?? baseTax.incomeTaxCents,
   });

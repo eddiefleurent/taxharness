@@ -158,13 +158,19 @@ export function calculateFederalOtherTaxes(
     form1116Itemized?: { mortgageInterestCents: number; investmentInterestCents: number };
     taxableIncomeBeforeFloorCents: number;
     obbbDeductions: ReturnType<typeof selectDeductions>["obbbDeductions"];
-    netCapitalGainCents: number;
+    capitalGainRates: {
+      netCapitalGainCents: number;
+      unrecapturedSection1250GainCents: number;
+      rate28GainCents: number;
+      scheduleDLine10Cents: number;
+    };
     incomeTaxCents: number;
     preScheduleJIncomeTaxCents?: number;
   },
 ) {
   const { line } = math;
-  const { totalIncomeCents, deductionCents, taxableIncomeBeforeFloorCents, obbbDeductions, netCapitalGainCents, incomeTaxCents } = values;
+  const { totalIncomeCents, deductionCents, taxableIncomeBeforeFloorCents, obbbDeductions, capitalGainRates, incomeTaxCents } = values;
+  const { netCapitalGainCents, unrecapturedSection1250GainCents, rate28GainCents, scheduleDLine10Cents } = capitalGainRates;
   const { taxableInterestCents, ordinaryDividendsCents, allowableCapitalGainLossCents } = sources;
   const {
     netInvestmentIncomeCents,
@@ -212,6 +218,9 @@ export function calculateFederalOtherTaxes(
       taxableIncomeBeforeFloorCents,
       seniorDeductionCents: obbbDeductions?.seniorDeductionCents ?? 0,
       netCapitalGainCents,
+      unrecapturedSection1250GainCents,
+      rate28GainCents,
+      scheduleDLine10Cents,
       incomeTaxCents,
       ltcgBrackets: params.federal.ltcgBrackets,
       ...(generalIncome && { generalIncome }),
