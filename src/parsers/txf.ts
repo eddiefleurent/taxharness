@@ -251,9 +251,11 @@ export function parseTxf(input: string, options: ParseTxfOptions = {}): TxfResul
   const incomeBoxes = alternate ? ALTERNATE_BOXES : STANDARD_BOXES;
   const capitalLots: CapitalLot[] = [];
   const warnings: string[] = [];
+  const reviewWarnings: string[] = [];
   let suppressedWarnings = 0;
-  const pushWarning = (message: string) => {
-    if (warnings.length < MAX_TXF_WARNINGS) warnings.push(message);
+  const pushWarning = (message: string, review = false) => {
+    const target = review ? reviewWarnings : warnings;
+    if (target.length < MAX_TXF_WARNINGS) target.push(message);
     else suppressedWarnings++;
   };
   const totals = new Map<string, { firstRow: number; account: string; payer: string; boxes: Partial<Record<IncomeBox, number>> }>();
@@ -317,8 +319,8 @@ export function parseTxf(input: string, options: ParseTxfOptions = {}): TxfResul
           continue;
         }
         if (amounts.length !== 1) throw new Error("Expected one TXF amount");
-        if (!alternate && code === 490) pushWarning(`${label}: federal taxable interest with a state exemption requires review`);
-        if (!alternate && code === 491) pushWarning(`${label}: federally tax-exempt interest with state taxability requires review`);
+        if (!alternate && code === 490) pushWarning(`${label}: federal taxable interest with a state exemption requires review`, true);
+        if (!alternate && code === 491) pushWarning(`${label}: federally tax-exempt interest with state taxability requires review`, true);
         const payer = descriptions[0] || broker;
         if (payer.length > MAX_TEXT_FIELD_LENGTH) throw new ParserLimitError("TXF payer exceeds the character limit");
         const key = JSON.stringify([copy, line, payer.toLowerCase()]);
@@ -341,6 +343,9 @@ export function parseTxf(input: string, options: ParseTxfOptions = {}): TxfResul
       throw new Error(`${label}: ${err instanceof Error ? err.message : "invalid record"}`, { cause: err });
     }
   }
+  const mergedWarnings = [...reviewWarnings, ...warnings].slice(0, MAX_TXF_WARNINGS);
+  suppressedWarnings += reviewWarnings.length + warnings.length - mergedWarnings.length;
+  warnings.splice(0, warnings.length, ...mergedWarnings);
   if (suppressedWarnings > 0) warnings.push(`TXF warning limit reached (${suppressedWarnings} additional warnings omitted)`);
 
   const form1099Ints: Form1099Int[] = [];

@@ -131,4 +131,34 @@ describe("TXF v042 extended 1099-INT/DIV boxes and dropped taxable code warnings
       },
     });
   });
+
+  it("property: preserves N490 and N491 state tax review warnings after an exhausted unsupported-code warning quota", () => {
+    runProperty({
+      name: "TXF state tax review warnings survive warning quota exhaustion",
+      runs: 30,
+      baseSeed: 0x4213_0002,
+      generate: (rng) => ({ unsupportedCount: rng.int(200, 240), taxableCents: rng.cents(1, 25_000), exemptCents: rng.cents(1, 25_000) }),
+      check: ({ unsupportedCount, taxableCents, exemptCents }) => {
+        const records = [
+          ...Array.from({ length: unsupportedCount }, (_, index) => txfRecord(999, [`$1.00`, `PUnsupported${index}`], "S")),
+          txfRecord(490, [`$${dollarText(taxableCents, false)}`, "PState Bank"], "S"),
+          txfRecord(491, [`$${dollarText(exemptCents, false)}`, "PState Bank"], "S"),
+        ];
+        const parsed = parseTxf(txfFile(records));
+        expect(parsed.form1099Ints).toMatchObject([
+          { payer: "State Bank", box1InterestCents: taxableCents, box8TaxExemptInterestCents: exemptCents },
+        ]);
+        expect(parsed.warnings).toContain(
+          `TXF record ${unsupportedCount + 1} (N490): federal taxable interest with a state exemption requires review`,
+        );
+        expect(parsed.warnings).toContain(
+          `TXF record ${unsupportedCount + 2} (N491): federally tax-exempt interest with state taxability requires review`,
+        );
+        expect(parsed.warnings.length).toBeLessThanOrEqual(201);
+        if (unsupportedCount > 200) {
+          expect(parsed.warnings.some((warning) => warning.includes("additional warnings omitted"))).toBe(true);
+        }
+      },
+    });
+  });
 });
