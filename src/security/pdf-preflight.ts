@@ -27,6 +27,7 @@ import {
   INGEST_MAX_PDF_TOTAL_IMAGE_PIXELS,
   type StreamKind,
   type StreamSpan,
+  streamBodyAfter,
   validateImageDimensions,
   validateImageFilterNames,
   validateStreamFilters,
@@ -35,7 +36,7 @@ import { type ByteRange, validateXrefStreamOffsets } from "./pdf-preflight-xref.
 import { validateXRefDictInfo } from "./pdf-preflight-xref-decode.js";
 
 const asciiBytes = (s: string) => Uint8Array.from(s, (ch) => ch.charCodeAt(0));
-const [PDF_HEADER_BYTES, STREAM_BYTES, ENDSTREAM_BYTES] = [asciiBytes("%PDF-"), asciiBytes("stream"), asciiBytes("endstream")];
+const [PDF_HEADER_BYTES, STREAM_BYTES] = [asciiBytes("%PDF-"), asciiBytes("stream")];
 const PDF_HEADER_SEARCH_LIMIT = 1024;
 
 export const INGEST_MAX_FILES = 100;
@@ -121,33 +122,6 @@ function hasStreamKeywordAfter(bytes: Uint8Array, from: number): boolean {
   return after === undefined || !isAsciiLetter(after);
 }
 
-function streamBodyAfter(
-  bytes: Uint8Array,
-  from: number,
-  declaredLength?: number | null,
-): { start: number; end: number; afterEndstream: number } | null {
-  const keywordOffset = skipWsAndComments(bytes, from, bytes.length);
-  if (!matchesAt(bytes, keywordOffset, STREAM_BYTES)) return null;
-  let start = keywordOffset + STREAM_BYTES.length;
-  if (bytes[start] === 0x0d && bytes[start + 1] === 0x0a) start += 2;
-  else if (bytes[start] === 0x0a) start += 1;
-  else return null;
-  if (declaredLength !== undefined && declaredLength !== null) {
-    if (declaredLength < 0 || start + declaredLength > bytes.length) return null;
-    const end = start + declaredLength;
-    const endstreamOffset = skipWsAndComments(bytes, end, bytes.length);
-    if (!matchesAt(bytes, endstreamOffset, ENDSTREAM_BYTES)) return null;
-    return { start, end, afterEndstream: endstreamOffset + ENDSTREAM_BYTES.length };
-  }
-  let end = start;
-  while (end < bytes.length && !matchesAt(bytes, end, ENDSTREAM_BYTES)) end += 1;
-  if (end >= bytes.length) return null;
-  let bodyEnd = end;
-  if (bodyEnd > start && bytes[bodyEnd - 1] === 0x0a) bodyEnd -= 1;
-  if (bodyEnd > start && bytes[bodyEnd - 1] === 0x0d) bodyEnd -= 1;
-  return { start, end: bodyEnd, afterEndstream: end + ENDSTREAM_BYTES.length };
-}
-
 const classifyStreamKind = (d: ParsedDictInfo): StreamKind =>
   d.type === "XRef" ? "XRef" : d.type === "ObjStm" ? "ObjStm" : d.subtype === "Image" ? "Image" : "Stream";
 
@@ -207,7 +181,15 @@ function scanCompressedStructures(bytes: Uint8Array, maxTotalBytes: number): Pre
     else if (kind === "Image") imagePixels = validateImageDimensions(dictInfo, resolveIndirectInt, throwTooComplex, throwTooLarge);
     const filters = validateStreamFilters(kind, dictInfo, INGEST_MAX_PDF_FILTER_STAGES, throwTooComplex);
     const maxLen = kind === "XRef" || kind === "ObjStm" ? INGEST_MAX_PDF_COMPRESSED_BYTES : maxTotalBytes;
-    const span = streamBodyAfter(bytes, dictEnd, resolveDeclaredLength(dictInfo, maxLen));
+    const span = streamBodyAfter(
+      bytes,
+      dictEnd,
+      resolveDeclaredLength(dictInfo, maxLen),
+      maxLen,
+      loop2Budget,
+      throwTooComplex,
+      throwTooLarge,
+    );
     if (!span) throw new PdfPageCountError("unreadable");
     if (!seenStreamStarts.has(span.start)) {
       seenStreamStarts.add(span.start);
@@ -252,7 +234,13 @@ function scanCompressedStructures(bytes: Uint8Array, maxTotalBytes: number): Pre
   }
 
   for (let i = 0; i < bytes.length; i++) {
-    if (bytes[i] !== SLASH) continue;
+    const b = bytes[i];
+    if (b === 0x28 || (b === 0x3c && bytes[i + 1] !== 0x3c)) {
+      const next = b === 0x28 ? skipLiteralString(bytes, i, bytes.length) : skipHexString(bytes, i, bytes.length);
+      if (next > i) i = next - 1;
+      continue;
+    }
+    if (b !== SLASH) continue;
     const key = readPdfName(bytes, i);
     if (key?.name !== "Type") continue;
     const handledDictEnd = seenTypeOffsets.get(i);

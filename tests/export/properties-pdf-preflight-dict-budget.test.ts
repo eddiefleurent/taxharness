@@ -1,5 +1,5 @@
 import { deflateSync } from "node:zlib";
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument, PDFString } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import {
   countPdfPageObjects,
@@ -144,6 +144,37 @@ describe("compressed PDF scan work", () => {
     }
     const bytes = await doc.save({ useObjectStreams: true });
     await expect(preflightPdfBytes(bytes, 20_000_000)).resolves.toEqual({ compressed: true });
+  });
+
+  it.each([
+    "<< /X /Type >> stream",
+    "<< /Type /X >> stream",
+    "prefix\n<< /X /Type >> stream\nsuffix",
+    "escaped \\( paren << /X /Type >> stream",
+  ])("accepts valid PDFs whose literal strings contain %j", async (title) => {
+    const doc = await PDFDocument.create();
+    doc.addPage([100, 100]);
+    doc.context.trailerInfo.Info = doc.context.register(doc.context.obj({ Title: PDFString.of(title) }));
+    const bytes = await doc.save({ useObjectStreams: false });
+    expect(preflightPdfStructure(bytes, 20_000_000)).toEqual({ compressed: false });
+    await expect(preflightPdfBytes(bytes, 20_000_000)).resolves.toEqual({ compressed: false });
+    const loaded = await PDFDocument.load(bytes);
+    expect(loaded.getPageCount()).toBe(1);
+  });
+
+  it.each([50, 200])("rejects %i overlapping inferred stream bodies without /Length using bounded scan work", async (count) => {
+    const blocks = Array.from({ length: count }, () => "<< /X /Type >> stream\n").join("");
+    const bytes = encoder.encode(`%PDF-1.5\n<< /Outer 1\n${blocks}${"A".repeat(512 * 1024)}\nendstream >>\n%%EOF\n`);
+    const started = performance.now();
+    await expect(preflightPdfBytes(bytes, 20_000_000)).rejects.toMatchObject({ reason: "too_complex" });
+    expect(performance.now() - started).toBeLessThan(250);
+    expect(() => preflightPdfStructure(bytes, 20_000_000)).toThrow("too_complex");
+  });
+
+  it("accepts an inferred stream dictionary without /Length when its body fits the scan budget", async () => {
+    const bytes = encoder.encode("%PDF-1.5\n<< /Outer << /X /Type >> stream\nhello\nendstream >>\n%%EOF\n");
+    expect(preflightPdfStructure(bytes, 20_000_000)).toEqual({ compressed: false });
+    await expect(preflightPdfBytes(bytes, 20_000_000)).resolves.toEqual({ compressed: false });
   });
 });
 

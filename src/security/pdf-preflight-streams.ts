@@ -1,6 +1,10 @@
-import { isPdfSpace, type ParsedDictInfo } from "./pdf-preflight-lexer.js";
+import { isPdfSpace, matchesAt, type ParsedDictInfo, skipWsAndComments } from "./pdf-preflight-lexer.js";
 
 export type StreamKind = "XRef" | "ObjStm" | "Image" | "Stream";
+const [STREAM_BYTES, ENDSTREAM_BYTES] = [
+  Uint8Array.from("stream", (ch) => ch.charCodeAt(0)),
+  Uint8Array.from("endstream", (ch) => ch.charCodeAt(0)),
+];
 
 export interface StreamSpan {
   filterRef: string | undefined;
@@ -46,6 +50,47 @@ function toBufferSource(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
   return copy;
+}
+
+export function streamBodyAfter(
+  bytes: Uint8Array,
+  from: number,
+  declaredLength: number | null,
+  maxLen: number,
+  budget: { remaining: number },
+  onTooComplex: () => never,
+  onTooLarge: () => never,
+): { start: number; end: number; afterEndstream: number } | null {
+  const keywordOffset = skipWsAndComments(bytes, from, bytes.length);
+  if (!matchesAt(bytes, keywordOffset, STREAM_BYTES)) return null;
+  let start = keywordOffset + STREAM_BYTES.length;
+  if (bytes[start] === 0x0d && bytes[start + 1] === 0x0a) start += 2;
+  else if (bytes[start] === 0x0a) start += 1;
+  else return null;
+  if (declaredLength !== null) {
+    if (declaredLength < 0 || start + declaredLength > bytes.length) return null;
+    const end = start + declaredLength;
+    const endstreamOffset = skipWsAndComments(bytes, end, bytes.length);
+    if (!matchesAt(bytes, endstreamOffset, ENDSTREAM_BYTES)) return null;
+    return { start, end, afterEndstream: endstreamOffset + ENDSTREAM_BYTES.length };
+  }
+  const maxEnd = start + maxLen + 2;
+  const lastCandidate = bytes.length - ENDSTREAM_BYTES.length;
+  let end = start;
+  for (;;) {
+    if (end >= bytes.length) return null;
+    if (matchesAt(bytes, end, ENDSTREAM_BYTES)) break;
+    if (--budget.remaining < 0) onTooComplex();
+    if (end >= maxEnd) {
+      if (end >= lastCandidate) return null;
+      onTooLarge();
+    }
+    end += 1;
+  }
+  let bodyEnd = end;
+  if (bodyEnd > start && bytes[bodyEnd - 1] === 0x0a) bodyEnd -= 1;
+  if (bodyEnd > start && bytes[bodyEnd - 1] === 0x0d) bodyEnd -= 1;
+  return { start, end: bodyEnd, afterEndstream: end + ENDSTREAM_BYTES.length };
 }
 
 export function validateImageFilterNames(filters: readonly string[], maxStages: number, onTooComplex: () => never): readonly string[] {
