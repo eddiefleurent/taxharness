@@ -40,6 +40,7 @@ export function run(command: string, args: string[], cwd: string, input = "", en
     let timedOut = false;
     let spawnError: string | null = null;
     const timer = setTimeout(() => {
+      if (child.exitCode !== null || child.signalCode !== null) return;
       timedOut = true;
       child.kill("SIGKILL");
     }, timeoutMs);
@@ -180,7 +181,6 @@ export function astCheckOracle(replay: CertifiedReplay): Oracle {
     input: JSON.stringify(replay.payload),
     timeoutMs: 30_000,
     verdict(result) {
-      if (result.timedOut) return "probe failed timed out";
       assertHealthyProcess("ast-check", result);
       if (result.code !== 0) {
         if (!/RangeError|Error:/.test(result.stderr)) {

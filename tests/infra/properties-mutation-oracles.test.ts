@@ -9,8 +9,9 @@ import {
   type ProcResult,
   REPLAY_RUNNER,
   replayOracle,
+  run,
 } from "../../formal/mutation/oracles.ts";
-import { runProperty, type SeededRng } from "../helpers/property-harness.js";
+import { runAsyncProperty, runProperty, type SeededRng } from "../helpers/property-harness.js";
 
 const REPLAY: CertifiedReplay = { payload: { rows: [] }, certified: { rows: [] }, gapCases: [] };
 
@@ -97,13 +98,12 @@ describe("mutation oracle crash classification properties", () => {
     expect(() => replayOracle("z3-replay", replay).verdict(proc("SyntaxError: Unexpected token }"))).toThrow(/runner\/module error/);
   });
 
-  it("classifies AST probe timeouts as kills while rejecting replay and gap-sweep timeouts", () => {
+  it("rejects timeouts as inconclusive failures instead of counting them as kills", () => {
     const replay = REPLAY;
-    expect(astCheckOracle(replay).verdict({ ...proc("", 1), timedOut: true })).toBe("probe failed timed out");
-    expect(astCheckOracle(replay).verdict({ ...proc("", 0), timedOut: true })).toBe("probe failed timed out");
     const results = [
       { oracle: replayOracle("z3-replay", replay), name: "z3-replay" },
       { oracle: gapSweepOracle(replay), name: "gap-sweep" },
+      { oracle: astCheckOracle(replay), name: "ast-check" },
     ];
     for (const { oracle, name } of results) {
       expect(() => oracle.verdict({ ...proc("", 1), timedOut: true })).toThrow(new RegExp(`${name} timed out`));
@@ -111,10 +111,10 @@ describe("mutation oracle crash classification properties", () => {
     }
   });
 
-  it("keeps hanging AST probe timeouts as kills while replay and gap-sweep timeouts fail closed", () => {
+  it("treats timeouts as inconclusive failures instead of kills across every oracle", () => {
     const replay = REPLAY;
     runProperty({
-      name: "timed-out process result classification matches independent per-oracle oracle",
+      name: "any timed-out process result is rejected before mutant verdict classification",
       runs: 80,
       baseSeed: 0x713e0a,
       generate: (rng) => ({
@@ -133,18 +133,31 @@ describe("mutation oracle crash classification properties", () => {
           stdout: input.stdout,
           stderr: input.stderr,
         };
-        if (input.choice === 2) {
-          let verdict: string | null = null;
-          expect(() => {
-            verdict = oracle.verdict(timedOut);
-          }).not.toThrow();
-          expect(verdict).toBe("probe failed timed out");
-          return;
-        }
         expect(() => oracle.verdict(timedOut)).toThrow(new RegExp(`${oracle.name} timed out`));
       },
     });
   });
+
+  it("does not report timeout for a child that already exited while its pipes remain open", async () => {
+    await runAsyncProperty({
+      name: "exited child with inherited pipes is never classified as timed out",
+      runs: 2,
+      baseSeed: 0x51a9_e001,
+      generate: (rng) => ({ token: `RESULT ${rng.digits(6)}`, timeoutMs: rng.int(500, 700), holdMs: rng.int(900, 1100) }),
+      check: async (input) => {
+        const script = [
+          'const { spawn } = require("node:child_process");',
+          `spawn(process.execPath, ["-e", "setTimeout(() => undefined, ${input.holdMs})"], { stdio: "inherit" }).unref();`,
+          `process.stdout.write(${JSON.stringify(input.token)});`,
+        ].join(" ");
+        const result = await run(process.execPath, ["-e", script], process.cwd(), "", process.env, input.timeoutMs);
+        expect(result.code).toBe(0);
+        expect(result.signal).toBeNull();
+        expect(result.timedOut).toBe(false);
+        expect(result.stdout).toBe(input.token);
+      },
+    });
+  }, 10_000);
 
   it("keeps spawn, signal, and runner path exports covered", () => {
     expect([REPLAY_RUNNER, GAP_RUNNER, AST_CHECK_RUNNER]).toEqual([
