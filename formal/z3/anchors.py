@@ -8,6 +8,7 @@ from bisect import bisect_left
 from pathlib import Path
 
 from anchor_definitions import _ordered
+from anchor_quality import AnchorDrift, check_anchor_quality, self_test_anchor_quality
 
 _ALNUM = re.compile(r"[A-Za-z0-9]")
 _QUOTES = frozenset("'\"`")
@@ -15,10 +16,6 @@ _TRAILING_COMMA_NEXT = frozenset(")]}")
 
 FORMAL_DIR = Path(__file__).resolve().parents[1]
 ROOT = FORMAL_DIR.parents[0]
-
-
-class AnchorDrift(Exception):
-    pass
 
 
 def _scan(text: str) -> tuple[list[str], list[int], list[bool]]:
@@ -195,6 +192,8 @@ def anchors() -> None:
     ordered = _ordered()
     state_ordered = state_anchors()
     try:
+        check_anchor_quality(ordered)
+        check_anchor_quality(state_ordered)
         check_snippets(ordered, {rel: read(rel) for rel in ordered})
         check_snippets(state_ordered, {rel: read(rel) for rel in state_ordered})
         check_coverage_ratchet(ordered, state_ordered=state_ordered)
@@ -385,9 +384,11 @@ def self_test() -> None:
     _literal_whitespace()
     _core_engine_deletion_drifts()
     _multi_item_deletions_drift()
-    from coverage_ratchet import self_test_coverage_ratchet
+    from coverage_ratchet import self_test_coverage_ratchet, state_anchors
 
-    self_test_coverage_ratchet(_ordered())
+    all_ordered = _ordered()
+    self_test_anchor_quality(all_ordered, state_anchors())
+    self_test_coverage_ratchet(all_ordered)
     print("anchors self-test: ok")
 
 
