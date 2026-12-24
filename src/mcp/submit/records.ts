@@ -387,6 +387,11 @@ export function engineRecord(
       isPdf: true,
       isNative: true,
     });
+    const declaredOwner =
+      row.ownerUncertain === true
+        ? undefined
+        : [row.owner, row.recipient].find((value) => value === "primary" || value === "spouse" || value === "joint");
+    if (typeof declaredOwner === "string" && !meta.assembly.recordOwners.has(record)) meta.assembly.recordOwners.set(record, declaredOwner);
   }
   if (key !== "form1099Ltcs" && key !== "form1099Cs" && key !== "scheduleK1s") state.extracted.push(record);
   state.counts[key] = (state.counts[key] ?? 0) + 1;

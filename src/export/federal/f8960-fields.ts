@@ -46,7 +46,18 @@ export function mapForm8960Fields(input: TaxReturnInput, result: TaxCalculationR
   const rawInvestmentInterestCents = itemized ? (federal.scheduleA?.investmentInterestCents ?? 0) : 0;
   const rawNiitAllocableStateTaxCents = itemized ? (federal.scheduleA?.niitAllocableStateTaxCents ?? 0) : 0;
   const itemizedAfterSection68Cents = itemized ? (federal.scheduleA?.itemizedDeductionsCents ?? 0) : 0;
-  const expandedInput = expandScheduleK1s(input).input;
+  const baseInput = expandScheduleK1s(input).input;
+  const expandedInput = federal.form2555
+    ? {
+        ...baseInput,
+        form2555: {
+          foreignEarnedIncomeExclusionCents: federal.form2555.foreignEarnedIncomeExclusionCents,
+          foreignHousingExclusionCents: federal.form2555.housingExclusionCents,
+          foreignHousingDeductionCents: federal.form2555.housingDeductionCents,
+          disallowedDeductionsCents: federal.form2555.deductionsAllocableCents,
+        },
+      }
+    : baseInput;
   const niit = calculateNetInvestmentIncomeTax(expandedInput, params, makeLineMath(mode), {
     ...federal,
     investmentInterestCents: rawInvestmentInterestCents,

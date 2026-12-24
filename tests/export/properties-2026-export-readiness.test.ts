@@ -420,6 +420,12 @@ describe("2026 export gate and readiness matrix", () => {
       expect(packet.pdf.byteLength, scenario.name).toBeGreaterThan(0);
       expect(packet.attachedForms, scenario.name).toEqual([]);
       expect(packet.stateExports, scenario.name).toEqual([]);
+      expect(
+        [...packet.readiness.reasons, ...packet.readiness.manualSteps]
+          .map((item) => item.code)
+          .filter((code) => code.startsWith("STATE_ACROFORM_")),
+        scenario.name,
+      ).toEqual([]);
 
       const statePlans = planStatePdfExports(input, result);
       expect(

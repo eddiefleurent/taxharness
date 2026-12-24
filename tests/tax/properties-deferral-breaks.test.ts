@@ -348,11 +348,11 @@ describe("Form 8824 like-kind exchanges (IRC §1031)", () => {
     );
     const r1 = cashOffsetsDebt.federal.form8824!;
     expect(r1.netMortgageBootReceivedCents).toBe(d(40_000));
-    expect(r1.netBootReceivedCents).toBe(d(40_000));
+    expect(r1.netBootReceivedCents).toBe(d(30_000));
     expect(r1.realizedGainOrLossCents).toBe(d(130_000));
-    expect(r1.recognizedGainCents).toBe(d(40_000));
-    expect(r1.deferredGainCents).toBe(d(90_000));
-    expect(r1.newBasisCents).toBe(d(210_000));
+    expect(r1.recognizedGainCents).toBe(d(30_000));
+    expect(r1.deferredGainCents).toBe(d(100_000));
+    expect(r1.newBasisCents).toBe(d(200_000));
     expect(r1.likeKindFmvReceivedCents - r1.newBasisCents).toBe(r1.deferredGainCents);
 
     const debtCannotOffsetCash = calculateReturn(
@@ -400,5 +400,98 @@ describe("Form 8824 like-kind exchanges (IRC §1031)", () => {
     expect(withWarnings.warnings.some((w) => w.code === "FORM_8824_SECTION_121_COMBINED_EXCHANGE")).toBe(true);
     expect(withWarnings.invariants).toEqual([]);
     expect(() => reconcileTransferSheet(withWarnings, buildFilingTransferSheet(withWarnings))).not.toThrow();
+  });
+
+  it("property: Rev. Rul. 72-456 exchange expenses reduce net boot with a zero floor across cash, mortgage, and section 121 exchanges", () => {
+    runProperty({
+      name: "Form 8824 exchange expenses reduce net boot oracle",
+      runs: 60,
+      baseSeed: 0x8824_7245,
+      generate: (rng) => {
+        const relinquishedBasis = d(rng.int(100_000, 400_000));
+        const fmvReceived = d(rng.int(200_000, 900_000));
+        const cashBootReceived = d(rng.int(0, 120_000));
+        const bootPaid = d(rng.int(0, 60_000));
+        const liabilitiesRelieved = d(rng.int(0, 250_000));
+        const liabilitiesAssumed = d(rng.int(0, 250_000));
+        const expensesExceedGrossBoot = rng.bool(0.35);
+        const grossMortgageBoot = Math.max(0, liabilitiesRelieved - liabilitiesAssumed - bootPaid);
+        const grossBoot = cashBootReceived + grossMortgageBoot;
+        const exchangeExpenses = expensesExceedGrossBoot ? grossBoot + d(rng.int(1_000, 40_000)) : d(rng.int(0, 60_000));
+        const combinedSection121 = rng.bool(0.4);
+        const section121Cap = combinedSection121 ? d(rng.pick([0, 100_000, 250_000])) : 0;
+        const unrecaptured1250 = combinedSection121 ? d(rng.int(0, 50_000)) : 0;
+        return {
+          relinquishedBasis,
+          fmvReceived,
+          cashBootReceived,
+          bootPaid,
+          liabilitiesRelieved,
+          liabilitiesAssumed,
+          exchangeExpenses,
+          combinedSection121,
+          section121Cap,
+          unrecaptured1250,
+        };
+      },
+      check: ({
+        relinquishedBasis,
+        fmvReceived,
+        cashBootReceived,
+        bootPaid,
+        liabilitiesRelieved,
+        liabilitiesAssumed,
+        exchangeExpenses,
+        combinedSection121,
+        section121Cap,
+        unrecaptured1250,
+      }) => {
+        const res = calculateReturn(
+          TaxReturnInputSchema.parse({
+            ...baseSingle,
+            form8824: {
+              relinquishedBasisCents: relinquishedBasis,
+              likeKindFmvReceivedCents: fmvReceived,
+              cashBootReceivedCents: cashBootReceived,
+              bootPaidCents: bootPaid,
+              liabilitiesRelievedCents: liabilitiesRelieved,
+              liabilitiesAssumedCents: liabilitiesAssumed,
+              exchangeExpensesCents: exchangeExpenses,
+              unrecapturedSection1250GainCents: unrecaptured1250,
+              combinedSection121Exclusion: combinedSection121,
+              ...(combinedSection121 ? { section121ExclusionCapCents: section121Cap } : {}),
+            },
+          }),
+        );
+        const f = res.federal.form8824!;
+        const oracleMortgageBoot = Math.max(0, liabilitiesRelieved - liabilitiesAssumed - bootPaid);
+        const oracleNetBoot = Math.max(0, cashBootReceived + oracleMortgageBoot - exchangeExpenses);
+        const oracleRealized =
+          fmvReceived + cashBootReceived + liabilitiesRelieved - relinquishedBasis - bootPaid - liabilitiesAssumed - exchangeExpenses;
+        const posRealized = Math.max(0, oracleRealized);
+        const oracle121 =
+          combinedSection121 && section121Cap > 0 && oracleRealized > 0
+            ? Math.min(Math.max(0, posRealized - Math.min(posRealized, unrecaptured1250)), section121Cap)
+            : 0;
+        const gainAfter121 = Math.max(0, posRealized - oracle121);
+        const bootAfter121 = Math.max(0, oracleNetBoot - oracle121);
+        const oracleRecognized = oracleRealized > 0 ? Math.min(gainAfter121, bootAfter121) : 0;
+        const oracleDeferredGain = gainAfter121 - oracleRecognized;
+        const oracleDeferredLoss = Math.max(0, -oracleRealized);
+        const oracleNewBasis = oracleRealized >= 0 ? fmvReceived - oracleDeferredGain : fmvReceived - oracleRealized;
+
+        expect(f.netMortgageBootReceivedCents).toBe(oracleMortgageBoot);
+        expect(f.netBootReceivedCents).toBe(oracleNetBoot);
+        expect(f.netBootReceivedCents).toBeGreaterThanOrEqual(0);
+        expect(f.realizedGainOrLossCents).toBe(oracleRealized);
+        expect(f.section121ExcludedGainCents).toBe(oracle121);
+        expect(f.recognizedGainCents).toBe(oracleRecognized);
+        expect(f.deferredGainCents).toBe(oracleDeferredGain);
+        expect(f.deferredLossCents).toBe(oracleDeferredLoss);
+        expect(f.newBasisCents).toBe(oracleNewBasis);
+        expect(res.invariants).toEqual([]);
+        expect(() => reconcileTransferSheet(res, buildFilingTransferSheet(res))).not.toThrow();
+      },
+    });
   });
 });

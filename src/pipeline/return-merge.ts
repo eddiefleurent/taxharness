@@ -18,7 +18,7 @@ import {
   W2Schema,
 } from "../tax/core/schemas.js";
 import { Form1099QSchema } from "../tax/core/schemas-forms.js";
-import { mergeForm8863, mergeForm8962, type ScheduleAStateWithholdingSources } from "../tax/index.js";
+import { mergeForm8863, mergeForm8863WithStats, mergeForm8962, type ScheduleAStateWithholdingSources } from "../tax/index.js";
 import { assertCapitalLotLimit } from "./capital-lot-limit.js";
 import { mergeDraftCapitalLots } from "./capital-lot-merge.js";
 import {
@@ -82,6 +82,19 @@ export const RECORD_KINDS = [
 ] as const;
 
 export type RecordKind = (typeof RECORD_KINDS)[number];
+
+const SCHEDULE_A_RECORD_KINDS: ReadonlySet<RecordKind> = new Set<RecordKind>([
+  "w2s",
+  "form1099Ints",
+  "form1099Divs",
+  "form1099Rs",
+  "form1099Necs",
+  "form1099Miscs",
+  "form1099Gs",
+  "form1099Ks",
+  "formW2Gs",
+  "form1098s",
+]);
 
 type DraftRecord<K extends RecordKind> = NonNullable<TaxReturnInputDraft[K]>[number];
 
@@ -217,6 +230,7 @@ export function mergeDraftBatch(base: DraftMergeBase, batch: DraftMergeBatch, op
   };
   let recordsAdded = 0;
   let duplicatesSkipped = 0;
+  let scheduleADuplicatesSkipped = 0;
   const scheduleCOwner = base.taxInput.scheduleCOwner ?? batch.taxInput.scheduleCOwner ?? "primary";
   const miscKey = keyed(Form1099MiscSchema, (record) => form1099MiscDedupKey(record, scheduleCOwner));
   const applyKind = <K extends RecordKind>(
@@ -232,6 +246,7 @@ export function mergeDraftBatch(base: DraftMergeBase, batch: DraftMergeBatch, op
     });
     recordsAdded += merged.added;
     duplicatesSkipped += merged.skipped;
+    if (SCHEDULE_A_RECORD_KINDS.has(kind)) scheduleADuplicatesSkipped += merged.skipped;
     if (merged.sources) records[kind] = merged.sources;
     const rows = merged.added > 0 ? merged.records : existing !== undefined ? [...existing] : undefined;
     if (rows !== undefined) Object.assign(taxInput, { [kind]: rows });
@@ -286,10 +301,11 @@ export function mergeDraftBatch(base: DraftMergeBase, batch: DraftMergeBatch, op
   if (base.taxInput.spouseAge === undefined && batch.taxInput.spouseAge !== undefined) taxInput.spouseAge = batch.taxInput.spouseAge;
   const carryforwardUpdates = mergeCarryforwardFields(base.taxInput, batch.taxInput);
   Object.assign(taxInput, carryforwardUpdates);
-  const form8863 = mergeForm8863(base.taxInput.form8863, batch.taxInput.form8863, (message) =>
-    warnings.push({ filename: "Form 1098-T", message }),
-  );
-  if (form8863) taxInput.form8863 = form8863;
+  const warn1098T = (message: string) => warnings.push({ filename: "Form 1098-T", message });
+  const form8863Result = mergeForm8863WithStats(base.taxInput.form8863, batch.taxInput.form8863, warn1098T, warn1098T);
+  recordsAdded += form8863Result.added;
+  duplicatesSkipped += form8863Result.skipped;
+  if (form8863Result.form8863) taxInput.form8863 = form8863Result.form8863;
   const form8962 = mergeForm8962(
     base.taxInput.form8962,
     batch.fileKeys?.length && filesAdded === 0 ? undefined : batch.taxInput.form8962,
@@ -320,7 +336,7 @@ export function mergeDraftBatch(base: DraftMergeBase, batch: DraftMergeBatch, op
     merged: taxInput,
     skippedSources,
     recordsAdded,
-    duplicatesSkipped,
+    duplicatesSkipped: scheduleADuplicatesSkipped,
     allowMerge: allowScheduleAMerge,
     duplicateForm1098s: form1098s,
   });

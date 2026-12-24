@@ -13,6 +13,8 @@ interface Form2441Earnings {
   seEarnings: { primary: Form2441OwnerSeEarnings; spouse: Form2441OwnerSeEarnings };
   primaryDisabilityPensionCents?: number;
   spouseDisabilityPensionCents?: number;
+  primaryExcludedForeignEarnedIncomeCents?: number;
+  spouseExcludedForeignEarnedIncomeCents?: number;
 }
 
 interface Form2441Inputs extends Form2441Earnings {
@@ -116,15 +118,22 @@ export function evaluateForm2441Benefits(
     warnings.push({ code: "FORM_2441_MFS_INELIGIBLE", message: "MFS is ineligible for Form 2441 without exception." });
   }
 
-  const ownerActual = (owner: "primary" | "spouse", se: number, halfSe: number, disabilityPensionCents: number) => {
+  const ownerActual = (
+    owner: "primary" | "spouse",
+    se: number,
+    halfSe: number,
+    disabilityPensionCents: number,
+    excludedForeignEarnedIncomeCents: number,
+  ) => {
     const wages = line(sumSafeCents(input.w2s.filter((w) => w.owner === owner).map((w) => w.box1WagesCents)));
-    return Math.max(0, sumSafeCents([wages, se, disabilityPensionCents, -halfSe]));
+    return Math.max(0, sumSafeCents([wages, se, disabilityPensionCents, -halfSe, -excludedForeignEarnedIncomeCents]));
   };
   const primaryActual = ownerActual(
     "primary",
     amounts.seEarnings.primary.profitCents,
     amounts.seEarnings.primary.deductibleHalfSeTaxCents,
     amounts.primaryDisabilityPensionCents ?? 0,
+    amounts.primaryExcludedForeignEarnedIncomeCents ?? 0,
   );
   const spouseActual = params.includesSpouseWages
     ? ownerActual(
@@ -132,6 +141,7 @@ export function evaluateForm2441Benefits(
         amounts.seEarnings.spouse.profitCents,
         amounts.seEarnings.spouse.deductibleHalfSeTaxCents,
         amounts.spouseDisabilityPensionCents ?? 0,
+        amounts.spouseExcludedForeignEarnedIncomeCents ?? 0,
       )
     : 0;
   const deemedMonthlyCents = qualifyingPersons >= 2 ? cfg.deemedTwo : qualifyingPersons === 1 ? cfg.deemedOne : 0;

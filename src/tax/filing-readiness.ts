@@ -1,7 +1,7 @@
 import { isW2Jurisdiction, warningReadinessPolicy } from "./core/index.js";
 import type { TaxReturnInputDraft } from "./core/schemas.js";
 import type { TaxCalculationResult } from "./engine.js";
-import { familyFilingReadiness } from "./family-filing-readiness.js";
+import { type AttachedIrsForms, familyFilingReadiness } from "./family-filing-readiness.js";
 import { scopeFences } from "./scope-fences.js";
 import { stateScopeFences } from "./state-scope-fences.js";
 import type { ProvisionalParamEntry } from "./states/provisional-params.js";
@@ -51,6 +51,8 @@ export function hasUnresolvedW2Owners(input: unknown): boolean {
 export interface FilingReadinessOptions {
   readonly supportingForms?: readonly SupportingFormDefinition[];
   readonly provisionalParams?: Readonly<Record<string, ProvisionalParamEntry>>;
+  readonly attachedForms?: AttachedIrsForms;
+  readonly manualSteps?: readonly FilingReadinessReason[];
 }
 
 export function filingReadiness(
@@ -59,7 +61,7 @@ export function filingReadiness(
   additionalReasons: readonly FilingReadinessReason[] = [],
   options?: FilingReadinessOptions,
 ): FilingReadiness {
-  const family = familyFilingReadiness(input, result);
+  const family = familyFilingReadiness(input, result, options?.attachedForms);
   const fences = scopeFences(input, result, options?.supportingForms);
   const stateFences = stateScopeFences(result, options?.provisionalParams);
   const reasons: FilingReadinessReason[] = [...additionalReasons, ...family.reasons, ...fences.reasons, ...stateFences.reasons];
@@ -144,6 +146,17 @@ export function filingReadiness(
       policy?.reason ?? "Enter the state for each W-2 with state withholding in Review & Fix.",
       policy?.manualStep,
     );
+  }
+
+  if (options?.manualSteps && options.manualSteps.length > 0) {
+    const seenManualSteps = new Set(manualSteps.map((item) => `${item.code}\0${item.message}`));
+    for (const step of options.manualSteps) {
+      const key = `${step.code}\0${step.message}`;
+      if (!seenManualSteps.has(key)) {
+        seenManualSteps.add(key);
+        manualSteps.push(step);
+      }
+    }
   }
 
   return { status: reasons.length ? "draft" : "ready", reasons, manualSteps };

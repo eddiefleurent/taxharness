@@ -80,7 +80,7 @@ export function calculateForm8824(
   }
 
   const netMortgageBootReceivedCents = Math.max(0, sumSafeCents([liabilitiesRelievedCents, -liabilitiesAssumedCents, -bootPaidCents]));
-  const netBootReceivedCents = sumSafeCents([cashBootReceivedCents, netMortgageBootReceivedCents]);
+  const netBootReceivedCents = Math.max(0, sumSafeCents([cashBootReceivedCents, netMortgageBootReceivedCents, -exchangeExpensesCents]));
 
   const realizedGainOrLossCents = sumSafeCents([
     likeKindFmvReceivedCents,

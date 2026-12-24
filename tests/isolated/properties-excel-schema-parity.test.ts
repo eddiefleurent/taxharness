@@ -1,0 +1,306 @@
+import * as fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { cellText, IncomeIdentityCollector, parseExcel1099 } from "../../src/parsers/excel.js";
+import type { IncomeIdentity } from "../../src/parsers/income-identity.js";
+import { type FixtureSheet, makeXls, makeXlsx } from "../helpers/excel-fixtures.js";
+
+const centsArb = fc.integer({ min: 0, max: 500_000 });
+const nonzeroCentsArb = fc.integer({ min: 1, max: 500_000 });
+
+describe("Excel 1099 schema-parity boxes, payer fallback, unrecognized rows, and lossless cellText", () => {
+  it("populates all seven newly mapped boxes, box-less brokerage labels, and detected payer across .xlsx and .xls", async () => {
+    const sheets: FixtureSheet[] = [
+      {
+        name: "1099-DIV",
+        rows: [
+          ["Payer", "Vanguard Brokerage"],
+          ["Tax Year", 2025],
+          ["Ordinary Dividends", 1200.5],
+          ["Capital Gain Distributions", 300],
+          ["Box 2b Unrecap. Sec. 1250 gain", 45.25],
+          ["Box 2d Collectibles (28%) gain", 19.75],
+          ["Box 3 Nondividend distributions", 80.1],
+          ["Box 16 State tax withheld", "($12.34)"],
+          ["Total", 1657.94],
+        ],
+      },
+      {
+        name: "1099-INT",
+        rows: [
+          ["Payer: TreasuryDirect Bank"],
+          ["Account Number", "12345678"],
+          ["Interest Income", 410.0],
+          ["US Treasury Interest", 250],
+          ["Box 6 Foreign tax paid", "($8.50)"],
+          ["Box 9 Specified private activity bond interest", 33.4],
+          ["Box 17 State tax withheld", 14.25],
+        ],
+      },
+      {
+        name: "1099-INT US Dotted",
+        rows: [
+          ["Payer's Name", "Fidelity Investments"],
+          ["U.S. Treasury Interest", 125.75],
+        ],
+      },
+    ];
+
+    for (const bytes of [makeXlsx(sheets), makeXls(sheets)]) {
+      const result = await parseExcel1099(bytes);
+      expect(result.warnings).toEqual([]);
+      expect(result.form1099Divs).toEqual([
+        {
+          id: "xls-div-1-3",
+          payer: "Vanguard Brokerage",
+          box1aOrdinaryDividendsCents: 120050,
+          box1bQualifiedDividendsCents: 0,
+          box2aCapitalGainDistCents: 30000,
+          box2bUnrecap1250GainCents: 4525,
+          box2dCollectiblesGainCents: 1975,
+          box3NondividendDistributionsCents: 8010,
+          box4FedWithheldCents: 0,
+          section199aDividendsCents: 0,
+          box7ForeignTaxPaidCents: 0,
+          exemptInterestDividendsCents: 0,
+          box13SpecifiedPrivateActivityBondInterestCents: 0,
+          usTreasuryDividendCents: 0,
+          box16StateWithholdingCents: 1234,
+        },
+      ]);
+      expect(result.form1099Ints).toEqual([
+        {
+          id: "xls-int-2-3",
+          payer: "TreasuryDirect Bank",
+          box1InterestCents: 41000,
+          box3UsTreasuryInterestCents: 25000,
+          box4FedWithheldCents: 0,
+          box6ForeignTaxPaidCents: 850,
+          box8TaxExemptInterestCents: 0,
+          box9PrivateActivityBondInterestCents: 3340,
+          box17StateWithholdingCents: 1425,
+        },
+        {
+          id: "xls-int-3-2",
+          payer: "Fidelity Investments",
+          box1InterestCents: 0,
+          box3UsTreasuryInterestCents: 12575,
+          box4FedWithheldCents: 0,
+          box8TaxExemptInterestCents: 0,
+        },
+      ]);
+    }
+  });
+
+  it("prefers explicit options.broker over detected Payer and falls back to Brokerage when multiple payers appear", async () => {
+    const singlePayerSheet: FixtureSheet[] = [
+      {
+        name: "1099-DIV",
+        rows: [
+          ["Payer", "Detected Payer LLC"],
+          ["Ordinary Dividends", 100],
+        ],
+      },
+    ];
+    const overridden = await parseExcel1099(makeXlsx(singlePayerSheet), { broker: "Explicit Broker" });
+    expect(overridden.form1099Divs[0]?.payer).toBe("Explicit Broker");
+
+    const multiPayerSheet: FixtureSheet[] = [
+      {
+        name: "1099-DIV",
+        rows: [
+          ["Payer", "Payer One"],
+          ["Payer", "Payer Two"],
+          ["Ordinary Dividends", 100],
+        ],
+      },
+    ];
+    const fallback = await parseExcel1099(makeXlsx(multiPayerSheet));
+    expect(fallback.form1099Divs[0]?.payer).toBe("Brokerage");
+
+    const collector = new IncomeIdentityCollector();
+    collector.observeRow(["Payer", "Solo Payer"]);
+    expect(collector.resolvePayer()).toBe("Solo Payer");
+    expect(collector.resolve()).toBeUndefined();
+  });
+
+  it("warns on unrecognized non-zero box-less monetary rows, increments block.unsupported, and ignores metadata/summary rows", async () => {
+    const sheets: FixtureSheet[] = [
+      {
+        name: "1099-DIV",
+        rows: [
+          ["Payer", "Acme Brokerage"],
+          ["Account Number", "88776655"],
+          ["Tax Year", 2025],
+          ["Ordinary Dividends", 500],
+          ["Custom Brokerage Fee", 25.5],
+          ["Zero Custom Fee", 0],
+          ["Box 2c Section 1202 gain", 10],
+          ["Total", 535.5],
+        ],
+      },
+      {
+        name: "1099-INT",
+        rows: [
+          ["Payer", "Acme Bank"],
+          ["Account Number", "55667788"],
+          ["Tax Year", 2025],
+          ["Interest Income", 200],
+          ["Mystery Rebate Adjustment", 12.75],
+          ["Box 5 Investment expenses", 5],
+          ["Subtotal", 217.75],
+        ],
+      },
+    ];
+
+    for (const bytes of [makeXlsx(sheets), makeXls(sheets)]) {
+      const identities = new WeakMap<object, IncomeIdentity>();
+      const result = await parseExcel1099(bytes, { incomeIdentities: identities });
+      expect(result.form1099Divs).toHaveLength(1);
+      expect(result.form1099Ints).toHaveLength(1);
+      expect(result.form1099Divs[0]?.payer).toBe("Acme Brokerage");
+      expect(result.form1099Ints[0]?.payer).toBe("Acme Bank");
+      expect(result.warnings).toEqual([
+        "Sheet 1 row 5: unrecognized 1099-DIV box requires review",
+        "Sheet 1 row 7: unsupported 1099-DIV box requires review",
+        "Sheet 2 row 5: unrecognized 1099-INT box requires review",
+        "Sheet 2 row 6: unsupported 1099-INT box requires review",
+      ]);
+      const divRecord = result.form1099Divs[0];
+      const intRecord = result.form1099Ints[0];
+      expect(divRecord ? identities.has(divRecord) : true).toBe(false);
+      expect(intRecord ? identities.has(intRecord) : true).toBe(false);
+    }
+  });
+
+  it("Property: all seven newly mapped boxes round-trip exact cents across .xlsx and .xls", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.record({
+          box1a: centsArb,
+          box2b: centsArb,
+          box2d: centsArb,
+          box3: centsArb,
+          box16: centsArb,
+          box1: centsArb,
+          box6: centsArb,
+          box9: centsArb,
+          box17: centsArb,
+          useXls: fc.boolean(),
+        }),
+        async (g) => {
+          const sheets: FixtureSheet[] = [
+            {
+              name: "1099-DIV",
+              rows: [
+                ["Payer", "Prop Payer"],
+                ["1a", g.box1a / 100],
+                ["2b", g.box2b / 100],
+                ["2d", g.box2d / 100],
+                ["3", g.box3 / 100],
+                ["16", g.box16 / 100],
+              ],
+            },
+            {
+              name: "1099-INT",
+              rows: [
+                ["Payer", "Prop Payer"],
+                ["1", g.box1 / 100],
+                ["6", g.box6 / 100],
+                ["9", g.box9 / 100],
+                ["17", g.box17 / 100],
+              ],
+            },
+          ];
+          const bytes = g.useXls ? makeXls(sheets) : makeXlsx(sheets);
+          const result = await parseExcel1099(bytes);
+          expect(result.warnings).toEqual([]);
+          const div = result.form1099Divs[0];
+          expect(div?.payer).toBe("Prop Payer");
+          expect(div?.box1aOrdinaryDividendsCents).toBe(g.box1a);
+          expect(div?.box2bUnrecap1250GainCents).toBe(g.box2b);
+          expect(div?.box2dCollectiblesGainCents).toBe(g.box2d);
+          expect(div?.box3NondividendDistributionsCents).toBe(g.box3);
+          expect(div?.box16StateWithholdingCents).toBe(g.box16);
+          const intForm = result.form1099Ints[0];
+          expect(intForm?.payer).toBe("Prop Payer");
+          expect(intForm?.box1InterestCents).toBe(g.box1);
+          expect(intForm?.box6ForeignTaxPaidCents).toBe(g.box6);
+          expect(intForm?.box9PrivateActivityBondInterestCents).toBe(g.box9);
+          expect(intForm?.box17StateWithholdingCents).toBe(g.box17);
+        },
+      ),
+      { numRuns: 30 },
+    );
+  });
+
+  it("Property: unrecognized non-zero monetary rows always emit a review warning in 1099-DIV and 1099-INT sections", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.record({
+          form: fc.constantFrom("div" as const, "int" as const),
+          baseCents: centsArb,
+          extraCents: nonzeroCentsArb,
+          label: fc.constantFrom("Advisory Fee", "Foreign Rebate", "Other Distribution", "Custom Adjustment"),
+          useXls: fc.boolean(),
+        }),
+        async (g) => {
+          const sheets: FixtureSheet[] = [
+            {
+              name: g.form === "div" ? "1099-DIV" : "1099-INT",
+              rows: [
+                ["Tax Year", 2025],
+                [g.form === "div" ? "Ordinary Dividends" : "Interest Income", g.baseCents / 100],
+                [g.label, g.extraCents / 100],
+                ["Total", (g.baseCents + g.extraCents) / 100],
+              ],
+            },
+          ];
+          const bytes = g.useXls ? makeXls(sheets) : makeXlsx(sheets);
+          const result = await parseExcel1099(bytes);
+          expect(result.warnings).toEqual([`Sheet 1 row 3: unrecognized 1099-${g.form.toUpperCase()} box requires review`]);
+        },
+      ),
+      { numRuns: 30 },
+    );
+  });
+
+  it("preserves exact eight-decimal fractional strings in cellText and 1099-DA quantities without truncation", async () => {
+    expect(cellText({ kind: "number", value: 0.00000001, date: false }, false)).toBe("0.00000001");
+    expect(cellText({ kind: "number", value: 0.00000045, date: false }, false)).toBe("0.00000045");
+    expect(cellText({ kind: "number", value: 0.12345678, date: false }, false)).toBe("0.12345678");
+    expect(cellText({ kind: "number", value: 1.00000001, date: false }, false)).toBe("1.00000001");
+    expect(cellText({ kind: "number", value: 0.00000001, raw: "0.00000001", date: false }, false)).toBe("0.00000001");
+    expect(cellText({ kind: "number", value: 0.12345678, raw: "0.12345678", date: false }, false)).toBe("0.12345678");
+    expect(cellText({ kind: "number", value: 19.989999999999998, raw: "19.989999999999998", date: false }, false)).toBe("19.99");
+    expect(cellText({ kind: "number", value: 1500.25, date: false }, false)).toBe("1500.25");
+
+    fc.assert(
+      fc.property(fc.integer({ min: 1, max: 999_999_999 }), (satoshis) => {
+        const value = satoshis / 1e8;
+        const formatted = cellText({ kind: "number", value, date: false }, false);
+        expect(formatted).not.toMatch(/[eE]/);
+        expect(Number(formatted)).toBe(value);
+        const withRaw = cellText({ kind: "number", value, raw: formatted, date: false }, false);
+        expect(withRaw).toBe(formatted);
+      }),
+      { numRuns: 100 },
+    );
+
+    const daSheets: FixtureSheet[] = [
+      {
+        name: "1099-DA",
+        rows: [
+          ["Asset", "Quantity", "Date Acquired", "Date Sold", "Proceeds", "Cost Basis", "Box"],
+          ["BTC", 0.00000001, "01/02/2025", "03/04/2025", 1, 0.5, "G"],
+          ["ETH", 0.12345678, "01/02/2025", "03/04/2025", 300, 250, "G"],
+        ],
+      },
+    ];
+    for (const bytes of [makeXlsx(daSheets), makeXls(daSheets)]) {
+      const result = await parseExcel1099(bytes, { broker: "Crypto Exchange" });
+      expect(result.capitalLots).toHaveLength(2);
+      expect(result.capitalLots[0]?.quantity).toBe(0.00000001);
+      expect(result.capitalLots[1]?.quantity).toBe(0.12345678);
+    }
+  });
+});

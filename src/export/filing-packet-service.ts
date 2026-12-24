@@ -4,9 +4,10 @@ import type { FilingReadiness } from "../tax/index.js";
 import { ExportValidationError, Form8949SheetLimitError, MAX_FORM_8949_PDF_SHEETS, type OfficialIrsFormKey } from "./acroform-filler.js";
 import type { OfficialStateTemplateKey } from "./acroform-manifest.js";
 import { hasOfficialAcroFormTemplates } from "./acroform-years.js";
-import { EXPORT_BLOCKED_ERROR, evaluateExportGate } from "./export-gate.js";
+import { EXPORT_BLOCKED_ERROR } from "./export-gate.js";
+import { evaluateExportReadiness } from "./export-readiness.js";
 import { countForm8949Sheets } from "./federal/f8949-fields.js";
-import { loadSupportingTemplates, supportingFormDivergenceReasons } from "./federal/supporting-forms.js";
+import { loadSupportingTemplates } from "./federal/supporting-forms.js";
 import { generateValidatedFilingPacket } from "./filing-pack.js";
 import { PdfPacketLimitError } from "./pdf/pdf-packet-limits.js";
 import { ExportReconciliationError } from "./reconcile/runtime-reconcile.js";
@@ -53,8 +54,7 @@ export async function renderFullFilingPacketPdf(
   });
 
   const result = calculateReturn(input);
-  const divergenceReasons = !transferSheetOnly ? supportingFormDivergenceReasons(input, result) : [];
-  const gate = evaluateExportGate(input, result, divergenceReasons);
+  const gate = evaluateExportReadiness(input, result, { mode: transferSheetOnly ? "transfer-sheet" : "official" });
   if (!gate.ok && transferSheetOnly) {
     return {
       ok: false,
@@ -81,7 +81,7 @@ export async function renderFullFilingPacketPdf(
         ok: true,
         pdf: packet.pdf,
         readiness: packet.readiness,
-        stateFallbacks: [],
+        stateFallbacks: stateExportFallbackCodes(packet.stateExports),
         transferSheetOnly: true,
         warnings: packet.warnings,
       };
