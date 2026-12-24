@@ -173,3 +173,16 @@ STATE_MOVE_DATES_ANCHORS: dict[str, list[str]] = {
         "return { byState, overlaps, hasErrors: Object.keys(byState).length > 0 || overlaps.length > 0 };",
     ],
 }
+STATE_DEPENDENT_CARE_BENEFITS_ANCHORS: dict[str, list[str]] = {
+    "src/tax/states/dependent-care-benefits.ts": [
+        "if (federal.form2441ExcludedEmployerBenefitsCents !== undefined) {",
+        "return Math.max(0, math.line(federal.form2441ExcludedEmployerBenefitsCents));",
+        "const rawBenefits = sumSafeCents([",
+        "math.line(input.employerDependentCareBenefitsCents),",
+        "Math.max(0, sumSafeCents([w.box10DependentCareBenefitsCents ?? 0, -(w.dependentCareBenefitsIncludedInBox1Cents ?? 0)])),",
+        "if (rawBenefits <= 0) return 0;",
+        'const isMfs = input.filingStatus === "mfs";',
+        "const exclLimit = input.taxYear >= 2026 ? (isMfs ? d(3_750) : d(7_500)) : isMfs ? d(2_500) : d(5_000);",
+        "return Math.min(rawBenefits, expensesCents, exclLimit, earnedLimitCents);",
+    ],
+}

@@ -431,4 +431,12 @@ export const EQUIVALENT_MUTANTS_AST: Readonly<Record<string, string>> = {
     "age is optional and numeric; undefined or null age compares below 65 exactly like zero in the elderly test",
   ["src/tax/schedule-r.ts|calculateScheduleR|qualifying.map((m) => ((m.age ?? 0) >= ELDERLY_AGE ? initialCents : disabilityPensionEarnedIncomeCents(input, params, math, m.owner))),|m.age ?? 0->m.age#1"]:
     "age is optional and numeric; undefined or null age compares below 65 exactly like zero in the elderly test",
+  ["src/tax/se-benefits-businesses.ts|seRetirementEarnings|owner === \"primary\" ? (se.primary.positiveProfitCents ?? 0) : params.includesSpouseWages ? (se.spouse.positiveProfitCents ?? 0) : 0;|se.primary.positiveProfitCents ?? 0->se.primary.positiveProfitCents#1"]:
+    UNDEF_GT_ZERO,
+  ["src/tax/se-benefits-businesses.ts|seRetirementEarnings|owner === \"primary\" ? (se.primary.positiveProfitCents ?? 0) : params.includesSpouseWages ? (se.spouse.positiveProfitCents ?? 0) : 0;|se.spouse.positiveProfitCents ?? 0->se.spouse.positiveProfitCents#1"]:
+    UNDEF_GT_ZERO,
+  ["src/tax/se-benefits-businesses.ts|seRetirementEarnings|owner === \"primary\" ? (se.primary.positiveProfitCents ?? 0) : params.includesSpouseWages ? (se.spouse.positiveProfitCents ?? 0) : 0;|0->1#3"]:
+    "when owner is not primary and params.includesSpouseWages is false, ownerSeProfitAndHalfTax sets ownerSe.halfSeTaxCents to 0, so applyRationalRate(0, matched.profitCents, 1n) still equals 0",
+  ["src/tax/se-benefits-businesses.ts|seRetirementEarnings|matched.profitCents > 0 && positiveTotalCents > 0|>->>=#1"]:
+    "when matched.profitCents === 0 and positiveTotalCents > 0, applyRationalRate(ownerSe.halfSeTaxCents, 0n, BigInt(positiveTotalCents)) still equals 0",
 };

@@ -296,6 +296,13 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
     rel: "src/tax/schedule-8812-worksheet-b.ts",
     slice: ["extraForms.schedule8812WorksheetB"],
   },
+  {
+    rel: "src/tax/se-benefits-businesses.ts",
+    slice: ["extraForms.seBenefitsBusinesses"],
+    excludeFunctions: {
+      seBusinessWarnings: NON_COMPUTATIONAL_WARNINGS,
+    },
+  },
 ];
 
 export function selectTargetFunctions(

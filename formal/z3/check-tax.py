@@ -92,6 +92,7 @@ from bun_sync_state_cliffs import prove_state_cliffs  # noqa: E402
 from state_apportionment_ratio import prove_state_apportionment_ratio, replay_state_apportionment_ratio  # noqa: E402
 from state_brackets import prove_state_brackets, replay_state_brackets  # noqa: E402
 from state_community_property import prove_state_community_property, replay_state_community_property  # noqa: E402
+from state_dependent_care_benefits import prove_state_dependent_care_benefits, replay_state_dependent_care_benefits  # noqa: E402
 from state_move_dates import prove_state_move_dates, replay_state_move_dates  # noqa: E402
 from state_ostc import prove_state_ostc, replay_state_ostc  # noqa: E402
 from state_part_year_methods import prove_state_part_year_methods, replay_state_part_year_methods  # noqa: E402
@@ -147,6 +148,7 @@ _REPLAY_TASKS = {
     "state_apportionment_ratio": (prove_state_apportionment_ratio, replay_state_apportionment_ratio),
     "state_part_year_methods": (prove_state_part_year_methods, replay_state_part_year_methods),
     "state_move_dates": (prove_state_move_dates, replay_state_move_dates),
+    "state_dependent_care_benefits": (prove_state_dependent_care_benefits, replay_state_dependent_care_benefits),
     "federal_worksheet_gaps": (prove_federal_worksheet_gaps, replay_federal_worksheet_gaps),
     "federal_gaps_sweep": (prove_federal_gaps_sweep, replay_federal_gaps_sweep),
     "specialty_income_calculators": (prove_specialty_income_calculators, replay_specialty_income_calculators),
@@ -328,6 +330,7 @@ def main() -> int:
         ("state_apportionment_ratio", None),
         ("state_part_year_methods", None),
         ("state_move_dates", None),
+        ("state_dependent_care_benefits", None),
         ("federal_worksheets", tables),
         ("deduction_credit_worksheets", None),
         ("supplemental_income_worksheets", None),
@@ -359,11 +362,7 @@ def main() -> int:
     task_specs = _selected_tasks(sys.argv[1:], task_specs)
     workers = env_int("TAXHARNESS_Z3_WORKERS", min(8, os.cpu_count() or 4))
     retry_timeout_ms = env_int("TAXHARNESS_Z3_RETRY_TIMEOUT_MS", 0, minimum=0)
-    print(
-        f"pool: {workers} worker(s), "
-        f"default timeout {env_int('TAXHARNESS_Z3_TIMEOUT_MS', 180_000)} ms, "
-        f"retry timeout {retry_timeout_ms} ms"
-    )
+    print(f"pool: {workers} worker(s), default timeout {env_int('TAXHARNESS_Z3_TIMEOUT_MS', 180_000)} ms, retry timeout {retry_timeout_ms} ms")
 
     order = [spec[0] for spec in task_specs]
     specs = {spec[0]: spec for spec in task_specs}
