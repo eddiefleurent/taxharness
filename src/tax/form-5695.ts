@@ -3,7 +3,6 @@ import type { LineMath } from "./core/line-math.js";
 import { formatUsd, sumSafeCents } from "./core/money.js";
 import type { ReturnTaxParams } from "./core/params.js";
 import type { Form5695Input } from "./core/schemas-individual-breaks.js";
-import { applyForm5695Percent, calculateForm5695PartIIPreIra2022, FORM_5695_ZERO_DOORS } from "./form-5695-pre-ira.js";
 import type { EngineWarning } from "./guards.js";
 
 export interface Form5695PartIResult {
@@ -75,19 +74,23 @@ export interface Form5695Result {
   carryforwardToNextYearCents: number;
 }
 
-interface Form5695PartIEvaluation {
-  result: Form5695PartIResult;
-  warnings: EngineWarning[];
-}
+const ZERO_DOORS = {
+  mostExpensiveDoorCostCents: 0,
+  mostExpensiveDoorCreditCents: 0,
+  nextTwoDoorsCostCents: 0,
+  otherDoorsCostCents: 0,
+  remainingDoorsCostCents: 0,
+  remainingDoorsCreditCents: 0,
+  exteriorDoorsCreditCents: 0,
+};
 
-interface Form5695PartIIEvaluation {
-  result: Form5695PartIIResult;
-  warnings: EngineWarning[];
+function applyPercent(math: LineMath, cents: number, ratePercent: number): number {
+  return cents > 0 && ratePercent > 0 ? math.applyRationalRate(cents, BigInt(ratePercent), 100n) : 0;
 }
 
 function computeExteriorDoors(input: Form5695Input, p: Form5695YearParams, math: LineMath, warnings: EngineWarning[]) {
   const { line } = math;
-  const rate = (c: number) => applyForm5695Percent(math, c, p.partIIRatePercent);
+  const rate = (c: number) => applyPercent(math, c, p.partIIRatePercent);
   const perDoorList = input.exteriorDoorCostsCents
     .map(line)
     .filter((c) => c > 0)
@@ -102,14 +105,16 @@ function computeExteriorDoors(input: Form5695Input, p: Form5695YearParams, math:
     otherDoorsCostCents = sumSafeCents(perDoorList.slice(3));
   } else {
     const aggregateCostCents = line(input.exteriorDoorsCostCents);
-    if (aggregateCostCents <= 0) return { ...FORM_5695_ZERO_DOORS };
+    if (aggregateCostCents <= 0) return { ...ZERO_DOORS };
     mostExpensiveDoorCostCents = aggregateCostCents;
-    maxAggregateCapCents = p.exteriorDoorPerDoorCapCents;
-    warnings.push({
-      code: "FORM_5695_EXTERIOR_DOORS_UNITEMIZED",
-      message:
-        "Aggregate exterior door costs were conservatively capped at the single-door limit ($250). Provide itemized per-door costs in exteriorDoorCostsCents to claim up to $500 across multiple doors.",
-    });
+    if (p.partIIRegime !== "pre_ira_2022") {
+      maxAggregateCapCents = p.exteriorDoorPerDoorCapCents;
+      warnings.push({
+        code: "FORM_5695_EXTERIOR_DOORS_UNITEMIZED",
+        message:
+          "Aggregate exterior door costs were conservatively capped at the single-door limit ($250). Provide itemized per-door costs in exteriorDoorCostsCents to claim up to $500 across multiple doors.",
+      });
+    }
   }
   const mostExpensiveDoorCreditCents = Math.min(rate(mostExpensiveDoorCostCents), p.exteriorDoorPerDoorCapCents);
   const remainingDoorsCostCents = sumSafeCents([nextTwoDoorsCostCents, otherDoorsCostCents]);
@@ -131,78 +136,93 @@ export function calculateForm5695PartII(
   params: ReturnTaxParams,
   taxLimitCents: number,
   math: LineMath,
-): Form5695PartIIEvaluation | undefined {
+): { result: Form5695PartIIResult; warnings: EngineWarning[] } | undefined {
   if (!input) return undefined;
   const p = individualBreaksParamsFor(params.taxYear).form5695;
   const { line } = math;
   const warnings: EngineWarning[] = [];
+  const warn = (code: EngineWarning["code"], message: string) => warnings.push({ code, message });
   const limitCents = Math.max(0, taxLimitCents);
+  const isPreIra2022 = p.partIIRegime === "pre_ira_2022";
 
-  if (p.partIIRegime === "pre_ira_2022") {
-    return calculateForm5695PartIIPreIra2022(input, p, limitCents, math);
+  if (isPreIra2022) {
+    if (line(input.electricalPanelCostCents) > 0)
+      warn(
+        "FORM_5695_ELECTRICAL_PANEL_INELIGIBLE_2022",
+        "Electrical panelboard upgrades were added by the Inflation Reduction Act starting in 2023 and are not eligible for Form 5695 Part II in tax year 2022.",
+      );
+    if (line(input.homeEnergyAuditCostCents) > 0)
+      warn(
+        "FORM_5695_HOME_ENERGY_AUDIT_INELIGIBLE_2022",
+        "Home energy audits were added by the Inflation Reduction Act starting in 2023 and are not eligible for Form 5695 Part II in tax year 2022.",
+      );
+  } else if (!p.partIIActive) {
+    const anyPartIICostCents = sumSafeCents(
+      [
+        input.insulationAndAirSealingCostCents,
+        ...input.exteriorDoorCostsCents,
+        input.exteriorDoorsCostCents,
+        input.windowsAndSkylightsCostCents,
+        input.centralAirConditionerCostCents,
+        input.waterHeaterCostCents,
+        input.furnaceOrBoilerCostCents,
+        input.electricalPanelCostCents,
+        input.homeEnergyAuditCostCents,
+        input.heatPumpCostCents,
+        input.heatPumpWaterHeaterCostCents,
+        input.biomassStoveOrBoilerCostCents,
+      ].map(line),
+    );
+    if (anyPartIICostCents > 0)
+      warn(
+        params.taxYear >= 2026 ? "FORM_5695_PART_II_REPEALED_2026" : "FORM_5695_PART_II_INACTIVE_YEAR",
+        params.taxYear >= 2026
+          ? "The IRC section 25C Energy Efficient Home Improvement Credit (Form 5695, Part II) was repealed for property placed in service after December 31, 2025 under P.L. 119-21."
+          : `Form 5695 Part II IRA annual-cap rules do not apply to tax year ${params.taxYear}.`,
+      );
   }
 
-  if (!p.partIIActive) {
-    const anyPartIICostCents = sumSafeCents([
-      line(input.insulationAndAirSealingCostCents),
-      sumSafeCents(input.exteriorDoorCostsCents.map(line)),
-      line(input.exteriorDoorsCostCents),
-      line(input.windowsAndSkylightsCostCents),
-      line(input.centralAirConditionerCostCents),
-      line(input.waterHeaterCostCents),
-      line(input.furnaceOrBoilerCostCents),
-      line(input.electricalPanelCostCents),
-      line(input.homeEnergyAuditCostCents),
-      line(input.heatPumpCostCents),
-      line(input.heatPumpWaterHeaterCostCents),
-      line(input.biomassStoveOrBoilerCostCents),
-    ]);
-    if (anyPartIICostCents > 0) {
-      warnings.push({
-        code: params.taxYear >= 2026 ? "FORM_5695_PART_II_REPEALED_2026" : "FORM_5695_PART_II_INACTIVE_YEAR",
-        message:
-          params.taxYear >= 2026
-            ? "The IRC section 25C Energy Efficient Home Improvement Credit (Form 5695, Part II) was repealed for property placed in service after December 31, 2025 under P.L. 119-21."
-            : `Form 5695 Part II IRA annual-cap rules do not apply to tax year ${params.taxYear}.`,
-      });
-    }
-  }
-
-  const rate = (c: number) => applyForm5695Percent(math, c, p.partIIRatePercent);
+  const rate = (c: number) => applyPercent(math, c, p.partIIRatePercent);
+  const remCap = (cap: number, prior: number) => Math.max(0, sumSafeCents([cap, -line(prior)]));
+  const remainingLifetimeCapCents = remCap(p.generalAnnualCapCents, input.priorYearLifetimeSection25cCreditCents);
+  const remainingWindowsCapCents = remCap(p.windowsAndSkylightsCapCents, input.priorYearLifetimeWindowsCreditCents);
   const sectionAEligible =
     p.partIIActive && input.mainHomeInUs && input.originalUser && input.expectedUseAtLeast5Years && !input.relatedToNewConstruction;
   const insulationAndAirSealingCostCents = sectionAEligible ? line(input.insulationAndAirSealingCostCents) : 0;
   const insulationCreditCents = Math.min(rate(insulationAndAirSealingCostCents), p.generalAnnualCapCents);
-  const doors = sectionAEligible ? computeExteriorDoors(input, p, math, warnings) : { ...FORM_5695_ZERO_DOORS };
+  const doors = sectionAEligible ? computeExteriorDoors(input, p, math, warnings) : { ...ZERO_DOORS };
   const windowsAndSkylightsCostCents = sectionAEligible ? line(input.windowsAndSkylightsCostCents) : 0;
-  const windowsAndSkylightsCreditCents = Math.min(rate(windowsAndSkylightsCostCents), p.windowsAndSkylightsCapCents);
+  const windowsAndSkylightsCreditCents = Math.min(
+    rate(windowsAndSkylightsCostCents),
+    isPreIra2022 ? remainingWindowsCapCents : p.windowsAndSkylightsCapCents,
+  );
 
   const sectionBEligible = p.partIIActive && input.residenceInUs && input.originallyPlacedInServiceByTaxpayer;
   const itemCap = p.residentialEnergyPropertyItemCapCents;
-  const centralAirConditionerCostCents = sectionBEligible ? line(input.centralAirConditionerCostCents) : 0;
-  const centralAirConditionerCreditCents = Math.min(rate(centralAirConditionerCostCents), itemCap);
-  const waterHeaterCostCents = sectionBEligible ? line(input.waterHeaterCostCents) : 0;
-  const waterHeaterCreditCents = Math.min(rate(waterHeaterCostCents), itemCap);
-  const furnaceOrBoilerCostCents = sectionBEligible ? line(input.furnaceOrBoilerCostCents) : 0;
-  const furnaceOrBoilerCreditCents = Math.min(rate(furnaceOrBoilerCostCents), itemCap);
-  const heatPumpCostCents = sectionBEligible ? line(input.heatPumpCostCents) : 0;
-  const heatPumpWaterHeaterCostCents = sectionBEligible ? line(input.heatPumpWaterHeaterCostCents) : 0;
-  const biomassStoveOrBoilerCostCents = sectionBEligible ? line(input.biomassStoveOrBoilerCostCents) : 0;
+  const secB = (raw: number) => (sectionBEligible ? line(raw) : 0);
+  const itemCr = (cost: number, cap: number) => Math.min(isPreIra2022 ? cost : rate(cost), cap);
+  const centralAirConditionerCostCents = secB(input.centralAirConditionerCostCents);
+  const centralAirConditionerCreditCents = itemCr(centralAirConditionerCostCents, itemCap);
+  const waterHeaterCostCents = secB(input.waterHeaterCostCents);
+  const waterHeaterCreditCents = itemCr(waterHeaterCostCents, itemCap);
+  const furnaceOrBoilerCostCents = secB(input.furnaceOrBoilerCostCents);
+  const furnaceOrBoilerCreditCents = itemCr(furnaceOrBoilerCostCents, p.furnaceOrBoilerCapCents);
+  const heatPumpCostCents = secB(input.heatPumpCostCents);
+  const heatPumpWaterHeaterCostCents = secB(input.heatPumpWaterHeaterCostCents);
+  const biomassStoveOrBoilerCostCents = secB(input.biomassStoveOrBoilerCostCents);
+  const heatPumpAndBiomassCostCents = sumSafeCents([heatPumpCostCents, heatPumpWaterHeaterCostCents, biomassStoveOrBoilerCostCents]);
   const hasEnabledPropertyInReturn =
-    centralAirConditionerCostCents > 0 ||
-    waterHeaterCostCents > 0 ||
-    furnaceOrBoilerCostCents > 0 ||
-    heatPumpCostCents > 0 ||
-    heatPumpWaterHeaterCostCents > 0 ||
-    biomassStoveOrBoilerCostCents > 0;
-  const electricalPanelEligible = sectionBEligible && (input.electricalPanelEnabledPropertyInstalled || hasEnabledPropertyInReturn);
+    centralAirConditionerCostCents + waterHeaterCostCents + furnaceOrBoilerCostCents + heatPumpAndBiomassCostCents > 0;
+  const electricalPanelEligible =
+    !isPreIra2022 && sectionBEligible && (input.electricalPanelEnabledPropertyInstalled || hasEnabledPropertyInReturn);
   const electricalPanelCostCents = electricalPanelEligible ? line(input.electricalPanelCostCents) : 0;
   const electricalPanelCreditCents = Math.min(rate(electricalPanelCostCents), itemCap);
 
-  const homeEnergyAuditEligible = p.partIIActive && input.homeEnergyAuditCertified && input.mainHomeInUs;
+  const homeEnergyAuditEligible = !isPreIra2022 && p.partIIActive && input.homeEnergyAuditCertified && input.mainHomeInUs;
   const homeEnergyAuditCostCents = homeEnergyAuditEligible ? line(input.homeEnergyAuditCostCents) : 0;
   const homeEnergyAuditCreditCents = Math.min(rate(homeEnergyAuditCostCents), p.homeEnergyAuditCapCents);
 
+  const preIraHpCreditCents = Math.min(heatPumpAndBiomassCostCents, p.heatPumpAndBiomassAnnualCapCents);
   const generalBucketUncappedCents = sumSafeCents([
     insulationCreditCents,
     doors.exteriorDoorsCreditCents,
@@ -212,12 +232,13 @@ export function calculateForm5695PartII(
     furnaceOrBoilerCreditCents,
     electricalPanelCreditCents,
     homeEnergyAuditCreditCents,
+    isPreIra2022 ? preIraHpCreditCents : 0,
   ]);
   const generalBucketCappedCents = Math.min(generalBucketUncappedCents, p.generalAnnualCapCents);
-  const heatPumpAndBiomassCostCents = sumSafeCents([heatPumpCostCents, heatPumpWaterHeaterCostCents, biomassStoveOrBoilerCostCents]);
   const heatPumpAndBiomassCreditCents = Math.min(rate(heatPumpAndBiomassCostCents), p.heatPumpAndBiomassAnnualCapCents);
   const tentativeCreditCents = sumSafeCents([generalBucketCappedCents, heatPumpAndBiomassCreditCents]);
   const creditCents = Math.min(tentativeCreditCents, limitCents);
+  const preIraCappedCents = Math.min(generalBucketUncappedCents, remainingLifetimeCapCents);
 
   return {
     result: {
@@ -241,15 +262,15 @@ export function calculateForm5695PartII(
       homeEnergyAuditCostCents,
       homeEnergyAuditCreditCents,
       generalBucketUncappedCents,
-      generalBucketCappedCents,
+      generalBucketCappedCents: isPreIra2022 ? preIraCappedCents : generalBucketCappedCents,
       heatPumpCostCents,
       heatPumpWaterHeaterCostCents,
       biomassStoveOrBoilerCostCents,
       heatPumpAndBiomassCostCents,
-      heatPumpAndBiomassCreditCents,
-      tentativeCreditCents,
+      heatPumpAndBiomassCreditCents: isPreIra2022 ? preIraHpCreditCents : heatPumpAndBiomassCreditCents,
+      tentativeCreditCents: isPreIra2022 ? preIraCappedCents : tentativeCreditCents,
       taxLimitCents: limitCents,
-      creditCents,
+      creditCents: isPreIra2022 ? Math.min(preIraCappedCents, limitCents) : creditCents,
     },
     warnings,
   };
@@ -260,67 +281,62 @@ export function calculateForm5695PartI(
   params: ReturnTaxParams,
   taxLimitCents: number,
   math: LineMath,
-): Form5695PartIEvaluation | undefined {
+): { result: Form5695PartIResult; warnings: EngineWarning[] } | undefined {
   if (!input) return undefined;
   const p = individualBreaksParamsFor(params.taxYear).form5695;
   const { line } = math;
   const warnings: EngineWarning[] = [];
   const limitCents = Math.max(0, taxLimitCents);
-  const rate = (c: number) => applyForm5695Percent(math, c, p.partIRatePercent);
-  const rawSolar = line(input.solarElectricCostCents);
-  const rawSolarWater = line(input.solarWaterHeatingCostCents);
-  const rawWind = line(input.smallWindEnergyCostCents);
-  const rawGeo = line(input.geothermalHeatPumpCostCents);
+  const rate = (c: number) => applyPercent(math, c, p.partIRatePercent);
   const rawBattery = line(input.batteryStorageCostCents);
-  const rawFuelCell = line(input.fuelCellCostCents);
-
-  let solarElectricCostCents = 0;
-  let solarWaterHeatingCostCents = 0;
-  let smallWindEnergyCostCents = 0;
-  let geothermalHeatPumpCostCents = 0;
-  let batteryStorageEligible = false;
-  let batteryStorageCostCents = 0;
-  let fuelCellEligible = false;
-  let fuelCellCostCents = 0;
-  let fuelCellTentativeCreditCents = 0;
+  const act = (raw: number) => (p.partIPropertyActive ? line(raw) : 0);
+  const solarElectricCostCents = act(input.solarElectricCostCents);
+  const solarWaterHeatingCostCents = act(input.solarWaterHeatingCostCents);
+  const smallWindEnergyCostCents = act(input.smallWindEnergyCostCents);
+  const geothermalHeatPumpCostCents = act(input.geothermalHeatPumpCostCents);
+  const batteryStorageEligible =
+    p.partIPropertyActive &&
+    p.batteryStorageEligible &&
+    (input.batteryStorageCapacityKwh !== undefined
+      ? input.batteryStorageCapacityKwh >= p.batteryStorageMinKwh
+      : input.batteryStorageAtLeast3Kwh);
+  const batteryStorageCostCents = batteryStorageEligible ? rawBattery : 0;
+  const fuelCellEligible = p.partIPropertyActive && input.fuelCellMainHomeInUs;
+  const fuelCellCostCents = fuelCellEligible ? line(input.fuelCellCostCents) : 0;
+  const fuelCellTentativeCreditCents = rate(fuelCellCostCents);
   let fuelCellCapacityKw = 0;
   let fuelCellCapacityCapCents = 0;
   let fuelCellCreditCents = 0;
-
   if (p.partIPropertyActive) {
-    solarElectricCostCents = rawSolar;
-    solarWaterHeatingCostCents = rawSolarWater;
-    smallWindEnergyCostCents = rawWind;
-    geothermalHeatPumpCostCents = rawGeo;
-    const meetsBattery =
-      input.batteryStorageCapacityKwh !== undefined
-        ? input.batteryStorageCapacityKwh >= p.batteryStorageMinKwh
-        : input.batteryStorageAtLeast3Kwh;
-    batteryStorageEligible = p.batteryStorageEligible && meetsBattery;
-    if (rawBattery > 0 && !batteryStorageEligible) {
+    if (rawBattery > 0 && !batteryStorageEligible)
       warnings.push({
         code: "FORM_5695_BATTERY_STORAGE_INELIGIBLE",
         message: p.batteryStorageEligible
           ? `Qualified battery storage technology must have a capacity of at least ${p.batteryStorageMinKwh} kWh to qualify for Form 5695 Part I.`
           : `Qualified battery storage technology is not eligible for Form 5695 Part I in tax year ${params.taxYear}.`,
       });
-    }
-    batteryStorageCostCents = batteryStorageEligible ? rawBattery : 0;
-    fuelCellEligible = input.fuelCellMainHomeInUs;
-    fuelCellCostCents = fuelCellEligible ? rawFuelCell : 0;
-    fuelCellTentativeCreditCents = rate(fuelCellCostCents);
     const rawFuelCellCapacityKw = fuelCellEligible && fuelCellCostCents > 0 ? input.fuelCellCapacityKw : 0;
     const halfKwUnits = rawFuelCellCapacityKw >= 0.5 ? Math.floor(rawFuelCellCapacityKw * 2 + 1e-9) : 0;
     fuelCellCapacityKw = halfKwUnits * 0.5;
     fuelCellCapacityCapCents = halfKwUnits * p.fuelCellCapPerHalfKwCents;
     fuelCellCreditCents = Math.min(fuelCellTentativeCreditCents, fuelCellCapacityCapCents);
-  } else if (sumSafeCents([rawSolar, rawSolarWater, rawWind, rawGeo, rawBattery, rawFuelCell]) > 0) {
+  } else if (
+    sumSafeCents(
+      [
+        input.solarElectricCostCents,
+        input.solarWaterHeatingCostCents,
+        input.smallWindEnergyCostCents,
+        input.geothermalHeatPumpCostCents,
+        input.batteryStorageCostCents,
+        input.fuelCellCostCents,
+      ].map(line),
+    ) > 0
+  )
     warnings.push({
       code: "FORM_5695_PART_I_REPEALED_2026",
       message:
         "The IRC section 25D Residential Clean Energy Credit (Form 5695, Part I) was terminated and is not allowed for expenditures made after December 31, 2025 under P.L. 119-21 section 70506; an expenditure is treated as made when the original installation of the item is completed under IRC section 25D(e)(8)(A), not when the property is placed in service, subject to the section 25D(e)(8)(B) exception for construction or reconstruction (when original use begins). Prior-year credit carryforwards remain eligible.",
     });
-  }
 
   const qualifiedCleanEnergyCostCents = sumSafeCents([
     solarElectricCostCents,

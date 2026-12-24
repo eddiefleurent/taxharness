@@ -1,8 +1,5 @@
-import { FORM_5695_2022, FORM_5695_2026_OBBB_SUNSET, FORM_5695_IRA_2023_TO_2025, type Form5695YearParams } from "./form-5695-params.js";
 import type { FilingStatus, TaxYear } from "./schemas.js";
 import { type SeRetirementYearParams, seRet } from "./se-retirement-params.js";
-
-export type { Form5695YearParams };
 
 const d = (dollars: number): number => Math.round(dollars * 100);
 
@@ -71,6 +68,27 @@ interface Form4562YearParams {
 }
 
 type Form8815Phaseout = StudentLoanPhaseout;
+
+type Form5695PartIIRegime = "pre_ira_2022" | "ira_2023_2025" | "repealed_2026";
+
+export interface Form5695YearParams {
+  partIPropertyActive: boolean;
+  partICarryforwardAllowed: boolean;
+  partIRatePercent: number;
+  batteryStorageEligible: boolean;
+  batteryStorageMinKwh: number;
+  fuelCellCapPerHalfKwCents: number;
+  partIIActive: boolean;
+  partIIRegime: Form5695PartIIRegime;
+  partIIRatePercent: number;
+  generalAnnualCapCents: number;
+  exteriorDoorPerDoorCapCents: number;
+  exteriorDoorsMaxCapCents: number;
+  windowsAndSkylightsCapCents: number;
+  homeEnergyAuditCapCents: number;
+  residentialEnergyPropertyItemCapCents: number;
+  heatPumpAndBiomassAnnualCapCents: number;
+}
 
 interface IndividualBreaksYearParams {
   sources: { revenueProcedure: string; retirementNotice: string };
@@ -172,6 +190,46 @@ const ADOPTION_CARRYFORWARD_NEEDS_JOINT_ORIGIN_BY_STATUS: Record<FilingStatus, b
 };
 const STUDENT_LOAN_INTEREST_MAX_CENTS = d(2_500);
 const SAVERS_CONTRIBUTION_BASE_CENTS = d(2_000);
+const FORM_5695_IRA_2023_TO_2025: Form5695YearParams = {
+  partIPropertyActive: true,
+  partICarryforwardAllowed: true,
+  partIRatePercent: 30,
+  batteryStorageEligible: true,
+  batteryStorageMinKwh: 3,
+  fuelCellCapPerHalfKwCents: d(500),
+  partIIActive: true,
+  partIIRegime: "ira_2023_2025",
+  partIIRatePercent: 30,
+  generalAnnualCapCents: d(1_200),
+  exteriorDoorPerDoorCapCents: d(250),
+  exteriorDoorsMaxCapCents: d(500),
+  windowsAndSkylightsCapCents: d(600),
+  homeEnergyAuditCapCents: d(150),
+  residentialEnergyPropertyItemCapCents: d(600),
+  heatPumpAndBiomassAnnualCapCents: d(2_000),
+};
+const FORM_5695_2022: Form5695YearParams = {
+  ...FORM_5695_IRA_2023_TO_2025,
+  batteryStorageEligible: false,
+  partIIActive: true,
+  partIIRegime: "pre_ira_2022",
+  partIIRatePercent: 10,
+  generalAnnualCapCents: d(500),
+  exteriorDoorPerDoorCapCents: d(500),
+  exteriorDoorsMaxCapCents: d(500),
+  windowsAndSkylightsCapCents: d(200),
+  homeEnergyAuditCapCents: 0,
+  residentialEnergyPropertyItemCapCents: d(300),
+  furnaceOrBoilerCapCents: d(150),
+  heatPumpAndBiomassAnnualCapCents: d(300),
+};
+const FORM_5695_2026_OBBB_SUNSET: Form5695YearParams = {
+  ...FORM_5695_IRA_2023_TO_2025,
+  partIPropertyActive: false,
+  batteryStorageEligible: false,
+  partIIActive: false,
+  partIIRegime: "repealed_2026",
+};
 
 export const INDIVIDUAL_BREAKS_PARAMS: Record<TaxYear, IndividualBreaksYearParams> = {
   2022: {
