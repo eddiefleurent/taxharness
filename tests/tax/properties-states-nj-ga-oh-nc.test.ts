@@ -515,7 +515,7 @@ describe("NC child deduction derivation and itemized cap (G.S. 105-153.5)", () =
     expect(pyRow.lines.find((row) => row.line === "41")?.amountCents).toBe(d(7_500));
     expect(pyRow.lines.find((row) => row.line === "64")?.amountCents).toBeGreaterThan(0);
     expect(pyRow.refundableCreditsCents ?? 0).toBeGreaterThanOrEqual(pyRow.lines.find((row) => row.line === "64")?.amountCents ?? 0);
-    expect(pyRow.warnings.some((w) => w.code === "NJ_PART_YEAR_PROP_TAX_NOT_MODELED")).toBe(false);
+    expect(pyRow.warnings.some((w) => String(w.code) === "NJ_PART_YEAR_PROP_TAX_NOT_MODELED")).toBe(false);
     expect(cappedPartYear.invariants).toEqual([]);
   });
 

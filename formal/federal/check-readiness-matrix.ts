@@ -2020,6 +2020,10 @@ const NON_WARNING_TAX_FILES = new Set([
   "src/tax/core/warning-readiness-policy.ts",
   "src/tax/core/warning-readiness-policy-state.ts",
   "src/tax/core/warning-readiness-policy-federal.ts",
+  "src/tax/core/warning-readiness-policy-amt.ts",
+  "src/tax/core/warning-readiness-policy-federal-breaks.ts",
+  "src/tax/core/warning-readiness-policy-international.ts",
+  "src/tax/core/warning-readiness-policy-pass-through.ts",
 ]);
 
 function walkTsFiles(dir: string): string[] {
@@ -2077,6 +2081,20 @@ function verifyWarningPolicyExhaustiveness(): number {
     federalDependentCredits: { primaryTin: "work_ssn", specialSituations: false, dependents: [] },
   };
   const cleanResult = calculateReturn(cleanDraft);
+  const withSynthetic = (code: string, taxableIncomeCents?: number): TaxCalculationResult => {
+    const syntheticWarning = { code: code as EngineWarningCode, message: `Synthetic ${code}` };
+    return {
+      ...cleanResult,
+      warnings: [syntheticWarning],
+      state: { ...cleanResult.state, ...(taxableIncomeCents !== undefined ? { taxableIncomeCents } : {}), warnings: [syntheticWarning] },
+    };
+  };
+  const assertBlocked = (draft: TaxReturnInputDraft, result: TaxCalculationResult, code: string, label: string): void => {
+    const readiness = filingReadiness(draft, result);
+    assert.equal(readiness.status, "draft", `${label} must force draft`);
+    assert.ok(readiness.reasons.some((r) => r.code === code), `${label} missing from reasons`);
+    assert.equal(evaluateExportGate(draft, result).ok, false, `${label} must block export`);
+  };
   let checks = 0;
 
   for (const [code, policy] of Object.entries(WARNING_READINESS_POLICY)) {
@@ -2084,72 +2102,28 @@ function verifyWarningPolicyExhaustiveness(): number {
       policy.disposition === "advisory" || policy.disposition === "blocking" || policy.disposition === "confirmable",
       `Invalid disposition for ${code}`,
     );
-    const syntheticWarning = { code, message: `Synthetic ${code}` };
     const withReviewed: TaxReturnInputDraft = { ...cleanDraft, reviewedWarnings: [code] };
     if (policy.disposition === "blocking") {
       if ("requiresTaxableIncome" in policy && policy.requiresTaxableIncome) {
-        const withTaxable: TaxCalculationResult = {
-          ...cleanResult,
-          warnings: [syntheticWarning],
-          state: { ...cleanResult.state, taxableIncomeCents: 100_000, warnings: [syntheticWarning] },
-        };
-        const blocked = filingReadiness(cleanDraft, withTaxable);
-        assert.equal(blocked.status, "draft", `Blocking warning ${code} with taxable income must force draft`);
-        assert.ok(blocked.reasons.some((r) => r.code === code), `Blocking warning ${code} missing from reasons`);
-        assert.equal(evaluateExportGate(cleanDraft, withTaxable).ok, false, `Blocking warning ${code} must block export`);
-
-        const stillBlocked = filingReadiness(withReviewed, withTaxable);
-        assert.equal(stillBlocked.status, "draft", `Blocking warning ${code} must not be bypassed by reviewedWarnings`);
-        assert.ok(stillBlocked.reasons.some((r) => r.code === code), `Blocking warning ${code} must remain in reasons`);
-
-        const zeroTaxable: TaxCalculationResult = {
-          ...cleanResult,
-          warnings: [syntheticWarning],
-          state: { ...cleanResult.state, taxableIncomeCents: 0, warnings: [syntheticWarning] },
-        };
-        const unblocked = filingReadiness(cleanDraft, zeroTaxable);
-        assert.ok(
-          !unblocked.reasons.some((r) => r.code === code),
-          `Conditional blocking warning ${code} must not block when taxableIncomeCents === 0`,
-        );
+        const withTaxable = withSynthetic(code, 100_000);
+        assertBlocked(cleanDraft, withTaxable, code, `Blocking warning ${code} with taxable income`);
+        assertBlocked(withReviewed, withTaxable, code, `Blocking warning ${code} with reviewedWarnings`);
+        const unblocked = filingReadiness(cleanDraft, withSynthetic(code, 0));
+        assert.ok(!unblocked.reasons.some((r) => r.code === code), `Conditional blocking warning ${code} must not block when taxableIncomeCents === 0`);
       } else {
-        const withWarning: TaxCalculationResult = {
-          ...cleanResult,
-          warnings: [syntheticWarning],
-          state: { ...cleanResult.state, warnings: [syntheticWarning] },
-        };
-        const blocked = filingReadiness(cleanDraft, withWarning);
-        assert.equal(blocked.status, "draft", `Blocking warning ${code} must force draft`);
-        assert.ok(blocked.reasons.some((r) => r.code === code), `Blocking warning ${code} missing from reasons`);
-        assert.equal(evaluateExportGate(cleanDraft, withWarning).ok, false, `Blocking warning ${code} must block export`);
-
-        const stillBlocked = filingReadiness(withReviewed, withWarning);
-        assert.equal(stillBlocked.status, "draft", `Blocking warning ${code} must not be bypassed by reviewedWarnings`);
-        assert.ok(stillBlocked.reasons.some((r) => r.code === code), `Blocking warning ${code} must remain in reasons`);
-        assert.equal(evaluateExportGate(withReviewed, withWarning).ok, false, `Blocking warning ${code} must remain blocked`);
+        const withWarning = withSynthetic(code);
+        assertBlocked(cleanDraft, withWarning, code, `Blocking warning ${code}`);
+        assertBlocked(withReviewed, withWarning, code, `Blocking warning ${code} with reviewedWarnings`);
       }
     } else if (policy.disposition === "confirmable") {
-      const withWarning: TaxCalculationResult = {
-        ...cleanResult,
-        warnings: [syntheticWarning],
-        state: { ...cleanResult.state, warnings: [syntheticWarning] },
-      };
-      const blocked = filingReadiness(cleanDraft, withWarning);
-      assert.equal(blocked.status, "draft", `Confirmable warning ${code} must force draft by default`);
-      assert.ok(blocked.reasons.some((r) => r.code === code), `Confirmable warning ${code} missing from reasons`);
-      assert.equal(evaluateExportGate(cleanDraft, withWarning).ok, false, `Confirmable warning ${code} must block export by default`);
-
+      const withWarning = withSynthetic(code);
+      assertBlocked(cleanDraft, withWarning, code, `Confirmable warning ${code}`);
       const confirmed = filingReadiness(withReviewed, withWarning);
       assert.equal(confirmed.status, "ready", `Confirmable warning ${code} must clear when included in reviewedWarnings`);
       assert.deepEqual(confirmed.reasons, [], `Confirmable warning ${code} must not leave reasons when confirmed`);
       assert.equal(evaluateExportGate(withReviewed, withWarning).ok, true, `Confirmable warning ${code} must pass export gate when confirmed`);
     } else {
-      const withAdvisory: TaxCalculationResult = {
-        ...cleanResult,
-        warnings: [syntheticWarning],
-        state: { ...cleanResult.state, warnings: [syntheticWarning] },
-      };
-      const ready = filingReadiness(cleanDraft, withAdvisory);
+      const ready = filingReadiness(cleanDraft, withSynthetic(code));
       assert.equal(ready.status, "ready", `Advisory warning ${code} must not force draft`);
       assert.deepEqual(ready.reasons, [], `Advisory warning ${code} must not add readiness reasons`);
     }
@@ -2160,14 +2134,18 @@ function verifyWarningPolicyExhaustiveness(): number {
     const policy = warningReadinessPolicy(entry.code);
     assert.ok(policy !== undefined, `Provisional 2026 parameter ${entry.code} is absent from WARNING_READINESS_POLICY`);
     if (entry.status !== "confirmed") {
-      assert.equal(
-        policy.disposition,
-        "blocking",
-        `Non-confirmed provisional 2026 parameter ${entry.code} (status: ${entry.status}) must resolve to blocking, not ${policy.disposition}`,
-      );
+      assert.equal(policy.disposition, "blocking", `Non-confirmed provisional 2026 parameter ${entry.code} (status: ${entry.status}) must resolve to blocking, not ${policy.disposition}`);
     }
     checks++;
   }
+
+  const unknownCode = "UNCLASSIFIED_RUNTIME_WARNING_TEST";
+  assert.equal(warningReadinessPolicy(unknownCode), undefined, "Test unknown warning code must be absent from WARNING_READINESS_POLICY");
+  const withUnknown = withSynthetic(unknownCode);
+  assertBlocked(cleanDraft, withUnknown, unknownCode, "Unclassified runtime warning");
+  assert.notEqual(filingReadiness(cleanDraft, withUnknown).reasons.find((r) => r.code === unknownCode)?.confirmable, true, "Unclassified runtime warning must not be confirmable");
+  assertBlocked({ ...cleanDraft, reviewedWarnings: [unknownCode] }, withUnknown, unknownCode, "Unclassified runtime warning with reviewedWarnings");
+  checks++;
 
   return checks;
 }

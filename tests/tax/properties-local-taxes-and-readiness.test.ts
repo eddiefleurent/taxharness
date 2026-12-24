@@ -206,7 +206,7 @@ describe("New York MCTMT and local residency hints", () => {
         const expectedMctmt = netSeCents > thresholdCents ? Math.round(netSeCents * rate) : 0;
         const line54b = result.state.lines.find((row) => row.line === "54b")?.amountCents ?? 0;
         expect(line54b).toBe(expectedMctmt);
-        expect(result.warnings.some((w) => w.code === "NY_MCTMT_NOT_CALCULATED")).toBe(false);
+        expect(result.warnings.some((w) => String(w.code) === "NY_MCTMT_NOT_CALCULATED")).toBe(false);
         expect(result.invariants).toEqual([]);
       },
     });

@@ -66,7 +66,7 @@ function mnAmtWarnings(input: TaxReturnInput): EngineWarning[] {
     ...(input.priorYearAmtCreditCents > 0
       ? [
           {
-            code: "MN_PRIOR_YEAR_AMT_CREDIT_NOT_MODELED",
+            code: "MN_PRIOR_YEAR_AMT_CREDIT_NOT_MODELED" as const,
             message:
               "Prior-year Minnesota alternative minimum tax credit carryforward (Schedule M1MTC) is not modeled; review Schedule M1MTC if you paid Minnesota AMT in a prior year.",
           },

@@ -1,3 +1,4 @@
+import type { EngineWarningCode } from "../core/engine-warning.js";
 import type { FilingStateCode } from "./types.js";
 
 export type MuniInterestTreatment = "out_of_state_taxable" | "all_muni_taxable" | "all_muni_exempt" | "reciprocal_taxable";
@@ -20,7 +21,10 @@ export const UT_RECIPROCAL_EXEMPT_STATES: ReadonlySet<string> = new Set([
   "WY",
 ]);
 
-type MuniWarningCode = "STATE_MUNI_BOND_STATE_REVIEW" | "NJ_MUNI_BOND_STATE_REVIEW" | "PA_MUNI_BOND_STATE_REVIEW";
+type MuniWarningCode = Extract<
+  EngineWarningCode,
+  "STATE_MUNI_BOND_STATE_REVIEW" | "NJ_MUNI_BOND_STATE_REVIEW" | "PA_MUNI_BOND_STATE_REVIEW"
+>;
 
 export interface StateMuniInterestRule {
   readonly state: FilingStateCode;

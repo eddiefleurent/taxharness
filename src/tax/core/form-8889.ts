@@ -1,3 +1,4 @@
+import type { EngineWarning } from "./engine-warning.js";
 import type { LineMath } from "./line-math.js";
 import { sumSafeCents } from "./money.js";
 import type { ReturnTaxParams } from "./params.js";
@@ -107,9 +108,9 @@ function isMsa1099Sa(form: TaxReturnInput["form1099SAs"][number]): boolean {
   return form.accountType === "archerMsa" || form.accountType === "maMsa";
 }
 
-export function form1099SaWarnings(input: TaxReturnInput, params: ReturnTaxParams): { code: string; message: string }[] {
+export function form1099SaWarnings(input: TaxReturnInput, params: ReturnTaxParams): EngineWarning[] {
   const forms = params.includesSpouseWages ? input.form1099SAs : input.form1099SAs.filter((form) => form.owner !== "spouse");
-  const warnings: { code: string; message: string }[] = [];
+  const warnings: EngineWarning[] = [];
   if (forms.some(isMsa1099Sa)) {
     warnings.push({
       code: "FORM_1099SA_MSA_FORM_8853_REVIEW",

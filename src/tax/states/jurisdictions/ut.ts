@@ -189,7 +189,7 @@ const UT_RESIDENT_MODULE: StateModule<"UT"> = {
       ...(needsBirthYearReview
         ? [
             {
-              code: "UT_RETIREMENT_CREDIT_BIRTH_YEAR_REVIEW",
+              code: "UT_RETIREMENT_CREDIT_BIRTH_YEAR_REVIEW" as const,
               message:
                 "Utah Retirement Tax Credit ($450, Utah Code § 59-10-1019) applies only to taxpayers born on or before December 31, 1952, and is not granted automatically for age 65+.",
             },

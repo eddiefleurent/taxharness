@@ -25,7 +25,10 @@ export function exportGateCacheMap(formalDir: string): Record<string, Omit<Forma
       extraInputs: [...commonInputs, ...EXPORT_RECONCILIATION_TEMPLATE_INPUTS],
     },
     "export-gate": { entrypoints: [formal("export/check-export-gate.ts")], extraInputs: [...commonInputs] },
-    "readiness-matrix": { entrypoints: [formal("federal/check-readiness-matrix.ts")], extraInputs: [...commonInputs] },
+    "readiness-matrix": {
+      entrypoints: [formal("federal/check-readiness-matrix.ts")],
+      extraInputs: [...commonInputs, "src/tax/**/*.ts", "src/mcp/**/*.ts"],
+    },
   };
 }
 

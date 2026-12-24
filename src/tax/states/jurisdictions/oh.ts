@@ -176,7 +176,7 @@ export const OH_STATE_MODULE: StateModule<"OH"> = {
         ...(input.ohioScheduleEBusinessCents === undefined && federal.scheduleEOrdinaryIncomeCents
           ? [
               {
-                code: "OH_SCHEDULE_E_REVIEW",
+                code: "OH_SCHEDULE_E_REVIEW" as const,
                 message:
                   "Ohio treated Schedule E as nonbusiness. Enter the signed net qualifying business portion from IT BUS in ohioScheduleEBusinessCents, including eligible losses. Joint returns attribute it to the primary filer.",
               },

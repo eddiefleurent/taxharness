@@ -215,7 +215,7 @@ describe("Property tax, age, and Social Security rules", () => {
     );
     expect(lineCents(partYearNj.state.lines, "41")).toBe(250_000);
     expect(lineCents(partYearNj.state.lines, "56")).toBe(0);
-    expect(partYearNj.state.warnings.some((w) => w.code === "NJ_PART_YEAR_PROP_TAX_NOT_MODELED")).toBe(false);
+    expect(partYearNj.state.warnings.some((w) => String(w.code) === "NJ_PART_YEAR_PROP_TAX_NOT_MODELED")).toBe(false);
     expect(partYearNj.state.warnings.some((w) => w.code === "NJ_PROP_TAX_PRINCIPAL_RESIDENCE_CHECK")).toBe(true);
 
     const lowIncome = calculateReturn(w2Input("NJ", 2025, "single", 1_800_000, { scheduleA: { realEstateTaxesCents: 200_000 } }));

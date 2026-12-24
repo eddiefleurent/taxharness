@@ -20,6 +20,7 @@ import {
   summarize2026Readiness,
   type TemplateStatus2026,
 } from "../../src/export/index.js";
+import type { EngineWarningCode } from "../../src/tax/core/engine-warning.js";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { PROVISIONAL_2026_PARAMS, type ProvisionalParamEntry } from "../../src/tax/states/provisional-params.js";
@@ -244,9 +245,10 @@ describe("2026 export gate and readiness matrix", () => {
         supportedScenarios: ["state_full_year_worksheet"],
       },
     ];
+    const sampleCode = (code: string): EngineWarningCode => code as EngineWarningCode;
     const sampleParams: Readonly<Record<string, ProvisionalParamEntry>> = {
       CONFIRMED_SAMPLE: {
-        code: "CONFIRMED_SAMPLE",
+        code: sampleCode("CONFIRMED_SAMPLE"),
         state: "DC",
         taxYear: 2026,
         parameter: "DC_STANDARD",
@@ -254,7 +256,7 @@ describe("2026 export gate and readiness matrix", () => {
         message: "Confirmed sample.",
       },
       PROVISIONAL_SAMPLE: {
-        code: "PROVISIONAL_SAMPLE",
+        code: sampleCode("PROVISIONAL_SAMPLE"),
         state: "OR",
         taxYear: 2026,
         parameter: "OR_PARAMS[2026]",
@@ -262,7 +264,7 @@ describe("2026 export gate and readiness matrix", () => {
         message: "Provisional sample.",
       },
       CARRIED_OVER_SAMPLE: {
-        code: "CARRIED_OVER_SAMPLE",
+        code: sampleCode("CARRIED_OVER_SAMPLE"),
         state: "AR",
         taxYear: 2026,
         parameter: "AR_LOW_INCOME_TABLES",
@@ -375,7 +377,7 @@ describe("2026 export gate and readiness matrix", () => {
       const result = calculateReturn(input);
       expect(result.invariants, scenario.name).toEqual([]);
 
-      const warningCodes = new Set(result.warnings.map((w) => w.code));
+      const warningCodes = new Set<string>(result.warnings.map((w) => w.code));
       for (const expectedCode of scenario.expectedWarningCodes) {
         expect(warningCodes.has(expectedCode), `${scenario.name}: missing ${expectedCode}`).toBe(true);
       }

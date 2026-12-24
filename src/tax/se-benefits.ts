@@ -1,3 +1,4 @@
+import type { EngineWarning } from "./core/engine-warning.js";
 import { capLtcPremiumsCents, catchUpLimitForAge, ownerW2ElectiveDeferralsCents } from "./core/index.js";
 import { individualBreaksParamsFor } from "./core/individual-breaks-params.js";
 import type { LineMath } from "./core/line-math.js";
@@ -282,7 +283,7 @@ export function calculateSeHealthInsuranceDeduction(
 export function seBusinessWarnings(
   input: TaxReturnInput,
   sources: { primarySeProfitCents: number; spouseSeProfitCents: number; primaryFarmProfitCents: number; spouseFarmProfitCents: number },
-) {
+): EngineWarning[] {
   const owners = new Set([input.seHealthInsurance, input.seRetirement].map((plan) => plan && (plan.owner ?? input.scheduleCOwner)));
   for (const owner of owners) {
     if (!owner) continue;

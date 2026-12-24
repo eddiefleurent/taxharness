@@ -79,13 +79,13 @@ function alOvertimeDeduction(input: TaxReturnInput): { exemptionCents: number; r
 }
 
 const AL_PART_YEAR_DUAL_RETURN_CHECK = {
-  code: "AL_PART_YEAR_DUAL_RETURN_CHECK",
+  code: "AL_PART_YEAR_DUAL_RETURN_CHECK" as const,
   message:
     "Ala. Admin. Code r. 810-3-2-.01: a part-year resident who also earned Alabama-source income while a nonresident must file Form 40 for the resident period and Form 40NR for the nonresident period; verify whether both returns are required.",
 };
 
 const AL_LOCAL_INCOME_TAX_WARNING = {
-  code: "AL_LOCAL_INCOME_TAX",
+  code: "AL_LOCAL_INCOME_TAX" as const,
   message:
     "Alabama municipal occupational taxes (such as Birmingham, Bessemer, and other taxing cities) are not included. Review any applicable local return separately.",
 };
@@ -103,7 +103,7 @@ export const AL_STATE_MODULE: StateModule<"AL"> = {
       ...((input.taxYear === 2024 || input.taxYear === 2025) && rawOvertimeCents > 0
         ? [
             {
-              code: "AL_OVERTIME_EXEMPTION_NOT_COMPUTED",
+              code: "AL_OVERTIME_EXEMPTION_NOT_COMPUTED" as const,
               message:
                 "Alabama's 2024–2025 full overtime wage exemption uses a different statutory base than federal qualified overtime premium; verify Form 40 overtime exemption separately.",
             },
@@ -112,7 +112,7 @@ export const AL_STATE_MODULE: StateModule<"AL"> = {
       ...(unattributedMfjOverCap
         ? [
             {
-              code: "AL_OVERTIME_MFJ_CAP_ESTIMATE",
+              code: "AL_OVERTIME_MFJ_CAP_ESTIMATE" as const,
               message:
                 "Alabama Act 2026-604 caps the overtime deduction at $1,000 per taxpayer; without per-spouse overtime breakdown, the deduction is capped at $1,000.",
             },
@@ -121,7 +121,7 @@ export const AL_STATE_MODULE: StateModule<"AL"> = {
       ...(seTaxCents > 0
         ? [
             {
-              code: "AL_SCHEDULE_A_PRIOR_YEAR_SE_TAX",
+              code: "AL_SCHEDULE_A_PRIOR_YEAR_SE_TAX" as const,
               message:
                 "Alabama Form 40 Schedule A line 6 deducts federal self-employment tax paid during the tax year (typically for the prior year), not current-year accrued SE tax liability.",
             },
@@ -132,7 +132,7 @@ export const AL_STATE_MODULE: StateModule<"AL"> = {
       0
         ? [
             {
-              code: "AL_PENSION_PLAN_TYPE_CHECK",
+              code: "AL_PENSION_PLAN_TYPE_CHECK" as const,
               message:
                 "Alabama Schedule RS treats this estimate's non-IRA pension income as a defined-benefit plan exempt under Ala. Code 40-18-19(a)(6); defined-contribution distributions (401(k), 403(b), profit-sharing) are taxable beyond the age-65 $6,000 exclusion. Verify the plan type before filing.",
             },

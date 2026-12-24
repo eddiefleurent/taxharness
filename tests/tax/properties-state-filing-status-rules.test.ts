@@ -110,7 +110,7 @@ describe("VT MFS Child Tax Credit eligibility", () => {
       }),
     );
 
-    expect(mfs.state.warnings.some((w) => w.code === "VT_MFS_CTC_DISALLOWED")).toBe(false);
+    expect(mfs.state.warnings.some((w) => String(w.code) === "VT_MFS_CTC_DISALLOWED")).toBe(false);
     expect(mfsWithOlderDependent.state.totalTaxCents - mfs.state.totalTaxCents).toBe(d(1_000));
     const exportFields = mapVtIn111Fields(mfsInput, mfs.state, mfs);
     expect(exportFields.warnings.some((w) => w.includes("VT_CREDITS_BUNDLED"))).toBe(true);
