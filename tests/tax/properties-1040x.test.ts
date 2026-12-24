@@ -209,6 +209,58 @@ it("calculates Form 1040-X across all supported tax years (2022-2026) and reject
   );
 });
 
+it("rounds each settlement payment line independently before summing in whole-dollar mode", () => {
+  const arb = fc.integer({ min: 0, max: 999_999 });
+  const round = (cents: number, mode: "cents" | "wholeDollar") =>
+    mode === "wholeDollar" ? Number(((BigInt(cents) + 50n) / 100n) * 100n) : cents;
+  for (const roundingMode of ["cents", "wholeDollar"] as const) {
+    const original = AuditInputSchema.parse({
+      taxYear: 2025,
+      filingStatus: "single",
+      roundingMode,
+      state: "none",
+      form1099Ints: [{ id: "i", payer: "Bank", box1InterestCents: 100_000 }],
+    });
+    const base = calculateReturn(original);
+    fc.assert(
+      fc.property(arb, arb, arb, arb, arb, arb, (l12, l13, l14, l15, paid, overpaid) => {
+        const payments = {
+          ...base,
+          federal: {
+            ...base.federal,
+            totalWithheldCents: l12,
+            excessSocialSecurityCreditCents: 0,
+            estimatedPaymentsCents: l13,
+            earnedIncomeCreditCents: l14,
+            totalPaymentsCents: l12 + l13 + l14 + l15,
+          },
+        };
+        const report = calculateAmendment(
+          original,
+          { original, previouslyAdjusted: false, paidCents: paid, overpaymentCents: overpaid, reason: "payments", confirmed: true },
+          () => payments,
+        );
+        const s16 = round(paid, roundingMode);
+        const s17 = round(l12, roundingMode) + round(l13, roundingMode) + round(l14, roundingMode) + round(l15, roundingMode) + s16;
+        const s18 = round(overpaid, roundingMode);
+        const s19 = s17 - s18;
+        const net = s19 - round(base.federal.totalTaxCents, roundingMode);
+        expect(report.settlement).toMatchObject({
+          "16": s16,
+          "17": s17,
+          "18": s18,
+          "19": s19,
+          "20": Math.max(0, -net),
+          "21": Math.max(0, net),
+          "22": Math.max(0, net),
+          "23": 0,
+        });
+      }),
+      { numRuns: 40 },
+    );
+  }
+});
+
 it("keeps Line 4b at zero for 2022-2024 and reports Schedule 1-A deductions for 2025-2026", () => {
   for (const taxYear of [2022, 2023, 2024] as const) {
     expect(hasSchedule1ADeductions(taxYear)).toBe(false);
