@@ -236,7 +236,7 @@ describe("property: unified export readiness, packet manual steps, and transfer-
     }
   });
 
-  it("populates stateExports, stateFallbacks, and X-TaxHarness-State-Fallbacks on transfer-sheet exports with calculated states", async () => {
+  it("does not report state worksheets or fallbacks for transfer-sheet exports with calculated states", async () => {
     const calculatedStates: readonly StateCode[] = ["CA", "NC", "VA", "NJ", "WV"];
     const noTaxStates: readonly StateCode[] = ["TX", "FL"];
 
@@ -269,20 +269,22 @@ describe("property: unified export readiness, packet manual steps, and transfer-
         expect(rendered.transferSheetOnly, `${taxYear} ${state}`).toBe(true);
 
         const headers = readinessHeaders(rendered.readiness, rendered.stateFallbacks);
-        if (isCalculated) {
-          expect(
-            packet.stateExports.map((s) => s.code),
-            `${taxYear} ${state}`,
-          ).toEqual([state]);
-          expect(packet.stateExports[0]?.tier, `${taxYear} ${state}`).toBe("worksheet");
-          expect(packet.stateExports[0]?.fallback, `${taxYear} ${state}`).toBe(true);
-          expect(rendered.stateFallbacks, `${taxYear} ${state}`).toEqual(["STATE_ACROFORM_TEMPLATE_MISSING"]);
-          expect(headers["X-TaxHarness-State-Fallbacks"], `${taxYear} ${state}`).toBe("STATE_ACROFORM_TEMPLATE_MISSING");
-        } else {
-          expect(packet.stateExports, `${taxYear} ${state}`).toEqual([]);
-          expect(rendered.stateFallbacks, `${taxYear} ${state}`).toEqual([]);
-          expect(headers["X-TaxHarness-State-Fallbacks"], `${taxYear} ${state}`).toBeUndefined();
-        }
+        expect(packet.stateExports, `${taxYear} ${state}`).toEqual([]);
+        expect(rendered.stateFallbacks, `${taxYear} ${state}`).toEqual([]);
+        expect(headers["X-TaxHarness-State-Fallbacks"], `${taxYear} ${state}`).toBeUndefined();
+        expect(packet.readiness.status, `${taxYear} ${state}`).toBe("ready");
+        expect(
+          [...packet.readiness.reasons, ...packet.readiness.manualSteps]
+            .map((item) => item.code)
+            .filter((code) => code.startsWith("STATE_ACROFORM_")),
+          `${taxYear} ${state}`,
+        ).toEqual([]);
+        expect(
+          [...rendered.readiness.reasons, ...rendered.readiness.manualSteps]
+            .map((item) => item.code)
+            .filter((code) => code.startsWith("STATE_ACROFORM_")),
+          `${taxYear} ${state}`,
+        ).toEqual([]);
       }
     }
   });
@@ -363,7 +365,14 @@ describe("property: unified export readiness, packet manual steps, and transfer-
         const feiePlan = buildFilingPlan(feieInput, feieResult);
         expect(supportingFormDivergenceReasons(feieInput, feieResult)).toEqual([]);
         expect(feiePlan.readyToFile).toBe(true);
-        expect(feieResult.federal.niitMagiCents).toBe(feieResult.federal.agiCents + (feieResult.federal.form2555?.netExclusionCents ?? 0));
+        const foreignWagesCents = dollars(c.foreignWagesDollars);
+        const usWagesCents = dollars(c.usWagesDollars);
+        const expectedExclusionCents = Math.min(foreignWagesCents, dollars(130_000));
+        const form2555 = feieResult.federal.form2555;
+        expect(form2555?.netExclusionCents).toBe(expectedExclusionCents);
+        expect(form2555?.foreignEarnedIncomeExclusionCents).toBe(expectedExclusionCents);
+        expect(feieResult.federal.agiCents).toBe(foreignWagesCents + usWagesCents - expectedExclusionCents);
+        expect(feieResult.federal.niitMagiCents).toBe(foreignWagesCents + usWagesCents);
       },
     });
   });

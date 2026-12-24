@@ -18,7 +18,6 @@ import {
   type PdfFillDiagnostic,
 } from "./acroform-filler.js";
 import type { OfficialStateTemplateKey } from "./acroform-manifest.js";
-import { transferSheetStateExports } from "./export-readiness.js";
 import {
   attachedIrsFormSet,
   loadSupportingTemplates,
@@ -306,25 +305,18 @@ export async function generateValidatedFilingPacket(
     reconcileTransferSheet(res, buildFilingTransferSheet(res));
   }
   if (!options?.officialTemplates || !options.input || missingSchedule8812) {
-    const stateExports = options?.includeStates === false ? [] : transferSheetStateExports(options?.input, res);
-    const transferReadiness =
-      stateExports.length > 0
-        ? filingReadiness(options?.input, res, missingSchedule8812 ? [SCHEDULE_8812_TEMPLATE_MISSING] : [], {
-            manualSteps: stateExportManualSteps(stateExports),
-          })
-        : readiness;
-    const pdf = await buildTransferSheetDocument(res, transferReadiness);
-    await markDraftDocument(pdf, transferReadiness);
+    const pdf = await buildTransferSheetDocument(res, readiness);
+    await markDraftDocument(pdf, readiness);
     return {
       pdf: await pdf.save(UNYIELDING_PDF_SAVE),
-      readiness: transferReadiness,
+      readiness,
       missingTemplates: missingSchedule8812 ? ["f1040s8"] : [],
       warnings: missingSchedule8812 ? [SCHEDULE_8812_TEMPLATE_MISSING.message] : [],
       diagnostics: [],
       fieldCounts: {},
-      stateExports,
+      stateExports: [],
       attachedForms: [],
-      manualSteps: transferReadiness.manualSteps,
+      manualSteps: readiness.manualSteps,
     };
   }
 

@@ -419,15 +419,13 @@ describe("2026 export gate and readiness matrix", () => {
       const packet = await generateValidatedFilingPacket(result, { input, strict: true });
       expect(packet.pdf.byteLength, scenario.name).toBeGreaterThan(0);
       expect(packet.attachedForms, scenario.name).toEqual([]);
+      expect(packet.stateExports, scenario.name).toEqual([]);
       expect(
-        packet.stateExports.map((entry) => entry.code),
+        [...packet.readiness.reasons, ...packet.readiness.manualSteps]
+          .map((item) => item.code)
+          .filter((code) => code.startsWith("STATE_ACROFORM_")),
         scenario.name,
-      ).toEqual(scenario.expectedStates);
-      for (const entry of packet.stateExports) {
-        expect(entry.tier, `${scenario.name} ${entry.code}`).toBe("worksheet");
-        expect(entry.fallback, `${scenario.name} ${entry.code}`).toBe(true);
-        expect(entry.templateKeys, `${scenario.name} ${entry.code}`).toEqual([]);
-      }
+      ).toEqual([]);
 
       const statePlans = planStatePdfExports(input, result);
       expect(
