@@ -42,18 +42,29 @@ export function line16(ctx: Ctx): LineProvenance {
     [ordinaryBase],
     fed.ordinaryTaxCents,
   );
-  const pref = t.component(
-    "preferential",
-    {
-      ruleId: "1040.16.preferential",
-      citation: "IRC §1(h); Qualified Dividends and Capital Gain Tax Worksheet",
-      statement: "Tax on qualified dividends and net capital gain at preferential rates",
-      zeroStatement: "No preferential-rate income -> $0",
-      zeroReason: "No qualified dividends or net capital gain taxed at preferential rates",
-    },
-    [taxable],
-    fed.preferentialTaxCents,
-  );
+  const pref = worksheet
+    ? t.step(
+        "preferential",
+        "1040.16.preferential",
+        "IRC §1(h); Qualified Dividends and Capital Gain Tax Worksheet",
+        fed.preferentialTaxCents > 0
+          ? "Tax on qualified dividends and net capital gain at preferential rates"
+          : "Qualified dividends and net capital gain taxed at 0% under the Qualified Dividends and Capital Gain Tax Worksheet",
+        [taxable],
+        fed.preferentialTaxCents,
+      )
+    : t.component(
+        "preferential",
+        {
+          ruleId: "1040.16.preferential",
+          citation: "IRC §1(h); Qualified Dividends and Capital Gain Tax Worksheet",
+          statement: "Tax on qualified dividends and net capital gain at preferential rates",
+          zeroStatement: "No preferential-rate income -> $0",
+          zeroReason: "No qualified dividends or net capital gain taxed at preferential rates",
+        },
+        [taxable],
+        fed.preferentialTaxCents,
+      );
   t.total("income-tax", "1040.16.total", "Form 1040 line 16", "Tax is ordinary plus preferential-rate tax", [
     { id: ord, amountCents: fed.ordinaryTaxCents },
     { id: pref, amountCents: fed.preferentialTaxCents },
