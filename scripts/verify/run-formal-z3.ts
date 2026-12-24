@@ -4,12 +4,17 @@ import path from "node:path";
 import type { FormalCacheSpec } from "./formal-cache.js";
 import { formalZ3CacheMap, hasDisallowedRetryOutput, isFormalCheckPassing, runWithFormalCache } from "./formal-cache-specs.js";
 
+export const DEFAULT_CHECK_TIMEOUT_MS = 600_000;
+export const DEFAULT_KILL_GRACE_MS = 5_000;
+
 export interface FormalCheckSpec {
   name: string;
   command: string;
   args: string[];
   env?: Record<string, string>;
   cache?: Omit<FormalCacheSpec, "name" | "cwd">;
+  timeoutMs?: number;
+  killGraceMs?: number;
 }
 
 export interface FormalCheckResult {
@@ -20,6 +25,7 @@ export interface FormalCheckResult {
   stdout: string;
   stderr: string;
   spawnError?: string;
+  timedOut?: boolean;
 }
 
 export interface RunnerOptions {
@@ -29,17 +35,69 @@ export interface RunnerOptions {
   specs?: string[];
 }
 
+export function resolveCheckTimeoutMs(spec: Pick<FormalCheckSpec, "timeoutMs">, env: NodeJS.ProcessEnv = process.env): number {
+  if (spec.timeoutMs !== undefined) return Math.max(0, Math.floor(spec.timeoutMs));
+  const raw = env.TAXHARNESS_FORMAL_CHECK_TIMEOUT_MS;
+  if (raw !== undefined && raw.trim() !== "") {
+    const parsed = Number.parseInt(raw, 10);
+    if (Number.isFinite(parsed) && parsed >= 0) return parsed;
+  }
+  return DEFAULT_CHECK_TIMEOUT_MS;
+}
+
 export function runSingleCheck(spec: FormalCheckSpec, cwd = process.cwd()): Promise<FormalCheckResult> {
   return new Promise((resolve) => {
     const started = performance.now();
     const stdoutChunks: Buffer[] = [];
     const stderrChunks: Buffer[] = [];
+    const mergedEnv: NodeJS.ProcessEnv = { ...process.env, PYTHONDONTWRITEBYTECODE: "1", ...spec.env };
+    const timeoutMs = resolveCheckTimeoutMs(spec, mergedEnv);
+    const killGraceMs = Math.max(1, Math.floor(spec.killGraceMs ?? DEFAULT_KILL_GRACE_MS));
 
-    const child = spawn(spec.command, spec.args, {
-      cwd,
-      env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1", ...spec.env },
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    let settled = false;
+    let timedOut = false;
+    let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
+    let killTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const clearTimers = () => {
+      if (timeoutTimer !== undefined) {
+        clearTimeout(timeoutTimer);
+        timeoutTimer = undefined;
+      }
+      if (killTimer !== undefined) {
+        clearTimeout(killTimer);
+        killTimer = undefined;
+      }
+    };
+
+    const finish = (result: FormalCheckResult) => {
+      if (settled) return;
+      settled = true;
+      clearTimers();
+      resolve(result);
+    };
+
+    const child = spawn(spec.command, spec.args, { cwd, env: mergedEnv, stdio: ["ignore", "pipe", "pipe"] });
+
+    if (timeoutMs > 0) {
+      timeoutTimer = setTimeout(() => {
+        timedOut = true;
+        try {
+          child.kill("SIGTERM");
+        } catch {
+          return;
+        }
+        killTimer = setTimeout(() => {
+          if (!settled) {
+            try {
+              child.kill("SIGKILL");
+            } catch {
+              return;
+            }
+          }
+        }, killGraceMs);
+      }, timeoutMs);
+    }
 
     child.stdout.on("data", (chunk: Buffer) => {
       stdoutChunks.push(chunk);
@@ -49,7 +107,7 @@ export function runSingleCheck(spec: FormalCheckSpec, cwd = process.cwd()): Prom
     });
 
     child.on("error", (error) => {
-      resolve({
+      finish({
         name: spec.name,
         exitCode: 1,
         signal: null,
@@ -61,14 +119,15 @@ export function runSingleCheck(spec: FormalCheckSpec, cwd = process.cwd()): Prom
     });
 
     child.on("close", (code, signal) => {
-      const exitCode = code ?? 1;
-      resolve({
+      const exitCode = timedOut ? (code && code !== 0 ? code : 124) : (code ?? 1);
+      finish({
         name: spec.name,
         exitCode,
         signal,
         durationMs: performance.now() - started,
         stdout: Buffer.concat(stdoutChunks).toString("utf8"),
         stderr: Buffer.concat(stderrChunks).toString("utf8"),
+        ...(timedOut ? { timedOut: true, spawnError: `timed out after ${timeoutMs}ms` } : {}),
       });
     });
   });
@@ -96,7 +155,7 @@ export function formatReport(results: readonly FormalCheckResult[], wallMs: numb
   for (const result of results) {
     const ok = isFormalCheckPassing(result);
     const retryFailure = hasDisallowedRetryOutput(result);
-    const detail = `exit ${result.exitCode}${result.signal ? `, signal ${result.signal}` : ""}${retryFailure ? ", disallowed retry" : ""}`;
+    const detail = `exit ${result.exitCode}${result.signal ? `, signal ${result.signal}` : ""}${result.timedOut ? ", timed out" : ""}${retryFailure ? ", disallowed retry" : ""}`;
     const status = ok ? "PASS" : `FAIL (${detail})`;
     const header = `=== [${status}] ${result.name} (${formatSeconds(result.durationMs)}) ===`;
     const bodyParts: string[] = [header];
@@ -115,7 +174,7 @@ export function formatReport(results: readonly FormalCheckResult[], wallMs: numb
     const tag = ok ? "PASS" : "FAIL";
     const suffix = ok
       ? ""
-      : ` (exit ${result.exitCode}${result.signal ? `, signal ${result.signal}` : ""}${retryFailure ? ", disallowed retry" : ""})`;
+      : ` (exit ${result.exitCode}${result.signal ? `, signal ${result.signal}` : ""}${result.timedOut ? ", timed out" : ""}${retryFailure ? ", disallowed retry" : ""})`;
     summaryLines.push(`  ${tag}  ${result.name.padEnd(14)} ${formatSeconds(result.durationMs).padStart(7)}${suffix}`);
   }
   sections.push(summaryLines.join("\n"));

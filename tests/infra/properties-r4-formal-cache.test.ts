@@ -56,6 +56,45 @@ describe("Round 4 formal cache and PR trigger paths", () => {
     expect(aiKey).not.toBe(pipelineKey);
   });
 
+  it("excludes __pycache__, *.pyc, and *.pyo from formal cache keys while tracking Python and JS sources", async () => {
+    const root = makeRoot([
+      "tsconfig.json",
+      "package.json",
+      "bun.lock",
+      "formal/z3/check-tax.py",
+      "formal/z3/model.py",
+      "formal/z3/bun_sync_runner.js",
+      "src/tax/engine.ts",
+    ]);
+    const spec = formalZ3CacheMap("formal", "python3")["tax-z3"];
+    if (!spec) throw new Error("Missing tax-z3 cache spec");
+    expect(spec.extraInputs).toContain("formal/z3/**/*.py");
+    expect(spec.extraInputs).not.toContain("formal/z3/**");
+
+    const baseKey = await computeFormalCacheKey({ name: "tax-z3", cwd: root, ...spec });
+    const broadSpec = { name: "tax-z3-broad", cwd: root, extraInputs: ["formal/z3/**", "formal/z3"] };
+    const broadBaseKey = await computeFormalCacheKey(broadSpec);
+
+    mkdirSync(path.join(root, "formal/z3/__pycache__"), { recursive: true });
+    writeFileSync(path.join(root, "formal/z3/__pycache__/model.cpython-312.pyc"), "bytecode-v1", "utf8");
+    writeFileSync(path.join(root, "formal/z3/stale.pyc"), "pyc-v1", "utf8");
+    writeFileSync(path.join(root, "formal/z3/stale.pyo"), "pyo-v1", "utf8");
+
+    expect(await computeFormalCacheKey({ name: "tax-z3", cwd: root, ...spec })).toBe(baseKey);
+    expect(await computeFormalCacheKey(broadSpec)).toBe(broadBaseKey);
+
+    writeFileSync(path.join(root, "formal/z3/__pycache__/model.cpython-312.pyc"), "bytecode-v2", "utf8");
+    expect(await computeFormalCacheKey({ name: "tax-z3", cwd: root, ...spec })).toBe(baseKey);
+    expect(await computeFormalCacheKey(broadSpec)).toBe(broadBaseKey);
+
+    writeFileSync(path.join(root, "formal/z3/model.py"), "x = 1\n", "utf8");
+    const afterPy = await computeFormalCacheKey({ name: "tax-z3", cwd: root, ...spec });
+    expect(afterPy).not.toBe(baseKey);
+
+    writeFileSync(path.join(root, "formal/z3/bun_sync_runner.js"), "export const v = 2;\n", "utf8");
+    expect(await computeFormalCacheKey({ name: "tax-z3", cwd: root, ...spec })).not.toBe(afterPy);
+  });
+
   it("triggers formal-z3 on anchored pipeline and native-pdf paths but not unrelated paths", () => {
     const anchored = [
       "src/pipeline/crossfoot.ts",

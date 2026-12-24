@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from z3 import BoolVal, Ints, IntVal, Not, is_true, sat, simplify
 from common import (
-    CheckError, ROUNDING_MODES, _line_nonneg, solve,
+    CheckError, ROUNDING_MODES, _line_nonneg, concrete_cents, solve,
 )
 from credit_waterfall import credit_waterfall_expected, credit_waterfall_model
 from eic import eic_model
@@ -361,8 +361,8 @@ def extract_z3_witnesses(tables: list[dict]) -> dict[str, list[dict]]:
         }
         composed = credit_waterfall_expected(cw_case, t25_single)
         # Concrete lined wages/prior credit, matching the per-mode composition.
-        pw_l = pw_v if mode == "cents" else ((pw_v + 50) // 100) * 100
-        mtc_l = mtc_v if mode == "cents" else ((mtc_v + 50) // 100) * 100
+        lined = concrete_cents({"pw": _line_nonneg(IntVal(pw_v), mode), "mtc": _line_nonneg(IntVal(mtc_v), mode)})
+        pw_l, mtc_l = lined["pw"], lined["mtc"]
         ti_wit = pw_l - std_s
         reg_wit = qdcg_expected(ti_wit, 0, t25_single["ordinary"], t25_single["ltcg"], mode)["incomeTaxCents"]
         amt_wit = form_6251_expected({

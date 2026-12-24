@@ -59,6 +59,21 @@ DEFAULT_PROOF_TIMEOUT_MS = env_int("TAXHARNESS_Z3_TIMEOUT_MS", 180_000)
 DEFAULT_MUTANT_TIMEOUT_MS = env_int("TAXHARNESS_Z3_MUTANT_TIMEOUT_MS", 60_000)
 FAST_PATH_TIMEOUT_MS = env_int("TAXHARNESS_Z3_FAST_PATH_MS", 200, minimum=0)
 _TIMEOUT_FLOOR_MS = 0
+_RACE_THREADS: int | None = None
+
+
+def set_race_threads(limit: int | None) -> None:
+    global _RACE_THREADS
+    _RACE_THREADS = None if limit is None else max(1, int(limit))
+
+
+def _effective_race_threads(strategy_count: int) -> int:
+    raw = os.environ.get("TAXHARNESS_Z3_RACE_THREADS")
+    if raw is not None and raw.strip() != "":
+        return min(strategy_count, env_int("TAXHARNESS_Z3_RACE_THREADS", strategy_count, minimum=1))
+    if _RACE_THREADS is not None:
+        return min(strategy_count, _RACE_THREADS)
+    return strategy_count
 
 
 def set_timeout_floor_ms(ms: int) -> None:
@@ -232,6 +247,35 @@ def _race_solve(constraints: list, budget: int, tactic=None):
         lambda ctx=ctx2: Then("simplify", "propagate-values", "solve-eqs", "smt", ctx=ctx).solver(),
     ))
 
+    concurrency = _effective_race_threads(len(strategies))
+    if concurrency <= 1:
+        seq_reasons: list[str] = []
+        probe_ms = min(2_000, remaining_ms // (len(strategies) * 2))
+        attempts: list[tuple[tuple[int, Context, list, object], int | None]] = (
+            [(strategies[1], probe_ms), (strategies[2], probe_ms)] if probe_ms >= 50 and len(strategies) >= 3 else []
+        ) + [(entry, None) for entry in strategies]
+        full_seen = 0
+        for (_, ctx, local_c, make_slv), fixed_ms in attempts:
+            cap_ms = fixed_ms if fixed_ms is not None else max(1, max(1, budget - int((time.perf_counter() - started) * 1000)) // (len(strategies) - full_seen))
+            full_seen += fixed_ms is None
+            try:
+                slv = make_slv()
+                slv.set("timeout", cap_ms)
+                slv.add(local_c)
+                res = slv.check()
+                if res == sat:
+                    _verify_sat_model(slv.model(), local_c)
+                if res in (sat, unsat):
+                    return res, (slv if ctx is main_ctx() else _ContextTranslatingSolver(slv, ctx))
+                if fixed_ms is None:
+                    seq_reasons.append(slv.reason_unknown())
+            except (Z3Exception, RuntimeError) as exc:
+                if fixed_ms is None:
+                    seq_reasons.append(str(exc))
+        detail = "; ".join(seq_reasons) if seq_reasons else "unknown"
+        raise CheckError(1, f"solver timeout or unknown: {detail}")
+
+    active_strategies = strategies[:concurrency]
     lock = threading.Lock()
     done = threading.Event()
     winner: dict[str, object] = {"result": None, "solver": None, "idx": None}
@@ -239,7 +283,7 @@ def _race_solve(constraints: list, budget: int, tactic=None):
     errors: list[CheckError] = []
 
     def _interrupt_losers(winner_idx: int) -> None:
-        for other_idx, other_ctx, _, _ in strategies:
+        for other_idx, other_ctx, _, _ in active_strategies:
             if other_idx != winner_idx:
                 # Z3_interrupt raises Z3Exception(b'canceled') once a losing
                 # context has recorded the cancellation; interrupting losers
@@ -287,7 +331,7 @@ def _race_solve(constraints: list, budget: int, tactic=None):
 
     threads = [
         threading.Thread(target=_worker, args=(idx, ctx, local_c, make_slv), daemon=True)
-        for idx, ctx, local_c, make_slv in strategies
+        for idx, ctx, local_c, make_slv in active_strategies
     ]
     for thread in threads:
         thread.start()
