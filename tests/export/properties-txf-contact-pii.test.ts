@@ -58,17 +58,25 @@ describe("TXF contact PII label sanitization", () => {
 
   it("Property: strips phone numbers typed with Unicode dashes, full-width digits, or spaced separators", () => {
     fc.assert(
-      fc.property(digits(200, 999), digits(200, 999), digits(1000, 9999), fc.constantFrom(0, 1, 2), (area, exchange, line, style) => {
+      fc.property(digits(200, 999), digits(200, 999), digits(1000, 9999), fc.constantFrom(0, 1, 2), (area, exchange, lineDigits, style) => {
         const wide = (text: string) => [...text].map((digit) => String.fromCharCode(0xff10 + Number(digit))).join("");
         const tel = [
-          `${area}\u2011${exchange}\u2013${line}`,
-          `${wide(area)}-${wide(exchange)}-${wide(line)}`,
-          `(${area}) ${exchange} - ${line}`,
+          `${area}\u2011${exchange}\u2013${lineDigits}`,
+          `${wide(area)}-${wide(exchange)}-${wide(lineDigits)}`,
+          `(${area}) ${exchange} - ${lineDigits}`,
         ][style]!;
         const text = exportTxf(lotReturn(`ACME ${tel} CORP`));
-        expect(text).toContain("ACME CORP");
-        expect(text).not.toContain(line);
-        expect(text).not.toContain(wide(line));
+        const labels = text
+          .split(/\r?\n/)
+          .filter((entry) => entry.startsWith("P"))
+          .map((entry) => entry.slice(1));
+        expect(text).toContain("D12/31/2025");
+        expect(labels).toContain("ACME CORP");
+        for (const label of labels) {
+          expect(label).not.toContain(tel);
+          expect(label).not.toContain(lineDigits);
+          expect(label).not.toContain(wide(lineDigits));
+        }
       }),
       { numRuns: 60 },
     );
