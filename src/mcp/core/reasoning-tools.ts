@@ -205,6 +205,10 @@ function explainLine(args: Record<string, unknown>, limits?: ComplexityLimits, i
       true,
     );
   }
+  const form1040Matches =
+    form === null && !stateCode && selected.form !== "Form 1040"
+      ? pool.filter((line) => line.form === "Form 1040" && line.line.toLowerCase().replace(/[a-z]+$/, "") === wanted)
+      : [];
   const sanitize = createDiagnosticSanitizer(labels);
   const localInput = includeLocalRecordIds ? data : undefined;
   const includeGraph = args.includeGraph !== false;
@@ -235,6 +239,9 @@ function explainLine(args: Record<string, unknown>, limits?: ComplexityLimits, i
     filingStatus: provenance.filingStatus,
     scope,
     line: sanitizeLine(selected, sanitize, localInput),
+    ...(form1040Matches.length > 0
+      ? { note: `This is ${selected.form}. For Form 1040, ask for line ${form1040Matches.map((line) => line.line).join(" or ")}.` }
+      : {}),
     ...(graph ? { graph } : {}),
     warnings: withConfirmable(sanitizeDiagnostics(result.warnings, sanitize)),
   });

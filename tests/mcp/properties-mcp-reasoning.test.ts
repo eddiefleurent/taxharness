@@ -294,6 +294,25 @@ describe("UI and MCP parity for explain and gaps", () => {
     expect(payloadOf<{ issues: Array<{ path: string }> }>(invalid).issues[0]!.path.startsWith("before.input")).toBe(true);
   });
 
+  it("points a bare line number found only on a schedule back to the matching Form 1040 line", () => {
+    const input = {
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "none",
+      w2s: [{ id: "w", owner: "primary", employer: "A", box1WagesCents: 30_000_000, box2FedWithheldCents: 0 }],
+      form1099Ints: [{ id: "i", payer: "B", box1InterestCents: 6_000_000 }],
+    };
+    type Explained = { line: { form: string; line: string }; note?: string };
+    const bare = ok<Explained>(dispatchReasoningTool("taxharness_explain_line", { input, line: "12" }));
+    expect(bare.line.form).toBe("Schedule 2");
+    expect(bare.note).toContain("12e");
+    const named = ok<Explained>(dispatchReasoningTool("taxharness_explain_line", { input, line: "12", form: "Schedule 2" }));
+    expect(named).not.toHaveProperty("note");
+    const form1040 = ok<Explained>(dispatchReasoningTool("taxharness_explain_line", { input, line: "12e" }));
+    expect(form1040.line.form).toBe("Form 1040");
+    expect(form1040).not.toHaveProperty("note");
+  });
+
   it("reads a blank state as federal and holds each diff side to the limits on its own", () => {
     const input = syntheticHouseholds()[0]!.input;
     const blank = ok<{ scope: string }>(dispatchReasoningTool("taxharness_explain_line", { input, state: "  " }));

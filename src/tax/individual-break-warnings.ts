@@ -92,7 +92,7 @@ export function individualBreakWarnings(
     warnings.push({
       code: "SAVERS_CREDIT_POSSIBLE",
       message:
-        "Retirement plan or IRA contributions appear on this return and AGI is within the Retirement Savings Contributions Credit range for the filing status. If each contributor was 18 or older, not a full-time student, and not claimed as a dependent, Form 8880 may apply. Enter the contributions to compute it.",
+        "Retirement plan or IRA contributions appear on this return and AGI is within the Retirement Savings Contributions Credit range for the filing status. If each contributor was 18 or older, not a full-time student, and not claimed as a dependent, Form 8880 may apply. Enter the eligible contributions in saversCredit to compute it, even if they already appear on a W-2.",
     });
   }
 

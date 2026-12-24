@@ -8,6 +8,7 @@ import { rollForwardHubReturn } from "../../workspace/lineage.js";
 import { LOCAL_COMPLEXITY_LIMITS } from "../../workspace/local-limits.js";
 import { sanitizeStoreError, storeErrorFlags } from "../../workspace/lock.js";
 import { applyOperations, parseOperations, SETTABLE_FIELDS, WORKSPACE_COLLECTIONS } from "../../workspace/patch.js";
+import { clearedReviewedWarnings } from "../../workspace/return-edits.js";
 import { readRevision } from "../../workspace/revisions.js";
 import { openInitialWorkspace } from "../../workspace/snapshot-restore.js";
 import {
@@ -215,6 +216,7 @@ function patchWorkspace(args: Record<string, unknown>, root: string, now: () => 
     return toolResult({
       applied: applied.changes.length,
       changes: applied.changes,
+      ...clearedReviewedWarnings(record.input, normalized),
       delta: deltaPayload(evaluateLoaded(loaded.loaded), nextEval),
       ...statusPayload(nextLoaded, nextEval, { historyLimit: 5, includeHistory: args.includeHistory !== false }),
     });
