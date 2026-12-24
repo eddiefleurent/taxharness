@@ -449,3 +449,24 @@ describe("MACRS default method", () => {
     expect(profitFor(realProperty)).not.toBe(profitFor(asset({ ...realProperty, depreciation_method: flag("200DB") })));
   });
 });
+
+describe("MFS basic3.livedApartFromSpouse mapping", () => {
+  it("maps basic3.livedApartFromSpouse to mfsLivedApartAllYear and scheduleEMfsLivedApartAllYear on MFS returns only", () => {
+    const apart = mapHousehold(fixture({ basic3: { livedApartFromSpouse: flag(true) } }, "married_separately"), "us");
+    expect(apart.input.mfsLivedApartAllYear).toBe(true);
+    expect(apart.input.scheduleEMfsLivedApartAllYear).toBe(true);
+    expect(apart.warnings.some((w) => w.includes("basic3"))).toBe(false);
+
+    const together = mapHousehold(fixture({ basic3: { livedApartFromSpouse: flag(false) } }, "married_separately"), "us");
+    expect(together.input.mfsLivedApartAllYear).toBe(false);
+    expect(together.input.scheduleEMfsLivedApartAllYear).toBe(false);
+
+    const nonMfs = mapHousehold(fixture({ basic3: { livedApartFromSpouse: flag(true) } }, "single"), "us");
+    expect(nonMfs.input.mfsLivedApartAllYear).toBeUndefined();
+    expect(nonMfs.input.scheduleEMfsLivedApartAllYear).toBe(false);
+
+    const absent = mapHousehold(fixture({}, "married_separately"), "us");
+    expect(absent.input.mfsLivedApartAllYear).toBeUndefined();
+    expect(absent.input.scheduleEMfsLivedApartAllYear).toBe(false);
+  });
+});

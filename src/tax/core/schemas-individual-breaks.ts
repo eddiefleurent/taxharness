@@ -119,7 +119,7 @@ const SeHealthInsuranceInputSchema = z.object({
 const IraSpouseContributionSchema = z.object({
   traditionalContributionCents: zeroCents,
   rothContributionCents: zeroCents,
-  coveredByWorkplacePlan: falseBool,
+  coveredByWorkplacePlan: z.boolean().optional(),
   age: z.number().int().min(0).max(130).optional(),
   age50OrOlder: z.boolean().optional(),
   taxableCompensationOverrideCents: NonNegativeCentsSchema.optional(),

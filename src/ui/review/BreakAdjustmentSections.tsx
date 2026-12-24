@@ -136,6 +136,17 @@ function IraFields({ input, result, onChange }: BreakSectionProps) {
       <legend>IRA contributions (Schedule 1 line 20)</legend>
       {people.map((who) => {
         const person = input.iraDeduction?.[who];
+        const w2Covered = (input.w2s ?? []).some((w2) => w2.owner === who && w2.box13?.retirementPlan === true);
+        const explicitCovered =
+          person?.coveredByWorkplacePlan === true || (who === "spouse" && input.iraDeduction?.spouseCoveredByWorkplacePlan === true);
+        const explicitFalse =
+          !explicitCovered &&
+          (person?.coveredByWorkplacePlan === false || (who === "spouse" && input.iraDeduction?.spouseCoveredByWorkplacePlan === false));
+        const hint = w2Covered
+          ? explicitFalse
+            ? "W-2 Box 13 Retirement plan is checked and overrides the unchecked setting; update the W-2 if checked in error."
+            : "Checked from W-2 Box 13 (Retirement plan)."
+          : undefined;
         return (
           <div key={who} className="editor-grid">
             <MoneyGrid
@@ -148,7 +159,8 @@ function IraFields({ input, result, onChange }: BreakSectionProps) {
               label={
                 who === "spouse" ? "Spouse was covered by a workplace retirement plan" : "I was covered by a workplace retirement plan"
               }
-              checked={person?.coveredByWorkplacePlan === true}
+              checked={explicitCovered || w2Covered}
+              hint={hint}
               testId={`breaks-ira-${who}-covered`}
               onChange={(checked) => onChange(setIraField(input, who, "coveredByWorkplacePlan", checked || undefined))}
             />

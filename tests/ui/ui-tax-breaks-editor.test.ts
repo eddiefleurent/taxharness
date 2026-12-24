@@ -183,4 +183,11 @@ describe("tax breaks editor rendering and routing", () => {
     expect(jointHtml).not.toContain("Solar electric property");
     expect(jointHtml).toContain("ended for costs paid after 2025");
   });
+
+  it("checks the IRA workplace-plan box from W-2 box 13 Retirement plan", () => {
+    const withBox13: TaxReturnInputDraft = { ...BASE, w2s: [{ ...BASE.w2s![0]!, box13: { retirementPlan: true } }] };
+    const html = renderToStaticMarkup(createElement(TaxBreaksEditor, { input: withBox13, onChange: () => undefined }));
+    expect(html).toContain("Checked from W-2 Box 13 (Retirement plan).");
+    expect(html).toMatch(/<input[^>]*data-testid="breaks-ira-primary-covered"[^>]*checked=""/);
+  });
 });

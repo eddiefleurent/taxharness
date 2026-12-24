@@ -150,6 +150,11 @@ export function mapHousehold(
   const filingStatus = filingStatuses.get(status);
   if (!filingStatus) throw new Error("Unsupported or missing filing status");
   if (status === "qualifying_widower") warnings.push("Qualifying surviving spouse uses the engine's MFJ filing-status proxy");
+  const basic3 = data.group("basic3");
+  const livedApart = basic3.value("livedApartFromSpouse");
+  basic3.finish();
+  const livedApartBool = familyHelpers.statedYes(livedApart) ? true : familyHelpers.statedNo(livedApart) ? false : undefined;
+  const mfsLivedApartAllYear = filingStatus === "mfs" ? livedApartBool : undefined;
   const primaryAge = familyHelpers.age(form, "tp_date_of_birth", true);
   const spouseAge = familyHelpers.age(form, "sp_date_of_birth", true);
   form.ignore("account_number", "bank_account_type", "refund_method", "routing_number");
@@ -297,6 +302,7 @@ export function mapHousehold(
     taxYear: 2025,
     roundingMode: "wholeDollar",
     filingStatus,
+    ...(mfsLivedApartAllYear !== undefined ? { mfsLivedApartAllYear, scheduleEMfsLivedApartAllYear: mfsLivedApartAllYear } : {}),
     state,
     primaryAge,
     spouseAge,
