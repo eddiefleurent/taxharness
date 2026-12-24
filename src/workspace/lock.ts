@@ -33,9 +33,20 @@ const ACQUIRE_ATTEMPTS = 5;
 const BACKOFF_MS = [15, 30, 60, 120] as const;
 const GATE_ATTEMPTS = 4;
 const GATE_BACKOFF_MS = [5, 10, 20] as const;
-const RELEASE_GATE_ATTEMPTS = 3;
+const RELEASE_GATE_BACKOFF_MS = [10, 20, 40, 80, 150] as const;
+const RELEASE_GATE_BUDGET_MS = UNREADABLE_LOCK_STALE_MS + 500;
 const MAX_GATE_DEPTH = 3;
 const WAIT_WORD = new Int32Array(new SharedArrayBuffer(4));
+const ACTIVE_TOKENS_KEY = Symbol.for("taxharness.workspace.lock.activeTokens");
+
+const activeTokens = (() => {
+  const globalStore: typeof globalThis & { [ACTIVE_TOKENS_KEY]?: Set<string> } = globalThis;
+  const existing = globalStore[ACTIVE_TOKENS_KEY];
+  if (existing instanceof Set) return existing;
+  const created = new Set<string>();
+  globalStore[ACTIVE_TOKENS_KEY] = created;
+  return created;
+})();
 
 export function normalizeLockHost(raw: string): string {
   const sanitized = raw.replace(/\s/g, "_");
@@ -52,7 +63,7 @@ export function normalizeLockHost(raw: string): string {
 
 const HOST = normalizeLockHost(hostname());
 
-type Held = { fd: number; contents: string };
+type Held = { fd: number; contents: string; token: string };
 type Observed = { contents: string; ageMs: number } | null;
 type AcquireAttempt = { status: "acquired"; held: Held } | { status: "busy" };
 
@@ -93,7 +104,11 @@ function isStale(lock: { contents: string; ageMs: number }): boolean {
   if (match[1] !== HOST) return lock.ageMs >= LIVE_LOCK_STALE_MS;
   const pid = Number(match[2]);
   const started = Number(match[3]);
-  if (pid === process.pid) return !processAlive(pid, started);
+  const token = match[4] ?? "";
+  if (pid === process.pid) {
+    if (!processAlive(pid, started)) return true;
+    return !activeTokens.has(token);
+  }
   if (lock.ageMs >= LIVE_LOCK_STALE_MS) return true;
   const hostBootS = Math.round(Date.now() / 1000 - uptime());
   if (started + START_SLACK_S < hostBootS) return true;
@@ -144,7 +159,7 @@ function createLockRaw(path: string): Held {
   } finally {
     unlinkIfPresent(staging);
   }
-  return { fd, contents };
+  return { fd, contents, token };
 }
 
 function releaseLockRaw(path: string, held: Held): void {
@@ -282,7 +297,10 @@ function acquireLock(path: string): Held {
   for (let attempt = 0; attempt < ACQUIRE_ATTEMPTS; attempt += 1) {
     try {
       const result = tryAcquireUnderGate(path);
-      if (result.status === "acquired") return result.held;
+      if (result.status === "acquired") {
+        activeTokens.add(result.held.token);
+        return result.held;
+      }
     } catch (err) {
       if (!(err instanceof WorkspaceBusyError)) throw err;
     }
@@ -296,7 +314,10 @@ async function acquireLockAsync(path: string): Promise<Held> {
   for (let attempt = 0; attempt < ACQUIRE_ATTEMPTS; attempt += 1) {
     try {
       const result = tryAcquireUnderGate(path);
-      if (result.status === "acquired") return result.held;
+      if (result.status === "acquired") {
+        activeTokens.add(result.held.token);
+        return result.held;
+      }
     } catch (err) {
       if (!(err instanceof WorkspaceBusyError)) throw err;
     }
@@ -306,24 +327,48 @@ async function acquireLockAsync(path: string): Promise<Held> {
   throw new WorkspaceBusyError("Workspace is busy.");
 }
 
+function tryUnlinkHeldUnderGate(path: string, heldDev: bigint, heldIno: bigint): boolean {
+  try {
+    withGate(path, () => {
+      if (matchesHeldInode(path, heldDev, heldIno)) unlinkIfPresent(path);
+    });
+    return true;
+  } catch (err) {
+    if (!(err instanceof WorkspaceBusyError)) throw err;
+    return !matchesHeldInode(path, heldDev, heldIno);
+  }
+}
+
 function releaseLock(path: string, held: Held): void {
   try {
     const heldStat = fstatSync(held.fd, { bigint: true });
     if (!matchesHeldInode(path, heldStat.dev, heldStat.ino)) return;
-    for (let attempt = 0; attempt < RELEASE_GATE_ATTEMPTS; attempt += 1) {
-      try {
-        withGate(path, () => {
-          if (matchesHeldInode(path, heldStat.dev, heldStat.ino)) unlinkIfPresent(path);
-        });
-        return;
-      } catch (err) {
-        if (!(err instanceof WorkspaceBusyError)) throw err;
-        if (!matchesHeldInode(path, heldStat.dev, heldStat.ino)) return;
-        if (attempt + 1 >= RELEASE_GATE_ATTEMPTS) return;
-        sleepSync(GATE_BACKOFF_MS[attempt] ?? 20);
-      }
+    const deadline = Date.now() + RELEASE_GATE_BUDGET_MS;
+    for (let attempt = 0; ; attempt += 1) {
+      if (tryUnlinkHeldUnderGate(path, heldStat.dev, heldStat.ino)) return;
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) return;
+      sleepSync(Math.min(RELEASE_GATE_BACKOFF_MS[attempt] ?? 150, remaining));
     }
   } finally {
+    activeTokens.delete(held.token);
+    closeSync(held.fd);
+  }
+}
+
+async function releaseLockAsync(path: string, held: Held): Promise<void> {
+  try {
+    const heldStat = fstatSync(held.fd, { bigint: true });
+    if (!matchesHeldInode(path, heldStat.dev, heldStat.ino)) return;
+    const deadline = Date.now() + RELEASE_GATE_BUDGET_MS;
+    for (let attempt = 0; ; attempt += 1) {
+      if (tryUnlinkHeldUnderGate(path, heldStat.dev, heldStat.ino)) return;
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) return;
+      await sleepAsync(Math.min(RELEASE_GATE_BACKOFF_MS[attempt] ?? 150, remaining));
+    }
+  } finally {
+    activeTokens.delete(held.token);
     closeSync(held.fd);
   }
 }
@@ -360,6 +405,6 @@ export async function withFileLockAsync<T>(path: string, fn: () => Promise<T>): 
   try {
     return await fn();
   } finally {
-    releaseLock(path, held);
+    await releaseLockAsync(path, held);
   }
 }
