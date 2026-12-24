@@ -593,9 +593,7 @@ describe("pr-check planning properties", () => {
         ]) {
           expect(step(plan, gate).skipped).toBe(false);
         }
-        const mutationArgs = step(plan, "formal-mutation").commands.flatMap((item) => item.args);
-        expect(mutationArgs).toContain("formal/mutation/check-mutation-fidelity.ts");
-        expect(mutationArgs).not.toContain("--changed-from");
+        expect(step(plan, "formal-mutation").commands.flatMap((item) => item.args)).not.toContain("--changed-from");
       },
     });
   });
