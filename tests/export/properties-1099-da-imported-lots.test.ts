@@ -259,8 +259,8 @@ describe("Form 1099-DA imported lot reconciliation and wallet basis alignment", 
         expect(lots).toHaveLength(2);
         const reportedLot = lots.find((l) => l.reportedOn1099B === undefined)!;
         const walletLot = lots.find((l) => l.reportedOn1099B === false)!;
-        expect(reportedLot).toBeDefined();
-        expect(walletLot).toBeDefined();
+        expect(reportedLot.reportedOn1099B).toBeUndefined();
+        expect(walletLot.reportedOn1099B).toBe(false);
 
         const rec = reconcileForm1099DA(lots);
         if (Math.abs(actualDiff) <= 100) {
