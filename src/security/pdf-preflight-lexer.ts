@@ -1,18 +1,8 @@
 import { readIndirectRef } from "./pdf-preflight-indirect.js";
 export const SLASH = 0x2f;
-const HASH = 0x23;
-const PERCENT = 0x25;
-const LPAREN = 0x28;
-const RPAREN = 0x29;
-const LT = 0x3c;
-const GT = 0x3e;
-const LBRACKET = 0x5b;
-const BACKSLASH = 0x5c;
-const RBRACKET = 0x5d;
-const MAX_DICT_SCAN_BYTES = 64 * 1024;
+const [HASH, PERCENT, LPAREN, RPAREN, LT, GT, LBRACKET, BACKSLASH, RBRACKET] = [0x23, 0x25, 0x28, 0x29, 0x3c, 0x3e, 0x5b, 0x5c, 0x5d];
+const [MAX_DICT_SCAN_BYTES, MAX_NAME_LEN, MAX_FILTER_ARRAY_LEN] = [64 * 1024, 64, 64];
 const MAX_DICT_SCAN_BUDGET = MAX_DICT_SCAN_BYTES * 4;
-const MAX_NAME_LEN = 64;
-const MAX_FILTER_ARRAY_LEN = 64;
 export interface ParsedDictInfo {
   filterRef?: string;
   filters: string[];
@@ -21,6 +11,7 @@ export interface ParsedDictInfo {
   lengthRef: string | null;
   lengthInvalid: boolean;
   type: string | null;
+  typeOffset?: number;
   typeInvalid: boolean;
   subtype: string | null;
   subtypeInvalid: boolean;
@@ -70,11 +61,8 @@ export function skipLiteralString(bytes: Uint8Array, offset: number, limit: numb
     if (b === BACKSLASH) {
       if (i + 1 >= limit) return -1;
       i += 1;
-    } else if (b === LPAREN) {
-      depth += 1;
-    } else if (b === RPAREN && --depth === 0) {
-      return i + 1;
-    }
+    } else if (b === LPAREN) depth += 1;
+    else if (b === RPAREN && --depth === 0) return i + 1;
   }
   return -1;
 }
@@ -117,13 +105,8 @@ export function readPdfName(bytes: Uint8Array, slashOffset: number, limit = byte
 function readDirectInt(bytes: Uint8Array, offset: number, limit: number): { value: number; end: number } | null {
   let i = skipWsAndComments(bytes, offset, limit);
   if (i >= limit) return null;
-  let sign = 1;
-  if (bytes[i] === 0x2d) {
-    sign = -1;
-    i += 1;
-  } else if (bytes[i] === 0x2b) {
-    i += 1;
-  }
+  const sign = bytes[i] === 0x2d ? -1 : 1;
+  if (bytes[i] === 0x2d || bytes[i] === 0x2b) i += 1;
   const start = i;
   let value = 0;
   while (i < limit && (bytes[i] ?? 0) >= 0x30 && (bytes[i] ?? 0) <= 0x39) {
@@ -180,27 +163,24 @@ function parseDictEnd(
   start: number,
   maxEnd: number,
   pivot: number,
-  budget: { remaining: number },
+  budget: { remaining: number; failedStarts?: ReadonlySet<number> },
   innerStart: number | null,
   excluded?: ByteRange[],
 ): { end: number; sawPivot: boolean } | null {
   let depth = 1;
+  let arrayDepth = 0;
   let sawPivot = false;
   let i = start + 2;
   while (i < maxEnd) {
     if (budget.remaining <= 0) return null;
     budget.remaining -= 1;
-    if (innerStart !== null && i === innerStart) return null;
-    if (i === pivot && depth === 1) sawPivot = true;
+    if ((innerStart !== null && i === innerStart) || budget.failedStarts?.has(i)) return null;
+    if (i === pivot && depth === 1 && arrayDepth === 0) sawPivot = true;
     const b = bytes[i];
     if (b === undefined) return null;
     if (b === PERCENT || b === LPAREN || (b === LT && (i + 1 >= maxEnd || bytes[i + 1] !== LT))) {
-      const next =
-        b === PERCENT
-          ? skipComment(bytes, i, maxEnd)
-          : b === LPAREN
-            ? skipLiteralString(bytes, i, maxEnd)
-            : skipHexString(bytes, i, maxEnd);
+      const skip = b === PERCENT ? skipComment : b === LPAREN ? skipLiteralString : skipHexString;
+      const next = skip(bytes, i, maxEnd);
       if (next < 0) return null;
       if (b === LPAREN && excluded) excluded.push({ start: i, end: next });
       budget.remaining -= next - i - 1;
@@ -212,37 +192,58 @@ function parseDictEnd(
       depth -= 1;
       i += 2;
       if (depth === 0) return { end: i, sawPivot };
+    } else if (b === LBRACKET || b === RBRACKET) {
+      arrayDepth = b === LBRACKET ? arrayDepth + 1 : Math.max(0, arrayDepth - 1);
+      i += 1;
     } else {
       i += 1;
     }
   }
   return null;
 }
-export function findEnclosingDict(bytes: Uint8Array, pivot: number): { start: number; end: number } | null {
-  const minStart = Math.max(0, pivot - MAX_DICT_SCAN_BYTES);
-  const budget = { remaining: MAX_DICT_SCAN_BUDGET };
+export function findEnclosingDict(
+  bytes: Uint8Array,
+  pivot: number,
+  scanBudget?: { remaining: number },
+  scanCache?: { safeBelow: number },
+): { start: number; end: number } | null {
+  const initial = scanBudget ? scanBudget.remaining : MAX_DICT_SCAN_BUDGET;
+  if (initial <= 0) return null;
+  const scanWindow = scanBudget ? Math.max(MAX_DICT_SCAN_BYTES, Math.min(bytes.length, initial)) : MAX_DICT_SCAN_BYTES;
+  const cachedFloor = scanCache && pivot >= scanCache.safeBelow ? scanCache.safeBelow : 0;
+  const minStart = Math.max(0, pivot - scanWindow, cachedFloor);
+  const failedStarts = new Set<number>();
+  const budget: { remaining: number; failedStarts?: ReadonlySet<number> } = { remaining: initial, failedStarts };
+  const finish = (res: { start: number; end: number } | null) => {
+    if (scanBudget) scanBudget.remaining -= initial - Math.max(0, budget.remaining);
+    return res;
+  };
   let best: { start: number; end: number } | null = null;
   let sawLexicalOpener = false;
+  let safePrefix = true;
   for (let i = pivot - 1; i >= minStart; i--) {
+    if (budget.remaining <= 0) return finish(null);
+    budget.remaining -= 1;
     const b = bytes[i];
-    if (b === LPAREN || b === PERCENT || (b === LT && bytes[i + 1] !== LT && bytes[i - 1] !== LT)) {
-      sawLexicalOpener = true;
-    }
+    if (b === LPAREN || b === PERCENT || (b === LT && bytes[i + 1] !== LT && bytes[i - 1] !== LT)) sawLexicalOpener = true;
     if (i > minStart && b === LT && bytes[i - 1] === LT) {
       const start = i - 1;
       if (best === null || sawLexicalOpener) {
-        const maxEnd = Math.min(bytes.length, start + MAX_DICT_SCAN_BYTES);
+        const maxEnd = Math.min(bytes.length, start + scanWindow);
         const parsed = parseDictEnd(bytes, start, maxEnd, pivot, budget, best?.start ?? null);
-        if (budget.remaining <= 0) return null;
+        if (budget.remaining <= 0) return finish(null);
         if (parsed?.sawPivot && parsed.end > pivot) {
           best = { start, end: parsed.end };
           sawLexicalOpener = false;
-        }
+        } else if (parsed === null && best === null) failedStarts.add(start);
+        else if (parsed && parsed.end > pivot) safePrefix = false;
       }
       i -= 1;
     }
   }
-  return best;
+  if (scanCache && best === null && safePrefix && budget.remaining > 0 && pivot - scanWindow <= cachedFloor)
+    scanCache.safeBelow = Math.max(scanCache.safeBelow, pivot);
+  return finish(best);
 }
 function readDirectName(bytes: Uint8Array, offset: number, limit: number): { name: string; end: number } | null {
   const valOffset = skipWsAndComments(bytes, offset, limit);
@@ -387,6 +388,7 @@ export function parseTopLevelDict(bytes: Uint8Array, start: number, end: number)
     }
     const dup = seen.has(parsed.name);
     seen.add(parsed.name);
+    if (parsed.name === "Type" && !dup) info.typeOffset = i;
     const next = parseTrackedValue(bytes, parsed.name, valStart, limit, info, dup);
     if (next < 0) {
       info.invalid = true;
