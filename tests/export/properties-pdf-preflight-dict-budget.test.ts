@@ -33,11 +33,7 @@ function wrapStreamPdf(dictBody: string, body: Uint8Array, extraObjs = ""): Uint
   ]);
 }
 
-function wrapOverlappingStreamPdf(kind: "ObjStm" | "XRef", innerBody: Uint8Array, padding: string): Uint8Array<ArrayBuffer> {
-  const fields = kind === "XRef" ? "/Size 10 /W [1 2 1]" : "/N 1 /First 0";
-  const innerPrefix = encoder.encode(
-    `${padding}<< /Type /${kind} ${fields} /Filter /FlateDecode /Length ${innerBody.byteLength} >>\nstream\n`,
-  );
+function wrapOverlappingStreamPdfWithPrefix(innerBody: Uint8Array, innerPrefix: Uint8Array): Uint8Array<ArrayBuffer> {
   const innerSuffix = encoder.encode("\nendstream\n");
   const outerBody = concatBytes([innerPrefix, innerBody, innerSuffix]);
   return concatBytes([
@@ -45,6 +41,14 @@ function wrapOverlappingStreamPdf(kind: "ObjStm" | "XRef", innerBody: Uint8Array
     outerBody,
     encoder.encode("endstream\nendobj\n%%EOF\n"),
   ]);
+}
+
+function wrapOverlappingStreamPdf(kind: "ObjStm" | "XRef", innerBody: Uint8Array, padding: string): Uint8Array<ArrayBuffer> {
+  const fields = kind === "XRef" ? "/Size 10 /W [1 2 1]" : "/N 1 /First 0";
+  const innerPrefix = encoder.encode(
+    `${padding}<< /Type /${kind} ${fields} /Filter /FlateDecode /Length ${innerBody.byteLength} >>\nstream\n`,
+  );
+  return wrapOverlappingStreamPdfWithPrefix(innerBody, innerPrefix);
 }
 
 function deflateStages(payload: Uint8Array, stages: number): Uint8Array<ArrayBuffer> {
@@ -185,6 +189,54 @@ describe("compressed PDF scan work", () => {
     });
   });
 
+  it("detects compressed stream dictionaries hidden behind a percent byte inside an outer stream body", async () => {
+    await runAsyncProperty({
+      name: "stream body percent prefixes do not hide compressed stream dictionaries",
+      runs: 12,
+      baseSeed: 0x0f1a_0096,
+      generate: (rng) => ({
+        kind: rng.pick(["ObjStm", "XRef"] as const),
+        prefix: rng.pick(["%", "A%", "(50%)", "text 100%"] as const),
+        payload: new Uint8Array(deflateSync(new Uint8Array(rng.int(0, 64)).fill(rng.int(0, 255)))),
+      }),
+      check: async ({ kind, prefix, payload }) => {
+        const fields = kind === "XRef" ? "/Size 10 /W [1 2 1]" : "/N 1 /First 0";
+        const innerPrefix = encoder.encode(
+          `${prefix}<< /Type /${kind} ${fields} /Filter /FlateDecode /Length ${payload.byteLength} >>\nstream\n`,
+        );
+        const pdf = wrapOverlappingStreamPdfWithPrefix(payload, innerPrefix);
+        expect(preflightPdfStructure(pdf, 20_000_000)).toEqual({ compressed: true });
+        await expect(preflightPdfBytes(pdf, 20_000_000)).resolves.toEqual({ compressed: true });
+      },
+    });
+  });
+
+  it("detects compressed stream dictionaries larger than the dictionary scan window inside an outer stream body", async () => {
+    await runAsyncProperty({
+      name: "large nested stream dictionaries are recorded within budget",
+      runs: 8,
+      baseSeed: 0x0f1a_0097,
+      generate: (rng) => ({
+        kind: rng.pick(["ObjStm", "XRef"] as const),
+        padPosition: rng.pick(["before", "after"] as const),
+        padLength: rng.pick([65_536, 70_000, 96_000]),
+        payload: new Uint8Array(deflateSync(new Uint8Array(rng.int(0, 64)).fill(rng.int(0, 255)))),
+      }),
+      check: async ({ kind, padPosition, padLength, payload }) => {
+        const fields = kind === "XRef" ? "/Size 10 /W [1 2 1]" : "/N 1 /First 0";
+        const pad = `/Pad (${"A".repeat(padLength)})`;
+        const dict =
+          padPosition === "before"
+            ? `<< ${pad} /Type /${kind} ${fields} /Filter /FlateDecode /Length ${payload.byteLength} >>`
+            : `<< /Type /${kind} ${fields} ${pad} /Filter /FlateDecode /Length ${payload.byteLength} >>`;
+        const innerPrefix = encoder.encode(`${dict}\nstream\n`);
+        const pdf = wrapOverlappingStreamPdfWithPrefix(payload, innerPrefix);
+        expect(preflightPdfStructure(pdf, 20_000_000)).toEqual({ compressed: true });
+        await expect(preflightPdfBytes(pdf, 20_000_000)).resolves.toEqual({ compressed: true });
+      },
+    });
+  });
+
   it("rejects a compressed bomb hidden inside an outer declared stream body", async () => {
     const bomb = deflateStages(new Uint8Array(INGEST_MAX_PDF_STREAM_BYTES + 64 * 1024), 1);
     const pdf = wrapOverlappingStreamPdf("ObjStm", bomb, "P");
@@ -274,6 +326,29 @@ describe("compressed PDF scan work", () => {
         const doc = await PDFDocument.create();
         doc.addPage([200, 200]);
         const body = encoder.encode(`${prefix}/Type /${kind}${suffix}`);
+        doc.context.register(PDFRawStream.of(doc.context.obj({ Type: "EmbeddedFile", Length: body.byteLength }), body));
+        const bytes = await doc.save({ useObjectStreams: false });
+        expect(preflightPdfStructure(bytes, 20_000_000)).toEqual({ compressed: false });
+        await expect(preflightPdfBytes(bytes, 20_000_000)).resolves.toEqual({ compressed: false });
+        const loaded = await PDFDocument.load(bytes);
+        expect(loaded.getPageCount()).toBe(1);
+      },
+    });
+  });
+
+  it("accepts valid PDFs whose 1 MiB plain-text attachment contains standalone /Type /ObjStm text", async () => {
+    await runAsyncProperty({
+      name: "standalone attachment type markers keep dictionary lookups local",
+      runs: 6,
+      baseSeed: 0x0f1a_0098,
+      generate: (rng) => ({ padLength: 1024 * 1024 - rng.int(0, 1024), gap: rng.int(1, 64) }),
+      check: async ({ padLength, gap }) => {
+        const doc = await PDFDocument.create();
+        doc.addPage([200, 200]);
+        const phrases = ["ObjStm text one", "ObjStm text two", "ObjStm text three"]
+          .map((label) => `/Type /ObjStm ${label}`)
+          .join(`\n${"B".repeat(gap)}\n`);
+        const body = encoder.encode(`${"A".repeat(padLength)}\n${phrases}\n`);
         doc.context.register(PDFRawStream.of(doc.context.obj({ Type: "EmbeddedFile", Length: body.byteLength }), body));
         const bytes = await doc.save({ useObjectStreams: false });
         expect(preflightPdfStructure(bytes, 20_000_000)).toEqual({ compressed: false });

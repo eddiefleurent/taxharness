@@ -3,6 +3,7 @@ export const SLASH = 0x2f;
 const [HASH, PERCENT, LPAREN, RPAREN, LT, GT, LBRACKET, BACKSLASH, RBRACKET] = [0x23, 0x25, 0x28, 0x29, 0x3c, 0x3e, 0x5b, 0x5c, 0x5d];
 const [MAX_DICT_SCAN_BYTES, MAX_NAME_LEN, MAX_FILTER_ARRAY_LEN] = [64 * 1024, 64, 64];
 const MAX_DICT_SCAN_BUDGET = MAX_DICT_SCAN_BYTES * 4;
+const MAX_DICT_SCAN_WINDOW = MAX_DICT_SCAN_BYTES * 2;
 export interface ParsedDictInfo {
   filterRef?: string;
   filters: string[];
@@ -206,9 +207,10 @@ export function findEnclosingDict(
   pivot: number,
   scanBudget?: { remaining: number },
 ): { start: number; end: number } | null {
-  const initial = scanBudget ? Math.min(MAX_DICT_SCAN_BUDGET, scanBudget.remaining) : MAX_DICT_SCAN_BUDGET;
+  const initial = scanBudget ? scanBudget.remaining : MAX_DICT_SCAN_BUDGET;
   if (initial <= 0) return null;
-  const minStart = Math.max(0, pivot - MAX_DICT_SCAN_BYTES);
+  const scanWindow = Math.min(bytes.length, scanBudget ? MAX_DICT_SCAN_WINDOW : MAX_DICT_SCAN_BYTES);
+  const minStart = Math.max(0, pivot - scanWindow);
   const budget = { remaining: initial };
   const finish = (res: { start: number; end: number } | null) => {
     if (scanBudget) scanBudget.remaining -= initial - Math.max(0, budget.remaining);
@@ -224,7 +226,7 @@ export function findEnclosingDict(
     if (i > minStart && b === LT && bytes[i - 1] === LT) {
       const start = i - 1;
       if (best === null || sawLexicalOpener) {
-        const maxEnd = Math.min(bytes.length, start + MAX_DICT_SCAN_BYTES);
+        const maxEnd = Math.min(bytes.length, start + scanWindow);
         const parsed = parseDictEnd(bytes, start, maxEnd, pivot, budget, best?.start ?? null);
         if (budget.remaining <= 0) return finish(null);
         if (parsed?.sawPivot && parsed.end > pivot) {
