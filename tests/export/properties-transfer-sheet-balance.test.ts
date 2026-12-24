@@ -5,8 +5,9 @@ import { FORM_1040_2026_FIELDS, mapForm10402026Fields } from "../../src/export/f
 import { ExportReconciliationError, reconcileTransferSheet } from "../../src/export/reconcile/runtime-reconcile.js";
 import { buildFilingTransferSheet, type FilingLine } from "../../src/export/transfer-sheet.js";
 import { sumSafeCents } from "../../src/tax/core/money.js";
-import type { RoundingMode, TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
+import { type RoundingMode, type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import { buildReturnProvenance } from "../../src/tax/provenance/line-provenance.js";
 import { ROUNDING_MODES, runProperty } from "../helpers/property-harness.js";
 
 type BalanceCase = {
@@ -98,6 +99,11 @@ describe("Transfer Sheet balance lines match Form 1040 lines 34, 35a, 37, and 38
         const actual = transferSheetSnapshot(sheet);
         expect(actual).toEqual(expected);
         expect(() => reconcileTransferSheet(result, sheet)).not.toThrow();
+        const provenance = buildReturnProvenance(TaxReturnInputSchema.parse(input), result);
+        const line35aTrace = provenance.federal.find((entry) => entry.form === "Form 1040" && entry.line === "35a");
+        expect(line35aTrace).toBeDefined();
+        expect(line35aTrace?.steps.length ?? 0).toBeGreaterThan(0);
+        expect(line35aTrace?.amountCents).toBe(actual.line35a ?? 0);
 
         seen.add(`year-${testCase.taxYear}`);
         seen.add(`mode-${testCase.roundingMode}`);
