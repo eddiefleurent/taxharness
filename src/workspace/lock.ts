@@ -282,6 +282,24 @@ function releaseLock(path: string, held: Held): void {
   }
 }
 
+export type TryLockResult<T> = { acquired: true; value: T } | { acquired: false };
+
+export function tryWithFileLock<T>(path: string, fn: () => T): TryLockResult<T> {
+  let result: AcquireAttempt;
+  try {
+    result = tryAcquireUnderGate(path);
+  } catch (err) {
+    if (err instanceof WorkspaceBusyError) return { acquired: false };
+    throw err;
+  }
+  if (result.status !== "acquired") return { acquired: false };
+  try {
+    return { acquired: true, value: fn() };
+  } finally {
+    releaseLock(path, result.held);
+  }
+}
+
 export function withFileLock<T>(path: string, fn: () => T): T {
   const held = acquireLock(path);
   try {

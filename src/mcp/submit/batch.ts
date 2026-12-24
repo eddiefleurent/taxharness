@@ -14,7 +14,6 @@ import {
   purgeExpiredBatches,
   readBatch,
   sanitizeBatchStoreError,
-  sweepExpiredBatches,
   sweepExpiredBatchesLocked,
   withBatchLock,
   withBatchLockAsync,
@@ -132,7 +131,6 @@ export function createStagedSubmit(submitOptions: StagedSubmitOptions = {}) {
           return result({ token, pageCount });
         });
       }
-      sweepExpiredBatches(root, nowMs);
       const dir = existingStagedBatchesDir(root);
       if (dir === null) return error("Batch not found or expired.");
       if (action.action === "discard") {
