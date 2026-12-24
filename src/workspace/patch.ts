@@ -3,10 +3,14 @@ import { isRecord } from "../tax/core/guards.js";
 import { TaxReturnInputSchema } from "../tax/core/schemas.js";
 import {
   COLLECTION_NAMES,
-  closestCollectionName,
+  collectionFieldIssue,
   collectSchemaArrayPaths,
+  dottedSetFieldIssue,
   initializeParentDefaults,
+  knownCollection,
+  OBJECT_COLLECTIONS,
   PRIMITIVE_COLLECTIONS,
+  parseOperationIssue,
   resolveFieldSchema,
   WORKSPACE_COLLECTIONS,
   type WorkspaceCollection,
@@ -22,13 +26,14 @@ const TOP_LEVEL_COLLECTIONS: ReadonlySet<string> = new Set(
 export const SETTABLE_FIELDS = Object.keys(TaxReturnInputSchema.shape)
   .filter((key) => !TOP_LEVEL_COLLECTIONS.has(key))
   .sort();
+const SET_FIELDS = [...SETTABLE_FIELDS, ...OBJECT_COLLECTIONS];
 
 const ScalarSchema = z.union([z.string(), z.number().finite(), z.boolean()]);
 const RecordSchema = z.record(z.string(), z.unknown());
 const SelectorFields = { id: z.string().min(1).max(200).optional(), index: z.number().int().min(0).max(25_000).optional() };
 
 const WorkspaceOperationSchema = z.discriminatedUnion("op", [
-  z.object({ op: z.literal("set"), field: z.enum(SETTABLE_FIELDS), value: z.unknown() }).strict(),
+  z.object({ op: z.literal("set"), field: z.enum(SET_FIELDS), value: z.unknown() }).strict(),
   z.object({ op: z.literal("merge"), field: z.enum(SETTABLE_FIELDS), value: RecordSchema }).strict(),
   z
     .object({
@@ -187,6 +192,31 @@ function pickScalar(
   return { ok: true, value: chosen };
 }
 
+function applySetCollection(
+  input: Record<string, unknown>,
+  col: WorkspaceCollection,
+  value: unknown,
+  where: string,
+): AppliedChange | { path: string; message: string } {
+  const path = WORKSPACE_COLLECTIONS[col];
+  if (readCollection(input, path).length > 0 || !Array.isArray(value)) {
+    return collectionFieldIssue(col, `${where}.field`);
+  }
+  const items: unknown[] = [];
+  for (const [idx, item] of value.entries()) {
+    if (!isRecord(item)) {
+      return { path: `${where}.value.${idx}`, message: `op "set" on collection "${col}" requires each element to be a record object.` };
+    }
+    const id = item.id;
+    if (typeof id === "string" && items.some((entry) => isRecord(entry) && entry.id === id)) {
+      return { path: `${where}.value.${idx}.id`, message: "A record with that id already exists in this collection." };
+    }
+    items.push(cloneJson(item));
+  }
+  writeCollection(input, path, items);
+  return { op: "set", target: col };
+}
+
 function applyOne(
   input: Record<string, unknown>,
   operation: WorkspaceOperation,
@@ -194,6 +224,8 @@ function applyOne(
 ): AppliedChange | { path: string; message: string } {
   if (operation.op === "set") {
     if (!Object.hasOwn(operation, "value")) return { path: `${where}.value`, message: "set needs a value; pass null to clear the field." };
+    const col = knownCollection(operation.field);
+    if (col !== undefined && !PRIMITIVE_COLLECTIONS.has(col)) return applySetCollection(input, col, operation.value, where);
     if (operation.value === null || operation.value === undefined) delete input[operation.field];
     else input[operation.field] = cloneJson({ value: operation.value }).value;
     return { op: "set", target: operation.field };
@@ -272,103 +304,6 @@ function applyOne(
   items[found.index] = merged;
   writeCollection(input, path, items);
   return { op: "update", target: operation.collection, ...selector };
-}
-
-function dottedSetFieldIssue(raw: unknown, index: number): { path: string; message: string } | null {
-  if (!isRecord(raw) || raw.op !== "set" || typeof raw.field !== "string") return null;
-  const field = raw.field.trim();
-  if (!field.includes(".")) return null;
-  const shown = /^[A-Za-z][A-Za-z0-9_.]{0,119}$/.test(field) ? ` (got "${field}")` : "";
-  return {
-    path: `operations.${index}.field`,
-    message: `field must be a top-level TaxReturnInput key, not a dotted path${shown}. Replace the whole nested object with op "set" and value, or use op "update" with collection, id, and changes for array records.`,
-  };
-}
-
-const OP_ALLOWED_KEYS: Record<string, string> = {
-  set: 'op "set" accepts: op, field, value.',
-  merge: 'op "merge" accepts: op, field, value.',
-  add: 'op "add" accepts: op, collection, record (object collections) or value (primitive collections).',
-  update: 'op "update" accepts: op, collection, id or index, changes (object collections) or value (primitive collections).',
-  remove: 'op "remove" accepts: op, collection, id or index.',
-};
-
-function knownCollection(raw: unknown): WorkspaceCollection | undefined {
-  if (typeof raw !== "string") return undefined;
-  const trimmed = raw.trim();
-  return COLLECTION_NAMES.find((name) => name === trimmed);
-}
-
-function collectionAsFieldIssue(raw: unknown, path: string): { path: string; message: string } | null {
-  if (!isRecord(raw) || (raw.op !== "set" && raw.op !== "merge")) return null;
-  const col = knownCollection(raw.field);
-  if (col === undefined) return null;
-  if (PRIMITIVE_COLLECTIONS.has(col)) {
-    return {
-      path,
-      message: `"${col}" is a primitive collection, not a settable field. Use op "add" with collection: "${col}" and value, op "update" with collection, index, and value, or op "remove" with collection and index.`,
-    };
-  }
-  return {
-    path,
-    message: `"${col}" is a collection, not a settable field. Use op "add" with collection: "${col}" and record, op "update" with collection, id (or index), and changes, or op "remove" with collection and id (or index).`,
-  };
-}
-
-function opKeyGuidance(raw: unknown, key: PropertyKey | undefined): string | null {
-  if (!isRecord(raw) || (raw.op !== "add" && raw.op !== "update")) return null;
-  if (key !== "value" && key !== "record" && key !== "changes") return null;
-  const col = knownCollection(raw.collection);
-  const payloadKey = raw.op === "add" ? "record" : "changes";
-  if (col !== undefined && PRIMITIVE_COLLECTIONS.has(col)) {
-    return `Primitive collection "${col}" takes a scalar in "value" (string, number, or boolean) for op "${raw.op}".`;
-  }
-  if (col !== undefined) {
-    const example =
-      raw.op === "add"
-        ? `{ op: "add", collection: "${col}", record: { ... } }`
-        : `{ op: "update", collection: "${col}", id, changes: { ... } }`;
-    return `op "${raw.op}" on collection "${col}" requires "${payloadKey}" (object), not "value". Use ${example}.`;
-  }
-  return `op "${raw.op}" uses "${payloadKey}" (object) for object collections and "value" (scalar) for primitive collections.`;
-}
-
-function parseOperationIssue(
-  issue: { path: PropertyKey[]; code: string; message: string },
-  raw: unknown,
-): { path: string; message: string } {
-  const index = typeof issue.path[0] === "number" ? issue.path[0] : 0;
-  const rawOp = Array.isArray(raw) ? raw[index] : undefined;
-  const path = ["operations", ...issue.path.map(String)].join(".");
-  const dotted = dottedSetFieldIssue(rawOp, index);
-  if (dotted) return dotted;
-  const key = issue.path.at(-1);
-  if (key === "field") {
-    const collectionField = collectionAsFieldIssue(rawOp, path);
-    if (collectionField) return collectionField;
-    const opName = isRecord(rawOp) && rawOp.op === "merge" ? "merge" : "set";
-    return {
-      path,
-      message: `Unknown field for op="${opName}". field must be a top-level non-collection TaxReturnInput key, not a dotted path; replace the whole nested object or use op "add"/"update"/"remove" with collection for arrays. Use workspace_status with includeFields:true for settableFields.`,
-    };
-  }
-  const guided = opKeyGuidance(rawOp, key);
-  if (guided) return { path, message: guided };
-  if (key === "collection") {
-    const rawCollection = isRecord(rawOp) ? rawOp.collection : undefined;
-    const trimmed = typeof rawCollection === "string" ? rawCollection.trim() : "";
-    const shown = /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(trimmed) ? ` (got "${trimmed}")` : "";
-    const suggestion = closestCollectionName(rawCollection);
-    const hint = suggestion ? ` Did you mean "${suggestion}"?` : "";
-    return { path, message: `Unknown collection${shown}.${hint} Use workspace_status with includeFields:true to list collection names.` };
-  }
-  if (issue.code === "unrecognized_keys") {
-    const opHint =
-      isRecord(rawOp) && typeof rawOp.op === "string" && Object.hasOwn(OP_ALLOWED_KEYS, rawOp.op) ? ` ${OP_ALLOWED_KEYS[rawOp.op]}` : "";
-    return { path, message: `Unrecognized field(s) in operation.${opHint}` };
-  }
-  const message = issue.message.length > 240 ? `${issue.message.slice(0, 200)}…` : issue.message;
-  return { path, message };
 }
 
 export function parseOperations(
