@@ -11,6 +11,7 @@ import { disabilityPensionReview } from "./disability-retirement.js";
 import { equityCompWarnings } from "./equity-comp-reconciler.js";
 import { basketVintages } from "./form-1116-vintages.js";
 import type { Form6251Result } from "./form-6251.js";
+import { nonJointSpouseWarnings } from "./non-joint-spouse-guards.js";
 import { hasConfirmedPriorYearStateRefundWorksheet, isMissingPriorYearSaltCapFor2026 } from "./state-tax-refund.js";
 import type { WashSaleChainResult } from "./wash-sale-chains.js";
 
@@ -143,30 +144,6 @@ function socialSecurityWarnings(input: TaxReturnInput, includedW2s: W2[]): Engin
     });
   });
   return warnings;
-}
-
-function nonJointSpouseWarnings(input: TaxReturnInput, excludedW2Count: number): EngineWarning[] {
-  if (input.filingStatus === "mfj") return [];
-  const spouseScheduleC =
-    (input.scheduleCOwner === "spouse" && input.scheduleCNetProfitCents !== 0) ||
-    input.spouseScheduleCNetProfitCents !== 0 ||
-    (input.scheduleCBusinesses ?? []).some((b) => b.owner === "spouse");
-  if (excludedW2Count === 0 && !spouseScheduleC) return [];
-  const wagesMessage =
-    excludedW2Count > 0
-      ? `Excluded spouse W-2 records: ${excludedW2Count}. Check the owners in Review & Fix. Community property allocation requires separate review.`
-      : "";
-  const scheduleCMessage = spouseScheduleC
-    ? "Spouse Schedule C income was excluded from this non-joint return. Check the Schedule C owner in Review & Fix."
-    : "";
-  const spouseW2Index = input.w2s.findIndex((w) => w.owner === "spouse");
-  return [
-    {
-      code: "SPOUSE_INCOME_ON_NON_JOINT_RETURN",
-      message: [wagesMessage, scheduleCMessage].filter(Boolean).join(" "),
-      target: spouseW2Index >= 0 ? { group: "w2s", index: spouseW2Index, field: "owner" } : { section: "review-section-tech" },
-    },
-  ];
 }
 
 function extractionFailedWarnings(input: TaxReturnInput): EngineWarning[] {

@@ -277,7 +277,7 @@ export const FEDERAL_WARNING_READINESS_POLICY = {
   ),
   SPOUSE_FORM_8606_PRO_RATA_TAXABLE_CONVERSION: ADVISORY,
   SPOUSE_INCOME_ON_NON_JOINT_RETURN: blockStep(
-    "Remove spouse W-2 or Schedule C records from this non-joint return, correct their owner to primary, or switch filingStatus to mfj.",
+    "Remove spouse income records (W-2, Schedule C, 1099, W-2G, SSA-1099, or capital lots) from this non-joint return, correct their owner or recipient to primary, or switch filingStatus to mfj.",
   ),
   STUDENT_LOAN_INTEREST_MFS_DISALLOWED: ADVISORY,
   STUDENT_LOAN_INTEREST_OVERLAP_REVIEW: ADVISORY,
