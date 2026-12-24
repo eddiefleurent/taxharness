@@ -245,12 +245,12 @@ export function readIngestDocuments(
   return { ok: true, documents, warnings, origins };
 }
 
-export async function prepareLocalPdf(bytes: Uint8Array, limits: Required<IngestLimits>) {
+export async function prepareLocalPdf(bytes: Uint8Array, limits: Required<IngestLimits>, signal?: AbortSignal) {
   return unlockLocalPdf(
     bytes,
     async (retry) => (retry ? null : (process.env.TAXHARNESS_PDF_PASSWORD ?? null)),
     limits.maxFileBytes,
-    undefined,
+    signal,
     limits.maxPages,
   );
 }

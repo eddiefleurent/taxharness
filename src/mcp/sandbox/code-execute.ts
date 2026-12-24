@@ -57,8 +57,8 @@ export function resolveCodeLimits(env: Readonly<Record<string, string | undefine
 export type HostOutcome = { ok: true; data: unknown } | { ok: false; error: string; details?: unknown };
 
 export interface CodeHost {
-  call(name: string, args: Record<string, unknown>): Promise<HostOutcome>;
-  search(query: unknown, category: unknown): Promise<HostOutcome>;
+  call(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<HostOutcome>;
+  search(query: unknown, category: unknown, signal?: AbortSignal): Promise<HostOutcome>;
 }
 
 interface CallRecord {

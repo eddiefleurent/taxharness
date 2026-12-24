@@ -51,6 +51,7 @@ export function workerOptionsFor(
 export function runCodeInWorker(code: string, host: CodeHost, limits: CodeLimits = CODE_LIMITS): Promise<McpToolCallResult> {
   return new Promise((resolve) => {
     const worker = new Worker(new URL("./code-worker.ts", import.meta.url), workerOptionsFor(limits));
+    const controller = new AbortController();
     const calls: { name: string; ok: boolean }[] = [];
     const active = new Set<Promise<void>>();
     const callQueue: { id: unknown; name: string; args: Record<string, unknown> }[] = [];
@@ -64,6 +65,7 @@ export function runCodeInWorker(code: string, host: CodeHost, limits: CodeLimits
       finished = true;
       callQueue.length = 0;
       clearTimeout(timer);
+      controller.abort();
       void (async () => {
         const keepAlive = setInterval(() => undefined, 1_000);
         try {
@@ -104,7 +106,7 @@ export function runCodeInWorker(code: string, host: CodeHost, limits: CodeLimits
       const record = { name: next.name, ok: false };
       calls.push(record);
       const task = Promise.resolve()
-        .then(() => host.call(next.name, next.args))
+        .then(() => host.call(next.name, next.args, controller.signal))
         .then(
           (outcome) => {
             record.ok = outcome.ok;
@@ -146,7 +148,7 @@ export function runCodeInWorker(code: string, host: CodeHost, limits: CodeLimits
         const record = { name: "taxharness_tool_search", ok: false };
         calls.push(record);
         const task = Promise.resolve()
-          .then(() => host.search(message.query, message.category))
+          .then(() => host.search(message.query, message.category, controller.signal))
           .then(
             (outcome) => {
               record.ok = outcome.ok;

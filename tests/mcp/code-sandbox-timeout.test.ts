@@ -94,4 +94,56 @@ describe("QuickJS sandbox timeout with hung host calls", () => {
     expect(run.code, run.stderr).toBe(0);
     expect(JSON.parse(run.stdout.trim())).toEqual({ called: 1 });
   }, 30_000);
+
+  it("aborts the in-flight host.call signal before runCodeInWorker resolves on timeout", async () => {
+    const script = `
+      import { CODE_LIMITS } from "./src/mcp/sandbox/code-execute.ts";
+      import { runCodeInWorker } from "./src/mcp/sandbox/code-sandbox.ts";
+
+      let unhandled = null;
+      process.on("unhandledRejection", (reason) => { unhandled = String(reason); });
+
+      let observedSignal = null;
+      let abortedBeforeResolve = false;
+      let abortEventFired = false;
+      const host = {
+        call: (_name, _args, signal) => new Promise((_resolve, reject) => {
+          observedSignal = signal ?? null;
+          signal?.addEventListener("abort", () => {
+            abortEventFired = true;
+            reject(new DOMException("Aborted", "AbortError"));
+          }, { once: true });
+        }),
+        search: async () => ({ ok: true, data: {} }),
+      };
+
+      const result = await runCodeInWorker(
+        'return await taxharness.call("taxharness_calculate", {});',
+        host,
+        { ...CODE_LIMITS, timeoutMs: 500 },
+      );
+      abortedBeforeResolve = observedSignal?.aborted === true;
+      await new Promise((done) => setTimeout(done, 50));
+
+      console.log(JSON.stringify({
+        isError: Boolean(result.isError),
+        error: JSON.parse(result.content[0]?.text ?? "{}").error,
+        hasSignal: observedSignal instanceof AbortSignal,
+        abortedBeforeResolve,
+        abortEventFired,
+        unhandled,
+      }));
+      process.exit(0);
+    `;
+    const run = await runBunScript(script);
+    expect(run.code, run.stderr).toBe(0);
+    expect(JSON.parse(run.stdout.trim())).toEqual({
+      isError: true,
+      error: "Script stopped at the time limit.",
+      hasSignal: true,
+      abortedBeforeResolve: true,
+      abortEventFired: true,
+      unhandled: null,
+    });
+  }, 30_000);
 });
