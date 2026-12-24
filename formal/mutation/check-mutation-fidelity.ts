@@ -160,8 +160,11 @@ async function main(): Promise<number> {
     if (stat.isSymbolicLink() || !stat.isFile()) throw new Error(`target ${t.rel} must be a regular file`);
   }
   const originals = new Map(targets.map((t) => [t.rel, readFileSync(path.join(ROOT, t.rel), "utf8")]));
-  const generated = targets.flatMap((t) => generateMutants(t.rel, required(originals.get(t.rel), `original ${t.rel}`), t.functions));
+  const generated = targets.flatMap((t) => generateMutants(t.rel, required(originals.get(t.rel), `original ${t.rel}`), t.excludeFunctions));
   const { live, invalid, typeOnly } = transpileFilter(generated, originals);
+  if (invalid > 0) {
+    throw new Error(`AST mutant generator produced ${invalid} unparsable mutant(s)`);
+  }
   assertLiveEquivalences(new Set(live.map(equivalenceKey)), targets.length === MUTATION_TARGETS.length ? undefined : new Set(originals.keys()));
   const equivalentIds = new Set(live.filter((m) => equivalenceKey(m) in EQUIVALENT_MUTANTS).map((m) => m.id));
   console.log(`mutants: ${generated.length} generated, ${invalid} unparsable, ${typeOnly} type-only, ${live.length} live (${equivalentIds.size} declared equivalent)`);
@@ -181,10 +184,30 @@ async function main(): Promise<number> {
     const firstDir = required(dirs[0], "first worker dir");
     const [replay, anchors] = await Promise.all([certify(pythonPath, firstDir, scratch), anchorVerdicts(pythonPath, live)]);
     const chains = oracleChains(targets, replay);
+    const uniqueOracles: { rel: string; oracle: Oracle }[] = [];
+    const seenOracles = new Set<Oracle>();
     for (const [rel, oracles] of chains) {
-      const pristine = await judge(firstDir, oracles);
-      if (pristine.killer !== null) throw new Error(`pristine ${rel} disagrees with certified oracle ${pristine.killer}: ${pristine.detail}`);
+      for (const oracle of oracles) {
+        if (!seenOracles.has(oracle)) {
+          seenOracles.add(oracle);
+          uniqueOracles.push({ rel, oracle });
+        }
+      }
     }
+    let nextPristine = 0;
+    await Promise.all(
+      dirs.map(async (dir) => {
+        while (nextPristine < uniqueOracles.length) {
+          const item = uniqueOracles[nextPristine];
+          nextPristine += 1;
+          if (item === undefined) return;
+          const pristine = await judge(dir, [item.oracle]);
+          if (pristine.killer !== null) {
+            throw new Error(`pristine ${item.rel} disagrees with certified oracle ${pristine.killer}: ${pristine.detail}`);
+          }
+        }
+      }),
+    );
     const rows = Object.values(replay.certified).reduce((acc, list) => acc + list.length, 0);
     console.log(`oracle: ${rows} Z3-certified rows from ${REPLAY_RUNNER} and ${replay.gapCases.length} federal gap-sweep rows; pristine engine agrees`);
     const verdicts = await replayMutants(dirs, live, chains);

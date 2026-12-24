@@ -12,7 +12,7 @@ import {
   type MutationSummary,
   UNCOVERED_ANCHORED_ALLOWLIST,
 } from "./manifest-allowlist.ts";
-import { equivalenceKey, generateMutants, MUTATION_TARGETS } from "./mutants.ts";
+import { equivalenceKey, generateMutants, MUTATION_TARGETS, selectTargetFunctions } from "./mutants.ts";
 
 export {
   checkDocContent,
@@ -46,20 +46,29 @@ export function loadAnchoredFiles(python: string, repoRoot: string): string[] {
 export function computeMutationSummary(repoRoot: string, anchoredFiles: readonly string[]): MutationSummary {
   const transpiler = new Bun.Transpiler({ loader: "ts" });
   let generatedCount = 0;
+  let unparsableCount = 0;
   let typeOnlyCount = 0;
   let liveCount = 0;
   let equivalentCount = 0;
+  let discoveredFunctionCount = 0;
+  let mutatedFunctionCount = 0;
+  let excludedFunctionCount = 0;
   const liveKeys = new Set<string>();
   for (const target of MUTATION_TARGETS) {
     const source = readFileSync(path.resolve(repoRoot, target.rel), "utf8");
     const pristineJs = transpiler.transformSync(source);
-    const mutants = generateMutants(target.rel, source, target.functions);
+    const { discovered, selected, excluded } = selectTargetFunctions(target.rel, source, target.excludeFunctions);
+    discoveredFunctionCount += discovered.length;
+    mutatedFunctionCount += selected.length;
+    excludedFunctionCount += excluded.length;
+    const mutants = generateMutants(target.rel, source, target.excludeFunctions);
     generatedCount += mutants.length;
     for (const mutant of mutants) {
       let mutatedJs: string;
       try {
         mutatedJs = transpiler.transformSync(mutant.text);
       } catch {
+        unparsableCount++;
         continue;
       }
       if (mutatedJs === pristineJs) {
@@ -73,6 +82,9 @@ export function computeMutationSummary(repoRoot: string, anchoredFiles: readonly
       }
     }
   }
+  if (unparsableCount > 0) {
+    throw new Error(`AST mutant generator produced ${unparsableCount} unparsable mutant(s)`);
+  }
   assertLiveEquivalences(liveKeys);
   const manifest = evaluateCoverageManifest(anchoredFiles);
   return {
@@ -80,7 +92,11 @@ export function computeMutationSummary(repoRoot: string, anchoredFiles: readonly
     anchoredCount: manifest.anchoredCount,
     coveredAnchoredCount: manifest.coveredAnchoredCount,
     allowlistedCount: manifest.allowlistedCount,
+    discoveredFunctionCount,
+    mutatedFunctionCount,
+    excludedFunctionCount,
     generatedCount,
+    unparsableCount,
     typeOnlyCount,
     liveCount,
     equivalentCount,
@@ -142,7 +158,11 @@ function main(): void {
   }
   const summary = computeMutationSummary(repoRoot, anchoredFiles);
   console.log(
-    `summary: ${summary.targetCount} targets, ${summary.generatedCount} generated, ${summary.typeOnlyCount} type-only, ` +
+    `functions: ${summary.mutatedFunctionCount ?? 0}/${summary.discoveredFunctionCount ?? 0} top-level functions mutated ` +
+      `(${summary.excludedFunctionCount ?? 0} explicitly justified in excludeFunctions)`,
+  );
+  console.log(
+    `summary: ${summary.targetCount} targets, ${summary.generatedCount} generated, ${summary.unparsableCount ?? 0} unparsable, ${summary.typeOnlyCount} type-only, ` +
       `${summary.liveCount} live (${summary.equivalentCount} declared equivalent, ${summary.killableLiveCount} killable)`,
   );
   const floorErrors = checkMutationFloors(summary);

@@ -144,7 +144,11 @@ export interface MutationSummary {
   anchoredCount: number;
   coveredAnchoredCount: number;
   allowlistedCount: number;
+  discoveredFunctionCount?: number;
+  mutatedFunctionCount?: number;
+  excludedFunctionCount?: number;
   generatedCount: number;
+  unparsableCount?: number;
   typeOnlyCount: number;
   liveCount: number;
   equivalentCount: number;
@@ -154,7 +158,7 @@ export interface MutationSummary {
 export const MUTATION_COVERAGE_FLOORS = {
   targetCount: 40,
   coveredAnchoredCount: 39,
-  killableLiveCount: 2053,
+  killableLiveCount: 3587,
 } as const;
 
 function formatNumber(n: number): string {

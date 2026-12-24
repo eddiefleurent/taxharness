@@ -1,3 +1,5 @@
+import { EQUIVALENT_MUTANTS_AST } from "./equivalent-mutants-ast.ts";
+
 const T = "src/tax/core/tapers.ts";
 const P = "src/tax/core/printed-tariff.ts";
 const Q = "src/tax/form-8995a.ts";
@@ -371,6 +373,7 @@ export const EQUIVALENT_MUTANTS: Readonly<Record<string, string>> = {
   [`${PRE_NOL}|${EMPTY_NOL}|<=-><#2`]: ZERO_NOL_REASON,
   [`${PRE_NOL}|schedule1Line8aCents: nolEval?.result.schedule1Line8aCents ?? 0,|0->1#1`]:
     "The early return excludes absent and zero balances. Nonnegative inputs with a positive rounded total always produce a numeric Schedule 1 line 8a.",
+  ...EQUIVALENT_MUTANTS_AST,
 };
 
 export function assertLiveEquivalences(liveKeys: ReadonlySet<string>, selectedFiles?: ReadonlySet<string>): void {
