@@ -286,4 +286,85 @@ describe("property: unified export readiness, packet manual steps, and transfer-
       }
     }
   });
+
+  it("reconciles Form 8582 passive oil & gas working interests and Form 8960 Form 2555 NIIT MAGI without false divergences", () => {
+    runProperty({
+      name: "supporting-form-8582-oil-gas-and-8960-feie-reconciliation",
+      runs: 25,
+      baseSeed: 0x2025_8582,
+      generate: (rng) => ({
+        wagesDollars: rng.int(220_000, 450_000),
+        idcDollars: rng.int(20_000, 260_000),
+        foreignWagesDollars: rng.int(60_000, 140_000),
+        usWagesDollars: rng.int(150_000, 260_000),
+        isIndependentProducer: rng.bool(),
+      }),
+      check: (c) => {
+        const oilGasInput = TaxReturnInputSchema.parse({
+          taxYear: 2025,
+          filingStatus: "single",
+          roundingMode: "wholeDollar",
+          state: "none",
+          federalDependentCredits: { dependents: [] },
+          w2s: [
+            {
+              id: "w1",
+              owner: "primary",
+              employer: "Employer",
+              box1WagesCents: dollars(c.wagesDollars),
+              box2FedWithheldCents: dollars(Math.trunc(c.wagesDollars * 0.3)),
+            },
+          ],
+          oilGasBreaks: {
+            properties: [
+              {
+                propertyName: "Suspended LLC Well",
+                isWorkingInterest: true,
+                limitedLiability: true,
+                isIndependentProducer: c.isIndependentProducer,
+                intangibleDrillingCostsCents: dollars(c.idcDollars),
+              },
+            ],
+          },
+        });
+        const oilGasResult = calculateReturn(oilGasInput);
+        const oilGasPlan = buildFilingPlan(oilGasInput, oilGasResult);
+        expect(supportingFormDivergenceReasons(oilGasInput, oilGasResult)).toEqual([]);
+        expect(oilGasPlan.readyToFile).toBe(true);
+        expect(oilGasResult.federal.passiveLossDisallowedCents).toBe(dollars(c.idcDollars));
+
+        const feieInput = TaxReturnInputSchema.parse({
+          taxYear: 2025,
+          filingStatus: "single",
+          roundingMode: "wholeDollar",
+          state: "none",
+          federalDependentCredits: { dependents: [] },
+          w2s: [
+            {
+              id: "w1",
+              owner: "primary",
+              employer: "Overseas Co",
+              box1WagesCents: dollars(c.foreignWagesDollars),
+              box2FedWithheldCents: 0,
+            },
+            {
+              id: "w2",
+              owner: "primary",
+              employer: "US Corp",
+              box1WagesCents: dollars(c.usWagesDollars),
+              box2FedWithheldCents: dollars(Math.trunc(c.usWagesDollars * 0.3)),
+            },
+          ],
+          foreignEarnedIncome: [
+            { qualifyingTest: "bona_fide_residence", qualifyingDays: 365, foreignEarnedWagesCents: dollars(c.foreignWagesDollars) },
+          ],
+        });
+        const feieResult = calculateReturn(feieInput);
+        const feiePlan = buildFilingPlan(feieInput, feieResult);
+        expect(supportingFormDivergenceReasons(feieInput, feieResult)).toEqual([]);
+        expect(feiePlan.readyToFile).toBe(true);
+        expect(feieResult.federal.niitMagiCents).toBe(feieResult.federal.agiCents + (feieResult.federal.form2555?.netExclusionCents ?? 0));
+      },
+    });
+  });
 });
