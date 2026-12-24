@@ -117,7 +117,11 @@ export function planWiInIaKsKyOrAmendment({
     ] as const;
     const paymentAmounts = [rawPayments[0], rawPayments[1], rawPayments[2], 0, 0, 0, 0, 0, 0, settlement.priorPaidCents];
     const targetNet39 = sumSafeCents([wiTax27, refund, -due]);
-    const targetTotal37 = Math.max(0, Math.min(sumSafeCents([targetNet39, prior]), round(sumSafeCents(paymentAmounts))));
+    const paymentFloorTotal = sumSafeCents(paymentAmounts.map((amount) => Math.floor(amount / 100) * 100));
+    const targetTotal37 = Math.max(
+      paymentFloorTotal,
+      Math.max(0, Math.min(sumSafeCents([targetNet39, prior]), round(sumSafeCents(paymentAmounts)))),
+    );
     const allocatedPayments = allocateWholeDollarsCents(paymentAmounts, targetTotal37);
     for (const [index, field] of paymentFields.entries()) {
       v.text[field] = w(allocatedPayments[index] ?? 0);
