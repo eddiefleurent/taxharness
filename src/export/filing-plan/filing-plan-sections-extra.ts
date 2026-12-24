@@ -1,5 +1,5 @@
 import { sumSafeCents } from "../../tax/core/money.js";
-import { taxParamsFor } from "../../tax/core/params.js";
+import { miscOwner, taxParamsFor } from "../../tax/core/params.js";
 import {
   computeScheduleEPropertyNetCents,
   computeScheduleEPropertyTotalExpensesCents,
@@ -10,7 +10,7 @@ import {
 } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import { applyScheduleEDepreciation } from "../../tax/index.js";
-import { enteredStateEstimatedPayments } from "../../tax/states/client.js";
+import { appliesPriorYearAndExtensionPayments, enteredStateEstimatedPayments } from "../../tax/states/client.js";
 import { parseExportInput } from "../parse-export-input.js";
 import {
   gamblingSlipFields,
@@ -124,7 +124,9 @@ export function buildExtraFilingPlanSections(
     items: gItems,
   });
 
-  const miscItems = filterOwner(input.form1099Miscs).flatMap(miscellaneousSlipFields);
+  const miscItems = (input.form1099Miscs ?? [])
+    .filter((item) => includesSpouse || miscOwner(item, parsedBusinessInput) !== "spouse")
+    .flatMap(miscellaneousSlipFields);
   sections.push({
     id: "form_1099_misc",
     title: "Miscellaneous Income (1099-MISC)",
@@ -197,20 +199,24 @@ export function buildExtraFilingPlanSections(
     pushPositive(contribItems, "HSA direct contributions (primary)", input.hsa.directContributionsCents);
     if (includesSpouse) pushPositive(contribItems, "HSA direct contributions (spouse)", input.hsa.spouseDirectContributionsCents);
   }
-  if (input.seRetirement && (includesSpouse || (input.seRetirement.owner ?? input.scheduleCOwner) !== "spouse")) {
+  const contribNotes: string[] = [];
+  const seRetOwner = f.individualBreaks?.seRetirement?.owner ?? input.seRetirement?.owner ?? input.scheduleCOwner;
+  if (input.seRetirement && (includesSpouse || seRetOwner !== "spouse")) {
     pushPositive(
       contribItems,
       "Self-employed retirement contribution (SEP-IRA/SIMPLE/Solo 401(k))",
       input.seRetirement.employerContributionCents,
     );
     pushPositive(contribItems, "Self-employed retirement employee deferral", input.seRetirement.employeeDeferralCents);
+    const sponsor = f.individualBreaks?.seRetirement?.sponsoringBusinessName ?? f.individualBreaks?.seRetirement?.sponsoringBusinessId;
+    if (sponsor) contribNotes.push(`Self-employed retirement plan limit uses earned income from Schedule C business "${sponsor}".`);
   }
   sections.push({
     id: "contributions",
     title: "IRA / HSA / Retirement Contributions",
     wizardOrder: 8.8,
     present: contribItems.length > 0,
-    notes: [],
+    notes: contribNotes,
     items: contribItems,
   });
 
@@ -225,6 +231,16 @@ export function buildExtraFilingPlanSections(
     const validState = safeStateCode(code);
     if (!validState || validState === "NC") continue;
     pushPositive(payItems, `${validState} estimated tax payments`, amount);
+  }
+  for (const [code, amount] of Object.entries(input.statePriorYearAppliedCents ?? {})) {
+    const validState = safeStateCode(code);
+    if (!validState || !appliesPriorYearAndExtensionPayments(parsedBusinessInput, validState)) continue;
+    pushPositive(payItems, `${validState} prior-year overpayment applied`, amount);
+  }
+  for (const [code, amount] of Object.entries(input.stateExtensionPaymentsCents ?? {})) {
+    const validState = safeStateCode(code);
+    if (!validState || !appliesPriorYearAndExtensionPayments(parsedBusinessInput, validState)) continue;
+    pushPositive(payItems, `${validState} extension tax payment`, amount);
   }
   sections.push({
     id: "estimated_payments",

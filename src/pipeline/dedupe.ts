@@ -1,4 +1,5 @@
 import type { Form1098Record, Form3921Record, Form3922Record } from "../ai/index.js";
+import { miscOwner } from "../tax/core/params.js";
 import type { Form1099Div, Form1099Int, Form1099Misc, Form1099Nec, Form1099R, W2 } from "../tax/core/schemas.js";
 import { normState, reconcileSameDocCopies, sortedAdditionalStates } from "./copy-supersession.js";
 import { dedupeW2Records, w2DedupKey, w2TwinKey } from "./dedupe-w2.js";
@@ -160,11 +161,14 @@ export const form1099NecDedupKey = (f: Form1099Nec): string =>
 const form1099MiscFederalKey = (f: Form1099Misc, scheduleCOwner: "primary" | "spouse" = "primary"): string =>
   JSON.stringify([
     normalizeParty(f.payer),
-    f.owner ?? (f.subjectToSeTax ? scheduleCOwner : "primary"),
+    miscOwner(f, { scheduleCOwner }),
     f.box1RentsCents,
     f.box2RoyaltiesCents,
     f.box3OtherIncomeCents,
     f.box4FedWithheldCents,
+    f.box5FishingBoatProceedsCents,
+    f.box6MedicalHealthCarePaymentsCents,
+    f.box6SubjectToSeTax ?? null,
     f.box8SubstitutePaymentsCents,
     f.subjectToSeTax,
   ]);
@@ -320,7 +324,7 @@ export function dedupeExtractedRecords(
     dedupeBy(inputMiscs, (record) => form1099MiscDedupKey(record, scheduleCOwner), identities),
     (record) => form1099MiscFederalKey(record, scheduleCOwner),
     (f) => f.stateWithheldCents,
-    { ...baseSupersession, ownerOf: (f) => f.owner ?? (f.subjectToSeTax ? scheduleCOwner : "primary") },
+    { ...baseSupersession, ownerOf: (f) => miscOwner(f, { scheduleCOwner }) },
   );
   const form3921s = dedupeBy(input3921s, form3921DedupKey, identities);
   const form3922s = dedupeBy(input3922s, form3922DedupKey, identities);

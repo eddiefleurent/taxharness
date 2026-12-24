@@ -53,6 +53,56 @@ def _se_rows(tables: list[dict]) -> list[dict]:
             "primaryProfit": 100_000, "spouseProfit": 0,
             "primaryBox3": base - 5, "spouseBox3": 0,
         })
+    for sc_owner, misc in (
+        ("spouse", {}),
+        ("spouse", {"subjectToSeTax": True}),
+        ("spouse", {"subjectToSeTax": False}),
+        ("spouse", {"box6SubjectToSeTax": False}),
+        ("spouse", {"box6MedicalHealthCarePaymentsCents": 1}),
+        ("spouse", {"box6MedicalHealthCarePaymentsCents": 1, "box6SubjectToSeTax": True}),
+        ("spouse", {"box6MedicalHealthCarePaymentsCents": 100, "box6SubjectToSeTax": False}),
+        ("spouse", {"box6MedicalHealthCarePaymentsCents": 0, "box6SubjectToSeTax": True}),
+        ("spouse", {"box5FishingBoatProceedsCents": 1}),
+        ("spouse", {"box5FishingBoatProceedsCents": 0}),
+        (
+            "spouse",
+            {
+                "subjectToSeTax": True,
+                "box1RentsCents": 100,
+                "box2RoyaltiesCents": 200,
+                "box3OtherIncomeCents": 300,
+                "box5FishingBoatProceedsCents": 500,
+                "box6MedicalHealthCarePaymentsCents": 600,
+                "box6SubjectToSeTax": True,
+                "box8SubstitutePaymentsCents": 800,
+            },
+        ),
+        (
+            "spouse",
+            {
+                "subjectToSeTax": True,
+                "box1RentsCents": 100,
+                "box5FishingBoatProceedsCents": 500,
+                "box6MedicalHealthCarePaymentsCents": 600,
+                "box6SubjectToSeTax": False,
+            },
+        ),
+        (
+            "primary",
+            {
+                "subjectToSeTax": False,
+                "box1RentsCents": 100,
+                "box2RoyaltiesCents": 200,
+                "box3OtherIncomeCents": 300,
+                "box5FishingBoatProceedsCents": 500,
+                "box6MedicalHealthCarePaymentsCents": 600,
+                "box8SubstitutePaymentsCents": 800,
+            },
+        ),
+        ("spouse", {"owner": "primary", "box5FishingBoatProceedsCents": 100}),
+        ("primary", {"owner": "spouse", "box3OtherIncomeCents": 100}),
+    ):
+        rows.append({"kind": "misc", "year": 2025, "status": "mfj", "mode": "cents", "scheduleCOwner": sc_owner, "misc": misc})
     return rows
 
 

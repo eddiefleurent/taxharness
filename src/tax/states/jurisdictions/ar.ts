@@ -1,4 +1,4 @@
-import { d, includedSsa1099s, isPrimaryAtLeastAge, isSpouseAtLeastAge, taxParamsFor } from "../../core/index.js";
+import { d, includedSsa1099s, isPrimaryAtLeastAge, isSpouseAtLeastAge, miscOwner, taxParamsFor } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
 import { sumSafeCents } from "../../core/money.js";
 import type { TaxReturnInput, TaxYear } from "../../core/schemas.js";
@@ -68,8 +68,13 @@ function arSpouseEarnedCents(input: TaxReturnInput, owner: "primary" | "spouse")
   const w2 = input.w2s.filter((w) => w.owner === owner).map((w) => w.box1WagesCents);
   const se = Math.max(0, scheduleCProfitForOwner(input, owner, filerCount(input) === 2));
   const misc = input.form1099Miscs
-    .filter((f) => !f.subjectToSeTax && (f.owner ?? "primary") === owner)
-    .map((f) => sumSafeCents([f.box1RentsCents, f.box2RoyaltiesCents, f.box3OtherIncomeCents]));
+    .filter((f) => miscOwner(f, input) === owner)
+    .map((f) =>
+      sumSafeCents([
+        ...(f.subjectToSeTax ? [] : [f.box1RentsCents, f.box2RoyaltiesCents, f.box3OtherIncomeCents]),
+        f.box6SubjectToSeTax === false ? f.box6MedicalHealthCarePaymentsCents : 0,
+      ]),
+    );
   const interest = input.form1099Ints.filter((f) => f.owner === owner).map((f) => Math.max(0, f.box1InterestCents));
   const dividends = input.form1099Divs.filter((f) => f.owner === owner).map((f) => Math.max(0, f.box1aOrdinaryDividendsCents));
   return sumSafeCents([...w2, se, ...misc, ...interest, ...dividends]);

@@ -105,6 +105,14 @@ export function loadWorkspaceState(raw: unknown, root: string): { ok: true; load
   return { ok: true, loaded: { ref: resolved.ref, head: head.value, record: record.value } };
 }
 
+export function checkExpectedRevision(expected: unknown, actual: number): { error: string; extra?: Record<string, unknown> } | null {
+  if (expected === undefined) return null;
+  if (typeof expected !== "number" || !Number.isInteger(expected)) return { error: "expectedRevision must be an integer." };
+  if (expected !== actual)
+    return { error: "Workspace is not at expectedRevision; read status and retry.", extra: { revision: actual, conflict: true } };
+  return null;
+}
+
 export function loadWorkspaceBaseline(
   args: Record<string, unknown>,
   altKey: string,
@@ -122,13 +130,8 @@ export function loadWorkspaceBaseline(
   }
   const loaded = loadWorkspaceState(args.workspace, root);
   if (!loaded.ok) return { ok: false, error: loaded.error };
-  if (args.expectedRevision !== undefined && args.expectedRevision !== loaded.loaded.head.head) {
-    return {
-      ok: false,
-      error: "Workspace is not at expectedRevision; read status and retry.",
-      extra: { revision: loaded.loaded.head.head, conflict: true },
-    };
-  }
+  const revError = checkExpectedRevision(args.expectedRevision, loaded.loaded.head.head);
+  if (revError) return { ok: false, ...revError };
   return { ok: true, loaded: loaded.loaded };
 }
 

@@ -103,10 +103,7 @@ function businessRow(row: Fields, owner: Owner, warnings: string[]): BusinessRow
   else if (meals) warnings.push("Meals deducted at 50%.");
   const depreciation = groupDepreciation(row.list("depreciable_assets_group"));
   const amortizableRows = row.list("amortizable_assets_group");
-  const amortization = amortizableRows.length
-    ? sumSafeCents(amortizableRows.map((item) => amortizableDepreciation(item)))
-    : row.dollars("noFormAmortization");
-  if (amortizableRows.length) row.value("noFormAmortization");
+  const amortization = sumSafeCents([...amortizableRows.map((item) => amortizableDepreciation(item)), row.dollars("noFormAmortization")]);
   const costs = sumSafeCents([
     ...expenses.map((key) => row.dollars(key)),
     Math.floor(meals / 2),

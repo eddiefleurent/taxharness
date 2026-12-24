@@ -199,7 +199,8 @@ export function reconcileNativePdfDocuments(
     result.nativeRecords = nativePageRecords(page, `native-${documentIndex}-${pageIndex}`, hints, filingStatus, failures, reviewWarnings);
     for (const message of new Set(reviewWarnings))
       result.importWarnings.push({
-        filename: message === FORM_1099_MISC_SE_TAX_REVIEW_WARNING ? "Form 1099-MISC" : "Form 1099-Q",
+        filename:
+          message === FORM_1099_MISC_SE_TAX_REVIEW_WARNING || message.startsWith("Form 1099-MISC") ? "Form 1099-MISC" : "Form 1099-Q",
         message,
       });
     const educationHealth = mapNativeEducationHealth(page, { documentIndex, pageIndex });

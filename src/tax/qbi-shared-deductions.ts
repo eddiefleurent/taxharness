@@ -69,12 +69,16 @@ interface SharedSePool {
 function sharedSePools(trades: readonly QbiTradeInput[], q: QbiInputs, { line }: LineMath): SharedSePool[] {
   const sharing = (owner: QbiTradeInput["seOwner"]) =>
     trades.map((trade) => trade.sharesSeDeductions === true && (trade.seOwner === undefined || trade.seOwner === owner));
+  const seRetTargeted = q.seRetirementBusinessId
+    ? trades.map((trade) => trade.sourceId === q.seRetirementBusinessId || trade.id === q.seRetirementBusinessId)
+    : undefined;
+  const seRetEligible = seRetTargeted?.some(Boolean) ? seRetTargeted : sharing(q.seRetirementOwner);
   const pools: SharedSePool[] = [
     {
       cents: line(Math.max(0, q.deductibleHalfSeTaxCents)),
       eligible: trades.map((trade) => trade.sharesSeDeductions === true && trade.sharesHalfSeTax !== false),
     },
-    { cents: line(Math.max(0, q.seRetirementDeductionCents ?? 0)), eligible: sharing(q.seRetirementOwner) },
+    { cents: line(Math.max(0, q.seRetirementDeductionCents ?? 0)), eligible: seRetEligible },
     { cents: line(Math.max(0, q.seHealthInsuranceDeductionCents ?? 0)), eligible: sharing(q.seHealthInsuranceOwner) },
   ];
   const merged: SharedSePool[] = [];

@@ -10,6 +10,7 @@ import {
   infoReturnWithholdingFacts,
   nonEmptyOr,
   priorLine,
+  seSlipFacts,
   trace,
   w2DocFacts,
   w2Withheld,
@@ -296,11 +297,7 @@ export function line23(ctx: Ctx): LineProvenance {
   const own = joint || input.scheduleCOwner !== "spouse";
   const manualC = sumSafeCents([own ? input.scheduleCNetProfitCents : 0, joint ? input.spouseScheduleCNetProfitCents : 0]);
   const expC = own ? input.scheduleCExpensesCents : 0;
-  const se = input.form1099Necs.flatMap((f, i) =>
-    !joint && f.owner === "spouse"
-      ? []
-      : [t.fact(`form1099Necs.${i + 1}`, `1099-NEC #${i + 1}`, `input.form1099Necs[${i}]`, f.box1NonemployeeCompensationCents, "box 1")],
-  );
+  const se = seSlipFacts(t, input, joint);
   if (manualC !== 0) se.unshift(t.fact("sched-c", "Schedule C", "input.scheduleCNetProfitCents", manualC));
   if (expC > 0) se.push(t.fact("sched-c-exp", "Schedule C expenses", "input.scheduleCExpensesCents", -expC));
   type S = string;

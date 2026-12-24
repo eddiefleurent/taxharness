@@ -1,5 +1,6 @@
 import { foldForDetection } from "../../redaction/index.js";
 import { isCalendarDate } from "../../tax/core/guards.js";
+import { w2TotalLocalWithheldCents } from "../../tax/core/index.js";
 import { sumSafeCents } from "../../tax/core/money.js";
 import { taxParamsFor } from "../../tax/core/params.js";
 import { type CapitalLot, computeScheduleCBusinessAmounts, type RoundingMode, type TaxReturnInput } from "../../tax/core/schemas.js";
@@ -175,7 +176,7 @@ function w2Records(input: TaxReturnInput): TxfRecord[] {
   const included = includesSpouse ? input.w2s : input.w2s.filter((w) => w.owner !== "spouse");
   return included.flatMap((w2, index) => {
     const spouse = w2.owner === "spouse";
-    const localWithheld = sumSafeCents([w2.box19LocalWithheldCents ?? 0, w2.box19NycWithheldCents ?? 0, w2.box19YonkersWithheldCents ?? 0]);
+    const localWithheld = w2TotalLocalWithheldCents(w2);
     const boxes: Array<[number, number]> = spouse
       ? [
           [506, w2.box1WagesCents],

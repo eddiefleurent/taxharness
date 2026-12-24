@@ -235,7 +235,7 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
   },
   {
     rel: "src/tax/core/params.ts",
-    slice: ["worksheets.hsa", "worksheets.dependent", "extraForms.form1116Baskets", "extraForms.socialSecurity"],
+    slice: ["worksheets.hsa", "worksheets.dependent", "worksheets.se", "extraForms.form1116Baskets", "extraForms.socialSecurity"],
   },
   {
     rel: "src/tax/core/individual-adjustments.ts",
@@ -295,6 +295,13 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
   {
     rel: "src/tax/schedule-8812-worksheet-b.ts",
     slice: ["extraForms.schedule8812WorksheetB"],
+  },
+  {
+    rel: "src/tax/se-benefits-businesses.ts",
+    slice: ["extraForms.seBenefitsBusinesses"],
+    excludeFunctions: {
+      seBusinessWarnings: NON_COMPUTATIONAL_WARNINGS,
+    },
   },
 ];
 

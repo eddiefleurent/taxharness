@@ -48,7 +48,8 @@ export function buildMissingDocRadar(input: TaxReturnInputDraft, prior: PriorRet
     ((schA?.stateAndLocalTaxesCents ?? 0) > 0 ? 1 : 0) +
     ((schA?.charitableCashCents ?? 0) > 0 ? 1 : 0) +
     ((schA?.charitableNonCashCents ?? 0) > 0 ? 1 : 0) +
-    ((input.itemizedDeductionsCents ?? 0) > 0 ? 1 : 0);
+    ((input.itemizedDeductionsCents ?? 0) > 0 ? 1 : 0) +
+    (input.form1098s?.length ?? 0);
 
   return [
     radarEntry("brokerage", "Brokerage & Dividends", "1099-B, 1099-DIV, RSU/ESPP sales", brokerageCount, prior?.hadBrokerage),
@@ -137,7 +138,9 @@ export function buildOpportunities(
       "Student Loan Interest Deduction",
       "Up to $2,500 of student loan interest may be deductible at your AGI.",
       "#review-section-breaks-studentLoanInterest",
-      (input.adjustmentsToIncomeCents ?? 0) > 0 || (input.studentLoanInterest?.interestPaidCents ?? 0) > 0,
+      (input.adjustmentsToIncomeCents ?? 0) > 0 ||
+        (input.studentLoanInterest?.interestPaidCents ?? 0) > 0 ||
+        (input.form1098Es ?? []).some((row) => (row.box1StudentLoanInterestCents ?? 0) > 0),
     );
   }
   if (params.federal.obbbDeductions) {

@@ -10,6 +10,12 @@ import { calculateForm6781 } from "../../src/tax/form-6781.ts";
 import { clampCents, line5WorksheetPreferential, prorateCents } from "../../src/tax/form-8615-worksheet.ts";
 import { calculateForm982 } from "../../src/tax/form-982.ts";
 import { calculateNolCarryforward } from "../../src/tax/nol-carryforward.ts";
+import {
+  buildOwnerSeEarnings,
+  ownerSeProfitAndHalfTax,
+  resolveSponsoringSePlan,
+  seRetirementEarnings,
+} from "../../src/tax/se-benefits-businesses.ts";
 import { calculateSection1244 } from "../../src/tax/section-1244.ts";
 
 function norm1099r(f) {
@@ -252,5 +258,66 @@ export function runLossAmendment(extraForms) {
     };
   });
 
-  return { form982, form6781, section1244, nolCarryforward, form8615Worksheet, form5329Part1, form5329, form1040x };
+  const seBenefitsBusinesses = (extraForms.seBenefitsBusinesses ?? []).map((c) => {
+    if (c.kind === "build") {
+      return buildOwnerSeEarnings(
+        c.owner,
+        c.scheduleCProfitCents,
+        c.farmProfitCents,
+        c.k1SeEarningsCents,
+        c.k1PositiveSeEarningsCents ?? undefined,
+        c.deductibleHalfSeTaxCents,
+        c.allBusinesses ?? undefined,
+      );
+    }
+    if (c.kind === "owner") {
+      const se = {
+        primary: { profitCents: c.primaryProfit, deductibleHalfSeTaxCents: c.primaryHalfSe },
+        spouse: { profitCents: c.spouseProfit, deductibleHalfSeTaxCents: c.spouseHalfSe },
+        totalProfitCents: c.primaryProfit + c.spouseProfit,
+        totalDeductibleHalfSeTaxCents: c.primaryHalfSe + c.spouseHalfSe,
+      };
+      return ownerSeProfitAndHalfTax(c.owner, taxParamsFor(2025, c.status), se);
+    }
+    if (c.kind === "resolve") {
+      const plan = {
+        planType: "sep_ira",
+        employeeDeferralCents: 0,
+        employerContributionCents: 0,
+        ...(c.planOwner !== null ? { owner: c.planOwner } : {}),
+        ...(c.key !== null ? { scheduleCBusinessId: c.key } : {}),
+      };
+      const se = {
+        primary: { profitCents: 0, deductibleHalfSeTaxCents: 0, ...c.se.primary },
+        spouse: { profitCents: 0, deductibleHalfSeTaxCents: 0, ...c.se.spouse },
+        totalProfitCents: 0,
+        totalDeductibleHalfSeTaxCents: 0,
+      };
+      const res = resolveSponsoringSePlan(plan, c.defaultOwner, c.includesSpouse, se);
+      return {
+        owner: res.owner,
+        matchedProfitCents: res.matched?.profitCents ?? null,
+        notFound: res.notFound,
+      };
+    }
+    const params = taxParamsFor(2025, c.status);
+    const se = {
+      primary: {
+        profitCents: c.primaryProfit,
+        deductibleHalfSeTaxCents: c.primaryHalfSe,
+        ...(c.primaryPositive !== null ? { positiveProfitCents: c.primaryPositive } : {}),
+      },
+      spouse: {
+        profitCents: c.spouseProfit,
+        deductibleHalfSeTaxCents: c.spouseHalfSe,
+        ...(c.spousePositive !== null ? { positiveProfitCents: c.spousePositive } : {}),
+      },
+      totalProfitCents: c.primaryProfit + c.spouseProfit,
+      totalDeductibleHalfSeTaxCents: c.primaryHalfSe + c.spouseHalfSe,
+    };
+    const matched = c.matchedProfit !== null ? { id: "m", profitCents: c.matchedProfit } : undefined;
+    return seRetirementEarnings(c.owner, matched, params, se, makeLineMath(c.mode).applyRationalRate);
+  });
+
+  return { form982, form6781, section1244, nolCarryforward, form8615Worksheet, form5329Part1, form5329, form1040x, seBenefitsBusinesses };
 }

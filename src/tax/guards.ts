@@ -9,6 +9,7 @@ import type { TaxReturnInput, W2 } from "./core/schemas.js";
 import { type AmtForm1116BasketsInputs, socialSecurityWithholdingByOwner } from "./credits.js";
 import { disabilityPensionReview } from "./disability-retirement.js";
 import { equityCompWarnings } from "./equity-comp-reconciler.js";
+import { form1099MiscBox6SeWarnings, scheduleCMiscCombinedWarnings } from "./form-1099-misc-guards.js";
 import { foreignTaxCapViolations } from "./form-1116-guards.js";
 import type { Form6251Result } from "./form-6251.js";
 import { nonJointSpouseWarnings } from "./non-joint-spouse-guards.js";
@@ -177,6 +178,11 @@ function form1099StateWithholdingWarnings(input: TaxReturnInput): EngineWarning[
     input.formW2Gs.map((row) => ({ state: row.state, stateWithheldCents: row.box15StateWithholdingCents, owner: row.owner })),
     "formW2Gs",
   );
+  check(
+    "Form 1099-B or 1099-DA lot",
+    input.capitalLots.map((row) => ({ state: row.state, stateWithheldCents: row.box16StateWithholdingCents, owner: row.owner })),
+    "capitalLots",
+  );
   return warnings;
 }
 
@@ -310,7 +316,9 @@ export function collectWarnings(
     ...form1099StateWithholdingWarnings(input),
     ...nyBox14Generic125Warnings(input),
     ...form1099KClassificationWarnings(input),
+    ...form1099MiscBox6SeWarnings(input),
     ...scheduleCNecCombinedWarnings(input),
+    ...scheduleCMiscCombinedWarnings(input),
     ...scheduleCBusinessAndScalarWarnings(input),
     ...(missingStateW2Index >= 0
       ? [

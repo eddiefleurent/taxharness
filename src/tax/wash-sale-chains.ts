@@ -1,4 +1,5 @@
 import { buildCapitalLotContext, type CapitalLotContext, computeWashSaleEligibleIds, unsoldParsedBuys } from "./capital-lot-context.js";
+import { withholdingOnFirstPiece } from "./core/capital-lot-withholding.js";
 import { sumSafeCents } from "./core/money.js";
 import type { CapitalAcquisition, CapitalLot } from "./core/schemas.js";
 import { inferHoldingPeriod } from "./holding-period.js";
@@ -184,7 +185,12 @@ function pieceLot(lot: CapitalLot, piece: Piece, index: number, whole: boolean):
   const dateAcquired = piece.tacked ? isoDay(piece.acquiredDay) : lot.dateAcquired;
   const inferred = piece.tacked ? (inferHoldingPeriod(dateAcquired ?? "", soldDate) ?? lot.term) : lot.term;
   const term = piece.longHeld ? "long" : inferred;
-  const { esppOrdinaryIncomeCents: _espp, washBasisAdjustmentCents: _wash, basisReductionCents: _cut, ...rest } = lot;
+  const {
+    esppOrdinaryIncomeCents: _espp,
+    washBasisAdjustmentCents: _wash,
+    basisReductionCents: _cut,
+    ...rest
+  } = withholdingOnFirstPiece(lot, index);
   return {
     ...rest,
     id: index === 0 ? lot.id : `${lot.id}#wash-${index + 1}`,

@@ -11,14 +11,19 @@ const MUTATING = { readOnlyHint: false, destructiveHint: false, idempotentHint: 
 const OPERATION_SCHEMA = {
   type: "object",
   properties: {
-    op: { type: "string", enum: ["set", "add", "update", "remove", "merge"], description: "set/merge field; add/update/remove item" },
-    field: { type: "string", description: "Top-level key; no dots" },
-    value: { description: "Value; null clears" },
-    collection: { type: "string", description: "e.g. w2s, capitalLots" },
-    id: { type: "string", description: "Record id" },
-    index: { type: "integer", minimum: 0, description: "0-based index" },
-    record: { description: "Item" },
-    changes: { description: "Merge; null deletes" },
+    op: {
+      type: "string",
+      enum: ["set", "add", "update", "remove", "merge"],
+      description:
+        "set/merge: field+value; add: collection+record (or value if primitive); update: collection+id|index+changes (or value); remove: collection+id|index",
+    },
+    field: { type: "string", description: "Top-level non-collection key; no dots (set/merge)" },
+    value: { description: "set/merge value (null clears); scalar for primitive add/update" },
+    collection: { type: "string", description: "Array collection e.g. w2s, capitalLots, scheduleCBusinesses (add/update/remove)" },
+    id: { type: "string", description: "Record id (update/remove)" },
+    index: { type: "integer", minimum: 0, description: "0-based index (update/remove)" },
+    record: { description: "New item object (add)" },
+    changes: { description: "Partial object merge; null deletes key (update)" },
   },
   required: ["op"],
 };
@@ -50,7 +55,8 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_workspace_patch",
-    description: "Apply operations atomically and return recalculated totals. Use expectedRevision to reject stale edits.",
+    description:
+      "Apply operations atomically and return recalculated totals. Use set/merge (field, value) for non-collection fields, add (collection, record) for object collections, update (collection, id|index, changes), remove (collection, id|index), and expectedRevision to reject stale edits.",
     inputSchema: {
       type: "object",
       properties: {
@@ -67,12 +73,13 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_workspace_undo",
-    description: "Undo revisions",
+    description: "Undo revisions. Use expectedRevision to reject stale edits.",
     inputSchema: {
       type: "object",
       properties: {
         workspace: WORKSPACE_PROPERTY,
         steps: { type: "integer", minimum: 1, maximum: 100, default: 1 },
+        expectedRevision: { type: "integer" },
         intent: INTENT_SCHEMA_PROPERTY,
       },
       required: ["workspace"],
@@ -82,12 +89,13 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_workspace_redo",
-    description: "Redo revisions",
+    description: "Redo revisions. Use expectedRevision to reject stale edits.",
     inputSchema: {
       type: "object",
       properties: {
         workspace: WORKSPACE_PROPERTY,
         steps: { type: "integer", minimum: 1, maximum: 100, default: 1 },
+        expectedRevision: { type: "integer" },
         intent: INTENT_SCHEMA_PROPERTY,
       },
       required: ["workspace"],

@@ -135,3 +135,10 @@ export function inputAfterEdit<T extends Record<string, unknown>>(previous: Reco
   }
   return result;
 }
+
+export function clearedReviewedWarnings(before: Record<string, unknown>, after: Record<string, unknown>) {
+  const codes = (input: Record<string, unknown>): unknown[] => (Array.isArray(input.reviewedWarnings) ? input.reviewedWarnings : []);
+  const kept = new Set(codes(after));
+  const cleared = codes(before).filter((code) => !kept.has(code));
+  return cleared.length > 0 ? { clearedReviewedWarnings: cleared } : {};
+}

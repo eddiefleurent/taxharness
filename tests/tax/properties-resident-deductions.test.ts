@@ -109,7 +109,9 @@ it("keeps the FTB 3514 child tier separate from the exemption count", () => {
   expect(line("75")).toBe(d(628));
   expect(line("76")).toBe(d(1189));
   expect(line("11")).toBe(d(1103));
-  expect(line("32")).toBe(d(63));
+  expect(line("31")).toBe(d(63));
+  expect(line("32")).toBe(d(1103));
+  expect(line("64")).toBe(0);
   expect(resident("CA", 32899, facts).line("76")).toBe(d(1));
   expect(resident("CA", 12025, { primaryAge: 17 }).line("75")).toBeUndefined();
 });

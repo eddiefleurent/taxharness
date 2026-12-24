@@ -222,10 +222,15 @@ export function referenceIraDeduction(
     (iraInput.excludedSavingsBondInterestCents ?? 0) +
     (iraInput.excludedEmployerAdoptionBenefitsCents ?? 0);
   const effMagi = magiBeforeIraCents + addBacks;
-  const pCovered = Boolean(iraInput.primary?.coveredByWorkplacePlan || (iraInput.primary?.seRetirementDeductionCents ?? 0) > 0);
+  const pW2Covered = (draft.w2s ?? []).some((w) => w.owner === "primary" && w.box13?.retirementPlan === true);
+  const sW2Covered = joint && (draft.w2s ?? []).some((w) => w.owner === "spouse" && w.box13?.retirementPlan === true);
+  const pCovered = Boolean(
+    iraInput.primary?.coveredByWorkplacePlan || pW2Covered || (iraInput.primary?.seRetirementDeductionCents ?? 0) > 0,
+  );
   const sCovered = Boolean(
     iraInput.spouse?.coveredByWorkplacePlan ||
       iraInput.spouseCoveredByWorkplacePlan ||
+      sW2Covered ||
       (iraInput.spouse?.seRetirementDeductionCents ?? 0) > 0,
   );
   const rangeFor = (selfCov: boolean, otherCov: boolean): RefIraRange | null =>

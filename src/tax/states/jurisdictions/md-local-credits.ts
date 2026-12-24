@@ -170,13 +170,18 @@ export function mdChildTaxCreditFacts(input: TaxReturnInput, federalAgiCents: nu
 
 export function mdDependentCareSubtractionCents(
   input: TaxReturnInput,
-  federal: { childAndDependentCareTentativeCreditCents?: number; childAndDependentCareCreditCents?: number },
+  federal: {
+    childAndDependentCareTentativeCreditCents?: number;
+    childAndDependentCareCreditCents?: number;
+    form2441EligibleExpensesCents?: number;
+  },
 ): number {
   const eligible = (federal.childAndDependentCareTentativeCreditCents ?? federal.childAndDependentCareCreditCents ?? 0) > 0;
-  if (!eligible || (input.dependentCareExpensesCents ?? 0) <= 0) return 0;
+  const baseCents = federal.form2441EligibleExpensesCents ?? input.dependentCareExpensesCents ?? 0;
+  if (!eligible || baseCents <= 0) return 0;
   const persons = input.dependentCareQualifyingPersons ?? Math.min(2, input.federalDependentCredits?.dependents?.length ?? 0);
   if (persons <= 0) return 0;
-  return Math.min(input.dependentCareExpensesCents ?? 0, d(persons >= 2 ? 6_000 : 3_000));
+  return Math.min(baseCents, d(persons >= 2 ? 6_000 : 3_000));
 }
 
 export function mdTableMidpointCents(taxableIncomeCents: number): number {

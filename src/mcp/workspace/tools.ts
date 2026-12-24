@@ -8,6 +8,7 @@ import { rollForwardHubReturn } from "../../workspace/lineage.js";
 import { LOCAL_COMPLEXITY_LIMITS } from "../../workspace/local-limits.js";
 import { sanitizeStoreError, storeErrorFlags } from "../../workspace/lock.js";
 import { applyOperations, parseOperations, SETTABLE_FIELDS, WORKSPACE_COLLECTIONS } from "../../workspace/patch.js";
+import { clearedReviewedWarnings } from "../../workspace/return-edits.js";
 import { readRevision } from "../../workspace/revisions.js";
 import { openInitialWorkspace } from "../../workspace/snapshot-restore.js";
 import {
@@ -30,6 +31,7 @@ import { amendReturn } from "../packet/amend.js";
 import {
   appendWorkspaceEdit,
   CORRUPT_WORKSPACE_ERROR,
+  checkExpectedRevision,
   inputAfterEdit,
   loadWorkspaceState,
   normalizeWorkspaceInput,
@@ -175,9 +177,8 @@ function patchWorkspace(args: Record<string, unknown>, root: string, now: () => 
   if (!loaded.ok) return fail(loaded.error);
   const { ref, head, record } = loaded.loaded;
   if (invalidIncludeHistory(args.includeHistory)) return fail("includeHistory must be a boolean.");
-  if (args.expectedRevision !== undefined && args.expectedRevision !== head.head) {
-    return fail("Workspace is not at expectedRevision; read status and retry.", { revision: head.head, conflict: true });
-  }
+  const revError = checkExpectedRevision(args.expectedRevision, head.head);
+  if (revError) return fail(revError.error, revError.extra);
   const operations = parseOperations(args.operations);
   if (!operations.ok)
     return fail("Invalid operations", {
@@ -201,6 +202,7 @@ function patchWorkspace(args: Record<string, unknown>, root: string, now: () => 
     });
   }
   try {
+    const beforeInput = loadEffectiveWorkspaceInput(loaded.loaded).input;
     const confirmations = carryForwardConfirmations(record.confirmations, normalized);
     const next = appendWorkspaceEdit(ref, head.head, record, {
       parent: head.head,
@@ -215,6 +217,7 @@ function patchWorkspace(args: Record<string, unknown>, root: string, now: () => 
     return toolResult({
       applied: applied.changes.length,
       changes: applied.changes,
+      ...clearedReviewedWarnings(beforeInput, loadEffectiveWorkspaceInput(nextLoaded).input),
       delta: deltaPayload(evaluateLoaded(loaded.loaded), nextEval),
       ...statusPayload(nextLoaded, nextEval, { historyLimit: 5, includeHistory: args.includeHistory !== false }),
     });
@@ -234,6 +237,8 @@ function stepWorkspace(direction: "undo" | "redo", args: Record<string, unknown>
     return withWorkspaceLock(ref, () => {
       const currentHead = readHead(ref);
       if (!currentHead.ok) return fail(currentHead.error);
+      const revError = checkExpectedRevision(args.expectedRevision, currentHead.value.head);
+      if (revError) return fail(revError.error, revError.extra);
       const currentRecord = readRevision(ref, currentHead.value.head);
       if (!currentRecord.ok) return fail(currentRecord.error);
       const beforeEval = evaluateLoaded({ ref, head: currentHead.value, record: currentRecord.value });
@@ -325,14 +330,8 @@ export async function dispatchWorkspaceTool(
                 warningCount: preview.warnings.length,
                 review: LEDGER_REVIEW,
               };
-              const summary = {
-                sourceYear: preview.sourceYear,
-                targetYear: preview.targetYear,
-                rows: preview.rows,
-                totals: preview.totals,
-                warnings: preview.warnings,
-                digest: preview.digest,
-              };
+              const { sourceYear, targetYear, rows, totals, warnings, digest } = preview;
+              const summary = { sourceYear, targetYear, rows, totals, warnings, digest };
               return toolResult({ created: true, workspace: entry.workspaceId, revision: 1, entry, preview: summary, continuity });
             } catch (err) {
               if (err instanceof HubNotFoundError || err instanceof HubRuleError) return fail(err.message);

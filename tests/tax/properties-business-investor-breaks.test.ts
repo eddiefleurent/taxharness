@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { FORM_982_FIELDS, form982Triggered, mapForm982Fields } from "../../src/export/federal/f982-fields.js";
+import { mapScheduleCFields, scheduleCFieldsForYear } from "../../src/export/federal/f1040sc-fields.js";
+import { formatIrsDollarString } from "../../src/export/field-format.js";
 import { type FilingStatus, type TaxReturnInputDraft, TaxReturnInputSchema, type TaxYear } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { filingReadiness } from "../../src/tax/filing-readiness.js";
+import { runProperty } from "../helpers/property-harness.js";
 
 function parseInput(draft: Partial<TaxReturnInputDraft>) {
   return TaxReturnInputSchema.parse({
@@ -486,5 +489,60 @@ describe("business and investor tax breaks property tests", () => {
       expect(fields.checkboxes[FORM_982_FIELDS.line1cQualifiedFarm]).toBeUndefined();
       expect(fields.checkboxes[FORM_982_FIELDS.line1dQualifiedRealProperty]).toBeUndefined();
     }
+  });
+
+  it("property: Schedule C Line 9 adds business parking and tolls on top of standard mileage and warns when actual carAndTruckCents is ignored", () => {
+    const rateTenths: Record<TaxYear, number> = { 2022: 585, 2023: 655, 2024: 670, 2025: 700, 2026: 725 };
+    runProperty({
+      name: "schedule-c-line9-parking-tolls-and-ignored-actual-warning",
+      runs: 40,
+      baseSeed: 0x5c09_0001,
+      generate: (rng) => ({
+        taxYear: rng.pick<TaxYear>([2022, 2023, 2024, 2025, 2026]),
+        miles: rng.int(100, 5_000),
+        parkingTollsCents: rng.cents(1, 500),
+        ignoredActualCents: rng.bool() ? rng.cents(10, 2_000) : 0,
+      }),
+      check: ({ taxYear, miles, parkingTollsCents, ignoredActualCents }) => {
+        const input = parseInput({
+          taxYear,
+          scheduleCBusinesses: [
+            {
+              businessName: "Courier Co",
+              grossReceiptsCents: 80_000_00,
+              vehicleMethod: "standard_mileage",
+              businessMiles: miles,
+              carAndTruckCents: ignoredActualCents,
+              parkingAndTollsCents: parkingTollsCents,
+            },
+          ],
+        });
+        const res = calculateReturn(input);
+        const mileageCents = Math.round((miles * rateTenths[taxYear]) / 10);
+        const expectedLine9Cents = mileageCents + parkingTollsCents;
+        expect(res.invariants).toEqual([]);
+        expect(res.federal.scheduleCBreaks?.businesses[0]?.carAndTruckCents).toBe(expectedLine9Cents);
+        expect(res.federal.scheduleCNetProfitCents).toBe(80_000_00 - expectedLine9Cents);
+        expect(res.warnings.some((w) => w.code === "SCHEDULE_C_CAR_AND_TRUCK_IGNORED_WITH_STANDARD_MILEAGE")).toBe(ignoredActualCents > 0);
+        const fields = mapScheduleCFields(input, res);
+        expect(fields.text[scheduleCFieldsForYear(taxYear).line9CarAndTruck]).toBe(formatIrsDollarString(expectedLine9Cents, "cents"));
+      },
+    });
+
+    const actualWithTolls = calc({
+      taxYear: 2025,
+      scheduleCBusinesses: [
+        {
+          businessName: "Actual Co",
+          grossReceiptsCents: 40_000_00,
+          vehicleMethod: "actual",
+          carAndTruckCents: 3_000_00,
+          parkingAndTollsCents: 75_00,
+        },
+      ],
+    });
+    expect(actualWithTolls.invariants).toEqual([]);
+    expect(actualWithTolls.federal.scheduleCNetProfitCents).toBe(40_000_00 - 3_075_00);
+    expect(actualWithTolls.warnings.some((w) => w.code === "SCHEDULE_C_CAR_AND_TRUCK_IGNORED_WITH_STANDARD_MILEAGE")).toBe(false);
   });
 });

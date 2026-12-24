@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from common import ROUNDING_MODES
+from se_benefits_businesses import se_benefits_businesses_sync_cases
 
 
 def _f1099r(fid: str, taxable: int, **kw) -> dict:
@@ -346,4 +347,5 @@ def loss_amendment_extra_cases() -> dict[str, list[dict]]:
         "form5329Part1": f5329_p1,
         "form5329": f5329,
         "form1040x": f1040x,
+        "seBenefitsBusinesses": se_benefits_businesses_sync_cases(),
     }

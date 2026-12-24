@@ -1,4 +1,5 @@
 export * from "./capital-adjustments.js";
+export * from "./capital-lot-withholding.js";
 export * from "./community-property-domicile.js";
 export * from "./continuity.js";
 export * from "./eic.js";
@@ -40,4 +41,5 @@ export * from "./standard-deduction.js";
 export * from "./state-types.js";
 export * from "./tapers.js";
 export * from "./w2-box12-evidence.js";
+export * from "./w2-local-withholding.js";
 export * from "./warning-readiness-policy.js";

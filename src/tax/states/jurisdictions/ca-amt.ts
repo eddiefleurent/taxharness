@@ -68,18 +68,17 @@ export function calculateCaAmt(input: CaAmtInput, math: LineMath, taxYear: TaxYe
   return { amtiCents, exemptionCents, tentativeMinimumTaxCents, amtCents, separateFilerAdjustmentCents };
 }
 
-export function capCaSectionACredits(
-  bracketTaxCents: number,
-  tentativeMinimumTaxCents: number,
+export function applyCaExemptionAndSectionACredits(
+  taxBeforeExemptionCreditsCents: number,
   exemptionCreditCents: number,
+  tentativeMinimumTaxCents: number,
   caCdccCents: number,
 ) {
-  const creditLimitCents = Math.max(0, sumSafeCents([bracketTaxCents, -tentativeMinimumTaxCents]));
-  const allowedExemptionCreditCents = Math.min(exemptionCreditCents, creditLimitCents);
-  const remainingLimitCents = Math.max(0, sumSafeCents([creditLimitCents, -allowedExemptionCreditCents]));
-  const allowedCaCdccCents = Math.min(caCdccCents, remainingLimitCents);
-  const regularTaxAfterCreditsCents = Math.max(0, sumSafeCents([bracketTaxCents, -allowedExemptionCreditCents, -allowedCaCdccCents]));
-  return { allowedExemptionCreditCents, allowedCaCdccCents, regularTaxAfterCreditsCents };
+  const taxAfterExemptionCreditsCents = Math.max(0, sumSafeCents([taxBeforeExemptionCreditsCents, -exemptionCreditCents]));
+  const excessTaxCents = Math.max(0, sumSafeCents([taxAfterExemptionCreditsCents, -tentativeMinimumTaxCents]));
+  const allowedCaCdccCents = Math.min(caCdccCents, excessTaxCents);
+  const regularTaxAfterCreditsCents = sumSafeCents([taxAfterExemptionCreditsCents, -allowedCaCdccCents]);
+  return { allowedCaCdccCents, regularTaxAfterCreditsCents };
 }
 
 export function caPriorYearAmtCreditWarnings(input: TaxReturnInput): EngineWarning[] {

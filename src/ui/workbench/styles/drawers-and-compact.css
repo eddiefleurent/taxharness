@@ -450,6 +450,8 @@
 
 .readiness-details-reason > p {
   flex: 1 1 16rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .state-caveats-details {

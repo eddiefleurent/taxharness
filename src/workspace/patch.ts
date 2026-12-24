@@ -218,8 +218,14 @@ function applyOne(
       writeCollection(input, path, items);
       return { op: "add", target: operation.collection, index: items.length - 1 };
     }
-    if (operation.value !== undefined || !isRecord(operation.record)) {
-      return { path: `${where}.record`, message: "Object collections require a record object." };
+    if (operation.value !== undefined) {
+      return {
+        path: `${where}.record`,
+        message: `op "add" on collection "${operation.collection}" requires "record" (object), not "value". Use { op: "add", collection: "${operation.collection}", record: { ... } }.`,
+      };
+    }
+    if (!isRecord(operation.record)) {
+      return { path: `${where}.record`, message: `op "add" on collection "${operation.collection}" requires a "record" object.` };
     }
     const id = operation.record.id;
     if (typeof id === "string" && items.some((item) => isRecord(item) && item.id === id)) {
@@ -248,8 +254,14 @@ function applyOne(
     writeCollection(input, path, items);
     return { op: "update", target: operation.collection, index: found.index };
   }
-  if (operation.value !== undefined || !isRecord(operation.changes)) {
-    return { path: `${where}.changes`, message: "Object collections require a changes object." };
+  if (operation.value !== undefined) {
+    return {
+      path: `${where}.changes`,
+      message: `op "update" on collection "${operation.collection}" requires "changes" (object), not "value". Use { op: "update", collection: "${operation.collection}", id, changes: { ... } }.`,
+    };
+  }
+  if (!isRecord(operation.changes)) {
+    return { path: `${where}.changes`, message: `op "update" on collection "${operation.collection}" requires a "changes" object.` };
   }
   if (!isRecord(current)) return { path: where, message: "Selected record is not an object." };
   const merged = mergeChanges(current, cloneJson(operation.changes));
@@ -273,6 +285,54 @@ function dottedSetFieldIssue(raw: unknown, index: number): { path: string; messa
   };
 }
 
+const OP_ALLOWED_KEYS: Record<string, string> = {
+  set: 'op "set" accepts: op, field, value.',
+  merge: 'op "merge" accepts: op, field, value.',
+  add: 'op "add" accepts: op, collection, record (object collections) or value (primitive collections).',
+  update: 'op "update" accepts: op, collection, id or index, changes (object collections) or value (primitive collections).',
+  remove: 'op "remove" accepts: op, collection, id or index.',
+};
+
+function knownCollection(raw: unknown): WorkspaceCollection | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  return COLLECTION_NAMES.find((name) => name === trimmed);
+}
+
+function collectionAsFieldIssue(raw: unknown, path: string): { path: string; message: string } | null {
+  if (!isRecord(raw) || (raw.op !== "set" && raw.op !== "merge")) return null;
+  const col = knownCollection(raw.field);
+  if (col === undefined) return null;
+  if (PRIMITIVE_COLLECTIONS.has(col)) {
+    return {
+      path,
+      message: `"${col}" is a primitive collection, not a settable field. Use op "add" with collection: "${col}" and value, op "update" with collection, index, and value, or op "remove" with collection and index.`,
+    };
+  }
+  return {
+    path,
+    message: `"${col}" is a collection, not a settable field. Use op "add" with collection: "${col}" and record, op "update" with collection, id (or index), and changes, or op "remove" with collection and id (or index).`,
+  };
+}
+
+function opKeyGuidance(raw: unknown, key: PropertyKey | undefined): string | null {
+  if (!isRecord(raw) || (raw.op !== "add" && raw.op !== "update")) return null;
+  if (key !== "value" && key !== "record" && key !== "changes") return null;
+  const col = knownCollection(raw.collection);
+  const payloadKey = raw.op === "add" ? "record" : "changes";
+  if (col !== undefined && PRIMITIVE_COLLECTIONS.has(col)) {
+    return `Primitive collection "${col}" takes a scalar in "value" (string, number, or boolean) for op "${raw.op}".`;
+  }
+  if (col !== undefined) {
+    const example =
+      raw.op === "add"
+        ? `{ op: "add", collection: "${col}", record: { ... } }`
+        : `{ op: "update", collection: "${col}", id, changes: { ... } }`;
+    return `op "${raw.op}" on collection "${col}" requires "${payloadKey}" (object), not "value". Use ${example}.`;
+  }
+  return `op "${raw.op}" uses "${payloadKey}" (object) for object collections and "value" (scalar) for primitive collections.`;
+}
+
 function parseOperationIssue(
   issue: { path: PropertyKey[]; code: string; message: string },
   raw: unknown,
@@ -284,12 +344,16 @@ function parseOperationIssue(
   if (dotted) return dotted;
   const key = issue.path.at(-1);
   if (key === "field") {
+    const collectionField = collectionAsFieldIssue(rawOp, path);
+    if (collectionField) return collectionField;
+    const opName = isRecord(rawOp) && rawOp.op === "merge" ? "merge" : "set";
     return {
       path,
-      message:
-        "Unknown field for op=set. field must be a top-level TaxReturnInput key, not a dotted path; replace the whole nested object or use collection/id/changes for arrays. Use workspace_status with includeFields:true for settableFields.",
+      message: `Unknown field for op="${opName}". field must be a top-level non-collection TaxReturnInput key, not a dotted path; replace the whole nested object or use op "add"/"update"/"remove" with collection for arrays. Use workspace_status with includeFields:true for settableFields.`,
     };
   }
+  const guided = opKeyGuidance(rawOp, key);
+  if (guided) return { path, message: guided };
   if (key === "collection") {
     const rawCollection = isRecord(rawOp) ? rawOp.collection : undefined;
     const trimmed = typeof rawCollection === "string" ? rawCollection.trim() : "";
@@ -298,7 +362,11 @@ function parseOperationIssue(
     const hint = suggestion ? ` Did you mean "${suggestion}"?` : "";
     return { path, message: `Unknown collection${shown}.${hint} Use workspace_status with includeFields:true to list collection names.` };
   }
-  if (issue.code === "unrecognized_keys") return { path, message: "Unrecognized field(s) in operation." };
+  if (issue.code === "unrecognized_keys") {
+    const opHint =
+      isRecord(rawOp) && typeof rawOp.op === "string" && Object.hasOwn(OP_ALLOWED_KEYS, rawOp.op) ? ` ${OP_ALLOWED_KEYS[rawOp.op]}` : "";
+    return { path, message: `Unrecognized field(s) in operation.${opHint}` };
+  }
   const message = issue.message.length > 240 ? `${issue.message.slice(0, 200)}…` : issue.message;
   return { path, message };
 }

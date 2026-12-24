@@ -3,7 +3,35 @@ import { form1099KBusinessCentsForOwner } from "./info-return-totals.js";
 import type { LineMath } from "./line-math.js";
 import { formatUsd, sumSafeCents } from "./money.js";
 import { miscOwner, type ReturnTaxParams } from "./params.js";
-import { computeScheduleCBusinessAmounts, type TaxReturnInput, type W2 } from "./schemas.js";
+import { computeScheduleCBusinessAmounts, type Form1099Misc, type TaxReturnInput, type W2 } from "./schemas.js";
+
+type MiscAmountFields = Partial<
+  Pick<
+    Form1099Misc,
+    | "box1RentsCents"
+    | "box2RoyaltiesCents"
+    | "box3OtherIncomeCents"
+    | "box5FishingBoatProceedsCents"
+    | "box6MedicalHealthCarePaymentsCents"
+    | "box6SubjectToSeTax"
+    | "box8SubstitutePaymentsCents"
+    | "subjectToSeTax"
+  >
+>;
+
+export function form1099MiscSeCents(f: MiscAmountFields): number {
+  const seGeneralCents = f.subjectToSeTax
+    ? sumSafeCents([f.box1RentsCents ?? 0, f.box2RoyaltiesCents ?? 0, f.box3OtherIncomeCents ?? 0, f.box8SubstitutePaymentsCents ?? 0])
+    : 0;
+  const box6SeCents = f.box6SubjectToSeTax !== false ? (f.box6MedicalHealthCarePaymentsCents ?? 0) : 0;
+  return sumSafeCents([seGeneralCents, f.box5FishingBoatProceedsCents ?? 0, box6SeCents]);
+}
+
+export function form1099MiscOtherIncomeCents(f: MiscAmountFields): number {
+  const generalOtherCents = !f.subjectToSeTax ? sumSafeCents([f.box3OtherIncomeCents ?? 0, f.box8SubstitutePaymentsCents ?? 0]) : 0;
+  const box6OtherCents = f.box6SubjectToSeTax === false ? (f.box6MedicalHealthCarePaymentsCents ?? 0) : 0;
+  return sumSafeCents([generalOtherCents, box6OtherCents]);
+}
 
 interface SelfEmploymentTax {
   seNetEarningsCents: number;
@@ -37,11 +65,7 @@ export function scheduleCProfitForOwner(
   const kCents = sumSafeCents(
     (input.form1099Ks ?? []).filter((f) => !f.isPersonalOrNonBusiness && f.owner === owner).map((f) => f.box1aGrossAmountCents),
   );
-  const miscCents = sumSafeCents(
-    (input.form1099Miscs ?? [])
-      .filter((f) => f.subjectToSeTax && miscOwner(f, input) === owner)
-      .map((f) => sumSafeCents([f.box1RentsCents, f.box2RoyaltiesCents, f.box3OtherIncomeCents, f.box8SubstitutePaymentsCents])),
-  );
+  const miscCents = sumSafeCents((input.form1099Miscs ?? []).filter((f) => miscOwner(f, input) === owner).map(form1099MiscSeCents));
   return sumSafeCents([manualCents, businessesCents, necCents, kCents, miscCents]);
 }
 
@@ -77,22 +101,15 @@ export function summarizeNecAndMisc(input: TaxReturnInput, params: ReturnTaxPara
   const includedMiscs = params.includesSpouseWages
     ? input.form1099Miscs
     : input.form1099Miscs.filter((f) => miscOwner(f, input) !== "spouse");
-  const seMiscs = includedMiscs.filter((f) => f.subjectToSeTax);
-  const seMiscAmountCents = (f: (typeof seMiscs)[number]) =>
-    sumSafeCents([f.box1RentsCents, f.box2RoyaltiesCents, f.box3OtherIncomeCents, f.box8SubstitutePaymentsCents]);
-  const primaryMiscSeCents = line(sumSafeCents(seMiscs.filter((f) => miscOwner(f, input) === "primary").map(seMiscAmountCents)));
+  const primaryMiscSeCents = line(sumSafeCents(includedMiscs.filter((f) => miscOwner(f, input) === "primary").map(form1099MiscSeCents)));
   const spouseMiscSeCents = params.includesSpouseWages
-    ? line(sumSafeCents(seMiscs.filter((f) => miscOwner(f, input) === "spouse").map(seMiscAmountCents)))
+    ? line(sumSafeCents(includedMiscs.filter((f) => miscOwner(f, input) === "spouse").map(form1099MiscSeCents)))
     : 0;
   const passiveMiscs = includedMiscs.filter((f) => !f.subjectToSeTax);
   const miscRentsCents = line(sumSafeCents(passiveMiscs.map((f) => f.box1RentsCents)));
   const miscRoyaltiesCents = line(sumSafeCents(passiveMiscs.map((f) => f.box2RoyaltiesCents)));
   const miscScheduleECents = sumSafeCents([miscRentsCents, miscRoyaltiesCents]);
-  const otherIncomeCents = line(
-    sumSafeCents(
-      includedMiscs.filter((f) => !f.subjectToSeTax).map((f) => sumSafeCents([f.box3OtherIncomeCents, f.box8SubstitutePaymentsCents])),
-    ),
-  );
+  const otherIncomeCents = line(sumSafeCents(includedMiscs.map(form1099MiscOtherIncomeCents)));
   const miscFedWithheldCents = sumSafeCents(includedMiscs.map((f) => f.box4FedWithheldCents));
   const baseScheduleCCents = line(input.scheduleCNetProfitCents);
   const expensesCents = line(input.scheduleCExpensesCents);

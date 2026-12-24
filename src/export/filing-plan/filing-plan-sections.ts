@@ -16,6 +16,7 @@ import { buildExtraFilingPlanSections } from "./filing-plan-sections-extra.js";
 import {
   dividendSlipFields,
   interestSlipFields,
+  lotWithholdingFields,
   moneyField,
   nonemployeeSlipFields,
   paymentCardSlipFields,
@@ -109,11 +110,13 @@ export function buildFilingPlanSections(
       capItems.push({ label: `Box ${box} Form 8949 adjustments`, amountCents: adjustments, amountUsd: formatUsd(adjustments) });
     capItems.push({ label: `Box ${box} Net gain/(loss)`, amountCents: net, amountUsd: formatUsd(net) });
   }
+  const lotWithholding = lotWithholdingFields(filterOwner(parsedInput.capitalLots));
+  capItems.push(...lotWithholding);
   sections.push({
     id: "capital_gains",
     title: "Capital Gains & Losses (1099-B / Form 8949)",
     wizardOrder: 5,
-    present: lots.length > 0 || f.scheduleD.allowableCapitalGainLossCents !== 0,
+    present: lots.length > 0 || lotWithholding.length > 0 || f.scheduleD.allowableCapitalGainLossCents !== 0,
     notes:
       lots.length > 0
         ? [

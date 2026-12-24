@@ -63,6 +63,7 @@ _CATEGORY_RULES: tuple[tuple[str, re.Pattern[str], frozenset[str]], ...] = (
             r"|receipts\.ts"
             r"|invariants\.ts"
             r"|cross-check-1040\.ts"
+            r"|form-1099-misc-guards\.ts"
             r"|form-1116-guards\.ts"
             r"|guards\.ts"
             r"|prior-return-summary\.ts"
@@ -80,12 +81,14 @@ STRUCTURAL_ALLOWLIST_EXCEPTIONS: dict[str, frozenset[str]] = {
     "src/tax/carryover-ledger.ts": frozenset({"Math.max", "Math.min", "sumSafeCents"}),
     "src/tax/carryover-pass-through.ts": frozenset({"Math.min"}),
     "src/tax/core/box14-ny.ts": frozenset({"sumSafeCents"}),
-    "src/tax/core/form-1099r-helpers.ts": frozenset({"Math.min"}),
+    "src/tax/core/capital-lot-withholding.ts": frozenset({"sumSafeCents"}),
+    "src/tax/core/form-1099r-helpers.ts": frozenset({"Math.max", "Math.min", "sumSafeCents"}),
     "src/tax/core/form-8962-params.ts": frozenset({"Math.floor", "Math.max"}),
     "src/tax/core/health-giving-params.ts": frozenset({"Math.max", "Math.min", "sumSafeCents"}),
     "src/tax/core/info-return-totals.ts": frozenset({"sumSafeCents"}),
     "src/tax/core/param-indexing.ts": frozenset({"Math.max"}),
     "src/tax/core/w2-box12-evidence.ts": frozenset({"Math.max", "Math.min", "applyRate", "sumSafeCents"}),
+    "src/tax/core/w2-local-withholding.ts": frozenset({"Math.min", "sumSafeCents"}),
     "src/tax/engine.ts": frozenset({"sumSafeCents"}),
     "src/tax/federal-adjusted-income.ts": frozenset({"sumSafeCents"}),
     "src/tax/federal-state-context.ts": frozenset(

@@ -22,6 +22,7 @@ import {
   setSectionField,
   validateBreaks,
 } from "../../src/ui/review/break-edits.js";
+import { removeScheduleCBusiness } from "../../src/ui/review/business-edits.js";
 import { QuickEditInspector } from "../../src/ui/review/QuickEditInspector.js";
 import { TaxBreaksEditor } from "../../src/ui/review/TaxBreaksEditor.js";
 import {
@@ -182,5 +183,33 @@ describe("tax breaks editor rendering and routing", () => {
     expect(jointHtml).toContain("Spouse&#x27;s traditional IRA contributions");
     expect(jointHtml).not.toContain("Solar electric property");
     expect(jointHtml).toContain("ended for costs paid after 2025");
+  });
+
+  it("checks the IRA workplace-plan box from W-2 box 13 Retirement plan", () => {
+    const withBox13: TaxReturnInputDraft = { ...BASE, w2s: [{ ...BASE.w2s![0]!, box13: { retirementPlan: true } }] };
+    const html = renderToStaticMarkup(createElement(TaxBreaksEditor, { input: withBox13, onChange: () => undefined }));
+    expect(html).toContain("Checked from W-2 Box 13 (Retirement plan).");
+    expect(html).toMatch(/<input[^>]*data-testid="breaks-ira-primary-covered"[^>]*checked=""/);
+  });
+
+  it("renders the SE retirement sponsoring business selector, routes warnings, and clears deleted business references", () => {
+    const withBiz: TaxReturnInputDraft = {
+      ...BASE,
+      scheduleCBusinesses: [
+        { id: "consulting", owner: "primary", businessName: "Consulting", grossReceiptsCents: dollars(10_000) },
+        { id: "accounting", owner: "primary", businessName: "Accounting", suppliesCents: dollars(6_000) },
+      ],
+      seRetirement: { planType: "sep_ira", scheduleCBusinessId: "consulting", employerContributionCents: dollars(1_500) },
+    };
+    const html = renderToStaticMarkup(createElement(TaxBreaksEditor, { input: withBiz, onChange: () => undefined }));
+    expect(html).toContain('data-testid="breaks-se-retirement-business"');
+    expect(html).toContain("Sponsoring Schedule C business");
+    expect(html).toContain("Consulting");
+    expect(html).toContain("Accounting");
+    expect(warningAnchor("SE_MULTIPLE_BUSINESSES_REVIEW", withBiz)).toBe("review-section-breaks-seRetirement");
+    expect(warningAnchor("SE_RETIREMENT_BUSINESS_NOT_FOUND", withBiz)).toBe("review-section-breaks-seRetirement");
+    const afterRemove = removeScheduleCBusiness(withBiz, 0);
+    expect(afterRemove.seRetirement?.scheduleCBusinessId).toBeUndefined();
+    expect(afterRemove.seRetirement?.employerContributionCents).toBe(dollars(1_500));
   });
 });

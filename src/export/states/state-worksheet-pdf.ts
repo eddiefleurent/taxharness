@@ -1,4 +1,5 @@
 import { type PDFDocument, rgb, StandardFonts } from "pdf-lib";
+import { lotFormName } from "../../tax/core/capital-lot-withholding.js";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { ApportionedStateReturn, FilingStateCode, OtherStateTaxCreditItem, StateReturnResult } from "../../tax/states/client.js";
@@ -74,6 +75,12 @@ function formsWithStateWithholding(input: TaxReturnInputDraft | undefined, code:
       "W-2G",
       input.formW2Gs?.map((f) => ({ state: f.state, withheldCents: f.box15StateWithholdingCents, additionalStates: f.additionalStates })),
     ],
+    ...(["1099-B", "1099-DA"] as const).map((form): [string, readonly StateWithholdingRow[] | undefined] => [
+      form,
+      input.capitalLots
+        ?.filter((lot) => lotFormName(lot) === form)
+        .map((lot) => ({ state: lot.state, withheldCents: lot.box16StateWithholdingCents, additionalStates: lot.additionalStates })),
+    ]),
   ];
   return candidates.filter(([, rows]) => hasStateWithholdingForCode(rows, code)).map(([label]) => label);
 }

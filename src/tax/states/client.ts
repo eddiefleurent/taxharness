@@ -20,7 +20,14 @@ export {
   stateItemizedDeductionCents,
 } from "./brackets.js";
 export { reconcileStateCommunityEstimatedPayments } from "./community-property.js";
-export { enteredStateEstimatedPayments, stateScopeWarnings, unusedStateEstimatedPaymentWarnings } from "./estimated-payments.js";
+export {
+  appliesPriorYearAndExtensionPayments,
+  combinedExtraStatePaymentsCents,
+  enteredStateEstimatedPaymentEntries,
+  enteredStateEstimatedPayments,
+  stateScopeWarnings,
+  unusedStateEstimatedPaymentWarnings,
+} from "./estimated-payments.js";
 export { CA_YEARS } from "./jurisdictions/ca-parameters.js";
 export { orFederalTaxSubtractionCents } from "./jurisdictions/or-federal-subtraction.js";
 export { getLoadedStateModule, hasStateModuleLoader, loadStateModule } from "./loader.js";

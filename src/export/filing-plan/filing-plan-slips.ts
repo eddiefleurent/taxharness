@@ -1,4 +1,5 @@
 import { isNyTaxableBox14Code } from "../../tax/core/box14-ny.js";
+import { lotFederalWithheldCents, lotFormName } from "../../tax/core/capital-lot-withholding.js";
 import { formatUsd, sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import { safe1099RBox7Code, safeBox12Code, safeBox14Code } from "./filing-plan-codes.js";
@@ -204,6 +205,8 @@ export function miscellaneousSlipFields(slip: Slip<"form1099Miscs">, index: numb
     .money("Box 2 Royalties", slip.box2RoyaltiesCents)
     .money("Box 3 Other income", slip.box3OtherIncomeCents)
     .money("Box 4 Federal withheld", slip.box4FedWithheldCents)
+    .money("Box 5 Fishing boat proceeds", slip.box5FishingBoatProceedsCents)
+    .money("Box 6 Medical and health care payments", slip.box6MedicalHealthCarePaymentsCents)
     .money("Box 8 Substitute payments", slip.box8SubstitutePaymentsCents)
     .money("Box 16 State withheld", slip.stateWithheldCents)
     .value("Box 17 State", safeStateCode(slip.state))
@@ -218,4 +221,22 @@ export function gamblingSlipFields(slip: Slip<"formW2Gs">, index: number): Filin
     .value("Box 13 State", safeStateCode(slip.state))
     .value("Box 2 Date won", safeDateValue(slip.box2DateWon))
     .extraStates(slip.additionalStates, "Box 15 State withholding", "Box 14 State winnings").items;
+}
+
+export function lotWithholdingFields(lots: readonly Slip<"capitalLots">[]): FilingPlanField[] {
+  return (["1099-B", "1099-DA"] as const).flatMap((form) => {
+    const formLots = lots.filter((lot) => lotFormName(lot) === form);
+    const byState = new Map<string, number>();
+    const add = (state: string | undefined, cents: number) => {
+      const key = safeStateCode(state) ?? "state on slip";
+      byState.set(key, sumSafeCents([byState.get(key) ?? 0, cents]));
+    };
+    for (const lot of formLots) {
+      add(lot.state, lot.box16StateWithholdingCents ?? 0);
+      for (const row of lot.additionalStates ?? []) add(row.state, row.withheldCents);
+    }
+    const rows = new SlipRows(`${form} total`).money("Box 4 Federal withheld", lotFederalWithheldCents(formLots));
+    for (const [state, cents] of byState) rows.money(`Box 16 State withheld (${state})`, cents);
+    return rows.items;
+  });
 }

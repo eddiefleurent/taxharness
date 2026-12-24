@@ -217,6 +217,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem 0.75rem;
+  min-width: 0;
   padding: 0.625rem 1rem;
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -265,6 +266,7 @@
   font-size: var(--fs-sm);
   color: var(--foreground);
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 .next-action-bar-actions {
   display: flex;
@@ -375,6 +377,7 @@
   font-size: var(--fs-xs);
   line-height: 1.4;
   color: var(--foreground);
+  overflow-wrap: anywhere;
 }
 .review-queue-item-actions {
   display: flex;

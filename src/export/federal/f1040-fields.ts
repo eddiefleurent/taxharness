@@ -126,6 +126,7 @@ export function form1040WithholdingAmounts(input: TaxReturnInput, federal: TaxCa
   const includedGs = includesSpouse ? input.form1099Gs : input.form1099Gs.filter((f) => f.owner !== "spouse");
   const includedKs = includesSpouse ? input.form1099Ks : input.form1099Ks.filter((f) => f.owner !== "spouse");
   const includedW2Gs = includesSpouse ? input.formW2Gs : input.formW2Gs.filter((f) => f.owner !== "spouse");
+  const includedLots = includesSpouse ? input.capitalLots : input.capitalLots.filter((lot) => lot.owner !== "spouse");
   const form1099WithheldCents = lineRound(
     sumSafeCents([
       ...includedInts.map((f) => f.box4FedWithheldCents),
@@ -136,6 +137,7 @@ export function form1040WithholdingAmounts(input: TaxReturnInput, federal: TaxCa
       ...includedGs.map((f) => f.box4FederalWithholdingCents),
       ...includedKs.map((f) => f.box4FederalWithholdingCents),
       ...includedW2Gs.map((f) => f.box4FederalWithholdingCents),
+      ...includedLots.map((lot) => lot.box4FedWithheldCents ?? 0),
       ...includedSsa1099s(input.ssa1099s, includesSpouse).map((s) => s.box6FederalTaxWithheldCents),
     ]),
     mode,
@@ -343,6 +345,17 @@ export function retirementLines(input: TaxReturnInput, federal: TaxCalculationRe
     federal.spouseForm8606 ? (qcd?.spouse?.excludedQcdCents ?? 0) : 0,
     federal.spouseForm8606?.rothConversionCents ?? 0,
   ]);
-  const iraGrossCents = Math.max(sumSafeCents([separateIraGrossCents, form8606GrossCents]), iraTaxableCents);
+  const coveredRolloverCents = lineRound(
+    sumSafeCents(
+      retirementForms
+        .filter((form) => {
+          const ownerForm = form.owner === "spouse" ? federal.spouseForm8606 : federal.form8606;
+          return Boolean(ownerForm) && isCoveredTraditionalDistribution(form);
+        })
+        .map((form) => Math.min(form.box1GrossDistributionCents, form.rolloverCents ?? 0)),
+    ),
+    mode,
+  );
+  const iraGrossCents = Math.max(sumSafeCents([separateIraGrossCents, form8606GrossCents, coveredRolloverCents]), iraTaxableCents);
   return { iraGrossCents, iraTaxableCents, pensionGrossCents, pensionTaxableCents };
 }

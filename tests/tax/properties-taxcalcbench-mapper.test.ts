@@ -4,6 +4,8 @@ import { parsePriorReturnFacts } from "../../scripts/eval/taxcalcbench/prior-ret
 import { applyScheduleBOwners, type ScheduleBOwners } from "../../scripts/eval/taxcalcbench/scheduleb-link.js";
 import { applyScheduleCLinkage } from "../../scripts/eval/taxcalcbench/schedulec-link.js";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
+import { calculateReturn } from "../../src/tax/engine.js";
+import { runProperty } from "../helpers/property-harness.js";
 
 const flag = (value: unknown) => ({ value });
 const fixture = (data: Record<string, unknown>, filingStatus = "single", irs1040: Record<string, unknown> = {}) => ({
@@ -98,14 +100,60 @@ describe("amortization detail versus summary", () => {
     },
   ];
 
-  it("uses the amortizable detail instead of also summing the summary field", () => {
+  it("sums noFormAmortization, Form 4562 line 43 previous_costs, and current-year amortizable assets", () => {
     const q = scheduleCWith({ noFormAmortization: flag(2500), amortizable_assets_group: amortizableGroup });
-    expect(mapHousehold(q, "us").input.scheduleCNetProfitCents).toBe((20000 - 600) * 100);
+    expect(mapHousehold(q, "us").input.scheduleCNetProfitCents).toBe((20000 - 2500 - 100 - 600) * 100);
   });
 
   it("uses the summary field when no amortizable detail is present", () => {
     const q = scheduleCWith({ noFormAmortization: flag(2500) });
     expect(mapHousehold(q, "us").input.scheduleCNetProfitCents).toBe((20000 - 2500) * 100);
+  });
+
+  it("property: deducts prior-year line 43 previous_costs and noFormAmortization alongside Form 4562 line 42 assets", () => {
+    runProperty({
+      name: "tcb-schedule-c-amortization-additive",
+      runs: 40,
+      baseSeed: 456243,
+      generate: (rng) => ({
+        receipts: rng.int(10_000, 60_000),
+        noForm: rng.int(0, 5_000),
+        previousCosts: rng.int(0, 3_000),
+        asset1: rng.int(0, 2_000),
+        asset2: rng.int(0, 2_000),
+      }),
+      check: ({ receipts, noForm, previousCosts, asset1, asset2 }) => {
+        const q = fixture({
+          irs1040_schedulec: [
+            business({
+              gross_receipts_cash: flag(receipts),
+              noFormAmortization: flag(noForm),
+              amortizable_assets_group: [
+                {
+                  previous_costs: flag(previousCosts),
+                  asset_description_1: flag("a1"),
+                  date_in_service_1: flag("2025-03-03"),
+                  amortizable_amount_1: flag(asset1),
+                  code_section_1: flag("197"),
+                  period_pct_1: flag(1),
+                  asset_description_2: flag("a2"),
+                  date_in_service_2: flag("2025-05-05"),
+                  amortizable_amount_2: flag(asset2),
+                  code_section_2: flag("197"),
+                  period_pct_2: flag(1),
+                },
+              ],
+            }),
+          ],
+        });
+        const expectedProfitCents = (receipts - noForm - previousCosts - asset1 - asset2) * 100;
+        const mapped = mapHousehold(q, "us");
+        expect(mapped.input.scheduleCNetProfitCents).toBe(expectedProfitCents);
+        const calc = calculateReturn(mapped.input);
+        expect(calc.federal.scheduleCNetProfitCents).toBe(expectedProfitCents);
+        expect(calc.invariants).toEqual([]);
+      },
+    });
   });
 });
 
@@ -447,5 +495,54 @@ describe("MACRS default method", () => {
     const realProperty = assetWithoutMethod({ classification: flag("39YR") });
     expect(profitFor(realProperty)).toBe(profitFor(asset({ ...realProperty, depreciation_method: flag("SL") })));
     expect(profitFor(realProperty)).not.toBe(profitFor(asset({ ...realProperty, depreciation_method: flag("200DB") })));
+  });
+});
+
+describe("MFS basic3.livedApartFromSpouse mapping", () => {
+  it("maps basic3.livedApartFromSpouse to mfsLivedApartAllYear and scheduleEMfsLivedApartAllYear on MFS returns only", () => {
+    const apart = mapHousehold(fixture({ basic3: { livedApartFromSpouse: flag(true) } }, "married_separately"), "us");
+    expect(apart.input.mfsLivedApartAllYear).toBe(true);
+    expect(apart.input.scheduleEMfsLivedApartAllYear).toBe(true);
+    expect(apart.warnings.some((w) => w.includes("basic3"))).toBe(false);
+
+    const together = mapHousehold(fixture({ basic3: { livedApartFromSpouse: flag(false) } }, "married_separately"), "us");
+    expect(together.input.mfsLivedApartAllYear).toBe(false);
+    expect(together.input.scheduleEMfsLivedApartAllYear).toBe(false);
+
+    const nonMfs = mapHousehold(fixture({ basic3: { livedApartFromSpouse: flag(true) } }, "single"), "us");
+    expect(nonMfs.input.mfsLivedApartAllYear).toBeUndefined();
+    expect(nonMfs.input.scheduleEMfsLivedApartAllYear).toBe(false);
+
+    const absent = mapHousehold(fixture({}, "married_separately"), "us");
+    expect(absent.input.mfsLivedApartAllYear).toBeUndefined();
+    expect(absent.input.scheduleEMfsLivedApartAllYear).toBe(false);
+  });
+});
+
+describe("California Schedule CA line 24i whistleblower attorney-fee add-back", () => {
+  it("property: deducts IRS whistleblower attorney fees federally and adds them back to California AGI", () => {
+    runProperty({
+      name: "tcb-ca-schedule-ca-24i-whistleblower-addback",
+      runs: 40,
+      baseSeed: 5402409,
+      generate: (rng) => ({ wages: rng.int(25_000, 120_000), whistleblowerFees: rng.int(1, 5_000), discriminationFees: rng.int(0, 3_000) }),
+      check: ({ wages, whistleblowerFees, discriminationFees }) => {
+        const q = fixture({ adjustments: { attorneyFees: flag(discriminationFees), attorneyFeesIRSAward: flag(whistleblowerFees) } });
+        const docs = {
+          w2s: [{ id: "w2-1", owner: "primary" as const, employer: "Co", box1WagesCents: wages * 100, box2FedWithheldCents: 0 }],
+        };
+        const caMapped = mapHousehold(q, "ca", { documents: docs });
+        expect(caMapped.input.adjustmentsToIncomeCents).toBe((whistleblowerFees + discriminationFees) * 100);
+        expect(caMapped.input.caScheduleCaAdditionsCents).toBe(whistleblowerFees * 100);
+        const caResult = calculateReturn(caMapped.input);
+        expect(caResult.federal.agiCents).toBe((wages - whistleblowerFees - discriminationFees) * 100);
+        expect(caResult.state?.lines.find((line) => line.line === "16")?.amountCents).toBe(whistleblowerFees * 100);
+        expect(caResult.state?.lines.find((line) => line.line === "17")?.amountCents).toBe((wages - discriminationFees) * 100);
+        expect(caResult.invariants).toEqual([]);
+
+        const usMapped = mapHousehold(q, "us", { documents: docs });
+        expect(usMapped.input.caScheduleCaAdditionsCents).toBe(0);
+      },
+    });
   });
 });

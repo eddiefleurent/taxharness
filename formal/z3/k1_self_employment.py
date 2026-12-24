@@ -35,11 +35,25 @@ def half_se_share(half, other, k1, *, ctx: Contracts | None = None):
     return pro_rata_shares(half, [_max0(other), _max0(k1)], ctx=ctx)[1]
 
 
+def owner_positive_se_total(k1_values: list, mode: str, *, includes_owner: bool = True):
+    if not includes_owner:
+        return IntVal(0)
+    return sum((_max0(_line_signed(v, mode)) for v in k1_values), IntVal(0))
+
+
 def k1_self_employment_expected(case: dict) -> dict:
     mode, mfj = case["mode"], case["status"] == "mfj"
     owners = ("primary", "spouse")
     raw = {o: sum(k.get("se", 0) for k in case["k1s"] if k.get("owner", "primary") == o) for o in owners}
     earned = {o: _line_signed(IntVal(raw[o]), mode) if (o == "primary" or mfj) else IntVal(0) for o in owners}
+    pos_earned = {
+        o: owner_positive_se_total(
+            [IntVal(k.get("se", 0)) for k in case["k1s"] if k.get("owner", "primary") == o],
+            mode,
+            includes_owner=(o == "primary" or mfj),
+        )
+        for o in owners
+    }
     others = {"primary": IntVal(case["pOther"]), "spouse": IntVal(case["sOther"])}
     box3 = {"primary": IntVal(case["pBox3"]), "spouse": IntVal(case["sBox3"])}
     cap = IntVal(OASDI_BASES[case["year"]])
@@ -47,12 +61,14 @@ def k1_self_employment_expected(case: dict) -> dict:
     for o in owners:
         se = se_model(others[o] + earned[o], box3[o], cap, mode)
         terms[f"{o}Earned"] = earned[o]
+        terms[f"{o}PosEarned"] = pos_earned[o]
         terms[f"{o}Tax"] = se["seTaxCents"]
         terms[f"{o}Half"] = se["deductibleHalfSeTaxCents"]
         terms[f"{o}Share"] = half_se_share(se["deductibleHalfSeTaxCents"], others[o], earned[o])
     v = concrete_values(terms)
     return {
         "earnings": [v["primaryEarned"], v["spouseEarned"]],
+        "positiveEarnings": [v["primaryPosEarned"], v["spousePosEarned"]],
         "seTax": v["primaryTax"] + v["spouseTax"],
         "halfSe": v["primaryHalf"] + v["spouseHalf"],
         "k1Half": v["primaryShare"] + v["spouseShare"],
@@ -110,4 +126,20 @@ def prove_k1_self_employment(prove, expect_counterexample) -> None:
             f"K-1 SE earnings {mode} never lower self-employment tax when added to Schedule C profit",
             [box3 >= 0, extra >= 0, added["seTaxCents"] < base["seTaxCents"]],
             tactic=("purify-arith", "smt"),
+        )
+        k1a, k1b = Ints(f"ksePosA_{mode} ksePosB_{mode}")
+        pos = owner_positive_se_total([k1a, k1b], mode)
+        pos_excluded = owner_positive_se_total([k1a, k1b], mode, includes_owner=False)
+        prove(
+            f"K-1 positive SE earnings {mode} ignore losses and exclude spouse on non-joint returns",
+            [
+                k1a >= -bound, k1a <= bound, k1b >= -bound, k1b <= bound,
+                Not(
+                    And(
+                        pos >= 0,
+                        pos_excluded == 0,
+                        Or(Not(And(k1a >= 0, k1b <= 0)), pos == _line_signed(k1a, mode)),
+                    )
+                ),
+            ],
         )

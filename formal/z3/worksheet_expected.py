@@ -9,7 +9,7 @@ from dependent_credits import dependent_credits_model
 from form_8582 import form_8582_model
 from form_8889 import hsa_case_expected
 from schedule_a import boat_or_rv_qualified_z3, salt_params, schedule_a_model
-from se import se_model
+from se import misc_se_expected, se_model
 
 
 def worksheet_expected(module: str, case: dict) -> dict:
@@ -237,6 +237,8 @@ def worksheet_expected(module: str, case: dict) -> dict:
             result["finding"] = "tax_year"
         return result
     if module == "se":
+        if case.get("kind") == "misc":
+            return misc_se_expected(case)
         p_se = se_model(IntVal(case["primaryProfit"]), IntVal(case["primaryBox3"]), IntVal(OASDI_BASES[year]), mode)
         s_se = se_model(IntVal(case["spouseProfit"]), IntVal(case["spouseBox3"]), IntVal(OASDI_BASES[year]), mode)
         return concrete_cents({

@@ -1,5 +1,5 @@
 import type { EngineWarning } from "../../core/engine-warning.js";
-import { d, isPrimaryAtLeastAge, isSpouseAtLeastAge, linearPhaseoutCents, miscOwner } from "../../core/index.js";
+import { d, form1099MiscSeCents, isPrimaryAtLeastAge, isSpouseAtLeastAge, linearPhaseoutCents, miscOwner } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
 import { sumSafeCents } from "../../core/money.js";
 import type { FilingStatus, TaxReturnInput, TaxYear } from "../../core/schemas.js";
@@ -18,6 +18,7 @@ import {
   seniorCount,
   taxableAfter,
 } from "../brackets.js";
+import { excludedDependentCareBenefitsCents } from "../dependent-care-benefits.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { ptetExclusionForStateCents } from "../ptet-settlement.js";
 import type { StateFederalContext, StateModule } from "../types.js";
@@ -70,7 +71,8 @@ function wiSpouseEarnedCents(input: TaxReturnInput, owner: "primary" | "spouse",
   if (federalSe !== undefined) return Math.max(0, sumSafeCents([...w2, federalSe]));
   const se = input.scheduleCOwner === owner ? input.scheduleCNetProfitCents : 0;
   const nec = input.form1099Necs.filter((f) => (f.owner ?? "primary") === owner).map((f) => f.box1NonemployeeCompensationCents);
-  return Math.max(0, sumSafeCents([...w2, se, ...nec]));
+  const misc = input.form1099Miscs.filter((f) => miscOwner(f, input) === owner).map(form1099MiscSeCents);
+  return Math.max(0, sumSafeCents([...w2, se, ...nec, ...misc]));
 }
 
 function wiSourcedEarnedCents(
@@ -93,13 +95,9 @@ function wiSourcedEarnedCents(
     if (normState(nec.state) === "WI") wiCents = sumSafeCents([wiCents, nec.box1NonemployeeCompensationCents]);
     else if (normState(nec.state) === "") unattributedCents = sumSafeCents([unattributedCents, nec.box1NonemployeeCompensationCents]);
   }
-  for (const misc of input.form1099Miscs.filter((item) => item.subjectToSeTax && miscOwner(item, input) === owner)) {
-    const amountCents = sumSafeCents([
-      misc.box1RentsCents,
-      misc.box2RoyaltiesCents,
-      misc.box3OtherIncomeCents,
-      misc.box8SubstitutePaymentsCents,
-    ]);
+  for (const misc of input.form1099Miscs.filter((item) => miscOwner(item, input) === owner)) {
+    const amountCents = form1099MiscSeCents(misc);
+    if (amountCents === 0) continue;
     seComponentCents = sumSafeCents([seComponentCents, amountCents]);
     if (normState(misc.state) === "WI") wiCents = sumSafeCents([wiCents, amountCents]);
     else if (normState(misc.state) === "") unattributedCents = sumSafeCents([unattributedCents, amountCents]);
@@ -127,33 +125,30 @@ function wiMarriedCoupleCreditOnWiEarnedCents(
   return lowerSpouseWiEarned > 0 ? applyRate(Math.min(lowerSpouseWiEarned, d(16_000)), 3n, 100n) : 0;
 }
 
-function wiCdccCreditCents(
-  input: TaxReturnInput,
-  federal: StateFederalContext,
-  applyRate: (cents: number, num: bigint, den: bigint) => number,
-): number {
+function wiCdccCreditCents(input: TaxReturnInput, federal: StateFederalContext, math: LineMath): number {
   const fedCdcc = federal.childAndDependentCareCreditCents ?? 0;
-  if (fedCdcc <= 0) return 0;
   if (input.taxYear < 2024) {
-    return applyRate(fedCdcc, 50n, 100n);
+    return fedCdcc > 0 ? math.applyRationalRate(fedCdcc, 50n, 100n) : 0;
   }
+  if (input.filingStatus === "mfs" && !input.dependentCareMfsException) return 0;
   const persons = input.dependentCareQualifyingPersons ?? qualifyingChildUnder17Count(input);
   if (persons <= 0 || input.dependentCareExpensesCents <= 0) {
     return fedCdcc;
   }
-  const fedCap = persons >= 2 ? d(6_000) : d(3_000);
-  if (input.dependentCareExpensesCents <= fedCap) {
-    return fedCdcc;
-  }
-  const wiCap = persons >= 2 ? d(20_000) : d(10_000);
-  const netCap = Math.max(0, sumSafeCents([wiCap, -input.employerDependentCareBenefitsCents]));
   const primaryEarned = wiSpouseEarnedCents(input, "primary", federal);
-  const earnedCap = filerCount(input) === 2 ? Math.min(primaryEarned, wiSpouseEarnedCents(input, "spouse", federal)) : primaryEarned;
-  const allowableExpenses = Math.min(input.dependentCareExpensesCents, netCap, earnedCap);
+  const earnedCap =
+    federal.form2441EarnedIncomeLimitCents ??
+    (filerCount(input) === 2 ? Math.min(primaryEarned, wiSpouseEarnedCents(input, "spouse", federal)) : primaryEarned);
+  const excludedCents = excludedDependentCareBenefitsCents(input, federal, input.dependentCareExpensesCents, earnedCap, math);
+  const netExpensesCents = Math.max(0, sumSafeCents([input.dependentCareExpensesCents, -excludedCents]));
+  if (netExpensesCents <= 0) return 0;
+  const wiCap = persons >= 2 ? d(20_000) : d(10_000);
+  const allowableExpenses = Math.min(netExpensesCents, wiCap, earnedCap);
+  if (allowableExpenses <= 0) return 0;
   const agiExcess = Math.max(0, sumSafeCents([federal.agiCents, -d(15_000)]));
   const reductionPct = Math.min(15, Math.ceil(agiExcess / d(2_000)));
   const ratePct = BigInt(input.taxYear >= 2026 ? (federal.form2441CreditRatePercent ?? 35 - reductionPct) : 35 - reductionPct);
-  return applyRate(allowableExpenses, ratePct, 100n);
+  return math.applyRationalRate(allowableExpenses, ratePct, 100n);
 }
 
 function wiTaxBase(
@@ -186,7 +181,7 @@ export const WI_STATE_MODULE: StateModule<"WI"> = {
     const lowerSpouseEarned =
       filerCount(input) === 2 ? Math.min(wiSpouseEarnedCents(input, "primary", federal), wiSpouseEarnedCents(input, "spouse", federal)) : 0;
     const marriedCoupleCreditCents = lowerSpouseEarned > 0 ? math.applyRationalRate(Math.min(lowerSpouseEarned, d(16_000)), 3n, 100n) : 0;
-    const wiCdccCents = wiCdccCreditCents(input, federal, math.applyRationalRate);
+    const wiCdccCents = wiCdccCreditCents(input, federal, math);
     const wiResidency = input.partYearStates?.find((entry) => entry.state === "WI")?.residency ?? "full_year";
     const realEstateCents = Math.max(0, input.scheduleA?.realEstateTaxesCents ?? 0);
     const schoolPropBaseCents =

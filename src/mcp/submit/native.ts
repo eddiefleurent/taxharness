@@ -126,7 +126,10 @@ export function processNativeArrays(args: {
     }
   }
   for (const message of new Set(reviewWarnings))
-    warnings?.push({ code: message === FORM_1099_MISC_SE_TAX_REVIEW_WARNING ? "form_1099_misc" : "form_1099_q", message });
+    warnings?.push({
+      code: message === FORM_1099_MISC_SE_TAX_REVIEW_WARNING || message.startsWith("Form 1099-MISC") ? "form_1099_misc" : "form_1099_q",
+      message,
+    });
   for (const failure of failures) {
     state.findings.push({
       code: "schema_validation",

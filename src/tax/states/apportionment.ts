@@ -6,6 +6,7 @@ import type { StateResidency, TaxReturnInput } from "../core/schemas.js";
 import { resolveRatio } from "./apportionment-ratio.js";
 import { buildNcLines, customOstcPresentation, runPostOstcAdjustment, summarizeMultiStateReturns } from "./apportionment-summary.js";
 import { stateLines, w2WithholdingForState } from "./brackets.js";
+import { stateApportionedEstimatedLabel } from "./estimated-payments.js";
 import { stateFilingInput } from "./filing-input.js";
 import { validatePartYearMoveDates } from "./move-dates.js";
 import { ostcDraftRows } from "./ostc-drafts.js";
@@ -96,7 +97,7 @@ function buildStatePresentation(
         ...extraCpLines,
         ...stateLines([
           [numbers.withholding, `${entry.state} withholding`, row.withholdingCents],
-          [numbers.estimated, `${entry.state} estimated payments`, state.estimatedPaymentsCents],
+          [numbers.estimated, stateApportionedEstimatedLabel(entry.state), state.estimatedPaymentsCents],
           [refund ? numbers.refund : numbers.owed, `${entry.state} ${refund ? "refund" : "amount owed"}`, Math.abs(balanceCents)],
         ]),
       ],

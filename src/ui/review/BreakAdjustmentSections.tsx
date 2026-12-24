@@ -136,6 +136,17 @@ function IraFields({ input, result, onChange }: BreakSectionProps) {
       <legend>IRA contributions (Schedule 1 line 20)</legend>
       {people.map((who) => {
         const person = input.iraDeduction?.[who];
+        const w2Covered = (input.w2s ?? []).some((w2) => w2.owner === who && w2.box13?.retirementPlan === true);
+        const explicitCovered =
+          person?.coveredByWorkplacePlan === true || (who === "spouse" && input.iraDeduction?.spouseCoveredByWorkplacePlan === true);
+        const explicitFalse =
+          !explicitCovered &&
+          (person?.coveredByWorkplacePlan === false || (who === "spouse" && input.iraDeduction?.spouseCoveredByWorkplacePlan === false));
+        const hint = w2Covered
+          ? explicitFalse
+            ? "W-2 Box 13 Retirement plan is checked and overrides the unchecked setting; update the W-2 if checked in error."
+            : "Checked from W-2 Box 13 (Retirement plan)."
+          : undefined;
         return (
           <div key={who} className="editor-grid">
             <MoneyGrid
@@ -148,7 +159,8 @@ function IraFields({ input, result, onChange }: BreakSectionProps) {
               label={
                 who === "spouse" ? "Spouse was covered by a workplace retirement plan" : "I was covered by a workplace retirement plan"
               }
-              checked={person?.coveredByWorkplacePlan === true}
+              checked={explicitCovered || w2Covered}
+              hint={hint}
               testId={`breaks-ira-${who}-covered`}
               onChange={(checked) => onChange(setIraField(input, who, "coveredByWorkplacePlan", checked || undefined))}
             />
@@ -233,6 +245,14 @@ function SelfEmployedFields({ input, result, onChange }: BreakSectionProps) {
   const plan = input.seRetirement;
   const breaks = result?.federal.individualBreaks;
   const fallback = result ? 0 : undefined;
+  const planOwner = plan?.owner ?? input.scheduleCOwner ?? "primary";
+  const sponsorOptions = (input.scheduleCBusinesses ?? [])
+    .filter((b) => (isJoint(input) ? (b.owner ?? "primary") === planOwner : (b.owner ?? "primary") !== "spouse"))
+    .map((b, idx) => ({
+      value: b.id ?? b.businessName ?? "",
+      label: b.businessName ?? b.principalBusiness ?? b.id ?? `Business ${idx + 1}`,
+    }))
+    .filter((opt) => opt.value.length > 0);
   return (
     <>
       <fieldset
@@ -307,7 +327,26 @@ function SelfEmployedFields({ input, result, onChange }: BreakSectionProps) {
             <OwnerField
               label="Whose business sponsors the plan"
               owner={plan?.owner}
-              onSelect={(owner) => onChange(setSectionField(input, "seRetirement", "owner", owner))}
+              onSelect={(owner) => {
+                const next = setSectionField(input, "seRetirement", "owner", owner);
+                const nextOwner = owner ?? input.scheduleCOwner ?? "primary";
+                const ref = next.seRetirement?.scheduleCBusinessId;
+                const valid =
+                  !ref ||
+                  (next.scheduleCBusinesses ?? []).some(
+                    (b) => (b.owner ?? "primary") === nextOwner && (b.id === ref || b.businessName === ref),
+                  );
+                onChange(valid ? next : setSectionField(next, "seRetirement", "scheduleCBusinessId", undefined));
+              }}
+            />
+          )}
+          {sponsorOptions.length > 0 && (
+            <SelectField
+              label="Sponsoring Schedule C business"
+              value={plan?.scheduleCBusinessId ?? ""}
+              options={[{ value: "", label: "All businesses (combined SE earnings)" }, ...sponsorOptions]}
+              testId="breaks-se-retirement-business"
+              onChange={(value) => onChange(setSectionField(input, "seRetirement", "scheduleCBusinessId", value || undefined))}
             />
           )}
         </div>

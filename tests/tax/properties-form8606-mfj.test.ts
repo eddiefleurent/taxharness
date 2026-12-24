@@ -192,4 +192,145 @@ describe("Joint Form 8606 owner separation", () => {
     );
     expect(result.invariants).toEqual([]);
   });
+
+  it("property: excludes Form 1099-R 60-day indirect rolloverCents from Form 8606 line 7, taxable income, and early penalty", () => {
+    runProperty({
+      name: "form1099r-rollover-excluded-from-8606",
+      runs: 60,
+      baseSeed: 0x8606_0004,
+      generate: (rng) => {
+        const gross = rng.cents(1_000, 20_000);
+        const rollover = rng.bool(0.5) ? gross : rng.cents(100, Math.floor(gross / 100));
+        return {
+          gross,
+          rollover,
+          priorBasis: rng.cents(0, 5_000),
+          yearEnd: rng.cents(0, 15_000),
+          code: rng.pick(["1", "7"] as const),
+          with8606: rng.bool(),
+        };
+      },
+      check: ({ gross, rollover, priorBasis, yearEnd, code, with8606 }) => {
+        const nonRollover = Math.max(0, gross - rollover);
+        const draft: TaxReturnInputDraft = {
+          taxYear: 2025,
+          filingStatus: "single",
+          roundingMode: "cents",
+          state: "none",
+          ...(with8606 ? { form8606: { priorBasisCents: priorBasis, yearEndTraditionalIraValueCents: yearEnd } } : {}),
+          form1099Rs: [
+            {
+              id: "r-roll",
+              payer: "IRA Custodian",
+              box1GrossDistributionCents: gross,
+              rolloverCents: rollover,
+              iraSepSimple: true,
+              box7DistributionCode: code,
+            },
+          ],
+        };
+        const res = calculateReturn(draft);
+        expect(res.invariants).toEqual([]);
+        const printed = mapForm1040Fields(TaxReturnInputSchema.parse(draft), res).text;
+        expect(printed[FORM_1040_FIELDS.line4aIraDistributions]).toBe(formatIrsDollarString(gross, "cents"));
+        if (with8606) {
+          expect(res.federal.form8606?.traditionalIraDistributionsCents).toBe(nonRollover);
+          const totalIra = yearEnd + nonRollover;
+          const expectedNontaxable =
+            totalIra > 0 && priorBasis > 0
+              ? Math.min(
+                  nonRollover,
+                  priorBasis,
+                  Math.floor((nonRollover * Math.min(priorBasis, totalIra) * 2 + totalIra) / (2 * totalIra)),
+                )
+              : 0;
+          const expectedTaxable = nonRollover - expectedNontaxable;
+          expect(res.federal.taxableIraAndPensionCents).toBe(expectedTaxable);
+          expect(res.federal.earlyDistributionPenaltyCents).toBe(code === "1" ? Math.round(expectedTaxable * 0.1) : 0);
+        } else {
+          expect(res.federal.taxableIraAndPensionCents).toBe(nonRollover);
+          expect(res.federal.earlyDistributionPenaltyCents).toBe(code === "1" ? Math.round(nonRollover * 0.1) : 0);
+        }
+      },
+    });
+  });
+
+  it("warns when Form 8606 overrides a lower 1099-R box 2a or when an unsplit 1099-R risks double-counting a Roth conversion", () => {
+    const overriddenBox2a = calculateReturn({
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "none",
+      form8606: { priorBasisCents: 0, yearEndTraditionalIraValueCents: 0 },
+      form1099Rs: [
+        {
+          id: "r1",
+          payer: "Custodian",
+          box1GrossDistributionCents: 645_400,
+          box2aTaxableAmountCents: 0,
+          iraSepSimple: true,
+          box7DistributionCode: "7",
+        },
+      ],
+    });
+    expect(overriddenBox2a.invariants).toEqual([]);
+    expect(overriddenBox2a.warnings.some((w) => w.code === "FORM_8606_OVERRIDES_1099R_BOX2A")).toBe(true);
+
+    const unsplitPartial = calculateReturn({
+      taxYear: 2025,
+      filingStatus: "mfj",
+      state: "none",
+      spouseForm8606: {
+        priorBasisCents: 200_000,
+        yearEndTraditionalIraValueCents: 0,
+        traditionalIraDistributionsCents: 100_000,
+        rothConversionCents: 700_000,
+      },
+      form1099Rs: [
+        {
+          id: "r-unsplit",
+          owner: "spouse",
+          payer: "Custodian",
+          box1GrossDistributionCents: 800_000,
+          iraSepSimple: true,
+          box7DistributionCode: "7",
+        },
+      ],
+    });
+    expect(unsplitPartial.invariants).toEqual([]);
+    expect(unsplitPartial.warnings.some((w) => w.code === "FORM_8606_POTENTIAL_CONVERSION_DOUBLE_COUNT")).toBe(true);
+
+    const splitPartial = calculateReturn({
+      taxYear: 2025,
+      filingStatus: "mfj",
+      state: "none",
+      spouseForm8606: {
+        priorBasisCents: 200_000,
+        yearEndTraditionalIraValueCents: 0,
+        traditionalIraDistributionsCents: 100_000,
+        rothConversionCents: 700_000,
+      },
+      form1099Rs: [
+        {
+          id: "r-dist",
+          owner: "spouse",
+          payer: "Custodian",
+          box1GrossDistributionCents: 100_000,
+          iraSepSimple: true,
+          box7DistributionCode: "7",
+        },
+        {
+          id: "r-conv",
+          owner: "spouse",
+          payer: "Custodian",
+          box1GrossDistributionCents: 700_000,
+          iraSepSimple: true,
+          isRothConversion: true,
+          box7DistributionCode: "7",
+        },
+      ],
+    });
+    expect(splitPartial.invariants).toEqual([]);
+    expect(splitPartial.federal.spouseForm8606?.totalIraValueCents).toBe(800_000);
+    expect(splitPartial.warnings.some((w) => w.code === "FORM_8606_POTENTIAL_CONVERSION_DOUBLE_COUNT")).toBe(false);
+  });
 });

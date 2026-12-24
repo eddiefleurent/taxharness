@@ -52,6 +52,8 @@ export function unitSanityHints(input: TaxReturnInput): string[] {
     flag(`1099-MISC #${index + 1} box1RentsCents`, form.box1RentsCents);
     flag(`1099-MISC #${index + 1} box2RoyaltiesCents`, form.box2RoyaltiesCents);
     flag(`1099-MISC #${index + 1} box3OtherIncomeCents`, form.box3OtherIncomeCents);
+    flag(`1099-MISC #${index + 1} box5FishingBoatProceedsCents`, form.box5FishingBoatProceedsCents);
+    flag(`1099-MISC #${index + 1} box6MedicalHealthCarePaymentsCents`, form.box6MedicalHealthCarePaymentsCents);
   });
   input.form1099Gs.forEach((form, index) => {
     flag(`1099-G #${index + 1} box1UnemploymentCents`, form.box1UnemploymentCents);

@@ -104,6 +104,7 @@ export function mapForm10402026Fields(
       ...owned(input.form1099Gs).map((f) => f.box4FederalWithholdingCents),
       ...owned(input.form1099Ks).map((f) => f.box4FederalWithholdingCents),
       ...owned(input.formW2Gs).map((f) => f.box4FederalWithholdingCents),
+      ...owned(input.capitalLots).map((lot) => lot.box4FedWithheldCents ?? 0),
       ...includedSsa1099s(input.ssa1099s, includesSpouse).map((s) => s.box6FederalTaxWithheldCents),
     ]),
     mode,

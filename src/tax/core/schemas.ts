@@ -259,7 +259,13 @@ const returnSchema = z.object({
     .max(MAX_TAX_FORM_RECORDS)
     .default([])
     .describe("1099-NEC nonemployee compensation records; drives Schedule C and Schedule SE. Every amount is integer cents."),
-  form1099Miscs: z.array(Form1099MiscSchema).max(MAX_TAX_FORM_RECORDS).default([]),
+  form1099Miscs: z
+    .array(Form1099MiscSchema)
+    .max(MAX_TAX_FORM_RECORDS)
+    .default([])
+    .describe(
+      "1099-MISC records (integer cents). Box 5 fishing boat proceeds flow to Schedule C/SE; Box 6 medical and health care payments default to Schedule C/SE with a review warning unless box6SubjectToSeTax is set (true for Schedule C/SE, false for Schedule 1 line 8z). Boxes 1/2/3/8 follow subjectToSeTax. Avoid duplicating Box 5/6 amounts already entered in scheduleCBusinesses or scheduleCNetProfitCents.",
+    ),
   ...INFO_RETURN_INPUT_FIELDS,
   capitalLots: z
     .array(CapitalLotSchema)

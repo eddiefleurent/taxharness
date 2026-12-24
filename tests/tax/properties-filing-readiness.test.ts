@@ -438,13 +438,13 @@ it("marks missing and unsupported dependent eligibility across exports", async (
     const finding = result.federal.dependentCredits.finding!;
     expect(filingReadiness(input, result).reasons.some((reason) => reason.message === finding.message)).toBe(true);
     const pdf = await PDFDocument.load((await generateValidatedFilingPacket(result, { input })).pdf, { parseSpeed: ParseSpeeds.Fastest });
-    expect(textOnPage(pdf, 0)).toContain(finding.message);
+    expect(textOnPage(pdf, 0).replace(/\s+/g, " ")).toContain(finding.message);
     const attachment = await PDFDocument.create();
     attachment.addPage();
     const marked = await PDFDocument.load(await watermarkDraftPdf(await attachment.save(), filingReadiness(input, result)), {
       parseSpeed: ParseSpeeds.Fastest,
     });
-    expect(textOnPage(marked, 0)).toContain(finding.message);
+    expect(textOnPage(marked, 0).replace(/\s+/g, " ")).toContain(finding.message);
   }
 });
 

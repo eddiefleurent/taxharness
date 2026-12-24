@@ -295,6 +295,8 @@ describe("dynamic state labels and e-file guide", () => {
       555: "form_1099_misc",
       556: "form_1099_misc",
       557: "form_1099_misc",
+      559: "form_1099_misc",
+      560: "form_1099_misc",
       563: "form_1099_misc",
       674: "form_1099_misc",
       266: "ssa_1099",

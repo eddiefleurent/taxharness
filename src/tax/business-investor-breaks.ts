@@ -15,8 +15,16 @@ import type { Section1045SummaryResult } from "./section-1045.js";
 import { calculateSection1244, type Section1244Result } from "./section-1244.js";
 import type { TraderMtmResult } from "./trader-mtm.js";
 
+export interface ScheduleCBusinessProfit {
+  id?: string;
+  businessName?: string;
+  owner: "primary" | "spouse";
+  profitCents: number;
+}
+
 interface BusinessInvestorSourcesEval {
   scheduleCBreaks?: ScheduleCBreaksSummary;
+  scheduleCBusinessProfits: ScheduleCBusinessProfit[];
   primaryScheduleCDeltaCents: number;
   spouseScheduleCDeltaCents: number;
   standaloneOilGasRoyaltyNetCents: number;
@@ -71,6 +79,12 @@ export function evaluateBusinessInvestorSources(
   const allBusinesses = input.scheduleCBusinesses ?? [];
   const includedBusinesses = params.includesSpouseWages ? allBusinesses : allBusinesses.filter((b) => b.owner !== "spouse");
   const scheduleCBreaks = summarizeScheduleCBreaks(includedBusinesses, params.taxYear, math, input.scheduleEProperties);
+  const scheduleCBusinessProfits: ScheduleCBusinessProfit[] = includedBusinesses.map((biz, i) => ({
+    ...(biz.id !== undefined ? { id: biz.id } : {}),
+    ...(biz.businessName !== undefined ? { businessName: biz.businessName } : {}),
+    owner: biz.owner,
+    profitCents: scheduleCBreaks?.businesses[i]?.amounts.netProfitCents ?? computeScheduleCBusinessAmounts(biz, math.line).netProfitCents,
+  }));
   let primaryScheduleCDeltaCents = 0;
   let spouseScheduleCDeltaCents = 0;
   if (scheduleCBreaks) {
@@ -121,7 +135,12 @@ export function evaluateBusinessInvestorSources(
     standaloneOilGasRoyaltyNetCents = sumSafeCents(standaloneOilGasRoyaltyProperties.map((p) => p.netOilGasIncomeCents));
     const ownedDeductions = props
       .filter((p) => p.source === "schedule_c")
-      .map((p) => ({ spouse: p.owner === "spouse", cents: sumSafeCents([p.idcDeductionCents, p.allowedDepletionCents]) }));
+      .map((p) => {
+        const cents = sumSafeCents([p.idcDeductionCents, p.allowedDepletionCents]);
+        const target = p.businessIndex !== undefined ? scheduleCBusinessProfits[p.businessIndex] : undefined;
+        if (target) target.profitCents = sumSafeCents([target.profitCents, -cents]);
+        return { spouse: p.owner === "spouse", cents };
+      });
     primaryScheduleCDeltaCents = sumSafeCents([
       primaryScheduleCDeltaCents,
       workingNetCents,
@@ -140,6 +159,7 @@ export function evaluateBusinessInvestorSources(
   }
   return {
     ...(scheduleCBreaks && { scheduleCBreaks }),
+    scheduleCBusinessProfits,
     primaryScheduleCDeltaCents,
     spouseScheduleCDeltaCents,
     standaloneOilGasRoyaltyNetCents,

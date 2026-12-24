@@ -125,6 +125,7 @@ ANCHORED_FILE_VERIFICATION: dict[str, tuple[str, str]] = {
     "src/tax/schedule-h.ts": ("federal_worksheets", "bun_sync_federal_worksheets.js"),
     "src/tax/schedule-r.ts": ("supplemental_income_worksheets", "bun_sync_worksheets.js"),
     "src/tax/se-benefits.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_loss_amendment.js"),
+    "src/tax/se-benefits-businesses.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_loss_amendment.js"),
     "src/tax/section-1045.ts": ("deduction_election_calculators", "bun_sync_deduction_elections.js"),
     "src/tax/section-1244.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_loss_amendment.js"),
     "src/tax/section-83i.ts": ("deduction_election_calculators", "bun_sync_deduction_elections.js"),
@@ -162,6 +163,7 @@ NON_COMPUTATIONAL_ALLOWLIST: frozenset[str] = frozenset({
     # Rev. Proc. 2014-41 fixed-point orchestrator over federal-adjusted-income.ts and the anchored form-8962.ts
     "src/tax/federal-state-context.ts",
     "src/tax/filed-1040-text.ts",
+    "src/tax/form-1099-misc-guards.ts",
     "src/tax/form-1116-guards.ts",
     "src/tax/guards.ts",
     "src/tax/holding-period.ts",
@@ -227,6 +229,8 @@ NON_COMPUTATIONAL_ALLOWLIST: frozenset[str] = frozenset({
     # Types, schemas, parameter tables, and core utilities
     "src/tax/core/schemas-safe-harbors.ts",
     "src/tax/core/box14-ny.ts",
+    "src/tax/core/capital-lot-withholding.ts",
+    "src/tax/core/w2-local-withholding.ts",
     "src/tax/core/business-investor-params.ts",
     "src/tax/core/community-property-domicile.ts",
     "src/tax/core/continuity.ts",

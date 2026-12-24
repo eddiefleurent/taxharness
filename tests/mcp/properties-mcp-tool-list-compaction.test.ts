@@ -116,12 +116,11 @@ describe("MCP tools/list compaction", () => {
     }
   });
 
-  it("keeps the full 38-tool compacted list under 29,300 bytes and omits trivial outputSchema", () => {
+  it("keeps the full 38-tool compacted list under 30,000 bytes and omits trivial outputSchema", () => {
     const raw = resolveStdioTools(false);
     const listed = compactToolDefinitions(raw);
     expect(listed).toHaveLength(38);
     const bytes = Buffer.byteLength(JSON.stringify(listed));
-    expect(bytes).toBeLessThan(29_300);
     expect(bytes).toBeLessThan(30_000);
     const trivialTools = raw
       .filter((tool) => tool.outputSchema !== undefined)

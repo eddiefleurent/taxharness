@@ -3,6 +3,7 @@ import { crossfootBoxes } from "../../pipeline/crossfoot.js";
 import { hasVerifiedLotIdentity, isMaskedAccountId, structuredLotKey } from "../../pipeline/dedupe-lots.js";
 import { normalizePersistedAccountLast4, reconcileCrossBatchKind } from "../../pipeline/draft-lifecycle-merge.js";
 import { normalizeNativeOwnerHint, normalizeNativeRecipient } from "../../pipeline/ingest-records.js";
+import { carryDroppedLotWithholding, LOT_WITHHOLDING_CONFLICT_MESSAGE } from "../../pipeline/lot-withholding-merge.js";
 import { reconcileNativeBrokerSales } from "../../pipeline/native-pdf/native-1099-b.js";
 import { collectNativePageWarnings } from "../../pipeline/native-pdf/native-page-warnings.js";
 import { nativeRecordIdentity } from "../../pipeline/native-pdf/native-pdf-records.js";
@@ -137,15 +138,20 @@ export function reconcileSubmittedPages(
           message: "Broker data on this page has no usable sale amounts. Verify the printed values.",
         });
     }
+    const groupHasSummary = group.some(({ page }) => page.form1099BSummaries?.some((row) => !row.voided));
     for (const index of sales.mismatches) {
-      const reason = [...(sales.reasons.get(index) ?? [])].join(", ");
+      const reasonList = [...(sales.reasons.get(index) ?? [])];
+      const reason = reasonList.join(", ");
       if (reason.includes("ambiguous broker payer")) withheldPages.add(index);
       const state = states[index];
       if (state === undefined) continue;
-      state.findings.push({
-        code: "box_total_mismatch",
-        message: `Broker summary and details disagree${reason ? ` on ${reason}` : ""}. Re-read this page before filing.`,
-      });
+      const message =
+        reasonList.length === 1 && reasonList[0] === "unresolved Form 8949 category"
+          ? "Capital sale has an unresolved Form 8949 category. Specify form8949Box (A-L), covered: true, or covered: false with reportedOn1099B (true for Box B/E, false for Box C/F) and verify this page before filing."
+          : !groupHasSummary
+            ? `Capital sale data has an issue${reason ? ` (${reason})` : ""}. Re-read this page before filing.`
+            : `Broker summary and details disagree${reason ? ` on ${reason}` : ""}. Re-read this page before filing.`;
+      state.findings.push({ code: "box_total_mismatch", message });
     }
     for (const index of sales.rounded) {
       const state = states[index];
@@ -183,7 +189,8 @@ export function reconcileSubmittedPages(
         item.code === "w2_multi_state" ||
         item.code === "w2_local_withholding" ||
         item.code === "w2_generic_section_125" ||
-        item.code === "form_1099_multi_state"
+        item.code === "form_1099_multi_state" ||
+        item.code === "unsupported_1099_misc_box"
       )
         warnings.push(item);
     }
@@ -259,6 +266,8 @@ export function mergeSubmittedLots(
     let verifiedDropped = 0;
     let maskedKept = 0;
     let unverifiedKept = 0;
+    const priorRowCount = rows.length;
+    const droppedLots: CapitalLot[] = [];
     for (const row of state.extracted) {
       if (!isSubmittedLot(row)) continue;
       const key = structuredLotKey(row);
@@ -280,9 +289,13 @@ export function mergeSubmittedLots(
       if (hasVerifiedLotIdentity(row)) {
         if (count <= (verifiedSeen.get(key) ?? 0)) {
           if (!isSameDocReplay) verifiedDropped++;
+          droppedLots.push(row);
           continue;
         }
-        if (isMaskedReplay) continue;
+        if (isMaskedReplay) {
+          droppedLots.push(maskedLot ?? row);
+          continue;
+        }
         verifiedSeen.set(key, count);
         pushLot(row);
         if (matchesMaskedOther) {
@@ -290,7 +303,10 @@ export function mergeSubmittedLots(
           warnedExisting.add(row);
         }
       } else {
-        if (isSameDocReplay || isMaskedReplay) continue;
+        if (isSameDocReplay || isMaskedReplay) {
+          droppedLots.push(isSameDocReplay ? row : (maskedLot ?? row));
+          continue;
+        }
         pushLot(row);
         const priorDocs = seenDocsByKey.get(key);
         const matchesEarlierDoc = priorDocs !== undefined && [...priorDocs].some((prior) => prior !== docKey);
@@ -304,6 +320,15 @@ export function mergeSubmittedLots(
       const docs = seenDocsByKey.get(key) ?? new Set<string>();
       docs.add(docKey);
       seenDocsByKey.set(key, docs);
+    }
+    const { conflicts } = carryDroppedLotWithholding(rows, priorRowCount, droppedLots, structuredLotKey);
+    if (conflicts > 0) {
+      warnings?.push({
+        code: "duplicate_lot",
+        message: `${conflicts} ${LOT_WITHHOLDING_CONFLICT_MESSAGE}`,
+        pageNumber: state.pageNumber,
+        pathDigest: state.pathDigest,
+      });
     }
     if (maskedKept > 0) {
       warnings?.push({

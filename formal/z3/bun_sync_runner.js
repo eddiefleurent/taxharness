@@ -3,7 +3,7 @@ import { linearPhaseoutCents, steppedPhaseoutCents, ratioPhaseoutCents } from ".
 import { taxTableBandMidpointCents, computePrintedTariffTaxCents } from "./src/tax/core/printed-tariff.ts";
 import { calculateForm1116PassiveCredit } from "./src/tax/credits.ts";
 import { resolveForeignTaxCredit } from "./src/tax/form-1116-baskets.ts";
-import { taxParamsFor } from "./src/tax/core/params.ts";
+import { miscOwner, taxParamsFor } from "./src/tax/core/params.ts";
 import { calculateQbiDeduction } from "./src/tax/form-8995a.ts";
 import { allocateCentsByBigIntWeights } from "./src/tax/qbi-shared-deductions.ts";
 import { makeLineMath } from "./src/tax/core/line-math.ts";
@@ -12,7 +12,7 @@ import { calculateScheduleA } from "./src/tax/schedule-a.ts";
 import { form8582ExclusionAddBackCents, limitPassiveRentalLoss } from "./src/tax/form-8582.ts";
 import { calculateHsaDeduction } from "./src/tax/core/form-8889.ts";
 import { calculateDependentCredits } from "./src/tax/dependent-credits.ts";
-import { calculateSelfEmploymentTax } from "./src/tax/core/self-employment.ts";
+import { calculateSelfEmploymentTax, form1099MiscOtherIncomeCents, form1099MiscSeCents } from "./src/tax/core/self-employment.ts";
 import { applyForm8801Credit, calculateTentativeForm6251, privateActivityBondInterestCentsFor } from "./src/tax/form-6251.ts";
 import { calculateForm8606, calculateRetirementDistributions } from "./src/tax/form-8606.ts";
 import { evaluateForm2210SafeHarbor } from "./src/tax/form-2210.ts";
@@ -242,23 +242,10 @@ if (input.worksheets.se.length > 0) {
   }
 }
 const se = input.worksheets.se.map((c) => {
-  const pFirst = Math.min(49, c.primaryBox3);
-  const sFirst = Math.min(49, c.spouseBox3);
-  const filing = taxInput(c, {
-    w2s: [
-      w2("p-first", "primary", pFirst),
-      w2("p-second", "primary", c.primaryBox3 - pFirst),
-      w2("s-first", "spouse", sFirst),
-      w2("s-second", "spouse", c.spouseBox3 - sFirst),
-    ],
-  });
-  return calculateSelfEmploymentTax(
-    filing,
-    taxParamsFor(c.year, c.status),
-    c.primaryProfit,
-    c.spouseProfit,
-    makeLineMath(c.mode),
-  );
+  if (c.kind === "misc") return { seCents: form1099MiscSeCents(c.misc), otherIncomeCents: form1099MiscOtherIncomeCents(c.misc), owner: miscOwner(c.misc, { scheduleCOwner: c.scheduleCOwner }) };
+  const pFirst = Math.min(49, c.primaryBox3), sFirst = Math.min(49, c.spouseBox3);
+  const filing = taxInput(c, { w2s: [w2("p-first", "primary", pFirst), w2("p-second", "primary", c.primaryBox3 - pFirst), w2("s-first", "spouse", sFirst), w2("s-second", "spouse", c.spouseBox3 - sFirst)] });
+  return calculateSelfEmploymentTax(filing, taxParamsFor(c.year, c.status), c.primaryProfit, c.spouseProfit, makeLineMath(c.mode));
 });
 const form1116 = input.extraForms.form1116.map((c) =>
   calculateForm1116PassiveCredit(

@@ -1,5 +1,5 @@
 import type { EngineWarning } from "../../core/engine-warning.js";
-import { d, isPrimaryAtLeastAge, isSpouseAtLeastAge, miscOwner } from "../../core/index.js";
+import { d, form1099MiscOtherIncomeCents, isPrimaryAtLeastAge, isSpouseAtLeastAge, miscOwner } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
 import { sumSafeCents } from "../../core/money.js";
 import type { FilingStatus, RoundingMode, TaxReturnInput, TaxYear } from "../../core/schemas.js";
@@ -88,8 +88,8 @@ function gaSpouseIncomeCents(
 ): { earnedCents: number; retirementAndMiscCents: number } {
   const w2 = input.w2s.filter((w) => w.owner === owner).map((w) => w.box1WagesCents);
   const misc = input.form1099Miscs
-    .filter((m) => miscOwner(m, input) === owner && !m.subjectToSeTax)
-    .map((m) => sumSafeCents([m.box2RoyaltiesCents, m.box3OtherIncomeCents, m.box8SubstitutePaymentsCents]));
+    .filter((m) => miscOwner(m, input) === owner)
+    .map((m) => sumSafeCents([m.subjectToSeTax ? 0 : m.box2RoyaltiesCents, form1099MiscOtherIncomeCents(m)]));
   return {
     earnedCents: Math.max(0, sumSafeCents([...w2, seProfitCents])),
     retirementAndMiscCents: sumSafeCents([taxableIraCents, netRentsCents, nonIraPensionCents, ...misc]),

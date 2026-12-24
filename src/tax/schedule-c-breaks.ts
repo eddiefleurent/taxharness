@@ -94,7 +94,8 @@ function usesStandardMileage(business: ScheduleCBusiness, taxYear: TaxYear): boo
 }
 
 export function effectiveScheduleCCarAndTruckCents(business: ScheduleCBusiness, taxYear: TaxYear, math: LineMath): number {
-  if (!usesStandardMileage(business, taxYear)) return math.line(business.carAndTruckCents);
+  const parkingAndTollsCents = math.line(business.parkingAndTollsCents);
+  if (!usesStandardMileage(business, taxYear)) return sumSafeCents([math.line(business.carAndTruckCents), parkingAndTollsCents]);
   const mileage = businessInvestorParamsFor(taxYear).mileage;
   const { firstMiles, secondMiles } = scheduleCMileage(business, taxYear);
   const firstCents = firstMiles > 0 ? math.roundRational(BigInt(firstMiles) * BigInt(mileage.centsPerMileTenths), 10n) : 0;
@@ -102,7 +103,7 @@ export function effectiveScheduleCCarAndTruckCents(business: ScheduleCBusiness, 
     secondMiles > 0 && mileage.secondHalfCentsPerMileTenths !== undefined
       ? math.roundRational(BigInt(secondMiles) * BigInt(mileage.secondHalfCentsPerMileTenths), 10n)
       : 0;
-  return sumSafeCents([firstCents, secondCents]);
+  return sumSafeCents([firstCents, secondCents, parkingAndTollsCents]);
 }
 
 export function effectiveScheduleCMealsCents(business: ScheduleCBusiness, taxYear: TaxYear, math: LineMath): number {
@@ -206,6 +207,7 @@ export function resolveScheduleCBusinessForYear(
   ];
   const effectiveBusiness: ScheduleCBusiness =
     carAndTruckCents === business.carAndTruckCents &&
+    business.parkingAndTollsCents === 0 &&
     deductibleMealsCents === business.deductibleMealsCents &&
     travelCents === business.travelCents &&
     utilitiesCents === business.utilitiesCents &&
@@ -215,6 +217,7 @@ export function resolveScheduleCBusinessForYear(
       : {
           ...business,
           carAndTruckCents,
+          parkingAndTollsCents: 0,
           deductibleMealsCents,
           travelCents,
           utilitiesCents,
@@ -288,8 +291,15 @@ export function summarizeScheduleCBreaks(
   }
   businesses.forEach((business, index) => {
     const row = resolved[index];
+    if (row?.vehicleMethod !== "standard_mileage") return;
+    if (business.carAndTruckCents > 0) {
+      warnings.push({
+        code: "SCHEDULE_C_CAR_AND_TRUCK_IGNORED_WITH_STANDARD_MILEAGE",
+        message: `${row.businessName}: carAndTruckCents (${formatUsd(math.line(business.carAndTruckCents))}) was ignored because vehicleMethod is "standard_mileage" (actual car expenses cannot be combined with the standard mileage rate). Enter business parking fees and tolls in parkingAndTollsCents.`,
+      });
+    }
     const secondHalfMiles = secondHalfBusinessMiles(business, taxYear);
-    if (row?.vehicleMethod !== "standard_mileage" || secondHalfMiles <= row.businessMiles) return;
+    if (secondHalfMiles <= row.businessMiles) return;
     warnings.push({
       code: "SCHEDULE_C_SECOND_HALF_MILES_EXCEED_TOTAL",
       message: `${row.businessName}: July-December business miles (${secondHalfMiles}) exceed total business miles (${row.businessMiles}). Total business miles must cover the full year; only ${row.businessMiles} miles were deducted.`,

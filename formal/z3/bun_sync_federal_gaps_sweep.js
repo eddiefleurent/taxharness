@@ -43,12 +43,15 @@ function actual({ kind, values, year, status, mode }) {
   }
   if (kind === "_qbi_shared") {
     const [deductibleHalfSeTaxCents, seRetirementDeductionCents, seHealthInsuranceDeductionCents] = values.slice(0, 3).map(math.line);
+    const retTarget = values[11] ?? 0;
+    const seRetirementBusinessId = retTarget === 1 ? "src0" : retTarget === 2 ? "t1" : retTarget === 3 ? "missing" : undefined;
     const input = TaxReturnInputSchema.parse({
       ...base,
       qbiTrades: values.slice(3, 6).map((qbiCents, index) => {
         const kind = values[6 + index];
         return {
           id: `t${index}`,
+          ...(retTarget > 0 && { sourceId: `src${index}` }),
           qbiCents,
           ...(kind > 0 && { sharesSeDeductions: true }),
           ...(kind > 1 && { sharesHalfSeTax: false, seOwner: kind === 2 ? "primary" : "spouse" }),
@@ -62,6 +65,7 @@ function actual({ kind, values, year, status, mode }) {
         scheduleCNetProfitCents: 0,
         deductibleHalfSeTaxCents,
         ...(seRetirementDeductionCents !== 0 && { seRetirementDeductionCents }),
+        ...(seRetirementBusinessId !== undefined && { seRetirementBusinessId }),
         seRetirementOwner: values[9] === 0 ? "primary" : "spouse",
         ...(seHealthInsuranceDeductionCents !== 0 && { seHealthInsuranceDeductionCents }),
         seHealthInsuranceOwner: values[10] === 0 ? "primary" : "spouse",

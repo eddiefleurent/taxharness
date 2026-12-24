@@ -9,6 +9,7 @@ from form_6781 import form_6781_expected, prove_form_6781
 from form_8615_worksheet import form_8615_worksheet_expected, prove_form_8615_worksheet
 from form_982 import form_982_expected, prove_form_982
 from nol_carryforward import nol_carryforward_expected, prove_nol_carryforward
+from se_benefits_businesses import prove_se_benefits_businesses, se_benefits_businesses_expected
 from section_1244 import prove_section_1244, section_1244_expected
 
 LOSS_AMENDMENT_EVALUATORS = {
@@ -20,6 +21,7 @@ LOSS_AMENDMENT_EVALUATORS = {
     "form5329Part1": form_5329_part1_expected,
     "form5329": form_5329_expected,
     "form1040x": form_1040x_expected,
+    "seBenefitsBusinesses": se_benefits_businesses_expected,
 }
 
 LOSS_AMENDMENT_SYNC_SPECS = (
@@ -31,6 +33,7 @@ LOSS_AMENDMENT_SYNC_SPECS = (
     ("form5329Part1", "Form 5329 Part I IRC 72(t) rows across both modes"),
     ("form5329", "Form 5329 orchestrator and Part IX RMD rows across both modes"),
     ("form1040x", "Form 1040-X Line 5 and settlement rows"),
+    ("seBenefitsBusinesses", "SE retirement per-business earnings and half-SE-tax allocation rows across both modes"),
 )
 
 
@@ -43,3 +46,4 @@ def prove_loss_amendment_federal(prove, expect_counterexample) -> None:
     prove_form_5329_part1(prove, expect_counterexample)
     prove_form_5329(prove, expect_counterexample)
     prove_form_1040x(prove, expect_counterexample)
+    prove_se_benefits_businesses(prove, expect_counterexample)

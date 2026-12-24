@@ -183,8 +183,7 @@ function parseToolCall(
   if (method === "prompts/get") {
     const name = isRecord(params) ? params.name : undefined;
     const prompt = getMcpPrompt(name, isRecord(params) ? params.arguments : undefined);
-    if (!prompt.ok)
-      return { kind: "done", response: errResponse(responseId, INVALID_PARAMS, "Invalid params: unknown prompt or invalid arguments.") };
+    if (!prompt.ok) return { kind: "done", response: errResponse(responseId, INVALID_PARAMS, `Invalid params: ${prompt.error}`) };
     return { kind: "done", response: okResponse(responseId, prompt.prompt) };
   }
   return { kind: "done", response: errResponse(responseId, METHOD_NOT_FOUND, "Method not found.") };

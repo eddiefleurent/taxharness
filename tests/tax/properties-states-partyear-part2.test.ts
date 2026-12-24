@@ -204,7 +204,8 @@ describe("part-year review findings: out-of-state losses, SC/HI/KY/AL/WI statuto
         const noCare = rowFor(base, { state: "WI", residency, apportionmentRatio: bp / 10_000 });
         expect(amount("Credits")).toBe(noCare.lines.find((l) => l.line === "Credits")!.amountCents);
         expect(row.totalTaxCents).toBe(noCare.totalTaxCents);
-        if (full.federal.childAndDependentCareCreditCents > 0) expect(codes(row.warnings)).toContain("WI_CDCC_FULL_YEAR_ONLY");
+        const hasWiCdcc = taxYear >= 2024 ? deps > 0 : full.federal.childAndDependentCareCreditCents > 0;
+        if (hasWiCdcc) expect(codes(row.warnings)).toContain("WI_CDCC_FULL_YEAR_ONLY");
         else expect(codes(row.warnings)).not.toContain("WI_CDCC_FULL_YEAR_ONLY");
       },
     });

@@ -11,6 +11,7 @@ export interface QbiInputs {
   deductibleHalfSeTaxCents: number;
   seRetirementDeductionCents?: number;
   seRetirementOwner?: "primary" | "spouse" | undefined;
+  seRetirementBusinessId?: string | undefined;
   seHealthInsuranceDeductionCents?: number;
   seHealthInsuranceOwner?: "primary" | "spouse" | undefined;
   section199aDividendsCents: number;

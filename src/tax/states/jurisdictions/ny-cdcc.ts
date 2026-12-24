@@ -4,6 +4,7 @@ import { sumSafeCents } from "../../core/money.js";
 import type { TaxReturnInput } from "../../core/schemas.js";
 import { scheduleCProfitForOwner } from "../../core/self-employment.js";
 import { filerCount, isJointSpouseReturn } from "../brackets.js";
+import { excludedDependentCareBenefitsCents } from "../dependent-care-benefits.js";
 import type { StateFederalContext } from "../types.js";
 
 const NY_CDCC_LIMITATION_25K_TO_40K: readonly number[] = [
@@ -89,7 +90,10 @@ function nyIt216CreditCents(input: TaxReturnInput, federal: StateFederalContext,
   const expenseCapCents = nyCareExpenseCapCents(qualifyingPersons);
   if (expenseCapCents <= 0) return 0;
   const earnedLimitCents = nyEarnedIncomeLimitCents(input, federal);
-  const qualifyingExpenseLimitCents = Math.min(expensesCents, expenseCapCents, earnedLimitCents);
+  const excludedCents = excludedDependentCareBenefitsCents(input, federal, expensesCents, earnedLimitCents, math);
+  const reducedCapCents = Math.max(0, sumSafeCents([expenseCapCents, -excludedCents]));
+  const netExpensesCents = Math.max(0, sumSafeCents([expensesCents, -excludedCents]));
+  const qualifyingExpenseLimitCents = Math.min(netExpensesCents, reducedCapCents, earnedLimitCents);
   if (qualifyingExpenseLimitCents <= 0) return 0;
   const federalRatePercent = nyFederalCdccRatePercent(federal.agiCents);
   const tentativeCreditCents = math.applyRationalRate(qualifyingExpenseLimitCents, BigInt(federalRatePercent), 100n);
@@ -111,7 +115,9 @@ function ny2026ChildCareCreditCents(input: TaxReturnInput, federal: StateFederal
   const expenseCapCents = nyCareExpenseCapCents(nyQualifyingPersons(input));
   if (expenseCapCents <= 0) return 0;
   const earnedLimitCents = nyEarnedIncomeLimitCents(input, federal);
-  const qualifyingExpenseLimitCents = Math.min(expensesCents, expenseCapCents, earnedLimitCents);
+  const excludedCents = excludedDependentCareBenefitsCents(input, federal, expensesCents, earnedLimitCents, math);
+  const netExpensesCents = Math.max(0, sumSafeCents([expensesCents, -excludedCents]));
+  const qualifyingExpenseLimitCents = Math.min(netExpensesCents, expenseCapCents, earnedLimitCents);
   if (qualifyingExpenseLimitCents <= 0) return 0;
   const rate = ny2026CdccRateTenThousandths(nyAgiCents);
   const tentativeCreditCents = math.applyRationalRate(qualifyingExpenseLimitCents, rate, 10_000n);

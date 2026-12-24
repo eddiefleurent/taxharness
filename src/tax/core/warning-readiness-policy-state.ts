@@ -196,6 +196,7 @@ export const STATE_WARNING_READINESS_POLICY = {
       "Confirm with NYS that a STAR credit amount belongs on 2026 Form IT-201-ATT other refundable credits (line 71); tax.ny.gov says STAR credits received are not reported on the return.",
   },
   NY_TUITION_BILLS_REQUIRED: ADVISORY,
+  NY_W2_LOCAL_WITHHOLDING_CONFLICT: ADVISORY,
   OH_LOCAL_INCOME_TAX: ADVISORY,
   OH_SCHEDULE_E_REVIEW: ADVISORY,
   OK_FORM_538S_HOUSEHOLD_INCOME_REVIEW: ADVISORY,
@@ -255,6 +256,11 @@ export const STATE_WARNING_READINESS_POLICY = {
     reason: "One or more state estimated tax payments were not applied to the calculated state return refund or balance due.",
     manualStep:
       "Assign stateEstimatedPaymentsCents to an active state on this return or account for those estimated payments separately before filing.",
+  },
+  STATE_PAYMENT_ADJUSTMENT_NOT_APPLIED: {
+    disposition: "blocking",
+    manualStep:
+      "Remove the unapplied stateExtensionPaymentsCents, statePriorYearAppliedCents, or stateUseTaxCents entry and apply it through a supported state field or report it directly on your state return before filing.",
   },
   STATE_MUNI_BOND_STATE_REVIEW: ADVISORY,
   STATE_NOT_IN_PART_YEAR_STATES: ADVISORY,

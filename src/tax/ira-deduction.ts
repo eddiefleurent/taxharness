@@ -282,8 +282,12 @@ export function calculateIraDeduction(
       : spouseOwnComp;
   }
 
+  const w2Covered = (owner: "primary" | "spouse") => (input.w2s ?? []).some((w) => w.owner === owner && w.box13?.retirementPlan === true);
+  const primaryW2Covered = w2Covered("primary");
+  const spouseW2Covered = params.includesSpouseWages && w2Covered("spouse");
   const primaryCovered = Boolean(
     iraInput.primary?.coveredByWorkplacePlan ||
+      primaryW2Covered ||
       line(comp.primarySeRetirementDeductionCents ?? 0) > 0 ||
       line(iraInput.primary?.seRetirementDeductionCents ?? 0) > 0,
   );
@@ -292,9 +296,19 @@ export function calculateIraDeduction(
     : Boolean(
         iraInput.spouse?.coveredByWorkplacePlan ||
           iraInput.spouseCoveredByWorkplacePlan ||
+          spouseW2Covered ||
           line(comp.spouseSeRetirementDeductionCents ?? 0) > 0 ||
           line(iraInput.spouse?.seRetirementDeductionCents ?? 0) > 0,
       );
+  const pushConflict = (who: "primary" | "spouse") =>
+    warnings.push({
+      code: "IRA_WORKPLACE_PLAN_CONFLICT",
+      message: `A ${who} W-2 has Box 13 (Retirement plan) checked, conflicting with coveredByWorkplacePlan: false. The IRA deduction phase-out treats the ${who} filer as covered; verify the W-2 or obtain a corrected Form W-2c if checked in error.`,
+      target: { section: "review-section-breaks-iraDeduction" },
+    });
+  if (primaryW2Covered && iraInput.primary?.coveredByWorkplacePlan === false) pushConflict("primary");
+  const spouseFlag = iraInput.spouse?.coveredByWorkplacePlan ?? iraInput.spouseCoveredByWorkplacePlan;
+  if (spouseW2Covered && spouseFlag === false && iraInput.spouseCoveredByWorkplacePlan !== true) pushConflict("spouse");
   const primaryPhaseout = selectPhaseoutRange(rules, primaryCovered, spouseCovered);
   const primary = evaluateSpouseIra(
     iraInput.primary,

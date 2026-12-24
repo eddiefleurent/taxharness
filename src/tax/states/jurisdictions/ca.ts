@@ -20,7 +20,7 @@ import {
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import type { StateModule } from "../types.js";
-import { calculateCaAmt, caPriorYearAmtCreditWarnings, capCaSectionACredits } from "./ca-amt.js";
+import { applyCaExemptionAndSectionACredits, calculateCaAmt, caPriorYearAmtCreditWarnings } from "./ca-amt.js";
 import { calEitcFromTable2025Cents } from "./ca-caleitc-table-2025.js";
 import { californiaDeduction, caTableMidpointCents } from "./ca-deductions.js";
 import { caExemptionBreakdown } from "./ca-exemptions.js";
@@ -181,7 +181,7 @@ export const CA_STATE_MODULE: StateModule<"CA"> = {
           )
         : fedCdccRawCents;
     const caCdccCents = math.applyRationalRate(fedCdccBaseCents, cdccPct, 100n);
-    const caCredits = capCaSectionACredits(bracketTaxCents, tentativeMinimumTaxCents, allowedCreditCents, caCdccCents);
+    const caCredits = applyCaExemptionAndSectionACredits(bracketTaxCents, allowedCreditCents, tentativeMinimumTaxCents, caCdccCents);
     const surtaxCents = applyMillionths(Math.max(0, taxableIncomeCents - d(1_000_000)), 10_000, math);
     const taxAfterNonrefundableCents = sumSafeCents([
       caCredits.regularTaxAfterCreditsCents,
@@ -260,7 +260,7 @@ export const CA_STATE_MODULE: StateModule<"CA"> = {
           ["18", itemized ? "California itemized deductions" : "California standard deduction", deductionCents],
           ["19", "California taxable income", taxableIncomeCents],
           ["31", "California bracket tax", bracketTaxCents],
-          ["32", "Exemption credits (personal, blind, senior, dependent)", caCredits.allowedExemptionCreditCents],
+          ["32", "Exemption credits (personal, blind, senior, dependent)", allowedCreditCents],
           ...(caCredits.allowedCaCdccCents > 0
             ? [["40", "California child and dependent care credit", caCredits.allowedCaCdccCents] as const]
             : []),
@@ -335,7 +335,12 @@ export const CA_STATE_MODULE: StateModule<"CA"> = {
           const apportionedYctcCents = apportionCredit(nrYctcCents);
           const apportionedRefundableCents = sumSafeCents([apportionedCalEitcCents, apportionedYctcCents]);
           const nrTmtCents = math.applyRationalRate(tentativeMinimumTaxCents, exemptionRatio.num, exemptionRatio.den);
-          const nrCredits = capCaSectionACredits(apportionedBracketCents, nrTmtCents, exemptionCreditCents, apportionedCaCdccCents);
+          const nrCredits = applyCaExemptionAndSectionACredits(
+            apportionedBracketCents,
+            exemptionCreditCents,
+            nrTmtCents,
+            apportionedCaCdccCents,
+          );
           const regularTaxCents = nrCredits.regularTaxAfterCreditsCents;
           const sourcedSurtaxCents = applyMillionths(Math.max(0, caTaxableCents - d(1_000_000)), 10_000, math);
           const nrAmtCents = math.applyRationalRate(amtCents, exemptionRatio.num, exemptionRatio.den);
@@ -372,7 +377,7 @@ export const CA_STATE_MODULE: StateModule<"CA"> = {
               ["CA Part IV 4", "Prorated California deduction", sourcedDeductionCents],
               ["35", "California taxable income", caTaxableCents],
               ["37", `California tax before exemption credits (rate ${nrRate})`, apportionedBracketCents],
-              ["39", "Prorated exemption credit", nrCredits.allowedExemptionCreditCents],
+              ["39", "Prorated exemption credit", exemptionCreditCents],
               ...(nrCredits.allowedCaCdccCents > 0
                 ? [["41", "California child and dependent care credit", nrCredits.allowedCaCdccCents] as const]
                 : []),

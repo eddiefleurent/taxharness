@@ -110,7 +110,9 @@ function k1SelfEmployment(c) {
     primarySeProfitCents: c.pOther, spouseSeProfitCents: c.sOther, primaryFarmProfitCents: 0, spouseFarmProfitCents: 0,
   });
   return {
-    earnings: [out.primaryK1SeEarningsCents, out.spouseK1SeEarningsCents], seTax: se.seTaxCents, halfSe: se.deductibleHalfSeTaxCents,
+    earnings: [out.primaryK1SeEarningsCents, out.spouseK1SeEarningsCents],
+    positiveEarnings: [out.primaryK1PositiveSeEarningsCents, out.spouseK1PositiveSeEarningsCents],
+    seTax: se.seTaxCents, halfSe: se.deductibleHalfSeTaxCents,
     k1Half: out.k1DeductibleHalfSeTaxCents,
     primaryK1Half: out.primaryK1DeductibleHalfSeTaxCents,
     spouseK1Half: out.spouseK1DeductibleHalfSeTaxCents,

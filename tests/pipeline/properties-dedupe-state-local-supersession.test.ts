@@ -155,6 +155,7 @@ describe("property: same-document copy supersession and cross-document / conflic
                 form1099Gs: [],
                 form1099Ks: [],
                 formW2Gs: [],
+                capitalLots: [],
               },
               "single",
             ),

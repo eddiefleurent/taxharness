@@ -82,6 +82,7 @@ function genericStateRef(row: StateReturnLine, summaryFinals: ReadonlyMap<string
   if (/\btax before credits$/i.test(row.label)) return summaryFinals.get("tax-before-credits");
   if (/\btotal tax$/i.test(row.label) || /\bincome tax\b/i.test(row.label)) return summaryFinals.get("total-tax");
   if (/\btotal payments$/i.test(row.label) || /\bwithholding & estimated/i.test(row.label)) return summaryFinals.get("payments");
+  if (/\bestimated tax\b|\bestimated payments\b/i.test(row.label)) return summaryFinals.get("payments");
   if (/\bincome tax withheld$/i.test(row.label)) return summaryFinals.get("withholding");
   if (/\bamount owed$/i.test(row.label)) return summaryFinals.get("owed");
   if (/\brefund$|overpayment/i.test(row.label)) return summaryFinals.get("refund");

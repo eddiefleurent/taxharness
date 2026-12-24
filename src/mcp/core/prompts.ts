@@ -2,11 +2,11 @@ import { isRecord } from "../../tax/core/guards.js";
 import { FILING_STATUSES, STATE_CODES, TAX_YEARS } from "../../tax/core/schemas.js";
 import type { McpPrompt, McpPromptMessage } from "./protocol.js";
 
-const TAX_YEAR_ARGUMENT = { name: "taxYear", description: "Supported tax year.", required: false };
+const TAX_YEAR_ARGUMENT = { name: "taxYear", description: `Supported tax year (${TAX_YEARS.join(", ")}).`, required: false };
 const HOUSEHOLD_ARGUMENTS = [
   TAX_YEAR_ARGUMENT,
-  { name: "filingStatus", description: "Filing status.", required: false },
-  { name: "state", description: "State code or none.", required: false },
+  { name: "filingStatus", description: `Filing status (${FILING_STATUSES.join(", ")}).`, required: false },
+  { name: "state", description: `State code or none (${STATE_CODES.join(", ")}).`, required: false },
 ];
 
 export const MCP_PROMPTS: readonly McpPrompt[] = [
@@ -97,14 +97,14 @@ const PROMPT_LINES: Record<string, (context: string, year: string) => string[]> 
   folder_to_filed: (context) => [
     "Take this household's tax document folder from raw files to a reviewed, exportable return.",
     context,
-    "Never send SSNs, passwords, PINs or bank details, and never echo names or account numbers. All tax arithmetic stays in TaxHarness; amounts are integer cents.",
+    "Never send SSNs, passwords, PINs or bank details, and never echo names or account numbers. If a blocking reason asks only for names or SSNs, leave it for the human to complete and report it. All tax arithmetic stays in TaxHarness; amounts are integer cents.",
     "This workflow needs local stdio MCP (Returns Hub, file ingest, workspaces and exports are local-only). On HTTP MCP, build the input with taxharness_template and use taxharness_validate and taxharness_calculate instead.",
     COMPACT_MODE_NOTE,
     'Step 1 (Workspace): call taxharness_hub_list to find an existing return. Otherwise call taxharness_hub_manage with action create_return, householdLabel, taxYear, label and input holding taxYear, filingStatus, state and roundingMode (use roundingMode: "wholeDollar" for filing readiness). Keep entry.workspaceId, entry.revision (hub metadata revision), and entry.workspaceRevision (current workspace revision).',
     "Step 2 (Structured files): call taxharness_ingest_files with workspace, expectedRevision and absolute paths or directories for CSV/XLS/XLSX/TXF/JSON. Pass includeInput false unless you need the draft. Read every warning; each commit returns the next revision.",
     "Step 3 (PDFs and images): read them yourself, check taxharness://guides/extraction-records for exact W-2/1099/capitalLots field names, and call taxharness_submit_extraction with workspace, expectedRevision, includeInput: false and documents. Set legibility honestly and resolve every needs_review item from the source; never guess or zero-fill an amount.",
     "Step 4 (Calculate): call taxharness_calculate with workspace.",
-    "Step 5 (Review): call taxharness_check_gaps with workspace, then taxharness_workspace_status. Resolve every blockingReasons and invariants entry with taxharness_workspace_patch and expectedRevision, then recalculate. Show the human every warning and missing-document hint; call taxharness_workspace_confirm only for items the human verified.",
+    "Step 5 (Review): call taxharness_check_gaps with workspace, then taxharness_workspace_status. Resolve every blockingReasons and invariants entry with taxharness_workspace_patch and expectedRevision, then recalculate. Show the human every warning and missing-document hint; call taxharness_workspace_confirm only for items the human verified. Confirm last, because later input changes clear earlier confirmations.",
     "Step 6 (Export): only when filingReadiness is ready, call taxharness_filing_plan, then taxharness_filing_packet for paper PDFs or taxharness_transfer_sheet for software entry, and taxharness_workspace_export_workpaper with mode redacted or full. Check the ZIP with taxharness_workpaper_verify.",
     "Step 7 (Reconcile): ask the human for the totals shown by their filing software or filled forms and pass those, not TaxHarness output, to taxharness_reconcile_external. Require readyToSubmit === true. The human signs and submits.",
   ],
@@ -130,28 +130,34 @@ const PROMPT_LINES: Record<string, (context: string, year: string) => string[]> 
   ],
 };
 
+const PROMPT_NAMES = MCP_PROMPTS.map((prompt) => prompt.name).join(", ");
+const UNKNOWN_PROMPT_ERROR = `Unknown prompt. Allowed prompts: ${PROMPT_NAMES}.`;
+const TAX_YEAR_ERROR = `Invalid argument "taxYear". Allowed values: ${TAX_YEARS.join(", ")}.`;
+const FILING_STATUS_ERROR = `Invalid argument "filingStatus". Allowed values: ${FILING_STATUSES.join(", ")}.`;
+const STATE_ERROR = `Invalid argument "state". Allowed values: ${STATE_CODES.join(", ")}.`;
+
 export function getMcpPrompt(
   name: unknown,
   args: unknown,
-): { ok: true; prompt: { description: string; messages: McpPromptMessage[] } } | { ok: false } {
-  if (typeof name !== "string") return { ok: false };
+): { ok: true; prompt: { description: string; messages: McpPromptMessage[] } } | { ok: false; error: string } {
+  if (typeof name !== "string") return { ok: false, error: UNKNOWN_PROMPT_ERROR };
   const definition = MCP_PROMPTS.find((prompt) => prompt.name === name);
   const lines = PROMPT_LINES[name];
-  if (definition === undefined || lines === undefined) return { ok: false };
+  if (definition === undefined || lines === undefined) return { ok: false, error: UNKNOWN_PROMPT_ERROR };
+  if (args !== undefined && !isRecord(args)) return { ok: false, error: "Prompt arguments must be an object." };
   const values: Record<string, unknown> = isRecord(args) ? args : {};
-  if (args !== undefined && !isRecord(args)) return { ok: false };
   const taxYear = parseTaxYear(values.taxYear);
-  if (taxYear === null) return { ok: false };
+  if (taxYear === null) return { ok: false, error: TAX_YEAR_ERROR };
   const declares = (field: string) => definition.arguments?.some((argument) => argument.name === field) === true;
   const context = [taxYear !== undefined ? `Tax year: ${taxYear}.` : null];
   if (declares("filingStatus") && values.filingStatus !== undefined) {
     const filingStatus = FILING_STATUSES.find((candidate) => candidate === values.filingStatus);
-    if (filingStatus === undefined) return { ok: false };
+    if (filingStatus === undefined) return { ok: false, error: FILING_STATUS_ERROR };
     context.push(`Filing status: ${filingStatus}.`);
   }
   if (declares("state") && values.state !== undefined) {
     const state = STATE_CODES.find((candidate) => candidate === values.state);
-    if (state === undefined) return { ok: false };
+    if (state === undefined) return { ok: false, error: STATE_ERROR };
     context.push(`State: ${state}.`);
   }
   const year = taxYear !== undefined ? ` Tax year: ${taxYear}.` : "";

@@ -124,7 +124,8 @@ export const VA_STATE_MODULE: StateModule<"VA"> = {
     const rawAgeDeductionCents = vaAgeDeductionCents(input, afagiCents, isJoint, vaStatus, seniors, math);
     const careCapCents = d((input.dependentCareQualifyingPersons ?? Math.min(2, dependentCount(input))) >= 2 ? 6_000 : 3_000);
     const careEligible = (federal.childAndDependentCareTentativeCreditCents ?? federal.childAndDependentCareCreditCents ?? 0) > 0;
-    const careDeductionCents = careEligible ? Math.min(input.dependentCareExpensesCents ?? 0, careCapCents) : 0;
+    const careBaseCents = federal.form2441EligibleExpensesCents ?? input.dependentCareExpensesCents ?? 0;
+    const careDeductionCents = careEligible ? Math.min(careBaseCents, careCapCents) : 0;
     const taxOn = (income: number) => vaTaxTableCents(income, input.roundingMode);
     const federalEicCents = federal.earnedIncomeCreditCents ?? 0;
     const [fplBase, fplStep] = VA_FPL_PARAMS[input.taxYear];

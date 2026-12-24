@@ -228,7 +228,7 @@ describe("Schedule C vehicle, entertainment, depreciation and Form 8829", () => 
       ],
     });
     const { input } = mapHousehold(q, "us");
-    expect(input.scheduleCNetProfitCents).toBe((20000 - 5200 + 5000 - 1520 - 600) * 100);
+    expect(input.scheduleCNetProfitCents).toBe((20000 - 5200 + 5000 - 1520 - 700) * 100);
   });
 
   it("deducts Schedule E depreciable assets from rental income", () => {

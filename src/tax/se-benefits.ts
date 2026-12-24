@@ -1,22 +1,21 @@
-import type { EngineWarning } from "./core/engine-warning.js";
+import type { ScheduleCBusinessProfit } from "./business-investor-breaks.js";
 import { capLtcPremiumsCents, catchUpLimitForAge, ownerW2ElectiveDeferralsCents } from "./core/index.js";
 import { individualBreaksParamsFor } from "./core/individual-breaks-params.js";
 import type { LineMath } from "./core/line-math.js";
 import { sumSafeCents } from "./core/money.js";
 import type { ReturnTaxParams } from "./core/params.js";
 import type { TaxReturnInput } from "./core/schemas.js";
+import {
+  buildOwnerSeEarnings,
+  type OwnerSeEarnings,
+  ownerSeProfitAndHalfTax,
+  resolveSponsoringSePlan,
+  type SeEarningsSnapshot,
+  seBusinessWarnings,
+  seRetirementEarnings,
+} from "./se-benefits-businesses.js";
 
-interface OwnerSeEarnings {
-  profitCents: number;
-  deductibleHalfSeTaxCents: number;
-}
-
-interface SeEarningsSnapshot {
-  primary: OwnerSeEarnings;
-  spouse: OwnerSeEarnings;
-  totalProfitCents: number;
-  totalDeductibleHalfSeTaxCents: number;
-}
+export { seBusinessWarnings };
 
 export function buildSeEarningsSnapshot(
   profits: {
@@ -26,20 +25,34 @@ export function buildSeEarningsSnapshot(
     spouseFarmProfitCents?: number;
     primaryK1SeEarningsCents?: number;
     spouseK1SeEarningsCents?: number;
+    primaryK1PositiveSeEarningsCents?: number;
+    spouseK1PositiveSeEarningsCents?: number;
+    scheduleCBusinessProfits?: readonly ScheduleCBusinessProfit[];
   },
   se: { primaryDeductibleHalfSeTaxCents: number; spouseDeductibleHalfSeTaxCents: number },
   includesSpouseWages: boolean,
+  scheduleCBusinessProfits = profits.scheduleCBusinessProfits,
 ): SeEarningsSnapshot {
-  const primary: OwnerSeEarnings = {
-    profitCents: sumSafeCents([profits.primarySeProfitCents, profits.primaryFarmProfitCents ?? 0, profits.primaryK1SeEarningsCents ?? 0]),
-    deductibleHalfSeTaxCents: se.primaryDeductibleHalfSeTaxCents,
-  };
+  const primary = buildOwnerSeEarnings(
+    "primary",
+    profits.primarySeProfitCents,
+    profits.primaryFarmProfitCents ?? 0,
+    profits.primaryK1SeEarningsCents ?? 0,
+    profits.primaryK1PositiveSeEarningsCents,
+    se.primaryDeductibleHalfSeTaxCents,
+    scheduleCBusinessProfits,
+  );
   const spouse: OwnerSeEarnings = includesSpouseWages
-    ? {
-        profitCents: sumSafeCents([profits.spouseSeProfitCents, profits.spouseFarmProfitCents ?? 0, profits.spouseK1SeEarningsCents ?? 0]),
-        deductibleHalfSeTaxCents: se.spouseDeductibleHalfSeTaxCents,
-      }
-    : { profitCents: 0, deductibleHalfSeTaxCents: 0 };
+    ? buildOwnerSeEarnings(
+        "spouse",
+        profits.spouseSeProfitCents,
+        profits.spouseFarmProfitCents ?? 0,
+        profits.spouseK1SeEarningsCents ?? 0,
+        profits.spouseK1PositiveSeEarningsCents,
+        se.spouseDeductibleHalfSeTaxCents,
+        scheduleCBusinessProfits,
+      )
+    : { profitCents: 0, deductibleHalfSeTaxCents: 0, businesses: [], otherScheduleCProfitCents: 0, positiveProfitCents: 0 };
   return {
     primary,
     spouse,
@@ -51,6 +64,9 @@ export function buildSeEarningsSnapshot(
 export interface SeRetirementResult {
   planType: "sep_ira" | "solo_401k";
   owner: "primary" | "spouse";
+  sponsoringBusinessId?: string;
+  sponsoringBusinessName?: string;
+  businessHalfSeTaxShareCents?: number;
   netAdjustedSeEarningsCents: number;
   section415cLimitCents: number;
   electiveDeferral402gLimitCents: number;
@@ -107,20 +123,6 @@ export function seHealthMedicalExpenseReductionCents(health: SeHealthInsuranceRe
   return Math.max(0, sumSafeCents([nonLtcDeductionCents, appliedPtcCoordination(health)?.ptcCoveredPremiumsCents ?? 0]));
 }
 
-function ownerSeProfitAndHalfTax(
-  owner: "primary" | "spouse",
-  params: ReturnTaxParams,
-  se: SeEarningsSnapshot,
-): { profitCents: number; halfSeTaxCents: number } {
-  if (owner === "primary") {
-    return { profitCents: se.primary.profitCents, halfSeTaxCents: se.primary.deductibleHalfSeTaxCents };
-  }
-  if (!params.includesSpouseWages) {
-    return { profitCents: 0, halfSeTaxCents: 0 };
-  }
-  return { profitCents: se.spouse.profitCents, halfSeTaxCents: se.spouse.deductibleHalfSeTaxCents };
-}
-
 export function calculateSeRetirementDeduction(
   input: TaxReturnInput,
   params: ReturnTaxParams,
@@ -129,13 +131,21 @@ export function calculateSeRetirementDeduction(
 ): SeRetirementResult | undefined {
   const plan = input.seRetirement;
   if (!plan) return undefined;
-  const owner = plan.owner ?? input.scheduleCOwner;
+  const defaultOwner = plan.owner ?? input.scheduleCOwner;
+  const { owner, matched } = resolveSponsoringSePlan(plan, defaultOwner, params.includesSpouseWages, se);
   const yearLimits = individualBreaksParamsFor(params.taxYear).seRetirement;
-  const { profitCents, halfSeTaxCents } = ownerSeProfitAndHalfTax(owner, params, se);
+  const { profitCents, halfSeTaxCents } = seRetirementEarnings(owner, matched, params, se, applyRationalRate);
   const netAdjustedSeEarningsCents = Math.max(0, sumSafeCents([profitCents, -halfSeTaxCents]));
   const requestedEmployerCents = line(plan.employerContributionCents);
   const requestedEmployeeCents = line(plan.employeeDeferralCents);
   const employerRateCapCents = applyRationalRate(netAdjustedSeEarningsCents, 1n, 5n);
+  const businessFields = matched
+    ? {
+        ...(matched.id !== undefined ? { sponsoringBusinessId: matched.id } : {}),
+        ...(matched.businessName !== undefined ? { sponsoringBusinessName: matched.businessName } : {}),
+        businessHalfSeTaxShareCents: halfSeTaxCents,
+      }
+    : {};
 
   if (plan.planType === "sep_ira") {
     const employerContributionCapCents = Math.min(employerRateCapCents, yearLimits.section415cLimitCents);
@@ -147,6 +157,7 @@ export function calculateSeRetirementDeduction(
     return {
       planType: "sep_ira",
       owner,
+      ...businessFields,
       netAdjustedSeEarningsCents,
       section415cLimitCents: yearLimits.section415cLimitCents,
       electiveDeferral402gLimitCents: 0,
@@ -180,6 +191,7 @@ export function calculateSeRetirementDeduction(
   return {
     planType: "solo_401k",
     owner,
+    ...businessFields,
     netAdjustedSeEarningsCents,
     section415cLimitCents: yearLimits.section415cLimitCents,
     electiveDeferral402gLimitCents: yearLimits.electiveDeferral402gCents,
@@ -278,29 +290,4 @@ export function calculateSeHealthInsuranceDeduction(
     deductionCents,
     excessPremiumsForScheduleACents,
   };
-}
-
-export function seBusinessWarnings(
-  input: TaxReturnInput,
-  sources: { primarySeProfitCents: number; spouseSeProfitCents: number; primaryFarmProfitCents: number; spouseFarmProfitCents: number },
-): EngineWarning[] {
-  const owners = new Set([input.seHealthInsurance, input.seRetirement].map((plan) => plan && (plan.owner ?? input.scheduleCOwner)));
-  for (const owner of owners) {
-    if (!owner) continue;
-    const otherProfits =
-      owner === "primary"
-        ? [sources.primarySeProfitCents, sources.primaryFarmProfitCents]
-        : [sources.spouseSeProfitCents, sources.spouseFarmProfitCents];
-    const partnerships = input.k1s?.filter((k) => (k.owner ?? "primary") === owner && k.selfEmploymentEarningsCents) ?? [];
-    if (partnerships.length + otherProfits.filter(Boolean).length > 1) {
-      return [
-        {
-          code: "SE_MULTIPLE_BUSINESSES_REVIEW",
-          message:
-            "The estimate combines earnings from multiple businesses for one owner. Verify each health or retirement plan's deduction using the earnings of the business that established it.",
-        },
-      ];
-    }
-  }
-  return [];
 }

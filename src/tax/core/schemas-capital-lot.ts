@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { additionalStates } from "./schemas-forms.js";
 import { CentsSchema, NonNegativeCentsSchema, nonEmpty, optText, STATEMENT_LIFECYCLE_FIELDS, zeroCents } from "./schemas-primitives.js";
 
 const LOT_BASIS_FIELDS = {
@@ -25,6 +26,17 @@ const QOF_LOT_FIELDS = {
   qofEin: optText,
   qofInvestmentDate: z.string().optional(),
   isMarkToMarket: z.boolean().optional(),
+};
+
+const LOT_WITHHOLDING_FIELDS = {
+  box4FedWithheldCents: NonNegativeCentsSchema.optional().describe(
+    "Form 1099-B or 1099-DA Box 4 federal income tax withheld on this sale in integer cents. Enter a payer-level total on one lot only.",
+  ),
+  state: z.string().optional().describe("Form 1099-B or 1099-DA Box 14 state for Box 16 withholding."),
+  box16StateWithholdingCents: NonNegativeCentsSchema.optional().describe(
+    "Form 1099-B or 1099-DA Box 16 state tax withheld on this sale in integer cents. Enter a payer-level total on one lot only.",
+  ),
+  additionalStates,
 };
 
 export const CapitalAdjustmentCodeSchema = z
@@ -61,6 +73,7 @@ export const CapitalLotSchema = z.object({
   ),
   ...QSBS_LOT_FIELDS,
   ...QOF_LOT_FIELDS,
+  ...LOT_WITHHOLDING_FIELDS,
   owner: z.enum(["primary", "spouse", "joint"]).optional(),
   ...STATEMENT_LIFECYCLE_FIELDS,
 });

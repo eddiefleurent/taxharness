@@ -92,6 +92,8 @@ export function k1SelfEmploymentWarnings(k1s: readonly ScheduleK1Detail[], resul
 interface K1SeEarnings {
   primaryK1SeEarningsCents: number;
   spouseK1SeEarningsCents: number;
+  primaryK1PositiveSeEarningsCents: number;
+  spouseK1PositiveSeEarningsCents: number;
 }
 
 type LegacyK1Se = { owner?: Owner | undefined; selfEmploymentEarningsCents?: number | undefined };
@@ -100,10 +102,18 @@ function ownerTotal(k1s: readonly LegacyK1Se[], owner: Owner): number {
   return sumSafeCents(k1s.filter((k1) => (k1.owner ?? "primary") === owner).map((k1) => k1.selfEmploymentEarningsCents ?? 0));
 }
 
+function ownerPositiveTotal(k1s: readonly LegacyK1Se[], owner: Owner, line: (cents: number) => number): number {
+  return sumSafeCents(
+    k1s.filter((k1) => (k1.owner ?? "primary") === owner).map((k1) => Math.max(0, line(k1.selfEmploymentEarningsCents ?? 0))),
+  );
+}
+
 export function k1SeEarnings(k1s: readonly LegacyK1Se[], includesSpouse: boolean, line: (cents: number) => number): K1SeEarnings {
   return {
     primaryK1SeEarningsCents: line(ownerTotal(k1s, "primary")),
     spouseK1SeEarningsCents: includesSpouse ? line(ownerTotal(k1s, "spouse")) : 0,
+    primaryK1PositiveSeEarningsCents: ownerPositiveTotal(k1s, "primary", line),
+    spouseK1PositiveSeEarningsCents: includesSpouse ? ownerPositiveTotal(k1s, "spouse", line) : 0,
   };
 }
 

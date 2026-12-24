@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { hasLotStateWithholding } from "../tax/core/capital-lot-withholding.js";
 import {
   CapitalLotSchema,
   Form1098ESchema,
@@ -18,7 +19,7 @@ import {
   W2Schema,
 } from "../tax/core/schemas.js";
 import { Form1099QSchema } from "../tax/core/schemas-forms.js";
-import { mergeForm8863, mergeForm8863WithStats, mergeForm8962, type ScheduleAStateWithholdingSources } from "../tax/index.js";
+import { mergeForm8863, mergeForm8863WithStats, mergeForm8962 } from "../tax/index.js";
 import { assertCapitalLotLimit } from "./capital-lot-limit.js";
 import { mergeDraftCapitalLots } from "./capital-lot-merge.js";
 import {
@@ -41,7 +42,7 @@ import {
 import { type KindMergeResult, mergeRecordsWithUniqueIds, uniqueId } from "./dedupe-record-merge.js";
 import { reconcileCrossBatchKind, withCorrectedDedupKey } from "./draft-lifecycle-merge.js";
 import { mergeCarryforwardFields, mergeDraftIso, mergeFileKeys, mergeSpecialFormFields } from "./return-merge-schedule-a.js";
-import { mergeBatchScheduleA } from "./schedule-a-merge.js";
+import { mergeBatchScheduleA, scheduleAWithholdingSources } from "./schedule-a-merge.js";
 import { mergeScheduleK1Records } from "./schedule-k1-merge.js";
 import type { IngestPipelineResult, PageAuditRecord, PdfSource, RecordSources } from "./types.js";
 
@@ -211,17 +212,7 @@ export function mergeDraftBatch(base: DraftMergeBase, batch: DraftMergeBatch, op
   const warnings: IngestPipelineResult["importWarnings"] = [];
   const taxInput: TaxReturnInputDraft = { ...base.taxInput };
   const records: Partial<Record<RecordKind | "scheduleK1s", Partial<Record<number, PdfSource>>>> = {};
-  const skippedSources: ScheduleAStateWithholdingSources = {
-    w2s: [],
-    form1099Rs: [],
-    form1099Necs: [],
-    form1099Miscs: [],
-    form1099Ints: [],
-    form1099Divs: [],
-    form1099Gs: [],
-    form1099Ks: [],
-    formW2Gs: [],
-  };
+  const skippedSources = scheduleAWithholdingSources({});
   let recordsAdded = 0;
   let duplicatesSkipped = 0;
   let scheduleADuplicatesSkipped = 0;
@@ -289,6 +280,8 @@ export function mergeDraftBatch(base: DraftMergeBase, batch: DraftMergeBatch, op
   if (finalLotRows !== undefined) assertCapitalLotLimit(finalLotRows);
   recordsAdded += reconciledLots ? reconciledLots.added : lots.added;
   duplicatesSkipped += lots.skipped;
+  skippedSources.capitalLots = [...lots.skippedRecords, ...(reconciledLots?.supersededIncoming ?? [])];
+  scheduleADuplicatesSkipped += lots.skippedRecords.filter(hasLotStateWithholding).length;
   warnings.push(...lots.warnings, ...(reconciledLots?.warnings ?? []));
   if (reconciledLots?.sources ?? lots.sources) records.capitalLots = reconciledLots?.sources ?? lots.sources;
   if (finalLotRows !== undefined) taxInput.capitalLots = finalLotRows;
@@ -365,6 +358,7 @@ export function mergeDraftBatch(base: DraftMergeBase, batch: DraftMergeBatch, op
     filesAdded > 0 ||
     newAudit.length > 0 ||
     supersededBaseForm1098s.length > 0 ||
+    lots.stateCarriedCount > 0 ||
     (batch.fileKeys === undefined && batch.audit === undefined);
   const scheduleA = mergeBatchScheduleA({
     base: base.taxInput,
@@ -374,6 +368,7 @@ export function mergeDraftBatch(base: DraftMergeBase, batch: DraftMergeBatch, op
     recordsAdded,
     duplicatesSkipped: scheduleADuplicatesSkipped,
     allowMerge: allowScheduleAMerge,
+    hasCarriedStateWithholding: lots.stateCarriedCount > 0,
     duplicateForm1098s: form1098s,
     supersededBaseForm1098s,
     supersededIncomingForm1098s,

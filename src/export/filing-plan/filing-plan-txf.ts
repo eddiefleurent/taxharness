@@ -62,10 +62,7 @@ export function describeTxfCoverage(input: TaxReturnInputDraft, result?: TaxCalc
   const includedByOwner = <T extends { owner?: string }>(forms: readonly T[] | undefined): T[] =>
     includesSpouse ? [...(forms ?? [])] : (forms ?? []).filter((form) => form.owner !== "spouse");
   const miscIncluded = (input.form1099Miscs ?? []).filter(
-    (f) =>
-      includesSpouse ||
-      miscOwner({ owner: f.owner, subjectToSeTax: f.subjectToSeTax ?? false }, { scheduleCOwner: input.scheduleCOwner ?? "primary" }) !==
-        "spouse",
+    (f) => includesSpouse || miscOwner(f, { scheduleCOwner: input.scheduleCOwner ?? "primary" }) !== "spouse",
   );
 
   const hasW2 = anyAmount(includedByOwner(input.w2s), [
@@ -182,6 +179,8 @@ export function describeTxfCoverage(input: TaxReturnInputDraft, result?: TaxCalc
     "box1RentsCents",
     "box2RoyaltiesCents",
     "box3OtherIncomeCents",
+    "box5FishingBoatProceedsCents",
+    "box6MedicalHealthCarePaymentsCents",
     "box8SubstitutePaymentsCents",
     "box4FedWithheldCents",
     "stateWithheldCents",

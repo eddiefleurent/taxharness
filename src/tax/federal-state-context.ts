@@ -113,6 +113,7 @@ export function assembleFederalStateContext(values: {
     netPremiumTaxCreditCents,
   } = values;
   const rentMath = makeLineMath(input.roundingMode);
+  const returnParams = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true);
   const rawPrimaryRents = rentMath.line(
     sumSafeCents(input.form1099Miscs.filter((f) => miscOwner(f, input) === "primary" && !f.subjectToSeTax).map((f) => f.box1RentsCents)),
   );
@@ -139,9 +140,7 @@ export function assembleFederalStateContext(values: {
       rentMath.line(sumSafeCents(input.ssa1099s.filter((f) => (f.recipient ?? "primary") === owner).map((f) => f.box5NetBenefitsCents))),
     );
   const primarySsGrossCents = ssGrossByOwner("primary");
-  const spouseSsGrossCents = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true).includesSpouseWages
-    ? ssGrossByOwner("spouse")
-    : 0;
+  const spouseSsGrossCents = returnParams.includesSpouseWages ? ssGrossByOwner("spouse") : 0;
   const totalSsGrossCents = sumSafeCents([primarySsGrossCents, spouseSsGrossCents]);
   const [primarySocialSecurityTaxableCents = 0, spouseSocialSecurityTaxableCents = 0] =
     totalSsGrossCents > 0 && socialSecurityTaxableCents > 0
@@ -229,8 +228,7 @@ export function assembleFederalStateContext(values: {
             BigInt(totalStudentLoanWeightCents),
           )
         : studentLoanDeductionCents;
-  const spouseStudentLoanInterestDeductionCents = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true)
-    .includesSpouseWages
+  const spouseStudentLoanInterestDeductionCents = returnParams.includesSpouseWages
     ? sumSafeCents([studentLoanDeductionCents, -primaryStudentLoanInterestDeductionCents])
     : 0;
   const qsbsExcludedGainCents = sources.qsbs?.totalExcludedGainCents ?? 0;
@@ -286,15 +284,8 @@ export function assembleFederalStateContext(values: {
     spouseIraDeductionCents: iraDeduction?.spouse?.deductionCents ?? 0,
     eicEarnedIncomeCents: sumSafeCents([
       wagesCents,
-      disabilityPensionEarnedIncomeCents(
-        input,
-        taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true),
-        rentMath,
-      ),
-      !taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true).includesSpouseWages &&
-      input.scheduleCOwner === "spouse"
-        ? 0
-        : sources.scheduleCNetProfitCents,
+      disabilityPensionEarnedIncomeCents(input, returnParams, rentMath),
+      !returnParams.includesSpouseWages && input.scheduleCOwner === "spouse" ? 0 : sources.scheduleCNetProfitCents,
       sources.scheduleFNetProfitCents,
       -sources.deductibleHalfSeTaxCents,
     ]),
@@ -359,6 +350,8 @@ export function assembleFederalStateContext(values: {
     ...(form2441 && {
       form2441EarnedIncomeLimitCents: form2441.earnedIncomeLimitCents,
       form2441CreditRatePercent: form2441.applicableRatePercent,
+      form2441ExcludedEmployerBenefitsCents: form2441.excludedEmployerBenefitsCents,
+      form2441EligibleExpensesCents: form2441.eligibleExpensesCents,
     }),
     ...(values.form6251 && {
       form6251: {

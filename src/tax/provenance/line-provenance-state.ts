@@ -2,7 +2,7 @@ import { sumSafeCents } from "../core/index.js";
 import type { TaxReturnInput } from "../core/schemas.js";
 import type { ApportionedStateReturn, StateReturnLine, StateReturnResult } from "../core/state-types.js";
 import type { TaxCalculationResult } from "../results.js";
-import { enteredStateEstimatedPayments, enumerateStateWithholding } from "../states/client.js";
+import { enteredStateEstimatedPaymentEntries, enumerateStateWithholding } from "../states/client.js";
 import { buildMultiStateSummaryLines, buildPrintedStateLines } from "./line-provenance-state-lines.js";
 import { LineTrace } from "./line-provenance-trace.js";
 import type { LineProvenance } from "./line-provenance-types.js";
@@ -47,8 +47,10 @@ function stateInputFacts(
   const withholding = enumerateStateWithholding(input, code)
     .filter((entry) => entry.withheldCents > 0)
     .map((entry) => t.fact(entry.factKey, entry.label, entry.source, entry.withheldCents, entry.summary));
-  const { cents, source } = enteredStateEstimatedPayments(input, code);
-  return { withholding, estimated: cents > 0 ? [t.fact("estimated", "State estimated payments entered", source, cents)] : [] };
+  const estimated = enteredStateEstimatedPaymentEntries(input, code).map((entry) =>
+    t.fact(entry.key, entry.label, entry.source, entry.cents),
+  );
+  return { withholding, estimated };
 }
 
 function stateLines(input: TaxReturnInput, s: StateRet): LineProvenance[] {
@@ -196,12 +198,24 @@ function stateLines(input: TaxReturnInput, s: StateRet): LineProvenance[] {
   done(w);
 
   const pay = mk("payments", "State total payments");
+  const estMeta =
+    code === "CA"
+      ? {
+          citation: `${form} line ${form === "Form 540NR" ? "82" : "72"}`,
+          statement: "California estimated tax, prior-year overpayment applied, and extension payments",
+        }
+      : code === "NY"
+        ? {
+            citation: `${form} line ${form === "Form IT-203" ? "65" : "75"}`,
+            statement: "New York estimated tax, prior-year overpayment applied, and Form IT-370 extension payments",
+          }
+        : { citation: `${form} estimated payments`, statement: "State estimated payments" };
   const est = pay.component(
     "estimated",
     {
       ruleId: `${code}.estimated`,
-      citation: `${form} estimated payments`,
-      statement: "State estimated payments",
+      citation: estMeta.citation,
+      statement: estMeta.statement,
       zeroStatement: "No state estimated payments provided -> $0",
       zeroReason: "No estimated payments entered",
     },

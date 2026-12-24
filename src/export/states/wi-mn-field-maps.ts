@@ -1,4 +1,4 @@
-import { isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../tax/core/index.js";
+import { form1099MiscSeCents, isPrimaryAtLeastAge, isSpouseAtLeastAge, miscOwner } from "../../tax/core/index.js";
 import { allocateWholeDollarsCents, mulRateHalfUp, sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInputDraft, TaxYear } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
@@ -113,7 +113,10 @@ function earnedForOwner(input: TaxReturnInputDraft, owner: "primary" | "spouse")
   const w2 = (input.w2s ?? []).filter((w) => w.owner === owner).map((w) => w.box1WagesCents);
   const se = input.scheduleCOwner === owner ? (input.scheduleCNetProfitCents ?? 0) : 0;
   const nec = (input.form1099Necs ?? []).filter((f) => (f.owner ?? "primary") === owner).map((f) => f.box1NonemployeeCompensationCents);
-  return Math.max(0, sumSafeCents([...w2, se, ...nec]));
+  const misc = (input.form1099Miscs ?? [])
+    .filter((f) => miscOwner(f, { scheduleCOwner: input.scheduleCOwner ?? "primary" }) === owner)
+    .map(form1099MiscSeCents);
+  return Math.max(0, sumSafeCents([...w2, se, ...nec, ...misc]));
 }
 
 function toTaxYear(y: number | undefined): TaxYear {

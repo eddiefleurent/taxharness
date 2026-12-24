@@ -23,6 +23,28 @@ function baseReturn(overrides: Partial<TaxReturnInputDraft> = {}): TaxReturnInpu
 }
 
 describe("Quick Check gap-analysis properties", () => {
+  it("counts entered Form 1098 and 1098-E records instead of asking for them again", () => {
+    const gapsFor = (overrides: Partial<TaxReturnInputDraft>) => {
+      const input = baseReturn({
+        w2s: [{ id: "w", owner: "primary", employer: "A", box1WagesCents: d(50_000), box2FedWithheldCents: 0 }],
+        ...overrides,
+      });
+      const gaps = analyzeReturnGaps(input, calculateReturn(input), null);
+      return {
+        home: gaps.missingDocRadar.find((row) => row.id === "home_education")?.status,
+        loan: gaps.opportunities.find((row) => row.id === "student_loan")?.status,
+      };
+    };
+    expect(gapsFor({})).toEqual({ home: "missing", loan: "available" });
+    expect(
+      gapsFor({
+        form1098s: [{ id: "m", lender: "Bank", box1MortgageInterestCents: d(3_000), box6PointsPaidCents: 0, box10PropertyTaxesCents: 0 }],
+        form1098Es: [{ id: "s", box1StudentLoanInterestCents: d(1_150) }],
+      }),
+    ).toEqual({ home: "present", loan: "entered" });
+    expect(gapsFor({ form1098Es: [{ id: "s", box1StudentLoanInterestCents: 0 }] }).loan).toBe("available");
+  });
+
   it("enforces structural invariants and determinism across random returns", () => {
     runProperty({
       name: "quick-check structural invariants",

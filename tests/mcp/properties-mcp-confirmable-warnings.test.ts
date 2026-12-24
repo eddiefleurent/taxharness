@@ -198,6 +198,32 @@ describe("MCP confirmable blocking warnings parity", () => {
     expect(redoTo2.body.filingReadiness).toBe("ready");
   });
 
+  it("reports confirmations that a later input change cleared, and stays silent when none were cleared", async () => {
+    const root = tempRoot();
+    const ws = "ws-cleared-confirm";
+    await dispatchWorkspaceTool("taxharness_workspace_open", { workspace: ws, input: BASE_1099SA_INPUT }, { root });
+    await dispatchWorkspaceTool(
+      "taxharness_workspace_confirm",
+      { workspace: ws, expectedRevision: 1, confirmWarnings: [HSA_CODE] },
+      { root },
+    );
+    const patch = async (expectedRevision: number, value: number) =>
+      parseTool(
+        await dispatchWorkspaceTool(
+          "taxharness_workspace_patch",
+          { workspace: ws, expectedRevision, operations: [{ op: "set", field: "primaryAge", value }] },
+          { root },
+        ),
+      );
+    const cleared = await patch(2, 41);
+    expect(cleared.error).toBe(false);
+    expect(cleared.body.clearedReviewedWarnings).toEqual([HSA_CODE]);
+    expect(cleared.body.filingReadiness).toBe("draft");
+    const later = await patch(3, 42);
+    expect(later.error).toBe(false);
+    expect(later.body).not.toHaveProperty("clearedReviewedWarnings");
+  });
+
   it("rejects non-confirmable and unknown warning codes without mutating workspace revision", async () => {
     const root = tempRoot();
     const ws = "ws-hsa-reject";
@@ -249,6 +275,7 @@ describe("MCP confirmable blocking warnings parity", () => {
     );
     expect(patched.error).toBe(false);
     expect(patched.body.revision).toBe(2);
+    expect(patched.body.clearedReviewedWarnings).toEqual([HSA_CODE]);
     const status = parseTool(await dispatchWorkspaceTool("taxharness_workspace_status", { workspace: ws }, { root }));
     expect(status.body.filingReadiness).toBe("draft");
   });

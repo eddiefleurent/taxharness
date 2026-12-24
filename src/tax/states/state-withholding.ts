@@ -1,10 +1,11 @@
+import { hasLotStateWithholding, lotFormName } from "../core/capital-lot-withholding.js";
 import { miscOwner } from "../core/index.js";
 import type { LineMath } from "../core/line-math.js";
 import { sumSafeCents } from "../core/money.js";
 import type { TaxReturnInput } from "../core/schemas.js";
 import type { FilingStateCode } from "./types.js";
 
-type StateWithholdingFormKind = "w2" | "1099r" | "1099nec" | "1099misc" | "1099int" | "1099div" | "1099g" | "1099k" | "w2g";
+type StateWithholdingFormKind = "w2" | "1099r" | "1099nec" | "1099misc" | "1099int" | "1099div" | "1099g" | "1099k" | "w2g" | "1099b";
 
 interface StateWithholdingEntry {
   kind: StateWithholdingFormKind;
@@ -150,6 +151,24 @@ export function enumerateStateWithholding(input: TaxReturnInput, code: string, o
       sourceBase: `input.formW2Gs[${index}]`,
       summary: "box 15 state income tax withheld",
     })),
+    ...input.capitalLots.flatMap((lot, index) =>
+      hasLotStateWithholding(lot)
+        ? [
+            {
+              kind: "1099b" as const,
+              index,
+              state: lot.state,
+              owner: normalizeOwner(lot.owner),
+              withheldCents: lot.box16StateWithholdingCents ?? 0,
+              additionalStates: lot.additionalStates,
+              keyPrefix: "lot",
+              label: `${lotFormName(lot)} lot #${index + 1}`,
+              sourceBase: `input.capitalLots[${index}]`,
+              summary: "box 16 state tax withheld",
+            },
+          ]
+        : [],
+    ),
   ];
 
   const entries: StateWithholdingEntry[] = [];

@@ -163,6 +163,8 @@ function form1099MiscRecord(o: Observation): Form1099Misc {
     box2RoyaltiesCents: 0,
     box3OtherIncomeCents: o.amountCents,
     box4FedWithheldCents: 0,
+    box5FishingBoatProceedsCents: 0,
+    box6MedicalHealthCarePaymentsCents: 0,
     box8SubstitutePaymentsCents: 0,
     subjectToSeTax: false,
     state: "NC",
@@ -326,6 +328,9 @@ export function project(kind: Kind, record: EngineRecord): string {
         f.box2RoyaltiesCents,
         f.box3OtherIncomeCents,
         f.box4FedWithheldCents,
+        f.box5FishingBoatProceedsCents,
+        f.box6MedicalHealthCarePaymentsCents,
+        f.box6SubjectToSeTax ?? null,
         f.box8SubstitutePaymentsCents,
         f.subjectToSeTax,
       ]);

@@ -128,6 +128,10 @@ function disposalKey(lot: CapitalLot, proceedsCents: number): string {
     washBasisAdjustmentCents: _washBasis,
     basisReductionCents: _reduction,
     reportedOn1099B: _reported,
+    box4FedWithheldCents: _fedWithheld,
+    state: _state,
+    box16StateWithholdingCents: _stateWithheld,
+    additionalStates: _additionalStates,
     ...rest
   } = lot;
   return JSON.stringify({ ...rest, proceedsCents });
