@@ -149,16 +149,14 @@ function includedForeignInts(input: TaxReturnInput) {
 }
 
 function hasCompleteForeignPassiveIncome(input: TaxReturnInput): boolean {
-  if ((input.foreignPassiveIncomeCents ?? 0) > 0) return true;
-  if (includedForeignInts(input).some((f) => (f.box6ForeignTaxPaidCents ?? 0) > 0) && input.foreignPassiveIncomeCents === undefined) {
-    return false;
-  }
+  if (input.foreignPassiveIncomeCents !== undefined) return true;
+  if (includedForeignInts(input).some((f) => (f.box6ForeignTaxPaidCents ?? 0) > 0)) return false;
   const divs = includedForeignDivs(input);
   const taxSlips = divs.filter((f) => f.box7ForeignTaxPaidCents > 0);
   if (taxSlips.length > 0) {
     return taxSlips.every((f) => f.foreignPassiveIncomeCents !== undefined);
   }
-  return input.foreignPassiveIncomeCents !== undefined || divs.some((f) => f.foreignPassiveIncomeCents !== undefined);
+  return divs.some((f) => f.foreignPassiveIncomeCents !== undefined);
 }
 
 export function totalForeignPassiveIncomeCents(input: TaxReturnInput): number | undefined {

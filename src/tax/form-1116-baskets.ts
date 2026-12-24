@@ -132,7 +132,7 @@ export function resolveForeignTaxCredit(input: TaxReturnInput, ctx: ForeignTaxCr
     !!(passiveLedger?.expiredCents || generalLedger?.expiredCents);
   const hasGeneral = generalActivity || (!!generalLedger?.expiredCents && !onlyExpired);
 
-  if (!hasGeneral && !onlyExpired && (rawForeignPassive !== undefined || hasPassiveHistory)) {
+  if (!hasGeneral && !onlyExpired && ((rawForeignPassive ?? 0) > 0 || hasPassiveHistory)) {
     const form1116 = computePassiveBasket(input, ctx, math, params, rawForeignPassive ?? 0, passiveLedger?.priorCents);
     const warnings: EngineWarning[] = [];
     passiveLedger?.settle(form1116, warnings);
