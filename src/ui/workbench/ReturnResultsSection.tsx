@@ -14,7 +14,7 @@ import type { NextAction } from "../review/next-action.js";
 import { PassThroughCard } from "../review/PassThroughCard.js";
 import { QuickCheckPanel } from "../review/QuickCheckPanel.js";
 import { ReviewQueueRail } from "../review/ReviewQueueRail.js";
-import { confirmW2Owner, toggleReviewedWarning } from "../review/review-edits.js";
+import { confirmW2Owner, correctSpouseOwnersToPrimary, toggleReviewedWarning } from "../review/review-edits.js";
 import { buildReviewQueue, type ReviewQueueItem } from "../review/review-queue.js";
 import { SummaryCards } from "../review/SummaryCards.js";
 import type { TaxWaterfallChartProps } from "../review/TaxWaterfallChart.js";
@@ -161,6 +161,10 @@ function ReturnResultsBody(props: ReturnResultsBodyProps) {
     if (id) onAudit({ confirmedW2Ids: [id] });
   }
 
+  function handleCorrectSpouseOwners() {
+    onChange(correctSpouseOwnersToPrimary(taxInput));
+  }
+
   const switchToWholeDollars = () => onOptionsChange({ roundingMode: "wholeDollar" });
   const handleConfirmWarning = (code: string) => onChange(toggleReviewedWarning(taxInput, code, true));
   const handleUnconfirmWarning = (code: string) => onChange(toggleReviewedWarning(taxInput, code, false));
@@ -213,6 +217,7 @@ function ReturnResultsBody(props: ReturnResultsBodyProps) {
               onConfirmWarning={handleConfirmWarning}
               onUnconfirmWarning={handleUnconfirmWarning}
               onConfirmW2Owner={handleConfirmW2Owner}
+              onCorrectSpouseOwners={handleCorrectSpouseOwners}
               onSwitchToWholeDollars={switchToWholeDollars}
             />
           }

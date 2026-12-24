@@ -15,6 +15,7 @@ export function ReviewQueueRail({
   onConfirmWarning,
   onUnconfirmWarning,
   onConfirmW2Owner,
+  onCorrectSpouseOwners,
   onSwitchToWholeDollars,
 }: {
   items: readonly ReviewQueueItem[];
@@ -28,6 +29,7 @@ export function ReviewQueueRail({
   onConfirmWarning?: (code: string) => void;
   onUnconfirmWarning?: (code: string) => void;
   onConfirmW2Owner: (w2Index: number, owner: "primary" | "spouse") => void;
+  onCorrectSpouseOwners?: () => void;
   onSwitchToWholeDollars?: () => void;
 }) {
   if (items.length === 0 && confirmedWarnings.length === 0) return null;
@@ -107,6 +109,7 @@ export function ReviewQueueRail({
                   hasFindingConfirm ||
                   hasWarningConfirm ||
                   item.ownerConfirmW2Index !== undefined ||
+                  (item.code === "SPOUSE_INCOME_ON_NON_JOINT_RETURN" && onCorrectSpouseOwners) ||
                   item.manualStepCode ||
                   (item.code === "CENTS_ESTIMATE" && onSwitchToWholeDollars)) && (
                   <div className="review-queue-item-actions">
@@ -153,6 +156,17 @@ export function ReviewQueueRail({
                           Confirm as spouse
                         </Button>
                       </div>
+                    )}
+                    {item.code === "SPOUSE_INCOME_ON_NON_JOINT_RETURN" && onCorrectSpouseOwners && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        data-testid="review-queue-correct-spouse-owners"
+                        aria-label={`Correct spouse owners to primary: ${itemLabel}`}
+                        onClick={onCorrectSpouseOwners}
+                      >
+                        Correct spouse owners to primary
+                      </Button>
                     )}
                     {item.code === "CENTS_ESTIMATE" && onSwitchToWholeDollars && (
                       <Button

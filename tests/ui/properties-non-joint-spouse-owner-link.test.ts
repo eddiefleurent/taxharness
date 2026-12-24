@@ -1,0 +1,216 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import type { FilingStatus, TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
+import { calculateReturn } from "../../src/tax/engine.js";
+import { filingReadiness } from "../../src/tax/filing-readiness.js";
+import { InfoReturnSlipsEditor } from "../../src/ui/review/InfoReturnSlipsEditor.js";
+import { QuickEditInspector } from "../../src/ui/review/QuickEditInspector.js";
+import { ReviewQueueRail } from "../../src/ui/review/ReviewQueueRail.js";
+import { correctSpouseOwnersToPrimary } from "../../src/ui/review/review-edits.js";
+import { buildReviewQueue } from "../../src/ui/review/review-queue.js";
+import { fieldAnchorId } from "../../src/ui/shared/review-anchor-registry.js";
+import { warningAnchor } from "../../src/ui/shared/review-targets.js";
+import { runProperty } from "../helpers/property-harness.js";
+import { cleanReturn } from "../helpers/warning-readiness-fixtures.js";
+
+const d = (dollars: number): number => Math.round(dollars * 100);
+
+const NON_JOINT_MODES: readonly { filingStatus: FilingStatus; qualifyingSurvivingSpouse?: boolean }[] = [
+  { filingStatus: "single" },
+  { filingStatus: "mfs" },
+  { filingStatus: "hoh" },
+  { filingStatus: "mfj", qualifyingSurvivingSpouse: true },
+];
+
+interface SpouseFormCase {
+  name: string;
+  makeDraft: (amountCents: number) => Partial<TaxReturnInputDraft>;
+}
+
+const SPOUSE_FORM_CASES: readonly SpouseFormCase[] = [
+  {
+    name: "form1099Ints",
+    makeDraft: (amountCents) => ({ form1099Ints: [{ id: "int-s", payer: "Bank", owner: "spouse", box1InterestCents: amountCents }] }),
+  },
+  {
+    name: "form1099Divs",
+    makeDraft: (amountCents) => ({
+      form1099Divs: [
+        {
+          id: "div-s",
+          payer: "Broker",
+          owner: "spouse",
+          box1aOrdinaryDividendsCents: amountCents,
+          box1bQualifiedDividendsCents: Math.trunc(amountCents / 2),
+        },
+      ],
+    }),
+  },
+  {
+    name: "form1099Necs",
+    makeDraft: (amountCents) => ({
+      form1099Necs: [{ id: "nec-s", payer: "Client", owner: "spouse", box1NonemployeeCompensationCents: amountCents }],
+    }),
+  },
+  {
+    name: "form1099Miscs",
+    makeDraft: (amountCents) => ({ form1099Miscs: [{ id: "misc-s", payer: "Payer", owner: "spouse", box3OtherIncomeCents: amountCents }] }),
+  },
+  {
+    name: "form1099Gs",
+    makeDraft: (amountCents) => ({
+      form1099Gs: [{ id: "g-s", payerName: "State UI", owner: "spouse", box1UnemploymentCents: amountCents }],
+    }),
+  },
+  {
+    name: "form1099Ks",
+    makeDraft: (amountCents) => ({
+      form1099Ks: [
+        { id: "k-s", payerName: "Processor", owner: "spouse", box1aGrossAmountCents: amountCents, isPersonalOrNonBusiness: true },
+      ],
+    }),
+  },
+  {
+    name: "formW2Gs",
+    makeDraft: (amountCents) => ({
+      formW2Gs: [{ id: "w2g-s", payerName: "Casino", owner: "spouse", box1GrossWinningsCents: amountCents }],
+    }),
+  },
+  { name: "ssa1099s", makeDraft: (amountCents) => ({ ssa1099s: [{ recipient: "spouse", box5NetBenefitsCents: amountCents }] }) },
+  {
+    name: "capitalLots",
+    makeDraft: (amountCents) => ({
+      capitalLots: [
+        {
+          id: "lot-s",
+          source: "1099-b",
+          broker: "Broker",
+          description: "ETF",
+          owner: "spouse",
+          term: "long",
+          dateAcquired: "2020-01-10",
+          dateSold: "2025-06-15",
+          proceedsCents: amountCents + d(5_000),
+          costBasisCents: d(5_000),
+        },
+      ],
+    }),
+  },
+];
+
+function baseReturn(overrides: Partial<TaxReturnInputDraft> = {}): TaxReturnInputDraft {
+  return cleanReturn({ state: "none", ...overrides });
+}
+
+describe("non-joint spouse income warning targets and corrections", () => {
+  it("property: every spouse-tagged form warning anchor is rendered and resolves in Review & Fix", () => {
+    runProperty({
+      name: "non-joint spouse warning anchor is rendered",
+      runs: 54,
+      baseSeed: 0x5007_2025,
+      generate: (rng) => ({ formCase: rng.pick(SPOUSE_FORM_CASES), mode: rng.pick(NON_JOINT_MODES), amountCents: rng.cents(500, 15_000) }),
+      check: ({ formCase, mode, amountCents }) => {
+        const input = baseReturn({
+          filingStatus: mode.filingStatus,
+          ...(mode.qualifyingSurvivingSpouse ? { qualifyingSurvivingSpouse: true } : {}),
+          ...formCase.makeDraft(amountCents),
+        });
+        const result = calculateReturn(input);
+        const warning = result.warnings.find((item) => item.code === "SPOUSE_INCOME_ON_NON_JOINT_RETURN");
+        expect(warning).toBeDefined();
+        const anchor = warningAnchor(warning!.code, input, warning!.target);
+        expect(anchor).toBeTruthy();
+        const html = renderToStaticMarkup(createElement(QuickEditInspector, { input, result, onChange: () => undefined }));
+        expect(html.includes(`id="${anchor}"`)).toBe(true);
+        const readiness = filingReadiness(input, result);
+        const queue = buildReviewQueue({ input, result, readiness, openFindings: [], audit: [], importWarnings: [] });
+        const queued = queue.items.find((item) => item.code === "SPOUSE_INCOME_ON_NON_JOINT_RETURN");
+        expect(queued?.category).toBe("blocking");
+        expect(queued?.anchor).toBe(anchor);
+      },
+    });
+  });
+
+  it("exposes an owner selector at the warning anchor for a spouse-tagged slip on a single return", () => {
+    const input = baseReturn({ form1099Ints: [{ id: "int-s", payer: "Bank", owner: "spouse", box1InterestCents: d(10_000) }] });
+    const result = calculateReturn(input);
+    const warning = result.warnings.find((item) => item.code === "SPOUSE_INCOME_ON_NON_JOINT_RETURN");
+    const anchor = warningAnchor(warning!.code, input, warning!.target);
+    expect(anchor).toBe(fieldAnchorId("form1099Ints", 0, "owner"));
+    const html = renderToStaticMarkup(createElement(InfoReturnSlipsEditor, { input, result, onChange: () => undefined }));
+    expect(html).toContain(`id="${anchor}"`);
+    expect(html).toContain("Whose slip");
+    expect(html).not.toContain("Both of us");
+    const primaryOnly = baseReturn({ form1099Ints: [{ id: "int-p", payer: "Bank", box1InterestCents: d(10_000) }] });
+    const primaryHtml = renderToStaticMarkup(
+      createElement(InfoReturnSlipsEditor, { input: primaryOnly, result: calculateReturn(primaryOnly), onChange: () => undefined }),
+    );
+    expect(primaryHtml).not.toContain("Whose slip");
+    const readiness = filingReadiness(input, result);
+    const queue = buildReviewQueue({ input, result, readiness, openFindings: [], audit: [], importWarnings: [] });
+    const item = queue.items.find((entry) => entry.code === "SPOUSE_INCOME_ON_NON_JOINT_RETURN");
+    expect(item?.anchor).toBe(anchor);
+    const noop = () => undefined;
+    const rail = renderToStaticMarkup(
+      createElement(ReviewQueueRail, {
+        items: item ? [item] : [],
+        activeIndex: 0,
+        onSelect: noop,
+        onPrevious: noop,
+        onNext: noop,
+        onConfirmFinding: noop,
+        onConfirmW2Owner: noop,
+        onCorrectSpouseOwners: noop,
+      }),
+    );
+    expect(rail).toContain('data-testid="review-queue-correct-spouse-owners"');
+    expect(rail).toContain("Correct spouse owners to primary");
+  });
+
+  it("property: correcting spouse-tagged owners to primary clears the blocking warning and is idempotent", () => {
+    runProperty({
+      name: "correct spouse owners clears warning",
+      runs: 60,
+      baseSeed: 0x5008_2025,
+      generate: (rng) => ({ formCase: rng.pick(SPOUSE_FORM_CASES), mode: rng.pick(NON_JOINT_MODES), amountCents: rng.cents(500, 15_000) }),
+      check: ({ formCase, mode, amountCents }) => {
+        const input = baseReturn({
+          filingStatus: mode.filingStatus,
+          ...(mode.qualifyingSurvivingSpouse ? { qualifyingSurvivingSpouse: true } : {}),
+          ...formCase.makeDraft(amountCents),
+        });
+        expect(filingReadiness(input, calculateReturn(input)).reasons.map((reason) => reason.code)).toContain(
+          "SPOUSE_INCOME_ON_NON_JOINT_RETURN",
+        );
+        const corrected = correctSpouseOwnersToPrimary(input);
+        expect(corrected).not.toBe(input);
+        const correctedResult = calculateReturn(corrected);
+        expect(correctedResult.warnings.some((item) => item.code === "SPOUSE_INCOME_ON_NON_JOINT_RETURN")).toBe(false);
+        expect(correctedResult.invariants).toEqual([]);
+        expect(correctSpouseOwnersToPrimary(corrected)).toBe(corrected);
+      },
+    });
+  });
+
+  it("property: correction moves implicit spouse Schedule C ownership on a 1099-MISC to primary", () => {
+    runProperty({
+      name: "implicit misc spouse owner corrected",
+      runs: 30,
+      baseSeed: 0x5009_2025,
+      generate: (rng) => ({ amountCents: rng.cents(1_000, 8_000), mode: rng.pick(NON_JOINT_MODES) }),
+      check: ({ amountCents, mode }) => {
+        const input = baseReturn({
+          filingStatus: mode.filingStatus,
+          ...(mode.qualifyingSurvivingSpouse ? { qualifyingSurvivingSpouse: true } : {}),
+          scheduleCOwner: "spouse",
+          form1099Miscs: [{ id: "misc-s", payer: "Client", box3OtherIncomeCents: amountCents, subjectToSeTax: true }],
+        });
+        expect(calculateReturn(input).warnings.some((item) => item.code === "SPOUSE_INCOME_ON_NON_JOINT_RETURN")).toBe(true);
+        const corrected = correctSpouseOwnersToPrimary(input);
+        expect(corrected.scheduleCOwner).toBe("primary");
+        expect(calculateReturn(corrected).warnings.some((item) => item.code === "SPOUSE_INCOME_ON_NON_JOINT_RETURN")).toBe(false);
+      },
+    });
+  });
+});

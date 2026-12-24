@@ -7,6 +7,7 @@ interface SelectOption {
 }
 
 export function SelectField({
+  id,
   label,
   value,
   options,
@@ -15,6 +16,7 @@ export function SelectField({
   testId,
   onChange,
 }: {
+  id?: string;
   label: string;
   value: string;
   options: readonly SelectOption[];
@@ -24,7 +26,7 @@ export function SelectField({
   onChange: (value: string) => void;
 }) {
   const baseId = useId();
-  const inputId = `${baseId}-select`;
+  const inputId = id ?? `${baseId}-select`;
   const errorId = `${baseId}-error`;
   return (
     <label className="review-field" htmlFor={inputId}>

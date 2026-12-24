@@ -50,6 +50,8 @@ function SlipCard<T, F extends string>({
   const label = `${config.noun} ${index + 1}${config.payerOf?.(item) ? `: ${config.payerOf(item)}` : ""}`;
   const update = (next: T) => onChange(config.write(input, replaceAt(items, index, next)));
   const values = config.moneyOf(item);
+  const owner = config.ownerOf(item);
+  const showOwner = isJoint(input) || owner === "spouse";
   return (
     <li id={recordAnchorId(config.group, index)} className="editor-card" tabIndex={-1} data-testid={`slip-${config.group}-${index}`}>
       <fieldset>
@@ -64,11 +66,13 @@ function SlipCard<T, F extends string>({
               onChange={(text) => config.setPayer && update(config.setPayer(item, text))}
             />
           )}
-          {isJoint(input) && (
+          {showOwner && (
             <SelectField
+              id={fieldAnchorId(config.group, index, "owner")}
+              testId={`slip-${config.group}-${index}-owner`}
               label="Whose slip"
-              value={config.ownerOf(item) ?? "primary"}
-              options={ownerOptions(config.jointOwner)}
+              value={owner ?? "primary"}
+              options={ownerOptions(isJoint(input) && config.jointOwner)}
               onChange={(value) => update(config.setOwner(item, ownerValue(value)))}
             />
           )}

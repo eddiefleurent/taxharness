@@ -4,13 +4,14 @@ import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../tax/core/s
 import type { TaxCalculationResult } from "../../tax/results.js";
 import { Button, Card } from "../components/primitives.js";
 import { type JsonDraftController, useJsonDraft } from "../draft/use-json-draft.js";
-import { JSON_BACKED_REVIEW_ANCHORS, recordAnchorId } from "../shared/review-anchor-registry.js";
+import { fieldAnchorId, JSON_BACKED_REVIEW_ANCHORS, recordAnchorId } from "../shared/review-anchor-registry.js";
 import { AdvancedFormsEditor } from "./AdvancedFormsEditor.js";
 import { BusinessRentalsEditor } from "./BusinessRentalsEditor.js";
 import { DeductionsEditor } from "./DeductionsEditor.js";
 import { InfoReturnSlipsEditor } from "./InfoReturnSlipsEditor.js";
 import { MultiStateEditor } from "./MultiStateEditor.js";
 import { MoneyInput, TextInput } from "./ReviewInputs.js";
+import { SelectField } from "./ReviewSelect.js";
 import { TaxBreaksEditor } from "./TaxBreaksEditor.js";
 import { TechInvestorEditor } from "./TechInvestorEditor.js";
 
@@ -66,6 +67,21 @@ function QuickW2Editor({ input, onChange }: { input: TaxReturnInputDraft; onChan
             value={w2.employer}
             onChange={(employer) => onChange(replaceW2(input, index, { employer }))}
           />
+          {w2.owner === "spouse" && (
+            <SelectField
+              id={fieldAnchorId("w2s", index, "owner")}
+              testId={`quick-edit-w2-${index}-owner`}
+              label="Whose W-2"
+              value={w2.owner}
+              options={[
+                { value: "primary", label: "Me" },
+                { value: "spouse", label: "My spouse" },
+              ]}
+              onChange={(value) =>
+                onChange(replaceW2(input, index, { owner: value === "spouse" ? "spouse" : "primary", ownerUncertain: false }))
+              }
+            />
+          )}
           <MoneyInput
             label="Box 1 wages"
             value={w2.box1WagesCents}
@@ -125,7 +141,10 @@ function jsonBackedRecordAnchors(input: TaxReturnInputDraft): string[] {
   for (const key of JSON_BACKED_RECORD_COLLECTIONS) {
     const items = input[key];
     if (!Array.isArray(items)) continue;
-    for (let i = 0; i < items.length; i += 1) out.push(`review-record-${key}-${i}`);
+    for (let i = 0; i < items.length; i += 1) {
+      out.push(`review-record-${key}-${i}`);
+      if (key === "capitalLots") out.push(fieldAnchorId(key, i, "owner"));
+    }
   }
   return out;
 }
