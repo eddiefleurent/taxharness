@@ -235,7 +235,7 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
   },
   {
     rel: "src/tax/core/params.ts",
-    slice: ["worksheets.hsa", "worksheets.dependent", "extraForms.form1116Baskets", "extraForms.socialSecurity"],
+    slice: ["worksheets.hsa", "worksheets.dependent", "worksheets.se", "extraForms.form1116Baskets", "extraForms.socialSecurity"],
   },
   {
     rel: "src/tax/core/individual-adjustments.ts",

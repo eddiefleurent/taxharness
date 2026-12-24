@@ -14,10 +14,8 @@ from pathlib import Path
 from z3 import And, BoolVal, If, Implies, Ints, IntVal, Not, Or, Sum
 
 from anchors import AnchorDrift, check_snippets
-from common import (
-    ROOT, ROUNDING_MODES, CheckError, _line_nonneg, _line_signed, _max0, _min2, _round_nonneg,
-    concrete_values, expect_counterexample, prove, read,
-)
+from common import (ROOT, ROUNDING_MODES, CheckError, _line_nonneg, _line_signed, _max0, _min2, _round_nonneg,
+                    concrete_values, expect_counterexample, prove, read)
 from form_6251 import AMT_PARAMS, _amt_schedule_tax_z3
 
 STATUSES = ("single", "mfj", "hoh", "mfs", "qss")
@@ -150,8 +148,10 @@ def _qbi_shared(values, year, status, mode, mutant, abstract_pools=False):
     half, pension, health = [_line_nonneg(v, mode) for v in values[:3]]
     lined = [_line_signed(IntVal(q) if isinstance(q, int) else q, mode) for q in values[3:6]]
     kinds, owners = [_concrete(f) for f in values[6:9]], [_concrete(f) for f in values[9:11]]
-    every, eligible = [k > 0 for k in kinds], [[k == 1 for k in kinds]]
-    eligible += [[k == 1 or k == 2 + owner for k in kinds] for owner in owners]
+    ret_target = _concrete(values[11]) if len(values) > 11 else 0
+    ret_elig = [i == ret_target - 1 for i in range(3)] if ret_target in (1, 2) else [k == 1 or k == 2 + owners[0] for k in kinds]
+    eligible = [[k == 1 for k in kinds], ret_elig, [k == 1 or k == 2 + owners[1] for k in kinds]]
+    every = [any(flags[i] for flags in eligible) for i in range(len(lined))]
     unit, shares, total, bounds, assumptions, pools = _unit(mode), [IntVal(0) for _ in lined], IntVal(0), [], [], []
     for cents, flags in zip((half, pension, health), eligible):
         match = next((p for p in pools if p[1] == flags), None)
@@ -251,7 +251,8 @@ _CASES = {
         (500_000, 1_500_000, 1_200_000, 10_000_000, 10_000_000, 0, 1, 3, 0, 0, 0), (500_000, 1_500_000, 1_200_000, 10_000_000, 10_000_000, 0, 1, 3, 0, 1, 1),
         (500_000, 1_500_000, 1_200_000, 10_000_000, 10_000_000, 10_000_000, 1, 2, 3, 0, 1), (0, 1_500_000, 1_200_000, 6_000_000, 4_000_000, 2_000_000, 2, 3, 1, 1, 0),
         (707_500, 300_000, 120_050, 1_000_000, 9_000_000, 0, 1, 2, 0, 0, 0), (1_000_000, 200_000, 100_000, 100_000, -50_000, 0, 1, 2, 0, 0, 0),
-        (707_500, 300_000, 120_050, 5_000_000, 5_000_000, 0, 2, 3, 0, 0, 1),
+        (707_500, 300_000, 120_050, 5_000_000, 5_000_000, 0, 2, 3, 0, 0, 1), (0, 1_000_000, 0, 10_000_000, 10_000_000, 5_000_000, 1, 1, 1, 0, 0, 1),
+        (0, 1_000_000, 0, 10_000_000, 10_000_000, 5_000_000, 1, 1, 1, 0, 0, 2), (0, 1_000_000, 0, 10_000_000, 10_000_000, 0, 1, 2, 0, 0, 0, 3),
     ],
     _amt: [
         (12_000_000, 5_000_000, 25, 10_050, 1_000_000, 5_000, 0, 200_000, 300_000, 3_500_000),
@@ -335,7 +336,7 @@ def _prove_qbi_kernel():
         for index, row in enumerate(vectors):
             h, p, s = Ints(f"qs_h{index} qs_p{index} qs_s{index}")
             domain = [And(x >= 0, x <= 100_000_000) for x in (h, p, s)]
-            if all(kind < 2 for kind in row[6:9]):
+            if all(kind < 2 for kind in row[6:9]) and (len(row) <= 11 or row[11] in (0, 3)):
                 _, law = _qbi_shared([h, p, s, *row[3:]], 2025, "single", mode, None)
                 prove(f"{name} Hamilton bounds#{index}", [*domain, Not(law)])
             else:
@@ -350,8 +351,7 @@ def _check_irs_mfs_amt_examples():
     for year, raw, expected in IRS_MFS_AMT_EXAMPLES:
         for mode in ROUNDING_MODES:
             fields, _ = _amt([IntVal(raw), *[IntVal(0)] * 9], year, "mfs", mode, None)
-            got = concrete_values(fields)["mfsHighIncomeAdjustmentCents"]
-            if got != expected:
+            if (got := concrete_values(fields)["mfsHighIncomeAdjustmentCents"]) != expected:
                 raise CheckError(1, f"FAIL Form 6251 MFS adjustment {year} {raw}: {got} != {expected}")
 
 

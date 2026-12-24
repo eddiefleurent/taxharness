@@ -137,6 +137,8 @@ def k1_self_employment_cases() -> list[dict]:
             ("mfj", 0, 30_000_000, 0, 0, [{"se": 30_000_000, "owner": "spouse"}, {"se": -40_050}]),
             ("mfj", 0, 0, 0, 0, []),
             ("mfj", 4_000_000, 0, 0, 0, [{"bare": True}, {"se": 2_000_000, "bareOwner": True}, {"se": 1_000_000, "owner": "spouse"}]),
+            ("mfj", 0, 0, 0, 0, [{"se": 1_000_000, "owner": "spouse"}, {"se": -300_000, "owner": "spouse"}]),
+            ("single", 0, 0, 0, 0, [{"se": 1_000_000, "owner": "spouse"}, {"se": -300_000, "owner": "spouse"}]),
         ):
             cases.append({
                 "mode": mode, "status": status, "year": 2025, "pOther": p_other, "sOther": s_other,
