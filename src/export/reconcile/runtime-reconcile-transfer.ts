@@ -3,7 +3,6 @@ import type { TaxCalculationResult } from "../../tax/engine.js";
 import {
   form1040DeductionLines,
   form1040Line32OtherPaymentsCents,
-  form1040Line38PenaltyCents,
   form1040LineLabels,
   individualBreakAmounts,
   internationalTransferLines,
@@ -271,7 +270,6 @@ export function supportingTransferPairs(f: Federal): TransferPair[] {
     add("Form 2210", "9", f.form2210.requiredAnnualPaymentCents, "form2210_mismatch");
     if (f.form2210.shortfallCents > 0) add("Form 2210", "Shortfall", f.form2210.shortfallCents, "form2210_mismatch");
     const estimatedPenaltyCents = f.form2210.estimatedPenaltyCents ?? 0;
-    if (form1040Line38PenaltyCents(f) > 0) add("Form 1040", "38", estimatedPenaltyCents, "f1040_line_mismatch");
     if (estimatedPenaltyCents > 0) add("Form 2210", "19", estimatedPenaltyCents, "form2210_mismatch");
   }
   if (f.scheduleJ?.applied) {

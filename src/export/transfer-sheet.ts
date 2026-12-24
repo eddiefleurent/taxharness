@@ -5,7 +5,6 @@ import {
   form1040BalanceLines,
   form1040DeductionLines,
   form1040Line32OtherPaymentsCents,
-  form1040Line38PenaltyCents,
   form1040LineLabels,
   individualBreakAmounts,
   passThroughTransferLines,
@@ -213,13 +212,11 @@ export function buildFilingTransferSheet(res: TaxCalculationResult): FilingLine[
   f1040Nz("Sch 2 L13", "Uncollected social security/Medicare tax on W-2 Box 12", f.uncollectedFicaTaxCents);
   f1040("24", "Total Federal tax", f.totalTaxCents);
   f1040("33", "Total Federal payments & withholding", f.totalPaymentsCents);
-  const estimatedPenaltyCents = form1040Line38PenaltyCents(f);
-  const owedWithPenaltyCents = form1040BalanceLines(f).owedCents;
-  if (f.refundOrOwedCents >= 0) f1040("34", "Federal overpayment", f.refundOrOwedCents);
-  if (owedWithPenaltyCents > 0) f1040("37", "Federal amount owed", owedWithPenaltyCents);
-  if (estimatedPenaltyCents > 0) {
-    f1040("38", "Estimated tax penalty (Form 2210, line 19)", estimatedPenaltyCents);
-  }
+  const balance = form1040BalanceLines(f);
+  if (balance.balanceCents >= 0) f1040("34", "Federal overpayment", balance.overpaymentCents);
+  if (balance.owedCents > 0) f1040("37", "Federal amount owed", balance.owedCents);
+  else f1040("35a", "Federal refund", balance.refundCents);
+  if (balance.penaltyCents > 0) f1040("38", "Estimated tax penalty (Form 2210, line 19)", balance.penaltyCents);
   add("Schedule D", "7", "Net short-term capital gain/(loss)", f.scheduleD.netShortTermGainLossCents);
   add("Schedule D", "15", "Net long-term capital gain/(loss)", f.scheduleD.netLongTermGainLossCents);
   const gain1250 = f.scheduleD.unrecapturedSection1250GainCents ?? 0;

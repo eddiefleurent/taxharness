@@ -133,9 +133,11 @@ export function reconcileTransferSheet(result: TaxCalculationResult, lines: read
     ["Schedule D", "Carryfwd", f.scheduleD.capitalLossCarryforwardCents, "schedule_d_mismatch"],
     ...supportingTransferPairs(f),
   ];
-  const owedWithPenalty = form1040BalanceLines(f).owedCents;
-  if (f.refundOrOwedCents >= 0) federalPairs.push(["Form 1040", "34", f.refundOrOwedCents, "f1040_line_mismatch"]);
-  if (owedWithPenalty > 0) federalPairs.push(["Form 1040", "37", owedWithPenalty, "f1040_line_mismatch"]);
+  const balance = form1040BalanceLines(f);
+  if (balance.balanceCents >= 0) federalPairs.push(["Form 1040", "34", balance.overpaymentCents, "f1040_line_mismatch"]);
+  if (balance.owedCents > 0) federalPairs.push(["Form 1040", "37", balance.owedCents, "f1040_line_mismatch"]);
+  else federalPairs.push(["Form 1040", "35a", balance.refundCents, "f1040_line_mismatch"]);
+  if (balance.penaltyCents > 0) federalPairs.push(["Form 1040", "38", balance.penaltyCents, "f1040_line_mismatch"]);
   if (careBenefits !== 0) federalPairs.push(["Form 1040", "1e", careBenefits, "f1040_line_mismatch"]);
   if (tipsLine4 !== 0) federalPairs.push(["Form 1040", "1c", tipsLine4, "f1040_line_mismatch"]);
   if (wages8919Line6 !== 0) federalPairs.push(["Form 1040", "1g", wages8919Line6, "f1040_line_mismatch"]);
@@ -152,6 +154,11 @@ export function reconcileTransferSheet(result: TaxCalculationResult, lines: read
   for (const key of ["Form 1040::Sch 1 L8p", "Form 1040::Sch 1 L8z"] as const) {
     if (!expectedKeys.has(key) && byFormLine.has(key)) {
       checkEqual(issues, "transfer_sheet", "schedule_1_mismatch", BigInt(byFormLine.get(key) ?? 0), 0n, key);
+    }
+  }
+  for (const key of ["Form 1040::34", "Form 1040::35a", "Form 1040::37", "Form 1040::38"] as const) {
+    if (!expectedKeys.has(key) && byFormLine.has(key)) {
+      issues.push({ scope: "transfer_sheet", code: "unexpected_line", field: key });
     }
   }
 
