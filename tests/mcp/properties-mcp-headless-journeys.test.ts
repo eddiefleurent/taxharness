@@ -34,6 +34,11 @@ function journey(
         expect(startRejected.isError).toBe(true);
         const stopRejected = await client.rawToolCall("taxharness_ui_bridge_stop", {});
         expect(stopRejected.isError).toBe(true);
+        const listedResources = await client.listResources();
+        expect(listedResources.map((resource) => resource.uri)).toContain("taxharness://catalog");
+        expect(listedResources.map((resource) => resource.uri)).toContain("taxharness://guides/workspace");
+        const listedText = JSON.stringify(listedResources);
+        expect(listedText).not.toMatch(/ui bridge|taxharness_ui_bridge_|browser review/i);
         const catalogResource = await client.readResource("taxharness://catalog");
         expect(catalogResource.text).not.toContain("taxharness_ui_bridge_");
         const catalogParsed = JSON.parse(catalogResource.text) as { tools: string[]; stdioOnlyTools: Array<{ name: string }> };
