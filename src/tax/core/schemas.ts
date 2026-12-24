@@ -370,7 +370,9 @@ const returnSchema = z.object({
   form4137: Form4137InputSchema.optional(),
   form8919: Form8919InputSchema.optional(),
   form8962: Form8962InputSchema.optional(),
-  earnedIncomeCredit: EarnedIncomeCreditInputSchema.optional(),
+  earnedIncomeCredit: EarnedIncomeCreditInputSchema.optional().describe(
+    "Set to compute or explicitly rule out the Earned Income Credit (Form 1040 line 27a); dependent eicDetails.qualifyingForEic alone does not compute EIC.",
+  ),
   ...BUSINESS_INPUT_FIELDS,
   ...PASS_THROUGH_BASIS_FIELDS,
   ...SCHEDULE_K1_DETAIL_FIELDS,

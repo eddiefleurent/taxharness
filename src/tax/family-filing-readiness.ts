@@ -2,7 +2,7 @@ import type { AttachedIrsForm, AttachedIrsForms } from "./attached-irs-forms.js"
 import { form1040LineLabels, sumSafeCents } from "./core/index.js";
 import type { TaxReturnInputDraft } from "./core/schemas.js";
 import { hasPositiveW2Box12Code } from "./core/w2-box12-evidence.js";
-import { needsEarnedIncomeCreditReview } from "./earned-income-credit-review.js";
+import { earnedIncomeCreditReviewMessage, needsEarnedIncomeCreditReview } from "./earned-income-credit-review.js";
 import { individualBreakSteps } from "./individual-break-steps.js";
 import { individualBreakAmounts } from "./individual-breaks.js";
 import { internationalFilingSteps } from "./international-filing-steps.js";
@@ -385,11 +385,7 @@ export function familyFilingReadiness(
     });
   }
   if (needsEarnedIncomeCreditReview(input, result)) {
-    reasons.push({
-      code: "EARNED_INCOME_CREDIT_REVIEW",
-      message:
-        "Check eligibility for the Earned Income Credit (Form 1040, line 27a). The provisional federal balance excludes this credit.",
-    });
+    reasons.push({ code: "EARNED_INCOME_CREDIT_REVIEW", message: earnedIncomeCreditReviewMessage(input, result) });
   }
 
   const dependentCount = input?.federalDependentCredits?.dependents?.length ?? federal.dependentCredits.dependentClasses.length;
