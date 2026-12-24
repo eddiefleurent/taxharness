@@ -190,15 +190,12 @@ describe("taxharness_code_execute structured error details", () => {
       const results = await runStdioCalls(calls, { TAXHARNESS_WORKSPACE_DIR: workDir });
       expect(results.get(1)?.isError).toBeFalsy();
 
-      const cases: [number, number, number, string[]][] = [
+      const readOnlyCases: [number, number, number, string[]][] = [
         [2, 3, 4, ["hint"]],
         [5, 6, 7, ["scope", "available"]],
-        [8, 9, 10, ["invalidFields"]],
-        [11, 12, 13, ["activeConfirmableWarnings"]],
-        [14, 15, 16, ["revision"]],
         [17, 18, 19, ["code"]],
       ];
-      for (const [directId, caughtId, uncaughtId, expectedKeys] of cases) {
+      for (const [directId, caughtId, uncaughtId, expectedKeys] of readOnlyCases) {
         const direct = parseErrorBody(results.get(directId));
         const caught = asRecord(asRecord(results.get(caughtId)?.structuredContent).result);
         const uncaught = parseErrorBody(results.get(uncaughtId));
@@ -210,6 +207,23 @@ describe("taxharness_code_execute structured error details", () => {
         expect(caught.details).toEqual(direct);
         expect(uncaught.error).toBe(`Error: ${String(direct.error)}`);
         expect(uncaught.details).toEqual(direct);
+      }
+
+      const mutatingCases: [number, number, number, string[]][] = [
+        [8, 9, 10, ["invalidFields"]],
+        [11, 12, 13, ["activeConfirmableWarnings"]],
+        [14, 15, 16, ["revision"]],
+      ];
+      for (const [directId, caughtId, uncaughtId, expectedKeys] of mutatingCases) {
+        const direct = parseErrorBody(results.get(directId));
+        const caught = asRecord(asRecord(results.get(caughtId)?.structuredContent).result);
+        const uncaught = parseErrorBody(results.get(uncaughtId));
+        expect(results.get(directId)?.isError).toBe(true);
+        for (const key of expectedKeys) expect(direct).toHaveProperty(key);
+        expect(results.get(caughtId)?.isError).toBeFalsy();
+        expect(String(caught.message)).toMatch(/read-only local tools only.*taxharness_tool_call/);
+        expect(results.get(uncaughtId)?.isError).toBe(true);
+        expect(String(uncaught.error)).toMatch(/read-only local tools only.*taxharness_tool_call/);
       }
     } finally {
       rmSync(workDir, { recursive: true, force: true });

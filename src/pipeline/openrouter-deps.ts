@@ -25,17 +25,20 @@ interface OpenRouterDepsOptions {
   primaryNames?: string[];
   spouseNames?: string[];
   defaultConcurrency?: number;
+  signal?: AbortSignal;
 }
 
 function buildOpenRouterAiClientConfigs(
   env: OpenRouterDepsEnv,
   models: ReturnType<typeof resolveNativePdfModels>,
   transport: OpenRouterAiTransport = {},
+  signal?: AbortSignal,
 ): { decisionsConfig: DecisionsClientConfig; extractorConfig: ExtractorConfig } {
   const shared = {
     apiKey: env.OPENROUTER_API_KEY ?? "",
     ...(transport.fetchImpl ? { fetchImpl: transport.fetchImpl } : {}),
     ...(transport.delayFn ? { delayFn: transport.delayFn } : {}),
+    ...(signal ? { signal } : {}),
   };
   const decisionsConfig = { ...shared, triageModel: models.triage };
   const extractorConfig = { ...shared, maxRetries: 2, retryDelayMs: 350 };
@@ -57,8 +60,9 @@ export function buildOpenRouterIngestDeps(
 ): IngestPipelineDeps {
   const nativePdfModels = resolveNativePdfModels(env);
   return {
-    ...buildOpenRouterAiClientConfigs(env, nativePdfModels, transport),
+    ...buildOpenRouterAiClientConfigs(env, nativePdfModels, transport, options.signal),
     concurrency: resolveIngestConcurrency(env.TAXHARNESS_INGEST_CONCURRENCY, options.defaultConcurrency ?? LOCAL_INGEST_CONCURRENCY),
+    ...(options.signal ? { signal: options.signal } : {}),
     ...(renderPageImage ? { renderPageImage } : {}),
     ...(limits?.maxPages !== undefined ? { maxPages: limits.maxPages } : {}),
     ...(limits?.maxStructuredRows !== undefined ? { maxStructuredRows: limits.maxStructuredRows } : {}),

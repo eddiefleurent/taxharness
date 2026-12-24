@@ -247,6 +247,14 @@ function hostOutcome(result: unknown): HostOutcome {
   return { ok: true, data: result.structuredContent ?? firstText(result) };
 }
 
+function isSandboxCallableTool(tool: McpToolDefinition): boolean {
+  return tool.annotations?.readOnlyHint === true && tool.annotations?.openWorldHint !== true;
+}
+
+function hasFileWriteArgs(args: Record<string, unknown>): boolean {
+  return args.outputPath !== undefined || args.outputDir !== undefined;
+}
+
 export function createDiscoveryDispatcher(
   registered: readonly McpToolDefinition[],
   dispatch: StdioToolDispatcher,
@@ -254,22 +262,46 @@ export function createDiscoveryDispatcher(
 ): StdioToolDispatcher {
   const discoveryTools = discoveryToolsFor(registered);
   const toolSearch = discoveryTools[0];
-  const names = new Set(registered.map((tool) => tool.name));
-  const runTool = async (target: unknown, args: unknown): Promise<unknown> => {
-    if (typeof target !== "string" || META_NAMES.has(target) || !names.has(target)) {
+  const byName = new Map(registered.map((tool) => [tool.name, tool]));
+  const runTool = async (target: unknown, args: unknown, signal?: AbortSignal): Promise<unknown> => {
+    if (typeof target !== "string" || META_NAMES.has(target) || !byName.has(target)) {
       return fail("Unknown TaxHarness tool. Use taxharness_tool_search to find tool names.");
     }
     if (!isPlainRecord(args)) return fail("arguments must be an object.");
-    return outcomeResult(await dispatch(target, args));
+    return outcomeResult(await dispatch(target, args, undefined, signal));
   };
   const codeHost = {
-    call: async (target: string, args: Record<string, unknown>) => hostOutcome(await runTool(target, args)),
+    call: async (target: string, args: Record<string, unknown>, signal?: AbortSignal) => {
+      if (typeof target !== "string" || META_NAMES.has(target)) {
+        return hostOutcome(fail("Unknown TaxHarness tool. Use taxharness_tool_search to find tool names."));
+      }
+      const tool = byName.get(target);
+      if (!tool) {
+        return hostOutcome(fail("Unknown TaxHarness tool. Use taxharness_tool_search to find tool names."));
+      }
+      if (!isSandboxCallableTool(tool)) {
+        return hostOutcome(
+          fail(
+            `${target} is not allowed in taxharness_code_execute (read-only local tools only). Call mutating or network tools directly via taxharness_tool_call.`,
+          ),
+        );
+      }
+      if (!isPlainRecord(args)) return hostOutcome(fail("arguments must be an object."));
+      if (hasFileWriteArgs(args)) {
+        return hostOutcome(
+          fail(
+            "File-writing arguments (outputPath, outputDir) are not allowed in taxharness_code_execute. Call the tool directly via taxharness_tool_call.",
+          ),
+        );
+      }
+      return hostOutcome(await runTool(target, args, signal));
+    },
     search: async (query: unknown, category: unknown) =>
       hostOutcome(searchTools(registered, { ...(query !== undefined && { query }), ...(category !== undefined && { category }) })),
   };
-  return async (name, rawArgs, requestParams) => {
+  return async (name, rawArgs, requestParams, signal) => {
     const meta = discoveryTools.find((tool) => tool.name === name);
-    if (!meta) return dispatch(name, rawArgs, requestParams);
+    if (!meta) return dispatch(name, rawArgs, requestParams, signal);
     const envelope = validateStdioToolArgs(meta, rawArgs);
     if (!envelope.ok) return { kind: "result", result: envelope.result };
     if (meta === toolSearch) return { kind: "result", result: searchTools(registered, envelope.args) };
@@ -280,6 +312,6 @@ export function createDiscoveryDispatcher(
       }
       return { kind: "result", result: await runCodeInWorker(code, codeHost, codeLimits) };
     }
-    return { kind: "result", result: await runTool(envelope.args.name, envelope.args.arguments ?? {}) };
+    return { kind: "result", result: await runTool(envelope.args.name, envelope.args.arguments ?? {}, signal) };
   };
 }

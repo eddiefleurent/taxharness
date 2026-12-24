@@ -48,8 +48,10 @@ export async function dispatchLocalIngestFiles(
     byokTransport?: OpenRouterAiTransport;
     ingestFn?: typeof ingestDocuments;
     renderPageImage?: IngestPipelineDeps["renderPageImage"];
+    signal?: AbortSignal;
   } = {},
 ): Promise<McpToolCallResult> {
+  if (options.signal?.aborted) return localResult({ error: "Local ingest aborted." }, true);
   const limits = ingestLimitsFor(true);
   if (!isRecord(rawArgs)) return localResult({ error: "Invalid params: expected object." }, true);
   if (Object.keys(rawArgs).some((key) => !Object.hasOwn(LOCAL_INGEST_TOOL.inputSchema.properties ?? {}, key)))
@@ -79,7 +81,7 @@ export async function dispatchLocalIngestFiles(
     return localResult({ error: "dryRun cannot be combined with pdfPages." }, true);
   }
   if (rawArgs.pdfPages !== undefined) {
-    const result = await ingestPdfPages(rawArgs, limits);
+    const result = await ingestPdfPages(rawArgs, limits, options.signal);
     return localResult(result, "error" in result);
   }
   const ws = loadWorkspaceBaseline(rawArgs, "baseInputPath", options.root);
@@ -168,17 +170,19 @@ export async function dispatchLocalIngestFiles(
   const documentNames = [...files];
   const warningIndex = createWarningIndex(files, loaded.origins, discovery.warnings);
   for (const topDoc of loaded.documents) {
+    if (options.signal?.aborted) return localResult({ error: "Local ingest aborted." }, true);
     const topIndex = loaded.origins.get(topDoc);
     const warningStart = warnings.length;
     const importStart = sink.importWarnings.length;
     try {
       for await (const doc of expandDocuments([topDoc], zipBudget, sink.importWarnings)) {
+        if (options.signal?.aborted) return localResult({ error: "Local ingest aborted." }, true);
         documentIndex++;
         documentNames.push(doc.filename);
         warningIndex.addName(doc.filename, topIndex);
         try {
           if (doc.mimeType === "application/pdf" && typeof doc.content !== "string") {
-            const prepared = await prepareLocalPdf(doc.content, limits);
+            const prepared = await prepareLocalPdf(doc.content, limits, options.signal);
             if (prepared.kind === "unlocked") {
               if (useByokAi) {
                 byokPdfDocs.push({ ...doc, content: prepared.bytes, uploadIndex: byokPdfDocs.length });
@@ -232,6 +236,7 @@ export async function dispatchLocalIngestFiles(
             message: `File ${doc.filename} is not a structured tax file (CSV/XLS/XLSX/TXF/JSON) or prior-year Form 1040 text; read/extract it directly as the calling LLM agent and pass the structured fields to taxharness_validate / taxharness_calculate.`,
           });
         } catch (err) {
+          if (options.signal?.aborted) return localResult({ error: "Local ingest aborted." }, true);
           if (budgetExceeded(zipBudget)) return localResult({ error: budgetErrorMessage(err) }, true);
           warnings.push({
             filename: doc.filename,
@@ -240,6 +245,7 @@ export async function dispatchLocalIngestFiles(
         }
       }
     } catch (err) {
+      if (options.signal?.aborted) return localResult({ error: "Local ingest aborted." }, true);
       if (budgetExceeded(zipBudget)) return localResult({ error: budgetErrorMessage(err) }, true);
       warnings.push({
         filename: topDoc.filename,
@@ -281,6 +287,7 @@ export async function dispatchLocalIngestFiles(
       ...(options.byokTransport ? { transport: options.byokTransport } : {}),
       ...(options.ingestFn ? { ingestFn: options.ingestFn } : {}),
       ...(options.renderPageImage ? { renderPageImage: options.renderPageImage } : {}),
+      ...(options.signal ? { signal: options.signal } : {}),
     });
     if (!byok.ok) return localResult({ error: sanitizeBase(byok.error) }, true);
     draft = byok.merged;
@@ -328,6 +335,7 @@ export async function dispatchLocalIngestFiles(
       message: sanitizeWarning(w.message),
     };
   });
+  if (options.signal?.aborted) return localResult({ error: "Local ingest aborted." }, true);
   let workspaceCommit: { workspace: string; revision: number } | undefined;
   if (outputPath !== undefined) {
     try {
