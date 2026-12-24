@@ -1,5 +1,13 @@
 import { z } from "zod";
-import { additionalStates, falseBool, NonNegativeCentsSchema, nonEmpty, ownerSchema, zeroCents } from "./schemas-forms.js";
+import {
+  additionalStates,
+  falseBool,
+  NonNegativeCentsSchema,
+  nonEmpty,
+  ownerSchema,
+  STATEMENT_LIFECYCLE_FIELDS,
+  zeroCents,
+} from "./schemas-forms.js";
 
 const FORM_5329_EXCEPTION_CODES = ["01", "02", "06", "09", "11", "19", "20", "21", "22", "23", "24"] as const;
 const Form5329ExceptionCodeSchema = z.enum(FORM_5329_EXCEPTION_CODES);
@@ -36,6 +44,7 @@ export const Form1099RSchema = z.object({
   additionalStates,
   state: z.string().optional(),
   stateWithheldCents: NonNegativeCentsSchema.optional(),
+  ...STATEMENT_LIFECYCLE_FIELDS,
 });
 export type Form1099R = z.infer<typeof Form1099RSchema>;
 

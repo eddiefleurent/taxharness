@@ -224,7 +224,8 @@ export function applySpecialFormAssemblies(args: {
   const engineK1s = engineSpecial.scheduleK1s ?? [];
   const incomingK1s = [...(nativeAssembled.scheduleK1s ?? []), ...engineK1s.map((entry) => entry.record)];
   const k1Merged = mergeScheduleK1Records(draft.scheduleK1s, incomingK1s);
-  const applyK1s = k1Merged.added > 0;
+  for (const warning of k1Merged.warnings) warningsList.push({ code: "statement_lifecycle", message: warning.message });
+  const applyK1s = k1Merged.added > 0 || k1Merged.supersededExisting.length > 0;
   if (k1Merged.skipped > 0) {
     warningsList.push({
       code: "special_form",

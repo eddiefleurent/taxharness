@@ -1,12 +1,11 @@
 import { crossFormatDuplicateWarnings } from "../../pipeline/cross-format-warnings.js";
 import { form1099MiscDedupKey } from "../../pipeline/dedupe.js";
-import { form1098ImportWarning } from "../../pipeline/ingest-records.js";
+import { isCorrectedDraftRecord, reconcileCrossBatchKind, withCorrectedDedupKey } from "../../pipeline/draft-lifecycle-merge.js";
 import type { assembleEducationHealth } from "../../pipeline/native-pdf/native-education-health.js";
-import { assembleScheduleAWithSeeding, type PostExtractionAssemblyResult } from "../../pipeline/post-extract-assembly.js";
+import type { PostExtractionAssemblyResult } from "../../pipeline/post-extract-assembly.js";
 import { mergePriorReturnSummaries, priorReturnConflictWarnings } from "../../pipeline/prior-return.js";
-import { mergeForm8863, mergeForm8962, mergeRecordKind } from "../../pipeline/return-merge.js";
-import { mergeScheduleAWithSeeding, scheduleAWithholdingCents } from "../../pipeline/schedule-a-merge.js";
-import type { RecordMergeLineage } from "../../pipeline/types.js";
+import { mergeForm8863, mergeForm8962, mergeRecordKind, type RecordKind } from "../../pipeline/return-merge.js";
+import type { IngestPipelineResult, RecordMergeLineage } from "../../pipeline/types.js";
 import type { FilingStatus, TaxReturnInput, TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import { applyPriorReturnSummaryToInput, type PriorYearReturnSummary } from "../../tax/prior-return-summary.js";
 import type { RevisionRecord } from "../../workspace/revisions.js";
@@ -22,6 +21,7 @@ import {
   type PriorSubmissionProvenance,
 } from "../../workspace/submitted-provenance.js";
 import { readWorkspaceSidecar, type WorkspaceSidecar } from "../workspace/sidecar.js";
+import { applyForm1098ScheduleAAssembly } from "./form1098-assembly.js";
 import type { DocState, Finding } from "./records.js";
 import { applySpecialFormAssemblies, type EngineSpecialForms, type SpecialContrib } from "./special.js";
 import { buildMergedTargetMap, resolveAppliedRecords } from "./summary.js";
@@ -82,21 +82,50 @@ export function mergeReconciledWithDraft(
   reconciled: PostExtractionAssemblyResult["reconciled"],
   scheduleCOwner: "primary" | "spouse",
 ) {
-  const w2s = mergeRecordKind("w2s", draft.w2s, reconciled.w2s);
-  const form1099Ints = mergeRecordKind("form1099Ints", draft.form1099Ints, reconciled.form1099Ints);
-  const form1099Divs = mergeRecordKind("form1099Divs", draft.form1099Divs, reconciled.form1099Divs);
-  const form1099Rs = mergeRecordKind("form1099Rs", draft.form1099Rs, reconciled.form1099Rs);
-  const form1099Necs = mergeRecordKind("form1099Necs", draft.form1099Necs, reconciled.form1099Necs);
-  const form1099Miscs = mergeRecordKind("form1099Miscs", draft.form1099Miscs, reconciled.form1099Miscs, {
-    keyOf: (record) => form1099MiscDedupKey(record, scheduleCOwner),
-  });
-  const form1099Gs = mergeRecordKind("form1099Gs", draft.form1099Gs, reconciled.form1099Gs);
-  const form1099Ks = mergeRecordKind("form1099Ks", draft.form1099Ks, reconciled.form1099Ks);
-  const formW2Gs = mergeRecordKind("formW2Gs", draft.formW2Gs, reconciled.formW2Gs);
-  const form1098Es = mergeRecordKind("form1098Es", draft.form1098Es, reconciled.form1098Es);
-  const form1099Qs = mergeRecordKind("form1099Qs", draft.form1099Qs, reconciled.form1099Qs);
-  const form1099SAs = mergeRecordKind("form1099SAs", draft.form1099SAs, reconciled.form1099SAs);
-  const ssa1099s = mergeRecordKind("ssa1099s", draft.ssa1099s, reconciled.ssa1099s);
+  const lifecycleWarnings: IngestPipelineResult["importWarnings"] = [];
+  const mergeWithLifecycle = <K extends RecordKind, T>(
+    kind: K,
+    existing: readonly T[],
+    incoming: readonly T[],
+    keyOf?: (record: T) => string,
+  ) => {
+    const merged = mergeRecordKind(kind, existing, incoming, keyOf ? { keyOf } : undefined);
+    const life = reconcileCrossBatchKind({
+      kind,
+      existingCount: existing.length,
+      merged: merged.records,
+      keptIncoming: merged.keptIncoming,
+    });
+    lifecycleWarnings.push(...life.warnings);
+    return {
+      records: life.records,
+      keptIncoming: life.keptIncoming,
+      skipped: merged.skipped,
+      skippedRecords: merged.skippedRecords,
+      supersededExisting: life.supersededExisting,
+      supersededIncoming: life.supersededIncoming,
+    };
+  };
+  const w2s = mergeWithLifecycle("w2s", draft.w2s, reconciled.w2s);
+  const form1099Ints = mergeWithLifecycle("form1099Ints", draft.form1099Ints, reconciled.form1099Ints);
+  const form1099Divs = mergeWithLifecycle("form1099Divs", draft.form1099Divs, reconciled.form1099Divs);
+  const form1099Rs = mergeWithLifecycle("form1099Rs", draft.form1099Rs, reconciled.form1099Rs);
+  const form1099Necs = mergeWithLifecycle("form1099Necs", draft.form1099Necs, reconciled.form1099Necs);
+  const form1099Miscs = mergeWithLifecycle(
+    "form1099Miscs",
+    draft.form1099Miscs,
+    reconciled.form1099Miscs,
+    withCorrectedDedupKey((record) => form1099MiscDedupKey(record, scheduleCOwner)),
+  );
+  const form1099Gs = mergeWithLifecycle("form1099Gs", draft.form1099Gs, reconciled.form1099Gs);
+  const form1099Ks = mergeWithLifecycle("form1099Ks", draft.form1099Ks, reconciled.form1099Ks);
+  const formW2Gs = mergeWithLifecycle("formW2Gs", draft.formW2Gs, reconciled.formW2Gs);
+  const form1098Es = mergeWithLifecycle("form1098Es", draft.form1098Es, reconciled.form1098Es);
+  const form1099Qs = mergeWithLifecycle("form1099Qs", draft.form1099Qs, reconciled.form1099Qs);
+  const form1099SAs = mergeWithLifecycle("form1099SAs", draft.form1099SAs, reconciled.form1099SAs);
+  const ssa1099s = mergeWithLifecycle("ssa1099s", draft.ssa1099s, reconciled.ssa1099s);
+  const form1098Base = isScheduleAPopulated(draft) ? (draft.form1098s ?? []) : [];
+  const form1098s = mergeWithLifecycle("form1098s", form1098Base, reconciled.form1098s);
   return {
     records: {
       w2s: w2s.records,
@@ -112,6 +141,7 @@ export function mergeReconciledWithDraft(
       form1099Qs: form1099Qs.records,
       form1099SAs: form1099SAs.records,
       ssa1099s: ssa1099s.records,
+      form1098s: form1098s.records,
     },
     keptByKind: {
       w2s: w2s.keptIncoming,
@@ -139,6 +169,7 @@ export function mergeReconciledWithDraft(
       ...form1099SAs.keptIncoming,
       ...ssa1099s.keptIncoming,
     ],
+    lifecycleWarnings,
   };
 }
 
@@ -173,6 +204,9 @@ export function applyGlobalAssemblies(args: AssemblyArgs) {
   const { reconciled } = assembled;
   for (const warning of assembled.duplicateWarnings) warningsList.push({ code: "native_duplicate", message: warning.message });
   for (const warning of assembled.lifecycleWarnings) warningsList.push({ code: "statement_lifecycle", message: warning.message });
+  for (const warning of mergedRecords.lifecycleWarnings) {
+    if (!warning.message.includes("Form 1098")) warningsList.push({ code: "statement_lifecycle", message: warning.message });
+  }
   for (const warning of assembled.incompleteEquityWarnings) warningsList.push({ code: "incomplete_equity", message: warning.message });
   const excluded = new Set<object>();
   const keptNew = <T extends object>(records: readonly T[]) => records.filter((record) => keptObjects.has(record));
@@ -194,6 +228,8 @@ export function applyGlobalAssemblies(args: AssemblyArgs) {
   const skippedForm1098s = new Set<object>();
   const form1098StatusByDoc = docStates.map((state, index) => {
     if ((state.counts.form1098s ?? 0) === 0) return null;
+    const docForm1098s = state.extracted.filter((record) => form1098ReconciledSet.has(record));
+    const hasCorrected1098 = docForm1098s.some((record) => isCorrectedDraftRecord(record));
     const status = classifySubmissionProvenance(
       priorProvenance,
       state.pathDigest,
@@ -201,70 +237,34 @@ export function applyGlobalAssemblies(args: AssemblyArgs) {
       state.contentHashes?.form1098,
       scheduleAPopulated,
     );
-    if (status === "new") return status;
-    for (const record of state.extracted) {
-      if (form1098ReconciledSet.has(record)) {
-        skippedForm1098s.add(record);
-        excluded.add(record);
-      }
+    if (status === "new" || (status === "conflict" && hasCorrected1098 && (draft.form1098s?.length ?? 0) > 0)) return "new";
+    for (const record of docForm1098s) {
+      skippedForm1098s.add(record);
+      excluded.add(record);
     }
     if (status === "conflict") pushDocFinding(args, index, { ...FORM_1098_CONFLICT_FINDING, pathDigest: state.pathDigest });
     return status;
   });
   const activeForm1098s = reconciled.form1098s.filter((record) => !skippedForm1098s.has(record));
-  const hasUnattributedForm1098 =
-    !hasWorkspace || docStates.some((state) => (state.counts.form1098s ?? 0) > 0 && state.pathDigest === null);
-  const scheduleABlocked = activeForm1098s.length > 0 && scheduleAPopulated && hasUnattributedForm1098;
-  let scheduleA: TaxReturnInputDraft["scheduleA"];
-  let form1098s: TaxReturnInput["form1098s"];
-  let scheduleAApplied = false;
-  if (scheduleABlocked) {
-    for (const record of activeForm1098s) excluded.add(record);
-    docStates.forEach((state, index) => {
-      if ((state.counts.form1098s ?? 0) > 0 && form1098StatusByDoc[index] === "new")
-        pushDocFinding(args, index, {
-          code: "schedule_a_already_populated",
-          message:
-            "The draft Schedule A already has mortgage interest or property tax, so the submitted Form 1098 amounts were not added on top of it. Submit all Form 1098s together against a clean Schedule A instead.",
-          pathDigest: state.pathDigest,
-        });
-    });
-  } else {
-    const draftWithheldCents = scheduleAWithholdingCents(draft, filingStatus, scheduleCOwner);
-    const mergedWithheldCents = scheduleAWithholdingCents(mergedRecords.records, filingStatus, scheduleCOwner);
-    const needsSaltRefresh =
-      draft.scheduleA !== undefined &&
-      draft.scheduleA.stateAndLocalTaxesCents === draftWithheldCents &&
-      draftWithheldCents !== mergedWithheldCents;
-    if (activeForm1098s.length > 0 || needsSaltRefresh) {
-      const incomingScheduleA =
-        activeForm1098s.length > 0
-          ? assembleScheduleAWithSeeding({
-              baseScheduleA: undefined,
-              form1098s: activeForm1098s,
-              sources: mergedRecords.records,
-              filingStatus,
-              scheduleCOwner,
-            }).scheduleA
-          : undefined;
-      const mergedScheduleA = mergeScheduleAWithSeeding({
-        base: draft.scheduleA,
-        incoming: incomingScheduleA,
-        baseWithheldCents: draftWithheldCents,
-        incomingWithheldCents: mergedWithheldCents,
-        mergedWithheldCents,
-        skippedWithheldCents: 0,
-        lumpSumItemizedCents: draft.itemizedDeductionsCents,
-      });
-      scheduleAApplied = mergedScheduleA !== undefined && mergedScheduleA !== draft.scheduleA;
-      if (scheduleAApplied) scheduleA = mergedScheduleA;
-      if (activeForm1098s.length > 0) {
-        form1098s = mergeRecordKind("form1098s", draft.form1098s ?? [], activeForm1098s).records;
-        const f1098Warning = form1098ImportWarning(activeForm1098s, filingStatus);
-        if (f1098Warning) warningsList.push({ code: "form_1098", message: f1098Warning.message });
-      }
-    }
-  }
+  const {
+    scheduleA,
+    form1098s,
+    scheduleAApplied,
+    deduplicatedCount: form1098DeduplicatedCount,
+  } = applyForm1098ScheduleAAssembly({
+    draft,
+    filingStatus,
+    scheduleCOwner,
+    mergedRecords: mergedRecords.records,
+    activeForm1098s,
+    scheduleAPopulated,
+    hasWorkspace,
+    docStates,
+    form1098StatusByDoc,
+    excluded,
+    warningsList,
+    pushDocFinding: (docIndex, finding) => pushDocFinding(args, docIndex, finding),
+  });
   if (reconciled.form3922s.length > 0) {
     for (const record of reconciled.form3922s) excluded.add(record);
     docStates.forEach((state, index) => {
@@ -373,7 +373,7 @@ export function applyGlobalAssemblies(args: AssemblyArgs) {
     apply8863,
     form8962: apply8962 ? form8962 : undefined,
     specialFields: special.specialFields,
-    specialDeduplicatedCount: special.deduplicatedCount,
+    specialDeduplicatedCount: special.deduplicatedCount + form1098DeduplicatedCount,
     excluded,
     assemblyAppliedCount,
     ...provenanceOutcome,

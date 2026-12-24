@@ -40,6 +40,7 @@ import {
   QualifyingChildCountSchema,
   ScheduleAInputSchema,
   ScheduleHInputSchema,
+  STATEMENT_LIFECYCLE_FIELDS,
   StateCodeSchema,
   signedZeroCents,
   UnreadPageSchema,
@@ -177,6 +178,7 @@ export const FormSSA1099Schema = z.object({
   box5NetBenefitsCents: CentsSchema,
   box6FederalTaxWithheldCents: N.default(0),
   recipient: O.optional(),
+  ...STATEMENT_LIFECYCLE_FIELDS,
 });
 export type FormSSA1099 = z.infer<typeof FormSSA1099Schema>;
 export const Form1099NecSchema = z.object({
@@ -188,6 +190,7 @@ export const Form1099NecSchema = z.object({
   additionalStates,
   state: z.string().optional(),
   stateWithheldCents: NonNegativeCentsSchema.optional(),
+  ...STATEMENT_LIFECYCLE_FIELDS,
 });
 export type Form1099Nec = z.infer<typeof Form1099NecSchema>;
 export const MAX_CAPITAL_LOTS = 5_000,

@@ -1,5 +1,14 @@
 import { z } from "zod";
-import { additionalStates, falseBool, NonNegativeCentsSchema, nonEmpty, optText, ownerSchema, zeroCents } from "./schemas-forms.js";
+import {
+  additionalStates,
+  falseBool,
+  NonNegativeCentsSchema,
+  nonEmpty,
+  optText,
+  ownerSchema,
+  STATEMENT_LIFECYCLE_FIELDS,
+  zeroCents,
+} from "./schemas-forms.js";
 
 export const normalizeBox12Code = (code: string): string => code.trim().toUpperCase();
 
@@ -56,6 +65,7 @@ export const W2Schema = z.object({
     .optional(),
   box14NyPretaxCents: NonNegativeCentsSchema.optional(),
   box14Items: z.array(Box14EntrySchema).max(50).optional(),
+  ...STATEMENT_LIFECYCLE_FIELDS,
 });
 export type W2 = z.infer<typeof W2Schema>;
 
@@ -78,6 +88,7 @@ export const Form1099IntSchema = z.object({
   box17StateWithholdingCents: NonNegativeCentsSchema.optional(),
   additionalStates,
   state: z.string().optional(),
+  ...STATEMENT_LIFECYCLE_FIELDS,
 });
 export type Form1099Int = z.infer<typeof Form1099IntSchema>;
 
@@ -107,6 +118,7 @@ export const Form1099DivSchema = z.object({
   box16StateWithholdingCents: NonNegativeCentsSchema.optional(),
   additionalStates,
   state: z.string().optional(),
+  ...STATEMENT_LIFECYCLE_FIELDS,
 });
 export type Form1099Div = z.infer<typeof Form1099DivSchema>;
 
@@ -121,6 +133,7 @@ export const Form1099GSchema = z.object({
   box11StateWithholdingCents: zeroCents,
   additionalStates,
   state: z.string().optional(),
+  ...STATEMENT_LIFECYCLE_FIELDS,
 });
 export type Form1099G = z.infer<typeof Form1099GSchema>;
 
@@ -134,6 +147,7 @@ export const Form1099KSchema = z.object({
   additionalStates,
   state: z.string().optional(),
   isPersonalOrNonBusiness: falseBool,
+  ...STATEMENT_LIFECYCLE_FIELDS,
 });
 export type Form1099K = z.infer<typeof Form1099KSchema>;
 
@@ -148,6 +162,7 @@ export const FormW2GSchema = z.object({
   box15StateWithholdingCents: zeroCents,
   additionalStates,
   state: z.string().optional(),
+  ...STATEMENT_LIFECYCLE_FIELDS,
 });
 export type FormW2G = z.infer<typeof FormW2GSchema>;
 
@@ -156,6 +171,7 @@ export const Form1098ESchema = z.object({
   lenderName: optText,
   owner: ownerSchema.default("primary"),
   box1StudentLoanInterestCents: zeroCents,
+  ...STATEMENT_LIFECYCLE_FIELDS,
 });
 export type Form1098E = z.infer<typeof Form1098ESchema>;
 
@@ -167,10 +183,7 @@ export const Form1098Schema = z.object({
   box5MortgageInsurancePremiumsCents: NonNegativeCentsSchema.optional(),
   box6PointsPaidCents: NonNegativeCentsSchema,
   box10PropertyTaxesCents: NonNegativeCentsSchema,
-  accountLast4: optText,
-  recipientName: optText,
-  ownerHint: z.enum(["primary", "spouse", "joint", "unknown"]).optional(),
-  corrected: z.boolean().optional(),
+  ...STATEMENT_LIFECYCLE_FIELDS,
 });
 export type Form1098 = z.infer<typeof Form1098Schema>;
 
@@ -199,5 +212,6 @@ export const Form1099MiscSchema = z.object({
   additionalStates,
   state: z.string().optional(),
   stateWithheldCents: NonNegativeCentsSchema.optional(),
+  ...STATEMENT_LIFECYCLE_FIELDS,
 });
 export type Form1099Misc = z.infer<typeof Form1099MiscSchema>;

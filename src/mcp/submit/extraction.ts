@@ -306,9 +306,10 @@ export async function dispatchLocalSubmitExtraction(
   });
   const { appliedCount, newlyAppliedDigests, documents: documentsOut } = docSummary;
   for (const warning of iso.warnings) warningsList.push({ code: "iso_bargain_element_conflict", message: warning.message });
+  const { form1098s: _mergedForm1098s, ...mergedCoreRecords } = mergedRecords.records;
   const merged: TaxReturnInputDraft = {
     ...draft,
-    ...mergedRecords.records,
+    ...mergedCoreRecords,
     capitalLots: lotMerge.lots,
     ...(assembly.apply8863 && assembly.form8863 ? { form8863: assembly.form8863 } : {}),
     ...(assembly.form8962 ? { form8962: assembly.form8962 } : {}),

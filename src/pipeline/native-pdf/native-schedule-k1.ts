@@ -120,6 +120,8 @@ export function scheduleK1Details(records: readonly NativeScheduleK1[]): Schedul
       form: record.form,
       ...(recipientName ? { recipientName } : {}),
       ...(accountLast4 ? { accountLast4 } : {}),
+      ...(record.corrected === true ? { corrected: true } : {}),
+      ...(record.finalK1 ? { finalK1: true } : {}),
       ...record.amounts,
     });
     if (parsed.success) {
