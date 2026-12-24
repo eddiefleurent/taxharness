@@ -14,7 +14,7 @@ import {
   type MutationSummary,
   UNCOVERED_ANCHORED_ALLOWLIST,
 } from "./manifest-allowlist.ts";
-import { assertUniqueEquivalenceKeys, equivalenceKey, generateMutants, MUTATION_TARGETS, type Mutant } from "./mutants.ts";
+import { assertUniqueEquivalenceKeys, equivalenceKey, generateMutants, MUTATION_TARGETS, type Mutant, selectTargetFunctions } from "./mutants.ts";
 
 export {
   type AllowlistEntry,
@@ -50,15 +50,23 @@ export function loadAnchoredFiles(python: string, repoRoot: string): string[] {
 export function computeMutationSummary(repoRoot: string, anchoredFiles: readonly string[]): MutationSummary {
   const transpiler = new Bun.Transpiler({ loader: "ts" });
   let generatedCount = 0;
+  let unparsableCount = 0;
   let typeOnlyCount = 0;
   let liveCount = 0;
   let equivalentCount = 0;
+  let discoveredFunctionCount = 0;
+  let mutatedFunctionCount = 0;
+  let excludedFunctionCount = 0;
   const liveKeys = new Set<string>();
   const allGenerated: Mutant[] = [];
   for (const target of MUTATION_TARGETS) {
     const source = readFileSync(path.resolve(repoRoot, target.rel), "utf8");
     const pristineJs = transpiler.transformSync(source);
-    const mutants = generateMutants(target.rel, source, target.functions);
+    const { discovered, selected, excluded } = selectTargetFunctions(target.rel, source, target.excludeFunctions);
+    discoveredFunctionCount += discovered.length;
+    mutatedFunctionCount += selected.length;
+    excludedFunctionCount += excluded.length;
+    const mutants = generateMutants(target.rel, source, target.excludeFunctions);
     allGenerated.push(...mutants);
     generatedCount += mutants.length;
     for (const mutant of mutants) {
@@ -66,6 +74,7 @@ export function computeMutationSummary(repoRoot: string, anchoredFiles: readonly
       try {
         mutatedJs = transpiler.transformSync(mutant.text);
       } catch {
+        unparsableCount++;
         continue;
       }
       if (mutatedJs === pristineJs) {
@@ -79,6 +88,9 @@ export function computeMutationSummary(repoRoot: string, anchoredFiles: readonly
       }
     }
   }
+  if (unparsableCount > 0) {
+    throw new Error(`AST mutant generator produced ${unparsableCount} unparsable mutant(s)`);
+  }
   assertUniqueEquivalenceKeys(allGenerated);
   assertLiveEquivalences(liveKeys);
   const manifest = evaluateCoverageManifest(anchoredFiles);
@@ -87,7 +99,11 @@ export function computeMutationSummary(repoRoot: string, anchoredFiles: readonly
     anchoredCount: manifest.anchoredCount,
     coveredAnchoredCount: manifest.coveredAnchoredCount,
     allowlistedCount: manifest.allowlistedCount,
+    discoveredFunctionCount,
+    mutatedFunctionCount,
+    excludedFunctionCount,
     generatedCount,
+    unparsableCount,
     typeOnlyCount,
     liveCount,
     equivalentCount,

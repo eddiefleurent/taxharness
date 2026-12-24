@@ -25,7 +25,6 @@ export const UNCOVERED_ANCHORED_ALLOWLIST: readonly AllowlistEntry[] = [
   { rel: "src/tax/carryover-credits.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.creditWaterfall" },
   { rel: "src/tax/charitable-gifts.ts", wave: "wave-2-core-federal", targetSlice: "worksheets.scheduleA" },
   { rel: "src/tax/core-engine.ts", wave: "wave-2-core-federal", targetSlice: "federal.coreEngine" },
-  { rel: "src/tax/core/eic-params.ts", wave: "wave-2-core-federal", targetSlice: "worksheets.eic" },
   { rel: "src/tax/core/elective-deferrals.ts", wave: "wave-2-core-federal", targetSlice: "worksheets.se" },
   { rel: "src/tax/core/individual-breaks-params.ts", wave: "wave-2-core-federal", targetSlice: "extraForms.obbb" },
   { rel: "src/tax/core/params-years-builders.ts", wave: "wave-2-core-federal", targetSlice: "brackets" },
@@ -54,7 +53,6 @@ export const UNCOVERED_ANCHORED_ALLOWLIST: readonly AllowlistEntry[] = [
   { rel: "src/tax/form-8606.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.form8606" },
   { rel: "src/tax/form-8615.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.form8615Worksheet" },
   { rel: "src/tax/form-8815.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.form8815" },
-  { rel: "src/tax/form-8824-section121.ts", wave: "wave-3-capital-wash", targetSlice: "extraForms.form8824" },
   { rel: "src/tax/form-8824.ts", wave: "wave-3-capital-wash", targetSlice: "extraForms.form8824" },
   { rel: "src/tax/form-8829.ts", wave: "wave-5-business-specialty", targetSlice: "extraForms.form8829" },
   { rel: "src/tax/form-8958.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.form8958" },
@@ -80,7 +78,6 @@ export const UNCOVERED_ANCHORED_ALLOWLIST: readonly AllowlistEntry[] = [
   { rel: "src/tax/special-adjustments.ts", wave: "wave-2-core-federal", targetSlice: "extraForms.specialAdjustments" },
   { rel: "src/tax/state-tax-refund.ts", wave: "wave-2-core-federal", targetSlice: "worksheets.scheduleA" },
   { rel: "src/tax/statutory-exclusions.ts", wave: "wave-2-core-federal", targetSlice: "extraForms.statutoryExclusions" },
-  { rel: "src/tax/trader-mtm.ts", wave: "wave-3-capital-wash", targetSlice: "extraForms.traderMtm" },
   { rel: "src/tax/wash-sale-chains.ts", wave: "wave-3-capital-wash", targetSlice: "extraForms.washSales" },
   { rel: "src/tax/wash-sale-holdings.ts", wave: "wave-3-capital-wash", targetSlice: "extraForms.washSales" },
   { rel: "src/tax/wash-sale-ledger.ts", wave: "wave-3-capital-wash", targetSlice: "extraForms.washSales" },
@@ -98,7 +95,6 @@ export const ALLOWLIST_CEILING_RELS: ReadonlySet<string> = new Set([
   "src/tax/carryover-credits.ts",
   "src/tax/charitable-gifts.ts",
   "src/tax/core-engine.ts",
-  "src/tax/core/eic-params.ts",
   "src/tax/core/elective-deferrals.ts",
   "src/tax/core/individual-breaks-params.ts",
   "src/tax/core/params-years-builders.ts",
@@ -127,7 +123,6 @@ export const ALLOWLIST_CEILING_RELS: ReadonlySet<string> = new Set([
   "src/tax/form-8606.ts",
   "src/tax/form-8615.ts",
   "src/tax/form-8815.ts",
-  "src/tax/form-8824-section121.ts",
   "src/tax/form-8824.ts",
   "src/tax/form-8829.ts",
   "src/tax/form-8958.ts",
@@ -153,7 +148,6 @@ export const ALLOWLIST_CEILING_RELS: ReadonlySet<string> = new Set([
   "src/tax/special-adjustments.ts",
   "src/tax/state-tax-refund.ts",
   "src/tax/statutory-exclusions.ts",
-  "src/tax/trader-mtm.ts",
   "src/tax/wash-sale-chains.ts",
   "src/tax/wash-sale-holdings.ts",
   "src/tax/wash-sale-ledger.ts",
@@ -224,7 +218,11 @@ export interface MutationSummary {
   anchoredCount: number;
   coveredAnchoredCount: number;
   allowlistedCount: number;
+  discoveredFunctionCount?: number;
+  mutatedFunctionCount?: number;
+  excludedFunctionCount?: number;
   generatedCount: number;
+  unparsableCount?: number;
   typeOnlyCount: number;
   liveCount: number;
   equivalentCount: number;
@@ -234,7 +232,7 @@ export interface MutationSummary {
 export const MUTATION_COVERAGE_FLOORS = {
   targetCount: 64,
   coveredAnchoredCount: 64,
-  killableLiveCount: 2840,
+  killableLiveCount: 5080,
   maxAllowlistedCount: 70,
 } as const;
 

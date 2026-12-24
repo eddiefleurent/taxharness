@@ -1,3 +1,5 @@
+import { EQUIVALENT_MUTANTS_AST } from "./equivalent-mutants-ast.ts";
+
 const T = "src/tax/core/tapers.ts";
 const P = "src/tax/core/printed-tariff.ts";
 const Q = "src/tax/form-8995a.ts";
@@ -430,6 +432,40 @@ export const EQUIVALENT_MUTANTS: Readonly<Record<string, string>> = {
     "out-of-bounds indices n+1 and n yield undefined (weight 0), so the loop still hits index n-1 first",
   [`${MNY}|allocateProportionallyExact|if ((weights[index] ?? 0) > 0) {|0->1#1`]: SAME_LEN_FALLBACK,
   [`${MNY}|allocateProportionallyExact|shares[index] = sumSafeCents([shares[index] ?? 0, remainder]);|0->1#1`]: SAME_LEN_FALLBACK,
+  [`${MNY}|allocateWholeDollarsCents|if (steps > 0) {|>->>=#1`]:
+    "steps === 0 returns floors before this branch, so steps > 0 and steps >= 0 govern the same inputs",
+  [`${MNY}|allocateWholeDollarsCents|remainders.sort((a, b) => b.rem - a.rem || a.index - b.index);|-->+#2`]:
+    "remainders are created in ascending index order and Bun sort preserves input order when the tie comparator is positive, matching the ascending index tie-break",
+  [`${MNY}|allocateWholeDollarsCents|allocated[target.index] = sumSafeCents([allocated[target.index] ?? 0, 100]);|allocated[target.index] ?? 0->allocated[target.index]#1`]:
+    "allocated is a dense copy of floors and target.index comes from an index pushed for every amount, so the fallback is unreachable",
+  [`${MNY}|allocateWholeDollarsCents|allocated[target.index] = sumSafeCents([allocated[target.index] ?? 0, 100]);|0->1#1`]:
+    "allocated[target.index] is always defined, so the 0 to 1 fallback change is unreachable",
+  [`${MNY}|allocateWholeDollarsCents|remainders.sort((a, b) => a.rem - b.rem || a.index - b.index);|-->+#2`]:
+    "remainders are created in ascending index order and Bun sort preserves input order when the tie comparator is positive, matching the ascending index tie-break",
+  [`${MNY}|allocateWholeDollarsCents|const current = allocated[entry.index] ?? 0;|allocated[entry.index] ?? 0->allocated[entry.index]#1`]:
+    "allocated is a dense copy of floors and entry.index comes from an index pushed for every amount, so the fallback is unreachable",
+  [`${MNY}|allocateWholeDollarsCents|const current = allocated[entry.index] ?? 0;|0->1#1`]:
+    "allocated[entry.index] is always defined, so the 0 to 1 fallback change is unreachable",
+  [`${MNY}|allocateWholeDollarsCents|if (allNonNegative && current < 100) continue;|100->99#1`]:
+    "with allNonNegative, allocated entries start as multiples of 100 and only shift by 100, so current < 99 and current < 100 hold only at zero",
+  [`${MNY}|allocateWholeDollarsCents|allocated[entry.index] = sumSafeCents([allocated[entry.index] ?? 0, -100]);|allocated[entry.index] ?? 0->allocated[entry.index]#1`]:
+    "allocated is a dense copy of floors and entry.index comes from an index pushed for every amount, so the fallback is unreachable",
+  [`${MNY}|allocateWholeDollarsCents|allocated[entry.index] = sumSafeCents([allocated[entry.index] ?? 0, -100]);|0->1#1`]:
+    "allocated[entry.index] is always defined, so the 0 to 1 fallback change is unreachable",
+  [`${MNY}|rateToRational|const intPart = match[1] ?? "";|match[1] ?? ""->match[1]#1`]:
+    "group 1 is a mandatory capture in the matched rate pattern, so match[1] is always a string when matched",
+  [`${MNY}|rateToRational|const rawNum = BigInt(digits) * (negative ? -1n : 1n);|*->/#1`]:
+    "the right operand is always 1n or -1n, so exact BigInt multiplication and division produce the same value",
+  [`${MNY}|rateToRational|if (shift >= 0) {|>=->>#1`]:
+    "at shift == 0 the else branch returns den 10n ** 0n == 1n, identical to the nonnegative branch",
+  [`${MNY}|rateToRational|if (shift >= 0) {|0->1#1`]:
+    "at shift == 0 both branches return rawNum and denominator 1n; positive and negative shifts follow the same branches",
+  [`${MNY}|allocateProportionallyExact|for (let index = weights.length - 1; index >= 0; index--) {|1->0#1`]:
+    "the extra first iteration reads weights[length] as undefined, the ?? 0 fallback skips it, and the loop then matches the original",
+  [`${MNY}|allocateProportionallyExact|if ((weights[index] ?? 0) > 0) {|weights[index] ?? 0->weights[index]#1`]:
+    "allocateProportionally validates every weight as a safe integer, so each in-range weights[index] is defined",
+  [`${MNY}|allocateProportionallyExact|shares[index] = sumSafeCents([shares[index] ?? 0, remainder]);|shares[index] ?? 0->shares[index]#1`]:
+    "shares is a dense weights.map result with the same length, so each in-range shares[index] is defined",
   [`${F2441}|computeForm2441RatePercent|${F2441_RATE_GUARD}|>->>=#1`]: "when agiCents == s.at, steps == 0n so rate -= 0",
   [`${F2441}|computeForm2441RatePercent|${F2441_RATE_GUARD}|>->>=#2`]: "when rate == s.floor, maxDrop == 0n so rate -= 0",
   [`${F2441}|computeForm2441RatePercent|rate -= Number(steps > maxDrop ? maxDrop : steps);|>->>=#1`]:
@@ -486,6 +522,7 @@ export const EQUIVALENT_MUTANTS: Readonly<Record<string, string>> = {
     "an adoptionCredit with zero children and zero carryforwards contributes no credit, and when any other Worksheet B credit exists the OR is already true",
   ["src/tax/schedule-8812-worksheet-b.ts|coordinateSchedule8812WorksheetB|const mortgageInterestCreditCents = form8396Eval?.result.creditCents ?? 0;|0->1#1"]:
     "the non-Worksheet-B branch only runs when form8396 is absent, so the 0 to 1 fallback feeds adoption and Form 5695 calculators that have no credit input and is unobservable",
+  ...EQUIVALENT_MUTANTS_AST,
 };
 
 export function assertLiveEquivalences(liveKeys: ReadonlySet<string>, selectedFiles?: ReadonlySet<string>): void {

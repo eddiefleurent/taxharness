@@ -71,6 +71,8 @@ def qbi_multi_boundary_cases(tables: list[dict]) -> list[dict]:
                 {"taxable": 1_000_000, "prior": 500, "priorSstb": 500, "trades": [_trade(1, isSstb=True), _trade(100_000)]},
                 {"taxable": 1_000_000, "prior": 1, "trades": [_trade(1_000, id="b"), _trade(1_000, id="a")]},
                 {"taxable": 1_000_000, "prior": 1, "trades": [_trade(1_000), _trade(1_000)]},
+                {"taxable": 100_000, "prior": 1, "trades": [_trade(1_000, isSstb=True), _trade(1_000)]},
+                {"taxable": 100_000, "prior": 1, "trades": [_trade(1_000), _trade(1_000, materialParticipation=False)]},
                 {"taxable": 1_000_000, "prior": 1, "trades": [_trade(1_000) for _ in range(3)]},
                 {"taxable": 1_000_000, "prior": 2, "trades": [_trade(1_000) for _ in range(3)]},
                 {"taxable": thr + 1, "trades": [_trade(15_000_000, isSstb=True), _trade(1_000_000)]},

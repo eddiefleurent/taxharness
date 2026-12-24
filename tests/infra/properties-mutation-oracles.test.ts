@@ -1,0 +1,296 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  AST_CHECK_RUNNER,
+  astCheckOracle,
+  type CertifiedReplay,
+  GAP_RUNNER,
+  gapSweepOracle,
+  judge,
+  type Oracle,
+  type ProcResult,
+  REPLAY_RUNNER,
+  replayOracle,
+  run,
+} from "../../formal/mutation/oracles.ts";
+import { runAsyncProperty, runProperty, type SeededRng } from "../helpers/property-harness.js";
+
+const REPLAY: CertifiedReplay = { payload: { rows: [] }, certified: { rows: [] }, gapCases: [] };
+
+function proc(stderr: string, code = 1): ProcResult {
+  return { code, signal: null, timedOut: false, spawnError: null, stdout: "", stderr };
+}
+
+const RUNTIME_ERRORS = ["SyntaxError", "ReferenceError", "TypeError", "RangeError", "Error"] as const;
+
+const RUNTIME_MESSAGES = [
+  "Failed to parse String to BigInt",
+  "Cannot read properties of undefined",
+  "x is not defined",
+  "Not an integer",
+  "expected 10, got 11",
+] as const;
+
+const INFRA_MESSAGES = [
+  "Cannot find module './missing.js'",
+  "ResolveMessage: failed to resolve",
+  "Failed to resolve import",
+  "ENOENT: no such file or directory",
+  "Unable to open input file",
+  "SyntaxError: Unexpected token }",
+  "ParseError: invalid syntax",
+] as const;
+
+function runtimeOracle(choice: number, replay: CertifiedReplay): { oracle: Oracle; prefix: string } {
+  if (choice === 0) return { oracle: replayOracle("z3-replay", replay), prefix: "crash " };
+  if (choice === 1) return { oracle: gapSweepOracle(replay), prefix: "mismatch " };
+  return { oracle: astCheckOracle(replay), prefix: "probe failed " };
+}
+
+function randomRuntimeInput(rng: SeededRng): { choice: number; stderr: string } {
+  const kind = rng.pick(RUNTIME_ERRORS);
+  const message = rng.pick(RUNTIME_MESSAGES);
+  const suffix = rng.bool(0.5) ? "\n    at run (formal/z3/runner.ts:1:1)" : "";
+  return { choice: rng.int(0, 2), stderr: `${kind}: ${message}${suffix}` };
+}
+
+const STATE_SCRIPT = [
+  'const fs = require("node:fs");',
+  'const modes = fs.readFileSync("state.txt", "utf8").trim().split(",");',
+  'const runsPath = "runs.txt";',
+  'const count = fs.existsSync(runsPath) ? Number(fs.readFileSync(runsPath, "utf8")) : 0;',
+  "fs.writeFileSync(runsPath, String(count + 1));",
+  "const mode = modes[Math.min(count, modes.length - 1)];",
+  'if (mode === "hang") { for (;;) {} }',
+  'if (mode === "crash") { process.stderr.write("RangeError: fixture crash\\n"); process.exit(1); }',
+  'if (mode === "mismatch") { process.stdout.write("wrong"); process.exit(0); }',
+  'process.stdout.write("ok");',
+].join(" ");
+
+function scriptedOracle(timeoutMs: number): Oracle {
+  return {
+    name: "scripted-oracle",
+    args: ["-e", STATE_SCRIPT],
+    input: "",
+    timeoutMs,
+    verdict(result) {
+      if (result.timedOut) throw new Error("scripted-oracle timed out");
+      if (result.spawnError !== null) throw new Error(`scripted-oracle spawn failed: ${result.spawnError}`);
+      if (result.signal !== null) throw new Error(`scripted-oracle terminated by signal ${result.signal}`);
+      if (result.code !== 0) return `crash ${result.stderr.trim()}`;
+      return result.stdout.trim() === "ok" ? null : `mismatch ${result.stdout.trim()}`;
+    },
+  };
+}
+
+function dirWithModes(root: string, name: string, modes: string): string {
+  const dir = path.join(root, name);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, "state.txt"), modes);
+  return dir;
+}
+
+describe("mutation oracle crash classification properties", () => {
+  it("counts mutant-induced runtime errors as kills while keeping harness failures fatal", () => {
+    const replay = REPLAY;
+    runProperty({
+      name: "runtime and infrastructure error stderr classification matches independent oracle",
+      runs: 80,
+      baseSeed: 0xb161_17ca,
+      generate: (rng) => {
+        if (rng.bool(0.55)) return { infra: false, ...randomRuntimeInput(rng) };
+        return { infra: true, choice: rng.int(0, 2), stderr: rng.pick(INFRA_MESSAGES) };
+      },
+      check: (input) => {
+        const { oracle, prefix } = runtimeOracle(input.choice, replay);
+        if (input.infra) {
+          expect(() => oracle.verdict(proc(input.stderr))).toThrow(/runner\/module error/);
+          return;
+        }
+        let verdict: string | null = null;
+        expect(() => {
+          verdict = oracle.verdict(proc(input.stderr));
+        }).not.toThrow();
+        expect(verdict).toContain(prefix);
+        expect(verdict).toContain(input.stderr.split("\n")[0]!.slice(0, 24));
+      },
+    });
+  });
+
+  it("classifies the BigInt parse crash as a kill instead of an infrastructure failure", () => {
+    const replay = REPLAY;
+    const stderr = "SyntaxError: Failed to parse String to BigInt\n    at rateToRational (src/tax/core/money.ts:33:24)";
+    const results = [
+      { oracle: replayOracle("z3-replay", replay), prefix: "crash " },
+      { oracle: gapSweepOracle(replay), prefix: "mismatch " },
+      { oracle: astCheckOracle(replay), prefix: "probe failed " },
+    ];
+    for (const { oracle, prefix } of results) {
+      let verdict: string | null = null;
+      expect(() => {
+        verdict = oracle.verdict(proc(stderr));
+      }).not.toThrow();
+      expect(verdict).toContain(prefix);
+      expect(verdict).toContain("Failed to parse String to BigInt");
+    }
+    expect(() => replayOracle("z3-replay", replay).verdict(proc("SyntaxError: Unexpected token }"))).toThrow(/runner\/module error/);
+  });
+
+  it("rejects unconfirmed AST probe timeouts while accepting completed RESULT ok probes", () => {
+    const replay = REPLAY;
+    for (const code of [0, 1, null]) {
+      const timedOut: ProcResult = { ...proc("", code ?? 1), code, signal: "SIGKILL", timedOut: true };
+      expect(() => astCheckOracle(replay).verdict(timedOut)).toThrow(/ast-check timed out/);
+      expect(astCheckOracle(replay).verdict({ ...timedOut, stdout: "RESULT ok\n" })).toBeNull();
+    }
+    const fatal = [
+      { oracle: replayOracle("z3-replay", replay), name: "z3-replay" },
+      { oracle: gapSweepOracle(replay), name: "gap-sweep" },
+    ];
+    for (const { oracle, name } of fatal) {
+      expect(() => oracle.verdict({ ...proc("", 1), timedOut: true })).toThrow(new RegExp(`${name} timed out`));
+      expect(() => oracle.verdict({ ...proc("", 0), timedOut: true })).toThrow(new RegExp(`${name} timed out`));
+    }
+  });
+
+  it("applies the independent timeout policy across every oracle and exit shape", () => {
+    const replay = REPLAY;
+    runProperty({
+      name: "unconfirmed AST probe timeouts fail closed, completed probes pass, and other oracle timeouts fail closed",
+      runs: 96,
+      baseSeed: 0x713e0a,
+      generate: (rng) => ({
+        choice: rng.int(0, 2),
+        code: rng.pick([null, 0, 1, 2, 137] as const),
+        signal: rng.pick([null, "SIGKILL", "SIGTERM"] as const),
+        stdout: rng.pick(["", "RESULT ok", "{}", JSON.stringify({ rows: [] })] as const),
+        stderr: rng.pick(["", "Error: partial output", "SyntaxError: partial output"] as const),
+      }),
+      check: (input) => {
+        const { oracle } = runtimeOracle(input.choice, replay);
+        const timedOut: ProcResult = {
+          code: input.code,
+          signal: input.signal,
+          timedOut: true,
+          spawnError: null,
+          stdout: input.stdout,
+          stderr: input.stderr,
+        };
+        if (oracle.name === "ast-check" && input.stdout.trim() === "RESULT ok") {
+          expect(oracle.verdict(timedOut)).toBeNull();
+          return;
+        }
+        expect(() => oracle.verdict(timedOut)).toThrow(new RegExp(`${oracle.name} timed out`));
+      },
+    });
+  });
+
+  it("counts a timed-out mutant as a kill only after a passing pristine control and repeated timeout", async () => {
+    await runAsyncProperty({
+      name: "judge timeout classification uses pristine control and repeat evidence",
+      runs: 8,
+      baseSeed: 0x71e0_a11e,
+      generate: (rng) => ({
+        mutant: rng.pick(["hang", "ok", "crash", "mismatch"] as const),
+        control: rng.pick(["ok", "hang", "crash", "mismatch"] as const),
+      }),
+      check: async (input) => {
+        const root = mkdtempSync(path.join(tmpdir(), "th-judge-timeout-"));
+        try {
+          const mutantDir = dirWithModes(root, "mutant", input.mutant);
+          const controlDir = dirWithModes(root, "control", input.control);
+          const oracle = scriptedOracle(500);
+          if (input.mutant === "hang") {
+            if (input.control === "ok") {
+              const result = await judge(mutantDir, [oracle], controlDir);
+              expect(result.killer).toBe(oracle.name);
+              expect(result.detail).toBe("scripted-oracle timed out after passing pristine control");
+            } else {
+              await expect(judge(mutantDir, [oracle], controlDir)).rejects.toThrow(
+                /scripted-oracle timed out without a passing pristine control/,
+              );
+            }
+            return;
+          }
+          const result = await judge(mutantDir, [oracle], controlDir);
+          if (input.mutant === "ok") {
+            expect(result).toEqual({ killer: null, detail: "agrees with every certified Z3 replay row" });
+          } else if (input.mutant === "crash") {
+            expect(result.killer).toBe(oracle.name);
+            expect(result.detail).toBe("crash RangeError: fixture crash");
+          } else {
+            expect(result.killer).toBe(oracle.name);
+            expect(result.detail).toBe("mismatch wrong");
+          }
+        } finally {
+          rmSync(root, { recursive: true, force: true });
+        }
+      },
+    });
+  }, 30_000);
+
+  it("does not count a transient timeout as a kill when the repeated mutant run completes", async () => {
+    await runAsyncProperty({
+      name: "transient mutant timeouts defer to the repeated execution verdict",
+      runs: 4,
+      baseSeed: 0x71e0_b22e,
+      generate: (rng) => ({ repeat: rng.pick(["ok", "crash", "mismatch", "hang"] as const) }),
+      check: async (input) => {
+        const root = mkdtempSync(path.join(tmpdir(), "th-judge-repeat-"));
+        try {
+          const mutantDir = dirWithModes(root, "mutant", `hang,${input.repeat}`);
+          const controlDir = dirWithModes(root, "control", "ok");
+          const result = await judge(mutantDir, [scriptedOracle(500)], controlDir);
+          if (input.repeat === "ok") {
+            expect(result).toEqual({ killer: null, detail: "agrees with every certified Z3 replay row" });
+          } else if (input.repeat === "crash") {
+            expect(result.killer).toBe("scripted-oracle");
+            expect(result.detail).toBe("crash RangeError: fixture crash");
+          } else if (input.repeat === "mismatch") {
+            expect(result.killer).toBe("scripted-oracle");
+            expect(result.detail).toBe("mismatch wrong");
+          } else {
+            expect(result.killer).toBe("scripted-oracle");
+            expect(result.detail).toBe("scripted-oracle timed out after passing pristine control");
+          }
+        } finally {
+          rmSync(root, { recursive: true, force: true });
+        }
+      },
+    });
+  }, 30_000);
+
+  it("does not report timeout for a child that already exited while its pipes remain open", async () => {
+    await runAsyncProperty({
+      name: "exited child with inherited pipes is never classified as timed out",
+      runs: 2,
+      baseSeed: 0x51a9_e001,
+      generate: (rng) => ({ token: `RESULT ${rng.digits(6)}`, timeoutMs: rng.int(500, 700), holdMs: rng.int(900, 1100) }),
+      check: async (input) => {
+        const script = [
+          'const { spawn } = require("node:child_process");',
+          `spawn(process.execPath, ["-e", "setTimeout(() => undefined, ${input.holdMs})"], { stdio: "inherit" }).unref();`,
+          `process.stdout.write(${JSON.stringify(input.token)});`,
+        ].join(" ");
+        const result = await run(process.execPath, ["-e", script], process.cwd(), "", process.env, input.timeoutMs);
+        expect(result.code).toBe(0);
+        expect(result.signal).toBeNull();
+        expect(result.timedOut).toBe(false);
+        expect(result.stdout).toBe(input.token);
+      },
+    });
+  }, 10_000);
+
+  it("keeps spawn, signal, and runner path exports covered", () => {
+    expect([REPLAY_RUNNER, GAP_RUNNER, AST_CHECK_RUNNER]).toEqual([
+      "formal/z3/bun_sync_runner.js",
+      "formal/z3/bun_sync_federal_gaps_sweep.js",
+      "formal/z3/bun_sync_ast_checks.js",
+    ]);
+    const oracle = replayOracle("z3-replay", REPLAY);
+    expect(() => oracle.verdict({ ...proc("", 1), spawnError: "boom" })).toThrow(/spawn failed/);
+    expect(() => oracle.verdict({ ...proc("", 1), signal: "SIGKILL" })).toThrow(/terminated by signal/);
+  });
+});

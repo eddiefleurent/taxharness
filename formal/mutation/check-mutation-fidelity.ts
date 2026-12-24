@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertLiveEquivalences, EQUIVALENT_MUTANTS } from "./equivalent-mutants.ts";
 import { assertUniqueEquivalenceKeys, equivalenceKey, generateMutants, MUTATION_TARGETS, type Mutant, type MutationTarget } from "./mutants.ts";
-import { type CertifiedReplay, certify, gapSweepOracle, type Oracle, REPLAY_RUNNER, replayOracle, run } from "./oracles.ts";
+import { astCheckOracle, type CertifiedReplay, certify, gapSweepOracle, judge, type Oracle, REPLAY_RUNNER, replayOracle, run } from "./oracles.ts";
 import { type Outcome, report } from "./report.ts";
 import { parseShardSpec } from "../../scripts/verify/shard-spec.ts";
 import { mutantsForShard } from "./shard.ts";
@@ -88,15 +88,8 @@ async function anchorVerdicts(python: string, mutants: Mutant[]): Promise<Map<st
 function oracleChains(targets: readonly MutationTarget[], replay: CertifiedReplay): Map<string, Oracle[]> {
   const full = replayOracle("z3-replay", replay);
   const gaps = gapSweepOracle(replay);
-  return new Map(targets.map((t) => [t.rel, [replayOracle("z3-replay", replay, t.slice), gaps, full]]));
-}
-
-async function judge(dir: string, oracles: Oracle[]): Promise<{ killer: string | null; detail: string }> {
-  for (const oracle of oracles) {
-    const verdict = oracle.verdict(await run(process.execPath, oracle.args, dir, oracle.input));
-    if (verdict !== null) return { killer: oracle.name, detail: verdict };
-  }
-  return { killer: null, detail: "agrees with every certified Z3 replay row" };
+  const probes = astCheckOracle(replay);
+  return new Map(targets.map((t) => [t.rel, [replayOracle("z3-replay", replay, t.slice), gaps, full, probes]]));
 }
 
 function assertIsolatedRegularFile(dir: string, file: string): void {
@@ -107,7 +100,7 @@ function assertIsolatedRegularFile(dir: string, file: string): void {
   if (!fileReal.startsWith(`${rootReal}${path.sep}`)) throw new Error(`refusing to mutate path outside ${rootReal}: ${fileReal}`);
 }
 
-async function verifyPristineOracles(dirs: string[], chains: Map<string, Oracle[]>): Promise<void> {
+async function verifyPristineOracles(dirs: string[], chains: Map<string, Oracle[]>, controlDir: string): Promise<void> {
   const seen = new Set<Oracle>();
   const checks: { rel: string; oracle: Oracle }[] = [];
   for (const [rel, oracles] of chains) {
@@ -123,7 +116,7 @@ async function verifyPristineOracles(dirs: string[], chains: Map<string, Oracle[
       const check = checks[next];
       next += 1;
       if (check === undefined) return;
-      const pristine = await judge(dir, [check.oracle]);
+      const pristine = await judge(dir, [check.oracle], controlDir);
       if (pristine.killer !== null) {
         throw new Error(`pristine ${check.rel} disagrees with certified oracle ${pristine.killer}: ${pristine.detail}`);
       }
@@ -132,7 +125,7 @@ async function verifyPristineOracles(dirs: string[], chains: Map<string, Oracle[
   await Promise.all(dirs.map(worker));
 }
 
-async function replayMutants(dirs: string[], mutants: Mutant[], chains: Map<string, Oracle[]>) {
+async function replayMutants(dirs: string[], mutants: Mutant[], chains: Map<string, Oracle[]>, controlDir: string) {
   const results = new Map<string, { killer: string | null; detail: string }>();
   let next = 0;
   const worker = async (dir: string): Promise<void> => {
@@ -145,7 +138,7 @@ async function replayMutants(dirs: string[], mutants: Mutant[], chains: Map<stri
       const original = readFileSync(file, "utf8");
       writeFileSync(file, mutant.text);
       try {
-        results.set(mutant.id, await judge(dir, required(chains.get(mutant.rel), `oracle chain for ${mutant.rel}`)));
+        results.set(mutant.id, await judge(dir, required(chains.get(mutant.rel), `oracle chain for ${mutant.rel}`), controlDir));
       } finally {
         writeFileSync(file, original);
       }
@@ -188,7 +181,7 @@ async function main(): Promise<number> {
     if (stat.isSymbolicLink() || !stat.isFile()) throw new Error(`target ${t.rel} must be a regular file`);
   }
   const originals = new Map(targets.map((t) => [t.rel, readFileSync(path.join(ROOT, t.rel), "utf8")]));
-  const generated = targets.flatMap((t) => generateMutants(t.rel, required(originals.get(t.rel), `original ${t.rel}`), t.functions));
+  const generated = targets.flatMap((t) => generateMutants(t.rel, required(originals.get(t.rel), `original ${t.rel}`), t.excludeFunctions));
   assertUniqueEquivalenceKeys(generated);
   const { live: allLive, invalid, typeOnly } = transpileFilter(generated, originals);
   assertLiveEquivalences(new Set(allLive.map(equivalenceKey)), targets.length === MUTATION_TARGETS.length ? undefined : new Set(originals.keys()));
@@ -213,13 +206,15 @@ async function main(): Promise<number> {
   try {
     const dirs = Array.from({ length: Math.max(1, Math.min(workerCount, live.length)) }, (_, i) => path.join(scratch, `w${i}`));
     for (const dir of dirs) prepareCopy(dir);
+    const controlDir = path.join(scratch, "control");
+    prepareCopy(controlDir);
     const firstDir = required(dirs[0], "first worker dir");
     const [replay, anchors] = await Promise.all([certify(pythonPath, firstDir, scratch), anchorVerdicts(pythonPath, live)]);
     const chains = oracleChains(targets, replay);
-    await verifyPristineOracles(dirs, chains);
+    await verifyPristineOracles(dirs, chains, controlDir);
     const rows = Object.values(replay.certified).reduce((acc, list) => acc + list.length, 0);
     console.log(`oracle: ${rows} Z3-certified rows from ${REPLAY_RUNNER} and ${replay.gapCases.length} federal gap-sweep rows; pristine engine agrees`);
-    const verdicts = await replayMutants(dirs, live, chains);
+    const verdicts = await replayMutants(dirs, live, chains, controlDir);
     const outcomes: Outcome[] = live.map((mutant) => ({ mutant, ...required(verdicts.get(mutant.id), `verdict for ${mutant.id}`), anchor: anchors.get(mutant.id) ?? null }));
     const equivalents = outcomes.filter((o) => equivalentIds.has(o.mutant.id));
     const stale = equivalents.filter((o) => o.killer !== null);

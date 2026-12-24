@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   checkDocContent,
   checkMutationFloors,
@@ -153,6 +153,28 @@ describe("mutation gate strict semantic kill policy", () => {
     expect(report([killedOutcome], [], false, [target])).toBe(0);
   });
 
+  it("reports isolated AST contract probe kills separately from certified Z3 replay", () => {
+    const target = firstTarget();
+    const probeOutcome: Outcome = {
+      mutant: sampleMutant({ rel: target.rel }),
+      killer: "ast-check",
+      detail: "probe failed RangeError",
+      anchor: null,
+    };
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, "log").mockImplementation((...values: unknown[]) => {
+      lines.push(values.map(String).join(" "));
+    });
+    try {
+      expect(report([probeOutcome], [], true, [target])).toBe(0);
+    } finally {
+      spy.mockRestore();
+    }
+    const output = lines.join("\n");
+    expect(output).toContain("killed[ast-check]");
+    expect(output).toContain("0 by certified Z3 replay, 1 by isolated AST contract probes");
+  });
+
   it("does not count declared equivalent mutants as survived", () => {
     const target = firstTarget();
     const equivOutcome: Outcome = { mutant: sampleMutant({ rel: target.rel }), killer: null, detail: "", anchor: null };
@@ -187,7 +209,7 @@ describe("shrink-only anchored coverage manifest", () => {
     if (!firstAllowlisted) throw new Error("allowlist must not be empty");
     const swapped = evaluateCoverageManifest(
       [...anchored.filter((rel) => rel !== firstAllowlisted.rel), newAnchored],
-      [...MUTATION_TARGETS, { rel: firstAllowlisted.rel, functions: ["calculateNewAnchoredForm"], slice: [firstAllowlisted.targetSlice] }],
+      [...MUTATION_TARGETS, { rel: firstAllowlisted.rel, slice: [firstAllowlisted.targetSlice] }],
       [
         ...UNCOVERED_ANCHORED_ALLOWLIST.filter((entry) => entry.rel !== firstAllowlisted.rel),
         { rel: newAnchored, wave: firstAllowlisted.wave, targetSlice: firstAllowlisted.targetSlice },

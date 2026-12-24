@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 export interface ProcResult {
   code: number | null;
@@ -21,14 +22,17 @@ export interface Oracle {
   name: string;
   args: string[];
   input: string;
+  timeoutMs?: number;
   verdict(result: ProcResult): string | null;
 }
 
 export const REPLAY_RUNNER = "formal/z3/bun_sync_runner.js";
+export const AST_CHECK_RUNNER = "formal/z3/bun_sync_ast_checks.js";
 export const GAP_RUNNER = "formal/z3/bun_sync_federal_gaps_sweep.js";
 const ORACLE_TASKS = "minimal_drop_and_bun_check,federal_gaps_sweep";
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
-export function run(command: string, args: string[], cwd: string, input = "", env: NodeJS.ProcessEnv = process.env): Promise<ProcResult> {
+export function run(command: string, args: string[], cwd: string, input = "", env: NodeJS.ProcessEnv = process.env, timeoutMs = 120_000): Promise<ProcResult> {
   return new Promise((resolve) => {
     const child = spawn(command, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
     const out: Buffer[] = [];
@@ -36,9 +40,10 @@ export function run(command: string, args: string[], cwd: string, input = "", en
     let timedOut = false;
     let spawnError: string | null = null;
     const timer = setTimeout(() => {
+      if (child.exitCode !== null || child.signalCode !== null) return;
       timedOut = true;
       child.kill("SIGKILL");
-    }, 120_000);
+    }, timeoutMs);
     child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
     child.stderr.on("data", (chunk: Buffer) => err.push(chunk));
     child.on("error", (error) => {
@@ -62,11 +67,11 @@ export function run(command: string, args: string[], cwd: string, input = "", en
 }
 
 const INFRA_ERROR_RE =
-  /Cannot find module|ResolveMessage|Failed to resolve|SyntaxError|ReferenceError|ENOENT|Unable to open|Unexpected token|ParseError/;
+  /Cannot find module|ResolveMessage|Failed to resolve|ENOENT|Unable to open|Unexpected token|ParseError/;
 
 function assertHealthyProcess(name: string, result: ProcResult): void {
   if (result.spawnError !== null) throw new Error(`${name} spawn failed: ${result.spawnError}`);
-  if (result.timedOut) throw new Error(`${name} timed out after 120s`);
+  if (result.timedOut) throw new Error(`${name} timed out`);
   if (result.signal !== null) throw new Error(`${name} terminated by signal ${result.signal}`);
   if (result.code !== 0 && INFRA_ERROR_RE.test(result.stderr)) {
     throw new Error(`${name} runner/module error (exit ${result.code}): ${errorLine(result)}`);
@@ -141,7 +146,7 @@ function firstDifference(actual: Record<string, unknown[]>, expected: Record<str
 }
 
 export function replayOracle(name: string, replay: CertifiedReplay, slice?: readonly string[]): Oracle {
-  const script = readFileSync(path.resolve(import.meta.dir, "../..", REPLAY_RUNNER), "utf8");
+  const script = readFileSync(path.resolve(REPO_ROOT, REPLAY_RUNNER), "utf8");
   const keep = slice ? new Set(slice.map((entry) => entry.split(".").at(-1) ?? entry)) : undefined;
   const expected = keep
     ? Object.fromEntries(Object.entries(replay.certified).map(([k, v]) => [k, keep.has(k) ? v : []]))
@@ -168,6 +173,28 @@ export function replayOracle(name: string, replay: CertifiedReplay, slice?: read
   };
 }
 
+export function astCheckOracle(replay: CertifiedReplay): Oracle {
+  const script = readFileSync(path.resolve(REPO_ROOT, AST_CHECK_RUNNER), "utf8");
+  return {
+    name: "ast-check",
+    args: ["-e", script],
+    input: JSON.stringify(replay.payload),
+    timeoutMs: 30_000,
+    verdict(result) {
+      if (result.timedOut && result.stdout.trim() === "RESULT ok") return null;
+      if (result.timedOut) throw new Error("ast-check timed out without confirmed mutant hang");
+      assertHealthyProcess("ast-check", result);
+      if (result.code !== 0) {
+        if (!/RangeError|Error:/.test(result.stderr)) {
+          throw new Error(`ast-check unrecognized nonzero exit ${result.code}: ${errorLine(result)}`);
+        }
+        return `probe failed ${errorLine(result)}`;
+      }
+      return result.stdout.trim() === "RESULT ok" ? null : `unexpected output ${result.stdout.trim().slice(0, 120)}`;
+    },
+  };
+}
+
 export function gapSweepOracle(replay: CertifiedReplay): Oracle {
   const count = String(replay.gapCases.length);
   return {
@@ -185,4 +212,66 @@ export function gapSweepOracle(replay: CertifiedReplay): Oracle {
       return result.stdout.trim() === count ? null : `count ${result.stdout.trim()}`;
     },
   };
+}
+
+export interface JudgeResult {
+  killer: string | null;
+  detail: string;
+}
+
+function completedProbe(oracle: Oracle, result: ProcResult): boolean {
+  return oracle.name === "ast-check" && result.stdout.trim() === "RESULT ok";
+}
+
+function timeoutKillDetail(oracle: Oracle): string {
+  return oracle.name === "ast-check"
+    ? "probe failed timed out after passing pristine control"
+    : `${oracle.name} timed out after passing pristine control`;
+}
+
+function assertPristineControlPasses(oracle: Oracle, control: ProcResult): void {
+  const prefix = `${oracle.name} timed out without a passing pristine control`;
+  if (control.timedOut || control.signal !== null || control.spawnError !== null || control.code !== 0) {
+    throw new Error(
+      `${prefix} (exit ${control.code}, signal ${control.signal}, control timed out ${control.timedOut})`,
+    );
+  }
+  let controlVerdict: string | null;
+  try {
+    controlVerdict = oracle.verdict(control);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`${prefix} (control ${message})`);
+  }
+  if (controlVerdict !== null) throw new Error(`${prefix} (control ${controlVerdict})`);
+}
+
+export async function judge(dir: string, oracles: Oracle[], controlDir: string): Promise<JudgeResult> {
+  for (const oracle of oracles) {
+    const result = await run(process.execPath, oracle.args, dir, oracle.input, process.env, oracle.timeoutMs);
+    if (completedProbe(oracle, result)) {
+      const verdict = oracle.verdict(result);
+      if (verdict !== null) return { killer: oracle.name, detail: verdict };
+      continue;
+    }
+    if (result.timedOut) {
+      const control = await run(process.execPath, oracle.args, controlDir, oracle.input, process.env, oracle.timeoutMs);
+      assertPristineControlPasses(oracle, control);
+      const repeat = await run(process.execPath, oracle.args, dir, oracle.input, process.env, oracle.timeoutMs);
+      if (repeat.timedOut) {
+        if (completedProbe(oracle, repeat)) {
+          const repeatedVerdict = oracle.verdict(repeat);
+          if (repeatedVerdict !== null) return { killer: oracle.name, detail: repeatedVerdict };
+          continue;
+        }
+        return { killer: oracle.name, detail: timeoutKillDetail(oracle) };
+      }
+      const repeatedVerdict = oracle.verdict(repeat);
+      if (repeatedVerdict !== null) return { killer: oracle.name, detail: repeatedVerdict };
+      continue;
+    }
+    const verdict = oracle.verdict(result);
+    if (verdict !== null) return { killer: oracle.name, detail: verdict };
+  }
+  return { killer: null, detail: "agrees with every certified Z3 replay row" };
 }
