@@ -19,12 +19,13 @@ describe("export-gates parallel runner", () => {
     const formalDir = "formal";
     const specs = defaultExportGateChecks({ formalDir, bunPath: "/usr/local/bin/bun" });
 
-    expect(specs.map((spec) => spec.name)).toEqual(["export-reconciliation", "export-gate", "readiness-matrix"]);
+    expect(specs.map((spec) => spec.name)).toEqual(["export-reconciliation", "export-gate", "readiness-matrix", "schema-parity-2026"]);
     expect(specs.every((spec) => spec.command === "/usr/local/bin/bun")).toBe(true);
     expect(specs.map((spec) => path.basename(spec.args[0]!))).toEqual([
       "check-export-reconciliation.ts",
       "check-export-gate.ts",
       "check-readiness-matrix.ts",
+      "check-2026-schema-parity.ts",
     ]);
 
     const reconciliation = specs.find((spec) => spec.name === "export-reconciliation");

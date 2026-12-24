@@ -36,6 +36,34 @@ export const FORM_8839_FIELDS = {
   line18NonrefundableCredit: p1("f1_50[0]"),
 } as const;
 
+export interface Form8839FieldMap {
+  readonly line2MaxPerChild: readonly string[];
+  readonly line3PriorYearNo: string;
+  readonly line3PriorYearYes: string;
+  readonly line3PriorYearAmounts: readonly string[];
+  readonly line4AfterPriorYear: readonly string[];
+  readonly line5QualifiedExpenses: readonly string[];
+  readonly line6SmallerOfLine4OrLine5: readonly string[];
+  readonly line7Magi: string;
+  readonly line8No: string;
+  readonly line8Yes: string;
+  readonly line8ExcessMagi: string;
+  readonly line9RatioWhole: string;
+  readonly line9RatioDecimal: string;
+  readonly line10PhaseoutReduction: readonly string[];
+  readonly line11aAfterPhaseout: readonly string[];
+  readonly line11bRefundablePerChild: readonly string[];
+  readonly line11cRefundableTotal: string;
+  readonly line12TotalAfterPhaseout: string;
+  readonly line13RefundableCredit: string;
+  readonly line14NonrefundableCurrentYear: string;
+  readonly line15CarryforwardIn: string;
+  readonly line16TotalNonrefundableAvailable: string;
+  readonly line17TaxLimit: string;
+  readonly line18NonrefundableCredit: string;
+  readonly line18bCarryforwardOut?: string;
+}
+
 export function form8839Triggered(_input: TaxReturnInput, result: TaxCalculationResult): boolean {
   const form = result.federal.individualBreaks?.adoptionCredit;
   return (form?.nonrefundableCreditCents ?? 0) > 0 || (form?.refundableCreditCents ?? 0) > 0 || (form?.carryforwardOutCents ?? 0) > 0;
@@ -55,13 +83,13 @@ function writeChildCell(writer: SupportingFieldWriter, field: string | undefined
   else writer.amount(field, value);
 }
 
-export function mapForm8839Fields(input: TaxReturnInput, result: TaxCalculationResult): SupportingFormFields {
+export function mapForm8839WithFields(input: TaxReturnInput, result: TaxCalculationResult, fields: Form8839FieldMap): SupportingFormFields {
   const { federal } = result;
   const out = supportingFieldWriter(federal.roundingMode);
   const form = federal.individualBreaks?.adoptionCredit;
   if (!form || !form8839Triggered(input, result)) return out.done();
 
-  const F = FORM_8839_FIELDS;
+  const F = fields;
   const children = form.children;
   const inputChildren = input.adoptionCredit?.children ?? [];
   const adoptionParams = individualBreaksParamsFor(result.federal.taxYear).adoption;
@@ -138,6 +166,9 @@ export function mapForm8839Fields(input: TaxReturnInput, result: TaxCalculationR
   out.amount(F.line16TotalNonrefundableAvailable, form.nonrefundableAvailableCents);
   out.amount(F.line17TaxLimit, form.taxLimitCents);
   out.amount(F.line18NonrefundableCredit, form.nonrefundableCreditCents);
+  if (F.line18bCarryforwardOut) {
+    out.nonZero(F.line18bCarryforwardOut, form.carryforwardOutCents);
+  }
 
   if (
     children.some((child) => child.refundableCreditCents > adoptionParams.refundableCapCents) ||
@@ -155,4 +186,8 @@ export function mapForm8839Fields(input: TaxReturnInput, result: TaxCalculationR
     );
   }
   return out.done();
+}
+
+export function mapForm8839Fields(input: TaxReturnInput, result: TaxCalculationResult): SupportingFormFields {
+  return mapForm8839WithFields(input, result, FORM_8839_FIELDS);
 }

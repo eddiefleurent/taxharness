@@ -16,6 +16,13 @@ export const EXPORT_RECONCILIATION_TEMPLATE_INPUTS = [
   "config/forms-2025.manifest.json",
 ] as const;
 
+const SCHEMA_PARITY_2026_INPUTS = [
+  "assets/forms/2025/*.pdf",
+  "assets/forms/2026/*.pdf",
+  "config/forms-2026.manifest.json",
+  "scripts/dev/form-manifest.ts",
+] as const;
+
 export function exportGateCacheMap(formalDir: string): Record<string, Omit<FormalCacheSpec, "name" | "cwd">> {
   const formal = (file: string) => path.join(formalDir, file);
   const commonInputs = ["tsconfig.json", "package.json", path.join(formalDir, "**/*.ts")];
@@ -26,6 +33,10 @@ export function exportGateCacheMap(formalDir: string): Record<string, Omit<Forma
     },
     "export-gate": { entrypoints: [formal("export/check-export-gate.ts")], extraInputs: [...commonInputs] },
     "readiness-matrix": { entrypoints: [formal("federal/check-readiness-matrix.ts")], extraInputs: [...commonInputs] },
+    "schema-parity-2026": {
+      entrypoints: ["scripts/verify/check-2026-schema-parity.ts"],
+      extraInputs: ["tsconfig.json", "package.json", ...SCHEMA_PARITY_2026_INPUTS],
+    },
   };
 }
 
@@ -46,6 +57,13 @@ export function defaultExportGateChecks(options: Pick<RunnerOptions, "formalDir"
       command: options.bunPath,
       args: [formal("federal/check-readiness-matrix.ts")],
       cache: caches["readiness-matrix"],
+    },
+    {
+      name: "schema-parity-2026",
+      command: options.bunPath,
+      args: ["scripts/verify/check-2026-schema-parity.ts"],
+      env: { TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES: "1" },
+      cache: caches["schema-parity-2026"],
     },
   ];
 }
