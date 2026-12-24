@@ -175,7 +175,7 @@ def _ordered_reconcilers() -> dict[str, list[str]]:
             'const note = loan.kind === "formal_note" || endingBalance > OPEN_ACCOUNT_NOTE_THRESHOLD_CENTS;',
             "const distributionGainCents = Math.max(0, sumSafeCents([line6, -line5]));",
             "const line7 = Math.max(0, sumSafeCents([line5, -line6]));",
-            "const netIncreaseCents = sumSafeCents([line4, -line6, -currentNondeductibleCents, -currentLossTotalCents]);",
+            "const netIncreaseCents = sumSafeCents([line4, -line6, -line9, -lossTotal]);",
             "const restoration = proRataShares(Math.max(0, netIncreaseCents), priorReduction);",
             "const nondedFromStock = elect ? 0 : Math.min(line7, line9);",
             "const stockForLosses = Math.max(0, sumSafeCents([line10, -line12]));",

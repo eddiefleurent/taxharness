@@ -55,26 +55,23 @@ describe("Form 7203 worked examples (IRC 1366(d), 1367, 1368; Reg. 1.1367-1(f)-(
     expect(loan?.line31EndingDebtBasisCents).toBe(dollars(8_500));
   });
 
-  it("excludes prior-year loss and nondeductible carryovers from debt restoration net increase while still absorbing them after restoration", () => {
+  it("includes prior-year nondeductible carryovers in net increase before restoring debt basis", () => {
     const r = calculateForm7203(
       scorp({
-        increases: { ordinaryBusinessIncomeCents: dollars(50_000) },
-        nondeductibleCarryoverCents: dollars(10_000),
-        losses: { ordinaryBusiness: { currentCents: 0, carryoverCents: dollars(40_000) } },
-        loans: [{ id: "note", beginningBalanceCents: dollars(50_000), beginningDebtBasisCents: 0, repaymentCents: dollars(50_000) }],
+        increases: { ordinaryBusinessIncomeCents: dollars(1_000) },
+        nondeductibleCarryoverCents: dollars(600),
+        loans: [{ id: "note", beginningBalanceCents: dollars(1_000), beginningDebtBasisCents: 0 }],
       }),
     );
     const loan = r.loans[0];
-    expect(r.netIncreaseCents).toBe(dollars(50_000));
-    expect(r.line12DebtRestorationCents).toBe(dollars(50_000));
-    expect(loan?.line23RestorationCents).toBe(dollars(50_000));
-    expect(loan?.line24DebtBasisBeforeRepaymentCents).toBe(dollars(50_000));
-    expect(loan?.line26NontaxableRepaymentCents).toBe(dollars(50_000));
-    expect(loan?.line34RepaymentGainCents).toBe(0);
-    expect(r.line9NondeductibleCents).toBe(dollars(10_000));
-    expect(r.line10BeforeLossesCents).toBe(dollars(40_000));
-    expect(r.allowedLossCents).toBe(0);
-    expect(r.suspendedLossCents).toBe(dollars(40_000));
+    expect(r.line9NondeductibleCents).toBe(dollars(600));
+    expect(r.line10BeforeLossesCents).toBe(dollars(400));
+    expect(r.netIncreaseCents).toBe(dollars(400));
+    expect(r.line12DebtRestorationCents).toBe(dollars(400));
+    expect(loan?.line23RestorationCents).toBe(dollars(400));
+    expect(loan?.line24DebtBasisBeforeRepaymentCents).toBe(dollars(400));
+    expect(loan?.line31EndingDebtBasisCents).toBe(dollars(400));
+    expect(r.line15EndingStockBasisCents).toBe(0);
   });
 
   it("treats a distribution in excess of stock basis as capital gain and leaves basis at zero", () => {
@@ -248,7 +245,7 @@ describe("Form 7203 properties against exact rational oracles", () => {
     );
   });
 
-  it("excludes prior-year loss and nondeductible carryovers from debt restoration and loan repayment gain across multiple loans (IRC 1367(b)(2)(B))", () => {
+  it("includes prior-year loss and nondeductible carryovers in debt restoration and loan repayment gain across multiple loans (IRC 1367(b)(2)(B))", () => {
     fc.assert(
       fc.property(
         fc.nat({ max: 5_000_000 }),
@@ -289,23 +286,24 @@ describe("Form 7203 properties against exact rational oracles", () => {
               losses: { ordinaryBusiness: { currentCents: curLoss, carryoverCents: carryLoss } },
             }),
           );
-          const expectedNetIncrease = income - dist - curNonded - curLoss;
+          const expectedNetIncrease = income - dist - curNonded - carryNonded - curLoss - carryLoss;
           const red1 = face1 - basis1;
           const red2 = face2 - basis2;
           const totalRed = red1 + red2;
           const expectedRestored = Math.min(totalRed, Math.max(0, expectedNetIncrease));
+          const withoutExpectedNet = income - dist - curNonded - curLoss;
 
           expect(withCarry.netIncreaseCents).toBe(expectedNetIncrease);
           expect(withCarry.line12DebtRestorationCents).toBe(expectedRestored);
-          expect(withCarry.netIncreaseCents).toBe(withoutCarry.netIncreaseCents);
-          expect(withCarry.line12DebtRestorationCents).toBe(withoutCarry.line12DebtRestorationCents);
+          expect(withoutCarry.netIncreaseCents).toBe(withoutExpectedNet);
+          expect(withoutCarry.line12DebtRestorationCents).toBe(Math.min(totalRed, Math.max(0, withoutExpectedNet)));
+          expect(withCarry.netIncreaseCents).toBe(withoutExpectedNet - carryNonded - carryLoss);
+          expect(withCarry.line12DebtRestorationCents).toBeLessThanOrEqual(withoutCarry.line12DebtRestorationCents);
 
           const l1 = withCarry.loans[0];
           const l2 = withCarry.loans[1];
-          const w1 = withoutCarry.loans[0];
-          const w2 = withoutCarry.loans[1];
-          expect(l1?.line23RestorationCents).toBe(w1?.line23RestorationCents);
-          expect(l2?.line23RestorationCents).toBe(w2?.line23RestorationCents);
+          expect(l1?.line23RestorationCents ?? 0).toBeGreaterThanOrEqual(0);
+          expect(l2?.line23RestorationCents ?? 0).toBeGreaterThanOrEqual(0);
           expect((l1?.line23RestorationCents ?? 0) + (l2?.line23RestorationCents ?? 0)).toBe(expectedRestored);
           expect(l1?.line23RestorationCents ?? 0).toBeLessThanOrEqual(red1);
           expect(l2?.line23RestorationCents ?? 0).toBeLessThanOrEqual(red2);
@@ -314,16 +312,16 @@ describe("Form 7203 properties against exact rational oracles", () => {
             expect(Math.abs((l2?.line23RestorationCents ?? 0) * totalRed - expectedRestored * red2)).toBeLessThanOrEqual(totalRed);
           }
 
-          for (const [loan, baseLoan, face, basis, repay] of [
-            [l1, w1, face1, basis1, repay1],
-            [l2, w2, face2, basis2, repay2],
+          for (const [loan, face, basis, repay] of [
+            [l1, face1, basis1, repay1],
+            [l2, face2, basis2, repay2],
           ] as const) {
             const beforeRepay = basis + (loan?.line23RestorationCents ?? 0);
             expect(loan?.line24DebtBasisBeforeRepaymentCents).toBe(beforeRepay);
-            expect(loan?.line26NontaxableRepaymentCents).toBe(baseLoan?.line26NontaxableRepaymentCents);
-            expect(loan?.line34RepaymentGainCents).toBe(baseLoan?.line34RepaymentGainCents);
             const nontax = loan?.line26NontaxableRepaymentCents ?? 0;
             expect(nontax + (loan?.line34RepaymentGainCents ?? 0)).toBe(repay);
+            expect(nontax).toBeLessThanOrEqual(repay);
+            expect(nontax).toBeLessThanOrEqual(beforeRepay);
             expect(Math.abs(2 * nontax * face - 2 * repay * beforeRepay)).toBeLessThanOrEqual(face);
           }
 

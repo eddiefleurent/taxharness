@@ -143,14 +143,14 @@ export function calculateForm7203(input: SCorpBasisInput): Form7203Result {
   const line6 = input.distributionsCents;
   const distributionGainCents = Math.max(0, sumSafeCents([line6, -line5]));
   const line7 = Math.max(0, sumSafeCents([line5, -line6]));
-  const currentNondeductibleCents = sumSafeCents([
+  const line9 = sumSafeCents([
     input.nondeductibleExpensesCents,
     input.oilGasDepletionCents,
     input.businessCreditBasisReductionCents,
+    input.nondeductibleCarryoverCents,
   ]);
-  const line9 = sumSafeCents([currentNondeductibleCents, input.nondeductibleCarryoverCents]);
-  const currentLossTotalCents = sumSafeCents(lossAmounts(input.losses).map((row) => row.currentCents));
-  const netIncreaseCents = sumSafeCents([line4, -line6, -currentNondeductibleCents, -currentLossTotalCents]);
+  const lossTotal = sumSafeCents(lossAmounts(input.losses).flatMap((row) => [row.currentCents, row.carryoverInCents]));
+  const netIncreaseCents = sumSafeCents([line4, -line6, -line9, -lossTotal]);
   const loansIn = input.loans.map((loan) => ({ loan, direct: loan.kind !== "guarantee" }));
   if (loansIn.some((l) => !l.direct))
     warnings.push({
