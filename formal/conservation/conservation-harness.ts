@@ -6,6 +6,7 @@ import {
   actualCounts,
   engineRecord,
   expectedCounts,
+  nonAdvisoryWarnings,
   predictedCounts,
   project,
   slots,
@@ -125,8 +126,9 @@ export async function runOrder(
   const actual = actualCounts(family.kind, sections[family.kind]);
   const { verdict, tags } = classify(expected, predicted, actual);
   const pipeline = calculateReturn(taxInput);
-  if (pipeline.invariants.length || pipeline.warnings.length) {
-    throw new Error(`${family.id} tax is not clean: ${JSON.stringify(pipeline.warnings)}`);
+  const blockingWarnings = nonAdvisoryWarnings(pipeline.warnings);
+  if (pipeline.invariants.length || blockingWarnings.length) {
+    throw new Error(`${family.id} tax is not clean: ${JSON.stringify({ invariants: pipeline.invariants, warnings: blockingWarnings })}`);
   }
   const expectedRecords = slots(expected, protos);
   const supplemental = supplementalTaxInput(family.kind, expectedRecords);

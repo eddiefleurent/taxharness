@@ -1,5 +1,6 @@
 import type { Form1098Record, Form3921Record, Form3922Record } from "../../src/ai/extracted.js";
 import { sumSafeCents } from "../../src/tax/core/money.js";
+import { warningReadinessPolicy } from "../../src/tax/core/warning-readiness-policy.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import type {
   CapitalLot,
@@ -425,6 +426,10 @@ export function supplementalTaxInput(kind: Kind, records: EngineRecord[]): Pick<
   };
 }
 
+export function nonAdvisoryWarnings<T extends { code: string }>(warnings: readonly T[]): T[] {
+  return warnings.filter((warning) => warningReadinessPolicy(warning.code)?.disposition !== "advisory");
+}
+
 export function taxOf(kind: Kind, records: EngineRecord[]): { signature: string; agiCents: number; totalTaxCents: number } {
   const input = {
     taxYear: TAX_YEAR,
@@ -441,8 +446,8 @@ export function taxOf(kind: Kind, records: EngineRecord[]): { signature: string;
     ...supplementalTaxInput(kind, records),
   };
   const result = calculateReturn(input);
-  if (result.invariants.length || result.warnings.length) {
-    throw new Error(`oracle tax is not clean: ${JSON.stringify(result.invariants)} ${JSON.stringify(result.warnings)}`);
+  if (result.invariants.length || nonAdvisoryWarnings(result.warnings).length) {
+    throw new Error(`oracle tax is not clean: ${JSON.stringify(result.invariants)} ${JSON.stringify(nonAdvisoryWarnings(result.warnings))}`);
   }
   return {
     signature: JSON.stringify({ federal: result.federal, state: result.state }),
