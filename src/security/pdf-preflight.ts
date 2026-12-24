@@ -143,6 +143,7 @@ interface PreflightScanResult {
 function scanCompressedStructures(bytes: Uint8Array, maxTotalBytes: number): PreflightScanResult {
   const spans: StreamSpan[] = [];
   const excludedRanges: ByteRange[] = [];
+  const streamEndAt = new Map<number, number>();
   const [seenStreamStarts, seenDictStarts, seenTypeOffsets] = [new Set<number>(), new Set<number>(), new Map<number, number>()];
   const valueAfter = typeValueScanner(bytes);
   const loop2Budget = { remaining: bytes.length * 2 + 262_144 };
@@ -208,6 +209,7 @@ function scanCompressedStructures(bytes: Uint8Array, maxTotalBytes: number): Pre
       }
       spans.push({ filterRef: dictInfo.filterRef, kind, start: span.start, end: span.end, filters });
       excludedRanges.push({ start: span.start, end: span.end });
+      streamEndAt.set(span.start, span.end);
     }
     return span.afterEndstream;
   };
@@ -235,11 +237,17 @@ function scanCompressedStructures(bytes: Uint8Array, maxTotalBytes: number): Pre
 
   let commentEnd = 0;
   for (let i = 0; i < bytes.length; i++) {
+    const bodyEnd = streamEndAt.get(i);
+    if (bodyEnd !== undefined && bodyEnd > i) {
+      i = bodyEnd - 1;
+      continue;
+    }
     const b = bytes[i];
     if (b === 0x25 && i >= commentEnd) commentEnd = skipComment(bytes, i, bytes.length);
     if (i >= commentEnd && (b === 0x28 || (b === 0x3c && bytes[i + 1] !== 0x3c))) {
       const next = b === 0x28 ? skipLiteralString(bytes, i, bytes.length) : skipHexString(bytes, i, bytes.length);
-      loop2Budget.remaining -= (next < 0 ? bytes.length : next) - i - 1;
+      const failEnd = b === 0x28 ? bytes.length : i + 2;
+      loop2Budget.remaining -= (next < 0 ? failEnd : next) - i - 1;
       if (loop2Budget.remaining < 0) throwTooComplex();
       if (next > i) i = next - 1;
       continue;

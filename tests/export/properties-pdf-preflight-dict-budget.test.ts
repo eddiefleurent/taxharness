@@ -1,5 +1,5 @@
 import { deflateSync } from "node:zlib";
-import { PDFDocument, PDFString } from "pdf-lib";
+import { PDFDocument, PDFRawStream, PDFString } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import {
   countPdfPageObjects,
@@ -105,17 +105,34 @@ describe("compressed PDF scan work", () => {
     },
   );
 
-  it.each([1_000, 10_000])("rejects %i unmatched opening parentheses in a stream body without unbounded rescanning", async (count) => {
-    const pdf = wrapStreamPdf("/Filter /FlateDecode", encoder.encode("(".repeat(count)));
-    const started = performance.now();
-    await expect(preflightPdfBytes(pdf, 20_000_000)).rejects.toMatchObject({ reason: "too_complex" });
-    expect(performance.now() - started).toBeLessThan(250);
-  });
+  it.each([1_000, 10_000])(
+    "treats %i unmatched opening parentheses in a filtered stream body as binary data without rescanning",
+    async (count) => {
+      const pdf = wrapStreamPdf("/Filter /FlateDecode", encoder.encode("(".repeat(count)));
+      const started = performance.now();
+      expect(preflightPdfStructure(pdf, 20_000_000)).toEqual({ compressed: false });
+      await expect(preflightPdfBytes(pdf, 20_000_000)).rejects.toMatchObject({ reason: "unreadable" });
+      expect(performance.now() - started).toBeLessThan(250);
+    },
+  );
 
   it("accepts a stream body with one unmatched opening parenthesis", async () => {
     const pdf = wrapStreamPdf("", encoder.encode(`(${"x".repeat(32)}`));
     expect(preflightPdfStructure(pdf, 20_000_000)).toEqual({ compressed: false });
     await expect(preflightPdfBytes(pdf, 20_000_000)).resolves.toEqual({ compressed: false });
+  });
+
+  it("accepts a valid 1 MiB PDF whose binary stream contains early non-hex less-than bytes", async () => {
+    const doc = await PDFDocument.create();
+    doc.addPage([200, 200]);
+    const body = encoder.encode("<z".repeat(512 * 1024));
+    doc.context.register(PDFRawStream.of(doc.context.obj({ Length: body.byteLength }), body));
+    const bytes = await doc.save({ useObjectStreams: false });
+    const loaded = await PDFDocument.load(bytes);
+    expect(loaded.getPageCount()).toBe(1);
+    expect(bytes.byteLength).toBeGreaterThan(1024 * 1024);
+    expect(preflightPdfStructure(bytes, 20_000_000)).toEqual({ compressed: false });
+    await expect(preflightPdfBytes(bytes, 20_000_000)).resolves.toEqual({ compressed: false });
   });
 
   it.each(["ObjStm", "XRef"])("detects a nested %s stream dictionary between comment lines containing parentheses", async (kind) => {
@@ -192,13 +209,13 @@ describe("compressed PDF scan work", () => {
     expect(loaded.getPageCount()).toBe(1);
   });
 
-  it.each([50, 200])("rejects %i overlapping inferred stream bodies without /Length using bounded scan work", async (count) => {
+  it.each([50, 200])("skips %i repeated inferred stream markers inside one bounded stream body without rescanning", async (count) => {
     const blocks = Array.from({ length: count }, () => "<< /X /Type >> stream\n").join("");
     const bytes = encoder.encode(`%PDF-1.5\n<< /Outer 1\n${blocks}${"A".repeat(512 * 1024)}\nendstream >>\n%%EOF\n`);
     const started = performance.now();
-    await expect(preflightPdfBytes(bytes, 20_000_000)).rejects.toMatchObject({ reason: "too_complex" });
+    expect(preflightPdfStructure(bytes, 20_000_000)).toEqual({ compressed: false });
+    await expect(preflightPdfBytes(bytes, 20_000_000)).resolves.toEqual({ compressed: false });
     expect(performance.now() - started).toBeLessThan(250);
-    expect(() => preflightPdfStructure(bytes, 20_000_000)).toThrow("too_complex");
   });
 
   it("accepts an inferred stream dictionary without /Length when its body fits the scan budget", async () => {
