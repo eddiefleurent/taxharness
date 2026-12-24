@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
+import { type FilingStatus, type TaxReturnInputDraft, TaxReturnInputSchema, type TaxYear } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { runProperty } from "../helpers/property-harness.js";
 
@@ -346,5 +346,221 @@ describe("late Schedule 1 deductions feed every MAGI gate", () => {
     expect(nolWithRental.invariants).toEqual([]);
     expect(nolWithRental.federal.nolCarryforward?.allowedDeductionCents).toBe(dollars(30_000));
     expect(nolWithRental.federal.passiveLossAllowedCents).toBe(passiveAllowanceOracle(dollars(20_000), dollars(90_000)));
+  });
+});
+
+const SLI_PHASEOUT_ORACLE: Record<TaxYear, Record<FilingStatus, readonly [number, number] | null>> = {
+  2022: {
+    single: [dollars(70_000), dollars(85_000)],
+    hoh: [dollars(70_000), dollars(85_000)],
+    mfj: [dollars(145_000), dollars(175_000)],
+    mfs: null,
+  },
+  2023: {
+    single: [dollars(75_000), dollars(90_000)],
+    hoh: [dollars(75_000), dollars(90_000)],
+    mfj: [dollars(155_000), dollars(185_000)],
+    mfs: null,
+  },
+  2024: {
+    single: [dollars(80_000), dollars(95_000)],
+    hoh: [dollars(80_000), dollars(95_000)],
+    mfj: [dollars(165_000), dollars(195_000)],
+    mfs: null,
+  },
+  2025: {
+    single: [dollars(85_000), dollars(100_000)],
+    hoh: [dollars(85_000), dollars(100_000)],
+    mfj: [dollars(170_000), dollars(200_000)],
+    mfs: null,
+  },
+  2026: {
+    single: [dollars(85_000), dollars(100_000)],
+    hoh: [dollars(85_000), dollars(100_000)],
+    mfj: [dollars(175_000), dollars(205_000)],
+    mfs: null,
+  },
+};
+
+const F8815_PHASEOUT_ORACLE: Record<TaxYear, Record<FilingStatus, readonly [number, number] | null>> = {
+  2022: {
+    single: [dollars(85_800), dollars(100_800)],
+    hoh: [dollars(85_800), dollars(100_800)],
+    mfj: [dollars(128_650), dollars(158_650)],
+    mfs: null,
+  },
+  2023: {
+    single: [dollars(91_850), dollars(106_850)],
+    hoh: [dollars(91_850), dollars(106_850)],
+    mfj: [dollars(137_800), dollars(167_800)],
+    mfs: null,
+  },
+  2024: {
+    single: [dollars(96_800), dollars(111_800)],
+    hoh: [dollars(96_800), dollars(111_800)],
+    mfj: [dollars(145_200), dollars(175_200)],
+    mfs: null,
+  },
+  2025: {
+    single: [dollars(99_500), dollars(114_500)],
+    hoh: [dollars(99_500), dollars(114_500)],
+    mfj: [dollars(149_250), dollars(179_250)],
+    mfs: null,
+  },
+  2026: {
+    single: [dollars(101_800), dollars(116_800)],
+    hoh: [dollars(101_800), dollars(116_800)],
+    mfj: [dollars(152_650), dollars(182_650)],
+    mfs: null,
+  },
+};
+
+const ALL_YEARS: readonly TaxYear[] = [2022, 2023, 2024, 2025, 2026];
+const ALL_STATUSES: readonly FilingStatus[] = ["single", "hoh", "mfj", "mfs"];
+
+function sliDeductionOracle(year: TaxYear, status: FilingStatus, magiCents: number, interestCents: number, disqualified = false): number {
+  const range = SLI_PHASEOUT_ORACLE[year][status];
+  if (!range || disqualified) return 0;
+  return ratioReductionOracle(Math.min(interestCents, dollars(2_500)), magiCents, range[0], range[1]);
+}
+
+describe("student loan MAGI adds back IRC 135 savings bond and IRC 137 adoption exclusions", () => {
+  it("eliminates the 2025 single Form 8815 exclusion and employer adoption benefit deduction overstatements", () => {
+    const withBond = calculateReturn(
+      baseReturn(dollars(85_000), {
+        form1099Ints: [{ id: "b1", payer: "Treasury", box1InterestCents: dollars(5_000) }],
+        form8815: {
+          totalProceedsCents: dollars(5_000),
+          interestRedeemedCents: dollars(5_000),
+          qualifiedHigherEducationExpensesCents: dollars(5_000),
+          nontaxableEducationalBenefitsCents: 0,
+        },
+        studentLoanInterest: { interestPaidCents: dollars(2_500), form1098EReceived: true },
+      }),
+    );
+    expect(withBond.invariants).toEqual([]);
+    expect(withBond.federal.form8815?.appliedExclusionCents).toBe(dollars(5_000));
+    expect(withBond.federal.individualBreaks?.studentLoanInterest?.magiCents).toBe(dollars(90_000));
+    expect(withBond.federal.individualBreaks?.studentLoanInterest?.deductionCents).toBe(
+      sliDeductionOracle(2025, "single", dollars(90_000), dollars(2_500)),
+    );
+    expect(withBond.federal.agiCents).toBe(dollars(85_000) - sliDeductionOracle(2025, "single", dollars(90_000), dollars(2_500)));
+
+    const withAdoption = calculateReturn(
+      baseReturn(dollars(85_000), {
+        form8815: { excludedEmployerAdoptionBenefitsCents: dollars(15_000) },
+        studentLoanInterest: { interestPaidCents: dollars(2_500), form1098EReceived: true },
+      }),
+    );
+    expect(withAdoption.invariants).toEqual([]);
+    expect(withAdoption.federal.individualBreaks?.studentLoanInterest?.magiCents).toBe(dollars(100_000));
+    expect(withAdoption.federal.individualBreaks?.studentLoanInterest?.deductionCents).toBe(0);
+    expect(withAdoption.federal.agiCents).toBe(dollars(85_000));
+  });
+
+  it("adds back Form 8815 applied exclusions and reconciled section 137 adoption benefits across 2022 to 2026", () => {
+    runProperty({
+      name: "student-loan-magi-form8815-and-adoption-2022-2026",
+      runs: 160,
+      baseSeed: 0x0221_0135,
+      generate: (rng) => {
+        const year = rng.pick(ALL_YEARS);
+        const status = rng.pick(ALL_STATUSES);
+        const isJoint = status === "mfj";
+        return {
+          year,
+          status,
+          wagesCents: dollars(rng.int(isJoint ? 120_000 : 65_000, isJoint ? 210_000 : 120_000)),
+          bondInterestCents: dollars(rng.int(1_000, 12_000)),
+          sliInterestCents: dollars(rng.int(500, 3_500)),
+          f8815AdoptionCents: rng.pick([0, dollars(rng.int(1_000, 17_000))]),
+          iraAdoptionCents: rng.pick([0, dollars(rng.int(1_000, 17_000))]),
+          f8582AdoptionCents: rng.pick([0, dollars(rng.int(1_000, 17_000))]),
+          disqualified: rng.int(0, 7) === 0,
+        };
+      },
+      check: (s) => {
+        const result = calculateReturn(
+          baseReturn(s.wagesCents, {
+            taxYear: s.year,
+            filingStatus: s.status,
+            form1099Ints: [{ id: "b1", payer: "Treasury", box1InterestCents: s.bondInterestCents }],
+            form8815: {
+              totalProceedsCents: s.bondInterestCents,
+              interestRedeemedCents: s.bondInterestCents,
+              qualifiedHigherEducationExpensesCents: s.bondInterestCents,
+              nontaxableEducationalBenefitsCents: 0,
+              excludedEmployerAdoptionBenefitsCents: s.f8815AdoptionCents,
+            },
+            ...(s.iraAdoptionCents > 0 && { iraDeduction: { excludedEmployerAdoptionBenefitsCents: s.iraAdoptionCents } }),
+            ...(s.f8582AdoptionCents > 0 && { form8582MagiAdjustments: { excludedEmployerAdoptionBenefitsCents: s.f8582AdoptionCents } }),
+            studentLoanInterest: { interestPaidCents: s.sliInterestCents, form1098EReceived: true, disqualified: s.disqualified },
+          }),
+        );
+        expect(result.invariants).toEqual([]);
+        const f8815Range = F8815_PHASEOUT_ORACLE[s.year][s.status];
+        const f8815Magi = s.wagesCents + s.bondInterestCents + s.f8815AdoptionCents;
+        const expectedApplied = f8815Range ? ratioReductionOracle(s.bondInterestCents, f8815Magi, f8815Range[0], f8815Range[1]) : 0;
+        const expectedAdoption = Math.max(s.f8815AdoptionCents, s.iraAdoptionCents, s.f8582AdoptionCents);
+        const expectedSliMagi = s.wagesCents + s.bondInterestCents + expectedAdoption;
+        const expectedDeduction = sliDeductionOracle(s.year, s.status, expectedSliMagi, s.sliInterestCents, s.disqualified);
+        expect(result.federal.form8815?.appliedExclusionCents).toBe(expectedApplied);
+        expect(result.federal.individualBreaks?.studentLoanInterest?.magiCents).toBe(expectedSliMagi);
+        expect(result.federal.individualBreaks?.studentLoanInterest?.deductionCents).toBe(expectedDeduction);
+        expect(result.federal.agiCents).toBe(s.wagesCents + s.bondInterestCents - expectedApplied - expectedDeduction);
+      },
+    });
+  });
+
+  it("falls back to manual section 135 and cross-form section 137 exclusions when Form 8815 is absent across 2022 to 2026", () => {
+    runProperty({
+      name: "student-loan-magi-manual-exclusions-2022-2026",
+      runs: 160,
+      baseSeed: 0x0221_0137,
+      generate: (rng) => {
+        const year = rng.pick(ALL_YEARS);
+        const status = rng.pick(ALL_STATUSES);
+        const isJoint = status === "mfj";
+        return {
+          year,
+          status,
+          wagesCents: dollars(rng.int(isJoint ? 130_000 : 60_000, isJoint ? 205_000 : 105_000)),
+          sliInterestCents: dollars(rng.int(500, 3_500)),
+          iraBondCents: rng.pick([0, dollars(rng.int(500, 10_000))]),
+          f8582BondCents: rng.pick([0, dollars(rng.int(500, 10_000))]),
+          iraAdoptionCents: rng.pick([0, dollars(rng.int(1_000, 17_000))]),
+          f8582AdoptionCents: rng.pick([0, dollars(rng.int(1_000, 17_000))]),
+          disqualified: rng.int(0, 7) === 0,
+        };
+      },
+      check: (s) => {
+        const hasIra = s.iraBondCents > 0 || s.iraAdoptionCents > 0;
+        const hasF8582 = s.f8582BondCents > 0 || s.f8582AdoptionCents > 0;
+        const result = calculateReturn(
+          baseReturn(s.wagesCents, {
+            taxYear: s.year,
+            filingStatus: s.status,
+            ...(hasIra && {
+              iraDeduction: { excludedSavingsBondInterestCents: s.iraBondCents, excludedEmployerAdoptionBenefitsCents: s.iraAdoptionCents },
+            }),
+            ...(hasF8582 && {
+              form8582MagiAdjustments: {
+                excludedSavingsBondInterestCents: s.f8582BondCents,
+                excludedEmployerAdoptionBenefitsCents: s.f8582AdoptionCents,
+              },
+            }),
+            studentLoanInterest: { interestPaidCents: s.sliInterestCents, form1098EReceived: true, disqualified: s.disqualified },
+          }),
+        );
+        expect(result.invariants).toEqual([]);
+        const expectedBond = Math.max(s.iraBondCents, s.f8582BondCents);
+        const expectedAdoption = Math.max(s.iraAdoptionCents, s.f8582AdoptionCents);
+        const expectedSliMagi = s.wagesCents + expectedBond + expectedAdoption;
+        const expectedDeduction = sliDeductionOracle(s.year, s.status, expectedSliMagi, s.sliInterestCents, s.disqualified);
+        expect(result.federal.individualBreaks?.studentLoanInterest?.magiCents).toBe(expectedSliMagi);
+        expect(result.federal.individualBreaks?.studentLoanInterest?.deductionCents).toBe(expectedDeduction);
+        expect(result.federal.agiCents).toBe(s.wagesCents - expectedDeduction);
+      },
+    });
   });
 });

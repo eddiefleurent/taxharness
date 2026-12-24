@@ -2,6 +2,7 @@ import { individualBreaksParamsFor } from "./individual-breaks-params.js";
 import type { LineMath } from "./line-math.js";
 import { sumSafeCents } from "./money.js";
 import type { ReturnTaxParams } from "./params.js";
+import type { TaxReturnInput } from "./schemas.js";
 import type { EducatorExpensesInput, StudentLoanInterestInput } from "./schemas-individual-breaks.js";
 import { ratioPhaseoutCents, taperRoundingFor } from "./tapers.js";
 
@@ -78,4 +79,23 @@ export function calculateStudentLoanInterest(
   });
   const phaseoutReductionCents = sumSafeCents([cappedCents, -deductionCents]);
   return { ...base, phaseoutReductionCents, deductionCents };
+}
+
+export function studentLoanExclusionAddBackCents(
+  input: Pick<TaxReturnInput, "iraDeduction" | "form8815" | "form8582MagiAdjustments">,
+  f8815AppliedExclusionCents: number,
+  { line }: Pick<LineMath, "line">,
+): number {
+  const savingsBondCents = input.form8815
+    ? f8815AppliedExclusionCents
+    : Math.max(
+        line(input.iraDeduction?.excludedSavingsBondInterestCents ?? 0),
+        line(input.form8582MagiAdjustments?.excludedSavingsBondInterestCents ?? 0),
+      );
+  const adoptionCents = Math.max(
+    line(input.iraDeduction?.excludedEmployerAdoptionBenefitsCents ?? 0),
+    line(input.form8815?.excludedEmployerAdoptionBenefitsCents ?? 0),
+    line(input.form8582MagiAdjustments?.excludedEmployerAdoptionBenefitsCents ?? 0),
+  );
+  return sumSafeCents([savingsBondCents, adoptionCents]);
 }
