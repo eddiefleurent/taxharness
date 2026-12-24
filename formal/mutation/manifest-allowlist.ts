@@ -232,9 +232,9 @@ export interface MutationSummary {
 }
 
 export const MUTATION_COVERAGE_FLOORS = {
-  targetCount: 63,
-  coveredAnchoredCount: 63,
-  killableLiveCount: 2810,
+  targetCount: 64,
+  coveredAnchoredCount: 64,
+  killableLiveCount: 2840,
   maxAllowlistedCount: 70,
 } as const;
 

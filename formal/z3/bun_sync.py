@@ -10,6 +10,7 @@ import subprocess
 from pathlib import Path
 
 from cases import assert_federal_replay_witnesses, extra_form_cases, extract_z3_witnesses, federal_credits_surtax_cases, worksheet_cases, worksheet_expected
+from non_joint_spouse_cases import non_joint_spouse_extra_cases
 from common import CheckError, ROOT, ROUNDING_MODES, env_int
 from federal_conservation import add_conservation_rows
 from credit_waterfall import credit_waterfall_expected
@@ -227,7 +228,7 @@ def bun_check(tables: list[dict], witness: dict) -> None:
                 carry_cases.append({"year": table["year"], "status": table["status"], "mode": mode, "st": st, "lt": lt, "ti": ti, "cap": cap})
 
     worksheets = worksheet_cases(tables)
-    extra_forms = {**extra_form_cases(tables), **federal_credits_surtax_cases(tables), **loss_amendment_extra_cases(), **reconciler_extra_cases()}
+    extra_forms = {**extra_form_cases(tables), **federal_credits_surtax_cases(tables), **loss_amendment_extra_cases(), **reconciler_extra_cases(), **non_joint_spouse_extra_cases()}
     extra_forms["form461"] = form_461_sync_cases()
     extra_forms["schedule8812WorksheetB"] = worksheet_b_sync_cases()
     extra_forms["form8949"].extend(form8949_basis_reduction_cases())

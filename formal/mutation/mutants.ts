@@ -350,8 +350,13 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
   },
   {
     rel: "src/tax/form-8949-boxes.ts",
-    functions: ["form8949Box"],
+    functions: ["form8949Box", "isBrokerReportedLot"],
     slice: ["extraForms.form8949Allocation"],
+  },
+  {
+    rel: "src/tax/non-joint-spouse-guards.ts",
+    functions: ["nonJointSpouseWarnings"],
+    slice: ["extraForms.nonJointSpouse"],
   },
   {
     rel: "src/tax/form-1116-vintages.ts",

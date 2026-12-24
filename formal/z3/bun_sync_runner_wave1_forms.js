@@ -5,6 +5,7 @@ import { basketVintages } from "../../src/tax/form-1116-vintages.ts";
 import { mergeForm8863 } from "../../src/tax/form-8863-merge.ts";
 import { allocateForm8949Lots, partitionForm8949 } from "../../src/tax/form-8949-allocation.ts";
 import { form8949Box } from "../../src/tax/form-8949-boxes.ts";
+import { nonJointSpouseWarnings } from "../../src/tax/non-joint-spouse-guards.ts";
 import { expectEq } from "./bun_sync_runner_wave1_helpers.js";
 
 export function runWave1FormChecks(input, { math, p2025s, p2025mfj, p2025mfs }) {
@@ -385,5 +386,42 @@ export function runWave1FormChecks(input, { math, p2025s, p2025mfj, p2025mfs }) 
     expectEq(res2.vintages.currentExcessCents, 50, "vintages excess=50");
     expectEq(res2.vintages.remainingVintages.length, 2, "vintages keeps prior + appends current");
     expectEq(w2.length, 0, "vintages no expired warning");
+  }
+
+  if ((input.extraForms?.nonJointSpouse?.length ?? 0) > 0) {
+    for (const c of input.extraForms.nonJointSpouse) {
+      const entry = {
+        taxYear: 2025,
+        filingStatus: "single",
+        qualifyingSurvivingSpouse: false,
+        w2s: [],
+        scheduleCOwner: "primary",
+        scheduleCNetProfitCents: 0,
+        spouseScheduleCNetProfitCents: 0,
+        scheduleCBusinesses: [],
+        form1099Ints: [],
+        form1099Divs: [],
+        form1099Necs: [],
+        form1099Miscs: [],
+        form1099Gs: [],
+        form1099Ks: [],
+        formW2Gs: [],
+        ssa1099s: [],
+        capitalLots: [],
+        ...c.input,
+      };
+      const warnings = nonJointSpouseWarnings(entry, c.excludedW2Count);
+      if (c.expected === null) {
+        expectEq(warnings.length, 0, `nonJointSpouse ${c.name} clean`);
+        continue;
+      }
+      expectEq(warnings.length, 1, `nonJointSpouse ${c.name} warning count`);
+      const warning = warnings[0];
+      expectEq(warning.code, "SPOUSE_INCOME_ON_NON_JOINT_RETURN", `nonJointSpouse ${c.name} code`);
+      expectEq(JSON.stringify(warning.target), JSON.stringify(c.expected.target), `nonJointSpouse ${c.name} target`);
+      const summary = c.expected.categories.map(([label, count]) => `${label} (${count})`).join(", ");
+      const message = `Excluded spouse income on this non-joint return: ${summary}. Check the owners or recipients in Review & Fix. Community property allocation requires separate review.`;
+      expectEq(warning.message, message, `nonJointSpouse ${c.name} message`);
+    }
   }
 }
