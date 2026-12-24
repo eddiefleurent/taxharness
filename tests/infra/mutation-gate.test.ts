@@ -102,13 +102,18 @@ describe("mutation gate strict semantic kill policy", () => {
 });
 
 describe("shrink-only anchored coverage manifest", () => {
-  it("rejects newly anchored uncovered modules, redundant allowlist entries, and stale allowlist entries", () => {
-    const anchored = [...MUTATION_TARGETS.map((t) => t.rel), ...UNCOVERED_ANCHORED_ALLOWLIST];
+  it("rejects newly anchored uncovered modules, redundant allowlist entries, stale allowlist entries, and missing metadata", () => {
+    const anchored = [...MUTATION_TARGETS.map((t) => t.rel), ...UNCOVERED_ANCHORED_ALLOWLIST.map((e) => e.rel)];
     const clean = evaluateCoverageManifest(anchored, MUTATION_TARGETS, UNCOVERED_ANCHORED_ALLOWLIST);
     expect(clean.ok).toBe(true);
     expect(clean.missingFromManifest).toEqual([]);
     expect(clean.redundantAllowlist).toEqual([]);
     expect(clean.staleAllowlist).toEqual([]);
+    expect(clean.invalidAllowlistMetadata).toEqual([]);
+    for (const entry of UNCOVERED_ANCHORED_ALLOWLIST) {
+      expect(entry.wave.trim().length).toBeGreaterThan(0);
+      expect(entry.targetSlice.trim().length).toBeGreaterThan(0);
+    }
 
     const withNewAnchored = evaluateCoverageManifest(
       [...anchored, "src/tax/new-anchored-form.ts"],
@@ -118,29 +123,42 @@ describe("shrink-only anchored coverage manifest", () => {
     expect(withNewAnchored.ok).toBe(false);
     expect(withNewAnchored.missingFromManifest).toEqual(["src/tax/new-anchored-form.ts"]);
 
-    const withRedundant = evaluateCoverageManifest(anchored, MUTATION_TARGETS, [...UNCOVERED_ANCHORED_ALLOWLIST, "src/tax/schedule-a.ts"]);
+    const withRedundant = evaluateCoverageManifest(anchored, MUTATION_TARGETS, [
+      ...UNCOVERED_ANCHORED_ALLOWLIST,
+      { rel: "src/tax/schedule-a.ts", wave: "wave-2-core-federal", targetSlice: "worksheets.scheduleA" },
+    ]);
     expect(withRedundant.ok).toBe(false);
     expect(withRedundant.redundantAllowlist).toEqual(["src/tax/schedule-a.ts"]);
 
-    const withStale = evaluateCoverageManifest(anchored, MUTATION_TARGETS, [...UNCOVERED_ANCHORED_ALLOWLIST, "src/tax/deleted-module.ts"]);
+    const withStale = evaluateCoverageManifest(anchored, MUTATION_TARGETS, [
+      ...UNCOVERED_ANCHORED_ALLOWLIST,
+      { rel: "src/tax/deleted-module.ts", wave: "wave-2-core-federal", targetSlice: "worksheets.scheduleA" },
+    ]);
     expect(withStale.ok).toBe(false);
     expect(withStale.staleAllowlist).toEqual(["src/tax/deleted-module.ts"]);
+
+    const withInvalidMetadata = evaluateCoverageManifest([...anchored, "src/tax/untagged-module.ts"], MUTATION_TARGETS, [
+      ...UNCOVERED_ANCHORED_ALLOWLIST,
+      { rel: "src/tax/untagged-module.ts", wave: "wave-2-core-federal", targetSlice: "   " },
+    ]);
+    expect(withInvalidMetadata.ok).toBe(false);
+    expect(withInvalidMetadata.invalidAllowlistMetadata).toEqual(["src/tax/untagged-module.ts"]);
   });
 
-  it("treats mutation floors and doc prose counts as monotonic lower bounds rather than exact equalities", () => {
+  it("treats mutation floors as monotonic lower bounds and maxAllowlistedCount as a hard ceiling", () => {
     const doc = [
-      "Current result: **2,053/2,053** killable live mutants across **40 modules** (194 equivalent, **0 anchor-only** kills; `39/128` anchored modules covered).",
+      "Current result: **2,722/2,722** killable live mutants across **61 modules** (254 equivalent, **0 anchor-only** kills; `60/129` anchored modules covered).",
       "Reference: https://example.invalid/forms/2025/2025-540nr-booklet.html",
     ].join("\n");
     const higherSummary: MutationSummary = {
       targetCount: MUTATION_COVERAGE_FLOORS.targetCount + 1,
-      anchoredCount: 95,
+      anchoredCount: 129,
       coveredAnchoredCount: MUTATION_COVERAGE_FLOORS.coveredAnchoredCount + 1,
-      allowlistedCount: 69,
-      generatedCount: 1680,
-      typeOnlyCount: 9,
-      liveCount: 1671,
-      equivalentCount: 185,
+      allowlistedCount: MUTATION_COVERAGE_FLOORS.maxAllowlistedCount - 1,
+      generatedCount: 3000,
+      typeOnlyCount: 7,
+      liveCount: 2993,
+      equivalentCount: 254,
       killableLiveCount: MUTATION_COVERAGE_FLOORS.killableLiveCount + 16,
     };
     expect(checkMutationFloors(higherSummary)).toEqual([]);
@@ -150,12 +168,16 @@ describe("shrink-only anchored coverage manifest", () => {
       ...higherSummary,
       targetCount: MUTATION_COVERAGE_FLOORS.targetCount - 1,
       coveredAnchoredCount: MUTATION_COVERAGE_FLOORS.coveredAnchoredCount - 1,
+      allowlistedCount: MUTATION_COVERAGE_FLOORS.maxAllowlistedCount + 1,
       killableLiveCount: 1460,
     };
-    expect(checkMutationFloors(regressedSummary)).toHaveLength(3);
+    expect(checkMutationFloors(regressedSummary)).toHaveLength(4);
+    expect(checkMutationFloors({ ...higherSummary, allowlistedCount: MUTATION_COVERAGE_FLOORS.maxAllowlistedCount + 1 })).toEqual([
+      `allowlistedCount = ${MUTATION_COVERAGE_FLOORS.maxAllowlistedCount + 1}, expected <= ${MUTATION_COVERAGE_FLOORS.maxAllowlistedCount}`,
+    ]);
     expect(checkDocContent("formal/README.md", doc, regressedSummary)).toHaveLength(3);
 
-    const missingPolicyDoc = "Current result: **2,053/2,053** killable mutants across **40 modules** (`39/128` anchored modules).";
+    const missingPolicyDoc = "Current result: **2,722/2,722** killable mutants across **61 modules** (`60/129` anchored modules).";
     expect(checkDocContent("formal/README.md", missingPolicyDoc, higherSummary)).toEqual([
       "formal/README.md: missing 0 anchor-only kill policy statement",
     ]);

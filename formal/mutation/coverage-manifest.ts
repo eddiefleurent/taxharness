@@ -4,6 +4,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertLiveEquivalences, EQUIVALENT_MUTANTS } from "./equivalent-mutants.ts";
 import {
+  type AllowlistEntry,
+  type AllowlistWave,
   checkDocContent,
   checkMutationFloors,
   evaluateCoverageManifest,
@@ -15,6 +17,8 @@ import {
 import { equivalenceKey, generateMutants, MUTATION_TARGETS } from "./mutants.ts";
 
 export {
+  type AllowlistEntry,
+  type AllowlistWave,
   checkDocContent,
   checkMutationFloors,
   evaluateCoverageManifest,
@@ -137,6 +141,9 @@ function main(): void {
     }
     for (const rel of manifest.duplicateAllowlist) {
       console.error(`DUPLICATE: ${rel} appears more than once in UNCOVERED_ANCHORED_ALLOWLIST`);
+    }
+    for (const rel of manifest.invalidAllowlistMetadata) {
+      console.error(`INVALID METADATA: ${rel} in UNCOVERED_ANCHORED_ALLOWLIST must specify non-empty wave and targetSlice`);
     }
     process.exit(1);
   }

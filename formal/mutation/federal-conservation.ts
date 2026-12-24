@@ -3,18 +3,15 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { certify, replayOracle, run } from "./oracles.ts";
 
-const mutations = [
-  { file: "additional-medicare", key: "form8959", from: "seNetEarningsCents, -remainingThresholdCents", to: "seNetEarningsCents, -thresholdCents" },
-  { file: "federal-other-taxes", key: "form8960", from: "Math.min(netInvestmentIncomeCents, excessMagiCents)", to: "netInvestmentIncomeCents" },
-  { file: "individual-credits", key: "form8880", from: "Math.min(netCents, yearParams.saversContributionBaseCents)", to: "netCents" },
-  { file: "core/form-8962", key: "form8962", from: "Math.min(excessAptcCents, repaymentCapCents)", to: "excessAptcCents" },
-  { file: "core/capital-adjustments", key: "form8949", from: "wash < economicLoss ? wash : economicLoss", to: "wash" },
-  { file: "schedule-d", key: "carry", from: "Math.min(lossLine2, lossLine3)", to: "lossLine2" },
-];
+const mutations: ReadonlyArray<{ file: string; key: string; from: string; to: string }> = [];
 
 const root = path.resolve(import.meta.dir, "../..");
 const python = process.argv[2];
 if (!python) throw new Error("Missing Python interpreter");
+if (mutations.length === 0) {
+  process.stdout.write("Federal conservation: 0 remaining (all 6 modules migrated to MUTATION_TARGETS)\n");
+  process.exit(0);
+}
 const scratch = mkdtempSync(path.join(tmpdir(), "taxharness-federal-conservation-"));
 try {
   const replay = await certify(python, root, scratch);

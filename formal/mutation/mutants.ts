@@ -242,6 +242,122 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
     functions: ["limitItemizedDeductions", "calculateScheduleA"],
     slice: ["worksheets.scheduleA"],
   },
+  {
+    rel: "src/tax/additional-medicare.ts",
+    functions: ["calculateAdditionalMedicare"],
+    slice: ["extraForms.form8959"],
+  },
+  {
+    rel: "src/tax/federal-other-taxes.ts",
+    functions: ["calculateNetInvestmentIncomeTax"],
+    slice: ["extraForms.form8960"],
+  },
+  {
+    rel: "src/tax/individual-credits.ts",
+    functions: ["calculateSaversCredit", "calculateAdoptionCredit"],
+    slice: ["extraForms.form8880", "extraForms.form8839"],
+  },
+  {
+    rel: "src/tax/core/form-8962.ts",
+    functions: ["contributionForIncome", "periodPtcCents", "calculateForm8962"],
+    slice: ["extraForms.form8962"],
+  },
+  {
+    rel: "src/tax/core/capital-adjustments.ts",
+    functions: [
+      "calculateEsppDisqualifyingAdjustment",
+      "basisIncreaseCents",
+      "basisChangeCents",
+      "esppBasisAdjustmentCents",
+      "effectiveWashSaleCents",
+      "form8949AdjustmentCents",
+      "form8949AdjustmentCode",
+    ],
+    slice: ["extraForms.form8949"],
+  },
+  {
+    rel: "src/tax/schedule-d.ts",
+    functions: ["applyCapitalLossCarryforward"],
+    slice: ["carry"],
+  },
+  {
+    rel: "src/tax/core/line-math.ts",
+    functions: ["makeLineMath"],
+    slice: ["tapers", "worksheets.scheduleA"],
+  },
+  {
+    rel: "src/tax/core/money.ts",
+    functions: [
+      "sumSafeCents",
+      "safeCentsFromBigInt",
+      "roundRationalHalfUpToCents",
+      "roundRationalToWholeDollarsCents",
+      "roundToWholeDollarsCents",
+      "allocateProportionally",
+      "allocateProportionallyExact",
+    ],
+    slice: ["tapers", "worksheets.scheduleA", "extraForms.qbiMulti"],
+  },
+  {
+    rel: "src/tax/core/params.ts",
+    functions: ["taxParamsFor"],
+    slice: ["worksheets.hsa", "worksheets.dependent", "extraForms.form1116Baskets", "extraForms.socialSecurity"],
+  },
+  {
+    rel: "src/tax/core/individual-adjustments.ts",
+    functions: ["calculateEducatorExpenses", "calculateStudentLoanInterest"],
+    slice: ["extraForms.creditWaterfall"],
+  },
+  {
+    rel: "src/tax/core/form-2441.ts",
+    functions: ["computeForm2441RatePercent", "countFallbackQualifyingPersons", "evaluateForm2441Benefits", "limitForm2441Credit"],
+    slice: ["extraForms.form2441"],
+  },
+  {
+    rel: "src/tax/dependent-credits-special.ts",
+    functions: ["schedule8812Exclusions", "schedule8812UncollectedFicaAndRrtaCents"],
+    slice: ["worksheets.dependent"],
+  },
+  {
+    rel: "src/tax/form-4952.ts",
+    functions: ["calculateForm4952", "investmentCapitalGains"],
+    slice: ["extraForms.form8960"],
+  },
+  {
+    rel: "src/tax/form-8396.ts",
+    functions: ["calculateForm8396CurrentYear", "finalizeForm8396Credit"],
+    slice: ["extraForms.creditWaterfall"],
+  },
+  {
+    rel: "src/tax/schedule-r.ts",
+    functions: ["calculateScheduleR"],
+    slice: ["extraForms.creditWaterfall"],
+  },
+  {
+    rel: "src/tax/form-8863-merge.ts",
+    functions: ["mergeForm8863"],
+    slice: ["extraForms.form8863Merge"],
+  },
+  {
+    rel: "src/tax/disability-retirement.ts",
+    functions: ["disabilityPensionEarnedIncomeCents", "disabilityPensionReview"],
+    slice: ["extraForms.disabilityRetirement"],
+  },
+  {
+    rel: "src/tax/form-8949-allocation.ts",
+    functions: ["allocateForm8949Lots", "partitionForm8949"],
+    slice: ["extraForms.form8949Allocation"],
+  },
+  {
+    rel: "src/tax/form-8949-boxes.ts",
+    functions: ["form8949Box"],
+    slice: ["extraForms.form8949Allocation"],
+  },
+  {
+    rel: "src/tax/form-1116-vintages.ts",
+    functions: ["basketVintages", "settle"],
+    slice: ["extraForms.form1116Baskets"],
+  },
 ];
 
 const BINARY_SWAPS: Readonly<Record<string, string>> = {

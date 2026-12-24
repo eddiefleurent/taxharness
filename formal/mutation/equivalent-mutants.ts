@@ -20,6 +20,26 @@ const OBBB = "src/tax/obbb-deductions.ts";
 const SCHA = "src/tax/schedule-a.ts";
 const K1SE = "src/tax/k1-self-employment.ts";
 const F2555 = "src/tax/form-2555.ts";
+const ADDM = "src/tax/additional-medicare.ts";
+const NIIT = "src/tax/federal-other-taxes.ts";
+const INDC = "src/tax/individual-credits.ts";
+const F8962 = "src/tax/core/form-8962.ts";
+const CAPA = "src/tax/core/capital-adjustments.ts";
+const SCHD = "src/tax/schedule-d.ts";
+const MNY = "src/tax/core/money.ts";
+const F2441 = "src/tax/core/form-2441.ts";
+const F4952 = "src/tax/form-4952.ts";
+const F8396 = "src/tax/form-8396.ts";
+const SCHR = "src/tax/schedule-r.ts";
+const F8949A = "src/tax/form-8949-allocation.ts";
+const ADDM_ZERO_RATE = "applyRate(1, 0.009) and applyRate(0, 0.009) are both 0 in cents and whole-dollar modes";
+const ABLE_CAP_UNUSED = "capCents is never read when eligibleCents and excessCents are both 0";
+const BIGINT_ZERO_NEG = "for bigint num == 0n, -0n === 0n and safeCentsFromBigInt(0n, true) === 0 === safeCentsFromBigInt(0n, false)";
+const F8962_CONTRIB = "const annual = bps !== null && positive > 0 ? math.applyRationalRate(positive, BigInt(bps), 10_000n) : 0;";
+const F8962_ALT_M = "if (alt && taxpayerAlt && spouseAlt) {";
+const F4952_LTCG = "investmentNetLongTermCents > 0 && investmentCombinedCents > 0 ? Math.min(investmentNetLongTermCents, investmentCombinedCents) : 0;";
+const F8396_RAW = "mortgageInterestPaidCents > 0 && certificateCreditRatePercent > 0 ? applyRationalRate(mortgageInterestPaidCents, num, den * 100n) : 0;";
+const F2441_RATE_GUARD = "if (agiCents > s.at && rate > s.floor) {";
 const F2555_TEST =
   'const meetsTest = p.qualifyingTest === "bona_fide_residence" || (p.physicalPresenceFullDays ?? 0) >= PHYSICAL_PRESENCE_DAYS;';
 const K1_HALF_SHARE =
@@ -371,6 +391,89 @@ export const EQUIVALENT_MUTANTS: Readonly<Record<string, string>> = {
   [`${PRE_NOL}|${EMPTY_NOL}|<=-><#2`]: ZERO_NOL_REASON,
   [`${PRE_NOL}|schedule1Line8aCents: nolEval?.result.schedule1Line8aCents ?? 0,|0->1#1`]:
     "The early return excludes absent and zero balances. Nonnegative inputs with a positive rounded total always produce a numeric Schedule 1 line 8a.",
+  [`${ADDM}|calculateAdditionalMedicare|medicareTaxWithheldCents > 0 ? Math.max(0, medicareTaxWithheldCents - applyRationalRate(medicareWagesCents, 145n, 10000n)) : 0;|>->>=#1`]:
+    "when medicareTaxWithheldCents == 0, Math.max(0, 0 - nonneg) == 0 either way",
+  [`${ADDM}|calculateAdditionalMedicare|const wageTaxCents = applyRate(Math.max(0, sumSafeCents([medicareWagesCents, -thresholdCents])), rate);|0->1#1`]: ADDM_ZERO_RATE,
+  [`${ADDM}|calculateAdditionalMedicare|const selfEmploymentTaxCents = applyRate(Math.max(0, sumSafeCents([seNetEarningsCents, -remainingThresholdCents])), rate);|0->1#1`]: ADDM_ZERO_RATE,
+  [`${ADDM}|calculateAdditionalMedicare|const rrtaTaxCents = applyRate(Math.max(0, sumSafeCents([rrtaCompensationCents, -thresholdCents])), rate);|0->1#1`]: ADDM_ZERO_RATE,
+  [`${NIIT}|calculateNetInvestmentIncomeTax|? input.scheduleEProperties?.[activity.sourceIndex ?? -1]|1->2#1`]:
+    "both -1 and -2 are out-of-bounds array indices returning undefined",
+  [`${NIIT}|calculateNetInvestmentIncomeTax|(source?.selfRentalRecharacterization && activity.netScheduleECents > 0))|>->>=#1`]:
+    "when netScheduleECents == 0, excluding or including 0 leaves netInvestmentIncomeCents unchanged",
+  [`${NIIT}|calculateNetInvestmentIncomeTax|const propertyGainAdjustmentCents = cappedExcludedPropertyGainCents > 0 ? -cappedExcludedPropertyGainCents : 0;|>->>=#1`]:
+    "when cappedExcludedPropertyGainCents == 0, -0 === 0 in sumSafeCents",
+  [`${INDC}|calculateSaversCredit|if (!person || person.ineligible) return { eligibleCents: 0, capCents: 0, excessCents: 0 };|0->1#2`]: ABLE_CAP_UNUSED,
+  [`${INDC}|calculateSaversCredit|if (entered <= 0) return { eligibleCents: 0, capCents: 0, excessCents: 0 };|<=-><#1`]:
+    "when entered == 0, Math.min(0, cap) == 0 and excess == 0 either way",
+  [`${INDC}|calculateSaversCredit|if (entered <= 0) return { eligibleCents: 0, capCents: 0, excessCents: 0 };|0->1#3`]: ABLE_CAP_UNUSED,
+  [`${INDC}|calculateSaversCredit|const spouseAble = params.includesSpouseWages ? evaluateAble(input.spouse) : { eligibleCents: 0, capCents: 0, excessCents: 0 };|0->1#2`]: ABLE_CAP_UNUSED,
+  [`${INDC}|calculateSaversCredit|const contributionBase = (person: SaversContributor | undefined, ableEligibleCents = 0): number => {|0->1#1`]:
+    "every call site explicitly passes ableEligibleCents so the default parameter is never used",
+  [`${F8962}|contributionForIncome|const positive = Math.max(0, incomeCents);|0->1#1`]:
+    "for positive == 1, fplPercent == 0 (< 100, ineligible) and applyRationalRate(1, bps, 10000) == 0",
+  [`${F8962}|contributionForIncome|const fplPercent = BigInt(positive) > BigInt(fplCents) * 4n ? 401 : Number((BigInt(positive) * 100n) / BigInt(fplCents));|401->402#1`]:
+    "applicableFigureBpsFor treats every fplPercent >= 400 identically (null or 850 bps)",
+  [`${F8962}|contributionForIncome|${F8962_CONTRIB}|>->>=#1`]: "when positive == 0, applyRationalRate(0, bps, 10000) == 0 either way",
+  [`${F8962}|contributionForIncome|${F8962_CONTRIB}|0->1#1`]: "when positive == 1, bps <= 996 so applyRationalRate(1, bps, 10000) == 0",
+  [`${F8962}|contributionForIncome|${F8962_CONTRIB}|0->1#2`]: "roundRational(1n, 12n) == 0 in both cents and whole-dollar modes",
+  [`${F8962}|periodPtcCents|if (!eligible || slcspCents <= 0) {|<=-><#1`]: "when slcspCents == 0, Math.max(0, 0 - nonneg) == 0 either way",
+  [`${F8962}|calculateForm8962|const positiveIncomeCents = Math.max(0, householdIncomeCents);|0->1#1`]:
+    "for positiveIncomeCents == 1, fplPercent == 0 and applyRationalRate(1, bps, 10000) == 0",
+  [`${F8962}|calculateForm8962|applicableFigureBps !== null && positiveIncomeCents > 0|>->>=#1`]:
+    "when positiveIncomeCents == 0, applyRationalRate(0, bps, 10000) == 0 either way",
+  [`${F8962}|calculateForm8962|applicableFigureBps !== null && positiveIncomeCents > 0|0->1#1`]:
+    "when positiveIncomeCents == 1, bps <= 996 so applyRationalRate(1, bps, 10000) == 0",
+  [`${F8962}|calculateForm8962|${F8962_ALT_M}|&&->||#1`]: "taxpayerAlt and spouseAlt are both defined iff alt is defined",
+  [`${F8962}|calculateForm8962|${F8962_ALT_M}|&&->||#2`]: "taxpayerAlt and spouseAlt are both defined iff alt is defined",
+  [`${F8962}|calculateForm8962|const slcsp = slcsps[i] ?? 0;|0->1#1`]: SAME_LEN_FALLBACK,
+  [`${F8962}|calculateForm8962|const aptc = aptcs[i] ?? 0;|0->1#1`]: SAME_LEN_FALLBACK,
+  [`${F8962}|calculateForm8962|const effectivePtc = (alternativeMarriageYearUsed ? altPtcs[i] : ptcs[i]) ?? 0;|0->1#1`]: SAME_LEN_FALLBACK,
+  [`${F8962}|calculateForm8962|if (totalPtcCents >= totalAptcCents) {|>=->>#1`]:
+    "when totalPtcCents == totalAptcCents, netPtc == 0 and excessAptc == 0 in both branches",
+  [`${CAPA}|calculateEsppDisqualifyingAdjustment|adjustmentCents: ordinaryIncomeCents > 0 ? -ordinaryIncomeCents : 0,|>->>=#1`]:
+    "when ordinaryIncomeCents == 0, -0 === 0",
+  [`${CAPA}|effectiveWashSaleCents|if (raw <= 0) return 0;|<=-><#1`]: "when raw == 0, min(0n, economicLoss) == 0 either way",
+  [`${CAPA}|effectiveWashSaleCents|if (economicLoss <= 0n) return 0;|<=-><#1`]: "when economicLoss == 0n, min(wash, 0n) == 0 either way",
+  [`${CAPA}|effectiveWashSaleCents|return Number(wash < economicLoss ? wash : economicLoss);|<-><=#1`]:
+    "when wash == economicLoss both ternary branches return the same value",
+  [`${SCHD}|applyCapitalLossCarryforward|if (combinedCapitalGainLossCents >= 0) return;|>=->>#1`]:
+    "when combined == 0, netLoss == 0 so short/long carryforwards are both 0 and mutating nothing is identical",
+  [`${SCHD}|applyCapitalLossCarryforward|if (combinedCapitalGainLossCents >= 0) return;|0->1#1`]:
+    "for combined == 0, netLoss == 0 so the function body is a no-op",
+  [`${MNY}|roundRationalHalfUpToCents|const absNum = num < 0n ? -num : num;|<-><=#1`]: BIGINT_ZERO_NEG,
+  [`${MNY}|roundRationalHalfUpToCents|const absNum = num < 0n ? -num : num;|0n->1n#1`]: BIGINT_ZERO_NEG,
+  [`${MNY}|roundRationalHalfUpToCents|return safeCentsFromBigInt((2n * absNum + den) / (2n * den), num < 0n);|<-><=#1`]: BIGINT_ZERO_NEG,
+  [`${MNY}|roundRationalHalfUpToCents|return safeCentsFromBigInt((2n * absNum + den) / (2n * den), num < 0n);|0n->1n#1`]: BIGINT_ZERO_NEG,
+  [`${MNY}|roundRationalToWholeDollarsCents|const absNum = num < 0n ? -num : num;|<-><=#1`]: BIGINT_ZERO_NEG,
+  [`${MNY}|roundRationalToWholeDollarsCents|const absNum = num < 0n ? -num : num;|0n->1n#1`]: BIGINT_ZERO_NEG,
+  [`${MNY}|roundRationalToWholeDollarsCents|return safeCentsFromBigInt(((absNum + 50n * den) / (100n * den)) * 100n, num < 0n);|<-><=#1`]: BIGINT_ZERO_NEG,
+  [`${MNY}|roundRationalToWholeDollarsCents|return safeCentsFromBigInt(((absNum + 50n * den) / (100n * den)) * 100n, num < 0n);|0n->1n#1`]: BIGINT_ZERO_NEG,
+  [`${MNY}|allocateProportionally|if (totalToAllocateCents <= 0 || totalWeight <= 0) {|<=-><#1`]:
+    "when totalToAllocateCents == 0 and totalWeight > 0, every proportional share is 0 either way",
+  [`${MNY}|allocateProportionallyExact|for (let index = weights.length - 1; index >= 0; index--) {|-->+#1`]:
+    "out-of-bounds indices n+1 and n yield undefined (weight 0), so the loop still hits index n-1 first",
+  [`${MNY}|allocateProportionallyExact|if ((weights[index] ?? 0) > 0) {|0->1#1`]: SAME_LEN_FALLBACK,
+  [`${MNY}|allocateProportionallyExact|shares[index] = sumSafeCents([shares[index] ?? 0, remainder]);|0->1#1`]: SAME_LEN_FALLBACK,
+  [`${F2441}|computeForm2441RatePercent|${F2441_RATE_GUARD}|>->>=#1`]: "when agiCents == s.at, steps == 0n so rate -= 0",
+  [`${F2441}|computeForm2441RatePercent|${F2441_RATE_GUARD}|>->>=#2`]: "when rate == s.floor, maxDrop == 0n so rate -= 0",
+  [`${F2441}|computeForm2441RatePercent|rate -= Number(steps > maxDrop ? maxDrop : steps);|>->>=#1`]:
+    "when steps == maxDrop both ternary branches equal maxDrop",
+  [`${F2441}|evaluateForm2441Benefits|const qualifyingPersons = input.dependentCareQualifyingPersons ?? fallback?.count ?? 0;|0->1#1`]:
+    "fallback is always computed when dependentCareQualifyingPersons is undefined, so ?? 0 is unreachable",
+  [`${F2441}|evaluateForm2441Benefits|if (Math.min(primaryEarnedIncomeCents, spouseWithoutOverlap) >= Math.min(primaryWithoutOverlap, spouseEarnedIncomeCents)) {|>=->>#1`]:
+    "when both mins are equal, earnedIncomeLimitCents equals that same min in either branch",
+  [`${F4952}|calculateForm4952|${F4952_LTCG}|>->>=#1`]: "when investmentNetLongTermCents == 0 and combined >= 0, Math.min == 0",
+  [`${F4952}|calculateForm4952|${F4952_LTCG}|>->>=#2`]: "when investmentCombinedCents == 0 and lt >= 0, Math.min == 0",
+  [`${F8396}|calculateForm8396CurrentYear|${F8396_RAW}|>->>=#1`]: "when mortgageInterestPaidCents == 0, applyRationalRate(0, ...) == 0",
+  [`${F8396}|calculateForm8396CurrentYear|${F8396_RAW}|&&->||#1`]: "inputs are nonnegative so when either is 0, applyRationalRate returns 0",
+  [`${F8396}|calculateForm8396CurrentYear|${F8396_RAW}|>->>=#2`]: "when certificateCreditRatePercent == 0, num == 0n so applyRationalRate returns 0",
+  [`${SCHR}|calculateScheduleR|const qualifying = members.filter((m) => (m.age ?? 0) >= ELDERLY_AGE || m.disabled);|0->1#1`]:
+    "ELDERLY_AGE is 65, so (undefined ?? 0) >= 65 and (undefined ?? 1) >= 65 are both false",
+  [`${SCHR}|calculateScheduleR|qualifying.map((m) => ((m.age ?? 0) >= ELDERLY_AGE ? initialCents : disabilityPensionEarnedIncomeCents(input, params, math, m.owner))),|0->1#1`]:
+    "ELDERLY_AGE is 65, so (undefined ?? 0) >= 65 and (undefined ?? 1) >= 65 are both false",
+  [`${F8949A}|allocateForm8949Lots|const proceedsCents = proceeds[idx] ?? 0;|0->1#1`]: SAME_LEN_FALLBACK,
+  [`${F8949A}|allocateForm8949Lots|const basisCents = basis[idx] ?? 0;|0->1#1`]: SAME_LEN_FALLBACK,
+  [`${F8949A}|allocateForm8949Lots|const adjustmentCents = adjustments[idx] ?? 0;|0->1#1`]: SAME_LEN_FALLBACK,
 };
 
 export function assertLiveEquivalences(liveKeys: ReadonlySet<string>, selectedFiles?: ReadonlySet<string>): void {
