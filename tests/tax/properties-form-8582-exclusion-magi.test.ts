@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { FILING_STATUSES, type FilingStatus, type TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
+import { makeLineMath } from "../../src/tax/core/line-math.js";
+import { taxParamsFor } from "../../src/tax/core/params.js";
+import { FILING_STATUSES, type FilingStatus, type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import { limitPassiveRentalLoss } from "../../src/tax/form-8582.js";
 import { runProperty } from "../helpers/property-harness.js";
 
 type Year = 2024 | 2025 | 2026;
@@ -131,5 +134,34 @@ describe("Form 8582 MAGI under IRC 469(i)(3)(E)", () => {
         expect(none.passiveLossAllowedCents).toBe(500_000);
       }
     }
+  });
+
+  it("propagates scheduleEProperties.section162RentalBusiness into scheduleEBusinessNetCents", () => {
+    runProperty({
+      name: "form-8582-schedule-e-section-162-rental-business",
+      runs: 60,
+      baseSeed: 0x8582_0162,
+      generate: (rng) => ({
+        year: rng.pick(YEARS),
+        status: rng.pick(FILING_STATUSES),
+        bizRentCents: rng.int(100_000, 2_000_000),
+        nonBizRentCents: rng.int(100_000, 2_000_000),
+      }),
+      check: (g) => {
+        const input = TaxReturnInputSchema.parse({
+          taxYear: g.year,
+          filingStatus: g.status,
+          state: "none",
+          roundingMode: "cents",
+          scheduleEProperties: [
+            { propertyType: "1", rentsReceivedCents: g.bizRentCents, section162RentalBusiness: true },
+            { propertyType: "1", rentsReceivedCents: g.nonBizRentCents, section162RentalBusiness: false },
+          ],
+        });
+        const out = limitPassiveRentalLoss(input, taxParamsFor(g.year, g.status), 5_000_000, 0, makeLineMath("cents"));
+        expect(out.scheduleEOrdinaryIncomeCents).toBe(g.bizRentCents + g.nonBizRentCents);
+        expect(out.scheduleEBusinessNetCents).toBe(g.bizRentCents);
+      },
+    });
   });
 });

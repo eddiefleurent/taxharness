@@ -9,7 +9,6 @@ const E = "src/tax/core/eic.ts";
 const F = "src/tax/core/form-8863.ts";
 const H = "src/tax/core/form-8889.ts";
 const R = "src/tax/form-8582.ts";
-const F982 = "src/tax/form-982.ts";
 const F6781 = "src/tax/form-6781.ts";
 const S1244 = "src/tax/section-1244.ts";
 const P1 = "src/tax/form-5329-part1.ts";
@@ -51,8 +50,6 @@ const HSA_SPOUSE_NON_JOINT =
   "the false branch applies only when joint is false, and every reader of this value (hasSpouseHsa, hasSpousePart3, the spouse account) is guarded by joint";
 const PASSIVE_ZERO_WEIGHT =
   "passiveNet == 0 gives weight -0 or 0, which sumSafeCents and allocateProportionally normalize, so every share and JSON output is unchanged";
-const PASSIVE_UNUSED_FIELD =
-  "limitPassiveActivities reads only id, name, currentIncomeOrLossCents, priorSuspendedLossCents, activeRentalParticipation, materialParticipation, selfRentalRecharacterization and disposedInFull, and PassiveActivityResult never carries this field";
 const NEG_ZERO = "netBusinessQbiCents == 0 only swaps 0 for -0, which sumSafeCents and JSON both normalize to 0";
 const SAME_LEN_FALLBACK =
   "unreachable: parallel array has the same length as the mapped array with defined numeric elements, so the ?? fallback for noUncheckedIndexedAccess never executes";
@@ -130,8 +127,6 @@ export const EQUIVALENT_MUTANTS: Readonly<Record<string, string>> = {
   [`${Q}|calculateMultiTradeQbi|componentCents: components[idx] ?? 0,|0->1#1`]: SAME_LEN_FALLBACK,
   [`${Q}|calculateMultiTradeQbi|if (componentCents <= 0) return;|<=-><#1`]: "allocating a zero component gives every member 0",
   [`${Q}|calculateMultiTradeQbi|${INCOME_LIMIT}|0->1#1`]: ONE_FIFTH,
-  [`${Q}|calculateMultiTradeQbi|...(warnings.length > 0 && { warnings }),|>->>=#1`]:
-    "normalized-output equivalent: adds an empty warnings array; no amount changes (runner strips empty warnings)",
   [`${Q}|calculateQbiDeduction|!input.qbiIsSstb || qbiExcessOverThresholdCents <= 0|<=-><#1`]: ZERO_PCT_FALLTHROUGH,
   [`${Q}|calculateQbiDeduction|: qbiExcessOverThresholdCents >= qbiPhaseoutRangeCents|>=->>#1`]: FULL_RANGE,
   [`${Q}|calculateQbiDeduction|? { num: 0n, den: 1n }|1n->2n#1`]: ZERO_OVER_TWO,
@@ -245,25 +240,6 @@ export const EQUIVALENT_MUTANTS: Readonly<Record<string, string>> = {
   [`${R}|limitPassiveActivities|${REMAINING_LOSS}|0->1#1`]: PASSIVE_ZERO_WEIGHT,
   [`${R}|limitPassiveActivities|${REMAINING_LOSS}|0->1#2`]: SAME_LEN_FALLBACK,
   [`${R}|limitPassiveActivities|const disallowedCarryforwardOutCents = disallowedByIndex[idx] ?? 0;|0->1#1`]: SAME_LEN_FALLBACK,
-  [`${R}|limitPassiveRentalLoss|...(prop.section162RentalBusiness !== undefined && { section162RentalBusiness: prop.section162RentalBusiness }),|!==->===#1`]:
-    PASSIVE_UNUSED_FIELD,
-  [`${R}|limitPassiveRentalLoss|...(prop.section162RentalBusiness !== undefined && { section162RentalBusiness: prop.section162RentalBusiness }),|&&->||#1`]:
-    PASSIVE_UNUSED_FIELD,
-  [`${R}|limitPassiveRentalLoss|...(prop.niitRealEstateSafeHarbor !== undefined && { niitRealEstateSafeHarbor: prop.niitRealEstateSafeHarbor }),|!==->===#1`]:
-    PASSIVE_UNUSED_FIELD,
-  [`${R}|limitPassiveRentalLoss|...(prop.niitRealEstateSafeHarbor !== undefined && { niitRealEstateSafeHarbor: prop.niitRealEstateSafeHarbor }),|&&->||#1`]:
-    PASSIVE_UNUSED_FIELD,
-  [`${R}|limitPassiveRentalLoss|activityKind: k1.entityType === "S" ? "k1_scorp" : "k1_partnership",|===->!==#1`]: PASSIVE_UNUSED_FIELD,
-  [`${R}|limitPassiveRentalLoss|...(k1.ein !== undefined && { ein: k1.ein }),|!==->===#1`]: PASSIVE_UNUSED_FIELD,
-  [`${R}|limitPassiveRentalLoss|...(k1.ein !== undefined && { ein: k1.ein }),|&&->||#1`]: PASSIVE_UNUSED_FIELD,
-  [`${F982}|calculateForm982|if (input.qualifiedFarmIndebtedness) unsupported.push("qualified farm indebtedness (IRC 108(g), box 1c)");|if (input.qualifiedFarmIndebtedness)->if (!(input.qualifiedFarmIndebtedness))#1`]:
-    "warning prose only; warning code FORM_982_UNSUPPORTED_EXCLUSION and all computed amounts are unchanged",
-  [`${F982}|calculateForm982|if (input.qualifiedRealPropertyBusiness) unsupported.push("qualified real property business indebtedness (IRC 108(c), box 1d)");|if (input.qualifiedRealPropertyBusiness)->if (!(input.qualifiedRealPropertyBusiness))#1`]:
-    "warning prose only; warning code FORM_982_UNSUPPORTED_EXCLUSION and all computed amounts are unchanged",
-  [`${F982}|calculateForm982|appliedExclusion === "principal_residence"|===->!==#1`]:
-    "warning prose only; warning code and all computed amounts are unchanged",
-  [`${F982}|calculateForm982|: appliedExclusion === "insolvency"|===->!==#1`]:
-    "warning prose only; warning code and all computed amounts are unchanged",
   [`${F6781}|calculateForm6781|lossCents: directNetCents < 0 ? -directNetCents : 0,|<-><=#1`]:
     "directNetCents == 0 only swaps 0 for -0, which sumSafeCents and JSON normalize to 0",
   [`${F6781}|calculateForm6781|lossCents: directNetCents < 0 ? -directNetCents : 0,|0->1#1`]:
@@ -289,12 +265,8 @@ export const EQUIVALENT_MUTANTS: Readonly<Record<string, string>> = {
     "placeholder overwritten by applyForm5329IraExcessParts, which recomputes totalPartThreeTaxCents from the Part III line 17 amounts before any consumer reads it",
   [`${F5329}|calculateForm5329|totalPartFourTaxCents: 0,|0->1#1`]:
     "placeholder overwritten by applyForm5329IraExcessParts, which recomputes totalPartFourTaxCents from the Part IV line 25 amounts before any consumer reads it",
-  [`${P9}|evaluateOwnerPartNine|const ownerLabel = owner === "spouse" ? "Spouse Form 5329 Part IX" : "Form 5329 Part IX";|===->!==#1`]:
-    "warning prose only; warning codes and all computed amounts are unchanged",
   [`${P9}|evaluateOwnerPartNine|const hasActivity = rawShortfall > 0 || line55AdditionalTaxCents > 0;|0->1#2`]:
     "line55AdditionalTaxCents > 0 implies taxableShortfall > 0 implies rawShortfall > 0, so the first disjunct is already true",
-  [`${P1}|evaluateOwnerPartOne|const ownerPrefix = owner === "spouse" ? "Spouse 1099-R" : "1099-R";|===->!==#1`]:
-    "warning prose only; warning codes and all computed amounts are unchanged",
   [`${P1}|evaluateOwnerPartOne|for (let index = 0; index < ownerForms.length; index += 1) {|<-><=#1`]:
     "at index === ownerForms.length, ownerForms[index] is undefined and the immediate if (!form) continue guard skips it",
   [`${P1}|evaluateOwnerPartOne|(a, b) => Number(b.isSimple) - Number(a.isSimple) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0) || b.eligible - a.eligible,|1->2#1`]:
@@ -306,7 +278,11 @@ export const EQUIVALENT_MUTANTS: Readonly<Record<string, string>> = {
   [`${P1}|evaluateOwnerPartOne|const ok = recipientAge === undefined || recipientAge >= 50 || (form.publicSafetyYearsOfService ?? 0) >= 25;|0->1#1`]:
     "both 0 >= 25 and 1 >= 25 evaluate to false",
   [`${P1}|evaluateOwnerPartOne|excluded = preallocatedExclusion.get(formIndex) ?? 0;|0->1#1`]:
-    "unreachable: every eligible code 09/19/22 form was populated into preallocatedExclusion by allocateDeterministic",
+    "unreachable: every eligible code 09 form was populated into preallocatedExclusion by allocateDeterministic",
+  [`${P1}|evaluateOwnerPartOne|excluded = preallocatedExclusion.get(formIndex) ?? 0;|0->1#2`]:
+    "unreachable: every eligible code 19 form was populated into preallocatedExclusion by allocateDeterministic",
+  [`${P1}|evaluateOwnerPartOne|excluded = preallocatedExclusion.get(formIndex) ?? 0;|0->1#3`]:
+    "unreachable: every eligible code 22 form was populated into preallocatedExclusion by allocateDeterministic",
   [`${P1}|evaluateOwnerPartOne|if (yearParams.domesticAbuseCapCents > 0) {|>->>=#1`]:
     "when domesticAbuseCapCents == 0, allocateDeterministic with cap 0 allocates 0 to every eligible form",
   [`${P1}|evaluateOwnerPartOne|if (yearParams.domesticAbuseCapCents > 0) {|0->1#1`]:

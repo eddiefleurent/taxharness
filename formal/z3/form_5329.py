@@ -98,6 +98,7 @@ def form_5329_expected(case: dict) -> dict:
     p1 = evaluate_owner_part1_concrete(case["primaryForms"], year, mode, case.get("primaryAge"))
     p9, p9_w = _eval_part9_concrete(case.get("primaryRmd"), year, mode, case.get("primaryAge"))
     warnings = [*p1["warningCodes"], *p9_w]
+    warning_labels = [*["1099-R"] * len(p1["warningCodes"]), *["Form 5329 Part IX"] * len(p9_w)]
     s1_tax = 0
     s9_tax = 0
     s_def = 0
@@ -111,6 +112,8 @@ def form_5329_expected(case: dict) -> dict:
         s9, s9_w = _eval_part9_concrete(case.get("spouseRmd"), year, mode, case.get("spouseAge"))
         warnings.extend(s1["warningCodes"])
         warnings.extend(s9_w)
+        warning_labels.extend(["Spouse 1099-R"] * len(s1["warningCodes"]))
+        warning_labels.extend(["Spouse Form 5329 Part IX"] * len(s9_w))
         spouse_has_act = s1["hasActivity"] or s9["hasActivity"]
         if spouse_has_act or s_dist > 0:
             has_spouse = True
@@ -120,6 +123,7 @@ def form_5329_expected(case: dict) -> dict:
             s_def_ira = s1["disasterDeferredIraIncomeCents"]
     elif case.get("spouseRmd") and case["spouseRmd"]["requiredMinimumDistributionCents"] > 0:
         warnings.append("SPOUSE_FORM_5329_ON_NON_JOINT_RETURN")
+        warning_labels.append("Spouse Form 5329")
     total_p1 = p1["line4AdditionalTaxCents"] + s1_tax
     total_p9 = p9["line55AdditionalTaxCents"] + s9_tax
     return {
@@ -137,6 +141,7 @@ def form_5329_expected(case: dict) -> dict:
         "primaryDisasterDeferredIraCents": p1["disasterDeferredIraIncomeCents"],
         "spouseDisasterDeferredIraCents": s_def_ira,
         "warningCodes": warnings,
+        "warningLabels": warning_labels,
     }
 
 

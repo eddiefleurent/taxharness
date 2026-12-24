@@ -4,7 +4,7 @@ import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertLiveEquivalences, EQUIVALENT_MUTANTS } from "./equivalent-mutants.ts";
-import { equivalenceKey, generateMutants, MUTATION_TARGETS, type Mutant, type MutationTarget } from "./mutants.ts";
+import { assertUniqueEquivalenceKeys, equivalenceKey, generateMutants, MUTATION_TARGETS, type Mutant, type MutationTarget } from "./mutants.ts";
 import { type CertifiedReplay, certify, gapSweepOracle, type Oracle, REPLAY_RUNNER, replayOracle, run } from "./oracles.ts";
 import { type Outcome, report } from "./report.ts";
 import { buildReverseTaxImportGraph, gitChangedFiles, selectTargetsByOnlyFilters, selectTargetsForChangedFiles } from "./target-selection.ts";
@@ -161,6 +161,7 @@ async function main(): Promise<number> {
   }
   const originals = new Map(targets.map((t) => [t.rel, readFileSync(path.join(ROOT, t.rel), "utf8")]));
   const generated = targets.flatMap((t) => generateMutants(t.rel, required(originals.get(t.rel), `original ${t.rel}`), t.functions));
+  assertUniqueEquivalenceKeys(generated);
   const { live, invalid, typeOnly } = transpileFilter(generated, originals);
   assertLiveEquivalences(new Set(live.map(equivalenceKey)), targets.length === MUTATION_TARGETS.length ? undefined : new Set(originals.keys()));
   const equivalentIds = new Set(live.filter((m) => equivalenceKey(m) in EQUIVALENT_MUTANTS).map((m) => m.id));

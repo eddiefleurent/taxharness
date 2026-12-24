@@ -269,7 +269,6 @@ export function limitPassiveRentalLoss(
           ...(prop.materialParticipation !== undefined && { materialParticipation: prop.materialParticipation }),
           ...(prop.selfRentalRecharacterization !== undefined && { selfRentalRecharacterization: prop.selfRentalRecharacterization }),
           ...(prop.section162RentalBusiness !== undefined && { section162RentalBusiness: prop.section162RentalBusiness }),
-          ...(prop.niitRealEstateSafeHarbor !== undefined && { niitRealEstateSafeHarbor: prop.niitRealEstateSafeHarbor }),
           ...(prop.averageGuestStayDays !== undefined && { averageGuestStayDays: prop.averageGuestStayDays }),
           disposedInFull: prop.disposedInFull,
         },
@@ -291,8 +290,7 @@ export function limitPassiveRentalLoss(
           activity: {
             ...(k1.id !== undefined && { id: k1.id }),
             name: k1.entityName,
-            activityKind: k1.entityType === "S" ? "k1_scorp" : "k1_partnership",
-            ...(k1.ein !== undefined && { ein: k1.ein }),
+            activityKind: "k1_partnership",
             currentIncomeOrLossCents: passiveCurCents,
             priorSuspendedLossCents: k1.priorSuspendedLossCents,
             activeRentalParticipation: false,

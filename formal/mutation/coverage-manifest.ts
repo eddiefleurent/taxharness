@@ -12,7 +12,7 @@ import {
   type MutationSummary,
   UNCOVERED_ANCHORED_ALLOWLIST,
 } from "./manifest-allowlist.ts";
-import { equivalenceKey, generateMutants, MUTATION_TARGETS } from "./mutants.ts";
+import { assertUniqueEquivalenceKeys, equivalenceKey, generateMutants, MUTATION_TARGETS, type Mutant } from "./mutants.ts";
 
 export {
   checkDocContent,
@@ -50,10 +50,12 @@ export function computeMutationSummary(repoRoot: string, anchoredFiles: readonly
   let liveCount = 0;
   let equivalentCount = 0;
   const liveKeys = new Set<string>();
+  const allGenerated: Mutant[] = [];
   for (const target of MUTATION_TARGETS) {
     const source = readFileSync(path.resolve(repoRoot, target.rel), "utf8");
     const pristineJs = transpiler.transformSync(source);
     const mutants = generateMutants(target.rel, source, target.functions);
+    allGenerated.push(...mutants);
     generatedCount += mutants.length;
     for (const mutant of mutants) {
       let mutatedJs: string;
@@ -73,6 +75,7 @@ export function computeMutationSummary(repoRoot: string, anchoredFiles: readonly
       }
     }
   }
+  assertUniqueEquivalenceKeys(allGenerated);
   assertLiveEquivalences(liveKeys);
   const manifest = evaluateCoverageManifest(anchoredFiles);
   return {

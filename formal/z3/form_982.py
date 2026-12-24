@@ -106,18 +106,51 @@ def form_982_expected(case: dict) -> dict | None:
     lined_reds = [concrete_cents({"r": _line_nonneg(IntVal(r), mode)})["r"] for r in reds]
     total_red = sum(lined_reds)
     pr_basis_red = lined_reds[5]
+    def _usd(cents: int) -> str:
+        return f"${cents / 100:,.2f}"
+
     warnings: list[str] = []
+    messages: list[str] = []
     if case["qualifiedPrincipalResidence"] and year > 2025:
         warnings.append("FORM_982_PRINCIPAL_RESIDENCE_EXPIRED_2026")
+        messages.append(
+            f"Qualified principal residence indebtedness exclusion (IRC 108(a)(1)(E)) expired after 2025 and does not apply for tax year {year}; Form 982 box 1e is not applied."
+        )
     if case.get("qualifiedFarmIndebtedness", False) or case.get("qualifiedRealPropertyBusiness", False):
         warnings.append("FORM_982_UNSUPPORTED_EXCLUSION")
+        unsupported: list[str] = []
+        if case.get("qualifiedFarmIndebtedness", False):
+            unsupported.append("qualified farm indebtedness (IRC 108(g), box 1c)")
+        if case.get("qualifiedRealPropertyBusiness", False):
+            unsupported.append("qualified real property business indebtedness (IRC 108(c), box 1d)")
+        messages.append(
+            f"Form 982 {' and '.join(unsupported)} is not modeled; the exclusion is not applied and must be prepared outside TaxHarness."
+        )
     if applied == "student_loan_death_disability":
         warnings.append("FORM_982_STUDENT_LOAN_DEATH_DISABILITY_EXCLUDED")
+        messages.append(
+            f"Excluded {_usd(vals['excludedCanceledDebtCents'])} of student loan debt discharged due to death or total and permanent disability under IRC 108(f)(5) with no tax attribute reduction required."
+        )
     missing_red = pr_basis_red == 0 if applied == "principal_residence" else total_red == 0
     if vals["requiredAttributeReductionCents"] > 0 and missing_red:
         warnings.append("FORM_982_ATTRIBUTE_REDUCTION_REVIEW")
+        if applied == "principal_residence":
+            messages.append(
+                f"Form 982 excludes {_usd(vals['excludedCanceledDebtCents'])} of qualified principal residence debt under IRC 108(a)(1)(E); enter the required principal residence basis reduction on Form 982 Line 10b under IRC 108(h)(1)."
+            )
+        else:
+            messages.append(
+                f"Form 982 excludes {_usd(vals['excludedCanceledDebtCents'])} of canceled debt under IRC 108; reduce tax attributes (NOLs, credits, capital losses, or property basis) in Part II under IRC 108(b)."
+            )
     if vals["taxableCanceledDebtCents"] > 0:
         warnings.append("FORM_982_TAXABLE_CANCELED_DEBT")
+        if applied == "principal_residence":
+            reason = f"Canceled principal residence debt exceeding the {_usd(vals['principalResidenceCapCents'])} IRC 108(h)(2) cap"
+        elif applied == "insolvency":
+            reason = "Canceled debt exceeding insolvency"
+        else:
+            reason = "Canceled debt not excluded on Form 982"
+        messages.append(f"{reason} ({_usd(vals['taxableCanceledDebtCents'])}) is included in taxable other income on Schedule 1.")
     return {
         "canceledDebtCents": vals["canceledDebtCents"],
         "insolvencyAmountCents": vals["insolvencyAmountCents"],
@@ -128,6 +161,7 @@ def form_982_expected(case: dict) -> dict | None:
         "requiredAttributeReductionCents": vals["requiredAttributeReductionCents"],
         "totalReportedReductionCents": total_red,
         "warningCodes": warnings,
+        "warningMessages": messages,
     }
 
 
