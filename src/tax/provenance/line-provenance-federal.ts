@@ -1,6 +1,16 @@
 import type { CapitalLot, TaxReturnInput } from "../core/schemas.js";
 import type { TaxCalculationResult } from "../results.js";
-import { line1a, line2a, line3a, line8IfActive, line10IfActive, line19IfActive, line20, line26 } from "./line-provenance-1040-extra.js";
+import {
+  line1a,
+  line2a,
+  line3a,
+  line8IfActive,
+  line10IfActive,
+  line19IfActive,
+  line20,
+  line26,
+  line35a,
+} from "./line-provenance-1040-extra.js";
 import { buildForm8949AndScheduleD } from "./line-provenance-capital.js";
 import {
   buildForm6251,
@@ -73,6 +83,7 @@ export function buildFederalLines(
     line26(ctx),
     line33(ctx),
     balanceLine(ctx, "34"),
+    line35a(ctx),
     balanceLine(ctx, "37"),
     ...buildScheduleB(ctx),
     ...buildOtherSchedules(ctx),
