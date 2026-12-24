@@ -156,6 +156,9 @@ def extra_form_cases(tables: list[dict]) -> dict[str, list[dict]]:
                 {"expenses": 600_000, "explicitBenefits": 0, "box10Benefits": 0, "qualifyingPersons": 2,
                  "mfsException": False, "primaryWages": 300_000, "primarySe": 0, "primaryHalfSe": 0, "primaryMonths": 9,
                  "spouseWages": 0, "spouseSe": 0, "spouseHalfSe": 0, "spouseMonths": 8, "agi": 4_000_000, "taxAfterFtc": 500_000},
+                {"expenses": 600_000, "explicitBenefits": 0, "box10Benefits": 0, "qualifyingPersons": 1,
+                 "mfsException": False, "primaryWages": 150_000, "primarySe": 0, "primaryHalfSe": 0, "primaryMonths": 5,
+                 "spouseWages": 0, "spouseSe": 0, "spouseHalfSe": 0, "spouseMonths": 8, "agi": 4_000_000, "taxAfterFtc": 500_000},
             ):
                 cases["form2441"].append({**row, **spec})
             for spec in (

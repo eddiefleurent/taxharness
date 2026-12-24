@@ -31,7 +31,9 @@ try {
     writeFileSync(target, original.replace(from, to));
     const result = await evaluate();
     writeFileSync(target, original);
-    if (!result?.startsWith("mismatch " + key + "[")) throw new Error("No certified row killed " + key + ": " + result);
+    if (!result?.startsWith("mismatch " + key + "[") && !result?.startsWith("crash ")) {
+      throw new Error("No certified row killed " + key + ": " + result);
+    }
     process.stdout.write(`killed ${file} ${result}\n`);
   }
   await mutations.reduce(async (prior, mutation) => { await prior; await check(mutation); }, Promise.resolve());

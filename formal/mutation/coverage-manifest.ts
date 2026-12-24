@@ -4,6 +4,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertLiveEquivalences, EQUIVALENT_MUTANTS } from "./equivalent-mutants.ts";
 import {
+  type AllowlistEntry,
+  type AllowlistWave,
   checkDocContent,
   checkMutationFloors,
   evaluateCoverageManifest,
@@ -15,6 +17,8 @@ import {
 import { equivalenceKey, generateMutants, MUTATION_TARGETS } from "./mutants.ts";
 
 export {
+  type AllowlistEntry,
+  type AllowlistWave,
   checkDocContent,
   checkMutationFloors,
   evaluateCoverageManifest,
@@ -127,7 +131,10 @@ function main(): void {
   );
   if (!manifest.ok) {
     for (const rel of manifest.missingFromManifest) {
-      console.error(`MISSING: ${rel} is anchored in formal/z3/anchor_definitions.py but not in MUTATION_TARGETS or UNCOVERED_ANCHORED_ALLOWLIST`);
+      console.error(`MISSING: ${rel} is anchored in formal/z3/anchor_definitions.py but not covered by MUTATION_TARGETS or the frozen allowlist`);
+    }
+    for (const rel of manifest.disallowedAllowlistAdditions) {
+      console.error(`DISALLOWED: ${rel} is not in the frozen allowlist; newly anchored modules require MUTATION_TARGETS mutation coverage`);
     }
     for (const rel of manifest.redundantAllowlist) {
       console.error(`REDUNDANT: ${rel} is already in MUTATION_TARGETS; remove it from UNCOVERED_ANCHORED_ALLOWLIST`);
@@ -137,6 +144,9 @@ function main(): void {
     }
     for (const rel of manifest.duplicateAllowlist) {
       console.error(`DUPLICATE: ${rel} appears more than once in UNCOVERED_ANCHORED_ALLOWLIST`);
+    }
+    for (const rel of manifest.invalidAllowlistMetadata) {
+      console.error(`INVALID METADATA: ${rel} in UNCOVERED_ANCHORED_ALLOWLIST must specify non-empty wave and targetSlice`);
     }
     process.exit(1);
   }
