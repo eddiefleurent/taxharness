@@ -97,6 +97,8 @@ export const EQUIVALENT_MUTANTS_AST: Readonly<Record<string, string>> = {
     "when cursor == bracket.upToCents, slice = Math.min(remaining, 0) = 0, so onSlice(0, ...) adds 0 tax",
   [`${B}|calculateScheduleDTaxWorksheet|const ceiling24Cents = params.federal.ordinaryBrackets[3]?.upToCents ?? 0;|params.federal.ordinaryBrackets[3]?.upToCents ?? 0->params.federal.ordinaryBrackets[3]?.upToCents#1`]:
     "every shipped federal ordinary bracket table has 7 brackets, so ordinaryBrackets[3] is always defined",
+  [`${B}|resolveRegularForm1116RateGroups|if (ncg <= 0) {|<=-><#1`]:
+    "ncg is already clamped to Math.max(0, netCapitalGainCents), so the only newly entered value ncg == 0 yields the same all-zero rate group result",
 
   // eic.ts
   [`${E}|calculateTableEic|roundedEarned >= earnedIncomeAmountCents || BigInt(eiLower + 4_900) * creditBps >= maxScaled|4_900->4899#1`]:
