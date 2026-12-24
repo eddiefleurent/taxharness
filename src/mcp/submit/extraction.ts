@@ -311,6 +311,7 @@ export async function dispatchLocalSubmitExtraction(
     ...assembly.specialFields,
     ...(iso.isoBargainElementCents !== (draft.isoBargainElementCents ?? 0) ? { isoBargainElementCents: iso.isoBargainElementCents } : {}),
     ...(iso.isoExercises !== undefined && iso.isoExercises !== draft.isoExercises ? { isoExercises: iso.isoExercises } : {}),
+    ...(assembly.form1098s && assembly.form1098s.length > 0 ? { form1098s: assembly.form1098s } : {}),
     ...(assembly.scheduleA ? { scheduleA: assembly.scheduleA } : {}),
   };
   const priorApplied = applyMergedPriors(merged, priors, taxYear, allFindings, warningsList);

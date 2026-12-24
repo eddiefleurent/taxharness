@@ -216,6 +216,7 @@ export function applyGlobalAssemblies(args: AssemblyArgs) {
     !hasWorkspace || docStates.some((state) => (state.counts.form1098s ?? 0) > 0 && state.pathDigest === null);
   const scheduleABlocked = activeForm1098s.length > 0 && scheduleAPopulated && hasUnattributedForm1098;
   let scheduleA: TaxReturnInputDraft["scheduleA"];
+  let form1098s: TaxReturnInput["form1098s"];
   let scheduleAApplied = false;
   if (scheduleABlocked) {
     for (const record of activeForm1098s) excluded.add(record);
@@ -258,6 +259,7 @@ export function applyGlobalAssemblies(args: AssemblyArgs) {
       scheduleAApplied = mergedScheduleA !== undefined && mergedScheduleA !== draft.scheduleA;
       if (scheduleAApplied) scheduleA = mergedScheduleA;
       if (activeForm1098s.length > 0) {
+        form1098s = mergeRecordKind("form1098s", draft.form1098s ?? [], activeForm1098s).records;
         const f1098Warning = form1098ImportWarning(activeForm1098s, filingStatus);
         if (f1098Warning) warningsList.push({ code: "form_1098", message: f1098Warning.message });
       }
@@ -335,6 +337,7 @@ export function applyGlobalAssemblies(args: AssemblyArgs) {
   const replayedDocByIndex = provenanceOutcome.replayedDocByIndex.map((replayed, i) => replayed || Boolean(special.docDuplicate[i]));
   return {
     scheduleA,
+    form1098s,
     form8863: apply8863 ? mergedForm8863 : undefined,
     apply8863,
     form8962: apply8962 ? form8962 : undefined,
