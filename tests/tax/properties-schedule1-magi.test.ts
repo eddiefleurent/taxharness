@@ -458,7 +458,7 @@ describe("student loan MAGI adds back IRC 135 savings bond and IRC 137 adoption 
     expect(withAdoption.federal.agiCents).toBe(dollars(85_000));
   });
 
-  it("adds back Form 8815 applied exclusions and reconciled section 137 adoption benefits across 2022 to 2026", () => {
+  it("adds back Form 8815 applied exclusions rather than larger same-bond manual entries and reconciled section 137 adoption benefits across 2022 to 2026", () => {
     runProperty({
       name: "student-loan-magi-form8815-and-adoption-2022-2026",
       runs: 160,
@@ -476,6 +476,8 @@ describe("student loan MAGI adds back IRC 135 savings bond and IRC 137 adoption 
           f8815AdoptionCents: rng.pick([0, dollars(rng.int(1_000, 17_000))]),
           iraAdoptionCents: rng.pick([0, dollars(rng.int(1_000, 17_000))]),
           f8582AdoptionCents: rng.pick([0, dollars(rng.int(1_000, 17_000))]),
+          iraBondCents: rng.pick([0, dollars(rng.int(500, 10_000))]),
+          f8582BondCents: rng.pick([0, dollars(rng.int(500, 10_000))]),
           disqualified: rng.int(0, 7) === 0,
         };
       },
@@ -492,8 +494,15 @@ describe("student loan MAGI adds back IRC 135 savings bond and IRC 137 adoption 
               nontaxableEducationalBenefitsCents: 0,
               excludedEmployerAdoptionBenefitsCents: s.f8815AdoptionCents,
             },
-            ...(s.iraAdoptionCents > 0 && { iraDeduction: { excludedEmployerAdoptionBenefitsCents: s.iraAdoptionCents } }),
-            ...(s.f8582AdoptionCents > 0 && { form8582MagiAdjustments: { excludedEmployerAdoptionBenefitsCents: s.f8582AdoptionCents } }),
+            ...((s.iraAdoptionCents > 0 || s.iraBondCents > 0) && {
+              iraDeduction: { excludedSavingsBondInterestCents: s.iraBondCents, excludedEmployerAdoptionBenefitsCents: s.iraAdoptionCents },
+            }),
+            ...((s.f8582AdoptionCents > 0 || s.f8582BondCents > 0) && {
+              form8582MagiAdjustments: {
+                excludedSavingsBondInterestCents: s.f8582BondCents,
+                excludedEmployerAdoptionBenefitsCents: s.f8582AdoptionCents,
+              },
+            }),
             studentLoanInterest: { interestPaidCents: s.sliInterestCents, form1098EReceived: true, disqualified: s.disqualified },
           }),
         );
