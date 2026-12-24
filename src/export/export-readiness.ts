@@ -1,4 +1,4 @@
-import type { TaxReturnInputDraft } from "../tax/core/schemas.js";
+import type { TaxReturnInput, TaxReturnInputDraft } from "../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../tax/engine.js";
 import type { FilingReadinessOptions, FilingReadinessReason } from "../tax/index.js";
 import { hasOfficialAcroFormTemplates } from "./acroform-years.js";
@@ -10,6 +10,7 @@ import { planStatePdfExportMetadata } from "./states/state-pdf-plan.js";
 interface ExportReadinessOptions extends FilingReadinessOptions {
   readonly mode?: "official" | "transfer-sheet";
   readonly additionalReasons?: readonly FilingReadinessReason[];
+  readonly parsedInput?: TaxReturnInput;
 }
 
 export function evaluateExportReadiness(
@@ -18,7 +19,7 @@ export function evaluateExportReadiness(
   options?: ExportReadinessOptions,
 ): ExportGateResult {
   const officialAcroFormApplies = hasOfficialAcroFormTemplates(input.taxYear) && options?.mode !== "transfer-sheet";
-  const divergenceReasons = officialAcroFormApplies ? supportingFormDivergenceReasons(input, result) : [];
+  const divergenceReasons = officialAcroFormApplies ? supportingFormDivergenceReasons(input, result, options?.parsedInput) : [];
   const additionalReasons = [...(options?.additionalReasons ?? []), ...divergenceReasons];
   return evaluateExportGate(input, result, additionalReasons, options);
 }

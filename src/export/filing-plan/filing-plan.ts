@@ -246,7 +246,8 @@ function exportReadiness2026For(input: TaxReturnInputDraft, result: TaxCalculati
 }
 
 export function buildFilingPlan(input: TaxReturnInputDraft, result: TaxCalculationResult, options?: BuildFilingPlanOptions): FilingPlan {
-  const gate = evaluateExportReadiness(input, result);
+  const parsedInput = parseExportInput(input);
+  const gate = evaluateExportReadiness(input, result, { parsedInput });
   const mapReason = (item: FilingReadinessReason): FilingReadinessReason => ({
     code: item.code,
     message: item.message,
@@ -282,7 +283,6 @@ export function buildFilingPlan(input: TaxReturnInputDraft, result: TaxCalculati
           ]
         : [];
 
-  const parsedInput = parseExportInput(input);
   const requiredAttachments = buildPaperPacketAttachments(parsedInput, result);
 
   const owesTax = form1040BalanceLines(f).owedCents > 0;
