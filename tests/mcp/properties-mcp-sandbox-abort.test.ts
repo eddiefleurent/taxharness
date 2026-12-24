@@ -119,7 +119,7 @@ describe("sandbox AbortSignal propagation properties", () => {
       );
 
       const discoveryOutcome = await discovery("taxharness_code_execute", {
-        code: 'return await taxharness.call("taxharness_ingest_files", { paths: ["/tmp/demo.pdf"] });',
+        code: 'return await taxharness.call("taxharness_calculate", {});',
       });
       await new Promise((done) => setTimeout(done, 50));
 
