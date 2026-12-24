@@ -14,7 +14,7 @@
     "formal/states/state-ratio-and-ostc-oracle.ts": 890,
     "formal/states/state-specialized-calculators-oracle.ts": 804,
     "formal/states/state-thresholds.ts": 1045,
-    "formal/z3/bun_sync_runner.js": 1011,
+    "formal/z3/bun_sync_runner.js": 1036,
     "src/ui/styles/base.css": 640
   }
 }

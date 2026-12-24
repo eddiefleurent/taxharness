@@ -318,6 +318,13 @@ def self_test_coverage_ratchet(ordered: dict[str, list[str]]) -> None:
     _expect_ratchet_failure("mismatched-task-runner", "bun_sync_deduction_elections.js", ordered, verification_map={**ANCHORED_FILE_VERIFICATION, sample_anchored: ("specialty_income_calculators", "bun_sync_deduction_elections.js")}, **shared)
     _expect_ratchet_failure("unlaunched-runner", "src/tax/oil-gas-fixed-point.ts", ordered, verification_map={**ANCHORED_FILE_VERIFICATION, "src/tax/oil-gas-fixed-point.ts": ("federal_worksheet_gaps", "bun_sync_oil_gas_fixed_point.js")}, **shared)
     _expect_ratchet_failure("unimported-module", sample_anchored, ordered, verification_map={**ANCHORED_FILE_VERIFICATION, sample_anchored: ("deduction_election_calculators", "bun_sync_deduction_elections.js")}, **shared)
+    _expect_ratchet_failure(
+        "separate-bun-task",
+        "bun_sync_runner_loss_amendment.js",
+        ordered,
+        verification_map={**ANCHORED_FILE_VERIFICATION, "src/tax/form-1040x.ts": ("loss_amendment_federal", "bun_sync_runner_loss_amendment.js")},
+        **shared,
+    )
 
     s_files = _discover_shared_state_tax_files()
     s_ordered = state_anchors()

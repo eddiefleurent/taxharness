@@ -166,16 +166,12 @@ def discover_task_runners(
     z3_dir = root.resolve() / "formal" / "z3"
     py_cache: dict[str, tuple[frozenset[str], frozenset[str]]] = {}
     es_cache = {} if import_cache is None else import_cache
-    bun_sync_mods, bun_sync_js = _py_closure(z3_dir, {"bun_sync"}, py_cache)
-    shared_runners = _expand_js_sub_runners(bun_sync_js, root, direct_imports_fn, es_cache)
     task_mods = _discover_task_modules(root)
     result: dict[str, frozenset[str]] = {}
     for task, mods in task_mods.items():
         _, direct_js = _py_closure(z3_dir, mods, py_cache)
         if direct_js:
             result[task] = _expand_js_sub_runners(direct_js, root, direct_imports_fn, es_cache)
-        elif mods & bun_sync_mods:
-            result[task] = shared_runners
         else:
             result[task] = frozenset()
     return result

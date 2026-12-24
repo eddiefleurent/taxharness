@@ -107,13 +107,19 @@ describe("pr-check path triggers", () => {
     expect(step(cliffPlan, "formal-states-txf").skipped).toBe(false);
   });
 
-  it("succeeds when scoped biome runs against changed files ignored by biome.json", () => {
-    const file = "formal/federal/check-readiness-matrix.ts";
-    const plan = planPrCheck({ base: "origin/main", changed: [file], root: process.cwd() });
-    const biomeStep = step(plan, "biome");
+  it("skips scoped biome for changed files ignored by biome.json and runs it for included files", () => {
+    const ignored = "formal/federal/check-readiness-matrix.ts";
+    const ignoredPlan = planPrCheck({ base: "origin/main", changed: [ignored], root: process.cwd() });
+    const ignoredBiome = step(ignoredPlan, "biome");
+    expect(ignoredBiome.skipped).toBe(true);
+    expect(ignoredBiome.commands).toEqual([]);
+
+    const included = "scripts/verify/pr-check-plan.ts";
+    const includedPlan = planPrCheck({ base: "origin/main", changed: [included], root: process.cwd() });
+    const biomeStep = step(includedPlan, "biome");
     expect(biomeStep.skipped).toBe(false);
     const args = biomeStep.commands[0]?.args ?? [];
-    expect(args).toEqual(["biome", "check", "--error-on-warnings", "--no-errors-on-unmatched", file]);
+    expect(args).toEqual(["biome", "check", "--error-on-warnings", "--no-errors-on-unmatched", included]);
     const biomeBin = join(process.cwd(), "node_modules", ".bin", "biome");
     const run = spawnSync(biomeBin, args.slice(1), { cwd: process.cwd(), encoding: "utf8" });
     expect(run.status).toBe(0);
