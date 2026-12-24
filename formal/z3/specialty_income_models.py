@@ -19,6 +19,13 @@ from z3 import And, BoolVal, If, Implies, IntVal, Not, Or
 from common import (
     _line_nonneg, _max0, _min2, _round_nonneg,
 )
+from qdcg import qdcg_model
+
+_SCHED_J_SINGLE_BASE_YEARS = (
+    ([1_027_500, 4_177_500, 8_907_500, 17_005_000, 21_595_000, 53_990_000], [4_167_500, 45_975_000]),
+    ([1_100_000, 4_472_500, 9_537_500, 18_210_000, 23_125_000, 57_812_500], [4_462_500, 49_230_000]),
+    ([1_160_000, 4_715_000, 10_052_500, 19_195_000, 24_372_500, 60_935_000], [4_702_500, 51_890_000]),
+)
 
 
 def _form_4684_model(basis, ins, fmv_before, fmv_after, agi, is_fed, is_qual, biz_basis, biz_ins, profit_mot, mode, mutant=None):
@@ -120,16 +127,19 @@ def _farm_schedule_model(gross, cons_entered, prior_cons, other_exp, elected_far
     carry_cons = avail_cons - ded_cons
     net_farm = g_l - (ded_cons + oe_l)
 
-    # Schedule J: 1/3 elected farm income & preferential capital gain tax comparison (15% LTCG vs 24% ordinary)
+    # Schedule J: 1/3 elected farm income across 3 prior base years (2022-2024 Single brackets)
     ef_l = _line_nonneg(elected_farm, mode)
     ec_l = _min2(ef_l, _line_nonneg(elected_cap, mode))
+    bti_l = _line_nonneg(base_ti, mode)
     one_third_farm = _round_nonneg(ef_l, 3, mode)
     one_third_cap = _round_nonneg(ec_l, 3, mode)
-    one_third_ord = _max0(one_third_farm - one_third_cap)
-    # Representative 2025 Single marginal slice: ordinary @ 24%, LTCG @ 15%
-    pref_tax = _round_nonneg(one_third_ord * 24, 100, mode) + _round_nonneg(one_third_cap * 15, 100, mode)
-    ord_only_tax = _round_nonneg(one_third_farm * 24, 100, mode)
-    base_recomputed = ord_only_tax if mutant == "schedule_j_ordinary_only" else pref_tax
+    combined_ti = bti_l + one_third_farm
+    ord_only_total = IntVal(0)
+    base_recomputed = IntVal(0)
+    for o_edges, l_edges in _SCHED_J_SINGLE_BASE_YEARS:
+        q = qdcg_model(combined_ti, one_third_cap, [IntVal(e) for e in o_edges], [IntVal(e) for e in l_edges], mode)
+        ord_only_total = ord_only_total + q["regular"]
+        base_recomputed = base_recomputed + (q["regular"] if mutant == "schedule_j_ordinary_only" else q["incomeTaxCents"])
 
     fields = dict(
         conservationCapCents=cap_cons,
@@ -140,14 +150,21 @@ def _farm_schedule_model(gross, cons_entered, prior_cons, other_exp, elected_far
         oneThirdElectedCapitalGainCents=one_third_cap,
         baseSliceTaxCents=base_recomputed,
     )
-    true_cap = If(g_l > 0, _round_nonneg(g_l, 4, mode), IntVal(0))
-    unit = 100 if mode == "wholeDollar" else 1
+    cons_tol = 2 if mode == "cents" else 200
     law = And(
-        ded_cons <= true_cap,
-        ded_cons + carry_cons == avail_cons,
+        ded_cons >= 0,
         carry_cons >= 0,
-        Implies(one_third_cap > 0, base_recomputed <= ord_only_tax + unit),
-        base_recomputed == pref_tax,
+        ded_cons + carry_cons == avail_cons,
+        Implies(g_l == 0, ded_cons == 0),
+        Implies(g_l > 0, 4 * ded_cons <= g_l + cons_tol),
+        one_third_farm >= 0,
+        one_third_cap >= 0,
+        one_third_cap <= one_third_farm,
+        base_recomputed >= 0,
+        base_recomputed <= ord_only_total,
+        Implies(one_third_cap == 0, base_recomputed == ord_only_total),
+        Implies(combined_ti == 0, base_recomputed == 0),
+        Implies(And(bti_l >= 5_000_000, one_third_cap >= 100_000), base_recomputed < ord_only_total),
     )
     return fields, law
 

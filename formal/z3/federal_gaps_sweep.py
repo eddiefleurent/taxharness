@@ -11,11 +11,11 @@ import os
 import subprocess
 from pathlib import Path
 
-from z3 import And, If, Implies, Ints, IntVal, Not, Or, Sum, simplify
+from z3 import And, BoolVal, If, Implies, Ints, IntVal, Not, Or, Sum
 
 from anchors import AnchorDrift, check_snippets
 from common import (
-    ROOT, ROUNDING_MODES, CheckError, _line_nonneg, _max0, _min2, _round_nonneg,
+    ROOT, ROUNDING_MODES, CheckError, _line_nonneg, _line_signed, _max0, _min2, _round_nonneg,
     concrete_values, expect_counterexample, prove, read,
 )
 from form_6251 import AMT_PARAMS, _amt_schedule_tax_z3
@@ -116,26 +116,29 @@ def _passive(values, year, status, mode, mutant):
     return fields, law
 
 
-def _hamilton(total, weights, unit, mutant):
+def _hamilton_spec(total, weights, pool, unit):
+    ws = sum(weights)
+    return [sum(pool) == total, *[And(s >= 0, s <= total, s % unit == 0) for s in pool],
+            *[Implies(w == 0, s == 0) for s, w in zip(pool, weights)],
+            *[And(ws * s - total * w < unit * ws, ws * s - total * w > -unit * ws) for s, w in zip(pool, weights)]]
+
+
+def _hamilton(total, weights, unit, mutant, ratio_vars=None):
     weight_sum = sum(weights)
-    if weight_sum == 0:
-        return [IntVal(0) for _ in weights]
     if mutant == "biased":
-        first = next(i for i, w in enumerate(weights) if w > 0)
-        return [total if i == first else IntVal(0) for i in range(len(weights))]
-    units = total / unit
-    floors = [units * w / weight_sum for w in weights]
-    rems = [units * w - f * weight_sum for f, w in zip(floors, weights)]
-    leftover = units - sum(floors)
+        shares, seen = [], BoolVal(False)
+        for w in weights:
+            shares.append(If(And(w > 0, Not(seen)), total, IntVal(0)))
+            seen = Or(seen, w > 0)
+        return shares
+    den, units = If(weight_sum > 0, weight_sum, IntVal(1)), total / unit
+    floors = [q for q, _ in ratio_vars] if ratio_vars else [If(weight_sum > 0, units * w / den, IntVal(0)) for w in weights]
+    rems = [r for _, r in ratio_vars] if ratio_vars else [If(weight_sum > 0, units * w - f * den, IntVal(0)) for f, w in zip(floors, weights)]
+    leftover = If(weight_sum > 0, units - sum(floors), IntVal(0))
     shares = []
     for i, w in enumerate(weights):
-        if w == 0:
-            shares.append(IntVal(0))
-            continue
-        beaten_by = [If(Or(rems[j] > rems[i], And(rems[j] == rems[i], j < i)), 1, 0)
-                     for j, wj in enumerate(weights) if j != i and wj > 0]
-        rank = Sum(beaten_by) if beaten_by else IntVal(0)
-        shares.append(unit * (floors[i] + If(rank < leftover, 1, 0)))
+        beaten = [If(And(wj > 0, Or(rems[j] > rems[i], And(rems[j] == rems[i], j < i))), 1, 0) for j, wj in enumerate(weights) if j != i]
+        shares.append(If(And(weight_sum > 0, w > 0), unit * (floors[i] + If(Sum(beaten) < leftover, 1, 0)), IntVal(0)))
     return shares
 
 
@@ -143,46 +146,41 @@ def _concrete(value):
     return value if isinstance(value, int) else value.as_long()
 
 
-def _line_int(cents, mode):
-    if mode == "cents":
-        return cents
-    magnitude = (abs(cents) + 50) // 100 * 100
-    return -magnitude if cents < 0 else magnitude
-
-
-def _qbi_shared(values, year, status, mode, mutant):
+def _qbi_shared(values, year, status, mode, mutant, abstract_pools=False):
     half, pension, health = [_line_nonneg(v, mode) for v in values[:3]]
-    lined = [_line_int(_concrete(q), mode) for q in values[3:6]]
-    kinds = [_concrete(f) for f in values[6:9]]
-    owners = [_concrete(f) for f in values[9:11]]
+    lined = [_line_signed(IntVal(q) if isinstance(q, int) else q, mode) for q in values[3:6]]
+    kinds, owners = [_concrete(f) for f in values[6:9]], [_concrete(f) for f in values[9:11]]
     every, eligible = [k > 0 for k in kinds], [[k == 1 for k in kinds]]
     eligible += [[k == 1 or k == 2 + owner for k in kinds] for owner in owners]
-    unit = _unit(mode)
-    shares, total = [IntVal(0) for _ in lined], IntVal(0)
-    bounds, pools = [], []
+    unit, shares, total, bounds, assumptions, pools = _unit(mode), [IntVal(0) for _ in lined], IntVal(0), [], [], []
     for cents, flags in zip((half, pension, health), eligible):
         match = next((p for p in pools if p[1] == flags), None)
         if not match:
             pools.append([IntVal(0), flags])
         (match or pools[-1])[0] += cents
-    for cents, flags in pools:
-        taken = [simplify(s).as_long() for s in shares]
-        positive = [max(0, q - t) if f else 0 for q, t, f in zip(lined, taken, flags)]
-        weights = positive if any(positive) else [1 if f else 0 for f in flags]
-        pool = _hamilton(cents, weights, unit, mutant) if any(flags) else [IntVal(0) for _ in lined]
+    for pi, (cents, flags) in enumerate(pools):
+        if not any(flags):
+            continue
+        positive = [_max0(q - s) if f else IntVal(0) for q, s, f in zip(lined, shares, flags)]
+        has_pos = Or(*[p > 0 for p in positive])
+        weights = [If(has_pos, p, IntVal(1 if f else 0)) for p, f in zip(positive, flags)]
         weight_sum = sum(weights)
-        total = total + (cents if any(flags) else 0)
-        bounds += [And(s >= 0, s <= cents, s % unit == 0) for s in pool]
-        bounds += [s == 0 for s, f in zip(pool, flags) if not f]
-        bounds += [And(weight_sum * s - cents * w < unit * weight_sum, weight_sum * s - cents * w > -unit * weight_sum)
-                   for s, w in zip(pool, weights) if any(flags)]
+        bounds += [cents >= 0, cents % unit == 0, weight_sum > 0, *[w >= 0 for w in weights], *[w == 0 for w, f in zip(weights, flags) if not f]]
+        if abstract_pools and mutant is None:
+            pool = Ints(f"qp_{pi}_0 qp_{pi}_1 qp_{pi}_2")
+            assumptions.extend(_hamilton_spec(cents, weights, pool, unit))
+        else:
+            pool = _hamilton(cents, weights, unit, mutant)
+        total = total + cents
+        bounds += [And(s >= 0, s <= cents, s % unit == 0) for s in pool] + [s == 0 for s, f in zip(pool, flags) if not f]
+        bounds += [And(weight_sum * s - cents * w < unit * weight_sum, weight_sum * s - cents * w > -unit * weight_sum) for s, w in zip(pool, weights)]
         shares = [s + p for s, p in zip(shares, pool)]
     fields = {f"share{i}": s for i, s in enumerate(shares)}
-    fields.update({f"adjusted{i}": IntVal(q) - s for i, (q, s) in enumerate(zip(lined, shares))})
+    fields.update({f"adjusted{i}": q - s for i, (q, s) in enumerate(zip(lined, shares))})
     fields["sharedTotal"] = sum(shares)
     law = And(sum(shares) == total, *bounds, *[s == 0 for s, f in zip(shares, every) if not f],
               sum(fields[f"adjusted{i}"] for i in range(len(lined))) == sum(lined) - sum(shares))
-    return fields, law
+    return (fields, law, assumptions) if abstract_pools else (fields, law)
 
 
 def _amt(values, year, status, mode, mutant):
@@ -250,12 +248,9 @@ _CASES = {
         (1_000_000, 0, 0, -50_000, 0, -1, 1, 1, 1, 0, 0),
         (1, 0, 0, 1_000, 2_000, 0, 1, 1, 0, 0, 0), (1_000, 0, 0, 1, -50, 0, 1, 1, 0, 0, 0),
         (1_000, 0, 0, 1, 5, 0, 1, 0, 0, 0, 0), (1_000, 0, 0, -5, -5, 7, 1, 1, 0, 0, 0),
-        (500_000, 1_500_000, 1_200_000, 10_000_000, 10_000_000, 0, 1, 3, 0, 0, 0),
-        (500_000, 1_500_000, 1_200_000, 10_000_000, 10_000_000, 0, 1, 3, 0, 1, 1),
-        (500_000, 1_500_000, 1_200_000, 10_000_000, 10_000_000, 10_000_000, 1, 2, 3, 0, 1),
-        (0, 1_500_000, 1_200_000, 6_000_000, 4_000_000, 2_000_000, 2, 3, 1, 1, 0),
-        (707_500, 300_000, 120_050, 1_000_000, 9_000_000, 0, 1, 2, 0, 0, 0),
-        (1_000_000, 200_000, 100_000, 100_000, -50_000, 0, 1, 2, 0, 0, 0),
+        (500_000, 1_500_000, 1_200_000, 10_000_000, 10_000_000, 0, 1, 3, 0, 0, 0), (500_000, 1_500_000, 1_200_000, 10_000_000, 10_000_000, 0, 1, 3, 0, 1, 1),
+        (500_000, 1_500_000, 1_200_000, 10_000_000, 10_000_000, 10_000_000, 1, 2, 3, 0, 1), (0, 1_500_000, 1_200_000, 6_000_000, 4_000_000, 2_000_000, 2, 3, 1, 1, 0),
+        (707_500, 300_000, 120_050, 1_000_000, 9_000_000, 0, 1, 2, 0, 0, 0), (1_000_000, 200_000, 100_000, 100_000, -50_000, 0, 1, 2, 0, 0, 0),
         (707_500, 300_000, 120_050, 5_000_000, 5_000_000, 0, 2, 3, 0, 0, 1),
     ],
     _amt: [
@@ -271,15 +266,7 @@ _MUTANTS = {
     _salt: (("magi", None), ("housing_deduction", None), ("mfs_order", "mfs")),
     _passive: (("magi", None),),
     _qbi_shared: (("biased", None),),
-    _amt: (
-        ("mfs_adjustment", "mfs"),
-        ("exemption", None),
-        ("credit", None),
-        ("omit_qsbs", None),
-        ("omit_iso", None),
-        ("omit_pab", None),
-        ("omit_itemized", None),
-    ),
+    _amt: (("mfs_adjustment", "mfs"), ("exemption", None), ("credit", None), ("omit_qsbs", None), ("omit_iso", None), ("omit_pab", None), ("omit_itemized", None)),
 }
 
 
@@ -329,20 +316,34 @@ def _snippets():
     }
 
 
+def _prove_hamilton_step():
+    total_u, w0, w1, w2 = Ints("hs_u hs_w0 hs_w1 hs_w2")
+    qs, rs = Ints("hs_q0 hs_q1 hs_q2"), Ints("hs_r0 hs_r1 hs_r2")
+    ws_list, ws = [w0, w1, w2], w0 + w1 + w2
+    rels = [total_u >= 0, w0 >= 0, w1 >= 0, w2 >= 0, ws > 0,
+            *[And(qv >= 0, rv >= 0, rv < ws, qv * ws + rv == total_u * w) for qv, rv, w in zip(qs, rs, ws_list)]]
+    leftover = total_u - sum(qs)
+    prove("FederalGapSweep_qbi_shared Hamilton remainder identity", [*rels, leftover * ws != sum(rs)])
+    pool = _hamilton(total_u, ws_list, 1, None, ratio_vars=list(zip(qs, rs)))
+    prove("FederalGapSweep_qbi_shared Hamilton symbolic pool", [*rels, leftover * ws == sum(rs), Not(And(*_hamilton_spec(total_u, ws_list, pool, 1)))])
+
+
 def _prove_qbi_kernel():
+    _prove_hamilton_step()
     for mode in ROUNDING_MODES:
-        name = f"FederalGapSweep_qbi_shared {mode}"
-        vectors = _CASES[_qbi_shared]
+        name, vectors = f"FederalGapSweep_qbi_shared {mode}", _CASES[_qbi_shared]
         for index, row in enumerate(vectors):
-            single_pool = all(kind < 2 for kind in row[6:9])
-            h, p, s = Ints(f"qs_h{index} qs_p{index} qs_s{index}") if single_pool else [IntVal(n) for n in row[:3]]
+            h, p, s = Ints(f"qs_h{index} qs_p{index} qs_s{index}")
             domain = [And(x >= 0, x <= 100_000_000) for x in (h, p, s)]
-            _, law = _qbi_shared([h, p, s, *row[3:]], 2025, "single", mode, None)
-            prove(f"{name} Hamilton bounds#{index}", [*domain, Not(law)])
+            if all(kind < 2 for kind in row[6:9]):
+                _, law = _qbi_shared([h, p, s, *row[3:]], 2025, "single", mode, None)
+                prove(f"{name} Hamilton bounds#{index}", [*domain, Not(law)])
+            else:
+                _, law, assumptions = _qbi_shared([h, p, s, *row[3:]], 2025, "single", mode, None, abstract_pools=True)
+                prove(f"{name} Hamilton bounds#{index}", [*domain, *assumptions, Not(law)])
         h, p, s = Ints("qs_mh qs_mp qs_ms")
         _, biased = _qbi_shared([h, p, s, *vectors[0][3:]], 2025, "single", mode, "biased")
-        expect_counterexample(name + " biased total-conserving mutant",
-                              [*(And(x >= 0, x <= 100_000_000) for x in (h, p, s)), Not(biased)])
+        expect_counterexample(name + " biased total-conserving mutant", [*(And(x >= 0, x <= 100_000_000) for x in (h, p, s)), Not(biased)])
 
 
 def _check_irs_mfs_amt_examples():
