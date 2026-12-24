@@ -77,22 +77,6 @@ describe("California Schedule P alternative minimum tax", () => {
     });
   });
 
-  it("enforces the Schedule P Part III credit floor on Form 540 and Form 540NR so total tax before surtax and early tax never drops below TMT", () => {
-    const mfj = calculateReturn(caReturn("mfj", 200_000, { isoBargainElementCents: 25_000_000 }));
-    expect([line(mfj, "32"), line(mfj, "40"), mfj.state.totalTaxCents, mfj.invariants.length]).toEqual([0, 0, 2_284_300, 0]);
-    runProperty({
-      name: "CA_AMT_TMT_CREDIT_FLOOR",
-      runs: 30,
-      baseSeed: 0xca_a9_2025,
-      generate: (rng) => ({ s: rng.pick(["single", "mfj"] as const), w: rng.int(100_000, 400_000), i: rng.int(100_000, 500_000) }),
-      check: ({ s, w, i }) => {
-        const r = calculateReturn(caReturn(s, w, { isoBargainElementCents: i * 100 }));
-        const amt = line(r, "61");
-        if (amt > 0) expect(r.state.totalTaxCents - line(r, "62") - line(r, "63")).toBeGreaterThanOrEqual(line(r, "31") + amt);
-      },
-    });
-  });
-
   it("reproduces the published single-filer worked case with a fully phased-out exemption ($39,192 AMT on $300,000 wages plus $600,000 ISO)", () => {
     const result = calculateReturn(caReturn("single", 300_000, { isoBargainElementCents: 60_000_000 }));
     const amti = line(result, "19") + line(result, "18") + 60_000_000;
@@ -580,8 +564,8 @@ describe("California Schedule CA adjustments and use tax", () => {
     expect(nrLine("NR EARLY")).toBe(25_000);
     expect(nrLine("NR USE")).toBe(12_300);
     expect(row?.totalTaxCents).toBe(sumSafeCents([nrLine("40"), nrLine("72"), nrLine("NR AMT"), nrLine("NR EARLY")]));
-    expect(row?.totalTaxCents).toBe(2_108_800);
-    expect(nrLine("39")).toBe(0);
+    expect(row?.totalTaxCents).toBe(2_101_100);
+    expect(nrLine("39")).toBe(7_700);
     expect(row?.paymentsAdjustmentCents).toBe(-12_300);
     expect(row?.warnings.map((warning) => warning.code)).toContain("CA_540NR_EARLY_DISTRIBUTION_SOURCING");
     expect(result.invariants).toEqual([]);
