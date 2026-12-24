@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { isBiomeConfiguredPath, loadBiomeScope } from "./pr-check-biome.js";
+import type { TestShard } from "./shard-spec.js";
 
 export type PrCheckStepKind =
   | "typecheck"
@@ -14,6 +15,7 @@ export type PrCheckStepKind =
   | "export-gates"
   | "formal-states-txf"
   | "formal-mutation"
+  | "formal-conservation"
   | "check-active-docs"
   | "check-coverage-tracker"
   | "e2e"
@@ -35,6 +37,7 @@ export interface PrCheckStepPlan {
   after: string[];
   skipped: boolean;
   skipReason: string | null;
+  shard?: TestShard;
 }
 
 export interface PrCheckPlanInput {
@@ -266,18 +269,25 @@ function planPathGates(changed: readonly string[], diffFailed: boolean): PrCheck
   });
 }
 
-function planFormalMutation(base: string, changed: readonly string[], diffFailed: boolean): PrCheckStepPlan {
+function planFormalMutation(base: string, changed: readonly string[], diffFailed: boolean): PrCheckStepPlan[] {
   const triggered = diffFailed || changed.some((file) => FORMAL_MUTATION_TRIGGERS.some((pattern) => pattern.test(file)));
-  if (!triggered) return skippedStep("formal-mutation", "formal-mutation", "no formal or tax changes");
+  if (!triggered) {
+    const reason = "no formal or tax changes";
+    return [skippedStep("formal-mutation", "formal-mutation", reason), skippedStep("formal-conservation", "formal-conservation", reason)];
+  }
   const fidelityArgs =
     !diffFailed && base.trim().length > 0
       ? ["formal/mutation/check-mutation-fidelity.ts", "--python", FORMAL_PYTHON, "--changed-from", base]
       : ["formal/mutation/check-mutation-fidelity.ts", "--python", FORMAL_PYTHON];
-  return activeStep("formal-mutation", "formal-mutation", [
-    { command: "bun", args: ["formal/mutation/coverage-manifest.ts", "--python", FORMAL_PYTHON] },
-    { command: "bun", args: fidelityArgs },
-    { command: "bun", args: ["formal/mutation/federal-conservation.ts", FORMAL_PYTHON] },
-  ]);
+  return [
+    activeStep("formal-mutation", "formal-mutation", [
+      { command: "bun", args: ["formal/mutation/coverage-manifest.ts", "--python", FORMAL_PYTHON] },
+      { command: "bun", args: fidelityArgs },
+    ]),
+    activeStep("formal-conservation", "formal-conservation", [
+      { command: "bun", args: ["formal/mutation/federal-conservation.ts", FORMAL_PYTHON] },
+    ]),
+  ];
 }
 
 function planTests(base: string, diffFailed: boolean, allTests: readonly string[]): PrCheckStepPlan[] {
@@ -307,7 +317,7 @@ export function planPrCheck(input: PrCheckPlanInput): PrCheckPlan {
     planRuff(changed, root, diffFailed),
     activeStep("semguard", "semguard", [{ command: "semguard", args: ["check"] }]),
     ...planPathGates(changed, diffFailed),
-    planFormalMutation(base, changed, diffFailed),
+    ...planFormalMutation(base, changed, diffFailed),
     ...LINT_STEPS.map((lint) => activeStep(lint.name, "lint", [{ command: "bun", args: [lint.script] }])),
     ...planUiSteps(changed, diffFailed),
     planE2e(changed, diffFailed),

@@ -7,6 +7,8 @@ import { assertLiveEquivalences, EQUIVALENT_MUTANTS } from "./equivalent-mutants
 import { assertUniqueEquivalenceKeys, equivalenceKey, generateMutants, MUTATION_TARGETS, type Mutant, type MutationTarget } from "./mutants.ts";
 import { type CertifiedReplay, certify, gapSweepOracle, type Oracle, REPLAY_RUNNER, replayOracle, run } from "./oracles.ts";
 import { type Outcome, report } from "./report.ts";
+import { parseShardSpec } from "../../scripts/verify/shard-spec.ts";
+import { mutantsForShard } from "./shard.ts";
 import { buildReverseTaxImportGraph, gitChangedFiles, selectTargetsByOnlyFilters, selectTargetsForChangedFiles } from "./target-selection.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -160,6 +162,7 @@ async function main(): Promise<number> {
   const onlyFilters = argValues("--only");
   const changedFrom = argValue("--changed-from");
   const verbose = process.argv.includes("--verbose");
+  const shard = process.argv.includes("--shard") ? parseShardSpec(argValue("--shard") ?? "") : undefined;
   const defaultWorkers = availableParallelism() <= 4 ? availableParallelism() : Math.max(2, Math.min(12, availableParallelism() - 1));
   const workerCount = Number(argValue("--workers") ?? defaultWorkers);
 
@@ -187,8 +190,14 @@ async function main(): Promise<number> {
   const originals = new Map(targets.map((t) => [t.rel, readFileSync(path.join(ROOT, t.rel), "utf8")]));
   const generated = targets.flatMap((t) => generateMutants(t.rel, required(originals.get(t.rel), `original ${t.rel}`), t.functions));
   assertUniqueEquivalenceKeys(generated);
-  const { live, invalid, typeOnly } = transpileFilter(generated, originals);
-  assertLiveEquivalences(new Set(live.map(equivalenceKey)), targets.length === MUTATION_TARGETS.length ? undefined : new Set(originals.keys()));
+  const { live: allLive, invalid, typeOnly } = transpileFilter(generated, originals);
+  assertLiveEquivalences(new Set(allLive.map(equivalenceKey)), targets.length === MUTATION_TARGETS.length ? undefined : new Set(originals.keys()));
+  const live = shard === undefined ? allLive : mutantsForShard(allLive, shard, (m) => equivalenceKey(m) in EQUIVALENT_MUTANTS);
+  if (shard !== undefined) console.log(`shard ${shard.index}/${shard.count}: ${live.length} of ${allLive.length} live mutants`);
+  if (live.length === 0 && allLive.length > 0) {
+    console.log("RESULT ok");
+    return 0;
+  }
   const equivalentIds = new Set(live.filter((m) => equivalenceKey(m) in EQUIVALENT_MUTANTS).map((m) => m.id));
   console.log(`mutants: ${generated.length} generated, ${invalid} unparsable, ${typeOnly} type-only, ${live.length} live (${equivalentIds.size} declared equivalent)`);
 

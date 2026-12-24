@@ -26,6 +26,8 @@ function step(plan: PrCheckPlan, name: string): PrCheckStepPlan {
   return found;
 }
 
+const CONSERVATION = [{ command: "bun", args: ["formal/mutation/federal-conservation.ts", "formal/.venv/bin/python"] }];
+
 describe("pr-check path triggers", () => {
   it("triggers export-gates on form manifest and checksum changes", () => {
     for (const file of ["config/forms-2025.manifest.json", "scripts/dev/forms-2025.sha256"]) {
@@ -156,8 +158,8 @@ describe("pr-check path triggers", () => {
           command: "bun",
           args: ["formal/mutation/check-mutation-fidelity.ts", "--python", "formal/.venv/bin/python", "--changed-from", "origin/main"],
         },
-        { command: "bun", args: ["formal/mutation/federal-conservation.ts", "formal/.venv/bin/python"] },
       ]);
+      expect(step(plan, "formal-conservation").commands).toEqual(CONSERVATION);
     }
 
     const redactionFile = "src/redaction/tax-ids.ts";
@@ -170,12 +172,12 @@ describe("pr-check path triggers", () => {
     const expectedFull = [
       { command: "bun", args: ["formal/mutation/coverage-manifest.ts", "--python", "formal/.venv/bin/python"] },
       { command: "bun", args: ["formal/mutation/check-mutation-fidelity.ts", "--python", "formal/.venv/bin/python"] },
-      { command: "bun", args: ["formal/mutation/federal-conservation.ts", "formal/.venv/bin/python"] },
     ];
 
     const diffFailedPlan = planPrCheck({ base: "origin/main", changed: [], diffFailed: true, root: process.cwd() });
     expect(step(diffFailedPlan, "formal-mutation").skipped).toBe(false);
     expect(step(diffFailedPlan, "formal-mutation").commands).toEqual(expectedFull);
+    expect(step(diffFailedPlan, "formal-conservation").commands).toEqual(CONSERVATION);
 
     const file = "src/tax/core/tapers.ts";
     const emptyBasePlan = planPrCheck({ base: "   ", changed: [file], diffFailed: false, root: workspace([file]) });

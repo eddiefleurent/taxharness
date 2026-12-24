@@ -1,0 +1,82 @@
+import { statSync } from "node:fs";
+import { join } from "node:path";
+import type { PrCheckCommand, PrCheckPlan, PrCheckStepKind, PrCheckStepPlan } from "./pr-check-plan.js";
+import { parseShardSpec, type TestShard } from "./shard-spec.js";
+
+export type PrCheckLaneName = "checks" | "tests" | "formal" | "mutation";
+
+export interface PrCheckLane {
+  name: PrCheckLaneName;
+  shard: TestShard;
+}
+
+const SHARDED_LANES: ReadonlySet<PrCheckLaneName> = new Set(["tests", "mutation"]);
+const LANE_BY_KIND: Partial<Record<PrCheckStepKind, PrCheckLaneName>> = {
+  "affected-tests": "tests",
+  tests: "tests",
+  "export-gates": "formal",
+  "formal-states-txf": "formal",
+  "formal-mutation": "mutation",
+};
+const MUTATION_FIDELITY_SCRIPT = "formal/mutation/check-mutation-fidelity.ts";
+
+function isLaneName(value: string): value is PrCheckLaneName {
+  return value === "checks" || value === "tests" || value === "formal" || value === "mutation";
+}
+
+export function parseLane(raw: string): PrCheckLane | null {
+  const [name = "", spec, ...rest] = raw.split(":");
+  if (!isLaneName(name) || rest.length > 0) return null;
+  if (!SHARDED_LANES.has(name)) return spec === undefined ? { name, shard: { index: 1, count: 1 } } : null;
+  if (spec === undefined) return null;
+  try {
+    return { name, shard: parseShardSpec(spec) };
+  } catch {
+    return null;
+  }
+}
+
+export function laneForStep(kind: PrCheckStepKind): PrCheckLaneName {
+  return LANE_BY_KIND[kind] ?? "checks";
+}
+
+function shardMutationCommands(commands: readonly PrCheckCommand[], shard: TestShard): PrCheckCommand[] {
+  if (!commands.some((command) => command.args.includes(MUTATION_FIDELITY_SCRIPT))) {
+    throw new Error(`formal-mutation no longer runs ${MUTATION_FIDELITY_SCRIPT}; update its lane sharding`);
+  }
+  return commands.map((command) =>
+    command.args.includes(MUTATION_FIDELITY_SCRIPT)
+      ? { command: command.command, args: [...command.args, "--shard", `${shard.index}/${shard.count}`] }
+      : command,
+  );
+}
+
+function shardStep(step: PrCheckStepPlan, shard: TestShard): PrCheckStepPlan {
+  if (step.skipped) return step;
+  if (step.kind === "tests") return { ...step, shard };
+  if (step.kind === "formal-mutation") return { ...step, commands: shardMutationCommands(step.commands, shard) };
+  return step;
+}
+
+export function filterPlanByLane(plan: PrCheckPlan, lane: PrCheckLane | null): PrCheckPlan {
+  if (lane === null) return plan;
+  return { ...plan, steps: plan.steps.filter((step) => laneForStep(step.kind) === lane.name).map((step) => shardStep(step, lane.shard)) };
+}
+
+export function balancedTestShard(files: readonly string[], shard: TestShard, sizeOf: (file: string) => number): string[] {
+  const loads = Array.from({ length: shard.count }, () => 0);
+  const weighted = [...new Set(files)].map((file) => ({ file, size: sizeOf(file) }));
+  weighted.sort((a, b) => b.size - a.size || (a.file < b.file ? -1 : 1));
+  const mine: string[] = [];
+  for (const { file, size } of weighted) {
+    const lightest = loads.indexOf(Math.min(...loads));
+    loads[lightest] = (loads[lightest] ?? 0) + size;
+    if (lightest === shard.index - 1) mine.push(file);
+  }
+  return mine.sort();
+}
+
+export function selectShardTests(files: readonly string[], shard: TestShard | undefined, root: string): string[] {
+  if (shard === undefined || shard.count === 1) return [...files];
+  return balancedTestShard(files, shard, (file) => statSync(join(root, file)).size);
+}

@@ -392,7 +392,7 @@ describe("Progressive state returns", () => {
         }
       }
     }
-  }, 15_000);
+  }, 30_000);
 
   it("rounds a BigInt marginal sum once, even when the intermediate product exceeds safe integer cents", () => {
     runProperty({

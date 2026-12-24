@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { filterPlanByLane, type PrCheckLane, parseLane, selectShardTests } from "./pr-check-lanes.js";
 import { type PrCheckCommand, type PrCheckPlan, planPrCheck } from "./pr-check-plan.js";
 import { createStderrProgress } from "./pr-check-progress.js";
 import {
@@ -48,6 +49,7 @@ export interface PrCheckSummary {
 interface CliOptions {
   base: string;
   mode: PrCheckMode;
+  lane: PrCheckLane | null;
   json: boolean;
   dryRun: boolean;
 }
@@ -60,6 +62,7 @@ function parseMode(value: string): PrCheckMode | null {
 function parseCli(argv: readonly string[]): CliOptions | null {
   let base: string | undefined;
   let mode: PrCheckMode = "all";
+  let lane: PrCheckLane | null = null;
   let json = false;
   let dryRun = false;
   for (let index = 0; index < argv.length; index++) {
@@ -80,6 +83,9 @@ function parseCli(argv: readonly string[]): CliOptions | null {
       if (parsed === null) return null;
       mode = parsed;
       index++;
+    } else if (arg === "--lane") {
+      lane = parseLane(argv[++index] ?? "");
+      if (lane === null) return null;
     } else if (arg.startsWith("--mode=")) {
       const parsed = parseMode(arg.slice("--mode=".length));
       if (parsed === null) return null;
@@ -87,7 +93,7 @@ function parseCli(argv: readonly string[]): CliOptions | null {
     } else return null;
   }
   if (base === undefined || base.length === 0) return null;
-  return { base, mode, json, dryRun };
+  return { base, mode, lane, json, dryRun };
 }
 
 function changedFilesForBase(base: string, root: string): string[] | null {
@@ -145,22 +151,23 @@ async function main(argv: readonly string[]): Promise<number> {
   const started = performance.now();
   const options = parseCli(argv);
   if (options === null) {
-    process.stderr.write("usage: bun scripts/verify/pr-check.ts --base <ref> [--mode all|tests|gates] [--json] [--dry-run]\n");
+    process.stderr.write(
+      "usage: bun scripts/verify/pr-check.ts --base <ref> [--mode all|tests|gates] [--lane checks|formal|tests:<i>/<n>|mutation:<i>/<n>] [--json] [--dry-run]\n",
+    );
     return 2;
   }
   const root = process.cwd();
   const changed = changedFilesForBase(options.base, root);
   const diffFailed = changed === null;
-  const plan = filterPlanByMode(
-    planPrCheck({
-      base: options.base,
-      changed: changed ?? [],
-      diffFailed,
-      root,
-      allTests: diffFailed ? allTopLevelTests(root) : undefined,
-    }),
-    options.mode,
-  );
+  const testShard = options.lane?.name === "tests" ? options.lane.shard : undefined;
+  const fullPlan = planPrCheck({
+    base: options.base,
+    changed: changed ?? [],
+    diffFailed,
+    root,
+    allTests: diffFailed ? selectShardTests(allTopLevelTests(root), testShard, root) : undefined,
+  });
+  const plan = filterPlanByLane(filterPlanByMode(fullPlan, options.mode), options.lane);
   if (options.dryRun) {
     printPlan(plan, options.json);
     return 0;
