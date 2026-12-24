@@ -316,6 +316,7 @@ describe("pr-check path-gated pre-merge checks", () => {
     expect(step(plan, "formal-mutation").skipped).toBe(false);
     expect(step(plan, "formal-mutation").commands).toEqual([
       { command: "bun", args: ["formal/mutation/coverage-manifest.ts", "--python", "formal/.venv/bin/python"] },
+      { command: "bun", args: ["formal/mutation/check-mutation-fidelity.ts", "--python", "formal/.venv/bin/python"] },
       { command: "bun", args: ["formal/mutation/federal-conservation.ts", "formal/.venv/bin/python"] },
     ]);
   });

@@ -167,6 +167,7 @@ type WorkflowStep = {
 type WorkflowJob = {
   needs?: string[] | string;
   env?: Record<string, string>;
+  "timeout-minutes"?: number;
   strategy?: { matrix?: Record<string, unknown> };
   steps?: WorkflowStep[];
 };
@@ -332,6 +333,19 @@ describe("CI workflow invariants: concurrency, dead plumbing removed, and formal
     expect(formalRuns).toContain("formal/mutation/check-mutation-fidelity.ts");
     expect(formalRuns).toContain("--changed-from");
     expect(formalRuns).toContain("formal/mutation/federal-conservation.ts");
+    for (const anchored of [
+      "src/pipeline/crossfoot.ts",
+      "src/pipeline/dedupe.ts",
+      "src/pipeline/dedupe-info-returns.ts",
+      "src/pipeline/dedupe-lots.ts",
+      "src/ai/native-pdf/native-pdf-crossfoot.ts",
+      "src/ai/native-pdf/native-pdf-statement.ts",
+    ]) {
+      expect(formalRuns).toContain(anchored);
+    }
+    expect(formalRuns).toContain("bun formal/mutation/check-mutation-fidelity.ts --python formal/.venv/bin/python\n");
+    expect(ci["pr-check"]?.["timeout-minutes"]).toBeGreaterThanOrEqual(30);
+    expect(ci["formal-verify"]?.["timeout-minutes"]).toBeGreaterThanOrEqual(30);
 
     const nightly = workflowJobs(".github/workflows/formal-nightly.yml");
     const nightlyRuns = jobSteps(nightly, "formal-reference")

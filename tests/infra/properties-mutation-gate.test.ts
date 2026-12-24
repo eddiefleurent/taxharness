@@ -1,0 +1,380 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import type { MutationTarget } from "../../formal/mutation/mutants.ts";
+import { buildReverseTaxImportGraph, selectTargetsForChangedFiles } from "../../formal/mutation/target-selection.ts";
+import { type PrCheckPlan, type PrCheckStepPlan, planPrCheck } from "../../scripts/verify/pr-check-plan.js";
+import { runProperty, type SeededRng } from "../helpers/property-harness.js";
+
+const workspaces: string[] = [];
+
+afterAll(() => {
+  for (const root of workspaces) rmSync(root, { recursive: true, force: true });
+});
+
+function workspace(): string {
+  const root = mkdtempSync(path.join(tmpdir(), "taxharness-mutation-props-"));
+  workspaces.push(root);
+  return root;
+}
+
+const INDEXED_PREFIXES = ["src/tax/", "src/pipeline/", "src/ai/native-pdf/"] as const;
+
+function isIndexedPath(rel: string): boolean {
+  return INDEXED_PREFIXES.some((prefix) => rel.startsWith(prefix));
+}
+
+function makeTarget(rel: string, slice = "form.value"): MutationTarget {
+  return { rel, functions: ["fn"], slice: [slice] };
+}
+
+function makeTargets(rels: readonly string[]): MutationTarget[] {
+  return rels.map((rel, index) => makeTarget(rel, `form.field${index}`));
+}
+
+function step(plan: PrCheckPlan, name: string): PrCheckStepPlan {
+  const found = plan.steps.find((candidate) => candidate.name === name);
+  if (found === undefined) throw new Error(`missing step ${name}`);
+  return found;
+}
+
+interface ImportEdge {
+  importer: string;
+  imported: string;
+  statementStyle: number;
+  specifierStyle: number;
+}
+
+interface GraphWorld {
+  files: string[];
+  edges: ImportEdge[];
+}
+
+function nodeRel(rng: SeededRng, index: number): string {
+  const root = rng.pick(["src/tax/core", "src/pipeline", "src/ai/native-pdf"]);
+  return `${root}/module_${index}_${rng.digits(3)}.ts`;
+}
+
+function generateGraphWorld(rng: SeededRng): GraphWorld {
+  const count = rng.int(3, 10);
+  const files = Array.from({ length: count }, (_, index) => nodeRel(rng, index));
+  const edges: ImportEdge[] = [];
+  const seen = new Set<string>();
+  for (let i = 0; i < files.length; i++) {
+    for (let j = 0; j < files.length; j++) {
+      if (i === j || !rng.bool(0.35)) continue;
+      const key = `${i}:${j}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      edges.push({ importer: files[i]!, imported: files[j]!, statementStyle: rng.int(0, 5), specifierStyle: rng.int(0, 2) });
+    }
+  }
+  return { files, edges };
+}
+
+function relativeSpecifier(importer: string, imported: string, style: number): string {
+  let spec = path.posix.relative(path.posix.dirname(importer), imported);
+  if (!spec.startsWith(".")) spec = `./${spec}`;
+  if (style === 0) return spec.replace(/\.ts$/, ".js");
+  if (style === 1) return spec;
+  return spec.replace(/\.ts$/, "");
+}
+
+function importStatement(edge: ImportEdge, spec: string): string {
+  switch (edge.statementStyle) {
+    case 0:
+      return `import { value } from "${spec}";`;
+    case 1:
+      return `import type { Shape } from "${spec}";`;
+    case 2:
+      return `export { value } from "${spec}";`;
+    case 3:
+      return `export type { Shape } from "${spec}";`;
+    case 4:
+      return `export * from "${spec}";`;
+    default:
+      return `import "${spec}";`;
+  }
+}
+
+function writeGraphWorld(root: string, world: GraphWorld): void {
+  const byImporter = new Map<string, ImportEdge[]>();
+  for (const edge of world.edges) {
+    const list = byImporter.get(edge.importer);
+    if (list) list.push(edge);
+    else byImporter.set(edge.importer, [edge]);
+  }
+  const redactionRel = "src/redaction/tax-ids.ts";
+  for (const [index, rel] of world.files.entries()) {
+    const statements = (byImporter.get(rel) ?? []).map((edge) =>
+      importStatement(edge, relativeSpecifier(edge.importer, edge.imported, edge.specifierStyle)),
+    );
+    if (index === 0) {
+      statements.push(`import { taxId } from "${relativeSpecifier(rel, redactionRel, 0)}";`);
+    }
+    mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+    writeFileSync(path.join(root, rel), `${statements.join("\n")}\nexport const value = ${index};\n`);
+  }
+  const first = world.files[0]!;
+  mkdirSync(path.dirname(path.join(root, redactionRel)), { recursive: true });
+  writeFileSync(path.join(root, redactionRel), `export const taxId = "${relativeSpecifier(redactionRel, first, 1)}";\n`);
+  const stateRel = "src/tax/states/nc.ts";
+  mkdirSync(path.dirname(path.join(root, stateRel)), { recursive: true });
+  writeFileSync(
+    path.join(root, stateRel),
+    `import { value } from "${relativeSpecifier(stateRel, first, 0)}";\nexport const state = value;\n`,
+  );
+}
+
+function expectedReverseGraph(world: GraphWorld): Map<string, Set<string>> {
+  const expected = new Map<string, Set<string>>();
+  for (const edge of world.edges) {
+    if (!isIndexedPath(edge.imported) || !isIndexedPath(edge.importer)) continue;
+    let dependents = expected.get(edge.imported);
+    if (!dependents) {
+      dependents = new Set<string>();
+      expected.set(edge.imported, dependents);
+    }
+    dependents.add(edge.importer);
+  }
+  return expected;
+}
+
+function graphEntries(graph: ReadonlyMap<string, ReadonlySet<string>>): Array<[string, string[]]> {
+  return [...graph.entries()]
+    .map(([rel, dependents]): [string, string[]] => [rel, [...dependents].sort()])
+    .sort(([a], [b]) => a.localeCompare(b));
+}
+
+describe("mutation target-selection properties", () => {
+  it("builds the reverse import graph from generated import and re-export edges", () => {
+    runProperty({
+      name: "reverse import graph mirrors generated edges and ignores non-indexed roots",
+      runs: 30,
+      baseSeed: 0x1a2b_3c4d,
+      generate: generateGraphWorld,
+      check: (world) => {
+        const root = workspace();
+        writeGraphWorld(root, world);
+        const observed = buildReverseTaxImportGraph(root);
+        expect(graphEntries(observed)).toEqual(graphEntries(expectedReverseGraph(world)));
+        expect([...observed.keys()].some((rel) => !isIndexedPath(rel))).toBe(false);
+        for (const dependents of observed.values()) {
+          expect([...dependents].some((rel) => !isIndexedPath(rel))).toBe(false);
+        }
+      },
+    });
+  });
+
+  it("selects the full transitive reverse closure for random graphs and cycles", () => {
+    runProperty({
+      name: "selection matches independent reachability closure",
+      runs: 40,
+      baseSeed: 0x5e1e_c710,
+      generate: (rng) => {
+        const count = rng.int(2, 14);
+        const nodes = Array.from({ length: count }, (_, index) => nodeRel(rng, index));
+        const edges: Array<{ from: string; to: string }> = [];
+        const seen = new Set<string>();
+        for (let i = 0; i < count; i++) {
+          for (let j = 0; j < count; j++) {
+            if (!rng.bool(0.28)) continue;
+            const key = `${i}:${j}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            edges.push({ from: nodes[i]!, to: nodes[j]! });
+          }
+        }
+        const extraTargets = rng.bool(0.5) ? [`src/tax/core/unreachable_${rng.digits(4)}.ts`] : [];
+        const targets = makeTargets([...nodes, ...extraTargets]);
+        const changed = nodes.filter(() => rng.bool(0.35));
+        if (rng.bool(0.5)) changed.push(rng.pick(["docs/README.md", "src/redaction/tax-ids.ts", "scripts/dev/tool.py"]));
+        if (changed.length === 0) changed.push(rng.pick(nodes));
+        return { edges, targets, changed };
+      },
+      check: (input) => {
+        const reverse = new Map<string, Set<string>>();
+        for (const edge of input.edges) {
+          let dependents = reverse.get(edge.from);
+          if (!dependents) {
+            dependents = new Set<string>();
+            reverse.set(edge.from, dependents);
+          }
+          dependents.add(edge.to);
+        }
+        const reachable = new Set<string>(input.changed.filter((rel) => isIndexedPath(rel)));
+        let advanced = true;
+        while (advanced) {
+          advanced = false;
+          for (const edge of input.edges) {
+            if (reachable.has(edge.from) && !reachable.has(edge.to)) {
+              reachable.add(edge.to);
+              advanced = true;
+            }
+          }
+        }
+        const expected = input.targets
+          .filter((target) => reachable.has(target.rel))
+          .map((target) => target.rel)
+          .sort();
+        const result = selectTargetsForChangedFiles(input.changed, input.targets, reverse);
+        expect(result.reason).toBe("diff-scoped targets");
+        expect(result.targets.map((target) => target.rel).sort()).toEqual(expected);
+        expect(new Set(result.targets.map((target) => target.rel)).size).toBe(result.targets.length);
+        const reversed = selectTargetsForChangedFiles([...input.changed].reverse(), input.targets, reverse);
+        expect(reversed.targets.map((target) => target.rel).sort()).toEqual(expected);
+      },
+    });
+  });
+
+  it("escalates fail-closed to every target when formal harness files change", () => {
+    runProperty({
+      name: "formal harness edits select all targets regardless of graph",
+      runs: 25,
+      baseSeed: 0xfa11_c105,
+      generate: (rng) => {
+        const targets = makeTargets(Array.from({ length: rng.int(1, 7) }, (_, index) => `src/tax/core/probe_${index}_${rng.digits(3)}.ts`));
+        const changed = [
+          rng.bool(0.5) ? `formal/mutation/oracles_${rng.digits(3)}.ts` : `formal/z3/shared_helper_${rng.digits(6)}.py`,
+          ...(rng.bool(0.5) ? [rng.pick(["src/tax/core/tapers.ts", "docs/README.md", "src/redaction/tax-ids.ts"])] : []),
+        ];
+        return { targets, changed };
+      },
+      check: (input) => {
+        const graph = new Map<string, Set<string>>();
+        const result = selectTargetsForChangedFiles(input.changed, input.targets, graph);
+        expect(result.reason).toBe("full suite (formal harness changed)");
+        expect(result.targets.map((target) => target.rel)).toEqual(input.targets.map((target) => target.rel));
+      },
+    });
+  });
+
+  it("keeps matched formal/z3 target scoping but escalates unmatched helpers", () => {
+    runProperty({
+      name: "matched formal/z3 proofs stay scoped while unmatched helpers escalate",
+      runs: 15,
+      baseSeed: 0x23_2451,
+      generate: (rng) => {
+        const count = rng.int(2, 6);
+        const targets = Array.from({ length: count }, (_, index) => makeTarget(`src/tax/core/omega${index}.ts`, `form.omega${index}`));
+        const suffix = rng.digits(6);
+        return { targets, suffix, matchedIndex: rng.int(0, count - 1) };
+      },
+      check: (input) => {
+        const graph = new Map<string, Set<string>>();
+        const matched = selectTargetsForChangedFiles([`formal/z3/omega${input.matchedIndex}.py`], input.targets, graph);
+        expect(matched.reason).toBe("diff-scoped targets");
+        expect(matched.targets.map((target) => target.rel)).toEqual([input.targets[input.matchedIndex]!.rel]);
+
+        const unmatched = selectTargetsForChangedFiles([`formal/z3/shared_helper_${input.suffix}.py`], input.targets, graph);
+        expect(unmatched.reason).toBe("full suite (formal harness changed)");
+        expect(unmatched.targets.map((target) => target.rel)).toEqual(input.targets.map((target) => target.rel));
+      },
+    });
+  });
+});
+
+const MUTATION_CHANGE_POOL = [
+  "src/tax/core/tapers.ts",
+  "src/pipeline/crossfoot.ts",
+  "src/pipeline/dedupe.ts",
+  "src/pipeline/dedupe-info-returns.ts",
+  "src/pipeline/dedupe-lots.ts",
+  "src/ai/native-pdf/native-pdf-crossfoot.ts",
+  "src/ai/native-pdf/native-pdf-statement.ts",
+  "formal/mutation/oracles.ts",
+  "formal/z3/check-tax.py",
+  "formal/model.py",
+  "src/pipeline/return-merge.ts",
+  "src/ui/App.tsx",
+  "src/redaction/tax-ids.ts",
+  "src/export/reader.ts",
+  "docs/guide.md",
+  "scripts/dev/tool.py",
+] as const;
+
+const ANCHORED_PIPELINE_MODULES = new Set([
+  "src/pipeline/crossfoot.ts",
+  "src/pipeline/dedupe.ts",
+  "src/pipeline/dedupe-info-returns.ts",
+  "src/pipeline/dedupe-lots.ts",
+  "src/ai/native-pdf/native-pdf-crossfoot.ts",
+  "src/ai/native-pdf/native-pdf-statement.ts",
+]);
+
+const MUTATION_PYTHON = "formal/.venv/bin/python";
+
+function mutationTriggered(rel: string): boolean {
+  return rel.startsWith("src/tax/") || rel.startsWith("formal/") || ANCHORED_PIPELINE_MODULES.has(rel);
+}
+
+function normalizeChanged(files: readonly string[]): string[] {
+  return [...new Set(files.map((file) => file.trim().replace(/^\.\//, "")).filter((file) => file.length > 0))].sort();
+}
+
+describe("fail-closed mutation gate planning properties", () => {
+  it("plans full or diff-scoped fidelity commands deterministically for arbitrary changes and bases", () => {
+    runProperty({
+      name: "formal-mutation step triggers and fail-closed arguments match independent oracle",
+      runs: 50,
+      baseSeed: 0x710c_0de,
+      generate: (rng) => {
+        const files = MUTATION_CHANGE_POOL.filter(() => rng.bool(0.3));
+        if (files.length > 0 && rng.bool(0.2)) files.push(rng.pick(files));
+        const diffFailed = rng.bool(0.25);
+        const base = rng.pick(["origin/main", "HEAD~1", "", "   ", " origin/main "]);
+        return { files, diffFailed, base };
+      },
+      check: (input) => {
+        const changed = normalizeChanged(input.files);
+        const triggered = input.diffFailed || changed.some(mutationTriggered);
+        const scoped = !input.diffFailed && input.base.trim().length > 0;
+        const plan = planPrCheck({ base: input.base, changed: input.files, diffFailed: input.diffFailed, root: process.cwd() });
+        const mutation = step(plan, "formal-mutation");
+        expect(mutation.skipped).toBe(!triggered);
+        if (!triggered) {
+          expect(mutation.commands).toEqual([]);
+          return;
+        }
+        const fidelityArgs = ["formal/mutation/check-mutation-fidelity.ts", "--python", MUTATION_PYTHON];
+        if (scoped) fidelityArgs.push("--changed-from", input.base);
+        expect(mutation.commands).toEqual([
+          { command: "bun", args: ["formal/mutation/coverage-manifest.ts", "--python", MUTATION_PYTHON] },
+          { command: "bun", args: fidelityArgs },
+          { command: "bun", args: ["formal/mutation/federal-conservation.ts", MUTATION_PYTHON] },
+        ]);
+        expect(mutation.after).toEqual([]);
+        expect(mutation.skipReason).toBeNull();
+      },
+    });
+  });
+
+  it("always runs fidelity checks when diff planning failed or no base is available", () => {
+    runProperty({
+      name: "diff failure and blank base omit changed-from while keeping all three commands",
+      runs: 25,
+      baseSeed: 0xb1a4_ba5e,
+      generate: (rng) => {
+        const diffFailed = rng.bool(0.5);
+        const files = diffFailed ? MUTATION_CHANGE_POOL.filter(() => rng.bool(0.4)) : [];
+        if (!diffFailed) files.push(rng.pick([...MUTATION_CHANGE_POOL].slice(0, 10)));
+        return { files, base: rng.pick(["", "   ", "\t\t"]), diffFailed };
+      },
+      check: (input) => {
+        const plan = planPrCheck({ base: input.base, changed: input.files, diffFailed: input.diffFailed, root: process.cwd() });
+        const mutation = step(plan, "formal-mutation");
+        expect(mutation.skipped).toBe(false);
+        expect(mutation.commands.map((item) => item.args[0])).toEqual([
+          "formal/mutation/coverage-manifest.ts",
+          "formal/mutation/check-mutation-fidelity.ts",
+          "formal/mutation/federal-conservation.ts",
+        ]);
+        expect(mutation.commands[0]?.args).toEqual(["formal/mutation/coverage-manifest.ts", "--python", MUTATION_PYTHON]);
+        expect(mutation.commands[1]?.args).toEqual(["formal/mutation/check-mutation-fidelity.ts", "--python", MUTATION_PYTHON]);
+        expect(mutation.commands[2]?.args).toEqual(["formal/mutation/federal-conservation.ts", MUTATION_PYTHON]);
+        expect(mutation.commands.flatMap((item) => item.args)).not.toContain("--changed-from");
+      },
+    });
+  });
+});
