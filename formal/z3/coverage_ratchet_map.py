@@ -267,6 +267,7 @@ NON_COMPUTATIONAL_ALLOWLIST: frozenset[str] = frozenset({
     "src/tax/core/schemas-state-payments.ts",
     "src/tax/core/schemas-state-refund.ts",
     "src/tax/core/schemas.ts",
+    "src/tax/core/se-retirement-params.ts",
     "src/tax/core/state-counties.ts",
     "src/tax/core/state-types.ts",
     "src/tax/core/tax-year.ts",
