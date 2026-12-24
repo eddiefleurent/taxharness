@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { parseCapitalCsv } from "../../src/parsers/broker-csv.js";
+import { reconcileStructuredIncome, type StructuredIncomeSink } from "../../src/pipeline/structured-digest.js";
 import { importStructuredDocument, type StructuredImportSink } from "../../src/pipeline/structured-import.js";
+import { Form1099DivSchema, Form1099IntSchema } from "../../src/tax/core/schemas.js";
 import { runProperty } from "../helpers/property-harness.js";
 
 function emptySink(): StructuredImportSink {
@@ -111,6 +113,94 @@ describe("consolidated CSV warning truncation, deduplication, and caps", () => {
           const truncated = `${extraHeaders[idx]?.slice(0, 77)}...`;
           expect(parsed.warnings[idx]).toContain(`"${truncated}"`);
           expect(parsed.warnings[idx]?.length).toBeLessThan(200);
+        }
+      },
+    });
+  });
+
+  it("property: duplicate 1099-INT and 1099-DIV warnings stay within the shared import warning cap", () => {
+    runProperty({
+      name: "duplicate structured income warning respects import warning cap",
+      runs: 24,
+      baseSeed: 0xc5_142,
+      generate: (rng) => ({
+        kind: rng.pick(["int", "div"] as const),
+        repeats: rng.int(1, 4),
+        payer: `Payer ${rng.digits(4)}`,
+        cents: rng.int(100, 2_000_000),
+      }),
+      check: ({ kind, repeats, payer, cents }) => {
+        for (const prefill of [0, 1, 499, 500]) {
+          const sink: StructuredIncomeSink = {
+            duplicatesDropped: 0,
+            importWarnings: Array.from({ length: prefill }, (_, idx) => ({
+              filename: `prior-${idx}.csv`,
+              message: `prior parser warning ${idx}`,
+            })),
+          };
+          if (kind === "int") {
+            const record = Form1099IntSchema.parse({
+              id: "int-base",
+              payer,
+              box1InterestCents: cents,
+              box3UsTreasuryInterestCents: 0,
+              box4FedWithheldCents: 0,
+              box8TaxExemptInterestCents: 0,
+            });
+            reconcileStructuredIncome([record], [], "csv", sink, "seed.csv");
+            for (let repeat = 0; repeat < repeats; repeat++) {
+              reconcileStructuredIncome([{ ...record, id: `${record.id}-duplicate-${repeat}` }], [], "csv", sink, "duplicate.csv");
+            }
+          } else {
+            const record = Form1099DivSchema.parse({
+              id: "div-base",
+              payer,
+              box1aOrdinaryDividendsCents: cents,
+              box1bQualifiedDividendsCents: 0,
+              box2aCapitalGainDistCents: 0,
+              box4FedWithheldCents: 0,
+              section199aDividendsCents: 0,
+              box7ForeignTaxPaidCents: 0,
+              exemptInterestDividendsCents: 0,
+              box13SpecifiedPrivateActivityBondInterestCents: 0,
+              usTreasuryDividendCents: 0,
+            });
+            reconcileStructuredIncome([], [record], "csv", sink, "seed.csv");
+            for (let repeat = 0; repeat < repeats; repeat++) {
+              reconcileStructuredIncome([], [{ ...record, id: `${record.id}-duplicate-${repeat}` }], "csv", sink, "duplicate.csv");
+            }
+          }
+          expect(sink.duplicatesDropped).toBe(repeats);
+          expect(sink.importWarnings).toHaveLength(Math.min(prefill + repeats, 500));
+          if (prefill === 500) {
+            expect(sink.importWarnings.at(-1)?.message).toContain("Additional import warnings were omitted");
+          }
+        }
+      },
+    });
+  });
+
+  it("property: unsupported consolidated CSV section tags that differ only after truncation each warn once", () => {
+    const sharedPrefix = `1099-MISC-${"Q".repeat(67)}`;
+    runProperty({
+      name: "distinct long unsupported section tags warn separately",
+      runs: 20,
+      baseSeed: 0xc5_143,
+      generate: (rng) => ({ sectionCount: rng.int(2, 6), duplicateIndex: rng.int(0, 7), suffixLength: rng.int(4, 12) }),
+      check: ({ sectionCount, duplicateIndex, suffixLength }) => {
+        const tags = Array.from({ length: sectionCount }, (_, idx) => {
+          const suffix = String.fromCharCode(65 + idx) + "Z".repeat(suffixLength - 1);
+          return `${sharedPrefix}${suffix}`;
+        });
+        const repeatedTag = tags[duplicateIndex % tags.length]!;
+        const lines = [
+          "1099-DIV,PAYER NAME 1,ORDINARY DIV,QUALIFIED DIV",
+          ...[...tags, repeatedTag].map((tag) => `${tag},PAYER NAME 1,ORDINARY DIV`),
+        ];
+        const parsed = parseCapitalCsv(lines.join("\n"), "Broker", "long-sections.csv");
+        expect(parsed.warnings).toHaveLength(sectionCount);
+        for (const warning of parsed.warnings) {
+          expect(warning).toContain(`unsupported ${sharedPrefix}... section ignored; enter manually if applicable`);
         }
       },
     });

@@ -194,10 +194,10 @@ export function createConsolidatedCsvAccumulator(
       activeKind = "other";
       activeRawHeaders = row;
       activeHeaders = row.map(normalizeHeader);
-      const rawTag = truncateColLabel((row[0] ?? "").trim().toUpperCase());
+      const rawTag = (row[0] ?? "").trim().toUpperCase();
       if (!warnedOtherSections.has(rawTag)) {
         warnedOtherSections.add(rawTag);
-        warningTracker.push(`${label}: unsupported ${rawTag} section ignored; enter manually if applicable`);
+        warningTracker.push(`${label}: unsupported ${truncateColLabel(rawTag)} section ignored; enter manually if applicable`);
       }
       return;
     }
