@@ -239,7 +239,12 @@ function federalOtherTaxesChecks() {
     deductionCents: 0,
     taxableIncomeBeforeFloorCents: 0,
     obbbDeductions: undefined,
-    netCapitalGainCents: 0,
+    capitalGainRates: {
+      netCapitalGainCents: 0,
+      unrecapturedSection1250GainCents: 0,
+      rate28GainCents: 0,
+      scheduleDLine10Cents: 0,
+    },
     incomeTaxCents: 0,
   };
   const base = calculateFederalOtherTaxes(input, params, math, sources, values);
