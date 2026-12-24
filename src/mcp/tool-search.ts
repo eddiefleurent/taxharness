@@ -38,16 +38,61 @@ const LETTER_FORM_PLURAL_RE = /^(w|k)-?(\d+)s$/;
 const NUMERIC_FORM_COMPACT_RE = /^(1040|1095|1098|1099|5498)([a-z]{1,4})$/;
 const NUMERIC_FORM_PLURAL_RE = /^(\d{4})s$/;
 const ALPHA_RE = /^[a-z]+$/;
+const KNOWN_NUMERIC_BASES: ReadonlySet<string> = new Set(["1040", "1095", "1098", "1099", "5498"]);
+const COMMON_SPACED_WORDS: ReadonlySet<string> = new Set([
+  "and",
+  "box",
+  "can",
+  "csv",
+  "due",
+  "for",
+  "irs",
+  "new",
+  "pdf",
+  "per",
+  "tax",
+  "the",
+  "txt",
+  "use",
+  "via",
+  "you",
+  "zip",
+]);
+
+function stripFormPlural(form: string): string {
+  const hyphen = form.lastIndexOf("-");
+  if (hyphen < 0) return form;
+  const suffix = form.slice(hyphen + 1);
+  if (suffix.length > 1 && suffix !== "es" && suffix.endsWith("s")) return form.slice(0, -1);
+  return form;
+}
 
 function normalizeFormToken(raw: string): string | undefined {
   const letterPlural = LETTER_FORM_PLURAL_RE.exec(raw);
   if (letterPlural) return `${letterPlural[1]}-${letterPlural[2]}`;
-  if (HYPHENATED_FORM_RE.test(raw)) return raw;
+  const numericPlural = NUMERIC_FORM_PLURAL_RE.exec(raw);
+  if (numericPlural?.[1]) return numericPlural[1];
+  if (HYPHENATED_FORM_RE.test(raw)) return stripFormPlural(raw);
   const letterCompact = LETTER_FORM_COMPACT_RE.exec(raw);
   if (letterCompact) return `${letterCompact[1]}-${letterCompact[2]}`;
   const numericCompact = NUMERIC_FORM_COMPACT_RE.exec(raw);
-  if (numericCompact) return `${numericCompact[1]}-${numericCompact[2]}`;
+  if (numericCompact) return stripFormPlural(`${numericCompact[1]}-${numericCompact[2]}`);
   return undefined;
+}
+
+function spacedFormToken(segment: string, next: string): string | undefined {
+  if ((segment === "w" || segment === "k") && /^\d+[a-z]?$/.test(next)) return normalizeFormToken(`${segment}-${next}`);
+  if (segment === "ssa" && /^\d{4}$/.test(next)) return normalizeFormToken(`${segment}-${next}`);
+  if (!KNOWN_NUMERIC_BASES.has(segment) || COMMON_SPACED_WORDS.has(next)) return undefined;
+  if (next === "misc" || next === "patr" || /^[a-z]{1,3}$/.test(next)) return normalizeFormToken(`${segment}-${next}`);
+  return undefined;
+}
+
+function pushFormToken(out: string[], form: string, includeBase: boolean): void {
+  out.push(form);
+  if (!includeBase) return;
+  const base = form.split("-")[0];
+  if (base && base.length > 1 && base !== form) out.push(base);
 }
 
 function isFormToken(token: string): boolean {
@@ -55,22 +100,28 @@ function isFormToken(token: string): boolean {
 }
 
 function splitCamelCase(text: string): string {
-  return text.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2");
+  return text.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z]{2,})/g, "$1 $2");
 }
 
 function collectTokens(text: string, includeWholeHyphenated: boolean): string[] {
   const out: string[] = [];
   const lower = text.toLowerCase();
   const segments = lower.match(SEGMENT_RE) ?? [];
-  for (const segment of segments) {
+  for (let index = 0; index < segments.length; index++) {
+    const segment = segments[index];
+    if (segment === undefined) continue;
+    const next = segments[index + 1];
+    if (next !== undefined) {
+      const spaced = spacedFormToken(segment, next);
+      if (spaced) {
+        pushFormToken(out, spaced, includeWholeHyphenated);
+        index++;
+        continue;
+      }
+    }
     const form = normalizeFormToken(segment);
     if (form) {
-      out.push(form);
-      continue;
-    }
-    const numericPlural = NUMERIC_FORM_PLURAL_RE.exec(segment);
-    if (numericPlural?.[1]) {
-      out.push(numericPlural[1]);
+      pushFormToken(out, form, includeWholeHyphenated);
       continue;
     }
     if (segment.includes("-")) {

@@ -161,6 +161,27 @@ describe("compact tool discovery", () => {
     expect(daMatches).not.toContain("taxharness_check_gaps");
   });
 
+  it("treats numeric plurals and spaced form spellings as the hyphenated form and finds numeric bases in their area", () => {
+    const foundNames = (args: Record<string, unknown>) => matches(searchTools(registered, args)).map((match) => String(match.name));
+    for (const [spaced, hyphenated] of [
+      ["1099 DA", "1099-DA"],
+      ["K 1", "K-1"],
+      ["W 2", "W-2"],
+      ["1040 X", "1040-X"],
+      ["schedule K 1", "schedule k-1"],
+    ] as const) {
+      expect(foundNames({ query: spaced })).toEqual(foundNames({ query: hyphenated }));
+    }
+    expect(foundNames({ query: "1099 DA" })[0]).toBe("taxharness_fill_wallet_basis");
+    expect(foundNames({ query: "1099s" })).toEqual(foundNames({ query: "1099" }));
+    expect(foundNames({ query: "1099s" })).toContain("taxharness_ingest_files");
+    expect(foundNames({ query: "1040s" })).toEqual(foundNames({ query: "1040" }));
+    expect(foundNames({ query: "1040", category: "amend" })).toContain("taxharness_amend_return");
+    expect(foundNames({ query: "1099", category: "investor" })).toContain("taxharness_fill_wallet_basis");
+    expect(foundNames({ query: "1099 DA" })).not.toContain("taxharness_validate");
+    expect(foundNames({ query: "K 1" })).not.toContain("taxharness_validate");
+  });
+
   it("returns zero matches with browse guidance for punctuation-only, 1-char, or prefix-only queries", () => {
     for (const query of ["???", "a", "taxharness"]) {
       const payload = structured(searchTools(registered, { query }));
