@@ -214,7 +214,7 @@ export function calculateForm5695PartII(
   const hpCosts = [heatPumpCostCents, heatPumpWaterHeaterCostCents, biomassStoveOrBoilerCostCents];
   const heatPumpAndBiomassCostCents = sumSafeCents(hpCosts);
   const hasEnabledPropertyInReturn =
-    centralAirConditionerCostCents + waterHeaterCostCents + furnaceOrBoilerCostCents + heatPumpAndBiomassCostCents > 0;
+    sumSafeCents([centralAirConditionerCostCents, waterHeaterCostCents, furnaceOrBoilerCostCents, heatPumpAndBiomassCostCents]) > 0;
   const electricalPanelEligible =
     !isPreIra2022 && sectionBEligible && (input.electricalPanelEnabledPropertyInstalled || hasEnabledPropertyInReturn);
   const electricalPanelCostCents = electricalPanelEligible ? line(input.electricalPanelCostCents) : 0;
@@ -232,14 +232,14 @@ export function calculateForm5695PartII(
     furnaceOrBoilerCreditCents,
     electricalPanelCreditCents,
     homeEnergyAuditCreditCents,
-    isPreIra2022 ? preIraHpCreditCents : 0,
   ]);
   const generalBucketCappedCents = Math.min(generalBucketUncappedCents, p.generalAnnualCapCents);
   const heatPumpAndBiomassCreditCents = Math.min(rate(heatPumpAndBiomassCostCents), p.heatPumpAndBiomassAnnualCapCents);
   const tentativeCreditCents = sumSafeCents([generalBucketCappedCents, heatPumpAndBiomassCreditCents]);
   const creditCents = Math.min(tentativeCreditCents, limitCents);
-  const preIraCappedCents = Math.min(generalBucketUncappedCents, remainingLifetimeCapCents);
-
+  const preIraGeneralCappedCents = Math.min(generalBucketUncappedCents, remainingLifetimeCapCents);
+  const preIraHpCreditAllocatedCents = Math.min(preIraHpCreditCents, sumSafeCents([remainingLifetimeCapCents, -preIraGeneralCappedCents]));
+  const preIraTentativeCents = sumSafeCents([preIraGeneralCappedCents, preIraHpCreditAllocatedCents]);
   return {
     result: {
       sectionAEligible,
@@ -262,15 +262,15 @@ export function calculateForm5695PartII(
       homeEnergyAuditCostCents,
       homeEnergyAuditCreditCents,
       generalBucketUncappedCents,
-      generalBucketCappedCents: isPreIra2022 ? preIraCappedCents : generalBucketCappedCents,
+      generalBucketCappedCents: isPreIra2022 ? preIraGeneralCappedCents : generalBucketCappedCents,
       heatPumpCostCents,
       heatPumpWaterHeaterCostCents,
       biomassStoveOrBoilerCostCents,
       heatPumpAndBiomassCostCents,
-      heatPumpAndBiomassCreditCents: isPreIra2022 ? preIraHpCreditCents : heatPumpAndBiomassCreditCents,
-      tentativeCreditCents: isPreIra2022 ? preIraCappedCents : tentativeCreditCents,
+      heatPumpAndBiomassCreditCents: isPreIra2022 ? preIraHpCreditAllocatedCents : heatPumpAndBiomassCreditCents,
+      tentativeCreditCents: isPreIra2022 ? preIraTentativeCents : tentativeCreditCents,
       taxLimitCents: limitCents,
-      creditCents: isPreIra2022 ? Math.min(preIraCappedCents, limitCents) : creditCents,
+      creditCents: isPreIra2022 ? Math.min(preIraTentativeCents, limitCents) : creditCents,
     },
     warnings,
   };

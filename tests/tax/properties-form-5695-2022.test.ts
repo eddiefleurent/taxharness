@@ -3,9 +3,20 @@ import { describe, expect, it } from "vitest";
 import { form5695Triggered, mapForm5695Fields } from "../../src/export/federal/f5695-fields.js";
 import { FORM_5695_FIELDS, mapSchedule3Fields, SCHEDULE_3_FIELDS } from "../../src/export/federal/irs-field-maps.js";
 import { formatIrsDollarString } from "../../src/export/field-format.js";
+import { makeLineMath } from "../../src/tax/core/line-math.js";
+import { taxParamsFor } from "../../src/tax/core/params.js";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
+import { Form5695InputSchema } from "../../src/tax/core/schemas-individual-breaks.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import { calculateForm5695PartII } from "../../src/tax/form-5695.js";
 import { scheduleThreeCreditsCents } from "../../src/tax/index.js";
+
+const PRE_IRA_2022_CAPS = {
+  overallLifetimeCents: 50_000,
+  windowsLifetimeCents: 20_000,
+  residentialPropertyItemCents: 30_000,
+  furnaceOrBoilerCents: 15_000,
+} as const;
 
 function return2022(wagesCents: number) {
   return {
@@ -17,8 +28,55 @@ function return2022(wagesCents: number) {
   };
 }
 
-function tenPercentCents(cents: number): number {
-  return Math.round(cents / 10);
+interface PreIra2022RandomCase {
+  insulationDollars: number;
+  doorsDollars: number[];
+  windowsDollars: number;
+  centralAcDollars: number;
+  waterHeaterDollars: number;
+  furnaceDollars: number;
+  heatPumpDollars: number;
+  hpWaterHeaterDollars: number;
+  biomassDollars: number;
+  priorOverallDollars: number;
+  priorWindowsDollars: number;
+}
+
+function oracle2022PartII(c: PreIra2022RandomCase, taxLimitCents: number) {
+  const priorLifetimeCents = (c.priorOverallDollars > 0 ? c.priorOverallDollars : c.priorWindowsDollars) * 100;
+  const remainingLifetimeCents = Math.max(0, PRE_IRA_2022_CAPS.overallLifetimeCents - priorLifetimeCents);
+  const remainingWindowsCents = Math.max(0, PRE_IRA_2022_CAPS.windowsLifetimeCents - c.priorWindowsDollars * 100);
+  const efficiencyCredit = (dollars: number) => dollars * 10;
+  const propertyCredit = (dollars: number, capCents: number) => Math.min(dollars * 100, capCents);
+  const insulationCreditCents = Math.min(efficiencyCredit(c.insulationDollars), PRE_IRA_2022_CAPS.overallLifetimeCents);
+  const doorDollars = c.doorsDollars.reduce((total, dollars) => total + dollars, 0);
+  const doorsCreditCents = Math.min(efficiencyCredit(doorDollars), PRE_IRA_2022_CAPS.overallLifetimeCents);
+  const windowsCreditCents = Math.min(efficiencyCredit(c.windowsDollars), remainingWindowsCents);
+  const centralAcCreditCents = propertyCredit(c.centralAcDollars, PRE_IRA_2022_CAPS.residentialPropertyItemCents);
+  const waterHeaterCreditCents = propertyCredit(c.waterHeaterDollars, PRE_IRA_2022_CAPS.residentialPropertyItemCents);
+  const furnaceCreditCents = propertyCredit(c.furnaceDollars, PRE_IRA_2022_CAPS.furnaceOrBoilerCents);
+  const heatPumpCreditsCents = [c.heatPumpDollars, c.hpWaterHeaterDollars, c.biomassDollars].reduce(
+    (total, dollars) => total + propertyCredit(dollars, PRE_IRA_2022_CAPS.residentialPropertyItemCents),
+    0,
+  );
+  const generalBucketUncappedCents =
+    insulationCreditCents + doorsCreditCents + windowsCreditCents + centralAcCreditCents + waterHeaterCreditCents + furnaceCreditCents;
+  const generalBucketCappedCents = Math.min(generalBucketUncappedCents, remainingLifetimeCents);
+  const heatPumpAndBiomassCreditCents = Math.min(heatPumpCreditsCents, remainingLifetimeCents - generalBucketCappedCents);
+  const tentativeCreditCents = generalBucketCappedCents + heatPumpAndBiomassCreditCents;
+  return {
+    insulationCreditCents,
+    doorsCreditCents,
+    windowsCreditCents,
+    centralAcCreditCents,
+    waterHeaterCreditCents,
+    furnaceCreditCents,
+    generalBucketUncappedCents,
+    generalBucketCappedCents,
+    heatPumpAndBiomassCreditCents,
+    tentativeCreditCents,
+    creditCents: Math.min(tentativeCreditCents, taxLimitCents),
+  };
 }
 
 describe("Form 5695 Part II — 2022 pre-IRA Nonbusiness Energy Property Credit (IRC §25C)", () => {
@@ -99,8 +157,11 @@ describe("Form 5695 Part II — 2022 pre-IRA Nonbusiness Energy Property Credit 
       ...return2022(80_000_00),
       form5695: { centralAirConditionerCostCents: 5_000_00, heatPumpCostCents: 6_000_00 },
     });
-    expect(acAndHeatPump.federal.individualBreaks?.form5695?.partII.centralAirConditionerCreditCents).toBe(30_000);
-    expect(acAndHeatPump.federal.individualBreaks?.form5695?.partII.heatPumpAndBiomassCreditCents).toBe(30_000);
+    const acAndHeatPumpPartII = acAndHeatPump.federal.individualBreaks?.form5695?.partII;
+    expect(acAndHeatPumpPartII?.centralAirConditionerCreditCents).toBe(30_000);
+    expect(acAndHeatPumpPartII?.generalBucketCappedCents).toBe(30_000);
+    expect(acAndHeatPumpPartII?.heatPumpAndBiomassCreditCents).toBe(20_000);
+    expect(acAndHeatPumpPartII?.tentativeCreditCents).toBe(50_000);
     expect(acAndHeatPump.federal.individualBreaks?.form5695?.partIICreditCents).toBe(50_000);
 
     const ineligible2023Items = calculateReturn({
@@ -128,9 +189,12 @@ describe("Form 5695 Part II — 2022 pre-IRA Nonbusiness Energy Property Credit 
     });
     expect(result.invariants).toEqual([]);
     const partII = result.federal.individualBreaks?.form5695?.partII;
-    expect(partII?.heatPumpAndBiomassCreditCents).toBe(60_000);
+    expect(partII?.generalBucketUncappedCents).toBe(0);
+    expect(partII?.generalBucketCappedCents).toBe(0);
+    expect(partII?.heatPumpAndBiomassCreditCents).toBe(50_000);
     expect(partII?.tentativeCreditCents).toBe(50_000);
     expect(partII?.creditCents).toBe(50_000);
+    expect((partII?.generalBucketCappedCents ?? 0) + (partII?.heatPumpAndBiomassCreditCents ?? 0)).toBe(partII?.tentativeCreditCents);
     expect(result.federal.individualBreaks?.form5695?.partIICreditCents).toBe(50_000);
 
     const threeItems = calculateReturn({
@@ -138,9 +202,13 @@ describe("Form 5695 Part II — 2022 pre-IRA Nonbusiness Energy Property Credit 
       form5695: { heatPumpCostCents: 5_000_00, heatPumpWaterHeaterCostCents: 5_000_00, biomassStoveOrBoilerCostCents: 5_000_00 },
     });
     const threePartII = threeItems.federal.individualBreaks?.form5695?.partII;
-    expect(threePartII?.heatPumpAndBiomassCreditCents).toBe(90_000);
+    expect(threePartII?.generalBucketCappedCents).toBe(0);
+    expect(threePartII?.heatPumpAndBiomassCreditCents).toBe(50_000);
     expect(threePartII?.tentativeCreditCents).toBe(50_000);
     expect(threePartII?.creditCents).toBe(50_000);
+    expect((threePartII?.generalBucketCappedCents ?? 0) + (threePartII?.heatPumpAndBiomassCreditCents ?? 0)).toBe(
+      threePartII?.tentativeCreditCents,
+    );
   });
 
   it("counts prior window credits toward the 2022 overall lifetime cap even when the overall prior field is omitted", () => {
@@ -157,92 +225,107 @@ describe("Form 5695 Part II — 2022 pre-IRA Nonbusiness Energy Property Credit 
     expect(result.federal.individualBreaks?.form5695?.partIICreditCents).toBe(30_000);
   });
 
+  it("rejects fractional and overflowing cent amounts when aggregating 2022 enabled property", () => {
+    const params = taxParamsFor(2022, "single");
+    const math = makeLineMath("cents");
+    const overflowing = Form5695InputSchema.parse({ centralAirConditionerCostCents: Number.MAX_SAFE_INTEGER, waterHeaterCostCents: 1 });
+    expect(() => calculateForm5695PartII(overflowing, params, 50_000, math)).toThrow(RangeError);
+    const fractional = { ...Form5695InputSchema.parse({}), centralAirConditionerCostCents: 100.5 };
+    expect(() => calculateForm5695PartII(fractional, params, 50_000, math)).toThrow(RangeError);
+  });
+
   it("matches independent statutory oracle across randomized 2022 pre-IRA inputs, prior lifetime credits, and tax limits", () => {
     fc.assert(
       fc.property(
         fc.record({
-          wages: fc.integer({ min: 0, max: 120_000 }).map((dollars) => dollars * 100),
-          insulation: fc.integer({ min: 0, max: 8_000 }).map((dollars) => dollars * 100),
-          doors: fc.array(
-            fc.integer({ min: 0, max: 3_000 }).map((dollars) => dollars * 100),
-            { minLength: 0, maxLength: 4 },
-          ),
-          windows: fc.integer({ min: 0, max: 4_000 }).map((dollars) => dollars * 100),
-          centralAc: fc.integer({ min: 0, max: 1_000 }).map((dollars) => dollars * 100),
-          waterHeater: fc.integer({ min: 0, max: 1_000 }).map((dollars) => dollars * 100),
-          furnace: fc.integer({ min: 0, max: 1_000 }).map((dollars) => dollars * 100),
-          heatPump: fc.integer({ min: 0, max: 1_000 }).map((dollars) => dollars * 100),
-          hpWaterHeater: fc.integer({ min: 0, max: 1_000 }).map((dollars) => dollars * 100),
-          biomass: fc.integer({ min: 0, max: 1_000 }).map((dollars) => dollars * 100),
-          panel: fc.integer({ min: 0, max: 2_000 }).map((dollars) => dollars * 100),
-          audit: fc.integer({ min: 0, max: 800 }).map((dollars) => dollars * 100),
-          priorLifetime: fc.integer({ min: 0, max: 700 }).map((dollars) => dollars * 100),
-          priorWindows: fc.integer({ min: 0, max: 300 }).map((dollars) => dollars * 100),
+          wagesDollars: fc.integer({ min: 0, max: 120_000 }),
+          insulationDollars: fc.integer({ min: 0, max: 8_000 }),
+          doorsDollars: fc.array(fc.integer({ min: 0, max: 3_000 }), { minLength: 0, maxLength: 4 }),
+          windowsDollars: fc.integer({ min: 0, max: 4_000 }),
+          centralAcDollars: fc.integer({ min: 0, max: 1_000 }),
+          waterHeaterDollars: fc.integer({ min: 0, max: 1_000 }),
+          furnaceDollars: fc.integer({ min: 0, max: 1_000 }),
+          heatPumpDollars: fc.integer({ min: 0, max: 1_000 }),
+          hpWaterHeaterDollars: fc.integer({ min: 0, max: 1_000 }),
+          biomassDollars: fc.integer({ min: 0, max: 1_000 }),
+          panelDollars: fc.integer({ min: 0, max: 2_000 }),
+          auditDollars: fc.integer({ min: 0, max: 800 }),
+          priorWindowsDollars: fc.integer({ min: 0, max: 300 }),
+          includePriorOverall: fc.boolean(),
+          priorOverallExtraDollars: fc.integer({ min: 0, max: 700 }),
         }),
         (c) => {
-          const baseline = calculateReturn(return2022(c.wages));
+          const priorOverallDollars = c.includePriorOverall ? c.priorWindowsDollars + c.priorOverallExtraDollars : 0;
+          const baseline = calculateReturn(return2022(c.wagesDollars * 100));
           const parsed = TaxReturnInputSchema.parse({
-            ...return2022(c.wages),
+            ...return2022(c.wagesDollars * 100),
             form5695: {
-              insulationAndAirSealingCostCents: c.insulation,
-              exteriorDoorCostsCents: c.doors,
-              windowsAndSkylightsCostCents: c.windows,
-              centralAirConditionerCostCents: c.centralAc,
-              waterHeaterCostCents: c.waterHeater,
-              furnaceOrBoilerCostCents: c.furnace,
-              electricalPanelCostCents: c.panel,
+              insulationAndAirSealingCostCents: c.insulationDollars * 100,
+              exteriorDoorCostsCents: c.doorsDollars.map((dollars) => dollars * 100),
+              windowsAndSkylightsCostCents: c.windowsDollars * 100,
+              centralAirConditionerCostCents: c.centralAcDollars * 100,
+              waterHeaterCostCents: c.waterHeaterDollars * 100,
+              furnaceOrBoilerCostCents: c.furnaceDollars * 100,
+              electricalPanelCostCents: c.panelDollars * 100,
               electricalPanelEnabledPropertyInstalled: true,
-              homeEnergyAuditCostCents: c.audit,
+              homeEnergyAuditCostCents: c.auditDollars * 100,
               homeEnergyAuditCertified: true,
-              heatPumpCostCents: c.heatPump,
-              heatPumpWaterHeaterCostCents: c.hpWaterHeater,
-              biomassStoveOrBoilerCostCents: c.biomass,
-              priorYearLifetimeSection25cCreditCents: c.priorLifetime,
-              priorYearLifetimeWindowsCreditCents: c.priorWindows,
+              heatPumpCostCents: c.heatPumpDollars * 100,
+              heatPumpWaterHeaterCostCents: c.hpWaterHeaterDollars * 100,
+              biomassStoveOrBoilerCostCents: c.biomassDollars * 100,
+              priorYearLifetimeSection25cCreditCents: priorOverallDollars * 100,
+              priorYearLifetimeWindowsCreditCents: c.priorWindowsDollars * 100,
             },
           });
           const result = calculateReturn(parsed);
           const f5695 = result.federal.individualBreaks?.form5695;
           expect(result.invariants).toEqual([]);
           expect(result.warnings.some((w) => w.code === "FORM_5695_PART_II_INACTIVE_YEAR")).toBe(false);
-          expect(result.warnings.some((w) => w.code === "FORM_5695_ELECTRICAL_PANEL_INELIGIBLE_2022")).toBe(c.panel > 0);
-          expect(result.warnings.some((w) => w.code === "FORM_5695_HOME_ENERGY_AUDIT_INELIGIBLE_2022")).toBe(c.audit > 0);
+          expect(result.warnings.some((w) => w.code === "FORM_5695_ELECTRICAL_PANEL_INELIGIBLE_2022")).toBe(c.panelDollars > 0);
+          expect(result.warnings.some((w) => w.code === "FORM_5695_HOME_ENERGY_AUDIT_INELIGIBLE_2022")).toBe(c.auditDollars > 0);
           if (!f5695) throw new Error("expected form5695 result");
 
-          const remainingLifetime = Math.max(0, 50_000 - Math.max(c.priorLifetime, c.priorWindows));
-          const remainingWindows = Math.max(0, 20_000 - c.priorWindows);
-          const insCr = Math.min(tenPercentCents(c.insulation), 50_000);
-          const sortedDoors = c.doors.filter((v) => v > 0).sort((a, b) => b - a);
-          const firstDoorCr = Math.min(tenPercentCents(sortedDoors[0] ?? 0), 50_000);
-          const restDoorsCr = tenPercentCents(sortedDoors.slice(1).reduce((a, b) => a + b, 0));
-          const doorsCr = Math.min(firstDoorCr + restDoorsCr, 50_000);
-          const winCr = Math.min(tenPercentCents(c.windows), remainingWindows);
-          const acCr = Math.min(c.centralAc, 30_000);
-          const whCr = Math.min(c.waterHeater, 30_000);
-          const furnCr = Math.min(c.furnace, 15_000);
-          const hpCr = Math.min(c.heatPump, 30_000) + Math.min(c.hpWaterHeater, 30_000) + Math.min(c.biomass, 30_000);
-          const expectedTentative = Math.min(insCr + doorsCr + winCr + acCr + whCr + furnCr + hpCr, remainingLifetime);
-          const expectedCredit = Math.min(expectedTentative, baseline.federal.incomeTaxCents);
+          const expected = oracle2022PartII(
+            {
+              insulationDollars: c.insulationDollars,
+              doorsDollars: c.doorsDollars,
+              windowsDollars: c.windowsDollars,
+              centralAcDollars: c.centralAcDollars,
+              waterHeaterDollars: c.waterHeaterDollars,
+              furnaceDollars: c.furnaceDollars,
+              heatPumpDollars: c.heatPumpDollars,
+              hpWaterHeaterDollars: c.hpWaterHeaterDollars,
+              biomassDollars: c.biomassDollars,
+              priorOverallDollars,
+              priorWindowsDollars: c.priorWindowsDollars,
+            },
+            baseline.federal.incomeTaxCents,
+          );
 
           const p2 = f5695.partII;
-          expect(p2.windowsAndSkylightsCreditCents).toBe(winCr);
-          expect(p2.centralAirConditionerCreditCents).toBe(acCr);
-          expect(p2.waterHeaterCreditCents).toBe(whCr);
-          expect(p2.furnaceOrBoilerCreditCents).toBe(furnCr);
-          expect(p2.heatPumpAndBiomassCreditCents).toBe(hpCr);
+          expect(p2.insulationCreditCents).toBe(expected.insulationCreditCents);
+          expect(p2.exteriorDoorsCreditCents).toBe(expected.doorsCreditCents);
+          expect(p2.windowsAndSkylightsCreditCents).toBe(expected.windowsCreditCents);
+          expect(p2.centralAirConditionerCreditCents).toBe(expected.centralAcCreditCents);
+          expect(p2.waterHeaterCreditCents).toBe(expected.waterHeaterCreditCents);
+          expect(p2.furnaceOrBoilerCreditCents).toBe(expected.furnaceCreditCents);
           expect(p2.electricalPanelCreditCents).toBe(0);
           expect(p2.homeEnergyAuditCreditCents).toBe(0);
-          expect(p2.tentativeCreditCents).toBe(expectedTentative);
+          expect(p2.generalBucketUncappedCents).toBe(expected.generalBucketUncappedCents);
+          expect(p2.generalBucketCappedCents).toBe(expected.generalBucketCappedCents);
+          expect(p2.heatPumpAndBiomassCreditCents).toBe(expected.heatPumpAndBiomassCreditCents);
+          expect(p2.tentativeCreditCents).toBe(expected.tentativeCreditCents);
           expect(p2.tentativeCreditCents).toBeLessThanOrEqual(50_000);
-          expect(p2.creditCents).toBe(expectedCredit);
+          expect(p2.generalBucketCappedCents + p2.heatPumpAndBiomassCreditCents).toBe(p2.tentativeCreditCents);
+          expect(p2.creditCents).toBe(expected.creditCents);
           expect(f5695.carryforwardToNextYearCents).toBe(0);
-          expect(result.federal.totalTaxCents).toBe(baseline.federal.totalTaxCents - expectedCredit);
-          expect(scheduleThreeCreditsCents(result.federal)).toBe(expectedCredit);
+          expect(result.federal.totalTaxCents).toBe(baseline.federal.totalTaxCents - expected.creditCents);
+          expect(scheduleThreeCreditsCents(result.federal)).toBe(expected.creditCents);
 
           const s3 = mapSchedule3Fields(parsed, result);
-          if (expectedCredit > 0) {
+          if (expected.creditCents > 0) {
             expect(s3.text[SCHEDULE_3_FIELDS.line5bEnergyEfficientHomeImprovementCredit]).toBe(
-              formatIrsDollarString(expectedCredit, "cents"),
+              formatIrsDollarString(expected.creditCents, "cents"),
             );
           }
         },

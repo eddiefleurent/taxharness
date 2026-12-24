@@ -27,11 +27,12 @@ def form_5695_part2(xs, mode, broken, p):
         doors_cr = low(door1_cr + _pct(d2 + d3, r, mode), doors_cap)
         win_cr = low(_pct(win, r, mode), win_cap)
         hp_cr = low(hp, hp_cap) if pre_ira else low(_pct(hp, r, mode), hp_cap)
-        gen_uncapped = ins_cr + doors_cr + win_cr + (hp_cr if pre_ira else IntVal(0))
+        gen_uncapped = ins_cr + doors_cr + win_cr
         gen_capped = gen_uncapped if (active and bool(broken)) else low(gen_uncapped, gen_cap)
+        hp_alloc = low(hp_cr, pos(gen_cap - gen_capped)) if pre_ira else hp_cr
     else:
-        door1_cr = doors_cr = win_cr = gen_uncapped = gen_capped = hp_cr = IntVal(0)
-    tent = gen_capped if pre_ira else gen_capped + hp_cr
+        door1_cr = doors_cr = win_cr = gen_uncapped = gen_capped = hp_cr = hp_alloc = IntVal(0)
+    tent = gen_capped + hp_alloc
     credit = low(tent, limit)
     fields = dict(
         mostExpensiveDoorCreditCents=door1_cr,
@@ -39,7 +40,7 @@ def form_5695_part2(xs, mode, broken, p):
         windowsAndSkylightsCreditCents=win_cr,
         generalBucketUncappedCents=gen_uncapped,
         generalBucketCappedCents=gen_capped,
-        heatPumpAndBiomassCreditCents=hp_cr,
+        heatPumpAndBiomassCreditCents=hp_alloc,
         tentativeCreditCents=tent,
         creditCents=credit,
     )
