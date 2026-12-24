@@ -119,7 +119,7 @@ const IGNORED_INCOME_LABEL_RE =
   /^(?:(?:tax|calendar|statement)\s+)?year$|^payer(?:['’]s)?(?:\s+(?:name|tin|id|federal\s+id(?:entification)?(?:\s+number)?|phone|telephone))?$|^recipient(?:['’]s)?(?:\s+(?:name|tin|id|account(?:\s+(?:number|no\.?|id|#))?))?$|^(?:account|acct)(?:\s+(?:number|no\.?|id|#))?$|^(?:grand\s+|sub[\s-]*)?totals?(?:\s+(?:1099[\s-]*(?:div|int)|amount|income))?$|^page(?:\s+(?:number|no\.?|#))?$/i;
 
 export function isIgnoredIncomeLabel(label: string): boolean {
-  return IGNORED_INCOME_LABEL_RE.test(label.trim().replace(/:$/, "").replace(/\s+/g, " "));
+  return IGNORED_INCOME_LABEL_RE.test(label.replace(/\s+/g, " ").trim().replace(/\s*:$/, "").trim());
 }
 
 export function labelBox<T extends string>(label: string, table: Array<[RegExp, T | "unsupported"]>): T | "unsupported" | undefined {
@@ -207,14 +207,16 @@ export class IncomeIdentityCollector {
       }
     }
     if (!first) return;
+    const secondText = second.trim();
+    const adjacentValue = isIgnoredIncomeLabel(secondText) ? "" : secondText;
     if (this.payers.size <= 1) {
       const match = PAYER_LABEL_RE.exec(first);
-      const value = match && (match[1]?.trim() || second.trim());
+      const value = match && (match[1]?.trim() || adjacentValue);
       if (value) this.payers.add(value);
     }
     if (this.accounts.size <= 1) {
       const match = ACCOUNT_LABEL_RE.exec(first);
-      const value = match && (match[1]?.trim() || second.trim());
+      const value = match && (match[1]?.trim() || adjacentValue);
       if (value) this.accounts.add(value);
     }
   }

@@ -81,6 +81,7 @@ export function createExcelWorkbookConsumer(options: ExcelImportOptions = {}) {
   let box: string | undefined;
   let block: IncomeBlock | undefined;
   let blocks: IncomeBlock[] = [];
+  let pendingUnsupported = 0;
   let sheetIdentityCollector = new IncomeIdentityCollector();
   let activeLotBlock: ActiveLotBlock | undefined;
 
@@ -206,6 +207,7 @@ export function createExcelWorkbookConsumer(options: ExcelImportOptions = {}) {
         context = titleContext;
         box = undefined;
         block = undefined;
+        pendingUnsupported = 0;
       }
       if (banner.box) box = banner.box;
       return;
@@ -278,6 +280,7 @@ export function createExcelWorkbookConsumer(options: ExcelImportOptions = {}) {
           const cents = parseMoneyOrNull(income.amount);
           if (typeof cents === "number" && cents !== 0) {
             if (block?.context === context) block.unsupported++;
+            else pendingUnsupported++;
             result.warnings.push(`${label} row ${rowIndex + 1}: unrecognized 1099-${context.toUpperCase()} box requires review`);
           }
         }
@@ -285,7 +288,8 @@ export function createExcelWorkbookConsumer(options: ExcelImportOptions = {}) {
       }
       incomeRowsSeen++;
       if (!block || block.context !== context) {
-        block = { context, title: rowIndex, boxes: new Map(), unsupported: 0 };
+        block = { context, title: rowIndex, boxes: new Map(), unsupported: pendingUnsupported };
+        pendingUnsupported = 0;
         blocks.push(block);
       }
       const cents = parseMoneyOrNull(income.amount);
@@ -298,7 +302,16 @@ export function createExcelWorkbookConsumer(options: ExcelImportOptions = {}) {
         }
         return;
       }
-      if (block.boxes.has(target)) throw new Error(`${label} row ${rowIndex + 1}: duplicate 1099-${context.toUpperCase()} box`);
+      if (block.boxes.has(target)) {
+        if (target === "stateWithheld") {
+          if (cents !== 0) {
+            block.unsupported++;
+            result.warnings.push(`${label} row ${rowIndex + 1}: unsupported 1099-${context.toUpperCase()} box requires review`);
+          }
+          return;
+        }
+        throw new Error(`${label} row ${rowIndex + 1}: duplicate 1099-${context.toUpperCase()} box`);
+      }
       block.boxes.set(target, cents);
     }
   };
@@ -316,6 +329,7 @@ export function createExcelWorkbookConsumer(options: ExcelImportOptions = {}) {
       box = sectionBox(sheet.name, context === "da");
       block = undefined;
       blocks = [];
+      pendingUnsupported = 0;
       sheetIdentityCollector = new IncomeIdentityCollector();
       activeLotBlock = undefined;
     },

@@ -55,7 +55,7 @@ export function cellText(cell: Cell | undefined, date1904: boolean): string {
         const [y, m, d] = iso.split("-");
         return `${m}/${d}/${y}`;
       }
-      if (cell.raw !== undefined && /^-?\d+(?:\.\d{1,12})?$/.test(cell.raw)) {
+      if (cell.raw !== undefined && /^-?\d+(?:\.\d{1,2})?$/.test(cell.raw)) {
         return cell.raw;
       }
       if (Number.isInteger(cell.value) && Math.abs(cell.value) < MAX_SAFE_DOLLARS) {
@@ -64,7 +64,8 @@ export function cellText(cell: Cell | undefined, date1904: boolean): string {
       if (Number.isFinite(cell.value) && Math.abs(cell.value) < MAX_SAFE_DOLLARS) {
         const scaled = cell.value * 100;
         const cents = Math.round(scaled);
-        if (cents !== 0 && Number.isSafeInteger(cents) && Math.abs(scaled - cents) <= Math.abs(scaled) * 1e-12) {
+        const nearZero = cents === 0 && Math.abs(cell.value) < 1e-9;
+        if (Number.isSafeInteger(cents) && (nearZero || (cents !== 0 && Math.abs(scaled - cents) <= Math.abs(scaled) * 1e-12))) {
           return centsToDollarText(cents);
         }
       }
