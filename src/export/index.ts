@@ -1,5 +1,6 @@
 export * from "./acroform-filler.js";
 export * from "./acroform-manifest.js";
+export * from "./acroform-year-registry.js";
 export * from "./acroform-years.js";
 export * from "./amendments/state-amendment-ca-il-maps.js";
 export * from "./amendments/state-amendment-nj-map.js";
