@@ -417,7 +417,7 @@ printf '%s\\n' "$*" >> ${JSON.stringify(logFile)}
     const mixedBiome = mixed.steps.find((candidate) => candidate.name === "biome");
     expect(mixedBiome?.skipped).toBe(false);
     expect(mixedBiome?.commands).toEqual([
-      { command: "bunx", args: ["biome", "check", "--error-on-warnings", "scripts/verify/pr-check-plan.ts"] },
+      { command: "bunx", args: ["biome", "check", "--error-on-warnings", "--no-errors-on-unmatched", "scripts/verify/pr-check-plan.ts"] },
     ]);
   });
 });

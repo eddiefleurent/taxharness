@@ -20,6 +20,27 @@ def _py_module_imports_and_js_refs(
         empty = (frozenset(), frozenset())
         cache[mod_name] = empty
         return empty
+    def _runner_ref(node: ast.AST) -> str | None:
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "with_name"
+            and len(node.args) == 1
+            and isinstance(node.args[0], ast.Constant)
+            and isinstance(node.args[0].value, str)
+            and node.args[0].value.endswith(".js")
+        ):
+            return node.args[0].value
+        if (
+            isinstance(node, ast.BinOp)
+            and isinstance(node.op, ast.Div)
+            and isinstance(node.right, ast.Constant)
+            and isinstance(node.right.value, str)
+            and node.right.value.endswith(".js")
+        ):
+            return node.right.value
+        return None
+
     tree = ast.parse(py_path.read_text(encoding="utf-8"))
     local_imports: set[str] = set()
     js_refs: set[str] = set()
@@ -33,9 +54,10 @@ def _py_module_imports_and_js_refs(
                 top = alias.name.split(".")[0]
                 if (z3_dir / f"{top}.py").is_file():
                     local_imports.add(top)
-        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value.endswith(".js"):
-            if (z3_dir / node.value).is_file():
-                js_refs.add(node.value)
+        else:
+            ref = _runner_ref(node)
+            if ref is not None and (z3_dir / ref).is_file():
+                js_refs.add(ref)
     result = (frozenset(local_imports), frozenset(js_refs))
     cache[mod_name] = result
     return result
@@ -97,7 +119,7 @@ def _discover_task_modules(root: Path) -> dict[str, set[str]]:
             for target in node.targets:
                 if not (isinstance(target, ast.Name) and isinstance(node.value, ast.Dict)):
                     continue
-                if target.id == "_PROVE_PAIR_TASKS":
+                if target.id in {"_PROVE_PAIR_TASKS", "_ZERO_ARG_TASKS", "_TABLE_ARG_TASKS"}:
                     for k, v in zip(node.value.keys, node.value.values):
                         if isinstance(k, ast.Constant) and isinstance(k.value, str) and isinstance(v, ast.Name) and v.id in imports:
                             task_mods.setdefault(k.value, set()).add(imports[v.id])
