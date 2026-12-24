@@ -77,6 +77,9 @@ it("loads legacy archives whose frozen values omit irc1341CreditCents", async ()
       expect(irc1341CreditCents).toBe(0);
       expect(rest).toEqual(legacyValues);
       expect(loaded.body.id).toBe(current.body.id);
+      const reopened = await readArchive(JSON.stringify(loaded), 2025);
+      expect(reopened).toEqual(loaded);
+      expect(reopened.checksum).toBe(current.checksum);
     }),
     { numRuns: 10 },
   );

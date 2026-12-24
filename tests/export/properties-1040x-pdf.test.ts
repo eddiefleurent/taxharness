@@ -15,7 +15,6 @@ import {
   reconcileForm1040XFields,
   reconcileOfficialPdfFields,
 } from "../../src/export/index.js";
-import { parseAmountCents } from "../../src/export/reconcile/runtime-reconcile-shared.js";
 import { TAX_YEARS, type TaxYear } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { AuditInputSchema, amendmentInputs, calculateAmendment, FiledValuesSchema, freezeValues } from "../../src/tax/index.js";
@@ -419,14 +418,16 @@ describe("Form 1040-X production template", () => {
   );
 
   it("preserves printed settlement arithmetic for fractional-cent inputs in wholeDollar and cents modes and catches $1 drift", () => {
-    const parse = (text: Record<string, string>, field: string | undefined) => {
-      if (!field) throw new Error("Missing field name.");
-      const parsed = parseAmountCents(text[field]);
-      if (parsed === null) throw new Error(`Unparseable field ${field}`);
-      return parsed;
+    const parsePrinted = (text: string | undefined) => {
+      if (!text) return 0n;
+      const sign = text.trim().startsWith("(") || text.trim().startsWith("-") ? -1n : 1n;
+      const [whole = "0", fraction = ""] = text.replace(/[()$,\s-]/g, "").split(".");
+      return sign * (BigInt(whole) * 100n + BigInt(fraction.padEnd(2, "0") || "0"));
     };
+    const expectedWholeDollar = (cents: number) => BigInt((cents / 100).toFixed(0)) * 100n;
     const arb = fc.integer({ min: 0, max: 500_000 });
     for (const roundingMode of ["wholeDollar", "cents"] as const) {
+      const round = (cents: number) => (roundingMode === "wholeDollar" ? expectedWholeDollar(cents) : BigInt(cents));
       fc.assert(
         fc.property(arb, arb, arb, arb, (withheldCents, estCents, paidCents, overpaymentCents) => {
           const original = AuditInputSchema.parse({
@@ -441,27 +442,31 @@ describe("Form 1040-X production template", () => {
             w2s: [{ id: "w1", owner: "primary", employer: "Acme", box1WagesCents: 4_800_060, box2FedWithheldCents: withheldCents }],
             fedEstimatedPaymentsCents: estCents,
           });
-          const report = calculateAmendment(
-            corrected,
-            { original, previouslyAdjusted: false, paidCents, overpaymentCents, reason: "payments", confirmed: true },
-            calculateReturn,
-          );
+          const args = { original, previouslyAdjusted: false, paidCents, overpaymentCents, reason: "payments", confirmed: true };
+          const report = calculateAmendment(corrected, args, calculateReturn);
           const mapped = mapForm1040XFields(report);
           expect(() => reconcileForm1040XFields(report, mapped)).not.toThrow();
-
-          const lineC = (k: string) => parse(mapped.text, FORM_1040X_LINE_FIELDS[k]?.[2]);
-          const setL = (k: string) => parse(mapped.text, FORM_1040X_SETTLEMENT_FIELDS[k]);
-          const l11c = lineC("11");
-          const l17 = setL("17");
-          const l19 = setL("19");
-          const l20 = setL("20");
-          const l21 = setL("21");
-          expect(lineC("12") + lineC("13") + lineC("14") + lineC("15") + setL("16")).toBe(l17);
-          expect(l17 - setL("18")).toBe(l19);
-          expect(l19 - l11c).toBe(l21 - l20);
-          expect(l20 === 0n || l21 === 0n).toBe(true);
-          expect(setL("22") + setL("23")).toBe(l21);
-          if (l19 === l11c) {
+          const lineC = (k: string) => parsePrinted(mapped.text[FORM_1040X_LINE_FIELDS[k]?.[2] ?? ""]);
+          const setL = (k: string) => parsePrinted(mapped.text[FORM_1040X_SETTLEMENT_FIELDS[k] ?? ""]);
+          const correctedRow = new Map(report.rows.map((row) => [row.line, row.correctedCents]));
+          const expected: Record<string, bigint> = { "16": round(paidCents), "18": round(overpaymentCents), "23": 0n };
+          for (const k of ["11", "12", "13", "14", "15"]) {
+            const cents = correctedRow.get(k);
+            if (cents === undefined) throw new Error(`Missing corrected line ${k}.`);
+            expected[k] = round(cents);
+            expect(lineC(k)).toBe(expected[k]);
+          }
+          expected["17"] = ["12", "13", "14", "15", "16"].reduce((sum, k) => sum + (expected[k] ?? 0n), 0n);
+          expected["19"] = (expected["17"] ?? 0n) - (expected["18"] ?? 0n);
+          const net = (expected["19"] ?? 0n) - (expected["11"] ?? 0n);
+          expected["20"] = net < 0n ? -net : 0n;
+          expected["21"] = net > 0n ? net : 0n;
+          expected["22"] = expected["21"] ?? 0n;
+          for (let n = 16; n <= 23; n++) {
+            expect(setL(String(n))).toBe(expected[String(n)]);
+            expect(BigInt(report.settlement[String(n)] ?? 0)).toBe(expected[String(n)]);
+          }
+          if (expected["19"] === expected["11"]) {
             expect(mapped.text[FORM_1040X_SETTLEMENT_FIELDS["20"] ?? ""]).toBeUndefined();
             expect(mapped.text[FORM_1040X_SETTLEMENT_FIELDS["21"] ?? ""]).toBeUndefined();
             expect(mapped.text[FORM_1040X_SETTLEMENT_FIELDS["22"] ?? ""]).toBeUndefined();
@@ -478,13 +483,15 @@ describe("Form 1040-X production template", () => {
       state: "none",
       w2s: [{ id: "w1", owner: "primary", employer: "Acme", box1WagesCents: 3_000_000, box2FedWithheldCents: 100_000 }],
     });
-    const report = calculateAmendment(
-      orig,
-      { original: orig, previouslyAdjusted: false, paidCents: 10_040, overpaymentCents: 5_060, reason: "payments", confirmed: true },
-      calculateReturn,
-    );
+    const base = { original: orig, previouslyAdjusted: false, reason: "payments", confirmed: true } as const;
+    const report = calculateAmendment(orig, { ...base, paidCents: 10_040, overpaymentCents: 5_060 }, calculateReturn);
     expect(report.settlement).toMatchObject({ "16": 10_000, "17": 110_000, "18": 5_100, "19": 104_900 });
-
+    for (const paidCents of [50, 150, 250, 450, 550]) {
+      const expected = Number(expectedWholeDollar(paidCents));
+      const tie = calculateAmendment(orig, { ...base, paidCents, overpaymentCents: paidCents }, calculateReturn);
+      expect(tie.settlement["16"]).toBe(expected);
+      expect(tie.settlement["18"]).toBe(expected);
+    }
     const driftedReport = { ...report, settlement: { ...report.settlement, "19": 105_000 } };
     let caught: unknown;
     try {
