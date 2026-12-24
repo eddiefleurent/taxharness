@@ -1,11 +1,17 @@
 import { z } from "zod";
 import { federalTaxTableMidpointCents } from "./brackets.js";
-import { sumSafeCents } from "./core/money.js";
+import { roundToWholeDollarsCents, sumSafeCents } from "./core/money.js";
 import { taxParamsFor } from "./core/params.js";
-import { type FederalDependent, type TaxReturnInput, type TaxYear, TaxYearSchema } from "./core/schemas.js";
+import { type TaxReturnInput, type TaxYear, TaxYearSchema } from "./core/schemas.js";
 import { type FiledValues, freezeValues, lines } from "./filed-values.js";
+import { type AmendmentDependents, computeDependents } from "./form-1040x-dependents.js";
 
 export { hasSchedule1ADeductions } from "./filed-values.js";
+export type {
+  AmendmentDependentLine30Flags,
+  AmendmentDependentRow,
+  AmendmentDependents,
+} from "./form-1040x-dependents.js";
 
 import { individualBreakAmounts } from "./individual-breaks.js";
 import type { Federal1040Result, TaxCalculationResult } from "./results.js";
@@ -51,26 +57,6 @@ export interface AmendmentRefundableCredits {
   form8885: boolean;
   form8962: boolean;
   other?: string;
-}
-export interface AmendmentDependentRow {
-  originalCount: number;
-  changeCount: number;
-  correctedCount: number;
-}
-export interface AmendmentDependentLine30Flags {
-  livedWithYouMoreThanHalfYear: boolean;
-  livedInUsMoreThanHalfYear: boolean;
-  fullTimeStudent: boolean;
-  permanentlyDisabled: boolean;
-  childTaxCredit: boolean;
-  creditForOtherDependents: boolean;
-}
-export interface AmendmentDependents {
-  changed?: boolean;
-  children: AmendmentDependentRow;
-  other: AmendmentDependentRow;
-  moreThanFour: boolean;
-  line30?: AmendmentDependentLine30Flags[];
 }
 export interface AmendmentReport {
   taxYear: TaxYear;
@@ -171,6 +157,8 @@ function computeTaxMethod(f: Federal1040Result): string {
   if (f.taxableIncomeCents > 0 || f.incomeTaxCents > 0) {
     if (f.form8615?.applies && !f.form8615.parentInfoMissing) {
       methods.push("Form 8615");
+    } else if (f.scheduleJ?.applied === true) {
+      methods.push("Schedule J");
     } else if (f.taxEvaluatedPreferentialWorksheet ?? f.preferentialTaxCents > 0) {
       methods.push(
         (f.scheduleD.rate28GainCents ?? 0) > 0 || (f.scheduleD.unrecapturedSection1250GainCents ?? 0) > 0
@@ -191,7 +179,10 @@ function computeTaxMethod(f: Federal1040Result): string {
 function computeRefundableCredits(before: FiledValues, after: Federal1040Result): AmendmentRefundableCredits {
   const beforeAdoption = before.adoption;
   const afterAdoption = individualBreakAmounts(after.individualBreaks).adoptionRefundableCreditCents;
-  const hasOther = beforeAdoption > 0 || afterAdoption > 0;
+  const otherSources = [
+    beforeAdoption > 0 || afterAdoption > 0 ? "Form 8839" : "",
+    (before.irc1341CreditCents ?? 0) > 0 || (after.irc1341?.schedule3Line13zCreditCents ?? 0) > 0 ? "IRC 1341" : "",
+  ].filter(Boolean);
   return {
     schedule8812: before.additionalChildTaxCreditCents > 0 || after.additionalChildTaxCreditCents > 0,
     form2439: false,
@@ -199,93 +190,7 @@ function computeRefundableCredits(before: FiledValues, after: Federal1040Result)
     form8863: before.educationRefundableCreditCents > 0 || after.educationRefundableCreditCents > 0,
     form8885: false,
     form8962: before.netPremiumTaxCreditCents > 0 || after.netPremiumTaxCreditCents > 0,
-    ...(hasOther ? { other: "Form 8839" } : {}),
-  };
-}
-
-function isDependentChildLivingWithTaxpayer(dependent: FederalDependent): boolean {
-  if (dependent.qualifyingChildUnder17 === true) return true;
-  if (dependent.eicDetails?.qualifyingForEic === true) return true;
-  return dependent.eicDetails?.monthsInUs !== undefined && dependent.eicDetails.monthsInUs > 6;
-}
-
-function countDependents(input: TaxReturnInput): { children: number; other: number; total: number } {
-  const list = input.federalDependentCredits?.dependents ?? [];
-  let children = 0;
-  let other = 0;
-  for (const dep of list) {
-    if (isDependentChildLivingWithTaxpayer(dep)) children += 1;
-    else other += 1;
-  }
-  return { children, other, total: list.length };
-}
-
-function normalizeDependent(dep: FederalDependent) {
-  return {
-    qualifyingChildUnder17: dep.qualifyingChildUnder17 ?? null,
-    meetsCitizenshipRequirement: dep.meetsCitizenshipRequirement ?? null,
-    tin: dep.tin ?? null,
-    age: dep.age ?? null,
-    isDisabled: dep.isDisabled ?? null,
-    adoptedInTaxYear: dep.adoptedInTaxYear ?? null,
-    eicDetails: dep.eicDetails
-      ? {
-          firstName: dep.eicDetails.firstName ?? null,
-          lastName: dep.eicDetails.lastName ?? null,
-          ssn: dep.eicDetails.ssn ?? null,
-          birthYear: dep.eicDetails.birthYear ?? null,
-          relationship: dep.eicDetails.relationship ?? null,
-          monthsInUs: dep.eicDetails.monthsInUs ?? null,
-          youngerChild: dep.eicDetails.youngerChild ?? null,
-          studentUnder24: dep.eicDetails.studentUnder24 ?? null,
-          disabled: dep.eicDetails.disabled ?? null,
-          qualifyingForEic: dep.eicDetails.qualifyingForEic ?? null,
-        }
-      : null,
-  };
-}
-
-function dependentLine30Flags(
-  dep: FederalDependent,
-  creditClass: Federal1040Result["dependentCredits"]["dependentClasses"][number] | undefined,
-): AmendmentDependentLine30Flags {
-  const livedInUsMoreThanHalfYear = dep.eicDetails?.monthsInUs !== undefined && dep.eicDetails.monthsInUs > 6;
-  return {
-    livedWithYouMoreThanHalfYear: livedInUsMoreThanHalfYear,
-    livedInUsMoreThanHalfYear,
-    fullTimeStudent: dep.eicDetails?.studentUnder24 === true,
-    permanentlyDisabled: dep.isDisabled === true || dep.eicDetails?.disabled === true,
-    childTaxCredit: creditClass === "ctc",
-    creditForOtherDependents: creditClass === "odc",
-  };
-}
-
-function computeDependents(
-  baseline: TaxReturnInput,
-  corrected: TaxReturnInput,
-  before: FiledValues,
-  after: Federal1040Result,
-): AmendmentDependents {
-  const origList = baseline.federalDependentCredits?.dependents ?? [];
-  const nextList = corrected.federalDependentCredits?.dependents ?? [];
-  const beforeClasses = before.classes;
-  const afterClasses = after.dependentCredits.dependentClasses;
-  const changed =
-    origList.length !== nextList.length ||
-    origList.some((dep, index) => {
-      const nextDep = nextList[index];
-      return !nextDep || JSON.stringify(normalizeDependent(dep)) !== JSON.stringify(normalizeDependent(nextDep));
-    }) ||
-    beforeClasses.length !== afterClasses.length ||
-    beforeClasses.some((creditClass, index) => creditClass !== afterClasses[index]);
-  const orig = countDependents(baseline);
-  const next = countDependents(corrected);
-  return {
-    changed,
-    children: { originalCount: orig.children, changeCount: next.children - orig.children, correctedCount: next.children },
-    other: { originalCount: orig.other, changeCount: next.other - orig.other, correctedCount: next.other },
-    moreThanFour: next.total > 4,
-    line30: nextList.map((dep, index) => dependentLine30Flags(dep, afterClasses[index])),
+    ...(otherSources.length > 0 ? { other: otherSources.join(", ") } : {}),
   };
 }
 
@@ -308,6 +213,10 @@ export function amendmentInputs(corrected: TaxReturnInput, raw: unknown) {
   return { baseline, args };
 }
 
+function roundForSettlement(cents: number, roundingMode: TaxReturnInput["roundingMode"]): number {
+  return roundingMode === "wholeDollar" ? roundToWholeDollarsCents(cents) : cents;
+}
+
 export function calculateAmendment(
   input: TaxReturnInput,
   raw: unknown,
@@ -320,9 +229,18 @@ export function calculateAmendment(
   const current = freezeValues(after);
   const rows = balances({ ...before.lines }, current.lines);
   const changed = rows.filter((row) => row.changeCents !== 0).map((row) => row.line);
-  const seventeen = sumSafeCents([after.federal.totalPaymentsCents, args.paidCents]);
-  const nineteen = sumSafeCents([seventeen, -args.overpaymentCents]);
-  const net = sumSafeCents([nineteen, -after.federal.totalTaxCents]);
+  const paidCents = roundForSettlement(args.paidCents, input.roundingMode);
+  const overpaymentCents = roundForSettlement(args.overpaymentCents, input.roundingMode);
+  const totalTaxCents = roundForSettlement(current.lines["11"], input.roundingMode);
+  const seventeen = sumSafeCents([
+    roundForSettlement(current.lines["12"], input.roundingMode),
+    roundForSettlement(current.lines["13"], input.roundingMode),
+    roundForSettlement(current.lines["14"], input.roundingMode),
+    roundForSettlement(current.lines["15"], input.roundingMode),
+    paidCents,
+  ]);
+  const nineteen = sumSafeCents([seventeen, -overpaymentCents]);
+  const net = sumSafeCents([nineteen, -totalTaxCents]);
   const basis = args.previouslyAdjusted ? "previously adjusted return" : "original return";
   const description = changed.length ? `Changed lines: ${changed.join(", ")}.` : "No net change to lines 1 through 15.";
   return {
@@ -333,13 +251,13 @@ export function calculateAmendment(
     roundingMode: input.roundingMode,
     taxMethod: computeTaxMethod(after.federal),
     refundableCredits: computeRefundableCredits(before, after.federal),
-    dependents: computeDependents(baseline, input, before, after.federal),
+    dependents: computeDependents(baseline, input, before.classes, after.federal),
     draft: true,
     rows,
     settlement: {
-      "16": args.paidCents,
+      "16": paidCents,
       "17": seventeen,
-      "18": args.overpaymentCents,
+      "18": overpaymentCents,
       "19": nineteen,
       "20": Math.max(0, -net),
       "21": Math.max(0, net),

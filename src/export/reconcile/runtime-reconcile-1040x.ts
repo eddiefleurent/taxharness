@@ -83,6 +83,7 @@ export function reconcileForm1040X(report: Form1040XDraftReport, fields: FormFie
     checkCheckboxField(issues, fields.checkboxes, field, expected);
   }
 
+  const printedCorrected = new Map<string, bigint>();
   for (const row of report.rows) {
     const lineFields = FORM_1040X_LINE_FIELDS[row.line];
     if (!lineFields) {
@@ -105,14 +106,9 @@ export function reconcileForm1040X(report: Form1040XDraftReport, fields: FormFie
       exact(row.changeCents),
       lineFields[1],
     );
-    checkEqual(
-      issues,
-      "f1040x",
-      "line_mismatch",
-      readFieldCents(issues, "f1040x", fields.text, lineFields[2]),
-      exact(row.correctedCents),
-      lineFields[2],
-    );
+    const correctedCents = readFieldCents(issues, "f1040x", fields.text, lineFields[2]);
+    printedCorrected.set(row.line, correctedCents);
+    checkEqual(issues, "f1040x", "line_mismatch", correctedCents, exact(row.correctedCents), lineFields[2]);
   }
 
   checkTextField(issues, fields.text, FORM_1040X_FIELDS.line6TaxMethod, report.taxMethod ?? "");
@@ -127,13 +123,36 @@ export function reconcileForm1040X(report: Form1040XDraftReport, fields: FormFie
   checkCheckboxField(issues, fields.checkboxes, FORM_1040X_FIELDS.line15OtherCheckbox, Boolean(credits?.other));
   checkTextField(issues, fields.text, FORM_1040X_FIELDS.line15OtherSpecify, credits?.other ?? "");
 
+  const printedSettlement = new Map<string, bigint>();
   for (let n = 16; n <= 23; n++) {
     const key = String(n);
     const field = FORM_1040X_SETTLEMENT_FIELDS[key];
     if (!field) continue;
+    const actual = readFieldCents(issues, "f1040x", fields.text, field);
+    printedSettlement.set(key, actual);
     const expected = exact(report.settlement[key] ?? 0);
-    checkEqual(issues, "f1040x", "line_mismatch", readFieldCents(issues, "f1040x", fields.text, field), expected, field);
+    checkEqual(issues, "f1040x", "line_mismatch", actual, expected, field);
   }
+  const l11c = printedCorrected.get("11") ?? 0n;
+  const l12c = printedCorrected.get("12") ?? 0n;
+  const l13c = printedCorrected.get("13") ?? 0n;
+  const l14c = printedCorrected.get("14") ?? 0n;
+  const l15c = printedCorrected.get("15") ?? 0n;
+  const l16 = printedSettlement.get("16") ?? 0n;
+  const l17 = printedSettlement.get("17") ?? 0n;
+  const l18 = printedSettlement.get("18") ?? 0n;
+  const l19 = printedSettlement.get("19") ?? 0n;
+  const l20 = printedSettlement.get("20") ?? 0n;
+  const l21 = printedSettlement.get("21") ?? 0n;
+  const l22 = printedSettlement.get("22") ?? 0n;
+  const l23 = printedSettlement.get("23") ?? 0n;
+  checkEqual(issues, "f1040x", "settlement_invariant", l12c + l13c + l14c + l15c + l16, l17, FORM_1040X_SETTLEMENT_FIELDS["17"]);
+  checkEqual(issues, "f1040x", "settlement_invariant", l17 - l18, l19, FORM_1040X_SETTLEMENT_FIELDS["19"]);
+  checkEqual(issues, "f1040x", "settlement_invariant", l19 - l11c, l21 - l20, FORM_1040X_SETTLEMENT_FIELDS["20"]);
+  if (l20 !== 0n && l21 !== 0n) {
+    issues.push({ scope: "f1040x", code: "settlement_invariant", field: FORM_1040X_SETTLEMENT_FIELDS["20"] });
+  }
+  checkEqual(issues, "f1040x", "settlement_invariant", l22 + l23, l21, FORM_1040X_SETTLEMENT_FIELDS["21"]);
   const appliedYear = (report.settlement["23"] ?? 0) > 0 ? String(report.taxYear + 1) : "";
   checkTextField(issues, fields.text, FORM_1040X_FIELDS.line23AppliedTaxYear, appliedYear);
 

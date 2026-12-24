@@ -153,6 +153,8 @@ NON_COMPUTATIONAL_ALLOWLIST: frozenset[str] = frozenset({
     "src/tax/pass-through-basis.ts",
     "src/tax/cross-check-1040.ts",
     "src/tax/form-1040-balance.ts",
+    # Form 1040-X dependent change counts and Line 30 metadata flags (no tax arithmetic)
+    "src/tax/form-1040x-dependents.ts",
     # Form 1116 line 3e: sums amounts from anchored modules; oracle in properties-form-1116-line-3e-gross-income.test.ts
     "src/tax/form-8962-merge.ts",
     "src/tax/engine.ts",

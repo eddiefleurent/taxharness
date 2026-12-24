@@ -61,6 +61,7 @@ export const FiledValuesSchema = z.strictObject({
   additionalChildTaxCreditCents: z.int(),
   educationRefundableCreditCents: z.int(),
   netPremiumTaxCreditCents: z.int(),
+  irc1341CreditCents: z.int().default(0),
 });
 export type FiledValues = z.infer<typeof FiledValuesSchema>;
 export function freezeValues(result: TaxCalculationResult): FiledValues {
@@ -74,5 +75,6 @@ export function freezeValues(result: TaxCalculationResult): FiledValues {
     additionalChildTaxCreditCents: f.additionalChildTaxCreditCents,
     educationRefundableCreditCents: f.educationRefundableCreditCents,
     netPremiumTaxCreditCents: f.netPremiumTaxCreditCents,
+    irc1341CreditCents: f.irc1341?.schedule3Line13zCreditCents ?? 0,
   };
 }
