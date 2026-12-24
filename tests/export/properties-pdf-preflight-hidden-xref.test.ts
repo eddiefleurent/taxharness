@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { preflightPdfBytes } from "../../src/security/limits.js";
+import { PdfPageCountError, preflightPdfBytes } from "../../src/security/limits.js";
 import { runAsyncProperty } from "../helpers/property-harness.js";
 
 function ascii(text: string): Uint8Array<ArrayBuffer> {
@@ -118,15 +118,16 @@ describe("PDF preflight hidden xref target validation", { timeout: 120_000 }, ()
     });
   });
 
-  it("property: prefixed PDFs with header-relative offsets and attachment xref tables pass", async () => {
+  it("property: prefixed PDFs whose file-relative offset lands on an attachment xref table reject", async () => {
     await runAsyncProperty({
-      name: "prefixed pdf attachment xref probe falls back to header offset",
+      name: "prefixed pdf attachment xref probe fails closed",
       runs: 10,
       baseSeed: 0x4ef0_0007,
       generate: (rng) => ({ prefixLength: rng.int(240, 480) }),
       check: async ({ prefixLength }) => {
         const pdf = buildPrefixedPdfWithAttachmentXref(prefixLength);
-        await expect(preflightPdfBytes(pdf, 20_000_000), `prefix=${prefixLength}`).resolves.toEqual({ compressed: false });
+        await expect(preflightPdfBytes(pdf, 20_000_000), `prefix=${prefixLength}`).rejects.toMatchObject({ reason: "too_complex" });
+        await expect(preflightPdfBytes(pdf, 20_000_000), `prefix=${prefixLength}`).rejects.toBeInstanceOf(PdfPageCountError);
       },
     });
   });

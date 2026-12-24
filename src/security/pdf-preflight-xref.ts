@@ -259,7 +259,6 @@ export async function validateXrefStreamOffsets(options: ValidateXrefOptions): P
       if (sectionOffset < 0 || sectionOffset >= bytes.length) continue;
       if (visitedSections.has(sectionOffset)) onTooComplex();
       const pos = skipWsAndComments(bytes, sectionOffset, bytes.length);
-      if (isOffsetInRanges(sectionOffset, excluded) || isOffsetInRanges(pos, excluded)) continue;
       let next: { prev: number | null; xrefStm?: number | null } | null = null;
       if (matchesKeyword(bytes, pos, XREF_WORD)) {
         next = parsePlainXrefSection(bytes, pos, seenObjNums, liveOffsets, maxEntries, offsetShift, onTooComplex);
@@ -270,6 +269,7 @@ export async function validateXrefStreamOffsets(options: ValidateXrefOptions): P
         }
       }
       if (!next) continue;
+      if (isOffsetInRanges(sectionOffset, excluded) || isOffsetInRanges(pos, excluded)) onTooComplex();
       visitedSections.add(sectionOffset);
       if (visitedSections.size > MAX_XREF_SECTIONS) onTooComplex();
       if (next.xrefStm !== null && next.xrefStm !== undefined) queue.unshift(next.xrefStm);
