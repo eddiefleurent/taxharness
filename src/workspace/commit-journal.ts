@@ -1,0 +1,246 @@
+import { lstatSync, readdirSync, renameSync, rmSync, unlinkSync } from "node:fs";
+import { join } from "node:path";
+import { parseReturnJson } from "../security/json-guard.js";
+import { errorCode, isPidDead, isRecord, readFileRegularNoFollow, readJson, syncDir, writeAtomicReplace } from "./fs-safe.js";
+import { LOCAL_STDIO_MAX_FILE_BYTES } from "./local-limits.js";
+
+export const WORKSPACE_COMMIT_JOURNAL_FILE = ".commit-journal.json";
+export const HUB_COMMIT_JOURNAL_FILE = ".hub-commit-journal.json";
+
+const HEAD_FILE_NAME = "head.json";
+const SIDECAR_FILE_NAME = "sidecar.json";
+const REVISIONS_DIR_NAME = "revisions";
+const REVISION_FILE_PATTERN = /^(\d{6,15})\.json$/;
+const DEAD_PID_TEMP_PATTERN = /^\.tmp-(\d+)-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const TRASH_DIR_PATTERN = /^\.trash-(\d+)-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.([\w-]+)$/;
+
+function unlinkIfPresent(path: string): boolean {
+  try {
+    unlinkSync(path);
+    return true;
+  } catch (err) {
+    if (errorCode(err) === "ENOENT") return false;
+    throw err;
+  }
+}
+
+function sweepDeadPidTemps(dir: string): void {
+  let entries: string[];
+  try {
+    entries = readdirSync(dir);
+  } catch {
+    return;
+  }
+  let removed = false;
+  for (const name of entries) {
+    const match = DEAD_PID_TEMP_PATTERN.exec(name);
+    if (!match?.[1] || !isPidDead(Number(match[1]))) continue;
+    const candidate = join(dir, name);
+    try {
+      const stat = lstatSync(candidate);
+      if (stat.isSymbolicLink() || !stat.isFile()) continue;
+      if (unlinkIfPresent(candidate)) removed = true;
+    } catch (err) {
+      void err;
+    }
+  }
+  if (removed) syncDir(dir);
+}
+
+export function inferNextTargetHead(dir: string): number {
+  let entries: string[];
+  try {
+    entries = readdirSync(join(dir, REVISIONS_DIR_NAME));
+  } catch {
+    return 0;
+  }
+  let maxRevision = 0;
+  for (const name of entries) {
+    const match = REVISION_FILE_PATTERN.exec(name);
+    if (!match?.[1]) continue;
+    const value = Number(match[1]);
+    if (value > maxRevision) maxRevision = value;
+  }
+  return maxRevision + 1;
+}
+
+export function stageWorkspaceCommitJournal(dir: string, targetHead: number, sidecar: Record<string, unknown>): void {
+  const payload = { schemaVersion: 1, targetHead, sidecar };
+  writeAtomicReplace(join(dir, WORKSPACE_COMMIT_JOURNAL_FILE), `${JSON.stringify(payload, null, 2)}\n`);
+}
+
+export function removeWorkspaceCommitJournal(dir: string): void {
+  if (unlinkIfPresent(join(dir, WORKSPACE_COMMIT_JOURNAL_FILE))) syncDir(dir);
+}
+
+function readValidHead(dir: string): { head: number; redo: number[] } | null {
+  const read = readJson(join(dir, HEAD_FILE_NAME), "workspace head");
+  if (!read.ok) return null;
+  const { head, redo } = read.value;
+  if (typeof head !== "number" || !Number.isInteger(head)) return null;
+  if (!Array.isArray(redo) || !redo.every((v: unknown): v is number => typeof v === "number" && Number.isInteger(v))) return null;
+  return { head, redo };
+}
+
+function removeUncommittedRevisionsAboveHead(dir: string, currentHead: { head: number; redo: number[] }): void {
+  const revisionsDir = join(dir, REVISIONS_DIR_NAME);
+  let entries: string[];
+  try {
+    entries = readdirSync(revisionsDir);
+  } catch {
+    return;
+  }
+  const redoSet = new Set(currentHead.redo);
+  let removed = false;
+  for (const name of entries) {
+    const match = REVISION_FILE_PATTERN.exec(name);
+    if (!match?.[1]) continue;
+    const rev = Number(match[1]);
+    if (rev <= currentHead.head || redoSet.has(rev)) continue;
+    if (unlinkIfPresent(join(revisionsDir, name))) removed = true;
+  }
+  if (removed) syncDir(revisionsDir);
+}
+
+function parseWorkspaceJournal(bytes: Uint8Array): { targetHead: number; sidecar: Record<string, unknown> } | null {
+  let parsed: unknown;
+  try {
+    parsed = parseReturnJson(new TextDecoder("utf-8", { fatal: true }).decode(bytes), LOCAL_STDIO_MAX_FILE_BYTES);
+  } catch {
+    return null;
+  }
+  if (!isRecord(parsed) || parsed.schemaVersion !== 1) return null;
+  if (typeof parsed.targetHead !== "number" || !Number.isInteger(parsed.targetHead) || parsed.targetHead < 0) return null;
+  if (!isRecord(parsed.sidecar) || parsed.sidecar.schemaVersion !== 1) return null;
+  return { targetHead: parsed.targetHead, sidecar: parsed.sidecar };
+}
+
+export function recoverWorkspaceOnLock(dir: string): void {
+  sweepDeadPidTemps(dir);
+  sweepDeadPidTemps(join(dir, REVISIONS_DIR_NAME));
+  const journalPath = join(dir, WORKSPACE_COMMIT_JOURNAL_FILE);
+  const read = readFileRegularNoFollow(journalPath, LOCAL_STDIO_MAX_FILE_BYTES, "workspace commit journal");
+  if (!read.ok) {
+    if (read.code === "ENOENT") return;
+    if (read.code === "ELOOP") throw Object.assign(new Error(read.error), { code: "ELOOP" });
+    return;
+  }
+  const journal = parseWorkspaceJournal(read.bytes);
+  if (!journal) {
+    removeWorkspaceCommitJournal(dir);
+    return;
+  }
+  const currentHead = readValidHead(dir);
+  if (currentHead && currentHead.head === journal.targetHead) {
+    writeAtomicReplace(join(dir, SIDECAR_FILE_NAME), `${JSON.stringify(journal.sidecar, null, 2)}\n`);
+    removeWorkspaceCommitJournal(dir);
+    return;
+  }
+  if (currentHead) removeUncommittedRevisionsAboveHead(dir, currentHead);
+  removeWorkspaceCommitJournal(dir);
+}
+
+export function stageHubCommitJournal<TReturn extends { workspaceId: string }>(
+  root: string,
+  workspaceId: string,
+  targetHead: number,
+  entry: TReturn,
+): void {
+  const payload = { schemaVersion: 1, workspaceId, targetHead, entry };
+  writeAtomicReplace(join(root, HUB_COMMIT_JOURNAL_FILE), `${JSON.stringify(payload, null, 2)}\n`);
+}
+
+export function removeHubCommitJournal(root: string): void {
+  if (unlinkIfPresent(join(root, HUB_COMMIT_JOURNAL_FILE))) syncDir(root);
+}
+
+interface HubJournalRecoveryOps<TReturn extends { workspaceId: string }, TIndex extends { revision: number; returns: TReturn[] }> {
+  readIndex: () => TIndex;
+  writeIndex: (next: TIndex) => void;
+  resolveWorkspaceDir: (id: string) => string | null;
+  parseEntry: (raw: unknown) => TReturn | null;
+}
+
+function parseHubJournal<TReturn extends { workspaceId: string }>(
+  bytes: Uint8Array,
+  parseEntry: (raw: unknown) => TReturn | null,
+): { workspaceId: string; targetHead: number; entry: TReturn } | null {
+  let parsed: unknown;
+  try {
+    parsed = parseReturnJson(new TextDecoder("utf-8", { fatal: true }).decode(bytes), LOCAL_STDIO_MAX_FILE_BYTES);
+  } catch {
+    return null;
+  }
+  if (!isRecord(parsed) || parsed.schemaVersion !== 1) return null;
+  if (typeof parsed.workspaceId !== "string" || parsed.workspaceId.length === 0) return null;
+  if (typeof parsed.targetHead !== "number" || !Number.isInteger(parsed.targetHead) || parsed.targetHead < 1) return null;
+  const entry = parseEntry(parsed.entry);
+  if (!entry || entry.workspaceId !== parsed.workspaceId) return null;
+  return { workspaceId: parsed.workspaceId, targetHead: parsed.targetHead, entry };
+}
+
+export function recoverHubCommitJournal<TReturn extends { workspaceId: string }, TIndex extends { revision: number; returns: TReturn[] }>(
+  root: string,
+  ops: HubJournalRecoveryOps<TReturn, TIndex>,
+): void {
+  sweepDeadPidTemps(root);
+  const journalPath = join(root, HUB_COMMIT_JOURNAL_FILE);
+  const read = readFileRegularNoFollow(journalPath, LOCAL_STDIO_MAX_FILE_BYTES, "hub commit journal");
+  if (!read.ok) {
+    if (read.code === "ENOENT") return;
+    if (read.code === "ELOOP") throw Object.assign(new Error(read.error), { code: "ELOOP" });
+    return;
+  }
+  const journal = parseHubJournal(read.bytes, ops.parseEntry);
+  if (!journal) {
+    removeHubCommitJournal(root);
+    return;
+  }
+  const wsDir = ops.resolveWorkspaceDir(journal.workspaceId);
+  const currentHead = wsDir ? readValidHead(wsDir) : null;
+  if (currentHead && currentHead.head === journal.targetHead) {
+    const index = ops.readIndex();
+    const existing = index.returns.find((candidate) => candidate.workspaceId === journal.workspaceId);
+    if (existing && JSON.stringify(existing) !== JSON.stringify(journal.entry)) {
+      const nextReturns = index.returns.map((candidate) => (candidate.workspaceId === journal.workspaceId ? journal.entry : candidate));
+      ops.writeIndex({ ...index, revision: index.revision + 1, returns: nextReturns });
+    }
+  }
+  removeHubCommitJournal(root);
+}
+
+interface HubTrashSweepOps {
+  hasReturn: (id: string) => boolean;
+  restoreTarget: (id: string) => { dir: string; missing: boolean } | null;
+}
+
+export function sweepStaleHubTrash(root: string, ops: HubTrashSweepOps): void {
+  let entries: string[];
+  try {
+    entries = readdirSync(root);
+  } catch {
+    return;
+  }
+  for (const name of entries) {
+    const match = TRASH_DIR_PATTERN.exec(name);
+    if (!match?.[1] || !match[2] || !isPidDead(Number(match[1]))) continue;
+    const candidate = join(root, name);
+    try {
+      const stat = lstatSync(candidate);
+      if (!stat.isDirectory() || stat.isSymbolicLink()) continue;
+      const id = match[2];
+      if (ops.hasReturn(id)) {
+        const target = ops.restoreTarget(id);
+        if (target?.missing) {
+          renameSync(candidate, target.dir);
+          syncDir(root);
+        }
+      } else {
+        rmSync(candidate, { recursive: true, force: true });
+        syncDir(root);
+      }
+    } catch (err) {
+      void err;
+    }
+  }
+}

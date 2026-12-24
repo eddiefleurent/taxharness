@@ -177,6 +177,38 @@ export function readFileRegularNoFollow(
   }
 }
 
+const IGNORED_SYNC_DIR_CODES = new Set(["EINVAL", "EBADF", "EPERM", "ENOSYS", "ENOTSUP", "EROFS"]);
+
+export function syncDir(dir: string): void {
+  let fd: number;
+  try {
+    fd = openSync(dir, constants.O_RDONLY | (constants.O_DIRECTORY ?? 0));
+  } catch (err) {
+    const code = errorCode(err);
+    if (code !== undefined && (IGNORED_SYNC_DIR_CODES.has(code) || code === "EACCES")) return;
+    throw err;
+  }
+  try {
+    fsyncSync(fd);
+  } catch (err) {
+    const code = errorCode(err);
+    if (code !== undefined && IGNORED_SYNC_DIR_CODES.has(code)) return;
+    throw err;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+export function isPidDead(pid: number): boolean {
+  if (!Number.isSafeInteger(pid) || pid <= 0 || pid === process.pid) return false;
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (err) {
+    return errorCode(err) === "ESRCH";
+  }
+}
+
 function writeTempFile(dir: string, bytes: string | Uint8Array): string {
   const temp = join(dir, `.tmp-${process.pid}-${randomUUID()}`);
   const fd = openSync(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600);
@@ -193,22 +225,26 @@ function writeTempFile(dir: string, bytes: string | Uint8Array): string {
 }
 
 export function writeAtomicReplace(path: string, bytes: string | Uint8Array): void {
-  const temp = writeTempFile(dirname(path), bytes);
+  const dir = dirname(path);
+  const temp = writeTempFile(dir, bytes);
   try {
     renameSync(temp, path);
   } catch (err) {
     unlinkSync(temp);
     throw err;
   }
+  syncDir(dir);
 }
 
 export function writeAtomicExclusive(path: string, bytes: string | Uint8Array): void {
-  const temp = writeTempFile(dirname(path), bytes);
+  const dir = dirname(path);
+  const temp = writeTempFile(dir, bytes);
   try {
     linkSync(temp, path);
   } finally {
     unlinkSync(temp);
   }
+  syncDir(dir);
 }
 
 export function readJson(path: string, label: string): StoreResult<Record<string, unknown>> {
