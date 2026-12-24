@@ -193,6 +193,63 @@ describe("non-joint spouse income warning targets and corrections", () => {
     });
   });
 
+  it("correcting a standalone spouse Schedule C scalar on an MFS return folds it into primary profit", () => {
+    const input = baseReturn({ filingStatus: "mfs", spouseScheduleCNetProfitCents: d(15_000) });
+    expect(calculateReturn(input).warnings.some((item) => item.code === "SPOUSE_INCOME_ON_NON_JOINT_RETURN")).toBe(true);
+    const corrected = correctSpouseOwnersToPrimary(input);
+    expect(corrected).not.toBe(input);
+    expect(corrected.spouseScheduleCNetProfitCents).toBe(0);
+    expect(corrected.scheduleCNetProfitCents).toBe(d(15_000));
+    expect(corrected.scheduleCOwner ?? "primary").toBe("primary");
+    const correctedResult = calculateReturn(corrected);
+    expect(correctedResult.warnings.some((item) => item.code === "SPOUSE_INCOME_ON_NON_JOINT_RETURN")).toBe(false);
+    expect(correctedResult.federal.scheduleCNetProfitCents).toBe(d(15_000));
+    expect(correctedResult.invariants).toEqual([]);
+    expect(filingReadiness(corrected, correctedResult).reasons.map((reason) => reason.code)).not.toContain(
+      "SPOUSE_INCOME_ON_NON_JOINT_RETURN",
+    );
+    expect(correctSpouseOwnersToPrimary(corrected)).toBe(corrected);
+  });
+
+  it("property: correction folds spouse Schedule C scalar into primary profit without losing or duplicating amounts", () => {
+    runProperty({
+      name: "spouse schedule c scalar folded to primary",
+      runs: 72,
+      baseSeed: 0x500a_2025,
+      generate: (rng) => ({
+        mode: rng.pick(NON_JOINT_MODES),
+        scheduleCOwner: rng.pick(["primary", "spouse", "omitted"] as const),
+        includePrimaryProfit: rng.bool(0.8),
+        primaryProfitCents: rng.bool(0.25) ? 0 : rng.int(-20_000, 40_000) * 100,
+        spouseProfitCents: rng.int(500, 15_000) * 100 * (rng.bool(0.3) ? -1 : 1),
+        expensesCents: rng.bool(0.4) ? rng.int(0, 5_000) * 100 : 0,
+      }),
+      check: ({ mode, scheduleCOwner, includePrimaryProfit, primaryProfitCents, spouseProfitCents, expensesCents }) => {
+        const effectivePrimaryProfitCents = includePrimaryProfit ? primaryProfitCents : 0;
+        const input = baseReturn({
+          filingStatus: mode.filingStatus,
+          ...(mode.qualifyingSurvivingSpouse ? { qualifyingSurvivingSpouse: true } : {}),
+          ...(scheduleCOwner === "omitted" ? {} : { scheduleCOwner }),
+          ...(includePrimaryProfit ? { scheduleCNetProfitCents: primaryProfitCents } : {}),
+          spouseScheduleCNetProfitCents: spouseProfitCents,
+          scheduleCExpensesCents: expensesCents,
+        });
+        expect(calculateReturn(input).warnings.some((item) => item.code === "SPOUSE_INCOME_ON_NON_JOINT_RETURN")).toBe(true);
+        const corrected = correctSpouseOwnersToPrimary(input);
+        expect(corrected).not.toBe(input);
+        expect(corrected.spouseScheduleCNetProfitCents).toBe(0);
+        expect(corrected.scheduleCNetProfitCents).toBe(effectivePrimaryProfitCents + spouseProfitCents);
+        expect(corrected.scheduleCOwner ?? "primary").toBe("primary");
+        expect(corrected.scheduleCExpensesCents ?? 0).toBe(expensesCents);
+        const correctedResult = calculateReturn(corrected);
+        expect(correctedResult.warnings.some((item) => item.code === "SPOUSE_INCOME_ON_NON_JOINT_RETURN")).toBe(false);
+        expect(correctedResult.federal.scheduleCNetProfitCents).toBe(effectivePrimaryProfitCents + spouseProfitCents - expensesCents);
+        expect(correctedResult.invariants).toEqual([]);
+        expect(correctSpouseOwnersToPrimary(corrected)).toBe(corrected);
+      },
+    });
+  });
+
   it("property: correction moves implicit spouse Schedule C ownership on a 1099-MISC to primary", () => {
     runProperty({
       name: "implicit misc spouse owner corrected",

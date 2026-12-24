@@ -1,5 +1,6 @@
 import type { RecordKind } from "../../pipeline/return-merge.js";
 import type { PdfSource, RecordSources } from "../../pipeline/types.js";
+import { sumSafeCents } from "../../tax/core/money.js";
 import type { CapitalLot, Form1099Div, Form1099Int, TaxReturnInputDraft, UnreadPage, W2 } from "../../tax/core/schemas.js";
 import { isW2Jurisdiction, warningReadinessPolicy } from "../../tax/index.js";
 import type { CaseAuditSnapshot } from "../shared/api.js";
@@ -186,6 +187,11 @@ export function correctSpouseOwnersToPrimary(input: TaxReturnInputDraft): TaxRet
     row.owner === "spouse" ? { ...row, owner: "primary" as const } : row,
   );
   const scheduleCOwner = input.scheduleCOwner === "spouse" ? "primary" : input.scheduleCOwner;
+  const spouseScheduleCNetProfitCents = input.spouseScheduleCNetProfitCents ?? 0;
+  const hasSpouseScheduleCScalar = spouseScheduleCNetProfitCents !== 0;
+  const scheduleCNetProfitCents = hasSpouseScheduleCScalar
+    ? sumSafeCents([input.scheduleCNetProfitCents ?? 0, spouseScheduleCNetProfitCents])
+    : input.scheduleCNetProfitCents;
   const changed =
     w2sChanged ||
     ssaChanged ||
@@ -198,7 +204,8 @@ export function correctSpouseOwnersToPrimary(input: TaxReturnInputDraft): TaxRet
     formW2Gs !== input.formW2Gs ||
     capitalLots !== input.capitalLots ||
     scheduleCBusinesses !== input.scheduleCBusinesses ||
-    scheduleCOwner !== input.scheduleCOwner;
+    scheduleCOwner !== input.scheduleCOwner ||
+    hasSpouseScheduleCScalar;
   if (!changed) return input;
   return {
     ...input,
@@ -214,6 +221,7 @@ export function correctSpouseOwnersToPrimary(input: TaxReturnInputDraft): TaxRet
     ...(capitalLots !== input.capitalLots ? { capitalLots } : {}),
     ...(scheduleCBusinesses !== input.scheduleCBusinesses ? { scheduleCBusinesses } : {}),
     ...(scheduleCOwner !== input.scheduleCOwner ? { scheduleCOwner } : {}),
+    ...(hasSpouseScheduleCScalar ? { scheduleCNetProfitCents, spouseScheduleCNetProfitCents: 0 } : {}),
   };
 }
 
