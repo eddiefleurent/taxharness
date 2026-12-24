@@ -197,7 +197,9 @@ function planBiome(changed: readonly string[], root: string, diffFailed: boolean
   }
   const files = selectBiomeFiles(changed, root);
   if (files.length === 0) return skippedStep("biome", "biome", "no changed biome files");
-  return activeStep("biome", "biome", [{ command: "bunx", args: ["biome", "check", "--error-on-warnings", ...files] }]);
+  return activeStep("biome", "biome", [
+    { command: "bunx", args: ["biome", "check", "--error-on-warnings", "--no-errors-on-unmatched", ...files] },
+  ]);
 }
 
 function planGitleaks(base: string, diffFailed: boolean): PrCheckStepPlan {
