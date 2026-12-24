@@ -11,6 +11,7 @@ export interface ParsedDictInfo {
   lengthRef: string | null;
   lengthInvalid: boolean;
   type: string | null;
+  typeOffset?: number;
   typeInvalid: boolean;
   subtype: string | null;
   subtypeInvalid: boolean;
@@ -60,11 +61,8 @@ export function skipLiteralString(bytes: Uint8Array, offset: number, limit: numb
     if (b === BACKSLASH) {
       if (i + 1 >= limit) return -1;
       i += 1;
-    } else if (b === LPAREN) {
-      depth += 1;
-    } else if (b === RPAREN && --depth === 0) {
-      return i + 1;
-    }
+    } else if (b === LPAREN) depth += 1;
+    else if (b === RPAREN && --depth === 0) return i + 1;
   }
   return -1;
 }
@@ -107,13 +105,8 @@ export function readPdfName(bytes: Uint8Array, slashOffset: number, limit = byte
 function readDirectInt(bytes: Uint8Array, offset: number, limit: number): { value: number; end: number } | null {
   let i = skipWsAndComments(bytes, offset, limit);
   if (i >= limit) return null;
-  let sign = 1;
-  if (bytes[i] === 0x2d) {
-    sign = -1;
-    i += 1;
-  } else if (bytes[i] === 0x2b) {
-    i += 1;
-  }
+  const sign = bytes[i] === 0x2d ? -1 : 1;
+  if (bytes[i] === 0x2d || bytes[i] === 0x2b) i += 1;
   const start = i;
   let value = 0;
   while (i < limit && (bytes[i] ?? 0) >= 0x30 && (bytes[i] ?? 0) <= 0x39) {
@@ -387,6 +380,7 @@ export function parseTopLevelDict(bytes: Uint8Array, start: number, end: number)
     }
     const dup = seen.has(parsed.name);
     seen.add(parsed.name);
+    if (parsed.name === "Type" && !dup) info.typeOffset = i;
     const next = parseTrackedValue(bytes, parsed.name, valStart, limit, info, dup);
     if (next < 0) {
       info.invalid = true;

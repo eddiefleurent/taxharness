@@ -32,10 +32,9 @@ import {
   validateStreamFilters,
 } from "./pdf-preflight-streams.js";
 
-const PDF_HEADER_BYTES = Uint8Array.from("%PDF-", (ch) => ch.charCodeAt(0));
+const asciiBytes = (s: string) => Uint8Array.from(s, (ch) => ch.charCodeAt(0));
+const [PDF_HEADER_BYTES, STREAM_BYTES, ENDSTREAM_BYTES] = [asciiBytes("%PDF-"), asciiBytes("stream"), asciiBytes("endstream")];
 const PDF_HEADER_SEARCH_LIMIT = 1024;
-const STREAM_BYTES = Uint8Array.from("stream", (ch) => ch.charCodeAt(0));
-const ENDSTREAM_BYTES = Uint8Array.from("endstream", (ch) => ch.charCodeAt(0));
 
 export const INGEST_MAX_FILES = 100;
 export const INGEST_MAX_FILE_BYTES = 64 * 1024 * 1024;
@@ -103,14 +102,10 @@ function hasPdfHeader(bytes: Uint8Array): boolean {
   for (let i = 0; i <= limit; i++) if (matchesAt(bytes, i, PDF_HEADER_BYTES)) return true;
   return false;
 }
-
 export function hasEncryptDictionary(bytes: Uint8Array): boolean {
-  for (let i = 0; i < bytes.length; i++) {
-    if (bytes[i] === SLASH && readPdfName(bytes, i)?.name === "Encrypt") return true;
-  }
+  for (let i = 0; i < bytes.length; i++) if (bytes[i] === SLASH && readPdfName(bytes, i)?.name === "Encrypt") return true;
   return false;
 }
-
 function typeValueScanner(bytes: Uint8Array) {
   let remaining = bytes.length * 2 + 65536;
   return (from: number): number => {
@@ -186,8 +181,7 @@ function advancePastDict(bytes: Uint8Array, i: number, from: number, dictEnd: nu
 
 function scanCompressedStructures(bytes: Uint8Array, maxTotalBytes: number): { compressed: boolean; spans: StreamSpan[] } {
   const spans: StreamSpan[] = [];
-  const seenStreamStarts = new Set<number>();
-  const seenDictStarts = new Set<number>();
+  const [seenStreamStarts, seenDictStarts, seenTypeOffsets] = [new Set<number>(), new Set<number>(), new Map<number, number>()];
   const valueAfter = typeValueScanner(bytes);
   const loop2Budget = { remaining: bytes.length * 2 + 262_144 };
   let resolver: IndirectObjectResolver | null = null;
@@ -257,6 +251,7 @@ function scanCompressedStructures(bytes: Uint8Array, maxTotalBytes: number): { c
       if (hasStreamKeywordAfter(bytes, dictEnd)) {
         seenDictStarts.add(pos);
         const dictInfo = parseTopLevelDict(bytes, pos, dictEnd);
+        if (dictInfo.typeOffset !== undefined) seenTypeOffsets.set(dictInfo.typeOffset, dictEnd);
         pos = recordStreamSpan(classifyStreamKind(dictInfo), dictEnd, dictInfo);
       } else pos = dictEnd;
     } else if (b === 0x28 || b === 0x3c) {
@@ -270,6 +265,11 @@ function scanCompressedStructures(bytes: Uint8Array, maxTotalBytes: number): { c
     if (bytes[i] !== SLASH) continue;
     const key = readPdfName(bytes, i);
     if (key?.name !== "Type") continue;
+    const handledDictEnd = seenTypeOffsets.get(i);
+    if (handledDictEnd !== undefined) {
+      i = advancePastDict(bytes, i, key.end, handledDictEnd);
+      continue;
+    }
     const cursor = valueAfter(key.end);
     if (bytes[cursor] !== SLASH) {
       if (++indirectCandidates > INGEST_MAX_PDF_OBJECT_STREAMS) throwTooComplex();
@@ -383,11 +383,8 @@ export function preflightPdfStructure(bytes: Uint8Array, maxTotalBytes: number):
 
 export async function preflightEncryptedPdfStructure(bytes: Uint8Array, maxTotalBytes: number): Promise<{ compressed: boolean }> {
   const structures = preflightStructureInternal(bytes, maxTotalBytes);
-  await inflateSpans(
-    bytes,
-    structures.spans.filter((span) => span.kind === "XRef"),
-    () => "unreadable",
-  );
+  const xrefSpans = structures.spans.filter((s) => s.kind === "XRef");
+  await inflateSpans(bytes, xrefSpans, () => "unreadable");
   return { compressed: structures.compressed };
 }
 
