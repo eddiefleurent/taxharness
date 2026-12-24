@@ -19,6 +19,11 @@ const OVERFLOW_WARNING = "Form 8863 allows only 20 students. Additional students
 const CONFLICT_WARNING =
   "Skipped a conflicting Form 1098-T record for an existing Form 8863 student with different expenses, credit type, or institution. Review and reconcile corrected or multi-school Form 1098-T amounts before filing.";
 
+const DUPLICATE_WARNING =
+  "Kept multiple Form 8863 students with the same name and no SSN because their institution, expenses, and credit type also match. Confirm whether these are separate students or remove the duplicate before filing.";
+
+type Form8863ConflictHandler = (message: string, incoming: Form8863Student) => void;
+
 const canonicalStudentDetails = (details: Form8863Student["details"]) =>
   details === undefined
     ? null
@@ -54,8 +59,11 @@ const studentsConflict = (existing: Form8863Student, incoming: Form8863Student):
   existing.creditType !== incoming.creditType ||
   normalizedText(existing.details?.institution) !== normalizedText(incoming.details?.institution);
 
-const notifyConflict = (existing: Form8863Student, incoming: Form8863Student, onConflict?: (message: string) => void): void => {
-  if (studentsConflict(existing, incoming)) onConflict?.(CONFLICT_WARNING);
+const nameOnlyIdentity = (student: Form8863Student): boolean =>
+  normalizedSsn(student.details?.ssn).length === 0 && normalizedText(student.details?.name).length > 0;
+
+const notifyConflict = (existing: Form8863Student, incoming: Form8863Student, onConflict?: Form8863ConflictHandler): void => {
+  if (studentsConflict(existing, incoming)) onConflict?.(CONFLICT_WARNING, incoming);
 };
 
 const emitStats = (
@@ -70,7 +78,7 @@ const emitStats = (
 const dedupeInitial = (
   incoming: Form8863Input,
   onOverflow?: (message: string) => void,
-  onConflict?: (message: string) => void,
+  onConflict?: Form8863ConflictHandler,
   onStats?: (stats: Form8863MergeStats) => void,
 ): Form8863Input => {
   const known = new Map<string, Form8863Student>();
@@ -80,6 +88,11 @@ const dedupeInitial = (
     const key = studentKey(student);
     const existing = known.get(key);
     if (existing) {
+      if (nameOnlyIdentity(student) && !studentsConflict(existing, student)) {
+        kept.push(student);
+        onConflict?.(DUPLICATE_WARNING, student);
+        continue;
+      }
       skipped += 1;
       notifyConflict(existing, student, onConflict);
       continue;
@@ -98,7 +111,7 @@ export function mergeForm8863(
   base: Form8863Input | undefined,
   incoming: Form8863Input | undefined,
   onOverflow?: (message: string) => void,
-  onConflict?: (message: string) => void,
+  onConflict?: Form8863ConflictHandler,
   onStats?: (stats: Form8863MergeStats) => void,
 ): Form8863Input | undefined {
   if (!incoming) return base;
@@ -143,7 +156,7 @@ export function mergeForm8863WithStats(
   base: Form8863Input | undefined,
   incoming: Form8863Input | undefined,
   onOverflow?: (message: string) => void,
-  onConflict?: (message: string) => void,
+  onConflict?: Form8863ConflictHandler,
 ): Form8863MergeResult {
   let stats: Form8863MergeStats = { added: 0, skipped: 0 };
   const form8863 = mergeForm8863(base, incoming, onOverflow, onConflict, (next) => {

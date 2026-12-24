@@ -448,4 +448,35 @@ describe("property: Form 8863 student merge key-order invariance and cap", () =>
     expect(initialDup.skipped).toBe(1);
     expect(initialConflicts).toHaveLength(1);
   });
+
+  it("keeps both same-name no-SSN Form 8863 students on initial import when institution, expenses, and credit type match", () => {
+    runProperty({
+      name: "form-8863-initial-same-name-identical-details-retained",
+      runs: 50,
+      baseSeed: 0x8863_0302,
+      generate: (rng) => ({
+        expensesCents: rng.cents(1_000, 6_000),
+        institution: rng.pick(["State University", "City College", "Tech Institute"]),
+        creditType: rng.pick(["aotc", "llc"] as const),
+        spacedName: rng.bool(),
+      }),
+      check: (c) => {
+        const make = (id: string, name: string): Form8863Student => ({
+          id,
+          creditType: c.creditType,
+          qualifiedExpensesCents: c.expensesCents,
+          meetsAotcEligibility: c.creditType === "aotc",
+          details: { name, institution: c.institution },
+        });
+        const warnings: string[] = [];
+        const incoming = { students: [make("s-1", "Alex Smith"), make("s-2", c.spacedName ? "  alex   SMITH " : "Alex Smith")] };
+        const result = mergeForm8863WithStats(undefined, incoming, undefined, (message) => warnings.push(message));
+        expect(result.form8863?.students).toHaveLength(2);
+        expect(result.form8863?.students.map((student) => student.id)).toEqual(["s-1", "s-2"]);
+        expect(result.added).toBe(2);
+        expect(result.skipped).toBe(0);
+        expect(warnings).toHaveLength(1);
+      },
+    });
+  });
 });

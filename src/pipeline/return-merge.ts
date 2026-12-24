@@ -83,6 +83,19 @@ export const RECORD_KINDS = [
 
 export type RecordKind = (typeof RECORD_KINDS)[number];
 
+const SCHEDULE_A_RECORD_KINDS: ReadonlySet<RecordKind> = new Set<RecordKind>([
+  "w2s",
+  "form1099Ints",
+  "form1099Divs",
+  "form1099Rs",
+  "form1099Necs",
+  "form1099Miscs",
+  "form1099Gs",
+  "form1099Ks",
+  "formW2Gs",
+  "form1098s",
+]);
+
 type DraftRecord<K extends RecordKind> = NonNullable<TaxReturnInputDraft[K]>[number];
 
 export interface DraftMergeStats {
@@ -217,6 +230,7 @@ export function mergeDraftBatch(base: DraftMergeBase, batch: DraftMergeBatch, op
   };
   let recordsAdded = 0;
   let duplicatesSkipped = 0;
+  let scheduleADuplicatesSkipped = 0;
   const scheduleCOwner = base.taxInput.scheduleCOwner ?? batch.taxInput.scheduleCOwner ?? "primary";
   const miscKey = keyed(Form1099MiscSchema, (record) => form1099MiscDedupKey(record, scheduleCOwner));
   const applyKind = <K extends RecordKind>(
@@ -232,6 +246,7 @@ export function mergeDraftBatch(base: DraftMergeBase, batch: DraftMergeBatch, op
     });
     recordsAdded += merged.added;
     duplicatesSkipped += merged.skipped;
+    if (SCHEDULE_A_RECORD_KINDS.has(kind)) scheduleADuplicatesSkipped += merged.skipped;
     if (merged.sources) records[kind] = merged.sources;
     const rows = merged.added > 0 ? merged.records : existing !== undefined ? [...existing] : undefined;
     if (rows !== undefined) Object.assign(taxInput, { [kind]: rows });
@@ -321,7 +336,7 @@ export function mergeDraftBatch(base: DraftMergeBase, batch: DraftMergeBatch, op
     merged: taxInput,
     skippedSources,
     recordsAdded,
-    duplicatesSkipped,
+    duplicatesSkipped: scheduleADuplicatesSkipped,
     allowMerge: allowScheduleAMerge,
     duplicateForm1098s: form1098s,
   });

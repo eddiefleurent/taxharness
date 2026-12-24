@@ -340,4 +340,47 @@ describe("appending a second upload to an existing return", () => {
     expect(afterSecondSchool.taxInput.form8863?.students).toHaveLength(1);
     expect(afterSecondSchool.importWarnings.some((w) => w.filename === "Form 1098-T" && w.message.includes("conflicting"))).toBe(true);
   });
+
+  it("preserves an explicit Schedule A SALT update when a batch repeats a duplicate Form 1098-T", () => {
+    runProperty({
+      name: "form-1098-t-duplicate-preserves-explicit-salt-update",
+      runs: 50,
+      baseSeed: 0x8863_0102,
+      generate: (rng) => ({ saltCents: rng.cents(100, 6_000), expensesCents: rng.cents(1_000, 8_000) }),
+      check: (c) => {
+        const student = {
+          id: "s-1",
+          creditType: "aotc" as const,
+          qualifiedExpensesCents: c.expensesCents,
+          meetsAotcEligibility: true,
+          details: { name: "Alex Student", institution: "State University" },
+        };
+        const initial = mergeIngestBatch(
+          { taxInput: withWages(5_000_000, {}), audit: [], importWarnings: [], totalCostUsd: 0 },
+          { taxInput: { taxYear: 2025, form8863: { students: [student] } } },
+        );
+        const merged = mergeIngestBatch(
+          { taxInput: initial.taxInput, audit: initial.audit, importWarnings: initial.importWarnings, totalCostUsd: 0 },
+          {
+            taxInput: {
+              taxYear: 2025,
+              form8863: { students: [student] },
+              scheduleA: {
+                stateAndLocalTaxesCents: c.saltCents,
+                mortgageInterestCents: 0,
+                charitableCashCents: 0,
+                charitableNonCashCents: 0,
+                medicalExpensesCents: 0,
+                otherItemizedCents: 0,
+              },
+            },
+          },
+        );
+        expect(merged.stats.recordsAdded).toBe(0);
+        expect(merged.stats.duplicatesSkipped).toBe(1);
+        expect(merged.taxInput.form8863?.students).toHaveLength(1);
+        expect(merged.taxInput.scheduleA?.stateAndLocalTaxesCents).toBe(c.saltCents);
+      },
+    });
+  });
 });

@@ -26,7 +26,7 @@ import type { DocState, Finding } from "./records.js";
 import { applySpecialFormAssemblies, type EngineSpecialForms, type SpecialContrib } from "./special.js";
 import { buildMergedTargetMap, resolveAppliedRecords } from "./summary.js";
 
-export type EduContribution = { form1098T: boolean; form1095A: boolean };
+export type EduContribution = { form1098T: boolean; form1095A: boolean; documentNumber?: number };
 
 export function loadPriorProvenance(
   ref: WorkspaceRef,
@@ -277,6 +277,19 @@ export function applyGlobalAssemblies(args: AssemblyArgs) {
     });
   }
   for (const warning of education.warnings) warningsList.push({ code: "education_health", message: warning.message });
+  const docIndicesByDocumentNumber = new Map<number, number[]>();
+  docStates.forEach((_, index) => {
+    if (!eduContrib[index]?.form1098T) return;
+    const documentNumber = eduContrib[index]?.documentNumber;
+    if (documentNumber === undefined) return;
+    docIndicesByDocumentNumber.set(documentNumber, [...(docIndicesByDocumentNumber.get(documentNumber) ?? []), index]);
+  });
+  const form8863StudentDocIndices = new Map<string, readonly number[]>();
+  education.form8863?.students.forEach((student, index) => {
+    const documentNumber = assembled.reconciled.form1098Ts[index]?.documentIndex;
+    const docs = documentNumber === undefined ? undefined : docIndicesByDocumentNumber.get(documentNumber);
+    if (docs) form8863StudentDocIndices.set(student.id, docs);
+  });
   const mergedForm8863 = mergeForm8863(
     draft.form8863,
     education.form8863,
@@ -285,7 +298,15 @@ export function applyGlobalAssemblies(args: AssemblyArgs) {
         if (eduContrib[index]?.form1098T) pushDocFinding(args, index, { code: "student_limit", message, pathDigest: state.pathDigest });
       });
     },
-    (message) => {
+    (message, incoming) => {
+      const targetDocs = form8863StudentDocIndices.get(incoming.id);
+      if (targetDocs && targetDocs.length > 0) {
+        for (const index of targetDocs) {
+          const state = docStates[index];
+          if (state) pushDocFinding(args, index, { code: "form_1098t_student_conflict", message, pathDigest: state.pathDigest });
+        }
+        return;
+      }
       docStates.forEach((state, index) => {
         if (eduContrib[index]?.form1098T)
           pushDocFinding(args, index, { code: "form_1098t_student_conflict", message, pathDigest: state.pathDigest });
