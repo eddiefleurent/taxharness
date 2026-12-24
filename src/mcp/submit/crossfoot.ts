@@ -138,15 +138,20 @@ export function reconcileSubmittedPages(
           message: "Broker data on this page has no usable sale amounts. Verify the printed values.",
         });
     }
+    const groupHasSummary = group.some(({ page }) => page.form1099BSummaries?.some((row) => !row.voided));
     for (const index of sales.mismatches) {
-      const reason = [...(sales.reasons.get(index) ?? [])].join(", ");
+      const reasonList = [...(sales.reasons.get(index) ?? [])];
+      const reason = reasonList.join(", ");
       if (reason.includes("ambiguous broker payer")) withheldPages.add(index);
       const state = states[index];
       if (state === undefined) continue;
-      state.findings.push({
-        code: "box_total_mismatch",
-        message: `Broker summary and details disagree${reason ? ` on ${reason}` : ""}. Re-read this page before filing.`,
-      });
+      const message =
+        reasonList.length === 1 && reasonList[0] === "unresolved Form 8949 category"
+          ? "Capital sale has an unresolved Form 8949 category. Specify form8949Box (A-L), covered: true, or covered: false with reportedOn1099B (true for Box B/E, false for Box C/F) and verify this page before filing."
+          : !groupHasSummary
+            ? `Capital sale data has an issue${reason ? ` (${reason})` : ""}. Re-read this page before filing.`
+            : `Broker summary and details disagree${reason ? ` on ${reason}` : ""}. Re-read this page before filing.`;
+      state.findings.push({ code: "box_total_mismatch", message });
     }
     for (const index of sales.rounded) {
       const state = states[index];

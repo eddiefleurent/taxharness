@@ -267,7 +267,7 @@ const EXTRACTION_RECORDS_GUIDE = [
   "```",
   "",
   "### `capitalLots`",
-  'Required: `id`, `source` (`1099-b`|`crypto`), `broker`, `description`, `term` (`short`|`long`), `proceedsCents`, `costBasisCents`. Common optional: `accountId` (masked on output), `symbol`, `cusip`, `quantity`, `covered` (default `true`), `dateAcquired`, `dateSold`, `washSaleDisallowedCents`, `adjustmentCode` (e.g. `"B"`), `adjustmentCents` (signed; negative increases basis), `box4FedWithheldCents`, `state`, `box16StateWithholdingCents` (enter a payer-level withholding total on one lot only), `owner`.',
+  'Required: `id`, `source` (`1099-b`|`crypto`), `broker`, `description`, `term` (`short`|`long`), `proceedsCents`, `costBasisCents`. Common optional: `accountId` (masked on output), `symbol`, `cusip`, `quantity`, `form8949Box` (`"A"`-`"L"`), `covered` (set explicitly; if `false`, also set `reportedOn1099B` or `form8949Box` to avoid an unresolved category flag), `reportedOn1099B` (`true` for Box B/E, `false` for Box C/F), `dateAcquired`, `dateSold`, `washSaleDisallowedCents`, `adjustmentCode` (e.g. `"B"`), `adjustmentCents` (signed; negative increases basis), `box4FedWithheldCents`, `state`, `box16StateWithholdingCents` (enter a payer-level withholding total on one lot only), `owner`.',
   "```json",
   '{"capitalLots":[{"id":"lot-1","source":"1099-b","broker":"Example Broker","accountId":"1234","description":"ETF","term":"long","covered":true,"dateAcquired":"2023-01-10","dateSold":"2025-06-15","proceedsCents":500000,"costBasisCents":400000}]}',
   "```",
