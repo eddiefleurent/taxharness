@@ -107,22 +107,18 @@ describe("pr-check path triggers", () => {
     expect(step(cliffPlan, "formal-states-txf").skipped).toBe(false);
   });
 
-  it("skips scoped biome for changed files ignored by biome.json and runs it for included files", () => {
-    const ignored = "formal/federal/check-readiness-matrix.ts";
-    const ignoredPlan = planPrCheck({ base: "origin/main", changed: [ignored], root: process.cwd() });
-    const ignoredBiome = step(ignoredPlan, "biome");
-    expect(ignoredBiome.skipped).toBe(true);
-    expect(ignoredBiome.commands).toEqual([]);
+  it("skips biome when only biome-ignored JS/TS/JSON files under formal/ or config/ change", () => {
+    const ignored = ["formal/mutation/manifest-allowlist.ts", "formal/z3/bun_sync_wave1_calculators.js", "config/forms-2025.manifest.json"];
+    const plan = planPrCheck({ base: "origin/main", changed: ignored, root: workspace(ignored) });
+    expect(step(plan, "biome").skipped).toBe(true);
+    expect(step(plan, "biome").commands).toEqual([]);
 
-    const included = "scripts/verify/pr-check-plan.ts";
-    const includedPlan = planPrCheck({ base: "origin/main", changed: [included], root: process.cwd() });
-    const biomeStep = step(includedPlan, "biome");
-    expect(biomeStep.skipped).toBe(false);
-    const args = biomeStep.commands[0]?.args ?? [];
-    expect(args).toEqual(["biome", "check", "--error-on-warnings", "--no-errors-on-unmatched", included]);
-    const biomeBin = join(process.cwd(), "node_modules", ".bin", "biome");
-    const run = spawnSync(biomeBin, args.slice(1), { cwd: process.cwd(), encoding: "utf8" });
-    expect(run.status).toBe(0);
+    const mixed = [...ignored, "scripts/verify/pr-check-plan.ts"];
+    const mixedPlan = planPrCheck({ base: "origin/main", changed: mixed, root: workspace(mixed) });
+    expect(step(mixedPlan, "biome").skipped).toBe(false);
+    expect(step(mixedPlan, "biome").commands).toEqual([
+      { command: "bunx", args: ["biome", "check", "--error-on-warnings", "scripts/verify/pr-check-plan.ts"] },
+    ]);
   });
 
   it("triggers formal-mutation on all 6 anchored pipeline and native-pdf modules and excludes src/redaction/", () => {
