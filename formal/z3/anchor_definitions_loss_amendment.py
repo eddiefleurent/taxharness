@@ -132,8 +132,10 @@ def _ordered_loss_amendment() -> dict[str, list[str]]:
             "const before = filed && !args.previouslyAdjusted ? filed : freezeValues(calculate(baseline)),",
             "const current = freezeValues(after);",
             "const rows = balances({ ...before.lines }, current.lines);",
-            "const seventeen = sumSafeCents([after.federal.totalPaymentsCents, args.paidCents]);",
-            "const nineteen = sumSafeCents([seventeen, -args.overpaymentCents]);",
-            "const net = sumSafeCents([nineteen, -after.federal.totalTaxCents]);",
+            "const paidCents = roundForSettlement(args.paidCents, input.roundingMode);",
+            "const overpaymentCents = roundForSettlement(args.overpaymentCents, input.roundingMode);",
+            "const totalTaxCents = roundForSettlement(current.lines[\"11\"], input.roundingMode);",
+            "const nineteen = sumSafeCents([seventeen, -overpaymentCents]);",
+            "const net = sumSafeCents([nineteen, -totalTaxCents]);",
         ],
     }

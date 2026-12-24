@@ -136,7 +136,7 @@ it("detects dependent attribute edits and computes Line 30 flags without inferri
   expect(unchangedReport.dependents.changed).toBe(false);
   expect(unchangedReport.dependents.line30).toEqual([
     {
-      livedWithYouMoreThanHalfYear: false,
+      livedWithYouMoreThanHalfYear: true,
       livedInUsMoreThanHalfYear: false,
       fullTimeStudent: false,
       permanentlyDisabled: false,

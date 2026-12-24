@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { federalTaxTableMidpointCents } from "./brackets.js";
-import { sumSafeCents } from "./core/money.js";
+import { roundToWholeDollarsCents, sumSafeCents } from "./core/money.js";
 import { taxParamsFor } from "./core/params.js";
 import { type FederalDependent, type TaxReturnInput, type TaxYear, TaxYearSchema } from "./core/schemas.js";
 import { type FiledValues, freezeValues, lines } from "./filed-values.js";
@@ -171,6 +171,8 @@ function computeTaxMethod(f: Federal1040Result): string {
   if (f.taxableIncomeCents > 0 || f.incomeTaxCents > 0) {
     if (f.form8615?.applies && !f.form8615.parentInfoMissing) {
       methods.push("Form 8615");
+    } else if (f.scheduleJ?.applied === true) {
+      methods.push("Schedule J");
     } else if (f.taxEvaluatedPreferentialWorksheet ?? f.preferentialTaxCents > 0) {
       methods.push(
         (f.scheduleD.rate28GainCents ?? 0) > 0 || (f.scheduleD.unrecapturedSection1250GainCents ?? 0) > 0
@@ -191,7 +193,10 @@ function computeTaxMethod(f: Federal1040Result): string {
 function computeRefundableCredits(before: FiledValues, after: Federal1040Result): AmendmentRefundableCredits {
   const beforeAdoption = before.adoption;
   const afterAdoption = individualBreakAmounts(after.individualBreaks).adoptionRefundableCreditCents;
-  const hasOther = beforeAdoption > 0 || afterAdoption > 0;
+  const otherSources = [
+    beforeAdoption > 0 || afterAdoption > 0 ? "Form 8839" : "",
+    (before.irc1341CreditCents ?? 0) > 0 || (after.irc1341?.schedule3Line13zCreditCents ?? 0) > 0 ? "IRC 1341" : "",
+  ].filter(Boolean);
   return {
     schedule8812: before.additionalChildTaxCreditCents > 0 || after.additionalChildTaxCreditCents > 0,
     form2439: false,
@@ -199,7 +204,7 @@ function computeRefundableCredits(before: FiledValues, after: Federal1040Result)
     form8863: before.educationRefundableCreditCents > 0 || after.educationRefundableCreditCents > 0,
     form8885: false,
     form8962: before.netPremiumTaxCreditCents > 0 || after.netPremiumTaxCreditCents > 0,
-    ...(hasOther ? { other: "Form 8839" } : {}),
+    ...(otherSources.length > 0 ? { other: otherSources.join(", ") } : {}),
   };
 }
 
@@ -251,7 +256,7 @@ function dependentLine30Flags(
 ): AmendmentDependentLine30Flags {
   const livedInUsMoreThanHalfYear = dep.eicDetails?.monthsInUs !== undefined && dep.eicDetails.monthsInUs > 6;
   return {
-    livedWithYouMoreThanHalfYear: livedInUsMoreThanHalfYear,
+    livedWithYouMoreThanHalfYear: isDependentChildLivingWithTaxpayer(dep),
     livedInUsMoreThanHalfYear,
     fullTimeStudent: dep.eicDetails?.studentUnder24 === true,
     permanentlyDisabled: dep.isDisabled === true || dep.eicDetails?.disabled === true,
@@ -308,6 +313,10 @@ export function amendmentInputs(corrected: TaxReturnInput, raw: unknown) {
   return { baseline, args };
 }
 
+function roundForSettlement(cents: number, roundingMode: TaxReturnInput["roundingMode"]): number {
+  return roundingMode === "wholeDollar" ? roundToWholeDollarsCents(cents) : cents;
+}
+
 export function calculateAmendment(
   input: TaxReturnInput,
   raw: unknown,
@@ -320,9 +329,18 @@ export function calculateAmendment(
   const current = freezeValues(after);
   const rows = balances({ ...before.lines }, current.lines);
   const changed = rows.filter((row) => row.changeCents !== 0).map((row) => row.line);
-  const seventeen = sumSafeCents([after.federal.totalPaymentsCents, args.paidCents]);
-  const nineteen = sumSafeCents([seventeen, -args.overpaymentCents]);
-  const net = sumSafeCents([nineteen, -after.federal.totalTaxCents]);
+  const paidCents = roundForSettlement(args.paidCents, input.roundingMode);
+  const overpaymentCents = roundForSettlement(args.overpaymentCents, input.roundingMode);
+  const totalTaxCents = roundForSettlement(current.lines["11"], input.roundingMode);
+  const seventeen = sumSafeCents([
+    roundForSettlement(current.lines["12"], input.roundingMode),
+    roundForSettlement(current.lines["13"], input.roundingMode),
+    roundForSettlement(current.lines["14"], input.roundingMode),
+    roundForSettlement(current.lines["15"], input.roundingMode),
+    paidCents,
+  ]);
+  const nineteen = sumSafeCents([seventeen, -overpaymentCents]);
+  const net = sumSafeCents([nineteen, -totalTaxCents]);
   const basis = args.previouslyAdjusted ? "previously adjusted return" : "original return";
   const description = changed.length ? `Changed lines: ${changed.join(", ")}.` : "No net change to lines 1 through 15.";
   return {
@@ -337,9 +355,9 @@ export function calculateAmendment(
     draft: true,
     rows,
     settlement: {
-      "16": args.paidCents,
+      "16": paidCents,
       "17": seventeen,
-      "18": args.overpaymentCents,
+      "18": overpaymentCents,
       "19": nineteen,
       "20": Math.max(0, -net),
       "21": Math.max(0, net),

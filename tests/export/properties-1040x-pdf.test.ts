@@ -1,20 +1,24 @@
 import { existsSync, readFileSync } from "node:fs";
+import * as fc from "fast-check";
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFTextField } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import {
   CORE_IRS_FORM_KEYS,
   ExportReconciliationError,
   FORM_1040X_FIELDS,
+  FORM_1040X_LINE_FIELDS,
   FORM_1040X_LINE30_CHECKBOXES,
+  FORM_1040X_SETTLEMENT_FIELDS,
   fill1040XDocument,
   fill1040XDraft,
   mapForm1040XFields,
   reconcileForm1040XFields,
   reconcileOfficialPdfFields,
 } from "../../src/export/index.js";
+import { parseAmountCents } from "../../src/export/reconcile/runtime-reconcile-shared.js";
 import { TAX_YEARS, type TaxYear } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
-import { AuditInputSchema, amendmentInputs, calculateAmendment } from "../../src/tax/index.js";
+import { AuditInputSchema, amendmentInputs, calculateAmendment, FiledValuesSchema, freezeValues } from "../../src/tax/index.js";
 
 const path = "assets/forms/2025/f1040x.pdf";
 function draft() {
@@ -258,7 +262,7 @@ describe("Form 1040-X production template", () => {
       expect(changedForm.getCheckBox(s2.childTaxCredit).isChecked()).toBe(false);
       expect(changedForm.getCheckBox(s2.creditForOtherDependents).isChecked()).toBe(true);
 
-      expect(changedForm.getCheckBox(s3.livedWithYouMoreThanHalfYear).isChecked()).toBe(false);
+      expect(changedForm.getCheckBox(s3.livedWithYouMoreThanHalfYear).isChecked()).toBe(true);
       expect(changedForm.getCheckBox(s3.livedInUsMoreThanHalfYear).isChecked()).toBe(false);
       expect(changedForm.getCheckBox(s3.fullTimeStudent).isChecked()).toBe(false);
       expect(changedForm.getCheckBox(s3.permanentlyDisabled).isChecked()).toBe(false);
@@ -289,7 +293,7 @@ describe("Form 1040-X production template", () => {
         form8962: true,
         other: "Form 8839",
       },
-      settlement: { ...base.settlement, "23": 50000 },
+      settlement: { ...base.settlement, "16": 50000, "17": 50000, "19": 50000, "21": 50000, "22": 0, "23": 50000 },
       dependents: {
         changed: true,
         children: { originalCount: 1, changeCount: 1, correctedCount: 2 },
@@ -403,11 +407,184 @@ describe("Form 1040-X production template", () => {
         const form = (await PDFDocument.load(draftBytes)).getForm();
         expect(form.getTextField(FORM_1040X_FIELDS.taxYear).getText()).toBe(String(taxYear));
 
-        const withApplied = { ...report, settlement: { ...report.settlement, "23": 25000 } };
+        const withApplied = {
+          ...report,
+          settlement: { ...report.settlement, "16": 25000, "17": 25000, "19": 25000, "21": 25000, "22": 0, "23": 25000 },
+        };
         const appliedRendered = await fill1040XDocument(template, withApplied);
         expect(appliedRendered.readback.text[FORM_1040X_FIELDS.line23AppliedTaxYear]).toBe(String(taxYear + 1));
       }
     },
     30_000,
   );
+
+  it("preserves printed settlement arithmetic for fractional-cent inputs in wholeDollar and cents modes and catches $1 drift", () => {
+    const parse = (text: Record<string, string>, field: string | undefined) => {
+      if (!field) throw new Error("Missing field name.");
+      const parsed = parseAmountCents(text[field]);
+      if (parsed === null) throw new Error(`Unparseable field ${field}`);
+      return parsed;
+    };
+    const arb = fc.integer({ min: 0, max: 500_000 });
+    for (const roundingMode of ["wholeDollar", "cents"] as const) {
+      fc.assert(
+        fc.property(arb, arb, arb, arb, (withheldCents, estCents, paidCents, overpaymentCents) => {
+          const original = AuditInputSchema.parse({
+            taxYear: 2025,
+            filingStatus: "single",
+            roundingMode,
+            state: "none",
+            w2s: [{ id: "w1", owner: "primary", employer: "Acme", box1WagesCents: 4_500_040, box2FedWithheldCents: 100_000 }],
+          });
+          const corrected = AuditInputSchema.parse({
+            ...original,
+            w2s: [{ id: "w1", owner: "primary", employer: "Acme", box1WagesCents: 4_800_060, box2FedWithheldCents: withheldCents }],
+            fedEstimatedPaymentsCents: estCents,
+          });
+          const report = calculateAmendment(
+            corrected,
+            { original, previouslyAdjusted: false, paidCents, overpaymentCents, reason: "payments", confirmed: true },
+            calculateReturn,
+          );
+          const mapped = mapForm1040XFields(report);
+          expect(() => reconcileForm1040XFields(report, mapped)).not.toThrow();
+
+          const lineC = (k: string) => parse(mapped.text, FORM_1040X_LINE_FIELDS[k]?.[2]);
+          const setL = (k: string) => parse(mapped.text, FORM_1040X_SETTLEMENT_FIELDS[k]);
+          const l11c = lineC("11");
+          const l17 = setL("17");
+          const l19 = setL("19");
+          const l20 = setL("20");
+          const l21 = setL("21");
+          expect(lineC("12") + lineC("13") + lineC("14") + lineC("15") + setL("16")).toBe(l17);
+          expect(l17 - setL("18")).toBe(l19);
+          expect(l19 - l11c).toBe(l21 - l20);
+          expect(l20 === 0n || l21 === 0n).toBe(true);
+          expect(setL("22") + setL("23")).toBe(l21);
+          if (l19 === l11c) {
+            expect(mapped.text[FORM_1040X_SETTLEMENT_FIELDS["20"] ?? ""]).toBeUndefined();
+            expect(mapped.text[FORM_1040X_SETTLEMENT_FIELDS["21"] ?? ""]).toBeUndefined();
+            expect(mapped.text[FORM_1040X_SETTLEMENT_FIELDS["22"] ?? ""]).toBeUndefined();
+          }
+        }),
+        { numRuns: 30 },
+      );
+    }
+
+    const orig = AuditInputSchema.parse({
+      taxYear: 2025,
+      filingStatus: "single",
+      roundingMode: "wholeDollar",
+      state: "none",
+      w2s: [{ id: "w1", owner: "primary", employer: "Acme", box1WagesCents: 3_000_000, box2FedWithheldCents: 100_000 }],
+    });
+    const report = calculateAmendment(
+      orig,
+      { original: orig, previouslyAdjusted: false, paidCents: 10_040, overpaymentCents: 5_060, reason: "payments", confirmed: true },
+      calculateReturn,
+    );
+    expect(report.settlement).toMatchObject({ "16": 10_000, "17": 110_000, "18": 5_100, "19": 104_900 });
+
+    const driftedReport = { ...report, settlement: { ...report.settlement, "19": 105_000 } };
+    let caught: unknown;
+    try {
+      reconcileForm1040XFields(driftedReport, mapForm1040XFields(driftedReport));
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(ExportReconciliationError);
+    if (caught instanceof ExportReconciliationError) {
+      expect(caught.issues.some((issue) => issue.code === "settlement_invariant")).toBe(true);
+    }
+  });
+
+  it("emits Schedule J on Line 6, IRC 1341 on Line 15 Other, and Line 30 child residency without eicDetails", () => {
+    const baseFarm = AuditInputSchema.parse({
+      taxYear: 2025,
+      filingStatus: "single",
+      roundingMode: "wholeDollar",
+      state: "none",
+      w2s: [{ id: "w1", owner: "primary", employer: "Coop", box1WagesCents: 2_000_000, box2FedWithheldCents: 300_000 }],
+      scheduleF: { raisedProductsSalesCents: 22_000_000, otherFarmExpensesCents: 4_000_000 },
+    });
+    const withScheduleJ = AuditInputSchema.parse({
+      ...baseFarm,
+      scheduleJ: {
+        electedFarmIncomeCents: 12_000_000,
+        baseYear1TaxableIncomeCents: 1_000_000,
+        baseYear1TaxCents: 100_000,
+        baseYear2TaxableIncomeCents: 1_200_000,
+        baseYear2TaxCents: 122_000,
+        baseYear3TaxableIncomeCents: 1_500_000,
+        baseYear3TaxCents: 156_800,
+      },
+    });
+    const schedJReport = calculateAmendment(
+      withScheduleJ,
+      { original: baseFarm, previouslyAdjusted: false, paidCents: 0, overpaymentCents: 0, reason: "other", confirmed: true },
+      calculateReturn,
+    );
+    expect(schedJReport.taxMethod).toContain("Schedule J");
+    expect(mapForm1040XFields(schedJReport).text[FORM_1040X_FIELDS.line6TaxMethod]).toContain("Schedule J");
+
+    const origCredits = AuditInputSchema.parse({
+      taxYear: 2025,
+      filingStatus: "single",
+      roundingMode: "wholeDollar",
+      state: "none",
+      w2s: [{ id: "w1", owner: "primary", employer: "Acme", box1WagesCents: 10_000_000, box2FedWithheldCents: 1_500_000 }],
+    });
+    const withIrc1341 = AuditInputSchema.parse({
+      ...origCredits,
+      irc1341Repayment: { repaidAmountCents: 2_000_000, priorYearTaxReductionCents: 700_000 },
+    });
+    const ircOnlyReport = calculateAmendment(
+      withIrc1341,
+      { original: origCredits, previouslyAdjusted: false, paidCents: 0, overpaymentCents: 0, reason: "credits", confirmed: true },
+      calculateReturn,
+    );
+    expect(ircOnlyReport.refundableCredits.other).toBe("IRC 1341");
+    const ircOnlyMapped = mapForm1040XFields(ircOnlyReport);
+    expect(ircOnlyMapped.checkboxes[FORM_1040X_FIELDS.line15OtherCheckbox]).toBe(true);
+    expect(ircOnlyMapped.text[FORM_1040X_FIELDS.line15OtherSpecify]).toBe("IRC 1341");
+
+    const withBoth = AuditInputSchema.parse({
+      ...withIrc1341,
+      adoptionCredit: {
+        children: [{ id: "adopt-1", qualifiedExpensesCents: 1_000_000, priorYearExpensesCents: 0, specialNeedsFinalized: false }],
+      },
+    });
+    const bothReport = calculateAmendment(
+      withBoth,
+      { original: origCredits, previouslyAdjusted: false, paidCents: 0, overpaymentCents: 0, reason: "credits", confirmed: true },
+      calculateReturn,
+    );
+    expect(bothReport.refundableCredits.other).toBe("Form 8839, IRC 1341");
+    expect(mapForm1040XFields(bothReport).text[FORM_1040X_FIELDS.line15OtherSpecify]).toBe("Form 8839, IRC 1341");
+
+    const { irc1341CreditCents: _omitted, ...legacySnapshot } = freezeValues(calculateReturn(origCredits));
+    expect(FiledValuesSchema.parse(legacySnapshot).irc1341CreditCents).toBe(0);
+
+    const withChildNoEic = AuditInputSchema.parse({
+      ...origCredits,
+      federalDependentCredits: {
+        primaryTin: "work_ssn",
+        dependents: [{ qualifyingChildUnder17: true, meetsCitizenshipRequirement: true, tin: "work_ssn" }],
+      },
+    });
+    const childReport = calculateAmendment(
+      withChildNoEic,
+      { original: origCredits, previouslyAdjusted: false, paidCents: 0, overpaymentCents: 0, reason: "credits", confirmed: true },
+      calculateReturn,
+    );
+    expect(childReport.dependents.children.correctedCount).toBe(1);
+    expect(childReport.dependents.line30?.[0]?.livedWithYouMoreThanHalfYear).toBe(true);
+    expect(childReport.dependents.line30?.[0]?.livedInUsMoreThanHalfYear).toBe(false);
+    const childMapped = mapForm1040XFields(childReport);
+    const slot1 = FORM_1040X_LINE30_CHECKBOXES[0];
+    if (!slot1) throw new Error("Expected first Line 30 slot.");
+    expect(childMapped.checkboxes[slot1.livedWithYouMoreThanHalfYear]).toBe(true);
+    expect(childMapped.checkboxes[slot1.livedInUsMoreThanHalfYear]).toBe(false);
+    expect(() => reconcileForm1040XFields(childReport, childMapped)).not.toThrow();
+  });
 });
