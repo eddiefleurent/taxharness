@@ -1,4 +1,5 @@
 import type { EngineWarning } from "./core/engine-warning.js";
+import { makeLineMath } from "./core/line-math.js";
 import { formatUsd, sumSafeCents } from "./core/money.js";
 import { taxParamsFor } from "./core/params.js";
 import type { TaxReturnInput } from "./core/schemas.js";
@@ -9,6 +10,7 @@ const FORM_1116_SECTION = { section: "review-section-advanced-forms-form1116" } 
 
 export function foreignTaxCapViolations(input: TaxReturnInput): EngineWarning[] {
   const params = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true);
+  const { line } = makeLineMath(input.roundingMode);
   const violations: EngineWarning[] = [];
 
   const passivePrior =
@@ -16,20 +18,23 @@ export function foreignTaxCapViolations(input: TaxReturnInput): EngineWarning[] 
     input.priorForeignTaxCreditCarryforwardCents;
   const generalPrior =
     basketVintages(input, "general", input.priorForeignGeneralTaxCreditCarryforwardCents)?.priorCents ??
-    input.priorForeignGeneralTaxCreditCarryforwardCents;
+    line(input.priorForeignGeneralTaxCreditCarryforwardCents);
   const branchPrior =
     basketVintages(input, "foreign_branch", input.priorForeignBranchTaxCreditCarryforwardCents)?.priorCents ??
-    input.priorForeignBranchTaxCreditCarryforwardCents;
+    line(input.priorForeignBranchTaxCreditCarryforwardCents);
+  const generalTaxPaid = line(input.foreignGeneralTaxPaidCents);
+  const branchTaxPaid = line(input.foreignBranchTaxPaidCents);
+  const section951aTaxPaid = line(input.foreignSection951aTaxPaidCents);
 
   const hasNonPassiveActivity =
     input.foreignGeneralIncomeCents !== undefined ||
-    input.foreignGeneralTaxPaidCents > 0 ||
+    generalTaxPaid > 0 ||
     generalPrior > 0 ||
     input.foreignBranchIncomeCents !== undefined ||
-    input.foreignBranchTaxPaidCents > 0 ||
+    branchTaxPaid > 0 ||
     branchPrior > 0 ||
     input.foreignSection951aIncomeCents !== undefined ||
-    input.foreignSection951aTaxPaidCents > 0;
+    section951aTaxPaid > 0;
 
   if (totalForeignPassiveIncomeCents(input) === undefined) {
     if (passivePrior > 0) {
@@ -40,10 +45,12 @@ export function foreignTaxCapViolations(input: TaxReturnInput): EngineWarning[] 
       });
     } else {
       const includedOwner = (owner?: string) => params.includesSpouseWages || owner !== "spouse";
-      const paidCents = sumSafeCents([
-        ...input.form1099Divs.filter((f) => includedOwner(f.owner)).map((f) => f.box7ForeignTaxPaidCents),
-        ...input.form1099Ints.filter((f) => includedOwner(f.owner)).map((f) => f.box6ForeignTaxPaidCents ?? 0),
-      ]);
+      const paidCents = line(
+        sumSafeCents([
+          ...input.form1099Divs.filter((f) => includedOwner(f.owner)).map((f) => f.box7ForeignTaxPaidCents),
+          ...input.form1099Ints.filter((f) => includedOwner(f.owner)).map((f) => f.box6ForeignTaxPaidCents ?? 0),
+        ]),
+      );
       const capCents = params.federal.directForeignTaxCreditCapCents;
       const divIndex = input.form1099Divs.findIndex((f) => includedOwner(f.owner) && f.box7ForeignTaxPaidCents > 0);
       const intIndex = input.form1099Ints.findIndex((f) => includedOwner(f.owner) && (f.box6ForeignTaxPaidCents ?? 0) > 0);
@@ -69,7 +76,7 @@ export function foreignTaxCapViolations(input: TaxReturnInput): EngineWarning[] 
     }
   }
 
-  const generalTaxTotal = sumSafeCents([input.foreignGeneralTaxPaidCents, generalPrior]);
+  const generalTaxTotal = sumSafeCents([generalTaxPaid, generalPrior]);
   if (input.foreignGeneralIncomeCents === undefined && generalTaxTotal > 0) {
     violations.push({
       code: "FTC_FORM_1116_REQUIRED",
@@ -78,7 +85,7 @@ export function foreignTaxCapViolations(input: TaxReturnInput): EngineWarning[] 
     });
   }
 
-  const branchTaxTotal = sumSafeCents([input.foreignBranchTaxPaidCents, branchPrior]);
+  const branchTaxTotal = sumSafeCents([branchTaxPaid, branchPrior]);
   if (input.foreignBranchIncomeCents === undefined && branchTaxTotal > 0) {
     violations.push({
       code: "FTC_FORM_1116_REQUIRED",
@@ -87,10 +94,10 @@ export function foreignTaxCapViolations(input: TaxReturnInput): EngineWarning[] 
     });
   }
 
-  if (input.foreignSection951aIncomeCents === undefined && input.foreignSection951aTaxPaidCents > 0) {
+  if (input.foreignSection951aIncomeCents === undefined && section951aTaxPaid > 0) {
     violations.push({
       code: "FTC_FORM_1116_REQUIRED",
-      message: `Section 951A category foreign tax (${formatUsd(input.foreignSection951aTaxPaidCents)}) requires section 951A foreign-source income. Provide section 951A foreign-source income to compute Form 1116.`,
+      message: `Section 951A category foreign tax (${formatUsd(section951aTaxPaid)}) requires section 951A foreign-source income. Provide section 951A foreign-source income to compute Form 1116.`,
       target: FORM_1116_SECTION,
     });
   }

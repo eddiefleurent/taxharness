@@ -272,25 +272,117 @@ describe("Form 1116 missing category foreign-source income validation across all
     }
   });
 
-  it("treats explicit top-level $0 foreignPassiveIncomeCents as complete even with 1099-DIV foreign tax paid and carryforward", () => {
-    const readyInput = baseReturn({
-      form1099Divs: [
-        {
-          id: "div-zero-passive",
-          payer: "Global Fund",
-          owner: "primary",
-          box1aOrdinaryDividendsCents: dollars(5_000),
-          box1bQualifiedDividendsCents: 0,
-          box7ForeignTaxPaidCents: dollars(200),
-        },
-      ],
-      foreignPassiveIncomeCents: 0,
-      foreignGeneralIncomeCents: 0,
-      foreignGeneralTaxPaidCents: dollars(200),
-      priorForeignTaxCreditCarryforwardCents: dollars(550),
-      priorForeignGeneralTaxCreditCarryforwardCents: dollars(550),
+  it("property: explicit $0 passive income does not defer a direct credit when no other Form 1116 activity exists", () => {
+    runProperty({
+      name: "direct credit preserved with explicit zero passive income",
+      runs: 50,
+      baseSeed: 0x1116_c006,
+      generate: (rng) => {
+        const filingStatus = rng.pick(["single", "mfj"] as const);
+        return { taxYear: rng.pick(TAX_YEARS), filingStatus, directTaxCents: rng.int(100, directCreditCapOracle(filingStatus)) };
+      },
+      check: (c) => {
+        const expectedCredit = Math.round(c.directTaxCents / 100) * 100;
+        const draft = baseReturn({
+          taxYear: c.taxYear,
+          filingStatus: c.filingStatus,
+          form1099Divs: [
+            {
+              id: "div-direct-zero",
+              payer: "Global Fund",
+              owner: "primary",
+              box1aOrdinaryDividendsCents: dollars(5_000),
+              box1bQualifiedDividendsCents: 0,
+              box7ForeignTaxPaidCents: c.directTaxCents,
+            },
+          ],
+          foreignPassiveIncomeCents: 0,
+        });
+        const result = calculateReturn(draft);
+        expect(result.federal.foreignTaxCreditCents).toBe(expectedCredit);
+        expect(result.federal.foreignTaxCreditCarryforwardOutCents).toBe(0);
+        assertReadyControl(draft, result);
+      },
     });
-    const result = calculateReturn(readyInput);
-    assertReadyControl(readyInput, result);
+  });
+
+  it("property: whole-dollar rounding of passive foreign tax matches whether missing passive income blocks export", () => {
+    const roundWholeDollar = (cents: number): number => Math.floor((cents + 50) / 100) * 100;
+    runProperty({
+      name: "rounded passive foreign tax guard parity",
+      runs: 50,
+      baseSeed: 0x1116_c007,
+      generate: (rng) =>
+        Array.from({ length: rng.int(1, 3) }, (_, index) => ({
+          kind: rng.pick(["div", "int"] as const),
+          id: `slip-${index}`,
+          cents: rng.int(1, 99),
+        })),
+      check: (slips) => {
+        const totalRaw = slips.reduce((sum, slip) => sum + slip.cents, 0);
+        const roundedTotal = roundWholeDollar(totalRaw);
+        const draft = baseReturn({
+          form1099Divs: slips
+            .filter((slip) => slip.kind === "div")
+            .map((slip) => ({
+              id: slip.id,
+              payer: "Global Fund",
+              owner: "primary",
+              box1aOrdinaryDividendsCents: dollars(1_000),
+              box1bQualifiedDividendsCents: 0,
+              box7ForeignTaxPaidCents: slip.cents,
+            })),
+          form1099Ints: slips
+            .filter((slip) => slip.kind === "int")
+            .map((slip) => ({
+              id: slip.id,
+              payer: "Global Bank",
+              owner: "primary",
+              box1InterestCents: dollars(1_000),
+              box6ForeignTaxPaidCents: slip.cents,
+            })),
+          foreignGeneralIncomeCents: dollars(10_000),
+          foreignGeneralExpensesCents: 0,
+          foreignGeneralTaxPaidCents: dollars(500),
+        });
+        const result = calculateReturn(draft);
+        const violations = result.invariants.filter((item) => item.code === "FTC_FORM_1116_REQUIRED");
+        if (roundedTotal > 0) {
+          expect(violations).toHaveLength(1);
+          expect(filingReadiness(draft, result).status).toBe("draft");
+          expect(evaluateExportGate(draft, result).ok).toBe(false);
+        } else {
+          expect(violations).toEqual([]);
+          assertReadyControl(draft, result);
+        }
+      },
+    });
+  });
+
+  it("property: whole-dollar rounding of category foreign tax matches missing-income violations for every basket", () => {
+    const roundWholeDollar = (cents: number): number => Math.floor((cents + 50) / 100) * 100;
+    runProperty({
+      name: "rounded category foreign tax guard parity",
+      runs: 60,
+      baseSeed: 0x1116_c008,
+      generate: (rng) => ({ generalCents: rng.int(1, 99), branchCents: rng.int(1, 99), section951aCents: rng.int(1, 99) }),
+      check: (c) => {
+        const expectedCount = [c.generalCents, c.branchCents, c.section951aCents].filter((cents) => roundWholeDollar(cents) > 0).length;
+        const draft = baseReturn({
+          foreignGeneralTaxPaidCents: c.generalCents,
+          foreignBranchTaxPaidCents: c.branchCents,
+          foreignSection951aTaxPaidCents: c.section951aCents,
+        });
+        const result = calculateReturn(draft);
+        const violations = result.invariants.filter((item) => item.code === "FTC_FORM_1116_REQUIRED");
+        expect(violations).toHaveLength(expectedCount);
+        if (expectedCount > 0) {
+          expect(filingReadiness(draft, result).status).toBe("draft");
+          expect(evaluateExportGate(draft, result).ok).toBe(false);
+        } else {
+          assertReadyControl(draft, result);
+        }
+      },
+    });
   });
 });
