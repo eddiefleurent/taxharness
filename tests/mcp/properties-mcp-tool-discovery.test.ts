@@ -77,10 +77,13 @@ describe("compact tool discovery", () => {
     ).toEqual([...names].sort());
     const exact = matches(searchTools(registered, { query: "taxharness_calculate" }));
     expect(exact.map((match) => match.name)).toEqual(["taxharness_calculate"]);
-    const compactedCalculate = compactToolDefinitions(registered).find((tool) => tool.name === "taxharness_calculate");
+    const compacted = new Map(compactToolDefinitions(registered).map((tool) => [tool.name, tool]));
+    const compactedCalculate = compacted.get("taxharness_calculate");
+    const compactedValidate = compacted.get("taxharness_validate");
+    const compactedFilingPlan = compacted.get("taxharness_filing_plan");
     expect(exact[0]?.inputSchema).toEqual(compactedCalculate?.inputSchema);
     expect(exact[0]?.outputSchema).toEqual(compactedCalculate?.outputSchema);
-    expect(exact[0]?.outputSchema).toBeDefined();
+    expect(asRecord(exact[0]?.outputSchema).type).toBe("object");
     const workspace = matches(searchTools(registered, { category: "workspace" }));
     expect(workspace.length).toBeGreaterThan(3);
     expect(
@@ -94,12 +97,14 @@ describe("compact tool discovery", () => {
     expect(calcAreaWithSchema.find((match) => match.name === "taxharness_calculate")?.outputSchema).toEqual(
       compactedCalculate?.outputSchema,
     );
-    expect(calcAreaWithSchema.find((match) => match.name === "taxharness_validate")?.outputSchema).toBeDefined();
+    expect(calcAreaWithSchema.find((match) => match.name === "taxharness_validate")?.outputSchema).toEqual(compactedValidate?.outputSchema);
+    expect(asRecord(compactedValidate?.outputSchema).type).toBe("object");
     expect(calcAreaWithSchema.find((match) => match.name === "taxharness_template")?.outputSchema).toBeUndefined();
     expect(calcAreaWithSchema.find((match) => match.name === "taxharness_receipts")?.outputSchema).toBeUndefined();
     const byNames = matches(searchTools(registered, { names: ["taxharness_calculate", "taxharness_filing_plan", "taxharness_template"] }));
     expect(byNames.find((match) => match.name === "taxharness_calculate")?.outputSchema).toEqual(compactedCalculate?.outputSchema);
-    expect(byNames.find((match) => match.name === "taxharness_filing_plan")?.outputSchema).toBeDefined();
+    expect(byNames.find((match) => match.name === "taxharness_filing_plan")?.outputSchema).toEqual(compactedFilingPlan?.outputSchema);
+    expect(asRecord(compactedFilingPlan?.outputSchema).type).toBe("object");
     expect(byNames.find((match) => match.name === "taxharness_template")?.outputSchema).toBeUndefined();
     const byNamesNoSchema = matches(searchTools(registered, { names: ["taxharness_calculate"], includeSchema: false }));
     expect(byNamesNoSchema[0]?.inputSchema).toBeUndefined();

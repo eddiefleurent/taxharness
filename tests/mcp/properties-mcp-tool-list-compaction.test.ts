@@ -90,7 +90,6 @@ function checkTool(original: McpToolDefinition, listed: McpToolDefinition): void
     expect(listed.outputSchema).toBeUndefined();
     return;
   }
-  expect(listed.outputSchema).toBeDefined();
   const shown = record(listed.outputSchema);
   expect(shown.type).toBe("object");
   const shownProps = record(shown.properties);
@@ -143,7 +142,7 @@ describe("MCP tools/list compaction", () => {
     const registered = resolveStdioTools(false);
     const listed = compactToolDefinitions(registered);
     const amendTool = listed.find((tool) => tool.name === "taxharness_amend_return");
-    expect(amendTool).toBeDefined();
+    expect(amendTool?.name).toBe("taxharness_amend_return");
     const topProps = record(amendTool?.inputSchema.properties);
     const nestedProps = record(record(topProps.amendment).properties);
     expect(topProps).toHaveProperty("filedValues");
@@ -192,7 +191,7 @@ describe("MCP tools/list compaction", () => {
     const registered = resolveStdioTools(false);
     const listed = compactToolDefinitions(registered);
     const submitTool = listed.find((tool) => tool.name === "taxharness_submit_extraction");
-    expect(submitTool).toBeDefined();
+    expect(submitTool?.name).toBe("taxharness_submit_extraction");
     const schema = record(submitTool?.inputSchema);
     const itemProps = record(record(record(record(schema.properties).documents).items).properties);
     for (const key of ["formType", "record", "kind", "records", "priorYearForm1040"]) {
