@@ -22,7 +22,7 @@ import {
   reconcileStateCommunityEstimatedPayments,
   reconcileStateCommunityWithholding,
 } from "./community-property.js";
-import { stateEstimatedPaymentsForState } from "./estimated-payments.js";
+import { combinedExtraStatePaymentsCents, stateEstimatedPaymentLine, stateEstimatedPaymentsForState } from "./estimated-payments.js";
 import { isJointSpouseReturn } from "./joint-spouse.js";
 import { isMfsMandatoryItemized, resolveStateDeduction } from "./mfs-deduction.js";
 import { stateName } from "./registry.js";
@@ -241,7 +241,7 @@ export function buildCalculatedStateResult(input: TaxReturnInput, math: LineMath
   const additionalWithholdingCents = Math.max(0, math.line(amounts.additionalWithholdingCents ?? 0));
   const cpEstimated = reconcileStateCommunityEstimatedPayments(input, code, amounts.federal);
   const estimatedPaymentsCents = cpEstimated.isComplete
-    ? math.line(cpEstimated.taxpayerCents)
+    ? math.line(sumSafeCents([cpEstimated.taxpayerCents, combinedExtraStatePaymentsCents(input, code)]))
     : stateEstimatedPaymentsForState(input, code, math);
   const taxableIncomeCents = math.line(amounts.taxableIncomeCents);
   const taxAfterNonrefundableCents = Math.max(0, math.line(amounts.totalTaxCents));
@@ -276,7 +276,7 @@ export function buildCalculatedStateResult(input: TaxReturnInput, math: LineMath
       amountCents: withholdingCents,
     },
     ...(estimatedPaymentsCents > 0
-      ? [{ line: "est", label: `${stateNamedPaymentLines ? name : "State"} estimated payments`, amountCents: estimatedPaymentsCents }]
+      ? [stateEstimatedPaymentLine(code, estimatedPaymentsCents, stateNamedPaymentLines ? name : undefined)]
       : []),
     {
       line: refund ? (stateNamedPaymentLines?.refund ?? refundLine) : (stateNamedPaymentLines?.owed ?? amountOwedLine),

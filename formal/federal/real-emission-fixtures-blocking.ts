@@ -426,6 +426,14 @@ export const REAL_STATE_BLOCKING_FIXTURES: readonly RealEmissionFixture[] = [
     }),
   },
   {
+    code: "STATE_PAYMENT_ADJUSTMENT_NOT_APPLIED",
+    label: "State extension payment for unsupported state",
+    draft: baseDraft({
+      state: "NC",
+      stateExtensionPaymentsCents: { NC: 50_000 },
+    }),
+  },
+  {
     code: "VA_RESIDENCY_DAYS_REQUIRED",
     label: "VA part-year without residentDays",
     draft: baseDraft({
@@ -463,6 +471,7 @@ export const REAL_STATE_BLOCKING_FIXTURES: readonly RealEmissionFixture[] = [
 const CROSS_STATE_TOP_LEVEL_CODES = new Set([
   "STATE_APPORTIONMENT_RATIO_TOTAL",
   "STATE_ESTIMATED_PAYMENTS_NOT_APPLIED",
+  "STATE_PAYMENT_ADJUSTMENT_NOT_APPLIED",
 ]);
 
 function verifyScheduleJClampedBaseYearFixture(): number {

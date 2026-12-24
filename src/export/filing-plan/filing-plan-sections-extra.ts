@@ -232,6 +232,16 @@ export function buildExtraFilingPlanSections(
     if (!validState || validState === "NC") continue;
     pushPositive(payItems, `${validState} estimated tax payments`, amount);
   }
+  for (const [code, amount] of Object.entries(input.statePriorYearAppliedCents ?? {})) {
+    const validState = safeStateCode(code);
+    if (!validState) continue;
+    pushPositive(payItems, `${validState} prior-year overpayment applied`, amount);
+  }
+  for (const [code, amount] of Object.entries(input.stateExtensionPaymentsCents ?? {})) {
+    const validState = safeStateCode(code);
+    if (!validState) continue;
+    pushPositive(payItems, `${validState} extension tax payment`, amount);
+  }
   sections.push({
     id: "estimated_payments",
     title: "Estimated Tax Payments (Federal & State)",

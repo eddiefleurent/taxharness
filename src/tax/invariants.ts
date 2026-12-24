@@ -5,7 +5,12 @@ import type { TaxReturnInput } from "./core/schemas.js";
 import type { StateReturnResult } from "./core/state-types.js";
 import { foreignTaxCapViolations } from "./guards.js";
 import type { InvariantViolation } from "./results.js";
-import { reconcileStateCommunityEstimatedPayments, reconcileStateCommunityWithholding, type StateFederalContext } from "./states/client.js";
+import {
+  combinedExtraStatePaymentsCents,
+  reconcileStateCommunityEstimatedPayments,
+  reconcileStateCommunityWithholding,
+  type StateFederalContext,
+} from "./states/client.js";
 
 export function verifyInvariants(input: TaxReturnInput): InvariantViolation[] {
   const violations: InvariantViolation[] = [...foreignTaxCapViolations(input)];
@@ -106,13 +111,14 @@ export function verifyStateWithholdingInvariants(
     }
     const estRec = reconcileStateCommunityEstimatedPayments(input, entry.code, federal);
     if (estRec.applies) {
+      const extraCents = combinedExtraStatePaymentsCents(input, entry.code);
       const estConserved =
         estRec.isComplete &&
         estRec.hasAllocation &&
         estRec.nonNegative &&
         estRec.coversReported &&
         sumSafeCents([estRec.taxpayerCents, estRec.spouseCents]) === estRec.totalCents &&
-        entry.estimatedPaymentsCents === line(estRec.taxpayerCents);
+        entry.estimatedPaymentsCents === line(sumSafeCents([estRec.taxpayerCents, extraCents]));
       if (!estConserved) {
         violations.push({
           code: "STATE_COMMUNITY_PROPERTY_ESTIMATED_PAYMENTS_CONSERVATION",

@@ -257,6 +257,11 @@ export const STATE_WARNING_READINESS_POLICY = {
     manualStep:
       "Assign stateEstimatedPaymentsCents to an active state on this return or account for those estimated payments separately before filing.",
   },
+  STATE_PAYMENT_ADJUSTMENT_NOT_APPLIED: {
+    disposition: "blocking",
+    manualStep:
+      "Remove the unapplied stateExtensionPaymentsCents, statePriorYearAppliedCents, or stateUseTaxCents entry and apply it through a supported state field or report it directly on your state return before filing.",
+  },
   STATE_MUNI_BOND_STATE_REVIEW: ADVISORY,
   STATE_NOT_IN_PART_YEAR_STATES: ADVISORY,
   STATE_OSTC_PTET_ADDBACK_REVIEW: ADVISORY,
