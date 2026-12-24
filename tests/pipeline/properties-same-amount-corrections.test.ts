@@ -146,6 +146,69 @@ describe("same-amount corrections across statements", () => {
     const out = mergeInterest([interest("a", 70_000, "1111"), interest("b", 50_000)], [interest("c", 50_000, "1111", true)]);
     expect(out.ids).toEqual(["b", "c"]);
   });
+
+  it("replaces a suffixless original even when another bank shares the correction suffix", async () => {
+    await fc.assert(
+      fc.property(
+        fc.integer({ min: 1000, max: 9999 }),
+        fc.integer({ min: 1, max: 1_000_000 }),
+        fc.integer({ min: 1, max: 1_000_000 }),
+        (suffix, cents, otherCents) => {
+          const account = String(suffix);
+          const original = interest("a", cents);
+          const otherBank = interest("b", otherCents, account, false, { payer: "Harbor Credit Union" });
+          const correction = interest("c", cents, account, true);
+          expect(mergeInterest([original, otherBank], [correction]).ids).toEqual(["b", "c"]);
+          expect(mergeInterest([otherBank, original], [correction]).ids).toEqual(["b", "c"]);
+        },
+      ),
+      { numRuns: 40 },
+    );
+  });
+
+  it("replaces every original with a possible one-to-one correction in any import order", async () => {
+    await fc.assert(
+      fc.property(
+        fc.uniqueArray(fc.integer({ min: 1000, max: 9999 }), { minLength: 2, maxLength: 2 }),
+        fc.integer({ min: 1, max: 1_000_000 }),
+        fc.boolean(),
+        fc.boolean(),
+        ([kept, added], cents, swapOriginals, swapCorrections) => {
+          const originals = [interest("o1", cents, String(kept)), interest("o2", cents)];
+          const corrections = [interest("c1", cents, String(added), true), interest("c2", cents, undefined, true)];
+          const out = mergeInterest(
+            swapOriginals ? [...originals].reverse() : originals,
+            swapCorrections ? [...corrections].reverse() : corrections,
+          );
+          expect(out.ids).toEqual(["c1", "c2"]);
+        },
+      ),
+      { numRuns: 40 },
+    );
+  });
+
+  it("gives the same result in any order when corrections outnumber equal originals", () => {
+    const originals = [interest("a", 50_000), interest("b", 70_000)];
+    const corrections = [interest("c1", 50_000, undefined, true), interest("c2", 50_000, "2222", true)];
+    expect(mergeInterest(originals, corrections).ids).toEqual(["c1", "c2"]);
+    expect(mergeInterest(originals, [...corrections].reverse()).ids).toEqual(["c1", "c2"]);
+  });
+
+  it("replaces the recipient's own original instead of an unrelated equal amount", async () => {
+    await fc.assert(
+      fc.property(
+        fc.uniqueArray(fc.integer({ min: 1, max: 1_000_000 }), { minLength: 2, maxLength: 2 }),
+        fc.boolean(),
+        ([before, after], swap) => {
+          const own = interest("pat", before ?? 1, undefined, false, { recipientName: "Pat" });
+          const separate = interest("other", after ?? 1, "2222");
+          const correction = interest("fixed", after ?? 1, undefined, true, { recipientName: "Pat" });
+          expect(mergeInterest(swap ? [separate, own] : [own, separate], [correction]).ids).toEqual(["fixed", "other"]);
+        },
+      ),
+      { numRuns: 40 },
+    );
+  });
 });
 
 describe("redacted brokerage accounts", () => {

@@ -335,7 +335,10 @@ export function reconcileCrossBatchKind<T>(args: {
     meta: lifecycleMetaFor(entry.data, kind, entry.batch, entry.batchIndex, sources?.[entry.index]),
   }));
   for (const entry of entries) lifecycles.set(entry.data, entry.meta);
-  const paired = kind === "form1098s" || kind === "scheduleK1s" ? new Set<object>() : pairSameAmountCorrections(entries);
+  const paired =
+    kind === "form1098s" || kind === "scheduleK1s"
+      ? new Set<object>()
+      : pairSameAmountCorrections(entries, kind === "ssa1099s" ? "SSA" : "");
   const pairedResult = RECONCILERS[kind](
     parsedList.filter((record) => paired.has(record)),
     lifecycles,

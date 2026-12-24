@@ -1,12 +1,15 @@
+import { isRecord } from "../tax/core/guards.js";
 import { isTokenizedAccountId } from "./dedupe-lots.js";
 import type { RecordLifecycleMeta } from "./statement-lifecycle.js";
-import { type ScopeKey, scopesCompatible, scopesStronglyMatch } from "./statement-scope.js";
+import { normalizeLifecycleParty, type ScopeKey, scopesCompatible, scopesStronglyMatch } from "./statement-scope.js";
 
 interface SameAmountEntry {
   data: object;
   signature: string;
   meta: RecordLifecycleMeta;
 }
+
+const PARTY_FIELDS = ["employer", "payer", "broker", "payerName", "lenderName"];
 
 function scopePair(original: RecordLifecycleMeta, corrected: RecordLifecycleMeta): [ScopeKey, ScopeKey] {
   const mixedTokens = isTokenizedAccountId(original.account ?? undefined) !== isTokenizedAccountId(corrected.account ?? undefined);
@@ -19,29 +22,76 @@ function scopePair(original: RecordLifecycleMeta, corrected: RecordLifecycleMeta
   return [scope(original), scope(corrected)];
 }
 
-export function pairSameAmountCorrections(entries: readonly SameAmountEntry[]): Set<object> {
+function statementScope({ data, meta }: SameAmountEntry, defaultParty: string): ScopeKey {
+  const fields = isRecord(data) ? data : {};
+  const text = (key: string) => (typeof fields[key] === "string" ? fields[key] : "");
+  const party = normalizeLifecycleParty(PARTY_FIELDS.map(text).find((value) => value !== "") ?? defaultParty);
+  const owner = text("owner") || text("recipient");
+  const form = fields.source === "crypto" ? "crypto" : "";
+  return {
+    party: party && `${form}:${party}`,
+    ...(owner ? { owner } : {}),
+    ownerHint: meta.ownerHint ?? null,
+    recipient: meta.recipient,
+    account: meta.account,
+  };
+}
+
+type Matching = Map<SameAmountEntry, SameAmountEntry>;
+type Compatible = (original: SameAmountEntry, corrected: SameAmountEntry) => boolean;
+
+function maximumMatching(originals: readonly SameAmountEntry[], corrections: readonly SameAmountEntry[], compatible: Compatible): Matching {
+  const matching: Matching = new Map();
+  const assign = (corrected: SameAmountEntry, visited: Set<SameAmountEntry>): boolean => {
+    for (const original of originals) {
+      if (visited.has(original) || !compatible(original, corrected)) continue;
+      visited.add(original);
+      const holder = matching.get(original);
+      if (holder === undefined || assign(holder, visited)) {
+        matching.set(original, corrected);
+        return true;
+      }
+    }
+    return false;
+  };
+  for (const corrected of corrections) assign(corrected, new Set());
+  return matching;
+}
+
+function replaceableOriginals(originals: readonly SameAmountEntry[], matching: Matching, compatible: Compatible): SameAmountEntry[] {
+  const interchangeable = new Set(originals.filter((original) => !matching.has(original)));
+  for (const spare of interchangeable) {
+    for (const [original, corrected] of matching) {
+      if (compatible(spare, corrected)) interchangeable.add(original);
+    }
+  }
+  return originals.filter((original) => !interchangeable.has(original));
+}
+
+function bySpecificity(left: SameAmountEntry, right: SameAmountEntry): number {
+  const rank = ({ meta }: SameAmountEntry) => (meta.account ? 4 : 0) + (meta.recipient ? 2 : 0) + (meta.ownerHint ? 1 : 0);
+  return rank(right) - rank(left);
+}
+
+export function pairSameAmountCorrections(entries: readonly SameAmountEntry[], defaultParty = ""): Set<object> {
   const originals = entries.filter((entry) => entry.meta.lifecycle === "normal");
   const corrections = entries.filter((entry) => entry.meta.lifecycle === "corrected");
-  const strongly = (original: SameAmountEntry, corrected: SameAmountEntry) =>
-    scopesStronglyMatch(...scopePair(original.meta, corrected.meta));
-  const compatible = (original: SameAmountEntry, corrected: SameAmountEntry) =>
+  const strongly: Compatible = (original, corrected) =>
+    original.signature === corrected.signature
+      ? scopesStronglyMatch(...scopePair(original.meta, corrected.meta))
+      : scopesStronglyMatch(statementScope(original, defaultParty), statementScope(corrected, defaultParty));
+  const compatible: Compatible = (original, corrected) =>
     original.signature === corrected.signature && scopesCompatible(...scopePair(original.meta, corrected.meta));
   const claimed = originals.filter((original) =>
     corrections.some((corrected) => original.signature === corrected.signature && strongly(original, corrected)),
   );
   const unclaimed = originals.filter((original) => !claimed.includes(original));
-  const open = corrections.filter(
-    (corrected) =>
-      !originals.some(
-        (original) => strongly(original, corrected) && (original.meta.account !== null || original.signature === corrected.signature),
-      ),
-  );
+  const open = corrections.filter((corrected) => !originals.some((original) => strongly(original, corrected))).sort(bySpecificity);
+  const matching = maximumMatching(unclaimed, open, compatible);
   const paired = new Set<object>();
-  for (const corrected of open) {
-    const candidates = unclaimed.filter((original) => !paired.has(original.data) && compatible(original, corrected));
-    const peers = open.filter((peer) => !paired.has(peer.data) && candidates.some((original) => compatible(original, peer)));
-    const original = candidates[0];
-    if (original === undefined || candidates.length > peers.length) continue;
+  for (const original of replaceableOriginals(unclaimed, matching, compatible)) {
+    const corrected = matching.get(original);
+    if (corrected === undefined) continue;
     original.meta.lifecycle = "superseded_original";
     paired.add(corrected.data);
     paired.add(original.data);
