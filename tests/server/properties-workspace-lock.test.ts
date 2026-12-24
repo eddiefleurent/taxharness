@@ -71,6 +71,41 @@ async function deadPid(): Promise<number> {
   return pid;
 }
 
+function expectSyncGateRelease(lockPath: string, gateContents: string, expected: string): void {
+  const startedAt = Date.now();
+  const result = withFileLock(lockPath, () => {
+    writeFileSync(`${lockPath}.break`, gateContents);
+    return expected;
+  });
+  expect(result).toBe(expected);
+  expect(Date.now() - startedAt).toBeLessThan(1_000);
+  expect(existsSync(lockPath)).toBe(true);
+  unlinkSync(`${lockPath}.break`);
+}
+
+async function expectAsyncGateRelease(lockPath: string, gateContents: string, expected: string, lockRemaining: boolean): Promise<void> {
+  let maxTimerGapMs = 0;
+  let lastTickAt = Date.now();
+  let timer: ReturnType<typeof setInterval> | undefined;
+  try {
+    const result = await withFileLockAsync(lockPath, async () => {
+      writeFileSync(`${lockPath}.break`, gateContents);
+      lastTickAt = Date.now();
+      timer = setInterval(() => {
+        const now = Date.now();
+        maxTimerGapMs = Math.max(maxTimerGapMs, now - lastTickAt);
+        lastTickAt = now;
+      }, 5);
+      return expected;
+    });
+    expect(result).toBe(expected);
+  } finally {
+    if (timer) clearInterval(timer);
+  }
+  expect(maxTimerGapMs).toBeLessThan(30);
+  expect(existsSync(lockPath)).toBe(lockRemaining);
+}
+
 afterEach(async () => {
   await Promise.all(children.map((child) => stopChild(child)));
   children.length = 0;
@@ -143,6 +178,12 @@ describe("Same-host stale lock boot-time and age bounds", () => {
       utimesSync(liveLock, 1, 1);
       expect(() => withFileLock(liveLock, () => "stolen")).toThrow(WorkspaceBusyError);
     });
+    expect(
+      tryWithFileLock(liveLock, () => {
+        expect(tryWithFileLock(liveLock, () => "stolen")).toEqual({ acquired: false });
+        return "try-live";
+      }),
+    ).toEqual({ acquired: true, value: "try-live" });
 
     const asyncLiveLock = join(root, ".async-live.lock");
     await withFileLockAsync(asyncLiveLock, async () => {
@@ -152,8 +193,7 @@ describe("Same-host stale lock boot-time and age bounds", () => {
     });
 
     const reusedPidLock = join(root, ".reused.lock");
-    const wrongStarted = Math.max(0, processStartSeconds() - 60);
-    writeFileSync(reusedPidLock, lockLine(HOST, process.pid, wrongStarted));
+    writeFileSync(reusedPidLock, lockLine(HOST, process.pid, Math.max(0, processStartSeconds() - 60)));
     expect(withFileLock(reusedPidLock, () => "reused-pid-recovered")).toBe("reused-pid-recovered");
 
     const orphanSyncLock = join(root, ".orphan-sync.lock");
@@ -251,11 +291,9 @@ describe("Sidecar gate serialization and inode-verified release", () => {
     await expect(withFileLockAsync(lockPath, async () => "bypassed")).rejects.toThrow(WorkspaceBusyError);
     expect(existsSync(lockPath)).toBe(false);
 
-    const releaser = spawn(
-      "bun",
-      ["-e", `setTimeout(() => { require("node:fs").rmSync(process.argv[1], { force: true }); }, 35);`, gatePath],
-      { stdio: "ignore" },
-    );
+    const releaser = spawn("bun", ["-e", `setTimeout(()=>require("node:fs").rmSync(process.argv[1],{force:true}),35);`, gatePath], {
+      stdio: "ignore",
+    });
     children.push(releaser);
     expect(withFileLock(lockPath, () => "after-gate-release")).toBe("after-gate-release");
     await stopChild(child);
@@ -371,36 +409,12 @@ describe("Sidecar gate serialization and inode-verified release", () => {
     const root = tempRoot();
 
     const syncLock = join(root, ".contested-sync.lock");
-    const syncStartedAt = Date.now();
-    const syncResult = withFileLock(syncLock, () => {
-      writeFileSync(`${syncLock}.break`, "");
-      return "sync-done";
-    });
-    expect(syncResult).toBe("sync-done");
-    expect(Date.now() - syncStartedAt).toBeLessThan(1_000);
-    expect(existsSync(syncLock)).toBe(true);
-    unlinkSync(`${syncLock}.break`);
+    expectSyncGateRelease(syncLock, "", "sync-done");
     expect(withFileLock(syncLock, () => "sync-followup")).toBe("sync-followup");
     expect(existsSync(syncLock)).toBe(false);
 
     const asyncLock = join(root, ".contested-async.lock");
-    let maxTimerGapMs = 0;
-    let lastTickAt = Date.now();
-    let timer: ReturnType<typeof setInterval> | undefined;
-    const asyncResult = await withFileLockAsync(asyncLock, async () => {
-      writeFileSync(`${asyncLock}.break`, "");
-      lastTickAt = Date.now();
-      timer = setInterval(() => {
-        const now = Date.now();
-        maxTimerGapMs = Math.max(maxTimerGapMs, now - lastTickAt);
-        lastTickAt = now;
-      }, 5);
-      return "async-done";
-    });
-    if (timer) clearInterval(timer);
-    expect(asyncResult).toBe("async-done");
-    expect(maxTimerGapMs).toBeLessThan(30);
-    expect(existsSync(asyncLock)).toBe(false);
+    await expectAsyncGateRelease(asyncLock, "", "async-done", false);
     expect(await withFileLockAsync(asyncLock, async () => "async-followup")).toBe("async-followup");
   }, 15_000);
 
@@ -410,35 +424,11 @@ describe("Sidecar gate serialization and inode-verified release", () => {
     const liveGate = lockLine(HOST, pid, Math.round(Date.now() / 1000));
 
     const syncLock = join(root, ".live-gate-sync.lock");
-    const syncStartedAt = Date.now();
-    const syncResult = withFileLock(syncLock, () => {
-      writeFileSync(`${syncLock}.break`, liveGate);
-      return "sync-live-done";
-    });
-    expect(syncResult).toBe("sync-live-done");
-    expect(Date.now() - syncStartedAt).toBeLessThan(1_000);
-    expect(existsSync(syncLock)).toBe(true);
-    unlinkSync(`${syncLock}.break`);
+    expectSyncGateRelease(syncLock, liveGate, "sync-live-done");
     expect(withFileLock(syncLock, () => "sync-live-followup")).toBe("sync-live-followup");
 
     const asyncLock = join(root, ".live-gate-async.lock");
-    let maxTimerGapMs = 0;
-    let lastTickAt = Date.now();
-    let timer: ReturnType<typeof setInterval> | undefined;
-    const asyncResult = await withFileLockAsync(asyncLock, async () => {
-      writeFileSync(`${asyncLock}.break`, liveGate);
-      lastTickAt = Date.now();
-      timer = setInterval(() => {
-        const now = Date.now();
-        maxTimerGapMs = Math.max(maxTimerGapMs, now - lastTickAt);
-        lastTickAt = now;
-      }, 5);
-      return "async-live-done";
-    });
-    if (timer) clearInterval(timer);
-    expect(asyncResult).toBe("async-live-done");
-    expect(maxTimerGapMs).toBeLessThan(30);
-    expect(existsSync(asyncLock)).toBe(true);
+    await expectAsyncGateRelease(asyncLock, liveGate, "async-live-done", true);
     unlinkSync(`${asyncLock}.break`);
     expect(await withFileLockAsync(asyncLock, async () => "async-live-followup")).toBe("async-live-followup");
   }, 15_000);
@@ -450,12 +440,7 @@ describe("Sidecar gate serialization and inode-verified release", () => {
 
     const returnLock = join(root, ".persist-return.lock");
     const returnGate = `${returnLock}.break`;
-    const value = await withFileLockAsync(returnLock, async () => {
-      writeFileSync(returnGate, liveGate);
-      return "kept-value";
-    });
-    expect(value).toBe("kept-value");
-    expect(existsSync(returnLock)).toBe(true);
+    await expectAsyncGateRelease(returnLock, liveGate, "kept-value", true);
     unlinkSync(returnGate);
     expect(withFileLock(returnLock, () => "recovered-sync")).toBe("recovered-sync");
 

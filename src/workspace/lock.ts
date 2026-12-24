@@ -41,11 +41,11 @@ const WAIT_WORD = new Int32Array(new SharedArrayBuffer(4));
 const ACTIVE_TOKENS_KEY = Symbol.for("taxharness.workspace.lock.activeTokens");
 
 const activeTokens = (() => {
-  const globalStore: typeof globalThis & { [ACTIVE_TOKENS_KEY]?: Set<string> } = globalThis;
-  const existing = globalStore[ACTIVE_TOKENS_KEY];
+  const store: typeof globalThis & { [ACTIVE_TOKENS_KEY]?: Set<string> } = globalThis;
+  const existing = store[ACTIVE_TOKENS_KEY];
   if (existing instanceof Set) return existing;
   const created = new Set<string>();
-  globalStore[ACTIVE_TOKENS_KEY] = created;
+  store[ACTIVE_TOKENS_KEY] = created;
   return created;
 })();
 
@@ -106,10 +106,7 @@ function isStale(lock: { contents: string; ageMs: number }): boolean {
   const pid = Number(match[2]);
   const started = Number(match[3]);
   const token = match[4] ?? "";
-  if (pid === process.pid) {
-    if (!processAlive(pid, started)) return true;
-    return !activeTokens.has(token);
-  }
+  if (pid === process.pid) return !processAlive(pid, started) || !activeTokens.has(token);
   if (lock.ageMs >= LIVE_LOCK_STALE_MS) return true;
   const hostBootS = Math.round(Date.now() / 1000 - uptime());
   if (started + START_SLACK_S < hostBootS) return true;
@@ -163,6 +160,11 @@ function createLockRaw(path: string): Held {
   return { fd, contents, token };
 }
 
+function breakStaleLock(path: string, contents: string): void {
+  const current = observe(path);
+  if (current && current.contents === contents && isStale(current)) unlinkIfPresent(path);
+}
+
 function releaseLockRaw(path: string, held: Held): void {
   try {
     const heldStat = fstatSync(held.fd, { bigint: true });
@@ -184,14 +186,7 @@ function acquireGate(gatePath: string, depth = 0, maxAttempts?: number): Held {
       if (isStale(existing)) {
         if (depth >= MAX_GATE_DEPTH) throw new WorkspaceBusyError("Workspace is busy.");
         try {
-          withGate(
-            gatePath,
-            () => {
-              const current = observe(gatePath);
-              if (current && current.contents === existing.contents && isStale(current)) unlinkIfPresent(gatePath);
-            },
-            depth + 1,
-          );
+          withGate(gatePath, () => breakStaleLock(gatePath, existing.contents), depth + 1);
           continue;
         } catch (breakErr) {
           if (!(breakErr instanceof WorkspaceBusyError) || attempt + 1 >= attempts) throw breakErr;
@@ -203,12 +198,7 @@ function acquireGate(gatePath: string, depth = 0, maxAttempts?: number): Held {
       sleepSync(GATE_BACKOFF_MS[attempt] ?? 20);
     }
   }
-  try {
-    return createLockRaw(gatePath);
-  } catch (err) {
-    if (errorCode(err) === "EEXIST") throw new WorkspaceBusyError("Workspace is busy.");
-    throw err;
-  }
+  return tryCreateLockRaw(gatePath);
 }
 
 function withGate<T>(path: string, fn: () => T, depth = 0, gateAttempts?: number): T {
@@ -240,14 +230,7 @@ function tryAcquireGate(gatePath: string, depth = 0): Held {
   if (existing === null) return tryCreateLockRaw(gatePath);
   if (!isStale(existing)) throw new WorkspaceBusyError("Workspace is busy.");
   if (depth >= MAX_GATE_DEPTH) throw new WorkspaceBusyError("Workspace is busy.");
-  tryWithGate(
-    gatePath,
-    () => {
-      const current = observe(gatePath);
-      if (current && current.contents === existing.contents && isStale(current)) unlinkIfPresent(gatePath);
-    },
-    depth + 1,
-  );
+  tryWithGate(gatePath, () => breakStaleLock(gatePath, existing.contents), depth + 1);
   return tryCreateLockRaw(gatePath);
 }
 
@@ -261,6 +244,15 @@ function tryWithGate<T>(path: string, fn: () => T, depth = 0): T {
   }
 }
 
+function createOrBusy(path: string): AcquireAttempt {
+  try {
+    return { status: "acquired", held: createLockRaw(path) };
+  } catch (err) {
+    if (errorCode(err) === "EEXIST") return { status: "busy" };
+    throw err;
+  }
+}
+
 function attemptAcquireLocked(path: string): AcquireAttempt {
   try {
     return { status: "acquired", held: createLockRaw(path) };
@@ -268,22 +260,10 @@ function attemptAcquireLocked(path: string): AcquireAttempt {
     if (errorCode(err) !== "EEXIST") throw err;
   }
   const existing = observe(path);
-  if (existing === null) {
-    try {
-      return { status: "acquired", held: createLockRaw(path) };
-    } catch (err) {
-      if (errorCode(err) === "EEXIST") return { status: "busy" };
-      throw err;
-    }
-  }
+  if (existing === null) return createOrBusy(path);
   if (!isStale(existing)) return { status: "busy" };
   unlinkIfPresent(path);
-  try {
-    return { status: "acquired", held: createLockRaw(path) };
-  } catch (err) {
-    if (errorCode(err) === "EEXIST") return { status: "busy" };
-    throw err;
-  }
+  return createOrBusy(path);
 }
 
 function tryAcquireUnderGate(path: string): AcquireAttempt {
@@ -294,14 +274,18 @@ function tryAcquireUnderGateOnce(path: string): AcquireAttempt {
   return tryWithGate(path, () => attemptAcquireLocked(path));
 }
 
+function tryAcquireTracked(path: string): Held | null {
+  const result = tryAcquireUnderGate(path);
+  if (result.status !== "acquired") return null;
+  activeTokens.add(result.held.token);
+  return result.held;
+}
+
 function acquireLock(path: string): Held {
   for (let attempt = 0; attempt < ACQUIRE_ATTEMPTS; attempt += 1) {
     try {
-      const result = tryAcquireUnderGate(path);
-      if (result.status === "acquired") {
-        activeTokens.add(result.held.token);
-        return result.held;
-      }
+      const held = tryAcquireTracked(path);
+      if (held) return held;
     } catch (err) {
       if (!(err instanceof WorkspaceBusyError)) throw err;
     }
@@ -314,11 +298,8 @@ function acquireLock(path: string): Held {
 async function acquireLockAsync(path: string): Promise<Held> {
   for (let attempt = 0; attempt < ACQUIRE_ATTEMPTS; attempt += 1) {
     try {
-      const result = tryAcquireUnderGate(path);
-      if (result.status === "acquired") {
-        activeTokens.add(result.held.token);
-        return result.held;
-      }
+      const held = tryAcquireTracked(path);
+      if (held) return held;
     } catch (err) {
       if (!(err instanceof WorkspaceBusyError)) throw err;
     }
@@ -330,14 +311,7 @@ async function acquireLockAsync(path: string): Promise<Held> {
 
 function tryUnlinkHeldUnderGate(path: string, heldDev: bigint, heldIno: bigint): boolean {
   try {
-    withGate(
-      path,
-      () => {
-        if (matchesHeldInode(path, heldDev, heldIno)) unlinkIfPresent(path);
-      },
-      0,
-      1,
-    );
+    withGate(path, () => matchesHeldInode(path, heldDev, heldIno) && unlinkIfPresent(path), 0, 1);
     return true;
   } catch (err) {
     if (!(err instanceof WorkspaceBusyError)) throw err;
@@ -390,6 +364,7 @@ export function tryWithFileLock<T>(path: string, fn: () => T): TryLockResult<T> 
     throw err;
   }
   if (result.status !== "acquired") return { acquired: false };
+  activeTokens.add(result.held.token);
   try {
     return { acquired: true, value: fn() };
   } finally {

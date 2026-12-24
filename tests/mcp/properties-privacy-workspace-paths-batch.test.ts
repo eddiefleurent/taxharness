@@ -1,3 +1,4 @@
+import { type ChildProcess, spawn } from "node:child_process";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import {
   existsSync,
@@ -51,6 +52,33 @@ function makeTempDir(prefix: string): string {
 
 afterEach(() => {
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+const sleeperChildren: ChildProcess[] = [];
+
+async function spawnLivePid(): Promise<number> {
+  const child = spawn(process.execPath, ["-e", 'process.stdout.write("READY"); setInterval(() => {}, 10_000);'], {
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  sleeperChildren.push(child);
+  await new Promise<void>((resolve, reject) => {
+    child.stdout?.once("data", () => resolve());
+    child.once("error", reject);
+    child.once("exit", (code) => reject(new Error(`sleeper exited early: ${String(code)}`)));
+  });
+  if (typeof child.pid !== "number") throw new Error("Child process missing pid");
+  return child.pid;
+}
+
+afterEach(async () => {
+  await Promise.all(
+    sleeperChildren.splice(0).map(async (child) => {
+      if (child.exitCode !== null || child.signalCode !== null) return;
+      const closed = new Promise<void>((resolve) => child.once("close", () => resolve()));
+      child.kill("SIGKILL");
+      await closed;
+    }),
+  );
 });
 
 function makeDocId(seed: string): string {
@@ -229,8 +257,9 @@ describe("Staged-batch startup cleanup and explicit purge helpers", () => {
     writeBatchAtomic(dir, makeBatch(finalizingToken, nowMs - 1, nowMs + 60_000));
     writeBatchAtomic(dir, makeBatch(lockedExpiredToken, nowMs - 1));
     const host = normalizeLockHost(hostname());
-    const startedSeconds = Math.round(Date.now() / 1000 - process.uptime());
-    writeFileSync(join(dir, `.${lockedExpiredToken}.lock`), `${host} ${process.pid} ${startedSeconds} ${randomUUID()}`, { mode: 0o600 });
+    const livePid = await spawnLivePid();
+    const startedSeconds = Math.round(Date.now() / 1000);
+    writeFileSync(join(dir, `.${lockedExpiredToken}.lock`), `${host} ${livePid} ${startedSeconds} ${randomUUID()}`, { mode: 0o600 });
 
     const discarded = await staged.dispatch({ action: "discard", token: targetToken });
     expect(JSON.parse(discarded.content[0]?.text ?? "null")).toEqual({ error: "Batch not found or expired." });
@@ -241,17 +270,18 @@ describe("Staged-batch startup cleanup and explicit purge helpers", () => {
     expect(existsSync(join(dir, `${lockedExpiredToken}.json`))).toBe(true);
   });
 
-  it("skips batches with live .break gates promptly during sweeps without deleting them", () => {
+  it("skips batches with live .break gates promptly during sweeps without deleting them", async () => {
     const root = makeTempDir("taxharness-batch-gate-sweep-");
     const dir = ensureStagedBatchesDir(root);
     const nowMs = 1_700_000_000_000;
     const tokens = Array.from({ length: 6 }, () => randomUUID());
     for (const token of tokens) writeBatchAtomic(dir, makeBatch(token, nowMs - 1));
     const host = normalizeLockHost(hostname());
-    const startedSeconds = Math.round(Date.now() / 1000 - process.uptime());
+    const livePid = await spawnLivePid();
+    const startedSeconds = Math.round(Date.now() / 1000);
     const gatePaths = tokens.map((token) => {
       const gatePath = join(dir, `.${token}.lock.break`);
-      writeFileSync(gatePath, `${host} ${process.pid} ${startedSeconds} ${randomUUID()}`, { mode: 0o600 });
+      writeFileSync(gatePath, `${host} ${livePid} ${startedSeconds} ${randomUUID()}`, { mode: 0o600 });
       return gatePath;
     });
 
