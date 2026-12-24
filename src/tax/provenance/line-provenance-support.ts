@@ -295,36 +295,52 @@ export function addExcessDeferrals1z(
       ),
     );
   }
+  const addLimitFact = (owner: "primary" | "spouse", result: NonNullable<ElectiveDeferralsResult["primary"]>): boolean => {
+    const simpleBinding = result.simpleExcessCents > 0 && result.simpleExcessCents >= result.combinedExcessCents;
+    const label = owner === "primary" ? "Primary" : "Spouse";
+    if (simpleBinding) {
+      facts.push(
+        t.fact(
+          `deferral-limit-${owner}`,
+          `${label} IRC §408(p)(2)(E)/414(v) SIMPLE IRA limit`,
+          `federal.electiveDeferrals.${owner}.simpleLimitCents`,
+          result.simpleLimitCents,
+          "annual SIMPLE IRA deferral cap including eligible catch-up",
+        ),
+      );
+    } else {
+      facts.push(
+        t.fact(
+          `deferral-limit-${owner}`,
+          `${label} IRC §402(g)/414(v) limit`,
+          `federal.electiveDeferrals.${owner}.combinedLimitCents`,
+          result.combinedLimitCents,
+          "annual elective deferral cap including eligible catch-up",
+        ),
+      );
+    }
+    return simpleBinding;
+  };
+  const simpleBindingOwners: boolean[] = [];
   if (electiveDeferrals.primary && electiveDeferrals.primary.taxableExcessAddBackCents > 0) {
-    facts.push(
-      t.fact(
-        "deferral-limit-primary",
-        "Primary IRC §402(g)/414(v) limit",
-        "federal.electiveDeferrals.primary.combinedLimitCents",
-        electiveDeferrals.primary.combinedLimitCents,
-        "annual elective deferral cap including eligible catch-up",
-      ),
-    );
+    simpleBindingOwners.push(addLimitFact("primary", electiveDeferrals.primary));
   }
   if (electiveDeferrals.spouse && electiveDeferrals.spouse.taxableExcessAddBackCents > 0) {
-    facts.push(
-      t.fact(
-        "deferral-limit-spouse",
-        "Spouse IRC §402(g)/414(v) limit",
-        "federal.electiveDeferrals.spouse.combinedLimitCents",
-        electiveDeferrals.spouse.combinedLimitCents,
-        "annual elective deferral cap including eligible catch-up",
-      ),
-    );
+    simpleBindingOwners.push(addLimitFact("spouse", electiveDeferrals.spouse));
   }
-  return t.step(
-    "excess-deferrals",
-    "1040.1h.excess-402g",
-    "Form 1040 line 1h; IRC §402(g)",
-    "Excess pre-tax elective deferrals above the annual IRC §402(g)/414(v) limit",
-    facts,
-    amountCents,
-  );
+  const anySimpleBinding = simpleBindingOwners.some(Boolean);
+  const allSimpleBinding = simpleBindingOwners.length > 0 && simpleBindingOwners.every(Boolean);
+  const citation = allSimpleBinding
+    ? "Form 1040 line 1h; IRC §408(p)(2)(E)"
+    : anySimpleBinding
+      ? "Form 1040 line 1h; IRC §402(g) and §408(p)(2)(E)"
+      : "Form 1040 line 1h; IRC §402(g)";
+  const statement = allSimpleBinding
+    ? "Excess pre-tax SIMPLE IRA deferrals above the annual IRC §408(p)(2)(E)/414(v) limit"
+    : anySimpleBinding
+      ? "Excess pre-tax elective deferrals above the applicable annual IRC §402(g)/414(v) or §408(p)(2)(E)/414(v) limit"
+      : "Excess pre-tax elective deferrals above the annual IRC §402(g)/414(v) limit";
+  return t.step("excess-deferrals", "1040.1h.excess-402g", citation, statement, facts, amountCents);
 }
 
 export function infoReturnWithholdingFacts(t: LineTrace, input: TaxReturnInput): string[] {

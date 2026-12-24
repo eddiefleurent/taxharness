@@ -7,6 +7,7 @@ import { type PrCheckPlan, type PrCheckStepPlan, planPrCheck } from "../../scrip
 import { capFailureOutput, executePlan, MAX_FAILURE_OUTPUT_CHARS } from "../../scripts/verify/pr-check-run.js";
 import { runProperty, type SeededRng } from "../helpers/property-harness.js";
 
+const CONSERVATION = { command: "bun", args: ["formal/mutation/federal-conservation.ts", "formal/.venv/bin/python"] };
 const workspaces: string[] = [];
 
 afterAll(() => {
@@ -254,7 +255,6 @@ describe("pr-check path-gated pre-merge checks", () => {
           command: "bun",
           args: ["formal/mutation/check-mutation-fidelity.ts", "--python", "formal/.venv/bin/python", "--changed-from", "origin/main"],
         },
-        { command: "bun", args: ["formal/mutation/federal-conservation.ts", "formal/.venv/bin/python"] },
       ]);
     }
     const readinessRoot = workspace(["src/tax/filing-readiness.ts"]);
@@ -317,8 +317,8 @@ describe("pr-check path-gated pre-merge checks", () => {
     expect(step(plan, "formal-mutation").commands).toEqual([
       { command: "bun", args: ["formal/mutation/coverage-manifest.ts", "--python", "formal/.venv/bin/python"] },
       { command: "bun", args: ["formal/mutation/check-mutation-fidelity.ts", "--python", "formal/.venv/bin/python"] },
-      { command: "bun", args: ["formal/mutation/federal-conservation.ts", "formal/.venv/bin/python"] },
     ]);
+    expect(step(plan, "formal-conservation").commands).toEqual([CONSERVATION]);
   });
 });
 

@@ -1,3 +1,4 @@
+import { resolveRegularForm1116RateGroups } from "./brackets.js";
 import type { LineMath } from "./core/line-math.js";
 import { sumSafeCents } from "./core/money.js";
 import { type ReturnTaxParams, STATUTORY_PARAMS_BY_STATUS, type TaxBracket, taxParamsFor } from "./core/params.js";
@@ -27,6 +28,7 @@ export interface Form1116QdcgInputs {
   topRatePercent?: 37 | 28;
   stackingBaseCents?: number;
   worldwide25Cents?: number;
+  worldwide28Cents?: number;
   amtRateGroups?: { line17: number; line30: number; line33: number };
 }
 
@@ -103,6 +105,9 @@ export interface ForeignTaxCreditContext {
   taxableIncomeBeforeFloorCents: number;
   seniorDeductionCents: number;
   netCapitalGainCents: number;
+  unrecapturedSection1250GainCents?: number;
+  rate28GainCents?: number;
+  scheduleDLine10Cents?: number;
   incomeTaxCents: number;
   ltcgBrackets?: readonly TaxBracket[];
   generalIncome?: Form1116CategoryIncome;
@@ -187,8 +192,15 @@ function applyForm1116QdcgAdjustment(
   const foreignQdcgCents = Math.min(uncappedForeignQdcgCents, foreignPassiveIncomeCents);
   const stackingBaseCents = Math.min(worldwideTaxableIncomeCents, Math.max(0, qdcg.stackingBaseCents ?? worldwideTaxableIncomeCents));
   const worldwide25Cents = Math.min(stackingBaseCents, Math.max(0, qdcg.worldwide25Cents ?? 0));
-  const worldwidePrefCents = Math.min(sumSafeCents([stackingBaseCents, -worldwide25Cents]), Math.max(0, qdcg.worldwideNetCapitalGainCents));
-  const totalWorldwidePrefCents = sumSafeCents([worldwidePrefCents, worldwide25Cents]);
+  const worldwide28Cents =
+    qdcg.topRatePercent === 28
+      ? 0
+      : Math.min(sumSafeCents([stackingBaseCents, -worldwide25Cents]), Math.max(0, qdcg.worldwide28Cents ?? 0));
+  const worldwidePrefCents = Math.min(
+    sumSafeCents([stackingBaseCents, -worldwide25Cents, -worldwide28Cents]),
+    Math.max(0, qdcg.worldwideNetCapitalGainCents),
+  );
+  const totalWorldwidePrefCents = sumSafeCents([worldwidePrefCents, worldwide25Cents, worldwide28Cents]);
   const stackingOrdCents = sumSafeCents([stackingBaseCents, -totalWorldwidePrefCents]);
   const qdcgTopCents = sumSafeCents([stackingOrdCents, worldwidePrefCents]);
   const worldwideNonPrefCents = sumSafeCents([worldwideTaxableIncomeCents, -totalWorldwidePrefCents]);
@@ -234,6 +246,7 @@ function applyForm1116QdcgAdjustment(
             applyRationalRate(worldwide15Cents, 15n, topRateDenom),
             applyRationalRate(worldwide20Cents, 20n, topRateDenom),
             applyRationalRate(worldwide25Cents, 25n, topRateDenom),
+            applyRationalRate(worldwide28Cents, 28n, topRateDenom),
           ]),
         );
   return { qdcgAdjustmentApplied: true, foreignQdcgCents, adjustedForeignPassiveIncomeCents, adjustedWorldwideTaxableIncomeCents };
@@ -313,9 +326,19 @@ export function buildBasketQdcgInputs(
   const resolvedParams = params ?? taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true);
   const ordinaryTop24CeilingCents = resolvedParams.federal.ordinaryBrackets[3]?.upToCents;
   const line18Cents = line18TaxableIncomeCents(ctx);
+  const rateGroups = resolveRegularForm1116RateGroups(
+    line18Cents,
+    ctx.netCapitalGainCents,
+    ctx.unrecapturedSection1250GainCents ?? 0,
+    ctx.rate28GainCents ?? 0,
+    ctx.scheduleDLine10Cents ?? ctx.netCapitalGainCents,
+    ordinaryTop24CeilingCents ?? 0,
+  );
   return {
     foreignQdcgCents,
-    worldwideNetCapitalGainCents: ctx.netCapitalGainCents,
+    worldwideNetCapitalGainCents: rateGroups.worldwideNetCapitalGainCents,
+    ...(rateGroups.worldwide25Cents > 0 && { worldwide25Cents: rateGroups.worldwide25Cents }),
+    ...(rateGroups.worldwide28Cents > 0 && { worldwide28Cents: rateGroups.worldwide28Cents }),
     ltcgBrackets: ctx.ltcgBrackets ?? resolvedParams.federal.ltcgBrackets,
     ...(ordinaryTop24CeilingCents !== undefined && {
       exception: {
