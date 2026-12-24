@@ -358,7 +358,7 @@ export function evaluateSpecialAdjustmentsForIncome(
   const schedule1Line24hCents = legal?.result.schedule1Line24hCents ?? 0;
   const schedule1Line24iCents = legal?.result.schedule1Line24iCents ?? 0;
   const section501c18dWarnings: EngineWarning[] =
-    section501c18d && section501c18d.deductionCents < section501c18d.contributionsCents
+    section501c18d && section501c18d.preRoundingDeductionCents < section501c18d.contributionsCents
       ? [
           {
             code: "SECTION_501C18D_DEDUCTION_CAPPED",

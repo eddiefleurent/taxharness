@@ -223,7 +223,7 @@ function evaluateOwnerElectiveDeferrals(
     } else if (rawPretaxExcessCents === 0 && rawSection501c18dExcessCents > 0 && rawDesignatedRothExcessCents === 0) {
       warnings.push({
         code: "EXCESS_402G_SECTION501C18D_ONLY",
-        message: `${owner} section 501(c)(18)(D) elective deferrals (${formatUsd(section501c18dDeferralsCents)}) exceed the ${taxYear} IRC §402(g) limit (${formatUsd(effectiveLimitCents)}) by ${formatUsd(rawSection501c18dExcessCents)}. No amount is added to Form 1040 line 1h because section 501(c)(18)(D) deferrals are already included in W-2 Box 1 wages; the excess reduces the Schedule 1 line 24f deduction. Request a corrective distribution by ${deadline} under IRC §402(g)(2).${note403b}${allocationNote}${planNote}`,
+        message: `${owner} combined W-2 Box 12 §402(g) elective deferrals (${formatUsd(totalDeferralsCents)}) exceed the ${taxYear} IRC §402(g) limit (${formatUsd(effectiveLimitCents)}) by ${formatUsd(rawExcessCents)}. Under the Code H-first allocation, ${formatUsd(rawSection501c18dExcessCents)} of section 501(c)(18)(D) deferrals (${formatUsd(section501c18dDeferralsCents)}) is treated as excess. No amount is added to Form 1040 line 1h because section 501(c)(18)(D) deferrals are already included in W-2 Box 1 wages; the excess reduces the Schedule 1 line 24f deduction. Request a corrective distribution by ${deadline} under IRC §402(g)(2).${note403b}${allocationNote}${planNote}`,
         target: firstTarget,
       });
     } else if (rawPretaxExcessCents === 0 && rawRothExcessCents > 0) {

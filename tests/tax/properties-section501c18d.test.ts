@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
-import { runProperty } from "../helpers/property-harness.js";
+import { formatUsd, runProperty } from "../helpers/property-harness.js";
 
 const d = (dollars: number): number => dollars * 100;
 
@@ -161,6 +161,36 @@ describe("W-2 Box 12 Code H section 501(c)(18)(D) deduction", () => {
     });
     expect(calculateReturn(low).federal.section501c18dCents).toBe(d(3_000));
   });
+
+  it("does not emit a cap warning when whole-dollar rounding alone reduces an uncapped Code H deduction", () => {
+    const check = (wagesCents: number, codeHCents: number) => {
+      const draft: TaxReturnInputDraft = {
+        taxYear: 2025,
+        filingStatus: "single",
+        roundingMode: "wholeDollar",
+        state: "none",
+        w2s: [w2("primary", wagesCents, codeHCents)],
+      };
+      const result = calculateReturn(draft);
+      const rawDeduction = Math.min(codeHCents, d(7_000), wagesCents / 4);
+      const roundedDeduction = Math.floor((rawDeduction + 50) / 100) * 100;
+      expect(result.invariants).toEqual([]);
+      expect(result.federal.section501c18d?.deductionCents).toBe(roundedDeduction);
+      expect(result.warnings.map((warning) => warning.code)).not.toContain("SECTION_501C18D_DEDUCTION_CAPPED");
+    };
+    check(d(80_000), 4_740);
+    runProperty({
+      name: "section-501c18d-whole-dollar-uncapped-no-warning",
+      runs: 80,
+      baseSeed: 0x501c_18d3,
+      generate: (rng) => {
+        const wagesCents = d(rng.int(25_000, 140_000));
+        const maxUncappedCents = Math.floor(Math.min(d(7_000), wagesCents / 4));
+        return { wagesCents, codeHCents: rng.int(1, maxUncappedCents) };
+      },
+      check: ({ wagesCents, codeHCents }) => check(wagesCents, codeHCents),
+    });
+  });
 });
 
 describe("Code H within the IRC 402(g) elective deferral limit", () => {
@@ -214,6 +244,45 @@ describe("Code H within the IRC 402(g) elective deferral limit", () => {
         expect(result.federal.section501c18dCents).toBe(section501c18dDeduction);
         expect(result.federal.wagesCents).toBe(baseline.federal.wagesCents + addBack);
         expect(result.federal.agiCents).toBe(baseline.federal.agiCents + addBack - section501c18dDeduction);
+      },
+    });
+  });
+
+  it("describes the combined 402(g) excess allocated to Code H instead of blaming Code H alone", () => {
+    runProperty({
+      name: "section-402g-code-h-first-warning-wording",
+      runs: 80,
+      baseSeed: 0x402a_0ae2,
+      generate: (rng) => ({ codeD: d(rng.int(18_000, 23_000)), codeH: d(rng.int(1_000, 7_000)), wagesCents: d(rng.int(40_000, 120_000)) }),
+      check: ({ codeD, codeH, wagesCents }) => {
+        const total = codeD + codeH;
+        if (total <= d(23_500)) return;
+        const draft: TaxReturnInputDraft = {
+          taxYear: 2025,
+          filingStatus: "single",
+          roundingMode: "cents",
+          state: "none",
+          primaryAge: 40,
+          w2s: [
+            {
+              ...w2("primary", wagesCents),
+              box12: [
+                { code: "D", amountCents: codeD },
+                { code: "H", amountCents: codeH },
+              ],
+            },
+          ],
+        };
+        const result = calculateReturn(draft);
+        const excess = total - d(23_500);
+        const warning = result.warnings.find((entry) => entry.code === "EXCESS_402G_SECTION501C18D_ONLY");
+        expect(warning).toBeDefined();
+        expect(warning?.message).toContain(`combined W-2 Box 12 §402(g) elective deferrals (${formatUsd(total)})`);
+        expect(warning?.message).toContain(`exceed the 2025 IRC §402(g) limit (${formatUsd(d(23_500))}) by ${formatUsd(excess)}`);
+        expect(warning?.message).toContain(
+          `${formatUsd(excess)} of section 501(c)(18)(D) deferrals (${formatUsd(codeH)}) is treated as excess`,
+        );
+        expect(warning?.message).not.toContain(`section 501(c)(18)(D) elective deferrals (${formatUsd(codeH)}) exceed`);
       },
     });
   });

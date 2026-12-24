@@ -11,6 +11,7 @@ export interface Section501c18dResult {
   contributionsCents: number;
   compensationCents: number;
   compensationLimitCents: number;
+  preRoundingDeductionCents: number;
   deductionCents: number;
   schedule1Line24fCents: number;
 }
@@ -65,7 +66,14 @@ export function evaluateSection501c18d(
   }
   if (contributionsCents === 0) return undefined;
   const deductionCents = roundLine(rawDeductionCents);
-  return { contributionsCents, compensationCents, compensationLimitCents, deductionCents, schedule1Line24fCents: deductionCents };
+  return {
+    contributionsCents,
+    compensationCents,
+    compensationLimitCents,
+    preRoundingDeductionCents: rawDeductionCents,
+    deductionCents,
+    schedule1Line24fCents: deductionCents,
+  };
 }
 
 export function sumW2Box12CodeByOwner(w2s: NonNullable<TaxReturnInputDraft["w2s"]>, owner: "primary" | "spouse", code: string): number {

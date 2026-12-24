@@ -121,7 +121,10 @@ describe("Schedule 1 line 24f section 501(c)(18)(D) export", () => {
     expect(federal.schedule1Line24fCents).toBe(d(3_500));
     expect(federal.wagesCents).toBe(d(60_000));
     expect(federal.agiCents).toBe(d(56_500));
-    expect(result.warnings.map((warning) => warning.code)).toContain("EXCESS_402G_SECTION501C18D_ONLY");
+    const warning = result.warnings.find((entry) => entry.code === "EXCESS_402G_SECTION501C18D_ONLY");
+    expect(warning?.message).toContain("combined W-2 Box 12 §402(g) elective deferrals ($25,000.00)");
+    expect(warning?.message).toContain("IRC §402(g) limit ($23,500.00) by $1,500.00");
+    expect(warning?.message).not.toContain("section 501(c)(18)(D) elective deferrals ($5,000.00) exceed");
     const f1040 = mapForm1040Fields(input, result);
     expect(f1040.text[FORM_1040_FIELDS.line1hOtherEarnedIncome]).toBeUndefined();
     expect(f1040.text[FORM_1040_FIELDS.line1hOtherEarnedIncomeType]).toBeUndefined();
