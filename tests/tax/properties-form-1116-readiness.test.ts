@@ -61,7 +61,11 @@ describe("Form 1116 unmodeled credit-reduction readiness gates", () => {
         const readiness = filingReadiness(draft, result);
         expect(readiness.status).toBe("draft");
         const reason = readiness.reasons.find((r) => r.code === "FTC_FORM_1116_CATEGORY_LOSS");
-        expect(reason).toBeDefined();
+        expect(reason).toEqual({
+          code: "FTC_FORM_1116_CATEGORY_LOSS",
+          message:
+            "Deductions exceed income on Form 1116 for: passive. That category gets no credit this year. Its loss can also reduce the other categories on line 16 and be recaptured in later years. Those steps are not modeled, so a credit in another category may be too high. Check line 16 before filing.",
+        });
         expect(reason?.confirmable).toBeUndefined();
         const step = readiness.manualSteps.find((s) => s.code === "FTC_FORM_1116_CATEGORY_LOSS");
         expect(step?.message).toMatch(/904\(f\)\(5\)/);
