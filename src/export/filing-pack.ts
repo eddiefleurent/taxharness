@@ -5,10 +5,8 @@ import {
   type FamilyFilingItem,
   type FilingReadiness,
   type FilingReadinessReason,
-  familyFilingReadiness,
   filingReadiness,
   SCHEDULE_8812_TEMPLATE_MISSING,
-  scopeFences,
 } from "../tax/index.js";
 import {
   assembleForm8949Document,
@@ -20,6 +18,7 @@ import {
   type PdfFillDiagnostic,
 } from "./acroform-filler.js";
 import type { OfficialStateTemplateKey } from "./acroform-manifest.js";
+import { transferSheetStateExports } from "./export-readiness.js";
 import {
   attachedIrsFormSet,
   loadSupportingTemplates,
@@ -58,17 +57,10 @@ export function packetReadiness(
     stateExports?: readonly StatePdfExportSummary[];
   },
 ): FilingReadiness {
-  const base = filingReadiness(input, res, [...(filled.reasons ?? [])]);
-  const family = familyFilingReadiness(input, res, attachedIrsFormSet(filled.attachedForms));
-  return {
-    ...base,
-    manualSteps: [
-      ...family.manualSteps,
-      ...filled.manualSteps,
-      ...scopeFences(input, res).manualSteps,
-      ...stateExportManualSteps(filled.stateExports),
-    ],
-  };
+  return filingReadiness(input, res, [...(filled.reasons ?? [])], {
+    attachedForms: attachedIrsFormSet(filled.attachedForms),
+    manualSteps: [...filled.manualSteps, ...stateExportManualSteps(filled.stateExports)],
+  });
 }
 
 export interface FilingPacketOptions {
@@ -314,18 +306,25 @@ export async function generateValidatedFilingPacket(
     reconcileTransferSheet(res, buildFilingTransferSheet(res));
   }
   if (!options?.officialTemplates || !options.input || missingSchedule8812) {
-    const pdf = await buildTransferSheetDocument(res, readiness);
-    await markDraftDocument(pdf, readiness);
+    const stateExports = options?.includeStates === false ? [] : transferSheetStateExports(options?.input, res);
+    const transferReadiness =
+      stateExports.length > 0
+        ? filingReadiness(options?.input, res, missingSchedule8812 ? [SCHEDULE_8812_TEMPLATE_MISSING] : [], {
+            manualSteps: stateExportManualSteps(stateExports),
+          })
+        : readiness;
+    const pdf = await buildTransferSheetDocument(res, transferReadiness);
+    await markDraftDocument(pdf, transferReadiness);
     return {
       pdf: await pdf.save(UNYIELDING_PDF_SAVE),
-      readiness,
+      readiness: transferReadiness,
       missingTemplates: missingSchedule8812 ? ["f1040s8"] : [],
       warnings: missingSchedule8812 ? [SCHEDULE_8812_TEMPLATE_MISSING.message] : [],
       diagnostics: [],
       fieldCounts: {},
-      stateExports: [],
+      stateExports,
       attachedForms: [],
-      manualSteps: readiness.manualSteps,
+      manualSteps: transferReadiness.manualSteps,
     };
   }
 

@@ -4,7 +4,7 @@ import type { TaxCalculationResult } from "../../tax/engine.js";
 import { type FilingReadinessReason, form1040BalanceLines, form1040NetBalanceCents } from "../../tax/index.js";
 import { NO_INCOME_TAX_STATES } from "../../tax/states/client.js";
 import { hasOfficialAcroFormTemplates, SUPPORTED_ACROFORM_YEARS } from "../acroform-years.js";
-import { evaluateExportGate } from "../export-gate.js";
+import { evaluateExportReadiness } from "../export-readiness.js";
 import { parseExportInput } from "../parse-export-input.js";
 import { type ExportReadiness2026, evaluateReturn2026Readiness } from "../readiness-matrix-2026.js";
 import { type StateFilingPortal, stateFilingPortalsFor } from "../state-filing-portals.js";
@@ -246,7 +246,7 @@ function exportReadiness2026For(input: TaxReturnInputDraft, result: TaxCalculati
 }
 
 export function buildFilingPlan(input: TaxReturnInputDraft, result: TaxCalculationResult, options?: BuildFilingPlanOptions): FilingPlan {
-  const gate = evaluateExportGate(input, result);
+  const gate = evaluateExportReadiness(input, result);
   const mapReason = (item: FilingReadinessReason): FilingReadinessReason => ({
     code: item.code,
     message: item.message,
