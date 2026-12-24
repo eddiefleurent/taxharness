@@ -56,6 +56,8 @@ def reconciler_extra_cases() -> dict[str, list[dict]]:
         ],
         "crypto1099daLots": [
             {"kind": "missing_basis", "isCrypto": True, "reportedOn1099B": True, "proceedsCents": 100_000, "costBasisCents": 0, "covered": False, "hasBasisAcquisitionId": False},
+            {"kind": "missing_basis", "isCrypto": True, "reportedOn1099B": None, "proceedsCents": 100_000, "costBasisCents": 0, "covered": False, "hasBasisAcquisitionId": False},
+            {"kind": "missing_basis", "isCrypto": True, "reportedOn1099B": False, "proceedsCents": 100_000, "costBasisCents": 0, "covered": False, "hasBasisAcquisitionId": False},
             {"kind": "missing_basis", "isCrypto": True, "reportedOn1099B": True, "proceedsCents": 100_000, "costBasisCents": 0, "covered": False, "hasBasisAcquisitionId": True},
             {"kind": "missing_basis", "isCrypto": True, "reportedOn1099B": True, "proceedsCents": 100_000, "costBasisCents": 0, "covered": True, "hasBasisAcquisitionId": False},
             {"kind": "wallet_order", "method": "fifo", "dispWallet": 1, "dispUnits": 1_000_000, "dispSoldDay": 20_200, "w1": 1, "d1": 20_100, "u1": 1_000_000, "c1": 300_000, "w2": 1, "d2": 20_150, "u2": 1_000_000, "c2": 800_000},

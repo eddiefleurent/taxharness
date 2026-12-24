@@ -301,11 +301,11 @@ function verifyForm8962EndToEnd(): number {
 function verifyForm1099DAAndScheduleD(): number {
   let checks = 0;
   const makeLots = (taxYear: TaxYear): CapitalLot[] => [
-    { id: "b1", source: "1099-b", broker: "Fidelity", description: "AAPL", symbol: "AAPL", term: "short", covered: true, reportedOn1099B: true, proceedsCents: 1_500_049, costBasisCents: 1_000_000, dateSold: `${taxYear}-05-01` },
+    { id: "b1", source: "1099-b", broker: "Fidelity", description: "AAPL", symbol: "AAPL", term: "short", covered: true, proceedsCents: 1_500_049, costBasisCents: 1_000_000, dateSold: `${taxYear}-05-01` },
     { id: "b2", source: "1099-b", broker: "Fidelity", description: "MSFT", symbol: "MSFT", term: "short", covered: false, reportedOn1099B: true, proceedsCents: 800_000, costBasisCents: 500_000, dateSold: `${taxYear}-05-02` },
     { id: "b3", source: "1099-b", broker: "Fidelity", description: "NVDA", symbol: "NVDA", term: "long", covered: false, reportedOn1099B: false, proceedsCents: 2_000_051, costBasisCents: 900_000, dateSold: `${taxYear}-06-01` },
-    { id: "da1", source: "crypto", broker: "Coinbase", description: "BTC", symbol: "BTC", term: "short", covered: true, reportedOn1099B: true, proceedsCents: 3_000_000, costBasisCents: 2_100_000, dateSold: `${taxYear}-07-10` },
-    { id: "da2", source: "crypto", broker: "Coinbase", description: "ETH", symbol: "ETH", term: "long", covered: false, reportedOn1099B: true, proceedsCents: 1_200_000, costBasisCents: 0, dateSold: `${taxYear}-08-15` },
+    { id: "da1", source: "crypto", broker: "Coinbase", description: "BTC", symbol: "BTC", term: "short", covered: true, proceedsCents: 3_000_000, costBasisCents: 2_100_000, dateSold: `${taxYear}-07-10` },
+    { id: "da2", source: "crypto", broker: "Coinbase", description: "ETH", symbol: "ETH", term: "long", covered: false, proceedsCents: 1_200_000, costBasisCents: 0, dateSold: `${taxYear}-08-15` },
     { id: "csv1", source: "crypto", broker: "Coinbase", description: "BTC", symbol: "BTC", term: "short", covered: false, reportedOn1099B: false, proceedsCents: 3_000_050, costBasisCents: 2_100_000, dateSold: `${taxYear}-07-10` },
     { id: "csv2", source: "crypto", broker: "Coinbase", description: "SOL", symbol: "SOL", term: "long", covered: false, reportedOn1099B: false, proceedsCents: 500_000, costBasisCents: 200_000, dateSold: `${taxYear}-09-01` },
     { id: "da3", source: "crypto", broker: "Coinbase", description: "AVAX", symbol: "AVAX", term: "short", covered: true, reportedOn1099B: true, proceedsCents: 1_000_000, costBasisCents: 800_000, dateSold: `${taxYear}-10-05` },
@@ -314,15 +314,15 @@ function verifyForm1099DAAndScheduleD(): number {
 
   const baseLots = makeLots(2025);
   const irsBoxes = [
-    ["1099-b", "short", true, true, "A"], ["1099-b", "short", false, true, "B"],
-    ["1099-b", "short", false, false, "C"], ["crypto", "short", true, true, "G"],
-    ["crypto", "short", false, true, "H"], ["crypto", "short", false, false, "I"],
-    ["1099-b", "long", true, true, "D"], ["1099-b", "long", false, true, "E"],
-    ["1099-b", "long", false, false, "F"], ["crypto", "long", true, true, "J"],
-    ["crypto", "long", false, true, "K"], ["crypto", "long", false, false, "L"],
+    ["1099-b", "short", true, true, "A"], ["1099-b", "short", true, undefined, "A"], ["1099-b", "short", false, true, "B"],
+    ["1099-b", "short", false, undefined, "B"], ["1099-b", "short", false, false, "C"], ["crypto", "short", true, true, "G"],
+    ["crypto", "short", true, undefined, "G"], ["crypto", "short", false, true, "H"], ["crypto", "short", false, undefined, "H"],
+    ["crypto", "short", false, false, "I"], ["1099-b", "long", true, true, "D"], ["1099-b", "long", false, true, "E"],
+    ["1099-b", "long", false, false, "F"], ["crypto", "long", true, true, "J"], ["crypto", "long", true, undefined, "J"],
+    ["crypto", "long", false, true, "K"], ["crypto", "long", false, undefined, "K"], ["crypto", "long", false, false, "L"],
   ] as const;
   for (const [source, term, covered, reportedOn1099B, box] of irsBoxes) {
-    assert.equal(form8949Box({ ...required(baseLots[0], "base lot"), source, term, covered, reportedOn1099B }), box);
+    assert.equal(form8949Box({ ...required(baseLots[0], "base lot"), source, term, covered, ...(reportedOn1099B === undefined ? {} : { reportedOn1099B }) }), box);
   }
   checks++;
 
