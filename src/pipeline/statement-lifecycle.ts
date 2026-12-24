@@ -7,6 +7,7 @@ import {
   accountsCompatible,
   canUnambiguouslySupersede,
   explicitKindsCompatible,
+  identifiesAnyOriginal,
   inferRecordKind,
   isCorrectedStatementPage,
   knownFormKindsMatch,
@@ -34,6 +35,7 @@ export interface RecordLifecycleMeta {
   pageIndex: number;
   statementKey?: string;
   source?: PdfSource;
+  matched?: boolean;
 }
 
 export type RecordLifecycles = WeakMap<object, RecordLifecycleMeta>;
@@ -70,6 +72,7 @@ function reconcileKind<T extends object>(
   if (!lifecycles || records.length === 0) return { kept: [...records], superseded: 0 };
   const correctedScopes: ScopeKey[] = [];
   const originalScopes: ScopeKey[] = [];
+  const identified = new Set<ScopeKey>();
   const normalStatementsByParty = new Map<string, Map<string, string | null>>();
   const scopeOf = (record: T, meta: RecordLifecycleMeta): ScopeKey => {
     const owner = ownerOf?.(record);
@@ -88,21 +91,20 @@ function reconcileKind<T extends object>(
     const scope = scopeOf(record, meta);
     if (meta.lifecycle === "corrected") {
       correctedScopes.push(scope);
+      if (meta.matched) identified.add(scope);
     } else if (meta.lifecycle === "superseded_original") {
       originalScopes.push(scope);
     } else if (meta.lifecycle === "normal" && scope.party) {
       originalScopes.push(scope);
       const key = partyOwnerKey(scope);
-      let statements = normalStatementsByParty.get(key);
-      if (!statements) {
-        statements = new Map<string, string | null>();
-        normalStatementsByParty.set(key, statements);
-      }
+      const statements = normalStatementsByParty.get(key) ?? new Map<string, string | null>();
+      normalStatementsByParty.set(key, statements);
       const stmtKey = meta.statementKey ?? `${meta.documentIndex}:${meta.pageIndex}`;
       statements.set(stmtKey, statements.get(stmtKey) ?? meta.ownerHint ?? null);
     }
   }
 
+  const unidentified = correctedScopes.filter((scope) => !identified.has(scope) && !identifiesAnyOriginal(scope, originalScopes));
   const kept: T[] = [];
   let superseded = 0;
   for (const record of records) {
@@ -127,26 +129,25 @@ function reconcileKind<T extends object>(
     const scope = scopeOf(record, meta);
     const label = formLabelOf(record);
     const strong = correctedScopes.some((corrected) => scopesStronglyMatch(scope, corrected));
-    const compatible = strong || correctedScopes.some((corrected) => scopesCompatible(scope, corrected));
+    const candidates = correctedScopes.filter((corrected) => scopesCompatible(scope, corrected));
     const statements = normalStatementsByParty.get(partyOwnerKey(scope));
     const countFor = (corrected: ScopeKey) =>
       [...(statements?.values() ?? [])].filter((hint) => ownerHintsCompatible(hint, corrected.ownerHint)).length;
-    const statementCount = statements?.size ?? 0;
     const unambiguousSingle =
-      !strong && correctedScopes.some((corrected) => countFor(corrected) === 1 && canUnambiguouslySupersede(scope, corrected));
+      !strong && unidentified.some((corrected) => countFor(corrected) === 1 && canUnambiguouslySupersede(scope, corrected));
 
     if (meta.lifecycle === "superseded_original" || strong || unambiguousSingle) {
       superseded++;
-      const matchedCorrected = strong || unambiguousSingle;
-      const message = matchedCorrected
-        ? `Superseded original ${label} on ${pageLocation(meta)} was replaced by a corrected statement. Review before filing.`
-        : `Superseded original ${label} on ${pageLocation(meta)} was excluded because it is marked superseded by a corrected statement. Confirm the corrected statement is included before filing.`;
+      const message =
+        meta.matched || strong || unambiguousSingle
+          ? `Superseded original ${label} on ${pageLocation(meta)} was replaced by a corrected statement. Review before filing.`
+          : `Superseded original ${label} on ${pageLocation(meta)} was excluded because it is marked superseded by a corrected statement. Confirm the corrected statement is included before filing.`;
       addLifecycleWarning(warnings, warnedPages, "superseded", label, meta, message);
       continue;
     }
-    if (compatible) {
+    if (candidates.length > 0) {
       const message =
-        statementCount === 1
+        statements?.size === 1 && scope.account === null && candidates.some((corrected) => corrected.account !== null)
           ? `Original ${label} on ${pageLocation(meta)} has no account number and was not superseded by an account-scoped corrected statement. Both statements were kept for review before filing.`
           : `Multiple original ${label} statements match the same payer as a corrected statement on ${pageLocation(meta)} without a matching account or recipient. Both statements were kept for review before filing.`;
       addLifecycleWarning(warnings, warnedPages, "ambiguous", label, meta, message);

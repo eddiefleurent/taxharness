@@ -82,11 +82,13 @@ export function pairSameAmountCorrections(entries: readonly SameAmountEntry[], d
       : scopesStronglyMatch(statementScope(original, defaultParty), statementScope(corrected, defaultParty));
   const compatible: Compatible = (original, corrected) =>
     original.signature === corrected.signature && scopesCompatible(...scopePair(original.meta, corrected.meta));
-  const claimed = originals.filter((original) =>
-    corrections.some((corrected) => original.signature === corrected.signature && strongly(original, corrected)),
-  );
+  const claims: Compatible = (original, corrected) => original.signature === corrected.signature && strongly(original, corrected);
+  const claimed = originals.filter((original) => corrections.some((corrected) => claims(original, corrected)));
+  const claimants = corrections.filter((corrected) => claimed.some((original) => claims(original, corrected)));
   const unclaimed = originals.filter((original) => !claimed.includes(original));
-  const open = corrections.filter((corrected) => !originals.some((original) => strongly(original, corrected))).sort(bySpecificity);
+  const open = corrections
+    .filter((corrected) => !claimants.includes(corrected) && !unclaimed.some((original) => strongly(original, corrected)))
+    .sort(bySpecificity);
   const matching = maximumMatching(unclaimed, open, compatible);
   const paired = new Set<object>();
   for (const original of replaceableOriginals(unclaimed, matching, compatible)) {
@@ -96,6 +98,7 @@ export function pairSameAmountCorrections(entries: readonly SameAmountEntry[], d
     paired.add(corrected.data);
     paired.add(original.data);
   }
+  for (const { meta } of [...claimants, ...claimed]) meta.matched = true;
   for (const original of claimed) original.meta.lifecycle = "superseded_original";
   return paired;
 }

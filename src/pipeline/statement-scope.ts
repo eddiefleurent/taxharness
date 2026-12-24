@@ -249,6 +249,10 @@ export function scopesStronglyMatch(original: ScopeKey, corrected: ScopeKey): bo
   return matchedAccount || matchedRecipient;
 }
 
+export function identifiesAnyOriginal(corrected: ScopeKey, originals: readonly ScopeKey[]): boolean {
+  return originals.some((original) => scopesStronglyMatch(original, corrected));
+}
+
 export function canUnambiguouslySupersede(original: ScopeKey, corrected: ScopeKey): boolean {
   return scopesCompatible(original, corrected) && (original.account !== null || corrected.account === null);
 }

@@ -209,9 +209,57 @@ describe("same-amount corrections across statements", () => {
       { numRuns: 40 },
     );
   });
+
+  it("keeps every unrelated original when a correction names its own equal original", async () => {
+    const identities = [{ recipientName: "Pat" }, { recipientName: "Pat", ownerHint: "primary" }, { accountLast4: "1111" }];
+    const strangers = [{ accountLast4: "2222" }, {}, { accountLast4: "2222", recipientName: "Pat" }];
+    await fc.assert(
+      fc.property(
+        fc.constantFrom(...identities),
+        fc.constantFrom(...strangers),
+        fc.uniqueArray(fc.integer({ min: 1, max: 1_000_000 }), { minLength: 2, maxLength: 2 }),
+        fc.boolean(),
+        fc.boolean(),
+        (identity, stranger, [cents = 1, otherCents = 2], swap, sameBatch) => {
+          const own = interest("own", cents, undefined, false, identity);
+          const other = interest("other", otherCents, undefined, false, stranger);
+          const correction = interest("fixed", cents, undefined, true, identity);
+          const originals = swap ? [other, own] : [own, other];
+          const out = sameBatch ? mergeInterest([own], [other, correction]) : mergeInterest(originals, [correction]);
+          expect(out.ids).toEqual(["fixed", "other"]);
+          expect(out.warnings.filter((warning) => /was replaced by/.test(warning.message))).toHaveLength(1);
+          expect(structuredInterestIds(originals, correction)).toEqual(["fixed", "other"]);
+        },
+      ),
+      { numRuns: 80 },
+    );
+  });
+
+  it("lets each of two corrections replace its own equal original in any order", () => {
+    const pat = { recipientName: "Pat" };
+    const originals = [interest("a", 50_000, undefined, false, pat), interest("b", 30_000, "2222")];
+    const corrections = [interest("c1", 50_000, undefined, true, pat), interest("c2", 30_000, undefined, true, pat)];
+    expect(mergeInterest(originals, corrections).ids).toEqual(["c1", "c2"]);
+    expect(mergeInterest([...originals].reverse(), [...corrections].reverse()).ids).toEqual(["c1", "c2"]);
+  });
 });
 
 describe("redacted brokerage accounts", () => {
+  it("keeps an unrelated sale when a correction names a redacted equal sale", () => {
+    const base = { ...submittedLot("5678"), accountId: undefined, accountLast4: undefined };
+    const own = CapitalLotSchema.parse({ ...base, id: "own", accountId: "<account_1a2b3c4d>", recipientName: "Pat" });
+    const other = CapitalLotSchema.parse({ ...base, id: "other", accountLast4: "2222", proceedsCents: 340_000 });
+    const correction = CapitalLotSchema.parse({ ...base, id: "fixed", recipientName: "Pat", corrected: true });
+    for (const capitalLots of [
+      [own, other],
+      [other, own],
+    ]) {
+      const out = mergeBatch({ capitalLots }, { capitalLots: [correction] });
+      expect(out.taxInput.capitalLots?.map((lot) => lot.id).sort()).toEqual(["fixed", "other"]);
+      expect(out.importWarnings.filter((warning) => /was replaced by/.test(warning.message))).toHaveLength(1);
+    }
+  });
+
   it("never derives an account ending from a redaction token", async () => {
     await fc.assert(
       fc.property(fc.stringMatching(/^[0-9a-f]{8}$/), fc.constantFrom("account", "ACCOUNT"), (digest, label) => {
