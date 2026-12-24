@@ -98,28 +98,34 @@ describe("mutation oracle crash classification properties", () => {
     expect(() => replayOracle("z3-replay", replay).verdict(proc("SyntaxError: Unexpected token }"))).toThrow(/runner\/module error/);
   });
 
-  it("rejects timeouts as inconclusive failures instead of counting them as kills", () => {
+  it("classifies an AST probe timeout as a kill while rejecting other oracle timeouts", () => {
     const replay = REPLAY;
-    const results = [
+    for (const code of [0, 1, null]) {
+      const timedOut: ProcResult = { ...proc("", code ?? 1), code, signal: "SIGKILL", timedOut: true };
+      const verdict = astCheckOracle(replay).verdict(timedOut);
+      expect(verdict).toContain("probe failed");
+      expect(verdict).toContain("timed out");
+    }
+    const fatal = [
       { oracle: replayOracle("z3-replay", replay), name: "z3-replay" },
       { oracle: gapSweepOracle(replay), name: "gap-sweep" },
-      { oracle: astCheckOracle(replay), name: "ast-check" },
     ];
-    for (const { oracle, name } of results) {
+    for (const { oracle, name } of fatal) {
       expect(() => oracle.verdict({ ...proc("", 1), timedOut: true })).toThrow(new RegExp(`${name} timed out`));
       expect(() => oracle.verdict({ ...proc("", 0), timedOut: true })).toThrow(new RegExp(`${name} timed out`));
     }
   });
 
-  it("treats timeouts as inconclusive failures instead of kills across every oracle", () => {
+  it("applies the independent timeout policy across every oracle and exit shape", () => {
     const replay = REPLAY;
     runProperty({
-      name: "any timed-out process result is rejected before mutant verdict classification",
-      runs: 80,
+      name: "timed-out AST probes yield kill verdicts while replay and gap oracles fail closed",
+      runs: 96,
       baseSeed: 0x713e0a,
       generate: (rng) => ({
         choice: rng.int(0, 2),
         code: rng.pick([null, 0, 1, 2, 137] as const),
+        signal: rng.pick([null, "SIGKILL", "SIGTERM"] as const),
         stdout: rng.pick(["", "RESULT ok", "{}", JSON.stringify({ rows: [] })] as const),
         stderr: rng.pick(["", "Error: partial output", "SyntaxError: partial output"] as const),
       }),
@@ -127,12 +133,22 @@ describe("mutation oracle crash classification properties", () => {
         const { oracle } = runtimeOracle(input.choice, replay);
         const timedOut: ProcResult = {
           code: input.code,
-          signal: null,
+          signal: input.signal,
           timedOut: true,
           spawnError: null,
           stdout: input.stdout,
           stderr: input.stderr,
         };
+        const expectedKill = oracle.name === "ast-check";
+        if (expectedKill) {
+          let verdict: string | null = null;
+          expect(() => {
+            verdict = oracle.verdict(timedOut);
+          }).not.toThrow();
+          expect(verdict).not.toBeNull();
+          expect(verdict).toContain("timed out");
+          return;
+        }
         expect(() => oracle.verdict(timedOut)).toThrow(new RegExp(`${oracle.name} timed out`));
       },
     });
