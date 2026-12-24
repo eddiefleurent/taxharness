@@ -7,12 +7,22 @@ import { type FixtureSheet, makeXls, makeXlsx } from "../helpers/excel-fixtures.
 import { makeZip } from "../helpers/import-fixtures.js";
 
 const WORKBOOK_XML = `<?xml version="1.0" encoding="UTF-8"?><workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="1099-DIV" sheetId="1" r:id="rId1"/></sheets></workbook>`;
+const WORKBOOK_DA_XML = `<?xml version="1.0" encoding="UTF-8"?><workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="1099-DA" sheetId="1" r:id="rId1"/></sheets></workbook>`;
 const RELS_XML = `<?xml version="1.0" encoding="UTF-8"?><Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>`;
 
 function paddedRawXlsx(raw: string): Uint8Array<ArrayBuffer> {
   const sheet = `<?xml version="1.0" encoding="UTF-8"?><worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>1a</t></is></c><c r="B1" t="inlineStr"><is><t>Ordinary dividends</t></is></c><c r="C1"><v>${raw}</v></c></row></sheetData></worksheet>`;
   return makeZip([
     { name: "xl/workbook.xml", content: WORKBOOK_XML, method: 8 },
+    { name: "xl/_rels/workbook.xml.rels", content: RELS_XML, method: 8 },
+    { name: "xl/worksheets/sheet1.xml", content: sheet, method: 8 },
+  ]);
+}
+
+function tinyQuantityDaXlsx(raw: string): Uint8Array<ArrayBuffer> {
+  const sheet = `<?xml version="1.0" encoding="UTF-8"?><worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Asset</t></is></c><c r="B1" t="inlineStr"><is><t>Quantity</t></is></c><c r="C1" t="inlineStr"><is><t>Date Acquired</t></is></c><c r="D1" t="inlineStr"><is><t>Date Sold</t></is></c><c r="E1" t="inlineStr"><is><t>Proceeds</t></is></c><c r="F1" t="inlineStr"><is><t>Cost Basis</t></is></c><c r="G1" t="inlineStr"><is><t>Box</t></is></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>BTC</t></is></c><c r="B2"><v>${raw}</v></c><c r="C2" t="inlineStr"><is><t>01/02/2025</t></is></c><c r="D2" t="inlineStr"><is><t>03/04/2025</t></is></c><c r="E2"><v>1</v></c><c r="F2"><v>0.5</v></c><c r="G2" t="inlineStr"><is><t>G</t></is></c></row></sheetData></worksheet>`;
+  return makeZip([
+    { name: "xl/workbook.xml", content: WORKBOOK_DA_XML, method: 8 },
     { name: "xl/_rels/workbook.xml.rels", content: RELS_XML, method: 8 },
     { name: "xl/worksheets/sheet1.xml", content: sheet, method: 8 },
   ]);
@@ -146,6 +156,52 @@ describe("Excel parser review-fix properties", () => {
                 ["Account Number", "87654321"],
                 ["Ordinary Dividends", dividendCents / 100],
                 [yearLabel, 2025],
+              ],
+            },
+          ];
+          const identities = new WeakMap<object, IncomeIdentity>();
+          const bytes = useXls ? makeXls(sheets) : makeXlsx(sheets);
+          const result = await parseExcel1099(bytes, { incomeIdentities: identities });
+          expect(result.warnings).toEqual([]);
+          expect(result.form1099Divs).toHaveLength(1);
+          expect(result.form1099Divs[0]?.box1aOrdinaryDividendsCents).toBe(dividendCents);
+          expect(identities.has(result.form1099Divs[0]!)).toBe(true);
+        },
+      ),
+      { numRuns: 16 },
+    );
+  });
+
+  it("Property: exact tiny 1099-DA quantity decimals survive cellText and spreadsheet import", async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.integer({ min: 1, max: 999 }), async (units) => {
+        const raw = `0.${String(units).padStart(12, "0")}`;
+        const value = Number(raw);
+        expect(cellText({ kind: "number", value, raw, date: false }, false)).toBe(raw);
+        const result = await parseExcel1099(tinyQuantityDaXlsx(raw), { broker: "Quantity Broker" });
+        expect(result.capitalLots).toHaveLength(1);
+        expect(result.capitalLots[0]?.quantity).toBe(value);
+      }),
+      { numRuns: 16 },
+    );
+  });
+
+  it("Property: numeric TIN metadata rows above the first box never warn or withhold account identity", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.integer({ min: 1, max: 50_000 }),
+        fc.integer({ min: 1, max: 99_999_999 }),
+        fc.constantFrom("TIN", "TIN:", "TIN Number", "TIN No.", "TIN #"),
+        fc.boolean(),
+        async (dividendCents, tin, tinLabel, useXls) => {
+          const sheets: FixtureSheet[] = [
+            {
+              name: "1099-DIV",
+              rows: [
+                ["Payer", "TIN Broker"],
+                ["Account Number", "12345678"],
+                [tinLabel, tin],
+                ["Ordinary Dividends", dividendCents / 100],
               ],
             },
           ];

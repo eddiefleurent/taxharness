@@ -65,8 +65,13 @@ export function cellText(cell: Cell | undefined, date1904: boolean): string {
         const scaled = cell.value * 100;
         const cents = Math.round(scaled);
         const nearZero = cents === 0 && Math.abs(cell.value) < 1e-9;
-        if (Number.isSafeInteger(cents) && (nearZero || (cents !== 0 && Math.abs(scaled - cents) <= Math.abs(scaled) * 1e-12))) {
-          return centsToDollarText(cents);
+        if (Number.isSafeInteger(cents)) {
+          if (cents !== 0 && Math.abs(scaled - cents) <= Math.abs(scaled) * 1e-12) {
+            return centsToDollarText(cents);
+          }
+          if (nearZero && !(cell.raw !== undefined && /^-?\d+(?:\.\d+)?$/.test(cell.raw))) {
+            return centsToDollarText(cents);
+          }
         }
       }
       if (cell.raw !== undefined && /^-?\d+(?:\.\d+)?$/.test(cell.raw)) {
