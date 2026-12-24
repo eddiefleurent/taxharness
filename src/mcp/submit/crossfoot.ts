@@ -92,7 +92,9 @@ export function reconcileSubmittedPages(
         const kind = entry.lot.source === "crypto" ? "crypto" : "1099_b";
         const isCorrectedLot = Boolean(native?.corrected || entry.detail?.corrected);
         if (isCorrectedLot) entry.lot.corrected = true;
-        if (account && !entry.lot.accountLast4) entry.lot.accountLast4 = account;
+        const accountDigits = account ? account.replace(/\D/g, "") : "";
+        const accountSuffix = account ? (accountDigits.length >= 4 ? accountDigits.slice(-4) : account.slice(-4)) : undefined;
+        if (accountSuffix && !entry.lot.accountLast4) entry.lot.accountLast4 = accountSuffix;
         attachRecordLifecycles(
           [entry.lot],
           lifecycles,
@@ -226,7 +228,7 @@ export function mergeSubmittedLots(
 ): { lots: CapitalLot[]; warnedExisting: Set<object>; keptOriginals: Set<object> } {
   const rows = [...existing];
   const takenIds = new Set(existing.map((row) => row.id));
-  const keptOriginals = new Set<object>();
+  const keptOriginals = new Set<CapitalLot>();
   const pushLot = (lot: CapitalLot) => {
     const id = uniqueId(lot.id, takenIds);
     takenIds.add(id);
@@ -339,7 +341,7 @@ export function mergeSubmittedLots(
     kind: "capitalLots",
     existingCount: existing.length,
     merged: rows,
-    keptIncoming: [...keptOriginals] as CapitalLot[],
+    keptIncoming: [...keptOriginals],
   });
   for (const warning of reconciledLots.warnings) {
     warnings?.push({ code: "statement_lifecycle", message: warning.message });

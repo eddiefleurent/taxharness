@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { isRecord } from "../tax/core/guards.js";
 import {
   CapitalLotSchema,
   Form1098ESchema,
@@ -17,6 +18,7 @@ import {
 } from "../tax/core/schemas.js";
 import { Form1099QSchema } from "../tax/core/schemas-forms.js";
 import { ScheduleK1DetailSchema } from "../tax/core/schemas-k1.js";
+import { isTokenizedAccountId } from "./dedupe-lots.js";
 import {
   type LifecycleReconcileResult,
   type RecordLifecycleMeta,
@@ -55,6 +57,15 @@ interface CrossBatchReconcileResult<T> {
 }
 
 const EMPTY_RECONCILE = { w2s: [], form1099Ints: [], form1099Divs: [], capitalLots: [] };
+const DEDUP_IGNORED_FIELDS = new Set(["id", "accountLast4", "recipientName", "ownerHint", "corrected"]);
+
+function dedupSignature(record: object): string {
+  return JSON.stringify(
+    Object.entries(record)
+      .filter(([key, value]) => value !== undefined && !DEDUP_IGNORED_FIELDS.has(key))
+      .sort(([left], [right]) => left.localeCompare(right)),
+  );
+}
 
 const KIND_SCHEMAS: Record<LifecycleDraftKind, z.ZodType> = {
   w2s: W2Schema,
@@ -76,14 +87,14 @@ const KIND_SCHEMAS: Record<LifecycleDraftKind, z.ZodType> = {
 };
 
 function strProp(record: object, key: string): string | undefined {
-  if (!(key in record)) return undefined;
-  const value = (record as Record<string, unknown>)[key];
+  if (!isRecord(record) || !(key in record)) return undefined;
+  const value = record[key];
   return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
 }
 
 function normalizePersistedAccountLast4(raw: string | null | undefined): string | undefined {
   const trimmed = raw?.trim();
-  if (!trimmed || /^\[PII:/i.test(trimmed)) return undefined;
+  if (!trimmed || /^\[PII:/i.test(trimmed) || isTokenizedAccountId(trimmed)) return undefined;
   const digits = trimmed.replace(/\D/g, "");
   if (digits.length >= 4) return digits.slice(-4);
   return trimmed.length <= 4 ? trimmed : trimmed.slice(-4);
@@ -115,8 +126,7 @@ export function attachPersistedLifecycleMeta<T extends object>(
 }
 
 export function isCorrectedDraftRecord(record: unknown): boolean {
-  if (typeof record !== "object" || record === null || !("corrected" in record)) return false;
-  return (record as Record<string, unknown>).corrected === true;
+  return isRecord(record) && record.corrected === true;
 }
 
 export function withCorrectedDedupKey<T>(keyOf: (record: T) => string): (record: T) => string {
@@ -152,7 +162,7 @@ function lifecycleMetaFor(
   const ownerHint = ownerHintOfDraftRecord(record);
   const broker = kind === "capitalLots" ? normalizeLifecycleParty(strProp(record, "broker") ?? "") : "";
   const statementKey =
-    kind === "capitalLots" ? `${batch}:${broker}:${account ?? ""}:${recipient ?? ""}:${ownerHint ?? ""}` : `${batch}:${index}`;
+    kind === "capitalLots" ? `${batch}:${broker}:${account ?? ""}:${recipient ?? ""}:${ownerHint ?? ""}:${index}` : `${batch}:${index}`;
   return {
     lifecycle: isCorrectedDraftRecord(record) ? "corrected" : "normal",
     account,
@@ -165,80 +175,106 @@ function lifecycleMetaFor(
   };
 }
 
-function runReconcileForKind(
-  kind: LifecycleDraftKind,
-  parsedRecords: readonly unknown[],
-  lifecycles: RecordLifecycles,
-): { kept: readonly object[]; warnings: IngestPipelineResult["importWarnings"] } {
-  const run = (patch: Partial<Parameters<typeof reconcileStatementLifecycle>[0]>): LifecycleReconcileResult =>
-    reconcileStatementLifecycle({ ...EMPTY_RECONCILE, ...patch }, lifecycles);
-  switch (kind) {
-    case "w2s": {
-      const res = run({ w2s: parsedRecords as z.output<typeof W2Schema>[] });
-      return { kept: res.w2s, warnings: res.warnings };
-    }
-    case "form1099Ints": {
-      const res = run({ form1099Ints: parsedRecords as z.output<typeof Form1099IntSchema>[] });
-      return { kept: res.form1099Ints, warnings: res.warnings };
-    }
-    case "form1099Divs": {
-      const res = run({ form1099Divs: parsedRecords as z.output<typeof Form1099DivSchema>[] });
-      return { kept: res.form1099Divs, warnings: res.warnings };
-    }
-    case "form1099Rs": {
-      const res = run({ form1099Rs: parsedRecords as z.output<typeof Form1099RSchema>[] });
-      return { kept: res.form1099Rs, warnings: res.warnings };
-    }
-    case "form1099Necs": {
-      const res = run({ form1099Necs: parsedRecords as z.output<typeof Form1099NecSchema>[] });
-      return { kept: res.form1099Necs, warnings: res.warnings };
-    }
-    case "form1099Miscs": {
-      const res = run({ form1099Miscs: parsedRecords as z.output<typeof Form1099MiscSchema>[] });
-      return { kept: res.form1099Miscs, warnings: res.warnings };
-    }
-    case "capitalLots": {
-      const res = run({ capitalLots: parsedRecords as z.output<typeof CapitalLotSchema>[] });
-      return { kept: res.capitalLots, warnings: res.warnings };
-    }
-    case "form1099Gs": {
-      const res = run({ form1099Gs: parsedRecords as z.output<typeof Form1099GSchema>[] });
-      return { kept: res.form1099Gs, warnings: res.warnings };
-    }
-    case "form1099Ks": {
-      const res = run({ form1099Ks: parsedRecords as z.output<typeof Form1099KSchema>[] });
-      return { kept: res.form1099Ks, warnings: res.warnings };
-    }
-    case "formW2Gs": {
-      const res = run({ formW2Gs: parsedRecords as z.output<typeof FormW2GSchema>[] });
-      return { kept: res.formW2Gs, warnings: res.warnings };
-    }
-    case "form1098Es": {
-      const res = run({ form1098Es: parsedRecords as z.output<typeof Form1098ESchema>[] });
-      return { kept: res.form1098Es, warnings: res.warnings };
-    }
-    case "form1098s": {
-      const res = run({ form1098s: parsedRecords as z.output<typeof Form1098Schema>[] });
-      return { kept: res.form1098s, warnings: res.warnings };
-    }
-    case "form1099Qs": {
-      const res = run({ form1099Qs: parsedRecords as z.output<typeof Form1099QSchema>[] });
-      return { kept: res.form1099Qs, warnings: res.warnings };
-    }
-    case "form1099SAs": {
-      const res = run({ form1099SAs: parsedRecords as z.output<typeof Form1099SaSchema>[] });
-      return { kept: res.form1099SAs, warnings: res.warnings };
-    }
-    case "ssa1099s": {
-      const res = run({ ssa1099s: parsedRecords as z.output<typeof FormSSA1099Schema>[] });
-      return { kept: res.ssa1099s, warnings: res.warnings };
-    }
-    case "scheduleK1s": {
-      const res = run({ scheduleK1Details: parsedRecords as z.output<typeof ScheduleK1DetailSchema>[] });
-      return { kept: res.scheduleK1Details ?? [], warnings: res.warnings };
-    }
-  }
+type KindReconcileOutput = { kept: readonly object[]; warnings: IngestPipelineResult["importWarnings"] };
+
+function isKindArray<T extends object>(records: readonly object[], schema: z.ZodType<T>): records is readonly T[] {
+  return records.every((record) => schema.safeParse(record).success);
 }
+
+function makeKindRunner<T extends object>(
+  schema: z.ZodType<T>,
+  patchOf: (records: readonly T[]) => Partial<Parameters<typeof reconcileStatementLifecycle>[0]>,
+  select: (result: LifecycleReconcileResult) => readonly T[] | undefined,
+): (parsedRecords: readonly object[], lifecycles: RecordLifecycles) => KindReconcileOutput {
+  return (parsedRecords, lifecycles) => {
+    if (!isKindArray(parsedRecords, schema)) return { kept: parsedRecords, warnings: [] };
+    const result = reconcileStatementLifecycle({ ...EMPTY_RECONCILE, ...patchOf(parsedRecords) }, lifecycles);
+    return { kept: select(result) ?? [], warnings: result.warnings };
+  };
+}
+
+const RECONCILERS: Record<LifecycleDraftKind, (parsedRecords: readonly object[], lifecycles: RecordLifecycles) => KindReconcileOutput> = {
+  w2s: makeKindRunner(
+    W2Schema,
+    (w2s) => ({ w2s }),
+    (result) => result.w2s,
+  ),
+  form1099Ints: makeKindRunner(
+    Form1099IntSchema,
+    (form1099Ints) => ({ form1099Ints }),
+    (result) => result.form1099Ints,
+  ),
+  form1099Divs: makeKindRunner(
+    Form1099DivSchema,
+    (form1099Divs) => ({ form1099Divs }),
+    (result) => result.form1099Divs,
+  ),
+  form1099Rs: makeKindRunner(
+    Form1099RSchema,
+    (form1099Rs) => ({ form1099Rs }),
+    (result) => result.form1099Rs,
+  ),
+  form1099Necs: makeKindRunner(
+    Form1099NecSchema,
+    (form1099Necs) => ({ form1099Necs }),
+    (result) => result.form1099Necs,
+  ),
+  form1099Miscs: makeKindRunner(
+    Form1099MiscSchema,
+    (form1099Miscs) => ({ form1099Miscs }),
+    (result) => result.form1099Miscs,
+  ),
+  capitalLots: makeKindRunner(
+    CapitalLotSchema,
+    (capitalLots) => ({ capitalLots }),
+    (result) => result.capitalLots,
+  ),
+  form1099Gs: makeKindRunner(
+    Form1099GSchema,
+    (form1099Gs) => ({ form1099Gs }),
+    (result) => result.form1099Gs,
+  ),
+  form1099Ks: makeKindRunner(
+    Form1099KSchema,
+    (form1099Ks) => ({ form1099Ks }),
+    (result) => result.form1099Ks,
+  ),
+  formW2Gs: makeKindRunner(
+    FormW2GSchema,
+    (formW2Gs) => ({ formW2Gs }),
+    (result) => result.formW2Gs,
+  ),
+  form1098Es: makeKindRunner(
+    Form1098ESchema,
+    (form1098Es) => ({ form1098Es }),
+    (result) => result.form1098Es,
+  ),
+  form1098s: makeKindRunner(
+    Form1098Schema,
+    (form1098s) => ({ form1098s }),
+    (result) => result.form1098s,
+  ),
+  form1099Qs: makeKindRunner(
+    Form1099QSchema,
+    (form1099Qs) => ({ form1099Qs }),
+    (result) => result.form1099Qs,
+  ),
+  form1099SAs: makeKindRunner(
+    Form1099SaSchema,
+    (form1099SAs) => ({ form1099SAs }),
+    (result) => result.form1099SAs,
+  ),
+  ssa1099s: makeKindRunner(
+    FormSSA1099Schema,
+    (ssa1099s) => ({ ssa1099s }),
+    (result) => result.ssa1099s,
+  ),
+  scheduleK1s: makeKindRunner(
+    ScheduleK1DetailSchema,
+    (scheduleK1Details) => ({ scheduleK1Details }),
+    (result) => result.scheduleK1Details,
+  ),
+};
 
 export function reconcileCrossBatchKind<T>(args: {
   kind: LifecycleDraftKind;
@@ -277,6 +313,7 @@ export function reconcileCrossBatchKind<T>(args: {
   const parsedList: object[] = [];
   const parsedToIndex = new Map<object, number>();
   const unparsedIndices = new Set<number>();
+  const parsedEntries: Array<{ data: object; index: number; batch: "existing" | "incoming"; batchIndex: number; signature: string }> = [];
   merged.forEach((record, index) => {
     const parsed = schema.safeParse(record);
     if (!parsed.success || typeof parsed.data !== "object" || parsed.data === null) {
@@ -285,11 +322,22 @@ export function reconcileCrossBatchKind<T>(args: {
     }
     const batch = index < existingCount ? "existing" : "incoming";
     const batchIndex = batch === "existing" ? index : index - existingCount;
-    lifecycles.set(parsed.data, lifecycleMetaFor(parsed.data, kind, batch, batchIndex, sources?.[index]));
     parsedList.push(parsed.data);
     parsedToIndex.set(parsed.data, index);
+    parsedEntries.push({ data: parsed.data, index, batch, batchIndex, signature: dedupSignature(parsed.data) });
   });
-  const reconciled = runReconcileForKind(kind, parsedList, lifecycles);
+  const correctedSignatures =
+    kind === "form1098s" || kind === "scheduleK1s"
+      ? undefined
+      : new Set(parsedEntries.filter((entry) => isCorrectedDraftRecord(entry.data)).map((entry) => entry.signature));
+  for (const entry of parsedEntries) {
+    const meta = lifecycleMetaFor(entry.data, kind, entry.batch, entry.batchIndex, sources?.[entry.index]);
+    if (correctedSignatures && !isCorrectedDraftRecord(entry.data) && correctedSignatures.has(entry.signature)) {
+      meta.lifecycle = "superseded_original";
+    }
+    lifecycles.set(entry.data, meta);
+  }
+  const reconciled = RECONCILERS[kind](parsedList, lifecycles);
   const keptIndices = new Set<number>(unparsedIndices);
   for (const keptObj of reconciled.kept) {
     const idx = parsedToIndex.get(keptObj);

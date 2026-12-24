@@ -157,7 +157,7 @@ export function mergeBatchScheduleA(args: {
   supersededIncomingForm1098s?: readonly Form1098Record[];
   keptIncomingForm1098s?: readonly Form1098Record[];
 }): TaxReturnInputDraft["scheduleA"] {
-  const excludedIncoming = [...(args.duplicateForm1098s ?? []), ...(args.supersededIncomingForm1098s ?? [])];
+  const excludedIncoming = [...new Set([...(args.duplicateForm1098s ?? []), ...(args.supersededIncomingForm1098s ?? [])])];
   const baseScheduleA = excludeForm1098Contributions(args.base.scheduleA, args.supersededBaseForm1098s);
   const rawIncoming = excludeForm1098Contributions(args.incoming.scheduleA, excludedIncoming);
   const incoming =

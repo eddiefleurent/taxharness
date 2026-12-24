@@ -49,17 +49,17 @@ export function mapNativeRecords<Row extends NativeIdentity & NativeSummaryIdent
         corrected: row.corrected,
         ownerHint: row.ownerHint,
       });
-      const rec = result as Record<string, unknown>;
-      if (row.corrected === true && rec.corrected === undefined) rec.corrected = true;
-      if (row.accountLast4?.trim() && rec.accountLast4 === undefined) rec.accountLast4 = row.accountLast4.trim();
-      if (recipientName?.trim() && !containsUnmaskedTin(recipientName) && rec.recipientName === undefined) {
-        rec.recipientName = recipientName.trim();
+      const isUnset = (key: string) => Reflect.get(result, key) === undefined;
+      if (row.corrected === true && isUnset("corrected")) Reflect.set(result, "corrected", true);
+      if (row.accountLast4?.trim() && isUnset("accountLast4")) Reflect.set(result, "accountLast4", row.accountLast4.trim());
+      if (recipientName?.trim() && !containsUnmaskedTin(recipientName) && isUnset("recipientName")) {
+        Reflect.set(result, "recipientName", recipientName.trim());
       }
       if (
         (row.ownerHint === "primary" || row.ownerHint === "spouse" || row.ownerHint === "joint" || row.ownerHint === "unknown") &&
-        rec.ownerHint === undefined
+        isUnset("ownerHint")
       ) {
-        rec.ownerHint = row.ownerHint;
+        Reflect.set(result, "ownerHint", row.ownerHint);
       }
       return [result];
     } catch {

@@ -296,7 +296,7 @@ export function engineRecord(
     return;
   }
   for (const field of ["copyLabel", "isSummary"]) delete clean[field];
-  if (key === "form1099Ltcs" || key === "form1099Cs") {
+  if (key === "form1099Ltcs" || key === "form1099Cs" || key === "form3921s" || key === "form3922s") {
     delete clean.ownerHint;
     delete clean.corrected;
     delete clean.accountLast4;

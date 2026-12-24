@@ -56,7 +56,6 @@ function localResult(payload: Record<string, unknown>, isError = false): McpTool
   const text = JSON.stringify(payload, null, 2);
   return isError ? { content: [{ type: "text", text }], isError: true } : { content: [{ type: "text", text }], structuredContent: payload };
 }
-
 const EPHEMERAL_PATH_DIGEST_KEY = randomBytes(32);
 
 export function pathDigestFor(raw: unknown): string | null {

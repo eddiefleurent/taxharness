@@ -1,6 +1,7 @@
 import type { ZipBudget } from "../../parsers/index.js";
 import { type BrokerImportFile, MAX_PREVIEW_ROWS, previewBrokerImport } from "../../pipeline/broker-import-preview.js";
 import { crossFormatDuplicateWarnings } from "../../pipeline/cross-format-warnings.js";
+import { reconcileCrossBatchKind } from "../../pipeline/draft-lifecycle-merge.js";
 import {
   extractCarryforwardDraft,
   mergeCarryforwardFields,
@@ -119,9 +120,42 @@ export function mergeStructuredIngest(
   const mergedDivs = mergeRecordKind("form1099Divs", rawBaseDivs, sink.structured1099Divs);
   const lotKeyOf = lotKeyFor(rawBaseLots);
   const mergedLots = mergeRecordKind("capitalLots", rawBaseLots, sink.capitalLots, { keyOf: lotKeyOf });
-  const ints = partitionIncoming(RECORD_KEYS.form1099Ints, rawBaseInts, sink.structured1099Ints);
-  const divs = partitionIncoming(RECORD_KEYS.form1099Divs, rawBaseDivs, sink.structured1099Divs);
-  const lots = partitionIncoming(lotKeyOf, rawBaseLots, sink.capitalLots);
+  const reconciledInts = reconcileCrossBatchKind({
+    kind: "form1099Ints",
+    existingCount: rawBaseInts.length,
+    merged: mergedInts.records,
+    keptIncoming: mergedInts.keptIncoming,
+  });
+  const reconciledDivs = reconcileCrossBatchKind({
+    kind: "form1099Divs",
+    existingCount: rawBaseDivs.length,
+    merged: mergedDivs.records,
+    keptIncoming: mergedDivs.keptIncoming,
+  });
+  const reconciledLots = reconcileCrossBatchKind({
+    kind: "capitalLots",
+    existingCount: rawBaseLots.length,
+    merged: mergedLots.records,
+    keptIncoming: mergedLots.keptIncoming,
+  });
+  const keptInts = new Set<unknown>(reconciledInts.keptIncoming);
+  const keptDivs = new Set<unknown>(reconciledDivs.keptIncoming);
+  const keptLots = new Set<unknown>(reconciledLots.keptIncoming);
+  const intsPartition = partitionIncoming(RECORD_KEYS.form1099Ints, rawBaseInts, sink.structured1099Ints);
+  const divsPartition = partitionIncoming(RECORD_KEYS.form1099Divs, rawBaseDivs, sink.structured1099Divs);
+  const lotsPartition = partitionIncoming(lotKeyOf, rawBaseLots, sink.capitalLots);
+  const ints = {
+    kept: intsPartition.kept.filter((record) => keptInts.has(record)),
+    unmatched: intsPartition.unmatched.filter((record) => keptInts.has(record)),
+  };
+  const divs = {
+    kept: divsPartition.kept.filter((record) => keptDivs.has(record)),
+    unmatched: divsPartition.unmatched.filter((record) => keptDivs.has(record)),
+  };
+  const lots = {
+    kept: lotsPartition.kept.filter((record) => keptLots.has(record)),
+    unmatched: lotsPartition.unmatched.filter((record) => keptLots.has(record)),
+  };
   const sourceLabel = (record: object) => {
     switch (sink.sourceFormats?.get(record)) {
       case "txf":
@@ -149,9 +183,21 @@ export function mergeStructuredIngest(
     }),
   );
 
-  const baseInts = validBaseRecords(rawBaseInts, Form1099IntSchema);
-  const baseDivs = validBaseRecords(rawBaseDivs, Form1099DivSchema);
-  const baseLots = validBaseRecords(rawBaseLots, CapitalLotSchema);
+  const supersededBaseInts = new Set<unknown>(reconciledInts.supersededExisting);
+  const supersededBaseDivs = new Set<unknown>(reconciledDivs.supersededExisting);
+  const supersededBaseLots = new Set<unknown>(reconciledLots.supersededExisting);
+  const baseInts = validBaseRecords(
+    rawBaseInts.filter((record) => !supersededBaseInts.has(record)),
+    Form1099IntSchema,
+  );
+  const baseDivs = validBaseRecords(
+    rawBaseDivs.filter((record) => !supersededBaseDivs.has(record)),
+    Form1099DivSchema,
+  );
+  const baseLots = validBaseRecords(
+    rawBaseLots.filter((record) => !supersededBaseLots.has(record)),
+    CapitalLotSchema,
+  );
   if (
     baseInts.length + baseDivs.length + baseLots.length > 0 &&
     ints.unmatched.length + divs.unmatched.length + lots.unmatched.length > 0
@@ -171,8 +217,18 @@ export function mergeStructuredIngest(
     );
   }
   warnings.push(...sink.importWarnings);
+  for (const warning of [...reconciledInts.warnings, ...reconciledDivs.warnings, ...reconciledLots.warnings]) {
+    warnings.push({ filename: warning.filename, message: warning.message });
+  }
 
-  const duplicatesDropped = sink.duplicatesDropped + mergedInts.skipped + mergedDivs.skipped + mergedLots.skipped;
+  const duplicatesDropped =
+    sink.duplicatesDropped +
+    mergedInts.skipped +
+    mergedDivs.skipped +
+    mergedLots.skipped +
+    reconciledInts.supersededIncoming.length +
+    reconciledDivs.supersededIncoming.length +
+    reconciledLots.supersededIncoming.length;
   const carryforwardUpdate = mergeCarryforwardFields(extractCarryforwardDraft(base), sink.carryforwardTaxInput ?? {});
   const recordDefaults = Object.fromEntries(RECORD_KINDS.filter((field) => field !== "form1098s").map((field) => [field, arr(field)]));
   const baseComparable: Record<string, unknown> = { ...base, ...recordDefaults };
@@ -183,14 +239,14 @@ export function mergeStructuredIngest(
     filingStatus: meta.filingStatus,
     state: meta.state,
     ...recordDefaults,
-    form1099Ints: mergedInts.records,
-    form1099Divs: mergedDivs.records,
-    capitalLots: mergedLots.records,
+    form1099Ints: reconciledInts.records,
+    form1099Divs: reconciledDivs.records,
+    capitalLots: reconciledLots.records,
   };
   const structuredProvenance: StructuredRecordProvenance = {
-    form1099Ints: buildProvenanceMap(rawBaseInts.length, mergedInts.keptIncoming, sink),
-    form1099Divs: buildProvenanceMap(rawBaseDivs.length, mergedDivs.keptIncoming, sink),
-    capitalLots: buildProvenanceMap(rawBaseLots.length, mergedLots.keptIncoming, sink),
+    form1099Ints: buildProvenanceMap(reconciledInts.records.length - reconciledInts.keptIncoming.length, reconciledInts.keptIncoming, sink),
+    form1099Divs: buildProvenanceMap(reconciledDivs.records.length - reconciledDivs.keptIncoming.length, reconciledDivs.keptIncoming, sink),
+    capitalLots: buildProvenanceMap(reconciledLots.records.length - reconciledLots.keptIncoming.length, reconciledLots.keptIncoming, sink),
   };
   return { merged: inputAfterEdit(baseComparable, merged), duplicatesDropped, structuredProvenance };
 }

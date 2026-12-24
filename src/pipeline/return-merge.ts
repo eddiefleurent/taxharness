@@ -63,7 +63,6 @@ export {
   type ScheduleAMergeStrategy,
 } from "./return-merge-schedule-a.js";
 export { mergeForm8863, mergeForm8962, uniqueId };
-
 export const RECORD_KINDS = [
   "w2s",
   "form1099Ints",
@@ -81,9 +80,7 @@ export const RECORD_KINDS = [
   "form1099SAs",
   "ssa1099s",
 ] as const;
-
 export type RecordKind = (typeof RECORD_KINDS)[number];
-
 const SCHEDULE_A_RECORD_KINDS: ReadonlySet<RecordKind> = new Set<RecordKind>([
   "w2s",
   "form1099Ints",
@@ -96,16 +93,16 @@ const SCHEDULE_A_RECORD_KINDS: ReadonlySet<RecordKind> = new Set<RecordKind>([
   "formW2Gs",
   "form1098s",
 ]);
-
 type DraftRecord<K extends RecordKind> = NonNullable<TaxReturnInputDraft[K]>[number];
-
+function isForm1098Draft(record: unknown): record is DraftRecord<"form1098s"> {
+  return Form1098Schema.safeParse(record).success;
+}
 export interface DraftMergeStats {
   recordsAdded: number;
   duplicatesSkipped: number;
   filesAdded: number;
   changed: boolean;
 }
-
 export interface DraftMergeBase {
   taxInput: TaxReturnInputDraft;
   audit: readonly PageAuditRecord[];
@@ -114,7 +111,6 @@ export interface DraftMergeBase {
   importWarnings: IngestPipelineResult["importWarnings"];
   totalCostUsd: number;
 }
-
 interface DraftMergeBatch {
   taxInput: TaxReturnInputDraft;
   audit?: readonly PageAuditRecord[];
@@ -123,7 +119,6 @@ interface DraftMergeBatch {
   importWarnings?: IngestPipelineResult["importWarnings"];
   totalCostUsd?: number;
 }
-
 interface DraftMergeOptions {
   remapSource?: (source: PdfSource) => PdfSource;
   mergeUnreadPages?: (
@@ -133,7 +128,6 @@ interface DraftMergeOptions {
     offset: number,
   ) => UnreadPage[] | undefined;
 }
-
 export interface DraftMergeOutcome {
   taxInput: TaxReturnInputDraft;
   audit: readonly PageAuditRecord[];
@@ -175,7 +169,6 @@ export const RECORD_KEYS: Record<RecordKind, (record: unknown) => string> = {
   ssa1099s: withCorrectedDedupKey(keyed(FormSSA1099Schema, formSsa1099DedupKey)),
   form1098s: keyed(Form1098Schema, form1098RecordKey),
 };
-
 export function mergeRecordKind<T>(
   kind: RecordKind,
   existing: readonly T[],
@@ -269,9 +262,9 @@ export function mergeDraftBatch(base: DraftMergeBase, batch: DraftMergeBatch, op
           : undefined;
     if (rows !== undefined) Object.assign(taxInput, { [kind]: rows });
     if (kind === "form1098s") {
-      supersededBaseForm1098s = reconciled.supersededExisting as DraftRecord<"form1098s">[];
-      supersededIncomingForm1098s = reconciled.supersededIncoming as DraftRecord<"form1098s">[];
-      keptIncomingForm1098s = reconciled.keptIncoming as DraftRecord<"form1098s">[];
+      supersededBaseForm1098s = reconciled.supersededExisting.filter(isForm1098Draft);
+      supersededIncomingForm1098s = reconciled.supersededIncoming.filter(isForm1098Draft);
+      keptIncomingForm1098s = reconciled.keptIncoming.filter(isForm1098Draft);
     }
     return [...merged.skippedRecords, ...reconciled.supersededIncoming];
   };
