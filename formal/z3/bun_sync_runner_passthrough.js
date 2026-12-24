@@ -25,7 +25,7 @@ function form7203(c) {
   const r = calculateForm7203({
     id: "s", entityName: "S", beginningStockBasisCents: c.begin, capitalContributionsCents: c.contrib, stockHeldOverOneYear: true,
     increases: { ordinaryBusinessIncomeCents: c.increase }, distributionsCents: c.dist, nondeductibleExpensesCents: c.nonded,
-    oilGasDepletionCents: 0, businessCreditBasisReductionCents: 0, nondeductibleCarryoverCents: 0, otherDecreasesCents: c.otherDec,
+    oilGasDepletionCents: 0, businessCreditBasisReductionCents: 0, nondeductibleCarryoverCents: c.nondedCarry ?? 0, otherDecreasesCents: c.otherDec,
     losses: losses(c.losses), electLossesBeforeNondeductible: c.elect,
     loans: c.loans.map((l, i) => ({
       id: `loan-${i}`, kind: l.kind, beginningBalanceCents: l.balance, additionalLoansCents: l.add, repaymentCents: l.repay,
