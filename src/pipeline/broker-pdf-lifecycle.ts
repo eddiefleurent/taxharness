@@ -223,17 +223,24 @@ export async function reconcileIngestRecords(input: {
     };
   };
   const isCrypto = (lot: CapitalLot) => lot.source === "crypto";
-  const cryptoPool = tabularLots.filter((lot) => isCrypto(lot) && !verifiedAiLots.matchedStructured.has(lot)).map(lotEntry);
+  const cryptoPoolLots = tabularLots.filter((lot) => isCrypto(lot) && !verifiedAiLots.matchedStructured.has(lot));
+  const cryptoPool = cryptoPoolLots.map(lotEntry);
   const cryptoMatch = dropMatchedByKey(reconciled.capitalLots.filter(isCrypto), cryptoPool, lotEntry);
   const cryptoKept = new Set(cryptoMatch.kept);
   reconciled.capitalLots = reconciled.capitalLots.filter((lot) => !isCrypto(lot) || cryptoKept.has(lot));
+  const poolKeys = cryptoPool.map(({ key, account, owner, broker }) => JSON.stringify([key, account, owner, broker]));
+  const cryptoIdentityKeys = new Map(cryptoPoolLots.map((lot, index) => [lot, poolKeys[index] ?? ""]));
+  for (const [lot, index] of cryptoMatch.matches) cryptoIdentityKeys.set(lot, poolKeys[index] ?? "");
   const originalTabularLots = [...tabularLots];
   const verifiedWithholding = carryDroppedLotWithholding(tabularLots, tabularLots.length, droppedVerifiedAiLots, (lot) => {
     const accountId = accountIds?.get(lot) ?? lot.accountId;
     return structuredLotKey(accountId ? { ...lot, accountId } : lot);
   });
-  const cryptoWithholding = carryDroppedLotWithholding(tabularLots, tabularLots.length, cryptoMatch.dropped, (lot) =>
-    lot.source === "crypto" ? saleMatchKey(lot) : "",
+  const cryptoWithholding = carryDroppedLotWithholding(
+    tabularLots,
+    tabularLots.length,
+    cryptoMatch.dropped,
+    (lot) => cryptoIdentityKeys.get(lot) ?? "",
   );
   tabularLots.forEach((lot, index) => {
     const prev = originalTabularLots[index];

@@ -294,7 +294,7 @@ const SYNTHETIC_CORPUS: readonly CorpusCase[] = [
     failureClass: "agreeing_inconsistent",
     pages: [{ a: { ...ENV, form1099Miscs: [{ payerOrEmployerName: "Royalty Co", box2Royalties: "200.00", box4FedWithheld: "300.00" }] } }],
     expectedMinMiscs: 1,
-    expectWarningPattern: /1099-MISC federal withholding exceeds income in Boxes 1, 2, 3, and 8/i,
+    expectWarningPattern: /1099-MISC federal withholding exceeds income in Boxes 1, 2, 3, 5, 6, and 8/i,
     expectReview: true,
   },
 ];

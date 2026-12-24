@@ -170,19 +170,21 @@ function partitionMatched<T>(
   incoming: readonly T[],
   poolSize: number,
   match: (record: T, claimed: Uint8Array) => number,
-): { kept: T[]; dropped: T[] } {
+): { kept: T[]; dropped: T[]; matches: Map<T, number> } {
   const claimed = new Uint8Array(poolSize);
   const kept: T[] = [];
   const dropped: T[] = [];
+  const matches = new Map<T, number>();
   for (const record of incoming) {
     const index = match(record, claimed);
     if (index < 0) kept.push(record);
     else {
       claimed[index] = 1;
       dropped.push(record);
+      matches.set(record, index);
     }
   }
-  return { kept, dropped };
+  return { kept, dropped, matches };
 }
 
 export type IncomeEntry = { key: string; payer: string; account: string; format?: SourceFormat };
@@ -226,9 +228,9 @@ export function dropMatchedByKey<T>(
   incoming: readonly T[],
   pool: readonly KeyedMatchEntry[],
   entryOf: (record: T) => KeyedMatchEntry,
-): { kept: T[]; dropped: T[] } {
-  if (incoming.length === 0) return { kept: [], dropped: [] };
-  if (pool.length === 0) return { kept: [...incoming], dropped: [] };
+): { kept: T[]; dropped: T[]; matches: Map<T, number> } {
+  if (incoming.length === 0) return { kept: [], dropped: [], matches: new Map() };
+  if (pool.length === 0) return { kept: [...incoming], dropped: [], matches: new Map() };
   const byKey = new Map<string, SaleKeyPool>();
   for (let position = 0; position < pool.length; position++) {
     const candidate = pool[position];

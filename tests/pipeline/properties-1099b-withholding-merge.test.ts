@@ -134,6 +134,41 @@ describe("property: merging duplicate sales counts 1099-B withholding once", () 
     expect(mixedFilled.taxInput.scheduleA?.stateAndLocalTaxesCents).toBe(35_000);
   });
 
+  it("credits crypto withholding to the matched owner, account, or broker when otherwise identical sales exist", async () => {
+    const variants: Array<[Partial<LotDraft>, Partial<LotDraft>]> = [
+      [{ owner: "primary" }, { owner: "spouse" }],
+      [{ accountId: "11112222" }, { accountId: "33334444" }],
+      [{ broker: "Coinbase" }, { broker: "Kraken" }],
+    ];
+    const crypto = (id: string, fields: Partial<LotDraft>) =>
+      CapitalLotSchema.parse(lot(0, { id, source: "crypto", symbol: "BTC", description: "BTC", accountId: undefined, ...fields }));
+    for (const [left, right] of variants) {
+      for (const csvOrder of [
+        [left, right],
+        [right, left],
+      ]) {
+        for (const target of [left, right]) {
+          const { tabularLots, reconciled } = await reconcileIngestRecords({
+            deduped: { w2s: [], form1099Ints: [], form1099Divs: [] },
+            extractedLots: [crypto("pdf", { ...target, ...withheld(7_000, 900) })],
+            structured: {
+              structured1099Ints: [],
+              structured1099Divs: [],
+              capitalLots: csvOrder.map((fields, index) => crypto(`csv-${index}`, fields)),
+              pdfIncomeIdentities: new WeakMap(),
+              tabularIncomeIdentities: new WeakMap(),
+            },
+            lifecycles: new WeakMap(),
+          });
+          expect(reconciled.capitalLots).toEqual([]);
+          expect(tabularLots.map((row) => [row.box4FedWithheldCents ?? 0, row.box16StateWithholdingCents ?? 0])).toEqual(
+            csvOrder.map((fields) => (fields === target ? [7_000, 900] : [0, 0])),
+          );
+        }
+      }
+    }
+  });
+
   it("carries withholding across cross-format PDF/CSV lot deduplication and recognizes split crypto lots on re-import", async () => {
     const csvLot = CapitalLotSchema.parse(lot(0, { accountId: "12345678" }));
     const pdfLot = CapitalLotSchema.parse(lot(0, { id: "pdf-0", accountId: "12345678", ...withheld(12_000, 3_000) }));
