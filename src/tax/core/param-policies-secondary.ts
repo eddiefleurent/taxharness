@@ -208,20 +208,53 @@ export const SECONDARY_FEDERAL_PARAM_POLICIES: Record<string, ParamIndexingPolic
     ].map((k) => [`individualBreaks.form4562.irc280f.${k}`, indexed("IRC § 280F(d)(7) & § 179(b)(5)(A)")]),
   ),
   ...Object.fromEntries(
-    [
-      "partIRatePercent",
-      "batteryStorageMinKwh",
-      "fuelCellCapPerHalfKwCents",
-      "partIIRatePercent",
-      "generalAnnualCapCents",
-      "exteriorDoorPerDoorCapCents",
-      "exteriorDoorsMaxCapCents",
-      "windowsAndSkylightsCapCents",
-      "homeEnergyAuditCapCents",
-      "residentialEnergyPropertyItemCapCents",
-      "heatPumpAndBiomassAnnualCapCents",
-    ].map((k) => [`individualBreaks.form5695.${k}`, frozen("IRC § 25C & § 25D", 2022)]),
+    ["partIRatePercent", "batteryStorageMinKwh", "fuelCellCapPerHalfKwCents", "exteriorDoorsMaxCapCents"].map((k) => [
+      `individualBreaks.form5695.${k}`,
+      frozen("IRC § 25C & § 25D", 2022),
+    ]),
   ),
+  "individualBreaks.form5695.partIIRatePercent": frozen("IRC § 25C(a)", 2022, {
+    2023: amend("IRA Pub. L. 117-169 § 13301(b) increased section 25C credit rate from 10% to 30%", (from, to) => from === 10 && to === 30),
+  }),
+  "individualBreaks.form5695.generalAnnualCapCents": frozen("IRC § 25C(b)(1)", 2022, {
+    2023: amend(
+      "IRA Pub. L. 117-169 § 13301(b) replaced $500 lifetime limit with $1,200 annual general limit",
+      (from, to) => from === 50_000 && to === 120_000,
+    ),
+  }),
+  "individualBreaks.form5695.exteriorDoorPerDoorCapCents": frozen("IRC § 25C(b)(2)", 2022, {
+    2023: amend("IRA Pub. L. 117-169 § 13301(b) introduced $250 per-door annual limit", (from, to) => from === 50_000 && to === 25_000),
+  }),
+  "individualBreaks.form5695.windowsAndSkylightsCapCents": frozen("IRC § 25C(b)(3)", 2022, {
+    2023: amend(
+      "IRA Pub. L. 117-169 § 13301(b) replaced $200 lifetime windows limit with $600 annual limit",
+      (from, to) => from === 20_000 && to === 60_000,
+    ),
+  }),
+  "individualBreaks.form5695.homeEnergyAuditCapCents": frozen("IRC § 25C(b)(6)", 2022, {
+    2023: amend(
+      "IRA Pub. L. 117-169 § 13301(e) added $150 home energy audit credit starting in 2023",
+      (from, to) => from === 0 && to === 15_000,
+    ),
+  }),
+  "individualBreaks.form5695.residentialEnergyPropertyItemCapCents": frozen("IRC § 25C(b)(4)", 2022, {
+    2023: amend(
+      "IRA Pub. L. 117-169 § 13301(b) increased residential energy property item cap from $300 to $600",
+      (from, to) => from === 30_000 && to === 60_000,
+    ),
+  }),
+  "individualBreaks.form5695.furnaceOrBoilerCapCents": frozen("IRC § 25C(b)(3)(B) & (b)(4)", 2022, {
+    2023: amend(
+      "IRA Pub. L. 117-169 § 13301(b) increased furnace/boiler cap from $150 to $600",
+      (from, to) => from === 15_000 && to === 60_000,
+    ),
+  }),
+  "individualBreaks.form5695.heatPumpAndBiomassAnnualCapCents": frozen("IRC § 25C(b)(5)", 2022, {
+    2023: amend(
+      "IRA Pub. L. 117-169 § 13301(b) created separate $2,000 annual heat pump and biomass cap",
+      (from, to) => from === 30_000 && to === 200_000,
+    ),
+  }),
   "individualBreaks.form8815Phaseout.*.startCents": indexed("IRC § 135(b)(2)(B)"),
   "individualBreaks.form8815Phaseout.*.endCents": indexed("IRC § 135(b)(2)(B)"),
   "healthGiving.sources.hhsPovertyYear": indexed("42 U.S.C. § 9902(2) annual HHS Poverty Guidelines year"),

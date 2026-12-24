@@ -3,6 +3,7 @@ import type { LineMath } from "./core/line-math.js";
 import { formatUsd, sumSafeCents } from "./core/money.js";
 import type { ReturnTaxParams } from "./core/params.js";
 import type { Form5695Input } from "./core/schemas-individual-breaks.js";
+import { applyForm5695Percent, calculateForm5695PartIIPreIra2022, FORM_5695_ZERO_DOORS } from "./form-5695-pre-ira.js";
 import type { EngineWarning } from "./guards.js";
 
 export interface Form5695PartIResult {
@@ -84,23 +85,9 @@ interface Form5695PartIIEvaluation {
   warnings: EngineWarning[];
 }
 
-const ZERO_DOORS = {
-  mostExpensiveDoorCostCents: 0,
-  mostExpensiveDoorCreditCents: 0,
-  nextTwoDoorsCostCents: 0,
-  otherDoorsCostCents: 0,
-  remainingDoorsCostCents: 0,
-  remainingDoorsCreditCents: 0,
-  exteriorDoorsCreditCents: 0,
-};
-
-function applyPercent(math: LineMath, cents: number, ratePercent: number): number {
-  return cents > 0 && ratePercent > 0 ? math.applyRationalRate(cents, BigInt(ratePercent), 100n) : 0;
-}
-
 function computeExteriorDoors(input: Form5695Input, p: Form5695YearParams, math: LineMath, warnings: EngineWarning[]) {
   const { line } = math;
-  const rate = (c: number) => applyPercent(math, c, p.partIIRatePercent);
+  const rate = (c: number) => applyForm5695Percent(math, c, p.partIIRatePercent);
   const perDoorList = input.exteriorDoorCostsCents
     .map(line)
     .filter((c) => c > 0)
@@ -115,7 +102,7 @@ function computeExteriorDoors(input: Form5695Input, p: Form5695YearParams, math:
     otherDoorsCostCents = sumSafeCents(perDoorList.slice(3));
   } else {
     const aggregateCostCents = line(input.exteriorDoorsCostCents);
-    if (aggregateCostCents <= 0) return { ...ZERO_DOORS };
+    if (aggregateCostCents <= 0) return { ...FORM_5695_ZERO_DOORS };
     mostExpensiveDoorCostCents = aggregateCostCents;
     maxAggregateCapCents = p.exteriorDoorPerDoorCapCents;
     warnings.push({
@@ -151,6 +138,10 @@ export function calculateForm5695PartII(
   const warnings: EngineWarning[] = [];
   const limitCents = Math.max(0, taxLimitCents);
 
+  if (p.partIIRegime === "pre_ira_2022") {
+    return calculateForm5695PartIIPreIra2022(input, p, limitCents, math);
+  }
+
   if (!p.partIIActive) {
     const anyPartIICostCents = sumSafeCents([
       line(input.insulationAndAirSealingCostCents),
@@ -177,12 +168,12 @@ export function calculateForm5695PartII(
     }
   }
 
-  const rate = (c: number) => applyPercent(math, c, p.partIIRatePercent);
+  const rate = (c: number) => applyForm5695Percent(math, c, p.partIIRatePercent);
   const sectionAEligible =
     p.partIIActive && input.mainHomeInUs && input.originalUser && input.expectedUseAtLeast5Years && !input.relatedToNewConstruction;
   const insulationAndAirSealingCostCents = sectionAEligible ? line(input.insulationAndAirSealingCostCents) : 0;
   const insulationCreditCents = Math.min(rate(insulationAndAirSealingCostCents), p.generalAnnualCapCents);
-  const doors = sectionAEligible ? computeExteriorDoors(input, p, math, warnings) : { ...ZERO_DOORS };
+  const doors = sectionAEligible ? computeExteriorDoors(input, p, math, warnings) : { ...FORM_5695_ZERO_DOORS };
   const windowsAndSkylightsCostCents = sectionAEligible ? line(input.windowsAndSkylightsCostCents) : 0;
   const windowsAndSkylightsCreditCents = Math.min(rate(windowsAndSkylightsCostCents), p.windowsAndSkylightsCapCents);
 
@@ -275,7 +266,7 @@ export function calculateForm5695PartI(
   const { line } = math;
   const warnings: EngineWarning[] = [];
   const limitCents = Math.max(0, taxLimitCents);
-  const rate = (c: number) => applyPercent(math, c, p.partIRatePercent);
+  const rate = (c: number) => applyForm5695Percent(math, c, p.partIRatePercent);
   const rawSolar = line(input.solarElectricCostCents);
   const rawSolarWater = line(input.solarWaterHeatingCostCents);
   const rawWind = line(input.smallWindEnergyCostCents);
