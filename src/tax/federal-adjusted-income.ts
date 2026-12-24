@@ -270,6 +270,7 @@ export function calculateFederalAdjustedIncome(
       sumSafeCents([f8815.totalIncomeCents, nolLine8aCents, -baseAdjustmentsCents]),
       params,
       math,
+      sources.electiveDeferrals.result,
     );
     const adjustmentsCents = sumSafeCents([baseAdjustmentsCents, special.totalAboveLineCents]);
     const preNolAgiCents = sumSafeCents([f8815.totalIncomeCents, -adjustmentsCents]);
@@ -354,7 +355,6 @@ export function calculateFederalAdjustedIncome(
       "PASSIVE_LOSS_LIMITED_FORM_8582",
       `Carry forward ${formatUsd(passiveLossDisallowedCents)} of disallowed passive rental loss from Form 8582.`,
     );
-
   return {
     ...cycleFields,
     form5329: f5329Excess.form5329,

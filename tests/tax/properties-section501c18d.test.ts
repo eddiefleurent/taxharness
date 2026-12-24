@@ -201,14 +201,17 @@ describe("Code H within the IRC 402(g) elective deferral limit", () => {
         const limit = d(23_500) + (age >= 50 ? d(7_500) : 0);
         const total = codeD + codeH;
         const excess = Math.max(0, total - limit);
-        const addBack = Math.min(excess, codeD);
-        const section501c18dDeduction = Math.min(codeH, d(7_000), wagesCents / 4);
+        const section501c18dExcess = Math.min(excess, codeH);
+        const addBack = Math.min(Math.max(0, excess - section501c18dExcess), codeD);
+        const section501c18dDeduction = Math.min(Math.max(0, codeH - section501c18dExcess), d(7_000), wagesCents / 4);
         const elective = result.federal.electiveDeferrals;
         expect(result.invariants).toEqual([]);
         expect(elective?.totalDeferralsCents).toBe(total);
         expect(elective?.totalSection501c18dDeferralsCents).toBe(codeH);
         expect(elective?.totalExcessCents).toBe(excess);
+        expect(elective?.primary?.section501c18dExcessCents).toBe(section501c18dExcess);
         expect(elective?.totalTaxableExcessAddBackCents).toBe(addBack);
+        expect(result.federal.section501c18dCents).toBe(section501c18dDeduction);
         expect(result.federal.wagesCents).toBe(baseline.federal.wagesCents + addBack);
         expect(result.federal.agiCents).toBe(baseline.federal.agiCents + addBack - section501c18dDeduction);
       },

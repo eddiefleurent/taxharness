@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { fillOfficialIrsForms } from "../../src/export/acroform-filler.js";
+import { FORM_1040_FIELDS, mapForm1040Fields } from "../../src/export/federal/f1040-fields.js";
 import { mapSchedule1Fields, SCHEDULE_1_FIELDS } from "../../src/export/federal/f1040s1-fields.js";
 import { reconcileTransferSheet } from "../../src/export/reconcile/runtime-reconcile.js";
 import { reconcileSupportingForms } from "../../src/export/reconcile/runtime-reconcile-supporting.js";
@@ -85,6 +86,91 @@ describe("Schedule 1 line 24f section 501(c)(18)(D) export", () => {
         expect(row?.label.includes("501(c)(18)(D)")).toBe(true);
         expect(() => reconcileTransferSheet(result, sheet)).not.toThrow();
         expect(() => reconcileTransferSheet(result, bumpRow(sheet, "Form 1040", "Sch 1 L24f"))).toThrow();
+      },
+    });
+  });
+
+  it("reduces Schedule 1 line 24f for Code H excess instead of adding Code D to Form 1040 line 1h", () => {
+    const draft: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "single",
+      roundingMode: "cents",
+      state: "none",
+      primaryAge: 40,
+      w2s: [
+        {
+          id: "w1",
+          owner: "primary",
+          employer: "Employer",
+          box1WagesCents: d(60_000),
+          box2FedWithheldCents: 0,
+          box12: [
+            { code: "D", amountCents: d(20_000) },
+            { code: "H", amountCents: d(5_000) },
+          ],
+        },
+      ],
+    };
+    const input = TaxReturnInputSchema.parse(draft);
+    const result = calculateReturn(input);
+    const federal = result.federal;
+    expect(result.invariants).toEqual([]);
+    expect(federal.electiveDeferrals?.primary?.section501c18dExcessCents).toBe(d(1_500));
+    expect(federal.electiveDeferrals?.totalTaxableExcessAddBackCents).toBe(0);
+    expect(federal.section501c18dCents).toBe(d(3_500));
+    expect(federal.schedule1Line24fCents).toBe(d(3_500));
+    expect(federal.wagesCents).toBe(d(60_000));
+    expect(federal.agiCents).toBe(d(56_500));
+    expect(result.warnings.map((warning) => warning.code)).toContain("EXCESS_402G_SECTION501C18D_ONLY");
+    const f1040 = mapForm1040Fields(input, result);
+    expect(f1040.text[FORM_1040_FIELDS.line1hOtherEarnedIncome]).toBeUndefined();
+    expect(f1040.text[FORM_1040_FIELDS.line1hOtherEarnedIncomeType]).toBeUndefined();
+    expect(parseDollars(f1040.text[FORM_1040_FIELDS.line1zTotalWages])).toBe(d(60_000));
+    expect(parseDollars(f1040.text[FORM_1040_FIELDS.line10Adjustments])).toBe(d(3_500));
+    expect(parseDollars(f1040.text[FORM_1040_FIELDS.line11aAgi])).toBe(d(56_500));
+  });
+
+  it("balances printed Form 1040 wages, adjustments, and AGI for half-dollar Code H amounts", () => {
+    runProperty({
+      name: "section-501c18d-half-dollar-1040-balance",
+      runs: 120,
+      baseSeed: 0x501c_18df,
+      generate: (rng) => ({
+        roundingMode: rng.pick(["cents", "wholeDollar"] as const),
+        wagesCents: d(rng.int(25_000, 140_000)),
+        codeHCents: rng.cents(1, 12_000, true),
+      }),
+      check: (g) => {
+        const draft: TaxReturnInputDraft = {
+          taxYear: 2025,
+          filingStatus: "single",
+          roundingMode: g.roundingMode,
+          state: "none",
+          w2s: [
+            {
+              id: "w1",
+              owner: "primary",
+              employer: "Employer",
+              box1WagesCents: g.wagesCents,
+              box2FedWithheldCents: 0,
+              box12: [{ code: "H", amountCents: g.codeHCents }],
+            },
+          ],
+        };
+        const input = TaxReturnInputSchema.parse(draft);
+        const result = calculateReturn(input);
+        const f1040 = mapForm1040Fields(input, result);
+        const s1 = mapSchedule1Fields(input, result);
+        const printed1z = parseDollars(f1040.text[FORM_1040_FIELDS.line1zTotalWages]);
+        const printed10 = parseDollars(f1040.text[FORM_1040_FIELDS.line10Adjustments]);
+        const printed11a = parseDollars(f1040.text[FORM_1040_FIELDS.line11aAgi]);
+        const printed24f = parseDollars(s1.text[SCHEDULE_1_FIELDS.line24fSection501c18d]);
+        expect(result.invariants).toEqual([]);
+        expect(printed10).toBe(printed24f);
+        expect(printed1z - printed10).toBe(printed11a);
+        expect(printed11a).toBe(parseDollars(f1040.text[FORM_1040_FIELDS.line11bAgiPage2]));
+        expect(printed10).toBe(result.federal.adjustmentsCents);
+        expect(printed11a).toBe(result.federal.agiCents);
       },
     });
   });

@@ -158,9 +158,9 @@ function evaluateOwnerElectiveDeferrals(
   const inCatchUpBandWithMissingAge = ageMissingAboveBase && totalDeferralsCents <= limits.maxPossibleCombinedLimitCents;
   const effectiveLimitCents = ownerAge !== undefined ? limits.combinedLimitCents : limits.maxPossibleCombinedLimitCents;
   const rawExcessCents = Math.max(0, sumSafeCents([totalDeferralsCents, -effectiveLimitCents]));
-  const rawPretaxExcessCents = Math.min(rawExcessCents, pretaxDeferralsCents);
+  const rawSection501c18dExcessCents = Math.min(rawExcessCents, section501c18dDeferralsCents);
+  const rawPretaxExcessCents = Math.min(sumSafeCents([rawExcessCents, -rawSection501c18dExcessCents]), pretaxDeferralsCents);
   const rawRothExcessCents = sumSafeCents([rawExcessCents, -rawPretaxExcessCents]);
-  const rawSection501c18dExcessCents = Math.min(rawRothExcessCents, section501c18dDeferralsCents);
   const rawDesignatedRothExcessCents = sumSafeCents([rawRothExcessCents, -rawSection501c18dExcessCents]);
 
   let excessCents = rawExcessCents;
@@ -212,7 +212,7 @@ function evaluateOwnerElectiveDeferrals(
         : "";
     const allocationNote =
       rothDeferralsCents > 0 && pretaxDeferralsCents > 0
-        ? " This estimate allocates excess to pre-tax contributions first. Confirm the allocation with your plans before filing. Roth corrections already included in wages must be excluded from line 1h."
+        ? " This estimate allocates excess to section 501(c)(18)(D) and pre-tax contributions first. Confirm the allocation with your plans before filing. Roth corrections already included in wages must be excluded from line 1h."
         : "";
     if (rawPretaxExcessCents === 0 && rawDesignatedRothExcessCents > 0 && rawSection501c18dExcessCents === 0) {
       warnings.push({
@@ -223,7 +223,7 @@ function evaluateOwnerElectiveDeferrals(
     } else if (rawPretaxExcessCents === 0 && rawSection501c18dExcessCents > 0 && rawDesignatedRothExcessCents === 0) {
       warnings.push({
         code: "EXCESS_402G_SECTION501C18D_ONLY",
-        message: `${owner} section 501(c)(18)(D) elective deferrals (${formatUsd(section501c18dDeferralsCents)}) exceed the ${taxYear} IRC §402(g) limit (${formatUsd(effectiveLimitCents)}) by ${formatUsd(rawSection501c18dExcessCents)}. No amount is added to Form 1040 line 1h because section 501(c)(18)(D) deferrals are already included in W-2 Box 1 wages. Request a corrective distribution by ${deadline} under IRC §402(g)(2).${note403b}${allocationNote}${planNote}`,
+        message: `${owner} section 501(c)(18)(D) elective deferrals (${formatUsd(section501c18dDeferralsCents)}) exceed the ${taxYear} IRC §402(g) limit (${formatUsd(effectiveLimitCents)}) by ${formatUsd(rawSection501c18dExcessCents)}. No amount is added to Form 1040 line 1h because section 501(c)(18)(D) deferrals are already included in W-2 Box 1 wages; the excess reduces the Schedule 1 line 24f deduction. Request a corrective distribution by ${deadline} under IRC §402(g)(2).${note403b}${allocationNote}${planNote}`,
         target: firstTarget,
       });
     } else if (rawPretaxExcessCents === 0 && rawRothExcessCents > 0) {

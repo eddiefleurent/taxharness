@@ -1,7 +1,7 @@
 import type { TaxReturnInputDraft } from "../../../src/tax/core/schemas.js";
 import { sumSafeCents } from "../../../src/tax/engine.js";
 import { type California179Allowance, groupDepreciation } from "./depreciation.js";
-import { statedNo } from "./family.js";
+import { gateStatedNo, statedNo } from "./family.js";
 import type { Fields } from "./fields.js";
 
 function scheduleCIncluded(row: Fields): boolean {
@@ -55,7 +55,10 @@ export function californiaAdjustments(data: Fields, form: Fields, followStatedNo
   return { caScheduleCaAdditionsCents: additions, caScheduleCaSubtractionsCents: subtractions, caUseTaxCents: useTax };
 }
 
-export function newYorkCredits(forms: Fields): Pick<TaxReturnInputDraft, "nyRealPropertyTaxCredit" | "nyStarCreditCents"> {
+export function newYorkCredits(
+  forms: Fields,
+  followStatedNo = false,
+): Pick<TaxReturnInputDraft, "nyRealPropertyTaxCredit" | "nyStarCreditCents"> {
   const rent = forms.group("ny_IT214");
   rent.ignore("address_for_qualifying_property", "street_address", "city", "zip", "exempt_property_taxes");
   const owner = rent.value("owner_type");
@@ -80,7 +83,10 @@ export function newYorkCredits(forms: Fields): Pick<TaxReturnInputDraft, "nyReal
   rent.ignore("property_taxes_paid", "reside_in_nursing_home");
   rent.finish();
   const star = forms.group("ny_IT119");
-  const underpaid = sumSafeCents([star.dollars("underpayment_amount1"), star.dollars("underpayment_amount2")]);
+  const underpaid = sumSafeCents([
+    gateStatedNo(star, "received_star_notice", star.dollars("underpayment_amount1"), followStatedNo),
+    gateStatedNo(star, "received_star_notice", star.dollars("underpayment_amount2"), followStatedNo),
+  ]);
   star.ignore("received_star_notice");
   star.ignore(...Object.keys(star.data).filter((key) => /^(star_|property\d|have_|who_)/.test(key)));
   star.finish();

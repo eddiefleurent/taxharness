@@ -31,9 +31,7 @@ const filingStatuses: ReadonlyMap<unknown, TaxReturnInput["filingStatus"]> = new
 ]);
 
 function gate(fields: Fields, flag: string, amount: number, followStatedNo: boolean): number {
-  if (!familyHelpers.statedNo(fields.value(flag)) || amount === 0) return amount;
-  fields.warnings.push(`Contradiction at ${fields.path}.${flag}: ${followStatedNo ? "followed No" : "used stated amount"}`);
-  return followStatedNo ? 0 : amount;
+  return familyHelpers.gateStatedNo(fields, flag, amount, followStatedNo);
 }
 
 function statePayments(input: Fields, state: Jurisdiction, followStatedNo: boolean): Partial<TaxReturnInputDraft> {
@@ -54,7 +52,10 @@ function statePayments(input: Fields, state: Jurisdiction, followStatedNo: boole
       form,
       gate(form, "subject_to_use_tax", form.dollars("use_tax"), followStatedNo),
     );
-    stateAdjustments = { ...newYorkCredits(forms), nyModifications: familyHelpers.nyModifications(forms.group("form_IT225")) };
+    stateAdjustments = {
+      ...newYorkCredits(forms, followStatedNo),
+      nyModifications: familyHelpers.nyModifications(forms.group("form_IT225")),
+    };
     forms.finish();
     composition.finish();
     ny.finish();
@@ -80,7 +81,7 @@ function statePayments(input: Fields, state: Jurisdiction, followStatedNo: boole
   const priorFlag = state === "va" ? "applied_refund_from_prior_year" : "applied_py_refund";
   const prior = gate(form, priorFlag, form.dollars("applied_from_prior_year"), followStatedNo);
   const extension = gate(form, "paid_extension", form.dollars("extension_payment"), followStatedNo);
-  const il = state === "il" ? familyHelpers.illinoisInputs(data, form) : undefined;
+  const il = state === "il" ? familyHelpers.illinoisInputs(data, form, followStatedNo) : undefined;
   const vaInputs = state === "va" ? vaFormInputs(data, form, gate, followStatedNo) : {};
   form.finish();
   data.finish();
@@ -271,7 +272,11 @@ export function mapHousehold(
   const draft: TaxReturnInputDraft = {
     ...documents.data,
     form1099Rs: applyRetirementHints(documents.data.form1099Rs ?? [], retirement),
-    form8962: marketplaceInput(data, (filingStatus === "mfj" ? 2 : 1) + (family.federalDependentCredits?.dependents?.length ?? 0)),
+    form8962: marketplaceInput(
+      data,
+      (filingStatus === "mfj" ? 2 : 1) + (family.federalDependentCredits?.dependents?.length ?? 0),
+      followStatedNo,
+    ),
     scheduleR: scheduleRInput(data, form),
     niitAdditionalModificationsCents: data.group("f8960").dollars("additionalMods"),
     form8606: retirement.form8606,

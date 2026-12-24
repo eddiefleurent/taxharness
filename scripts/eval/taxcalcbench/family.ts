@@ -125,7 +125,7 @@ export function familyInputs(
   };
 }
 
-export function illinoisInputs(data: Fields, form: Fields) {
+export function illinoisInputs(data: Fields, form: Fields, followStatedNo = false) {
   const property = data.group("il_sch_ilicr");
   const educationExpensesCents = sumSafeCents(
     property
@@ -141,14 +141,17 @@ export function illinoisInputs(data: Fields, form: Fields) {
   const expenses = data.group("il_sch_il1299_c").group("il_step2");
   const propertyTaxCents = Math.max(
     0,
-    sumSafeCents([property.dollars("step2_property_tax"), -property.dollars("step2_business_prop_tax_deduction_amt")]),
+    sumSafeCents([
+      gateStatedNo(property, "paid_property_tax", property.dollars("step2_property_tax"), followStatedNo),
+      -gateStatedNo(property, "paid_property_tax", property.dollars("step2_business_prop_tax_deduction_amt"), followStatedNo),
+    ]),
   );
   property.ignore("paid_property_tax");
   const result = {
     propertyTaxCents,
     primaryEducatorCents: expenses.dollars("materials_supplies_credit_pri_qualified_exp"),
     spouseEducatorCents: expenses.dollars("materials_supplies_credit_spo_qualified_exp"),
-    useTaxCents: form.dollars("use_tax"),
+    useTaxCents: gateStatedNo(form, "paid_use_tax", form.dollars("use_tax"), followStatedNo),
   };
   form.ignore("paid_use_tax");
   const ilScheduleMOtherAdditionsCents = sumSafeCents(
@@ -184,6 +187,12 @@ export function statedYes(value: unknown): boolean {
 
 export function statedNo(value: unknown): boolean {
   return value === false || (typeof value === "string" && value.trim().toLowerCase() === "no");
+}
+
+export function gateStatedNo(fields: Fields, flag: string, amount: number, followStatedNo: boolean): number {
+  if (!statedNo(fields.value(flag)) || amount === 0) return amount;
+  fields.warnings.push(`Contradiction at ${fields.path}.${flag}: ${followStatedNo ? "followed No" : "used stated amount"}`);
+  return followStatedNo ? 0 : amount;
 }
 
 export function nyLocalResidencyInputs(form: Fields, useTaxCents: number): TaxReturnInputDraft["nyLocalResidency"] {

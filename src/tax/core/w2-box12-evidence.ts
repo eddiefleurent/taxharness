@@ -15,16 +15,23 @@ export interface Section501c18dResult {
   schedule1Line24fCents: number;
 }
 
+interface Section501c18dExcessSource {
+  primary?: { section501c18dExcessCents?: number } | number;
+  spouse?: { section501c18dExcessCents?: number } | number;
+}
+
 export function evaluateSection501c18d(
   w2s: TaxReturnInputDraft["w2s"],
   includesSpouseWages: boolean,
-  math: Pick<LineMath, "applyRationalRate">,
+  math: Pick<LineMath, "applyRationalRate"> & Partial<Pick<LineMath, "line">>,
+  section501c18dExcess?: Partial<Record<"primary" | "spouse", number>> | Section501c18dExcessSource,
 ): Section501c18dResult | undefined {
+  const roundLine = math.line ?? ((cents: number) => cents);
   const owners: readonly ("primary" | "spouse")[] = includesSpouseWages ? ["primary", "spouse"] : ["primary"];
   let contributionsCents = 0;
   let compensationCents = 0;
   let compensationLimitCents = 0;
-  let deductionCents = 0;
+  let rawDeductionCents = 0;
   for (const owner of owners) {
     const employers = new Map<string, { wages: number[]; contributions: number[] }>();
     for (const w2 of w2s ?? []) {
@@ -37,10 +44,12 @@ export function evaluateSection501c18d(
       }
       employers.set(name, employer);
     }
+    let ownerContributionsCents = 0;
     const eligible: number[] = [];
     for (const employer of employers.values()) {
       const contributions = sumSafeCents(employer.contributions);
       if (contributions === 0) continue;
+      ownerContributionsCents = sumSafeCents([ownerContributionsCents, contributions]);
       const compensation = sumSafeCents(employer.wages);
       const limit = math.applyRationalRate(compensation, 1n, 4n);
       contributionsCents = sumSafeCents([contributionsCents, contributions]);
@@ -48,9 +57,14 @@ export function evaluateSection501c18d(
       compensationLimitCents = sumSafeCents([compensationLimitCents, limit]);
       eligible.push(Math.min(contributions, limit));
     }
-    deductionCents = sumSafeCents([deductionCents, Math.min(sumSafeCents(eligible), SECTION_501C18D_ANNUAL_LIMIT_CENTS)]);
+    const excessEntry = section501c18dExcess?.[owner];
+    const ownerExcessCents = typeof excessEntry === "number" ? excessEntry : (excessEntry?.section501c18dExcessCents ?? 0);
+    const contributionsAfterExcessCents = Math.max(0, sumSafeCents([ownerContributionsCents, -ownerExcessCents]));
+    const ownerDeductionCents = Math.min(sumSafeCents(eligible), SECTION_501C18D_ANNUAL_LIMIT_CENTS, contributionsAfterExcessCents);
+    rawDeductionCents = sumSafeCents([rawDeductionCents, ownerDeductionCents]);
   }
   if (contributionsCents === 0) return undefined;
+  const deductionCents = roundLine(rawDeductionCents);
   return { contributionsCents, compensationCents, compensationLimitCents, deductionCents, schedule1Line24fCents: deductionCents };
 }
 

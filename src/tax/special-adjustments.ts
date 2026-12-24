@@ -345,12 +345,13 @@ export function evaluateSpecialAdjustmentsForIncome(
   agiBeforeForm2106Cents: number,
   params: ReturnTaxParams,
   math: LineMath,
+  electiveDeferrals?: { primary?: { section501c18dExcessCents?: number }; spouse?: { section501c18dExcessCents?: number } },
 ): SpecialAdjustmentsEval {
   const f2106 = calculateForm2106(input.form2106, agiBeforeForm2106Cents, params, math);
   const f3903 = calculateForm3903(input.form3903, math);
   const legal = calculateLegalFeeAdjustments(input.legalFeeAdjustments, math);
   const educatorExcess = calculateEducatorExcessItemizedCents(input.educatorExpenses, params, math);
-  const section501c18d = evaluateSection501c18d(input.w2s, params.includesSpouseWages, math);
+  const section501c18d = evaluateSection501c18d(input.w2s, params.includesSpouseWages, math, electiveDeferrals);
   const schedule1Line12Cents = f2106?.result.schedule1Line12Cents ?? 0;
   const schedule1Line14Cents = f3903?.result.schedule1Line14Cents ?? 0;
   const schedule1Line24fCents = section501c18d?.deductionCents ?? 0;
@@ -361,7 +362,7 @@ export function evaluateSpecialAdjustmentsForIncome(
       ? [
           {
             code: "SECTION_501C18D_DEDUCTION_CAPPED",
-            message: `W-2 Box 12 code H contributions (${formatUsd(section501c18d.contributionsCents)}) exceed the section 501(c)(18)(D) deduction limit of $7,000 or 25% of compensation; ${formatUsd(section501c18d.deductionCents)} is deducted on Schedule 1 line 24f.`,
+            message: `W-2 Box 12 code H contributions (${formatUsd(section501c18d.contributionsCents)}) are limited by the section 501(c)(18)(D) deduction cap of $7,000 or 25% of compensation and the IRC §402(g) elective deferral limit; ${formatUsd(section501c18d.deductionCents)} is deducted on Schedule 1 line 24f.`,
           },
         ]
       : [];
