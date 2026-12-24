@@ -163,7 +163,7 @@ function parseDictEnd(
   start: number,
   maxEnd: number,
   pivot: number,
-  budget: { remaining: number },
+  budget: { remaining: number; failedStarts?: ReadonlySet<number> },
   innerStart: number | null,
   excluded?: ByteRange[],
 ): { end: number; sawPivot: boolean } | null {
@@ -174,7 +174,7 @@ function parseDictEnd(
   while (i < maxEnd) {
     if (budget.remaining <= 0) return null;
     budget.remaining -= 1;
-    if (innerStart !== null && i === innerStart) return null;
+    if ((innerStart !== null && i === innerStart) || budget.failedStarts?.has(i)) return null;
     if (i === pivot && depth === 1 && arrayDepth === 0) sawPivot = true;
     const b = bytes[i];
     if (b === undefined) return null;
@@ -212,7 +212,8 @@ export function findEnclosingDict(
   const scanWindow = scanBudget ? Math.max(MAX_DICT_SCAN_BYTES, Math.min(bytes.length, initial)) : MAX_DICT_SCAN_BYTES;
   const cachedFloor = scanCache && pivot >= scanCache.safeBelow ? scanCache.safeBelow : 0;
   const minStart = Math.max(0, pivot - scanWindow, cachedFloor);
-  const budget = { remaining: initial };
+  const failedStarts = new Set<number>();
+  const budget: { remaining: number; failedStarts?: ReadonlySet<number> } = { remaining: initial, failedStarts };
   const finish = (res: { start: number; end: number } | null) => {
     if (scanBudget) scanBudget.remaining -= initial - Math.max(0, budget.remaining);
     return res;
@@ -234,7 +235,8 @@ export function findEnclosingDict(
         if (parsed?.sawPivot && parsed.end > pivot) {
           best = { start, end: parsed.end };
           sawLexicalOpener = false;
-        } else if (!parsed || parsed.end > pivot) safePrefix = false;
+        } else if (parsed === null && best === null) failedStarts.add(start);
+        else if (parsed && parsed.end > pivot) safePrefix = false;
       }
       i -= 1;
     }

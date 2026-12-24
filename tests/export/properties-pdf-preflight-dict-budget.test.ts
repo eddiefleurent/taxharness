@@ -405,6 +405,32 @@ describe("compressed PDF scan work", () => {
     });
   });
 
+  it("accepts valid PDFs whose 1 MiB plain-text attachment contains unmatched dictionary openers before /Type /ObjStm markers", async () => {
+    await runAsyncProperty({
+      name: "unmatched plain-text dictionary openers do not exhaust preflight budget",
+      runs: 4,
+      baseSeed: 0x0f1a_009b,
+      generate: (rng) => ({
+        lead: rng.int(0, 64),
+        gap: rng.int(8, 256),
+        padLength: 1024 * 1024 - rng.int(0, 2048),
+        markerCount: rng.int(1, 3),
+      }),
+      check: async ({ lead, gap, padLength, markerCount }) => {
+        const doc = await PDFDocument.create();
+        doc.addPage([200, 200]);
+        const markerText = Array.from({ length: markerCount }, (_, idx) => `/Type /ObjStm attachment line ${idx}`).join("\n");
+        const body = encoder.encode(`${"P".repeat(lead)}<<\n${"Q".repeat(gap)}<<\n${"A".repeat(padLength)}\n${markerText}\n`);
+        doc.context.register(PDFRawStream.of(doc.context.obj({ Type: "EmbeddedFile", Length: body.byteLength }), body));
+        const bytes = await doc.save({ useObjectStreams: false });
+        expect(preflightPdfStructure(bytes, 20_000_000)).toEqual({ compressed: false });
+        await expect(preflightPdfBytes(bytes, 20_000_000)).resolves.toEqual({ compressed: false });
+        const loaded = await PDFDocument.load(bytes);
+        expect(loaded.getPageCount()).toBe(1);
+      },
+    });
+  });
+
   it.each([3, 6])("accepts an uncompressed stream whose long line begins with %i /Type comment prefixes", async (count) => {
     await runAsyncProperty({
       name: "stream body comment lookahead stays linear and bounded",
