@@ -10,7 +10,6 @@ import { SUPPORTING_FORMS } from "../../src/tax/supporting-forms.js";
 
 const dollars = (n: number) => n * 100;
 const IRS_2025_SECTION_179_CAP_SINGLE = dollars(2_500_000);
-const IRS_2025_SECTION_179_CAP_MFS = dollars(1_250_000);
 const IRS_2025_SECTION_179_PHASEOUT_THRESHOLD = dollars(4_000_000);
 const OASDI_WAGE_BASE_2025 = dollars(176_100);
 
@@ -26,9 +25,10 @@ function irsForm4562Oracle(args: {
   priorCarryforwardCents: number;
   activeBusinessIncomeBefore179Cents: number;
 }) {
-  const dollarLimitCents = args.filingStatus === "mfs" ? IRS_2025_SECTION_179_CAP_MFS : IRS_2025_SECTION_179_CAP_SINGLE;
+  const dollarLimitCents = IRS_2025_SECTION_179_CAP_SINGLE;
   const phaseoutReductionCents = Math.max(0, args.directPropertyCostCents - IRS_2025_SECTION_179_PHASEOUT_THRESHOLD);
-  const reducedDollarLimitCents = Math.max(0, dollarLimitCents - phaseoutReductionCents);
+  const preSplitReducedCents = Math.max(0, dollarLimitCents - phaseoutReductionCents);
+  const reducedDollarLimitCents = args.filingStatus === "mfs" ? halfUp(BigInt(preSplitReducedCents), 2n) : preSplitReducedCents;
   const directEligibleCents = Math.min(args.directElected179Cents, args.directPropertyCostCents);
   const directTentativeCents = Math.min(directEligibleCents, reducedDollarLimitCents);
   const remainingCapForK1Cents = Math.max(0, reducedDollarLimitCents - directTentativeCents);
