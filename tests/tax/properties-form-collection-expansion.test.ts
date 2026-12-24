@@ -248,6 +248,93 @@ describe("form collection expansion and double-count guards", () => {
     );
   });
 
+  it("property: adding form1098s to a lump-sum itemized return without scheduleA preserves the lump deduction and its warning", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 100_000, max: 5_000_000 }),
+        fc.integer({ min: 100_000, max: 3_000_000 }),
+        fc.integer({ min: 0, max: 1_000_000 }),
+        (lumpCents, interestCents, taxCents) => {
+          const lumpOnly = calculateReturn({ ...BASE_SINGLE_2025, itemizedDeductionsCents: lumpCents });
+          const with1098 = calculateReturn({
+            ...BASE_SINGLE_2025,
+            itemizedDeductionsCents: lumpCents,
+            form1098s: [
+              {
+                id: "m1",
+                lender: "Lender A",
+                box1MortgageInterestCents: interestCents,
+                box6PointsPaidCents: 0,
+                box10PropertyTaxesCents: taxCents,
+              },
+            ],
+          });
+          expect(with1098.invariants).toEqual([]);
+          expect(with1098.federal.deductionUsed).toBe(lumpOnly.federal.deductionUsed);
+          expect(with1098.federal.deductionCents).toBe(lumpOnly.federal.deductionCents);
+          expect(with1098.federal.totalTaxCents).toBe(lumpOnly.federal.totalTaxCents);
+          expect(with1098.federal.scheduleA).toBeUndefined();
+          expect(with1098.warnings.some((w) => w.code === "LUMP_SUM_ITEMIZED_DEDUCTIONS")).toBe(true);
+          expect(with1098.warnings.some((w) => w.code === "FORM_1098_SCHEDULE_A_MISMATCH")).toBe(true);
+        },
+      ),
+      { numRuns: 25 },
+    );
+  });
+
+  it("property: form1098s fills only unentered scheduleA fields and preserves entered fields without double-counting", () => {
+    fc.assert(
+      fc.property(
+        fc.oneof(fc.constant(0), fc.integer({ min: 100_000, max: 3_000_000 })),
+        fc.integer({ min: 0, max: 3_000_000 }),
+        fc.oneof(fc.constant(0), fc.integer({ min: 100_000, max: 1_000_000 })),
+        fc.integer({ min: 0, max: 1_000_000 }),
+        fc.integer({ min: 100_000, max: 60_000_000 }),
+        fc.integer({ min: 0, max: 200_000 }),
+        (enteredInterestCents, formInterestCents, enteredTaxCents, formTaxCents, balanceCents, formPmiCents) => {
+          const partial = calculateReturn({
+            ...BASE_SINGLE_2025,
+            scheduleA: {
+              mortgageInterestCents: enteredInterestCents,
+              mortgageAverageBalanceCents: balanceCents,
+              realEstateTaxesCents: enteredTaxCents,
+            },
+            form1098s: [
+              {
+                id: "m1",
+                lender: "Lender A",
+                box1MortgageInterestCents: formInterestCents,
+                box6PointsPaidCents: 0,
+                box2OutstandingPrincipalCents: balanceCents,
+                box5MortgageInsurancePremiumsCents: formPmiCents,
+                box10PropertyTaxesCents: formTaxCents,
+              },
+            ],
+          });
+          const expectedInterestCents = enteredInterestCents > 0 ? enteredInterestCents : formInterestCents;
+          const direct = calculateReturn({
+            ...BASE_SINGLE_2025,
+            scheduleA: {
+              mortgageInterestCents: expectedInterestCents,
+              mortgageAverageBalanceCents: balanceCents,
+              mortgageInsurancePremiumsCents: formPmiCents,
+              realEstateTaxesCents: enteredTaxCents > 0 ? enteredTaxCents : formTaxCents,
+            },
+          });
+          expect(partial.invariants).toEqual([]);
+          expect(partial.federal.totalTaxCents).toBe(direct.federal.totalTaxCents);
+          expect(partial.federal.deductionCents).toBe(direct.federal.deductionCents);
+          expect(partial.federal.scheduleA?.mortgageInterestCents).toBe(expectedInterestCents);
+          const disagrees =
+            (enteredInterestCents > 0 && enteredInterestCents !== formInterestCents) ||
+            (enteredTaxCents > 0 && enteredTaxCents !== formTaxCents);
+          expect(partial.warnings.some((w) => w.code === "FORM_1098_SCHEDULE_A_MISMATCH")).toBe(disagrees);
+        },
+      ),
+      { numRuns: 30 },
+    );
+  });
+
   it("preserves supplemental scheduleA and form982 fields when folding raw arrays", () => {
     const withCharity = calculateReturn({
       ...BASE_SINGLE_2025,

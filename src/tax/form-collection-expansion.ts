@@ -12,18 +12,6 @@ interface ExpandedFormCollections {
   warnings: EngineWarning[];
 }
 
-function hasScheduleAMortgageOrPropertyTax(scheduleA: ScheduleAInput | undefined): boolean {
-  if (!scheduleA) return false;
-  return (
-    scheduleA.mortgageInterestCents > 0 ||
-    (scheduleA.realEstateTaxesCents ?? 0) > 0 ||
-    (scheduleA.mortgageAverageBalanceCents ?? 0) > 0 ||
-    (scheduleA.mortgageInsurancePremiumsCents ?? 0) > 0 ||
-    (scheduleA.mortgagePreDec2017AverageBalanceCents ?? 0) > 0 ||
-    (scheduleA.mortgagePostDec2017AverageBalanceCents ?? 0) > 0
-  );
-}
-
 function foldForm1098s(input: TaxReturnInput, warnings: EngineWarning[]): ScheduleAInput | undefined {
   const form1098s = input.form1098s;
   if (!form1098s || form1098s.length === 0) return input.scheduleA;
@@ -44,35 +32,44 @@ function foldForm1098s(input: TaxReturnInput, warnings: EngineWarning[]): Schedu
     });
   }
   if (!hasTotals) return input.scheduleA;
-  if (hasScheduleAMortgageOrPropertyTax(input.scheduleA)) {
-    const cur = input.scheduleA;
-    if (cur) {
-      const hasSplitBalance =
-        cur.mortgagePreDec2017AverageBalanceCents !== undefined || cur.mortgagePostDec2017AverageBalanceCents !== undefined;
-      const curBalanceCents = hasSplitBalance
-        ? sumSafeCents([cur.mortgagePreDec2017AverageBalanceCents ?? 0, cur.mortgagePostDec2017AverageBalanceCents ?? 0])
-        : (cur.mortgageAverageBalanceCents ?? 0);
-      const disagrees =
-        cur.mortgageInterestCents !== mortgageInterestCents ||
-        (cur.realEstateTaxesCents ?? 0) !== propertyTaxesCents ||
-        (cur.mortgageInsurancePremiumsCents ?? 0) !== box5PmiCents ||
-        curBalanceCents !== box2PrincipalCents;
-      if (disagrees) {
-        warnings.push({
-          code: "FORM_1098_SCHEDULE_A_MISMATCH",
-          message: `Explicit scheduleA mortgage/property-tax totals were preserved to avoid double-counting, but they differ from the sum of ${form1098s.length} Form 1098 record(s) (interest/points ${formatUsd(mortgageInterestCents)}, property tax ${formatUsd(propertyTaxesCents)}). Reconcile scheduleA against form1098s before filing.`,
-        });
-      }
-    }
+  if (!input.scheduleA && input.itemizedDeductionsCents > 0) {
+    warnings.push({
+      code: "FORM_1098_SCHEDULE_A_MISMATCH",
+      message: `Explicit itemizedDeductionsCents (${formatUsd(input.itemizedDeductionsCents)}) lump sum was preserved because a Schedule A breakdown formed from the sum of ${form1098s.length} Form 1098 record(s) (interest/points ${formatUsd(mortgageInterestCents)}, property tax ${formatUsd(propertyTaxesCents)}) would replace the lump sum. Reconcile itemizedDeductionsCents against form1098s, or replace the lump sum with explicit scheduleA detail, before filing.`,
+    });
     return input.scheduleA;
   }
   const base = input.scheduleA ?? ScheduleAInputSchema.parse({});
+  const hasSplitBalance =
+    base.mortgagePreDec2017AverageBalanceCents !== undefined || base.mortgagePostDec2017AverageBalanceCents !== undefined;
+  const curBalanceCents = hasSplitBalance
+    ? sumSafeCents([base.mortgagePreDec2017AverageBalanceCents ?? 0, base.mortgagePostDec2017AverageBalanceCents ?? 0])
+    : (base.mortgageAverageBalanceCents ?? 0);
+  const enteredMortgageInterestCents = base.mortgageInterestCents ?? 0;
+  const enteredPmiCents = base.mortgageInsurancePremiumsCents ?? 0;
+  const enteredPropertyTaxesCents = base.realEstateTaxesCents ?? 0;
+  const disagrees =
+    (enteredMortgageInterestCents > 0 && enteredMortgageInterestCents !== mortgageInterestCents) ||
+    (enteredPropertyTaxesCents > 0 && enteredPropertyTaxesCents !== propertyTaxesCents) ||
+    (enteredPmiCents > 0 && enteredPmiCents !== box5PmiCents) ||
+    (curBalanceCents > 0 && curBalanceCents !== box2PrincipalCents);
+  if (disagrees) {
+    warnings.push({
+      code: "FORM_1098_SCHEDULE_A_MISMATCH",
+      message: `Explicit scheduleA mortgage/property-tax fields were preserved to avoid double-counting, but entered fields differ from the sum of ${form1098s.length} Form 1098 record(s) (interest/points ${formatUsd(mortgageInterestCents)}, property tax ${formatUsd(propertyTaxesCents)}). Reconcile scheduleA against form1098s before filing.`,
+    });
+  }
+  const fillMortgageInterest = enteredMortgageInterestCents === 0 && mortgageInterestCents > 0;
+  const fillBalance = curBalanceCents === 0 && !hasSplitBalance && box2PrincipalCents > 0;
+  const fillPmi = enteredPmiCents === 0 && box5PmiCents > 0;
+  const fillPropertyTaxes = enteredPropertyTaxesCents === 0 && propertyTaxesCents > 0;
+  if (!fillMortgageInterest && !fillBalance && !fillPmi && !fillPropertyTaxes) return input.scheduleA;
   return {
     ...base,
-    ...(mortgageInterestCents > 0 ? { mortgageInterestCents } : {}),
-    ...(box2PrincipalCents > 0 ? { mortgageAverageBalanceCents: box2PrincipalCents } : {}),
-    ...(box5PmiCents > 0 ? { mortgageInsurancePremiumsCents: box5PmiCents } : {}),
-    ...(propertyTaxesCents > 0 ? { realEstateTaxesCents: propertyTaxesCents } : {}),
+    ...(fillMortgageInterest ? { mortgageInterestCents } : {}),
+    ...(fillBalance ? { mortgageAverageBalanceCents: box2PrincipalCents } : {}),
+    ...(fillPmi ? { mortgageInsurancePremiumsCents: box5PmiCents } : {}),
+    ...(fillPropertyTaxes ? { realEstateTaxesCents: propertyTaxesCents } : {}),
   };
 }
 
