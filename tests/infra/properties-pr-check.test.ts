@@ -23,6 +23,10 @@ function workspace(files: readonly string[]): string {
   return root;
 }
 
+function jsStringLiteral(value: string): string {
+  return JSON.stringify(value).replace(/[<>&/\u2028\u2029]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`);
+}
+
 function step(plan: PrCheckPlan, name: string): PrCheckStepPlan {
   const found = plan.steps.find((candidate) => candidate.name === name);
   if (found === undefined) throw new Error(`missing step ${name}`);
@@ -372,7 +376,7 @@ describe("pr-check failure output tail preservation", () => {
   it("keeps the Vitest FAIL summary when a failing step emits more than the print cap", async () => {
     const failTail = "FAIL tests/properties-pr-check.test.ts > keeps failure tail visible\nAssertionError: expected 1 to be 2\n";
     const filler = "✓ passing check line\n".repeat(3_000);
-    const script = `process.stdout.write(${JSON.stringify(filler)}); process.stderr.write(${JSON.stringify(failTail)}); process.exitCode = 1;`;
+    const script = `process.stdout.write(${jsStringLiteral(filler)}); process.stderr.write(${jsStringLiteral(failTail)}); process.exitCode = 1;`;
     const plan: PrCheckPlan = {
       base: "HEAD",
       changed: [],
@@ -425,8 +429,8 @@ describe("pr-check failure output tail preservation", () => {
     const stepScript = (name: string, delayMs: number, fail = false): string =>
       [
         `const fs = require("node:fs");`,
-        `fs.appendFileSync(${JSON.stringify(logFile)}, ${JSON.stringify(`start:${name}\n`)});`,
-        `setTimeout(() => { fs.appendFileSync(${JSON.stringify(logFile)}, ${JSON.stringify(`end:${name}\n`)}); ${fail ? "process.exitCode = 1;" : ""} }, ${delayMs});`,
+        `fs.appendFileSync(${jsStringLiteral(logFile)}, ${jsStringLiteral(`start:${name}\n`)});`,
+        `setTimeout(() => { fs.appendFileSync(${jsStringLiteral(logFile)}, ${jsStringLiteral(`end:${name}\n`)}); ${fail ? "process.exitCode = 1;" : ""} }, ${delayMs});`,
       ].join(" ");
     const makeStep = (name: string, kind: PrCheckStepPlan["kind"], delayMs: number, fail = false): PrCheckStepPlan => ({
       name,

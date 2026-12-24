@@ -136,18 +136,13 @@ async function traceTsEntrypoints(entrypoints: readonly string[], cwd: string): 
 }
 
 function globToRegExp(pattern: string): RegExp {
-  let out = "^";
-  for (let i = 0; i < pattern.length; i++) {
-    const ch = pattern[i] ?? "";
-    if (ch === "*") {
-      const dbl = pattern[i + 1] === "*";
-      out += dbl ? (pattern[i + 2] === "/" ? "(?:.*/)?" : ".*") : "[^/]*";
-      if (dbl) i += pattern[i + 2] === "/" ? 2 : 1;
-    } else {
-      out += ch === "?" ? "[^/]" : "\\^$.|+()[]{}".includes(ch) ? `\\${ch}` : ch;
-    }
-  }
-  return new RegExp(`${out}$`);
+  const literal = pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const body = literal
+    .replace(/\\\*\\\*\//g, "(?:.*/)?")
+    .replace(/\\\*\\\*/g, ".*")
+    .replace(/\\\*/g, "[^/]*")
+    .replace(/\\\?/g, "[^/]");
+  return new RegExp(`^${body}$`);
 }
 
 function walkFiles(dir: string, out: string[]): void {

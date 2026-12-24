@@ -8,6 +8,14 @@ import {
 } from "../../scripts/verify/verify-provisional-2026-gov.js";
 import { PROVISIONAL_2026_PARAMS, type ProvisionalParamEntry } from "../../src/tax/states/provisional-params.js";
 
+function hostnameOf(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
 describe("verify-provisional-2026-gov", () => {
   it("passes offline validation against the repository registry and docs/VERIFICATION_GAPS.md", () => {
     const report = auditProvisional2026Params();
@@ -64,7 +72,8 @@ describe("verify-provisional-2026-gov", () => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       const method = init?.method ?? "GET";
       calls.push({ url, method });
-      if (method === "HEAD" && url.includes("arkansas.gov")) {
+      const host = hostnameOf(url);
+      if (method === "HEAD" && (host === "arkansas.gov" || host.endsWith(".arkansas.gov"))) {
         return new Response(null, { status: 405 });
       }
       return new Response(null, { status: 200 });
@@ -95,6 +104,6 @@ describe("verify-provisional-2026-gov", () => {
       { url: PROVISIONAL_2026_GOV_SOURCES.AR_TAX_TABLES_2026_ESTIMATE.url, ok: true, status: 200 },
       { url: PROVISIONAL_2026_GOV_SOURCES.DC_STANDARD_DEDUCTION_2026_ESTIMATE.url, ok: true, status: 200 },
     ]);
-    expect(calls.some((call) => call.method === "GET" && call.url.includes("arkansas.gov"))).toBe(true);
+    expect(calls.some((call) => call.method === "GET" && hostnameOf(call.url).endsWith(".arkansas.gov"))).toBe(true);
   });
 });

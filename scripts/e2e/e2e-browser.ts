@@ -6,6 +6,19 @@ import { z } from "zod";
 
 const AB = "./node_modules/.bin/agent-browser";
 
+const JS_STRING_LITERAL_ESCAPES: Partial<Record<string, string>> = {
+  "<": "\\u003C",
+  ">": "\\u003E",
+  "&": "\\u0026",
+  "/": "\\u002F",
+  "\u2028": "\\u2028",
+  "\u2029": "\\u2029",
+};
+
+export function jsStringLiteral(value: string): string {
+  return JSON.stringify(value).replace(/[<>&/\u2028\u2029]/g, (ch) => JS_STRING_LITERAL_ESCAPES[ch] ?? ch);
+}
+
 export class BrowserSession {
   readonly name: string;
 
@@ -110,7 +123,7 @@ export class BrowserSession {
   private resolveButton(name: string): { label: string; role: "button" | "tab" } | undefined {
     const resolved = this.eval(`(() => {
       const normalize = (value) => value.replace(/\\s+/g, " ").trim();
-      const wanted = normalize(${JSON.stringify(name)});
+      const wanted = normalize(${jsStringLiteral(name)});
       const countSuffix = /^\\(\\d+ (?:clue|clues|line|lines|page|pages)\\)$/;
       const allMatches = [...document.querySelectorAll("button")].filter((candidate) => {
         const label = normalize(candidate.getAttribute("aria-label") || candidate.textContent || "");

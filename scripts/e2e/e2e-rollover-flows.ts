@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { assertDomAudit } from "./e2e-a11y.js";
 import type { BrowserSession } from "./e2e-browser.js";
-import { requireIncludes } from "./e2e-browser.js";
+import { jsStringLiteral, requireIncludes } from "./e2e-browser.js";
 import { openWorkbenchWithSample } from "./e2e-sample-flow.js";
 
 const evidence = (page: number, printedLabel: string) => ({ page, printedLabel, legibility: "clear", sourceKind: "byok_pdf" });
@@ -37,7 +37,7 @@ function stubExtraction(session: BrowserSession, draft: unknown): void {
     window.fetch = (input, init) => {
       if (String(input instanceof Request ? input.url : input).includes("/api/filed-packet/extract")) {
         window.__taxharnessExtractCalls += 1;
-        return Promise.resolve(new Response(${JSON.stringify(JSON.stringify({ draft }))}, { status: 200, headers: { "content-type": "application/json" } }));
+        return Promise.resolve(new Response(${jsStringLiteral(JSON.stringify({ draft }))}, { status: 200, headers: { "content-type": "application/json" } }));
       }
       return original(input, init);
     };
@@ -46,9 +46,9 @@ function stubExtraction(session: BrowserSession, draft: unknown): void {
 }
 
 function openSummary(session: BrowserSession, text: string): void {
-  session.waitFn(`[...document.querySelectorAll("summary")].some((s) => s.textContent.includes(${JSON.stringify(text)}))`);
+  session.waitFn(`[...document.querySelectorAll("summary")].some((s) => s.textContent.includes(${jsStringLiteral(text)}))`);
   session.eval(`(() => {
-    const summary = [...document.querySelectorAll("summary")].find((s) => s.textContent.includes(${JSON.stringify(text)}));
+    const summary = [...document.querySelectorAll("summary")].find((s) => s.textContent.includes(${jsStringLiteral(text)}));
     if (summary && !summary.parentElement.open) summary.click();
     return "opened";
   })()`);

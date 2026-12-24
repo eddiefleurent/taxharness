@@ -131,7 +131,7 @@ function anonymizeTxfInput(input: TaxReturnInput): TaxReturnInput {
   };
 }
 function escapeCell(text: string): string {
-  return text.replace(/\r?\n/g, " ").replace(/\|/g, "\\|");
+  return text.replace(/\\/g, "\\\\").replace(/\r?\n/g, " ").replace(/\|/g, "\\|");
 }
 export function dispatchExportToolCall(name: string, rawArgs: unknown, limits?: ComplexityLimits): McpToolCallResult | null {
   const filingResult = dispatchFilingToolCall(name, rawArgs, limits);

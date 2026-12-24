@@ -239,7 +239,7 @@ function matchConstStringAt(text: string, at: number): { value: string; end: num
 }
 
 function isSafeConstIdent(text: string, name: string, declNameAt: number): boolean {
-  const esc = name.replace(/\$/g, "\\$");
+  const esc = name.replace(/\\/g, "\\\\").replace(/\$/g, "\\$");
   const decls = [...text.matchAll(new RegExp(`\\b(?:const|let|var|function|class)\\s+${esc}\\b`, "g"))];
   if (decls.length !== 1) return false;
   if (new RegExp(`\\b(?:const|let|var)\\s*(?:\\{[^}]{0,300}|\\[[^\\]]{0,300})\\b${esc}\\b`).test(text)) return false;
