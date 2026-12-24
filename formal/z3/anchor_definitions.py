@@ -229,11 +229,6 @@ def _ordered() -> dict[str, list[str]]:
         "src/tax/federal-income-sources.ts": [
             "wagesBeforeTipsCents: sumSafeCents([w2WagesCents, care.result?.taxableEmployerBenefitsCents ?? 0, electiveDeferrals.result?.totalTaxableExcessAddBackCents ?? 0, clergyEval?.result.taxableExcessHousingAllowanceCents ?? 0]),",
         ],
-        "src/tax/oil-gas-fixed-point.ts": [
-            "const wagesCents = sumSafeCents([sources.wagesBeforeTipsCents, tips8919IncomeCents(input, params, math)]);",
-            "const taxableBeforeQbiCents = sumSafeCents([adj.agiCents, -ded.deductionCents, -ded.obbbDeductionsCents]);",
-            "const taxableIncomeBeforeFloorCents = sumSafeCents([taxableBeforeQbiCents, -ded.qbiDeductionCents]);",
-        ],
         "src/tax/core-engine.ts": [
             "const clampedTaxableIncomeBeforeFloorCents = Math.max(Math.min(0, taxableBeforeQbiCents), taxableIncomeBeforeFloorCents);",
             "const taxableIncomeCents = Math.max(0, taxableIncomeBeforeFloorCents);",

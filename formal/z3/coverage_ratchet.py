@@ -6,7 +6,13 @@ import ast
 import re
 from pathlib import Path
 
-from coverage_ratchet_map import ANCHORED_FILE_VERIFICATION
+from coverage_ratchet_map import (
+    ANCHORED_FILE_VERIFICATION,
+    NON_COMPUTATIONAL_ALLOWLIST,
+    STATE_NON_COMPUTATIONAL_ALLOWLIST,
+    STATE_UNANCHORED_SHARED_BACKLOG,
+)
+from coverage_ratchet_tasks import discover_task_runners as _discover_task_runners
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -14,166 +20,92 @@ ROOT = Path(__file__).resolve().parents[2]
 class CoverageRatchetError(Exception):
     pass
 
-# Non-state src/tax/ files that are schemas, parameter tables, warning/readiness helpers,
-# provenance formatters, orchestrators, or support utilities rather than standalone federal
-# calculators. New computational src/tax/ files must add anchors or be justified here.
-NON_COMPUTATIONAL_ALLOWLIST: frozenset[str] = frozenset({
-    # Barrel / orchestrator / engine plumbing
-    "src/tax/attached-irs-forms.ts",
-    "src/tax/business-investor-breaks.ts",
-    "src/tax/carryover-hydration.ts",
-    "src/tax/carryover-ledger.ts",
-    "src/tax/carryover-pass-through.ts",
-    "src/tax/pass-through-basis.ts",
-    "src/tax/credits.ts",
-    "src/tax/cross-check-1040.ts",
-    "src/tax/form-1040-balance.ts",
-    # Form 1116 line 3e: sums amounts from anchored modules; oracle in properties-form-1116-line-3e-gross-income.test.ts
-    "src/tax/form-1116-gross-income.ts",
-    "src/tax/form-8962-merge.ts",
-    "src/tax/engine.ts",
-    "src/tax/form-461.ts",
-    "src/tax/federal-adjusted-income-fixed-point.ts",
-    "src/tax/federal-adjusted-income.ts",
-    # Rev. Proc. 2014-41 fixed-point orchestrator over federal-adjusted-income.ts and the anchored form-8962.ts
-    "src/tax/se-health-ptc-iteration.ts",
-    "src/tax/federal-deductions.ts",
-    "src/tax/federal-state-context.ts",
-    "src/tax/filed-1040-text.ts",
-    "src/tax/guards.ts",
-    "src/tax/holding-period.ts",
-    "src/tax/household-credits.ts",
-    "src/tax/index.ts",
-    "src/tax/individual-break-steps.ts",
-    "src/tax/pass-through-filing-steps.ts",
-    "src/tax/pass-through-transfer-lines.ts",
-    "src/tax/international-filing-steps.ts",
-    "src/tax/international-transfer-lines.ts",
-    "src/tax/individual-break-warnings.ts",
-    "src/tax/individual-breaks.ts",
-    "src/tax/invariants.ts",
-    "src/tax/investment-income.ts",
-    "src/tax/investor-workflows.ts",
-    "src/tax/prior-return-summary.ts",
-    "src/tax/qbi-inputs.ts",
-    "src/tax/qbi-shared-deductions.ts",
-    "src/tax/receipts.ts",
-    "src/tax/results.ts",
-    "src/tax/schedule-8812-worksheet-b.ts",
-    "src/tax/schedule-a-seed.ts",
-    "src/tax/supporting-forms.ts",
-    "src/tax/core/form-2555-magi.ts",  # MAGI helper feeding form-2555.ts
-    # Readiness / warnings / scope fences / citations / second-opinion / quick-check
-    "src/tax/capital-warnings.ts",
-    "src/tax/credit-readiness.ts",
-    "src/tax/earned-income-credit-review.ts",
-    "src/tax/family-filing-readiness.ts",
-    "src/tax/filing-readiness.ts",
-    "src/tax/quick-check-helpers.ts",
-    "src/tax/quick-check-schedule-c.ts",
-    "src/tax/quick-check-sections.ts",
-    "src/tax/quick-check-types.ts",
-    "src/tax/quick-check.ts",
-    "src/tax/scope-fences.ts",
-    "src/tax/filed-packet-evidence.ts",
-    "src/tax/second-opinion-lines.ts",
-    "src/tax/second-opinion.ts",
-    "src/tax/state-citations.ts",
-    "src/tax/state-receipt.ts",
-    "src/tax/state-scope-fences.ts",
-    # Line provenance & interview metadata
-    "src/tax/interview/checklist.ts",
-    "src/tax/interview/inventory.ts",
-    "src/tax/interview/plan.ts",
-    "src/tax/interview/schema.ts",
-    "src/tax/provenance/line-provenance-1040-extra.ts",
-    "src/tax/provenance/line-provenance-capital.ts",
-    "src/tax/provenance/line-provenance-federal.ts",
-    "src/tax/provenance/line-provenance-pass-through.ts",
-    "src/tax/provenance/line-provenance-forms-extra.ts",
-    "src/tax/provenance/line-provenance-forms.ts",
-    "src/tax/provenance/line-provenance-income.ts",
-    "src/tax/provenance/line-provenance-payments.ts",
-    "src/tax/provenance/line-provenance-schedule1.ts",
-    "src/tax/provenance/line-provenance-schedules.ts",
-    "src/tax/provenance/line-provenance-state-lines.ts",
-    "src/tax/provenance/line-provenance-state.ts",
-    "src/tax/provenance/line-provenance-support.ts",
-    "src/tax/provenance/line-provenance-tax.ts",
-    "src/tax/provenance/line-provenance-trace.ts",
-    "src/tax/provenance/line-provenance-types.ts",
-    "src/tax/provenance/line-provenance.ts",
-    # Types, schemas, parameter tables, and core utilities
-    "src/tax/core/schemas-safe-harbors.ts",
-    "src/tax/core/box14-ny.ts",
-    "src/tax/core/business-investor-params.ts",
-    "src/tax/core/community-property-domicile.ts",
-    "src/tax/core/continuity.ts",
-    "src/tax/core/engine-warning.ts",
-    "src/tax/core/filing-status-labels.ts",
-    "src/tax/core/form-1040-lines.ts",
-    "src/tax/core/form-1099r-helpers.ts",
-    "src/tax/core/form-8962-params.ts",
-    "src/tax/core/guards.ts",
-    "src/tax/core/health-giving-params.ts",
-    "src/tax/core/index.ts",
-    "src/tax/core/info-return-totals.ts",
-    "src/tax/core/jurisdictions.ts",
-    "src/tax/core/param-indexing.ts",
-    "src/tax/core/param-policies.ts",
-    "src/tax/core/param-policies-secondary.ts",
-    "src/tax/core/form-8958-types.ts",
-    "src/tax/core/param-policy-types.ts",
-    "src/tax/core/params-year-shape.ts",
-    "src/tax/core/params-years.ts",
-    "src/tax/schedule-j-brackets.ts",
-    "src/tax/core/return-tax-params.ts",
-    "src/tax/core/schemas-business-investor.ts",
-    "src/tax/core/schemas-business.ts",
-    "src/tax/core/schemas-capital-lot.ts",
-    "src/tax/core/schemas-equity-comp.ts",
-    "src/tax/core/schemas-form-4684.ts",
-    "src/tax/core/schemas-form-5329.ts",
-    "src/tax/core/schemas-form-8615.ts",
-    "src/tax/core/schemas-form-8958.ts",
-    "src/tax/core/schemas-forms.ts",
-    "src/tax/core/schemas-health-giving.ts",
-    "src/tax/core/schemas-individual-breaks.ts",
-    "src/tax/core/schemas-primitives.ts",
-    "src/tax/core/schemas-pass-through.ts",
-    "src/tax/core/schemas-k1.ts",
-    "src/tax/core/schemas-international.ts",
-    "src/tax/core/schemas-ptet.ts",
-    "src/tax/core/schemas-schedule-r.ts",
-    "src/tax/core/schemas-special-cases.ts",
-    "src/tax/core/schemas-state-inputs.ts",
-    "src/tax/core/schemas-state-payments.ts",
-    "src/tax/core/schemas-state-refund.ts",
-    "src/tax/core/schemas.ts",
-    "src/tax/core/standard-deduction.ts",
-    "src/tax/core/state-counties.ts",
-    "src/tax/core/state-types.ts",
-    "src/tax/core/tax-year.ts",
-    "src/tax/core/validate-vintages.ts",
-    "src/tax/core/w2-box12-evidence.ts",
-    "src/tax/core/zip.ts",
-    "src/tax/core/warning-readiness-policy-state.ts",
-    "src/tax/core/warning-readiness-policy-federal-breaks.ts",
-    "src/tax/core/warning-readiness-policy-federal.ts",
-    "src/tax/core/warning-readiness-policy-pass-through.ts",
-    "src/tax/core/warning-readiness-policy-international.ts",
-    "src/tax/core/warning-readiness-policy-amt.ts",
-    "src/tax/core/warning-readiness-policy.ts",
-    # Pure type declarations for form modules
-    "src/tax/form-1116-vintage-ledger.ts",
-    "src/tax/form-4562-types.ts",
-    "src/tax/form-5329-types.ts",
-})
-
 
 # Ratchet debt: computational src/tax/ calculators that still lack ordered anchors. This set may
 # only shrink. Anchoring one of these files without removing it here fails the ratchet.
 UNANCHORED_CALCULATOR_BACKLOG: frozenset[str] = frozenset()
+
+_ES_FROM_IMPORT_RE = re.compile(
+    r"""(?m)^\s*(?:import|export)\s+(?!type\b)(?:[^;\n]*?\bfrom\s+|\{[^;]*?\}\s*from\s+)["']([^"']+)["']""",
+)
+_ES_SIDE_EFFECT_IMPORT_RE = re.compile(r"""(?m)^\s*import\s+["']([^"']+)["']""")
+
+
+def _resolve_es_import(from_file: Path, spec: str, root: Path, z3_dir: Path) -> Path | None:
+    if not spec.startswith("."):
+        return None
+    candidates: list[Path] = []
+    if from_file.parent == z3_dir and (spec.startswith("./src/") or spec.startswith("./formal/")):
+        candidates.append(root / spec[2:])
+    candidates.append(from_file.parent / spec)
+    for raw in candidates:
+        base = raw.resolve()
+        probes = [base]
+        if base.suffix == ".js":
+            probes.append(base.with_suffix(".ts"))
+        elif base.suffix == "":
+            probes.extend([base.with_suffix(".ts"), base.with_suffix(".js"), base / "index.ts", base / "index.js"])
+        for cand in probes:
+            if cand.is_file():
+                return cand
+    return None
+
+
+def _direct_es_imports(path: Path, root: Path, z3_dir: Path, cache: dict[Path, tuple[Path, ...]]) -> tuple[Path, ...]:
+    cached = cache.get(path)
+    if cached is not None:
+        return cached
+    text = path.read_text(encoding="utf-8", errors="ignore")
+    targets: list[Path] = []
+    seen: set[Path] = set()
+    for regex in (_ES_FROM_IMPORT_RE, _ES_SIDE_EFFECT_IMPORT_RE):
+        for match in regex.finditer(text):
+            resolved = _resolve_es_import(path, match.group(1), root, z3_dir)
+            if resolved is not None and resolved not in seen:
+                seen.add(resolved)
+                targets.append(resolved)
+    result = tuple(targets)
+    cache[path] = result
+    return result
+
+
+def discover_runner_imports(
+    runner: str,
+    root: Path = ROOT,
+    import_cache: dict[Path, tuple[Path, ...]] | None = None,
+) -> frozenset[str]:
+    """Return repo-relative POSIX paths transitively imported by formal/z3/<runner>."""
+    root_abs = root.resolve()
+    z3_dir = (root_abs / "formal" / "z3").resolve()
+    start = (z3_dir / runner).resolve()
+    if not start.is_file():
+        return frozenset()
+    cache = {} if import_cache is None else import_cache
+    visited: set[Path] = set()
+    stack = [start]
+    while stack:
+        cur = stack.pop()
+        if cur in visited:
+            continue
+        visited.add(cur)
+        for target in _direct_es_imports(cur, root_abs, z3_dir, cache):
+            if target not in visited:
+                stack.append(target)
+    rels: set[str] = set()
+    for path in visited:
+        try:
+            rels.add(path.relative_to(root_abs).as_posix())
+        except ValueError:
+            pass
+    return frozenset(rels)
+
+
+def discover_task_runners(
+    root: Path = ROOT,
+    import_cache: dict[Path, tuple[Path, ...]] | None = None,
+) -> dict[str, frozenset[str]]:
+    """Map each registered proof task in check-tax.py to the .js runner(s) it invokes."""
+    return _discover_task_runners(root, _direct_es_imports, import_cache)
 
 
 def discover_registered_proof_tasks(root: Path = ROOT) -> frozenset[str]:
@@ -192,45 +124,6 @@ def discover_registered_proof_tasks(root: Path = ROOT) -> frozenset[str]:
                         names.update(reconciler)
     return frozenset(names)
 
-
-# Shared src/tax/states/ files that are barrels, registries, declarative rule tables,
-# loaders, types, metadata, or warning helpers rather than shared computational engines.
-STATE_NON_COMPUTATIONAL_ALLOWLIST: frozenset[str] = frozenset({
-    "src/tax/states/client.ts",
-    "src/tax/states/filing-input.ts",
-    "src/tax/states/index.ts",
-    "src/tax/states/joint-spouse.ts",
-    "src/tax/states/loader.ts",
-    "src/tax/states/muni-interest-rules.ts",
-    "src/tax/states/ostc-rules.ts",
-    "src/tax/states/other-state-credit-warnings.ts",
-    "src/tax/states/pdf-tier.ts",
-    "src/tax/states/provisional-params.ts",
-    "src/tax/states/ptet-rules.ts",
-    "src/tax/states/registry.ts",
-    "src/tax/states/tier-zero.ts",
-    "src/tax/states/types.ts",
-    "src/tax/states/verification.ts",
-    "src/tax/states/warnings.ts",
-})
-
-# Shrink-only debt: shared computational src/tax/states/ modules currently verified by
-# formal/states/check-state-tax.ts BigInt oracles but not yet Z3-anchored.
-STATE_UNANCHORED_SHARED_BACKLOG: frozenset[str] = frozenset({
-    "src/tax/states/apportionment-ratio.ts",
-    "src/tax/states/apportionment-summary.ts",
-    "src/tax/states/apportionment.ts",
-    "src/tax/states/brackets.ts",
-    "src/tax/states/dispositions.ts",
-    "src/tax/states/estimated-payments.ts",
-    "src/tax/states/mfs-deduction.ts",
-    "src/tax/states/move-dates.ts",
-    "src/tax/states/northeast-helpers.ts",
-    "src/tax/states/part-year-methods.ts",
-    "src/tax/states/reciprocity.ts",
-    "src/tax/states/schedule-e-structured.ts",
-    "src/tax/states/state-withholding.ts",
-})
 
 # Per-state calculator modules (e.g. ca.ts, ny-local.ts) are verified by
 # formal/states/check-state-tax.ts and are out of scope for Z3 source anchoring.
@@ -253,24 +146,20 @@ def state_anchors() -> dict[str, list[str]]:
 
 def _discover_federal_tax_files(root: Path = ROOT) -> list[str]:
     tax_root = root / "src" / "tax"
-    files: list[str] = []
-    for path in sorted(tax_root.rglob("*.ts")):
-        rel = path.relative_to(root).as_posix()
-        if rel.startswith("src/tax/states/"):
-            continue
-        files.append(rel)
-    return files
+    return [
+        path.relative_to(root).as_posix()
+        for path in sorted(tax_root.rglob("*.ts"))
+        if not path.relative_to(root).as_posix().startswith("src/tax/states/")
+    ]
 
 
 def _discover_shared_state_tax_files(root: Path = ROOT) -> list[str]:
     states_root = root / "src" / "tax" / "states"
-    files: list[str] = []
-    for path in sorted(states_root.rglob("*.ts")):
-        rel = path.relative_to(root).as_posix()
-        if is_per_state_module(rel):
-            continue
-        files.append(rel)
-    return files
+    return [
+        path.relative_to(root).as_posix()
+        for path in sorted(states_root.rglob("*.ts"))
+        if not is_per_state_module(path.relative_to(root).as_posix())
+    ]
 
 
 def check_coverage_ratchet(
@@ -284,8 +173,11 @@ def check_coverage_ratchet(
     state_backlog: frozenset[str] = STATE_UNANCHORED_SHARED_BACKLOG,
     verification_map: dict[str, tuple[str, str]] | None = None,
     registered_tasks: frozenset[str] | None = None,
+    task_runners: dict[str, frozenset[str]] | None = None,
+    import_cache: dict[Path, tuple[Path, ...]] | None = None,
+    runner_imports: dict[str, frozenset[str]] | None = None,
 ) -> None:
-    """Fail on unanchored calculators, stale/redundant exemptions, or anchored files lacking Z3 proof tasks or Bun sync tests."""
+    """Fail on unanchored calculators, stale/redundant exemptions, or anchored files lacking valid Z3 proof tasks or Bun sync runners."""
     discovered = _discover_federal_tax_files(root) if files is None else list(files)
     present = set(discovered)
     anchored = set(ordered.keys())
@@ -306,6 +198,8 @@ def check_coverage_ratchet(
 
     vmap = ANCHORED_FILE_VERIFICATION if verification_map is None else verification_map
     tasks = discover_registered_proof_tasks(root) if registered_tasks is None else registered_tasks
+    es_cache: dict[Path, tuple[Path, ...]] = {} if import_cache is None else import_cache
+    resolved_task_runners = discover_task_runners(root, es_cache) if task_runners is None else task_runners
     z3_dir = root / "formal" / "z3"
     unmapped = sorted(rel for rel in anchored if rel not in vmap)
     if unmapped:
@@ -320,13 +214,44 @@ def check_coverage_ratchet(
     )
     if missing_proof_tasks:
         problems.append(f"anchored file(s) mapped to unregistered Z3 proof task(s): {', '.join(missing_proof_tasks)}")
+    non_js_runners = sorted(
+        f"{rel} -> {runner}"
+        for rel, (_task, runner) in vmap.items()
+        if rel in anchored and runner and not runner.endswith(".js")
+    )
+    if non_js_runners:
+        problems.append(f"anchored file(s) mapped to non-.js runner(s): {', '.join(non_js_runners)}")
     missing_bun_runners = sorted(
         f"{rel} -> {runner}"
         for rel, (_task, runner) in vmap.items()
-        if rel in anchored and (not runner or not (z3_dir / runner).is_file())
+        if rel in anchored and (not runner or (runner.endswith(".js") and not (z3_dir / runner).is_file()))
     )
     if missing_bun_runners:
         problems.append(f"anchored file(s) missing Bun sync runner(s): {', '.join(missing_bun_runners)}")
+    unlinked_runners = sorted(
+        f"{rel} -> ({task}, {runner})"
+        for rel, (task, runner) in vmap.items()
+        if rel in anchored
+        and task in tasks
+        and runner.endswith(".js")
+        and (z3_dir / runner).is_file()
+        and runner not in resolved_task_runners.get(task, frozenset())
+    )
+    if unlinked_runners:
+        problems.append(f"anchored file(s) mapped to runner(s) not invoked by task: {', '.join(unlinked_runners)}")
+    runner_reach: dict[str, frozenset[str]] = {} if runner_imports is None else runner_imports
+    unimported: list[str] = []
+    for rel, (_task, runner) in sorted(vmap.items()):
+        if rel not in anchored or not runner.endswith(".js") or not (z3_dir / runner).is_file():
+            continue
+        reached = runner_reach.get(runner)
+        if reached is None:
+            reached = discover_runner_imports(runner, root, es_cache)
+            runner_reach[runner] = reached
+        if rel not in reached:
+            unimported.append(f"{rel} -> {runner}")
+    if unimported:
+        problems.append(f"anchored file(s) not transitively imported by Bun sync runner(s): {', '.join(unimported)}")
 
     discovered_state = (
         _discover_shared_state_tax_files(root)
@@ -369,30 +294,38 @@ def _expect_ratchet_failure(label: str, needle: str, ordered: dict[str, list[str
 
 
 def self_test_coverage_ratchet(ordered: dict[str, list[str]]) -> None:
-    """Verify the ratchet passes today and rejects new, stale, and redundant exemptions."""
-    check_coverage_ratchet(ordered)
+    """Verify the ratchet passes today and rejects new, stale, redundant, and miswired mappings."""
+    es_cache: dict[Path, tuple[Path, ...]] = {}
+    runner_reach: dict[str, frozenset[str]] = {}
+    tasks = discover_registered_proof_tasks()
+    task_runners = discover_task_runners(import_cache=es_cache)
+    shared = dict(registered_tasks=tasks, task_runners=task_runners, import_cache=es_cache, runner_imports=runner_reach)
+    check_coverage_ratchet(ordered, **shared)
     files = _discover_federal_tax_files()
     dummy = "src/tax/dummy-unanchored-calculator.ts"
-    _expect_ratchet_failure("unanchored", dummy, ordered, files=[*files, dummy])
+    _expect_ratchet_failure("unanchored", dummy, ordered, files=[*files, dummy], **shared)
     allow_file = sorted(NON_COMPUTATIONAL_ALLOWLIST)[0]
     exempt_file = sorted(UNANCHORED_CALCULATOR_BACKLOG)[0] if UNANCHORED_CALCULATOR_BACKLOG else allow_file
-    _expect_ratchet_failure("stale", exempt_file, ordered, files=[f for f in files if f != exempt_file])
-    _expect_ratchet_failure("redundant", exempt_file, {**ordered, exempt_file: ["anchor"]})
-    _expect_ratchet_failure("overlap", allow_file, ordered, backlog=UNANCHORED_CALCULATOR_BACKLOG | {allow_file})
+    _expect_ratchet_failure("stale", exempt_file, ordered, files=[f for f in files if f != exempt_file], **shared)
+    _expect_ratchet_failure("redundant", exempt_file, {**ordered, exempt_file: ["anchor"]}, **shared)
+    _expect_ratchet_failure("overlap", allow_file, ordered, backlog=UNANCHORED_CALCULATOR_BACKLOG | {allow_file}, **shared)
 
     sample_anchored = "src/tax/form-4684.ts"
-    _expect_ratchet_failure("missing-verification-entry", sample_anchored, ordered, verification_map={k: v for k, v in ANCHORED_FILE_VERIFICATION.items() if k != sample_anchored})
-    _expect_ratchet_failure("unregistered-proof-task", "nonexistent_proof_task", ordered, verification_map={**ANCHORED_FILE_VERIFICATION, sample_anchored: ("nonexistent_proof_task", "bun_sync_specialty_income.js")})
-    _expect_ratchet_failure("missing-bun-runner", "bun_sync_nonexistent.js", ordered, verification_map={**ANCHORED_FILE_VERIFICATION, sample_anchored: ("specialty_income_calculators", "bun_sync_nonexistent.js")})
+    _expect_ratchet_failure("missing-verification-entry", sample_anchored, ordered, verification_map={k: v for k, v in ANCHORED_FILE_VERIFICATION.items() if k != sample_anchored}, **shared)
+    _expect_ratchet_failure("unregistered-proof-task", "nonexistent_proof_task", ordered, verification_map={**ANCHORED_FILE_VERIFICATION, sample_anchored: ("nonexistent_proof_task", "bun_sync_specialty_income.js")}, **shared)
+    _expect_ratchet_failure("non-js-runner", "continuity_credits.py", ordered, verification_map={**ANCHORED_FILE_VERIFICATION, sample_anchored: ("specialty_income_calculators", "continuity_credits.py")}, **shared)
+    _expect_ratchet_failure("missing-bun-runner", "bun_sync_nonexistent.js", ordered, verification_map={**ANCHORED_FILE_VERIFICATION, sample_anchored: ("specialty_income_calculators", "bun_sync_nonexistent.js")}, **shared)
+    _expect_ratchet_failure("mismatched-task-runner", "bun_sync_deduction_elections.js", ordered, verification_map={**ANCHORED_FILE_VERIFICATION, sample_anchored: ("specialty_income_calculators", "bun_sync_deduction_elections.js")}, **shared)
+    _expect_ratchet_failure("unimported-module", sample_anchored, ordered, verification_map={**ANCHORED_FILE_VERIFICATION, sample_anchored: ("deduction_election_calculators", "bun_sync_deduction_elections.js")}, **shared)
 
     s_files = _discover_shared_state_tax_files()
     s_ordered = state_anchors()
     # Per-state modules remain out of scope for Z3 anchoring and must be ignored.
-    check_coverage_ratchet(ordered, state_files=[*s_files, "src/tax/states/jurisdictions/ca-synthetic.ts"], state_ordered=s_ordered)
+    check_coverage_ratchet(ordered, state_files=[*s_files, "src/tax/states/jurisdictions/ca-synthetic.ts"], state_ordered=s_ordered, **shared)
     dummy_state = "src/tax/states/dummy-shared-engine.ts"
-    _expect_ratchet_failure("state-unanchored", dummy_state, ordered, state_files=[*s_files, dummy_state], state_ordered=s_ordered)
+    _expect_ratchet_failure("state-unanchored", dummy_state, ordered, state_files=[*s_files, dummy_state], state_ordered=s_ordered, **shared)
     s_backlog = sorted(STATE_UNANCHORED_SHARED_BACKLOG)[0]
-    _expect_ratchet_failure("state-stale", s_backlog, ordered, state_files=[f for f in s_files if f != s_backlog], state_ordered=s_ordered)
-    _expect_ratchet_failure("state-redundant", s_backlog, ordered, state_ordered={**s_ordered, s_backlog: ["anchor"]})
+    _expect_ratchet_failure("state-stale", s_backlog, ordered, state_files=[f for f in s_files if f != s_backlog], state_ordered=s_ordered, **shared)
+    _expect_ratchet_failure("state-redundant", s_backlog, ordered, state_ordered={**s_ordered, s_backlog: ["anchor"]}, **shared)
     s_allow = sorted(STATE_NON_COMPUTATIONAL_ALLOWLIST)[0]
-    _expect_ratchet_failure("state-overlap", s_allow, ordered, state_ordered=s_ordered, state_backlog=STATE_UNANCHORED_SHARED_BACKLOG | {s_allow})
+    _expect_ratchet_failure("state-overlap", s_allow, ordered, state_ordered=s_ordered, state_backlog=STATE_UNANCHORED_SHARED_BACKLOG | {s_allow}, **shared)
