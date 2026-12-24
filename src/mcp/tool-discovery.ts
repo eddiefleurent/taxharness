@@ -6,6 +6,7 @@ import type { HostOutcome } from "./sandbox/code-execute.js";
 import { CODE_LIMITS, type CodeLimits } from "./sandbox/code-execute.js";
 import { CODE_EXECUTE_TOOL, runCodeInWorker } from "./sandbox/code-sandbox.js";
 import type { StdioToolDispatcher, StdioToolOutcome } from "./stdio-dispatch.js";
+import { rankTools } from "./tool-search.js";
 
 export const TOOL_CATEGORIES = [
   "calculate",
@@ -132,28 +133,6 @@ export function resolveToolMode(
 
 const fail = (error: string): McpToolCallResult => toolResult({ error }, true);
 
-function tokens(query: string): string[] {
-  return query
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter((token) => token.length > 1 && token !== "taxharness");
-}
-
-function score(tool: McpToolDefinition, category: string, words: readonly string[]): number {
-  const name = tool.name.replace(/^taxharness_/, "").replaceAll("_", " ");
-  const title = (tool.title ?? "").toLowerCase();
-  const description = tool.description.toLowerCase();
-  return words.reduce(
-    (total, word) =>
-      total +
-      (name.includes(word) ? 3 : 0) +
-      (category.includes(word) ? 2 : 0) +
-      (title.includes(word) ? 2 : 0) +
-      (description.includes(word) ? 1 : 0),
-    0,
-  );
-}
-
 function browse(tools: readonly McpToolDefinition[]): McpToolCallResult {
   const areas: Record<string, Record<string, string>> = {};
   for (const tool of tools) {
@@ -208,18 +187,7 @@ export function searchTools(registered: readonly McpToolDefinition[], args: Reco
   const text = (query ?? "").trim();
   if (text.length === 0 && category === undefined) return browse(tools);
   const inArea = tools.filter((tool) => category === undefined || toolCategory(tool.name) === category);
-  const exact = inArea.filter((tool) => tool.name === text.toLowerCase());
-  const words = tokens(text);
-  const ranked =
-    exact.length > 0 || words.length === 0
-      ? exact.length > 0
-        ? exact
-        : inArea
-      : inArea
-          .map((tool) => ({ tool, points: score(tool, toolCategory(tool.name) ?? "", words) }))
-          .filter((entry) => entry.points > 0)
-          .sort((a, b) => b.points - a.points || a.tool.name.localeCompare(b.tool.name))
-          .map((entry) => entry.tool);
+  const ranked = rankTools(inArea, text, toolCategory);
   const shown = ranked.slice(0, MAX_MATCHES);
   const withSchema = includeSchema === true || ranked.length <= SCHEMA_MATCH_LIMIT;
   return toolResult({
