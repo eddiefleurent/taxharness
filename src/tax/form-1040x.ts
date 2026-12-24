@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { federalTaxTableMidpointCents } from "./brackets.js";
-import { sumSafeCents } from "./core/money.js";
+import { roundToWholeDollarsCents, sumSafeCents } from "./core/money.js";
 import { taxParamsFor } from "./core/params.js";
 import { type TaxReturnInput, type TaxYear, TaxYearSchema } from "./core/schemas.js";
 import { type FiledValues, freezeValues, lines } from "./filed-values.js";
@@ -13,7 +13,6 @@ export type {
   AmendmentDependents,
 } from "./form-1040x-dependents.js";
 
-import { computeForm1040XSettlement } from "./form-1040x-settlement.js";
 import { individualBreakAmounts } from "./individual-breaks.js";
 import type { Federal1040Result, TaxCalculationResult } from "./results.js";
 import { AuditInputSchema } from "./second-opinion.js";
@@ -214,6 +213,10 @@ export function amendmentInputs(corrected: TaxReturnInput, raw: unknown) {
   return { baseline, args };
 }
 
+function roundForSettlement(cents: number, roundingMode: TaxReturnInput["roundingMode"]): number {
+  return roundingMode === "wholeDollar" ? roundToWholeDollarsCents(cents) : cents;
+}
+
 export function calculateAmendment(
   input: TaxReturnInput,
   raw: unknown,
@@ -226,12 +229,18 @@ export function calculateAmendment(
   const current = freezeValues(after);
   const rows = balances({ ...before.lines }, current.lines);
   const changed = rows.filter((row) => row.changeCents !== 0).map((row) => row.line);
-  const { paidCents, overpaymentCents, seventeen, nineteen, net } = computeForm1040XSettlement(
-    args.paidCents,
-    args.overpaymentCents,
-    current.lines,
-    input.roundingMode,
-  );
+  const paidCents = roundForSettlement(args.paidCents, input.roundingMode);
+  const overpaymentCents = roundForSettlement(args.overpaymentCents, input.roundingMode);
+  const totalTaxCents = roundForSettlement(current.lines["11"], input.roundingMode);
+  const seventeen = sumSafeCents([
+    roundForSettlement(current.lines["12"], input.roundingMode),
+    roundForSettlement(current.lines["13"], input.roundingMode),
+    roundForSettlement(current.lines["14"], input.roundingMode),
+    roundForSettlement(current.lines["15"], input.roundingMode),
+    paidCents,
+  ]);
+  const nineteen = sumSafeCents([seventeen, -overpaymentCents]);
+  const net = sumSafeCents([nineteen, -totalTaxCents]);
   const basis = args.previouslyAdjusted ? "previously adjusted return" : "original return";
   const description = changed.length ? `Changed lines: ${changed.join(", ")}.` : "No net change to lines 1 through 15.";
   return {
