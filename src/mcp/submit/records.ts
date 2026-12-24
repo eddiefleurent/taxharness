@@ -295,8 +295,12 @@ export function engineRecord(
     );
     return;
   }
-  for (const field of ["copyLabel", "ownerHint", "corrected", "isSummary"]) delete clean[field];
-  if (key !== "scheduleK1s") delete clean.accountLast4;
+  for (const field of ["copyLabel", "isSummary"]) delete clean[field];
+  if (key !== "form1098s") {
+    delete clean.ownerHint;
+    delete clean.corrected;
+  }
+  if (key !== "scheduleK1s" && key !== "form1098s") delete clean.accountLast4;
   const special =
     key === "form3921s" ||
     key === "form3922s" ||
