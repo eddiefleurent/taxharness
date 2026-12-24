@@ -5,6 +5,7 @@ import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import manifest2025 from "../../config/forms-2025.manifest.json";
 import manifest2026 from "../../config/forms-2026.manifest.json";
+import { collectMapperSharedFieldEntries, detectSharedFieldCollisions } from "../../scripts/verify/audit-pdf-visuals-mappers.js";
 import { fillOfficialIrsForms, type OfficialIrsTemplates } from "../../src/export/acroform-filler.js";
 import { acroformToFiledPacket } from "../../src/export/acroform-to-filed-packet.js";
 import { FORM_1040_FIELDS } from "../../src/export/federal/f1040-fields.js";
@@ -16,7 +17,8 @@ import { SCHEDULE_2_FIELDS } from "../../src/export/federal/f1040s2-fields.js";
 import { SCHEDULE_2_2026_FIELDS } from "../../src/export/federal/f1040s2-fields-2026.js";
 import { SCHEDULE_3_FIELDS } from "../../src/export/federal/f1040s3-fields.js";
 import { SCHEDULE_3_2026_FIELDS } from "../../src/export/federal/f1040s3-fields-2026.js";
-import { SCHEDULE_C_FIELDS, SCHEDULE_C_FIELDS_2026 } from "../../src/export/federal/f1040sc-fields.js";
+import { SCHEDULE_C_FIELDS, scheduleCFieldsForYear } from "../../src/export/federal/f1040sc-fields.js";
+import { SCHEDULE_C_FIELDS_2026 } from "../../src/export/federal/f1040sc-fields-2026.js";
 import { SCHEDULE_SE_FIELDS } from "../../src/export/federal/f1040sse-fields.js";
 import { FORM_1116_FIELDS } from "../../src/export/federal/f1116-fields.js";
 import { FORM_1116_2026_FIELDS } from "../../src/export/federal/f1116-fields-2026.js";
@@ -166,6 +168,25 @@ function lineMap(lines: ReadonlyArray<{ form: string; line: string; amountCents:
 }
 
 describe("Unified tax-year AcroForm pipeline registry", () => {
+  it("keeps Schedule C field maps isolated in the shared-field mapper catalogue and selects by tax year", async () => {
+    const entries = await collectMapperSharedFieldEntries(process.cwd());
+    const scheduleCEntries = entries.filter((entry) => entry.template === "f1040sc");
+    expect(detectSharedFieldCollisions(scheduleCEntries).filter((defect) => defect.severity === "fatal")).toEqual([]);
+    expect(scheduleCEntries.some((entry) => entry.logicalKey.startsWith("SCHEDULE_C_FIELDS_2026."))).toBe(false);
+    await fc.assert(
+      fc.asyncProperty(fc.constantFrom<2025 | 2026>(2025, 2026), async (taxYear) => {
+        const fields = scheduleCFieldsForYear(taxYear);
+        expect(fields.line1GrossReceipts).toBe(
+          taxYear === 2026 ? "topmostSubform[0].Page1[0].f1_13[0]" : "topmostSubform[0].Page1[0].f1_10[0]",
+        );
+        expect(fields.line31NetProfit).toBe(
+          taxYear === 2026 ? "topmostSubform[0].Page1[0].f1_51[0]" : "topmostSubform[0].Page1[0].f1_46[0]",
+        );
+      }),
+      { numRuns: 4 },
+    );
+  });
+
   it("fills, strictly reconciles, and extracts 2026 and 2025 packets with independent line-value oracles", async () => {
     const [templates2025, templates2026] = await Promise.all([syntheticTemplatesForYear(2025), syntheticTemplatesForYear(2026)]);
 

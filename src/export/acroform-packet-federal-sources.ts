@@ -14,7 +14,8 @@ import {
   scheduleBDividendRowFields,
   scheduleBInterestRowFields,
 } from "./federal/f1040sb-fields.js";
-import { SCHEDULE_C_FIELDS, SCHEDULE_C_FIELDS_2026 } from "./federal/f1040sc-fields.js";
+import { SCHEDULE_C_FIELDS } from "./federal/f1040sc-fields.js";
+import { SCHEDULE_C_FIELDS_2026 } from "./federal/f1040sc-fields-2026.js";
 import { SCHEDULE_D_FIELDS } from "./federal/f1040sd-fields.js";
 import { SCHEDULE_E_FIELDS } from "./federal/f1040se-field-defs.js";
 import { SCHEDULE_SE_FIELDS } from "./federal/f1040sse-fields.js";
