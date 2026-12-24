@@ -180,7 +180,6 @@ export function astCheckOracle(replay: CertifiedReplay): Oracle {
     input: JSON.stringify(replay.payload),
     timeoutMs: 30_000,
     verdict(result) {
-      if (result.timedOut) return "probe failed timed out";
       assertHealthyProcess("ast-check", result);
       if (result.code !== 0) {
         if (!/RangeError|Error:/.test(result.stderr)) {

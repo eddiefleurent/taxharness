@@ -97,22 +97,23 @@ describe("mutation oracle crash classification properties", () => {
     expect(() => replayOracle("z3-replay", replay).verdict(proc("SyntaxError: Unexpected token }"))).toThrow(/runner\/module error/);
   });
 
-  it("counts an AST probe timeout as a kill while rejecting other oracle timeouts", () => {
+  it("rejects timeouts as inconclusive failures instead of counting them as kills", () => {
     const replay = REPLAY;
-    const killing = astCheckOracle(replay);
-    expect(killing.verdict({ ...proc("", 1), timedOut: true })).toBe("probe failed timed out");
-    for (const { oracle, name } of [
+    const results = [
       { oracle: replayOracle("z3-replay", replay), name: "z3-replay" },
       { oracle: gapSweepOracle(replay), name: "gap-sweep" },
-    ]) {
+      { oracle: astCheckOracle(replay), name: "ast-check" },
+    ];
+    for (const { oracle, name } of results) {
       expect(() => oracle.verdict({ ...proc("", 1), timedOut: true })).toThrow(new RegExp(`${name} timed out`));
+      expect(() => oracle.verdict({ ...proc("", 0), timedOut: true })).toThrow(new RegExp(`${name} timed out`));
     }
   });
 
-  it("classifies AST probe timeouts as kills while replay and gap timeouts remain fatal", () => {
+  it("treats timeouts as inconclusive failures instead of kills across every oracle", () => {
     const replay = REPLAY;
     runProperty({
-      name: "timed-out AST probes return a kill verdict while replay and gap oracles reject timeouts",
+      name: "any timed-out process result is rejected before mutant verdict classification",
       runs: 80,
       baseSeed: 0x713e0a,
       generate: (rng) => ({
@@ -131,10 +132,6 @@ describe("mutation oracle crash classification properties", () => {
           stdout: input.stdout,
           stderr: input.stderr,
         };
-        if (input.choice === 2) {
-          expect(oracle.verdict(timedOut)).toBe("probe failed timed out");
-          return;
-        }
         expect(() => oracle.verdict(timedOut)).toThrow(new RegExp(`${oracle.name} timed out`));
       },
     });
