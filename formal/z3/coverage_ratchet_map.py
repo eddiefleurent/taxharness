@@ -160,6 +160,7 @@ NON_COMPUTATIONAL_ALLOWLIST: frozenset[str] = frozenset({
     # Rev. Proc. 2014-41 fixed-point orchestrator over federal-adjusted-income.ts and the anchored form-8962.ts
     "src/tax/federal-state-context.ts",
     "src/tax/filed-1040-text.ts",
+    "src/tax/form-1116-guards.ts",
     "src/tax/guards.ts",
     "src/tax/holding-period.ts",
     "src/tax/household-credits.ts",

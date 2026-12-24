@@ -63,6 +63,7 @@ _CATEGORY_RULES: tuple[tuple[str, re.Pattern[str], frozenset[str]], ...] = (
             r"|receipts\.ts"
             r"|invariants\.ts"
             r"|cross-check-1040\.ts"
+            r"|form-1116-guards\.ts"
             r"|guards\.ts"
             r"|prior-return-summary\.ts"
             r")$"
