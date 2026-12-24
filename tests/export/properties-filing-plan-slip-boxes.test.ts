@@ -60,6 +60,7 @@ const SLIPS: readonly SlipKind[] = [
     schema: Form1099RSchema,
     base: { payer: "Synthetic Plan", state: "PA" },
     notABox: [
+      "rolloverCents",
       "publicSafetyHealthInsurancePremiumsCents",
       "priorHomebuyerExclusionUsedCents",
       "priorDisasterExclusionUsedCents",
