@@ -10,9 +10,14 @@ export function toolResult(payload: unknown, isError = false): McpToolCallResult
   return result;
 }
 
-export function unexpectedArgument(tool: McpToolDefinition, args: Record<string, unknown>): McpToolCallResult | null {
+export function unexpectedArgument(
+  tool: McpToolDefinition,
+  args: Record<string, unknown>,
+  extraAllowed?: readonly string[],
+): McpToolCallResult | null {
   const properties = isRecord(tool.inputSchema.properties) ? tool.inputSchema.properties : {};
-  if (Object.keys(args).every((key) => Object.hasOwn(properties, key))) return null;
+  const extra = extraAllowed ? new Set(extraAllowed) : undefined;
+  if (Object.keys(args).every((key) => Object.hasOwn(properties, key) || extra?.has(key))) return null;
   const allowed = Object.keys(properties);
   const detail = allowed.length === 0 ? ": this tool takes no arguments." : `. Allowed arguments: ${allowed.join(", ")}.`;
   return toolResult({ error: `Unexpected tool argument for ${tool.name}${detail}` }, true);

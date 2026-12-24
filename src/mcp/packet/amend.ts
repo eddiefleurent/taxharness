@@ -27,10 +27,11 @@ import { extractionReviewReasons, pendingExtractionReviews } from "../core/revie
 import { collectCallerLabels, createDiagnosticSanitizer, sanitizeDiagnostics } from "../core/sanitize.js";
 import { cleanupWrittenFiles, writePdfExclusive } from "../io/local-fs.js";
 
-const taxInput = { type: "object", required: ["taxYear", "filingStatus", "state", "roundingMode"] };
+const taxInput = { type: "object" };
 const amount = { type: "integer", minimum: 0 };
 const filedValueProperty = { type: "object" };
-const FILED_VALUE_KEYS = ["filedValues", "filed", "frozenFiledValues", "filedArchive", "archivedReturn", "archive"] as const;
+export const LEGACY_FILED_VALUE_KEYS = ["filed", "frozenFiledValues", "filedArchive", "archivedReturn", "archive"] as const;
+const FILED_VALUE_KEYS = ["filedValues", ...LEGACY_FILED_VALUE_KEYS] as const;
 const FILED_VALUE_KEY_SET = new Set<string>(FILED_VALUE_KEYS);
 export const amendmentSchema = {
   type: "object",
@@ -45,11 +46,6 @@ export const amendmentSchema = {
     outputDir: { type: "string" },
     packet: { type: "boolean" },
     filedValues: filedValueProperty,
-    filed: filedValueProperty,
-    frozenFiledValues: filedValueProperty,
-    filedArchive: filedValueProperty,
-    archivedReturn: filedValueProperty,
-    archive: filedValueProperty,
     amendment: {
       type: "object",
       additionalProperties: false,
@@ -62,11 +58,6 @@ export const amendmentSchema = {
         overpaymentCents: amount,
         statePayments: { type: "object" },
         filedValues: filedValueProperty,
-        filed: filedValueProperty,
-        frozenFiledValues: filedValueProperty,
-        filedArchive: filedValueProperty,
-        archivedReturn: filedValueProperty,
-        archive: filedValueProperty,
         reason: { type: "string", enum: ["income", "deductions", "credits", "payments", "other"] },
         confirmed: { type: "boolean", const: true },
       },
