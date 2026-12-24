@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { resolveRegularForm1116RateGroups } from "../../src/tax/brackets.js";
 import type { RoundingMode, TaxReturnInputDraft, TaxYear } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import {
@@ -46,17 +47,42 @@ function irsScheduleDRateGroupsOracle(args: {
   unrecaptured1250Cents: number;
   rate28Cents: number;
 }) {
-  const top24 = IRS_TOP_24_CEILING_CENTS[args.taxYear][args.statusKey];
-  const cap = Math.min(args.netCapitalGainCents, Math.max(0, args.scheduleDLine10Cents));
-  const line11 = Math.min(cap, Math.max(0, args.unrecaptured1250Cents));
-  const line10b = Math.min(cap - line11, Math.max(0, args.rate28Cents));
-  const line13 = Math.min(args.line18Cents, args.netCapitalGainCents - line11 - line10b);
-  const line19 = Math.max(0, args.line18Cents - args.netCapitalGainCents);
-  const line20 = Math.max(line19, Math.min(top24, args.line18Cents - line13));
-  const absorbed = args.netCapitalGainCents + line20 - args.line18Cents;
-  const line35 = Math.max(0, line11 - absorbed);
-  const line38 = Math.max(0, args.line18Cents - line20 - line13 - line35);
-  return { worldwideNcgCents: line13, worldwide25Cents: line35, worldwide28Cents: line38, line19, line20 };
+  const [zeroCap, fifteenCap] = IRS_LTCG_THRESHOLDS_CENTS[args.taxYear][args.statusKey];
+  const top24Ceiling = IRS_TOP_24_CEILING_CENTS[args.taxYear][args.statusKey];
+  const line1 = Math.max(0, args.line18Cents);
+  const line10 = Math.max(0, args.netCapitalGainCents);
+  const line9 = Math.min(line10, Math.max(0, args.scheduleDLine10Cents));
+  const line2 = Math.max(0, args.rate28Cents);
+  const line3 = Math.min(line9, Math.max(0, args.unrecaptured1250Cents));
+  const line11 = line3 + line2;
+  const line12 = Math.min(line9, line11);
+  const line13 = line10 - line12;
+  const line14 = Math.max(0, line1 - line13);
+  const line15 = zeroCap;
+  const line16 = Math.min(line1, line15);
+  const line17 = Math.min(line14, line16);
+  const line18 = Math.max(0, line1 - line10);
+  const line19 = top24Ceiling;
+  const line20 = Math.min(line14, line19);
+  const line21 = Math.max(line18, line20);
+  const line22 = Math.max(0, line16 - line17);
+  const line24 = Math.min(line1, line13);
+  const line25 = line22;
+  const line26 = Math.max(0, line24 - line25);
+  const line27 = fifteenCap;
+  const line28 = Math.min(line1, line27);
+  const line29 = line21 + line22;
+  const line30 = Math.max(0, line28 - line29);
+  const line31 = Math.min(line26, line30);
+  const line33 = line25 + line31;
+  const line34 = Math.max(0, line24 - line33);
+  const line37 = line10 + line21;
+  const line38 = line1;
+  const line39 = Math.max(0, line37 - line38);
+  const line40 = Math.max(0, line3 - line39);
+  const line42 = line21 + line22 + line31 + line34 + line40;
+  const line43 = Math.max(0, line1 - line42);
+  return { worldwideNcgCents: line24, worldwide25Cents: line40, worldwide28Cents: line43 };
 }
 
 describe("Regular Form 1116 QDCG 25% and 28% rate groups", () => {
@@ -310,6 +336,44 @@ describe("Regular Form 1116 QDCG 25% and 28% rate groups", () => {
         expect(actual.adjustedWorldwideTaxableIncomeCents).toBe(oracle.adjustedLine18Cents);
         expect(actual.limitationCents).toBe(oracle.limitationCents);
         expect(actual.allowedCreditCents).toBe(oracle.allowedCreditCents);
+        expect(rateGroups.worldwideNcgCents + rateGroups.worldwide25Cents + rateGroups.worldwide28Cents).toBeLessThanOrEqual(
+          actual.worldwideTaxableIncomeCents,
+        );
+      },
+    });
+  });
+
+  it("matches the independent Schedule D Tax Worksheet rate-group oracle on caps, ceilings, and absorbed 24% gains", () => {
+    runProperty({
+      name: "form-1116-regular-rate-group-oracle",
+      runs: 240,
+      baseSeed: 0x1116_2529,
+      generate: (rng: SeededRng) => {
+        const taxYear = rng.pick(TAX_YEARS);
+        const statusKey = rng.pick(STATUS_SPECS).key;
+        return {
+          taxYear,
+          statusKey,
+          line18Cents: rng.int(0, 60_000_000),
+          netCapitalGainCents: rng.int(0, 40_000_000),
+          scheduleDLine10Cents: rng.int(0, 40_000_000),
+          unrecaptured1250Cents: rng.int(0, 20_000_000),
+          rate28Cents: rng.int(0, 20_000_000),
+        };
+      },
+      check: (args) => {
+        const actual = resolveRegularForm1116RateGroups(
+          args.line18Cents,
+          args.netCapitalGainCents,
+          args.unrecaptured1250Cents,
+          args.rate28Cents,
+          args.scheduleDLine10Cents,
+          IRS_TOP_24_CEILING_CENTS[args.taxYear][args.statusKey],
+        );
+        const oracle = irsScheduleDRateGroupsOracle(args);
+        expect(actual.worldwideNetCapitalGainCents).toBe(oracle.worldwideNcgCents);
+        expect(actual.worldwide25Cents).toBe(oracle.worldwide25Cents);
+        expect(actual.worldwide28Cents).toBe(oracle.worldwide28Cents);
       },
     });
   });

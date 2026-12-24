@@ -85,6 +85,17 @@ export function oracleRoundQuotient(num: bigint, den: bigint, mode: RoundingMode
   return Number(((num + 50n * den) / (100n * den)) * 100n);
 }
 
+function allocateStack(limitCents: number, requestedCents: readonly number[]): { slices: number[]; remainingCents: number } {
+  const slices: number[] = [];
+  let remainingCents = Math.max(0, limitCents);
+  for (const amountCents of requestedCents) {
+    const sliceCents = Math.min(remainingCents, Math.max(0, amountCents));
+    slices.push(sliceCents);
+    remainingCents -= sliceCents;
+  }
+  return { slices, remainingCents };
+}
+
 export function oracleForm1116Worksheet(args: {
   taxYear: TaxYear;
   statusKey: StatusSpec["key"];
@@ -113,15 +124,18 @@ export function oracleForm1116Worksheet(args: {
       ? Math.min(ded, oracleRoundQuotient(BigInt(ded) * BigInt(grossFor), BigInt(effGross), args.mode))
       : 0;
   const line18 = Math.max(0, args.line18TaxableIncomeCents);
-  const stackBase = Math.min(line18, Math.max(0, args.stackingBaseCents ?? line18));
-  const ww25 = Math.min(stackBase, Math.max(0, args.worldwide25Cents ?? 0));
-  const ww28 = args.topRatePercent === 28 ? 0 : Math.min(stackBase - ww25, Math.max(0, args.worldwide28Cents ?? 0));
-  const wwPref = Math.min(stackBase - ww25 - ww28, Math.max(0, args.worldwideNcgCents));
-  const totalPref = wwPref + ww25 + ww28;
-  const stackOrd = stackBase - totalPref;
+  const stack = allocateStack(Math.min(line18, Math.max(0, args.stackingBaseCents ?? line18)), [
+    args.worldwide25Cents ?? 0,
+    args.topRatePercent === 28 ? 0 : (args.worldwide28Cents ?? 0),
+    args.worldwideNcgCents,
+  ]);
+  const slice25 = stack.slices[0] ?? 0;
+  const slice28 = stack.slices[1] ?? 0;
+  const slicePref = stack.slices[2] ?? 0;
+  const stackOrd = stack.remainingCents;
   const rateBase = Math.max(0, args.amt?.regularOrdinaryCents ?? stackOrd);
-  const qdcgTop = rateBase + wwPref;
-  const wwNonPref = line18 - totalPref;
+  const qdcgTop = rateBase + slicePref;
+  const wwNonPref = line18 - (slice25 + slice28 + slicePref);
   const [zeroCap, fifteenCap] = IRS_LTCG_THRESHOLDS_CENTS[args.taxYear][args.statusKey];
   const top24Ceiling = IRS_TOP_24_CEILING_CENTS[args.taxYear][args.statusKey];
   const uncappedForeignQdcg = oracleRoundLine(Math.max(0, args.foreignQdcgCents), args.mode);
@@ -131,7 +145,7 @@ export function oracleForm1116Worksheet(args: {
     (args.amt?.regularOrdinaryCents ?? stackOrd) <= top24Ceiling &&
     uncappedForeignQdcg < EXCEPTION_LIMIT_CENTS &&
     (args.amt === undefined || stackOrd <= args.amt.rate28ThresholdCents);
-  const applied = (args.partThreeApplies ?? true) && totalPref > 0 && !exceptionApplies;
+  const applied = (args.partThreeApplies ?? true) && slice25 + slice28 + slicePref > 0 && !exceptionApplies;
 
   let adjFor = grossFor;
   let adjLine18 = line18;
@@ -146,17 +160,17 @@ export function oracleForm1116Worksheet(args: {
       grossFor,
       forOrd + oracleRoundQuotient(BigInt(for15) * 15n, denom, args.mode) + oracleRoundQuotient(BigInt(for20) * 20n, denom, args.mode),
     );
-    adjLine18 =
-      args.amt && stackOrd === 0
-        ? line18
-        : Math.min(
-            line18,
-            wwNonPref +
-              oracleRoundQuotient(BigInt(ww15) * 15n, denom, args.mode) +
-              oracleRoundQuotient(BigInt(ww20) * 20n, denom, args.mode) +
-              oracleRoundQuotient(BigInt(ww25) * 25n, denom, args.mode) +
-              oracleRoundQuotient(BigInt(ww28) * 28n, denom, args.mode),
-          );
+    const preferentialSlices: readonly (readonly [number, bigint])[] = [
+      [ww15, 15n],
+      [ww20, 20n],
+      [slice25, 25n],
+      [slice28, 28n],
+    ];
+    const adjustedLine18AtRates = preferentialSlices.reduce(
+      (totalCents, [amountCents, rateNum]) => totalCents + oracleRoundQuotient(BigInt(amountCents) * rateNum, denom, args.mode),
+      wwNonPref,
+    );
+    adjLine18 = args.amt && stackOrd === 0 ? line18 : Math.min(line18, adjustedLine18AtRates);
   }
   const netFor = Math.max(0, adjFor - allocDed);
   const cappedFor = Math.min(netFor, adjLine18);
