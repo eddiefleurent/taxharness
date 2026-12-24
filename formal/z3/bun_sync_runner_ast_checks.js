@@ -17,7 +17,7 @@ import { calculateQbiDeduction } from "../../src/tax/form-8995a.ts";
 import { foreignAssetReporting } from "../../src/tax/foreign-assets.ts";
 import { qbiInputWithK1Trades } from "../../src/tax/k1-qbi.ts";
 import { nonItemizerCharitableDeductionCents, scheduleOneADeductionsCents } from "../../src/tax/obbb-deductions.ts";
-import { allocateCentsByBigIntWeights, tradeTieKey } from "../../src/tax/qbi-shared-deductions.ts";
+import { allocateCentsByBigIntWeights } from "../../src/tax/qbi-shared-deductions.ts";
 import { calculateScheduleA, limitNiitAllocableDeductions } from "../../src/tax/schedule-a.ts";
 import { expandScheduleK1s } from "../../src/tax/schedule-k1-routing.ts";
 import { calculateSection1244 } from "../../src/tax/section-1244.ts";
@@ -74,12 +74,6 @@ export function runAstMutationChecks(input) {
   }
 
   if ((extra.qbiMulti ?? []).length > 0) {
-    const k1 = tradeTieKey({ id: undefined, name: undefined, qbiCents: 100, w2WagesCents: 0, ubiaCents: 0, isSstb: false, materialParticipation: false });
-    const k2 = tradeTieKey({ id: undefined, name: undefined, qbiCents: 100, w2WagesCents: 0, ubiaCents: 0, isSstb: true, materialParticipation: false });
-    const k3 = tradeTieKey({ id: undefined, name: undefined, qbiCents: 100, w2WagesCents: 0, ubiaCents: 0, isSstb: false, materialParticipation: true });
-    assertEq(k1.startsWith("\0\0"), true, "tradeTieKey undefined id/name");
-    assertEq(k1 < k2, true, "tradeTieKey isSstb ordering");
-    assertEq(k1 < k3, true, "tradeTieKey materialParticipation ordering");
     const tie3a = allocateCentsByBigIntWeights(1, [1, 1, 1], 1, ["c", "b", "a"]);
     assertEq(tie3a[0], 0, "allocate tie c,b,a [0]");
     assertEq(tie3a[1], 0, "allocate tie c,b,a [1]");

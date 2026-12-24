@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertLiveEquivalences, EQUIVALENT_MUTANTS } from "./equivalent-mutants.ts";
 import { assertUniqueEquivalenceKeys, equivalenceKey, generateMutants, MUTATION_TARGETS, type Mutant, type MutationTarget } from "./mutants.ts";
-import { type CertifiedReplay, certify, gapSweepOracle, type Oracle, REPLAY_RUNNER, replayOracle, run } from "./oracles.ts";
+import { astCheckOracle, type CertifiedReplay, certify, gapSweepOracle, type Oracle, REPLAY_RUNNER, replayOracle, run } from "./oracles.ts";
 import { type Outcome, report } from "./report.ts";
 import { parseShardSpec } from "../../scripts/verify/shard-spec.ts";
 import { mutantsForShard } from "./shard.ts";
@@ -88,7 +88,8 @@ async function anchorVerdicts(python: string, mutants: Mutant[]): Promise<Map<st
 function oracleChains(targets: readonly MutationTarget[], replay: CertifiedReplay): Map<string, Oracle[]> {
   const full = replayOracle("z3-replay", replay);
   const gaps = gapSweepOracle(replay);
-  return new Map(targets.map((t) => [t.rel, [replayOracle("z3-replay", replay, t.slice), gaps, full]]));
+  const probes = astCheckOracle(replay);
+  return new Map(targets.map((t) => [t.rel, [replayOracle("z3-replay", replay, t.slice), gaps, full, probes]]));
 }
 
 async function judge(dir: string, oracles: Oracle[]): Promise<{ killer: string | null; detail: string }> {

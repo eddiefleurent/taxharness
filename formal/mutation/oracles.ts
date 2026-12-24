@@ -25,6 +25,7 @@ export interface Oracle {
 }
 
 export const REPLAY_RUNNER = "formal/z3/bun_sync_runner.js";
+export const AST_CHECK_RUNNER = "formal/z3/bun_sync_ast_checks.js";
 export const GAP_RUNNER = "formal/z3/bun_sync_federal_gaps_sweep.js";
 const ORACLE_TASKS = "minimal_drop_and_bun_check,federal_gaps_sweep";
 
@@ -164,6 +165,25 @@ export function replayOracle(name: string, replay: CertifiedReplay, slice?: read
         throw new Error(`${name} invalid JSON output shape`);
       }
       return JSON.stringify(actual) === expectedJson ? null : `mismatch ${firstDifference(actual, expected)}`;
+    },
+  };
+}
+
+export function astCheckOracle(replay: CertifiedReplay): Oracle {
+  const script = readFileSync(path.resolve(import.meta.dir, "../..", AST_CHECK_RUNNER), "utf8");
+  return {
+    name: "ast-check",
+    args: ["-e", script],
+    input: JSON.stringify(replay.payload),
+    verdict(result) {
+      assertHealthyProcess("ast-check", result);
+      if (result.code !== 0) {
+        if (!/RangeError|Error:/.test(result.stderr)) {
+          throw new Error(`ast-check unrecognized nonzero exit ${result.code}: ${errorLine(result)}`);
+        }
+        return `probe failed ${errorLine(result)}`;
+      }
+      return result.stdout.trim() === "RESULT ok" ? null : `unexpected output ${result.stdout.trim().slice(0, 120)}`;
     },
   };
 }
