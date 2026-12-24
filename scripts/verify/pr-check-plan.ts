@@ -1,5 +1,6 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { isBiomeConfiguredPath, loadBiomeScope } from "./pr-check-biome.js";
 
 export type PrCheckStepKind =
   | "typecheck"
@@ -53,8 +54,6 @@ export interface PrCheckPlan {
 
 const BIOME_EXTENSIONS = /\.(?:ts|tsx|js|jsx|mjs|cjs|json|css)$/;
 const BIOME_FULL_TRIGGERS = new Set(["biome.json", "biome.jsonc", "package.json"]);
-const DEFAULT_BIOME_INCLUDES: readonly string[] =
-  "src/** scripts/** tests/** !**/*.md vite.config.ts vitest-projects.ts vitest.config.ts package.json tsconfig.json biome.json".split(" ");
 const PYPROJECT_FILE = /(?:^|\/)pyproject\.toml$/;
 const UI_TRIGGERS: readonly RegExp[] = [
   /^src\/ui\//,
@@ -174,40 +173,11 @@ export function normalizeChangedFiles(changed: readonly string[]): string[] {
   return [...normalized].sort();
 }
 
-function biomeIncludePatterns(root: string): readonly string[] {
-  const configPath = join(root, "biome.json");
-  if (!existsSync(configPath)) return DEFAULT_BIOME_INCLUDES;
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(configPath, "utf8"));
-    const files = typeof parsed === "object" && parsed !== null && "files" in parsed ? parsed.files : null;
-    const includes = typeof files === "object" && files !== null && "includes" in files ? files.includes : null;
-    return Array.isArray(includes) ? includes.filter((entry): entry is string => typeof entry === "string") : DEFAULT_BIOME_INCLUDES;
-  } catch {
-    return DEFAULT_BIOME_INCLUDES;
-  }
-}
-
-function matchesBiomePattern(file: string, pattern: string): boolean {
-  if (pattern.endsWith("/**")) return file.startsWith(pattern.slice(0, -2));
-  if (pattern.startsWith("**/*.")) return file.endsWith(pattern.slice(4));
-  return file === pattern;
-}
-
-function isBiomeIncluded(file: string, patterns: readonly string[]): boolean {
-  let included = false;
-  for (const pattern of patterns) {
-    if (pattern.startsWith("!")) {
-      if (matchesBiomePattern(file, pattern.slice(1))) included = false;
-    } else if (matchesBiomePattern(file, pattern)) included = true;
-  }
-  return included;
-}
-
 export function selectBiomeFiles(changed: readonly string[], root = process.cwd()): string[] {
-  const patterns = biomeIncludePatterns(root);
+  const scope = loadBiomeScope(root);
   return changed
-    .filter((file) => BIOME_EXTENSIONS.test(file) && isBiomeIncluded(file, patterns) && existsSync(join(root, file)))
-    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    .filter((file) => BIOME_EXTENSIONS.test(file) && isBiomeConfiguredPath(file, root, scope) && existsSync(join(root, file)))
+    .sort();
 }
 
 export function fullSuiteCommand(allTests: readonly string[]): PrCheckCommand {

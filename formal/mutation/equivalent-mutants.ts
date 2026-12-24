@@ -448,6 +448,44 @@ export const EQUIVALENT_MUTANTS: Readonly<Record<string, string>> = {
   [`${F8949A}|allocateForm8949Lots|const proceedsCents = proceeds[idx] ?? 0;|0->1#1`]: SAME_LEN_FALLBACK,
   [`${F8949A}|allocateForm8949Lots|const basisCents = basis[idx] ?? 0;|0->1#1`]: SAME_LEN_FALLBACK,
   [`${F8949A}|allocateForm8949Lots|const adjustmentCents = adjustments[idx] ?? 0;|0->1#1`]: SAME_LEN_FALLBACK,
+  ["src/tax/form-461.ts|calculateForm461|? Math.floor(params.federal.excessBusinessLossThresholdCents / 2)|Math.floor(->Math.ceil(#1"]:
+    "every shipped excessBusinessLossThresholdCents is divisible by 4 cents, so both threshold halvings are exact integers",
+  ["src/tax/form-461.ts|calculateForm461|const oneLineLossCutoffCents = Math.floor(singleThresholdCents / 2);|Math.floor(->Math.ceil(#1"]:
+    "every shipped excessBusinessLossThresholdCents is divisible by 4 cents, so both threshold halvings are exact integers",
+  ["src/tax/schedule-8812-worksheet-b.ts|hasForm5695PartIInput|math.line(input.solarElectricCostCents) > 0 |||>->>=#1"]:
+    "at zero the mutant only enters Worksheet B when every Form 5695 Part I input is zero, where no Worksheet B credit is available and both branches yield identical credits",
+  ["src/tax/schedule-8812-worksheet-b.ts|hasForm5695PartIInput|math.line(input.solarWaterHeatingCostCents) > 0 |||>->>=#1"]:
+    "at zero the mutant only enters Worksheet B when every Form 5695 Part I input is zero, where no Worksheet B credit is available and both branches yield identical credits",
+  ["src/tax/schedule-8812-worksheet-b.ts|hasForm5695PartIInput|math.line(input.smallWindEnergyCostCents) > 0 |||>->>=#1"]:
+    "at zero the mutant only enters Worksheet B when every Form 5695 Part I input is zero, where no Worksheet B credit is available and both branches yield identical credits",
+  ["src/tax/schedule-8812-worksheet-b.ts|hasForm5695PartIInput|math.line(input.geothermalHeatPumpCostCents) > 0 |||>->>=#1"]:
+    "at zero the mutant only enters Worksheet B when every Form 5695 Part I input is zero, where no Worksheet B credit is available and both branches yield identical credits",
+  ["src/tax/schedule-8812-worksheet-b.ts|hasForm5695PartIInput|math.line(input.batteryStorageCostCents) > 0 |||>->>=#1"]:
+    "at zero the mutant only enters Worksheet B when every Form 5695 Part I input is zero, where no Worksheet B credit is available and both branches yield identical credits",
+  ["src/tax/schedule-8812-worksheet-b.ts|hasForm5695PartIInput|math.line(input.fuelCellCostCents) > 0 |||>->>=#1"]:
+    "at zero the mutant only enters Worksheet B when every Form 5695 Part I input is zero, where no Worksheet B credit is available and both branches yield identical credits",
+  ["src/tax/schedule-8812-worksheet-b.ts|hasForm5695PartIInput|math.line(input.priorYearCarryforwardCents) > 0|>->>=#1"]:
+    "at zero the mutant only enters Worksheet B when every Form 5695 Part I input is zero, where no Worksheet B credit is available and both branches yield identical credits",
+  ["src/tax/schedule-8812-worksheet-b.ts|hasForm5695PartIInput|math.line(input.solarElectricCostCents) > 0 |||0->1#1"]:
+    "one cent of 30% clean energy cost rounds to a zero credit, so the mutant branch change still produces identical credits",
+  ["src/tax/schedule-8812-worksheet-b.ts|hasForm5695PartIInput|math.line(input.solarWaterHeatingCostCents) > 0 |||0->1#1"]:
+    "one cent of 30% clean energy cost rounds to a zero credit, so the mutant branch change still produces identical credits",
+  ["src/tax/schedule-8812-worksheet-b.ts|hasForm5695PartIInput|math.line(input.smallWindEnergyCostCents) > 0 |||0->1#1"]:
+    "one cent of 30% clean energy cost rounds to a zero credit, so the mutant branch change still produces identical credits",
+  ["src/tax/schedule-8812-worksheet-b.ts|hasForm5695PartIInput|math.line(input.geothermalHeatPumpCostCents) > 0 |||0->1#1"]:
+    "one cent of 30% clean energy cost rounds to a zero credit, so the mutant branch change still produces identical credits",
+  ["src/tax/schedule-8812-worksheet-b.ts|hasForm5695PartIInput|math.line(input.batteryStorageCostCents) > 0 |||0->1#1"]:
+    "one cent of 30% clean energy cost rounds to a zero credit, so the mutant branch change still produces identical credits",
+  ["src/tax/schedule-8812-worksheet-b.ts|hasForm5695PartIInput|math.line(input.fuelCellCostCents) > 0 |||0->1#1"]:
+    "one cent of 30% clean energy cost rounds to a zero credit, so the mutant branch change still produces identical credits",
+  ["src/tax/schedule-8812-worksheet-b.ts|hasSchedule8812WorksheetBCredits|const hasForm8396 = input.form8396 !== undefined && form8396CurrentYear !== undefined;|&&->||#1"]:
+    "form8396CurrentYear is produced from input.form8396 by calculateForm8396CurrentYear and is defined exactly when input.form8396 is defined",
+  ["src/tax/schedule-8812-worksheet-b.ts|hasSchedule8812WorksheetBCredits|input.adoptionCredit !== undefined && (input.adoptionCredit.children.length > 0 || input.adoptionCredit.carryforwards.length > 0);|>->>=#1"]:
+    "an adoptionCredit with zero children and zero carryforwards contributes no credit, and when any other Worksheet B credit exists the OR is already true",
+  ["src/tax/schedule-8812-worksheet-b.ts|hasSchedule8812WorksheetBCredits|input.adoptionCredit !== undefined && (input.adoptionCredit.children.length > 0 || input.adoptionCredit.carryforwards.length > 0);|>->>=#2"]:
+    "an adoptionCredit with zero children and zero carryforwards contributes no credit, and when any other Worksheet B credit exists the OR is already true",
+  ["src/tax/schedule-8812-worksheet-b.ts|coordinateSchedule8812WorksheetB|const mortgageInterestCreditCents = form8396Eval?.result.creditCents ?? 0;|0->1#1"]:
+    "the non-Worksheet-B branch only runs when form8396 is absent, so the 0 to 1 fallback feeds adoption and Form 5695 calculators that have no credit input and is unobservable",
 };
 
 export function assertLiveEquivalences(liveKeys: ReadonlySet<string>, selectedFiles?: ReadonlySet<string>): void {

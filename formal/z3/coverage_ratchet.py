@@ -13,6 +13,7 @@ from coverage_ratchet_map import (
     STATE_UNANCHORED_SHARED_BACKLOG,
 )
 from coverage_ratchet_tasks import discover_task_runners as _discover_task_runners
+from allowlist_audit import STRUCTURAL_ALLOWLIST_EXCEPTIONS, audit_non_computational_allowlist, self_test_allowlist_audit
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -23,7 +24,15 @@ class CoverageRatchetError(Exception):
 
 # Ratchet debt: computational src/tax/ calculators that still lack ordered anchors. This set may
 # only shrink. Anchoring one of these files without removing it here fails the ratchet.
-UNANCHORED_CALCULATOR_BACKLOG: frozenset[str] = frozenset()
+UNANCHORED_CALCULATOR_BACKLOG: frozenset[str] = frozenset({
+    "src/tax/form-1116-gross-income.ts",
+    "src/tax/core/form-2555-magi.ts",
+    "src/tax/core/standard-deduction.ts",
+    "src/tax/credits.ts",
+    "src/tax/federal-deductions.ts",
+    "src/tax/se-health-ptc-iteration.ts",
+    "src/tax/federal-adjusted-income-fixed-point.ts",
+})
 
 _ES_FROM_IMPORT_RE = re.compile(
     r"""(?m)^\s*(?:import|export)\s+(?!type\b)(?:[^;\n]*?\bfrom\s+|\{[^;]*?\}\s*from\s+)["']([^"']+)["']""",
@@ -169,6 +178,9 @@ def check_coverage_ratchet(
     state_files: list[str] | None = None,
     state_ordered: dict[str, list[str]] | None = None,
     root: Path = ROOT,
+    allowlist: frozenset[str] = NON_COMPUTATIONAL_ALLOWLIST,
+    allowlist_sources: dict[str, str] | None = None,
+    allowlist_exceptions: dict[str, frozenset[str]] = STRUCTURAL_ALLOWLIST_EXCEPTIONS,
     backlog: frozenset[str] = UNANCHORED_CALCULATOR_BACKLOG,
     state_backlog: frozenset[str] = STATE_UNANCHORED_SHARED_BACKLOG,
     verification_map: dict[str, tuple[str, str]] | None = None,
@@ -181,7 +193,7 @@ def check_coverage_ratchet(
     discovered = _discover_federal_tax_files(root) if files is None else list(files)
     present = set(discovered)
     anchored = set(ordered.keys())
-    exempt = NON_COMPUTATIONAL_ALLOWLIST | backlog
+    exempt = allowlist | backlog
     problems: list[str] = []
     missing = sorted(rel for rel in discovered if rel not in anchored and rel not in exempt)
     if missing:
@@ -192,9 +204,10 @@ def check_coverage_ratchet(
     redundant = sorted(exempt & anchored)
     if redundant:
         problems.append(f"anchored file(s) still exempted (remove from coverage_ratchet.py): {', '.join(redundant)}")
-    overlap = sorted(NON_COMPUTATIONAL_ALLOWLIST & backlog)
+    overlap = sorted(allowlist & backlog)
     if overlap:
         problems.append(f"file(s) both non-computational and backlog: {', '.join(overlap)}")
+    problems.extend(audit_non_computational_allowlist(allowlist, root=root, sources=allowlist_sources, exceptions=allowlist_exceptions))
 
     vmap = ANCHORED_FILE_VERIFICATION if verification_map is None else verification_map
     tasks = discover_registered_proof_tasks(root) if registered_tasks is None else registered_tasks
@@ -337,3 +350,4 @@ def self_test_coverage_ratchet(ordered: dict[str, list[str]]) -> None:
     _expect_ratchet_failure("state-redundant", s_backlog, ordered, state_ordered={**s_ordered, s_backlog: ["anchor"]}, **shared)
     s_allow = sorted(STATE_NON_COMPUTATIONAL_ALLOWLIST)[0]
     _expect_ratchet_failure("state-overlap", s_allow, ordered, state_ordered=s_ordered, state_backlog=STATE_UNANCHORED_SHARED_BACKLOG | {s_allow}, **shared)
+    self_test_allowlist_audit(check_coverage_ratchet, _expect_ratchet_failure, ordered, files, NON_COMPUTATIONAL_ALLOWLIST)

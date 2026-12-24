@@ -1,4 +1,3 @@
-import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -107,22 +106,35 @@ describe("pr-check path triggers", () => {
     expect(step(cliffPlan, "formal-states-txf").skipped).toBe(false);
   });
 
-  it("skips scoped biome for changed files ignored by biome.json and runs it for included files", () => {
-    const ignored = "formal/federal/check-readiness-matrix.ts";
-    const ignoredPlan = planPrCheck({ base: "origin/main", changed: [ignored], root: process.cwd() });
-    const ignoredBiome = step(ignoredPlan, "biome");
-    expect(ignoredBiome.skipped).toBe(true);
-    expect(ignoredBiome.commands).toEqual([]);
+  it("skips biome when only biome-ignored JS/TS/JSON files under formal/ or config/ change", () => {
+    const ignored = [
+      "formal/mutation/manifest-allowlist.ts",
+      "formal/z3/bun_sync_business_loss_qbi_credit.js",
+      "config/forms-2025.manifest.json",
+    ];
+    const plan = planPrCheck({ base: "origin/main", changed: ignored, root: workspace(ignored) });
+    expect(step(plan, "biome").skipped).toBe(true);
+    expect(step(plan, "biome").commands).toEqual([]);
 
-    const included = "scripts/verify/pr-check-plan.ts";
-    const includedPlan = planPrCheck({ base: "origin/main", changed: [included], root: process.cwd() });
-    const biomeStep = step(includedPlan, "biome");
-    expect(biomeStep.skipped).toBe(false);
-    const args = biomeStep.commands[0]?.args ?? [];
-    expect(args).toEqual(["biome", "check", "--error-on-warnings", "--no-errors-on-unmatched", included]);
-    const biomeBin = join(process.cwd(), "node_modules", ".bin", "biome");
-    const run = spawnSync(biomeBin, args.slice(1), { cwd: process.cwd(), encoding: "utf8" });
-    expect(run.status).toBe(0);
+    const mixed = [...ignored, "scripts/verify/pr-check-plan.ts"];
+    const mixedPlan = planPrCheck({ base: "origin/main", changed: mixed, root: workspace(mixed) });
+    expect(step(mixedPlan, "biome").skipped).toBe(false);
+    expect(step(mixedPlan, "biome").commands).toEqual([
+      { command: "bunx", args: ["biome", "check", "--error-on-warnings", "--no-errors-on-unmatched", "scripts/verify/pr-check-plan.ts"] },
+    ]);
+  });
+
+  it("honors wildcard globs in biome.json files.includes", () => {
+    const root = workspace(["src/tax/engine.ts", "src/core/tapers.ts", "formal/tool.ts"]);
+    writeFileSync(join(root, "biome.json"), JSON.stringify({ files: { includes: ["src/**/*.ts", "!**/*.md"] } }));
+    const plan = planPrCheck({ base: "origin/main", changed: ["src/tax/engine.ts", "src/core/tapers.ts", "formal/tool.ts"], root });
+    expect(step(plan, "biome").skipped).toBe(false);
+    expect(step(plan, "biome").commands).toEqual([
+      {
+        command: "bunx",
+        args: ["biome", "check", "--error-on-warnings", "--no-errors-on-unmatched", "src/core/tapers.ts", "src/tax/engine.ts"],
+      },
+    ]);
   });
 
   it("triggers formal-mutation on all 6 anchored pipeline and native-pdf modules and excludes src/redaction/", () => {
@@ -169,5 +181,27 @@ describe("pr-check path triggers", () => {
     const emptyBasePlan = planPrCheck({ base: "   ", changed: [file], diffFailed: false, root: workspace([file]) });
     expect(step(emptyBasePlan, "formal-mutation").skipped).toBe(false);
     expect(step(emptyBasePlan, "formal-mutation").commands).toEqual(expectedFull);
+  });
+
+  it("skips export-gates and formal-states-txf when only formal/z3 or formal/mutation files change", () => {
+    const files = ["formal/z3/business_loss_qbi_credit_calculators.py", "formal/mutation/manifest-allowlist.ts"];
+    const plan = planPrCheck({ base: "origin/main", changed: files, root: workspace(files) });
+    expect(step(plan, "formal-z3").skipped).toBe(false);
+    expect(step(plan, "formal-mutation").skipped).toBe(false);
+    expect(step(plan, "export-gates").skipped).toBe(true);
+    expect(step(plan, "formal-states-txf").skipped).toBe(true);
+
+    for (const file of ["formal/export/check-txf-export.ts", "formal/federal/check-readiness-matrix.ts"]) {
+      const scoped = planPrCheck({ base: "origin/main", changed: [file], root: workspace([file]) });
+      expect(step(scoped, "export-gates").skipped).toBe(false);
+      expect(step(scoped, "formal-states-txf").skipped).toBe(false);
+    }
+    const statesOnly = planPrCheck({
+      base: "origin/main",
+      changed: ["formal/states/check-state-tax.ts"],
+      root: workspace(["formal/states/check-state-tax.ts"]),
+    });
+    expect(step(statesOnly, "formal-states-txf").skipped).toBe(false);
+    expect(step(statesOnly, "export-gates").skipped).toBe(false);
   });
 });

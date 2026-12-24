@@ -358,6 +358,16 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
     functions: ["basketVintages", "settle"],
     slice: ["extraForms.form1116Baskets"],
   },
+  {
+    rel: "src/tax/form-461.ts",
+    functions: ["calculateForm461", "mergeExcessBusinessLossIntoNolCarryforward"],
+    slice: ["extraForms.form461"],
+  },
+  {
+    rel: "src/tax/schedule-8812-worksheet-b.ts",
+    functions: ["hasForm5695PartIInput", "hasSchedule8812WorksheetBCredits", "coordinateSchedule8812WorksheetB"],
+    slice: ["extraForms.schedule8812WorksheetB"],
+  },
 ];
 
 const BINARY_SWAPS: Readonly<Record<string, string>> = {
