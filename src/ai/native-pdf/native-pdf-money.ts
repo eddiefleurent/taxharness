@@ -159,9 +159,8 @@ function parseScaledMoney(
   raw: string,
   maxDecimals: number,
 ): { ok: true; units: number } | { ok: false; reason: Exclude<NormalizeIssue["reason"], "unexpected_negative"> } {
-  const trimmed = raw.trim();
-  if (/[\r\n]/.test(trimmed)) return { ok: false, reason: "unparseable" };
-  const value = trimmed
+  const value = raw
+    .trim()
     .replace(/^USD\s*/i, "")
     .replace(/[\u2010-\u2013\u2212]/g, "-")
     .replace(/\$\s+/g, "$");

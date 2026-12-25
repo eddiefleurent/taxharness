@@ -29,6 +29,7 @@ describe("signed money text forms", () => {
     "\u2013 $ 123.45",
     "USD \u2212123.45",
     "USD - $123.45",
+    "USD\n-123.45",
   ])("%s is negative 12345 cents", (text) => {
     expect(parseMoneyToCents(text)).toEqual({ ok: true, cents: -12_345 });
   });
@@ -45,6 +46,8 @@ describe("signed money text forms", () => {
     "$ + 1,234.56",
     "USD +1,234.56",
     "USD +$1,234.56",
+    "$\n1,234.56",
+    "USD\n1,234.56",
   ])("%s is positive 123456 cents", (text) => {
     expect(parseMoneyToCents(text)).toEqual({ ok: true, cents: 123_456 });
   });
@@ -107,8 +110,9 @@ describe("signed money text forms", () => {
     "-.",
     "-$",
     "+$",
-    "-\n100.00",
-    "USD\n100.00",
+    "123\n456",
+    "12\n.34",
+    "1,234.\n56",
   ])("%s is rejected", (text) => {
     expect(parseMoneyToCents(text)).toEqual({ ok: false, reason: text.startsWith("9999") ? "unsafe_integer" : "unparseable" });
   });
