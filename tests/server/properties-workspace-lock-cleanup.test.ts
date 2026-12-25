@@ -36,7 +36,7 @@ const EXHAUSTION_SCRIPT = `
 `;
 
 function runUnderFdLimit(args: readonly string[]): Promise<unknown> {
-  const child = spawn("sh", ["-c", `ulimit -n ${FD_LIMIT} && exec bun -e "$0" "$@"`, EXHAUSTION_SCRIPT, ...args], {
+  const child = spawn("sh", ["-c", 'ulimit -n "$1"; shift; exec "$@"', "_", String(FD_LIMIT), "bun", "-e", EXHAUSTION_SCRIPT, ...args], {
     stdio: ["ignore", "pipe", "pipe"],
   });
   children.push(child);
