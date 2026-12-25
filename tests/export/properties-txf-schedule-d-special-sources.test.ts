@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { isScheduleDNotRequired, isScheduleDTriggered, printedScheduleD } from "../../src/export/federal/capital-form-amounts.js";
 import { mapForm1040Fields } from "../../src/export/federal/f1040-fields.js";
-import { mapScheduleDFields } from "../../src/export/federal/f1040sd-fields.js";
+import { mapScheduleDFields, SCHEDULE_D_FIELDS } from "../../src/export/federal/f1040sd-fields.js";
 import { ExportReconciliationError, reconcileOfficialPdfFields, reconcileTxfExport } from "../../src/export/reconcile/runtime-reconcile.js";
+import { buildFilingTransferSheet } from "../../src/export/transfer-sheet.js";
 import { exportTxf } from "../../src/export/txf/txf-export.js";
 import { buildWorkpaperBundle } from "../../src/export/workpaper/workpaper-bundle.js";
 import { app } from "../../src/server/app.js";
@@ -481,7 +482,7 @@ describe("property: TXF and Schedule D reconciliation across special capital gai
     }
   });
 
-  it("includes pass-through basis gains on printedScheduleD Lines 4 and 11 and reconciles Schedule D PDF fields", () => {
+  it("places pass-through basis gains on Schedule D Lines 3 and 10 matching the pass-through transfer sheet and reconciles PDF and TXF", () => {
     runProperty({
       name: "printed-schedule-d-pass-through-basis",
       runs: 40,
@@ -490,11 +491,41 @@ describe("property: TXF and Schedule D reconciliation across special capital gai
         mode: rng.pick<RoundingMode>(["cents", "wholeDollar"]),
         stExcess: rng.int(100, 20_000) * 100 + rng.int(0, 99),
         ltExcess: rng.int(100, 20_000) * 100 + rng.int(0, 99),
+        includeUnreportedLots: rng.bool(),
       }),
-      check: ({ mode, stExcess, ltExcess }) => {
+      check: ({ mode, stExcess, ltExcess, includeUnreportedLots }) => {
         const draft = baseDraft({
           roundingMode: mode,
-          capitalLots: [],
+          capitalLots: includeUnreportedLots
+            ? [
+                {
+                  id: "u-st",
+                  source: "1099-b",
+                  broker: "Broker",
+                  description: "BOX C LOT",
+                  term: "short",
+                  covered: false,
+                  reportedOn1099B: false,
+                  dateAcquired: "2025-02-01",
+                  dateSold: "2025-07-01",
+                  proceedsCents: 1_500_40,
+                  costBasisCents: 1_000_20,
+                },
+                {
+                  id: "u-lt",
+                  source: "1099-b",
+                  broker: "Broker",
+                  description: "BOX F LOT",
+                  term: "long",
+                  covered: false,
+                  reportedOn1099B: false,
+                  dateAcquired: "2022-02-01",
+                  dateSold: "2025-07-01",
+                  proceedsCents: 2_500_60,
+                  costBasisCents: 1_500_10,
+                },
+              ]
+            : [],
           form1099Divs: [],
           sCorpBases: [
             {
@@ -520,16 +551,40 @@ describe("property: TXF and Schedule D reconciliation across special capital gai
         expect(result.invariants).toEqual([]);
         const expectedSt = roundMode(stExcess, mode);
         const expectedLt = roundMode(ltExcess, mode);
+        const expectedStLot = includeUnreportedLots ? roundMode(1_500_40, mode) - roundMode(1_000_20, mode) : 0;
+        const expectedLtLot = includeUnreportedLots ? roundMode(2_500_60, mode) - roundMode(1_500_10, mode) : 0;
         const printed = printedScheduleD(input, result.federal);
-        expect(printed.line4Cents).toBe(expectedSt);
+        expect(printed.line3.totals.gainLossCents).toBe(expectedSt + expectedStLot);
+        expect(printed.line4Cents).toBe(0);
         expect(printed.line7Cents).toBe(result.federal.scheduleD.netShortTermGainLossCents);
-        expect(printed.line11Cents).toBe(expectedLt);
+        expect(printed.line10.totals.gainLossCents).toBe(expectedLt + expectedLtLot);
+        expect(printed.line11Cents).toBe(0);
         expect(printed.line15Cents).toBe(result.federal.scheduleD.netLongTermGainLossCents);
         expect(isScheduleDTriggered(input, result)).toBe(true);
 
+        const transferLines = buildFilingTransferSheet(result);
+        const ptLine3 = transferLines.find((row) => row.form === "Schedule D (pass-through)" && row.line === "3");
+        const ptLine10 = transferLines.find((row) => row.form === "Schedule D (pass-through)" && row.line === "10");
+        expect(ptLine3?.amountCents).toBe(expectedSt);
+        expect(ptLine10?.amountCents).toBe(expectedLt);
+
         const form1040 = mapForm1040Fields(input, result);
         const scheduleD = mapScheduleDFields(input, result);
-        expect(() => reconcileOfficialPdfFields(input, result, { form1040, scheduleD })).not.toThrow();
+        expect(scheduleD.text[SCHEDULE_D_FIELDS.line4Form6252And8824ShortTerm]).toBeUndefined();
+        expect(scheduleD.text[SCHEDULE_D_FIELDS.line11Form4797]).toBeUndefined();
+        expect(scheduleD.text[SCHEDULE_D_FIELDS.line3GainLoss]).toBe(
+          mode === "wholeDollar"
+            ? ((expectedSt + expectedStLot) / 100).toLocaleString("en-US")
+            : ((expectedSt + expectedStLot) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+        );
+        expect(scheduleD.text[SCHEDULE_D_FIELDS.line10GainLoss]).toBe(
+          mode === "wholeDollar"
+            ? ((expectedLt + expectedLtLot) / 100).toLocaleString("en-US")
+            : ((expectedLt + expectedLtLot) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+        );
+        expect(() => reconcileOfficialPdfFields(input, result, { transferSheet: transferLines, form1040, scheduleD })).not.toThrow();
+        const txf = exportTxf(input, result);
+        expect(() => reconcileTxfExport(input, result, txf)).not.toThrow();
       },
     });
   });

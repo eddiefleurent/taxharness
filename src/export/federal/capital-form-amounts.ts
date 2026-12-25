@@ -74,6 +74,11 @@ function homeSaleRow(homeSale: HomeSaleExclusionResult | undefined, taxableCents
   ];
 }
 
+function passThroughBasisRow(gainCents: number): ColumnCents[] {
+  if (gainCents <= 0) return [];
+  return [{ proceedsCents: gainCents, basisCents: 0, adjustmentCents: 0, gainLossCents: gainCents }];
+}
+
 function includedCapitalInput(input: TaxReturnInput): TaxReturnInput {
   const includesSpouse = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true).includesSpouseWages;
   return includesSpouse ? input : { ...input, capitalLots: input.capitalLots.filter((lot) => lot.owner !== "spouse") };
@@ -82,7 +87,6 @@ function includedCapitalInput(input: TaxReturnInput): TaxReturnInput {
 export function scheduleDSpecialTotals(sd: ScheduleDSummary): { shortTermCents: number; longTermCents: number } {
   return {
     shortTermCents: sumSafeCents([
-      sd.passThroughBasisShortTermGainCents ?? 0,
       sd.form6252ShortTermGainCents ?? 0,
       sd.form8824ShortTermGainCents ?? 0,
       sd.form6781ShortTermGainLossCents ?? 0,
@@ -95,7 +99,6 @@ export function scheduleDSpecialTotals(sd: ScheduleDSummary): { shortTermCents: 
     ]),
     longTermCents: sumSafeCents([
       sd.form4797Section1231GainLossCents,
-      sd.passThroughBasisLongTermGainCents ?? 0,
       sd.form6252LongTermGainCents ?? 0,
       sd.form8824LongTermGainCents ?? 0,
       sd.form6781LongTermGainLossCents ?? 0,
@@ -116,10 +119,16 @@ export function printedScheduleD(input: TaxReturnInput, federal: Federal1040Resu
   const lots = form8949Lots(includedCapitalInput(input), mode);
   const line1b = lineFor(lots, ["A", "G"], mode);
   const line2 = lineFor(lots, ["B", "H"], mode);
-  const line3 = lineFor(lots, ["C", "I"], mode, homeSaleRow(homeSale, sd.homeSaleShortTermGainCents ?? 0));
+  const line3 = lineFor(lots, ["C", "I"], mode, [
+    ...homeSaleRow(homeSale, sd.homeSaleShortTermGainCents ?? 0),
+    ...passThroughBasisRow(sd.passThroughBasisShortTermGainCents ?? 0),
+  ]);
   const line8b = lineFor(lots, ["D", "J"], mode);
   const line9 = lineFor(lots, ["E", "K"], mode);
-  const line10 = lineFor(lots, ["F", "L"], mode, homeSaleRow(homeSale, sd.homeSaleTaxableGainCents ?? 0));
+  const line10 = lineFor(lots, ["F", "L"], mode, [
+    ...homeSaleRow(homeSale, sd.homeSaleTaxableGainCents ?? 0),
+    ...passThroughBasisRow(sd.passThroughBasisLongTermGainCents ?? 0),
+  ]);
   const shortTermGainCents = sumSafeCents([line1b, line2, line3].map((row) => row.totals.gainLossCents));
   const longTermGainCents = sumSafeCents([line8b, line9, line10].map((row) => row.totals.gainLossCents));
   const special = scheduleDSpecialTotals(sd);

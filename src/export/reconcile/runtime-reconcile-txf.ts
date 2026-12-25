@@ -363,12 +363,14 @@ export function reconcileTxfExport(rawInput: TaxReturnInputDraft, result: TaxCal
   const stTotal =
     (wholeDollar ? shortRoundedGain : shortGain) +
     rounded(result.federal.scheduleD.homeSaleShortTermGainCents ?? 0) +
+    rounded(result.federal.scheduleD.passThroughBasisShortTermGainCents ?? 0) +
     rounded(special.shortTermCents) +
     roundCents(k1ShortCapGain, wholeDollar) -
     rounded(input.priorShortTermLossCarryforwardCents);
   const ltTotal =
     (wholeDollar ? longRoundedGain : longGain) +
     rounded(result.federal.scheduleD.homeSaleTaxableGainCents ?? 0) +
+    rounded(result.federal.scheduleD.passThroughBasisLongTermGainCents ?? 0) +
     rounded(special.longTermCents) +
     roundCents(k1LongCapGain, wholeDollar) +
     roundCents(divCapGain, wholeDollar) -
