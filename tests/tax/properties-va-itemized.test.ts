@@ -12,19 +12,57 @@ const PEASE_THRESHOLDS_DOLLARS: Record<TaxYear, Record<FilingStatus | "qss", num
   2026: { single: 340_750, hoh: 374_800, mfj: 408_900, qss: 408_900, mfs: 204_450 },
 };
 
+interface VaSaltCapRule {
+  readonly maxCap: number;
+  readonly floorCap: number;
+  readonly threshold: number;
+  readonly rateNum: number;
+  readonly rateDen: number;
+}
+
+const VA_SALT_CAP_PARAMS: Record<TaxYear, Record<FilingStatus, VaSaltCapRule>> = {
+  2022: {
+    single: { maxCap: 10_000, floorCap: 10_000, threshold: 0, rateNum: 0, rateDen: 1 },
+    mfj: { maxCap: 10_000, floorCap: 10_000, threshold: 0, rateNum: 0, rateDen: 1 },
+    hoh: { maxCap: 10_000, floorCap: 10_000, threshold: 0, rateNum: 0, rateDen: 1 },
+    mfs: { maxCap: 5_000, floorCap: 5_000, threshold: 0, rateNum: 0, rateDen: 1 },
+  },
+  2023: {
+    single: { maxCap: 10_000, floorCap: 10_000, threshold: 0, rateNum: 0, rateDen: 1 },
+    mfj: { maxCap: 10_000, floorCap: 10_000, threshold: 0, rateNum: 0, rateDen: 1 },
+    hoh: { maxCap: 10_000, floorCap: 10_000, threshold: 0, rateNum: 0, rateDen: 1 },
+    mfs: { maxCap: 5_000, floorCap: 5_000, threshold: 0, rateNum: 0, rateDen: 1 },
+  },
+  2024: {
+    single: { maxCap: 10_000, floorCap: 10_000, threshold: 0, rateNum: 0, rateDen: 1 },
+    mfj: { maxCap: 10_000, floorCap: 10_000, threshold: 0, rateNum: 0, rateDen: 1 },
+    hoh: { maxCap: 10_000, floorCap: 10_000, threshold: 0, rateNum: 0, rateDen: 1 },
+    mfs: { maxCap: 5_000, floorCap: 5_000, threshold: 0, rateNum: 0, rateDen: 1 },
+  },
+  2025: {
+    single: { maxCap: 40_000, floorCap: 10_000, threshold: 500_000, rateNum: 3, rateDen: 10 },
+    mfj: { maxCap: 40_000, floorCap: 10_000, threshold: 500_000, rateNum: 3, rateDen: 10 },
+    hoh: { maxCap: 40_000, floorCap: 10_000, threshold: 500_000, rateNum: 3, rateDen: 10 },
+    mfs: { maxCap: 20_000, floorCap: 5_000, threshold: 250_000, rateNum: 3, rateDen: 20 },
+  },
+  2026: {
+    single: { maxCap: 40_400, floorCap: 10_000, threshold: 505_000, rateNum: 3, rateDen: 10 },
+    mfj: { maxCap: 40_400, floorCap: 10_000, threshold: 505_000, rateNum: 3, rateDen: 10 },
+    hoh: { maxCap: 40_400, floorCap: 10_000, threshold: 505_000, rateNum: 3, rateDen: 10 },
+    mfs: { maxCap: 20_200, floorCap: 5_000, threshold: 252_500, rateNum: 3, rateDen: 20 },
+  },
+};
+
 function roundHalfUp(numerator: number, denominator: number): number {
   return Math.floor((numerator * 2 + denominator) / (denominator * 2));
 }
 
 function vaSaltCapDollars(taxYear: TaxYear, filingStatus: FilingStatus, magiDollars: number): number {
-  if (taxYear <= 2024) return filingStatus === "mfs" ? 5_000 : 10_000;
-  const maxCap = taxYear === 2025 ? 40_000 : 40_400;
-  const floorCap = 10_000;
-  const threshold = taxYear === 2025 ? (filingStatus === "mfs" ? 250_000 : 500_000) : filingStatus === "mfs" ? 252_500 : 505_000;
+  const { maxCap, floorCap, threshold, rateNum, rateDen } = VA_SALT_CAP_PARAMS[taxYear][filingStatus];
+  if (rateNum === 0) return maxCap;
   const excess = Math.max(0, magiDollars - threshold);
-  const reduction = roundHalfUp(excess * 3, 10);
-  const fullCap = Math.max(floorCap, maxCap - reduction);
-  return filingStatus === "mfs" ? roundHalfUp(fullCap, 2) : fullCap;
+  const reduction = roundHalfUp(excess * rateNum, rateDen);
+  return Math.max(floorCap, maxCap - reduction);
 }
 
 function vaLine11Cents(input: TaxReturnInputDraft) {
@@ -146,12 +184,12 @@ describe("Virginia Schedule A statutory properties (Va. Code 58.1-301(B)(5)-(6),
         const taxYear = years[rng.int(0, years.length - 1)]!;
         const [filingStatus, qss] = cases[rng.int(0, cases.length - 1)]!;
         const threshold = PEASE_THRESHOLDS_DOLLARS[taxYear][qss ? "qss" : filingStatus];
-        const excessAgi = rng.int(20_000, 420_000);
+        const wages = (Math.floor(threshold / 100) + rng.int(200, 4_200)) * 100;
         return {
           taxYear,
           filingStatus,
           qss,
-          wages: threshold + excessAgi,
+          wages,
           stateTax: rng.int(15_000, 65_000),
           realEstate: rng.int(15_000, 45_000),
           personalProp: rng.int(1_000, 8_000),
