@@ -68,6 +68,7 @@ const DraftRecordSourcesSchema = z.custom<RecordSources>(
         formW2Gs: RecordSourceMapSchema.optional(),
         form1098Es: RecordSourceMapSchema.optional(),
         form1098s: RecordSourceMapSchema.optional(),
+        form1095As: RecordSourceMapSchema.optional(),
         form1099SAs: RecordSourceMapSchema.optional(),
         ssa1099s: RecordSourceMapSchema.optional(),
       })

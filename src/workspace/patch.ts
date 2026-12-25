@@ -327,6 +327,17 @@ export function parseOperations(
   return { ok: false, issues: parsed.error.issues.slice(0, 50).map((issue) => parseOperationIssue(issue, raw)) };
 }
 
+function form8962CoverageChanged(before: unknown, after: unknown): boolean {
+  const beforeRec = isRecord(before) ? before : undefined;
+  const afterRec = isRecord(after) ? after : undefined;
+  if (beforeRec === undefined && afterRec === undefined) return false;
+  if ((beforeRec === undefined) !== (afterRec === undefined)) return true;
+  return (
+    JSON.stringify(beforeRec?.months ?? null) !== JSON.stringify(afterRec?.months ?? null) ||
+    JSON.stringify(beforeRec?.annual ?? null) !== JSON.stringify(afterRec?.annual ?? null)
+  );
+}
+
 export function applyOperations(base: Record<string, unknown>, operations: readonly WorkspaceOperation[]): PatchOutcome {
   const input = cloneJson(base);
   const changes: AppliedChange[] = [];
@@ -334,6 +345,12 @@ export function applyOperations(base: Record<string, unknown>, operations: reado
     const applied = applyOne(input, operation, `operations.${index}`);
     if ("message" in applied) return { ok: false, issues: [applied] };
     changes.push(applied);
+  }
+  const touched1095As = operations.some(
+    (op) => (op.op === "set" && op.field === "form1095As") || ("collection" in op && op.collection === "form1095As"),
+  );
+  if (!touched1095As && Array.isArray(input.form1095As) && form8962CoverageChanged(base.form8962, input.form8962)) {
+    delete input.form1095As;
   }
   return { ok: true, input, changes };
 }

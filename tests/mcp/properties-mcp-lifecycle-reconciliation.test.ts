@@ -6,12 +6,17 @@ import type { McpToolCallResult } from "../../src/mcp/core/protocol.js";
 import { dispatchLocalSubmitExtraction } from "../../src/mcp/submit/extraction.js";
 import { dispatchWorkspaceTool } from "../../src/mcp/workspace/tools.js";
 import type { TaxReturnInput } from "../../src/tax/core/schemas.js";
+import { calculateReturn } from "../../src/tax/engine.js";
 
 const NOW = () => "2026-03-20T12:00:00.000Z";
 
 interface SubmitPayload {
   draft: TaxReturnInput;
+  appliedCount: number;
+  deduplicatedCount: number;
+  needs_review: Array<{ code: string; message: string }>;
   warnings: Array<{ code: string; message: string }>;
+  documents: Array<{ status: string }>;
 }
 
 function parseSubmit(result: McpToolCallResult): SubmitPayload {
@@ -138,6 +143,203 @@ describe("MCP sequential workspace lifecycle reconciliation", () => {
       expect(correctedK1.draft.scheduleK1s?.[0]?.corrected).toBe(true);
       expect(correctedK1.draft.scheduleK1s?.[0]?.finalK1).toBe(true);
       expect(correctedK1.warnings.some((w) => w.code === "statement_lifecycle")).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("persists form1095As across MCP submissions, deduplicates copies, supersedes corrected chains, clears stale records on patch, and preserves manual Form 8962 settings", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "taxharness-1095a-mcp-")));
+    try {
+      const open = (workspace: string, input: Record<string, unknown>) =>
+        dispatchWorkspaceTool("taxharness_workspace_open", { workspace, input }, { root, now: NOW });
+      const submit = (workspace: string, documents: unknown[]) =>
+        dispatchLocalSubmitExtraction({ workspace, documents }, { root, now: NOW }).then(parseSubmit);
+
+      const baseInput = {
+        taxYear: 2025 as const,
+        filingStatus: "single" as const,
+        state: "none" as const,
+        roundingMode: "cents" as const,
+        w2s: [{ id: "w2-1", owner: "primary" as const, employer: "Acme", box1WagesCents: 4_500_000, box2FedWithheldCents: 400_000 }],
+      };
+      expect((await open("ws-1095a", baseInput)).isError).toBeUndefined();
+
+      const monthsFor = (premium: string, slcsp: string, aptc: string) =>
+        Array.from({ length: 12 }, (_, i) => ({ month: i + 1, enrollmentPremium: premium, slcsp, aptc }));
+
+      const polAOrig = {
+        marketplaceIdentifier: "MKT-FFM",
+        policyNumber: "POL-A",
+        recipientName: "Alex Rivera",
+        months: monthsFor("500.00", "600.00", "350.00"),
+      };
+      const polB = {
+        marketplaceIdentifier: "MKT-CA",
+        policyNumber: "POL-B",
+        recipientName: "Sam Rivera",
+        months: monthsFor("250.00", "600.00", "150.00"),
+      };
+      const polACorr = {
+        marketplaceIdentifier: "MKT-FFM",
+        policyNumber: "POL-A",
+        recipientName: "Alex Rivera",
+        corrected: true,
+        months: monthsFor("450.00", "600.00", "200.00"),
+      };
+      const polACorr2 = {
+        marketplaceIdentifier: "MKT-FFM",
+        policyNumber: "POL-A",
+        recipientName: "Alex Rivera",
+        corrected: true,
+        months: monthsFor("425.00", "600.00", "175.00"),
+      };
+
+      const step1 = await submit("ws-1095a", [{ sourcePath: "/docs/1095a-polA.pdf", form1095As: [polAOrig] }]);
+      expect(step1.draft.form1095As).toHaveLength(1);
+      expect(step1.documents[0]?.status).toBe("applied");
+      expect(step1.draft.form8962?.months?.[0]).toEqual({ enrollmentPremiumsCents: 50_000, slcspCents: 60_000, aptcCents: 35_000 });
+
+      const dupStep = await submit("ws-1095a", [{ sourcePath: "/docs/1095a-polA-copy.pdf", form1095As: [polAOrig] }]);
+      expect(dupStep.draft.form1095As).toHaveLength(1);
+      expect(dupStep.draft.form8962?.months?.[0]).toEqual({ enrollmentPremiumsCents: 50_000, slcspCents: 60_000, aptcCents: 35_000 });
+      expect(dupStep.appliedCount).toBe(0);
+      expect(dupStep.deduplicatedCount).toBe(1);
+      expect(dupStep.documents[0]?.status).toBe("duplicate");
+
+      const step2 = await submit("ws-1095a", [{ sourcePath: "/docs/1095a-polB.pdf", form1095As: [polB] }]);
+      expect(step2.draft.form1095As).toHaveLength(2);
+      expect(step2.draft.form8962?.months?.[0]).toEqual({ enrollmentPremiumsCents: 75_000, slcspCents: 60_000, aptcCents: 50_000 });
+
+      const patched = await dispatchWorkspaceTool(
+        "taxharness_workspace_patch",
+        {
+          workspace: "ws-1095a",
+          operations: [
+            {
+              op: "merge",
+              field: "form8962",
+              value: {
+                familySize: 3,
+                region: "alaska",
+                dependentModifiedAgiCents: 120_000,
+                sharedPolicyAllocations: [{ month: 1, taxpayerAllocationBps: 5_000 }],
+              },
+            },
+          ],
+        },
+        { root, now: NOW },
+      );
+      expect(patched.isError).toBeUndefined();
+
+      const step3 = await submit("ws-1095a", [{ sourcePath: "/docs/1095a-polA-corrected.pdf", form1095As: [polACorr] }]);
+      expect(step3.draft.form1095As).toHaveLength(2);
+      expect(step3.draft.form1095As?.find((p) => p.policyNumber === "POL-A")?.corrected).toBe(true);
+      expect(step3.draft.form1095As?.find((p) => p.policyNumber === "POL-B")?.corrected).toBeUndefined();
+      expect(step3.draft.form8962?.familySize).toBe(3);
+      expect(step3.draft.form8962?.region).toBe("alaska");
+      expect(step3.draft.form8962?.dependentModifiedAgiCents).toBe(120_000);
+      expect(step3.draft.form8962?.sharedPolicyAllocations).toEqual([{ month: 1, taxpayerAllocationBps: 5_000 }]);
+      expect(step3.draft.form8962?.months?.[0]).toEqual({ enrollmentPremiumsCents: 70_000, slcspCents: 60_000, aptcCents: 35_000 });
+      expect(step3.warnings.some((w) => w.code === "statement_lifecycle")).toBe(true);
+
+      const step4 = await submit("ws-1095a", [{ sourcePath: "/docs/1095a-polA-corrected.pdf", form1095As: [polACorr2] }]);
+      expect(step4.draft.form1095As).toHaveLength(2);
+      expect(step4.draft.form8962?.months?.[0]).toEqual({ enrollmentPremiumsCents: 67_500, slcspCents: 60_000, aptcCents: 32_500 });
+
+      const voidStep = await submit("ws-1095a", [{ sourcePath: "/docs/1095a-void.pdf", form1095As: [{ ...polAOrig, voided: true }] }]);
+      expect(voidStep.draft.form1095As).toHaveLength(2);
+      expect(voidStep.draft.form8962?.months?.[0]).toEqual({ enrollmentPremiumsCents: 67_500, slcspCents: 60_000, aptcCents: 32_500 });
+
+      const clearedPatch = await dispatchWorkspaceTool(
+        "taxharness_workspace_patch",
+        { workspace: "ws-1095a", operations: [{ op: "set", field: "form8962", value: null }] },
+        { root, now: NOW },
+      );
+      expect(clearedPatch.isError).toBeUndefined();
+      const freshAfterClear = await submit("ws-1095a", [
+        {
+          sourcePath: "/docs/1095a-polC.pdf",
+          form1095As: [{ marketplaceIdentifier: "MKT-WA", policyNumber: "POL-C", months: monthsFor("300.00", "500.00", "100.00") }],
+        },
+      ]);
+      expect(freshAfterClear.draft.form1095As).toHaveLength(1);
+      expect(freshAfterClear.draft.form1095As?.[0]?.policyNumber).toBe("POL-C");
+      expect(freshAfterClear.draft.form8962?.months?.[0]).toEqual({
+        enrollmentPremiumsCents: 30_000,
+        slcspCents: 50_000,
+        aptcCents: 10_000,
+      });
+
+      expect((await open("ws-annual", baseInput)).isError).toBeUndefined();
+      const annOrig = await submit("ws-annual", [
+        {
+          sourcePath: "/docs/1095a-ann-orig.pdf",
+          form1095As: [
+            {
+              marketplaceIdentifier: "MKT-CA",
+              policyNumber: "ANN-1",
+              annualEnrollmentPremium: "6,000.00",
+              annualSlcsp: "7,200.00",
+              annualAptc: "4,800.00",
+            },
+          ],
+        },
+      ]);
+      expect(annOrig.draft.form8962?.annual).toEqual({ enrollmentPremiumsCents: 600_000, slcspCents: 720_000, aptcCents: 480_000 });
+
+      const annCorr = await submit("ws-annual", [
+        {
+          sourcePath: "/docs/1095a-ann-corr.pdf",
+          form1095As: [
+            {
+              marketplaceIdentifier: "MKT-CA",
+              policyNumber: "ANN-1",
+              corrected: true,
+              annualEnrollmentPremium: "6,000.00",
+              annualSlcsp: "7,200.00",
+              annualAptc: "3,600.00",
+            },
+          ],
+        },
+      ]);
+      expect(annCorr.draft.form1095As).toHaveLength(1);
+      expect(annCorr.draft.form8962?.annual).toEqual({ enrollmentPremiumsCents: 600_000, slcspCents: 720_000, aptcCents: 360_000 });
+      const expectedSingleAnnual = calculateReturn({
+        ...baseInput,
+        filingStatus: "single",
+        state: "none",
+        roundingMode: "cents",
+        form8962: {
+          familySize: 1,
+          region: "contiguous",
+          dependentModifiedAgiCents: 0,
+          mfsDomesticAbuseOrAbandonmentException: false,
+          annual: { enrollmentPremiumsCents: 600_000, slcspCents: 720_000, aptcCents: 360_000 },
+        },
+      }).federal;
+      const actualAnnual = calculateReturn(annCorr.draft).federal;
+      expect(actualAnnual.netPremiumTaxCreditCents).toBe(expectedSingleAnnual.netPremiumTaxCreditCents);
+      expect(actualAnnual.excessAptcRepaymentCents).toBe(expectedSingleAnnual.excessAptcRepaymentCents);
+      expect(actualAnnual.totalTaxCents).toBe(expectedSingleAnnual.totalTaxCents);
+      expect(actualAnnual.refundOrOwedCents).toBe(expectedSingleAnnual.refundOrOwedCents);
+
+      expect(
+        (
+          await open("ws-legacy", {
+            ...baseInput,
+            form8962: {
+              familySize: 1,
+              region: "contiguous",
+              months: Array.from({ length: 12 }, () => ({ enrollmentPremiumsCents: 50_000, slcspCents: 60_000, aptcCents: 35_000 })),
+            },
+          })
+        ).isError,
+      ).toBeUndefined();
+      const legacyCorr = await submit("ws-legacy", [{ sourcePath: "/docs/1095a-legacy-corr.pdf", form1095As: [polACorr] }]);
+      expect(legacyCorr.draft.form8962?.months?.[0]).toEqual({ enrollmentPremiumsCents: 50_000, slcspCents: 60_000, aptcCents: 35_000 });
+      expect(legacyCorr.draft.form1095As).toBeUndefined();
+      expect(legacyCorr.needs_review.some((f) => /without stored Form 1095-A policy records/i.test(f.message))).toBe(true);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

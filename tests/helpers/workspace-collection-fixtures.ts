@@ -71,6 +71,16 @@ export const COLLECTION_FIXTURES: Record<WorkspaceCollection, CollectionFixture>
     },
     changes: { box1MortgageInterestCents: 55_000 },
   },
+  form1095As: {
+    id: "1095a-1",
+    record: {
+      id: "1095a-1",
+      marketplaceIdentifier: "MKT-1",
+      policyNumber: "POL-1",
+      months: [{ month: 1, enrollmentPremiumsCents: 50_000, slcspCents: 60_000, aptcCents: 40_000 }],
+    },
+    changes: { policyNumber: "POL-2" },
+  },
   form1099SAs: {
     id: "sa-1",
     record: { id: "sa-1", payerName: "HSA Bank", box1GrossDistributionCents: 40_000, qualifiedMedicalExpensesCents: 40_000 },

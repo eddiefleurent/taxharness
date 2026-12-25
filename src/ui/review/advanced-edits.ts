@@ -63,7 +63,7 @@ export function setPassiveField<F extends keyof PassiveActivityDraft>(
 }
 
 export function setMarketplaceCoverage(input: Draft, covered: boolean): Draft {
-  if (!covered) return withField(input, "form8962", undefined);
+  if (!covered) return withField(withField(input, "form8962", undefined), "form1095As", undefined);
   return input.form8962
     ? input
     : { ...input, form8962: { familySize: 1, annual: { enrollmentPremiumsCents: 0, slcspCents: 0, aptcCents: 0 } } };
@@ -82,7 +82,7 @@ export function setMarketplaceAnnual(input: Draft, field: keyof Form8962Month, c
   const form = input.form8962;
   if (!form) return input;
   const annual: Form8962Month = form.annual ?? { enrollmentPremiumsCents: 0, slcspCents: 0, aptcCents: 0 };
-  return { ...input, form8962: { ...form, annual: { ...annual, [field]: cents } } };
+  return withField({ ...input, form8962: { ...form, annual: { ...annual, [field]: cents } } }, "form1095As", undefined);
 }
 
 export function setPriorYearTax(input: Draft, cents: number | undefined): Draft {

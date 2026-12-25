@@ -4,8 +4,9 @@ import { isCorrectedDraftRecord, reconcileCrossBatchKind, withCorrectedDedupKey 
 import type { assembleEducationHealth } from "../../pipeline/native-pdf/native-education-health.js";
 import type { PostExtractionAssemblyResult } from "../../pipeline/post-extract-assembly.js";
 import { mergePriorReturnSummaries, priorReturnConflictWarnings } from "../../pipeline/prior-return.js";
-import { mergeForm8863, mergeForm8962, mergeRecordKind, type RecordKind } from "../../pipeline/return-merge.js";
-import type { IngestPipelineResult, RecordMergeLineage } from "../../pipeline/types.js";
+import { mergeForm8863, mergeRecordKind, type RecordKind } from "../../pipeline/return-merge.js";
+import type { RecordLifecycles } from "../../pipeline/statement-lifecycle.js";
+import type { IngestPipelineResult, Native1095A, RecordMergeLineage } from "../../pipeline/types.js";
 import type { FilingStatus, TaxReturnInput, TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import { applyPriorReturnSummaryToInput, type PriorYearReturnSummary } from "../../tax/prior-return-summary.js";
 import type { RevisionRecord } from "../../workspace/revisions.js";
@@ -22,12 +23,13 @@ import {
 } from "../../workspace/submitted-provenance.js";
 import { readWorkspaceSidecar, type WorkspaceSidecar } from "../workspace/sidecar.js";
 import type { mergeSubmittedLots } from "./crossfoot.js";
+import { applyForm1095AAssembly } from "./form1095a-assembly.js";
 import { applyForm1098ScheduleAAssembly } from "./form1098-assembly.js";
 import type { DocState, Finding } from "./records.js";
 import { applySpecialFormAssemblies, type EngineSpecialForms, type SpecialContrib } from "./special.js";
 import { buildMergedTargetMap, resolveAppliedRecords } from "./summary.js";
 
-export type EduContribution = { form1098T: boolean; form1095A: boolean; documentNumber?: number };
+export type EduContribution = { form1098T: boolean; form1095A: boolean; hasCorrected1095A?: boolean; documentNumber?: number };
 
 export function loadPriorProvenance(
   ref: WorkspaceRef,
@@ -181,6 +183,8 @@ type AssemblyArgs = {
   assembled: PostExtractionAssemblyResult;
   mergedRecords: ReturnType<typeof mergeReconciledWithDraft>;
   lotMerge: ReturnType<typeof mergeSubmittedLots>;
+  activeForm1095As: readonly Native1095A[];
+  lifecycles: RecordLifecycles;
   education: ReturnType<typeof assembleEducationHealth>;
   docStates: DocState[];
   eduContrib: readonly EduContribution[];
@@ -324,22 +328,24 @@ export function applyGlobalAssemblies(args: AssemblyArgs) {
       state.contentHashes?.form1095A,
       form8962Populated,
     );
+    if (status === "conflict" && eduContrib[index]?.hasCorrected1095A && (draft.form1095As?.length ?? 0) > 0) return "new";
     if (status === "conflict") pushDocFinding(args, index, { ...FORM_1095A_CONFLICT_FINDING, pathDigest: state.pathDigest });
     return status;
   });
-  const distinctForm1095AFiles =
-    hasWorkspace && docStates.some((state, index) => state.pathDigest !== null && form1095AStatusByDoc[index] === "new");
-  const form8962Messages: string[] = [];
-  const form8962 = mergeForm8962(draft.form8962, education.form8962, (message) => form8962Messages.push(message), distinctForm1095AFiles);
-  const apply8962 = form8962 !== undefined && form8962 !== draft.form8962;
-  for (const message of form8962Messages) {
-    if (apply8962) warningsList.push({ code: "education_health", message });
-    else
-      docStates.forEach((state, index) => {
-        if (eduContrib[index]?.form1095A && form1095AStatusByDoc[index] === "new")
-          pushDocFinding(args, index, { code: "education_health_already_populated", message, pathDigest: state.pathDigest });
-      });
-  }
+  const form1095A = applyForm1095AAssembly({
+    draft,
+    activeForm1095As: args.activeForm1095As,
+    lifecycles: args.lifecycles,
+    educationForm8962: education.form8962,
+    form8962Populated,
+    hasWorkspace,
+    docStates,
+    eduContrib,
+    form1095AStatusByDoc,
+    warningsList,
+    pushDocFinding: (docIndex, finding) => pushDocFinding(args, docIndex, finding),
+  });
+  const { form8962, form1095As, apply8962 } = form1095A;
   const provenanceOutcome = collectAppliedProvenance(
     docStates,
     form1098StatusByDoc,
@@ -366,15 +372,18 @@ export function applyGlobalAssemblies(args: AssemblyArgs) {
   const scheduleAAssemblyCount = scheduleAApplied && countedSet.size === 0 ? 1 : 0;
   const assemblyAppliedCount = (apply8863 ? 1 : 0) + (apply8962 ? 1 : 0) + scheduleAAssemblyCount + special.appliedCount;
   const assemblyAppliedByDoc = provenanceOutcome.assemblyAppliedByDoc.map((applied, i) => applied || Boolean(special.docApplied[i]));
-  const replayedDocByIndex = provenanceOutcome.replayedDocByIndex.map((replayed, i) => replayed || Boolean(special.docDuplicate[i]));
+  const replayedDocByIndex = provenanceOutcome.replayedDocByIndex.map(
+    (replayed, i) => replayed || Boolean(special.docDuplicate[i]) || Boolean(form1095A.docDuplicate[i]),
+  );
   return {
     scheduleA,
     form1098s,
     form8863: apply8863 ? mergedForm8863 : undefined,
     apply8863,
-    form8962: apply8962 ? form8962 : undefined,
+    form8962,
+    form1095As,
     specialFields: special.specialFields,
-    specialDeduplicatedCount: special.deduplicatedCount + form1098DeduplicatedCount,
+    specialDeduplicatedCount: special.deduplicatedCount + form1098DeduplicatedCount + form1095A.deduplicatedCount,
     excluded,
     assemblyAppliedCount,
     ...provenanceOutcome,

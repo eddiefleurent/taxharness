@@ -2,6 +2,7 @@ import type { z } from "zod";
 import { isRecord } from "../tax/core/guards.js";
 import {
   CapitalLotSchema,
+  Form1095ASchema,
   Form1098ESchema,
   Form1098Schema,
   Form1099DivSchema,
@@ -42,6 +43,7 @@ type LifecycleDraftKind =
   | "formW2Gs"
   | "form1098Es"
   | "form1098s"
+  | "form1095As"
   | "form1099Qs"
   | "form1099SAs"
   | "ssa1099s"
@@ -83,6 +85,7 @@ const KIND_SCHEMAS: Record<LifecycleDraftKind, z.ZodType> = {
   formW2Gs: FormW2GSchema,
   form1098Es: Form1098ESchema,
   form1098s: Form1098Schema,
+  form1095As: Form1095ASchema,
   form1099Qs: Form1099QSchema,
   form1099SAs: Form1099SaSchema,
   ssa1099s: FormSSA1099Schema,
@@ -139,12 +142,11 @@ export function withCorrectedDedupKey<T>(keyOf: (record: T) => string): (record:
 function accountOfDraftRecord(record: object, kind: LifecycleDraftKind): string | null {
   if (kind === "scheduleK1s") {
     const ein = strProp(record, "ein");
-    const einLast4 = ein ? ein.replace(/\D/g, "").slice(-4) || ein : undefined;
-    return einLast4 ?? strProp(record, "accountLast4") ?? null;
+    return (ein ? ein.replace(/\D/g, "").slice(-4) || ein : undefined) ?? strProp(record, "accountLast4") ?? null;
   }
-  if (kind === "capitalLots") {
+  if (kind === "capitalLots")
     return (strProp(record, "accountLast4") ?? strProp(record, "accountId"))?.replace(MASKED_TOKEN_PREFIX, "") ?? null;
-  }
+  if (kind === "form1095As") return strProp(record, "policyNumber") ?? strProp(record, "accountLast4") ?? null;
   return strProp(record, "accountLast4") ?? null;
 }
 
@@ -187,7 +189,7 @@ function isKindArray<T extends object>(records: readonly object[], schema: z.Zod
 function makeKindRunner<T extends object>(
   schema: z.ZodType<T>,
   patchOf: (records: readonly T[]) => Partial<Parameters<typeof reconcileStatementLifecycle>[0]>,
-  select: (result: LifecycleReconcileResult) => readonly T[] | undefined,
+  select: (result: LifecycleReconcileResult) => readonly object[] | undefined,
 ): (parsedRecords: readonly object[], lifecycles: RecordLifecycles) => KindReconcileOutput {
   return (parsedRecords, lifecycles) => {
     if (!isKindArray(parsedRecords, schema)) return { kept: parsedRecords, warnings: [] };
@@ -256,6 +258,11 @@ const RECONCILERS: Record<LifecycleDraftKind, (parsedRecords: readonly object[],
     Form1098Schema,
     (form1098s) => ({ form1098s }),
     (result) => result.form1098s,
+  ),
+  form1095As: makeKindRunner(
+    Form1095ASchema,
+    (form1095As) => ({ form1095As }),
+    (result) => result.form1095As,
   ),
   form1099Qs: makeKindRunner(
     Form1099QSchema,
@@ -336,7 +343,7 @@ export function reconcileCrossBatchKind<T>(args: {
   }));
   for (const entry of entries) lifecycles.set(entry.data, entry.meta);
   const paired =
-    kind === "form1098s" || kind === "scheduleK1s"
+    kind === "form1098s" || kind === "scheduleK1s" || kind === "form1095As"
       ? new Set<object>()
       : pairSameAmountCorrections(entries, kind === "ssa1099s" ? "SSA" : "");
   const pairedResult = RECONCILERS[kind](

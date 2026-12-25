@@ -1,8 +1,6 @@
 import type { CapitalLot, Form1099Div, Form1099Int, W2 } from "../tax/core/schemas.js";
 import type { ScheduleK1Detail } from "../tax/core/schemas-k1.js";
-import type { Native1095A, Native1098T } from "./native-pdf/native-education-health.js";
-import type { NativeScheduleK1 } from "./native-pdf/native-schedule-k1.js";
-import type { Native1099C, Native1099Ltc } from "./native-pdf/native-special-forms.js";
+import type { Native1099C, Native1099Ltc } from "./special-forms-assembly.js";
 import {
   accountsCompatible,
   canUnambiguouslySupersede,
@@ -20,7 +18,16 @@ import {
   scopesCompatible,
   scopesStronglyMatch,
 } from "./statement-scope.js";
-import type { ExtractedInfoRecordLists, IngestPipelineResult, PageStatementMeta, PdfSource, StatementLifecycle } from "./types.js";
+import type {
+  ExtractedInfoRecordLists,
+  IngestPipelineResult,
+  Native1095A,
+  Native1098T,
+  NativeScheduleK1,
+  PageStatementMeta,
+  PdfSource,
+  StatementLifecycle,
+} from "./types.js";
 
 export { extractPageAccount, extractPageRecipient, extractUniquePageAccount } from "./statement-scope.js";
 export type { PageStatementMeta, StatementLifecycle } from "./types.js";
@@ -274,6 +281,9 @@ export function reconcileStatementLifecycle(records: LifecycleReconcileRecords, 
   };
   const k1Entity = (r: { entityName: string }) => r.entityName;
   const k1Owner = (r: { owner?: string }) => r.owner;
+  const byPayer = (r: { payer: string }) => r.payer;
+  const byPayerName = (r: { payerName?: string }) => r.payerName ?? "";
+  const byCorp = (r: { corporation: string }) => r.corporation;
   const k1Details = records.scheduleK1Details ? run(records.scheduleK1Details, () => "Schedule K-1", k1Entity, k1Owner) : undefined;
 
   return {
@@ -281,89 +291,31 @@ export function reconcileStatementLifecycle(records: LifecycleReconcileRecords, 
       records.w2s,
       () => "Form W-2",
       (r) => r.employer,
-      (r) => r.owner,
+      k1Owner,
     ),
-    form1099Ints: run(
-      records.form1099Ints,
-      () => "Form 1099-INT",
-      (r) => r.payer,
-      (r) => r.owner,
-    ),
-    form1099Divs: run(
-      records.form1099Divs,
-      () => "Form 1099-DIV",
-      (r) => r.payer,
-      (r) => r.owner,
-    ),
-    form1099Rs: run(
-      records.form1099Rs,
-      () => "Form 1099-R",
-      (r) => r.payer,
-      (r) => r.owner,
-    ),
-    form1099Necs: run(
-      records.form1099Necs,
-      () => "Form 1099-NEC",
-      (r) => r.payer,
-      (r) => r.owner,
-    ),
-    form1099Miscs: run(
-      records.form1099Miscs,
-      () => "Form 1099-MISC",
-      (r) => r.payer,
-      (r) => r.owner,
-    ),
-    form3921s: run(
-      records.form3921s,
-      () => "Form 3921",
-      (r) => r.corporation,
-    ),
-    form3922s: run(
-      records.form3922s,
-      () => "Form 3922",
-      (r) => r.corporation,
-    ),
+    form1099Ints: run(records.form1099Ints, () => "Form 1099-INT", byPayer, k1Owner),
+    form1099Divs: run(records.form1099Divs, () => "Form 1099-DIV", byPayer, k1Owner),
+    form1099Rs: run(records.form1099Rs, () => "Form 1099-R", byPayer, k1Owner),
+    form1099Necs: run(records.form1099Necs, () => "Form 1099-NEC", byPayer, k1Owner),
+    form1099Miscs: run(records.form1099Miscs, () => "Form 1099-MISC", byPayer, k1Owner),
+    form3921s: run(records.form3921s, () => "Form 3921", byCorp),
+    form3922s: run(records.form3922s, () => "Form 3922", byCorp),
     form1098s: run(
       records.form1098s,
       () => "Form 1098",
       (r) => r.lender,
     ),
-    form1099Gs: run(
-      records.form1099Gs,
-      () => "Form 1099-G",
-      (r) => r.payerName ?? "",
-      (r) => r.owner,
-    ),
-    form1099Ks: run(
-      records.form1099Ks,
-      () => "Form 1099-K",
-      (r) => r.payerName ?? "",
-      (r) => r.owner,
-    ),
-    formW2Gs: run(
-      records.formW2Gs,
-      () => "Form W-2G",
-      (r) => r.payerName ?? "",
-      (r) => r.owner,
-    ),
+    form1099Gs: run(records.form1099Gs, () => "Form 1099-G", byPayerName, k1Owner),
+    form1099Ks: run(records.form1099Ks, () => "Form 1099-K", byPayerName, k1Owner),
+    formW2Gs: run(records.formW2Gs, () => "Form W-2G", byPayerName, k1Owner),
     form1098Es: run(
       records.form1098Es,
       () => "Form 1098-E",
       (r) => r.lenderName ?? "",
-      (r) => r.owner,
+      k1Owner,
     ),
-    form1099Qs: run(
-      records.form1099Qs,
-      () => "Form 1099-Q",
-      (r) => r.payerName ?? "",
-      (r) => r.owner,
-    ),
-    form1099SAs: run(
-      records.form1099SAs,
-      () => "Form 1099-SA",
-      (r) => r.payerName ?? "",
-      (r) => r.owner,
-    ),
+    form1099Qs: run(records.form1099Qs, () => "Form 1099-Q", byPayerName, k1Owner),
+    form1099SAs: run(records.form1099SAs, () => "Form 1099-SA", byPayerName, k1Owner),
     ssa1099s: run(
       records.ssa1099s,
       () => "Form SSA-1099",

@@ -39,6 +39,7 @@ import {
   structuredLotKey,
   w2DedupKey,
 } from "./dedupe.js";
+import { mergeDraftForm1095AsAndForm8962 } from "./dedupe-form1095a.js";
 import { type KindMergeResult, mergeRecordsWithUniqueIds, uniqueId } from "./dedupe-record-merge.js";
 import { reconcileCrossBatchKind, withCorrectedDedupKey } from "./draft-lifecycle-merge.js";
 import { mergeCarryforwardFields, mergeDraftIso, mergeFileKeys, mergeSpecialFormFields } from "./return-merge-schedule-a.js";
@@ -82,18 +83,8 @@ export const RECORD_KINDS = [
   "ssa1099s",
 ] as const;
 export type RecordKind = (typeof RECORD_KINDS)[number];
-const SCHEDULE_A_RECORD_KINDS: ReadonlySet<RecordKind> = new Set<RecordKind>([
-  "w2s",
-  "form1099Ints",
-  "form1099Divs",
-  "form1099Rs",
-  "form1099Necs",
-  "form1099Miscs",
-  "form1099Gs",
-  "form1099Ks",
-  "formW2Gs",
-  "form1098s",
-]);
+const NON_SCHEDULE_A_KINDS = new Set<RecordKind>(["capitalLots", "form1098Es", "form1099Qs", "form1099SAs", "ssa1099s"]);
+const SCHEDULE_A_RECORD_KINDS: ReadonlySet<RecordKind> = new Set(RECORD_KINDS.filter((kind) => !NON_SCHEDULE_A_KINDS.has(kind)));
 type DraftRecord<K extends RecordKind> = NonNullable<TaxReturnInputDraft[K]>[number];
 function isForm1098Draft(record: unknown): record is DraftRecord<"form1098s"> {
   return Form1098Schema.safeParse(record).success;
@@ -134,7 +125,7 @@ export interface DraftMergeOutcome {
   audit: readonly PageAuditRecord[];
   fileKeys: string[];
   uploadMap: number[];
-  records: Partial<Record<RecordKind | "scheduleK1s", Partial<Record<number, PdfSource>>>>;
+  records: Partial<Record<RecordKind | "scheduleK1s" | "form1095As", Partial<Record<number, PdfSource>>>>;
   importWarnings: IngestPipelineResult["importWarnings"];
   totalCostUsd: number;
   carryforwardChanged: boolean;
@@ -211,7 +202,7 @@ export function mergeDraftBatch(base: DraftMergeBase, batch: DraftMergeBatch, op
   const remap = options?.remapSource;
   const warnings: IngestPipelineResult["importWarnings"] = [];
   const taxInput: TaxReturnInputDraft = { ...base.taxInput };
-  const records: Partial<Record<RecordKind | "scheduleK1s", Partial<Record<number, PdfSource>>>> = {};
+  const records: Partial<Record<RecordKind | "scheduleK1s" | "form1095As", Partial<Record<number, PdfSource>>>> = {};
   const skippedSources = scheduleAWithholdingSources({});
   let recordsAdded = 0;
   let duplicatesSkipped = 0;
@@ -331,13 +322,23 @@ export function mergeDraftBatch(base: DraftMergeBase, batch: DraftMergeBatch, op
   recordsAdded += form8863Result.added;
   duplicatesSkipped += form8863Result.skipped;
   if (form8863Result.form8863) taxInput.form8863 = form8863Result.form8863;
-  const form8962 = mergeForm8962(
-    base.taxInput.form8962,
-    batch.fileKeys?.length && filesAdded === 0 ? undefined : batch.taxInput.form8962,
-    (message) => warnings.push({ filename: "Form 1095-A", message }),
-    filesAdded > 0,
-  );
-  if (form8962) taxInput.form8962 = form8962;
+  const sameFilesOnly = Boolean(batch.fileKeys?.length && filesAdded === 0);
+  const f1095A = mergeDraftForm1095AsAndForm8962({
+    baseForm1095As: base.taxInput.form1095As,
+    incomingForm1095As: sameFilesOnly ? undefined : batch.taxInput.form1095As,
+    baseForm8962: base.taxInput.form8962,
+    incomingForm8962: sameFilesOnly ? undefined : batch.taxInput.form8962,
+    distinctFiles: filesAdded > 0,
+    existingSources: base.recordSources?.form1095As,
+    incomingSources: sameFilesOnly ? undefined : batch.records?.form1095As,
+    remap,
+  });
+  recordsAdded += f1095A.added;
+  duplicatesSkipped += f1095A.skipped;
+  warnings.push(...f1095A.warnings);
+  if (f1095A.sources) records.form1095As = f1095A.sources;
+  if (f1095A.form1095As !== undefined) taxInput.form1095As = f1095A.form1095As;
+  if (f1095A.form8962) taxInput.form8962 = f1095A.form8962;
   const specialStats = mergeSpecialFormFields(base.taxInput, batch.taxInput, taxInput, warnings, { distinctFile: filesAdded > 0 });
   recordsAdded += specialStats.added;
   duplicatesSkipped += specialStats.skipped;
