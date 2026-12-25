@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { d } from "../../src/tax/core/params-years.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { makeChild, makeReturn, oraclePct } from "../helpers/properties-states-northeast-statutory-helpers.js";
+import { runProperty } from "../helpers/property-harness.js";
 
 describe("Northeast and Midwest statutory fixes (12 states)", () => {
   it("MD: dependent exemptions, senior $1,000 exemption & credit, EITC, CDCC, and itemized deductions", () => {
@@ -157,7 +158,7 @@ describe("Northeast and Midwest statutory fixes (12 states)", () => {
     expect(vtNoChar.totalTaxCents - vtChar.totalTaxCents).toBe(d(1_000));
   });
 
-  it("DE: per-individual $12,500 exclusion caps unattributed and single-owner pools", () => {
+  it("DE: per-individual $12,500 exclusion caps single-owner pools and splits unattributed joint pools up to $25,000", () => {
     const obbbBoth = {
       primaryAge65OrOlder: true,
       spouseAge65OrOlder: true,
@@ -187,10 +188,107 @@ describe("Northeast and Midwest statutory fixes (12 states)", () => {
     const unattributed = calculateReturn(
       makeReturn("DE", 2025, "mfj", d(20_000), 0, { obbbDeductions: obbbBoth, form1099Rs: [r("r1", d(30_000))] }),
     ).state;
+    const oneOwnerDiv = calculateReturn(
+      makeReturn("DE", 2025, "mfj", d(20_000), 0, {
+        primaryAge: 62,
+        spouseAge: 62,
+        form1099Divs: [
+          { id: "d1", payer: "Broker", owner: "primary", box1aOrdinaryDividendsCents: d(30_000), box1bQualifiedDividendsCents: 0 },
+        ],
+      }),
+    ).state;
+    const jointDivWithPrimaryPension = calculateReturn(
+      makeReturn("DE", 2025, "mfj", d(20_000), 0, {
+        primaryAge: 62,
+        spouseAge: 62,
+        form1099Rs: [r("r1", d(12_500), "primary")],
+        form1099Divs: [
+          { id: "d1", payer: "Broker", owner: "joint", box1aOrdinaryDividendsCents: d(20_000), box1bQualifiedDividendsCents: 0 },
+        ],
+      }),
+    ).state;
+    const oneAge60Spouse = calculateReturn(
+      makeReturn("DE", 2025, "mfj", d(20_000), 0, {
+        primaryAge: 62,
+        spouseAge: 58,
+        form1099Divs: [{ id: "d1", payer: "Broker", box1aOrdinaryDividendsCents: d(30_000), box1bQualifiedDividendsCents: 0 }],
+      }),
+    ).state;
+    const maxedBothPlusDiv = calculateReturn(
+      makeReturn("DE", 2025, "mfj", d(20_000), 0, {
+        obbbDeductions: obbbBoth,
+        form1099Rs: [r("r1", d(15_000), "primary"), r("r2", d(15_000), "spouse")],
+        form1099Divs: [{ id: "d1", payer: "Broker", box1aOrdinaryDividendsCents: d(5_000), box1bQualifiedDividendsCents: 0 }],
+      }),
+    ).state;
     expect(oneOwner.lines.find((l) => l.line === "1")?.amountCents).toBe(d(32_500));
     expect(twoOwners.lines.find((l) => l.line === "1")?.amountCents).toBe(d(25_000));
-    expect(unattributed.lines.find((l) => l.line === "1")?.amountCents).toBe(d(37_500));
+    expect(unattributed.lines.find((l) => l.line === "1")?.amountCents).toBe(d(25_000));
     expect(unattributed.warnings.some((w) => w.code === "DE_PENSION_EXCLUSION_UNATTRIBUTED_OWNER")).toBe(true);
+    expect(oneOwnerDiv.lines.find((l) => l.line === "1")?.amountCents).toBe(d(37_500));
+    expect(oneOwnerDiv.warnings.some((w) => w.code === "DE_PENSION_EXCLUSION_UNATTRIBUTED_OWNER")).toBe(false);
+    expect(jointDivWithPrimaryPension.lines.find((l) => l.line === "1")?.amountCents).toBe(d(30_000));
+    expect(jointDivWithPrimaryPension.warnings.some((w) => w.code === "DE_PENSION_EXCLUSION_UNATTRIBUTED_OWNER")).toBe(false);
+    expect(oneAge60Spouse.lines.find((l) => l.line === "1")?.amountCents).toBe(d(37_500));
+    expect(maxedBothPlusDiv.lines.find((l) => l.line === "1")?.amountCents).toBe(d(30_000));
+    expect(maxedBothPlusDiv.warnings.some((w) => w.code === "DE_PENSION_EXCLUSION_UNATTRIBUTED_OWNER")).toBe(false);
+  });
+
+  it("DE: property — dual age-60+ joint filers exclude up to $25,000 of unattributed dividends", () => {
+    const deOracleTaxCents = (taxableCents: number): number => {
+      const bands: readonly (readonly [number, number, number, number])[] = [
+        [d(2_000), d(5_000), 220, 10_000],
+        [d(5_000), d(10_000), 390, 10_000],
+        [d(10_000), d(20_000), 480, 10_000],
+        [d(20_000), d(25_000), 520, 10_000],
+        [d(25_000), d(60_000), 555, 10_000],
+        [d(60_000), Number.POSITIVE_INFINITY, 660, 10_000],
+      ];
+      let tax = 0;
+      for (const [lo, hi, num, den] of bands) {
+        if (taxableCents > lo) {
+          tax += oraclePct(Math.min(taxableCents, hi) - lo, num, den);
+        }
+      }
+      return tax;
+    };
+
+    const repro = calculateReturn(
+      makeReturn("DE", 2025, "mfj", d(100_000), 0, {
+        primaryAge: 62,
+        spouseAge: 62,
+        form1099Divs: [{ id: "div1", payer: "Broker", box1aOrdinaryDividendsCents: d(30_000), box1bQualifiedDividendsCents: 0 }],
+      }),
+    ).state;
+    expect(repro.lines.find((l) => l.line === "1")?.amountCents).toBe(d(105_000));
+    expect(repro.totalTaxCents).toBe(504_450);
+
+    runProperty({
+      name: "DE dual age-60+ joint dividend exclusion up to $25,000",
+      runs: 40,
+      baseSeed: 0x4445_6025,
+      generate: (rng) => ({
+        wagesDollars: rng.int(70_000, 120_000),
+        divDollars: rng.int(1_000, 31_000),
+        primaryAge: rng.int(60, 64),
+        spouseAge: rng.int(60, 64),
+      }),
+      check: ({ wagesDollars, divDollars, primaryAge, spouseAge }) => {
+        const res = calculateReturn(
+          makeReturn("DE", 2025, "mfj", d(wagesDollars), 0, {
+            primaryAge,
+            spouseAge,
+            form1099Divs: [{ id: "div1", payer: "Broker", box1aOrdinaryDividendsCents: d(divDollars), box1bQualifiedDividendsCents: 0 }],
+          }),
+        ).state;
+        const expectedExclusion = Math.min(d(divDollars), d(25_000));
+        const expectedAgi = d(wagesDollars) + d(divDollars) - expectedExclusion;
+        const expectedTaxable = Math.max(0, expectedAgi - d(6_500));
+        const expectedTax = Math.max(0, deOracleTaxCents(expectedTaxable) - d(440));
+        expect(res.lines.find((l) => l.line === "1")?.amountCents).toBe(expectedAgi);
+        expect(res.totalTaxCents).toBe(expectedTax);
+      },
+    });
   });
 
   it("NY: IT-272 tuition credit is per-student and full-year resident only", () => {

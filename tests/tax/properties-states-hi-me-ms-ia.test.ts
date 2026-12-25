@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
 import { calculateReturn, type TaxCalculationResult } from "../../src/tax/engine.js";
+import { runProperty } from "../helpers/property-harness.js";
 
 const retirementForm = (id: string, amountCents: number, iraSepSimple: boolean, owner: "primary" | "spouse" = "primary") => ({
   id,
@@ -369,11 +370,65 @@ describe("Mississippi retirement exemption and combined returns", () => {
     expect(result.state.totalTaxCents).toBe(0);
   });
 
-  it("does not exempt retirement income before age 60", () => {
+  it("exempts qualified non-early retirement income before age 60 and emits review warning", () => {
     const result = calculateReturn({ ...retiree, primaryAge: 50 });
-    expect(lineAmount(result, "Ret")).toBeUndefined();
-    expect(result.state.taxableIncomeCents).toBe(5_370_000);
-    expect(result.state.totalTaxCents).toBe(192_280);
+    expect(lineAmount(result, "Ret")).toBe(6_000_000);
+    expect(result.state.taxableIncomeCents).toBe(0);
+    expect(result.state.totalTaxCents).toBe(0);
+    expect(result.state.warnings.map((warning) => warning.code)).toContain("MS_UNDER60_RETIREMENT_REVIEW");
+  });
+
+  it("property: exempts under-60 normal code-7 distributions while taxing early code-1 distributions", () => {
+    const repro = calculateReturn({
+      state: "MS",
+      taxYear: 2026,
+      filingStatus: "single",
+      roundingMode: "cents",
+      primaryAge: 59,
+      form1099Rs: [retirementForm("r-repro", 5_000_000, false)],
+    });
+    expect(lineAmount(repro, "Ret")).toBe(5_000_000);
+    expect(repro.state.totalTaxCents).toBe(0);
+    expect(repro.state.warnings.map((warning) => warning.code)).toContain("MS_UNDER60_RETIREMENT_REVIEW");
+
+    runProperty({
+      name: "MS under-60 normal vs early retirement distributions",
+      runs: 40,
+      baseSeed: 0x4d53_0059,
+      generate: (rng) => {
+        const years: readonly (2025 | 2026)[] = [2025, 2026];
+        return { age: rng.int(30, 59), amountDollars: rng.int(20_000, 80_000), taxYear: years[rng.int(0, 1)] ?? 2025 };
+      },
+      check: ({ age, amountDollars, taxYear }) => {
+        const amountCents = amountDollars * 100;
+        const normal = calculateReturn({
+          state: "MS",
+          taxYear,
+          filingStatus: "single",
+          roundingMode: "cents",
+          primaryAge: age,
+          form1099Rs: [retirementForm("r-normal", amountCents, false)],
+        });
+        expect(lineAmount(normal, "Ret")).toBe(amountCents);
+        expect(normal.state.totalTaxCents).toBe(0);
+        expect(normal.state.warnings.map((warning) => warning.code)).toContain("MS_UNDER60_RETIREMENT_REVIEW");
+
+        const early = calculateReturn({
+          state: "MS",
+          taxYear,
+          filingStatus: "single",
+          roundingMode: "cents",
+          primaryAge: age,
+          form1099Rs: [{ ...retirementForm("r-early", amountCents, false), box7DistributionCode: "1" }],
+        });
+        const expectedTaxable = Math.max(0, amountCents - 230_000 - 600_000);
+        const rateBps = taxYear === 2025 ? 440 : 400;
+        const expectedTax = Math.round((Math.max(0, expectedTaxable - 1_000_000) * rateBps) / 10_000);
+        expect(lineAmount(early, "Ret")).toBeUndefined();
+        expect(early.state.totalTaxCents).toBe(expectedTax);
+        expect(early.state.warnings.map((warning) => warning.code)).not.toContain("MS_UNDER60_RETIREMENT_REVIEW");
+      },
+    });
   });
 
   it("gives each spouse the $10,000 zero bracket on a combined return with self-employment income", () => {
