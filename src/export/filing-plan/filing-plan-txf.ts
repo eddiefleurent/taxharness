@@ -1,8 +1,8 @@
 import { SCHEDULE_E_EXPENSE_KEYS, w2TotalLocalWithheldCents } from "../../tax/core/index.js";
 import { formatUsd, sumSafeCents } from "../../tax/core/money.js";
 import { miscOwner, taxParamsFor } from "../../tax/core/params.js";
-import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../tax/core/schemas.js";
-import { normalizeStatutoryEmployeeW2s } from "../../tax/guards.js";
+import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
+import { normalizeStatutoryEmployeeW2s } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 
 export type TxfCategoryId =
@@ -56,16 +56,19 @@ function anyAmount<T extends object>(records: readonly T[], fields: readonly (ke
 }
 
 export function describeTxfCoverage(input: TaxReturnInputDraft, result?: TaxCalculationResult): TxfCoverage {
-  const parsed = TaxReturnInputSchema.parse(input);
-  const includesSpouse = taxParamsFor(parsed.taxYear, parsed.filingStatus, parsed.qualifyingSurvivingSpouse === true).includesSpouseWages;
-  const normalized = normalizeStatutoryEmployeeW2s(parsed, includesSpouse);
+  const includesSpouse = taxParamsFor(
+    input.taxYear,
+    input.filingStatus ?? "mfj",
+    input.qualifyingSurvivingSpouse === true,
+  ).includesSpouseWages;
+  const normalized = normalizeStatutoryEmployeeW2s(input, includesSpouse);
   const includedByOwner = <T extends { owner?: string }>(forms: readonly T[] | undefined): T[] =>
     includesSpouse ? [...(forms ?? [])] : (forms ?? []).filter((form) => form.owner !== "spouse");
   const miscIncluded = (input.form1099Miscs ?? []).filter(
     (f) => includesSpouse || miscOwner(f, { scheduleCOwner: input.scheduleCOwner ?? "primary" }) !== "spouse",
   );
 
-  const includedRawW2s = includedByOwner(parsed.w2s);
+  const includedRawW2s = includedByOwner(input.w2s);
   const includedNormalizedW2s = includedByOwner(normalized.w2s);
   const hasW2 =
     anyAmount(includedNormalizedW2s, [

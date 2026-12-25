@@ -227,7 +227,7 @@ export {
   type Form8958Result,
 } from "./form-8958.js";
 export { type Form8962DraftInput, mergeForm8962 } from "./form-8962-merge.js";
-export type { EngineWarning } from "./guards.js";
+export { type EngineWarning, normalizeStatutoryEmployeeW2s } from "./guards.js";
 export {
   dayNumber,
   type HoldingPeriod,
