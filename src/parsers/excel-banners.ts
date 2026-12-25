@@ -1,3 +1,4 @@
+import { parseHoldingPeriod } from "../tax/index.js";
 import { type CapitalColumns, columnsFor } from "./broker-dialects.js";
 import { parseMoneyOrNull } from "./excel-cell.js";
 
@@ -13,6 +14,11 @@ const COVERED_RE = /\bcovered\b|\bbasis\s+(?:is\s+)?reported\b/i;
 const NOT_REPORTED_RE =
   /\bnot\s+reported\s+(?:to\s+(?:the\s+)?irs|on\s+form\s+1099-?(?:b|da))\b|\b1099-?(?:b|da)\s+not\s+(?:received|issued)\b/i;
 const DIGITAL_HINT_RE = /\b1099[\s-]*da\b|\bdigital\s+assets?\b|\bcrypto(?:currency)?\b/i;
+const STANDALONE_DIGITAL_BANNER_RE =
+  /^(?:(?:form\s+)?1099[\s-]*da|digital\s+assets?|crypto(?:currency)?)(?:\s+(?:transactions?|sales?|dispositions?|proceeds|gains?(?:\s+and\s+losses?)?|lots?|activity|summary|section|statement|holdings?))?(?:\s*[:\-–—(].*)?$/i;
+const PROSE_NOTE_RE =
+  /\b(?:held\s+in\s+your|are\s+not\s+reported|not\s+reported\s+on\s+this\s+(?:statement|report|form)|separate\s+statement|consult\s+your\s+tax|please\s+(?:see|refer))\b/i;
+const SENTENCE_END_RE = /(?<!\b(?:no|sec|inc|corp|ltd|llc|co|dept|acct|u\.s))[.!?]\s*$/i;
 const BANNER_FOOTNOTE_RE =
   /^(?:\*+|†|‡|(?:important\s+)?(?:note|notes|footnote|disclaimer)\b(?:\s*[:\-–—]|\s+|$)|important\s+notice\b(?:\s*[:\-–—]|\s+|$)|this\s+(?:report|statement|information|spreadsheet)\b|the\s+data\s+and\s+information\b|for\s+tax\s+(?:reporting|purposes)\b|brokerage\s+services\b|cost\s+basis\s+information\b|see\s+(?:form\s+)?1099\b)/i;
 const BANNER_TOTAL_RE =
@@ -103,6 +109,7 @@ interface RowBanner {
   coverage?: SectionCoverage;
   digital?: boolean;
   ambiguous?: boolean;
+  coverageConflict?: boolean;
 }
 
 export interface SectionBannerState {
@@ -165,6 +172,14 @@ export function resolveLotBlockColumns(row: string[], headerCols: CapitalColumns
   };
 }
 
+function clearLotSection(state: SectionBannerState): void {
+  state.box = undefined;
+  state.term = undefined;
+  state.coverage = undefined;
+  state.outerCoverage = undefined;
+  state.coverageHadLots = false;
+}
+
 export function initSectionBannerState(sheetName: string): SectionBannerState {
   const context = formContextOf(sheetName);
   const otherForm = context === "other" ? unsupportedFormLabel(sheetName) : undefined;
@@ -196,11 +211,7 @@ export function applySectionBanner(state: SectionBannerState, banner: RowBanner,
       state.otherSectionRow = undefined;
     }
     state.context = titleContext;
-    state.box = undefined;
-    state.term = undefined;
-    state.coverage = undefined;
-    state.outerCoverage = undefined;
-    state.coverageHadLots = false;
+    clearLotSection(state);
     if (titleContext === "div" || titleContext === "int" || titleContext === "other") return true;
   }
   const digital =
@@ -210,13 +221,9 @@ export function applySectionBanner(state: SectionBannerState, banner: RowBanner,
         ? boxAttributes(banner.box).digital
         : Boolean(banner.digital || digitalContext);
   if (titleContext === undefined && banner.digital && banner.box === undefined) {
-    if (state.context !== "da") {
-      state.box = undefined;
-      state.term = undefined;
-      state.coverage = undefined;
-      state.outerCoverage = undefined;
-      state.coverageHadLots = false;
-    }
+    const switchingFromOtherForm =
+      (state.context !== undefined && state.context !== "da") || (state.box !== undefined && !boxAttributes(state.box).digital);
+    if (switchingFromOtherForm) clearLotSection(state);
     state.context = "da";
     state.otherForm = undefined;
     state.otherSectionRow = undefined;
@@ -238,16 +245,17 @@ export function applySectionBanner(state: SectionBannerState, banner: RowBanner,
     state.term = banner.term;
     if (prevTerm === banner.term && state.coverage !== undefined) {
       state.box = boxFromTermAndCoverage(banner.term, state.coverage, digital);
-    } else if (state.outerCoverage !== undefined) {
+    } else if (!banner.coverageConflict && state.outerCoverage !== undefined) {
       state.coverage = state.outerCoverage;
       state.box = boxFromTermAndCoverage(banner.term, state.outerCoverage, digital);
       state.coverageHadLots = false;
-    } else if (state.coverage !== undefined && !state.coverageHadLots) {
+    } else if (!banner.coverageConflict && state.coverage !== undefined && !state.coverageHadLots) {
       state.outerCoverage = state.coverage;
       state.box = boxFromTermAndCoverage(banner.term, state.coverage, digital);
       state.coverageHadLots = false;
     } else {
       state.coverage = undefined;
+      if (banner.coverageConflict) state.outerCoverage = undefined;
       state.box = undefined;
       state.coverageHadLots = false;
     }
@@ -280,9 +288,14 @@ export function applySectionFallbacksToRow(
   let appliedNotReported = false;
   let filledBox = false;
   if (!hasRowCoverageOrBox) {
+    const explicitRowTerm = rawTerm !== "" ? parseHoldingPeriod(rawTerm) : undefined;
     if (cols.box >= 0) {
       if (fallback.box !== undefined) {
-        preparedRow[cols.box] = fallback.box;
+        const info = boxAttributes(fallback.box);
+        preparedRow[cols.box] =
+          explicitRowTerm !== undefined && explicitRowTerm !== info.term
+            ? boxFromTermAndCoverage(explicitRowTerm, info.coverage, info.digital)
+            : fallback.box;
         filledBox = true;
       } else if (fallback.coverage !== undefined) {
         preparedRow[cols.box] = fallback.coverage === "covered" ? "Covered" : "Noncovered";
@@ -309,7 +322,9 @@ export function isDateLikeCell(cell: string): boolean {
 }
 
 export function isBannerFootnoteRow(cells: readonly string[]): boolean {
-  return cells.length > 0 && BANNER_FOOTNOTE_RE.test(cells.join(" ").trim());
+  if (cells.length === 0) return false;
+  const text = cells.join(" ").trim();
+  return BANNER_FOOTNOTE_RE.test(text) || isProseNoteText(text);
 }
 
 export function isAccountMetadataBannerRow(cells: readonly string[]): boolean {
@@ -324,45 +339,46 @@ export function isAccountMetadataBannerRow(cells: readonly string[]): boolean {
   return false;
 }
 
+function isProseNoteText(text: string): boolean {
+  if (PROSE_NOTE_RE.test(text)) return true;
+  return SENTENCE_END_RE.test(text) && text.split(/\s+/).length >= 4;
+}
+
 export function detectBannerRow(cells: readonly string[], digitalContext: boolean, singleTextRow: boolean): RowBanner | undefined {
   if (cells.length === 0) return undefined;
   const text = cells.join(" ").trim();
-  if (BANNER_FOOTNOTE_RE.test(text) || BANNER_TOTAL_RE.test(text)) {
+  if (BANNER_FOOTNOTE_RE.test(text) || BANNER_TOTAL_RE.test(text) || isProseNoteText(text)) {
     return singleTextRow ? {} : undefined;
   }
   const titleContext = formContextOf(text);
-  const digitalHint = titleContext === undefined && DIGITAL_HINT_RE.test(text);
-  const digital = titleContext === undefined ? digitalContext || digitalHint : titleContext === "da";
   const boxInfo = analyzeExplicitBoxes(text);
   const termInfo = analyzeSectionTerm(text);
   const covInfo = analyzeSectionCoverage(text);
   const boxTermConflict = boxInfo.box !== undefined && termInfo.term !== undefined && boxAttributes(boxInfo.box).term !== termInfo.term;
-  const hasConflict = boxInfo.conflict || termInfo.conflict || covInfo.conflict || boxTermConflict;
+  const hasTermConflict = termInfo.conflict || boxTermConflict;
+  const hasCoverageConflict = boxInfo.conflict || covInfo.conflict;
+  const hasConflict = hasTermConflict || hasCoverageConflict;
+  const digitalHint =
+    titleContext === undefined &&
+    (boxInfo.box !== undefined || termInfo.term !== undefined || covInfo.coverage !== undefined
+      ? DIGITAL_HINT_RE.test(text)
+      : cells.some((cell) => STANDALONE_DIGITAL_BANNER_RE.test(cell.trim())));
+  const digital = titleContext === undefined ? digitalContext || digitalHint : titleContext === "da";
   const titleBox = hasConflict
     ? undefined
     : (boxInfo.box ?? (termInfo.term && covInfo.coverage ? boxFromTermAndCoverage(termInfo.term, covInfo.coverage, digital) : undefined));
-  const titleTerm = hasConflict || titleBox !== undefined ? undefined : termInfo.term;
+  const titleTerm = hasTermConflict || titleBox !== undefined ? undefined : termInfo.term;
   const titleCoverage = hasConflict || titleBox !== undefined ? undefined : covInfo.coverage;
   if (!singleTextRow) {
-    if (
-      titleContext === undefined &&
-      titleBox === undefined &&
-      titleTerm === undefined &&
-      titleCoverage === undefined &&
-      !digitalHint &&
-      !hasConflict
-    ) {
-      return undefined;
-    }
+    if (!titleContext && !titleBox && !titleTerm && !titleCoverage && !digitalHint && !hasConflict) return undefined;
     const hasDataCell = cells.some((cell) => {
       if (isDateLikeCell(cell)) return true;
       if (parseMoneyOrNull(cell) === undefined) return false;
-      if (titleContext !== undefined && YEAR_CELL_RE.test(cell.trim())) return false;
-      return true;
+      return !(titleContext !== undefined && YEAR_CELL_RE.test(cell.trim()));
     });
     if (hasDataCell) return undefined;
   }
-  if (hasConflict && titleContext === undefined) return { ambiguous: true };
+  if (hasConflict && titleContext === undefined && titleTerm === undefined) return { ambiguous: true };
   const otherForm = titleContext === "other" ? unsupportedFormLabel(text) : undefined;
   return {
     ...(titleContext !== undefined ? { context: titleContext } : {}),
@@ -371,5 +387,6 @@ export function detectBannerRow(cells: readonly string[], digitalContext: boolea
     ...(titleTerm !== undefined ? { term: titleTerm } : {}),
     ...(titleCoverage !== undefined ? { coverage: titleCoverage } : {}),
     ...(digitalHint ? { digital: true } : {}),
+    ...(hasCoverageConflict && titleTerm !== undefined ? { coverageConflict: true } : {}),
   };
 }
