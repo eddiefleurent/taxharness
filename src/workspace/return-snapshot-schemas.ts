@@ -64,6 +64,7 @@ const SnapshotRecordSourcesSchema: z.ZodType<RecordSources> = z.strictObject({
   formW2Gs: RecordSourceIndexMapSchema.optional(),
   form1098Es: RecordSourceIndexMapSchema.optional(),
   form1098s: RecordSourceIndexMapSchema.optional(),
+  form1095As: RecordSourceIndexMapSchema.optional(),
   form1099SAs: RecordSourceIndexMapSchema.optional(),
   ssa1099s: RecordSourceIndexMapSchema.optional(),
 });

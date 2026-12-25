@@ -179,13 +179,13 @@ type OptionalRecordSourceKind =
   | "formW2Gs"
   | "form1098Es"
   | "form1098s"
+  | "form1095As"
   | "form1099Qs"
   | "form1099SAs"
   | "ssa1099s"
   | "scheduleK1s";
 export type RecordSources = Record<"w2s" | "form1099Ints" | "form1099Divs" | "capitalLots", Partial<Record<number, PdfSource>>> &
   Partial<Record<OptionalRecordSourceKind, Partial<Record<number, PdfSource>>>>;
-
 interface PageAuditCommon {
   source?: PdfSource;
   filename: string;
@@ -342,13 +342,13 @@ export interface Native1095A {
   policyNumber?: string;
   recipientName?: string;
   accountLast4?: string;
+  ownerHint?: "primary" | "spouse" | "joint" | "unknown";
   corrected?: boolean;
   documentIndex?: number;
   pageIndex?: number;
   months: Array<{ month: number } & Form8962Month>;
-  annual: Form8962Month | undefined;
+  annual?: Form8962Month;
 }
-
 export interface NativeEducationHealth {
   form1098Ts: Native1098T[];
   form1095As: Native1095A[];

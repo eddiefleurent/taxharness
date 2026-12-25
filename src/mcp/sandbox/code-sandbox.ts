@@ -26,6 +26,21 @@ export const CODE_EXECUTE_TOOL: McpToolDefinition = {
 const BOOT_LIMIT_MS = 15_000;
 const GRACE_MS = 1_000;
 const ACTIVE_SETTLE_GRACE_MS = 500;
+const MIN_TIMEOUT_MS = 100;
+
+type QueuedHostRequest =
+  | { kind: "call"; id: unknown; name: string; args: Record<string, unknown> }
+  | { kind: "search"; id: unknown; query: unknown; category: unknown };
+
+function clampMaxCalls(value: number): number {
+  return Number.isFinite(value) ? Math.min(CODE_LIMITS.maxCalls, Math.max(0, Math.floor(value))) : CODE_LIMITS.maxCalls;
+}
+
+function clampTimeoutMs(value: number): number {
+  return Number.isFinite(value) && value > 0
+    ? Math.min(CODE_LIMITS.timeoutMs, Math.max(MIN_TIMEOUT_MS, Math.floor(value)))
+    : CODE_LIMITS.timeoutMs;
+}
 
 function isToolResult(value: unknown): value is McpToolCallResult {
   return (
@@ -49,23 +64,35 @@ export function workerOptionsFor(
   };
 }
 
-export function runCodeInWorker(code: string, host: CodeHost, limits: CodeLimits = CODE_LIMITS): Promise<McpToolCallResult> {
+export function runCodeInWorker(
+  code: string,
+  host: CodeHost,
+  limits: CodeLimits = CODE_LIMITS,
+  signal?: AbortSignal,
+): Promise<McpToolCallResult> {
+  if (signal?.aborted) {
+    return Promise.resolve(toolResult({ error: "Tool call aborted.", logs: [], calls: [] }, true));
+  }
+  const maxCalls = clampMaxCalls(limits.maxCalls);
+  const timeoutMs = clampTimeoutMs(limits.timeoutMs);
+  const effectiveLimits: CodeLimits = { ...limits, maxCalls, timeoutMs };
   return new Promise((resolve) => {
-    const worker = new Worker(new URL("./code-worker.ts", import.meta.url), workerOptionsFor(limits));
+    const worker = new Worker(new URL("./code-worker.ts", import.meta.url), workerOptionsFor(effectiveLimits));
     const controller = new AbortController();
     const calls: { name: string; ok: boolean }[] = [];
     const active = new Set<Promise<void>>();
-    const callQueue: { id: unknown; name: string; args: Record<string, unknown> }[] = [];
-    const maxCalls = Math.min(limits.maxCalls, CODE_LIMITS.maxCalls);
+    const callQueue: QueuedHostRequest[] = [];
     let deadline = Number.POSITIVE_INFINITY;
     let started = false;
     let callRunning = false;
     let finished = false;
+    const onParentAbort = () => stopped("Tool call aborted.");
     const finish = (buildResult: () => McpToolCallResult) => {
       if (finished) return;
       finished = true;
       callQueue.length = 0;
       clearTimeout(timer);
+      signal?.removeEventListener("abort", onParentAbort);
       controller.abort();
       void (async () => {
         const keepAlive = setInterval(() => undefined, 1_000);
@@ -91,9 +118,20 @@ export function runCodeInWorker(code: string, host: CodeHost, limits: CodeLimits
       })();
     };
     const stopped = (error: string) => finish(() => toolResult({ error, logs: [], calls }, true));
+    signal?.addEventListener("abort", onParentAbort, { once: true });
     let timer = setTimeout(() => stopped("Script sandbox did not start in time."), BOOT_LIMIT_MS);
-    const reply = (id: unknown, outcome: unknown) => {
-      if (!finished) worker.postMessage({ type: "reply", id, outcome });
+    const reply = (id: unknown, outcome: unknown, fallbackError?: string) => {
+      if (finished) return;
+      try {
+        worker.postMessage({ type: "reply", id, outcome });
+      } catch {
+        if (finished || fallbackError === undefined) return;
+        try {
+          worker.postMessage({ type: "reply", id, outcome: { ok: false, error: fallbackError } });
+        } catch {
+          return;
+        }
+      }
     };
     const pumpCallQueue = () => {
       if (callRunning || finished || callQueue.length === 0) return;
@@ -104,16 +142,25 @@ export function runCodeInWorker(code: string, host: CodeHost, limits: CodeLimits
       const next = callQueue.shift();
       if (!next) return;
       callRunning = true;
-      const record = { name: next.name, ok: false };
+      const record = { name: next.kind === "call" ? next.name : "taxharness_tool_search", ok: false };
       calls.push(record);
+      const run =
+        next.kind === "call"
+          ? () => host.call(next.name, next.args, controller.signal)
+          : () => host.search(next.query, next.category, controller.signal);
+      const failureError = next.kind === "call" ? "Tool call failed." : "Tool search failed.";
       const task = Promise.resolve()
-        .then(() => host.call(next.name, next.args, controller.signal))
+        .then(run)
         .then(
           (outcome) => {
-            record.ok = outcome.ok;
-            reply(next.id, outcome);
+            if (isRecord(outcome) && outcome.ok === true) {
+              record.ok = true;
+              reply(next.id, outcome, failureError);
+            } else {
+              reply(next.id, isRecord(outcome) ? outcome : { ok: false, error: failureError }, failureError);
+            }
           },
-          () => reply(next.id, { ok: false, error: "Tool call failed." }),
+          () => reply(next.id, { ok: false, error: failureError }),
         )
         .finally(() => {
           active.delete(task);
@@ -128,8 +175,8 @@ export function runCodeInWorker(code: string, host: CodeHost, limits: CodeLimits
         if (started) return;
         started = true;
         clearTimeout(timer);
-        deadline = Date.now() + limits.timeoutMs;
-        timer = setTimeout(() => stopped("Script stopped at the time limit."), limits.timeoutMs + GRACE_MS);
+        deadline = Date.now() + timeoutMs;
+        timer = setTimeout(() => stopped("Script stopped at the time limit."), timeoutMs + GRACE_MS);
         return;
       }
       if (message.type === "done") {
@@ -146,21 +193,8 @@ export function runCodeInWorker(code: string, host: CodeHost, limits: CodeLimits
           reply(message.id, { ok: false, error: `Tool-call limit of ${maxCalls} reached.` });
           return;
         }
-        const record = { name: "taxharness_tool_search", ok: false };
-        calls.push(record);
-        const task = Promise.resolve()
-          .then(() => host.search(message.query, message.category, controller.signal))
-          .then(
-            (outcome) => {
-              record.ok = outcome.ok;
-              reply(message.id, outcome);
-            },
-            () => reply(message.id, { ok: false, error: "Tool search failed." }),
-          )
-          .finally(() => {
-            active.delete(task);
-          });
-        active.add(task);
+        callQueue.push({ kind: "search", id: message.id, query: message.query, category: message.category });
+        pumpCallQueue();
         return;
       }
       if (message.type !== "call") return;
@@ -173,13 +207,13 @@ export function runCodeInWorker(code: string, host: CodeHost, limits: CodeLimits
         reply(message.id, { ok: false, error: `Tool-call limit of ${maxCalls} reached.` });
         return;
       }
-      callQueue.push({ id: message.id, name, args });
+      callQueue.push({ kind: "call", id: message.id, name, args });
       pumpCallQueue();
     });
     worker.on("error", (error: unknown) => {
       stopped(isMemoryExhaustionError(error) ? MEMORY_LIMIT_ERROR : SCRIPT_FAILED_ERROR);
     });
     worker.on("exit", () => stopped("Script failed."));
-    worker.postMessage({ type: "run", code, limits });
+    worker.postMessage({ type: "run", code, limits: effectiveLimits });
   });
 }

@@ -4,6 +4,7 @@ import { applyPriorReturnSummaryToInput } from "../tax/index.js";
 import { reconcileIngestRecords } from "./broker-pdf-lifecycle.js";
 import { assertCapitalLotLimit } from "./capital-lot-limit.js";
 import { form3921DedupKey } from "./dedupe.js";
+import { toPersistedForm1095As } from "./dedupe-form1095a.js";
 import { attachPersistedLifecycleMeta } from "./draft-lifecycle-merge.js";
 import { crossFormatDuplicateWarnings, type PdfSalePage, pdfSaleOverlapWarnings } from "./duplicates.js";
 import { prepareCrossFormatIncomes, type StructuredSource } from "./import-reconcile.js";
@@ -150,9 +151,8 @@ export async function ingestDocuments(
     runTelemetry.push(...result.telemetry);
     disagreementLog.push(...result.disagreements);
     pagesNeedingReview += result.pagesNeedingReview;
-    if (result.extractionFailure) {
+    if (result.extractionFailure)
       unreadPages.push({ document: item.documentIndex, page: item.pageIndex + 1, reason: result.extractionFailure });
-    }
     totalCostUsd += result.costUsd;
     const pageLoc = { documentIndex: item.documentIndex, pageIndex: item.pageIndex, ...(item.source ? { source: item.source } : {}) };
     if (result.educationHealth) {
@@ -247,8 +247,7 @@ export async function ingestDocuments(
   importWarnings.push(...crossFormatWarnings);
   const keptLotSet = new Set(reconciled.capitalLots);
   for (const lot of retainedPdfSalePages.keys()) if (!keptLotSet.has(lot)) retainedPdfSalePages.delete(lot);
-  importWarnings.push(...reconciled.warnings);
-  importWarnings.push(...ambiguousVerifiedWarnings(ambiguousVerifiedLots));
+  importWarnings.push(...reconciled.warnings, ...ambiguousVerifiedWarnings(ambiguousVerifiedLots));
   const { structuredInts: structuredIntsForMatch, structuredDivs: structuredDivsForMatch } = prepareCrossFormatIncomes({
     tabularInts,
     tabularDivs,
@@ -277,8 +276,8 @@ export async function ingestDocuments(
     }),
   );
 
-  importWarnings.push(...assembled.incompleteEquityWarnings);
   importWarnings.push(
+    ...assembled.incompleteEquityWarnings,
     ...skippedSummaryWarnings(audit, {
       interestOrDividendForms: reconciled.form1099Ints.length + reconciled.form1099Divs.length + tabularInts.length + tabularDivs.length,
       digitalAssetLots: tabularLots.concat(reconciled.capitalLots).filter((lot) => lot.source === "crypto").length,
@@ -319,6 +318,11 @@ export async function ingestDocuments(
     if (src) sources.set(k1, src);
   });
   importWarnings.push(...educationHealth.warnings, ...specialWarnings);
+  const persistedForm1095As = toPersistedForm1095As(reconciled.form1095As, lifecycles);
+  persistedForm1095As.forEach((f, i) => {
+    const src = lifecycles.get(reconciled.form1095As[i] ?? f)?.source;
+    if (src) sources.set(f, src);
+  });
   const assembledInput: TaxReturnInputDraft = {
     taxYear,
     filingStatus: deps.filingStatus ?? "mfj",
@@ -336,6 +340,7 @@ export async function ingestDocuments(
     formW2Gs: withMeta(reconciled.formW2Gs),
     form1098Es: withMeta(reconciled.form1098Es),
     ...(reconciled.form1098s.length > 0 ? { form1098s: withMeta(reconciled.form1098s) } : {}),
+    ...(persistedForm1095As.length > 0 ? { form1095As: persistedForm1095As } : {}),
     form1099Qs: withMeta(reconciled.form1099Qs),
     form1099SAs: withMeta(reconciled.form1099SAs),
     ssa1099s: withMeta(reconciled.ssa1099s),
@@ -357,6 +362,7 @@ export async function ingestDocuments(
     form1099Ints: allInts,
     form1099Divs: allDivs,
     capitalLots: allLots,
+    form1095As: persistedForm1095As,
     scheduleK1s: specialFields.scheduleK1s,
   };
   assertCapitalLotLimit(allLots);

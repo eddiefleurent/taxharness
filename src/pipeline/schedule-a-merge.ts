@@ -145,8 +145,9 @@ export function mergeScheduleAWithSeeding(args: {
     const explicitIncoming = Math.max(0, sumSafeCents([incomingSaltCents, -args.skippedWithheldCents]));
     return mergeScheduleA(args.base, { ...args.incoming, stateAndLocalTaxesCents: explicitIncoming });
   }
-  const saltDelta = Math.max(0, sumSafeCents([args.mergedWithheldCents, -baseSaltCents]));
-  return mergeScheduleA(args.base, { ...args.incoming, stateAndLocalTaxesCents: saltDelta });
+  const merged = mergeScheduleA(args.base, { ...args.incoming, stateAndLocalTaxesCents: 0 });
+  if (!merged || (merged.stateAndLocalTaxesCents ?? 0) === args.mergedWithheldCents) return merged;
+  return { ...merged, stateAndLocalTaxesCents: args.mergedWithheldCents };
 }
 
 function hasForm1098ScheduleAFields(scheduleA: TaxReturnInputDraft["scheduleA"]): boolean {
@@ -168,6 +169,7 @@ export function mergeBatchScheduleA(args: {
   duplicatesSkipped: number;
   allowMerge: boolean;
   hasCarriedStateWithholding?: boolean;
+  hasSupersededScheduleARecord?: boolean;
   duplicateForm1098s?: readonly Form1098Record[];
   supersededBaseForm1098s?: readonly Form1098Record[];
   supersededIncomingForm1098s?: readonly Form1098Record[];
@@ -180,7 +182,7 @@ export function mergeBatchScheduleA(args: {
     rawIncoming === undefined && (args.supersededBaseForm1098s?.length ?? 0) > 0 && (args.keptIncomingForm1098s?.length ?? 0) > 0
       ? mergeForm1098ScheduleA(undefined, args.keptIncomingForm1098s ?? [], 0)
       : rawIncoming;
-  const hasSupersededBase = (args.supersededBaseForm1098s?.length ?? 0) > 0;
+  const hasSupersededBase = (args.supersededBaseForm1098s?.length ?? 0) > 0 || Boolean(args.hasSupersededScheduleARecord);
   const skipDuplicateOnly =
     !hasSupersededBase &&
     !args.hasCarriedStateWithholding &&

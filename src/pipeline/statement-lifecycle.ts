@@ -1,8 +1,6 @@
 import type { CapitalLot, Form1099Div, Form1099Int, W2 } from "../tax/core/schemas.js";
 import type { ScheduleK1Detail } from "../tax/core/schemas-k1.js";
-import type { Native1095A, Native1098T } from "./native-pdf/native-education-health.js";
-import type { NativeScheduleK1 } from "./native-pdf/native-schedule-k1.js";
-import type { Native1099C, Native1099Ltc } from "./native-pdf/native-special-forms.js";
+import type { Native1099C, Native1099Ltc } from "./special-forms-assembly.js";
 import {
   accountsCompatible,
   canUnambiguouslySupersede,
@@ -24,7 +22,16 @@ import {
   scopesCompatible,
   scopesStronglyMatch,
 } from "./statement-scope.js";
-import type { ExtractedInfoRecordLists, IngestPipelineResult, PageStatementMeta, PdfSource, StatementLifecycle } from "./types.js";
+import type {
+  ExtractedInfoRecordLists,
+  IngestPipelineResult,
+  Native1095A,
+  Native1098T,
+  NativeScheduleK1,
+  PageStatementMeta,
+  PdfSource,
+  StatementLifecycle,
+} from "./types.js";
 
 export { extractPageAccount, extractPageRecipient, extractUniquePageAccount } from "./statement-scope.js";
 export type { PageStatementMeta, StatementLifecycle } from "./types.js";
