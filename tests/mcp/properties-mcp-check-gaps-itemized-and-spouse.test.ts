@@ -108,6 +108,40 @@ describe("Property: taxharness_check_gaps itemized proximity, MFS spouseItemizes
 
         const withSpouseSchC = checkGaps({ ...base, spouseScheduleCNetProfitCents: d(seDollars) });
         expect(withSpouseSchC.clues.map((c) => c.id)).not.toContain("mfj_single_earner_w2");
+
+        const withLegacyK1Se = checkGaps({
+          ...base,
+          k1s: [{ entityName: "Spouse LLP", entityType: "P", owner: "spouse", selfEmploymentEarningsCents: d(seDollars) }],
+        });
+        expect(withLegacyK1Se.clues.map((c) => c.id)).not.toContain("mfj_single_earner_w2");
+
+        const withLegacyK1Ordinary = checkGaps({
+          ...base,
+          k1s: [{ entityName: "Spouse Partnership", entityType: "P", owner: "spouse", nonpassiveIncomeCents: d(seDollars) }],
+        });
+        expect(withLegacyK1Ordinary.clues.map((c) => c.id)).not.toContain("mfj_single_earner_w2");
+
+        const withDetailedK1Se = checkGaps({
+          ...base,
+          scheduleK1s: [
+            { id: "k1-1", entityName: "Spouse Advisory LP", form: "1065", owner: "spouse", selfEmploymentEarningsCents: d(seDollars) },
+          ],
+        });
+        expect(withDetailedK1Se.clues.map((c) => c.id)).not.toContain("mfj_single_earner_w2");
+
+        const withDetailedK1Ordinary = checkGaps({
+          ...base,
+          scheduleK1s: [
+            { id: "k1-2", entityName: "Spouse General LP", form: "1065", owner: "spouse", ordinaryBusinessCents: d(seDollars) },
+          ],
+        });
+        expect(withDetailedK1Ordinary.clues.map((c) => c.id)).not.toContain("mfj_single_earner_w2");
+
+        const withSCorpK1 = checkGaps({
+          ...base,
+          k1s: [{ entityName: "Spouse S-Corp", entityType: "S", owner: "spouse", nonpassiveIncomeCents: d(seDollars) }],
+        });
+        expect(withSCorpK1.clues.map((c) => c.id)).toContain("mfj_single_earner_w2");
       }),
       { numRuns: 15 },
     );

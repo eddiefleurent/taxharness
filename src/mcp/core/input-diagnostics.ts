@@ -22,6 +22,7 @@ interface ReadinessReport {
 
 const MAX_UNIT_HINTS = 25;
 const WHOLE_DOLLAR_SUSPECT_CENTS = 1_000_000;
+const MIXED_RETURN_WAGE_SUSPECT_CENTS = 200_000;
 const NON_WAGE_WHOLE_DOLLAR_SUSPECT_CENTS = 10_000;
 
 function hasCentScaleAmount(input: TaxReturnInput): boolean {
@@ -68,7 +69,7 @@ function hasCentScaleAmount(input: TaxReturnInput): boolean {
 }
 
 export function unitSanityHints(input: TaxReturnInput): string[] {
-  if (hasCentScaleAmount(input)) return [];
+  const hasCentScale = hasCentScaleAmount(input);
   const hints: string[] = [];
   let flaggedCount = 0;
   const suspectWage = (cents: number) => Number.isSafeInteger(cents) && cents > 0 && cents < WHOLE_DOLLAR_SUSPECT_CENTS;
@@ -80,45 +81,73 @@ export function unitSanityHints(input: TaxReturnInput): string[] {
       hints.push(`${label} is ${formatUsd(cents)} — confirm amounts are in integer cents, not whole dollars`);
     }
   };
+  const suspectW2Box1 = (w2: TaxReturnInput["w2s"][number]): boolean => {
+    if (!suspectWage(w2.box1WagesCents)) return false;
+    if (!hasCentScale) return true;
+    const sameW2CentScale =
+      w2.box2FedWithheldCents >= WHOLE_DOLLAR_SUSPECT_CENTS || (w2.box16StateWagesCents ?? 0) >= WHOLE_DOLLAR_SUSPECT_CENTS;
+    return sameW2CentScale || w2.box1WagesCents < MIXED_RETURN_WAGE_SUSPECT_CENTS;
+  };
   input.w2s.forEach((w2, index) => {
+    if (!suspectW2Box1(w2)) return;
     flag(`W-2 #${index + 1} box1WagesCents`, w2.box1WagesCents, suspectWage);
-    if (suspectWage(w2.box1WagesCents)) flag(`W-2 #${index + 1} box2FedWithheldCents`, w2.box2FedWithheldCents, suspectWage);
+    flag(`W-2 #${index + 1} box2FedWithheldCents`, w2.box2FedWithheldCents, suspectWage);
   });
-  input.form1099Ints.forEach((form, index) => {
-    flag(`1099-INT #${index + 1} box1InterestCents`, form.box1InterestCents);
-    flag(`1099-INT #${index + 1} box3UsTreasuryInterestCents`, form.box3UsTreasuryInterestCents);
-  });
-  input.form1099Divs.forEach((form, index) => {
-    flag(`1099-DIV #${index + 1} box1aOrdinaryDividendsCents`, form.box1aOrdinaryDividendsCents);
-    flag(`1099-DIV #${index + 1} usTreasuryDividendCents`, form.usTreasuryDividendCents);
-  });
-  input.form1099Necs.forEach((nec, index) => {
-    flag(`1099-NEC #${index + 1} box1NonemployeeCompensationCents`, nec.box1NonemployeeCompensationCents);
-  });
-  input.form1099Miscs.forEach((form, index) => {
-    flag(`1099-MISC #${index + 1} box1RentsCents`, form.box1RentsCents);
-    flag(`1099-MISC #${index + 1} box2RoyaltiesCents`, form.box2RoyaltiesCents);
-    flag(`1099-MISC #${index + 1} box3OtherIncomeCents`, form.box3OtherIncomeCents);
-    flag(`1099-MISC #${index + 1} box5FishingBoatProceedsCents`, form.box5FishingBoatProceedsCents);
-    flag(`1099-MISC #${index + 1} box6MedicalHealthCarePaymentsCents`, form.box6MedicalHealthCarePaymentsCents);
-  });
-  input.form1099Gs.forEach((form, index) => {
-    flag(`1099-G #${index + 1} box1UnemploymentCents`, form.box1UnemploymentCents);
-  });
-  input.form1099Ks.forEach((form, index) => {
-    flag(`1099-K #${index + 1} box1aGrossAmountCents`, form.box1aGrossAmountCents);
-  });
-  input.formW2Gs.forEach((form, index) => {
-    flag(`W-2G #${index + 1} box1GrossWinningsCents`, form.box1GrossWinningsCents);
-  });
-  input.capitalLots.forEach((lot, index) => {
-    flag(`capitalLots #${index + 1} proceedsCents`, lot.proceedsCents);
-    flag(`capitalLots #${index + 1} costBasisCents`, lot.costBasisCents);
-  });
-  flag("scheduleCNetProfitCents", input.scheduleCNetProfitCents > 0 ? input.scheduleCNetProfitCents : undefined);
-  flag("scheduleEOrdinaryIncomeCents", input.scheduleEOrdinaryIncomeCents > 0 ? input.scheduleEOrdinaryIncomeCents : undefined);
-  flag("additionalIncomeCents", input.additionalIncomeCents > 0 ? input.additionalIncomeCents : undefined);
-  flag("gamblingWinningsCents", input.gamblingWinningsCents);
+  if (!hasCentScale) {
+    const nonWageFields: Array<[string, number | undefined]> = [
+      ...input.form1099Ints.flatMap(
+        (form, index): Array<[string, number | undefined]> => [
+          [`1099-INT #${index + 1} box1InterestCents`, form.box1InterestCents],
+          [`1099-INT #${index + 1} box3UsTreasuryInterestCents`, form.box3UsTreasuryInterestCents],
+        ],
+      ),
+      ...input.form1099Divs.flatMap(
+        (form, index): Array<[string, number | undefined]> => [
+          [`1099-DIV #${index + 1} box1aOrdinaryDividendsCents`, form.box1aOrdinaryDividendsCents],
+          [`1099-DIV #${index + 1} usTreasuryDividendCents`, form.usTreasuryDividendCents],
+        ],
+      ),
+      ...input.form1099Necs.map((nec, index): [string, number | undefined] => [
+        `1099-NEC #${index + 1} box1NonemployeeCompensationCents`,
+        nec.box1NonemployeeCompensationCents,
+      ]),
+      ...input.form1099Miscs.flatMap(
+        (form, index): Array<[string, number | undefined]> => [
+          [`1099-MISC #${index + 1} box1RentsCents`, form.box1RentsCents],
+          [`1099-MISC #${index + 1} box2RoyaltiesCents`, form.box2RoyaltiesCents],
+          [`1099-MISC #${index + 1} box3OtherIncomeCents`, form.box3OtherIncomeCents],
+          [`1099-MISC #${index + 1} box5FishingBoatProceedsCents`, form.box5FishingBoatProceedsCents],
+          [`1099-MISC #${index + 1} box6MedicalHealthCarePaymentsCents`, form.box6MedicalHealthCarePaymentsCents],
+        ],
+      ),
+      ...input.form1099Gs.map((form, index): [string, number | undefined] => [
+        `1099-G #${index + 1} box1UnemploymentCents`,
+        form.box1UnemploymentCents,
+      ]),
+      ...input.form1099Ks.map((form, index): [string, number | undefined] => [
+        `1099-K #${index + 1} box1aGrossAmountCents`,
+        form.box1aGrossAmountCents,
+      ]),
+      ...input.formW2Gs.map((form, index): [string, number | undefined] => [
+        `W-2G #${index + 1} box1GrossWinningsCents`,
+        form.box1GrossWinningsCents,
+      ]),
+      ...input.capitalLots.flatMap(
+        (lot, index): Array<[string, number | undefined]> => [
+          [`capitalLots #${index + 1} proceedsCents`, lot.proceedsCents],
+          [`capitalLots #${index + 1} costBasisCents`, lot.costBasisCents],
+        ],
+      ),
+      ["scheduleCNetProfitCents", input.scheduleCNetProfitCents > 0 ? input.scheduleCNetProfitCents : undefined],
+      ["scheduleEOrdinaryIncomeCents", input.scheduleEOrdinaryIncomeCents > 0 ? input.scheduleEOrdinaryIncomeCents : undefined],
+      ["additionalIncomeCents", input.additionalIncomeCents > 0 ? input.additionalIncomeCents : undefined],
+      ["gamblingWinningsCents", input.gamblingWinningsCents],
+    ];
+    const hasStrongDollarSignal = flaggedCount > 0 || nonWageFields.some(([, cents]) => cents !== undefined && suspectNonWage(cents));
+    if (hasStrongDollarSignal) {
+      for (const [label, cents] of nonWageFields) flag(label, cents, suspectWage);
+    }
+  }
   if (flaggedCount > 0) {
     hints.push(
       `Summary: ${flaggedCount} amount(s) look like whole dollars rather than integer cents — convert dollars to cents (e.g. $85,000 = 8500000) and confirm every flagged field.`,

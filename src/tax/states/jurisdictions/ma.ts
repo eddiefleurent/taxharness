@@ -176,7 +176,7 @@ export const MA_STATE_MODULE: StateModule<"MA"> = {
     const rawRentalDeductionCents = Math.min(MA_RENTAL_CAP_CENTS[input.taxYear][status], math.applyRationalRate(rentPaidCents, 1n, 2n));
     const rentalDeductionCents = Math.min(
       rawRentalDeductionCents,
-      taxableAfter(maAgiCents, sumSafeCents([shortTermGainCents, ficaDeductionCents])),
+      taxableAfter(maAgiCents, sumSafeCents([shortTermGainCents, ficaDeductionCents, exemptionCents])),
     );
     const afterExemption = taxableAfter(maAgiCents, sumSafeCents([exemptionCents, ficaDeductionCents, rentalDeductionCents]));
     const surtaxThreshold = SURTAX_THRESHOLD[input.taxYear];
@@ -313,7 +313,7 @@ export const MA_STATE_MODULE: StateModule<"MA"> = {
           const proratedShortTermCents = prorate(shortTermGainCents);
           const nrpyRentalDeductionCents = Math.min(
             rawRentalDeductionCents,
-            taxableAfter(sourcedMaAgiCents, sumSafeCents([proratedShortTermCents, proratedFicaCents])),
+            taxableAfter(sourcedMaAgiCents, sumSafeCents([proratedShortTermCents, proratedFicaCents, proratedExemptionCents])),
           );
           const sourcedTaxableCents = taxableAfter(
             sourcedMaAgiCents,

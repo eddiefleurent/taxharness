@@ -140,6 +140,96 @@ describe("Property: Massachusetts Rental Deduction (M.G.L. c. 62, § 3(B)(a)(9))
     expect(withRent.state.totalTaxCents).toBe(withoutRent.state.totalTaxCents);
   });
 
+  it("never lets the rental deduction spill over into 8.5% Part A short-term capital gains after personal exemptions", () => {
+    const base: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "MA",
+      roundingMode: "wholeDollar",
+      federalDependentCredits: { dependents: [] },
+      w2s: [
+        {
+          id: "w1",
+          owner: "primary",
+          employer: "PartTime Co",
+          box1WagesCents: d(5_000),
+          box2FedWithheldCents: 0,
+          socialSecurityTaxWithheldCents: 0,
+          box6MedicareWithheldCents: 0,
+          state: "MA",
+          box16StateWagesCents: d(5_000),
+          box17StateWithheldCents: 0,
+        },
+      ],
+      capitalLots: [
+        {
+          id: "st-1",
+          source: "1099-b",
+          broker: "Broker",
+          description: "Stock",
+          term: "short",
+          covered: true,
+          proceedsCents: d(30_000),
+          costBasisCents: d(10_000),
+        },
+      ],
+    };
+    const withoutRent = calculateReturn(base);
+    const withRent = calculateReturn({ ...base, maRentPaidCents: d(12_000) });
+    expect(withRent.state.lines.find((row) => row.line === "14")?.amountCents).toBe(d(217));
+    expect(withRent.state.taxableIncomeCents).toBe(d(20_000));
+    expect(withRent.state.lines.find((row) => row.line === "2")?.amountCents).toBe(0);
+    expect(withRent.state.lines.find((row) => row.line === "3")?.amountCents).toBe(d(1_700));
+    expect(withRent.state.lines.find((row) => row.line === "3")?.amountCents).toBe(
+      withoutRent.state.lines.find((row) => row.line === "3")?.amountCents,
+    );
+
+    const noFicaBase: TaxReturnInputDraft = { ...base, w2s: [], additionalIncomeCents: d(5_000) };
+    const noFicaWithoutRent = calculateReturn(noFicaBase);
+    const noFicaWithRent = calculateReturn({ ...noFicaBase, maRentPaidCents: d(12_000) });
+    expect(noFicaWithRent.state.lines.find((row) => row.line === "14")?.amountCents).toBe(d(600));
+    expect(noFicaWithRent.state.taxableIncomeCents).toBe(d(20_000));
+    expect(noFicaWithRent.state.lines.find((row) => row.line === "2")?.amountCents).toBe(0);
+    expect(noFicaWithRent.state.lines.find((row) => row.line === "3")?.amountCents).toBe(d(1_700));
+    expect(noFicaWithRent.state.lines.find((row) => row.line === "3")?.amountCents).toBe(
+      noFicaWithoutRent.state.lines.find((row) => row.line === "3")?.amountCents,
+    );
+
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 8_000 }),
+        fc.integer({ min: 1_000, max: 40_000 }),
+        fc.integer({ min: 2_000, max: 24_000 }),
+        (wagesDollars, stcgDollars, rentDollars) => {
+          const residentBase: TaxReturnInputDraft = {
+            ...base,
+            w2s: wagesDollars > 0 ? [{ ...base.w2s![0]!, box1WagesCents: d(wagesDollars), box16StateWagesCents: d(wagesDollars) }] : [],
+            capitalLots: [{ ...base.capitalLots![0]!, proceedsCents: d(stcgDollars + 10_000), costBasisCents: d(10_000) }],
+          };
+          const resWithout = calculateReturn(residentBase);
+          const resWith = calculateReturn({ ...residentBase, maRentPaidCents: d(rentDollars) });
+          expect(resWith.state.lines.find((row) => row.line === "3")?.amountCents).toBe(
+            resWithout.state.lines.find((row) => row.line === "3")?.amountCents,
+          );
+
+          const nrpyBase: TaxReturnInputDraft = {
+            ...residentBase,
+            partYearStates: [
+              { state: "MA", residency: "part_year", residentDays: 183, apportionmentRatio: 0.5 },
+              { state: "NH", residency: "part_year", residentDays: 182, apportionmentRatio: 0.5 },
+            ],
+          };
+          const nrpyWithout = calculateReturn(nrpyBase).stateReturns?.find((s) => s.code === "MA");
+          const nrpyWith = calculateReturn({ ...nrpyBase, maRentPaidCents: d(rentDollars) }).stateReturns?.find((s) => s.code === "MA");
+          expect(nrpyWith?.lines.find((row) => row.line === "27")?.amountCents).toBe(
+            nrpyWithout?.lines.find((row) => row.line === "27")?.amountCents,
+          );
+        },
+      ),
+      { numRuns: 30 },
+    );
+  });
+
   it("applies unprorated Form 1-NR/PY line 18 deduction for part-year MA residents and maps PDF fields", () => {
     const base: TaxReturnInputDraft = {
       taxYear: 2025,

@@ -89,7 +89,26 @@ function hasOtherSpouseEarnedIncome(input: TaxReturnInputDraft, w2Owners: Readon
   if ((input.form1099Miscs ?? []).some((misc) => (misc.owner ?? schCOwner) === otherOwner && form1099MiscSeCents(misc) > 0)) {
     return true;
   }
-  if ((input.scheduleK1s ?? []).some((k1) => (k1.owner ?? "primary") === otherOwner && (k1.selfEmploymentEarningsCents ?? 0) !== 0)) {
+  if (
+    (input.k1s ?? []).some(
+      (k1) =>
+        (k1.owner ?? "primary") === otherOwner &&
+        ((k1.selfEmploymentEarningsCents ?? 0) !== 0 || ((k1.entityType ?? "P") === "P" && (k1.nonpassiveIncomeCents ?? 0) > 0)),
+    )
+  ) {
+    return true;
+  }
+  if (
+    (input.scheduleK1s ?? []).some(
+      (k1) =>
+        (k1.owner ?? "primary") === otherOwner &&
+        ((k1.selfEmploymentEarningsCents ?? 0) !== 0 ||
+          (k1.form === "1065" &&
+            ((k1.guaranteedPaymentsCents ?? 0) > 0 ||
+              (k1.guaranteedPaymentsServicesCents ?? 0) > 0 ||
+              (!k1.limitedPartner && (k1.ordinaryBusinessCents ?? 0) > 0)))),
+    )
+  ) {
     return true;
   }
   if ((input.qbiTrades ?? []).some((trade) => trade.seOwner === otherOwner && trade.qbiCents !== 0)) {
