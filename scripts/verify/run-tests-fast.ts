@@ -7,22 +7,61 @@ import { evaluateVitestStderr, formatUnexpectedStderrAnnotation, isFailOnStderrE
 import { planTestRun, recordTestPasses, type TestCacheOptions, type TestCachePlan } from "./test-cache.js";
 import { eligible } from "./test-fast-eligibility.js";
 
-const BUN_SUMMARY = /\n(\d+) pass\n0 fail\n(?:\d+ expect\(\) calls\n)?Ran (\d+) tests? across (\d+) files?\. \[[\d.]+m?s\]\n/g;
+const BUN_SUMMARY =
+  /\n(\d+) pass\n(?:(\d+) skip\n)?0 fail\n(?:\d+ expect\(\) calls\n)?Ran (\d+) tests? across (\d+) files?\. \[[\d.]+m?s\]\n/g;
 
 function readBunReport(stderr: string, testPaths: readonly string[]): { noisy: boolean } | null {
   const summary = [...stderr.matchAll(BUN_SUMMARY)].at(-1);
-  if (!summary || summary[1] !== summary[2] || Number(summary[3]) !== testPaths.length) return null;
+  if (!summary) return null;
+  const total = Number(summary[1]) + Number(summary[2] ?? 0);
+  if (total !== Number(summary[3]) || Number(summary[4]) !== testPaths.length) return null;
   const headers = new Set(testPaths.map((file) => `${file.replace(/^\.\//, "")}:`));
   const residue = `${stderr.slice(0, summary.index)}${stderr.slice(summary.index + summary[0].length)}`
     .split("\n")
     .filter((line) => !headers.has(line))
     .join("")
     .replace(/\s/g, "");
-  return { noisy: residue !== ".".repeat(Number(summary[1])) };
+  return { noisy: residue !== ".".repeat(total) };
 }
 
 function forwardStderr(stderr: string): void {
   if (stderr) process.stderr.write(stderr.endsWith("\n") ? stderr : `${stderr}\n`);
+}
+
+export function resolveBunExecutable(env: NodeJS.ProcessEnv = process.env): string {
+  if ("Bun" in globalThis || process.versions?.bun) return process.execPath;
+  return env.BUN || "bun";
+}
+
+export function runBunFastLane(
+  files: readonly string[],
+  options: { cwd?: string; env?: NodeJS.ProcessEnv; failOnStderr?: boolean; stdoutStream?: NodeJS.WritableStream } = {},
+): Promise<{ exitCode: number; passed: string[] }> {
+  if (files.length === 0) return Promise.resolve({ exitCode: 0, passed: [] });
+  const sourceEnv = options.env ?? process.env;
+  const env = Object.fromEntries(Object.entries(sourceEnv).filter(([key]) => key !== "GITHUB_ACTIONS"));
+  const failOnStderr = options.failOnStderr ?? true;
+  const stdoutStream = options.stdoutStream ?? process.stderr;
+  const args = ["test", "--dots", ...files.map((file) => `./${file}`)];
+  return new Promise((done) => {
+    const child = spawn(resolveBunExecutable(sourceEnv), args, { cwd: options.cwd, env, stdio: ["ignore", "pipe", "pipe"] });
+    let stderr = "";
+    child.stdout.on("data", (chunk) => stdoutStream.write(chunk));
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+      stderr += chunk;
+    });
+    child.on("error", (error) => {
+      console.error(error.message);
+      done({ exitCode: 1, passed: [] });
+    });
+    child.on("close", (code) => {
+      const report = code === 0 ? readBunReport(stderr, files) : null;
+      const passed = report !== null && !(failOnStderr && report.noisy);
+      if (!passed || report.noisy) forwardStderr(stderr);
+      if (!passed && !stderr) console.error("Missing test report");
+      done(passed ? { exitCode: 0, passed: [...files] } : { exitCode: code || 1, passed: [] });
+    });
+  });
 }
 
 function run(command: string, args: string[], env: NodeJS.ProcessEnv) {
@@ -40,13 +79,6 @@ function run(command: string, args: string[], env: NodeJS.ProcessEnv) {
     child.on("close", (code) => {
       const rawCode = code ?? 1;
       const failOnStderr = isFailOnStderrEnabled(env);
-      if (command === "bun") {
-        const report = rawCode === 0 ? readBunReport(stderr, args.slice(2)) : null;
-        const passed = report !== null && !(failOnStderr && report.noisy);
-        if (!passed || report.noisy) forwardStderr(stderr);
-        if (!passed && !stderr) console.error("Missing test report");
-        return done(passed);
-      }
       const { exitCode, unexpectedStderr } = evaluateVitestStderr(rawCode, stderr, failOnStderr);
       forwardStderr(stderr);
       if (unexpectedStderr) process.stderr.write(`${formatUnexpectedStderrAnnotation(stderr)}\n`);
@@ -88,13 +120,9 @@ async function execute(
   onPass?: (passedFiles: readonly string[]) => void,
 ) {
   if (fast) {
-    const ok = await run(
-      "bun",
-      ["test", "--dots", ...files.map((file) => `./${file}`)],
-      Object.fromEntries(Object.entries(env).filter(([key]) => key !== "GITHUB_ACTIONS")),
-    );
-    if (ok) onPass?.(files);
-    return ok;
+    const result = await runBunFastLane(files, { env, failOnStderr: isFailOnStderrEnabled(env) });
+    if (result.exitCode === 0) onPass?.(result.passed);
+    return result.exitCode === 0;
   }
   const config = resolve("vitest.config.ts");
   const vitest = resolve("node_modules/vitest/vitest.mjs");

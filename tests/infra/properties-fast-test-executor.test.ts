@@ -1,8 +1,19 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  accessSync,
+  chmodSync,
+  constants,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { chunkTestFiles, resolveVitestWorkers, VITEST_BATCH_SIZE } from "../../scripts/verify/run-tests-fast.js";
 
@@ -14,6 +25,28 @@ for (const entry of readdirSync(process.cwd())) {
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 const at = (path: string) => join(root, path);
+
+function isExecutableFile(candidate: string): boolean {
+  try {
+    if (process.platform !== "win32") accessSync(candidate, constants.X_OK);
+    return statSync(candidate).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function resolveTestBunPath(): string {
+  const configured = process.env.BUN?.trim();
+  if (configured && isExecutableFile(configured)) return configured;
+  if ("Bun" in globalThis || process.versions?.bun) return process.execPath;
+  const executable = process.platform === "win32" ? "bun.exe" : "bun";
+  const directories = (process.env.PATH ?? "").split(delimiter).filter(Boolean);
+  if (process.env.HOME) directories.push(join(process.env.HOME, ".bun", "bin"));
+  if (process.platform === "win32" && process.env.USERPROFILE) directories.push(join(process.env.USERPROFILE, ".bun", "bin"));
+  return directories.map((directory) => join(directory, executable)).find(isExecutableFile) ?? "bun";
+}
+
+const bunExecutable = resolveTestBunPath();
 
 function childEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {
@@ -32,7 +65,7 @@ function childEnv(): NodeJS.ProcessEnv {
 }
 
 async function invoke(files: string[], extraEnv: NodeJS.ProcessEnv = {}) {
-  const child = spawn("bun", ["scripts/verify/run-tests-fast.ts", "--json", "--files-from", "-"], {
+  const child = spawn(bunExecutable, ["scripts/verify/run-tests-fast.ts", "--json", "--files-from", "-"], {
     cwd: root,
     env: { ...childEnv(), ...extraEnv },
   });
@@ -210,6 +243,80 @@ describe("affected test executor", () => {
     }
   }, 60000);
 
+  it("routes tax document names, resolves/rejects, multiline vitest imports, skipIf, test.ts literals, and pure imports to bunFast while keeping isolated suites in vitestFallback", async () => {
+    const pureFile = `tests/fast-fp-fixes-${randomUUID()}.test.ts`;
+    const pureImportFile = `tests/fast-pure-imports-${randomUUID()}.test.ts`;
+    const isolatedDir = join(root, "tests", "isolated");
+    mkdirSync(isolatedDir, { recursive: true });
+    const isolatedFile = `tests/isolated/fast-isolated-${randomUUID()}.test.ts`;
+    writeFileSync(
+      at(pureFile),
+      [
+        "import {",
+        "  describe,",
+        "  expect,",
+        "  it,",
+        '} from "vitest";',
+        'describe.skipIf(false)("false positive fixes", () => {',
+        '  it.skipIf(false)("handles tax document identifiers and string literals", async () => {',
+        '    const { document } = { document: "W-2" };',
+        '    const meta = { file: "inline-probe-test.ts", field: "test.v_yes" };',
+        '    expect(document).toBe("W-2");',
+        '    expect(meta.file).toContain("test.ts");',
+        '    expect(meta.field).toBe("test.v_yes");',
+        "    await expect(Promise.resolve(42)).resolves.toBe(42);",
+        '    await expect(Promise.reject(new Error("boom"))).rejects.toThrow("boom");',
+        "  });",
+        '  it.skipIf(true)("skips disabled case cleanly", () => {',
+        "    expect(Math.ceil(0.5)).toBe(2);",
+        "  });",
+        "});",
+      ].join("\n"),
+    );
+    writeFileSync(
+      at(pureImportFile),
+      [
+        'import { createHash } from "node:crypto";',
+        'import { basename } from "node:path";',
+        'import { expect, it } from "vitest";',
+        'it("supports pure node:path and node:crypto imports", () => {',
+        '  expect(basename("a/b/return.json")).toBe("return.json");',
+        '  expect(createHash("sha256").update("tax").digest("hex")).toHaveLength(64);',
+        "});",
+      ].join("\n"),
+    );
+    writeFileSync(
+      at(isolatedFile),
+      ['import { expect, it } from "vitest";', 'it("stays isolated", () => { expect(1 + 1).toBe(2); });'].join("\n"),
+    );
+    try {
+      const result = await invoke([pureFile, pureImportFile, isolatedFile]);
+      expect(result.code, result.stderr).toBe(0);
+      expect(result.report.passed).toBe(true);
+      expect(result.report.bunFast).toEqual([pureFile, pureImportFile]);
+      expect(result.report.vitestFallback).toEqual([isolatedFile]);
+    } finally {
+      rmSync(at(pureFile), { force: true });
+      rmSync(at(pureImportFile), { force: true });
+      rmSync(at(isolatedFile), { force: true });
+    }
+  }, 60000);
+
+  it("runs Bun-eligible suites when bun is not on PATH", async () => {
+    const emptyPath = join(root, "empty-path");
+    mkdirSync(emptyPath, { recursive: true });
+    const file = fixture("expect(Math.floor(3.5)).toBe(3)");
+    try {
+      const result = await invoke([file], { PATH: emptyPath, BUN: "" });
+      expect(result.code, result.stderr).toBe(0);
+      expect(result.report.passed).toBe(true);
+      expect(result.report.bunFast).toEqual([file]);
+      expect(result.report.vitestFallback).toEqual([]);
+    } finally {
+      rmSync(at(file), { force: true });
+    }
+  }, 30000);
+
   it("applies the stderr flag to noisy Bun-eligible suites and surfaces their output when allowed", async () => {
     const noisy = fixture('console.error("bun-stderr-leak"); console.warn("..."); expect(Math.ceil(0.5)).toBe(1)');
     const logging = fixture('console.log("bun-stdout-line"); console.error("   "); expect(Math.ceil(0.5)).toBe(1)');
@@ -235,7 +342,7 @@ describe("affected test executor", () => {
 
   it("matches run-tests-cached.ts on stderr pass/fail verdicts, CI error annotations, and zero cached passes", async () => {
     const invokeCached = async (file: string, extraEnv: NodeJS.ProcessEnv = {}) => {
-      const child = spawn("bun", ["scripts/verify/run-tests-cached.ts", "--maxWorkers=1", file], {
+      const child = spawn(bunExecutable, ["scripts/verify/run-tests-cached.ts", "--maxWorkers=1", file], {
         cwd: root,
         env: { ...childEnv(), ...extraEnv },
       });
