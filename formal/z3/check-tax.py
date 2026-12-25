@@ -128,6 +128,7 @@ _ZERO_ARG_TASKS = {
     "tapers": ("tapers", "prove_tapers"),
     "printed_tariff": ("printed_tariff", "prove_printed_tariff"),
     "core_federal_sync": ("core_federal_sync_tasks", "prove_core_federal_sync"),
+    "credits_forms_sync": ("credits_forms_sync_tasks", "prove_credits_forms_sync"),
 }
 
 _TABLE_ARG_TASKS = {
@@ -295,8 +296,7 @@ def main() -> int:
         ("state_brackets", None),
         ("state_apportionment_ratio", None),
         ("state_part_year_methods", None),
-        ("state_move_dates", None), ("state_muni_interest", None),
-        ("state_dependent_care_benefits", None),
+        ("state_move_dates", None), ("state_muni_interest", None), ("state_dependent_care_benefits", None),
         ("federal_worksheets", tables),
         ("deduction_credit_worksheets", None),
         ("supplemental_income_worksheets", None),
@@ -304,7 +304,7 @@ def main() -> int:
         ("federal_gaps_sweep", None),
         ("specialty_income_calculators", None),
         ("deduction_election_calculators", None),
-        ("oil_gas_fixed_point", None), ("business_loss_qbi_credit_calculators", None), ("form_collection_expansion", None), ("core_federal_sync", None),
+        ("oil_gas_fixed_point", None), ("business_loss_qbi_credit_calculators", None), ("form_collection_expansion", None), ("core_federal_sync", None), ("credits_forms_sync", None),
         ("form_8582", None),
         ("dependent_credits", None),
         ("form_8880", None),
