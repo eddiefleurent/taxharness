@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import contextlib
+import importlib
 import inspect
 import io
 import itertools
@@ -60,130 +61,86 @@ ensure_z3()
 
 import z3  # noqa: E402
 
-from anchors import anchors  # noqa: E402
-from bun_sync import bun_check  # noqa: E402
 from common import CheckError, env_int, expect_counterexample, parse_tables, prove, read, set_race_threads, set_timeout_floor_ms  # noqa: E402
-from credit_waterfall import prove_credit_waterfall  # noqa: E402
-from dependent_credits import prove_dependent_credits  # noqa: E402
-from eic import prove_eic  # noqa: E402
-from form_1116 import prove_form_1116  # noqa: E402
-from form_1116_baskets import prove_form_1116_baskets  # noqa: E402
-from form_2210 import prove_form_2210  # noqa: E402
-from form_2441 import prove_form_2441  # noqa: E402
-from form_6251 import prove_form_6251  # noqa: E402
-from form_8582 import prove_form_8582, prove_form_8582_activities  # noqa: E402
-from form_8606 import prove_form_8606  # noqa: E402
-from form_8839 import prove_form_8839  # noqa: E402
-from form_8863 import prove_form_8863  # noqa: E402
-from form_8880 import prove_form_8880  # noqa: E402
-from form_8889 import prove_hsa  # noqa: E402
-from form_8949_adjustments import prove_form_8949_adjustments  # noqa: E402
-from form_8959 import prove_form_8959  # noqa: E402
-from form_8960 import prove_form_8960  # noqa: E402
-from form_8962 import prove_form_8962  # noqa: E402
-from form_8995a import prove_qbi, prove_qbi_aggregation, prove_qbi_multi_trade, prove_qbi_sstb_loss  # noqa: E402
-from bun_sync_composed import prove_composed_federal  # noqa: E402
-from continuity import prove_continuity  # noqa: E402
-from bun_sync_federal_worksheets import prove_federal_worksheets  # noqa: E402
-from bun_sync_worksheets import prove_deduction_credit_worksheets, prove_supplemental_income_worksheets  # noqa: E402
-from federal_worksheet_gaps import prove_federal_worksheet_gaps, replay_federal_worksheet_gaps  # noqa: E402
-from federal_gaps_sweep import prove_federal_gaps_sweep, replay_federal_gaps_sweep  # noqa: E402
-from bun_sync_state_cliffs import prove_state_cliffs  # noqa: E402
-from state_apportionment_ratio import prove_state_apportionment_ratio, replay_state_apportionment_ratio  # noqa: E402
-from state_brackets import prove_state_brackets, replay_state_brackets  # noqa: E402
-from state_community_property import prove_state_community_property, replay_state_community_property  # noqa: E402
-from state_dependent_care_benefits import prove_state_dependent_care_benefits, replay_state_dependent_care_benefits  # noqa: E402
-from state_move_dates import prove_state_move_dates, replay_state_move_dates  # noqa: E402
-from state_muni_interest import prove_state_muni_interest, replay_state_muni_interest  # noqa: E402
-from state_ostc import prove_state_ostc, replay_state_ostc  # noqa: E402
-from state_part_year_methods import prove_state_part_year_methods, replay_state_part_year_methods  # noqa: E402
-from state_ptet import prove_state_ptet, replay_state_ptet  # noqa: E402
-from obbb import prove_obbb_deductions  # noqa: E402
-from printed_tariff import prove_printed_tariff  # noqa: E402
-from qdcg import minimal_whole_dollar_drop, prove_qdcg_cents, prove_qdcg_wd_bounds, prove_qdcg_wd_joint  # noqa: E402
-from retry_policy import classify, decide  # noqa: E402
-from schedule_a import prove_schedule_a  # noqa: E402
-from schedule_d import prove_schedule_d  # noqa: E402
-from schedule_d_worksheet import prove_schedule_d_worksheet  # noqa: E402
-from se import prove_se  # noqa: E402
-from social_security import prove_social_security  # noqa: E402
-from tapers import prove_tapers  # noqa: E402
 from reconciler_tasks import RECONCILER_PROOFS  # noqa: E402
-from specialty_income_calculators import prove_specialty_income_calculators, replay_specialty_income_calculators  # noqa: E402
-from deduction_election_calculators import prove_deduction_election_calculators, replay_deduction_election_calculators  # noqa: E402
-from loss_amendment_tasks import prove_loss_amendment_federal  # noqa: E402
-from oil_gas_fixed_point import prove_oil_gas_fixed_point, replay_oil_gas_fixed_point  # noqa: E402
-from business_loss_qbi_credit_calculators import prove_business_loss_qbi_credit_calculators, replay_business_loss_qbi_credit_calculators  # noqa: E402
-from form_collection_expansion import prove_form_collection_expansion, replay_form_collection_expansion  # noqa: E402
-from core_federal_sync_tasks import prove_core_federal_sync  # noqa: E402
-from credits_forms_sync_tasks import prove_credits_forms_sync  # noqa: E402
+from retry_policy import classify, decide  # noqa: E402
+
 _PROVE_PAIR_TASKS = {
-    "form_1116": prove_form_1116,
-    "form_1116_baskets": prove_form_1116_baskets,
-    "form_6251": prove_form_6251,
-    "form_8606": prove_form_8606,
-    "form_2210": prove_form_2210,
-    "form_2441": prove_form_2441,
-    "obbb": prove_obbb_deductions,
-    "qbi_multi": prove_qbi_multi_trade,
-    "qbi_sstb_loss": prove_qbi_sstb_loss,
-    "qbi_aggregation": prove_qbi_aggregation,
-    "form_8582_activities": prove_form_8582_activities,
-    "form_8962": prove_form_8962,
-    "social_security": prove_social_security,
-    "eic": prove_eic,
-    "form_8839": prove_form_8839,
-    "form_8863": prove_form_8863,
-    "form_8880": prove_form_8880,
-    "form_8959": prove_form_8959,
-    "form_8960": prove_form_8960,
-    "form_8949_adjustments": prove_form_8949_adjustments,
-    "credit_waterfall": prove_credit_waterfall,
-    "loss_amendment_federal": prove_loss_amendment_federal,
+    "form_1116": ("form_1116", "prove_form_1116"),
+    "form_1116_baskets": ("form_1116_baskets", "prove_form_1116_baskets"),
+    "form_6251": ("form_6251", "prove_form_6251"),
+    "form_8606": ("form_8606", "prove_form_8606"),
+    "form_2210": ("form_2210", "prove_form_2210"),
+    "form_2441": ("form_2441", "prove_form_2441"),
+    "obbb": ("obbb", "prove_obbb_deductions"),
+    "qbi_multi": ("form_8995a", "prove_qbi_multi_trade"),
+    "qbi_sstb_loss": ("form_8995a", "prove_qbi_sstb_loss"),
+    "qbi_aggregation": ("form_8995a", "prove_qbi_aggregation"),
+    "form_8582_activities": ("form_8582", "prove_form_8582_activities"),
+    "form_8962": ("form_8962", "prove_form_8962"),
+    "social_security": ("social_security", "prove_social_security"),
+    "eic": ("eic", "prove_eic"),
+    "form_8839": ("form_8839", "prove_form_8839"),
+    "form_8863": ("form_8863", "prove_form_8863"),
+    "form_8880": ("form_8880", "prove_form_8880"),
+    "form_8959": ("form_8959", "prove_form_8959"),
+    "form_8960": ("form_8960", "prove_form_8960"),
+    "form_8949_adjustments": ("form_8949_adjustments", "prove_form_8949_adjustments"),
+    "credit_waterfall": ("credit_waterfall", "prove_credit_waterfall"),
+    "loss_amendment_federal": ("loss_amendment_tasks", "prove_loss_amendment_federal"),
     **RECONCILER_PROOFS,
 }
 
 
 _REPLAY_TASKS = {
-    "state_ostc": (prove_state_ostc, replay_state_ostc),
-    "state_ptet": (prove_state_ptet, replay_state_ptet),
-    "state_community_property": (prove_state_community_property, replay_state_community_property),
-    "state_brackets": (prove_state_brackets, replay_state_brackets),
-    "state_apportionment_ratio": (prove_state_apportionment_ratio, replay_state_apportionment_ratio),
-    "state_part_year_methods": (prove_state_part_year_methods, replay_state_part_year_methods),
-    "state_move_dates": (prove_state_move_dates, replay_state_move_dates), "state_muni_interest": (prove_state_muni_interest, replay_state_muni_interest),
-    "state_dependent_care_benefits": (prove_state_dependent_care_benefits, replay_state_dependent_care_benefits),
-    "federal_worksheet_gaps": (prove_federal_worksheet_gaps, replay_federal_worksheet_gaps),
-    "federal_gaps_sweep": (prove_federal_gaps_sweep, replay_federal_gaps_sweep),
-    "specialty_income_calculators": (prove_specialty_income_calculators, replay_specialty_income_calculators),
-    "deduction_election_calculators": (prove_deduction_election_calculators, replay_deduction_election_calculators),
-    "oil_gas_fixed_point": (prove_oil_gas_fixed_point, replay_oil_gas_fixed_point), "business_loss_qbi_credit_calculators": (prove_business_loss_qbi_credit_calculators, replay_business_loss_qbi_credit_calculators), "form_collection_expansion": (prove_form_collection_expansion, replay_form_collection_expansion),
+    "state_ostc": ("state_ostc", "prove_state_ostc", "replay_state_ostc"),
+    "state_ptet": ("state_ptet", "prove_state_ptet", "replay_state_ptet"),
+    "state_community_property": ("state_community_property", "prove_state_community_property", "replay_state_community_property"),
+    "state_brackets": ("state_brackets", "prove_state_brackets", "replay_state_brackets"),
+    "state_apportionment_ratio": ("state_apportionment_ratio", "prove_state_apportionment_ratio", "replay_state_apportionment_ratio"),
+    "state_part_year_methods": ("state_part_year_methods", "prove_state_part_year_methods", "replay_state_part_year_methods"),
+    "state_move_dates": ("state_move_dates", "prove_state_move_dates", "replay_state_move_dates"),
+    "state_muni_interest": ("state_muni_interest", "prove_state_muni_interest", "replay_state_muni_interest"),
+    "state_dependent_care_benefits": ("state_dependent_care_benefits", "prove_state_dependent_care_benefits", "replay_state_dependent_care_benefits"),
+    "federal_worksheet_gaps": ("federal_worksheet_gaps", "prove_federal_worksheet_gaps", "replay_federal_worksheet_gaps"),
+    "federal_gaps_sweep": ("federal_gaps_sweep", "prove_federal_gaps_sweep", "replay_federal_gaps_sweep"),
+    "specialty_income_calculators": ("specialty_income_calculators", "prove_specialty_income_calculators", "replay_specialty_income_calculators"),
+    "deduction_election_calculators": ("deduction_election_calculators", "prove_deduction_election_calculators", "replay_deduction_election_calculators"),
+    "oil_gas_fixed_point": ("oil_gas_fixed_point", "prove_oil_gas_fixed_point", "replay_oil_gas_fixed_point"),
+    "business_loss_qbi_credit_calculators": ("business_loss_qbi_credit_calculators", "prove_business_loss_qbi_credit_calculators", "replay_business_loss_qbi_credit_calculators"),
+    "form_collection_expansion": ("form_collection_expansion", "prove_form_collection_expansion", "replay_form_collection_expansion"),
 }
 
 _ZERO_ARG_TASKS = {
-    "schedule_d": prove_schedule_d,
-    "continuity": prove_continuity,
-    "state_cliffs": prove_state_cliffs,
-    "deduction_credit_worksheets": prove_deduction_credit_worksheets,
-    "supplemental_income_worksheets": prove_supplemental_income_worksheets,
-    "form_8582": prove_form_8582,
-    "qdcg_cents": prove_qdcg_cents,
-    "schedule_d_worksheet": prove_schedule_d_worksheet,
-    "qdcg_wd_joint": prove_qdcg_wd_joint,
-    "qdcg_wd_bounds": prove_qdcg_wd_bounds,
-    "hsa": prove_hsa,
-    "dependent_credits": prove_dependent_credits,
-    "se": prove_se,
-    "tapers": prove_tapers,
-    "printed_tariff": prove_printed_tariff, "core_federal_sync": prove_core_federal_sync, "credits_forms_sync": prove_credits_forms_sync,
+    "schedule_d": ("schedule_d", "prove_schedule_d"),
+    "continuity": ("continuity", "prove_continuity"),
+    "state_cliffs": ("bun_sync_state_cliffs", "prove_state_cliffs"),
+    "deduction_credit_worksheets": ("bun_sync_worksheets", "prove_deduction_credit_worksheets"),
+    "supplemental_income_worksheets": ("bun_sync_worksheets", "prove_supplemental_income_worksheets"),
+    "form_8582": ("form_8582", "prove_form_8582"),
+    "qdcg_cents": ("qdcg", "prove_qdcg_cents"),
+    "schedule_d_worksheet": ("schedule_d_worksheet", "prove_schedule_d_worksheet"),
+    "qdcg_wd_joint": ("qdcg", "prove_qdcg_wd_joint"),
+    "qdcg_wd_bounds": ("qdcg", "prove_qdcg_wd_bounds"),
+    "hsa": ("form_8889", "prove_hsa"),
+    "dependent_credits": ("dependent_credits", "prove_dependent_credits"),
+    "se": ("se", "prove_se"),
+    "tapers": ("tapers", "prove_tapers"),
+    "printed_tariff": ("printed_tariff", "prove_printed_tariff"),
+    "core_federal_sync": ("core_federal_sync_tasks", "prove_core_federal_sync"),
+    "credits_forms_sync": ("credits_forms_sync_tasks", "prove_credits_forms_sync"),
 }
 
 _TABLE_ARG_TASKS = {
-    "composed_federal": prove_composed_federal,
-    "federal_worksheets": prove_federal_worksheets,
-    "qbi": prove_qbi,
-    "schedule_a": prove_schedule_a,
+    "composed_federal": ("bun_sync_composed", "prove_composed_federal"),
+    "federal_worksheets": ("bun_sync_federal_worksheets", "prove_federal_worksheets"),
+    "qbi": ("form_8995a", "prove_qbi"),
+    "schedule_a": ("schedule_a", "prove_schedule_a"),
 }
+
+
+def _load_attr(module_name: str, attr_name: str):
+    return getattr(importlib.import_module(module_name), attr_name)
 
 
 def _run_proof_task(task: tuple[str, object], floor_ms: int = 0, race_threads: int | None = None) -> tuple[str, object, str, tuple[int, str] | None, float]:
@@ -200,16 +157,22 @@ def _run_proof_task(task: tuple[str, object], floor_ms: int = 0, race_threads: i
                 from federal_conservation import prove_conservation
                 prove_conservation()
             elif name in _ZERO_ARG_TASKS:
-                _ZERO_ARG_TASKS[name]()
+                mod_name, fn_name = _ZERO_ARG_TASKS[name]
+                _load_attr(mod_name, fn_name)()
             elif name in _TABLE_ARG_TASKS:
-                _TABLE_ARG_TASKS[name](arg)
+                mod_name, fn_name = _TABLE_ARG_TASKS[name]
+                _load_attr(mod_name, fn_name)(arg)
             elif name in _REPLAY_TASKS:
-                prove_fn, replay_fn = _REPLAY_TASKS[name]
-                prove_fn()
-                replay_fn()
+                mod_name, prove_name, replay_name = _REPLAY_TASKS[name]
+                mod = importlib.import_module(mod_name)
+                getattr(mod, prove_name)()
+                getattr(mod, replay_name)()
             elif name in _PROVE_PAIR_TASKS:
-                _PROVE_PAIR_TASKS[name](prove, expect_counterexample)
+                mod_name, fn_name = _PROVE_PAIR_TASKS[name]
+                _load_attr(mod_name, fn_name)(prove, expect_counterexample)
             elif name == "minimal_drop_and_bun_check":
+                from bun_sync import bun_check
+                from qdcg import minimal_whole_dollar_drop
                 witness_val = minimal_whole_dollar_drop(arg)
                 bun_check(arg, witness_val)
             else:
@@ -298,6 +261,8 @@ def _selected_tasks(argv: list[str], task_specs: list[tuple[str, object]]) -> li
 
 
 def main() -> int:
+    from anchors import anchors
+
     print(f"tool: z3 {z3.get_version_string()}")
     anchors()
     tables = parse_tables(read("src/tax/core/params-years.ts"))

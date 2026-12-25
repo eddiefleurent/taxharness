@@ -88,6 +88,8 @@ def _ordered_federal_groups() -> dict[str, list[str]]:
             "const tentativeCreditCents = math.roundRational(BigInt(contributionBaseCents) * BigInt(ratePercent), 100n);",
             "creditCents: Math.min(tentativeCreditCents, limitCents),",
             "export function calculateAdoptionCredit(",
+            "const currentYearAllowed = yearParams.adoptionAllowedByStatus[params.filingStatus] || input.mfsLivedApartException;",
+            "const needsJointOrigin = yearParams.adoptionCarryforwardNeedsJointOriginByStatus[params.filingStatus] && !input.mfsLivedApartException;",
             "const invalidCarryforwards = buckets.filter((b) => b.originYear >= params.taxYear);",
             "const expiredCarryforwards = buckets.filter((b) => params.taxYear - b.originYear > adoption.carryforwardYears);",
             ".filter((b) => b.originYear < params.taxYear && params.taxYear - b.originYear <= adoption.carryforwardYears)",

@@ -60,7 +60,7 @@ import { PriorYearStateRefundWorksheetSchema } from "./schemas-state-refund.js";
 import { validateVintages } from "./validate-vintages.js";
 import { ReviewedWarningsSchema } from "./warning-readiness-policy.js";
 
-export { type EquityCompFact, EquityCompFactSchema, type EquityCompPlan } from "./schemas-equity-comp.js";
+export { type EquityCompFact, EquityCompFactSchema, type EquityCompPlan, Form3921ExerciseSchema } from "./schemas-equity-comp.js";
 export * from "./schemas-form-5329.js";
 export {
   type AmtPreferencesInput,
