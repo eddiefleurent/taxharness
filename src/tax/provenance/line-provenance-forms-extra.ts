@@ -277,8 +277,9 @@ export function buildSupplementalFederalLines(ctx: Ctx): LineProvenance[] {
   const { input, fed } = ctx;
   const out: LineProvenance[] = [];
   const breaks = individualBreakAmounts(fed.individualBreaks);
-  const add1040 = (line: string, label: string, cents: number, source: string, cite: string) => {
-    if (cents !== 0) out.push(singleFactLine(ctx, "f1040", "Form 1040", line, label, `1040.${line}`, cite, label, source, cents));
+  const add1040 = (line: string, label: string, cents: number, source: string, cite: string, allowZero = false) => {
+    if (cents !== 0 || allowZero)
+      out.push(singleFactLine(ctx, "f1040", "Form 1040", line, label, `1040.${line}`, cite, label, source, cents));
   };
   add1040(
     "4b / 5b",
@@ -290,8 +291,8 @@ export function buildSupplementalFederalLines(ctx: Ctx): LineProvenance[] {
   add1040("6a", "Social security benefits (gross)", fed.socialSecurityGrossCents ?? 0, "input.ssa1099s", "Form 1040 line 6a; IRC §86");
   add1040("6b", "Taxable social security benefits", fed.socialSecurityTaxableCents ?? 0, "input.ssa1099s", "Form 1040 line 6b; IRC §86");
   if (fed.earnedIncomeCredit)
-    add1040("27a", "Earned income credit", fed.earnedIncomeCreditCents, "input.federalDependentCredits", "Form 1040 line 27a; IRC §32");
-  if (fed.dependentCredits.schedule8812?.lines[27] !== undefined) {
+    add1040("27a", "Earned income credit", fed.earnedIncomeCreditCents, "input.earnedIncomeCredit", "Form 1040 line 27a; IRC §32", true);
+  if (fed.dependentCredits.schedule8812?.lines[27] !== undefined)
     add1040(
       "28",
       "Additional child tax credit",
@@ -299,7 +300,6 @@ export function buildSupplementalFederalLines(ctx: Ctx): LineProvenance[] {
       "input.federalDependentCredits",
       "Form 1040 line 28; Schedule 8812; IRC §24(d)",
     );
-  }
   if (fed.form8863)
     add1040(
       "29",

@@ -245,7 +245,8 @@ export const NJ_STATE_MODULE: StateModule<"NJ"> = {
       otherRetirementExclusionCents = Math.min(sumSafeCents([worksheetMaxExclusionCents, -pensionExclusionCents]), excludableIncomeCents);
     }
     const retirementExclusionCents = sumSafeCents([pensionExclusionCents, otherRetirementExclusionCents]);
-    const taxableBeforePropTaxCents = Math.max(0, sumSafeCents([grossIncomeCents, -retirementExclusionCents, -exemptionCents]));
+    const njGrossIncomeCents = Math.max(0, sumSafeCents([grossIncomeCents, -retirementExclusionCents]));
+    const taxableBeforePropTaxCents = Math.max(0, sumSafeCents([njGrossIncomeCents, -exemptionCents]));
     const realEstateCents = Math.max(0, input.scheduleA?.realEstateTaxesCents ?? 0);
     const eligibleForPropTax = grossIncomeCents > filingThresholdCents || seniorCount(input) > 0 || blindCount > 0;
     const { propTaxDeductionCents, propTaxCreditCents, taxableIncomeCents, taxBeforeCreditsCents } = njPropertyTaxOutcome({
@@ -298,11 +299,13 @@ export const NJ_STATE_MODULE: StateModule<"NJ"> = {
         ...(ptetAddbackCents > 0
           ? [{ line: "PTET-ADD", label: "New Jersey PTET federal deduction add-back", amountCents: ptetAddbackCents }]
           : []),
+        ...(retirementExclusionCents > 0 ? [{ line: "27", label: "Total income", amountCents: grossIncomeCents }] : []),
         ...(pensionExclusionCents > 0 ? [{ line: "28a", label: "Pension/retirement exclusion", amountCents: pensionExclusionCents }] : []),
         ...(otherRetirementExclusionCents > 0
           ? [{ line: "28b", label: "Other retirement income exclusion", amountCents: otherRetirementExclusionCents }]
           : []),
-        { line: "29", label: "New Jersey gross income", amountCents: grossIncomeCents },
+        ...(retirementExclusionCents > 0 ? [{ line: "28c", label: "Total exclusion amount", amountCents: retirementExclusionCents }] : []),
+        { line: "29", label: "New Jersey gross income", amountCents: njGrossIncomeCents },
         { line: "30", label: "Personal exemptions", amountCents: exemptionCents },
         ...(propTaxDeductionCents > 0 ? [{ line: "41", label: "Property tax deduction", amountCents: propTaxDeductionCents }] : []),
         { line: "42", label: "New Jersey taxable income", amountCents: taxableIncomeCents },

@@ -41,9 +41,9 @@ export function line12ProvenanceInputs(
   ];
   if (forced) from.push(t.fact("spouse-itemizes", "Spouse itemizes", "input.spouseItemizes", undefined, "spouse itemizes deductions"));
   if (input.itemizedDeductionsCents > 0 || input.scheduleA) {
-    from.push(
-      t.fact("itemized", "Itemized deductions entered", "input.itemizedDeductionsCents / scheduleA", input.itemizedDeductionsCents),
-    );
+    const itemizedCents = fed.scheduleA?.itemizedDeductionsCents ?? input.itemizedDeductionsCents;
+    const source = input.scheduleA && input.itemizedDeductionsCents === 0 ? "input.scheduleA" : "input.itemizedDeductionsCents / scheduleA";
+    from.push(t.fact("itemized", "Itemized deductions entered", source, itemizedCents));
   } else if (!forced) {
     from.push(t.assume("no-itemized", "No itemized deductions provided -> $0", "Only the standard deduction is available", 0));
   }

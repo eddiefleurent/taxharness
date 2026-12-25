@@ -167,6 +167,10 @@ export const OH_STATE_MODULE: StateModule<"OH"> = {
             ]
           : []),
         { line: "2", label: "US Treasury interest/dividends deduction", amountCents: treasuryCents },
+        ...(businessDeductionCents > 0
+          ? [{ line: "2b", label: "Ohio business income deduction (IT BUS)", amountCents: businessDeductionCents }]
+          : []),
+        { line: "3", label: "Ohio adjusted gross income", amountCents: ohioAgiCents },
         { line: "4", label: "Ohio personal exemption", amountCents: exemptionCents },
         { line: "5", label: "Ohio taxable income", amountCents: taxableIncomeCents },
         { line: "6", label: "Ohio income tax", amountCents: taxCents },
