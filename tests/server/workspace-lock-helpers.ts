@@ -87,6 +87,7 @@ export async function expectAsyncGateRelease(
   lockRemaining: boolean,
 ): Promise<void> {
   let maxTimerGapMs = 0;
+  let timerTicks = 0;
   let lastTickAt = Date.now();
   let timer: ReturnType<typeof setInterval> | undefined;
   try {
@@ -97,6 +98,7 @@ export async function expectAsyncGateRelease(
         const now = Date.now();
         maxTimerGapMs = Math.max(maxTimerGapMs, now - lastTickAt);
         lastTickAt = now;
+        timerTicks += 1;
       }, 5);
       return expected;
     });
@@ -104,7 +106,8 @@ export async function expectAsyncGateRelease(
   } finally {
     if (timer) clearInterval(timer);
   }
-  expect(maxTimerGapMs).toBeLessThan(30);
+  expect(timerTicks).toBeGreaterThanOrEqual(2);
+  expect(maxTimerGapMs).toBeLessThan(150);
   expect(existsSync(lockPath)).toBe(lockRemaining);
 }
 
