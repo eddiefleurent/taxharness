@@ -19,6 +19,7 @@ function baseFtcReturn(overrides: Partial<TaxReturnInputDraft> = {}): TaxReturnI
         state: "",
         box1WagesCents: dollars(180_000),
         box2FedWithheldCents: dollars(120_000),
+        box3SsWagesCents: dollars(176_100),
       },
     ],
     ...overrides,

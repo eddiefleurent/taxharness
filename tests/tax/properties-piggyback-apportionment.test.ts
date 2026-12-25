@@ -252,11 +252,16 @@ describe("Iowa IA 1040 school district and EMS surtax", () => {
         { state: "IA", residency: "nonresident", apportionmentRatio: 0.4, stateSourceIncomeCents: d(40_000) },
       ],
     };
+    const nrUnset = calculateReturn(baseNr);
     const nrWithoutRates = calculateReturn({ ...baseNr, iaSchoolDistrictSurtaxRate: 0, iaEmsSurtaxRate: 0 });
     const nrWithRates = calculateReturn({ ...baseNr, iaSchoolDistrictSurtaxRate: 0.1, iaEmsSurtaxRate: 0.01 });
+    expect(nrUnset.invariants).toEqual([]);
     expect(nrWithRates.invariants).toEqual([]);
+    const iaNrUnset = nrUnset.stateReturns?.find((r) => r.code === "IA");
     const iaNrZero = nrWithoutRates.stateReturns?.find((r) => r.code === "IA");
     const iaNrWith = nrWithRates.stateReturns?.find((r) => r.code === "IA");
+    expect(iaNrUnset?.warnings.map((w) => w.code)).not.toContain("IA_LOCAL_SURTAX_NOT_INCLUDED");
+    expect(iaNrUnset?.localTaxCents).toBe(0);
     expect(iaNrWith?.localTaxCents).toBe(0);
     expect(iaNrWith?.totalTaxCents).toBe(iaNrZero?.totalTaxCents);
     expect(iaNrWith?.lines.find((l) => l.line === "19")).toBeUndefined();

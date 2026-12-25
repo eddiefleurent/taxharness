@@ -26,6 +26,7 @@ function baseDraft(overrides: Partial<TaxReturnInputDraft> = {}): TaxReturnInput
         employer: "Synthetic Employer",
         box1WagesCents: 6_000_000,
         box2FedWithheldCents: 1_000_000,
+        box3SsWagesCents: 6_000_000,
         state: "NC",
         box16StateWagesCents: 6_000_000,
         box17StateWithheldCents: 200_000,

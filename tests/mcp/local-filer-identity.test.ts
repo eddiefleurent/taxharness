@@ -41,6 +41,7 @@ const BASE_INPUT = {
       employer: "Acme",
       box1WagesCents: 8_500_000,
       box2FedWithheldCents: 900_000,
+      box3SsWagesCents: 8_500_000,
       state: "CA",
       box16StateWagesCents: 8_500_000,
       box17StateWithheldCents: 400_000,

@@ -7,7 +7,9 @@ import { interviewChecklist, planInterview } from "../../src/tax/index.js";
 import type { HeadlessClient } from "./mcp-headless-client.js";
 
 const record = z.record(z.string(), z.unknown());
-const diagnostics = z.array(z.object({ code: z.string(), message: z.string() }));
+const diagnostics = z.array(
+  z.object({ code: z.string(), message: z.string(), confirmable: z.boolean().optional(), confirmLabel: z.string().optional() }),
+);
 
 function set(field: string, value: unknown) {
   return { op: "set", field, value };
@@ -101,10 +103,11 @@ async function assertEditorResult(
     })),
   );
   if (directStates.length > 0) semanticChecks.add("full-state-calculation");
-  const { warnings, blockingReasons, ...mcpPlan } = await client.call("taxharness_filing_plan", { workspace });
-  const { blockingReasons: planReasons, ...expectedPlan } = plan;
+  const { warnings, blockingReasons, manualSteps, ...mcpPlan } = await client.call("taxharness_filing_plan", { workspace });
+  const { blockingReasons: planReasons, manualSteps: planManualSteps, ...expectedPlan } = plan;
   assert.deepEqual(mcpPlan, expectedPlan);
   assert.deepEqual(diagnostics.parse(blockingReasons), planReasons);
+  assert.deepEqual(diagnostics.parse(manualSteps), planManualSteps);
   assert.deepEqual(
     diagnostics.parse(warnings).map((warning) => warning.code),
     result.warnings.map((warning) => warning.code),
@@ -126,6 +129,7 @@ const wages = {
   employer: "Synthetic employer",
   box1WagesCents: 9_000_000,
   box2FedWithheldCents: 300_000,
+  box3SsWagesCents: 9_000_000,
 };
 const game = { id: "editor-gambling", payerName: "Synthetic game", box1GrossWinningsCents: 40_000 };
 const partYearStates = [
@@ -285,7 +289,7 @@ async function specialized(client: HeadlessClient, semanticChecks: Set<string>) 
   assert.equal(federal.scheduleCBreaks?.totalStartupDeductionCents, 310_000);
   assert.equal(federal.nolCarryforward?.allowedDeductionCents, 92_000);
   const scheduleA = { mortgageInsurancePremiumsCents: 98_000, charitableCashCents: 2_500_000, gamblingLossesCents: 30_000 };
-  const lowerWages = { box1WagesCents: 3_000_000 };
+  const lowerWages = { box1WagesCents: 3_000_000, box3SsWagesCents: 3_000_000 };
   await assertRevision(client, workspace, 3, [
     set("form6781", null),
     set("section1244", null),

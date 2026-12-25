@@ -22,7 +22,7 @@ export const NYC_FULL_YEAR_RESIDENT_ANCHOR = sectionAnchor(STATE_LOCAL_SECTION_I
 export const WA_CAPITAL_GAINS_CONFIRMED_ANCHOR = sectionAnchor(STATE_LOCAL_SECTION_ID, "waCapitalGainsConfirmed");
 export const WA_MFS_STANDARD_DEDUCTION_ANCHOR = sectionAnchor(STATE_LOCAL_SECTION_ID, "waMfsStandardDeductionCents");
 export const NH_EXEMPT_MUNICIPAL_INTEREST_ANCHOR = sectionAnchor(STATE_LOCAL_SECTION_ID, "nhExemptMunicipalInterestCents");
-const IA_SURTAX_ANCHOR = sectionAnchor(STATE_LOCAL_SECTION_ID, "iaSchoolDistrictSurtaxRate");
+export const IA_SURTAX_ANCHOR = sectionAnchor(STATE_LOCAL_SECTION_ID, "iaSchoolDistrictSurtaxRate");
 const OR_METRO_SHS_RESIDENT_ANCHOR = sectionAnchor(STATE_LOCAL_SECTION_ID, "metroShsResident");
 export const FOREIGN_QDCG_ANCHOR = sectionAnchor(STATE_LOCAL_SECTION_ID, "foreignQualifiedDividendsAndLtcgCents");
 export const SCHEDULE_D_RATE_GAIN_ANCHOR = sectionAnchor(STATE_LOCAL_SECTION_ID, "scheduleDRateGainConfirmed");
@@ -136,6 +136,8 @@ export const WARNING_CODE_TARGETS: Readonly<Record<string, string>> = {
   FTC_FORM_1116_REQUIRED: FORM_1116_ANCHOR,
   IA_LOCAL_SURTAX_NOT_INCLUDED: IA_SURTAX_ANCHOR,
   IN_COUNTY_INCOME_TAX_NOT_INCLUDED: IN_COUNTY_ANCHOR,
+  ISO_EXERCISES_BARGAIN_ELEMENT_MISMATCH: "review-section-tech",
+  ISO_EXERCISES_INCOMPLETE_PRICES: "review-section-tech",
   MD_LOCAL_INCOME_TAX_NOT_INCLUDED: MD_COUNTY_ANCHOR,
   NY_LOCAL_WITHHOLDING_UNSUPPORTED: NYC_FULL_YEAR_RESIDENT_ANCHOR,
   NY_MCTMT_NOT_CALCULATED: MCTMT_ZONE_ANCHOR,

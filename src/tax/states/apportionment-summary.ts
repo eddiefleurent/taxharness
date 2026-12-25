@@ -1,3 +1,4 @@
+import type { EngineWarning } from "../core/engine-warning.js";
 import type { NcD400Result } from "../core/index.js";
 import type { LineMath } from "../core/line-math.js";
 import { type Rational, sumSafeCents } from "../core/money.js";
@@ -265,6 +266,44 @@ interface NcLineDraft {
 }
 
 const NC_PAYMENT_LINE_NUMBERS = new Set(["18", "20", "27", "28", "29", "30", "31", "32", "33", "34"]);
+
+export function mergeApportionedStateWarnings(
+  entry: StateResidency,
+  state: StateReturnResult,
+  statutoryWarnings: readonly EngineWarning[] | undefined,
+  ptetOstcWarnings: readonly EngineWarning[] | undefined,
+  otherStateTaxCreditCents: number,
+  otherStateTaxCredits: readonly OtherStateTaxCreditItem[],
+  postOstcEligibleTaxCents: number,
+  withholdingCents: number,
+): EngineWarning[] {
+  const dropResidentIaSurtax = entry.state === "IA" && entry.residency !== "full_year";
+  const dropZeroPostOstcIaSurtax = entry.state === "IA" && postOstcEligibleTaxCents <= 0;
+  const warnings = [
+    ...state.warnings.filter(
+      ({ code }) => code !== "STATE_W2_STATE_MISMATCH" && (!dropResidentIaSurtax || code !== "IA_LOCAL_SURTAX_NOT_INCLUDED"),
+    ),
+    ...(statutoryWarnings ?? []),
+    ...(ptetOstcWarnings ?? []),
+  ].filter(({ code }) => !dropZeroPostOstcIaSurtax || code !== "IA_LOCAL_SURTAX_NOT_INCLUDED");
+  if (state.status === "no_income_tax" && withholdingCents > 0) {
+    warnings.push({
+      code: "STATE_WITHHOLDING_NO_INCOME_TAX",
+      message: `Verify ${entry.state} W-2 Box 17 withholding and confirm how to recover it.`,
+    });
+  }
+  if (otherStateTaxCreditCents > 0) {
+    const rev = otherStateTaxCredits.some((item) => item.reverseCredit);
+    const label = otherStateTaxCredits.map((item) => item.otherState).join(", ");
+    warnings.push({
+      code: "STATE_OTHER_STATE_TAX_CREDIT_ESTIMATE",
+      message: rev
+        ? `Estimated ${entry.state} reverse credit for income tax paid to ${label}. Verify nonresident reverse-credit forms before filing.`
+        : `Estimated ${entry.state} credit for income tax paid to ${label}. Verify resident-credit forms and state reciprocity rules before filing.`,
+    });
+  }
+  return warnings;
+}
 
 export function buildNcLines(
   row: NcLineDraft,

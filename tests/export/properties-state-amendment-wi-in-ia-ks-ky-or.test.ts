@@ -45,6 +45,7 @@ function buildInput(state: AmendState, interestDollars: number, withheldDollars:
     filingStatus: "single",
     state,
     ...(state === "IN" ? { inCounty: "Marion" } : {}),
+    ...(state === "IA" ? { iaSchoolDistrictSurtaxRate: 0 } : {}),
     ...(state === "OR" ? { orLocalResidency: { metroShsResident: false, multnomahPfaResident: false } } : {}),
     roundingMode: "wholeDollar",
     federalDependentCredits: { dependents: [] },

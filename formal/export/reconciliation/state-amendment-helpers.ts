@@ -176,6 +176,7 @@ export function stateAmendmentDraft(
     state,
     ...(state === "MD" ? { mdCounty: "Montgomery" } : {}),
     ...(state === "IN" ? { inCounty: "Marion" } : {}),
+    ...(state === "IA" ? { iaSchoolDistrictSurtaxRate: 0 } : {}),
     ...(state === "OR" ? { orLocalResidency: { metroShsResident: false, multnomahPfaResident: false } } : {}),
     roundingMode: "wholeDollar",
     w2s: [
