@@ -175,6 +175,53 @@ describe("Part-year sourced income only absorbs the state's own PTET add-back", 
       { numRuns: 20 },
     );
   });
+
+  it("emits STATE_APPORTIONMENT_RATIO_TOTAL when a Pass 2 PTET add-back pushes final part-year ratios below 100%", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 500_000, max: 3_000_000 }), (outOfStatePtetCents) => {
+        const baseDraft: TaxReturnInputDraft = {
+          taxYear: 2025,
+          filingStatus: "single",
+          roundingMode: "cents",
+          state: "NY",
+          w2s: [{ id: "w1", owner: "primary", employer: "Empire", state: "NY", box1WagesCents: 10_000_000, box2FedWithheldCents: 0 }],
+          k1s: [
+            {
+              entityName: "Garden LP",
+              entityType: "P",
+              nonpassiveIncomeCents: 10_000_000,
+              ptetElections: [{ state: "NJ", entityPtetPaidCents: outOfStatePtetCents, ownerCreditCents: outOfStatePtetCents }],
+            },
+          ],
+          partYearStates: [
+            {
+              state: "NY",
+              residency: "part_year",
+              stateSourceIncomeCents: 10_000_000,
+              otherStateCredits: [{ otherState: "NJ", doubleTaxedIncomeCents: 10_000_000 }],
+            },
+            { state: "FL", residency: "part_year", stateSourceIncomeCents: 10_000_000 },
+          ],
+        };
+        const noOstc = calculateReturn(baseDraft);
+        expect(noOstc.warnings.some((w) => w.code === "STATE_APPORTIONMENT_RATIO_TOTAL")).toBe(false);
+
+        const withOstc = calculateReturn({
+          ...baseDraft,
+          partYearStates: [
+            ...(baseDraft.partYearStates ?? []),
+            { state: "NJ", residency: "nonresident", stateSourceIncomeCents: 10_000_000 },
+          ],
+        });
+        const ny = withOstc.stateReturns?.find((row) => row.code === "NY");
+        const fl = withOstc.stateReturns?.find((row) => row.code === "FL");
+        expect(ny?.outOfStatePtetAddbackCents).toBe(outOfStatePtetCents);
+        expect((ny?.apportionmentRatio ?? 0) + (fl?.apportionmentRatio ?? 0)).toBeLessThan(0.9999);
+        expect(withOstc.warnings.some((w) => w.code === "STATE_APPORTIONMENT_RATIO_TOTAL")).toBe(true);
+      }),
+      { numRuns: 15 },
+    );
+  });
 });
 
 describe("CT in-state PTET omits individual add-back while MA preserves entity-level gross-up from federal K-1", () => {

@@ -145,10 +145,10 @@ export function calculateApportionedStateReturns(
     resolveWageReciprocity(entry, ptetEntries, input, federal, wageOnly, math, resolveRatio(entry, federal, bases[index])),
   );
   const ratios = reciprocity.map((recip, index) => resolveRatio(recip.entry, federal, bases[index]));
-  const multiStateWarnings = [...allocationWarnings(entries, ratios), ...otherStateCreditWarnings(entries, { wageOnly })];
+  const draftWarnings: EngineWarning[] = [];
   const invalidDateStates = new Set(Object.keys(validatePartYearMoveDates(entries, input.taxYear).byState));
   if (invalidDateStates.size > 0) {
-    multiStateWarnings.push({
+    draftWarnings.push({
       code: "STATE_APPORTIONMENT_INCOMPLETE",
       message: `Part-year move dates are invalid for ${[...invalidDateStates].sort((a, b) => a.localeCompare(b)).join(", ")}. Fix overlapping, out-of-year, or inverted date ranges before filing.`,
     });
@@ -160,7 +160,7 @@ export function calculateApportionedStateReturns(
     if (invalidDateStates.has(entry.state)) continue;
     const ratio = ratios[index];
     if (!ratio) {
-      multiStateWarnings.push({
+      draftWarnings.push({
         code: "STATE_APPORTIONMENT_INCOMPLETE",
         message: `Enter an explicit apportionment ratio for ${entry.state} or provide state-source income with usable worldwide income.`,
       });
@@ -170,14 +170,11 @@ export function calculateApportionedStateReturns(
     const base = bases[index];
     const state = base?.state ?? uncalculatedStateResult(scoped, federal, math);
     if (state.status !== "calculated" && state.status !== "no_income_tax") {
-      multiStateWarnings.push({
-        code: "STATE_APPORTIONMENT_INCOMPLETE",
-        message: `A state tax calculation is unavailable for ${entry.state}.`,
-      });
+      draftWarnings.push({ code: "STATE_APPORTIONMENT_INCOMPLETE", message: `A state tax calculation is unavailable for ${entry.state}.` });
       continue;
     }
     if (state.status === "no_income_tax" && (input.stateEstimatedPaymentsCents?.[entry.state] ?? 0) > 0) {
-      multiStateWarnings.push({
+      draftWarnings.push({
         code: "STATE_ESTIMATED_PAYMENTS_NOT_APPLIED",
         message: `No ${entry.state} income tax return is calculated, so state estimated payments were not applied to a refund or balance due.`,
       });
@@ -185,7 +182,6 @@ export function calculateApportionedStateReturns(
     drafts.push(buildApportionmentDraftRow(recip, ratio, scoped, base, state, modules[index], federal, math));
     draftEntryIndices.push(index);
   }
-  const warnings: EngineWarning[] = [...multiStateWarnings];
   let ptetOstcWarnings = new Map<FilingStateCode, EngineWarning[]>();
   let creditsByState = computeOtherStateTaxCredits(ostcDraftRows(drafts, input, math), input, federal, math, ptetOstcWarnings);
   const confirmedOstcByState = collectConfirmedOstcPtetStates(drafts, creditsByState, input, math);
@@ -205,12 +201,15 @@ export function calculateApportionedStateReturns(
       );
       const nextBase = mod.calculate(calcInput, federal, math);
       const nextRatio = resolveRatio(recip.entry, federal, nextBase) ?? existingRow.ratio;
+      ratios[entryIndex] = nextRatio;
       const scoped = { ...input, state: existingRow.entry.state };
       drafts[draftIdx] = buildApportionmentDraftRow(recip, nextRatio, scoped, nextBase, nextBase.state, mod, federal, math);
     }
     ptetOstcWarnings = new Map<FilingStateCode, EngineWarning[]>();
     creditsByState = computeOtherStateTaxCredits(ostcDraftRows(drafts, input, math), input, federal, math, ptetOstcWarnings);
   }
+  const multiStateWarnings = [...allocationWarnings(entries, ratios), ...otherStateCreditWarnings(entries, { wageOnly }), ...draftWarnings];
+  const warnings: EngineWarning[] = [...multiStateWarnings];
   const stateReturns: ApportionedStateReturn[] = [];
   let nc = emptyNcD400();
   for (const row of drafts) {
