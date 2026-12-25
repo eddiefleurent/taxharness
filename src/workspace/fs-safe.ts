@@ -185,7 +185,7 @@ export function readFileRegularNoFollow(
 ): { ok: true; bytes: Uint8Array } | { ok: false; code?: string; error: string } {
   let fd: number;
   try {
-    fd = openSync(filePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    fd = openSync(filePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
   } catch (err) {
     const code = errorCode(err);
     if (code === "ENOENT") return { ok: false, code, error: `Invalid ${label}: file not found.` };
