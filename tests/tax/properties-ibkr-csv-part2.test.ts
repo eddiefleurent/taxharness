@@ -291,4 +291,65 @@ describe("IBKR DataDiscriminator hierarchy filtering properties", () => {
       },
     });
   });
+
+  it("Property IBKR-13: isolates Order presence per Asset Category under a single header so later Forex Order rows never drop Stocks Trade sales", () => {
+    runProperty({
+      name: "single-header IBKR Stocks Trade-only rows preserved alongside later Forex Order rows",
+      runs: 30,
+      baseSeed: 0x1b42_0013,
+      generate: (rng) => ({
+        s1: rng.int(1, 100),
+        s2: rng.int(1, 100),
+        p1: rng.cents(500, 15_000),
+        p2: rng.cents(500, 15_000),
+        b1: rng.cents(500, 15_000),
+        b2: rng.cents(500, 15_000),
+        c1: rng.int(40, 200),
+        c2: rng.int(40, 200),
+      }),
+      check: ({ s1, s2, p1, p2, b1, b2, c1, c2 }) => {
+        const net1 = sumSafeCents([p1, -c1]);
+        const net2 = sumSafeCents([p2, -c2]);
+        const pl1 = sumSafeCents([net1, -b1]);
+        const pl2 = sumSafeCents([net2, -b2]);
+        const totalNetProceeds = sumSafeCents([net1, net2]);
+        const totalBasis = sumSafeCents([b1, b2]);
+
+        const stockTrade1 = `Trade,Stocks,USD,AAPL,"2025-06-15, 10:30:00",-${s1},150.00,151.00,${dollarText(p1, false)},-${dollarText(c1, false)},-${dollarText(b1, false)},${signedDollarText(pl1)},0.00,C`;
+        const stockTrade2 = `Trade,Stocks,USD,MSFT,"2025-06-16, 11:00:00",-${s2},300.00,301.00,${dollarText(p2, false)},-${dollarText(c2, false)},-${dollarText(b2, false)},${signedDollarText(pl2)},0.00,C`;
+        const forexOrder = 'Order,Forex,USD,EUR.USD,"2025-07-01, 09:00:00",1000,1.08,1.08,-1080.00,-2.00,1082.00,0.00,0.00,O';
+        const forexNestedTrade = 'Trade,Forex,USD,EUR.USD,"2025-07-01, 09:00:00",1000,1.08,1.08,-1080.00,-2.00,1082.00,0.00,0.00,O;P';
+
+        const singleHeaderMultiCsv = [
+          "Statement,Header,Field Name,Field Value",
+          "Statement,Data,BrokerName,Interactive Brokers LLC",
+          MULTI_HEADER,
+          `Trades,Data,${stockTrade1}`,
+          `Trades,Data,${stockTrade2}`,
+          `Trades,Data,${forexOrder}`,
+          `Trades,Data,${forexNestedTrade}`,
+        ].join("\n");
+        const multiStreamed = parseCapitalCsv(singleHeaderMultiCsv, "Interactive Brokers", "ibkr-single-header-multi.csv");
+        const multiMaterialized = parseCapitalRows(readCsv(singleHeaderMultiCsv), "Interactive Brokers", "ibkr-single-header-multi.csv");
+        expect(multiStreamed).toEqual(multiMaterialized);
+        expect(multiStreamed.capitalLots).toHaveLength(2);
+        expect(multiStreamed.capitalLots.map((l) => l.symbol)).toEqual(["AAPL", "MSFT"]);
+        expect(sumSafeCents(multiStreamed.capitalLots.map((l) => l.proceedsCents))).toBe(totalNetProceeds);
+        expect(sumSafeCents(multiStreamed.capitalLots.map((l) => l.costBasisCents))).toBe(totalBasis);
+        expect(multiStreamed.warnings.filter((w) => /skipped 1 nested Trade execution row\(s\)/i.test(w))).toHaveLength(1);
+        expect(multiStreamed.warnings.filter((w) => /skipped 1 opening trade row\(s\)/i.test(w))).toHaveLength(1);
+
+        const singleHeaderFlatCsv = [FLAT_HEADER, stockTrade1, stockTrade2, forexOrder, forexNestedTrade].join("\n");
+        const flatStreamed = parseCapitalCsv(singleHeaderFlatCsv, "Interactive Brokers", "ibkr-single-header-flat.csv");
+        const flatMaterialized = parseCapitalRows(readCsv(singleHeaderFlatCsv), "Interactive Brokers", "ibkr-single-header-flat.csv");
+        expect(flatStreamed).toEqual(flatMaterialized);
+        expect(flatStreamed.capitalLots).toHaveLength(2);
+        expect(flatStreamed.capitalLots.map((l) => l.symbol)).toEqual(["AAPL", "MSFT"]);
+        expect(sumSafeCents(flatStreamed.capitalLots.map((l) => l.proceedsCents))).toBe(totalNetProceeds);
+        expect(sumSafeCents(flatStreamed.capitalLots.map((l) => l.costBasisCents))).toBe(totalBasis);
+        expect(flatStreamed.warnings.filter((w) => /skipped nested IBKR Trade execution row/i.test(w))).toHaveLength(1);
+        expect(flatStreamed.warnings.filter((w) => /skipped IBKR opening trade/i.test(w))).toHaveLength(1);
+      },
+    });
+  });
 });

@@ -135,61 +135,95 @@ function ibkrDiscriminatorRowWarning(rowLabel: string, discKind: IbkrDataDiscrim
   return null;
 }
 
+export function findIbkrAssetCategoryCol(normalizedHeaders: readonly string[]): number {
+  const categoryCol = normalizedHeaders.indexOf("assetcategory");
+  return categoryCol >= 0 ? categoryCol : normalizedHeaders.indexOf("assetclass");
+}
+
+export function readIbkrAssetCategory(row: readonly string[], assetCategoryCol: number): string {
+  return assetCategoryCol >= 0 ? normalizeHeader(row[assetCategoryCol] ?? "") : "";
+}
+
 export function filterIbkrDiscriminatorRow(
   rowLabel: string,
-  rawDiscriminator: string,
-  active: { ibkrSawOrderRow: boolean },
+  row: readonly string[],
+  active: { ibkrDiscriminatorCol: number; ibkrAssetCategoryCol: number; ibkrOrderAssetCategories: Set<string> },
   warnings: string[],
 ): boolean {
-  const discKind = classifyIbkrDataDiscriminator(rawDiscriminator);
+  const discKind = classifyIbkrDataDiscriminator(row[active.ibkrDiscriminatorCol] ?? "");
+  const assetCategory = readIbkrAssetCategory(row, active.ibkrAssetCategoryCol);
   if (discKind === "order") {
-    active.ibkrSawOrderRow = true;
+    active.ibkrOrderAssetCategories.add(assetCategory);
     return false;
   }
-  const warning = ibkrDiscriminatorRowWarning(rowLabel, discKind, active.ibkrSawOrderRow);
+  const warning = ibkrDiscriminatorRowWarning(rowLabel, discKind, active.ibkrOrderAssetCategories.has(assetCategory));
   if (!warning) return false;
   warnings.push(warning);
   return true;
 }
 
-export function createIbkrOrderScanner(): { onRow: (row: readonly string[], index: number) => void; headerIndices: Set<number> } {
-  const activeBySection = new Map<string, { headerIndex: number; discriminatorCol: number }>();
-  const headerIndices = new Set<number>();
+export function createIbkrOrderScanner(): {
+  onRow: (row: readonly string[], index: number) => void;
+  orderCategoriesByHeader: Map<number, Set<string>>;
+} {
+  const activeBySection = new Map<string, { headerIndex: number; discriminatorCol: number; assetCategoryCol: number }>();
+  const orderCategoriesByHeader = new Map<number, Set<string>>();
   return {
-    headerIndices,
+    orderCategoriesByHeader,
     onRow(row, index) {
       if (row.every((field) => !field)) return;
       const secKey = normalizeHeader(row[0] ?? "");
       const rowType = normalizeHeader(row[1] ?? "");
       if (rowType === "header") {
         if (!secKey) return;
-        activeBySection.set(secKey, { headerIndex: index, discriminatorCol: row.map(normalizeHeader).indexOf("datadiscriminator") });
+        const normalizedHeaders = row.map(normalizeHeader);
+        activeBySection.set(secKey, {
+          headerIndex: index,
+          discriminatorCol: normalizedHeaders.indexOf("datadiscriminator"),
+          assetCategoryCol: findIbkrAssetCategoryCol(normalizedHeaders),
+        });
         return;
       }
       if (rowType !== "data") return;
       const active = activeBySection.get(secKey);
       if (active && active.discriminatorCol >= 0 && classifyIbkrDataDiscriminator(row[active.discriminatorCol] ?? "") === "order") {
-        headerIndices.add(active.headerIndex);
+        let categories = orderCategoriesByHeader.get(active.headerIndex);
+        if (!categories) {
+          categories = new Set<string>();
+          orderCategoriesByHeader.set(active.headerIndex, categories);
+        }
+        categories.add(readIbkrAssetCategory(row, active.assetCategoryCol));
       }
     },
   };
 }
 
-export function findIbkrOrderHeaderIndices(rows: readonly (readonly string[])[]): Set<number> {
+export function findIbkrOrderCategoriesByHeader(rows: readonly (readonly string[])[]): Map<number, Set<string>> {
   const scanner = createIbkrOrderScanner();
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
     if (row) scanner.onRow(row, i);
   }
-  return scanner.headerIndices;
+  return scanner.orderCategoriesByHeader;
 }
 
-export function hasIbkrOrderRow(rows: readonly (readonly string[])[], startIndex: number, discriminatorCol: number): boolean {
-  if (discriminatorCol < 0) return false;
+export function findIbkrOrderAssetCategories(
+  rows: readonly (readonly string[])[],
+  startIndex: number,
+  headers: readonly string[],
+): Set<string> {
+  const categories = new Set<string>();
+  const normalizedHeaders = headers.map(normalizeHeader);
+  const discriminatorCol = normalizedHeaders.indexOf("datadiscriminator");
+  if (discriminatorCol < 0) return categories;
+  const assetCategoryCol = findIbkrAssetCategoryCol(normalizedHeaders);
   for (let i = startIndex; i < rows.length; i++) {
-    if (classifyIbkrDataDiscriminator(rows[i]?.[discriminatorCol] ?? "") === "order") return true;
+    const row = rows[i];
+    if (row && classifyIbkrDataDiscriminator(row[discriminatorCol] ?? "") === "order") {
+      categories.add(readIbkrAssetCategory(row, assetCategoryCol));
+    }
   }
-  return false;
+  return categories;
 }
 
 export function appendIbkrSkipWarnings(sectionWarnings: string[], trackers: IbkrSkipTrackers, negativeInterestCount: number): void {

@@ -19,12 +19,14 @@ import {
   createIbkrSkipTrackers,
   detectIbkrTradeColumns,
   extractTaxYear,
+  findIbkrAssetCategoryCol,
   isDividendWithholdingDescription,
   isForeignTaxDescription,
   isIncomeTotalRow,
   isInterestWithholdingDescription,
   isZeroOptionAssignmentOrExercise,
   parseOptionalIbkrAmount,
+  readIbkrAssetCategory,
   readIbkrTradeCode,
   recordNonUsd,
   recordSkipped,
@@ -53,7 +55,8 @@ interface ActiveIbkrSection {
   dateCol: number;
   descriptionCol: number;
   discriminatorCol: number;
-  sawOrder: boolean;
+  assetCategoryCol: number;
+  orderAssetCategories: Set<string>;
   codeCol: number;
   ibkrCodeCol: number;
 }
@@ -81,7 +84,7 @@ export function createIbkrCsvAccumulator(
   options: CapitalRowsOptions,
   parseRow: CapitalLotRowParser,
   cryptoHeaderIndices?: ReadonlySet<number>,
-  orderHeaderIndices?: ReadonlySet<number>,
+  orderCategoriesByHeader?: ReadonlyMap<number, ReadonlySet<string>>,
 ): IbkrCsvAccumulator {
   const kind = options.kind ?? "CSV";
   const rowLabel = options.rowLabel ?? ((index: number) => `CSV record ${index + 1}`);
@@ -137,6 +140,7 @@ export function createIbkrCsvAccumulator(
       const dateCol = normalizedHeaders.indexOf("date");
       const descriptionCol = normalizedHeaders.indexOf("description");
       const discriminatorCol = normalizedHeaders.indexOf("datadiscriminator");
+      const assetCategoryCol = findIbkrAssetCategoryCol(normalizedHeaders);
       let codeCol = -1;
       let ibkrCodeCol = -1;
 
@@ -179,7 +183,8 @@ export function createIbkrCsvAccumulator(
         dateCol,
         descriptionCol,
         discriminatorCol,
-        sawOrder: orderHeaderIndices?.has(i) ?? false,
+        assetCategoryCol,
+        orderAssetCategories: new Set(orderCategoriesByHeader?.get(i)),
         codeCol,
         ibkrCodeCol,
       });
@@ -223,8 +228,9 @@ export function createIbkrCsvAccumulator(
         recordSkipped(discKind === "closedlot" ? skipped.closedLot : skipped.washSale, secKey, active.rawName);
         return;
       }
-      if (discKind === "order") active.sawOrder = true;
-      else if (discKind === "trade" && active.sawOrder) {
+      const assetCategory = readIbkrAssetCategory(row, active.assetCategoryCol);
+      if (discKind === "order") active.orderAssetCategories.add(assetCategory);
+      else if (discKind === "trade" && active.orderAssetCategories.has(assetCategory)) {
         recordSkipped(skipped.nestedTrade, secKey, active.rawName);
         return;
       }
