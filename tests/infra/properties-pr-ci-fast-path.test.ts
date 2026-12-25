@@ -123,6 +123,9 @@ const PUSH_ONLY_JOBS = [
   "formal-mutation",
 ] as const;
 
+const EVERY_EVENT_JOB = "formal-mutation-summary";
+const VERIFIED_JOBS = ["pr-check", ...PUSH_ONLY_JOBS, EVERY_EVENT_JOB] as const;
+
 const SHA_PINNED_USES = /^[^@]+@[0-9a-f]{40}$/;
 
 function envVarFor(jobId: string): string {
@@ -240,13 +243,13 @@ describe("CI workflow: GitHub-hosted ubuntu-latest posture and PR fast path", ()
     if (verify === undefined) return;
     expect(verify.if).toBe("always()");
     expect(verify["runs-on"]).toBe("ubuntu-latest");
-    expect(needsList(verify)).toEqual(["pr-check", ...PUSH_ONLY_JOBS]);
+    expect(needsList(verify)).toEqual(VERIFIED_JOBS);
     for (const jobId of needsList(verify)) {
       expect(workflow.jobs[jobId], `verify needs unknown job ${jobId}`).not.toBeUndefined();
     }
     const step = jobSteps("verify").find((candidate) => candidate.name === "Verify all required checks succeeded");
     expect(step?.env?.EVENT_NAME).toBe("$" + "{{ github.event_name }}");
-    for (const jobId of ["pr-check", ...PUSH_ONLY_JOBS]) {
+    for (const jobId of VERIFIED_JOBS) {
       expect(step?.env?.[envVarFor(jobId)]).toBe(`\${{ needs.${jobId}.result }}`);
     }
   });
@@ -256,9 +259,9 @@ describe("verify aggregator behavior: PR accepts only pr-check, full-suite event
   function verifyRun(eventName: string, overrides: Record<string, string> = {}): { status: number | null; output: string } {
     const script = stepRun("verify", "Verify all required checks succeeded");
     const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, EVENT_NAME: eventName };
-    for (const jobId of ["pr-check", ...PUSH_ONLY_JOBS]) {
-      const isPrOnly = jobId === "pr-check";
-      const expected = (eventName === "pull_request") === isPrOnly ? "success" : "skipped";
+    for (const jobId of VERIFIED_JOBS) {
+      const runs = jobId === EVERY_EVENT_JOB || (eventName === "pull_request") === (jobId === "pr-check");
+      const expected = runs ? "success" : "skipped";
       env[envVarFor(jobId)] = expected;
     }
     for (const [jobId, result] of Object.entries(overrides)) env[envVarFor(jobId)] = result;
@@ -280,6 +283,8 @@ describe("verify aggregator behavior: PR accepts only pr-check, full-suite event
       { "pr-check": "skipped" },
       { build: "success" },
       { "e2e-browser": "failure" },
+      { "formal-mutation-summary": "failure" },
+      { "formal-mutation-summary": "skipped" },
     ];
     for (const overrides of overridesList) {
       const result = verifyRun("pull_request", overrides);
@@ -305,6 +310,8 @@ describe("verify aggregator behavior: PR accepts only pr-check, full-suite event
       ["merge_group", { "formal-verify": "cancelled" }],
       ["push", { "formal-mutation": "cancelled" }],
       ["workflow_dispatch", { "mcp-contracts": "failure" }],
+      ["push", { "formal-mutation-summary": "failure" }],
+      ["merge_group", { "formal-mutation-summary": "skipped" }],
     ];
     for (const [eventName, overrides] of cases) {
       const result = verifyRun(eventName, overrides);
@@ -329,16 +336,24 @@ afterAll(() => {
 });
 
 describe("pr-check conditional agent-browser Chrome setup", () => {
-  const script = stepRun("pr-check", "Ensure Chrome for agent-browser when E2E is planned");
+  const planStep = jobSteps("pr-check").find((step) => step.id === "pr-e2e-plan");
+  const ensureStep = jobSteps("pr-check").find((step) => step.name === "Ensure Chrome for agent-browser when E2E is planned");
+  const planScript = planStep?.run ?? "";
+  const ensureScript = ensureStep?.run ?? "";
 
-  function setupChromeWorkspace(e2eSkipped: boolean, preinstalled = false): { workspace: string; home: string; logFile: string } {
+  function setupChromeWorkspace(
+    e2eSkipped: boolean,
+    preinstalled = false,
+  ): { workspace: string; home: string; logFile: string; outputFile: string } {
     const dir = tempDir("taxharness-e2e-chrome-");
     const workspace = join(dir, "ws");
     const home = join(dir, "home");
     const logFile = join(dir, "agent-browser.log");
+    const outputFile = join(dir, "github-output.txt");
     mkdirSync(join(workspace, "node_modules", ".bin"), { recursive: true });
     mkdirSync(join(workspace, "scripts", "verify"), { recursive: true });
     mkdirSync(home, { recursive: true });
+    writeFileSync(outputFile, "");
     writeFileSync(
       join(workspace, "scripts", "verify", "pr-check.ts"),
       `process.stdout.write(JSON.stringify({ steps: [{ name: "e2e", skipped: ${String(e2eSkipped)} }] }) + "\\n");\n`,
@@ -358,38 +373,64 @@ printf '%s\\n' "$*" >> ${JSON.stringify(logFile)}
       mkdirSync(join(home, ".agent-browser", "browsers"), { recursive: true });
       writeFileSync(join(home, ".agent-browser", "browsers", ".version-0.25.0"), "");
     }
-    return { workspace, home, logFile };
+    return { workspace, home, logFile, outputFile };
   }
 
-  it("skips Chrome setup when e2e is skipped in the pr-check plan", () => {
-    const { workspace, home, logFile } = setupChromeWorkspace(true);
-    const run = spawnSync("bash", ["-c", script], {
+  it("runs pr-check --dry-run --json at most once and gates Chrome setup on pr-e2e-plan outputs", () => {
+    const dryRunSteps = jobSteps("pr-check").filter(
+      (step) => (step.run ?? "").includes("pr-check.ts") && (step.run ?? "").includes("--dry-run --json"),
+    );
+    expect(dryRunSteps).toHaveLength(1);
+    expect(dryRunSteps[0]?.id).toBe("pr-e2e-plan");
+    expect(ensureStep?.if).toBe("matrix.lane == 'checks' && steps.pr-e2e-plan.outputs.needed == 'true'");
+    expect(ensureStep?.env?.AGENT_BROWSER_VERSION).toBe("$" + "{{ steps.pr-e2e-plan.outputs.version }}");
+    expect(ensureScript).not.toContain("pr-check.ts");
+    expect(ensureScript).not.toContain("--version");
+  });
+
+  it("reports needed=false in pr-e2e-plan when e2e is skipped in the pr-check plan", () => {
+    const { workspace, home, logFile, outputFile } = setupChromeWorkspace(true);
+    const run = spawnSync("bash", ["-c", planScript], {
       cwd: workspace,
       encoding: "utf8",
-      env: { PATH: process.env.PATH, HOME: home, PR_BASE_REF: "public", PR_CHECK_LANE: "checks" },
+      env: { PATH: process.env.PATH, HOME: home, GITHUB_OUTPUT: outputFile, PR_BASE_REF: "public", PR_CHECK_LANE: "checks" },
     });
     expect(run.status, `${run.stdout}${run.stderr}`).toBe(0);
-    expect(run.stdout).toContain("e2e skipped in pr-check plan");
+    expect(readFileSync(outputFile, "utf8").trim()).toBe("needed=false");
     expect(existsSync(logFile)).toBe(false);
   });
 
   it("skips Chrome install when e2e is planned and the version marker already exists", () => {
     const { workspace, home, logFile } = setupChromeWorkspace(false, true);
-    const run = spawnSync("bash", ["-c", script], {
+    const run = spawnSync("bash", ["-c", ensureScript], {
       cwd: workspace,
       encoding: "utf8",
-      env: { PATH: process.env.PATH, HOME: home, PR_BASE_REF: "public", PR_CHECK_LANE: "checks" },
+      env: { PATH: process.env.PATH, HOME: home, AGENT_BROWSER_VERSION: "0.25.0" },
     });
     expect(run.status, `${run.stdout}${run.stderr}`).toBe(0);
     expect(existsSync(logFile)).toBe(false);
   });
 
-  it("installs Chrome and records the version marker when e2e is planned and not cached", () => {
-    const { workspace, home, logFile } = setupChromeWorkspace(false, false);
-    const run = spawnSync("bash", ["-c", script], {
+  it("detects version and installs Chrome with marker when e2e is planned and not cached", () => {
+    const { workspace, home, logFile, outputFile } = setupChromeWorkspace(false, false);
+    const planRun = spawnSync("bash", ["-c", planScript], {
       cwd: workspace,
       encoding: "utf8",
-      env: { PATH: process.env.PATH, HOME: home, PR_BASE_REF: "public", PR_CHECK_LANE: "checks" },
+      env: { PATH: process.env.PATH, HOME: home, GITHUB_OUTPUT: outputFile, PR_BASE_REF: "public", PR_CHECK_LANE: "checks" },
+    });
+    expect(planRun.status, `${planRun.stdout}${planRun.stderr}`).toBe(0);
+    const outputs = Object.fromEntries(
+      readFileSync(outputFile, "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => line.split("=")),
+    );
+    expect(outputs).toEqual({ needed: "true", version: "0.25.0" });
+
+    const run = spawnSync("bash", ["-c", ensureScript], {
+      cwd: workspace,
+      encoding: "utf8",
+      env: { PATH: process.env.PATH, HOME: home, AGENT_BROWSER_VERSION: outputs.version },
     });
     expect(run.status, `${run.stdout}${run.stderr}`).toBe(0);
     expect(readFileSync(logFile, "utf8").trim()).toBe("install");

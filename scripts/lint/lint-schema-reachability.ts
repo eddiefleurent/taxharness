@@ -183,6 +183,8 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+const WORD_NAME_RE = /^\w+$/;
+
 export function findUnreadSchemaFields(
   root: string,
   schema: unknown = TaxReturnInputSchema,
@@ -190,12 +192,18 @@ export function findUnreadSchemaFields(
 ): SchemaReachabilityResult {
   const entries = collectSchemaFields(schema);
   const corpus = collectNonSchemaSourceCorpus(root);
+  const tokens = new Set<string>();
+  const tokenRe = /\w+/g;
+  for (let match = tokenRe.exec(corpus); match !== null; match = tokenRe.exec(corpus)) {
+    tokens.add(match[0]);
+  }
   const unread: SchemaFieldEntry[] = [];
   let totalFieldPaths = 0;
   for (const entry of entries) {
     totalFieldPaths += entry.paths.length;
     if (allowlist.has(entry.name)) continue;
-    if (!new RegExp(`\\b${escapeRegExp(entry.name)}\\b`).test(corpus)) {
+    const isRead = WORD_NAME_RE.test(entry.name) ? tokens.has(entry.name) : new RegExp(`\\b${escapeRegExp(entry.name)}\\b`).test(corpus);
+    if (!isRead) {
       unread.push(entry);
     }
   }

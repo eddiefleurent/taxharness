@@ -17,6 +17,7 @@ const app = createApp();
 const NOW = "2026-01-01T00:00:00.000Z";
 const cleanups: (() => void | Promise<void>)[] = [];
 afterEach(async () => {
+  vi.useRealTimers();
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
   vi.unstubAllGlobals();
 });
@@ -194,13 +195,16 @@ describe("Workbench auto-save to the active Hub return", () => {
   });
 
   it("detaches when the sample return replaces the page, so the Hub copy is never overwritten", async () => {
+    vi.useFakeTimers();
     const view = await openHubReturn();
     await view.click("Load Sample Return");
     await actUntil(() => document.querySelector('[data-testid="sample-replace-confirm"]'));
     await view.click("Load sample");
     await actUntil(() => (view.status() === null ? true : null));
     expect(view.streams.size).toBe(0);
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 800)));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(800);
+    });
     expect(view.stored()).toEqual({ head: 1, wages: 6_000_000 });
     expect(patches(view)).toBe(0);
   });
@@ -219,11 +223,14 @@ describe("Workbench auto-save to the active Hub return", () => {
 
 describe("Workbench live sync from taxharness mcp", () => {
   it("loads an external revision while clean, without writing it back", async () => {
+    vi.useFakeTimers();
     const view = await openHubReturn();
     await mcpSetWages(view, 7_700_000);
     await waitStatus(view, "Synced from MCP");
     await actUntil(() => (dollars(view.wages()) === 77_000 ? true : null));
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 800)));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(800);
+    });
     expect(view.stored()).toEqual({ head: 2, wages: 7_700_000 });
     expect(patches(view)).toBe(0);
     expect(conflictBanner()).toBeNull();
@@ -233,10 +240,13 @@ describe("Workbench live sync from taxharness mcp", () => {
   });
 
   it("surfaces a conflict for unsaved edits, overwrites nothing, and Reload latest loads the Hub version", async () => {
+    vi.useFakeTimers();
     const view = await openHubReturn();
     await makeConflict(view);
     expect(dollars(view.wages())).toBe(61_000);
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 800)));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(800);
+    });
     expect(view.stored()).toEqual({ head: 2, wages: 9_900_000 });
     expect(view.status()).toContain("Conflict");
     await view.click("Reload latest");

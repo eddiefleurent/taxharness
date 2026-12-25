@@ -29,7 +29,11 @@ export function isFormalCheckPassing(result: Pick<CacheableCheckResult, "name" |
 export function formalZ3CacheMap(formalDir: string, pythonPath: string): Record<string, Omit<FormalCacheSpec, "name" | "cwd">> {
   const formal = (file: string) => path.join(formalDir, file);
   const commonConfig = ["tsconfig.json", "package.json", "bun.lock"];
-  const z3Pins = { z3Version: process.env.Z3_SOLVER_VERSION ?? "local", pythonPath, retryPolicy: "zero" };
+  const normalizedPython =
+    pythonPath.includes("/") || pythonPath.includes(path.sep)
+      ? path.relative(process.cwd(), path.resolve(pythonPath)).split(path.sep).join("/")
+      : pythonPath;
+  const z3Pins = { z3Version: process.env.Z3_SOLVER_VERSION ?? "local", pythonPath: normalizedPython, retryPolicy: "zero" };
   return {
     "tax-z3": {
       extraInputs: [

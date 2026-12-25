@@ -11,6 +11,7 @@ import { WA_CAPITAL_GAINS_CONFIRMED_ANCHOR, WA_MFS_STANDARD_DEDUCTION_ANCHOR, wa
 let activeDom: { root: Root; window: Window } | null = null;
 
 afterEach(() => {
+  vi.useRealTimers();
   if (!activeDom) return;
   act(() => activeDom!.root.unmount());
   activeDom.window.close();
@@ -47,6 +48,7 @@ async function setupDom() {
 
 describe("Washington MFS standard deduction review editor", () => {
   it("focuses the dedicated deduction input from WA_CAPITAL_GAINS_MFS_DEDUCTION_SHARED and clears the advisory when entered", async () => {
+    vi.useFakeTimers();
     const { container, root, window } = await setupDom();
     const initial: TaxReturnInputDraft = {
       taxYear: 2025,
@@ -103,7 +105,7 @@ describe("Washington MFS standard deduction review editor", () => {
       shareInput.blur();
     });
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 450));
+      vi.advanceTimersByTime(450);
     });
 
     expect(latest.waMfsStandardDeductionCents).toBe(20_000_000);
@@ -118,7 +120,7 @@ describe("Washington MFS standard deduction review editor", () => {
       shareInput.blur();
     });
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 450));
+      vi.advanceTimersByTime(450);
     });
 
     expect(latest.waMfsStandardDeductionCents).toBeUndefined();

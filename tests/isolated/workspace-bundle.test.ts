@@ -207,10 +207,12 @@ describe("workspace production bundle boundary", () => {
         'import { Window } from "happy-dom";',
         'const win = new Window({ url: "http://127.0.0.1/" });',
         'win.document.body.innerHTML = "<div id=\\"root\\"></div>";',
-        "Object.assign(globalThis, { window: win, document: win.document, navigator: win.navigator, location: win.location, HTMLElement: win.HTMLElement });",
+        "Object.assign(globalThis, { window: win, document: win.document, location: win.location, HTMLElement: win.HTMLElement });",
+        'Object.defineProperty(globalThis, "navigator", { value: win.navigator, configurable: true });',
         `for (const url of ${JSON.stringify(chunkUrls)}) { await import(url); }`,
       ].join("\n");
-      const probe = spawnSync("bun", ["-e", probeScript], { cwd: ROOT, encoding: "utf8" });
+      const probeArgs = "bun" in process.versions ? ["-e", probeScript] : ["--input-type=module", "-e", probeScript];
+      const probe = spawnSync(process.execPath, probeArgs, { cwd: ROOT, encoding: "utf8" });
       expect(probe.status, `${probe.stdout ?? ""}\n${probe.stderr ?? ""}`).toBe(0);
     } finally {
       rmSync(workDir, { recursive: true, force: true });

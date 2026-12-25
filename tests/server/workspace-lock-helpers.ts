@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, realpathSync, rmSync, unlinkSync, writeFileSyn
 import { hostname, tmpdir, uptime } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect } from "vitest";
+import { expect, vi } from "vitest";
 import { normalizeLockHost, withFileLock, withFileLockAsync } from "../../src/workspace/lock.js";
 
 export const LOCK_MODULE_PATH = fileURLToPath(new URL("../../src/workspace/lock.ts", import.meta.url));
@@ -69,15 +69,20 @@ export function cleanupLockTestResources(): Promise<void> {
 }
 
 export function expectSyncGateRelease(lockPath: string, gateContents: string, expected: string): void {
-  const startedAt = Date.now();
-  const result = withFileLock(lockPath, () => {
-    writeFileSync(`${lockPath}.break`, gateContents);
-    return expected;
-  });
-  expect(result).toBe(expected);
-  expect(Date.now() - startedAt).toBeLessThan(1_000);
-  expect(existsSync(lockPath)).toBe(true);
-  unlinkSync(`${lockPath}.break`);
+  const waitSpy = vi.spyOn(Atomics, "wait");
+  try {
+    const result = withFileLock(lockPath, () => {
+      writeFileSync(`${lockPath}.break`, gateContents);
+      return expected;
+    });
+    expect(result).toBe(expected);
+    const totalSleepMs = waitSpy.mock.calls.reduce((sum, call) => sum + (typeof call[3] === "number" ? call[3] : 0), 0);
+    expect(totalSleepMs).toBeLessThanOrEqual(500);
+    expect(existsSync(lockPath)).toBe(true);
+    unlinkSync(`${lockPath}.break`);
+  } finally {
+    waitSpy.mockRestore();
+  }
 }
 
 export async function expectAsyncGateRelease(
@@ -86,28 +91,17 @@ export async function expectAsyncGateRelease(
   expected: string,
   lockRemaining: boolean,
 ): Promise<void> {
-  let maxTimerGapMs = 0;
-  let timerTicks = 0;
-  let lastTickAt = Date.now();
-  let timer: ReturnType<typeof setInterval> | undefined;
+  const waitSpy = vi.spyOn(Atomics, "wait");
   try {
     const result = await withFileLockAsync(lockPath, async () => {
       writeFileSync(`${lockPath}.break`, gateContents);
-      lastTickAt = Date.now();
-      timer = setInterval(() => {
-        const now = Date.now();
-        maxTimerGapMs = Math.max(maxTimerGapMs, now - lastTickAt);
-        lastTickAt = now;
-        timerTicks += 1;
-      }, 5);
       return expected;
     });
     expect(result).toBe(expected);
+    expect(waitSpy).not.toHaveBeenCalled();
   } finally {
-    if (timer) clearInterval(timer);
+    waitSpy.mockRestore();
   }
-  expect(timerTicks).toBeGreaterThanOrEqual(2);
-  expect(maxTimerGapMs).toBeLessThan(150);
   expect(existsSync(lockPath)).toBe(lockRemaining);
 }
 

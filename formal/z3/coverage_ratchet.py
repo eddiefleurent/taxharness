@@ -14,7 +14,7 @@ from coverage_ratchet_map import (
     STATE_NON_COMPUTATIONAL_ALLOWLIST,
     STATE_UNANCHORED_SHARED_BACKLOG,
 )
-from coverage_ratchet_tasks import discover_task_runners as _discover_task_runners
+from coverage_ratchet_tasks import discover_task_runners as _discover_task_runners, list_z3_files, merge_shared
 from allowlist_audit import STRUCTURAL_ALLOWLIST_EXCEPTIONS, audit_non_computational_allowlist, self_test_allowlist_audit
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -114,9 +114,10 @@ def discover_runner_imports(
 def discover_task_runners(
     root: Path = ROOT,
     import_cache: dict[Path, tuple[Path, ...]] | None = None,
+    z3_files: frozenset[str] | None = None,
 ) -> dict[str, frozenset[str]]:
     """Map each registered proof task in check-tax.py to the .js runner(s) it invokes."""
-    return _discover_task_runners(root, _direct_es_imports, import_cache)
+    return _discover_task_runners(root, _direct_es_imports, import_cache, z3_files)
 
 
 def discover_registered_proof_tasks(root: Path = ROOT) -> frozenset[str]:
@@ -184,6 +185,7 @@ def check_coverage_ratchet(
     facade_indirect_allowlist: frozenset[str] = ENGINE_FACADE_INDIRECT_ALLOWLIST,
     facade_indirect_baseline: frozenset[str] = ENGINE_FACADE_INDIRECT_ALLOWLIST,
     indicator_cache: dict[Path, frozenset[str]] | None = None,
+    z3_files: frozenset[str] | None = None,
 ) -> None:
     """Fail on unanchored calculators, stale/redundant exemptions, or anchored files lacking valid Z3 proof tasks or Bun sync runners."""
     discovered = _discover_federal_tax_files(root) if files is None else list(files)
@@ -228,8 +230,9 @@ def check_coverage_ratchet(
     vmap = ANCHORED_FILE_VERIFICATION if verification_map is None else verification_map
     tasks = discover_registered_proof_tasks(root) if registered_tasks is None else registered_tasks
     es_cache: dict[Path, tuple[Path, ...]] = {} if import_cache is None else import_cache
-    resolved_task_runners = discover_task_runners(root, es_cache) if task_runners is None else task_runners
     z3_dir = root / "formal" / "z3"
+    resolved_z3_files = list_z3_files(z3_dir) if z3_files is None else z3_files
+    resolved_task_runners = discover_task_runners(root, es_cache, resolved_z3_files) if task_runners is None else task_runners
     unmapped = sorted(rel for rel in all_anchored if rel not in vmap)
     if unmapped:
         problems.append(f"anchored file(s) missing Z3/Bun verification mapping: {', '.join(unmapped)}")
@@ -253,7 +256,7 @@ def check_coverage_ratchet(
     missing_bun_runners = sorted(
         f"{rel} -> {runner}"
         for rel, (_task, runner) in vmap.items()
-        if rel in all_anchored and (not runner or (runner.endswith(".js") and not (z3_dir / runner).is_file()))
+        if rel in all_anchored and (not runner or (runner.endswith(".js") and runner not in resolved_z3_files))
     )
     if missing_bun_runners:
         problems.append(f"anchored file(s) missing Bun sync runner(s): {', '.join(missing_bun_runners)}")
@@ -263,7 +266,7 @@ def check_coverage_ratchet(
         if rel in all_anchored
         and task in tasks
         and runner.endswith(".js")
-        and (z3_dir / runner).is_file()
+        and runner in resolved_z3_files
         and runner not in resolved_task_runners.get(task, frozenset())
     )
     if unlinked_runners:
@@ -282,7 +285,7 @@ def check_coverage_ratchet(
     if stale_facade:
         problems.append(f"stale engine-facade indirect allowlist entry(ies): {', '.join(stale_facade)}")
     for rel, (_task, runner) in sorted(vmap.items()):
-        if rel not in all_anchored or not runner.endswith(".js") or not (z3_dir / runner).is_file():
+        if rel not in all_anchored or not runner.endswith(".js") or runner not in resolved_z3_files:
             continue
         reached = runner_reach.get(runner)
         if reached is None:
@@ -330,18 +333,19 @@ def _expect_ratchet_failure(label: str, needle: str, ordered: dict[str, list[str
 def self_test_coverage_ratchet(ordered: dict[str, list[str]]) -> None:
     """Verify the ratchet passes today and rejects new, stale, redundant, and miswired mappings."""
     es_cache: dict[Path, tuple[Path, ...]] = {}
-    runner_reach: dict[str, frozenset[str]] = {}
     full_reach: dict[str, frozenset[str]] = {}
+    z3_files = list_z3_files(ROOT / "formal" / "z3")
+    files, s_files, s_ordered = _discover_federal_tax_files(), _discover_shared_state_tax_files(), state_anchors()
+    allow_sources = {rel: (ROOT / rel).read_text() for rel in (NON_COMPUTATIONAL_ALLOWLIST | STATE_NON_COMPUTATIONAL_ALLOWLIST) if (ROOT / rel).is_file()}
     tasks = discover_registered_proof_tasks()
-    task_runners = discover_task_runners(import_cache=es_cache)
-    shared = dict(registered_tasks=tasks, task_runners=task_runners, import_cache=es_cache, runner_imports=runner_reach, full_runner_imports=full_reach, indicator_cache={})
+    task_runners = discover_task_runners(import_cache=es_cache, z3_files=z3_files)
+    shared = dict(files=files, state_files=s_files, state_ordered=s_ordered, allowlist_sources=allow_sources, z3_files=z3_files, registered_tasks=tasks, task_runners=task_runners, import_cache=es_cache, runner_imports={}, full_runner_imports=full_reach, indicator_cache={})
     check_coverage_ratchet(ordered, **shared)
-    files = _discover_federal_tax_files()
     dummy = "src/tax/dummy-unanchored-calculator.ts"
-    _expect_ratchet_failure("unanchored", dummy, ordered, files=[*files, dummy], **shared)
+    _expect_ratchet_failure("unanchored", dummy, ordered, **merge_shared(shared, files=[*files, dummy]))
     allow_file = sorted(NON_COMPUTATIONAL_ALLOWLIST)[0]
     exempt_file = sorted(UNANCHORED_CALCULATOR_BACKLOG)[0] if UNANCHORED_CALCULATOR_BACKLOG else allow_file
-    _expect_ratchet_failure("stale", exempt_file, ordered, files=[f for f in files if f != exempt_file], **shared)
+    _expect_ratchet_failure("stale", exempt_file, ordered, **merge_shared(shared, files=[f for f in files if f != exempt_file]))
     _expect_ratchet_failure("redundant", exempt_file, {**ordered, exempt_file: ["anchor"]}, **shared)
     _expect_ratchet_failure("overlap", allow_file, ordered, backlog=UNANCHORED_CALCULATOR_BACKLOG | {allow_file}, **shared)
 
@@ -354,32 +358,29 @@ def self_test_coverage_ratchet(ordered: dict[str, list[str]]) -> None:
     _expect_ratchet_failure("unlaunched-runner", "src/tax/oil-gas-fixed-point.ts", ordered, verification_map={**ANCHORED_FILE_VERIFICATION, "src/tax/oil-gas-fixed-point.ts": ("federal_worksheet_gaps", "bun_sync_oil_gas_fixed_point.js")}, **shared)
     _expect_ratchet_failure("unimported-module", sample_anchored, ordered, verification_map={**ANCHORED_FILE_VERIFICATION, sample_anchored: ("deduction_election_calculators", "bun_sync_deduction_elections.js")}, **shared)
     synthetic_facade = "src/tax/dummy-facade-bypass.ts"
-    _expect_ratchet_failure("facade-bypass-synthetic", synthetic_facade, {**ordered, synthetic_facade: ["anchor"]}, files=[*files, synthetic_facade], verification_map={**ANCHORED_FILE_VERIFICATION, synthetic_facade: ("composed_federal", "bun_sync_composed.js")}, **shared)
+    _expect_ratchet_failure("facade-bypass-synthetic", synthetic_facade, {**ordered, synthetic_facade: ["anchor"]}, **merge_shared(shared, files=[*files, synthetic_facade], verification_map={**ANCHORED_FILE_VERIFICATION, synthetic_facade: ("composed_federal", "bun_sync_composed.js")}))
     _expect_ratchet_failure("facade-bypass-real", "src/tax/form-collection-expansion.ts", ordered, verification_map={**ANCHORED_FILE_VERIFICATION, "src/tax/form-collection-expansion.ts": ("composed_federal", "bun_sync_composed.js")}, **shared)
     _expect_ratchet_failure("facade-allowlist-growth", sample_anchored, ordered, facade_indirect_allowlist=ENGINE_FACADE_INDIRECT_ALLOWLIST | {sample_anchored}, **shared)
     grown_facade = ENGINE_FACADE_INDIRECT_ALLOWLIST | {"src/tax/form-collection-expansion.ts"}
     _expect_ratchet_failure("facade-allowlist-ceiling", f"exceeds shrink-only ceiling {MAX_ENGINE_FACADE_INDIRECT_ALLOWLIST}", ordered, verification_map={**ANCHORED_FILE_VERIFICATION, "src/tax/form-collection-expansion.ts": ("composed_federal", "bun_sync_composed.js")}, facade_indirect_allowlist=grown_facade, facade_indirect_baseline=grown_facade, **shared)
-    _expect_ratchet_failure("facade-allowlist-stale", "src/tax/core-engine.ts", {k: v for k, v in ordered.items() if k != "src/tax/core-engine.ts"}, files=[f for f in files if f != "src/tax/core-engine.ts"], verification_map={k: v for k, v in ANCHORED_FILE_VERIFICATION.items() if k != "src/tax/core-engine.ts"}, **shared)
+    _expect_ratchet_failure("facade-allowlist-stale", "src/tax/core-engine.ts", {k: v for k, v in ordered.items() if k != "src/tax/core-engine.ts"}, **merge_shared(shared, files=[f for f in files if f != "src/tax/core-engine.ts"], verification_map={k: v for k, v in ANCHORED_FILE_VERIFICATION.items() if k != "src/tax/core-engine.ts"}))
     _expect_ratchet_failure("facade-allowlist-direct", "src/tax/core-engine.ts", ordered, verification_map={**ANCHORED_FILE_VERIFICATION, "src/tax/core-engine.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_federal.js")}, **shared)
-    _expect_ratchet_failure("facade-allowlist-unreached", "src/tax/core-engine.ts", ordered, **{**shared, "full_runner_imports": {**full_reach, "bun_sync_composed.js": frozenset({"src/tax/engine.ts"})}})
+    _expect_ratchet_failure("facade-allowlist-unreached", "src/tax/core-engine.ts", ordered, **merge_shared(shared, full_runner_imports={**full_reach, "bun_sync_composed.js": frozenset({"src/tax/engine.ts"})}))
     _expect_ratchet_failure("separate-bun-task", "bun_sync_runner_loss_amendment.js", ordered, verification_map={**ANCHORED_FILE_VERIFICATION, "src/tax/form-1040x.ts": ("loss_amendment_federal", "bun_sync_runner_loss_amendment.js")}, **shared)
 
-    s_files = _discover_shared_state_tax_files()
-    s_ordered = state_anchors()
-    # Per-state modules remain out of scope for Z3 anchoring and must be ignored.
-    check_coverage_ratchet(ordered, state_files=[*s_files, "src/tax/states/jurisdictions/ca-synthetic.ts"], state_ordered=s_ordered, **shared)
+    check_coverage_ratchet(ordered, **merge_shared(shared, state_files=[*s_files, "src/tax/states/jurisdictions/ca-synthetic.ts"]))
     dummy_state = "src/tax/states/dummy-shared-engine.ts"
-    _expect_ratchet_failure("state-unanchored", dummy_state, ordered, state_files=[*s_files, dummy_state], state_ordered=s_ordered, **shared)
+    _expect_ratchet_failure("state-unanchored", dummy_state, ordered, **merge_shared(shared, state_files=[*s_files, dummy_state]))
     s_backlog = sorted(STATE_UNANCHORED_SHARED_BACKLOG)[0]
-    _expect_ratchet_failure("state-stale", s_backlog, ordered, state_files=[f for f in s_files if f != s_backlog], state_ordered=s_ordered, **shared)
-    _expect_ratchet_failure("state-redundant", s_backlog, ordered, state_ordered={**s_ordered, s_backlog: ["anchor"]}, **shared)
+    _expect_ratchet_failure("state-stale", s_backlog, ordered, **merge_shared(shared, state_files=[f for f in s_files if f != s_backlog]))
+    _expect_ratchet_failure("state-redundant", s_backlog, ordered, **merge_shared(shared, state_ordered={**s_ordered, s_backlog: ["anchor"]}))
     s_allow = sorted(STATE_NON_COMPUTATIONAL_ALLOWLIST)[0]
-    _expect_ratchet_failure("state-overlap", s_allow, ordered, state_ordered=s_ordered, state_backlog=STATE_UNANCHORED_SHARED_BACKLOG | {s_allow}, **shared)
+    _expect_ratchet_failure("state-overlap", s_allow, ordered, state_backlog=STATE_UNANCHORED_SHARED_BACKLOG | {s_allow}, **shared)
     sample_state = "src/tax/states/muni-interest.ts"
-    _expect_ratchet_failure("state-missing-verification-entry", sample_state, ordered, state_ordered=s_ordered, verification_map={k: v for k, v in ANCHORED_FILE_VERIFICATION.items() if k != sample_state}, **shared)
-    _expect_ratchet_failure("state-unregistered-proof-task", "nonexistent_state_task", ordered, state_ordered=s_ordered, verification_map={**ANCHORED_FILE_VERIFICATION, sample_state: ("nonexistent_state_task", "bun_sync_state_muni_interest.js")}, **shared)
-    _expect_ratchet_failure("state-unlinked-runner", "bun_sync_state_brackets.js", ordered, state_ordered=s_ordered, verification_map={**ANCHORED_FILE_VERIFICATION, sample_state: ("state_muni_interest", "bun_sync_state_brackets.js")}, **shared)
-    _expect_ratchet_failure("state-unimported-module", sample_state, ordered, state_ordered=s_ordered, verification_map={**ANCHORED_FILE_VERIFICATION, sample_state: ("state_brackets", "bun_sync_state_brackets.js")}, **shared)
+    _expect_ratchet_failure("state-missing-verification-entry", sample_state, ordered, verification_map={k: v for k, v in ANCHORED_FILE_VERIFICATION.items() if k != sample_state}, **shared)
+    _expect_ratchet_failure("state-unregistered-proof-task", "nonexistent_state_task", ordered, verification_map={**ANCHORED_FILE_VERIFICATION, sample_state: ("nonexistent_state_task", "bun_sync_state_muni_interest.js")}, **shared)
+    _expect_ratchet_failure("state-unlinked-runner", "bun_sync_state_brackets.js", ordered, verification_map={**ANCHORED_FILE_VERIFICATION, sample_state: ("state_muni_interest", "bun_sync_state_brackets.js")}, **shared)
+    _expect_ratchet_failure("state-unimported-module", sample_state, ordered, verification_map={**ANCHORED_FILE_VERIFICATION, sample_state: ("state_brackets", "bun_sync_state_brackets.js")}, **shared)
     self_test_allowlist_audit(check_coverage_ratchet, _expect_ratchet_failure, ordered, files, NON_COMPUTATIONAL_ALLOWLIST, s_files, STATE_NON_COMPUTATIONAL_ALLOWLIST, shared)
 
 

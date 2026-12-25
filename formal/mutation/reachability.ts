@@ -348,9 +348,19 @@ export const REPLAY_SECTION_ROOTS: Readonly<Record<string, readonly string[]>> =
   "extraForms.form1116Resolution": ["src/tax/form-1116-baskets.ts", "src/tax/form-1116-warnings.ts"],
   "extraForms.form5695Credits": ["src/tax/form-5695.ts"],
   "extraForms.householdEstimateParams": ["src/tax/schedule-h.ts", "src/tax/core/params.ts"],
+  "extraForms.occupationRules": ["src/tax/occupation-rules.ts", "src/tax/core/line-math.ts"],
+  "extraForms.rentalSafeHarbors": ["src/tax/rental-safe-harbors.ts", "src/tax/core/line-math.ts", "src/tax/core/schemas.ts"],
+  "extraForms.form8582DepreciationFull": ["src/tax/form-8582-depreciation.ts", "src/tax/core/schemas.ts"],
+  "extraForms.seBenefits": ["src/tax/se-benefits.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts", "src/tax/core/schemas.ts"],
+  "extraForms.scheduleCSafeHarbors": ["src/tax/schedule-c-safe-harbors.ts", "src/tax/core/line-math.ts", "src/tax/core/schemas.ts"],
+  "extraForms.scheduleCBreaks": ["src/tax/schedule-c-breaks.ts", "src/tax/core/line-math.ts", "src/tax/core/schemas.ts"],
 };
 
-const SLOW_SECTIONS = new Set(["extraForms.form8960", "extraForms.creditWaterfall", "extraForms.nolCarryforward"]);
+export const SLOW_SECTIONS: ReadonlySet<string> = new Set([
+  "extraForms.form8960",
+  "extraForms.creditWaterfall",
+  "extraForms.nolCarryforward",
+]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);

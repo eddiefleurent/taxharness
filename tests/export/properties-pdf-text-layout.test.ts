@@ -1,5 +1,5 @@
 import { PDFDocument, StandardFonts } from "pdf-lib";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fitsInWidgetBox, fitTextToWidget } from "../../src/export/pdf/pdf-text-fit.js";
 import { truncatePdfTextToWidth, wrapPdfTextLines } from "../../src/export/pdf/pdf-text-layout.js";
 import { runProperty, SeededRng } from "../helpers/property-harness.js";
@@ -48,7 +48,7 @@ describe("Linear glyph-width PDF layout properties", () => {
     });
   });
 
-  it("fits and truncates 4,000-character multiline and spaceless inputs in under 20 ms", async () => {
+  it("fits and truncates 4,000-character multiline and spaceless inputs with bounded glyph-width calls", async () => {
     const doc = await PDFDocument.create();
     const page = doc.addPage([612, 792]);
     const font = doc.embedStandardFont(StandardFonts.Helvetica);
@@ -67,71 +67,76 @@ describe("Linear glyph-width PDF layout properties", () => {
     mlField.enableMultiline();
     mlField.addToPage(page, { x: 10, y: 60, width: 180, height: 36 });
 
-    const t0 = performance.now();
-    const mlRes = fitTextToWidget(mlField, longMultiline, font);
-    const mlMs = performance.now() - t0;
+    const widthSpy = vi.spyOn(font, "widthOfTextAtSize");
+    try {
+      widthSpy.mockClear();
+      const mlRes = fitTextToWidget(mlField, longMultiline, font);
+      const mlCalls = widthSpy.mock.calls.length;
 
-    expect(mlRes.truncated).toBe(true);
-    expect(mlRes.numericTruncation).toBe(false);
-    expect(mlField.getText()?.endsWith("...")).toBe(true);
-    expect(fitsInWidgetBox(mlField.getText() ?? "", font, 5, 178, 34, true)).toBe(true);
-    expect(mlMs).toBeLessThan(20);
+      expect(mlRes.truncated).toBe(true);
+      expect(mlRes.numericTruncation).toBe(false);
+      expect(mlField.getText()?.endsWith("...")).toBe(true);
+      expect(fitsInWidgetBox(mlField.getText() ?? "", font, 5, 178, 34, true)).toBe(true);
+      expect(mlCalls).toBeLessThanOrEqual(4500);
 
-    const t1 = performance.now();
-    const slRes = fitTextToWidget(mlField, longSpaceless, font);
-    const slMs = performance.now() - t1;
+      widthSpy.mockClear();
+      const slRes = fitTextToWidget(mlField, longSpaceless, font);
+      const slCalls = widthSpy.mock.calls.length;
 
-    expect(slRes.truncated).toBe(true);
-    expect(mlField.getText()?.endsWith("...")).toBe(true);
-    expect(slMs).toBeLessThan(20);
+      expect(slRes.truncated).toBe(true);
+      expect(mlField.getText()?.endsWith("...")).toBe(true);
+      expect(slCalls).toBeLessThanOrEqual(4500);
 
-    const t2 = performance.now();
-    const uniRes = fitTextToWidget(mlField, longNonWinAnsi, font);
-    const uniMs = performance.now() - t2;
+      widthSpy.mockClear();
+      const uniRes = fitTextToWidget(mlField, longNonWinAnsi, font);
+      const uniCalls = widthSpy.mock.calls.length;
 
-    expect(uniRes.replacedUnsupported).toBe(true);
-    expect(uniRes.truncated).toBe(true);
-    expect(mlField.getText()?.startsWith("?? ")).toBe(true);
-    expect(uniMs).toBeLessThan(20);
+      expect(uniRes.replacedUnsupported).toBe(true);
+      expect(uniRes.truncated).toBe(true);
+      expect(mlField.getText()?.startsWith("?? ")).toBe(true);
+      expect(uniCalls).toBeLessThanOrEqual(4500);
 
-    const singleField = doc.getForm().createTextField("single_4000");
-    singleField.addToPage(page, { x: 10, y: 110, width: 180, height: 16 });
-    const t3 = performance.now();
-    const singleRes = fitTextToWidget(singleField, longMultiline, font);
-    const singleMs = performance.now() - t3;
+      const singleField = doc.getForm().createTextField("single_4000");
+      singleField.addToPage(page, { x: 10, y: 110, width: 180, height: 16 });
+      widthSpy.mockClear();
+      const singleRes = fitTextToWidget(singleField, longMultiline, font);
+      const singleCalls = widthSpy.mock.calls.length;
 
-    expect(singleRes.truncated).toBe(true);
-    expect(singleField.getText()?.endsWith("...")).toBe(true);
-    expect(font.widthOfTextAtSize(singleField.getText() ?? "", 5)).toBeLessThan(178);
-    expect(singleMs).toBeLessThan(20);
+      expect(singleRes.truncated).toBe(true);
+      expect(singleField.getText()?.endsWith("...")).toBe(true);
+      expect(font.widthOfTextAtSize(singleField.getText() ?? "", 5)).toBeLessThan(178);
+      expect(singleCalls).toBeLessThanOrEqual(4500);
 
-    const t4 = performance.now();
-    const wrappedSpaceless = wrapPdfTextLines(longSpaceless, font, 9, 240);
-    const wrapSpacelessMs = performance.now() - t4;
+      widthSpy.mockClear();
+      const wrappedSpaceless = wrapPdfTextLines(longSpaceless, font, 9, 240);
+      const wrapSpacelessCalls = widthSpy.mock.calls.length;
 
-    expect(wrappedSpaceless.length).toBeGreaterThan(20);
-    for (const line of wrappedSpaceless) {
-      expect(font.widthOfTextAtSize(line, 9)).toBeLessThanOrEqual(240 + 1e-6);
+      expect(wrappedSpaceless.length).toBeGreaterThan(20);
+      for (const line of wrappedSpaceless) {
+        expect(font.widthOfTextAtSize(line, 9)).toBeLessThanOrEqual(240 + 1e-6);
+      }
+      expect(wrapSpacelessCalls).toBeLessThanOrEqual(4500);
+
+      widthSpy.mockClear();
+      const wrappedProse = wrapPdfTextLines(longMultiline, font, 9, 240);
+      const wrapProseCalls = widthSpy.mock.calls.length;
+
+      expect(wrappedProse.length).toBeGreaterThan(20);
+      for (const line of wrappedProse) {
+        expect(font.widthOfTextAtSize(line, 9)).toBeLessThanOrEqual(240 + 1e-6);
+      }
+      expect(wrapProseCalls).toBeLessThanOrEqual(4500);
+
+      widthSpy.mockClear();
+      const truncated = truncatePdfTextToWidth(longMultiline, font, 9, 180);
+      const truncateCalls = widthSpy.mock.calls.length;
+
+      expect(truncated.endsWith("...")).toBe(true);
+      expect(font.widthOfTextAtSize(truncated, 9)).toBeLessThanOrEqual(180 + 1e-6);
+      expect(truncateCalls).toBeLessThanOrEqual(4500);
+    } finally {
+      widthSpy.mockRestore();
     }
-    expect(wrapSpacelessMs).toBeLessThan(20);
-
-    const t5 = performance.now();
-    const wrappedProse = wrapPdfTextLines(longMultiline, font, 9, 240);
-    const wrapProseMs = performance.now() - t5;
-
-    expect(wrappedProse.length).toBeGreaterThan(20);
-    for (const line of wrappedProse) {
-      expect(font.widthOfTextAtSize(line, 9)).toBeLessThanOrEqual(240 + 1e-6);
-    }
-    expect(wrapProseMs).toBeLessThan(20);
-
-    const t6 = performance.now();
-    const truncated = truncatePdfTextToWidth(longMultiline, font, 9, 180);
-    const truncateMs = performance.now() - t6;
-
-    expect(truncated.endsWith("...")).toBe(true);
-    expect(font.widthOfTextAtSize(truncated, 9)).toBeLessThanOrEqual(180 + 1e-6);
-    expect(truncateMs).toBeLessThan(20);
   });
 
   it("preserves exact-width worksheet text and tries the minimum size for fractional defaults", async () => {

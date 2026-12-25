@@ -2,11 +2,14 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 const ROOT = process.cwd();
 const PRE_COMMIT_HOOK = join(ROOT, ".githooks/pre-commit");
 const tempDirs: string[] = [];
+let sharedRepoDir = "";
+let sharedBinDir = "";
+let sharedLogFile = "";
 
 function makeTempDir(prefix: string): string {
   const dir = mkdtempSync(join(tmpdir(), prefix));
@@ -23,45 +26,57 @@ function writeExecutable(path: string, content: string): void {
   chmodSync(path, 0o755);
 }
 
-function runPreCommitWithStagedFiles(files: string[], options: { installRuffInVenv?: boolean } = {}): { calls: string[]; stderr: string } {
-  const repoDir = makeTempDir("taxharness-precommit-repo-");
-  const binDir = makeTempDir("taxharness-precommit-bin-");
-  const logFile = join(repoDir, "invocations.log");
+beforeAll(() => {
+  sharedRepoDir = mkdtempSync(join(tmpdir(), "taxharness-precommit-repo-"));
+  sharedBinDir = mkdtempSync(join(tmpdir(), "taxharness-precommit-bin-"));
+  sharedLogFile = join(sharedRepoDir, "invocations.log");
 
-  const init = runIn(repoDir, "git", ["init", "-q"]);
+  const init = runIn(sharedRepoDir, "git", ["init", "-q"]);
   expect(init.status).toBe(0);
-  expect(runIn(repoDir, "git", ["config", "user.email", "test@example.com"]).status).toBe(0);
-  expect(runIn(repoDir, "git", ["config", "user.name", "Test User"]).status).toBe(0);
+  expect(runIn(sharedRepoDir, "git", ["config", "user.email", "test@example.com"]).status).toBe(0);
+  expect(runIn(sharedRepoDir, "git", ["config", "user.name", "Test User"]).status).toBe(0);
 
-  writeFileSync(join(repoDir, "seed.txt"), "seed\n", "utf8");
-  expect(runIn(repoDir, "git", ["add", "seed.txt"]).status).toBe(0);
-  expect(runIn(repoDir, "git", ["commit", "-q", "-m", "seed"]).status).toBe(0);
+  writeFileSync(join(sharedRepoDir, "seed.txt"), "seed\n", "utf8");
+  expect(runIn(sharedRepoDir, "git", ["add", "seed.txt"]).status).toBe(0);
+  expect(runIn(sharedRepoDir, "git", ["commit", "-q", "-m", "seed"]).status).toBe(0);
+
+  writeExecutable(join(sharedBinDir, "bunx"), `#!/usr/bin/env bash\nprintf 'bunx %s\\n' "$*" >> "${sharedLogFile}"\n`);
+  writeExecutable(join(sharedBinDir, "make"), `#!/usr/bin/env bash\nprintf 'make %s\\n' "$*" >> "${sharedLogFile}"\n`);
+});
+
+afterAll(() => {
+  if (sharedRepoDir) rmSync(sharedRepoDir, { recursive: true, force: true });
+  if (sharedBinDir) rmSync(sharedBinDir, { recursive: true, force: true });
+});
+
+function runPreCommitWithStagedFiles(files: string[], options: { installRuffInVenv?: boolean } = {}): { calls: string[]; stderr: string } {
+  expect(runIn(sharedRepoDir, "git", ["reset", "--hard", "-q", "HEAD"]).status).toBe(0);
+  expect(runIn(sharedRepoDir, "git", ["clean", "-fdx", "-q"]).status).toBe(0);
+  rmSync(join(sharedRepoDir, ".local"), { recursive: true, force: true });
+  rmSync(sharedLogFile, { force: true });
 
   for (const relPath of files) {
-    const absPath = join(repoDir, relPath);
+    const absPath = join(sharedRepoDir, relPath);
     mkdirSync(dirname(absPath), { recursive: true });
     writeFileSync(absPath, "# staged change\n", "utf8");
   }
-  expect(runIn(repoDir, "git", ["add", ...files]).status).toBe(0);
+  expect(runIn(sharedRepoDir, "git", ["add", ...files]).status).toBe(0);
 
   if (options.installRuffInVenv) {
-    const ruffDir = join(repoDir, ".local", "share", "taxharness", "ruff-venv", "bin");
+    const ruffDir = join(sharedRepoDir, ".local", "share", "taxharness", "ruff-venv", "bin");
     mkdirSync(ruffDir, { recursive: true });
     writeExecutable(join(ruffDir, "ruff"), '#!/usr/bin/env bash\necho "ruff 0.15.1"\n');
   }
 
-  writeExecutable(join(binDir, "bunx"), `#!/usr/bin/env bash\nprintf 'bunx %s\\n' "$*" >> "${logFile}"\n`);
-  writeExecutable(join(binDir, "make"), `#!/usr/bin/env bash\nprintf 'make %s\\n' "$*" >> "${logFile}"\n`);
-
-  const result = runIn(repoDir, "bash", [PRE_COMMIT_HOOK], {
+  const result = runIn(sharedRepoDir, "bash", [PRE_COMMIT_HOOK], {
     ...process.env,
     RUFF_VENV: "",
-    HOME: repoDir,
-    PATH: `${binDir}:/usr/bin:/bin`,
+    HOME: sharedRepoDir,
+    PATH: `${sharedBinDir}:/usr/bin:/bin`,
   });
   expect(result.status, result.stderr).toBe(0);
 
-  return { calls: readFileSync(logFile, "utf8").trim().split("\n"), stderr: result.stderr };
+  return { calls: readFileSync(sharedLogFile, "utf8").trim().split("\n"), stderr: result.stderr };
 }
 
 afterEach(() => {

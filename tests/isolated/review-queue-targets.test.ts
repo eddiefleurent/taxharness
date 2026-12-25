@@ -228,6 +228,7 @@ const KNOWN_ENGINE_WARNING_CODES = [
 let activeDom: { root: Root; window: Window } | null = null;
 
 afterEach(() => {
+  vi.useRealTimers();
   if (!activeDom) return;
   act(() => activeDom!.root.unmount());
   activeDom.window.close();
@@ -463,17 +464,22 @@ describe("Unified Review Queue interactive workflow", () => {
     expect(rail.querySelector('[data-notice-code="W2_FED_WITHHOLDING_EXCEEDS_WAGES"]')).not.toBeNull();
     const beforeQueueCount = rail.querySelectorAll(".review-queue-item").length;
     const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
-    act(() => {
-      nativeSetter?.call(box2Input, (wagesCents / 100).toFixed(2));
-      box2Input.dispatchEvent(new window.Event("input", { bubbles: true }));
-      box2Input.dispatchEvent(new window.Event("change", { bubbles: true }));
-    });
-    act(() => {
-      box2Input.blur();
-    });
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 450));
-    });
+    vi.useFakeTimers();
+    try {
+      act(() => {
+        nativeSetter?.call(box2Input, (wagesCents / 100).toFixed(2));
+        box2Input.dispatchEvent(new window.Event("input", { bubbles: true }));
+        box2Input.dispatchEvent(new window.Event("change", { bubbles: true }));
+      });
+      act(() => {
+        box2Input.blur();
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(450);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
 
     expect(latest.w2s?.[0]?.box2FedWithheldCents).toBe(wagesCents);
     expect(rail.querySelector('[data-notice-code="W2_FED_WITHHOLDING_EXCEEDS_WAGES"]')).toBeNull();
@@ -544,7 +550,9 @@ describe("Review queue accessibility and honest jump targets", () => {
   });
 
   it("surfaces a missing jump target instead of silently doing nothing", async () => {
-    const { container, root } = await setupDom();
+    vi.useFakeTimers();
+    const { container, root, window } = await setupDom();
+    Object.defineProperty(window, "setTimeout", { value: globalThis.setTimeout, configurable: true });
     act(() => {
       root.render(nextActionBar());
     });
@@ -552,7 +560,7 @@ describe("Review queue accessibility and honest jump targets", () => {
       expect(jumpToAnchor("review-field-ghost-0-missing")).toBe(false);
     });
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 350));
+      vi.advanceTimersByTime(350);
     });
     const notice = container.querySelector('[data-testid="review-queue-jump-status"]');
     expect(notice).not.toBeNull();
