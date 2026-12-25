@@ -61,12 +61,20 @@ function mergeCapitalLots<T extends DraftCapitalLot>(
   options: CapitalLotMergeOptions<T>,
 ): CapitalLotMergeResult<T> {
   const replayAvailable = new Map<string, number>();
+  const replayAccountlessKeys = new Map<string, string[]>();
   const duplicateAvailable = new Map<string, number>();
   for (const record of existing) {
     const key = capitalLotKeyOf(record);
     const next = (replayAvailable.get(key) ?? 0) + 1;
     replayAvailable.set(key, next);
     duplicateAvailable.set(key, next);
+    const parsed = CapitalLotSchema.safeParse(record);
+    if (parsed.success && parsed.data.accountId) {
+      const bareKey = structuredLotKey({ ...parsed.data, accountId: undefined });
+      const list = replayAccountlessKeys.get(bareKey);
+      if (list) list.push(key);
+      else replayAccountlessKeys.set(bareKey, [key]);
+    }
   }
   const taken = new Set(existing.flatMap((record) => lotIdOf(record) ?? []));
   const records: T[] = [...existing];
@@ -94,6 +102,17 @@ function mergeCapitalLots<T extends DraftCapitalLot>(
         skipped += 1;
         skippedRecords.push(record);
         return;
+      }
+      const parsed = CapitalLotSchema.safeParse(record);
+      if (parsed.success && !parsed.data.accountId) {
+        const bareKey = structuredLotKey({ ...parsed.data, accountId: undefined });
+        const matchedKey = replayAccountlessKeys.get(bareKey)?.find((candidate) => (replayAvailable.get(candidate) ?? 0) > 0);
+        if (matchedKey !== undefined) {
+          replayAvailable.set(matchedKey, (replayAvailable.get(matchedKey) ?? 0) - 1);
+          skipped += 1;
+          skippedRecords.push(record);
+          return;
+        }
       }
     } else {
       const remaining = duplicateAvailable.get(key) ?? 0;

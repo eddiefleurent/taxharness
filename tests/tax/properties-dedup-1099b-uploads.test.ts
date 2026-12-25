@@ -2,6 +2,7 @@ import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { reconcileIngestRecords } from "../../src/pipeline/broker-pdf-lifecycle.js";
 import { ingestDocuments } from "../../src/pipeline/ingest.js";
+import { mergeDraftBatch } from "../../src/pipeline/return-merge.js";
 import type { IngestDocument } from "../../src/pipeline/types.js";
 import { sumSafeCents } from "../../src/tax/core/money.js";
 import { type CapitalLot, CapitalLotSchema, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
@@ -391,6 +392,25 @@ describe("PDF plus structured 1099-B fallback deduplication", () => {
     expect(washMismatch.reconciled.capitalLots).toHaveLength(1);
     expect(washMismatch.tabularLots).toHaveLength(1);
     expect(washMismatch.verifiedLotsDropped).toBe(0);
+
+    for (const term of ["short", "long"] as const) {
+      const boxMismatch = await reconcilePair(
+        [makeLot("pdf-unreported", { accountId: "****4321", term, covered: false, reportedOn1099B: false })],
+        [makeLot("csv-reported", { accountId: "88994321", term, covered: false })],
+      );
+      expect(boxMismatch.reconciled.capitalLots).toHaveLength(1);
+      expect(boxMismatch.tabularLots).toHaveLength(1);
+      expect(boxMismatch.verifiedLotsDropped).toBe(0);
+
+      const bothUnreported = await reconcilePair(
+        [makeLot("pdf-unreported", { accountId: "****4321", term, covered: false, reportedOn1099B: false })],
+        [makeLot("txf-unreported", { term, covered: false, reportedOn1099B: false })],
+      );
+      expect(bothUnreported.reconciled.capitalLots).toHaveLength(0);
+      expect(bothUnreported.tabularLots).toHaveLength(1);
+      expect(bothUnreported.tabularLots[0]?.reportedOn1099B).toBe(false);
+      expect(bothUnreported.verifiedLotsDropped).toBe(1);
+    }
   });
 
   it("carries federal and state withholding once across fallback 1099-B matches without losing, double-counting, or mixing across verified passes", async () => {
@@ -458,21 +478,95 @@ describe("PDF plus structured 1099-B fallback deduplication", () => {
       true,
     );
 
-    const mixedVerifiedAndFallback = await reconcileLots(
+    const zeroVerifiedAndWithheldMasked = await reconcileLots(
       [
-        makeLot("pdf-verified", { accountId: "88994321", box4FedWithheldCents: 20_000, state: "NC", box16StateWithholdingCents: 4_000 }),
-        makeLot("pdf-masked", { accountId: "****4321", box4FedWithheldCents: 10_000, state: "NC", box16StateWithholdingCents: 2_000 }),
+        makeLot("pdf-verified-zero", { accountId: "88994321" }),
+        makeLot("pdf-masked-withheld", {
+          accountId: "****4321",
+          box4FedWithheldCents: 10_000,
+          state: "NC",
+          box16StateWithholdingCents: 2_000,
+        }),
       ],
       [
         makeLot("csv-withheld", { accountId: "88994321", box4FedWithheldCents: 10_000, state: "NC", box16StateWithholdingCents: 2_000 }),
         makeLot("csv-bare", { accountId: "88994321" }),
       ],
     );
-    expect(mixedVerifiedAndFallback.reconciled.capitalLots).toHaveLength(0);
-    expect(mixedVerifiedAndFallback.tabularLots).toHaveLength(2);
-    expect(paymentsOf(mixedVerifiedAndFallback.tabularLots)).toEqual([30_000, 6_000]);
+    expect(zeroVerifiedAndWithheldMasked.reconciled.capitalLots).toHaveLength(0);
+    expect(zeroVerifiedAndWithheldMasked.tabularLots).toHaveLength(2);
+    expect(paymentsOf(zeroVerifiedAndWithheldMasked.tabularLots)).toEqual([20_000, 4_000]);
     expect(
-      mixedVerifiedAndFallback.crossFormatWarnings.some((w) => /different Form 1099-B or 1099-DA tax withholding/.test(w.message)),
+      zeroVerifiedAndWithheldMasked.crossFormatWarnings.some((w) => /different Form 1099-B or 1099-DA tax withholding/.test(w.message)),
     ).toBe(false);
+
+    const singleMaskedAgainstPair = await reconcileLots(
+      [makeLot("pdf-masked-only", { accountId: "****4321", box4FedWithheldCents: 10_000, state: "NC", box16StateWithholdingCents: 2_000 })],
+      [
+        makeLot("csv-bare-first", { accountId: "88994321" }),
+        makeLot("csv-withheld-second", {
+          accountId: "88994321",
+          box4FedWithheldCents: 10_000,
+          state: "NC",
+          box16StateWithholdingCents: 2_000,
+        }),
+      ],
+    );
+    expect(singleMaskedAgainstPair.reconciled.capitalLots).toHaveLength(0);
+    expect(paymentsOf(singleMaskedAgainstPair.tabularLots)).toEqual([10_000, 2_000]);
+
+    const txfCarriedAccount = await reconcileLots([makeLot("pdf-full-acct", { accountId: "88994321" })], [makeLot("txf-no-acct")]);
+    expect(txfCarriedAccount.reconciled.capitalLots).toHaveLength(0);
+    expect(txfCarriedAccount.tabularLots).toHaveLength(1);
+    expect(txfCarriedAccount.tabularLots[0]?.accountId).toBe("88994321");
+
+    const baseDraft = {
+      taxInput: TaxReturnInputSchema.parse({
+        taxYear: 2025,
+        filingStatus: "single",
+        roundingMode: "cents",
+        state: "none",
+        capitalLots: txfCarriedAccount.tabularLots,
+      }),
+      audit: [],
+      fileKeys: ["broker-1099b.pdf", "broker-1099b.txf"],
+      importWarnings: [],
+      totalCostUsd: 0,
+    };
+    const reuploadPdfCopy = mergeDraftBatch(baseDraft, {
+      taxInput: { ...baseDraft.taxInput, capitalLots: [makeLot("pdf-reupload", { accountId: "88994321" })] },
+      fileKeys: ["broker-1099b-copy.pdf"],
+    });
+    expect(reuploadPdfCopy.taxInput.capitalLots).toHaveLength(1);
+    expect(reuploadPdfCopy.stats.duplicatesSkipped).toBe(1);
+
+    const replayTxf = mergeDraftBatch(baseDraft, {
+      taxInput: { ...baseDraft.taxInput, capitalLots: [makeLot("txf-replay")] },
+      fileKeys: ["broker-1099b.txf"],
+    });
+    expect(replayTxf.taxInput.capitalLots).toHaveLength(1);
+    expect(replayTxf.stats.duplicatesSkipped).toBe(1);
+  });
+
+  it("keeps PDF Box C/F sales separate from broker-reported CSV rows and preserves carried account IDs on reupload", async () => {
+    const unreportedSale: BrokerSale = {
+      description: "15 SH ZETA CORP",
+      acquired: "2024-02-01",
+      sold: "2025-07-01",
+      term: "long",
+      covered: false,
+      proceedsCents: 900_000,
+      basisCents: 600_000,
+    };
+    const pdfUnreported = { ...pdfSale(unreportedSale, { broker: "Charles Schwab", accountLast4: "4321" }), form8949Box: "F" };
+    const mismatch = await ingestOrdered(
+      { ...envelope, capitalLots: [pdfUnreported] },
+      [csvDoc("schwab-1099b.csv", salesCsv([unreportedSale], "88994321"))],
+      false,
+    );
+    expect(mismatch.taxInput.capitalLots).toHaveLength(2);
+    expect(mismatch.duplicatesDropped).toBe(0);
+    expect(mismatch.taxInput.capitalLots.filter((lot) => lot.reportedOn1099B === false)).toHaveLength(1);
+    expect(mismatch.importWarnings.some((w) => /Possible duplicate 1099-B/.test(w.message))).toBe(true);
   });
 });
