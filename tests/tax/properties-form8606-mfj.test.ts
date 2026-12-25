@@ -255,6 +255,213 @@ describe("Joint Form 8606 owner separation", () => {
     });
   });
 
+  it("property: allocates Form 8606 taxable distributions in Form 5329 Part I using non-rollover gross across multiple 1099-Rs", () => {
+    const halfUp = (num: bigint, den: bigint): number => Number((num * 2n + den) / (2n * den));
+    const ownerOracle = (basis: number, yearEnd: number, items: readonly { gross: number; rollover: number; code: "1" | "S" }[]) => {
+      const nets = items.map((item) => Math.max(0, item.gross - item.rollover));
+      const totalDist = nets.reduce((acc, v) => acc + v, 0);
+      const totalIra = yearEnd + totalDist;
+      const nontaxable =
+        totalIra > 0 && basis > 0
+          ? Math.min(totalDist, basis, halfUp(BigInt(totalDist) * BigInt(Math.min(basis, totalIra)), BigInt(totalIra)))
+          : 0;
+      const taxableTotal = totalDist - nontaxable;
+      const formTaxables = nets.map((net) =>
+        net > 0 && totalDist > 0 ? halfUp(BigInt(taxableTotal) * BigInt(net), BigInt(totalDist)) : 0,
+      );
+      let base10 = 0;
+      let base25 = 0;
+      for (let i = 0; i < items.length; i += 1) {
+        if (items[i]!.code === "S") base25 += formTaxables[i]!;
+        else base10 += formTaxables[i]!;
+      }
+      return { totalDist, taxableTotal, formTaxables, base10, base25, penalty: halfUp(BigInt(base10), 10n) + halfUp(BigInt(base25), 4n) };
+    };
+
+    runProperty({
+      name: "form5329-part1-multi-1099r-non-rollover-gross",
+      runs: 80,
+      baseSeed: 0x8606_5329,
+      generate: (rng) => {
+        const makeOwner = () => {
+          const fullGross = rng.cents(1_000, 15_000);
+          const partialGross = rng.cents(2_000, 20_000);
+          const partialRollover = rng.cents(100, Math.floor(partialGross / 100) - 1);
+          const plainGross = rng.cents(500, 12_000);
+          return {
+            priorBasis: rng.cents(500, 8_000),
+            nondeductibleBasis: rng.cents(0, 6_000),
+            yearEnd: rng.cents(0, 25_000),
+            fullGross,
+            fullRollover: rng.bool(0.5) ? fullGross : fullGross + rng.cents(1, 500),
+            fullCode: rng.pick(["1", "S"] as const),
+            partialGross,
+            partialRollover,
+            partialCode: rng.pick(["1", "S"] as const),
+            plainGross,
+            plainCode: rng.pick(["1", "S"] as const),
+          };
+        };
+        return { primary: makeOwner(), spouse: makeOwner() };
+      },
+      check: ({ primary, spouse }) => {
+        const primaryItems = [
+          { gross: primary.fullGross, rollover: primary.fullRollover, code: primary.fullCode },
+          { gross: primary.partialGross, rollover: primary.partialRollover, code: primary.partialCode },
+          { gross: primary.plainGross, rollover: 0, code: primary.plainCode },
+        ] as const;
+        const spouseItems = [
+          { gross: spouse.fullGross, rollover: spouse.fullRollover, code: spouse.fullCode },
+          { gross: spouse.partialGross, rollover: spouse.partialRollover, code: spouse.partialCode },
+        ] as const;
+        const res = calculateReturn({
+          taxYear: 2025,
+          filingStatus: "mfj",
+          roundingMode: "cents",
+          state: "none",
+          form8606: {
+            priorBasisCents: primary.priorBasis,
+            nondeductibleBasisCents: primary.nondeductibleBasis,
+            yearEndTraditionalIraValueCents: primary.yearEnd,
+          },
+          spouseForm8606: {
+            priorBasisCents: spouse.priorBasis,
+            nondeductibleBasisCents: spouse.nondeductibleBasis,
+            yearEndTraditionalIraValueCents: spouse.yearEnd,
+          },
+          form1099Rs: [
+            {
+              id: "p-full",
+              owner: "primary",
+              payer: "IRA A",
+              box1GrossDistributionCents: primary.fullGross,
+              rolloverCents: primary.fullRollover,
+              iraSepSimple: true,
+              box7DistributionCode: primary.fullCode,
+            },
+            {
+              id: "p-partial",
+              owner: "primary",
+              payer: "IRA B",
+              box1GrossDistributionCents: primary.partialGross,
+              rolloverCents: primary.partialRollover,
+              iraSepSimple: true,
+              box7DistributionCode: primary.partialCode,
+            },
+            {
+              id: "p-plain",
+              owner: "primary",
+              payer: "IRA C",
+              box1GrossDistributionCents: primary.plainGross,
+              iraSepSimple: true,
+              box7DistributionCode: primary.plainCode,
+            },
+            {
+              id: "s-full",
+              owner: "spouse",
+              payer: "Spouse IRA A",
+              box1GrossDistributionCents: spouse.fullGross,
+              rolloverCents: spouse.fullRollover,
+              iraSepSimple: true,
+              box7DistributionCode: spouse.fullCode,
+            },
+            {
+              id: "s-partial",
+              owner: "spouse",
+              payer: "Spouse IRA B",
+              box1GrossDistributionCents: spouse.partialGross,
+              rolloverCents: spouse.partialRollover,
+              iraSepSimple: true,
+              box7DistributionCode: spouse.partialCode,
+            },
+          ],
+        });
+        expect(res.invariants).toEqual([]);
+        const pExp = ownerOracle(primary.priorBasis + primary.nondeductibleBasis, primary.yearEnd, primaryItems);
+        const sExp = ownerOracle(spouse.priorBasis + spouse.nondeductibleBasis, spouse.yearEnd, spouseItems);
+        expect(res.federal.form8606?.taxableTraditionalIraDistributionsCents).toBe(pExp.taxableTotal);
+        expect(res.federal.spouseForm8606?.taxableTraditionalIraDistributionsCents).toBe(sExp.taxableTotal);
+        if (pExp.taxableTotal > 0) {
+          expect(res.federal.form5329?.primary.partOne.byFormId["p-full"]).toMatchObject({
+            earlyTaxableCents: 0,
+            subjectToTaxCents: 0,
+            penaltyCents: 0,
+          });
+          expect(res.federal.form5329?.primary.partOne.tenPercentBaseCents).toBe(pExp.base10);
+          expect(res.federal.form5329?.primary.partOne.twentyFivePercentBaseCents).toBe(pExp.base25);
+          expect(res.federal.form5329?.primary.partOne.line4AdditionalTaxCents).toBe(pExp.penalty);
+        } else {
+          expect(res.federal.form5329?.primary.partOne.line4AdditionalTaxCents ?? 0).toBe(0);
+        }
+        if (sExp.taxableTotal > 0) {
+          expect(res.federal.form5329?.spouse?.partOne.byFormId["s-full"]).toMatchObject({
+            earlyTaxableCents: 0,
+            subjectToTaxCents: 0,
+            penaltyCents: 0,
+          });
+          expect(res.federal.form5329?.spouse?.partOne.tenPercentBaseCents).toBe(sExp.base10);
+          expect(res.federal.form5329?.spouse?.partOne.twentyFivePercentBaseCents).toBe(sExp.base25);
+          expect(res.federal.form5329?.spouse?.partOne.line4AdditionalTaxCents).toBe(sExp.penalty);
+        } else {
+          expect(res.federal.form5329?.spouse).toBeUndefined();
+        }
+        expect(res.federal.earlyDistributionPenaltyCents).toBe(pExp.penalty + sExp.penalty);
+      },
+    });
+
+    const capRes = calculateReturn({
+      taxYear: 2025,
+      filingStatus: "single",
+      roundingMode: "cents",
+      state: "none",
+      form8606: { priorBasisCents: 200_000, yearEndTraditionalIraValueCents: 0 },
+      form1099Rs: [
+        {
+          id: "hb-roll",
+          payer: "IRA A",
+          box1GrossDistributionCents: 1_000_000,
+          rolloverCents: 1_000_000,
+          iraSepSimple: true,
+          box7DistributionCode: "1",
+          earlyDistributionExceptionCode: "09",
+        },
+        {
+          id: "hb-real",
+          payer: "IRA B",
+          box1GrossDistributionCents: 1_000_000,
+          iraSepSimple: true,
+          box7DistributionCode: "1",
+          earlyDistributionExceptionCode: "09",
+        },
+        {
+          id: "dis-roll",
+          payer: "IRA C",
+          box1GrossDistributionCents: 2_200_000,
+          rolloverCents: 2_200_000,
+          iraSepSimple: true,
+          box7DistributionCode: "1",
+          qualifiedDisasterRecoveryDistribution: true,
+          disasterId: "d1",
+          electOutOfThreeYearDisasterSpread: true,
+        },
+        {
+          id: "dis-real",
+          payer: "IRA D",
+          box1GrossDistributionCents: 2_000_000,
+          iraSepSimple: true,
+          box7DistributionCode: "1",
+          qualifiedDisasterRecoveryDistribution: true,
+          disasterId: "d1",
+          electOutOfThreeYearDisasterSpread: true,
+        },
+      ],
+    });
+    expect(capRes.invariants).toEqual([]);
+    expect(capRes.federal.form5329?.primary.partOne.byFormId["hb-roll"]?.excludedCents).toBe(0);
+    expect(capRes.federal.form5329?.primary.partOne.byFormId["dis-roll"]).toBeUndefined();
+    expect(capRes.federal.earlyDistributionPenaltyCents).toBe(0);
+  });
+
   it("warns when Form 8606 overrides a lower 1099-R box 2a or when an unsplit 1099-R risks double-counting a Roth conversion", () => {
     const overriddenBox2a = calculateReturn({
       taxYear: 2025,

@@ -209,6 +209,14 @@ def loss_amendment_extra_cases() -> dict[str, list[dict]]:
     f5329_p1.extend([
         dict(year=2025, mode="cents", age=40, form8606={"traditionalIraDistributionsCents": 0, "taxableTraditionalIraDistributionsCents": 0}, forms=[_f1099r("f86-0", 100_000)]),
         dict(year=2025, mode="cents", age=40, form8606={"traditionalIraDistributionsCents": 1, "taxableTraditionalIraDistributionsCents": 1}, forms=[_f1099r("f86-1", 100_000, gross=500)]),
+        dict(year=2025, mode="cents", age=40, form8606={"traditionalIraDistributionsCents": 600_000, "taxableTraditionalIraDistributionsCents": 400_000}, forms=[
+            _f1099r("f86-roll-full", 500_000, gross=500_000, rolloverCents=500_000),
+            _f1099r("f86-roll-part", 500_000, gross=500_000, rolloverCents=200_000, box7="S"),
+            _f1099r("f86-roll-plain", 300_000, gross=300_000),
+        ]),
+        dict(year=2025, mode="cents", age=40, form8606={"traditionalIraDistributionsCents": 100, "taxableTraditionalIraDistributionsCents": 100}, forms=[
+            _f1099r("f86-roll-1c", 100, gross=100, rolloverCents=99),
+        ]),
         dict(year=2025, mode="cents", age=40, forms=[_f1099r("hb-def", 1_200_000, earlyDistributionExceptionCode="09")]),
         dict(year=2025, mode="cents", age=40, forms=[_f1099r("hb-over", 200_000, earlyDistributionExceptionCode="09", priorHomebuyerExclusionUsedCents=1_100_000)]),
         dict(year=2025, mode="cents", age=40, forms=[_f1099r("ba-def", 600_000, earlyDistributionExceptionCode="19")]),

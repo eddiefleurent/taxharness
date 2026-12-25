@@ -1,4 +1,5 @@
 import type { EngineWarning } from "./core/engine-warning.js";
+import { nonRollover1099RGrossCents } from "./core/form-1099r-helpers.js";
 import type { LineMath } from "./core/line-math.js";
 import { formatUsd, sumSafeCents } from "./core/money.js";
 import type { Form5329YearParams } from "./core/params.js";
@@ -63,8 +64,10 @@ export function evaluateOwnerPartOne(
   const taxableForForm = (form: Form1099R): number => {
     if (form8606 && isCoveredTraditionalDistribution(form)) {
       if (form8606.traditionalIraDistributionsCents <= 0) return 0;
+      const netGross = nonRollover1099RGrossCents(form);
+      if (netGross === 0) return 0;
       const gross = BigInt(form8606.traditionalIraDistributionsCents);
-      const clampedGross = BigInt(Math.min(form.box1GrossDistributionCents, form8606.traditionalIraDistributionsCents));
+      const clampedGross = BigInt(Math.min(netGross, form8606.traditionalIraDistributionsCents));
       return applyRationalRate(form8606.taxableTraditionalIraDistributionsCents, clampedGross, gross);
     }
     return line(taxableAmountFor1099R(form));

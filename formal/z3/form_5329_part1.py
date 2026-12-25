@@ -111,7 +111,10 @@ def evaluate_owner_part1_concrete(
             tot = int(form8606["traditionalIraDistributionsCents"])
             if tot <= 0:
                 return 0
-            clamped = min(int(f["box1GrossDistributionCents"]), tot)
+            net_gross = max(0, int(f["box1GrossDistributionCents"]) - int(f.get("rolloverCents", 0)))
+            if net_gross <= 0:
+                return 0
+            clamped = min(net_gross, tot)
             return _rate_val(int(form8606["taxableTraditionalIraDistributionsCents"]), clamped, tot, mode)
         return _line_val(f["box2aTaxableAmountCents"], mode)
 
