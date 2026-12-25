@@ -9,17 +9,19 @@ function asOutcome(value: unknown): HostOutcome {
   return isRecord(value) && value.details !== undefined ? { ok: false, error, details: value.details } : { ok: false, error };
 }
 
-function capped(value: unknown, ceiling: number): number {
-  return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.min(value, ceiling) : ceiling;
-}
-
 function asLimits(value: unknown): CodeLimits {
   if (!isRecord(value)) return CODE_LIMITS;
-  return {
-    ...CODE_LIMITS,
-    timeoutMs: capped(value.timeoutMs, CODE_LIMITS.timeoutMs),
-    maxCalls: capped(value.maxCalls, CODE_LIMITS.maxCalls),
-  };
+  const rawTimeout = value.timeoutMs;
+  const timeoutMs =
+    typeof rawTimeout === "number" && Number.isFinite(rawTimeout) && rawTimeout > 0
+      ? Math.min(CODE_LIMITS.timeoutMs, Math.max(100, Math.floor(rawTimeout)))
+      : CODE_LIMITS.timeoutMs;
+  const rawMaxCalls = value.maxCalls;
+  const maxCalls =
+    typeof rawMaxCalls === "number" && Number.isFinite(rawMaxCalls)
+      ? Math.min(CODE_LIMITS.maxCalls, Math.max(0, Math.floor(rawMaxCalls)))
+      : CODE_LIMITS.maxCalls;
+  return { ...CODE_LIMITS, timeoutMs, maxCalls };
 }
 
 const port = parentPort;
