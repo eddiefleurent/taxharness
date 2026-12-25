@@ -161,9 +161,7 @@ export function parseCapitalRows(rows: string[][], broker: string, filename = ""
 
   const firstHeaders = rows[header] ?? [];
   const firstCols = columnsFor(firstHeaders);
-  if (isSplitGainsSummary(firstCols)) {
-    throw new Error(`${kind} contains position totals. Export the individual tax lots.`);
-  }
+  if (isSplitGainsSummary(firstCols)) throw new Error(`${kind} contains position totals. Export the individual tax lots.`);
 
   const orderAssetCategories = findIbkrOrderAssetCategories(rows, header + 1, firstHeaders);
   const primarySection = createActiveSection(
@@ -217,9 +215,7 @@ export function parseCapitalLotRow(
     warnings.push(`${rowLabel}: skipped a total row`);
     return;
   }
-  if (normalizeNegativeBasis && active.ibkrDiscriminatorCol >= 0) {
-    if (filterIbkrDiscriminatorRow(rowLabel, row, active, warnings)) return;
-  }
+  if (normalizeNegativeBasis && active.ibkrDiscriminatorCol >= 0 && filterIbkrDiscriminatorRow(rowLabel, row, active, warnings)) return;
   const extraNonEmpty = row.length > headers.length && row.slice(headers.length).some((cellValue) => cellValue.trim() !== "");
   if (extraNonEmpty || (row.length < headers.length && row.length <= Math.max(cols.proceeds, cols.basis))) {
     throw new Error(`${rowLabel}: unexpected column count`);
@@ -255,15 +251,11 @@ export function parseCapitalLotRow(
     const box = isUndeterminedBoxX ? undefined : (reportingBox(rawBox) ?? reportingBox(rawCoverage));
     const source: CapitalLot["source"] = options.source ?? (box ? (isDigitalAssetBox(box) ? "crypto" : "1099-b") : defaultSource);
     const crypto = source === "crypto";
-    if (rawBox && !box && !isUndeterminedBoxX && coveredStatus(rawBox) === undefined) {
-      throw new Error("Unrecognized reporting box");
-    }
+    if (rawBox && !box && !isUndeterminedBoxX && coveredStatus(rawBox) === undefined) throw new Error("Unrecognized reporting box");
     if (isUndeterminedBoxX) {
       warnings.push(`${rowLabel}: undetermined Form 8949 box X (noncovered); verify holding period and cost basis before filing`);
     }
-    if (box && options.source === "1099-b" && isDigitalAssetBox(box)) {
-      throw new Error("Unrecognized reporting box");
-    }
+    if (box && options.source === "1099-b" && isDigitalAssetBox(box)) throw new Error("Unrecognized reporting box");
     const boxTerm = box ? ("ABCGHI".includes(box) ? "short" : "long") : undefined;
     const rawTerm = cell(cols.term);
     const explicitTerm = parseHoldingPeriod(rawTerm);
