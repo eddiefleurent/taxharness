@@ -1,5 +1,9 @@
 import { PDFDocument } from "pdf-lib";
-import { ascii } from "./hardening-harness.js";
+import { appendMinimalXref, ascii } from "./hardening-harness.js";
+
+function withRootXref(body: string): Uint8Array<ArrayBuffer> {
+  return appendMinimalXref([ascii(body)], "/Root 1 0 R");
+}
 
 function minimalPdf(catalogExtra: string, objects: readonly string[]): Uint8Array<ArrayBuffer> {
   const base = [
@@ -8,7 +12,7 @@ function minimalPdf(catalogExtra: string, objects: readonly string[]): Uint8Arra
     "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>\nendobj",
     ...objects,
   ];
-  return ascii(`%PDF-1.4\n${base.join("\n")}\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n`);
+  return withRootXref(`%PDF-1.4\n${base.join("\n")}\n`);
 }
 
 export function buildAcroFormDagPdf(depth: number): Uint8Array<ArrayBuffer> {
@@ -73,26 +77,26 @@ export function buildEmptyAcroFormPdf(withEmptyArray: boolean): Uint8Array<Array
 }
 
 export function buildSelfParentPagesPdf(): Uint8Array<ArrayBuffer> {
-  return ascii(
-    "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Parent 2 0 R /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n",
+  return withRootXref(
+    "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Parent 2 0 R /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>\nendobj\n",
   );
 }
 
 export function buildTwoNodeParentCyclePagesPdf(): Uint8Array<ArrayBuffer> {
-  return ascii(
-    "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Parent 3 0 R /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Pages /Parent 2 0 R /Kids [4 0 R] /Count 1 >>\nendobj\n4 0 obj\n<< /Type /Page /Parent 3 0 R /MediaBox [0 0 100 100] >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n",
+  return withRootXref(
+    "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Parent 3 0 R /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Pages /Parent 2 0 R /Kids [4 0 R] /Count 1 >>\nendobj\n4 0 obj\n<< /Type /Page /Parent 3 0 R /MediaBox [0 0 100 100] >>\nendobj\n",
   );
 }
 
 export function buildMismatchedParentPagePdf(): Uint8Array<ArrayBuffer> {
-  return ascii(
-    "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Pages /Parent 2 0 R /Kids [4 0 R] /Count 1 >>\nendobj\n4 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n",
+  return withRootXref(
+    "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Pages /Parent 2 0 R /Kids [4 0 R] /Count 1 >>\nendobj\n4 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>\nendobj\n",
   );
 }
 
 export function buildOmittedParentPagePdf(): Uint8Array<ArrayBuffer> {
-  return ascii(
-    "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /MediaBox [0 0 100 100] >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n",
+  return withRootXref(
+    "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /MediaBox [0 0 100 100] >>\nendobj\n",
   );
 }
 
@@ -135,7 +139,7 @@ export function buildDeepPageTreePdf(pagesNodes: number): Uint8Array<ArrayBuffer
   }
   const leafId = 2 + pagesNodes;
   objects.push(`${leafId} 0 obj\n<< /Type /Page /Parent ${leafId - 1} 0 R /MediaBox [0 0 100 100] >>\nendobj`);
-  return ascii(`%PDF-1.4\n${objects.join("\n")}\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n`);
+  return withRootXref(`%PDF-1.4\n${objects.join("\n")}\n`);
 }
 
 export function buildUnboundWidgetsPdf(widgets: number, filler: number, extraAnnots = 0): Uint8Array<ArrayBuffer> {
@@ -152,5 +156,5 @@ export function buildUnboundWidgetsPdf(widgets: number, filler: number, extraAnn
     objects.push(`${6 + i} 0 obj\n<< /FT /Tx /T (w${i}) /Subtype /Widget /Rect [0 0 1 1] /AP << /N 5 0 R >> >>\nendobj`);
   }
   for (let i = 0; i < filler; i++) objects.push(`${6 + widgets + i} 0 obj 0 endobj`);
-  return ascii(`%PDF-1.4\n${objects.join("\n")}\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n`);
+  return withRootXref(`%PDF-1.4\n${objects.join("\n")}\n`);
 }

@@ -287,7 +287,7 @@ export async function validateXrefStreamOffsets(options: ValidateXrefOptions): P
   const rowBudget: ScanBudget = { remaining: Math.max(maxEntries * 4, bytes.length) };
   const decodedBudget: ScanBudget = { remaining: maxStreamBytes * 4 };
   const startXref = findStartXrefOffset(bytes, excluded, scanBudget, onTooComplex);
-  if (startXref === null) return;
+  if (startXref === null) return onTooComplex();
   const headerOffset = findPdfHeaderOffset(bytes);
   const offsetShifts = headerOffset > 0 ? [0, headerOffset] : [0];
   const queue: number[] = [startXref];
@@ -346,9 +346,10 @@ export async function validateXrefStreamOffsets(options: ValidateXrefOptions): P
   const seenDictStarts = new Set<number>();
   for (const offset of liveOffsets) {
     if (isOffsetInRanges(offset, excluded)) onTooComplex();
-    if (offset < 0 || offset >= bytes.length) continue;
+    if (offset < 0 || offset >= bytes.length) onTooComplex();
     const afterObj = parseIndirectObjHeader(bytes, offset, scanBudget, onTooComplex);
-    if (afterObj < 0 || seenAfterObj.has(afterObj)) continue;
+    if (afterObj < 0) onTooComplex();
+    if (seenAfterObj.has(afterObj)) continue;
     seenAfterObj.add(afterObj);
     const dictStart = skipWsBounded(bytes, afterObj, scanBudget, onTooComplex);
     if (bytes[dictStart] !== LT || bytes[dictStart + 1] !== LT) continue;
