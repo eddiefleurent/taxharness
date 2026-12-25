@@ -2,7 +2,6 @@ import { sumSafeCents } from "../../tax/core/money.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import { acroFormYearPipeline } from "../acroform-year-registry.js";
 import { SCHEDULE_H_FIELDS } from "../federal/f1040sh-fields.js";
-import { SCHEDULE_SE_FIELDS } from "../federal/f1040sse-fields.js";
 import { FORM_4137_FIELDS } from "../federal/f4137-fields.js";
 import { FORM_8615_FIELDS } from "../federal/f8615-fields.js";
 import { FORM_8919_FIELDS } from "../federal/f8919-fields.js";
@@ -157,21 +156,13 @@ export function reconcileScheduleHAndForm8615(
   }
   const sseCopies = copiesOf("f1040sse");
   if (sseCopies && sseCopies.length > 0) {
+    const sseFields = yearSupporting.f1040sse;
     const read0 = (copy: FormFieldValues, field: string) =>
       copy.text[field] === undefined ? 0n : readFieldCents(issues, "supporting", copy.text, field);
     for (const copy of sseCopies) {
       const expected8d =
-        read0(copy, SCHEDULE_SE_FIELDS.line8aSsWages) +
-        read0(copy, SCHEDULE_SE_FIELDS.line8bForm4137SsTips) +
-        read0(copy, SCHEDULE_SE_FIELDS.line8cForm8919SsWages);
-      checkEqual(
-        issues,
-        "supporting",
-        "line_mismatch",
-        read0(copy, SCHEDULE_SE_FIELDS.line8dTotalWages),
-        expected8d,
-        SCHEDULE_SE_FIELDS.line8dTotalWages,
-      );
+        read0(copy, sseFields.line8aSsWages) + read0(copy, sseFields.line8bForm4137SsTips) + read0(copy, sseFields.line8cForm8919SsWages);
+      checkEqual(issues, "supporting", "line_mismatch", read0(copy, sseFields.line8dTotalWages), expected8d, sseFields.line8dTotalWages);
     }
   }
 }

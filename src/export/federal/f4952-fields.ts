@@ -39,6 +39,10 @@ const FORM_4952_FIELDS_2026 = {
   line4dNetGainFromDisposition: p1("f1_9[0]"),
 } as const;
 
+export function form4952FieldsForYear(taxYear: number) {
+  return taxYear >= 2026 ? FORM_4952_FIELDS_2026 : FORM_4952_FIELDS;
+}
+
 export function form4952Triggered(_input: TaxReturnInput, result: TaxCalculationResult): boolean {
   const form = result.federal.form4952;
   return (form?.totalInvestmentInterestCents ?? 0) > 0 || (form?.electedQualifiedDividendsAndLtcgCents ?? 0) > 0;
@@ -50,7 +54,7 @@ export function mapForm4952Fields(_input: TaxReturnInput, result: TaxCalculation
   const form = federal.form4952;
   if (!form || !form4952Triggered(_input, result)) return out.done();
 
-  const F = federal.taxYear >= 2026 ? FORM_4952_FIELDS_2026 : FORM_4952_FIELDS;
+  const F = form4952FieldsForYear(federal.taxYear);
   const { investmentCombinedCents, investmentNetLongTermCents } = investmentCapitalGains({
     ...federal,
     ...federal.scheduleD,

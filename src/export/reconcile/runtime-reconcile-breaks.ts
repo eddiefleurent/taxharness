@@ -1,5 +1,6 @@
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
+import { acroFormYearPipeline } from "../acroform-year-registry.js";
 import { FORM_461_FIELDS } from "../federal/f461-fields.js";
 import { FORM_982_FIELDS } from "../federal/f982-fields.js";
 import { scheduleCFieldsForYear, scheduleCPartVRowsForYear } from "../federal/f1040sc-fields.js";
@@ -11,7 +12,6 @@ import {
 } from "../federal/f4562-fields.js";
 import { FORM_4684_FIELDS } from "../federal/f4684-fields.js";
 import { FORM_4797_FIELDS, FORM_4797_PART2_LINE10_ROWS } from "../federal/f4797-fields.js";
-import { FORM_4952_FIELDS } from "../federal/f4952-fields.js";
 import { FORM_6252_FIELDS } from "../federal/f6252-fields.js";
 import { FORM_6781_FIELDS } from "../federal/f6781-fields.js";
 import { FORM_8283_SECTION_A_ROWS, FORM_8283_SECTION_B_ROWS } from "../federal/f8283-fields.js";
@@ -312,10 +312,11 @@ export function reconcileBusinessInvestorBreaks(
   }
   const f4952 = primary("f4952");
   if (f4952 && f.form4952) {
-    check(f4952, FORM_4952_FIELDS.line3TotalInvestmentInterest, f.form4952.totalInvestmentInterestCents);
-    check(f4952, FORM_4952_FIELDS.line6NetInvestmentIncome, f.form4952.netInvestmentIncomeCents);
-    check(f4952, FORM_4952_FIELDS.line7DisallowedCarryforward, f.form4952.carryforwardOutCents);
-    check(f4952, FORM_4952_FIELDS.line8InvestmentInterestDeduction, f.form4952.deductibleCents);
+    const f4952Fields = acroFormYearPipeline(f.taxYear).supportingReconcile.f4952;
+    check(f4952, f4952Fields.line3TotalInvestmentInterest, f.form4952.totalInvestmentInterestCents);
+    check(f4952, f4952Fields.line6NetInvestmentIncome, f.form4952.netInvestmentIncomeCents);
+    check(f4952, f4952Fields.line7DisallowedCarryforward, f.form4952.carryforwardOutCents);
+    check(f4952, f4952Fields.line8InvestmentInterestDeduction, f.form4952.deductibleCents);
   }
   const f6252 = primary("f6252");
   if (f6252 && f.form6252) check(f6252, FORM_6252_FIELDS.line26InstallmentGain, f.form6252.recognizedInstallmentGainCents);

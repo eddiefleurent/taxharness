@@ -13,21 +13,14 @@ import { SCHEDULE_1_FIELDS, type Schedule1FieldMap } from "../federal/f1040s1-fi
 import { SCHEDULE_1_2026_FIELDS } from "../federal/f1040s1-fields-2026.js";
 import { hsaScheduleTwoAmounts } from "../federal/f1040s2-fields.js";
 import { SCHEDULE_A_FIELDS } from "../federal/f1040sa-fields.js";
-import { SCHEDULE_E_FIELDS } from "../federal/f1040se-fields.js";
-import { SCHEDULE_SE_FIELDS } from "../federal/f1040sse-fields.js";
 import { FORM_2210_FIELDS } from "../federal/f2210-fields.js";
 import { FORM_2441_FIELDS, type Form2441FieldMap } from "../federal/f2441-fields.js";
 import { FORM_2441_2026_FIELDS } from "../federal/f2441-fields-2026.js";
 import { FORM_6251_FIELDS } from "../federal/f6251-fields.js";
 import { FORM_7206_FIELDS } from "../federal/f7206-fields.js";
-import { FORM_8582_FIELDS } from "../federal/f8582-fields.js";
-import { FORM_8606_FIELDS } from "../federal/f8606-fields.js";
-import { FORM_8815_FIELDS } from "../federal/f8815-fields.js";
-import { FORM_8824_FIELDS } from "../federal/f8824-fields.js";
 import { FORM_8880_FIELDS } from "../federal/f8880-fields.js";
 import { FORM_8889_FIELDS } from "../federal/f8889-fields.js";
 import { FORM_8960_FIELDS } from "../federal/f8960-fields.js";
-import { FORM_8962_FIELDS } from "../federal/f8962-fields.js";
 import { FORM_8995_FIELDS } from "../federal/f8995-fields.js";
 import { FORM_8995A_FIELDS } from "../federal/f8995a-fields.js";
 import type { SupportingIrsFormKey } from "../federal/supporting-forms.js";
@@ -230,18 +223,19 @@ export function reconcileSupportingForms(
 
   const f8582 = primary("f8582");
   if (f8582) {
-    checkNz(f8582, FORM_8582_FIELDS.line9SpecialAllowance, f.form8582?.specialAllowanceCents ?? 0);
+    checkNz(f8582, yearSupporting.f8582.fields.line9SpecialAllowance, f.form8582?.specialAllowanceCents ?? 0);
   }
 
+  const f8606Fields = yearSupporting.f8606;
   const check8606 = (key: SupportingIrsFormKey, form: typeof f.form8606) => {
     const values = primary(key);
     if (!values || !form) return;
     const hasOutflows = form.traditionalIraDistributionsCents > 0 || form.rothConversionCents > 0;
-    check(values, FORM_8606_FIELDS.line14RemainingBasis, hasOutflows ? form.remainingBasisCarryforwardCents : form.totalBasisCents);
-    check(values, FORM_8606_FIELDS.line3TotalBasis, form.totalBasisCents);
-    if (form.rothConversionCents > 0) check(values, FORM_8606_FIELDS.line18TaxableConversion, form.taxableConversionCents);
+    check(values, f8606Fields.line14RemainingBasis, hasOutflows ? form.remainingBasisCarryforwardCents : form.totalBasisCents);
+    check(values, f8606Fields.line3TotalBasis, form.totalBasisCents);
+    if (form.rothConversionCents > 0) check(values, f8606Fields.line18TaxableConversion, form.taxableConversionCents);
     if (form.traditionalIraDistributionsCents > 0)
-      check(values, FORM_8606_FIELDS.line15cTaxableDistribution, form.taxableTraditionalIraDistributionsCents);
+      check(values, f8606Fields.line15cTaxableDistribution, form.taxableTraditionalIraDistributionsCents);
   };
   check8606("f8606", f.form8606);
   check8606("f8606_spouse", f.spouseForm8606);
@@ -281,12 +275,18 @@ export function reconcileSupportingForms(
 
   const f8962 = primary("f8962");
   if (f8962 && f.form8962) {
-    check(f8962, FORM_8962_FIELDS.line24, f.form8962.totalPtcCents);
-    check(f8962, FORM_8962_FIELDS.line25, f.form8962.totalAptcCents);
+    const f8962Year = yearSupporting.f8962;
+    const f8962Fields = f8962Year.fields;
+    check(f8962, f8962Fields.line24, f.form8962.totalPtcCents);
+    check(f8962, f8962Fields.line25, f.form8962.totalAptcCents);
     if (f.form8962.excessAptcCents > 0) {
-      check(f8962, FORM_8962_FIELDS.line29, f.excessAptcRepaymentCents);
+      if (f8962Year.layout === "2026") {
+        check(f8962, f8962Fields.line27, f.form8962.excessAptcCents);
+      } else {
+        check(f8962, f8962Fields.line29, f.excessAptcRepaymentCents);
+      }
     } else {
-      check(f8962, FORM_8962_FIELDS.line26, f.netPremiumTaxCreditCents);
+      check(f8962, f8962Fields.line26, f.netPremiumTaxCreditCents);
     }
   }
 
@@ -294,12 +294,13 @@ export function reconcileSupportingForms(
 
   const sseCopies = copiesOf("f1040sse");
   if (sseCopies && sseCopies.length > 0) {
-    sumCheck(sseCopies, SCHEDULE_SE_FIELDS.line12SelfEmploymentTax, f.seTaxCents);
-    sumCheck(sseCopies, SCHEDULE_SE_FIELDS.line13HalfSeTax, f.deductibleHalfSeTaxCents);
+    const sseFields = yearSupporting.f1040sse;
+    sumCheck(sseCopies, sseFields.line12SelfEmploymentTax, f.seTaxCents);
+    sumCheck(sseCopies, sseFields.line13HalfSeTax, f.deductibleHalfSeTaxCents);
   }
 
   const seForm = primary("f1040se");
-  if (seForm) check(seForm, SCHEDULE_E_FIELDS.line41TotalIncomeOrLoss, f.scheduleEOrdinaryIncomeCents);
+  if (seForm) check(seForm, yearSupporting.f1040se.line41TotalIncomeOrLoss, f.scheduleEOrdinaryIncomeCents);
   const f8995 = primary("f8995");
   if (f8995) check(f8995, FORM_8995_FIELDS.line15QbiDeduction, f.qbiDeductionCents);
   const f8995a = primary("f8995a");
@@ -309,9 +310,9 @@ export function reconcileSupportingForms(
   const f7206 = primary("f7206");
   if (f7206) check(f7206, FORM_7206_FIELDS.line14Deduction, form7206DeductionCents(f.individualBreaks?.seHealthInsurance));
   const f8815 = primary("f8815");
-  if (f8815 && f.form8815) check(f8815, FORM_8815_FIELDS.line14ExcludableInterest, f.form8815.appliedExclusionCents);
+  if (f8815 && f.form8815) check(f8815, yearSupporting.f8815.line14ExcludableInterest, f.form8815.appliedExclusionCents);
   const f8824 = primary("f8824");
-  if (f8824 && f.form8824) check(f8824, FORM_8824_FIELDS.line23RecognizedGain, f.form8824.recognizedGainCents);
+  if (f8824 && f.form8824) check(f8824, yearSupporting.f8824.line23RecognizedGain, f.form8824.recognizedGainCents);
   reconcileBusinessInvestorBreaks(result, forms, issues);
   reconcileOverflowAndMultiCopyForms(result, forms, issues);
   reconcileSupportingContinuations(forms, issues);

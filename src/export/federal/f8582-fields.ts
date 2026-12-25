@@ -72,6 +72,7 @@ const FORM_8582_FIELDS_2026 = {
   partFiveTotalOverallLoss: p2("Table_PartV[0].Total[0].f2_35[0]"),
 } as const;
 
+export const form8582FieldsForYear = (taxYear: number) => (taxYear >= 2026 ? FORM_8582_FIELDS_2026 : FORM_8582_FIELDS);
 export const FORM_8582_MAX_TABLE_ROWS = 5;
 
 export function form8582PartFourRow(index: number, taxYear = 2025) {
