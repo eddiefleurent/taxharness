@@ -270,20 +270,32 @@ describe("equal amounts still verify tax-relevant metadata", () => {
     }
   });
   it("disputes one-sided tax fields and extra records even without money", () => {
-    for (const [a, b] of [
-      [page({ form1099Rs: [{ ...r1099, box7DistributionCode: "1" }] }), page({ form1099Rs: [r1099] })],
-      [page({ w2s: [{ ...employer, box13: { retirementPlan: true } }] }), page({ w2s: [employer] })],
-      [page({ w2s: [employer, { box13: { retirementPlan: true } }] }), page({ w2s: [employer] })],
+    const k1099 = { ...bank, box1aGrossAmount: "1200.00" };
+    const t1098 = { ...bank, box1PaymentsReceived: "4000.00" };
+    const g1099 = { ...bank, box2StateLocalRefund: "800.00" };
+    for (const [a, b, expected] of [
+      [page({ form1099Rs: [{ ...r1099, box7DistributionCode: "1" }] }), page({ form1099Rs: [r1099] }), "form1099Rs (printed fields)"],
+      [page({ form1099Rs: [{ ...r1099, box7IraSepSimple: true }] }), page({ form1099Rs: [r1099] }), "form1099Rs (printed fields)"],
+      [page({ form1099Rs: [{ ...r1099, box2bTotalDistribution: true }] }), page({ form1099Rs: [r1099] }), "form1099Rs (printed fields)"],
+      [page({ form1099Ks: [{ ...k1099, isPersonalOrNonBusiness: true }] }), page({ form1099Ks: [k1099] }), "form1099Ks (printed fields)"],
+      [page({ form1099Ks: [{ ...k1099, state: "CA" }] }), page({ form1099Ks: [k1099] }), "form1099Ks (printed fields)"],
+      [page({ form1098Ts: [{ ...t1098, box8AtLeastHalfTime: true }] }), page({ form1098Ts: [t1098] }), "form1098Ts (printed fields)"],
+      [page({ form1098Ts: [{ ...t1098, box9GraduateStudent: true }] }), page({ form1098Ts: [t1098] }), "form1098Ts (printed fields)"],
+      [page({ form1099Gs: [{ ...g1099, box3RefundTaxYear: 2024 }] }), page({ form1099Gs: [g1099] }), "form1099Gs (printed fields)"],
+      [page({ w2s: [{ ...employer, box13: { retirementPlan: true } }] }), page({ w2s: [employer] }), "w2s (printed fields)"],
+      [page({ w2s: [{ ...employer, box13: { statutoryEmployee: true } }] }), page({ w2s: [employer] }), "w2s (printed fields)"],
+      [page({ w2s: [{ ...employer, box13: { thirdPartySickPay: true } }] }), page({ w2s: [employer] }), "w2s (printed fields)"],
+      [page({ w2s: [employer, { box13: { retirementPlan: true } }] }), page({ w2s: [employer] }), "w2s (record count)"],
     ] as const) {
-      expect(diffNativePages(a, b)).toHaveLength(1);
-      expect(diffNativePages(b, a)).toHaveLength(1);
+      expect(diffNativePages(a, b)).toEqual([expected]);
+      expect(diffNativePages(b, a)).toEqual([expected]);
     }
   });
 });
 
 describe("subset matching preserves every tax-calculation input", () => {
   const iso = { payerOrEmployerName: "Synthetic Co", dateGranted: "2022-01-03", dateExercised: "2025-02-04" };
-  it("disputes Form 3921 reads where each side carries an input the other lacks, but keeps the strictly richer one", () => {
+  it("disputes Form 3921 reads whenever either side omits a price or sharesTransferred", () => {
     const pricesNoShares = page({ form3921s: [{ ...iso, exercisePricePerShare: "5.00", fmvPerShareAtExercise: "9.00" }] });
     const exerciseWithShares = page({ form3921s: [{ ...iso, exercisePricePerShare: "5.00", sharesTransferred: "100" }] });
     expect(diffNativePages(pricesNoShares, exerciseWithShares)).toEqual(["form3921s (printed amounts)"]);
@@ -291,10 +303,9 @@ describe("subset matching preserves every tax-calculation input", () => {
 
     const full = page({ form3921s: [{ ...iso, exercisePricePerShare: "5.00", fmvPerShareAtExercise: "9.00", sharesTransferred: "100" }] });
     expect(diffNativePages(full, exerciseWithShares)).toEqual(["form3921s (printed amounts)"]);
-    expect(pickAgreedNativeRead(exerciseWithShares, full).page.form3921s?.[0]?.sharesTransferred).toBe("100");
-    expect(diffNativePages(full, pricesNoShares)).toEqual([]);
-    const sharesDropped = page({ form3921s: [{ ...iso, exercisePricePerShare: "5.00", fmvPerShareAtExercise: "9.00" }] });
-    expect(pickAgreedNativeRead(full, sharesDropped).page.form3921s?.[0]?.sharesTransferred).toBe("100");
+    expect(diffNativePages(full, pricesNoShares)).toEqual(["form3921s (printed fields)"]);
+    expect(diffNativePages(pricesNoShares, full)).toEqual(["form3921s (printed fields)"]);
+    expect(diffNativePages(full, full)).toEqual([]);
   });
 });
 

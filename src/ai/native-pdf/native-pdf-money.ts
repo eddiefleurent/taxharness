@@ -241,7 +241,7 @@ export function normalizePageToCents(page: NativePageExtraction): { page: Normal
   return { page: { ...normalized, pageKind: page.pageKind, legibility: page.legibility, taxYear: page.taxYear }, issues };
 }
 
-function isMoneyFieldKey(key: string): boolean {
+export function isMoneyFieldKey(key: string): boolean {
   return key.endsWith("Cents") || key.endsWith("Micros");
 }
 
@@ -288,16 +288,19 @@ const ZERO_IS_NOT_OMITTED_KEYS: ReadonlySet<string> = new Set([
 const NESTED_ID_KEYS: ReadonlySet<string> = new Set(["code", "state", "box15State", "month"]);
 const ORDERED_ARRAY_KEYS: ReadonlySet<string> = new Set(["states"]);
 
-export function moneySignatureEntries(record: object): Array<readonly [string, number | string | string[]]> {
+export function moneySignatureEntries(record: object, nested = false): Array<readonly [string, number | string | string[]]> {
   return Object.entries(record)
     .flatMap<readonly [string, number | string | string[]]>(([key, value]) => {
       if (isMoneyFieldKey(key) && typeof value === "number") {
         return value === 0 && !ZERO_IS_NOT_OMITTED_KEYS.has(key) ? [] : [[key, value] as const];
       }
-      if (NESTED_ID_KEYS.has(key) && (typeof value === "string" || typeof value === "number")) return [[key, value] as const];
-      if (key === "box20LocalityName" && typeof value === "string" && value.trim()) return [[key, value.trim().toUpperCase()] as const];
+      if (nested && NESTED_ID_KEYS.has(key) && (typeof value === "string" || typeof value === "number")) return [[key, value] as const];
+      if (nested && key === "box20LocalityName" && typeof value === "string" && value.trim())
+        return [[key, value.trim().toUpperCase()] as const];
       if (Array.isArray(value)) {
-        let signatures = value.filter((row): row is object => row !== null && typeof row === "object").map(moneySignature);
+        let signatures = value
+          .filter((row): row is object => row !== null && typeof row === "object")
+          .map((row) => JSON.stringify(moneySignatureEntries(row, true)));
         if (ORDERED_ARRAY_KEYS.has(key)) {
           while (signatures.at(-1) === "[]") signatures.pop();
         } else {
