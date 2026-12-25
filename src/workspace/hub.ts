@@ -1,7 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { chmodSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { recoverHubCommitJournal, removeHubCommitJournal, stageHubCommitJournal, sweepStaleHubTrash } from "./commit-journal.js";
+import {
+  hasPendingHubRecovery,
+  recoverHubCommitJournal,
+  removeHubCommitJournal,
+  stageHubCommitJournal,
+  sweepStaleHubTrash,
+} from "./commit-journal.js";
 import { type StoreResult, syncDir, writeAtomicReplace } from "./fs-safe.js";
 import {
   HUB_INDEX_FILE,
@@ -38,16 +44,9 @@ const HUB_LOCK_FILE = ".hub-index.lock";
 
 export class HubNotFoundError extends Error {}
 export class HubRuleError extends Error {}
-interface HubReturnView extends HubReturn {
-  state: "workspace" | "missing" | "corrupt";
-}
-interface HubHouseholdView extends HubHousehold {
-  returns: HubReturnView[];
-}
-interface HubListing {
-  revision: number;
-  households: HubHouseholdView[];
-}
+type HubReturnView = HubReturn & { state: "workspace" | "missing" | "corrupt" };
+type HubHouseholdView = HubHousehold & { returns: HubReturnView[] };
+type HubListing = { revision: number; households: HubHouseholdView[] };
 
 function hubRoot(rawRoot: string, create: boolean): string {
   const checked = resolveWorkspaceRoot(rawRoot);
@@ -142,25 +141,31 @@ function newId(prefix: string, index: HubIndex): string {
   }
 }
 
-export function listHub(rawRoot: string, options: { includeArchived?: boolean } = {}): HubListing {
+function withHubReadRecovery<T>(rawRoot: string, fn: (root: string) => T): T {
   const root = hubRoot(rawRoot, false);
-  const index = loadIndex(root);
-  const visible = (archivedAt: string | undefined) => options.includeArchived === true || archivedAt === undefined;
-  const households = index.households
-    .filter((household) => visible(household.archivedAt))
-    .map((household) => ({
-      ...household,
-      returns: index.returns
-        .filter((entry) => entry.householdId === household.id && visible(entry.archivedAt))
-        .sort((a, b) => b.taxYear - a.taxYear || a.createdAt.localeCompare(b.createdAt) || a.workspaceId.localeCompare(b.workspaceId))
-        .map((entry) => ({ ...entry, state: returnState(root, entry.workspaceId) })),
-    }))
-    .sort((a, b) => a.label.localeCompare(b.label) || a.id.localeCompare(b.id));
-  return { revision: index.revision, households };
+  return hasPendingHubRecovery(root) ? withHubLock(rawRoot, fn) : fn(root);
+}
+
+export function listHub(rawRoot: string, options: { includeArchived?: boolean } = {}): HubListing {
+  return withHubReadRecovery(rawRoot, (root) => {
+    const index = loadIndex(root);
+    const visible = (archivedAt: string | undefined) => options.includeArchived === true || archivedAt === undefined;
+    const households = index.households
+      .filter((household) => visible(household.archivedAt))
+      .map((household) => ({
+        ...household,
+        returns: index.returns
+          .filter((entry) => entry.householdId === household.id && visible(entry.archivedAt))
+          .sort((a, b) => b.taxYear - a.taxYear || a.createdAt.localeCompare(b.createdAt) || a.workspaceId.localeCompare(b.workspaceId))
+          .map((entry) => ({ ...entry, state: returnState(root, entry.workspaceId) })),
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label) || a.id.localeCompare(b.id));
+    return { revision: index.revision, households };
+  });
 }
 
 export function readHubIndexAt(rawRoot: string): HubIndex {
-  return loadIndex(hubRoot(rawRoot, false));
+  return withHubReadRecovery(rawRoot, loadIndex);
 }
 
 export function createHousehold(rawRoot: string, label: string, now: string): HubHousehold {
@@ -192,9 +197,7 @@ interface CreateHubReturnRequest {
   now: string;
 }
 
-interface CreateHouseholdWithReturnRequest extends Omit<CreateHubReturnRequest, "householdId"> {
-  householdLabel: string;
-}
+type CreateHouseholdWithReturnRequest = Omit<CreateHubReturnRequest, "householdId"> & { householdLabel: string };
 
 function buildHubReturnEntry(index: HubIndex, householdId: string, request: Omit<CreateHubReturnRequest, "householdId">): HubReturn {
   const entry: HubReturn = {
@@ -248,11 +251,7 @@ export function createHouseholdWithReturn(
     return { next, value: { householdId: household.id, entry } };
   });
 }
-interface HubReturnPatch {
-  label?: string;
-  status?: HubStatus;
-  archived?: boolean;
-}
+type HubReturnPatch = { label?: string; status?: HubStatus; archived?: boolean };
 
 export class FiledAutosaveError extends Error {}
 type HubPatchResult = { entry: HubReturn; head: number; adjusted?: boolean };
@@ -381,17 +380,18 @@ type HubReturnInput = ReturnType<typeof readEffectiveRevisionInput> & {
 };
 
 export function readHubReturnInput(rawRoot: string, id: string): StoreResult<HubReturnInput> {
-  const root = hubRoot(rawRoot, false);
-  const entry = loadIndex(root).returns.find((candidate) => candidate.workspaceId === id);
-  if (!entry) return { ok: false, error: "Return not found." };
-  const ref = workspaceRef(root, id);
-  if (workspaceState(ref) !== "workspace") return { ok: false, error: "Return workspace is missing or corrupted." };
-  const head = readHead(ref);
-  if (!head.ok) return head;
-  const revision = readRevisionBase(ref, head.value.head);
-  if (!revision.ok) return revision;
-  const effective = readEffectiveRevisionInput(ref, revision.value);
-  return { ok: true, value: { entry, head: head.value.head, ref, parent: revision.value.parent, ...effective } };
+  return withHubReadRecovery(rawRoot, (root) => {
+    const entry = loadIndex(root).returns.find((candidate) => candidate.workspaceId === id);
+    if (!entry) return { ok: false, error: "Return not found." };
+    const ref = workspaceRef(root, id);
+    if (workspaceState(ref) !== "workspace") return { ok: false, error: "Return workspace is missing or corrupted." };
+    const head = readHead(ref);
+    if (!head.ok) return head;
+    const revision = readRevisionBase(ref, head.value.head);
+    if (!revision.ok) return revision;
+    const effective = readEffectiveRevisionInput(ref, revision.value);
+    return { ok: true, value: { entry, head: head.value.head, ref, parent: revision.value.parent, ...effective } };
+  });
 }
 
 export function saveHubReturnInput(rawRoot: string, id: string, expectedHead: number, input: Record<string, unknown>, now: string): number {

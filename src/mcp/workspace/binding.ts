@@ -2,6 +2,7 @@ import { stripRootSchema } from "../../pipeline/input/parse-input.js";
 import { rollForward } from "../../tax/carryover-ledger.js";
 import { type TaxReturnInput, type TaxReturnInputDraft, TaxYearSchema } from "../../tax/core/schemas.js";
 import { FiledPacketDraftSchema, type PacketSafeHarbor, rollForwardFromFiledPacket } from "../../tax/index.js";
+import { hasPendingWorkspaceRecovery } from "../../workspace/commit-journal.js";
 import { carryForwardConfirmations } from "../../workspace/confirmations.js";
 import { isRecord } from "../../workspace/fs-safe.js";
 import { sanitizeStoreError, storeErrorFlags } from "../../workspace/lock.js";
@@ -24,6 +25,7 @@ import {
   type WorkspaceHead,
   type WorkspaceRef,
   withLock,
+  withWorkspaceLock,
   workspaceState,
 } from "../../workspace/store.js";
 import { carryForwardProvenance, type SubmittedProvenanceEntry } from "../../workspace/submitted-provenance.js";
@@ -98,11 +100,14 @@ export function resolveExistingWorkspaceRef(raw: unknown, root: string): { ok: t
 export function loadWorkspaceState(raw: unknown, root: string): { ok: true; loaded: WorkspaceLoadedState } | { ok: false; error: string } {
   const resolved = resolveExistingWorkspaceRef(raw, root);
   if (!resolved.ok) return resolved;
-  const head = readHead(resolved.ref);
-  if (!head.ok) return head;
-  const record = readRevision(resolved.ref, head.value.head);
-  if (!record.ok) return record;
-  return { ok: true, loaded: { ref: resolved.ref, head: head.value, record: record.value } };
+  const load = (): { ok: true; loaded: WorkspaceLoadedState } | { ok: false; error: string } => {
+    const head = readHead(resolved.ref);
+    if (!head.ok) return head;
+    const record = readRevision(resolved.ref, head.value.head);
+    if (!record.ok) return record;
+    return { ok: true, loaded: { ref: resolved.ref, head: head.value, record: record.value } };
+  };
+  return hasPendingWorkspaceRecovery(resolved.ref.dir) ? withWorkspaceLock(resolved.ref, load) : load();
 }
 
 export function checkExpectedRevision(expected: unknown, actual: number): { error: string; extra?: Record<string, unknown> } | null {

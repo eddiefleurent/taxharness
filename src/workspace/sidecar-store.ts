@@ -4,12 +4,17 @@ import { ProgressSchema } from "../pipeline/filing-progress.js";
 import { exceedsComplexityLimits } from "../pipeline/input/sanitize.js";
 import { parseReturnJson } from "../security/json-guard.js";
 import { AnswersSchema, EXPECTED_CATEGORIES, InventorySchema, PriorYearReturnSummarySchema } from "../tax/index.js";
-import { inferNextTargetHead, removeWorkspaceCommitJournal, stageWorkspaceCommitJournal } from "./commit-journal.js";
+import {
+  hasPendingWorkspaceRecovery,
+  inferNextTargetHead,
+  removeWorkspaceCommitJournal,
+  stageWorkspaceCommitJournal,
+} from "./commit-journal.js";
 import { applyWorkspaceConfirmations, WorkspaceConfirmationsSchema } from "./confirmations.js";
 import { ArchivedFiledReturnSchema } from "./filed-archive-schema.js";
 import { readFileRegularNoFollow, type StoreResult, writeAtomicReplace } from "./fs-safe.js";
 import { LOCAL_COMPLEXITY_LIMITS, LOCAL_STDIO_MAX_FILE_BYTES } from "./local-limits.js";
-import type { WorkspaceRef } from "./store.js";
+import { type WorkspaceRef, withWorkspaceLock } from "./store.js";
 
 export const SIDECAR_FILE = "sidecar.json";
 export const PriorHintsSchema = z.strictObject({
@@ -52,7 +57,7 @@ export const WorkspaceSidecarSchema = z.strictObject({
 
 export type WorkspaceSidecar = z.infer<typeof WorkspaceSidecarSchema>;
 
-export function readWorkspaceSidecar(ref: WorkspaceRef): StoreResult<WorkspaceSidecar> {
+function readWorkspaceSidecarUnlocked(ref: WorkspaceRef): StoreResult<WorkspaceSidecar> {
   const path = join(ref.dir, SIDECAR_FILE);
   const read = readFileRegularNoFollow(path, LOCAL_STDIO_MAX_FILE_BYTES, "workspace sidecar");
   if (!read.ok) {
@@ -73,6 +78,13 @@ export function readWorkspaceSidecar(ref: WorkspaceRef): StoreResult<WorkspaceSi
     return { ok: false, error: "Invalid workspace sidecar: corrupted metadata file." };
   }
   return { ok: true, value: validated.data };
+}
+
+export function readWorkspaceSidecar(ref: WorkspaceRef): StoreResult<WorkspaceSidecar> {
+  if (hasPendingWorkspaceRecovery(ref.dir)) {
+    return withWorkspaceLock(ref, () => readWorkspaceSidecarUnlocked(ref));
+  }
+  return readWorkspaceSidecarUnlocked(ref);
 }
 
 export function readEffectiveRevisionInput(
