@@ -9,9 +9,11 @@ import {
   RECORD_KEYS,
   RECORD_KINDS,
 } from "../../pipeline/return-merge.js";
+import { scheduleAWithholdingCents } from "../../pipeline/schedule-a-merge.js";
 import { expandDocuments, type SourceFormat, type StructuredImportSink } from "../../pipeline/structured-import.js";
 import type { IngestDocument } from "../../pipeline/types.js";
 import { maskAccountIds, maskedCopyOf } from "../../redaction/index.js";
+import { isRecord } from "../../tax/core/guards.js";
 import {
   CapitalLotSchema,
   FilingStatusSchema,
@@ -243,6 +245,22 @@ export function mergeStructuredIngest(
     form1099Divs: reconciledDivs.records,
     capitalLots: reconciledLots.records,
   };
+  if (isRecord(base.scheduleA)) {
+    const baseParsed = TaxReturnInputSchema.safeParse({
+      ...baseComparable,
+      taxYear: meta.taxYear,
+      filingStatus: meta.filingStatus,
+      state: meta.state,
+    });
+    const mergedParsed = TaxReturnInputSchema.safeParse(merged);
+    if (baseParsed.success && mergedParsed.success && baseParsed.data.scheduleA) {
+      const baseWithheld = scheduleAWithholdingCents(baseParsed.data);
+      const mergedWithheld = scheduleAWithholdingCents(mergedParsed.data);
+      if (baseParsed.data.scheduleA.stateAndLocalTaxesCents === baseWithheld && baseWithheld !== mergedWithheld) {
+        merged.scheduleA = { ...base.scheduleA, stateAndLocalTaxesCents: mergedWithheld };
+      }
+    }
+  }
   const structuredProvenance: StructuredRecordProvenance = {
     form1099Ints: buildProvenanceMap(reconciledInts.records.length - reconciledInts.keptIncoming.length, reconciledInts.keptIncoming, sink),
     form1099Divs: buildProvenanceMap(reconciledDivs.records.length - reconciledDivs.keptIncoming.length, reconciledDivs.keptIncoming, sink),

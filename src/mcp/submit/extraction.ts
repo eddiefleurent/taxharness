@@ -29,7 +29,6 @@ import {
   loadPriorProvenance,
   mergeReconciledWithDraft,
   mergeSubmittedPathDigests,
-  pushIsoMergeWarnings,
 } from "./assembly.js";
 import { checkEngineBoxes, mergeSubmittedLots, reconcileSubmittedPages } from "./crossfoot.js";
 import { LOCAL_SUBMIT_EXTRACTION_TOOL } from "./definition.js";
@@ -47,6 +46,7 @@ import {
   computeDeduplicatedCount,
   maybeAddEmptyReadFinding,
   parseSubmittedDraftBaseline,
+  pushIsoMergeWarnings,
   sanitizeSubmittedDiagnostics,
   summarizeSubmittedDocs,
 } from "./summary.js";
