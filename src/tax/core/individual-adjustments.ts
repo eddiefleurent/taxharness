@@ -1,3 +1,4 @@
+import { resolveTerritoryExclusionMagiContext } from "./form-2555-magi.js";
 import { individualBreaksParamsFor } from "./individual-breaks-params.js";
 import type { LineMath } from "./line-math.js";
 import { sumSafeCents } from "./money.js";
@@ -117,24 +118,14 @@ export function preForm8815SavingsBondAddBackCents(
   return hasForm8815SavingsBondActivity(input, math) ? 0 : reconciledManualSavingsBondExclusionCents(input, math);
 }
 
-function reconciledPossessionExclusionCents(
-  input: Pick<TaxReturnInput, "scheduleA" | "form8582MagiAdjustments">,
-  { line }: Pick<LineMath, "line">,
-): number {
-  return Math.max(
-    line(input.scheduleA?.possessionIncomeExclusionCents ?? 0),
-    line(input.form8582MagiAdjustments?.possessionIncomeExclusionCents ?? 0),
-  );
-}
-
 export function socialSecurityExclusionAddBackCents(
-  input: Pick<TaxReturnInput, "iraDeduction" | "form8815" | "scheduleA" | "form8582MagiAdjustments">,
+  input: Pick<TaxReturnInput, "iraDeduction" | "form8815" | "scheduleA" | "form8582MagiAdjustments" | "federalDependentCredits">,
   math: Pick<LineMath, "line">,
 ): number {
   return sumSafeCents([
     preForm8815SavingsBondAddBackCents(input, math),
     reconciledAdoptionExclusionCents(input, math),
-    reconciledPossessionExclusionCents(input, math),
+    resolveTerritoryExclusionMagiContext(input, math).totalTerritoryAddBackCents,
   ]);
 }
 

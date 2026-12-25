@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from pathlib import Path
 from z3 import And, Bools, BoolVal, Ints, IntVal, Not
@@ -348,3 +349,6 @@ def replay_deduction_election_calculators() -> None:
     if result.returncode or result.stdout.strip() != str(len(cases)):
         raise CheckError(3, f"deduction, election, and safe-harbor calculators engine drift: {result.stderr or result.stdout}")
     print(f"  deduction, election, and safe-harbor calculators replay: {len(cases)} engine cases")
+    capture = os.environ.get("TAXHARNESS_DEDUCTION_ELECTIONS_CAPTURE")
+    if capture:
+        Path(capture).write_text(json.dumps(cases))

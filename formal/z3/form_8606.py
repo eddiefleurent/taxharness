@@ -373,3 +373,18 @@ def prove_form_8606(prove, expect_counterexample) -> None:
         [ret_domain, nt_dist_r <= dup_ret["grossIra"], dup_ret["penEq"],
          Not(dup_ret["totalTaxable"] + nt_dist_r == dup_ret["grossIra"] + dup_ret["pensL"])],
     )
+    for mode in ROUNDING_MODES:
+        clean = form_8606_model(nd_basis, prior_basis, year_end, IntVal(0), conv, mode)
+        swept = form_8606_model(nd_basis, prior_basis, year_end, dist, conv, mode)
+        prove(
+            f"form-8606 {mode} excluding non-traditional codes from line 7 preserves basis when no covered distributions",
+            [base_domain, conv == 0, Not(And(
+                clean["taxableTraditionalIraDistributionsCents"] == 0,
+                clean["remainingBasisCarryforwardCents"] == clean["totalBasisCents"],
+            ))],
+        )
+        expect_counterexample(
+            f"form-8606 {mode} mutant sweeping excluded distribution into line 7 consumes basis",
+            [base_domain, conv == 0, dist > 0, prior_basis > 0,
+             Not(swept["remainingBasisCarryforwardCents"] == swept["totalBasisCents"])],
+        )

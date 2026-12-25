@@ -1,3 +1,4 @@
+import { taxableAmountFor1099R } from "../../tax/core/form-1099r-helpers.js";
 import { isPrimaryAtLeastAge, isSpouseAtLeastAge, taxParamsFor } from "../../tax/core/index.js";
 import { makeLineMath } from "../../tax/core/line-math.js";
 import { sumSafeCents } from "../../tax/core/money.js";
@@ -80,11 +81,6 @@ export const AR_AR1000F_FIELDS = {
 } as const;
 
 const lineOf = (s: StateReturnResult, n: string): number => stateLineCents(s, n) ?? 0;
-const taxable1099R = (f: NonNullable<TaxReturnInputDraft["form1099Rs"]>[number]): number => {
-  if (f.box2aTaxableAmountCents !== undefined) return Math.min(f.box2aTaxableAmountCents, f.box1GrossDistributionCents);
-  const code = (f.box7DistributionCode ?? "7").charAt(0);
-  return code === "G" || code === "H" ? 0 : f.box1GrossDistributionCents;
-};
 const w = wholeDollarDigits;
 const isJoint = (input: TaxReturnInputDraft): boolean => input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse !== true;
 const depCount = (input: TaxReturnInputDraft): number => input.federalDependentCredits?.dependents?.length ?? 0;
@@ -196,7 +192,7 @@ export function mapArAr1000fFields(input: TaxReturnInputDraft, s: StateReturnRes
     sumSafeCents(
       (input.form1099Rs ?? [])
         .filter((f) => (owner === "primary" ? f.owner !== "spouse" : f.owner === "spouse"))
-        .map((f) => taxable1099R(f)),
+        .map((f) => taxableAmountFor1099R(f)),
     );
   const agedSpecialCount =
     (isPrimaryAtLeastAge(input, 65) && retirementTaxableFor("primary") === 0 ? 1 : 0) +

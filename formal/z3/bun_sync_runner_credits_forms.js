@@ -2,7 +2,7 @@ import { makeLineMath } from "../../src/tax/core/line-math.ts";
 import { taxParamsFor } from "../../src/tax/core/params.ts";
 import { calculateForm1099Qs } from "../../src/tax/form-1099q.ts";
 import { calculateForms4137And8919, ssTaxableTipsAndWagesByOwner, tips8919IncomeCents } from "../../src/tax/form-4137-8919.ts";
-import { applyForm8815Exclusion, form8815InputWithKnownAge } from "../../src/tax/form-8815.ts";
+import { applyForm8815Exclusion, calculateForm8815, form8815InputWithKnownAge } from "../../src/tax/form-8815.ts";
 import { evaluateForm8958, evaluateForm8958FromEngine } from "../../src/tax/form-8958.ts";
 import { applyScheduleJTax, evaluateIrc1341, resolveDeductionsWithIrc1341, specialCasesFederalFields } from "../../src/tax/irc-1341.ts";
 import { calculateScheduleH } from "../../src/tax/schedule-h.ts";
@@ -197,16 +197,35 @@ function evalForm8815(c) {
     },
     params.includesSpouseWages,
   );
-  const applied = applyForm8815Exclusion(
-    effInput,
-    params,
-    c.magi,
-    { taxableInterestCents: c.taxInt, usTreasuryInterestCents: c.treas },
-    c.totInc,
-    math,
-    c.s911,
-    c.adoptOverride,
-  );
+  const applied =
+    c.territory !== undefined
+      ? applyForm8815Exclusion(
+          effInput,
+          params,
+          c.magi,
+          { taxableInterestCents: c.taxInt, usTreasuryInterestCents: c.treas },
+          c.totInc,
+          math,
+          c.s911,
+          c.adoptOverride,
+          c.territory,
+        )
+      : applyForm8815Exclusion(
+          effInput,
+          params,
+          c.magi,
+          { taxableInterestCents: c.taxInt, usTreasuryInterestCents: c.treas },
+          c.totInc,
+          math,
+          c.s911,
+          c.adoptOverride,
+        );
+  if (c.territory === undefined) {
+    const direct = calculateForm8815(effInput, params, c.magi, c.taxInt, math, c.s911, c.adoptOverride);
+    if ((direct?.result.magiCents ?? 0) !== (applied.form8815?.magiCents ?? 0)) {
+      throw new RangeError("calculateForm8815 default territoryAddBackCents mismatch");
+    }
+  }
   const r = applied.form8815;
   return {
     present: Boolean(r),

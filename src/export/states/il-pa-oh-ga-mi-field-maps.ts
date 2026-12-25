@@ -8,10 +8,10 @@ import { il1040Checkboxes, pa40Checkboxes } from "./state-checkbox-maps.js";
 import {
   mapStandard,
   otherStateCreditCentsOf,
-  ptetAddbackCentsOf,
   ptetCreditAppliedCentsOf,
   ptetCreditTotalCentsOf,
   ptetExclusionCentsOf,
+  stateAdditionsCentsOf,
   stateLineCents,
   statePaymentsTotal,
   treasuryObligationCentsOf,
@@ -108,14 +108,16 @@ export function mapIl1040Fields(input: Draft, s: StateRes, r: Calc, residency?: 
   const F = IL_1040_FIELDS;
   const isNr = stateLineCents(s, "NR 51") !== undefined;
   const ostcCents = otherStateCreditCentsOf(s);
-  const ptetAddbackCents = ptetAddbackCentsOf(s);
   const ptetAppliedCents = ptetCreditAppliedCentsOf(s);
   const ptetTotalCents = ptetCreditTotalCentsOf(s);
   const line4Cents = stateLineCents(s, "4");
   const additionsCents =
-    ptetAddbackCents > 0 && line4Cents !== undefined
+    line4Cents !== undefined
       ? Math.max(0, sumSafeCents([line4Cents, -r.federal.agiCents]))
-      : (stateLineCents(s, "3") ?? sumSafeCents([input.ilScheduleMOtherAdditionsCents ?? 0, ptetAddbackCents]));
+      : sumSafeCents([
+          stateLineCents(s, "2") ?? 0,
+          stateLineCents(s, "3") ?? sumSafeCents([input.ilScheduleMOtherAdditionsCents ?? 0, stateAdditionsCentsOf(s)]),
+        ]);
   const totalIncomeCents = line4Cents ?? sumSafeCents([r.federal.agiCents, additionsCents]);
   const retirementCents =
     stateLineCents(s, "5") ?? sumSafeCents([r.federal.socialSecurityTaxableCents ?? 0, r.federal.taxableIraAndPensionCents ?? 0]);
@@ -290,9 +292,8 @@ export function mapMi1040Fields(input: TaxReturnInputDraft, s: StateReturnResult
   const F = MI_1040_FIELDS;
   const { count, exemptionCents, blindSpecialCount, specialCents, allowanceCents, rateBps } = miExemptionAmounts(input);
   const seAddbackCents = line(s, "1a");
-  const ptetAddbackCents = ptetAddbackCentsOf(s);
   const ptetTotalCents = ptetCreditTotalCentsOf(s);
-  const additionsCents = sumSafeCents([seAddbackCents, ptetAddbackCents]);
+  const additionsCents = sumSafeCents([seAddbackCents, stateAdditionsCentsOf(s)]);
   const totalIncomeCents = sumSafeCents([r.federal.agiCents, additionsCents]);
   const rawIncomeSubjectCents = sumSafeCents([s.taxableIncomeCents, allowanceCents]);
   const incomeSubjectCents =

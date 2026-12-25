@@ -5,6 +5,7 @@ import {
   linearPhaseoutCents,
   resolvedObbbOvertimeCents,
   resolveForm2555MagiContext,
+  resolveTerritoryExclusionMagiContext,
   steppedPhaseoutCents,
   taperRoundingFor,
 } from "./core/index.js";
@@ -19,6 +20,9 @@ export interface ObbbDeductionsResult {
   form2555ExclusionAddBackCents: number;
   form2555HousingDeductionAddBackCents: number;
   section911AddBackCents: number;
+  puertoRicoExclusionAddBackCents: number;
+  form4563ExclusionAddBackCents: number;
+  totalMagiAddBackCents: number;
   tipsDeductionCents: number;
   overtimeDeductionCents: number;
   seniorDeductionCents: number;
@@ -100,7 +104,9 @@ export function calculateObbbDeductions(
   }
   const warnings: EngineWarning[] = [];
   const form2555Magi = resolveForm2555MagiContext(input, math);
-  const magiCents = sumSafeCents([agiCents, form2555Magi.totalSection911AddBackCents]);
+  const territoryMagi = resolveTerritoryExclusionMagiContext(input, math);
+  const totalMagiAddBackCents = sumSafeCents([form2555Magi.totalSection911AddBackCents, territoryMagi.totalTerritoryAddBackCents]);
+  const magiCents = sumSafeCents([agiCents, totalMagiAddBackCents]);
   let tipsDeductionCents = 0;
   let overtimeDeductionCents = 0;
   let seniorDeductionCents = 0;
@@ -146,6 +152,9 @@ export function calculateObbbDeductions(
       form2555ExclusionAddBackCents: form2555Magi.netExclusionCents,
       form2555HousingDeductionAddBackCents: form2555Magi.housingDeductionCents,
       section911AddBackCents: form2555Magi.totalSection911AddBackCents,
+      puertoRicoExclusionAddBackCents: territoryMagi.puertoRicoExcludedIncomeCents,
+      form4563ExclusionAddBackCents: territoryMagi.form4563ExclusionCents,
+      totalMagiAddBackCents,
       tipsDeductionCents,
       overtimeDeductionCents,
       seniorDeductionCents,

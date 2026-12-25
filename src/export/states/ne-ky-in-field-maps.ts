@@ -6,10 +6,10 @@ import type { FormFieldValues } from "../field-format.js";
 import {
   apportionmentRatioOf,
   otherStateCreditCentsOf,
-  ptetAddbackCentsOf,
   ptetCreditAppliedCentsOf,
   ptetCreditRefundableCentsOf,
   ptetCreditTotalCentsOf,
+  stateAdditionsCentsOf,
   stateLineCents,
   statePaymentsTotal,
   wholeDollarDigits,
@@ -147,7 +147,7 @@ export function mapNe1040nFields(
   const personalCredit = Math.min(bracketTax, lineOf(s, "8"));
   const taxAfterPersonal = Math.max(0, sumSafeCents([bracketTax, -personalCredit]));
   const ostcCents = otherStateCreditCentsOf(s);
-  const ptetAddback = ptetAddbackCentsOf(s);
+  const additions = stateAdditionsCentsOf(s);
   const ptetApplied = ptetCreditAppliedCentsOf(s);
   const ptetTotal = ptetCreditTotalCentsOf(s);
   const prePtetTax = sumSafeCents([s.totalTaxCents, ptetApplied]);
@@ -161,7 +161,7 @@ export function mapNe1040nFields(
   const cdccRefundable = cdccDollars * 100;
   const withholding = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]);
   const totalPayments = sumSafeCents([statePaymentsTotal(s), ptetApplied]);
-  const adjustmentsDecreasing = Math.max(0, sumSafeCents([fedAgi, -deduction, ptetAddback, -s.taxableIncomeCents]));
+  const adjustmentsDecreasing = Math.max(0, sumSafeCents([fedAgi, -deduction, additions, -s.taxableIncomeCents]));
   const dependentCount = input.federalDependentCredits?.dependents?.length ?? 0;
   const exemptionsSelf = 1;
   const exemptionsSpouse = isJoint(input) ? 1 : 0;
@@ -180,8 +180,8 @@ export function mapNe1040nFields(
   put(F.stateLocalTaxes, 0);
   put(F.neItemized, isItemized ? deduction : 0);
   put(F.deduction, deduction);
-  put(F.incomeBeforeAdjustments, Math.max(0, sumSafeCents([fedAgi, -deduction])));
-  put(F.adjustmentsIncreasing, ptetAddback);
+  put(F.incomeBeforeAdjustments, sumSafeCents([fedAgi, -deduction]));
+  put(F.adjustmentsIncreasing, additions);
   put(F.adjustmentsDecreasing, adjustmentsDecreasing);
   put(F.taxableIncome, s.taxableIncomeCents);
   put(F.taxBeforeCredits, bracketTax);

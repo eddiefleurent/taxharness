@@ -105,6 +105,8 @@ export const STATIC_DIAGNOSTIC_MESSAGES: Readonly<Record<string, string>> = {
     "Form 1099-R qualified long-term care exception (code 24) applies to distributions made after December 29, 2025.",
   FORM_5329_CODE_24_EMPLOYER_PLAN_ONLY:
     "Form 1099-R qualified long-term care exception (code 24) applies only to employer retirement plans, not IRAs.",
+  FORM_1099R_EXCESS_RETURN_MISSING_BOX2A:
+    "Form 1099-R excess contribution return (code 8 or P) is missing Box 2a taxable earnings; defaulted to $0 until entered.",
   ELECTIVE_DEFERRAL_AGE_UNCONFIRMED:
     "W-2 Box 12 elective deferrals exceed the IRC section 402(g) limit but could be within the age catch-up ceiling; confirm the filer age to determine whether the excess is added back on Form 1040 line 1h.",
   EXCESS_402G_OWNER_UNCONFIRMED:

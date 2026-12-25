@@ -10,6 +10,7 @@ import {
   otherStateCreditCentsOf,
   ptetAddbackCentsOf,
   ptetExclusionCentsOf,
+  stateAdditionsCentsOf,
   stateLineCents,
   wholeDollarDigits,
 } from "./state-field-map-kit.js";
@@ -207,8 +208,10 @@ export function mapWiForm1Fields(input: TaxReturnInputDraft, s: StateReturnResul
   const line = (n: string): number => stateLineCents(s, n) ?? 0;
   const joint = input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse !== true;
   const fedAgi = r.federal.agiCents;
+  const additions = stateAdditionsCentsOf(s);
+  const afterAdditions = sumSafeCents([fedAgi, additions]);
   const subtractions = sumSafeCents([line("4"), line("4b"), line("4c"), line("4d"), ptetExclusionCentsOf(s)]);
-  const wiIncome = Math.max(0, sumSafeCents([fedAgi, -subtractions]));
+  const wiIncome = Math.max(0, sumSafeCents([afterAdditions, -subtractions]));
   const standardDeduction = line("5");
   const depCount = input.federalDependentCredits?.dependents?.length ?? 0;
   const exemptionCountTotal = (joint ? 2 : 1) + depCount;
@@ -251,8 +254,8 @@ export function mapWiForm1Fields(input: TaxReturnInputDraft, s: StateReturnResul
         [F.fedAgi, fedAgi],
         [F.adjustments, 0],
         [F.wiAgi, fedAgi],
-        [F.additions, 0],
-        [F.afterAdditions, fedAgi],
+        [F.additions, additions],
+        [F.afterAdditions, afterAdditions],
         [F.subtractions, subtractions],
         [F.wiIncome, wiIncome],
         [F.standardDeduction, standardDeduction],

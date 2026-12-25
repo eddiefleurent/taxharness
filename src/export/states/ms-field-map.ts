@@ -1,3 +1,4 @@
+import { taxableAmountFor1099R } from "../../tax/core/form-1099r-helpers.js";
 import { isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../tax/core/index.js";
 import { sumSafeCents } from "../../tax/core/money.js";
 import { miscOwner } from "../../tax/core/params.js";
@@ -8,11 +9,11 @@ import type { FormFieldValues } from "../field-format.js";
 import { ms80105Checkboxes } from "./state-checkbox-maps.js";
 import {
   otherStateCreditCentsOf,
-  ptetAddbackCentsOf,
   ptetCreditAppliedCentsOf,
   ptetCreditRefundableCentsOf,
   ptetCreditTotalCentsOf,
   type StateAmendmentFieldInput,
+  stateAdditionsCentsOf,
   stateLineCents,
   wholeDollarDigits,
 } from "./state-field-map-kit.js";
@@ -91,7 +92,7 @@ export function mapMs80105Fields(
   const deduction = lineOf(s, "3");
   const exemptionTotal = lineOf(s, "4");
   const ostc = otherStateCreditCentsOf(s);
-  const ptetAddback = ptetAddbackCentsOf(s);
+  const additions = stateAdditionsCentsOf(s);
   const ptetApplied = ptetCreditAppliedCentsOf(s);
   const ptetTotal = ptetCreditTotalCentsOf(s);
   const prePtetTax = sumSafeCents([s.totalTaxCents, ptetApplied]);
@@ -110,7 +111,7 @@ export function mapMs80105Fields(
     0,
     sumSafeCents([
       fedAgi,
-      ptetAddback,
+      additions,
       Math.max(0, r.federal.individualBreaks?.educatorExpenses?.deductionCents ?? 0),
       Math.max(0, r.federal.individualBreaks?.studentLoanInterest?.deductionCents ?? 0),
       -lineOf(s, "2"),
@@ -119,7 +120,8 @@ export function mapMs80105Fields(
     ]),
   );
   const msAgi = s.taxableIncomeCents === 0 ? Math.min(derivedMsAgi, msAgiAtFedLessSubtractions) : derivedMsAgi;
-  const adjustmentsPlug = sumSafeCents([fedAgi, -msAgi]);
+  const totalIncome = Math.max(sumSafeCents([fedAgi, additions]), msAgi);
+  const adjustmentsPlug = Math.max(0, sumSafeCents([totalIncome, -msAgi]));
   const deps = depCount(input);
   const seniorPrimary = isPrimaryAtLeastAge(input, 65);
   const seniorSpouse = joint && isSpouseAtLeastAge(input, 65);
@@ -166,7 +168,7 @@ export function mapMs80105Fields(
     (input.form1099Divs ?? []).some(
       (f) => f.owner === "spouse" && sumSafeCents([nz(f.box1aOrdinaryDividendsCents), nz(f.box2aCapitalGainDistCents)]) > 0,
     ) ||
-    (input.form1099Rs ?? []).some((f) => f.owner === "spouse" && (f.box2aTaxableAmountCents ?? f.box1GrossDistributionCents ?? 0) > 0) ||
+    (input.form1099Rs ?? []).some((f) => f.owner === "spouse" && taxableAmountFor1099R(f) > 0) ||
     (input.capitalLots ?? []).some(
       (lot) =>
         lot.owner === "spouse" &&
@@ -249,8 +251,8 @@ export function mapMs80105Fields(
     [F.balanceDue, settlementBalanceDue],
     [F.interestPenaltyDue, 0],
     [F.totalDue, settlementBalanceDue],
-    [F.otherIncomeTaxpayer, fedAgi],
-    [F.totalIncomeTaxpayer, fedAgi],
+    [F.otherIncomeTaxpayer, totalIncome],
+    [F.totalIncomeTaxpayer, totalIncome],
     [F.totalIncomeSpouse, 0],
     [F.totalAdjustmentsTaxpayer, adjustmentsPlug],
     [F.totalAdjustmentsSpouse, 0],

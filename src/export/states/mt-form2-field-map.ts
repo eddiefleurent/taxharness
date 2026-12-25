@@ -4,10 +4,10 @@ import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
 import {
-  ptetAddbackCentsOf,
   ptetCreditAppliedCentsOf,
   ptetCreditRefundableCentsOf,
   ptetCreditTotalCentsOf,
+  stateAdditionsCentsOf,
   stateLineCents,
   wholeDollarDigits,
 } from "./state-field-map-kit.js";
@@ -63,14 +63,13 @@ export function mapMtForm2Fields(input: TaxReturnInputDraft, s: StateReturnResul
   const F = MT_FORM2_FIELDS;
   const fedAgi = r.federal.agiCents;
   const startingBase = lineOf(s, "1");
-  const ptetAddback = ptetAddbackCentsOf(s);
+  const stateAdditions = stateAdditionsCentsOf(s);
   const ptetApplied = ptetCreditAppliedCentsOf(s);
   const ptetTotal = ptetCreditTotalCentsOf(s);
   const line4 = lineOf(s, "4");
   const senior6 = lineOf(s, "6");
   const taxable = s.taxableIncomeCents;
-  const additions4 =
-    ptetAddback > 0 && sumSafeCents([startingBase, line4, -senior6]) < taxable ? sumSafeCents([line4, ptetAddback]) : line4;
+  const additions4 = sumSafeCents([line4, stateAdditions]);
   const subtractions5 = Math.max(0, sumSafeCents([startingBase, additions4, -senior6, -taxable]));
   const taxable7 = Math.max(0, sumSafeCents([startingBase, additions4, -subtractions5, -senior6]));
   const withholding = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]);

@@ -10,11 +10,11 @@ import { KS_K40_FIELDS } from "./ks-k40-fields.js";
 import { ia1040Checkboxes } from "./state-checkbox-maps.js";
 import {
   otherStateCreditCentsOf,
-  ptetAddbackCentsOf,
   ptetCreditAppliedCentsOf,
   ptetCreditCarryforwardCentsOf,
   ptetCreditRefundableCentsOf,
   ptetCreditTotalCentsOf,
+  stateAdditionsCentsOf,
   stateLineCents,
   wholeDollarDigits,
 } from "./state-field-map-kit.js";
@@ -92,8 +92,8 @@ export function mapUtTc40Fields(input: TaxReturnInputDraft, s: StateReturnResult
   const taxYear: TaxYear =
     input.taxYear === 2022 || input.taxYear === 2023 || input.taxYear === 2024 || input.taxYear === 2026 ? input.taxYear : 2025;
   const fedAgi = r.federal.agiCents;
-  const ptetAddback = ptetAddbackCentsOf(s);
-  const totalIncome = sumSafeCents([fedAgi, ptetAddback]);
+  const additions = stateAdditionsCentsOf(s);
+  const totalIncome = sumSafeCents([fedAgi, additions]);
   const subtraction = line("2");
   const taxable = s.taxableIncomeCents;
   const grossTax = computeFlatTaxCents(taxable, UT_RATES[taxYear] ?? 45_000, mode);
@@ -151,7 +151,7 @@ export function mapUtTc40Fields(input: TaxReturnInputDraft, s: StateReturnResult
     text: {
       ...pairsToText([
         [F.fedAgi, fedAgi],
-        [F.additions, ptetAddback],
+        [F.additions, additions],
         [F.totalIncome, totalIncome],
         [F.stateRefund, 0],
         [F.subtractions, subtraction],
@@ -317,10 +317,10 @@ export function mapKsK40Fields(input: TaxReturnInputDraft, s: StateReturnResult,
   const joint = input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse !== true;
   const ksStatus = input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse === true ? "hoh" : input.filingStatus;
   const fedAgi = r.federal.agiCents;
-  const ptetAddback = ptetAddbackCentsOf(s);
+  const additions = stateAdditionsCentsOf(s);
   const ptetApplied = ptetCreditAppliedCentsOf(s);
   const ptetTotal = ptetCreditTotalCentsOf(s);
-  const modifications = sumSafeCents([ptetAddback, -line("2"), -line("2s")]);
+  const modifications = sumSafeCents([additions, -line("2"), -line("2s")]);
   const ksAgi = sumSafeCents([fedAgi, modifications]);
   const deduction = line("3");
   const exemption = line("4");

@@ -1,117 +1,32 @@
-import { type ChildProcess, spawn } from "node:child_process";
-import {
-  existsSync,
-  lstatSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
-  unlinkSync,
-  utimesSync,
-  writeFileSync,
-} from "node:fs";
-import { hostname, tmpdir, uptime } from "node:os";
+import { spawn } from "node:child_process";
+import { existsSync, lstatSync, readFileSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import * as fc from "fast-check";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { normalizeLockHost, tryWithFileLock, WorkspaceBusyError, withFileLock, withFileLockAsync } from "../../src/workspace/lock.js";
+import {
+  children,
+  cleanupLockTestResources,
+  DAY_MS,
+  deadPid,
+  expectAsyncGateRelease,
+  expectSyncGateRelease,
+  HOST,
+  hostBootSeconds,
+  LOCK_MODULE_PATH,
+  lockLine,
+  OVER_CAP_MS,
+  processStartSeconds,
+  raceWorkerScript,
+  runBunToExit,
+  spawnBunUntilMarker,
+  spawnSleeper,
+  stopChild,
+  tempRoot,
+  waitUntil,
+} from "./workspace-lock-helpers.js";
 
-const HOST = normalizeLockHost(hostname());
-const TOKEN = "00000000-0000-4000-8000-000000000001";
-const OVER_CAP_MS = 11 * 60_000;
-const DAY_MS = 24 * 60 * 60_000;
-
-const roots: string[] = [];
-const children: ChildProcess[] = [];
-
-function tempRoot(): string {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "taxharness-lock-")));
-  roots.push(root);
-  return root;
-}
-
-function lockLine(host: string, pid: number, started: number): string {
-  return `${host} ${pid} ${started} ${TOKEN}`;
-}
-
-function hostBootSeconds(): number {
-  return Math.round(Date.now() / 1000 - uptime());
-}
-
-function processStartSeconds(): number {
-  return Math.round(Date.now() / 1000 - process.uptime());
-}
-
-async function spawnSleeper(): Promise<{ child: ChildProcess; pid: number }> {
-  const child = spawn(process.execPath, ["-e", 'process.stdout.write("READY"); setInterval(() => {}, 10_000);'], {
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  children.push(child);
-  await new Promise<void>((resolve, reject) => {
-    child.stdout?.once("data", () => resolve());
-    child.once("error", reject);
-    child.once("exit", (code) => reject(new Error(`sleeper exited early: ${String(code)}`)));
-  });
-  if (typeof child.pid !== "number") throw new Error("Child process missing pid");
-  return { child, pid: child.pid };
-}
-
-async function stopChild(child: ChildProcess): Promise<void> {
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  const closed = new Promise<void>((resolve) => child.once("close", () => resolve()));
-  child.kill("SIGKILL");
-  await closed;
-}
-
-async function deadPid(): Promise<number> {
-  const { child, pid } = await spawnSleeper();
-  await stopChild(child);
-  return pid;
-}
-
-function expectSyncGateRelease(lockPath: string, gateContents: string, expected: string): void {
-  const startedAt = Date.now();
-  const result = withFileLock(lockPath, () => {
-    writeFileSync(`${lockPath}.break`, gateContents);
-    return expected;
-  });
-  expect(result).toBe(expected);
-  expect(Date.now() - startedAt).toBeLessThan(1_000);
-  expect(existsSync(lockPath)).toBe(true);
-  unlinkSync(`${lockPath}.break`);
-}
-
-async function expectAsyncGateRelease(lockPath: string, gateContents: string, expected: string, lockRemaining: boolean): Promise<void> {
-  let maxTimerGapMs = 0;
-  let lastTickAt = Date.now();
-  let timer: ReturnType<typeof setInterval> | undefined;
-  try {
-    const result = await withFileLockAsync(lockPath, async () => {
-      writeFileSync(`${lockPath}.break`, gateContents);
-      lastTickAt = Date.now();
-      timer = setInterval(() => {
-        const now = Date.now();
-        maxTimerGapMs = Math.max(maxTimerGapMs, now - lastTickAt);
-        lastTickAt = now;
-      }, 5);
-      return expected;
-    });
-    expect(result).toBe(expected);
-  } finally {
-    if (timer) clearInterval(timer);
-  }
-  expect(maxTimerGapMs).toBeLessThan(30);
-  expect(existsSync(lockPath)).toBe(lockRemaining);
-}
-
-afterEach(async () => {
-  await Promise.all(children.map((child) => stopChild(child)));
-  children.length = 0;
-  for (const root of roots) rmSync(root, { recursive: true, force: true });
-  roots.length = 0;
-});
+afterEach(cleanupLockTestResources);
 
 describe("Same-host stale lock boot-time and age bounds", () => {
   it("recovers backdated same-host locks held by another live PID via sync and async lock APIs", async () => {
@@ -467,37 +382,7 @@ describe("Sidecar gate serialization and inode-verified release", () => {
     writeFileSync(lockPath, lockLine(HOST, exited, Math.round(Date.now() / 1000)));
     writeFileSync(counterPath, "0");
 
-    const lockModulePath = fileURLToPath(new URL("../../src/workspace/lock.ts", import.meta.url));
-    const workerScript = `
-      import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
-      import { WorkspaceBusyError, withFileLock, withFileLockAsync } from ${JSON.stringify(lockModulePath)};
-      const [lockPath, counterPath, activePath, id] = process.argv.slice(1);
-      let wins = 0;
-      let overlaps = 0;
-      for (let i = 0; i < 6; i += 1) {
-        const useAsync = (Number(id) + i) % 2 === 1;
-        const critical = () => {
-          if (existsSync(activePath)) overlaps += 1;
-          writeFileSync(activePath, id);
-          const count = Number(readFileSync(counterPath, "utf8"));
-          const until = Date.now() + 3;
-          while (Date.now() < until) {}
-          writeFileSync(counterPath, String(count + 1));
-          unlinkSync(activePath);
-          wins += 1;
-        };
-        try {
-          if (useAsync) {
-            await withFileLockAsync(lockPath, async () => { critical(); });
-          } else {
-            withFileLock(lockPath, critical);
-          }
-        } catch (err) {
-          if (!(err instanceof WorkspaceBusyError)) throw err;
-        }
-      }
-      process.stdout.write(JSON.stringify({ wins, overlaps }));
-    `;
+    const workerScript = raceWorkerScript();
 
     const workerCount = 5;
     const results = await Promise.all(
@@ -531,6 +416,109 @@ describe("Sidecar gate serialization and inode-verified release", () => {
     expect(Number(readFileSync(counterPath, "utf8"))).toBe(totalWins);
     expect(existsSync(lockPath)).toBe(false);
     expect(existsSync(`${lockPath}.break`)).toBe(false);
+  }, 15_000);
+
+  it("clears contested sync and async locks from live Process A so live Process B acquires within 1s", async () => {
+    const root = tempRoot();
+    const { pid: gatePid } = await spawnSleeper();
+    const liveGate = lockLine(HOST, gatePid, Math.round(Date.now() / 1000));
+    const syncLock = join(root, ".cross-sync.lock");
+    const asyncLock = join(root, ".cross-async.lock");
+    const processAScript = `
+      import { existsSync, writeFileSync } from "node:fs";
+      import { withFileLock, withFileLockAsync } from ${JSON.stringify(LOCK_MODULE_PATH)};
+      const [syncLock, asyncLock, liveGate] = process.argv.slice(1);
+      const syncOut = withFileLock(syncLock, () => {
+        writeFileSync(syncLock + ".break", liveGate);
+        return "a-sync";
+      });
+      if (syncOut !== "a-sync" || !existsSync(syncLock)) process.exit(2);
+      const asyncOut = await withFileLockAsync(asyncLock, async () => {
+        writeFileSync(asyncLock + ".break", liveGate);
+        return "a-async";
+      });
+      if (asyncOut !== "a-async" || !existsSync(asyncLock)) process.exit(3);
+      process.stdout.write("RELEASED\\n");
+      setInterval(() => {}, 10_000);
+    `;
+    const { child: childA, pid: pidA } = await spawnBunUntilMarker(processAScript, [syncLock, asyncLock, liveGate], "RELEASED");
+
+    expect(existsSync(syncLock)).toBe(true);
+    expect(existsSync(asyncLock)).toBe(true);
+
+    const clearedAt = Date.now();
+    unlinkSync(`${syncLock}.break`);
+    unlinkSync(`${asyncLock}.break`);
+
+    expect(await waitUntil(() => !existsSync(syncLock) && !existsSync(asyncLock), 1_000)).toBe(true);
+    expect(Date.now() - clearedAt).toBeLessThan(1_000);
+    expect(() => process.kill(pidA, 0)).not.toThrow();
+
+    expect(withFileLock(syncLock, () => "b-sync-from-sync")).toBe("b-sync-from-sync");
+    expect(await withFileLockAsync(syncLock, async () => "b-async-from-sync")).toBe("b-async-from-sync");
+    expect(withFileLock(asyncLock, () => "b-sync-from-async")).toBe("b-sync-from-async");
+    expect(await withFileLockAsync(asyncLock, async () => "b-async-from-async")).toBe("b-async-from-async");
+    await stopChild(childA);
+  }, 15_000);
+
+  it("lets a short-lived process exit cleanly after queuing deferred cleanup without hanging on timers", async () => {
+    const root = tempRoot();
+    const { pid: gatePid } = await spawnSleeper();
+    const liveGate = lockLine(HOST, gatePid, Math.round(Date.now() / 1000));
+    const lockPath = join(root, ".short-lived.lock");
+    const cliScript = `
+      import { writeFileSync } from "node:fs";
+      import { withFileLock } from ${JSON.stringify(LOCK_MODULE_PATH)};
+      const [lockPath, liveGate] = process.argv.slice(1);
+      withFileLock(lockPath, () => {
+        writeFileSync(lockPath + ".break", liveGate);
+      });
+    `;
+    const startedAt = Date.now();
+    const exitCode = await runBunToExit(cliScript, [lockPath, liveGate], 2_500);
+
+    expect(exitCode).toBe(0);
+    expect(Date.now() - startedAt).toBeLessThan(2_000);
+    expect(existsSync(lockPath)).toBe(true);
+    unlinkSync(`${lockPath}.break`);
+    expect(withFileLock(lockPath, () => "recovered-after-cli-exit")).toBe("recovered-after-cli-exit");
+  }, 15_000);
+
+  it("preserves replacement locks and symlinks when deferred cleanup retries after .break clears", async () => {
+    const root = tempRoot();
+    const { pid: gatePid } = await spawnSleeper();
+    const liveGate = lockLine(HOST, gatePid, Math.round(Date.now() / 1000));
+    const replacedLock = join(root, ".deferred-replaced.lock");
+    const symLock = join(root, ".deferred-sym.lock");
+    const decoy = join(root, "decoy.txt");
+    writeFileSync(decoy, "keep-decoy");
+    const processAScript = `
+      import { writeFileSync } from "node:fs";
+      import { withFileLock } from ${JSON.stringify(LOCK_MODULE_PATH)};
+      const [replacedLock, symLock, liveGate] = process.argv.slice(1);
+      withFileLock(replacedLock, () => { writeFileSync(replacedLock + ".break", liveGate); });
+      withFileLock(symLock, () => { writeFileSync(symLock + ".break", liveGate); });
+      process.stdout.write("QUEUED\\n");
+      setInterval(() => {}, 10_000);
+    `;
+    const { child: childA } = await spawnBunUntilMarker(processAScript, [replacedLock, symLock, liveGate], "QUEUED");
+
+    unlinkSync(replacedLock);
+    writeFileSync(replacedLock, liveGate);
+    const newerIno = lstatSync(replacedLock, { bigint: true }).ino;
+    unlinkSync(symLock);
+    symlinkSync(decoy, symLock);
+
+    unlinkSync(`${replacedLock}.break`);
+    unlinkSync(`${symLock}.break`);
+    await new Promise((resolve) => setTimeout(resolve, 350));
+
+    expect(existsSync(replacedLock)).toBe(true);
+    expect(lstatSync(replacedLock, { bigint: true }).ino).toBe(newerIno);
+    expect(readFileSync(replacedLock, "utf8")).toBe(liveGate);
+    expect(lstatSync(symLock).isSymbolicLink()).toBe(true);
+    expect(readFileSync(decoy, "utf8")).toBe("keep-decoy");
+    await stopChild(childA);
   }, 15_000);
 });
 

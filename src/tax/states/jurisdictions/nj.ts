@@ -22,6 +22,7 @@ import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import { structuredScheduleEStateAmounts } from "../schedule-e-structured.js";
 import type { StateFederalContext, StateModule } from "../types.js";
 import { NJ_PROP_TAX_PRINCIPAL_RESIDENCE_WARNING, njPartYearOutcome, njPropertyTaxOutcome } from "./nj-credits.js";
+import { njW2WagesCents, njWagesCents } from "./nj-wages.js";
 
 const NJ_SINGLE_BRACKETS = [20_000, 35_000, 40_000, 75_000, 500_000, 1_000_000];
 const NJ_SINGLE_RATES = [14_000, 17_500, 35_000, 55_250, 63_700, 89_700, 107_500];
@@ -113,7 +114,7 @@ export const NJ_STATE_MODULE: StateModule<"NJ"> = {
   calculate(input, federal, math) {
     const { line } = math;
     const useJointSchedule = input.filingStatus === "mfj" || input.filingStatus === "hoh";
-    const wagesCents = federal.wagesCents;
+    const wagesCents = njWagesCents(input, federal, math);
     const muni = stateMuniInterestSummary(input, "NJ", math);
     const interestCents = line(sumSafeCents([...input.form1099Ints.map((form) => form.box1InterestCents), muni.taxableIntCents]));
     const dividendsCents = taxableAfter(
@@ -221,7 +222,7 @@ export const NJ_STATE_MODULE: StateModule<"NJ"> = {
       } else {
         const attributedCents = sumSafeCents(
           otherEligibleOwners.flatMap((owner) => [
-            sumSafeCents(input.w2s.filter((w2) => w2.owner === owner).map((w2) => w2.box1WagesCents)),
+            sumSafeCents(input.w2s.filter((w2) => w2.owner === owner).map(njW2WagesCents)),
             sumSafeCents(input.form1099Ints.filter((form) => form.owner === owner).map((form) => form.box1InterestCents)),
             sumSafeCents(
               input.form1099Divs
@@ -291,6 +292,7 @@ export const NJ_STATE_MODULE: StateModule<"NJ"> = {
       amountOwedLine: "79",
       ...(warnings.length > 0 && { warnings }),
       lines: [
+        { line: "15", label: "Wages, salaries, tips, and other employee compensation", amountCents: wagesCents },
         { line: "16a", label: "New Jersey taxable interest", amountCents: interestCents },
         ...(dividendsCents > 0 ? [{ line: "17", label: "New Jersey taxable dividends", amountCents: dividendsCents }] : []),
         { line: "19", label: "Net gains from disposition of property", amountCents: gainsCents },

@@ -29,6 +29,7 @@ export {
   unusedStateEstimatedPaymentWarnings,
 } from "./estimated-payments.js";
 export { CA_YEARS } from "./jurisdictions/ca-parameters.js";
+export { njW2WagesCents } from "./jurisdictions/nj-wages.js";
 export { orFederalTaxSubtractionCents } from "./jurisdictions/or-federal-subtraction.js";
 export { getLoadedStateModule, hasStateModuleLoader, loadStateModule } from "./loader.js";
 export {

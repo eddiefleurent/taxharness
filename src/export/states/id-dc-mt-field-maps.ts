@@ -6,8 +6,8 @@ import type { StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
 import {
   otherStateCreditCentsOf,
-  ptetAddbackCentsOf,
   ptetCreditTotalCentsOf,
+  stateAdditionsCentsOf,
   stateLineCents,
   treasuryObligationCentsOf,
   wholeDollarDigits,
@@ -125,9 +125,9 @@ function pairs(pairsList: ReadonlyArray<readonly [string, number]>): Record<stri
 export function mapId40Fields(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult): FormFieldValues {
   const F = ID_40_FIELDS;
   const fedAgi = r.federal.agiCents;
-  const ptetAddback = ptetAddbackCentsOf(s);
+  const additions = stateAdditionsCentsOf(s);
   const ptetTotal = ptetCreditTotalCentsOf(s);
-  const totalIncome = sumSafeCents([fedAgi, ptetAddback]);
+  const totalIncome = sumSafeCents([fedAgi, additions]);
   const taxable = s.taxableIncomeCents;
   const qbi = r.federal.qbiDeductionCents;
   const ssCents = r.federal.socialSecurityTaxableCents ?? 0;
@@ -172,7 +172,7 @@ export function mapId40Fields(input: TaxReturnInputDraft, s: StateReturnResult, 
   const householdSpouse = joint ? 1 : 0;
   const text: Record<string, string> = pairs([
     [F.federalAgi, fedAgi],
-    [F.additions, ptetAddback],
+    [F.additions, additions],
     [F.totalIncome, totalIncome],
     [F.subtractions, subtractions10],
     [F.adjustedIncome, adjusted11],

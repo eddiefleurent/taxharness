@@ -1,6 +1,6 @@
 import { calculateScheduleDTaxWorksheet, ordinaryIncomeTax } from "./brackets.js";
 import type { EngineWarning } from "./core/engine-warning.js";
-import { d, resolveForm2555MagiContext } from "./core/index.js";
+import { d, resolveForm2555MagiContext, resolveTerritoryExclusionMagiContext } from "./core/index.js";
 import type { LineMath } from "./core/line-math.js";
 import { formatUsd, sumSafeCents } from "./core/money.js";
 import type { ReturnTaxParams } from "./core/params.js";
@@ -191,10 +191,14 @@ export function form2555RegularTax(
 export function form2555AgiItems(input: TaxReturnInput, params: ReturnTaxParams, math: LineMath) {
   const f = calculateForm2555(input, params, math);
   const people = f?.people ?? [];
+  const totalSection911AddBackCents = resolveForm2555MagiContext(input, math, f).totalSection911AddBackCents;
+  const totalTerritoryAddBackCents = resolveTerritoryExclusionMagiContext(input, math).totalTerritoryAddBackCents;
   return {
     schedule1Line8dCents: -(f?.netExclusionCents ?? 0),
     schedule1Line24jCents: f?.housingDeductionCents ?? 0,
-    totalSection911AddBackCents: resolveForm2555MagiContext(input, math, f).totalSection911AddBackCents,
+    totalSection911AddBackCents,
+    totalTerritoryAddBackCents,
+    foreignAndTerritoryAddBackCents: sumSafeCents([totalSection911AddBackCents, totalTerritoryAddBackCents]),
     primaryExcludedForeignEarnedIncomeCents: sumSafeCents(people.filter((p) => p.owner === "primary").map((p) => p.totalExclusionCents)),
     spouseExcludedForeignEarnedIncomeCents: sumSafeCents(people.filter((p) => p.owner === "spouse").map((p) => p.totalExclusionCents)),
   };

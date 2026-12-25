@@ -1,10 +1,10 @@
 import { ageConsistencyWarnings } from "./age-consistency-warnings.js";
-import { businessConsistencyWarnings, normalizeStatutoryEmployeeW2s } from "./business-consistency-warnings.js";
+import { businessConsistencyWarnings } from "./business-consistency-warnings.js";
 import type { CapitalLotContext } from "./capital-lot-context.js";
 import { capitalWarnings, capitalWarningsWithContext, nondividendDistributionWarnings } from "./capital-warnings.js";
 import { isGenericSection125Box14Code } from "./core/box14-ny.js";
 import type { EngineWarning, WarningTargetGroup } from "./core/engine-warning.js";
-import { isW2Jurisdiction, sumW2Box12CodeByOwner } from "./core/index.js";
+import { isW2Jurisdiction, normalizeStatutoryEmployeeW2s, sumW2Box12CodeByOwner } from "./core/index.js";
 import { formatUsd, sumSafeCents } from "./core/money.js";
 import { miscOwner, TAX_PARAMS, taxParamsFor } from "./core/params.js";
 import type { TaxReturnInput, W2 } from "./core/schemas.js";

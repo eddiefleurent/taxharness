@@ -212,11 +212,11 @@ def _ordered_multi_item() -> dict[str, list[str]]:
         ],
         "src/tax/dependent-credits-special.ts": [
             'export const UNCOLLECTED_FICA_BOX12_CODES = ["A", "B", "M", "N"] as const;',
-            "export function schedule8812Exclusions(\n  facts: FederalDependentCreditsInput,\n  { line }: LineMath,\n  form2555AddBackCents = 0,\n): Schedule8812ExclusionLines {",
+            "export function schedule8812Exclusions(\n  facts: FederalDependentCreditsInput,\n  { line }: LineMath,\n  form2555AddBackCents = 0,\n  territoryAddBackCents = 0,\n): Schedule8812ExclusionLines {",
             "const line2aCents = line(facts.puertoRicoExcludedIncomeCents ?? 0);",
             "const line2bCents = Math.max(line(facts.form2555ExclusionCents ?? 0), form2555AddBackCents);",
             "const line2cCents = line(facts.form4563ExclusionCents ?? 0);",
-            "const line2dCents = sumSafeCents([line2aCents, line2bCents, line2cCents]);",
+            "const line2dCents = sumSafeCents([line2bCents, Math.max(sumSafeCents([line2aCents, line2cCents]), territoryAddBackCents)]);",
             "export function schedule8812UncollectedFicaAndRrtaCents(",
             "const rrtaTier1TaxCents = line(sumSafeCents(includedW2s.map((w2) => w2.rrtaTier1TaxCents ?? 0)));",
             "return { uncollectedFicaCents, rrtaTier1TaxCents };",

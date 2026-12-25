@@ -16,7 +16,15 @@ import {
   resolveTargetCategories,
   type ScannerCategory,
 } from "./mutants.ts";
-import { type CertifiedReplay, certify, loadReplayCapture, REPLAY_RUNNER, resolveOracleCapturePaths, run } from "./oracles.ts";
+import {
+  CERTIFIED_SIDECAR_RUNNERS,
+  type CertifiedReplay,
+  certify,
+  loadReplayCapture,
+  REPLAY_RUNNER,
+  resolveOracleCapturePaths,
+  run,
+} from "./oracles.ts";
 import { type Outcome, reportMutationRun } from "./report.ts";
 import { parseShardSpec } from "../../scripts/verify/shard-spec.ts";
 import { mutantsForShard } from "./shard.ts";
@@ -135,12 +143,12 @@ async function resolveCertifiedOracles(
   firstDir: string,
   scratch: string,
   oracleDir?: string,
-): Promise<{ replay: CertifiedReplay; replayPath: string; gapPath: string }> {
+): Promise<{ replay: CertifiedReplay; replayPath: string; gapPath: string; sidecarPaths: Record<string, string> }> {
   if (oracleDir !== undefined && oracleDir.length > 0) {
-    const { replayPath, gapPath } = resolveOracleCapturePaths(oracleDir);
-    const loaded = loadReplayCapture(replayPath, gapPath);
+    const { replayPath, gapPath, sidecarPaths } = resolveOracleCapturePaths(oracleDir);
+    const loaded = loadReplayCapture(replayPath, gapPath, sidecarPaths);
     if (loaded !== null) {
-      return { replay: loaded, replayPath, gapPath };
+      return { replay: loaded, replayPath, gapPath, sidecarPaths };
     }
   }
   const replay = await certify(pythonPath, firstDir, scratch);
@@ -230,7 +238,7 @@ async function main(): Promise<number> {
     const controlDir = path.join(scratch, "control");
     prepareCopy(controlDir);
     const firstDir = required(dirs[0], "first worker dir");
-    const [{ replay, replayPath, gapPath }, anchors] = await Promise.all([
+    const [{ replay, replayPath, gapPath, sidecarPaths }, anchors] = await Promise.all([
       resolveCertifiedOracles(pythonPath, firstDir, scratch, oracleDir),
       anchorVerdicts(pythonPath, live),
     ]);
@@ -238,10 +246,13 @@ async function main(): Promise<number> {
     const activeTargets = targets.filter((t) => liveRels.has(t.rel));
     const rows = Object.values(replay.certified).reduce((acc, list) => acc + list.length, 0);
     const verdicts = await runPersistentMutationEvaluation(
-      { dirs, controlDir, replayPath, gapPath, replay, activeTargets },
+      { dirs, controlDir, replayPath, gapPath, sidecarPaths, replay, activeTargets },
       live,
     );
-    console.log(`oracle: ${rows} Z3-certified rows from ${REPLAY_RUNNER} and ${replay.gapCases.length} federal gap-sweep rows; pristine engine agrees`);
+    const sidecarSummary = CERTIFIED_SIDECAR_RUNNERS.map(
+      (spec) => `${replay.sidecarCases?.[spec.id]?.length ?? (spec.id === "gap-sweep" ? replay.gapCases.length : 0)} ${spec.id}`,
+    ).join(", ");
+    console.log(`oracle: ${rows} Z3-certified rows from ${REPLAY_RUNNER} and sidecar rows (${sidecarSummary}); pristine engine agrees`);
     const outcomes: Outcome[] = live.map((mutant) => ({ mutant, ...required(verdicts.get(mutant.id), `verdict for ${mutant.id}`), anchor: anchors.get(mutant.id) ?? null }));
     const equivalents = outcomes.filter((o) => equivalentIds.has(o.mutant.id));
     const stale = equivalents.filter((o) => o.killer !== null);

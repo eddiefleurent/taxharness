@@ -8,10 +8,12 @@ import { parseExportInput } from "../parse-export-input.js";
 import { ohIt1040Checkboxes } from "./state-checkbox-maps.js";
 import {
   mapStandard,
+  muniAddbackCentsOf,
   otherStateCreditCentsOf,
   ptetAddbackCentsOf,
   ptetCreditAppliedCentsOf,
   ptetCreditTotalCentsOf,
+  stateAdditionsCentsOf,
   stateLineCents,
   wholeDollarDigits,
 } from "./state-field-map-kit.js";
@@ -40,6 +42,7 @@ export const OH_IT1040_FIELDS = {
   amountDue: "L22",
   overpayment: "L23",
   refund: "L26",
+  schedAMuniAddback: "SchedA_L1",
   schedAPtetAddback: "SchedA_L2",
   schedATotalAdditions: "SchedA_L12",
   schedCNonresidentCredit: "SchedC_L37",
@@ -78,7 +81,9 @@ export function mapOhIt1040Fields(
   const F = OH_IT1040_FIELDS;
   const exemptionCents = line(s, "4");
   const ostcCents = otherStateCreditCentsOf(s);
+  const muniAddbackCents = muniAddbackCentsOf(s);
   const ptetAddbackCents = ptetAddbackCentsOf(s);
+  const additionsCents = stateAdditionsCentsOf(s);
   const ptetAppliedCents = ptetCreditAppliedCentsOf(s);
   const ptetTotalCents = ptetCreditTotalCentsOf(s);
   const prePtetTaxCents = sumSafeCents([s.totalTaxCents, ptetAppliedCents]);
@@ -101,14 +106,15 @@ export function mapOhIt1040Fields(
       owed: [F.taxDue, F.amountDue],
     },
     [
-      ...(ptetAddbackCents > 0
+      ...(additionsCents > 0
         ? ([
-            [F.additions, w(ptetAddbackCents)],
-            [F.schedAPtetAddback, w(ptetAddbackCents)],
-            [F.schedATotalAdditions, w(ptetAddbackCents)],
+            [F.additions, w(additionsCents)],
+            ...(muniAddbackCents > 0 ? ([[F.schedAMuniAddback, w(muniAddbackCents)]] as const) : []),
+            ...(ptetAddbackCents > 0 ? ([[F.schedAPtetAddback, w(ptetAddbackCents)]] as const) : []),
+            [F.schedATotalAdditions, w(additionsCents)],
           ] as const)
         : []),
-      [F.deductions, w(Math.max(0, sumSafeCents([line(s, "1"), ptetAddbackCents, -ohioAgiCents])))],
+      [F.deductions, w(Math.max(0, sumSafeCents([line(s, "1"), additionsCents, -ohioAgiCents])))],
       [F.ohioAgi, w(ohioAgiCents)],
       [F.exemption, w(exemptionCents)],
       [F.businessIncome, w(biz.taxableBusinessCents)],

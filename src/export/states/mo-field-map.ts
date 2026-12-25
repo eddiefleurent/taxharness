@@ -6,10 +6,10 @@ import type { StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
 import {
   otherStateCreditCentsOf,
-  ptetAddbackCentsOf,
   ptetCreditAppliedCentsOf,
   ptetCreditCarryforwardCentsOf,
   type StateAmendmentFieldInput,
+  stateAdditionsCentsOf,
   stateLineCents,
   wholeDollarDigits,
 } from "./state-field-map-kit.js";
@@ -133,9 +133,9 @@ export function mapMoMo1040Fields(
   const taxBeforeCredits = lineOf(s, "7");
   const wftc = s.lines.find((row) => row.line === "8" && row.label.includes("Working Family"))?.amountCents ?? 0;
   const ostc = otherStateCreditCentsOf(s);
-  const ptetAddback = ptetAddbackCentsOf(s);
+  const additions = stateAdditionsCentsOf(s);
   const ptetCredit = ptetCreditAppliedCentsOf(s);
-  const totalIncomeY = sumSafeCents([fedAgi, ptetAddback]);
+  const totalIncomeY = sumSafeCents([fedAgi, additions]);
   const hohQssExemption = input.filingStatus === "hoh" || isQss(input) ? 140_000 : 0;
   const standardOrItemized = Math.max(0, sumSafeCents([engineDeduction, -hohQssExemption]));
   const moAgiBeforeExemptions = Math.max(0, sumSafeCents([totalIncomeY, -treasury, -capGain]));
@@ -208,7 +208,7 @@ export function mapMoMo1040Fields(
   const text = pairs([
     [F.federalAgiY, fedAgi],
     [F.federalAgiS, 0],
-    [F.additionsY, ptetAddback],
+    [F.additionsY, additions],
     [F.additionsS, 0],
     [F.totalIncomeY, totalIncomeY],
     [F.totalIncomeS, 0],

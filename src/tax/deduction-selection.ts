@@ -1,4 +1,4 @@
-import { resolveForm2555MagiContext } from "./core/index.js";
+import { resolveForm2555MagiContext, resolveTerritoryExclusionMagiContext } from "./core/index.js";
 import type { LineMath } from "./core/line-math.js";
 import { formatUsd, sumSafeCents } from "./core/money.js";
 import type { ReturnTaxParams } from "./core/params.js";
@@ -116,6 +116,7 @@ export function selectDeductions(
         }
       : baseScheduleAInput;
   const section911AddBackCents = resolveForm2555MagiContext(input, math).totalSection911AddBackCents;
+  const territoryAddBackCents = resolveTerritoryExclusionMagiContext(input, math).totalTerritoryAddBackCents;
   const gamblingWinningsCents = sumSafeCents([
     input.gamblingWinningsCents ?? 0,
     sumSafeCents(input.formW2Gs.map((f) => f.box1GrossWinningsCents)),
@@ -133,6 +134,7 @@ export function selectDeductions(
         line16Extras,
         { primaryAge: input.primaryAge, spouseAge: input.spouseAge, ...ltcContext },
         section911AddBackCents,
+        territoryAddBackCents,
       )
     : undefined;
   if (input.scheduleA) {

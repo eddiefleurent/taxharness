@@ -18,7 +18,14 @@ function sumNegAbs(values: readonly number[]): bigint {
   return values.reduce((sum, value) => sum - BigInt(Math.abs(value)), 0n);
 }
 
-function reconcileW2Section(input: TaxReturnInput, includesSpouse: boolean, check: SectionCheck): void {
+function reconcileW2Section(
+  input: TaxReturnInput,
+  result: TaxCalculationResult,
+  includesSpouse: boolean,
+  codeTotals: ReadonlyMap<number, bigint>,
+  check: SectionCheck,
+  issues: ExportReconciliationIssue[],
+): void {
   const included = includesSpouse ? input.w2s : input.w2s.filter((w) => w.owner !== "spouse");
   const primary = included.filter((w) => w.owner !== "spouse");
   const spouse = included.filter((w) => w.owner === "spouse");
@@ -34,6 +41,18 @@ function reconcileW2Section(input: TaxReturnInput, includesSpouse: boolean, chec
   check(509, sumNegAbs(spouse.map((w) => w2TotalLocalWithheldCents(w))), "w2_spouse_local_withheld_mismatch");
   check(510, sumNegAbs(spouse.map((w) => w.box6MedicareWithheldCents)), "w2_spouse_medicare_withheld_mismatch");
   check(511, sumNegAbs(spouse.map((w) => w.box17StateWithheldCents)), "w2_spouse_state_withheld_mismatch");
+  const f = result.federal;
+  const wholeDollar = f.roundingMode === "wholeDollar";
+  const engineW2WagesCents = sumSafeCents([
+    f.wagesCents,
+    -(f.form2441?.taxableEmployerBenefitsCents ?? 0),
+    -(f.form4137?.unreportedTipsIncomeCents ?? 0),
+    -(f.form8919?.totalWagesCents ?? 0),
+    -(f.electiveDeferrals?.totalTaxableExcessAddBackCents ?? 0),
+    -(f.clergyTax?.taxableExcessHousingAllowanceCents ?? 0),
+  ]);
+  const emittedW2Wages = (codeTotals.get(460) ?? 0n) + (codeTotals.get(506) ?? 0n);
+  checkEqual(issues, "txf", "w2_wages_total_mismatch", roundCents(emittedW2Wages, wholeDollar), BigInt(engineW2WagesCents), "N460+N506");
 }
 
 function reconcile1099RSection(
@@ -218,7 +237,7 @@ export function reconcileTxfSections(
     checkedCodes.add(txfCode);
     checkEqual(issues, "txf", issueCode, codeTotals.get(txfCode) ?? 0n, expected, `N${txfCode}`);
   };
-  reconcileW2Section(input, includesSpouse, check);
+  reconcileW2Section(input, result, includesSpouse, codeTotals, check, issues);
   reconcile1099RSection(input, result, includesSpouse, codeTotals, check, issues);
   reconcileOther1099And1098Sections(input, includesSpouse, check);
   reconcileScheduleASection(input, check);

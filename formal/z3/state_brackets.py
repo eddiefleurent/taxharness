@@ -329,5 +329,5 @@ def replay_state_brackets() -> None:
     checked = _bun(dict(rows=rows))
     if checked != len(rows):
         raise CheckError(3, f"State brackets incomplete replay: {checked} != {len(rows)}")
-    print(f"  State brackets replay: {len(rows)} cases across {len(BRACKET_MODES)} rounding modes")
+    print(f"  State brackets replay: {len(rows)} cases across {len(BRACKET_MODES)} rounding modes (plus federalSaltCapCents territory MAGI check)")
     replay_state_itemized_deductions()

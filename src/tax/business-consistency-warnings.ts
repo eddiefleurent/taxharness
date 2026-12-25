@@ -1,41 +1,10 @@
 import type { ScheduleCBusinessProfit } from "./business-investor-breaks.js";
 import type { EngineWarning } from "./core/engine-warning.js";
+import { ownerStatutoryBizReceiptsCents, ownerStatutoryW2TotalCents } from "./core/index.js";
 import { resolvedObbbOvertimeCents } from "./core/info-return-totals.js";
 import { formatUsd, sumSafeCents } from "./core/money.js";
 import { taxParamsFor } from "./core/params.js";
 import type { TaxReturnInput, W2 } from "./core/schemas.js";
-
-function ownerStatutoryW2TotalCents(w2s: readonly W2[], owner: "primary" | "spouse"): number {
-  return sumSafeCents(
-    w2s.filter((w) => w.owner === owner && w.box13?.statutoryEmployee === true && w.box1WagesCents > 0).map((w) => w.box1WagesCents),
-  );
-}
-
-function ownerStatutoryBizReceiptsCents(input: TaxReturnInput, owner: "primary" | "spouse"): number {
-  return sumSafeCents(
-    (input.scheduleCBusinesses ?? []).filter((b) => b.owner === owner && b.statutoryEmployee === true).map((b) => b.grossReceiptsCents),
-  );
-}
-
-function isOwnerStatutoryW2Covered(input: TaxReturnInput, owner: "primary" | "spouse"): boolean {
-  const w2Total = ownerStatutoryW2TotalCents(input.w2s, owner);
-  return w2Total > 0 && ownerStatutoryBizReceiptsCents(input, owner) >= w2Total;
-}
-
-export function normalizeStatutoryEmployeeW2s(input: TaxReturnInput, includesSpouse: boolean): TaxReturnInput {
-  const primaryCovered = isOwnerStatutoryW2Covered(input, "primary");
-  const spouseCovered = includesSpouse && isOwnerStatutoryW2Covered(input, "spouse");
-  if (!primaryCovered && !spouseCovered) return input;
-  return {
-    ...input,
-    w2s: input.w2s.map((w) => {
-      if (w.box13?.statutoryEmployee !== true || w.box1WagesCents <= 0) return w;
-      const covered = w.owner === "spouse" ? spouseCovered : primaryCovered;
-      if (!covered) return w;
-      return { ...w, box1WagesCents: 0, box5MedicareWagesCents: w.box5MedicareWagesCents ?? w.box1WagesCents, box16StateWagesCents: 0 };
-    }),
-  };
-}
 
 function statutoryEmployeeWarnings(input: TaxReturnInput, includedW2s: readonly W2[], includesSpouse: boolean): EngineWarning[] {
   const warnings: EngineWarning[] = [];

@@ -7,6 +7,7 @@ import {
   computeBracketTaxCents,
   computeFlatTaxCents,
   computeScheduledTaxCents,
+  federalSaltCapCents,
   scaledBrackets,
 } from "../../src/tax/states/brackets.ts";
 import { cappedCharitableDeductionCents, stateItemizedDeductionCents } from "../../src/tax/states/itemized-deductions.ts";
@@ -45,6 +46,18 @@ for (const { vector, expected } of rows) {
     }
   }
   checked++;
+}
+
+const saltCapParsed = TaxReturnInputSchema.parse({
+  taxYear: 2025,
+  filingStatus: "single",
+  roundingMode: "cents",
+  federalDependentCredits: { dependents: [], puertoRicoExcludedIncomeCents: 5_000_000 },
+  scheduleA: { stateAndLocalTaxesCents: 4_000_000 },
+});
+const saltCapActual = federalSaltCapCents(saltCapParsed, 50_000_000, makeLineMath("cents"));
+if (saltCapActual !== 2_500_000) {
+  throw new Error(`federalSaltCapCents territory MAGI mismatch: got ${saltCapActual}, expected 2500000`);
 }
 
 function assertCents(label, vector, actual, expected) {
