@@ -239,7 +239,10 @@ export async function reconcileIngestRecords(input: {
       lotEntry,
     );
     const poolKeys = pool.map((entry) => lotIdentityKey(source, entry));
-    const identityKeys = new Map(poolLots.map((lot, index) => [lot, poolKeys[index] ?? ""]));
+    const identityKeys = new Map<CapitalLot, string>();
+    for (const lot of tabularLots) {
+      if (lot.source === source) identityKeys.set(lot, lotIdentityKey(source, lotEntry(lot)));
+    }
     for (const [lot, index] of match.matches) identityKeys.set(lot, poolKeys[index] ?? "");
     return { ...match, poolLots, identityKeys };
   };
@@ -256,15 +259,7 @@ export async function reconcileIngestRecords(input: {
   }
   const originalTabularLots = [...tabularLots];
   const originalIndexByLot = new Map(originalTabularLots.map((lot, index) => [lot, index]));
-  const fallbackMatchedIndices = new Set<number>();
-  for (const { matches, poolLots } of [cryptoMatch, brokerMatch]) {
-    for (const poolIndex of matches.values()) {
-      const matchedLot = poolLots[poolIndex];
-      const tabularIndex = matchedLot ? originalIndexByLot.get(matchedLot) : undefined;
-      if (tabularIndex !== undefined) fallbackMatchedIndices.add(tabularIndex);
-    }
-  }
-  const verifiedClaimedIndices = new Set(fallbackMatchedIndices);
+  const claimedWithholdingIndices = new Set<number>();
   const verifiedWithholding = carryDroppedLotWithholding(
     tabularLots,
     tabularLots.length,
@@ -273,22 +268,21 @@ export async function reconcileIngestRecords(input: {
       const accountId = nonEmptyTrimmed(accountIds?.get(lot)) ?? nonEmptyTrimmed(lot.accountId);
       return structuredLotKey(accountId ? { ...lot, accountId } : lot);
     },
-    verifiedClaimedIndices,
+    claimedWithholdingIndices,
   );
-  const fallbackClaimedIndices = new Set([...verifiedClaimedIndices].filter((index) => !fallbackMatchedIndices.has(index)));
   const cryptoWithholding = carryDroppedLotWithholding(
     tabularLots,
     tabularLots.length,
     cryptoMatch.dropped,
     (lot) => cryptoMatch.identityKeys.get(lot) ?? "",
-    fallbackClaimedIndices,
+    claimedWithholdingIndices,
   );
   const brokerWithholding = carryDroppedLotWithholding(
     tabularLots,
     tabularLots.length,
     brokerMatch.dropped,
     (lot) => brokerMatch.identityKeys.get(lot) ?? "",
-    fallbackClaimedIndices,
+    claimedWithholdingIndices,
   );
   for (const { matches, poolLots } of [cryptoMatch, brokerMatch]) {
     for (const [droppedLot, poolIndex] of matches) {

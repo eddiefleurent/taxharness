@@ -1,5 +1,6 @@
 import { CapitalLotSchema, type TaxReturnInputDraft } from "../tax/core/schemas.js";
 import { hasVerifiedLotIdentity, isMaskedAccountId, structuredLotKey } from "./dedupe-lots.js";
+import { accountsConflict } from "./dedupe-payer-index.js";
 import type { MergeWarningEntry } from "./iso-merge.js";
 import { carryDroppedLotWithholding, LOT_WITHHOLDING_CONFLICT_MESSAGE } from "./lot-withholding-merge.js";
 import type { PageAuditRecord, PdfSource } from "./types.js";
@@ -61,7 +62,7 @@ function mergeCapitalLots<T extends DraftCapitalLot>(
   options: CapitalLotMergeOptions<T>,
 ): CapitalLotMergeResult<T> {
   const replayAvailable = new Map<string, number>();
-  const replayAccountlessKeys = new Map<string, string[]>();
+  const replayByBareKey = new Map<string, Array<{ key: string; accountId: string }>>();
   const duplicateAvailable = new Map<string, number>();
   for (const record of existing) {
     const key = capitalLotKeyOf(record);
@@ -71,9 +72,10 @@ function mergeCapitalLots<T extends DraftCapitalLot>(
     const parsed = CapitalLotSchema.safeParse(record);
     if (parsed.success && parsed.data.accountId) {
       const bareKey = structuredLotKey({ ...parsed.data, accountId: undefined });
-      const list = replayAccountlessKeys.get(bareKey);
-      if (list) list.push(key);
-      else replayAccountlessKeys.set(bareKey, [key]);
+      const entry = { key, accountId: parsed.data.accountId };
+      const list = replayByBareKey.get(bareKey);
+      if (list) list.push(entry);
+      else replayByBareKey.set(bareKey, [entry]);
     }
   }
   const taken = new Set(existing.flatMap((record) => lotIdOf(record) ?? []));
@@ -86,6 +88,7 @@ function mergeCapitalLots<T extends DraftCapitalLot>(
   let unverifiedKept = 0;
   const keptIncoming: T[] = [];
   const skippedRecords: T[] = [];
+  const skippedKeyOverrides = new WeakMap<object, string>();
   let warningFilename: string | undefined;
 
   incoming.forEach((record, index) => {
@@ -104,11 +107,16 @@ function mergeCapitalLots<T extends DraftCapitalLot>(
         return;
       }
       const parsed = CapitalLotSchema.safeParse(record);
-      if (parsed.success && !parsed.data.accountId) {
+      if (parsed.success && (!parsed.data.accountId || isMaskedAccountId(parsed.data.accountId))) {
         const bareKey = structuredLotKey({ ...parsed.data, accountId: undefined });
-        const matchedKey = replayAccountlessKeys.get(bareKey)?.find((candidate) => (replayAvailable.get(candidate) ?? 0) > 0);
-        if (matchedKey !== undefined) {
-          replayAvailable.set(matchedKey, (replayAvailable.get(matchedKey) ?? 0) - 1);
+        const matched = replayByBareKey
+          .get(bareKey)
+          ?.find(
+            (candidate) => (replayAvailable.get(candidate.key) ?? 0) > 0 && !accountsConflict(parsed.data.accountId, candidate.accountId),
+          );
+        if (matched !== undefined) {
+          replayAvailable.set(matched.key, (replayAvailable.get(matched.key) ?? 0) - 1);
+          skippedKeyOverrides.set(record, matched.key);
           skipped += 1;
           skippedRecords.push(record);
           return;
@@ -141,7 +149,12 @@ function mergeCapitalLots<T extends DraftCapitalLot>(
     records.push(id !== recordId && typeof record === "object" && record !== null && !Array.isArray(record) ? { ...record, id } : record);
   });
 
-  const { stateCarried, conflicts } = carryDroppedLotWithholding(records, existing.length, skippedRecords, capitalLotKeyOf);
+  const { stateCarried, conflicts } = carryDroppedLotWithholding(
+    records,
+    existing.length,
+    skippedRecords,
+    (record) => skippedKeyOverrides.get(record) ?? capitalLotKeyOf(record),
+  );
   const warnings: MergeWarningEntry[] = [];
   const filename = warningFilename ?? options.filename ?? "Add to current return";
   const label = warningFilename ?? options.filename ?? "the new upload";

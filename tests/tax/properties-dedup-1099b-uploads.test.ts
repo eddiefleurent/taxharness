@@ -478,74 +478,75 @@ describe("PDF plus structured 1099-B fallback deduplication", () => {
       true,
     );
 
-    const zeroVerifiedAndWithheldMasked = await reconcileLots(
-      [
-        makeLot("pdf-verified-zero", { accountId: "88994321" }),
-        makeLot("pdf-masked-withheld", {
-          accountId: "****4321",
-          box4FedWithheldCents: 10_000,
-          state: "NC",
-          box16StateWithholdingCents: 2_000,
-        }),
-      ],
-      [
-        makeLot("csv-withheld", { accountId: "88994321", box4FedWithheldCents: 10_000, state: "NC", box16StateWithholdingCents: 2_000 }),
-        makeLot("csv-bare", { accountId: "88994321" }),
-      ],
+    const withheld = { box4FedWithheldCents: 10_000, state: "NC", box16StateWithholdingCents: 2_000 };
+    const conflictRe = /different Form 1099-B or 1099-DA tax withholding/;
+    const sameTotalOppositeOrder = await reconcileLots(
+      [makeLot("pdf-verified-zero", { accountId: "88994321" }), makeLot("pdf-masked-withheld", { accountId: "****4321", ...withheld })],
+      [makeLot("csv-withheld", { accountId: "88994321", ...withheld }), makeLot("csv-bare", { accountId: "88994321" })],
     );
-    expect(zeroVerifiedAndWithheldMasked.reconciled.capitalLots).toHaveLength(0);
-    expect(zeroVerifiedAndWithheldMasked.tabularLots).toHaveLength(2);
-    expect(paymentsOf(zeroVerifiedAndWithheldMasked.tabularLots)).toEqual([20_000, 4_000]);
-    expect(
-      zeroVerifiedAndWithheldMasked.crossFormatWarnings.some((w) => /different Form 1099-B or 1099-DA tax withholding/.test(w.message)),
-    ).toBe(false);
+    expect(sameTotalOppositeOrder.reconciled.capitalLots).toHaveLength(0);
+    expect(sameTotalOppositeOrder.tabularLots).toHaveLength(2);
+    expect(paymentsOf(sameTotalOppositeOrder.tabularLots)).toEqual([10_000, 2_000]);
+    expect(sameTotalOppositeOrder.crossFormatWarnings.some((w) => conflictRe.test(w.message))).toBe(false);
 
-    const singleMaskedAgainstPair = await reconcileLots(
-      [makeLot("pdf-masked-only", { accountId: "****4321", box4FedWithheldCents: 10_000, state: "NC", box16StateWithholdingCents: 2_000 })],
-      [
-        makeLot("csv-bare-first", { accountId: "88994321" }),
-        makeLot("csv-withheld-second", {
-          accountId: "88994321",
-          box4FedWithheldCents: 10_000,
-          state: "NC",
-          box16StateWithholdingCents: 2_000,
-        }),
-      ],
+    const bothPdfWithheld = await reconcileLots(
+      [makeLot("pdf-verified-w", { accountId: "88994321", ...withheld }), makeLot("pdf-masked-w", { accountId: "****4321", ...withheld })],
+      [makeLot("csv-w1", { accountId: "88994321", ...withheld }), makeLot("csv-b1", { accountId: "88994321" })],
     );
-    expect(singleMaskedAgainstPair.reconciled.capitalLots).toHaveLength(0);
-    expect(paymentsOf(singleMaskedAgainstPair.tabularLots)).toEqual([10_000, 2_000]);
+    expect(bothPdfWithheld.reconciled.capitalLots).toHaveLength(0);
+    expect(paymentsOf(bothPdfWithheld.tabularLots)).toEqual([20_000, 4_000]);
+    expect(bothPdfWithheld.crossFormatWarnings.some((w) => conflictRe.test(w.message))).toBe(false);
 
-    const txfCarriedAccount = await reconcileLots([makeLot("pdf-full-acct", { accountId: "88994321" })], [makeLot("txf-no-acct")]);
-    expect(txfCarriedAccount.reconciled.capitalLots).toHaveLength(0);
-    expect(txfCarriedAccount.tabularLots).toHaveLength(1);
-    expect(txfCarriedAccount.tabularLots[0]?.accountId).toBe("88994321");
+    const withheldOnAccountless = await reconcileLots(
+      [makeLot("pdf-full-acct", { accountId: "88994321", ...withheld })],
+      [makeLot("csv-no-acct", withheld)],
+    );
+    expect(withheldOnAccountless.reconciled.capitalLots).toHaveLength(0);
+    expect(withheldOnAccountless.tabularLots[0]?.accountId).toBe("88994321");
 
-    const baseDraft = {
-      taxInput: TaxReturnInputSchema.parse({
-        taxYear: 2025,
-        filingStatus: "single",
-        roundingMode: "cents",
-        state: "none",
-        capitalLots: txfCarriedAccount.tabularLots,
-      }),
+    const draftOf = (capitalLots: CapitalLot[]) => ({
+      taxInput: TaxReturnInputSchema.parse({ taxYear: 2025, filingStatus: "single", roundingMode: "cents", state: "NC", capitalLots }),
       audit: [],
-      fileKeys: ["broker-1099b.pdf", "broker-1099b.txf"],
+      fileKeys: ["broker-1099b.pdf", "broker-1099b.csv"],
       importWarnings: [],
       totalCostUsd: 0,
-    };
+    });
+    const baseDraft = draftOf(withheldOnAccountless.tabularLots);
     const reuploadPdfCopy = mergeDraftBatch(baseDraft, {
-      taxInput: { ...baseDraft.taxInput, capitalLots: [makeLot("pdf-reupload", { accountId: "88994321" })] },
+      taxInput: { ...baseDraft.taxInput, capitalLots: [makeLot("pdf-reupload", { accountId: "88994321", ...withheld })] },
       fileKeys: ["broker-1099b-copy.pdf"],
     });
     expect(reuploadPdfCopy.taxInput.capitalLots).toHaveLength(1);
     expect(reuploadPdfCopy.stats.duplicatesSkipped).toBe(1);
+    expect(reuploadPdfCopy.importWarnings.some((w) => conflictRe.test(w.message))).toBe(false);
 
-    const replayTxf = mergeDraftBatch(baseDraft, {
-      taxInput: { ...baseDraft.taxInput, capitalLots: [makeLot("txf-replay")] },
-      fileKeys: ["broker-1099b.txf"],
+    const replayAccountlessWithheld = mergeDraftBatch(baseDraft, {
+      taxInput: { ...baseDraft.taxInput, capitalLots: [makeLot("csv-replay", withheld)] },
+      fileKeys: ["broker-1099b.csv"],
     });
-    expect(replayTxf.taxInput.capitalLots).toHaveLength(1);
-    expect(replayTxf.stats.duplicatesSkipped).toBe(1);
+    expect(replayAccountlessWithheld.taxInput.capitalLots).toHaveLength(1);
+    expect(replayAccountlessWithheld.stats.duplicatesSkipped).toBe(1);
+    expect(replayAccountlessWithheld.importWarnings.some((w) => conflictRe.test(w.message))).toBe(false);
+
+    const upgradedMasked = await reconcileLots(
+      [makeLot("pdf-full-upgrade", { accountId: "88994321" })],
+      [makeLot("csv-masked", { accountId: "****4321", ...withheld })],
+    );
+    expect(upgradedMasked.tabularLots[0]?.accountId).toBe("88994321");
+    const maskedDraft = draftOf(upgradedMasked.tabularLots);
+    const replayMasked = mergeDraftBatch(maskedDraft, {
+      taxInput: { ...maskedDraft.taxInput, capitalLots: [makeLot("csv-masked-replay", { accountId: "****4321", ...withheld })] },
+      fileKeys: ["broker-1099b.csv"],
+    });
+    expect(replayMasked.taxInput.capitalLots).toHaveLength(1);
+    expect(replayMasked.stats.duplicatesSkipped).toBe(1);
+    expect(replayMasked.importWarnings.some((w) => conflictRe.test(w.message))).toBe(false);
+
+    const replayConflictingMasked = mergeDraftBatch(maskedDraft, {
+      taxInput: { ...maskedDraft.taxInput, capitalLots: [makeLot("csv-other-masked", { accountId: "****9999" })] },
+      fileKeys: ["broker-1099b.csv"],
+    });
+    expect(replayConflictingMasked.taxInput.capitalLots).toHaveLength(2);
   });
 
   it("keeps PDF Box C/F sales separate from broker-reported CSV rows and preserves carried account IDs on reupload", async () => {
