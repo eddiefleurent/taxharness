@@ -6,21 +6,24 @@ import re
 
 _ALNUM_RE = re.compile(r"[A-Za-z0-9]")
 _IMPORT_RE = re.compile(r"^import(?:\s|[{*\"'])")
-_REEXPORT_RE = re.compile(r"^export\s+(?:type\s+)?(?:\*|\{[^}]*\})\s+from\b", re.DOTALL)
+_REEXPORT_RE = re.compile(r"^export\s+(?:type\s+)?(?:\*(?:\s+as\s+[A-Za-z_$][\w$]*)?|\{[^}]*\})\s+from\b", re.DOTALL)
 _FUNC_PREFIX_RE = re.compile(
-    r"^(?:export\s+(?:default\s+)?)?(?:declare\s+)?(?:async\s+)?function\s*\*?\s*(?:[A-Za-z_$][\w$]*)?"
+    r"^(?:export\s+(?:default\s+)?)?(?:declare\s+)?(?:async\s+)?function\b(?:\s*\*\s*(?:[A-Za-z_$][\w$]*)?|\s+[A-Za-z_$][\w$]*)?"
 )
+_FUNC_EXPR_START_RE = re.compile(r"^(?:async\s+)?function\b")
 _VAR_DECL_PREFIX_RE = re.compile(r"^(?:export\s+)?(?:const|let|var)\b")
-_TYPE_OR_AMBIENT_RE = re.compile(r"^(?:export\s+(?:default\s+)?)?(?:declare\b|(?:type|interface)\b)")
+_TYPE_OR_AMBIENT_RE = re.compile(r"^(?:export\s+(?:default\s+)?)?(?:declare|type|interface)\s+[A-Za-z_$][\w$]*")
 _CONTROL_OPEN_RE = re.compile(r"^(?:else\s+)?(?:if|for|while|switch)\s*\(.+\)\s*\{$", re.DOTALL)
 _BARE_CONTROL_RE = re.compile(r"^(?:return|break|continue|debugger|throw|yield)\s*;?$")
+_EMPTY_BLOCK_RE = re.compile(r"^\{\s*(?:;\s*)*\}\s*;?$")
 _ARROW_HEADER_RE = re.compile(r"=>\s*(?:\{(?:\s*;)*\s*\}?\s*;?)?$")
 _DANGLING_ASSIGNMENT_RE = re.compile(r"(?:(?:<<|>>>?)=|(?:^|[^=!<>])=)$")
 _DANGLING_COMPARISON_RE = re.compile(r"(?:===?|!==?|<=|>=)$")
-_DANGLING_ARITH_DECL_RE = re.compile(r"(?:(?<!\+)\+|(?<!-)-|\*{1,2}|/|%|&(?!&)|\|(?!\|)|\^)$")
+_DANGLING_ARITH_RE = re.compile(r"(?:(?<!\+)\+|(?<!-)-|\*{1,2}|/|%|(?<!&)&(?!&)|(?<!\|)\|(?!\|)|\^)$")
 _CASE_LABEL_RE = re.compile(r"^(?:case\b.+|default)\s*:$", re.DOTALL)
 _DECL_OR_RETURN_START_RE = re.compile(r"^(?:(?:export\s+)?(?:const|let|var)|return)\b")
 _BARE_OPERAND_RE = re.compile(r"^[!~+-]*\s*(?:[A-Za-z_$][\w$]*|\d[\d_]*n?)$")
+_BARE_ARITH_OPERAND_RE = re.compile(r"^[!~+-]*\s*(?:[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*|\d[\d_]*n?)$")
 _RETURN_TYPE_BRACE_PREV = frozenset(":|&?,(")
 _OPEN_TO_CLOSE = {"(": ")", "[": "]", "{": "}", "<": ">"}
 
@@ -119,29 +122,29 @@ def _consume_balanced(text: str, start: int, open_ch: str, close_ch: str) -> int
 
 def _find_top_level_assignment_eq(text: str, start: int = 0) -> int | None:
     quote: str | None = None
-    escaped, template_braces = False, []
+    escaped, template_braces, after_generic = False, [], False
     i, n = start, len(text)
     while i < n:
         handled, next_i, quote, escaped = _step_literal_or_template(text, i, quote, escaped, template_braces)
         if handled:
-            i = next_i
+            i, after_generic = next_i, False
             continue
         ch = text[i]
         if ch in _OPEN_TO_CLOSE:
             nxt = _consume_balanced(text, i, ch, _OPEN_TO_CLOSE[ch])
             if nxt is None:
                 return None
-            i = nxt
+            i, after_generic = nxt, (ch == "<")
             continue
         if ch == "=":
             prev_ch = text[i - 1] if i > 0 else ""
             next_ch = text[i + 1] if i + 1 < n else ""
-            if next_ch not in (">", "=") and prev_ch not in ("=", "!", "<", ">"):
+            if next_ch not in (">", "=") and (after_generic or prev_ch not in ("=", "!", "<", ">")):
                 return i
             if next_ch == ">":
-                i += 2
+                i, after_generic = i + 2, False
                 continue
-        i += 1
+        i, after_generic = i + 1, False
     return None
 
 
@@ -177,7 +180,9 @@ def _classify_function_header(snippet: str) -> str | None:
         return "function_header"
     if snippet[i] != ":":
         rest = snippet[i:]
-        return "function_header" if rest in (";", "{") else ("vacuous_stub" if rest in ("{}", "{};") else None)
+        if rest in (";", "{"):
+            return "function_header"
+        return "vacuous_stub" if _EMPTY_BLOCK_RE.match(rest) else None
     return _classify_function_return_type(snippet, i + 1)
 
 
@@ -196,7 +201,7 @@ def _classify_function_return_type(snippet: str, i: int) -> str | None:
             after = snippet[i + 1 :].strip()
             if after == "":
                 return "function_header"
-            if after in ("}", "};"):
+            if _EMPTY_BLOCK_RE.match(snippet[i:]):
                 return "function_header" if last_non_ws in _RETURN_TYPE_BRACE_PREV else "vacuous_stub"
             end_brace = _consume_balanced(snippet, i, "{", "}")
             if end_brace is None:
@@ -215,7 +220,7 @@ def _classify_assigned_function_expr(snippet: str) -> str | None:
     if eq_idx is None:
         return None
     rhs = snippet[eq_idx + 1 :].strip()
-    return _classify_function_header(rhs) if rhs.startswith(("function", "async function")) else None
+    return _classify_function_header(rhs) if _FUNC_EXPR_START_RE.match(rhs) else None
 
 
 def _is_dangling_assignment(snippet: str) -> bool:
@@ -239,18 +244,14 @@ def _classify_dangling_operator(snippet: str) -> str | None:
         return "dangling_operator"
     if snippet.endswith(("&&", "||")):
         before = snippet[:-2].strip()
-        if (
-            not before
-            or _DECL_OR_RETURN_START_RE.match(before)
-            or _find_top_level_assignment_eq(before) is not None
-            or _BARE_OPERAND_RE.match(before)
-        ):
+        if not before or _DECL_OR_RETURN_START_RE.match(before) or _find_top_level_assignment_eq(before) is not None or _BARE_OPERAND_RE.match(before):
             return "dangling_operator"
         return "trailing_operator"
-    if _DANGLING_ARITH_DECL_RE.search(snippet) and (
-        _DECL_OR_RETURN_START_RE.match(snippet) or _find_top_level_assignment_eq(snippet) is not None
-    ):
-        return "dangling_operator"
+    if _DANGLING_ARITH_RE.search(snippet):
+        before = snippet[: -(2 if snippet.endswith("**") else 1)].strip()
+        if not before or _DECL_OR_RETURN_START_RE.match(before) or _find_top_level_assignment_eq(before) is not None or _BARE_ARITH_OPERAND_RE.match(before):
+            return "dangling_operator"
+        return "trailing_operator"
     return None
 
 
@@ -319,37 +320,37 @@ def self_test_anchor_quality(ordered: dict[str, list[str]], state_ordered: dict[
     bad_cases = (
         ("empty", []), ("comment-only", ["// just a comment"]), ("empty-block", ["{}"]),
         ("bare-return", ["return;"]), ("bare-break", ["break;"]),
-        ("empty-function-body", ["export function foo(x: number): void {}"]),
-        ("empty-function-expr", ["const foo = function (cb: (x: number) => number): { a: number } {};"]),
+        ("empty-fn", ["export function foo(x: number): void {}"]),
+        ("empty-fn-comment", ["const f = function () { /* stub */ };"]),
+        ("empty-fn-expr", ["const foo = function (cb: (x: number) => number): { a: number } {};"]),
         ("import-only", ['import { sumSafeCents } from "./core/money.js";']),
         ("import-comment-glue", ['import/*c*/sumSafeCents from "./core/money.js";']),
-        ("reexport-only", ['export { sumSafeCents } from "./core/money.js";']),
-        ("mixed-with-import", ['import { sumSafeCents } from "./core/money.js";', b]),
-        ("signature-only", ["export function calculatePublicSafety402l(", "export function evaluateClergyTax(input: ClergyTaxInput): void {"]),
-        ("multiline-object-return-header", ["export function evaluate(\n  input: TaxInput,\n): {\n  total: number;\n}"]),
-        ("generic-nested-header", ["export function mapItems<T extends Record<string, number>>(cb: (x: T) => T): T"]),
-        ("unclosed-container-only", ["const totalExcludedReceiptsCents = sumSafeCents([", "export const SHORT_TERM_LINE_BOXES = ["]),
-        ("dangling-assignment-only", ["const section179ReducedDollarLimitCents ="]),
-        ("dangling-let-assignment", ["let remainingCents ="]), ("dangling-shift-assignment", ["mask <<="]),
-        ("dangling-generic-nospace-assignment", ["export const table: Record<string, number>="]),
-        ("dangling-assignment-with-comment", ["const section179ReducedDollarLimitCents = // trailing comment"]),
-        ("mixed-with-dangling-assignment", ["const section179ReducedDollarLimitCents =", b]),
-        ("bare-declaration-const", ["const totalCents;"]), ("bare-declaration-let-typed", ["let remainingCents: number;"]),
-        ("bare-declaration-fn-type", ["export let formatter: (cents: number) => string;"]),
-        ("type-only-declaration", ["export type TaxResult = { totalCents: number };"]),
-        ("arrow-header-only", ["const scheduleALine = (cents: number): number =>"]),
-        ("arrow-header-brace", ["const scheduleALine = (cents: number): number => {"]),
-        ("arrow-header-empty-body", ["const scheduleALine = (cents: number): void => {}"]),
-        ("arrow-header-generic", ["export const identity = <T extends Record<string, number>>(x: T): T =>"]),
-        ("arrow-header-generic-brace", ["export const identity = <T>(x: T): T => {"]),
-        ("arrow-header-multiline-type", ["export const fn = (\n  a: number,\n  b: string,\n): {\n  total: number;\n} =>"]),
-        ("arrow-header-bare", ["(x) =>"]),
-        ("arrow-header-with-comment", ["export const form1099GDedupKey = (f: Form1099G): string => /* body */"]),
-        ("mixed-with-arrow-header", ["const scheduleALine = (cents: number): number =>", b]),
-        ("mixed-with-arrow-brace", ["const scheduleALine = (cents: number): number => {", b]),
-        ("dangling-ternary-q", ["const x = flag ?"]), ("dangling-ternary-colon", ["flag ? a :"]),
-        ("dangling-nullish", ["const x = a ??"]), ("dangling-comparison-eq", ["a ==="]),
-        ("dangling-decl-and", ["const ok = a &&"]), ("dangling-decl-arith", ["const sum = a +"]),
+        ("reexport", ['export { sumSafeCents } from "./core/money.js";']),
+        ("reexport-ns", ['export * as ns from "./money.js";']),
+        ("mixed-import", ['import { sumSafeCents } from "./core/money.js";', b]),
+        ("sig-only", ["export function calculatePublicSafety402l(", "export function evaluateClergyTax(input: ClergyTaxInput): void {"]),
+        ("multiline-sig", ["export function evaluate(\n  input: TaxInput,\n): {\n  total: number;\n}"]),
+        ("generic-sig", ["export function mapItems<T extends Record<string, number>>(cb: (x: T) => T): T"]),
+        ("unclosed-only", ["const totalExcludedReceiptsCents = sumSafeCents([", "export const SHORT_TERM_LINE_BOXES = ["]),
+        ("dangling-const", ["const section179ReducedDollarLimitCents ="]), ("dangling-let", ["let remainingCents ="]),
+        ("dangling-shift", ["mask <<="]), ("dangling-generic-eq", ["export const table: Record<string, number>="]),
+        ("dangling-comment", ["const section179ReducedDollarLimitCents = // trailing comment"]),
+        ("mixed-dangling", ["const section179ReducedDollarLimitCents =", b]),
+        ("bare-const", ["const totalCents;"]), ("bare-let", ["let remainingCents: number;"]),
+        ("bare-fn-type", ["export let formatter: (cents: number) => string;"]),
+        ("type-only", ["export type TaxResult = { totalCents: number };"]),
+        ("arrow-only", ["const scheduleALine = (cents: number): number =>"]),
+        ("arrow-brace", ["const scheduleALine = (cents: number): number => {"]),
+        ("arrow-empty", ["const scheduleALine = (cents: number): void => {}"]),
+        ("arrow-generic", ["export const identity = <T extends Record<string, number>>(x: T): T =>"]),
+        ("arrow-generic-brace", ["export const identity = <T>(x: T): T => {"]),
+        ("arrow-multiline", ["export const fn = (\n  a: number,\n  b: string,\n): {\n  total: number;\n} =>"]),
+        ("arrow-bare", ["(x) =>"]), ("arrow-comment", ["export const form1099GDedupKey = (f: Form1099G): string => /* body */"]),
+        ("mixed-arrow", ["const scheduleALine = (cents: number): number =>", b]),
+        ("mixed-arrow-brace", ["const scheduleALine = (cents: number): number => {", b]),
+        ("dangling-q", ["const x = flag ?"]), ("dangling-colon", ["flag ? a :"]), ("dangling-nullish", ["const x = a ??"]),
+        ("dangling-cmp", ["a ==="]), ("dangling-decl-and", ["const ok = a &&"]), ("dangling-decl-arith", ["const sum = a +"]),
+        ("dangling-bare-arith", ["foo +"]), ("dangling-expr-arith-only", ["a + b *"]),
         ("dangling-bare-or", ["flag ||"]), ("trailing-logic-only", ['lot.source === "crypto" &&']),
     )
     for label, snippets in bad_cases:
@@ -368,6 +369,8 @@ def self_test_anchor_quality(ordered: dict[str, list[str]], state_ordered: dict[
         ["(x) => x + 1", "const scheduleALine = (cents: number): number => applyRationalRate(cents, num, den);"],
         ["const apply = (x: number): number => { return x + 1; };"],
         ["export function compute(x: number): { total: number } { return { total: x }; }"],
+        ["export const table: Record<string, number>= buildTable();"],
+        ['type: "schedule-c",', "const x = functionCall(a, b);"],
         ['case "halfUp":', 'const url = "https://example.com";'],
         ["export function evaluateStatutoryExclusions(", "const totalExcludedReceiptsCents = sumSafeCents([\n  a,\n  b,\n]);"],
         ['lot.source === "crypto" &&', b],
