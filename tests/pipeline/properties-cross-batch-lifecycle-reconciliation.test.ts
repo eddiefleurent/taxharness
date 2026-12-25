@@ -17,6 +17,7 @@ import {
   Form1099NecSchema,
   Form1099RSchema,
   Form1099SaSchema,
+  Form3921ExerciseSchema,
   FormSSA1099Schema,
   FormW2GSchema,
   type TaxReturnInput,
@@ -320,9 +321,31 @@ const ALL_SIXTEEN_CASES: KindCase[] = [
     readAmount: (d) => (d.scheduleK1s ?? []).reduce((s, r) => s + (r.ordinaryBusinessCents ?? 0), 0),
     count: (d) => d.scheduleK1s?.length ?? 0,
   },
+  {
+    label: "isoExercises",
+    make: (a, c, acct = "1117") => ({
+      isoBargainElementCents: a,
+      isoExercises: [
+        Form3921ExerciseSchema.parse({
+          id: c ? "iso-c" : "iso-o",
+          corporation: "Acme Corp",
+          dateGranted: "2022-01-15",
+          dateExercised: "2025-03-15",
+          exercisePricePerShareMicros: 10_000_000,
+          fmvPerShareAtExerciseMicros: 10_000_000 + a * 10,
+          sharesTransferred: 1000,
+          bargainElementCents: a,
+          corrected: c,
+          accountLast4: acct,
+        }),
+      ],
+    }),
+    readAmount: (d) => d.isoBargainElementCents ?? 0,
+    count: (d) => d.isoExercises?.length ?? 0,
+  },
 ];
 
-describe("cross-batch lifecycle reconciliation across all 16 form kinds", () => {
+describe("cross-batch lifecycle reconciliation across all 17 form kinds", () => {
   it.each(ALL_SIXTEEN_CASES)("supersedes original with corrected record in sequential mergeDraftBatch for $label", (spec) => {
     const first = mergeDraftBatch(batchOf(draftOf()), incomingOf(draftOf(spec.make(1_000_000, false)), ["orig.pdf"]));
     expect(spec.count(first.taxInput)).toBe(1);
@@ -507,31 +530,6 @@ describe("cross-batch lifecycle reconciliation across all 16 form kinds", () => 
     );
     expect(unmatched.taxInput.form1099Divs).toHaveLength(1);
     expect(unmatched.importWarnings.some((w) => /does not match any original/i.test(w.message))).toBe(true);
-  });
-
-  it("lowers auto-seeded Schedule A SALT when a corrected W-2 reduces state withholding", () => {
-    const origW2 = W2Schema.parse({
-      id: "w2-orig",
-      owner: "primary",
-      employer: "Acme Corp",
-      box1WagesCents: 15_000_000,
-      box2FedWithheldCents: 2_500_000,
-      box17StateWithheldCents: 1_000_000,
-      accountLast4: "2025",
-    });
-    const correctedW2 = W2Schema.parse({ ...origW2, id: "w2-corr", box17StateWithheldCents: 600_000, corrected: true });
-    const base = draftOf({
-      filingStatus: "single",
-      w2s: [origW2],
-      scheduleA: { stateAndLocalTaxesCents: 1_000_000, mortgageInterestCents: 1_800_000 },
-    });
-    const merged = mergeDraftBatch(
-      batchOf(base, ["w2-orig.pdf"]),
-      incomingOf(draftOf({ filingStatus: "single", w2s: [correctedW2], scheduleA: { stateAndLocalTaxesCents: 600_000 } }), ["w2-corr.pdf"]),
-    );
-    expect(merged.taxInput.w2s).toHaveLength(1);
-    expect(merged.taxInput.scheduleA?.stateAndLocalTaxesCents).toBe(600_000);
-    expect(merged.taxInput.scheduleA?.mortgageInterestCents).toBe(1_800_000);
   });
 });
 

@@ -100,6 +100,19 @@ describe("property: auto-seeded Schedule A SALT stays synced to merged withholdi
     });
   });
 
+  it("lowers auto-seeded Schedule A SALT when a corrected W-2 reduces state withholding", () => {
+    const origW2 = makeW2("w2-orig", 1_000_000, false);
+    const corrW2 = makeW2("w2-corr", 600_000, true);
+    const baseDraft = draftOf({ w2s: [origW2], scheduleA: { stateAndLocalTaxesCents: 1_000_000, mortgageInterestCents: 1_800_000 } });
+    const merged = mergeDraftBatch(batchOf(baseDraft, ["w2-orig.pdf"]), {
+      taxInput: draftOf({ w2s: [corrW2], scheduleA: { stateAndLocalTaxesCents: 600_000 } }),
+      fileKeys: ["w2-corr.pdf"],
+    });
+    expect(merged.taxInput.w2s).toHaveLength(1);
+    expect(merged.taxInput.scheduleA?.stateAndLocalTaxesCents).toBe(600_000);
+    expect(merged.taxInput.scheduleA?.mortgageInterestCents).toBe(1_800_000);
+  });
+
   it("handles corrected W-2 reducing withholding to zero without negative SALT", () => {
     const origW2 = makeW2("w2-orig", 1_000_000, false);
     const zeroW2 = makeW2("w2-zero", 0, true);

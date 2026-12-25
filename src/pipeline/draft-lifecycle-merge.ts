@@ -12,6 +12,7 @@ import {
   Form1099NecSchema,
   Form1099RSchema,
   Form1099SaSchema,
+  Form3921ExerciseSchema,
   FormSSA1099Schema,
   FormW2GSchema,
   W2Schema,
@@ -45,7 +46,8 @@ type LifecycleDraftKind =
   | "form1099Qs"
   | "form1099SAs"
   | "ssa1099s"
-  | "scheduleK1s";
+  | "scheduleK1s"
+  | "isoExercises";
 
 interface CrossBatchReconcileResult<T> {
   records: T[];
@@ -87,6 +89,7 @@ const KIND_SCHEMAS: Record<LifecycleDraftKind, z.ZodType> = {
   form1099SAs: Form1099SaSchema,
   ssa1099s: FormSSA1099Schema,
   scheduleK1s: ScheduleK1DetailSchema,
+  isoExercises: Form3921ExerciseSchema,
 };
 
 function strProp(record: object, key: string): string | undefined {
@@ -276,6 +279,11 @@ const RECONCILERS: Record<LifecycleDraftKind, (parsedRecords: readonly object[],
     ScheduleK1DetailSchema,
     (scheduleK1Details) => ({ scheduleK1Details }),
     (result) => result.scheduleK1Details,
+  ),
+  isoExercises: makeKindRunner(
+    Form3921ExerciseSchema,
+    (form3921s) => ({ form3921s }),
+    (result) => result.form3921s,
   ),
 };
 

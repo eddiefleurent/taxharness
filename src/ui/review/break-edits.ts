@@ -74,9 +74,22 @@ export function setSaversField<F extends keyof SaversPerson>(
   return withField(input, "saversCredit", empty ? undefined : updated);
 }
 
-function withAdoption(input: Draft, children: readonly AdoptionChild[], carryforwards: readonly AdoptionCarryforward[]): Draft {
-  if (children.length === 0 && carryforwards.length === 0) return withField(input, "adoptionCredit", undefined);
-  return { ...input, adoptionCredit: { children: [...children], carryforwards: [...carryforwards] } };
+function withAdoption(
+  input: Draft,
+  children: readonly AdoptionChild[],
+  carryforwards: readonly AdoptionCarryforward[],
+  mfsLivedApartException = input.adoptionCredit?.mfsLivedApartException,
+): Draft {
+  const apart = input.filingStatus === "mfs" && mfsLivedApartException === true;
+  if (children.length === 0 && carryforwards.length === 0 && !apart) return withField(input, "adoptionCredit", undefined);
+  return {
+    ...input,
+    adoptionCredit: { children: [...children], carryforwards: [...carryforwards], ...(apart ? { mfsLivedApartException: true } : {}) },
+  };
+}
+
+export function setAdoptionMfsException(input: Draft, value: boolean): Draft {
+  return withAdoption(input, input.adoptionCredit?.children ?? [], input.adoptionCredit?.carryforwards ?? [], value);
 }
 
 export function addAdoptionChild(input: Draft): Draft {

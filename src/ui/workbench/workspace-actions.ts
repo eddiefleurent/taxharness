@@ -10,6 +10,7 @@ import { sampleFor } from "../draft/sample-return.js";
 import { sampleOptionsFrom, type useSetupProfile } from "../draft/setup-wizard.js";
 import { cancelPendingCommits } from "../draft/use-debounced-commit.js";
 import type { useReturnEditing } from "../draft/use-return-editing.js";
+import { setAdoptionMfsException } from "../review/break-edits.js";
 import { clearDeviceRunnerState } from "../review/filing-runner-store.js";
 import type { usePdfExport, useReturnFiles } from "../review/ReturnFileActions.js";
 import type { useRequestGuard } from "../shared/async-guard.js";
@@ -198,8 +199,11 @@ export function createWorkspaceActions(deps: WorkspaceActionDeps) {
     setup.confirmWith(next);
     const targetInput = docRef.current.kind === "loaded" ? docRef.current.taxInput : null;
     if (targetInput) {
-      const updated: TaxReturnInputDraft = { ...targetInput, ...next };
+      let updated: TaxReturnInputDraft = { ...targetInput, ...next };
       if (!next.qualifyingSurvivingSpouse) delete updated.qualifyingSurvivingSpouse;
+      if (next.filingStatus !== "mfs" && updated.adoptionCredit?.mfsLivedApartException) {
+        updated = setAdoptionMfsException(updated, false);
+      }
       applyCalculation(updated);
     }
   }

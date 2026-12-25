@@ -91,6 +91,10 @@ export const ExtractedForm3921Schema = z.object({
   exercisePricePerShareMicros: BoxCents,
   fmvPerShareAtExerciseMicros: BoxCents,
   sharesTransferred: SharesSchema,
+  accountLast4: z.string().trim().max(16).nullish(),
+  recipientName: z.string().trim().max(120).nullish(),
+  ownerHint: z.enum(["primary", "spouse", "joint", "unknown"]).nullish(),
+  corrected: z.boolean().nullish(),
   evidence: EvidenceSchema,
 });
 export type ExtractedForm3921 = z.output<typeof ExtractedForm3921Schema>;
@@ -119,6 +123,10 @@ export interface Form3921Record {
   sharesTransferred: number;
   bargainElementCents: number;
   pricesIncomplete?: boolean;
+  accountLast4?: string;
+  recipientName?: string;
+  ownerHint?: "primary" | "spouse" | "joint" | "unknown";
+  corrected?: boolean;
 }
 
 export interface Form3922Record {
@@ -311,6 +319,8 @@ export function toEngine3921(r: ExtractedForm3921): Form3921Record {
   const fmvPerShareAtExerciseMicros = r.fmvPerShareAtExerciseMicros;
   const sharesTransferred = r.sharesTransferred ?? 0;
   const hasBothPrices = exercisePricePerShareMicros !== null && fmvPerShareAtExerciseMicros !== null && sharesTransferred > 0;
+  const recipientName =
+    r.recipientName && !/\d{3}-?\d{2}-?\d{4}/.test(r.recipientName) && !/\d{2}-\d{7}/.test(r.recipientName) ? r.recipientName : undefined;
   const rec: Form3921Record = {
     id: r.id,
     corporation: r.corporation,
@@ -321,6 +331,10 @@ export function toEngine3921(r: ExtractedForm3921): Form3921Record {
       ? computeIsoBargainElementCents(exercisePricePerShareMicros, fmvPerShareAtExerciseMicros, sharesTransferred)
       : 0,
     ...(hasBothPrices ? {} : { pricesIncomplete: true }),
+    ...(r.accountLast4 ? { accountLast4: r.accountLast4 } : {}),
+    ...(recipientName ? { recipientName } : {}),
+    ...(r.ownerHint ? { ownerHint: r.ownerHint } : {}),
+    ...(r.corrected ? { corrected: true } : {}),
   };
   if (r.dateGranted !== undefined) rec.dateGranted = r.dateGranted;
   if (r.dateExercised !== undefined) rec.dateExercised = r.dateExercised;

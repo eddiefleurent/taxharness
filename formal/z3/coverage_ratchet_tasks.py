@@ -119,16 +119,19 @@ def _discover_task_modules(root: Path) -> dict[str, set[str]]:
             for target in node.targets:
                 if not (isinstance(target, ast.Name) and isinstance(node.value, ast.Dict)):
                     continue
-                if target.id in {"_PROVE_PAIR_TASKS", "_ZERO_ARG_TASKS", "_TABLE_ARG_TASKS"}:
+                if target.id in {"_PROVE_PAIR_TASKS", "_ZERO_ARG_TASKS", "_TABLE_ARG_TASKS", "_REPLAY_TASKS"}:
                     for k, v in zip(node.value.keys, node.value.values):
-                        if isinstance(k, ast.Constant) and isinstance(k.value, str) and isinstance(v, ast.Name) and v.id in imports:
+                        if not (isinstance(k, ast.Constant) and isinstance(k.value, str)):
+                            continue
+                        if isinstance(v, ast.Name) and v.id in imports:
                             task_mods.setdefault(k.value, set()).add(imports[v.id])
-                elif target.id == "_REPLAY_TASKS":
-                    for k, v in zip(node.value.keys, node.value.values):
-                        if isinstance(k, ast.Constant) and isinstance(k.value, str) and isinstance(v, ast.Tuple):
-                            for elt in v.elts:
-                                if isinstance(elt, ast.Name) and elt.id in imports:
-                                    task_mods.setdefault(k.value, set()).add(imports[elt.id])
+                        elif isinstance(v, ast.Tuple) and v.elts:
+                            if isinstance(v.elts[0], ast.Constant) and isinstance(v.elts[0].value, str):
+                                task_mods.setdefault(k.value, set()).add(v.elts[0].value)
+                            else:
+                                for elt in v.elts:
+                                    if isinstance(elt, ast.Name) and elt.id in imports:
+                                        task_mods.setdefault(k.value, set()).add(imports[elt.id])
         elif isinstance(node, ast.FunctionDef) and node.name == "_run_proof_task":
             for sub in ast.walk(node):
                 if (

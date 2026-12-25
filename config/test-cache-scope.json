@@ -1,0 +1,19 @@
+{
+  "skipNames": ["node_modules", ".git", ".venv", "__pycache__", ".ruff_cache", "reports"],
+  "rootDocFiles": ["README.md", "AGENTS.md", "LICENSE"],
+  "globalDirs": [".github", ".githooks", "assets", "config", "data", "skills"],
+  "conditionalTreeDirs": [
+    "src",
+    "dist",
+    "docs",
+    "tests",
+    "scripts",
+    "formal",
+    "migrations",
+    "public",
+    "calculators",
+    "privacy",
+    "refunds",
+    "terms"
+  ]
+}

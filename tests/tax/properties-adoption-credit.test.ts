@@ -378,7 +378,9 @@ describe("adoption credit carryforwards (IRC 23(c), Form 8839 worksheet)", () =>
         expect(heldBack.reduce((sum, b) => sum + b.amountCents, 0)).toBe(
           buckets.filter((b) => !b.fromPriorJointReturn).reduce((sum, b) => sum + b.amountCents, 0),
         );
-        expect(warningCodes(result).includes("ADOPTION_CREDIT_MFS_NOT_COMPUTED")).toBe(expenses > 0);
+        expect(warningCodes(result).includes("ADOPTION_CREDIT_MFS_NOT_COMPUTED")).toBe(
+          expenses > 0 || buckets.some((b) => !b.fromPriorJointReturn),
+        );
       },
     });
   });
