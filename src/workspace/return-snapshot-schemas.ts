@@ -21,6 +21,7 @@ export const MAX_SNAPSHOT_BYTES = MAX_RETURN_BYTES;
 const PdfSourceSchema = z.strictObject({
   uploadIndex: z.number().int().min(0).max(10_000),
   physicalPage: z.number().int().min(1).max(10_000).optional(),
+  format: z.enum(["csv", "spreadsheet", "txf", "ai-pdf"]).optional(),
 });
 
 const ImportWarningSchema = z.strictObject({

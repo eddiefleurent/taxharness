@@ -39,7 +39,6 @@ import type { FileIntakeTelemetry } from "./dedupe-intake-stats.js";
 import type { Native1099C, Native1099Ltc } from "./special-forms-assembly.js";
 
 export type { FileIntakeSourceKind, FileIntakeTelemetry } from "./dedupe-intake-stats.js";
-
 export const INGEST_STREAM_TYPE = "application/x-ndjson";
 export type IngestProgress =
   { stage: "preparing"; completed: number; total?: number } | { stage: "reading"; completed: number; total: number };
@@ -120,9 +119,7 @@ export type IngestDocument = IngestDocumentCommon &
   );
 
 export class MissingOpenRouterKeyError extends Error {}
-
 export { IngestRowLimitError } from "../parsers/index.js";
-
 export class IngestPageLimitError extends Error {
   constructor(readonly maxPages: number) {
     super("too_many_pages");
@@ -166,9 +163,11 @@ export type ReadonlyExtractedInfoRecordLists = {
   [K in keyof ExtractedInfoRecordLists]?: readonly ExtractedInfoRecordLists[K][number][];
 };
 
+export type SourceFormat = "csv" | "spreadsheet" | "txf" | "ai-pdf";
 export interface PdfSource {
   uploadIndex: number;
   physicalPage?: number;
+  format?: SourceFormat;
 }
 
 type OptionalRecordSourceKind =

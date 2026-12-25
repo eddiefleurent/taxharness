@@ -144,7 +144,6 @@ function keyed<S extends z.ZodType>(schema: S, key: (record: z.output<S>) => str
     }
   };
 }
-
 export const RECORD_KEYS: Record<RecordKind, (record: unknown) => string> = {
   w2s: withCorrectedDedupKey(keyed(W2Schema, (record) => w2DedupKey(record.ownerUncertain ? { ...record, owner: "primary" } : record))),
   form1099Ints: withCorrectedDedupKey(keyed(Form1099IntSchema, form1099IntDedupKey)),
@@ -191,11 +190,9 @@ function dedupeByJson<T>(items: readonly T[]): T[] {
     return true;
   });
 }
-
 function auditKey(record: PageAuditRecord): string {
   return JSON.stringify([record.source?.uploadIndex ?? null, record.source?.physicalPage ?? null, record.filename, record.pageIndex]);
 }
-
 export function mergeDraftBatch(base: DraftMergeBase, batch: DraftMergeBatch, options?: DraftMergeOptions): DraftMergeOutcome {
   const existingKeys = base.fileKeys ?? [];
   const { fileKeys, uploadMap, filesAdded } = mergeFileKeys(existingKeys, batch.fileKeys ?? []);
@@ -262,13 +259,17 @@ export function mergeDraftBatch(base: DraftMergeBase, batch: DraftMergeBatch, op
     lots.rows !== undefined
       ? reconcileCrossBatchKind({
           kind: "capitalLots",
-          existingCount: base.taxInput.capitalLots?.length ?? 0,
+          existingCount: lots.survivingExistingCount,
           merged: lots.rows,
           sources: lots.sources,
+          keptIncoming: lots.keptIncoming,
         })
       : undefined;
   const finalLotRows =
-    reconciledLots && (reconciledLots.added > 0 || reconciledLots.supersededExisting.length > 0) ? reconciledLots.records : lots.rows;
+    reconciledLots &&
+    (reconciledLots.added > 0 || reconciledLots.supersededExisting.length > 0 || reconciledLots.supersededIncoming.length > 0)
+      ? reconciledLots.records
+      : lots.rows;
   if (finalLotRows !== undefined) assertCapitalLotLimit(finalLotRows);
   recordsAdded += reconciledLots ? reconciledLots.added : lots.added;
   duplicatesSkipped += lots.skipped;
@@ -301,12 +302,11 @@ export function mergeDraftBatch(base: DraftMergeBase, batch: DraftMergeBatch, op
         ? [...base.taxInput.scheduleK1s]
         : undefined;
   if (k1Rows !== undefined) taxInput.scheduleK1s = k1Rows;
-  if (scheduleK1s.skipped > 0) {
+  if (scheduleK1s.skipped > 0)
     warnings.push({
       filename: "Schedule K-1",
       message: `Skipped ${scheduleK1s.skipped} duplicate Schedule K-1 record(s) already present in the draft. If these are distinct K-1s with identical amounts, verify recipient names or account numbers before filing.`,
     });
-  }
   const iso = mergeDraftIso(base.taxInput, batch.taxInput);
   warnings.push(...iso.warnings);
   recordsAdded += iso.added;

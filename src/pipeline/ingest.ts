@@ -151,9 +151,8 @@ export async function ingestDocuments(
     runTelemetry.push(...result.telemetry);
     disagreementLog.push(...result.disagreements);
     pagesNeedingReview += result.pagesNeedingReview;
-    if (result.extractionFailure) {
+    if (result.extractionFailure)
       unreadPages.push({ document: item.documentIndex, page: item.pageIndex + 1, reason: result.extractionFailure });
-    }
     totalCostUsd += result.costUsd;
     const pageLoc = { documentIndex: item.documentIndex, pageIndex: item.pageIndex, ...(item.source ? { source: item.source } : {}) };
     if (result.educationHealth) {
@@ -165,9 +164,12 @@ export async function ingestDocuments(
       specialFormsPages.push(result.specialForms);
     }
     for (const records of result.nativeRecords ?? (result.records ? [result.records] : [])) {
-      if (item.source) for (const record of records.records) sources.set(record, item.source);
       const isCrypto = records.kind === "crypto";
       const isLot = records.kind === "1099_b" || isCrypto;
+      if (item.source) {
+        const recordSource = isLot ? { ...item.source, format: "ai-pdf" as const } : item.source;
+        for (const record of records.records) sources.set(record, recordSource);
+      }
       const occurrences = isLot ? documentLotOccurrences : new Map<string, number>();
       const recordPageIdentity = result.nativeRecords && !isLot ? "native-pdf" : result.pageIdentity;
       prevPageLifecycle = registerNativeBatchMeta(meta, records, {
@@ -245,8 +247,7 @@ export async function ingestDocuments(
   importWarnings.push(...crossFormatWarnings);
   const keptLotSet = new Set(reconciled.capitalLots);
   for (const lot of retainedPdfSalePages.keys()) if (!keptLotSet.has(lot)) retainedPdfSalePages.delete(lot);
-  importWarnings.push(...reconciled.warnings);
-  importWarnings.push(...ambiguousVerifiedWarnings(ambiguousVerifiedLots));
+  importWarnings.push(...reconciled.warnings, ...ambiguousVerifiedWarnings(ambiguousVerifiedLots));
   const { structuredInts: structuredIntsForMatch, structuredDivs: structuredDivsForMatch } = prepareCrossFormatIncomes({
     tabularInts,
     tabularDivs,
@@ -275,8 +276,8 @@ export async function ingestDocuments(
     }),
   );
 
-  importWarnings.push(...assembled.incompleteEquityWarnings);
   importWarnings.push(
+    ...assembled.incompleteEquityWarnings,
     ...skippedSummaryWarnings(audit, {
       interestOrDividendForms: reconciled.form1099Ints.length + reconciled.form1099Divs.length + tabularInts.length + tabularDivs.length,
       digitalAssetLots: tabularLots.concat(reconciled.capitalLots).filter((lot) => lot.source === "crypto").length,

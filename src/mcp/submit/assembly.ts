@@ -31,7 +31,6 @@ import { applySpecialFormAssemblies, type EngineSpecialForms, type SpecialContri
 import { buildMergedTargetMap, resolveAppliedRecords } from "./summary.js";
 
 export type EduContribution = { form1098T: boolean; form1095A: boolean; hasCorrected1095A?: boolean; documentNumber?: number };
-
 export function loadPriorProvenance(
   ref: WorkspaceRef,
   record: RevisionRecord,
@@ -43,7 +42,6 @@ export function loadPriorProvenance(
     provenance: { entries: record.submittedProvenance ?? [], legacyPathDigests: new Set(sidecar.value.submittedPathDigests ?? []) },
   };
 }
-
 export function mergeSubmittedPathDigests(current: WorkspaceSidecar, digests: readonly string[]): WorkspaceSidecar {
   if (digests.length === 0) return current;
   const merged = [...(current.submittedPathDigests ?? [])];
@@ -55,17 +53,14 @@ export function mergeSubmittedPathDigests(current: WorkspaceSidecar, digests: re
   }
   return { ...current, submittedPathDigests: merged };
 }
-
 export function pushIsoMergeWarnings(
   iso: { warnings: readonly { message: string }[]; lifecycleWarnings: readonly { message: string }[] },
   warningsList: Finding[],
 ): void {
   const lifecycle = new Set(iso.lifecycleWarnings);
-  for (const w of iso.warnings) {
+  for (const w of iso.warnings)
     warningsList.push({ code: lifecycle.has(w) ? "statement_lifecycle" : "iso_bargain_element_conflict", message: w.message });
-  }
 }
-
 export function applyMergedPriors(
   draft: TaxReturnInputDraft,
   priors: readonly PriorYearReturnSummary[],
@@ -85,12 +80,10 @@ export function applyMergedPriors(
   }
   const mergedPrior = mergePriorReturnSummaries(matchingPriors);
   const next = mergedPrior ? applyPriorReturnSummaryToInput(draft, mergedPrior.summary) : draft;
-  for (const warning of priorReturnConflictWarnings(mergedPrior)) {
+  for (const warning of priorReturnConflictWarnings(mergedPrior))
     warningsList.push({ code: "prior_return_conflict", message: warning.message });
-  }
   return mergedPrior ? { draft: next, priorReturnSummary: mergedPrior.summary } : { draft: next };
 }
-
 export function mergeReconciledWithDraft(
   draft: TaxReturnInput,
   reconciled: PostExtractionAssemblyResult["reconciled"],
