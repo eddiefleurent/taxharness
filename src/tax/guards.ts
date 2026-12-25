@@ -1,4 +1,5 @@
 import { ageConsistencyWarnings } from "./age-consistency-warnings.js";
+import { businessConsistencyWarnings, normalizeStatutoryEmployeeW2s } from "./business-consistency-warnings.js";
 import type { CapitalLotContext } from "./capital-lot-context.js";
 import { capitalWarnings, capitalWarningsWithContext, nondividendDistributionWarnings } from "./capital-warnings.js";
 import { isGenericSection125Box14Code } from "./core/box14-ny.js";
@@ -20,7 +21,7 @@ import { w2AndWithholdingWarnings } from "./w2-withholding-warnings.js";
 import type { WashSaleChainResult } from "./wash-sale-chains.js";
 
 export type { EngineWarning };
-export { filterNonJointScheduleK1s, foreignTaxCapViolations };
+export { filterNonJointScheduleK1s, foreignTaxCapViolations, normalizeStatutoryEmployeeW2s };
 
 export function amtForm6251Warnings(
   amtCents: number,
@@ -341,6 +342,7 @@ export function collectWarnings(
     ...filingConsistencyWarnings(input),
     ...ageConsistencyWarnings(input, includesSpouse),
     ...w2AndWithholdingWarnings(input, includedW2s, includesSpouse),
+    ...businessConsistencyWarnings(input, includedW2s, includesSpouse),
     ...(input.disposedAllPassiveActivities || (input.passiveActivities ?? []).some((a) => a.disposedInFull)
       ? [
           {

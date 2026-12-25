@@ -7,6 +7,9 @@ export const CONSISTENCY_WARNING_READINESS_POLICY = {
   AGE_FLAG_CONTRADICTS_RETURN_AGE: blockStep(
     "Correct primaryAge/spouseAge or the conflicting HSA, IRA, QCD, or OBBB age flag so they agree.",
   ),
+  BUSINESS_LOSS_LIMITATION_REQUIRED: blockStep(
+    "Compute Form 8582 passive loss and/or Form 6198 at-risk limitations outside TaxHarness for each Schedule C or Schedule F loss where materialParticipation or allInvestmentAtRisk is false.",
+  ),
   DEPENDENT_AGE_CONTRADICTS_UNDER_17: blockStep(
     "Set qualifyingChildUnder17 to false for any dependent age 17 or older at year-end, or correct the dependent's age or birthYear.",
   ),
@@ -35,7 +38,20 @@ export const CONSISTENCY_WARNING_READINESS_POLICY = {
   MFS_LIVED_APART_CONFLICT: blockStep(
     "Reconcile mfsLivedApartAllYear and scheduleEMfsLivedApartAllYear so both agree on whether you lived apart from your spouse all year.",
   ),
+  OBBB_OVERTIME_CONFLICT: blockStep(
+    "Reconcile obbbDeductions.qualifiedOvertimeCents, per-spouse overtime fields, and W-2 qualifiedOvertimeCents so your federal Schedule 1-A overtime claim is unambiguous.",
+  ),
+  SCHEDULE_C_PHONE_FIRST_LINE_REVIEW: {
+    disposition: "confirmable",
+    manualStep:
+      "Confirm that the Schedule C phone deduction excludes the base rate of the first residential landline under IRC section 262(b) (or set isSecondDedicatedLine true if it is a second/dedicated line).",
+    confirmLabel: "Confirm excludes first landline base rate",
+    confirmedSummary: "Schedule C phone deduction confirmed",
+  },
   STATE_WITHHOLDING_ON_FEDERAL_ONLY_RETURN: ADVISORY,
+  STATUTORY_EMPLOYEE_SCHEDULE_C_REQUIRED: blockStep(
+    "Add a scheduleCBusinesses entry with statutoryEmployee: true and grossReceiptsCents covering the statutory-employee W-2 Box 1 wages for the same owner.",
+  ),
   W2_BOX_CONSISTENCY_REVIEW: {
     disposition: "confirmable",
     manualStep:

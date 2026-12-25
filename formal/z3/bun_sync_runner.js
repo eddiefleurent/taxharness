@@ -576,6 +576,16 @@ if (input.extraForms.obbb.length > 0) {
   if (hasMfsWarn(calculateObbbDeductions(taxInput({ year: 2025, status: "single", mode: "cents" }, { primaryAge: 65, obbbDeductions: { qualifiedTipsCents: 100, qualifiedOvertimeCents: 100 } }), p25s, 5_000_000, "standard", math))) {
     throw new RangeError("OBBB single unexpected MFS warning");
   }
+  const splitOnly = calculateObbbDeductions(
+    taxInput({ year: 2025, status: "mfj", mode: "cents" }, { obbbDeductions: { primaryQualifiedOvertimeCents: 400_000, spouseQualifiedOvertimeCents: 300_000 } }),
+    p25mfj,
+    5_000_000,
+    "standard",
+    math,
+  );
+  if (splitOnly.result?.overtimeDeductionCents !== 700_000) {
+    throw new RangeError(`OBBB mfj split overtime expected 700000, got ${splitOnly.result?.overtimeDeductionCents}`);
+  }
 }
 const obbb = input.extraForms.obbb.map((c) => {
   const filing = taxInput(c, {
