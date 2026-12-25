@@ -350,6 +350,10 @@ function exceedsSiblingAllowance(partition: RowPartition, rows: object[], signat
   return [...count(rows)].some(([key, n]) => locked.has(key) && n > Math.max(left.get(key) ?? 0, right.get(key) ?? 0));
 }
 
+function siblingMoneySignature(row: object): string {
+  return JSON.stringify(moneySignatureEntries(row, true));
+}
+
 export function mergeAgreedRows(partition: RowPartition, judgeRows: object[]): object[] | undefined {
   const disputedMax = Math.max(partition.disputedA.length, partition.disputedB.length);
   const disputedMin = Math.min(partition.disputedA.length, partition.disputedB.length);
@@ -362,7 +366,7 @@ export function mergeAgreedRows(partition: RowPartition, judgeRows: object[]): o
   }
   if (remaining.length > disputedMax || remaining.length < disputedMin) return undefined;
   const echoes = (rows: object[]) =>
-    exceedsSiblingAllowance(partition, rows, canonical) || exceedsSiblingAllowance(partition, rows, moneySignature);
+    exceedsSiblingAllowance(partition, rows, canonical) || exceedsSiblingAllowance(partition, rows, siblingMoneySignature);
   if (echoes(remaining)) return undefined;
   const candidates = [...partition.disputedRows];
   const restored =

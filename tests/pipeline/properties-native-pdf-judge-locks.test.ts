@@ -339,4 +339,20 @@ describe("disputed W-2 restoration", () => {
     const { read } = await run({ a: [candidate("1.00")], b: [candidate("2.00")], judge: [patch, { ...envelope, ...patch }] });
     expect(read.page?.legibility).toBe("illegible");
   });
+  it("accepts a valid 1099-K judge patch with agreed CA plus disputed CA and NV rows sharing the same amount", async () => {
+    const kRow = (accountLast4: string, state: string, box1aGrossAmount: string) => ({
+      payerOrEmployerName: "Synthetic Processor",
+      accountLast4,
+      state,
+      box1aGrossAmount,
+    });
+    const agreedCa = kRow("1111", "CA", "1000.00");
+    const disputedCa = kRow("2222", "CA", "1000.00");
+    const disputedNv = kRow("3333", "NV", "1000.00");
+    const a = { ...envelope, form1099Ks: [agreedCa, disputedCa, kRow("3333", "NV", "3000.00")] };
+    const b = { ...envelope, form1099Ks: [agreedCa, kRow("2222", "CA", "2000.00"), disputedNv] };
+    const { read } = await run({ a: [a], b: [b], judge: [{ form1099Ks: [disputedCa, disputedNv] }] });
+    expect(read.page?.legibility).toBe("clear");
+    expect(read.page?.form1099Ks).toEqual(page({ form1099Ks: [agreedCa, disputedCa, disputedNv] }).form1099Ks);
+  });
 });
