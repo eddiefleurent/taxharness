@@ -35,6 +35,8 @@ export function nativePriorReturnSummary(
   const priorTaxYear = page.taxYear ?? fallbackPriorTaxYear;
   if (priorTaxYear === undefined || priorTaxYear >= filingTaxYear) return undefined;
   const carry = (cents: number | undefined) => Math.abs(cents ?? 0);
+  const shortTermLossCarryforwardCents = carry(prior.shortTermLossCarryforwardCents);
+  const longTermLossCarryforwardCents = carry(prior.longTermLossCarryforwardCents);
   return {
     source: "native_pdf",
     priorTaxYear,
@@ -42,14 +44,18 @@ export function nativePriorReturnSummary(
     ...(prior.dependentCount !== undefined && prior.dependentCount !== null ? { dependentCount: prior.dependentCount } : {}),
     ...(prior.adjustedGrossIncomeCents !== undefined ? { agiCents: prior.adjustedGrossIncomeCents } : {}),
     ...(prior.totalTaxCents !== undefined && prior.totalTaxCents >= 0 ? { totalTaxCents: prior.totalTaxCents } : {}),
-    shortTermLossCarryforwardCents: carry(prior.shortTermLossCarryforwardCents),
-    longTermLossCarryforwardCents: carry(prior.longTermLossCarryforwardCents),
+    shortTermLossCarryforwardCents,
+    longTermLossCarryforwardCents,
     qbiLossCarryforwardCents: carry(prior.qbiLossCarryforwardCents),
     charitableCarryoverCents: carry(prior.charitableCarryoverCents),
     detectedPayers: (prior.detectedPayers ?? []).filter(
       (payer): payer is string => typeof payer === "string" && payer.trim().length > 0 && !containsUnmaskedTin(payer),
     ),
-    hadBrokerage: prior.hadBrokerage === true || (prior.capitalGainOrLossCents ?? 0) > 0,
+    hadBrokerage:
+      prior.hadBrokerage === true ||
+      (prior.capitalGainOrLossCents ?? 0) !== 0 ||
+      shortTermLossCarryforwardCents > 0 ||
+      longTermLossCarryforwardCents > 0,
     hadBankInterest: prior.hadBankInterest === true || (prior.taxableInterestCents ?? 0) > 0,
     hadSideGig: prior.hadSideGig === true,
     hadRetirement:
