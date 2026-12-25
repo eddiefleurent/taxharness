@@ -2,7 +2,7 @@ import type { Context } from "hono";
 import type { OfficialIrsFormKey, RenderFullFilingPacketError } from "../export/index.js";
 import {
   EXPORT_BLOCKED_ERROR,
-  evaluateExportGate,
+  evaluateExportReadiness,
   exportBlockedResponse,
   hasOfficialAcroFormTemplates,
   readinessHeaders,
@@ -96,7 +96,7 @@ export async function renderFilingPacketPdf(input: TaxReturnInput, options: Rend
   }
 
   const result = calculateReturn(input);
-  const gate = evaluateExportGate(input, result);
+  const gate = evaluateExportReadiness(input, result, { parsedInput: input });
   if (!gate.ok) return { ok: false, error: EXPORT_BLOCKED_ERROR, response: gate.response };
 
   const load = (key: OfficialIrsFormKey) => loadOfficialIrsTemplate(env, requestUrl, input.taxYear, key);

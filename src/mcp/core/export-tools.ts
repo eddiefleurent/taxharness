@@ -1,7 +1,7 @@
 import {
   buildFilingTransferSheet,
   ExportReconciliationError,
-  evaluateExportGate,
+  evaluateExportReadiness,
   exportTxf,
   reconcileTransferSheet,
 } from "../../export/index.js";
@@ -160,7 +160,11 @@ export function dispatchExportToolCall(name: string, rawArgs: unknown, limits?: 
   const warnings = sanitizeDiagnostics(result.warnings, sanitize);
   const invariants = sanitizeDiagnostics(result.invariants, sanitize);
   const reviews = pendingExtractionReviews(isRecord(rawArgs) ? rawArgs.input : undefined, input);
-  const gate = evaluateExportGate(input, result, extractionReviewReasons(reviews));
+  const gate = evaluateExportReadiness(input, result, {
+    mode: "transfer-sheet",
+    additionalReasons: extractionReviewReasons(reviews),
+    parsedInput: input,
+  });
   if (invariants.length > 0 || !gate.ok) {
     const reasons = sanitizeDiagnostics(gate.readiness.reasons, sanitize);
     return toolResult(

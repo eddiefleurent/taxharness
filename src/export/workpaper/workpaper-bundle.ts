@@ -2,8 +2,9 @@ import { createHash } from "node:crypto";
 import { rollForward } from "../../tax/carryover-ledger.js";
 import { type TaxReturnInput, TaxReturnInputSchema } from "../../tax/core/schemas.js";
 import { calculateReturn } from "../../tax/engine.js";
-import { buildCalculationReceipts, buildReturnProvenance, filingReadiness } from "../../tax/index.js";
+import { buildCalculationReceipts, buildReturnProvenance } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
+import { evaluateExportReadiness } from "../export-readiness.js";
 import { buildFilingTransferSheet, formatTransferSheetText } from "../transfer-sheet.js";
 import { exportTxf } from "../txf/txf-export.js";
 import { type RedactionSummary, redactReturnInput } from "./workpaper-redact.js";
@@ -92,7 +93,7 @@ export function derivedArtifacts(
   add(RESULT_PATH, canonicalJson(result));
   add("receipts.json", canonicalJson(buildCalculationReceipts(input, result)));
   add("line-provenance.json", canonicalJson(buildReturnProvenance(input, result)));
-  add("readiness.json", canonicalJson(filingReadiness(input, result)));
+  add("readiness.json", canonicalJson(evaluateExportReadiness(input, result, { parsedInput: input }).readiness));
   const lines = buildFilingTransferSheet(result);
   add("transfer-sheet.txt", formatTransferSheetText(lines));
   try {
