@@ -90,8 +90,17 @@ def non_joint_spouse_extra_cases():
                 formW2Gs=[{"owner": "primary"}],
                 ssa1099s=[{"recipient": "primary"}],
                 capitalLots=[{"owner": "primary"}],
+                k1s=[{"owner": "primary"}],
+                scheduleK1s=[{"owner": "primary"}],
                 categories=[["Form 1099-INT", 1]],
                 target={"group": "form1099Ints", "index": 0, "field": "owner"},
+            ),
+            _case(
+                "spouse-k1-and-schedule-k1-trigger",
+                k1s=[{"owner": "spouse"}],
+                scheduleK1s=[{"owner": "spouse"}],
+                categories=[["Schedule K-1", 2]],
+                target={"section": "review-section-tech"},
             ),
             _case("empty-input-is-clean"),
         ]

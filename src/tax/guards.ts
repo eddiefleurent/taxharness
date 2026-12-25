@@ -9,6 +9,7 @@ import type { TaxReturnInput, W2 } from "./core/schemas.js";
 import { type AmtForm1116BasketsInputs, socialSecurityWithholdingByOwner } from "./credits.js";
 import { disabilityPensionReview } from "./disability-retirement.js";
 import { equityCompWarnings } from "./equity-comp-reconciler.js";
+import { filingConsistencyWarnings, filterNonJointScheduleK1s, withRawScheduleK1sForWarnings } from "./filing-consistency-warnings.js";
 import { form1099MiscBox6SeWarnings, scheduleCMiscCombinedWarnings } from "./form-1099-misc-guards.js";
 import { foreignTaxCapViolations } from "./form-1116-guards.js";
 import type { Form6251Result } from "./form-6251.js";
@@ -17,7 +18,7 @@ import { hasConfirmedPriorYearStateRefundWorksheet, isMissingPriorYearSaltCapFor
 import type { WashSaleChainResult } from "./wash-sale-chains.js";
 
 export type { EngineWarning };
-export { foreignTaxCapViolations };
+export { filterNonJointScheduleK1s, foreignTaxCapViolations };
 
 export function amtForm6251Warnings(
   amtCents: number,
@@ -293,9 +294,11 @@ export function collectWarnings(
   includesSpouse = true,
   washSaleChain?: WashSaleChainResult,
   lotContext?: CapitalLotContext,
+  rawScheduleK1s?: TaxReturnInput["scheduleK1s"],
 ): EngineWarning[] {
   const disability = disabilityPensionReview(input);
   const missingStateW2Index = input.w2s.findIndex((w) => w.box17StateWithheldCents > 0 && !isW2Jurisdiction(w.state));
+  const spouseInput = withRawScheduleK1sForWarnings(input, rawScheduleK1s, includesSpouse);
   return [
     ...(input.carryoverLedger && !input.carryoverLedger.reviewed
       ? [
@@ -332,7 +335,8 @@ export function collectWarnings(
     ...lumpSumWarnings(input),
     ...w2CodeWHsaWarnings(input, includesSpouse),
     ...socialSecurityWarnings(input, includedW2s),
-    ...nonJointSpouseWarnings(input, input.w2s.length - includedW2s.length),
+    ...nonJointSpouseWarnings(spouseInput, input.w2s.length - includedW2s.length),
+    ...filingConsistencyWarnings(input),
     ...(input.disposedAllPassiveActivities || (input.passiveActivities ?? []).some((a) => a.disposedInFull)
       ? [
           {

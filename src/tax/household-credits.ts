@@ -58,6 +58,25 @@ export function evaluateForm8962Credits(
   if (!input.form8962) {
     return { netPremiumTaxCreditCents: 0, excessAptcRepaymentCents: 0, warnings: [] };
   }
+  if (input.primaryClaimable === true) {
+    const aptcCents =
+      input.form8962.months && input.form8962.months.length > 0
+        ? sumSafeCents(input.form8962.months.map((m) => m.aptcCents))
+        : (input.form8962.annual?.aptcCents ?? 0);
+    return {
+      netPremiumTaxCreditCents: 0,
+      excessAptcRepaymentCents: 0,
+      warnings: [
+        {
+          code: "FORM_8962_CLAIMABLE_DEPENDENT",
+          message:
+            aptcCents > 0
+              ? "A taxpayer who can be claimed as a dependent cannot claim the Premium Tax Credit under IRC section 36B(c)(1)(D). The person who claims you files Form 8962 to take the PTC and repay any excess APTC; no PTC or repayment is computed on this return."
+              : "A taxpayer who can be claimed as a dependent cannot claim the Premium Tax Credit under IRC section 36B(c)(1)(D). No Premium Tax Credit is claimed.",
+        },
+      ],
+    };
+  }
   const form2555Magi = resolveForm2555MagiContext(input, math);
   const outcome = calculateForm8962(
     input.form8962,

@@ -164,6 +164,11 @@ export const STATE_WARNING_READINESS_POLICY = {
   NM_LICTR_MGI_NONTAXABLE_INCOME_REVIEW: ADVISORY,
   NM_MILITARY_RETIREMENT_REVIEW: ADVISORY,
   NY_BOX14_GENERIC_125_REVIEW: ADVISORY,
+  NY_DUPLICATE_FULL_YEAR_LOCAL_RESIDENCY: {
+    disposition: "blocking",
+    manualStep:
+      "Set at most one of nyLocalResidency.nycFullYearResident or yonkersFullYearResident to true, or use part-year residency if you moved between cities.",
+  },
   NY_HOUSEHOLD_CREDIT_DEPENDENT_CHECK: ADVISORY,
   NY_IT214_2026_ESTIMATE: {
     disposition: "blocking",

@@ -187,6 +187,7 @@ NON_COMPUTATIONAL_ALLOWLIST: frozenset[str] = frozenset({
     "src/tax/supporting-forms.ts",
     # Readiness / warnings / scope fences / citations / second-opinion / quick-check
     "src/tax/capital-warnings.ts",
+    "src/tax/filing-consistency-warnings.ts",
     "src/tax/core/elective-deferral-warnings.ts",
     "src/tax/credit-readiness.ts",
     "src/tax/earned-income-credit-review.ts",
@@ -283,6 +284,7 @@ NON_COMPUTATIONAL_ALLOWLIST: frozenset[str] = frozenset({
     "src/tax/core/w2-box12-evidence.ts",
     "src/tax/core/zip.ts",
     "src/tax/core/warning-readiness-policy-state.ts",
+    "src/tax/core/warning-readiness-policy-consistency.ts",
     "src/tax/core/warning-readiness-policy-federal-breaks.ts",
     "src/tax/core/warning-readiness-policy-federal.ts",
     "src/tax/core/warning-readiness-policy-pass-through.ts",

@@ -408,6 +408,8 @@ export function runWave1FormChecks(input, { math, p2025s, p2025mfj, p2025mfs }) 
         formW2Gs: [],
         ssa1099s: [],
         capitalLots: [],
+        k1s: [],
+        scheduleK1s: [],
         ...c.input,
       };
       const warnings = nonJointSpouseWarnings(entry, c.excludedW2Count);
