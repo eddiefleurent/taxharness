@@ -423,4 +423,37 @@ export function form4562Checks() {
   );
   assertEq(fullPhaseoutAndK1Cap1c?.result.section179ReducedDollarLimitCents, 0, "f4562 full phaseout preSplit=0");
   assertEq(fullPhaseoutAndK1Cap1c?.warnings.some((w) => w.code === "FORM_4562_SECTION_179_DOLLAR_LIMIT_EXCEEDED"), true, "f4562 1c k1 disallowed warns");
+
+  const twoAssets179 = calculateForm4562(
+    {
+      priorYearSection179CarryforwardCents: 0,
+      includeW2WagesInSection179Limit: true,
+      assets: [
+        { description: "A1", activity: "scheduleC", costBasisCents: 150_000_000, businessUsePercent: 100, placedInServiceDate: "2025-03-01", recoveryPeriodYears: 5, bonusEligible: false, section179ElectedCents: 150_000_000, priorDepreciationCents: 0, priorYearSection179CarryforwardCents: 0 },
+        { description: "A2", activity: "scheduleC", costBasisCents: 150_000_000, businessUsePercent: 100, placedInServiceDate: "2025-04-01", recoveryPeriodYears: 5, bonusEligible: false, section179ElectedCents: 150_000_000, priorDepreciationCents: 0, priorYearSection179CarryforwardCents: 0 },
+      ],
+    },
+    p25s,
+    { ...baseCtx, scheduleCNetProfitBefore179Cents: 300_000_000 },
+    math,
+  );
+  assertEq(twoAssets179?.result.assets[1]?.section179AllowedCents, 100_000_000, "f4562 -tentative reduces remaining179DollarCap");
+
+  const partialBonusAndPrior = calculateForm4562(
+    {
+      priorYearSection179CarryforwardCents: 0,
+      includeW2WagesInSection179Limit: true,
+      assets: [
+        { description: "P40", activity: "scheduleC", costBasisCents: 1_000_000, businessUsePercent: 100, placedInServiceDate: "2025-03-01", acquisitionDate: "2025-01-10", recoveryPeriodYears: 5, bonusEligible: true, section179ElectedCents: 200_000, priorDepreciationCents: 0, priorYearSection179CarryforwardCents: 0 },
+        { description: "PriorCap", activity: "scheduleC", costBasisCents: 1_000_000, businessUsePercent: 100, placedInServiceDate: "2025-03-01", acquisitionDate: "2025-01-10", recoveryPeriodYears: 3, bonusEligible: true, section179ElectedCents: 0, priorDepreciationCents: 600_000, priorYearSection179CarryforwardCents: 0 },
+      ],
+    },
+    p25s,
+    { ...baseCtx, scheduleCNetProfitBefore179Cents: 5_000_000 },
+    math,
+  );
+  assertEq(partialBonusAndPrior?.result.assets[0]?.macrsBasisCents, 480_000, "f4562 -rawTentative179 -rawBonus macrsBasis");
+  assertEq(partialBonusAndPrior?.result.assets[0]?.remainingBasisCents, 384_000, "f4562 -section179Tentative -bonus remainingBasis");
+  assertEq(partialBonusAndPrior?.result.assets[1]?.bonusDepreciationCents, 160_000, "f4562 -priorDepreciation bonus");
+  assertEq(partialBonusAndPrior?.result.assets[1]?.macrsDepreciationCents, 240_000, "f4562 -rawBonus unrecoveredForMacrs cap");
 }

@@ -1,5 +1,6 @@
 import { EQUIVALENT_MUTANTS_AST } from "./equivalent-mutants-ast.ts";
 import { EQUIVALENT_MUTANTS_BATCH7 } from "./equivalent-mutants-batch7.ts";
+import { EQUIVALENT_MUTANTS_EXPANDED } from "./equivalent-mutants-expanded.ts";
 
 const T = "src/tax/core/tapers.ts";
 const P = "src/tax/core/printed-tariff.ts";
@@ -517,12 +518,6 @@ export const EQUIVALENT_MUTANTS: Readonly<Record<string, string>> = {
     "one cent of 30% clean energy cost rounds to a zero credit, so the mutant branch change still produces identical credits",
   ["src/tax/schedule-8812-worksheet-b.ts|hasSchedule8812WorksheetBCredits|const hasForm8396 = input.form8396 !== undefined && form8396CurrentYear !== undefined;|&&->||#1"]:
     "form8396CurrentYear is produced from input.form8396 by calculateForm8396CurrentYear and is defined exactly when input.form8396 is defined",
-  ["src/tax/schedule-8812-worksheet-b.ts|hasSchedule8812WorksheetBCredits|input.adoptionCredit !== undefined && (input.adoptionCredit.children.length > 0 || input.adoptionCredit.carryforwards.length > 0);|>->>=#1"]:
-    "an adoptionCredit with zero children and zero carryforwards contributes no credit, and when any other Worksheet B credit exists the OR is already true",
-  ["src/tax/schedule-8812-worksheet-b.ts|hasSchedule8812WorksheetBCredits|input.adoptionCredit !== undefined && (input.adoptionCredit.children.length > 0 || input.adoptionCredit.carryforwards.length > 0);|>->>=#2"]:
-    "an adoptionCredit with zero children and zero carryforwards contributes no credit, and when any other Worksheet B credit exists the OR is already true",
-  ["src/tax/schedule-8812-worksheet-b.ts|coordinateSchedule8812WorksheetB|const mortgageInterestCreditCents = form8396Eval?.result.creditCents ?? 0;|0->1#1"]:
-    "the non-Worksheet-B branch only runs when form8396 is absent, so the 0 to 1 fallback feeds adoption and Form 5695 calculators that have no credit input and is unobservable",
   ["src/tax/form-collection-expansion.ts|foldForm1098s|const enteredMortgageInterestCents = base.mortgageInterestCents ?? 0;|base.mortgageInterestCents ?? 0->base.mortgageInterestCents#1"]:
     "ScheduleAInputSchema defaults mortgageInterestCents to 0 (zeroCents), so base.mortgageInterestCents is always a non-negative integer and never nullish",
   ["src/tax/form-collection-expansion.ts|foldForm1098s|const enteredMortgageInterestCents = base.mortgageInterestCents ?? 0;|0->1#1"]:
@@ -535,6 +530,7 @@ export const EQUIVALENT_MUTANTS: Readonly<Record<string, string>> = {
     "in JS undefined > 0 is false, matching (undefined ?? 0) > 0 for every optional non-negative integer",
   ...EQUIVALENT_MUTANTS_AST,
   ...EQUIVALENT_MUTANTS_BATCH7,
+  ...EQUIVALENT_MUTANTS_EXPANDED,
 };
 
 export function assertLiveEquivalences(liveKeys: ReadonlySet<string>, selectedFiles?: ReadonlySet<string>): void {

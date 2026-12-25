@@ -214,6 +214,9 @@ export interface MutationSummary {
   discoveredFunctionCount?: number;
   mutatedFunctionCount?: number;
   excludedFunctionCount?: number;
+  discoveredConstantCount?: number;
+  mutatedConstantCount?: number;
+  excludedConstantCount?: number;
   generatedCount: number;
   unparsableCount?: number;
   typeOnlyCount: number;
@@ -225,7 +228,7 @@ export interface MutationSummary {
 export const MUTATION_COVERAGE_FLOORS = {
   targetCount: 74,
   coveredAnchoredCount: 74,
-  killableLiveCount: 6590,
+  killableLiveCount: 7680,
   maxAllowlistedCount: 61,
 } as const;
 

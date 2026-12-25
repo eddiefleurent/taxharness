@@ -326,4 +326,16 @@ export function specialAdjustmentsChecks() {
   assertEq(ed1p.warnings.length, 1, "educator 1c warning");
   const ed1s = calculateEducatorExcessItemizedCents({ primaryEligibleEducator: true, primaryExpensesCents: 0, spouseEligibleEducator: true, spouseExpensesCents: 35_001 }, p26mfj, math);
   assertEq(ed1s.excessCents, 1, "educator 1c spouse excess");
+
+  const paValid = {
+    ...base2106,
+    category: "performing_artist",
+    travelExpensesCents: 20_000,
+    performingArtistEmployerCount: 2,
+    performingArtistMinEmployerWagesCents: 20_000,
+    performingArtistGrossIncomeCents: 100_000,
+    livedApartAllYear: false,
+  };
+  assertEq(calculateForm2106(paValid, 1_000_000, taxParamsFor(2025, "mfj"), math)?.result.eligible, true, "f2106 PA mfj livedApart false");
+  assertEq(calculateForm2106(paValid, 1_000_000, taxParamsFor(2025, "hoh"), math)?.result.eligible, true, "f2106 PA hoh livedApart false");
 }

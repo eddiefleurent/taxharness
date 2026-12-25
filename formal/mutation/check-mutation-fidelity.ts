@@ -4,7 +4,17 @@ import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertLiveEquivalences, EQUIVALENT_MUTANTS } from "./equivalent-mutants.ts";
-import { assertUniqueEquivalenceKeys, equivalenceKey, generateMutants, MUTATION_TARGETS, type Mutant, type MutationTarget } from "./mutants.ts";
+import {
+  ALL_SCANNER_CATEGORIES,
+  assertUniqueEquivalenceKeys,
+  equivalenceKey,
+  generateMutants,
+  MUTATION_TARGETS,
+  type Mutant,
+  type MutationTarget,
+  resolveTargetCategories,
+  type ScannerCategory,
+} from "./mutants.ts";
 import { astCheckOracle, type CertifiedReplay, certify, gapSweepOracle, judge, type Oracle, REPLAY_RUNNER, replayOracle, run } from "./oracles.ts";
 import { type Outcome, report } from "./report.ts";
 import { parseShardSpec } from "../../scripts/verify/shard-spec.ts";
@@ -32,6 +42,39 @@ function argValues(name: string): string[] {
     }
   }
   return values;
+}
+
+function parseCategoryList(raw: string, flag: string): ScannerCategory[] {
+  const byName = new Map<string, ScannerCategory>(ALL_SCANNER_CATEGORIES.map((category) => [category, category]));
+  const items = raw
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+  if (items.length === 0) throw new Error(`${flag} requires at least one category (${ALL_SCANNER_CATEGORIES.join(", ")})`);
+  const parsed: ScannerCategory[] = [];
+  for (const item of items) {
+    const category = byName.get(item);
+    if (category === undefined) {
+      throw new Error(`unknown category "${item}" for ${flag}; expected one of: ${ALL_SCANNER_CATEGORIES.join(", ")}`);
+    }
+    parsed.push(category);
+  }
+  return parsed;
+}
+
+function parseCategorySelection(): ReadonlySet<ScannerCategory> | undefined {
+  const hasInclude = process.argv.includes("--categories");
+  const hasSkip = process.argv.includes("--skip-categories");
+  if (!hasInclude && !hasSkip) return undefined;
+  const active = new Set<ScannerCategory>(
+    hasInclude ? parseCategoryList(argValue("--categories") ?? "", "--categories") : ALL_SCANNER_CATEGORIES,
+  );
+  if (hasSkip) {
+    for (const skipped of parseCategoryList(argValue("--skip-categories") ?? "", "--skip-categories")) {
+      active.delete(skipped);
+    }
+  }
+  return active;
 }
 
 function prepareCopy(dir: string): void {
@@ -160,6 +203,7 @@ async function main(): Promise<number> {
   const onlyFilters = argValues("--only");
   const changedFrom = argValue("--changed-from");
   const verbose = process.argv.includes("--verbose");
+  const cliCategories = parseCategorySelection();
   const shard = process.argv.includes("--shard") ? parseShardSpec(argValue("--shard") ?? "") : undefined;
   const defaultWorkers = availableParallelism() <= 4 ? availableParallelism() : Math.max(2, Math.min(12, availableParallelism() - 1));
   const workerCount = Number(argValue("--workers") ?? defaultWorkers);
@@ -186,10 +230,17 @@ async function main(): Promise<number> {
     if (stat.isSymbolicLink() || !stat.isFile()) throw new Error(`target ${t.rel} must be a regular file`);
   }
   const originals = new Map(targets.map((t) => [t.rel, readFileSync(path.join(ROOT, t.rel), "utf8")]));
-  const generated = targets.flatMap((t) => generateMutants(t.rel, required(originals.get(t.rel), `original ${t.rel}`), t.excludeFunctions));
+  const generated = targets.flatMap((t) =>
+    generateMutants(t.rel, required(originals.get(t.rel), `original ${t.rel}`), t.excludeFunctions, {
+      excludeConstants: t.excludeConstants,
+      categories: resolveTargetCategories(t, cliCategories),
+    }),
+  );
   assertUniqueEquivalenceKeys(generated);
   const { live: allLive, invalid, typeOnly } = transpileFilter(generated, originals);
-  assertLiveEquivalences(new Set(allLive.map(equivalenceKey)), targets.length === MUTATION_TARGETS.length ? undefined : new Set(originals.keys()));
+  if (cliCategories === undefined) {
+    assertLiveEquivalences(new Set(allLive.map(equivalenceKey)), targets.length === MUTATION_TARGETS.length ? undefined : new Set(originals.keys()));
+  }
   const live = shard === undefined ? allLive : mutantsForShard(allLive, shard, equivalenceKey, (m) => equivalenceKey(m) in EQUIVALENT_MUTANTS);
   if (shard !== undefined) console.log(`shard ${shard.index}/${shard.count}: ${live.length} of ${allLive.length} live mutants`);
   if (live.length === 0 && allLive.length > 0) {

@@ -2,7 +2,13 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { expect, it } from "vitest";
 import { assertLiveEquivalences, EQUIVALENT_MUTANTS } from "../../formal/mutation/equivalent-mutants.ts";
-import { assertUniqueEquivalenceKeys, equivalenceKey, generateMutants, MUTATION_TARGETS } from "../../formal/mutation/mutants.ts";
+import {
+  assertUniqueEquivalenceKeys,
+  equivalenceKey,
+  generateMutants,
+  MUTATION_TARGETS,
+  resolveTargetCategories,
+} from "../../formal/mutation/mutants.ts";
 
 it("rejects a missing equivalent mutant only within the checked scope", () => {
   const keys = new Set(Object.keys(EQUIVALENT_MUTANTS));
@@ -17,10 +23,16 @@ it("rejects a missing equivalent mutant only within the checked scope", () => {
 
 it("produces globally unique equivalenceKeys across all MUTATION_TARGETS and disambiguates identical lines in a function", () => {
   const repoRoot = path.resolve(import.meta.dirname, "../..");
-  const all = MUTATION_TARGETS.flatMap((t) => generateMutants(t.rel, readFileSync(path.join(repoRoot, t.rel), "utf8"), t.excludeFunctions));
+  const all = MUTATION_TARGETS.flatMap((t) =>
+    generateMutants(t.rel, readFileSync(path.join(repoRoot, t.rel), "utf8"), t.excludeFunctions, {
+      excludeConstants: t.excludeConstants,
+      categories: resolveTargetCategories(t),
+    }),
+  );
   expect(all.length).toBeGreaterThan(0);
   assertUniqueEquivalenceKeys(all);
   expect(new Set(all.map(equivalenceKey)).size).toBe(all.length);
+  assertLiveEquivalences(new Set(all.map(equivalenceKey)));
 
   const synthetic = `export function dup(a: number, b: number): number {\n  if (a > 0) return 0;\n  if (b > 0) return 0;\n  return a + b;\n}\n`;
   const generated = generateMutants("synthetic.ts", synthetic).filter(

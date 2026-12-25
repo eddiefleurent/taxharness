@@ -355,4 +355,22 @@ export function electiveDeferralsChecks() {
     math,
   );
   assertEq(roth2026Under50.warnings.some((w) => w.code === "MANDATORY_ROTH_CATCHUP_414V7_REVIEW"), false, "elective 2026 age 49 no roth review");
+
+  const simpleAnd501c18dExcess = evaluateElectiveDeferrals(
+    {
+      primaryAge: 45,
+      w2s: [
+        w2("primary", "A", [
+          { code: "S", amountCents: 1_750_000 },
+          { code: "D", amountCents: 500_000 },
+          { code: "H", amountCents: 300_000 },
+        ]),
+      ],
+    },
+    p25s,
+    math,
+  );
+  assertEq(simpleAnd501c18dExcess.result?.primary?.section501c18dExcessCents, 100_000, "elective -rawSimpleExcessCents");
+  assertEq(simpleAnd501c18dExcess.result?.primary?.pretaxExcessCents, 100_000, "elective pretax excess after 501c18d");
+  assertEq(simpleAnd501c18dExcess.result?.primary?.rothExcessCents, 0, "elective -rawPretaxExcessCents -rawSection501c18dExcessCents");
 }
