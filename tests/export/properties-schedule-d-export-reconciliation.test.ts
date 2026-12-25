@@ -255,8 +255,12 @@ describe("property: Schedule D export and Form 8824 Rev. Proc. 2005-14 reconcili
     expect(boxFRow?.amountCents).toBe(d(6_500));
 
     const traces = mirrorTrace(input, result);
-    expect(boxCRow ? traceForRow(boxCRow, traces)?.amountCents : undefined).toBe(d(7_000));
-    expect(boxFRow ? traceForRow(boxFRow, traces)?.amountCents : undefined).toBe(d(6_500));
+    const boxCTrace = boxCRow ? traceForRow(boxCRow, traces) : undefined;
+    const boxFTrace = boxFRow ? traceForRow(boxFRow, traces) : undefined;
+    expect(boxCTrace?.amountCents).toBe(d(7_000));
+    expect(boxCTrace?.given[0]?.source).toBe("input.sCorpBases");
+    expect(boxFTrace?.amountCents).toBe(d(6_500));
+    expect(boxFTrace?.given[0]?.source).toBe("input.partnershipBases");
 
     const deferredGroups = mirrorGroups(result, input, undefined, { includeForm8949: false });
     expect(deferredGroups.some((g) => g.form === "Form 8949")).toBe(true);

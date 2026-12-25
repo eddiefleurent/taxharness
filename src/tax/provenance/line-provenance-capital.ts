@@ -11,12 +11,9 @@ import {
 import { type Ctx, finish, formTrace, includedDivEntries } from "./line-provenance-support.js";
 import type { LineProvenance } from "./line-provenance-types.js";
 
-const PASS_THROUGH_SHORT_ID = "pass-through-basis-short";
-const PASS_THROUGH_LONG_ID = "pass-through-basis-long";
-
 function passThroughBasisLot(term: "short" | "long", cents: number, taxYear: number): CapitalLot {
   return {
-    id: term === "short" ? PASS_THROUGH_SHORT_ID : PASS_THROUGH_LONG_ID,
+    id: `pass-through-basis-${term}`,
     source: "1099-b",
     broker: "Pass-through basis",
     description: "Pass-through excess distribution / loan repayment gain",
@@ -29,6 +26,19 @@ function passThroughBasisLot(term: "short" | "long", cents: number, taxYear: num
     costBasisCents: 0,
     washSaleDisallowedCents: 0,
   };
+}
+
+function passThroughBasisSourceFor(fed: Ctx["fed"], term: "short" | "long"): string {
+  const loanChar = term === "long" ? "capital_long" : "capital_short";
+  const hasSCorp = (fed.form7203s ?? []).some(
+    (r) =>
+      (r.distributionGainCents > 0 && r.distributionGainTerm === term) ||
+      r.loans.some((l) => l.line34RepaymentGainCents > 0 && l.repaymentGainCharacter === loanChar),
+  );
+  const hasPartnership = (fed.partnershipBases ?? []).some((r) => r.section731GainCents > 0 && r.section731GainTerm === term);
+  return (
+    [hasSCorp ? "input.sCorpBases" : "", hasPartnership ? "input.partnershipBases" : ""].filter(Boolean).join(", ") || "input.sCorpBases"
+  );
 }
 
 export function buildForm8949AndScheduleD(ctx: Ctx): LineProvenance[] {
@@ -56,6 +66,7 @@ export function buildForm8949AndScheduleD(ctx: Ctx): LineProvenance[] {
       ? [passThroughBasisLot("long", d.passThroughBasisLongTermGainCents ?? 0, input.taxYear)]
       : []),
   ];
+  const passThroughLotSet = new Set<CapitalLot>(passThroughLots);
 
   if (input.capitalLots.length > 0 || passThroughLots.length > 0) {
     const includesSpouse = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true).includesSpouseWages;
@@ -76,8 +87,8 @@ export function buildForm8949AndScheduleD(ctx: Ctx): LineProvenance[] {
           const scope = `f8949.${part}.${pageIndex + 1}.${box}`;
           const t = formTrace(scope, "Form 8949", pageLine, label);
           const facts = entries.map((entry, rowIdx) => {
-            if (entry.lot.id === PASS_THROUGH_SHORT_ID || entry.lot.id === PASS_THROUGH_LONG_ID) {
-              const source = (input.sCorpBases?.length ?? 0) > 0 ? "input.sCorpBases" : "input.partnershipBases";
+            if (passThroughLotSet.has(entry.lot)) {
+              const source = passThroughBasisSourceFor(fed, entry.lot.term);
               return t.fact(
                 `lot.${rowIdx + 1}`,
                 "Pass-through excess distribution / loan repayment gain",
