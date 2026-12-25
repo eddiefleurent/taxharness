@@ -190,7 +190,8 @@ export function mapCoDr0104Fields(input: TaxReturnInputDraft, s: StateReturnResu
 }
 
 export function azDeductionDetails(input: TaxReturnInputDraft, r: TaxCalculationResult) {
-  const basicStd = federalBasicStandardDeductionCents(input);
+  const azStatus = input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse === true ? "hoh" : input.filingStatus;
+  const basicStd = federalBasicStandardDeductionCents({ taxYear: input.taxYear, filingStatus: azStatus });
   const parsed = parseExportInput(input);
   const azItemized = stateItemizedDeductionCents(parsed, r.federal.agiCents, {
     scheduleA: r.federal.stateScheduleA,
@@ -212,7 +213,7 @@ export function azDeductionDetails(input: TaxReturnInputDraft, r: TaxCalculation
       : taxYear === 2025
         ? makeLineMath(input.roundingMode ?? r.federal.roundingMode).applyRationalRate(charitableContributions, 34n, 100n)
         : taxYear >= 2026
-          ? Math.min(charitableContributions, input.filingStatus === "mfj" ? 200_000 : 100_000)
+          ? Math.min(charitableContributions, azStatus === "mfj" ? 200_000 : 100_000)
           : 0;
   const usingItemized = azItemized > sumSafeCents([basicStd, charitablePotential]);
   return { basicStd, azItemized, charitablePotential, usingItemized };
