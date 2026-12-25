@@ -1,3 +1,4 @@
+import { IN_IT40PNR_FIELDS } from "../../src/export/states/ne-ky-in-field-maps.js";
 import { AL_40NR_FIELDS, LA_IT540B_FIELDS, OK_511NR_FIELDS } from "../../src/export/states/pynr-al-la-ok-field-maps.js";
 import { MS_80205_CHECKBOXES } from "../../src/export/states/pynr-ar-ms-field-maps.js";
 import { DE_200_02_CHECKBOXES } from "../../src/export/states/pynr-de-field-map.js";
@@ -54,5 +55,6 @@ export function extraStateCheckboxNames(key: string): string[] {
   if (key === "nd_1nr") return [...ND_1NR_CHECKBOXES];
   if (key === "ms_80205") return [...MS_80205_CHECKBOXES];
   if (key === "ri_1040nr") return [...RI_1040NR_CHECKBOXES];
+  if (key === "in_it40pnr") return [IN_IT40PNR_FIELDS.marriedFilingSeparately];
   return [];
 }

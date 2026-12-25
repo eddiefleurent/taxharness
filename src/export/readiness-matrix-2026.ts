@@ -339,6 +339,9 @@ function requiredFederalEntries(rawInput: TaxReturnInputDraft, result: TaxCalcul
 
 function requiredStateEntries(input: TaxReturnInputDraft, result: TaxCalculationResult): FormReadinessEntry2026[] {
   return planStatePdfExportMetadata(input, result).flatMap((plan) => {
+    if (plan.code === "IN" && plan.stateReturn.formName === "Form IT-40RNR") {
+      return [stateEntry("in_it40rnr", plan.code, "official")];
+    }
     const [fullYear, partYear, nonresident] = STATE_RETURN_FORM_KEYS[plan.code] ?? [];
     const residency = plan.residency?.residency;
     const returnKeys = residency === "part_year" ? partYear : residency === "nonresident" ? nonresident : fullYear;
