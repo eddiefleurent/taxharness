@@ -373,10 +373,12 @@ export function deleteHubReturn(rawRoot: string, id: string, expectedRevision: n
   });
 }
 
-interface HubReturnInput extends ReturnType<typeof readEffectiveRevisionInput> {
+type HubReturnInput = ReturnType<typeof readEffectiveRevisionInput> & {
   entry: HubReturn;
   head: number;
-}
+  ref: WorkspaceRef;
+  parent: number | null;
+};
 
 export function readHubReturnInput(rawRoot: string, id: string): StoreResult<HubReturnInput> {
   const root = hubRoot(rawRoot, false);
@@ -388,7 +390,8 @@ export function readHubReturnInput(rawRoot: string, id: string): StoreResult<Hub
   if (!head.ok) return head;
   const revision = readRevisionBase(ref, head.value.head);
   if (!revision.ok) return revision;
-  return { ok: true, value: { entry, head: head.value.head, ...readEffectiveRevisionInput(ref, revision.value) } };
+  const effective = readEffectiveRevisionInput(ref, revision.value);
+  return { ok: true, value: { entry, head: head.value.head, ref, parent: revision.value.parent, ...effective } };
 }
 
 export function saveHubReturnInput(rawRoot: string, id: string, expectedHead: number, input: Record<string, unknown>, now: string): number {

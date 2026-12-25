@@ -26,13 +26,12 @@ import { LOCAL_COMPLEXITY_LIMITS } from "../../workspace/local-limits.js";
 import { readHead, WORKSPACE_ID_PATTERN } from "../../workspace/store.js";
 import type { McpToolCallResult } from "../core/protocol.js";
 import { toolResult } from "../core/result.js";
-import { EXTRACTION_REVIEW_CODE, isWarningReviewed } from "../core/review-queue.js";
 import { decodeBundleBase64, workpaperVerifyResult } from "../core/workpaper-tool.js";
 import { validateLocalFilePath, writeBytesExclusive } from "../io/local-fs.js";
 import { renderLocalFilingPacketPdf } from "../packet/filing-packet.js";
 import { loadWorkspaceState } from "./binding.js";
 import { resolveExportTarget, sanitizeExportWriteError } from "./export.js";
-import { branchExtractionReviews } from "./extraction-review.js";
+import { evaluateWorkpaperExtractionReviewGate, pendingWorkspaceExtractionReviews } from "./extraction-review.js";
 import { HUB_TOOL_NAMES, HUB_TOOLS, LOCAL_WORKPAPER_VERIFY_TOOL, MANAGE_ACTIONS } from "./hub-tools.js";
 import { loadEffectiveWorkspaceInput } from "./sidecar.js";
 
@@ -290,7 +289,26 @@ async function exportWorkpaper(args: Record<string, unknown>, root: string): Pro
   const effective = loadEffectiveWorkspaceInput(loaded.loaded);
   if (!effective.sidecar) return fail(effective.sidecarWarning ?? "Invalid workspace sidecar.");
   const { input } = effective;
-  const reviews = isWarningReviewed(input, EXTRACTION_REVIEW_CODE) ? [] : branchExtractionReviews(effective.sidecar, loaded.loaded);
+  const reviews = pendingWorkspaceExtractionReviews(effective.sidecar, loaded.loaded, input);
+  const reviewGate = evaluateWorkpaperExtractionReviewGate(input, reviews, {
+    limits: LOCAL_COMPLEXITY_LIMITS,
+    includeFilingPacket: args.includeFilingPacket === true,
+  });
+  if (!reviewGate.ok) {
+    if (reviewGate.kind === "invalid_return") return fail("Workpaper not built: invalid_return.");
+    if (reviewGate.kind === "calculation_error")
+      return toolResult({ error: "Export blocked: unresolved tax invariants.", invariants: [] }, true);
+    return toolResult(
+      {
+        error:
+          reviewGate.invariants.length > 0 ? "Export blocked: unresolved tax invariants." : "Export blocked: return is not filing-ready.",
+        status: reviewGate.readiness.status,
+        reasons: reviewGate.readiness.reasons,
+        invariants: reviewGate.invariants,
+      },
+      true,
+    );
+  }
   let filingPacketPdf: Uint8Array | undefined;
   if (args.includeFilingPacket === true) {
     const packet = await renderLocalFilingPacketPdf(input, LOCAL_COMPLEXITY_LIMITS, reviews);

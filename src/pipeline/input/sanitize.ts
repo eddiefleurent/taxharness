@@ -1,4 +1,4 @@
-import { isCallerLabelKey } from "../../redaction/diagnostic-catalog.js";
+import { isCallerLabelKey, STATIC_DIAGNOSTIC_MESSAGES } from "../../redaction/diagnostic-catalog.js";
 import { redactUnmaskedTins } from "../../redaction/tax-ids.js";
 
 const EMAIL_PATTERN = /[\p{L}\p{N}_.%+'-]{1,64}@(?:[\p{L}\p{N}-]{1,63}\.){1,8}[\p{L}\p{N}]{2,24}/gu;
@@ -10,6 +10,14 @@ const MAX_LONG_LABEL_LENGTH = 1_024;
 const MAX_CHUNKS_PER_LABEL = 4;
 const MAX_TOTAL_LABEL_CHARS = 32_768;
 const MAX_SANITIZED_ISSUES = 50;
+const MAX_SANITIZED_DIAGNOSTICS = 200;
+
+export interface SanitizedDiagnostic {
+  code: string;
+  message: string;
+  confirmable?: boolean;
+  confirmLabel?: string;
+}
 
 const NON_PII_STATUTORY_LABELS: ReadonlySet<string> = new Set([
   "u.s. treasury",
@@ -252,4 +260,20 @@ export function sanitizeIssues<T extends { path: string; message: string }>(issu
   return issues
     .slice(0, MAX_SANITIZED_ISSUES)
     .map((issue) => ({ ...issue, path: sanitizeIssuePath(issue.path), message: sanitize(issue.message) }));
+}
+
+export function sanitizeDiagnostics(
+  items: readonly { code: string; message: string; confirmable?: boolean; confirmLabel?: string }[],
+  sanitize: (message: string) => string,
+  catalog: Readonly<Record<string, string>> = STATIC_DIAGNOSTIC_MESSAGES,
+): SanitizedDiagnostic[] {
+  return items.slice(0, MAX_SANITIZED_DIAGNOSTICS).map(({ code, message, confirmable, confirmLabel }) => {
+    const staticMessage = Object.hasOwn(catalog, code) ? catalog[code] : undefined;
+    return {
+      code,
+      message: staticMessage ?? sanitize(message),
+      ...(confirmable !== undefined ? { confirmable } : {}),
+      ...(confirmLabel !== undefined ? { confirmLabel: sanitize(confirmLabel) } : {}),
+    };
+  });
 }
