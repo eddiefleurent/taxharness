@@ -2,7 +2,7 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
-import { outOfStatePtetAddbackForStateCents } from "../../src/tax/states/index.js";
+import { outOfStatePtetAddbackForStateCents, PTET_RULES } from "../../src/tax/states/index.js";
 
 function residentWithNyPtet(entityPtetPaidCents: number, ownerCreditCents: number) {
   return calculateReturn({
@@ -132,7 +132,7 @@ describe("Out-of-state PTET add-back follows the K-1 owner on separate returns",
 });
 
 describe("Part-year sourced income only absorbs the state's own PTET add-back", () => {
-  it("keeps out-of-state PTET in the part-year denominator but out of the in-state source numerator", () => {
+  it("keeps out-of-state PTET in the part-year denominator when OSTC is claimed and omits it when no OSTC is claimed", () => {
     fc.assert(
       fc.property(
         fc.integer({ min: 100_000, max: 2_000_000 }),
@@ -162,12 +162,231 @@ describe("Part-year sourced income only absorbs the state's own PTET add-back", 
             ],
           });
           const il = result.stateReturns?.find((row) => row.code === "IL");
-          const worldwideCents = result.federal.agiCents + inStatePtetCents + outOfStatePtetCents;
+          const claimedNyOstc = il?.otherStateTaxCredits.some((c) => c.otherState === "NY" && c.creditCents > 0) ?? false;
+          const expectedOosAddback = claimedNyOstc ? outOfStatePtetCents : 0;
+          const worldwideCents = result.federal.agiCents + inStatePtetCents + expectedOosAddback;
           const expectedRatio = (sourceCents + inStatePtetCents) / worldwideCents;
           expect(il?.status).toBe("calculated");
           expect(il?.inStatePtetAddbackCents).toBe(inStatePtetCents);
-          expect(il?.outOfStatePtetAddbackCents).toBe(outOfStatePtetCents);
+          expect(il?.outOfStatePtetAddbackCents ?? 0).toBe(expectedOosAddback);
           expect(Math.abs((il?.apportionmentRatio ?? -1) - expectedRatio)).toBeLessThanOrEqual(0.0005);
+        },
+      ),
+      { numRuns: 20 },
+    );
+  });
+});
+
+describe("CT in-state PTET omits individual add-back while MA preserves entity-level gross-up from federal K-1", () => {
+  it("preserves CT taxable income and applies the exact 87.5% refundable owner credit", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 5_000_000, max: 130_000_000 }),
+        fc.integer({ min: 50_000, max: 5_000_000 }),
+        (wagesCents, entityPtetPaidCents) => {
+          const ownerCreditCents = Math.round((entityPtetPaidCents * 875) / 1000);
+          const baseDraft: TaxReturnInputDraft = {
+            taxYear: 2025,
+            filingStatus: "single",
+            roundingMode: "cents",
+            state: "CT",
+            w2s: [{ id: "w1", owner: "primary", employer: "Home Corp", state: "CT", box1WagesCents: wagesCents, box2FedWithheldCents: 0 }],
+            k1s: [{ entityName: "Local LP", entityType: "P", nonpassiveIncomeCents: 0 }],
+            ptetNotElectedConfirmed: true,
+          };
+          const withoutPtet = calculateReturn(baseDraft);
+          const withPtet = calculateReturn({
+            ...baseDraft,
+            ptetNotElectedConfirmed: false,
+            k1s: [
+              {
+                entityName: "Local LP",
+                entityType: "P",
+                nonpassiveIncomeCents: 0,
+                ptetElections: [{ state: "CT", entityPtetPaidCents, ownerCreditCents }],
+              },
+            ],
+          });
+          expect(withPtet.state.inStatePtetAddbackCents).toBeUndefined();
+          expect(withPtet.state.ptetAddbackCents).toBeUndefined();
+          expect(withPtet.state.taxableIncomeCents).toBe(withoutPtet.state.taxableIncomeCents);
+          expect((withPtet.state.ptetCreditAppliedCents ?? 0) + (withPtet.state.ptetCreditRefundableCents ?? 0)).toBe(ownerCreditCents);
+          const balanceWithout = withoutPtet.state.refundCents - withoutPtet.state.amountOwedCents;
+          const balanceWith = withPtet.state.refundCents - withPtet.state.amountOwedCents;
+          expect(balanceWith - balanceWithout).toBe(ownerCreditCents);
+        },
+      ),
+      { numRuns: 30 },
+    );
+  });
+
+  it("grosses up MA federal K-1 net income by Chapter 63D excise and applies the 90% refundable owner credit", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 5_000_000, max: 50_000_000 }),
+        fc.integer({ min: 50_000, max: 3_000_000 }),
+        (wagesCents, entityPtetPaidCents) => {
+          const ownerCreditCents = Math.round((entityPtetPaidCents * 900) / 1000);
+          const baseDraft: TaxReturnInputDraft = {
+            taxYear: 2025,
+            filingStatus: "single",
+            roundingMode: "cents",
+            state: "MA",
+            w2s: [{ id: "w1", owner: "primary", employer: "Bay Corp", state: "MA", box1WagesCents: wagesCents, box2FedWithheldCents: 0 }],
+            k1s: [{ entityName: "Beacon LP", entityType: "P", nonpassiveIncomeCents: 0 }],
+            ptetNotElectedConfirmed: true,
+          };
+          const withoutPtet = calculateReturn(baseDraft);
+          const withPtet = calculateReturn({
+            ...baseDraft,
+            ptetNotElectedConfirmed: false,
+            k1s: [
+              {
+                entityName: "Beacon LP",
+                entityType: "P",
+                nonpassiveIncomeCents: 0,
+                ptetElections: [{ state: "MA", entityPtetPaidCents, ownerCreditCents }],
+              },
+            ],
+          });
+          expect(withPtet.state.inStatePtetAddbackCents).toBe(entityPtetPaidCents);
+          expect(withPtet.state.ptetAddbackCents).toBe(entityPtetPaidCents);
+          expect(withPtet.state.taxableIncomeCents - withoutPtet.state.taxableIncomeCents).toBe(entityPtetPaidCents);
+          expect((withPtet.state.ptetCreditAppliedCents ?? 0) + (withPtet.state.ptetCreditRefundableCents ?? 0)).toBe(ownerCreditCents);
+        },
+      ),
+      { numRuns: 20 },
+    );
+  });
+});
+
+describe("Out-of-state PTET add-back gating across all 22 when_ostc_creditable states and 4 all_out_of_state states", () => {
+  const whenOstcStates = Object.values(PTET_RULES)
+    .filter((r) => r.outOfStateAddbackTreatment === "when_ostc_creditable")
+    .map((r) => r.state);
+  const allOutOfStateStates = Object.values(PTET_RULES)
+    .filter((r) => r.outOfStateAddbackTreatment === "all_out_of_state")
+    .map((r) => r.state);
+
+  it("gates single-state out-of-state PTET add-backs to zero for all 22 when_ostc_creditable states while preserving all_out_of_state add-backs", () => {
+    expect(whenOstcStates).toHaveLength(22);
+    expect(allOutOfStateStates.sort()).toEqual(["CA", "MA", "NJ", "PA"]);
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...whenOstcStates, ...allOutOfStateStates),
+        fc.integer({ min: 50_000, max: 2_000_000 }),
+        (residentState, entityPtetPaidCents) => {
+          const sourceState = residentState === "NJ" ? "NY" : "NJ";
+          const baseDraft: TaxReturnInputDraft = {
+            taxYear: 2025,
+            filingStatus: "single",
+            roundingMode: "cents",
+            state: residentState,
+            w2s: [
+              { id: "w1", owner: "primary", employer: "Home", state: residentState, box1WagesCents: 15_000_000, box2FedWithheldCents: 0 },
+            ],
+            k1s: [{ entityName: "OutState LP", entityType: "P", nonpassiveIncomeCents: 5_000_000 }],
+            ptetNotElectedConfirmed: true,
+          };
+          const withoutPtet = calculateReturn(baseDraft);
+          const withPtet = calculateReturn({
+            ...baseDraft,
+            ptetNotElectedConfirmed: false,
+            k1s: [
+              {
+                entityName: "OutState LP",
+                entityType: "P",
+                nonpassiveIncomeCents: 5_000_000,
+                ptetElections: [{ state: sourceState, entityPtetPaidCents, ownerCreditCents: entityPtetPaidCents }],
+              },
+            ],
+          });
+          const expectsAddback = PTET_RULES[residentState]?.outOfStateAddbackTreatment === "all_out_of_state";
+          if (expectsAddback) {
+            expect(withPtet.state.outOfStatePtetAddbackCents).toBe(entityPtetPaidCents);
+            expect(withPtet.state.taxableIncomeCents - withoutPtet.state.taxableIncomeCents).toBe(entityPtetPaidCents);
+          } else {
+            expect(withPtet.state.outOfStatePtetAddbackCents).toBeUndefined();
+            expect(withPtet.state.taxableIncomeCents).toBe(withoutPtet.state.taxableIncomeCents);
+            expect(withPtet.state.totalTaxCents).toBe(withoutPtet.state.totalTaxCents);
+          }
+        },
+      ),
+      { numRuns: 52 },
+    );
+  });
+
+  it("adds back only OSTC-claimed source states for when_ostc_creditable multi-state residents and excludes unrelated PTET states", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 50_000, max: 1_500_000 }),
+        fc.integer({ min: 50_000, max: 1_500_000 }),
+        (claimedNjPtetCents, unrelatedCaPtetCents) => {
+          const result = calculateReturn({
+            taxYear: 2025,
+            filingStatus: "single",
+            roundingMode: "cents",
+            state: "NY",
+            w2s: [{ id: "w1", owner: "primary", employer: "Empire", state: "NY", box1WagesCents: 15_000_000, box2FedWithheldCents: 0 }],
+            k1s: [
+              {
+                entityName: "Multi LP",
+                entityType: "P",
+                nonpassiveIncomeCents: 10_000_000,
+                ptetElections: [
+                  { state: "NJ", entityPtetPaidCents: claimedNjPtetCents, ownerCreditCents: claimedNjPtetCents },
+                  { state: "CA", entityPtetPaidCents: unrelatedCaPtetCents, ownerCreditCents: unrelatedCaPtetCents },
+                ],
+              },
+            ],
+            partYearStates: [
+              { state: "NY", residency: "full_year", otherStateCredits: [{ otherState: "NJ", doubleTaxedIncomeCents: 10_000_000 }] },
+              { state: "NJ", residency: "nonresident", stateSourceIncomeCents: 10_000_000 },
+            ],
+          });
+          const ny = result.stateReturns?.find((row) => row.code === "NY");
+          expect(ny?.otherStateTaxCreditCents ?? 0).toBeGreaterThan(0);
+          expect(ny?.outOfStatePtetAddbackCents).toBe(claimedNjPtetCents);
+          expect(ny?.ptetAddbackCents).toBe(claimedNjPtetCents);
+          expect(ny?.lines.find((line) => line.line === "PTET-OOS-ADD")?.amountCents).toBe(claimedNjPtetCents);
+        },
+      ),
+      { numRuns: 20 },
+    );
+  });
+
+  it("allows North Carolina residents to credit out-of-state PTET without STATE_OSTC_PTET_DISALLOWED across 2022-2026", () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom(2022 as const, 2023 as const, 2024 as const, 2025 as const, 2026 as const),
+        fc.integer({ min: 50_000, max: 400_000 }),
+        (taxYear, ptetPaidCents) => {
+          const result = calculateReturn({
+            taxYear,
+            filingStatus: "single",
+            roundingMode: "cents",
+            state: "NC",
+            w2s: [{ id: "w1", owner: "primary", employer: "Tarheel", state: "NC", box1WagesCents: 12_000_000, box2FedWithheldCents: 0 }],
+            partYearStates: [
+              {
+                state: "NC",
+                residency: "full_year",
+                otherStateCredits: [
+                  {
+                    otherState: "GA",
+                    doubleTaxedIncomeCents: 10_000_000,
+                    actualOtherStateTaxPaidCents: 0,
+                    entityLevelPtetPaidCents: ptetPaidCents,
+                  },
+                ],
+              },
+              { state: "GA", residency: "nonresident", stateSourceIncomeCents: 10_000_000 },
+            ],
+          });
+          const nc = result.stateReturns?.find((row) => row.code === "NC");
+          expect(nc?.otherStateTaxCreditCents ?? 0).toBeGreaterThan(0);
+          expect(nc?.otherStateTaxCreditCents ?? 0).toBeLessThanOrEqual(ptetPaidCents);
+          expect(nc?.warnings.some((w) => w.code === "STATE_OSTC_PTET_DISALLOWED")).toBe(false);
         },
       ),
       { numRuns: 20 },
