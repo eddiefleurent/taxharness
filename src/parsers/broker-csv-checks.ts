@@ -42,6 +42,7 @@ export interface ActiveSection {
   ibkrTradeCodeCol: number;
   ibkrCodeCol: number;
   ibkrDiscriminatorCol: number;
+  ibkrSawOrderRow: boolean;
 }
 
 export type CapitalLotRowParser = (
@@ -98,6 +99,7 @@ export function createActiveSection(
   broker: string,
   defaultSource: CapitalLot["source"],
   handledIbkrTradeCodes = false,
+  hasIbkrOrderRows = false,
 ): ActiveSection {
   const normalizedHeaders = headers.map(normalizeHeader);
   const { isIbkrTradeLedger, tradeCodeCol, ibkrCodeCol, discriminatorCol } = detectIbkrTradeColumns(headers, normalizedHeaders, cols);
@@ -112,6 +114,7 @@ export function createActiveSection(
     ibkrTradeCodeCol: handledIbkrTradeCodes ? -1 : tradeCodeCol,
     ibkrCodeCol,
     ibkrDiscriminatorCol: handledIbkrTradeCodes ? -1 : discriminatorCol,
+    ibkrSawOrderRow: hasIbkrOrderRows,
   };
 }
 

@@ -14,7 +14,9 @@ import { columnsFor, isSplitGainsSummary, normalizeHeader } from "./broker-diale
 import {
   appendIbkrSkipWarnings,
   CentTotal,
+  classifyIbkrDataDiscriminator,
   classifyIbkrTradeCode,
+  createIbkrSkipTrackers,
   detectIbkrTradeColumns,
   extractTaxYear,
   isDividendWithholdingDescription,
@@ -22,12 +24,10 @@ import {
   isIncomeTotalRow,
   isInterestWithholdingDescription,
   isZeroOptionAssignmentOrExercise,
-  type NonUsdTracker,
   parseOptionalIbkrAmount,
   readIbkrTradeCode,
   recordNonUsd,
   recordSkipped,
-  type SkippedTracker,
 } from "./ibkr-cent-total.js";
 import { incomeIdentity } from "./income-identity.js";
 
@@ -53,6 +53,7 @@ interface ActiveIbkrSection {
   dateCol: number;
   descriptionCol: number;
   discriminatorCol: number;
+  sawOrder: boolean;
   codeCol: number;
   ibkrCodeCol: number;
 }
@@ -80,6 +81,7 @@ export function createIbkrCsvAccumulator(
   options: CapitalRowsOptions,
   parseRow: CapitalLotRowParser,
   cryptoHeaderIndices?: ReadonlySet<number>,
+  orderHeaderIndices?: ReadonlySet<number>,
 ): IbkrCsvAccumulator {
   const kind = options.kind ?? "CSV";
   const rowLabel = options.rowLabel ?? ((index: number) => `CSV record ${index + 1}`);
@@ -98,10 +100,7 @@ export function createIbkrCsvAccumulator(
 
   const activeBySection = new Map<string, ActiveIbkrSection>();
   const sectionsWithCapital = new Set<string>();
-  const skippedUnsupported = new Map<string, SkippedTracker>();
-  const skippedNonUsd = new Map<string, NonUsdTracker>();
-  const skippedOpening = new Map<string, SkippedTracker>();
-  const skippedOptionAction = new Map<string, SkippedTracker>();
+  const skipped = createIbkrSkipTrackers();
 
   let statementBroker = "";
   let accountNumber = "";
@@ -180,6 +179,7 @@ export function createIbkrCsvAccumulator(
         dateCol,
         descriptionCol,
         discriminatorCol,
+        sawOrder: orderHeaderIndices?.has(i) ?? false,
         codeCol,
         ibkrCodeCol,
       });
@@ -197,7 +197,7 @@ export function createIbkrCsvAccumulator(
       const trackerKey = active ? `${secKey}:${active.headerIndex}` : secKey || "unknown";
       const displayName = active?.rawName || rawSection || "Unknown";
       const suffix = sectionsWithCapital.has(secKey) ? " non-capital sub-section" : " section";
-      recordSkipped(skippedUnsupported, trackerKey, `IBKR "${displayName}"${suffix}`);
+      recordSkipped(skipped.unsupported, trackerKey, `IBKR "${displayName}"${suffix}`);
       return;
     }
 
@@ -214,26 +214,35 @@ export function createIbkrCsvAccumulator(
     }
 
     if (active.kind === "capital") {
-      const disc = active.discriminatorCol >= 0 ? normalizeHeader(row[active.discriminatorCol] ?? "") : "";
-      if (disc === "total" || disc === "subtotal") {
+      const discKind = active.discriminatorCol >= 0 ? classifyIbkrDataDiscriminator(row[active.discriminatorCol] ?? "") : "other";
+      if (discKind === "total") {
         sectionWarnings.push(`${rowLabel(i)}: skipped a total row`);
+        return;
+      }
+      if (discKind === "closedlot" || discKind === "washsale") {
+        recordSkipped(discKind === "closedlot" ? skipped.closedLot : skipped.washSale, secKey, active.rawName);
+        return;
+      }
+      if (discKind === "order") active.sawOrder = true;
+      else if (discKind === "trade" && active.sawOrder) {
+        recordSkipped(skipped.nestedTrade, secKey, active.rawName);
         return;
       }
       const block = capitalBlocks.get(active.headerIndex);
       const rawCode = readIbkrTradeCode(row, active.codeCol, active.ibkrCodeCol);
       const codeKind = rawCode ? classifyIbkrTradeCode(rawCode) : "other";
       if (codeKind === "open") {
-        recordSkipped(skippedOpening, secKey, active.rawName);
+        recordSkipped(skipped.opening, secKey, active.rawName);
         return;
       }
       if (codeKind === "assignment" && block && isZeroOptionAssignmentOrExercise(row, block.section.cols)) {
-        recordSkipped(skippedOptionAction, secKey, active.rawName);
+        recordSkipped(skipped.optionAction, secKey, active.rawName);
         return;
       }
       if (active.currencyCol >= 0) {
         const currencyUpper = (row[active.currencyCol] ?? "").trim().toUpperCase();
         if (currencyUpper !== "" && currencyUpper !== "USD") {
-          recordNonUsd(skippedNonUsd, secKey, active.rawName, currencyUpper);
+          recordNonUsd(skipped.nonUsd, secKey, active.rawName, currencyUpper);
           return;
         }
       }
@@ -271,7 +280,7 @@ export function createIbkrCsvAccumulator(
 
     const currencyUpper = rawCurrency.toUpperCase();
     if (active.currencyCol >= 0 && currencyUpper !== "" && currencyUpper !== "USD") {
-      recordNonUsd(skippedNonUsd, secKey, active.rawName, currencyUpper);
+      recordNonUsd(skipped.nonUsd, secKey, active.rawName, currencyUpper);
       return;
     }
 
@@ -305,7 +314,7 @@ export function createIbkrCsvAccumulator(
     if (firstError !== undefined) throw firstError;
     if (!sawCapitalHeader && sawSplitSummary) throw new Error(`${kind} contains position totals. Export the individual tax lots.`);
 
-    appendIbkrSkipWarnings(sectionWarnings, skippedUnsupported, skippedOpening, skippedOptionAction, skippedNonUsd, negativeInterestCount);
+    appendIbkrSkipWarnings(sectionWarnings, skipped, negativeInterestCount);
 
     const rawDivTotal = dividendCents.value;
     const rawIntTotal = interestCents.value;

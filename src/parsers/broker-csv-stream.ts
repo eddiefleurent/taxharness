@@ -15,9 +15,11 @@ import {
   detectBrokerDialect,
   isDigitalAssetBox,
   isSplitGainsSummary,
+  normalizeHeader,
   reportingBox,
 } from "./broker-dialects.js";
 import { type ReadCsvOptions, streamCsv } from "./csv-reader.js";
+import { classifyIbkrDataDiscriminator, createIbkrOrderScanner } from "./ibkr-cent-total.js";
 
 interface CapitalCsvStreamCallbacks {
   isHeaderRow: (row: string[]) => boolean;
@@ -38,25 +40,36 @@ export function parseCapitalCsvStream(
   const pass2CsvOptions: ReadCsvOptions = options.bounds ? { bounds: options.bounds } : {};
   const kind = options.kind ?? "CSV";
   const format = { consolidated: false, ibkr: false };
+  const ibkrOrders = createIbkrOrderScanner();
   let headerIndex = -1;
   let boxIndex = -1;
+  let discIndex = -1;
   let digital = false;
+  let hasIbkrOrderRows = false;
   streamCsv(input, csvOptions, (row, index) => {
     if (format.consolidated) return;
     if (isConsolidated1099Row(row)) format.consolidated = true;
-    else if (format.ibkr || isIbkrMultiSectionRow(row)) format.ibkr = true;
-    else if (headerIndex < 0) {
+    else if (format.ibkr || isIbkrMultiSectionRow(row)) {
+      format.ibkr = true;
+      ibkrOrders.onRow(row, index);
+    } else if (headerIndex < 0) {
       if (!callbacks.isHeaderRow(row)) return;
       headerIndex = index;
       boxIndex = columnsFor(row).box;
-    } else if (boxIndex >= 0 && !digital) {
-      const box = reportingBox(row[boxIndex] ?? "");
-      digital = box !== undefined && isDigitalAssetBox(box);
+      discIndex = row.map(normalizeHeader).indexOf("datadiscriminator");
+    } else {
+      if (boxIndex >= 0 && !digital) {
+        const box = reportingBox(row[boxIndex] ?? "");
+        digital = box !== undefined && isDigitalAssetBox(box);
+      }
+      if (discIndex >= 0 && !hasIbkrOrderRows) {
+        hasIbkrOrderRows = classifyIbkrDataDiscriminator(row[discIndex] ?? "") === "order";
+      }
     }
   });
 
   const runIbkrPass = (cryptoHeaderIndices?: ReadonlySet<number>): CapitalCsvResult => {
-    const acc = createIbkrCsvAccumulator(broker, filename, options, callbacks.parseRow, cryptoHeaderIndices);
+    const acc = createIbkrCsvAccumulator(broker, filename, options, callbacks.parseRow, cryptoHeaderIndices, ibkrOrders.headerIndices);
     streamCsv(input, pass2CsvOptions, (row, rowIndex) => acc.onRow(row, rowIndex));
     if (!cryptoHeaderIndices) {
       const retryHeaders = acc.retryCryptoHeaders();
@@ -87,7 +100,7 @@ export function parseCapitalCsvStream(
       const cols = columnsFor(row);
       if (isSplitGainsSummary(cols)) throw new Error(`${kind} contains position totals. Export the individual tax lots.`);
       const source = options.source ?? (digital ? "crypto" : inferDefaultSource(cols, row, [], broker, filename, undefined));
-      section = createActiveSection(row, cols, broker, source);
+      section = createActiveSection(row, cols, broker, source, false, hasIbkrOrderRows);
       dialect = detectBrokerDialect(row, broker, filename);
     } else if (section && row.some(Boolean)) {
       callbacks.parseRow(row, index, section, broker, options, dialect === "ibkr", capitalLots, warnings, warned);
