@@ -45,18 +45,21 @@ function argValues(name: string): string[] {
 }
 
 function parseCategoryList(raw: string, flag: string): ScannerCategory[] {
-  const valid = new Set<string>(ALL_SCANNER_CATEGORIES);
+  const valid = new Map<string, ScannerCategory>(ALL_SCANNER_CATEGORIES.map((category) => [category, category]));
   const items = raw
     .split(",")
     .map((entry) => entry.trim())
     .filter((entry) => entry.length > 0);
   if (items.length === 0) throw new Error(`${flag} requires at least one category (${ALL_SCANNER_CATEGORIES.join(", ")})`);
+  const categories: ScannerCategory[] = [];
   for (const item of items) {
-    if (!valid.has(item)) {
+    const category = valid.get(item);
+    if (category === undefined) {
       throw new Error(`unknown category "${item}" for ${flag}; expected one of: ${ALL_SCANNER_CATEGORIES.join(", ")}`);
     }
+    categories.push(category);
   }
-  return items as ScannerCategory[];
+  return categories;
 }
 
 function parseCategorySelection(): ReadonlySet<ScannerCategory> | undefined {
