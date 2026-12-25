@@ -25,7 +25,7 @@ const BUSINESS_LOSS_QBI_TARGETS = [
 ] as const;
 
 const DEDUCTION_ELECTION_TARGETS = [
-  "src/tax/charitable-gifts.ts",
+  "src/tax/core/charitable-gifts.ts",
   "src/tax/core/elective-deferrals.ts",
   "src/tax/form-8824-section121.ts",
   "src/tax/irc-1341.ts",
@@ -35,7 +35,7 @@ const DEDUCTION_ELECTION_TARGETS = [
 ] as const;
 
 const CORE_FEDERAL_SYNC_TARGETS = [
-  "src/tax/charitable-gifts.ts",
+  "src/tax/core/charitable-gifts.ts",
   "src/tax/dependent-credits.ts",
   "src/tax/health-exclusions.ts",
   "src/tax/qcd.ts",
@@ -351,7 +351,7 @@ export const Z3_TARGET_MANIFEST: Readonly<Record<string, Z3TargetManifestEntry>>
   "formal/z3/business_loss_qbi_credit_calculators.py": BUSINESS_LOSS_QBI_TARGETS,
   "formal/z3/business_loss_qbi_credit_sync.py": BUSINESS_LOSS_QBI_TARGETS,
   "formal/z3/cases.py": "full-suite",
-  "formal/z3/charitable_gifts_sync.py": ["src/tax/charitable-gifts.ts"],
+  "formal/z3/charitable_gifts_sync.py": ["src/tax/core/charitable-gifts.ts"],
   "formal/z3/check-tax.py": "full-suite",
   "formal/z3/common.py": "full-suite",
   "formal/z3/composed_federal.py": "full-suite",

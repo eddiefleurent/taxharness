@@ -2388,7 +2388,7 @@
       "taxHarnessRefs": [
         "src/tax/core/health-giving-params.ts",
         "src/tax/core/schemas-health-giving.ts",
-        "src/tax/charitable-gifts.ts",
+        "src/tax/core/charitable-gifts.ts",
         "src/tax/schedule-a.ts"
       ],
       "notes": "Implemented IRC 170(i) charitable volunteer mileage at $0.14/mile coordinated with Schedule A 60% AGI cash limit and 2026 0.5% charitable floor, with Schedule A UI."
@@ -4781,7 +4781,7 @@
       "taxHarnessStatus": "implemented",
       "taxHarnessRefs": [
         "src/tax/core/schemas-health-giving.ts",
-        "src/tax/charitable-gifts.ts",
+        "src/tax/core/charitable-gifts.ts",
         "src/tax/schedule-a.ts"
       ],
       "notes": "Implemented IRC 170/1011(b)/72 charitable gift annuity deductions accepting certified Section 7520 annuity present values, bargain-sale basis allocation, AGI limits, and Form 1099-R warnings, with Schedule A UI."
@@ -4813,7 +4813,7 @@
       "taxHarnessStatus": "implemented",
       "taxHarnessRefs": [
         "src/tax/core/schemas-health-giving.ts",
-        "src/tax/charitable-gifts.ts",
+        "src/tax/core/charitable-gifts.ts",
         "src/tax/schedule-a.ts"
       ],
       "notes": "Implemented IRC 170(f)(3)(B)(i) remainder interest in personal residence deductions accepting certified Section 7520 present values with basis/holding-period limits and Form 8283 warnings, with Schedule A UI."
@@ -4831,7 +4831,7 @@
       "taxHarnessStatus": "implemented",
       "taxHarnessRefs": [
         "src/tax/core/schemas-health-giving.ts",
-        "src/tax/charitable-gifts.ts",
+        "src/tax/core/charitable-gifts.ts",
         "src/tax/schedule-a.ts",
         "src/tax/core/continuity.ts",
         "src/tax/carryover-ledger.ts"
@@ -5838,7 +5838,7 @@
       "taxHarnessStatus": "implemented",
       "taxHarnessRefs": [
         "src/tax/core/schemas-health-giving.ts",
-        "src/tax/charitable-gifts.ts",
+        "src/tax/core/charitable-gifts.ts",
         "src/tax/schedule-a.ts"
       ],
       "notes": "Implemented IRC 170(e)(1)(B)(i) museum related-use tangible personal property art gifts (FMV at 30% AGI when related-use & long-term; lesser of FMV or basis otherwise) with Form 8283 warnings and Schedule A UI."
@@ -5856,7 +5856,7 @@
       "taxHarnessStatus": "implemented",
       "taxHarnessRefs": [
         "src/tax/core/schemas-health-giving.ts",
-        "src/tax/charitable-gifts.ts",
+        "src/tax/core/charitable-gifts.ts",
         "src/tax/schedule-a.ts"
       ],
       "notes": "Implemented IRC 170(e)(1)(A) charitable gifts of life insurance policies limited to lesser of cost basis or FMV when charity is irrevocable owner and beneficiary, with Schedule A UI."

@@ -246,7 +246,7 @@ def _ordered_multi_item() -> dict[str, list[str]]:
             "const capped = capLtcPremiumsCents(paid, age, params.taxYear, item.qualifiedContract, priorUsed);",
             "const allowed = Math.max(0, sumSafeCents([cost, -valueIncrease]));",
         ],
-        "src/tax/charitable-gifts.ts": [
+        "src/tax/core/charitable-gifts.ts": [
             "export function calculateSpecializedCharitableGifts(",
             "const volunteerMileageCents = line(miles * hgParams.volunteerMileageRateCentsPerMile);",
             "const giftValue = Math.max(0, sumSafeCents([transferFmv, -annuityPv]));",

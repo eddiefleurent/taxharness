@@ -15,7 +15,7 @@ ANCHORED_FILE_VERIFICATION: dict[str, tuple[str, str]] = {
     "src/tax/capital-loss-special.ts": ("deduction_election_calculators", "bun_sync_deduction_elections.js"),
     "src/tax/capital-lot-context.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_federal.js"),
     "src/tax/carryover-credits.ts": ("continuity", "bun_sync_continuity.js"),
-    "src/tax/charitable-gifts.ts": ("deduction_election_calculators", "bun_sync_deduction_elections.js"),
+    "src/tax/core/charitable-gifts.ts": ("deduction_election_calculators", "bun_sync_deduction_elections.js"),
     "src/tax/core-engine.ts": ("composed_federal", "bun_sync_composed.js"),
     "src/tax/core/capital-adjustments.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_federal.js"),
     "src/tax/core/eic-params.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_federal.js"),

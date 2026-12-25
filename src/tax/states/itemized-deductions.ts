@@ -1,9 +1,9 @@
-import { calculateSpecializedCharitableGifts } from "../charitable-gifts.js";
+import { calculateSpecializedCharitableGifts } from "../core/charitable-gifts.js";
 import { capLtcPremiumsCents, d, makeLineMath, taxParamsFor } from "../core/index.js";
 import type { LineMath } from "../core/line-math.js";
 import { mulRateHalfUp, rateToRational, roundRationalHalfUpToCents, sumSafeCents } from "../core/money.js";
 import type { ReturnTaxParams } from "../core/params.js";
-import type { ScheduleAInput, TaxReturnInput } from "../core/schemas.js";
+import { type ScheduleAInput, ScheduleAInputSchema, type TaxReturnInput } from "../core/schemas.js";
 import type { SecondHomeBoatOrRvInput } from "../core/schemas-individual-breaks.js";
 import type { StateFederalScheduleAContext } from "../core/state-types.js";
 import type { StateFederalContext } from "./types.js";
@@ -290,7 +290,8 @@ export function primaryOnlyFederalMortgageInterestCents(
 }
 
 export function stateItemizedDeductionCents(input: TaxReturnInput, agiCents: number, opts?: StateItemizedOptions): number {
-  const sch = input.scheduleA;
+  const federalInterestCents = opts?.scheduleA?.investmentInterestCents ?? 0;
+  const sch = input.scheduleA ?? (federalInterestCents > 0 ? ScheduleAInputSchema.parse({}) : undefined);
   if (!sch) return 0;
   const resolvedMath = opts?.math ?? makeLineMath(input.roundingMode);
   const components =

@@ -2,7 +2,7 @@ import {
   calculateSpecializedCharitableGifts,
   resolveGiftAnnuityScheduleDGain,
   specializedCharitableWarnings,
-} from "../../src/tax/charitable-gifts.ts";
+} from "../../src/tax/core/charitable-gifts.ts";
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
 import { taxParamsFor } from "../../src/tax/core/params.ts";
 import { ScheduleAInputSchema, TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";

@@ -10,7 +10,7 @@ import {
 } from "../../src/export/federal/f8283-fields.js";
 import { formatIrsDollarString } from "../../src/export/field-format.js";
 import { rollForward } from "../../src/tax/carryover-ledger.js";
-import { calculateSpecializedCharitableGifts, specializedCharitableWarnings } from "../../src/tax/charitable-gifts.js";
+import { calculateSpecializedCharitableGifts, specializedCharitableWarnings } from "../../src/tax/core/charitable-gifts.js";
 import { makeLineMath } from "../../src/tax/core/line-math.js";
 import { taxParamsFor } from "../../src/tax/core/params.js";
 import {
