@@ -354,6 +354,12 @@ export const REPLAY_SECTION_ROOTS: Readonly<Record<string, readonly string[]>> =
   "extraForms.seBenefits": ["src/tax/se-benefits.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts", "src/tax/core/schemas.ts"],
   "extraForms.scheduleCSafeHarbors": ["src/tax/schedule-c-safe-harbors.ts", "src/tax/core/line-math.ts", "src/tax/core/schemas.ts"],
   "extraForms.scheduleCBreaks": ["src/tax/schedule-c-breaks.ts", "src/tax/core/line-math.ts", "src/tax/core/schemas.ts"],
+  "extraForms.qsbsExclusion": ["src/tax/qsbs.ts", "src/tax/core/line-math.ts"],
+  "extraForms.homeSaleExclusion": ["src/tax/home-sale-exclusion.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
+  "extraForms.opportunityZones": ["src/tax/opportunity-zones.ts", "src/tax/core/line-math.ts"],
+  "extraForms.form1099DaReconcile": ["src/tax/form-1099-da-reconcile.ts"],
+  "extraForms.capitalLotContext": ["src/tax/capital-lot-context.ts"],
+  "extraForms.walletBasis": ["src/tax/crypto-1099da-lots.ts"],
 };
 
 export const SLOW_SECTIONS: ReadonlySet<string> = new Set([

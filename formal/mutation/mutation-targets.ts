@@ -314,4 +314,10 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
   { rel: "src/tax/se-benefits.ts", slice: ["extraForms.seBenefits"] },
   { rel: "src/tax/schedule-c-safe-harbors.ts", slice: ["extraForms.scheduleCSafeHarbors"] },
   { rel: "src/tax/schedule-c-breaks.ts", slice: ["extraForms.scheduleCBreaks"] },
+  { rel: "src/tax/qsbs.ts", slice: ["extraForms.qsbsExclusion"] },
+  { rel: "src/tax/home-sale-exclusion.ts", slice: ["extraForms.homeSaleExclusion"] },
+  { rel: "src/tax/opportunity-zones.ts", slice: ["extraForms.opportunityZones"] },
+  { rel: "src/tax/form-1099-da-reconcile.ts", slice: ["extraForms.form1099DaReconcile"] },
+  { rel: "src/tax/capital-lot-context.ts", slice: ["extraForms.capitalLotContext"] },
+  { rel: "src/tax/crypto-1099da-lots.ts", slice: ["extraForms.walletBasis"] },
 ];

@@ -342,4 +342,200 @@ export const EQUIVALENT_MUTANTS_EXPANDED: Readonly<Record<string, EquivalenceEnt
     mathEntry("safeHarbors.rentOtherPropertyDeltaCents is always 0 (Augusta rule is never deductible on Schedule C), so math.line(business.rentOtherPropertyCents) equals math.line(rentOtherPropertyCents) inside computeScheduleCBusinessAmounts in both branches"),
   ["src/tax/schedule-c-breaks.ts|resolveScheduleCBusinessForYear|...extraOtherExpenses.filter((item) => item.amountCents > 0),|>->>=#1"]:
     mathEntry("every element appended to extraOtherExpenses is already guarded by amountCents > 0, so extraOtherExpenses never contains a zero-cent item"),
+  ["src/tax/capital-lot-context.ts|buildCapitalLotContext|for (let index = 0; index < rawLots.length; index++) {|<-><=#1"]:
+    mathEntry("the extra iteration reads one index past the end, gets undefined, and hits the undefined continue guard without touching any state"),
+  ["src/tax/capital-lot-context.ts|buildCapitalLotContext|for (let index = 0; index < rawAcquisitions.length; index++) {|<-><=#1"]:
+    mathEntry("the extra iteration reads one index past the end, gets undefined, and hits the undefined continue guard without touching any state"),
+  ["src/tax/crypto-1099da-lots.ts|take|if (inventory.costCents === undefined) return 0;|0->1#1"]:
+    mathEntry("the return value for an unpriced lot is only bound to costCents in chunksFor, which discards it and emits costCents: 0 whenever inventory.costCents is undefined; consumeIdentified ignores it"),
+  ["src/tax/crypto-1099da-lots.ts|unitCostCompare|if (a.costCents !== b.costCents) return a.costCents === undefined ? 1 : -1;|1->2#2"]:
+    mathEntry("Array.prototype.sort and the || chain use only the sign and truthiness of a comparator result, so -2 and 2 order rows identically to -1 and 1"),
+  ["src/tax/crypto-1099da-lots.ts|unitCostCompare|if (a.costCents !== b.costCents) return a.costCents === undefined ? 1 : -1;|1->2#1"]:
+    mathEntry("Array.prototype.sort and the || chain use only the sign and truthiness of a comparator result, so -2 and 2 order rows identically to -1 and 1"),
+  ["src/tax/crypto-1099da-lots.ts|unitCostCompare|if (left !== right) return left > right ? -1 : 1;|>->>=#1"]:
+    mathEntry("guarded by left !== right, so left > right and left >= right agree"),
+  ["src/tax/crypto-1099da-lots.ts|unitCostCompare|if (left !== right) return left > right ? -1 : 1;|1->2#1"]:
+    mathEntry("Array.prototype.sort and the || chain use only the sign and truthiness of a comparator result, so -2 and 2 order rows identically to -1 and 1"),
+  ["src/tax/crypto-1099da-lots.ts|unitCostCompare|if (left !== right) return left > right ? -1 : 1;|1->2#2"]:
+    mathEntry("Array.prototype.sort and the || chain use only the sign and truthiness of a comparator result, so -2 and 2 order rows identically to -1 and 1"),
+  ["src/tax/crypto-1099da-lots.ts|consumeIdentified|.sort((a, b) => (a.lot.dateSold ?? \"\").localeCompare(b.lot.dateSold ?? \"\") || a.lot.id.localeCompare(b.lot.id));|||->&&#1"]:
+    mathEntry("consumption is order-independent: identified lots drawing on the same acquisitions take min(sum of units, capacity) in fifo order and takenCents is proRata of cumulative units, so reordering them leaves takenUnits and takenCents unchanged"),
+  ["src/tax/crypto-1099da-lots.ts|consumeIdentified|.sort((a, b) => (a.lot.dateSold ?? \"\").localeCompare(b.lot.dateSold ?? \"\") || a.lot.id.localeCompare(b.lot.id));|b.lot.dateSold ?? \"\"->b.lot.dateSold#1"]:
+    mathEntry("consumption is order-independent: identified lots drawing on the same acquisitions take min(sum of units, capacity) in fifo order and takenCents is proRata of cumulative units, so reordering them leaves takenUnits and takenCents unchanged"),
+  ["src/tax/crypto-1099da-lots.ts|consumeIdentified|if (taken <= 0) continue;|<=-><#1"]:
+    mathEntry("when taken === 0, take(inventory, 0) recomputes the same cumulative proRata share and needed -= 0 changes nothing"),
+  ["src/tax/crypto-1099da-lots.ts|candidatesFor|const open = pool.filter((entry) => entry.acquiredDay <= disposal.soldDay && entry.takenUnits < entry.units);|<-><=#1"]:
+    mathEntry("a fully consumed entry has units - takenUnits === 0, so chunksFor computes units = min(needed, 0) = 0 and skips it via if (units <= 0) continue"),
+  ["src/tax/crypto-1099da-lots.ts|chunksFor|? { inventory: undefined, units, costCents: 0, missing: inventory }|0->1#1"]:
+    mathEntry("costCents is only read from chunks whose inventory is defined; pieceLot and the shortfalls branch ignore it when inventory is undefined"),
+  ["src/tax/crypto-1099da-lots.ts|chunksFor|if (needed > 0 && last?.inventory && needed * 2 <= chunks.length + 1) last.units += needed;|>->>=#1"]:
+    mathEntry("when needed === 0, last.units += 0 leaves the chunk unchanged and the else-if on needed > 0 is false as well"),
+  ["src/tax/crypto-1099da-lots.ts|chunksFor|else if (needed > 0) chunks.push({ inventory: undefined, units: needed, costCents: 0 });|0->1#2"]:
+    mathEntry("costCents is only read from chunks whose inventory is defined; pieceLot and the shortfalls branch ignore it when inventory is undefined"),
+  ["src/tax/crypto-1099da-lots.ts|pieceLot|term: term ?? lot.term,|term ?? lot.term->term#1"]:
+    mathEntry("candidatesFor only yields lots whose acquiredDay parses and is <= soldDay, so inferHoldingPeriod always returns short or long and never undefined"),
+  ["src/tax/form-1099-da-reconcile.ts|compareText|return a < b ? -1 : a > b ? 1 : 0;|1->2#2"]:
+    mathEntry("Array.prototype.sort and the || chain use only the sign and truthiness of a comparator result, so -2 and 2 order rows identically to -1 and 1"),
+  ["src/tax/form-1099-da-reconcile.ts|compareText|return a < b ? -1 : a > b ? 1 : 0;|1->2#1"]:
+    mathEntry("Array.prototype.sort and the || chain use only the sign and truthiness of a comparator result, so -2 and 2 order rows identically to -1 and 1"),
+  ["src/tax/form-1099-da-reconcile.ts|compareNumber|return a < b ? -1 : a > b ? 1 : 0;|1->2#1"]:
+    mathEntry("Array.prototype.sort and the || chain use only the sign and truthiness of a comparator result, so -2 and 2 order rows identically to -1 and 1"),
+  ["src/tax/form-1099-da-reconcile.ts|compareNumber|return a < b ? -1 : a > b ? 1 : 0;|1->2#2"]:
+    mathEntry("Array.prototype.sort and the || chain use only the sign and truthiness of a comparator result, so -2 and 2 order rows identically to -1 and 1"),
+  ["src/tax/form-1099-da-reconcile.ts|claimClosestCsvIndex|const low = repProceedsCents >= Number.MIN_SAFE_INTEGER + dist ? peekAvailableBucket(csvByProceeds, repProceedsCents - dist) : undefined;|+->-#1"]:
+    mathEntry("every proceeds key is a safe integer, so below MIN_SAFE_INTEGER + dist the looked-up value repProceedsCents - dist is under MIN_SAFE_INTEGER and never a key; peekAvailableBucket returns undefined either way"),
+  ["src/tax/form-1099-da-reconcile.ts|claimClosestCsvIndex|const high = repProceedsCents <= Number.MAX_SAFE_INTEGER - dist ? peekAvailableBucket(csvByProceeds, repProceedsCents + dist) : undefined;|-->+#1"]:
+    mathEntry("every proceeds key is a safe integer, so above MAX_SAFE_INTEGER - dist the looked-up value repProceedsCents + dist exceeds MAX_SAFE_INTEGER and is never a key; peekAvailableBucket returns undefined either way"),
+  ["src/tax/form-1099-da-reconcile.ts|claimClosestCsvIndex|if (lowIdx === undefined || highIdx === undefined) return undefined;|||->&&#1"]:
+    mathEntry("dead guard: peekAvailableBucket only returns buckets with head < indices.length, so both indices are defined"),
+  ["src/tax/form-1099-da-reconcile.ts|claimClosestCsvIndex|if (lowLot === undefined || highLot === undefined) return undefined;|||->&&#1"]:
+    mathEntry("dead guard: bucket indices come from csv.entries(), so both csv rows are defined"),
+  ["src/tax/form-1099-da-reconcile.ts|claimClosestCsvIndex|const pickLow = (compareText(lowLot.lot.id, highLot.lot.id) || compareNumber(lowIdx, highIdx)) <= 0;|<=-><#1"]:
+    mathEntry("the low and high buckets hold different proceeds, so lowIdx !== highIdx and the compareNumber tie-break is never 0"),
+  ["src/tax/form-1099-da-reconcile.ts|reconcileBucket|if (entry.indices.length > 1) {|1->0#1"]:
+    mathEntry("every bucket holds at least one index, and sorting a one-element array is a no-op"),
+  ["src/tax/form-1099-da-reconcile.ts|reconcileBucket|if (entry.indices.length > 1) {|>->>=#1"]:
+    mathEntry("every bucket holds at least one index, and sorting a one-element array is a no-op"),
+  ["src/tax/form-1099-da-reconcile.ts|reconcileBucket|entry.indices.sort((a, b) => compareText(csv[a]?.lot.id ?? \"\", csv[b]?.lot.id ?? \"\") || compareNumber(a, b));|csv[a]?.lot.id ?? \"\"->csv[a]?.lot.id#1"]:
+    mathEntry("bucket indices come from csv.entries(), so csv[a] and csv[b] are always defined and the fallback is dead"),
+  ["src/tax/form-1099-da-reconcile.ts|reconcileBucket|entry.indices.sort((a, b) => compareText(csv[a]?.lot.id ?? \"\", csv[b]?.lot.id ?? \"\") || compareNumber(a, b));|csv[b]?.lot.id ?? \"\"->csv[b]?.lot.id#1"]:
+    mathEntry("bucket indices come from csv.entries(), so csv[a] and csv[b] are always defined and the fallback is dead"),
+  ["src/tax/form-1099-da-reconcile.ts|reconcileBucket|if (unmatchedRepIndices.length === 0 || remainingCsvCount === 0) break;|||->&&#1"]:
+    mathEntry("early exit only: with no unmatched reported rows the inner loop has no iterations, and with no csv rows left the inner loop breaks at once, so no later pass can claim anything"),
+  ["src/tax/form-1099-da-reconcile.ts|reconcileBucket|accepted.push({ repIdx, csvIdx, proceedsDiffCents: sumSafeCents([repProceedsCents, -(csv[csvIdx]?.lot.proceedsCents ?? 0)]) });|0->1#1"]:
+    mathEntry("csvIdx was returned from a bucket built from csv.entries(), so csv[csvIdx] is always defined and the fallback is dead"),
+  ["src/tax/form-1099-da-reconcile.ts|reconcileBucket|accepted.push({ repIdx, csvIdx, proceedsDiffCents: sumSafeCents([repProceedsCents, -(csv[csvIdx]?.lot.proceedsCents ?? 0)]) });|csv[csvIdx]?.lot.proceedsCents ?? 0->csv[csvIdx]?.lot.proceedsCents#1"]:
+    mathEntry("csvIdx was returned from a bucket built from csv.entries(), so csv[csvIdx] is always defined and the fallback is dead"),
+  ["src/tax/form-1099-da-reconcile.ts|reconcileBucket|if (rep === undefined || csvEntry === undefined) continue;|||->&&#1"]:
+    mathEntry("dead guard: accepted indices always address existing reported and csv rows"),
+  ["src/tax/form-1099-da-reconcile.ts|reconcileBucket|dateSold: rep.lot.dateSold ?? \"\",|rep.lot.dateSold ?? \"\"->rep.lot.dateSold#1"]:
+    mathEntry("rows only reach a bucket when dayNumber(lot.dateSold) is defined, so rep.lot.dateSold is a non-empty string and the fallback is dead"),
+  ["src/tax/form-1099-da-reconcile.ts|reconcileBucket|const mismatchCount = Math.min(remainingRep.length, remainingCsv.length);|Math.min(->Math.max(#1"]:
+    mathEntry("past the shorter list one of the two rows is undefined and the undefined continue guard skips the iteration"),
+  ["src/tax/form-1099-da-reconcile.ts|reconcileBucket|for (let i = 0; i < mismatchCount; i++) {|<-><=#1"]:
+    mathEntry("at i === mismatchCount the shorter list yields undefined and the undefined continue guard skips the iteration"),
+  ["src/tax/form-1099-da-reconcile.ts|reconcileBucket|if (rep === undefined || csvEntry === undefined) continue;|||->&&#2"]:
+    mathEntry("dead guard: i < min(remainingRep.length, remainingCsv.length), so both rows are defined"),
+  ["src/tax/form-1099-da-reconcile.ts|reconcileBucket|dateSold: rep.lot.dateSold ?? \"\",|rep.lot.dateSold ?? \"\"->rep.lot.dateSold#2"]:
+    mathEntry("rows only reach a bucket when dayNumber(lot.dateSold) is defined, so rep.lot.dateSold is a non-empty string and the fallback is dead"),
+  ["src/tax/form-1099-da-reconcile.ts|reconcileForm1099DA|if (bucket.reported.length === 0 || bucket.csv.length === 0) continue;|||->&&#1"]:
+    mathEntry("reconcileBucket pushes nothing when either side is empty: no pair can be accepted and mismatchCount is 0"),
+  ["src/tax/home-sale-exclusion.ts|individualExclusionCap|type: numerator > 0 ? \"partial\" : \"none\",|0->1#1"]:
+    mathEntry("numerator is a minimum of multiples of 730 and 24, so a positive numerator is at least 24 and > 0 agrees with > 1"),
+  ["src/tax/home-sale-exclusion.ts|calculateHomeSaleExclusion|const maxOwnershipMonths = Math.max(input.ownershipMonths, input.spouseOwnershipMonths ?? 0);|0->1#1"]:
+    mathEntry("maxOwnershipMonths is only compared with <= 12, and raising its floor from 0 to 1 never crosses 12"),
+  ["src/tax/home-sale-exclusion.ts|calculateHomeSaleExclusion|input.spouseOwnershipMonths ?? (params.includesSpouseWages && input.bothSpousesMeetUseTest === true ? input.ownershipMonths : 0);|&&->||#1"]:
+    mathEntry("spouseOwnershipMonths is only read as max(ownershipMonths, spouseOwnershipMonths) and in the either-spouse >= 24 test, and a default of either 0 or input.ownershipMonths gives the same result in both"),
+  ["src/tax/home-sale-exclusion.ts|calculateHomeSaleExclusion|input.spouseOwnershipMonths ?? (params.includesSpouseWages && input.bothSpousesMeetUseTest === true ? input.ownershipMonths : 0);|===->!==#1"]:
+    mathEntry("spouseOwnershipMonths is only read as max(ownershipMonths, spouseOwnershipMonths) and in the either-spouse >= 24 test, and a default of either 0 or input.ownershipMonths gives the same result in both"),
+  ["src/tax/home-sale-exclusion.ts|calculateHomeSaleExclusion|input.spouseOwnershipMonths ?? (params.includesSpouseWages && input.bothSpousesMeetUseTest === true ? input.ownershipMonths : 0);|true->false#1"]:
+    mathEntry("spouseOwnershipMonths is only read as max(ownershipMonths, spouseOwnershipMonths) and in the either-spouse >= 24 test, and a default of either 0 or input.ownershipMonths gives the same result in both"),
+  ["src/tax/home-sale-exclusion.ts|calculateHomeSaleExclusion|input.spouseOwnershipMonths ?? (params.includesSpouseWages && input.bothSpousesMeetUseTest === true ? input.ownershipMonths : 0);|input.ownershipMonths : 0->0 : input.ownershipMonths#1"]:
+    mathEntry("spouseOwnershipMonths is only read as max(ownershipMonths, spouseOwnershipMonths) and in the either-spouse >= 24 test, and a default of either 0 or input.ownershipMonths gives the same result in both"),
+  ["src/tax/home-sale-exclusion.ts|calculateHomeSaleExclusion|let applicableCapCents = 0;|0->1#1"]:
+    mathEntry("dead initializer: every branch of the includesSpouseWages if/else assigns applicableCapCents before it is read"),
+  ["src/tax/home-sale-exclusion.ts|calculateHomeSaleExclusion|const eitherOwnsTwoYears = input.ownershipMonths >= 24 || spouseOwnershipMonths >= 24;|>=->>#1"]:
+    mathEntry("this only turns true into false; the else branch then evaluates both spouses with max(ownership) >= 24, and two full single caps sum to exactly the joint cap with type full, matching the shortcut (or use/prior-sale tests already failed)"),
+  ["src/tax/home-sale-exclusion.ts|calculateHomeSaleExclusion|const eitherOwnsTwoYears = input.ownershipMonths >= 24 || spouseOwnershipMonths >= 24;|||->&&#1"]:
+    mathEntry("this only turns true into false; the else branch then evaluates both spouses with max(ownership) >= 24, and two full single caps sum to exactly the joint cap with type full, matching the shortcut (or use/prior-sale tests already failed)"),
+  ["src/tax/home-sale-exclusion.ts|calculateHomeSaleExclusion|const eitherOwnsTwoYears = input.ownershipMonths >= 24 || spouseOwnershipMonths >= 24;|>=->>#2"]:
+    mathEntry("this only turns true into false; the else branch then evaluates both spouses with max(ownership) >= 24, and two full single caps sum to exactly the joint cap with type full, matching the shortcut (or use/prior-sale tests already failed)"),
+  ["src/tax/home-sale-exclusion.ts|calculateHomeSaleExclusion|const eitherOwnsTwoYears = input.ownershipMonths >= 24 || spouseOwnershipMonths >= 24;|24->25#1"]:
+    mathEntry("this only turns true into false; the else branch then evaluates both spouses with max(ownership) >= 24, and two full single caps sum to exactly the joint cap with type full, matching the shortcut (or use/prior-sale tests already failed)"),
+  ["src/tax/home-sale-exclusion.ts|calculateHomeSaleExclusion|const eitherOwnsTwoYears = input.ownershipMonths >= 24 || spouseOwnershipMonths >= 24;|24->25#2"]:
+    mathEntry("this only turns true into false; the else branch then evaluates both spouses with max(ownership) >= 24, and two full single caps sum to exactly the joint cap with type full, matching the shortcut (or use/prior-sale tests already failed)"),
+  ["src/tax/home-sale-exclusion.ts|calculateHomeSaleExclusion|const bothUseTwoYears = effectiveUseMonths >= 24 && effectiveSpouseUseMonths >= 24;|24->25#1"]:
+    mathEntry("this only turns true into false; the else branch then evaluates both spouses with use >= 24, and two full single caps sum to exactly the joint cap with type full, matching the shortcut (or ownership/prior-sale tests already failed)"),
+  ["src/tax/home-sale-exclusion.ts|calculateHomeSaleExclusion|const bothUseTwoYears = effectiveUseMonths >= 24 && effectiveSpouseUseMonths >= 24;|>=->>#2"]:
+    mathEntry("this only turns true into false; the else branch then evaluates both spouses with use >= 24, and two full single caps sum to exactly the joint cap with type full, matching the shortcut (or ownership/prior-sale tests already failed)"),
+  ["src/tax/home-sale-exclusion.ts|calculateHomeSaleExclusion|const bothUseTwoYears = effectiveUseMonths >= 24 && effectiveSpouseUseMonths >= 24;|>=->>#1"]:
+    mathEntry("this only turns true into false; the else branch then evaluates both spouses with use >= 24, and two full single caps sum to exactly the joint cap with type full, matching the shortcut (or ownership/prior-sale tests already failed)"),
+  ["src/tax/home-sale-exclusion.ts|calculateHomeSaleExclusion|const bothUseTwoYears = effectiveUseMonths >= 24 && effectiveSpouseUseMonths >= 24;|24->25#2"]:
+    mathEntry("this only turns true into false; the else branch then evaluates both spouses with use >= 24, and two full single caps sum to exactly the joint cap with type full, matching the shortcut (or ownership/prior-sale tests already failed)"),
+  ["src/tax/home-sale-exclusion.ts|calculateHomeSaleExclusion|? input.totalOwnershipDays && input.totalOwnershipDays > 0|>->>=#1"]:
+    mathEntry("totalOwnershipDays is a non-negative integer or undefined, so its truthiness, > 0, and truthy-and->= 0 are the same condition"),
+  ["src/tax/home-sale-exclusion.ts|calculateHomeSaleExclusion|? input.totalOwnershipDays && input.totalOwnershipDays > 0|0->1#1"]:
+    mathEntry("when totalOwnershipDays === 1 and nonqualifiedUseDays > 0, the prorated share is min(days, 1) / 1 of the line-rounded gain, which equals the unprorated gain"),
+  ["src/tax/home-sale-exclusion.ts|calculateHomeSaleExclusion|? input.totalOwnershipDays && input.totalOwnershipDays > 0|&&->||#1"]:
+    mathEntry("totalOwnershipDays is a non-negative integer or undefined, so its truthiness, > 0, and truthy-and->= 0 are the same condition"),
+  ["src/tax/opportunity-zones.ts|within180Days|if (!dateSold || !investmentDate) return true;|||->&&#1"]:
+    mathEntry("when only one date is missing, dayNumber(undefined) is undefined and the next guard returns true as well"),
+  ["src/tax/opportunity-zones.ts|validQofEin|return trimmed.length > 0 && trimmed !== QOF_PLACEHOLDER_EIN && QOF_EIN_PATTERN.test(trimmed) ? trimmed : \"\";|0->1#1"]:
+    mathEntry("QOF_EIN_PATTERN only matches ten-character strings, so the length test never changes the conjunction"),
+  ["src/tax/opportunity-zones.ts|validQofEin|return trimmed.length > 0 && trimmed !== QOF_PLACEHOLDER_EIN && QOF_EIN_PATTERN.test(trimmed) ? trimmed : \"\";|>->>=#1"]:
+    mathEntry("QOF_EIN_PATTERN only matches ten-character strings, so the length test never changes the conjunction"),
+  ["src/tax/opportunity-zones.ts|validQofInvestmentDate|if (trimmed === undefined || trimmed.length === 0) return undefined;|0->1#1"]:
+    mathEntry("dayNumber is undefined for empty and one-character strings, so both fall through to the same undefined result"),
+  ["src/tax/opportunity-zones.ts|subtractInclusionEventsFromHoldings|if (remSt <= 0 && remLt <= 0) break;|<=-><#2"]:
+    mathEntry("early exit only: once both remainders are 0 the remSt > 0 and remLt > 0 guards skip every later row"),
+  ["src/tax/opportunity-zones.ts|subtractInclusionEventsFromHoldings|if (remSt <= 0 && remLt <= 0) break;|<=-><#1"]:
+    mathEntry("early exit only: once both remainders are 0 the remSt > 0 and remLt > 0 guards skip every later row"),
+  ["src/tax/opportunity-zones.ts|subtractInclusionEventsFromHoldings|if (remSt > 0 && row.shortTermDeferredGainCents > 0) {|>->>=#2"]:
+    mathEntry("both operands are non-negative, so whenever the mutated guard newly passes, take = min(balance, remainder) === 0 and nothing changes"),
+  ["src/tax/opportunity-zones.ts|subtractInclusionEventsFromHoldings|if (remSt > 0 && row.shortTermDeferredGainCents > 0) {|>->>=#1"]:
+    mathEntry("both operands are non-negative, so whenever the mutated guard newly passes, take = min(balance, remainder) === 0 and nothing changes"),
+  ["src/tax/opportunity-zones.ts|subtractInclusionEventsFromHoldings|if (remSt > 0 && row.shortTermDeferredGainCents > 0) {|&&->||#1"]:
+    mathEntry("both operands are non-negative, so whenever the mutated guard newly passes, take = min(balance, remainder) === 0 and nothing changes"),
+  ["src/tax/opportunity-zones.ts|subtractInclusionEventsFromHoldings|if (remLt > 0 && row.longTermDeferredGainCents > 0) {|>->>=#1"]:
+    mathEntry("both operands are non-negative, so whenever the mutated guard newly passes, take = min(balance, remainder) === 0 and nothing changes"),
+  ["src/tax/opportunity-zones.ts|subtractInclusionEventsFromHoldings|if (remLt > 0 && row.longTermDeferredGainCents > 0) {|&&->||#1"]:
+    mathEntry("both operands are non-negative, so whenever the mutated guard newly passes, take = min(balance, remainder) === 0 and nothing changes"),
+  ["src/tax/opportunity-zones.ts|subtractInclusionEventsFromHoldings|if (remLt > 0 && row.longTermDeferredGainCents > 0) {|>->>=#2"]:
+    mathEntry("both operands are non-negative, so whenever the mutated guard newly passes, take = min(balance, remainder) === 0 and nothing changes"),
+  ["src/tax/opportunity-zones.ts|qofStepUpNetCents|const acqDay = cents > 0 && dateAcquired ? dayNumber(dateAcquired) : undefined;|>->>=#1"]:
+    mathEntry("a zero balance steps up to applyRationalRate(0, ...) === 0, and a missing dateAcquired makes dayNumber return undefined, so the returned cents are unchanged"),
+  ["src/tax/opportunity-zones.ts|qofStepUpNetCents|const acqDay = cents > 0 && dateAcquired ? dayNumber(dateAcquired) : undefined;|&&->||#1"]:
+    mathEntry("a zero balance steps up to applyRationalRate(0, ...) === 0, and a missing dateAcquired makes dayNumber return undefined, so the returned cents are unchanged"),
+  ["src/tax/opportunity-zones.ts|qofStepUpNetCents|if (acqDay <= (dayNumber(QOF_SEVEN_YEAR_CUTOFF_ISO) ?? 0)) return math.applyRationalRate(cents, 85n, 100n);|0->1#1"]:
+    mathEntry("dead fallback: the cutoff is a valid ISO date constant, so dayNumber always returns a number"),
+  ["src/tax/opportunity-zones.ts|qofStepUpNetCents|if (acqDay <= (dayNumber(QOF_SEVEN_YEAR_CUTOFF_ISO) ?? 0)) return math.applyRationalRate(cents, 85n, 100n);|dayNumber(QOF_SEVEN_YEAR_CUTOFF_ISO) ?? 0->dayNumber(QOF_SEVEN_YEAR_CUTOFF_ISO)#1"]:
+    mathEntry("dead fallback: the cutoff is a valid ISO date constant, so dayNumber always returns a number"),
+  ["src/tax/opportunity-zones.ts|qofStepUpNetCents|if (acqDay <= (dayNumber(QOF_FIVE_YEAR_CUTOFF_ISO) ?? 0)) return math.applyRationalRate(cents, 90n, 100n);|dayNumber(QOF_FIVE_YEAR_CUTOFF_ISO) ?? 0->dayNumber(QOF_FIVE_YEAR_CUTOFF_ISO)#1"]:
+    mathEntry("dead fallback: the cutoff is a valid ISO date constant, so dayNumber always returns a number"),
+  ["src/tax/opportunity-zones.ts|qofStepUpNetCents|if (acqDay <= (dayNumber(QOF_FIVE_YEAR_CUTOFF_ISO) ?? 0)) return math.applyRationalRate(cents, 90n, 100n);|0->1#1"]:
+    mathEntry("dead fallback: the cutoff is a valid ISO date constant, so dayNumber always returns a number"),
+  ["src/tax/opportunity-zones.ts|matchedForm8949QofGainCents|if ((lot.qofDeferredGainCents ?? 0) > 0 || form8949AdjustmentCode(lot).includes(\"Z\")) continue;|lot.qofDeferredGainCents ?? 0->lot.qofDeferredGainCents#1"]:
+    mathEntry("in JavaScript, undefined > 0 evaluates to false identically to 0 > 0"),
+  ["src/tax/opportunity-zones.ts|matchedForm8949QofGainCents|(lotEin.length > 0 && qofEins.has(lotEin)) || [...qofEins].some((ein) => ein.length > 0 && lot.description.includes(ein));|>->>=#1"]:
+    mathEntry("qofEins is built with filter((ein) => ein.length > 0), so it never contains an empty string"),
+  ["src/tax/opportunity-zones.ts|matchedForm8949QofGainCents|(lotEin.length > 0 && qofEins.has(lotEin)) || [...qofEins].some((ein) => ein.length > 0 && lot.description.includes(ein));|>->>=#2"]:
+    mathEntry("qofEins is built with filter((ein) => ein.length > 0), so it never contains an empty string"),
+  ["src/tax/opportunity-zones.ts|matchedForm8949QofGainCents|if (gainCents <= 0) continue;|<=-><#1"]:
+    mathEntry("a zero gain adds 0 to either running total"),
+  ["src/tax/opportunity-zones.ts|applyOpportunityZones|const hasLotQof = lots.some((lot) => (lot.qofDeferredGainCents ?? 0) > 0 || form8949AdjustmentCode(lot).includes(\"Z\"));|0->1#1"]:
+    mathEntry("skipping the early return is harmless: without any deferral, Z code, or holding the lots pass through unchanged, no warning is added, and the all-empty guard returns the same undefined result"),
+  ["src/tax/opportunity-zones.ts|applyOpportunityZones|const hasLotQof = lots.some((lot) => (lot.qofDeferredGainCents ?? 0) > 0 || form8949AdjustmentCode(lot).includes(\"Z\"));|>->>=#1"]:
+    mathEntry("skipping the early return is harmless: without any deferral, Z code, or holding the lots pass through unchanged, no warning is added, and the all-empty guard returns the same undefined result"),
+  ["src/tax/opportunity-zones.ts|applyOpportunityZones|const hasLotQof = lots.some((lot) => (lot.qofDeferredGainCents ?? 0) > 0 || form8949AdjustmentCode(lot).includes(\"Z\"));|lot.qofDeferredGainCents ?? 0->lot.qofDeferredGainCents#1"]:
+    mathEntry("in JavaScript, undefined > 0 evaluates to false identically to 0 > 0"),
+  ["src/tax/opportunity-zones.ts|applyOpportunityZones|(ozInput.beginningHoldings.length > 0 |||>->>=#1"]:
+    mathEntry("skipping the early return is harmless: without any deferral, Z code, or holding the lots pass through unchanged, no warning is added, and the all-empty guard returns the same undefined result"),
+  ["src/tax/opportunity-zones.ts|applyOpportunityZones|ozInput.currentYearDeferrals.length > 0 |||>->>=#1"]:
+    mathEntry("skipping the early return is harmless: without any deferral, Z code, or holding the lots pass through unchanged, no warning is added, and the all-empty guard returns the same undefined result"),
+  ["src/tax/opportunity-zones.ts|applyOpportunityZones|ozInput.inclusionEvents.length > 0 |||>->>=#1"]:
+    mathEntry("skipping the early return is harmless: without any deferral, Z code, or holding the lots pass through unchanged, no warning is added, and the all-empty guard returns the same undefined result"),
+  ["src/tax/opportunity-zones.ts|applyOpportunityZones|ozInput.endingHoldings.length > 0);|>->>=#1"]:
+    mathEntry("skipping the early return is harmless: without any deferral, Z code, or holding the lots pass through unchanged, no warning is added, and the all-empty guard returns the same undefined result"),
+  ["src/tax/opportunity-zones.ts|applyOpportunityZones|const missingFields = [missingEin ? \"QOF EIN\" : \"\", missingDate ? \"QOF investment date\" : \"\"].filter((entry) => entry.length > 0);|0->1#1"]:
+    mathEntry("every entry is either an empty string or a label longer than one character"),
+  ["src/tax/opportunity-zones.ts|applyOpportunityZones|const inferred = existingCode === \"Z\" ? Math.max(0, -(sourceLot.adjustmentCents ?? 0)) : 0;|0->1#2"]:
+    mathEntry("a missing adjustment yields max(0, -1) === 0, the same as max(0, -0)"),
+  ["src/tax/opportunity-zones.ts|applyOpportunityZones|const explicit = sourceLot.qofDeferredGainCents ?? 0;|sourceLot.qofDeferredGainCents ?? 0->sourceLot.qofDeferredGainCents#1"]:
+    mathEntry("explicit is only read as explicit > 0 ? explicit : inferred, and undefined > 0 is false identically to 0 > 0"),
+  ["src/tax/opportunity-zones.ts|applyOpportunityZones|const deferredCents = realizedGainCents > 0 ? Math.min(realizedGainCents, math.line(requestedDeferral)) : 0;|>->>=#1"]:
+    mathEntry("when realizedGainCents === 0, min(0, line(requestedDeferral)) === 0 because the requested deferral is positive"),
+  ["src/tax/opportunity-zones.ts|applyOpportunityZones|[...beginningHoldings, ...currentYearDeferrals, ...inclusionEvents].map((row) => row.qofEin.trim()).filter((ein) => ein.length > 0),|>->>=#1"]:
+    mathEntry("an empty EIN in qofEins is ignored by both readers, which require lotEin.length > 0 and ein.length > 0"),
+  ["src/tax/qsbs.ts|applyQsbsToLots|if (realizedGainCents > 0 && exclusionPercent > 0) {|>->>=#1"]:
+    mathEntry("when realizedGainCents === 0, eligibleGainCents = min(0, remainingCapCents) === 0 and every derived amount stays 0"),
+  ["src/tax/qsbs.ts|applyQsbsToLots|if (realizedGainCents > 0 && exclusionPercent > 0) {|0->1#2"]:
+    mathEntry("exclusionPercent is one of 0, 50, 75, or 100, so > 0 and > 1 agree"),
+  ["src/tax/qsbs.ts|applyQsbsToLots|const tenTimesBasisCapCents = tenTimesBasisBig > BigInt(Number.MAX_SAFE_INTEGER) ? Number.MAX_SAFE_INTEGER : Number(tenTimesBasisBig);|>->>=#1"]:
+    mathEntry("at equality both branches yield Number.MAX_SAFE_INTEGER"),
+  ["src/tax/qsbs.ts|applyQsbsToLots|const subjectToAmtPreference = exclusionPercent < 100 && (acqKey === undefined || acqKey <= POST_2010_100_PCT_KEY);|100->99#1"]:
+    mathEntry("exclusionPercent is one of 0, 50, 75, or 100, so < 100 and < 99 agree"),
+  ["src/tax/qsbs.ts|applyQsbsToLots|if (subjectToAmtPreference && excludedGainCents > 0) {|>->>=#1"]:
+    mathEntry("applyRationalRate(x, 7n, 100n) rounds to 0 for x = 0 and x = 1 in both cents and wholeDollar modes"),
+  ["src/tax/qsbs.ts|applyQsbsToLots|if (subjectToAmtPreference && excludedGainCents > 0) {|0->1#1"]:
+    mathEntry("applyRationalRate(x, 7n, 100n) rounds to 0 for x = 0 and x = 1 in both cents and wholeDollar modes"),
 };
