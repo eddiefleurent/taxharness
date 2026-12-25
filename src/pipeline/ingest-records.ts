@@ -352,7 +352,7 @@ export function form1098ImportWarning(
   return {
     filename: "Form 1098",
     message:
-      `Imported ${form1098s.length} Form 1098 record(s)${summary}. ` +
+      `Imported ${form1098s.length} Form 1098 record(s)${summary} and automatically populated Schedule A. ` +
       "Verify the $750,000 ($375,000 MFS) acquisition-debt limit, primary-residence eligibility, and whether Box 10 is deductible property tax rather than insurance/PMI, and include state/local tax withholding before itemizing on Schedule A." +
       balanceReview,
   };

@@ -128,7 +128,13 @@ export const ScheduleEPropertyInputSchema = z.object({
 export type ScheduleEPropertyInput = z.infer<typeof ScheduleEPropertyInputSchema>;
 
 export const BUSINESS_INPUT_FIELDS = {
-  scheduleCBusinesses: z.array(ScheduleCBusinessSchema).max(MAX_BUSINESS_RECORDS).optional(),
+  scheduleCBusinesses: z
+    .array(ScheduleCBusinessSchema)
+    .max(MAX_BUSINESS_RECORDS)
+    .optional()
+    .describe(
+      "Schedule C businesses (integer cents). When all receipts are already entered in form1099Necs (or SE form1099Miscs), leave grossReceiptsCents at 0 on the Schedule C business to avoid double-counting receipts; enter only expenses or separate non-1099 receipts.",
+    ),
   scheduleEProperties: z.array(ScheduleEPropertyInputSchema).max(MAX_BUSINESS_RECORDS).optional(),
   k1s: z.array(ScheduleK1InputSchema).max(MAX_BUSINESS_RECORDS).optional(),
 } as const;

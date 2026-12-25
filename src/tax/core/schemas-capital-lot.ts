@@ -57,8 +57,18 @@ export const CapitalLotSchema = z.object({
   accountType: optText,
   quantity: z.number().positive().optional(),
   term: z.enum(["short", "long"]),
-  covered: z.boolean().default(true),
-  reportedOn1099B: z.boolean().optional(),
+  covered: z
+    .boolean()
+    .default(true)
+    .describe(
+      "Whether cost basis was reported to the IRS (Form 8949 Box A/D for 1099-B or G/J for crypto when true; B/E/C/F or H/K/I/L when false).",
+    ),
+  reportedOn1099B: z
+    .boolean()
+    .optional()
+    .describe(
+      "Whether the transaction was reported on Form 1099-B or 1099-DA (true for Box B/E/H/K, false for Box C/F/I/L). TaxReturnInput derives the Form 8949 box from source, term, covered, and reportedOn1099B (form8949Box is accepted only by taxharness_submit_extraction).",
+    ),
   dateAcquired: z.string().optional(),
   dateSold: z.string().optional(),
   proceedsCents: CentsSchema,
