@@ -5,6 +5,12 @@ function withRootXref(body: string): Uint8Array<ArrayBuffer> {
   return appendMinimalXref([ascii(body)], "/Root 1 0 R");
 }
 
+function withIndexedXref(body: string): Uint8Array<ArrayBuffer> {
+  const entries = Array.from(body.matchAll(/^(\d+) 0 obj\b/gm), (m) => `${m[1]} 1\n${String(m.index).padStart(10, "0")} 00000 n \n`);
+  const trailer = `trailer\n<< /Size ${entries.length + 1} /Root 1 0 R >>\nstartxref\n${body.length}\n%%EOF\n`;
+  return ascii(`${body}xref\n0 1\n0000000000 65535 f \n${entries.join("")}${trailer}`);
+}
+
 function minimalPdf(catalogExtra: string, objects: readonly string[]): Uint8Array<ArrayBuffer> {
   const base = [
     `1 0 obj\n<< /Type /Catalog /Pages 2 0 R ${catalogExtra} >>\nendobj`,
@@ -12,7 +18,7 @@ function minimalPdf(catalogExtra: string, objects: readonly string[]): Uint8Arra
     "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>\nendobj",
     ...objects,
   ];
-  return withRootXref(`%PDF-1.4\n${base.join("\n")}\n`);
+  return withIndexedXref(`%PDF-1.4\n${base.join("\n")}\n`);
 }
 
 export function buildAcroFormDagPdf(depth: number): Uint8Array<ArrayBuffer> {
