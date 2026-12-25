@@ -1,6 +1,8 @@
-import { capLtcPremiumsCents, d, healthGivingParamsFor, makeLineMath, taxParamsFor } from "../core/index.js";
+import { calculateSpecializedCharitableGifts } from "../charitable-gifts.js";
+import { capLtcPremiumsCents, d, makeLineMath, taxParamsFor } from "../core/index.js";
 import type { LineMath } from "../core/line-math.js";
 import { mulRateHalfUp, rateToRational, roundRationalHalfUpToCents, sumSafeCents } from "../core/money.js";
+import type { ReturnTaxParams } from "../core/params.js";
 import type { ScheduleAInput, TaxReturnInput } from "../core/schemas.js";
 import type { SecondHomeBoatOrRvInput } from "../core/schemas-individual-breaks.js";
 import type { StateFederalScheduleAContext } from "../core/state-types.js";
@@ -21,6 +23,7 @@ export interface StateItemizedOptions {
   mortgageUseBeforeMcc?: boolean;
   mortgageAndPropertyCapCents?: number;
   mortgageCapCents?: number;
+  includeInvestmentInterest?: boolean;
   saltCapCents?: number;
   includeCharitable?: boolean;
   includeGamblingLosses?: boolean;
@@ -95,6 +98,61 @@ function federalCappedMortgageCents(
   return sumSafeCents([afterLimitCents, -Math.min(afterLimitCents, Math.max(0, line(mccReductionCents)))]);
 }
 
+export function cappedCharitableDeductionCents(
+  sch: ScheduleAInput | undefined,
+  agiCents: number,
+  floorCents: number,
+  params: ReturnTaxParams,
+  math: LineMath,
+  extraCashCents = 0,
+): {
+  charitableCashCents: number;
+  charitableNonCashCents: number;
+  charitableVolunteerMileageCents: number;
+  charitableDeductibleCents: number;
+} {
+  const { line, applyRationalRate } = math;
+  const positiveAgiCents = Math.max(0, agiCents);
+  const specialized = sch ? calculateSpecializedCharitableGifts(sch, params, math) : undefined;
+  const charitableCashCents = sumSafeCents([
+    sch ? line(sch.charitableCashCents) : 0,
+    specialized?.additionalCash60Cents ?? 0,
+    Math.max(0, extraCashCents),
+  ]);
+  const nonCash30Cents = sumSafeCents([sch ? line(sch.charitableNonCashCents) : 0, specialized?.additionalNonCash30Cents ?? 0]);
+  const nonCash50Cents = specialized?.additionalNonCash50Cents ?? 0;
+  const charitableNonCashCents = sumSafeCents([nonCash30Cents, nonCash50Cents]);
+  const conservationPoolCents = specialized?.conservationPoolCents ?? 0;
+  const effectiveFloorCents = Math.max(0, floorCents);
+  const nonCash30AfterFloorCents = Math.max(0, sumSafeCents([nonCash30Cents, -effectiveFloorCents]));
+  const floorAfterNonCash30Cents = Math.max(0, sumSafeCents([effectiveFloorCents, -nonCash30Cents]));
+  const conservationAfterFloorCents = Math.max(0, sumSafeCents([conservationPoolCents, -floorAfterNonCash30Cents]));
+  const floorAfterConservationCents = Math.max(0, sumSafeCents([floorAfterNonCash30Cents, -conservationPoolCents]));
+  const nonCash50AfterFloorCents = Math.max(0, sumSafeCents([nonCash50Cents, -floorAfterConservationCents]));
+  const floorBeforeCashCents = Math.max(0, sumSafeCents([floorAfterConservationCents, -nonCash50Cents]));
+  const cashAfterFloorCents = Math.max(0, sumSafeCents([charitableCashCents, -floorBeforeCashCents]));
+  const cashDeductibleCents = Math.min(cashAfterFloorCents, applyRationalRate(positiveAgiCents, 3n, 5n));
+  const remaining50RoomCents = Math.max(0, sumSafeCents([applyRationalRate(positiveAgiCents, 1n, 2n), -cashDeductibleCents]));
+  const nonCash50DeductibleCents = Math.min(nonCash50AfterFloorCents, remaining50RoomCents);
+  const nonCash30DeductibleCents = Math.min(
+    nonCash30AfterFloorCents,
+    applyRationalRate(positiveAgiCents, 3n, 10n),
+    Math.max(0, sumSafeCents([remaining50RoomCents, -nonCash50DeductibleCents])),
+  );
+  const nonCashDeductibleCents = sumSafeCents([nonCash50DeductibleCents, nonCash30DeductibleCents]);
+  const conservationCeilingCents = specialized?.conservationIs100Pct ? positiveAgiCents : applyRationalRate(positiveAgiCents, 1n, 2n);
+  const conservationDeductibleCents = Math.min(
+    conservationAfterFloorCents,
+    Math.max(0, sumSafeCents([conservationCeilingCents, -cashDeductibleCents, -nonCashDeductibleCents])),
+  );
+  return {
+    charitableCashCents,
+    charitableNonCashCents,
+    charitableVolunteerMileageCents: specialized?.volunteerMileageCents ?? 0,
+    charitableDeductibleCents: sumSafeCents([cashDeductibleCents, nonCashDeductibleCents, conservationDeductibleCents]),
+  };
+}
+
 function fallbackScheduleAComponents(
   input: TaxReturnInput,
   agiCents: number,
@@ -130,10 +188,10 @@ function fallbackScheduleAComponents(
   const medicalDeductibleCents = Math.max(0, sumSafeCents([grossMedicalCents, -applyRationalRate(Math.max(0, agiCents), 3n, 40n)]));
   const boatQualified = isQualifiedBoatOrRv(sch.secondHomeBoatOrRv);
   const mortgageInterestCents = federalCappedMortgageCents(input, sch, math, true, 0);
-  const miles = Math.max(0, sch.charitableVolunteerMiles ?? 0);
-  const volunteerMileageCents = line(miles * healthGivingParamsFor(input.taxYear).volunteerMileageRateCentsPerMile);
-  const charitableCashCents = sumSafeCents([line(sch.charitableCashCents), volunteerMileageCents]);
-  const charitableNonCashCents = line(sch.charitableNonCashCents);
+  const params = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true);
+  const charitableFloorCents = math.applyRate(Math.max(0, agiCents), params.federal.charitableAgiFloorRate ?? 0);
+  const { charitableCashCents, charitableNonCashCents, charitableVolunteerMileageCents, charitableDeductibleCents } =
+    cappedCharitableDeductionCents(sch, agiCents, charitableFloorCents, params, math);
   const winningsCents =
     federal?.gamblingWinningsCents ??
     sumSafeCents([input.gamblingWinningsCents ?? 0, sumSafeCents(input.formW2Gs.map((f) => f.box1GrossWinningsCents))]);
@@ -156,8 +214,8 @@ function fallbackScheduleAComponents(
     investmentInterestCents: line(federal?.investmentInterestCents ?? sch.investmentInterest?.expensesCents ?? 0),
     charitableCashCents,
     charitableNonCashCents,
-    charitableVolunteerMileageCents: volunteerMileageCents,
-    charitableDeductibleCents: sumSafeCents([charitableCashCents, charitableNonCashCents]),
+    charitableVolunteerMileageCents,
+    charitableDeductibleCents,
     otherTaxesCents: line(sch.otherTaxesCents ?? 0),
     gamblingLossesCents,
     gamblingLossesUncappedBy90PctCents: gamblingUncappedCents,
@@ -265,15 +323,17 @@ export function stateItemizedDeductionCents(input: TaxReturnInput, agiCents: num
     opts?.realEstateTaxCapCents,
   );
   const mortgageAndPropertyCents = cap(sumSafeCents([mortgageCents, propertyTaxesCents]), opts?.mortgageAndPropertyCapCents);
+  const investmentInterestCents =
+    opts?.includeInvestmentInterest === false
+      ? 0
+      : Math.max(0, opts?.federal?.investmentInterestCents ?? components.investmentInterestCents);
   const otherTaxesCents = opts?.includeOtherTaxes === false ? 0 : Math.max(0, components.otherTaxesCents);
   const saltCents = cap(
     opts?.includeStateAndLocalTaxes ? Math.max(0, resolvedMath.line(sch.stateAndLocalTaxesCents)) : 0,
     opts?.saltCapCents,
   );
   const charityCents =
-    opts?.includeCharitable === false
-      ? 0
-      : sumSafeCents([Math.max(0, components.charitableCashCents), Math.max(0, components.charitableNonCashCents)]);
+    opts?.includeCharitable === false ? 0 : Math.max(0, opts?.federal?.charitableDeductionCents ?? components.charitableDeductibleCents);
   const gamblingCents =
     opts?.includeGamblingLosses === false
       ? 0
@@ -282,7 +342,16 @@ export function stateItemizedDeductionCents(input: TaxReturnInput, agiCents: num
         : components.gamblingLossesCents;
   const otherCents = opts?.includeOtherItemized === false ? 0 : Math.max(0, components.otherItemizedCents);
   return cap(
-    sumSafeCents([medicalCents, mortgageAndPropertyCents, otherTaxesCents, saltCents, charityCents, gamblingCents, otherCents]),
+    sumSafeCents([
+      medicalCents,
+      mortgageAndPropertyCents,
+      investmentInterestCents,
+      otherTaxesCents,
+      saltCents,
+      charityCents,
+      gamblingCents,
+      otherCents,
+    ]),
     opts?.totalCapCents,
   );
 }
