@@ -355,6 +355,21 @@ export function runCoreFederalChecks(input, { math, p2025s, p2025mfj, p2025mfs, 
     );
     expectEq(adoptMfsSpecial.disallowedReason, "married_filing_separately", "adoption MFS specialNeeds disallowed");
 
+    const adoptMfsApart = calculateAdoptionCredit(
+      {
+        carryforwards: [{ originYear: 2023, amountCents: 100, fromPriorJointReturn: false }],
+        children: [{ id: "c1", qualifiedExpensesCents: 500_001, priorYearExpensesCents: 0, specialNeedsFinalized: false }],
+        mfsLivedApartException: true,
+      },
+      p2025mfs,
+      5_000_000,
+      100,
+      math,
+    );
+    expectEq(adoptMfsApart.disallowedReason, undefined, "adoption MFS living-apart exception allowed");
+    expectEq(adoptMfsApart.refundableCreditCents, 500_000, "adoption MFS living-apart refundable credit");
+    expectEq(adoptMfsApart.nonrefundableCreditCents, 100, "adoption MFS living-apart uses non-joint carryforward");
+
     const adoptCurRem = calculateAdoptionCredit(
       {
         carryforwards: [],

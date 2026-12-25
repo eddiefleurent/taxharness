@@ -58,6 +58,7 @@ const AdoptionCarryforwardSchema = z.object({
 export const AdoptionCreditInputSchema = z.strictObject({
   children: z.array(AdoptionChildSchema).max(20).default([]),
   carryforwards: z.array(AdoptionCarryforwardSchema).max(10).default([]),
+  mfsLivedApartException: falseBool,
 });
 export type AdoptionCreditInput = z.infer<typeof AdoptionCreditInputSchema>;
 

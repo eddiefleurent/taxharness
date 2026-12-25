@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
+import { form8839Triggered, mapForm8839Fields } from "../../src/export/federal/f8839-fields.js";
 import { makeLineMath } from "../../src/tax/core/line-math.js";
 import { taxParamsFor } from "../../src/tax/core/params.js";
-import type { FilingStatus, RoundingMode, TaxReturnInputDraft, TaxYear } from "../../src/tax/core/schemas.js";
+import {
+  type FilingStatus,
+  type RoundingMode,
+  type TaxReturnInputDraft,
+  TaxReturnInputSchema,
+  type TaxYear,
+} from "../../src/tax/core/schemas.js";
 import { AdoptionCreditInputSchema } from "../../src/tax/core/schemas-individual-breaks.js";
 import { calculateReturn, type TaxCalculationResult } from "../../src/tax/engine.js";
 import { type AdoptionCarryforwardBucket, calculateAdoptionCredit } from "../../src/tax/individual-credits.js";
@@ -17,6 +24,15 @@ const ADOPTION_PHASEOUT_START_DOLLARS: Record<TaxYear, number> = {
   2026: 265_080,
 };
 const ADOPTION_REFUNDABLE_CAP_DOLLARS: Record<TaxYear, number> = { 2022: 0, 2023: 0, 2024: 0, 2025: 5_000, 2026: 5_120 };
+const roundLine = (cents: number, mode: RoundingMode): number => (mode === "wholeDollar" ? Math.floor((cents + 50) / 100) * 100 : cents);
+const phaseoutReduction = (tentative: number, magi: number, start: number, mode: RoundingMode): number => {
+  if (magi <= start || tentative <= 0) return 0;
+  const excess = magi - start;
+  if (excess >= 4_000_000) return tentative;
+  const den = mode === "wholeDollar" ? 400_000_000n : 4_000_000n;
+  const q = (BigInt(tentative) * BigInt(excess) * 2n + den) / (den * 2n);
+  return Number(mode === "wholeDollar" ? q * 100n : q);
+};
 
 function draft(
   taxYear: TaxYear,
@@ -172,23 +188,6 @@ describe("adoption credit", () => {
   });
 
   it("matches an independent IRS Form 8839 Part II worksheet oracle across 1 to 4 children, 2022-2026, and both rounding modes", () => {
-    const roundLine = (cents: number, mode: RoundingMode): number =>
-      mode === "wholeDollar" ? Math.floor((cents + 50) / 100) * 100 : cents;
-    const phaseoutReduction = (tentative: number, magi: number, start: number, mode: RoundingMode): number => {
-      if (magi <= start || tentative <= 0) return 0;
-      const excess = magi - start;
-      const range = 4_000_000;
-      if (excess >= range) return tentative;
-      if (mode === "wholeDollar") {
-        const num = BigInt(tentative) * BigInt(excess);
-        const den = BigInt(range) * 100n;
-        return Number(((num * 2n + den) / (den * 2n)) * 100n);
-      }
-      const num = BigInt(tentative) * BigInt(excess);
-      const den = BigInt(range);
-      return Number((num * 2n + den) / (den * 2n));
-    };
-
     runProperty({
       name: "form 8839 part II independent worksheet oracle",
       runs: 180,
@@ -266,6 +265,70 @@ describe("adoption credit", () => {
     );
     expect(result.federal.individualBreaks?.adoptionCredit?.refundableCreditCents).toBe(0);
     expect(warningCodes(result)).toContain("ADOPTION_CARRYFORWARD_2025_REFUNDABLE_REVIEW");
+  });
+
+  it("applies IRC 23(f)(1) MFS living-apart exception across 2022-2026, both rounding modes, multi-child caps, carryforwards, and Form 8839 export", () => {
+    runProperty({
+      name: "form 8839 MFS living-apart independent oracle",
+      runs: 140,
+      baseSeed: 48_501,
+      generate: (rng) => ({
+        year: rng.pick(TAX_YEARS),
+        mode: rng.pick(ROUNDING_MODES),
+        apart: rng.bool(),
+        wages: rng.bool(0.2) ? 0 : rng.cents(20_000, 320_000),
+        nonJointCf: rng.bool(0.6) ? rng.cents(100, 4_000) : 0,
+        jointCf: rng.bool(0.5) ? rng.cents(100, 4_000) : 0,
+        children: Array.from({ length: rng.int(1, 3) }, (_, i) => ({
+          id: `mfs-${i + 1}`,
+          specialNeedsFinalized: rng.bool(0.25),
+          qualifiedExpensesCents: rng.cents(0, 25_000),
+          priorYearExpensesCents: rng.bool(0.3) ? rng.cents(0, 5_000) : 0,
+        })),
+        nonMfsStatus: rng.pick(["single", "mfj", "hoh"] as const),
+      }),
+      check: ({ year, mode, apart, wages, nonJointCf, jointCf, children, nonMfsStatus }) => {
+        const cfs = [
+          ...(nonJointCf > 0 ? [{ originYear: year - 2, amountCents: nonJointCf, fromPriorJointReturn: false }] : []),
+          ...(jointCf > 0 ? [{ originYear: year - 1, amountCents: jointCf, fromPriorJointReturn: true }] : []),
+        ];
+        const buildDraft = (status: FilingStatus, flag: boolean) =>
+          draft(year, status, wages, {
+            roundingMode: mode,
+            adoptionCredit: { children, carryforwards: cfs, mfsLivedApartException: flag },
+          });
+        const mfsDraft = buildDraft("mfs", apart);
+        const result = run(mfsDraft);
+        const credit = adoptionOf(result)!;
+        let [expRef, expCurNonref] = [0, 0];
+        if (apart) {
+          for (const c of children) {
+            const room = Math.max(0, dollars(ADOPTION_MAX_DOLLARS[year]) - roundLine(c.priorYearExpensesCents, mode));
+            const tent = c.specialNeedsFinalized ? room : Math.min(room, roundLine(c.qualifiedExpensesCents, mode));
+            const after = tent - phaseoutReduction(tent, credit.magiCents, dollars(ADOPTION_PHASEOUT_START_DOLLARS[year]), mode);
+            const ref = Math.min(after, dollars(ADOPTION_REFUNDABLE_CAP_DOLLARS[year]));
+            expRef += ref;
+            expCurNonref += after - ref;
+          }
+        }
+        const expEligCf = roundLine(jointCf, mode) + (apart ? roundLine(nonJointCf, mode) : 0);
+        const expAvail = expEligCf + expCurNonref;
+        expect([credit.refundableCreditCents, credit.eligibleCarryforwardCents]).toEqual([expRef, expEligCf]);
+        expect([credit.nonrefundableAvailableCents, credit.nonrefundableCreditCents]).toEqual([
+          expAvail,
+          Math.min(expAvail, credit.taxLimitCents),
+        ]);
+        expect(credit.carryforwardsOut.filter((b) => b.originYear === year).every((b) => !b.fromPriorJointReturn)).toBe(true);
+        const attempted = children.some((c) => c.specialNeedsFinalized || roundLine(c.qualifiedExpensesCents, mode) > 0);
+        expect(warningCodes(result).includes("ADOPTION_CREDIT_MFS_NOT_COMPUTED")).toBe(!apart && attempted);
+        const parsedMfs = TaxReturnInputSchema.parse(mfsDraft);
+        if (apart && form8839Triggered(parsedMfs, result)) {
+          const f8839 = mapForm8839Fields(parsedMfs, result);
+          expect([f8839.divergence, Object.keys(f8839.text).length > 0]).toEqual([undefined, true]);
+        }
+        expect(adoptionOf(run(buildDraft(nonMfsStatus, true)))).toEqual(adoptionOf(run(buildDraft(nonMfsStatus, false))));
+      },
+    });
   });
 });
 

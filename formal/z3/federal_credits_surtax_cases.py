@@ -155,7 +155,7 @@ def federal_credits_surtax_cases(tables: list[dict]) -> dict[str, list[dict]]:
                 })
 
             # Form 8839
-            for magi, tlim, cfs, chs in (
+            for magi, tlim, cfs, chs, mfs_exc in (
                 (
                     a_start + 1_000_050, 900_000,
                     [
@@ -167,12 +167,12 @@ def federal_credits_surtax_cases(tables: list[dict]) -> dict[str, list[dict]]:
                     [
                         {"id": "c1", "qualifiedExpensesCents": 1_500_050, "priorYearExpensesCents": 100_000, "specialNeedsFinalized": False},
                         {"id": "c2", "qualifiedExpensesCents": 0, "priorYearExpensesCents": 0, "specialNeedsFinalized": True, "maxCreditShareCents": 800_050},
-                    ],
+                    ], False,
                 ),
                 (
                     a_end + 100_000, 200_000,
                     [{"originYear": year - 5, "amountCents": 350_000, "fromPriorJointReturn": True}],
-                    [{"id": "c1", "qualifiedExpensesCents": 1_000_000, "priorYearExpensesCents": 0, "specialNeedsFinalized": False}],
+                    [{"id": "c1", "qualifiedExpensesCents": 1_000_000, "priorYearExpensesCents": 0, "specialNeedsFinalized": False}], False,
                 ),
                 # Unsorted prior buckets with limited liability: production sorts by originYear
                 # and consumes FIFO across the reordered buckets.
@@ -183,16 +183,16 @@ def federal_credits_surtax_cases(tables: list[dict]) -> dict[str, list[dict]]:
                         {"originYear": year - 3, "amountCents": 200_000, "fromPriorJointReturn": False},
                         {"originYear": year - 2, "amountCents": 250_050, "fromPriorJointReturn": True},
                     ],
-                    [],
+                    [], False,
                 ),
-                # Current-year remainder becomes a new carryforward bucket (MFJ: fromPriorJointReturn).
+                # Current-year remainder becomes a new carryforward bucket (MFJ: fromPriorJointReturn; MFS apart: allowed + non-joint carryforward).
                 (
                     a_start - 100_000, 100_000,
-                    [],
-                    [{"id": "c1", "qualifiedExpensesCents": 1_500_000, "priorYearExpensesCents": 0, "specialNeedsFinalized": False}],
+                    [{"originYear": year - 2, "amountCents": 50_000, "fromPriorJointReturn": False}],
+                    [{"id": "c1", "qualifiedExpensesCents": 1_500_000, "priorYearExpensesCents": 0, "specialNeedsFinalized": False}], True,
                 ),
             ):
-                cases["form8839"].append({**row, "magi": magi, "taxLimit": tlim, "carryforwards": cfs, "children": chs})
+                cases["form8839"].append({**row, "magi": magi, "taxLimit": tlim, "carryforwards": cfs, "children": chs, "mfsLivedApartException": mfs_exc})
 
             # Schedule EIC
             for ch_cnt, earned, agi, inv, combat, elect_c, ssn, age, mfs_sep in (

@@ -66,10 +66,12 @@ def form_8839_model(
     cap_refundable: bool = True,
     shared_refundable_cap: bool = False,
     fifo_carryforward_first: bool = True,
+    mfs_lived_apart: bool = False,
 ):
     _, _, _, ref_cap = ADOPTION_PARAMS[year]
-    current_allowed = (status != "mfs") if enforce_mfs_current else True
-    needs_joint = (status == "mfs") if enforce_mfs_joint_origin else False
+    mfs_exception = status == "mfs" and mfs_lived_apart
+    current_allowed = ((status != "mfs") or mfs_exception) if enforce_mfs_current else True
+    needs_joint = ((status == "mfs") and not mfs_exception) if enforce_mfs_joint_origin else False
     limit = _max0(tax_limit)
 
     invalid_sum = IntVal(0)
@@ -176,6 +178,7 @@ def form_8839_expected(case: dict) -> dict:
     model = form_8839_model(
         buckets, children, IntVal(case["magi"]), IntVal(case["taxLimit"]),
         case["year"], case["status"], case["mode"],
+        mfs_lived_apart=bool(case.get("mfsLivedApartException", False)),
     )
     scalar_keys = (
         "magiCents", "refundableCreditCents", "nonrefundableAvailableCents",
@@ -220,12 +223,13 @@ def prove_form_8839(prove, expect_counterexample) -> None:
     children = [(hs1, s1, p1, q1, sn1), (hs2, s2, p2, q2, sn2)]
     dom = [o1 <= o2, o2 <= o3, a1 >= 0, a2 >= 0, a3 >= 0, s1 >= 0, p1 >= 0, q1 >= 0, s2 >= 0, p2 >= 0, q2 >= 0]
 
-    def _baseline_assertions(m1, status, year, mode):
+    def _baseline_assertions(m1, status, year, mode, mfs_lived_apart=False):
         origins, joints, amts = [o1, o2, o3], [j1, j2, j3], [a1, a2, a3]
+        restricted_mfs = status == "mfs" and not mfs_lived_apart
         zero_use = [
             Implies(
                 Or(origins[i] >= IntVal(year), IntVal(year) - origins[i] > ADOPTION_CARRYFORWARD_YEARS,
-                   And(BoolVal(status == "mfs"), Not(joints[i]))),
+                   And(BoolVal(restricted_mfs), Not(joints[i]))),
                 m1["usedPrior"][i] == 0,
             ) for i in range(3)
         ]
@@ -233,7 +237,7 @@ def prove_form_8839(prove, expect_counterexample) -> None:
             Implies(
                 And(m1["usedPrior"][j] > 0, origins[i] < IntVal(year),
                     IntVal(year) - origins[i] <= ADOPTION_CARRYFORWARD_YEARS,
-                    Or(BoolVal(status != "mfs"), joints[i])),
+                    Or(BoolVal(not restricted_mfs), joints[i])),
                 m1["remPrior"][i] == 0,
             ) for i in range(3) for j in range(i + 1, 3)
         ]
@@ -243,7 +247,7 @@ def prove_form_8839(prove, expect_counterexample) -> None:
             Implies(
                 And(m1["currentUsedCents"] > 0, origins[i] < IntVal(year),
                     IntVal(year) - origins[i] <= ADOPTION_CARRYFORWARD_YEARS,
-                    Or(BoolVal(status != "mfs"), joints[i])),
+                    Or(BoolVal(not restricted_mfs), joints[i])),
                 m1["usedPrior"][i] == _line_nonneg(amts[i], mode),
             ) for i in range(3)
         ]
@@ -255,7 +259,7 @@ def prove_form_8839(prove, expect_counterexample) -> None:
             m1["lapsedCarryforwardCents"] >= 0,
             m1["carryforwardInCents"] + m1["currentNonrefundableCents"]
             == m1["nonrefundableCreditCents"] + m1["carryforwardOutCents"] + m1["lapsedCarryforwardCents"],
-            Implies(BoolVal(status == "mfs"), And(
+            Implies(BoolVal(restricted_mfs), And(
                 m1["refundableCreditCents"] == 0, m1["currentNonrefundableCents"] == 0)),
             *zero_use, *transitive_fifo, *current_first,
         ]
@@ -276,13 +280,13 @@ def prove_form_8839(prove, expect_counterexample) -> None:
                     )),
                 ],
             )
-            # single/mfj/hoh share identical adoption rules; mfs gates current-year credit and joint-origin carryforwards.
-            for status in ("single", "mfs"):
-                m1 = form_8839_model(buckets, children, magi1, tlim, year, status, mode)
-                m2 = form_8839_model(buckets, children, magi2, tlim, year, status, mode)
+            # single/mfj/hoh share identical adoption rules; mfs gates current-year credit and joint-origin carryforwards unless mfs_lived_apart is set.
+            for status, mfs_apart in (("single", False), ("mfs", False), ("mfs", True)):
+                m1 = form_8839_model(buckets, children, magi1, tlim, year, status, mode, mfs_lived_apart=mfs_apart)
+                m2 = form_8839_model(buckets, children, magi2, tlim, year, status, mode, mfs_lived_apart=mfs_apart)
                 after_phase_sum = sum((cm["creditAfterPhaseoutCents"] for cm in m1["childModels"]), IntVal(0))
                 prove(
-                    f"form-8839 {year} {status} {mode} per-child refundable caps, MAGI antitonicity, FIFO, MFS gates, and conservation",
+                    f"form-8839 {year} {status} apart={mfs_apart} {mode} per-child refundable caps, MAGI antitonicity, FIFO, MFS gates, and conservation",
                     [
                         *dom, magi2 >= magi1,
                         Not(And(
@@ -292,7 +296,7 @@ def prove_form_8839(prove, expect_counterexample) -> None:
                             m1["refundableCreditCents"] + m1["currentNonrefundableCents"] == after_phase_sum,
                             m2["refundableCreditCents"] <= m1["refundableCreditCents"],
                             m2["currentNonrefundableCents"] <= m1["currentNonrefundableCents"],
-                            *_baseline_assertions(m1, status, year, mode),
+                            *_baseline_assertions(m1, status, year, mode, mfs_lived_apart=mfs_apart),
                         )),
                     ],
                 )

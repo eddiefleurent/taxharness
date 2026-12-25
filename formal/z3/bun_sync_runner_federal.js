@@ -147,7 +147,7 @@ export function runFederalGroup(extraForms) {
   });
   const form8839 = extraForms.form8839.map((c) => {
     const res = calculateAdoptionCredit(
-      { carryforwards: c.carryforwards, children: c.children },
+      { carryforwards: c.carryforwards, children: c.children, mfsLivedApartException: c.mfsLivedApartException ?? false },
       taxParamsFor(c.year, c.status),
       c.magi,
       c.taxLimit,
