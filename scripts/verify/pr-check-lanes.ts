@@ -1,6 +1,8 @@
-import { statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { isIsolatedTest } from "../../vitest-projects.js";
 import type { PrCheckCommand, PrCheckPlan, PrCheckStepKind, PrCheckStepPlan } from "./pr-check-plan.js";
+import { eligible } from "./run-tests-fast.js";
 import { parseShardSpec, type TestShard } from "./shard-spec.js";
 
 export type PrCheckLaneName = "checks" | "tests" | "formal" | "mutation";
@@ -76,7 +78,19 @@ export function balancedTestShard(files: readonly string[], shard: TestShard, si
   return mine.sort();
 }
 
+export function estimateTestWeight(file: string, root: string): number {
+  const fullPath = join(root, file);
+  const bytes = statSync(fullPath).size;
+  if (isIsolatedTest(file)) return bytes * 4 + 12_000;
+  if (file.startsWith("tests/export/")) return bytes * 3 + 8_000;
+  if (file.startsWith("tests/mcp/")) return bytes * 2 + 4_000;
+  if (file.endsWith(".test.ts") && eligible(file, readFileSync(fullPath, "utf8"), root)) {
+    return Math.max(1, Math.round(bytes * 0.25));
+  }
+  return bytes + 2_000;
+}
+
 export function selectShardTests(files: readonly string[], shard: TestShard | undefined, root: string): string[] {
   if (shard === undefined || shard.count === 1) return [...files];
-  return balancedTestShard(files, shard, (file) => statSync(join(root, file)).size);
+  return balancedTestShard(files, shard, (file) => estimateTestWeight(file, root));
 }
