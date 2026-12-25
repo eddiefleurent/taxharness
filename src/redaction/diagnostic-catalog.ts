@@ -98,6 +98,8 @@ export const STATIC_DIAGNOSTIC_MESSAGES: Readonly<Record<string, string>> = {
     "Form 1099-R domestic abuse victim exception (code 22) applies to distributions made in 2024 or later.",
   FORM_5329_CODE_23_YEAR_INELIGIBLE:
     "Form 1099-R emergency personal expense exception (code 23) applies to distributions made in 2024 or later.",
+  SCHEDULE_H_FUTA_ANNUAL_TOTALS_ONLY:
+    "Schedule H FUTA tax was assumed from annual wages between $1,000 and $3,999.99 without quarterly wage maxima. Enter maxQuarterlyFutaWagesCents or futaApplies: false if total household cash wages stayed below $1,000 in every calendar quarter of the current and prior year.",
   FORM_5329_CODE_23_ONE_PER_YEAR: "Form 1099-R allows only one emergency personal expense distribution exception per calendar year.",
   FORM_5329_CODE_24_YEAR_INELIGIBLE:
     "Form 1099-R qualified long-term care exception (code 24) applies to distributions made after December 29, 2025.",

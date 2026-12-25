@@ -1,9 +1,11 @@
 import { individualBreaksParamsFor } from "./core/individual-breaks-params.js";
+import { makeLineMath } from "./core/line-math.js";
 import { formatUsd } from "./core/money.js";
 import type { ReturnTaxParams } from "./core/params.js";
 import { normalizeBox12Code, type TaxReturnInput } from "./core/schemas.js";
 import type { EngineWarning } from "./guards.js";
 import type { IndividualBreaksResult } from "./individual-breaks.js";
+import { calculateScheduleH } from "./schedule-h.js";
 
 const ELECTIVE_DEFERRAL_BOX12_CODES: ReadonlySet<string> = new Set(["D", "E", "F", "G", "H", "S", "AA", "BB", "EE"]);
 const SCHOOL_EMPLOYER_PATTERN = /\b(?:school|schools|isd|usd|academy|board of education|charter)\b/i;
@@ -118,6 +120,13 @@ export function individualBreakWarnings(
   const ptcCoordination = breaks?.seHealthInsurance?.ptcCoordination;
   if (ptcCoordination) {
     warnings.push(seHealthPtcWarning(ptcCoordination.status));
+  }
+  if (input.scheduleH && calculateScheduleH(input.scheduleH, params, makeLineMath(input.roundingMode)).futaQuarterlyAssumed) {
+    warnings.push({
+      code: "SCHEDULE_H_FUTA_ANNUAL_TOTALS_ONLY",
+      message:
+        "Schedule H FUTA tax was assumed from annual wages between $1,000 and $3,999.99 without quarterly wage maxima. Enter maxQuarterlyFutaWagesCents or futaApplies: false if total household cash wages stayed below $1,000 in every calendar quarter of the current and prior year.",
+    });
   }
   return warnings;
 }
