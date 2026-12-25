@@ -20,14 +20,16 @@ export function virginiaItemizedDeductionCents(input: TaxReturnInput, federal: S
   const agiCents = Math.max(0, line(federal.agiCents));
   const components = resolveStateScheduleAComponents(input, agiCents, math, federal);
   if (!components) return 0;
-  const medicalCents = Math.max(0, sumSafeCents([components.grossMedicalCents, -applyRationalRate(agiCents, 1n, 10n)]));
+  const medicalCents = Math.max(0, sumSafeCents([components.grossMedicalCents, -applyRationalRate(agiCents, 3n, 40n)]));
   const salesTaxCents = line(sch.stateAndLocalGeneralSalesTaxCents ?? 0);
   const stateIncomeTaxCents = line(sch.stateAndLocalTaxesCents);
   const salesElected = salesTaxCents > stateIncomeTaxCents;
   const vaSaltCapCents = federalSaltCapCents(input, agiCents, math);
-  const line5aCents = Math.min(salesElected ? salesTaxCents : stateIncomeTaxCents, vaSaltCapCents);
+  const line5aCents = salesElected ? salesTaxCents : stateIncomeTaxCents;
   const realEstateCents = line(sch.realEstateTaxesCents ?? 0);
   const personalPropertyCents = line(sch.personalPropertyTaxesCents ?? 0);
+  const line5dCents = sumSafeCents([line5aCents, realEstateCents, personalPropertyCents]);
+  const line5eCents = Math.min(line5dCents, vaSaltCapCents);
   const otherTaxesCents = components.otherTaxesCents;
   const mortgageCents = components.mortgageInterestCents;
   const investmentCents = line(federal.investmentInterestCents ?? components.investmentInterestCents);
@@ -39,9 +41,7 @@ export function virginiaItemizedDeductionCents(input: TaxReturnInput, federal: S
   const otherCents = components.otherItemizedCents;
   const totalLine17Cents = sumSafeCents([
     medicalCents,
-    line5aCents,
-    realEstateCents,
-    personalPropertyCents,
+    line5eCents,
     otherTaxesCents,
     mortgageCents,
     investmentCents,
@@ -53,7 +53,10 @@ export function virginiaItemizedDeductionCents(input: TaxReturnInput, federal: S
   const thresholdKey = input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse ? "qss" : input.filingStatus;
   const thresholdCents = VA_LIMITED_ITEMIZED_THRESHOLDS[input.taxYear][thresholdKey];
   let line17Cents = totalLine17Cents;
-  let line18Cents = salesElected ? 0 : line5aCents;
+  const baseLine18Cents = salesElected
+    ? 0
+    : Math.max(0, Math.min(stateIncomeTaxCents, sumSafeCents([line5eCents, -realEstateCents, -personalPropertyCents])));
+  let line18Cents = baseLine18Cents;
   if (agiCents > thresholdCents) {
     const exemptFromLimitCents = sumSafeCents([medicalCents, investmentCents, casualtyCents, gamblingCents]);
     const subjectCents = sumSafeCents([totalLine17Cents, -exemptFromLimitCents]);
@@ -64,7 +67,7 @@ export function virginiaItemizedDeductionCents(input: TaxReturnInput, federal: S
       );
       line17Cents = sumSafeCents([totalLine17Cents, -limitationCents]);
       const ratioMilli = mulRateHalfUp(limitationCents, 1_000, subjectCents);
-      line18Cents = salesElected ? 0 : sumSafeCents([line5aCents, -applyRationalRate(line5aCents, BigInt(ratioMilli), 1_000n)]);
+      line18Cents = sumSafeCents([baseLine18Cents, -applyRationalRate(baseLine18Cents, BigInt(ratioMilli), 1_000n)]);
     }
   }
   return Math.max(0, sumSafeCents([line17Cents, -line18Cents]));

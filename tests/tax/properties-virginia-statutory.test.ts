@@ -172,7 +172,7 @@ describe("Virginia statutory engine (Form 760, Schedule A, Schedule ADJ)", () =>
     });
   });
 
-  it("computes Virginia Schedule A with the 10% medical floor, uncapped property taxes, and gambling losses", () => {
+  it("computes Virginia Schedule A with the 7.5% medical floor, combined SALT cap, and gambling losses", () => {
     const scheduleA = {
       stateAndLocalTaxesCents: d(8_000),
       realEstateTaxesCents: d(20_000),
@@ -184,9 +184,9 @@ describe("Virginia statutory engine (Form 760, Schedule A, Schedule ADJ)", () =>
     };
     const result = calculateReturn(vaSingle(80_000, { scheduleA, gamblingWinningsCents: d(10_000) }));
     expect(result.federal.deductionUsed).toBe("itemized");
-    expect(lineCents(result, "11")).toBe(d(53_000));
+    expect(lineCents(result, "11")).toBe(d(55_250));
     const cappedGambling = calculateReturn(vaSingle(80_000, { scheduleA, gamblingWinningsCents: d(2_000) }));
-    expect(lineCents(cappedGambling, "11")).toBe(d(51_800));
+    expect(lineCents(cappedGambling, "11")).toBe(d(53_850));
     runProperty({
       name: "VA Schedule A never exceeds the sum of its statutory components",
       runs: 30,
@@ -219,7 +219,7 @@ describe("Virginia statutory engine (Form 760, Schedule A, Schedule ADJ)", () =>
       },
     });
     expect(lineCents(result, "9")).toBe(d(452_002));
-    expect(lineCents(result, "11")).toBe(d(6_174));
+    expect(lineCents(result, "11")).toBe(d(9_199));
   });
 
   it("applies the per-year limited itemized thresholds to a $320,000 single AGI", () => {
@@ -240,7 +240,7 @@ describe("Virginia statutory engine (Form 760, Schedule A, Schedule ADJ)", () =>
     expect(lineCents(calculateReturn(build(2022)), "11")).toBe(d(66_000) - d(1_002));
   });
 
-  it("caps Line 5a elected sales tax at the federal SALT cap for a 2024 MFS return while leaving Lines 5b and 5c uncapped", () => {
+  it("caps combined Lines 5a through 5c at the federal SALT cap for a 2024 MFS return", () => {
     const base = {
       taxYear: 2024 as const,
       filingStatus: "mfs" as const,
@@ -265,7 +265,7 @@ describe("Virginia statutory engine (Form 760, Schedule A, Schedule ADJ)", () =>
         mortgageInterestCents: d(20_000),
       },
     });
-    expect(lineCents(withPropertyTaxes, "11")).toBe(d(40_000));
+    expect(lineCents(withPropertyTaxes, "11")).toBe(d(25_000));
   });
 
   it("limits Virginia charitable contributions to the federal AGI-limited amount", () => {
@@ -538,5 +538,56 @@ describe("Virginia statutory engine (Form 760, Schedule A, Schedule ADJ)", () =>
         expect(capped.invariants).toEqual([]);
       },
     });
+  });
+
+  it("caps combined SALT lines 5a-5c across 2022-2026 with property-taxes-first Line 18 ordering and 7.5% medical floor", () => {
+    const saltCases: readonly (readonly [2022 | 2023 | 2024 | 2025 | 2026, "single" | "mfs", number, number, number, number, number])[] = [
+      [2022, "single", 8_000, 7_000, 2_000, 0, 29_000],
+      [2023, "single", 12_000, 18_000, 0, 0, 30_000],
+      [2024, "single", 12_000, 18_000, 0, 0, 30_000],
+      [2024, "single", 0, 18_000, 0, 0, 30_000],
+      [2024, "mfs", 6_000, 3_000, 1_000, 0, 24_000],
+      [2025, "single", 15_000, 30_000, 5_000, 0, 55_000],
+      [2025, "mfs", 10_000, 15_000, 2_000, 0, 37_000],
+      [2026, "single", 10_000, 45_000, 0, 0, 60_400],
+      [2026, "mfs", 10_000, 25_000, 0, 0, 40_200],
+      [2024, "single", 2_000, 4_000, 2_000, 9_000, 30_000],
+    ];
+    for (const [taxYear, filingStatus, stateTax, realEstate, personalProp, salesTax, expectedLine11] of saltCases) {
+      const res = calculateReturn(
+        vaSingle(100_000, {
+          taxYear,
+          filingStatus,
+          ...(filingStatus === "mfs" ? { spouseItemizes: true } : {}),
+          scheduleA: {
+            stateAndLocalTaxesCents: d(stateTax),
+            stateAndLocalGeneralSalesTaxCents: d(salesTax),
+            realEstateTaxesCents: d(realEstate),
+            personalPropertyTaxesCents: d(personalProp),
+            mortgageInterestCents: d(20_000),
+          },
+        }),
+      );
+      expect(res.federal.deductionUsed).toBe("itemized");
+      expect(lineCents(res, "11")).toBe(d(expectedLine11));
+      expect(res.invariants).toEqual([]);
+    }
+    const medicalRes = calculateReturn(
+      vaSingle(100_000, { taxYear: 2024, scheduleA: { medicalExpensesCents: d(12_000), mortgageInterestCents: d(20_000) } }),
+    );
+    expect(lineCents(medicalRes, "11")).toBe(d(24_500));
+    const peaseRes = calculateReturn(
+      vaSingle(423_650, {
+        taxYear: 2024,
+        scheduleA: {
+          stateAndLocalTaxesCents: d(8_000),
+          realEstateTaxesCents: d(6_000),
+          personalPropertyTaxesCents: d(1_000),
+          mortgageInterestCents: d(20_000),
+          medicalExpensesCents: d(41_774),
+        },
+      }),
+    );
+    expect(lineCents(peaseRes, "11")).toBe(d(34_300));
   });
 });
