@@ -357,6 +357,7 @@ export function calculateApportionedStateReturns(
         ...(postOstc.deltaCents > 0 && entry.state === "NY" && { yonkersOstcAdjustmentCents: postOstc.deltaCents }),
         ...(refundableCreditsCents > 0 && { refundableCreditsCents }),
         ...(remainingAbsorbedRefundableCents > 0 && { absorbedRefundableCreditsCents: remainingAbsorbedRefundableCents }),
+        ...(row.absorbedRefundableCreditsCents > 0 && { preCreditAbsorbedRefundableCreditsCents: row.absorbedRefundableCreditsCents }),
         ...(adjPayments && { paymentsAdjustmentCents: adjPayments }),
         code: entry.state,
         residency: entry.residency,

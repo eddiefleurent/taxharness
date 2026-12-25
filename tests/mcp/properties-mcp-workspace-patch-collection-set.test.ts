@@ -120,6 +120,40 @@ describe("workspace_patch op set on empty/absent collections", () => {
     if (!primitiveSet.ok) expect(primitiveSet.issues[0]?.message).toContain("primitive collection");
   });
 
+  it("preserves object replacement and null clearing for op set on foreignAssets while supporting array set when empty", () => {
+    const withExisting = { ...BASE, foreignAssets: { assets: [{ id: "fa-1", description: "Account 1", maxValueCents: 1_000_000 }] } };
+    const replaceObj = parseOperations([
+      { op: "set", field: "foreignAssets", value: { assets: [{ id: "fa-2", description: "Account 2", maxValueCents: 2_000_000 }] } },
+    ]);
+    expect(replaceObj.ok).toBe(true);
+    if (replaceObj.ok) {
+      const applied = applyOperations(withExisting, replaceObj.operations);
+      expect(applied.ok).toBe(true);
+      if (applied.ok) {
+        const fa = applied.input.foreignAssets as { assets: Array<{ id: string }> };
+        expect(fa.assets).toHaveLength(1);
+        expect(fa.assets[0]?.id).toBe("fa-2");
+      }
+    }
+
+    const clearObj = parseOperations([{ op: "set", field: "foreignAssets", value: null }]);
+    expect(clearObj.ok).toBe(true);
+    if (clearObj.ok) {
+      const applied = applyOperations(withExisting, clearObj.operations);
+      expect(applied.ok).toBe(true);
+      if (applied.ok) expect(applied.input.foreignAssets).toBeUndefined();
+    }
+
+    const setArrayOnNonEmpty = parseOperations([
+      { op: "set", field: "foreignAssets", value: [{ id: "fa-3", description: "Account 3", maxValueCents: 500_000 }] },
+    ]);
+    expect(setArrayOnNonEmpty.ok).toBe(true);
+    if (setArrayOnNonEmpty.ok) {
+      const applied = applyOperations(withExisting, setArrayOnNonEmpty.operations);
+      expect(applied.ok).toBe(false);
+    }
+  });
+
   it("documents in taxharness://guides/workspace that add/update/remove apply to every collection", () => {
     const guide = readMcpResource(WORKSPACE_GUIDE_URI, true);
     expect(guide.ok).toBe(true);

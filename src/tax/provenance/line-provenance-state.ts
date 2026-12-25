@@ -107,6 +107,7 @@ function stateLines(input: TaxReturnInput, s: StateRet): LineProvenance[] {
   const refundable = sumSafeCents([s.refundableCreditsCents ?? 0, absorbed]);
   const displayTotalTax = sumSafeCents([s.totalTaxCents, absorbed]);
   if (apportioned) {
+    const preCreditAbsorbed = s.preCreditAbsorbedRefundableCreditsCents ?? 0;
     const pre = mk("tax-before-credits", "State tax before credits");
     pre.step(
       "pre",
@@ -114,7 +115,7 @@ function stateLines(input: TaxReturnInput, s: StateRet): LineProvenance[] {
       `${form} apportioned tax`,
       "State tax before other-state credits",
       [finalId("taxable-income")],
-      sumSafeCents([s.apportionedTaxBeforeCreditsCents, absorbed]),
+      sumSafeCents([s.apportionedTaxBeforeCreditsCents, preCreditAbsorbed]),
     );
     done(pre);
   }

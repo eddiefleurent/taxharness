@@ -230,4 +230,71 @@ describe("taxharness_explain_line QBI (line 13a) and state refundable-credit con
       },
     });
   });
+
+  it("keeps tax-before-credits - other-state-credit == total-tax when OSTC frees part of an absorbed refundable credit", () => {
+    const draft: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "hoh",
+      state: "IL",
+      roundingMode: "wholeDollar",
+      primaryAge: 34,
+      partYearStates: [
+        { state: "IL", residency: "full_year", stateSourceIncomeCents: 3_800_000 },
+        { state: "MA", residency: "nonresident", stateSourceIncomeCents: 3_400_000 },
+      ],
+      w2s: [
+        {
+          id: "w-il",
+          owner: "primary",
+          employer: "IL Corp",
+          box1WagesCents: 400_000,
+          box2FedWithheldCents: 50_000,
+          state: "IL",
+          box16StateWagesCents: 400_000,
+          box17StateWithheldCents: 20_000,
+        },
+        {
+          id: "w-ma",
+          owner: "primary",
+          employer: "MA Corp",
+          box1WagesCents: 3_400_000,
+          box2FedWithheldCents: 250_000,
+          state: "MA",
+          box16StateWagesCents: 3_400_000,
+          box17StateWithheldCents: 170_000,
+        },
+      ],
+      federalDependentCredits: {
+        primaryTin: "work_ssn",
+        specialSituations: false,
+        dependents: [{ age: 5, qualifyingChildUnder17: true, meetsCitizenshipRequirement: true, tin: "work_ssn" }],
+      },
+      earnedIncomeCredit: {
+        qualifyingChildrenCount: 1,
+        meetsAgeAndResidencyRules: true,
+        canBeClaimedAsDependent: false,
+        isQualifyingChildOfAnother: false,
+      },
+    };
+    const parsed = TaxReturnInputSchema.parse(draft);
+    const result = calculateReturn(parsed);
+    const ilReturn = result.stateReturns?.find((r) => r.code === "IL");
+    expect(ilReturn !== undefined).toBe(true);
+    if (!ilReturn) return;
+    expect(ilReturn.otherStateTaxCreditCents).toBeGreaterThan(0);
+    expect(ilReturn.preCreditAbsorbedRefundableCreditsCents ?? 0).toBeGreaterThan(ilReturn.absorbedRefundableCreditsCents ?? 0);
+
+    const prov = buildReturnProvenance(parsed, result).states.IL;
+    expect(prov !== undefined).toBe(true);
+    if (!prov) return;
+    const byLine = (id: string) => prov.find((l) => l.line === id);
+    const pre = byLine("tax-before-credits");
+    const totalTax = byLine("total-tax");
+    const credits = byLine("credits");
+    const payments = byLine("payments");
+    expect(pre !== undefined && totalTax !== undefined && credits !== undefined && payments !== undefined).toBe(true);
+    if (!pre || !totalTax || !credits || !payments) return;
+    expect(pre.amountCents - ilReturn.otherStateTaxCreditCents).toBe(totalTax.amountCents);
+    expect(payments.amountCents - totalTax.amountCents).toBe(ilReturn.refundCents - ilReturn.amountOwedCents);
+  });
 });

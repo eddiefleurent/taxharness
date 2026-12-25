@@ -229,6 +229,7 @@ export interface ApportionedStateReturn extends StateReturnResult {
   apportionmentRatio: number;
   ostcEligibleTaxCents?: number;
   apportionedTaxBeforeCreditsCents: number;
+  preCreditAbsorbedRefundableCreditsCents?: number;
   otherStateTaxCreditCents: number;
   otherStateTaxCredits: OtherStateTaxCreditItem[];
   localSurtaxOstcAdjustmentCents?: number;

@@ -26,6 +26,7 @@ const TOP_LEVEL_COLLECTIONS: ReadonlySet<string> = new Set(
 export const SETTABLE_FIELDS = Object.keys(TaxReturnInputSchema.shape)
   .filter((key) => !TOP_LEVEL_COLLECTIONS.has(key))
   .sort();
+const SETTABLE_FIELD_SET: ReadonlySet<string> = new Set(SETTABLE_FIELDS);
 const SET_FIELDS = [...SETTABLE_FIELDS, ...OBJECT_COLLECTIONS];
 
 const ScalarSchema = z.union([z.string(), z.number().finite(), z.boolean()]);
@@ -225,7 +226,13 @@ function applyOne(
   if (operation.op === "set") {
     if (!Object.hasOwn(operation, "value")) return { path: `${where}.value`, message: "set needs a value; pass null to clear the field." };
     const col = knownCollection(operation.field);
-    if (col !== undefined && !PRIMITIVE_COLLECTIONS.has(col)) return applySetCollection(input, col, operation.value, where);
+    if (
+      col !== undefined &&
+      !PRIMITIVE_COLLECTIONS.has(col) &&
+      (!SETTABLE_FIELD_SET.has(operation.field) || Array.isArray(operation.value))
+    ) {
+      return applySetCollection(input, col, operation.value, where);
+    }
     if (operation.value === null || operation.value === undefined) delete input[operation.field];
     else input[operation.field] = cloneJson({ value: operation.value }).value;
     return { op: "set", target: operation.field };
