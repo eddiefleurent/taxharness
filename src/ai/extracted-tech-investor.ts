@@ -91,6 +91,10 @@ export const ExtractedForm3921Schema = z.object({
   exercisePricePerShareMicros: BoxCents,
   fmvPerShareAtExerciseMicros: BoxCents,
   sharesTransferred: SharesSchema,
+  accountLast4: z.string().trim().max(16).nullish(),
+  recipientName: z.string().trim().max(120).nullish(),
+  ownerHint: z.enum(["primary", "spouse", "joint", "unknown"]).nullish(),
+  corrected: z.boolean().nullish(),
   evidence: EvidenceSchema,
 });
 export type ExtractedForm3921 = z.output<typeof ExtractedForm3921Schema>;
@@ -119,6 +123,10 @@ export interface Form3921Record {
   sharesTransferred: number;
   bargainElementCents: number;
   pricesIncomplete?: boolean;
+  accountLast4?: string;
+  recipientName?: string;
+  ownerHint?: "primary" | "spouse" | "joint" | "unknown";
+  corrected?: boolean;
 }
 
 export interface Form3922Record {
@@ -321,6 +329,10 @@ export function toEngine3921(r: ExtractedForm3921): Form3921Record {
       ? computeIsoBargainElementCents(exercisePricePerShareMicros, fmvPerShareAtExerciseMicros, sharesTransferred)
       : 0,
     ...(hasBothPrices ? {} : { pricesIncomplete: true }),
+    ...(r.accountLast4 ? { accountLast4: r.accountLast4 } : {}),
+    ...(r.recipientName ? { recipientName: r.recipientName } : {}),
+    ...(r.ownerHint ? { ownerHint: r.ownerHint } : {}),
+    ...(r.corrected ? { corrected: true } : {}),
   };
   if (r.dateGranted !== undefined) rec.dateGranted = r.dateGranted;
   if (r.dateExercised !== undefined) rec.dateExercised = r.dateExercised;

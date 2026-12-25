@@ -138,6 +138,48 @@ describe("MCP sequential workspace lifecycle reconciliation", () => {
       expect(correctedK1.draft.scheduleK1s?.[0]?.corrected).toBe(true);
       expect(correctedK1.draft.scheduleK1s?.[0]?.finalK1).toBe(true);
       expect(correctedK1.warnings.some((w) => w.code === "statement_lifecycle")).toBe(true);
+
+      const first3921 = await submit([
+        {
+          sourcePath: "/docs/3921-original.pdf",
+          form3921s: [
+            {
+              payerOrEmployerName: "Acme Corp",
+              accountLast4: "7788",
+              dateGranted: "2021-01-15",
+              dateExercised: "2025-03-15",
+              exercisePricePerShare: "10.00",
+              fmvPerShareAtExercise: "110.00",
+              sharesTransferred: "1000",
+            },
+          ],
+        },
+      ]);
+      expect(first3921.draft.isoExercises).toHaveLength(1);
+      expect(first3921.draft.isoBargainElementCents).toBe(10_000_000);
+
+      const corrected3921 = await submit([
+        {
+          sourcePath: "/docs/3921-corrected.pdf",
+          form3921s: [
+            {
+              payerOrEmployerName: "Acme Corp",
+              accountLast4: "7788",
+              corrected: true,
+              dateGranted: "2021-01-15",
+              dateExercised: "2025-03-15",
+              exercisePricePerShare: "10.00",
+              fmvPerShareAtExercise: "90.00",
+              sharesTransferred: "1000",
+            },
+          ],
+        },
+      ]);
+      expect(corrected3921.draft.isoExercises).toHaveLength(1);
+      expect(corrected3921.draft.isoExercises?.[0]?.corrected).toBe(true);
+      expect(corrected3921.draft.isoBargainElementCents).toBe(8_000_000);
+      expect(corrected3921.warnings.some((w) => w.code === "statement_lifecycle")).toBe(true);
+      expect(corrected3921.warnings.some((w) => w.code === "iso_bargain_element_conflict")).toBe(false);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

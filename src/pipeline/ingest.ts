@@ -342,7 +342,7 @@ export async function ingestDocuments(
     ...specialFields,
     ...(scheduleA ? { scheduleA } : {}),
     ...(isoBargainElementCents > 0 ? { isoBargainElementCents } : {}),
-    ...(isoExercises.length > 0 ? { isoExercises } : {}),
+    ...(isoExercises.length > 0 ? { isoExercises: withMeta(isoExercises) } : {}),
     ...(unreadPages.length > 0 ? { unreadPages } : {}),
   };
   const taxInputWithPrior =

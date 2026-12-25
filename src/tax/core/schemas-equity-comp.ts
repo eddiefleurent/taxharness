@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { NonNegativeCentsSchema, nonEmpty, zeroCents } from "./schemas-forms.js";
+import { NonNegativeCentsSchema, nonEmpty, STATEMENT_LIFECYCLE_FIELDS, zeroCents } from "./schemas-forms.js";
 
 const EQUITY_COMP_PLANS = ["rsu", "espp", "iso", "nso", "83i"] as const;
 const EquityCompPlanSchema = z.enum(EQUITY_COMP_PLANS);
@@ -29,7 +29,7 @@ export const EquityCompFactSchema = z.object({
 });
 export type EquityCompFact = z.infer<typeof EquityCompFactSchema>;
 
-const Form3921ExerciseSchema = z.object({
+export const Form3921ExerciseSchema = z.object({
   id: nonEmpty.describe("Unique Form 3921 exercise record identifier."),
   corporation: z.string().describe("Issuing corporation name from Form 3921."),
   dateGranted: z.string().optional().describe('Form 3921 Box 1: ISO grant date (ISO 8601, e.g. "2021-01-15").'),
@@ -62,6 +62,7 @@ const Form3921ExerciseSchema = z.object({
     .boolean()
     .optional()
     .describe("True when Box 3, Box 4, or Box 5 was missing or zero so bargainElementCents could not be computed."),
+  ...STATEMENT_LIFECYCLE_FIELDS,
 });
 
 export const EQUITY_COMP_INPUT_FIELDS = {

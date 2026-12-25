@@ -3,7 +3,8 @@ import { z } from "zod";
 import type { McpToolCallResult } from "../../src/mcp/core/protocol.js";
 import { dispatchLocalSubmitExtraction } from "../../src/mcp/submit/extraction.js";
 import { form3921DedupKey } from "../../src/pipeline/dedupe.js";
-import { TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
+import { mergeDraftBatch } from "../../src/pipeline/return-merge.js";
+import { Form3921ExerciseSchema, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { mergeIngestBatch } from "../../src/ui/draft/return-merge.js";
 import { runAsyncProperty } from "../helpers/property-harness.js";
@@ -173,5 +174,208 @@ describe("sequential Form 3921 ISO merge", () => {
         expect(calculateReturn(TaxReturnInputSchema.parse(second.draft)).federal.form6251?.isoBargainElementCents).toBe(expected * 2);
       },
     });
+  });
+
+  it("reconciles the 2025 cross-batch corrected Form 3921 reproduction to $12,827.00 AMT across mergeDraftBatch, MCP, and single-batch", async () => {
+    const baseDraft = TaxReturnInputSchema.parse({
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "none",
+      w2s: [{ id: "w2-1", owner: "primary", employer: "Acme Corp", box1WagesCents: 20_000_000, box2FedWithheldCents: 0 }],
+    });
+    const origExercise = Form3921ExerciseSchema.parse({
+      id: "iso-orig",
+      corporation: "Acme Corp",
+      dateGranted: "2021-01-15",
+      dateExercised: "2025-03-15",
+      exercisePricePerShareMicros: 10_000_000,
+      fmvPerShareAtExerciseMicros: 110_000_000,
+      sharesTransferred: 1000,
+      bargainElementCents: 10_000_000,
+      accountLast4: "4321",
+      recipientName: "Jane Doe",
+      ownerHint: "primary",
+    });
+    const corrExercise = Form3921ExerciseSchema.parse({
+      id: "iso-corr",
+      corporation: "Acme Corp",
+      dateGranted: "2021-01-15",
+      dateExercised: "2025-03-15",
+      exercisePricePerShareMicros: 10_000_000,
+      fmvPerShareAtExerciseMicros: 90_000_000,
+      sharesTransferred: 1000,
+      bargainElementCents: 8_000_000,
+      accountLast4: "4321",
+      recipientName: "Jane Doe",
+      ownerHint: "primary",
+      corrected: true,
+    });
+
+    const batchBase = {
+      taxInput: { ...baseDraft, isoBargainElementCents: 10_000_000, isoExercises: [origExercise] },
+      audit: [],
+      recordSources: { w2s: {}, form1099Ints: {}, form1099Divs: {}, capitalLots: {} },
+      importWarnings: [],
+      uploadCount: 1,
+      totalCostUsd: 0,
+      pagesNeedingReview: 0,
+      telemetry: [],
+      disagreements: [],
+      fileKeys: ["3921-orig.pdf"],
+    };
+    const mergedBatch = mergeDraftBatch(batchBase, {
+      taxInput: { ...baseDraft, isoBargainElementCents: 8_000_000, isoExercises: [corrExercise] },
+      fileKeys: ["3921-corr.pdf"],
+    });
+    const mergedParsed = TaxReturnInputSchema.parse(mergedBatch.taxInput);
+    expect(mergedParsed.isoExercises).toHaveLength(1);
+    expect(mergedParsed.isoExercises?.[0]?.corrected).toBe(true);
+    expect(mergedParsed.isoBargainElementCents).toBe(8_000_000);
+    expect(calculateReturn(mergedParsed).federal.amtCents).toBe(1_282_700);
+    expect(mergedBatch.importWarnings.some((w) => /supersed/i.test(w.message))).toBe(true);
+
+    const origDoc = {
+      sourcePath: "/docs/3921-orig.pdf",
+      form3921s: [
+        {
+          payerOrEmployerName: "Acme Corp",
+          accountLast4: "4321",
+          recipientName: "Jane Doe",
+          ownerHint: "primary",
+          dateGranted: "2021-01-15",
+          dateExercised: "2025-03-15",
+          exercisePricePerShare: "10.00",
+          fmvPerShareAtExercise: "110.00",
+          sharesTransferred: "1000",
+        },
+      ],
+    };
+    const corrDoc = {
+      sourcePath: "/docs/3921-corr.pdf",
+      form3921s: [
+        {
+          payerOrEmployerName: "Acme Corp",
+          accountLast4: "4321",
+          recipientName: "Jane Doe",
+          ownerHint: "primary",
+          corrected: true,
+          dateGranted: "2021-01-15",
+          dateExercised: "2025-03-15",
+          exercisePricePerShare: "10.00",
+          fmvPerShareAtExercise: "90.00",
+          sharesTransferred: "1000",
+        },
+      ],
+    };
+    const mcpFirst = parseSubmit(await dispatchLocalSubmitExtraction({ draft: baseDraft, documents: [origDoc] }));
+    expect(mcpFirst.draft.isoExercises?.[0]?.accountLast4).toBe("4321");
+    expect(mcpFirst.draft.isoExercises?.[0]?.recipientName).toBe("Jane Doe");
+    expect(mcpFirst.draft.isoExercises?.[0]?.ownerHint).toBe("primary");
+    const mcpSecond = parseSubmit(await dispatchLocalSubmitExtraction({ draft: mcpFirst.draft, documents: [corrDoc] }));
+    const mcpSingle = parseSubmit(await dispatchLocalSubmitExtraction({ draft: baseDraft, documents: [origDoc, corrDoc] }));
+
+    expect(mcpSecond.draft.isoExercises).toHaveLength(1);
+    expect(mcpSecond.draft.isoExercises?.[0]?.corrected).toBe(true);
+    expect(mcpSecond.draft.isoBargainElementCents).toBe(8_000_000);
+    expect(calculateReturn(TaxReturnInputSchema.parse(mcpSecond.draft)).federal.amtCents).toBe(1_282_700);
+    expect(mcpSecond.warnings.some((w) => w.code === "statement_lifecycle" && /supersed/i.test(w.message))).toBe(true);
+    expect(mcpSecond.warnings.some((w) => w.code === "iso_bargain_element_conflict")).toBe(false);
+
+    expect(mcpSingle.draft.isoExercises?.map(form3921DedupKey)).toEqual(mcpSecond.draft.isoExercises?.map(form3921DedupKey));
+    expect(calculateReturn(TaxReturnInputSchema.parse(mcpSingle.draft)).federal.amtCents).toBe(1_282_700);
+  });
+
+  it("handles same-amount correction replacement, ambiguous multi-exercise preservation, unmatched corrections, and engine-format MCP rows", async () => {
+    const origEngine = {
+      sourcePath: "/docs/3921-engine-orig.pdf",
+      form3921s: [
+        {
+          id: "eng-orig",
+          corporation: "Beta Inc",
+          dateGranted: "2021-02-01",
+          dateExercised: "2025-04-01",
+          exercisePricePerShareMicros: 10_000_000,
+          fmvPerShareAtExerciseMicros: 50_000_000,
+          sharesTransferred: 500,
+          accountLast4: "9876",
+          recipientName: "Alex Smith",
+          ownerHint: "primary",
+        },
+      ],
+    };
+    const sameAmountCorrectedEngine = {
+      sourcePath: "/docs/3921-engine-corr.pdf",
+      form3921s: [
+        {
+          id: "eng-corr",
+          corporation: "Beta Inc",
+          dateGranted: "2021-02-01",
+          dateExercised: "2025-04-01",
+          exercisePricePerShareMicros: 10_000_000,
+          fmvPerShareAtExerciseMicros: 50_000_000,
+          sharesTransferred: 500,
+          accountLast4: "9876",
+          recipientName: "Alex Smith",
+          ownerHint: "primary",
+          corrected: true,
+        },
+      ],
+    };
+    const first = parseSubmit(await dispatchLocalSubmitExtraction({ draft: emptyDraft, documents: [origEngine] }));
+    expect(first.draft.isoExercises).toHaveLength(1);
+    expect(first.draft.isoExercises?.[0]?.accountLast4).toBe("9876");
+    expect(first.draft.isoBargainElementCents).toBe(2_000_000);
+
+    const sameAmountReplaced = parseSubmit(
+      await dispatchLocalSubmitExtraction({ draft: first.draft, documents: [sameAmountCorrectedEngine] }),
+    );
+    expect(sameAmountReplaced.draft.isoExercises).toHaveLength(1);
+    expect(sameAmountReplaced.draft.isoExercises?.[0]?.corrected).toBe(true);
+    expect(sameAmountReplaced.draft.isoBargainElementCents).toBe(2_000_000);
+    expect(sameAmountReplaced.warnings.some((w) => w.code === "statement_lifecycle" && /supersed/i.test(w.message))).toBe(true);
+
+    const unmatchedDoc = {
+      sourcePath: "/docs/3921-unmatched.pdf",
+      form3921s: [
+        {
+          payerOrEmployerName: "Gamma LLC",
+          accountLast4: "5555",
+          corrected: true,
+          dateGranted: "2022-01-01",
+          dateExercised: "2025-05-01",
+          exercisePricePerShare: "5.00",
+          fmvPerShareAtExercise: "25.00",
+          sharesTransferred: "100",
+        },
+      ],
+    };
+    const unmatched = parseSubmit(await dispatchLocalSubmitExtraction({ draft: first.draft, documents: [unmatchedDoc] }));
+    expect(unmatched.draft.isoExercises).toHaveLength(2);
+    expect(unmatched.draft.isoBargainElementCents).toBe(2_200_000);
+    expect(unmatched.warnings.some((w) => w.code === "statement_lifecycle" && /does not match any original/i.test(w.message))).toBe(true);
+
+    const exA = isoDoc("/docs/3921-amb-a.pdf", "Delta Corp", 10, 30, 100, "2025-02-01");
+    const exB = isoDoc("/docs/3921-amb-b.pdf", "Delta Corp", 10, 40, 100, "2025-06-01");
+    const ambCorr = {
+      sourcePath: "/docs/3921-amb-corr.pdf",
+      form3921s: [
+        {
+          payerOrEmployerName: "Delta Corp",
+          corrected: true,
+          dateGranted: "2022-01-15",
+          dateExercised: "2025-02-01",
+          exercisePricePerShare: "10.00",
+          fmvPerShareAtExercise: "35.00",
+          sharesTransferred: "100",
+        },
+      ],
+    };
+    const twoExercises = parseSubmit(await dispatchLocalSubmitExtraction({ draft: emptyDraft, documents: [exA, exB] }));
+    expect(twoExercises.draft.isoExercises).toHaveLength(2);
+    const ambiguous = parseSubmit(await dispatchLocalSubmitExtraction({ draft: twoExercises.draft, documents: [ambCorr] }));
+    expect(ambiguous.draft.isoExercises).toHaveLength(3);
+    expect(ambiguous.warnings.some((w) => w.code === "statement_lifecycle" && /multiple|cannot determine|review/i.test(w.message))).toBe(
+      true,
+    );
   });
 });
