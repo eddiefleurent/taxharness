@@ -295,6 +295,7 @@ export const AST_CHECK_KILL_CEILINGS: Readonly<Record<string, number>> = {
   "src/tax/core/elective-deferrals.ts": 177,
   "src/tax/special-adjustments.ts": 179,
   "src/tax/form-collection-expansion.ts": 0,
+  "src/tax/federal-state-allocations.ts": 0,
   "src/tax/charitable-gifts.ts": 0,
   "src/tax/health-exclusions.ts": 0,
   "src/tax/qcd.ts": 0,
