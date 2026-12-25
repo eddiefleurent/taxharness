@@ -11,7 +11,7 @@ import {
 import { parseJsonBody } from "../security/index.js";
 import type { TaxReturnInput } from "../tax/core/schemas.js";
 import { TaxReturnInputSchema } from "../tax/core/schemas.js";
-import type { FilingReadiness } from "../tax/index.js";
+import type { FilingReadiness, FilingReadinessReason } from "../tax/index.js";
 import type { TemplateAssetEnv } from "./ingest/templates.js";
 
 interface RenderFilingPacketOptions {
@@ -19,6 +19,7 @@ interface RenderFilingPacketOptions {
   requestUrl: string;
   form?: string | undefined;
   mode?: string | undefined;
+  additionalReasons?: readonly FilingReadinessReason[] | undefined;
 }
 
 type FilingPacketPdfResult =
@@ -48,7 +49,7 @@ function mapFullPacketError(error: RenderFullFilingPacketError): FilingPacketPdf
 }
 
 export async function renderFilingPacketPdf(input: TaxReturnInput, options: RenderFilingPacketOptions): Promise<FilingPacketPdfResult> {
-  const { env, requestUrl, form, mode } = options;
+  const { env, requestUrl, form, mode, additionalReasons } = options;
   const voucherKey = form === "1040v" ? "f1040v" : form === "4868" ? "f4868" : form === "1040es" ? "f1040es" : undefined;
   if (form !== undefined && form !== "8949" && !voucherKey) {
     return jsonError("unsupported_pdf_form", 400);
@@ -69,7 +70,7 @@ export async function renderFilingPacketPdf(input: TaxReturnInput, options: Rend
         loadIrsTemplate: (key, taxYear) => loadOfficialIrsTemplate(env, requestUrl, taxYear, key),
         loadStateTemplate: (key, taxYear) => loadOfficialStateTemplate(env, requestUrl, taxYear, key),
       },
-      { mode },
+      { mode, additionalReasons },
     );
     if (!rendered.ok) return mapFullPacketError(rendered);
     const suffix = rendered.transferSheetOnly ? "transfer-sheet" : "filing-packet";
@@ -96,7 +97,7 @@ export async function renderFilingPacketPdf(input: TaxReturnInput, options: Rend
     return tooMany8949Sheets();
   }
 
-  const gate = evaluateExportReadiness(input, result, { parsedInput: input });
+  const gate = evaluateExportReadiness(input, result, { additionalReasons, parsedInput: input });
   if (!gate.ok) return { ok: false, error: EXPORT_BLOCKED_ERROR, response: gate.response };
 
   const load = (key: OfficialIrsFormKey) => loadOfficialIrsTemplate(env, requestUrl, input.taxYear, key);

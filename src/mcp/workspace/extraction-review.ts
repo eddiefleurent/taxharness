@@ -1,7 +1,10 @@
 import { readRevision } from "../../workspace/revisions.js";
 import { type IngestWarningEntry, readWorkspaceSidecar, type WorkspaceSidecar } from "../../workspace/sidecar-store.js";
+import type { WorkspaceRef } from "../../workspace/store.js";
 import { EXTRACTION_REVIEW_CODE, type ExtractionReview } from "../core/review-queue.js";
 import type { WorkspaceLoadedState } from "./binding.js";
+
+type ExtractionReviewBranch = { ref: WorkspaceRef; head: { head: number }; record: { revision: number; parent: number | null } };
 
 const MAX_SIDECAR_ENTRIES = 500;
 const MAX_ENTRY_CODE_LENGTH = 120;
@@ -64,12 +67,12 @@ export function appendSidecarEntries(current: WorkspaceSidecar, added: readonly 
   return { ...current, ingestWarnings: overflow > 0 ? [overflowEntry(overflow), ...kept] : kept };
 }
 
-export function branchSidecarEntries(sidecar: WorkspaceSidecar | null | undefined, loaded: WorkspaceLoadedState): IngestWarningEntry[] {
+export function branchSidecarEntries(sidecar: WorkspaceSidecar | null | undefined, loaded: ExtractionReviewBranch): IngestWarningEntry[] {
   const entries = sidecar?.ingestWarnings;
   if (!entries?.length) return [];
   const earliest = Math.min(...entries.map((entry) => entry.revision ?? loaded.head.head));
   const branch = new Set<number>([loaded.record.revision]);
-  let oldest = loaded.record;
+  let oldest: { revision: number; parent: number | null } = loaded.record;
   while (oldest.parent !== null && oldest.parent >= earliest) {
     const parent = readRevision(loaded.ref, oldest.parent);
     if (!parent.ok) return entries;
@@ -81,7 +84,7 @@ export function branchSidecarEntries(sidecar: WorkspaceSidecar | null | undefine
   );
 }
 
-export function branchExtractionReviews(sidecar: WorkspaceSidecar | null | undefined, loaded: WorkspaceLoadedState): ExtractionReview[] {
+export function branchExtractionReviews(sidecar: WorkspaceSidecar | null | undefined, loaded: ExtractionReviewBranch): ExtractionReview[] {
   return branchSidecarEntries(sidecar, loaded).flatMap(decodeReviewEntry);
 }
 

@@ -1,5 +1,7 @@
+import { evaluateExportReadiness } from "../../export/index.js";
 import { buildWorkpaperBundle } from "../../export/workpaper/workpaper-bundle.js";
 import { TAX_YEARS } from "../../tax/core/schemas.js";
+import { calculateReturn } from "../../tax/engine.js";
 import { isRecord, readFileRegularNoFollow } from "../../workspace/fs-safe.js";
 import {
   createHousehold,
@@ -26,7 +28,9 @@ import { LOCAL_COMPLEXITY_LIMITS } from "../../workspace/local-limits.js";
 import { readHead, WORKSPACE_ID_PATTERN } from "../../workspace/store.js";
 import type { McpToolCallResult } from "../core/protocol.js";
 import { toolResult } from "../core/result.js";
-import { EXTRACTION_REVIEW_CODE, isWarningReviewed } from "../core/review-queue.js";
+import { EXTRACTION_REVIEW_CODE, extractionReviewReasons, isWarningReviewed } from "../core/review-queue.js";
+import { collectCallerLabels, createDiagnosticSanitizer, sanitizeDiagnostics } from "../core/sanitize.js";
+import { parseTaxInput } from "../core/tools.js";
 import { decodeBundleBase64, workpaperVerifyResult } from "../core/workpaper-tool.js";
 import { validateLocalFilePath, writeBytesExclusive } from "../io/local-fs.js";
 import { renderLocalFilingPacketPdf } from "../packet/filing-packet.js";
@@ -291,6 +295,36 @@ async function exportWorkpaper(args: Record<string, unknown>, root: string): Pro
   if (!effective.sidecar) return fail(effective.sidecarWarning ?? "Invalid workspace sidecar.");
   const { input } = effective;
   const reviews = isWarningReviewed(input, EXTRACTION_REVIEW_CODE) ? [] : branchExtractionReviews(effective.sidecar, loaded.loaded);
+  if (reviews.length > 0) {
+    const parsed = parseTaxInput(input, LOCAL_COMPLEXITY_LIMITS);
+    if (!parsed.ok) return fail("Workpaper not built: invalid_return.");
+    let result: ReturnType<typeof calculateReturn>;
+    try {
+      result = calculateReturn(parsed.data);
+    } catch {
+      return toolResult({ error: "Export blocked: unresolved tax invariants.", invariants: [] }, true);
+    }
+    const labels = new Set<string>();
+    collectCallerLabels(parsed.data, labels);
+    const sanitize = createDiagnosticSanitizer([...labels].sort((a, b) => b.length - a.length));
+    const invariants = sanitizeDiagnostics(result.invariants, sanitize);
+    const gate = evaluateExportReadiness(parsed.data, result, {
+      mode: "transfer-sheet",
+      additionalReasons: extractionReviewReasons(reviews),
+      parsedInput: parsed.data,
+    });
+    if (invariants.length > 0 || !gate.ok) {
+      return toolResult(
+        {
+          error: invariants.length > 0 ? "Export blocked: unresolved tax invariants." : "Export blocked: return is not filing-ready.",
+          status: gate.readiness.status,
+          reasons: sanitizeDiagnostics(gate.readiness.reasons, sanitize),
+          invariants,
+        },
+        true,
+      );
+    }
+  }
   let filingPacketPdf: Uint8Array | undefined;
   if (args.includeFilingPacket === true) {
     const packet = await renderLocalFilingPacketPdf(input, LOCAL_COMPLEXITY_LIMITS, reviews);

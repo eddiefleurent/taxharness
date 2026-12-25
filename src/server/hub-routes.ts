@@ -1,8 +1,13 @@
 import type { Context } from "hono";
 import { z } from "zod";
+import { evaluateExportReadiness, exportBlockedResponse } from "../export/index.js";
 import { buildWorkpaperBundle } from "../export/workpaper/workpaper-bundle.js";
 import { verifyWorkpaperBundle } from "../export/workpaper/workpaper-verify.js";
+import { EXTRACTION_REVIEW_CODE, type ExtractionReview, extractionReviewReasons, isWarningReviewed } from "../mcp/core/review-queue.js";
+import { branchExtractionReviews } from "../mcp/workspace/extraction-review.js";
 import { localApiGuard, parseJsonBody } from "../security/index.js";
+import { TaxReturnInputSchema } from "../tax/core/schemas.js";
+import { calculateReturn } from "../tax/engine.js";
 import {
   deleteHubReturn,
   FiledAutosaveError,
@@ -35,6 +40,7 @@ type HubContext = Context<{ Bindings: HubEnv }>;
 type FilingPacketLoader = (
   c: HubContext,
   input: Record<string, unknown>,
+  extractionReviews?: readonly ExtractionReview[],
 ) => Promise<{ ok: true; pdf: Uint8Array } | { ok: false; error: string }>;
 
 const Id = z.string().regex(WORKSPACE_ID_PATTERN);
@@ -154,7 +160,8 @@ export function handleHubRead(c: HubContext): Promise<Response> {
     const read = readHubReturnInput(root, id);
     if (!read.ok) return c.json({ error: "not_found" }, 404);
     const checkoffs = readHubRunnerCheckoffs(root, id);
-    return c.json({ ...read.value, lineage: lineageStatus(root, id), checkoffs });
+    const { entry, head, input, sidecarError } = read.value;
+    return c.json({ entry, head, input, ...(sidecarError ? { sidecarError } : {}), lineage: lineageStatus(root, id), checkoffs });
   });
 }
 
@@ -273,9 +280,32 @@ export function handleHubWorkpaper(c: HubContext, loadFilingPacket: FilingPacket
     if (!read.ok) return c.json({ error: "not_found" }, 404);
     if (read.value.sidecarError) return c.json({ error: "sidecar_corrupt" }, 422);
     if (body.data.includeFilingPacket && body.data.mode === "redacted") return c.json({ error: "pdf_not_allowed_in_redacted_mode" }, 422);
+    const reviews = isWarningReviewed(read.value.input, EXTRACTION_REVIEW_CODE)
+      ? []
+      : branchExtractionReviews(read.value.sidecar, {
+          ref: read.value.ref,
+          head: { head: read.value.head },
+          record: { revision: read.value.head, parent: read.value.parent },
+        });
+    if (reviews.length > 0) {
+      const parsed = TaxReturnInputSchema.safeParse(read.value.input);
+      if (!parsed.success) return c.json({ error: "invalid_return" }, 422);
+      let result: ReturnType<typeof calculateReturn>;
+      try {
+        result = calculateReturn(parsed.data);
+      } catch {
+        return c.json({ error: "calculation_invariants" }, 422);
+      }
+      const gate = evaluateExportReadiness(parsed.data, result, {
+        mode: "transfer-sheet",
+        additionalReasons: extractionReviewReasons(reviews),
+        parsedInput: parsed.data,
+      });
+      if (!gate.ok) return exportBlockedResponse(gate.readiness);
+    }
     let filingPacketPdf: Uint8Array | undefined;
     if (body.data.includeFilingPacket) {
-      const packet = await loadFilingPacket(c, read.value.input);
+      const packet = await loadFilingPacket(c, read.value.input, reviews);
       if (!packet.ok) return c.json({ error: "filing_packet_unavailable", reason: packet.error }, 422);
       filingPacketPdf = packet.pdf;
     }

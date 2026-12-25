@@ -1,6 +1,6 @@
 import type { TaxReturnInput } from "../tax/core/schemas.js";
 import { calculateReturn } from "../tax/engine.js";
-import type { FilingReadiness } from "../tax/index.js";
+import type { FilingReadiness, FilingReadinessReason } from "../tax/index.js";
 import { ExportValidationError, Form8949SheetLimitError, MAX_FORM_8949_PDF_SHEETS, type OfficialIrsFormKey } from "./acroform-filler.js";
 import type { OfficialStateTemplateKey } from "./acroform-manifest.js";
 import { hasOfficialAcroFormTemplates } from "./acroform-years.js";
@@ -21,6 +21,7 @@ export interface FilingPacketTemplateLoaders {
 
 export interface RenderFullFilingPacketOptions {
   mode?: "transfer-sheet" | undefined;
+  additionalReasons?: readonly FilingReadinessReason[] | undefined;
 }
 
 export type RenderFullFilingPacketError =
@@ -54,7 +55,11 @@ export async function renderFullFilingPacketPdf(
     message: `Form 8949 requires ${actualCount} PDF sheets (limit ${MAX_FORM_8949_PDF_SHEETS}). Export TXF or the transfer sheet instead.`,
   });
 
-  const gate = evaluateExportReadiness(input, result, { mode: transferSheetOnly ? "transfer-sheet" : "official" });
+  const gate = evaluateExportReadiness(input, result, {
+    mode: transferSheetOnly ? "transfer-sheet" : "official",
+    additionalReasons: options.additionalReasons,
+    parsedInput: input,
+  });
   if (!gate.ok && transferSheetOnly) {
     return {
       ok: false,
