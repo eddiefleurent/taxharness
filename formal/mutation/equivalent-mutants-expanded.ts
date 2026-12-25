@@ -136,4 +136,50 @@ export const EQUIVALENT_MUTANTS_EXPANDED: Readonly<Record<string, EquivalenceEnt
     mathEntry("Math.min(541, 540) === 540 === Math.min(540, 540) identically"),
   ["src/tax/schedule-h.ts|calculateScheduleH|const futaNetRateBps = Math.max(0, 600 - stateCreditBps);|0->1#1"]:
     mathEntry("stateCreditBps is capped at 540 on the preceding line, so 600 - stateCreditBps >= 60 >= 1 unconditionally"),
+  ["src/tax/capital-loss-special.ts|calculateCapitalLossSpecial|const hasWorthless = (worthlessInput?.length ?? 0) > 0;|worthlessInput?.length ?? 0->worthlessInput?.length#1"]:
+    mathEntry("in JavaScript, undefined > 0 evaluates to false identically to 0 > 0, so removing ?? 0 before > 0 is equivalent"),
+  ["src/tax/capital-loss-special.ts|calculateCapitalLossSpecial|const hasWorthless = (worthlessInput?.length ?? 0) > 0;|0->1#1"]:
+    mathEntry("hasWorthless only gates an early return undefined; an undefined or empty worthlessInput still maps to empty worthlessSecurities, so the later length === 0 && length === 0 check returns the same undefined"),
+  ["src/tax/capital-loss-special.ts|calculateCapitalLossSpecial|const hasWorthless = (worthlessInput?.length ?? 0) > 0;|>->>=#1"]:
+    mathEntry("hasWorthless only gates an early return undefined; an undefined or empty worthlessInput still maps to empty worthlessSecurities, so the later length === 0 && length === 0 check returns the same undefined"),
+  ["src/tax/capital-loss-special.ts|calculateCapitalLossSpecial|const hasBadDebt = (badDebtInput?.length ?? 0) > 0;|badDebtInput?.length ?? 0->badDebtInput?.length#1"]:
+    mathEntry("in JavaScript, undefined > 0 evaluates to false identically to 0 > 0, so removing ?? 0 before > 0 is equivalent"),
+  ["src/tax/capital-loss-special.ts|calculateCapitalLossSpecial|const hasBadDebt = (badDebtInput?.length ?? 0) > 0;|0->1#1"]:
+    mathEntry("hasBadDebt only gates an early return undefined; an undefined or empty badDebtInput still maps to empty nonbusinessBadDebts, so the later length === 0 && length === 0 check returns the same undefined"),
+  ["src/tax/capital-loss-special.ts|calculateCapitalLossSpecial|const hasBadDebt = (badDebtInput?.length ?? 0) > 0;|>->>=#1"]:
+    mathEntry("hasBadDebt only gates an early return undefined; an undefined or empty badDebtInput still maps to empty nonbusinessBadDebts, so the later length === 0 && length === 0 check returns the same undefined"),
+  ["src/tax/form-6252.ts|calculateForm6252|let priorRecognizedGainCents = 0;|0->1#1"]:
+    mathEntry("the initializer survives only when no override applies and contract price or gross profit is 0, where recognizedInstallmentGainCents is 0 and every Math.min(gain, remaining) character split is 0 regardless of the prior gain"),
+  ["src/tax/form-6252.ts|calculateForm6252|} else if (contractPriceCents > 0 && grossProfitCents > 0) {|>->>=#1"]:
+    mathEntry("grossProfitCents > 0 implies contractPriceCents >= grossProfitCents > 0 (proved in form_6252_sync.py), so a zero contract price never reaches a true second operand"),
+  ["src/tax/form-6252.ts|calculateForm6252|} else if (contractPriceCents > 0 && grossProfitCents > 0) {|&&->||#1"]:
+    mathEntry("grossProfitCents > 0 implies contractPriceCents > 0, and with contractPriceCents > 0 and grossProfitCents === 0 the branch computes ratio, prior, recognized, and remaining gain as 0, identical to the initializers"),
+  ["src/tax/form-6252.ts|calculateForm6252|} else if (contractPriceCents > 0 && grossProfitCents > 0) {|>->>=#2"]:
+    mathEntry("with contractPriceCents > 0 and grossProfitCents === 0 the branch computes ratio, prior, recognized, and remaining gain as 0, identical to the initializers"),
+  ["src/tax/form-6252.ts|calculateForm6252|grossProfitRatio = Math.min(1, Math.max(0, grossProfitCents / contractPriceCents));|1->2#1"]:
+    mathEntry("grossProfitCents <= contractPriceCents inside this branch (proved in form_6252_sync.py), so the quotient never exceeds 1 and neither upper clamp binds"),
+  ["src/tax/form-8824.ts|calculateForm8824|: (section121Context?.applicableCapCents ?? 0)|section121Context?.applicableCapCents ?? 0->section121Context?.applicableCapCents#1"]:
+    mathEntry("in JavaScript, undefined > 0 evaluates to false identically to 0 > 0, so removing ?? 0 before > 0 is equivalent; the cap is read again only after that comparison is true"),
+  ["src/tax/form-8824.ts|calculateForm8824|: 0;|0->1#1"]:
+    mathEntry("this fallback applies only when input.combinedSection121Exclusion is false, and the cap is read only behind input.combinedSection121Exclusion &&"),
+  ["src/tax/form-8824.ts|calculateForm8824|input.combinedSection121Exclusion && applicableSection121CapCents > 0 && realizedGainOrLossCents > 0|&&->||#1"]:
+    mathEntry("the cap is 0 unless combinedSection121Exclusion is true, so only combined exchanges gain coordination; coordination with a zero cap or no realized gain excludes 0 and yields the same recognized gain and new basis as the uncoordinated path (form_8824_sync.py models coordination unconditionally and matches the engine)"),
+  ["src/tax/form-8824.ts|calculateForm8824|input.combinedSection121Exclusion && applicableSection121CapCents > 0 && realizedGainOrLossCents > 0|>->>=#1"]:
+    mathEntry("coordination with a zero cap or no realized gain excludes 0 and yields the same recognized gain and new basis as the uncoordinated path (form_8824_sync.py models coordination unconditionally and matches the engine)"),
+  ["src/tax/form-8824.ts|calculateForm8824|input.combinedSection121Exclusion && applicableSection121CapCents > 0 && realizedGainOrLossCents > 0|&&->||#2"]:
+    mathEntry("the added cases have a realized gain but a zero cap, since the cap is 0 unless combinedSection121Exclusion is true; coordination with a zero cap or no realized gain excludes 0 and yields the same recognized gain and new basis as the uncoordinated path (form_8824_sync.py models coordination unconditionally and matches the engine)"),
+  ["src/tax/form-8824.ts|calculateForm8824|input.combinedSection121Exclusion && applicableSection121CapCents > 0 && realizedGainOrLossCents > 0|>->>=#2"]:
+    mathEntry("coordination with a zero cap or no realized gain excludes 0 and yields the same recognized gain and new basis as the uncoordinated path (form_8824_sync.py models coordination unconditionally and matches the engine)"),
+  ["src/tax/involuntary-conversion.ts|calculateInvoluntaryConversion|replacementPropertyCostCents > 0 ? Math.max(0, sumSafeCents([replacementPropertyCostCents, -deferredGainCents])) : 0;|>->>=#1"]:
+    mathEntry("when replacementPropertyCostCents === 0, deferredGainCents >= 0 makes Math.max(0, 0 - deferredGainCents) === 0, identical to the false branch"),
+  ["src/tax/involuntary-conversion.ts|form4684GainOffsetsFor|const gainCents = conversion ? Math.max(0, sumSafeCents([conversion.grossProceedsCents, -conversion.adjustedBasisCents])) : 0;|0->1#2"]:
+    mathEntry("when conversion is undefined, personal and business are both false, so gainCents is never read"),
+  ["src/tax/section-1045.ts|isWithin60DayWindow|if (!sold || !replacement) return true;|||->&&#1"]:
+    mathEntry("dayNumber returns undefined for a missing date, so the next guard returns the same true when only one date is absent"),
+  ["src/tax/section-1045.ts|applySection1045ToLots|const hasRollover = lots.some((lot) => (lot.section1045RolloverCostCents ?? 0) > 0);|lot.section1045RolloverCostCents ?? 0->lot.section1045RolloverCostCents#1"]:
+    mathEntry("in JavaScript, undefined > 0 evaluates to false identically to 0 > 0, so removing ?? 0 before > 0 is equivalent"),
+  ["src/tax/section-1045.ts|applySection1045ToLots|const hasRollover = lots.some((lot) => (lot.section1045RolloverCostCents ?? 0) > 0);|0->1#1"]:
+    mathEntry("hasRollover only gates an early return; without a positive replacement cost every lot takes the replacementCostCents <= 0 branch, so the results.length === 0 return yields the same lots, undefined summary, and empty warnings"),
+  ["src/tax/section-1045.ts|applySection1045ToLots|const hasRollover = lots.some((lot) => (lot.section1045RolloverCostCents ?? 0) > 0);|>->>=#1"]:
+    mathEntry("hasRollover only gates an early return; without a positive replacement cost every lot takes the replacementCostCents <= 0 branch, so the results.length === 0 return yields the same lots, undefined summary, and empty warnings"),
 };
