@@ -9,7 +9,7 @@ import {
   normalizeHeader,
   reportingBox,
 } from "./broker-dialects.js";
-import { detectIbkrTradeColumns } from "./ibkr-cent-total.js";
+import { detectIbkrTradeColumns, findIbkrAssetCategoryCol } from "./ibkr-cent-total.js";
 import type { IncomeIdentities } from "./income-identity.js";
 import type { ParserBounds, RowBudget } from "./row-limit.js";
 
@@ -42,6 +42,8 @@ export interface ActiveSection {
   ibkrTradeCodeCol: number;
   ibkrCodeCol: number;
   ibkrDiscriminatorCol: number;
+  ibkrAssetCategoryCol: number;
+  ibkrOrderAssetCategories: Set<string>;
 }
 
 export type CapitalLotRowParser = (
@@ -98,6 +100,7 @@ export function createActiveSection(
   broker: string,
   defaultSource: CapitalLot["source"],
   handledIbkrTradeCodes = false,
+  ibkrOrderAssetCategories?: ReadonlySet<string>,
 ): ActiveSection {
   const normalizedHeaders = headers.map(normalizeHeader);
   const { isIbkrTradeLedger, tradeCodeCol, ibkrCodeCol, discriminatorCol } = detectIbkrTradeColumns(headers, normalizedHeaders, cols);
@@ -112,6 +115,8 @@ export function createActiveSection(
     ibkrTradeCodeCol: handledIbkrTradeCodes ? -1 : tradeCodeCol,
     ibkrCodeCol,
     ibkrDiscriminatorCol: handledIbkrTradeCodes ? -1 : discriminatorCol,
+    ibkrAssetCategoryCol: handledIbkrTradeCodes ? -1 : findIbkrAssetCategoryCol(normalizedHeaders),
+    ibkrOrderAssetCategories: new Set(ibkrOrderAssetCategories),
   };
 }
 

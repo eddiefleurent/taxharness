@@ -62,8 +62,8 @@ export class CentTotal {
   }
 }
 
-export type SkippedTracker = { label: string; count: number };
-export type NonUsdTracker = { sectionName: string; currencies: Set<string>; count: number };
+type SkippedTracker = { label: string; count: number };
+type NonUsdTracker = { sectionName: string; currencies: Set<string>; count: number };
 
 export function recordSkipped(map: Map<string, SkippedTracker>, key: string, label: string): void {
   const existing = map.get(key);
@@ -79,28 +79,183 @@ export function recordNonUsd(skippedNonUsd: Map<string, NonUsdTracker>, secKey: 
   } else skippedNonUsd.set(secKey, { sectionName, currencies: new Set([currencyUpper]), count: 1 });
 }
 
-export function appendIbkrSkipWarnings(
-  sectionWarnings: string[],
-  skippedUnsupported: ReadonlyMap<string, SkippedTracker>,
-  skippedOpening: ReadonlyMap<string, SkippedTracker>,
-  skippedOptionAction: ReadonlyMap<string, SkippedTracker>,
-  skippedNonUsd: ReadonlyMap<string, NonUsdTracker>,
-  negativeInterestCount: number,
-): void {
-  for (const tracker of skippedUnsupported.values()) {
+interface IbkrSkipTrackers {
+  unsupported: Map<string, SkippedTracker>;
+  opening: Map<string, SkippedTracker>;
+  optionAction: Map<string, SkippedTracker>;
+  nestedTrade: Map<string, SkippedTracker>;
+  closedLot: Map<string, SkippedTracker>;
+  washSale: Map<string, SkippedTracker>;
+  nonUsd: Map<string, NonUsdTracker>;
+}
+
+export function createIbkrSkipTrackers(): IbkrSkipTrackers {
+  return {
+    unsupported: new Map(),
+    opening: new Map(),
+    optionAction: new Map(),
+    nestedTrade: new Map(),
+    closedLot: new Map(),
+    washSale: new Map(),
+    nonUsd: new Map(),
+  };
+}
+
+type IbkrDataDiscriminatorKind = "order" | "trade" | "closedlot" | "washsale" | "total" | "other";
+
+export function classifyIbkrDataDiscriminator(raw: string): IbkrDataDiscriminatorKind {
+  const normalized = normalizeHeader(raw);
+  if (normalized === "order") return "order";
+  if (normalized === "trade") return "trade";
+  if (normalized === "closedlot") return "closedlot";
+  if (normalized === "washsale") return "washsale";
+  if (
+    normalized === "total" ||
+    normalized === "totals" ||
+    normalized === "subtotal" ||
+    normalized === "subtotals" ||
+    normalized === "grandtotal"
+  ) {
+    return "total";
+  }
+  return "other";
+}
+
+function ibkrDiscriminatorRowWarning(rowLabel: string, discKind: IbkrDataDiscriminatorKind, sawOrder: boolean): string | null {
+  if (discKind === "total") return `${rowLabel}: skipped a total row`;
+  if (discKind === "closedlot") {
+    return `${rowLabel}: skipped IBKR ClosedLot detail row (DataDiscriminator=ClosedLot); verify holding period and cost basis against your official Form 1099-B before filing.`;
+  }
+  if (discKind === "washsale") {
+    return `${rowLabel}: skipped IBKR WashSale detail row (DataDiscriminator=WashSale); verify wash sale adjustments against your official Form 1099-B before filing.`;
+  }
+  if (discKind === "trade" && sawOrder) {
+    return `${rowLabel}: skipped nested IBKR Trade execution row (DataDiscriminator=Trade; already aggregated in Order rows).`;
+  }
+  return null;
+}
+
+export function findIbkrAssetCategoryCol(normalizedHeaders: readonly string[]): number {
+  const categoryCol = normalizedHeaders.indexOf("assetcategory");
+  return categoryCol >= 0 ? categoryCol : normalizedHeaders.indexOf("assetclass");
+}
+
+export function readIbkrAssetCategory(row: readonly string[], assetCategoryCol: number): string {
+  return assetCategoryCol >= 0 ? normalizeHeader(row[assetCategoryCol] ?? "") : "";
+}
+
+export function filterIbkrDiscriminatorRow(
+  rowLabel: string,
+  row: readonly string[],
+  active: { ibkrDiscriminatorCol: number; ibkrAssetCategoryCol: number; ibkrOrderAssetCategories: Set<string> },
+  warnings: string[],
+): boolean {
+  const discKind = classifyIbkrDataDiscriminator(row[active.ibkrDiscriminatorCol] ?? "");
+  const assetCategory = readIbkrAssetCategory(row, active.ibkrAssetCategoryCol);
+  if (discKind === "order") {
+    active.ibkrOrderAssetCategories.add(assetCategory);
+    return false;
+  }
+  const warning = ibkrDiscriminatorRowWarning(rowLabel, discKind, active.ibkrOrderAssetCategories.has(assetCategory));
+  if (!warning) return false;
+  warnings.push(warning);
+  return true;
+}
+
+export function createIbkrOrderScanner(): {
+  onRow: (row: readonly string[], index: number) => void;
+  orderCategoriesByHeader: Map<number, Set<string>>;
+} {
+  const activeBySection = new Map<string, { headerIndex: number; discriminatorCol: number; assetCategoryCol: number }>();
+  const orderCategoriesByHeader = new Map<number, Set<string>>();
+  return {
+    orderCategoriesByHeader,
+    onRow(row, index) {
+      if (row.every((field) => !field)) return;
+      const secKey = normalizeHeader(row[0] ?? "");
+      const rowType = normalizeHeader(row[1] ?? "");
+      if (rowType === "header") {
+        if (!secKey) return;
+        const normalizedHeaders = row.map(normalizeHeader);
+        activeBySection.set(secKey, {
+          headerIndex: index,
+          discriminatorCol: normalizedHeaders.indexOf("datadiscriminator"),
+          assetCategoryCol: findIbkrAssetCategoryCol(normalizedHeaders),
+        });
+        return;
+      }
+      if (rowType !== "data") return;
+      const active = activeBySection.get(secKey);
+      if (active && active.discriminatorCol >= 0 && classifyIbkrDataDiscriminator(row[active.discriminatorCol] ?? "") === "order") {
+        let categories = orderCategoriesByHeader.get(active.headerIndex);
+        if (!categories) {
+          categories = new Set<string>();
+          orderCategoriesByHeader.set(active.headerIndex, categories);
+        }
+        categories.add(readIbkrAssetCategory(row, active.assetCategoryCol));
+      }
+    },
+  };
+}
+
+export function findIbkrOrderCategoriesByHeader(rows: readonly (readonly string[])[]): Map<number, Set<string>> {
+  const scanner = createIbkrOrderScanner();
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    if (row) scanner.onRow(row, i);
+  }
+  return scanner.orderCategoriesByHeader;
+}
+
+export function findIbkrOrderAssetCategories(
+  rows: readonly (readonly string[])[],
+  startIndex: number,
+  headers: readonly string[],
+): Set<string> {
+  const categories = new Set<string>();
+  const normalizedHeaders = headers.map(normalizeHeader);
+  const discriminatorCol = normalizedHeaders.indexOf("datadiscriminator");
+  if (discriminatorCol < 0) return categories;
+  const assetCategoryCol = findIbkrAssetCategoryCol(normalizedHeaders);
+  for (let i = startIndex; i < rows.length; i++) {
+    const row = rows[i];
+    if (row && classifyIbkrDataDiscriminator(row[discriminatorCol] ?? "") === "order") {
+      categories.add(readIbkrAssetCategory(row, assetCategoryCol));
+    }
+  }
+  return categories;
+}
+
+export function appendIbkrSkipWarnings(sectionWarnings: string[], trackers: IbkrSkipTrackers, negativeInterestCount: number): void {
+  for (const tracker of trackers.unsupported.values()) {
     sectionWarnings.push(`${tracker.label}: skipped ${tracker.count} data row(s); review and enter manually if applicable.`);
   }
-  for (const tracker of skippedOpening.values()) {
+  for (const tracker of trackers.opening.values()) {
     sectionWarnings.push(
       `IBKR "${tracker.label}" section: skipped ${tracker.count} opening trade row(s) (Code=O; non-taxable acquisitions/short opens).`,
     );
   }
-  for (const tracker of skippedOptionAction.values()) {
+  for (const tracker of trackers.optionAction.values()) {
     sectionWarnings.push(
       `IBKR "${tracker.label}" section: skipped ${tracker.count} option assignment/exercise row(s) (Code=A/Ex with $0 proceeds and $0 realized P/L; premium is reflected in underlying stock basis/proceeds).`,
     );
   }
-  for (const tracker of skippedNonUsd.values()) {
+  for (const tracker of trackers.nestedTrade.values()) {
+    sectionWarnings.push(
+      `IBKR "${tracker.label}" section: skipped ${tracker.count} nested Trade execution row(s) (DataDiscriminator=Trade; already aggregated in Order rows).`,
+    );
+  }
+  for (const tracker of trackers.closedLot.values()) {
+    sectionWarnings.push(
+      `IBKR "${tracker.label}" section: skipped ${tracker.count} ClosedLot detail row(s) (DataDiscriminator=ClosedLot); verify holding periods and cost basis against your official Form 1099-B before filing.`,
+    );
+  }
+  for (const tracker of trackers.washSale.values()) {
+    sectionWarnings.push(
+      `IBKR "${tracker.label}" section: skipped ${tracker.count} WashSale detail row(s) (DataDiscriminator=WashSale); verify wash sale adjustments against your official Form 1099-B before filing.`,
+    );
+  }
+  for (const tracker of trackers.nonUsd.values()) {
     const currencyList = [...tracker.currencies].sort((a, b) => a.localeCompare(b)).join(", ");
     sectionWarnings.push(
       `IBKR "${tracker.sectionName}" section: skipped ${tracker.count} non-USD (${currencyList}) data row(s); convert foreign-currency amounts to USD and enter manually if applicable.`,

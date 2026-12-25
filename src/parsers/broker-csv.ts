@@ -41,7 +41,14 @@ import {
   PROCEEDS_HEADER_SET,
   reportingBox,
 } from "./broker-dialects.js";
-import { classifyIbkrTradeCode, isZeroOptionAssignmentOrExercise, readIbkrTradeCode } from "./ibkr-cent-total.js";
+import {
+  classifyIbkrTradeCode,
+  filterIbkrDiscriminatorRow,
+  findIbkrOrderAssetCategories,
+  findIbkrOrderCategoriesByHeader,
+  isZeroOptionAssignmentOrExercise,
+  readIbkrTradeCode,
+} from "./ibkr-cent-total.js";
 import { enforceRowsBounds, resolveParserBounds } from "./row-limit.js";
 
 export { type ActiveSection, type CapitalCsvResult, type CapitalRowsOptions, createActiveSection } from "./broker-csv-checks.js";
@@ -135,8 +142,9 @@ export function parseCapitalRows(rows: string[][], broker: string, filename = ""
     return first.needsCryptoRetry() ? feed("crypto").finalize() : first.finalize();
   }
   if (isIbkrMultiSectionCsv(rows)) {
+    const orderCategoriesByHeader = findIbkrOrderCategoriesByHeader(rows);
     const feed = (cryptoHeaderIndices?: ReadonlySet<number>) => {
-      const acc = createIbkrCsvAccumulator(broker, filename, options, parseCapitalLotRow, cryptoHeaderIndices);
+      const acc = createIbkrCsvAccumulator(broker, filename, options, parseCapitalLotRow, cryptoHeaderIndices, orderCategoriesByHeader);
       for (let i = 0; i < rows.length; i++) {
         const row = rows[i];
         if (row) acc.onRow(row, i);
@@ -156,11 +164,14 @@ export function parseCapitalRows(rows: string[][], broker: string, filename = ""
     throw new Error(`${kind} contains position totals. Export the individual tax lots.`);
   }
 
+  const orderAssetCategories = findIbkrOrderAssetCategories(rows, header + 1, firstHeaders);
   const primarySection = createActiveSection(
     firstHeaders,
     firstCols,
     broker,
     inferDefaultSource(firstCols, firstHeaders, rows, broker, filename, options.source, header + 1),
+    false,
+    orderAssetCategories,
   );
   const dialect = detectBrokerDialect(firstHeaders, broker, filename);
   const capitalLots: CapitalLot[] = [];
@@ -206,11 +217,7 @@ export function parseCapitalLotRow(
     return;
   }
   if (normalizeNegativeBasis && active.ibkrDiscriminatorCol >= 0) {
-    const disc = normalizeHeader(cell(active.ibkrDiscriminatorCol));
-    if (disc === "total" || disc === "subtotal") {
-      warnings.push(`${rowLabel}: skipped a total row`);
-      return;
-    }
+    if (filterIbkrDiscriminatorRow(rowLabel, row, active, warnings)) return;
   }
   const extraNonEmpty = row.length > headers.length && row.slice(headers.length).some((cellValue) => cellValue.trim() !== "");
   if (extraNonEmpty || (row.length < headers.length && row.length <= Math.max(cols.proceeds, cols.basis))) {
