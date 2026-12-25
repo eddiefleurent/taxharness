@@ -5,7 +5,7 @@ import { calculateForm6252 } from "../../src/tax/form-6252.ts";
 import { calculateForm8824 } from "../../src/tax/form-8824.ts";
 import { calculateInvoluntaryConversion, form4684GainOffsetsFor } from "../../src/tax/involuntary-conversion.ts";
 import { applySection1045ToLots } from "../../src/tax/section-1045.ts";
-import { EQUITY_PLAN_LABEL, equityCompShortfallWarnings, section83iW2Warnings } from "../../src/tax/section-83i.ts";
+import { EQUITY_PLAN_LABEL, equityCompShortfallWarnings, equityIncomeThisYear, section83iW2Warnings } from "../../src/tax/section-83i.ts";
 
 const CONVERSION_PROPERTY_TYPES = ["principal_residence", "business_or_investment", "condemned_real_property", "other_personal"];
 const ISSUER_SOURCES = { "Issuer Inc": 1, SYM: 2, "Described stock": 3, "New Issuer Inc": 4 };
@@ -25,14 +25,53 @@ function warningCents(warnings, code) {
   return found ? centsInMessage(found.message) : -1;
 }
 
+function electionWindowReason(warnings) {
+  const found = warnings.find((w) => w.code === "SECTION_83I_ELECTION_WINDOW_EXCEEDED");
+  if (!found) return 0;
+  if (found.message.includes("has an invalid section83iElectionDate")) return 1;
+  if (found.message.includes("has no readable acquisition date")) return 2;
+  if (found.message.includes("before acquiredDate")) return 3;
+  if (found.message.includes("more than 30 days after acquiredDate")) return 4;
+  return -1;
+}
+
 function evalSection83i(c) {
-  const w2 = section83iW2Warnings(c.gg, c.hh, c.facts.map((plan) => ({ plan })));
+  const facts = c.facts.map((plan, idx) => ({ id: `f-${idx}`, lotId: `lot-${idx}`, plan }));
+  const lotAcquiredDateById = new Map();
+  if (c.election) {
+    facts.push({
+      id: "f-elec",
+      lotId: "lot-elec",
+      plan: c.election.plan,
+      ...(c.election.factAcq !== undefined ? { acquiredDate: c.election.factAcq } : {}),
+      ...(c.election.elec !== undefined ? { section83iElectionDate: c.election.elec } : {}),
+    });
+    if (c.election.lotAcq !== undefined) lotAcquiredDateById.set("lot-elec", c.election.lotAcq);
+  }
+  const w2 = section83iW2Warnings(c.gg, c.hh, facts, lotAcquiredDateById.size > 0 ? lotAcquiredDateById : undefined);
   const [rsu, espp, iso, nso, deferred] = c.shortfalls;
   const shortfall = equityCompShortfallWarnings({ rsu, espp, iso, nso, "83i": deferred });
   const planCents = (plan) => {
     const found = shortfall.find((w) => w.message.startsWith(`${EQUITY_PLAN_LABEL[plan]} ordinary income`));
     return found ? centsInMessage(found.message) : -1;
   };
+  let incomeThisYear = -1;
+  if (c.income) {
+    const incFact = {
+      id: "f-inc",
+      lotId: "lot-inc",
+      plan: c.income.plan,
+      ...(c.income.factAcq !== undefined ? { acquiredDate: c.income.factAcq } : {}),
+      ...(c.income.elec !== undefined ? { section83iElectionDate: c.income.elec } : {}),
+      ...(c.income.incl !== undefined ? { section83iInclusionDate: c.income.incl } : {}),
+    };
+    const incLot = {
+      id: "lot-inc",
+      dateSold: c.income.sold,
+      ...(c.income.lotAcq !== undefined ? { dateAcquired: c.income.lotAcq } : {}),
+    };
+    incomeThisYear = equityIncomeThisYear(incFact, incLot) ? 1 : 0;
+  }
   return {
     hhReportedCents: warningCents(w2, "SECTION_83I_DEFERRED_INCOME_TRACKING"),
     ggReportedCents: warningCents(w2, "SECTION_83I_BOX12_GG_INCLUDED"),
@@ -43,6 +82,8 @@ function evalSection83i(c) {
     "83iShortfallCents": planCents("83i"),
     codeVCount: shortfall.filter((w) => w.message.includes("Code V ")).length,
     codeGGCount: shortfall.filter((w) => w.message.includes("Code GG ")).length,
+    electionWindowReason: electionWindowReason(w2),
+    incomeThisYear,
   };
 }
 
