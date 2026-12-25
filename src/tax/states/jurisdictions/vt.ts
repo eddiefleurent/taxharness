@@ -6,6 +6,7 @@ import {
   buildCalculatedStateResult,
   computeProgressiveTaxCents,
   positiveNetLongTermGainCents,
+  resolveStateScheduleAComponents,
   seniorCount,
   splitRefundableCredits,
 } from "../brackets.js";
@@ -74,7 +75,10 @@ function calculateVt(input: TaxReturnInput, federal: StateFederalContext, math: 
   if (federal.agiCents > VT_MINIMUM_GATE_CENTS) {
     taxBeforeCreditsCents = Math.max(taxBeforeCreditsCents, math.applyRationalRate(agiCents, VT_MINIMUM_RATE, 1_000_000n));
   }
-  const scheduleACharityCents = sumSafeCents([input.scheduleA?.charitableCashCents ?? 0, input.scheduleA?.charitableNonCashCents ?? 0]);
+  const scheduleAComponents = resolveStateScheduleAComponents(input, federal.agiCents, math, federal);
+  const scheduleACharityCents = scheduleAComponents
+    ? sumSafeCents([scheduleAComponents.charitableCashCents, scheduleAComponents.charitableNonCashCents])
+    : 0;
   const nonItemizerCharityCents = input.obbbDeductions?.nonItemizerCharitableCashCents ?? 0;
   const eligibleCharityCents = Math.min(d(20_000), input.scheduleA ? scheduleACharityCents : nonItemizerCharityCents);
   const charityCreditCents = Math.min(taxBeforeCreditsCents, math.applyRationalRate(eligibleCharityCents, 5n, 100n));

@@ -30,7 +30,9 @@ export const ScheduleCBusinessSchema = z.object({
   requiredToFile1099: z.boolean().optional(),
   filed1099: z.boolean().optional(),
   statutoryEmployee: falseBool,
-  grossReceiptsCents: zeroCents,
+  grossReceiptsCents: zeroCents.describe(
+    "Schedule C Line 1 gross receipts in integer cents. Receipts already on form1099Necs must not be repeated here (leave grossReceiptsCents at 0 when recording expenses against 1099-NEC income).",
+  ),
   returnsAndAllowancesCents: zeroCents,
   costOfGoodsSoldCents: zeroCents,
   otherIncomeCents: zeroCents,
@@ -128,7 +130,13 @@ export const ScheduleEPropertyInputSchema = z.object({
 export type ScheduleEPropertyInput = z.infer<typeof ScheduleEPropertyInputSchema>;
 
 export const BUSINESS_INPUT_FIELDS = {
-  scheduleCBusinesses: z.array(ScheduleCBusinessSchema).max(MAX_BUSINESS_RECORDS).optional(),
+  scheduleCBusinesses: z
+    .array(ScheduleCBusinessSchema)
+    .max(MAX_BUSINESS_RECORDS)
+    .optional()
+    .describe(
+      "Individual Schedule C businesses. Receipts already on form1099Necs must not be repeated in grossReceiptsCents; leave grossReceiptsCents at 0 to pair expenses with form1099Necs for the same owner.",
+    ),
   scheduleEProperties: z.array(ScheduleEPropertyInputSchema).max(MAX_BUSINESS_RECORDS).optional(),
   k1s: z.array(ScheduleK1InputSchema).max(MAX_BUSINESS_RECORDS).optional(),
 } as const;

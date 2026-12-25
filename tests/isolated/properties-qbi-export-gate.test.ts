@@ -155,6 +155,7 @@ describe("Form 8995 / 8995-A QBI export gating properties", () => {
           taxYear,
           filingStatus,
           ...(filingStatus === "mfs" ? { spouseItemizes: false } : {}),
+          ...(filingStatus === "hoh" ? { reviewedWarnings: ["HOH_NO_QUALIFYING_PERSON"] } : {}),
           w2s: [
             {
               id: "w1",

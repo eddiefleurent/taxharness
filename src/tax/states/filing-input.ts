@@ -10,5 +10,6 @@ export function stateFilingInput(input: TaxReturnInput): TaxReturnInput {
     form1099SAs: input.form1099SAs.filter((form) => form.owner !== "spouse"),
     ssa1099s: input.ssa1099s.filter((form) => form.recipient !== "spouse"),
     ...(input.k1s ? { k1s: input.k1s.filter((k1) => k1.owner !== "spouse") } : {}),
+    ...(input.scheduleK1s ? { scheduleK1s: input.scheduleK1s.filter((k1) => k1.owner !== "spouse") } : {}),
   };
 }

@@ -134,6 +134,17 @@ export function calculateForm8815(
   return { result: { ...base, tentativeExclusionCents, phaseoutReductionCents, excludableInterestCents, appliedExclusionCents }, warnings };
 }
 
+export function form8815InputWithKnownAge(
+  input: { form8815?: Form8815Input; primaryAge?: number; spouseAge?: number },
+  includesSpouse: boolean,
+): Form8815Input | undefined {
+  if (!input.form8815) return undefined;
+  const under24 = includesSpouse
+    ? input.primaryAge !== undefined && input.primaryAge < 24 && input.spouseAge !== undefined && input.spouseAge < 24
+    : input.primaryAge !== undefined && input.primaryAge < 24;
+  return under24 ? { ...input.form8815, ownerAge24BeforeIssue: false } : input.form8815;
+}
+
 export function applyForm8815Exclusion(
   input: Form8815Input | undefined,
   params: ReturnTaxParams,

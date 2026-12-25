@@ -100,7 +100,7 @@ const invalidOp = fc.constantFrom(
   { op: "add", collection: "w2s", record: { id: "w2-base", owner: "primary", employer: "Dup", box1WagesCents: 1 } },
   { op: "add", collection: "w2s", record: { id: "w2-x", owner: "primary", employer: "X", box1WagesCents: 1, boxNinetyNine: 5 } },
   { op: "set", field: "taxYear", value: 1999 },
-  { op: "set", field: "w2s", value: [] },
+  { op: "set", field: "w2s", value: "not-an-array" },
   { op: "remove", collection: "w2s", index: 99 },
   { op: "explode", collection: "w2s" },
 );

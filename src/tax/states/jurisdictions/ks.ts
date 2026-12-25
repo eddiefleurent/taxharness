@@ -102,7 +102,15 @@ const KS_RESIDENT_MODULE: StateModule<"KS"> = {
       STANDARD_DEDUCTION_CENTS[input.taxYear][ksStatus],
       SENIOR_ADDL_STD_DED_CENTS[ksStatus] * (seniorCount(input) + blindCount),
     ]);
-    const itemizedDeductionCents = input.scheduleA ? stateItemizedDeductionCents(input, ksAgiCents) : 0;
+    const itemizedDeductionCents = input.scheduleA
+      ? stateItemizedDeductionCents(input, ksAgiCents, {
+          federal,
+          math,
+          includeOtherTaxes: false,
+          includeGamblingLosses: false,
+          includeOtherItemized: false,
+        })
+      : 0;
     const { deductionCents, usedItemized } = resolveStateDeduction(input, standardDeductionCents, itemizedDeductionCents);
     const exemptionCents = personalExemptionCents(input, ksStatus);
     const taxableIncomeCents = taxableAfter(

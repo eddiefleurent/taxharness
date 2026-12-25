@@ -186,3 +186,17 @@ STATE_DEPENDENT_CARE_BENEFITS_ANCHORS: dict[str, list[str]] = {
         "return Math.min(rawBenefits, expensesCents, exclLimit, earnedLimitCents);",
     ],
 }
+STATE_ITEMIZED_DEDUCTIONS_ANCHORS: dict[str, list[str]] = {
+    "src/tax/states/itemized-deductions.ts": [
+        "if (federal?.scheduleA) return federal.scheduleA;",
+        "const rawInterestCents = sumSafeCents([line(sch.mortgageInterestCents), components.secondHomeBoatOrRvQualifiedInterestCents]);",
+        "const totalDebtCents = sumSafeCents([primaryPre2017Cents, primaryPost2017Cents, components.secondHomeBoatOrRvAverageBalanceCents]);",
+        'const limitCents = d(input.filingStatus === "mfs" ? 500_000 : 1_000_000);',
+        "Math.min(rawInterestCents, applyRationalRate(rawInterestCents, BigInt(limitCents), BigInt(totalDebtCents)))",
+        "const medicalCents = Math.max(0, sumSafeCents([grossMedicalCents, -medicalFloorCents]));",
+        "const mortgageAndPropertyCents = cap(sumSafeCents([mortgageCents, propertyTaxesCents]), opts?.mortgageAndPropertyCapCents);",
+        "const otherTaxesCents = opts?.includeOtherTaxes === false ? 0 : Math.max(0, components.otherTaxesCents);",
+        'opts?.gamblingMode === "uncapped90"',
+        "sumSafeCents([medicalCents, mortgageAndPropertyCents, otherTaxesCents, saltCents, charityCents, gamblingCents, otherCents])",
+    ],
+}

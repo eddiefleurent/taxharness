@@ -466,6 +466,7 @@ describe("clearing federal draft blockers with explicit elections", () => {
           taxYear: c.taxYear,
           filingStatus: c.filingStatus,
           ...(c.filingStatus === "mfs" ? { spouseItemizes: false } : {}),
+          ...(c.filingStatus === "hoh" ? { reviewedWarnings: ["HOH_NO_QUALIFYING_PERSON"] } : {}),
           roundingMode: "wholeDollar",
           state: "none",
           w2s: [wage(dollars(100_000), { box2FedWithheldCents: dollars(25_000) })],

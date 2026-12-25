@@ -2,28 +2,34 @@ import { d, isPrimaryAtLeastAge, isSpouseAtLeastAge, taxParamsFor } from "../../
 import type { LineMath } from "../../core/line-math.js";
 import { sumSafeCents } from "../../core/money.js";
 import type { TaxReturnInput } from "../../core/schemas.js";
-import { filerCount } from "../brackets.js";
+import { filerCount, primaryOnlyFederalMortgageInterestCents, resolveStateScheduleAComponents } from "../brackets.js";
 import type { StateFederalContext } from "../types.js";
 
-export function wiItemizedDeductionCreditCents(
+function wiItemizedCreditWithMortgageCents(
   input: TaxReturnInput,
   federal: StateFederalContext,
   math: LineMath,
   wiStandardDeductionCents: number,
+  includeBoatOrRv: boolean,
 ): number {
   const disasterCents = math.line(federal.casualtyAndDisasterLossCents ?? input.qualifiedDisasterLossCents ?? 0);
   const sch = input.scheduleA;
   if (!sch && disasterCents <= 0) return 0;
   const agiCents = Math.max(0, math.line(federal.agiCents));
-  const medicalCents = sch
-    ? Math.max(0, sumSafeCents([math.line(sch.medicalExpensesCents), -math.applyRationalRate(agiCents, 3n, 40n)]))
+  const components = resolveStateScheduleAComponents(input, agiCents, math, federal);
+  const medicalCents = components
+    ? Math.max(0, sumSafeCents([components.grossMedicalCents, -math.applyRationalRate(agiCents, 3n, 40n)]))
     : 0;
-  const mortgageCents = sch ? math.line(sch.mortgageInterestCents) : 0;
+  const mortgageCents = components
+    ? includeBoatOrRv
+      ? components.mortgageInterestCents
+      : primaryOnlyFederalMortgageInterestCents(input, components, math)
+    : 0;
   const floorRate = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true).federal
     .charitableAgiFloorRate;
   const charitableFloorCents = floorRate ? math.applyRate(agiCents, floorRate) : 0;
-  const rawCashCents = sch ? math.line(sch.charitableCashCents) : 0;
-  const rawNonCashCents = sch ? math.line(sch.charitableNonCashCents) : 0;
+  const rawCashCents = components ? components.charitableCashCents : 0;
+  const rawNonCashCents = components ? components.charitableNonCashCents : 0;
   const nonCashAfterFloorCents = Math.max(0, sumSafeCents([rawNonCashCents, -charitableFloorCents]));
   const floorAfterNonCashCents = Math.max(0, sumSafeCents([charitableFloorCents, -rawNonCashCents]));
   const cashAfterFloorCents = Math.max(0, sumSafeCents([rawCashCents, -floorAfterNonCashCents]));
@@ -36,6 +42,29 @@ export function wiItemizedDeductionCreditCents(
   const eligibleCents = sumSafeCents([medicalCents, mortgageCents, cashDeductibleCents, nonCashDeductibleCents, disasterCents]);
   const excessCents = Math.max(0, sumSafeCents([eligibleCents, -wiStandardDeductionCents]));
   return excessCents > 0 ? math.applyRationalRate(excessCents, 5n, 100n) : 0;
+}
+
+export function wiItemizedDeductionCreditCents(
+  input: TaxReturnInput,
+  federal: StateFederalContext,
+  math: LineMath,
+  wiStandardDeductionCents: number,
+): number {
+  return wiItemizedCreditWithMortgageCents(input, federal, math, wiStandardDeductionCents, false);
+}
+
+export function wiBoatOrRvChangesItemizedCredit(
+  input: TaxReturnInput,
+  federal: StateFederalContext,
+  math: LineMath,
+  wiStandardDeductionCents: number,
+): boolean {
+  const components = resolveStateScheduleAComponents(input, Math.max(0, math.line(federal.agiCents)), math, federal);
+  if (!components?.secondHomeBoatOrRvQualified || components.secondHomeBoatOrRvQualifiedInterestCents <= 0) return false;
+  return (
+    wiItemizedCreditWithMortgageCents(input, federal, math, wiStandardDeductionCents, true) !==
+    wiItemizedCreditWithMortgageCents(input, federal, math, wiStandardDeductionCents, false)
+  );
 }
 
 export interface WiRetirementOption {

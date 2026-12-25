@@ -54,7 +54,9 @@ export const W2Schema = z.object({
   box20LocalityName: z.string().trim().max(80).optional(),
   box19NycWithheldCents: NonNegativeCentsSchema.optional(),
   box19YonkersWithheldCents: NonNegativeCentsSchema.optional(),
-  qualifiedOvertimeCents: NonNegativeCentsSchema.optional(),
+  qualifiedOvertimeCents: NonNegativeCentsSchema.optional().describe(
+    "Optional W-2 qualified overtime compensation memo in integer cents (used for state overtime exemptions such as Alabama; not automatically deducted on federal Schedule 1-A unless claimed in obbbDeductions).",
+  ),
   box12: z.array(Box12EntrySchema).max(50).optional(),
   box13: z
     .object({

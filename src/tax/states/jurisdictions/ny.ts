@@ -2,7 +2,7 @@ import { nyBox14PretaxCents } from "../../core/box14-ny.js";
 import { d } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
 import { mulRateHalfUp, roundRationalToWholeDollarsCents, sumSafeCents } from "../../core/money.js";
-import type { FilingStatus, TaxReturnInput, TaxYear } from "../../core/schemas.js";
+import type { FilingStatus, TaxYear } from "../../core/schemas.js";
 import {
   applyMillionths,
   buildCalculatedStateResult,
@@ -10,7 +10,6 @@ import {
   dependentCount,
   federalObligationCents,
   resolveStateDeduction,
-  stateItemizedDeductionCents,
   stateLines,
 } from "../brackets.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
@@ -26,6 +25,7 @@ import {
   nyTuitionBillsWarnings,
   nyTuitionCreditCents,
 } from "./ny-credits.js";
+import { nyItemizedDeductionDetail } from "./ny-itemized.js";
 import {
   adjustNyYonkersForOtherStateCredit,
   calculateNyLocalTax,
@@ -82,32 +82,6 @@ const NY_RECAPTURE_INCREMENT: Record<RatePeriod, Record<Schedule, readonly numbe
 };
 const RECAPTURE_START_CENTS = d(107_650);
 const RECAPTURE_RANGE_CENTS = d(50_000);
-const NY_ITEMIZED_PHASE_START: Record<FilingStatus, number> = { single: d(100_000), mfs: d(100_000), hoh: d(150_000), mfj: d(200_000) };
-
-function nyItemizedDeductionCents(input: TaxReturnInput, federalAgiCents: number, agiCents: number, math: LineMath): number {
-  if (!input.scheduleA) return 0;
-  const raw = stateItemizedDeductionCents(input, federalAgiCents, { medicalFloorPercent: 10 });
-  if (raw <= 0) return 0;
-  const startCents = NY_ITEMIZED_PHASE_START[input.filingStatus];
-  if (agiCents <= startCents) return raw;
-  const charityCents = input.scheduleA
-    ? sumSafeCents([Math.max(0, input.scheduleA.charitableCashCents), Math.max(0, input.scheduleA.charitableNonCashCents)])
-    : 0;
-  if (agiCents > d(10_000_000)) return math.applyRationalRate(charityCents, 25n, 100n);
-  if (agiCents > d(1_000_000)) return math.applyRationalRate(charityCents, 50n, 100n);
-  if (agiCents > d(525_000)) return sumSafeCents([raw, -math.applyRationalRate(raw, 50n, 100n)]);
-  if (agiCents > d(475_000)) {
-    const extraPhase = sumSafeCents([agiCents, -d(475_000)]);
-    const reduction = sumSafeCents([
-      math.applyRationalRate(raw, 25n, 100n),
-      math.applyRationalRate(raw, BigInt(extraPhase), BigInt(d(50_000)) * 4n),
-    ]);
-    return Math.max(0, sumSafeCents([raw, -reduction]));
-  }
-  const phase = Math.min(d(50_000), sumSafeCents([agiCents, -startCents]));
-  const reduction = math.applyRationalRate(raw, BigInt(phase), BigInt(d(50_000)) * 4n);
-  return Math.max(0, sumSafeCents([raw, -reduction]));
-}
 
 function nyRecaptureCents(
   agiCents: number,
@@ -177,11 +151,11 @@ export const NY_STATE_MODULE: StateModule<"NY"> = {
       input.filingStatus === "single" && input.primaryClaimable === true
         ? d(NY_DEPENDENT_SINGLE_DEDUCTION_DOLLARS)
         : d(NY_DEDUCTIONS[schedule]);
-    const { deductionCents, usedItemized } = resolveStateDeduction(
-      input,
-      standardCents,
-      nyItemizedDeductionCents(input, federal.agiCents, agiCents, math),
-    );
+    const nyItemized = nyItemizedDeductionDetail(input, federal, agiCents, math);
+    const { deductionCents, usedItemized } = resolveStateDeduction(input, standardCents, nyItemized.itemizedCents);
+    const nyMortgageOriginationChanges =
+      nyItemized.hasUnverifiedPre1987Debt &&
+      resolveStateDeduction(input, standardCents, nyItemized.uncappedItemizedCents).deductionCents !== deductionCents;
     const exemptionCents = d(1_000) * dependentCount(input);
     const taxableIncomeCents = Math.max(0, sumSafeCents([agiCents, -deductionCents, -exemptionCents]));
     const useTaxTable = agiCents <= RECAPTURE_START_CENTS && taxableIncomeCents < d(65_000);
@@ -246,6 +220,15 @@ export const NY_STATE_MODULE: StateModule<"NY"> = {
         ...(householdCreditCents > 0 || local.nycHouseholdCreditCents > 0 ? [NY_HOUSEHOLD_DEPENDENT_WARNING] : []),
         ...nyTuitionBillsWarnings(input),
         ...nyPensionExclusionWarnings(input, pensionExclusionCents),
+        ...(nyMortgageOriginationChanges
+          ? [
+              {
+                code: "NY_MORTGAGE_ORIGINATION_REVIEW" as const,
+                message:
+                  "New York Form IT-196 capped mortgage interest at the 2017 $1,000,000 ($500,000 MFS) limit, but loan origination dates were not provided to verify October 13, 1987 grandfathering or home-equity rules.",
+              },
+            ]
+          : []),
         ...ny2026CreditWarnings(input, realPropertyTaxCreditCents, starCreditCents),
       ],
       lines: [

@@ -193,9 +193,28 @@ describe("TaxHarness Property-Based Test Suite", () => {
           }
         };
 
+        const normalizeWarnings = (warnings: TaxCalculationResult["warnings"], src: TaxReturnInputDraft) =>
+          warnings
+            .map((w) => {
+              if (!w.target?.group || w.target.index === undefined) return w;
+              const groupItems = src[w.target.group] as ReadonlyArray<{ id?: string }> | undefined;
+              const targetId = groupItems?.[w.target.index]?.id;
+              const { index: _index, ...restTarget } = w.target;
+              return { ...w, target: { ...restTarget, targetId } };
+            })
+            .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+
+        const normalizeResult = (r: TaxCalculationResult, src: TaxReturnInputDraft) => ({
+          ...r,
+          warnings: normalizeWarnings(r.warnings, src),
+          warningSources: r.warningSources
+            ? { federal: normalizeWarnings(r.warningSources.federal, src), multiState: normalizeWarnings(r.warningSources.multiState, src) }
+            : undefined,
+        });
+
         assertDollarLines(res);
 
-        expect(JSON.stringify(res)).toBe(JSON.stringify(resPerm));
+        expect(JSON.stringify(normalizeResult(res, input))).toBe(JSON.stringify(normalizeResult(resPerm, permuted)));
       },
     });
   });

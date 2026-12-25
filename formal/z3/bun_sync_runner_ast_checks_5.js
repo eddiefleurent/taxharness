@@ -380,10 +380,11 @@ function simpleModuleChecks() {
     form1098Es: [primaryRow, spouseRow],
     scheduleCOwner: "primary",
     capitalLots: [primaryRow, spouseRow],
+    k1s: [primaryRow, spouseRow],
     studentLoanInterest: { interestPaidCents: 500, owner: "spouse" },
   };
   const excluded = excludeSpouseW2sAndMiscs(rawInput);
-  for (const key of ["form1099Miscs", "form1099Gs", "form1099Ks", "form1099Qs", "formW2Gs", "form1098Es"]) {
+  for (const key of ["form1099Miscs", "form1099Gs", "form1099Ks", "form1099Qs", "formW2Gs", "form1098Es", "k1s"]) {
     assertEq(excluded[key].length, 1, `excludeSpouse ${key} length`);
     assertEq(excluded[key][0].owner, "primary", `excludeSpouse ${key} owner`);
   }

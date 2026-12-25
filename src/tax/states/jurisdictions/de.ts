@@ -116,8 +116,16 @@ function calculateDe(input: TaxReturnInput, federal: StateFederalContext, math: 
     DE_STANDARD[isQss(input) ? "single" : input.filingStatus],
     d(2_500) * (seniors + blindCount),
   ]);
+  const deVolunteerMileageAddOnCents = input.scheduleA ? math.line(Math.max(0, input.scheduleA.charitableVolunteerMiles ?? 0) * 26) : 0;
   const itemizedCents = input.scheduleA
-    ? stateItemizedDeductionCents(input, agiCents, { realEstateTaxCapCents: federalSaltCapCents(input, federal.agiCents, math) })
+    ? sumSafeCents([
+        stateItemizedDeductionCents(input, agiCents, {
+          federal,
+          math,
+          realEstateTaxCapCents: federalSaltCapCents(input, federal.agiCents, math),
+        }),
+        deVolunteerMileageAddOnCents,
+      ])
     : 0;
   const { deductionCents, usedItemized: itemizing } = resolveStateDeduction(input, standardWithSeniorCents, itemizedCents);
   const taxableCents = Math.max(0, sumSafeCents([agiCents, -deductionCents]));
