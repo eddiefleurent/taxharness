@@ -66,7 +66,7 @@ interface XmlScanner {
   finish(): void;
 }
 
-const MAX_TAG_CHARS = 256 * 1024;
+export const MAX_TAG_CHARS = 256 * 1024;
 const MAX_ENTITY_LOOKBACK = 32;
 
 function holdBackTextTail(text: string, start: number): number {
@@ -221,15 +221,17 @@ export function createXmlScanner(handlers: XmlHandlers): XmlScanner {
       }
 
       if (next === 47) {
+        const tagLimit = Math.min(len, lt + MAX_TAG_CHARS);
         let i = lt + 2;
-        while (i < len && !isXmlSpace(buf.charCodeAt(i)) && buf.charCodeAt(i) !== 62) i++;
-        const rawName = buf.slice(lt + 2, i);
-        while (i < len && isXmlSpace(buf.charCodeAt(i))) i++;
+        while (i < tagLimit && !isXmlSpace(buf.charCodeAt(i)) && buf.charCodeAt(i) !== 62) i++;
+        const nameEnd = i;
+        while (i < tagLimit && isXmlSpace(buf.charCodeAt(i))) i++;
+        if (i >= lt + MAX_TAG_CHARS) throw new WorkbookError("Malformed .xlsx XML: closing tag exceeds the character limit");
         if (i >= len && !eof) {
           carry = buf.slice(lt);
-          if (carry.length > MAX_TAG_CHARS) throw new WorkbookError("Malformed .xlsx XML: invalid closing tag");
           return;
         }
+        const rawName = buf.slice(lt + 2, nameEnd);
         if (!rawName || i >= len || buf.charCodeAt(i) !== 62) throw new WorkbookError("Malformed .xlsx XML: invalid closing tag");
         if (stack.pop() !== rawName) throw new WorkbookError("Malformed .xlsx XML: mismatched closing tag");
         handlers.onClose?.(localName(rawName));
@@ -238,17 +240,18 @@ export function createXmlScanner(handlers: XmlHandlers): XmlScanner {
         continue;
       }
 
+      const tagLimit = Math.min(len, lt + MAX_TAG_CHARS);
       let i = lt + 1;
-      while (i < len) {
+      while (i < tagLimit) {
         const ch = buf.charCodeAt(i);
         if (isXmlSpace(ch) || ch === 62 || ch === 47) break;
         if (ch === 60) throw new WorkbookError("Malformed .xlsx XML: unexpected '<' in tag");
         i++;
       }
+      if (i >= lt + MAX_TAG_CHARS) throw new WorkbookError("Malformed .xlsx XML: tag exceeds the character limit");
       if (i >= len) {
         if (eof) throw new WorkbookError("Malformed .xlsx XML: unclosed tag");
         carry = buf.slice(lt);
-        if (carry.length > MAX_TAG_CHARS) throw new WorkbookError("Malformed .xlsx XML: unclosed tag");
         return;
       }
       const rawName = buf.slice(lt + 1, i);
@@ -256,15 +259,17 @@ export function createXmlScanner(handlers: XmlHandlers): XmlScanner {
       const local = localName(rawName);
       const attrStart = i;
       let needMore = false;
-      while (i < len) {
+      while (i < tagLimit) {
         const ch = buf.charCodeAt(i);
         if (ch === 34 || ch === 39) {
           const endQuote = buf.indexOf(ch === 34 ? '"' : "'", i + 1);
           if (endQuote === -1) {
+            if (len - lt >= MAX_TAG_CHARS) throw new WorkbookError("Malformed .xlsx XML: tag exceeds the character limit");
             if (eof) throw new WorkbookError("Malformed .xlsx XML: unclosed attribute quote");
             needMore = true;
             break;
           }
+          if (endQuote >= lt + MAX_TAG_CHARS) throw new WorkbookError("Malformed .xlsx XML: tag exceeds the character limit");
           i = endQuote + 1;
           continue;
         }
@@ -272,10 +277,10 @@ export function createXmlScanner(handlers: XmlHandlers): XmlScanner {
         if (ch === 60) throw new WorkbookError("Malformed .xlsx XML: unexpected '<' in tag");
         i++;
       }
+      if (!needMore && i >= lt + MAX_TAG_CHARS) throw new WorkbookError("Malformed .xlsx XML: tag exceeds the character limit");
       if (needMore || i >= len) {
         if (eof) throw new WorkbookError("Malformed .xlsx XML: unclosed tag");
         carry = buf.slice(lt);
-        if (carry.length > MAX_TAG_CHARS) throw new WorkbookError("Malformed .xlsx XML: unclosed tag");
         return;
       }
 

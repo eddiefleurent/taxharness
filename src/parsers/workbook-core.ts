@@ -27,6 +27,9 @@ export const MAX_CELLS = 2_000_000;
 export const MAX_SHEETS = 256;
 export const MAX_STREAM_BYTES = 64 * 1024 * 1024;
 export const MAX_CELL_CHARS = DEFAULT_PARSER_BOUNDS.maxFieldChars;
+export const MAX_FORMAT_CHARS = 4096;
+export const MAX_NUMBER_FORMATS = 4096;
+export const MAX_CELL_STYLES = 65_536;
 export const MAX_WORKBOOK_CHARS = 16 * 1024 * 1024;
 
 export interface WorkbookBudget {
@@ -107,6 +110,63 @@ const BUILTIN_DATE_FORMATS = new Set([14, 15, 16, 17, 18, 19, 20, 21, 22, 27, 30
 
 export function isDateFormat(formatId: number, code: string | undefined): boolean {
   if (code === undefined) return BUILTIN_DATE_FORMATS.has(formatId);
+  if (code.length > MAX_FORMAT_CHARS) throw new WorkbookError("Spreadsheet number format exceeds the character limit");
   const bare = code.replace(/"[^"]*"|\\.|\[[^\]]*\]/g, "").split(";")[0] ?? "";
   return /[dmyhs]/i.test(bare) && !/^general$/i.test(bare.trim()) && !/[0#?]/.test(bare.replace(/s+\.0+/gi, ""));
+}
+
+export function createDateStyleLookup(
+  xfFormat: readonly number[],
+  customFormats: ReadonlyMap<number, string | boolean>,
+): (style: number) => boolean {
+  if (xfFormat.length > MAX_CELL_STYLES) throw new WorkbookError("Spreadsheet exceeds the cell style limit");
+  if (customFormats.size > MAX_NUMBER_FORMATS) throw new WorkbookError("Spreadsheet exceeds the number format limit");
+  const formatIsDate = new Map<number, boolean>();
+  const styleIsDate = new Uint8Array(xfFormat.length);
+  for (let i = 0; i < xfFormat.length; i++) {
+    const id = xfFormat[i];
+    if (id === undefined || !Number.isInteger(id)) continue;
+    const custom = customFormats.get(id);
+    if (custom === undefined) {
+      if (BUILTIN_DATE_FORMATS.has(id)) styleIsDate[i] = 1;
+      continue;
+    }
+    if (typeof custom === "boolean") {
+      if (custom) styleIsDate[i] = 1;
+      continue;
+    }
+    let isDate = formatIsDate.get(id);
+    if (isDate === undefined) {
+      isDate = isDateFormat(id, custom);
+      formatIsDate.set(id, isDate);
+    }
+    if (isDate) styleIsDate[i] = 1;
+  }
+  return (style: number) => styleIsDate[style] === 1;
+}
+
+export class DateStyleTable {
+  private formatCount = 0;
+  private readonly customFormats = new Map<number, boolean>();
+  private readonly xfFormat: number[] = [];
+
+  addFormat(id: number, code: string | undefined): void {
+    if (++this.formatCount > MAX_NUMBER_FORMATS) {
+      throw new WorkbookError("Spreadsheet exceeds the number format limit");
+    }
+    if (code === undefined) return;
+    const isDate = isDateFormat(id, code);
+    if (Number.isInteger(id)) this.customFormats.set(id, isDate);
+  }
+
+  addStyle(formatId: number): void {
+    if (this.xfFormat.length >= MAX_CELL_STYLES) {
+      throw new WorkbookError("Spreadsheet exceeds the cell style limit");
+    }
+    this.xfFormat.push(formatId);
+  }
+
+  build(): (style: number) => boolean {
+    return createDateStyleLookup(this.xfFormat, this.customFormats);
+  }
 }
