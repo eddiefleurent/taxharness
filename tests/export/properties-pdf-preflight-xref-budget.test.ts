@@ -5,6 +5,7 @@ import { PdfPageCountError, preflightEncryptedPdfStructure, preflightPdfBytes } 
 import { isInsideCommentOrLiteralOnLine } from "../../src/security/pdf-preflight-indirect.js";
 import { findTopLevelDictEnd, skipHexString, skipLiteralString, skipWsAndComments } from "../../src/security/pdf-preflight-lexer.js";
 import { hasStreamKeywordAfter } from "../../src/security/pdf-preflight-streams.js";
+import { validateXrefStreamOffsets } from "../../src/security/pdf-preflight-xref.js";
 import { readUnsignedInt } from "../../src/security/pdf-preflight-xref-decode.js";
 import { runAsyncProperty, runProperty } from "../helpers/property-harness.js";
 
@@ -218,6 +219,58 @@ describe("PDF preflight xref offset deduplication and shared scan budget", { tim
 
     const loop2Flood = buildLoop2TrailingWhitespacePdf(120, 600_000);
     await expect(preflightPdfBytes(loop2Flood, 20_000_000)).rejects.toMatchObject({ reason: "too_complex" });
+  });
+
+  it("reports too_complex rather than too_large when cumulative decoded XRef stream bytes exceed budget", async () => {
+    const parts: Uint8Array[] = [];
+    let cursor = 0;
+    const push = (chunk: Uint8Array): number => {
+      const start = cursor;
+      parts.push(chunk);
+      cursor += chunk.byteLength;
+      return start;
+    };
+    push(ascii("%PDF-1.5\n"));
+    const obj1Offset = push(ascii("1 0 obj\n<< /Type /Catalog >>\nendobj\n"));
+    const table = new Uint8Array(28 * 4);
+    table[4] = 1;
+    table[5] = (obj1Offset >>> 8) & 0xff;
+    table[6] = obj1Offset & 0xff;
+    const compressed = new Uint8Array(deflateSync(table));
+    let prevOffset: number | null = null;
+    for (let i = 0; i < 5; i++) {
+      const prevEntry = prevOffset === null ? "" : ` /Prev ${prevOffset}`;
+      prevOffset = push(
+        ascii(
+          `${i + 2} 0 obj\n<< /Type /XRef /Size 28 /Root 1 0 R /W [1 2 1] /Filter /FlateDecode${prevEntry} /Length ${compressed.byteLength} >>\nstream\n`,
+        ),
+      );
+      push(compressed);
+      push(ascii("\nendstream\nendobj\n"));
+    }
+    push(ascii(`startxref\n${prevOffset ?? 0}\n%%EOF\n`));
+    const pdf = concatBytes(parts);
+    const seen = new Set<number>();
+    let tooLargeCalled = false;
+    await expect(
+      validateXrefStreamOffsets({
+        bytes: pdf,
+        excludedRanges: [],
+        seenStreamStarts: seen,
+        maxEntries: 1000,
+        maxStreamBytes: 128,
+        resolveDeclaredLength: (info) => info.length,
+        validateXRefDict: () => undefined,
+        onTooComplex: () => {
+          throw new PdfPageCountError("too_complex");
+        },
+        onTooLarge: () => {
+          tooLargeCalled = true;
+          throw new PdfPageCountError("too_large");
+        },
+      }),
+    ).rejects.toMatchObject({ reason: "too_complex" });
+    expect(tooLargeCalled).toBe(false);
   });
 
   it.each(["plain", "stream"] as const)(

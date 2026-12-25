@@ -249,10 +249,9 @@ async function parseXrefStreamSection(
     Math.min(maxStreamBytes, decodedBudget.remaining),
     true,
   );
-  if (decodedRes.kind === "too_large") return options.onTooLarge();
   if (decodedRes.kind !== "ok" || !decodedRes.output) return onTooComplex();
   decodedBudget.remaining -= decodedRes.bytes;
-  if (decodedBudget.remaining < 0) return options.onTooLarge();
+  if (decodedBudget.remaining < 0) return onTooComplex();
   const rawTable = aux.decodeParms ? unpredictXrefStream(decodedRes.output, aux.decodeParms) : decodedRes.output;
   if (!rawTable) return onTooComplex();
   const index = dictInfo.index ?? [0, dictInfo.size ?? 0];
