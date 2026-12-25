@@ -289,6 +289,35 @@ describe("Indiana multi-state flat-rate OSTC ledger and Virginia border-state gu
         },
       },
       {
+        label: "Puerto Rico Schedule C business address even with full stateSourceIncomeCents",
+        draft: {
+          taxYear: 2025,
+          filingStatus: "single",
+          roundingMode: "cents",
+          state: "VA",
+          w2s: [{ id: "w", owner: "primary", employer: "NC Co", state: "NC", box1WagesCents: 6_000_000, box2FedWithheldCents: 0 }],
+          scheduleCBusinesses: [
+            {
+              id: "biz-pr",
+              owner: "primary",
+              businessName: "Island Consulting",
+              businessCityStateZip: "San Juan, PR 00901",
+              grossReceiptsCents: 4_000_000,
+            },
+          ],
+          partYearStates: [
+            { state: "VA", residency: "full_year" },
+            {
+              state: "NC",
+              residency: "nonresident",
+              stateSourceIncomeCents: 10_000_000,
+              doubleTaxedIncomeCents: 5_000_000,
+              actualOtherStateTaxPaidCents: 420_000,
+            },
+          ],
+        },
+      },
+      {
         label: "tax-exempt municipal bond interest on 1099-INT",
         draft: {
           taxYear: 2025,

@@ -6,7 +6,7 @@ import {
   type StateResidency,
   type TaxReturnInput,
   type TaxYear,
-  US_STATE_CODES,
+  W2_STATE_POSTAL_CODES,
 } from "../core/schemas.js";
 import { form1099MiscSeCents, scheduleCProfitForOwner } from "../core/self-employment.js";
 import type { FilingStateCode, StateFederalContext } from "./types.js";
@@ -106,8 +106,8 @@ export function flatRateForYear(rule: OstcRule | undefined, taxYear: TaxYear): R
 export function hasInvestmentOrPassiveIncome(input: TaxReturnInput): boolean {
   const includesSpouse = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true).includesSpouseWages;
   return (
-    input.form1099Ints.some((form) => form.box1InterestCents > 0 || form.box3UsTreasuryInterestCents > 0) ||
-    input.form1099Divs.some((form) => form.box1aOrdinaryDividendsCents > 0 || form.box2aCapitalGainDistCents > 0) ||
+    input.form1099Ints.some((form) => form.box1InterestCents > 0) ||
+    input.form1099Divs.some((form) => form.box1aOrdinaryDividendsCents > 0) ||
     input.form1099Rs.some((form) => form.box1GrossDistributionCents > 0) ||
     input.form1099SAs.some((form) => form.box1GrossDistributionCents > 0) ||
     includedSsa1099s(input.ssa1099s, includesSpouse).some((form) => form.box5NetBenefitsCents > 0) ||
@@ -149,7 +149,7 @@ function isWageOrBusinessOnlyIncome(input: TaxReturnInput, federal: StateFederal
   return totalIncome > 0 && totalIncome >= federal.wagesCents;
 }
 
-const US_STATE_CODE_SET: ReadonlySet<string> = new Set(US_STATE_CODES);
+const POSTAL_JURISDICTION_CODES: ReadonlySet<string> = new Set(W2_STATE_POSTAL_CODES);
 
 function normalizeStateCode(state: string | undefined): string {
   return (state ?? "").trim().toUpperCase();
@@ -157,9 +157,14 @@ function normalizeStateCode(state: string | undefined): string {
 
 function scheduleCBusinessStateCode(businessCityStateZip: string | undefined): string | undefined {
   if (!businessCityStateZip) return undefined;
-  const match = businessCityStateZip.trim().match(/(?:^|,\s*|\s+)([A-Za-z]{2})(?:\s+\d{5}(?:-\d{4})?)?$/);
-  const code = match?.[1]?.toUpperCase();
-  return code !== undefined && US_STATE_CODE_SET.has(code) ? code : undefined;
+  const trimmed = businessCityStateZip.trim();
+  const afterComma = trimmed.match(/,\s*([A-Za-z]{2})(?:\s+.*)?$/);
+  if (afterComma?.[1]) return afterComma[1].toUpperCase();
+  const beforeZip = trimmed.match(/(?:^|\s+)([A-Za-z]{2})\s+\d{5}(?:-\d{4})?$/);
+  if (beforeZip?.[1]) return beforeZip[1].toUpperCase();
+  const trailing = trimmed.match(/(?:^|\s+)([A-Za-z]{2})$/);
+  const code = trailing?.[1]?.toUpperCase();
+  return code !== undefined && POSTAL_JURISDICTION_CODES.has(code) ? code : undefined;
 }
 
 function hasTaxExemptInterestOrDividends(input: TaxReturnInput, includesSpouse: boolean): boolean {
