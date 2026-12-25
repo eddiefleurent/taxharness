@@ -448,11 +448,15 @@ describe("shrink-only anchored coverage manifest", () => {
 
   it("treats mutation floors as monotonic lower bounds and maxAllowlistedCount as a hard ceiling", () => {
     const floorKillable = MUTATION_COVERAGE_FLOORS.killableLiveCount;
+    const floorZ3 = MUTATION_COVERAGE_FLOORS.minZ3CertifiedKills;
+    const floorAst = floorKillable - floorZ3;
     const floorKillableStr = floorKillable.toLocaleString("en-US");
+    const floorZ3Str = floorZ3.toLocaleString("en-US");
+    const floorAstStr = floorAst.toLocaleString("en-US");
     const floorTargets = MUTATION_COVERAGE_FLOORS.targetCount;
     const floorCovered = MUTATION_COVERAGE_FLOORS.coveredAnchoredCount;
     const doc = [
-      `Current result: **${floorKillableStr}/${floorKillableStr}** killable live mutants across **${floorTargets} modules** (257 equivalent, **0 anchor-only** kills; \`${floorCovered}/135\` anchored modules covered).`,
+      `Current result: **${floorKillableStr}/${floorKillableStr}** killable live mutants (**${floorZ3Str}** by certified Z3 replay, **${floorAstStr}** by isolated \`ast-check\` probes) across **${floorTargets} modules** (578 equivalent, **0 anchor-only** kills; \`${floorCovered}/135\` anchored modules covered).`,
       "Reference: https://example.invalid/forms/2025/2025-540nr-booklet.html",
     ].join("\n");
     const higherSummary: MutationSummary = {
@@ -465,6 +469,8 @@ describe("shrink-only anchored coverage manifest", () => {
       liveCount: floorKillable + 293,
       equivalentCount: 254,
       killableLiveCount: floorKillable + 16,
+      z3CertifiedKills: floorZ3 + 16,
+      astCheckKills: floorAst,
     };
     expect(checkMutationFloors(higherSummary)).toEqual([]);
     expect(checkDocContent("formal/README.md", doc, higherSummary)).toEqual([]);
@@ -475,6 +481,8 @@ describe("shrink-only anchored coverage manifest", () => {
       coveredAnchoredCount: floorCovered - 1,
       allowlistedCount: MUTATION_COVERAGE_FLOORS.maxAllowlistedCount + 1,
       killableLiveCount: floorKillable - 20,
+      z3CertifiedKills: undefined,
+      astCheckKills: undefined,
     };
     expect(checkMutationFloors(regressedSummary)).toHaveLength(4);
     expect(checkMutationFloors({ ...higherSummary, allowlistedCount: MUTATION_COVERAGE_FLOORS.maxAllowlistedCount + 1 })).toEqual([
@@ -482,9 +490,21 @@ describe("shrink-only anchored coverage manifest", () => {
     ]);
     expect(checkDocContent("formal/README.md", doc, regressedSummary)).toHaveLength(3);
 
-    const missingPolicyDoc = `Current result: **${floorKillableStr}/${floorKillableStr}** killable mutants across **${floorTargets} modules** (\`${floorCovered}/135\` anchored modules).`;
+    const missingPolicyDoc = `Current result: **${floorKillableStr}/${floorKillableStr}** killable mutants (**${floorZ3Str}** by certified Z3 replay, **${floorAstStr}** by isolated \`ast-check\` probes) across **${floorTargets} modules** (\`${floorCovered}/135\` anchored modules).`;
     expect(checkDocContent("formal/README.md", missingPolicyDoc, higherSummary)).toEqual([
       "formal/README.md: missing 0 anchor-only kill policy statement",
+    ]);
+
+    const combinedOnlyDoc = `Current result: **${floorKillableStr}/${floorKillableStr}** killable live mutants across **${floorTargets} modules** (578 equivalent, **0 anchor-only** kills; \`${floorCovered}/135\` anchored modules covered).`;
+    expect(checkDocContent("formal/README.md", combinedOnlyDoc, higherSummary)).toEqual([
+      "formal/README.md: missing separate Z3-certified kill count (combined-only claims are rejected)",
+      "formal/README.md: missing separate ast-check probe kill count (combined-only claims are rejected)",
+    ]);
+
+    const mismatchedZ3Str = (floorZ3 - 100).toLocaleString("en-US");
+    const mismatchedSplitDoc = `Current result: **${floorKillableStr}/${floorKillableStr}** killable live mutants (**${mismatchedZ3Str}** by certified Z3 replay, **${floorAstStr}** by isolated \`ast-check\` probes) across **${floorTargets} modules** (**0 anchor-only** kills; \`${floorCovered}/135\` anchored modules covered).`;
+    expect(checkDocContent("formal/README.md", mismatchedSplitDoc, higherSummary)).toEqual([
+      `formal/README.md: documented Z3-certified (${mismatchedZ3Str}) + ast-check (${floorAstStr}) counts do not equal documented killable total (${floorKillableStr})`,
     ]);
   });
 
