@@ -41,7 +41,11 @@ export function priorSummaryFromCarryforward(cf: PriorYearCarryforwardSummary): 
     ...(deferredWashBasis > 0 ? { deferredWashSaleBasisCents: deferredWashBasis } : {}),
     ...(cf.deferredWashSaleLots && cf.deferredWashSaleLots.length > 0 ? { deferredWashSaleLots: cf.deferredWashSaleLots } : {}),
     detectedPayers: [],
-    hadBrokerage: cf.shortTermLossCarryforwardCents > 0 || cf.longTermLossCarryforwardCents > 0 || deferredWashBasis > 0,
+    hadBrokerage:
+      cf.shortTermLossCarryforwardCents > 0 ||
+      cf.longTermLossCarryforwardCents > 0 ||
+      deferredWashBasis > 0 ||
+      (cf.deferredWashSaleLots?.length ?? 0) > 0,
     hadBankInterest: false,
     hadSideGig: cf.qbiLossCarryforwardCents > 0,
     hadRetirement: (cf.traditionalIraBasisCarryforwardCents ?? 0) > 0 || (cf.spouseForm8606BasisCarryforwardCents ?? 0) > 0,
