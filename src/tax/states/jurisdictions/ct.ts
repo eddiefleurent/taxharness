@@ -5,9 +5,10 @@ import { sumSafeCents } from "../../core/money.js";
 import type { FilingStatus, TaxReturnInput, TaxYear } from "../../core/schemas.js";
 import { buildCalculatedStateResult, computeProgressiveTaxCents, isJointSpouseReturn, splitRefundableCredits } from "../brackets.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
-import { decliningExemptionCents, percentCreditCents, stateAgiCents, steppedCents, treasuryInterestCents } from "../northeast-helpers.js";
+import { decliningExemptionCents, percentCreditCents, steppedCents } from "../northeast-helpers.js";
 import { ratioOfTaxApportionment } from "../part-year-methods.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
+import { stateFederalTreasuryIncomeSummary } from "../treasury-dividends.js";
 import type { StateFederalContext, StateModule } from "../types.js";
 import { calculateCtAmt, ctMuniAmtOverlap, ctPriorYearAmtCreditWarnings } from "./ct-amt.js";
 
@@ -328,7 +329,8 @@ function calculateCtForAgi(
 export const CT_STATE_MODULE: StateModule<"CT"> = {
   code: "CT",
   calculate(input, federal, math) {
-    const treasuryCents = treasuryInterestCents(federal, math);
+    const treasury = stateFederalTreasuryIncomeSummary(input, federal, "CT", math);
+    const treasuryCents = treasury.treasuryCents;
     const ssSubtractionCents = ctSocialSecuritySubtractionCents(input.filingStatus, federal, math);
     const pensionSubtractionCents = ctPensionSubtractionCents(input, federal, math);
     const ptetAddbackCents = ptetAddbackForStateCents(input, "CT", math);
@@ -336,7 +338,7 @@ export const CT_STATE_MODULE: StateModule<"CT"> = {
     const ctAgiCents = Math.max(
       0,
       sumSafeCents([
-        stateAgiCents(federal, math),
+        Math.max(0, sumSafeCents([federal.agiCents, -treasuryCents])),
         ptetAddbackCents,
         muni.outOfStateMuniInterestCents,
         -ssSubtractionCents,
@@ -353,7 +355,7 @@ export const CT_STATE_MODULE: StateModule<"CT"> = {
       pensionSubtractionCents,
       ptetAddbackCents,
       muni.outOfStateMuniInterestCents,
-      muni.muniInterestWarnings,
+      [...muni.muniInterestWarnings, ...treasury.warnings],
     );
     const residentAmtCents = resident.state.lines.find((line) => line.line === "CT-6251")?.amountCents ?? 0;
     const baseApportionment = ratioOfTaxApportionment("CT", "Form CT-1040NR/PY", resident, ctAgiCents, math, undefined, (sourceCents) =>
