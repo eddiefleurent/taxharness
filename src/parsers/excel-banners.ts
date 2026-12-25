@@ -1,3 +1,4 @@
+import { type CapitalColumns, columnsFor } from "./broker-dialects.js";
 import { parseMoneyOrNull } from "./excel-cell.js";
 
 export type FormContext = "b" | "da" | "div" | "int" | "other";
@@ -38,34 +39,36 @@ export function unsupportedFormLabel(text: string): string | undefined {
   return match?.[1] ? `1099-${match[1]}` : undefined;
 }
 
-function explicitSectionBox(text: string): string | undefined {
+function analyzeExplicitBoxes(text: string): { box?: string; conflict: boolean } {
   let found: string | undefined;
   for (const match of text.matchAll(EXPLICIT_BOX_RE)) {
     const letter = match[1]?.toUpperCase();
     if (!letter) continue;
-    if (found !== undefined && found !== letter) return undefined;
+    if (found !== undefined && found !== letter) return { conflict: true };
     found = letter;
   }
-  return found;
+  return found !== undefined ? { box: found, conflict: false } : { conflict: false };
 }
 
-function sectionTermOf(text: string): SectionTerm | undefined {
+function analyzeSectionTerm(text: string): { term?: SectionTerm; conflict: boolean } {
   const hasShort = /\bshort[\s-]*term\b/i.test(text);
   const hasLong = /\blong[\s-]*term\b/i.test(text);
-  if (hasShort && !hasLong) return "short";
-  if (hasLong && !hasShort) return "long";
-  return undefined;
+  if (hasShort && hasLong) return { conflict: true };
+  if (hasShort) return { term: "short", conflict: false };
+  if (hasLong) return { term: "long", conflict: false };
+  return { conflict: false };
 }
 
-function sectionCoverageOf(text: string): SectionCoverage | undefined {
+function analyzeSectionCoverage(text: string): { coverage?: SectionCoverage; conflict: boolean } {
   const notReported = NOT_REPORTED_RE.test(text) && !/\bbasis\s+(?:is\s+)?not\s+reported\b/i.test(text);
   const noncovered = NONCOVERED_RE.test(text);
   const covered = COVERED_RE.test(text.replace(NONCOVERED_GLOBAL_RE, " "));
   const matches = Number(notReported) + Number(noncovered) + Number(covered);
-  if (matches !== 1) return undefined;
-  if (notReported) return "not_reported";
-  if (noncovered) return "noncovered";
-  return "covered";
+  if (matches > 1) return { conflict: true };
+  if (notReported) return { coverage: "not_reported", conflict: false };
+  if (noncovered) return { coverage: "noncovered", conflict: false };
+  if (covered) return { coverage: "covered", conflict: false };
+  return { conflict: false };
 }
 
 function boxFromTermAndCoverage(term: SectionTerm, coverage: SectionCoverage, digital: boolean): string {
@@ -82,14 +85,14 @@ export function boxAttributes(box: string): { term: SectionTerm; coverage: Secti
 }
 
 export function sectionBox(text: string, digitalContext = false): string | undefined {
-  const explicit = explicitSectionBox(text);
-  if (explicit) return explicit;
-  const term = sectionTermOf(text);
-  if (!term) return undefined;
-  const coverage = sectionCoverageOf(text);
-  if (!coverage) return undefined;
+  const explicit = analyzeExplicitBoxes(text);
+  if (explicit.conflict) return undefined;
+  if (explicit.box) return explicit.box;
+  const termInfo = analyzeSectionTerm(text);
+  const covInfo = analyzeSectionCoverage(text);
+  if (termInfo.conflict || covInfo.conflict || !termInfo.term || !covInfo.coverage) return undefined;
   const digital = digitalContext || DIGITAL_HINT_RE.test(text);
-  return boxFromTermAndCoverage(term, coverage, digital);
+  return boxFromTermAndCoverage(termInfo.term, covInfo.coverage, digital);
 }
 
 interface RowBanner {
@@ -99,6 +102,7 @@ interface RowBanner {
   term?: SectionTerm;
   coverage?: SectionCoverage;
   digital?: boolean;
+  ambiguous?: boolean;
 }
 
 export interface SectionBannerState {
@@ -112,13 +116,62 @@ export interface SectionBannerState {
   coverageHadLots: boolean;
 }
 
+export interface RowFallbackFill {
+  box: string | undefined;
+  coverage: SectionCoverage | undefined;
+  term: SectionTerm | undefined;
+}
+
+interface ResolvedLotColumns {
+  effectiveHeaders: string[];
+  effectiveCols: CapitalColumns;
+  appendValues: string[];
+  appendNotReported: boolean;
+  fallbackFill: RowFallbackFill;
+  coverageColumn: boolean;
+}
+
+export function resolveLotBlockColumns(row: string[], headerCols: CapitalColumns, state: SectionBannerState): ResolvedLotColumns {
+  const coverageColumn = headerCols.box >= 0 || headerCols.covered >= 0 || headerCols.noncovered >= 0;
+  const appendBox = state.box && !coverageColumn ? state.box : undefined;
+  const appendCoverage = !appendBox && !coverageColumn && state.coverage ? state.coverage : undefined;
+  const appendTerm = !appendBox && headerCols.box < 0 && headerCols.term < 0 && state.term ? state.term : undefined;
+  const effectiveHeaders = [...row];
+  const appendValues: string[] = [];
+  if (appendBox !== undefined) {
+    effectiveHeaders.push("Form 8949 Box");
+    appendValues.push(appendBox);
+  }
+  if (appendCoverage !== undefined) {
+    effectiveHeaders.push("Covered");
+    appendValues.push(appendCoverage === "covered" ? "Covered" : "Noncovered");
+  }
+  if (appendTerm !== undefined) {
+    effectiveHeaders.push("Term");
+    appendValues.push(appendTerm === "short" ? "Short-Term" : "Long-Term");
+  }
+  const effectiveCols = appendValues.length > 0 ? columnsFor(effectiveHeaders) : headerCols;
+  return {
+    effectiveHeaders,
+    effectiveCols,
+    appendValues,
+    appendNotReported: appendCoverage === "not_reported",
+    fallbackFill: {
+      box: appendBox === undefined ? state.box : undefined,
+      coverage: appendBox === undefined && appendCoverage === undefined ? state.coverage : undefined,
+      term: appendBox === undefined && appendTerm === undefined ? state.term : undefined,
+    },
+    coverageColumn,
+  };
+}
+
 export function initSectionBannerState(sheetName: string): SectionBannerState {
   const context = formContextOf(sheetName);
   const otherForm = context === "other" ? unsupportedFormLabel(sheetName) : undefined;
   const box = sectionBox(sheetName, context === "da");
   const info = box ? boxAttributes(box) : undefined;
-  const term = info?.term ?? sectionTermOf(sheetName);
-  const coverage = info?.coverage ?? sectionCoverageOf(sheetName);
+  const term = info?.term ?? analyzeSectionTerm(sheetName).term;
+  const coverage = info?.coverage ?? analyzeSectionCoverage(sheetName).coverage;
   return {
     context,
     otherForm,
@@ -157,6 +210,13 @@ export function applySectionBanner(state: SectionBannerState, banner: RowBanner,
         ? boxAttributes(banner.box).digital
         : Boolean(banner.digital || digitalContext);
   if (titleContext === undefined && banner.digital && banner.box === undefined) {
+    if (state.context !== "da") {
+      state.box = undefined;
+      state.term = undefined;
+      state.coverage = undefined;
+      state.outerCoverage = undefined;
+      state.coverageHadLots = false;
+    }
     state.context = "da";
     state.otherForm = undefined;
     state.otherSectionRow = undefined;
@@ -174,18 +234,23 @@ export function applySectionBanner(state: SectionBannerState, banner: RowBanner,
       state.otherSectionRow = undefined;
     }
   } else if (banner.term !== undefined) {
+    const prevTerm = state.term;
     state.term = banner.term;
-    if (state.outerCoverage !== undefined) {
+    if (prevTerm === banner.term && state.coverage !== undefined) {
+      state.box = boxFromTermAndCoverage(banner.term, state.coverage, digital);
+    } else if (state.outerCoverage !== undefined) {
       state.coverage = state.outerCoverage;
       state.box = boxFromTermAndCoverage(banner.term, state.outerCoverage, digital);
+      state.coverageHadLots = false;
     } else if (state.coverage !== undefined && !state.coverageHadLots) {
       state.outerCoverage = state.coverage;
       state.box = boxFromTermAndCoverage(banner.term, state.coverage, digital);
+      state.coverageHadLots = false;
     } else {
       state.coverage = undefined;
       state.box = undefined;
+      state.coverageHadLots = false;
     }
-    state.coverageHadLots = false;
   } else if (banner.coverage !== undefined) {
     state.coverage = banner.coverage;
     state.coverageHadLots = false;
@@ -198,6 +263,45 @@ export function applySectionBanner(state: SectionBannerState, banner: RowBanner,
     }
   }
   return titleContext !== undefined || state.context !== prevContext;
+}
+
+export function applySectionFallbacksToRow(
+  preparedRow: string[],
+  cols: { box: number; covered: number; noncovered: number; term: number },
+  fallback: RowFallbackFill,
+  normalizePlaceholder: (raw: string, column: "box" | "coverage") => string,
+): boolean {
+  if (fallback.box === undefined && fallback.coverage === undefined && fallback.term === undefined) return false;
+  const rawBox = cols.box >= 0 ? normalizePlaceholder(preparedRow[cols.box] ?? "", "box") : "";
+  const rawCov = cols.covered >= 0 ? normalizePlaceholder(preparedRow[cols.covered] ?? "", "coverage") : "";
+  const rawNoncov = cols.noncovered >= 0 ? normalizePlaceholder(preparedRow[cols.noncovered] ?? "", "coverage") : "";
+  const rawTerm = cols.term >= 0 ? normalizePlaceholder(preparedRow[cols.term] ?? "", "box") : "";
+  const hasRowCoverageOrBox = rawBox !== "" || rawCov !== "" || rawNoncov !== "";
+  let appliedNotReported = false;
+  let filledBox = false;
+  if (!hasRowCoverageOrBox) {
+    if (cols.box >= 0) {
+      if (fallback.box !== undefined) {
+        preparedRow[cols.box] = fallback.box;
+        filledBox = true;
+      } else if (fallback.coverage !== undefined) {
+        preparedRow[cols.box] = fallback.coverage === "covered" ? "Covered" : "Noncovered";
+        if (fallback.coverage === "not_reported") appliedNotReported = true;
+      }
+    } else if (fallback.coverage !== undefined) {
+      if (cols.covered >= 0) {
+        preparedRow[cols.covered] = fallback.coverage === "covered" ? "Covered" : "Noncovered";
+        if (fallback.coverage === "not_reported") appliedNotReported = true;
+      } else if (cols.noncovered >= 0) {
+        preparedRow[cols.noncovered] = fallback.coverage === "covered" ? "No" : "Yes";
+        if (fallback.coverage === "not_reported") appliedNotReported = true;
+      }
+    }
+  }
+  if (cols.term >= 0 && rawTerm === "" && !filledBox && rawBox === "" && fallback.term !== undefined) {
+    preparedRow[cols.term] = fallback.term === "short" ? "Short-Term" : "Long-Term";
+  }
+  return appliedNotReported;
 }
 
 export function isDateLikeCell(cell: string): boolean {
@@ -229,11 +333,27 @@ export function detectBannerRow(cells: readonly string[], digitalContext: boolea
   const titleContext = formContextOf(text);
   const digitalHint = titleContext === undefined && DIGITAL_HINT_RE.test(text);
   const digital = titleContext === undefined ? digitalContext || digitalHint : titleContext === "da";
-  const titleBox = sectionBox(text, digital);
-  const titleTerm = titleBox === undefined ? sectionTermOf(text) : undefined;
-  const titleCoverage = titleBox === undefined ? sectionCoverageOf(text) : undefined;
+  const boxInfo = analyzeExplicitBoxes(text);
+  const termInfo = analyzeSectionTerm(text);
+  const covInfo = analyzeSectionCoverage(text);
+  const boxTermConflict = boxInfo.box !== undefined && termInfo.term !== undefined && boxAttributes(boxInfo.box).term !== termInfo.term;
+  const hasConflict = boxInfo.conflict || termInfo.conflict || covInfo.conflict || boxTermConflict;
+  const titleBox = hasConflict
+    ? undefined
+    : (boxInfo.box ?? (termInfo.term && covInfo.coverage ? boxFromTermAndCoverage(termInfo.term, covInfo.coverage, digital) : undefined));
+  const titleTerm = hasConflict || titleBox !== undefined ? undefined : termInfo.term;
+  const titleCoverage = hasConflict || titleBox !== undefined ? undefined : covInfo.coverage;
   if (!singleTextRow) {
-    if (titleContext === undefined && titleBox === undefined && titleTerm === undefined && titleCoverage === undefined) return undefined;
+    if (
+      titleContext === undefined &&
+      titleBox === undefined &&
+      titleTerm === undefined &&
+      titleCoverage === undefined &&
+      !digitalHint &&
+      !hasConflict
+    ) {
+      return undefined;
+    }
     const hasDataCell = cells.some((cell) => {
       if (isDateLikeCell(cell)) return true;
       if (parseMoneyOrNull(cell) === undefined) return false;
@@ -242,6 +362,7 @@ export function detectBannerRow(cells: readonly string[], digitalContext: boolea
     });
     if (hasDataCell) return undefined;
   }
+  if (hasConflict && titleContext === undefined) return { ambiguous: true };
   const otherForm = titleContext === "other" ? unsupportedFormLabel(text) : undefined;
   return {
     ...(titleContext !== undefined ? { context: titleContext } : {}),

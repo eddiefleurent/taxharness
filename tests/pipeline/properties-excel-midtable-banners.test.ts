@@ -279,6 +279,163 @@ describe("Excel mid-table banner lot preservation and parity", () => {
     expect(result.warnings).toEqual([]);
   });
 
+  it("handles standalone Digital Assets headings on generic sheets as 1099-DA context", async () => {
+    const sheets: FixtureSheet[] = [
+      {
+        name: "Summary",
+        rows: [
+          ["Digital Assets"],
+          ["Short-Term Covered"],
+          LOT_HEADER,
+          ["BTC", { date: "2025-01-10" }, { date: "2025-03-10" }, 5000, 4200, 0],
+          ["Digital Assets", "Tax Year 2025"],
+          ["Long-Term Noncovered"],
+          ["ETH", { date: "2023-02-10" }, { date: "2025-04-10" }, 3000, 2500, 0],
+          ["Short-Term Transactions — Box A"],
+          ["AAPL", { date: "2025-01-15" }, { date: "2025-05-15" }, 1000, 800, 0],
+          ["Digital Assets"],
+          ["Short-Term Covered"],
+          ["SOL", { date: "2025-02-01" }, { date: "2025-06-01" }, 2000, 1500, 0],
+        ],
+      },
+    ];
+    const result = await parseAllModes(sheets, "Example Exchange");
+    expect(result.capitalLots.map((lot) => [lot.description, lot.source, lot.term, lot.covered])).toEqual([
+      ["BTC", "crypto", "short", true],
+      ["ETH", "crypto", "long", false],
+      ["AAPL", "1099-b", "short", true],
+      ["SOL", "crypto", "short", true],
+    ]);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it("fills blank Box, Covered, and Term cells from active section banners without overwriting explicit per-row values", async () => {
+    const boxColSheet: FixtureSheet[] = [
+      {
+        name: "1099-B",
+        rows: [
+          ["Long-Term Transactions", "Box E - Noncovered"],
+          ["Security", "Date Acquired", "Date Sold", "Proceeds", "Cost Basis", "Box"],
+          ["AAPL", { date: "2022-01-10" }, { date: "2025-03-10" }, 2000, 1500, ""],
+          ["MSFT", { date: "2022-02-10" }, { date: "2025-04-10" }, 2500, 1800, "--"],
+          ["VTI", { date: "2022-03-10" }, { date: "2025-05-10" }, 3000, 2200, "D"],
+          ["Short-Term Transactions — Box B"],
+          ["NVDA", { date: "2025-01-05" }, { date: "2025-06-05" }, 1200, 900, ""],
+        ],
+      },
+    ];
+    const boxColRes = await parseAllModes(boxColSheet);
+    expect(boxColRes.capitalLots.map((lot) => [lot.description, lot.term, lot.covered])).toEqual([
+      ["AAPL", "long", false],
+      ["MSFT", "long", false],
+      ["VTI", "long", true],
+      ["NVDA", "short", false],
+    ]);
+    expect(boxColRes.warnings).toEqual([]);
+
+    const covTermSheet: FixtureSheet[] = [
+      {
+        name: "1099-B",
+        rows: [
+          ["Long-Term Transactions", "Box E - Noncovered"],
+          ["Security", "Date Acquired", "Date Sold", "Proceeds", "Cost Basis", "Covered", "Term"],
+          ["GOOG", "Various", { date: "2025-03-10" }, 2000, 1500, "", ""],
+          ["AMZN", { date: "2025-01-10" }, { date: "2025-04-10" }, 1800, 1400, "Covered", "Short-Term"],
+        ],
+      },
+    ];
+    const covTermRes = await parseAllModes(covTermSheet);
+    expect(covTermRes.capitalLots.map((lot) => [lot.description, lot.term, lot.covered])).toEqual([
+      ["GOOG", "long", false],
+      ["AMZN", "short", true],
+    ]);
+    expect(covTermRes.warnings).toEqual([]);
+  });
+
+  it("preserves Box E coverage across repeated identical-term headings and clears only when term changes", async () => {
+    const sheets: FixtureSheet[] = [
+      {
+        name: "1099-B",
+        rows: [
+          ["Long-Term Transactions — Box E"],
+          LOT_HEADER,
+          ["AAPL", { date: "2022-01-02" }, { date: "2025-03-04" }, 2000, 1500, 0],
+          ["Long-Term Transactions"],
+          ["MSFT", { date: "2021-05-01" }, { date: "2025-04-06" }, 2500, 1800, 0],
+          ["Short-Term Transactions"],
+          ["NVDA", { date: "2025-01-10" }, { date: "2025-05-10" }, 1200, 900, 0],
+        ],
+      },
+    ];
+    const result = await parseAllModes(sheets);
+    expect(result.capitalLots.map((lot) => [lot.description, lot.term, lot.covered])).toEqual([
+      ["AAPL", "long", false],
+      ["MSFT", "long", false],
+      ["NVDA", "short", true],
+    ]);
+    expect(result.warnings).toEqual(["Sheet 1 row 2: no coverage column; lots use covered (Form 8949 box A or D). Check the 1099-B box."]);
+  });
+
+  it("ignores conflicting or ambiguous mid-table headings without erasing active Box B coverage", async () => {
+    const sheets: FixtureSheet[] = [
+      {
+        name: "1099-B",
+        rows: [
+          ["Short-Term Transactions — Box B"],
+          LOT_HEADER,
+          ["AAPL", { date: "2025-01-02" }, { date: "2025-03-04" }, 1000, 800, 0],
+          ["Short-Term", "Box A / Box B"],
+          ["MSFT", { date: "2025-01-15" }, { date: "2025-04-15" }, 1500, 1200, 0],
+          ["Short-Term", "Covered and Noncovered"],
+          ["VTI", { date: "2025-02-01" }, { date: "2025-05-01" }, 2000, 1700, 0],
+          ["Short-Term and Long-Term", "Covered"],
+          ["GOOG", { date: "2025-02-10" }, { date: "2025-05-10" }, 2200, 1900, 0],
+          ["Long-Term", "Box A"],
+          ["NVDA", { date: "2025-02-20" }, { date: "2025-06-01" }, 1800, 1400, 0],
+        ],
+      },
+    ];
+    const result = await parseAllModes(sheets);
+    expect(result.capitalLots.map((lot) => [lot.description, lot.term, lot.covered])).toEqual([
+      ["AAPL", "short", false],
+      ["MSFT", "short", false],
+      ["VTI", "short", false],
+      ["GOOG", "short", false],
+      ["NVDA", "short", false],
+    ]);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it("preserves active box across inline same-form account headings while still switching on a different form context", async () => {
+    const sheets: FixtureSheet[] = [
+      {
+        name: "Summary",
+        rows: [
+          ["Short-Term Transactions — Box B"],
+          LOT_HEADER,
+          ["AAPL", { date: "2025-01-02" }, { date: "2025-03-04" }, 1000, 800, 0],
+          ["Form 1099-B", "Account 9999"],
+          ["MSFT", { date: "2025-01-15" }, { date: "2025-04-15" }, 1500, 1200, 0],
+          ["Form 1099-B", "Page 2"],
+          ["VTI", { date: "2025-02-01" }, { date: "2025-05-01" }, 2000, 1700, 0],
+          ["Form 1099-DA", "Box H - Noncovered"],
+          ["BTC", { date: "2025-02-10" }, { date: "2025-05-10" }, 5000, 4200, 0],
+          ["Form 1099-DA", "Account 8888"],
+          ["ETH", { date: "2025-02-20" }, { date: "2025-06-01" }, 3000, 2600, 0],
+        ],
+      },
+    ];
+    const result = await parseAllModes(sheets);
+    expect(result.capitalLots.map((lot) => [lot.description, lot.source, lot.term, lot.covered])).toEqual([
+      ["AAPL", "1099-b", "short", false],
+      ["MSFT", "1099-b", "short", false],
+      ["VTI", "1099-b", "short", false],
+      ["BTC", "crypto", "short", false],
+      ["ETH", "crypto", "short", false],
+    ]);
+    expect(result.warnings).toEqual([]);
+  });
+
   it("Property: mid-table box, coverage, account, and footnote banners preserve exact lots and streamed/materialized parity", async () => {
     type BoxSpec = { readonly rows: readonly (readonly FixtureCell[])[]; readonly term: "short" | "long"; readonly covered: boolean };
     const B_SPECS: readonly BoxSpec[] = [

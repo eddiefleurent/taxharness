@@ -14,6 +14,7 @@ import {
 } from "./broker-dialects.js";
 import {
   applySectionBanner,
+  applySectionFallbacksToRow,
   boxAttributes,
   detectBannerRow,
   type FormContext,
@@ -21,6 +22,8 @@ import {
   isAccountMetadataBannerRow,
   isBannerFootnoteRow,
   isDateLikeCell,
+  type RowFallbackFill,
+  resolveLotBlockColumns,
   type SectionBannerState,
 } from "./excel-banners.js";
 import { cellText, parseMoneyOrNull } from "./excel-cell.js";
@@ -50,6 +53,7 @@ interface ActiveLotBlock {
   hasCoverage: boolean;
   appendValues: string[];
   appendNotReported: boolean;
+  fallbackFill: RowFallbackFill;
   coverageColumn: boolean;
   section: ActiveSection;
   lotOptions: CapitalRowsOptions;
@@ -116,25 +120,8 @@ export function createExcelWorkbookConsumer(options: ExcelImportOptions = {}) {
     if (isSplitGainsSummary(headerCols)) {
       throw new Error("Spreadsheet contains position totals. Export the individual tax lots.");
     }
-    const coverageColumn = headerCols.box >= 0 || headerCols.covered >= 0 || headerCols.noncovered >= 0;
-    const appendBox = sectionState.box && !coverageColumn ? sectionState.box : undefined;
-    const appendCoverage = !appendBox && !coverageColumn && sectionState.coverage ? sectionState.coverage : undefined;
-    const appendTerm = !appendBox && headerCols.box < 0 && headerCols.term < 0 && sectionState.term ? sectionState.term : undefined;
-    const effectiveHeaders = [...row];
-    const appendValues: string[] = [];
-    if (appendBox !== undefined) {
-      effectiveHeaders.push("Form 8949 Box");
-      appendValues.push(appendBox);
-    }
-    if (appendCoverage !== undefined) {
-      effectiveHeaders.push("Covered");
-      appendValues.push(appendCoverage === "covered" ? "Covered" : "Noncovered");
-    }
-    if (appendTerm !== undefined) {
-      effectiveHeaders.push("Term");
-      appendValues.push(appendTerm === "short" ? "Short-Term" : "Long-Term");
-    }
-    const effectiveCols = appendValues.length > 0 ? columnsFor(effectiveHeaders) : headerCols;
+    const resolved = resolveLotBlockColumns(row, headerCols, sectionState);
+    const { effectiveHeaders, effectiveCols } = resolved;
     const explicitSource = sectionState.context === "da" ? "crypto" : undefined;
     const defaultSource = inferDefaultSource(effectiveCols, effectiveHeaders, [], broker, filename, explicitSource);
     const section = createActiveSection(effectiveHeaders, effectiveCols, broker, defaultSource);
@@ -152,9 +139,10 @@ export function createExcelWorkbookConsumer(options: ExcelImportOptions = {}) {
       rawHeaders: row,
       effectiveCols,
       hasCoverage: Boolean(sectionState.box || sectionState.coverage),
-      appendValues,
-      appendNotReported: appendCoverage === "not_reported",
-      coverageColumn,
+      appendValues: resolved.appendValues,
+      appendNotReported: resolved.appendNotReported,
+      fallbackFill: resolved.fallbackFill,
+      coverageColumn: resolved.coverageColumn,
       section,
       lotOptions,
       normalizeNegativeBasis: detectBrokerDialect(effectiveHeaders, broker, filename) === "ibkr",
@@ -196,10 +184,17 @@ export function createExcelWorkbookConsumer(options: ExcelImportOptions = {}) {
           activeLotBlock?.sawDaBox === true ||
           activeLotBlock?.section.defaultSource === "crypto"));
     const banner = !hasError && !isHeader && !skipBanner ? detectBannerRow(filledCells, isDigitalContext, singleTextRow) : undefined;
-    const hasBannerUpdate = Boolean(banner && (banner.context || banner.box || banner.term || banner.coverage));
+    const hasBannerUpdate = Boolean(banner && (banner.context || banner.box || banner.term || banner.coverage || banner.digital));
 
     let reopen: { headers: string[]; headerRowIndex: number } | undefined;
     if (activeLotBlock) {
+      const isRedundantSameFormBanner =
+        banner !== undefined &&
+        banner.context === (isDigitalContext ? "da" : "b") &&
+        banner.box === undefined &&
+        banner.term === undefined &&
+        banner.coverage === undefined &&
+        !banner.digital;
       if (isHeader) {
         if (row.join("\u0000").toLowerCase() !== activeLotBlock.headerKey) {
           flushLotBlock();
@@ -208,6 +203,8 @@ export function createExcelWorkbookConsumer(options: ExcelImportOptions = {}) {
           if (hasError) activeLotBlock.errorRows.push(rowIndex);
           return;
         }
+      } else if (isRedundantSameFormBanner || banner?.ambiguous) {
+        return;
       } else if (hasBannerUpdate) {
         reopen = { headers: activeLotBlock.rawHeaders, headerRowIndex: activeLotBlock.headerRowIndex };
         flushLotBlock();
@@ -219,7 +216,13 @@ export function createExcelWorkbookConsumer(options: ExcelImportOptions = {}) {
         const active = activeLotBlock;
         const padded =
           row.length < active.rawHeaders.length ? [...row, ...Array<string>(active.rawHeaders.length - row.length).fill("")] : row;
-        const preparedRow = active.appendValues.length > 0 ? [...padded, ...active.appendValues] : padded;
+        const preparedRow = active.appendValues.length > 0 ? [...padded, ...active.appendValues] : [...padded];
+        const appliedFallbackNotReported = applySectionFallbacksToRow(
+          preparedRow,
+          active.effectiveCols,
+          active.fallbackFill,
+          normalizeOptionalPlaceholder,
+        );
         const { box: boxIdx, covered: covIdx, noncovered: noncovIdx } = active.effectiveCols;
         const rawBox = boxIdx >= 0 ? normalizeOptionalPlaceholder(preparedRow[boxIdx] ?? "", "box") : "";
         const rawCoverage = covIdx >= 0 ? normalizeOptionalPlaceholder(preparedRow[covIdx] ?? "", "coverage") : "";
@@ -260,7 +263,7 @@ export function createExcelWorkbookConsumer(options: ExcelImportOptions = {}) {
         );
         if (result.capitalLots.length > beforeCount) {
           sectionState.coverageHadLots = true;
-          if (active.appendNotReported) {
+          if (active.appendNotReported || appliedFallbackNotReported) {
             const added = result.capitalLots[beforeCount];
             if (added) added.reportedOn1099B = false;
           }
