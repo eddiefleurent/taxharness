@@ -122,13 +122,15 @@ export const CA_STATE_MODULE: StateModule<"CA"> = {
           Math.max(d(year.dependentMinimum), sumSafeCents([Math.max(0, rawEarnedForStandardCents), d(year.dependentEarnedAddon)])),
         )
       : fullStandardCents;
-    const { deductionCents, itemized, medicalCents, propertyTaxesCents, otherTaxesCents, reductionCents } = californiaDeduction(
-      input,
-      federal,
-      math,
-      standard,
-      d(year.phaseoutStart[schedule]),
-    );
+    const {
+      deductionCents,
+      itemized,
+      medicalCents,
+      propertyTaxesCents,
+      otherTaxesCents,
+      reductionCents,
+      warnings: caDeductionWarnings,
+    } = californiaDeduction(input, federal, math, standard, d(year.phaseoutStart[schedule]));
     const taxableIncomeCents = Math.max(0, sumSafeCents([agiCents, -deductionCents]));
     const bracketTaxCents = computeBracketTaxCents(
       caTableMidpointCents(taxableIncomeCents),
@@ -243,7 +245,7 @@ export const CA_STATE_MODULE: StateModule<"CA"> = {
       withholdingLine: "71",
       refundLine: "115",
       amountOwedLine: "114",
-      warnings: [...caPriorYearAmtCreditWarnings(input), ...muni.muniInterestWarnings],
+      warnings: [...caPriorYearAmtCreditWarnings(input), ...muni.muniInterestWarnings, ...caDeductionWarnings],
       lines: [
         ...exemptions.lines,
         ...stateLines([

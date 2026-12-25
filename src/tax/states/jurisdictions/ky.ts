@@ -11,6 +11,7 @@ import {
   filerCount,
   isJointSpouseReturn,
   resolveStateDeduction,
+  resolveStateScheduleAComponents,
   seniorCount,
   stateLines,
   taxableAfter,
@@ -39,13 +40,12 @@ function kyPensionExclusionCents(input: TaxReturnInput, federal: StateFederalCon
 }
 
 function kyItemizedDeductionCents(input: TaxReturnInput, federal: StateFederalContext, math: LineMath): number {
-  const scheduleA = input.scheduleA;
-  if (!scheduleA) return 0;
-  const mortgageCents = Math.max(0, scheduleA.mortgageInterestCents);
-  const investmentCents = Math.max(0, federal.investmentInterestCents ?? 0);
-  const contributionsCents = sumSafeCents([Math.max(0, scheduleA.charitableCashCents), Math.max(0, scheduleA.charitableNonCashCents)]);
-  const gamblingLossesCents = Math.max(0, scheduleA.gamblingLossesCents ?? 0);
-  const gamblingCents = Math.min(gamblingLossesCents, Math.max(0, federal.gamblingWinningsCents ?? 0));
+  const components = resolveStateScheduleAComponents(input, federal.agiCents, math, federal);
+  if (!components) return 0;
+  const mortgageCents = Math.max(0, components.mortgageInterestCents);
+  const investmentCents = Math.max(0, federal.investmentInterestCents ?? components.investmentInterestCents);
+  const contributionsCents = sumSafeCents([Math.max(0, components.charitableCashCents), Math.max(0, components.charitableNonCashCents)]);
+  const gamblingCents = Math.max(0, components.gamblingLossesCents);
   return math.line(sumSafeCents([mortgageCents, investmentCents, contributionsCents, gamblingCents]));
 }
 

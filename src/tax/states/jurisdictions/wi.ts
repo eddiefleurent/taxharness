@@ -22,7 +22,12 @@ import { excludedDependentCareBenefitsCents } from "../dependent-care-benefits.j
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { ptetExclusionForStateCents } from "../ptet-settlement.js";
 import type { StateFederalContext, StateModule } from "../types.js";
-import { type WiRetirementOption, wiItemizedDeductionCreditCents, wiRetirementSubtractionOptions } from "./wi-itemized.js";
+import {
+  type WiRetirementOption,
+  wiBoatOrRvChangesItemizedCredit,
+  wiItemizedDeductionCreditCents,
+  wiRetirementSubtractionOptions,
+} from "./wi-itemized.js";
 import { wiForm1Npr } from "./wi-retirement.js";
 
 const FORM_NAME = "Wisconsin Form 1";
@@ -253,6 +258,13 @@ export const WI_STATE_MODULE: StateModule<"WI"> = {
     const retirementCents = chosen.option.amountCents;
     const creditsRestricted = chosen.option.creditsRestricted;
     const warnings: EngineWarning[] = [];
+    if (!creditsRestricted && wiBoatOrRvChangesItemizedCredit(input, federal, math, standardDeductionCents)) {
+      warnings.push({
+        code: "WI_SECOND_HOME_BOAT_RV_REVIEW",
+        message:
+          "Wisconsin Form 1 Schedule 1 excludes mortgage interest paid for a boat or an out-of-state second home; secondHomeBoatOrRv interest was excluded from the itemized deduction credit pending confirmation.",
+      });
+    }
     if (wiResidency === "part_year" && realEstateCents > 0) {
       warnings.push({
         code: "WI_PART_YEAR_PROP_TAX_NOT_MODELED",

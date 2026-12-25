@@ -9,6 +9,7 @@ import {
   federalSaltCapCents,
   filerCount,
   isMfsMandatoryItemized,
+  resolveStateScheduleAComponents,
   seniorCount,
   splitRefundableCredits,
   stateItemizedDeductionCents,
@@ -68,15 +69,17 @@ function dcChildTaxCreditCents(input: TaxReturnInput, federalAgiCents: number): 
 
 export const DC_FORM_NAME = "Form D-40";
 
-function dcItemizedDeductionCents(input: TaxReturnInput, agiCents: number, federalAgiCents: number, math: LineMath): number {
+function dcItemizedDeductionCents(input: TaxReturnInput, agiCents: number, federal: StateFederalContext, math: LineMath): number {
   const totalItemized = stateItemizedDeductionCents(input, agiCents, {
-    realEstateTaxCapCents: federalSaltCapCents(input, federalAgiCents, math),
+    federal,
+    math,
+    realEstateTaxCapCents: federalSaltCapCents(input, federal.agiCents, math),
   });
   const startCents = DC_ITEMIZED_PHASE_START[input.filingStatus];
   if (agiCents <= startCents) return totalItemized;
-  const sch = input.scheduleA;
+  const components = resolveStateScheduleAComponents(input, federal.agiCents, math, federal);
   const medicalFloorCents = mulRateHalfUp(Math.max(0, agiCents), 750, 10_000);
-  const exemptMedicalCents = sch ? Math.max(0, sumSafeCents([sch.medicalExpensesCents, -medicalFloorCents])) : 0;
+  const exemptMedicalCents = components ? Math.max(0, sumSafeCents([components.grossMedicalCents, -medicalFloorCents])) : 0;
   const reducibleCents = Math.max(0, sumSafeCents([totalItemized, -exemptMedicalCents]));
   const maxReductionCents = math.applyRationalRate(reducibleCents, 80n, 100n);
   const excessReductionCents = math.applyRationalRate(sumSafeCents([agiCents, -startCents]), 5n, 100n);
@@ -96,7 +99,7 @@ function calculateDc(input: TaxReturnInput, federal: StateFederalContext, math: 
     DC_STANDARD[input.taxYear][input.filingStatus],
     (seniorCount(input) + blindCount) * seniorAdditionalPerPersonCents,
   ]);
-  const deductionCents = usingItemized ? dcItemizedDeductionCents(input, agiCents, federal.agiCents, math) : standardCents;
+  const deductionCents = usingItemized ? dcItemizedDeductionCents(input, agiCents, federal, math) : standardCents;
   const taxableCents = Math.max(0, sumSafeCents([agiCents, -deductionCents]));
   const taxOn = (amount: number) => computeProgressiveTaxCents(amount, DC_TOPS, DC_RATES, input.roundingMode);
   const portions = jointSpouseAgiPortionsCents(input, federal, agiCents, federal.spouseSocialSecurityTaxableCents ?? 0);

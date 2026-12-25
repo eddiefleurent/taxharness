@@ -13,6 +13,13 @@ const ADVISORY: WarningReadinessPolicy = { disposition: "advisory" };
 
 export const STATE_WARNING_READINESS_POLICY = {
   AL_LOCAL_INCOME_TAX: ADVISORY,
+  AL_OTHER_TAXES_REVIEW: {
+    disposition: "blocking",
+    reason:
+      "Alabama Form 40 Schedule A line 8 allows only enumerated taxes (local occupational tax, non-Alabama SUI, federal gift tax, GST tax) and disallows foreign income tax, which cannot be distinguished from scheduleA.otherTaxesCents.",
+    manualStep:
+      "Review Schedule A line 6 other taxes to separate Alabama-deductible taxes from foreign income taxes before completing Alabama Form 40 Schedule A line 8.",
+  },
   AL_OVERTIME_EXEMPTION_NOT_COMPUTED: {
     disposition: "blocking",
     reason:
@@ -33,11 +40,25 @@ export const STATE_WARNING_READINESS_POLICY = {
     manualStep: "Verify the official 2026 Arkansas Low-Income Tax Table amounts on Form AR1000F before filing.",
   },
   AR_LOW_INCOME_TABLE_ALL_SOURCES_REVIEW: ADVISORY,
+  AR_MORTGAGE_ORIGINATION_REVIEW: {
+    disposition: "blocking",
+    reason:
+      "Arkansas Form AR3 applies pre-2018 federal mortgage debt limits ($1,000,000 / $500,000 MFS under Ark. Code 26-51-415) with October 13, 1987 grandfathering, which cannot be verified without post-2017 loan origination data.",
+    manualStep:
+      "Confirm loan origination dates and acquisition vs. home-equity balances under 2017 IRS Publication 936 before completing Arkansas Form AR3 line 8.",
+  },
   AR_TAX_TABLES_2026_ESTIMATE: {
     disposition: "blocking",
     manualStep: "Verify the official 2026 Arkansas Form AR1000F brackets and standard deduction before filing.",
   },
   CA_540NR_EARLY_DISTRIBUTION_SOURCING: ADVISORY,
+  CA_MORTGAGE_ORIGINATION_REVIEW: {
+    disposition: "blocking",
+    reason:
+      "California Schedule CA (540) Part II line 8 applies pre-2018 federal mortgage debt limits ($1,000,000 / $500,000 MFS) with October 13, 1987 grandfathering and home equity rules that cannot be verified without origination data.",
+    manualStep:
+      "Confirm loan origination dates and acquisition vs. home-equity balances under California Schedule CA (540) Part II line 8 instructions before filing.",
+  },
   CA_PRIOR_YEAR_AMT_CREDIT_NOT_MODELED: ADVISORY,
   CT_EITC_FULL_YEAR_ONLY: ADVISORY,
   CT_PART_YEAR_PROP_TAX_NOT_MODELED: ADVISORY,
@@ -65,6 +86,13 @@ export const STATE_WARNING_READINESS_POLICY = {
       "Hawaii refundable food/excise tax credit (Form N-311) requires residency presence details to verify more than 9 months of physical presence in Hawaii.",
     manualStep:
       "Enter residentDays, residentMonths, or move dates for the Hawaii part-year entry to determine Form N-311 eligibility before filing.",
+  },
+  HI_MORTGAGE_ORIGINATION_REVIEW: {
+    disposition: "blocking",
+    reason:
+      "Hawaii Form N-11 Worksheet A-3 applies pre-2018 federal mortgage debt limits ($1,000,000 / $500,000 MFS) with October 13, 1987 grandfathering, which cannot be verified without post-2017 loan origination data.",
+    manualStep:
+      "Confirm loan origination dates and acquisition vs. home-equity balances under 2017 IRS Publication 936 before completing Hawaii Form N-11 Worksheet A-3.",
   },
   HI_PART_YEAR_CDCC_RESIDENCY_EXPENSES: ADVISORY,
   HI_PART_YEAR_LTCG_SOURCE_REVIEW: ADVISORY,
@@ -140,6 +168,13 @@ export const STATE_WARNING_READINESS_POLICY = {
   MO_LOCAL_EARNINGS_TAX: ADVISORY,
   MO_PENSION_SOURCE_CHECK: ADVISORY,
   MO_SOCIAL_SECURITY_AGE_OR_DISABILITY_CHECK: ADVISORY,
+  MS_GAMBLING_LOSSES_REVIEW: {
+    disposition: "blocking",
+    reason:
+      "Mississippi Form 80-108 line 7b disallows Mississippi casino gaming losses while allowing non-Mississippi gambling losses up to non-Mississippi winnings, which cannot be distinguished from scheduleA.gamblingLossesCents.",
+    manualStep:
+      "Separate Mississippi casino gaming losses (disallowed) from non-Mississippi gambling losses on Mississippi Form 80-108 Schedule A line 7b before filing.",
+  },
   MS_PART_YEAR_ITEMIZED_ESTIMATE: ADVISORY,
   MS_SPOUSE_INCOME_ALLOCATION_REVIEW: ADVISORY,
   MS_UNDER60_RETIREMENT_REVIEW: ADVISORY,
@@ -182,6 +217,13 @@ export const STATE_WARNING_READINESS_POLICY = {
     manualStep: "Complete Form MTA-305 and enter MCTMT on Form IT-201 lines 54a-54b before filing.",
   },
   NY_MFS_HOUSEHOLD_COMBINED_AGI: ADVISORY,
+  NY_MORTGAGE_ORIGINATION_REVIEW: {
+    disposition: "blocking",
+    reason:
+      "New York Form IT-196 applies 2017 federal mortgage debt limits ($1,000,000 / $500,000 MFS) with October 13, 1987 grandfathering and home-equity rules, which cannot be verified without loan origination dates.",
+    manualStep:
+      "Confirm mortgage origination dates and acquisition vs. home-equity debt under 2017 IRS Publication 936 before completing New York Form IT-196 line 10.",
+  },
   NY_NYC_CDCC_UNDER4_EXPENSES_REQUIRED: {
     disposition: "blocking",
     reason:
@@ -299,4 +341,11 @@ export const STATE_WARNING_READINESS_POLICY = {
   WI_EITC_FULL_YEAR_ONLY: ADVISORY,
   WI_PART_YEAR_PROP_TAX_NOT_MODELED: ADVISORY,
   WI_PROP_TAX_PRINCIPAL_RESIDENCE_CHECK: ADVISORY,
+  WI_SECOND_HOME_BOAT_RV_REVIEW: {
+    disposition: "blocking",
+    reason:
+      "Wisconsin Form 1 Schedule 1 disallows mortgage interest paid for a boat or a second home located outside Wisconsin, which cannot be distinguished from scheduleA.secondHomeBoatOrRv.",
+    manualStep:
+      "Confirm whether the second residence is a boat (disallowed) or an RV located inside Wisconsin before completing Wisconsin Form 1 Schedule 1 line 2.",
+  },
 } satisfies Record<string, WarningReadinessPolicy>;

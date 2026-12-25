@@ -1,9 +1,25 @@
-import { d } from "../../core/index.js";
+import { d, type EngineWarning } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
 import { sumSafeCents } from "../../core/money.js";
 import type { TaxReturnInput } from "../../core/schemas.js";
+import { pre2018MortgageInterestDetail, resolveStateScheduleAComponents } from "../itemized-deductions.js";
 import { isMfsMandatoryItemized, resolveStateDeduction } from "../mfs-deduction.js";
 import type { StateFederalContext } from "../types.js";
+
+function caItemizedTotalCents(
+  subjectBaseCents: number,
+  mortgageCents: number,
+  agi: number,
+  threshold: number,
+  medical: number,
+  investmentInterest: number,
+  gambling: number,
+  rate: LineMath["applyRationalRate"],
+): { total: number; reduction: number } {
+  const subject = sumSafeCents([subjectBaseCents, mortgageCents]);
+  const reduction = Math.min(rate(subject, 4n, 5n), rate(Math.max(0, sumSafeCents([agi, -threshold])), 6n, 100n));
+  return { total: sumSafeCents([subject, -reduction, medical, investmentInterest, gambling]), reduction };
+}
 
 export function californiaDeduction(
   input: TaxReturnInput,
@@ -14,34 +30,51 @@ export function californiaDeduction(
 ) {
   const a = input.scheduleA;
   const forced = isMfsMandatoryItemized(input);
+  const warnings: EngineWarning[] = [];
   if (!forced && !a)
-    return { deductionCents: standard, itemized: false, medicalCents: 0, propertyTaxesCents: 0, otherTaxesCents: 0, reductionCents: 0 };
+    return {
+      deductionCents: standard,
+      itemized: false,
+      medicalCents: 0,
+      propertyTaxesCents: 0,
+      otherTaxesCents: 0,
+      reductionCents: 0,
+      warnings,
+    };
   const { line, applyRationalRate: rate } = math;
   const agi = Math.max(0, line(federal.agiCents));
-  const medical = Math.max(0, sumSafeCents([line(a?.medicalExpensesCents ?? 0), -rate(agi, 3n, 40n)]));
-  const charity = Math.min(rate(agi, 1n, 2n), sumSafeCents([line(a?.charitableCashCents ?? 0), line(a?.charitableNonCashCents ?? 0)]));
-  const debt = sumSafeCents([
-    line(a?.mortgagePreDec2017AverageBalanceCents ?? a?.mortgageAverageBalanceCents ?? 0),
-    line(a?.mortgagePostDec2017AverageBalanceCents ?? 0),
-  ]);
-  const limit = d(input.filingStatus === "mfs" ? 500_000 : 1_000_000);
-  const interest = line(a?.mortgageInterestCents ?? 0);
-  const mortgage = debt > limit ? rate(interest, BigInt(limit), BigInt(debt)) : interest;
-  const subject = sumSafeCents([
+  const components = resolveStateScheduleAComponents(input, agi, math, federal);
+  const medical = components ? Math.max(0, sumSafeCents([components.grossMedicalCents, -rate(agi, 3n, 40n)])) : 0;
+  const charity = components
+    ? Math.min(rate(agi, 1n, 2n), sumSafeCents([components.charitableCashCents, components.charitableNonCashCents]))
+    : 0;
+  const mortgageDetail = components ? pre2018MortgageInterestDetail(input, components, math, false) : undefined;
+  const mortgage = mortgageDetail?.allowedCents ?? 0;
+  const otherTaxesCents = components?.otherTaxesCents ?? 0;
+  const subjectBase = sumSafeCents([
     line(a?.realEstateTaxesCents ?? 0),
     line(a?.personalPropertyTaxesCents ?? 0),
-    mortgage,
     charity,
-    line(a?.otherTaxesCents ?? 0),
-    line(a?.otherItemizedCents ?? 0),
+    otherTaxesCents,
+    components?.otherItemizedCents ?? 0,
   ]);
-  const reduction = Math.min(rate(subject, 4n, 5n), rate(Math.max(0, sumSafeCents([agi, -threshold])), 6n, 100n));
-  const gambling = Math.min(line(a?.gamblingLossesCents ?? 0), line(federal.gamblingWinningsCents ?? input.gamblingWinningsCents ?? 0));
-  const total = sumSafeCents([subject, -reduction, medical, federal.investmentInterestCents ?? 0, gambling]);
+  const gambling = components?.gamblingLossesUncappedBy90PctCents ?? 0;
+  const invInterest = federal.investmentInterestCents ?? 0;
+  const { total, reduction } = caItemizedTotalCents(subjectBase, mortgage, agi, threshold, medical, invInterest, gambling, rate);
   const { deductionCents, usedItemized: itemized } = resolveStateDeduction(input, standard, total);
+  if (mortgageDetail?.hasUnverifiedPre1987Debt) {
+    const uncapped = caItemizedTotalCents(subjectBase, mortgageDetail.uncappedCents, agi, threshold, medical, invInterest, gambling, rate);
+    const uncappedResolved = resolveStateDeduction(input, standard, uncapped.total);
+    if (uncappedResolved.deductionCents !== deductionCents) {
+      warnings.push({
+        code: "CA_MORTGAGE_ORIGINATION_REVIEW",
+        message:
+          "California Schedule CA (540) Part II line 8 caps acquisition debt at $1,000,000 ($500,000 MFS) but grandfathers pre-October 13, 1987 debt and up to $100,000 home equity debt; loan origination details were not provided.",
+      });
+    }
+  }
   const propertyTaxesCents = sumSafeCents([line(a?.realEstateTaxesCents ?? 0), line(a?.personalPropertyTaxesCents ?? 0)]);
-  const otherTaxesCents = line(a?.otherTaxesCents ?? 0);
-  return { deductionCents, itemized, medicalCents: medical, propertyTaxesCents, otherTaxesCents, reductionCents: reduction };
+  return { deductionCents, itemized, medicalCents: medical, propertyTaxesCents, otherTaxesCents, reductionCents: reduction, warnings };
 }
 
 export function caTableMidpointCents(taxableIncomeCents: number): number {
