@@ -131,6 +131,9 @@ if (input.worksheets.form8582.length > 0) {
     [{ form8582MagiAdjustments: { foreignHousingExclusionCents: 100 } }, 0],
     [{ form8582MagiAdjustments: { foreignHousingDeductionCents: 100 } }, 0],
     [{ form8582MagiAdjustments: { possessionIncomeExclusionCents: 100 } }, 0],
+    [{ iraDeduction: { excludedSavingsBondInterestCents: 400, excludedEmployerAdoptionBenefitsCents: 700 }, form8582MagiAdjustments: { excludedSavingsBondInterestCents: 150, excludedEmployerAdoptionBenefitsCents: 200 } }, 1100],
+    [{ form8815: { excludedEmployerAdoptionBenefitsCents: 900 }, iraDeduction: { excludedSavingsBondInterestCents: 250 }, form8582MagiAdjustments: { otherMagiAddBackCents: 50 } }, 1200],
+    [{ form8815: { totalProceedsCents: 500, interestRedeemedCents: 200, qualifiedHigherEducationExpensesCents: 500, excludedEmployerAdoptionBenefitsCents: 300 }, iraDeduction: { excludedSavingsBondInterestCents: 200 }, form8582MagiAdjustments: { excludedSavingsBondInterestCents: 150, otherMagiAddBackCents: 50 } }, 350],
   ];
   for (const [inp, expected] of addBackChecks) {
     const got = form8582ExclusionAddBackCents(inp, math);
@@ -792,8 +795,7 @@ const printedTariffs = input.printedTariffs.map((c) => {
   };
 });
 const { form8959, form8960, form8949, form8880, form8863, form8839, eic, creditWaterfall } = runFederalGroup(input.extraForms, taxInput);
-const lossAmendment = runLossAmendment(input.extraForms); const reconcilers = runReconcilers(input.extraForms);
 const formCollectionExpansion = (input.extraForms.formCollectionExpansion ?? []).map(evalFormCollectionExpansionRow);
-return { qdcg, scheduleDWorksheet, qbi, carry, scheduleA, form8582, hsa, dependent, se, form1116, form1116Baskets, form6251, form8606, retirement, form2210, form2441, obbb, qbiMulti, form461, schedule8812WorksheetB, formCollectionExpansion, form8582Activities, form8962, socialSecurity, tapers, printedTariffs, form8959, form8960, form8949, form8880, form8863, form8839, eic, creditWaterfall, ...lossAmendment, ...reconcilers, ...runCoreFederalSync(input.extraForms), ...runCreditsFormsSync(input.extraForms) };
+return { qdcg, scheduleDWorksheet, qbi, carry, scheduleA, form8582, hsa, dependent, se, form1116, form1116Baskets, form6251, form8606, retirement, form2210, form2441, obbb, qbiMulti, form461, schedule8812WorksheetB, formCollectionExpansion, form8582Activities, form8962, socialSecurity, tapers, printedTariffs, form8959, form8960, form8949, form8880, form8863, form8839, eic, creditWaterfall, ...runLossAmendment(input.extraForms), ...runReconcilers(input.extraForms), ...runCoreFederalSync(input.extraForms), ...runCreditsFormsSync(input.extraForms) };
 }
 if (import.meta.main) console.log(JSON.stringify(runReplayInput(JSON.parse(await Bun.stdin.text()))));

@@ -164,9 +164,12 @@ export async function ingestDocuments(
       specialFormsPages.push(result.specialForms);
     }
     for (const records of result.nativeRecords ?? (result.records ? [result.records] : [])) {
-      if (item.source) for (const record of records.records) sources.set(record, item.source);
       const isCrypto = records.kind === "crypto";
       const isLot = records.kind === "1099_b" || isCrypto;
+      if (item.source) {
+        const recordSource = isLot ? { ...item.source, format: "ai-pdf" as const } : item.source;
+        for (const record of records.records) sources.set(record, recordSource);
+      }
       const occurrences = isLot ? documentLotOccurrences : new Map<string, number>();
       const recordPageIdentity = result.nativeRecords && !isLot ? "native-pdf" : result.pageIdentity;
       prevPageLifecycle = registerNativeBatchMeta(meta, records, {
@@ -283,8 +286,9 @@ export async function ingestDocuments(
   );
   const filingStatus = deps.filingStatus ?? "mfj";
   importWarnings.push(...equityImportWarnings(reconciled.form3922s, reconciled.form1098s, filingStatus));
+  const withMeta = <T extends object>(rows: readonly T[]) => attachPersistedLifecycleMeta(rows, lifecycles, accountIds);
   const isoBargainElementCents = assembled.isoBargainElementCents;
-  const isoExercises = [...reconciled.form3921s].sort((a, b) => form3921DedupKey(a).localeCompare(form3921DedupKey(b)));
+  const isoExercises = withMeta([...reconciled.form3921s].sort((a, b) => form3921DedupKey(a).localeCompare(form3921DedupKey(b))));
   const carryforwardFields = structured.carryforwardTaxInput;
   const allInts = reconciled.form1099Ints.concat(tabularInts);
   const allDivs = reconciled.form1099Divs.concat(tabularDivs);
@@ -315,7 +319,6 @@ export async function ingestDocuments(
     if (src) sources.set(k1, src);
   });
   importWarnings.push(...educationHealth.warnings, ...specialWarnings);
-  const withMeta = <T extends object>(rows: readonly T[]) => attachPersistedLifecycleMeta(rows, lifecycles, accountIds);
   const assembledInput: TaxReturnInputDraft = {
     taxYear,
     filingStatus: deps.filingStatus ?? "mfj",

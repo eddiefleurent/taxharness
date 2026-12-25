@@ -514,14 +514,14 @@ describe("Health and Giving engine modules (2022-2026 independent oracles)", () 
           expect(appraised.federal.scheduleA?.specializedCharity?.[key]).toBe(valueCents);
           expect(unappraised.federal.scheduleA?.specializedCharity?.[key]).toBe(0);
           expect(unappraised.federal.totalTaxCents).toBeGreaterThan(appraised.federal.totalTaxCents);
-          expect(unappraised.warnings.some((w) => w.code === "CHARITABLE_RESIDENCE_REMAINDER_NO_APPRAISAL")).toBe(true);
+          expect(unappraised.warnings.some((w) => w.code === "RESIDENCE_REMAINDER_APPRAISAL_REQUIRED")).toBe(true);
           expect(unappraised.warnings.some((w) => w.code === "CHARITABLE_FORM_8283_APPRAISAL_REVIEW")).toBe(false);
-          expect(appraised.warnings.some((w) => w.code === "CHARITABLE_RESIDENCE_REMAINDER_NO_APPRAISAL")).toBe(false);
+          expect(appraised.warnings.some((w) => w.code === "RESIDENCE_REMAINDER_APPRAISAL_REQUIRED")).toBe(false);
           expect(appraised.warnings.some((w) => w.code === "CHARITABLE_FORM_8283_APPRAISAL_REVIEW")).toBe(true);
 
           const boundaryUnappraised = calculateReturn(makeDraft(500_000, false));
           expect(boundaryUnappraised.federal.scheduleA?.specializedCharity?.[key]).toBe(500_000);
-          expect(boundaryUnappraised.warnings.some((w) => w.code === "CHARITABLE_RESIDENCE_REMAINDER_NO_APPRAISAL")).toBe(false);
+          expect(boundaryUnappraised.warnings.some((w) => w.code === "RESIDENCE_REMAINDER_APPRAISAL_REQUIRED")).toBe(false);
         },
       ),
       { numRuns: 24 },

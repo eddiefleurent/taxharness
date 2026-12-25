@@ -221,6 +221,7 @@ export function mergeDraftBatch(base: DraftMergeBase, batch: DraftMergeBatch, op
   let supersededBaseForm1098s: DraftRecord<"form1098s">[] = [];
   let supersededIncomingForm1098s: DraftRecord<"form1098s">[] = [];
   let keptIncomingForm1098s: DraftRecord<"form1098s">[] = [];
+  let hasSupersededScheduleARecord = false;
   const applyKind = <K extends RecordKind>(
     kind: K,
     existing: readonly DraftRecord<K>[] | undefined,
@@ -243,14 +244,11 @@ export function mergeDraftBatch(base: DraftMergeBase, batch: DraftMergeBatch, op
     recordsAdded += reconciled.added;
     duplicatesSkipped += merged.skipped;
     if (SCHEDULE_A_RECORD_KINDS.has(kind)) scheduleADuplicatesSkipped += merged.skipped;
+    if (SCHEDULE_A_RECORD_KINDS.has(kind) && reconciled.supersededExisting.length > 0) hasSupersededScheduleARecord = true;
     warnings.push(...reconciled.warnings);
     if (reconciled.sources) records[kind] = reconciled.sources;
     const rows =
-      reconciled.added > 0 || reconciled.supersededExisting.length > 0
-        ? reconciled.records
-        : existing !== undefined
-          ? [...existing]
-          : undefined;
+      reconciled.added > 0 || reconciled.supersededExisting.length > 0 ? reconciled.records : existing ? [...existing] : undefined;
     if (rows !== undefined) Object.assign(taxInput, { [kind]: rows });
     if (kind === "form1098s") {
       supersededBaseForm1098s = reconciled.supersededExisting.filter(isForm1098Draft);
@@ -270,17 +268,23 @@ export function mergeDraftBatch(base: DraftMergeBase, batch: DraftMergeBatch, op
     lots.rows !== undefined
       ? reconcileCrossBatchKind({
           kind: "capitalLots",
-          existingCount: base.taxInput.capitalLots?.length ?? 0,
+          existingCount: lots.survivingExistingCount,
           merged: lots.rows,
           sources: lots.sources,
+          keptIncoming: lots.keptIncoming,
         })
       : undefined;
   const finalLotRows =
-    reconciledLots && (reconciledLots.added > 0 || reconciledLots.supersededExisting.length > 0) ? reconciledLots.records : lots.rows;
+    reconciledLots &&
+    (reconciledLots.added > 0 || reconciledLots.supersededExisting.length > 0 || reconciledLots.supersededIncoming.length > 0)
+      ? reconciledLots.records
+      : lots.rows;
   if (finalLotRows !== undefined) assertCapitalLotLimit(finalLotRows);
   recordsAdded += reconciledLots ? reconciledLots.added : lots.added;
   duplicatesSkipped += lots.skipped;
   skippedSources.capitalLots = [...lots.skippedRecords, ...(reconciledLots?.supersededIncoming ?? [])];
+  if (reconciledLots?.supersededExisting.length || lots.survivingExistingCount < (base.taxInput.capitalLots?.length ?? 0))
+    hasSupersededScheduleARecord = true;
   scheduleADuplicatesSkipped += lots.skippedRecords.filter(hasLotStateWithholding).length;
   warnings.push(...lots.warnings, ...(reconciledLots?.warnings ?? []));
   if (reconciledLots?.sources ?? lots.sources) records.capitalLots = reconciledLots?.sources ?? lots.sources;
@@ -357,7 +361,7 @@ export function mergeDraftBatch(base: DraftMergeBase, batch: DraftMergeBatch, op
   const allowScheduleAMerge =
     filesAdded > 0 ||
     newAudit.length > 0 ||
-    supersededBaseForm1098s.length > 0 ||
+    hasSupersededScheduleARecord ||
     lots.stateCarriedCount > 0 ||
     (batch.fileKeys === undefined && batch.audit === undefined);
   const scheduleA = mergeBatchScheduleA({
@@ -369,6 +373,7 @@ export function mergeDraftBatch(base: DraftMergeBase, batch: DraftMergeBatch, op
     duplicatesSkipped: scheduleADuplicatesSkipped,
     allowMerge: allowScheduleAMerge,
     hasCarriedStateWithholding: lots.stateCarriedCount > 0,
+    hasSupersededScheduleARecord,
     duplicateForm1098s: form1098s,
     supersededBaseForm1098s,
     supersededIncomingForm1098s,

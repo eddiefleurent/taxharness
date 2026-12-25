@@ -121,6 +121,23 @@ export const REAL_FEDERAL_BLOCKING_FIXTURES: readonly RealEmissionFixture[] = [
     }),
   },
   {
+    code: "RESIDENCE_REMAINDER_APPRAISAL_REQUIRED",
+    label: "Unappraised residence remainder charitable gift exceeding $5,000",
+    draft: baseDraft({
+      scheduleA: {
+        stateAndLocalTaxesCents: 1_000_000,
+        mortgageInterestCents: 1_200_000,
+        residenceRemainder: {
+          certifiedRemainderValueCents: 1_500_000,
+          propertyFmvCents: 10_000_000,
+          adjustedBasisCents: 5_000_000,
+          heldLongTerm: true,
+          qualifiedAppraisalObtained: false,
+        },
+      },
+    }),
+  },
+  {
     code: "QOF_DEFERRAL_DETAILS_INCOMPLETE",
     label: "QOF deferral election missing QOF EIN",
     draft: baseDraft({

@@ -102,6 +102,65 @@ export function collectSchemaFields(schema: unknown): SchemaFieldEntry[] {
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }
 
+function stripStringLiterals(text: string): string {
+  const out: string[] = [];
+  const braceStack: number[] = [];
+  let depth = 0;
+  let i = 0;
+  const n = text.length;
+  const skipTemplateText = (): void => {
+    while (i < n) {
+      const ch = text[i];
+      if (ch === "\\") {
+        i += 2;
+      } else if (ch === "`") {
+        i += 1;
+        return;
+      } else if (ch === "$" && text[i + 1] === "{") {
+        i += 2;
+        braceStack.push(depth);
+        depth += 1;
+        return;
+      } else {
+        i += 1;
+      }
+    }
+  };
+  while (i < n) {
+    const ch = text.charAt(i);
+    if (ch === "'" || ch === '"') {
+      i += 1;
+      while (i < n && text[i] !== ch && text[i] !== "\n") i += text[i] === "\\" ? 2 : 1;
+      i += 1;
+      out.push(" ");
+    } else if (ch === "`") {
+      i += 1;
+      skipTemplateText();
+      out.push(" ");
+    } else if (ch === "/" && text[i + 1] === "/") {
+      while (i < n && text[i] !== "\n") i += 1;
+    } else if (ch === "/" && text[i + 1] === "*") {
+      const end = text.indexOf("*/", i + 2);
+      i = end < 0 ? n : end + 2;
+    } else {
+      if (ch === "{") depth += 1;
+      if (ch === "}") {
+        depth -= 1;
+        if (braceStack.length > 0 && braceStack[braceStack.length - 1] === depth) {
+          braceStack.pop();
+          i += 1;
+          skipTemplateText();
+          out.push(" ");
+          continue;
+        }
+      }
+      out.push(ch);
+      i += 1;
+    }
+  }
+  return out.join("");
+}
+
 function collectNonSchemaSourceCorpus(root: string): string {
   const chunks: string[] = [];
   const walk = (dir: string): void => {
@@ -112,7 +171,7 @@ function collectNonSchemaSourceCorpus(root: string): string {
         if (!SKIP_DIRS.has(entry.name)) walk(full);
       } else if (entry.isFile() && SRC_FILE_RE.test(entry.name) && !entry.name.endsWith(".d.ts")) {
         const rel = relative(root, full).split(sep).join("/");
-        if (!SCHEMA_FILE_RE.test(rel)) chunks.push(readFileSync(full, "utf8"));
+        if (!SCHEMA_FILE_RE.test(rel)) chunks.push(stripStringLiterals(readFileSync(full, "utf8")));
       }
     }
   };

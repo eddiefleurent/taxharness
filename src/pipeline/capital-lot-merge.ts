@@ -1,49 +1,64 @@
-import { CapitalLotSchema, type TaxReturnInputDraft } from "../tax/core/schemas.js";
+import { type CapitalLot, CapitalLotSchema, type TaxReturnInputDraft } from "../tax/core/schemas.js";
+import {
+  fallbackLotKey,
+  fileKeyLabel,
+  isStructuredLotFormat,
+  nonEmptyTrimmed,
+  reconcileCrossFormatPartition,
+  resolveCapitalLotFormat,
+} from "./broker-lot-reconcile.js";
 import { hasVerifiedLotIdentity, isMaskedAccountId, structuredLotKey } from "./dedupe-lots.js";
-import { accountsConflict } from "./dedupe-payer-index.js";
+import { accountsConflict, canonicalBrokerKey } from "./dedupe-payer-index.js";
+import { isCorrectedDraftRecord, withCorrectedDedupKey } from "./draft-lifecycle-merge.js";
 import type { MergeWarningEntry } from "./iso-merge.js";
 import { carryDroppedLotWithholding, LOT_WITHHOLDING_CONFLICT_MESSAGE } from "./lot-withholding-merge.js";
 import type { PageAuditRecord, PdfSource } from "./types.js";
 
 type DraftCapitalLot = NonNullable<TaxReturnInputDraft["capitalLots"]>[number];
 
-interface CapitalLotMergeResult<T> {
-  records: T[];
-  sources: Partial<Record<number, PdfSource>> | undefined;
-  added: number;
-  skipped: number;
-  keptIncoming: T[];
-  skippedRecords: T[];
-  stateCarriedCount: number;
-  warnings: MergeWarningEntry[];
-}
-
-interface CapitalLotMergeOptions<T> {
-  existingSources?: Partial<Record<number, PdfSource>>;
-  incomingSources?: Partial<Record<number, PdfSource>>;
-  remap?: (source: PdfSource) => PdfSource;
-  uploadMap?: readonly number[];
-  existingFileCount?: number;
-  replayBatch?: boolean;
-  filename?: string;
-  filenameOf?: (lot: T, index: number) => string | undefined;
-  resolveId: (id: string, taken: Set<string>) => string;
+interface AmbiguousCandidate {
+  lot: CapitalLot;
+  exactKey: string;
+  saleKey: string;
+  account: string;
+  brokerKey: string;
+  corrected: boolean;
+  claimed: boolean;
 }
 
 function lotIdOf(record: unknown): string | undefined {
-  if (typeof record !== "object" || record === null || !("id" in record)) return undefined;
-  return typeof record.id === "string" && record.id.length > 0 ? record.id : undefined;
+  return typeof record === "object" && record !== null && "id" in record && typeof record.id === "string" && record.id.length > 0
+    ? record.id
+    : undefined;
 }
 
-function capitalLotKeyOf(record: unknown): string {
+function parseLot(record: unknown): CapitalLot | undefined {
   const parsed = CapitalLotSchema.safeParse(record);
-  if (!parsed.success) return JSON.stringify(["unparsed", record]);
+  return parsed.success ? parsed.data : undefined;
+}
+
+function lotKeyFromParsed(record: unknown, parsed: CapitalLot | undefined): string {
+  const base = parsed
+    ? (() => {
+        try {
+          return structuredLotKey(parsed);
+        } catch {
+          return JSON.stringify(["unkeyed", record]);
+        }
+      })()
+    : JSON.stringify(["unparsed", record]);
+  return isCorrectedDraftRecord(record) ? JSON.stringify([base, "corrected"]) : base;
+}
+
+const capitalLotKeyOf = withCorrectedDedupKey((record: unknown): string => {
+  const parsed = parseLot(record);
+  if (!parsed) return JSON.stringify(["unparsed", record]);
   try {
-    return structuredLotKey(parsed.data);
+    return structuredLotKey(parsed);
   } catch {
     return JSON.stringify(["unkeyed", record]);
   }
-}
+});
 
 function remappedUploadIndex(
   source: PdfSource,
@@ -52,71 +67,138 @@ function remappedUploadIndex(
   existingFileCount: number,
 ): number | undefined {
   if (remap) return remap(source).uploadIndex;
-  if (uploadMap && uploadMap.length > 0) return uploadMap[source.uploadIndex] ?? source.uploadIndex + existingFileCount;
-  return undefined;
+  return uploadMap && uploadMap.length > 0 ? (uploadMap[source.uploadIndex] ?? source.uploadIndex + existingFileCount) : undefined;
 }
 
-function mergeCapitalLots<T extends DraftCapitalLot>(
-  existing: readonly T[],
-  incoming: readonly T[],
-  options: CapitalLotMergeOptions<T>,
-): CapitalLotMergeResult<T> {
+function mergeCapitalLots(
+  existing: readonly DraftCapitalLot[],
+  incoming: readonly DraftCapitalLot[],
+  options: {
+    existingSources?: Partial<Record<number, PdfSource>>;
+    incomingSources?: Partial<Record<number, PdfSource>>;
+    existingFileKeys?: readonly string[];
+    incomingFileKeys?: readonly string[];
+    remap?: (source: PdfSource) => PdfSource;
+    uploadMap?: readonly number[];
+    existingFileCount?: number;
+    replayBatch?: boolean;
+    filename?: string;
+    filenameOf?: (lot: DraftCapitalLot, index: number) => string | undefined;
+    resolveId: (id: string, taken: Set<string>) => string;
+  },
+) {
+  const existingFileCount = options.existingFileCount ?? 0;
   const replayAvailable = new Map<string, number>();
   const replayByBareKey = new Map<string, Array<{ key: string; accountId: string }>>();
-  const duplicateAvailable = new Map<string, number>();
-  for (const record of existing) {
-    const key = capitalLotKeyOf(record);
-    const next = (replayAvailable.get(key) ?? 0) + 1;
-    replayAvailable.set(key, next);
-    duplicateAvailable.set(key, next);
-    const parsed = CapitalLotSchema.safeParse(record);
-    if (parsed.success && parsed.data.accountId) {
-      const bareKey = structuredLotKey({ ...parsed.data, accountId: undefined });
-      const entry = { key, accountId: parsed.data.accountId };
+  const existingParsed = existing.map(parseLot);
+  const existingOrigKeys = existing.map((record, i) => lotKeyFromParsed(record, existingParsed[i]));
+  const existingFormats = existing.map((_, index) => resolveCapitalLotFormat(options.existingSources?.[index], options.existingFileKeys));
+  existingParsed.forEach((parsed, index) => {
+    const key = existingOrigKeys[index] ?? "";
+    replayAvailable.set(key, (replayAvailable.get(key) ?? 0) + 1);
+    if (parsed?.accountId) {
+      const bareKey = lotKeyFromParsed(parsed, { ...parsed, accountId: undefined });
       const list = replayByBareKey.get(bareKey);
+      const entry = { key, accountId: parsed.accountId };
       if (list) list.push(entry);
       else replayByBareKey.set(bareKey, [entry]);
     }
-  }
-  const taken = new Set(existing.flatMap((record) => lotIdOf(record) ?? []));
-  const records: T[] = [...existing];
-  const sources: Partial<Record<number, PdfSource>> = { ...options.existingSources };
-  const existingFileCount = options.existingFileCount ?? 0;
+  });
+
+  const incomingParsed = incoming.map(parseLot);
+  const incomingFormats = incoming.map((_, index) => resolveCapitalLotFormat(options.incomingSources?.[index], options.incomingFileKeys));
+  const incomingIsReplay = incoming.map((_, index) => {
+    const source = options.incomingSources?.[index];
+    const mappedUpload = source ? remappedUploadIndex(source, options.remap, options.uploadMap, existingFileCount) : undefined;
+    return Boolean(options.replayBatch) || (existingFileCount > 0 && mappedUpload !== undefined && mappedUpload < existingFileCount);
+  });
+
+  const incomingPdfVsExisting = reconcileCrossFormatPartition({
+    pdfParsed: incomingParsed,
+    pdfRaw: incoming,
+    pdfMask: (index) => !incomingIsReplay[index] && incomingFormats[index] === "ai-pdf",
+    structParsed: existingParsed,
+    structMask: (index) => isStructuredLotFormat(existingFormats[index]),
+  });
+  const existingPdfVsIncoming = reconcileCrossFormatPartition({
+    pdfParsed: existingParsed,
+    pdfRaw: existing,
+    pdfMask: (index) => existingFormats[index] === "ai-pdf",
+    structParsed: incomingParsed,
+    structMask: (index) => !incomingIsReplay[index] && isStructuredLotFormat(incomingFormats[index]),
+  });
+
+  const records: DraftCapitalLot[] = [];
+  const sources: Partial<Record<number, PdfSource>> = {};
+  const duplicateAvailable = new Map<string, number>();
+  const upgradedReplayKeys = new Map<string, string[]>();
+  const ambiguousCandidates: AmbiguousCandidate[] = [];
+  existing.forEach((origRecord, index) => {
+    if (existingPdfVsIncoming.droppedPdfIndices.has(index)) return;
+    const upgraded = incomingPdfVsExisting.updatedStructured.get(index);
+    const record = upgraded ?? origRecord;
+    const parsed = upgraded ?? existingParsed[index];
+    const src = options.existingSources?.[index];
+    if (src) sources[records.length] = src;
+    records.push(record);
+    const key = lotKeyFromParsed(record, parsed);
+    const origKey = existingOrigKeys[index];
+    if (origKey !== undefined && key !== origKey) {
+      const list = upgradedReplayKeys.get(origKey);
+      if (list) list.push(key);
+      else upgradedReplayKeys.set(origKey, [key]);
+    }
+    duplicateAvailable.set(key, (duplicateAvailable.get(key) ?? 0) + 1);
+    if (parsed) {
+      ambiguousCandidates.push({
+        lot: parsed,
+        exactKey: key,
+        saleKey: fallbackLotKey(parsed),
+        account: nonEmptyTrimmed(parsed.accountId) ?? nonEmptyTrimmed(parsed.accountLast4) ?? "",
+        brokerKey: canonicalBrokerKey(parsed.broker),
+        corrected: isCorrectedDraftRecord(parsed),
+        claimed: false,
+      });
+    }
+  });
+
+  const survivingExistingCount = records.length;
+  const taken = new Set(records.flatMap((record) => lotIdOf(record) ?? []));
   let skipped = 0;
   let verifiedDropped = 0;
   let maskedKept = 0;
   let unverifiedKept = 0;
-  const keptIncoming: T[] = [];
-  const skippedRecords: T[] = [];
+  const keptIncoming: DraftCapitalLot[] = [];
+  const skippedRecords: DraftCapitalLot[] = [];
   const skippedKeyOverrides = new WeakMap<object, string>();
   let warningFilename: string | undefined;
 
-  incoming.forEach((record, index) => {
-    const key = capitalLotKeyOf(record);
+  incoming.forEach((rawRecord, index) => {
+    if (incomingPdfVsExisting.droppedPdfIndices.has(index)) return;
+    const upgraded = existingPdfVsIncoming.updatedStructured.get(index);
+    const record = upgraded ?? rawRecord;
+    const parsed = upgraded ?? incomingParsed[index];
+    const key = lotKeyFromParsed(record, parsed);
     const source = options.incomingSources?.[index];
-    const mappedUpload = source ? remappedUploadIndex(source, options.remap, options.uploadMap, existingFileCount) : undefined;
-    const isReplay =
-      Boolean(options.replayBatch) || (existingFileCount > 0 && mappedUpload !== undefined && mappedUpload < existingFileCount);
 
-    if (isReplay) {
+    if (incomingIsReplay[index]) {
       const replayRemaining = replayAvailable.get(key) ?? 0;
       if (replayRemaining > 0) {
         replayAvailable.set(key, replayRemaining - 1);
+        const upgradedKey = upgradedReplayKeys.get(key)?.shift();
+        if (upgradedKey !== undefined) skippedKeyOverrides.set(record, upgradedKey);
         skipped += 1;
         skippedRecords.push(record);
         return;
       }
-      const parsed = CapitalLotSchema.safeParse(record);
-      if (parsed.success && (!parsed.data.accountId || isMaskedAccountId(parsed.data.accountId))) {
-        const bareKey = structuredLotKey({ ...parsed.data, accountId: undefined });
+      if (parsed && (!parsed.accountId || isMaskedAccountId(parsed.accountId))) {
+        const bareKey = lotKeyFromParsed(parsed, { ...parsed, accountId: undefined });
         const matched = replayByBareKey
           .get(bareKey)
-          ?.find(
-            (candidate) => (replayAvailable.get(candidate.key) ?? 0) > 0 && !accountsConflict(parsed.data.accountId, candidate.accountId),
-          );
+          ?.find((candidate) => (replayAvailable.get(candidate.key) ?? 0) > 0 && !accountsConflict(parsed.accountId, candidate.accountId));
         if (matched !== undefined) {
           replayAvailable.set(matched.key, (replayAvailable.get(matched.key) ?? 0) - 1);
-          skippedKeyOverrides.set(record, matched.key);
+          skippedKeyOverrides.set(record, upgradedReplayKeys.get(matched.key)?.shift() ?? matched.key);
           skipped += 1;
           skippedRecords.push(record);
           return;
@@ -126,18 +208,40 @@ function mergeCapitalLots<T extends DraftCapitalLot>(
       const remaining = duplicateAvailable.get(key) ?? 0;
       if (remaining > 0) {
         duplicateAvailable.set(key, remaining - 1);
-        const parsed = CapitalLotSchema.safeParse(record);
-        const verified = parsed.success && hasVerifiedLotIdentity(parsed.data);
-        const masked = parsed.success && isMaskedAccountId(parsed.data.accountId);
+        const exactCandidate = ambiguousCandidates.find((candidate) => !candidate.claimed && candidate.exactKey === key);
+        if (exactCandidate) exactCandidate.claimed = true;
         warningFilename ??= options.filenameOf?.(record, index) ?? options.filename;
-        if (verified) {
+        if (parsed && hasVerifiedLotIdentity(parsed)) {
           skipped += 1;
           verifiedDropped += 1;
           skippedRecords.push(record);
           return;
         }
-        if (masked) maskedKept += 1;
+        if (parsed && isMaskedAccountId(parsed.accountId)) maskedKept += 1;
         else unverifiedKept += 1;
+      } else if (parsed) {
+        const saleKey = fallbackLotKey(parsed);
+        const incomingAccount = nonEmptyTrimmed(parsed.accountId) ?? nonEmptyTrimmed(parsed.accountLast4) ?? "";
+        const incomingBrokerKey = canonicalBrokerKey(parsed.broker);
+        const incomingVerified = hasVerifiedLotIdentity(parsed);
+        const incomingCorrected = isCorrectedDraftRecord(parsed);
+        const candidate = ambiguousCandidates.find(
+          (item) =>
+            !item.claimed &&
+            item.corrected === incomingCorrected &&
+            item.lot.source === parsed.source &&
+            item.saleKey === saleKey &&
+            (item.lot.owner === undefined || parsed.owner === undefined || item.lot.owner === parsed.owner) &&
+            (item.brokerKey === "" || incomingBrokerKey === "" || item.brokerKey === incomingBrokerKey) &&
+            !accountsConflict(item.account, incomingAccount) &&
+            (!incomingVerified || !hasVerifiedLotIdentity(item.lot)),
+        );
+        if (candidate) {
+          candidate.claimed = true;
+          warningFilename ??= options.filenameOf?.(record, index) ?? options.filename;
+          if (isMaskedAccountId(parsed.accountId) || isMaskedAccountId(candidate.lot.accountId)) maskedKept += 1;
+          else unverifiedKept += 1;
+        }
       }
     }
 
@@ -145,23 +249,34 @@ function mergeCapitalLots<T extends DraftCapitalLot>(
     const id = options.resolveId(recordId ?? `capitalLots-${records.length}`, taken);
     taken.add(id);
     if (source) sources[records.length] = options.remap ? options.remap(source) : source;
-    keptIncoming.push(record);
-    records.push(id !== recordId && typeof record === "object" && record !== null && !Array.isArray(record) ? { ...record, id } : record);
+    const finalRecord =
+      id !== recordId && typeof record === "object" && record !== null && !Array.isArray(record) ? { ...record, id } : record;
+    keptIncoming.push(finalRecord);
+    records.push(finalRecord);
   });
 
-  const { stateCarried, conflicts } = carryDroppedLotWithholding(
+  const { stateCarried: replayStateCarried, conflicts: replayConflicts } = carryDroppedLotWithholding(
     records,
-    existing.length,
+    survivingExistingCount,
     skippedRecords,
     (record) => skippedKeyOverrides.get(record) ?? capitalLotKeyOf(record),
   );
+  const stateCarried = new Set<DraftCapitalLot>([
+    ...replayStateCarried,
+    ...incomingPdfVsExisting.stateCarried,
+    ...existingPdfVsIncoming.stateCarried,
+  ]);
+  const conflicts = replayConflicts + incomingPdfVsExisting.withholdingConflicts + existingPdfVsIncoming.withholdingConflicts;
+  const crossFormatSkipped = [...incomingPdfVsExisting.skipped, ...existingPdfVsIncoming.skipped];
+  const allSkippedRecords = [...skippedRecords, ...crossFormatSkipped];
   const warnings: MergeWarningEntry[] = [];
   const filename = warningFilename ?? options.filename ?? "Add to current return";
   const label = warningFilename ?? options.filename ?? "the new upload";
+  const ambiguousTail = "cannot establish the same account. Compare the source files before filing.";
   if (maskedKept > 0) {
     warnings.push({
       filename,
-      message: `${maskedKept} lot(s) in ${label} match an earlier lot except for a masked account identifier. TaxHarness kept them because a masked identifier cannot establish the same account. Compare the source files before filing.`,
+      message: `${maskedKept} lot(s) in ${label} match an earlier lot except for a masked account identifier. TaxHarness kept them because a masked identifier ${ambiguousTail}`,
     });
   }
   if (unverifiedKept > 0) {
@@ -176,37 +291,26 @@ function mergeCapitalLots<T extends DraftCapitalLot>(
       message: `${verifiedDropped} lot(s) in ${label} duplicate lots from an earlier upload and were dropped. Check that the uploaded files do not overlap.`,
     });
   }
-
   if (conflicts > 0) warnings.push({ filename, message: `${conflicts} ${LOT_WITHHOLDING_CONFLICT_MESSAGE}` });
+  warnings.push(...incomingPdfVsExisting.warnings, ...existingPdfVsIncoming.warnings);
 
   const hasSources = options.existingSources !== undefined || Object.keys(sources).length > 0;
   return {
     records,
     sources: hasSources ? sources : undefined,
-    added: records.length - existing.length,
-    skipped,
+    survivingExistingCount,
+    added: keptIncoming.length,
+    skipped: skipped + crossFormatSkipped.length,
     keptIncoming,
-    skippedRecords: skippedRecords.filter((record) => !stateCarried.has(record)),
+    skippedRecords: allSkippedRecords.filter((record) => !stateCarried.has(record)),
     stateCarriedCount: stateCarried.size,
     warnings,
   };
 }
 
-function fileKeyLabel(fileKey: string | undefined): string | undefined {
-  if (!fileKey) return undefined;
-  if (fileKey.startsWith("[")) {
-    try {
-      const parsed: unknown = JSON.parse(fileKey);
-      if (Array.isArray(parsed) && typeof parsed[0] === "string" && parsed[0].length > 0) return parsed[0];
-    } catch {
-      return fileKey;
-    }
-  }
-  return fileKey;
-}
-
 interface DraftCapitalLotsBase {
   taxInput: { capitalLots?: readonly DraftCapitalLot[] };
+  fileKeys?: readonly string[];
   recordSources?: { capitalLots?: Partial<Record<number, PdfSource>> };
 }
 
@@ -227,23 +331,16 @@ export function mergeDraftCapitalLots(
     remap?: (source: PdfSource) => PdfSource;
     resolveId: (id: string, taken: Set<string>) => string;
   },
-): {
-  rows: DraftCapitalLot[] | undefined;
-  sources: Partial<Record<number, PdfSource>> | undefined;
-  added: number;
-  skipped: number;
-  skippedRecords: DraftCapitalLot[];
-  stateCarriedCount: number;
-  warnings: MergeWarningEntry[];
-} {
+) {
   const existing = base.taxInput.capitalLots;
-  const incoming = batch.taxInput.capitalLots ?? [];
   const batchKeys = batch.fileKeys ?? [];
   const firstNewIndex = context.uploadMap.findIndex((mapped) => mapped >= context.offset);
   const defaultFilename = fileKeyLabel(firstNewIndex >= 0 ? batchKeys[firstNewIndex] : batchKeys[0]) ?? batch.audit?.[0]?.filename;
-  const merged = mergeCapitalLots(existing ?? [], incoming, {
+  const merged = mergeCapitalLots(existing ?? [], batch.taxInput.capitalLots ?? [], {
     existingSources: base.recordSources?.capitalLots,
     incomingSources: batch.records?.capitalLots,
+    existingFileKeys: base.fileKeys,
+    incomingFileKeys: batch.fileKeys,
     remap: context.remap,
     uploadMap: context.uploadMap,
     existingFileCount: context.offset,
@@ -258,8 +355,10 @@ export function mergeDraftCapitalLots(
   return {
     rows: merged.added > 0 || existing !== undefined ? merged.records : undefined,
     sources: merged.sources,
+    survivingExistingCount: merged.survivingExistingCount,
     added: merged.added,
     skipped: merged.skipped,
+    keptIncoming: merged.keptIncoming,
     skippedRecords: merged.skippedRecords,
     stateCarriedCount: merged.stateCarriedCount,
     warnings: merged.warnings,

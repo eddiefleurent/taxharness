@@ -72,11 +72,15 @@ def charitable_gifts_full_model(
     rr_fmv_l = _line_nonneg(rr_fmv, mode)
     rr_bas_l = _line_nonneg(rr_basis, mode)
     rr_eff = If(rr_fmv_l > 0, _min2(rr_cert_l, rr_fmv_l), rr_cert_l)
-    rr_raw = If(has_rr, If(rr_lt, rr_eff, _min2(rr_eff, rr_bas_l)), IntVal(0))
-    rr_no_appraisal = And(has_rr, rr_raw > APPRAISAL_THRESHOLD, Not(rr_appraised))
-    rr_allowed = rr_raw if mutant == "ignore_rr_appraisal_gate" else If(rr_no_appraisal, IntVal(0), rr_raw)
-    rr_30 = If(And(has_rr, rr_lt), rr_allowed, IntVal(0))
-    rr_50 = If(And(has_rr, Not(rr_lt)), rr_allowed, IntVal(0))
+    rr_raw = If(rr_lt, rr_eff, _min2(rr_eff, rr_bas_l))
+    rr_disallowed = (
+        BoolVal(False)
+        if mutant == "ignore_rr_appraisal_gate"
+        else And(has_rr, Not(rr_appraised), rr_raw > APPRAISAL_THRESHOLD)
+    )
+    rr_allowed = If(And(has_rr, Not(rr_disallowed)), rr_raw, IntVal(0))
+    rr_30 = If(rr_lt, rr_allowed, IntVal(0))
+    rr_50 = If(Not(rr_lt), rr_allowed, IntVal(0))
     rr_ded = rr_30 + rr_50
 
     art_fmv_l = _line_nonneg(art_fmv, mode)
@@ -141,7 +145,7 @@ def charitable_gifts_full_model(
         warnAppraisal=needs_appraisal,
         warnSectionA=warn_section_a,
         warnCga1099R=warn_cga_1099r,
-        warnRrNoAppraisal=rr_no_appraisal,
+        warnRrAppraisal=rr_disallowed,
     )
     sb_tol = 1 if mode == "cents" else 100
     law = And(
@@ -169,9 +173,9 @@ def charitable_gifts_full_model(
             ),
             Not(needs_appraisal),
         ),
-        Implies(Not(has_rr), And(rr_30 == 0, rr_50 == 0)),
-        Implies(And(has_rr, rr_raw > APPRAISAL_THRESHOLD, Not(rr_appraised)), And(rr_30 == 0, rr_50 == 0, rr_no_appraisal)),
-        Implies(And(has_rr, Or(rr_raw <= APPRAISAL_THRESHOLD, rr_appraised)), And(Not(rr_no_appraisal), rr_ded == rr_raw)),
+        Implies(Not(has_rr), And(rr_30 == 0, rr_50 == 0, Not(rr_disallowed))),
+        Implies(And(has_rr, Not(rr_appraised), rr_raw > APPRAISAL_THRESHOLD), And(rr_30 == 0, rr_50 == 0, rr_disallowed)),
+        Implies(And(has_rr, Or(rr_appraised, rr_raw <= APPRAISAL_THRESHOLD)), And(rr_ded == rr_raw, Not(rr_disallowed))),
         Implies(Not(has_life), life_50 == 0),
         Implies(Not(has_ce), And(ce_pool == 0, Not(ce_100))),
     )
@@ -180,12 +184,12 @@ def charitable_gifts_full_model(
 
 def prove_charitable_gifts_sync() -> None:
     iv = Ints("cgf_m cgf_gn cgf_cf cgf_cp cgf_cb cgf_rc cgf_rf cgf_rb cgf_af cgf_ab cgf_lf cgf_lb cgf_ef cgf_ec")
-    bv = [Bool(f"cgf_b{k}") for k in range(14)]
+    bv = [Bool(f"cgf_b{k}") for k in range(13)]
     dom = [iv[0] >= -100, iv[0] <= 10_000, *[And(v >= 0, v <= 20_000_000) for v in iv[1:]]]
     for mode in ROUNDING_MODES:
         _, law = charitable_gifts_full_model(
             iv[0], iv[1], bv[0], bv[1], iv[2], iv[3], iv[4], bv[2], bv[3], bv[4],
-            bv[5], iv[5], iv[6], iv[7], bv[6], bv[13],
+            bv[5], iv[5], iv[6], iv[7], bv[6], Bool("cgf_ra"),
             bv[7], iv[8], iv[9], bv[8], bv[9],
             bv[10], iv[10], iv[11], bv[11],
             bv[12], iv[12], iv[13], Bool("cgf_bf"), mode,
@@ -194,7 +198,7 @@ def prove_charitable_gifts_sync() -> None:
         for mut in ("drop_sale_basis", "ignore_1099r_8949_dedupe", "appraisal_ge", "ignore_rr_appraisal_gate"):
             _, bad = charitable_gifts_full_model(
                 iv[0], iv[1], bv[0], bv[1], iv[2], iv[3], iv[4], bv[2], bv[3], bv[4],
-                bv[5], iv[5], iv[6], iv[7], bv[6], bv[13],
+                bv[5], iv[5], iv[6], iv[7], bv[6], Bool("cgf_ra"),
                 bv[7], iv[8], iv[9], bv[8], bv[9],
                 bv[10], iv[10], iv[11], bv[11],
                 bv[12], iv[12], iv[13], Bool("cgf_bf"), mode, mutant=mut,
@@ -243,19 +247,19 @@ def charitable_gifts_sync_cases() -> list[dict]:
         {"cga": {"propertyType": "appreciated_property", "fmv": 700_000, "pv": 200_000, "basis": 700_000, "lt": True}},
         {"cga": {"propertyType": "appreciated_property", "fmv": 700_001, "pv": 200_000, "basis": 700_001, "lt": True}},
         {"cga": {"propertyType": "appreciated_property", "fmv": 700_001, "pv": 200_000, "basis": 700_001, "lt": False}},
-        # Residence remainder: propFmv=0, propFmv=1, propFmv>cert, propFmv<cert, LT vs ST (eff<basis vs basis<eff), 500_000 vs 500_001
+        # Residence remainder: propFmv=0, propFmv=1, propFmv>cert, propFmv<cert, LT vs ST, 500_000 vs 500_001, appraised vs unappraised
         {"rr": {"cert": 500_000, "fmv": 0, "basis": 200_000, "lt": True}},
         {"rr": {"cert": 500_001, "fmv": 0, "basis": 200_000, "lt": True}},
+        {"rr": {"cert": 500_000, "fmv": 0, "basis": 200_000, "lt": True, "appraised": False}},
+        {"rr": {"cert": 500_001, "fmv": 0, "basis": 200_000, "lt": True, "appraised": False}},
         {"rr": {"cert": 600_000, "fmv": 1, "basis": 200_000, "lt": True}},
         {"rr": {"cert": 400_000, "fmv": 600_000, "basis": 300_000, "lt": False}},
         {"rr": {"cert": 600_000, "fmv": 500_000, "basis": 700_000, "lt": False}},
+        {"rr": {"cert": 600_000, "fmv": 500_000, "basis": 700_000, "lt": False, "appraised": False}},
+        {"rr": {"cert": 600_000, "fmv": 500_001, "basis": 500_000, "lt": False, "appraised": False}},
         {"rr": {"cert": 600_000, "fmv": 500_001, "basis": 500_001, "lt": False}},
-        {"rr": {"cert": 500_000, "fmv": 0, "basis": 200_000, "lt": True, "appraised": False}},
-        {"rr": {"cert": 500_001, "fmv": 0, "basis": 200_000, "lt": True, "appraised": False}},
-        {"rr": {"cert": 500_100, "fmv": 0, "basis": 200_000, "lt": True, "appraised": False}},
-        {"rr": {"cert": 600_000, "fmv": 500_000, "basis": 500_000, "lt": False, "appraised": False}},
         {"rr": {"cert": 600_000, "fmv": 500_001, "basis": 500_001, "lt": False, "appraised": False}},
-        {"rr": {"cert": 600_000, "fmv": 500_100, "basis": 500_100, "lt": False, "appraised": False}},
+        {"generalNonCash": 100_000, "rr": {"cert": 600_000, "fmv": 1_000_000, "basis": 400_000, "lt": True, "appraised": False}},
         # Museum art: related+LT, related+ST, unrelated+LT, fmv<basis vs basis<fmv, 500_000 vs 500_001
         {"art": {"fmv": 500_000, "basis": 200_000, "rel": True, "lt": True}},
         {"art": {"fmv": 500_001, "basis": 200_000, "rel": True, "lt": True}},
@@ -345,6 +349,6 @@ def charitable_gifts_sync_expected(case: dict) -> dict:
         mode,
     )
     v = concrete_values(fields)
-    for k in ("conservationIs100Pct", "warnAppraisal", "warnSectionA", "warnCga1099R", "warnRrNoAppraisal"):
+    for k in ("conservationIs100Pct", "warnAppraisal", "warnSectionA", "warnCga1099R", "warnRrAppraisal"):
         v[k] = bool(v[k])
     return v

@@ -106,12 +106,13 @@ export function calculateSpecializedCharitableGifts(
     const certVal = line(rr.certifiedRemainderValueCents);
     const propFmv = line(rr.propertyFmvCents);
     const effectiveVal = propFmv > 0 ? Math.min(certVal, propFmv) : certVal;
-    const rawDeduction = rr.heldLongTerm ? effectiveVal : Math.min(effectiveVal, line(rr.adjustedBasisCents));
-    const allowedDeduction = rawDeduction > FORM_8283_APPRAISAL_THRESHOLD_CENTS && !rr.qualifiedAppraisalObtained ? 0 : rawDeduction;
-    if (rr.heldLongTerm) {
-      residenceRemainder30Cents = allowedDeduction;
-    } else {
-      residenceRemainder50Cents = allowedDeduction;
+    const candidate = rr.heldLongTerm ? effectiveVal : Math.min(effectiveVal, line(rr.adjustedBasisCents));
+    if (rr.qualifiedAppraisalObtained || candidate <= FORM_8283_APPRAISAL_THRESHOLD_CENTS) {
+      if (rr.heldLongTerm) {
+        residenceRemainder30Cents = candidate;
+      } else {
+        residenceRemainder50Cents = candidate;
+      }
     }
   }
 
@@ -184,14 +185,14 @@ export function specializedCharitableWarnings(input: ScheduleAInput, math: LineM
     const certVal = line(rr.certifiedRemainderValueCents);
     const propFmv = line(rr.propertyFmvCents);
     const effectiveVal = propFmv > 0 ? Math.min(certVal, propFmv) : certVal;
-    const rawDeduction = rr.heldLongTerm ? effectiveVal : Math.min(effectiveVal, line(rr.adjustedBasisCents));
-    if (rawDeduction > FORM_8283_APPRAISAL_THRESHOLD_CENTS && !rr.qualifiedAppraisalObtained) {
+    const rawRemainderCents = rr.heldLongTerm ? effectiveVal : Math.min(effectiveVal, line(rr.adjustedBasisCents));
+    if (!rr.qualifiedAppraisalObtained && rawRemainderCents > FORM_8283_APPRAISAL_THRESHOLD_CENTS) {
       warnings.push({
-        code: "CHARITABLE_RESIDENCE_REMAINDER_NO_APPRAISAL",
-        message: `Residence remainder charitable gift (${formatUsd(rawDeduction)}) exceeds $5,000 and was disallowed under IRC section 170(f)(11)(C) because qualifiedAppraisalObtained is false. Obtain a qualified appraisal and attach Form 8283 Section B to claim the deduction.`,
+        code: "RESIDENCE_REMAINDER_APPRAISAL_REQUIRED",
+        message: `Remainder interest charitable deduction of ${formatUsd(rawRemainderCents)} exceeds $5,000 and is disallowed under IRC section 170(f)(11)(C) without a qualified appraisal and Form 8283 Section B.`,
       });
     } else {
-      residenceRemainderDeductionCents = rawDeduction;
+      residenceRemainderDeductionCents = rawRemainderCents;
     }
   }
   const art = input.museumArtGift;

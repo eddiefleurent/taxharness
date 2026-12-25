@@ -192,3 +192,13 @@ export function sanitizeSubmittedDiagnostics(
     });
   return { needsReview: redact(findings), warnings: redact(warnings) };
 }
+
+export function pushIsoMergeWarnings(
+  iso: { warnings: readonly { message: string }[]; lifecycleWarnings: readonly { message: string }[] },
+  warningsList: Finding[],
+): void {
+  const lifecycle = new Set(iso.lifecycleWarnings);
+  for (const w of iso.warnings) {
+    warningsList.push({ code: lifecycle.has(w) ? "statement_lifecycle" : "iso_bargain_element_conflict", message: w.message });
+  }
+}

@@ -27,6 +27,7 @@ export interface CommandRunContext {
   isCi: boolean;
   progress: PrCheckProgress;
   z3CapturePath?: string;
+  formalConcurrency?: number;
 }
 
 interface CommandHooks {
@@ -103,13 +104,21 @@ export function failOnStderrEnv(): NodeJS.ProcessEnv {
 
 const MAX_FORMAL_WORKERS = 4;
 
-function formalWorkerEnv(): NodeJS.ProcessEnv {
-  return { TAXHARNESS_FORMAL_WORKERS: String(Math.min(MAX_FORMAL_WORKERS, availableParallelism())), ...process.env };
+export function resolveFormalWorkers(cpus: number = availableParallelism(), concurrentSteps = 1): number {
+  const total = Math.max(1, Math.min(MAX_FORMAL_WORKERS, cpus));
+  return Math.max(1, Math.floor(total / Math.max(1, concurrentSteps)));
+}
+
+function formalWorkerEnv(context: CommandRunContext): NodeJS.ProcessEnv {
+  return {
+    TAXHARNESS_FORMAL_WORKERS: String(resolveFormalWorkers(availableParallelism(), context.formalConcurrency ?? 1)),
+    ...process.env,
+  };
 }
 
 function stepEnv(step: PrCheckStepPlan, context: CommandRunContext): NodeJS.ProcessEnv {
   if (step.kind === "tests") return failOnStderrEnv();
-  if (step.kind === "export-gates" || step.kind === "formal-states-txf") return formalWorkerEnv();
+  if (step.kind === "export-gates" || step.kind === "formal-states-txf") return formalWorkerEnv(context);
   if (
     (step.kind === "formal-z3" || step.kind === "formal-conservation") &&
     context.z3CapturePath !== undefined &&

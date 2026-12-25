@@ -58,6 +58,9 @@ const AdoptionCarryforwardSchema = z.object({
 export const AdoptionCreditInputSchema = z.strictObject({
   children: z.array(AdoptionChildSchema).max(20).default([]),
   carryforwards: z.array(AdoptionCarryforwardSchema).max(10).default([]),
+  mfsLivedApartException: falseBool.describe(
+    "Set true for married filing separately returns meeting the IRC 23(f)(1) / 21(e)(4) lived-apart exception (lived apart from spouse during the last 6 months, eligible child lived in your home over half the year, and you paid over half the cost of keeping up the home).",
+  ),
 });
 export type AdoptionCreditInput = z.infer<typeof AdoptionCreditInputSchema>;
 

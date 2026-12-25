@@ -16,6 +16,11 @@ export const FEDERAL_BREAKS_WARNING_READINESS_POLICY = {
     confirmLabel: "Confirm as accurate",
     confirmedSummary: "Charitable gift annuity Form 1099-R and Schedule D reporting confirmed",
   },
+  RESIDENCE_REMAINDER_APPRAISAL_REQUIRED: {
+    disposition: "blocking",
+    manualStep:
+      "Obtain a qualified appraisal and complete IRS Form 8283 Section B (Parts IV and V) under IRC section 170(f)(11)(C) before claiming a residence remainder charitable deduction over $5,000, or remove the unappraised gift.",
+  },
   OIL_GAS_ROYALTY_SCHEDULE_E: {
     disposition: "confirmable",
     manualStep:
@@ -87,13 +92,6 @@ export const FEDERAL_BREAKS_WARNING_READINESS_POLICY = {
       "Complete an engineering-based cost segregation study and set studyCompleted to true to claim accelerated depreciation, or confirm that depreciating the full building over its parent recovery period is intended.",
     confirmLabel: "Confirm as accurate",
     confirmedSummary: "Incomplete cost segregation study deferral confirmed",
-  },
-  CHARITABLE_RESIDENCE_REMAINDER_NO_APPRAISAL: {
-    disposition: "confirmable",
-    manualStep:
-      "Obtain a qualified appraisal under IRC section 170(f)(11)(C) and set qualifiedAppraisalObtained to true with Form 8283 Section B, or confirm that the disallowed residence remainder deduction is accurate.",
-    confirmLabel: "Confirm as accurate",
-    confirmedSummary: "Disallowed residence remainder gift without appraisal confirmed",
   },
   FORM_5695_EXTERIOR_DOORS_UNITEMIZED: {
     disposition: "confirmable",

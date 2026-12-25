@@ -17,6 +17,7 @@ import {
   Form1099NecSchema,
   Form1099RSchema,
   Form1099SaSchema,
+  Form3921ExerciseSchema,
   FormSSA1099Schema,
   FormW2GSchema,
   type TaxReturnInput,
@@ -320,9 +321,31 @@ const ALL_SIXTEEN_CASES: KindCase[] = [
     readAmount: (d) => (d.scheduleK1s ?? []).reduce((s, r) => s + (r.ordinaryBusinessCents ?? 0), 0),
     count: (d) => d.scheduleK1s?.length ?? 0,
   },
+  {
+    label: "isoExercises",
+    make: (a, c, acct = "1117") => ({
+      isoBargainElementCents: a,
+      isoExercises: [
+        Form3921ExerciseSchema.parse({
+          id: c ? "iso-c" : "iso-o",
+          corporation: "Acme Corp",
+          dateGranted: "2022-01-15",
+          dateExercised: "2025-03-15",
+          exercisePricePerShareMicros: 10_000_000,
+          fmvPerShareAtExerciseMicros: 10_000_000 + a * 10,
+          sharesTransferred: 1000,
+          bargainElementCents: a,
+          corrected: c,
+          accountLast4: acct,
+        }),
+      ],
+    }),
+    readAmount: (d) => d.isoBargainElementCents ?? 0,
+    count: (d) => d.isoExercises?.length ?? 0,
+  },
 ];
 
-describe("cross-batch lifecycle reconciliation across all 16 form kinds", () => {
+describe("cross-batch lifecycle reconciliation across all 17 form kinds", () => {
   it.each(ALL_SIXTEEN_CASES)("supersedes original with corrected record in sequential mergeDraftBatch for $label", (spec) => {
     const first = mergeDraftBatch(batchOf(draftOf()), incomingOf(draftOf(spec.make(1_000_000, false)), ["orig.pdf"]));
     expect(spec.count(first.taxInput)).toBe(1);
