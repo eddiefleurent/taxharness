@@ -6,6 +6,48 @@ import { parsePositiveInt } from "./pr-check-progress.js";
 import { planTestRun, recordTestPasses, type TestCachePlan } from "./test-cache.js";
 import { eligible } from "./test-fast-eligibility.js";
 
+const BUN_REPORT_STRICT =
+  /^([.]+)\n\n(\d+) pass\n(?:(\d+) skip\n)?0 fail\n(?:\d+ expect\(\) calls\n)?Ran (\d+) tests? across (\d+) files?\. \[[\d.]+m?s\]\n$/;
+const BUN_REPORT_TAIL =
+  /(?:^|\n)([.]+)\n\n(\d+) pass\n(?:(\d+) skip\n)?0 fail\n(?:\d+ expect\(\) calls\n)?Ran (\d+) tests? across (\d+) files?\. \[[\d.]+m?s\]\n$/;
+
+function isValidBunReport(stderr: string, expectedFiles: number, failOnStderr: boolean): boolean {
+  const report = (failOnStderr ? BUN_REPORT_STRICT : BUN_REPORT_TAIL).exec(stderr);
+  if (!report) return false;
+  const totalTests = Number(report[2]) + Number(report[3] ?? 0);
+  return report[1]?.length === totalTests && totalTests === Number(report[4]) && Number(report[5]) === expectedFiles;
+}
+
+export function runBunFastLane(
+  files: readonly string[],
+  options: { cwd?: string; env?: NodeJS.ProcessEnv; failOnStderr?: boolean; stdoutStream?: NodeJS.WritableStream } = {},
+): Promise<{ exitCode: number; passed: string[] }> {
+  if (files.length === 0) return Promise.resolve({ exitCode: 0, passed: [] });
+  const env = Object.fromEntries(Object.entries(options.env ?? process.env).filter(([key]) => key !== "GITHUB_ACTIONS"));
+  const failOnStderr = options.failOnStderr ?? true;
+  const stdoutStream = options.stdoutStream ?? process.stderr;
+  const args = ["test", "--dots", ...files.map((file) => `./${file}`)];
+  return new Promise((done) => {
+    const child = spawn("bun", args, { cwd: options.cwd, env, stdio: ["ignore", "pipe", "pipe"] });
+    let stderr = "";
+    child.stdout.on("data", (chunk) => stdoutStream.write(chunk));
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+      stderr += chunk;
+    });
+    child.on("error", (error) => {
+      console.error(error.message);
+      done({ exitCode: 1, passed: [] });
+    });
+    child.on("close", (code) => {
+      if (code === 0 && isValidBunReport(stderr, files.length, failOnStderr)) {
+        return done({ exitCode: 0, passed: [...files] });
+      }
+      console.error(stderr || "Missing test report");
+      done({ exitCode: code && code !== 0 ? code : 1, passed: [] });
+    });
+  });
+}
+
 function run(command: string, args: string[], env: NodeJS.ProcessEnv) {
   return new Promise<boolean>((done) => {
     const child = spawn(command, args, { env, stdio: ["ignore", "pipe", "pipe"] });
@@ -19,18 +61,7 @@ function run(command: string, args: string[], env: NodeJS.ProcessEnv) {
       done(false);
     });
     child.on("close", (code) => {
-      if (command === "bun") {
-        const report =
-          /^([.]+)\n\n(\d+) pass\n0 fail\n(?:\d+ expect\(\) calls\n)?Ran (\d+) tests? across (\d+) files?\. \[[\d.]+m?s\]\n$/.exec(stderr);
-        if (
-          code === 0 &&
-          report &&
-          report[1]?.length === Number(report[2]) &&
-          report[2] === report[3] &&
-          Number(report[4]) === args.length - 2
-        )
-          return done(true);
-      } else if (code === 0 && !stderr) return done(true);
+      if (code === 0 && !stderr) return done(true);
       console.error(stderr || "Missing test report");
       done(false);
     });
@@ -69,13 +100,9 @@ async function execute(
   onPass?: (passedFiles: readonly string[]) => void,
 ) {
   if (fast) {
-    const ok = await run(
-      "bun",
-      ["test", "--dots", ...files.map((file) => `./${file}`)],
-      Object.fromEntries(Object.entries(env).filter(([key]) => key !== "GITHUB_ACTIONS")),
-    );
-    if (ok) onPass?.(files);
-    return ok;
+    const result = await runBunFastLane(files, { env, failOnStderr: true });
+    if (result.exitCode === 0) onPass?.(result.passed);
+    return result.exitCode === 0;
   }
   const dir = mkdtempSync(join(tmpdir(), "taxharness-vite-"));
   try {
