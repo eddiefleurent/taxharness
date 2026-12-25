@@ -27,7 +27,7 @@ import { runLossAmendment } from "./formal/z3/bun_sync_runner_loss_amendment.js"
 import { runReconcilers } from "./formal/z3/bun_sync_runner_reconcilers.js";
 import { runForm8582Activities } from "./formal/z3/bun_sync_form8582_activities.js";
 import { runForm461, runWorksheetB } from "./formal/z3/bun_sync_business_loss_credit_rows.js";
-import { evalFormCollectionExpansionRow } from "./formal/z3/bun_sync_form_collection_expansion.js";
+import { evalFormCollectionExpansionRow } from "./formal/z3/bun_sync_form_collection_expansion.js"; import { evalFederalStateAllocationsRow } from "./formal/z3/bun_sync_federal_state_allocations.js";
 import { runScheduleAValidation } from "./formal/z3/bun_sync_runner_schedule_a_validation.js";
 import { runCoreSyncChecks } from "./formal/z3/bun_sync_runner_core_checks.js";
 import { runCoreFederalSync } from "./formal/z3/bun_sync_runner_core_federal.js"; import { runCreditsFormsSync } from "./formal/z3/bun_sync_runner_credits_forms.js";
@@ -792,7 +792,7 @@ const printedTariffs = input.printedTariffs.map((c) => {
   };
 });
 const { form8959, form8960, form8949, form8880, form8863, form8839, eic, creditWaterfall } = runFederalGroup(input.extraForms, taxInput);
-const formCollectionExpansion = (input.extraForms.formCollectionExpansion ?? []).map(evalFormCollectionExpansionRow);
-return { qdcg, scheduleDWorksheet, qbi, carry, scheduleA, form8582, hsa, dependent, se, form1116, form1116Baskets, form6251, form8606, retirement, form2210, form2441, obbb, qbiMulti, form461, schedule8812WorksheetB, formCollectionExpansion, form8582Activities, form8962, socialSecurity, tapers, printedTariffs, form8959, form8960, form8949, form8880, form8863, form8839, eic, creditWaterfall, ...runLossAmendment(input.extraForms), ...runReconcilers(input.extraForms), ...runCoreFederalSync(input.extraForms), ...runCreditsFormsSync(input.extraForms) };
+const formCollectionExpansion = (input.extraForms.formCollectionExpansion ?? []).map(evalFormCollectionExpansionRow); const federalStateAllocations = (input.extraForms.federalStateAllocations ?? []).map(evalFederalStateAllocationsRow);
+return { qdcg, scheduleDWorksheet, qbi, carry, scheduleA, form8582, hsa, dependent, se, form1116, form1116Baskets, form6251, form8606, retirement, form2210, form2441, obbb, qbiMulti, form461, schedule8812WorksheetB, formCollectionExpansion, federalStateAllocations, form8582Activities, form8962, socialSecurity, tapers, printedTariffs, form8959, form8960, form8949, form8880, form8863, form8839, eic, creditWaterfall, ...runLossAmendment(input.extraForms), ...runReconcilers(input.extraForms), ...runCoreFederalSync(input.extraForms), ...runCreditsFormsSync(input.extraForms) };
 }
 if (import.meta.main) console.log(JSON.stringify(runReplayInput(JSON.parse(await Bun.stdin.text()))));
