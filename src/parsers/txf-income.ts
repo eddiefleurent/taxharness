@@ -112,9 +112,23 @@ function hasExplicitPayerName(bucket: IncomeBucket): boolean {
   return bucket.hasExplicitPayer && normalizePayer(bucket.payer).length > 0;
 }
 
-function hasCompatiblePayer(primary: IncomeBucket, secondary: IncomeBucket): boolean {
+function canAdoptSecondaryPayer(group: readonly IncomeBucket[], primaries: readonly IncomeBucket[]): boolean {
+  const [primary] = primaries;
+  if (primaries.length !== 1 || !primary || hasExplicitPayerName(primary)) return false;
+  const secondaryNames = group.filter((bucket) => bucket !== primary && hasExplicitPayerName(bucket));
+  return new Set(secondaryNames.map((bucket) => normalizePayer(bucket.payer))).size === 1;
+}
+
+function hasCompatiblePayer(primary: IncomeBucket, secondary: IncomeBucket, adoptsPayer: boolean): boolean {
   if (!hasExplicitPayerName(secondary)) return true;
-  return hasExplicitPayerName(primary) && normalizePayer(primary.payer) === normalizePayer(secondary.payer);
+  if (!hasExplicitPayerName(primary)) return adoptsPayer;
+  return normalizePayer(primary.payer) === normalizePayer(secondary.payer);
+}
+
+function adoptPayer(dst: IncomeBucket, src: IncomeBucket): void {
+  if (hasExplicitPayerName(dst) || !hasExplicitPayerName(src)) return;
+  dst.payer = src.payer;
+  dst.hasExplicitPayer = true;
 }
 
 function isUnresolvedPayer(secondary: IncomeBucket, primaries: readonly IncomeBucket[]): boolean {
@@ -137,6 +151,7 @@ function mergeIntBucket(dst: IntBucket, src: IntBucket): void {
     }
   }
   dst.firstRow = Math.min(dst.firstRow, src.firstRow);
+  adoptPayer(dst, src);
 }
 
 function mergeDivBucket(dst: DivBucket, src: DivBucket): void {
@@ -147,6 +162,7 @@ function mergeDivBucket(dst: DivBucket, src: DivBucket): void {
     }
   }
   dst.firstRow = Math.min(dst.firstRow, src.firstRow);
+  adoptPayer(dst, src);
 }
 
 function formatUnmergedWarning(bucket: IncomeBucket, matchCount: number, primaryCount: number): string {
@@ -172,9 +188,10 @@ function reconcileIntBuckets(buckets: Map<string, IntBucket>, pushWarning: (mess
   const merged = new Set<IntBucket>();
   for (const group of groupByCopyLine(buckets.values()).values()) {
     const primaries = group.filter(isPrimaryInt);
+    const adoptsPayer = canAdoptSecondaryPayer(group, primaries);
     for (const bucket of group) {
       if (isPrimaryInt(bucket)) continue;
-      const compatiblePrimaries = primaries.filter((primary) => hasCompatiblePayer(primary, bucket));
+      const compatiblePrimaries = primaries.filter((primary) => hasCompatiblePayer(primary, bucket, adoptsPayer));
       if (compatiblePrimaries.length === 1 && compatiblePrimaries[0]) {
         mergeIntBucket(compatiblePrimaries[0], bucket);
         merged.add(bucket);
@@ -201,9 +218,10 @@ function reconcileDivBuckets(buckets: Map<string, DivBucket>, pushWarning: (mess
   const merged = new Set<DivBucket>();
   for (const group of groupByCopyLine(buckets.values()).values()) {
     const primaries = group.filter(isPrimaryDiv);
+    const adoptsPayer = canAdoptSecondaryPayer(group, primaries);
     for (const bucket of group) {
       if (isPrimaryDiv(bucket)) continue;
-      const compatiblePrimaries = primaries.filter((primary) => hasCompatiblePayer(primary, bucket));
+      const compatiblePrimaries = primaries.filter((primary) => hasCompatiblePayer(primary, bucket, adoptsPayer));
       const candidates = matchingDivPrimaries(bucket, compatiblePrimaries);
       if (candidates.length === 1 && candidates[0]) {
         mergeDivBucket(candidates[0], bucket);

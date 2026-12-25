@@ -120,13 +120,64 @@ describe("TXF box-description memos and named secondary payers", () => {
     );
   });
 
-  it("warns instead of merging a named secondary into a lone unnamed primary", () => {
-    const parsed = parseTxf(txfDocument([txfRecord(287, 40_000), txfRecord(288, 25_000, { payer: "Bank C" })], "Header Bank"));
-    expect(parsed.form1099Ints.map((f) => [f.payer, f.box1InterestCents, f.box3UsTreasuryInterestCents])).toEqual([
-      ["Header Bank", 40_000, 0],
-      ["Bank C", 0, 25_000],
+  it("merges a named secondary into a lone unnamed primary and adopts its payer", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1_000, max: 500_000 }),
+        fc.integer({ min: 1, max: 100 }),
+        fc.boolean(),
+        (ordinaryCents, qualPct, secondaryFirst) => {
+          const qualifiedCents = Math.max(1, Math.floor((ordinaryCents * qualPct) / 100));
+          const records = [txfRecord(286, ordinaryCents), txfRecord(683, qualifiedCents, { payer: "Fund C" })];
+          const parsed = parseTxf(txfDocument(secondaryFirst ? [...records].reverse() : records, "Header Broker"));
+
+          expect(parsed.warnings).toEqual([]);
+          expect(parsed.form1099Divs).toHaveLength(1);
+          expect(parsed.form1099Divs[0]).toMatchObject({
+            payer: "Fund C",
+            box1aOrdinaryDividendsCents: ordinaryCents,
+            box1bQualifiedDividendsCents: qualifiedCents,
+          });
+          expect(computeFederalTax(parsed).federal.qualifiedDividendsCents).toBe(qualifiedCents);
+        },
+      ),
+      { numRuns: 30 },
+    );
+
+    const interest = parseTxf(txfDocument([txfRecord(287, 40_000), txfRecord(288, 25_000, { payer: "Bank C" })], "Header Bank"));
+    expect(interest.warnings).toEqual([]);
+    expect(interest.form1099Ints.map((f) => [f.payer, f.box1InterestCents, f.box3UsTreasuryInterestCents])).toEqual([
+      ["Bank C", 40_000, 25_000],
     ]);
-    expect(parsed.warnings).toHaveLength(1);
-    expect(parsed.warnings[0]).toContain("no matching primary form");
+  });
+
+  it("does not let record order pick between two named secondaries for a lone unnamed primary", () => {
+    fc.assert(
+      fc.property(fc.shuffledSubarray([0, 1, 2], { minLength: 3, maxLength: 3 }), (order) => {
+        const records = [txfRecord(286, 40_000), txfRecord(683, 25_000, { payer: "Fund C" }), txfRecord(683, 10_000, { payer: "Fund D" })];
+        const parsed = parseTxf(
+          txfDocument(
+            order.map((i) => records[i] ?? ""),
+            "Header Broker",
+          ),
+        );
+
+        const boxes = Object.fromEntries(
+          parsed.form1099Divs.map((f) => [f.payer, [f.box1aOrdinaryDividendsCents, f.box1bQualifiedDividendsCents]]),
+        );
+        expect(boxes).toEqual({ "Header Broker": [40_000, 0], "Fund C": [0, 25_000], "Fund D": [0, 10_000] });
+        expect(parsed.warnings).toHaveLength(2);
+      }),
+      { numRuns: 12 },
+    );
+  });
+
+  it("keeps a distinctly named secondary apart from a named primary without warning", () => {
+    const parsed = parseTxf(txfDocument([txfRecord(286, 40_000, { payer: "Fund A" }), txfRecord(683, 25_000, { payer: "Fund B" })]));
+    expect(parsed.form1099Divs.map((f) => [f.payer, f.box1aOrdinaryDividendsCents, f.box1bQualifiedDividendsCents])).toEqual([
+      ["Fund A", 40_000, 0],
+      ["Fund B", 0, 25_000],
+    ]);
+    expect(parsed.warnings).toEqual([]);
   });
 });
