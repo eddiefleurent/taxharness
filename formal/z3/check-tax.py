@@ -116,6 +116,7 @@ from oil_gas_fixed_point import prove_oil_gas_fixed_point, replay_oil_gas_fixed_
 from business_loss_qbi_credit_calculators import prove_business_loss_qbi_credit_calculators, replay_business_loss_qbi_credit_calculators  # noqa: E402
 from form_collection_expansion import prove_form_collection_expansion, replay_form_collection_expansion  # noqa: E402
 from core_federal_sync_tasks import prove_core_federal_sync  # noqa: E402
+from credits_forms_sync_tasks import prove_credits_forms_sync  # noqa: E402
 _PROVE_PAIR_TASKS = {
     "form_1116": prove_form_1116,
     "form_1116_baskets": prove_form_1116_baskets,
@@ -174,7 +175,7 @@ _ZERO_ARG_TASKS = {
     "dependent_credits": prove_dependent_credits,
     "se": prove_se,
     "tapers": prove_tapers,
-    "printed_tariff": prove_printed_tariff, "core_federal_sync": prove_core_federal_sync,
+    "printed_tariff": prove_printed_tariff, "core_federal_sync": prove_core_federal_sync, "credits_forms_sync": prove_credits_forms_sync,
 }
 
 _TABLE_ARG_TASKS = {
@@ -330,8 +331,7 @@ def main() -> int:
         ("state_brackets", None),
         ("state_apportionment_ratio", None),
         ("state_part_year_methods", None),
-        ("state_move_dates", None), ("state_muni_interest", None),
-        ("state_dependent_care_benefits", None),
+        ("state_move_dates", None), ("state_muni_interest", None), ("state_dependent_care_benefits", None),
         ("federal_worksheets", tables),
         ("deduction_credit_worksheets", None),
         ("supplemental_income_worksheets", None),
@@ -339,7 +339,7 @@ def main() -> int:
         ("federal_gaps_sweep", None),
         ("specialty_income_calculators", None),
         ("deduction_election_calculators", None),
-        ("oil_gas_fixed_point", None), ("business_loss_qbi_credit_calculators", None), ("form_collection_expansion", None), ("core_federal_sync", None),
+        ("oil_gas_fixed_point", None), ("business_loss_qbi_credit_calculators", None), ("form_collection_expansion", None), ("core_federal_sync", None), ("credits_forms_sync", None),
         ("form_8582", None),
         ("dependent_credits", None),
         ("form_8880", None),

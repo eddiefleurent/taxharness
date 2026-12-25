@@ -1,0 +1,233 @@
+import { describe, expect, it } from "vitest";
+import { parseExcel1099, readWorkbook } from "../../src/parsers/excel.js";
+import { createExcelWorkbookConsumer } from "../../src/parsers/excel-stream.js";
+import { type FixtureSheet, makeXls, makeXlsx } from "../helpers/excel-fixtures.js";
+import { runAsyncProperty } from "../helpers/property-harness.js";
+
+const LOT_HEADER = ["Security", "Date Acquired", "Date Sold", "Proceeds", "Cost Basis", "Wash Sale Loss Disallowed"];
+const BOX_TERM_HEADER = ["Security", "Date Acquired", "Date Sold", "Proceeds", "Cost Basis", "Box", "Term"];
+
+async function parseAllModes(sheets: FixtureSheet[], broker = "Example Brokerage") {
+  const xlsxBytes = makeXlsx(sheets);
+  const xlsBytes = makeXls(sheets);
+  const streamedXlsx = await parseExcel1099(xlsxBytes, { broker });
+  const materializedXls = await parseExcel1099(xlsBytes, { broker });
+  const workbook = await readWorkbook(xlsxBytes);
+  const consumer = createExcelWorkbookConsumer({ broker });
+  for (let sheetIndex = 0; sheetIndex < workbook.sheets.length; sheetIndex++) {
+    const sheet = workbook.sheets[sheetIndex];
+    if (!sheet) continue;
+    consumer.onSheetStart({ name: sheet.name, sheetIndex, date1904: workbook.date1904 });
+    for (let r = 0; r < sheet.rows.length; r++) {
+      const row = sheet.rows[r];
+      if (row) consumer.onRow(r, row);
+    }
+    consumer.onSheetEnd();
+  }
+  const materializedXlsx = consumer.finish();
+  expect(materializedXls).toEqual(streamedXlsx);
+  expect(materializedXlsx).toEqual(streamedXlsx);
+  return streamedXlsx;
+}
+
+describe("Excel banner fallback, prose note, digital composition, and partial-conflict properties", () => {
+  it("Property: blank Box cells respect explicit conflicting row Term without aborting import", async () => {
+    const sectionSpecs = [
+      {
+        banner: "Long-Term Transactions — Box E",
+        source: "1099-b" as const,
+        covered: false,
+        rowTerm: "Short-Term",
+        expectedTerm: "short" as const,
+      },
+      {
+        banner: "Short-Term Transactions — Box B",
+        source: "1099-b" as const,
+        covered: false,
+        rowTerm: "Long-Term",
+        expectedTerm: "long" as const,
+      },
+      {
+        banner: "Long-Term Transactions — Box D",
+        source: "1099-b" as const,
+        covered: true,
+        rowTerm: "Short-Term",
+        expectedTerm: "short" as const,
+      },
+      {
+        banner: "Long-Term Digital Assets — Box K",
+        source: "crypto" as const,
+        covered: false,
+        rowTerm: "Short-Term",
+        expectedTerm: "short" as const,
+      },
+      {
+        banner: "Short-Term Transactions — Box B",
+        source: "1099-b" as const,
+        covered: false,
+        rowTerm: "Inherited",
+        expectedTerm: "long" as const,
+      },
+    ];
+    await runAsyncProperty({
+      name: "blank box fallback honors explicit row term",
+      runs: 25,
+      baseSeed: 0x8949_e101,
+      generate: (rng) => ({ spec: rng.pick(sectionSpecs), proceeds: rng.cents(100, 50_000), basis: rng.cents(100, 50_000) }),
+      check: async ({ spec, proceeds, basis }) => {
+        const acquired = spec.rowTerm === "Inherited" ? "INHERITED" : spec.expectedTerm === "short" ? "2025-01-10" : "2022-01-10";
+        const sheets: FixtureSheet[] = [
+          {
+            name: "Summary",
+            rows: [
+              [spec.banner],
+              BOX_TERM_HEADER,
+              [
+                "TEST",
+                acquired === "INHERITED" ? "INHERITED" : { date: acquired },
+                { date: "2025-06-15" },
+                proceeds / 100,
+                basis / 100,
+                "",
+                spec.rowTerm,
+              ],
+            ],
+          },
+        ];
+        const result = await parseAllModes(sheets);
+        expect(result.capitalLots).toHaveLength(1);
+        expect(result.capitalLots[0]).toMatchObject({
+          description: "TEST",
+          source: spec.source,
+          term: spec.expectedTerm,
+          covered: spec.covered,
+          proceedsCents: proceeds,
+          costBasisCents: basis,
+        });
+        expect(result.warnings).toEqual([]);
+      },
+    });
+  });
+
+  it("Property: prose notes mentioning digital assets never reclassify subsequent stock sales as crypto", async () => {
+    const proseNotes = [
+      ["Digital assets held in your account are not reported on this statement."],
+      ["Crypto transactions are reported on a separate statement."],
+      ["Digital assets are not included here"],
+      ["Digital assets held in your account", "are not reported on this statement."],
+      ["Please refer to your separate statement for cryptocurrency activity."],
+    ];
+    await runAsyncProperty({
+      name: "digital asset prose notes preserve 1099-b box context",
+      runs: 25,
+      baseSeed: 0x8949_e102,
+      generate: (rng) => ({
+        note: rng.pick(proseNotes),
+        boxBanner: rng.pick([
+          { text: "Short-Term Transactions — Box B", term: "short" as const, covered: false },
+          { text: "Long-Term Transactions — Box D", term: "long" as const, covered: true },
+        ]),
+        proceeds: rng.cents(100, 50_000),
+        basis: rng.cents(100, 50_000),
+      }),
+      check: async ({ note, boxBanner, proceeds, basis }) => {
+        const acquired = boxBanner.term === "short" ? "2025-01-15" : "2022-01-15";
+        const sheets: FixtureSheet[] = [
+          {
+            name: "Summary",
+            rows: [
+              [boxBanner.text],
+              LOT_HEADER,
+              ["AAPL", { date: acquired }, { date: "2025-05-15" }, proceeds / 100, basis / 100, 0],
+              [...note],
+              ["MSFT", { date: acquired }, { date: "2025-06-15" }, proceeds / 100, basis / 100, 0],
+            ],
+          },
+        ];
+        const result = await parseAllModes(sheets);
+        expect(result.capitalLots.map((lot) => [lot.description, lot.source, lot.term, lot.covered])).toEqual([
+          ["AAPL", "1099-b", boxBanner.term, boxBanner.covered],
+          ["MSFT", "1099-b", boxBanner.term, boxBanner.covered],
+        ]);
+        expect(result.warnings).toEqual([]);
+      },
+    });
+  });
+
+  it("Property: standalone Digital Assets headings preserve pending coverage and term from neutral tabs", async () => {
+    const orderings = [
+      (cov: string, term: string) => [[cov], ["Digital Assets"], [term]],
+      (cov: string, term: string) => [[term], ["Digital Assets"], [cov]],
+      (cov: string, term: string) => [["Digital Assets"], [cov], [term]],
+      (cov: string, term: string) => [["Digital Assets"], [term], [cov]],
+    ];
+    await runAsyncProperty({
+      name: "digital assets heading preserves pending coverage and term",
+      runs: 24,
+      baseSeed: 0x8949_e103,
+      generate: (rng) => ({
+        order: rng.pick(orderings),
+        covered: rng.bool(0.5),
+        term: rng.pick(["short", "long"] as const),
+        proceeds: rng.cents(100, 50_000),
+        basis: rng.cents(100, 50_000),
+      }),
+      check: async ({ order, covered, term, proceeds, basis }) => {
+        const covLabel = covered ? "Covered" : "Noncovered";
+        const termLabel = term === "short" ? "Short-Term Transactions" : "Long-Term Transactions";
+        const acquired = term === "short" ? "2025-01-10" : "2022-01-10";
+        const sheets: FixtureSheet[] = [
+          {
+            name: "Summary",
+            rows: [
+              ...order(covLabel, termLabel),
+              LOT_HEADER,
+              ["BTC", { date: acquired }, { date: "2025-06-10" }, proceeds / 100, basis / 100, 0],
+            ],
+          },
+        ];
+        const result = await parseAllModes(sheets, "Example Exchange");
+        expect(result.capitalLots.map((lot) => [lot.description, lot.source, lot.term, lot.covered])).toEqual([
+          ["BTC", "crypto", term, covered],
+        ]);
+        expect(result.warnings).toEqual([]);
+      },
+    });
+  });
+
+  it("Property: conflicting coverage phrases with a clear new holding period still update term and clear stale box", async () => {
+    const conflictingLongHeadings = [
+      ["Long-Term Noncovered — 1099-B not received"],
+      ["Long-Term Transactions", "Covered and Noncovered"],
+      ["Long-Term", "Box D / Box E"],
+    ];
+    await runAsyncProperty({
+      name: "coverage conflict with unambiguous long-term heading clears stale short-term box",
+      runs: 24,
+      baseSeed: 0x8949_e104,
+      generate: (rng) => ({ heading: rng.pick(conflictingLongHeadings), proceeds: rng.cents(100, 50_000), basis: rng.cents(100, 50_000) }),
+      check: async ({ heading, proceeds, basis }) => {
+        const sheets: FixtureSheet[] = [
+          {
+            name: "1099-B",
+            rows: [
+              ["Short-Term Transactions — Box A"],
+              LOT_HEADER,
+              ["AAPL", { date: "2025-01-10" }, { date: "2025-03-10" }, proceeds / 100, basis / 100, 0],
+              [...heading],
+              ["VTI", "Various", { date: "2025-06-15" }, proceeds / 100, basis / 100, 0],
+            ],
+          },
+        ];
+        const result = await parseAllModes(sheets);
+        expect(result.capitalLots.map((lot) => [lot.description, lot.term, lot.covered])).toEqual([
+          ["AAPL", "short", true],
+          ["VTI", "long", true],
+        ]);
+        expect(result.warnings).toEqual([
+          "Sheet 1 row 2: no coverage column; lots use covered (Form 8949 box A or D). Check the 1099-B box.",
+        ]);
+      },
+    });
+  });
+});

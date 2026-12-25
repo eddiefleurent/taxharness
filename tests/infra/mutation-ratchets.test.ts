@@ -244,6 +244,11 @@ describe("probe ceilings, Z3-replay ratchets, and equivalence tiers", () => {
     expect(healthErrors).toHaveLength(1);
     expect(healthErrors[0]).toContain("qcdSplitInterestCapCents === 1");
 
+    const brokenIraLimit = { ...breaks, 2026: { ...breaks[2026], ira: { ...breaks[2026].ira, contributionLimitCents: 3_500_000 } } };
+    const iraErrors = checkYearTableCoincidences(shipped, EQUIVALENT_MUTANT_ENTRIES, undefined, brokenIraLimit);
+    expect(iraErrors).toHaveLength(1);
+    expect(iraErrors[0]).toContain("ira.contributionLimitCents");
+
     const unguarded: Record<string, EquivalenceEntry> = {
       ...EQUIVALENT_MUTANT_ENTRIES,
       "src/tax/fake.ts|unguarded|x === 0|0->1#1": { category: "year-table-coincidence", reason: "missing guard" },

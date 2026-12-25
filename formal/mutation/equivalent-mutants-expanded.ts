@@ -77,4 +77,63 @@ export const EQUIVALENT_MUTANTS_EXPANDED: Readonly<Record<string, EquivalenceEnt
     mathEntry("whenever exclusions.line2bCents === 1, resolveForm2555MagiContext reads the same form2555ExclusionCents and sets hasSection911Benefit = true, so the || condition is already true"),
   ["src/tax/dependent-credits.ts|calculateDependentCredits|if (uncollectedFicaCents > 0 || UNCOLLECTED_FICA_BOX12_CODES.some((code) => hasPositiveW2Box12Code(includedW2s, input, code))) {|0->1#1"]:
     mathEntry("whenever uncollectedFicaCents === 1, at least one W-2 in includedW2s has a positive Box 12 A/B/M/N entry, so the .some(...) predicate is already true"),
+  ["src/tax/form-1099q.ts|calculateForm1099Qs|priorRothRolloverCents: 0,|0->1#1"]: yearCoincidence(
+    "across all shipped tax years 2022-2026, annual IRA contribution limit (<= 750_000 cents) is strictly below FORM_1099Q_ROTH_LIFETIME_CAP_CENTS - 1 (3_499_999 cents), so when priorRothRolloverCents is 0 the annual cap always binds before the 1-cent lifetime difference",
+  ),
+  ["src/tax/form-1099q.ts|calculateForm1099Qs|availableAnnualRothCents: 0,|0->1#1"]: mathEntry(
+    "placeholder overwritten unconditionally by state.availableAnnualRothCents = Math.max(...) before any reader inspects it",
+  ),
+  ["src/tax/form-1099q.ts|calculateForm1099Qs|remainingAnnualRothCents: 0,|0->1#1"]: mathEntry(
+    "placeholder overwritten unconditionally by state.remainingAnnualRothCents = state.availableAnnualRothCents before any reader inspects it",
+  ),
+  ["src/tax/form-1099q.ts|calculateForm1099Qs|remainingLifetimeRothCents: 0,|0->1#1"]: mathEntry(
+    "placeholder overwritten unconditionally by state.remainingLifetimeRothCents = Math.max(...) before any reader inspects it",
+  ),
+  ["src/tax/form-1099q.ts|calculateForm1099Qs|if (excessRollover > 0 && requestedRollover > 0) {|>->>=#2"]: mathEntry(
+    "eligibleRollover is non-negative and at most requestedRollover, so excessRollover = requestedRollover - eligibleRollover > 0 already implies requestedRollover > 0",
+  ),
+  ["src/tax/form-1099q.ts|calculateForm1099Qs|gross <= 0 ? 0 : earnings <= 0 ? 0 : roundRational(BigInt(earnings) * BigInt(sumSafeCents([gross, -excluded])), BigInt(gross));|<=-><#2"]:
+    mathEntry("when earnings === 0 and gross > 0, roundRational(0n * BigInt(gross - excluded), BigInt(gross)) === 0 identically"),
+  ["src/tax/form-1099q.ts|calculateForm1099Qs|const penaltyBase = Math.max(0, sumSafeCents([taxableEarnings, -line(form.penaltyExceptionAmountCents)]));|0->1#1"]:
+    mathEntry("penaltyBase is only multiplied by 1/10 (10%), and applyRationalRate(1, 1n, 10n) === 0 === applyRationalRate(0, 1n, 10n) in both cents and wholeDollar modes"),
+  ["src/tax/form-4137-8919.ts|form4137EmployersFor|sumSafeCents([form.cashTipsReceivedCents, form.tipsReportedToEmployerCents, form.tipsUnder20MonthlyCents, form.allocatedTipsCents]) >|>->>=#1"]:
+    mathEntry("when all four non-negative singleton tip fields are 0, including an all-zero singleton adds 0 to every Form 4137 numeric sum and Form4137Result exposes no employer list"),
+  ["src/tax/form-4137-8919.ts|calculateForms4137And8919|const line10of8919 = input.form8919 ? Math.min(wages8919Line6, line9of8919) : 0;|0->1#1"]:
+    mathEntry("the false branch runs only when input.form8919 is falsy, and line10of8919 / line11of8919 / line12of8919 are only read inside if (input.form8919)"),
+  ["src/tax/form-8815.ts|calculateForm8815|totalProceedsCents <= 0 || interestRedeemedCents <= 0 || netQualifiedExpensesCents <= 0|<=-><#1"]:
+    mathEntry("interestRedeemedCents = Math.min(raw, totalProceedsCents), so when totalProceedsCents === 0 the second disjunct interestRedeemedCents <= 0 is already true"),
+  ["src/tax/form-8815.ts|calculateForm8815|totalProceedsCents <= 0 || interestRedeemedCents <= 0 || netQualifiedExpensesCents <= 0|||->&&#1"]:
+    mathEntry("when totalProceedsCents === 0 then interestRedeemedCents <= 0 is also true; when totalProceedsCents > 0 and interestRedeemedCents === 0 both branches of the inner ternary evaluate to 0"),
+  ["src/tax/form-8815.ts|calculateForm8815|totalProceedsCents <= 0 || interestRedeemedCents <= 0 || netQualifiedExpensesCents <= 0|<=-><#2"]:
+    mathEntry("when interestRedeemedCents === 0 and totalProceedsCents > 0, both branches of the inner ternary return 0 identically"),
+  ["src/tax/form-8815.ts|calculateForm8815|totalProceedsCents <= 0 || interestRedeemedCents <= 0 || netQualifiedExpensesCents <= 0|||->&&#2"]:
+    mathEntry("when netQualifiedExpensesCents === 0 and totalProceedsCents > 0, roundRational(interest * 0, proceeds) === 0; when totalProceedsCents === 0 and netQualifiedExpensesCents > 0, interestRedeemedCents <= 0 returns 0"),
+  ["src/tax/form-8815.ts|calculateForm8815|totalProceedsCents <= 0 || interestRedeemedCents <= 0 || netQualifiedExpensesCents <= 0|<=-><#3"]:
+    mathEntry("when netQualifiedExpensesCents === 0 and totalProceedsCents > 0, 0 >= totalProceedsCents is false and roundRational(interest * 0, proceeds) === 0"),
+  ["src/tax/form-8815.ts|calculateForm8815|: netQualifiedExpensesCents >= totalProceedsCents|>=->>#1"]:
+    mathEntry("when netQualifiedExpensesCents === totalProceedsCents > 0, roundRational(BigInt(interest) * BigInt(proceeds), BigInt(proceeds)) === interest identically"),
+  ["src/tax/form-8958.ts|calculateForm8958|reported.totalWithheldCents !== 0 |||||->&&#1"]:
+    mathEntry("hasReportedActivity is only consulted when missingReportedCategories.length === 0 && lines.length === 0, which already implies totalWithheldCents, stateTaxRefundCents, and otherReportedIncomeCents are all 0"),
+  ["src/tax/form-8958.ts|calculateForm8958|reported.stateTaxRefundCents !== 0 |||||->&&#1"]:
+    mathEntry("hasReportedActivity is only consulted when missingReportedCategories.length === 0 && lines.length === 0, which already implies totalWithheldCents, stateTaxRefundCents, and otherReportedIncomeCents are all 0"),
+  ["src/tax/form-8958.ts|evaluateForm8958FromEngine|const confirmedTaxableRefundCents = hasConfirmedPriorYearStateRefundWorksheet(input) ? line(taxableStateTaxRefundCents(input)) : 0;|0->1#1"]:
+    mathEntry("confirmedTaxableRefundCents is only read inside true branches of hasConfirmedPriorYearStateRefundWorksheet(input), so the false-branch fallback is unread"),
+  ["src/tax/form-8958.ts|evaluateForm8958FromEngine|scheduleFNetProfitCents: sources.scheduleFNetProfitCents ?? 0,|sources.scheduleFNetProfitCents ?? 0->sources.scheduleFNetProfitCents#1"]:
+    mathEntry("FORM_8958_LINE_SPECS line 5 already applies s.scheduleFNetProfitCents ?? 0, so forwarding undefined produces the identical 0"),
+  ["src/tax/irc-1341.ts|resolveDeductionsWithIrc1341|const taxableIncomeCents = Math.max(0, sumSafeCents([taxableBeforeQbiCents, -d.qbiDeductionCents]));|0->1#1"]:
+    mathEntry("taxableIncomeCents is only passed to calculateScheduleDTaxWorksheet, where 10% of 1 cent rounds to 0 identically to 0 cents in both cents and wholeDollar modes"),
+  ["src/tax/irc-1341.ts|resolveDeductionsWithIrc1341|repaidCents > IRC_1341_THRESHOLD_CENTS ? runDeductions({ ...baseLine16Extras, irc1341DeductionCents: repaidCents }) : baseDed;|>->>=#1"]:
+    mathEntry("when repaidCents === IRC_1341_THRESHOLD_CENTS (300_000), evaluateIrc1341 returns early with method 'none' without using dedPath, so ded remains baseDed"),
+  ["src/tax/schedule-h.ts|calculateScheduleH|const thresholdCents = SCHEDULE_H_SS_MEDICARE_THRESHOLD_CENTS[params.taxYear] ?? SCHEDULE_H_SS_MEDICARE_THRESHOLD_CENTS[2026] ?? 0;|SCHEDULE_H_SS_MEDICARE_THRESHOLD_CENTS[params.taxYear] ?? SCHEDULE_H_SS_MEDICARE_THRESHOLD_CENTS[2026] ?? 0->SCHEDULE_H_SS_MEDICARE_THRESHOLD_CENTS[params.taxYear] ?? SCHEDULE_H_SS_MEDICARE_THRESHOLD_CENTS[2026]#1"]:
+    mathEntry("SCHEDULE_H_SS_MEDICARE_THRESHOLD_CENTS[2026] is statically defined as 300_000, so the trailing ?? 0 fallback is unreachable"),
+  ["src/tax/schedule-h.ts|calculateScheduleH|const thresholdCents = SCHEDULE_H_SS_MEDICARE_THRESHOLD_CENTS[params.taxYear] ?? SCHEDULE_H_SS_MEDICARE_THRESHOLD_CENTS[2026] ?? 0;|0->1#1"]:
+    mathEntry("SCHEDULE_H_SS_MEDICARE_THRESHOLD_CENTS[2026] is statically defined as 300_000, so the trailing ?? 0 fallback is unreachable"),
+  ["src/tax/schedule-h.ts|calculateScheduleH|const subjectEmployeeList = subjectEmployees ?? [];|subjectEmployees ?? []->subjectEmployees#1"]:
+    mathEntry("subjectEmployeeList is only read inside ternary true branches guarded by employees, where subjectEmployees is always a defined array"),
+  ["src/tax/schedule-h.ts|calculateScheduleH|: 0;|0->1#1"]:
+    mathEntry("in aggregate mode knownQuarterlyCents is only tested via knownQuarterlyCents < SCHEDULE_H_FUTA_QUARTERLY_THRESHOLD_CENTS (100_000), where both 0 and 1 are true"),
+  ["src/tax/schedule-h.ts|calculateScheduleH|const stateCreditBps = Math.min(input.stateUnemploymentCreditRateBps ?? 540, 540);|540->541#1"]:
+    mathEntry("Math.min(541, 540) === 540 === Math.min(540, 540) identically"),
+  ["src/tax/schedule-h.ts|calculateScheduleH|const futaNetRateBps = Math.max(0, 600 - stateCreditBps);|0->1#1"]:
+    mathEntry("stateCreditBps is capped at 540 on the preceding line, so 600 - stateCreditBps >= 60 >= 1 unconditionally"),
 };
