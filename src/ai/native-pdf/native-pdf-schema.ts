@@ -77,8 +77,9 @@ const Year = z.number().int().min(1990).max(2100);
 const Shares = z
   .string()
   .trim()
-  .regex(/^\d+(?:\.\d+)?$/)
   .max(24)
+  .regex(/^(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$/)
+  .transform((s) => s.replaceAll(",", ""))
   .nullish();
 
 export const Form3921Extract = z.object({

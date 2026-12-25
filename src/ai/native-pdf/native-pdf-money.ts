@@ -162,10 +162,12 @@ function parseScaledMoney(
   const value = raw
     .trim()
     .replace(/^USD\s*/i, "")
+    .replaceAll("\u2212", "-")
+    .replaceAll("\u2013", "-")
     .replace(/\$\s+/g, "$");
-  const match = /^(?:(?:(-)?\$?|(\$)(-))([\d,.]+)(-)?|\(\$?([\d,.]+)\)|\$\(([\d,.]+)\))$/.exec(value);
-  if (!match || ((match[1] || match[3]) && match[5])) return { ok: false, reason: "unparseable" };
-  const amount = match[4] ?? match[6] ?? match[7] ?? "";
+  const match = /^(?:(?:([+-])\s*\$?|\$([+-])\s*|\$?)([\d,.]+)(-)?|\(\$?([\d,.]+)\)|\$\(([\d,.]+)\))$/.exec(value);
+  if (!match || ((match[1] || match[2]) && match[4])) return { ok: false, reason: "unparseable" };
+  const amount = match[3] ?? match[5] ?? match[6] ?? "";
   if (amount === "." || !/^(?:\d{1,3}(?:,\d{3})+|\d+)?(?:\.\d+)?$/.test(amount)) {
     return { ok: false, reason: "unparseable" };
   }
@@ -173,7 +175,7 @@ function parseScaledMoney(
   if (fraction.length > maxDecimals) return { ok: false, reason: "too_many_decimals" };
   const units = Number(`${whole}${fraction.padEnd(maxDecimals, "0")}`);
   if (!Number.isSafeInteger(units)) return { ok: false, reason: "unsafe_integer" };
-  const negative = Boolean(match[1] || match[3] || match[5] || match[6] || match[7]);
+  const negative = match[1] === "-" || match[2] === "-" || Boolean(match[4] || match[5] || match[6]);
   return { ok: true, units: units && negative ? -units : units };
 }
 
