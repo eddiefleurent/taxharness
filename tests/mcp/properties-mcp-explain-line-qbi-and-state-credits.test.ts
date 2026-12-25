@@ -223,10 +223,31 @@ describe("taxharness_explain_line QBI (line 13a) and state refundable-credit con
         expect(credits !== undefined && totalTax !== undefined && payments !== undefined).toBe(true);
         if (!credits || !totalTax || !payments) return;
 
-        const absorbed = result.state.absorbedRefundableCreditsCents ?? 0;
-        expect(credits.amountCents).toBe((result.state.refundableCreditsCents ?? 0) + absorbed);
-        expect(totalTax.amountCents).toBe(result.state.totalTaxCents + absorbed);
-        expect(payments.amountCents - totalTax.amountCents).toBe(result.state.refundCents - result.state.amountOwedCents);
+        const netBalance = result.state.refundCents - result.state.amountOwedCents;
+        expect(payments.amountCents - totalTax.amountCents).toBe(netBalance);
+        expect(payments.amountCents).toBe(
+          result.state.withholdingCents +
+            result.state.estimatedPaymentsCents +
+            (result.state.paymentsAdjustmentCents ?? 0) +
+            credits.amountCents,
+        );
+
+        const withoutEicParsed = TaxReturnInputSchema.parse({ ...draft, earnedIncomeCredit: undefined });
+        const withoutEicResult = calculateReturn(withoutEicParsed);
+        const withoutEicProv = buildReturnProvenance(withoutEicParsed, withoutEicResult).states[state];
+        const withoutTotalTax = withoutEicProv?.find((l) => l.line === "total-tax");
+        const withoutCredits = withoutEicProv?.find((l) => l.line === "credits");
+        expect(withoutTotalTax !== undefined && withoutCredits !== undefined).toBe(true);
+        if (!withoutTotalTax || !withoutCredits) return;
+
+        const withoutNetBalance = withoutEicResult.state.refundCents - withoutEicResult.state.amountOwedCents;
+        expect(netBalance - withoutNetBalance).toBe(
+          withoutTotalTax.amountCents - totalTax.amountCents + (credits.amountCents - withoutCredits.amountCents),
+        );
+        if (state !== "VA" && state !== "MD" && state !== "DE") {
+          expect(totalTax.amountCents).toBe(withoutTotalTax.amountCents);
+          expect(credits.amountCents - withoutCredits.amountCents).toBe(netBalance - withoutNetBalance);
+        }
       },
     });
   });
