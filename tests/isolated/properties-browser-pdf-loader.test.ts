@@ -15,70 +15,54 @@ import { renderPdfTriageImages } from "../../src/ui/upload/client-pdf-triage-ima
 import { extractBrowserPdfLayoutPages, openBrowserPdfDocument } from "../../src/ui/upload/pdf-layout.js";
 import { photoPage } from "../../src/ui/upload/photo-page.js";
 import { actUntil } from "../helpers/act-settle.js";
+import { appendMinimalXref } from "../helpers/hardening-harness.js";
 
-const VALID_MINIMAL_PDF = "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF";
+const VALID_MINIMAL_PDF = appendMinimalXref(["%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n"], "/Root 1 0 R");
 
 function buildInflatedBombPdf(): Uint8Array<ArrayBuffer> {
   const chunkSize = 14 * 1024 * 1024;
   const streamCount = Math.floor(INGEST_MAX_PDF_INFLATED_BYTES / chunkSize) + 1;
   const compressed = new Uint8Array(deflateSync(new Uint8Array(chunkSize)));
-  const encoder = new TextEncoder();
-  const parts: Uint8Array[] = [encoder.encode("%PDF-1.4\n")];
+  const parts: Array<Uint8Array | string> = ["%PDF-1.4\n"];
   for (let i = 1; i <= streamCount; i++) {
-    parts.push(
-      encoder.encode(`${i} 0 obj\n<< /Type /ObjStm /N 1 /First 0 /Filter /FlateDecode /Length ${compressed.byteLength} >>\nstream\n`),
-    );
+    parts.push(`${i} 0 obj\n<< /Type /ObjStm /N 1 /First 0 /Filter /FlateDecode /Length ${compressed.byteLength} >>\nstream\n`);
     parts.push(compressed);
-    parts.push(encoder.encode("\nendstream\nendobj\n"));
+    parts.push("\nendstream\nendobj\n");
   }
-  parts.push(encoder.encode("%%EOF\n"));
-  const total = parts.reduce((sum, part) => sum + part.byteLength, 0);
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const part of parts) {
-    out.set(part, offset);
-    offset += part.byteLength;
-  }
-  return out;
+  return appendMinimalXref(parts);
 }
 
 function buildFilterStageBombPdf(): Uint8Array<ArrayBuffer> {
   const filters = Array.from({ length: INGEST_MAX_PDF_FILTER_STAGES + 1 }, () => "/FlateDecode").join(" ");
-  return new Uint8Array(
-    new TextEncoder().encode(
-      `%PDF-1.4\n1 0 obj\n<< /Type /ObjStm /N 1 /First 0 /Filter [${filters}] /Length 2 >>\nstream\nab\nendstream\nendobj\n%%EOF\n`,
-    ),
-  );
+  return appendMinimalXref([
+    `%PDF-1.4\n1 0 obj\n<< /Type /ObjStm /N 1 /First 0 /Filter [${filters}] /Length 2 >>\nstream\nab\nendstream\nendobj\n`,
+  ]);
 }
 
 function buildContentsFilterStageBombPdf(): Uint8Array<ArrayBuffer> {
   const filters = Array.from({ length: INGEST_MAX_PDF_FILTER_STAGES + 1 }, () => "/FlateDecode").join(" ");
   let payload: Uint8Array = new TextEncoder().encode("BT (Hi) Tj ET");
   for (let i = 0; i < INGEST_MAX_PDF_FILTER_STAGES + 1; i++) payload = new Uint8Array(deflateSync(payload));
-  const encoder = new TextEncoder();
-  const head = encoder.encode(
-    `%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>\nendobj\n4 0 obj\n<< /Filter [${filters}] /Length ${payload.byteLength} >>\nstream\n`,
+  return appendMinimalXref(
+    [
+      `%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>\nendobj\n4 0 obj\n<< /Filter [${filters}] /Length ${payload.byteLength} >>\nstream\n`,
+      payload,
+      "\nendstream\nendobj\n",
+    ],
+    "/Root 1 0 R",
   );
-  const tail = encoder.encode("\nendstream\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n");
-  const out = new Uint8Array(head.byteLength + payload.byteLength + tail.byteLength);
-  out.set(head, 0);
-  out.set(payload, head.byteLength);
-  out.set(tail, head.byteLength + payload.byteLength);
-  return out;
 }
 
 function buildFormXObjectBombPdf(): Uint8Array<ArrayBuffer> {
   const compressed = new Uint8Array(deflateSync(new Uint8Array(INGEST_MAX_PDF_STREAM_BYTES + 64 * 1024)));
-  const encoder = new TextEncoder();
-  const head = encoder.encode(
-    `%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /XObject << /Fm0 4 0 R >> >> >>\nendobj\n4 0 obj\n<< /Type /XObject /Subtype /Form /BBox [0 0 100 100] /Filter /FlateDecode /Length ${compressed.byteLength} >>\nstream\n`,
+  return appendMinimalXref(
+    [
+      `%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /XObject << /Fm0 4 0 R >> >> >>\nendobj\n4 0 obj\n<< /Type /XObject /Subtype /Form /BBox [0 0 100 100] /Filter /FlateDecode /Length ${compressed.byteLength} >>\nstream\n`,
+      compressed,
+      "\nendstream\nendobj\n",
+    ],
+    "/Root 1 0 R",
   );
-  const tail = encoder.encode("\nendstream\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n");
-  const out = new Uint8Array(head.byteLength + compressed.byteLength + tail.byteLength);
-  out.set(head, 0);
-  out.set(compressed, head.byteLength);
-  out.set(tail, head.byteLength + compressed.byteLength);
-  return out;
 }
 
 function stubCanvasDocument() {
