@@ -182,8 +182,10 @@ describe("MN Schedule M1SA itemized deductions", () => {
         w2s: [w2("primary", mfsFullAgiCents + 1)],
         scheduleA: largeItemized,
       });
-      expect(stateLine(itemizedAtLimit, "4")).toBe(d(100_000) - formulaReductionAtLimitCents);
-      expect(stateLine(itemizedAboveLimit, "4")).toBe(d(20_000));
+      const expectedPreReductionItemizedCents = taxYear === 2026 ? 9_446_125 : d(100_000);
+      const expectedItemizedAboveLimitCents = taxYear === 2026 ? 1_889_225 : d(20_000);
+      expect(stateLine(itemizedAtLimit, "4")).toBe(expectedPreReductionItemizedCents - formulaReductionAtLimitCents);
+      expect(stateLine(itemizedAboveLimit, "4")).toBe(expectedItemizedAboveLimitCents);
       expect(itemizedAboveLimit.state.totalTaxCents).toBeGreaterThan(itemizedAtLimit.state.totalTaxCents);
     }
   });

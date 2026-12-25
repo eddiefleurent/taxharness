@@ -63,7 +63,7 @@ export function buildApportionmentDraftRow(
     ? 0
     : (statutory?.totalTaxCents ?? math.applyRationalRate(state.totalTaxCents, ratio.num, ratio.den));
   const withholdingCents = state.status === "no_income_tax" ? w2WithholdingForState(scoped, entry.state, math) : state.withholdingCents;
-  const estimatedPaymentsCents = state.status === "calculated" ? state.estimatedPaymentsCents : 0;
+  const estimatedPaymentsCents = state.status === "calculated" || state.formName !== null ? state.estimatedPaymentsCents : 0;
   const refundableCreditsCents = reciprocalWageExempt
     ? 0
     : isFull

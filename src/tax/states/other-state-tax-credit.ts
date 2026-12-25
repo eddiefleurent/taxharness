@@ -4,7 +4,7 @@ import { type Rational, sumSafeCents } from "../core/money.js";
 import type { StateResidency, TaxReturnInput } from "../core/schemas.js";
 import { addR, cmpR, divR, maxR, minR, mulR, ONE, roundStateRatio, subR, ZERO } from "./apportionment-ratio.js";
 import { borderStateWorksheetApplies, hasInvestmentOrPassiveIncome, isWageOnlyIncome } from "./ostc-eligibility.js";
-import { flatRateForYear, OSTC_RULES, type OstcRule } from "./ostc-rules.js";
+import { EXCISE_ONLY_OSTC_EXCLUDED_SOURCES, flatRateForYear, OSTC_RULES, type OstcRule } from "./ostc-rules.js";
 import { hasWageReciprocity, isReverseCreditPair } from "./other-state-credit-warnings.js";
 import { ptetOwnerCreditReceivedCents, resolveOutOfStatePtetForOstc } from "./ptet-settlement.js";
 import type { FilingStateCode, OtherStateTaxCreditItem, StateFederalContext, StateReturnResult } from "./types.js";
@@ -151,7 +151,7 @@ function evaluateOstcPair(
     apportionedTaxBeforeCreditsCents: otherDraft.taxPaidCents ?? otherDraft.apportionedTaxBeforeCreditsCents,
   };
   const rule = OSTC_RULES[claimingRow.entry.state];
-  if (rule?.excludedSources?.has(otherRow.entry.state)) return;
+  if (EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(otherRow.entry.state) || rule?.excludedSources?.has(otherRow.entry.state)) return;
   if (claimingRow.state.status !== "calculated" || claimingRow.ratio.num <= 0n || claimingRow.apportionedTaxBeforeCreditsCents <= 0) {
     return;
   }
@@ -334,7 +334,8 @@ export function computeOtherStateTaxCredits(
   }
 
   if (partYears.length >= 2) {
-    const totalPy = partYears.reduce((total, row) => addR(total, row.ratio), ZERO);
+    const incomePartYears = partYears.filter((row) => !EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(row.entry.state));
+    const totalPy = incomePartYears.reduce((total, row) => addR(total, row.ratio), ZERO);
     const pyExcess = maxR(subR(totalPy, ONE), ZERO);
     const singlePyPair = partYears.length === 2;
     for (let i = 0; i < partYears.length; i++) {
@@ -369,7 +370,11 @@ export function computeOtherStateTaxCredits(
           );
           continue;
         }
-        if (cmpR(pyExcess, MIN_PART_YEAR_RATIO_OVERLAP) > 0) {
+        if (
+          !EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(a.entry.state) &&
+          !EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(b.entry.state) &&
+          cmpR(pyExcess, MIN_PART_YEAR_RATIO_OVERLAP) > 0
+        ) {
           const pairOverlap = minR(pyExcess, minR(a.ratio, b.ratio));
           const reverseCredit = isReverseCreditPair(a.entry.state, b.entry.state);
           evaluateOstcPair(ctx, reverseCredit ? b : a, reverseCredit ? a : b, remRes, remRes, {}, reverseCredit, pairOverlap);
