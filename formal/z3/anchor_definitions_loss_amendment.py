@@ -46,10 +46,8 @@ def _ordered_loss_amendment() -> dict[str, list[str]]:
         "src/tax/pre-nol-deductions.ts": [
             "const nolInput = input.nolCarryforward;",
             "const qcdInput = applyQcdScheduleAGuard(input, context.qcd, math).input;",
-            "const { ded } = resolveDeductionsWithIrc1341(input, params, math, agiBeforeNolCents, context.specialLine16Extras, (line16Extras) =>",
-            "calculateFederalDeductions(",
-            "context.unmergedK1CharitableCashCents,",
-            "true,",
+            "const { ded } = resolveDeductionsWithIrc1341(input, params, math, agiBeforeNolCents, context.specialLine16Extras, (line16Extras) => "
+            "calculateFederalDeductions(qcdInput, params, math, effSources, agiBeforeNolCents, context.adj, line16Extras, context.unmergedK1CharitableCashCents, true),);",
             "const taxableBeforeNolCents = Math.max(0, sumSafeCents([agiBeforeNolCents, -ded.deductionCents, -ded.obbbDeductionsCents]));",
             "const nolEval = calculateNolCarryforward(nolInput, taxableBeforeNolCents, params, math);",
         ],
@@ -78,8 +76,8 @@ def _ordered_loss_amendment() -> dict[str, list[str]]:
             "const ncgRatioNumerator = Math.min(ncg, Math.max(0, sumSafeCents([args.line1Cents, -qd])));",
         ],
         "src/tax/form-5329-part1.ts": [
-            "const homebuyerPriorMax = ownerForms.reduce((maxPrior, form) => {",
-            "const birthAdoptionChildren = ownerForms.reduce((maxChildren, form) => {",
+            "return Math.max(maxPrior, line(form.priorHomebuyerExclusionUsedCents ?? 0));",
+            "return Math.max(maxChildren, form.birthOrAdoptionChildCount ?? 1);",
             "const clampedGross = BigInt(Math.min(nonRollover1099RGrossCents(form), form8606.traditionalIraDistributionsCents));",
             "const allocateDeterministic = (",
             'allocateDeterministic(\n    "09",',
