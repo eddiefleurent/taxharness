@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { closeSync, constants, fstatSync, linkSync, lstatSync, openSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, linkSync, lstatSync, openSync, writeFileSync } from "node:fs";
 import { hostname, uptime } from "node:os";
-import { errorCode, readFileRegularNoFollow } from "./fs-safe.js";
+import { errorCode } from "./fs-safe.js";
+import { createDeferredUnlockQueue, matchesHeldInode, readLockContents, unlinkIfPresent } from "./lock-cleanup.js";
 
 export class WorkspaceConflictError extends Error {}
 export class WorkspaceBusyError extends Error {}
@@ -26,7 +27,6 @@ export function sanitizeStoreError(err: unknown): string {
 const UNREADABLE_LOCK_STALE_MS = 2_000;
 const LIVE_LOCK_STALE_MS = 10 * 60_000;
 const MAX_HOST_BYTES = 64;
-const MAX_LOCK_BYTES = 256;
 const LOCK_PATTERN = /^(\S{1,64}) (\d{1,10}) (\d{1,12}) ([0-9a-f-]{36})$/;
 const STARTED = Math.round(Date.now() / 1000 - process.uptime());
 const START_SLACK_S = 2;
@@ -69,12 +69,6 @@ type Held = { fd: number; contents: string; token: string };
 type Observed = { contents: string; ageMs: number } | null;
 type AcquireAttempt = { status: "acquired"; held: Held } | { status: "busy" };
 
-function readContents(path: string): string | null {
-  const read = readFileRegularNoFollow(path, MAX_LOCK_BYTES, "workspace lock");
-  if (read.ok) return new TextDecoder().decode(read.bytes);
-  return read.code === "ENOENT" ? null : "";
-}
-
 function observe(path: string): Observed {
   let ageMs: number;
   try {
@@ -85,7 +79,7 @@ function observe(path: string): Observed {
     if (errorCode(err) === "ENOENT") return null;
     throw err;
   }
-  const contents = readContents(path);
+  const contents = readLockContents(path);
   if (contents === null) return null;
   return { contents, ageMs };
 }
@@ -114,14 +108,6 @@ function isStale(lock: { contents: string; ageMs: number }): boolean {
   return !processAlive(pid, started);
 }
 
-function unlinkIfPresent(path: string): void {
-  try {
-    unlinkSync(path);
-  } catch (err) {
-    if (errorCode(err) !== "ENOENT") throw err;
-  }
-}
-
 function openExclusive(path: string): number {
   return openSync(path, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | (constants.O_NOFOLLOW ?? 0), 0o600);
 }
@@ -132,16 +118,6 @@ function sleepSync(ms: number): void {
 
 function sleepAsync(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function matchesHeldInode(path: string, heldDev: bigint, heldIno: bigint): boolean {
-  try {
-    const stat = lstatSync(path, { bigint: true });
-    return !stat.isSymbolicLink() && stat.dev === heldDev && stat.ino === heldIno;
-  } catch (err) {
-    if (errorCode(err) === "ENOENT") return false;
-    throw err;
-  }
 }
 
 function createLockRaw(path: string): Held {
@@ -310,6 +286,11 @@ async function acquireLockAsync(path: string): Promise<Held> {
   throw new WorkspaceBusyError("Workspace is busy.");
 }
 
+const deferredUnlockQueue = createDeferredUnlockQueue({
+  runUnderGate: (path, fn) => withGate(path, fn, 0, 1),
+  isBusyError: (err) => err instanceof WorkspaceBusyError,
+});
+
 function tryUnlinkHeldUnderGate(path: string, heldDev: bigint, heldIno: bigint): boolean {
   try {
     withGate(path, () => matchesHeldInode(path, heldDev, heldIno) && unlinkIfPresent(path), 0, 1);
@@ -321,6 +302,7 @@ function tryUnlinkHeldUnderGate(path: string, heldDev: bigint, heldIno: bigint):
 }
 
 function releaseLock(path: string, held: Held): void {
+  let deferred: { dev: bigint; ino: bigint } | null = null;
   try {
     const heldStat = fstatSync(held.fd, { bigint: true });
     if (!matchesHeldInode(path, heldStat.dev, heldStat.ino)) return;
@@ -328,16 +310,21 @@ function releaseLock(path: string, held: Held): void {
     for (let attempt = 0; ; attempt += 1) {
       if (tryUnlinkHeldUnderGate(path, heldStat.dev, heldStat.ino)) return;
       const remaining = deadline - Date.now();
-      if (remaining <= 0) return;
+      if (remaining <= 0) {
+        deferred = { dev: heldStat.dev, ino: heldStat.ino };
+        break;
+      }
       sleepSync(Math.min(RELEASE_GATE_BACKOFF_MS[attempt] ?? 150, remaining));
     }
   } finally {
     activeTokens.delete(held.token);
     closeSync(held.fd);
   }
+  if (deferred) deferredUnlockQueue.enqueue({ path, dev: deferred.dev, ino: deferred.ino, contents: held.contents });
 }
 
 async function releaseLockAsync(path: string, held: Held): Promise<void> {
+  let deferred: { dev: bigint; ino: bigint } | null = null;
   try {
     const heldStat = fstatSync(held.fd, { bigint: true });
     if (!matchesHeldInode(path, heldStat.dev, heldStat.ino)) return;
@@ -345,13 +332,17 @@ async function releaseLockAsync(path: string, held: Held): Promise<void> {
     for (let attempt = 0; ; attempt += 1) {
       if (tryUnlinkHeldUnderGate(path, heldStat.dev, heldStat.ino)) return;
       const remaining = deadline - Date.now();
-      if (remaining <= 0) return;
+      if (remaining <= 0) {
+        deferred = { dev: heldStat.dev, ino: heldStat.ino };
+        break;
+      }
       await sleepAsync(Math.min(RELEASE_GATE_BACKOFF_MS[attempt] ?? 150, remaining));
     }
   } finally {
     activeTokens.delete(held.token);
     closeSync(held.fd);
   }
+  if (deferred) deferredUnlockQueue.enqueue({ path, dev: deferred.dev, ino: deferred.ino, contents: held.contents });
 }
 
 export type TryLockResult<T> = { acquired: true; value: T } | { acquired: false };
