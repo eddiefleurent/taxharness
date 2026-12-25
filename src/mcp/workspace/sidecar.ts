@@ -27,6 +27,7 @@ import type { RevisionRecord } from "../../workspace/revisions.js";
 import {
   PriorHintsSchema,
   readWorkspaceSidecar,
+  readWorkspaceSidecarUnlocked,
   SIDECAR_FILE,
   type WorkspaceSidecar,
   withSidecarRollback,
@@ -58,7 +59,7 @@ function inspectWorkspaceSidecar(
 export function repairWorkspaceSidecar(ref: WorkspaceRef): StoreResult<WorkspaceSidecar> {
   try {
     return withWorkspaceLock(ref, () => {
-      const current = readWorkspaceSidecar(ref);
+      const current = readWorkspaceSidecarUnlocked(ref);
       if (current.ok) return current;
       const path = join(ref.dir, SIDECAR_FILE);
       try {
@@ -83,7 +84,7 @@ export function updateWorkspaceSidecar(
 ): StoreResult<WorkspaceSidecar> {
   try {
     return withWorkspaceLock(ref, () => {
-      const current = readWorkspaceSidecar(ref);
+      const current = readWorkspaceSidecarUnlocked(ref);
       if (!current.ok) return current;
       return writeWorkspaceSidecarUnlocked(ref, updater(current.value));
     });

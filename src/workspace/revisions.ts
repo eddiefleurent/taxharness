@@ -2,7 +2,7 @@ import { carryForwardConfirmations, parseRevisionConfirmations, type WorkspaceCo
 import type { StoreResult } from "./fs-safe.js";
 import { DEFAULT_MAX_REVISIONS } from "./retention.js";
 import { sameReviewedWarningsBasis } from "./return-edits.js";
-import { readWorkspaceSidecar, type WorkspaceSidecar, withSidecarRollback } from "./sidecar-store.js";
+import { readWorkspaceSidecarUnlocked, type WorkspaceSidecar, withSidecarRollback } from "./sidecar-store.js";
 import {
   appendRevision as appendRevisionCore,
   appendRevisionUnlocked as appendRevisionUnlockedCore,
@@ -102,7 +102,7 @@ export function appendWorkspaceEditUnlocked(
   previous: Pick<RevisionRecord, "input" | "confirmations" | "submittedProvenance">,
   entry: RevisionEntry,
 ): RevisionRecord {
-  const current = readWorkspaceSidecar(ref);
+  const current = readWorkspaceSidecarUnlocked(ref);
   if (!current.ok) throw new Error(current.error);
   const cleaned = applyEditSidecarCleanup(current.value, previous.input, entry.input);
   const confirmations = carryForwardConfirmations(entry.confirmations ?? previous.confirmations, entry.input);
