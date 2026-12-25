@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -17,6 +17,12 @@ import {
   selectTargetsByOnlyFilters,
   selectTargetsForChangedFiles,
 } from "../../formal/mutation/target-selection.ts";
+import {
+  evaluateZ3TargetManifest,
+  loadAnchoredFileVerification,
+  type Z3TargetManifestEvaluation,
+} from "../../formal/mutation/z3-manifest-check.ts";
+import { Z3_TARGET_MANIFEST, type Z3TargetManifestEntry } from "../../formal/mutation/z3-target-manifest.ts";
 
 const ROOT = process.cwd();
 
@@ -116,10 +122,125 @@ describe("mutation gate target selection", () => {
 
     const sharedZ3Helper = selectTargetsForChangedFiles(["formal/z3/anchor_mutants.py"], MUTATION_TARGETS, graph);
     expect(sharedZ3Helper.targets).toHaveLength(MUTATION_TARGETS.length);
+    expect(sharedZ3Helper.reason).toBe("full suite (formal harness changed)");
 
-    const scopedZ3Proof = selectTargetsForChangedFiles(["formal/z3/salt_limit.py"], MUTATION_TARGETS, graph);
+    const scopedZ3Proof = selectTargetsForChangedFiles(["formal/z3/schedule_a.py"], MUTATION_TARGETS, graph);
+    expect(scopedZ3Proof.reason).toBe("diff-scoped targets");
     expect(scopedZ3Proof.targets.length).toBeGreaterThan(0);
     expect(scopedZ3Proof.targets.length).toBeLessThan(MUTATION_TARGETS.length);
+    expect(scopedZ3Proof.targets.map((t) => t.rel)).toContain("src/tax/schedule-a.ts");
+    expect(scopedZ3Proof.targets.map((t) => t.rel)).toContain("src/tax/core/salt-limit.ts");
+  });
+
+  it("maps collision-prone, multi-module, shared, and unmapped formal/z3 files via explicit manifest", () => {
+    const graph = buildReverseTaxImportGraph(ROOT);
+
+    const washChains = selectTargetsForChangedFiles(["formal/z3/wash_sale_chains.py"], MUTATION_TARGETS, graph);
+    expect(washChains.reason).toBe("diff-scoped targets");
+    expect(washChains.targets).toEqual([]);
+
+    const washRollover = selectTargetsForChangedFiles(["formal/z3/wash_sale_rollover.py"], MUTATION_TARGETS, graph);
+    expect(washRollover.reason).toBe("diff-scoped targets");
+    expect(washRollover.targets.map((t) => t.rel)).toEqual(["src/tax/wash-sale-rollover.ts"]);
+
+    const nol = selectTargetsForChangedFiles(["formal/z3/nol_carryforward.py"], MUTATION_TARGETS, graph);
+    expect(nol.reason).toBe("diff-scoped targets");
+    expect(nol.targets.map((t) => t.rel).sort()).toEqual(["src/tax/nol-carryforward.ts", "src/tax/pre-nol-deductions.ts"]);
+    expect(nol.targets.map((t) => t.rel)).not.toContain("src/tax/schedule-d.ts");
+
+    const businessLossQbi = selectTargetsForChangedFiles(["formal/z3/bun_sync_business_loss_qbi_credit.js"], MUTATION_TARGETS, graph);
+    const businessLossRels = businessLossQbi.targets.map((t) => t.rel);
+    expect(businessLossQbi.reason).toBe("diff-scoped targets");
+    expect(businessLossRels).toContain("src/tax/qbi-shared-deductions.ts");
+    expect(businessLossRels).toContain("src/tax/form-461.ts");
+    expect(businessLossRels).toContain("src/tax/schedule-8812-worksheet-b.ts");
+    expect(businessLossRels).not.toContain("src/tax/form-8995a.ts");
+
+    const hsaAmtPassive = selectTargetsForChangedFiles(["formal/z3/mutation_hsa_amt_passive_cases.py"], MUTATION_TARGETS, graph);
+    expect(hsaAmtPassive.reason).toBe("diff-scoped targets");
+    expect(hsaAmtPassive.targets.map((t) => t.rel).sort()).toEqual([
+      "src/tax/core/form-8889.ts",
+      "src/tax/core/individual-adjustments.ts",
+      "src/tax/core/params.ts",
+      "src/tax/federal-household-credits.ts",
+      "src/tax/form-6251.ts",
+      "src/tax/form-8396.ts",
+      "src/tax/form-8582.ts",
+      "src/tax/schedule-r.ts",
+    ]);
+
+    for (const sharedFile of [
+      "formal/z3/export_worksheet_params.js",
+      "formal/z3/worksheet_params.py",
+      "formal/z3/anchor_mutants.py",
+      "formal/z3/bun_sync.py",
+      "formal/z3/common.py",
+      "formal/z3/brand_new_unmapped_proof.py",
+    ]) {
+      const escalated = selectTargetsForChangedFiles([sharedFile], MUTATION_TARGETS, graph);
+      expect(escalated.reason).toBe("full suite (formal harness changed)");
+      expect(escalated.targets).toHaveLength(MUTATION_TARGETS.length);
+    }
+  });
+
+  it("validates Z3_TARGET_MANIFEST completeness and rejects missing files, unknown targets, and omitted JS runner targets", () => {
+    const venvPython = path.join(ROOT, "formal/.venv/bin/python");
+    const python = existsSync(venvPython) ? venvPython : "python3";
+    const anchoredFileVerification = loadAnchoredFileVerification(python, ROOT);
+
+    const diskFiles = readdirSync(path.join(ROOT, "formal/z3"), { withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => `formal/z3/${entry.name}`)
+      .sort();
+    expect(Object.keys(Z3_TARGET_MANIFEST).sort()).toEqual(diskFiles);
+
+    const liveEval: Z3TargetManifestEvaluation = evaluateZ3TargetManifest({
+      repoRoot: ROOT,
+      manifest: Z3_TARGET_MANIFEST,
+      targets: MUTATION_TARGETS,
+      anchoredFileVerification,
+    });
+    expect(liveEval.ok).toBe(true);
+    expect(liveEval.missingFiles).toEqual([]);
+    expect(liveEval.unknownTargets).toEqual([]);
+    expect(liveEval.omittedRunnerTargets).toEqual([]);
+
+    const missingFileEval = evaluateZ3TargetManifest({
+      repoRoot: ROOT,
+      manifest: { "formal/z3/nonexistent_proof.py": ["src/tax/core/tapers.ts"] },
+      targets: MUTATION_TARGETS,
+      anchoredFileVerification,
+    });
+    expect(missingFileEval.ok).toBe(false);
+    expect(missingFileEval.missingFiles).toEqual(["formal/z3/nonexistent_proof.py"]);
+
+    const unknownTargetEval = evaluateZ3TargetManifest({
+      repoRoot: ROOT,
+      manifest: { "formal/z3/tapers.py": ["src/tax/does-not-exist.ts"] },
+      targets: MUTATION_TARGETS,
+      anchoredFileVerification,
+    });
+    expect(unknownTargetEval.ok).toBe(false);
+    expect(unknownTargetEval.unknownTargets).toEqual([{ file: "formal/z3/tapers.py", target: "src/tax/does-not-exist.ts" }]);
+
+    const omittedJsTargetManifest: Record<string, Z3TargetManifestEntry> = {
+      "formal/z3/bun_sync_business_loss_qbi_credit.js": ["src/tax/qbi-shared-deductions.ts"],
+    };
+    const omittedJsEval = evaluateZ3TargetManifest({
+      repoRoot: ROOT,
+      manifest: omittedJsTargetManifest,
+      targets: MUTATION_TARGETS,
+      anchoredFileVerification,
+    });
+    expect(omittedJsEval.ok).toBe(false);
+    expect(omittedJsEval.omittedRunnerTargets).toContainEqual({
+      runner: "formal/z3/bun_sync_business_loss_qbi_credit.js",
+      target: "src/tax/form-461.ts",
+    });
+    expect(omittedJsEval.omittedRunnerTargets).toContainEqual({
+      runner: "formal/z3/bun_sync_business_loss_qbi_credit.js",
+      target: "src/tax/schedule-8812-worksheet-b.ts",
+    });
   });
 });
 

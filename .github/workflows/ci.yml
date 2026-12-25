@@ -708,16 +708,14 @@ jobs:
       - name: Verify diff-scoped mutation fidelity
         env:
           PYTHONDONTWRITEBYTECODE: "1"
+          EVENT_NAME: ${{ github.event_name }}
           PUSH_BEFORE_SHA: ${{ github.event.before }}
           MUTATION_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
         run: |
           set -euo pipefail
           base_ref="${PUSH_BEFORE_SHA:-}"
-          if [ -z "$base_ref" ] || [ "$base_ref" = "0000000000000000000000000000000000000000" ]; then
-            base_ref="HEAD~1"
-          fi
-          if ! git rev-parse --verify "$base_ref" >/dev/null 2>&1; then
-            echo "base ref $base_ref unavailable; running full mutation fidelity checks"
+          if [ "${EVENT_NAME:-}" != "push" ] || [ -z "$base_ref" ] || [ "$base_ref" = "0000000000000000000000000000000000000000" ] || ! git rev-parse --verify "$base_ref" >/dev/null 2>&1; then
+            echo "event=${EVENT_NAME:-unknown} base_ref=${base_ref:-none}; running full mutation fidelity checks"
             bun formal/mutation/check-mutation-fidelity.ts --python formal/.venv/bin/python --shard "$MUTATION_SHARD"
             exit 0
           fi

@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import type { MutationTarget } from "../../formal/mutation/mutants.ts";
 import { buildReverseTaxImportGraph, selectTargetsForChangedFiles } from "../../formal/mutation/target-selection.ts";
+import type { Z3TargetManifestEntry } from "../../formal/mutation/z3-target-manifest.ts";
 import { type PrCheckPlan, type PrCheckStepPlan, planPrCheck } from "../../scripts/verify/pr-check-plan.js";
 import { runProperty, type SeededRng } from "../helpers/property-harness.js";
 
@@ -250,24 +251,55 @@ describe("mutation target-selection properties", () => {
     });
   });
 
-  it("keeps matched formal/z3 target scoping but escalates unmatched helpers", () => {
+  it("scopes manifest-mapped formal/z3 proofs, skips none entries, and escalates full-suite or unmapped files", () => {
     runProperty({
-      name: "matched formal/z3 proofs stay scoped while unmatched helpers escalate",
-      runs: 15,
+      name: "explicit formal/z3 manifest controls scoping deterministically and fails closed when unmapped",
+      runs: 25,
       baseSeed: 0x23_2451,
       generate: (rng) => {
         const count = rng.int(2, 6);
         const targets = Array.from({ length: count }, (_, index) => makeTarget(`src/tax/core/omega${index}.ts`, `form.omega${index}`));
         const suffix = rng.digits(6);
-        return { targets, suffix, matchedIndex: rng.int(0, count - 1) };
+        const matchedIndex = rng.int(0, count - 1);
+        const secondIndex = (matchedIndex + 1) % count;
+        return { targets, suffix, matchedIndex, secondIndex };
       },
       check: (input) => {
         const graph = new Map<string, Set<string>>();
-        const matched = selectTargetsForChangedFiles([`formal/z3/omega${input.matchedIndex}.py`], input.targets, graph);
+        const scopedFile = `formal/z3/proof_${input.matchedIndex}.py`;
+        const multiFile = `formal/z3/multi_${input.suffix}.js`;
+        const noneFile = `formal/z3/state_only_${input.suffix}.py`;
+        const fullFile = `formal/z3/shared_params_${input.suffix}.js`;
+        const unmappedFile = `formal/z3/unmapped_omega${input.matchedIndex}_${input.suffix}.py`;
+        const manifest: Record<string, Z3TargetManifestEntry> = {
+          [scopedFile]: [input.targets[input.matchedIndex]!.rel],
+          [multiFile]: [input.targets[input.matchedIndex]!.rel, input.targets[input.secondIndex]!.rel],
+          [noneFile]: "none",
+          [fullFile]: "full-suite",
+        };
+
+        const matched = selectTargetsForChangedFiles([scopedFile], input.targets, graph, manifest);
         expect(matched.reason).toBe("diff-scoped targets");
         expect(matched.targets.map((target) => target.rel)).toEqual([input.targets[input.matchedIndex]!.rel]);
 
-        const unmatched = selectTargetsForChangedFiles([`formal/z3/shared_helper_${input.suffix}.py`], input.targets, graph);
+        const multi = selectTargetsForChangedFiles([multiFile, scopedFile], input.targets, graph, manifest);
+        const multiRev = selectTargetsForChangedFiles([scopedFile, multiFile], input.targets, graph, manifest);
+        const expectedMulti = input.targets
+          .filter((_, index) => index === input.matchedIndex || index === input.secondIndex)
+          .map((target) => target.rel);
+        expect(multi.reason).toBe("diff-scoped targets");
+        expect(multi.targets.map((target) => target.rel)).toEqual(expectedMulti);
+        expect(multiRev.targets.map((target) => target.rel)).toEqual(expectedMulti);
+
+        const none = selectTargetsForChangedFiles([noneFile], input.targets, graph, manifest);
+        expect(none.reason).toBe("diff-scoped targets");
+        expect(none.targets).toEqual([]);
+
+        const full = selectTargetsForChangedFiles([fullFile, scopedFile], input.targets, graph, manifest);
+        expect(full.reason).toBe("full suite (formal harness changed)");
+        expect(full.targets.map((target) => target.rel)).toEqual(input.targets.map((target) => target.rel));
+
+        const unmatched = selectTargetsForChangedFiles([unmappedFile], input.targets, graph, manifest);
         expect(unmatched.reason).toBe("full suite (formal harness changed)");
         expect(unmatched.targets.map((target) => target.rel)).toEqual(input.targets.map((target) => target.rel));
       },

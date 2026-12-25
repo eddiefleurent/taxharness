@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { MutationTarget } from "./mutants.ts";
+import { Z3_TARGET_MANIFEST, type Z3TargetManifestEntry } from "./z3-target-manifest.ts";
 
 const IMPORT_RE = /(?:import|export)\s+(?:type\s+)?(?:[^"']*?\s+from\s+)?["'](\.[^"']+)["']/g;
 const INDEXED_SOURCE_ROOTS = ["src/tax/", "src/pipeline/", "src/ai/native-pdf/"] as const;
@@ -81,31 +82,14 @@ export function gitChangedFiles(root: string, ref: string): string[] {
     .filter((line) => line.length > 0);
 }
 
-function normalizeToken(value: string): string {
-  return value.toLowerCase().replace(/[^a-z0-9]/g, "");
-}
-
-function matchFormalZ3Targets(changedRel: string, targets: readonly MutationTarget[]): MutationTarget[] {
-  const stem = path.basename(changedRel, path.extname(changedRel));
-  const token = normalizeToken(stem);
-  if (token.length < 3) return [];
-  return targets.filter((t) => {
-    const fileToken = normalizeToken(path.basename(t.rel, ".ts"));
-    if (token.includes(fileToken) || fileToken.includes(token)) return true;
-    return t.slice.some((s) => {
-      const leaf = normalizeToken(s.split(".").at(-1) ?? s);
-      return leaf.length >= 3 && (token.includes(leaf) || leaf.includes(token));
-    });
-  });
-}
-
 export function selectTargetsForChangedFiles(
   changedFiles: readonly string[],
   targets: readonly MutationTarget[],
   reverseTaxImports: ReadonlyMap<string, ReadonlySet<string>>,
+  z3Manifest: Readonly<Record<string, Z3TargetManifestEntry>> = Z3_TARGET_MANIFEST,
 ): { targets: MutationTarget[]; reason: string } {
   const byRel = new Map(targets.map((t) => [t.rel, t]));
-  const selected = new Map<string, MutationTarget>();
+  const selected = new Set<string>();
   const visited = new Set<string>();
   let touchedFormalHarness = false;
 
@@ -117,8 +101,7 @@ export function selectTargetsForChangedFiles(
       for (let i = 0; i < queue.length; i++) {
         const current = queue[i];
         if (current === undefined) continue;
-        const target = byRel.get(current);
-        if (target) selected.set(target.rel, target);
+        if (byRel.has(current)) selected.add(current);
         const dependents = reverseTaxImports.get(current);
         if (!dependents) continue;
         for (const dep of dependents) {
@@ -130,9 +113,18 @@ export function selectTargetsForChangedFiles(
       continue;
     }
     if (rel.startsWith("formal/z3/")) {
-      const matched = matchFormalZ3Targets(rel, targets);
-      for (const target of matched) selected.set(target.rel, target);
-      if (matched.length === 0) touchedFormalHarness = true;
+      const entry = Object.hasOwn(z3Manifest, rel) ? z3Manifest[rel] : undefined;
+      if (entry === undefined || entry === "full-suite") {
+        touchedFormalHarness = true;
+      } else if (entry !== "none") {
+        if (entry.length === 0) {
+          touchedFormalHarness = true;
+        } else {
+          for (const targetRel of entry) {
+            if (byRel.has(targetRel)) selected.add(targetRel);
+          }
+        }
+      }
       continue;
     }
     if (rel.startsWith("formal/mutation/")) {
@@ -144,7 +136,7 @@ export function selectTargetsForChangedFiles(
     return { targets: [...targets], reason: "full suite (formal harness changed)" };
   }
 
-  return { targets: [...selected.values()], reason: "diff-scoped targets" };
+  return { targets: targets.filter((t) => selected.has(t.rel)), reason: "diff-scoped targets" };
 }
 
 export function selectTargetsByOnlyFilters(filters: readonly string[], targets: readonly MutationTarget[]): MutationTarget[] {
