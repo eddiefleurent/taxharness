@@ -93,7 +93,16 @@ jobs:
                 else if (p.fullSuite === false) files = [];
               } catch {}
             }
-            process.exit(selectShardTests(files, lane.shard, process.cwd()).includes("tests/isolated/parsers.test.ts") ? 0 : 1);
+            process.exit(
+              selectShardTests(files, lane.shard, process.cwd()).some((file) =>
+                [
+                  "tests/isolated/parsers.test.ts",
+                  "tests/pipeline/eval-pdf-vs-image.test.ts",
+                ].includes(file),
+              )
+                ? 0
+                : 1,
+            );
           '; then
             if ! command -v pdftotext >/dev/null; then
               sudo apt-get update
@@ -493,7 +502,7 @@ jobs:
         env:
           TEST_SHARD: ${{ matrix.shard }}/4
         run: |
-          if bun -e 'import { filesForGroups, parseShardSpec, shardTestFiles } from "./scripts/verify/run-tests-cached.js"; process.exit(shardTestFiles(filesForGroups([]), parseShardSpec(process.env.TEST_SHARD ?? "")).includes("tests/isolated/parsers.test.ts") ? 0 : 1);'; then
+          if bun -e 'import { filesForGroups, parseShardSpec, shardTestFiles } from "./scripts/verify/run-tests-cached.js"; const popplerTests = ["tests/isolated/parsers.test.ts", "tests/pipeline/eval-pdf-vs-image.test.ts"]; process.exit(shardTestFiles(filesForGroups([]), parseShardSpec(process.env.TEST_SHARD ?? "")).some((file) => popplerTests.includes(file)) ? 0 : 1);'; then
             if ! command -v pdftotext >/dev/null; then
               sudo apt-get update
               sudo apt-get install -y poppler-utils
