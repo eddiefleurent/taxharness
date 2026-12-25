@@ -290,8 +290,8 @@ describe("Virginia Schedule OSC border-state and reverse-credit worksheet", () =
     expect(district.other.otherStateTaxCreditCents).toBe(0);
   });
 
-  it("requires wage or Schedule C income for the border-state computation", () => {
-    const run = (extra: Partial<TaxReturnInputDraft>) =>
+  it("requires wage or border-sourced Schedule C income for the border-state computation", () => {
+    const run = (extra: Partial<TaxReturnInputDraft>, stateSourceIncomeCents = 4_000_000) =>
       calculateReturn({
         taxYear: 2025,
         filingStatus: "single",
@@ -304,16 +304,18 @@ describe("Virginia Schedule OSC border-state and reverse-credit worksheet", () =
           {
             state: "NC",
             residency: "nonresident",
-            stateSourceIncomeCents: 4_000_000,
+            stateSourceIncomeCents,
             doubleTaxedIncomeCents: 3_000_000,
             actualOtherStateTaxPaidCents: 500_000,
           },
         ],
       }).stateReturns!.find((row) => row.code === "VA")!;
-    const business = run({ scheduleCNetProfitCents: 2_000_000 });
+    const business = run({ scheduleCNetProfitCents: 2_000_000 }, 12_000_000);
+    const vaBusiness = run({ scheduleCNetProfitCents: 2_000_000 }, 10_000_000);
     const investment = run({ form1099Divs: [{ id: "div", payer: "Synthetic", box1aOrdinaryDividendsCents: 2_000_000 }] });
 
     expect(business.otherStateTaxCreditCents).toBe(Math.min(500_000, business.apportionedTaxBeforeCreditsCents));
+    expect(vaBusiness.otherStateTaxCreditCents).toBeLessThan(Math.min(500_000, vaBusiness.apportionedTaxBeforeCreditsCents));
     expect(investment.otherStateTaxCreditCents).toBeLessThan(Math.min(500_000, investment.apportionedTaxBeforeCreditsCents));
   });
 
