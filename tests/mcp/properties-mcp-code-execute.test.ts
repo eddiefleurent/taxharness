@@ -254,11 +254,12 @@ describe("taxharness_code_execute sandbox", () => {
     expect(String(payload(oversizedThrown).error).length).toBeLessThanOrEqual(500);
   }, 30_000);
 
-  it("applies Node worker resourceLimits and omits them under Bun", async () => {
-    expect(workerOptionsFor(CODE_LIMITS, { node: "22.23.5", bun: "1.5.0" })).toBeUndefined();
+  it("applies Node worker resourceLimits, strips env, and omits resourceLimits under Bun", async () => {
+    expect(workerOptionsFor(CODE_LIMITS, { node: "22.23.5", bun: "1.5.0" })).toEqual({ env: {} });
     const nodeOptions = workerOptionsFor(CODE_LIMITS, { node: "22.23.5" });
-    expect(nodeOptions?.resourceLimits?.maxOldGenerationSizeMb).toBeGreaterThanOrEqual(192);
-    expect(nodeOptions?.resourceLimits?.maxYoungGenerationSizeMb).toBe(48);
+    expect(nodeOptions.env).toEqual({});
+    expect(nodeOptions.resourceLimits?.maxOldGenerationSizeMb).toBeGreaterThanOrEqual(192);
+    expect(nodeOptions.resourceLimits?.maxYoungGenerationSizeMb).toBe(48);
     const answer = await new Promise<unknown>((resolve, reject) => {
       const worker = new Worker("const { parentPort } = require('node:worker_threads'); parentPort.postMessage(42);", {
         eval: true,
