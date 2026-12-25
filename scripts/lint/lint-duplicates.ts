@@ -84,19 +84,41 @@ export function findCrossFileDuplicates(
   minLines = MIN_DUPLICATE_LINES,
   minChars = MIN_DUPLICATE_CHARS,
 ): DuplicateBlock[] {
-  const windows = new Map<string, Array<{ fileIndex: number; startIndex: number }>>();
+  const lineToId = new Map<string, number>();
+  let nextId = 1;
+  const fileLineIds: Array<Int32Array | null> = new Array(files.length).fill(null);
+  const hashBase = 1000003;
+  let powBase = 1;
+  for (let k = 1; k < minLines; k++) {
+    powBase = Math.imul(powBase, hashBase);
+  }
+  const windows = new Map<number, Array<{ fileIndex: number; startIndex: number }>>();
   for (let fileIndex = 0; fileIndex < files.length; fileIndex++) {
     const entry = files[fileIndex];
     if (!entry || entry.lines.length < minLines) continue;
-    for (let i = 0; i <= entry.lines.length - minLines; i++) {
-      let snippet = "";
-      for (let k = 0; k < minLines; k++) {
-        if (k > 0) snippet += "\n";
-        snippet += entry.lines[i + k]?.text ?? "";
+    const ids = new Int32Array(entry.lines.length);
+    for (let i = 0; i < entry.lines.length; i++) {
+      const text = entry.lines[i]?.text ?? "";
+      let id = lineToId.get(text);
+      if (id === undefined) {
+        id = nextId++;
+        lineToId.set(text, id);
       }
-      const list = windows.get(snippet);
+      ids[i] = id;
+    }
+    fileLineIds[fileIndex] = ids;
+    let hash = 0;
+    for (let k = 0; k < minLines; k++) {
+      hash = (Math.imul(hash, hashBase) + (ids[k] ?? 0)) | 0;
+    }
+    const firstList = windows.get(hash);
+    if (firstList) firstList.push({ fileIndex, startIndex: 0 });
+    else windows.set(hash, [{ fileIndex, startIndex: 0 }]);
+    for (let i = 1; i <= ids.length - minLines; i++) {
+      hash = (Math.imul(hash - Math.imul(ids[i - 1] ?? 0, powBase), hashBase) + (ids[i + minLines - 1] ?? 0)) | 0;
+      const list = windows.get(hash);
       if (list) list.push({ fileIndex, startIndex: i });
-      else windows.set(snippet, [{ fileIndex, startIndex: i }]);
+      else windows.set(hash, [{ fileIndex, startIndex: i }]);
     }
   }
 
@@ -114,17 +136,27 @@ export function findCrossFileDuplicates(
         const right = occA.fileIndex < occB.fileIndex ? occB : occA;
         const fileEntryA = files[left.fileIndex];
         const fileEntryB = files[right.fileIndex];
-        if (!fileEntryA || !fileEntryB) continue;
+        const idsA = fileLineIds[left.fileIndex];
+        const idsB = fileLineIds[right.fileIndex];
+        if (!fileEntryA || !fileEntryB || !idsA || !idsB) continue;
+        let exact = true;
+        for (let k = 0; k < minLines; k++) {
+          if (idsA[left.startIndex + k] !== idsB[right.startIndex + k]) {
+            exact = false;
+            break;
+          }
+        }
+        if (!exact) continue;
         const linesA = fileEntryA.lines;
         const linesB = fileEntryB.lines;
-        if (left.startIndex > 0 && right.startIndex > 0 && linesA[left.startIndex - 1]?.text === linesB[right.startIndex - 1]?.text) {
+        if (left.startIndex > 0 && right.startIndex > 0 && idsA[left.startIndex - 1] === idsB[right.startIndex - 1]) {
           continue;
         }
         let len = minLines;
         while (
-          left.startIndex + len < linesA.length &&
-          right.startIndex + len < linesB.length &&
-          linesA[left.startIndex + len]?.text === linesB[right.startIndex + len]?.text
+          left.startIndex + len < idsA.length &&
+          right.startIndex + len < idsB.length &&
+          idsA[left.startIndex + len] === idsB[right.startIndex + len]
         ) {
           len++;
         }

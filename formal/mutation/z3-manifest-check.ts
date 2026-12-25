@@ -37,15 +37,7 @@ export function listFormalZ3Files(repoRoot: string): string[] {
   return files.sort();
 }
 
-export function loadAnchoredFileVerification(python: string, repoRoot: string): Record<string, readonly [string, string]> {
-  const snippet = [
-    "import json, sys",
-    "sys.path.insert(0, 'formal/z3')",
-    "from coverage_ratchet_map import ANCHORED_FILE_VERIFICATION",
-    "print(json.dumps({k: list(v) for k, v in ANCHORED_FILE_VERIFICATION.items()}))",
-  ].join("; ");
-  const out = execFileSync(python, ["-S", "-c", snippet], { cwd: repoRoot, encoding: "utf8" });
-  const parsed: unknown = JSON.parse(out);
+function parseAnchoredFileVerification(parsed: unknown): Record<string, readonly [string, string]> {
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
     throw new Error("coverage_ratchet_map.ANCHORED_FILE_VERIFICATION did not return a JSON object");
   }
@@ -59,17 +51,7 @@ export function loadAnchoredFileVerification(python: string, repoRoot: string): 
   return result;
 }
 
-export function loadZ3TaskModules(python: string, repoRoot: string): Record<string, readonly string[]> {
-  const snippet = [
-    "import json, sys",
-    "from pathlib import Path",
-    "sys.path.insert(0, 'formal/z3')",
-    "from coverage_ratchet_tasks import _discover_task_modules",
-    "mods = _discover_task_modules(Path('.').resolve())",
-    "print(json.dumps({k: sorted(v) for k, v in mods.items()}))",
-  ].join("; ");
-  const out = execFileSync(python, ["-S", "-c", snippet], { cwd: repoRoot, encoding: "utf8" });
-  const parsed: unknown = JSON.parse(out);
+function parseZ3TaskModules(parsed: unknown): Record<string, readonly string[]> {
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
     throw new Error("coverage_ratchet_tasks._discover_task_modules did not return a JSON object");
   }
@@ -81,6 +63,63 @@ export function loadZ3TaskModules(python: string, repoRoot: string): Record<stri
     result[key] = value;
   }
   return result;
+}
+
+export interface Z3ManifestMetadata {
+  anchoredFiles: string[];
+  anchoredFileVerification: Record<string, readonly [string, string]>;
+  taskModules: Record<string, readonly string[]>;
+}
+
+export function loadZ3ManifestMetadata(python: string, repoRoot: string): Z3ManifestMetadata {
+  const snippet = [
+    "import json, sys",
+    "from pathlib import Path",
+    "sys.path.insert(0, 'formal/z3')",
+    "from anchor_definitions import _ordered",
+    "from coverage_ratchet_map import ANCHORED_FILE_VERIFICATION",
+    "from coverage_ratchet_tasks import _discover_task_modules",
+    "mods = _discover_task_modules(Path('.').resolve())",
+    "print(json.dumps({'anchoredFiles': sorted(_ordered().keys()), 'anchoredFileVerification': {k: list(v) for k, v in ANCHORED_FILE_VERIFICATION.items()}, 'taskModules': {k: sorted(v) for k, v in mods.items()}}))",
+  ].join("; ");
+  const out = execFileSync(python, ["-S", "-c", snippet], { cwd: repoRoot, encoding: "utf8" });
+  const parsed: unknown = JSON.parse(out);
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new Error("combined Z3 manifest metadata loader did not return a JSON object");
+  }
+  const record = parsed as Record<string, unknown>;
+  if (!isStringArray(record.anchoredFiles)) {
+    throw new Error("anchor_definitions._ordered() did not return a JSON string array");
+  }
+  return {
+    anchoredFiles: record.anchoredFiles,
+    anchoredFileVerification: parseAnchoredFileVerification(record.anchoredFileVerification),
+    taskModules: parseZ3TaskModules(record.taskModules),
+  };
+}
+
+export function loadAnchoredFileVerification(python: string, repoRoot: string): Record<string, readonly [string, string]> {
+  const snippet = [
+    "import json, sys",
+    "sys.path.insert(0, 'formal/z3')",
+    "from coverage_ratchet_map import ANCHORED_FILE_VERIFICATION",
+    "print(json.dumps({k: list(v) for k, v in ANCHORED_FILE_VERIFICATION.items()}))",
+  ].join("; ");
+  const out = execFileSync(python, ["-S", "-c", snippet], { cwd: repoRoot, encoding: "utf8" });
+  return parseAnchoredFileVerification(JSON.parse(out));
+}
+
+export function loadZ3TaskModules(python: string, repoRoot: string): Record<string, readonly string[]> {
+  const snippet = [
+    "import json, sys",
+    "from pathlib import Path",
+    "sys.path.insert(0, 'formal/z3')",
+    "from coverage_ratchet_tasks import _discover_task_modules",
+    "mods = _discover_task_modules(Path('.').resolve())",
+    "print(json.dumps({k: sorted(v) for k, v in mods.items()}))",
+  ].join("; ");
+  const out = execFileSync(python, ["-S", "-c", snippet], { cwd: repoRoot, encoding: "utf8" });
+  return parseZ3TaskModules(JSON.parse(out));
 }
 
 function resolveZ3JsImport(repoRoot: string, fromRel: string, specifier: string): string | null {
