@@ -395,7 +395,7 @@ export function predictedCounts(kind: Kind, order: Observation[], recordFor: (o:
   const survivors = lifecycleSurvivors(order);
   const counts = new Map<string, number>();
   const seen = new Set<string>();
-  const dedupesAcrossChannel = kind === "1099_int" || kind === "1099_div";
+  const dedupesAcrossChannel = kind === "1099_int" || kind === "1099_div" || kind === "1099_b";
   for (const observation of survivors) {
     const record = recordFor(observation);
     const identity = dedupesAcrossChannel ? sourceIdentity(observation) : importIdentity(observation);

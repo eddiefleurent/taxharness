@@ -42,12 +42,14 @@ export function carryDroppedLotWithholding<T extends MergeableLot>(
   candidateCount: number,
   dropped: readonly T[],
   keyOf: (lot: T) => string,
+  claimedIndices?: Set<number>,
 ): CarriedLotWithholding<T> {
   const result: CarriedLotWithholding<T> = { stateCarried: new Set(), conflicts: 0 };
   let pending = dropped.filter(hasLotWithholding);
   if (pending.length === 0) return result;
   const openByKey = new Map<string, number[]>();
   records.slice(0, candidateCount).forEach((record, index) => {
+    if (claimedIndices?.has(index)) return;
     const key = keyOf(record);
     const open = openByKey.get(key);
     if (open) open.push(index);
@@ -63,6 +65,7 @@ export function carryDroppedLotWithholding<T extends MergeableLot>(
     const kept = index === undefined ? undefined : records[index];
     if (index === undefined || kept === undefined) return false;
     open.splice(position, 1);
+    claimedIndices?.add(index);
     if (agrees(kept, lot, false)) return true;
     if (hasLotStateWithholding(lot) && stateRowsKey(kept) !== stateRowsKey(lot)) result.stateCarried.add(lot);
     records[index] = overlay(kept, lot);
