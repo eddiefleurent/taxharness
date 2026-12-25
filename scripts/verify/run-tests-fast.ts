@@ -1,58 +1,10 @@
 import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
-import { isIsolatedTest } from "../../vitest-projects.js";
-
-declare const Bun: { Transpiler: new (options: { loader: string }) => { scanImports(source: string): { path: string }[] } };
-
-const supportedMethods = new Set([
-  "toBe",
-  "toBeCloseTo",
-  "toBeGreaterThan",
-  "toBeGreaterThanOrEqual",
-  "toBeLessThan",
-  "toBeLessThanOrEqual",
-  "toBeNull",
-  "toBeUndefined",
-  "toContain",
-  "toEqual",
-  "toHaveLength",
-  "toMatch",
-  "toMatchObject",
-  "toThrow",
-  "toFixed",
-  "toISOString",
-  "toLocaleString",
-  "toLowerCase",
-  "toUpperCase",
-]);
-
-export function eligible(file: string, source: string): boolean {
-  if (!file.endsWith(".test.ts") || isIsolatedTest(file)) return false;
-  const rest = source.replace(/^import \{ (?:describe, )?(?:expect, )?(?:it|test) \} from ["']vitest["'];?$/m, "");
-  if (
-    rest === source ||
-    /vitest|\b(?:vi|onTestFinished|onTestFailed|require|process|Bun|jest|jsdom|window(?=\s*\.)|document|fetch|setTimeout|setInterval|setImmediate|queueMicrotask|MessageChannel)\b|\bimport\s*\(|\b(?:describe|test|it|expect)\s*(?:\.|\[)|\b(?:it|test)\s*\([^\n]*,\s*(?:async\s*)?\(\s*[^)\s]|\.(?:resolves|rejects|soft|poll)\b/.test(
-      rest,
-    )
-  )
-    return false;
-  for (const [, method] of rest.matchAll(/\.\s*(to[A-Z]\w*)\b/g)) {
-    if (!method || !supportedMethods.has(method)) return false;
-  }
-  try {
-    return new Bun.Transpiler({ loader: "ts" })
-      .scanImports(rest)
-      .every((item) =>
-        /^(?:\.\.\/(?:\.\.\/)?src\/(?:(?:tax|security|export|pipeline|ai)\/|ui\/(?:shared\/)?record-keys\.js$)|\.?\.\/helpers\/property-harness\.js$)/.test(
-          item.path,
-        ),
-      );
-  } catch {
-    return false;
-  }
-}
+import { parsePositiveInt } from "./pr-check-progress.js";
+import { planTestRun, recordTestPasses, type TestCachePlan } from "./test-cache.js";
+import { eligible } from "./test-fast-eligibility.js";
 
 function run(command: string, args: string[], env: NodeJS.ProcessEnv) {
   return new Promise<boolean>((done) => {
@@ -85,7 +37,22 @@ function run(command: string, args: string[], env: NodeJS.ProcessEnv) {
   });
 }
 
-const VITEST_BATCH_SIZE = 200;
+export const VITEST_BATCH_SIZE = 400;
+export const DEFAULT_MAX_VITEST_WORKERS = 4;
+
+export function resolveVitestWorkers(
+  env: NodeJS.ProcessEnv = process.env,
+  cpus: number = availableParallelism(),
+  explicit?: number,
+): number {
+  if (explicit !== undefined) {
+    if (!Number.isInteger(explicit) || explicit <= 0) throw new RangeError(`maxWorkers must be a positive integer: ${explicit}`);
+    return explicit;
+  }
+  const override = parsePositiveInt(env.TAXHARNESS_TEST_WORKERS);
+  if (override !== undefined) return override;
+  return Math.max(1, Math.min(DEFAULT_MAX_VITEST_WORKERS, cpus));
+}
 
 export function chunkTestFiles(files: readonly string[], batchSize: number): string[][] {
   if (!Number.isInteger(batchSize) || batchSize <= 0) throw new RangeError(`batchSize must be a positive integer: ${batchSize}`);
@@ -94,14 +61,22 @@ export function chunkTestFiles(files: readonly string[], batchSize: number): str
   return batches;
 }
 
-async function execute(files: string[], fast: boolean) {
-  const env = { ...process.env, TAXHARNESS_FAIL_ON_STDERR: "1", NO_COLOR: "1" };
-  if (fast)
-    return run(
+async function execute(
+  files: string[],
+  fast: boolean,
+  env: NodeJS.ProcessEnv,
+  workers: number,
+  onPass?: (passedFiles: readonly string[]) => void,
+) {
+  if (fast) {
+    const ok = await run(
       "bun",
       ["test", "--dots", ...files.map((file) => `./${file}`)],
       Object.fromEntries(Object.entries(env).filter(([key]) => key !== "GITHUB_ACTIONS")),
     );
+    if (ok) onPass?.(files);
+    return ok;
+  }
   const dir = mkdtempSync(join(tmpdir(), "taxharness-vite-"));
   try {
     const config = join(dir, "config.mts");
@@ -120,8 +95,11 @@ async function execute(files: string[], fast: boolean) {
     );
     const vitest = resolve("node_modules/vitest/vitest.mjs");
     for (const batch of chunkTestFiles(files, VITEST_BATCH_SIZE)) {
-      if (!(await run("node", [vitest, "run", "--config", config, "--no-cache", "--silent=false", "--maxWorkers=2", ...batch], env)))
+      if (
+        !(await run("node", [vitest, "run", "--config", config, "--no-cache", "--silent=false", `--maxWorkers=${workers}`, ...batch], env))
+      )
         return false;
+      onPass?.(batch);
     }
     return true;
   } finally {
@@ -129,13 +107,38 @@ async function execute(files: string[], fast: boolean) {
   }
 }
 
+function tryPlanTestRun(files: readonly string[], env: NodeJS.ProcessEnv): TestCachePlan {
+  try {
+    return planTestRun(files, { env });
+  } catch {
+    return { bypassed: true, keys: new Map(), cached: [], run: [...files] };
+  }
+}
+
+function tryRecordTestPasses(plan: TestCachePlan, batch: readonly string[], env: NodeJS.ProcessEnv): void {
+  try {
+    recordTestPasses(plan, batch, { env });
+  } catch {
+    return;
+  }
+}
+
 async function main(args: string[]) {
   const paths: string[] = [];
   let json = false;
+  let explicitWorkers: number | undefined;
   while (args.length) {
     const arg = args.shift();
     if (arg === "--json") json = true;
-    else if (arg === "--files-from" || arg === "-") {
+    else if (arg === "--maxWorkers") {
+      const parsed = parsePositiveInt(args.shift());
+      if (parsed === undefined) throw new Error("Invalid --maxWorkers value");
+      explicitWorkers = parsed;
+    } else if (arg?.startsWith("--maxWorkers=")) {
+      const parsed = parsePositiveInt(arg.slice("--maxWorkers=".length));
+      if (parsed === undefined) throw new Error("Invalid --maxWorkers value");
+      explicitWorkers = parsed;
+    } else if (arg === "--files-from" || arg === "-") {
       const input = arg === "-" ? "-" : args.shift();
       if (!input) throw new Error("Missing file list");
       paths.push(
@@ -149,16 +152,20 @@ async function main(args: string[]) {
   if (!files.length) throw new Error("Expected test paths or --files-from <path|->");
   for (const file of files)
     if (!/^tests\/(?:[\w-]+\/)*[\w.-]+\.test\.tsx?$/.test(file) || !statSync(file).isFile()) throw new Error(`Invalid test path: ${file}`);
-  const entries = files.map((file) => ({ file, fast: eligible(file, readFileSync(file, "utf8")) }));
+  const env: NodeJS.ProcessEnv = { ...process.env, TAXHARNESS_FAIL_ON_STDERR: "1", NO_COLOR: "1" };
+  const workers = resolveVitestWorkers(env, availableParallelism(), explicitWorkers);
+  const cachePlan = tryPlanTestRun(files, env);
+  const entries = cachePlan.run.map((file) => ({ file, fast: eligible(file, readFileSync(file, "utf8")) }));
   const lanes = await Promise.all(
     [true, false].map(async (fast) => {
-      const paths = entries.filter((e) => e.fast === fast).map((e) => e.file);
-      const passed = !paths.length || (await execute(paths, fast));
-      return { paths, passed };
+      const lanePaths = entries.filter((e) => e.fast === fast).map((e) => e.file);
+      const passed =
+        !lanePaths.length || (await execute(lanePaths, fast, env, workers, (batch) => tryRecordTestPasses(cachePlan, batch, env)));
+      return { paths: lanePaths, passed };
     }),
   );
   const passed = lanes.every((l) => l.passed);
-  if (json) console.log(JSON.stringify({ passed, bunFast: lanes[0]?.paths, vitestFallback: lanes[1]?.paths }));
+  if (json) console.log(JSON.stringify({ passed, bunFast: lanes[0]?.paths, vitestFallback: lanes[1]?.paths, cached: cachePlan.cached }));
   if (!passed) process.exitCode = 1;
 }
 if (import.meta.main) await main(process.argv.slice(2));

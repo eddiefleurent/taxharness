@@ -162,6 +162,16 @@ jobs:
           restore-keys: |
             formal-cache-pr-${{ matrix.lane }}-${{ runner.os }}-
 
+      - name: Cache unit test verdicts
+        if: ${{ startsWith(matrix.lane, 'tests:') }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/taxharness-tests
+          key: test-cache-pr-${{ matrix.lane }}-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            test-cache-pr-${{ matrix.lane }}-${{ runner.os }}-
+            test-cache-pr-tests:
+
       - name: Detect agent-browser plan for E2E cache
         if: matrix.lane == 'checks'
         id: pr-e2e-plan
