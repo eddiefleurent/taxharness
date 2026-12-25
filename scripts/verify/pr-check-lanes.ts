@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { isIsolatedTest } from "../../vitest-projects.js";
 import type { PrCheckCommand, PrCheckPlan, PrCheckStepKind, PrCheckStepPlan } from "./pr-check-plan.js";
@@ -78,16 +78,26 @@ export function balancedTestShard(files: readonly string[], shard: TestShard, si
   return mine.sort();
 }
 
+const FAST_CHECK_PATTERN = /from\s+["']fast-check["']|\bfc\.assert\s*\(|\brunProperty\s*\(/;
+const PDF_EXPORT_PATTERN = /\b(?:pdf-lib|pdfjs-dist|pdftoppm|pdftotext|HAS_TEMPLATES|fillAcroForm)\b|assets\/forms/;
+
 export function estimateTestWeight(file: string, root: string): number {
   const fullPath = join(root, file);
-  const bytes = statSync(fullPath).size;
-  if (isIsolatedTest(file)) return bytes * 4 + 12_000;
-  if (file.startsWith("tests/export/")) return bytes * 3 + 8_000;
-  if (file.startsWith("tests/mcp/")) return bytes * 2 + 4_000;
-  if (file.endsWith(".test.ts") && eligible(file, readFileSync(fullPath, "utf8"), root)) {
-    return Math.max(1, Math.round(bytes * 0.25));
+  const exists = existsSync(fullPath);
+  const bytes = exists ? statSync(fullPath).size : 0;
+  const source = exists && file.endsWith(".test.ts") ? readFileSync(fullPath, "utf8") : "";
+  const isProperty = FAST_CHECK_PATTERN.test(source);
+  if (isIsolatedTest(file)) return bytes * 4 + 12_000 + (isProperty ? bytes + 6_000 : 0);
+  if (file.endsWith(".test.ts") && source.length > 0 && eligible(file, source, root)) {
+    const base = Math.max(1, Math.round(bytes * (isProperty ? 0.6 : 0.25)));
+    return isProperty ? base + 1_500 : base;
   }
-  return bytes + 2_000;
+  if (file.startsWith("tests/export/")) {
+    const pdfBoost = PDF_EXPORT_PATTERN.test(source) ? bytes * 2 + 16_000 : 0;
+    return bytes * 3 + 8_000 + pdfBoost + (isProperty ? bytes + 6_000 : 0);
+  }
+  if (file.startsWith("tests/mcp/")) return bytes * 2 + 4_000 + (isProperty ? bytes + 4_000 : 0);
+  return bytes + 2_000 + (isProperty ? bytes + 4_000 : 0);
 }
 
 export function selectShardTests(files: readonly string[], shard: TestShard | undefined, root: string): string[] {

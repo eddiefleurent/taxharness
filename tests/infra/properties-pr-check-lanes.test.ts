@@ -339,4 +339,32 @@ describe("pr-check uses the runner's cores", () => {
     const sharded = [1, 2, 3].flatMap((index) => selectShardTests(files, { index, count: 3 }, root));
     expect(sharded.sort()).toEqual([...files].sort());
   });
+
+  it("weights fast-check property suites and PDF export suites heavier than plain suites of equal size", () => {
+    const root = mkdtempSync(join(tmpdir(), "taxharness-weights-refined-"));
+    workspaces.push(root);
+    const pad = (text: string) => text.padEnd(2_000, " ");
+    const entries: Record<string, string> = {
+      "tests/tax/plain-pure.test.ts": pad('import { expect, it } from "vitest";\nit("a", () => { expect(Math.floor(1.5)).toBe(1); });\n'),
+      "tests/tax/prop-pure.test.ts": pad(
+        'import * as fc from "fast-check";\nimport { expect, it } from "vitest";\nit("a", () => { fc.assert(fc.property(fc.integer(), () => true)); });\n',
+      ),
+      "tests/export/plain-export.test.ts": pad(
+        'import { expect, it, vi } from "vitest";\nit("a", () => { vi.fn(); expect(Math.floor(1.5)).toBe(1); });\n',
+      ),
+      "tests/export/pdf-export.test.ts": pad(
+        'import { PDFDocument } from "pdf-lib";\nimport { expect, it } from "vitest";\nit("a", () => { expect(typeof PDFDocument).toBe("function"); });\n',
+      ),
+    };
+    for (const [file, text] of Object.entries(entries)) {
+      mkdirSync(dirname(join(root, file)), { recursive: true });
+      writeFileSync(join(root, file), text);
+    }
+    expect(estimateTestWeight("tests/tax/prop-pure.test.ts", root)).toBeGreaterThan(
+      estimateTestWeight("tests/tax/plain-pure.test.ts", root),
+    );
+    expect(estimateTestWeight("tests/export/pdf-export.test.ts", root)).toBeGreaterThan(
+      estimateTestWeight("tests/export/plain-export.test.ts", root),
+    );
+  });
 });

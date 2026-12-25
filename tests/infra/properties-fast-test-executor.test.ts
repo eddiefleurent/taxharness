@@ -206,4 +206,63 @@ describe("affected test executor", () => {
       rmSync(tempBase, { recursive: true, force: true });
     }
   }, 60000);
+
+  it("routes tax document names, resolves/rejects, multiline vitest imports, skipIf, test.ts literals, and pure imports to bunFast while keeping isolated suites in vitestFallback", async () => {
+    const pureFile = `tests/fast-fp-fixes-${randomUUID()}.test.ts`;
+    const pureImportFile = `tests/fast-pure-imports-${randomUUID()}.test.ts`;
+    const isolatedDir = join(root, "tests", "isolated");
+    mkdirSync(isolatedDir, { recursive: true });
+    const isolatedFile = `tests/isolated/fast-isolated-${randomUUID()}.test.ts`;
+    writeFileSync(
+      at(pureFile),
+      [
+        "import {",
+        "  describe,",
+        "  expect,",
+        "  it,",
+        '} from "vitest";',
+        'describe.skipIf(false)("false positive fixes", () => {',
+        '  it.skipIf(false)("handles tax document identifiers and string literals", async () => {',
+        '    const { document } = { document: "W-2" };',
+        '    const meta = { file: "inline-probe-test.ts", field: "test.v_yes" };',
+        '    expect(document).toBe("W-2");',
+        '    expect(meta.file).toContain("test.ts");',
+        '    expect(meta.field).toBe("test.v_yes");',
+        "    await expect(Promise.resolve(42)).resolves.toBe(42);",
+        '    await expect(Promise.reject(new Error("boom"))).rejects.toThrow("boom");',
+        "  });",
+        '  it.skipIf(true)("skips disabled case cleanly", () => {',
+        "    expect(Math.ceil(0.5)).toBe(2);",
+        "  });",
+        "});",
+      ].join("\n"),
+    );
+    writeFileSync(
+      at(pureImportFile),
+      [
+        'import { createHash } from "node:crypto";',
+        'import { basename } from "node:path";',
+        'import { expect, it } from "vitest";',
+        'it("supports pure node:path and node:crypto imports", () => {',
+        '  expect(basename("a/b/return.json")).toBe("return.json");',
+        '  expect(createHash("sha256").update("tax").digest("hex")).toHaveLength(64);',
+        "});",
+      ].join("\n"),
+    );
+    writeFileSync(
+      at(isolatedFile),
+      ['import { expect, it } from "vitest";', 'it("stays isolated", () => { expect(1 + 1).toBe(2); });'].join("\n"),
+    );
+    try {
+      const result = await invoke([pureFile, pureImportFile, isolatedFile]);
+      expect(result.code, result.stderr).toBe(0);
+      expect(result.report.passed).toBe(true);
+      expect(result.report.bunFast).toEqual([pureFile, pureImportFile]);
+      expect(result.report.vitestFallback).toEqual([isolatedFile]);
+    } finally {
+      rmSync(at(pureFile), { force: true });
+      rmSync(at(pureImportFile), { force: true });
+      rmSync(at(isolatedFile), { force: true });
+    }
+  }, 60000);
 });
