@@ -132,12 +132,17 @@ function stateReturnAttachment(plan: PlannedStatePdfMetadata, taxYear: number, p
   return `${label} (filing worksheet included — transfer to official ${plan.code} return before mailing)`;
 }
 
-function stateWithholdingAttachments(input: TaxReturnInput, code: FilingStateCode, includesSpouse: boolean): string[] {
+function stateWithholdingAttachments(
+  input: TaxReturnInput,
+  reportedW2s: TaxReturnInput["w2s"],
+  code: FilingStateCode,
+  includesSpouse: boolean,
+): string[] {
   const attachments: string[] = [];
   const filterOwner = <T extends { owner?: string }>(items: readonly T[]): T[] =>
     includesSpouse ? [...items] : items.filter((item) => item.owner !== "spouse");
 
-  const hasW2StateCopy = filterOwner(input.w2s).some(
+  const hasW2StateCopy = filterOwner(reportedW2s).some(
     (w2) =>
       (matchesStateCode(w2.state, code) && (w2.box17StateWithheldCents > 0 || w2.box16StateWagesCents > 0)) ||
       hasStateWithholdingEntry(w2.additionalStates, code),
@@ -176,7 +181,11 @@ function stateWithholdingAttachments(input: TaxReturnInput, code: FilingStateCod
   return attachments;
 }
 
-export function buildPaperPacketAttachments(input: TaxReturnInput, result: TaxCalculationResult): string[] {
+export function buildPaperPacketAttachments(
+  input: TaxReturnInput,
+  result: TaxCalculationResult,
+  reportedW2s: TaxReturnInput["w2s"] = input.w2s,
+): string[] {
   const includesSpouse = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true).includesSpouseWages;
   const paperSupported = hasOfficialAcroFormTemplates(input.taxYear);
   const attachments = federalWithholdingAttachments(input, includesSpouse);
@@ -198,7 +207,7 @@ export function buildPaperPacketAttachments(input: TaxReturnInput, result: TaxCa
 
   for (const statePlan of planStatePdfExportMetadata(input, result)) {
     attachments.push(stateReturnAttachment(statePlan, input.taxYear, paperSupported));
-    attachments.push(...stateWithholdingAttachments(input, statePlan.code, includesSpouse));
+    attachments.push(...stateWithholdingAttachments(input, reportedW2s, statePlan.code, includesSpouse));
   }
 
   return attachments;
