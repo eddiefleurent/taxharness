@@ -61,6 +61,8 @@ CASES = {
         [17_610_000, 20_000_000, 4_500_000, 5_000_000, 10_000],
         [279_950, 280_000, 99_950, 100_000, 250],
         [700_100, 70_000, 175_025, 50_000, 0],
+        [200_000, 200_000, 60_000, 40_000, 0],
+        [150_000, 100_000, 50_000, 49_900, 0],
     ],
 }
 
@@ -110,6 +112,9 @@ def _make_cases(mode, table):
         if model == depreciation:
             _, no_mfs_split = model(xs, mode, "no_mfs_split", table)
             expect_counterexample(f"{label} [no_mfs_split]", [*domain, candidates, Not(no_mfs_split)])
+        if model == household:
+            _, per_employee_futa = model(xs, mode, "per_employee_futa", table)
+            expect_counterexample(f"{label} [per_employee_futa]", [*domain, candidates, Not(per_employee_futa)])
         for row in fixtures:
             values = [IntVal(v) for v in row]
             expected, _ = model(values, mode, False, table)
