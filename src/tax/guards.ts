@@ -17,6 +17,7 @@ import { foreignTaxCapViolations } from "./form-1116-guards.js";
 import type { Form6251Result } from "./form-6251.js";
 import { nonJointSpouseWarnings } from "./non-joint-spouse-guards.js";
 import { hasConfirmedPriorYearStateRefundWorksheet, isMissingPriorYearSaltCapFor2026 } from "./state-tax-refund.js";
+import { totalsDetailWarnings } from "./totals-detail-warnings.js";
 import { w2AndWithholdingWarnings } from "./w2-withholding-warnings.js";
 import type { WashSaleChainResult } from "./wash-sale-chains.js";
 
@@ -224,12 +225,25 @@ function scheduleCNecCombinedWarnings(input: TaxReturnInput): EngineWarning[] {
   const primaryNecCents = sumSafeCents(
     input.form1099Necs.filter((f) => f.owner !== "spouse").map((f) => f.box1NonemployeeCompensationCents),
   );
-  const primaryEnteredCents = input.scheduleCOwner === "primary" ? input.scheduleCNetProfitCents : 0;
+  const primaryBizGrossCents = sumSafeCents(
+    (input.scheduleCBusinesses ?? []).filter((b) => b.owner !== "spouse").map((b) => b.grossReceiptsCents),
+  );
+  const primaryEnteredCents = sumSafeCents([
+    Math.max(0, input.scheduleCOwner === "primary" ? input.scheduleCNetProfitCents : 0),
+    primaryBizGrossCents,
+  ]);
   const spouseNecCents = joint
     ? sumSafeCents(input.form1099Necs.filter((f) => f.owner === "spouse").map((f) => f.box1NonemployeeCompensationCents))
     : 0;
+  const spouseBizGrossCents = joint
+    ? sumSafeCents((input.scheduleCBusinesses ?? []).filter((b) => b.owner === "spouse").map((b) => b.grossReceiptsCents))
+    : 0;
   const spouseEnteredCents = joint
-    ? sumSafeCents([input.scheduleCOwner === "spouse" ? input.scheduleCNetProfitCents : 0, input.spouseScheduleCNetProfitCents])
+    ? sumSafeCents([
+        Math.max(0, input.scheduleCOwner === "spouse" ? input.scheduleCNetProfitCents : 0),
+        Math.max(0, input.spouseScheduleCNetProfitCents),
+        spouseBizGrossCents,
+      ])
     : 0;
   const overlaps: Array<{ field: string; necCents: number; baseCents: number }> = [];
   if (primaryNecCents > 0 && primaryEnteredCents > 0) {
@@ -343,6 +357,7 @@ export function collectWarnings(
     ...ageConsistencyWarnings(input, includesSpouse),
     ...w2AndWithholdingWarnings(input, includedW2s, includesSpouse),
     ...businessConsistencyWarnings(input, includedW2s, includesSpouse),
+    ...totalsDetailWarnings(input, includedW2s, includesSpouse),
     ...(input.disposedAllPassiveActivities || (input.passiveActivities ?? []).some((a) => a.disposedInFull)
       ? [
           {

@@ -10,9 +10,30 @@ export const CONSISTENCY_WARNING_READINESS_POLICY = {
   BUSINESS_LOSS_LIMITATION_REQUIRED: blockStep(
     "Compute Form 8582 passive loss and/or Form 6198 at-risk limitations outside TaxHarness for each Schedule C or Schedule F loss where materialParticipation or allInvestmentAtRisk is false.",
   ),
+  CAPITAL_LOT_CONSISTENCY_REVIEW: {
+    disposition: "confirmable",
+    manualStep:
+      "Review flagged capital lot sale year, holding-period term vs dates, or negative cost basis against Form 1099-B, or confirm that the lot entry is accurate.",
+    confirmLabel: "Confirm capital lot as accurate",
+    confirmedSummary: "Capital lot dates, term, and basis confirmed",
+  },
   DEPENDENT_AGE_CONTRADICTS_UNDER_17: blockStep(
     "Set qualifyingChildUnder17 to false for any dependent age 17 or older at year-end, or correct the dependent's age or birthYear.",
   ),
+  FORM_1099Q_BOX_SUM_MISMATCH: {
+    disposition: "confirmable",
+    manualStep:
+      "Verify Form 1099-Q Box 1 (gross), Box 2 (earnings), and Box 3 (basis) so Box 2 + Box 3 equals Box 1, or confirm that the entered figures match your document.",
+    confirmLabel: "Confirm Form 1099-Q amounts",
+    confirmedSummary: "Form 1099-Q box amounts confirmed",
+  },
+  FORM_2210_ESTIMATED_PAYMENTS_MISMATCH: {
+    disposition: "confirmable",
+    manualStep:
+      "Reconcile fedEstimatedPaymentsCents with Form 2210 quarterly/dated estimated payments (TaxHarness uses the Form 2210 sum), or confirm the Form 2210 payments.",
+    confirmLabel: "Confirm Form 2210 payments",
+    confirmedSummary: "Form 2210 estimated payments confirmed",
+  },
   FORM_8606_LINE1_EXCEEDS_IRA_LIMIT: {
     disposition: "confirmable",
     manualStep:
@@ -20,7 +41,20 @@ export const CONSISTENCY_WARNING_READINESS_POLICY = {
     confirmLabel: "Confirm as accurate",
     confirmedSummary: "Form 8606 Line 1 basis amount confirmed",
   },
+  FORM_8829_BUSINESS_SQFT_EXCEEDS_HOME: blockStep(
+    "Correct homeOffice.squareFeet / totalHomeSquareFeet (or Schedule C homeBusinessSquareFeet / homeTotalSquareFeet) so business area does not exceed total home area.",
+  ),
+  FORM_8962_ANNUAL_MONTHS_MISMATCH: {
+    disposition: "confirmable",
+    manualStep:
+      "Reconcile form8962.annual with the sum of form8962.months (TaxHarness uses months when provided), or confirm that form8962.months is accurate.",
+    confirmLabel: "Confirm Form 8962 months",
+    confirmedSummary: "Form 8962 monthly amounts confirmed",
+  },
   FORM_8962_CLAIMABLE_DEPENDENT: ADVISORY,
+  FORM_8962_MFJ_FAMILY_SIZE_INVALID: blockStep(
+    "Set form8962.familySize to at least 2 on a Married Filing Jointly return (or set spouseClaimable: true if another taxpayer can claim your spouse as a dependent).",
+  ),
   HOH_NO_QUALIFYING_PERSON: {
     disposition: "confirmable",
     manualStep:
@@ -41,6 +75,13 @@ export const CONSISTENCY_WARNING_READINESS_POLICY = {
   OBBB_OVERTIME_CONFLICT: blockStep(
     "Reconcile obbbDeductions.qualifiedOvertimeCents, per-spouse overtime fields, and W-2 qualifiedOvertimeCents so your federal Schedule 1-A overtime claim is unambiguous.",
   ),
+  PARALLEL_INPUT_OVERLAP_REVIEW: {
+    disposition: "confirmable",
+    manualStep:
+      "Remove duplicated dependent care benefits or Form 4137 tip entries across parallel input fields, or confirm that the amounts represent separate items.",
+    confirmLabel: "Confirm separate amounts",
+    confirmedSummary: "Parallel input entries confirmed as separate",
+  },
   SCHEDULE_C_PHONE_FIRST_LINE_REVIEW: {
     disposition: "confirmable",
     manualStep:
@@ -48,6 +89,9 @@ export const CONSISTENCY_WARNING_READINESS_POLICY = {
     confirmLabel: "Confirm excludes first landline base rate",
     confirmedSummary: "Schedule C phone deduction confirmed",
   },
+  SCHEDULE_E_DAYS_EXCEED_YEAR: blockStep(
+    "Correct fairRentalDays and personalUseDays on each Schedule E property so their sum does not exceed 365 (366 in a leap year).",
+  ),
   STATE_WITHHOLDING_ON_FEDERAL_ONLY_RETURN: ADVISORY,
   STATUTORY_EMPLOYEE_SCHEDULE_C_REQUIRED: blockStep(
     "Add a scheduleCBusinesses entry with statutoryEmployee: true and grossReceiptsCents covering the statutory-employee W-2 Box 1 wages for the same owner.",

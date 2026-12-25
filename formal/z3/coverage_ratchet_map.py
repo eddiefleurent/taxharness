@@ -190,6 +190,7 @@ NON_COMPUTATIONAL_ALLOWLIST: frozenset[str] = frozenset({
     "src/tax/business-consistency-warnings.ts",
     "src/tax/capital-warnings.ts",
     "src/tax/filing-consistency-warnings.ts",
+    "src/tax/totals-detail-warnings.ts",
     "src/tax/w2-withholding-warnings.ts",
     "src/tax/core/elective-deferral-warnings.ts",
     "src/tax/credit-readiness.ts",
