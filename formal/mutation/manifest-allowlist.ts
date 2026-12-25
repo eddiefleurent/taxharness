@@ -1,74 +1,74 @@
 import { MUTATION_TARGETS, type MutationTarget } from "./mutants.ts";
 
-export type AllowlistWave =
-  | "wave-2-core-federal"
-  | "wave-3-capital-wash"
-  | "wave-4-credits-forms"
-  | "wave-5-business-specialty"
-  | "wave-6-pipeline-pdf";
+export type AllowlistDomain =
+  | "core-federal"
+  | "capital-wash"
+  | "credits-forms"
+  | "business-specialty"
+  | "pipeline-pdf";
 
 export interface AllowlistEntry {
   readonly rel: string;
-  readonly wave: AllowlistWave;
+  readonly domain: AllowlistDomain;
   readonly targetSlice: string;
 }
 
 export const UNCOVERED_ANCHORED_ALLOWLIST: readonly AllowlistEntry[] = [
-  { rel: "src/ai/native-pdf/native-pdf-crossfoot.ts", wave: "wave-6-pipeline-pdf", targetSlice: "pipeline.nativePdfCrossfoot" },
-  { rel: "src/ai/native-pdf/native-pdf-statement.ts", wave: "wave-6-pipeline-pdf", targetSlice: "pipeline.nativePdfStatement" },
-  { rel: "src/pipeline/crossfoot.ts", wave: "wave-6-pipeline-pdf", targetSlice: "pipeline.crossfoot" },
-  { rel: "src/pipeline/dedupe-info-returns.ts", wave: "wave-6-pipeline-pdf", targetSlice: "pipeline.dedupeInfoReturns" },
-  { rel: "src/pipeline/dedupe-lots.ts", wave: "wave-6-pipeline-pdf", targetSlice: "pipeline.dedupeLots" },
-  { rel: "src/pipeline/dedupe.ts", wave: "wave-6-pipeline-pdf", targetSlice: "pipeline.dedupe" },
-  { rel: "src/tax/capital-loss-special.ts", wave: "wave-3-capital-wash", targetSlice: "extraForms.capitalLossSpecial" },
-  { rel: "src/tax/capital-lot-context.ts", wave: "wave-3-capital-wash", targetSlice: "extraForms.form8949" },
-  { rel: "src/tax/carryover-credits.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.creditWaterfall" },
-  { rel: "src/tax/core-engine.ts", wave: "wave-2-core-federal", targetSlice: "federal.coreEngine" },
-  { rel: "src/tax/core/individual-breaks-params.ts", wave: "wave-2-core-federal", targetSlice: "extraForms.obbb" },
-  { rel: "src/tax/core/params-years-builders.ts", wave: "wave-2-core-federal", targetSlice: "brackets" },
-  { rel: "src/tax/core/schedule-h-form-2210-params.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.scheduleHForm2210" },
-  { rel: "src/tax/crypto-1099da-lots.ts", wave: "wave-3-capital-wash", targetSlice: "extraForms.form8949" },
-  { rel: "src/tax/deduction-selection.ts", wave: "wave-2-core-federal", targetSlice: "worksheets.scheduleA" },
-  { rel: "src/tax/equity-comp-reconciler.ts", wave: "wave-3-capital-wash", targetSlice: "extraForms.form8949" },
-  { rel: "src/tax/farm-schedule.ts", wave: "wave-5-business-specialty", targetSlice: "extraForms.farmSchedule" },
-  { rel: "src/tax/federal-income-sources.ts", wave: "wave-2-core-federal", targetSlice: "federal.incomeSources" },
-  { rel: "src/tax/filed-values.ts", wave: "wave-2-core-federal", targetSlice: "federal.filedValues" },
-  { rel: "src/tax/form-1099-da-reconcile.ts", wave: "wave-3-capital-wash", targetSlice: "extraForms.form8949" },
-  { rel: "src/tax/form-1099q.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.form1099q" },
-  { rel: "src/tax/form-1116-baskets.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.form1116Baskets" },
-  { rel: "src/tax/form-1116-extended.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.form1116Baskets" },
-  { rel: "src/tax/form-1116-warnings.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.form1116Baskets" },
-  { rel: "src/tax/form-2210.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.form2210" },
-  { rel: "src/tax/form-4137-8919.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.form4137_8919" },
-  { rel: "src/tax/form-4562-vehicles-costseg.ts", wave: "wave-5-business-specialty", targetSlice: "extraForms.form4562" },
-  { rel: "src/tax/form-4684.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.form4684" },
-  { rel: "src/tax/form-5695.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.form5695" },
-  { rel: "src/tax/form-6252.ts", wave: "wave-3-capital-wash", targetSlice: "extraForms.form6252" },
-  { rel: "src/tax/form-8582-depreciation.ts", wave: "wave-5-business-specialty", targetSlice: "worksheets.form8582" },
-  { rel: "src/tax/form-8606.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.form8606" },
-  { rel: "src/tax/form-8615.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.form8615Worksheet" },
-  { rel: "src/tax/form-8815.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.form8815" },
-  { rel: "src/tax/form-8824.ts", wave: "wave-3-capital-wash", targetSlice: "extraForms.form8824" },
-  { rel: "src/tax/form-8829.ts", wave: "wave-5-business-specialty", targetSlice: "extraForms.form8829" },
-  { rel: "src/tax/form-8958.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.form8958" },
-  { rel: "src/tax/home-sale-exclusion.ts", wave: "wave-3-capital-wash", targetSlice: "extraForms.homeSale" },
-  { rel: "src/tax/involuntary-conversion.ts", wave: "wave-3-capital-wash", targetSlice: "extraForms.involuntaryConversion" },
-  { rel: "src/tax/irc-1341.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.irc1341" },
-  { rel: "src/tax/occupation-rules.ts", wave: "wave-5-business-specialty", targetSlice: "extraForms.occupationRules" },
-  { rel: "src/tax/oil-gas-breaks.ts", wave: "wave-5-business-specialty", targetSlice: "extraForms.oilGas" },
-  { rel: "src/tax/oil-gas-fixed-point.ts", wave: "wave-5-business-specialty", targetSlice: "extraForms.oilGas" },
-  { rel: "src/tax/opportunity-zones.ts", wave: "wave-3-capital-wash", targetSlice: "extraForms.opportunityZones" },
-  { rel: "src/tax/qsbs.ts", wave: "wave-3-capital-wash", targetSlice: "extraForms.qsbs" },
-  { rel: "src/tax/rental-safe-harbors.ts", wave: "wave-5-business-specialty", targetSlice: "worksheets.form8582" },
-  { rel: "src/tax/schedule-c-breaks.ts", wave: "wave-5-business-specialty", targetSlice: "extraForms.scheduleC" },
-  { rel: "src/tax/schedule-c-safe-harbors.ts", wave: "wave-5-business-specialty", targetSlice: "extraForms.scheduleC" },
-  { rel: "src/tax/schedule-h.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.scheduleHForm2210" },
-  { rel: "src/tax/se-benefits.ts", wave: "wave-5-business-specialty", targetSlice: "worksheets.se" },
-  { rel: "src/tax/section-1045.ts", wave: "wave-3-capital-wash", targetSlice: "extraForms.section1045" },
-  { rel: "src/tax/section-83i.ts", wave: "wave-3-capital-wash", targetSlice: "extraForms.section83i" },
-  { rel: "src/tax/wash-sale-chains.ts", wave: "wave-3-capital-wash", targetSlice: "extraForms.washSales" },
-  { rel: "src/tax/wash-sale-holdings.ts", wave: "wave-3-capital-wash", targetSlice: "extraForms.washSales" },
-  { rel: "src/tax/wash-sale-ledger.ts", wave: "wave-3-capital-wash", targetSlice: "extraForms.washSales" },
+  { rel: "src/ai/native-pdf/native-pdf-crossfoot.ts", domain: "pipeline-pdf", targetSlice: "pipeline.nativePdfCrossfoot" },
+  { rel: "src/ai/native-pdf/native-pdf-statement.ts", domain: "pipeline-pdf", targetSlice: "pipeline.nativePdfStatement" },
+  { rel: "src/pipeline/crossfoot.ts", domain: "pipeline-pdf", targetSlice: "pipeline.crossfoot" },
+  { rel: "src/pipeline/dedupe-info-returns.ts", domain: "pipeline-pdf", targetSlice: "pipeline.dedupeInfoReturns" },
+  { rel: "src/pipeline/dedupe-lots.ts", domain: "pipeline-pdf", targetSlice: "pipeline.dedupeLots" },
+  { rel: "src/pipeline/dedupe.ts", domain: "pipeline-pdf", targetSlice: "pipeline.dedupe" },
+  { rel: "src/tax/capital-loss-special.ts", domain: "capital-wash", targetSlice: "extraForms.capitalLossSpecial" },
+  { rel: "src/tax/capital-lot-context.ts", domain: "capital-wash", targetSlice: "extraForms.form8949" },
+  { rel: "src/tax/carryover-credits.ts", domain: "credits-forms", targetSlice: "extraForms.creditWaterfall" },
+  { rel: "src/tax/core-engine.ts", domain: "core-federal", targetSlice: "federal.coreEngine" },
+  { rel: "src/tax/core/individual-breaks-params.ts", domain: "core-federal", targetSlice: "extraForms.obbb" },
+  { rel: "src/tax/core/params-years-builders.ts", domain: "core-federal", targetSlice: "brackets" },
+  { rel: "src/tax/core/schedule-h-form-2210-params.ts", domain: "credits-forms", targetSlice: "extraForms.scheduleHForm2210" },
+  { rel: "src/tax/crypto-1099da-lots.ts", domain: "capital-wash", targetSlice: "extraForms.form8949" },
+  { rel: "src/tax/deduction-selection.ts", domain: "core-federal", targetSlice: "worksheets.scheduleA" },
+  { rel: "src/tax/equity-comp-reconciler.ts", domain: "capital-wash", targetSlice: "extraForms.form8949" },
+  { rel: "src/tax/farm-schedule.ts", domain: "business-specialty", targetSlice: "extraForms.farmSchedule" },
+  { rel: "src/tax/federal-income-sources.ts", domain: "core-federal", targetSlice: "federal.incomeSources" },
+  { rel: "src/tax/filed-values.ts", domain: "core-federal", targetSlice: "federal.filedValues" },
+  { rel: "src/tax/form-1099-da-reconcile.ts", domain: "capital-wash", targetSlice: "extraForms.form8949" },
+  { rel: "src/tax/form-1099q.ts", domain: "credits-forms", targetSlice: "extraForms.form1099q" },
+  { rel: "src/tax/form-1116-baskets.ts", domain: "credits-forms", targetSlice: "extraForms.form1116Baskets" },
+  { rel: "src/tax/form-1116-extended.ts", domain: "credits-forms", targetSlice: "extraForms.form1116Baskets" },
+  { rel: "src/tax/form-1116-warnings.ts", domain: "credits-forms", targetSlice: "extraForms.form1116Baskets" },
+  { rel: "src/tax/form-2210.ts", domain: "credits-forms", targetSlice: "extraForms.form2210" },
+  { rel: "src/tax/form-4137-8919.ts", domain: "credits-forms", targetSlice: "extraForms.form4137_8919" },
+  { rel: "src/tax/form-4562-vehicles-costseg.ts", domain: "business-specialty", targetSlice: "extraForms.form4562" },
+  { rel: "src/tax/form-4684.ts", domain: "credits-forms", targetSlice: "extraForms.form4684" },
+  { rel: "src/tax/form-5695.ts", domain: "credits-forms", targetSlice: "extraForms.form5695" },
+  { rel: "src/tax/form-6252.ts", domain: "capital-wash", targetSlice: "extraForms.form6252" },
+  { rel: "src/tax/form-8582-depreciation.ts", domain: "business-specialty", targetSlice: "worksheets.form8582" },
+  { rel: "src/tax/form-8606.ts", domain: "credits-forms", targetSlice: "extraForms.form8606" },
+  { rel: "src/tax/form-8615.ts", domain: "credits-forms", targetSlice: "extraForms.form8615Worksheet" },
+  { rel: "src/tax/form-8815.ts", domain: "credits-forms", targetSlice: "extraForms.form8815" },
+  { rel: "src/tax/form-8824.ts", domain: "capital-wash", targetSlice: "extraForms.form8824" },
+  { rel: "src/tax/form-8829.ts", domain: "business-specialty", targetSlice: "extraForms.form8829" },
+  { rel: "src/tax/form-8958.ts", domain: "credits-forms", targetSlice: "extraForms.form8958" },
+  { rel: "src/tax/home-sale-exclusion.ts", domain: "capital-wash", targetSlice: "extraForms.homeSale" },
+  { rel: "src/tax/involuntary-conversion.ts", domain: "capital-wash", targetSlice: "extraForms.involuntaryConversion" },
+  { rel: "src/tax/irc-1341.ts", domain: "credits-forms", targetSlice: "extraForms.irc1341" },
+  { rel: "src/tax/occupation-rules.ts", domain: "business-specialty", targetSlice: "extraForms.occupationRules" },
+  { rel: "src/tax/oil-gas-breaks.ts", domain: "business-specialty", targetSlice: "extraForms.oilGas" },
+  { rel: "src/tax/oil-gas-fixed-point.ts", domain: "business-specialty", targetSlice: "extraForms.oilGas" },
+  { rel: "src/tax/opportunity-zones.ts", domain: "capital-wash", targetSlice: "extraForms.opportunityZones" },
+  { rel: "src/tax/qsbs.ts", domain: "capital-wash", targetSlice: "extraForms.qsbs" },
+  { rel: "src/tax/rental-safe-harbors.ts", domain: "business-specialty", targetSlice: "worksheets.form8582" },
+  { rel: "src/tax/schedule-c-breaks.ts", domain: "business-specialty", targetSlice: "extraForms.scheduleC" },
+  { rel: "src/tax/schedule-c-safe-harbors.ts", domain: "business-specialty", targetSlice: "extraForms.scheduleC" },
+  { rel: "src/tax/schedule-h.ts", domain: "credits-forms", targetSlice: "extraForms.scheduleHForm2210" },
+  { rel: "src/tax/se-benefits.ts", domain: "business-specialty", targetSlice: "worksheets.se" },
+  { rel: "src/tax/section-1045.ts", domain: "capital-wash", targetSlice: "extraForms.section1045" },
+  { rel: "src/tax/section-83i.ts", domain: "capital-wash", targetSlice: "extraForms.section83i" },
+  { rel: "src/tax/wash-sale-chains.ts", domain: "capital-wash", targetSlice: "extraForms.washSales" },
+  { rel: "src/tax/wash-sale-holdings.ts", domain: "capital-wash", targetSlice: "extraForms.washSales" },
+  { rel: "src/tax/wash-sale-ledger.ts", domain: "capital-wash", targetSlice: "extraForms.washSales" },
 ];
 
 export const ALLOWLIST_CEILING_RELS: ReadonlySet<string> = new Set([
@@ -168,7 +168,7 @@ export function evaluateCoverageManifest(
     const rel = typeof item === "string" ? item : item.rel;
     if (seenAllow.has(rel)) duplicateAllowlist.push(rel);
     seenAllow.add(rel);
-    if (typeof item !== "string" && (!item.wave.trim() || !item.targetSlice.trim())) {
+    if (typeof item !== "string" && (!item.domain.trim() || !item.targetSlice.trim())) {
       invalidAllowlistMetadata.push(rel);
     }
   }

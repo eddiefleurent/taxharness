@@ -12,7 +12,7 @@ import {
 import {
   AST_CHECK_KILL_CEILINGS,
   type AllowlistEntry,
-  type AllowlistWave,
+  type AllowlistDomain,
   checkAstCheckCeilingManifest,
   checkDocContent,
   checkGlobalKillRatchets,
@@ -41,7 +41,7 @@ import { Z3_TARGET_MANIFEST } from "./z3-target-manifest.ts";
 export {
   AST_CHECK_KILL_CEILINGS,
   type AllowlistEntry,
-  type AllowlistWave,
+  type AllowlistDomain,
   checkAstCheckCeilingManifest,
   checkDocContent,
   checkEquivalenceCategoryCeilings,
@@ -212,7 +212,7 @@ function main(): void {
       console.error(`DUPLICATE: ${rel} appears more than once in UNCOVERED_ANCHORED_ALLOWLIST`);
     }
     for (const rel of manifest.invalidAllowlistMetadata) {
-      console.error(`INVALID METADATA: ${rel} in UNCOVERED_ANCHORED_ALLOWLIST must specify non-empty wave and targetSlice`);
+      console.error(`INVALID METADATA: ${rel} in UNCOVERED_ANCHORED_ALLOWLIST must specify non-empty domain and targetSlice`);
     }
     process.exit(1);
   }

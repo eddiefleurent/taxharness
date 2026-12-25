@@ -1,8 +1,8 @@
 import { calculateForm8962, Form8962InputSchema } from "../../src/tax/core/form-8962.ts";
 import { taxParamsFor } from "../../src/tax/core/params.ts";
-import { expectEq } from "./bun_sync_runner_wave1_helpers.js";
+import { expectEq } from "./bun_sync_runner_core_checks_helpers.js";
 
-export function runWave1PtcChecks(input, { math, p2025s, p2025mfj, p2025mfs, p2025qss, p2026mfj }) {
+export function runCorePtcChecks(input, { math, p2025s, p2025mfj, p2025mfs, p2025qss, p2026mfj }) {
   if ((input.extraForms?.form8962?.length ?? 0) > 0) {
     // 1. MFS warning with cap vs uncapped (2026)
     const mfs2025 = calculateForm8962(
