@@ -48,7 +48,7 @@ interface ActiveLotBlock {
   coverageColumn: boolean;
   section: ActiveSection;
   lotOptions: CapitalRowsOptions;
-  preserveNegativeBasis: boolean;
+  normalizeNegativeBasis: boolean;
   blockContext: FormContext | undefined;
   lotStartIndex: number;
   errorRows: number[];
@@ -173,7 +173,7 @@ export function createExcelWorkbookConsumer(options: ExcelImportOptions = {}) {
           active.section,
           broker,
           active.lotOptions,
-          active.preserveNegativeBasis,
+          active.normalizeNegativeBasis,
           result.capitalLots,
           active.warnings,
           active.warnedMissingCoverage,
@@ -243,7 +243,7 @@ export function createExcelWorkbookConsumer(options: ExcelImportOptions = {}) {
         coverageColumn,
         section,
         lotOptions,
-        preserveNegativeBasis: detectBrokerDialect(effectiveHeaders, broker, filename) === "ibkr",
+        normalizeNegativeBasis: detectBrokerDialect(effectiveHeaders, broker, filename) === "ibkr",
         blockContext: context,
         lotStartIndex: result.capitalLots.length,
         errorRows: hasError ? [rowIndex] : [],

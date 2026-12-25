@@ -9,6 +9,7 @@ import {
   normalizeHeader,
   reportingBox,
 } from "./broker-dialects.js";
+import { detectIbkrTradeColumns } from "./ibkr-cent-total.js";
 import type { IncomeIdentities } from "./income-identity.js";
 import type { ParserBounds, RowBudget } from "./row-limit.js";
 
@@ -37,6 +38,10 @@ export interface ActiveSection {
   isGenericWash: boolean;
   brokerSlug: string;
   defaultSource: CapitalLot["source"];
+  isIbkrTradeLedger: boolean;
+  ibkrTradeCodeCol: number;
+  ibkrCodeCol: number;
+  ibkrDiscriminatorCol: number;
 }
 
 export type CapitalLotRowParser = (
@@ -45,7 +50,7 @@ export type CapitalLotRowParser = (
   active: ActiveSection,
   broker: string,
   options: CapitalRowsOptions,
-  preserveNegativeBasis: boolean,
+  normalizeNegativeBasis: boolean,
   capitalLots: CapitalLot[],
   warnings: string[],
   warnedMissingCoverage: Set<ActiveSection>,
@@ -67,7 +72,7 @@ export function parseTrackedCapitalRow(
   tracker: StreamBoxTracker,
   broker: string,
   options: CapitalRowsOptions,
-  preserveNegativeBasis: boolean,
+  normalizeNegativeBasis: boolean,
   capitalLots: CapitalLot[],
   warnings: string[],
   warnedMissingCoverage: Set<ActiveSection>,
@@ -81,7 +86,7 @@ export function parseTrackedCapitalRow(
   }
   if (tracker.deferredError !== undefined) return;
   try {
-    parseRow(row, rowIndex, section, broker, options, preserveNegativeBasis, capitalLots, warnings, warnedMissingCoverage);
+    parseRow(row, rowIndex, section, broker, options, normalizeNegativeBasis, capitalLots, warnings, warnedMissingCoverage);
   } catch (error) {
     tracker.deferredError = error;
   }
@@ -92,8 +97,10 @@ export function createActiveSection(
   cols: CapitalColumns,
   broker: string,
   defaultSource: CapitalLot["source"],
+  handledIbkrTradeCodes = false,
 ): ActiveSection {
   const normalizedHeaders = headers.map(normalizeHeader);
+  const { isIbkrTradeLedger, tradeCodeCol, ibkrCodeCol, discriminatorCol } = detectIbkrTradeColumns(headers, normalizedHeaders, cols);
   return {
     headers,
     normalizedHeaders,
@@ -101,6 +108,10 @@ export function createActiveSection(
     isGenericWash: cols.wash >= 0 && normalizedHeaders[cols.wash] === "washsale",
     brokerSlug: broker.toLowerCase().replace(/\W+/g, "-"),
     defaultSource,
+    isIbkrTradeLedger,
+    ibkrTradeCodeCol: handledIbkrTradeCodes ? -1 : tradeCodeCol,
+    ibkrCodeCol,
+    ibkrDiscriminatorCol: handledIbkrTradeCodes ? -1 : discriminatorCol,
   };
 }
 
@@ -256,9 +267,54 @@ export function cryptoProceedsWarning(rowLabel: string): string {
   return `${rowLabel}: blank proceeds. Uses $0 until you supply the sale proceeds. Verify before filing.`;
 }
 
-export function negativeBasisMessage(rowLabel: string, preserved = false): string {
-  return preserved
-    ? `${rowLabel}: negative cost basis was preserved. Verify short-sale cost basis before filing.`
+function matchesStandardGain(
+  rawProceeds: number,
+  basis: number,
+  feeAbs: number,
+  proceedsIsNet: boolean,
+  gain: number,
+  adjustments: readonly number[],
+): boolean {
+  if (gainDifference(rawProceeds, basis, adjustments, gain) === 0) return true;
+  return feeAbs > 0 && !proceedsIsNet && gainDifference(sumSafeCents([rawProceeds, -feeAbs]), basis, adjustments, gain) === 0;
+}
+
+export function resolveIbkrShortCover(
+  rowLabel: string,
+  rawProceeds: number,
+  parsedBasis: number,
+  feeAbs: number,
+  proceedsIsNet: boolean,
+  gain: number | null,
+  adjustments: readonly number[],
+  isIbkrTradeLedger: boolean,
+): { proceeds: number; basis: number; warning?: string } | null {
+  if (rawProceeds > 0) return null;
+  if (gain !== null && matchesStandardGain(rawProceeds, parsedBasis, feeAbs, proceedsIsNet, gain, adjustments)) return null;
+  const proceeds = parsedBasis;
+  const basisNoFee = Math.abs(rawProceeds);
+  const basisWithFee = sumSafeCents([basisNoFee, feeAbs]);
+  const primaryBasis = feeAbs > 0 && !proceedsIsNet ? basisWithFee : basisNoFee;
+  const secondaryBasis = feeAbs > 0 && !proceedsIsNet ? basisNoFee : basisWithFee;
+
+  if (gain !== null) {
+    if (gainDifference(proceeds, primaryBasis, adjustments, gain) === 0) return { proceeds, basis: primaryBasis };
+    if (feeAbs > 0 && gainDifference(proceeds, secondaryBasis, adjustments, gain) === 0) return { proceeds, basis: secondaryBasis };
+    if (!isIbkrTradeLedger || rawProceeds === 0) return null;
+    return {
+      proceeds,
+      basis: primaryBasis,
+      warning: `${rowLabel}: short-cover gain differs from proceeds minus cost basis. Verify the amounts before filing.`,
+    };
+  }
+
+  if (!isIbkrTradeLedger || rawProceeds === 0) return null;
+  return { proceeds, basis: primaryBasis };
+}
+
+export function negativeBasisMessage(rowLabel: string, normalized = false): string {
+  return normalized
+    ? `${rowLabel}: negative cost basis was converted to a positive value. Verify the cost basis before filing.`
     : `${rowLabel}: negative cost basis was set to $0. Verify the cost basis before filing.`;
 }
 
