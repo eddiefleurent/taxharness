@@ -26,6 +26,9 @@ import { runAstMutationChecks3 } from "./bun_sync_runner_ast_checks_3.js";
 import { runAstMutationChecks4 } from "./bun_sync_runner_ast_checks_4.js";
 import { runAstMutationChecks5 } from "./bun_sync_runner_ast_checks_5.js";
 import { runAstMutationChecks6 } from "./bun_sync_runner_ast_checks_6.js";
+import { runAstMutationChecks7 } from "./bun_sync_runner_ast_checks_7.js";
+import { runAstMutationChecks8 } from "./bun_sync_runner_ast_checks_8.js";
+import { runAstMutationChecks9 } from "./bun_sync_runner_ast_checks_9.js";
 
 function assertEq(actual, expected, label) {
   if (actual !== expected) {
@@ -485,4 +488,7 @@ export function runAstMutationChecks(input) {
   runAstMutationChecks4(input);
   runAstMutationChecks5(input);
   runAstMutationChecks6();
+  runAstMutationChecks7();
+  runAstMutationChecks8();
+  runAstMutationChecks9();
 }

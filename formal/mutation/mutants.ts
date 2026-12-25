@@ -1,11 +1,39 @@
-import { collectAstEdits, type DiscoveredFunction, discoverTopLevelFunctions, parseSourceFile } from "./ast-mutants.ts";
+import {
+  ALL_SCANNER_CATEGORIES,
+  type AstScanOptions,
+  collectAstEdits,
+  type DiscoveredConstant,
+  type DiscoveredFunction,
+  discoverTopLevelConstants,
+  discoverTopLevelFunctions,
+  parseSourceFile,
+  type ScannerCategory,
+} from "./ast-mutants.ts";
 
-export { type AstEdit, collectAstEdits, type DiscoveredFunction, discoverTopLevelFunctions, parseSourceFile } from "./ast-mutants.ts";
+export {
+  ALL_SCANNER_CATEGORIES,
+  type AstEdit,
+  type AstScanOptions,
+  collectAstEdits,
+  type DiscoveredConstant,
+  type DiscoveredFunction,
+  discoverTopLevelConstants,
+  discoverTopLevelFunctions,
+  parseSourceFile,
+  type ScannerCategory,
+} from "./ast-mutants.ts";
 
 export interface MutationTarget {
   rel: string;
   slice: readonly string[];
   excludeFunctions?: Readonly<Record<string, string>>;
+  excludeConstants?: Readonly<Record<string, string>>;
+  disabledCategories?: readonly ScannerCategory[];
+}
+
+export interface GenerateMutantsOptions {
+  excludeConstants?: Readonly<Record<string, string>>;
+  categories?: ReadonlySet<ScannerCategory>;
 }
 
 export interface Mutant {
@@ -24,9 +52,25 @@ export interface Mutant {
 const NON_COMPUTATIONAL_WARNINGS = "non-computational advisory/warning formatter";
 const RUNTIME_GUARD = "runtime input/invariant assertion helper";
 const EMPTY_RECORD = "static zero-valued result object factory";
+const ZOD_SCHEMA = "Zod input validation schema definition (no tax math)";
 
 export const MUTATION_TARGETS: readonly MutationTarget[] = [
-  { rel: "src/tax/core/schemas-info-returns.ts", slice: ["extraForms.form8959"] },
+  {
+    rel: "src/tax/core/schemas-info-returns.ts",
+    slice: ["extraForms.form8959"],
+    excludeConstants: {
+      W2Schema: ZOD_SCHEMA,
+      Form1099IntSchema: ZOD_SCHEMA,
+      Form1099DivSchema: ZOD_SCHEMA,
+      Form1099GSchema: ZOD_SCHEMA,
+      Form1099KSchema: ZOD_SCHEMA,
+      FormW2GSchema: ZOD_SCHEMA,
+      Form1098ESchema: ZOD_SCHEMA,
+      Form1098Schema: ZOD_SCHEMA,
+      INFO_RETURN_INPUT_FIELDS: ZOD_SCHEMA,
+      Form1099MiscSchema: ZOD_SCHEMA,
+    },
+  },
   {
     rel: "src/tax/core/tapers.ts",
     slice: ["tapers", "worksheets.scheduleA"],
@@ -59,12 +103,22 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
       w2Box3MissingSeWarnings: NON_COMPUTATIONAL_WARNINGS,
     },
   },
-  { rel: "src/tax/core/eic.ts", slice: ["extraForms.eic"] },
+  {
+    rel: "src/tax/core/eic.ts",
+    slice: ["extraForms.eic"],
+    excludeConstants: {
+      EarnedIncomeCreditInputSchema: ZOD_SCHEMA,
+    },
+  },
   {
     rel: "src/tax/core/form-8863.ts",
     slice: ["extraForms.form8863"],
     excludeFunctions: {
       form8863Warnings: NON_COMPUTATIONAL_WARNINGS,
+    },
+    excludeConstants: {
+      Form8863StudentSchema: ZOD_SCHEMA,
+      Form8863InputSchema: ZOD_SCHEMA,
     },
   },
   {
@@ -88,6 +142,9 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
     excludeFunctions: {
       coloradoCreditBase: "Colorado state-specific credit helper outside federal creditWaterfall Z3 scope",
       schedule3aAdvisory: NON_COMPUTATIONAL_WARNINGS,
+    },
+    excludeConstants: {
+      SCHEDULE_3A_FIRST_TAX_YEAR: "used exclusively by excluded schedule3aAdvisory warning formatter",
     },
   },
   { rel: "src/tax/form-982.ts", slice: ["extraForms.form982"] },
@@ -123,6 +180,11 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
       stateChanges: "state-line diffing metadata helper outside federal Form 1040-X Z3 scope",
       computeTaxMethod: "non-computational tax-method display label formatter",
       amendmentInputs: "Zod schema input parser/validator wrapper",
+    },
+    excludeConstants: {
+      cash: ZOD_SCHEMA,
+      StatePaymentSchema: ZOD_SCHEMA,
+      AmendmentSchema: ZOD_SCHEMA,
     },
   },
   { rel: "src/tax/form-6781.ts", slice: ["extraForms.form6781"] },
@@ -216,6 +278,10 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
   {
     rel: "src/tax/core/form-8962.ts",
     slice: ["extraForms.form8962"],
+    excludeConstants: {
+      Form8962MonthSchema: ZOD_SCHEMA,
+      Form8962InputSchema: ZOD_SCHEMA,
+    },
   },
   {
     rel: "src/tax/core/capital-adjustments.ts",
@@ -232,6 +298,9 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
   {
     rel: "src/tax/core/money.ts",
     slice: ["tapers", "worksheets.scheduleA", "extraForms.qbiMulti"],
+    excludeConstants: {
+      USD_FORMATTER: "Intl.NumberFormat display currency formatter (no tax math)",
+    },
   },
   {
     rel: "src/tax/core/params.ts",
@@ -305,12 +374,27 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
   },
 ];
 
+export function resolveTargetCategories(
+  target: Pick<MutationTarget, "disabledCategories">,
+  baseCategories?: ReadonlySet<ScannerCategory>,
+): ReadonlySet<ScannerCategory> | undefined {
+  if (baseCategories === undefined && (!target.disabledCategories || target.disabledCategories.length === 0)) {
+    return undefined;
+  }
+  const active = new Set<ScannerCategory>(baseCategories ?? ALL_SCANNER_CATEGORIES);
+  for (const disabled of target.disabledCategories ?? []) {
+    active.delete(disabled);
+  }
+  return active;
+}
+
 export function selectTargetFunctions(
   rel: string,
   source: string,
   excludeFunctions?: Readonly<Record<string, string>>,
+  existingSf?: ReturnType<typeof parseSourceFile>,
 ): { discovered: DiscoveredFunction[]; selected: DiscoveredFunction[]; excluded: DiscoveredFunction[] } {
-  const sf = parseSourceFile(rel, source);
+  const sf = existingSf ?? parseSourceFile(rel, source);
   const discovered = discoverTopLevelFunctions(rel, source, sf);
   const discoveredNames = new Set(discovered.map((fn) => fn.name));
   if (excludeFunctions) {
@@ -329,13 +413,46 @@ export function selectTargetFunctions(
   return { discovered, selected, excluded };
 }
 
-export function generateMutants(rel: string, source: string, excludeFunctions?: Readonly<Record<string, string>>): Mutant[] {
+export function selectTargetConstants(
+  rel: string,
+  source: string,
+  excludeConstants?: Readonly<Record<string, string>>,
+  existingSf?: ReturnType<typeof parseSourceFile>,
+): { discovered: DiscoveredConstant[]; selected: DiscoveredConstant[]; excluded: DiscoveredConstant[] } {
+  const sf = existingSf ?? parseSourceFile(rel, source);
+  const discovered = discoverTopLevelConstants(rel, source, sf);
+  const discoveredNames = new Set(discovered.map((c) => c.name));
+  if (excludeConstants) {
+    for (const [name, reason] of Object.entries(excludeConstants)) {
+      if (!discoveredNames.has(name)) {
+        throw new Error(`stale excludeConstants entry in ${rel}: ${name} is not a top-level constant`);
+      }
+      if (reason.trim().length === 0) {
+        throw new Error(`missing justification for excludeConstants entry ${rel}:${name}`);
+      }
+    }
+  }
+  const excludedSet = new Set(Object.keys(excludeConstants ?? {}));
+  const selected = discovered.filter((c) => !excludedSet.has(c.name));
+  const excluded = discovered.filter((c) => excludedSet.has(c.name));
+  return { discovered, selected, excluded };
+}
+
+export function generateMutants(
+  rel: string,
+  source: string,
+  excludeFunctions?: Readonly<Record<string, string>>,
+  options?: GenerateMutantsOptions,
+): Mutant[] {
   const sf = parseSourceFile(rel, source);
-  const { selected } = selectTargetFunctions(rel, source, excludeFunctions);
+  const scanOptions: AstScanOptions | undefined = options?.categories ? { categories: options.categories } : undefined;
+  const enableDefaultParams = options?.categories === undefined || options.categories.has("default-params");
+  const enableModuleConstants = options?.categories === undefined || options.categories.has("module-constants");
+  const { selected } = selectTargetFunctions(rel, source, excludeFunctions, sf);
   const mutants: Mutant[] = [];
   const lines = source.split("\n");
-  for (const fn of selected) {
-    const edits = collectAstEdits(sf, source, fn.body);
+
+  const appendEdits = (scopeName: string, edits: ReturnType<typeof collectAstEdits>): void => {
     edits.sort((a, b) => a.at - b.at || a.operator.localeCompare(b.operator));
     for (const edit of edits) {
       const line = source.slice(0, edit.at).split("\n").length;
@@ -343,7 +460,7 @@ export function generateMutants(rel: string, source: string, excludeFunctions?: 
       mutants.push({
         id: `${rel}:${line}:${edit.operator}:${edit.before}->${edit.after}`,
         rel,
-        fn: fn.name,
+        fn: scopeName,
         line,
         operator: edit.operator,
         before: edit.before,
@@ -352,6 +469,26 @@ export function generateMutants(rel: string, source: string, excludeFunctions?: 
         occurrence: 1,
         text,
       });
+    }
+  };
+
+  for (const fn of selected) {
+    const edits = collectAstEdits(sf, source, fn.body, scanOptions);
+    if (enableDefaultParams) {
+      for (const param of fn.parameters) {
+        if (param.initializer) {
+          edits.push(...collectAstEdits(sf, source, param.initializer, scanOptions));
+        }
+      }
+    }
+    appendEdits(fn.name, edits);
+  }
+
+  if (enableModuleConstants) {
+    const { selected: selectedConstants } = selectTargetConstants(rel, source, options?.excludeConstants, sf);
+    for (const constant of selectedConstants) {
+      const edits = collectAstEdits(sf, source, constant.initializer, scanOptions);
+      appendEdits(constant.name, edits);
     }
   }
   const seenId = new Map<string, number>();

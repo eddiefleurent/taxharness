@@ -14,7 +14,17 @@ import {
   type MutationSummary,
   UNCOVERED_ANCHORED_ALLOWLIST,
 } from "./manifest-allowlist.ts";
-import { assertUniqueEquivalenceKeys, equivalenceKey, generateMutants, MUTATION_TARGETS, type Mutant, selectTargetFunctions } from "./mutants.ts";
+import {
+  assertUniqueEquivalenceKeys,
+  equivalenceKey,
+  generateMutants,
+  MUTATION_TARGETS,
+  type Mutant,
+  parseSourceFile,
+  resolveTargetCategories,
+  selectTargetConstants,
+  selectTargetFunctions,
+} from "./mutants.ts";
 
 export {
   type AllowlistEntry,
@@ -57,16 +67,28 @@ export function computeMutationSummary(repoRoot: string, anchoredFiles: readonly
   let discoveredFunctionCount = 0;
   let mutatedFunctionCount = 0;
   let excludedFunctionCount = 0;
+  let discoveredConstantCount = 0;
+  let mutatedConstantCount = 0;
+  let excludedConstantCount = 0;
   const liveKeys = new Set<string>();
   const allGenerated: Mutant[] = [];
   for (const target of MUTATION_TARGETS) {
     const source = readFileSync(path.resolve(repoRoot, target.rel), "utf8");
     const pristineJs = transpiler.transformSync(source);
-    const { discovered, selected, excluded } = selectTargetFunctions(target.rel, source, target.excludeFunctions);
+    const sf = parseSourceFile(target.rel, source);
+    const { discovered, selected, excluded } = selectTargetFunctions(target.rel, source, target.excludeFunctions, sf);
     discoveredFunctionCount += discovered.length;
     mutatedFunctionCount += selected.length;
     excludedFunctionCount += excluded.length;
-    const mutants = generateMutants(target.rel, source, target.excludeFunctions);
+    const constants = selectTargetConstants(target.rel, source, target.excludeConstants, sf);
+    discoveredConstantCount += constants.discovered.length;
+    mutatedConstantCount += constants.selected.length;
+    excludedConstantCount += constants.excluded.length;
+    const categories = resolveTargetCategories(target);
+    const mutants = generateMutants(target.rel, source, target.excludeFunctions, {
+      excludeConstants: target.excludeConstants,
+      categories,
+    });
     allGenerated.push(...mutants);
     generatedCount += mutants.length;
     for (const mutant of mutants) {
@@ -102,6 +124,9 @@ export function computeMutationSummary(repoRoot: string, anchoredFiles: readonly
     discoveredFunctionCount,
     mutatedFunctionCount,
     excludedFunctionCount,
+    discoveredConstantCount,
+    mutatedConstantCount,
+    excludedConstantCount,
     generatedCount,
     unparsableCount,
     typeOnlyCount,
