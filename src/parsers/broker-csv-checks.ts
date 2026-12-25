@@ -1,12 +1,14 @@
 import { sumSafeCents } from "../tax/core/money.js";
 import { CapitalAdjustmentCodeSchema, type CapitalLot, CapitalLotSchema, type Form1099Div, type Form1099Int } from "../tax/core/schemas.js";
 import { form8949GainLossCents } from "../tax/index.js";
+import { parseMoneyCents } from "./amount.js";
 import {
   type BrokerDialect,
   type CapitalColumns,
   detectBrokerDialect,
   isDigitalAssetBox,
   normalizeHeader,
+  OPTIONAL_PLACEHOLDER,
   reportingBox,
 } from "./broker-dialects.js";
 import { detectIbkrTradeColumns, findIbkrAssetCategoryCol } from "./ibkr-cent-total.js";
@@ -220,12 +222,13 @@ export function brokerIncludedWashInAdjustment(
   gain: number | null,
   adjustmentCode: string | undefined,
   crypto: boolean,
+  gainToleranceCents = 0,
 ): boolean {
   if (basis === null || gain === null || adjustmentCents === null || adjustmentCents === 0 || wash <= 0) return false;
   if (adjustmentCode?.includes("W")) return false;
   const rawDiff = Math.abs(gain - form8949GainLossCents(proceeds, basis, adjustmentCents));
   const combinedDiff = Math.abs(gain - form8949GainLossCents(proceeds, basis, sumSafeCents([adjustmentCents, wash])));
-  return rawDiff < combinedDiff && rawDiff <= (crypto ? 1 : 0);
+  return rawDiff < combinedDiff && rawDiff <= (crypto ? 1 : gainToleranceCents);
 }
 
 export function resolveProceedsWithFee(
@@ -236,12 +239,13 @@ export function resolveProceedsWithFee(
   gain: number | null,
   adjustments: readonly number[],
   strictGainCheck: boolean,
+  gainToleranceCents = 0,
 ): number {
   const comparable = basis !== null && gain !== null;
   const diff = (p: number) => (comparable ? gainDifference(p, basis, adjustments, gain) : 0);
   const mismatch = () => new Error("Gain differs from proceeds minus cost plus adjustment");
   const verify = (p: number) => {
-    if (strictGainCheck && diff(p) !== 0) throw mismatch();
+    if (strictGainCheck && diff(p) > gainToleranceCents) throw mismatch();
     return p;
   };
   if (feeAbs <= 0 || proceedsIsNet) return verify(proceeds);
@@ -251,6 +255,10 @@ export function resolveProceedsWithFee(
   const netDiff = diff(netProceeds);
   if (rawDiff === 0) return proceeds;
   if (netDiff === 0) return netProceeds;
+  if (gainToleranceCents > 0) {
+    if (netDiff <= gainToleranceCents && netDiff <= rawDiff) return netProceeds;
+    if (rawDiff <= gainToleranceCents && rawDiff < netDiff) return proceeds;
+  }
   if (strictGainCheck) throw mismatch();
   if (rawDiff <= 1 && netDiff > rawDiff) return proceeds;
   if (netDiff <= 1 && rawDiff > netDiff) return netProceeds;
@@ -279,9 +287,12 @@ function matchesStandardGain(
   proceedsIsNet: boolean,
   gain: number,
   adjustments: readonly number[],
+  gainToleranceCents = 0,
 ): boolean {
-  if (gainDifference(rawProceeds, basis, adjustments, gain) === 0) return true;
-  return feeAbs > 0 && !proceedsIsNet && gainDifference(sumSafeCents([rawProceeds, -feeAbs]), basis, adjustments, gain) === 0;
+  if (gainDifference(rawProceeds, basis, adjustments, gain) <= gainToleranceCents) return true;
+  return (
+    feeAbs > 0 && !proceedsIsNet && gainDifference(sumSafeCents([rawProceeds, -feeAbs]), basis, adjustments, gain) <= gainToleranceCents
+  );
 }
 
 export function resolveIbkrShortCover(
@@ -293,9 +304,12 @@ export function resolveIbkrShortCover(
   gain: number | null,
   adjustments: readonly number[],
   isIbkrTradeLedger: boolean,
+  gainToleranceCents = 0,
 ): { proceeds: number; basis: number; warning?: string } | null {
   if (rawProceeds > 0) return null;
-  if (gain !== null && matchesStandardGain(rawProceeds, parsedBasis, feeAbs, proceedsIsNet, gain, adjustments)) return null;
+  if (gain !== null && matchesStandardGain(rawProceeds, parsedBasis, feeAbs, proceedsIsNet, gain, adjustments, gainToleranceCents)) {
+    return null;
+  }
   const proceeds = parsedBasis;
   const basisNoFee = Math.abs(rawProceeds);
   const basisWithFee = sumSafeCents([basisNoFee, feeAbs]);
@@ -303,8 +317,14 @@ export function resolveIbkrShortCover(
   const secondaryBasis = feeAbs > 0 && !proceedsIsNet ? basisNoFee : basisWithFee;
 
   if (gain !== null) {
-    if (gainDifference(proceeds, primaryBasis, adjustments, gain) === 0) return { proceeds, basis: primaryBasis };
-    if (feeAbs > 0 && gainDifference(proceeds, secondaryBasis, adjustments, gain) === 0) return { proceeds, basis: secondaryBasis };
+    const primaryDiff = gainDifference(proceeds, primaryBasis, adjustments, gain);
+    const secondaryDiff = feeAbs > 0 ? gainDifference(proceeds, secondaryBasis, adjustments, gain) : Number.POSITIVE_INFINITY;
+    if (primaryDiff === 0) return { proceeds, basis: primaryBasis };
+    if (secondaryDiff === 0) return { proceeds, basis: secondaryBasis };
+    if (gainToleranceCents > 0) {
+      if (primaryDiff <= gainToleranceCents && primaryDiff <= secondaryDiff) return { proceeds, basis: primaryBasis };
+      if (secondaryDiff <= gainToleranceCents && secondaryDiff < primaryDiff) return { proceeds, basis: secondaryBasis };
+    }
     if (!isIbkrTradeLedger || rawProceeds === 0) return null;
     return {
       proceeds,
@@ -315,6 +335,39 @@ export function resolveIbkrShortCover(
 
   if (!isIbkrTradeLedger || rawProceeds === 0) return null;
   return { proceeds, basis: primaryBasis };
+}
+
+export function allowsSubCentLots(section: ActiveSection, normalizeNegativeBasis: boolean, isDigitalContext = false): boolean {
+  return isDigitalContext || section.defaultSource === "crypto" || (normalizeNegativeBasis && section.isIbkrTradeLedger);
+}
+
+export function optionalMoney(raw: string, roundFractional: boolean): number | null {
+  const trimmed = raw.trim();
+  return !trimmed || OPTIONAL_PLACEHOLDER.test(trimmed) ? null : parseMoneyCents(trimmed, roundFractional);
+}
+
+export function washMoney(raw: string, roundFractional: boolean, genericWashColumn: boolean): number | null {
+  const trimmed = raw.trim();
+  if (genericWashColumn && /^(?:no|false)$/i.test(trimmed)) return null;
+  return optionalMoney(trimmed, roundFractional);
+}
+
+export function cleanSymbol(raw: string): string | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 24 || /[\s,]/.test(trimmed)) return undefined;
+  return trimmed;
+}
+
+export function buildDescription(cols: CapitalColumns, cell: (index: number) => string): string {
+  const primary = cell(cols.description);
+  const symbol = cols.symbol >= 0 ? cell(cols.symbol) : "";
+  const assetName = cols.assetName >= 0 ? cell(cols.assetName) : "";
+  if (cols.has1099DaHeaders && symbol && assetName && normalizeHeader(symbol) !== normalizeHeader(assetName)) {
+    if (cols.description === cols.symbol || cols.description === cols.assetName) {
+      return `${symbol} - ${assetName}`;
+    }
+  }
+  return primary || assetName || symbol || "Unknown asset";
 }
 
 export function negativeBasisMessage(rowLabel: string, normalized = false): string {

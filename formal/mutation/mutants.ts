@@ -419,10 +419,13 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
     rel: "src/tax/statutory-exclusions.ts",
     slice: ["extraForms.statutoryExclusions"],
   },
-  {
-    rel: "src/tax/dependent-credits.ts",
-    slice: ["worksheets.dependent", "extraForms.dependentCredits"],
-  },
+  { rel: "src/tax/dependent-credits.ts", slice: ["worksheets.dependent", "extraForms.dependentCredits"] },
+  { rel: "src/tax/form-1099q.ts", slice: ["extraForms.form1099q"], excludeFunctions: { formatCapCents: NON_COMPUTATIONAL_WARNINGS } },
+  { rel: "src/tax/form-4137-8919.ts", slice: ["extraForms.form4137_8919"] },
+  { rel: "src/tax/form-8815.ts", slice: ["extraForms.form8815"] },
+  { rel: "src/tax/form-8958.ts", slice: ["extraForms.form8958"] },
+  { rel: "src/tax/irc-1341.ts", slice: ["extraForms.irc1341"] },
+  { rel: "src/tax/schedule-h.ts", slice: ["extraForms.scheduleH"] },
 ];
 
 export function resolveTargetCategories(

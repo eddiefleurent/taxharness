@@ -253,6 +253,11 @@ describe("CI workflow structure: build split, single Bun-cache saver, and Vitest
     expect(cacheStep?.with?.path).toBe("~/.cache/taxharness-tests");
     const testStep = unitSteps.find((step) => step.name === "Unit tests and AcroForm contracts");
     expect(testStep?.run).toBe("make test TEST_SHARD=" + "$" + "{{ matrix.shard }}/4");
+    const prTestCache = jobSteps(ci, "pr-check").find((step) => step.name === "Cache unit test verdicts");
+    expect(prTestCache, "pr-check unit test cache step missing").not.toBeUndefined();
+    expect(prTestCache?.if).toContain("startsWith(matrix.lane, 'tests:')");
+    expect(prTestCache?.uses).toContain(`actions/cache${CACHE_PIN}`);
+    expect(prTestCache?.with?.path).toBe("~/.cache/taxharness-tests");
   });
 
   it("requires the PR check job and every push-only job in the verify aggregator", () => {

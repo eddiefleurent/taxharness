@@ -6,7 +6,10 @@ import type { Native1099C, Native1099Ltc } from "./native-pdf/native-special-for
 import {
   accountsCompatible,
   canUnambiguouslySupersede,
+  type EventDateKey,
+  type EventScopedCandidate,
   explicitKindsCompatible,
+  form3921DatesCompatible,
   identifiesAnyOriginal,
   inferRecordKind,
   isCorrectedStatementPage,
@@ -16,6 +19,7 @@ import {
   pageStatementMeta,
   partyOwnerKey,
   recipientsConflict,
+  resolveEventScopedSupersession,
   type ScopeKey,
   scopesCompatible,
   scopesStronglyMatch,
@@ -63,17 +67,21 @@ function addLifecycleWarning(
 function reconcileKind<T extends object>(
   records: readonly T[],
   lifecycles: RecordLifecycles | undefined,
-  formLabelOf: (record: T) => string,
+  label: string,
   partyOf: (record: T) => string,
   ownerOf: ((record: T) => string | undefined) | undefined,
   warnings: IngestPipelineResult["importWarnings"],
   warnedPages: Set<string>,
+  eventDatesOf?: (record: T) => EventDateKey,
 ): { kept: T[]; superseded: number } {
   if (!lifecycles || records.length === 0) return { kept: [...records], superseded: 0 };
   const correctedScopes: ScopeKey[] = [];
   const originalScopes: ScopeKey[] = [];
+  const originalCandidates: EventScopedCandidate<T>[] = [];
   const identified = new Set<ScopeKey>();
   const normalStatementsByParty = new Map<string, Map<string, string | null>>();
+  const normalCandidates: EventScopedCandidate<T>[] = [];
+  const correctedCandidates: EventScopedCandidate<T>[] = [];
   const scopeOf = (record: T, meta: RecordLifecycleMeta): ScopeKey => {
     const owner = ownerOf?.(record);
     return {
@@ -92,10 +100,17 @@ function reconcileKind<T extends object>(
     if (meta.lifecycle === "corrected") {
       correctedScopes.push(scope);
       if (meta.matched) identified.add(scope);
+      if (eventDatesOf) correctedCandidates.push({ record, scope, dates: eventDatesOf(record), matched: Boolean(meta.matched) });
     } else if (meta.lifecycle === "superseded_original") {
       originalScopes.push(scope);
+      if (eventDatesOf) originalCandidates.push({ record, scope, dates: eventDatesOf(record), matched: Boolean(meta.matched) });
     } else if (meta.lifecycle === "normal" && scope.party) {
       originalScopes.push(scope);
+      if (eventDatesOf) {
+        const cand = { record, scope, dates: eventDatesOf(record), matched: Boolean(meta.matched) };
+        normalCandidates.push(cand);
+        originalCandidates.push(cand);
+      }
       const key = partyOwnerKey(scope);
       const statements = normalStatementsByParty.get(key) ?? new Map<string, string | null>();
       normalStatementsByParty.set(key, statements);
@@ -104,6 +119,7 @@ function reconcileKind<T extends object>(
     }
   }
 
+  const eventResolution = eventDatesOf ? resolveEventScopedSupersession(normalCandidates, correctedCandidates) : undefined;
   const unidentified = correctedScopes.filter((scope) => !identified.has(scope) && !identifiesAnyOriginal(scope, originalScopes));
   const kept: T[] = [];
   let superseded = 0;
@@ -111,14 +127,19 @@ function reconcileKind<T extends object>(
     const meta = lifecycles.get(record);
     if (meta?.lifecycle === "corrected") {
       const scope = scopeOf(record, meta);
-      if (!originalScopes.some((original) => scopesCompatible(original, scope))) {
+      const hasMatchingOriginal = eventDatesOf
+        ? originalCandidates.some(
+            (original) => scopesCompatible(original.scope, scope) && form3921DatesCompatible(original.dates, eventDatesOf(record)),
+          )
+        : originalScopes.some((original) => scopesCompatible(original, scope));
+      if (!hasMatchingOriginal) {
         addLifecycleWarning(
           warnings,
           warnedPages,
           "unmatched",
-          formLabelOf(record),
+          label,
           meta,
-          `Corrected ${formLabelOf(record)} on ${pageLocation(meta)} does not match any original statement from the same payer. It may be a double count, or the original may be missing. Review before filing.`,
+          `Corrected ${label} on ${pageLocation(meta)} does not match any original statement from the same payer. It may be a double count, or the original may be missing. Review before filing.`,
         );
       }
     }
@@ -127,29 +148,37 @@ function reconcileKind<T extends object>(
       continue;
     }
     const scope = scopeOf(record, meta);
-    const label = formLabelOf(record);
-    const strong = correctedScopes.some((corrected) => scopesStronglyMatch(scope, corrected));
-    const candidates = correctedScopes.filter((corrected) => scopesCompatible(scope, corrected));
+    const supersededByEvent = eventResolution?.superseded.has(record) ?? false;
+    const strong = !eventResolution && correctedScopes.some((corrected) => scopesStronglyMatch(scope, corrected));
+    const candidates = eventResolution ? [] : correctedScopes.filter((corrected) => scopesCompatible(scope, corrected));
     const statements = normalStatementsByParty.get(partyOwnerKey(scope));
     const countFor = (corrected: ScopeKey) =>
       [...(statements?.values() ?? [])].filter((hint) => ownerHintsCompatible(hint, corrected.ownerHint)).length;
     const unambiguousSingle =
-      !strong && unidentified.some((corrected) => countFor(corrected) === 1 && canUnambiguouslySupersede(scope, corrected));
+      !eventResolution &&
+      !strong &&
+      unidentified.some((corrected) => countFor(corrected) === 1 && canUnambiguouslySupersede(scope, corrected));
 
-    if (meta.lifecycle === "superseded_original" || strong || unambiguousSingle) {
+    if (meta.lifecycle === "superseded_original" || supersededByEvent || strong || unambiguousSingle) {
       superseded++;
       const message =
-        meta.matched || strong || unambiguousSingle
+        meta.matched || supersededByEvent || strong || unambiguousSingle
           ? `Superseded original ${label} on ${pageLocation(meta)} was replaced by a corrected statement. Review before filing.`
           : `Superseded original ${label} on ${pageLocation(meta)} was excluded because it is marked superseded by a corrected statement. Confirm the corrected statement is included before filing.`;
       addLifecycleWarning(warnings, warnedPages, "superseded", label, meta, message);
       continue;
     }
-    if (candidates.length > 0) {
-      const message =
-        statements?.size === 1 && scope.account === null && candidates.some((corrected) => corrected.account !== null)
-          ? `Original ${label} on ${pageLocation(meta)} has no account number and was not superseded by an account-scoped corrected statement. Both statements were kept for review before filing.`
-          : `Multiple original ${label} statements match the same payer as a corrected statement on ${pageLocation(meta)} without a matching account or recipient. Both statements were kept for review before filing.`;
+    if (
+      eventResolution
+        ? eventResolution.accountScopedAmbiguous.has(record) || eventResolution.multiMatchAmbiguous.has(record)
+        : candidates.length > 0
+    ) {
+      const accountScoped = eventResolution
+        ? eventResolution.accountScopedAmbiguous.has(record)
+        : statements?.size === 1 && scope.account === null && candidates.some((corrected) => corrected.account !== null);
+      const message = accountScoped
+        ? `Original ${label} on ${pageLocation(meta)} has no account number and was not superseded by an account-scoped corrected statement. Both statements were kept for review before filing.`
+        : `Multiple original ${label} statements match the same payer as a corrected statement on ${pageLocation(meta)} without a matching account or recipient. Both statements were kept for review before filing.`;
       addLifecycleWarning(warnings, warnedPages, "ambiguous", label, meta, message);
     }
     kept.push(record);
@@ -246,151 +275,73 @@ export function reconcileStatementLifecycle(records: LifecycleReconcileRecords, 
   let supersededCount = 0;
   const run = <T extends object>(
     list: readonly T[] | undefined,
-    labelOf: (r: T) => string,
+    label: string,
     partyOf: (r: T) => string,
     ownerOf?: (r: T) => string | undefined,
+    eventDatesOf?: (r: T) => EventDateKey,
   ): T[] => {
-    const res = reconcileKind(list ?? [], lifecycles, labelOf, partyOf, ownerOf, warnings, warnedPages);
+    const res = reconcileKind(list ?? [], lifecycles, label, partyOf, ownerOf, warnings, warnedPages, eventDatesOf);
     supersededCount += res.superseded;
     return res.kept;
   };
+
+  const byOwner = (r: { owner?: string }) => r.owner;
+  const byPayer = (r: { payer: string }) => r.payer;
+  const byPayerName = (r: { payerName?: string }) => r.payerName ?? "";
+  const byCorp = (r: { corporation: string }) => r.corporation;
+  const byBroker = (r: { broker: string }) => r.broker;
+  const byEntity = (r: { entityName: string }) => r.entityName;
+  const form3921EventDates = (r: { dateGranted?: string; dateExercised?: string }): EventDateKey => ({
+    dateGranted: r.dateGranted,
+    dateExercised: r.dateExercised,
+  });
 
   const reconcileCapitalLots = (): CapitalLot[] => {
     const keptLots = new Set([
       ...run(
         records.capitalLots.filter((r) => r.source !== "crypto"),
-        () => "Form 1099-B",
-        (r) => r.broker,
-        (r) => r.owner,
+        "Form 1099-B",
+        byBroker,
+        byOwner,
       ),
       ...run(
         records.capitalLots.filter((r) => r.source === "crypto"),
-        () => "Form 1099-DA",
-        (r) => r.broker,
-        (r) => r.owner,
+        "Form 1099-DA",
+        byBroker,
+        byOwner,
       ),
     ]);
     return records.capitalLots.filter((r) => keptLots.has(r));
   };
-  const k1Entity = (r: { entityName: string }) => r.entityName;
-  const k1Owner = (r: { owner?: string }) => r.owner;
-  const k1Details = records.scheduleK1Details ? run(records.scheduleK1Details, () => "Schedule K-1", k1Entity, k1Owner) : undefined;
+  const k1Details = records.scheduleK1Details ? run(records.scheduleK1Details, "Schedule K-1", byEntity, byOwner) : undefined;
 
   return {
-    w2s: run(
-      records.w2s,
-      () => "Form W-2",
-      (r) => r.employer,
-      (r) => r.owner,
-    ),
-    form1099Ints: run(
-      records.form1099Ints,
-      () => "Form 1099-INT",
-      (r) => r.payer,
-      (r) => r.owner,
-    ),
-    form1099Divs: run(
-      records.form1099Divs,
-      () => "Form 1099-DIV",
-      (r) => r.payer,
-      (r) => r.owner,
-    ),
-    form1099Rs: run(
-      records.form1099Rs,
-      () => "Form 1099-R",
-      (r) => r.payer,
-      (r) => r.owner,
-    ),
-    form1099Necs: run(
-      records.form1099Necs,
-      () => "Form 1099-NEC",
-      (r) => r.payer,
-      (r) => r.owner,
-    ),
-    form1099Miscs: run(
-      records.form1099Miscs,
-      () => "Form 1099-MISC",
-      (r) => r.payer,
-      (r) => r.owner,
-    ),
-    form3921s: run(
-      records.form3921s,
-      () => "Form 3921",
-      (r) => r.corporation,
-    ),
-    form3922s: run(
-      records.form3922s,
-      () => "Form 3922",
-      (r) => r.corporation,
-    ),
-    form1098s: run(
-      records.form1098s,
-      () => "Form 1098",
-      (r) => r.lender,
-    ),
-    form1099Gs: run(
-      records.form1099Gs,
-      () => "Form 1099-G",
-      (r) => r.payerName ?? "",
-      (r) => r.owner,
-    ),
-    form1099Ks: run(
-      records.form1099Ks,
-      () => "Form 1099-K",
-      (r) => r.payerName ?? "",
-      (r) => r.owner,
-    ),
-    formW2Gs: run(
-      records.formW2Gs,
-      () => "Form W-2G",
-      (r) => r.payerName ?? "",
-      (r) => r.owner,
-    ),
-    form1098Es: run(
-      records.form1098Es,
-      () => "Form 1098-E",
-      (r) => r.lenderName ?? "",
-      (r) => r.owner,
-    ),
-    form1099Qs: run(
-      records.form1099Qs,
-      () => "Form 1099-Q",
-      (r) => r.payerName ?? "",
-      (r) => r.owner,
-    ),
-    form1099SAs: run(
-      records.form1099SAs,
-      () => "Form 1099-SA",
-      (r) => r.payerName ?? "",
-      (r) => r.owner,
-    ),
+    w2s: run(records.w2s, "Form W-2", (r) => r.employer, byOwner),
+    form1099Ints: run(records.form1099Ints, "Form 1099-INT", byPayer, byOwner),
+    form1099Divs: run(records.form1099Divs, "Form 1099-DIV", byPayer, byOwner),
+    form1099Rs: run(records.form1099Rs, "Form 1099-R", byPayer, byOwner),
+    form1099Necs: run(records.form1099Necs, "Form 1099-NEC", byPayer, byOwner),
+    form1099Miscs: run(records.form1099Miscs, "Form 1099-MISC", byPayer, byOwner),
+    form3921s: run(records.form3921s, "Form 3921", byCorp, undefined, form3921EventDates),
+    form3922s: run(records.form3922s, "Form 3922", byCorp),
+    form1098s: run(records.form1098s, "Form 1098", (r) => r.lender),
+    form1099Gs: run(records.form1099Gs, "Form 1099-G", byPayerName, byOwner),
+    form1099Ks: run(records.form1099Ks, "Form 1099-K", byPayerName, byOwner),
+    formW2Gs: run(records.formW2Gs, "Form W-2G", byPayerName, byOwner),
+    form1098Es: run(records.form1098Es, "Form 1098-E", (r) => r.lenderName ?? "", byOwner),
+    form1099Qs: run(records.form1099Qs, "Form 1099-Q", byPayerName, byOwner),
+    form1099SAs: run(records.form1099SAs, "Form 1099-SA", byPayerName, byOwner),
     ssa1099s: run(
       records.ssa1099s,
-      () => "Form SSA-1099",
+      "Form SSA-1099",
       () => "SSA",
       (r) => r.recipient,
     ),
-    form1095As: run(
-      records.form1095As,
-      () => "Form 1095-A",
-      (r) => r.marketplaceIdentifier?.trim() || "Marketplace",
-    ),
-    form1098Ts: run(
-      records.form1098Ts,
-      () => "Form 1098-T",
-      (r) => r.institution,
-    ),
-    form1099Ltcs: run(
-      records.form1099Ltcs,
-      () => "Form 1099-LTC",
-      (r) => r.payer,
-    ),
-    form1099Cs: run(
-      records.form1099Cs,
-      () => "Form 1099-C",
-      (r) => r.creditor,
-    ),
-    scheduleK1s: run(records.scheduleK1s, () => "Schedule K-1", k1Entity, k1Owner),
+    form1095As: run(records.form1095As, "Form 1095-A", (r) => r.marketplaceIdentifier?.trim() || "Marketplace"),
+    form1098Ts: run(records.form1098Ts, "Form 1098-T", (r) => r.institution),
+    form1099Ltcs: run(records.form1099Ltcs, "Form 1099-LTC", byPayer),
+    form1099Cs: run(records.form1099Cs, "Form 1099-C", (r) => r.creditor),
+    scheduleK1s: run(records.scheduleK1s, "Schedule K-1", byEntity, byOwner),
     ...(k1Details ? { scheduleK1Details: k1Details } : {}),
     capitalLots: reconcileCapitalLots(),
     supersededCount,

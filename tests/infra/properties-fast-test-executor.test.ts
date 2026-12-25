@@ -1,10 +1,10 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { chunkTestFiles } from "../../scripts/verify/run-tests-fast.js";
+import { chunkTestFiles, resolveVitestWorkers, VITEST_BATCH_SIZE } from "../../scripts/verify/run-tests-fast.js";
 
 const root = mkdtempSync(join(tmpdir(), "taxharness-fast-executor-"));
 mkdirSync(join(root, "tests"));
@@ -28,8 +28,11 @@ function childEnv(): NodeJS.ProcessEnv {
   };
 }
 
-async function invoke(files: string[]) {
-  const child = spawn("bun", ["scripts/verify/run-tests-fast.ts", "--json", "--files-from", "-"], { cwd: root, env: childEnv() });
+async function invoke(files: string[], extraEnv: NodeJS.ProcessEnv = {}) {
+  const child = spawn("bun", ["scripts/verify/run-tests-fast.ts", "--json", "--files-from", "-"], {
+    cwd: root,
+    env: { ...childEnv(), ...extraEnv },
+  });
   let stdout = "";
   let stderr = "";
   child.stdout.on("data", (chunk) => {
@@ -112,6 +115,7 @@ describe("affected test executor", () => {
   it("chunks fallback Vitest suites into bounded ordered batches without loss or duplication", () => {
     const makeFiles = (count: number) => Array.from({ length: count }, (_, index) => `tests/suite-${index}.test.ts`);
 
+    expect(VITEST_BATCH_SIZE).toBe(400);
     expect(chunkTestFiles([], 200)).toEqual([]);
     const atLimit = makeFiles(200);
     expect(chunkTestFiles(atLimit, 200)).toEqual([atLimit]);
@@ -122,4 +126,84 @@ describe("affected test executor", () => {
     expect(batches.flat()).toEqual(overLimit);
     expect(new Set(batches.flat()).size).toBe(overLimit.length);
   });
+
+  it("scales default Vitest workers up to 4 on multi-core runners and honors env and CLI overrides", () => {
+    expect(resolveVitestWorkers({}, 1)).toBe(1);
+    expect(resolveVitestWorkers({}, 2)).toBe(2);
+    expect(resolveVitestWorkers({}, 4)).toBe(4);
+    expect(resolveVitestWorkers({}, 16)).toBe(4);
+    expect(resolveVitestWorkers({ TAXHARNESS_TEST_WORKERS: "2" }, 16)).toBe(2);
+    expect(resolveVitestWorkers({ TAXHARNESS_TEST_WORKERS: "2" }, 16, 3)).toBe(3);
+    expect(() => resolveVitestWorkers({}, 4, 0)).toThrow(RangeError);
+  });
+
+  it("routes expanded pure suites with hooks, it.each, fast-check, and object matchers to bunFast and caches passing verdicts", async () => {
+    const cacheDir = mkdtempSync(join(tmpdir(), "taxharness-fast-cache-"));
+    const file = `tests/fast-expanded-${randomUUID()}.test.ts`;
+    const body = [
+      'import * as fc from "fast-check";',
+      'import { afterEach, beforeAll, describe, expect, it } from "vitest";',
+      "let seen = 0;",
+      "beforeAll(() => { seen = 1; });",
+      "afterEach(() => { seen += 1; });",
+      'describe("expanded bun fast path", () => {',
+      '  it.each([[1, 2], [2, 3]])("adds %i", (a, b) => {',
+      "    expect({ a, b, seen }).toEqual(expect.objectContaining({ a, b }));",
+      "    expect([{ a }]).toContainEqual({ a });",
+      '    expect({ nested: { ok: b } }).toHaveProperty("nested.ok", b);',
+      "    expect(new Date(0)).toBeInstanceOf(Date);",
+      "    fc.assert(fc.property(fc.integer({ min: 0, max: 50 }), (n) => n + 1 > n), { numRuns: 10 });",
+      "  });",
+      "});",
+    ].join("\n");
+    writeFileSync(at(file), body);
+    try {
+      const first = await invoke([file], { TAXHARNESS_TEST_CACHE_DIR: cacheDir });
+      expect(first.code, first.stderr).toBe(0);
+      expect(first.report.bunFast).toEqual([file]);
+      expect(first.report.vitestFallback).toEqual([]);
+      expect(first.report.cached).toEqual([]);
+
+      const second = await invoke([file], { TAXHARNESS_TEST_CACHE_DIR: cacheDir });
+      expect(second.code, second.stderr).toBe(0);
+      expect(second.report.bunFast).toEqual([]);
+      expect(second.report.vitestFallback).toEqual([]);
+      expect(second.report.cached).toEqual([file]);
+
+      writeFileSync(at(file), `${body}\n`);
+      const third = await invoke([file], { TAXHARNESS_TEST_CACHE_DIR: cacheDir });
+      expect(third.code, third.stderr).toBe(0);
+      expect(third.report.bunFast).toEqual([file]);
+      expect(third.report.cached).toEqual([]);
+    } finally {
+      rmSync(at(file), { force: true });
+      rmSync(cacheDir, { recursive: true, force: true });
+    }
+  }, 30000);
+
+  it("exits 0 and emits valid --json when TAXHARNESS_TEST_CACHE_DIR is read-only or unwritable", async () => {
+    const tempBase = mkdtempSync(join(tmpdir(), "taxharness-ro-cache-"));
+    const readOnlyDir = join(tempBase, "readonly");
+    const blockerFile = join(tempBase, "not-a-directory");
+    mkdirSync(readOnlyDir, { recursive: true });
+    chmodSync(readOnlyDir, 0o555);
+    writeFileSync(blockerFile, "occupied");
+    const fastFile = fixture("expect(Math.floor(2.9)).toBe(2)");
+    const fallbackFile = fixture('expect(typeof vi.fn()).toBe("function")', true);
+    try {
+      for (const cacheDir of [readOnlyDir, join(blockerFile, "nested")]) {
+        const result = await invoke([fastFile, fallbackFile], { TAXHARNESS_TEST_CACHE_DIR: cacheDir });
+        expect(result.code, result.stderr).toBe(0);
+        expect(result.report.passed).toBe(true);
+        expect(result.report.bunFast).toEqual([fastFile]);
+        expect(result.report.vitestFallback).toEqual([fallbackFile]);
+        expect(result.report.cached).toEqual([]);
+      }
+    } finally {
+      chmodSync(readOnlyDir, 0o755);
+      rmSync(at(fastFile), { force: true });
+      rmSync(at(fallbackFile), { force: true });
+      rmSync(tempBase, { recursive: true, force: true });
+    }
+  }, 60000);
 });

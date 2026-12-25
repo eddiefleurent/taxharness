@@ -10,6 +10,8 @@ interface Form1098AssemblyResult {
   scheduleA: TaxReturnInputDraft["scheduleA"];
   form1098s: TaxReturnInput["form1098s"];
   scheduleAApplied: boolean;
+  form1098Applied: boolean;
+  seededSkippedForm1098s: ReadonlySet<object>;
   deduplicatedCount: number;
 }
 
@@ -58,9 +60,16 @@ export function applyForm1098ScheduleAAssembly(args: {
           pathDigest: state.pathDigest,
         });
     });
-    return { scheduleA: undefined, form1098s: undefined, scheduleAApplied: false, deduplicatedCount: 0 };
+    return {
+      scheduleA: undefined,
+      form1098s: undefined,
+      scheduleAApplied: false,
+      form1098Applied: false,
+      seededSkippedForm1098s: new Set<object>(),
+      deduplicatedCount: 0,
+    };
   }
-  const baseForm1098s = scheduleAPopulated ? (draft.form1098s ?? []) : [];
+  const baseForm1098s = draft.form1098s ?? [];
   const form1098Merged = activeForm1098s.length > 0 ? mergeRecordKind("form1098s", baseForm1098s, activeForm1098s) : undefined;
   const form1098Life = form1098Merged
     ? reconcileCrossBatchKind({
@@ -84,16 +93,21 @@ export function applyForm1098ScheduleAAssembly(args: {
     draft.scheduleA !== undefined &&
     draft.scheduleA.stateAndLocalTaxesCents === draftWithheldCents &&
     draftWithheldCents !== mergedWithheldCents;
+  const hasForm1098Changes = keptNewForm1098s.length > 0 || supersededBaseForm1098s.length > 0;
+  const needsInitialScheduleASeed = !scheduleAPopulated && activeForm1098s.length > 0 && (form1098Life?.records.length ?? 0) > 0;
+  const shouldSeedScheduleA = hasForm1098Changes || needsInitialScheduleASeed;
+  const seededSkippedForm1098s = new Set<object>(needsInitialScheduleASeed ? (form1098Merged?.skippedRecords ?? []) : []);
   let scheduleA: TaxReturnInputDraft["scheduleA"];
   let form1098s: TaxReturnInput["form1098s"];
   let scheduleAApplied = false;
-  if (keptNewForm1098s.length > 0 || supersededBaseForm1098s.length > 0 || needsSaltRefresh) {
+  if (shouldSeedScheduleA || needsSaltRefresh) {
     const baseScheduleA = excludeForm1098Contributions(draft.scheduleA, supersededBaseForm1098s);
+    const seedForm1098s = shouldSeedScheduleA ? (scheduleAPopulated ? keptNewForm1098s : (form1098Life?.records ?? keptNewForm1098s)) : [];
     const incomingScheduleA =
-      keptNewForm1098s.length > 0
+      seedForm1098s.length > 0
         ? assembleScheduleAWithSeeding({
             baseScheduleA: undefined,
-            form1098s: keptNewForm1098s,
+            form1098s: seedForm1098s,
             sources: mergedRecords,
             filingStatus,
             scheduleCOwner,
@@ -110,11 +124,21 @@ export function applyForm1098ScheduleAAssembly(args: {
     });
     scheduleAApplied = mergedScheduleA !== undefined && mergedScheduleA !== draft.scheduleA;
     if (scheduleAApplied) scheduleA = mergedScheduleA;
-    if (form1098Life && (keptNewForm1098s.length > 0 || supersededBaseForm1098s.length > 0)) {
+    if (form1098Life && hasForm1098Changes) {
       form1098s = form1098Life.records;
       const f1098Warning = form1098ImportWarning(keptNewForm1098s, filingStatus);
       if (f1098Warning) warningsList.push({ code: "form_1098", message: f1098Warning.message });
+    } else if (needsInitialScheduleASeed && scheduleAApplied && form1098Life) {
+      const f1098Warning = form1098ImportWarning(form1098Life.records, filingStatus);
+      if (f1098Warning) warningsList.push({ code: "form_1098", message: f1098Warning.message });
     }
   }
-  return { scheduleA, form1098s, scheduleAApplied, deduplicatedCount };
+  return {
+    scheduleA,
+    form1098s,
+    scheduleAApplied,
+    form1098Applied: scheduleAApplied && shouldSeedScheduleA,
+    seededSkippedForm1098s: scheduleAApplied ? seededSkippedForm1098s : new Set<object>(),
+    deduplicatedCount,
+  };
 }

@@ -6,7 +6,13 @@ import type { FilingStatus, TaxReturnInput } from "../../core/schemas.js";
 import { computeProgressiveTaxCents, computeScheduledTaxCents, exemptionCount, taxSchedule } from "../brackets.js";
 import type { PostOstcAdjustmentParams, PostOstcAdjustmentResult, StateFederalContext, StateReturnLine } from "../types.js";
 import { NYC_HOUSEHOLD_FAMILY_BANDS, NYC_HOUSEHOLD_SINGLE_BANDS, nycSchoolPartYearFixedCents } from "./ny-local-tables.js";
-import { calculateNyMctmt } from "./ny-mctmt.js";
+import {
+  calculateNyMctmt,
+  nyMctmtAllocationEstimateWarning,
+  nyMctmtLines,
+  nyMctmtZoneReviewWarning,
+  nyPartYearCityMctmtRatio,
+} from "./ny-mctmt.js";
 import { allocateYonkersIncome } from "./ny-yonkers.js";
 
 type NySchedule = "single" | "mfj" | "hoh";
@@ -291,7 +297,11 @@ export function calculateNyLocalTax(params: NyLocalInputs): NyLocalResult {
     ? math.line(input.nyLocalResidency?.yonkersPartYearNetStateTaxCents ?? allocateYonkersIncome(input, math, netNysTaxForYonkers))
     : netNysTaxForYonkers;
   const yonkersTaxCents = yonkersActive ? math.applyRationalRate(yonkersBaseCents, 1_675n, 10_000n) : 0;
-  const mctmt = calculateNyMctmt(input, federal, math, nycActive, yonkersActive);
+  const mctmtRatio =
+    nyFullYearAllowed && !nycFullYear && !yonkersFullYear
+      ? nyPartYearCityMctmtRatio(input, nycPartYear, yonkersPartYear, nycMonths)
+      : undefined;
+  const mctmt = calculateNyMctmt(input, federal, math, nycActive, yonkersActive, mctmtRatio);
   const totalLocalTaxCents = sumSafeCents([netNycTaxCents, yonkersTaxCents, mctmt.taxCents]);
 
   const creditedLocalWithholdingCents = sumSafeCents([nycActive ? nycWithholdingCents : 0, yonkersActive ? yonkersWithholdingCents : 0]);
@@ -305,12 +315,8 @@ export function calculateNyLocalTax(params: NyLocalInputs): NyLocalResult {
       "New York City and Yonkers cannot both be full-year residences in the same tax year. Set only one of nyLocalResidency.nycFullYearResident or yonkersFullYearResident to true, or use part-year residency if you moved between cities.",
     );
   }
-  if (mctmt.exceedsThresholdWithoutZone) {
-    warn(
-      "NY_MCTMT_ZONE_REVIEW",
-      "Self-employment earnings exceed the NY MCTMT threshold. If you work in the Metropolitan Commuter Transportation District (NYC or surrounding counties), set mctmtZone to 'zone1' or 'zone2' (or 'none' if outside the MCTD).",
-    );
-  }
+  if (mctmt.exceedsThresholdWithoutZone) warnings.push(nyMctmtZoneReviewWarning("it201"));
+  if (mctmt.allocationEstimated) warnings.push(nyMctmtAllocationEstimateWarning("it201"));
   if (nycCdccResult.warning) warnings.push(nycCdccResult.warning);
   const local = input.nyLocalResidency;
   const fullYearNo = local?.nycFullYearResident === false && local?.yonkersFullYearResident === false;
@@ -345,16 +351,7 @@ export function calculateNyLocalTax(params: NyLocalInputs): NyLocalResult {
           { line: "54", label: "Net New York City resident tax", amountCents: netNycTaxCents },
         ]
       : []),
-    ...(mctmt.taxCents > 0
-      ? [
-          { line: "54a", label: "MCTMT net earnings base", amountCents: mctmt.baseCents },
-          {
-            line: "54b",
-            label: `MCTMT (Zone ${mctmt.zone === "zone1" ? "1" : "2"}, ${(mctmt.rateMillionths / 10_000).toFixed(2)}%)`,
-            amountCents: mctmt.taxCents,
-          },
-        ]
-      : []),
+    ...nyMctmtLines(mctmt),
     ...(yonkersActive
       ? [
           {

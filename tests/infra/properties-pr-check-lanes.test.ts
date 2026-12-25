@@ -1,12 +1,20 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { z } from "zod";
 import { mutantsForShard } from "../../formal/mutation/shard.js";
-import { balancedTestShard, filterPlanByLane, type PrCheckLane, parseLane } from "../../scripts/verify/pr-check-lanes.js";
+import { resolveFormalWorkers } from "../../scripts/verify/pr-check-commands.js";
+import {
+  balancedTestShard,
+  estimateTestWeight,
+  filterPlanByLane,
+  type PrCheckLane,
+  parseLane,
+  selectShardTests,
+} from "../../scripts/verify/pr-check-lanes.js";
 import { type PrCheckPlan, type PrCheckStepPlan, planPrCheck } from "../../scripts/verify/pr-check-plan.js";
 import { executePlan } from "../../scripts/verify/pr-check-run.js";
 import { parseShardSpec } from "../../scripts/verify/shard-spec.js";
@@ -265,5 +273,70 @@ describe("pr-check uses the runner's cores", () => {
       if (previous === undefined) delete process.env.TAXHARNESS_FORMAL_WORKERS;
       else process.env.TAXHARNESS_FORMAL_WORKERS = previous;
     }
+  });
+
+  it("overlaps export-gates and formal-states-txf with split worker budgets without overlapping other heavy gates", async () => {
+    const root = mkdtempSync(join(tmpdir(), "taxharness-formal-parallel-"));
+    workspaces.push(root);
+    const logFile = join(root, "events.log");
+    const stepScript = [
+      'const fs = require("node:fs");',
+      "const [logPath, stepName, delay] = process.argv.slice(1);",
+      'fs.appendFileSync(logPath, "start:" + stepName + "\\n");',
+      'setTimeout(() => { fs.appendFileSync(logPath, "end:" + stepName + "\\n"); process.stdout.write(String(process.env.TAXHARNESS_FORMAL_WORKERS ?? "")); }, Number(delay));',
+    ].join(" ");
+    const makeStep = (kind: PrCheckStepPlan["kind"], delayMs: number): PrCheckStepPlan => ({
+      name: kind,
+      kind,
+      commands: [{ command: process.execPath, args: ["-e", stepScript, "--", logFile, kind, String(delayMs)] }],
+      after: [],
+      skipped: false,
+      skipReason: null,
+    });
+    const plan: PrCheckPlan = {
+      base: "HEAD",
+      changed: [],
+      diffFailed: false,
+      steps: [makeStep("formal-z3", 40), makeStep("export-gates", 120), makeStep("formal-states-txf", 120)],
+    };
+    const previous = process.env.TAXHARNESS_FORMAL_WORKERS;
+    try {
+      delete process.env.TAXHARNESS_FORMAL_WORKERS;
+      const results = await executePlan(plan, root);
+      for (const result of results) expect(result.status, result.name).toBe("passed");
+      const events = readFileSync(logFile, "utf8").trim().split("\n");
+      const z3End = events.indexOf("end:formal-z3");
+      const exportStart = events.indexOf("start:export-gates");
+      const exportEnd = events.indexOf("end:export-gates");
+      const statesStart = events.indexOf("start:formal-states-txf");
+      const statesEnd = events.indexOf("end:formal-states-txf");
+      expect(exportStart).toBeGreaterThan(z3End);
+      expect(statesStart).toBeGreaterThan(z3End);
+      expect(Math.max(exportStart, statesStart)).toBeLessThan(Math.min(exportEnd, statesEnd));
+      const expectedSplit = resolveFormalWorkers(availableParallelism(), 2);
+      expect(Number(results.find((r) => r.name === "export-gates")?.output)).toBe(expectedSplit);
+      expect(Number(results.find((r) => r.name === "formal-states-txf")?.output)).toBe(expectedSplit);
+      expect(expectedSplit * 2).toBeLessThanOrEqual(Math.max(2, Math.min(4, availableParallelism())));
+    } finally {
+      if (previous === undefined) delete process.env.TAXHARNESS_FORMAL_WORKERS;
+      else process.env.TAXHARNESS_FORMAL_WORKERS = previous;
+    }
+  });
+
+  it("weights isolated, export, and mcp tests heavier than standard tests during shard selection", () => {
+    const root = mkdtempSync(join(tmpdir(), "taxharness-weights-"));
+    workspaces.push(root);
+    const body = "x".repeat(4_000);
+    const files = ["tests/isolated/heavy.test.ts", "tests/export/pdf.test.ts", "tests/mcp/session.test.ts", "tests/tax/unit.test.ts"];
+    for (const file of files) {
+      mkdirSync(dirname(join(root, file)), { recursive: true });
+      writeFileSync(join(root, file), body);
+    }
+    const [isolated, exportW, mcpW, standardW] = files.map((file) => estimateTestWeight(file, root));
+    expect(isolated).toBeGreaterThan(exportW!);
+    expect(exportW).toBeGreaterThan(mcpW!);
+    expect(mcpW).toBeGreaterThan(standardW!);
+    const sharded = [1, 2, 3].flatMap((index) => selectShardTests(files, { index, count: 3 }, root));
+    expect(sharded.sort()).toEqual([...files].sort());
   });
 });

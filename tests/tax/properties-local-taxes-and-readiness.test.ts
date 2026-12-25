@@ -244,6 +244,53 @@ describe("New York MCTMT and local residency hints", () => {
     expect(reason?.message).toContain("nyLocalResidency");
     expect(reason?.message).toContain("nycFullYearResident");
   });
+
+  it("property: Form IT-203 allocates part-year MCTMT earnings before cliff across 2022-2026 and separates 54a/54b from 360.1-total", () => {
+    const zone1Rates: Record<TaxYear, number> = { 2022: 0.0034, 2023: 0.0047, 2024: 0.006, 2025: 0.006, 2026: 0.006 };
+    runProperty({
+      name: "NY Form IT-203 part-year MCTMT allocation",
+      runs: 40,
+      baseSeed: 0x4e59_0203,
+      generate: (rng) => ({
+        taxYear: rng.pick([2022, 2023, 2024, 2025, 2026] as const),
+        zone: rng.pick(["zone1", "zone2"] as const),
+        profitDollars: rng.int(40_000, 360_000),
+        ratioBps: rng.pick([2_000, 3_500, 5_000, 7_500, 12_000] as const),
+      }),
+      check: ({ taxYear, zone, profitDollars, ratioBps }) => {
+        const input = readyBase("NY", {
+          taxYear,
+          roundingMode: "cents",
+          w2s: [],
+          scheduleCNetProfitCents: dollars(profitDollars),
+          partYearStates: [{ state: "NY", residency: "part_year", apportionmentRatio: ratioBps / 10_000 }],
+          nyLocalResidency:
+            zone === "zone1"
+              ? { nycPartYearResident: true, nycMonthsResident: 6 }
+              : { yonkersPartYearResident: true, yonkersMonthsResident: 6 },
+        });
+        const result = calculateReturn(input);
+        expect(result.invariants).toEqual([]);
+        const ny = result.stateReturns?.find((row) => row.code === "NY");
+        expect(ny?.formName).toBe("Form IT-203");
+        const fedNetSe = Math.round(dollars(profitDollars) * 0.9235);
+        const cappedBps = Math.min(10_000, ratioBps);
+        const allocatedNetSe = cappedBps === 10_000 ? fedNetSe : Math.round((fedNetSe * cappedBps) / 10_000);
+        const thresholdCents = taxYear >= 2026 ? dollars(150_000) : dollars(50_000);
+        const rate = zone === "zone1" ? zone1Rates[taxYear] : 0.0034;
+        const expectedMctmt = allocatedNetSe > thresholdCents ? Math.round(allocatedNetSe * rate) : 0;
+        const line54a = ny?.lines.find((row) => row.line === "54a")?.amountCents ?? 0;
+        const line54b = ny?.lines.find((row) => row.line === "54b")?.amountCents ?? 0;
+        const line3601 = ny?.lines.find((row) => row.line === "360.1-total")?.amountCents ?? 0;
+        const lineNyc = ny?.lines.find((row) => row.line === "360.1-nyc")?.amountCents ?? 0;
+        const lineYonkers = ny?.lines.find((row) => row.line === "360.1-yonkers")?.amountCents ?? 0;
+        expect(line54b).toBe(expectedMctmt);
+        expect(line54a).toBe(expectedMctmt > 0 ? allocatedNetSe : 0);
+        expect(line3601).toBe(lineNyc + lineYonkers);
+        expect(ny?.localTaxCents).toBe(line3601 + line54b);
+      },
+    });
+  });
 });
 
 describe("Form 1116 QDCG auto-clear and Schedule D confirmation", () => {

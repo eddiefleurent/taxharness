@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { isRecord } from "./fs-safe.js";
+import { isScheduleAPopulated } from "./return-edits.js";
+
+export { isScheduleAPopulated };
 
 export const MAX_SUBMITTED_PROVENANCE_ENTRIES = 10_000;
 const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/;
@@ -68,17 +71,6 @@ export function parseRevisionProvenance(raw: unknown): { ok: true; value: Submit
   if (raw === undefined) return { ok: true, value: undefined };
   const parsed = SubmittedProvenanceListSchema.safeParse(raw);
   return parsed.success ? { ok: true, value: parsed.data } : { ok: false };
-}
-
-export function isScheduleAPopulated(input: Record<string, unknown>): boolean {
-  const scheduleA = isRecord(input.scheduleA) ? input.scheduleA : undefined;
-  if (!scheduleA) return false;
-  return (
-    (typeof scheduleA.mortgageInterestCents === "number" && scheduleA.mortgageInterestCents > 0) ||
-    (typeof scheduleA.realEstateTaxesCents === "number" && scheduleA.realEstateTaxesCents > 0) ||
-    (typeof scheduleA.mortgageAverageBalanceCents === "number" && scheduleA.mortgageAverageBalanceCents > 0) ||
-    (typeof scheduleA.mortgageInsurancePremiumsCents === "number" && scheduleA.mortgageInsurancePremiumsCents > 0)
-  );
 }
 
 function isForm8962MonthPopulated(month: unknown): boolean {
@@ -171,7 +163,7 @@ export function collectAppliedProvenance(
   docStates: readonly { pathDigest: string | null; contentHashes?: Partial<Record<SubmittedFormKind, string>> }[],
   form1098StatusByDoc: readonly (SubmissionProvenanceStatus | null)[],
   form1095AStatusByDoc: readonly (SubmissionProvenanceStatus | null)[],
-  scheduleAApplied: boolean,
+  scheduleAApplied: boolean | readonly boolean[],
   apply8962: boolean,
   apply8863: boolean,
   eduContrib: readonly { form1098T: boolean; form1095A: boolean }[],
@@ -182,7 +174,8 @@ export function collectAppliedProvenance(
     (_, index) => form1098StatusByDoc[index] === "replay" || form1095AStatusByDoc[index] === "replay",
   );
   const assemblyAppliedByDoc = docStates.map((state, index) => {
-    const applied1098 = scheduleAApplied && form1098StatusByDoc[index] === "new";
+    const doc1098Applied = typeof scheduleAApplied === "boolean" ? scheduleAApplied : Boolean(scheduleAApplied[index]);
+    const applied1098 = doc1098Applied && form1098StatusByDoc[index] === "new";
     const applied1095A = apply8962 && form1095AStatusByDoc[index] === "new";
     if (form1098StatusByDoc[index] !== null || form1095AStatusByDoc[index] !== null) provenanceTrackedDocs.add(index);
     if (applied1098 && state.pathDigest !== null && state.contentHashes?.form1098) {
