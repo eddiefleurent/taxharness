@@ -109,12 +109,9 @@ export function calculateFederalAdjustedIncome(
       : undefined;
   const studentLoanInput =
     mergedStudentLoanInput && studentLoanClaimable ? { ...mergedStudentLoanInput, disqualified: true } : mergedStudentLoanInput;
-  const {
-    passiveInput,
-    additionalRentalCents,
-    warnings: scheduleEDepreciationWarnings,
-  } = applyScheduleEDepreciation(input, sources.form4562, necMisc.miscRentsCents);
-  warnings.push(...scheduleEDepreciationWarnings, ...evaluateRentalSafeHarbors(passiveInput.scheduleEProperties, math));
+  const schedEDep = applyScheduleEDepreciation(input, sources.form4562, necMisc.miscRentsCents);
+  const { passiveInput, additionalRentalCents } = schedEDep;
+  warnings.push(...schedEDep.warnings, ...evaluateRentalSafeHarbors(passiveInput.scheduleEProperties, math));
   const evaluateCycle = (
     primaryIraForQcd: number,
     spouseIraForQcd: number,
@@ -214,7 +211,7 @@ export function calculateFederalAdjustedIncome(
       -adjustmentsBeforeStudentLoanCents,
       -specialAboveLineCents,
       -iraDedForSs,
-      form2555.totalSection911AddBackCents,
+      form2555.foreignAndTerritoryAddBackCents,
     ]);
     const socialSecurity = calculateSocialSecurityBenefits(input, magiExSocialSecurityCents, taxExemptInterestCents, math, params);
     const totalIncomeNoNolCents = sumSafeCents([totalIncomeExSocialSecurityNoNolCents, socialSecurity.taxableCents]);
@@ -253,6 +250,7 @@ export function calculateFederalAdjustedIncome(
       totalIncomeNoNolCents,
       math,
       form2555.totalSection911AddBackCents,
+      form2555.totalTerritoryAddBackCents,
     );
     const magiForStudentLoanCents = sumSafeCents([
       f8815.totalIncomeCents,
@@ -260,7 +258,7 @@ export function calculateFederalAdjustedIncome(
       -adjustmentsBeforeStudentLoanCents,
       -iraDeductionCents,
       -specialAboveLineCents,
-      form2555.totalSection911AddBackCents,
+      form2555.foreignAndTerritoryAddBackCents,
       studentLoanExclusionAddBackCents(input, f8815.form8815?.appliedExclusionCents ?? 0, math),
     ]);
     const studentLoanInterest = calculateStudentLoanInterest(studentLoanInput, params, magiForStudentLoanCents, math);

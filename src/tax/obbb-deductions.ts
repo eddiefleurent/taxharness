@@ -5,6 +5,7 @@ import {
   linearPhaseoutCents,
   resolvedObbbOvertimeCents,
   resolveForm2555MagiContext,
+  resolveTerritoryExclusionMagiContext,
   steppedPhaseoutCents,
   taperRoundingFor,
 } from "./core/index.js";
@@ -100,7 +101,8 @@ export function calculateObbbDeductions(
   }
   const warnings: EngineWarning[] = [];
   const form2555Magi = resolveForm2555MagiContext(input, math);
-  const magiCents = sumSafeCents([agiCents, form2555Magi.totalSection911AddBackCents]);
+  const territoryMagi = resolveTerritoryExclusionMagiContext(input, math);
+  const magiCents = sumSafeCents([agiCents, form2555Magi.totalSection911AddBackCents, territoryMagi.totalTerritoryAddBackCents]);
   let tipsDeductionCents = 0;
   let overtimeDeductionCents = 0;
   let seniorDeductionCents = 0;

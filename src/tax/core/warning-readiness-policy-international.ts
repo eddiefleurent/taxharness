@@ -74,4 +74,9 @@ export const INTERNATIONAL_WARNING_READINESS_POLICY = {
     confirmLabel: "Confirm foreign income is reported",
     confirmedSummary: "Foreign account income reconciled to the return",
   },
+  TERRITORY_EXCLUSION_MAGI_CONFLICT: {
+    disposition: "blocking",
+    reason:
+      "Conflicting IRC sections 931/933 territory income exclusion amounts appear across schedules. Reconcile territory exclusion amounts before filing so federal MAGI worksheets are accurate.",
+  },
 } satisfies Record<string, WarningReadinessPolicy>;
