@@ -3,7 +3,11 @@ import { describe, expect, it, vi } from "vitest";
 import { parseNativeTranscription } from "../../src/ai/native-pdf/native-pdf.js";
 import { normalizePageToCents, parseMoneyToCents } from "../../src/ai/native-pdf/native-pdf-money.js";
 import { buildNativeTriageRequestBody, triageNativePdf } from "../../src/ai/native-pdf/native-pdf-triage.js";
-import { nativePriorReturnSummary, reconcileNativePdfDocuments } from "../../src/pipeline/native-pdf/native-pdf-records.js";
+import {
+  nativePageRecords,
+  nativePriorReturnSummary,
+  reconcileNativePdfDocuments,
+} from "../../src/pipeline/native-pdf/native-pdf-records.js";
 import type { PageWorkItem } from "../../src/pipeline/stream-stage.js";
 import type { PageStageResult } from "../../src/pipeline/types.js";
 import { app as worker } from "../../src/server/app.js";
@@ -478,5 +482,104 @@ describe("Native PDF tax document extraction", () => {
         nativePage: expect.objectContaining({ form1098s: [expect.objectContaining({ box1MortgageInterestCents: 850_000 })] }),
       },
     ]);
+  });
+
+  it("normalizes printed money signs in native transcriptions and rejects negatives on unsigned fields", () => {
+    const signed = parseNativeTranscription(
+      JSON.stringify({
+        ...envelope,
+        form1099Ints: [{ payerOrEmployerName: "Synthetic Bank", box1Interest: "+1,234.56", box3UsTreasuryInterest: "+$500.00" }],
+        form1099BSummaries: [
+          { term: "short", proceeds: "+1,234.56", gainLoss: "\u2212500.00" },
+          { term: "long", proceeds: "+$500.00", gainLoss: "\u2013500.00" },
+          { term: "short", proceeds: "1,000.00", gainLoss: "- $500.00" },
+        ],
+      }),
+    );
+    expect(signed.page.form1099Ints?.[0]).toMatchObject({ box1InterestCents: 123_456, box3UsTreasuryInterestCents: 50_000 });
+    expect(signed.page.form1099BSummaries?.map((row) => row.gainLossCents)).toEqual([-50_000, -50_000, -50_000]);
+
+    for (const negativeText of ["\u2212500.00", "\u2013500.00", "- 500.00", "- $500.00"]) {
+      const { issues } = normalizePageToCents({
+        ...envelope,
+        legibility: "clear" as const,
+        pageKind: "tax_form" as const,
+        form1099Ints: [{ box1Interest: negativeText }],
+      });
+      expect(issues).toContainEqual({ path: "form1099Ints[0].box1Interest", reason: "unexpected_negative" });
+      expect(() => parseNativeTranscription(JSON.stringify({ ...envelope, form1099Ints: [{ box1Interest: negativeText }] }))).toThrow();
+    }
+  });
+
+  it("normalizes comma-grouped Form 3921 and 3922 share counts and rejects malformed or negative shares", () => {
+    const parsed = parseNativeTranscription(
+      JSON.stringify({
+        ...envelope,
+        form3921s: [
+          {
+            payerOrEmployerName: "Synthetic Corp",
+            dateGranted: "2022-01-15",
+            dateExercised: "2025-02-20",
+            exercisePricePerShare: "10.00",
+            fmvPerShareAtExercise: "25.00",
+            sharesTransferred: "1,000",
+          },
+        ],
+        form3922s: [
+          {
+            payerOrEmployerName: "Synthetic Corp",
+            dateGranted: "2024-07-01",
+            datePurchased: "2025-01-15",
+            fmvAtGrant: "20.00",
+            fmvAtPurchase: "24.00",
+            purchasePricePerShare: "17.00",
+            sharesTransferred: "2,500.5",
+          },
+        ],
+      }),
+    );
+    expect(parsed.page.form3921s?.[0]?.sharesTransferred).toBe("1000");
+    expect(parsed.page.form3922s?.[0]?.sharesTransferred).toBe("2500.5");
+
+    const records = nativePageRecords(parsed.page, "p0");
+    expect(records).toContainEqual(
+      expect.objectContaining({
+        kind: "form_3921",
+        records: [expect.objectContaining({ sharesTransferred: 1_000, bargainElementCents: 1_500_000 })],
+      }),
+    );
+    expect(records).toContainEqual(
+      expect.objectContaining({
+        kind: "form_3922",
+        records: [expect.objectContaining({ sharesTransferred: 2_500.5, discountCents: 1_750_350 })],
+      }),
+    );
+
+    const badShares =
+      "1,2|1,00|1,2345|1234,567|1,234,56|,100|1,,000|1,000.|.5|1 000||-100|-1,000|\u22121,000|(1,000)|+1,000|1,000,000,000,000,000,000".split(
+        "|",
+      );
+    for (const bad of badShares) {
+      expect(() => parseNativeTranscription(JSON.stringify({ ...envelope, form3921s: [{ sharesTransferred: bad }] }))).toThrow();
+      expect(() => parseNativeTranscription(JSON.stringify({ ...envelope, form3922s: [{ sharesTransferred: bad }] }))).toThrow();
+    }
+
+    runProperty({
+      name: "comma-grouped Form 3921 and 3922 share counts",
+      runs: 60,
+      baseSeed: 0x3921a,
+      generate: (rng) => ({
+        whole: rng.int(1_000, 9_999_999),
+        fractional: rng.bool() ? `.${rng.int(1, 999)}` : "",
+        formKey: rng.pick(["form3921s", "form3922s"] as const),
+      }),
+      check: ({ whole, fractional, formKey }) => {
+        const printed = `${whole.toLocaleString("en-US")}${fractional}`;
+        const canonical = `${whole}${fractional}`;
+        const result = parseNativeTranscription(JSON.stringify({ ...envelope, [formKey]: [{ sharesTransferred: printed }] }));
+        const rows = formKey === "form3921s" ? result.page.form3921s : result.page.form3922s;
+        expect(rows?.[0]?.sharesTransferred).toBe(canonical);
+      },
+    });
   });
 });
