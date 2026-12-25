@@ -186,6 +186,11 @@ function requireHubWorkspaceRef(root: string, workspaceId: string): WorkspaceRef
   return ref;
 }
 
+export {
+  evaluateWorkpaperExtractionReviewGate,
+  pendingWorkspaceExtractionReviews,
+} from "./extraction-review.js";
+
 export function readHubRunnerCheckoffs(root: string, workspaceId: string): HubRunnerCheckoffs {
   return readRunnerCheckoffs(requireHubWorkspaceRef(root, workspaceId));
 }

@@ -1,4 +1,9 @@
-import type { EngineWarningCode } from "../../tax/core/engine-warning.js";
+import {
+  EXTRACTION_REVIEW_CODE,
+  type ExtractionReview,
+  extractionReviewReadiness,
+  isWarningReviewed,
+} from "../../export/export-readiness.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import { warningReadinessPolicy } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
@@ -8,16 +13,7 @@ import { type SanitizedDiagnostic, sanitizeDiagnostics } from "./sanitize.js";
 const MAX_RELATED_MESSAGES = 25;
 const MAX_PAGES_IN_MESSAGE = 5;
 
-export const EXTRACTION_REVIEW_CODE = "EXTRACTION_NEEDS_REVIEW" satisfies EngineWarningCode;
-
-export interface ExtractionReview {
-  code: string;
-  message: string;
-  pathDigest: string | null;
-  pageNumber?: number;
-  revision?: number;
-  overflowCount?: number;
-}
+export { EXTRACTION_REVIEW_CODE, type ExtractionReview, isWarningReviewed };
 
 interface Readiness {
   filingReadiness: "ready" | "draft";
@@ -35,10 +31,6 @@ export function extractionReviewsOf(input: unknown): readonly ExtractionReview[]
   return typeof input === "object" && input !== null ? (extractionReviewsByInput.get(input) ?? []) : [];
 }
 
-export function isWarningReviewed(input: { reviewedWarnings?: unknown }, code: string): boolean {
-  return Array.isArray(input.reviewedWarnings) && input.reviewedWarnings.includes(code);
-}
-
 export function pendingExtractionReviews(rawInput: unknown, input: { reviewedWarnings?: unknown }): readonly ExtractionReview[] {
   return isWarningReviewed(input, EXTRACTION_REVIEW_CODE) ? [] : extractionReviewsOf(rawInput);
 }
@@ -51,41 +43,27 @@ export function withConfirmable(warnings: readonly SanitizedDiagnostic[]): (Sani
   return warnings.map((warning) => ({ ...warning, confirmable: isConfirmableCode(warning.code) }));
 }
 
-function extractionReviewSummary(reviews: readonly ExtractionReview[]): string {
-  const pages = [...new Set(reviews.flatMap(({ pageNumber }) => (pageNumber === undefined ? [] : [pageNumber])))];
-  const named = pages.slice(0, MAX_PAGES_IN_MESSAGE).map((page) => `page ${page}`);
-  const where = [...named, ...(pages.length > named.length ? [`${pages.length - named.length} more`] : [])].join(", ");
-  const older = reviews.reduce((sum, { overflowCount = 0 }) => sum + overflowCount, 0);
-  const total = reviews.filter(({ overflowCount }) => overflowCount === undefined).length + older;
-  const subject = total === 1 ? "1 extraction finding needs" : `${total} extraction findings need`;
-  const unlisted =
-    older > 0 ? ` ${older} older finding(s) are no longer listed individually; recheck every submitted source document.` : "";
-  return `${subject} manual verification${where ? ` (${where})` : ""}.${unlisted} Check needs_review against the source, then call taxharness_workspace_confirm with confirmWarnings ["${EXTRACTION_REVIEW_CODE}"].`;
-}
-
 export function withPendingExtractionReviews<T extends Readiness>(
   report: T,
   reviews: readonly ExtractionReview[],
 ): T & { needs_review?: ExtractionReview[] } {
   if (reviews.length === 0) return report;
-  const policy = warningReadinessPolicy(EXTRACTION_REVIEW_CODE);
-  const base = {
-    code: EXTRACTION_REVIEW_CODE,
-    confirmable: true,
-    ...(policy?.confirmLabel ? { confirmLabel: policy.confirmLabel } : {}),
-    fieldPath: "reviewedWarnings",
-  };
+  const { reasons, manualSteps } = extractionReviewReadiness(reviews);
   return {
     ...report,
     filingReadiness: "draft",
-    blockingReasons: [...report.blockingReasons, { ...base, message: extractionReviewSummary(reviews) }],
-    manualSteps: [...report.manualSteps, ...(policy?.manualStep ? [{ ...base, message: policy.manualStep }] : [])],
+    blockingReasons: [...report.blockingReasons, ...reasons.map((item) => ({ ...item, fieldPath: "reviewedWarnings" }))],
+    manualSteps: [...report.manualSteps, ...manualSteps.map((item) => ({ ...item, fieldPath: "reviewedWarnings" }))],
     needs_review: [...reviews],
   };
 }
 
 export function extractionReviewReasons(reviews: readonly ExtractionReview[]): BlockingReason[] {
   return withPendingExtractionReviews({ filingReadiness: "ready", blockingReasons: [], manualSteps: [] }, reviews).blockingReasons;
+}
+
+export function extractionReviewManualSteps(reviews: readonly ExtractionReview[]): BlockingReason[] {
+  return withPendingExtractionReviews({ filingReadiness: "ready", blockingReasons: [], manualSteps: [] }, reviews).manualSteps;
 }
 
 type UnreadPage = NonNullable<TaxReturnInput["unreadPages"]>[number];

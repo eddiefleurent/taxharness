@@ -78,11 +78,11 @@ export function readWorkspaceSidecar(ref: WorkspaceRef): StoreResult<WorkspaceSi
 export function readEffectiveRevisionInput(
   ref: WorkspaceRef,
   record: { revision: number; input: Record<string, unknown> },
-): { input: Record<string, unknown>; sidecarError?: string } {
+): { input: Record<string, unknown>; sidecar?: WorkspaceSidecar; sidecarError?: string } {
   const sidecar = readWorkspaceSidecar(ref);
   if (!sidecar.ok) return { input: record.input, sidecarError: sidecar.error };
   const legacy = sidecar.value.confirmations;
-  return { input: legacy ? applyWorkspaceConfirmations(record.input, legacy, record.revision) : record.input };
+  return { input: legacy ? applyWorkspaceConfirmations(record.input, legacy, record.revision) : record.input, sidecar: sidecar.value };
 }
 
 function prepareWorkspaceSidecar(next: WorkspaceSidecar): StoreResult<{ value: WorkspaceSidecar; bytes: string }> {

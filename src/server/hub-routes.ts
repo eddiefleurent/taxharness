@@ -1,5 +1,6 @@
 import type { Context } from "hono";
 import { z } from "zod";
+import { type ExtractionReview, exportBlockedResponse } from "../export/index.js";
 import { buildWorkpaperBundle } from "../export/workpaper/workpaper-bundle.js";
 import { verifyWorkpaperBundle } from "../export/workpaper/workpaper-verify.js";
 import { localApiGuard, parseJsonBody } from "../security/index.js";
@@ -20,6 +21,8 @@ import {
   createHubAmendmentValidated,
   createHubReturnValidated,
   diffHubReturns,
+  evaluateWorkpaperExtractionReviewGate,
+  pendingWorkspaceExtractionReviews,
   readHubRunnerCheckoffs,
   updateHubRunnerCheckoffs,
 } from "../workspace/hub-service.js";
@@ -35,6 +38,7 @@ type HubContext = Context<{ Bindings: HubEnv }>;
 type FilingPacketLoader = (
   c: HubContext,
   input: Record<string, unknown>,
+  extractionReviews?: readonly ExtractionReview[],
 ) => Promise<{ ok: true; pdf: Uint8Array } | { ok: false; error: string }>;
 
 const Id = z.string().regex(WORKSPACE_ID_PATTERN);
@@ -154,7 +158,8 @@ export function handleHubRead(c: HubContext): Promise<Response> {
     const read = readHubReturnInput(root, id);
     if (!read.ok) return c.json({ error: "not_found" }, 404);
     const checkoffs = readHubRunnerCheckoffs(root, id);
-    return c.json({ ...read.value, lineage: lineageStatus(root, id), checkoffs });
+    const { entry, head, input, sidecarError } = read.value;
+    return c.json({ entry, head, input, ...(sidecarError ? { sidecarError } : {}), lineage: lineageStatus(root, id), checkoffs });
   });
 }
 
@@ -273,9 +278,22 @@ export function handleHubWorkpaper(c: HubContext, loadFilingPacket: FilingPacket
     if (!read.ok) return c.json({ error: "not_found" }, 404);
     if (read.value.sidecarError) return c.json({ error: "sidecar_corrupt" }, 422);
     if (body.data.includeFilingPacket && body.data.mode === "redacted") return c.json({ error: "pdf_not_allowed_in_redacted_mode" }, 422);
+    const reviews = pendingWorkspaceExtractionReviews(
+      read.value.sidecar,
+      { ref: read.value.ref, head: { head: read.value.head }, record: { revision: read.value.head, parent: read.value.parent } },
+      read.value.input,
+    );
+    const reviewGate = evaluateWorkpaperExtractionReviewGate(read.value.input, reviews, {
+      includeFilingPacket: body.data.includeFilingPacket === true,
+    });
+    if (!reviewGate.ok) {
+      if (reviewGate.kind === "invalid_return") return c.json({ error: "invalid_return" }, 422);
+      if (reviewGate.kind === "calculation_error") return c.json({ error: "calculation_invariants" }, 422);
+      return exportBlockedResponse(reviewGate.readiness);
+    }
     let filingPacketPdf: Uint8Array | undefined;
     if (body.data.includeFilingPacket) {
-      const packet = await loadFilingPacket(c, read.value.input);
+      const packet = await loadFilingPacket(c, read.value.input, reviews);
       if (!packet.ok) return c.json({ error: "filing_packet_unavailable", reason: packet.error }, 422);
       filingPacketPdf = packet.pdf;
     }
