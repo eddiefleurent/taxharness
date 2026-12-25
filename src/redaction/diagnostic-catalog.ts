@@ -68,6 +68,10 @@ export const STATIC_DIAGNOSTIC_MESSAGES: Readonly<Record<string, string>> = {
   DIV_QUALIFIED_EXCEEDS_ORDINARY: "Form 1099-DIV qualified dividends exceed ordinary dividends; correct before filing.",
   DIV_TREASURY_EXCEEDS_ORDINARY: "Form 1099-DIV U.S. Treasury dividends exceed ordinary dividends; correct before filing.",
   DIV_SECTION_199A_EXCEEDS_ORDINARY: "Form 1099-DIV Section 199A dividends exceed ordinary dividends; correct before filing.",
+  DIV_TERRITORY_EXEMPT_EXCEEDS_EXEMPT:
+    "Form 1099-DIV U.S. territory exempt-interest dividends exceed Box 12 exempt-interest dividends; correct before filing.",
+  DIV_EXEMPT_BREAKDOWN_EXCEEDS_EXEMPT:
+    "Form 1099-DIV combined U.S. territory and home-state exempt-interest dividends exceed Box 12 exempt-interest dividends; correct before filing.",
   W2_FED_WITHHOLDING_EXCEEDS_WAGES: "Form W-2 federal income tax withheld exceeds Box 1 wages; verify before filing.",
   W2_BOX_CONSISTENCY_REVIEW:
     "Form W-2 Social Security, Medicare, or tip boxes have a consistency issue; verify against the W-2 before filing.",

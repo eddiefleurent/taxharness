@@ -1,9 +1,9 @@
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
+import { evaluateExportGate } from "../../src/export/export-gate.js";
 import type { FormFieldValues } from "../../src/export/field-format.js";
 import {
   SUPPORTING_FORMS as EXPORT_SUPPORTING_FORMS,
-  evaluateExportGate,
   FORM_8995_FIELDS,
   FORM_8995A_FIELDS,
   fillOfficialIrsForms,
@@ -163,6 +163,7 @@ describe("Form 8995 / 8995-A QBI export gating properties", () => {
               employer: "Employer",
               box1WagesCents: dollars(wagesDollars),
               box2FedWithheldCents: dollars(Math.floor((wagesDollars + qbiProfitDollars) * 0.35)),
+              box3SsWagesCents: Math.min(dollars(wagesDollars), taxParamsFor(taxYear, filingStatus).federal.oasdiWageBaseCents),
               state: "NC",
               box16StateWagesCents: dollars(wagesDollars),
               box17StateWithheldCents: dollars(Math.floor(wagesDollars * 0.045)),
@@ -331,6 +332,7 @@ describe("Form 8995 / 8995-A QBI export gating properties", () => {
           employer: "Employer",
           box1WagesCents: dollars(220_000),
           box2FedWithheldCents: dollars(80_000),
+          box3SsWagesCents: dollars(176_100),
           state: "NC",
           box16StateWagesCents: dollars(220_000),
           box17StateWithheldCents: dollars(10_000),
@@ -508,6 +510,7 @@ describe("Form 8995 / 8995-A QBI export gating properties", () => {
           employer: "Employer",
           box1WagesCents: dollars(300_000),
           box2FedWithheldCents: dollars(90_000),
+          box3SsWagesCents: dollars(184_500),
           state: "NC",
           box16StateWagesCents: dollars(300_000),
           box17StateWithheldCents: dollars(10_000),

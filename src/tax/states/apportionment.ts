@@ -1,60 +1,44 @@
 import type { EngineWarning } from "../core/engine-warning.js";
-import type { NcD400Result } from "../core/index.js";
 import type { LineMath } from "../core/line-math.js";
-import { type Rational, sumSafeCents } from "../core/money.js";
+import { sumSafeCents } from "../core/money.js";
 import type { StateResidency, TaxReturnInput } from "../core/schemas.js";
 import { resolveRatio } from "./apportionment-ratio.js";
-import { buildNcLines, customOstcPresentation, runPostOstcAdjustment, summarizeMultiStateReturns } from "./apportionment-summary.js";
-import { stateLines, w2WithholdingForState } from "./brackets.js";
+import {
+  type ApportionmentDraftRow,
+  buildApportionmentDraftRow,
+  buildNcLines,
+  collectConfirmedOstcPtetStates,
+  customOstcPresentation,
+  mergeApportionedStateWarnings,
+  runPostOstcAdjustment,
+  summarizeMultiStateReturns,
+} from "./apportionment-summary.js";
+import { stateLines } from "./brackets.js";
 import { stateApportionedEstimatedLabel } from "./estimated-payments.js";
 import { stateFilingInput } from "./filing-input.js";
 import { validatePartYearMoveDates } from "./move-dates.js";
 import { ostcDraftRows } from "./ostc-drafts.js";
 import { allocationWarnings, otherStateCreditWarnings } from "./other-state-credit-warnings.js";
 import { computeOtherStateTaxCredits, isWageOnlyIncome } from "./other-state-tax-credit.js";
-import { appliedPtetAddbackFromState } from "./ptet-out-of-state.js";
+import { appliedPtetAddbackFromState, withConfirmedOstcStates } from "./ptet-out-of-state.js";
 import { adjustEntryForStatePtet, applyPtetCreditSettlement } from "./ptet-settlement.js";
-import { reciprocalExemptLines, resolveWageReciprocity, type WageReciprocity, wageReciprocityLines } from "./reciprocity.js";
+import { reciprocalExemptLines, resolveWageReciprocity, wageReciprocityLines } from "./reciprocity.js";
 import { emptyNcD400, uncalculatedStateResult } from "./tier-zero.js";
 import type {
   ApportionedStateReturn,
   FilingStateCode,
   OtherStateTaxCreditItem,
   StateFederalContext,
-  StateModule,
   StateModuleResolver,
   StateReturnLine,
-  StateReturnResult,
-  StatutoryStateApportionment,
 } from "./types.js";
 
 export { roundRatioToFourDecimals } from "./apportionment-ratio.js";
 export { summarizeMultiStateReturns };
 
-interface DraftRow {
-  entry: StateResidency;
-  ratio: Rational;
-  apportionmentRatio: number;
-  state: StateReturnResult;
-  nc: NcD400Result | null;
-  taxableIncomeCents: number;
-  stateIncomeCents: number;
-  ostcIncomeBaseCents: number;
-  ostcEligibleTaxCents: number;
-  ptetCreditEligibleTaxCents?: number;
-  absorbedRefundableCreditsCents: number;
-  apportionedTaxBeforeCreditsCents: number;
-  withholdingCents: number;
-  estimatedPaymentsCents: number;
-  refundableCreditsCents: number;
-  totalPaymentsCents: number;
-  statutory?: StatutoryStateApportionment;
-  stateModule?: StateModule;
-  reciprocity: WageReciprocity;
-}
 const creditStatesLabel = (credits: readonly OtherStateTaxCreditItem[]): string => credits.map((item) => item.otherState).join(", ");
 function buildStatePresentation(
-  row: DraftRow,
+  row: ApportionmentDraftRow,
   creditCents: number,
   credits: readonly OtherStateTaxCreditItem[],
   totalTaxCents: number,
@@ -162,21 +146,22 @@ export function calculateApportionedStateReturns(
     resolveWageReciprocity(entry, ptetEntries, input, federal, wageOnly, math, bases[index]),
   );
   const ratios = reciprocity.map((recip, index) => resolveRatio(recip.entry, federal, bases[index]));
-  const multiStateWarnings = [...allocationWarnings(entries, ratios), ...otherStateCreditWarnings(entries, { wageOnly })];
+  const draftWarnings: EngineWarning[] = [];
   const invalidDateStates = new Set(Object.keys(validatePartYearMoveDates(entries, input.taxYear).byState));
   if (invalidDateStates.size > 0) {
-    multiStateWarnings.push({
+    draftWarnings.push({
       code: "STATE_APPORTIONMENT_INCOMPLETE",
       message: `Part-year move dates are invalid for ${[...invalidDateStates].sort((a, b) => a.localeCompare(b)).join(", ")}. Fix overlapping, out-of-year, or inverted date ranges before filing.`,
     });
   }
-  const drafts: DraftRow[] = [];
+  const drafts: ApportionmentDraftRow[] = [];
+  const draftEntryIndices: number[] = [];
   for (const [index, recip] of reciprocity.entries()) {
     const { entry } = recip;
     if (invalidDateStates.has(entry.state)) continue;
     const ratio = ratios[index];
     if (!ratio) {
-      multiStateWarnings.push({
+      draftWarnings.push({
         code: "STATE_APPORTIONMENT_INCOMPLETE",
         message: `Enter an explicit apportionment ratio for ${entry.state} or provide state-source income with usable worldwide income.`,
       });
@@ -186,99 +171,68 @@ export function calculateApportionedStateReturns(
     const base = bases[index];
     const state = base?.state ?? uncalculatedStateResult(scoped, federal, math);
     if (state.status !== "calculated" && state.status !== "no_income_tax") {
-      multiStateWarnings.push({
-        code: "STATE_APPORTIONMENT_INCOMPLETE",
-        message: `A state tax calculation is unavailable for ${entry.state}.`,
-      });
+      draftWarnings.push({ code: "STATE_APPORTIONMENT_INCOMPLETE", message: `A state tax calculation is unavailable for ${entry.state}.` });
       continue;
     }
-    const reciprocalWageExempt = recip.exempt;
-    const statutory = entry.residency === "full_year" ? undefined : base?.apportionment?.calculate(entry, ratio);
-    const taxableIncomeCents = reciprocalWageExempt
-      ? 0
-      : (statutory?.taxableIncomeCents ?? math.applyRationalRate(state.taxableIncomeCents, ratio.num, ratio.den));
-    const apportionedTaxBeforeCreditsCents = reciprocalWageExempt
-      ? 0
-      : (statutory?.totalTaxCents ?? math.applyRationalRate(state.totalTaxCents, ratio.num, ratio.den));
-    const withholdingCents = state.status === "no_income_tax" ? w2WithholdingForState(scoped, entry.state, math) : state.withholdingCents;
     if (state.status === "no_income_tax" && (input.stateEstimatedPaymentsCents?.[entry.state] ?? 0) > 0) {
-      multiStateWarnings.push({
+      draftWarnings.push({
         code: "STATE_ESTIMATED_PAYMENTS_NOT_APPLIED",
         message: `No ${entry.state} income tax return is calculated, so state estimated payments were not applied to a refund or balance due.`,
       });
     }
-    const isFull = entry.residency === "full_year";
-    const estimatedPaymentsCents = state.status === "calculated" ? state.estimatedPaymentsCents : 0;
-    const refundableCreditsCents = reciprocalWageExempt
-      ? 0
-      : isFull
-        ? (state.refundableCreditsCents ?? 0)
-        : statutory
-          ? (statutory.refundableCreditsCents ?? 0)
-          : math.applyRationalRate(state.refundableCreditsCents ?? 0, ratio.num, ratio.den);
-    const localWithholdingCents = isFull
-      ? (state.localWithholdingCents ?? 0)
-      : reciprocalWageExempt
-        ? 0
-        : (statutory?.localWithholdingCents ?? 0);
-    const ostcEligibleTaxCents = reciprocalWageExempt
-      ? 0
-      : isFull
-        ? (base?.ostcEligibleTaxCents ?? apportionedTaxBeforeCreditsCents)
-        : statutory
-          ? (statutory.ostcEligibleTaxCents ?? apportionedTaxBeforeCreditsCents)
-          : base?.ostcEligibleTaxCents !== undefined
-            ? math.applyRationalRate(base.ostcEligibleTaxCents, ratio.num, ratio.den)
-            : apportionedTaxBeforeCreditsCents;
-    const fullYearOstcIncome =
-      base?.ostcIncomeBaseCents ?? base?.stateIncomeCents ?? base?.apportionment?.worldwideIncomeCents(entry) ?? federal.agiCents;
-    const ostcIncomeBaseCents = isFull
-      ? fullYearOstcIncome
-      : (statutory?.ostcIncomeBaseCents ??
-        (entry.stateSourceIncomeCents !== undefined
-          ? Math.max(0, entry.stateSourceIncomeCents)
-          : math.applyRationalRate(fullYearOstcIncome, ratio.num, ratio.den)));
-    const ptetCreditEligibleTaxCents = reciprocalWageExempt
-      ? 0
-      : isFull
-        ? base?.ptetCreditEligibleTaxCents
-        : statutory
-          ? statutory.ptetCreditEligibleTaxCents
-          : base?.ptetCreditEligibleTaxCents !== undefined
-            ? math.applyRationalRate(base.ptetCreditEligibleTaxCents, ratio.num, ratio.den)
-            : undefined;
-    const absorbedRefundableCreditsCents = reciprocalWageExempt
-      ? 0
-      : isFull
-        ? (base?.absorbedRefundableCreditsCents ?? 0)
-        : statutory
-          ? (statutory.absorbedRefundableCreditsCents ?? 0)
-          : math.applyRationalRate(base?.absorbedRefundableCreditsCents ?? 0, ratio.num, ratio.den);
-    drafts.push({
-      entry,
-      ratio,
-      apportionmentRatio: Number(ratio.num) / Number(ratio.den),
-      statutory,
-      ...(modules[index] ? { stateModule: modules[index] } : {}),
-      reciprocity: recip,
-      state,
-      nc: base?.nc ?? null,
-      taxableIncomeCents,
-      stateIncomeCents: base?.stateIncomeCents ?? taxableIncomeCents,
-      ostcIncomeBaseCents,
-      ostcEligibleTaxCents,
-      ...(ptetCreditEligibleTaxCents !== undefined ? { ptetCreditEligibleTaxCents } : {}),
-      absorbedRefundableCreditsCents,
-      apportionedTaxBeforeCreditsCents,
-      withholdingCents,
-      estimatedPaymentsCents,
-      refundableCreditsCents,
-      totalPaymentsCents: sumSafeCents([withholdingCents, localWithholdingCents, estimatedPaymentsCents, refundableCreditsCents]),
-    });
+    drafts.push(buildApportionmentDraftRow(recip, ratio, scoped, base, state, modules[index], federal, math));
+    draftEntryIndices.push(index);
   }
+  const recalculateDraftWithOstc = (draftIdx: number, confirmedSources: ReadonlySet<FilingStateCode>) => {
+    const existingRow = drafts[draftIdx];
+    const entryIndex = draftEntryIndices[draftIdx];
+    if (!existingRow || entryIndex === undefined) return;
+    const recip = reciprocity[entryIndex];
+    const mod = modules[entryIndex];
+    if (!recip || !mod) return;
+    const calcInput = withConfirmedOstcStates(
+      input.state === "none" ? { ...input, state: existingRow.entry.state } : input,
+      confirmedSources,
+    );
+    const nextBase = mod.calculate(calcInput, federal, math);
+    const nextRatio = resolveRatio(recip.entry, federal, nextBase) ?? existingRow.ratio;
+    ratios[entryIndex] = nextRatio;
+    const scoped = { ...input, state: existingRow.entry.state };
+    drafts[draftIdx] = buildApportionmentDraftRow(recip, nextRatio, scoped, nextBase, nextBase.state, mod, federal, math);
+  };
+  let ptetOstcWarnings = new Map<FilingStateCode, EngineWarning[]>();
+  let creditsByState = computeOtherStateTaxCredits(ostcDraftRows(drafts, input, math), input, federal, math, ptetOstcWarnings);
+  const confirmedOstcByState = collectConfirmedOstcPtetStates(drafts, creditsByState, input, math);
+  if (confirmedOstcByState.size > 0) {
+    const pass1Drafts = [...drafts];
+    const pass1Ratios = [...ratios];
+    for (let draftIdx = 0; draftIdx < drafts.length; draftIdx++) {
+      const stateCode = drafts[draftIdx]?.entry.state;
+      const confirmedSources = stateCode ? confirmedOstcByState.get(stateCode) : undefined;
+      if (confirmedSources) recalculateDraftWithOstc(draftIdx, confirmedSources);
+    }
+    ptetOstcWarnings = new Map<FilingStateCode, EngineWarning[]>();
+    creditsByState = computeOtherStateTaxCredits(ostcDraftRows(drafts, input, math), input, federal, math, ptetOstcWarnings);
+    const postPass2Confirmed = collectConfirmedOstcPtetStates(drafts, creditsByState, input, math);
+    for (let draftIdx = 0; draftIdx < drafts.length; draftIdx++) {
+      const stateCode = drafts[draftIdx]?.entry.state;
+      const entryIndex = draftEntryIndices[draftIdx];
+      const priorSources = stateCode ? confirmedOstcByState.get(stateCode) : undefined;
+      if (!stateCode || entryIndex === undefined || !priorSources) continue;
+      const remaining = postPass2Confirmed.get(stateCode);
+      if (!remaining) {
+        const priorDraft = pass1Drafts[draftIdx];
+        if (priorDraft) drafts[draftIdx] = priorDraft;
+        ratios[entryIndex] = pass1Ratios[entryIndex];
+        confirmedOstcByState.delete(stateCode);
+      } else if (remaining.size < priorSources.size || [...priorSources].some((s) => !remaining.has(s))) {
+        confirmedOstcByState.set(stateCode, remaining);
+        recalculateDraftWithOstc(draftIdx, remaining);
+      }
+    }
+  }
+  const multiStateWarnings = [...allocationWarnings(entries, ratios), ...otherStateCreditWarnings(entries, { wageOnly }), ...draftWarnings];
   const warnings: EngineWarning[] = [...multiStateWarnings];
-  const ptetOstcWarnings = new Map<FilingStateCode, EngineWarning[]>();
-  const creditsByState = computeOtherStateTaxCredits(ostcDraftRows(drafts, input, math), input, federal, math, ptetOstcWarnings);
   const stateReturns: ApportionedStateReturn[] = [];
   let nc = emptyNcD400();
   for (const row of drafts) {
@@ -296,23 +250,16 @@ export function calculateApportionedStateReturns(
       -totalTaxCents,
       row.statutory?.paymentsAdjustmentCents ?? state.paymentsAdjustmentCents ?? 0,
     ]);
-    const stateWarnings = state.warnings.filter(({ code }) => code !== "STATE_W2_STATE_MISMATCH");
-    stateWarnings.push(...(row.statutory?.warnings ?? []), ...(ptetOstcWarnings.get(entry.state) ?? []));
-    if (state.status === "no_income_tax" && withholdingCents > 0) {
-      stateWarnings.push({
-        code: "STATE_WITHHOLDING_NO_INCOME_TAX",
-        message: `Verify ${entry.state} W-2 Box 17 withholding and confirm how to recover it.`,
-      });
-    }
-    if (otherStateTaxCreditCents > 0) {
-      const rev = otherStateTaxCredits.some((item) => item.reverseCredit);
-      stateWarnings.push({
-        code: "STATE_OTHER_STATE_TAX_CREDIT_ESTIMATE",
-        message: rev
-          ? `Estimated ${entry.state} reverse credit for income tax paid to ${creditStatesLabel(otherStateTaxCredits)}. Verify nonresident reverse-credit forms before filing.`
-          : `Estimated ${entry.state} credit for income tax paid to ${creditStatesLabel(otherStateTaxCredits)}. Verify resident-credit forms and state reciprocity rules before filing.`,
-      });
-    }
+    const stateWarnings = mergeApportionedStateWarnings(
+      entry,
+      state,
+      row.statutory?.warnings,
+      ptetOstcWarnings.get(entry.state),
+      otherStateTaxCreditCents,
+      otherStateTaxCredits,
+      sumSafeCents([row.ostcEligibleTaxCents, -otherStateTaxCreditCents]),
+      withholdingCents,
+    );
     const presentation = buildStatePresentation(
       { ...row, state: postOstc.state, ...(postOstc.statutory ? { statutory: postOstc.statutory } : {}) },
       otherStateTaxCreditCents,
@@ -346,6 +293,16 @@ export function calculateApportionedStateReturns(
         : undefined;
     const remainingAbsorbedRefundableCents = Math.max(0, sumSafeCents([row.absorbedRefundableCreditsCents, -freedRefundableCents]));
     const adjPayments = statutoryPaymentsAdjustmentCents ?? state.paymentsAdjustmentCents;
+    const confirmedOstcStates = confirmedOstcByState.get(entry.state);
+    const settlementOptions =
+      eligibleTaxCents !== undefined || confirmedOstcStates !== undefined
+        ? {
+            ...(eligibleTaxCents !== undefined
+              ? { eligibleTaxCents, absorbedRefundableCreditsCents: remainingAbsorbedRefundableCents }
+              : {}),
+            ...(confirmedOstcStates !== undefined ? { confirmedOstcStates } : {}),
+          }
+        : undefined;
     const settledReturn = applyPtetCreditSettlement(
       {
         ...baseState,
@@ -378,7 +335,7 @@ export function calculateApportionedStateReturns(
       },
       input,
       math,
-      eligibleTaxCents !== undefined ? { eligibleTaxCents, absorbedRefundableCreditsCents: remainingAbsorbedRefundableCents } : undefined,
+      settlementOptions,
     );
     stateReturns.push(settledReturn);
     for (const w of settledReturn.warnings) {

@@ -120,6 +120,7 @@ export const IL_STATE_MODULE: StateModule<"IL"> = {
           ]
         : []),
       ...childWarnings,
+      ...muni.muniInterestWarnings,
       ...(enteredUseTaxCents > useTaxThresholdCents
         ? [
             {

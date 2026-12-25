@@ -51,6 +51,7 @@ function stateInput(
     state,
     ...(state === "MD" ? { mdCounty: "Montgomery" } : {}),
     ...(state === "IN" ? { inCounty: "Marion" } : {}),
+    ...(state === "IA" ? { iaSchoolDistrictSurtaxRate: 0 } : {}),
     roundingMode: "wholeDollar",
     federalDependentCredits: { dependents: [] },
     w2s: [

@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import {
   buildFilingPlan,
   CORE_IRS_FORM_KEYS,
-  evaluateExportGate,
+  evaluateExportReadiness,
   type FilingPacketTemplateLoaders,
   generateForm8949Pdf,
   generateValidatedFilingPacket,
@@ -70,7 +70,7 @@ function createLocalFilingPacketTemplateLoaders(): FilingPacketTemplateLoaders {
 }
 
 export async function renderLocalFilingPacketPdf(
-  rawInput: Record<string, unknown>,
+  rawInput: unknown,
   limits?: ComplexityLimits,
   extractionReviews: readonly ExtractionReview[] = [],
 ): Promise<{ ok: true; pdf: Uint8Array } | { ok: false; error: string }> {
@@ -78,7 +78,10 @@ export async function renderLocalFilingPacketPdf(
   if (!parsed.ok) return { ok: false, error: "Invalid TaxReturnInput: return cannot be rendered as a filing packet." };
   if (extractionReviews.length > 0) {
     const result = calculateReturn(parsed.data);
-    const gate = evaluateExportGate(parsed.data, result, extractionReviewReasons(extractionReviews));
+    const gate = evaluateExportReadiness(parsed.data, result, {
+      additionalReasons: extractionReviewReasons(extractionReviews),
+      parsedInput: parsed.data,
+    });
     if (!gate.ok) {
       return {
         ok: false,
@@ -136,7 +139,10 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
   const sanitize = createDiagnosticSanitizer([...labelSet].sort((a, b) => b.length - a.length));
 
   const result = calculateReturn(input);
-  const gate = evaluateExportGate(input, result, extractionReviewReasons(pendingExtractionReviews(rawArgs.input, input)));
+  const gate = evaluateExportReadiness(input, result, {
+    additionalReasons: extractionReviewReasons(pendingExtractionReviews(rawArgs.input, input)),
+    parsedInput: input,
+  });
   if (result.invariants.length > 0 || !gate.ok) {
     return localResult(
       {

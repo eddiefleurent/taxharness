@@ -213,11 +213,11 @@ const OK_RESIDENT_MODULE: StateModule<"OK"> = {
     const okChildCreditCents = prorateByOkAgi(rawOkChildCreditCents);
     const okEitcCents = prorateByOkAgi(math.applyRationalRate(ok2020FederalEitcCents(input, federal, math), 5n, 100n));
     const salesTaxReliefCents = okSalesTaxReliefCreditCents(input, federal, exemptions, math);
-    const warnings: EngineWarning[] =
-      salesTaxReliefCents > 0
+    const warnings: EngineWarning[] = [
+      ...(salesTaxReliefCents > 0
         ? [
             {
-              code: "OK_FORM_538S_HOUSEHOLD_INCOME_REVIEW",
+              code: "OK_FORM_538S_HOUSEHOLD_INCOME_REVIEW" as const,
               message:
                 includedSsa1099s(
                   input.ssa1099s,
@@ -227,7 +227,9 @@ const OK_RESIDENT_MODULE: StateModule<"OK"> = {
                   : "Oklahoma Form 538-S Sales Tax Relief Credit requires total gross household income (including nontaxable Social Security and other nontaxable household income). Verify total household income against the $20,000 / $50,000 limit before filing.",
             },
           ]
-        : [];
+        : []),
+      ...muni.muniInterestWarnings,
+    ];
     const appliedChildCreditCents = Math.min(grossTaxCents, okChildCreditCents);
     const taxAfterNonrefundableCents = taxableAfter(grossTaxCents, okChildCreditCents);
     const totalRefundableCents = sumSafeCents([okEitcCents, salesTaxReliefCents]);

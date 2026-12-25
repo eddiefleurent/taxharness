@@ -193,7 +193,11 @@ export const IA_STATE_MODULE: StateModule<"IA"> = {
       sumSafeCents([taxAfterExemptionCreditCents, localSurtax.localTaxCents]),
       sumSafeCents([iaEitcCents, iaCdccCents]),
     );
-    const warnings: EngineWarning[] = [...(mfsAltTaxWarning ? [mfsAltTaxWarning] : []), ...localSurtax.warnings];
+    const warnings: EngineWarning[] = [
+      ...(mfsAltTaxWarning ? [mfsAltTaxWarning] : []),
+      ...localSurtax.warnings,
+      ...muni.muniInterestWarnings,
+    ];
     const resident = buildCalculatedStateResult(input, math, {
       code: "IA",
       formName: "IA 1040",
@@ -249,6 +253,7 @@ export const IA_STATE_MODULE: StateModule<"IA"> = {
               : {}),
             paymentLines: GENERIC_PAYMENT_LINES,
             warnings: [
+              ...(pyLocalSurtax?.warnings ?? []),
               ...(settled.refundableCreditsCents > 0 ? [partYearCreditWarning("IA")] : []),
               ...(outOfStateLoss ? [outOfStateLossWarning("IA")] : []),
             ],

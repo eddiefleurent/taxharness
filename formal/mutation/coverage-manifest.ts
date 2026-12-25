@@ -25,6 +25,8 @@ import {
   selectTargetConstants,
   selectTargetFunctions,
 } from "./mutants.ts";
+import { evaluateZ3TargetManifest, loadAnchoredFileVerification, loadZ3TaskModules } from "./z3-manifest-check.ts";
+import { Z3_TARGET_MANIFEST } from "./z3-target-manifest.ts";
 
 export {
   type AllowlistEntry,
@@ -194,6 +196,37 @@ function main(): void {
     }
     process.exit(1);
   }
+  const anchoredFileVerification = loadAnchoredFileVerification(python, repoRoot);
+  const taskModules = loadZ3TaskModules(python, repoRoot);
+  const z3Manifest = evaluateZ3TargetManifest({ repoRoot, anchoredFileVerification, taskModules });
+  if (!z3Manifest.ok) {
+    for (const key of z3Manifest.invalidKeys) {
+      console.error(`Z3 MANIFEST INVALID KEY: ${key} must be a canonical formal/z3/ file path`);
+    }
+    for (const key of z3Manifest.missingFiles) {
+      console.error(`Z3 MANIFEST MISSING FILE: ${key} does not exist on disk`);
+    }
+    for (const key of z3Manifest.unmappedFiles) {
+      console.error(`Z3 MANIFEST UNMAPPED FILE: ${key} exists on disk but is missing from Z3_TARGET_MANIFEST`);
+    }
+    for (const key of z3Manifest.emptyEntries) {
+      console.error(`Z3 MANIFEST EMPTY ENTRY: ${key} must specify at least one target, "none", or "full-suite"`);
+    }
+    for (const { file, target } of z3Manifest.unknownTargets) {
+      console.error(`Z3 MANIFEST UNKNOWN TARGET: ${file} references ${target}, which is not in MUTATION_TARGETS`);
+    }
+    for (const { file, target } of z3Manifest.duplicateTargets) {
+      console.error(`Z3 MANIFEST DUPLICATE TARGET: ${file} lists ${target} more than once`);
+    }
+    for (const { runner, target } of z3Manifest.omittedRunnerTargets) {
+      console.error(`Z3 MANIFEST OMITTED RUNNER TARGET: ${runner} imports or verifies ${target} but omits it from Z3_TARGET_MANIFEST`);
+    }
+    for (const { task, file, target } of z3Manifest.omittedTaskTargets) {
+      console.error(`Z3 MANIFEST OMITTED TASK TARGET: ${file} (task ${task}) verifies ${target} but omits it from Z3_TARGET_MANIFEST`);
+    }
+    process.exit(1);
+  }
+  console.log(`z3-manifest: ${Object.keys(Z3_TARGET_MANIFEST).length} formal/z3/ entries validated`);
   const summary = computeMutationSummary(repoRoot, anchoredFiles);
   console.log(
     `summary: ${summary.targetCount} targets, ${summary.generatedCount} generated, ${summary.typeOnlyCount} type-only, ` +

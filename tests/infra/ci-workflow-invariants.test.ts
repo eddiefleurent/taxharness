@@ -341,8 +341,13 @@ describe("CI workflow invariants: concurrency, dead plumbing removed, and formal
     const mutationSteps = jobSteps(ci, "formal-mutation");
     const checkout = mutationSteps.find((step) => step.uses?.startsWith("actions/checkout@"));
     expect(checkout?.with?.["fetch-depth"]).toBe(0);
+    const mutationStep = mutationSteps.find((step) => step.run?.includes(FIDELITY));
+    expect(mutationStep?.env?.EVENT_NAME).toBe("$" + "{{ github.event_name }}");
+    expect(mutationStep?.env?.PUSH_BEFORE_SHA).toBe("$" + "{{ github.event.before }}");
     const mutationRuns = jobRuns(ci, "formal-mutation");
     expect(mutationRuns).toContain("--changed-from");
+    expect(mutationRuns).toContain(`"${"$"}{EVENT_NAME:-}" != "push"`);
+    expect(mutationRuns).not.toContain('base_ref="HEAD~1"');
     for (const anchored of [
       "src/pipeline/crossfoot.ts",
       "src/pipeline/dedupe.ts",

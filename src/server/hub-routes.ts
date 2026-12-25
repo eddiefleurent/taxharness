@@ -9,7 +9,6 @@ import {
   HubInputInvalidError,
   HubNotFoundError,
   HubRuleError,
-  hubWorkspaceRef,
   LabelSchema,
   listHub,
   patchHubReturn,
@@ -26,8 +25,8 @@ import {
 } from "../workspace/hub-service.js";
 import { lineageStatus, rollForwardHubReturn } from "../workspace/lineage.js";
 import { WorkspaceBusyError, WorkspaceConflictError } from "../workspace/lock.js";
-import { RunnerDeltaSchema, WORKSPACE_ID_PATTERN, watchRunnerCheckoffs } from "../workspace/store.js";
-import { hubEventStream, hubReturnExists, hubRevisionEvent } from "./hub-events.js";
+import { RunnerDeltaSchema, WORKSPACE_ID_PATTERN } from "../workspace/store.js";
+import { closeHubEventStreams, hubEventStream, hubReturnExists, hubRevisionEvent } from "./hub-events.js";
 
 export interface HubEnv {
   TAXHARNESS_HUB_ROOT?: string;
@@ -187,42 +186,17 @@ function latestRevision(root: string, id: string): { revision: number; head: num
   return entry && event ? { revision: entry.revision, head: event.revision, updatedAt: event.updatedAt } : null;
 }
 
-function withCheckoffEvents(events: ReadableStream<Uint8Array>, root: string, id: string): ReadableStream<Uint8Array> {
-  const reader = events.getReader();
-  const frame = new TextEncoder().encode(`data: ${JSON.stringify({ type: "checkoffs_changed", workspaceId: id })}\n\n`);
-  let open = true;
-  let unwatch: () => void = () => undefined;
-  const stop = () => {
-    open = false;
-    unwatch();
-  };
-  return new ReadableStream<Uint8Array>({
-    start(controller) {
-      unwatch = watchRunnerCheckoffs(hubWorkspaceRef(root, id), () => {
-        if (open) controller.enqueue(frame);
-      });
-      const pump = async () => {
-        for (let chunk = await reader.read(); !chunk.done && open; chunk = await reader.read()) controller.enqueue(chunk.value);
-        if (!open) return;
-        stop();
-        controller.close();
-      };
-      void pump();
-    },
-    cancel() {
-      stop();
-      return reader.cancel();
-    },
-  });
-}
-
 export function handleHubEvents(c: HubContext): Promise<Response> {
   return guarded(c, (root) => {
     const id = pathId(c);
     if (!id || !hubReturnExists(root, id)) return c.json({ error: "not_found" }, 404);
     const headers = { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store, no-transform" };
-    const body = c.req.method === "HEAD" ? null : withCheckoffEvents(hubEventStream(root, id, c.req.raw.signal), root, id);
-    return new Response(body, { headers });
+    if (c.req.method === "HEAD") return new Response(null, { headers });
+    const stream = hubEventStream(root, id, c.req.raw.signal);
+    if (stream === null) {
+      return c.json({ error: "too_many_connections" }, 429, { "Cache-Control": "no-store", "Retry-After": "5" });
+    }
+    return new Response(stream, { headers });
   });
 }
 
@@ -261,6 +235,7 @@ export function handleHubDelete(c: HubContext): Promise<Response> {
     if (!id) return c.json({ error: "not_found" }, 404);
     if (!Number.isSafeInteger(revision) || revision < 1) return c.json({ error: "invalid_input" }, 400);
     deleteHubReturn(root, id, revision);
+    closeHubEventStreams(root, id);
     return c.json({ deleted: id });
   });
 }

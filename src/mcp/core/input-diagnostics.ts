@@ -1,9 +1,10 @@
 export { findUnknownKeys, safeKeyLabel, taxInputJsonSchema, unknownKeyIssues } from "../../pipeline/input/unknown-keys.js";
 
+import { evaluateExportReadiness } from "../../export/index.js";
 import { formatUsd } from "../../tax/core/money.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import { filingReadiness, warningReadinessPolicy } from "../../tax/index.js";
+import { warningReadinessPolicy } from "../../tax/index.js";
 import { type SanitizedDiagnostic, sanitizeDiagnostics } from "./sanitize.js";
 
 export interface BlockingReason {
@@ -197,7 +198,7 @@ export function readinessReport(
   result: TaxCalculationResult,
   sanitize: (message: string) => string,
 ): ReadinessReport {
-  const readiness = filingReadiness(input, result);
+  const { readiness } = evaluateExportReadiness(input, result, { parsedInput: input });
   const attachFieldPath = (reason: SanitizedDiagnostic): BlockingReason => {
     const fieldPath = fieldPathFor(reason.code);
     return { ...reason, ...(fieldPath ? { fieldPath } : {}) };

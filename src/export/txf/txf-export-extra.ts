@@ -66,13 +66,15 @@ export function scheduleERecords(input: TaxReturnInput): TxfRecord[] {
 }
 
 export function k1TxfRecords(input: TaxReturnInput, _safeLabelFn: (value: string, fallback: string) => string): TxfRecord[] {
+  const includesSpouse = includesSpouseFor(input);
+  const included = includesSpouse ? (input.k1s ?? []) : (input.k1s ?? []).filter((k1) => k1.owner !== "spouse");
   const records: TxfRecord[] = [];
   let line = 1;
   if (input.k1ShortTermCapitalGainCents !== 0)
     records.push(...summaryRecords([[453, input.k1ShortTermCapitalGainCents]], line, "K-1 short-term capital gain"));
   if (input.k1LongTermCapitalGainCents !== 0)
     records.push(...summaryRecords([[454, input.k1LongTermCapitalGainCents]], line, "K-1 long-term capital gain"));
-  for (const [k1Index, k1] of (input.k1s ?? []).entries()) {
+  for (const [k1Index, k1] of included.entries()) {
     line += 1;
     const description = `K-1 ${k1Index + 1}`;
     const ordinary = sumSafeCents([

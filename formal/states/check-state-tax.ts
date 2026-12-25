@@ -26,14 +26,12 @@ import {
   GREAT_LAKES_SOUTHWEST_STATES, verifyGreatLakesSouthwestApportionmentOracleState, verifyGreatLakesSouthwestBoundariesAndWarnings, type GreatLakesSouthwestState,
 } from "./state-apportionment-great-lakes-southwest-oracle.js";
 import { verifyLocalTaxOracles } from "./state-local-tax-oracle.js";
-import {
-  ORACLE_FILING_STATUSES,
-  bigRational,
-  bigRoundRatio,
-  type FormalCellExecutionRecord,
-} from "./state-oracle-math.js";
+import { verifyMunicipalBondConformityOracle } from "./state-muni-bond-oracle.js";
+import { ORACLE_FILING_STATUSES, bigRational, bigRoundRatio, type FormalCellExecutionRecord } from "./state-oracle-math.js";
+import { verifyRetirementAndSocialSecurityOracles } from "./state-retirement-ss-oracle.js";
 import { verifyRatioAndOstcOracles } from "./state-ratio-and-ostc-oracle.js";
 import { verifySpecializedCalculatorsOracles } from "./state-specialized-calculators-oracle.js";
+import { verifyStateCreditsAndSpecializedOracles } from "./state-credits-specialized-oracle.js";
 import { verifyPtetAndCommunityPropertyOracles } from "./state-ptet-and-community-property-oracle.js";
 import {
   buildStateScheduleProbeBundle, loadStateScheduleProbe, verifySchedule, type Schedule, type StateScheduleProbe,
@@ -1044,8 +1042,6 @@ function verifyTargetedStateProfiles(): number {
           });
           assert.equal(itemized.federal.deductionUsed, "itemized", `expected federal itemization for ${state}/${taxYear}/${filingStatus}/${mode}`);
           validateAccounting(itemized, row, mode, itemized.federal.agiCents, true);
-
-
           const seniorAges = { primaryAge: 65, ...(joint ? { spouseAge: 65 } : {}) };
           const seniorLow = calculateReturn({
             taxYear, filingStatus, state, roundingMode: mode, ncEstimatedPaymentsCents: payment,
@@ -1069,8 +1065,6 @@ function verifyTargetedStateProfiles(): number {
               `expected senior tax benefit below threshold for ${state}/${taxYear}/${filingStatus}/${mode}: ${seniorLow.state.totalTaxCents} >= ${nonSeniorLow.state.totalTaxCents}`,
             );
           }
-
-
           const familyW2s = (totalWagesCents: number): TaxReturnInputDraft["w2s"] =>
             joint
               ? [
@@ -1268,7 +1262,10 @@ export type StateTaxShardTask =
   | { kind: "targeted-state-profiles" }
   | { kind: "local-tax-oracles" }
   | { kind: "specialized-calculators" }
-  | { kind: "ptet-community-property" };
+  | { kind: "ptet-community-property" }
+  | { kind: "muni-bond-conformity" }
+  | { kind: "retirement-ss-oracles" }
+  | { kind: "credits-specialized-oracles" };
 
 export type StateTaxShardResult =
   | {
@@ -1353,9 +1350,10 @@ export function runStateTaxShard(
   if (task.kind === "specialized-calculators") {
     return { kind: "apportionment-checks", checks: verifySpecializedCalculatorsOracles() };
   }
-  if (task.kind === "ptet-community-property") {
-    return { kind: "apportionment-checks", checks: verifyPtetAndCommunityPropertyOracles() };
-  }
+  if (task.kind === "ptet-community-property") return { kind: "apportionment-checks", checks: verifyPtetAndCommunityPropertyOracles() };
+  if (task.kind === "muni-bond-conformity") return { kind: "apportionment-checks", checks: verifyMunicipalBondConformityOracle() };
+  if (task.kind === "retirement-ss-oracles") return { kind: "apportionment-checks", checks: verifyRetirementAndSocialSecurityOracles() };
+  if (task.kind === "credits-specialized-oracles") return { kind: "apportionment-checks", checks: verifyStateCreditsAndSpecializedOracles() };
 
   assert.ok(probe, "schedule shard requires loaded state schedule probe");
   const { taxYear, filingStatus } = task;
@@ -1532,10 +1530,7 @@ export async function verifyStateTax(options: {
     for (const stateChunk of chunkArray(CALCULATED_STATES, 6)) {
       tasks.push({ kind: "dividend-caplots-qbi", states: stateChunk });
     }
-    tasks.push({ kind: "targeted-state-profiles" });
-    tasks.push({ kind: "local-tax-oracles" });
-    tasks.push({ kind: "specialized-calculators" });
-    tasks.push({ kind: "ptet-community-property" });
+    tasks.push({ kind: "targeted-state-profiles" }, { kind: "local-tax-oracles" }, { kind: "specialized-calculators" }, { kind: "ptet-community-property" }, { kind: "muni-bond-conformity" }, { kind: "retirement-ss-oracles" }, { kind: "credits-specialized-oracles" });
 
     const workerCount = resolveFormalWorkerCount(tasks.length);
     const shardResults = workerCount <= 1 || typeof Worker === "undefined"

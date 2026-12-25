@@ -97,7 +97,14 @@ export const STATE_WARNING_READINESS_POLICY = {
   HI_PART_YEAR_CDCC_RESIDENCY_EXPENSES: ADVISORY,
   HI_PART_YEAR_LTCG_SOURCE_REVIEW: ADVISORY,
   HI_PENSION_CONTRIBUTORY_REVIEW: ADVISORY,
-  IA_LOCAL_SURTAX_NOT_INCLUDED: ADVISORY,
+  IA_LOCAL_SURTAX_NOT_INCLUDED: {
+    disposition: "blocking",
+    reason:
+      "Iowa school district and EMS surtax (Form IA 1040 line 19) is not included. Set iaSchoolDistrictSurtaxRate (e.g. 0.05 for 5%, or 0 if no surtax applies) or iaEmsSurtaxRate to calculate it.",
+    manualStep:
+      "Set iaSchoolDistrictSurtaxRate (including 0 when no surtax applies) or iaEmsSurtaxRate, or compute the surtax on Form IA 1040 line 19 before filing.",
+    requiresTaxableIncome: true,
+  },
   IA_MFS_ALTERNATE_TAX_COMBINED_INCOME: ADVISORY,
   ID_CTC_RESIDENCY_DAYS_REQUIRED: {
     disposition: "blocking",
@@ -310,6 +317,9 @@ export const STATE_WARNING_READINESS_POLICY = {
       "Remove the unapplied stateExtensionPaymentsCents, statePriorYearAppliedCents, or stateUseTaxCents entry and apply it through a supported state field or report it directly on your state return before filing.",
   },
   STATE_MUNI_BOND_STATE_REVIEW: ADVISORY,
+  STATE_MUNI_FUND_THRESHOLD_NOT_MET: ADVISORY,
+  STATE_MUNI_FUND_THRESHOLD_UNVERIFIED: ADVISORY,
+  STATE_MUNI_TERRITORY_FUND_DISALLOWED: ADVISORY,
   STATE_NOT_IN_PART_YEAR_STATES: ADVISORY,
   STATE_OSTC_PTET_ADDBACK_REVIEW: ADVISORY,
   STATE_OSTC_PTET_DISALLOWED: ADVISORY,
@@ -322,6 +332,8 @@ export const STATE_WARNING_READINESS_POLICY = {
   STATE_PTET_REVIEW: ADVISORY,
   STATE_RECIPROCITY_REVIEW: ADVISORY,
   STATE_REVERSE_CREDIT_REVIEW: ADVISORY,
+  STATE_TREASURY_FUND_THRESHOLD_NOT_MET: ADVISORY,
+  STATE_TREASURY_FUND_THRESHOLD_UNVERIFIED: ADVISORY,
   STATE_W2_STATE_MISMATCH: {
     disposition: "blocking",
     manualStep: "Enter part-year or nonresident state residency and apportionment details for each out-of-state W-2 before filing.",

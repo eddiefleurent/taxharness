@@ -19,6 +19,7 @@ export function cleanReturn(overrides: Partial<TaxReturnInputDraft> = {}): TaxRe
         state: w2State,
         box1WagesCents: dollars(75_000),
         box2FedWithheldCents: dollars(20_000),
+        box3SsWagesCents: dollars(75_000),
         box16StateWagesCents: dollars(75_000),
         box17StateWithheldCents: state === "none" ? 0 : dollars(2_500),
       },
@@ -297,6 +298,57 @@ export function confirmableFederalWarningCases(): AuditedWarningCase[] {
           mortgagePreDec2017Grandfathered: true,
           mortgageAverageBalanceCents: dollars(900_000),
         },
+      }),
+    },
+    {
+      code: "ISO_EXERCISES_BARGAIN_ELEMENT_MISMATCH",
+      draft: cleanReturn({
+        isoBargainElementCents: dollars(25_000),
+        isoExercises: [
+          {
+            id: "iso-mismatch",
+            corporation: "Acme Corp",
+            exercisePricePerShareMicros: 10_000_000,
+            fmvPerShareAtExerciseMicros: 30_000_000,
+            sharesTransferred: 1_000,
+            bargainElementCents: dollars(20_000),
+          },
+        ],
+      }),
+    },
+    {
+      code: "ISO_EXERCISES_INCOMPLETE_PRICES",
+      draft: cleanReturn({
+        isoExercises: [
+          {
+            id: "iso-incomplete",
+            corporation: "Acme Corp",
+            exercisePricePerShareMicros: 0,
+            fmvPerShareAtExerciseMicros: 0,
+            sharesTransferred: 500,
+            bargainElementCents: 0,
+            pricesIncomplete: true,
+          },
+        ],
+      }),
+    },
+    {
+      code: "W2_BOX3_MISSING_WITH_SE_TAX",
+      draft: cleanReturn({
+        w2s: [
+          {
+            id: "w1",
+            owner: "primary",
+            employer: "Acme Corp",
+            state: "NC",
+            box1WagesCents: dollars(75_000),
+            box2FedWithheldCents: dollars(20_000),
+            box3SsWagesCents: 0,
+            box16StateWagesCents: dollars(75_000),
+            box17StateWithheldCents: dollars(2_500),
+          },
+        ],
+        scheduleCNetProfitCents: dollars(20_000),
       }),
     },
   ];

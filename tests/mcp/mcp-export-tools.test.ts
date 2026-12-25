@@ -82,7 +82,16 @@ describe("MCP export tools readiness, parity, and PII redaction", () => {
       state: "NC",
       roundingMode: "wholeDollar",
       federalDependentCredits: { dependents: [] },
-      w2s: [{ id: "w2-1", owner: "primary", employer: "Employer Co", box1WagesCents: 12000000, box2FedWithheldCents: 2000000 }],
+      w2s: [
+        {
+          id: "w2-1",
+          owner: "primary",
+          employer: "Employer Co",
+          box1WagesCents: 12000000,
+          box2FedWithheldCents: 2000000,
+          box3SsWagesCents: 12000000,
+        },
+      ],
       k1s: [{ entityName: "Oak Ventures LP", entityType: "P", nonpassiveIncomeCents: 900000 }],
       form1098Es: [{ id: "e1", lenderName: "Loan Co", box1StudentLoanInterestCents: 250000 }],
       scheduleCBusinesses: [{ owner: "primary", businessName: "Secret Biz Name", grossReceiptsCents: 3000000, advertisingCents: 500000 }],

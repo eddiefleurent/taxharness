@@ -4,6 +4,7 @@ import { type TaxReturnInput, TaxReturnInputSchema } from "../../tax/core/schema
 import { calculateReturn } from "../../tax/engine.js";
 import { buildCalculationReceipts, buildReturnProvenance, filingReadiness } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
+import { evaluateExportReadiness } from "../export-readiness.js";
 import { buildFilingTransferSheet, formatTransferSheetText } from "../transfer-sheet.js";
 import { exportTxf } from "../txf/txf-export.js";
 import { type RedactionSummary, redactReturnInput } from "./workpaper-redact.js";
@@ -12,7 +13,8 @@ import { type WorkpaperZipEntry, writeCanonicalZip } from "./workpaper-zip.js";
 type WorkpaperMode = "full" | "redacted";
 export const WORKPAPER_BUNDLE_KIND = "taxharness-workpaper-bundle";
 export const WORKPAPER_SNAPSHOT_FORMAT = "taxharness-workpaper-return";
-export const WORKPAPER_SCHEMA_VERSION = 1;
+export const WORKPAPER_SCHEMA_VERSION = 2;
+type WorkpaperSchemaVersion = 1 | 2;
 export const MANIFEST_PATH = "manifest.json";
 export const SNAPSHOT_PATH = "return-snapshot.taxharness.json";
 export const RESULT_PATH = "calculation-result.json";
@@ -77,13 +79,18 @@ function sameNumbers(a: Map<string, number>, b: Map<string, number>): boolean {
   return true;
 }
 
-export function snapshotDocument(input: TaxReturnInput, mode: WorkpaperMode): string {
-  return canonicalJson({ format: WORKPAPER_SNAPSHOT_FORMAT, version: WORKPAPER_SCHEMA_VERSION, mode, taxInput: input });
+export function snapshotDocument(
+  input: TaxReturnInput,
+  mode: WorkpaperMode,
+  version: WorkpaperSchemaVersion = WORKPAPER_SCHEMA_VERSION,
+): string {
+  return canonicalJson({ format: WORKPAPER_SNAPSHOT_FORMAT, version, mode, taxInput: input });
 }
 
 export function derivedArtifacts(
   input: TaxReturnInput,
   result: TaxCalculationResult,
+  version: WorkpaperSchemaVersion = WORKPAPER_SCHEMA_VERSION,
 ): { entries: WorkpaperZipEntry[]; omitted: WorkpaperManifest["omitted"] } {
   const encoder = new TextEncoder();
   const entries: WorkpaperZipEntry[] = [];
@@ -92,7 +99,9 @@ export function derivedArtifacts(
   add(RESULT_PATH, canonicalJson(result));
   add("receipts.json", canonicalJson(buildCalculationReceipts(input, result)));
   add("line-provenance.json", canonicalJson(buildReturnProvenance(input, result)));
-  add("readiness.json", canonicalJson(filingReadiness(input, result)));
+  const readiness =
+    version === 1 ? filingReadiness(input, result) : evaluateExportReadiness(input, result, { parsedInput: input }).readiness;
+  add("readiness.json", canonicalJson(readiness));
   const lines = buildFilingTransferSheet(result);
   add("transfer-sheet.txt", formatTransferSheetText(lines));
   try {

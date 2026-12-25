@@ -351,7 +351,13 @@ export const FEDERAL_WARNING_READINESS_POLICY = {
   SCHEDULE_E_SMALL_LANDLORD_ELECTION_STATEMENT: ADVISORY,
   SCHEDULE_E_SMALL_LANDLORD_CAP_EXCEEDED: ADVISORY,
   SCHEDULE_E_SMALL_LANDLORD_INELIGIBLE: ADVISORY,
-  W2_BOX3_MISSING_WITH_SE_TAX: ADVISORY,
+  W2_BOX3_MISSING_WITH_SE_TAX: {
+    disposition: "confirmable",
+    manualStep:
+      "Enter W-2 Box 3 Social Security wages if the job was covered by Social Security, or confirm that the W-2 job is exempt from Social Security tax.",
+    confirmLabel: "Confirm as accurate",
+    confirmedSummary: "W-2 Box 3 $0 Social Security wages confirmed",
+  },
   W2_CODE_W_HSA_COVERAGE_MISSING: blockStep(
     "Enter your HDHP coverage type (self-only or family) and eligible months in HSA settings so Form 8889 applies the statutory contribution limit for W-2 Box 12 Code W employer HSA contributions.",
   ),

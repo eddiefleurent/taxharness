@@ -9,6 +9,7 @@ import {
   resolveNativePdfModels,
   sanitizeDisputeKeys,
 } from "../../ai/index.js";
+import type { ExtractionFailureReason } from "../../tax/core/schemas.js";
 import type { DetailRepair, IngestPipelineDeps, PageStageResult } from "../types.js";
 import { type NativePdfDocument, nativePdfPageIdentity } from "./native-pdf-pages.js";
 import { isNativePriorYear1040Candidate } from "./native-pdf-records.js";
@@ -25,6 +26,24 @@ interface NativePdfStageInput {
   pageIndex: number;
   taxYear: number;
   deps: IngestPipelineDeps;
+}
+
+function lastTelemetryByStage(telemetry: readonly CallTelemetry[], stage: CallTelemetry["stage"]): CallTelemetry | undefined {
+  for (let i = telemetry.length - 1; i >= 0; i--) {
+    const call = telemetry[i];
+    if (call?.stage === stage) return call;
+  }
+  return undefined;
+}
+
+function resolveStageFailureReason(telemetry: readonly CallTelemetry[], page: NativePdfRead["page"]): ExtractionFailureReason {
+  const escalation = lastTelemetryByStage(telemetry, "escalation");
+  if (escalation) return extractionFailureReason(escalation.error ?? "unverified_read");
+  if (!page) {
+    const candidateError = lastTelemetryByStage(telemetry, "extract_a")?.error ?? lastTelemetryByStage(telemetry, "extract_b")?.error;
+    if (candidateError) return extractionFailureReason(candidateError);
+  }
+  return extractionFailureReason(telemetry.at(-1)?.error ?? "unverified_read");
 }
 
 function unsupportedFormLabels(page: NativePdfRead["page"]): string[] {
@@ -101,7 +120,7 @@ export async function runNativePdfStage(input: NativePdfStageInput, document: Na
       read.route === "skip" || supplementalSkip
         ? undefined
         : !page || page.legibility === "illegible"
-          ? extractionFailureReason(telemetry.at(-1)?.error ?? "unverified_read")
+          ? resolveStageFailureReason(telemetry, page)
           : undefined;
     const skipped =
       read.route === "skip" || supplementalSkip || wrongYear || Boolean(page && !isPriorReturn && RECORDLESS_PAGE_KINDS.has(page.pageKind));

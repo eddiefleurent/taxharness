@@ -372,6 +372,7 @@ export function stateInput(code: string, filingStatus: "single" | "mfj", partYea
     roundingMode: "wholeDollar",
     ...(code === "MD" ? { mdCounty: "Montgomery" } : {}),
     ...(code === "IN" ? { inCounty: "Marion" } : {}),
+    ...(code === "IA" ? { iaSchoolDistrictSurtaxRate: 0 } : {}),
     federalDependentCredits: { primaryTin: "work_ssn", spouseTin: "work_ssn", specialSituations: false, dependents: [] },
     w2s: [
       {

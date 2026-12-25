@@ -72,6 +72,7 @@ function makeCleanDraft(): TaxReturnInputDraft {
         employer: "Synthetic Employer",
         box1WagesCents: 6_000_000,
         box2FedWithheldCents: 800_000,
+        box3SsWagesCents: 6_000_000,
         state: "NC",
         box16StateWagesCents: 6_000_000,
         box17StateWithheldCents: 200_000,
@@ -410,7 +411,12 @@ function verifyNegativeRoutingChecks(cleanDraft: TaxReturnInputDraft, cleanResul
     checks++;
   }
 
-  for (const code of ["IN_COUNTY_INCOME_TAX_NOT_INCLUDED", "MD_LOCAL_INCOME_TAX_NOT_INCLUDED", "OR_LOCAL_TAX_NOT_INCLUDED"] as const) {
+  for (const code of [
+    "IA_LOCAL_SURTAX_NOT_INCLUDED",
+    "IN_COUNTY_INCOME_TAX_NOT_INCLUDED",
+    "MD_LOCAL_INCOME_TAX_NOT_INCLUDED",
+    "OR_LOCAL_TAX_NOT_INCLUDED",
+  ] as const) {
     const misroutedStateConditional = withFederalWarningOnly(cleanResult, { code, message: `Misrouted ${code}` });
     const readiness = filingReadiness(cleanDraft, misroutedStateConditional);
     assert.equal(
