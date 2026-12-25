@@ -262,15 +262,15 @@ export function mapHiN11Fields(input: TaxReturnInputDraft, s: StateReturnResult,
   const totalAdditions = sumSafeCents([muniAddback, ptetAddback]);
   const ptetCredit = ptetCreditAppliedCentsOf(s);
   const line12 = sumSafeCents([fedAgi, totalAdditions]);
-  const totalSubtractions = sumSafeCents([line12, -hiAgi]);
+  const totalSubtractions = Math.max(sumSafeCents([pension, ssSubtraction, treasury]), sumSafeCents([line12, -hiAgi]));
+  const printedHiAgi = sumSafeCents([line12, -totalSubtractions]);
   const otherSubtractions = sumSafeCents([totalSubtractions, -pension, -ssSubtraction]);
   const itemized = (s.lines.find((row) => row.line === "SD")?.label ?? "").toLowerCase().includes("itemized");
   const foodCredit = lineOf(s, "FE");
   const eitc = lineOf(s, "EITC");
   const cdcc = lineOf(s, "CDCC");
   const refundableClaimed = sumSafeCents([foodCredit, eitc, cdcc]);
-  const refundableExcess = s.refundableCreditsCents ?? 0;
-  const appliedRefundable = Math.max(0, sumSafeCents([refundableClaimed, -refundableExcess]));
+  const appliedRefundable = Math.max(0, sumSafeCents([refundableClaimed, -(s.refundableCreditsCents ?? 0)]));
   const ostc = otherStateCreditCentsOf(s);
   const grossTax = sumSafeCents([s.totalTaxCents, appliedRefundable, ostc, ptetCredit]);
   const adjustedTax = sumSafeCents([grossTax, -refundableClaimed]);
@@ -309,7 +309,7 @@ export function mapHiN11Fields(input: TaxReturnInputDraft, s: StateReturnResult,
       "HI_ITEMIZED_DETAIL_UNMAPPED: Hawaii itemized deductions are entered only as the line 22 total on this PDF export (Worksheet A detail lines 21a-21f are not filled); verify Worksheets A-1 through A-6 before filing.",
     );
   }
-  if (lineOf(s, "CG") > 0) {
+  if (capGainApplies) {
     warnings.push(
       "HI_CAPITAL_GAIN_WORKSHEET_UNMAPPED: The Hawaii capital-gains tax savings is reflected in line 27 tax on this PDF export but the Capital Gains Tax Worksheet (line 27a) is not filled; verify the worksheet before filing.",
     );
@@ -341,10 +341,10 @@ export function mapHiN11Fields(input: TaxReturnInputDraft, s: StateReturnResult,
     [F.socialSecuritySubtraction, ssSubtraction],
     [F.otherSubtractions, otherSubtractions],
     [F.totalSubtractions, totalSubtractions],
-    [F.hiAgi, hiAgi],
+    [F.hiAgi, printedHiAgi],
     [F.totalItemized, itemized ? deduction : 0],
     [F.standardDeduction, itemized ? 0 : deduction],
-    [F.afterDeduction, sumSafeCents([hiAgi, -deduction])],
+    [F.afterDeduction, sumSafeCents([printedHiAgi, -deduction])],
     [F.exemptionAmount, exemption],
     [F.taxableIncome, s.taxableIncomeCents],
     [F.tax, grossTax],

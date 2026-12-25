@@ -235,9 +235,12 @@ export function mapAz140Fields(input: TaxReturnInputDraft, s: StateReturnResult,
   const additions = stateAdditionsCentsOf(s);
   const subtotalAdditions = sumSafeCents([fedAgi, additions]);
   const rawAzAgi = sumSafeCents([s.taxableIncomeCents, deduction, charitableAddOn]);
-  const azAgi = s.taxableIncomeCents === 0 ? Math.min(Math.max(0, subtotalAdditions), rawAzAgi) : rawAzAgi;
-  const beforeExemptions = sumSafeCents([azAgi, senior, blind]);
   const ssCents = r.federal.socialSecurityTaxableCents ?? 0;
+  const exemptions = sumSafeCents([senior, blind]);
+  const available = Math.max(0, sumSafeCents([subtotalAdditions, -ltcg, -ssCents]));
+  const beforeExemptions =
+    s.taxableIncomeCents === 0 ? Math.min(available, sumSafeCents([rawAzAgi, exemptions])) : sumSafeCents([rawAzAgi, exemptions]);
+  const azAgi = Math.max(0, sumSafeCents([beforeExemptions, -exemptions]));
   const usObligations = Math.max(0, sumSafeCents([subtotalAdditions, -beforeExemptions, -ltcg, -ssCents]));
   const grossTax = Math.round(s.taxableIncomeCents * 0.025);
   const depCredit = line("49");

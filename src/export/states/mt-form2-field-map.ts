@@ -69,8 +69,7 @@ export function mapMtForm2Fields(input: TaxReturnInputDraft, s: StateReturnResul
   const line4 = lineOf(s, "4");
   const senior6 = lineOf(s, "6");
   const taxable = s.taxableIncomeCents;
-  const additions4 =
-    stateAdditions > 0 && sumSafeCents([startingBase, line4, -senior6]) < taxable ? sumSafeCents([line4, stateAdditions]) : line4;
+  const additions4 = sumSafeCents([line4, stateAdditions]);
   const subtractions5 = Math.max(0, sumSafeCents([startingBase, additions4, -senior6, -taxable]));
   const taxable7 = Math.max(0, sumSafeCents([startingBase, additions4, -subtractions5, -senior6]));
   const withholding = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]);

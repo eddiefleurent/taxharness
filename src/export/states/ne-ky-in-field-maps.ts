@@ -180,7 +180,7 @@ export function mapNe1040nFields(
   put(F.stateLocalTaxes, 0);
   put(F.neItemized, isItemized ? deduction : 0);
   put(F.deduction, deduction);
-  put(F.incomeBeforeAdjustments, Math.max(0, sumSafeCents([fedAgi, -deduction])));
+  put(F.incomeBeforeAdjustments, sumSafeCents([fedAgi, -deduction]));
   put(F.adjustmentsIncreasing, additions);
   put(F.adjustmentsDecreasing, adjustmentsDecreasing);
   put(F.taxableIncome, s.taxableIncomeCents);
