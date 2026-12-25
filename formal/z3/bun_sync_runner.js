@@ -1,8 +1,6 @@
 import { calculateQdcgTax, calculateScheduleDTaxWorksheet } from "./src/tax/brackets.ts";
 import { linearPhaseoutCents, steppedPhaseoutCents, ratioPhaseoutCents } from "./src/tax/core/tapers.ts";
 import { taxTableBandMidpointCents, computePrintedTariffTaxCents } from "./src/tax/core/printed-tariff.ts";
-import { calculateForm1116PassiveCredit } from "./src/tax/credits.ts";
-import { resolveForeignTaxCredit } from "./src/tax/form-1116-baskets.ts";
 import { miscOwner, taxParamsFor } from "./src/tax/core/params.ts";
 import { calculateQbiDeduction } from "./src/tax/form-8995a.ts";
 import { allocateCentsByBigIntWeights } from "./src/tax/qbi-shared-deductions.ts";
@@ -30,7 +28,7 @@ import { runForm461, runWorksheetB } from "./formal/z3/bun_sync_business_loss_cr
 import { evalFormCollectionExpansionRow } from "./formal/z3/bun_sync_form_collection_expansion.js"; import { evalFederalStateAllocationsRow } from "./formal/z3/bun_sync_federal_state_allocations.js";
 import { runScheduleAValidation } from "./formal/z3/bun_sync_runner_schedule_a_validation.js";
 import { runCoreSyncChecks } from "./formal/z3/bun_sync_runner_core_checks.js";
-import { runCoreFederalSync } from "./formal/z3/bun_sync_runner_core_federal.js"; import { runCreditsFormsSync } from "./formal/z3/bun_sync_runner_credits_forms.js"; import { runCapitalDeferralSync } from "./formal/z3/bun_sync_runner_capital_deferral.js";
+import { runCoreFederalSync } from "./formal/z3/bun_sync_runner_core_federal.js"; import { runCreditsFormsSync } from "./formal/z3/bun_sync_runner_credits_forms.js"; import { runCreditCarryoverSync } from "./formal/z3/bun_sync_runner_credit_carryover.js"; import { runForm1116Sync } from "./formal/z3/bun_sync_runner_form_1116.js"; import { runCapitalDeferralSync } from "./formal/z3/bun_sync_runner_capital_deferral.js";
 export function runReplayInput(input) {
 runCoreSyncChecks(input);
 function taxInput(c, fields) {
@@ -248,75 +246,6 @@ const se = input.worksheets.se.map((c) => {
   const pFirst = Math.min(49, c.primaryBox3), sFirst = Math.min(49, c.spouseBox3);
   const filing = taxInput(c, { w2s: [w2("p-first", "primary", pFirst), w2("p-second", "primary", c.primaryBox3 - pFirst), w2("s-first", "spouse", sFirst), w2("s-second", "spouse", c.spouseBox3 - sFirst)] });
   return calculateSelfEmploymentTax(filing, taxParamsFor(c.year, c.status), c.primaryProfit, c.spouseProfit, makeLineMath(c.mode));
-});
-const form1116 = input.extraForms.form1116.map((c) =>
-  calculateForm1116PassiveCredit(
-    {
-      foreignTaxPaidCents: c.paid,
-      priorCarryforwardCents: c.priorCarryforward ?? 0,
-      foreignPassiveIncomeCents: c.foreignPassive,
-      relatedExpensesCents: c.relatedExpenses ?? 0,
-      grossForeignIncomeCents: c.grossForeign ?? 0,
-      worldwideGrossIncomeCents: c.worldwideGross ?? 0,
-      deductionCents: c.deduction ?? 0,
-      worldwideTaxableIncomeCents: c.worldwideTi,
-      regularTaxCents: c.regularTax,
-      ...(c.qdcg && {
-        qdcg: {
-          foreignQdcgCents: c.qdcg.foreignQdcgCents,
-          worldwideNetCapitalGainCents: c.qdcg.worldwideNetCapitalGainCents,
-          ltcgBrackets: [
-            { upToCents: c.qdcg.l1, rate: 0 },
-            { upToCents: c.qdcg.l2, rate: 0.15 },
-            { upToCents: Number.POSITIVE_INFINITY, rate: 0.2 },
-          ],
-          ...(c.qdcg.topRatePercent !== undefined && { topRatePercent: c.qdcg.topRatePercent }),
-          ...(c.qdcg.worldwide25Cents !== undefined && { worldwide25Cents: c.qdcg.worldwide25Cents }),
-          ...(c.qdcg.worldwide28Cents !== undefined && { worldwide28Cents: c.qdcg.worldwide28Cents }),
-          ...(c.qdcg.stackingBaseCents !== undefined && { stackingBaseCents: c.qdcg.stackingBaseCents }),
-        },
-      }),
-    },
-    makeLineMath(c.mode),
-  ),
-);
-const form1116Baskets = input.extraForms.form1116Baskets.map((c) => {
-  const filing = taxInput(c, {
-    ...(c.foreignPassiveIncomeCents !== undefined ? { foreignPassiveIncomeCents: c.foreignPassiveIncomeCents } : {}),
-    ...(c.foreignGeneralIncomeCents !== undefined ? { foreignGeneralIncomeCents: c.foreignGeneralIncomeCents } : {}),
-    foreignGeneralTaxPaidCents: c.foreignGeneralTaxPaidCents ?? 0,
-    priorForeignGeneralTaxCreditCarryforwardCents: c.priorForeignGeneralTaxCreditCarryforwardCents ?? 0,
-    priorForeignTaxCreditCarryforwardCents: c.priorForeignTaxCreditCarryforwardCents ?? 0,
-  });
-  const res = resolveForeignTaxCredit(
-    filing,
-    {
-      foreignTaxPaidCents: c.foreignTaxPaidCents ?? 0,
-      priorCarryforwardCents: c.priorForeignTaxCreditCarryforwardCents ?? 0,
-      totalIncomeCents: c.totalIncomeCents,
-      deductionCents: c.deductionCents,
-      taxableIncomeBeforeFloorCents: c.taxableIncomeBeforeFloorCents,
-      seniorDeductionCents: c.seniorDeductionCents ?? 0,
-      netCapitalGainCents: c.netCapitalGainCents ?? 0,
-      incomeTaxCents: c.incomeTaxCents,
-    },
-    makeLineMath(c.mode),
-    taxParamsFor(c.year, c.status),
-  );
-  return {
-    allowedCents: res.allowedCents,
-    regularCreditCents: res.regularCreditCents,
-    amtDirectCreditCents: res.amtDirectCreditCents,
-    carryforwardOutCents: res.carryforwardOutCents,
-    requiresForm1116Review: res.requiresForm1116Review,
-    passiveAllowedCreditCents: res.form1116?.allowedCreditCents ?? 0,
-    passiveCarryforwardOutCents: res.form1116?.carryforwardOutCents ?? 0,
-    generalAllowedCreditCents: res.form1116General?.allowedCreditCents ?? 0,
-    generalCarryforwardOutCents: res.form1116General?.carryforwardOutCents ?? 0,
-    hasBaskets: res.form1116Baskets !== undefined,
-    regularTaxCapCents: res.form1116Baskets?.regularTaxCapCents ?? 0,
-    regularTaxCapAppliedCents: res.form1116Baskets?.regularTaxCapAppliedCents ?? 0,
-  };
 });
 if (input.extraForms.form6251.length > 0) {
   const excludedPab = privateActivityBondInterestCentsFor({
@@ -796,6 +725,6 @@ const printedTariffs = input.printedTariffs.map((c) => {
 });
 const { form8959, form8960, form8949, form8880, form8863, form8839, eic, creditWaterfall } = runFederalGroup(input.extraForms, taxInput);
 const formCollectionExpansion = (input.extraForms.formCollectionExpansion ?? []).map(evalFormCollectionExpansionRow); const federalStateAllocations = (input.extraForms.federalStateAllocations ?? []).map(evalFederalStateAllocationsRow);
-return { qdcg, scheduleDWorksheet, qbi, carry, scheduleA, form8582, hsa, dependent, se, form1116, form1116Baskets, form6251, form8606, retirement, form2210, form2441, obbb, qbiMulti, form461, schedule8812WorksheetB, formCollectionExpansion, federalStateAllocations, form8582Activities, form8962, socialSecurity, tapers, printedTariffs, form8959, form8960, form8949, form8880, form8863, form8839, eic, creditWaterfall, ...runLossAmendment(input.extraForms), ...runReconcilers(input.extraForms), ...runCoreFederalSync(input.extraForms), ...runCreditsFormsSync(input.extraForms), ...runCapitalDeferralSync(input.extraForms) };
+return { qdcg, scheduleDWorksheet, qbi, carry, scheduleA, form8582, hsa, dependent, se, form6251, form8606, retirement, form2210, form2441, obbb, qbiMulti, form461, schedule8812WorksheetB, formCollectionExpansion, federalStateAllocations, form8582Activities, form8962, socialSecurity, tapers, printedTariffs, form8959, form8960, form8949, form8880, form8863, form8839, eic, creditWaterfall, ...runLossAmendment(input.extraForms), ...runReconcilers(input.extraForms), ...runCoreFederalSync(input.extraForms), ...runCreditsFormsSync(input.extraForms), ...runCapitalDeferralSync(input.extraForms), ...runForm1116Sync(input.extraForms), ...runCreditCarryoverSync(input.extraForms) };
 }
 if (import.meta.main) console.log(JSON.stringify(runReplayInput(JSON.parse(await Bun.stdin.text()))));

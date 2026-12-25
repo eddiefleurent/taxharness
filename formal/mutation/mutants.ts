@@ -436,6 +436,12 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
   { rel: "src/tax/involuntary-conversion.ts", slice: ["extraForms.involuntaryConversion"] },
   { rel: "src/tax/section-1045.ts", slice: ["extraForms.section1045"] },
   { rel: "src/tax/section-83i.ts", slice: ["extraForms.section83i"] },
+  { rel: "src/tax/carryover-credits.ts", slice: ["extraForms.carryoverCredits"] },
+  { rel: "src/tax/core/schedule-h-form-2210-params.ts", slice: ["extraForms.scheduleH", "extraForms.householdEstimateParams"] },
+  { rel: "src/tax/form-1116-baskets.ts", slice: ["extraForms.form1116Baskets", "extraForms.form1116Resolution"] },
+  { rel: "src/tax/form-1116-extended.ts", slice: ["extraForms.form1116Baskets", "extraForms.form1116Resolution"] },
+  { rel: "src/tax/form-1116-warnings.ts", slice: ["extraForms.form1116Baskets", "extraForms.form1116Resolution"] },
+  { rel: "src/tax/form-5695.ts", slice: ["extraForms.form5695Credits"] },
 ];
 
 export function resolveTargetCategories(

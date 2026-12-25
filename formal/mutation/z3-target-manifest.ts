@@ -1,3 +1,25 @@
+import {
+  AST_CHECKS_2_TARGETS,
+  BUSINESS_LOSS_QBI_TARGETS,
+  CAPITAL_DEFERRAL_SYNC_TARGETS,
+  CORE_FEDERAL_SYNC_TARGETS,
+  CREDITS_FORMS_SYNC_TARGETS,
+  CREDIT_CARRYOVER_SYNC_TARGETS,
+  CREDIT_WATERFALL_TARGETS,
+  DEDUCTION_ELECTION_TARGETS,
+  FEDERAL_GAPS_SWEEP_TARGETS,
+  FEDERAL_WORKSHEET_GAPS_TARGETS,
+  FEDERAL_WORKSHEET_TARGETS,
+  FORM_1116_RESOLUTION_TARGETS,
+  FORM_5329_TARGETS,
+  K1_TARGETS,
+  LINE_AND_PARAMS,
+  LOSS_AMENDMENT_TARGETS,
+  QBI_TARGETS,
+  RECONCILER_TARGETS,
+  SCHEDULE_A_TARGETS,
+} from "./z3-target-groups.ts";
+
 export type Z3TargetManifestEntry = "full-suite" | "none" | readonly [string, ...string[]];
 
 function targetSet(...groups: readonly (string | readonly string[])[]): readonly [string, ...string[]] {
@@ -8,149 +30,6 @@ function targetSet(...groups: readonly (string | readonly string[])[]): readonly
   }
   return [first, ...rest];
 }
-
-const LINE_AND_PARAMS = ["src/tax/core/line-math.ts", "src/tax/core/params.ts"] as const;
-
-const CREDIT_WATERFALL_TARGETS = [
-  "src/tax/core/individual-adjustments.ts",
-  "src/tax/federal-household-credits.ts",
-  "src/tax/form-8396.ts",
-  "src/tax/schedule-r.ts",
-] as const;
-
-const BUSINESS_LOSS_QBI_TARGETS = [
-  "src/tax/form-461.ts",
-  "src/tax/qbi-shared-deductions.ts",
-  "src/tax/schedule-8812-worksheet-b.ts",
-] as const;
-
-const DEDUCTION_ELECTION_TARGETS = [
-  "src/tax/capital-loss-special.ts",
-  "src/tax/core/charitable-gifts.ts",
-  "src/tax/core/elective-deferrals.ts",
-  "src/tax/form-8824-section121.ts",
-  "src/tax/irc-1341.ts",
-  "src/tax/section-1045.ts",
-  "src/tax/section-83i.ts",
-  "src/tax/special-adjustments.ts",
-  "src/tax/statutory-exclusions.ts",
-  "src/tax/trader-mtm.ts",
-] as const;
-
-const CORE_FEDERAL_SYNC_TARGETS = [
-  "src/tax/core/charitable-gifts.ts",
-  "src/tax/dependent-credits.ts",
-  "src/tax/health-exclusions.ts",
-  "src/tax/qcd.ts",
-  "src/tax/state-tax-refund.ts",
-  "src/tax/statutory-exclusions.ts",
-] as const;
-
-const CREDITS_FORMS_SYNC_TARGETS = [
-  "src/tax/form-1099q.ts",
-  "src/tax/form-4137-8919.ts",
-  "src/tax/form-8815.ts",
-  "src/tax/form-8958.ts",
-  "src/tax/irc-1341.ts",
-  "src/tax/schedule-h.ts",
-] as const;
-
-const CAPITAL_DEFERRAL_SYNC_TARGETS = [
-  "src/tax/capital-loss-special.ts",
-  "src/tax/form-6252.ts",
-  "src/tax/form-8824.ts",
-  "src/tax/involuntary-conversion.ts",
-  "src/tax/section-1045.ts",
-  "src/tax/section-83i.ts",
-] as const;
-
-const FORM_5329_TARGETS = [
-  "src/tax/form-5329-ira-excess.ts",
-  "src/tax/form-5329-part1.ts",
-  "src/tax/form-5329-part9.ts",
-  "src/tax/form-5329.ts",
-] as const;
-
-const QBI_TARGETS = ["src/tax/core/money.ts", "src/tax/form-8995a.ts", "src/tax/qbi-shared-deductions.ts"] as const;
-
-const K1_TARGETS = [
-  "src/tax/k1-qbi.ts",
-  "src/tax/k1-self-employment.ts",
-  "src/tax/schedule-k1-routing.ts",
-  "src/tax/schedule-k1.ts",
-] as const;
-
-const LOSS_AMENDMENT_TARGETS = [
-  "src/tax/core/individual-adjustments.ts",
-  "src/tax/form-1040x.ts",
-  ...FORM_5329_TARGETS,
-  "src/tax/form-6781.ts",
-  "src/tax/form-8615-worksheet.ts",
-  "src/tax/form-982.ts",
-  "src/tax/ira-deduction.ts",
-  "src/tax/nol-carryforward.ts",
-  "src/tax/pre-nol-deductions.ts",
-  "src/tax/se-benefits-businesses.ts",
-  "src/tax/section-1244.ts",
-] as const;
-
-const RECONCILER_TARGETS = [
-  "src/tax/disability-retirement.ts",
-  "src/tax/foreign-assets.ts",
-  "src/tax/form-2555.ts",
-  "src/tax/form-6198.ts",
-  "src/tax/form-7203.ts",
-  "src/tax/form-8801.ts",
-  "src/tax/form-8863-merge.ts",
-  "src/tax/form-8949-allocation.ts",
-  "src/tax/form-8949-boxes.ts",
-  ...K1_TARGETS,
-  "src/tax/pass-through-gains.ts",
-  "src/tax/prior-packet-rollover.ts",
-  "src/tax/section-904j.ts",
-  "src/tax/wash-sale-rollover.ts",
-] as const;
-
-const SCHEDULE_A_TARGETS = [
-  "src/tax/core/line-math.ts",
-  "src/tax/core/money.ts",
-  "src/tax/core/salt-limit.ts",
-  "src/tax/core/tapers.ts",
-  "src/tax/schedule-a.ts",
-] as const;
-
-const AST_CHECKS_2_TARGETS = [
-  ...LINE_AND_PARAMS,
-  "src/tax/core/self-employment.ts",
-  "src/tax/form-5329-ira-excess.ts",
-  "src/tax/form-5329.ts",
-  "src/tax/form-6251.ts",
-] as const;
-
-const FEDERAL_WORKSHEET_TARGETS = [
-  ...LINE_AND_PARAMS,
-  "src/tax/form-4562.ts",
-  "src/tax/form-4952.ts",
-  "src/tax/form-6252.ts",
-  "src/tax/form-8824.ts",
-  "src/tax/schedule-h.ts",
-] as const;
-
-const FEDERAL_GAPS_SWEEP_TARGETS = [
-  ...LINE_AND_PARAMS,
-  "src/tax/form-6251.ts",
-  "src/tax/form-8582.ts",
-  "src/tax/form-8995a.ts",
-  "src/tax/schedule-a.ts",
-] as const;
-
-const FEDERAL_WORKSHEET_GAPS_TARGETS = [
-  ...LINE_AND_PARAMS,
-  "src/tax/form-1116-vintages.ts",
-  "src/tax/form-6251.ts",
-  "src/tax/form-8582.ts",
-  "src/tax/form-8995a.ts",
-] as const;
 
 export const Z3_TARGET_MANIFEST: Readonly<Record<string, Z3TargetManifestEntry>> = {
   "formal/z3/__init__.py": "full-suite",
@@ -179,18 +58,21 @@ export const Z3_TARGET_MANIFEST: Readonly<Record<string, Z3TargetManifestEntry>>
     BUSINESS_LOSS_QBI_TARGETS,
     "src/tax/form-8396.ts",
   ),
+  "formal/z3/bun_sync_compare.py": "full-suite",
   "formal/z3/bun_sync_composed.js": "full-suite",
   "formal/z3/bun_sync_composed.py": "full-suite",
-  "formal/z3/bun_sync_continuity.js": targetSet(LINE_AND_PARAMS, "src/tax/form-8396.ts", "src/tax/individual-credits.ts"),
+  "formal/z3/bun_sync_continuity.js": targetSet(LINE_AND_PARAMS, "src/tax/carryover-credits.ts", "src/tax/form-8396.ts", "src/tax/individual-credits.ts"),
   "formal/z3/bun_sync_deduction_elections.js": targetSet(LINE_AND_PARAMS, DEDUCTION_ELECTION_TARGETS),
+  "formal/z3/bun_sync_evaluators.py": "full-suite",
   "formal/z3/bun_sync_federal_gaps_sweep.js": FEDERAL_GAPS_SWEEP_TARGETS,
   "formal/z3/bun_sync_federal_state_allocations.js": targetSet(LINE_AND_PARAMS, "src/tax/federal-state-allocations.ts"),
-  "formal/z3/bun_sync_federal_worksheet_gaps.js": FEDERAL_WORKSHEET_GAPS_TARGETS,
+  "formal/z3/bun_sync_federal_worksheet_gaps.js": targetSet(FEDERAL_WORKSHEET_GAPS_TARGETS, "src/tax/form-1116-baskets.ts"),
   "formal/z3/bun_sync_federal_worksheets.js": FEDERAL_WORKSHEET_TARGETS,
   "formal/z3/bun_sync_federal_worksheets.py": FEDERAL_WORKSHEET_TARGETS,
   "formal/z3/bun_sync_form8582_activities.js": targetSet(LINE_AND_PARAMS, "src/tax/form-8582.ts"),
   "formal/z3/bun_sync_form_collection_expansion.js": ["src/tax/form-collection-expansion.ts"],
   "formal/z3/bun_sync_oil_gas_fixed_point.js": LINE_AND_PARAMS,
+  "formal/z3/bun_sync_payload.py": "full-suite",
   "formal/z3/bun_sync_runner.js": "full-suite",
   "formal/z3/bun_sync_runner_ast_checks.js": "full-suite",
   "formal/z3/bun_sync_runner_ast_checks_10.js": targetSet(
@@ -306,6 +188,7 @@ export const Z3_TARGET_MANIFEST: Readonly<Record<string, Z3TargetManifestEntry>>
   "formal/z3/bun_sync_runner_core_checks_helpers.js": "full-suite",
   "formal/z3/bun_sync_runner_core_checks_ptc.js": targetSet(LINE_AND_PARAMS, "src/tax/core/form-8962.ts"),
   "formal/z3/bun_sync_runner_core_federal.js": targetSet(LINE_AND_PARAMS, CORE_FEDERAL_SYNC_TARGETS),
+  "formal/z3/bun_sync_runner_credit_carryover.js": targetSet(LINE_AND_PARAMS, "src/tax/carryover-credits.ts", "src/tax/core/schedule-h-form-2210-params.ts", "src/tax/form-5695.ts", "src/tax/schedule-h.ts"),
   "formal/z3/bun_sync_runner_credits_forms.js": targetSet(LINE_AND_PARAMS, CREDITS_FORMS_SYNC_TARGETS),
   "formal/z3/bun_sync_runner_federal.js": targetSet(
     LINE_AND_PARAMS,
@@ -316,17 +199,20 @@ export const Z3_TARGET_MANIFEST: Readonly<Record<string, Z3TargetManifestEntry>>
     "src/tax/core/form-2441.ts",
     "src/tax/core/form-8863.ts",
     "src/tax/core/form-8962.ts",
+    "src/tax/core/schedule-h-form-2210-params.ts",
     "src/tax/core/schemas-info-returns.ts",
     "src/tax/core/social-security.ts",
     "src/tax/federal-household-credits.ts",
+    FORM_1116_RESOLUTION_TARGETS,
     "src/tax/form-8949-boxes.ts",
     "src/tax/individual-credits.ts",
     "src/tax/obbb-deductions.ts",
   ),
+  "formal/z3/bun_sync_runner_form_1116.js": targetSet(LINE_AND_PARAMS, FORM_1116_RESOLUTION_TARGETS, "src/tax/foreign-tax-credit.ts", "src/tax/form-1116-vintages.ts", "src/tax/section-904j.ts"),
   "formal/z3/bun_sync_runner_gains.js": targetSet(LINE_AND_PARAMS, "src/tax/pass-through-gains.ts", "src/tax/section-904j.ts"),
   "formal/z3/bun_sync_runner_intl.js": targetSet(LINE_AND_PARAMS, "src/tax/foreign-assets.ts", "src/tax/form-2555.ts"),
   "formal/z3/bun_sync_runner_k1.js": targetSet(LINE_AND_PARAMS, "src/tax/core/self-employment.ts", K1_TARGETS),
-  "formal/z3/bun_sync_runner_loss_amendment.js": targetSet(LINE_AND_PARAMS, LOSS_AMENDMENT_TARGETS),
+  "formal/z3/bun_sync_runner_loss_amendment.js": targetSet(LINE_AND_PARAMS, LOSS_AMENDMENT_TARGETS, "src/tax/form-5695.ts"),
   "formal/z3/bun_sync_runner_passthrough.js": [
     "src/tax/core/line-math.ts",
     "src/tax/form-6198.ts",
@@ -364,6 +250,7 @@ export const Z3_TARGET_MANIFEST: Readonly<Record<string, Z3TargetManifestEntry>>
     "src/tax/form-1099q.ts",
     "src/tax/form-1116-vintages.ts",
     "src/tax/form-4137-8919.ts",
+    "src/tax/form-5695.ts",
     "src/tax/form-8396.ts",
     "src/tax/form-8815.ts",
     "src/tax/form-8958.ts",
@@ -377,17 +264,19 @@ export const Z3_TARGET_MANIFEST: Readonly<Record<string, Z3TargetManifestEntry>>
   "formal/z3/business_loss_qbi_credit_sync.py": BUSINESS_LOSS_QBI_TARGETS,
   "formal/z3/capital_deferral_sync_tasks.py": CAPITAL_DEFERRAL_SYNC_TARGETS,
   "formal/z3/capital_loss_special_sync.py": ["src/tax/capital-loss-special.ts"],
+  "formal/z3/carryover_credits_sync.py": ["src/tax/carryover-credits.ts"],
   "formal/z3/cases.py": "full-suite",
   "formal/z3/charitable_gifts_sync.py": ["src/tax/core/charitable-gifts.ts"],
   "formal/z3/check-tax.py": "full-suite",
   "formal/z3/common.py": "full-suite",
   "formal/z3/composed_federal.py": "full-suite",
-  "formal/z3/continuity.py": ["src/tax/form-8396.ts", "src/tax/individual-credits.ts"],
+  "formal/z3/continuity.py": ["src/tax/carryover-credits.ts", "src/tax/form-8396.ts", "src/tax/individual-credits.ts"],
   "formal/z3/continuity_credits.py": ["src/tax/form-8396.ts", "src/tax/individual-credits.ts"],
   "formal/z3/core_federal_sync_tasks.py": CORE_FEDERAL_SYNC_TARGETS,
   "formal/z3/coverage_ratchet.py": "full-suite",
   "formal/z3/coverage_ratchet_map.py": "full-suite",
   "formal/z3/coverage_ratchet_tasks.py": "full-suite",
+  "formal/z3/credit_carryover_sync_tasks.py": CREDIT_CARRYOVER_SYNC_TARGETS,
   "formal/z3/credit_waterfall.py": CREDIT_WATERFALL_TARGETS,
   "formal/z3/credit_waterfall_cases.py": CREDIT_WATERFALL_TARGETS,
   "formal/z3/credit_waterfall_proofs.py": CREDIT_WATERFALL_TARGETS,
@@ -435,6 +324,9 @@ export const Z3_TARGET_MANIFEST: Readonly<Record<string, Z3TargetManifestEntry>>
   ],
   "formal/z3/form_1116_baskets.py": ["src/tax/core/params.ts", "src/tax/foreign-tax-credit.ts", "src/tax/form-1116-vintages.ts"],
   "formal/z3/form_1116_rate_groups.py": ["src/tax/brackets.ts", "src/tax/foreign-tax-credit.ts"],
+  "formal/z3/form_1116_resolution_cases.py": FORM_1116_RESOLUTION_TARGETS,
+  "formal/z3/form_1116_resolution_model.py": FORM_1116_RESOLUTION_TARGETS,
+  "formal/z3/form_1116_resolution_sync.py": FORM_1116_RESOLUTION_TARGETS,
   "formal/z3/form_2210.py": "none",
   "formal/z3/form_2210_proofs.py": "none",
   "formal/z3/form_2441.py": targetSet("src/tax/core/form-2441.ts", CREDIT_WATERFALL_TARGETS),
@@ -443,6 +335,8 @@ export const Z3_TARGET_MANIFEST: Readonly<Record<string, Z3TargetManifestEntry>>
   "formal/z3/form_4137_8919_sync.py": ["src/tax/form-4137-8919.ts"],
   "formal/z3/form_5329.py": FORM_5329_TARGETS,
   "formal/z3/form_5329_part1.py": FORM_5329_TARGETS,
+  "formal/z3/form_5695_sync.py": ["src/tax/form-5695.ts"],
+  "formal/z3/form_5695_sync_cases.py": ["src/tax/form-5695.ts"],
   "formal/z3/form_6198.py": targetSet("src/tax/form-6198.ts", K1_TARGETS),
   "formal/z3/form_6251.py": targetSet("src/tax/form-6251.ts", "src/tax/form-8801.ts", CREDIT_WATERFALL_TARGETS),
   "formal/z3/form_6251_proofs.py": ["src/tax/form-6251.ts", "src/tax/form-8801.ts"],
@@ -479,6 +373,7 @@ export const Z3_TARGET_MANIFEST: Readonly<Record<string, Z3TargetManifestEntry>>
   "formal/z3/form_collection_expansion_sync.py": ["src/tax/form-collection-expansion.ts"],
   "formal/z3/federal_state_allocations.py": ["src/tax/federal-state-allocations.ts"],
   "formal/z3/health_exclusions_sync.py": ["src/tax/health-exclusions.ts"],
+  "formal/z3/household_estimate_params_sync.py": ["src/tax/core/schedule-h-form-2210-params.ts"],
   "formal/z3/involuntary_conversion_sync.py": ["src/tax/involuntary-conversion.ts"],
   "formal/z3/irc_1341_sync.py": ["src/tax/irc-1341.ts"],
   "formal/z3/itemized_deductions_state.py": "none",

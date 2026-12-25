@@ -305,6 +305,33 @@ function scanEicTableCoincidences(
   return null;
 }
 
+function checkForm5695Years(
+  breaksByYear: Readonly<Record<TaxYear, ShippedIndividualBreaksParams>>,
+  broken: (form5695: ShippedIndividualBreaksParams["form5695"], year: TaxYear) => string | null,
+): string | null {
+  for (const year of TAX_YEARS) {
+    const failure = broken(breaksByYear[year].form5695, year);
+    if (failure !== null) return `${year} form5695 ${failure}`;
+  }
+  return null;
+}
+
+const form5695PercentBreaks =
+  (isBroken: (percent: number) => boolean) =>
+  (form5695: ShippedIndividualBreaksParams["form5695"]): string | null => {
+    const percent = [form5695.partIRatePercent, form5695.partIIRatePercent].find(isBroken);
+    return percent === undefined ? null : `uses a ${percent} percent rate`;
+  };
+
+function form5695InactiveBefore2026(form5695: ShippedIndividualBreaksParams["form5695"], year: TaxYear): string | null {
+  const reachesRepealText = form5695.partIIRegime !== "pre_ira_2022" && !form5695.partIIActive;
+  return reachesRepealText && year < 2026 ? "Part II is inactive before 2026" : null;
+}
+
+function form5695CarryforwardDenied(form5695: ShippedIndividualBreaksParams["form5695"]): string | null {
+  return form5695.partICarryforwardAllowed ? null : "denies the Part I carryforward";
+}
+
 export const YEAR_COINCIDENCE_GUARDS: Readonly<Record<string, CoincidenceGuard>> = {
   "src/tax/brackets.ts|calculateScheduleDTaxWorksheet|const ceiling24Cents = params.federal.ordinaryBrackets[3]?.upToCents ?? 0;|0->1#1":
     (p) => checkOrdinaryBracketsDefined(p),
@@ -382,6 +409,16 @@ export const YEAR_COINCIDENCE_GUARDS: Readonly<Record<string, CoincidenceGuard>>
     (_p, _eic, _breaks, healthGiving) => checkQcdSplitInterestCapNotOneCent(healthGiving),
   "src/tax/form-1099q.ts|calculateForm1099Qs|priorRothRolloverCents: 0,|0->1#1": (_p, _eic, breaks) =>
     checkIraLimitBelowForm1099qLifetimeCap(breaks),
+  "src/tax/form-5695.ts|applyPercent|return cents > 0 && ratePercent > 0 ? math.applyRationalRate(cents, BigInt(ratePercent), 100n) : 0;|0->1#1":
+    (_p, _eic, breaks) => checkForm5695Years(breaks, form5695PercentBreaks((percent) => percent >= 50)),
+  "src/tax/form-5695.ts|applyPercent|return cents > 0 && ratePercent > 0 ? math.applyRationalRate(cents, BigInt(ratePercent), 100n) : 0;|0->1#2":
+    (_p, _eic, breaks) => checkForm5695Years(breaks, form5695PercentBreaks((percent) => percent === 1)),
+  "src/tax/form-5695.ts|calculateForm5695PartII|params.taxYear >= 2026 ? \"FORM_5695_PART_II_REPEALED_2026\" : \"FORM_5695_PART_II_INACTIVE_YEAR\",|2026->2025#1":
+    (_p, _eic, breaks) => checkForm5695Years(breaks, form5695InactiveBefore2026),
+  "src/tax/form-5695.ts|calculateForm5695PartII|params.taxYear >= 2026|2026->2025#1":
+    (_p, _eic, breaks) => checkForm5695Years(breaks, form5695InactiveBefore2026),
+  "src/tax/form-5695.ts|calculateForm5695PartI|const priorYearCarryforwardCents = p.partICarryforwardAllowed ? line(input.priorYearCarryforwardCents) : 0;|0->1#1":
+    (_p, _eic, breaks) => checkForm5695Years(breaks, form5695CarryforwardDenied),
 };
 
 export function checkYearTableCoincidences(

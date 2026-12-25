@@ -1,0 +1,43 @@
+"""Dispatcher for foreign, energy, and household credit carryover Z3 proofs, cases, and evaluators."""
+
+from __future__ import annotations
+
+from carryover_credits_sync import carryover_credits_sync_cases, carryover_credits_sync_expected, prove_carryover_credits_sync
+from form_1116_resolution_model import prove_form_1116_resolution_sync
+from form_1116_resolution_sync import form_1116_resolution_sync_cases, form_1116_resolution_sync_expected
+from form_5695_sync import form_5695_sync_cases, form_5695_sync_expected, prove_form_5695_sync
+from household_estimate_params_sync import (
+    household_estimate_params_sync_cases, household_estimate_params_sync_expected, prove_household_estimate_params_sync,
+)
+
+CREDIT_CARRYOVER_SYNC_EVALUATORS = {
+    "carryoverCredits": carryover_credits_sync_expected,
+    "form1116Resolution": form_1116_resolution_sync_expected,
+    "form5695Credits": form_5695_sync_expected,
+    "householdEstimateParams": household_estimate_params_sync_expected,
+}
+
+CREDIT_CARRYOVER_SYNC_CHUNK_SIZES = {"form1116Resolution": 80, "form5695Credits": 80}
+
+CREDIT_CARRYOVER_SYNC_SPECS = (
+    ("carryoverCredits", "next-year carryover seed rows for interest, mortgage, adoption, home office, energy, housing, and depletion"),
+    ("form1116Resolution", "Form 1116 four-category routing, cap, vintage, carryback, and review-notice rows"),
+    ("form5695Credits", "Form 5695 Part I/II cap, eligibility, door, and carryforward rows across 2022-2026 and both modes"),
+    ("householdEstimateParams", "Schedule H coverage-threshold and IRC 6621 quarterly underpayment-rate rows"),
+)
+
+
+def credit_carryover_sync_cases() -> dict[str, list[dict]]:
+    return {
+        "carryoverCredits": carryover_credits_sync_cases(),
+        "form1116Resolution": form_1116_resolution_sync_cases(),
+        "form5695Credits": form_5695_sync_cases(),
+        "householdEstimateParams": household_estimate_params_sync_cases(),
+    }
+
+
+def prove_credit_carryover_sync() -> None:
+    prove_household_estimate_params_sync()
+    prove_carryover_credits_sync()
+    prove_form_1116_resolution_sync()
+    prove_form_5695_sync()
