@@ -10,14 +10,13 @@ import {
 } from "../parsers/index.js";
 import type { CapitalLot, Form1099Div, Form1099Int, TaxReturnInputDraft, TaxYear } from "../tax/core/schemas.js";
 import { form1099DivDedupKey, form1099IntDedupKey, type SourceFormat, structuredLotKey } from "./dedupe.js";
+import { dropMatchedByKey, partitionMatched } from "./dedupe-lots.js";
 import {
-  AccountIndex,
   accountsConflict,
   canonicalBrokerKey,
   createMatchContext,
   getOrInit,
   knownBrokerIdentity,
-  minPos,
   normalizeAccount,
   PayerAccountIndex,
   payersCompatible,
@@ -25,7 +24,7 @@ import {
 } from "./dedupe-payer-index.js";
 import { pushImportWarning } from "./import-warnings.js";
 
-export { accountsConflict, payersCompatible };
+export { accountsConflict, dropMatchedByKey, payersCompatible };
 
 interface StructuredDigestSink {
   structuredDigests?: Map<string, number>;
@@ -166,27 +165,6 @@ export function trackTxfCrossFileMatches(
   );
 }
 
-function partitionMatched<T>(
-  incoming: readonly T[],
-  poolSize: number,
-  match: (record: T, claimed: Uint8Array) => number,
-): { kept: T[]; dropped: T[]; matches: Map<T, number> } {
-  const claimed = new Uint8Array(poolSize);
-  const kept: T[] = [];
-  const dropped: T[] = [];
-  const matches = new Map<T, number>();
-  for (const record of incoming) {
-    const index = match(record, claimed);
-    if (index < 0) kept.push(record);
-    else {
-      claimed[index] = 1;
-      dropped.push(record);
-      matches.set(record, index);
-    }
-  }
-  return { kept, dropped, matches };
-}
-
 export type IncomeEntry = { key: string; payer: string; account: string; format?: SourceFormat };
 
 export type IncomeMatchOptions = { sameFormatOnly?: boolean };
@@ -218,50 +196,6 @@ export function dropMatchedIncome<T>(
   } finally {
     resetMatchContext(ctx);
   }
-}
-
-type KeyedMatchEntry = { key: string; account: string; owner?: CapitalLot["owner"]; broker?: string };
-type OwnerAccountIndex = Map<CapitalLot["owner"], AccountIndex>;
-type SaleKeyPool = { all: OwnerAccountIndex; byBroker: Map<string, OwnerAccountIndex> };
-
-export function dropMatchedByKey<T>(
-  incoming: readonly T[],
-  pool: readonly KeyedMatchEntry[],
-  entryOf: (record: T) => KeyedMatchEntry,
-): { kept: T[]; dropped: T[]; matches: Map<T, number> } {
-  if (incoming.length === 0) return { kept: [], dropped: [], matches: new Map() };
-  if (pool.length === 0) return { kept: [...incoming], dropped: [], matches: new Map() };
-  const byKey = new Map<string, SaleKeyPool>();
-  for (let position = 0; position < pool.length; position++) {
-    const candidate = pool[position];
-    if (!candidate) continue;
-    const bucket = getOrInit(byKey, candidate.key, () => ({ all: new Map(), byBroker: new Map() }));
-    const account = normalizeAccount(candidate.account);
-    getOrInit(bucket.all, candidate.owner, () => new AccountIndex()).add(account, position);
-    const brokerOwners = getOrInit(bucket.byBroker, canonicalBrokerKey(candidate.broker), () => new Map());
-    getOrInit(brokerOwners, candidate.owner, () => new AccountIndex()).add(account, position);
-  }
-  return partitionMatched(incoming, pool.length, (record, claimed) => {
-    const entry = entryOf(record);
-    const bucket = byKey.get(entry.key);
-    if (!bucket) return -1;
-    const account = normalizeAccount(entry.account);
-    const ownerBest = (owners: OwnerAccountIndex | undefined): number => {
-      if (!owners) return -1;
-      if (entry.owner === undefined) {
-        let best = -1;
-        for (const index of owners.values()) best = minPos(best, index.firstUnclaimed(account, claimed));
-        return best;
-      }
-      return minPos(
-        owners.get(undefined)?.firstUnclaimed(account, claimed) ?? -1,
-        owners.get(entry.owner)?.firstUnclaimed(account, claimed) ?? -1,
-      );
-    };
-    const brokerKey = canonicalBrokerKey(entry.broker);
-    if (brokerKey === "") return ownerBest(bucket.all);
-    return minPos(ownerBest(bucket.byBroker.get(brokerKey)), ownerBest(bucket.byBroker.get("")));
-  });
 }
 
 type IncomeFormatPool = { byFormat: Map<SourceFormat | undefined, Map<string, PayerAccountIndex>>; size: number };

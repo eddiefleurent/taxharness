@@ -1,8 +1,6 @@
 import type { CapitalLot } from "../tax/core/schemas.js";
-import { saleMatchKey } from "./cross-format-warnings.js";
-import { hasVerifiedAccountId } from "./dedupe-lots.js";
+import { dropMatchedByKey, hasVerifiedAccountId, saleMatchKey } from "./dedupe-lots.js";
 import { carryDroppedLotWithholding } from "./lot-withholding-merge.js";
-import { dropMatchedByKey } from "./structured-digest.js";
 import type { IngestPipelineResult, PdfSource, RecordAccountIds, SourceFormat } from "./types.js";
 
 function nonEmptyTrimmed(value: string | undefined | null): string | null {
@@ -111,7 +109,11 @@ export function reconcileCrossFormatCapitalLots(
     );
     const poolKeys = pool.map((entry) => lotIdentityKey(source, corrected, entry));
     const identityKeys = new Map<CapitalLot, string>();
-    for (const [k, lot] of poolLots.entries()) identityKeys.set(lot, poolKeys[k] ?? "");
+    for (const lot of nextStructured) {
+      if (lot.source === source && Boolean(lot.corrected) === corrected) {
+        identityKeys.set(lot, lotIdentityKey(source, corrected, lotEntry(lot)));
+      }
+    }
     for (const [lot, index] of match.matches) identityKeys.set(lot, poolKeys[index] ?? "");
     return { ...match, poolIndices, poolLots, identityKeys };
   };
