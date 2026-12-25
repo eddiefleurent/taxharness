@@ -1,7 +1,8 @@
 import { studentLoanExclusionAddBackCents } from "../../src/tax/core/individual-adjustments.ts";
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
 import { taxParamsFor } from "../../src/tax/core/params.ts";
-import { Form5695InputSchema, Form6781InputSchema, Form982InputSchema, NolCarryforwardInputSchema, Section1244InputSchema, TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
+import { Form5695InputSchema } from "../../src/tax/core/schemas-individual-breaks.ts";
+import { Form6781InputSchema, Form982InputSchema, NolCarryforwardInputSchema, Section1244InputSchema, TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
 import { calculateReturn } from "../../src/tax/engine.ts";
 import { calculateAmendment } from "../../src/tax/form-1040x.ts";
 import { calculateForm5695PartII } from "../../src/tax/form-5695.ts";
