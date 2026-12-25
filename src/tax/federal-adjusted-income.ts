@@ -1,7 +1,13 @@
 import { evaluateForm461ForAdjustedIncome, evaluateForm982ForAdjustedIncome } from "./business-investor-breaks.js";
 import { calculateHsaDeduction, form1099SaWarnings } from "./core/form-8889.js";
-import { calculateSocialSecurityBenefits, type EngineWarningCode, studentLoanExclusionAddBackCents } from "./core/index.js";
-import { calculateEducatorExpenses, calculateStudentLoanInterest } from "./core/individual-adjustments.js";
+import { calculateSocialSecurityBenefits, type EngineWarningCode } from "./core/index.js";
+import {
+  calculateEducatorExpenses,
+  calculateStudentLoanInterest,
+  reconciledAdoptionExclusionCents,
+  socialSecurityExclusionAddBackCents,
+  studentLoanExclusionAddBackCents,
+} from "./core/individual-adjustments.js";
 import type { LineMath } from "./core/line-math.js";
 import { formatUsd, sumSafeCents } from "./core/money.js";
 import type { ReturnTaxParams } from "./core/params.js";
@@ -38,16 +44,7 @@ export function calculateFederalAdjustedIncome(
   seHealth?: ReturnType<typeof calculateSeHealthInsuranceDeduction>,
 ) {
   const { line } = math;
-  const {
-    necMisc,
-    taxableInterestCents,
-    ordinaryDividendsCents,
-    allowableCapitalGainLossCents,
-    form4797OrdinaryLossCents,
-    scheduleCNetProfitCents,
-    deductibleHalfSeTaxCents,
-    taxExemptInterestCents,
-  } = sources;
+  const { necMisc, deductibleHalfSeTaxCents } = sources;
   const warnings: ReturnType<typeof calculateSocialSecurityBenefits>["warnings"] = [];
   const hsa = calculateHsaDeduction(input, params, math);
   const taxableStateTaxRefundCentsValue = line(taxableStateTaxRefundCents(input));
@@ -177,12 +174,12 @@ export function calculateFederalAdjustedIncome(
     }
     const incomeBeforeScheduleECents = sumSafeCents([
       wagesCents,
-      taxableInterestCents,
-      ordinaryDividendsCents,
+      sources.taxableInterestCents,
+      sources.ordinaryDividendsCents,
       ret.taxableIraAndPensionCents,
-      allowableCapitalGainLossCents,
-      form4797OrdinaryLossCents,
-      scheduleCNetProfitCents,
+      sources.allowableCapitalGainLossCents,
+      sources.form4797OrdinaryLossCents,
+      sources.scheduleCNetProfitCents,
       sources.scheduleFNetProfitCents,
       otherIncomeCents,
     ]);
@@ -211,9 +208,10 @@ export function calculateFederalAdjustedIncome(
       -adjustmentsBeforeStudentLoanCents,
       -specialAboveLineCents,
       -iraDedForSs,
-      form2555.foreignAndTerritoryAddBackCents,
+      form2555.totalSection911AddBackCents,
+      socialSecurityExclusionAddBackCents(input, math),
     ]);
-    const socialSecurity = calculateSocialSecurityBenefits(input, magiExSocialSecurityCents, taxExemptInterestCents, math, params);
+    const socialSecurity = calculateSocialSecurityBenefits(input, magiExSocialSecurityCents, sources.taxExemptInterestCents, math, params);
     const totalIncomeNoNolCents = sumSafeCents([totalIncomeExSocialSecurityNoNolCents, socialSecurity.taxableCents]);
     const totalIncomeWithNolCents = sumSafeCents([totalIncomeNoNolCents, nolLine8aCents]);
     const magiBeforeIraAndStudentLoanCents = sumSafeCents([
@@ -250,6 +248,7 @@ export function calculateFederalAdjustedIncome(
       totalIncomeNoNolCents,
       math,
       form2555.totalSection911AddBackCents,
+      reconciledAdoptionExclusionCents(input, math),
       form2555.totalTerritoryAddBackCents,
     );
     const magiForStudentLoanCents = sumSafeCents([

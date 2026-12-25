@@ -1,11 +1,13 @@
 import { crossFormatDuplicateWarnings } from "../../pipeline/cross-format-warnings.js";
 import { form1099MiscDedupKey } from "../../pipeline/dedupe.js";
+import { hasRetainedForm1095As } from "../../pipeline/dedupe-form1095a.js";
 import { isCorrectedDraftRecord, reconcileCrossBatchKind, withCorrectedDedupKey } from "../../pipeline/draft-lifecycle-merge.js";
 import type { assembleEducationHealth } from "../../pipeline/native-pdf/native-education-health.js";
 import type { PostExtractionAssemblyResult } from "../../pipeline/post-extract-assembly.js";
 import { mergePriorReturnSummaries, priorReturnConflictWarnings } from "../../pipeline/prior-return.js";
-import { mergeForm8863, mergeForm8962, mergeRecordKind, type RecordKind } from "../../pipeline/return-merge.js";
-import type { IngestPipelineResult, RecordMergeLineage } from "../../pipeline/types.js";
+import { mergeForm8863, mergeRecordKind, type RecordKind } from "../../pipeline/return-merge.js";
+import type { RecordLifecycles } from "../../pipeline/statement-lifecycle.js";
+import type { IngestPipelineResult, Native1095A, RecordMergeLineage } from "../../pipeline/types.js";
 import type { FilingStatus, TaxReturnInput, TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import { applyPriorReturnSummaryToInput, type PriorYearReturnSummary } from "../../tax/prior-return-summary.js";
 import type { RevisionRecord } from "../../workspace/revisions.js";
@@ -22,13 +24,13 @@ import {
 } from "../../workspace/submitted-provenance.js";
 import { readWorkspaceSidecar, type WorkspaceSidecar } from "../workspace/sidecar.js";
 import type { mergeSubmittedLots } from "./crossfoot.js";
+import { applyForm1095AAssembly } from "./form1095a-assembly.js";
 import { applyForm1098ScheduleAAssembly } from "./form1098-assembly.js";
 import type { DocState, Finding } from "./records.js";
 import { applySpecialFormAssemblies, type EngineSpecialForms, type SpecialContrib } from "./special.js";
 import { buildMergedTargetMap, resolveAppliedRecords } from "./summary.js";
 
-export type EduContribution = { form1098T: boolean; form1095A: boolean; documentNumber?: number };
-
+export type EduContribution = { form1098T: boolean; form1095A: boolean; hasCorrected1095A?: boolean; documentNumber?: number };
 export function loadPriorProvenance(
   ref: WorkspaceRef,
   record: RevisionRecord,
@@ -40,7 +42,6 @@ export function loadPriorProvenance(
     provenance: { entries: record.submittedProvenance ?? [], legacyPathDigests: new Set(sidecar.value.submittedPathDigests ?? []) },
   };
 }
-
 export function mergeSubmittedPathDigests(current: WorkspaceSidecar, digests: readonly string[]): WorkspaceSidecar {
   if (digests.length === 0) return current;
   const merged = [...(current.submittedPathDigests ?? [])];
@@ -52,17 +53,6 @@ export function mergeSubmittedPathDigests(current: WorkspaceSidecar, digests: re
   }
   return { ...current, submittedPathDigests: merged };
 }
-
-export function pushIsoMergeWarnings(
-  iso: { warnings: readonly { message: string }[]; lifecycleWarnings: readonly { message: string }[] },
-  warningsList: Finding[],
-): void {
-  const lifecycle = new Set(iso.lifecycleWarnings);
-  for (const w of iso.warnings) {
-    warningsList.push({ code: lifecycle.has(w) ? "statement_lifecycle" : "iso_bargain_element_conflict", message: w.message });
-  }
-}
-
 export function applyMergedPriors(
   draft: TaxReturnInputDraft,
   priors: readonly PriorYearReturnSummary[],
@@ -82,12 +72,10 @@ export function applyMergedPriors(
   }
   const mergedPrior = mergePriorReturnSummaries(matchingPriors);
   const next = mergedPrior ? applyPriorReturnSummaryToInput(draft, mergedPrior.summary) : draft;
-  for (const warning of priorReturnConflictWarnings(mergedPrior)) {
+  for (const warning of priorReturnConflictWarnings(mergedPrior))
     warningsList.push({ code: "prior_return_conflict", message: warning.message });
-  }
   return mergedPrior ? { draft: next, priorReturnSummary: mergedPrior.summary } : { draft: next };
 }
-
 export function mergeReconciledWithDraft(
   draft: TaxReturnInput,
   reconciled: PostExtractionAssemblyResult["reconciled"],
@@ -108,14 +96,7 @@ export function mergeReconciledWithDraft(
       keptIncoming: merged.keptIncoming,
     });
     lifecycleWarnings.push(...life.warnings);
-    return {
-      records: life.records,
-      keptIncoming: life.keptIncoming,
-      skipped: merged.skipped,
-      skippedRecords: merged.skippedRecords,
-      supersededExisting: life.supersededExisting,
-      supersededIncoming: life.supersededIncoming,
-    };
+    return { records: life.records, keptIncoming: life.keptIncoming };
   };
   const w2s = mergeWithLifecycle("w2s", draft.w2s, reconciled.w2s);
   const form1099Ints = mergeWithLifecycle("form1099Ints", draft.form1099Ints, reconciled.form1099Ints);
@@ -136,6 +117,17 @@ export function mergeReconciledWithDraft(
   const form1099SAs = mergeWithLifecycle("form1099SAs", draft.form1099SAs, reconciled.form1099SAs);
   const ssa1099s = mergeWithLifecycle("ssa1099s", draft.ssa1099s, reconciled.ssa1099s);
   const form1098s = mergeWithLifecycle("form1098s", draft.form1098s ?? [], reconciled.form1098s);
+  const keptByKind = {
+    w2s: w2s.keptIncoming,
+    form1099Ints: form1099Ints.keptIncoming,
+    form1099Divs: form1099Divs.keptIncoming,
+    form1099Rs: form1099Rs.keptIncoming,
+    form1099Necs: form1099Necs.keptIncoming,
+    form1099Miscs: form1099Miscs.keptIncoming,
+    form1099Gs: form1099Gs.keptIncoming,
+    form1099Ks: form1099Ks.keptIncoming,
+    formW2Gs: formW2Gs.keptIncoming,
+  };
   return {
     records: {
       w2s: w2s.records,
@@ -153,27 +145,9 @@ export function mergeReconciledWithDraft(
       ssa1099s: ssa1099s.records,
       form1098s: form1098s.records,
     },
-    keptByKind: {
-      w2s: w2s.keptIncoming,
-      form1099Ints: form1099Ints.keptIncoming,
-      form1099Divs: form1099Divs.keptIncoming,
-      form1099Rs: form1099Rs.keptIncoming,
-      form1099Necs: form1099Necs.keptIncoming,
-      form1099Miscs: form1099Miscs.keptIncoming,
-      form1099Gs: form1099Gs.keptIncoming,
-      form1099Ks: form1099Ks.keptIncoming,
-      formW2Gs: formW2Gs.keptIncoming,
-    },
+    keptByKind,
     keptIncoming: [
-      ...w2s.keptIncoming,
-      ...form1099Ints.keptIncoming,
-      ...form1099Divs.keptIncoming,
-      ...form1099Rs.keptIncoming,
-      ...form1099Necs.keptIncoming,
-      ...form1099Miscs.keptIncoming,
-      ...form1099Gs.keptIncoming,
-      ...form1099Ks.keptIncoming,
-      ...formW2Gs.keptIncoming,
+      ...Object.values(keptByKind).flat(),
       ...form1098Es.keptIncoming,
       ...form1099Qs.keptIncoming,
       ...form1099SAs.keptIncoming,
@@ -190,6 +164,8 @@ type AssemblyArgs = {
   assembled: PostExtractionAssemblyResult;
   mergedRecords: ReturnType<typeof mergeReconciledWithDraft>;
   lotMerge: ReturnType<typeof mergeSubmittedLots>;
+  activeForm1095As: readonly Native1095A[];
+  lifecycles: RecordLifecycles;
   education: ReturnType<typeof assembleEducationHealth>;
   docStates: DocState[];
   eduContrib: readonly EduContribution[];
@@ -256,14 +232,7 @@ export function applyGlobalAssemblies(args: AssemblyArgs) {
     return status;
   });
   const activeForm1098s = reconciled.form1098s.filter((record) => !skippedForm1098s.has(record));
-  const {
-    scheduleA,
-    form1098s,
-    scheduleAApplied,
-    form1098Applied,
-    seededSkippedForm1098s,
-    deduplicatedCount: form1098DeduplicatedCount,
-  } = applyForm1098ScheduleAAssembly({
+  const form1098 = applyForm1098ScheduleAAssembly({
     draft,
     filingStatus,
     scheduleCOwner,
@@ -277,6 +246,7 @@ export function applyGlobalAssemblies(args: AssemblyArgs) {
     warningsList,
     pushDocFinding: (docIndex, finding) => pushDocFinding(args, docIndex, finding),
   });
+  const { scheduleA, form1098s, scheduleAApplied } = form1098;
   if (reconciled.form3922s.length > 0) {
     for (const record of reconciled.form3922s) excluded.add(record);
     docStates.forEach((state, index) => {
@@ -335,37 +305,43 @@ export function applyGlobalAssemblies(args: AssemblyArgs) {
       state.contentHashes?.form1095A,
       form8962Populated,
     );
+    if (status === "conflict" && eduContrib[index]?.hasCorrected1095A && hasRetainedForm1095As(draft.form8962, draft.form1095As))
+      return "new";
     if (status === "conflict") pushDocFinding(args, index, { ...FORM_1095A_CONFLICT_FINDING, pathDigest: state.pathDigest });
     return status;
   });
-  const distinctForm1095AFiles =
-    hasWorkspace && docStates.some((state, index) => state.pathDigest !== null && form1095AStatusByDoc[index] === "new");
-  const form8962Messages: string[] = [];
-  const form8962 = mergeForm8962(draft.form8962, education.form8962, (message) => form8962Messages.push(message), distinctForm1095AFiles);
-  const apply8962 = form8962 !== undefined && form8962 !== draft.form8962;
-  for (const message of form8962Messages) {
-    if (apply8962) warningsList.push({ code: "education_health", message });
-    else
-      docStates.forEach((state, index) => {
-        if (eduContrib[index]?.form1095A && form1095AStatusByDoc[index] === "new")
-          pushDocFinding(args, index, { code: "education_health_already_populated", message, pathDigest: state.pathDigest });
-      });
-  }
+  const form1095A = applyForm1095AAssembly({
+    draft,
+    activeForm1095As: args.activeForm1095As,
+    lifecycles: args.lifecycles,
+    educationForm8962: education.form8962,
+    form8962Populated,
+    hasWorkspace,
+    docStates,
+    eduContrib,
+    form1095AStatusByDoc,
+    warningsList,
+    pushDocFinding: (docIndex, finding) => pushDocFinding(args, docIndex, finding),
+  });
+  const { form8962, form1095As, apply8962 } = form1095A;
+  const effective1095AStatusByDoc = form1095AStatusByDoc.map((status, index) => (form1095A.docDuplicate[index] ? "replay" : status));
   const targetOf = buildMergedTargetMap(keptObjects, mergeLineage);
   const docForm1098Applied = docStates.map(
     (state, index) =>
-      form1098Applied &&
+      form1098.form1098Applied &&
       form1098StatusByDoc[index] === "new" &&
       state.extracted.some((record) => {
         const resolved = targetOf.get(record) ?? record;
-        if (!form1098ReconciledSet.has(resolved)) return false;
-        return seededSkippedForm1098s.has(resolved) || (!excluded.has(resolved) && !excluded.has(record));
+        return (
+          form1098ReconciledSet.has(resolved) &&
+          (form1098.seededSkippedForm1098s.has(resolved) || (!excluded.has(resolved) && !excluded.has(record)))
+        );
       }),
   );
   const provenanceOutcome = collectAppliedProvenance(
     docStates,
     form1098StatusByDoc,
-    form1095AStatusByDoc,
+    effective1095AStatusByDoc,
     docForm1098Applied,
     apply8962,
     apply8863,
@@ -387,15 +363,18 @@ export function applyGlobalAssemblies(args: AssemblyArgs) {
   const scheduleAAssemblyCount = scheduleAApplied && countedSet.size === 0 ? 1 : 0;
   const assemblyAppliedCount = (apply8863 ? 1 : 0) + (apply8962 ? 1 : 0) + scheduleAAssemblyCount + special.appliedCount;
   const assemblyAppliedByDoc = provenanceOutcome.assemblyAppliedByDoc.map((applied, i) => applied || Boolean(special.docApplied[i]));
-  const replayedDocByIndex = provenanceOutcome.replayedDocByIndex.map((replayed, i) => replayed || Boolean(special.docDuplicate[i]));
+  const replayedDocByIndex = provenanceOutcome.replayedDocByIndex.map(
+    (replayed, i) => replayed || Boolean(special.docDuplicate[i]) || Boolean(form1095A.docDuplicate[i]),
+  );
   return {
     scheduleA,
     form1098s,
     form8863: apply8863 ? mergedForm8863 : undefined,
     apply8863,
-    form8962: apply8962 ? form8962 : undefined,
+    form8962,
+    form1095As,
     specialFields: special.specialFields,
-    specialDeduplicatedCount: special.deduplicatedCount + form1098DeduplicatedCount,
+    specialDeduplicatedCount: special.deduplicatedCount + form1098.deduplicatedCount + form1095A.deduplicatedCount,
     excluded,
     assemblyAppliedCount,
     ...provenanceOutcome,

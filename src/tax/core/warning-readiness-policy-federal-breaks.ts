@@ -16,6 +16,11 @@ export const FEDERAL_BREAKS_WARNING_READINESS_POLICY = {
     confirmLabel: "Confirm as accurate",
     confirmedSummary: "Charitable gift annuity Form 1099-R and Schedule D reporting confirmed",
   },
+  RESIDENCE_REMAINDER_APPRAISAL_REQUIRED: {
+    disposition: "blocking",
+    manualStep:
+      "Obtain a qualified appraisal and complete IRS Form 8283 Section B (Parts IV and V) under IRC section 170(f)(11)(C) before claiming a residence remainder charitable deduction over $5,000, or remove the unappraised gift.",
+  },
   OIL_GAS_ROYALTY_SCHEDULE_E: {
     disposition: "confirmable",
     manualStep:

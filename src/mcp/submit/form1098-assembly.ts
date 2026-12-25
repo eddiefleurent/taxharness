@@ -43,6 +43,12 @@ export function applyForm1098ScheduleAAssembly(args: {
     warningsList,
     pushDocFinding,
   } = args;
+  const draftWithheldCents = scheduleAWithholdingCents(draft, filingStatus, scheduleCOwner);
+  const mergedWithheldCents = scheduleAWithholdingCents(mergedRecords, filingStatus, scheduleCOwner);
+  const needsSaltRefresh =
+    draft.scheduleA !== undefined &&
+    (draft.scheduleA.stateAndLocalTaxesCents ?? 0) === draftWithheldCents &&
+    draftWithheldCents !== mergedWithheldCents;
   const hasPersistedForm1098s = scheduleAPopulated && (draft.form1098s?.length ?? 0) > 0;
   const incomingHasCorrected1098 = activeForm1098s.some((record) => isCorrectedDraftRecord(record));
   const hasUnattributedForm1098 =
@@ -60,10 +66,12 @@ export function applyForm1098ScheduleAAssembly(args: {
           pathDigest: state.pathDigest,
         });
     });
+    const refreshedScheduleA =
+      needsSaltRefresh && draft.scheduleA !== undefined ? { ...draft.scheduleA, stateAndLocalTaxesCents: mergedWithheldCents } : undefined;
     return {
-      scheduleA: undefined,
+      scheduleA: refreshedScheduleA,
       form1098s: undefined,
-      scheduleAApplied: false,
+      scheduleAApplied: refreshedScheduleA !== undefined,
       form1098Applied: false,
       seededSkippedForm1098s: new Set<object>(),
       deduplicatedCount: 0,
@@ -87,12 +95,6 @@ export function applyForm1098ScheduleAAssembly(args: {
   }
   const keptNewForm1098s = form1098Life?.keptIncoming ?? [];
   const supersededBaseForm1098s = form1098Life?.supersededExisting ?? [];
-  const draftWithheldCents = scheduleAWithholdingCents(draft, filingStatus, scheduleCOwner);
-  const mergedWithheldCents = scheduleAWithholdingCents(mergedRecords, filingStatus, scheduleCOwner);
-  const needsSaltRefresh =
-    draft.scheduleA !== undefined &&
-    draft.scheduleA.stateAndLocalTaxesCents === draftWithheldCents &&
-    draftWithheldCents !== mergedWithheldCents;
   const hasForm1098Changes = keptNewForm1098s.length > 0 || supersededBaseForm1098s.length > 0;
   const needsInitialScheduleASeed = !scheduleAPopulated && activeForm1098s.length > 0 && (form1098Life?.records.length ?? 0) > 0;
   const shouldSeedScheduleA = hasForm1098Changes || needsInitialScheduleASeed;

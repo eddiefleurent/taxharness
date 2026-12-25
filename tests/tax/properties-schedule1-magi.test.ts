@@ -508,9 +508,9 @@ describe("student loan MAGI adds back IRC 135 savings bond and IRC 137 adoption 
         );
         expect(result.invariants).toEqual([]);
         const f8815Range = F8815_PHASEOUT_ORACLE[s.year][s.status];
-        const f8815Magi = s.wagesCents + s.bondInterestCents + s.f8815AdoptionCents;
-        const expectedApplied = f8815Range ? ratioReductionOracle(s.bondInterestCents, f8815Magi, f8815Range[0], f8815Range[1]) : 0;
         const expectedAdoption = Math.max(s.f8815AdoptionCents, s.iraAdoptionCents, s.f8582AdoptionCents);
+        const f8815Magi = s.wagesCents + s.bondInterestCents + expectedAdoption;
+        const expectedApplied = f8815Range ? ratioReductionOracle(s.bondInterestCents, f8815Magi, f8815Range[0], f8815Range[1]) : 0;
         const expectedSliMagi = s.wagesCents + s.bondInterestCents + expectedAdoption;
         const expectedDeduction = sliDeductionOracle(s.year, s.status, expectedSliMagi, s.sliInterestCents, s.disqualified);
         expect(result.federal.form8815?.appliedExclusionCents).toBe(expectedApplied);

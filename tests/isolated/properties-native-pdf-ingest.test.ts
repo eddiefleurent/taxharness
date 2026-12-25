@@ -11,6 +11,8 @@ import {
 import type { PageWorkItem } from "../../src/pipeline/stream-stage.js";
 import type { PageStageResult } from "../../src/pipeline/types.js";
 import { app as worker } from "../../src/server/app.js";
+import { priorSummaryToDiffContext } from "../../src/tax/prior-return-summary.js";
+import { buildMissingDocRadar } from "../../src/tax/quick-check-sections.js";
 import { runPdf } from "../helpers/native-pdf-ingest.js";
 import { envelope, interest, models, read } from "../helpers/properties-native-pdf-ingest-helpers.js";
 import { runProperty } from "../helpers/property-harness.js";
@@ -411,12 +413,14 @@ describe("Native PDF tax document extraction", () => {
         negativeTotalTax: rng.bool(),
         agiMagnitudeCents: rng.int(1, 99_999_999),
         unparseableAgi: rng.bool(),
+        capLoss: rng.pick(["none", "zero", "neg", "paren", "pos"] as const),
       }),
-      check: ({ carry, magnitudeCents, form, totalTaxMagnitudeCents, negativeTotalTax, agiMagnitudeCents, unparseableAgi }) => {
+      check: ({ carry, magnitudeCents, form, totalTaxMagnitudeCents, negativeTotalTax, agiMagnitudeCents, unparseableAgi, capLoss }) => {
         const formatted = formatCents(magnitudeCents);
         const carryText = form === "paren" ? `(${formatted})` : form === "negative" ? `-${formatted}` : formatted;
         expect(parseMoneyToCents(carryText)).toEqual({ ok: true, cents: form === "plain" ? magnitudeCents : -magnitudeCents });
         const [carryKey, summaryKey] = carry;
+        const capMap = { zero: "0.00", neg: "-3000.00", paren: "(3,000.00)", pos: "2500.00" } as const;
         const raw = {
           ...envelope,
           legibility: "clear" as const,
@@ -429,11 +433,17 @@ describe("Native PDF tax document extraction", () => {
             adjustedGrossIncome: unparseableAgi ? "not-a-number" : formatCents(agiMagnitudeCents),
             totalTax: `${negativeTotalTax ? "-" : ""}${formatCents(totalTaxMagnitudeCents)}`,
             [carryKey]: carryText,
+            ...(capLoss !== "none" ? { capitalGainOrLoss: capMap[capLoss] } : {}),
           },
         };
         const { page, issues } = normalizePageToCents(raw);
         const summary = nativePriorReturnSummary(page, 2025);
         expect(summary?.[summaryKey]).toBe(magnitudeCents);
+        const isCapCarry = carryKey === "shortTermLossCarryforward" || carryKey === "longTermLossCarryforward";
+        const wantBrokerage = isCapCarry || (capLoss !== "none" && capLoss !== "zero");
+        expect(summary?.hadBrokerage).toBe(wantBrokerage);
+        const radar = buildMissingDocRadar({ taxYear: 2025 }, priorSummaryToDiffContext(summary)).find((c) => c.id === "brokerage");
+        expect(radar?.priorYearHad).toBe(wantBrokerage);
         if (negativeTotalTax) {
           expect(summary?.totalTaxCents).toBeUndefined();
           expect(page.priorYearForm1040?.totalTaxCents).toBe(-totalTaxMagnitudeCents);

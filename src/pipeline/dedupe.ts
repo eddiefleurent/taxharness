@@ -18,7 +18,7 @@ import {
 import type { SummaryStateWithholdingEvent } from "./multi-account-summary-state.js";
 import { dropPartialNativeDivs, dropPartialNativeInts, type NativeRecordSet } from "./partial-reads.js";
 import { canonicalIsoDate } from "./statement-scope.js";
-import type { ExtractedInfoRecordLists, ReadonlyExtractedInfoRecordLists } from "./types.js";
+import type { ExtractedInfoRecordLists, ReadonlyExtractedInfoRecordLists, SourceFormat } from "./types.js";
 
 export {
   form1098EDedupKey,
@@ -370,7 +370,7 @@ export function dedupeExtractedRecords(
   };
 }
 
-export type SourceFormat = "csv" | "spreadsheet" | "txf" | "ai-pdf";
+export type { SourceFormat };
 
 export interface StructuredSource {
   filename: string;

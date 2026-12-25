@@ -146,6 +146,7 @@ export function trackDocProvenanceHashes(
   prior: PriorSubmissionProvenance,
   form8962Populated: boolean,
   skippedForm1095As: Set<object>,
+  allowCorrected1095AConflict = false,
 ): void {
   if (form1098s.length > 0) {
     state.contentHashes = { ...state.contentHashes, form1098: computeContentHash("form1098", form1098s) };
@@ -153,7 +154,9 @@ export function trackDocProvenanceHashes(
   if (form1095As && form1095As.length > 0) {
     const hash = computeContentHash("form1095A", form1095As);
     state.contentHashes = { ...state.contentHashes, form1095A: hash };
-    if (classifySubmissionProvenance(prior, state.pathDigest, "form1095A", hash, form8962Populated) !== "new") {
+    const status = classifySubmissionProvenance(prior, state.pathDigest, "form1095A", hash, form8962Populated);
+    const hasCorrected = form1095As.some((row) => isRecord(row) && row.corrected === true);
+    if (status !== "new" && !(status === "conflict" && allowCorrected1095AConflict && hasCorrected)) {
       for (const row of form1095As) skippedForm1095As.add(row);
     }
   }

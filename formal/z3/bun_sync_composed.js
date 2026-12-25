@@ -53,10 +53,12 @@ const prAndSchA = calculateReturn({
   scheduleA: { ...baseSaltInput.scheduleA, possessionIncomeExclusionCents: 5_000_000 },
 });
 if (
-  prOnly.scheduleA?.saltLimitCents !== 2_500_000 ||
-  prAndSchA.scheduleA?.saltLimitCents !== prOnly.scheduleA?.saltLimitCents ||
-  prAndSchA.deductionUsed !== prOnly.deductionUsed
+  prOnly.federal.scheduleA?.saltLimitCents !== 2_500_000 ||
+  prAndSchA.federal.scheduleA?.saltLimitCents !== prOnly.federal.scheduleA?.saltLimitCents ||
+  prAndSchA.federal.deductionUsed !== prOnly.federal.deductionUsed
 ) {
-  throw new RangeError(`Composed territory SALT MAGI parity failed: ${prOnly.scheduleA?.saltLimitCents} vs ${prAndSchA.scheduleA?.saltLimitCents}`);
+  throw new RangeError(
+    `Composed territory SALT MAGI parity failed: ${prOnly.federal.scheduleA?.saltLimitCents} vs ${prAndSchA.federal.scheduleA?.saltLimitCents}`,
+  );
 }
 console.log(rows.length);

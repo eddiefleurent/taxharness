@@ -141,6 +141,8 @@ export {
   Box12EntrySchema,
   type Box14Entry,
   Box14EntrySchema,
+  type Form1095A,
+  Form1095ASchema,
   type Form1098,
   type Form1098E,
   Form1098ESchema,

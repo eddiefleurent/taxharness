@@ -1,6 +1,7 @@
 import { form8949AdjustmentCents, form8949AdjustmentCode, effectiveWashSaleCents as washSale } from "../tax/core/capital-adjustments.js";
 import { isInheritedDate } from "../tax/core/guards.js";
 import type { CapitalLot } from "../tax/core/schemas.js";
+import { AccountIndex, canonicalBrokerKey, getOrInit, minPos, normalizeAccount } from "./dedupe-payer-index.js";
 import { normalizeParty } from "./multi-account-summary.js";
 
 export function capitalLotValueKey({ id: _id, ...fields }: CapitalLot): string {
@@ -63,6 +64,84 @@ export function hasVerifiedAccountId(accountId: string | undefined): boolean {
 
 export function canonicalAdjustmentKey(lot: CapitalLot): (string | number)[] {
   return [form8949AdjustmentCode(lot), form8949AdjustmentCents(lot)];
+}
+
+export function saleMatchKey(lot: CapitalLot): string {
+  return JSON.stringify([
+    lot.description.trim().replace(/\s+/g, " ").toLowerCase(),
+    saleDateKey(lot.dateAcquired),
+    saleDateKey(lot.dateSold),
+    lot.term,
+    lot.covered,
+    lot.proceedsCents,
+    lot.costBasisCents,
+    canonicalAdjustmentKey(lot),
+  ]);
+}
+
+export function partitionMatched<T>(
+  incoming: readonly T[],
+  poolSize: number,
+  match: (record: T, claimed: Uint8Array) => number,
+): { kept: T[]; dropped: T[]; matches: Map<T, number> } {
+  const claimed = new Uint8Array(poolSize);
+  const kept: T[] = [];
+  const dropped: T[] = [];
+  const matches = new Map<T, number>();
+  for (const record of incoming) {
+    const index = match(record, claimed);
+    if (index < 0) kept.push(record);
+    else {
+      claimed[index] = 1;
+      dropped.push(record);
+      matches.set(record, index);
+    }
+  }
+  return { kept, dropped, matches };
+}
+
+type KeyedMatchEntry = { key: string; account: string; owner?: CapitalLot["owner"]; broker?: string };
+type OwnerAccountIndex = Map<CapitalLot["owner"], AccountIndex>;
+type SaleKeyPool = { all: OwnerAccountIndex; byBroker: Map<string, OwnerAccountIndex> };
+
+export function dropMatchedByKey<T>(
+  incoming: readonly T[],
+  pool: readonly KeyedMatchEntry[],
+  entryOf: (record: T) => KeyedMatchEntry,
+): { kept: T[]; dropped: T[]; matches: Map<T, number> } {
+  if (incoming.length === 0) return { kept: [], dropped: [], matches: new Map() };
+  if (pool.length === 0) return { kept: [...incoming], dropped: [], matches: new Map() };
+  const byKey = new Map<string, SaleKeyPool>();
+  for (let position = 0; position < pool.length; position++) {
+    const candidate = pool[position];
+    if (!candidate) continue;
+    const bucket = getOrInit(byKey, candidate.key, () => ({ all: new Map(), byBroker: new Map() }));
+    const account = normalizeAccount(candidate.account);
+    getOrInit(bucket.all, candidate.owner, () => new AccountIndex()).add(account, position);
+    const brokerOwners = getOrInit(bucket.byBroker, canonicalBrokerKey(candidate.broker), () => new Map());
+    getOrInit(brokerOwners, candidate.owner, () => new AccountIndex()).add(account, position);
+  }
+  return partitionMatched(incoming, pool.length, (record, claimed) => {
+    const entry = entryOf(record);
+    const bucket = byKey.get(entry.key);
+    if (!bucket) return -1;
+    const account = normalizeAccount(entry.account);
+    const ownerBest = (owners: OwnerAccountIndex | undefined): number => {
+      if (!owners) return -1;
+      if (entry.owner === undefined) {
+        let best = -1;
+        for (const index of owners.values()) best = minPos(best, index.firstUnclaimed(account, claimed));
+        return best;
+      }
+      return minPos(
+        owners.get(undefined)?.firstUnclaimed(account, claimed) ?? -1,
+        owners.get(entry.owner)?.firstUnclaimed(account, claimed) ?? -1,
+      );
+    };
+    const brokerKey = canonicalBrokerKey(entry.broker);
+    if (brokerKey === "") return ownerBest(bucket.all);
+    return minPos(ownerBest(bucket.byBroker.get(brokerKey)), ownerBest(bucket.byBroker.get("")));
+  });
 }
 function encStr(value: string | undefined): string {
   return value === undefined ? "u" : `${value.length}:${value}`;

@@ -1,5 +1,6 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { FORM_1099_Q_UNCONFIRMED_REVIEW_WARNING, form1099QNeedsReview, sanitizeSchemaIssues } from "../../ai/index.js";
+import { hasRetainedForm1095As } from "../../pipeline/dedupe-form1095a.js";
 import { createNativeRecordSinks } from "../../pipeline/ingest-records.js";
 import { assembleEducationHealth, type NativeEducationHealth } from "../../pipeline/native-pdf/native-education-health.js";
 import type { NativeSpecialForms } from "../../pipeline/native-pdf/native-special-forms.js";
@@ -29,7 +30,6 @@ import {
   loadPriorProvenance,
   mergeReconciledWithDraft,
   mergeSubmittedPathDigests,
-  pushIsoMergeWarnings,
 } from "./assembly.js";
 import { checkEngineBoxes, mergeSubmittedLots, reconcileSubmittedPages } from "./crossfoot.js";
 import { LOCAL_SUBMIT_EXTRACTION_TOOL } from "./definition.js";
@@ -47,6 +47,7 @@ import {
   computeDeduplicatedCount,
   maybeAddEmptyReadFinding,
   parseSubmittedDraftBaseline,
+  pushIsoMergeWarnings,
   sanitizeSubmittedDiagnostics,
   summarizeSubmittedDocs,
 } from "./summary.js";
@@ -205,6 +206,7 @@ export async function dispatchLocalSubmitExtraction(
       return localResult({ error: "Prior-year Form 1040 page contains no usable prior-return data.", pageNumber: state.pageNumber }, true);
     const eduPage = eduPages.length > eduBefore ? eduPages[eduPages.length - 1] : undefined;
     const specialPage = specialPages.length > specialBefore ? specialPages[specialPages.length - 1] : undefined;
+    const hasPersisted1095A = hasRetainedForm1095As(draft.form8962, draft.form1095As);
     trackDocProvenanceHashes(
       state,
       newSinks.form1098s.slice(f1098Before),
@@ -212,10 +214,12 @@ export async function dispatchLocalSubmitExtraction(
       priorProvenance,
       form8962Populated,
       skippedForm1095As,
+      hasPersisted1095A,
     );
     eduContrib[docIndex] = {
       form1098T: Boolean(eduPage?.form1098Ts.length),
       form1095A: Boolean(eduPage?.form1095As.length),
+      hasCorrected1095A: Boolean(eduPage?.form1095As.some((row) => row.corrected === true)),
       documentNumber,
     };
     specialContrib[docIndex] = {
@@ -269,6 +273,8 @@ export async function dispatchLocalSubmitExtraction(
     assembled,
     mergedRecords,
     lotMerge,
+    activeForm1095As,
+    lifecycles: assemblyMeta.lifecycles,
     education,
     docStates,
     eduContrib,
@@ -311,10 +317,11 @@ export async function dispatchLocalSubmitExtraction(
     capitalLots: lotMerge.lots,
     ...(assembly.apply8863 && assembly.form8863 ? { form8863: assembly.form8863 } : {}),
     ...(assembly.form8962 ? { form8962: assembly.form8962 } : {}),
+    ...(assembly.form1095As !== undefined ? { form1095As: assembly.form1095As.length > 0 ? assembly.form1095As : undefined } : {}),
     ...assembly.specialFields,
     ...(iso.isoBargainElementCents !== (draft.isoBargainElementCents ?? 0) ? { isoBargainElementCents: iso.isoBargainElementCents } : {}),
     ...(iso.isoExercises !== undefined && iso.isoExercises !== draft.isoExercises ? { isoExercises: iso.isoExercises } : {}),
-    ...(assembly.form1098s && assembly.form1098s.length > 0 ? { form1098s: assembly.form1098s } : {}),
+    ...(assembly.form1098s?.length ? { form1098s: assembly.form1098s } : {}),
     ...(assembly.scheduleA ? { scheduleA: assembly.scheduleA } : {}),
   };
   const priorApplied = applyMergedPriors(merged, priors, taxYear, allFindings, warningsList);
@@ -328,15 +335,8 @@ export async function dispatchLocalSubmitExtraction(
   );
   const finalParse = TaxReturnInputSchema.safeParse(mergedDraft);
   if (!finalParse.success) {
-    return localResult(
-      {
-        error: "Merged TaxReturnInput is invalid.",
-        issues: sanitizeSchemaIssues(finalParse.error, 10),
-        needs_review: needsReview,
-        warnings,
-      },
-      true,
-    );
+    const issues = sanitizeSchemaIssues(finalParse.error, 10);
+    return localResult({ error: "Merged TaxReturnInput is invalid.", issues, needs_review: needsReview, warnings }, true);
   }
   const nextProvenance = ws.loaded
     ? mergeSubmittedProvenance(carryForwardProvenance(ws.loaded.record.submittedProvenance, finalParse.data), assembly.appliedProvenance)
@@ -362,9 +362,8 @@ export async function dispatchLocalSubmitExtraction(
       : undefined;
   const includeDraft = !(args.includeInput === false && ws.loaded !== null);
   const maskedDraft = includeDraft ? maskAccountIds(commitInput) : undefined;
-  const preview = {
+  const basePayload = {
     ...(maskedDraft !== undefined ? { draft: maskedDraft } : {}),
-    ...(ws.loaded ? { workspace: ws.loaded.ref.id, revision: Number.MAX_SAFE_INTEGER } : {}),
     ...(priorApplied.priorReturnSummary ? { priorReturnSummary: priorApplied.priorReturnSummary } : {}),
     appliedCount,
     deduplicatedCount,
@@ -372,6 +371,7 @@ export async function dispatchLocalSubmitExtraction(
     warnings,
     documents: documentsOut,
   };
+  const preview = { ...basePayload, ...(ws.loaded ? { workspace: ws.loaded.ref.id, revision: Number.MAX_SAFE_INTEGER } : {}) };
   if (options.maxResultBytes !== undefined && Buffer.byteLength(JSON.stringify(preview)) > options.maxResultBytes) {
     return localResult({ error: "Final result exceeds the bounded batch budget." }, true);
   }
@@ -386,14 +386,5 @@ export async function dispatchLocalSubmitExtraction(
       )
     : null;
   if (commit && !commit.ok) return localResult({ error: commit.error, ...(commit.extra ?? {}), needs_review: needsReview, warnings }, true);
-  return localResult({
-    ...(maskedDraft !== undefined ? { draft: maskedDraft } : {}),
-    ...(commit ? { workspace: commit.workspace, revision: commit.revision } : {}),
-    ...(priorApplied.priorReturnSummary ? { priorReturnSummary: priorApplied.priorReturnSummary } : {}),
-    appliedCount,
-    deduplicatedCount,
-    needs_review: needsReview,
-    warnings,
-    documents: documentsOut,
-  });
+  return localResult({ ...basePayload, ...(commit ? { workspace: commit.workspace, revision: commit.revision } : {}) });
 }

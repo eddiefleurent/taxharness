@@ -551,6 +551,7 @@ describe("Form 8283 deduction partitioning, category copies, and appraisal warni
             propertyFmvCents: dollars(100_000),
             adjustedBasisCents: dollars(60_000),
             heldLongTerm: true,
+            qualifiedAppraisalObtained: true,
           },
           museumArtGift: {
             fairMarketValueCents: dollars(25_000),
