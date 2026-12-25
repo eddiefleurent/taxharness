@@ -223,15 +223,21 @@ STATE_DEPENDENT_CARE_BENEFITS_ANCHORS: dict[str, list[str]] = {
 }
 STATE_ITEMIZED_DEDUCTIONS_ANCHORS: dict[str, list[str]] = {
     "src/tax/states/itemized-deductions.ts": [
+        "const cashDeductibleCents = Math.min(cashAfterFloorCents, applyRationalRate(positiveAgiCents, 3n, 5n));",
+        "Math.max(0, sumSafeCents([remaining50RoomCents, -nonCash50DeductibleCents])),",
+        "specialized?.conservationIs100Pct ? positiveAgiCents : applyRationalRate(positiveAgiCents, 1n, 2n);",
+        "return (federal?.scheduleA?.investmentInterestCents ?? 0) > 0 ? ScheduleAInputSchema.parse({}) : undefined;",
         "if (federal?.scheduleA) return federal.scheduleA;",
         "const rawInterestCents = sumSafeCents([line(sch.mortgageInterestCents), components.secondHomeBoatOrRvQualifiedInterestCents]);",
         "const totalDebtCents = sumSafeCents([primaryPre2017Cents, primaryPost2017Cents, components.secondHomeBoatOrRvAverageBalanceCents]);",
         'const limitCents = d(input.filingStatus === "mfs" ? 500_000 : 1_000_000);',
         "Math.min(rawInterestCents, applyRationalRate(rawInterestCents, BigInt(limitCents), BigInt(totalDebtCents)))",
+        "const sch = itemizableScheduleA(input, { scheduleA: opts?.scheduleA ?? opts?.federal?.scheduleA });",
         "const medicalCents = Math.max(0, sumSafeCents([grossMedicalCents, -medicalFloorCents]));",
         "const mortgageAndPropertyCents = cap(sumSafeCents([mortgageCents, propertyTaxesCents]), opts?.mortgageAndPropertyCapCents);",
+        ": Math.max(0, opts?.federal?.investmentInterestCents ?? components.investmentInterestCents);",
         "const otherTaxesCents = opts?.includeOtherTaxes === false ? 0 : Math.max(0, components.otherTaxesCents);",
         'opts?.gamblingMode === "uncapped90"',
-        "sumSafeCents([medicalCents, mortgageAndPropertyCents, otherTaxesCents, saltCents, charityCents, gamblingCents, otherCents])",
+        "sumSafeCents([medicalCents, mortgageAndPropertyCents, investmentInterestCents, otherTaxesCents, saltCents, charityCents, gamblingCents, otherCents])",
     ],
 }

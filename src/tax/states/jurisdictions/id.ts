@@ -11,6 +11,7 @@ import {
   federalSaltCapCents,
   federalStandardDeductionCents,
   isJointSpouseReturn,
+  itemizableScheduleA,
   qualifyingChildUnder17Count,
   seniorCount,
   splitRefundableCredits,
@@ -134,7 +135,9 @@ export const ID_STATE_MODULE: StateModule<"ID"> = {
       return line5aCents;
     })();
     const idItemizedCents =
-      federal.usedItemizedDeduction && sch ? Math.max(0, sumSafeCents([federal.deductionCents, -saltAddbackCents])) : 0;
+      federal.usedItemizedDeduction && itemizableScheduleA(input, federal)
+        ? Math.max(0, sumSafeCents([federal.deductionCents, -saltAddbackCents]))
+        : 0;
     const mandatoryItemized = input.filingStatus === "mfs" && input.spouseItemizes === true;
     const idDeductionCents = mandatoryItemized ? idItemizedCents : Math.max(federalStandardCents, idItemizedCents);
     const subtraction = math.line(

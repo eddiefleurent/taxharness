@@ -53,17 +53,17 @@ export const EQUIVALENT_MUTANTS_EXPANDED: Readonly<Record<string, EquivalenceEnt
     mathEntry('internal Map key "age:undefined" vs "age:unknown" cannot collide with any numeric "age:<n>" or "id:<str>" key and is never exposed in outputs'),
   ['src/tax/health-exclusions.ts|calculateScheduleAMedicalAdditions|item.owner === "primary" ? usedPrimaryCents : item.owner === "spouse" ? usedSpouseCents : (usedDependentByInsured.get(depKey) ?? 0);|usedDependentByInsured.get(depKey) ?? 0->usedDependentByInsured.get(depKey)#1']:
     mathEntry("capLtcPremiumsCents declares default parameter priorUsedCapCents = 0, so passing undefined from a Map miss binds priorUsedCapCents to 0"),
-  ["src/tax/charitable-gifts.ts|computeGiftAnnuityBargainSaleGain|const saleBasis = transferFmv > 0 ? roundRational(BigInt(basis) * BigInt(cappedAnnuityPv), BigInt(transferFmv)) : 0;|0->1#2"]:
+  ["src/tax/core/charitable-gifts.ts|computeGiftAnnuityBargainSaleGain|const saleBasis = transferFmv > 0 ? roundRational(BigInt(basis) * BigInt(cappedAnnuityPv), BigInt(transferFmv)) : 0;|0->1#2"]:
     mathEntry("when transferFmv <= 0, cappedAnnuityPv <= 0 so Math.max(0, cappedAnnuityPv - saleBasis) === 0 for both saleBasis = 0 and saleBasis = 1"),
-  ["src/tax/charitable-gifts.ts|resolveGiftAnnuityScheduleDGain|if (raw.totalGainCents <= 0) return raw;|<=-><#1"]:
+  ["src/tax/core/charitable-gifts.ts|resolveGiftAnnuityScheduleDGain|if (raw.totalGainCents <= 0) return raw;|<=-><#1"]:
     mathEntry("when raw.totalGainCents === 0, raw is { shortTermGainCents: 0, longTermGainCents: 0, totalGainCents: 0 }, identical to either branch of the final return"),
-  ["src/tax/charitable-gifts.ts|calculateSpecializedCharitableGifts|const saleBasis = transferFmv > 0 ? roundRational(BigInt(basis) * BigInt(cappedAnnuityPv), BigInt(transferFmv)) : 0;|0->1#1"]:
+  ["src/tax/core/charitable-gifts.ts|calculateSpecializedCharitableGifts|const saleBasis = transferFmv > 0 ? roundRational(BigInt(basis) * BigInt(cappedAnnuityPv), BigInt(transferFmv)) : 0;|0->1#1"]:
     mathEntry("for non-negative integer transferFmv === 1: if annuityPv === 0 then cappedAnnuityPv === 0 and roundRational(0n, 1n) === 0; if annuityPv >= 1 then giftValue === 0 so Math.min(0, giftBasis) === 0 regardless of saleBasis"),
-  ["src/tax/charitable-gifts.ts|calculateSpecializedCharitableGifts|const saleBasis = transferFmv > 0 ? roundRational(BigInt(basis) * BigInt(cappedAnnuityPv), BigInt(transferFmv)) : 0;|0->1#2"]:
+  ["src/tax/core/charitable-gifts.ts|calculateSpecializedCharitableGifts|const saleBasis = transferFmv > 0 ? roundRational(BigInt(basis) * BigInt(cappedAnnuityPv), BigInt(transferFmv)) : 0;|0->1#2"]:
     mathEntry("when transferFmv === 0, giftValue = Math.max(0, 0 - annuityPv) === 0 so Math.min(0, giftBasis) === 0 for both saleBasis = 0 and saleBasis = 1"),
-  ["src/tax/charitable-gifts.ts|specializedCharitableWarnings|const saleBasis = transferFmv > 0 ? roundRational(BigInt(basis) * BigInt(cappedAnnuityPv), BigInt(transferFmv)) : 0;|0->1#1"]:
+  ["src/tax/core/charitable-gifts.ts|specializedCharitableWarnings|const saleBasis = transferFmv > 0 ? roundRational(BigInt(basis) * BigInt(cappedAnnuityPv), BigInt(transferFmv)) : 0;|0->1#1"]:
     mathEntry("for non-negative integer transferFmv === 1: if annuityPv === 0 then cappedAnnuityPv === 0 and roundRational(0n, 1n) === 0; if annuityPv >= 1 then giftValue === 0 so Math.min(0, giftBasis) === 0 regardless of saleBasis"),
-  ["src/tax/charitable-gifts.ts|specializedCharitableWarnings|const saleBasis = transferFmv > 0 ? roundRational(BigInt(basis) * BigInt(cappedAnnuityPv), BigInt(transferFmv)) : 0;|0->1#2"]:
+  ["src/tax/core/charitable-gifts.ts|specializedCharitableWarnings|const saleBasis = transferFmv > 0 ? roundRational(BigInt(basis) * BigInt(cappedAnnuityPv), BigInt(transferFmv)) : 0;|0->1#2"]:
     mathEntry("when transferFmv === 0, giftValue = Math.max(0, 0 - annuityPv) === 0 so Math.min(0, giftBasis) === 0 for both saleBasis = 0 and saleBasis = 1"),
   ["src/tax/qcd.ts|evaluateSpouseQcd|age70HalfOrOlder && Boolean(entry?.splitInterestElection) && !entry?.priorSplitInterestElectionUsed && splitInterestCapCents > 0;|>->>=#1"]:
     mathEntry("when splitInterestCapCents === 0, Math.min(splitInterestClaimedCents, 0) === 0 even if splitInterestEligible evaluates to true"),
@@ -256,4 +256,90 @@ export const EQUIVALENT_MUTANTS_EXPANDED: Readonly<Record<string, EquivalenceEnt
   ["src/tax/section-83i.ts|section83iW2Warnings|: electionDay < acquiredDay|<-><=#1"]: mathEntry(
     "this branch is only reached for an untimely election with both days defined, so delta is never 0 and < matches <=",
   ),
+  ["src/tax/occupation-rules.ts|calculatePublicSafety402l|if (premiumsCents <= 0) continue;|<=-><#1"]: mathEntry(
+    "when premiumsCents === 0, excludedCents = Math.min(remaining[owner], 0, baseTaxableCents) <= 0 and the immediate if (excludedCents <= 0) continue skips the form identically",
+  ),
+  ["src/tax/occupation-rules.ts|evaluateClergyTax|} else if (housingAllowanceCents > 0) {|>->>=#1"]: mathEntry(
+    "when housingAllowanceCents === 0 and !form4361Approved the function already returned undefined on line 75, so every non-4361 path reaching else if has housingAllowanceCents > 0",
+  ),
+  ["src/tax/form-8582-depreciation.ts|applyScheduleEDepreciation|const hasPassive = (input.passiveActivities?.length ?? 0) > 0;|input.passiveActivities?.length ?? 0->input.passiveActivities?.length#1"]:
+    mathEntry("in JavaScript, undefined > 0 evaluates to false identically to 0 > 0"),
+  ["src/tax/form-8582-depreciation.ts|applyScheduleEDepreciation|const hasPassive = (input.passiveActivities?.length ?? 0) > 0;|0->1#1"]:
+    mathEntry("hasPassive is only read in hasPassive && passiveActivities?.[0]; when input.passiveActivities is undefined, passiveActivities?.[0] is undefined so the conjunction remains false"),
+  ["src/tax/form-8582-depreciation.ts|applyScheduleEDepreciation|const hasPassive = (input.passiveActivities?.length ?? 0) > 0;|>->>=#1"]:
+    mathEntry("hasPassive is only read in hasPassive && passiveActivities?.[0]; when passiveActivities is empty, passiveActivities?.[0] is undefined so the conjunction remains false"),
+  ["src/tax/form-8582-depreciation.ts|applyScheduleEDepreciation|passiveActivities = (passiveActivities ?? []).map((a, i) =>|passiveActivities ?? []->passiveActivities#1"]:
+    mathEntry("inside the else branch of if (!activity) where activity = passiveActivities?.[index], passiveActivities is guaranteed to be a defined array"),
+  ["src/tax/form-8582-depreciation.ts|applyScheduleEDepreciation|const nonRoyalty = props.map((p, i) => (isScheduleERoyaltyProperty(p) ? -1 : i)).filter((i) => i >= 0);|1->2#1"]:
+    mathEntry("both -1 and -2 are negative sentinel indices filtered out identically by .filter((i) => i >= 0)"),
+  ["src/tax/form-8582-depreciation.ts|applyScheduleEDepreciation|} else if (props.length > 0) {|0->1#1"]:
+    mathEntry("preceding branches handle nonRoyalty.length === 1 and (props.length > 0 && nonRoyalty.length === 0), so reaching this branch with props.length > 0 implies nonRoyalty.length >= 2 and props.length >= 2"),
+  ["src/tax/form-8582-depreciation.ts|applyScheduleEDepreciation|} else if (hasPassive && passiveActivities?.[0]) {|&&->||#1"]:
+    mathEntry("passiveActivities is only mapped in place preserving array length and non-null object elements, so hasPassive === Boolean(passiveActivities?.[0]) unconditionally"),
+  ["src/tax/form-8582-depreciation.ts|applyScheduleEDepreciation|passiveActivities = (passiveActivities ?? []).map((a, i) =>|passiveActivities ?? []->passiveActivities#2"]:
+    mathEntry("guarded by hasPassive && passiveActivities?.[0], so passiveActivities is guaranteed to be a defined array"),
+  ["src/tax/se-benefits.ts|calculateSeRetirementDeduction|const remaining415cCents = Math.max(0, sumSafeCents([yearLimits.section415cLimitCents, -regularEmployeeDeferralCents]));|0->1#1"]:
+    mathEntry("regularEmployeeDeferralCents <= electiveDeferral402gCents < section415cLimitCents by statutory IRC 402(g)/415(c) structure, so section415cLimitCents - regularEmployeeDeferralCents is always strictly positive"),
+  ["src/tax/se-benefits.ts|calculateSeHealthInsuranceDeduction|health.eligibleMonths !== undefined && health.eligibleMonths < 12|&&->||#1"]:
+    mathEntry("when eligibleMonths is undefined, undefined < 12 is false so both conditions are false; when eligibleMonths === 12, applyRationalRate(cents, 12n, 12n) equals line-rounded cents identically"),
+  ["src/tax/se-benefits.ts|calculateSeHealthInsuranceDeduction|health.eligibleMonths !== undefined && health.eligibleMonths < 12|<-><=#1"]:
+    mathEntry("when eligibleMonths === 12, applyRationalRate(cents, 12n, 12n) equals line-rounded cents in both cents and wholeDollar modes"),
+  ["src/tax/se-benefits.ts|calculateSeHealthInsuranceDeduction|health.eligibleMonths !== undefined && health.eligibleMonths < 12|12->13#1"]:
+    mathEntry("eligibleMonths is bounded to calendar months 0..12, and at 12 applyRationalRate(cents, 12n, 12n) equals line-rounded cents identically"),
+  ["src/tax/schedule-c-safe-harbors.ts|allocatePercentCents|if (amountCents <= 0 || percent <= 0) return 0;|<=-><#1"]:
+    mathEntry("when amountCents === 0, applyRationalRate(0, scaled, 1_000_000n) === 0 and the percent >= 100 branch also returns 0"),
+  ["src/tax/schedule-c-safe-harbors.ts|allocatePercentCents|if (amountCents <= 0 || percent <= 0) return 0;|||->&&#1"]:
+    mathEntry("when either amountCents === 0 or percent === 0, falling through yields 0 * scaled or amount * 0 which rounds to 0 identically"),
+  ["src/tax/schedule-c-safe-harbors.ts|allocatePercentCents|if (amountCents <= 0 || percent <= 0) return 0;|<=-><#2"]:
+    mathEntry("when percent === 0, rateToRational(0) has num 0n so applyRationalRate(amountCents, 0n, 1_000_000n) === 0 identically"),
+  ["src/tax/schedule-c-safe-harbors.ts|allocatePercentCents|if (percent >= 100) return amountCents;|>=->>#1"]:
+    mathEntry("when percent === 100, scaled === 1_000_000n and applyRationalRate(amountCents, 1_000_000n, 1_000_000n) equals line-rounded amountCents"),
+  ["src/tax/schedule-c-safe-harbors.ts|allocatePercentCents|if (percent >= 100) return amountCents;|100->101#1"]:
+    mathEntry("business-use percentage is bounded to [0, 100], and at 100 applyRationalRate(amountCents, 1_000_000n, 1_000_000n) equals line-rounded amountCents"),
+  ["src/tax/schedule-c-safe-harbors.ts|calculateScheduleCDeMinimis|if (unitCents <= 0 || item.quantity <= 0) continue;|<=-><#2"]:
+    mathEntry("when item.quantity === 0, totalCents === 0 and incrementing item counts or totals by 0 leaves every accumulator unchanged"),
+  ["src/tax/schedule-c-safe-harbors.ts|calculateScheduleCDeMinimis|if (excludedOverThresholdCents > 0) {|0->1#1"]:
+    mathEntry("items are only added to excludedOverThresholdCents when unitCents > thresholdCents (>= 250_000) and quantity >= 1, so any positive excludedOverThresholdCents is >= 250_001 > 1"),
+  ["src/tax/schedule-c-safe-harbors.ts|calculateScheduleCAugustaRule|const grossRentCents = daysRented > 0 && dailyFairMarketRentCents > 0 ? Number(BigInt(daysRented) * BigInt(dailyFairMarketRentCents)) : 0;|>->>=#1"]:
+    mathEntry("when daysRented === 0, Number(0n * BigInt(dailyFairMarketRentCents)) === 0 identically"),
+  ["src/tax/schedule-c-safe-harbors.ts|calculateScheduleCAugustaRule|const grossRentCents = daysRented > 0 && dailyFairMarketRentCents > 0 ? Number(BigInt(daysRented) * BigInt(dailyFairMarketRentCents)) : 0;|&&->||#1"]:
+    mathEntry("for non-negative daysRented and dailyFairMarketRentCents, when either factor is 0 their product is 0 identically"),
+  ["src/tax/schedule-c-safe-harbors.ts|calculateScheduleCAugustaRule|const grossRentCents = daysRented > 0 && dailyFairMarketRentCents > 0 ? Number(BigInt(daysRented) * BigInt(dailyFairMarketRentCents)) : 0;|>->>=#2"]:
+    mathEntry("when dailyFairMarketRentCents === 0, Number(BigInt(daysRented) * 0n) === 0 identically"),
+  ["src/tax/schedule-c-safe-harbors.ts|calculateScheduleCAugustaRule|const linkedDays = linkedProp?.fairRentalDays ?? daysRented;|linkedProp?.fairRentalDays ?? daysRented->linkedProp?.fairRentalDays#1"]:
+    mathEntry("linkedDays is only read in daysRented > 14 || linkedDays > 14; when linkedProp?.fairRentalDays is undefined, daysRented > 14 || undefined > 14 is identical to daysRented > 14 || daysRented > 14"),
+  ["src/tax/schedule-c-breaks.ts|effectiveScheduleCCarAndTruckCents|const firstCents = firstMiles > 0 ? math.roundRational(BigInt(firstMiles) * BigInt(mileage.centsPerMileTenths), 10n) : 0;|>->>=#1"]:
+    mathEntry("when firstMiles === 0, math.roundRational(0n, 10n) === 0 identically"),
+  ["src/tax/schedule-c-breaks.ts|effectiveScheduleCCarAndTruckCents|secondMiles > 0 && mileage.secondHalfCentsPerMileTenths !== undefined|>->>=#1"]:
+    mathEntry("when secondMiles === 0 and secondHalfCentsPerMileTenths is defined, math.roundRational(0n, 10n) === 0 identically"),
+  ["src/tax/schedule-c-breaks.ts|effectiveScheduleCCarAndTruckCents|secondMiles > 0 && mileage.secondHalfCentsPerMileTenths !== undefined|&&->||#1"]:
+    mathEntry("secondHalfBusinessMiles returns 0 whenever secondHalfCentsPerMileTenths is undefined, so secondMiles > 0 implies secondHalfCentsPerMileTenths !== undefined, and secondMiles === 0 yields 0"),
+  ["src/tax/schedule-c-breaks.ts|calculateSection195StartupCosts|monthsInCurrentYear = Math.max(0, 13 - placed.month);|0->1#1"]:
+    mathEntry("parseStartupDate clamps placed.month to [1, 12], so 13 - placed.month is always in [1, 12] >= 1"),
+  ["src/tax/schedule-c-breaks.ts|calculateSection195StartupCosts|if (amortizableBasisCents > 0 && monthsInCurrentYear > 0) {|>->>=#1"]:
+    mathEntry("when amortizableBasisCents === 0, rawAmort = roundRational(0n, 180n) = 0 and Math.min(0, 0) === 0"),
+  ["src/tax/schedule-c-breaks.ts|calculateSection195StartupCosts|if (amortizableBasisCents > 0 && monthsInCurrentYear > 0) {|0->1#1"]:
+    mathEntry("when amortizableBasisCents === 1, monthsInCurrentYear <= 12 and amortizationMonths === 180 so roundRational(months, 180) === 0 in both cents and wholeDollar modes"),
+  ["src/tax/schedule-c-breaks.ts|calculateSection195StartupCosts|if (amortizableBasisCents > 0 && monthsInCurrentYear > 0) {|&&->||#1"]:
+    mathEntry("monthsInCurrentYear is always in [1, 12] here, and when amortizableBasisCents === 0 both rawAmort and Math.min(0, 0) equal 0"),
+  ["src/tax/schedule-c-breaks.ts|calculateSection195StartupCosts|if (amortizableBasisCents > 0 && monthsInCurrentYear > 0) {|>->>=#2"]:
+    mathEntry("monthsInCurrentYear is always in [1, 12] > 0 on the taxYear === placed.year branch"),
+  ["src/tax/schedule-c-breaks.ts|calculateSection195StartupCosts|} else if (taxYear > placed.year) {|>->>=#1"]:
+    mathEntry("the preceding if (taxYear === placed.year) branch handles equality, so taxYear !== placed.year whenever this else if is evaluated"),
+  ["src/tax/schedule-c-breaks.ts|calculateSection195StartupCosts|if (monthsInCurrentYear > 0 && remainingBasisCents > 0) {|>->>=#1"]:
+    mathEntry("when monthsInCurrentYear === 0, rawAmort = roundRational(0n, 180n) = 0 and Math.min(remainingBasisCents, 0) === 0"),
+  ["src/tax/schedule-c-breaks.ts|calculateSection195StartupCosts|if (monthsInCurrentYear > 0 && remainingBasisCents > 0) {|&&->||#1"]:
+    mathEntry("when either monthsInCurrentYear === 0 or remainingBasisCents === 0, Math.min(remainingBasisCents, rawAmort) === 0 identically"),
+  ["src/tax/schedule-c-breaks.ts|calculateSection195StartupCosts|if (monthsInCurrentYear > 0 && remainingBasisCents > 0) {|>->>=#2"]:
+    mathEntry("when remainingBasisCents === 0, Math.min(0, rawAmort) === 0 identically"),
+  ["src/tax/schedule-c-breaks.ts|resolveScheduleCBusinessForYear|...(creativeExpenses263AhCents > 0|>->>=#1"]:
+    mathEntry("pushing a zero-cent entry into extraOtherExpenses adds 0 to computeScheduleCBusinessAmounts totals and is removed by .filter((item) => item.amountCents > 0) in partVExpenses"),
+  ["src/tax/schedule-c-breaks.ts|resolveScheduleCBusinessForYear|...(startup && startup.immediateDeductionCents > 0|>->>=#1"]:
+    mathEntry("pushing a zero-cent entry into extraOtherExpenses adds 0 to computeScheduleCBusinessAmounts totals and is removed by .filter((item) => item.amountCents > 0) in partVExpenses"),
+  ["src/tax/schedule-c-breaks.ts|resolveScheduleCBusinessForYear|...(startup && startup.currentYearAmortizationCents > 0|>->>=#1"]:
+    mathEntry("pushing a zero-cent entry into extraOtherExpenses adds 0 to computeScheduleCBusinessAmounts totals and is removed by .filter((item) => item.amountCents > 0) in partVExpenses"),
+  ["src/tax/schedule-c-breaks.ts|resolveScheduleCBusinessForYear|rentOtherPropertyCents === business.rentOtherPropertyCents &&|===->!==#1"]:
+    mathEntry("safeHarbors.rentOtherPropertyDeltaCents is always 0 (Augusta rule is never deductible on Schedule C), so math.line(business.rentOtherPropertyCents) equals math.line(rentOtherPropertyCents) inside computeScheduleCBusinessAmounts in both branches"),
+  ["src/tax/schedule-c-breaks.ts|resolveScheduleCBusinessForYear|...extraOtherExpenses.filter((item) => item.amountCents > 0),|>->>=#1"]:
+    mathEntry("every element appended to extraOtherExpenses is already guarded by amountCents > 0, so extraOtherExpenses never contains a zero-cent item"),
 };

@@ -1,4 +1,4 @@
-"""Full Z3 model, proofs, and certified Bun-sync cases for src/tax/charitable-gifts.ts."""
+"""Full Z3 model, proofs, and certified Bun-sync cases for src/tax/core/charitable-gifts.ts."""
 
 from __future__ import annotations
 

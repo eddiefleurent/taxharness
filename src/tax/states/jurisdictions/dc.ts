@@ -9,6 +9,7 @@ import {
   federalSaltCapCents,
   filerCount,
   isMfsMandatoryItemized,
+  itemizableScheduleA,
   resolveStateScheduleAComponents,
   seniorCount,
   splitRefundableCredits,
@@ -80,7 +81,8 @@ function dcItemizedDeductionCents(input: TaxReturnInput, agiCents: number, feder
   const components = resolveStateScheduleAComponents(input, federal.agiCents, math, federal);
   const medicalFloorCents = mulRateHalfUp(Math.max(0, agiCents), 750, 10_000);
   const exemptMedicalCents = components ? Math.max(0, sumSafeCents([components.grossMedicalCents, -medicalFloorCents])) : 0;
-  const reducibleCents = Math.max(0, sumSafeCents([totalItemized, -exemptMedicalCents]));
+  const exemptInvestmentInterestCents = components ? Math.max(0, federal.investmentInterestCents ?? components.investmentInterestCents) : 0;
+  const reducibleCents = Math.max(0, sumSafeCents([totalItemized, -exemptMedicalCents, -exemptInvestmentInterestCents]));
   const maxReductionCents = math.applyRationalRate(reducibleCents, 80n, 100n);
   const excessReductionCents = math.applyRationalRate(sumSafeCents([agiCents, -startCents]), 5n, 100n);
   return Math.max(0, sumSafeCents([totalItemized, -Math.min(maxReductionCents, excessReductionCents)]));
@@ -92,7 +94,8 @@ function calculateDc(input: TaxReturnInput, federal: StateFederalContext, math: 
     0,
     sumSafeCents([stateAgiCents(federal, math), -(federal.socialSecurityTaxableCents ?? 0), -obbbSubtractionCents]),
   );
-  const usingItemized = isMfsMandatoryItemized(input) || (federal.usedItemizedDeduction === true && Boolean(input.scheduleA));
+  const usingItemized =
+    isMfsMandatoryItemized(input) || (federal.usedItemizedDeduction === true && Boolean(itemizableScheduleA(input, federal)));
   const seniorAdditionalPerPersonCents = DC_SENIOR_ADDITIONAL[input.taxYear][DC_SENIOR_TIER[input.filingStatus]];
   const blindCount = Number(input.primaryBlind === true) + Number(filerCount(input) === 2 && input.spouseBlind === true);
   const standardCents = sumSafeCents([

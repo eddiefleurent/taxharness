@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
+import { resolveFormalCacheMode } from "./cache-mode.js";
 import { resolveNodeVersion } from "./runtime-version.js";
 
 export const FORMAL_CACHE_SCHEMA_VERSION = "formal-cache-v1";
@@ -61,9 +62,7 @@ export function resolveFormalCacheDir(cacheDir?: string, env: NodeJS.ProcessEnv 
 }
 
 export function shouldBypassFormalCache(env: NodeJS.ProcessEnv = process.env): boolean {
-  if (env.TAXHARNESS_FORMAL_NOCACHE === "1") return true;
-  if (env.GITHUB_EVENT_NAME === "push" || env.GITHUB_EVENT_NAME === "schedule") return true;
-  return false;
+  return resolveFormalCacheMode(env) === "bypass";
 }
 
 function safeCheckName(name: string): string {
@@ -310,7 +309,8 @@ export async function withFormalCache<T>(
   runFn: () => Promise<FormalCacheRunOutput<T>>,
 ): Promise<FormalCacheResult<T>> {
   const env = spec.env ?? process.env;
-  if (shouldBypassFormalCache(env)) {
+  const mode = resolveFormalCacheMode(env);
+  if (mode === "bypass") {
     const out = await runFn();
     return { hit: false, bypassed: true, key: null, entry: null, value: out.value };
   }
@@ -326,9 +326,9 @@ export async function withFormalCache<T>(
     }
     throw error;
   }
-  const cached = readFormalCache(cacheDir, spec.name, key);
-  if (cached) {
-    return { hit: true, bypassed: false, key, entry: cached, value: null };
+  if (mode === "read-write") {
+    const cached = readFormalCache(cacheDir, spec.name, key);
+    if (cached) return { hit: true, bypassed: false, key, entry: cached, value: null };
   }
 
   const out = await runFn();

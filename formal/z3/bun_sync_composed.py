@@ -5,12 +5,12 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from z3 import And, Int, IntVal, Not, Or, simplify
+from z3 import And, If, Int, IntVal, Not, Or, simplify, substitute
 
 from anchors import AnchorDrift, check_snippets
 from common import (
     CheckError, ROOT, ROUNDING_MODES, _line_nonneg as line, _round_nonneg as rate,
-    concrete_values, expect_counterexample, prove, read,
+    _max0 as pos, concrete_values, expect_counterexample, prove, read,
 )
 from composed_federal import PROFILES, SS_CAP, STATUS, YEAR, federal_model
 
@@ -54,6 +54,32 @@ def draft(profile, money, mode, force):
     }
 
 
+GIFT_ANNUITIES = ((5_000_000, 2_000_049, 2_000_000), (3_000_050, 100_000, 4_000_000), (1_000_000, 0, 600_000))
+
+
+def gift_annuity_rows(mode):
+    fmv, basis, value = Int("cga_fmv"), Int("cga_basis"), Int("cga_value")
+    capped = If(value < fmv, value, fmv)
+    lined_fmv, lined_basis, lined_capped = (line(v, mode) for v in (fmv, basis, capped))
+    gain = pos(lined_capped - rate(lined_basis * lined_capped, lined_fmv, mode))
+    prove(f"composed gift annuity {mode} gain is non-negative and bounded by the annuity value", [
+        fmv >= 100, basis >= 0, value >= 0, basis <= fmv, Not(And(gain >= 0, gain <= lined_capped)),
+    ])
+    rows = []
+    for index, (transfer, adjusted, annuity) in enumerate(GIFT_ANNUITIES):
+        expected = simplify(substitute(gain, (fmv, IntVal(transfer)), (basis, IntVal(adjusted)), (value, IntVal(annuity))))
+        base = {"taxYear": YEAR, "filingStatus": STATUS, "state": "none", "roundingMode": mode}
+        gift = {"charitableGiftAnnuity": {
+            "propertyType": "appreciated_property", "transferFmvCents": transfer,
+            "adjustedBasisCents": adjusted, "annuityPresentValueCents": annuity,
+        }}
+        rows.append(dict(
+            name=f"gift annuity gain {mode} {index}", input={**base, "scheduleA": gift}, baselineInput=base,
+            expected={"federal.totalIncomeCents": expected.as_long()},
+        ))
+    return rows
+
+
 def check_composed_anchors():
     snippets = {
         "src/tax/oil-gas-fixed-point.ts": [
@@ -84,6 +110,7 @@ def prove_composed_federal(tables):
     table = next(t for t in tables if t["year"] == YEAR and t["status"] == STATUS)
     rows = []
     for mode in ROUNDING_MODES:
+        rows.extend(gift_annuity_rows(mode))
         mode_rows = []
         for name, profile in PROFILES.items():
             xs = [Int(f"settlement_{i}") for i in range(5)]

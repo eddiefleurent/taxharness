@@ -1,10 +1,10 @@
-import { form8949AdjustmentCents, form8949GainLossCents } from "./core/capital-adjustments.js";
-import { healthGivingParamsFor } from "./core/individual-breaks-params.js";
-import type { LineMath } from "./core/line-math.js";
-import { formatUsd, sumSafeCents } from "./core/money.js";
-import type { ReturnTaxParams } from "./core/params.js";
-import type { ScheduleAInput, TaxReturnInput } from "./core/schemas.js";
-import type { EngineWarning } from "./guards.js";
+import { form8949AdjustmentCents, form8949GainLossCents } from "./capital-adjustments.js";
+import type { EngineWarning } from "./engine-warning.js";
+import { healthGivingParamsFor } from "./individual-breaks-params.js";
+import type { LineMath } from "./line-math.js";
+import { formatUsd, sumSafeCents } from "./money.js";
+import type { ReturnTaxParams } from "./params.js";
+import type { ScheduleAInput, TaxReturnInput } from "./schemas.js";
 
 const FORM_8283_SECTION_A_THRESHOLD_CENTS = 50_000;
 const FORM_8283_APPRAISAL_THRESHOLD_CENTS = 500_000;

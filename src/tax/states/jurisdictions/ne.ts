@@ -10,6 +10,7 @@ import {
   exemptionCount,
   federalTreasuryIncomeCents,
   isJointSpouseReturn,
+  itemizableScheduleA,
   resolveStateDeduction,
   seniorCount,
   splitRefundableCredits,
@@ -109,7 +110,7 @@ const NE_RESIDENT_MODULE: StateModule<"NE"> = {
           })()
         : 0;
     const neItemizedCents =
-      federal.usedItemizedDeduction === true && input.scheduleA
+      federal.usedItemizedDeduction === true && itemizableScheduleA(input, federal)
         ? Math.max(0, sumSafeCents([federal.deductionCents, -neStateIncomeTaxAddbackCents]))
         : 0;
     const { deductionCents, usedItemized } = resolveStateDeduction(input, standardDeductionCents, neItemizedCents);

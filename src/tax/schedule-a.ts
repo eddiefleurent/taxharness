@@ -1,4 +1,4 @@
-import { calculateSpecializedCharitableGifts, specializedCharitableWarnings } from "./charitable-gifts.js";
+import { calculateSpecializedCharitableGifts, specializedCharitableWarnings } from "./core/charitable-gifts.js";
 import { saltLimitForMagiCents, saltMagiCents } from "./core/index.js";
 import type { LineMath } from "./core/line-math.js";
 import { allocateProportionallyExact, sumSafeCents } from "./core/money.js";

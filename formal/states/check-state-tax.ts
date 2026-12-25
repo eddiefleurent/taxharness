@@ -1222,10 +1222,11 @@ function verifyTargetedStateProfiles(): number {
       };
       const maRes = calculateReturn(maBaseDraft);
       validateAccounting(maRes, { state: "MA", taxYear, filingStatus: "single" }, mode, maRes.federal.agiCents, true);
+      const maCharityCents = taxYear >= 2026 ? 4_350_000 : 5_000_000;
       const maExpectedSurtax =
         surtaxThresh === undefined
           ? 0
-          : bigRational(Math.max(0, maRes.state.taxableIncomeCents - 5_000_000 - surtaxThresh), 40_000n, 1_000_000n, mode);
+          : bigRational(Math.max(0, maRes.state.taxableIncomeCents - maCharityCents - surtaxThresh), 40_000n, 1_000_000n, mode);
       assert.equal(maRes.state.lines.find((l) => l.line === "4")?.amountCents, maExpectedSurtax, `MA Form 1 surtax after charity ${taxYear}/${mode}`);
 
       const maNrRes = calculateReturn({
@@ -1235,10 +1236,11 @@ function verifyTargetedStateProfiles(): number {
       });
       const maNrRow = maNrRes.stateReturns?.[0];
       assert.ok(maNrRow, `missing MA NR row ${taxYear}/${mode}`);
+      const maNrCharityCents = taxYear >= 2026 ? 1_850_000 : 2_500_000;
       const maNrExpectedSurtax =
         surtaxThresh === undefined
           ? 0
-          : bigRational(Math.max(0, maNrRow.taxableIncomeCents - 2_500_000 - surtaxThresh), 40_000n, 1_000_000n, mode);
+          : bigRational(Math.max(0, maNrRow.taxableIncomeCents - maNrCharityCents - surtaxThresh), 40_000n, 1_000_000n, mode);
       assert.equal(maNrRow.lines.find((l) => l.line === "32b")?.amountCents, maNrExpectedSurtax, `MA Form 1-NR/PY surtax after charity ${taxYear}/${mode}`);
       checks += 2;
     }

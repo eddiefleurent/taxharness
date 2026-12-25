@@ -142,7 +142,8 @@ describe("NC MFS mortgage and property tax cap", () => {
             },
           }),
         );
-        const expectedItemized = Math.min(mortgageCents + propertyTaxCents, d(10_000)) + charityCents;
+        const effectiveCharity = taxYear >= 2026 ? Math.max(0, charityCents - d(600)) : charityCents;
+        const expectedItemized = Math.min(mortgageCents + propertyTaxCents, d(10_000)) + effectiveCharity;
         const expectedDeduction = Math.max(d(12_750), expectedItemized);
         expect(lineOf(result, "11")).toBe(expectedDeduction);
         const capWarning = result.state.warnings.find((w) => w.code === "NC_MFS_MORTGAGE_PROPERTY_CAP_REVIEW");

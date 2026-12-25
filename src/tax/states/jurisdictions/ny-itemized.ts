@@ -37,7 +37,7 @@ export function nyItemizedDeductionDetail(input: TaxReturnInput, federal: StateF
     mortgageMode: "pre2018",
     gamblingMode: "uncapped90",
   });
-  const charityCents = sumSafeCents([Math.max(0, components.charitableCashCents), Math.max(0, components.charitableNonCashCents)]);
+  const charityCents = Math.max(0, federal.charitableDeductionCents ?? components.charitableDeductibleCents);
   const mortgageDetail = pre2018MortgageInterestDetail(input, components, math, true);
   const uncappedRaw = sumSafeCents([raw, mortgageDetail.uncappedCents, -mortgageDetail.allowedCents]);
   return {

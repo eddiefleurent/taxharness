@@ -1,0 +1,271 @@
+"""Z3 proofs and Bun replay for the shared state itemized deduction helpers.
+
+Anchored on `src/tax/states/itemized-deductions.ts`:
+- `cappedCharitableDeductionCents` 60/50/30 percent ceilings and floor ordering
+- `stateItemizedDeductionCents` component sum, investment interest, and overrides
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+
+from z3 import And, BoolVal, If, Implies, Int, Ints, IntVal, Not, Or
+
+from anchors import AnchorDrift, check_snippets
+from common import (
+    ROOT,
+    ROUNDING_MODES,
+    CheckError,
+    concrete_values,
+    expect_counterexample,
+    nonnegative_line,
+    prove,
+    rate_nonnegative,
+    read,
+    z3_round_half_up_nonneg,
+    zmax,
+    zmin,
+)
+from state_anchor_definitions import STATE_ITEMIZED_DEDUCTIONS_ANCHORS
+
+CHARITY_POOLS = ("cash", "nc30", "nc50", "cons")
+CHARITY_MUTANTS = ("skip_floor", "skip_cash_ceiling", "noncash30_ignores_shared_room")
+SUM_MUTANTS = ("drop_investment_interest", "ignore_federal_charity", "require_entered_schedule_a", "skip_total_cap")
+SUM_FIELDS = (
+    "gross", "ltc", "mortgage", "beforeMcc", "interest", "otherTaxes", "charity",
+    "gambling", "gamblingUncapped", "other", "realEstate", "personal", "salt",
+)
+
+
+def state_charity_model(pools, extra_cash, farmer, floor, agi, mode: str, mutant: str | None = None):
+    lined = {name: nonnegative_line(pools[name], mode) for name in CHARITY_POOLS}
+    lined["cash"] = lined["cash"] + zmax(0, extra_cash)
+    remaining = IntVal(0) if mutant == "skip_floor" else zmax(0, floor)
+    after = {}
+    for name in ("nc30", "cons", "nc50", "cash"):
+        used = zmin(remaining, lined[name])
+        after[name] = lined[name] - used
+        remaining = remaining - used
+
+    positive_agi = zmax(0, agi)
+    sixty, half, thirty = (rate_nonnegative(positive_agi, n, d, mode) for n, d in ((3, 5), (1, 2), (3, 10)))
+    cash = after["cash"] if mutant == "skip_cash_ceiling" else zmin(after["cash"], sixty)
+    room = zmax(0, half - cash)
+    nc50 = zmin(after["nc50"], room)
+    nc30 = zmin(after["nc30"], thirty)
+    if mutant != "noncash30_ignores_shared_room":
+        nc30 = zmin(nc30, zmax(0, room - nc50))
+    ceiling = If(farmer, positive_agi, half)
+    cons = zmin(after["cons"], zmax(0, ceiling - cash - nc50 - nc30))
+    return cash + nc50 + nc30 + cons
+
+
+def state_itemized_sum_model(v, flags, caps, agi, floor_bps, mutant: str | None = None, mode: str = "cents"):
+    has_sch = flags["hasScheduleA"]
+    entered = has_sch if mutant == "require_entered_schedule_a" else Or(has_sch, v["interest"] > 0)
+
+    def capped(value, name):
+        return zmin(value, caps[name]) if name in caps else value
+
+    def tax_line(name):
+        return If(has_sch, nonnegative_line(v[name], mode), IntVal(0))
+
+    gross = v["gross"] if flags["includeLtc"] else zmax(0, v["gross"] - v["ltc"])
+    medical = zmax(0, gross - z3_round_half_up_nonneg(zmax(0, agi) * floor_bps, 10_000))
+    mortgage = capped(zmax(0, v["beforeMcc"] if flags["useBeforeMcc"] else v["mortgage"]), "mortgage")
+    property_taxes = capped(
+        If(flags["includeRealEstate"], tax_line("realEstate"), 0)
+        + If(flags["includePersonal"], tax_line("personal"), 0),
+        "realEstate",
+    )
+    interest_source = flags.get("federalInterest", v["interest"])
+    interest = If(flags["includeInterest"], zmax(0, interest_source), 0)
+    if mutant == "drop_investment_interest":
+        interest = IntVal(0)
+    charity_source = v["charity"] if mutant == "ignore_federal_charity" else flags.get("federalCharity", v["charity"])
+    total = (
+        medical
+        + capped(mortgage + property_taxes, "mortgageAndProperty")
+        + interest
+        + If(flags["includeOtherTaxes"], zmax(0, v["otherTaxes"]), 0)
+        + capped(If(flags["includeSalt"], tax_line("salt"), 0), "salt")
+        + If(flags["includeCharitable"], zmax(0, charity_source), 0)
+        + If(flags["includeGambling"], v["gamblingUncapped"] if flags["uncapped90"] else v["gambling"], 0)
+        + If(flags["includeOther"], zmax(0, v["other"]), 0)
+    )
+    if mutant != "skip_total_cap":
+        total = capped(total, "total")
+    return If(entered, total, IntVal(0))
+
+
+def _prove_charity() -> None:
+    pools = dict(zip(CHARITY_POOLS, Ints("sic_cash sic_nc30 sic_nc50 sic_cons"), strict=True))
+    extra, floor, higher_floor, agi = Ints("sic_extra sic_floor sic_higher_floor sic_agi")
+    farmer = BoolVal(False)
+    domain = [*(term >= 0 for term in pools.values()), extra >= 0, floor >= 0, higher_floor >= floor, agi >= 0]
+    for mode in ROUNDING_MODES:
+        for farmer in (BoolVal(False), BoolVal(True)):
+            total = state_charity_model(pools, extra, farmer, floor, agi, mode)
+            entered = sum(nonnegative_line(term, mode) for term in pools.values()) + extra
+            ceiling = zmax(
+                rate_nonnegative(agi, 3, 5, mode),
+                If(farmer, agi, rate_nonnegative(agi, 1, 2, mode)),
+            )
+            law = And(total >= 0, total <= ceiling, total <= zmax(0, entered - floor))
+            prove(f"state charity {mode} farmer={farmer} bounded by ceilings and gifts above floor", [*domain, Not(law)])
+    total = state_charity_model(pools, extra, BoolVal(False), floor, agi, "cents")
+    zero = dict.fromkeys(CHARITY_POOLS, IntVal(0))
+    for mutant, gifts in (
+        ("skip_floor", [pools["cash"] == 10_000, pools["nc30"] == 0, floor == 500, agi == 1_000_000]),
+        ("skip_cash_ceiling", [pools["cash"] == 900_000, pools["nc30"] == 0, floor == 0, agi == 1_000_000]),
+        ("noncash30_ignores_shared_room", [pools["cash"] == 450_000, pools["nc30"] == 300_000, floor == 0, agi == 1_000_000]),
+    ):
+        fixed = [*gifts, pools["nc50"] == zero["nc50"], pools["cons"] == zero["cons"], extra == 0]
+        broken = state_charity_model(pools, extra, BoolVal(False), floor, agi, "cents", mutant=mutant)
+        expect_counterexample(f"state charity mutant {mutant}", [*fixed, Not(broken == total)])
+
+
+def _symbolic_sum_inputs():
+    v = {name: Int(f"sis_{name}") for name in SUM_FIELDS}
+    flags = {
+        name: BoolVal(True)
+        for name in (
+            "includeLtc", "includeRealEstate", "includePersonal", "includeInterest", "includeOtherTaxes",
+            "includeSalt", "includeCharitable", "includeGambling", "includeOther",
+        )
+    }
+    flags.update(useBeforeMcc=BoolVal(False), uncapped90=BoolVal(False), hasScheduleA=BoolVal(True))
+    return v, flags
+
+
+def _prove_sum() -> None:
+    v, flags = _symbolic_sum_inputs()
+    agi, cap, federal_interest, federal_charity = Ints("sis_agi sis_cap sis_fed_interest sis_fed_charity")
+    domain = [*(term >= 0 for term in v.values()), agi >= 0, cap >= 0, federal_interest >= 0, federal_charity >= 0]
+    base = state_itemized_sum_model(v, flags, {}, agi, 750)
+    without = state_itemized_sum_model(v, {**flags, "includeInterest": BoolVal(False)}, {}, agi, 750)
+    capped = state_itemized_sum_model(v, flags, {"total": cap}, agi, 750)
+    prove("state itemized sum adds investment interest exactly once", [*domain, Not(base - without == v["interest"])])
+    prove("state itemized total cap bounds a non-negative deduction", [*domain, Not(And(capped >= 0, capped <= cap, capped <= base))])
+    overridden = state_itemized_sum_model(
+        v, {**flags, "federalInterest": federal_interest, "federalCharity": federal_charity}, {}, agi, 750,
+    )
+    prove(
+        "state itemized federal interest and charity replace component amounts",
+        [*domain, Not(overridden == base - v["interest"] - v["charity"] + federal_interest + federal_charity)],
+    )
+    absent = {**flags, "hasScheduleA": BoolVal(False)}
+    no_sch = state_itemized_sum_model(v, absent, {}, agi, 750)
+    prove(
+        "state itemized without entered Schedule A keeps investment interest and drops to zero without it",
+        [*domain, Not(And(Implies(v["interest"] == 0, no_sch == 0), Implies(v["interest"] > 0, no_sch >= v["interest"])))],
+    )
+    fixed = [*domain, v["interest"] == 700, v["charity"] == 900, federal_charity == 400, agi == 0, cap == 100]
+    fed_flags = {**flags, "federalCharity": federal_charity}
+    for mutant, use_flags, use_caps in (
+        ("drop_investment_interest", flags, {}),
+        ("ignore_federal_charity", fed_flags, {}),
+        ("require_entered_schedule_a", absent, {}),
+        ("skip_total_cap", flags, {"total": cap}),
+    ):
+        good = state_itemized_sum_model(v, use_flags, use_caps, agi, 750)
+        broken = state_itemized_sum_model(v, use_flags, use_caps, agi, 750, mutant=mutant)
+        expect_counterexample(f"state itemized mutant {mutant}", [*fixed, Not(good == broken)])
+
+
+def prove_state_itemized_deductions() -> None:
+    try:
+        check_snippets(
+            STATE_ITEMIZED_DEDUCTIONS_ANCHORS,
+            {path: read(path) for path in STATE_ITEMIZED_DEDUCTIONS_ANCHORS},
+        )
+    except AnchorDrift as exc:
+        raise CheckError(3, str(exc)) from exc
+    _prove_charity()
+    _prove_sum()
+
+
+def _charity_row(vec: dict, mutant: str | None = None) -> int:
+    pools = {name: IntVal(vec[name]) for name in CHARITY_POOLS}
+    mode = vec["mode"]
+    floor = rate_nonnegative(zmax(0, IntVal(vec["agi"])), 1, 200, mode)
+    total = state_charity_model(
+        pools, IntVal(0), BoolVal(vec["farmer"]), floor, IntVal(vec["agi"]), mode, mutant=mutant,
+    )
+    return concrete_values({"total": total})["total"]
+
+
+def _sum_row(vec: dict, mutant: str | None = None) -> int:
+    values = {name: IntVal(vec["values"][name]) for name in SUM_FIELDS}
+    flags = {name: BoolVal(value) for name, value in vec["flags"].items()}
+    for name in ("federalInterest", "federalCharity"):
+        if name in vec["federal"]:
+            flags[name] = IntVal(vec["federal"][name])
+    caps = {name: IntVal(value) for name, value in vec["caps"].items()}
+    total = state_itemized_sum_model(
+        values, flags, caps, IntVal(vec["agi"]), IntVal(vec["floorBps"]), mutant=mutant, mode=vec["mode"],
+    )
+    return concrete_values({"total": total})["total"]
+
+
+def _charity_vectors() -> list[dict]:
+    scenarios = (
+        dict(agi=10_000_000, cash=9_000_049, nc30=0, nc50=0, cons=0, farmer=False),
+        dict(agi=10_000_000, cash=4_500_000, nc30=3_000_050, nc50=0, cons=0, farmer=False),
+        dict(agi=10_000_000, cash=1_000_050, nc30=20_000, nc50=15_000, cons=0, farmer=False),
+        dict(agi=10_000_000, cash=2_000_000, nc30=1_000_000, nc50=4_000_000, cons=3_000_000, farmer=False),
+        dict(agi=10_000_000, cash=2_000_000, nc30=0, nc50=0, cons=20_000_000, farmer=True),
+        dict(agi=-500, cash=1_000, nc30=1_000, nc50=1_000, cons=0, farmer=False),
+    )
+    return [dict(mode=mode, **scenario) for mode in ROUNDING_MODES for scenario in scenarios]
+
+
+def _sum_vectors() -> list[dict]:
+    values = dict(
+        gross=1_200_000, ltc=200_000, mortgage=800_000, beforeMcc=900_000, interest=70_000, otherTaxes=30_000,
+        charity=500_000, gambling=90_000, gamblingUncapped=100_000, other=40_000, realEstate=600_049,
+        personal=50_050, salt=450_000,
+    )
+    on = dict(
+        hasScheduleA=True, includeLtc=True, includeRealEstate=True, includePersonal=True, includeInterest=True,
+        includeOtherTaxes=True, includeSalt=True, includeCharitable=True, includeGambling=True, includeOther=True,
+        useBeforeMcc=False, uncapped90=False,
+    )
+    off = {**on, **{name: False for name in on if name.startswith("include")}}
+    base = dict(values=values, flags=on, federal={}, caps={}, agi=10_000_000, floorBps=750)
+    scenarios = (
+        base,
+        {**base, "flags": off},
+        {**base, "flags": {**on, "useBeforeMcc": True, "uncapped90": True}, "floorBps": 1000},
+        {**base, "federal": dict(federalInterest=123_400, federalCharity=222_200)},
+        {**base, "caps": dict(mortgage=500_000, realEstate=400_000, mortgageAndProperty=850_000, salt=100_000)},
+        {**base, "caps": dict(total=1_000_000)},
+        {**base, "flags": {**on, "hasScheduleA": False}},
+        {**base, "flags": {**on, "hasScheduleA": False}, "values": {**values, "interest": 0}},
+    )
+    return [dict(mode=mode, **scenario) for mode in ROUNDING_MODES for scenario in scenarios]
+
+
+def replay_state_itemized_deductions() -> None:
+    charity = [dict(vector=v, expected=_charity_row(v)) for v in _charity_vectors()]
+    sums = [dict(vector=v, expected=_sum_row(v)) for v in _sum_vectors()]
+    for mutants, rows, model in ((CHARITY_MUTANTS, charity, _charity_row), (SUM_MUTANTS, sums, _sum_row)):
+        for mutant in mutants:
+            if not any(model(row["vector"], mutant) != row["expected"] for row in rows):
+                raise CheckError(3, f"State itemized replay does not distinguish {mutant} mutant")
+    try:
+        completed = subprocess.run(
+            ["bun", str(Path(__file__).with_name("bun_sync_state_brackets.js"))],
+            input=json.dumps(dict(rows=[], charityRows=charity, itemizedRows=sums)),
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise CheckError(3, f"State itemized Bun invocation failed: {exc}") from exc
+    if completed.returncode or json.loads(completed.stdout) != len(charity) + len(sums):
+        raise CheckError(3, f"State itemized Bun replay failed: {completed.stderr or completed.stdout}")
+    print(f"  State itemized replay: {len(charity)} charity caps and {len(sums)} component sum cases")

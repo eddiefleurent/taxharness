@@ -15,10 +15,13 @@ export const BUSINESS_LOSS_QBI_TARGETS = [
 
 export const DEDUCTION_ELECTION_TARGETS = [
   "src/tax/capital-loss-special.ts",
-  "src/tax/charitable-gifts.ts",
+  "src/tax/core/charitable-gifts.ts",
   "src/tax/core/elective-deferrals.ts",
   "src/tax/form-8824-section121.ts",
   "src/tax/irc-1341.ts",
+  "src/tax/rental-safe-harbors.ts",
+  "src/tax/schedule-c-breaks.ts",
+  "src/tax/schedule-c-safe-harbors.ts",
   "src/tax/section-1045.ts",
   "src/tax/section-83i.ts",
   "src/tax/special-adjustments.ts",
@@ -27,7 +30,7 @@ export const DEDUCTION_ELECTION_TARGETS = [
 ] as const;
 
 export const CORE_FEDERAL_SYNC_TARGETS = [
-  "src/tax/charitable-gifts.ts",
+  "src/tax/core/charitable-gifts.ts",
   "src/tax/dependent-credits.ts",
   "src/tax/health-exclusions.ts",
   "src/tax/qcd.ts",
@@ -66,6 +69,15 @@ export const CREDIT_CARRYOVER_SYNC_TARGETS = [
   "src/tax/form-5695.ts",
 ] as const;
 
+export const BUSINESS_DEDUCTIONS_SYNC_TARGETS = [
+  "src/tax/form-8582-depreciation.ts",
+  "src/tax/occupation-rules.ts",
+  "src/tax/rental-safe-harbors.ts",
+  "src/tax/schedule-c-breaks.ts",
+  "src/tax/schedule-c-safe-harbors.ts",
+  "src/tax/se-benefits.ts",
+] as const;
+
 export const FORM_5329_TARGETS = [
   "src/tax/form-5329-ira-excess.ts",
   "src/tax/form-5329-part1.ts",
@@ -93,6 +105,7 @@ export const LOSS_AMENDMENT_TARGETS = [
   "src/tax/nol-carryforward.ts",
   "src/tax/pre-nol-deductions.ts",
   "src/tax/se-benefits-businesses.ts",
+  "src/tax/se-benefits.ts",
   "src/tax/section-1244.ts",
 ] as const;
 
@@ -102,6 +115,7 @@ export const RECONCILER_TARGETS = [
   "src/tax/form-2555.ts",
   "src/tax/form-6198.ts",
   "src/tax/form-7203.ts",
+  "src/tax/form-8582-depreciation.ts",
   "src/tax/form-8801.ts",
   "src/tax/form-8863-merge.ts",
   "src/tax/form-8949-allocation.ts",

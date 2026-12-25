@@ -22,7 +22,6 @@ import { TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 
 const record = z.record(z.string(), z.unknown());
 const tempDirs: string[] = [];
-const savedEnv = { OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY };
 
 function makeTempDir(prefix: string): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
@@ -44,8 +43,7 @@ function payloadOf(result: McpToolCallResult): Record<string, unknown> {
 
 afterEach(() => {
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-  if (savedEnv.OPENROUTER_API_KEY === undefined) delete process.env.OPENROUTER_API_KEY;
-  else process.env.OPENROUTER_API_KEY = savedEnv.OPENROUTER_API_KEY;
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
@@ -203,7 +201,7 @@ describe("BYOK ownerHints parity and form1099Qs counts", () => {
     const dir = makeTempDir("taxharness-byok-owner-");
     const pdfPath = join(dir, "q529.pdf");
     await createSamplePdf(pdfPath, "Form 1099-Q Payments From Qualified Education Programs");
-    process.env.OPENROUTER_API_KEY = "sk-or-test-key";
+    vi.stubEnv("OPENROUTER_API_KEY", "sk-or-test-key");
 
     const oversizedChars = await dispatchLocalIngestFiles({ paths: [pdfPath], useByokAi: true, primaryNames: "A".repeat(8193) });
     expect(oversizedChars.isError).toBe(true);

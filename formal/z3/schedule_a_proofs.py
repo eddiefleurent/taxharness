@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from z3 import And, Bool, If, Implies, Ints, IntVal, Not, Or
+from z3 import And, Bool, BoolVal, If, Implies, Ints, IntVal, Not, Or
 
 from common import ROUNDING_MODES, SALT_LIMITS, expect_counterexample, nonnegative_line, prove, rate_nonnegative, zmax, zmin
+from itemized_deductions_state import state_charity_model
 from schedule_a import (
     boat_or_rv_qualified_z3,
     charitable_after_floor,
@@ -55,6 +56,19 @@ def prove_schedule_a(tables: list[dict]) -> None:
         *charitable_domain, more_cash >= cash, more_noncash >= noncash,
         Not(And(total <= more_cash_total, total <= more_noncash_total)),
     ])
+    state_pools = {"cash": cash, "nc30": noncash, "nc50": IntVal(0), "cons": IntVal(0)}
+    for mode in ROUNDING_MODES:
+        lined_cash, lined_noncash, agi_cap = nonnegative_line(cash, mode), nonnegative_line(noncash, mode), zmax(0, agi)
+        federal_total = sum(charitable_before_floor(
+            *charitable_after_floor(lined_cash, lined_noncash, floor),
+            rate_nonnegative(agi_cap, 3, 5, mode),
+            rate_nonnegative(agi_cap, 3, 10, mode),
+            rate_nonnegative(agi_cap, 1, 2, mode),
+        ))
+        state_total = state_charity_model(state_pools, IntVal(0), BoolVal(False), floor, agi, mode)
+        prove(f"schedule-a {mode} charitable cap matches the state helper for cash and 30 percent gifts", [
+            cash >= 0, noncash >= 0, floor >= 0, Not(federal_total == state_total),
+        ])
     salts_s, real_est_s, personal_s, mort_s, other_s, ibi_s, more_ibi_s, top_br_s = Ints(
         "saltsSA realEstSA personalSA mortSA otherSA ibiSA moreIbiSA topBrSA"
     )

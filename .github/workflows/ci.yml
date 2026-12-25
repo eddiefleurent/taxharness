@@ -53,8 +53,11 @@ jobs:
 
       - name: Set up Bun and install dependencies
         uses: ./.github/actions/setup-bun
+        with:
+          with-node: ${{ matrix.lane == 'checks' && 'true' || 'false' }}
 
       - name: Cache IRS form templates
+        id: irs-forms-cache
         if: ${{ !startsWith(matrix.lane, 'mutation:') }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -63,18 +66,39 @@ jobs:
           restore-keys: irs-forms-${{ runner.os }}-
 
       - name: Fetch IRS form templates
-        if: ${{ !startsWith(matrix.lane, 'mutation:') }}
+        if: ${{ !startsWith(matrix.lane, 'mutation:') && steps.irs-forms-cache.outputs.cache-hit != 'true' }}
         env:
           GH_TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.token || '' }}
           REPAIR_CACHED_FORMS: "1"
         run: make fetch-forms
 
       - name: Install Poppler for the offline return lab
-        if: ${{ startsWith(matrix.lane, 'tests:') || matrix.lane == 'formal' }}
+        if: ${{ startsWith(matrix.lane, 'tests:') }}
+        env:
+          PR_BASE_REF: ${{ github.base_ref }}
+          PR_CHECK_LANE: ${{ matrix.lane }}
         run: |
-          if ! command -v pdftotext >/dev/null; then
-            sudo apt-get update
-            sudo apt-get install -y poppler-utils
+          if bun -e '
+            import { spawnSync } from "node:child_process";
+            import { parseLane, selectShardTests } from "./scripts/verify/pr-check-lanes.js";
+            import { allTopLevelTests } from "./scripts/verify/pr-check-run.js";
+            const lane = parseLane(process.env.PR_CHECK_LANE ?? "");
+            if (!lane || lane.name !== "tests") process.exit(1);
+            const res = spawnSync("bun", ["scripts/verify/affected-tests.ts", "--base", `origin/${process.env.PR_BASE_REF ?? "main"}`, "--json"], { encoding: "utf8" });
+            let files = allTopLevelTests(process.cwd());
+            if (res.status === 0) {
+              try {
+                const p = JSON.parse(res.stdout);
+                if (Array.isArray(p.affected) && p.affected.length > 0) files = p.affected;
+                else if (p.fullSuite === false) files = [];
+              } catch {}
+            }
+            process.exit(selectShardTests(files, lane.shard, process.cwd()).includes("tests/isolated/parsers.test.ts") ? 0 : 1);
+          '; then
+            if ! command -v pdftotext >/dev/null; then
+              sudo apt-get update
+              sudo apt-get install -y poppler-utils
+            fi
           fi
 
       - name: Cache gitleaks binary
@@ -123,7 +147,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.semguard
-          key: semguard-cache-${{ runner.os }}-${{ runner.arch }}-0.11.0-${{ hashFiles('semguard.toml', '.semguard/rules/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: semguard-cache-${{ runner.os }}-${{ runner.arch }}-0.11.0-${{ hashFiles('semguard.toml', '.semguard/rules/**') }}-${{ hashFiles('src/**', 'scripts/**', 'formal/**') }}
           restore-keys: |
             semguard-cache-${{ runner.os }}-${{ runner.arch }}-0.11.0-${{ hashFiles('semguard.toml', '.semguard/rules/**') }}-
             semguard-cache-${{ runner.os }}-${{ runner.arch }}-0.11.0-
@@ -154,23 +178,70 @@ jobs:
           formal/.venv/bin/pip install "z3-solver==5.4.1.0"
 
       - name: Cache formal verification verdicts
+        id: pr-formal-cache
         if: ${{ matrix.lane == 'checks' || matrix.lane == 'formal' }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/taxharness-formal
-          key: formal-cache-pr-${{ matrix.lane }}-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: formal-cache-pr-${{ matrix.lane }}-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'tsconfig.json', 'package.json', 'config/forms-*.manifest.json', 'scripts/dev/forms-*.sha256', 'formal/**', 'src/tax/**', 'src/export/**', 'src/pipeline/**', 'src/ai/**', 'src/mcp/**', 'scripts/verify/formal-cache*.ts', 'scripts/verify/run-formal-*.ts', 'scripts/verify/run-export-gates.ts') }}
           restore-keys: |
             formal-cache-pr-${{ matrix.lane }}-${{ runner.os }}-
+            formal-cache-${{ matrix.lane == 'checks' && 'formal-verify' || 'export-gates' }}-${{ runner.os }}-
+            formal-cache-formal-and-eval-${{ runner.os }}-
+
+      - name: Restore main formal-and-eval verdicts
+        if: ${{ matrix.lane == 'formal' && steps.pr-formal-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/taxharness-formal
+          key: formal-cache-formal-and-eval-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'tsconfig.json', 'package.json', 'formal/**/*.ts', 'src/tax/**', 'src/export/**', 'scripts/verify/formal-cache*.ts', 'scripts/verify/run-formal-states-txf.ts') }}
+          restore-keys: |
+            formal-cache-formal-and-eval-${{ runner.os }}-
 
       - name: Cache unit test verdicts
+        id: pr-test-cache
         if: ${{ startsWith(matrix.lane, 'tests:') }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/taxharness-tests
-          key: test-cache-pr-${{ matrix.lane }}-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: test-cache-pr-${{ matrix.lane }}-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'package.json', 'tsconfig.json', 'vitest*.ts', 'config/**', 'src/**', 'scripts/**', 'tests/**', 'formal/**') }}
           restore-keys: |
             test-cache-pr-${{ matrix.lane }}-${{ runner.os }}-
-            test-cache-pr-tests:
+            test-cache-shard-1-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'package.json', 'tsconfig.json', 'vitest*.ts', 'config/**', 'src/**', 'scripts/**', 'tests/**', 'formal/**') }}-
+            test-cache-shard-1-${{ runner.os }}-
+            test-cache-shard-2-${{ runner.os }}-
+            test-cache-shard-3-${{ runner.os }}-
+            test-cache-shard-4-${{ runner.os }}-
+
+      - name: Restore main test verdict shard 2
+        if: ${{ startsWith(matrix.lane, 'tests:') && steps.pr-test-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/taxharness-tests
+          key: test-cache-shard-2-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'package.json', 'tsconfig.json', 'vitest*.ts', 'config/**', 'src/**', 'scripts/**', 'tests/**', 'formal/**') }}
+          restore-keys: |
+            test-cache-shard-2-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'package.json', 'tsconfig.json', 'vitest*.ts', 'config/**', 'src/**', 'scripts/**', 'tests/**', 'formal/**') }}-
+            test-cache-shard-2-${{ runner.os }}-
+
+      - name: Restore main test verdict shard 3
+        if: ${{ startsWith(matrix.lane, 'tests:') && steps.pr-test-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/taxharness-tests
+          key: test-cache-shard-3-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'package.json', 'tsconfig.json', 'vitest*.ts', 'config/**', 'src/**', 'scripts/**', 'tests/**', 'formal/**') }}
+          restore-keys: |
+            test-cache-shard-3-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'package.json', 'tsconfig.json', 'vitest*.ts', 'config/**', 'src/**', 'scripts/**', 'tests/**', 'formal/**') }}-
+            test-cache-shard-3-${{ runner.os }}-
+
+      - name: Restore main test verdict shard 4
+        if: ${{ startsWith(matrix.lane, 'tests:') && steps.pr-test-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/taxharness-tests
+          key: test-cache-shard-4-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'package.json', 'tsconfig.json', 'vitest*.ts', 'config/**', 'src/**', 'scripts/**', 'tests/**', 'formal/**') }}
+          restore-keys: |
+            test-cache-shard-4-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'package.json', 'tsconfig.json', 'vitest*.ts', 'config/**', 'src/**', 'scripts/**', 'tests/**', 'formal/**') }}-
+            test-cache-shard-4-${{ runner.os }}-
 
       - name: Detect agent-browser plan for E2E cache
         if: matrix.lane == 'checks'
@@ -197,19 +268,12 @@ jobs:
           key: agent-browser-${{ runner.os }}-${{ steps.pr-e2e-plan.outputs.version }}
 
       - name: Ensure Chrome for agent-browser when E2E is planned
-        if: matrix.lane == 'checks'
+        if: matrix.lane == 'checks' && steps.pr-e2e-plan.outputs.needed == 'true'
         env:
-          PR_BASE_REF: ${{ github.base_ref }}
-          PR_CHECK_LANE: ${{ matrix.lane }}
+          AGENT_BROWSER_VERSION: ${{ steps.pr-e2e-plan.outputs.version }}
         run: |
           set -euo pipefail
-          plan="$(bun scripts/verify/pr-check.ts --base "origin/${PR_BASE_REF}" --lane "${PR_CHECK_LANE}" --dry-run --json)"
-          needs_e2e="$(printf '%s' "${plan}" | bun -e 'const p = JSON.parse(await Bun.stdin.text()); console.log(p.steps.some((s) => s.name === "e2e" && !s.skipped) ? "true" : "false");')"
-          if [ "${needs_e2e}" != "true" ]; then
-            echo "e2e skipped in pr-check plan; skipping Chrome setup"
-            exit 0
-          fi
-          version="$(./node_modules/.bin/agent-browser --version | awk '{print $NF}')"
+          version="${AGENT_BROWSER_VERSION}"
           test -n "${version}"
           mkdir -p "$HOME/.agent-browser/browsers"
           marker="$HOME/.agent-browser/browsers/.version-${version}"
@@ -241,7 +305,9 @@ jobs:
           PR_BASE_REF: ${{ github.base_ref }}
           PR_CHECK_LANE: ${{ matrix.lane }}
           TAXHARNESS_FAIL_ON_STDERR: "1"
+          TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES: "1"
           VITEST_FS_MODULE_CACHE: "0"
+          Z3_SOLVER_VERSION: "5.4.1.0"
         run: bun scripts/verify/pr-check.ts --base "origin/$PR_BASE_REF" --lane "$PR_CHECK_LANE"
 
   # Fast path: build dist and check bundle budgets so downstream jobs never wait
@@ -264,6 +330,7 @@ jobs:
           cache-mode: save
 
       - name: Cache IRS form templates
+        id: irs-forms-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: assets/forms
@@ -271,6 +338,7 @@ jobs:
           restore-keys: irs-forms-${{ runner.os }}-
 
       - name: Fetch IRS form templates
+        if: steps.irs-forms-cache.outputs.cache-hit != 'true'
         env:
           GH_TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.token || '' }}
           REPAIR_CACHED_FORMS: "1"
@@ -370,7 +438,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.semguard
-          key: semguard-cache-${{ runner.os }}-${{ runner.arch }}-0.11.0-${{ hashFiles('semguard.toml', '.semguard/rules/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: semguard-cache-${{ runner.os }}-${{ runner.arch }}-0.11.0-${{ hashFiles('semguard.toml', '.semguard/rules/**') }}-${{ hashFiles('src/**', 'scripts/**', 'formal/**') }}
           restore-keys: |
             semguard-cache-${{ runner.os }}-${{ runner.arch }}-0.11.0-${{ hashFiles('semguard.toml', '.semguard/rules/**') }}-
             semguard-cache-${{ runner.os }}-${{ runner.arch }}-0.11.0-
@@ -391,7 +459,7 @@ jobs:
     # canceled at 9m43s on a 2-core runner. 15 minutes per shard keeps generous headroom.
     timeout-minutes: 15
     env:
-      TAXHARNESS_TEST_NOCACHE: ${{ github.event_name == 'push' && '1' || '0' }}
+      TAXHARNESS_TEST_CACHE_MODE: ${{ github.event_name == 'push' && 'write-only' || 'read-write' }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -402,13 +470,18 @@ jobs:
         uses: ./.github/actions/setup-bun
 
       - name: Install Poppler for the offline return lab
+        env:
+          TEST_SHARD: ${{ matrix.shard }}/4
         run: |
-          if ! command -v pdftotext >/dev/null; then
-            sudo apt-get update
-            sudo apt-get install -y poppler-utils
+          if bun -e 'import { filesForGroups, parseShardSpec, shardTestFiles } from "./scripts/verify/run-tests-cached.js"; process.exit(shardTestFiles(filesForGroups([]), parseShardSpec(process.env.TEST_SHARD ?? "")).includes("tests/isolated/parsers.test.ts") ? 0 : 1);'; then
+            if ! command -v pdftotext >/dev/null; then
+              sudo apt-get update
+              sudo apt-get install -y poppler-utils
+            fi
           fi
 
       - name: Restore IRS form templates
+        id: irs-forms-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: assets/forms
@@ -416,6 +489,7 @@ jobs:
           restore-keys: irs-forms-${{ runner.os }}-
 
       - name: Fetch IRS form templates
+        if: steps.irs-forms-cache.outputs.cache-hit != 'true'
         env:
           GH_TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.token || '' }}
           REPAIR_CACHED_FORMS: "1"
@@ -427,17 +501,14 @@ jobs:
         run: make build
 
       - name: Cache unit test verdicts
-        if: env.TAXHARNESS_TEST_NOCACHE != '1'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/taxharness-tests
-          key: test-cache-shard-${{ matrix.shard }}-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            test-cache-shard-${{ matrix.shard }}-${{ runner.os }}-
+          key: test-cache-shard-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'package.json', 'tsconfig.json', 'vitest*.ts', 'config/**', 'src/**', 'scripts/**', 'tests/**', 'formal/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       # run-tests-cached.ts deterministically partitions test files across the 4 shards
       # before cache filtering, so each file belongs to exactly one shard across the matrix.
-      # Pushes to main set TAXHARNESS_TEST_NOCACHE=1 to execute all unit tests uncached.
+      # Pushes to main run in write-only mode so every test executes and passing verdicts seed PR caches.
       - name: Unit tests and AcroForm contracts
         env:
           TAXHARNESS_FAIL_ON_STDERR: "1"
@@ -450,7 +521,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      TAXHARNESS_FORMAL_NOCACHE: ${{ github.event_name == 'push' && '1' || '0' }}
+      TAXHARNESS_FORMAL_CACHE_MODE: ${{ github.event_name == 'push' && 'write-only' || 'read-write' }}
       TAXHARNESS_FORMAL_WORKERS: "4"
     steps:
       - name: Check out repository
@@ -462,13 +533,10 @@ jobs:
         uses: ./.github/actions/setup-bun
 
       - name: Cache formal verification verdicts
-        if: env.TAXHARNESS_FORMAL_NOCACHE != '1'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/taxharness-formal
-          key: formal-cache-${{ github.job }}-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            formal-cache-${{ github.job }}-${{ runner.os }}-
+          key: formal-cache-${{ github.job }}-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'tsconfig.json', 'package.json', 'formal/**/*.ts', 'src/tax/**', 'src/export/**', 'scripts/verify/formal-cache*.ts', 'scripts/verify/run-formal-states-txf.ts') }}
 
       - name: Verify state tax and TXF properties
         run: make verify-formal-states-txf
@@ -485,7 +553,7 @@ jobs:
     timeout-minutes: 10
     env:
       TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES: "1"
-      TAXHARNESS_FORMAL_NOCACHE: ${{ github.event_name == 'push' && '1' || '0' }}
+      TAXHARNESS_FORMAL_CACHE_MODE: ${{ github.event_name == 'push' && 'write-only' || 'read-write' }}
       TAXHARNESS_FORMAL_WORKERS: "4"
     steps:
       - name: Check out repository
@@ -497,6 +565,7 @@ jobs:
         uses: ./.github/actions/setup-bun
 
       - name: Restore IRS form templates
+        id: irs-forms-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: assets/forms
@@ -504,19 +573,17 @@ jobs:
           restore-keys: irs-forms-${{ runner.os }}-
 
       - name: Fetch IRS form templates
+        if: steps.irs-forms-cache.outputs.cache-hit != 'true'
         env:
           GH_TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.token || '' }}
           REPAIR_CACHED_FORMS: "1"
         run: make fetch-forms
 
       - name: Cache formal verification verdicts
-        if: env.TAXHARNESS_FORMAL_NOCACHE != '1'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/taxharness-formal
-          key: formal-cache-${{ github.job }}-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            formal-cache-${{ github.job }}-${{ runner.os }}-
+          key: formal-cache-${{ github.job }}-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'tsconfig.json', 'package.json', 'config/forms-*.manifest.json', 'scripts/dev/form-manifest.ts', 'scripts/dev/forms-*.sha256', 'formal/**/*.ts', 'src/tax/**', 'src/export/**', 'src/mcp/**', 'scripts/verify/formal-cache*.ts', 'scripts/verify/run-export-gates.ts', 'scripts/verify/check-2026-schema-parity.ts') }}
 
       - name: Verify export gates
         run: make verify-export-gates
@@ -535,8 +602,11 @@ jobs:
 
       - name: Set up Bun and install dependencies
         uses: ./.github/actions/setup-bun
+        with:
+          with-node: "true"
 
       - name: Restore IRS form templates
+        id: irs-forms-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: assets/forms
@@ -544,6 +614,7 @@ jobs:
           restore-keys: irs-forms-${{ runner.os }}-
 
       - name: Fetch IRS form templates
+        if: steps.irs-forms-cache.outputs.cache-hit != 'true'
         env:
           GH_TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.token || '' }}
           REPAIR_CACHED_FORMS: "1"
@@ -726,7 +797,7 @@ jobs:
     env:
       Z3_SOLVER_VERSION: "5.4.1.0"
       TAXHARNESS_Z3_RETRY_TIMEOUT_MS: "0"
-      TAXHARNESS_FORMAL_NOCACHE: ${{ github.event_name == 'push' && '1' || '0' }}
+      TAXHARNESS_FORMAL_CACHE_MODE: ${{ github.event_name == 'push' && 'write-only' || 'read-write' }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -737,13 +808,10 @@ jobs:
         uses: ./.github/actions/setup-bun
 
       - name: Cache formal verification verdicts
-        if: env.TAXHARNESS_FORMAL_NOCACHE != '1'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/taxharness-formal
-          key: formal-cache-${{ github.job }}-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            formal-cache-${{ github.job }}-${{ runner.os }}-
+          key: formal-cache-${{ github.job }}-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'tsconfig.json', 'package.json', 'formal/**', 'src/tax/**', 'src/pipeline/**', 'src/ai/**', 'src/ui/draft/return-merge.ts', 'src/mcp/ingest/merge.ts', 'src/mcp/workspace/merge.ts', 'src/workspace/three-way-merge.ts', 'src/security/pdf-preflight.ts', 'src/parsers/txf.ts', 'scripts/verify/formal-cache*.ts', 'scripts/verify/run-formal-z3.ts') }}
 
       - name: Detect Python version and patch level
         id: python-version

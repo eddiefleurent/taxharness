@@ -8,6 +8,7 @@ import {
   dependentCount,
   federalObligationCents,
   isMfsMandatoryItemized,
+  itemizableScheduleA,
   splitRefundableCredits,
   stateLines,
   taxableAfter,
@@ -114,7 +115,8 @@ export const VA_STATE_MODULE: StateModule<"VA"> = {
         sumSafeCents([federal.wagesCents, federal.primarySeProfitCents ?? 0, federal.spouseSeProfitCents ?? 0]),
     );
     const stdDeductionCents = input.primaryClaimable === true ? Math.min(earnedIncomeCents, fullStdDeductionCents) : fullStdDeductionCents;
-    const useItemized = isMfsMandatoryItemized(input) || (Boolean(federal.usedItemizedDeduction) && input.scheduleA !== undefined);
+    const useItemized =
+      isMfsMandatoryItemized(input) || (Boolean(federal.usedItemizedDeduction) && itemizableScheduleA(input, federal) !== undefined);
     const deductionCents = useItemized ? virginiaItemizedDeductionCents(input, federal, math) : stdDeductionCents;
     const exemptions = filers + dependentCount(input);
     const seniors = countTaxpayersAtLeastAge(input, 65, isJoint);

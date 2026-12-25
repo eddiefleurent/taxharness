@@ -9,6 +9,12 @@ inputs:
       restore-only, so parallel jobs cannot storm cache reservations.
     required: false
     default: "restore"
+  with-node:
+    description: >-
+      "true" installs the pinned Node runtime via actions/setup-node for jobs
+      that need Node (for example agent-browser postinstall).
+    required: false
+    default: "false"
 
 runs:
   using: composite
@@ -22,6 +28,7 @@ runs:
     # platform binary into bin/), and some runner images carry no Node.
     # Without it `bun install` still succeeds but leaves a dangling .bin symlink.
     - name: Set up Node
+      if: inputs.with-node == 'true'
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version-file: ".node-version"
