@@ -62,6 +62,9 @@ TASK_PROOF_MODULES: dict[str, tuple[str, ...]] = {
         "formal/z3/form_collection_expansion.py",
         "formal/z3/form_collection_expansion_sync.py",
     ),
+    "federal_state_allocations": (
+        "formal/z3/federal_state_allocations.py",
+    ),
     "composed_federal": (
         "formal/z3/composed_federal.py",
     ),

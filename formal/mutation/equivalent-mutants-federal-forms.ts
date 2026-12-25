@@ -5,6 +5,7 @@ const ED = "src/tax/core/elective-deferrals.ts";
 const SA = "src/tax/special-adjustments.ts";
 const IRA = "src/tax/ira-deduction.ts";
 const F4562 = "src/tax/form-4562.ts";
+const FSA = "src/tax/federal-state-allocations.ts";
 
 const UNDEF_GT_ZERO = "undefined > 0 evaluates false identically to 0 > 0";
 const SAME_LEN = "parallel array index is guaranteed in-bounds, so the ?? 0 fallback never executes";
@@ -194,4 +195,24 @@ export const EQUIVALENT_MUTANTS_FEDERAL_FORMS: Readonly<Record<string, Equivalen
   [`${F4562}|calculateForm4562|const section179AllowedAssetCents = section179Allocated[idx + 1] ?? 0;|section179Allocated[idx + 1] ?? 0->section179Allocated[idx + 1]#1`]:
     mathEntry(SAME_LEN),
   [`${F4562}|calculateForm4562|const section179AllowedAssetCents = section179Allocated[idx + 1] ?? 0;|0->1#1`]: mathEntry(SAME_LEN),
+  [`${FSA}|allocateNetMiscRentsCents|const [primaryNetMiscRentsCents = 0, spouseNetMiscRentsCents = 0] = allocateProportionally(|0->1#1`]:
+    mathEntry(SAME_LEN),
+  [`${FSA}|allocateNetMiscRentsCents|const [primaryNetMiscRentsCents = 0, spouseNetMiscRentsCents = 0] = allocateProportionally(|0->1#2`]:
+    mathEntry(SAME_LEN),
+  [`${FSA}|allocateSocialSecurityTaxableCents|const [primarySocialSecurityTaxableCents = 0, spouseSocialSecurityTaxableCents = 0] = allocateProportionally(|0->1#1`]:
+    mathEntry(SAME_LEN),
+  [`${FSA}|allocateSocialSecurityTaxableCents|const [primarySocialSecurityTaxableCents = 0, spouseSocialSecurityTaxableCents = 0] = allocateProportionally(|0->1#2`]:
+    mathEntry(SAME_LEN),
+  [`${FSA}|allocateCapitalGainLossCents|if (combinedCapitalCents < 0 && allowableCapitalCents > combinedCapitalCents) {|<-><=#1`]:
+    mathEntry("combinedCapitalCents === 0 already returned above, so combinedCapitalCents < 0 and <= 0 are identical on integers"),
+  [`${FSA}|allocateCapitalGainLossCents|if (combinedCapitalCents < 0 && allowableCapitalCents > combinedCapitalCents) {|0->1#1`]:
+    mathEntry("combinedCapitalCents === 0 already returned above, so combinedCapitalCents < 0 and < 1 are identical on integers"),
+  [`${FSA}|allocateCapitalGainLossCents|return math.roundRational(combinedCapitalCents < 0 ? -numerator : numerator, BigInt(Math.abs(combinedCapitalCents)));|<-><=#1`]:
+    mathEntry("combinedCapitalCents === 0 already returned above, so combinedCapitalCents < 0 and <= 0 are identical on integers"),
+  [`${FSA}|allocateCapitalGainLossCents|return math.roundRational(combinedCapitalCents < 0 ? -numerator : numerator, BigInt(Math.abs(combinedCapitalCents)));|0->1#1`]:
+    mathEntry("combinedCapitalCents === 0 already returned above, so combinedCapitalCents < 0 and < 1 are identical on integers"),
+  [`${FSA}|allocateStudentLoanInterestCents|studentLoanDeductionCents <= 0|<=-><#1`]:
+    mathEntry("when studentLoanDeductionCents === 0, roundRational(0n * weight, total) and the fallback both evaluate to 0"),
+  [`${FSA}|calculateAdjustedTmtCents|amtTaxableExcessCents: Math.max(0, sumSafeCents([amti, -exemption])),|0->1#1`]:
+    mathEntry("applyRate(1, 0.26) and applyRate(0, 0.26) both round to 0 in cents and whole-dollar modes"),
 };
