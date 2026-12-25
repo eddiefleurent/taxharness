@@ -24,6 +24,7 @@ interface HubLink {
   head: number;
   synced: string | null;
   attempted: string | null;
+  explicit: string | null;
   stale: boolean;
   halted: boolean;
 }
@@ -63,6 +64,7 @@ export function createHubSync(options: HubSyncOptions) {
   };
   const halt = (at: HubLink, reason: "conflict" | "missing") => {
     at.halted = true;
+    at.explicit = null;
     clearTimeout(timer);
     show(reason);
   };
@@ -98,7 +100,7 @@ export function createHubSync(options: HubSyncOptions) {
     show("remote");
   };
 
-  const push = async (at: HubLink, drain: boolean, explicitJson?: string): Promise<void> => {
+  const push = async (at: HubLink, drain: boolean): Promise<void> => {
     const local = localState(at);
     if (!local?.dirty) {
       if (status !== "remote") show("saved");
@@ -107,12 +109,14 @@ export function createHubSync(options: HubSyncOptions) {
     if (!local.savable) return show("blocked");
     show("saving");
     at.attempted = local.json;
-    const outcome = await api.save(at.workspaceId, at.head, local.input, explicitJson === local.json);
+    if (at.explicit !== local.json) at.explicit = null;
+    const outcome = await api.save(at.workspaceId, at.head, local.input, at.explicit !== null);
     if (outcome.kind === "saved") {
       adopt(at, outcome.head, local.json);
       if (outcome.adjusted) at.synced = null;
+      else if (at.explicit === local.json) at.explicit = null;
       if (link !== at) return;
-      if (drain || outcome.adjusted) return push(at, drain, explicitJson);
+      if (drain || outcome.adjusted) return push(at, drain);
       if (localState(at)?.dirty !== true) show("saved");
       else schedule(at, options.debounceMs);
       return;
@@ -121,14 +125,14 @@ export function createHubSync(options: HubSyncOptions) {
     if (outcome.kind === "filed") return show("filed");
     if (outcome.kind !== "conflict") return fail(at, outcome.kind);
     at.stale = true;
-    return synchronize(at, drain, explicitJson);
+    return synchronize(at, drain);
   };
 
-  async function synchronize(at: HubLink, drain: boolean, explicitJson?: string): Promise<void> {
+  async function synchronize(at: HubLink, drain: boolean): Promise<void> {
     if (link !== at || at.halted) return;
     if (at.stale) await reconcile(at);
     if (link !== at || at.halted || at.stale) return;
-    await push(at, drain, explicitJson);
+    await push(at, drain);
   }
 
   const detach = () => {
@@ -157,7 +161,7 @@ export function createHubSync(options: HubSyncOptions) {
     attach(target: { workspaceId: string; taxYear: number; head: number }, input: TaxReturnInputDraft, conflicted = false): void {
       detach();
       const { workspaceId, taxYear, head } = target;
-      link = { workspaceId, taxYear, head, synced: canonicalJson(input), attempted: null, stale: false, halted: false };
+      link = { workspaceId, taxYear, head, synced: canonicalJson(input), attempted: null, explicit: null, stale: false, halted: false };
       failures = 0;
       show("saved");
       if (conflicted) halt(link, "conflict");
@@ -193,23 +197,24 @@ export function createHubSync(options: HubSyncOptions) {
       if (!at) return true;
       options.commitPending();
       clearTimeout(timer);
-      const snapshot = explicit ? localState(at)?.json : undefined;
-      await enqueue(() => synchronize(at, true, snapshot));
+      if (explicit) at.explicit = localState(at)?.json ?? null;
+      await enqueue(() => synchronize(at, true));
       return link === at && !at.halted && !at.stale && !hasUnsaved();
     },
     reloadLatest: (discardPending: () => void) =>
       resolve(async (at, remote) => {
         discardPending();
         adopt(at, remote.head, canonicalJson(remote.input));
+        at.explicit = null;
         options.applyRemote(remote.input);
         show("remote");
       }),
     keepMine: () =>
       resolve(async (at, remote) => {
         options.commitPending();
-        const explicitJson = localState(at)?.json;
         adopt(at, remote.head, canonicalJson(remote.input));
-        await push(at, true, explicitJson);
+        at.explicit = localState(at)?.json ?? null;
+        await push(at, true);
       }),
     hasUnsaved,
     leavingLosesEdits(): boolean {
