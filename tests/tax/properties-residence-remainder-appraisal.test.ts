@@ -84,7 +84,7 @@ describe("IRC 170(f)(3)(B)(i) and 170(f)(11)(C) residence remainder qualified ap
           const basisRounded = roundLine(basisCents, roundingMode);
           const effectiveVal = fmvRounded > 0 ? Math.min(certRounded, fmvRounded) : certRounded;
           const rawCandidate = heldLongTerm ? effectiveVal : Math.min(effectiveVal, basisRounded);
-          const effectiveAppraised = appraisalMode !== "false";
+          const effectiveAppraised = appraisalMode === "true";
           const isDisallowed = !effectiveAppraised && rawCandidate > APPRAISAL_THRESHOLD_CENTS;
           const expectedAllowed = isDisallowed ? 0 : rawCandidate;
 
@@ -200,6 +200,28 @@ describe("IRC 170(f)(3)(B)(i) and 170(f)(11)(C) residence remainder qualified ap
     expect(shortTermBasisOverCap.federal.scheduleA?.specializedCharity.residenceRemainder50Cents).toBe(0);
     expect(shortTermBasisOverCap.warnings.map((w) => w.code)).toContain("RESIDENCE_REMAINDER_APPRAISAL_REQUIRED");
 
+    const omittedAppraisalDraft: TaxReturnInputDraft = {
+      ...baseDraft(2025, "single", 30_000_000, "wholeDollar"),
+      scheduleA: {
+        stateAndLocalTaxesCents: 1_000_000,
+        mortgageInterestCents: 2_000_000,
+        residenceRemainder: {
+          certifiedRemainderValueCents: 1_500_000,
+          propertyFmvCents: 10_000_000,
+          adjustedBasisCents: 6_000_000,
+          heldLongTerm: true,
+        },
+      },
+    };
+    const omittedParsed = TaxReturnInputSchema.parse(omittedAppraisalDraft);
+    expect(omittedParsed.scheduleA?.residenceRemainder?.qualifiedAppraisalObtained).toBe(false);
+    const omittedRes = calculateReturn(omittedParsed);
+    expect(omittedRes.invariants).toStrictEqual([]);
+    expect(omittedRes.federal.scheduleA?.specializedCharity.residenceRemainder30Cents).toBe(0);
+    expect(omittedRes.federal.scheduleA?.charitableNonCashDeductibleCents).toBe(0);
+    expect(omittedRes.warnings.map((w) => w.code)).toContain("RESIDENCE_REMAINDER_APPRAISAL_REQUIRED");
+    expect(filingReadiness(omittedParsed, omittedRes).status).toBe("draft");
+
     const parsedScheduleA = ScheduleAInputSchema.parse({
       residenceRemainder: {
         certifiedRemainderValueCents: 600_000,
@@ -208,6 +230,7 @@ describe("IRC 170(f)(3)(B)(i) and 170(f)(11)(C) residence remainder qualified ap
         heldLongTerm: true,
       },
     });
+    expect(parsedScheduleA.residenceRemainder?.qualifiedAppraisalObtained).toBe(false);
     const unparsedUndefined = {
       ...parsedScheduleA,
       residenceRemainder: { ...parsedScheduleA.residenceRemainder!, qualifiedAppraisalObtained: undefined as unknown as boolean },
