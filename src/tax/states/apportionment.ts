@@ -259,6 +259,7 @@ export function calculateApportionedStateReturns(
       otherStateTaxCredits,
       sumSafeCents([row.ostcEligibleTaxCents, -otherStateTaxCreditCents]),
       withholdingCents,
+      row.statutory?.excludeResidentWarningCodes,
     );
     const presentation = buildStatePresentation(
       { ...row, state: postOstc.state, ...(postOstc.statutory ? { statutory: postOstc.statutory } : {}) },

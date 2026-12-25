@@ -1,4 +1,4 @@
-import type { EngineWarning } from "./engine-warning.js";
+import type { EngineWarning, EngineWarningCode } from "./engine-warning.js";
 import type { Form8958Result } from "./form-8958-types.js";
 import type { LineMath } from "./line-math.js";
 import type { Rational } from "./money.js";
@@ -216,6 +216,7 @@ export interface StatutoryStateApportionment {
   lines: StateReturnLine[];
   paymentLines: { withholding: string; estimated: string; refund: string; owed: string };
   warnings?: EngineWarning[];
+  excludeResidentWarningCodes?: readonly EngineWarningCode[];
 }
 
 export interface StateModuleOutput {

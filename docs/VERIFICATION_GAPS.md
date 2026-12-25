@@ -10,11 +10,12 @@ Public tracker of verification coverage, provisional parameters, and open techni
 
 ## 2. Provisional 2026 State Parameters
 
-Tracked in `src/tax/states/provisional-params.ts` (3 confirmed, 9 blocking pending final 2026 state forms):
+Tracked in `src/tax/states/provisional-params.ts` (3 confirmed, 10 blocking pending final 2026 state forms):
 
 - **Confirmed (3):** NY IT-214 (`NY_IT214_2026_ESTIMATE`), DC standard deduction (`DC_STANDARD_DEDUCTION_2026_ESTIMATE`, `$15,000/$22,500/$30,000`), and Multnomah County PFA (`OR_MULTNOMAH_PFA_2026_RATE_REVIEW`, 1.5%/3.0%).
-- **Provisional / blocking (9 across 5 states):**
+- **Provisional / blocking (10 across 6 states):**
   - **AR (3):** regular tax tables/standard deduction (`AR_TAX_TABLES_2026_ESTIMATE`), low-income tables (`AR_LOW_INCOME_TABLE_2026_ESTIMATE`), and additional credit (`AR_ADDITIONAL_CREDIT_2026_ESTIMATE`) — awaiting 2026 Form AR1000F.
+  - **CA (1):** CalEITC $50-band table and YCTC phaseout (`CA_CALEITC_YCTC_2026_ESTIMATE`) — awaiting 2026 Form FTB 3514.
   - **ID (1):** zero-tax thresholds (`ID_ZERO_TAX_THRESHOLD_2026_ESTIMATE`) — awaiting 2026 Form 40 rate schedule.
   - **MD (1):** CDCC AGI cap (`MD_CDCC_AGI_CAP_2026_ESTIMATE`) — awaiting 2026 Form 502CR.
   - **NY (1):** STAR credit reporting (`NY_STAR_CREDIT_2026_ESTIMATE`).

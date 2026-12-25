@@ -8,6 +8,7 @@ export type Provisional2026WarningCode = Extract<
   | "AR_ADDITIONAL_CREDIT_2026_ESTIMATE"
   | "AR_LOW_INCOME_TABLE_2026_ESTIMATE"
   | "AR_TAX_TABLES_2026_ESTIMATE"
+  | "CA_CALEITC_YCTC_2026_ESTIMATE"
   | "DC_STANDARD_DEDUCTION_2026_ESTIMATE"
   | "ID_ZERO_TAX_THRESHOLD_2026_ESTIMATE"
   | "MD_CDCC_AGI_CAP_2026_ESTIMATE"
@@ -21,7 +22,7 @@ export type Provisional2026WarningCode = Extract<
 
 export interface ProvisionalParamEntry {
   readonly code: EngineWarningCode;
-  readonly state: "AR" | "DC" | "ID" | "MD" | "NY" | "OR";
+  readonly state: "AR" | "CA" | "DC" | "ID" | "MD" | "NY" | "OR";
   readonly taxYear: TaxYear;
   readonly parameter: string;
   readonly status: ProvisionalParamStatus;
@@ -57,6 +58,15 @@ export const PROVISIONAL_2026_PARAMS: Record<Provisional2026WarningCode, Provisi
     status: "provisional",
     message:
       "The 2026 Arkansas Form AR1000F brackets and $2,470 standard deduction are derived from 2026 DFA withholding formulas and are provisional pending final 2026 Form AR1000F tables.",
+  },
+  CA_CALEITC_YCTC_2026_ESTIMATE: {
+    code: "CA_CALEITC_YCTC_2026_ESTIMATE",
+    state: "CA",
+    taxYear: 2026,
+    parameter: "CA_YEARS[2026].calEitcOfficialTable / YCTC phaseout",
+    status: "provisional",
+    message:
+      "The 2026 California CalEITC and Young Child Tax Credit use continuous statutory approximations pending publication of the official 2026 FTB 3514 $50-band table and YCTC phaseout rate.",
   },
   DC_STANDARD_DEDUCTION_2026_ESTIMATE: {
     code: "DC_STANDARD_DEDUCTION_2026_ESTIMATE",

@@ -92,6 +92,7 @@ function otherStateCreditDraft(code: "CA" | "NY"): TaxReturnInputDraft {
 const BLOCKING_PARAMS_BY_STATE = {
   OR: ["OR_KIDS_CREDIT_2026_ESTIMATE", "OR_TAX_TABLES_2026_ESTIMATE", "OR_WFHDC_2026_ESTIMATE"],
   AR: ["AR_ADDITIONAL_CREDIT_2026_ESTIMATE", "AR_LOW_INCOME_TABLE_2026_ESTIMATE", "AR_TAX_TABLES_2026_ESTIMATE"],
+  CA: ["CA_CALEITC_YCTC_2026_ESTIMATE"],
   ID: ["ID_ZERO_TAX_THRESHOLD_2026_ESTIMATE"],
   MD: ["MD_CDCC_AGI_CAP_2026_ESTIMATE"],
   NY: ["NY_STAR_CREDIT_2026_ESTIMATE"],
@@ -175,7 +176,7 @@ describe("per-return 2026 readiness", () => {
 
   it("surfaces exactly the blocking provisional parameters of each state", () => {
     for (const [code, expected] of Object.entries(BLOCKING_PARAMS_BY_STATE)) {
-      const state = code === "OR" || code === "AR" || code === "ID" || code === "MD" ? code : "NY";
+      const state = code === "OR" || code === "AR" || code === "CA" || code === "ID" || code === "MD" ? code : "NY";
       const { input, result } = evaluate({ taxYear: 2026, filingStatus: "single", state, w2s: [w2("w2-st", 7_000_000, state)] });
       const surfaced = buildFilingPlan(input, result).exportReadiness2026?.provisionalStateParams ?? [];
       expect(surfaced.map((param) => param.code).sort(), code).toEqual(expected);

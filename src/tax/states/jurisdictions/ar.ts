@@ -96,7 +96,7 @@ function status4SplitTaxCents(
   applyRate: (cents: number, num: bigint, den: bigint) => number,
   primaryRetirementAfterExemptionCents: number,
   spouseRetirementAfterExemptionCents: number,
-): { taxCents: number; additionalCreditCents: number } | null {
+): { taxCents: number; additionalCreditCents: number; primaryTaxableCents: number; spouseTaxableCents: number } | null {
   if (filerCount(input) !== 2) return null;
   const primaryAttributed = sumSafeCents([arSpouseEarnedCents(input, "primary"), primaryRetirementAfterExemptionCents]);
   const spouseAttributed = sumSafeCents([arSpouseEarnedCents(input, "spouse"), spouseRetirementAfterExemptionCents]);
@@ -122,6 +122,8 @@ function status4SplitTaxCents(
       arAdditionalCreditPerPersonCents(input.taxYear, primaryTaxable),
       arAdditionalCreditPerPersonCents(input.taxYear, spouseTaxable),
     ]),
+    primaryTaxableCents: primaryTaxable,
+    spouseTaxableCents: spouseTaxable,
   };
 }
 
@@ -267,9 +269,12 @@ const AR_RESIDENT_MODULE: StateModule<"AR"> = {
       allSourcesIncomeCents <=
         sumSafeCents([d(AR_LOW_INCOME_TABLES[input.taxYear][lowIncomeTier].ceilingDollars), AR_LOW_INCOME_2026_BUFFER_CENTS]);
     const additionalFullCents = d(AR_ADDITIONAL_CREDIT_FULL_DOLLARS[input.taxYear]);
+    const additionalPhaseoutMaxCents = sumSafeCents([additionalFullCents, d(1_100), AR_ADDITIONAL_CREDIT_2026_BUFFER_CENTS]);
+    const inAdditionalCreditPhaseout = (cents: number) => cents >= additionalFullCents && cents <= additionalPhaseoutMaxCents;
     const nearAdditionalCreditPhaseout =
-      taxableIncomeCents >= additionalFullCents &&
-      taxableIncomeCents <= sumSafeCents([additionalFullCents, d(1_100), AR_ADDITIONAL_CREDIT_2026_BUFFER_CENTS]);
+      useSplit && split !== null
+        ? inAdditionalCreditPhaseout(split.primaryTaxableCents) || inAdditionalCreditPhaseout(split.spouseTaxableCents)
+        : inAdditionalCreditPhaseout(taxableIncomeCents);
     return buildCalculatedStateResult(input, math, {
       code: "AR",
       formName: FORM_NAME,
