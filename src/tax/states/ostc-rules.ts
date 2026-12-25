@@ -158,10 +158,16 @@ function normalizeStateCode(state: string | undefined): string {
 function scheduleCBusinessStateCode(businessCityStateZip: string | undefined): string | undefined {
   if (!businessCityStateZip) return undefined;
   const trimmed = businessCityStateZip.trim();
-  const afterComma = trimmed.match(/,\s*([A-Za-z]{2})(?:\s+.*)?$/);
-  if (afterComma?.[1]) return afterComma[1].toUpperCase();
-  const beforeZip = trimmed.match(/(?:^|\s+)([A-Za-z]{2})\s+\d{5}(?:-\d{4})?$/);
+  const beforeZip = trimmed.match(/(?:^|,\s*|\s+)([A-Za-z]{2})\s+\d{5}(?:-\d{4})?$/);
   if (beforeZip?.[1]) return beforeZip[1].toUpperCase();
+  const lastComma = trimmed.lastIndexOf(",");
+  if (lastComma >= 0) {
+    const afterLastComma = trimmed
+      .slice(lastComma + 1)
+      .trim()
+      .match(/^([A-Za-z]{2})(?:\s+[A-Za-z]\d[A-Za-z]\s?\d[A-Za-z]\d)?$/);
+    if (afterLastComma?.[1]) return afterLastComma[1].toUpperCase();
+  }
   const trailing = trimmed.match(/(?:^|\s+)([A-Za-z]{2})$/);
   const code = trailing?.[1]?.toUpperCase();
   return code !== undefined && POSTAL_JURISDICTION_CODES.has(code) ? code : undefined;

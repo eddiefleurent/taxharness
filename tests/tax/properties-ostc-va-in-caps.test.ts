@@ -194,6 +194,35 @@ describe("Indiana multi-state flat-rate OSTC ledger and Virginia border-state gu
         },
       },
       {
+        label: "pure border-state Schedule C business record with PO Box and multiple commas",
+        draft: {
+          taxYear: 2025,
+          filingStatus: "single",
+          roundingMode: "cents",
+          state: "VA",
+          w2s: [],
+          scheduleCBusinesses: [
+            {
+              id: "biz-nc-pobox",
+              owner: "primary",
+              businessName: "Border Studio",
+              businessCityStateZip: "Charlotte, PO Box 5, NC 28202",
+              grossReceiptsCents: 10_000_000,
+            },
+          ],
+          partYearStates: [
+            { state: "VA", residency: "full_year" },
+            {
+              state: "NC",
+              residency: "nonresident",
+              stateSourceIncomeCents: 10_000_000,
+              doubleTaxedIncomeCents: 5_000_000,
+              actualOtherStateTaxPaidCents: 420_000,
+            },
+          ],
+        },
+      },
+      {
         label: "MFS primary border W-2 ignoring excluded spouse VA W-2",
         draft: {
           taxYear: 2025,
