@@ -56,6 +56,16 @@ export function mergeSubmittedPathDigests(current: WorkspaceSidecar, digests: re
   return { ...current, submittedPathDigests: merged };
 }
 
+export function pushIsoMergeWarnings(
+  iso: { warnings: readonly { message: string }[]; lifecycleWarnings: readonly { message: string }[] },
+  warningsList: Finding[],
+): void {
+  const lifecycle = new Set(iso.lifecycleWarnings);
+  for (const w of iso.warnings) {
+    warningsList.push({ code: lifecycle.has(w) ? "statement_lifecycle" : "iso_bargain_element_conflict", message: w.message });
+  }
+}
+
 export function applyMergedPriors(
   draft: TaxReturnInputDraft,
   priors: readonly PriorYearReturnSummary[],
@@ -122,6 +132,17 @@ export function mergeReconciledWithDraft(
   const form1099SAs = mergeWithLifecycle("form1099SAs", draft.form1099SAs, reconciled.form1099SAs);
   const ssa1099s = mergeWithLifecycle("ssa1099s", draft.ssa1099s, reconciled.ssa1099s);
   const form1098s = mergeWithLifecycle("form1098s", draft.form1098s ?? [], reconciled.form1098s);
+  const keptByKind = {
+    w2s: w2s.keptIncoming,
+    form1099Ints: form1099Ints.keptIncoming,
+    form1099Divs: form1099Divs.keptIncoming,
+    form1099Rs: form1099Rs.keptIncoming,
+    form1099Necs: form1099Necs.keptIncoming,
+    form1099Miscs: form1099Miscs.keptIncoming,
+    form1099Gs: form1099Gs.keptIncoming,
+    form1099Ks: form1099Ks.keptIncoming,
+    formW2Gs: formW2Gs.keptIncoming,
+  };
   return {
     records: {
       w2s: w2s.records,
@@ -139,27 +160,9 @@ export function mergeReconciledWithDraft(
       ssa1099s: ssa1099s.records,
       form1098s: form1098s.records,
     },
-    keptByKind: {
-      w2s: w2s.keptIncoming,
-      form1099Ints: form1099Ints.keptIncoming,
-      form1099Divs: form1099Divs.keptIncoming,
-      form1099Rs: form1099Rs.keptIncoming,
-      form1099Necs: form1099Necs.keptIncoming,
-      form1099Miscs: form1099Miscs.keptIncoming,
-      form1099Gs: form1099Gs.keptIncoming,
-      form1099Ks: form1099Ks.keptIncoming,
-      formW2Gs: formW2Gs.keptIncoming,
-    },
+    keptByKind,
     keptIncoming: [
-      ...w2s.keptIncoming,
-      ...form1099Ints.keptIncoming,
-      ...form1099Divs.keptIncoming,
-      ...form1099Rs.keptIncoming,
-      ...form1099Necs.keptIncoming,
-      ...form1099Miscs.keptIncoming,
-      ...form1099Gs.keptIncoming,
-      ...form1099Ks.keptIncoming,
-      ...formW2Gs.keptIncoming,
+      ...Object.values(keptByKind).flat(),
       ...form1098Es.keptIncoming,
       ...form1099Qs.keptIncoming,
       ...form1099SAs.keptIncoming,

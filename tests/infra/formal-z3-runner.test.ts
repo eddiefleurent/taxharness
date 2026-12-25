@@ -68,6 +68,31 @@ print(json.dumps(out))
     }
   });
 
+  it.skipIf(!z3Python)("lazy-imports proof modules on task execution instead of eagerly importing all tasks at startup", () => {
+    const code = `
+import importlib, importlib.util, json, sys
+spec = importlib.util.spec_from_file_location("check_tax", ${JSON.stringify(CHECK_TAX)})
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+eager = sorted(m for m in ("form_1116", "qdcg", "bun_sync", "state_ostc", "wash_sale_chains", "schedule_a") if m in sys.modules)
+unresolvable = []
+for name, (m, fn) in {**mod._PROVE_PAIR_TASKS, **mod._ZERO_ARG_TASKS, **mod._TABLE_ARG_TASKS}.items():
+    if not callable(getattr(importlib.import_module(m), fn, None)):
+        unresolvable.append(name)
+for name, (m, fn1, fn2) in mod._REPLAY_TASKS.items():
+    lm = importlib.import_module(m)
+    if not (callable(getattr(lm, fn1, None)) and callable(getattr(lm, fn2, None))):
+        unresolvable.append(name)
+print(json.dumps({"eager": eager, "unresolvable": unresolvable, "total": len(mod._PROVE_PAIR_TASKS) + len(mod._ZERO_ARG_TASKS) + len(mod._TABLE_ARG_TASKS) + len(mod._REPLAY_TASKS)}))
+`;
+    const run = runPythonSnippet(code);
+    expect(run.status, run.stderr).toBe(0);
+    const parsed = JSON.parse(run.stdout) as { eager: string[]; unresolvable: string[]; total: number };
+    expect(parsed.eager).toEqual([]);
+    expect(parsed.unresolvable).toEqual([]);
+    expect(parsed.total).toBeGreaterThanOrEqual(80);
+  });
+
   it.skipIf(!z3Python)("verifies every sat model and translates raced worker models back to main_ctx queries", () => {
     const code = `
 import json, sys, threading, time

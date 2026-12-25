@@ -215,7 +215,7 @@ export const CONSERVATION_REGISTRY: Record<Kind, ConservationKindSpec> = {
     displayName: "Form 3921",
     schemaFields: ["isoExercises", "isoBargainElementCents"],
     supportsStructuredTxf: false,
-    crossBatchSupersession: "distinct_append",
+    crossBatchSupersession: "supersedes",
     defaultAmountCents: 200,
     altAmountCents: 250,
     hasGenerator: true,

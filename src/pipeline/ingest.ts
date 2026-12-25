@@ -284,8 +284,9 @@ export async function ingestDocuments(
   );
   const filingStatus = deps.filingStatus ?? "mfj";
   importWarnings.push(...equityImportWarnings(reconciled.form3922s, reconciled.form1098s, filingStatus));
+  const withMeta = <T extends object>(rows: readonly T[]) => attachPersistedLifecycleMeta(rows, lifecycles, accountIds);
   const isoBargainElementCents = assembled.isoBargainElementCents;
-  const isoExercises = [...reconciled.form3921s].sort((a, b) => form3921DedupKey(a).localeCompare(form3921DedupKey(b)));
+  const isoExercises = withMeta([...reconciled.form3921s].sort((a, b) => form3921DedupKey(a).localeCompare(form3921DedupKey(b))));
   const carryforwardFields = structured.carryforwardTaxInput;
   const allInts = reconciled.form1099Ints.concat(tabularInts);
   const allDivs = reconciled.form1099Divs.concat(tabularDivs);
@@ -321,7 +322,6 @@ export async function ingestDocuments(
     const src = lifecycles.get(reconciled.form1095As[i] ?? f)?.source;
     if (src) sources.set(f, src);
   });
-  const withMeta = <T extends object>(rows: readonly T[]) => attachPersistedLifecycleMeta(rows, lifecycles, accountIds);
   const assembledInput: TaxReturnInputDraft = {
     taxYear,
     filingStatus: deps.filingStatus ?? "mfj",

@@ -13,6 +13,7 @@ import {
   Form1099NecSchema,
   Form1099RSchema,
   Form1099SaSchema,
+  Form3921ExerciseSchema,
   FormSSA1099Schema,
   FormW2GSchema,
   W2Schema,
@@ -47,7 +48,8 @@ type LifecycleDraftKind =
   | "form1099Qs"
   | "form1099SAs"
   | "ssa1099s"
-  | "scheduleK1s";
+  | "scheduleK1s"
+  | "isoExercises";
 
 interface CrossBatchReconcileResult<T> {
   records: T[];
@@ -90,6 +92,7 @@ const KIND_SCHEMAS: Record<LifecycleDraftKind, z.ZodType> = {
   form1099SAs: Form1099SaSchema,
   ssa1099s: FormSSA1099Schema,
   scheduleK1s: ScheduleK1DetailSchema,
+  isoExercises: Form3921ExerciseSchema,
 };
 
 function strProp(record: object, key: string): string | undefined {
@@ -198,92 +201,32 @@ function makeKindRunner<T extends object>(
   };
 }
 
+const fieldRunner = <T extends object>(schema: z.ZodType<T>, key: keyof Omit<LifecycleReconcileResult, "supersededCount" | "warnings">) =>
+  makeKindRunner(
+    schema,
+    (rows) => ({ [key]: rows }),
+    (result) => result[key],
+  );
+
 const RECONCILERS: Record<LifecycleDraftKind, (parsedRecords: readonly object[], lifecycles: RecordLifecycles) => KindReconcileOutput> = {
-  w2s: makeKindRunner(
-    W2Schema,
-    (w2s) => ({ w2s }),
-    (result) => result.w2s,
-  ),
-  form1099Ints: makeKindRunner(
-    Form1099IntSchema,
-    (form1099Ints) => ({ form1099Ints }),
-    (result) => result.form1099Ints,
-  ),
-  form1099Divs: makeKindRunner(
-    Form1099DivSchema,
-    (form1099Divs) => ({ form1099Divs }),
-    (result) => result.form1099Divs,
-  ),
-  form1099Rs: makeKindRunner(
-    Form1099RSchema,
-    (form1099Rs) => ({ form1099Rs }),
-    (result) => result.form1099Rs,
-  ),
-  form1099Necs: makeKindRunner(
-    Form1099NecSchema,
-    (form1099Necs) => ({ form1099Necs }),
-    (result) => result.form1099Necs,
-  ),
-  form1099Miscs: makeKindRunner(
-    Form1099MiscSchema,
-    (form1099Miscs) => ({ form1099Miscs }),
-    (result) => result.form1099Miscs,
-  ),
-  capitalLots: makeKindRunner(
-    CapitalLotSchema,
-    (capitalLots) => ({ capitalLots }),
-    (result) => result.capitalLots,
-  ),
-  form1099Gs: makeKindRunner(
-    Form1099GSchema,
-    (form1099Gs) => ({ form1099Gs }),
-    (result) => result.form1099Gs,
-  ),
-  form1099Ks: makeKindRunner(
-    Form1099KSchema,
-    (form1099Ks) => ({ form1099Ks }),
-    (result) => result.form1099Ks,
-  ),
-  formW2Gs: makeKindRunner(
-    FormW2GSchema,
-    (formW2Gs) => ({ formW2Gs }),
-    (result) => result.formW2Gs,
-  ),
-  form1098Es: makeKindRunner(
-    Form1098ESchema,
-    (form1098Es) => ({ form1098Es }),
-    (result) => result.form1098Es,
-  ),
-  form1098s: makeKindRunner(
-    Form1098Schema,
-    (form1098s) => ({ form1098s }),
-    (result) => result.form1098s,
-  ),
-  form1095As: makeKindRunner(
-    Form1095ASchema,
-    (form1095As) => ({ form1095As }),
-    (result) => result.form1095As,
-  ),
-  form1099Qs: makeKindRunner(
-    Form1099QSchema,
-    (form1099Qs) => ({ form1099Qs }),
-    (result) => result.form1099Qs,
-  ),
-  form1099SAs: makeKindRunner(
-    Form1099SaSchema,
-    (form1099SAs) => ({ form1099SAs }),
-    (result) => result.form1099SAs,
-  ),
-  ssa1099s: makeKindRunner(
-    FormSSA1099Schema,
-    (ssa1099s) => ({ ssa1099s }),
-    (result) => result.ssa1099s,
-  ),
-  scheduleK1s: makeKindRunner(
-    ScheduleK1DetailSchema,
-    (scheduleK1Details) => ({ scheduleK1Details }),
-    (result) => result.scheduleK1Details,
-  ),
+  w2s: fieldRunner(W2Schema, "w2s"),
+  form1099Ints: fieldRunner(Form1099IntSchema, "form1099Ints"),
+  form1099Divs: fieldRunner(Form1099DivSchema, "form1099Divs"),
+  form1099Rs: fieldRunner(Form1099RSchema, "form1099Rs"),
+  form1099Necs: fieldRunner(Form1099NecSchema, "form1099Necs"),
+  form1099Miscs: fieldRunner(Form1099MiscSchema, "form1099Miscs"),
+  capitalLots: fieldRunner(CapitalLotSchema, "capitalLots"),
+  form1099Gs: fieldRunner(Form1099GSchema, "form1099Gs"),
+  form1099Ks: fieldRunner(Form1099KSchema, "form1099Ks"),
+  formW2Gs: fieldRunner(FormW2GSchema, "formW2Gs"),
+  form1098Es: fieldRunner(Form1098ESchema, "form1098Es"),
+  form1098s: fieldRunner(Form1098Schema, "form1098s"),
+  form1095As: fieldRunner(Form1095ASchema, "form1095As"),
+  form1099Qs: fieldRunner(Form1099QSchema, "form1099Qs"),
+  form1099SAs: fieldRunner(Form1099SaSchema, "form1099SAs"),
+  ssa1099s: fieldRunner(FormSSA1099Schema, "ssa1099s"),
+  scheduleK1s: fieldRunner(ScheduleK1DetailSchema, "scheduleK1Details"),
+  isoExercises: fieldRunner(Form3921ExerciseSchema, "form3921s"),
 };
 
 export function reconcileCrossBatchKind<T>(args: {

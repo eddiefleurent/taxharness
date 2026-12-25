@@ -16,6 +16,7 @@ import { calculateForm8863 } from "../../src/tax/core/form-8863.ts";
 import { calculateEarnedIncomeCredit } from "../../src/tax/core/eic.ts";
 import { calculateReturnWithState } from "../../src/tax/core-engine.ts";
 import { Form8962InputSchema } from "../../src/tax/core/form-8962.ts";
+import { Form1095ASchema } from "../../src/tax/core/schemas-info-returns.ts";
 import { taxParamsFor } from "../../src/tax/core/params.ts";
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
 
@@ -147,7 +148,7 @@ export function runFederalGroup(extraForms) {
   });
   const form8839 = extraForms.form8839.map((c) => {
     const res = calculateAdoptionCredit(
-      { carryforwards: c.carryforwards, children: c.children },
+      { carryforwards: c.carryforwards, children: c.children, mfsLivedApartException: c.mfsLivedApartException ?? false },
       taxParamsFor(c.year, c.status),
       c.magi,
       c.taxLimit,
@@ -264,5 +265,20 @@ export function runFederalGroup(extraForms) {
       singleEmployerExcessSsWarningCount: result.warnings.filter((w) => w.code === "SINGLE_EMPLOYER_EXCESS_SOCIAL_SECURITY" && w.message.startsWith("For the ")).length,
     };
   });
+  const row1095A = (month) => ({ month, enrollmentPremiumsCents: 100, slcspCents: 100, aptcCents: 50 });
+  const check1095A = (months, expected, label) => {
+    if (Form1095ASchema.safeParse({ id: "p1", months }).success !== expected) {
+      throw new Error(`Form1095ASchema ${label} expected ${expected}`);
+    }
+  };
+  if (Form1095ASchema.parse({ id: "p1" }).months.length !== 0) {
+    throw new Error("Form1095ASchema default months expected []");
+  }
+  check1095A([row1095A(1), row1095A(12)], true, "month min=1 max=12");
+  check1095A([row1095A(0)], false, "month=0");
+  check1095A([row1095A(13)], false, "month=13");
+  const twelveMonths = Array.from({ length: 12 }, (_, i) => row1095A(i + 1));
+  check1095A(twelveMonths, true, "12 months");
+  check1095A([...twelveMonths, row1095A(12)], false, "13 months");
   return { form8959, form8960, form8949, form8880, form8863, form8839, eic, creditWaterfall };
 }
