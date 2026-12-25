@@ -6,10 +6,11 @@ import { bracketTable, computeBracketTaxCents, computeFlatTaxCents, type StateRe
 import type { FormFieldValues } from "../field-format.js";
 import {
   mapStandard,
-  ptetAddbackCentsOf,
+  muniAddbackCentsOf,
   ptetCreditAppliedCentsOf,
   ptetCreditTotalCentsOf,
   ptetExclusionCentsOf,
+  stateAdditionsCentsOf,
   stateLineCents,
   treasuryObligationCentsOf,
   wholeDollarDigits,
@@ -53,6 +54,9 @@ export const LA_IT540_FIELDS = {
   balanceDue: "TTLDUE",
   filingStatusCode: "FILSTA",
   scheduleECheckbox: "SDE",
+  schedEFedAgi: "SchEFedAGI",
+  schedEOtherAdd1: "SDE4A",
+  schedETotalIncome: "SchETtlIncome",
   age65PrimaryCheckbox: "EXM65A",
   age65SpouseCheckbox: "EXMBA",
 } as const;
@@ -120,12 +124,14 @@ export function mapLaIt540Fields(input: TaxReturnInputDraft, s: StateReturnResul
   const laSingleStdCents = laSingleStdByYear.get(input.taxYear ?? 2025) ?? 1_250_000;
   const standardDeduction = laSingleStdCents * (joint || input.filingStatus === "hoh" || qss ? 2 : 1);
   const ssTaxable = r.federal.socialSecurityTaxableCents ?? 0;
+  const muniAddback = muniAddbackCentsOf(s);
   const laAgi =
     s.taxableIncomeCents === 0
       ? Math.max(
           0,
           sumSafeCents([
             r.federal.agiCents,
+            muniAddback,
             -treasuryObligationCentsOf(input),
             -ssTaxable,
             -ptetExclusionCentsOf(s),
@@ -180,7 +186,14 @@ export function mapLaIt540Fields(input: TaxReturnInputDraft, s: StateReturnResul
       owed: [F.amountOwed39, F.balanceDue],
     },
     [
-      [F.federalAgi, w(laAgi)],
+      [F.federalAgi, w(r.federal.agiCents)],
+      ...(laAgi !== r.federal.agiCents || muniAddback > 0
+        ? ([
+            [F.schedEFedAgi, w(r.federal.agiCents)],
+            ...(muniAddback > 0 ? ([[F.schedEOtherAdd1, w(muniAddback)]] as const) : []),
+            [F.schedETotalIncome, w(laAgi)],
+          ] as const)
+        : []),
       [F.standardDeduction, w(standardDeduction)],
       [F.excessItemized, "0"],
       [F.tax, w(grossTax)],
@@ -214,9 +227,9 @@ export function mapLaIt540Fields(input: TaxReturnInputDraft, s: StateReturnResul
     [F.age65PrimaryCheckbox]: isPrimaryAtLeastAge(input, 65),
     [F.age65SpouseCheckbox]: joint && isSpouseAtLeastAge(input, 65),
   };
-  if (lineOf(s, "3") !== standardDeduction) {
+  if (lineOf(s, "3") !== standardDeduction || laAgi !== r.federal.agiCents) {
     mapped.warnings.push(
-      "LA_SCHEDULE_E_BUNDLED: Louisiana Schedule E modifications and the retirement exemption are bundled into Line 7 Louisiana AGI on this PDF export; verify Schedule E before filing.",
+      "LA_SCHEDULE_E_BUNDLED: Louisiana Schedule E modifications (including out-of-state municipal bond interest, subtractions, and retirement exemptions) apply to this return while Line 7 reports Federal AGI; verify Schedule E before filing.",
     );
   }
   return mapped;
@@ -239,7 +252,7 @@ export function mapKy740Fields(input: TaxReturnInputDraft, s: StateReturnResult,
         ),
       ),
     );
-  const ptetAddback = ptetAddbackCentsOf(s);
+  const additions = stateAdditionsCentsOf(s);
   const ptetApplied = ptetCreditAppliedCentsOf(s);
   const ptetTotal = ptetCreditTotalCentsOf(s);
   const prePtetTax = sumSafeCents([s.totalTaxCents, ptetApplied]);
@@ -255,7 +268,7 @@ export function mapKy740Fields(input: TaxReturnInputDraft, s: StateReturnResult,
     mulRateHalfUp(fedEducation, 25, 100),
   );
   const familySizeCredit = Math.max(0, sumSafeCents([creditsTotal, -personalCredit, -cdccCredit, -educationCredit]));
-  const line7 = sumSafeCents([r.federal.agiCents, ptetAddback]);
+  const line7 = sumSafeCents([r.federal.agiCents, additions]);
   const kyAgi = Math.max(0, sumSafeCents([line7, -scheduleM]));
   const deduction10 = Math.min(kyAgi, Math.max(0, sumSafeCents([lineOf(s, "2"), -scheduleM])));
   const afterPersonal = Math.max(0, sumSafeCents([grossTax, -personalCredit]));
@@ -280,7 +293,7 @@ export function mapKy740Fields(input: TaxReturnInputDraft, s: StateReturnResult,
     },
     [
       [F.line5, w(r.federal.agiCents)],
-      [F.line6, w(ptetAddback)],
+      [F.line6, w(additions)],
       [F.line7, w(line7)],
       [F.line8, w(scheduleM)],
       [F.line9, w(kyAgi)],

@@ -88,6 +88,7 @@ export interface StateArithmeticReconcileCheck {
   add: readonly StateFieldRef[];
   subtract?: readonly StateFieldRef[];
   equals?: StateFieldRef | readonly StateFieldRef[];
+  minCents?: number | StateExpectedCentsFn;
   clampMinZero?: boolean;
   toleranceCents?: number;
   when?: (input: TaxReturnInputDraft, stateReturn: StateReturnResult, result: TaxCalculationResult, residency?: StateResidency) => boolean;
