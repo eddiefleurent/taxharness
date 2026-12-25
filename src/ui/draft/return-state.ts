@@ -4,7 +4,7 @@ import { type StateCode, type TaxReturnInputDraft, TaxReturnInputSchema } from "
 import { type FilingReadiness, filingReadiness, isTemplateOutageOnlyReadiness } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 import { stateSupport } from "../../tax/states/client.js";
-import { inputAfterEdit, structuralEqual } from "../../workspace/return-edits.js";
+import { applyInteractiveReturnEdit, structuralEqual } from "../../workspace/return-edits.js";
 import type { ReturnOptions } from "../../workspace/return-options.js";
 import { activeStateCodes } from "../shared/return-guide.js";
 import type { ReturnImportSources, ReturnImportWarnings } from "../shared/return-import-types.js";
@@ -33,6 +33,7 @@ export type ReturnDocumentState =
       isSample: boolean;
       serverReadiness?: FilingReadiness | null;
       serverReadinessEpoch?: number;
+      stashedForm1098s?: TaxReturnInputDraft["form1098s"];
     };
 interface InitialReturnDocumentOptions {
   taxInput: TaxReturnInputDraft;
@@ -129,7 +130,13 @@ export type ReturnDocumentAction =
   | { type: "undo" }
   | { type: "redo" }
   | { type: "set_result"; result: TaxCalculationResult }
-  | { type: "apply_calculation"; taxInput: TaxReturnInputDraft; result: TaxCalculationResult | null; exact?: boolean }
+  | {
+      type: "apply_calculation";
+      taxInput: TaxReturnInputDraft;
+      result: TaxCalculationResult | null;
+      exact?: boolean;
+      stashedForm1098s?: TaxReturnInputDraft["form1098s"];
+    }
   | { type: "set_server_readiness"; readiness: FilingReadiness; submittedInput?: TaxReturnInputDraft; epoch?: number }
   | { type: "clear_server_readiness" }
   | { type: "confirm_finding"; key: string; context: string }
@@ -286,6 +293,7 @@ export function reduceReturnDocument(state: ReturnDocumentState, action: ReturnD
         future: action.type === "redo" ? source.slice(0, -1) : [...state.future, state.taxInput].slice(-MAX_UNDO_HISTORY),
         confirmations: EMPTY_CONFIRMATIONS,
         serverReadiness: undefined,
+        stashedForm1098s: undefined,
       };
     }
     case "set_result":
@@ -302,11 +310,15 @@ export function reduceReturnDocument(state: ReturnDocumentState, action: ReturnD
       return { ...state, serverReadiness: undefined, serverReadinessEpoch: (state.serverReadinessEpoch ?? 0) + 1 };
     case "apply_calculation": {
       if (state.kind !== "loaded") return state;
-      const taxInput = action.exact ? action.taxInput : inputAfterEdit(state.taxInput, action.taxInput);
+      const outcome = action.exact
+        ? { taxInput: action.taxInput, stashedForm1098s: action.stashedForm1098s }
+        : applyInteractiveReturnEdit(state.taxInput, action.taxInput, state.stashedForm1098s);
+      const taxInput = outcome.taxInput;
       const changed = !structuralEqual(taxInput, state.taxInput);
       return {
         ...state,
         taxInput,
+        stashedForm1098s: changed ? outcome.stashedForm1098s : state.stashedForm1098s,
         result: action.result,
         past: changed ? [...state.past, state.taxInput].slice(-MAX_UNDO_HISTORY) : state.past,
         future: changed ? [] : state.future,

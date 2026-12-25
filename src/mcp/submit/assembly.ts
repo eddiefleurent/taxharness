@@ -125,8 +125,7 @@ export function mergeReconciledWithDraft(
   const form1099Qs = mergeWithLifecycle("form1099Qs", draft.form1099Qs, reconciled.form1099Qs);
   const form1099SAs = mergeWithLifecycle("form1099SAs", draft.form1099SAs, reconciled.form1099SAs);
   const ssa1099s = mergeWithLifecycle("ssa1099s", draft.ssa1099s, reconciled.ssa1099s);
-  const form1098Base = isScheduleAPopulated(draft) ? (draft.form1098s ?? []) : [];
-  const form1098s = mergeWithLifecycle("form1098s", form1098Base, reconciled.form1098s);
+  const form1098s = mergeWithLifecycle("form1098s", draft.form1098s ?? [], reconciled.form1098s);
   return {
     records: {
       w2s: w2s.records,
@@ -251,6 +250,8 @@ export function applyGlobalAssemblies(args: AssemblyArgs) {
     scheduleA,
     form1098s,
     scheduleAApplied,
+    form1098Applied,
+    seededSkippedForm1098s,
     deduplicatedCount: form1098DeduplicatedCount,
   } = applyForm1098ScheduleAAssembly({
     draft,
@@ -340,11 +341,22 @@ export function applyGlobalAssemblies(args: AssemblyArgs) {
           pushDocFinding(args, index, { code: "education_health_already_populated", message, pathDigest: state.pathDigest });
       });
   }
+  const targetOf = buildMergedTargetMap(keptObjects, mergeLineage);
+  const docForm1098Applied = docStates.map(
+    (state, index) =>
+      form1098Applied &&
+      form1098StatusByDoc[index] === "new" &&
+      state.extracted.some((record) => {
+        const resolved = targetOf.get(record) ?? record;
+        if (!form1098ReconciledSet.has(resolved)) return false;
+        return seededSkippedForm1098s.has(resolved) || (!excluded.has(resolved) && !excluded.has(record));
+      }),
+  );
   const provenanceOutcome = collectAppliedProvenance(
     docStates,
     form1098StatusByDoc,
     form1095AStatusByDoc,
-    scheduleAApplied,
+    docForm1098Applied,
     apply8962,
     apply8863,
     eduContrib,
@@ -358,7 +370,6 @@ export function applyGlobalAssemblies(args: AssemblyArgs) {
     allFindings: args.allFindings,
     warningsList,
   });
-  const targetOf = buildMergedTargetMap(keptObjects, mergeLineage);
   const countedSet = new Set<object>();
   for (const state of docStates) {
     for (const target of resolveAppliedRecords(state.extracted, keptObjects, excluded, targetOf)) countedSet.add(target);
