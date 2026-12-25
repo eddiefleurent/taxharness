@@ -31,16 +31,18 @@ export interface StateMuniInterestRule {
   readonly treatment: MuniInterestTreatment;
   readonly useBondIssuerStateOnly?: boolean;
   readonly warningCode?: MuniWarningCode;
+  readonly minFundAssetPercent?: number;
 }
 
 const outOfStateTaxable = (
   state: FilingStateCode,
-  options?: { readonly useBondIssuerStateOnly?: boolean; readonly warningCode?: MuniWarningCode },
+  options?: { readonly useBondIssuerStateOnly?: boolean; readonly warningCode?: MuniWarningCode; readonly minFundAssetPercent?: number },
 ): StateMuniInterestRule => ({
   state,
   treatment: "out_of_state_taxable",
   ...(options?.useBondIssuerStateOnly ? { useBondIssuerStateOnly: true } : {}),
   ...(options?.warningCode ? { warningCode: options.warningCode } : {}),
+  ...(options?.minFundAssetPercent !== undefined ? { minFundAssetPercent: options.minFundAssetPercent } : {}),
 });
 
 const allMuniTaxable = (state: FilingStateCode): StateMuniInterestRule => ({ state, treatment: "all_muni_taxable" });
@@ -53,7 +55,7 @@ export const MUNI_INTEREST_RULES: Partial<Record<FilingStateCode, StateMuniInter
   AL: outOfStateTaxable("AL"),
   AR: outOfStateTaxable("AR"),
   AZ: outOfStateTaxable("AZ"),
-  CA: outOfStateTaxable("CA"),
+  CA: outOfStateTaxable("CA", { minFundAssetPercent: 50 }),
   CO: outOfStateTaxable("CO"),
   CT: outOfStateTaxable("CT"),
   DC: allMuniExempt("DC"),
@@ -71,7 +73,7 @@ export const MUNI_INTEREST_RULES: Partial<Record<FilingStateCode, StateMuniInter
   MD: outOfStateTaxable("MD"),
   ME: outOfStateTaxable("ME"),
   MI: outOfStateTaxable("MI"),
-  MN: outOfStateTaxable("MN"),
+  MN: outOfStateTaxable("MN", { minFundAssetPercent: 95 }),
   MO: outOfStateTaxable("MO"),
   MS: outOfStateTaxable("MS"),
   MT: outOfStateTaxable("MT"),

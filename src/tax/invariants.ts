@@ -37,6 +37,21 @@ export function verifyInvariants(input: TaxReturnInput): InvariantViolation[] {
         target: { group: "form1099Divs", index, field: "section199aDividendsCents" },
       });
     }
+    const territoryExemptCents = div.usTerritoryExemptInterestDividendsCents ?? 0;
+    const inStateExemptCents = div.inStateExemptInterestDividendsCents ?? 0;
+    if (territoryExemptCents > div.exemptInterestDividendsCents) {
+      violations.push({
+        code: "DIV_TERRITORY_EXEMPT_EXCEEDS_EXEMPT",
+        message: `1099-DIV (${div.id}): U.S. territory exempt-interest dividends (${formatUsd(territoryExemptCents)}) exceed Box 12 exempt-interest dividends (${formatUsd(div.exemptInterestDividendsCents)}).`,
+        target: { group: "form1099Divs", index, field: "usTerritoryExemptInterestDividendsCents" },
+      });
+    } else if (sumSafeCents([territoryExemptCents, inStateExemptCents]) > div.exemptInterestDividendsCents) {
+      violations.push({
+        code: "DIV_EXEMPT_BREAKDOWN_EXCEEDS_EXEMPT",
+        message: `1099-DIV (${div.id}): Combined U.S. territory (${formatUsd(territoryExemptCents)}) and home-state (${formatUsd(inStateExemptCents)}) exempt-interest dividends exceed Box 12 exempt-interest dividends (${formatUsd(div.exemptInterestDividendsCents)}).`,
+        target: { group: "form1099Divs", index, field: "inStateExemptInterestDividendsCents" },
+      });
+    }
   }
 
   for (const [index, w2] of input.w2s.entries()) {

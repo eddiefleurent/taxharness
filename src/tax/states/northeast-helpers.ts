@@ -3,7 +3,8 @@ import type { LineMath } from "../core/line-math.js";
 import { sumSafeCents } from "../core/money.js";
 import type { TaxReturnInput } from "../core/schemas.js";
 import { isJointSpouseReturn } from "./brackets.js";
-import type { StateFederalContext } from "./types.js";
+import { stateTreasuryDividendSummary } from "./treasury-dividends.js";
+import type { FilingStateCode, StateFederalContext } from "./types.js";
 
 export { dependentCount, exemptionCount, filerCount } from "./brackets.js";
 
@@ -34,8 +35,17 @@ export function jointSpouseAgiPortionsCents(
   return { primaryCents: sumSafeCents([totalCents, -clampedSpouseCents]), spouseCents: clampedSpouseCents };
 }
 
-export function treasuryInterestCents(federal: StateFederalContext, math: LineMath): number {
-  return math.line(sumSafeCents([federal.usTreasuryInterestCents, federal.usTreasuryDividendCents]));
+export function treasuryInterestCents(
+  federal: StateFederalContext,
+  math: LineMath,
+  input?: Pick<TaxReturnInput, "form1099Divs">,
+  state?: FilingStateCode,
+): number {
+  const dividendCents =
+    input && state
+      ? stateTreasuryDividendSummary(input, state, federal.usTreasuryDividendCents).deductibleDividendCents
+      : federal.usTreasuryDividendCents;
+  return math.line(sumSafeCents([federal.usTreasuryInterestCents, dividendCents]));
 }
 
 function ceilDiv(numerator: number, denominator: number): number {
@@ -43,8 +53,13 @@ function ceilDiv(numerator: number, denominator: number): number {
   return Number((BigInt(numerator) + BigInt(denominator) - 1n) / BigInt(denominator));
 }
 
-export function stateAgiCents(federal: StateFederalContext, math: LineMath): number {
-  return Math.max(0, sumSafeCents([federal.agiCents, -treasuryInterestCents(federal, math)]));
+export function stateAgiCents(
+  federal: StateFederalContext,
+  math: LineMath,
+  input?: Pick<TaxReturnInput, "form1099Divs">,
+  state?: FilingStateCode,
+): number {
+  return Math.max(0, sumSafeCents([federal.agiCents, -treasuryInterestCents(federal, math, input, state)]));
 }
 
 export function steppedCents(amountCents: number, startCents: number, widthCents: number, stepCents: number, maxCents: number): number {

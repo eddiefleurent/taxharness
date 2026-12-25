@@ -78,13 +78,28 @@ STATE_MUNI_INTEREST_ANCHORS: dict[str, list[str]] = {
         'if (rule.treatment === "reciprocal_taxable" && issuer === "NH" && taxYear !== undefined && taxYear <= 2024) return false;',
         'if (rule.treatment === "reciprocal_taxable") return UT_RECIPROCAL_EXEMPT_STATES.has(issuer);',
         "return issuer === rule.state;",
-        'if (rule.treatment === "all_muni_exempt") return { taxableCents: 0, exemptCents: amount, unlabeled: false };',
-        "const exemptCents = Math.min(amount, Math.max(0, form.inStateExemptInterestDividendsCents));",
-        "return { taxableCents: sumSafeCents([amount, -exemptCents]), exemptCents, unlabeled: false };",
+        'if (rule.treatment === "all_muni_exempt") return { ...ZERO_DIV_SPLIT, exemptCents: amount };',
+        "const territoryCents = Math.min(amount, Math.max(0, form.usTerritoryExemptInterestDividendsCents ?? 0));",
+        "const remainingAfterTerritoryCents = sumSafeCents([amount, -territoryCents]);",
+        "const legacyInStateCents = Math.min(remainingAfterTerritoryCents, Math.max(0, form.inStateExemptInterestDividendsCents ?? 0));",
+        "if (rule.minFundAssetPercent !== undefined && rawInStateExemptCents > 0) {",
+        "else if (form.inStateMuniAssetPercent < rule.minFundAssetPercent) {",
+        "const exemptCents = sumSafeCents([territoryCents, allowedInStateExemptCents]);",
         "const taxableIntCents = line(sumSafeCents(intSplits.map((s) => s.taxableCents)));",
         "const taxableDivCents = line(sumSafeCents(divSplits.map((s) => s.taxableCents)));",
         "const outOfStateMuniInterestCents = line(sumSafeCents([taxableIntCents, taxableDivCents]));",
         "const inStateExemptInterestCents = line(sumSafeCents([...intSplits.map((s) => s.exemptCents), ...divSplits.map((s) => s.exemptCents)]));",
+    ],
+}
+STATE_TREASURY_DIVIDENDS_ANCHORS: dict[str, list[str]] = {
+    "src/tax/states/treasury-dividends.ts": [
+        "const STATE_TREASURY_FUND_MIN_ASSET_PERCENT: Partial<Record<FilingStateCode, number>> = { CA: 50, CT: 50, NY: 50 };",
+        "const threshold = STATE_TREASURY_FUND_MIN_ASSET_PERCENT[state];",
+        "if (threshold === undefined || rawTotalCents <= 0) {",
+        "if (form.usTreasuryFundAssetPercent === undefined) {",
+        "else if (form.usTreasuryFundAssetPercent < threshold) {",
+        "deductibleDividendCents = sumSafeCents([deductibleDividendCents, amount]);",
+        "return { treasuryCents: federalObligationCents(input, summary.deductibleDividendCents, math), warnings: summary.warnings };",
     ],
 }
 STATE_BRACKETS_ANCHORS: dict[str, list[str]] = {

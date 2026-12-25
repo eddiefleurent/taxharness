@@ -111,10 +111,29 @@ export const Form1099DivSchema = z.object({
   inStateExemptInterestDividendsCents: NonNegativeCentsSchema.optional().describe(
     "Optional portion of Box 12 exempt-interest dividends derived from home-state municipal obligations in integer cents, excluded in out-of-state-taxing states without splitting the 1099-DIV.",
   ),
+  usTerritoryExemptInterestDividendsCents: NonNegativeCentsSchema.optional().describe(
+    "Optional portion of Box 12 exempt-interest dividends derived from federally exempt U.S. territory obligations (PR, GU, VI, AS, MP) under 48 U.S.C. § 745 et seq. in integer cents, excluded in all states.",
+  ),
+  inStateMuniAssetPercent: z
+    .number()
+    .min(0)
+    .max(100)
+    .optional()
+    .describe(
+      "Optional percentage (0 to 100) of municipal bond mutual fund assets held in qualifying home-state obligations, used to enforce statutory state fund thresholds (50% in CA, 95% in MN).",
+    ),
   box13SpecifiedPrivateActivityBondInterestCents: zeroCents,
   usTreasuryDividendCents: zeroCents.describe(
     "Portion of Box 1a ordinary dividends from U.S. Treasury or money-market funds in integer cents, used for state subtraction.",
   ),
+  usTreasuryFundAssetPercent: z
+    .number()
+    .min(0)
+    .max(100)
+    .optional()
+    .describe(
+      "Optional percentage (0 to 100) of mutual fund assets held in qualifying U.S. government obligations, used to enforce statutory state fund thresholds (50% in CA, CT, and NY).",
+    ),
   foreignPassiveIncomeCents: NonNegativeCentsSchema.optional(),
   foreignQualifiedDividendsAndLtcgCents: NonNegativeCentsSchema.optional(),
   box16StateWithholdingCents: NonNegativeCentsSchema.optional(),
