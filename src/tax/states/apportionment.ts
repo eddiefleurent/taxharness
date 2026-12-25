@@ -65,12 +65,11 @@ function buildStatePresentation(
   if (entry.residency === "full_year" && creditCents === 0) return { formName: state.formName, lines: state.lines };
   const refund = balanceCents >= 0;
   const residencyLabel = entry.residency === "part_year" ? "Part-Year" : "Nonresident";
-  if (nc) {
+  if (nc)
     return {
       formName: row.statutory?.formName ?? state.formName,
       lines: buildNcLines(row, creditCents, credits, totalTaxCents, balanceCents),
     };
-  }
   const ratioLabel = apportionmentRatio.toFixed(4);
   const creditLines: StateReturnLine[] =
     creditCents > 0
@@ -158,9 +157,11 @@ export function calculateApportionedStateReturns(
   );
   const wageOnly = isWageOnlyIncome(input, federal);
   const ptetEntries = entries.map((entry) => adjustEntryForStatePtet(entry, input, math));
-  const reciprocity = ptetEntries.map((entry, index) =>
-    resolveWageReciprocity(entry, ptetEntries, input, federal, wageOnly, math, resolveRatio(entry, federal, bases[index])),
-  );
+  const reciprocity = ptetEntries.map((entry, index) => {
+    const base = bases[index];
+    const worldwide = base?.apportionment?.worldwideIncomeCents(entry) ?? federal.agiCents;
+    return resolveWageReciprocity(entry, ptetEntries, input, federal, wageOnly, math, resolveRatio(entry, federal, base), worldwide);
+  });
   const ratios = reciprocity.map((recip, index) => resolveRatio(recip.entry, federal, bases[index]));
   const multiStateWarnings = [...allocationWarnings(entries, ratios), ...otherStateCreditWarnings(entries, { wageOnly })];
   const invalidDateStates = new Set(Object.keys(validatePartYearMoveDates(entries, input.taxYear).byState));

@@ -51,20 +51,28 @@ export function resolveWageReciprocity(
   wageOnly: boolean,
   math: LineMath,
   ratio: Rational | undefined,
+  worldwideIncomeCents: number = federal.agiCents,
 ): WageReciprocity {
   const none: WageReciprocity = { entry, residentStates: [], exclusionCents: 0, exempt: false };
   if (!wageReciprocityApplies(entry, entries)) return none;
   const residentStates = entries.filter((row) => row.residency !== "nonresident").map((row) => row.state);
-  const source = entry.apportionmentRatio === undefined ? entry.stateSourceIncomeCents : undefined;
   if (wageOnly) {
-    const sourcedWages = source ?? (ratio ? math.applyRationalRate(federal.wagesCents, ratio.num, ratio.den) : 0);
+    const wageSource = entry.apportionmentRatio === undefined ? entry.stateSourceIncomeCents : undefined;
+    const sourcedWages = wageSource ?? (ratio ? math.applyRationalRate(federal.wagesCents, ratio.num, ratio.den) : 0);
     return { entry, residentStates, exclusionCents: Math.max(0, math.line(sourcedWages)), exempt: true };
   }
+  const source =
+    entry.apportionmentRatio === undefined
+      ? entry.stateSourceIncomeCents
+      : ratio && worldwideIncomeCents > 0
+        ? math.applyRationalRate(worldwideIncomeCents, ratio.num, ratio.den)
+        : undefined;
   if (source === undefined || source <= 0) return none;
   const exclusionCents = Math.min(math.line(source), workStateWageCents(input, entry.state, math));
   if (exclusionCents <= 0) return none;
-  const remaining = sumSafeCents([source, -exclusionCents]);
-  return { entry: { ...entry, stateSourceIncomeCents: remaining }, residentStates, exclusionCents, exempt: remaining <= 0 };
+  const remaining = Math.max(0, sumSafeCents([source, -exclusionCents]));
+  const { apportionmentRatio: _removedRatio, ...restEntry } = entry;
+  return { entry: { ...restEntry, stateSourceIncomeCents: remaining }, residentStates, exclusionCents, exempt: remaining <= 0 };
 }
 
 export function wageReciprocityLines(code: FilingStateCode, reciprocity: WageReciprocity): StateReturnLine[] {

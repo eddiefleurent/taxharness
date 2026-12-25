@@ -20,6 +20,7 @@ interface OstcDraftRow {
   apportionedTaxBeforeCreditsCents: number;
   taxPaidCents?: number;
   nc?: { usTreasuryDeductionCents: number } | null;
+  reciprocity?: { readonly exempt: boolean };
 }
 
 const WISCONSIN_SHARE_SCALE = 10_000n;
@@ -317,7 +318,8 @@ export function computeOtherStateTaxCredits(
           explicit.doubleTaxedIncomeCents !== undefined ||
           explicit.actualOtherStateTaxPaidCents !== undefined ||
           explicit.entityLevelPtetPaidCents !== undefined;
-        if (!reverseCredit && !hasExplicit && wageOnly && hasWageReciprocity(res.entry.state, nr.entry.state)) continue;
+        if (!reverseCredit && !hasExplicit && (wageOnly || nr.reciprocity?.exempt) && hasWageReciprocity(res.entry.state, nr.entry.state))
+          continue;
         const overlap =
           totalOverlap.num > 0n && resShare.num > 0n && totalNr.num > 0n
             ? mulR(totalOverlap, mulR(resShare, divR(nr.ratio, totalNr)))
