@@ -4,7 +4,7 @@ import { availableParallelism } from "node:os";
 import { relative, resolve } from "node:path";
 import { parsePositiveInt } from "./pr-check-progress.js";
 import { evaluateVitestStderr, formatUnexpectedStderrAnnotation, isFailOnStderrEnabled } from "./stderr-policy.js";
-import { planTestRun, recordTestPasses, type TestCachePlan } from "./test-cache.js";
+import { planTestRun, recordTestPasses, type TestCacheOptions, type TestCachePlan } from "./test-cache.js";
 import { eligible } from "./test-fast-eligibility.js";
 
 const BUN_SUMMARY = /\n(\d+) pass\n0 fail\n(?:\d+ expect\(\) calls\n)?Ran (\d+) tests? across (\d+) files?\. \[[\d.]+m?s\]\n/g;
@@ -106,17 +106,22 @@ async function execute(
   return true;
 }
 
-function tryPlanTestRun(files: readonly string[], env: NodeJS.ProcessEnv): TestCachePlan {
+function tryPlanTestRun(files: readonly string[], env: NodeJS.ProcessEnv, runner: TestCacheOptions["runner"]): TestCachePlan {
   try {
-    return planTestRun(files, { env });
+    return planTestRun(files, { env, runner });
   } catch {
     return { bypassed: true, keys: new Map(), cached: [], run: [...files] };
   }
 }
 
-function tryRecordTestPasses(plan: TestCachePlan, batch: readonly string[], env: NodeJS.ProcessEnv): void {
+function tryRecordTestPasses(
+  plan: TestCachePlan,
+  batch: readonly string[],
+  env: NodeJS.ProcessEnv,
+  runner: TestCacheOptions["runner"],
+): void {
   try {
-    recordTestPasses(plan, batch, { env });
+    recordTestPasses(plan, batch, { env, runner });
   } catch {
     return;
   }
@@ -153,18 +158,24 @@ async function main(args: string[]) {
     if (!/^tests\/(?:[\w-]+\/)*[\w.-]+\.test\.tsx?$/.test(file) || !statSync(file).isFile()) throw new Error(`Invalid test path: ${file}`);
   const env: NodeJS.ProcessEnv = { ...process.env, TAXHARNESS_FAIL_ON_STDERR: process.env.TAXHARNESS_FAIL_ON_STDERR ?? "1", NO_COLOR: "1" };
   const workers = resolveVitestWorkers(env, availableParallelism(), explicitWorkers);
-  const cachePlan = tryPlanTestRun(files, env);
-  const entries = cachePlan.run.map((file) => ({ file, fast: eligible(file, readFileSync(file, "utf8")) }));
+  const classified = files.map((file) => ({ file, fast: eligible(file, readFileSync(file, "utf8")) }));
   const lanes = await Promise.all(
-    [true, false].map(async (fast) => {
-      const lanePaths = entries.filter((e) => e.fast === fast).map((e) => e.file);
+    ([true, false] as const).map(async (fast) => {
+      const runner = fast ? "bun-test" : "vitest";
+      const laneFiles = classified.filter((entry) => entry.fast === fast).map((entry) => entry.file);
+      const cachePlan = laneFiles.length
+        ? tryPlanTestRun(laneFiles, env, runner)
+        : { bypassed: false, keys: new Map<string, string>(), cached: [], run: [] };
       const passed =
-        !lanePaths.length || (await execute(lanePaths, fast, env, workers, (batch) => tryRecordTestPasses(cachePlan, batch, env)));
-      return { paths: lanePaths, passed };
+        !cachePlan.run.length ||
+        (await execute(cachePlan.run, fast, env, workers, (batch) => tryRecordTestPasses(cachePlan, batch, env, runner)));
+      return { paths: cachePlan.run, cached: cachePlan.cached, passed };
     }),
   );
   const passed = lanes.every((l) => l.passed);
-  if (json) console.log(JSON.stringify({ passed, bunFast: lanes[0]?.paths, vitestFallback: lanes[1]?.paths, cached: cachePlan.cached }));
+  const cachedSet = new Set(lanes.flatMap((l) => l.cached));
+  const cached = files.filter((file) => cachedSet.has(file));
+  if (json) console.log(JSON.stringify({ passed, bunFast: lanes[0]?.paths, vitestFallback: lanes[1]?.paths, cached }));
   if (!passed) process.exitCode = 1;
 }
 if (import.meta.main) await main(process.argv.slice(2));

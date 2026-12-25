@@ -1,8 +1,9 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { resolveNodeVersion } from "../../scripts/verify/runtime-version.js";
 import { computeTestKeys, planTestRun, recordTestPasses } from "../../scripts/verify/test-cache.js";
 
 const workspaces: string[] = [];
@@ -17,6 +18,19 @@ function workspace(files: Record<string, string>): string {
 function write(root: string, name: string, text: string): void {
   mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
   writeFileSync(path.join(root, name), text);
+}
+
+function findOnPath(name: string): string {
+  const extensions = process.platform === "win32" ? [".exe", ".cmd", ".bat", ""] : [""];
+  for (const entry of (process.env.PATH ?? "").split(path.delimiter)) {
+    const dir = entry.replace(/^"|"$/g, "");
+    if (!dir) continue;
+    for (const extension of extensions) {
+      const candidate = path.join(dir, `${name}${extension}`);
+      if (existsSync(candidate)) return candidate;
+    }
+  }
+  return name;
 }
 
 const BASE = {
@@ -101,6 +115,74 @@ describe("test cache invalidation scope", () => {
     expect(c).toEqual(a);
     const d = computeTestKeys(FILES, { cwd: root, env: { TAXHARNESS_SOMETHING: "1" } });
     for (const file of FILES) expect(d.get(file)).not.toBe(a.get(file));
+  });
+
+  it("separates bun-test and vitest cache keys and defaults to vitest", () => {
+    const root = workspace(BASE);
+    const cacheDir = path.join(workspace({}), "runner-cas");
+    const env = { PATH: "/bin" };
+    const defaultKeys = computeTestKeys(FILES, { cwd: root, env });
+    const vitestKeys = computeTestKeys(FILES, { cwd: root, env, runner: "vitest" });
+    const bunKeys = computeTestKeys(FILES, { cwd: root, env, runner: "bun-test" });
+    expect(vitestKeys).toEqual(defaultKeys);
+    for (const file of FILES) expect(bunKeys.get(file)).not.toBe(vitestKeys.get(file));
+
+    const bunPlan = planTestRun(FILES, { cwd: root, cacheDir, env, runner: "bun-test" });
+    expect(bunPlan.run).toEqual(FILES);
+    expect(recordTestPasses(bunPlan, FILES, { cwd: root, cacheDir, env, runner: "bun-test" })).toBe(FILES.length);
+
+    const bunWarm = planTestRun(FILES, { cwd: root, cacheDir, env, runner: "bun-test" });
+    expect(bunWarm.cached).toEqual(FILES);
+    expect(bunWarm.run).toEqual([]);
+
+    const vitestPlan = planTestRun(FILES, { cwd: root, cacheDir, env, runner: "vitest" });
+    expect(vitestPlan.cached).toEqual([]);
+    expect(vitestPlan.run).toEqual(FILES);
+  });
+
+  it("keys on NODE_ENV while staying invariant across concurrency knobs", () => {
+    const root = workspace(BASE);
+    const base = computeTestKeys(FILES, { cwd: root, env: {} });
+    const prod = computeTestKeys(FILES, { cwd: root, env: { NODE_ENV: "production" } });
+    const testEnv = computeTestKeys(FILES, { cwd: root, env: { NODE_ENV: "test" } });
+    for (const file of FILES) {
+      expect(prod.get(file)).not.toBe(base.get(file));
+      expect(testEnv.get(file)).not.toBe(base.get(file));
+      expect(testEnv.get(file)).not.toBe(prod.get(file));
+    }
+
+    const tuned = computeTestKeys(FILES, {
+      cwd: root,
+      env: { TAXHARNESS_TEST_WORKERS: "1", TAXHARNESS_FORMAL_WORKERS: "2", TAXHARNESS_CHECK_CONCURRENCY: "3" },
+    });
+    const retuned = computeTestKeys(FILES, {
+      cwd: root,
+      env: { TAXHARNESS_TEST_WORKERS: "8", TAXHARNESS_FORMAL_WORKERS: "4", TAXHARNESS_CHECK_CONCURRENCY: "16" },
+    });
+    expect(tuned).toEqual(base);
+    expect(retuned).toEqual(base);
+  });
+
+  it("resolves the real node binary version under Bun and falls back to unknown when node is absent", () => {
+    expect(resolveNodeVersion()).toBe(process.version);
+    const bunBin = findOnPath("bun");
+    const expectedNode = spawnSync("node", ["-v"], { encoding: "utf8" }).stdout.trim();
+    const underBun = spawnSync(
+      bunBin,
+      ["-e", 'import { resolveNodeVersion } from "./scripts/verify/runtime-version.ts"; process.stdout.write(resolveNodeVersion());'],
+      { cwd: process.cwd(), encoding: "utf8" },
+    );
+    expect(underBun.status, underBun.stderr).toBe(0);
+    expect(underBun.stdout).toBe(expectedNode);
+
+    const emptyBin = workspace({});
+    const missingNode = spawnSync(
+      bunBin,
+      ["-e", 'import { resolveNodeVersion } from "./scripts/verify/runtime-version.ts"; process.stdout.write(resolveNodeVersion());'],
+      { cwd: process.cwd(), env: { ...process.env, PATH: emptyBin }, encoding: "utf8" },
+    );
+    expect(missingNode.status, missingNode.stderr).toBe(0);
+    expect(missingNode.stdout).toBe("unknown");
   });
 });
 

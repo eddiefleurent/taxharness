@@ -142,7 +142,8 @@ export async function runCachedTests(
   const baseFiles = options.files ?? filesForGroups([], cwd, options.partition);
   const files = shardTestFiles(baseFiles, options.shard);
   const failOnStderr = options.failOnStderr ?? isFailOnStderrEnabled(options.env ?? process.env);
-  const plan: TestCachePlan = planTestRun(files, options);
+  const cacheOptions: TestCacheOptions = { ...options, runner: "vitest" };
+  const plan: TestCachePlan = planTestRun(files, cacheOptions);
   const planMs = performance.now() - started;
   const shardLabel = options.shard ? ` (shard ${options.shard.index}/${options.shard.count})` : "";
   const mode = plan.bypassed ? "bypassed" : `${plan.cached.length} cached, ${plan.run.length} to run`;
@@ -156,7 +157,7 @@ export async function runCachedTests(
     const recorded = recordTestPasses(
       plan,
       plan.run.filter((file) => passedSet.has(file)),
-      options,
+      cacheOptions,
     );
     if (!plan.bypassed) console.log(`[test-cache] recorded ${recorded} passing files`);
     return { exitCode, plan, recorded };
