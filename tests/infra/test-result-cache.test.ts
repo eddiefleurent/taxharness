@@ -12,6 +12,12 @@ import {
   runCachedTests,
   shardTestFiles,
 } from "../../scripts/verify/run-tests-cached.js";
+import {
+  evaluateVitestStderr,
+  formatStderrExcerpt,
+  formatUnexpectedStderrAnnotation,
+  isFailOnStderrEnabled,
+} from "../../scripts/verify/stderr-policy.js";
 import { computeTestKeys, listTestFiles, planTestRun, recordTestPasses } from "../../scripts/verify/test-cache.js";
 import { runGraph } from "../../scripts/verify/verify-all.js";
 import { isIsolatedTest, partitionTestFiles } from "../../vitest-projects.js";
@@ -277,6 +283,52 @@ describe("vitest isolation partition", () => {
     expect(leakSensitive.filter((file) => !isolated.includes(file))).toEqual([]);
     expect(shared).toContain("tests/export/properties-pdf-visual-integrity.test.ts");
     expect(new Set([...isolated, ...shared]).size).toBe(listTestFiles().length);
+  });
+});
+
+describe("shared stderr policy and CI annotation formatting", () => {
+  it("evaluates exit codes and unexpectedStderr consistently across flags and inputs", () => {
+    expect(isFailOnStderrEnabled({ TAXHARNESS_FAIL_ON_STDERR: "1" })).toBe(true);
+    expect(isFailOnStderrEnabled({ TAXHARNESS_FAIL_ON_STDERR: "0" })).toBe(false);
+    expect(isFailOnStderrEnabled({})).toBe(false);
+
+    expect(evaluateVitestStderr(0, "", true)).toEqual({ exitCode: 0, unexpectedStderr: false });
+    expect(evaluateVitestStderr(0, " \t\r\n ", true)).toEqual({ exitCode: 0, unexpectedStderr: false });
+    expect(evaluateVitestStderr(0, "stderr warning\n", true)).toEqual({ exitCode: 1, unexpectedStderr: true });
+    expect(evaluateVitestStderr(0, "stderr warning\n", false)).toEqual({ exitCode: 0, unexpectedStderr: false });
+    expect(evaluateVitestStderr(2, "stderr warning\n", true)).toEqual({ exitCode: 2, unexpectedStderr: false });
+  });
+
+  it("formats bounded single-line stderr excerpts while redacting paths, tokens, and control escapes", () => {
+    const rawStderr = [
+      "",
+      "   ",
+      "\u001b[31mError at /Users/alice/private/repo/src/app.ts:42\u001b[0m",
+      "Authorization: Bearer super_secret_token_12345 SSN 123-45-6789%0Ainjected",
+      "Windows path C:\\Users\\alice\\docs\\return.pdf",
+      "Line 4 detail",
+      "Line 5 detail",
+      "Line 6 overflow",
+    ].join("\n");
+
+    const excerpt = formatStderrExcerpt(rawStderr, { cwd: "/Users/alice/private/repo", maxLines: 3, maxChars: 240 });
+    expect(excerpt).not.toContain("\n");
+    expect(excerpt).not.toContain("\r");
+    expect(excerpt).not.toContain("/Users/alice");
+    expect(excerpt).not.toContain("C:\\Users\\alice");
+    expect(excerpt).not.toContain("super_secret_token_12345");
+    expect(excerpt).not.toContain("123-45-6789");
+    expect(excerpt).not.toContain("%0A");
+    expect(excerpt).toContain("<repo>/src/app.ts:42");
+    expect(excerpt).toContain("Bearer <redacted>");
+    expect(excerpt.length).toBeLessThanOrEqual(240);
+
+    const annotation = formatUnexpectedStderrAnnotation(rawStderr, { cwd: "/Users/alice/private/repo", maxLines: 2, maxChars: 120 });
+    expect(annotation.startsWith("::error::Unexpected stderr output during Vitest run: ")).toBe(true);
+    expect(annotation).not.toContain("\n");
+    expect(annotation.length).toBeLessThanOrEqual("::error::Unexpected stderr output during Vitest run: ".length + 120);
+
+    expect(formatUnexpectedStderrAnnotation("   \n\t\n")).toBe("::error::Unexpected stderr output during Vitest run");
   });
 });
 
