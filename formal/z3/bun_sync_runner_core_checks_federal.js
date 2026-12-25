@@ -10,9 +10,9 @@ import { TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
 import { calculateNetInvestmentIncomeTax } from "../../src/tax/federal-other-taxes.ts";
 import { calculateAdoptionCredit, calculateSaversCredit } from "../../src/tax/individual-credits.ts";
 import { applyCapitalLossCarryforward } from "../../src/tax/schedule-d.ts";
-import { expectEq } from "./bun_sync_runner_wave1_helpers.js";
+import { expectEq } from "./bun_sync_runner_core_checks_helpers.js";
 
-export function runWave1FederalChecks(input, { math, p2025s, p2025mfj, p2025mfs, p2026s }) {
+export function runCoreFederalChecks(input, { math, p2025s, p2025mfj, p2025mfs, p2026s }) {
   if ((input.extraForms?.form8959?.length ?? 0) > 0) {
     const oneCentWh = calculateAdditionalMedicare(
       [{ id: "w1", employer: "S", owner: "primary", box1WagesCents: 0, box2FedWithheldCents: 0, box6MedicareWithheldCents: 1 }],

@@ -1,4 +1,4 @@
-"""Dispatcher for wave-2 core federal Z3 sync proofs, cases, and single-AST evaluators."""
+"""Dispatcher for core federal Z3 sync proofs, cases, and single-AST evaluators."""
 
 from __future__ import annotations
 

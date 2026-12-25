@@ -6,7 +6,7 @@ import {
   sortQuirk,
   yearCoincidence,
 } from "./equivalent-mutants-ast.ts";
-import { EQUIVALENT_MUTANTS_BATCH7 } from "./equivalent-mutants-batch7.ts";
+import { EQUIVALENT_MUTANTS_FEDERAL_FORMS } from "./equivalent-mutants-federal-forms.ts";
 import { EQUIVALENT_MUTANTS_EXPANDED } from "./equivalent-mutants-expanded.ts";
 
 export type { EquivalenceCategory, EquivalenceEntry };
@@ -538,7 +538,7 @@ export const EQUIVALENT_MUTANT_ENTRIES: Readonly<Record<string, EquivalenceEntry
   ["src/tax/form-collection-expansion.ts|hasAdbBenefitAmounts|(adb.acceleratedDeathBenefitsCents ?? 0) > 0|adb.acceleratedDeathBenefitsCents ?? 0->adb.acceleratedDeathBenefitsCents#1"]:
     mathEntry("in JS undefined > 0 is false, matching (undefined ?? 0) > 0 for every optional non-negative integer"),
   ...EQUIVALENT_MUTANTS_AST,
-  ...EQUIVALENT_MUTANTS_BATCH7,
+  ...EQUIVALENT_MUTANTS_FEDERAL_FORMS,
   ...EQUIVALENT_MUTANTS_EXPANDED,
 };
 

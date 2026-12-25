@@ -368,8 +368,8 @@ STATE_NON_COMPUTATIONAL_ALLOWLIST: frozenset[str] = frozenset({
 
 # Shrink-only debt: remaining shared src/tax/states/ engines lacking Z3 anchors (formal/states/check-state-tax.ts
 # tests only finite sampled vectors and lacks direct oracle references for most of these modules).
-# Wave 2: apportionment.ts, apportionment-summary.ts, reciprocity.ts, northeast-helpers.ts.
-# Wave 3: state-withholding.ts, estimated-payments.ts, schedule-e-structured.ts, mfs-deduction.ts, dispositions.ts.
+# Apportionment & reciprocity: apportionment.ts, apportionment-summary.ts, reciprocity.ts, northeast-helpers.ts.
+# Withholding, schedules & dispositions: state-withholding.ts, estimated-payments.ts, schedule-e-structured.ts, mfs-deduction.ts, dispositions.ts.
 STATE_UNANCHORED_SHARED_BACKLOG: frozenset[str] = frozenset({
     "src/tax/states/apportionment-summary.ts",
     "src/tax/states/apportionment.ts",

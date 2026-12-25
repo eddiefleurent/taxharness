@@ -12,15 +12,15 @@ import { schedule8812Exclusions, schedule8812UncollectedFicaAndRrtaCents } from 
 import { calculateForm4952, investmentCapitalGains } from "../../src/tax/form-4952.ts";
 import { calculateForm8396CurrentYear, finalizeForm8396Credit } from "../../src/tax/form-8396.ts";
 import { calculateScheduleR } from "../../src/tax/schedule-r.ts";
-import { expectEq } from "./bun_sync_runner_wave1_helpers.js";
+import { expectEq } from "./bun_sync_runner_core_checks_helpers.js";
 
-export function runWave1CreditChecks(input, { math, p2025s, p2025mfj, p2025mfs, p2025qss }) {
-  // Batch B: core/params.ts (QSS overrides)
+export function runCoreCreditChecks(input, { math, p2025s, p2025mfj, p2025mfs, p2025qss }) {
+  // core/params.ts (QSS overrides)
   if ((input.worksheets?.dependent?.length ?? 0) > 0) {
     expectEq(p2025qss.federal.dependentCreditsPhaseoutThresholdCents, 20_000_000, "params QSS dependentCreditsPhaseoutThreshold");
     expectEq(p2025qss.federal.directForeignTaxCreditCapCents, 30_000, "params QSS directForeignTaxCreditCap");
 
-    // Batch B: dependent-credits-special.ts
+    // dependent-credits-special.ts
     const exNone = schedule8812Exclusions({ dependents: [] }, math, 0);
     expectEq(exNone.hasStructuredInputs, false, "sch8812Excl none");
     expectEq(schedule8812Exclusions({ dependents: [], puertoRicoExcludedIncomeCents: 0 }, math, 0).hasStructuredInputs, true, "sch8812Excl PR");
@@ -32,7 +32,7 @@ export function runWave1CreditChecks(input, { math, p2025s, p2025mfj, p2025mfs, 
     expectEq(schedule8812UncollectedFicaAndRrtaCents([], math).rrtaTier1TaxCents, 0, "sch8812Uncollected empty");
   }
 
-  // Batch B: core/money.ts
+  // core/money.ts
   if ((input.tapers?.length ?? 0) > 0) {
     expectEq(sumSafeCents([]), 0, "money sumSafeCents empty");
     expectEq(roundRationalHalfUpToCents(-3n, 2n), -2, "money roundHalfUp negative");
@@ -55,7 +55,7 @@ export function runWave1CreditChecks(input, { math, p2025s, p2025mfj, p2025mfs, 
     expectEq(JSON.stringify(allocateProportionallyExact(1, [1, 0], roundRationalToWholeDollarsCents)), "[1,0]", "money allocPropExact 1-cent weight at index 0");
   }
 
-  // Batch B: core/individual-adjustments.ts, form-8396.ts, schedule-r.ts
+  // core/individual-adjustments.ts, form-8396.ts, schedule-r.ts
   if ((input.extraForms?.creditWaterfall?.length ?? 0) > 0) {
     // individual-adjustments.ts
     const edSingle = calculateEducatorExpenses(
@@ -158,7 +158,7 @@ export function runWave1CreditChecks(input, { math, p2025s, p2025mfj, p2025mfs, 
     expectEq(schRNoAge, undefined, "schR undef age not qualifying");
   }
 
-  // Batch B: form-4952.ts
+  // form-4952.ts
   if ((input.extraForms?.form8960?.length ?? 0) > 0) {
     const empty4952 = calculateForm4952(
       TaxReturnInputSchema.parse({ taxYear: 2025, filingStatus: "single", roundingMode: "cents" }),

@@ -18,7 +18,7 @@ const SL_NO_FACTOR = "straight-line assets set straightLine=true before loop ent
 const MONTH_CLAMPED = "parsePlacedDate already clamps month into 1..12, so outer clamp bounds and MQ ?? 12n fallback are unreachable";
 const MACRS_ZERO = "zero basis or exhausted book/recovery units already produce 0 across every loop iteration";
 
-export const EQUIVALENT_MUTANTS_BATCH7: Readonly<Record<string, EquivalenceEntry>> = {
+export const EQUIVALENT_MUTANTS_FEDERAL_FORMS: Readonly<Record<string, EquivalenceEntry>> = {
   [`${FTC}|hasCompleteForeignPassiveIncome|if (includedForeignInts(input).some((f) => (f.box6ForeignTaxPaidCents ?? 0) > 0)) return false;|f.box6ForeignTaxPaidCents ?? 0->f.box6ForeignTaxPaidCents#1`]:
     mathEntry(UNDEF_GT_ZERO),
   [`${FTC}|applyForm1116QdcgAdjustment|const zeroTopCents = qdcg.ltcgBrackets[0]?.upToCents ?? 0;|qdcg.ltcgBrackets[0]?.upToCents ?? 0->qdcg.ltcgBrackets[0]?.upToCents#1`]:
