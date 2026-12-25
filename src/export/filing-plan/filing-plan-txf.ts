@@ -238,13 +238,16 @@ export function describeTxfCoverage(input: TaxReturnInputDraft, result?: TaxCalc
   if ((hasScheduleE || hasK1) && (input.passiveActivities?.length ?? 0) === 0) coveredFormStepKeys.push("schedule-e");
 
   const manualEntryNotices: string[] = [];
-  const section199aCents = sumSafeCents([
-    ...includedDivs.map((form) => Math.max(0, form.section199aDividendsCents ?? 0)),
-    ...includedScheduleK1s.map((k1) => Math.max(0, k1.qbiReitDividendsCents ?? 0)),
-  ]);
-  if (section199aCents > 0) {
+  const divSection199aCents = sumSafeCents(includedDivs.map((form) => Math.max(0, form.section199aDividendsCents ?? 0)));
+  if (divSection199aCents > 0) {
     manualEntryNotices.push(
-      `1099-DIV Box 5 Section 199A dividends (${formatUsd(section199aCents)}) are not supported by TXF V042; enter Box 5 manually in desktop tax software to claim the Section 199A QBI REIT dividend deduction.`,
+      `1099-DIV Box 5 Section 199A dividends (${formatUsd(divSection199aCents)}) are not supported by TXF V042; enter Box 5 manually in desktop tax software to claim the Section 199A QBI REIT dividend deduction.`,
+    );
+  }
+  const k1ReitDividendsCents = sumSafeCents(includedScheduleK1s.map((k1) => Math.max(0, k1.qbiReitDividendsCents ?? 0)));
+  if (k1ReitDividendsCents > 0) {
+    manualEntryNotices.push(
+      `Schedule K-1 Section 199A qualified REIT dividends (${formatUsd(k1ReitDividendsCents)}) are not supported by TXF V042; enter them manually from Schedule K-1 on Form 8995 / 8995-A in desktop tax software.`,
     );
   }
   const hasK1Qbi =

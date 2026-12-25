@@ -305,17 +305,24 @@ export function txfManualSteps(input: TaxReturnInputDraft, result: TaxCalculatio
   const includesSpouse = (input.filingStatus === undefined || input.filingStatus === "mfj") && input.qualifyingSurvivingSpouse !== true;
   const includedScheduleK1s = (input.scheduleK1s ?? []).filter((k1) => includesSpouse || k1.owner !== "spouse");
   const includedK1s = (input.k1s ?? []).filter((k1) => includesSpouse || k1.owner !== "spouse");
-  const section199aCents = sumSafeCents([
-    ...(input.form1099Divs ?? [])
+  const divSection199aCents = sumSafeCents(
+    (input.form1099Divs ?? [])
       .filter((form) => includesSpouse || form.owner !== "spouse")
       .map((form) => Math.max(0, form.section199aDividendsCents ?? 0)),
-    ...includedScheduleK1s.map((k1) => Math.max(0, k1.qbiReitDividendsCents ?? 0)),
-  ]);
-  if (section199aCents > 0) {
+  );
+  if (divSection199aCents > 0) {
     manual.push({
       key: "form-1099-div-199a",
       title: "1099-DIV Box 5 Section 199A dividends",
-      body: `Enter 1099-DIV Box 5 Section 199A dividends (${formatUsd(section199aCents)}) manually because TXF V042 has no refnum for Box 5.`,
+      body: `Enter 1099-DIV Box 5 Section 199A dividends (${formatUsd(divSection199aCents)}) manually because TXF V042 has no refnum for Box 5.`,
+    });
+  }
+  const k1ReitDividendsCents = sumSafeCents(includedScheduleK1s.map((k1) => Math.max(0, k1.qbiReitDividendsCents ?? 0)));
+  if (k1ReitDividendsCents > 0) {
+    manual.push({
+      key: "k1-reit-199a",
+      title: "Schedule K-1 Section 199A REIT dividends",
+      body: `Enter Schedule K-1 Section 199A qualified REIT dividends (${formatUsd(k1ReitDividendsCents)}) manually on Form 8995 / 8995-A because TXF V042 has no refnum for K-1 Section 199A statements.`,
     });
   }
   const hasK1Qbi =

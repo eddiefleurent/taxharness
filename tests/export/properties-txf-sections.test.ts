@@ -382,36 +382,22 @@ describe("TXF 1099-R undetermined Box 2a, Section 199A disclosure, and full-sect
         form8606Mode,
         iraDist,
       }) => {
-        const scheduleK1s = [
-          ...(primaryK1Reit > 0 || primaryK1Qbi > 0
+        const makeK1 = (owner: "primary" | "spouse", reit: number, qbi: number) =>
+          reit > 0 || qbi > 0
             ? [
                 {
-                  id: "sk1-p",
-                  entityName: "Primary Fund LP",
+                  id: `sk1-${owner[0]}`,
+                  entityName: `${owner} Fund LP`,
                   form: "1065" as const,
-                  owner: "primary" as const,
-                  ordinaryBusinessCents: primaryK1Qbi,
-                  ordinaryDividendsCents: primaryK1Reit,
-                  qbiReitDividendsCents: primaryK1Reit,
-                  qbiIncomeCents: primaryK1Qbi,
+                  owner,
+                  ordinaryBusinessCents: qbi,
+                  ordinaryDividendsCents: reit,
+                  qbiReitDividendsCents: reit,
+                  qbiIncomeCents: qbi,
                 },
               ]
-            : []),
-          ...(spouseK1Reit > 0 || spouseK1Qbi > 0
-            ? [
-                {
-                  id: "sk1-s",
-                  entityName: "Spouse Fund LP",
-                  form: "1065" as const,
-                  owner: "spouse" as const,
-                  ordinaryBusinessCents: spouseK1Qbi,
-                  ordinaryDividendsCents: spouseK1Reit,
-                  qbiReitDividendsCents: spouseK1Reit,
-                  qbiIncomeCents: spouseK1Qbi,
-                },
-              ]
-            : []),
-        ];
+            : [];
+        const scheduleK1s = [...makeK1("primary", primaryK1Reit, primaryK1Qbi), ...makeK1("spouse", spouseK1Reit, spouseK1Qbi)];
         const form8606Body = {
           nondeductibleBasisCents: 300_00,
           priorBasisCents: 200_00,
@@ -473,7 +459,8 @@ describe("TXF 1099-R undetermined Box 2a, Section 199A disclosure, and full-sect
         }
 
         const includeSpouse = filingStatus === "mfj" && !qualifyingSurvivingSpouse;
-        const expected199aCents = primary199a + primaryK1Reit + (includeSpouse ? spouse199a + spouseK1Reit : 0);
+        const expectedDiv199aCents = primary199a + (includeSpouse ? spouse199a : 0);
+        const expectedK1ReitCents = primaryK1Reit + (includeSpouse ? spouseK1Reit : 0);
         const expectedK1Qbi = primaryK1Qbi > 0 || (includeSpouse && spouseK1Qbi > 0);
         const expected8606Notice = form8606Mode === "primary" || (form8606Mode === "spouse" && includeSpouse);
         const coverage = describeTxfCoverage(input, result);
@@ -481,14 +468,26 @@ describe("TXF 1099-R undetermined Box 2a, Section 199A disclosure, and full-sect
         const txfCons = plan.options.find((o) => o.id === "txf")?.cons ?? [];
         const manualSteps = txfManualSteps(input, result, coverage);
 
-        const has199aNotice = coverage.manualEntryNotices.some(
-          (notice) => notice.includes("199A") && notice.includes(oracleUsd(expected199aCents)),
+        const hasDiv199aNotice = coverage.manualEntryNotices.some(
+          (notice) => notice.includes("1099-DIV Box 5") && notice.includes(oracleUsd(expectedDiv199aCents)),
         );
-        expect(has199aNotice).toBe(expected199aCents > 0);
-        expect(txfCons.some((con) => con.includes("Box 5 Section 199A"))).toBe(expected199aCents > 0);
-        expect(manualSteps.some((step) => step.key === "form-1099-div-199a")).toBe(expected199aCents > 0);
+        expect(hasDiv199aNotice).toBe(expectedDiv199aCents > 0);
+        expect(txfCons.some((con) => con.includes("1099-DIV Box 5"))).toBe(expectedDiv199aCents > 0);
+        expect(manualSteps.some((step) => step.key === "form-1099-div-199a")).toBe(expectedDiv199aCents > 0);
 
-        const hasK1QbiNotice = coverage.manualEntryNotices.some((notice) => notice.includes("Schedule K-1 Section 199A"));
+        const hasK1ReitNotice = coverage.manualEntryNotices.some(
+          (notice) =>
+            notice.includes("Schedule K-1 Section 199A qualified REIT dividends") && notice.includes(oracleUsd(expectedK1ReitCents)),
+        );
+        expect(hasK1ReitNotice).toBe(expectedK1ReitCents > 0);
+        expect(txfCons.some((con) => con.includes("Schedule K-1 Section 199A qualified REIT dividends"))).toBe(expectedK1ReitCents > 0);
+        expect(manualSteps.some((step) => step.key === "k1-reit-199a")).toBe(expectedK1ReitCents > 0);
+        if (expectedDiv199aCents === 0 && expectedK1ReitCents > 0) {
+          expect(coverage.manualEntryNotices.some((notice) => notice.includes("1099-DIV") || notice.includes("Box 5"))).toBe(false);
+          expect(manualSteps.some((step) => step.title.includes("1099-DIV") || step.body.includes("Box 5"))).toBe(false);
+        }
+
+        const hasK1QbiNotice = coverage.manualEntryNotices.some((notice) => notice.includes("Schedule K-1 Section 199A QBI"));
         expect(hasK1QbiNotice).toBe(expectedK1Qbi);
         expect(manualSteps.some((step) => step.key === "k1-qbi-199a")).toBe(expectedK1Qbi);
 
@@ -501,6 +500,38 @@ describe("TXF 1099-R undetermined Box 2a, Section 199A disclosure, and full-sect
         }
       },
     });
+  });
+
+  it("directs Schedule K-1-only Section 199A REIT dividends to Schedule K-1 / Form 8995 instead of Form 1099-DIV Box 5", () => {
+    const input = TaxReturnInputSchema.parse({
+      taxYear: 2025,
+      filingStatus: "single",
+      scheduleK1s: [
+        {
+          id: "sk1-reit-only",
+          entityName: "REIT Partnership LP",
+          form: "1065",
+          owner: "primary",
+          ordinaryDividendsCents: 50_00,
+          qbiReitDividendsCents: 50_00,
+        },
+      ],
+    });
+    const result = calculateReturn(input);
+    const coverage = describeTxfCoverage(input, result);
+    const plan = buildFilingPlan(input, result);
+    const txfCons = plan.options.find((o) => o.id === "txf")?.cons ?? [];
+    const manualSteps = txfManualSteps(input, result, coverage);
+
+    expect(coverage.manualEntryNotices).toEqual([
+      "Schedule K-1 Section 199A qualified REIT dividends ($50.00) are not supported by TXF V042; enter them manually from Schedule K-1 on Form 8995 / 8995-A in desktop tax software.",
+    ]);
+    expect(txfCons.some((con) => con.includes("Schedule K-1 Section 199A qualified REIT dividends ($50.00)"))).toBe(true);
+    expect(txfCons.some((con) => con.includes("1099-DIV") || con.includes("Box 5"))).toBe(false);
+    expect(manualSteps.filter((step) => step.key === "k1-reit-199a")).toHaveLength(1);
+    expect(manualSteps.find((step) => step.key === "k1-reit-199a")?.body).toContain("$50.00");
+    expect(manualSteps.some((step) => step.key === "form-1099-div-199a")).toBe(false);
+    expect(manualSteps.some((step) => step.title.includes("1099-DIV") || step.body.includes("Box 5"))).toBe(false);
   });
 
   it("property: reconcileTxfExport validates all 11 non-investment sections and rejects mutations, drops, unknown codes, and bad summary records", () => {
