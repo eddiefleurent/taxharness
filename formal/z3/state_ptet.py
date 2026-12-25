@@ -357,7 +357,7 @@ def replay_state_ptet() -> None:
     ]
     ostc_vectors = [
         dict(claimingState=st, otherState="NY" if st != "NY" else "CA", mode=mode, reportedCents=rep, creditability=cred)
-        for st, cred in (("PA", OSTC_ALLOWED), ("CA", OSTC_SIMILAR), ("NC", OSTC_DISALLOWED))
+        for st, cred in (("PA", OSTC_ALLOWED), ("NC", OSTC_ALLOWED), ("CA", OSTC_SIMILAR), ("MI", OSTC_DISALLOWED))
         for rep in (0, 250_050)
         for mode in ROUNDING_MODES
     ]

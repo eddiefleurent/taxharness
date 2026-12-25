@@ -58,7 +58,7 @@ describe("Declarative PTET rules registry", () => {
     expect(ptetOstcCreditabilityFor("CA")).toBe("substantially_similar");
     expect(ptetOstcCreditabilityFor("NY")).toBe("substantially_similar");
     expect(ptetOstcCreditabilityFor("NJ")).toBe("substantially_similar");
-    expect(ptetOstcCreditabilityFor("NC")).toBe("disallowed");
+    expect(ptetOstcCreditabilityFor("NC")).toBe("allowed");
     expect(ptetOstcCreditabilityFor("MI")).toBe("disallowed");
   });
 });
@@ -269,7 +269,7 @@ describe("Multi-state OSTC with out-of-state PTET", () => {
     expect(ny?.warnings.some((w) => w.code === "STATE_OSTC_PTET_SIMILARITY_REVIEW")).toBe(true);
   });
 
-  it("disallows out-of-state PTET credit and emits STATE_OSTC_PTET_DISALLOWED in a disallowed state (NC)", () => {
+  it("allows out-of-state PTET credit in NC without STATE_OSTC_PTET_DISALLOWED under N.C.G.S. 105-153.9(a)(4)", () => {
     const result = calculateReturn(
       baseReturn({
         state: "NC",
@@ -288,8 +288,33 @@ describe("Multi-state OSTC with out-of-state PTET", () => {
     );
     const nc = result.stateReturns?.find((row) => row.code === "NC");
     expect(nc?.code).toBe("NC");
-    expect(nc?.otherStateTaxCreditCents).toBe(0);
-    expect(nc?.warnings.some((w) => w.code === "STATE_OSTC_PTET_DISALLOWED")).toBe(true);
+    expect(nc?.otherStateTaxCreditCents).toBe(300_000);
+    expect(nc?.otherStateTaxCredits[0]?.entityLevelPtetPaidCents).toBe(300_000);
+    expect(nc?.warnings.some((w) => w.code === "STATE_OSTC_PTET_DISALLOWED")).toBe(false);
+    expect(nc?.warnings.some((w) => w.code === "STATE_OSTC_PTET_SIMILARITY_REVIEW")).toBe(false);
+  });
+
+  it("disallows out-of-state PTET credit and emits STATE_OSTC_PTET_DISALLOWED in a disallowed state (MI)", () => {
+    const result = calculateReturn(
+      baseReturn({
+        state: "MI",
+        w2s: [{ id: "w1", owner: "primary", employer: "Acme", state: "MI", box1WagesCents: 10_000_000, box2FedWithheldCents: 1_500_000 }],
+        partYearStates: [
+          {
+            state: "MI",
+            residency: "full_year",
+            otherStateCredits: [
+              { otherState: "GA", doubleTaxedIncomeCents: 10_000_000, actualOtherStateTaxPaidCents: 0, entityLevelPtetPaidCents: 300_000 },
+            ],
+          },
+          { state: "GA", residency: "nonresident", stateSourceIncomeCents: 10_000_000 },
+        ],
+      }),
+    );
+    const mi = result.stateReturns?.find((row) => row.code === "MI");
+    expect(mi?.code).toBe("MI");
+    expect(mi?.otherStateTaxCreditCents).toBe(0);
+    expect(mi?.warnings.some((w) => w.code === "STATE_OSTC_PTET_DISALLOWED")).toBe(true);
   });
 });
 

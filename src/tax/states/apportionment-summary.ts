@@ -1,15 +1,158 @@
+import type { NcD400Result } from "../core/index.js";
 import type { LineMath } from "../core/line-math.js";
-import { sumSafeCents } from "../core/money.js";
+import { type Rational, sumSafeCents } from "../core/money.js";
 import type { StateResidency, TaxReturnInput } from "../core/schemas.js";
+import { w2WithholdingForState } from "./brackets.js";
+import { computeOutOfStatePtetAddback } from "./ptet-out-of-state.js";
+import { ptetOutOfStateAddbackTreatmentFor } from "./ptet-rules.js";
+import type { WageReciprocity } from "./reciprocity.js";
 import type {
   ApportionedStateReturn,
+  FilingStateCode,
   MultiStateSummary,
   OtherStateTaxCreditItem,
+  StateFederalContext,
   StateModule,
+  StateModuleOutput,
   StateReturnLine,
   StateReturnResult,
   StatutoryStateApportionment,
 } from "./types.js";
+
+export interface ApportionmentDraftRow {
+  entry: StateResidency;
+  ratio: Rational;
+  apportionmentRatio: number;
+  state: StateReturnResult;
+  nc: NcD400Result | null;
+  taxableIncomeCents: number;
+  stateIncomeCents: number;
+  ostcIncomeBaseCents: number;
+  ostcEligibleTaxCents: number;
+  ptetCreditEligibleTaxCents?: number;
+  absorbedRefundableCreditsCents: number;
+  apportionedTaxBeforeCreditsCents: number;
+  withholdingCents: number;
+  estimatedPaymentsCents: number;
+  refundableCreditsCents: number;
+  totalPaymentsCents: number;
+  statutory?: StatutoryStateApportionment;
+  stateModule?: StateModule;
+  reciprocity: WageReciprocity;
+}
+
+export function buildApportionmentDraftRow(
+  recip: WageReciprocity,
+  ratio: Rational,
+  scoped: TaxReturnInput,
+  base: StateModuleOutput | undefined,
+  state: StateReturnResult,
+  stateModule: StateModule | undefined,
+  federal: StateFederalContext,
+  math: LineMath,
+): ApportionmentDraftRow {
+  const { entry } = recip;
+  const reciprocalWageExempt = recip.exempt;
+  const isFull = entry.residency === "full_year";
+  const statutory = isFull ? undefined : base?.apportionment?.calculate(entry, ratio);
+  const taxableIncomeCents = reciprocalWageExempt
+    ? 0
+    : (statutory?.taxableIncomeCents ?? math.applyRationalRate(state.taxableIncomeCents, ratio.num, ratio.den));
+  const apportionedTaxBeforeCreditsCents = reciprocalWageExempt
+    ? 0
+    : (statutory?.totalTaxCents ?? math.applyRationalRate(state.totalTaxCents, ratio.num, ratio.den));
+  const withholdingCents = state.status === "no_income_tax" ? w2WithholdingForState(scoped, entry.state, math) : state.withholdingCents;
+  const estimatedPaymentsCents = state.status === "calculated" ? state.estimatedPaymentsCents : 0;
+  const refundableCreditsCents = reciprocalWageExempt
+    ? 0
+    : isFull
+      ? (state.refundableCreditsCents ?? 0)
+      : statutory
+        ? (statutory.refundableCreditsCents ?? 0)
+        : math.applyRationalRate(state.refundableCreditsCents ?? 0, ratio.num, ratio.den);
+  const localWithholdingCents = isFull
+    ? (state.localWithholdingCents ?? 0)
+    : reciprocalWageExempt
+      ? 0
+      : (statutory?.localWithholdingCents ?? 0);
+  const ostcEligibleTaxCents = reciprocalWageExempt
+    ? 0
+    : isFull
+      ? (base?.ostcEligibleTaxCents ?? apportionedTaxBeforeCreditsCents)
+      : statutory
+        ? (statutory.ostcEligibleTaxCents ?? apportionedTaxBeforeCreditsCents)
+        : base?.ostcEligibleTaxCents !== undefined
+          ? math.applyRationalRate(base.ostcEligibleTaxCents, ratio.num, ratio.den)
+          : apportionedTaxBeforeCreditsCents;
+  const fullYearOstcIncome =
+    base?.ostcIncomeBaseCents ?? base?.stateIncomeCents ?? base?.apportionment?.worldwideIncomeCents(entry) ?? federal.agiCents;
+  const ostcIncomeBaseCents = isFull
+    ? fullYearOstcIncome
+    : (statutory?.ostcIncomeBaseCents ??
+      (entry.stateSourceIncomeCents !== undefined
+        ? Math.max(0, entry.stateSourceIncomeCents)
+        : math.applyRationalRate(fullYearOstcIncome, ratio.num, ratio.den)));
+  const ptetCreditEligibleTaxCents = reciprocalWageExempt
+    ? 0
+    : isFull
+      ? base?.ptetCreditEligibleTaxCents
+      : statutory
+        ? statutory.ptetCreditEligibleTaxCents
+        : base?.ptetCreditEligibleTaxCents !== undefined
+          ? math.applyRationalRate(base.ptetCreditEligibleTaxCents, ratio.num, ratio.den)
+          : undefined;
+  const absorbedRefundableCreditsCents = reciprocalWageExempt
+    ? 0
+    : isFull
+      ? (base?.absorbedRefundableCreditsCents ?? 0)
+      : statutory
+        ? (statutory.absorbedRefundableCreditsCents ?? 0)
+        : math.applyRationalRate(base?.absorbedRefundableCreditsCents ?? 0, ratio.num, ratio.den);
+  return {
+    entry,
+    ratio,
+    apportionmentRatio: Number(ratio.num) / Number(ratio.den),
+    statutory,
+    ...(stateModule ? { stateModule } : {}),
+    reciprocity: recip,
+    state,
+    nc: base?.nc ?? null,
+    taxableIncomeCents,
+    stateIncomeCents: base?.stateIncomeCents ?? taxableIncomeCents,
+    ostcIncomeBaseCents,
+    ostcEligibleTaxCents,
+    ...(ptetCreditEligibleTaxCents !== undefined ? { ptetCreditEligibleTaxCents } : {}),
+    absorbedRefundableCreditsCents,
+    apportionedTaxBeforeCreditsCents,
+    withholdingCents,
+    estimatedPaymentsCents,
+    refundableCreditsCents,
+    totalPaymentsCents: sumSafeCents([withholdingCents, localWithholdingCents, estimatedPaymentsCents, refundableCreditsCents]),
+  };
+}
+
+export function collectConfirmedOstcPtetStates(
+  drafts: readonly ApportionmentDraftRow[],
+  creditsByState: ReadonlyMap<FilingStateCode, readonly OtherStateTaxCreditItem[]>,
+  input: TaxReturnInput,
+  math: LineMath,
+): Map<FilingStateCode, ReadonlySet<FilingStateCode>> {
+  const confirmed = new Map<FilingStateCode, ReadonlySet<FilingStateCode>>();
+  for (const row of drafts) {
+    const stateCode = row.entry.state;
+    if (row.entry.residency === "nonresident") continue;
+    if (ptetOutOfStateAddbackTreatmentFor(stateCode) !== "when_ostc_creditable") continue;
+    const claimedSources = new Set<FilingStateCode>();
+    for (const item of creditsByState.get(stateCode) ?? []) {
+      if (item.creditCents > 0) claimedSources.add(item.otherState);
+    }
+    if (claimedSources.size === 0) continue;
+    if (computeOutOfStatePtetAddback(input, stateCode, math, claimedSources).outOfStateAddbackCents > 0) {
+      confirmed.set(stateCode, claimedSources);
+    }
+  }
+  return confirmed;
+}
 
 export function runPostOstcAdjustment(
   row: {
