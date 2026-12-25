@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createStagedSubmit } from "../../src/mcp/submit/batch.js";
 import {
   MAX_ACTIVE_BATCHES,
@@ -328,14 +328,16 @@ describe("staged batch async lock and multi-process concurrency", () => {
       await fileLockGate;
     });
 
-    const t0 = performance.now();
-    const contendedFile = tryWithFileLock(lockPath, () => "unreachable");
-    const elapsedFile = performance.now() - t0;
-    expect(contendedFile).toEqual({ acquired: false });
-    expect(elapsedFile).toBeLessThan(50);
-
-    releaseFileLock?.();
-    await fileHolder;
+    const waitSpy = vi.spyOn(Atomics, "wait");
+    try {
+      const contendedFile = tryWithFileLock(lockPath, () => "unreachable");
+      expect(contendedFile).toEqual({ acquired: false });
+      expect(waitSpy).not.toHaveBeenCalled();
+    } finally {
+      waitSpy.mockRestore();
+      releaseFileLock?.();
+      await fileHolder;
+    }
 
     const staged = createStagedSubmit({ root });
     const started = parseResult(await staged.dispatch({ action: "start", documentId: makeDocumentId(1, "try-batch"), taxYear: 2025 }));
@@ -353,14 +355,16 @@ describe("staged batch async lock and multi-process concurrency", () => {
       await batchLockGate;
     });
 
-    const t1 = performance.now();
-    const contendedBatch = tryWithBatchLock(batchesDir, token, () => "unreachable");
-    const elapsedBatch = performance.now() - t1;
-    expect(contendedBatch).toEqual({ acquired: false });
-    expect(elapsedBatch).toBeLessThan(50);
-
-    releaseBatchLock?.();
-    await batchHolder;
+    const batchWaitSpy = vi.spyOn(Atomics, "wait");
+    try {
+      const contendedBatch = tryWithBatchLock(batchesDir, token, () => "unreachable");
+      expect(contendedBatch).toEqual({ acquired: false });
+      expect(batchWaitSpy).not.toHaveBeenCalled();
+    } finally {
+      batchWaitSpy.mockRestore();
+      releaseBatchLock?.();
+      await batchHolder;
+    }
   });
 
   it("runs unrelated append, read, and discard promptly without dir lock contention while other batches are locked", async () => {
@@ -406,8 +410,8 @@ describe("staged batch async lock and multi-process concurrency", () => {
       await gate;
     });
 
+    const waitSpy = vi.spyOn(Atomics, "wait");
     try {
-      const tAppend = performance.now();
       const appendRes = parseResult(
         await staged.dispatch({
           action: "append",
@@ -415,21 +419,20 @@ describe("staged batch async lock and multi-process concurrency", () => {
           documents: [makeLotPage(appendDoc, 1, "Append Lot", "110.00", "60.00")],
         }),
       );
-      expect(performance.now() - tAppend).toBeLessThan(50);
+      expect(waitSpy).not.toHaveBeenCalled();
       expect(appendRes.isError).toBe(false);
       expect(appendRes.payload.pagesComplete).toBe(1);
 
-      const tRead = performance.now();
       const readRes = parseResult(await staged.dispatch({ action: "read", token: tokenRead, offset: 0 }));
-      expect(performance.now() - tRead).toBeLessThan(50);
+      expect(waitSpy).not.toHaveBeenCalled();
       expect(readRes.isError).toBe(false);
 
-      const tDiscard = performance.now();
       const discardRes = parseResult(await staged.dispatch({ action: "discard", token: tokenDiscard }));
-      expect(performance.now() - tDiscard).toBeLessThan(50);
+      expect(waitSpy).not.toHaveBeenCalled();
       expect(discardRes.isError).toBe(false);
       expect(discardRes.payload.discarded).toBe(true);
     } finally {
+      waitSpy.mockRestore();
       releaseLocks?.();
       await Promise.all([holderA, holderB, dirLockHolder]);
     }
@@ -471,16 +474,15 @@ describe("staged batch async lock and multi-process concurrency", () => {
       await gate;
     });
 
+    const waitSpy = vi.spyOn(Atomics, "wait");
     try {
-      const tSweep = performance.now();
       const activeBeforeExpiry = sweepExpiredBatches(root, nowMs);
-      expect(performance.now() - tSweep).toBeLessThan(50);
+      expect(waitSpy).not.toHaveBeenCalled();
       expect(activeBeforeExpiry).toBe(MAX_ACTIVE_BATCHES);
 
       const childStartPromise = server.batchCall({ action: "start", documentId: makeDocumentId(1, "child-start"), taxYear: 2025 });
-      const tConcurrentSweep = performance.now();
       sweepExpiredBatches(root, realNow);
-      expect(performance.now() - tConcurrentSweep).toBeLessThan(50);
+      expect(waitSpy.mock.calls.length).toBeLessThanOrEqual(4);
 
       const childStart = await childStartPromise;
       expect(childStart.isError).toBe(false);
@@ -492,6 +494,7 @@ describe("staged batch async lock and multi-process concurrency", () => {
         expect(existsSync(join(batchesDir, `${expiredToken}.json`))).toBe(false);
       }
     } finally {
+      waitSpy.mockRestore();
       releaseLocks?.();
       await Promise.all([holderA, holderB, server.stopGraceful()]);
     }
@@ -558,10 +561,10 @@ describe("staged batch async lock and multi-process concurrency", () => {
       await gate;
     });
 
+    const waitSpy = vi.spyOn(Atomics, "wait");
     try {
-      const tPurgeExpired = performance.now();
       const removedExpired = purgeExpiredBatches(root, nowMs + 31 * 60 * 1000);
-      expect(performance.now() - tPurgeExpired).toBeLessThan(50);
+      expect(waitSpy).not.toHaveBeenCalled();
       expect(removedExpired).toBe(2);
       expect(existsSync(join(batchesDir, `${lockedToken}.json`))).toBe(true);
       expect(existsSync(join(batchesDir, `${unlockedExpiredToken}.json`))).toBe(false);
@@ -571,13 +574,13 @@ describe("staged batch async lock and multi-process concurrency", () => {
         parseResult(await staged.dispatch({ action: "start", documentId: makeDocumentId(1, "purge-all-act"), taxYear: 2025 })).payload
           .token,
       );
-      const tPurgeAll = performance.now();
       const removedAll = purgeAllStagedBatches(root, nowMs);
-      expect(performance.now() - tPurgeAll).toBeLessThan(50);
+      expect(waitSpy).not.toHaveBeenCalled();
       expect(removedAll).toBe(1);
       expect(existsSync(join(batchesDir, `${lockedToken}.json`))).toBe(true);
       expect(existsSync(join(batchesDir, `${activeForAll}.json`))).toBe(false);
     } finally {
+      waitSpy.mockRestore();
       releaseLock?.();
       await holder;
     }

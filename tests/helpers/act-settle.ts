@@ -1,4 +1,5 @@
 import { act } from "react";
+import { vi } from "vitest";
 
 export async function actUntil<T>(read: () => T | null, timeoutMs = 2000): Promise<T> {
   const deadline = Date.now() + timeoutMs;
@@ -6,7 +7,11 @@ export async function actUntil<T>(read: () => T | null, timeoutMs = 2000): Promi
     const found = read();
     if (found !== null) return found;
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      if (vi.isFakeTimers()) {
+        await vi.advanceTimersByTimeAsync(10);
+      } else {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
     });
   }
   throw new Error("Timed out waiting for DOM state");

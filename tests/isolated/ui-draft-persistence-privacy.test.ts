@@ -1,7 +1,7 @@
 import { Window } from "happy-dom";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
 import { App } from "../../src/ui/App.js";
 import { DEVICE_OWNER, DRAFT_KEY, draftKeyForOwner } from "../../src/ui/draft/draft-keys.js";
@@ -63,13 +63,17 @@ function stubApiFetch() {
 
 async function flushUi(ms = 20): Promise<void> {
   await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, ms));
+    if (vi.isFakeTimers()) {
+      await vi.dynamicImportSettled();
+      await vi.advanceTimersByTimeAsync(ms);
+    } else {
+      await new Promise((resolve) => setTimeout(resolve, ms));
+    }
   });
 }
 
 async function waitFor(predicate: () => boolean, timeoutMs = 3000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
+  for (let elapsed = 0; elapsed < timeoutMs; elapsed += 20) {
     if (predicate()) return;
     await flushUi(20);
   }
@@ -93,7 +97,12 @@ async function remountWorkspace(dom: DomHandle, props: Partial<Parameters<typeof
   );
 }
 
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
 afterEach(async () => {
+  vi.useRealTimers();
   const handles = openHandles.splice(0);
   for (const handle of handles) {
     await act(async () => handle.root.unmount());
