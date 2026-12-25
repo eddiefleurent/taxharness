@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseQuantity } from "../../src/parsers/amount.js";
+import { parseCapitalRows, readCsv } from "../../src/parsers/broker-csv.js";
 import { IngestRowLimitError, parseBrokerCsv, parseCapitalCsv, type RowBudget } from "../../src/parsers/index.js";
 import { importStructuredDocument, type StructuredImportSink } from "../../src/pipeline/structured-import.js";
 import { sumSafeCents } from "../../src/tax/core/money.js";
@@ -467,15 +468,120 @@ describe("IBKR multi-section CSV parser properties", () => {
         expect(washLot.washSaleDisallowedCents).toBe(washAmount);
         expect(washLot.proceedsCents - washLot.costBasisCents + washLot.washSaleDisallowedCents).toBe(0);
 
-        const netProceedsNoGainCsv = [
-          "Symbol,Date Sold,Net Proceeds,Comm/Fee,Basis",
-          `NETSH,2025-09-10,-${dollarText(shortWashCoverCents, false)},-${dollarText(commCents, false)},${dollarText(shortWashProceedsCents, false)}`,
+        const ibkr1099NoGainCsv = [
+          "1099-B,Header,ClientAccountID,Symbol,Open DateTime,Close DateTime,Net Proceeds,Cost Basis,Box",
+          `1099-B,Data,U1234567,PENNY,2025-01-10;09:30:00,2025-05-10;15:00:00,-${dollarText(negNetProceedsMagCents, false)},${dollarText(negNetBasisCents, false)},A`,
         ].join("\n");
-        const parsedNet = parseCapitalCsv(netProceedsNoGainCsv, "Interactive Brokers", "ibkr-net-short.csv");
-        expect(parsedNet.capitalLots).toHaveLength(1);
-        expect(parsedNet.capitalLots[0]?.proceedsCents).toBe(shortWashProceedsCents);
-        expect(parsedNet.capitalLots[0]?.costBasisCents).toBe(shortWashCoverCents);
+        const parsed1099NoGain = parseCapitalCsv(ibkr1099NoGainCsv, "Interactive Brokers", "ibkr-1099b-nogain.csv");
+        expect(parsed1099NoGain.capitalLots).toHaveLength(1);
+        expect(parsed1099NoGain.capitalLots[0]?.proceedsCents).toBe(-negNetProceedsMagCents);
+        expect(parsed1099NoGain.capitalLots[0]?.costBasisCents).toBe(negNetBasisCents);
+        expect(parsed1099NoGain.capitalLots[0]!.proceedsCents - parsed1099NoGain.capitalLots[0]!.costBasisCents).toBe(negNetLoss);
+
+        const flat1099NoGainCsv = [
+          "Symbol,Date Acquired,Date Sold,Net Proceeds,Cost Basis",
+          `PENNY,2025-01-10,2025-05-10,-${dollarText(negNetProceedsMagCents, false)},${dollarText(negNetBasisCents, false)}`,
+        ].join("\n");
+        const parsedFlat1099 = parseCapitalCsv(flat1099NoGainCsv, "Interactive Brokers", "ibkr-flat-1099b.csv");
+        expect(parsedFlat1099.capitalLots).toHaveLength(1);
+        expect(parsedFlat1099.capitalLots[0]?.proceedsCents).toBe(-negNetProceedsMagCents);
+        expect(parsedFlat1099.capitalLots[0]?.costBasisCents).toBe(negNetBasisCents);
+
+        const tradeNetShortCsv = [
+          "DataDiscriminator,Asset Category,Currency,Symbol,Date/Time,Quantity,T. Price,Net Proceeds,Comm/Fee,Basis,Code",
+          `Order,Stocks,USD,NETSH,"2025-09-10, 14:00:00",100,120.00,-${dollarText(shortWashCoverCents, false)},-${dollarText(commCents, false)},${dollarText(shortWashProceedsCents, false)},C`,
+        ].join("\n");
+        const parsedTradeNet = parseCapitalCsv(tradeNetShortCsv, "Interactive Brokers", "ibkr-trade-net-short.csv");
+        expect(parsedTradeNet.capitalLots).toHaveLength(1);
+        expect(parsedTradeNet.capitalLots[0]?.proceedsCents).toBe(shortWashProceedsCents);
+        expect(parsedTradeNet.capitalLots[0]?.costBasisCents).toBe(shortWashCoverCents);
       },
     });
+  });
+
+  it("Property IBKR-9: filters opening trades and zero-gain option actions on flat IBKR Trades and Flex Query CSVs while preserving Form 8949 Code=O", () => {
+    runProperty({
+      name: "flat IBKR Trades and Flex Query opening-trade filtering",
+      runs: 30,
+      baseSeed: 0x1b42_0009,
+      generate: (rng) => ({
+        shares: rng.int(1, 200),
+        openBuyCostCents: rng.cents(500, 30_000),
+        closeSellProceedsCents: rng.cents(500, 30_000),
+        closeSellBasisCents: rng.cents(500, 30_000),
+        shortOpenProceedsCents: rng.cents(500, 30_000),
+        shortCoverCostCents: rng.cents(500, 30_000),
+        commCents: rng.int(50, 300),
+      }),
+      check: ({
+        shares,
+        openBuyCostCents,
+        closeSellProceedsCents,
+        closeSellBasisCents,
+        shortOpenProceedsCents,
+        shortCoverCostCents,
+        commCents,
+      }) => {
+        const openBuyBasis = sumSafeCents([openBuyCostCents, commCents]);
+        const netLongProceeds = sumSafeCents([closeSellProceedsCents, -commCents]);
+        const longPl = sumSafeCents([netLongProceeds, -closeSellBasisCents]);
+        const shortCoverBasis = sumSafeCents([shortCoverCostCents, commCents]);
+        const shortPl = sumSafeCents([shortOpenProceedsCents, -shortCoverBasis]);
+
+        const flatTradesCsv = [
+          "DataDiscriminator,Asset Category,Currency,Symbol,Date/Time,Quantity,T. Price,C. Price,Proceeds,Comm/Fee,Basis,Realized P/L,MTM P/L,Code",
+          `Order,Stocks,USD,AAPL,"2025-01-10, 09:35:00",${shares},100.00,101.00,-${dollarText(openBuyCostCents, false)},-${dollarText(commCents, false)},${dollarText(openBuyBasis, false)},0.00,0.00,O`,
+          `Order,Stocks,USD,TSLA,"2025-02-10, 10:00:00",-${shares},200.00,199.00,${dollarText(shortOpenProceedsCents, false)},-${dollarText(commCents, false)},-${dollarText(sumSafeCents([shortOpenProceedsCents, -commCents]), false)},0.00,0.00,O;P`,
+          'Order,Equity and Index Options,USD,NVDA250620C00120000,"2025-06-20, 16:20:00",-1,0.00,0.00,0.00,0.00,-500.00,0.00,0.00,C;Ex',
+          `Order,Stocks,USD,AAPL,"2025-06-15, 10:30:00",-${shares},150.00,151.00,${dollarText(closeSellProceedsCents, false)},-${dollarText(commCents, false)},-${dollarText(closeSellBasisCents, false)},${signedDollarText(longPl)},0.00,C;P`,
+          `Order,Stocks,USD,TSLA,"2025-09-10, 14:00:00",${shares},120.00,121.00,-${dollarText(shortCoverCostCents, false)},-${dollarText(commCents, false)},${dollarText(shortOpenProceedsCents, false)},${signedDollarText(shortPl)},0.00,C`,
+          `SubTotal,Stocks,USD,AAPL,,0,,,${dollarText(closeSellProceedsCents, false)},-${dollarText(commCents, false)},-${dollarText(closeSellBasisCents, false)},${signedDollarText(longPl)},0.00,`,
+        ].join("\n");
+
+        const streamed = parseBrokerCsv(flatTradesCsv);
+        const materialized = parseCapitalRows(readCsv(flatTradesCsv), "Brokerage");
+        expect(streamed).toEqual(materialized);
+        expect(streamed.dialect).toBe("ibkr");
+        expect(streamed.capitalLots).toHaveLength(2);
+        expect(streamed.capitalLots[0]?.symbol).toBe("AAPL");
+        expect(streamed.capitalLots[0]?.proceedsCents).toBe(netLongProceeds);
+        expect(streamed.capitalLots[0]?.costBasisCents).toBe(closeSellBasisCents);
+        expect(streamed.capitalLots[0]?.adjustmentCode).toBeUndefined();
+        expect(streamed.capitalLots[1]?.symbol).toBe("TSLA");
+        expect(streamed.capitalLots[1]?.proceedsCents).toBe(shortOpenProceedsCents);
+        expect(streamed.capitalLots[1]?.costBasisCents).toBe(shortCoverBasis);
+        expect(streamed.capitalLots[1]?.adjustmentCode).toBeUndefined();
+        expect(streamed.warnings.filter((w) => /skipped IBKR opening trade/i.test(w))).toHaveLength(2);
+        expect(streamed.warnings.filter((w) => /skipped IBKR option assignment\/exercise/i.test(w))).toHaveLength(1);
+
+        const flexCsv = [
+          "ClientAccountID,Symbol,DateTime,Quantity,TradePrice,Proceeds,IBCommission,CostBasis,FifoPnlRealized,Open/CloseIndicator",
+          `U1234567,AAPL,20250110;093500,${shares},100.00,-${dollarText(openBuyCostCents, false)},-${dollarText(commCents, false)},${dollarText(openBuyBasis, false)},0.00,O`,
+          `U1234567,AAPL,20250615;103000,-${shares},150.00,${dollarText(closeSellProceedsCents, false)},-${dollarText(commCents, false)},-${dollarText(closeSellBasisCents, false)},${signedDollarText(longPl)},C`,
+        ].join("\n");
+        const parsedFlex = parseBrokerCsv(flexCsv);
+        expect(parsedFlex.dialect).toBe("ibkr");
+        expect(parsedFlex.capitalLots).toHaveLength(1);
+        expect(parsedFlex.capitalLots[0]?.proceedsCents).toBe(netLongProceeds);
+        expect(parsedFlex.capitalLots[0]?.costBasisCents).toBe(closeSellBasisCents);
+      },
+    });
+
+    const form8949CodeOCsv = [
+      "Symbol,Date Acquired,Date Sold,Proceeds,Cost Basis,Code,Adjustment",
+      "AAPL,2025-01-10,2025-06-15,1500.00,1000.00,O,50.00",
+    ].join("\n");
+    const parsed8949 = parseCapitalCsv(form8949CodeOCsv, "Interactive Brokers", "ibkr-8949.csv");
+    expect(parsed8949.capitalLots).toHaveLength(1);
+    expect(parsed8949.capitalLots[0]?.adjustmentCode).toBe("O");
+    expect(parsed8949.capitalLots[0]?.adjustmentCents).toBe(5_000);
+
+    const bad1099GainCsv = [
+      "Symbol,Date Acquired,Date Sold,Net Proceeds,Cost Basis,Realized P/L",
+      "PENNY,2025-01-10,2025-05-10,-50.00,1000.00,250.00",
+    ].join("\n");
+    expect(() => parseCapitalCsv(bad1099GainCsv, "Interactive Brokers", "ibkr-bad-1099.csv")).toThrow(
+      /Gain differs from proceeds minus cost plus adjustment/i,
+    );
   });
 });

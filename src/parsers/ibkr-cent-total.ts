@@ -1,6 +1,44 @@
 import { sumSafeCents } from "../tax/core/money.js";
 import { parseMoneyCents } from "./amount.js";
-import { type CapitalColumns, isTotalOrSummaryRow, OPTIONAL_PLACEHOLDER } from "./broker-dialects.js";
+import { type CapitalColumns, isTotalOrSummaryRow, normalizeHeader, OPTIONAL_PLACEHOLDER } from "./broker-dialects.js";
+
+const IBKR_TRADE_LEDGER_HEADERS = new Set([
+  "datadiscriminator",
+  "opencloseindicator",
+  "openclose",
+  "tprice",
+  "cprice",
+  "tradeprice",
+  "mtmpl",
+  "mtminusd",
+  "ibcommission",
+  "fifopnlrealized",
+]);
+
+export function detectIbkrTradeColumns(
+  headers: readonly string[],
+  normalizedHeaders: readonly string[],
+  cols: CapitalColumns,
+): { isIbkrTradeLedger: boolean; tradeCodeCol: number; discriminatorCol: number } {
+  const discriminatorCol = normalizedHeaders.indexOf("datadiscriminator");
+  const openCloseCol = normalizedHeaders.findIndex((h) => h === "opencloseindicator" || h === "openclose");
+  const isIbkrTradeLedger =
+    normalizedHeaders.some((h) => IBKR_TRADE_LEDGER_HEADERS.has(h)) ||
+    (normalizedHeaders.includes("datetime") &&
+      normalizedHeaders.includes("code") &&
+      cols.acquired < 0 &&
+      cols.adjustment < 0 &&
+      cols.box < 0 &&
+      cols.covered < 0 &&
+      cols.noncovered < 0);
+  const tradeCodeCol =
+    openCloseCol >= 0
+      ? openCloseCol
+      : isIbkrTradeLedger && cols.codes >= 0 && normalizeHeader(headers[cols.codes] ?? "") === "code"
+        ? cols.codes
+        : -1;
+  return { isIbkrTradeLedger, tradeCodeCol, discriminatorCol };
+}
 
 export class CentTotal {
   length = 0;

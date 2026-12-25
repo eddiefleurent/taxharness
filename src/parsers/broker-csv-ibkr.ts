@@ -14,6 +14,7 @@ import { columnsFor, isSplitGainsSummary, normalizeHeader } from "./broker-diale
 import {
   CentTotal,
   classifyIbkrTradeCode,
+  detectIbkrTradeColumns,
   extractTaxYear,
   isDividendWithholdingDescription,
   isForeignTaxDescription,
@@ -145,14 +146,14 @@ export function createIbkrCsvAccumulator(
           sawCapitalHeader = true;
           sectionsWithCapital.add(secKey);
           sectionKind = "capital";
-          const hasTradeCodeCol = discriminatorCol >= 0 && cCols.codes >= 0 && normalizeHeader(row[cCols.codes] ?? "") === "code";
-          if (hasTradeCodeCol) codeCol = cCols.codes;
-          const capitalCols = hasTradeCodeCol ? { ...cCols, codes: -1 } : cCols;
+          const { tradeCodeCol } = detectIbkrTradeColumns(row, normalizedHeaders, cCols);
+          codeCol = tradeCodeCol;
+          const capitalCols = tradeCodeCol >= 0 && tradeCodeCol === cCols.codes ? { ...cCols, codes: -1 } : cCols;
           const defaultSource = cryptoHeaderIndices?.has(i)
             ? "crypto"
             : inferDefaultSource(capitalCols, row, [], broker, filename, options.source);
           capitalBlocks.set(i, {
-            section: createActiveSection(row, capitalCols, broker, defaultSource),
+            section: createActiveSection(row, capitalCols, broker, defaultSource, true),
             tracker: createStreamBoxTracker(),
           });
         }

@@ -26,6 +26,9 @@ export function detectBrokerDialect(headers: string[], broker: string, filename:
     normalized.has("ibcommission") ||
     normalized.has("fifopnlrealized") ||
     normalized.has("clientaccountid") ||
+    normalized.has("datadiscriminator") ||
+    normalized.has("opencloseindicator") ||
+    (normalized.has("tprice") && normalized.has("mtmpl")) ||
     normalizeHeader(headers[1] ?? "") === "header"
   )
     return "ibkr";

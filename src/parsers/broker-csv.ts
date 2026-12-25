@@ -41,6 +41,7 @@ import {
   PROCEEDS_HEADER_SET,
   reportingBox,
 } from "./broker-dialects.js";
+import { classifyIbkrTradeCode, isZeroOptionAssignmentOrExercise } from "./ibkr-cent-total.js";
 import { enforceRowsBounds, resolveParserBounds } from "./row-limit.js";
 
 export { type ActiveSection, type CapitalCsvResult, type CapitalRowsOptions, createActiveSection } from "./broker-csv-checks.js";
@@ -204,9 +205,35 @@ export function parseCapitalLotRow(
     warnings.push(`${rowLabel}: skipped a total row`);
     return;
   }
+  if (normalizeNegativeBasis && active.ibkrDiscriminatorCol >= 0) {
+    const disc = normalizeHeader(cell(active.ibkrDiscriminatorCol));
+    if (disc === "total" || disc === "subtotal") {
+      warnings.push(`${rowLabel}: skipped a total row`);
+      return;
+    }
+  }
   const extraNonEmpty = row.length > headers.length && row.slice(headers.length).some((cellValue) => cellValue.trim() !== "");
   if (extraNonEmpty || (row.length < headers.length && row.length <= Math.max(cols.proceeds, cols.basis))) {
     throw new Error(`${rowLabel}: unexpected column count`);
+  }
+  if (normalizeNegativeBasis && active.ibkrTradeCodeCol >= 0) {
+    const rawTradeCode = cell(active.ibkrTradeCodeCol).trim();
+    const codeKind = rawTradeCode ? classifyIbkrTradeCode(rawTradeCode) : "other";
+    if (codeKind === "open") {
+      warnings.push(`${rowLabel}: skipped IBKR opening trade (${rawTradeCode}; non-taxable acquisition/short open)`);
+      return;
+    }
+    if (codeKind === "assignment" && isZeroOptionAssignmentOrExercise(row, cols)) {
+      warnings.push(
+        `${rowLabel}: skipped IBKR option assignment/exercise (${rawTradeCode} with $0 proceeds and $0 realized P/L; premium is reflected in underlying stock basis/proceeds)`,
+      );
+      return;
+    }
+    if (codeKind === "mixed") {
+      warnings.push(
+        `${rowLabel}: IBKR mixed opening/closing trade (${rawTradeCode}); verify proceeds, cost basis, and realized gain before filing.`,
+      );
+    }
   }
   if (defaultSource === "crypto" && isCryptoIncomeType(rawType)) {
     warnings.push(`${rowLabel}: skipped ordinary crypto income. Review and report it separately.`);
@@ -261,7 +288,7 @@ export function parseCapitalLotRow(
           : isUndeterminedBoxX
             ? false
             : (coverageFlag ?? (rawNoncovered ? noncoveredCoverageFlag === true : !rawCoverage)));
-    const rawCodes = cell(cols.codes).trim();
+    const rawCodes = normalizeNegativeBasis && cols.codes === active.ibkrTradeCodeCol ? "" : cell(cols.codes).trim();
     let adjustmentCode =
       rawCodes && !/^[-–—]+$/.test(rawCodes) && !OPTIONAL_PLACEHOLDER.test(rawCodes) ? parseAdjustmentCodeFast(rawCodes) : undefined;
     const parsedAdjustmentCents = optionalMoney(cell(cols.adjustment), crypto);
@@ -283,7 +310,7 @@ export function parseCapitalLotRow(
     const adjustments = acceptedAdjustments(adjustmentCents, wash, cols.adjustment >= 0, adjustmentCode);
     const shortCover =
       normalizeNegativeBasis && !crypto && parsedBasis !== null && parsedBasis > 0
-        ? resolveIbkrShortCover(rowLabel, rawProceeds, parsedBasis, feeAbs, cols.proceedsIsNet, gain, adjustments)
+        ? resolveIbkrShortCover(rowLabel, rawProceeds, parsedBasis, feeAbs, cols.proceedsIsNet, gain, adjustments, active.isIbkrTradeLedger)
         : null;
     let proceeds: number;
     if (shortCover !== null) {
