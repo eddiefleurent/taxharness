@@ -22,49 +22,61 @@ interface ReadinessReport {
 
 const MAX_UNIT_HINTS = 25;
 const WHOLE_DOLLAR_SUSPECT_CENTS = 1_000_000;
-const MIXED_RETURN_WAGE_SUSPECT_CENTS = 200_000;
+const MIXED_RETURN_WAGE_SUSPECT_CENTS = 100_000;
+const NON_WAGE_CENT_SCALE_CENTS = 100_000;
 const NON_WAGE_WHOLE_DOLLAR_SUSPECT_CENTS = 10_000;
 
-function hasCentScaleAmount(input: TaxReturnInput): boolean {
-  const isCentScale = (cents: number | undefined) =>
-    cents !== undefined && Number.isSafeInteger(cents) && Math.abs(cents) >= WHOLE_DOLLAR_SUSPECT_CENTS;
+function hasNonWageAmountAtLeast(input: TaxReturnInput, thresholdCents: number): boolean {
+  const atLeast = (cents: number | undefined) => cents !== undefined && Number.isSafeInteger(cents) && Math.abs(cents) >= thresholdCents;
   if (
-    input.w2s.some(
-      (w2) => isCentScale(w2.box1WagesCents) || isCentScale(w2.box2FedWithheldCents) || isCentScale(w2.box16StateWagesCents),
-    ) ||
-    input.form1099Ints.some((f) => isCentScale(f.box1InterestCents) || isCentScale(f.box3UsTreasuryInterestCents)) ||
-    input.form1099Divs.some((f) => isCentScale(f.box1aOrdinaryDividendsCents) || isCentScale(f.usTreasuryDividendCents)) ||
-    input.form1099Rs.some((f) => isCentScale(f.box1GrossDistributionCents) || isCentScale(f.box2aTaxableAmountCents)) ||
-    input.ssa1099s.some((f) => isCentScale(f.box5NetBenefitsCents)) ||
-    input.form1099Necs.some((f) => isCentScale(f.box1NonemployeeCompensationCents)) ||
+    input.form1099Ints.some((f) => atLeast(f.box1InterestCents) || atLeast(f.box3UsTreasuryInterestCents)) ||
+    input.form1099Divs.some((f) => atLeast(f.box1aOrdinaryDividendsCents) || atLeast(f.usTreasuryDividendCents)) ||
+    input.form1099Rs.some((f) => atLeast(f.box1GrossDistributionCents) || atLeast(f.box2aTaxableAmountCents)) ||
+    input.ssa1099s.some((f) => atLeast(f.box5NetBenefitsCents)) ||
+    input.form1099Necs.some((f) => atLeast(f.box1NonemployeeCompensationCents)) ||
     input.form1099Miscs.some(
       (f) =>
-        isCentScale(f.box1RentsCents) ||
-        isCentScale(f.box2RoyaltiesCents) ||
-        isCentScale(f.box3OtherIncomeCents) ||
-        isCentScale(f.box5FishingBoatProceedsCents) ||
-        isCentScale(f.box6MedicalHealthCarePaymentsCents),
+        atLeast(f.box1RentsCents) ||
+        atLeast(f.box2RoyaltiesCents) ||
+        atLeast(f.box3OtherIncomeCents) ||
+        atLeast(f.box5FishingBoatProceedsCents) ||
+        atLeast(f.box6MedicalHealthCarePaymentsCents),
     ) ||
-    input.form1099Gs.some((f) => isCentScale(f.box1UnemploymentCents)) ||
-    input.form1099Ks.some((f) => isCentScale(f.box1aGrossAmountCents)) ||
-    input.formW2Gs.some((f) => isCentScale(f.box1GrossWinningsCents)) ||
-    input.capitalLots.some((lot) => isCentScale(lot.proceedsCents) || isCentScale(lot.costBasisCents)) ||
-    (input.scheduleCBusinesses ?? []).some((b) => isCentScale(b.grossReceiptsCents)) ||
-    (input.form1098s ?? []).some((f) => isCentScale(f.box1MortgageInterestCents) || isCentScale(f.box10PropertyTaxesCents))
+    input.form1099Gs.some((f) => atLeast(f.box1UnemploymentCents)) ||
+    input.form1099Ks.some((f) => atLeast(f.box1aGrossAmountCents)) ||
+    input.formW2Gs.some((f) => atLeast(f.box1GrossWinningsCents)) ||
+    input.capitalLots.some((lot) => atLeast(lot.proceedsCents) || atLeast(lot.costBasisCents)) ||
+    (input.scheduleCBusinesses ?? []).some((b) => atLeast(b.grossReceiptsCents)) ||
+    (input.form1098s ?? []).some((f) => atLeast(f.box1MortgageInterestCents) || atLeast(f.box10PropertyTaxesCents))
   ) {
     return true;
   }
   return (
-    isCentScale(input.scheduleCNetProfitCents) ||
-    isCentScale(input.spouseScheduleCNetProfitCents) ||
-    isCentScale(input.scheduleEOrdinaryIncomeCents) ||
-    isCentScale(input.additionalIncomeCents) ||
-    isCentScale(input.gamblingWinningsCents) ||
-    isCentScale(input.itemizedDeductionsCents) ||
-    isCentScale(input.scheduleA?.mortgageInterestCents) ||
-    isCentScale(input.scheduleA?.stateAndLocalTaxesCents) ||
-    isCentScale(input.scheduleA?.realEstateTaxesCents) ||
-    isCentScale(input.scheduleA?.charitableCashCents)
+    atLeast(input.scheduleCNetProfitCents) ||
+    atLeast(input.spouseScheduleCNetProfitCents) ||
+    atLeast(input.scheduleEOrdinaryIncomeCents) ||
+    atLeast(input.additionalIncomeCents) ||
+    atLeast(input.gamblingWinningsCents) ||
+    atLeast(input.itemizedDeductionsCents) ||
+    atLeast(input.scheduleA?.mortgageInterestCents) ||
+    atLeast(input.scheduleA?.stateAndLocalTaxesCents) ||
+    atLeast(input.scheduleA?.realEstateTaxesCents) ||
+    atLeast(input.scheduleA?.charitableCashCents)
+  );
+}
+
+function hasCentScaleAmount(input: TaxReturnInput): boolean {
+  const isCentScale = (cents: number | undefined) =>
+    cents !== undefined && Number.isSafeInteger(cents) && Math.abs(cents) >= WHOLE_DOLLAR_SUSPECT_CENTS;
+  return (
+    input.w2s.some(
+      (w2) =>
+        isCentScale(w2.box1WagesCents) ||
+        isCentScale(w2.box2FedWithheldCents) ||
+        isCentScale(w2.box3SsWagesCents) ||
+        isCentScale(w2.box5MedicareWagesCents) ||
+        isCentScale(w2.box16StateWagesCents),
+    ) || hasNonWageAmountAtLeast(input, WHOLE_DOLLAR_SUSPECT_CENTS)
   );
 }
 
@@ -74,6 +86,7 @@ export function unitSanityHints(input: TaxReturnInput): string[] {
   let flaggedCount = 0;
   const suspectWage = (cents: number) => Number.isSafeInteger(cents) && cents > 0 && cents < WHOLE_DOLLAR_SUSPECT_CENTS;
   const suspectNonWage = (cents: number) => Number.isSafeInteger(cents) && cents > 0 && cents < NON_WAGE_WHOLE_DOLLAR_SUSPECT_CENTS;
+  const suspectLotUnderNonWageScale = (cents: number) => Number.isSafeInteger(cents) && cents > 0 && cents < NON_WAGE_CENT_SCALE_CENTS;
   const flag = (label: string, cents: number | undefined, predicate: (value: number) => boolean = suspectNonWage) => {
     if (cents === undefined || !predicate(cents)) return;
     flaggedCount += 1;
@@ -85,7 +98,10 @@ export function unitSanityHints(input: TaxReturnInput): string[] {
     if (!suspectWage(w2.box1WagesCents)) return false;
     if (!hasCentScale) return true;
     const sameW2CentScale =
-      w2.box2FedWithheldCents >= WHOLE_DOLLAR_SUSPECT_CENTS || (w2.box16StateWagesCents ?? 0) >= WHOLE_DOLLAR_SUSPECT_CENTS;
+      w2.box2FedWithheldCents >= WHOLE_DOLLAR_SUSPECT_CENTS ||
+      w2.box3SsWagesCents >= WHOLE_DOLLAR_SUSPECT_CENTS ||
+      (w2.box5MedicareWagesCents ?? 0) >= WHOLE_DOLLAR_SUSPECT_CENTS ||
+      (w2.box16StateWagesCents ?? 0) >= WHOLE_DOLLAR_SUSPECT_CENTS;
     return sameW2CentScale || w2.box1WagesCents < MIXED_RETURN_WAGE_SUSPECT_CENTS;
   };
   input.w2s.forEach((w2, index) => {
@@ -93,7 +109,7 @@ export function unitSanityHints(input: TaxReturnInput): string[] {
     flag(`W-2 #${index + 1} box1WagesCents`, w2.box1WagesCents, suspectWage);
     flag(`W-2 #${index + 1} box2FedWithheldCents`, w2.box2FedWithheldCents, suspectWage);
   });
-  if (!hasCentScale) {
+  if (!hasCentScale && !hasNonWageAmountAtLeast(input, NON_WAGE_CENT_SCALE_CENTS)) {
     const nonWageFields: Array<[string, number | undefined]> = [
       ...input.form1099Ints.flatMap(
         (form, index): Array<[string, number | undefined]> => [
@@ -132,21 +148,24 @@ export function unitSanityHints(input: TaxReturnInput): string[] {
         `W-2G #${index + 1} box1GrossWinningsCents`,
         form.box1GrossWinningsCents,
       ]),
-      ...input.capitalLots.flatMap(
-        (lot, index): Array<[string, number | undefined]> => [
-          [`capitalLots #${index + 1} proceedsCents`, lot.proceedsCents],
-          [`capitalLots #${index + 1} costBasisCents`, lot.costBasisCents],
-        ],
-      ),
       ["scheduleCNetProfitCents", input.scheduleCNetProfitCents > 0 ? input.scheduleCNetProfitCents : undefined],
       ["scheduleEOrdinaryIncomeCents", input.scheduleEOrdinaryIncomeCents > 0 ? input.scheduleEOrdinaryIncomeCents : undefined],
       ["additionalIncomeCents", input.additionalIncomeCents > 0 ? input.additionalIncomeCents : undefined],
       ["gamblingWinningsCents", input.gamblingWinningsCents],
     ];
-    const hasStrongDollarSignal = flaggedCount > 0 || nonWageFields.some(([, cents]) => cents !== undefined && suspectNonWage(cents));
-    if (hasStrongDollarSignal) {
-      for (const [label, cents] of nonWageFields) flag(label, cents, suspectWage);
-    }
+    const capitalLotFields: Array<[string, number | undefined]> = input.capitalLots.flatMap(
+      (lot, index): Array<[string, number | undefined]> => [
+        [`capitalLots #${index + 1} proceedsCents`, lot.proceedsCents],
+        [`capitalLots #${index + 1} costBasisCents`, lot.costBasisCents],
+      ],
+    );
+    const hasStrongDollarSignal =
+      flaggedCount > 0 ||
+      nonWageFields.some(([, cents]) => cents !== undefined && suspectNonWage(cents)) ||
+      capitalLotFields.some(([, cents]) => cents !== undefined && suspectNonWage(cents));
+    for (const [label, cents] of nonWageFields) flag(label, cents, suspectNonWage);
+    const lotPredicate = hasStrongDollarSignal ? suspectLotUnderNonWageScale : suspectNonWage;
+    for (const [label, cents] of capitalLotFields) flag(label, cents, lotPredicate);
   }
   if (flaggedCount > 0) {
     hints.push(

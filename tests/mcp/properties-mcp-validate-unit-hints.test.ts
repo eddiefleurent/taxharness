@@ -62,13 +62,20 @@ describe("Property: taxharness_validate cent-vs-dollar hints avoid false positiv
         form1099Gs: [{ id: "g-1", payerName: "State", box1UnemploymentCents: 760_000 }],
       }),
     ).toEqual([]);
+    expect(
+      validateHints({
+        ...BASE,
+        form1099Ints: [{ id: "int-1", payer: "Bank", box1InterestCents: 6_400 }],
+        form1099Divs: [{ id: "div-1", payer: "Fund", box1aOrdinaryDividendsCents: 640_000 }],
+      }),
+    ).toEqual([]);
   });
 
-  it("does not warn on legitimate smaller 1099s or round cent-scale secondary W-2s when the return already has cent-scale income (>= $10,000)", () => {
+  it("does not warn on legitimate smaller 1099s or part-time cent-scale secondary W-2s when the return already has cent-scale income (>= $10,000)", () => {
     fc.assert(
       fc.property(
         fc.integer({ min: 10_000, max: 250_000 }),
-        fc.integer({ min: 2_000, max: 9_999 }),
+        fc.integer({ min: 1_000, max: 9_999 }),
         fc.integer({ min: 1, max: 9_999 }),
         (mainDollars, secondaryW2Dollars, secondaryNonWageDollars) => {
           const mainCents = mainDollars * 100;
@@ -98,6 +105,17 @@ describe("Property: taxharness_validate cent-vs-dollar hints avoid false positiv
     expect(
       validateHints({
         ...BASE,
+        filingStatus: "mfj",
+        w2s: [
+          { id: "w2-1", owner: "primary", employer: "Main Corp", box1WagesCents: 8_500_000, box2FedWithheldCents: 1_200_000 },
+          { id: "w2-2", owner: "spouse", employer: "Part-Time Co", box1WagesCents: 150_000, box2FedWithheldCents: 15_000 },
+        ],
+      }),
+    ).toEqual([]);
+
+    expect(
+      validateHints({
+        ...BASE,
         w2s: [
           { id: "w2-1", owner: "primary", employer: "Main Corp", box1WagesCents: 8_500_000, box2FedWithheldCents: 1_200_000 },
           { id: "w2-2", owner: "spouse", employer: "Part-Time Co", box1WagesCents: 760_000, box2FedWithheldCents: 64_000 },
@@ -111,7 +129,7 @@ describe("Property: taxharness_validate cent-vs-dollar hints avoid false positiv
       ...BASE,
       w2s: [
         { id: "w2-1", owner: "primary", employer: "Main Corp", box1WagesCents: 8_500_000, box2FedWithheldCents: 1_200_000 },
-        { id: "w2-2", owner: "spouse", employer: "Spouse Corp", box1WagesCents: 85_000, box2FedWithheldCents: 12_000 },
+        { id: "w2-2", owner: "spouse", employer: "Spouse Corp", box1WagesCents: 85_000, box2FedWithheldCents: 15_000 },
       ],
     });
     expect(mixedPair.some((h) => h.includes("W-2 #1"))).toBe(false);
@@ -119,7 +137,7 @@ describe("Property: taxharness_validate cent-vs-dollar hints avoid false positiv
     expect(mixedPair.some((h) => h.includes("W-2 #2 box2FedWithheldCents"))).toBe(true);
 
     fc.assert(
-      fc.property(fc.integer({ min: 10_000, max: 250_000 }), fc.integer({ min: 1_000, max: 199_999 }), (mainDollars, rawWholeDollars) => {
+      fc.property(fc.integer({ min: 10_000, max: 250_000 }), fc.integer({ min: 1_000, max: 99_999 }), (mainDollars, rawWholeDollars) => {
         const hints = validateHints({
           ...BASE,
           w2s: [

@@ -176,7 +176,8 @@ describe("Property: Massachusetts Rental Deduction (M.G.L. c. 62, § 3(B)(a)(9))
     };
     const withoutRent = calculateReturn(base);
     const withRent = calculateReturn({ ...base, maRentPaidCents: d(12_000) });
-    expect(withRent.state.lines.find((row) => row.line === "14")?.amountCents).toBe(d(217));
+    expect(withRent.state.lines.find((row) => row.line === "14a")?.amountCents).toBe(d(12_000));
+    expect(withRent.state.lines.find((row) => row.line === "14")?.amountCents).toBe(d(4_000));
     expect(withRent.state.taxableIncomeCents).toBe(d(20_000));
     expect(withRent.state.lines.find((row) => row.line === "2")?.amountCents).toBe(0);
     expect(withRent.state.lines.find((row) => row.line === "3")?.amountCents).toBe(d(1_700));
@@ -187,13 +188,54 @@ describe("Property: Massachusetts Rental Deduction (M.G.L. c. 62, § 3(B)(a)(9))
     const noFicaBase: TaxReturnInputDraft = { ...base, w2s: [], additionalIncomeCents: d(5_000) };
     const noFicaWithoutRent = calculateReturn(noFicaBase);
     const noFicaWithRent = calculateReturn({ ...noFicaBase, maRentPaidCents: d(12_000) });
-    expect(noFicaWithRent.state.lines.find((row) => row.line === "14")?.amountCents).toBe(d(600));
+    expect(noFicaWithRent.state.lines.find((row) => row.line === "14a")?.amountCents).toBe(d(12_000));
+    expect(noFicaWithRent.state.lines.find((row) => row.line === "14")?.amountCents).toBe(d(4_000));
     expect(noFicaWithRent.state.taxableIncomeCents).toBe(d(20_000));
     expect(noFicaWithRent.state.lines.find((row) => row.line === "2")?.amountCents).toBe(0);
     expect(noFicaWithRent.state.lines.find((row) => row.line === "3")?.amountCents).toBe(d(1_700));
     expect(noFicaWithRent.state.lines.find((row) => row.line === "3")?.amountCents).toBe(
       noFicaWithoutRent.state.lines.find((row) => row.line === "3")?.amountCents,
     );
+
+    const lowWageInput = TaxReturnInputSchema.parse({
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "MA",
+      roundingMode: "wholeDollar",
+      federalDependentCredits: { dependents: [] },
+      w2s: [
+        {
+          id: "w-low",
+          owner: "primary",
+          employer: "PartTime Co",
+          box1WagesCents: d(3_000),
+          box2FedWithheldCents: 0,
+          state: "MA",
+          box16StateWagesCents: d(3_000),
+          box17StateWithheldCents: 0,
+        },
+      ],
+      maRentPaidCents: d(12_000),
+    });
+    const lowWage = calculateReturn(lowWageInput);
+    expect(lowWage.state.lines.find((row) => row.line === "14a")?.amountCents).toBe(d(12_000));
+    expect(lowWage.state.lines.find((row) => row.line === "14")?.amountCents).toBe(d(4_000));
+    expect(lowWage.state.taxableIncomeCents).toBe(0);
+    expect(lowWage.state.totalTaxCents).toBe(0);
+    const lowWageMapped = mapMaForm1Fields(lowWageInput, lowWage.state, lowWage);
+    expect(lowWageMapped.text[MA_FORM1_FIELDS.rentPaid]).toBe("12000");
+    expect(lowWageMapped.text[MA_FORM1_FIELDS.rentalDeduction]).toBe("4000");
+
+    const lowWageNrpy = calculateReturn({
+      ...lowWageInput,
+      partYearStates: [
+        { state: "MA", residency: "part_year", residentDays: 183, apportionmentRatio: 0.5 },
+        { state: "NH", residency: "part_year", residentDays: 182, apportionmentRatio: 0.5 },
+      ],
+    }).stateReturns?.find((s) => s.code === "MA");
+    expect(lowWageNrpy?.lines.find((row) => row.line === "18a")?.amountCents).toBe(d(12_000));
+    expect(lowWageNrpy?.lines.find((row) => row.line === "18")?.amountCents).toBe(d(4_000));
+    expect(lowWageNrpy?.taxableIncomeCents).toBe(0);
 
     fc.assert(
       fc.property(
