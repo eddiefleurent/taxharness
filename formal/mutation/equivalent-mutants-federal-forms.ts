@@ -213,8 +213,6 @@ export const EQUIVALENT_MUTANTS_FEDERAL_FORMS: Readonly<Record<string, Equivalen
     mathEntry("combinedCapitalCents === 0 already returned above, so combinedCapitalCents < 0 and < 1 are identical on integers"),
   [`${FSA}|allocateStudentLoanInterestCents|studentLoanDeductionCents <= 0|<=-><#1`]:
     mathEntry("when studentLoanDeductionCents === 0, roundRational(0n * weight, total) and the fallback both evaluate to 0"),
-  [`${FSA}|calculateAdjustedTmtCents|const reduction = math.applyRate(Math.max(0, sumSafeCents([amti, -phaseoutThresholdCents])), federal.amtPhaseoutRate);|0->1#1`]:
-    mathEntry("applyRate(1, 0.25) and applyRate(0, 0.25) both round to 0 in cents and whole-dollar modes"),
   [`${FSA}|calculateAdjustedTmtCents|amtTaxableExcessCents: Math.max(0, sumSafeCents([amti, -exemption])),|0->1#1`]:
     mathEntry("applyRate(1, 0.26) and applyRate(0, 0.26) both round to 0 in cents and whole-dollar modes"),
 };

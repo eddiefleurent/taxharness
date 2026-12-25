@@ -189,7 +189,8 @@ def _student_loan_model(deduction, p_weight, s_weight, includes_spouse, mode: st
 
 
 def _adjusted_tmt_model(amti, ftc, ex_cents, phaseout_thresh, rate28_thresh, phaseout_pct, mode: str, mutant: str | None = None):
-    reduction = _round_nonneg(_max0(amti - phaseout_thresh) * phaseout_pct, 100, mode)
+    floor = IntVal(1 if mutant == "floor_phaseout_excess_at_one" else 0)
+    reduction = _round_nonneg(If(amti > phaseout_thresh, amti - phaseout_thresh, floor) * phaseout_pct, 100, mode)
     exemption = ex_cents if mutant == "drop_phaseout" else _max0(ex_cents - reduction)
     excess = _max0(amti - exemption)
     line7 = _amt_schedule_tax_z3(excess, rate28_thresh, mode)
@@ -269,6 +270,12 @@ def prove_federal_state_allocations() -> None:
         for m in ("drop_phaseout", "drop_ftc_floor"):
             _, bad_t = _adjusted_tmt_model(amti, ftc, ex, pt, r28, pct, mode, mutant=m)
             expect_counterexample(f"Federal-state calculateAdjustedTmtCents {m} ({mode})", [*dom_t, Not(bad_t)])
+        ex, pt, r28, pct = AMT_PARAMS[(2026, "single")]
+        _, law_h = _adjusted_tmt_model(amti, ftc, ex, pt, r28, pct, mode)
+        prove(f"Federal-state calculateAdjustedTmtCents 2026 ({mode})", [*dom_t, Not(law_h)])
+        if mode == "cents":
+            _, bad_h = _adjusted_tmt_model(amti, ftc, ex, pt, r28, pct, mode, mutant="floor_phaseout_excess_at_one")
+            expect_counterexample("Federal-state calculateAdjustedTmtCents floor_phaseout_excess_at_one (cents)", [*dom_t, Not(bad_h)])
 
 
 def federal_state_allocations_sync_cases() -> list[dict]:
@@ -333,6 +340,7 @@ def federal_state_allocations_sync_cases() -> list[dict]:
             (2025, "mfj", False, 140_000_000, 500_000, False),
             (2025, "mfj", True, 140_000_000, 0, False),
             (2025, "single", False, 15_000_000, 99_000_000, False),
+            (2026, "single", False, 9_010_005, 0, False),
         ):
             cases.append(dict(kind="adjustedTmt", mode=mode, year=year, status=status, qss=qss, amti=amti, ftc=ftc, omitOptional=omit_opt))
     return cases

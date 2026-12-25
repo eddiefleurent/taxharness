@@ -13,30 +13,62 @@ import {
 } from "../../src/tax/federal-state-allocations.js";
 
 describe("federal-state allocation properties", () => {
-  it("conserves net misc rents and respects individual caps and non-negativity", () => {
+  const rentDollars = fc.integer({ min: 0, max: 20_000 }).map((dollars) => dollars * 100);
+  const roundingModes = fc.constantFrom("cents" as const, "wholeDollar" as const);
+  const rents = (rawP: number, rawS: number, schE: number, roy: number, mode: "cents" | "wholeDollar") => {
+    const result = allocateNetMiscRentsCents(rawP, rawS, schE, roy, makeLineMath(mode));
+    return [result.primaryNetMiscRentsCents, result.spouseNetMiscRentsCents] as const;
+  };
+
+  it("allocates no rents when royalties consume all of Schedule E net income", () => {
+    fc.assert(
+      fc.property(rentDollars, rentDollars, rentDollars, rentDollars, roundingModes, (rawP, rawS, roy, shortfall, mode) => {
+        expect(rents(rawP, rawS, roy - shortfall, roy, mode)).toEqual([0, 0]);
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  it("preserves each owner's rents when Schedule E net after royalties covers them", () => {
+    fc.assert(
+      fc.property(rentDollars, rentDollars, rentDollars, rentDollars, roundingModes, (rawP, rawS, roy, surplus, mode) => {
+        expect(rents(rawP, rawS, roy + rawP + rawS + surplus, roy, mode)).toEqual([rawP, rawS]);
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  it("limits rents to a smaller Schedule E net after royalties and splits it pro rata", () => {
     fc.assert(
       fc.property(
-        fc.integer({ min: 0, max: 2_000_000 }),
-        fc.integer({ min: 0, max: 2_000_000 }),
-        fc.integer({ min: -500_000, max: 4_000_000 }),
+        fc.integer({ min: 1, max: 2_000_000 }),
+        fc.integer({ min: 1, max: 2_000_000 }),
         fc.integer({ min: 0, max: 500_000 }),
-        fc.constantFrom("cents" as const, "wholeDollar" as const),
-        (rawP, rawS, schE, roy, mode) => {
-          const math = makeLineMath(mode);
-          const { primaryNetMiscRentsCents, spouseNetMiscRentsCents } = allocateNetMiscRentsCents(rawP, rawS, schE, roy, math);
-          const netCap = Math.min(rawP + rawS, Math.max(0, schE - roy));
-          expect(primaryNetMiscRentsCents).toBeGreaterThanOrEqual(0);
-          expect(spouseNetMiscRentsCents).toBeGreaterThanOrEqual(0);
-          expect(primaryNetMiscRentsCents).toBeLessThanOrEqual(rawP);
-          expect(spouseNetMiscRentsCents).toBeLessThanOrEqual(rawS);
-          expect(primaryNetMiscRentsCents + spouseNetMiscRentsCents).toBeLessThanOrEqual(netCap);
+        fc.double({ min: 0, max: 1, noNaN: true }),
+        roundingModes,
+        (rawP, rawS, roy, fraction, mode) => {
+          const total = rawP + rawS;
+          const allowed = 1 + Math.floor(fraction * (total - 2));
+          const [primary, spouse] = rents(rawP, rawS, roy + allowed, roy, mode);
+          const tolerance = mode === "cents" ? 1 : 100;
+          expect(Math.abs(primary - (allowed * rawP) / total)).toBeLessThanOrEqual(tolerance);
+          expect(Math.abs(spouse - (allowed * rawS) / total)).toBeLessThanOrEqual(tolerance);
           if (mode === "cents") {
-            expect(primaryNetMiscRentsCents + spouseNetMiscRentsCents).toBe(netCap);
+            expect(primary + spouse).toBe(allowed);
           }
         },
       ),
       { numRuns: 200 },
     );
+  });
+
+  it.each([
+    { label: "net above rents", schE: 500_000, roy: 50_000, expected: [300_000, 100_000] },
+    { label: "net below rents", schE: 250_000, roy: 50_000, expected: [150_000, 50_000] },
+    { label: "royalties equal net", schE: 50_000, roy: 50_000, expected: [0, 0] },
+    { label: "Schedule E loss", schE: -120_000, roy: 0, expected: [0, 0] },
+  ])("applies the Schedule E limit to a joint rental: $label", ({ schE, roy, expected }) => {
+    expect(rents(300_000, 100_000, schE, roy, "cents")).toEqual(expected);
   });
 
   it("conserves Social Security taxable splits in cents mode and enforces non-negativity", () => {
