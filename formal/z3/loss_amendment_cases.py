@@ -281,6 +281,18 @@ def loss_amendment_extra_cases() -> dict[str, list[dict]]:
         dict(year=2025, mode="cents", age=40, forms=[
             _f1099r("c02-zero", 0, earlyDistributionExceptionCode="02"),
         ]),
+        *[
+            dict(
+                year=2025, mode=mode, age=35,
+                form8606={"traditionalIraDistributionsCents": 0, "taxableTraditionalIraDistributionsCents": 0},
+                forms=[
+                    {"id": "rechar-n", "owner": "primary", "payer": "IRA", "box1GrossDistributionCents": 700_000, "box7DistributionCode": "N", "iraSepSimple": True, "recipientUnderAge59Half": True},
+                    {"id": "rechar-r", "owner": "primary", "payer": "IRA", "box1GrossDistributionCents": 700_000, "box7DistributionCode": "R", "iraSepSimple": True, "recipientUnderAge59Half": True},
+                    *[_f1099r(f"ex-{c}", 50_000, gross=750_000, box7=c, recipientUnderAge59Half=True) for c in ("8", "P", "18", "81", "1P", "P1", "J8", "JP")],
+                ],
+            )
+            for mode in ROUNDING_MODES
+        ],
     ])
 
     for mode in ROUNDING_MODES:

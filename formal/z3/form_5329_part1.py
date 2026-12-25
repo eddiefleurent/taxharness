@@ -2,36 +2,18 @@
 
 from __future__ import annotations
 
+import re
+
 from z3 import And, If, Ints, IntVal, Not
 
 from common import ROUNDING_MODES, _line_nonneg, _max0, _min2, _round_nonneg, concrete_cents
 
 FORM_5329_PARAMS: dict[int, dict[str, int | bool]] = {
-    2022: {
-        "homebuyer": 1_000_000, "birth": 500_000, "disaster": 2_200_000,
-        "domestic": 0, "emergency": 0, "ltc": 0,
-        "rmdAge": 72, "rmdStdNum": 1, "rmdStdDen": 2, "rmdRedNum": 1, "rmdRedDen": 2, "rmdRedAvail": False,
-    },
-    2023: {
-        "homebuyer": 1_000_000, "birth": 500_000, "disaster": 2_200_000,
-        "domestic": 0, "emergency": 0, "ltc": 0,
-        "rmdAge": 73, "rmdStdNum": 1, "rmdStdDen": 4, "rmdRedNum": 1, "rmdRedDen": 10, "rmdRedAvail": True,
-    },
-    2024: {
-        "homebuyer": 1_000_000, "birth": 500_000, "disaster": 2_200_000,
-        "domestic": 1_000_000, "emergency": 100_000, "ltc": 0,
-        "rmdAge": 73, "rmdStdNum": 1, "rmdStdDen": 4, "rmdRedNum": 1, "rmdRedDen": 10, "rmdRedAvail": True,
-    },
-    2025: {
-        "homebuyer": 1_000_000, "birth": 500_000, "disaster": 2_200_000,
-        "domestic": 1_030_000, "emergency": 100_000, "ltc": 250_000,
-        "rmdAge": 73, "rmdStdNum": 1, "rmdStdDen": 4, "rmdRedNum": 1, "rmdRedDen": 10, "rmdRedAvail": True,
-    },
-    2026: {
-        "homebuyer": 1_000_000, "birth": 500_000, "disaster": 2_200_000,
-        "domestic": 1_050_000, "emergency": 100_000, "ltc": 260_000,
-        "rmdAge": 73, "rmdStdNum": 1, "rmdStdDen": 4, "rmdRedNum": 1, "rmdRedDen": 10, "rmdRedAvail": True,
-    },
+    2022: {"homebuyer": 1_000_000, "birth": 500_000, "disaster": 2_200_000, "domestic": 0, "emergency": 0, "ltc": 0, "rmdAge": 72, "rmdStdNum": 1, "rmdStdDen": 2, "rmdRedNum": 1, "rmdRedDen": 2, "rmdRedAvail": False},
+    2023: {"homebuyer": 1_000_000, "birth": 500_000, "disaster": 2_200_000, "domestic": 0, "emergency": 0, "ltc": 0, "rmdAge": 73, "rmdStdNum": 1, "rmdStdDen": 4, "rmdRedNum": 1, "rmdRedDen": 10, "rmdRedAvail": True},
+    2024: {"homebuyer": 1_000_000, "birth": 500_000, "disaster": 2_200_000, "domestic": 1_000_000, "emergency": 100_000, "ltc": 0, "rmdAge": 73, "rmdStdNum": 1, "rmdStdDen": 4, "rmdRedNum": 1, "rmdRedDen": 10, "rmdRedAvail": True},
+    2025: {"homebuyer": 1_000_000, "birth": 500_000, "disaster": 2_200_000, "domestic": 1_030_000, "emergency": 100_000, "ltc": 250_000, "rmdAge": 73, "rmdStdNum": 1, "rmdStdDen": 4, "rmdRedNum": 1, "rmdRedDen": 10, "rmdRedAvail": True},
+    2026: {"homebuyer": 1_000_000, "birth": 500_000, "disaster": 2_200_000, "domestic": 1_050_000, "emergency": 100_000, "ltc": 260_000, "rmdAge": 73, "rmdStdNum": 1, "rmdStdDen": 4, "rmdRedNum": 1, "rmdRedDen": 10, "rmdRedAvail": True},
 }
 
 
@@ -86,9 +68,14 @@ def _rate_val(x: int, num: int, den: int, mode: str) -> int:
     return concrete_cents({"v": _round_nonneg(IntVal(x) * num, den, mode)})["v"]
 
 
-_NON_PENALTY_CODES = frozenset({"2", "3", "4", "7", "G", "H", "Q"})
-_NON_TRADITIONAL_CODES = frozenset({"4", "G", "H", "J", "Q", "T"})
-_ROLLOVER_CODES = frozenset({"G", "H"})
+_NON_PENALTY_CODES = frozenset({"2", "3", "4", "7", "8", "G", "H", "N", "P", "Q", "R"})
+_NON_TRADITIONAL_CODES = frozenset({"4", "8", "G", "H", "J", "N", "P", "Q", "R", "T"})
+_ROLLOVER_CODES = frozenset({"G", "H", "N", "R"})
+
+
+def _parse_box7_codes(raw: str) -> tuple[str, ...]:
+    compact = re.sub(r"[\s,/-]+", "", raw.strip().upper())
+    return tuple(compact) if re.fullmatch(r"[A-Z0-9]{1,2}", compact) else ()
 
 
 def _is_early(form: dict, age: int | None) -> bool:
@@ -96,10 +83,12 @@ def _is_early(form: dict, age: int | None) -> bool:
         return False
     if age is not None and age >= 61:
         return False
-    primary = form["box7DistributionCode"][:1]
-    if primary in ("1", "S"):
+    codes = _parse_box7_codes(form["box7DistributionCode"])
+    if any(c in _NON_PENALTY_CODES for c in codes):
+        return False
+    if "1" in codes or "S" in codes:
         return True
-    return bool(form.get("recipientUnderAge59Half")) and primary not in _NON_PENALTY_CODES
+    return bool(form.get("recipientUnderAge59Half"))
 
 
 def evaluate_owner_part1_concrete(
@@ -109,8 +98,9 @@ def evaluate_owner_part1_concrete(
 
     def form_taxable(f: dict) -> int:
         box7 = f["box7DistributionCode"]
+        codes = _parse_box7_codes(box7)
         is_ira = bool(f.get("iraSepSimple")) or bool(f.get("isRothConversion")) or box7.startswith("S")
-        covered = is_ira and not f.get("isRothConversion") and box7[:1] not in _NON_TRADITIONAL_CODES
+        covered = is_ira and not f.get("isRothConversion") and not any(c in _NON_TRADITIONAL_CODES for c in codes)
         net_gross = max(0, int(f["box1GrossDistributionCents"]) - int(f.get("rolloverCents", 0)))
         if form8606 is not None and covered:
             tot = int(form8606["traditionalIraDistributionsCents"])
@@ -118,7 +108,11 @@ def evaluate_owner_part1_concrete(
                 return 0
             clamped = min(net_gross, tot)
             return _rate_val(int(form8606["taxableTraditionalIraDistributionsCents"]), clamped, tot, mode)
-        raw = min(int(f["box2aTaxableAmountCents"]), net_gross) if f.get("box2aTaxableAmountCents") is not None else (0 if box7 in _ROLLOVER_CODES else net_gross)
+        raw = (
+            min(int(f["box2aTaxableAmountCents"]), net_gross)
+            if f.get("box2aTaxableAmountCents") is not None
+            else (0 if any(c in _ROLLOVER_CODES for c in codes) else net_gross)
+        )
         return _line_val(raw, mode)
 
     hb_prior = 0
@@ -221,12 +215,7 @@ def evaluate_owner_part1_concrete(
             fpen = _rate_val(subj, 1, 4, mode) if is_simple else _rate_val(subj, 1, 10, mode)
             if elig > 0 or subj > 0:
                 (simple_parts if is_simple else ten_parts).append(subj)
-                by_form_id[f["id"]] = {
-                    "excludedCents": elig,
-                    "penaltyCents": fpen,
-                    "exceptionCode": None,
-                    "disasterDeferredIncomeCents": form_def,
-                }
+                by_form_id[f["id"]] = {"excludedCents": elig, "penaltyCents": fpen, "exceptionCode": None, "disasterDeferredIncomeCents": form_def}
             continue
 
         if not early:
@@ -300,12 +289,7 @@ def evaluate_owner_part1_concrete(
         fpen = _rate_val(subj, 1, 4, mode) if is_simple else _rate_val(subj, 1, 10, mode)
         excl_parts.append(excl)
         (simple_parts if is_simple else ten_parts).append(subj)
-        by_form_id[f["id"]] = {
-            "excludedCents": excl,
-            "penaltyCents": fpen,
-            "exceptionCode": code if (code and excl > 0) else None,
-            "disasterDeferredIncomeCents": 0,
-        }
+        by_form_id[f["id"]] = {"excludedCents": excl, "penaltyCents": fpen, "exceptionCode": code if (code and excl > 0) else None, "disasterDeferredIncomeCents": 0}
 
     ten_base = _line_val(sum(ten_parts), mode)
     simple_base = _line_val(sum(simple_parts), mode)
@@ -315,20 +299,12 @@ def evaluate_owner_part1_concrete(
     line4 = _rate_val(ten_base, 1, 10, mode) + _rate_val(simple_base, 1, 4, mode)
     exc_code = None if has_uncoded else (next(iter(used_codes)) if len(used_codes) == 1 else ("99" if len(used_codes) > 1 else None))
     return {
-        "line1EarlyDistributionsCents": line1,
-        "line2ExcludedAmountCents": line2,
-        "line2ExceptionCode": exc_code,
-        "line3SubjectToTaxCents": line3,
-        "line4AdditionalTaxCents": line4,
-        "tenPercentBaseCents": ten_base,
-        "twentyFivePercentBaseCents": simple_base,
-        "hasActivity": line1 > 0 or line4 > 0,
-        "disasterDeferredIncomeCents": disaster_def,
-        "disasterDeferredIraIncomeCents": disaster_def_ira,
-        "disasterDistributionCents": disaster_dist,
-        "byFormId": by_form_id,
-        "warningCodes": warnings,
-        "warningLabels": ["1099-R"] * len(warnings),
+        "line1EarlyDistributionsCents": line1, "line2ExcludedAmountCents": line2, "line2ExceptionCode": exc_code,
+        "line3SubjectToTaxCents": line3, "line4AdditionalTaxCents": line4, "tenPercentBaseCents": ten_base,
+        "twentyFivePercentBaseCents": simple_base, "hasActivity": line1 > 0 or line4 > 0,
+        "disasterDeferredIncomeCents": disaster_def, "disasterDeferredIraIncomeCents": disaster_def_ira,
+        "disasterDistributionCents": disaster_dist, "byFormId": by_form_id,
+        "warningCodes": warnings, "warningLabels": ["1099-R"] * len(warnings),
     }
 
 
@@ -396,3 +372,28 @@ def prove_form_5329_part1(prove, expect_counterexample) -> None:
             f"form-5329-part1 mutant raw box1 gross penalizes full rollover {mode}",
             [*rdom, r >= g, Not(raw_alloc == 0)],
         )
+
+    for code in ("N", "R", "8", "P", "18", "81", "1P", "P1", "J8", "JP"):
+        tokens = _parse_box7_codes(code)
+        exempt_multi = any(c in _NON_PENALTY_CODES for c in tokens)
+        exempt_first = code[:1] in {"2", "3", "4", "7", "G", "H", "Q"}
+        non_trad = any(c in _NON_TRADITIONAL_CODES for c in tokens)
+        default_zero = any(c in _ROLLOVER_CODES for c in tokens)
+        b2 = IntVal(0) if default_zero else _min2(tx, g)
+        for mode in ROUNDING_MODES:
+            pen_ok = IntVal(0) if exempt_multi else _round_nonneg(_line_nonneg(b2, mode), 10, mode)
+            prove(
+                f"form-5329-part1 box7 {code} {mode} exempts penalty and bypasses form8606",
+                [*rdom, Not(And(exempt_multi, non_trad, pen_ok == 0, If(default_zero, b2 == 0, b2 <= g)))],
+            )
+            pen_bad = IntVal(0) if exempt_first else _round_nonneg(_line_nonneg(_min2(tx, g), mode), 10, mode)
+            expect_counterexample(
+                f"form-5329-part1 mutant first-char box7 {code} penalizes exempt code {mode}",
+                [*rdom, Not(pen_bad == 0)],
+            )
+            if default_zero:
+                tax_bad = IntVal(0) if code in {"G", "H"} else _line_nonneg(g, mode)
+                expect_counterexample(
+                    f"form-5329-part1 mutant omitted box2a {code} defaults to gross {mode}",
+                    [*rdom, Not(tax_bad == 0)],
+                )
