@@ -262,6 +262,16 @@ describe("State itemized deduction federal Schedule A unification", () => {
           expect(de.federal.deductionUsed).toBe("standard");
           expect(de.state?.taxableIncomeCents).toBe(expectedTaxableCents);
         }
+        const largeCents = 30_000_00 + expenseCents;
+        for (const state of ["DE", "GA"] as const) {
+          const large = calculateReturn({
+            ...draft(state),
+            form1099Ints: [{ id: "i1", payer: "Bank", box1InterestCents: 40_000_00 }],
+            investmentInterestExpenseCents: largeCents,
+          });
+          expect(large.federal.deductionUsed).toBe("itemized");
+          expect(large.state?.taxableIncomeCents).toBe(g.wagesDollars * 100 + 40_000_00 - Math.min(largeCents, 40_000_00));
+        }
         const azDraft = {
           ...draft("AZ"),
           form1099Ints: [{ id: "i1", payer: "Bank", box1InterestCents: 30_000_00 }],
@@ -274,6 +284,38 @@ describe("State itemized deduction federal Schedule A unification", () => {
           const nested = calculateReturn({ ...draft(state), scheduleA: { investmentInterest: { expensesCents: expenseCents } } });
           expect([state, topLevel.state?.totalTaxCents]).toEqual([state, nested.state?.totalTaxCents]);
         }
+      },
+    });
+  });
+
+  it("keeps non-itemizer gift benefits when investment interest is entered without a Schedule A", () => {
+    runProperty({
+      name: "MA and VT gift benefits survive top-level investment interest",
+      runs: 12,
+      baseSeed: 9105,
+      generate: (r) => ({ wagesDollars: r.int(70_000, 140_000), interestDollars: r.int(5_000, 9_000), giftDollars: r.int(600, 1_000) }),
+      check: (g) => {
+        const draft = (state: "MA" | "VT" | "DE"): TaxReturnInputDraft => ({
+          state,
+          taxYear: 2026,
+          filingStatus: "single",
+          roundingMode: "cents",
+          w2s: [{ id: "w1", owner: "primary", employer: "Co", box1WagesCents: g.wagesDollars * 100, box2FedWithheldCents: 0 }],
+          form1099Ints: [{ id: "i1", payer: "Bank", box1InterestCents: g.interestDollars * 100 }],
+          investmentInterestExpenseCents: 5_000_00,
+        });
+        const giftCents = g.giftDollars * 100;
+        const rates = { MA: 0.05, VT: 0.05 };
+        for (const state of ["MA", "VT"] as const) {
+          const without = calculateReturn(draft(state));
+          const withGift = calculateReturn({ ...draft(state), obbbDeductions: { nonItemizerCharitableCashCents: giftCents } });
+          expect(withGift.federal.deductionUsed).toBe("standard");
+          const savedCents = (without.state?.totalTaxCents ?? 0) - (withGift.state?.totalTaxCents ?? 0);
+          expect(savedCents).toBeGreaterThanOrEqual(Math.floor(giftCents * rates[state]) - 1);
+        }
+        const de = calculateReturn({ ...draft("DE"), obbbDeductions: { nonItemizerCharitableCashCents: giftCents } });
+        expect(de.federal.deductionUsed).toBe("standard");
+        expect(de.state?.taxableIncomeCents).toBe((g.wagesDollars + g.interestDollars - 5_000) * 100);
       },
     });
   });

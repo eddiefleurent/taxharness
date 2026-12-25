@@ -2,7 +2,7 @@ import { d, type EngineWarning } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
 import { sumSafeCents } from "../../core/money.js";
 import type { TaxReturnInput } from "../../core/schemas.js";
-import { pre2018MortgageInterestDetail, resolveStateScheduleAComponents } from "../itemized-deductions.js";
+import { itemizableScheduleA, pre2018MortgageInterestDetail, resolveStateScheduleAComponents } from "../itemized-deductions.js";
 import { isMfsMandatoryItemized, resolveStateDeduction } from "../mfs-deduction.js";
 import type { StateFederalContext } from "../types.js";
 
@@ -28,7 +28,7 @@ export function californiaDeduction(
   standard: number,
   threshold: number,
 ) {
-  const a = input.scheduleA;
+  const a = itemizableScheduleA(input, federal);
   const forced = isMfsMandatoryItemized(input);
   const warnings: EngineWarning[] = [];
   if (!forced && !a)

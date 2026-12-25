@@ -10,6 +10,7 @@ import {
   filerCount,
   isJointSpouseReturn,
   isQss,
+  itemizableScheduleA,
   positiveNetLongTermGainCents,
   pre2018MortgageInterestDetail,
   resolveStateDeduction,
@@ -195,7 +196,7 @@ const AR_RESIDENT_MODULE: StateModule<"AR"> = {
     const standardDeductionCents = stdDedPerFilerCents * filerCount(input);
     const components = resolveStateScheduleAComponents(input, federal.agiCents, math, federal);
     const arMortgageDetail = components ? pre2018MortgageInterestDetail(input, components, math, true) : undefined;
-    const itemizedDeductionCents = input.scheduleA
+    const itemizedDeductionCents = itemizableScheduleA(input, federal)
       ? stateItemizedDeductionCents(input, netAgiCents, { federal, math, mortgageMode: "pre2018", gamblingMode: "uncapped90" })
       : 0;
     const { deductionCents, usedItemized: itemizing } = resolveStateDeduction(input, standardDeductionCents, itemizedDeductionCents);

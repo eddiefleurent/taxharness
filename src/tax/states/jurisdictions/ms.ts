@@ -11,6 +11,7 @@ import {
   federalTreasuryIncomeCents,
   filerCount,
   isJointSpouseReturn,
+  itemizableScheduleA,
   type ProgressiveBracket,
   resolveStateDeduction,
   resolveStateScheduleAComponents,
@@ -119,7 +120,7 @@ export const MS_STATE_MODULE: StateModule<"MS"> = {
     );
     const standardDeductionCents = STANDARD_DEDUCTION_CENTS[input.filingStatus];
     const scheduleAComponents = resolveStateScheduleAComponents(input, federal.agiCents, math, federal);
-    const itemizedDeductionCents = input.scheduleA
+    const itemizedDeductionCents = itemizableScheduleA(input, federal)
       ? stateItemizedDeductionCents(input, federal.agiCents, {
           federal,
           math,

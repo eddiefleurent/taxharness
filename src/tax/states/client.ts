@@ -128,8 +128,7 @@ export function evaluateStateReturns(
     const totalTaxCents = sumSafeCents((apportioned?.stateReturns ?? [stateOutput.state]).map((r) => r.totalTaxCents));
     return { apportioned, stateOutput, totalTaxCents };
   };
-  const needsScheduleA = !input.scheduleA && (federal.scheduleA?.investmentInterestCents ?? 0) > 0;
-  const withoutGift = evaluate(needsScheduleA ? { ...input, scheduleA: ScheduleAInputSchema.parse({}) } : input);
+  const withoutGift = evaluate(input);
   if (unmergedCharitableCashCents <= 0) return withoutGift;
   const scheduleA = ScheduleAInputSchema.parse({ charitableCashCents: unmergedCharitableCashCents });
   const withGift = evaluate({ ...input, scheduleA });

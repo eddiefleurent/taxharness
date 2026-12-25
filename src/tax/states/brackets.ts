@@ -311,6 +311,7 @@ export function buildCalculatedStateResult(input: TaxReturnInput, math: LineMath
 }
 
 export {
+  itemizableScheduleA,
   type Pre2018MortgageInterestDetail,
   pre2018MortgageInterestDetail,
   primaryOnlyFederalMortgageInterestCents,

@@ -2,7 +2,7 @@ import { d, taxParamsFor } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
 import { sumSafeCents } from "../../core/money.js";
 import type { TaxReturnInput } from "../../core/schemas.js";
-import { cappedCharitableDeductionCents, resolveStateScheduleAComponents } from "../itemized-deductions.js";
+import { cappedCharitableDeductionCents, itemizableScheduleA, resolveStateScheduleAComponents } from "../itemized-deductions.js";
 import { MN_MFS_LIMIT, minnesotaStandardDeductionReductionCents } from "../mn-tables.js";
 import type { StateFederalContext } from "../types.js";
 
@@ -43,7 +43,7 @@ export function minnesotaItemizedDeductionCents(
   federal: StateFederalContext,
   math: LineMath,
 ): { deductionCents: number; hasScheduleA: boolean; taxesCents: number } {
-  const sch = input.scheduleA;
+  const sch = itemizableScheduleA(input, federal);
   const hasScheduleA = sch !== undefined;
   if (!sch) return { deductionCents: 0, hasScheduleA, taxesCents: 0 };
   const { line, applyRationalRate } = math;

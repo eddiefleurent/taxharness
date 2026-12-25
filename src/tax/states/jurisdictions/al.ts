@@ -10,6 +10,7 @@ import {
   filerCount,
   isJointSpouseReturn,
   isQss,
+  itemizableScheduleA,
   type ProgressiveBracket,
   resolveStateDeduction,
   resolveStateScheduleAComponents,
@@ -189,7 +190,7 @@ export const AL_STATE_MODULE: StateModule<"AL"> = {
       stateFicaDeductionCents(input, math),
       Math.max(0, federal.additionalMedicareTaxCents ?? 0),
       alLtcLine26Cents,
-      input.scheduleA
+      itemizableScheduleA(input, federal)
         ? stateItemizedDeductionCents(input, agiCents, {
             federal,
             math,

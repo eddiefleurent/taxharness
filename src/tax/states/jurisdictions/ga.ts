@@ -14,6 +14,7 @@ import {
   filerCount,
   isMfsMandatoryItemized,
   isQss,
+  itemizableScheduleA,
   seniorCount,
   stateItemizedDeductionCents,
   stateLines,
@@ -54,7 +55,7 @@ function gaExemptionCents(input: TaxReturnInput): number {
 }
 
 function gaItemizedDeductionCents(input: TaxReturnInput, federal: StateFederalContext, math: LineMath): number {
-  const sch = input.scheduleA;
+  const sch = itemizableScheduleA(input, federal);
   if (!sch) return 0;
   const saltCapCents = federalSaltCapCents(input, federal.agiCents, math);
   const nonSaltCents = stateItemizedDeductionCents(input, federal.agiCents, {
@@ -265,7 +266,8 @@ export const GA_STATE_MODULE: StateModule<"GA"> = {
       sumSafeCents([federal.agiCents, muni.outOfStateMuniInterestCents]),
       sumSafeCents([treasuryCents, ssCents, ptetExclusionCents]),
     );
-    const usingItemized = isMfsMandatoryItemized(input) || (federal.usedItemizedDeduction === true && Boolean(input.scheduleA));
+    const usingItemized =
+      isMfsMandatoryItemized(input) || (federal.usedItemizedDeduction === true && Boolean(itemizableScheduleA(input, federal)));
     const deductionCents = usingItemized
       ? gaItemizedDeductionCents(input, federal, math)
       : gaDeductionCents(input.taxYear, isQss(input) ? "hoh" : input.filingStatus);

@@ -10,6 +10,7 @@ import {
   dependentCount,
   federalTreasuryIncomeCents,
   isJointSpouseReturn,
+  itemizableScheduleA,
   type ProgressiveBracket,
   positiveNetLongTermGainCents,
   pre2018MortgageInterestDetail,
@@ -168,7 +169,7 @@ function calculateHi(input: TaxReturnInput, federal: StateFederalContext, math: 
   const includeSaltCents = hiAgiCents < HI_SALT_AGI_GATE_CENTS[input.filingStatus];
   const components = resolveStateScheduleAComponents(input, federal.agiCents, math, federal);
   const hiMortgageDetail = components ? pre2018MortgageInterestDetail(input, components, math, true) : undefined;
-  const rawItemizedCents = input.scheduleA
+  const rawItemizedCents = itemizableScheduleA(input, federal)
     ? stateItemizedDeductionCents(input, hiAgiCents, {
         federal,
         math,
@@ -177,7 +178,7 @@ function calculateHi(input: TaxReturnInput, federal: StateFederalContext, math: 
         gamblingMode: "uncapped90",
       })
     : 0;
-  const exemptFromPeaseCents = input.scheduleA
+  const exemptFromPeaseCents = itemizableScheduleA(input, federal)
     ? stateItemizedDeductionCents(input, hiAgiCents, {
         federal,
         math,

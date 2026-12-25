@@ -10,6 +10,7 @@ import {
   federalSaltCapCents,
   federalTreasuryIncomeCents,
   isJointSpouseReturn,
+  itemizableScheduleA,
   MILLIONTHS,
   type ProgressiveBracket,
   resolveStateScheduleAComponents,
@@ -138,7 +139,7 @@ export function orTaxCents(taxableIncomeCents: number, brackets: readonly Progre
 }
 
 function orItemizedDeductionCents(input: TaxReturnInput, federal: StateFederalContext, math: LineMath): number {
-  const sch = input.scheduleA;
+  const sch = itemizableScheduleA(input, federal);
   if (!sch) return 0;
   const components = resolveStateScheduleAComponents(input, federal.agiCents, math, federal);
   if (!components) return 0;

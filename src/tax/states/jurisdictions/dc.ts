@@ -9,6 +9,7 @@ import {
   federalSaltCapCents,
   filerCount,
   isMfsMandatoryItemized,
+  itemizableScheduleA,
   resolveStateScheduleAComponents,
   seniorCount,
   splitRefundableCredits,
@@ -93,7 +94,8 @@ function calculateDc(input: TaxReturnInput, federal: StateFederalContext, math: 
     0,
     sumSafeCents([stateAgiCents(federal, math), -(federal.socialSecurityTaxableCents ?? 0), -obbbSubtractionCents]),
   );
-  const usingItemized = isMfsMandatoryItemized(input) || (federal.usedItemizedDeduction === true && Boolean(input.scheduleA));
+  const usingItemized =
+    isMfsMandatoryItemized(input) || (federal.usedItemizedDeduction === true && Boolean(itemizableScheduleA(input, federal)));
   const seniorAdditionalPerPersonCents = DC_SENIOR_ADDITIONAL[input.taxYear][DC_SENIOR_TIER[input.filingStatus]];
   const blindCount = Number(input.primaryBlind === true) + Number(filerCount(input) === 2 && input.spouseBlind === true);
   const standardCents = sumSafeCents([
