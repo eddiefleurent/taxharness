@@ -29,6 +29,8 @@ const DeferredWashSaleLotSchema = z.strictObject({
 
 const PriorTaxYearSchema = z.number().int().min(2000).max(2099);
 
+const RolloverWashSaleLotSchema = DeferredWashSaleLotSchema.extend({ originYear: PriorTaxYearSchema.optional() });
+
 const FederalSummarySchema = z.object({
   taxYear: PriorTaxYearSchema.optional(),
   agiCents: CentsSchema,
@@ -44,6 +46,12 @@ const FederalSummarySchema = z.object({
     longTermCapitalLossCarryforwardCents: NonNegativeCentsSchema,
     washSaleChains: z
       .object({ deferredBasisCarryforwardCents: NonNegativeCentsSchema, deferred: z.array(DeferredWashSaleLotSchema).max(500).optional() })
+      .optional(),
+    washSaleRollover: z
+      .object({
+        remainingDeferredBasisCents: NonNegativeCentsSchema.optional(),
+        remaining: z.array(RolloverWashSaleLotSchema).max(500).optional(),
+      })
       .optional(),
   }),
 });

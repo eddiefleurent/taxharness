@@ -216,18 +216,31 @@ export function parsePriorYearCarryforward(input: string | unknown): Carryforwar
     data.spouseForm8606BasisCarryforwardCents ?? Math.max(0, summary?.spouseForm8606?.remainingBasisCarryforwardCents ?? 0);
   const passiveActivityLossCarryforwardCents = data.passiveActivityLossCarryforwardCents ?? summary?.passiveLossDisallowedCents ?? 0;
   const charitableContributionCarryoverCents = data.charitableContributionCarryoverCents ?? 0;
-  const deferredWashSaleLots = data.deferredWashSaleLots ?? summary?.scheduleD.washSaleChains?.deferred;
-  const deferredWashSaleBasisCents =
-    data.deferredWashSaleBasisCents ??
-    summary?.scheduleD.washSaleChains?.deferredBasisCarryforwardCents ??
-    (deferredWashSaleLots && deferredWashSaleLots.length > 0
-      ? sumSafeCents(deferredWashSaleLots.map((lot) => lot.basisAdjustmentCents))
-      : 0);
+  const chainWash = summary?.scheduleD.washSaleChains;
+  const rolloverWash = summary?.scheduleD.washSaleRollover;
+  const chainLots = chainWash?.deferred ?? [];
+  const rolloverLots = (rolloverWash?.remaining ?? []).map(({ originYear: _year, ...lot }) => lot);
+  const snapshotWashSaleLots = [...chainLots, ...rolloverLots].filter((lot) => lot.basisAdjustmentCents > 0);
+  const deferredWashSaleLots = data.deferredWashSaleLots ?? (snapshotWashSaleLots.length > 0 ? snapshotWashSaleLots : undefined);
   const priorTaxYear = data.priorTaxYear ?? summary?.taxYear;
   const filingStatus = data.filingStatus ?? data.result?.filingStatus;
 
+  let deferredWashSaleBasisCents: number;
   let safeHarbor: SafeHarborSummary;
   try {
+    const hasSnapshotWash = chainWash !== undefined || rolloverWash !== undefined;
+    const snapshotWashSaleBasisCents = hasSnapshotWash
+      ? sumSafeCents([
+          chainWash?.deferredBasisCarryforwardCents ?? sumSafeCents(chainLots.map((lot) => lot.basisAdjustmentCents)),
+          rolloverWash?.remainingDeferredBasisCents ?? sumSafeCents(rolloverLots.map((lot) => lot.basisAdjustmentCents)),
+        ])
+      : undefined;
+    deferredWashSaleBasisCents =
+      data.deferredWashSaleBasisCents ??
+      snapshotWashSaleBasisCents ??
+      (deferredWashSaleLots && deferredWashSaleLots.length > 0
+        ? sumSafeCents(deferredWashSaleLots.map((lot) => lot.basisAdjustmentCents))
+        : 0);
     sumSafeCents([shortTermLossCarryforwardCents, longTermLossCarryforwardCents]);
     safeHarbor = computeSafeHarbor(priorYearFederalTaxCents, priorYearAgiCents, filingStatus);
   } catch (error) {
@@ -305,6 +318,7 @@ const CARRYFORWARD_CENT_FIELDS = [
   "traditionalIraBasisCarryforwardCents",
   "spouseForm8606BasisCarryforwardCents",
   "deferredWashSaleBasisCents",
+  "qbiSstbLossCarryforwardCents",
 ] as const;
 
 export function carryforwardConflictFields(first: PriorYearCarryforward, second: PriorYearCarryforward): string[] {

@@ -3,6 +3,7 @@ import {
   buildCarryforwardFromReturn,
   CARRYFORWARD_SCHEMA_VERSION,
   CarryforwardImportError,
+  carryforwardConflictFields,
   mergeCarryforwardIntoTaxInput,
   type PriorYearCarryforward,
   parsePriorYearCarryforward,
@@ -190,6 +191,263 @@ describe("Prior-year carryforward import properties", () => {
         expect(overwrittenOnce.priorShortTermLossCarryforwardCents).toBe(carryforward.shortTermLossCarryforwardCents);
         expect(overwrittenOnce.priorLongTermLossCarryforwardCents).toBe(carryforward.longTermLossCarryforwardCents);
         expect(overwrittenOnce.priorQbiLossCarryforwardCents).toBe(carryforward.qbiLossCarryforwardCents);
+      },
+    });
+  });
+
+  it("Property: preserves washSaleRollover lots and basis on result and federal snapshot imports and strips originYear", () => {
+    runProperty({
+      name: "carryforward wash-sale rollover snapshot parity",
+      runs: 60,
+      baseSeed: 101_500,
+      generate: (rng) => {
+        const makeLot = (prefix: string, idx: number, includeOrigin: boolean) => {
+          const basisAdjustmentCents = rng.bool(0.15) ? 0 : rng.cents(1, 50_000);
+          return {
+            acquisitionId: `${prefix}-acq-${idx}`,
+            lossLotId: `${prefix}-loss-${idx}`,
+            securityKey: rng.pick(["AAPL", "MSFT", "VTI", "QQQ"]),
+            microShares: rng.int(1, 50) * 1_000_000,
+            basisAdjustmentCents,
+            tackedAcquiredDate: "2023-06-15",
+            replacementAcquiredDate: "2024-12-20",
+            ...(includeOrigin ? { originYear: rng.int(2020, 2024) } : {}),
+          };
+        };
+        const chainCount = rng.int(0, 3);
+        const rolloverCount = rng.int(1, 3);
+        const chainLots = Array.from({ length: chainCount }, (_, i) => makeLot("chain", i, false));
+        const rolloverLots = Array.from({ length: rolloverCount }, (_, i) => makeLot("roll", i, rng.bool(0.7)));
+        return {
+          filingStatus: rng.pick<FilingStatus>(["single", "mfj", "hoh", "mfs"]),
+          chainLots,
+          rolloverLots,
+          includeRolloverTotal: rng.bool(0.6),
+        };
+      },
+      check: ({ filingStatus, chainLots, rolloverLots, includeRolloverTotal }) => {
+        const chainBasis = sumSafeCents(chainLots.map((l) => l.basisAdjustmentCents));
+        const rolloverBasis = sumSafeCents(rolloverLots.map((l) => l.basisAdjustmentCents));
+        const expectedBasis = sumSafeCents([chainBasis, rolloverBasis]);
+        const expectedLots = [...chainLots, ...rolloverLots.map(({ originYear: _year, ...lot }) => lot)].filter(
+          (l) => l.basisAdjustmentCents > 0,
+        );
+        const federal = {
+          taxYear: 2025,
+          agiCents: 12_000_000,
+          totalTaxCents: 1_800_000,
+          scheduleD: {
+            shortTermCapitalLossCarryforwardCents: 0,
+            longTermCapitalLossCarryforwardCents: 0,
+            ...(chainLots.length > 0 ? { washSaleChains: { deferredBasisCarryforwardCents: chainBasis, deferred: chainLots } } : {}),
+            washSaleRollover: {
+              applied: [],
+              held: [],
+              appliedBasisAdjustmentCents: 0,
+              heldBasisCents: 0,
+              ...(includeRolloverTotal ? { remainingDeferredBasisCents: rolloverBasis } : {}),
+              remaining: rolloverLots,
+            },
+          },
+        };
+
+        const fromResult = parsePriorYearCarryforward({ schemaVersion: CARRYFORWARD_SCHEMA_VERSION, result: { filingStatus, federal } });
+        const fromFederal = parsePriorYearCarryforward({ schemaVersion: CARRYFORWARD_SCHEMA_VERSION, federal });
+
+        for (const parsed of [fromResult, fromFederal]) {
+          expect(parsed.carryforward.deferredWashSaleLots).toEqual(expectedLots.length > 0 ? expectedLots : undefined);
+          expect(parsed.carryforward.deferredWashSaleBasisCents).toBe(expectedBasis > 0 ? expectedBasis : undefined);
+          expect(parsed.warnings.some((w) => w.includes("deferred wash-sale basis"))).toBe(expectedBasis > 0);
+          const reparsed = parsePriorYearCarryforward(JSON.stringify(parsed.carryforward));
+          expect(reparsed.carryforward).toEqual(parsed.carryforward);
+        }
+      },
+    });
+  });
+
+  it("handles basis-only wash-sale summaries, top-level overrides, end-to-end rollover return export, and validation errors", () => {
+    const rolloverLot = {
+      acquisitionId: "acq-roll-1",
+      lossLotId: "loss-roll-1",
+      securityKey: "NVDA",
+      microShares: 10_000_000,
+      basisAdjustmentCents: 50_000,
+      tackedAcquiredDate: "2023-11-10",
+      replacementAcquiredDate: "2024-12-28",
+      originYear: 2024,
+    };
+    const expectedRolloverLot = {
+      acquisitionId: "acq-roll-1",
+      lossLotId: "loss-roll-1",
+      securityKey: "NVDA",
+      microShares: 10_000_000,
+      basisAdjustmentCents: 50_000,
+      tackedAcquiredDate: "2023-11-10",
+      replacementAcquiredDate: "2024-12-28",
+    };
+
+    const legacyCombined = parsePriorYearCarryforward({
+      schemaVersion: CARRYFORWARD_SCHEMA_VERSION,
+      federal: {
+        taxYear: 2025,
+        agiCents: 9_000_000,
+        totalTaxCents: 1_100_000,
+        scheduleD: {
+          shortTermCapitalLossCarryforwardCents: 0,
+          longTermCapitalLossCarryforwardCents: 0,
+          washSaleChains: { deferredBasisCarryforwardCents: 30_000 },
+          washSaleRollover: { remaining: [rolloverLot] },
+        },
+      },
+    });
+    expect(legacyCombined.carryforward.deferredWashSaleBasisCents).toBe(80_000);
+    expect(legacyCombined.carryforward.deferredWashSaleLots).toEqual([expectedRolloverLot]);
+
+    const basisOnlyRollover = parsePriorYearCarryforward({
+      schemaVersion: CARRYFORWARD_SCHEMA_VERSION,
+      federal: {
+        taxYear: 2025,
+        agiCents: 9_000_000,
+        totalTaxCents: 1_100_000,
+        scheduleD: {
+          shortTermCapitalLossCarryforwardCents: 0,
+          longTermCapitalLossCarryforwardCents: 0,
+          washSaleRollover: { remainingDeferredBasisCents: 45_000 },
+        },
+      },
+    });
+    expect(basisOnlyRollover.carryforward.deferredWashSaleBasisCents).toBe(45_000);
+    expect(basisOnlyRollover.carryforward.deferredWashSaleLots).toBeUndefined();
+
+    const explicitOverrideLot = {
+      acquisitionId: "override-acq",
+      lossLotId: "override-loss",
+      securityKey: "SPY",
+      microShares: 2_000_000,
+      basisAdjustmentCents: 12_000,
+      tackedAcquiredDate: "2024-02-01",
+    };
+    const overridden = parsePriorYearCarryforward({
+      schemaVersion: CARRYFORWARD_SCHEMA_VERSION,
+      deferredWashSaleLots: [explicitOverrideLot],
+      deferredWashSaleBasisCents: 12_000,
+      federal: {
+        taxYear: 2025,
+        agiCents: 9_000_000,
+        totalTaxCents: 1_100_000,
+        scheduleD: {
+          shortTermCapitalLossCarryforwardCents: 0,
+          longTermCapitalLossCarryforwardCents: 0,
+          washSaleRollover: { remainingDeferredBasisCents: 50_000, remaining: [rolloverLot] },
+        },
+      },
+    });
+    expect(overridden.carryforward.deferredWashSaleLots).toEqual([explicitOverrideLot]);
+    expect(overridden.carryforward.deferredWashSaleBasisCents).toBe(12_000);
+
+    const rolloverReturn = calculateReturn({
+      taxYear: 2025,
+      filingStatus: "single",
+      w2s: [{ id: "w2-1", owner: "primary", employer: "Acme", box1WagesCents: 8_000_000, box2FedWithheldCents: 1_000_000 }],
+      carryoverLedger: {
+        version: 1,
+        sourceYear: 2024,
+        provenance: "calculated",
+        expectedDocuments: [],
+        warnings: [],
+        entries: [
+          {
+            kind: "wash",
+            originYear: 2024,
+            amountCents: 50_000,
+            provenance: "calculated",
+            wash: {
+              acquisitionId: "acq-roll-1",
+              lossLotId: "loss-roll-1",
+              securityKey: "NVDA",
+              microShares: 10_000_000,
+              tackedAcquiredDate: "2023-11-10",
+              replacementAcquiredDate: "2024-12-28",
+            },
+          },
+        ],
+      },
+    });
+    const builtFromReturn = buildCarryforwardFromReturn(rolloverReturn);
+    const importedFromReturn = parsePriorYearCarryforward({
+      schemaVersion: CARRYFORWARD_SCHEMA_VERSION,
+      result: rolloverReturn,
+    }).carryforward;
+    expect(importedFromReturn).toEqual(builtFromReturn);
+    expect(importedFromReturn.deferredWashSaleBasisCents).toBe(50_000);
+    expect(importedFromReturn.deferredWashSaleLots).toEqual([expectedRolloverLot]);
+
+    expect(() =>
+      parsePriorYearCarryforward({
+        schemaVersion: CARRYFORWARD_SCHEMA_VERSION,
+        federal: {
+          taxYear: 2025,
+          agiCents: 9_000_000,
+          totalTaxCents: 1_100_000,
+          scheduleD: {
+            shortTermCapitalLossCarryforwardCents: 0,
+            longTermCapitalLossCarryforwardCents: 0,
+            washSaleRollover: { remaining: [{ ...rolloverLot, originYear: 1999 }] },
+          },
+        },
+      }),
+    ).toThrow(CarryforwardImportError);
+
+    expect(() =>
+      parsePriorYearCarryforward({
+        schemaVersion: CARRYFORWARD_SCHEMA_VERSION,
+        federal: {
+          taxYear: 2025,
+          agiCents: 9_000_000,
+          totalTaxCents: 1_100_000,
+          scheduleD: {
+            shortTermCapitalLossCarryforwardCents: 0,
+            longTermCapitalLossCarryforwardCents: 0,
+            washSaleChains: { deferredBasisCarryforwardCents: Number.MAX_SAFE_INTEGER },
+            washSaleRollover: { remainingDeferredBasisCents: 1 },
+          },
+        },
+      }),
+    ).toThrow(CarryforwardImportError);
+  });
+
+  it("Property: carryforwardConflictFields flags differing non-zero qbiSstbLossCarryforwardCents only", () => {
+    const baseCarryforward = (qbiSstbLossCarryforwardCents?: number): PriorYearCarryforward => ({
+      schemaVersion: CARRYFORWARD_SCHEMA_VERSION,
+      priorTaxYear: 2024,
+      filingStatus: "single",
+      shortTermLossCarryforwardCents: 0,
+      longTermLossCarryforwardCents: 0,
+      priorYearFederalTaxCents: 500_000,
+      priorYearAgiCents: 10_000_000,
+      amtCreditCarryforwardCents: 0,
+      passiveActivityLossCarryforwardCents: 0,
+      charitableContributionCarryoverCents: 0,
+      qbiLossCarryforwardCents: 0,
+      ...(qbiSstbLossCarryforwardCents !== undefined ? { qbiSstbLossCarryforwardCents } : {}),
+    });
+
+    runProperty({
+      name: "carryforward SSTB QBI loss conflict detection",
+      runs: 80,
+      baseSeed: 102_500,
+      generate: (rng) => {
+        const pickVal = () => rng.pick([undefined, 0, rng.cents(1, 50_000), 25_000]);
+        return { firstVal: pickVal(), secondVal: pickVal() };
+      },
+      check: ({ firstVal, secondVal }) => {
+        const first = baseCarryforward(firstVal);
+        const second = baseCarryforward(secondVal);
+        const conflicts = carryforwardConflictFields(first, second);
+        const a = firstVal ?? 0;
+        const b = secondVal ?? 0;
+        const expectedConflict = a !== 0 && b !== 0 && a !== b;
+        expect(conflicts).toEqual(expectedConflict ? ["qbiSstbLossCarryforwardCents"] : []);
       },
     });
   });
