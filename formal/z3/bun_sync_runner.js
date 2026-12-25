@@ -118,6 +118,7 @@ const scheduleA = input.worksheets.scheduleA.map((c) =>
     0,
     c.investmentInterestCents ?? 0,
     c.gamblingWinningsCents ?? 0,
+    c.territoryAddBackCents,
   ),
 );
 if (input.worksheets.form8582.length > 0) {

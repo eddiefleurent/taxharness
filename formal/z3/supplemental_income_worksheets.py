@@ -117,6 +117,7 @@ def form_8815_exclusion(xs, mode, broken, p):
     fields = dict(
         interestRedeemedCents=int_red,
         netQualifiedExpensesCents=net_exp,
+        magiCents=magi,
         tentativeExclusionCents=tent,
         phaseoutReductionCents=red,
         excludableInterestCents=excl,

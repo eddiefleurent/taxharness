@@ -40,4 +40,23 @@ function check(row, index) {
 const rows = await Bun.stdin.json();
 if (!Array.isArray(rows) || rows.length === 0) throw new Error("Composed parity expected a nonempty JSON array");
 rows.forEach(check);
+const baseSaltInput = {
+  taxYear: 2025,
+  filingStatus: "single",
+  w2s: [{ id: "w1", employer: "Synthetic", owner: "primary", box1WagesCents: 50_000_000, box2FedWithheldCents: 0 }],
+  scheduleA: { stateAndLocalTaxesCents: 4_000_000 },
+};
+const prOnly = calculateReturn({ ...baseSaltInput, federalDependentCredits: { puertoRicoExcludedIncomeCents: 5_000_000 } });
+const prAndSchA = calculateReturn({
+  ...baseSaltInput,
+  federalDependentCredits: { puertoRicoExcludedIncomeCents: 5_000_000 },
+  scheduleA: { ...baseSaltInput.scheduleA, possessionIncomeExclusionCents: 5_000_000 },
+});
+if (
+  prOnly.scheduleA?.saltLimitCents !== 2_500_000 ||
+  prAndSchA.scheduleA?.saltLimitCents !== prOnly.scheduleA?.saltLimitCents ||
+  prAndSchA.deductionUsed !== prOnly.deductionUsed
+) {
+  throw new RangeError(`Composed territory SALT MAGI parity failed: ${prOnly.scheduleA?.saltLimitCents} vs ${prAndSchA.scheduleA?.saltLimitCents}`);
+}
 console.log(rows.length);

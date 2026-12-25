@@ -1,8 +1,8 @@
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
 import { taxParamsFor } from "../../src/tax/core/params.ts";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
-import { foreignAssetReporting } from "../../src/tax/foreign-assets.ts";
-import { form2555PersonResult, foreignEarnedIncomeTax } from "../../src/tax/form-2555.ts";
+import { foreignAssetReporting, internationalOutcome } from "../../src/tax/foreign-assets.ts";
+import { form2555AgiItems, form2555PersonResult, foreignEarnedIncomeTax } from "../../src/tax/form-2555.ts";
 
 function form2555(c) {
   const person = form2555PersonResult(
@@ -55,5 +55,40 @@ function foreignAssets(c) {
 }
 
 export function runInternational(extraForms) {
+  if ((extraForms.form2555?.length ?? 0) > 0) {
+    const math = makeLineMath("cents");
+    const params = taxParamsFor(2025, "single", false);
+    const agi = form2555AgiItems(
+      TaxReturnInputSchema.parse({
+        taxYear: 2025,
+        filingStatus: "single",
+        federalDependentCredits: { puertoRicoExcludedIncomeCents: 2_000_000, form4563ExclusionCents: 500_000 },
+        scheduleA: { possessionIncomeExclusionCents: 2_500_000 },
+      }),
+      params,
+      math,
+    );
+    if (agi.totalTerritoryAddBackCents !== 2_500_000 || agi.foreignAndTerritoryAddBackCents !== 2_500_000) {
+      throw new RangeError(`form2555AgiItems territory add-back expected 2500000, got ${agi.totalTerritoryAddBackCents}/${agi.foreignAndTerritoryAddBackCents}`);
+    }
+  }
+  if ((extraForms.foreignAssets?.length ?? 0) > 0) {
+    const math = makeLineMath("cents");
+    const params = taxParamsFor(2025, "single", false);
+    const conflict = internationalOutcome(
+      TaxReturnInputSchema.parse({
+        taxYear: 2025,
+        filingStatus: "single",
+        federalDependentCredits: { puertoRicoExcludedIncomeCents: 2_000_000 },
+        scheduleA: { possessionIncomeExclusionCents: 3_000_000 },
+      }),
+      params,
+      math,
+      [],
+    );
+    if (!conflict.warnings.some((w) => w.code === "TERRITORY_EXCLUSION_MAGI_CONFLICT")) {
+      throw new RangeError("internationalOutcome expected TERRITORY_EXCLUSION_MAGI_CONFLICT warning");
+    }
+  }
   return { form2555: (extraForms.form2555 ?? []).map(form2555), foreignAssets: (extraForms.foreignAssets ?? []).map(foreignAssets) };
 }

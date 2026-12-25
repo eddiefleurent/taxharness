@@ -29,6 +29,17 @@ export function runCoreCreditChecks(input, { math, p2025s, p2025mfj, p2025mfs, p
     const exAddBack = schedule8812Exclusions({ dependents: [], form2555ExclusionCents: 100 }, math, 1);
     expectEq(exAddBack.line2bCents, 100, "sch8812Excl max(100, 1)");
     expectEq(schedule8812Exclusions({ dependents: [] }, math, 1).hasStructuredInputs, true, "sch8812Excl addBack=1");
+    const exTerr1 = schedule8812Exclusions({ dependents: [] }, math, 0, 1);
+    expectEq(exTerr1.hasStructuredInputs, true, "sch8812Excl territory=1");
+    expectEq(exTerr1.line2aCents, 1, "sch8812Excl territory=1 line2a");
+    expectEq(exTerr1.line2cCents, 0, "sch8812Excl territory=1 line2c");
+    const exTerr4563 = schedule8812Exclusions({ dependents: [], form4563ExclusionCents: 1 }, math, 0, 100);
+    expectEq(exTerr4563.line2aCents, 0, "sch8812Excl 4563-only line2a=0");
+    expectEq(exTerr4563.line2cCents, 100, "sch8812Excl 4563-only extra to line2c");
+    const exTerrBoth = schedule8812Exclusions({ dependents: [], puertoRicoExcludedIncomeCents: 1, form4563ExclusionCents: 10 }, math, 0, 100);
+    expectEq(exTerrBoth.line2aCents, 90, "sch8812Excl PR+4563 extra to line2a");
+    expectEq(exTerrBoth.line2cCents, 10, "sch8812Excl PR+4563 line2c unchanged");
+    expectEq(schedule8812Exclusions({ dependents: [], puertoRicoExcludedIncomeCents: 100 }, math, 0, 50).line2aCents, 100, "sch8812Excl territory below raw");
     expectEq(schedule8812UncollectedFicaAndRrtaCents([], math).rrtaTier1TaxCents, 0, "sch8812Uncollected empty");
   }
 
