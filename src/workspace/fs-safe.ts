@@ -13,7 +13,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, isAbsolute, join, parse, posix, resolve, sep, win32 } from "node:path";
+import { basename, dirname, isAbsolute, join, parse, posix, resolve, sep, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseReturnJson } from "../security/json-guard.js";
 import { isRecord } from "../tax/core/guards.js";
@@ -32,9 +32,44 @@ export function errorCode(err: unknown): string | undefined {
 export { isRecord };
 
 const SYSTEM_SYMLINK_ROOTS: readonly string[] = ["/tmp", "/var", "/etc"];
+const FORBIDDEN_REPO_SUBDIRS: readonly (readonly string[])[] = [[".git"], ["src"], ["assets", "forms"]];
 
-export function forbiddenRepositoryRoots(): readonly string[] {
-  return [resolve(PACKAGE_ROOT, ".git"), resolve(PACKAGE_ROOT, "src"), resolve(PACKAGE_ROOT, "assets", "forms")];
+function resolveRealPackageRoot(packageRoot: string): string {
+  const resolved = resolve(packageRoot);
+  const missing: string[] = [];
+  let current = resolved;
+  for (;;) {
+    try {
+      const real = realpathSync(current);
+      return missing.length === 0 ? real : join(real, ...missing.reverse());
+    } catch {
+      const parent = dirname(current);
+      if (parent === current) return canonicalizeSystemRootPrefix(resolved);
+      missing.push(basename(current));
+      current = parent;
+    }
+  }
+}
+
+function buildForbiddenRepositoryRoots(resolvedRoot: string, realRoot: string): readonly string[] {
+  const roots = new Set<string>();
+  for (const base of [resolvedRoot, realRoot]) {
+    for (const segments of FORBIDDEN_REPO_SUBDIRS) {
+      roots.add(resolve(base, ...segments));
+    }
+  }
+  return [...roots];
+}
+
+const DEFAULT_FORBIDDEN_REPOSITORY_ROOTS: readonly string[] = Object.freeze(
+  buildForbiddenRepositoryRoots(PACKAGE_ROOT, resolveRealPackageRoot(PACKAGE_ROOT)),
+);
+
+export function forbiddenRepositoryRoots(packageRoot: string = PACKAGE_ROOT): readonly string[] {
+  if (packageRoot === PACKAGE_ROOT) return DEFAULT_FORBIDDEN_REPOSITORY_ROOTS;
+  const resolvedRoot = resolve(packageRoot);
+  if (resolvedRoot === PACKAGE_ROOT) return DEFAULT_FORBIDDEN_REPOSITORY_ROOTS;
+  return buildForbiddenRepositoryRoots(resolvedRoot, resolveRealPackageRoot(resolvedRoot));
 }
 
 export function isPathWithinRoot(target: string, root: string, platform: NodeJS.Platform = process.platform): boolean {
