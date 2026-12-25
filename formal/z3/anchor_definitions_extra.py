@@ -238,6 +238,7 @@ def _ordered_multi_item() -> dict[str, list[str]]:
             "const giftValue = Math.max(0, sumSafeCents([transferFmv, -annuityPv]));",
             "const saleBasis = transferFmv > 0 ? roundRational(BigInt(basis) * BigInt(cappedAnnuityPv), BigInt(transferFmv)) : 0;",
             "const effectiveVal = propFmv > 0 ? Math.min(certVal, propFmv) : certVal;",
+            "if (rr.qualifiedAppraisalObtained || candidate <= FORM_8283_APPRAISAL_THRESHOLD_CENTS) {",
             "if (art.relatedUseCertified && art.heldLongTerm) {",
             "lifeInsurance50Cents = Math.min(line(life.fairMarketValueCents), line(life.costBasisCents));",
             "const conservationPoolCents = ce ? sumSafeCents([line(ce.fairMarketValueCents), line(ce.priorYearCarryforwardCents)]) : 0;",
