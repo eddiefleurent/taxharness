@@ -190,7 +190,7 @@ export function normalizeDateCell(raw: string): string {
 }
 
 const TOTAL_ROW =
-  /^(?:(?:grand|all\s+accounts?|short[\s-]*term|long[\s-]*term|total\s+short[\s-]*term|total\s+long[\s-]*term)\s+)?(?:sub[\s-]*)?totals?\b/i;
+  /^(?:(?:grand|all\s+accounts?|short[\s-]*term|long[\s-]*term|total\s+short[\s-]*term|total\s+long[\s-]*term)\s+)?(?:(?:covered|non[\s-]*covered|uncovered|box\s+[a-l])\s+)?(?:sub[\s-]*)?totals?\b/i;
 
 const SUMMARY_RECORD_TYPE = /^(?:total|totals|subtotal|grandtotal|summary)$/;
 export const OPTIONAL_PLACEHOLDER = /^(?:--?|—|–|n\/?a|none|unknown|not available)$/i;
