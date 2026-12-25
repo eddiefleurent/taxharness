@@ -1,9 +1,12 @@
 import type { CapitalLot, Form1099Div, Form1099Int } from "../tax/core/schemas.js";
-import { canonicalAdjustmentKey, type SourceFormat, saleDateKey } from "./dedupe.js";
+import type { SourceFormat } from "./dedupe.js";
+import { saleMatchKey } from "./dedupe-lots.js";
 import { brokersConflict } from "./dedupe-payer-index.js";
 import { normalizeParty } from "./multi-account-summary.js";
 import { payerlessDivKey, payerlessIntKey, payersCompatible } from "./structured-digest.js";
 import type { IngestPipelineResult } from "./types.js";
+
+export { saleMatchKey };
 export const MAX_CROSS_FORMAT_WARNINGS = 10;
 
 const FORMAT_ORDER: readonly SourceFormat[] = ["ai-pdf", "csv", "spreadsheet", "txf"];
@@ -82,19 +85,6 @@ function warningFor(match: FormatPairMatch, incremental: boolean): IngestPipelin
       "because the imports share no reliable account identifier. Compare the source files before filing. " +
       "If one file is redundant, remove it from the upload list and process the remaining files again.",
   };
-}
-
-export function saleMatchKey(lot: CapitalLot): string {
-  return JSON.stringify([
-    lot.description.trim().replace(/\s+/g, " ").toLowerCase(),
-    saleDateKey(lot.dateAcquired),
-    saleDateKey(lot.dateSold),
-    lot.term,
-    lot.covered,
-    lot.proceedsCents,
-    lot.costBasisCents,
-    canonicalAdjustmentKey(lot),
-  ]);
 }
 
 export function crossFormatDuplicateWarnings(input: {

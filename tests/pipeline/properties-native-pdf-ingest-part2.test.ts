@@ -457,7 +457,7 @@ describe("Native PDF tax document extraction", () => {
     const { result } = await runPdf(packets.map(([a]) => ({ a })));
     const native = result.taxInput.capitalLots.filter((lot) => lot.id.startsWith("native-sale-"));
     expect(native).toMatchObject([{ broker, proceedsCents, costBasisCents }]);
-    expect(result.recordSources.capitalLots[1]).toEqual({ uploadIndex: 0, physicalPage });
+    expect(result.recordSources.capitalLots[1]).toEqual({ uploadIndex: 0, physicalPage, format: "ai-pdf" });
   });
 
   function bytesOf(values: readonly number[]): Uint8Array<ArrayBuffer> {
