@@ -31,7 +31,7 @@ The proof quantifies over nonnegative integer inputs up to 1,000,000,000 cents p
 | 8824 | Real-property boot limitation, recapture and gain/loss deferral, replacement-basis conservation for long-term exchanges | Recognize gain beyond boot |
 | 4952 | Election ceiling and interest carryforward conservation on nonnegative investment sources, without a home sale | Deduct interest above net investment income |
 | 8615 | Itemized net unearned base, parent/sibling allocation using the existing ordinary QDCG AST, absent-parent fallback and regular-tax floor on supplied line 17; no parent preferential income; sibling qualified dividends and net capital gain join line 9 preferential income (ordinary QDCG only, no 25%/28% gain) | Allocate the entire parental tax increase to one child despite sibling income |
-| Schedule H | Per-employee Social Security wage base, Medicare and FUTA gates for two employees with explicit quarterly maxima and standard state credit | Apply one household-level Social Security wage base |
+| Schedule H | Per-employee Social Security wage base and Medicare threshold, employer-level aggregate $1,000 quarterly FUTA gate (capping quarterly contribution by FUTA-countable wages for IRC § 3306(c)(5) exempt workers) with per-employee $7,000 wage cap and standard state credit for two employees | Apply one household-level Social Security wage base; evaluate the $1,000 quarterly FUTA gate per employee; count exempt-employee quarterly cash wages toward the FUTA threshold |
 
 These are calculator contracts, not standalone determinations of eligibility, prior returns, asset lives, or all tax years. See `docs/VERIFICATION_GAPS.md` for the remaining limitations.
 

@@ -58,9 +58,12 @@ CASES = {
         [690_000, 600_000, 0, 12_500_000, 500_000, 60_000, 1, 1, 0, 0, 690_000, 0, 200_000, 300_000],
     ],
     household: [
-        [17_610_000, 20_000_000, 4_500_000, 5_000_000, 10_000],
-        [279_950, 280_000, 99_950, 100_000, 250],
-        [700_100, 70_000, 175_025, 50_000, 0],
+        [17_610_000, 20_000_000, 4_500_000, 5_000_000, 10_000, 17_610_000],
+        [279_950, 280_000, 99_950, 100_000, 250, 279_950],
+        [700_100, 70_000, 175_025, 50_000, 0, 700_100],
+        [200_000, 200_000, 60_000, 40_000, 0, 200_000],
+        [150_000, 100_000, 50_000, 49_900, 0, 150_000],
+        [480_000, 120_000, 120_000, 30_000, 0, 0],
     ],
 }
 
@@ -95,7 +98,7 @@ def _make_cases(mode, table):
         if model == installment:
             domain.append(xs[6] <= 1)
         if model == household:
-            domain.extend([xs[2] <= xs[0], xs[3] <= xs[1]])
+            domain.extend([xs[2] <= xs[0], xs[3] <= xs[1], xs[5] <= xs[0]])
         label = f"FederalWorksheet {model.__name__} {mode}"
         _, law = model(xs, mode, False, table, symbolic_pref=True) if model == child else model(xs, mode, False, table)
         prove(label, [*domain, Not(law)])
@@ -110,6 +113,11 @@ def _make_cases(mode, table):
         if model == depreciation:
             _, no_mfs_split = model(xs, mode, "no_mfs_split", table)
             expect_counterexample(f"{label} [no_mfs_split]", [*domain, candidates, Not(no_mfs_split)])
+        if model == household:
+            _, per_employee_futa = model(xs, mode, "per_employee_futa", table)
+            expect_counterexample(f"{label} [per_employee_futa]", [*domain, candidates, Not(per_employee_futa)])
+            _, uncapped_exempt = model(xs, mode, "uncapped_exempt_quarter", table)
+            expect_counterexample(f"{label} [uncapped_exempt_quarter]", [*domain, candidates, Not(uncapped_exempt)])
         for row in fixtures:
             values = [IntVal(v) for v in row]
             expected, _ = model(values, mode, False, table)
