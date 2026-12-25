@@ -60,11 +60,16 @@ describe("line 1e derivation surfaces every Form 2441 Part III input", () => {
 
   it("shows the filing-status cap and spouse earned income on joint returns", () => {
     const single = careReturn({});
-    const mfs = careReturn({ filingStatus: "mfs", dependentCareMfsException: true });
+    const mfsNoException = careReturn({ filingStatus: "mfs" });
+    const mfsWithException = careReturn({ filingStatus: "mfs", dependentCareMfsException: true });
     const cap = (c: Case) => care1z(c).given.find((g) => g.source === "taxParams.federal.form2441")?.amountCents;
-    expect(cap(mfs)).toBeLessThan(cap(single)!);
+    expect(cap(mfsNoException)).toBeLessThan(cap(single)!);
+    expect(cap(mfsWithException)).toBe(cap(single));
     expect(single.result.federal.form2441!.taxableEmployerBenefitsCents).toBeLessThan(
-      mfs.result.federal.form2441!.taxableEmployerBenefitsCents,
+      mfsNoException.result.federal.form2441!.taxableEmployerBenefitsCents,
+    );
+    expect(mfsWithException.result.federal.form2441!.taxableEmployerBenefitsCents).toBe(
+      single.result.federal.form2441!.taxableEmployerBenefitsCents,
     );
     const mfj = careReturn({ filingStatus: "mfj", dependentCarePrimaryStudentOrDisabledMonths: 3 });
     expect(labels(care1z(mfj))).toContain("Spouse earned income");
