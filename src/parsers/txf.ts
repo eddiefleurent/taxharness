@@ -1,12 +1,4 @@
-import {
-  type CapitalLot,
-  CapitalLotSchema,
-  type Form1099Div,
-  Form1099DivSchema,
-  type Form1099Int,
-  Form1099IntSchema,
-  MAX_TAX_FORM_RECORDS,
-} from "../tax/core/schemas.js";
+import { type CapitalLot, CapitalLotSchema, type Form1099Div, type Form1099Int, MAX_TAX_FORM_RECORDS } from "../tax/core/schemas.js";
 import { MAX_TEXT_FIELD_LENGTH } from "../tax/core/schemas-forms.js";
 import { type HoldingPeriod, inferHoldingPeriod } from "../tax/index.js";
 import { parseMoneyCents, requiredMoneyCents } from "./amount.js";
@@ -19,6 +11,7 @@ import {
   resolveParserBounds,
   spendRows,
 } from "./row-limit.js";
+import { createTxfIncomeAccumulator, type IncomeBox } from "./txf-income.js";
 
 export type TxfReferenceProfile = "v042" | "alternate-brokerage";
 
@@ -37,20 +30,6 @@ interface TxfResult {
   form1099Divs: Form1099Div[];
   warnings: string[];
 }
-
-const INT_BOXES = ["interest", "treasury", "penalty", "intWithheld", "intForeignTax", "taxExempt", "intPab"] as const;
-const DIV_BOXES = [
-  "ordinary",
-  "qualified",
-  "distribution",
-  "unrecap1250",
-  "collectibles28",
-  "nondividend",
-  "divWithheld",
-  "foreignTax",
-  "exemptDiv",
-] as const;
-type IncomeBox = (typeof INT_BOXES)[number] | (typeof DIV_BOXES)[number];
 
 const STANDARD_BOXES: ReadonlyMap<number, IncomeBox> = new Map([
   [265, "penalty"],
@@ -119,7 +98,6 @@ interface RecordFields {
   amounts: string[];
 }
 
-const MAX_TXF_TOTALS = 2 * MAX_TAX_FORM_RECORDS;
 const MAX_TXF_WARNINGS = MAX_TAX_FORM_RECORDS;
 
 function createRecordFields(row: number): RecordFields {
@@ -235,12 +213,6 @@ function readRecords(input: string, bounds: ParserBounds, rowBudget?: RowBudget)
   return { exporter, records };
 }
 
-function addSafeCents(left: number, right: number): number {
-  const sum = left + right;
-  if (!Number.isSafeInteger(sum)) throw new Error("TXF total exceeds the safe cent range");
-  return sum;
-}
-
 export function parseTxf(input: string, options: ParseTxfOptions = {}): TxfResult {
   const bounds = resolveParserBounds(options.bounds);
   const { exporter, records } = readRecords(input, bounds, options.rowBudget);
@@ -257,7 +229,7 @@ export function parseTxf(input: string, options: ParseTxfOptions = {}): TxfResul
     if (target.length < MAX_TXF_WARNINGS) target.push(message);
     else suppressedWarnings++;
   };
-  const totals = new Map<string, { firstRow: number; account: string; payer: string; boxes: Partial<Record<IncomeBox, number>> }>();
+  const income = createTxfIncomeAccumulator();
   const accountReference = (r: RecordFields) => JSON.stringify([r.code, r.copy, r.line]);
   const summaryPayers = new Map<string, Set<string>>();
   const capitalDetailReferences = new Set<string>();
@@ -320,20 +292,12 @@ export function parseTxf(input: string, options: ParseTxfOptions = {}): TxfResul
         if (amounts.length !== 1) throw new Error("Expected one TXF amount");
         if (!alternate && code === 490) pushWarning(`${label}: federal taxable interest with a state exemption requires review`, true);
         if (!alternate && code === 491) pushWarning(`${label}: federally tax-exempt interest with state taxability requires review`, true);
+        const hasExplicitPayer = Boolean(descriptions[0]);
         const payer = descriptions[0] || broker;
         if (payer.length > MAX_TEXT_FIELD_LENGTH) throw new ParserLimitError("TXF payer exceeds the character limit");
-        const key = JSON.stringify([copy, line, payer.toLowerCase()]);
-        let total = totals.get(key);
-        if (!total) {
-          if (totals.size >= MAX_TXF_TOTALS) throw new ParserLimitError("TXF exceeds the income form limit");
-          const account = options.accountKeys ? JSON.stringify([broker, copy, line]) : "";
-          total = { firstRow: row, account, payer, boxes: {} };
-        }
         const value = requiredMoneyCents(amounts[0] ?? "");
-        const magnitude =
-          box === "penalty" || box === "intWithheld" || box === "intForeignTax" || box === "divWithheld" || box === "foreignTax";
-        total.boxes[box] = addSafeCents(total.boxes[box] ?? 0, magnitude ? Math.abs(value) : value);
-        totals.set(key, total);
+        const account = options.accountKeys ? JSON.stringify([broker, copy, line]) : "";
+        income.addBox({ box, copy, line, row, account, payer, hasExplicitPayer, cents: value });
       } else {
         pushWarning(`${label}: unsupported reference code`);
       }
@@ -342,50 +306,11 @@ export function parseTxf(input: string, options: ParseTxfOptions = {}): TxfResul
       throw new Error(`${label}: ${err instanceof Error ? err.message : "invalid record"}`, { cause: err });
     }
   }
+  const { form1099Ints, form1099Divs } = income.finalize(pushWarning, options.accountKeys);
   const mergedWarnings = [...reviewWarnings, ...warnings].slice(0, MAX_TXF_WARNINGS);
   suppressedWarnings += reviewWarnings.length + warnings.length - mergedWarnings.length;
   warnings.splice(0, warnings.length, ...mergedWarnings);
   if (suppressedWarnings > 0) warnings.push(`TXF warning limit reached (${suppressedWarnings} additional warnings omitted)`);
 
-  const form1099Ints: Form1099Int[] = [];
-  const form1099Divs: Form1099Div[] = [];
-  for (const { firstRow, account, payer, boxes } of totals.values()) {
-    if (INT_BOXES.some((b) => boxes[b] !== undefined)) {
-      const id = `txf-int-${firstRow}`;
-      options.accountKeys?.set(id, account);
-      form1099Ints.push(
-        Form1099IntSchema.parse({
-          id,
-          payer,
-          box1InterestCents: boxes.interest ?? 0,
-          box2EarlyWithdrawalPenaltyCents: boxes.penalty,
-          box3UsTreasuryInterestCents: boxes.treasury,
-          box4FedWithheldCents: boxes.intWithheld,
-          box6ForeignTaxPaidCents: boxes.intForeignTax,
-          box8TaxExemptInterestCents: boxes.taxExempt,
-          box9PrivateActivityBondInterestCents: boxes.intPab,
-        }),
-      );
-    }
-    if (DIV_BOXES.some((b) => boxes[b] !== undefined)) {
-      const id = `txf-div-${firstRow}`;
-      options.accountKeys?.set(id, account);
-      form1099Divs.push(
-        Form1099DivSchema.parse({
-          id,
-          payer,
-          box1aOrdinaryDividendsCents: boxes.ordinary ?? 0,
-          box1bQualifiedDividendsCents: boxes.qualified,
-          box2aCapitalGainDistCents: boxes.distribution,
-          box2bUnrecap1250GainCents: boxes.unrecap1250,
-          box2dCollectiblesGainCents: boxes.collectibles28,
-          box3NondividendDistributionsCents: boxes.nondividend,
-          box4FedWithheldCents: boxes.divWithheld,
-          box7ForeignTaxPaidCents: boxes.foreignTax,
-          exemptInterestDividendsCents: boxes.exemptDiv,
-        }),
-      );
-    }
-  }
   return { capitalLots, form1099Ints, form1099Divs, warnings };
 }
