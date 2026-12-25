@@ -298,6 +298,13 @@ export function calculateNyLocalTax(params: NyLocalInputs): NyLocalResult {
   const unsupportedLocalWithholding = (!nycActive && nycWithholdingCents > 0) || (!yonkersActive && yonkersWithholdingCents > 0);
 
   const warnings: EngineWarning[] = [];
+  if (nycFullYear && yonkersFullYear) {
+    warnings.push({
+      code: "NY_DUPLICATE_FULL_YEAR_LOCAL_RESIDENCY",
+      message:
+        "New York City and Yonkers cannot both be full-year residences in the same tax year. Set only one of nyLocalResidency.nycFullYearResident or yonkersFullYearResident to true, or use part-year residency if you moved between cities.",
+    });
+  }
   if (mctmt.exceedsThresholdWithoutZone) {
     warnings.push({
       code: "NY_MCTMT_ZONE_REVIEW",

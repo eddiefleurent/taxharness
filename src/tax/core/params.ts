@@ -264,6 +264,7 @@ export function excludeSpouseW2sAndMiscs<
     | "scheduleCOwner"
     | "capitalLots"
     | "studentLoanInterest"
+    | "k1s"
   >,
 >(input: T): T {
   return {
@@ -278,6 +279,7 @@ export function excludeSpouseW2sAndMiscs<
     formW2Gs: input.formW2Gs.filter((f) => f.owner !== "spouse"),
     form1098Es: input.form1098Es.filter((f) => f.owner !== "spouse"),
     capitalLots: input.capitalLots.filter((lot) => lot.owner !== "spouse"),
+    ...(input.k1s ? { k1s: input.k1s.filter((k1) => k1.owner !== "spouse") } : {}),
     studentLoanInterest: input.studentLoanInterest
       ? {
           ...input.studentLoanInterest,

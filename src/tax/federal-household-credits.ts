@@ -74,9 +74,19 @@ export function calculateFederalHouseholdCredits(
   warnings.push(...hhCredits.warnings);
   const taxAfterEducationCreditCents = sumSafeCents([taxAfterCareCreditCents, -educationNonrefundableCreditCents]);
   const saversInput = input.saversCredit && {
-    primary: { ...input.saversCredit.primary, ineligible: input.saversCredit.primary.ineligible || input.primaryClaimable === true },
+    primary: {
+      ...input.saversCredit.primary,
+      ineligible:
+        input.saversCredit.primary.ineligible ||
+        input.primaryClaimable === true ||
+        (input.primaryAge !== undefined && input.primaryAge < 18),
+    },
     ...(input.saversCredit.spouse && {
-      spouse: { ...input.saversCredit.spouse, ineligible: input.saversCredit.spouse.ineligible || input.spouseClaimable === true },
+      spouse: {
+        ...input.saversCredit.spouse,
+        ineligible:
+          input.saversCredit.spouse.ineligible || input.spouseClaimable === true || (input.spouseAge !== undefined && input.spouseAge < 18),
+      },
     }),
   };
   const scheduleR = calculateScheduleR(input, params, math, {

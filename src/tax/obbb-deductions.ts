@@ -3,6 +3,7 @@ import {
   form1040LineLabels,
   isPrimaryAtLeastAge,
   linearPhaseoutCents,
+  resolvedObbbOvertimeCents,
   resolveForm2555MagiContext,
   steppedPhaseoutCents,
   taperRoundingFor,
@@ -108,7 +109,7 @@ export function calculateObbbDeductions(
 
   if (cfg) {
     const tips = line(obbb?.qualifiedTipsCents ?? 0);
-    const ot = line(obbb?.qualifiedOvertimeCents ?? 0);
+    const ot = line(resolvedObbbOvertimeCents(obbb, params.includesSpouseWages));
     if ((!cfg.tips.ok && tips > 0) || (!cfg.overtime.ok && ot > 0) || (!cfg.senior.ok && isPrimaryAtLeastAge(input, 65))) {
       warnings.push({ code: "OBBB_MFS_INELIGIBLE", message: "MFS is ineligible for OBBB tips, overtime, and senior deductions." });
     }

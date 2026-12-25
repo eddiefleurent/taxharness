@@ -20,6 +20,50 @@ export interface ScheduleCBusinessProfit {
   businessName?: string;
   owner: "primary" | "spouse";
   profitCents: number;
+  statutoryEmployee?: boolean;
+  isTraderBusiness?: boolean;
+}
+
+function seEligibleOwnerScheduleCProfitCents(
+  owner: "primary" | "spouse",
+  ownerScheduleCProfitCents: number,
+  businesses: readonly ScheduleCBusinessProfit[],
+  hasScalarActivity: boolean,
+  hasStandaloneNonpassiveOilGas: boolean,
+): number {
+  const ownerBusinesses = businesses.filter((b) => b.owner === owner);
+  const exemptCents = sumSafeCents(ownerBusinesses.filter((b) => b.statutoryEmployee || b.isTraderBusiness).map((b) => b.profitCents));
+  if (exemptCents === 0 && !ownerBusinesses.some((b) => b.statutoryEmployee || b.isTraderBusiness)) {
+    return ownerScheduleCProfitCents;
+  }
+  const hasTaxableSeBusiness = ownerBusinesses.some((b) => !b.statutoryEmployee && !b.isTraderBusiness);
+  if (!hasTaxableSeBusiness && !hasScalarActivity && !hasStandaloneNonpassiveOilGas) return 0;
+  return sumSafeCents([ownerScheduleCProfitCents, -exemptCents]);
+}
+
+export function seEligibleScheduleCProfits(
+  primarySeProfitCents: number,
+  spouseSeProfitCents: number,
+  biSources: Pick<BusinessInvestorSourcesEval, "scheduleCBusinessProfits" | "oilGasBreaks">,
+  necMisc: { primaryHasScalarActivity: boolean; spouseHasScalarActivity: boolean },
+): [number, number] {
+  const hasOg = Boolean(biSources.oilGasBreaks?.properties.some((p) => p.source === "standalone" && p.nonpassiveWorkingInterest));
+  return [
+    seEligibleOwnerScheduleCProfitCents(
+      "primary",
+      primarySeProfitCents,
+      biSources.scheduleCBusinessProfits,
+      necMisc.primaryHasScalarActivity,
+      hasOg,
+    ),
+    seEligibleOwnerScheduleCProfitCents(
+      "spouse",
+      spouseSeProfitCents,
+      biSources.scheduleCBusinessProfits,
+      necMisc.spouseHasScalarActivity,
+      false,
+    ),
+  ];
 }
 
 interface BusinessInvestorSourcesEval {
@@ -84,6 +128,8 @@ export function evaluateBusinessInvestorSources(
     ...(biz.businessName !== undefined ? { businessName: biz.businessName } : {}),
     owner: biz.owner,
     profitCents: scheduleCBreaks?.businesses[i]?.amounts.netProfitCents ?? computeScheduleCBusinessAmounts(biz, math.line).netProfitCents,
+    ...(biz.statutoryEmployee ? { statutoryEmployee: true } : {}),
+    ...(biz.isTraderBusiness ? { isTraderBusiness: true } : {}),
   }));
   let primaryScheduleCDeltaCents = 0;
   let spouseScheduleCDeltaCents = 0;

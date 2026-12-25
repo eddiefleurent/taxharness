@@ -16,7 +16,7 @@ import { evaluateForm8615 } from "./form-8615.js";
 import { evaluateAmtWithExclusionItems, form8801Fields, isoDispositionWarnings } from "./form-8801.js";
 import { evaluateForm8958FromEngine } from "./form-8958.js";
 import { expandFormCollections } from "./form-collection-expansion.js";
-import { amtForm6251Warnings, collectWarnings } from "./guards.js";
+import { amtForm6251Warnings, collectWarnings, filterNonJointScheduleK1s, normalizeStatutoryEmployeeW2s } from "./guards.js";
 import { evaluateForm8962Credits } from "./household-credits.js";
 import { individualBreakWarnings } from "./individual-break-warnings.js";
 import { summarizeIndividualBreaks } from "./individual-breaks.js";
@@ -35,20 +35,20 @@ export function calculateReturnWithState(
   rawInput: TaxReturnInputDraft,
   resolveStateModule: StateModuleResolver = () => undefined,
 ): TaxCalculationResult {
-  const collectionExpansion = expandFormCollections(TaxReturnInputSchema.parse(rawInput));
-  const k1Expansion = expandScheduleK1s(collectionExpansion.input);
-  const { taxYear, filingStatus, qualifyingSurvivingSpouse, roundingMode } = k1Expansion.input;
-  const params = taxParamsFor(taxYear, filingStatus, qualifyingSurvivingSpouse === true);
-  const sourceInput = expandForm2555(k1Expansion.input, params, makeLineMath(roundingMode));
-  const { input, chain, rawChain, lotContext } = scheduleDReturnInput(sourceInput, params.includesSpouseWages);
+  const { input: raw, warnings: collectionWarnings } = expandFormCollections(TaxReturnInputSchema.parse(rawInput));
+  const params = taxParamsFor(raw.taxYear, raw.filingStatus, raw.qualifyingSurvivingSpouse === true);
+  const k1Expansion = expandScheduleK1s(filterNonJointScheduleK1s(raw, params.includesSpouseWages));
+  const sourceInput = expandForm2555(k1Expansion.input, params, makeLineMath(raw.roundingMode));
+  const { input: rawIn, chain, rawChain, lotContext } = scheduleDReturnInput(sourceInput, params.includesSpouseWages);
+  const input = normalizeStatutoryEmployeeW2s(rawIn, params.includesSpouseWages);
   const invariants = verifyInvariants(sourceInput);
-  const warnings = collectWarnings(sourceInput, input.w2s, params.includesSpouseWages, rawChain, lotContext);
+  const warnings = collectWarnings(sourceInput, rawIn.w2s, params.includesSpouseWages, rawChain, lotContext, raw.scheduleK1s);
   const math = makeLineMath(input.roundingMode);
   const resolved = resolveFederalIncomeAndDeductions(input, params, math, chain, k1Expansion);
   const { sources, effectiveInput, wagesCents, adj, effSources, qcdDeductionGuard, dedEval } = resolved;
   const { taxableBeforeQbiCents, taxableIncomeBeforeFloorCents } = resolved;
   const { care, scheduleD, electiveDeferrals } = sources;
-  warnings.push(...collectionExpansion.warnings, ...sources.sourceWarnings, ...adj.retirementWarnings, ...adj.warnings);
+  warnings.push(...collectionWarnings, ...sources.sourceWarnings, ...adj.retirementWarnings, ...adj.warnings);
   const { earlyDistributionPenaltyCents, scheduleEOrdinaryIncomeCents, agiCents, totalIncomeCents, hsa } = adj;
   const { ded, irc1341 } = dedEval;
   const { netCapitalGainCents, deductionCents, obbbDeductions, obbbDeductionsCents, qbiDeductionCents } = ded;
