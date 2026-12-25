@@ -1,6 +1,8 @@
 import type { EngineWarning } from "./core/engine-warning.js";
 import {
   isEarlyDistribution,
+  isIraDistribution,
+  isIraOrRothExcessReturn,
   isSubjectToEarlyDistributionPenalty,
   nonRollover1099RGrossCents,
   parseBox7DistributionCodes,
@@ -12,14 +14,8 @@ import { type Form1099R, type Form8606Input, Form8606InputSchema } from "./core/
 import { calculatePublicSafety402l, type PublicSafety402lResult } from "./occupation-rules.js";
 
 const NON_TRADITIONAL_CODES = new Set(["4", "8", "G", "H", "J", "N", "P", "Q", "R", "T"]);
-const EXCESS_RETURN_CODES = new Set(["8", "P"]);
-const ROTH_DISTRIBUTION_CODES = new Set(["J", "Q", "T"]);
 
-export { isEarlyDistribution, isSubjectToEarlyDistributionPenalty, taxableAmountFor1099R };
-
-export function isIraDistribution(form: Form1099R): boolean {
-  return form.iraSepSimple || form.isRothConversion || form.box7DistributionCode.startsWith("S");
-}
+export { isEarlyDistribution, isIraDistribution, isSubjectToEarlyDistributionPenalty, taxableAmountFor1099R };
 
 export function isCoveredTraditionalDistribution(form: Form1099R): boolean {
   return (
@@ -194,13 +190,7 @@ function evaluateOwnerDistributions(
       }
       continue;
     }
-    const box7Codes = parseBox7DistributionCodes(form.box7DistributionCode);
-    if (
-      (isIraDistribution(form) || box7Codes.some((code) => ROTH_DISTRIBUTION_CODES.has(code))) &&
-      form.box1GrossDistributionCents > 0 &&
-      form.box2aTaxableAmountCents === undefined &&
-      box7Codes.some((code) => EXCESS_RETURN_CODES.has(code))
-    ) {
+    if (form.box1GrossDistributionCents > 0 && form.box2aTaxableAmountCents === undefined && isIraOrRothExcessReturn(form)) {
       warnings.push({
         code: "FORM_1099R_EXCESS_RETURN_MISSING_BOX2A",
         message: `${ownerLabel} Form 1099-R (${form.payer}) has excess contribution return code ${form.box7DistributionCode} with omitted Box 2a; taxable amount defaults to $0 instead of Box 1 gross (${formatUsd(form.box1GrossDistributionCents)}). Enter only the taxable net income in Box 2a (0 if no earnings).`,

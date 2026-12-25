@@ -70,7 +70,7 @@ def _rate_val(x: int, num: int, den: int, mode: str) -> int:
 
 _NON_PENALTY_CODES = frozenset({"2", "3", "4", "7", "8", "G", "H", "N", "P", "Q", "R"})
 _NON_TRADITIONAL_CODES = frozenset({"4", "8", "G", "H", "J", "N", "P", "Q", "R", "T"})
-_ROLLOVER_CODES = frozenset({"8", "G", "H", "N", "P", "R"})
+_ROLLOVER_CODES, _EXCESS_RETURN_CODES = frozenset("GHNR"), frozenset("8P")
 _LABELED_BOX7_RE = re.compile(r"^([A-Z0-9](?:(?:\s*[,/-]\s*|\s+)?[A-Z0-9])?)\s*(?:\(|[-–—:]\s+)")
 
 
@@ -82,6 +82,10 @@ def _parse_box7_codes(raw: str) -> tuple[str, ...]:
     m = _LABELED_BOX7_RE.match(trimmed)
     prefix = re.sub(r"[\s,/-]+", "", m.group(1)) if m else ""
     return tuple(prefix) if re.fullmatch(r"[A-Z0-9]{1,2}", prefix) else ()
+
+
+def _omitted_box2a_is_zero(codes: tuple[str, ...], is_ira: bool) -> bool:
+    return bool(_ROLLOVER_CODES & set(codes)) or bool(_EXCESS_RETURN_CODES & set(codes)) and (is_ira or bool(set("JQT") & set(codes)))
 
 
 def _is_early(form: dict, age: int | None) -> bool:
@@ -117,7 +121,7 @@ def evaluate_owner_part1_concrete(
         raw = (
             min(int(f["box2aTaxableAmountCents"]), net_gross)
             if f.get("box2aTaxableAmountCents") is not None
-            else (0 if any(c in _ROLLOVER_CODES for c in codes) else net_gross)
+            else (0 if _omitted_box2a_is_zero(codes, is_ira) else net_gross)
         )
         return _line_val(raw, mode)
 
@@ -379,18 +383,18 @@ def prove_form_5329_part1(prove, expect_counterexample) -> None:
             [*rdom, r >= g, Not(raw_alloc == 0)],
         )
 
-    for code in ("N", "R", "8", "P", "18", "81", "1P", "P1", "J8", "JP", "2 (EARLY)", "G (ROLLOVER)", "J8 (EXCESS)"):
+    for is_ira, code in [(i, c) for i in (True, False) for c in ("N", "R", "8", "P", "18", "81", "1P", "P1", "J8", "JP", "2 (EARLY)", "G (ROLLOVER)", "J8 (EXCESS)")]:
         tokens = _parse_box7_codes(code)
         exempt_multi = any(c in _NON_PENALTY_CODES for c in tokens)
         non_trad = any(c in _NON_TRADITIONAL_CODES for c in tokens)
-        default_zero = any(c in _ROLLOVER_CODES for c in tokens)
+        default_zero = _omitted_box2a_is_zero(tokens, is_ira)
         b2 = IntVal(0) if default_zero else _min2(tx, g)
         for mode in ROUNDING_MODES:
             pen_ok = IntVal(0) if exempt_multi else _round_nonneg(_line_nonneg(b2, mode), 10, mode)
-            prove(f"form-5329-part1 box7 {code} {mode} exempts penalty and bypasses form8606", [*rdom, Not(And(exempt_multi, pen_ok == 0, If(default_zero, b2 == 0, b2 <= g), If(code != "2 (EARLY)", non_trad, True)))])
+            prove(f"form-5329-part1 box7 {code} ira={is_ira} {mode} exempts penalty and bypasses form8606", [*rdom, Not(And(exempt_multi, pen_ok == 0, If(default_zero, b2 == 0, b2 <= g), If(code != "2 (EARLY)", non_trad, True)))])
             old_ok = code in {"G", "H"} or (len(code) == 1 and code in {"2", "3", "4", "7", "Q"})
             pen_bad = IntVal(0) if old_ok else _round_nonneg(_line_nonneg(_min2(tx, g), mode), 10, mode)
-            expect_counterexample(f"form-5329-part1 mutant box7 {code} penalizes exempt code {mode}", [*rdom, Not(pen_bad == 0)])
+            expect_counterexample(f"form-5329-part1 mutant box7 {code} ira={is_ira} penalizes exempt code {mode}", [*rdom, Not(pen_bad == 0)])
             if default_zero:
                 tax_bad = IntVal(0) if code in {"G", "H"} else _line_nonneg(g, mode)
-                expect_counterexample(f"form-5329-part1 mutant omitted box2a {code} defaults to gross {mode}", [*rdom, Not(tax_bad == 0)])
+                expect_counterexample(f"form-5329-part1 mutant omitted box2a {code} ira={is_ira} defaults to gross {mode}", [*rdom, Not(tax_bad == 0)])

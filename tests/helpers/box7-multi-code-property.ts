@@ -13,6 +13,7 @@ import { ROUNDING_MODES, runProperty, TAX_YEARS } from "./property-harness.js";
 const RECHAR_CODES = ["N", "R"] as const;
 const EXCESS_RETURN_CODES = ["8", "P", "18", "81", "1P", "P1", "J8", "JP"] as const;
 const ROTH_EXCESS_CODES = ["J8", "JP", "J, 8", "8J", "J8 (excess)", "JP - prior year"] as const;
+const EXCESS_ACCOUNTS = ["plan", "ira", "roth"] as const;
 const LABELED_EXEMPT_CODES = [
   "2 (early distribution)",
   "2 - early distribution",
@@ -212,26 +213,48 @@ export function runBox7Form8606PropertyTests(): void {
     },
   });
 
-  const nonIraExcess = calculateReturn({
-    taxYear: 2025,
-    filingStatus: "single",
-    roundingMode: "cents",
-    state: "none",
-    primaryAge: 35,
-    form1099Rs: [
-      {
-        id: "plan-excess",
-        payer: "401k Plan",
-        box1GrossDistributionCents: 2_000_00,
-        box7DistributionCode: "8",
-        iraSepSimple: false,
-        recipientUnderAge59Half: true,
-      },
-    ],
+  runProperty({
+    name: "excess-return-omitted-box2a-is-gross-for-employer-plans-and-zero-with-warning-for-ira-or-roth",
+    runs: 120,
+    baseSeed: 0x8606_b073,
+    generate: (rng) => ({
+      taxYear: rng.pick(TAX_YEARS),
+      roundingMode: rng.pick(ROUNDING_MODES),
+      account: rng.pick(EXCESS_ACCOUNTS),
+      code: rng.pick(["8", "P"] as const),
+      grossCents: rng.cents(500, 12_000),
+    }),
+    check: ({ taxYear, roundingMode, account, code, grossCents }) => {
+      const line = roundingMode === "wholeDollar" ? roundToWholeDollarsCents : (cents: number) => cents;
+      const draft: TaxReturnInputDraft = {
+        taxYear,
+        filingStatus: "single",
+        roundingMode,
+        state: "none",
+        primaryAge: 35,
+        form1099Rs: [
+          {
+            id: `${account}-${code}`,
+            payer: "Custodian",
+            box1GrossDistributionCents: grossCents,
+            box7DistributionCode: account === "roth" ? `J${code}` : code,
+            iraSepSimple: account === "ira",
+            recipientUnderAge59Half: true,
+          },
+        ],
+      };
+      const result = calculateReturn(draft);
+      const isPlan = account === "plan";
+      expect(result.invariants).toEqual([]);
+      expect(result.federal.taxableIraAndPensionCents).toBe(isPlan ? line(grossCents) : 0);
+      expect(result.federal.earlyDistributionPenaltyCents).toBe(0);
+      expect(result.warnings.filter((w) => w.code === "FORM_1099R_EXCESS_RETURN_MISSING_BOX2A")).toHaveLength(isPlan ? 0 : 1);
+      if (isPlan) {
+        const printed = mapForm1040Fields(TaxReturnInputSchema.parse(draft), result).text;
+        expect(printed[FORM_1040_FIELDS.line5bPensionsTaxable]).toBe(formatIrsDollarString(line(grossCents), roundingMode));
+      }
+    },
   });
-  expect(nonIraExcess.invariants).toEqual([]);
-  expect(nonIraExcess.federal.taxableIraAndPensionCents).toBe(0);
-  expect(nonIraExcess.warnings.some((w) => w.code === "FORM_1099R_EXCESS_RETURN_MISSING_BOX2A")).toBe(false);
 
   runProperty({
     name: "state-export-mappers-default-rechar-and-excess-codes-to-zero-without-box2a",
@@ -338,7 +361,8 @@ export function runBox7Form5329PropertyTests(): void {
       expect(result.federal.earlyDistributionPenaltyCents).toBe(0);
       expect(result.federal.form5329?.primary.partOne.line1EarlyDistributionsCents ?? 0).toBe(0);
       expect(result.federal.form5329?.primary.partOne.line4AdditionalTaxCents ?? 0).toBe(0);
-      const expectedTaxable = omitBox2a ? 0 : isRechar ? 0 : line(Math.min(earningsCents, grossCents));
+      const omittedTaxable = isRechar || iraSepSimple || code.startsWith("J") ? 0 : line(grossCents);
+      const expectedTaxable = omitBox2a ? omittedTaxable : isRechar ? 0 : line(Math.min(earningsCents, grossCents));
       expect(result.federal.taxableIraAndPensionCents).toBe(expectedTaxable);
     },
   });

@@ -91,7 +91,7 @@ export interface ExportReconciliationReport {
 
 export const BOUNDARY_RESIDUES = [0, 1, 24, 25, 49, 50, 51, 74, 75, 99] as const;
 export const SWEEP_RESIDUES = [0, 49, 50, 51, 99] as const;
-export const ROLLOVER_1099R_CODES = new Set(["8", "G", "H", "N", "P", "R"]);
+export const ROLLOVER_1099R_CODES = new Set(["G", "H", "N", "R"]);
 export const NON_TRADITIONAL_1099R_CODES = new Set(["4", "8", "G", "H", "J", "N", "P", "Q", "R", "T"]);
 const LABELED_BOX7_PREFIX_RE = /^([A-Z0-9](?:(?:\s*[,/-]\s*|\s+)?[A-Z0-9])?)\s*(?:\(|[-–—:]\s+)/;
 
@@ -124,7 +124,10 @@ export function statutory1099RTaxableCents(form: Form1099R): bigint {
   if (form.box2aTaxableAmountCents !== undefined) {
     return BigInt(Math.min(form.box2aTaxableAmountCents, netGross));
   }
-  if (box7CodeTokens(form.box7DistributionCode).some((code) => ROLLOVER_1099R_CODES.has(code))) return 0n;
+  const codes = box7CodeTokens(form.box7DistributionCode);
+  if (codes.some((code) => ROLLOVER_1099R_CODES.has(code))) return 0n;
+  const iraOrRoth = isIra1099R(form) || codes.some((code) => ["J", "Q", "T"].includes(code));
+  if (iraOrRoth && codes.some((code) => code === "8" || code === "P")) return 0n;
   return BigInt(netGross);
 }
 
