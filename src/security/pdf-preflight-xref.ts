@@ -10,7 +10,7 @@ import {
   skipWsAndComments,
 } from "./pdf-preflight-lexer.js";
 import { decodeStreamFilters, streamBodyAfter } from "./pdf-preflight-streams.js";
-import { parseXrefAuxDict, readUnsignedInt, unpredictXrefStream } from "./pdf-preflight-xref-decode.js";
+import { parseXrefAuxDict, readUnsignedInt, resolveXrefStageDecodeParms } from "./pdf-preflight-xref-decode.js";
 
 export interface ByteRange {
   start: number;
@@ -197,7 +197,8 @@ async function parseXrefStreamSection(
   const [w0, w1, w2] = [w[0] ?? 0, w[1] ?? 0, w[2] ?? 0];
   const rowWidth = w0 + w1 + w2;
   const aux = parseXrefAuxDict(bytes, dictStart, dictEnd);
-  if (aux.invalid) return onTooComplex();
+  const stageDecodeParms = resolveXrefStageDecodeParms(aux, dictInfo.filters.length);
+  if (!stageDecodeParms) return onTooComplex();
   const span = streamBodyAfter(
     bytes,
     dictEnd,
@@ -215,10 +216,10 @@ async function parseXrefStreamSection(
     maxStreamBytes,
     maxStreamBytes,
     true,
+    stageDecodeParms,
   );
   if (decodedRes.kind !== "ok" || !decodedRes.output) return onTooComplex();
-  const rawTable = aux.decodeParms ? unpredictXrefStream(decodedRes.output, aux.decodeParms) : decodedRes.output;
-  if (!rawTable) return onTooComplex();
+  const rawTable = decodedRes.output;
   const index = dictInfo.index ?? [0, dictInfo.size ?? 0];
   let cursor = 0;
   for (let p = 0; p < index.length; p += 2) {

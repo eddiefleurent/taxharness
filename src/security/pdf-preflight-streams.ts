@@ -8,6 +8,7 @@ import {
   skipComment,
   skipWsAndComments,
 } from "./pdf-preflight-lexer.js";
+import { unpredictXrefStream, type XrefDecodeParms } from "./pdf-preflight-xref-decode.js";
 
 export type StreamKind = "XRef" | "ObjStm" | "Image" | "Stream";
 const [STREAM_BYTES, ENDSTREAM_BYTES] = [
@@ -21,6 +22,7 @@ export interface StreamSpan {
   start: number;
   end: number;
   filters: readonly string[];
+  decodeParms?: readonly (XrefDecodeParms | null)[];
 }
 
 export const INGEST_MAX_PDF_STREAMS = 8192;
@@ -32,8 +34,8 @@ const FLATE_FILTERS = new Set(["FlateDecode", "Fl"]);
 const GENERAL_FILTERS = new Set(["FlateDecode", "Fl", "ASCIIHexDecode", "AHx", "ASCII85Decode", "A85"]);
 const IMAGE_CODEC_FILTERS = new Set(["DCTDecode", "DCT", "CCITTFaxDecode", "CCF", "JBIG2Decode", "JPXDecode"]);
 
-type StageResult = { kind: "ok"; size: number; output: Uint8Array | null } | { kind: "too_large" } | { kind: "unreadable" };
-type DecodeChainResult = { kind: "ok"; bytes: number; output?: Uint8Array } | { kind: "too_large" } | { kind: "unreadable" };
+type StageResult = { kind: "ok"; size: number; output: Uint8Array | null } | { kind: "too_large" | "unreadable" };
+type DecodeChainResult = { kind: "ok"; bytes: number; output?: Uint8Array } | { kind: "too_large" | "unreadable" | "too_complex" };
 
 function hexValue(b: number): number {
   if (b >= 0x30 && b <= 0x39) return b - 0x30;
@@ -337,6 +339,7 @@ export async function decodeStreamFilters(
   maxStreamBytes: number,
   remainingTotalCap: number,
   collectOutput = false,
+  decodeParms?: readonly (XrefDecodeParms | null)[],
 ): Promise<DecodeChainResult> {
   const decodable = filters.length > 0 && IMAGE_CODEC_FILTERS.has(filters[filters.length - 1] ?? "") ? filters.slice(0, -1) : filters;
   if (decodable.length === 0) {
@@ -348,10 +351,11 @@ export async function decodeStreamFilters(
   let cumulative = 0;
   for (let stage = 0; stage < decodable.length; stage++) {
     const filter = decodable[stage];
+    const stageParms = decodeParms?.[stage] ?? null;
     const remaining = remainingTotalCap - cumulative;
     const cap = Math.min(maxStreamBytes, remaining);
     if (cap < 0) return { kind: "too_large" };
-    const collect = collectOutput || stage < decodable.length - 1;
+    const collect = collectOutput || stage < decodable.length - 1 || stageParms !== null;
     let result: StageResult;
     if (filter === "FlateDecode" || filter === "Fl") {
       result = await inflateSingleStage(current, cap, collect);
@@ -384,6 +388,11 @@ export async function decodeStreamFilters(
     if (collect) {
       if (!result.output) return { kind: "unreadable" };
       current = result.output;
+      if (stageParms) {
+        const unpredicted = unpredictXrefStream(current, stageParms);
+        if (!unpredicted) return { kind: "too_complex" };
+        current = unpredicted;
+      }
     }
   }
   return collectOutput ? { kind: "ok", bytes: cumulative, output: current } : { kind: "ok", bytes: cumulative };

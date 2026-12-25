@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { ingestPdfPages } from "../../src/mcp/ingest/pages.js";
 import { openNativePdf } from "../../src/pipeline/native-pdf/native-pdf-pages.js";
 import { countPdfPagesAsync, type IngestLimits, PdfPageCountError, preflightPdfBytes } from "../../src/security/limits.js";
+import { parseDecodeParmsDict, parseXrefAuxDict, resolveXrefStageDecodeParms } from "../../src/security/pdf-preflight-xref-decode.js";
 import { runAsyncProperty } from "../helpers/property-harness.js";
 
 function ascii(text: string): Uint8Array<ArrayBuffer> {
@@ -132,7 +133,19 @@ function encodePngUp(raw: Uint8Array, rowWidth: number): Uint8Array<ArrayBuffer>
   return out;
 }
 
-function buildPdfWithXrefStream(usePredictor: boolean): Uint8Array<ArrayBuffer> {
+interface XrefStreamOpts {
+  hidden?: boolean;
+  filterExpr?: string;
+  decodeParmsExpr?: string;
+  stages?: readonly ("flate" | "flate_png_up")[];
+  extraObjs?: readonly { id: number; body: string }[];
+}
+
+function buildPdfWithXrefStream(options: boolean | XrefStreamOpts): Uint8Array<ArrayBuffer> {
+  const opts: XrefStreamOpts =
+    typeof options === "boolean"
+      ? { decodeParmsExpr: options ? "<< /Predictor 12 /Columns 4 >>" : undefined, stages: [options ? "flate_png_up" : "flate"] }
+      : options;
   const chunks: Uint8Array[] = [];
   const offsets = new Map<number, number>();
   let cursor = 0;
@@ -147,30 +160,40 @@ function buildPdfWithXrefStream(usePredictor: boolean): Uint8Array<ArrayBuffer> 
   offsets.set(2, push(ascii("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n")));
   offsets.set(3, push(ascii("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 5 0 R >>\nendobj\n")));
   const hiddenObj = buildHiddenStreamObject(5, ascii("BT (XRefStreamHidden) Tj ET"));
-  offsets.set(4, push(ascii(`4 0 obj\n<< /Length ${hiddenObj.byteLength} >>\nstream\n`)));
-  offsets.set(5, push(hiddenObj));
-  push(ascii("\nendstream\nendobj\n"));
-
+  if (opts.hidden ?? true) {
+    offsets.set(4, push(ascii(`4 0 obj\n<< /Length ${hiddenObj.byteLength} >>\nstream\n`)));
+    offsets.set(5, push(hiddenObj));
+    push(ascii("\nendstream\nendobj\n"));
+  } else {
+    offsets.set(4, push(ascii("4 0 obj\n<< /Length 4 >>\nstream\ndata\nendstream\nendobj\n")));
+    offsets.set(5, push(hiddenObj));
+  }
+  for (const extra of opts.extraObjs ?? []) offsets.set(extra.id, push(ascii(`${extra.id} 0 obj\n${extra.body}\nendobj\n`)));
   const xrefOffset = cursor;
   offsets.set(6, xrefOffset);
+  const maxId = Math.max(6, ...(opts.extraObjs ?? []).map((o) => o.id));
   const rowWidth = 4;
-  const table = new Uint8Array(7 * rowWidth);
-  for (let id = 1; id <= 6; id++) {
+  const table = new Uint8Array((maxId + 1) * rowWidth);
+  for (let id = 1; id <= maxId; id++) {
     const off = offsets.get(id) ?? 0;
+    if (off === 0) continue;
     table[id * rowWidth] = 1;
     table[id * rowWidth + 1] = (off >>> 8) & 0xff;
     table[id * rowWidth + 2] = off & 0xff;
-    table[id * rowWidth + 3] = 0;
   }
-  const encoded = usePredictor ? encodePngUp(table, rowWidth) : table;
-  const compressed = new Uint8Array(deflateSync(encoded));
-  const decodeParms = usePredictor ? ` /DecodeParms << /Predictor 12 /Columns ${rowWidth} >>` : "";
+  let streamBody: Uint8Array = table;
+  const stages = opts.stages ?? ["flate"];
+  for (let s = stages.length - 1; s >= 0; s--) {
+    const cols = s === stages.length - 1 ? rowWidth : 1;
+    streamBody = new Uint8Array(deflateSync(stages[s] === "flate_png_up" ? encodePngUp(streamBody, cols) : streamBody));
+  }
+  const dp = opts.decodeParmsExpr ? ` /DecodeParms ${opts.decodeParmsExpr}` : "";
   push(
     ascii(
-      `6 0 obj\n<< /Type /XRef /Size 7 /Root 1 0 R /W [1 2 1] /Filter /FlateDecode${decodeParms} /Length ${compressed.byteLength} >>\nstream\n`,
+      `6 0 obj\n<< /Type /XRef /Size ${maxId + 1} /Root 1 0 R /W [1 2 1] /Filter ${opts.filterExpr ?? "/FlateDecode"}${dp} /Length ${streamBody.byteLength} >>\nstream\n`,
     ),
   );
-  push(compressed);
+  push(streamBody);
   push(ascii(`\nendstream\nendobj\nstartxref\n${xrefOffset}\n%%EOF\n`));
   return concatBytes(chunks);
 }
@@ -513,6 +536,63 @@ describe("PDF preflight xref stream offset validation", { timeout: 120_000 }, ()
         } else {
           await expect(preflightPdfBytes(pdf, 20_000_000)).resolves.toEqual({ compressed: false });
         }
+      },
+    });
+  });
+
+  it("rejects indirect and multi-stage XRef /DecodeParms bypasses while accepting clean multi-stage inline XRef streams", async () => {
+    const obj7 = [{ id: 7, body: "<< /Predictor 12 /Columns 4 >>" }];
+    const multiOpts: XrefStreamOpts = {
+      filterExpr: "[/FlateDecode /FlateDecode]",
+      decodeParmsExpr: "[null << /Predictor 12 /Columns 4 >>]",
+      stages: ["flate", "flate_png_up"],
+    };
+    const variants: Array<[string, XrefStreamOpts]> = [
+      ["indirect dict", { decodeParmsExpr: "7 0 R", stages: ["flate_png_up"], extraObjs: obj7 }],
+      ["indirect array", { decodeParmsExpr: "[7 0 R]", stages: ["flate_png_up"], extraObjs: obj7 }],
+      ["indirect predictor", { decodeParmsExpr: "<< /Predictor 1 0 R /Columns 4 >>", stages: ["flate_png_up"] }],
+      ["multi-stage hidden", multiOpts],
+    ];
+    for (const [label, opts] of variants) {
+      const pdf = buildPdfWithXrefStream(opts);
+      await expect(preflightPdfBytes(pdf, 20_000_000), label).rejects.toBeInstanceOf(PdfPageCountError);
+      await expect(preflightPdfBytes(pdf, 20_000_000), label).rejects.toMatchObject({ reason: "too_complex" });
+      await expect(countPdfPagesAsync(pdf), label).rejects.toMatchObject({ reason: "too_complex" });
+      await expect(openNativePdf(pdf, 10), label).rejects.toMatchObject({ reason: "too_complex" });
+    }
+    const cleanMulti = buildPdfWithXrefStream({ ...multiOpts, hidden: false });
+    await expect(preflightPdfBytes(cleanMulti, 20_000_000)).resolves.toEqual({ compressed: true });
+    const cleanNull = buildPdfWithXrefStream({ hidden: false, decodeParmsExpr: "null", stages: ["flate"] });
+    await expect(preflightPdfBytes(cleanNull, 20_000_000)).resolves.toEqual({ compressed: true });
+  });
+
+  it("property: XRef DecodeParms validation fails closed on malformed dicts and matches multi-stage oracle", async () => {
+    const badAux = [
+      "/Prev 1 0 R|/XRefStm 2 0 R|/Prev 10 /Prev 20|/XRefStm 10 /XRefStm 20|/DecodeParms null /DecodeParms null",
+      "/DP << /Predictor 12 /Columns 4 >>|/DecodeParms 7 0 R|/DecodeParms [7 0 R]|/DecodeParms [null << /Predictor 12 /Columns 4 >>",
+      "/Size 7 /Prev|/Size 7 123|/Size (unterminated",
+    ];
+    for (const body of badAux.join("|").split("|")) expect(parseXrefAuxDict(ascii(`<< ${body} >>`), 0, body.length + 6).invalid).toBe(true);
+    const badParms =
+      "/Predictor 1 0 R /Columns 4|/Predictor 12 /Columns 4 0 R|/Predictor 12 /Predictor 1|/Predictor /None|/Columns -4|/Predictor|/Extra (unterminated";
+    for (const body of badParms.split("|")) expect(parseDecodeParmsDict(ascii(`<< ${body} >>`), 0, body.length + 6).valid).toBe(false);
+    const stageFor = (raw: string, n: number) => resolveXrefStageDecodeParms(parseXrefAuxDict(ascii(raw), 0, raw.length), n);
+    const single = "<< /DecodeParms << /Predictor 12 /Columns 4 >> >>";
+    expect([stageFor(single, 0), stageFor(single, 1)?.length, stageFor(single, 2)]).toEqual([[], 1, null]);
+    const pair = "<< /DecodeParms [null << /Predictor 12 /Columns 4 >>] >>";
+    expect([stageFor(pair, 1), stageFor(pair, 2)?.length]).toEqual([null, 2]);
+    await runAsyncProperty({
+      name: "multi-stage inline xref decodeParms parity",
+      runs: 8,
+      baseSeed: 0x4ef0_0006,
+      generate: (rng) => ({ hidden: rng.bool(), stage0Pred: rng.bool(), stage1Pred: rng.bool() }),
+      check: async ({ hidden, stage0Pred, stage1Pred }) => {
+        const stages = [stage0Pred ? "flate_png_up" : "flate", stage1Pred ? "flate_png_up" : "flate"] as const;
+        const p0 = stage0Pred ? "<< /Predictor 12 /Columns 1 >>" : "null";
+        const p1 = stage1Pred ? "<< /Predictor 12 /Columns 4 >>" : "null";
+        const pdf = buildPdfWithXrefStream({ hidden, filterExpr: "[/FlateDecode /FlateDecode]", decodeParmsExpr: `[${p0} ${p1}]`, stages });
+        if (hidden) await expect(preflightPdfBytes(pdf, 20_000_000)).rejects.toMatchObject({ reason: "too_complex" });
+        else await expect(preflightPdfBytes(pdf, 20_000_000)).resolves.toEqual({ compressed: true });
       },
     });
   });
