@@ -518,6 +518,16 @@ export const EQUIVALENT_MUTANTS: Readonly<Record<string, string>> = {
     "one cent of 30% clean energy cost rounds to a zero credit, so the mutant branch change still produces identical credits",
   ["src/tax/schedule-8812-worksheet-b.ts|hasSchedule8812WorksheetBCredits|const hasForm8396 = input.form8396 !== undefined && form8396CurrentYear !== undefined;|&&->||#1"]:
     "form8396CurrentYear is produced from input.form8396 by calculateForm8396CurrentYear and is defined exactly when input.form8396 is defined",
+  ["src/tax/form-collection-expansion.ts|foldForm1098s|const enteredMortgageInterestCents = base.mortgageInterestCents ?? 0;|base.mortgageInterestCents ?? 0->base.mortgageInterestCents#1"]:
+    "ScheduleAInputSchema defaults mortgageInterestCents to 0 (zeroCents), so base.mortgageInterestCents is always a non-negative integer and never nullish",
+  ["src/tax/form-collection-expansion.ts|foldForm1098s|const enteredMortgageInterestCents = base.mortgageInterestCents ?? 0;|0->1#1"]:
+    "ScheduleAInputSchema defaults mortgageInterestCents to 0 (zeroCents), so the ?? fallback is unreachable for any parsed ScheduleAInput",
+  ["src/tax/form-collection-expansion.ts|hasAdbBenefitAmounts|(adb.grossLtcPaymentsCents ?? 0) > 0 |||adb.grossLtcPaymentsCents ?? 0->adb.grossLtcPaymentsCents#1"]:
+    "in JS undefined > 0 is false, matching (undefined ?? 0) > 0 for every optional non-negative integer",
+  ["src/tax/form-collection-expansion.ts|hasAdbBenefitAmounts|(adb.qualifiedLtcPaymentsCents ?? 0) > 0 |||adb.qualifiedLtcPaymentsCents ?? 0->adb.qualifiedLtcPaymentsCents#1"]:
+    "in JS undefined > 0 is false, matching (undefined ?? 0) > 0 for every optional non-negative integer",
+  ["src/tax/form-collection-expansion.ts|hasAdbBenefitAmounts|(adb.acceleratedDeathBenefitsCents ?? 0) > 0|adb.acceleratedDeathBenefitsCents ?? 0->adb.acceleratedDeathBenefitsCents#1"]:
+    "in JS undefined > 0 is false, matching (undefined ?? 0) > 0 for every optional non-negative integer",
   ...EQUIVALENT_MUTANTS_AST,
   ...EQUIVALENT_MUTANTS_BATCH7,
   ...EQUIVALENT_MUTANTS_EXPANDED,

@@ -8,6 +8,8 @@ from pathlib import Path
 
 from coverage_ratchet_map import (
     ANCHORED_FILE_VERIFICATION,
+    ENGINE_FACADE_FILES,
+    ENGINE_FACADE_INDIRECT_ALLOWLIST,
     NON_COMPUTATIONAL_ALLOWLIST,
     STATE_NON_COMPUTATIONAL_ALLOWLIST,
     STATE_UNANCHORED_SHARED_BACKLOG,
@@ -33,6 +35,8 @@ UNANCHORED_CALCULATOR_BACKLOG: frozenset[str] = frozenset({
     "src/tax/se-health-ptc-iteration.ts",
     "src/tax/federal-adjusted-income-fixed-point.ts",
 })
+# Shrink-only numeric ceiling for ENGINE_FACADE_INDIRECT_ALLOWLIST (lower as modules gain direct runners).
+MAX_ENGINE_FACADE_INDIRECT_ALLOWLIST = 16
 
 _ES_FROM_IMPORT_RE = re.compile(
     r"""(?m)^\s*(?:import|export)\s+(?!type\b)(?:[^;\n]*?\bfrom\s+|\{[^;]*?\}\s*from\s+)["']([^"']+)["']""",
@@ -82,6 +86,8 @@ def discover_runner_imports(
     runner: str,
     root: Path = ROOT,
     import_cache: dict[Path, tuple[Path, ...]] | None = None,
+    *,
+    block_facades: bool = True,
 ) -> frozenset[str]:
     """Return repo-relative POSIX paths transitively imported by formal/z3/<runner>."""
     root_abs = root.resolve()
@@ -97,16 +103,12 @@ def discover_runner_imports(
         if cur in visited:
             continue
         visited.add(cur)
+        if block_facades and cur.is_relative_to(root_abs) and cur.relative_to(root_abs).as_posix() in ENGINE_FACADE_FILES:
+            continue
         for target in _direct_es_imports(cur, root_abs, z3_dir, cache):
             if target not in visited:
                 stack.append(target)
-    rels: set[str] = set()
-    for path in visited:
-        try:
-            rels.add(path.relative_to(root_abs).as_posix())
-        except ValueError:
-            pass
-    return frozenset(rels)
+    return frozenset(p.relative_to(root_abs).as_posix() for p in visited if p.is_relative_to(root_abs))
 
 
 def discover_task_runners(
@@ -154,21 +156,10 @@ def state_anchors() -> dict[str, list[str]]:
 
 
 def _discover_federal_tax_files(root: Path = ROOT) -> list[str]:
-    tax_root = root / "src" / "tax"
-    return [
-        path.relative_to(root).as_posix()
-        for path in sorted(tax_root.rglob("*.ts"))
-        if not path.relative_to(root).as_posix().startswith("src/tax/states/")
-    ]
-
+    return [p.relative_to(root).as_posix() for p in sorted((root / "src" / "tax").rglob("*.ts")) if not p.relative_to(root).as_posix().startswith("src/tax/states/")]
 
 def _discover_shared_state_tax_files(root: Path = ROOT) -> list[str]:
-    states_root = root / "src" / "tax" / "states"
-    return [
-        path.relative_to(root).as_posix()
-        for path in sorted(states_root.rglob("*.ts"))
-        if not is_per_state_module(path.relative_to(root).as_posix())
-    ]
+    return [p.relative_to(root).as_posix() for p in sorted((root / "src" / "tax" / "states").rglob("*.ts")) if not is_per_state_module(p.relative_to(root).as_posix())]
 
 
 def check_coverage_ratchet(
@@ -189,6 +180,9 @@ def check_coverage_ratchet(
     task_runners: dict[str, frozenset[str]] | None = None,
     import_cache: dict[Path, tuple[Path, ...]] | None = None,
     runner_imports: dict[str, frozenset[str]] | None = None,
+    full_runner_imports: dict[str, frozenset[str]] | None = None,
+    facade_indirect_allowlist: frozenset[str] = ENGINE_FACADE_INDIRECT_ALLOWLIST,
+    facade_indirect_baseline: frozenset[str] = ENGINE_FACADE_INDIRECT_ALLOWLIST,
 ) -> None:
     """Fail on unanchored calculators, stale/redundant exemptions, or anchored files lacking valid Z3 proof tasks or Bun sync runners."""
     discovered = _discover_federal_tax_files(root) if files is None else list(files)
@@ -209,11 +203,7 @@ def check_coverage_ratchet(
     if overlap:
         problems.append(f"file(s) both non-computational and backlog: {', '.join(overlap)}")
 
-    discovered_state = (
-        _discover_shared_state_tax_files(root)
-        if state_files is None
-        else [rel for rel in state_files if not is_per_state_module(rel)]
-    )
+    discovered_state = _discover_shared_state_tax_files(root) if state_files is None else [rel for rel in state_files if not is_per_state_module(rel)]
     state_present = set(discovered_state)
     resolved_state_ordered = state_anchors() if state_ordered is None else state_ordered
     state_anchored = set(resolved_state_ordered.keys()) | {k for k in anchored if k.startswith("src/tax/states/")}
@@ -231,14 +221,7 @@ def check_coverage_ratchet(
     if state_overlap:
         problems.append(f"state file(s) both non-computational and backlog: {', '.join(state_overlap)}")
 
-    problems.extend(
-        audit_non_computational_allowlist(
-            allowlist | state_allowlist,
-            root=root,
-            sources=allowlist_sources,
-            exceptions=allowlist_exceptions,
-        )
-    )
+    problems.extend(audit_non_computational_allowlist(allowlist | state_allowlist, root=root, sources=allowlist_sources, exceptions=allowlist_exceptions))
 
     all_anchored = anchored | state_anchored
     vmap = ANCHORED_FILE_VERIFICATION if verification_map is None else verification_map
@@ -285,7 +268,18 @@ def check_coverage_ratchet(
     if unlinked_runners:
         problems.append(f"anchored file(s) mapped to runner(s) not invoked by task: {', '.join(unlinked_runners)}")
     runner_reach: dict[str, frozenset[str]] = {} if runner_imports is None else runner_imports
+    full_reach: dict[str, frozenset[str]] = {} if full_runner_imports is None else full_runner_imports
     unimported: list[str] = []
+    facade_blocked: list[str] = []
+    facade_direct: list[str] = []
+    if len(facade_indirect_allowlist) > MAX_ENGINE_FACADE_INDIRECT_ALLOWLIST:
+        problems.append(f"engine-facade indirect allowlist size {len(facade_indirect_allowlist)} exceeds shrink-only ceiling {MAX_ENGINE_FACADE_INDIRECT_ALLOWLIST}")
+    disallowed_facade = sorted(facade_indirect_allowlist - facade_indirect_baseline)
+    if disallowed_facade:
+        problems.append(f"disallowed engine-facade indirect allowlist addition(s): {', '.join(disallowed_facade)}")
+    stale_facade = sorted(rel for rel in facade_indirect_allowlist if rel not in all_anchored or rel not in vmap)
+    if stale_facade:
+        problems.append(f"stale engine-facade indirect allowlist entry(ies): {', '.join(stale_facade)}")
     for rel, (_task, runner) in sorted(vmap.items()):
         if rel not in all_anchored or not runner.endswith(".js") or not (z3_dir / runner).is_file():
             continue
@@ -293,8 +287,24 @@ def check_coverage_ratchet(
         if reached is None:
             reached = discover_runner_imports(runner, root, es_cache)
             runner_reach[runner] = reached
-        if rel not in reached:
+        if rel in reached:
+            if rel in facade_indirect_allowlist:
+                facade_direct.append(f"{rel} -> {runner}")
+        elif rel in facade_indirect_allowlist and (reached & ENGINE_FACADE_FILES):
+            full = full_reach.get(runner)
+            if full is None:
+                full = discover_runner_imports(runner, root, es_cache, block_facades=False)
+                full_reach[runner] = full
+            if rel not in full:
+                unimported.append(f"{rel} -> {runner}")
+        elif reached & ENGINE_FACADE_FILES:
+            facade_blocked.append(f"{rel} -> {runner}")
+        else:
             unimported.append(f"{rel} -> {runner}")
+    if facade_direct:
+        problems.append(f"engine-facade indirect allowlist entry(ies) now directly imported (remove from ENGINE_FACADE_INDIRECT_ALLOWLIST): {', '.join(facade_direct)}")
+    if facade_blocked:
+        problems.append(f"anchored file(s) only reachable via engine facade (add a direct Bun sync runner import): {', '.join(facade_blocked)}")
     if unimported:
         problems.append(f"anchored file(s) not transitively imported by Bun sync runner(s): {', '.join(unimported)}")
 
@@ -320,9 +330,10 @@ def self_test_coverage_ratchet(ordered: dict[str, list[str]]) -> None:
     """Verify the ratchet passes today and rejects new, stale, redundant, and miswired mappings."""
     es_cache: dict[Path, tuple[Path, ...]] = {}
     runner_reach: dict[str, frozenset[str]] = {}
+    full_reach: dict[str, frozenset[str]] = {}
     tasks = discover_registered_proof_tasks()
     task_runners = discover_task_runners(import_cache=es_cache)
-    shared = dict(registered_tasks=tasks, task_runners=task_runners, import_cache=es_cache, runner_imports=runner_reach)
+    shared = dict(registered_tasks=tasks, task_runners=task_runners, import_cache=es_cache, runner_imports=runner_reach, full_runner_imports=full_reach)
     check_coverage_ratchet(ordered, **shared)
     files = _discover_federal_tax_files()
     dummy = "src/tax/dummy-unanchored-calculator.ts"
@@ -341,13 +352,16 @@ def self_test_coverage_ratchet(ordered: dict[str, list[str]]) -> None:
     _expect_ratchet_failure("mismatched-task-runner", "bun_sync_deduction_elections.js", ordered, verification_map={**ANCHORED_FILE_VERIFICATION, sample_anchored: ("specialty_income_calculators", "bun_sync_deduction_elections.js")}, **shared)
     _expect_ratchet_failure("unlaunched-runner", "src/tax/oil-gas-fixed-point.ts", ordered, verification_map={**ANCHORED_FILE_VERIFICATION, "src/tax/oil-gas-fixed-point.ts": ("federal_worksheet_gaps", "bun_sync_oil_gas_fixed_point.js")}, **shared)
     _expect_ratchet_failure("unimported-module", sample_anchored, ordered, verification_map={**ANCHORED_FILE_VERIFICATION, sample_anchored: ("deduction_election_calculators", "bun_sync_deduction_elections.js")}, **shared)
-    _expect_ratchet_failure(
-        "separate-bun-task",
-        "bun_sync_runner_loss_amendment.js",
-        ordered,
-        verification_map={**ANCHORED_FILE_VERIFICATION, "src/tax/form-1040x.ts": ("loss_amendment_federal", "bun_sync_runner_loss_amendment.js")},
-        **shared,
-    )
+    synthetic_facade = "src/tax/dummy-facade-bypass.ts"
+    _expect_ratchet_failure("facade-bypass-synthetic", synthetic_facade, {**ordered, synthetic_facade: ["anchor"]}, files=[*files, synthetic_facade], verification_map={**ANCHORED_FILE_VERIFICATION, synthetic_facade: ("composed_federal", "bun_sync_composed.js")}, **shared)
+    _expect_ratchet_failure("facade-bypass-real", "src/tax/form-collection-expansion.ts", ordered, verification_map={**ANCHORED_FILE_VERIFICATION, "src/tax/form-collection-expansion.ts": ("composed_federal", "bun_sync_composed.js")}, **shared)
+    _expect_ratchet_failure("facade-allowlist-growth", sample_anchored, ordered, facade_indirect_allowlist=ENGINE_FACADE_INDIRECT_ALLOWLIST | {sample_anchored}, **shared)
+    grown_facade = ENGINE_FACADE_INDIRECT_ALLOWLIST | {"src/tax/form-collection-expansion.ts"}
+    _expect_ratchet_failure("facade-allowlist-ceiling", f"exceeds shrink-only ceiling {MAX_ENGINE_FACADE_INDIRECT_ALLOWLIST}", ordered, verification_map={**ANCHORED_FILE_VERIFICATION, "src/tax/form-collection-expansion.ts": ("composed_federal", "bun_sync_composed.js")}, facade_indirect_allowlist=grown_facade, facade_indirect_baseline=grown_facade, **shared)
+    _expect_ratchet_failure("facade-allowlist-stale", "src/tax/core-engine.ts", {k: v for k, v in ordered.items() if k != "src/tax/core-engine.ts"}, files=[f for f in files if f != "src/tax/core-engine.ts"], verification_map={k: v for k, v in ANCHORED_FILE_VERIFICATION.items() if k != "src/tax/core-engine.ts"}, **shared)
+    _expect_ratchet_failure("facade-allowlist-direct", "src/tax/core-engine.ts", ordered, verification_map={**ANCHORED_FILE_VERIFICATION, "src/tax/core-engine.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_federal.js")}, **shared)
+    _expect_ratchet_failure("facade-allowlist-unreached", "src/tax/core-engine.ts", ordered, **{**shared, "full_runner_imports": {**full_reach, "bun_sync_composed.js": frozenset({"src/tax/engine.ts"})}})
+    _expect_ratchet_failure("separate-bun-task", "bun_sync_runner_loss_amendment.js", ordered, verification_map={**ANCHORED_FILE_VERIFICATION, "src/tax/form-1040x.ts": ("loss_amendment_federal", "bun_sync_runner_loss_amendment.js")}, **shared)
 
     s_files = _discover_shared_state_tax_files()
     s_ordered = state_anchors()

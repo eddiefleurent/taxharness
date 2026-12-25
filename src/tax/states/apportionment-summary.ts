@@ -1,4 +1,4 @@
-import type { EngineWarning } from "../core/engine-warning.js";
+import type { EngineWarning, EngineWarningCode } from "../core/engine-warning.js";
 import type { NcD400Result } from "../core/index.js";
 import type { LineMath } from "../core/line-math.js";
 import { type Rational, sumSafeCents } from "../core/money.js";
@@ -276,12 +276,17 @@ export function mergeApportionedStateWarnings(
   otherStateTaxCredits: readonly OtherStateTaxCreditItem[],
   postOstcEligibleTaxCents: number,
   withholdingCents: number,
+  excludeResidentWarningCodes?: readonly EngineWarningCode[],
 ): EngineWarning[] {
   const dropResidentIaSurtax = entry.state === "IA" && entry.residency !== "full_year";
   const dropZeroPostOstcIaSurtax = entry.state === "IA" && postOstcEligibleTaxCents <= 0;
+  const excludedCodes = new Set(excludeResidentWarningCodes ?? []);
   const warnings = [
     ...state.warnings.filter(
-      ({ code }) => code !== "STATE_W2_STATE_MISMATCH" && (!dropResidentIaSurtax || code !== "IA_LOCAL_SURTAX_NOT_INCLUDED"),
+      ({ code }) =>
+        code !== "STATE_W2_STATE_MISMATCH" &&
+        !excludedCodes.has(code) &&
+        (!dropResidentIaSurtax || code !== "IA_LOCAL_SURTAX_NOT_INCLUDED"),
     ),
     ...(statutoryWarnings ?? []),
     ...(ptetOstcWarnings ?? []),

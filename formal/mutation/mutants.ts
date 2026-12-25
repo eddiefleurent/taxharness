@@ -395,6 +395,10 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
     rel: "src/tax/special-adjustments.ts",
     slice: ["extraForms.creditWaterfall"],
   },
+  {
+    rel: "src/tax/form-collection-expansion.ts",
+    slice: ["extraForms.formCollectionExpansion"],
+  },
 ];
 
 export function resolveTargetCategories(

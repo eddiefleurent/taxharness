@@ -53,7 +53,6 @@ export const UNCOVERED_ANCHORED_ALLOWLIST: readonly AllowlistEntry[] = [
   { rel: "src/tax/form-8824.ts", wave: "wave-3-capital-wash", targetSlice: "extraForms.form8824" },
   { rel: "src/tax/form-8829.ts", wave: "wave-5-business-specialty", targetSlice: "extraForms.form8829" },
   { rel: "src/tax/form-8958.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.form8958" },
-  { rel: "src/tax/form-collection-expansion.ts", wave: "wave-2-core-federal", targetSlice: "federal.formCollectionExpansion" },
   { rel: "src/tax/health-exclusions.ts", wave: "wave-2-core-federal", targetSlice: "worksheets.hsa" },
   { rel: "src/tax/home-sale-exclusion.ts", wave: "wave-3-capital-wash", targetSlice: "extraForms.homeSale" },
   { rel: "src/tax/involuntary-conversion.ts", wave: "wave-3-capital-wash", targetSlice: "extraForms.involuntaryConversion" },
@@ -121,7 +120,6 @@ export const ALLOWLIST_CEILING_RELS: ReadonlySet<string> = new Set([
   "src/tax/form-8824.ts",
   "src/tax/form-8829.ts",
   "src/tax/form-8958.ts",
-  "src/tax/form-collection-expansion.ts",
   "src/tax/health-exclusions.ts",
   "src/tax/home-sale-exclusion.ts",
   "src/tax/involuntary-conversion.ts",
@@ -228,10 +226,10 @@ export interface MutationSummary {
 }
 
 export const MUTATION_COVERAGE_FLOORS = {
-  targetCount: 73,
-  coveredAnchoredCount: 73,
-  killableLiveCount: 7452,
-  maxAllowlistedCount: 62,
+  targetCount: 74,
+  coveredAnchoredCount: 74,
+  killableLiveCount: 7680,
+  maxAllowlistedCount: 61,
 } as const;
 
 function formatNumber(n: number): string {

@@ -52,6 +52,11 @@ export const STATE_WARNING_READINESS_POLICY = {
     manualStep: "Verify the official 2026 Arkansas Form AR1000F brackets and standard deduction before filing.",
   },
   CA_540NR_EARLY_DISTRIBUTION_SOURCING: ADVISORY,
+  CA_CALEITC_YCTC_2026_ESTIMATE: {
+    disposition: "blocking",
+    manualStep:
+      "Verify the official 2026 California FTB 3514 $50-band CalEITC table and Young Child Tax Credit phaseout rules before filing.",
+  },
   CA_MORTGAGE_ORIGINATION_REVIEW: {
     disposition: "blocking",
     reason:
