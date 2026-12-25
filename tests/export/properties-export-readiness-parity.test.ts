@@ -144,7 +144,7 @@ describe("property: single evaluateExportReadiness gate across all export surfac
 
         const workpaper = derivedArtifacts(divergingInput, result);
         const readinessEntry = workpaper.entries.find((e) => e.path === "readiness.json");
-        expect(readinessEntry).toBeDefined();
+        expect(readinessEntry?.path).toBe("readiness.json");
         const wpJson: unknown = JSON.parse(new TextDecoder().decode(readinessEntry?.bytes));
         expect(isRecord(wpJson) ? wpJson.status : null).toBe("draft");
         expect(codesFromReasons(wpJson)).toEqual(expectedCodes);
