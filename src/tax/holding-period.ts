@@ -102,6 +102,7 @@ export function dayNumber(value: string | undefined): number | undefined {
 }
 
 export function inferHoldingPeriod(acquired: string, sold: string): HoldingPeriod | undefined {
+  if (/^inherited$/i.test(acquired.trim())) return "long";
   const start = parseDate(acquired);
   const end = parseDate(sold);
   if (!start || !end) return undefined;

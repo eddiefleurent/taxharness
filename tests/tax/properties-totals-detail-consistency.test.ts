@@ -132,6 +132,52 @@ describe("Group 5: overlap routes, capital lot dates/basis, and totals vs detail
     expect(rInh.warnings.map((w) => w.code)).not.toContain("CAPITAL_LOT_CONSISTENCY_REVIEW");
     expect(filingReadiness(inheritedShortDates, rInh).status).toBe("ready");
 
+    const inheritedWrongTerm = {
+      ...BASE,
+      w2s: [W2_80K],
+      capitalLots: [
+        {
+          id: "l-inh-short",
+          source: "1099-b" as const,
+          broker: "Fidelity",
+          description: "VTI",
+          term: "short" as const,
+          dateAcquired: " Inherited ",
+          dateSold: "2025-06-15",
+          proceedsCents: 1_500_000,
+          costBasisCents: 1_000_000,
+        },
+      ],
+    };
+    const rInhShort = calculateReturn(inheritedWrongTerm);
+    const inhShortWarning = rInhShort.warnings.find((w) => w.code === "CAPITAL_LOT_CONSISTENCY_REVIEW");
+    expect(inhShortWarning?.message).toContain("long-term");
+    expect(filingReadiness(inheritedWrongTerm, rInhShort).status).toBe("draft");
+    expect(filingReadiness({ ...inheritedWrongTerm, reviewedWarnings: ["CAPITAL_LOT_CONSISTENCY_REVIEW"] }, rInhShort).status).toBe(
+      "ready",
+    );
+
+    const variousShort = {
+      ...BASE,
+      w2s: [W2_80K],
+      capitalLots: [
+        {
+          id: "l-var-short",
+          source: "1099-b" as const,
+          broker: "Fidelity",
+          description: "VTI",
+          term: "short" as const,
+          dateAcquired: "VARIOUS",
+          dateSold: "2025-06-15",
+          proceedsCents: 1_500_000,
+          costBasisCents: 1_000_000,
+        },
+      ],
+    };
+    const rVarShort = calculateReturn(variousShort);
+    expect(rVarShort.warnings.map((w) => w.code)).not.toContain("CAPITAL_LOT_CONSISTENCY_REVIEW");
+    expect(filingReadiness(variousShort, rVarShort).status).toBe("ready");
+
     const negProceedsValid = {
       ...BASE,
       w2s: [W2_80K],
