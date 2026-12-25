@@ -48,6 +48,7 @@ const SLIPS: readonly SlipKind[] = [
     base: { payer: "Synthetic Fund", state: "PA" },
     notABox: [
       "inStateExemptInterestDividendsCents",
+      "usTerritoryExemptInterestDividendsCents",
       "usTreasuryDividendCents",
       "foreignPassiveIncomeCents",
       "foreignQualifiedDividendsAndLtcgCents",

@@ -101,8 +101,15 @@ function split1099Div(
   if (rule.treatment === "all_muni_exempt") return { ...ZERO_DIV_SPLIT, exemptCents: amount };
   const issuer = normalizeStateCode(form.state);
   const issuerIsTerritory = FEDERALLY_EXEMPT_TERRITORIES.has(issuer);
-  const explicitTerritoryCents = Math.min(amount, Math.max(0, form.usTerritoryExemptInterestDividendsCents ?? 0));
-  const rawTerritoryCents = issuerIsTerritory ? amount : explicitTerritoryCents;
+  const hasExplicitTerritory = form.usTerritoryExemptInterestDividendsCents !== undefined;
+  const hasExplicitInState = form.inStateExemptInterestDividendsCents !== undefined;
+  const useIssuerTerritoryDefault =
+    issuerIsTerritory && !hasExplicitTerritory && (rule.treatment === "all_muni_taxable" || !hasExplicitInState);
+  const rawTerritoryCents = hasExplicitTerritory
+    ? Math.min(amount, Math.max(0, form.usTerritoryExemptInterestDividendsCents ?? 0))
+    : useIssuerTerritoryDefault
+      ? amount
+      : 0;
   if (rule.disallowsTerritoryFundPassthrough) {
     return { ...ZERO_DIV_SPLIT, taxableCents: amount, territoryFundDisallowed: rawTerritoryCents > 0 };
   }
@@ -110,14 +117,14 @@ function split1099Div(
   if (rule.treatment === "all_muni_taxable") {
     return { ...ZERO_DIV_SPLIT, taxableCents: remainingAfterTerritoryCents, exemptCents: rawTerritoryCents };
   }
-  const hasExplicitInState = form.inStateExemptInterestDividendsCents !== undefined;
+  const issuerExemptInState = !issuerIsTerritory && isExemptIssuer(issuer, rule, taxYear);
   const rawInStateExemptCents = hasExplicitInState
     ? Math.min(remainingAfterTerritoryCents, Math.max(0, form.inStateExemptInterestDividendsCents ?? 0))
-    : isExemptIssuer(issuer, rule, taxYear)
+    : issuerExemptInState
       ? remainingAfterTerritoryCents
       : 0;
   const unlabeled =
-    !hasExplicitInState && !isExemptIssuer(issuer, rule, taxYear) && remainingAfterTerritoryCents > 0 && issuer.length === 0;
+    !hasExplicitInState && !issuerExemptInState && !issuerIsTerritory && remainingAfterTerritoryCents > 0 && issuer.length === 0;
   let allowedTerritoryCents = rawTerritoryCents;
   let allowedInStateExemptCents = rawInStateExemptCents;
   let thresholdNotMet = false;

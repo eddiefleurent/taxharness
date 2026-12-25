@@ -423,6 +423,58 @@ describe("State mutual fund bond conformity and threshold rules", () => {
     }
   });
 
+  it("honors explicit usTerritoryExemptInterestDividendsCents even when Form 1099-DIV state is a territory (PR)", () => {
+    const iaBaseline = calculateReturn(baseReturn("IA", d(120_000)));
+    const iaPartialPr = calculateReturn({
+      ...baseReturn("IA", d(120_000)),
+      form1099Divs: [
+        {
+          id: "div-pr-partial",
+          payer: "Mixed Territory Fund",
+          box1aOrdinaryDividendsCents: 0,
+          exemptInterestDividendsCents: d(1_000),
+          usTerritoryExemptInterestDividendsCents: d(500),
+          state: "PR",
+        },
+      ],
+    });
+    expect(iaPartialPr.invariants).toStrictEqual([]);
+    expect(iaPartialPr.state.taxableIncomeCents - iaBaseline.state.taxableIncomeCents).toBe(d(500));
+
+    const nyBaseline = calculateReturn(baseReturn("NY", d(120_000)));
+    const nyPartialPr = calculateReturn({
+      ...baseReturn("NY", d(120_000)),
+      form1099Divs: [
+        {
+          id: "div-pr-partial",
+          payer: "Mixed Territory Fund",
+          box1aOrdinaryDividendsCents: 0,
+          exemptInterestDividendsCents: d(1_000),
+          usTerritoryExemptInterestDividendsCents: d(500),
+          state: "PR",
+        },
+      ],
+    });
+    expect(nyPartialPr.invariants).toStrictEqual([]);
+    expect(nyPartialPr.state.taxableIncomeCents - nyBaseline.state.taxableIncomeCents).toBe(d(500));
+
+    const ilZeroTerritory = calculateReturn({
+      ...baseReturn("IL", d(80_000)),
+      form1099Divs: [
+        {
+          id: "div-pr-zero",
+          payer: "Non-Territory Fund",
+          box1aOrdinaryDividendsCents: 0,
+          exemptInterestDividendsCents: d(1_000),
+          usTerritoryExemptInterestDividendsCents: 0,
+          state: "PR",
+        },
+      ],
+    });
+    expect(ilZeroTerritory.invariants).toStrictEqual([]);
+    expect(warningCodes(ilZeroTerritory)).not.toContain("STATE_MUNI_TERRITORY_FUND_DISALLOWED");
+  });
+
   it("validates Form 1099-DIV exempt-interest breakdown invariants", () => {
     const territoryExceeds = calculateReturn({
       ...baseReturn("IL", d(60_000)),
