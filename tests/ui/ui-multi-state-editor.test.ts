@@ -21,7 +21,11 @@ import {
   validateResidencies,
 } from "../../src/ui/review/multi-state-edits.js";
 import { QuickEditInspector } from "../../src/ui/review/QuickEditInspector.js";
-import { JSON_BACKED_REVIEW_ANCHORS } from "../../src/ui/shared/review-anchor-registry.js";
+import {
+  JSON_BACKED_REVIEW_ANCHORS,
+  WA_CAPITAL_GAINS_CONFIRMED_ANCHOR,
+  WA_MFS_STANDARD_DEDUCTION_ANCHOR,
+} from "../../src/ui/shared/review-anchor-registry.js";
 import { warningAnchor } from "../../src/ui/shared/review-targets.js";
 import { runProperty } from "../helpers/property-harness.js";
 
@@ -195,5 +199,68 @@ describe("multi-state editor rendering and routing", () => {
     expect(warningAnchor("STATE_APPORTIONMENT_ESTIMATE", input)).toBe("review-section-multistate");
     const inspector = renderToStaticMarkup(createElement(QuickEditInspector, { input, result, onChange: () => undefined }));
     expect(inspector.split('id="review-section-multistate"').length - 1).toBe(1);
+    expect(inspector).not.toContain(`id="${WA_MFS_STANDARD_DEDUCTION_ANCHOR}"`);
+    expect(inspector).not.toContain(`id="${WA_CAPITAL_GAINS_CONFIRMED_ANCHOR}"`);
+  });
+
+  it("renders dedicated WA MFS standard deduction and confirmation controls for WA returns and routes warnings to distinct anchors", () => {
+    const waMfs: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "mfs",
+      state: "WA",
+      w2s: [],
+      capitalLots: [
+        {
+          id: "l1",
+          source: "1099-b",
+          broker: "Broker",
+          description: "Stock",
+          term: "long",
+          proceedsCents: dollars(400_000),
+          costBasisCents: 0,
+        },
+      ],
+    };
+    const waMfsHtml = renderToStaticMarkup(
+      createElement(MultiStateEditor, { input: waMfs, result: calculateReturn(waMfs), onChange: () => undefined }),
+    );
+    expect(waMfsHtml).toContain(`id="${WA_MFS_STANDARD_DEDUCTION_ANCHOR}"`);
+    expect(waMfsHtml).toContain(`id="${WA_CAPITAL_GAINS_CONFIRMED_ANCHOR}"`);
+    expect(warningAnchor("WA_CAPITAL_GAINS_MFS_DEDUCTION_SHARED", waMfs)).toBe(WA_MFS_STANDARD_DEDUCTION_ANCHOR);
+    expect(warningAnchor("WA_CAPITAL_GAINS_EXCISE_TAX", waMfs)).toBe(WA_CAPITAL_GAINS_CONFIRMED_ANCHOR);
+
+    const waPartYearMfs: TaxReturnInputDraft = {
+      ...BASE,
+      filingStatus: "mfs",
+      partYearStates: [
+        { state: "NC", residency: "part_year", stateSourceIncomeCents: dollars(45_000) },
+        { state: "WA", residency: "part_year", stateSourceIncomeCents: dollars(45_000) },
+      ],
+    };
+    const waPartYearHtml = renderToStaticMarkup(
+      createElement(MultiStateEditor, { input: waPartYearMfs, result: calculateReturn(waPartYearMfs), onChange: () => undefined }),
+    );
+    expect(waPartYearHtml).toContain(`id="${WA_MFS_STANDARD_DEDUCTION_ANCHOR}"`);
+    expect(waPartYearHtml).toContain(`id="${WA_CAPITAL_GAINS_CONFIRMED_ANCHOR}"`);
+
+    const waSingleHtml = renderToStaticMarkup(
+      createElement(MultiStateEditor, {
+        input: { ...waMfs, filingStatus: "single" },
+        result: calculateReturn({ ...waMfs, filingStatus: "single" }),
+        onChange: () => undefined,
+      }),
+    );
+    expect(waSingleHtml).not.toContain(`id="${WA_MFS_STANDARD_DEDUCTION_ANCHOR}"`);
+    expect(waSingleHtml).toContain(`id="${WA_CAPITAL_GAINS_CONFIRMED_ANCHOR}"`);
+
+    const waQssHtml = renderToStaticMarkup(
+      createElement(MultiStateEditor, {
+        input: { ...waMfs, filingStatus: "mfj", qualifyingSurvivingSpouse: true },
+        result: calculateReturn({ ...waMfs, filingStatus: "mfj", qualifyingSurvivingSpouse: true }),
+        onChange: () => undefined,
+      }),
+    );
+    expect(waQssHtml).not.toContain(`id="${WA_MFS_STANDARD_DEDUCTION_ANCHOR}"`);
+    expect(waQssHtml).toContain(`id="${WA_CAPITAL_GAINS_CONFIRMED_ANCHOR}"`);
   });
 });

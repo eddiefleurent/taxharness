@@ -5,6 +5,8 @@ import type { TaxCalculationResult } from "../../tax/results.js";
 import { stateName } from "../../tax/states/client.js";
 import { Button, DataTable } from "../components/primitives.js";
 import { formatCents } from "../shared/format-cents.js";
+import { WA_CAPITAL_GAINS_CONFIRMED_ANCHOR, WA_MFS_STANDARD_DEDUCTION_ANCHOR } from "../shared/review-anchor-registry.js";
+import { setReturnField } from "./editor-patch.js";
 import {
   addResidencyEntry,
   changeResidencyKind,
@@ -34,7 +36,7 @@ import {
   validateResidencies,
 } from "./multi-state-edits.js";
 import { MoneyInput, TextInput } from "./ReviewInputs.js";
-import { SelectField } from "./ReviewSelect.js";
+import { CheckboxField, SelectField } from "./ReviewSelect.js";
 import "./multi-state-editor.css";
 
 const stateOption = (code: ResidencyStateCode) => ({ value: code, label: `${code} · ${stateName(code)}` });
@@ -266,11 +268,39 @@ function SummaryTable({ rows }: { rows: readonly MultiStateSummaryRow[] }) {
   );
 }
 
+function WashingtonCapitalGainsFields({ input, onChange }: EditorProps) {
+  const isMfs = input.filingStatus === "mfs";
+  return (
+    <fieldset className="multistate-ostc" data-testid="wa-capital-gains-fields">
+      <legend>Washington capital gains excise tax (RCW 82.87)</legend>
+      {isMfs && (
+        <MoneyInput
+          id={WA_MFS_STANDARD_DEDUCTION_ANCHOR}
+          label="Your share of the couple's WA standard deduction"
+          optional
+          help="Married individuals filing separately share one combined Washington capital gains standard deduction under RCW 82.87.060(1). Leave blank to default to 50%, or enter your agreed share."
+          value={input.waMfsStandardDeductionCents}
+          onChange={(cents) => onChange(setReturnField(input, "waMfsStandardDeductionCents", cents))}
+        />
+      )}
+      <div id={WA_CAPITAL_GAINS_CONFIRMED_ANCHOR} tabIndex={-1}>
+        <CheckboxField
+          label="I reviewed Washington capital gains exemptions and want to include computed WA excise tax"
+          checked={input.waCapitalGainsConfirmed === true}
+          testId="wa-capital-gains-confirmed"
+          onChange={(checked) => onChange(setReturnField(input, "waCapitalGainsConfirmed", checked ? true : undefined))}
+        />
+      </div>
+    </fieldset>
+  );
+}
+
 export function MultiStateEditor({ input, result, onChange }: EditorProps & { result?: TaxCalculationResult | null | undefined }) {
   const entries = residencyEntries(input);
   const issues = validateResidencies(input);
   const missingHome = homeStateMissing(input);
   const rows = multiStateSummaryRows(result);
+  const hasWashington = entries.length > 0 ? entries.some((entry) => entry.state === "WA") : input.state === "WA";
   return (
     <section
       id="review-section-multistate"
@@ -306,6 +336,7 @@ export function MultiStateEditor({ input, result, onChange }: EditorProps & { re
         </p>
       )}
       <AddStateRow input={input} onChange={onChange} />
+      {hasWashington && <WashingtonCapitalGainsFields input={input} onChange={onChange} />}
       {issues.length > 0 && (
         <p className="field-error" role="alert" data-testid="multistate-issues">
           {issues.length === 1 ? "1 state entry needs attention." : `${issues.length} state entries need attention.`}

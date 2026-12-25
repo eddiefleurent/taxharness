@@ -19,7 +19,8 @@ export const MD_COUNTY_ANCHOR = sectionAnchor(STATE_LOCAL_SECTION_ID, "mdCounty"
 export const IN_COUNTY_ANCHOR = sectionAnchor(STATE_LOCAL_SECTION_ID, "inCounty");
 export const MCTMT_ZONE_ANCHOR = sectionAnchor(STATE_LOCAL_SECTION_ID, "mctmtZone");
 export const NYC_FULL_YEAR_RESIDENT_ANCHOR = sectionAnchor(STATE_LOCAL_SECTION_ID, "nycFullYearResident");
-const WA_CAPITAL_GAINS_CONFIRMED_ANCHOR = sectionAnchor(STATE_LOCAL_SECTION_ID, "waCapitalGainsConfirmed");
+export const WA_CAPITAL_GAINS_CONFIRMED_ANCHOR = sectionAnchor(STATE_LOCAL_SECTION_ID, "waCapitalGainsConfirmed");
+export const WA_MFS_STANDARD_DEDUCTION_ANCHOR = sectionAnchor(STATE_LOCAL_SECTION_ID, "waMfsStandardDeductionCents");
 export const NH_EXEMPT_MUNICIPAL_INTEREST_ANCHOR = sectionAnchor(STATE_LOCAL_SECTION_ID, "nhExemptMunicipalInterestCents");
 const IA_SURTAX_ANCHOR = sectionAnchor(STATE_LOCAL_SECTION_ID, "iaSchoolDistrictSurtaxRate");
 const OR_METRO_SHS_RESIDENT_ANCHOR = sectionAnchor(STATE_LOCAL_SECTION_ID, "metroShsResident");
@@ -208,7 +209,7 @@ export const WARNING_CODE_TARGETS: Readonly<Record<string, string>> = {
   "SUPPORTING_FORM_EXPORT_INCOMPLETE:8853-C": "review-section-breaks",
   "SUPPORTING_FORM_EXPORT_INCOMPLETE:8915-F": "review-section-tech",
   WA_CAPITAL_GAINS_EXCISE_TAX: WA_CAPITAL_GAINS_CONFIRMED_ANCHOR,
-  WA_CAPITAL_GAINS_MFS_DEDUCTION_SHARED: WA_CAPITAL_GAINS_CONFIRMED_ANCHOR,
+  WA_CAPITAL_GAINS_MFS_DEDUCTION_SHARED: WA_MFS_STANDARD_DEDUCTION_ANCHOR,
   WASH_SALE_EXCEEDS_LOSS: "review-group-capitalLots",
 };
 
@@ -309,7 +310,7 @@ export const BLOCKER_FIELD_ANCHORS: Readonly<Record<string, string>> = {
   STATE_ESTIMATED_PAYMENTS_NOT_APPLIED: "review-section-multistate",
   STATE_PAYMENT_ADJUSTMENT_NOT_APPLIED: "review-section-multistate",
   WA_CAPITAL_GAINS_EXCISE_TAX: WA_CAPITAL_GAINS_CONFIRMED_ANCHOR,
-  WA_CAPITAL_GAINS_MFS_DEDUCTION_SHARED: WA_CAPITAL_GAINS_CONFIRMED_ANCHOR,
+  WA_CAPITAL_GAINS_MFS_DEDUCTION_SHARED: WA_MFS_STANDARD_DEDUCTION_ANCHOR,
 };
 
 export const JSON_BACKED_REVIEW_ANCHORS: readonly string[] = [
