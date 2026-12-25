@@ -198,6 +198,7 @@ export function buildRecordSources(
     formW2Gs?: readonly object[];
     form1098Es?: readonly object[];
     form1098s?: readonly object[];
+    form1095As?: readonly object[];
     form1099Qs?: readonly object[];
     form1099SAs?: readonly object[];
     ssa1099s?: readonly object[];
@@ -222,6 +223,7 @@ export function buildRecordSources(
     "formW2Gs",
     "form1098Es",
     "form1098s",
+    "form1095As",
     "form1099Qs",
     "form1099SAs",
     "ssa1099s",

@@ -257,9 +257,9 @@ export const CONSERVATION_REGISTRY: Record<Kind, ConservationKindSpec> = {
   form_1095a: {
     kind: "form_1095a",
     displayName: "Form 1095-A",
-    schemaFields: ["form8962"],
+    schemaFields: ["form1095As", "form8962"],
     supportsStructuredTxf: false,
-    crossBatchSupersession: "overlap_adds",
+    crossBatchSupersession: "supersedes",
     defaultAmountCents: 60_000,
     altAmountCents: 75_000,
     hasGenerator: true,
@@ -294,6 +294,7 @@ export const ALL_CONSERVATION_KINDS: readonly Kind[] = Object.values(CONSERVATIO
 export const SPECIAL_FORM_SCHEMA_FIELDS = [
   "scheduleK1s",
   "form8863",
+  "form1095As",
   "form8962",
   "form1099Ltcs",
   "acceleratedDeathBenefits",

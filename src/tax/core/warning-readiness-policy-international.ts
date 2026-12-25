@@ -79,4 +79,11 @@ export const INTERNATIONAL_WARNING_READINESS_POLICY = {
     reason:
       "Conflicting IRC sections 931/933 territory income exclusion amounts appear across schedules. Reconcile territory exclusion amounts before filing so federal MAGI worksheets are accurate.",
   },
+  TERRITORY_EXCLUSION_SOURCE_UNCONFIRMED: {
+    disposition: "confirmable",
+    manualStep:
+      "Write excluded Puerto Rico income on line 2a, or the Form 4563 exclusion on Schedule 8812, line 2c, and Schedule 1-A, line 2d.",
+    confirmLabel: "Confirm territory exclusion line",
+    confirmedSummary: "Territory exclusion line confirmed",
+  },
 } satisfies Record<string, WarningReadinessPolicy>;

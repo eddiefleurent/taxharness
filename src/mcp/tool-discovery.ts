@@ -57,6 +57,9 @@ function activeCategories(registered: readonly McpToolDefinition[]): readonly To
 }
 
 const ANY_TOOL = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true };
+const MAX_SEARCH_QUERY_LENGTH = 200;
+const MAX_TOOL_NAME_LENGTH = 100;
+const MAX_NAMES_ITEMS = 20;
 
 function buildToolSearchTool(categories: readonly ToolCategory[]): McpToolDefinition {
   return {
@@ -66,8 +69,8 @@ function buildToolSearchTool(categories: readonly ToolCategory[]): McpToolDefini
     inputSchema: {
       type: "object",
       properties: {
-        query: { type: "string", maxLength: 200 },
-        names: { type: "array", items: { type: "string", maxLength: 100 }, maxItems: 20 },
+        query: { type: "string", maxLength: MAX_SEARCH_QUERY_LENGTH },
+        names: { type: "array", items: { type: "string", maxLength: MAX_TOOL_NAME_LENGTH }, maxItems: MAX_NAMES_ITEMS },
         category: { type: "string", enum: [...categories] },
         includeSchema: { type: "boolean" },
       },
@@ -86,7 +89,7 @@ const TOOL_CALL_TOOL: McpToolDefinition = {
     "Run a TaxHarness tool by exact name with its arguments. Same validation, local path guards and result as a direct call. Get names and schemas from taxharness_tool_search.",
   inputSchema: {
     type: "object",
-    properties: { name: { type: "string", maxLength: 100 }, arguments: { type: "object" } },
+    properties: { name: { type: "string", maxLength: MAX_TOOL_NAME_LENGTH }, arguments: { type: "object" } },
     required: ["name"],
     additionalProperties: false,
   },
@@ -161,12 +164,19 @@ function formatSearchMatch(tool: McpToolDefinition, withSchema: boolean) {
 export function searchTools(registered: readonly McpToolDefinition[], args: Record<string, unknown>): McpToolCallResult {
   const { query, names, category, includeSchema } = args;
   if (query !== undefined && typeof query !== "string") return fail("query must be a string.");
+  if (query !== undefined && query.length > MAX_SEARCH_QUERY_LENGTH) {
+    return fail(`query must be at most ${MAX_SEARCH_QUERY_LENGTH} characters.`);
+  }
   const categories = activeCategories(registered);
   if (category !== undefined && !categories.some((known) => known === category)) return fail("Unknown category.");
   if (includeSchema !== undefined && typeof includeSchema !== "boolean") return fail("includeSchema must be a boolean.");
   const tools = compactToolDefinitions(registered);
   if (names !== undefined) {
-    if (!Array.isArray(names) || names.length > 20 || !names.every((item) => typeof item === "string" && item.length <= 100)) {
+    if (
+      !Array.isArray(names) ||
+      names.length > MAX_NAMES_ITEMS ||
+      !names.every((item) => typeof item === "string" && item.length <= MAX_TOOL_NAME_LENGTH)
+    ) {
       return fail("names must be an array of up to 20 tool name strings.");
     }
     const byName = new Map(tools.map((tool) => [tool.name.toLowerCase(), tool]));
@@ -264,7 +274,8 @@ export function createDiscoveryDispatcher(
   const toolSearch = discoveryTools[0];
   const byName = new Map(registered.map((tool) => [tool.name, tool]));
   const runTool = async (target: unknown, args: unknown, signal?: AbortSignal): Promise<unknown> => {
-    if (typeof target !== "string" || META_NAMES.has(target) || !byName.has(target)) {
+    if (signal?.aborted) return fail("Tool call aborted.");
+    if (typeof target !== "string" || target.length > MAX_TOOL_NAME_LENGTH || META_NAMES.has(target) || !byName.has(target)) {
       return fail("Unknown TaxHarness tool. Use taxharness_tool_search to find tool names.");
     }
     if (!isPlainRecord(args)) return fail("arguments must be an object.");
@@ -272,7 +283,8 @@ export function createDiscoveryDispatcher(
   };
   const codeHost = {
     call: async (target: string, args: Record<string, unknown>, signal?: AbortSignal) => {
-      if (typeof target !== "string" || META_NAMES.has(target)) {
+      if (signal?.aborted) return hostOutcome(fail("Tool call aborted."));
+      if (typeof target !== "string" || target.length > MAX_TOOL_NAME_LENGTH || META_NAMES.has(target)) {
         return hostOutcome(fail("Unknown TaxHarness tool. Use taxharness_tool_search to find tool names."));
       }
       const tool = byName.get(target);
@@ -296,8 +308,10 @@ export function createDiscoveryDispatcher(
       }
       return hostOutcome(await runTool(target, args, signal));
     },
-    search: async (query: unknown, category: unknown) =>
-      hostOutcome(searchTools(registered, { ...(query !== undefined && { query }), ...(category !== undefined && { category }) })),
+    search: async (query: unknown, category: unknown, signal?: AbortSignal) => {
+      if (signal?.aborted) return hostOutcome(fail("Tool call aborted."));
+      return hostOutcome(searchTools(registered, { ...(query !== undefined && { query }), ...(category !== undefined && { category }) }));
+    },
   };
   return async (name, rawArgs, requestParams, signal) => {
     const meta = discoveryTools.find((tool) => tool.name === name);
@@ -310,7 +324,7 @@ export function createDiscoveryDispatcher(
       if (typeof code !== "string" || code.length === 0 || code.length > 20_000) {
         return { kind: "result", result: fail("code must be a script body of up to 20,000 characters.") };
       }
-      return { kind: "result", result: await runCodeInWorker(code, codeHost, codeLimits) };
+      return { kind: "result", result: await runCodeInWorker(code, codeHost, codeLimits, signal) };
     }
     return { kind: "result", result: await runTool(envelope.args.name, envelope.args.arguments ?? {}, signal) };
   };

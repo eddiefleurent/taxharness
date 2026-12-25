@@ -1,3 +1,4 @@
+import { resolveTerritoryExclusionMagiContext } from "./form-2555-magi.js";
 import { individualBreaksParamsFor } from "./individual-breaks-params.js";
 import type { LineMath } from "./line-math.js";
 import { sumSafeCents } from "./money.js";
@@ -81,24 +82,60 @@ export function calculateStudentLoanInterest(
   return { ...base, phaseoutReductionCents, deductionCents };
 }
 
-export function studentLoanExclusionAddBackCents(
-  input: Pick<TaxReturnInput, "iraDeduction" | "form8815" | "form8582MagiAdjustments">,
-  f8815AppliedExclusionCents: number,
-  { line }: Pick<LineMath, "line">,
-): number {
-  const manualSavingsBondCents = Math.max(
-    line(input.iraDeduction?.excludedSavingsBondInterestCents ?? 0),
-    line(input.form8582MagiAdjustments?.excludedSavingsBondInterestCents ?? 0),
-  );
-  const hasForm8815SavingsBondActivity =
+function hasForm8815SavingsBondActivity(input: Pick<TaxReturnInput, "form8815">, { line }: Pick<LineMath, "line">): boolean {
+  return (
     line(input.form8815?.totalProceedsCents ?? 0) > 0 ||
     line(input.form8815?.interestRedeemedCents ?? 0) > 0 ||
-    line(input.form8815?.qualifiedHigherEducationExpensesCents ?? 0) > 0;
-  const savingsBondCents = hasForm8815SavingsBondActivity ? f8815AppliedExclusionCents : manualSavingsBondCents;
-  const adoptionCents = Math.max(
+    line(input.form8815?.qualifiedHigherEducationExpensesCents ?? 0) > 0
+  );
+}
+
+export function reconciledAdoptionExclusionCents(
+  input: Pick<TaxReturnInput, "iraDeduction" | "form8815" | "form8582MagiAdjustments">,
+  { line }: Pick<LineMath, "line">,
+): number {
+  return Math.max(
     line(input.iraDeduction?.excludedEmployerAdoptionBenefitsCents ?? 0),
     line(input.form8815?.excludedEmployerAdoptionBenefitsCents ?? 0),
     line(input.form8582MagiAdjustments?.excludedEmployerAdoptionBenefitsCents ?? 0),
   );
-  return sumSafeCents([savingsBondCents, adoptionCents]);
+}
+
+function reconciledManualSavingsBondExclusionCents(
+  input: Pick<TaxReturnInput, "iraDeduction" | "form8582MagiAdjustments">,
+  { line }: Pick<LineMath, "line">,
+): number {
+  return Math.max(
+    line(input.iraDeduction?.excludedSavingsBondInterestCents ?? 0),
+    line(input.form8582MagiAdjustments?.excludedSavingsBondInterestCents ?? 0),
+  );
+}
+
+export function preForm8815SavingsBondAddBackCents(
+  input: Pick<TaxReturnInput, "iraDeduction" | "form8815" | "form8582MagiAdjustments">,
+  math: Pick<LineMath, "line">,
+): number {
+  return hasForm8815SavingsBondActivity(input, math) ? 0 : reconciledManualSavingsBondExclusionCents(input, math);
+}
+
+export function socialSecurityExclusionAddBackCents(
+  input: Pick<TaxReturnInput, "iraDeduction" | "form8815" | "scheduleA" | "form8582MagiAdjustments" | "federalDependentCredits">,
+  math: Pick<LineMath, "line">,
+): number {
+  return sumSafeCents([
+    preForm8815SavingsBondAddBackCents(input, math),
+    reconciledAdoptionExclusionCents(input, math),
+    resolveTerritoryExclusionMagiContext(input, math).totalTerritoryAddBackCents,
+  ]);
+}
+
+export function studentLoanExclusionAddBackCents(
+  input: Pick<TaxReturnInput, "iraDeduction" | "form8815" | "form8582MagiAdjustments">,
+  f8815AppliedExclusionCents: number,
+  math: Pick<LineMath, "line">,
+): number {
+  const savingsBondCents = hasForm8815SavingsBondActivity(input, math)
+    ? f8815AppliedExclusionCents
+    : reconciledManualSavingsBondExclusionCents(input, math);
+  return sumSafeCents([savingsBondCents, reconciledAdoptionExclusionCents(input, math)]);
 }

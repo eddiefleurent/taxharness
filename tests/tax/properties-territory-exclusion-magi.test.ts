@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildFilingPlan } from "../../src/export/filing-plan/filing-plan.js";
-import { makeLineMath, resolveTerritoryExclusionMagiContext } from "../../src/tax/core/index.js";
+import { makeLineMath } from "../../src/tax/core/index.js";
 import {
   type FilingStatus,
   type RoundingMode,
@@ -163,37 +163,39 @@ function territoryBase(overrides: Partial<TaxReturnInputDraft> = {}): TaxReturnI
   };
 }
 
-describe("Shared IRC sections 931 and 933 territory exclusion MAGI resolver", () => {
-  it("reconciles territory exclusion sources with non-double-counting max and conflict detection", () => {
+describe("Shared IRC sections 931 and 933 territory exclusion MAGI", () => {
+  it("counts excluded territory income once across schedules and blocks only on a misreported amount", () => {
     runProperty({
-      name: "Territory exclusion resolver reconciliation oracle",
+      name: "Territory exclusion single-count and misreport oracle",
       runs: 120,
       baseSeed: 0x9310_0001,
       generate: (rng) => ({
         mode: rng.pick(MODES),
-        prCents: rng.pick([0, rng.int(1, d(80_000))]),
-        f4563Cents: rng.pick([0, rng.int(1, d(40_000))]),
-        schedACents: rng.pick([0, rng.int(1, d(90_000))]),
-        f8582Cents: rng.pick([0, rng.int(1, d(90_000))]),
+        prCents: rng.int(d(3_000), d(40_000)),
+        samoaCents: rng.pick([0, rng.int(d(1_000), d(20_000))]),
+        reports: rng.pick(["8812", "A", "8582", "8812+A", "8812+8582", "A+8582", "8812+A+8582"] as const),
+        misreportCents: rng.pick([0, 0, rng.int(d(2), d(900))]),
       }),
-      check: ({ mode, prCents, f4563Cents, schedACents, f8582Cents }) => {
-        const line = (v: number) => roundLine(v, mode);
-        const ctx = resolveTerritoryExclusionMagiContext(
-          {
-            federalDependentCredits: { puertoRicoExcludedIncomeCents: prCents, form4563ExclusionCents: f4563Cents },
-            scheduleA: { possessionIncomeExclusionCents: schedACents },
-            form8582MagiAdjustments: { possessionIncomeExclusionCents: f8582Cents },
-          },
-          { line },
-        );
-        const s8812 = line(prCents) + line(f4563Cents);
-        const schedA = line(schedACents);
-        const f8582 = line(f8582Cents);
-        const expectedTotal = Math.max(0, s8812, schedA, f8582);
-        const positiveDistinct = new Set([s8812, schedA, f8582].filter((v) => v > 0));
-        expect(ctx.totalTerritoryAddBackCents).toBe(expectedTotal);
-        expect(ctx.hasTerritoryExclusion).toBe(expectedTotal > 0);
-        expect(ctx.hasConflict).toBe(positiveDistinct.size > 1);
+      check: ({ mode, prCents, samoaCents, reports, misreportCents }) => {
+        const forms = reports.split("+");
+        const misreported = forms.length > 1 && misreportCents > 0;
+        const possession = (form: string) => prCents + samoaCents + (misreported && form === forms.at(-1) ? misreportCents : 0);
+        const draft = territoryBase({
+          roundingMode: mode,
+          w2s: [{ id: "w1", employer: "Co", owner: "primary", box1WagesCents: d(90_000), box2FedWithheldCents: 0 }],
+          obbbDeductions: { qualifiedTipsCents: d(5_000) },
+          ...(forms.includes("8812") && {
+            federalDependentCredits: { dependents: [], puertoRicoExcludedIncomeCents: prCents, form4563ExclusionCents: samoaCents },
+          }),
+          ...(forms.includes("A") && { scheduleA: { possessionIncomeExclusionCents: possession("A") } }),
+          ...(forms.includes("8582") && { form8582MagiAdjustments: { possessionIncomeExclusionCents: possession("8582") } }),
+        });
+        const result = calculateReturn(draft);
+        const blockers = buildFilingPlan(draft, result).blockingReasons.map((r) => r.code);
+        expect(blockers.includes("TERRITORY_EXCLUSION_MAGI_CONFLICT")).toBe(misreported);
+        const itemized = roundLine(prCents, mode) + roundLine(samoaCents, mode);
+        const excluded = forms[0] === "8812" ? itemized : roundLine(prCents + samoaCents, mode);
+        if (!misreported) expect(result.federal.obbbDeductions?.magiCents).toBe(d(90_000) + excluded);
       },
     });
   });
@@ -413,7 +415,7 @@ describe("Shared IRC sections 931 and 933 territory exclusion MAGI resolver", ()
     });
   });
 
-  it("keeps Schedule A SALT MAGI, state federalSaltCapCents, and Schedule 8812 aligned without double-counting and blocks on conflicts", () => {
+  it("keeps Schedule A SALT MAGI, state federalSaltCapCents, and Schedule 8812 aligned without double-counting", () => {
     runProperty({
       name: "Schedule A SALT, state federalSaltCapCents, and Schedule 8812 territory parity oracle",
       runs: 80,
@@ -470,23 +472,9 @@ describe("Shared IRC sections 931 and 933 territory exclusion MAGI resolver", ()
         scheduleA: { stateAndLocalTaxesCents: d(20_000), possessionIncomeExclusionCents: d(10_000) },
       }),
     );
-    expect(ctcPhaseout.federal.dependentCredits.schedule8812?.lines["2a"]).toBe(d(10_000));
+    expect(ctcPhaseout.federal.dependentCredits.schedule8812?.lines["2d"]).toBe(d(10_000));
     expect(ctcPhaseout.federal.dependentCredits.schedule8812?.lines[3]).toBe(d(208_000));
     expect(ctcPhaseout.federal.childTaxCreditAndOdcCents).toBe(d(1_800));
-
-    const conflictDraft = territoryBase({
-      taxYear: 2025,
-      filingStatus: "single",
-      roundingMode: "wholeDollar",
-      w2s: [{ id: "w1", employer: "Co", owner: "primary", box1WagesCents: d(120_000), box2FedWithheldCents: 0 }],
-      federalDependentCredits: { dependents: [], puertoRicoExcludedIncomeCents: d(15_000) },
-      scheduleA: { stateAndLocalTaxesCents: d(10_000), possessionIncomeExclusionCents: d(25_000) },
-    });
-    const conflictResult = calculateReturn(conflictDraft);
-    expect(conflictResult.warnings.some((w) => w.code === "TERRITORY_EXCLUSION_MAGI_CONFLICT")).toBe(true);
-    const conflictPlan = buildFilingPlan(conflictDraft, conflictResult);
-    expect(conflictPlan.readyToFile).toBe(false);
-    expect(conflictPlan.blockingReasons.some((r) => r.code === "TERRITORY_EXCLUSION_MAGI_CONFLICT")).toBe(true);
   });
 
   it("excludes IRC sections 931/933 from Form 8962 PTC, NIIT, Traditional/Roth IRA, Form 8582, and EIC across 2022-2026", () => {

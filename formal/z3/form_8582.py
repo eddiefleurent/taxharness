@@ -213,5 +213,41 @@ def prove_form_8582() -> None:
         [domain, half_se > 0, inc_before + royalties >= adj,
          forced_half_se_2026["magi"] > inc_before + royalties - adj],
     )
+    a_ira, a_8815, a_8582, b_ira, b_8582, f8_proc, f8_int, f8_qual, other_ab = Ints(
+        "f8582AIra f8582A8815 f8582A8582 f8582BIra f8582B8582 f8582F8P f8582F8I f8582F8Q f8582Other"
+    )
+    ab_dom = [
+        a_ira >= 0, a_8815 >= 0, a_8582 >= 0, b_ira >= 0, b_8582 >= 0,
+        f8_proc >= 0, f8_int >= 0, f8_qual >= 0, other_ab >= 0,
+    ]
+    for mode in ROUNDING_MODES:
+        la_ira, la_8815, la_8582 = nonnegative_line(a_ira, mode), nonnegative_line(a_8815, mode), nonnegative_line(a_8582, mode)
+        lb_ira, lb_8582, l_other = nonnegative_line(b_ira, mode), nonnegative_line(b_8582, mode), nonnegative_line(other_ab, mode)
+        has_8815 = Or(nonnegative_line(f8_proc, mode) > 0, nonnegative_line(f8_int, mode) > 0, nonnegative_line(f8_qual, mode) > 0)
+        rec_adopt = zmax(zmax(la_ira, la_8815), la_8582)
+        rec_bond = If(has_8815, IntVal(0), zmax(lb_ira, lb_8582))
+        total_ab = rec_adopt + rec_bond + l_other
+        prove(
+            f"form-8582 {mode} exclusion add-back reconciles adoption and pre-Form-8815 savings bond exclusions",
+            [*ab_dom, Not(And(
+                Implies(Not(has_8815), And(
+                    total_ab >= la_ira + lb_ira + l_other,
+                    total_ab >= la_8582 + lb_8582 + l_other,
+                    total_ab >= la_8815 + lb_ira + l_other,
+                )),
+                Implies(has_8815, total_ab == rec_adopt + l_other),
+                total_ab <= la_ira + la_8815 + la_8582 + lb_ira + lb_8582 + l_other,
+            ))],
+        )
+    expect_counterexample(
+        "form-8582 exclusion add-back ignoring iraDeduction savings bond exclusion understates add-back",
+        [*ab_dom, f8_proc == 0, f8_int == 0, f8_qual == 0, b_ira > b_8582,
+         zmax(zmax(a_ira, a_8815), a_8582) + b_8582 + other_ab < zmax(zmax(a_ira, a_8815), a_8582) + zmax(b_ira, b_8582) + other_ab],
+    )
+    expect_counterexample(
+        "form-8582 exclusion add-back double-counting manual savings bond interest when Form 8815 is active",
+        [*ab_dom, f8_proc > 0, b_ira > 0,
+         zmax(zmax(a_ira, a_8815), a_8582) + zmax(b_ira, b_8582) + other_ab > zmax(zmax(a_ira, a_8815), a_8582) + other_ab],
+    )
 
 from form_8582_activities import form_8582_activities_model as form_8582_activities_model, form_8582_activities_expected as form_8582_activities_expected, prove_form_8582_activities as prove_form_8582_activities  # noqa: E402

@@ -20,8 +20,10 @@ const p2 = (n: string) => `form1[0].Page2[0].f2_${n}[0]`;
 
 export const SCHEDULE_1A_FIELDS = {
   line1Agi: p1("03"),
+  line2aPuertoRicoExclusion: p1("04"),
   line2bForm2555Exclusion: p1("05"),
   line2cForm2555HousingDeduction: p1("06"),
+  line2dForm4563Exclusion: p1("07"),
   line2eTotalAdjustments: p1("08"),
   line3Magi: p1("09"),
   tips: {
@@ -83,8 +85,10 @@ interface Schedule1AStepFields {
 
 interface Schedule1AFieldMap {
   line1Agi: string;
+  line2aPuertoRicoExclusion: string;
   line2bForm2555Exclusion: string;
   line2cForm2555HousingDeduction: string;
+  line2dForm4563Exclusion: string;
   line2eTotalAdjustments: string;
   line3Magi: string;
   tips: Schedule1AStepFields;
@@ -167,9 +171,11 @@ export function mapSchedule1AWithFields(
   }
   const magiCents = engine.magiCents;
   out.amount(F.line1Agi, federal.agiCents);
+  out.nonZero(F.line2aPuertoRicoExclusion, engine.puertoRicoExclusionAddBackCents);
   out.nonZero(F.line2bForm2555Exclusion, engine.form2555ExclusionAddBackCents);
   out.nonZero(F.line2cForm2555HousingDeduction, engine.form2555HousingDeductionAddBackCents);
-  out.nonZero(F.line2eTotalAdjustments, engine.section911AddBackCents);
+  out.nonZero(F.line2dForm4563Exclusion, engine.form4563ExclusionAddBackCents);
+  out.nonZero(F.line2eTotalAdjustments, engine.totalMagiAddBackCents);
   out.amount(F.line3Magi, magiCents);
 
   const tipsCents = lineRound(obbb?.qualifiedTipsCents ?? 0, mode);

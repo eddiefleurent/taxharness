@@ -243,7 +243,7 @@ const adapters = {
         foreignEarnedIncomeExclusionCents: 0, foreignHousingExclusionOrDeductionCents: 0,
         excludedEmployerAdoptionBenefitsCents: 0, ownerAge24BeforeIssue: age24 === 1,
       },
-      params, math.line(magi), math.line(taxableInt), math, 0, 500_000,
+      params, math.line(magi), math.line(taxableInt), math, 0, undefined, 500_000,
     ).result;
     if (withTerritory.magiCents !== Math.max(0, math.line(magi) + 500_000)) {
       throw new RangeError("calculateForm8815 territoryAddBackCents MAGI mismatch");

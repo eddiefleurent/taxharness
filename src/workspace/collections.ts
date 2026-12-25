@@ -14,6 +14,7 @@ export const WORKSPACE_COLLECTIONS = {
   formW2Gs: ["formW2Gs"],
   form1098Es: ["form1098Es"],
   form1098s: ["form1098s"],
+  form1095As: ["form1095As"],
   form1099SAs: ["form1099SAs"],
   form1099Qs: ["form1099Qs"],
   form1099Cs: ["form1099Cs"],

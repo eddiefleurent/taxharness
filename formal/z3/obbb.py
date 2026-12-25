@@ -44,6 +44,22 @@ def _obbb_step_phaseout_z3(claimed, agi, ok: bool, cap_max, cap_at, step: int, d
     return If(Or(claimed <= 0, cap_max <= 0), 0, If(agi <= cap_at, capped, phased))
 
 
+def territory_total(puerto_rico, form_4563, sched_a_poss, f8582_poss, mode: str):
+    itemized = _line_nonneg(puerto_rico, mode) + _line_nonneg(form_4563, mode)
+    exact = _line_nonneg(puerto_rico + form_4563, mode)
+    poss_a, poss_f = _line_nonneg(sched_a_poss, mode), _line_nonneg(f8582_poss, mode)
+    others_agree = Or(poss_a == 0, poss_f == 0, poss_a == poss_f)
+
+    def matches(total):
+        return And(others_agree, Or(total == 0, And(Or(poss_a == 0, poss_a == total), Or(poss_f == 0, poss_f == total))))
+
+    def _max_of(a, b):
+        return If(a >= b, a, b)
+
+    agrees = Or(matches(itemized), matches(exact))
+    return If(And(itemized > 0, agrees), itemized, _max_of(_max_of(itemized, poss_a), poss_f))
+
+
 def obbb_model(
     tips,
     overtime,
@@ -60,6 +76,8 @@ def obbb_model(
     enforce_mfs_excl: bool = True,
     enforce_charity_gate: bool = True,
     territory_addback=IntVal(0),
+    puerto_rico=IntVal(0),
+    form_4563=IntVal(0),
 ):
     eff_status = status if enforce_mfs_excl else ("single" if status == "mfs" else status)
     cfg = obbb_cfg(year, eff_status)
@@ -71,6 +89,9 @@ def obbb_model(
             "form2555ExclusionAddBackCents": zero,
             "form2555HousingDeductionAddBackCents": zero,
             "section911AddBackCents": zero,
+            "puertoRicoExclusionAddBackCents": _line_nonneg(puerto_rico, mode),
+            "form4563ExclusionAddBackCents": _line_nonneg(form_4563, mode),
+            "totalMagiAddBackCents": territory_addback,
             "tipsDeductionCents": zero,
             "overtimeDeductionCents": zero,
             "seniorDeductionCents": zero,
@@ -110,6 +131,9 @@ def obbb_model(
         "form2555ExclusionAddBackCents": zero,
         "form2555HousingDeductionAddBackCents": zero,
         "section911AddBackCents": zero,
+        "puertoRicoExclusionAddBackCents": _line_nonneg(puerto_rico, mode),
+        "form4563ExclusionAddBackCents": _line_nonneg(form_4563, mode),
+        "totalMagiAddBackCents": territory_addback,
         "tipsDeductionCents": tips_ded,
         "overtimeDeductionCents": ot_ded,
         "seniorDeductionCents": senior_ded,
@@ -132,6 +156,11 @@ def obbb_deductions_expected(case: dict) -> dict:
         case["year"],
         case["status"],
         case["mode"],
+        territory_addback=territory_total(
+            IntVal(case.get("puertoRico", 0)), IntVal(case.get("form4563", 0)), IntVal(case.get("possession", 0)), IntVal(0), case["mode"],
+        ),
+        puerto_rico=IntVal(case.get("puertoRico", 0)),
+        form_4563=IntVal(case.get("form4563", 0)),
     )
     return concrete_values(res)
 
@@ -238,6 +267,7 @@ def prove_obbb_deductions(prove, expect_counterexample) -> None:
         "obbb territory exclusion add-back increases MAGI and is antitone in phased-out deductions",
         [domain, terr >= 0, Not(And(
             with_terr["magiCents"] == agi + terr,
+            with_terr["magiCents"] == agi + with_terr["totalMagiAddBackCents"],
             with_terr["tipsDeductionCents"] <= no_terr["tipsDeductionCents"],
             with_terr["overtimeDeductionCents"] <= no_terr["overtimeDeductionCents"],
             with_terr["seniorDeductionCents"] <= no_terr["seniorDeductionCents"],

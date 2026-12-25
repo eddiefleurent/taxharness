@@ -65,7 +65,21 @@ def _ordered_multi_item() -> dict[str, list[str]]:
             "const deductionCents = Math.min(tentativeDeductionCents, grossIncomeLimitCents);",
         ],
         "src/tax/core/schedule-h-form-2210-params.ts": [
-            "2025: 280_000,",
+            "export const SCHEDULE_H_SS_MEDICARE_THRESHOLD_CENTS: Record<number, number> = {\n"
+            "  2022: 240_000,\n"
+            "  2023: 260_000,\n"
+            "  2024: 270_000,\n"
+            "  2025: 280_000,\n"
+            "  2026: 300_000,\n"
+            "};",
+            "export const FORM_2210_QUARTERLY_RATE_BPS: Record<number, readonly [number, number, number, number]> = {\n"
+            "  2022: [300, 400, 500, 600],\n"
+            "  2023: [700, 700, 700, 800],\n"
+            "  2024: [800, 800, 800, 800],\n"
+            "  2025: [700, 700, 700, 700],\n"
+            "  2026: [700, 600, 700, 700],\n"
+            "  2027: [800, 800, 800, 800],\n"
+            "};",
         ],
         "src/tax/schedule-h.ts": [
             "const SCHEDULE_H_FUTA_WAGE_CAP_PER_EMPLOYEE_CENTS = 700_000;",
@@ -142,7 +156,7 @@ def _ordered_multi_item() -> dict[str, list[str]]:
             "      : qbiExcessOverThresholdCents >= qbiPhaseoutRangeCents\n"
             "        ? { num: 0n, den: 1n }\n"
             "        : { num: BigInt(qbiPhaseoutRangeCents) - BigInt(qbiExcessOverThresholdCents), den: BigInt(qbiPhaseoutRangeCents) };",
-            "const scheduleALine = (cents: number): number =>",
+            "const scheduleALine = (cents: number): number => applyRationalRate(cents, sstbApplicablePercentage.num, sstbApplicablePercentage.den);",
             "const applicableBusinessQbiCents = scheduleALine(currentBusinessQbiCents);",
             "const qbiW2WagesCents = scheduleALine(rawW2WagesCents);",
             "const qbiUbiaCents = scheduleALine(rawUbiaCents);",
@@ -199,10 +213,10 @@ def _ordered_multi_item() -> dict[str, list[str]]:
         "src/tax/dependent-credits-special.ts": [
             'export const UNCOLLECTED_FICA_BOX12_CODES = ["A", "B", "M", "N"] as const;',
             "export function schedule8812Exclusions(\n  facts: FederalDependentCreditsInput,\n  { line }: LineMath,\n  form2555AddBackCents = 0,\n  territoryAddBackCents = 0,\n): Schedule8812ExclusionLines {",
-            "const rawLine2aCents = line(facts.puertoRicoExcludedIncomeCents ?? 0);",
-            "const rawLine2cCents = line(facts.form4563ExclusionCents ?? 0);",
+            "const line2aCents = line(facts.puertoRicoExcludedIncomeCents ?? 0);",
             "const line2bCents = Math.max(line(facts.form2555ExclusionCents ?? 0), form2555AddBackCents);",
-            "const line2dCents = sumSafeCents([line2aCents, line2bCents, line2cCents]);",
+            "const line2cCents = line(facts.form4563ExclusionCents ?? 0);",
+            "const line2dCents = sumSafeCents([line2bCents, Math.max(sumSafeCents([line2aCents, line2cCents]), territoryAddBackCents)]);",
             "export function schedule8812UncollectedFicaAndRrtaCents(",
             "const rrtaTier1TaxCents = line(sumSafeCents(includedW2s.map((w2) => w2.rrtaTier1TaxCents ?? 0)));",
             "return { uncollectedFicaCents, rrtaTier1TaxCents };",
@@ -238,6 +252,7 @@ def _ordered_multi_item() -> dict[str, list[str]]:
             "const giftValue = Math.max(0, sumSafeCents([transferFmv, -annuityPv]));",
             "const saleBasis = transferFmv > 0 ? roundRational(BigInt(basis) * BigInt(cappedAnnuityPv), BigInt(transferFmv)) : 0;",
             "const effectiveVal = propFmv > 0 ? Math.min(certVal, propFmv) : certVal;",
+            "if (rr.qualifiedAppraisalObtained || candidate <= FORM_8283_APPRAISAL_THRESHOLD_CENTS) {",
             "if (art.relatedUseCertified && art.heldLongTerm) {",
             "lifeInsurance50Cents = Math.min(line(life.fairMarketValueCents), line(life.costBasisCents));",
             "const conservationPoolCents = ce ? sumSafeCents([line(ce.fairMarketValueCents), line(ce.priorYearCarryforwardCents)]) : 0;",

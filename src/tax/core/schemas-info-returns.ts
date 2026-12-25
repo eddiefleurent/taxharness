@@ -208,12 +208,31 @@ export const Form1098Schema = z.object({
 });
 export type Form1098 = z.infer<typeof Form1098Schema>;
 
+const Form1095ACoverageRowSchema = z.object({
+  enrollmentPremiumsCents: NonNegativeCentsSchema,
+  slcspCents: NonNegativeCentsSchema,
+  aptcCents: NonNegativeCentsSchema,
+});
+
+const Form1095AMonthSchema = Form1095ACoverageRowSchema.extend({ month: z.number().int().min(1).max(12) });
+
+export const Form1095ASchema = z.object({
+  id: nonEmpty,
+  marketplaceIdentifier: optText,
+  policyNumber: optText,
+  months: z.array(Form1095AMonthSchema).max(12).default([]),
+  annual: Form1095ACoverageRowSchema.optional(),
+  ...STATEMENT_LIFECYCLE_FIELDS,
+});
+export type Form1095A = z.infer<typeof Form1095ASchema>;
+
 export const INFO_RETURN_INPUT_FIELDS = {
   form1099Gs: z.array(Form1099GSchema).max(200).default([]),
   form1099Ks: z.array(Form1099KSchema).max(200).default([]),
   formW2Gs: z.array(FormW2GSchema).max(200).default([]),
   form1098Es: z.array(Form1098ESchema).max(200).default([]),
   form1098s: z.array(Form1098Schema).max(200).optional(),
+  form1095As: z.array(Form1095ASchema).max(200).optional(),
 } as const;
 
 export function medicareWagesForW2(w: W2): number {

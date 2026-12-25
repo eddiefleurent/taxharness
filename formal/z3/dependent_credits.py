@@ -85,16 +85,19 @@ def prove_dependent_credits() -> None:
         with_iib["actc"] > without_iib["actc"],
     ])
     raw_2a, raw_2c, terr = Ints("s8812Raw2a s8812Raw2c s8812TerrAddBack")
-    extra_terr = zmax(0, terr - raw_2a - raw_2c)
-    add_to_2c = And(raw_2c > 0, raw_2a == 0)
-    line_2a = If(add_to_2c, raw_2a, raw_2a + extra_terr)
-    line_2c = If(add_to_2c, raw_2c + extra_terr, raw_2c)
-    prove("schedule-8812 territory add-back reconciles lines 2a and 2c without double-counting", [
-        raw_2a >= 0, raw_2c >= 0, terr >= 0,
+    line_2b = Ints("s8812Line2b")[0]
+    line_2d = line_2b + zmax(raw_2a + raw_2c, terr)
+    unattributed = line_2d - raw_2a - line_2b - raw_2c
+    territory_domain = [raw_2a >= 0, raw_2c >= 0, terr >= 0, line_2b >= 0]
+    prove("schedule-8812 line 2d carries unattributed territory income without double-counting lines 2a and 2c", [
+        *territory_domain,
         Not(And(
-            line_2a >= raw_2a,
-            line_2c >= raw_2c,
-            line_2a + line_2c == zmax(raw_2a + raw_2c, terr),
-            Implies(terr <= raw_2a + raw_2c, And(line_2a == raw_2a, line_2c == raw_2c)),
+            unattributed >= 0,
+            line_2d >= line_2b + terr,
+            Implies(terr <= raw_2a + raw_2c, unattributed == 0),
+            Implies(And(raw_2a == 0, raw_2c == 0), unattributed == terr),
         )),
+    ])
+    expect_counterexample("schedule-8812 additive territory add-back double-counts lines 2a and 2c", [
+        *territory_domain, terr == raw_2a + raw_2c, line_2b + raw_2a + raw_2c + terr > line_2d,
     ])

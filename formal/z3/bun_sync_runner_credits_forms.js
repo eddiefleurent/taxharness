@@ -207,6 +207,7 @@ function evalForm8815(c) {
           c.totInc,
           math,
           c.s911,
+          c.adoptOverride,
           c.territory,
         )
       : applyForm8815Exclusion(
@@ -217,9 +218,10 @@ function evalForm8815(c) {
           c.totInc,
           math,
           c.s911,
+          c.adoptOverride,
         );
   if (c.territory === undefined) {
-    const direct = calculateForm8815(effInput, params, c.magi, c.taxInt, math, c.s911);
+    const direct = calculateForm8815(effInput, params, c.magi, c.taxInt, math, c.s911, c.adoptOverride);
     if ((direct?.result.magiCents ?? 0) !== (applied.form8815?.magiCents ?? 0)) {
       throw new RangeError("calculateForm8815 default territoryAddBackCents mismatch");
     }

@@ -38,9 +38,11 @@ export function reconcileSchedule1AAndForm8863(
     const totalField = s1aYear.layout === "2026" ? s1aYear.fields.line44Total : s1aYear.fields.line38Total;
     const expectedTotal = s1aYear.layout === "2026" ? scheduleOneADeductionsCents(f) : f.obbbDeductionsCents;
     if (f.obbbDeductions) {
+      check(s1a, fields.line2aPuertoRicoExclusion, f.obbbDeductions.puertoRicoExclusionAddBackCents);
       check(s1a, fields.line2bForm2555Exclusion, f.obbbDeductions.form2555ExclusionAddBackCents);
       check(s1a, fields.line2cForm2555HousingDeduction, f.obbbDeductions.form2555HousingDeductionAddBackCents);
-      check(s1a, fields.line2eTotalAdjustments, f.obbbDeductions.section911AddBackCents);
+      check(s1a, fields.line2dForm4563Exclusion, f.obbbDeductions.form4563ExclusionAddBackCents);
+      check(s1a, fields.line2eTotalAdjustments, sumSafeCents([f.obbbDeductions.magiCents, -f.agiCents]));
       check(s1a, fields.line3Magi, f.obbbDeductions.magiCents);
     }
     check(s1a, totalField, expectedTotal);

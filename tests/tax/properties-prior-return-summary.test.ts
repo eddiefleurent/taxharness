@@ -1,7 +1,17 @@
 import { describe, expect, it } from "vitest";
+import { dispatchReasoningTool } from "../../src/mcp/core/reasoning-tools.js";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
-import { applyPriorReturnSummaryToInput, isPriorYear1040Text, parsePriorYear1040Text } from "../../src/tax/prior-return-summary.js";
+import { FiledPacketDraftSchema } from "../../src/tax/filed-packet-evidence.js";
+import {
+  applyPriorReturnSummaryToInput,
+  isPriorYear1040Text,
+  normalizePriorSummary,
+  parsePriorYear1040Text,
+  priorSummaryFromFiledPacket,
+  priorSummaryToDiffContext,
+} from "../../src/tax/prior-return-summary.js";
+import { buildMissingDocRadar } from "../../src/tax/quick-check-sections.js";
 import { runProperty } from "../helpers/property-harness.js";
 
 function parsed(text: string) {
@@ -191,5 +201,170 @@ describe("prior year return summary", () => {
     const merged = applyPriorReturnSummaryToInput(populated, incoming);
     expect(merged.priorShortTermLossCarryforwardCents).toBe(50_000);
     expect(merged.form2210).toEqual({ priorYearTaxCents: 99_000, priorYearAgiCents: 400_000 });
+  });
+
+  it("property: derives hadBrokerage from negative Line 7/7a, carryforwards, and zero-net Schedule D across text, filed packets, and check_gaps", () => {
+    const formatAmount = (cents: number, form: "negative" | "paren" | "plain") => {
+      const text = `${Math.floor(cents / 100).toLocaleString("en-US")}.${String(cents % 100).padStart(2, "0")}`;
+      if (form === "negative") return `-${text}`;
+      if (form === "paren") return `(${text})`;
+      return text;
+    };
+    const baseInput = {
+      taxYear: 2025 as const,
+      filingStatus: "single" as const,
+      state: "none" as const,
+      roundingMode: "cents" as const,
+      w2s: [{ id: "w1", owner: "primary" as const, employer: "Acme", box1WagesCents: 9_000_000, box2FedWithheldCents: 1_200_000 }],
+    };
+    runProperty({
+      name: "prior-1040-had-brokerage-capital-losses",
+      runs: 90,
+      baseSeed: 1040_7001,
+      generate: (rng) => ({
+        mode: rng.pick([
+          "loss_neg",
+          "loss_paren",
+          "loss_mfs",
+          "gain",
+          "zero_plain",
+          "zero_schedule_d",
+          "absent",
+          "st_carry",
+          "lt_carry",
+        ] as const),
+        lineLabel: rng.pick(["Line 7", "Line 7a"] as const),
+        cents: rng.int(100, 5_000_000),
+        carryForm: rng.pick(["negative", "paren", "plain"] as const),
+        currentLotsKind: rng.pick(["none", "zero_net_1099b", "zero_net_crypto"] as const),
+      }),
+      check: ({ mode, lineLabel, cents, carryForm, currentLotsKind }) => {
+        const lines = ["2024 Form 1040", "Line 11: 120,000.00", "Line 24: 18,000.00"];
+        if (mode === "loss_neg") lines.push(`${lineLabel}: ${formatAmount(cents, "negative")}`);
+        if (mode === "loss_paren") lines.push(`${lineLabel}: ${formatAmount(cents, "paren")}`);
+        if (mode === "loss_mfs") lines.push("Filing Status: Married filing separately", `${lineLabel}: -1,500.00`);
+        if (mode === "gain") lines.push(`${lineLabel}: ${formatAmount(cents, "plain")}`);
+        if (mode === "zero_plain") lines.push(`${lineLabel}: 0.00`);
+        if (mode === "zero_schedule_d") lines.push(`${lineLabel}: 0.00`, "Schedule D");
+        if (mode === "st_carry") lines.push(`Short-term capital loss carryover: ${formatAmount(cents, carryForm)}`);
+        if (mode === "lt_carry") lines.push(`Long-term capital loss carryforward: ${formatAmount(cents, carryForm)}`);
+        const prior1040Text = lines.join("\n");
+        const expectedPriorHad = mode !== "zero_plain" && mode !== "absent";
+        const { summary } = parsed(prior1040Text);
+        expect(summary.hadBrokerage).toBe(expectedPriorHad);
+
+        const zeroNetLots =
+          currentLotsKind === "none"
+            ? []
+            : [
+                {
+                  id: "lot-1",
+                  source: currentLotsKind === "zero_net_1099b" ? ("1099-b" as const) : ("crypto" as const),
+                  broker: "Broker Co",
+                  term: "short" as const,
+                  covered: true,
+                  description: "ETF",
+                  dateAcquired: "2025-01-10",
+                  dateSold: "2025-06-10",
+                  proceedsCents: cents,
+                  costBasisCents: cents,
+                },
+              ];
+        const currentInput = { ...baseInput, capitalLots: zeroNetLots };
+        const expectedPresent = currentLotsKind === "zero_net_1099b";
+        const radar = buildMissingDocRadar(currentInput, priorSummaryToDiffContext(summary)).find((c) => c.id === "brokerage");
+        expect(radar?.priorYearHad).toBe(expectedPriorHad);
+        expect(radar?.status).toBe(expectedPresent ? "present" : "missing");
+        expect(radar?.matchedCount).toBe(expectedPresent ? 1 : 0);
+
+        const gapsResult = dispatchReasoningTool("taxharness_check_gaps", { input: currentInput, prior1040Text });
+        expect(gapsResult.isError).toBeUndefined();
+        const gapsPayload = JSON.parse(gapsResult.content[0]?.text ?? "{}") as {
+          missingDocRadar: Array<{ id: string; status: string; matchedCount: number; priorYearHad?: boolean }>;
+        };
+        const mcpBrokerage = gapsPayload.missingDocRadar.find((c) => c.id === "brokerage");
+        expect(mcpBrokerage?.priorYearHad).toBe(expectedPriorHad);
+        expect(mcpBrokerage?.status).toBe(expectedPresent ? "present" : "not_reported");
+        expect(mcpBrokerage?.matchedCount).toBe(expectedPresent ? 1 : 0);
+      },
+    });
+  });
+
+  it("property: infers hadBrokerage for carryforwards in normalizePriorSummary and filed packets while honoring explicit false", () => {
+    const evidence = { page: 1, printedLabel: "Line", legibility: "clear" as const };
+    runProperty({
+      name: "prior-summary-and-filed-packet-had-brokerage",
+      runs: 80,
+      baseSeed: 1040_7002,
+      generate: (rng) => ({
+        packetKind: rng.pick([
+          "line7_neg",
+          "line7a_neg",
+          "line7_pos",
+          "line7_zero",
+          "schedule_d_zero",
+          "form_8949_zero",
+          "st_carry",
+          "lt_carry",
+          "wash_lot",
+          "none",
+        ] as const),
+        cents: rng.int(100, 3_000_000),
+      }),
+      check: ({ packetKind, cents }) => {
+        const lines: Array<{
+          form: "Form 1040" | "Schedule D" | "Form 8949";
+          line: string;
+          amountCents: number;
+          evidence: typeof evidence;
+        }> = [{ form: "Form 1040", line: "11", amountCents: 10_000_000, evidence }];
+        const carryovers: Record<string, unknown> = {};
+        if (packetKind === "line7_neg") lines.push({ form: "Form 1040", line: "7", amountCents: -Math.min(cents, 300_000), evidence });
+        if (packetKind === "line7a_neg") lines.push({ form: "Form 1040", line: "7a", amountCents: -Math.min(cents, 300_000), evidence });
+        if (packetKind === "line7_pos") lines.push({ form: "Form 1040", line: "7", amountCents: cents, evidence });
+        if (packetKind === "line7_zero") lines.push({ form: "Form 1040", line: "7", amountCents: 0, evidence });
+        if (packetKind === "schedule_d_zero") lines.push({ form: "Schedule D", line: "16", amountCents: 0, evidence });
+        if (packetKind === "form_8949_zero") lines.push({ form: "Form 8949", line: "A.h", amountCents: 0, evidence });
+        if (packetKind === "st_carry") carryovers.shortTermLossCarryforwardCents = cents;
+        if (packetKind === "lt_carry") carryovers.longTermLossCarryforwardCents = cents;
+        if (packetKind === "wash_lot") {
+          carryovers.deferredWashSaleLots = [
+            {
+              acquisitionId: "acq-1",
+              lossLotId: "loss-1",
+              securityKey: "VTI",
+              microShares: 1_000_000,
+              basisAdjustmentCents: cents,
+              tackedAcquiredDate: "2024-03-01",
+            },
+          ];
+        }
+        const packet = FiledPacketDraftSchema.parse({ taxYear: 2024, confirmed: true, lines, warnings: [], carryovers });
+        const expected = packetKind !== "line7_zero" && packetKind !== "none";
+        const fromPacket = priorSummaryFromFiledPacket(packet);
+        expect(fromPacket.hadBrokerage).toBe(expected);
+
+        const inferredSt = normalizePriorSummary({ shortTermLossCarryforwardCents: cents });
+        expect(inferredSt.hadBrokerage).toBe(true);
+        expect(normalizePriorSummary({ longTermLossCarryforwardCents: cents }).hadBrokerage).toBe(true);
+        expect(normalizePriorSummary({ deferredWashSaleBasisCents: cents }).hadBrokerage).toBe(true);
+        expect(normalizePriorSummary({ hadBrokerage: false, longTermLossCarryforwardCents: cents }).hadBrokerage).toBe(false);
+
+        const gaps = dispatchReasoningTool("taxharness_check_gaps", {
+          input: {
+            taxYear: 2025,
+            filingStatus: "single",
+            state: "none",
+            w2s: [{ id: "w1", owner: "primary", employer: "Acme", box1WagesCents: 8_000_000, box2FedWithheldCents: 1_000_000 }],
+          },
+          priorSummary: { priorTaxYear: 2024, longTermLossCarryforwardCents: cents },
+        });
+        expect(gaps.isError).toBeUndefined();
+        const payload = JSON.parse(gaps.content[0]?.text ?? "{}") as {
+          missingDocRadar: Array<{ id: string; status: string; priorYearHad?: boolean }>;
+        };
+        expect(payload.missingDocRadar.find((c) => c.id === "brokerage")).toMatchObject({ status: "not_reported", priorYearHad: true });
+      },
+    });
   });
 });

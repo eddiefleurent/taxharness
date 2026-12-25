@@ -85,7 +85,7 @@ const ResidenceRemainderInputSchema = z.object({
   propertyFmvCents: zeroCents,
   adjustedBasisCents: zeroCents,
   heldLongTerm: z.boolean().default(true),
-  qualifiedAppraisalObtained: z.boolean().default(true),
+  qualifiedAppraisalObtained: falseBool,
 });
 
 const MuseumArtGiftInputSchema = z.object({

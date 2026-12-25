@@ -26,14 +26,10 @@ export function schedule8812Exclusions(
     facts.form4563ExclusionCents !== undefined ||
     form2555AddBackCents > 0 ||
     territoryAddBackCents > 0;
-  const rawLine2aCents = line(facts.puertoRicoExcludedIncomeCents ?? 0);
-  const rawLine2cCents = line(facts.form4563ExclusionCents ?? 0);
-  const extraTerritoryCents = Math.max(0, sumSafeCents([territoryAddBackCents, -rawLine2aCents, -rawLine2cCents]));
-  const addExtraToLine2c = rawLine2cCents > 0 && rawLine2aCents === 0;
-  const line2aCents = addExtraToLine2c ? rawLine2aCents : sumSafeCents([rawLine2aCents, extraTerritoryCents]);
+  const line2aCents = line(facts.puertoRicoExcludedIncomeCents ?? 0);
   const line2bCents = Math.max(line(facts.form2555ExclusionCents ?? 0), form2555AddBackCents);
-  const line2cCents = addExtraToLine2c ? sumSafeCents([rawLine2cCents, extraTerritoryCents]) : rawLine2cCents;
-  const line2dCents = sumSafeCents([line2aCents, line2bCents, line2cCents]);
+  const line2cCents = line(facts.form4563ExclusionCents ?? 0);
+  const line2dCents = sumSafeCents([line2bCents, Math.max(sumSafeCents([line2aCents, line2cCents]), territoryAddBackCents)]);
   return { line2aCents, line2bCents, line2cCents, line2dCents, hasStructuredInputs };
 }
 
