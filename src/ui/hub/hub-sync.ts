@@ -207,8 +207,9 @@ export function createHubSync(options: HubSyncOptions) {
     keepMine: () =>
       resolve(async (at, remote) => {
         options.commitPending();
+        const explicitJson = localState(at)?.json;
         adopt(at, remote.head, canonicalJson(remote.input));
-        await push(at, true);
+        await push(at, true, explicitJson);
       }),
     hasUnsaved,
     leavingLosesEdits(): boolean {

@@ -9,7 +9,7 @@ import { createApp } from "../../src/server/app.js";
 import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
 import { createHubSync, type HubSyncStatus } from "../../src/ui/hub/hub-sync.js";
 import { Workspace } from "../../src/ui/workbench/Workspace.js";
-import { createHouseholdWithReturn, readHubReturnInput } from "../../src/workspace/hub.js";
+import { createHouseholdWithReturn, readHubReturnInput, updateHubReturn } from "../../src/workspace/hub.js";
 import { actUntil } from "../helpers/act-settle.js";
 import { mountStrict, setInputValue } from "../helpers/properties-ui-lifecycle-helpers.js";
 
@@ -246,6 +246,17 @@ describe("Workbench live sync from taxharness mcp", () => {
 
   it("Keep mine saves the local return as the newest revision", async () => {
     const view = await openHubReturn();
+    await makeConflict(view);
+    await view.click("Keep mine");
+    await waitStatus(view, "Saved");
+    expect(conflictBanner()).toBeNull();
+    expect(view.stored()).toEqual({ head: 3, wages: 6_100_000 });
+    expect(dollars(view.wages())).toBe(61_000);
+  });
+
+  it("Keep mine on a conflicted filed return persists local edits and clears the conflict", async () => {
+    const view = await openHubReturn();
+    updateHubReturn(view.root, view.id, 1, { status: "filed" }, NOW);
     await makeConflict(view);
     await view.click("Keep mine");
     await waitStatus(view, "Saved");
