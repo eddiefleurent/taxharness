@@ -1,9 +1,11 @@
 import { PDFDocument } from "pdf-lib";
 import { ingestDocuments, type IngestPipelineResult } from "../../src/pipeline/ingest.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import type { TaxReturnInput, TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
 import { documentsFor, nativeTranscription, PAGE_WIDTH_BASE, pageMarkerIndex } from "./conservation-scenarios.js";
 import {
   actualCounts,
+  canonicalTaxSignature,
   engineRecord,
   expectedCounts,
   nonAdvisoryWarnings,
@@ -34,8 +36,24 @@ function leakCheck(order: Observation[], docs: { content: Uint8Array | string }[
   }
 }
 
-function ingestedSections(ingested: IngestPipelineResult): Record<Kind, readonly EngineRecord[]> {
-  const { taxInput } = ingested;
+export function sectionsFromTaxInput(
+  taxInput: TaxReturnInput,
+  extras?: Pick<IngestPipelineResult, "isoExercises" | "esppTransfers" | "form1098s">,
+): Record<Kind, readonly EngineRecord[]> {
+  const form1095aRecords: EngineRecord[] = [];
+  if (taxInput.form8962?.months) {
+    taxInput.form8962.months.forEach((m, index) => {
+      if (m.enrollmentPremiumsCents > 0 || m.slcspCents > 0 || m.aptcCents > 0) {
+        form1095aRecords.push({
+          kind: "form_1095a",
+          month: index + 1,
+          enrollmentPremiumsCents: m.enrollmentPremiumsCents,
+          slcspCents: m.slcspCents,
+          aptcCents: m.aptcCents,
+        });
+      }
+    });
+  }
   return {
     w2: taxInput.w2s,
     "1099_int": taxInput.form1099Ints,
@@ -45,10 +63,44 @@ function ingestedSections(ingested: IngestPipelineResult): Record<Kind, readonly
     "1099_r": taxInput.form1099Rs,
     "1099_nec": taxInput.form1099Necs,
     "1099_misc": taxInput.form1099Miscs,
-    form_3921: ingested.isoExercises ?? [],
-    form_3922: ingested.esppTransfers ?? [],
-    form_1098: ingested.form1098s ?? [],
+    form_3921: extras?.isoExercises ?? taxInput.isoExercises ?? [],
+    form_3922: extras?.esppTransfers ?? [],
+    form_1098: extras?.form1098s ?? taxInput.form1098s ?? [],
+    "1099_g": taxInput.form1099Gs,
+    "1099_k": taxInput.form1099Ks,
+    w2_g: taxInput.formW2Gs,
+    form_1098e: taxInput.form1098Es,
+    "1099_q": taxInput.form1099Qs,
+    "1099_sa": taxInput.form1099SAs,
+    ssa_1099: taxInput.ssa1099s,
+    schedule_k1: taxInput.scheduleK1s ?? [],
+    form_1098t: taxInput.form8863?.students ?? [],
+    form_1095a: form1095aRecords,
+    "1099_ltc": taxInput.form1099Ltcs ?? [],
+    "1099_c": taxInput.form1099Cs ?? [],
   };
+}
+
+function ingestedSections(ingested: IngestPipelineResult): Record<Kind, readonly EngineRecord[]> {
+  return sectionsFromTaxInput(ingested.taxInput, ingested);
+}
+
+export function assertSupplementalConservation(
+  label: string,
+  taxInput: Pick<TaxReturnInputDraft, "isoBargainElementCents" | "scheduleA">,
+  supplemental: Pick<TaxReturnInputDraft, "isoBargainElementCents" | "scheduleA">,
+): void {
+  if (
+    (taxInput.isoBargainElementCents ?? 0) !== (supplemental.isoBargainElementCents ?? 0) ||
+    (taxInput.scheduleA?.mortgageInterestCents ?? 0) !== (supplemental.scheduleA?.mortgageInterestCents ?? 0) ||
+    (taxInput.scheduleA?.mortgageAverageBalanceCents ?? 0) !== (supplemental.scheduleA?.mortgageAverageBalanceCents ?? 0) ||
+    (taxInput.scheduleA?.mortgageInsurancePremiumsCents ?? 0) !== (supplemental.scheduleA?.mortgageInsurancePremiumsCents ?? 0) ||
+    (taxInput.scheduleA?.realEstateTaxesCents ?? 0) !== (supplemental.scheduleA?.realEstateTaxesCents ?? 0)
+  ) {
+    throw new Error(
+      `${label} tax input does not conserve ISO bargain element or Form 1098 totals (interest, average balance, PMI, real estate taxes)`,
+    );
+  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -75,13 +127,8 @@ function nativePdfFileData(raw: unknown): string {
   return fileData;
 }
 
-export async function runOrder(
-  family: Family,
-  order: Observation[],
-  recordFor: (o: Observation) => EngineRecord,
-  protos: Map<string, EngineRecord>,
-): Promise<RunView> {
-  const { docs } = await documentsFor(order, family.pack);
+export async function ingestObservations(order: Observation[], pack: Family["pack"] = "documents"): Promise<IngestPipelineResult> {
+  const { docs } = await documentsFor(order, pack);
   const catalog = new Map<number, Record<string, unknown>>();
   for (const o of order) {
     if (o.channel === "pdf") catalog.set(pageMarkerIndex(order, o), nativeTranscription(o));
@@ -115,7 +162,17 @@ export async function runOrder(
     },
   });
   const pdfPages = order.filter((o) => o.channel === "pdf").length;
-  if (fetches !== pdfPages * 2) throw new Error(`${family.id} made ${fetches} model calls for ${pdfPages} PDF pages`);
+  if (fetches !== pdfPages * 2) throw new Error(`made ${fetches} model calls for ${pdfPages} PDF pages`);
+  return ingested;
+}
+
+export async function runOrder(
+  family: Family,
+  order: Observation[],
+  recordFor: (o: Observation) => EngineRecord,
+  protos: Map<string, EngineRecord>,
+): Promise<RunView> {
+  const ingested = await ingestObservations(order, family.pack);
   const sections = ingestedSections(ingested);
   if (Object.entries(sections).some(([kind, records]) => kind !== family.kind && records.length > 0) || ingested.pagesNeedingReview) {
     throw new Error(`${family.id} ingested unexpected records or review pages`);
@@ -132,11 +189,7 @@ export async function runOrder(
   }
   const expectedRecords = slots(expected, protos);
   const supplemental = supplementalTaxInput(family.kind, expectedRecords);
-  if ((taxInput.isoBargainElementCents ?? 0) !== supplemental.isoBargainElementCents ||
-      (taxInput.scheduleA?.mortgageInterestCents ?? 0) !== (supplemental.scheduleA?.mortgageInterestCents ?? 0) ||
-      (taxInput.scheduleA?.realEstateTaxesCents ?? 0) !== (supplemental.scheduleA?.realEstateTaxesCents ?? 0)) {
-    throw new Error(`${family.id} tax input does not conserve ISO bargain element or Form 1098 totals`);
-  }
+  assertSupplementalConservation(family.id, taxInput, supplemental);
   const oracle = taxOf(family.kind, expectedRecords);
   return {
     order,
@@ -145,7 +198,7 @@ export async function runOrder(
     actual,
     verdict,
     tags,
-    taxSignature: JSON.stringify({ federal: pipeline.federal, state: pipeline.state }),
+    taxSignature: canonicalTaxSignature(pipeline),
     oracleSignature: oracle.signature,
     agiCents: pipeline.federal.agiCents,
     totalTaxCents: pipeline.federal.totalTaxCents,
