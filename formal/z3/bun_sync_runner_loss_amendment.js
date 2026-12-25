@@ -1,9 +1,11 @@
 import { studentLoanExclusionAddBackCents } from "../../src/tax/core/individual-adjustments.ts";
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
 import { taxParamsFor } from "../../src/tax/core/params.ts";
+import { Form5695InputSchema } from "../../src/tax/core/schemas-individual-breaks.ts";
 import { Form6781InputSchema, Form982InputSchema, NolCarryforwardInputSchema, Section1244InputSchema, TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
 import { calculateReturn } from "../../src/tax/engine.ts";
 import { calculateAmendment } from "../../src/tax/form-1040x.ts";
+import { calculateForm5695PartII } from "../../src/tax/form-5695.ts";
 import { evaluateOwnerPartThree, evaluateOwnerPartFour } from "../../src/tax/form-5329-ira-excess.ts";
 import { evaluateOwnerPartOne } from "../../src/tax/form-5329-part1.ts";
 import { calculateForm5329 } from "../../src/tax/form-5329.ts";
@@ -426,5 +428,10 @@ export function runLossAmendment(extraForms) {
     return { magiCents: out.result.magiCents };
   });
 
-  return { form982, form6781, section1244, nolCarryforward, form8615Worksheet, form5329Part1, form5329, form1040x, seBenefitsBusinesses, magiAddBacks };
+  const form5695 = (extraForms.form5695 ?? []).map((c) => {
+    const out = calculateForm5695PartII(Form5695InputSchema.parse(c.input), taxParamsFor(c.year ?? 2025, "single"), c.taxLimitCents ?? 10_000_000, makeLineMath(c.mode ?? "cents"));
+    return out ? { exteriorDoorsCreditCents: out.result.exteriorDoorsCreditCents, warningCodes: out.warnings.map((w) => w.code) } : null;
+  });
+
+  return { form982, form6781, section1244, nolCarryforward, form8615Worksheet, form5329Part1, form5329, form1040x, seBenefitsBusinesses, magiAddBacks, ...(extraForms.form5695 ? { form5695 } : {}) };
 }

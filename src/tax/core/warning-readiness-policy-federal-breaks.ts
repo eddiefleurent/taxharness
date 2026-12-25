@@ -81,4 +81,39 @@ export const FEDERAL_BREAKS_WARNING_READINESS_POLICY = {
     confirmLabel: "Confirm as accurate",
     confirmedSummary: "Separate 1099-MISC and Schedule C streams confirmed",
   },
+  FORM_4562_COST_SEG_STUDY_INCOMPLETE: {
+    disposition: "confirmable",
+    manualStep:
+      "Complete an engineering-based cost segregation study and set studyCompleted to true to claim accelerated depreciation, or confirm that depreciating the full building over its parent recovery period is intended.",
+    confirmLabel: "Confirm as accurate",
+    confirmedSummary: "Incomplete cost segregation study deferral confirmed",
+  },
+  CHARITABLE_RESIDENCE_REMAINDER_NO_APPRAISAL: {
+    disposition: "confirmable",
+    manualStep:
+      "Obtain a qualified appraisal under IRC section 170(f)(11)(C) and set qualifiedAppraisalObtained to true with Form 8283 Section B, or confirm that the disallowed residence remainder deduction is accurate.",
+    confirmLabel: "Confirm as accurate",
+    confirmedSummary: "Disallowed residence remainder gift without appraisal confirmed",
+  },
+  FORM_5695_EXTERIOR_DOORS_UNITEMIZED: {
+    disposition: "confirmable",
+    manualStep:
+      "Enter itemized per-door costs in exteriorDoorCostsCents for Form 5695 Part II, or confirm that the aggregate exterior door credit estimate is accurate.",
+    confirmLabel: "Confirm as accurate",
+    confirmedSummary: "Unitemized Form 5695 exterior door estimate confirmed",
+  },
+  AUGUSTA_RULE_DOCUMENTATION_MISSING: {
+    disposition: "confirmable",
+    manualStep:
+      "Document comparable fair-market rental rates and bona fide business meeting records for the Augusta rule entry, or confirm that the IRC section 280A(g) exclusion is not claimed.",
+    confirmLabel: "Confirm as accurate",
+    confirmedSummary: "Augusta rule documentation status confirmed",
+  },
+  SECTION_83I_ELECTION_WINDOW_EXCEEDED: {
+    disposition: "confirmable",
+    manualStep:
+      "Verify the IRC section 83(i) election date is within 30 days of the share acquisition date under IRC section 83(i)(4)(A), or confirm that deferral does not apply.",
+    confirmLabel: "Confirm as accurate",
+    confirmedSummary: "Section 83(i) election timing reviewed",
+  },
 } satisfies Record<string, WarningReadinessPolicy>;

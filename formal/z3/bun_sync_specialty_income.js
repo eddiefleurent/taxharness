@@ -177,7 +177,7 @@ for (let i = 0; i < cases.length; i += 1) {
     assertEq(i, c.kind, "totalAllowedPercentageDepletionCents", r.totalAllowedPercentageDepletionCents, e.totalAllowedPercentageDepletionCents);
     assertEq(i, c.kind, "depletionCarryforwardOutCents", r.depletionCarryforwardOutCents, e.depletionCarryforwardOutCents);
   } else if (c.kind === "vehiclesCostSeg") {
-    const [placedYear, bizUsePct, elected179, rawDep, fiveYr, bldgCost, parent179] = v;
+    const [placedYear, bizUsePct, elected179, rawDep, fiveYr, bldgCost, parent179, studyCompleted = true] = v;
     const w = [];
     const capRes = applyIrc280fPassengerAutoCap("passenger_auto", placedYear, 2025, bizUsePct, false, 0, 0, math.line(rawDep), p2025, math, w);
     const pre = applyIrc280fVehiclePreRules(
@@ -201,17 +201,17 @@ for (let i = 0; i < cases.length; i += 1) {
           priorDepreciationCents: 0,
           priorYearSection179CarryforwardCents: 0,
           bonusEligible: false,
-          costSegregation: { fiveYearCents: fiveYr, sevenYearCents: 0, fifteenYearCents: 0 },
+          costSegregation: { fiveYearCents: fiveYr, sevenYearCents: 0, fifteenYearCents: 0, studyCompleted },
         },
       ],
       math,
     );
     const fivePart = exp.expanded.find((x) => x.costSegComponent === "5yr");
-    const bldgPart = exp.expanded.find((x) => x.costSegComponent === "building");
+    const bldgPart = exp.expanded.find((x) => x.costSegComponent === "building") ?? (studyCompleted ? undefined : exp.expanded[0]);
     assertEq(i, c.kind, "cappedAutoDepCents", capRes.macrsCents, e.cappedAutoDepCents);
     assertEq(i, c.kind, "suvAllowed179Cents", pre.eligible179Cents, e.suvAllowed179Cents);
     assertEq(i, c.kind, "costSegFiveYearCents", fivePart?.asset.costBasisCents ?? 0, e.costSegFiveYearCents);
-    assertEq(i, c.kind, "costSegBuildingCents", bldgPart?.asset.costBasisCents ?? 0, e.costSegBuildingCents);
+    assertEq(i, c.kind, "costSegBuildingCents", math.line(bldgPart?.asset.costBasisCents ?? 0), e.costSegBuildingCents);
     assertEq(i, c.kind, "costSegFiveYear179Cents", fivePart?.asset.section179ElectedCents ?? 0, e.costSegFiveYear179Cents);
   } else if (c.kind === "healthExclusions") {
     const [grossAdb, days, costs, reimb, licensed, dp1, dp2, hiCost, hiVal, hiAccess] = v;

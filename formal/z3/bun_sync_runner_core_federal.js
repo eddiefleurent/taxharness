@@ -189,6 +189,7 @@ function evalCharitableGifts(c) {
               propertyFmvCents: c.rr.fmv,
               adjustedBasisCents: c.rr.basis,
               heldLongTerm: c.rr.lt,
+              qualifiedAppraisalObtained: c.rr.appraised ?? true,
             },
           }
         : {}),
@@ -250,6 +251,7 @@ function evalCharitableGifts(c) {
     warnAppraisal: warns.some((w) => w.code === "CHARITABLE_FORM_8283_APPRAISAL_REVIEW"),
     warnSectionA: warns.some((w) => w.code === "CHARITABLE_FORM_8283_SECTION_A_REVIEW"),
     warnCga1099R: warns.some((w) => w.code === "CHARITABLE_GIFT_ANNUITY_FORM_1099R_REVIEW"),
+    warnRrNoAppraisal: warns.some((w) => w.code === "CHARITABLE_RESIDENCE_REMAINDER_NO_APPRAISAL"),
   };
 }
 

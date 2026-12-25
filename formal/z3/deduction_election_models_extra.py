@@ -97,7 +97,7 @@ def _rental_safe_harbors_model(avg_stay, mat_part, basis, gross_rec, qual_maint,
 
 # 11. src/tax/schedule-c-safe-harbors.ts
 def _schedule_c_safe_harbors_model(
-    airfare, away_and_biz, dm_unit, dm_qty, has_afs, phone_amt, phone_pct, clothes_cost, clothes_ok, aug_days, aug_daily, mode: str, mutant: str | None = None
+    airfare, away_and_biz, dm_unit, dm_qty, has_afs, phone_amt, phone_pct, clothes_cost, clothes_ok, aug_days, aug_daily, mode: str, mutant: str | None = None, *, aug_documented=BoolVal(True)
 ):
     af_l = _line_nonneg(airfare, mode)
     travel_ded = If(away_and_biz, af_l, IntVal(0))
@@ -111,12 +111,20 @@ def _schedule_c_safe_harbors_model(
     clothes_ded = If(clothes_ok, cl_l, IntVal(0))
     ad_l = _line_nonneg(aug_daily, mode)
     aug_ded = (aug_days * ad_l) if mutant == "allow_augusta_schedule_c_deduction" else IntVal(0)
+    aug_masters = (
+        If(And(aug_days >= 1, aug_days <= 14), IntVal(1), IntVal(0))
+        if mutant == "ignore_augusta_documentation"
+        else If(And(aug_days >= 1, aug_days <= 14, aug_documented), IntVal(1), IntVal(0))
+    )
+    aug_doc_warn = If(And(aug_days > 0, ad_l > 0, Not(aug_documented)), IntVal(1), IntVal(0))
     fields = dict(
         travelDeltaCents=travel_ded,
         deMinimisDeductibleCents=dm_ded,
         utilitiesDeltaCents=phone_ded,
         workClothesDeductibleCents=clothes_ded,
         rentOtherPropertyDeltaCents=aug_ded,
+        augustaMastersExcluded=aug_masters,
+        augustaDocWarningCount=aug_doc_warn,
     )
     phone_mid = (
         And(2 * (100 * phone_ded - ph_l * phone_pct) <= 100, 2 * (100 * phone_ded - ph_l * phone_pct) > -100)
@@ -143,6 +151,8 @@ def _schedule_c_safe_harbors_model(
         Implies(clothes_ok, clothes_ded == cl_l),
         Implies(aug_days <= 14, aug_ded == 0),
         Implies(aug_days > 14, aug_ded == 0),
+        Implies(Not(aug_documented), aug_masters == 0),
+        Implies(And(aug_days > 0, ad_l > 0, Not(aug_documented)), aug_doc_warn == 1),
     )
     return fields, law
 

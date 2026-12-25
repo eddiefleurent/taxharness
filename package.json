@@ -44,6 +44,7 @@
     "lint:duplicates": "bun scripts/lint/lint-duplicates.ts",
     "lint:filesize": "bun scripts/lint/lint-filesize.ts",
     "lint:exports": "bun scripts/lint/lint-exports.ts",
+    "lint:schema-reachability": "bun scripts/lint/lint-schema-reachability.ts",
     "check:coverage-tracker": "bun scripts/verify/check-coverage-tracker.ts",
     "golden": "vitest run --reporter=dot tests/tax/vita-practice-2024-cash-md.test.ts tests/tax/vita-practice-2025.test.ts tests/tax/vita-practice-2025-q5.test.ts tests/tax/synthetic-investor-2025.test.ts tests/tax/golden.test.ts",
     "eval": "bun scripts/eval/eval-synthetic-colab.ts --smoke && bun scripts/eval/eval-native-pdf.ts",

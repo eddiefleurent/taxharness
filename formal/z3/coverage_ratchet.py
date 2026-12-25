@@ -36,7 +36,7 @@ UNANCHORED_CALCULATOR_BACKLOG: frozenset[str] = frozenset({
     "src/tax/federal-adjusted-income-fixed-point.ts",
 })
 # Shrink-only numeric ceiling for ENGINE_FACADE_INDIRECT_ALLOWLIST (lower as modules gain direct runners).
-MAX_ENGINE_FACADE_INDIRECT_ALLOWLIST = 16
+MAX_ENGINE_FACADE_INDIRECT_ALLOWLIST = 15
 
 _ES_FROM_IMPORT_RE = re.compile(
     r"""(?m)^\s*(?:import|export)\s+(?!type\b)(?:[^;\n]*?\bfrom\s+|\{[^;]*?\}\s*from\s+)["']([^"']+)["']""",
