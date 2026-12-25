@@ -176,7 +176,7 @@ async function main(): Promise<number> {
   const cliCategories = parseCategorySelection();
   const shard = process.argv.includes("--shard") ? parseShardSpec(argValue("--shard") ?? "") : undefined;
   const summaryOutFlag = process.argv.includes("--summary-out");
-  const summaryOutRaw = summaryOutFlag ? argValue("--summary-out") : undefined;
+  const summaryOutRaw = summaryOutFlag ? argValue("--summary-out") : process.env.TAXHARNESS_MUTATION_SUMMARY_OUT || undefined;
   if (summaryOutFlag && (summaryOutRaw === undefined || summaryOutRaw.trim().length === 0)) {
     throw new Error("--summary-out requires a non-empty file path");
   }

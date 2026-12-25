@@ -236,6 +236,17 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: PYTHONDONTWRITEBYTECODE=1 python3 -S formal/z3/proof_sync_gate.py --base "origin/$PR_BASE_REF"
 
+      - name: Prepare mutation shard summary path
+        if: startsWith(matrix.lane, 'mutation:')
+        env:
+          PR_CHECK_LANE: ${{ matrix.lane }}
+        run: |
+          set -euo pipefail
+          shard="${PR_CHECK_LANE#mutation:}"
+          index="${shard%/*}"
+          echo "MUTATION_SHARD_INDEX=${index}" >> "$GITHUB_ENV"
+          echo "TAXHARNESS_MUTATION_SUMMARY_OUT=${RUNNER_TEMP}/mutation-summary-${index}.json" >> "$GITHUB_ENV"
+
       - name: Run parallel PR check
         env:
           PR_BASE_REF: ${{ github.base_ref }}
@@ -243,6 +254,15 @@ jobs:
           TAXHARNESS_FAIL_ON_STDERR: "1"
           VITEST_FS_MODULE_CACHE: "0"
         run: bun scripts/verify/pr-check.ts --base "origin/$PR_BASE_REF" --lane "$PR_CHECK_LANE"
+
+      - name: Upload mutation shard summary
+        if: ${{ !cancelled() && startsWith(matrix.lane, 'mutation:') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-summary-${{ env.MUTATION_SHARD_INDEX }}
+          path: ${{ env.TAXHARNESS_MUTATION_SUMMARY_OUT }}
+          retention-days: 1
+          overwrite: true
 
   # Fast path: build dist and check bundle budgets so downstream jobs never wait
   # on static checks. This is also the workflow's single Bun-cache saver and
@@ -645,7 +665,8 @@ jobs:
   # pull requests this aggregates the `pr-check` lanes (one failed or cancelled lane
   # makes the whole job result non-success, and every push-only job is skipped);
   # everywhere else it requires the full sharded suite and expects `pr-check` to be
-  # skipped.
+  # skipped. `formal-mutation-summary` must succeed on every event, because it alone
+  # enforces the kill ceilings of modules split across mutation shards.
   verify:
     name: Typecheck, build, tests, formal checks, parity, E2E, eval, budgets
     needs:
@@ -704,7 +725,9 @@ jobs:
             "formal-mutation-summary:${FORMAL_MUTATION_SUMMARY}"; do
             job="${pair%%:*}"
             result="${pair#*:}"
-            if [ "${job}" = "pr-check" ]; then
+            if [ "${job}" = "formal-mutation-summary" ]; then
+              expected="success"
+            elif [ "${job}" = "pr-check" ]; then
               expected="${expected_pr}"
             else
               expected="${expected_push}"
@@ -879,11 +902,12 @@ jobs:
           name: mutation-summary-${{ matrix.shard }}
           path: ${{ runner.temp }}/mutation-summary-${{ matrix.shard }}.json
           retention-days: 1
+          overwrite: true
 
   formal-mutation-summary:
     name: Mutation fidelity summary
-    if: github.event_name != 'pull_request'
-    needs: [formal-mutation]
+    if: ${{ !cancelled() && (needs.pr-check.result == 'success' || needs.formal-mutation.result == 'success') }}
+    needs: [pr-check, formal-mutation]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

@@ -123,6 +123,9 @@ const PUSH_ONLY_JOBS = [
   "formal-mutation",
 ] as const;
 
+const EVERY_EVENT_JOB = "formal-mutation-summary";
+const VERIFIED_JOBS = ["pr-check", ...PUSH_ONLY_JOBS, EVERY_EVENT_JOB] as const;
+
 const SHA_PINNED_USES = /^[^@]+@[0-9a-f]{40}$/;
 
 function envVarFor(jobId: string): string {
@@ -240,13 +243,13 @@ describe("CI workflow: GitHub-hosted ubuntu-latest posture and PR fast path", ()
     if (verify === undefined) return;
     expect(verify.if).toBe("always()");
     expect(verify["runs-on"]).toBe("ubuntu-latest");
-    expect(needsList(verify)).toEqual(["pr-check", ...PUSH_ONLY_JOBS]);
+    expect(needsList(verify)).toEqual(VERIFIED_JOBS);
     for (const jobId of needsList(verify)) {
       expect(workflow.jobs[jobId], `verify needs unknown job ${jobId}`).not.toBeUndefined();
     }
     const step = jobSteps("verify").find((candidate) => candidate.name === "Verify all required checks succeeded");
     expect(step?.env?.EVENT_NAME).toBe("$" + "{{ github.event_name }}");
-    for (const jobId of ["pr-check", ...PUSH_ONLY_JOBS]) {
+    for (const jobId of VERIFIED_JOBS) {
       expect(step?.env?.[envVarFor(jobId)]).toBe(`\${{ needs.${jobId}.result }}`);
     }
   });
@@ -256,9 +259,9 @@ describe("verify aggregator behavior: PR accepts only pr-check, full-suite event
   function verifyRun(eventName: string, overrides: Record<string, string> = {}): { status: number | null; output: string } {
     const script = stepRun("verify", "Verify all required checks succeeded");
     const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, EVENT_NAME: eventName };
-    for (const jobId of ["pr-check", ...PUSH_ONLY_JOBS]) {
-      const isPrOnly = jobId === "pr-check";
-      const expected = (eventName === "pull_request") === isPrOnly ? "success" : "skipped";
+    for (const jobId of VERIFIED_JOBS) {
+      const runs = jobId === EVERY_EVENT_JOB || (eventName === "pull_request") === (jobId === "pr-check");
+      const expected = runs ? "success" : "skipped";
       env[envVarFor(jobId)] = expected;
     }
     for (const [jobId, result] of Object.entries(overrides)) env[envVarFor(jobId)] = result;
@@ -280,6 +283,8 @@ describe("verify aggregator behavior: PR accepts only pr-check, full-suite event
       { "pr-check": "skipped" },
       { build: "success" },
       { "e2e-browser": "failure" },
+      { "formal-mutation-summary": "failure" },
+      { "formal-mutation-summary": "skipped" },
     ];
     for (const overrides of overridesList) {
       const result = verifyRun("pull_request", overrides);
@@ -305,6 +310,8 @@ describe("verify aggregator behavior: PR accepts only pr-check, full-suite event
       ["merge_group", { "formal-verify": "cancelled" }],
       ["push", { "formal-mutation": "cancelled" }],
       ["workflow_dispatch", { "mcp-contracts": "failure" }],
+      ["push", { "formal-mutation-summary": "failure" }],
+      ["merge_group", { "formal-mutation-summary": "skipped" }],
     ];
     for (const [eventName, overrides] of cases) {
       const result = verifyRun(eventName, overrides);
