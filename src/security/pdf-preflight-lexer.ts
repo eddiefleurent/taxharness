@@ -43,13 +43,16 @@ export function skipComment(bytes: Uint8Array, offset: number, limit: number): n
   while (i < limit && bytes[i] !== 0x0a && bytes[i] !== 0x0d) i += 1;
   return i;
 }
-export function skipWsAndComments(bytes: Uint8Array, offset: number, limit: number): number {
+type ScanBudget = { remaining: number };
+export function skipWsAndComments(bytes: Uint8Array, offset: number, limit: number, scanBudget?: ScanBudget): number {
   let i = offset;
-  while (i < limit) {
+  while (i < limit && (!scanBudget || scanBudget.remaining > 0)) {
     const b = bytes[i] ?? 0;
-    if (isPdfSpace(b)) i += 1;
-    else if (b === PERCENT) i = skipComment(bytes, i, limit);
-    else break;
+    const cap = scanBudget ? Math.min(limit, i + scanBudget.remaining) : limit;
+    const next = isPdfSpace(b) ? i + 1 : b === PERCENT ? skipComment(bytes, i, cap) : -1;
+    if (next < 0) break;
+    if (scanBudget) scanBudget.remaining -= next - i;
+    i = next;
   }
   return i;
 }
@@ -134,7 +137,6 @@ function readDirectIntArray(bytes: Uint8Array, offset: number, limit: number): {
     i = num.end;
   }
 }
-
 function readFilterValue(bytes: Uint8Array, offset: number, limit: number): { filters: string[]; end: number } | null {
   let i = skipWsAndComments(bytes, offset, limit);
   if (i >= limit) return null;
@@ -156,7 +158,6 @@ function readFilterValue(bytes: Uint8Array, offset: number, limit: number): { fi
     i = parsed.end;
   }
 }
-
 type ByteRange = { start: number; end: number };
 function parseDictEnd(
   bytes: Uint8Array,
@@ -257,8 +258,14 @@ function readIntOrRef(bytes: Uint8Array, offset: number, limit: number): { value
   if (!num || num.value < 0) return null;
   return { value: num.value, ref: null, end: num.end };
 }
-export function findTopLevelDictEnd(bytes: Uint8Array, start: number, limit: number, excluded?: ByteRange[]): number {
-  const parsed = parseDictEnd(bytes, start, limit, -1, { remaining: limit - start + 2 }, null, excluded);
+export function findTopLevelDictEnd(
+  bytes: Uint8Array,
+  start: number,
+  limit: number,
+  excluded?: ByteRange[],
+  scanBudget?: ScanBudget,
+): number {
+  const parsed = parseDictEnd(bytes, start, limit, -1, scanBudget ?? { remaining: limit - start + 2 }, null, excluded);
   return parsed ? parsed.end : -1;
 }
 function skipArray(bytes: Uint8Array, start: number, limit: number): number {
@@ -279,13 +286,11 @@ function skipArray(bytes: Uint8Array, start: number, limit: number): number {
   }
   return -1;
 }
-
 function skipTokenTail(bytes: Uint8Array, start: number, limit: number): number {
   let end = start;
   while (end < limit && !isPdfSpace(bytes[end] ?? 0) && !isPdfDelimiter(bytes[end] ?? 0)) end += 1;
   return end;
 }
-
 export function skipPdfValue(bytes: Uint8Array, offset: number, limit: number): number {
   const i = skipWsAndComments(bytes, offset, limit);
   if (i >= limit) return -1;
@@ -298,7 +303,6 @@ export function skipPdfValue(bytes: Uint8Array, offset: number, limit: number): 
   const ref = readIndirectRef(bytes, i, limit);
   return ref ? ref.end : skipTokenTail(bytes, i + 1, limit);
 }
-
 function parseTrackedValue(bytes: Uint8Array, key: string, valStart: number, limit: number, info: ParsedDictInfo, dup: boolean): number {
   if (key === "Filter") {
     const filter = dup ? null : readFilterValue(bytes, valStart, limit);
@@ -350,7 +354,6 @@ function parseTrackedValue(bytes: Uint8Array, key: string, valStart: number, lim
   }
   return skipPdfValue(bytes, valStart, limit);
 }
-
 export function parseTopLevelDict(bytes: Uint8Array, start: number, end: number): ParsedDictInfo {
   const info: ParsedDictInfo = {
     filters: [],
@@ -382,18 +385,12 @@ export function parseTopLevelDict(bytes: Uint8Array, start: number, end: number)
     if (i >= limit) break;
     const parsed = readPdfName(bytes, i, limit);
     const valStart = parsed ? skipWsAndComments(bytes, parsed.end, limit) : limit;
-    if (!parsed || valStart >= limit) {
-      info.invalid = true;
-      break;
-    }
+    if (!parsed || valStart >= limit) return { ...info, invalid: true };
     const dup = seen.has(parsed.name);
     seen.add(parsed.name);
     if (parsed.name === "Type" && !dup) info.typeOffset = i;
     const next = parseTrackedValue(bytes, parsed.name, valStart, limit, info, dup);
-    if (next < 0) {
-      info.invalid = true;
-      break;
-    }
+    if (next < 0) return { ...info, invalid: true };
     i = next;
   }
   return info;

@@ -70,7 +70,8 @@ export function streamBodyAfter(
   onTooComplex: () => never,
   onTooLarge: () => never,
 ): { start: number; end: number; afterEndstream: number } | null {
-  const keywordOffset = skipWsAndComments(bytes, from, bytes.length);
+  const keywordOffset = skipWsAndComments(bytes, from, bytes.length, budget);
+  if (budget.remaining <= 0) onTooComplex();
   if (!matchesAt(bytes, keywordOffset, STREAM_BYTES)) return null;
   let start = keywordOffset + STREAM_BYTES.length;
   if (bytes[start] === 0x0d && bytes[start + 1] === 0x0a) start += 2;
@@ -79,7 +80,8 @@ export function streamBodyAfter(
   if (declaredLength !== null) {
     if (declaredLength < 0 || start + declaredLength > bytes.length) return null;
     const end = start + declaredLength;
-    const endstreamOffset = skipWsAndComments(bytes, end, bytes.length);
+    const endstreamOffset = skipWsAndComments(bytes, end, bytes.length, budget);
+    if (budget.remaining <= 0) onTooComplex();
     if (!matchesAt(bytes, endstreamOffset, ENDSTREAM_BYTES)) return null;
     return { start, end, afterEndstream: endstreamOffset + ENDSTREAM_BYTES.length };
   }
@@ -89,7 +91,7 @@ export function streamBodyAfter(
   for (;;) {
     if (end >= bytes.length) return null;
     if (matchesAt(bytes, end, ENDSTREAM_BYTES)) break;
-    if (--budget.remaining < 0) onTooComplex();
+    if (--budget.remaining <= 0) onTooComplex();
     if (end >= maxEnd) {
       if (end >= lastCandidate) return null;
       onTooLarge();
