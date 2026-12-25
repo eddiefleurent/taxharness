@@ -25,9 +25,36 @@ function normalizeStateCode(value: string | undefined): string {
 
 interface MuniInterestInput {
   readonly form1099Ints: ReadonlyArray<Pick<Form1099Int, "box8TaxExemptInterestCents" | "state" | "bondIssuerState">>;
-  readonly form1099Divs: ReadonlyArray<Pick<Form1099Div, "exemptInterestDividendsCents" | "inStateExemptInterestDividendsCents" | "state">>;
+  readonly form1099Divs: ReadonlyArray<
+    Pick<
+      Form1099Div,
+      | "exemptInterestDividendsCents"
+      | "inStateExemptInterestDividendsCents"
+      | "usTerritoryExemptInterestDividendsCents"
+      | "inStateMuniAssetPercent"
+      | "state"
+    >
+  >;
   readonly taxYear?: TaxYear;
 }
+
+interface DivSplitResult {
+  readonly taxableCents: number;
+  readonly exemptCents: number;
+  readonly unlabeled: boolean;
+  readonly territoryFundDisallowed: boolean;
+  readonly thresholdNotMet: boolean;
+  readonly thresholdUnverified: boolean;
+}
+
+const ZERO_DIV_SPLIT: DivSplitResult = {
+  taxableCents: 0,
+  exemptCents: 0,
+  unlabeled: false,
+  territoryFundDisallowed: false,
+  thresholdNotMet: false,
+  thresholdUnverified: false,
+};
 
 function resolvedIntIssuerState(form: Pick<Form1099Int, "state" | "bondIssuerState">, rule: StateMuniInterestRule): string {
   if (rule.useBondIssuerStateOnly) return normalizeStateCode(form.bondIssuerState);
@@ -58,24 +85,64 @@ function split1099Int(
 }
 
 function split1099Div(
-  form: Pick<Form1099Div, "exemptInterestDividendsCents" | "inStateExemptInterestDividendsCents" | "state">,
+  form: Pick<
+    Form1099Div,
+    | "exemptInterestDividendsCents"
+    | "inStateExemptInterestDividendsCents"
+    | "usTerritoryExemptInterestDividendsCents"
+    | "inStateMuniAssetPercent"
+    | "state"
+  >,
   rule: StateMuniInterestRule,
   taxYear?: TaxYear,
-): { taxableCents: number; exemptCents: number; unlabeled: boolean } {
+): DivSplitResult {
   const amount = Math.max(0, form.exemptInterestDividendsCents);
-  if (amount <= 0) return { taxableCents: 0, exemptCents: 0, unlabeled: false };
-  if (rule.treatment === "all_muni_exempt") return { taxableCents: 0, exemptCents: amount, unlabeled: false };
+  if (amount <= 0) return ZERO_DIV_SPLIT;
+  if (rule.treatment === "all_muni_exempt") return { ...ZERO_DIV_SPLIT, exemptCents: amount };
   const issuer = normalizeStateCode(form.state);
+  const issuerIsTerritory = FEDERALLY_EXEMPT_TERRITORIES.has(issuer);
+  const explicitTerritoryCents = Math.min(amount, Math.max(0, form.usTerritoryExemptInterestDividendsCents ?? 0));
+  const rawTerritoryCents = issuerIsTerritory ? amount : explicitTerritoryCents;
+  if (rule.disallowsTerritoryFundPassthrough) {
+    return { ...ZERO_DIV_SPLIT, taxableCents: amount, territoryFundDisallowed: rawTerritoryCents > 0 };
+  }
+  const remainingAfterTerritoryCents = sumSafeCents([amount, -rawTerritoryCents]);
   if (rule.treatment === "all_muni_taxable") {
-    if (FEDERALLY_EXEMPT_TERRITORIES.has(issuer)) return { taxableCents: 0, exemptCents: amount, unlabeled: false };
-    return { taxableCents: amount, exemptCents: 0, unlabeled: false };
+    return { ...ZERO_DIV_SPLIT, taxableCents: remainingAfterTerritoryCents, exemptCents: rawTerritoryCents };
   }
-  if (form.inStateExemptInterestDividendsCents !== undefined) {
-    const exemptCents = Math.min(amount, Math.max(0, form.inStateExemptInterestDividendsCents));
-    return { taxableCents: sumSafeCents([amount, -exemptCents]), exemptCents, unlabeled: false };
+  const hasExplicitInState = form.inStateExemptInterestDividendsCents !== undefined;
+  const rawInStateExemptCents = hasExplicitInState
+    ? Math.min(remainingAfterTerritoryCents, Math.max(0, form.inStateExemptInterestDividendsCents ?? 0))
+    : isExemptIssuer(issuer, rule, taxYear)
+      ? remainingAfterTerritoryCents
+      : 0;
+  const unlabeled =
+    !hasExplicitInState && !isExemptIssuer(issuer, rule, taxYear) && remainingAfterTerritoryCents > 0 && issuer.length === 0;
+  let allowedTerritoryCents = rawTerritoryCents;
+  let allowedInStateExemptCents = rawInStateExemptCents;
+  let thresholdNotMet = false;
+  let thresholdUnverified = false;
+  const thresholdSubjectCents = rule.thresholdAppliesToTerritoryDivs
+    ? sumSafeCents([rawTerritoryCents, rawInStateExemptCents])
+    : rawInStateExemptCents;
+  if (rule.minFundAssetPercent !== undefined && thresholdSubjectCents > 0) {
+    if (form.inStateMuniAssetPercent === undefined) {
+      thresholdUnverified = true;
+    } else if (form.inStateMuniAssetPercent < rule.minFundAssetPercent) {
+      allowedInStateExemptCents = 0;
+      if (rule.thresholdAppliesToTerritoryDivs) allowedTerritoryCents = 0;
+      thresholdNotMet = true;
+    }
   }
-  if (isExemptIssuer(issuer, rule, taxYear)) return { taxableCents: 0, exemptCents: amount, unlabeled: false };
-  return { taxableCents: amount, exemptCents: 0, unlabeled: issuer.length === 0 };
+  const exemptCents = sumSafeCents([allowedTerritoryCents, allowedInStateExemptCents]);
+  return {
+    taxableCents: sumSafeCents([amount, -exemptCents]),
+    exemptCents,
+    unlabeled,
+    territoryFundDisallowed: false,
+    thresholdNotMet,
+    thresholdUnverified,
+  };
 }
 
 function buildUnlabeledWarning(rule: StateMuniInterestRule, hasUnlabeledInt: boolean, hasUnlabeledDiv: boolean): EngineWarning {
@@ -124,8 +191,34 @@ export function stateMuniInterestSummary(
   const inStateExemptInterestCents = line(sumSafeCents([...intSplits.map((s) => s.exemptCents), ...divSplits.map((s) => s.exemptCents)]));
   const hasUnlabeledInt = intSplits.some((s) => s.unlabeled);
   const hasUnlabeledDiv = divSplits.some((s) => s.unlabeled);
-  const muniInterestWarnings: EngineWarning[] =
-    hasUnlabeledInt || hasUnlabeledDiv ? [buildUnlabeledWarning(rule, hasUnlabeledInt, hasUnlabeledDiv)] : [];
+  const name = stateName(rule.state);
+  const muniInterestWarnings: EngineWarning[] = [
+    ...(hasUnlabeledInt || hasUnlabeledDiv ? [buildUnlabeledWarning(rule, hasUnlabeledInt, hasUnlabeledDiv)] : []),
+    ...(divSplits.some((s) => s.territoryFundDisallowed)
+      ? [
+          {
+            code: "STATE_MUNI_TERRITORY_FUND_DISALLOWED" as const,
+            message: `${name} disallows state tax exemptions for Puerto Rico and other U.S. territory municipal obligations held indirectly through a mutual fund (only direct holdings on Form 1099-INT qualify); all Form 1099-DIV exempt-interest dividends were included in ${name} taxable income.`,
+          },
+        ]
+      : []),
+    ...(rule.minFundAssetPercent !== undefined && divSplits.some((s) => s.thresholdNotMet)
+      ? [
+          {
+            code: "STATE_MUNI_FUND_THRESHOLD_NOT_MET" as const,
+            message: `${name} requires a municipal bond mutual fund to hold at least ${rule.minFundAssetPercent}% in qualifying ${name}-exempt obligations; municipal dividend exclusions were disallowed for funds below ${rule.minFundAssetPercent}%.`,
+          },
+        ]
+      : []),
+    ...(rule.minFundAssetPercent !== undefined && divSplits.some((s) => s.thresholdUnverified)
+      ? [
+          {
+            code: "STATE_MUNI_FUND_THRESHOLD_UNVERIFIED" as const,
+            message: `${name} requires a municipal bond mutual fund to hold at least ${rule.minFundAssetPercent}% in qualifying ${name}-exempt obligations; set inStateMuniAssetPercent on Form 1099-DIV to confirm eligibility.`,
+          },
+        ]
+      : []),
+  ];
   return { outOfStateMuniInterestCents, inStateExemptInterestCents, taxableIntCents, taxableDivCents, muniInterestWarnings };
 }
 
@@ -148,7 +241,12 @@ interface MuniAmtOverlapInput {
   readonly form1099Divs: ReadonlyArray<
     Pick<
       Form1099Div,
-      "exemptInterestDividendsCents" | "inStateExemptInterestDividendsCents" | "box13SpecifiedPrivateActivityBondInterestCents" | "state"
+      | "exemptInterestDividendsCents"
+      | "inStateExemptInterestDividendsCents"
+      | "usTerritoryExemptInterestDividendsCents"
+      | "inStateMuniAssetPercent"
+      | "box13SpecifiedPrivateActivityBondInterestCents"
+      | "state"
     >
   >;
 }

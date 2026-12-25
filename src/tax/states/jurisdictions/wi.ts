@@ -257,7 +257,7 @@ export const WI_STATE_MODULE: StateModule<"WI"> = {
     } = chosen;
     const retirementCents = chosen.option.amountCents;
     const creditsRestricted = chosen.option.creditsRestricted;
-    const warnings: EngineWarning[] = [];
+    const warnings: EngineWarning[] = [...muni.muniInterestWarnings];
     if (!creditsRestricted && wiBoatOrRvChangesItemizedCredit(input, federal, math, standardDeductionCents)) {
       warnings.push({
         code: "WI_SECOND_HOME_BOAT_RV_REVIEW",
