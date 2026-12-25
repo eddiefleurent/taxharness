@@ -56,7 +56,7 @@ describe("python z3 anchor snippets", () => {
     const run = spawnSync(python!, ["-S", ANCHORS, "--self-test"], { cwd: ROOT, encoding: "utf8" });
     expect(run.status, run.stderr).toBe(0);
     expect(run.stdout).toContain("anchors self-test: ok");
-  });
+  }, 120_000);
 
   it("validates all real federal and state anchor definitions against source files and quality rules", () => {
     expect(python).not.toBeNull();

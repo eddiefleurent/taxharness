@@ -298,7 +298,6 @@ def audit_non_computational_allowlist(
     root: Path,
     sources: dict[str, str] | None = None,
     exceptions: dict[str, frozenset[str]] = STRUCTURAL_ALLOWLIST_EXCEPTIONS,
-    indicator_cache: dict[Path, frozenset[str]] | None = None,
 ) -> list[str]:
     """Audit every NON_COMPUTATIONAL_ALLOWLIST file for unauthorized tax arithmetic indicators."""
     problems: list[str] = []
@@ -311,16 +310,13 @@ def audit_non_computational_allowlist(
 
     for rel in sorted(allowlist):
         if sources is not None and rel in sources:
-            found = scan_computational_indicators(sources[rel])
+            text = sources[rel]
         else:
             path = root / rel
             if not path.is_file():
                 continue
-            found = None if indicator_cache is None else indicator_cache.get(path)
-            if found is None:
-                found = scan_computational_indicators(path.read_text())
-                if indicator_cache is not None:
-                    indicator_cache[path] = found
+            text = path.read_text()
+        found = scan_computational_indicators(text)
         if not found:
             if rel in exceptions:
                 problems.append(
