@@ -327,6 +327,32 @@ describe("Prior-year carryforward import properties", () => {
     expect(overriddenLotsOnly.carryforward.deferredWashSaleLots).toEqual([explicitOverrideLot]);
     expect(overriddenLotsOnly.carryforward.deferredWashSaleBasisCents).toBe(12_000);
 
+    const emptyLotsFederal = parsePriorYearCarryforward(
+      withScheduleD({ washSaleChains: { deferredBasisCarryforwardCents: 30_000 } }, { deferredWashSaleLots: [] }),
+    );
+    const emptyLotsResult = parsePriorYearCarryforward({
+      schemaVersion: CARRYFORWARD_SCHEMA_VERSION,
+      deferredWashSaleLots: [],
+      result: {
+        filingStatus: "single",
+        federal: {
+          taxYear: 2025,
+          agiCents: 9_000_000,
+          totalTaxCents: 1_100_000,
+          scheduleD: {
+            shortTermCapitalLossCarryforwardCents: 0,
+            longTermCapitalLossCarryforwardCents: 0,
+            washSaleChains: { deferredBasisCarryforwardCents: 30_000 },
+          },
+        },
+      },
+    });
+    for (const parsed of [emptyLotsFederal, emptyLotsResult]) {
+      expect(parsed.carryforward.deferredWashSaleBasisCents).toBe(30_000);
+      expect(parsed.carryforward.deferredWashSaleLots).toBeUndefined();
+      expect(parsed.warnings.some((w) => w.includes("deferred wash-sale basis"))).toBe(true);
+    }
+
     const rolloverReturn = calculateReturn({
       taxYear: 2025,
       filingStatus: "single",

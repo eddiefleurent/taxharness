@@ -244,7 +244,7 @@ export function parsePriorYearCarryforward(input: string | unknown): Carryforwar
       : undefined;
     deferredWashSaleBasisCents =
       data.deferredWashSaleBasisCents ??
-      (explicitWashLots !== undefined
+      (explicitWashLots && explicitWashLots.length > 0
         ? sumSafeCents(explicitWashLots.map((lot) => lot.basisAdjustmentCents))
         : (snapshotWashSaleBasisCents ?? 0));
     sumSafeCents([shortTermLossCarryforwardCents, longTermLossCarryforwardCents]);
