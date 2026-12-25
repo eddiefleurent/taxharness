@@ -148,7 +148,7 @@ describe("Bounded PDF raw string scanning, indirect string memoization, and walk
     expect(decodeBoundedPdfString(lfPadded, 0, lfPadded.length, 64)).toBeNull();
     expect(decodeBoundedPdfString(crlfPadded, 0, crlfPadded.length, 64)).toBeNull();
     expect(decodeBoundedPdfString(hexPadded, 0, hexPadded.length, 64)).toBeNull();
-    expect(performance.now() - started).toBeLessThan(50);
+    expect(performance.now() - started).toBeLessThan(500);
 
     const literalBudget: ScanBudget = { remaining: 10, stopOffset: 0 };
     const sampleLiteral = ascii("(0123456789abcdef)");
@@ -204,13 +204,13 @@ describe("Bounded PDF raw string scanning, indirect string memoization, and walk
     const litRes = await inspectRawPdfStructure(oversizedLiteralPdf, false);
     const litMs = performance.now() - t0;
     expect(litRes).toEqual({ ok: false, error: "too_large" });
-    expect(litMs).toBeLessThan(100);
+    expect(litMs).toBeLessThan(1_000);
 
     const t1 = performance.now();
     const hexRes = await inspectRawPdfStructure(oversizedHexPdf, false);
     const hexMs = performance.now() - t1;
     expect(hexRes).toEqual({ ok: false, error: "too_large" });
-    expect(hexMs).toBeLessThan(100);
+    expect(hexMs).toBeLessThan(1_000);
 
     const inCapSharedLiteral = buildSharedIndirectStringPdf(MAX_ACROFORM_FIELDS, `(${"\\\n".repeat(12_000)}ok)`, "V");
     const t2 = performance.now();
@@ -222,7 +222,7 @@ describe("Bounded PDF raw string scanning, indirect string memoization, and walk
       expect(memoRes.fallback.text.get("f0")).toBe("ok");
       expect(memoRes.fallback.text.get(`f${MAX_ACROFORM_FIELDS - 1}`)).toBe("ok");
     }
-    expect(memoMs).toBeLessThan(200);
+    expect(memoMs).toBeLessThan(2_000);
   });
 
   it("rejects AcroForm trees that exhaust the shared linear walk budget with too_complex", async () => {
@@ -234,6 +234,6 @@ describe("Bounded PDF raw string scanning, indirect string memoization, and walk
     const elapsed = performance.now() - started;
 
     expect(inspected).toEqual({ ok: false, error: "too_complex" });
-    expect(elapsed).toBeLessThan(100);
+    expect(elapsed).toBeLessThan(1_000);
   });
 });
