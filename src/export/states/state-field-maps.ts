@@ -119,6 +119,8 @@ export const VA_760_FIELDS = {
 
 export const MA_FORM1_FIELDS = {
   federalAgi: "b Total federal income from U.S. Form 1040, line 11a",
+  rentPaid: "line 14a. Enter the total qualified rent paid in 2025 in the box",
+  rentalDeduction: "line 14 rental deduction. line 14a divided by 2",
   taxableIncome: "line 21. Total Taxable 5.0% Income. Add lines 19 and 20",
   totalTax: "line 28. Total tax. Add lines 28a and 28b",
   limitedIncomeCredit: "line 29. Limited Income Credit (from worksheet)",
@@ -355,6 +357,8 @@ export function mapMaForm1Fields(input: TaxReturnInputDraft, s: StateReturnResul
   const ostc = otherStateCreditCentsOf(s);
   const prePtetTax = sumSafeCents([s.totalTaxCents, ptetApplied]);
   const optionalPairs: Array<readonly [string, number | undefined]> = [
+    [F.rentPaid, stateLineCents(s, "14a")],
+    [F.rentalDeduction, stateLineCents(s, "14")],
     [F.eitc, stateLineCents(s, "43")],
     [F.childFamilyCredit, stateLineCents(s, "46")],
     [F.otherRefundableCredits, ptetCreditTotalCentsOf(s)],

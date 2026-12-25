@@ -241,9 +241,29 @@ describe("property: Form 1098 Box 2 principal and Box 5 PMI propagation into Sch
       box10PropertyTaxesCents: 600_000,
     };
     const wBelowMfj = form1098ImportWarning([singleBelow], "mfj");
+    expect(wBelowMfj?.message).toContain("automatically populated Schedule A");
     expect(wBelowMfj?.message).toContain("Box 2 principal $500000.00");
     expect(wBelowMfj?.message).toContain("Box 5 PMI $2400.00");
     expect(wBelowMfj?.message).not.toContain("grandfathered pre-December 16, 2017");
+
+    const balanceOnly: Form1098Record = {
+      id: "1098-bal",
+      lender: "Balance Bank",
+      box1MortgageInterestCents: 0,
+      box2OutstandingPrincipalCents: 50_000_000,
+      box5MortgageInsurancePremiumsCents: 0,
+      box6PointsPaidCents: 0,
+      box10PropertyTaxesCents: 0,
+    };
+    const wBalanceOnly = form1098ImportWarning([balanceOnly], "mfj");
+    expect(wBalanceOnly?.message).toContain("Box 2 principal $500000.00");
+    expect(wBalanceOnly?.message).not.toContain("automatically populated Schedule A");
+
+    const pointsOnly: Form1098Record = { ...balanceOnly, id: "1098-pts", box6PointsPaidCents: 200_000 };
+    expect(form1098ImportWarning([pointsOnly], "mfj")?.message).toContain("automatically populated Schedule A");
+
+    const propTaxOnly: Form1098Record = { ...balanceOnly, id: "1098-tax", box10PropertyTaxesCents: 400_000 };
+    expect(form1098ImportWarning([propTaxOnly], "mfj")?.message).toContain("automatically populated Schedule A");
 
     const wAboveMfs = form1098ImportWarning([singleBelow], "mfs");
     expect(wAboveMfs?.message).toContain("grandfathered pre-December 16, 2017");

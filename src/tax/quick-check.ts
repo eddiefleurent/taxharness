@@ -1,6 +1,7 @@
 import { mulRateHalfUp, rateToRational, roundRationalHalfUpToCents, sumSafeCents } from "./core/money.js";
 import { type ReturnTaxParams, taxParamsFor } from "./core/params.js";
 import type { StateCode, TaxReturnInputDraft } from "./core/schemas.js";
+import { form1099MiscSeCents } from "./core/self-employment.js";
 import {
   EQUITY_COMP_WAGE_THRESHOLD_CENTS,
   ESTIMATED_PAYMENT_DUE_THRESHOLD_CENTS,
@@ -69,6 +70,51 @@ export function inferReturnBasics(input: TaxReturnInputDraft): InferredBasics {
     distinctW2OwnerCount,
     suggestFilingStatusCheck,
   };
+}
+
+function hasOtherSpouseEarnedIncome(input: TaxReturnInputDraft, w2Owners: ReadonlySet<"primary" | "spouse">): boolean {
+  if (w2Owners.size !== 1) return false;
+  const otherOwner: "primary" | "spouse" = w2Owners.has("primary") ? "spouse" : "primary";
+  const schCOwner = input.scheduleCOwner ?? "primary";
+  if (
+    (input.form1099Necs ?? []).some((nec) => (nec.owner ?? "primary") === otherOwner && (nec.box1NonemployeeCompensationCents ?? 0) > 0)
+  ) {
+    return true;
+  }
+  if ((input.scheduleCBusinesses ?? []).some((biz) => (biz.owner ?? "primary") === otherOwner)) {
+    return true;
+  }
+  if (otherOwner === "spouse" && (input.spouseScheduleCNetProfitCents ?? 0) !== 0) return true;
+  if (schCOwner === otherOwner && (input.scheduleCNetProfitCents ?? 0) !== 0) return true;
+  if ((input.form1099Miscs ?? []).some((misc) => (misc.owner ?? schCOwner) === otherOwner && form1099MiscSeCents(misc) > 0)) {
+    return true;
+  }
+  if (
+    (input.k1s ?? []).some(
+      (k1) =>
+        (k1.owner ?? "primary") === otherOwner &&
+        ((k1.selfEmploymentEarningsCents ?? 0) !== 0 || ((k1.entityType ?? "P") === "P" && (k1.nonpassiveIncomeCents ?? 0) > 0)),
+    )
+  ) {
+    return true;
+  }
+  if (
+    (input.scheduleK1s ?? []).some(
+      (k1) =>
+        (k1.owner ?? "primary") === otherOwner &&
+        ((k1.selfEmploymentEarningsCents ?? 0) !== 0 ||
+          (k1.form === "1065" &&
+            ((k1.guaranteedPaymentsCents ?? 0) > 0 ||
+              (k1.guaranteedPaymentsServicesCents ?? 0) > 0 ||
+              (!k1.limitedPartner && (k1.ordinaryBusinessCents ?? 0) > 0)))),
+    )
+  ) {
+    return true;
+  }
+  if ((input.qbiTrades ?? []).some((trade) => trade.seOwner === otherOwner && trade.qbiCents !== 0)) {
+    return true;
+  }
+  return false;
 }
 
 function buildClues(
@@ -162,13 +208,18 @@ function buildClues(
   }
 
   if (params.includesSpouseWages && w2s.length > 0 && inferred.distinctW2OwnerCount === 1) {
-    addClue(
-      "mfj_single_earner_w2",
-      "info",
-      "Only one spouse has W-2s on a joint return",
-      "Confirm whether the other spouse had any W-2s, 1099s, or other income to include.",
-      "#review-group-w2s",
+    const w2Owners = new Set(
+      w2s.flatMap((w2) => (!w2.ownerUncertain && (w2.owner === "primary" || w2.owner === "spouse") ? [w2.owner] : [])),
     );
+    if (!hasOtherSpouseEarnedIncome(input, w2Owners)) {
+      addClue(
+        "mfj_single_earner_w2",
+        "info",
+        "Only one spouse has W-2s on a joint return",
+        "Confirm whether the other spouse had any W-2s, 1099s, or other income to include.",
+        "#review-group-w2s",
+      );
+    }
   }
 
   const balanceDueCents = result ? Math.max(0, -result.federal.refundOrOwedCents) : 0;

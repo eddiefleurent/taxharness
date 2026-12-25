@@ -187,7 +187,8 @@ export function sanitizeSubmittedDiagnostics(
   const redact = (items: readonly Finding[]) =>
     items.map((item) => {
       const documentId = documentIds.get(item);
-      return { ...item, message: sanitize(item.message), ...(documentId ? { documentId } : {}) };
+      const issues = item.issues?.map((issue) => ({ ...issue, message: sanitize(issue.message) }));
+      return { ...item, message: sanitize(item.message), ...(issues ? { issues } : {}), ...(documentId ? { documentId } : {}) };
     });
   return { needsReview: redact(findings), warnings: redact(warnings) };
 }

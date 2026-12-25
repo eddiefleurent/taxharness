@@ -270,7 +270,19 @@ describe("Form 1099-MISC provenance, exports, dedupe, validation, and MCP guides
     });
     expect(deduped.form1099Miscs).toHaveLength(1);
 
-    const hints = unitSanityHints(input);
+    expect(unitSanityHints(input)).toEqual([]);
+    const dollarScaleMisc = calc({
+      form1099Miscs: [
+        {
+          id: "m-56-dollars",
+          payer: "Coast Medical & Boat",
+          box5FishingBoatProceedsCents: 1_200,
+          box6MedicalHealthCarePaymentsCents: 800,
+          box6SubjectToSeTax: true,
+        },
+      ],
+    }).input;
+    const hints = unitSanityHints(dollarScaleMisc);
     expect(hints.some((h) => h.includes("box5FishingBoatProceedsCents"))).toBe(true);
     expect(hints.some((h) => h.includes("box6MedicalHealthCarePaymentsCents"))).toBe(true);
 

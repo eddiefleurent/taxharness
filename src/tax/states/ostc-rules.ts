@@ -1,4 +1,5 @@
 import type { Rational } from "../core/money.js";
+import type { TaxYear } from "../core/schemas.js";
 import type { FilingStateCode } from "./types.js";
 
 type OstcDenominatorBasis = "state_agi" | "taxable_income" | "federal_agi";
@@ -10,6 +11,7 @@ export interface OstcRule {
   ratioScale?: bigint;
   minimumShare?: Rational;
   flatRate?: Rational;
+  flatRatesByYear?: Readonly<Record<TaxYear, Rational>>;
   excludedSources?: ReadonlySet<FilingStateCode>;
   otherStateTaxOnly?: ReadonlySet<FilingStateCode>;
   borderStates?: ReadonlySet<FilingStateCode>;
@@ -18,6 +20,13 @@ export interface OstcRule {
 const VA_BORDER_STATES: ReadonlySet<FilingStateCode> = new Set(["KY", "MD", "NC", "WV"]);
 const VA_MINIMUM_SHARE: Rational = { num: 1n, den: 1_000n };
 const PA_FLAT_RATE: Rational = { num: 307n, den: 10_000n };
+const IN_FLAT_RATES: Readonly<Record<TaxYear, Rational>> = {
+  2022: { num: 323n, den: 10_000n },
+  2023: { num: 315n, den: 10_000n },
+  2024: { num: 305n, den: 10_000n },
+  2025: { num: 300n, den: 10_000n },
+  2026: { num: 295n, den: 10_000n },
+};
 const WI_BORDER_TAX_ONLY: ReadonlySet<FilingStateCode> = new Set(["IA", "IL", "MI", "MN"]);
 
 const STATE_AGI_4DP: OstcRule = { denominator: "state_agi", capMethod: "proportional", ratioScale: 10_000n };
@@ -39,7 +48,7 @@ export const OSTC_RULES: Partial<Record<FilingStateCode, OstcRule>> = {
   IA: STATE_AGI_4DP,
   ID: STATE_AGI_4DP,
   IL: STATE_AGI_4DP,
-  IN: STATE_AGI_3DP,
+  IN: { denominator: "taxable_income", capMethod: "flat", flatRatesByYear: IN_FLAT_RATES },
   KS: STATE_AGI_4DP,
   KY: STATE_AGI_4DP,
   LA: STATE_AGI_4DP,
@@ -79,4 +88,8 @@ export const OSTC_RULES: Partial<Record<FilingStateCode, OstcRule>> = {
 
 export function ostcRuleFor(state: FilingStateCode): OstcRule | undefined {
   return OSTC_RULES[state];
+}
+
+export function flatRateForYear(rule: OstcRule | undefined, taxYear: TaxYear): Rational | undefined {
+  return rule?.flatRatesByYear?.[taxYear] ?? rule?.flatRate;
 }

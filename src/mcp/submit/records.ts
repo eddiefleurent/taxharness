@@ -63,6 +63,7 @@ import { applyBrokerWrapperSource, type EngineSaleEvidence, engineSaleEvidence, 
 import { strictSchema } from "./cents.js";
 import { DOCUMENT_METADATA_KEYS } from "./document-keys.js";
 import { type EngineSpecialForms, isNativeSpecialRow, storeEngineSpecial } from "./special.js";
+import { extractValidationDetails, hasUnexpectedNegativeCents, type SchemaValidationIssue } from "./validation-issues.js";
 
 export type Finding = {
   pageNumber?: number;
@@ -72,6 +73,7 @@ export type Finding = {
   pathDigest?: string | null;
   documentId?: string;
   fields?: string[];
+  issues?: SchemaValidationIssue[];
 };
 export type DocState = {
   pageNumber?: number;
@@ -170,20 +172,22 @@ export const NATIVE_ROW_SCHEMAS: Partial<Record<string, AnySchema>> = Object.fro
     scheduleK1s: ScheduleK1Extract,
   }).map(([key, schema]) => [key, strictSchema(schema)]),
 );
-function storeRow<T extends object>(schema: z.ZodType<T>, destination: NoInfer<T>[], raw: unknown) {
+type StoreOutcome<T extends object = object> =
+  { ok: true; record: T; batch?: EngineRecords } | { ok: false; issues: readonly z.core.$ZodIssue[] };
+function storeRow<T extends object>(schema: z.ZodType<T>, destination: NoInfer<T>[], raw: unknown): StoreOutcome<T> {
   const parsed = schema.safeParse(raw);
-  if (!parsed.success) return;
+  if (!parsed.success) return { ok: false, issues: parsed.error.issues };
   destination.push(parsed.data);
-  return parsed.data;
+  return { ok: true, record: parsed.data };
 }
 function storeBatch<T extends object>(
   schema: z.ZodType<T>,
   destination: NoInfer<T>[],
   raw: unknown,
   wrap: (record: T) => EngineRecords,
-): { record: T; batch?: EngineRecords } | undefined {
-  const record = storeRow(schema, destination, raw);
-  return record ? { record, batch: wrap(record) } : undefined;
+): StoreOutcome<T> {
+  const result = storeRow(schema, destination, raw);
+  return result.ok ? { ok: true, record: result.record, batch: wrap(result.record) } : result;
 }
 const PAYER_FIELDS: Record<string, string> = {
   w2s: "employer",
@@ -198,33 +202,6 @@ export function tagLocalLotId(id: string, pathDigest: string | null): string {
   return pathDigest ? `doc:${pathDigest.slice(0, 16)}:${id}` : id;
 }
 export { isRecord };
-
-const SIGNED_CENTS_KEYS = new Set<string>([
-  "proceedsCents",
-  "costBasisCents",
-  "adjustmentCents",
-  "gainLossCents",
-  "box5NetBenefitsCents",
-  "ordinaryBusinessCents",
-  "netRentalRealEstateCents",
-  "otherNetRentalCents",
-  "netShortTermCapitalGainCents",
-  "netLongTermCapitalGainCents",
-  "netSection1231GainCents",
-  "otherIncomeLossCents",
-  "selfEmploymentEarningsCents",
-  "amtAdjustmentCents",
-  "qbiIncomeCents",
-  "qbiPtpIncomeCents",
-]);
-function hasUnexpectedNegativeCents(value: unknown, key?: string): boolean {
-  if (typeof value === "number") {
-    return (key?.endsWith("Cents") === true && value < 0 && !SIGNED_CENTS_KEYS.has(key)) || (key?.endsWith("Micros") === true && value < 0);
-  }
-  if (Array.isArray(value)) return value.some((item) => hasUnexpectedNegativeCents(item, key));
-  if (isRecord(value)) return Object.entries(value).some(([entryKey, entryValue]) => hasUnexpectedNegativeCents(entryValue, entryKey));
-  return false;
-}
 
 export function isNativeRow(row: Record<string, unknown>): boolean {
   if ("payerOrEmployerName" in row || "box5AccountType" in row) return true;
@@ -307,7 +284,7 @@ export function engineRecord(
   const payerField = PAYER_FIELDS[key] ?? (key === "ssa1099s" || key === "form1099Qs" ? undefined : "payer");
   const baseId = `local-${docIndex}-${key}-${rowIndex}`;
   const id = typeof clean.id === "string" && clean.id ? clean.id : tagLocalLotId(baseId, key === "capitalLots" ? state.pathDigest : null);
-  const prepared: Record<string, unknown> = { ...clean, id };
+  const prepared: Record<string, unknown> = key === "ssa1099s" ? { ...clean } : { ...clean, id };
   const missingPayer = payerField && !(typeof prepared[payerField] === "string" && prepared[payerField].trim());
   if (!special && missingPayer) prepared[payerField] = "Unknown payer";
   const saleFinding = (message: string) => addFinding("box_total_mismatch", message);
@@ -315,8 +292,7 @@ export function engineRecord(
   if (key === "form1099Miscs") {
     for (const message of stripUnsupported1099MiscBoxes(prepared)) addFinding("unsupported_1099_misc_box", message);
   }
-  const wrap = (record: object | undefined): { record: object } | undefined => (record ? { record } : undefined);
-  const routes: Partial<Record<string, () => { record: object; batch?: EngineRecords } | undefined>> = {
+  const routes: Partial<Record<string, () => StoreOutcome>> = {
     w2s: () => storeBatch(StrictW2, sinks.w2s, prepared, (r) => ({ kind: "w2", records: [r] })),
     form1099Ints: () => storeBatch(Form1099IntSchema.strict(), sinks.form1099Ints, prepared, (r) => ({ kind: "1099_int", records: [r] })),
     form1099Divs: () => storeBatch(Form1099DivSchema.strict(), sinks.form1099Divs, prepared, (r) => ({ kind: "1099_div", records: [r] })),
@@ -332,7 +308,7 @@ export function engineRecord(
     ssa1099s: () => storeBatch(FormSSA1099Schema.strict(), sinks.ssa1099s, prepared, (r) => ({ kind: "ssa_1099", records: [r] })),
     capitalLots: () => {
       const { form8949Box: _box, ...lot } = prepared;
-      return wrap(storeRow(CapitalLotSchema.strict(), lots, lot));
+      return storeRow(CapitalLotSchema.strict(), lots, lot);
     },
     form1099Qs: () => storeBatch(Form1099QSchema.strict(), sinks.form1099Qs, prepared, (r) => ({ kind: "1099_q", records: [r] })),
     form1099Ltcs: () => storeEngineSpecial("form1099Ltcs", prepared, engineSpecial, docIndex),
@@ -356,13 +332,20 @@ export function engineRecord(
   };
   const route = routes[key];
   const stored = route?.();
-  if (!route || !stored) {
-    addFinding(
-      route ? "schema_validation" : "unsupported_form",
-      route
-        ? "Record failed schema validation and was not imported."
-        : `Form key ${key} has no TaxHarness draft field and was not imported.`,
-    );
+  if (!route) {
+    addFinding("unsupported_form", `Form key ${key} has no TaxHarness draft field and was not imported.`);
+    return;
+  }
+  if (!stored?.ok) {
+    const details = extractValidationDetails(stored ? stored.issues : []);
+    state.findings.push({
+      code: "schema_validation",
+      message: details.message,
+      path: `${key}[${rowIndex}]`,
+      pathDigest: state.pathDigest,
+      ...(details.fields.length > 0 ? { fields: details.fields } : {}),
+      ...(details.issues.length > 0 ? { issues: details.issues } : {}),
+    });
     return;
   }
   const { record, batch } = stored;

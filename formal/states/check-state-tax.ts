@@ -15,7 +15,7 @@ import { roundRatioToFourDecimals } from "../../src/tax/states/apportionment.js"
 import { hasWageReciprocity, isReverseCreditPair } from "../../src/tax/states/other-state-credit-warnings.js";
 import type { FilingStateCode } from "../../src/tax/states/types.js";
 import { NH_INTEREST_DIVIDENDS_EXEMPTION_CENTS, NH_INTEREST_DIVIDENDS_TAX_YEARS } from "../../src/tax/states/jurisdictions/nh-interest-dividends.js";
-import { WA_CAPITAL_GAINS_DEDUCTION_CENTS } from "../../src/tax/states/jurisdictions/wa-capgains.js";
+import { WA_CAPITAL_GAINS_DEDUCTION_CENTS, WA_CAPITAL_GAINS_MFS_DEFAULT_DEDUCTION_CENTS } from "../../src/tax/states/jurisdictions/wa-capgains.js";
 import { NORTHEAST_PLAINS_MOUNTAIN_STATES, verifyNortheastPlainsMountainApportionmentOracleState, type NortheastPlainsMountainState } from "./state-apportionment-northeast-plains-mountain-oracle.js";
 import { STATUTORY_BASELINE_STATES, verifyStatutoryApportionmentOracleState, type StatutoryBaselineState } from "./state-apportionment-oracle.js";
 import {
@@ -945,7 +945,7 @@ function verifyNoIncomeTaxWarningBoundaries(row: StateCase): number {
   const { state, taxYear, filingStatus } = row;
   let checks = 0;
   if (state === "WA") {
-    const threshold = WA_CAPITAL_GAINS_DEDUCTION_CENTS[taxYear];
+    const threshold = filingStatus === "mfs" ? WA_CAPITAL_GAINS_MFS_DEFAULT_DEDUCTION_CENTS[taxYear] : WA_CAPITAL_GAINS_DEDUCTION_CENTS[taxYear];
     for (const mode of modes) {
       const baseDraft: TaxReturnInputDraft = {
         taxYear, filingStatus, state, roundingMode: mode, ncEstimatedPaymentsCents: payment,

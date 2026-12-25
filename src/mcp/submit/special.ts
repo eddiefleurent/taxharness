@@ -1,3 +1,4 @@
+import type { z } from "zod";
 import type { NativeScheduleK1 } from "../../pipeline/native-pdf/native-schedule-k1.js";
 import {
   assembleSpecialForms,
@@ -61,17 +62,19 @@ export function isNativeSpecialRow(row: Record<string, unknown>): boolean {
 const StrictEngine1099LtcSchema = AcceleratedDeathBenefitsInputSchema.strict();
 const StrictEngine1099CSchema = Form982InputSchema.strict();
 
-function parseEngine1099Ltc(prepared: Record<string, unknown>): AcceleratedDeathBenefitsInput | undefined {
+type SpecialParseOutcome<T extends object = object> = { ok: true; record: T } | { ok: false; issues: readonly z.core.$ZodIssue[] };
+
+function parseEngine1099Ltc(prepared: Record<string, unknown>): SpecialParseOutcome<AcceleratedDeathBenefitsInput> {
   const { id: _id, payer: _payer, ...rest } = prepared;
   const candidate = { isPerDiem: false, viaticalSettlementProviderLicensed: false, form1099LtcReceived: true, ...rest };
   const parsed = StrictEngine1099LtcSchema.safeParse(candidate);
-  return parsed.success ? parsed.data : undefined;
+  return parsed.success ? { ok: true, record: parsed.data } : { ok: false, issues: parsed.error.issues };
 }
 
-function parseEngine1099C(prepared: Record<string, unknown>): Form982Input | undefined {
+function parseEngine1099C(prepared: Record<string, unknown>): SpecialParseOutcome<Form982Input> {
   const { id: _id, payer: _payer, ...rest } = prepared;
   const parsed = StrictEngine1099CSchema.safeParse(rest);
-  return parsed.success ? parsed.data : undefined;
+  return parsed.success ? { ok: true, record: parsed.data } : { ok: false, issues: parsed.error.issues };
 }
 
 export function storeEngineSpecial(
@@ -79,25 +82,25 @@ export function storeEngineSpecial(
   prepared: Record<string, unknown>,
   engineSpecial: EngineSpecialForms | undefined,
   docIndex = 0,
-): { record: object } | undefined {
-  if (!engineSpecial) return undefined;
+): SpecialParseOutcome {
+  if (!engineSpecial) return { ok: false, issues: [] };
   if (key === "form1099Ltcs") {
-    const record = parseEngine1099Ltc(prepared);
-    if (!record) return undefined;
-    engineSpecial.form1099Ltcs.push(record);
-    return { record };
+    const parsed = parseEngine1099Ltc(prepared);
+    if (!parsed.ok) return parsed;
+    engineSpecial.form1099Ltcs.push(parsed.record);
+    return parsed;
   }
   if (key === "scheduleK1s") {
     const parsed = ScheduleK1DetailSchema.safeParse(prepared);
-    if (!parsed.success) return undefined;
+    if (!parsed.success) return { ok: false, issues: parsed.error.issues };
     engineSpecial.scheduleK1s ??= [];
     engineSpecial.scheduleK1s.push({ record: parsed.data, docIndex });
-    return { record: parsed.data };
+    return { ok: true, record: parsed.data };
   }
-  const record = parseEngine1099C(prepared);
-  if (!record) return undefined;
-  engineSpecial.form1099Cs.push(record);
-  return { record };
+  const parsed = parseEngine1099C(prepared);
+  if (!parsed.ok) return parsed;
+  engineSpecial.form1099Cs.push(parsed.record);
+  return parsed;
 }
 
 type FindingLike = { pageNumber?: number; code: string; message: string; path?: string; pathDigest?: string | null };

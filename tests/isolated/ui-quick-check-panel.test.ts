@@ -308,7 +308,7 @@ describe("QuickCheckPanel", () => {
       ],
       scheduleA: {
         stateAndLocalTaxesCents: 400_000,
-        mortgageInterestCents: 500_000,
+        mortgageInterestCents: 800_000,
         charitableCashCents: 0,
         charitableNonCashCents: 0,
         medicalExpensesCents: 0,

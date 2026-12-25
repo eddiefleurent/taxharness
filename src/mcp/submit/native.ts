@@ -1,4 +1,3 @@
-import type { z } from "zod";
 import {
   FORM_1099_MISC_SE_TAX_REVIEW_WARNING,
   type NativePageExtraction,
@@ -17,6 +16,7 @@ import { type NativeAssemblyMeta, registerNativeBatchMeta } from "../../pipeline
 import type { PriorYearReturnSummary } from "../../tax/prior-return-summary.js";
 import { centsToNativeRow } from "./cents.js";
 import { type DocState, type Finding, isRecord, KIND_KEYS, NATIVE_ROW_SCHEMAS } from "./records.js";
+import { extractValidationDetails } from "./validation-issues.js";
 
 export function processNativeArrays(args: {
   nativeArrays: Record<string, unknown[]>;
@@ -157,16 +157,6 @@ export function processNativeArrays(args: {
   if (prior) priors.push(prior);
 }
 
-const FIELD_NAME = /^[A-Za-z][A-Za-z0-9]{0,59}$/;
-
-function rejectedFields(issues: readonly z.core.$ZodIssue[]): string[] {
-  const paths = issues.flatMap((issue) =>
-    issue.code === "unrecognized_keys" ? issue.keys.map((key) => [...issue.path, key]) : [issue.path],
-  );
-  const named = paths.filter((path) => path.every((part) => typeof part === "number" || FIELD_NAME.test(String(part))));
-  return [...new Set(named.map((path) => path.join(".")))].slice(0, 20);
-}
-
 export function appendValidatedNativeRow(
   key: string,
   rawRow: Record<string, unknown>,
@@ -181,12 +171,14 @@ export function appendValidatedNativeRow(
   if (rowSchema) {
     const parsedRow = rowSchema.safeParse(nativeRow);
     if (!parsedRow.success) {
+      const details = extractValidationDetails(parsedRow.error.issues);
       addFinding({
         code: "schema_validation",
-        message: "Record failed schema validation and was not imported.",
+        message: details.message,
         path: `${key}[${rowIndex}]`,
         pathDigest: state.pathDigest,
-        fields: rejectedFields(parsedRow.error.issues),
+        fields: details.fields,
+        ...(details.issues.length > 0 ? { issues: details.issues } : {}),
       });
       return;
     }
