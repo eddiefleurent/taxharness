@@ -51,6 +51,10 @@ const FORM_8606_FIELDS_2026 = {
   line18TaxableConversion: p2("6"),
 } as const;
 
+export function form8606FieldsForYear(taxYear: number) {
+  return taxYear >= 2026 ? FORM_8606_FIELDS_2026 : FORM_8606_FIELDS;
+}
+
 const RATIO_DIGITS = 5;
 
 export function form8606Ratio(basisCents: number, totalCents: number): { whole: string; decimal: string } {

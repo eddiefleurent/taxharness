@@ -35,6 +35,10 @@ const FORM_8962_FIELDS_2026 = {
   line29: p(95),
 } as const;
 
+export function form8962FieldsForYear(taxYear: number) {
+  return taxYear >= 2026 ? FORM_8962_FIELDS_2026 : FORM_8962_FIELDS;
+}
+
 export function form8962Triggered(_input: TaxReturnInput, result: TaxCalculationResult): boolean {
   return result.federal.form8962 !== undefined;
 }

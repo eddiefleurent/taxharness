@@ -1,7 +1,8 @@
 import { type FormSource, source } from "./acroform-packet-source-kit.js";
 import { FORM_1040_FIELDS } from "./federal/f1040-fields.js";
 import { FORM_1040_2026_FIELDS } from "./federal/f1040-fields-2026.js";
-import { SCHEDULE_1_FIELDS } from "./federal/f1040s1-fields.js";
+import { SCHEDULE_1_FIELDS, type Schedule1FieldMap } from "./federal/f1040s1-fields.js";
+import { SCHEDULE_1_2026_FIELDS } from "./federal/f1040s1-fields-2026.js";
 import { SCHEDULE_2_FIELDS } from "./federal/f1040s2-fields.js";
 import { SCHEDULE_2_2026_FIELDS } from "./federal/f1040s2-fields-2026.js";
 import { SCHEDULE_3_FIELDS } from "./federal/f1040s3-fields.js";
@@ -17,15 +18,22 @@ import {
 import { SCHEDULE_C_FIELDS } from "./federal/f1040sc-fields.js";
 import { SCHEDULE_C_FIELDS_2026 } from "./federal/f1040sc-fields-2026.js";
 import { SCHEDULE_D_FIELDS } from "./federal/f1040sd-fields.js";
-import { SCHEDULE_E_FIELDS } from "./federal/f1040se-field-defs.js";
-import { SCHEDULE_SE_FIELDS } from "./federal/f1040sse-fields.js";
+import { scheduleEFieldsForYear } from "./federal/f1040se-field-defs.js";
+import { scheduleSeFieldsForYear } from "./federal/f1040sse-fields.js";
 
 const rowFields = (count: number, row: (index: number) => { payer: string; amount: string }): string[] =>
   Array.from({ length: count }, (_, index) => Object.values(row(index))).flat();
 
-function sharedFederalScheduleSources(scheduleCSource: FormSource): readonly FormSource[] {
+interface SharedFederalScheduleFieldMaps {
+  readonly schedule1: Readonly<Schedule1FieldMap>;
+  readonly scheduleC: typeof SCHEDULE_C_FIELDS | typeof SCHEDULE_C_FIELDS_2026;
+  readonly scheduleE: ReturnType<typeof scheduleEFieldsForYear>;
+  readonly scheduleSe: ReturnType<typeof scheduleSeFieldsForYear>;
+}
+
+function sharedFederalScheduleSources(fields: SharedFederalScheduleFieldMaps): readonly FormSource[] {
   return [
-    source("f1040s1", "Schedule 1", SCHEDULE_1_FIELDS, [
+    source("f1040s1", "Schedule 1", fields.schedule1, [
       ["1", "line1TaxableStateTaxRefunds"],
       ["3", "line3BusinessIncome"],
       ["4", "line4OtherGainsLosses"],
@@ -58,18 +66,18 @@ function sharedFederalScheduleSources(scheduleCSource: FormSource): readonly For
         ],
       },
     ),
-    scheduleCSource,
+    source("f1040sc", "Schedule C", fields.scheduleC, [["31", "line31NetProfit"]], { copies: "sum" }),
     source("f1040sd", "Schedule D", SCHEDULE_D_FIELDS, [
       ["7", "line7NetShortTerm"],
       ["13", "line13CapGainDistributions"],
       ["15", "line15NetLongTerm"],
       ["16", "line16CombinedGainLoss"],
     ]),
-    source("f1040se", "Schedule E", SCHEDULE_E_FIELDS, [["41", "line41TotalIncomeOrLoss"]]),
+    source("f1040se", "Schedule E", fields.scheduleE, [["41", "line41TotalIncomeOrLoss"]]),
     source(
       "f1040sse",
       "Schedule SE",
-      SCHEDULE_SE_FIELDS,
+      fields.scheduleSe,
       [
         ["12", "line12SelfEmploymentTax"],
         ["13", "line13HalfSeTax"],
@@ -79,11 +87,18 @@ function sharedFederalScheduleSources(scheduleCSource: FormSource): readonly For
   ];
 }
 
-const scheduleCSource = (fields: typeof SCHEDULE_C_FIELDS | typeof SCHEDULE_C_FIELDS_2026): FormSource =>
-  source("f1040sc", "Schedule C", fields, [["31", "line31NetProfit"]], { copies: "sum" });
-
-const [SCH1, ...TAIL_SCHEDULES] = sharedFederalScheduleSources(scheduleCSource(SCHEDULE_C_FIELDS));
-const [SCH1_2026, ...TAIL_SCHEDULES_2026] = sharedFederalScheduleSources(scheduleCSource(SCHEDULE_C_FIELDS_2026));
+const [SCH1, ...TAIL_SCHEDULES] = sharedFederalScheduleSources({
+  schedule1: SCHEDULE_1_FIELDS,
+  scheduleC: SCHEDULE_C_FIELDS,
+  scheduleE: scheduleEFieldsForYear(2025),
+  scheduleSe: scheduleSeFieldsForYear(2025),
+});
+const [SCH1_2026, ...TAIL_SCHEDULES_2026] = sharedFederalScheduleSources({
+  schedule1: SCHEDULE_1_2026_FIELDS,
+  scheduleC: SCHEDULE_C_FIELDS_2026,
+  scheduleE: scheduleEFieldsForYear(2026),
+  scheduleSe: scheduleSeFieldsForYear(2026),
+});
 
 export const FEDERAL_FORM_SOURCES: readonly FormSource[] = [
   source("f1040", "Form 1040", FORM_1040_FIELDS, [

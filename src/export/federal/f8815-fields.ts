@@ -41,6 +41,10 @@ const FORM_8815_FIELDS_2026 = {
   line14ExcludableInterest: p1("f1_23[0]"),
 } as const;
 
+export function form8815FieldsForYear(taxYear: number) {
+  return taxYear >= 2026 ? FORM_8815_FIELDS_2026 : FORM_8815_FIELDS;
+}
+
 export function form8815Triggered(_input: TaxReturnInput, result: TaxCalculationResult): boolean {
   return (result.federal.form8815?.appliedExclusionCents ?? 0) > 0;
 }

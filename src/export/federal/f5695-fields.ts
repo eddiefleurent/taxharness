@@ -100,6 +100,10 @@ const FORM_5695_FIELDS_2026 = {
   line4CarryforwardToNextYear: p1("f1_6[0]"),
 } as const;
 
+export function form5695Fields2026() {
+  return FORM_5695_FIELDS_2026;
+}
+
 export function form5695Triggered(_input: TaxReturnInput, result: TaxCalculationResult): boolean {
   const form = result.federal.individualBreaks?.form5695;
   if (!form) return false;
