@@ -2,7 +2,8 @@ import { formatUsd, sumSafeCents } from "../core/index.js";
 import type { TaxReturnInput } from "../core/schemas.js";
 import type { ApportionedStateReturn, StateReturnLine, StateReturnResult } from "../core/state-types.js";
 import { summarizeMultiStateReturns } from "../states/apportionment.js";
-import { includedDivEntries, includedIntEntries } from "./line-provenance-support.js";
+import { njW2WagesCents } from "../states/client.js";
+import { includedDivEntries, includedIntEntries, includedW2Entries } from "./line-provenance-support.js";
 import { LineTrace } from "./line-provenance-trace.js";
 import type { LineProvenance } from "./line-provenance-types.js";
 
@@ -89,6 +90,42 @@ function genericStateRef(row: StateReturnLine, summaryFinals: ReadonlyMap<string
   return undefined;
 }
 
+function njLine15Facts(t: LineTrace, input: TaxReturnInput, row: StateReturnLine): string[] {
+  const entries = includedW2Entries(input);
+  const w2Facts = entries.map(({ w2, index }) => {
+    const usesBox16 = w2.state.trim().toUpperCase() === "NJ" && w2.box16StateWagesCents > 0;
+    return t.fact(
+      `w2.${index + 1}`,
+      `W-2 #${index + 1}`,
+      `input.w2s[${index}]`,
+      njW2WagesCents(w2),
+      usesBox16
+        ? "box 16 NJ state wages (includes NJ-taxable Box 12 codes E, F, G, S, W)"
+        : "box 1 wages plus NJ-taxable Box 12 codes E, F, G, S, W (excludes Code D)",
+    );
+  });
+  if (w2Facts.length === 0) {
+    return [t.fact("federal-wages", "Federal wages (Form 1040 line 1z)", "federal.wagesCents", row.amountCents, "no W-2 provided")];
+  }
+  const w2TotalCents = sumSafeCents(entries.map(({ w2 }) => njW2WagesCents(w2)));
+  const nonW2DeltaCents = sumSafeCents([row.amountCents, -w2TotalCents]);
+  if (nonW2DeltaCents !== 0) {
+    return [
+      ...w2Facts,
+      t.fact(
+        "non-w2-wages",
+        nonW2DeltaCents > 0 ? "Non-W-2 federal wage additions" : "Line rounding adjustment",
+        "federal.wagesCents",
+        nonW2DeltaCents,
+        nonW2DeltaCents > 0
+          ? "Form 1040 line 1b-1h items not already in W-2 state wages"
+          : "rounding difference between W-2 inputs and line 15",
+      ),
+    ];
+  }
+  return w2Facts;
+}
+
 const IN_RENTER_CAP_LABEL: Record<TaxReturnInput["filingStatus"], string> = {
   single: "$3,000",
   mfj: "$3,000",
@@ -112,6 +149,7 @@ export function buildPrintedStateLines(input: TaxReturnInput, s: StateRet, summa
     let from: string[] = [];
 
     const isInRenterLine = code === "IN" && (lineKey === "Sch 2 1" || lineKey === "Sch C 1");
+    const isNjWagesLine = code === "NJ" && lineKey === "15" && /\bwages\b/i.test(row.label);
     if (code === "NC" && lineKey === "12a") {
       const dedRefs = ["9", "9s", "10b", "11"].map((k) => printedFinals.get(k)).filter((id): id is string => id !== undefined);
       from = dedRefs.length > 0 ? dedRefs : [t.fact("nc-ded", "NC deductions", "input.state", row.amountCents)];
@@ -127,6 +165,8 @@ export function buildPrintedStateLines(input: TaxReturnInput, s: StateRet, summa
           `${IN_RENTER_CAP_LABEL[input.filingStatus]} cap under Ind. Code § 6-3-2-6`,
         ),
       ];
+    } else if (isNjWagesLine) {
+      from = njLine15Facts(t, input, row);
     } else {
       const ref = genericStateRef(row, summaryFinals);
       if (ref) from = [ref];
@@ -137,7 +177,11 @@ export function buildPrintedStateLines(input: TaxReturnInput, s: StateRet, summa
       from = fallbackRef ? [fallbackRef] : [t.fact("state", "Filing state", "input.state", undefined, code)];
     }
 
-    const citation = isInRenterLine ? `${form} ${lineKey}; Ind. Code § 6-3-2-6` : `${form} line ${lineKey}`;
+    const citation = isInRenterLine
+      ? `${form} ${lineKey}; Ind. Code § 6-3-2-6`
+      : isNjWagesLine
+        ? `${form} line ${lineKey}; N.J.S.A. 54A:5-1(a)`
+        : `${form} line ${lineKey}`;
     const stepId = t.step("line", `${code}.line.${lineKey}`, citation, row.label, from, row.amountCents);
     printedFinals.set(lineKey, stepId);
     out.push(t.build());

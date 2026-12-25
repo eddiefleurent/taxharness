@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { dispatchReasoningTool } from "../../src/mcp/core/reasoning-tools.js";
 import { makeLineMath } from "../../src/tax/core/line-math.js";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import { buildStateLines } from "../../src/tax/provenance/line-provenance-state.js";
 import { calculateStateReturn } from "../../src/tax/states/index.js";
+import { runProperty } from "../helpers/property-harness.js";
 
 const d = (dollars: number): number => Math.round(dollars * 100);
 
@@ -414,5 +417,157 @@ describe("NJ Line 15 wages from Box 16 and Box 12 (N.J.S.A. 54A:5-1(a), 54A:6-21
       expect(withSpouse.state, JSON.stringify(status)).toEqual(withoutSpouse.state);
       expect(withSpouse.state.lines.find((row) => row.line === "15")?.amountCents).toBe(d(65_000));
     }
+  });
+
+  it("does not double-count taxable SIMPLE, 403(b), or SEP excess already in NJ Box 16 or Box 12 fallback", () => {
+    runProperty({
+      name: "NJ Line 15 excess NJ-taxable pre-tax deferral non-double-counting",
+      runs: 40,
+      baseSeed: 0x6e_4a01,
+      generate: (rng) => ({
+        code: rng.pick(["S", "E", "F"] as const),
+        box1Dollars: rng.int(60_000, 140_000),
+        excessDollars: rng.int(500, 8_000),
+        useBox16: rng.bool(),
+        extraCareDollars: rng.pick([0, rng.int(500, 3_000)]),
+      }),
+      check: ({ code, box1Dollars, excessDollars, useBox16, extraCareDollars }) => {
+        const limitDollars = code === "S" ? 16_500 : 23_500;
+        const deferralDollars = limitDollars + excessDollars;
+        const stateWagesDollars = box1Dollars + deferralDollars;
+        const draft: TaxReturnInputDraft = {
+          taxYear: 2025,
+          state: "NJ",
+          filingStatus: "single",
+          primaryAge: 35,
+          ...(extraCareDollars > 0 ? { employerDependentCareBenefitsCents: d(extraCareDollars) } : {}),
+          w2s: [
+            {
+              id: "w2-excess",
+              owner: "primary",
+              employer: "Plan Corp",
+              state: useBox16 ? "NJ" : "NY",
+              box1WagesCents: d(box1Dollars),
+              box2FedWithheldCents: 0,
+              box16StateWagesCents: useBox16 ? d(stateWagesDollars) : 0,
+              box17StateWithheldCents: 0,
+              box12: [{ code, amountCents: d(deferralDollars) }],
+            },
+          ],
+        };
+        const result = calculateReturn(draft);
+        expect(result.federal.electiveDeferrals?.totalTaxableExcessAddBackCents).toBe(d(excessDollars));
+        expect(result.state.lines.find((row) => row.line === "15")?.amountCents).toBe(d(stateWagesDollars + extraCareDollars));
+        expect(result.state.lines.find((row) => row.line === "29")?.amountCents).toBe(d(stateWagesDollars + extraCareDollars));
+      },
+    });
+  });
+
+  it("includes excess 401(k) deferrals per owner without letting one spouse's SIMPLE cancel the other's 401(k) excess", () => {
+    const mfjSplit = calculateReturn({
+      taxYear: 2025,
+      state: "NJ",
+      filingStatus: "mfj",
+      primaryAge: 35,
+      spouseAge: 35,
+      w2s: [
+        {
+          id: "w2-p-simple",
+          owner: "primary",
+          employer: "Primary Co",
+          state: "NJ",
+          box1WagesCents: d(80_000),
+          box2FedWithheldCents: 0,
+          box16StateWagesCents: d(100_000),
+          box12: [{ code: "S", amountCents: d(20_000) }],
+        },
+        {
+          id: "w2-s-401k-1",
+          owner: "spouse",
+          employer: "Spouse A",
+          state: "NJ",
+          box1WagesCents: d(70_000),
+          box2FedWithheldCents: 0,
+          box16StateWagesCents: d(70_000),
+          box12: [{ code: "D", amountCents: d(15_000) }],
+        },
+        {
+          id: "w2-s-401k-2",
+          owner: "spouse",
+          employer: "Spouse B",
+          state: "NJ",
+          box1WagesCents: d(70_000),
+          box2FedWithheldCents: 0,
+          box16StateWagesCents: d(70_000),
+          box12: [{ code: "D", amountCents: d(12_000) }],
+        },
+      ],
+    });
+    expect(mfjSplit.federal.electiveDeferrals?.primary?.taxableExcessAddBackCents).toBe(d(3_500));
+    expect(mfjSplit.federal.electiveDeferrals?.spouse?.taxableExcessAddBackCents).toBe(d(3_500));
+    expect(mfjSplit.state.lines.find((row) => row.line === "15")?.amountCents).toBe(d(243_500));
+    expect(mfjSplit.state.lines.find((row) => row.line === "29")?.amountCents).toBe(d(243_500));
+  });
+
+  it("explains NJ Line 15 from W-2 wages rather than taxable income or total tax", () => {
+    const draft: TaxReturnInputDraft = {
+      taxYear: 2025,
+      state: "NJ",
+      filingStatus: "single",
+      primaryAge: 35,
+      employerDependentCareBenefitsCents: d(1_500),
+      w2s: [
+        {
+          id: "w2-nj-exp",
+          owner: "primary",
+          employer: "Garden State LLC",
+          state: "NJ",
+          box1WagesCents: d(80_000),
+          box2FedWithheldCents: 0,
+          box16StateWagesCents: d(100_000),
+          box17StateWithheldCents: 0,
+          box12: [{ code: "S", amountCents: d(20_000) }],
+        },
+      ],
+    };
+    const parsed = TaxReturnInputSchema.parse(draft);
+    const result = calculateReturn(parsed);
+    const njLine15 = buildStateLines(parsed, result).NJ?.find((row) => row.line === "15");
+    expect(njLine15?.amountCents).toBe(d(101_500));
+    expect(njLine15?.given.some((fact) => fact.source === "input.w2s[0]" && fact.amountCents === d(100_000))).toBe(true);
+    expect(njLine15?.given.some((fact) => fact.source === "federal.wagesCents" && fact.amountCents === d(1_500))).toBe(true);
+    expect(njLine15?.steps[0]?.from.every((id) => !id.includes("taxable-income") && !id.includes("total-tax"))).toBe(true);
+
+    const explained = dispatchReasoningTool("taxharness_explain_line", { input: draft, state: "NJ", line: "15" });
+    expect(explained.isError).toBeUndefined();
+    const payload = JSON.parse(explained.content[0]?.text ?? "{}") as {
+      line: { form: string; line: string; label: string; amountCents: number; given: Array<{ source: string; amountCents?: number }> };
+      graph: { upstream: Array<{ line: string }> };
+    };
+    expect(payload.line.form).toBe("Form NJ-1040");
+    expect(payload.line.line).toBe("15");
+    expect(payload.line.amountCents).toBe(d(101_500));
+    expect(payload.line.label).toMatch(/wages/i);
+    expect(payload.line.given.some((fact) => fact.source === "input.w2s[0]" && fact.amountCents === d(100_000))).toBe(true);
+    expect(payload.graph.upstream).toEqual([]);
+  });
+
+  it("explains NJ Line 15 from federal wages when there are no W-2s", () => {
+    const draft: TaxReturnInputDraft = {
+      taxYear: 2025,
+      state: "NJ",
+      filingStatus: "single",
+      employerDependentCareBenefitsCents: d(2_000),
+      w2s: [],
+    };
+    const explained = dispatchReasoningTool("taxharness_explain_line", { input: draft, state: "NJ", line: "15" });
+    expect(explained.isError).toBeUndefined();
+    const payload = JSON.parse(explained.content[0]?.text ?? "{}") as {
+      line: { amountCents: number; given: Array<{ source: string; amountCents?: number }> };
+      graph: { upstream: Array<{ line: string }> };
+    };
+    expect(payload.line.amountCents).toBe(d(2_000));
+    expect(payload.line.given.map((fact) => [fact.source, fact.amountCents])).toEqual([["federal.wagesCents", d(2_000)]]);
+    expect(payload.graph.upstream).toEqual([]);
   });
 });
