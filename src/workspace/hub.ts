@@ -373,7 +373,7 @@ export function deleteHubReturn(rawRoot: string, id: string, expectedRevision: n
   });
 }
 
-type HubReturnInput = ReturnType<typeof readEffectiveRevisionInput> & {
+export type HubReturnInput = ReturnType<typeof readEffectiveRevisionInput> & {
   entry: HubReturn;
   head: number;
   ref: WorkspaceRef;

@@ -2,7 +2,6 @@ import { type Context, Hono } from "hono";
 import type { AmendmentStateTemplateKey, OfficialIrsFormKey, OfficialStateTemplateKey } from "../export/index.js";
 import { evaluateExportReadiness } from "../export/index.js";
 import { mcpRoutes } from "../mcp/core/http.js";
-import { type ExtractionReview, extractionReviewReasons } from "../mcp/core/review-queue.js";
 import {
   bodyLimit,
   capRequestBody,
@@ -14,6 +13,7 @@ import {
   securityHeaders,
 } from "../security/index.js";
 import { TaxReturnInputSchema } from "../tax/core/schemas.js";
+import type { FilingReadinessReason } from "../tax/index.js";
 import { handleExportPdf, renderFilingPacketPdf } from "./export-pdf.js";
 import {
   type HubEnv,
@@ -85,7 +85,7 @@ export function createApp() {
   app.patch("/api/hub/households/:id", handleHubHouseholdRename);
   app.post("/api/hub/workspaces/:id/roll-forward", handleHubRollForward);
   app.post("/api/hub/workspaces/:id/workpaper", (c) =>
-    handleHubWorkpaper(c, (inner, input, extractionReviews) => loadFilingPacket(inner.req.url, inner.env, input, extractionReviews)),
+    handleHubWorkpaper(c, (inner, input, additionalReasons) => loadFilingPacket(inner.req.url, inner.env, input, additionalReasons)),
   );
   app.post("/api/hub/workpaper/verify", handleWorkpaperVerify);
   return app;
@@ -97,12 +97,15 @@ async function loadFilingPacket(
   url: string,
   env: Env,
   input: Record<string, unknown>,
-  extractionReviews?: readonly ExtractionReview[],
+  additionalReasons?: readonly FilingReadinessReason[],
 ): Promise<{ ok: true; pdf: Uint8Array } | { ok: false; error: string }> {
   const checked = TaxReturnInputSchema.safeParse(input);
   if (!checked.success) return { ok: false, error: "invalid_input" };
-  const additionalReasons = extractionReviews?.length ? extractionReviewReasons(extractionReviews) : undefined;
-  const rendered = await renderFilingPacketPdf(checked.data, { env, requestUrl: url, additionalReasons });
+  const rendered = await renderFilingPacketPdf(checked.data, {
+    env,
+    requestUrl: url,
+    additionalReasons: additionalReasons?.length ? additionalReasons : undefined,
+  });
   if (!rendered.ok) return { ok: false, error: rendered.error };
   return { ok: true, pdf: rendered.pdf };
 }

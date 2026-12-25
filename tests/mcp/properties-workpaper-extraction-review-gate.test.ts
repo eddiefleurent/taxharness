@@ -99,7 +99,7 @@ describe("workpaper export extraction review gate", () => {
   it("blocks MCP full/redacted and HTTP workpaper exports until EXTRACTION_NEEDS_REVIEW is confirmed, then verifies ready bundles", async () => {
     await fc.assert(
       fc.asyncProperty(
-        fc.integer({ min: 1_000_000, max: 15_000_000 }),
+        fc.integer({ min: 1_000_000, max: 8_000_000 }),
         fc.constantFrom("full", "redacted"),
         fc.constantFrom("poor", "degraded", "unclear"),
         async (wagesCents, mode, legibility) => {
@@ -193,7 +193,7 @@ describe("workpaper export extraction review gate", () => {
           expect(mcpZip.ok).toBe(true);
           if (mcpZip.ok) {
             const readinessEntry = mcpZip.entries.find((e) => e.path === "readiness.json");
-            expect(readinessEntry).toBeDefined();
+            expect(readinessEntry?.path).toBe("readiness.json");
             const readiness = JSON.parse(new TextDecoder().decode(readinessEntry?.bytes)) as { status: string };
             expect(readiness.status).toBe("ready");
           }

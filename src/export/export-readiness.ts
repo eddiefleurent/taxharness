@@ -1,9 +1,57 @@
+import type { EngineWarningCode } from "../tax/core/engine-warning.js";
 import type { TaxReturnInput, TaxReturnInputDraft } from "../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../tax/engine.js";
-import type { FilingReadinessOptions, FilingReadinessReason } from "../tax/index.js";
+import { type FilingReadinessOptions, type FilingReadinessReason, warningReadinessPolicy } from "../tax/index.js";
 import { hasOfficialAcroFormTemplates } from "./acroform-years.js";
 import { type ExportGateResult, evaluateExportGate } from "./export-gate.js";
 import { supportingFormDivergenceReasons } from "./federal/supporting-forms.js";
+
+const MAX_EXTRACTION_PAGES_IN_MESSAGE = 5;
+
+export const EXTRACTION_REVIEW_CODE = "EXTRACTION_NEEDS_REVIEW" satisfies EngineWarningCode;
+
+export interface ExtractionReview {
+  code: string;
+  message: string;
+  pathDigest: string | null;
+  pageNumber?: number;
+  revision?: number;
+  overflowCount?: number;
+}
+
+export interface ExtractionReviewReason extends FilingReadinessReason {
+  fieldPath: "reviewedWarnings";
+}
+
+export function isWarningReviewed(input: { reviewedWarnings?: unknown }, code: string): boolean {
+  return Array.isArray(input.reviewedWarnings) && input.reviewedWarnings.includes(code);
+}
+
+export function extractionReviewSummary(reviews: readonly ExtractionReview[]): string {
+  const pages = [...new Set(reviews.flatMap(({ pageNumber }) => (pageNumber === undefined ? [] : [pageNumber])))];
+  const named = pages.slice(0, MAX_EXTRACTION_PAGES_IN_MESSAGE).map((page) => `page ${page}`);
+  const where = [...named, ...(pages.length > named.length ? [`${pages.length - named.length} more`] : [])].join(", ");
+  const older = reviews.reduce((sum, { overflowCount = 0 }) => sum + overflowCount, 0);
+  const total = reviews.filter(({ overflowCount }) => overflowCount === undefined).length + older;
+  const subject = total === 1 ? "1 extraction finding needs" : `${total} extraction findings need`;
+  const unlisted =
+    older > 0 ? ` ${older} older finding(s) are no longer listed individually; recheck every submitted source document.` : "";
+  return `${subject} manual verification${where ? ` (${where})` : ""}.${unlisted} Check needs_review against the source, then call taxharness_workspace_confirm with confirmWarnings ["${EXTRACTION_REVIEW_CODE}"].`;
+}
+
+export function extractionReviewReasons(reviews: readonly ExtractionReview[]): ExtractionReviewReason[] {
+  if (reviews.length === 0) return [];
+  const policy = warningReadinessPolicy(EXTRACTION_REVIEW_CODE);
+  return [
+    {
+      code: EXTRACTION_REVIEW_CODE,
+      confirmable: true,
+      ...(policy?.confirmLabel ? { confirmLabel: policy.confirmLabel } : {}),
+      fieldPath: "reviewedWarnings",
+      message: extractionReviewSummary(reviews),
+    },
+  ];
+}
 
 interface ExportReadinessOptions extends FilingReadinessOptions {
   readonly mode?: "official" | "transfer-sheet";

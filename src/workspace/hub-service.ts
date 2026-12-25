@@ -1,10 +1,18 @@
+import {
+  EXTRACTION_REVIEW_CODE,
+  type ExtractionReviewReason,
+  extractionReviewReasons,
+  isWarningReviewed,
+} from "../export/export-readiness.js";
 import { stripRootSchema } from "../pipeline/input/parse-input.js";
 import { TAX_YEARS } from "../tax/core/schemas.js";
 import { diffReturns } from "./diff.js";
+import { branchExtractionReviews } from "./extraction-review.js";
 import {
   createHouseholdWithReturn,
   createHubReturn,
   HubNotFoundError,
+  type HubReturnInput,
   HubRuleError,
   hubWorkspaceRef,
   LabelSchema,
@@ -194,4 +202,16 @@ export function updateHubRunnerCheckoffs(root: string, workspaceId: string, rawD
   const parsed = RunnerDeltaSchema.safeParse(rawDelta);
   if (!parsed.success) throw new HubRuleError("Invalid runner checkoffs delta.");
   return saveRunnerDelta(requireHubWorkspaceRef(root, workspaceId), parsed.data);
+}
+
+export function pendingHubExtractionReviewReasons(
+  hubInput: Pick<HubReturnInput, "input" | "sidecar" | "ref" | "head" | "parent">,
+): ExtractionReviewReason[] {
+  if (isWarningReviewed(hubInput.input, EXTRACTION_REVIEW_CODE)) return [];
+  const reviews = branchExtractionReviews(hubInput.sidecar, {
+    ref: hubInput.ref,
+    head: { head: hubInput.head },
+    record: { revision: hubInput.head, parent: hubInput.parent },
+  });
+  return extractionReviewReasons(reviews);
 }
