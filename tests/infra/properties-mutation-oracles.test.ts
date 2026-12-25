@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { wrapFailFastRows } from "../../formal/mutation/mutant-worker.ts";
 import {
   AST_CHECK_RUNNER,
   assertCertifiedPayloadAlignment,
@@ -438,5 +439,21 @@ describe("mutation oracle crash classification properties", () => {
     const moneyReloads = reachability.reloadFilesFor("src/tax/core/money.ts");
     expect(moneyReloads).toContain("src/tax/states/client.ts");
     expect(moneyReloads).toContain("src/tax/core-engine.ts");
+  });
+
+  it("matches JSON array serialization parity for undefined, -0, and nested rows in wrapFailFastRows", () => {
+    const rows = [{ noHsa: true }, { noHsa: false }, { noHsa: false }];
+    const outputs: unknown[] = [undefined, { deduction: 0 }, { deduction: -0, note: undefined }];
+    const certifiedJson = JSON.parse(JSON.stringify(outputs)).map((item: unknown) => JSON.stringify(item));
+    const checked = new Set<string>();
+    const wrapped = wrapFailFastRows("hsa", rows, certifiedJson, checked);
+    const mapped = wrapped.map((_, idx) => outputs[idx]);
+    expect(mapped).toEqual(outputs);
+    expect(checked.has("hsa")).toBe(true);
+
+    const mismatchChecked = new Set<string>();
+    const wrappedMismatch = wrapFailFastRows("hsa", rows, certifiedJson, mismatchChecked);
+    expect(() => wrappedMismatch.map((_, idx) => (idx === 0 ? { deduction: 1 } : outputs[idx]))).toThrow(/hsa\[0\]/);
+    expect(mismatchChecked.has("hsa")).toBe(false);
   });
 });

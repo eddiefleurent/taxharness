@@ -155,7 +155,7 @@ function resolveCandidate(workerDir: string, importer: string, specifier: string
   return null;
 }
 
-function wrapFailFastRows(
+export function wrapFailFastRows(
   leafKey: string,
   rows: unknown[],
   expectedJson: readonly string[] | undefined,
