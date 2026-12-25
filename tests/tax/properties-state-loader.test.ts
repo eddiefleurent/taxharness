@@ -48,7 +48,7 @@ describe("Async state module loader parity", () => {
           description: "Index ETF",
           dateAcquired: "2020-01-01",
           dateSold: "2024-06-01",
-          proceedsCents: 60_000_000,
+          proceedsCents: 70_000_000,
           costBasisCents: 10_000_000,
           term: "long" as const,
         },

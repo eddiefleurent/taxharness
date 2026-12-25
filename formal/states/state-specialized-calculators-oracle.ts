@@ -511,33 +511,24 @@ function mnItemizedOracle(params: {
   gamblingLosses: number;
   gamblingWinnings: number;
 }): number {
-  const {
-    taxYear,
-    filingStatus,
-    mode,
-    agiCents,
-    medical,
-    realEstateTax,
-    personalPropertyTax,
-    otherTaxes,
-    mortgage,
-    investInt,
-    charityCash,
-    charityNonCash,
-    disaster,
-    gamblingLosses,
-    gamblingWinnings,
-  } = params;
-  const agi = Math.max(0, bigLine(agiCents, mode));
-  const med = Math.max(0, bigLine(medical, mode) - bigRational(agi, 10n, 100n, mode));
+  const { taxYear, filingStatus, mode } = params;
+  const agi = Math.max(0, bigLine(params.agiCents, mode));
+  const med = Math.max(0, bigLine(params.medical, mode) - bigRational(agi, 10n, 100n, mode));
   const propCap = filingStatus === "mfs" ? 500_000 : 1_000_000;
-  const propTax = Math.min(propCap, bigLine(realEstateTax, mode) + bigLine(personalPropertyTax, mode));
-  const taxes = propTax + bigLine(otherTaxes, mode);
-  const mort = bigLine(mortgage, mode);
-  const inv = bigLine(investInt, mode);
-  const charity = bigLine(charityCash, mode) + bigLine(charityNonCash, mode);
-  const casualty = bigLine(disaster, mode);
-  const gambling = Math.min(bigLine(gamblingLosses, mode), bigLine(gamblingWinnings, mode));
+  const propTax = Math.min(propCap, bigLine(params.realEstateTax, mode) + bigLine(params.personalPropertyTax, mode));
+  const taxes = propTax + bigLine(params.otherTaxes, mode);
+  const mort = bigLine(params.mortgage, mode);
+  const inv = bigLine(params.investInt, mode);
+  const rawCash = bigLine(params.charityCash, mode);
+  const rawNonCash = bigLine(params.charityNonCash, mode);
+  const charityFloor = taxYear >= 2026 ? bigRational(agi, 1n, 100n, mode) : 0;
+  const nonCashAfterFloor = Math.max(0, rawNonCash - charityFloor);
+  const cashAfterFloor = Math.max(0, rawCash - Math.max(0, charityFloor - rawNonCash));
+  const cashDed = Math.min(cashAfterFloor, bigRational(agi, 3n, 5n, mode));
+  const nonCashDed = Math.min(nonCashAfterFloor, bigRational(agi, 3n, 10n, mode), Math.max(0, bigRational(agi, 1n, 2n, mode) - cashDed));
+  const charity = cashDed + nonCashDed;
+  const casualty = bigLine(params.disaster, mode);
+  const gambling = Math.min(bigLine(params.gamblingLosses, mode), bigLine(params.gamblingWinnings, mode));
   const total = med + taxes + mort + inv + charity + casualty + gambling;
   const exempt = med + inv + casualty;
   const subject = Math.max(0, total - exempt);
@@ -612,10 +603,14 @@ function verifyMnItemizedOracle(): number {
           });
           const dedLine = res.state.lines.find((line) => line.line === "4");
           assert.ok(dedLine, `Expected MN line 4 for ${taxYear}/${filingStatus}/${mode}/${wagesCents}`);
+          const m1mCharity = res.state.lines.find((line) => line.line === "3b")?.amountCents ?? 0;
           if (dedLine.label.includes("M1SA")) {
             assert.equal(dedLine.amountCents, expected, `MN M1SA itemized ${taxYear}/${filingStatus}/${mode}/${wagesCents}`);
           } else {
-            assert.ok(dedLine.amountCents >= expected, `MN standard >= itemized ${taxYear}/${filingStatus}/${mode}/${wagesCents}`);
+            assert.ok(
+              dedLine.amountCents + m1mCharity >= expected,
+              `MN standard + M1M charity >= itemized ${taxYear}/${filingStatus}/${mode}/${wagesCents}`,
+            );
           }
           checks++;
         }

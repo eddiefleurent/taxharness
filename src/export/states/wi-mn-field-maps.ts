@@ -313,7 +313,7 @@ export function mapMnM1Fields(input: TaxReturnInputDraft, s: StateReturnResult, 
   const additions = sumSafeCents([line("M1M-1"), ptetAddbackCentsOf(s)]);
   const afterAdditions = sumSafeCents([fedAgi, additions]);
   const deduction = line("4");
-  const subtractions = sumSafeCents([line("3"), line("3a")]);
+  const subtractions = sumSafeCents([line("3"), line("3a"), line("3b")]);
   const depExemption = mnDependentExemptionCents(input, fedAgi);
   const totalSubtractions = sumSafeCents([deduction, depExemption, subtractions]);
   const tax = line("7");

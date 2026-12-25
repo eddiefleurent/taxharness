@@ -62,16 +62,23 @@ interface WaCapitalGainsResult {
   overThreshold: boolean;
 }
 
-export function calculateWaCapitalGains(input: TaxReturnInput, federal: StateFederalContext, math?: LineMath): WaCapitalGainsResult {
+function computeWaCapitalGains(
+  input: TaxReturnInput,
+  federal: StateFederalContext,
+  math?: LineMath,
+  grossLongTermOverrideCents?: number,
+): WaCapitalGainsResult {
   const line = (cents: number): number => (math ? math.line(cents) : cents);
   const deductionCents = waCapitalGainsDeductionCents(input, math);
   const federalLossCents = line(input.priorLongTermLossCarryforwardCents);
   const post2021LossCarryforwardCents =
     input.taxYear === 2022 ? 0 : Math.min(federalLossCents, line(input.waPost2021LossCarryforwardCents ?? 0));
   const grossLongTermCents =
-    input.waPost2021LossCarryforwardCents === undefined
-      ? Math.max(federal.netLongTermGainLossCents, waCurrentYearNetLongTermGainCents(input))
-      : sumSafeCents([federal.netLongTermGainLossCents, federalLossCents, -post2021LossCarryforwardCents]);
+    grossLongTermOverrideCents !== undefined
+      ? Math.max(0, sumSafeCents([Math.max(0, line(grossLongTermOverrideCents)), -post2021LossCarryforwardCents]))
+      : input.waPost2021LossCarryforwardCents === undefined
+        ? Math.max(federal.netLongTermGainLossCents, waCurrentYearNetLongTermGainCents(input))
+        : sumSafeCents([federal.netLongTermGainLossCents, federalLossCents, -post2021LossCarryforwardCents]);
   const exemptCents = Math.max(0, line(input.waExemptCapitalGainsCents ?? 0));
   const exemptLossOffsetCents = Math.max(0, line(input.waExemptLossOffsetCents ?? 0));
   const netNonExemptCents = Math.max(0, sumSafeCents([grossLongTermCents, -exemptCents, exemptLossOffsetCents]));
@@ -102,9 +109,11 @@ export function calculateWaCapitalGains(input: TaxReturnInput, federal: StateFed
   };
 }
 
-export function washingtonCapitalGainsWarnings(input: TaxReturnInput, federal: StateFederalContext, math?: LineMath): EngineWarning[] {
-  if (input.state !== "WA") return [];
-  const wa = calculateWaCapitalGains(input, federal, math);
+export function calculateWaCapitalGains(input: TaxReturnInput, federal: StateFederalContext, math?: LineMath): WaCapitalGainsResult {
+  return computeWaCapitalGains(input, federal, math);
+}
+
+function waCapitalGainsWarningsFor(input: TaxReturnInput, wa: WaCapitalGainsResult): EngineWarning[] {
   const warnings: EngineWarning[] = [];
   if (wa.overThreshold && !wa.confirmed) {
     warnings.push({
@@ -125,64 +134,109 @@ export function washingtonCapitalGainsWarnings(input: TaxReturnInput, federal: S
   return warnings;
 }
 
+export function washingtonCapitalGainsWarnings(input: TaxReturnInput, federal: StateFederalContext, math?: LineMath): EngineWarning[] {
+  if (input.state !== "WA") return [];
+  return waCapitalGainsWarningsFor(input, calculateWaCapitalGains(input, federal, math));
+}
+
+function waCapitalGainsLines(wa: WaCapitalGainsResult, line: (cents: number) => number): StateReturnLine[] {
+  return [
+    { line: "wa-gross", label: "Washington long-term capital gains (gross)", amountCents: line(wa.grossLongTermCents) },
+    ...(wa.post2021LossCarryforwardCents > 0
+      ? [
+          {
+            line: "wa-carryforward",
+            label: "Post-2021 long-term capital loss carryforward",
+            amountCents: line(wa.post2021LossCarryforwardCents),
+          },
+        ]
+      : []),
+    { line: "wa-exempt", label: "Exempt capital gains", amountCents: line(wa.exemptCents) },
+    ...(wa.exemptLossOffsetCents > 0
+      ? [{ line: "wa-exempt-loss", label: "Exempt capital loss add-back", amountCents: line(wa.exemptLossOffsetCents) }]
+      : []),
+    { line: "wa-deduction", label: "Washington standard deduction", amountCents: line(wa.deductionCents) },
+    ...(wa.otherDeductionsCents > 0
+      ? [
+          {
+            line: "wa-other-deductions",
+            label: "Washington statutory capital gains deductions",
+            amountCents: line(wa.otherDeductionsCents),
+          },
+        ]
+      : []),
+    { line: "wa-taxable", label: "Washington taxable capital gains", amountCents: line(wa.taxableAfterDeductionCents) },
+    { line: "wa-base", label: "Washington capital gains excise tax (7%)", amountCents: line(wa.baseTaxCents) },
+    ...(wa.surtaxCents > 0
+      ? [{ line: "wa-surtax", label: "Washington capital gains surtax (2.9% over $1,000,000)", amountCents: line(wa.surtaxCents) }]
+      : []),
+    { line: "wa-total", label: "Washington capital gains excise tax", amountCents: line(wa.taxCents) },
+  ];
+}
+
 export const WA_STATE_MODULE: StateModule<"WA"> = {
   code: "WA",
   calculate(input, federal, math) {
     const line = math.line;
     const scoped = input.state === "WA" ? input : { ...input, state: "WA" as const };
-    const warnings: EngineWarning[] = [...crossStateW2Warnings(scoped), ...washingtonCapitalGainsWarnings(scoped, federal, math)];
-    const estimatedPaymentsCents = line(input.stateEstimatedPaymentsCents?.WA ?? 0);
     const wa = calculateWaCapitalGains(input, federal, math);
-    let computedTaxCents = 0;
-    let taxableIncomeCents = 0;
-    let formName: string | null = null;
-    let lines: StateReturnLine[] = [];
-    if (wa.confirmed) {
-      computedTaxCents = wa.taxCents;
-      taxableIncomeCents = wa.taxableAfterDeductionCents;
-      formName = "Washington Capital Gains Excise Tax Return";
-      lines = [
-        { line: "wa-gross", label: "Washington long-term capital gains (gross)", amountCents: line(wa.grossLongTermCents) },
-        ...(wa.post2021LossCarryforwardCents > 0
-          ? [
-              {
-                line: "wa-carryforward",
-                label: "Post-2021 long-term capital loss carryforward",
-                amountCents: line(wa.post2021LossCarryforwardCents),
-              },
-            ]
-          : []),
-        { line: "wa-exempt", label: "Exempt capital gains", amountCents: line(wa.exemptCents) },
-        ...(wa.exemptLossOffsetCents > 0
-          ? [{ line: "wa-exempt-loss", label: "Exempt capital loss add-back", amountCents: line(wa.exemptLossOffsetCents) }]
-          : []),
-        { line: "wa-deduction", label: "Washington standard deduction", amountCents: line(wa.deductionCents) },
-        ...(wa.otherDeductionsCents > 0
-          ? [
-              {
-                line: "wa-other-deductions",
-                label: "Washington statutory capital gains deductions",
-                amountCents: line(wa.otherDeductionsCents),
-              },
-            ]
-          : []),
-        { line: "wa-taxable", label: "Washington taxable capital gains", amountCents: line(wa.taxableAfterDeductionCents) },
-        { line: "wa-base", label: "Washington capital gains excise tax (7%)", amountCents: line(wa.baseTaxCents) },
-        ...(wa.surtaxCents > 0
-          ? [{ line: "wa-surtax", label: "Washington capital gains surtax (2.9% over $1,000,000)", amountCents: line(wa.surtaxCents) }]
-          : []),
-        { line: "wa-total", label: "Washington capital gains excise tax", amountCents: line(wa.taxCents) },
-      ];
-    }
-    return specialTaxStateOutput({
+    const warnings: EngineWarning[] = [...crossStateW2Warnings(scoped), ...waCapitalGainsWarningsFor(scoped, wa)];
+    const estimatedPaymentsCents = line(input.stateEstimatedPaymentsCents?.WA ?? 0);
+    const formName = wa.confirmed ? "Washington Capital Gains Excise Tax Return" : null;
+    const lines = wa.confirmed ? waCapitalGainsLines(wa, line) : [];
+    const resident = specialTaxStateOutput({
       code: "WA",
       formName,
-      taxableIncomeCents,
-      computedTaxCents,
+      taxableIncomeCents: wa.confirmed ? wa.taxableAfterDeductionCents : 0,
+      computedTaxCents: wa.confirmed ? wa.taxCents : 0,
       estimatedPaymentsCents,
       lines,
       warnings,
       line,
     });
+    return {
+      ...resident,
+      ostcEligibleTaxCents: 0,
+      apportionment: {
+        worldwideIncomeCents: (entry) =>
+          entry.stateSourceIncomeCents !== undefined ? federal.agiCents : Math.max(0, wa.grossLongTermCents),
+        sourcedIncomeCents: (entry) => entry.stateSourceIncomeCents ?? entry.stateSourceLongTermCapitalGainCents,
+        ratioScale: 10_000n,
+        calculate(entry, ratio) {
+          const hasExplicitLtcg = entry.stateSourceLongTermCapitalGainCents !== undefined;
+          const worldwidePreCarryforwardLtcgCents = Math.max(0, sumSafeCents([wa.grossLongTermCents, wa.post2021LossCarryforwardCents]));
+          const allocatedLtcgCents = hasExplicitLtcg
+            ? entry.stateSourceLongTermCapitalGainCents
+            : math.applyRationalRate(worldwidePreCarryforwardLtcgCents, ratio.num, ratio.den);
+          const partWa = computeWaCapitalGains(input, federal, math, allocatedLtcgCents);
+          const warningWa =
+            hasExplicitLtcg || entry.apportionmentRatio !== undefined
+              ? partWa
+              : computeWaCapitalGains(
+                  input,
+                  federal,
+                  math,
+                  Math.min(worldwidePreCarryforwardLtcgCents, Math.max(0, line(entry.stateSourceIncomeCents ?? 0))),
+                );
+          const partWarnings = waCapitalGainsWarningsFor(scoped, warningWa);
+          const partWarningCodes = new Set(partWarnings.map((w) => w.code));
+          const residentWarningCodes = new Set(waCapitalGainsWarningsFor(scoped, wa).map((w) => w.code));
+          const excludeResidentWarningCodes = (["WA_CAPITAL_GAINS_EXCISE_TAX", "WA_CAPITAL_GAINS_MFS_DEDUCTION_SHARED"] as const).filter(
+            (code) => residentWarningCodes.has(code) && !partWarningCodes.has(code),
+          );
+          const addedWarnings = partWarnings.filter((w) => !residentWarningCodes.has(w.code));
+          return {
+            formName: "Washington Capital Gains Excise Tax Return",
+            taxableIncomeCents: partWa.confirmed ? line(partWa.taxableAfterDeductionCents) : 0,
+            totalTaxCents: partWa.confirmed ? line(partWa.taxCents) : 0,
+            ostcEligibleTaxCents: 0,
+            lines: partWa.confirmed ? waCapitalGainsLines(partWa, line) : [],
+            paymentLines: { withholding: "wa-withholding", estimated: "wa-estimated", refund: "wa-refund", owed: "wa-owed" },
+            ...(addedWarnings.length > 0 ? { warnings: addedWarnings } : {}),
+            ...(excludeResidentWarningCodes.length > 0 ? { excludeResidentWarningCodes } : {}),
+          };
+        },
+      },
+    };
   },
 };

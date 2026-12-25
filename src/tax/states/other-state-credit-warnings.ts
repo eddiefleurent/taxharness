@@ -86,9 +86,17 @@ export function otherStateCreditWarnings(entries: readonly StateResidency[], opt
 
 export function allocationWarnings(entries: readonly StateResidency[], ratios: readonly (Rational | undefined)[]): EngineWarning[] {
   const warnings: EngineWarning[] = [];
-  const moverRatios = ratios.filter((_, index) => entries[index]?.residency === "part_year");
+  const isWaLtcgOnlyPartYear = (entry: StateResidency | undefined): boolean =>
+    entry?.residency === "part_year" &&
+    entry.state === "WA" &&
+    entry.stateSourceIncomeCents === undefined &&
+    entry.apportionmentRatio === undefined &&
+    entry.stateSourceLongTermCapitalGainCents !== undefined;
+  const hasWaLtcgOnlyPartYear = entries.some((entry) => isWaLtcgOnlyPartYear(entry));
+  const moverRatios = ratios.filter((_, index) => entries[index]?.residency === "part_year" && !isWaLtcgOnlyPartYear(entries[index]));
   const millionths = moverRatios.reduce((t, r) => (r ? t + (r.num * 1_000_000n + r.den / 2n) / r.den : t), 0n);
-  if (moverRatios.length > 1 && moverRatios.every((ratio) => ratio !== undefined) && (millionths < 999_900n || millionths > 1_000_100n)) {
+  const ratioOutOfBounds = hasWaLtcgOnlyPartYear ? millionths > 1_000_100n : millionths < 999_900n || millionths > 1_000_100n;
+  if (moverRatios.length > 1 && moverRatios.every((ratio) => ratio !== undefined) && ratioOutOfBounds) {
     warnings.push({
       code: "STATE_APPORTIONMENT_RATIO_TOTAL",
       message: "Part-year state ratios do not add up to about 100%. Review state income sourcing and adjustments.",
