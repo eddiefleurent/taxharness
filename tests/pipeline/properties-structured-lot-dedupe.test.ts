@@ -535,10 +535,10 @@ describe("structured lot deduplication requires verified account identity", () =
     const opts = { taxYear: 2025, filingStatus: "mfj", state: "NC", roundingMode: "cents" } as const;
     const baseI = await ingestDocuments([docA], "e2e-csv-a", 2025, OFFLINE_CONFIG);
     const baseL = await runLocalDeterministicIngest([fileA], opts);
-    expect(baseI.recordSources.capitalLots).toEqual({ 0: { uploadIndex: 0 }, 1: { uploadIndex: 0 } });
+    expect(baseI.recordSources.capitalLots).toEqual({ 0: { uploadIndex: 0, format: "csv" }, 1: { uploadIndex: 0, format: "csv" } });
     expect(baseL.kind).toBe("local");
     if (baseL.kind !== "local") return;
-    expect(baseL.data.recordSources.capitalLots).toEqual({ 0: { uploadIndex: 0 }, 1: { uploadIndex: 0 } });
+    expect(baseL.data.recordSources.capitalLots).toEqual({ 0: { uploadIndex: 0, format: "csv" }, 1: { uploadIndex: 0, format: "csv" } });
     for (const rev of [false, true]) {
       const docs = rev ? [docB, docA] : [docA, docB];
       const files = rev ? [fileB, fileA] : [fileA, fileB];

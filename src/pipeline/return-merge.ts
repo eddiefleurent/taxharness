@@ -268,18 +268,23 @@ export function mergeDraftBatch(base: DraftMergeBase, batch: DraftMergeBatch, op
     lots.rows !== undefined
       ? reconcileCrossBatchKind({
           kind: "capitalLots",
-          existingCount: base.taxInput.capitalLots?.length ?? 0,
+          existingCount: lots.survivingExistingCount,
           merged: lots.rows,
           sources: lots.sources,
+          keptIncoming: lots.keptIncoming,
         })
       : undefined;
   const finalLotRows =
-    reconciledLots && (reconciledLots.added > 0 || reconciledLots.supersededExisting.length > 0) ? reconciledLots.records : lots.rows;
+    reconciledLots &&
+    (reconciledLots.added > 0 || reconciledLots.supersededExisting.length > 0 || reconciledLots.supersededIncoming.length > 0)
+      ? reconciledLots.records
+      : lots.rows;
   if (finalLotRows !== undefined) assertCapitalLotLimit(finalLotRows);
   recordsAdded += reconciledLots ? reconciledLots.added : lots.added;
   duplicatesSkipped += lots.skipped;
   skippedSources.capitalLots = [...lots.skippedRecords, ...(reconciledLots?.supersededIncoming ?? [])];
-  if (reconciledLots?.supersededExisting.length) hasSupersededScheduleARecord = true;
+  if (reconciledLots?.supersededExisting.length || lots.survivingExistingCount < (base.taxInput.capitalLots?.length ?? 0))
+    hasSupersededScheduleARecord = true;
   scheduleADuplicatesSkipped += lots.skippedRecords.filter(hasLotStateWithholding).length;
   warnings.push(...lots.warnings, ...(reconciledLots?.warnings ?? []));
   if (reconciledLots?.sources ?? lots.sources) records.capitalLots = reconciledLots?.sources ?? lots.sources;

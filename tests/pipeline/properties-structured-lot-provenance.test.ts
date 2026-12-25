@@ -87,12 +87,19 @@ describe("structured capital lot upload provenance across pipeline and local bro
     ];
 
     for (const fmt of formats) {
+      const expectedFormat = fmt.name === "txf" ? "txf" : fmt.name === "xlsx" ? "spreadsheet" : "csv";
       const baseIngest = await ingestDocuments([fmt.a], `prov-${fmt.name}-a`, 2025, OFFLINE_CONFIG);
-      expect(baseIngest.recordSources.capitalLots).toEqual({ 0: { uploadIndex: 0 }, 1: { uploadIndex: 0 } });
+      expect(baseIngest.recordSources.capitalLots).toEqual({
+        0: { uploadIndex: 0, format: expectedFormat },
+        1: { uploadIndex: 0, format: expectedFormat },
+      });
       const baseLocal = await runLocalDeterministicIngest([fmt.fileA], LOCAL_OPTIONS);
       expect(baseLocal.kind).toBe("local");
       if (baseLocal.kind !== "local") continue;
-      expect(baseLocal.data.recordSources.capitalLots).toEqual({ 0: { uploadIndex: 0 }, 1: { uploadIndex: 0 } });
+      expect(baseLocal.data.recordSources.capitalLots).toEqual({
+        0: { uploadIndex: 0, format: expectedFormat },
+        1: { uploadIndex: 0, format: expectedFormat },
+      });
 
       for (const reversed of [false, true]) {
         const docs = reversed ? [fmt.b, fmt.a] : [fmt.a, fmt.b];
