@@ -197,8 +197,8 @@ export function readRefArray(slice: PdfSlice, maxItems: number): RefKey[] | null
   return items ? items.filter((item): item is { kind: "ref"; ref: RefKey } => item.kind === "ref").map((item) => item.ref) : null;
 }
 
-export function decodeBoundedString(slice: PdfSlice, maxChars: number): string | null | undefined {
-  return decodeBoundedPdfString(slice.buf, skipWs(slice.buf, slice.start, slice.end), slice.end, maxChars);
+export function decodeBoundedString(slice: PdfSlice, maxChars: number, budget?: ScanBudget): string | null | undefined {
+  return decodeBoundedPdfString(slice.buf, skipWs(slice.buf, slice.start, slice.end), slice.end, maxChars, budget);
 }
 
 type ObjStmSpec = { start: number; end: number; dict: Map<string, PdfSlice> };
