@@ -10,11 +10,24 @@ const MCTMT_ZONE1_RATES: Record<TaxYear, number> = { 2022: 3_400, 2023: 4_700, 2
 
 const MCTMT_ZONE2_RATE = 3_400;
 
-export const NY_MCTMT_ZONE_REVIEW_WARNING: EngineWarning = {
-  code: "NY_MCTMT_ZONE_REVIEW",
-  message:
-    "Self-employment earnings exceed the NY MCTMT threshold. If you work in the Metropolitan Commuter Transportation District (NYC or surrounding counties), set mctmtZone to 'zone1' or 'zone2' (or 'none' if outside the MCTD).",
-};
+export function nyMctmtZoneReviewWarning(form: "it201" | "it203"): EngineWarning {
+  const formRef = form === "it203" ? "Form IT-203 (lines 52b-52f)" : "Form IT-201 (lines 54a-54b)";
+  return {
+    code: "NY_MCTMT_ZONE_REVIEW",
+    message: `Self-employment earnings exceed the NY MCTMT threshold for ${formRef}. If you work in the Metropolitan Commuter Transportation District (NYC or surrounding counties), set mctmtZone to 'zone1' or 'zone2' (or 'none' if outside the MCTD).`,
+  };
+}
+
+export function nyMctmtAllocationEstimateWarning(form: "it201" | "it203"): EngineWarning {
+  const detail =
+    form === "it203"
+      ? "Form IT-203 income ratio (lines 52b-52f), which may understate MCTMT or drop earnings below the statutory threshold when non-SE income lowers the ratio. Enter actual MCTD-attributable net SE earnings in nyLocalResidency.mctdNetEarningsCents (or spouseMctdNetEarningsCents) per Form IT-203-A"
+      : "part-year NYC/Yonkers residency fraction on Form IT-201 (lines 54a-54b), which may understate MCTMT or drop earnings below the statutory threshold. Enter actual MCTD-attributable net SE earnings in nyLocalResidency.mctdNetEarningsCents (or spouseMctdNetEarningsCents)";
+  return {
+    code: "NY_MCTMT_ALLOCATION_ESTIMATE",
+    message: `NY MCTMT net self-employment earnings were estimated from the ${detail}, or set mctmtZone to 'none' if outside the MCTD.`,
+  };
+}
 
 function mctmtThresholdCents(taxYear: TaxYear): number {
   return taxYear >= 2026 ? d(150_000) : d(50_000);
@@ -30,6 +43,7 @@ interface NyMctmtResult {
   taxCents: number;
   rateMillionths: number;
   exceedsThresholdWithoutZone: boolean;
+  allocationEstimated: boolean;
 }
 
 export function nyMctmtLines(mctmt: NyMctmtResult): StateReturnLine[] {
@@ -99,9 +113,22 @@ export function calculateNyMctmt(
       : scaleMctd(spouseFedNetSeCents)
     : 0;
   const thresholdCents = mctmtThresholdCents(input.taxYear);
+  const ratioReducesEarnings = allocationRatio !== undefined && allocationRatio.den > 0n && allocationRatio.num < allocationRatio.den;
+  const allocationEstimated =
+    zone !== "none" &&
+    ratioReducesEarnings &&
+    ((explicitPrimary === undefined && primaryFedNetSeCents > thresholdCents) ||
+      (isJointSpouseReturn(input) && explicitSpouse === undefined && spouseFedNetSeCents > thresholdCents));
   const anyAboveThreshold = primaryNetSeCents > thresholdCents || spouseNetSeCents > thresholdCents;
   if (!zone || zone === "none") {
-    return { zone, baseCents: 0, taxCents: 0, rateMillionths: 0, exceedsThresholdWithoutZone: !zone && anyAboveThreshold };
+    return {
+      zone,
+      baseCents: 0,
+      taxCents: 0,
+      rateMillionths: 0,
+      exceedsThresholdWithoutZone: !zone && anyAboveThreshold,
+      allocationEstimated,
+    };
   }
   const rateMillionths = mctmtRateMillionths(zone, input.taxYear);
   let baseCents = 0;
@@ -112,5 +139,5 @@ export function calculateNyMctmt(
       taxCents = sumSafeCents([taxCents, applyMillionths(netSeCents, rateMillionths, math)]);
     }
   }
-  return { zone, baseCents, taxCents, rateMillionths, exceedsThresholdWithoutZone: false };
+  return { zone, baseCents, taxCents, rateMillionths, exceedsThresholdWithoutZone: false, allocationEstimated };
 }

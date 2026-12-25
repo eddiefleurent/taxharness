@@ -113,6 +113,15 @@ export function verifyNyMctmtOracle(): number {
         const pyOmittedRow = pyOmitted.stateReturns?.find((row) => row.code === "NY");
         assert.ok(pyOmittedRow, `Expected NY IT-203 omitted row ${taxYear}/${mode}/${ratioBps}`);
         assert.equal(hasStateWarning(pyOmittedRow.warnings, "NY_MCTMT_ZONE_REVIEW"), pyAbove, `IT-203 omitted warning ${taxYear}/${mode}/${ratioBps}`);
+        assert.equal(
+          hasStateWarning(pyOmittedRow.warnings, "NY_MCTMT_ALLOCATION_ESTIMATE"),
+          ratioBps < 10_000 && pyFedNetSe > thresholdCents,
+          `IT-203 allocation estimate warning ${taxYear}/${mode}/${ratioBps}`,
+        );
+        if (pyAbove) {
+          const zoneWarn = pyOmittedRow.warnings.find((w) => w.code === "NY_MCTMT_ZONE_REVIEW");
+          assert.ok(zoneWarn?.message.includes("Form IT-203 (lines 52b-52f)"), `IT-203 zone warning form ref ${taxYear}/${mode}/${ratioBps}`);
+        }
 
         const pyNycDraft: TaxReturnInputDraft = {
           taxYear,

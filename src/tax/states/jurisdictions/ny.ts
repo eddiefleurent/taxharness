@@ -33,7 +33,7 @@ import {
   NY_MFS_HOUSEHOLD_WARNING,
   nyTableMidpointCents,
 } from "./ny-local.js";
-import { calculateNyMctmt, NY_MCTMT_ZONE_REVIEW_WARNING, nyMctmtLines } from "./ny-mctmt.js";
+import { calculateNyMctmt, nyMctmtAllocationEstimateWarning, nyMctmtLines, nyMctmtZoneReviewWarning } from "./ny-mctmt.js";
 import { nyPensionAnnuityExclusionCents, nyPensionExclusionWarnings } from "./ny-pension.js";
 import { nyLocalWithholdingSummary } from "./ny-withholding.js";
 import { allocateYonkersIncome } from "./ny-yonkers.js";
@@ -332,6 +332,10 @@ export const NY_STATE_MODULE: StateModule<"NY"> = {
               : local.yonkersTaxCents;
           const it3601TotalCents = localPartYearActive ? sumSafeCents([local.netNycTaxCents, yonkersTax]) : 0;
           const it203Mctmt = calculateNyMctmt(input, federal, math, local.nycPartYear, local.yonkersPartYear, ratio);
+          const it203MctmtWarnings = [
+            ...(it203Mctmt.exceedsThresholdWithoutZone ? [nyMctmtZoneReviewWarning("it203")] : []),
+            ...(it203Mctmt.allocationEstimated ? [nyMctmtAllocationEstimateWarning("it203")] : []),
+          ];
           const localTaxCents = sumSafeCents([it3601TotalCents, it203Mctmt.taxCents]);
           const totalWithLocalCents = sumSafeCents([apportionedTaxCents, localTaxCents]);
           const apportionedRefundableCents = it203Credits.refundableCreditsCents;
@@ -343,8 +347,8 @@ export const NY_STATE_MODULE: StateModule<"NY"> = {
             ostcEligibleTaxCents: apportionedTaxCents,
             ptetCreditEligibleTaxCents: 0,
             ostcIncomeBaseCents: sourcedAgiCents,
-            excludeResidentWarningCodes: ["NY_MCTMT_ZONE_REVIEW"],
-            ...(it203Mctmt.exceedsThresholdWithoutZone ? { warnings: [NY_MCTMT_ZONE_REVIEW_WARNING] } : {}),
+            excludeResidentWarningCodes: ["NY_MCTMT_ZONE_REVIEW", "NY_MCTMT_ALLOCATION_ESTIMATE"],
+            ...(it203MctmtWarnings.length > 0 ? { warnings: it203MctmtWarnings } : {}),
             ...(localPartYearActive && local.creditedLocalWithholdingCents > 0
               ? { paymentsAdjustmentCents: local.creditedLocalWithholdingCents }
               : {}),

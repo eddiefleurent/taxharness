@@ -227,6 +227,7 @@ export const STATE_WARNING_READINESS_POLICY = {
     reason:
       "New York City or Yonkers local withholding is present without local residency enabled; for a full-year NY return set nyLocalResidency: { nycFullYearResident: true } (or yonkersFullYearResident: true), or for a part-year NY return set { nycPartYearResident: true } (or yonkersPartYearResident: true), to include NYC/Yonkers tax and withholding.",
   },
+  NY_MCTMT_ALLOCATION_ESTIMATE: ADVISORY,
   NY_MCTMT_ZONE_REVIEW: {
     disposition: "blocking",
     reason:

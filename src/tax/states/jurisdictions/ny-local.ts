@@ -6,7 +6,13 @@ import type { FilingStatus, TaxReturnInput } from "../../core/schemas.js";
 import { computeProgressiveTaxCents, computeScheduledTaxCents, exemptionCount, taxSchedule } from "../brackets.js";
 import type { PostOstcAdjustmentParams, PostOstcAdjustmentResult, StateFederalContext, StateReturnLine } from "../types.js";
 import { NYC_HOUSEHOLD_FAMILY_BANDS, NYC_HOUSEHOLD_SINGLE_BANDS, nycSchoolPartYearFixedCents } from "./ny-local-tables.js";
-import { calculateNyMctmt, NY_MCTMT_ZONE_REVIEW_WARNING, nyMctmtLines, nyPartYearCityMctmtRatio } from "./ny-mctmt.js";
+import {
+  calculateNyMctmt,
+  nyMctmtAllocationEstimateWarning,
+  nyMctmtLines,
+  nyMctmtZoneReviewWarning,
+  nyPartYearCityMctmtRatio,
+} from "./ny-mctmt.js";
 import { allocateYonkersIncome } from "./ny-yonkers.js";
 
 type NySchedule = "single" | "mfj" | "hoh";
@@ -309,7 +315,8 @@ export function calculateNyLocalTax(params: NyLocalInputs): NyLocalResult {
       "New York City and Yonkers cannot both be full-year residences in the same tax year. Set only one of nyLocalResidency.nycFullYearResident or yonkersFullYearResident to true, or use part-year residency if you moved between cities.",
     );
   }
-  if (mctmt.exceedsThresholdWithoutZone) warnings.push(NY_MCTMT_ZONE_REVIEW_WARNING);
+  if (mctmt.exceedsThresholdWithoutZone) warnings.push(nyMctmtZoneReviewWarning("it201"));
+  if (mctmt.allocationEstimated) warnings.push(nyMctmtAllocationEstimateWarning("it201"));
   if (nycCdccResult.warning) warnings.push(nycCdccResult.warning);
   const local = input.nyLocalResidency;
   const fullYearNo = local?.nycFullYearResident === false && local?.yonkersFullYearResident === false;
