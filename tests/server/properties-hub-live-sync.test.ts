@@ -30,6 +30,8 @@ const EventSchema = z.strictObject({
   revision: z.number().int(),
   updatedAt: z.iso.datetime(),
 });
+const CheckoffEventSchema = z.strictObject({ type: z.literal("checkoffs_changed"), workspaceId: z.string() });
+const AnyEventSchema = z.union([EventSchema, CheckoffEventSchema]);
 
 const inputWith = (wagesCents: number, extra: Record<string, unknown> = {}) => ({
   taxYear: 2025,
@@ -80,7 +82,7 @@ function readEvents(response: Response) {
       if (end >= 0) {
         const frame = raw.slice(consumed, end);
         consumed = end + 2;
-        if (frame.startsWith("data: ")) return EventSchema.parse(JSON.parse(frame.slice(6)));
+        if (frame.startsWith("data: ")) return AnyEventSchema.parse(JSON.parse(frame.slice(6)));
         continue;
       }
       const chunk = await reader.read();
@@ -181,18 +183,31 @@ describe("Hub live sync: revision event stream", () => {
     await events.reader.cancel();
   });
 
-  it("releases every watcher and timer when the reader cancels or the request aborts", async () => {
+  it("shares watchers per workspace and releases every watcher and timer when readers cancel or requests abort", async () => {
     const hub = await createReturn();
     const idle = await handlesSettleAt(0);
     for (const teardown of ["cancel", "abort"] as const) {
-      const controllers = Array.from({ length: 5 }, () => new AbortController());
+      const expectedInitial = teardown === "cancel" ? 1 : 2;
+      const controllers = Array.from({ length: 4 }, () => new AbortController());
       const streams = [];
       for (const { signal } of controllers) {
-        const events = readEvents(await call(hub.root, "GET", `${hub.path}/events`, undefined, { signal }));
-        expect(await events.next()).toMatchObject({ revision: 1 });
+        const response = await call(hub.root, "GET", `${hub.path}/events`, undefined, { signal });
+        expect(response.status).toBe(200);
+        const events = readEvents(response);
+        expect(await events.next()).toMatchObject({ revision: expectedInitial });
         streams.push(events);
       }
-      expect(liveHandles()).toBeGreaterThanOrEqual(idle + 15);
+      const activeHandles = liveHandles();
+      expect(activeHandles).toBeGreaterThanOrEqual(idle + 2);
+      expect(activeHandles).toBeLessThan(idle + 8);
+      await mcpSetWages(hub.root, hub.id, teardown === "cancel" ? 6_111_111 : 6_222_222);
+      const expectedRev = teardown === "cancel" ? 2 : 3;
+      for (const events of streams) expect(await events.next()).toMatchObject({ workspaceId: hub.id, revision: expectedRev });
+      const checkoffValue = teardown === "cancel" ? "a1" : "b2";
+      expect(
+        (await call(hub.root, "PATCH", hub.path, { checkoffs: { provider: "paper", set: { row1: checkoffValue }, remove: [] } })).status,
+      ).toBe(200);
+      for (const events of streams) expect(await events.next()).toEqual({ type: "checkoffs_changed", workspaceId: hub.id });
       if (teardown === "cancel") for (const { reader } of streams) await reader.cancel();
       else {
         for (const controller of controllers) controller.abort();
@@ -201,6 +216,70 @@ describe("Hub live sync: revision event stream", () => {
       expect(await handlesSettleAt(idle)).toBeLessThanOrEqual(idle);
     }
     expect((await call(hub.root, "HEAD", `${hub.path}/events`)).status).toBe(200);
+    const aborted = new AbortController();
+    aborted.abort();
+    const abortedResponse = await call(hub.root, "GET", `${hub.path}/events`, undefined, { signal: aborted.signal });
+    expect(abortedResponse.status).toBe(200);
+    expect(await readEvents(abortedResponse).next()).toBeNull();
+    expect(await handlesSettleAt(idle)).toBeLessThanOrEqual(idle);
+  });
+
+  it("caps per-workspace and total SSE connections with 429 and reclaims slots on disconnect without leaking HEAD or aborted requests", async () => {
+    const hub = await createReturn();
+    const idle = await handlesSettleAt(0);
+    const openStreams: Array<{ reader: ReadableStreamDefaultReader<Uint8Array> }> = [];
+    try {
+      for (let i = 0; i < 4; i++) {
+        const response = await call(hub.root, "GET", `${hub.path}/events`);
+        expect(response.status).toBe(200);
+        const events = readEvents(response);
+        expect(await events.next()).toMatchObject({ revision: 1 });
+        openStreams.push(events);
+      }
+      const fifth = await call(hub.root, "GET", `${hub.path}/events`);
+      expect(fifth.status).toBe(429);
+      expect(fifth.headers.get("cache-control")).toBe("no-store");
+      expect(await fifth.json()).toEqual({ error: "too_many_connections" });
+
+      expect((await call(hub.root, "HEAD", `${hub.path}/events`)).status).toBe(200);
+      const aborted = new AbortController();
+      aborted.abort();
+      const abortedRes = await call(hub.root, "GET", `${hub.path}/events`, undefined, { signal: aborted.signal });
+      expect(abortedRes.status).toBe(200);
+      expect(await readEvents(abortedRes).next()).toBeNull();
+
+      await openStreams.pop()?.reader.cancel();
+      const reopened = await call(hub.root, "GET", `${hub.path}/events`);
+      expect(reopened.status).toBe(200);
+      const reopenedEvents = readEvents(reopened);
+      expect(await reopenedEvents.next()).toMatchObject({ revision: 1 });
+      openStreams.push(reopenedEvents);
+
+      const extraHubs = [await createReturn(), await createReturn(), await createReturn()];
+      const fifthHub = await createReturn();
+      for (const other of extraHubs) {
+        for (let i = 0; i < 4; i++) {
+          const response = await call(other.root, "GET", `${other.path}/events`);
+          expect(response.status).toBe(200);
+          const events = readEvents(response);
+          expect(await events.next()).toMatchObject({ revision: 1 });
+          openStreams.push(events);
+        }
+      }
+      const seventeenth = await call(fifthHub.root, "GET", `${fifthHub.path}/events`);
+      expect(seventeenth.status).toBe(429);
+      expect(seventeenth.headers.get("cache-control")).toBe("no-store");
+      expect(await seventeenth.json()).toEqual({ error: "too_many_connections" });
+
+      await openStreams.pop()?.reader.cancel();
+      const recovered = await call(fifthHub.root, "GET", `${fifthHub.path}/events`);
+      expect(recovered.status).toBe(200);
+      const recoveredEvents = readEvents(recovered);
+      expect(await recoveredEvents.next()).toMatchObject({ revision: 1 });
+      openStreams.push(recoveredEvents);
+    } finally {
+      for (const { reader } of openStreams) await reader.cancel();
+    }
     expect(await handlesSettleAt(idle)).toBeLessThanOrEqual(idle);
   });
 
