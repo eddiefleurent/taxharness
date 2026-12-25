@@ -1,8 +1,9 @@
 import type { LineMath } from "../core/line-math.js";
-import { type Rational, sumSafeCents } from "../core/money.js";
+import { type Rational, rateToRational, roundRationalHalfUpToCents, sumSafeCents } from "../core/money.js";
 import type { StateResidency, TaxReturnInput } from "../core/schemas.js";
+import { clampUnit, cmpR, resolveRatio, roundStateRatio } from "./apportionment-ratio.js";
 import { hasWageReciprocity, isReverseCreditPair } from "./other-state-credit-warnings.js";
-import type { FilingStateCode, StateFederalContext, StateReturnLine } from "./types.js";
+import type { FilingStateCode, StateFederalContext, StateModuleOutput, StateReturnLine } from "./types.js";
 
 export interface WageReciprocity {
   entry: StateResidency;
@@ -33,14 +34,51 @@ function wageReciprocityApplies(entry: StateResidency, entries: readonly StateRe
   return residents.every((res) => !isReverseCreditPair(res.state, entry.state) && hasWageReciprocity(res.state, entry.state));
 }
 
-function workStateWageCents(input: TaxReturnInput, code: FilingStateCode, math: LineMath): number {
-  return math.line(
-    sumSafeCents(
-      input.w2s
-        .filter((w2) => w2.state.trim().toUpperCase() === code)
-        .map((w2) => (w2.box16StateWagesCents > 0 ? w2.box16StateWagesCents : w2.box1WagesCents)),
-    ),
+function rawWorkStateWageCents(input: TaxReturnInput, code: FilingStateCode): number {
+  return sumSafeCents(
+    input.w2s
+      .filter((w2) => w2.state.trim().toUpperCase() === code)
+      .map((w2) => (w2.box16StateWagesCents > 0 ? w2.box16StateWagesCents : w2.box1WagesCents)),
   );
+}
+
+function matchesRoundedWageRatio(rawRatio: Rational, wagesCents: number, worldwideIncomeCents: number): boolean {
+  if (wagesCents <= 0 || worldwideIncomeCents <= 0 || rawRatio.num <= 0n || rawRatio.num >= rawRatio.den) return false;
+  if (rawRatio.den > 1_000_000n) return false;
+  const scale = rawRatio.den < 1_000n ? 1_000n : rawRatio.den;
+  const wageRatio = clampUnit({ num: BigInt(wagesCents), den: BigInt(worldwideIncomeCents) });
+  return cmpR(roundStateRatio(wageRatio, scale), rawRatio) === 0;
+}
+
+function resolveMixedSourceCents(
+  entry: StateResidency,
+  rawWorkWages: number,
+  workWages: number,
+  worldwideIncomeCents: number,
+  math: LineMath,
+): number | undefined {
+  if (entry.apportionmentRatio === undefined) {
+    return entry.stateSourceIncomeCents !== undefined ? math.line(entry.stateSourceIncomeCents) : undefined;
+  }
+  if (entry.apportionmentRatio <= 0) return 0;
+  if (worldwideIncomeCents <= 0) {
+    return entry.stateSourceIncomeCents !== undefined ? math.line(entry.stateSourceIncomeCents) : undefined;
+  }
+  const rawRatio = rateToRational(entry.apportionmentRatio);
+  const clamped = clampUnit(rawRatio);
+  const sourceCents = math.applyRationalRate(worldwideIncomeCents, clamped.num, clamped.den);
+  if (sourceCents <= workWages) return sourceCents;
+  if (
+    matchesRoundedWageRatio(rawRatio, workWages, worldwideIncomeCents) ||
+    matchesRoundedWageRatio(rawRatio, rawWorkWages, worldwideIncomeCents)
+  ) {
+    return workWages;
+  }
+  if (math.wholeDollar && sumSafeCents([sourceCents, -workWages]) <= 100) {
+    const unroundedSource = roundRationalHalfUpToCents(BigInt(worldwideIncomeCents) * clamped.num, clamped.den);
+    if (sumSafeCents([unroundedSource, -rawWorkWages]) <= 50) return workWages;
+  }
+  return sourceCents;
 }
 
 export function resolveWageReciprocity(
@@ -50,21 +88,28 @@ export function resolveWageReciprocity(
   federal: StateFederalContext,
   wageOnly: boolean,
   math: LineMath,
-  ratio: Rational | undefined,
+  base: StateModuleOutput | undefined,
 ): WageReciprocity {
   const none: WageReciprocity = { entry, residentStates: [], exclusionCents: 0, exempt: false };
   if (!wageReciprocityApplies(entry, entries)) return none;
   const residentStates = entries.filter((row) => row.residency !== "nonresident").map((row) => row.state);
-  const source = entry.apportionmentRatio === undefined ? entry.stateSourceIncomeCents : undefined;
   if (wageOnly) {
-    const sourcedWages = source ?? (ratio ? math.applyRationalRate(federal.wagesCents, ratio.num, ratio.den) : 0);
+    const wageSource = entry.apportionmentRatio === undefined ? entry.stateSourceIncomeCents : undefined;
+    const ratio = resolveRatio(entry, federal, base);
+    const sourcedWages = wageSource ?? (ratio ? math.applyRationalRate(federal.wagesCents, ratio.num, ratio.den) : 0);
     return { entry, residentStates, exclusionCents: Math.max(0, math.line(sourcedWages)), exempt: true };
   }
-  if (source === undefined || source <= 0) return none;
-  const exclusionCents = Math.min(math.line(source), workStateWageCents(input, entry.state, math));
+  const rawWorkWages = rawWorkStateWageCents(input, entry.state);
+  const workWages = math.line(rawWorkWages);
+  if (workWages <= 0) return none;
+  const worldwideIncomeCents = base?.apportionment?.worldwideIncomeCents(entry) ?? federal.agiCents;
+  const sourceCents = resolveMixedSourceCents(entry, rawWorkWages, workWages, worldwideIncomeCents, math);
+  if (sourceCents === undefined || sourceCents <= 0) return none;
+  const exclusionCents = Math.min(sourceCents, workWages);
   if (exclusionCents <= 0) return none;
-  const remaining = sumSafeCents([source, -exclusionCents]);
-  return { entry: { ...entry, stateSourceIncomeCents: remaining }, residentStates, exclusionCents, exempt: remaining <= 0 };
+  const remaining = Math.max(0, sumSafeCents([sourceCents, -exclusionCents]));
+  const { apportionmentRatio: _removedRatio, ...restEntry } = entry;
+  return { entry: { ...restEntry, stateSourceIncomeCents: remaining }, residentStates, exclusionCents, exempt: remaining <= 0 };
 }
 
 export function wageReciprocityLines(code: FilingStateCode, reciprocity: WageReciprocity): StateReturnLine[] {

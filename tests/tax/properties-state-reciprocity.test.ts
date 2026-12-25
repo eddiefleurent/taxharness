@@ -118,6 +118,83 @@ function rows(result: Result, s: Scenario) {
 const lineAmount = (lines: readonly { line: string; amountCents: number }[], line: string): number | undefined =>
   lines.find((row) => row.line === line)?.amountCents;
 
+const DC_EXTRA_PAIRS: readonly Pair[] = [
+  ["NY", "DC"],
+  ["NJ", "DC"],
+  ["CA", "DC"],
+  ["PA", "DC"],
+  ["NC", "DC"],
+];
+
+const ALL_RECIPROCAL_AND_DC_PAIRS: readonly Pair[] = [...RECIPROCAL_PAIRS, ...DC_EXTRA_PAIRS];
+
+interface RatioScenario extends Scenario {
+  interestCents: number;
+  roundingMode?: TaxReturnInputDraft["roundingMode"];
+}
+
+const makeW2 = (id: string, state: FilingStateCode, wagesCents: number, withheldCents = 0) => ({
+  id,
+  owner: "primary" as const,
+  employer: "Synthetic",
+  state,
+  box1WagesCents: wagesCents,
+  box2FedWithheldCents: 0,
+  box3SsWagesCents: 0,
+  box7SocialSecurityTipsCents: 0,
+  socialSecurityTaxWithheldCents: 0,
+  box6MedicareWithheldCents: 0,
+  box16StateWagesCents: 0,
+  box17StateWithheldCents: withheldCents,
+});
+
+const makeInt = (box1InterestCents: number) => [
+  {
+    id: "i1",
+    payer: "Resident Bank",
+    box1InterestCents,
+    box3UsTreasuryInterestCents: 0,
+    box4FedWithheldCents: 0,
+    box8TaxExemptInterestCents: 0,
+  },
+];
+
+function expectReciprocalExempt(result: Result, s: Scenario): void {
+  const { res, nr, summary } = rows(result, s);
+  expect(nr.taxableIncomeCents).toBe(0);
+  expect(nr.totalTaxCents).toBe(0);
+  expect(nr.refundCents).toBe(s.withheldCents);
+  expect(nr.amountOwedCents).toBe(0);
+  expect(res.otherStateTaxCreditCents).toBe(0);
+  expect(summary.totalOtherStateTaxCreditCents).toBe(0);
+  expect(summary.totalTaxCents).toBe(res.totalTaxCents);
+  expect(result.invariants).toEqual([]);
+}
+
+function runWithRatio(
+  s: RatioScenario,
+  wageState: FilingStateCode,
+  apportionmentRatio: number,
+  otherCents: number,
+  extraNr?: Partial<{ stateSourceIncomeCents: number }>,
+): Result {
+  const input: TaxReturnInputDraft = {
+    taxYear: s.taxYear,
+    filingStatus: s.filingStatus,
+    ...(s.roundingMode ? { roundingMode: s.roundingMode } : {}),
+    state: s.resident,
+    w2s: [makeW2("w", wageState, s.wagesCents, wageState === s.work ? s.withheldCents : 0)],
+    ...(s.interestCents > 0 ? { form1099Ints: makeInt(s.interestCents) } : {}),
+    ...(otherCents !== 0 && s.kind === "rental" ? { scheduleEOrdinaryIncomeCents: otherCents } : {}),
+    ...(otherCents !== 0 && s.kind === "business" ? { scheduleCNetProfitCents: otherCents } : {}),
+    partYearStates: [
+      { state: s.resident, residency: "full_year" },
+      { state: s.work, residency: "nonresident", apportionmentRatio, ...extraNr },
+    ],
+  };
+  return calculateReturn(input);
+}
+
 describe("state wage reciprocity on wage-only and mixed income", () => {
   it("exempts pure reciprocal W-2 wages, refunds work-state withholding, and claims no resident credit", () => {
     runProperty({
@@ -259,5 +336,201 @@ describe("state wage reciprocity on wage-only and mixed income", () => {
     expect(lineAmount(nr.lines, "Reciprocity")).toBe(s.wagesCents);
     expect(nr.refundCents - nr.amountOwedCents).toBe(s.withheldCents + (nr.refundableCreditsCents ?? 0) - nr.totalTaxCents);
     expect(result.invariants).toEqual([]);
+  });
+
+  it("produces $0 PA tax and $0 NJ credit for a 2025 NJ-PA commuter with $100k PA wages, bank interest, and exact or rounded apportionmentRatio", () => {
+    const base: RatioScenario = {
+      resident: "NJ",
+      work: "PA",
+      taxYear: 2025,
+      filingStatus: "single",
+      wagesCents: 10_000_000,
+      otherCents: 0,
+      interestCents: 50_000,
+      withheldCents: 307_000,
+      kind: "rental",
+    };
+    const cases: readonly { scenario: RatioScenario; ratio: number }[] = [
+      { scenario: base, ratio: 100_000 / 100_500 },
+      { scenario: base, ratio: 0.995 },
+      { scenario: { ...base, interestCents: 54_500 }, ratio: 100_000 / 100_545 },
+      { scenario: { ...base, interestCents: 54_500 }, ratio: 0.9946 },
+      { scenario: { ...base, interestCents: 54_500 }, ratio: 0.995 },
+      { scenario: { ...base, wagesCents: 10_000_040, interestCents: 50_020, roundingMode: "wholeDollar" }, ratio: 10_000_040 / 10_050_060 },
+    ];
+    for (const { scenario: s, ratio } of cases) {
+      expectReciprocalExempt(runWithRatio(s, "PA", ratio, 0), s);
+    }
+  });
+
+  it("exempts work-state wages across all 30 reciprocal pairs and DC for exact, 3-decimal, and 4-decimal ratios with resident-only interest", () => {
+    runProperty({
+      name: "mixed-income apportionmentRatio reciprocity with exact and rounded ratios",
+      runs: 180,
+      baseSeed: 0x2ec1_0007,
+      generate: (rng): RatioScenario & { precision: "exact" | "3dp" | "4dp" } => ({
+        ...scenario(rng, ALL_RECIPROCAL_AND_DC_PAIRS),
+        otherCents: 0,
+        interestCents: rng.cents(500, 15_000),
+        precision: rng.pick(["exact", "3dp", "4dp"] as const),
+      }),
+      check: (s) => {
+        const exact = s.wagesCents / (s.wagesCents + s.interestCents);
+        const ratio =
+          s.precision === "exact" ? exact : s.precision === "3dp" ? Math.round(exact * 1_000) / 1_000 : Math.round(exact * 10_000) / 10_000;
+        expectReciprocalExempt(runWithRatio(s, s.work, ratio, 0), s);
+      },
+    });
+  });
+
+  it("taxes only work-state non-wage Schedule C/E income and caps resident credit when apportionmentRatio is supplied", () => {
+    runProperty({
+      name: "mixed-income apportionmentRatio reciprocity with work-state Schedule C/E income",
+      runs: 140,
+      baseSeed: 0x2ec1_0008,
+      generate: (rng): RatioScenario => ({ ...scenario(rng, ALL_RECIPROCAL_AND_DC_PAIRS), interestCents: rng.cents(500, 10_000) }),
+      check: (s) => {
+        const total = s.wagesCents + s.otherCents + s.interestCents;
+        const ratio = (s.wagesCents + s.otherCents) / total;
+        const result = runWithRatio(s, s.work, ratio, s.otherCents);
+        const { res, nr, summary } = rows(result, s);
+        const fullRatioControl = rows(runWithRatio(s, s.resident, ratio, s.otherCents), s);
+        const nonWageControl = rows(runWithRatio(s, s.resident, s.otherCents / total, s.otherCents), s);
+        const taxSlack = Math.ceil(total * 0.0002) + 200;
+        expect(lineAmount(nr.lines, "Reciprocity")).toBe(s.wagesCents);
+        expect(nr.apportionmentRatio).toBeGreaterThan(0);
+        expect(nr.apportionmentRatio).toBeLessThan(ratio);
+        expect(nr.apportionedTaxBeforeCreditsCents).toBeLessThanOrEqual(fullRatioControl.nr.apportionedTaxBeforeCreditsCents);
+        expect(nr.totalTaxCents).toBeLessThanOrEqual(nonWageControl.nr.totalTaxCents + taxSlack);
+        expect(res.otherStateTaxCreditCents).toBeLessThanOrEqual(nr.apportionedTaxBeforeCreditsCents);
+        expect(res.otherStateTaxCreditCents).toBeLessThanOrEqual(nonWageControl.res.otherStateTaxCreditCents + taxSlack);
+        expect(nr.otherStateTaxCreditCents).toBe(0);
+        expect(nr.refundCents - nr.amountOwedCents).toBe(s.withheldCents + (nr.refundableCreditsCents ?? 0) - nr.totalTaxCents);
+        expect(summary.totalTaxCents).toBe(summary.totalTaxBeforeCreditsCents - summary.totalOtherStateTaxCreditCents);
+        expect(result.invariants).toEqual([]);
+      },
+    });
+  });
+
+  it("handles apportionmentRatio boundary values 0 and 1, dual ratio+source inputs, and non-positive worldwide income", () => {
+    const s: RatioScenario = {
+      resident: "NJ",
+      work: "PA",
+      taxYear: 2025,
+      filingStatus: "single",
+      wagesCents: 10_000_000,
+      otherCents: 2_000_000,
+      interestCents: 50_000,
+      withheldCents: 307_000,
+      kind: "rental",
+    };
+
+    expectReciprocalExempt(runWithRatio(s, "PA", 0, 0), s);
+
+    const atOne = rows(runWithRatio(s, "PA", 1, s.otherCents), s);
+    const nonWageOnlyAtOne = rows(run(s, "NJ", s.otherCents + s.interestCents, s.otherCents), s);
+    expect(lineAmount(atOne.nr.lines, "Reciprocity")).toBe(s.wagesCents);
+    expect(atOne.nr.taxableIncomeCents).toBe(s.otherCents + s.interestCents);
+    expect(atOne.nr.totalTaxCents).toBe(nonWageOnlyAtOne.nr.totalTaxCents);
+
+    expectReciprocalExempt(runWithRatio(s, "PA", 100_000 / 100_500, 0, { stateSourceIncomeCents: 10_000_000 }), s);
+
+    const lossScenario: RatioScenario = { ...s, resident: "MD", work: "VA", otherCents: -12_000_000, kind: "business" };
+    expectReciprocalExempt(runWithRatio(lossScenario, "VA", 1, -12_000_000, { stateSourceIncomeCents: 10_000_000 }), lossScenario);
+  });
+
+  it("exempts a reciprocal nonresident without diluting OSTC for a co-occurring non-reciprocal nonresident", () => {
+    for (const interestCents of [0, 50_000]) {
+      const wagesPa = 8_000_000;
+      const wagesNy = 4_000_000;
+      const total = wagesPa + wagesNy + interestCents;
+      const input: TaxReturnInputDraft = {
+        taxYear: 2025,
+        filingStatus: "single",
+        state: "NJ",
+        w2s: [makeW2("w-pa", "PA", wagesPa, 245_600), makeW2("w-ny", "NY", wagesNy, 200_000)],
+        ...(interestCents > 0 ? { form1099Ints: makeInt(interestCents) } : {}),
+        partYearStates: [
+          { state: "NJ", residency: "full_year" },
+          { state: "PA", residency: "nonresident", apportionmentRatio: wagesPa / total },
+          { state: "NY", residency: "nonresident", apportionmentRatio: wagesNy / total },
+        ],
+      };
+      const result = calculateReturn(input);
+      const nj = result.stateReturns!.find((row) => row.code === "NJ")!;
+      const pa = result.stateReturns!.find((row) => row.code === "PA")!;
+      const ny = result.stateReturns!.find((row) => row.code === "NY")!;
+      const control = calculateReturn({
+        ...input,
+        partYearStates: [
+          { state: "NJ", residency: "full_year" },
+          { state: "NY", residency: "nonresident", apportionmentRatio: wagesNy / total },
+        ],
+      });
+      const controlNj = control.stateReturns!.find((row) => row.code === "NJ")!;
+      expect(pa.taxableIncomeCents).toBe(0);
+      expect(pa.totalTaxCents).toBe(0);
+      expect(pa.refundCents).toBe(245_600);
+      expect(ny.totalTaxCents).toBeGreaterThan(0);
+      expect(nj.otherStateTaxCredits.map((item) => item.otherState)).toEqual(["NY"]);
+      expect(nj.otherStateTaxCreditCents).toBe(controlNj.otherStateTaxCreditCents);
+      expect(result.invariants).toEqual([]);
+    }
+  });
+
+  it("preserves part-year residency taxation, explicit OSTC overrides, and reverse-credit pairs under apportionmentRatio", () => {
+    const partYearMove = calculateReturn({
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "NJ",
+      w2s: [makeW2("w", "PA", 10_000_000, 150_000)],
+      form1099Ints: makeInt(50_000),
+      partYearStates: [
+        { state: "NJ", residency: "part_year", apportionmentRatio: 0.5 },
+        { state: "PA", residency: "part_year", apportionmentRatio: 0.5 },
+      ],
+    });
+    const paPartYear = partYearMove.stateReturns!.find((row) => row.code === "PA")!;
+    expect(paPartYear.totalTaxCents).toBeGreaterThan(0);
+    expect(lineAmount(paPartYear.lines, "Reciprocity")).toBeUndefined();
+
+    const explicitOverride = calculateReturn({
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "NJ",
+      w2s: [makeW2("w", "PA", 10_000_000, 307_000)],
+      form1099Ints: makeInt(50_000),
+      partYearStates: [
+        {
+          state: "NJ",
+          residency: "full_year",
+          otherStateCredits: [{ otherState: "PA", doubleTaxedIncomeCents: 2_000_000, actualOtherStateTaxPaidCents: 61_400 }],
+        },
+        { state: "PA", residency: "nonresident", apportionmentRatio: 0.995 },
+      ],
+    });
+    const njExplicit = explicitOverride.stateReturns!.find((row) => row.code === "NJ")!;
+    const paExplicit = explicitOverride.stateReturns!.find((row) => row.code === "PA")!;
+    expect(lineAmount(paExplicit.lines, "Reciprocity")).toBeUndefined();
+    expect(njExplicit.otherStateTaxCreditCents).toBeGreaterThan(0);
+
+    const rev: RatioScenario = {
+      resident: "CA",
+      work: "OR",
+      taxYear: 2025,
+      filingStatus: "single",
+      wagesCents: 10_000_000,
+      otherCents: 0,
+      interestCents: 50_000,
+      withheldCents: 400_000,
+      kind: "rental",
+    };
+    const revResult = runWithRatio(rev, "OR", 100_000 / 100_500, 0);
+    const revRows = rows(revResult, rev);
+    expect(lineAmount(revRows.nr.lines, "Reciprocity")).toBeUndefined();
+    expect(revRows.nr.apportionedTaxBeforeCreditsCents).toBeGreaterThan(0);
+    expect(revRows.nr.otherStateTaxCreditCents).toBeGreaterThan(0);
+    expect(revRows.res.otherStateTaxCreditCents).toBe(0);
+    expect(revResult.invariants).toEqual([]);
   });
 });
