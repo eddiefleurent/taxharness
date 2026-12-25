@@ -24,7 +24,22 @@ function letters(key: string): string {
   return key.toLowerCase().replace(/[^a-z]/g, "");
 }
 
+const KEY_SUGGESTIONS: ReadonlyMap<string, string> = new Map([
+  ["form3921s", "isoExercises"],
+  ["form3921", "isoExercises"],
+]);
+
+const FORM_3921_KEY_HINT =
+  ' Use "isoExercises" on TaxReturnInput (each item requires id, corporation, exercisePricePerShareMicros, fmvPerShareAtExerciseMicros, sharesTransferred, and bargainElementCents), or submit raw form3921s rows via taxharness_submit_extraction.';
+
+const KEY_HINTS: ReadonlyMap<string, string> = new Map([
+  ["form3921s", FORM_3921_KEY_HINT],
+  ["form3921", FORM_3921_KEY_HINT],
+]);
+
 function suggestionFor(key: string, known: readonly string[]): string | undefined {
+  const mapped = KEY_SUGGESTIONS.get(key.toLowerCase());
+  if (mapped !== undefined && known.includes(mapped)) return mapped;
   const needle = letters(key);
   if (needle.length < 3) return undefined;
   return known.find((candidate) => {
@@ -109,7 +124,8 @@ export function unknownKeyIssues(
   return unknownKeys.map((entry) => {
     const path = entry.path ? `${entry.path}.${entry.key}` : entry.key;
     const where = entry.path ? ` in "${entry.path}"` : "";
-    const hint = entry.suggestion ? ` Did you mean "${entry.suggestion}"?` : "";
+    const detailHint = entry.path === "" ? KEY_HINTS.get(entry.key.toLowerCase()) : undefined;
+    const hint = detailHint ?? (entry.suggestion ? ` Did you mean "${entry.suggestion}"?` : "");
     const effect = handling === "reject" ? "is not accepted" : "would be silently ignored";
     return {
       path,

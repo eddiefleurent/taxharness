@@ -15,7 +15,8 @@ import {
   reconcileInventory,
 } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
-import { readinessReport } from "./input-diagnostics.js";
+import { resolveExplainLine } from "./explain-line-resolver.js";
+import { partYearStateSupersessionWarning, readinessReport } from "./input-diagnostics.js";
 import { INTENT_SCHEMA_PROPERTY } from "./intent.js";
 import { dispatchInvestorTool, INVESTOR_TOOL_NAMES, INVESTOR_TOOLS } from "./investor-tools.js";
 import { labelsFrom, parseTaxInput } from "./parse-input.js";
@@ -43,12 +44,16 @@ import { COMPACT_TAX_INPUT_PROPERTY, READ_ONLY_ANNOTATIONS } from "./tool-schema
 export const EXPLAIN_LINE_TOOL: McpToolDefinition = {
   name: "taxharness_explain_line",
   title: "Explain line",
-  description: 'Line steps/citations/graph; line string "16"/"16a"',
+  description: 'Line steps/citations/graph; "16"/"16a"/"17"/"amt"',
   inputSchema: {
     type: "object",
     properties: {
       input: COMPACT_TAX_INPUT_PROPERTY,
-      line: { type: "string", description: 'Line string "16"/"16a"; omit lists lines', examples: ["16", "16a", "11a"] },
+      line: {
+        type: "string",
+        description: 'Line string "16"/"16a"/"17"/"amt"; omit lists lines',
+        examples: ["16", "16a", "11a", "17", "amt"],
+      },
       form: { type: "string" },
       state: { type: "string" },
       includeGraph: { type: "boolean" },
@@ -187,43 +192,9 @@ function explainLine(args: Record<string, unknown>, limits?: ComplexityLimits, i
     return toolResult({ taxYear: provenance.taxYear, filingStatus: provenance.filingStatus, scope, lines: available });
   if (typeof args.line !== "string" || args.line.trim().length === 0)
     return toolResult({ error: 'Pass line as a string, e.g. "16" or "16a".' }, true);
-  const rawWanted = args.line.trim().replace(/^line\s*/i, "");
-  const wanted = rawWanted.toLowerCase();
-  const form = typeof args.form === "string" ? args.form.trim().toLowerCase() : null;
-  const rawMatches = pool.filter((line) => line.line.toLowerCase() === wanted && (form === null || line.form.toLowerCase().includes(form)));
-  const exactCase = rawMatches.length > 1 ? rawMatches.filter((line) => line.line === rawWanted) : rawMatches;
-  const byCase = exactCase.length > 0 ? exactCase : rawMatches;
-  const exactForm = byCase.length > 1 && form !== null ? byCase.filter((line) => line.form.toLowerCase() === form) : byCase;
-  const matches = exactForm.length > 0 ? exactForm : byCase;
-  const subLines = !stateCode
-    ? pool.filter((line) => line.form === "Form 1040" && line.line.toLowerCase().replace(/[a-z]+$/, "") === wanted)
-    : [];
-  let [selected] = matches;
-  let subLineNote: string | undefined;
-  if (!selected && (form === null || "form 1040".includes(form))) {
-    if (subLines.length === 1) {
-      selected = subLines[0];
-      subLineNote = `Form 1040 uses line ${selected?.line} for tax year ${provenance.taxYear}.`;
-    } else if (subLines.length > 1) {
-      const error = `Form 1040 splits line ${wanted} into ${subLines.map((l) => l.line).join(", ")}; pass the specific line.`;
-      return toolResult({ error, scope, available: subLines.map((l) => ({ form: l.form, line: l.line, label: l.label })) }, true);
-    }
-  }
-  if (!selected) return toolResult({ error: "No explainable line matches.", scope, available }, true);
-  if (matches.length > 1) {
-    const sanitizeLabel = createDiagnosticSanitizer(labels);
-    const sameForm = matches.every((line) => line.form === matches[0]?.form);
-    const error = sameForm ? "Several lines match on that form; pass exact line casing." : "Several forms have that line; pass form.";
-    return toolResult(
-      { error, scope, available: matches.map((l) => ({ form: l.form, line: l.line, label: sanitizeLabel(l.label) })) },
-      true,
-    );
-  }
-  const note =
-    subLineNote ??
-    (form === null && selected.form !== "Form 1040" && subLines.length > 0
-      ? `This is ${selected.form}. For Form 1040, ask for line ${subLines.map((l) => l.line).join(" or ")}.`
-      : undefined);
+  const resolved = resolveExplainLine({ pool, available, result, provenance, stateCode, rawLine: args.line, rawForm: args.form, labels });
+  if (!resolved.ok) return toolResult({ error: resolved.error, scope, available: resolved.available }, true);
+  const { selected, note } = resolved;
   const sanitize = createDiagnosticSanitizer(labels);
   const localInput = includeLocalRecordIds ? data : undefined;
   const includeGraph = args.includeGraph !== false;
@@ -234,7 +205,8 @@ function explainLine(args: Record<string, unknown>, limits?: ComplexityLimits, i
     for (const [code, entries] of Object.entries(provenance.states)) {
       for (const entry of entries) scopeByLine.set(entry, code);
     }
-    const allLines = [...provenance.federal, ...Object.values(provenance.states).flat()];
+    const existingLines = [...provenance.federal, ...Object.values(provenance.states).flat()];
+    const allLines = existingLines.includes(selected) ? existingLines : [...existingLines, selected];
     const relations = traceRelations(selected, allLines);
     const compactLine = (entry: LineProvenance): LineAmount => ({
       scope: scopeByLine.get(entry) ?? scope,
@@ -249,6 +221,7 @@ function explainLine(args: Record<string, unknown>, limits?: ComplexityLimits, i
       transitiveFacts: relations.facts.map((fact) => sanitizeFact(fact, sanitize, localInput)),
     };
   }
+  const supersession = partYearStateSupersessionWarning(data, result.warnings);
   return toolResult({
     taxYear: provenance.taxYear,
     filingStatus: provenance.filingStatus,
@@ -256,7 +229,10 @@ function explainLine(args: Record<string, unknown>, limits?: ComplexityLimits, i
     line: sanitizeLine(selected, sanitize, localInput),
     ...(note ? { note } : {}),
     ...(graph ? { graph } : {}),
-    warnings: withConfirmable(sanitizeDiagnostics(result.warnings, sanitize)),
+    warnings: withConfirmable([
+      ...sanitizeDiagnostics(result.warnings, sanitize),
+      ...(supersession ? sanitizeDiagnostics([supersession], sanitize) : []),
+    ]),
   });
 }
 

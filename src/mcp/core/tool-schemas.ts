@@ -15,7 +15,8 @@ const ARRAY_SCHEMA = { type: "array" };
 const TAX_INPUT_PROPERTIES = {
   taxYear: { type: "integer" },
   filingStatus: { type: "string" },
-  state: { type: "string" },
+  state: { type: "string", description: "Ignored if partYearStates set" },
+  partYearStates: { type: "array", description: "Replaces state" },
   roundingMode: { type: "string", enum: ["cents", "wholeDollar"] },
   w2s: ARRAY_SCHEMA,
   form1099Ints: ARRAY_SCHEMA,

@@ -3,7 +3,7 @@ import { calculateReturn } from "../../tax/engine.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 import { findDuplicateCollectionIdIssues } from "../../workspace/hub-service.js";
 import { LOCAL_COMPLEXITY_LIMITS } from "../../workspace/local-limits.js";
-import { type BlockingReason, findUnknownKeys, readinessReport, unknownKeyIssues } from "../core/input-diagnostics.js";
+import { type BlockingReason, findUnknownKeys, mcpReturnWarnings, readinessReport, unknownKeyIssues } from "../core/input-diagnostics.js";
 import { labelsFrom, parseTaxInput } from "../core/parse-input.js";
 import { type ReturnSnapshot, snapshotReturn } from "../core/return-diff.js";
 import { withConfirmable } from "../core/review-queue.js";
@@ -69,7 +69,7 @@ export function evaluateWorkspaceInput(raw: unknown): EvaluationOutcome {
       snapshot: snapshotReturn(result),
       report: {
         ...readinessReport(parsed.data, result, sanitize),
-        warnings: withConfirmable(sanitizeDiagnostics(result.warnings, sanitize)),
+        warnings: withConfirmable(sanitizeDiagnostics(mcpReturnWarnings(parsed.data, result.warnings), sanitize)),
         invariants: sanitizeDiagnostics(result.invariants, sanitize),
       },
     },
