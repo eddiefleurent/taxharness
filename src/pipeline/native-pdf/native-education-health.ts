@@ -4,6 +4,7 @@ import { sumSafeCents } from "../../tax/core/money.js";
 import type { StateCode, TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { FilingStatus } from "../../tax/core/schemas-forms.js";
 import type { Form8863Input, Form8863Student } from "../../tax/index.js";
+import { deriveForm8962Coverage } from "../dedupe-form1095a.js";
 import { dedupeKeyWithDocFallback } from "../special-forms-assembly.js";
 import type { Native1095A, Native1098T, NativeEducationHealth } from "../types.js";
 import { hasPrintedValues, safePayer } from "./native-record-map.js";
@@ -183,69 +184,11 @@ function familySizeFor(filingStatus: FilingStatus): number {
 }
 
 function assemble8962(forms: readonly Native1095A[], filingStatus: FilingStatus, warnings: EducationHealthAssembly["warnings"]) {
-  const monthly = forms.filter((form) => form.months.length > 0);
-  const annualOnly = forms.filter((form) => form.months.length === 0 && form.annual);
-  const label = "Form 1095-A";
-  for (const form of monthly) {
-    const annual = form.annual;
-    if (!annual) continue;
-    const sums = {
-      enrollmentPremiumsCents: sumSafeCents(form.months.map((m) => m.enrollmentPremiumsCents)),
-      slcspCents: sumSafeCents(form.months.map((m) => m.slcspCents)),
-      aptcCents: sumSafeCents(form.months.map((m) => m.aptcCents)),
-    };
-    if (
-      sums.enrollmentPremiumsCents !== annual.enrollmentPremiumsCents ||
-      sums.slcspCents !== annual.slcspCents ||
-      sums.aptcCents !== annual.aptcCents
-    ) {
-      warnings.push({
-        filename: label,
-        message:
-          "A Form 1095-A monthly rows do not add up to its printed Annual Totals row. The monthly rows were used; verify each month against the form before filing.",
-      });
-    }
-  }
-  const warn = (message: string) => warnings.push({ filename: label, message });
+  const warn = (message: string) => warnings.push({ filename: "Form 1095-A", message });
   warn(
     `Imported ${forms.length} Form 1095-A record(s) into Form 8962. Family size was set to ${familySizeFor(filingStatus)} from your filing status; confirm family size, household income, and any shared-policy allocation before filing.`,
   );
-  if (monthly.length > 0) {
-    const months = new Map<number, Form8962Month[]>();
-    for (const form of monthly) {
-      for (const { month, ...amounts } of form.months) months.set(month, [...(months.get(month) ?? []), amounts]);
-    }
-    if (annualOnly.length > 0)
-      warn(
-        "Some Form 1095-A records printed only annual totals and were not added because other records have monthly rows. Enter those amounts by month.",
-      );
-    let hasOverlappingMonths = false;
-    const calendarMonths: Form8962Month[] = [];
-    for (let month = 1; month <= 12; month += 1) {
-      const rows = months.get(month) ?? [];
-      if (rows.length > 1) hasOverlappingMonths = true;
-      calendarMonths.push({
-        enrollmentPremiumsCents: sumSafeCents(rows.map((r) => r.enrollmentPremiumsCents)),
-        slcspCents: rows.find((r) => r.slcspCents > 0)?.slcspCents ?? 0,
-        aptcCents: sumSafeCents(rows.map((r) => r.aptcCents)),
-      });
-    }
-    if (hasOverlappingMonths)
-      warn(
-        "Multiple Form 1095-A policies overlapped in at least one month. One Column B (SLCSP) amount was used per month. Verify the benchmark for different states or marriage per IRS Form 8962 instructions before filing.",
-      );
-    return { months: calendarMonths };
-  }
-  const annuals = annualOnly.flatMap((form) => (form.annual ? [form.annual] : []));
-  if (annuals.length > 1)
-    warn("Used one annual Column B (SLCSP) amount. Verify coverage months and the applicable benchmark before filing.");
-  return {
-    annual: {
-      enrollmentPremiumsCents: sumSafeCents(annuals.map((a) => a.enrollmentPremiumsCents)),
-      slcspCents: annuals.find((a) => a.slcspCents > 0)?.slcspCents ?? 0,
-      aptcCents: sumSafeCents(annuals.map((a) => a.aptcCents)),
-    },
-  };
+  return deriveForm8962Coverage(forms, warn);
 }
 
 export function assembleEducationHealth(

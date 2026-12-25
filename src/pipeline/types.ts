@@ -180,6 +180,7 @@ type OptionalRecordSourceKind =
   | "formW2Gs"
   | "form1098Es"
   | "form1098s"
+  | "form1095As"
   | "form1099Qs"
   | "form1099SAs"
   | "ssa1099s"
@@ -347,9 +348,8 @@ export interface Native1095A {
   documentIndex?: number;
   pageIndex?: number;
   months: Array<{ month: number } & Form8962Month>;
-  annual: Form8962Month | undefined;
+  annual?: Form8962Month;
 }
-
 export interface NativeEducationHealth {
   form1098Ts: Native1098T[];
   form1095As: Native1095A[];
