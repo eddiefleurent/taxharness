@@ -6,10 +6,14 @@ import {
   hasNonSaltScheduleA,
   mergeCarryforwardFields,
   mergeScheduleA,
+  RECORD_KINDS,
   SCHEDULE_A_MERGE_STRATEGIES,
 } from "../../src/pipeline/return-merge.js";
-import { type ScheduleAInput, ScheduleAInputSchema, type TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
+import { type ScheduleAInput, ScheduleAInputSchema, type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
+import { applyPriorReturnSummaryToInput, type PriorYearReturnSummary } from "../../src/tax/prior-return-summary.js";
 import { mergeIngestBatch } from "../../src/ui/draft/return-merge.js";
+import { assertSupplementalConservation } from "../conservation/conservation-harness.js";
+import { assertConservationRegistryExhaustive } from "../conservation/conservation-registry.js";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 
@@ -139,6 +143,7 @@ function verifyExhaustiveness(schemaSource: string, healthGivingSchemaSource: st
     JSON.stringify(carryKeys) === JSON.stringify(expectedCarryKeys),
     `exhaustiveness: CARRYFORWARD_FIELD_REGISTRY mismatch (${carryKeys.join(",")})`,
   );
+  assertConservationRegistryExhaustive();
 }
 
 function fullScheduleA(seed: number, grandfathered: boolean): ScheduleAInput {
@@ -404,6 +409,43 @@ function verifyCarryforwardAndIdempotency(): void {
   const twice = mergeIngestBatch(once, batch);
   assert(twice.stats.changed === false, "mergeIngestBatch re-ingest with 31 Schedule A + 11 carryforward fields was not idempotent");
   assert(twice.taxInput === once.taxInput, "mergeIngestBatch re-ingest did not preserve taxInput reference");
+
+  const summary: PriorYearReturnSummary = {
+    source: "carryforward_json",
+    filingStatus: "mfj",
+    agiCents: 18_500_000,
+    totalTaxCents: 999_999,
+    shortTermLossCarryforwardCents: 0,
+    longTermLossCarryforwardCents: 0,
+    qbiLossCarryforwardCents: 0,
+    charitableCarryoverCents: 0,
+    detectedPayers: [],
+    hadBrokerage: false,
+    hadBankInterest: false,
+    hadSideGig: false,
+    hadRetirement: false,
+  };
+  const partialExisting: TaxReturnInputDraft = { taxYear: 2025, form2210: { priorYearTaxCents: 120_000 } };
+  const incomingForm2210: Partial<TaxReturnInputDraft> = {
+    form2210: { priorYearTaxCents: 999_999, priorYearAgiCents: 18_500_000, priorYearFilingStatus: "mfj" },
+  };
+  const mergedPartial = { ...partialExisting, ...mergeCarryforwardFields(partialExisting, incomingForm2210) };
+  const appliedPartial = applyPriorReturnSummaryToInput(partialExisting, summary);
+  assert(
+    JSON.stringify(mergedPartial.form2210) === JSON.stringify(appliedPartial.form2210),
+    `partial form2210 parity mismatch: mergeCarryforwardFields=${JSON.stringify(mergedPartial.form2210)} vs applyPriorReturnSummaryToInput=${JSON.stringify(appliedPartial.form2210)}`,
+  );
+  assert(
+    mergedPartial.form2210?.priorYearTaxCents === 120_000 &&
+      mergedPartial.form2210?.priorYearAgiCents === 18_500_000 &&
+      mergedPartial.form2210?.priorYearFilingStatus === "mfj",
+    "mergeCarryforwardFields failed to preserve existing priorYearTaxCents while filling missing form2210 subfields",
+  );
+  const extractedPartial = extractCarryforwardDraft({ form2210: { priorYearTaxCents: 120_000 } });
+  assert(
+    extractedPartial.form2210?.priorYearTaxCents === 120_000 && extractedPartial.form2210?.priorYearAgiCents === undefined,
+    "extractCarryforwardDraft materialized default priorYearAgiCents on partial form2210",
+  );
 }
 
 function runSelfTests(returnMergeScheduleASource: string, schemaSource: string, healthGivingSchemaSource: string): void {
@@ -432,6 +474,94 @@ function runSelfTests(returnMergeScheduleASource: string, schemaSource: string, 
     schemaCaught = true;
   }
   assert(schemaCaught, "self-test: exhaustiveness check failed to reject synthetic unmapped Schedule A field");
+
+  let unmappedRecordKindCaught = false;
+  try {
+    assertConservationRegistryExhaustive({ recordKinds: [...RECORD_KINDS, "form1099Zs"] });
+  } catch {
+    unmappedRecordKindCaught = true;
+  }
+  assert(unmappedRecordKindCaught, "self-test: conservation registry failed to reject unmapped RECORD_KINDS entry");
+
+  let unmappedSchemaFieldCaught = false;
+  try {
+    assertConservationRegistryExhaustive({ schemaShape: { ...TaxReturnInputSchema.shape, form1099Zs: true } });
+  } catch {
+    unmappedSchemaFieldCaught = true;
+  }
+  assert(unmappedSchemaFieldCaught, "self-test: conservation registry failed to reject unmapped TaxReturnInputSchema form field");
+
+  let partialForm2210RegressionCaught = false;
+  try {
+    const existing: Partial<TaxReturnInputDraft> = { form2210: { priorYearTaxCents: 120_000 } };
+    const incoming: Partial<TaxReturnInputDraft> = {
+      form2210: { priorYearTaxCents: 999_999, priorYearAgiCents: 18_500_000, priorYearFilingStatus: "mfj" },
+    };
+    const simulatedLegacyMerge = existing.form2210 ? {} : { form2210: incoming.form2210 };
+    const simulatedResult = { ...existing, ...simulatedLegacyMerge };
+    assert(
+      simulatedResult.form2210?.priorYearAgiCents === 18_500_000 && simulatedResult.form2210?.priorYearFilingStatus === "mfj",
+      "legacy partial form2210 regression",
+    );
+  } catch {
+    partialForm2210RegressionCaught = true;
+  }
+  assert(partialForm2210RegressionCaught, "self-test: partial form2210 parity check failed to reject legacy drop");
+
+  let form1098BalanceRegressionCaught = false;
+  try {
+    assertSupplementalConservation(
+      "self-test-1098-balance",
+      {
+        taxYear: 2025,
+        scheduleA: {
+          mortgageInterestCents: 1_200_000,
+          realEstateTaxesCents: 360_000,
+          mortgageInsurancePremiumsCents: 120_000,
+        },
+      },
+      {
+        isoBargainElementCents: 0,
+        scheduleA: {
+          mortgageInterestCents: 1_200_000,
+          mortgageAverageBalanceCents: 45_000_000,
+          mortgageInsurancePremiumsCents: 120_000,
+          realEstateTaxesCents: 360_000,
+        },
+      },
+    );
+  } catch {
+    form1098BalanceRegressionCaught = true;
+  }
+  assert(form1098BalanceRegressionCaught, "self-test: Form 1098 conservation check failed to reject dropped mortgageAverageBalanceCents");
+
+  let form1098PmiRegressionCaught = false;
+  try {
+    assertSupplementalConservation(
+      "self-test-1098-pmi",
+      {
+        taxYear: 2025,
+        scheduleA: {
+          mortgageInterestCents: 1_200_000,
+          mortgageAverageBalanceCents: 45_000_000,
+          mortgageInsurancePremiumsCents: 240_000,
+          realEstateTaxesCents: 360_000,
+        },
+      },
+      {
+        isoBargainElementCents: 0,
+        scheduleA: {
+          mortgageInterestCents: 1_200_000,
+          mortgageAverageBalanceCents: 45_000_000,
+          mortgageInsurancePremiumsCents: 120_000,
+          realEstateTaxesCents: 360_000,
+        },
+      },
+    );
+  } catch {
+    form1098PmiRegressionCaught = true;
+  }
+  assert(form1098PmiRegressionCaught, "self-test: Form 1098 conservation check failed to reject double-counted mortgageInsurancePremiumsCents");
 }
 
 function main(): void {
@@ -445,7 +575,7 @@ function main(): void {
   verifyScheduleAInvariants();
   verifyCarryforwardAndIdempotency();
   runSelfTests(returnMergeScheduleASource, schemaSource, healthGivingSchemaSource);
-  console.log("return-merge formal check: ok (31 Schedule A fields, 11 carryforward fields, 20 ordered anchors)");
+  console.log("return-merge formal check: ok (31 Schedule A fields, 11 carryforward fields, 23 conservation form families, 20 ordered anchors)");
   console.log("RESULT ok");
 }
 

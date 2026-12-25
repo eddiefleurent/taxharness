@@ -1,5 +1,7 @@
 import { sumSafeCents } from "../tax/core/money.js";
 import {
+  FilingStatusSchema,
+  Form2210InputSchema,
   Form8606InputSchema,
   type ScheduleAInput,
   ScheduleAInputSchema,
@@ -218,6 +220,24 @@ function mergeForm8606Basis(
   return incomingBasis > 0 && (existing.priorBasisCents ?? 0) === 0 ? { ...existing, priorBasisCents: incomingBasis } : undefined;
 }
 
+function mergeForm2210(
+  existing: TaxReturnInputDraft["form2210"],
+  incoming: TaxReturnInputDraft["form2210"],
+): TaxReturnInputDraft["form2210"] {
+  if (!incoming) return undefined;
+  if (existing === undefined) return incoming;
+  const needsTax = incoming.priorYearTaxCents !== undefined && existing.priorYearTaxCents === undefined;
+  const needsAgi = incoming.priorYearAgiCents !== undefined && existing.priorYearAgiCents === undefined;
+  const needsStatus = incoming.priorYearFilingStatus !== undefined && existing.priorYearFilingStatus === undefined;
+  if (!needsTax && !needsAgi && !needsStatus) return undefined;
+  return {
+    ...existing,
+    ...(needsTax ? { priorYearTaxCents: incoming.priorYearTaxCents } : {}),
+    ...(needsAgi ? { priorYearAgiCents: incoming.priorYearAgiCents } : {}),
+    ...(needsStatus ? { priorYearFilingStatus: incoming.priorYearFilingStatus } : {}),
+  };
+}
+
 export function mergeCarryforwardFields(
   existing: Partial<TaxReturnInputDraft>,
   incoming: Partial<TaxReturnInputDraft>,
@@ -227,7 +247,8 @@ export function mergeCarryforwardFields(
     const value = incoming[field];
     if (typeof value === "number" && value > 0 && (existing[field] ?? 0) === 0) next[field] = value;
   }
-  if (incoming.form2210 && existing.form2210 === undefined) next.form2210 = incoming.form2210;
+  const form2210 = mergeForm2210(existing.form2210, incoming.form2210);
+  if (form2210) next.form2210 = form2210;
   const form8606 = mergeForm8606Basis(existing.form8606, incoming.form8606);
   if (form8606) next.form8606 = form8606;
   const spouseForm8606 = mergeForm8606Basis(existing.spouseForm8606, incoming.spouseForm8606);
@@ -277,13 +298,34 @@ export function mergeFileKeys(
   return { fileKeys, uploadMap, filesAdded: fileKeys.length - existing.length };
 }
 
+function parseForm2210(value: unknown): TaxReturnInputDraft["form2210"] {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  const hasAgi = "priorYearAgiCents" in value && typeof value.priorYearAgiCents === "number";
+  const parsed = Form2210InputSchema.safeParse(value);
+  if (parsed.success) {
+    if (hasAgi) return parsed.data;
+    const { priorYearAgiCents: _agi, ...rest } = parsed.data;
+    return rest;
+  }
+  const tax = "priorYearTaxCents" in value && typeof value.priorYearTaxCents === "number" ? value.priorYearTaxCents : undefined;
+  const agi = "priorYearAgiCents" in value && typeof value.priorYearAgiCents === "number" ? value.priorYearAgiCents : undefined;
+  const rawStatus = "priorYearFilingStatus" in value ? FilingStatusSchema.safeParse(value.priorYearFilingStatus) : undefined;
+  const status = rawStatus?.success ? rawStatus.data : undefined;
+  return {
+    priorYearTaxCents: tax ?? 0,
+    ...(agi !== undefined ? { priorYearAgiCents: agi } : {}),
+    ...(status !== undefined ? { priorYearFilingStatus: status } : {}),
+  };
+}
+
 export function extractCarryforwardDraft(raw: Readonly<Record<string, unknown>>): Partial<TaxReturnInputDraft> {
   const out: Partial<TaxReturnInputDraft> = {};
   for (const field of CARRYFORWARD_SCALARS) {
     const value = raw[field];
     if (typeof value === "number") out[field] = value;
   }
-  if (raw.form2210 !== undefined) out.form2210 = { priorYearTaxCents: 0 };
+  const form2210 = parseForm2210(raw.form2210);
+  if (form2210) out.form2210 = form2210;
   const form8606 = parseForm8606(raw.form8606);
   if (form8606) out.form8606 = form8606;
   const spouseForm8606 = parseForm8606(raw.spouseForm8606);

@@ -1,13 +1,24 @@
 import type { Form1098Record, Form3921Record, Form3922Record } from "../../src/ai/extracted.js";
+import type { Native1099C, Native1099Ltc } from "../../src/pipeline/special-forms-assembly.js";
+import type { Form8962Month } from "../../src/tax/core/form-8962.js";
 import type {
   CapitalLot,
+  Form1098E,
   Form1099Div,
+  Form1099G,
   Form1099Int,
+  Form1099K,
   Form1099Misc,
   Form1099Nec,
   Form1099R,
+  Form1099Sa,
+  FormSSA1099,
+  FormW2G,
   W2,
 } from "../../src/tax/core/schemas.js";
+import type { Form1099Q } from "../../src/tax/core/schemas-forms.js";
+import type { ScheduleK1Detail } from "../../src/tax/core/schemas-k1.js";
+import type { Form8863Student } from "../../src/tax/index.js";
 
 export const PARTY_A = "<NAME_aaaa1111>";
 export const PARTY_B = "<NAME_bbbb2222>";
@@ -23,14 +34,68 @@ export const FINDING_CE = {
   "F-PDF-TXF": "pdf-txf-overlap",
 } as const;
 
-export type Kind = "w2" | "1099_int" | "1099_div" | "1099_b" | "1099_r" | "1099_nec" | "1099_misc"
-  | "crypto" | "form_3921" | "form_3922" | "form_1098";
+export type Kind =
+  | "w2"
+  | "1099_int"
+  | "1099_div"
+  | "1099_b"
+  | "1099_r"
+  | "1099_nec"
+  | "1099_misc"
+  | "crypto"
+  | "form_3921"
+  | "form_3922"
+  | "form_1098"
+  | "1099_g"
+  | "1099_k"
+  | "w2_g"
+  | "form_1098e"
+  | "1099_q"
+  | "1099_sa"
+  | "ssa_1099"
+  | "schedule_k1"
+  | "form_1098t"
+  | "form_1095a"
+  | "1099_ltc"
+  | "1099_c";
 export type Channel = "pdf" | "structured";
 export type Pack = "documents" | "pages" | "statements";
 export type Expectation = "conserved" | "F-PDF-TXF" | "lifecycle";
 export type ObservationLifecycle = "normal" | "corrected" | "void";
-export type EngineRecord = W2 | Form1099Int | Form1099Div | CapitalLot | Form1099R | Form1099Nec | Form1099Misc
-  | Form1098Record | Form3921Record | Form3922Record;
+
+export interface Form1095AConservationRecord {
+  kind: "form_1095a";
+  month: number;
+  enrollmentPremiumsCents: number;
+  slcspCents: number;
+  aptcCents: number;
+}
+
+export type EngineRecord =
+  | W2
+  | Form1099Int
+  | Form1099Div
+  | CapitalLot
+  | Form1099R
+  | Form1099Nec
+  | Form1099Misc
+  | Form1098Record
+  | Form3921Record
+  | Form3922Record
+  | Form1099G
+  | Form1099K
+  | FormW2G
+  | Form1098E
+  | Form1099Q
+  | Form1099Sa
+  | FormSSA1099
+  | ScheduleK1Detail
+  | Form8863Student
+  | Form1095AConservationRecord
+  | Native1099Ltc
+  | Native1099C;
+
+export type Form1095AMonthEntry = Form8962Month & { month: number };
 
 export interface Observation {
   obsId: string;

@@ -81,10 +81,14 @@ const FORMAL_Z3_TRIGGERS: readonly RegExp[] = [
   /^src\/pipeline\/(?:crossfoot|dedupe|dedupe-info-returns|dedupe-lots)\.ts$/,
   /^src\/ai\/native-pdf\/(?:native-pdf-crossfoot|native-pdf-statement)\.ts$/,
 ];
-const FORMAL_RETURN_MERGE_TRIGGERS: readonly RegExp[] = [/^src\/pipeline\/return-merge[^/]*$/, /^formal\/pipeline\//, /^src\/tax\//];
+const FORMAL_RETURN_MERGE_TRIGGERS: readonly RegExp[] = [
+  /^src\/(?:pipeline\/return-merge[^/]*|ui\/draft\/return-merge\.ts|mcp\/(?:ingest|workspace)\/merge\.ts)$/,
+  /^formal\/(?:pipeline|conservation)\//,
+  /^src\/tax\//,
+];
 const FORMAL_SOURCE_CONSERVATION_TRIGGERS: readonly RegExp[] = [
   /^formal\/conservation\//,
-  /^src\/pipeline\//,
+  /^src\/(?:pipeline\/|ui\/draft\/return-merge\.ts$|mcp\/(?:ingest|workspace)\/merge\.ts$)/,
   /^src\/ai\//,
   /^src\/redaction\//,
   /^src\/security\/(?:pdf-[^/]+\.ts|document-format\.ts|limits\.ts|index\.ts)$/,
