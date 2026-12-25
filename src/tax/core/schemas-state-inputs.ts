@@ -34,10 +34,20 @@ export type OtherStateCreditInput = z.infer<typeof OtherStateCreditInputSchema>;
 
 export const StateResidencySchema = z
   .object({
-    state: z.enum(US_STATE_CODES),
-    residency: z.enum(["full_year", "part_year", "nonresident"]),
-    apportionmentRatio: z.number().min(0).optional(),
-    stateSourceIncomeCents: CentsSchema.optional(),
+    state: z.enum(US_STATE_CODES).describe("Two-letter US state postal code."),
+    residency: z
+      .enum(["full_year", "part_year", "nonresident"])
+      .describe(
+        'Residency status for this state: "full_year", "part_year", or "nonresident". Include a "full_year" entry here for the home state whenever partYearStates is used.',
+      ),
+    apportionmentRatio: z
+      .number()
+      .min(0)
+      .optional()
+      .describe("Fraction of income sourced to this state (0..1; >1 allowed only for NY/NC). Omit or set 1 for full_year."),
+    stateSourceIncomeCents: CentsSchema.optional().describe(
+      "State-sourced income in integer cents for part-year or nonresident apportionment.",
+    ),
     stateSourceFederalAgiCents: CentsSchema.optional(),
     coSourceModifiedAmtiCents: CentsSchema.optional(),
     mdSourceNetCapitalGainCents: NonNegativeCentsSchema.optional(),

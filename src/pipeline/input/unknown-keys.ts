@@ -24,7 +24,11 @@ function letters(key: string): string {
   return key.toLowerCase().replace(/[^a-z]/g, "");
 }
 
+const KEY_SUGGESTIONS: Readonly<Record<string, string>> = { form3921s: "isoExercises", form3921: "isoExercises" };
+
 function suggestionFor(key: string, known: readonly string[]): string | undefined {
+  const mapped = KEY_SUGGESTIONS[key.toLowerCase()];
+  if (mapped !== undefined && known.includes(mapped)) return mapped;
   const needle = letters(key);
   if (needle.length < 3) return undefined;
   return known.find((candidate) => {

@@ -14,16 +14,15 @@ const OPERATION_SCHEMA = {
     op: {
       type: "string",
       enum: ["set", "add", "update", "remove", "merge"],
-      description:
-        "set/merge: field+value; add: collection+record (or value if primitive); update: collection+id|index+changes (or value); remove: collection+id|index",
+      description: "set/merge(field,value); add(collection,record); update(collection,id|index,changes); remove(collection,id|index)",
     },
-    field: { type: "string", description: "Top-level non-collection key; no dots (set/merge)" },
-    value: { description: "set/merge value (null clears); scalar for primitive add/update" },
-    collection: { type: "string", description: "Array collection e.g. w2s, capitalLots, scheduleCBusinesses (add/update/remove)" },
-    id: { type: "string", description: "Record id (update/remove)" },
-    index: { type: "integer", minimum: 0, description: "0-based index (update/remove)" },
-    record: { description: "New item object (add)" },
-    changes: { description: "Partial object merge; null deletes key (update)" },
+    field: { type: "string", description: "Top-level key; no dots" },
+    value: { description: "set/merge value (null clears)" },
+    collection: { type: "string", description: "Array key e.g. w2s, capitalLots" },
+    id: { type: "string", description: "Record id" },
+    index: { type: "integer", minimum: 0, description: "0-based index" },
+    record: { description: "Item to add" },
+    changes: { description: "Partial merge; null deletes" },
   },
   required: ["op"],
 };
@@ -31,7 +30,7 @@ const OPERATION_SCHEMA = {
 export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "taxharness_workspace_open",
-    description: "Open a workspace or create with one source: input, inputPath, taxYear, rollForwardFrom or rollForwardFromPacket.",
+    description: "Open or create workspace (one source: input, inputPath, taxYear, rollForwardFrom, rollForwardFromPacket).",
     inputSchema: {
       type: "object",
       properties: {
@@ -42,9 +41,14 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
         inputPath: { type: "string" },
         taxYear: { type: "integer", enum: [...TAX_YEARS] },
         filingStatus: { type: "string", enum: ["single", "mfj", "hoh", "mfs"] },
-        state: { type: "string" },
+        state: { type: "string", description: "Ignored if partYearStates set" },
         roundingMode: { type: "string", enum: [...RoundingModeSchema.options] },
-        partYearStates: { type: "array", items: { type: "object", required: ["state", "residency"] }, minItems: 1 },
+        partYearStates: {
+          type: "array",
+          description: "Replaces state",
+          items: { type: "object", required: ["state", "residency"] },
+          minItems: 1,
+        },
         repairSidecar: { type: "boolean" },
         intent: INTENT_SCHEMA_PROPERTY,
       },
@@ -55,8 +59,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_workspace_patch",
-    description:
-      "Apply operations atomically and return recalculated totals. Use set/merge (field, value) for non-collection fields, add (collection, record) for object collections, update (collection, id|index, changes), remove (collection, id|index), and expectedRevision to reject stale edits.",
+    description: "Apply operations atomically and recalculate. Use expectedRevision to reject stale edits.",
     inputSchema: {
       type: "object",
       properties: {
@@ -73,7 +76,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_workspace_undo",
-    description: "Undo revisions. Use expectedRevision to reject stale edits.",
+    description: "Undo revisions (expectedRevision guards).",
     inputSchema: {
       type: "object",
       properties: {
@@ -89,7 +92,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_workspace_redo",
-    description: "Redo revisions. Use expectedRevision to reject stale edits.",
+    description: "Redo revisions (expectedRevision guards).",
     inputSchema: {
       type: "object",
       properties: {

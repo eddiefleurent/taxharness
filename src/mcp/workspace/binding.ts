@@ -231,8 +231,8 @@ export async function resolveInitialWorkspaceInput(
   if (args.rollForwardFromPacket !== undefined) return rollForwardPacket(args, setupFields);
   if (setupFields.some((field) => args[field] !== undefined) && args.taxYear === undefined)
     return { ok: false, error: "Blank-return setup fields go with taxYear; put them inside input instead." };
-  if (args.taxYear !== undefined && (args.filingStatus === undefined || args.state === undefined))
-    return { ok: false, error: "A blank return needs taxYear, filingStatus and state together." };
+  if (args.taxYear !== undefined && (args.filingStatus === undefined || (args.state === undefined && args.partYearStates === undefined)))
+    return { ok: false, error: "A blank return needs taxYear, filingStatus and state (or partYearStates) together." };
   if (args.rollForwardFrom !== undefined) {
     const from = loadWorkspaceState(args.rollForwardFrom, root);
     if (!from.ok) return from;

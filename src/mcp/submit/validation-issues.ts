@@ -45,11 +45,15 @@ function safePath(segments: readonly PropertyKey[]): string {
     .join(".");
 }
 
-export function extractValidationDetails(zodIssues: readonly z.core.$ZodIssue[]): {
-  fields: string[];
-  issues: SchemaValidationIssue[];
-  message: string;
-} {
+const RECORD_VALIDATION_HINTS: Readonly<Record<string, string>> = {
+  form3921s:
+    'Expected form3921s fields: corporation, exercisePricePerShareMicros (Box 3 micro-dollars, $1 = 1000000, not cents), fmvPerShareAtExerciseMicros (Box 4 micro-dollars), sharesTransferred (Box 5 share count, not cents), optional dateGranted/dateExercised — or dollar strings exercisePricePerShare, fmvPerShareAtExercise, sharesTransferred (e.g. "100"). Computes Form 6251 ISO AMT bargain element.',
+};
+
+export function extractValidationDetails(
+  zodIssues: readonly z.core.$ZodIssue[],
+  recordKey?: string,
+): { fields: string[]; issues: SchemaValidationIssue[]; message: string } {
   const fields: string[] = [];
   const seenFields = new Set<string>();
   const issues: SchemaValidationIssue[] = [];
@@ -84,8 +88,10 @@ export function extractValidationDetails(zodIssues: readonly z.core.$ZodIssue[])
     .slice(0, 5)
     .map((item) => (item.field === "$" ? item.message : `${item.field}: ${item.message}`))
     .join("; ");
-  const message = summary
+  const hint = recordKey !== undefined ? RECORD_VALIDATION_HINTS[recordKey] : undefined;
+  const base = summary
     ? `Record failed schema validation and was not imported (${summary}).`
     : "Record failed schema validation and was not imported.";
+  const message = hint ? `${base} ${hint}` : base;
   return { fields, issues, message };
 }

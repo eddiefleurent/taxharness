@@ -171,7 +171,7 @@ export function appendValidatedNativeRow(
   if (rowSchema) {
     const parsedRow = rowSchema.safeParse(nativeRow);
     if (!parsedRow.success) {
-      const details = extractValidationDetails(parsedRow.error.issues);
+      const details = extractValidationDetails(parsedRow.error.issues, key);
       addFinding({
         code: "schema_validation",
         message: details.message,
