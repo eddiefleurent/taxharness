@@ -1,7 +1,14 @@
 import { type FSWatcher, statSync, watch } from "node:fs";
 import { join } from "node:path";
 import { hubWorkspaceRef, readHubIndexAt } from "../workspace/hub.js";
-import { CHECKOFF_FILE, HEAD_FILE, readHead, readRunnerCheckoffs, type WorkspaceRef } from "../workspace/store.js";
+import {
+  CHECKOFF_FILE,
+  HEAD_FILE,
+  readHead,
+  readRunnerCheckoffs,
+  type WorkspaceRef,
+  withWorkspaceReadRecovery,
+} from "../workspace/store.js";
 
 interface HubRevisionEvent {
   type: "workspace_changed";
@@ -36,7 +43,7 @@ let activeConnections = 0;
 
 export function hubRevisionEvent(root: string, workspaceId: string): HubRevisionEvent | null {
   const ref = hubWorkspaceRef(root, workspaceId);
-  const head = readHead(ref);
+  const head = withWorkspaceReadRecovery(ref, () => readHead(ref));
   if (!head.ok) return null;
   const modified = statSync(join(ref.dir, HEAD_FILE), { throwIfNoEntry: false });
   if (!modified) return null;

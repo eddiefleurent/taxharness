@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, un
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, posix, resolve, win32 } from "node:path";
 import { z } from "zod";
-import { recoverWorkspaceOnLock } from "./commit-journal.js";
+import { hasPendingWorkspaceRecovery, recoverWorkspaceOnLock } from "./commit-journal.js";
 import {
   entryKind,
   errorCode,
@@ -289,6 +289,10 @@ export function withWorkspaceLock<T>(ref: WorkspaceRef, fn: () => T): T {
     recoverWorkspaceOnLock(ref.dir);
     return fn();
   });
+}
+
+export function withWorkspaceReadRecovery<T>(ref: WorkspaceRef, fn: () => T): T {
+  return hasPendingWorkspaceRecovery(ref.dir) ? withWorkspaceLock(ref, fn) : fn();
 }
 
 export function withLock<T>(ref: WorkspaceRef, expected: number | WorkspaceHead, fn: () => T): T {

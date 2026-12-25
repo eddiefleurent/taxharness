@@ -9,7 +9,7 @@ import { applyWorkspaceConfirmations, WorkspaceConfirmationsSchema } from "./con
 import { ArchivedFiledReturnSchema } from "./filed-archive-schema.js";
 import { readFileRegularNoFollow, type StoreResult, writeAtomicReplace } from "./fs-safe.js";
 import { LOCAL_COMPLEXITY_LIMITS, LOCAL_STDIO_MAX_FILE_BYTES } from "./local-limits.js";
-import type { WorkspaceRef } from "./store.js";
+import { type WorkspaceRef, withWorkspaceReadRecovery } from "./store.js";
 
 export const SIDECAR_FILE = "sidecar.json";
 export const PriorHintsSchema = z.strictObject({
@@ -52,7 +52,7 @@ export const WorkspaceSidecarSchema = z.strictObject({
 
 export type WorkspaceSidecar = z.infer<typeof WorkspaceSidecarSchema>;
 
-export function readWorkspaceSidecar(ref: WorkspaceRef): StoreResult<WorkspaceSidecar> {
+export function readWorkspaceSidecarUnlocked(ref: WorkspaceRef): StoreResult<WorkspaceSidecar> {
   const path = join(ref.dir, SIDECAR_FILE);
   const read = readFileRegularNoFollow(path, LOCAL_STDIO_MAX_FILE_BYTES, "workspace sidecar");
   if (!read.ok) {
@@ -75,11 +75,15 @@ export function readWorkspaceSidecar(ref: WorkspaceRef): StoreResult<WorkspaceSi
   return { ok: true, value: validated.data };
 }
 
-export function readEffectiveRevisionInput(
+export function readWorkspaceSidecar(ref: WorkspaceRef): StoreResult<WorkspaceSidecar> {
+  return withWorkspaceReadRecovery(ref, () => readWorkspaceSidecarUnlocked(ref));
+}
+
+export function readEffectiveRevisionInputUnlocked(
   ref: WorkspaceRef,
   record: { revision: number; input: Record<string, unknown> },
 ): { input: Record<string, unknown>; sidecar?: WorkspaceSidecar; sidecarError?: string } {
-  const sidecar = readWorkspaceSidecar(ref);
+  const sidecar = readWorkspaceSidecarUnlocked(ref);
   if (!sidecar.ok) return { input: record.input, sidecarError: sidecar.error };
   const legacy = sidecar.value.confirmations;
   return { input: legacy ? applyWorkspaceConfirmations(record.input, legacy, record.revision) : record.input, sidecar: sidecar.value };

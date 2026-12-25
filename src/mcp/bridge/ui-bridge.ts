@@ -4,7 +4,7 @@ import { parseReturnJson } from "../../security/json-guard.js";
 import { isRecord } from "../../workspace/fs-safe.js";
 import { LOCAL_STDIO_MAX_FILE_BYTES } from "../../workspace/local-limits.js";
 import { sanitizeStoreError } from "../../workspace/lock.js";
-import { readHead, resolveWorkspaceRef } from "../../workspace/store.js";
+import { readHead, resolveWorkspaceRef, withWorkspaceReadRecovery } from "../../workspace/store.js";
 import type { McpToolCallResult } from "../core/protocol.js";
 import { editWorkspace } from "../workspace/merge.js";
 import { dispatchWorkspaceTool, loadWorkspace } from "../workspace/tools.js";
@@ -151,7 +151,7 @@ async function runRoute(route: Route, url: URL, body: Record<string, unknown>, w
     const after = url.searchParams.get("after");
     if (after !== null) {
       const ref = resolveWorkspaceRef(workspace, options.root);
-      const head = ref.ok ? readHead(ref.value) : null;
+      const head = ref.ok ? withWorkspaceReadRecovery(ref.value, () => readHead(ref.value)) : null;
       if (ref.ok && head?.ok && Number(after) === head.value.head)
         return { status: 200, body: { workspace: ref.value.id, changed: false, revision: head.value.head } };
     }
