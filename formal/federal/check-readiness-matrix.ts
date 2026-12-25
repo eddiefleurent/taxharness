@@ -617,6 +617,9 @@ function expectedMatrixACodes(row: MatrixARow): string[] {
   if (row.ftcOverCap) {
     codes.push("FTC_FORM_1116_REQUIRED");
   }
+  if (row.filingStatus === "hoh" && !row.hasDependent) {
+    codes.push("HOH_NO_QUALIFYING_PERSON");
+  }
   return codes;
 }
 
