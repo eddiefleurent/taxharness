@@ -38,9 +38,10 @@ function isToolResult(value: unknown): value is McpToolCallResult {
 export function workerOptionsFor(
   limits: CodeLimits,
   versions: Readonly<Record<string, string | undefined>> = process.versions,
-): WorkerOptions | undefined {
-  if ("bun" in versions) return undefined;
+): WorkerOptions {
+  if ("bun" in versions) return { env: {} };
   return {
+    env: {},
     resourceLimits: {
       maxOldGenerationSizeMb: Math.max(MIN_WORKER_OLD_GEN_MB, Math.ceil(limits.memoryBytes / MIB) + WORKER_OLD_GEN_HEADROOM_MB),
       maxYoungGenerationSizeMb: WORKER_YOUNG_GEN_MB,
