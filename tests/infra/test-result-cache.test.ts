@@ -12,6 +12,12 @@ import {
   runCachedTests,
   shardTestFiles,
 } from "../../scripts/verify/run-tests-cached.js";
+import {
+  evaluateVitestStderr,
+  formatStderrExcerpt,
+  formatUnexpectedStderrAnnotation,
+  isFailOnStderrEnabled,
+} from "../../scripts/verify/stderr-policy.js";
 import { computeTestKeys, listTestFiles, planTestRun, recordTestPasses } from "../../scripts/verify/test-cache.js";
 import { runGraph } from "../../scripts/verify/verify-all.js";
 import { isIsolatedTest, partitionTestFiles } from "../../vitest-projects.js";
@@ -148,6 +154,42 @@ describe("content-hashed test result cache", () => {
     expect(recordTestPasses(bypassed, files, options)).toBe(0);
   });
 
+  it("runs all tests in write-only mode even when warm, seeds passing verdicts for PR reads, and keeps bypass precedence", () => {
+    const root = workspace(BASE);
+    const cacheDir = path.join(root, ".cache");
+    const files = listTestFiles(root);
+    const now = Date.parse("2026-12-01T00:00:00Z");
+    const writeOnlyEnv = { PATH: "/bin", GITHUB_EVENT_NAME: "push", TAXHARNESS_TEST_CACHE_MODE: "write-only" };
+    const prEnv = { PATH: "/bin", GITHUB_EVENT_NAME: "pull_request" };
+
+    const seedPlan = planTestRun(files, { cwd: root, cacheDir, env: writeOnlyEnv, now });
+    expect(seedPlan.bypassed).toBe(false);
+    expect(seedPlan.cached).toEqual([]);
+    expect(seedPlan.run).toEqual(files);
+    expect(recordTestPasses(seedPlan, ["tests/a.test.ts", "tests/b.test.ts"], { cwd: root, cacheDir, env: writeOnlyEnv, now })).toBe(2);
+
+    const warmWriteOnly = planTestRun(files, { cwd: root, cacheDir, env: writeOnlyEnv, now });
+    expect(warmWriteOnly.bypassed).toBe(false);
+    expect(warmWriteOnly.cached).toEqual([]);
+    expect(warmWriteOnly.run).toEqual(files);
+
+    const prPlan = planTestRun(files, { cwd: root, cacheDir, env: prEnv, now });
+    expect(prPlan.keys).toEqual(seedPlan.keys);
+    expect(prPlan.cached).toEqual(["tests/a.test.ts", "tests/b.test.ts"]);
+    expect(prPlan.run).toEqual(["tests/docs.test.ts", "tests/server.test.ts"]);
+
+    for (const bypassEnv of [
+      { PATH: "/bin", TAXHARNESS_TEST_NOCACHE: "1", TAXHARNESS_TEST_CACHE_MODE: "write-only" },
+      { PATH: "/bin", TAXHARNESS_FORMAL_NOCACHE: "1", TAXHARNESS_TEST_CACHE_MODE: "write-only" },
+      { PATH: "/bin", GITHUB_EVENT_NAME: "schedule", TAXHARNESS_TEST_CACHE_MODE: "write-only" },
+      { PATH: "/bin", GITHUB_EVENT_NAME: "push" },
+    ]) {
+      const plan = planTestRun(files, { cwd: root, cacheDir, env: bypassEnv, now });
+      expect(plan).toMatchObject({ bypassed: true, cached: [], run: files });
+      expect(recordTestPasses(plan, files, { cwd: root, cacheDir, env: bypassEnv, now })).toBe(0);
+    }
+  });
+
   it("maps vitest JSON results to repo-relative passing files and parses runner groups", () => {
     const root = workspace(BASE);
     const report = {
@@ -277,6 +319,52 @@ describe("vitest isolation partition", () => {
     expect(leakSensitive.filter((file) => !isolated.includes(file))).toEqual([]);
     expect(shared).toContain("tests/export/properties-pdf-visual-integrity.test.ts");
     expect(new Set([...isolated, ...shared]).size).toBe(listTestFiles().length);
+  });
+});
+
+describe("shared stderr policy and CI annotation formatting", () => {
+  it("evaluates exit codes and unexpectedStderr consistently across flags and inputs", () => {
+    expect(isFailOnStderrEnabled({ TAXHARNESS_FAIL_ON_STDERR: "1" })).toBe(true);
+    expect(isFailOnStderrEnabled({ TAXHARNESS_FAIL_ON_STDERR: "0" })).toBe(false);
+    expect(isFailOnStderrEnabled({})).toBe(false);
+
+    expect(evaluateVitestStderr(0, "", true)).toEqual({ exitCode: 0, unexpectedStderr: false });
+    expect(evaluateVitestStderr(0, " \t\r\n ", true)).toEqual({ exitCode: 0, unexpectedStderr: false });
+    expect(evaluateVitestStderr(0, "stderr warning\n", true)).toEqual({ exitCode: 1, unexpectedStderr: true });
+    expect(evaluateVitestStderr(0, "stderr warning\n", false)).toEqual({ exitCode: 0, unexpectedStderr: false });
+    expect(evaluateVitestStderr(2, "stderr warning\n", true)).toEqual({ exitCode: 2, unexpectedStderr: false });
+  });
+
+  it("formats bounded single-line stderr excerpts while redacting paths, tokens, and control escapes", () => {
+    const rawStderr = [
+      "",
+      "   ",
+      "\u001b[31mError at /Users/alice/private/repo/src/app.ts:42\u001b[0m",
+      "Authorization: Bearer super_secret_token_12345 SSN 123-45-6789%0Ainjected",
+      "Windows path C:\\Users\\alice\\docs\\return.pdf",
+      "Line 4 detail",
+      "Line 5 detail",
+      "Line 6 overflow",
+    ].join("\n");
+
+    const excerpt = formatStderrExcerpt(rawStderr, { cwd: "/Users/alice/private/repo", maxLines: 3, maxChars: 240 });
+    expect(excerpt).not.toContain("\n");
+    expect(excerpt).not.toContain("\r");
+    expect(excerpt).not.toContain("/Users/alice");
+    expect(excerpt).not.toContain("C:\\Users\\alice");
+    expect(excerpt).not.toContain("super_secret_token_12345");
+    expect(excerpt).not.toContain("123-45-6789");
+    expect(excerpt).not.toContain("%0A");
+    expect(excerpt).toContain("<repo>/src/app.ts:42");
+    expect(excerpt).toContain("Bearer <redacted>");
+    expect(excerpt.length).toBeLessThanOrEqual(240);
+
+    const annotation = formatUnexpectedStderrAnnotation(rawStderr, { cwd: "/Users/alice/private/repo", maxLines: 2, maxChars: 120 });
+    expect(annotation.startsWith("::error::Unexpected stderr output during Vitest run: ")).toBe(true);
+    expect(annotation).not.toContain("\n");
+    expect(annotation.length).toBeLessThanOrEqual("::error::Unexpected stderr output during Vitest run: ".length + 120);
+
+    expect(formatUnexpectedStderrAnnotation("   \n\t\n")).toBe("::error::Unexpected stderr output during Vitest run");
   });
 });
 
