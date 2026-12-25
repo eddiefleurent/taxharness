@@ -147,7 +147,7 @@ describe("QuickJS sandbox timeout with hung host calls", () => {
     });
   }, 30_000);
 
-  it("queues sandbox searches and calls serially, enforces deadline and abort cleanup, recovers from throws, and enforces 1024-byte search args", async () => {
+  it("queues sandbox searches and calls serially, enforces deadline and abort cleanup, recovers from throws, and enforces 2048-byte search args", async () => {
     const script = `
       import { CODE_LIMITS } from "./src/mcp/sandbox/code-execute.ts";
       import { runCodeInWorker } from "./src/mcp/sandbox/code-sandbox.ts";
@@ -286,8 +286,9 @@ describe("QuickJS sandbox timeout with hung host calls", () => {
           return { ok: true, data: { len: String(query).length } };
         },
       };
-      const oversizedRes = await runCodeInWorker('return await taxharness.search("x".repeat(1025));', sizeHost);
+      const oversizedRes = await runCodeInWorker('return await taxharness.search("x".repeat(2049));', sizeHost);
       const utf8ValidRes = await runCodeInWorker('return await taxharness.search("€".repeat(200));', sizeHost);
+      const escapedValidRes = await runCodeInWorker('return await taxharness.search("\\u0001".repeat(200));', sizeHost);
 
       await wait(50);
 
@@ -320,6 +321,7 @@ describe("QuickJS sandbox timeout with hung host calls", () => {
         },
         oversized: { isError: Boolean(oversizedRes.isError), error: parse(oversizedRes).error },
         utf8Valid: { isError: Boolean(utf8ValidRes.isError), result: parse(utf8ValidRes).result },
+        escapedValid: { isError: Boolean(escapedValidRes.isError), result: parse(escapedValidRes).result },
         receivedCount: receivedQueries.length,
         unhandled,
       }));
@@ -360,8 +362,9 @@ describe("QuickJS sandbox timeout with hung host calls", () => {
     expect(out.preAborted).toEqual({ isError: true, error: "Tool call aborted.", preAbortedCalls: 0 });
     expect(out.zeroLimit).toEqual({ isError: true, error: "Error: Tool-call limit of 0 reached.", zeroLimitCalls: 0 });
     expect(out.oversized.isError).toBe(true);
-    expect(out.oversized.error).toMatch(/1024-byte size limit/);
+    expect(out.oversized.error).toMatch(/2048-byte size limit/);
     expect(out.utf8Valid).toEqual({ isError: false, result: { len: 200 } });
-    expect(out.receivedCount).toBe(1);
+    expect(out.escapedValid).toEqual({ isError: false, result: { len: 200 } });
+    expect(out.receivedCount).toBe(2);
   }, 30_000);
 });

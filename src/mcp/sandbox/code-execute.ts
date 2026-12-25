@@ -46,7 +46,7 @@ export type CodeLimits = { [K in keyof typeof CODE_LIMITS]: number };
 const MIN_TIMEOUT_MS = 100;
 const MAX_TOOL_NAME_BYTES = 256;
 const MAX_CALL_ARGS_BYTES = CODE_LIMITS.maxResultBytes;
-const MAX_SEARCH_ARG_BYTES = 1024;
+const MAX_SEARCH_ARG_BYTES = 2048;
 
 export function resolveCodeLimits(env: Readonly<Record<string, string | undefined>>): CodeLimits {
   const raw = env.TAXHARNESS_MCP_CODE_TIMEOUT_MS;
