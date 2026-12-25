@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { azDeductionDetails } from "../../src/export/states/co-az-md-in-field-maps.js";
 import { d } from "../../src/tax/core/params-years.js";
 import type { StateCode, TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
@@ -571,5 +572,24 @@ describe("State itemized deductions: federal conformity, own rules, and readines
       expect(rd.status).toBe(controlRd.status);
       if (state !== "MD") expect(rd.status).toBe("ready");
     }
+  });
+
+  it("matches Arizona Form 140 export itemized deduction with az.ts when LTC premiums are used for SEHI", () => {
+    const azInput = stateDraft("AZ", {
+      primaryAge: 62,
+      w2s: w2For("AZ", d(100_000)),
+      scheduleCNetProfitCents: d(40_000),
+      seHealthInsurance: { owner: "primary", premiumsPaidCents: 0, ltcPremiumsPaidCents: d(4_000), ltcInsuredAge: 62 },
+      scheduleA: {
+        mortgageInterestCents: d(15_000),
+        realEstateTaxesCents: d(5_000),
+        longTermCarePremiums: [{ owner: "primary", premiumsPaidCents: d(4_000), qualifiedContract: true }],
+      },
+    });
+    const res = calculateReturn(azInput);
+    const details = azDeductionDetails(azInput, res);
+    expect(details.usingItemized).toBe(true);
+    expect(details.azItemized).toBe(res.federal.agiCents - res.state.taxableIncomeCents);
+    expect(details.azItemized).toBeLessThan(d(24_000));
   });
 });

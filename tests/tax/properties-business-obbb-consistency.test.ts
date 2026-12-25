@@ -241,5 +241,16 @@ describe("Group 4: statutory employee, passive/at-risk business losses, trader S
     expect(w2Res.federal.obbbDeductionsCents).toBe(0);
     expect(w2Res.warnings.map((w) => w.code)).toContain("OBBB_OVERTIME_CONFLICT");
     expect(filingReadiness(w2OnlyOt, w2Res).status).toBe("draft");
+
+    const gaQssBase = {
+      ...BASE,
+      taxYear: 2026 as const,
+      filingStatus: "mfj" as const,
+      qualifyingSurvivingSpouse: true,
+      state: "GA" as const,
+      w2s: [{ ...W2_REGULAR, state: "GA" as const, box16StateWagesCents: 10_000_000, box17StateWithheldCents: 500_000 }],
+    };
+    const gaQssWithSpouseOt = { ...gaQssBase, obbbDeductions: { spouseQualifiedOvertimeCents: 500_000 } };
+    expect(calculateReturn(gaQssWithSpouseOt).state.taxableIncomeCents).toBe(calculateReturn(gaQssBase).state.taxableIncomeCents);
   });
 });

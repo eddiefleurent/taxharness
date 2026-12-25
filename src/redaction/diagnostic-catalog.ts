@@ -44,6 +44,8 @@ export const STATIC_DIAGNOSTIC_MESSAGES: Readonly<Record<string, string>> = {
     "An open-account shareholder loan is over $25,000 at year end and is treated as a written note (Reg. 1.1367-2(a)(2)(iii)).",
   CAPITAL_LOT_INVALID_DATE: "Capital lot has an invalid acquisition or sale date; correct before filing.",
   CAPITAL_LOT_DATE_ORDER: "Capital lot sale date precedes acquisition date; correct before filing.",
+  CAPITAL_LOT_CONSISTENCY_REVIEW:
+    "Capital lot dates, holding-period term, or cost basis have a consistency issue; verify against Form 1099-B or confirm before filing.",
   CROSS_ACCOUNT_WASH_SALE_POSSIBLE:
     "Possible cross-account wash sale detected within the 61-day window; review Schedule D and Form 8949 before filing.",
   EQUITY_COMP_BASIS_MISMATCH:
@@ -67,6 +69,10 @@ export const STATIC_DIAGNOSTIC_MESSAGES: Readonly<Record<string, string>> = {
   DIV_TREASURY_EXCEEDS_ORDINARY: "Form 1099-DIV U.S. Treasury dividends exceed ordinary dividends; correct before filing.",
   DIV_SECTION_199A_EXCEEDS_ORDINARY: "Form 1099-DIV Section 199A dividends exceed ordinary dividends; correct before filing.",
   W2_FED_WITHHOLDING_EXCEEDS_WAGES: "Form W-2 federal income tax withheld exceeds Box 1 wages; verify before filing.",
+  W2_BOX_CONSISTENCY_REVIEW:
+    "Form W-2 Social Security, Medicare, or tip boxes have a consistency issue; verify against the W-2 before filing.",
+  W2_DEFERRAL_WITHOUT_RETIREMENT_PLAN_BOX:
+    "Form W-2 reports retirement plan elective deferrals while Box 13 Retirement plan is unchecked; confirm coverage before filing.",
   STATE_W2_STATE_MISMATCH: "A W-2 state differs from the residence state. Review residency and state withholding.",
   WASH_SALE_EXCEEDS_LOSS: "Capital lot wash-sale disallowed amount exceeds the realized loss; correct before filing.",
   QBI_AGGREGATION_IGNORED: "QBI aggregation group was ignored because it has fewer than two eligible trades.",

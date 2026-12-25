@@ -277,7 +277,7 @@ export const GA_STATE_MODULE: StateModule<"GA"> = {
         ? (input.obbbDeductions?.qualifiedOvertimeCents ?? 0)
         : sumSafeCents([
             input.obbbDeductions?.primaryQualifiedOvertimeCents ?? 0,
-            input.filingStatus === "mfj" ? (input.obbbDeductions?.spouseQualifiedOvertimeCents ?? 0) : 0,
+            input.filingStatus === "mfj" && !isQss(input) ? (input.obbbDeductions?.spouseQualifiedOvertimeCents ?? 0) : 0,
           ]);
     const tipsOvertimeExclusionCents =
       input.taxYear >= 2026 && input.taxYear <= 2028

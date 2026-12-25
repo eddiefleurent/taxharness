@@ -48,13 +48,13 @@ function capitalLotConsistencyWarnings(input: TaxReturnInput, includesSpouse: bo
     const soldRaw = lot.dateSold?.trim();
     const soldParsed = soldRaw ? parseDate(soldRaw) : undefined;
     if (soldParsed && soldParsed.year !== input.taxYear) {
-      issues.push(`sale date ${soldRaw} is outside tax year ${input.taxYear}`);
+      issues.push(`sale date is outside tax year ${input.taxYear}`);
     }
     const acquiredRaw = lot.dateAcquired?.trim();
     if (acquiredRaw && soldRaw && !SPECIAL_ACQUIRED.test(acquiredRaw)) {
       const inferred = inferHoldingPeriod(acquiredRaw, soldRaw);
       if (inferred !== undefined && inferred !== lot.term) {
-        issues.push(`term "${lot.term}" disagrees with dates ${acquiredRaw} to ${soldRaw} (${inferred}-term)`);
+        issues.push(`term "${lot.term}" disagrees with the holding period implied by its dates (${inferred}-term)`);
       }
     }
     if (lot.costBasisCents < 0) {

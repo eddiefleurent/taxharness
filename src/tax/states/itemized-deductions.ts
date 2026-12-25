@@ -8,6 +8,7 @@ import type { StateFederalContext } from "./types.js";
 
 export interface StateItemizedOptions {
   federal?: StateFederalContext;
+  scheduleA?: StateFederalScheduleAContext;
   math?: LineMath;
   medicalFloorPercent?: number;
   includeLtcInMedical?: boolean;
@@ -234,7 +235,8 @@ export function stateItemizedDeductionCents(input: TaxReturnInput, agiCents: num
   const sch = input.scheduleA;
   if (!sch) return 0;
   const resolvedMath = opts?.math ?? makeLineMath(input.roundingMode);
-  const components = resolveStateScheduleAComponents(input, opts?.federal?.agiCents ?? agiCents, resolvedMath, opts?.federal);
+  const components =
+    opts?.scheduleA ?? resolveStateScheduleAComponents(input, opts?.federal?.agiCents ?? agiCents, resolvedMath, opts?.federal);
   if (!components) return 0;
   const positiveAgiCents = Math.max(0, agiCents);
   const floorRate = rateToRational(opts?.medicalFloorPercent ?? 7.5);

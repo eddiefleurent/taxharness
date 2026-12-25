@@ -6,7 +6,7 @@ import type { HsaDeductionResult } from "./core/form-8889.js";
 import type { Form8962Result } from "./core/form-8962.js";
 import type { ElectiveDeferralsResult, Form8958Result } from "./core/index.js";
 import type { FilingStatus, RoundingMode, TaxYear } from "./core/schemas.js";
-import type { ApportionedStateReturn, StateReturnResult } from "./core/state-types.js";
+import type { ApportionedStateReturn, StateFederalScheduleAContext, StateReturnResult } from "./core/state-types.js";
 import type { Section501c18dResult } from "./core/w2-box12-evidence.js";
 import type { Form1116BasketSummary, Form1116PassiveResult } from "./credits.js";
 import type { DependentCreditsResult } from "./dependent-credits.js";
@@ -136,6 +136,7 @@ export interface Federal1040Result {
   passiveLossDisallowedCents: number;
   hsa?: HsaDeductionResult;
   scheduleA?: ScheduleAResult;
+  stateScheduleA?: StateFederalScheduleAContext;
   form4562?: Form4562Result;
   form4684?: Form4684Result;
   involuntaryConversion?: InvoluntaryConversionResult;

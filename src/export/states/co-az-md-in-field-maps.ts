@@ -190,7 +190,13 @@ export function mapCoDr0104Fields(input: TaxReturnInputDraft, s: StateReturnResu
 
 export function azDeductionDetails(input: TaxReturnInputDraft, r: TaxCalculationResult) {
   const basicStd = federalBasicStandardDeductionCents(input);
-  const azItemized = stateItemizedDeductionCents(parseExportInput(input), r.federal.agiCents, { medicalFloorPercent: 0 });
+  const parsed = parseExportInput(input);
+  const azItemized = stateItemizedDeductionCents(parsed, r.federal.agiCents, {
+    scheduleA: r.federal.stateScheduleA,
+    math: makeLineMath(parsed.roundingMode),
+    medicalFloorPercent: 0,
+    mortgageUseBeforeMcc: true,
+  });
   const charitableContributions = sumSafeCents([
     Math.max(
       Math.max(0, input.scheduleA?.charitableCashCents ?? 0),

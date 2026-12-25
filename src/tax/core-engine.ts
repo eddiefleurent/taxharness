@@ -313,7 +313,7 @@ export function calculateReturnWithState(
       passiveLossAllowedCents: adj.passiveLossAllowedCents,
       passiveLossDisallowedCents: adj.passiveLossDisallowedCents,
       ...(hsa && { hsa }),
-      ...(ded.scheduleA && { scheduleA: ded.scheduleA }),
+      ...(ded.scheduleA && { scheduleA: ded.scheduleA, ...(ded.stateScheduleA && { stateScheduleA: ded.stateScheduleA }) }),
       ...(sources.form4562 && { form4562: sources.form4562 }),
       ...(ded.form4684 && { form4684: ded.form4684 }),
       ...(sources.involuntaryConversion && { involuntaryConversion: sources.involuntaryConversion }),
