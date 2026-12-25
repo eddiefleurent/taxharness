@@ -1,3 +1,4 @@
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { calculateReturn } from "../../src/tax/engine.js";
 
@@ -204,7 +205,7 @@ describe("Colorado 2025-2026 statutory audit", () => {
     expect(lineAt(run("mfj", d(800_000) + 1).state.lines, "DR 0104AD 2")).toBe(d(40_000));
   });
 
-  it("exempts active Schedule F filers from CO QBI addback and ignores spouse Schedule F on non-joint returns", () => {
+  it("exempts active Schedule F filers from CO QBI addback regardless of the farm owner label", () => {
     const run = (filingStatus: "single" | "mfj", wagesCents: number, owner: "primary" | "spouse") =>
       calculateReturn({
         taxYear: 2025,
@@ -219,9 +220,34 @@ describe("Colorado 2025-2026 statutory audit", () => {
     const singleSpouse = run("single", d(400_000), "spouse");
     const mfjSpouse = run("mfj", d(900_000), "spouse");
     expect(lineAt(singlePrimary.state.lines, "DR 0104AD 2")).toBe(0);
-    expect(lineAt(singleSpouse.state.lines, "DR 0104AD 2")).toBe(singleSpouse.federal.qbiDeductionCents);
-    expect(lineAt(singleSpouse.state.lines, "DR 0104AD 2")).toBeGreaterThan(0);
+    expect(singleSpouse.federal.qbiDeductionCents).toBeGreaterThan(0);
+    expect(lineAt(singleSpouse.state.lines, "DR 0104AD 2")).toBe(0);
     expect(lineAt(mfjSpouse.state.lines, "DR 0104AD 2")).toBe(0);
+  });
+
+  it("property: an active spouse-labeled Schedule F on a single return always exempts the CO QBI addback", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: d(600_000), max: d(2_000_000) }),
+        fc.integer({ min: 1, max: d(100_000) }),
+        (wagesCents, farmSalesCents) => {
+          const base = {
+            taxYear: 2025 as const,
+            state: "CO" as const,
+            filingStatus: "single" as const,
+            roundingMode: "cents" as const,
+            w2s: [w2("primary", wagesCents, "CO")],
+            k1s: [qbiK1("Summit Ventures LLC", d(200_000), d(200_000))],
+          };
+          const withoutFarm = calculateReturn(base);
+          const withFarm = calculateReturn({ ...base, scheduleF: { owner: "spouse", raisedProductsSalesCents: farmSalesCents } });
+          expect(lineAt(withoutFarm.state.lines, "DR 0104AD 2")).toBeGreaterThan(0);
+          expect(withFarm.federal.qbiDeductionCents).toBeGreaterThan(0);
+          expect(lineAt(withFarm.state.lines, "DR 0104AD 2")).toBe(0);
+        },
+      ),
+      { numRuns: 25 },
+    );
   });
 
   it("apportions CO QBI addback on Form DR 0104PN without altering modified federal AGI", () => {

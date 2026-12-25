@@ -2,7 +2,6 @@ import { d } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
 import { sumSafeCents } from "../../core/money.js";
 import type { FilingStatus, TaxReturnInput } from "../../core/schemas.js";
-import { calculateScheduleF } from "../../farm-schedule.js";
 import { federalSaltCapCents, federalStandardDeductionCents, isJointSpouseReturn } from "../brackets.js";
 import { isQss } from "../joint-spouse.js";
 import type { StateFederalContext } from "../types.js";
@@ -13,14 +12,6 @@ const CO_DEDUCTION_LIMIT: Record<FilingStatus, readonly [number, number, number]
   mfs: [30_000, 12_000, 1_000],
   mfj: [60_000, 16_000, 2_000],
 };
-
-function hasActiveScheduleF(input: TaxReturnInput, math: LineMath): boolean {
-  const farm = input.scheduleF;
-  if (!farm) return false;
-  const isJoint = isJointSpouseReturn(input);
-  if (!isJoint && farm.owner === "spouse") return false;
-  return calculateScheduleF(farm, isJoint, math) !== undefined;
-}
 
 function coStateIncomeTaxAddbackCents(input: TaxReturnInput, federal: StateFederalContext, math: LineMath): number {
   if (federal.usedItemizedDeduction !== true || !input.scheduleA) return 0;
@@ -37,12 +28,12 @@ function coStateIncomeTaxAddbackCents(input: TaxReturnInput, federal: StateFeder
   return Math.min(statePortionCents, excessOverStandardCents);
 }
 
-function coQbiAddbackCents(input: TaxReturnInput, federal: StateFederalContext, math: LineMath): number {
+function coQbiAddbackCents(input: TaxReturnInput, federal: StateFederalContext): number {
   const qbiCents = federal.qbiDeductionCents ?? 0;
   if (qbiCents <= 0) return 0;
   const thresholdCents = isJointSpouseReturn(input) ? d(1_000_000) : d(500_000);
   if (federal.agiCents <= thresholdCents) return 0;
-  if (hasActiveScheduleF(input, math)) return 0;
+  if (federal.hasScheduleF) return 0;
   return qbiCents;
 }
 
@@ -62,6 +53,6 @@ export function computeCoAdditions(input: TaxReturnInput, federal: StateFederalC
     federal.agiCents >= d(input.taxYear === 2022 ? 400_000 : 300_000) && (input.taxYear !== 2022 || federal.usedItemizedDeduction)
       ? Math.max(0, sumSafeCents([federal.deductionCents, -d(deductionLimit), -stateIncomeTaxAddbackCents]))
       : 0;
-  const qbiAddbackCents = coQbiAddbackCents(input, federal, math);
+  const qbiAddbackCents = coQbiAddbackCents(input, federal);
   return { overtimeAddbackCents, stateIncomeTaxAddbackCents, deductionAddbackCents, qbiAddbackCents };
 }
