@@ -123,6 +123,7 @@ export function calculateNcD400(input: TaxReturnInput, n: StateFederalContext, m
           math,
           includePersonalPropertyTaxes: false,
           mortgageAndPropertyCapCents: NC_MORTGAGE_PROPERTY_CAP_CENTS[input.filingStatus],
+          includeInvestmentInterest: false,
           includeOtherTaxes: false,
           includeGamblingLosses: false,
           includeOtherItemized: false,

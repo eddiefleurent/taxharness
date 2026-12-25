@@ -1,4 +1,4 @@
-import { d, isPrimaryAtLeastAge, isSpouseAtLeastAge, taxParamsFor } from "../../core/index.js";
+import { d, isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
 import { sumSafeCents } from "../../core/money.js";
 import type { TaxReturnInput } from "../../core/schemas.js";
@@ -25,21 +25,8 @@ function wiItemizedCreditWithMortgageCents(
       ? components.mortgageInterestCents
       : primaryOnlyFederalMortgageInterestCents(input, components, math)
     : 0;
-  const floorRate = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true).federal
-    .charitableAgiFloorRate;
-  const charitableFloorCents = floorRate ? math.applyRate(agiCents, floorRate) : 0;
-  const rawCashCents = components ? components.charitableCashCents : 0;
-  const rawNonCashCents = components ? components.charitableNonCashCents : 0;
-  const nonCashAfterFloorCents = Math.max(0, sumSafeCents([rawNonCashCents, -charitableFloorCents]));
-  const floorAfterNonCashCents = Math.max(0, sumSafeCents([charitableFloorCents, -rawNonCashCents]));
-  const cashAfterFloorCents = Math.max(0, sumSafeCents([rawCashCents, -floorAfterNonCashCents]));
-  const cashDeductibleCents = Math.min(cashAfterFloorCents, math.applyRationalRate(agiCents, 3n, 5n));
-  const nonCashDeductibleCents = Math.min(
-    nonCashAfterFloorCents,
-    math.applyRationalRate(agiCents, 3n, 10n),
-    Math.max(0, sumSafeCents([math.applyRationalRate(agiCents, 1n, 2n), -cashDeductibleCents])),
-  );
-  const eligibleCents = sumSafeCents([medicalCents, mortgageCents, cashDeductibleCents, nonCashDeductibleCents, disasterCents]);
+  const charityCents = components ? Math.max(0, federal.charitableDeductionCents ?? components.charitableDeductibleCents) : 0;
+  const eligibleCents = sumSafeCents([medicalCents, mortgageCents, charityCents, disasterCents]);
   const excessCents = Math.max(0, sumSafeCents([eligibleCents, -wiStandardDeductionCents]));
   return excessCents > 0 ? math.applyRationalRate(excessCents, 5n, 100n) : 0;
 }

@@ -2,7 +2,7 @@ import { d } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
 import { mulRateHalfUp, sumSafeCents } from "../../core/money.js";
 import type { FilingStatus, TaxReturnInput, TaxYear } from "../../core/schemas.js";
-import { federalSaltCapCents, resolveStateScheduleAComponents } from "../brackets.js";
+import { federalSaltCapCents, itemizableScheduleA, resolveStateScheduleAComponents } from "../brackets.js";
 import type { StateFederalContext } from "../types.js";
 
 const VA_LIMITED_ITEMIZED_THRESHOLDS: Record<TaxYear, Record<FilingStatus | "qss", number>> = {
@@ -14,7 +14,7 @@ const VA_LIMITED_ITEMIZED_THRESHOLDS: Record<TaxYear, Record<FilingStatus | "qss
 };
 
 export function virginiaItemizedDeductionCents(input: TaxReturnInput, federal: StateFederalContext, math: LineMath): number {
-  const sch = input.scheduleA;
+  const sch = itemizableScheduleA(input, federal);
   if (!sch) return 0;
   const { line, applyRationalRate } = math;
   const agiCents = Math.max(0, line(federal.agiCents));

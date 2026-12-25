@@ -1,7 +1,7 @@
 import { businessLossLimitationWarnings } from "./business-consistency-warnings.js";
 import { evaluateBusinessInvestorSources, seEligibleScheduleCProfits } from "./business-investor-breaks.js";
 import { calculateCapitalLossSpecial } from "./capital-loss-special.js";
-import { resolveGiftAnnuityScheduleDGain } from "./charitable-gifts.js";
+import { resolveGiftAnnuityScheduleDGain } from "./core/charitable-gifts.js";
 import { evaluateForm2441Benefits } from "./core/form-2441.js";
 import { evaluateElectiveDeferrals } from "./core/index.js";
 import {

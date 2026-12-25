@@ -163,7 +163,7 @@ export const MA_STATE_MODULE: StateModule<"MA"> = {
     );
     const scheduleAComponents = resolveStateScheduleAComponents(input, federal.agiCents, math, federal);
     const scheduleACharityCents = scheduleAComponents
-      ? sumSafeCents([scheduleAComponents.charitableCashCents, scheduleAComponents.charitableNonCashCents])
+      ? Math.max(0, federal.charitableDeductionCents ?? scheduleAComponents.charitableDeductibleCents)
       : 0;
     const nonItemizerCharityCents = input.obbbDeductions?.nonItemizerCharitableCashCents ?? 0;
     const charitableDeductionCents = input.taxYear >= 2023 ? (input.scheduleA ? scheduleACharityCents : nonItemizerCharityCents) : 0;

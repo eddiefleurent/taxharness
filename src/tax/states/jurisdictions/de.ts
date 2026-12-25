@@ -10,6 +10,7 @@ import {
   federalSaltCapCents,
   filerCount,
   isQss,
+  itemizableScheduleA,
   resolveStateDeduction,
   seniorCount,
   splitRefundableCredits,
@@ -238,7 +239,7 @@ function calculateDe(input: TaxReturnInput, federal: StateFederalContext, math: 
     d(2_500) * (seniors + blindCount),
   ]);
   const deVolunteerMileageAddOnCents = input.scheduleA ? math.line(Math.max(0, input.scheduleA.charitableVolunteerMiles ?? 0) * 26) : 0;
-  const itemizedCents = input.scheduleA
+  const itemizedCents = itemizableScheduleA(input, federal)
     ? sumSafeCents([
         stateItemizedDeductionCents(input, agiCents, {
           federal,

@@ -15,7 +15,7 @@ export const BUSINESS_LOSS_QBI_TARGETS = [
 
 export const DEDUCTION_ELECTION_TARGETS = [
   "src/tax/capital-loss-special.ts",
-  "src/tax/charitable-gifts.ts",
+  "src/tax/core/charitable-gifts.ts",
   "src/tax/core/elective-deferrals.ts",
   "src/tax/form-8824-section121.ts",
   "src/tax/irc-1341.ts",
@@ -27,7 +27,7 @@ export const DEDUCTION_ELECTION_TARGETS = [
 ] as const;
 
 export const CORE_FEDERAL_SYNC_TARGETS = [
-  "src/tax/charitable-gifts.ts",
+  "src/tax/core/charitable-gifts.ts",
   "src/tax/dependent-credits.ts",
   "src/tax/health-exclusions.ts",
   "src/tax/qcd.ts",
