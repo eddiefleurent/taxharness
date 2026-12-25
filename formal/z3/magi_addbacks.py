@@ -59,6 +59,8 @@ def social_security_addback_model(
     f8582_poss,
     mode: str,
     *,
+    pr_excl=None,
+    f4563_excl=None,
     omit_bond_when_f8815_active: bool = True,
     dedupe_adoption_max: bool = True,
     include_possession: bool = True,
@@ -74,7 +76,14 @@ def social_security_addback_model(
     a_8815 = _line_nonneg(f8815_adopt, mode)
     a_8582 = _line_nonneg(f8582_adopt, mode)
     adoption = _max3(a_ira, a_8815, a_8582) if dedupe_adoption_max else (a_ira + a_8815 + a_8582)
-    possession = _max2(_line_nonneg(sched_a_poss, mode), _line_nonneg(f8582_poss, mode)) if include_possession else IntVal(0)
+    s8812_poss = _line_nonneg(pr_excl if pr_excl is not None else IntVal(0), mode) + _line_nonneg(
+        f4563_excl if f4563_excl is not None else IntVal(0), mode
+    )
+    possession = (
+        _max3(s8812_poss, _line_nonneg(sched_a_poss, mode), _line_nonneg(f8582_poss, mode))
+        if include_possession
+        else IntVal(0)
+    )
     return {
         "addBackCents": savings_bond + adoption + possession,
     }
@@ -168,6 +177,8 @@ def magi_addbacks_expected(case: dict) -> dict:
             IntVal(case.get("schedAPoss", 0)),
             IntVal(case.get("f8582Poss", 0)),
             mode,
+            pr_excl=IntVal(case.get("prExcl", 0)),
+            f4563_excl=IntVal(case.get("f4563Excl", 0)),
         )
         return concrete_cents(res)
     if case["kind"] == "iraRothPhaseout":
@@ -226,7 +237,7 @@ def magi_addbacks_sync_cases() -> list[dict]:
                 iraBond=500_050, f8582Bond=300_000,
                 f8815Proc=400_000, f8815Int=120_000, f8815Qual=250_000,
                 iraAdopt=100_000, f8815Adopt=200_050, f8582Adopt=300_050,
-                schedAPoss=100_000, f8582Poss=250_050,
+                prExcl=300_050, f4563Excl=150_050, schedAPoss=100_000, f8582Poss=250_050,
             ),
             dict(kind="socialSecurity", mode=mode, omitNested=True),
             dict(

@@ -368,6 +368,14 @@ export function runLossAmendment(extraForms) {
                 qualifiedHigherEducationExpensesCents: c.f8815Qual,
                 excludedEmployerAdoptionBenefitsCents: c.f8815Adopt,
               },
+              ...(c.prExcl !== undefined || c.f4563Excl !== undefined
+                ? {
+                    federalDependentCredits: {
+                      puertoRicoExcludedIncomeCents: c.prExcl ?? 0,
+                      form4563ExclusionCents: c.f4563Excl ?? 0,
+                    },
+                  }
+                : {}),
               scheduleA: {
                 possessionIncomeExclusionCents: c.schedAPoss,
               },
