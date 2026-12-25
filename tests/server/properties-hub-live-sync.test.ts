@@ -1,4 +1,4 @@
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as fc from "fast-check";
@@ -30,6 +30,8 @@ const EventSchema = z.strictObject({
   revision: z.number().int(),
   updatedAt: z.iso.datetime(),
 });
+const CheckoffEventSchema = z.strictObject({ type: z.literal("checkoffs_changed"), workspaceId: z.string() });
+const AnyEventSchema = z.union([EventSchema, CheckoffEventSchema]);
 
 const inputWith = (wagesCents: number, extra: Record<string, unknown> = {}) => ({
   taxYear: 2025,
@@ -80,7 +82,7 @@ function readEvents(response: Response) {
       if (end >= 0) {
         const frame = raw.slice(consumed, end);
         consumed = end + 2;
-        if (frame.startsWith("data: ")) return EventSchema.parse(JSON.parse(frame.slice(6)));
+        if (frame.startsWith("data: ")) return AnyEventSchema.parse(JSON.parse(frame.slice(6)));
         continue;
       }
       const chunk = await reader.read();
@@ -181,18 +183,31 @@ describe("Hub live sync: revision event stream", () => {
     await events.reader.cancel();
   });
 
-  it("releases every watcher and timer when the reader cancels or the request aborts", async () => {
+  it("shares watchers per workspace and releases every watcher and timer when readers cancel or requests abort", async () => {
     const hub = await createReturn();
     const idle = await handlesSettleAt(0);
     for (const teardown of ["cancel", "abort"] as const) {
-      const controllers = Array.from({ length: 5 }, () => new AbortController());
+      const expectedInitial = teardown === "cancel" ? 1 : 2;
+      const controllers = Array.from({ length: 4 }, () => new AbortController());
       const streams = [];
       for (const { signal } of controllers) {
-        const events = readEvents(await call(hub.root, "GET", `${hub.path}/events`, undefined, { signal }));
-        expect(await events.next()).toMatchObject({ revision: 1 });
+        const response = await call(hub.root, "GET", `${hub.path}/events`, undefined, { signal });
+        expect(response.status).toBe(200);
+        const events = readEvents(response);
+        expect(await events.next()).toMatchObject({ revision: expectedInitial });
         streams.push(events);
       }
-      expect(liveHandles()).toBeGreaterThanOrEqual(idle + 15);
+      const activeHandles = liveHandles();
+      expect(activeHandles).toBeGreaterThanOrEqual(idle + 2);
+      expect(activeHandles).toBeLessThan(idle + 8);
+      await mcpSetWages(hub.root, hub.id, teardown === "cancel" ? 6_111_111 : 6_222_222);
+      const expectedRev = teardown === "cancel" ? 2 : 3;
+      for (const events of streams) expect(await events.next()).toMatchObject({ workspaceId: hub.id, revision: expectedRev });
+      const checkoffValue = teardown === "cancel" ? "a1" : "b2";
+      expect(
+        (await call(hub.root, "PATCH", hub.path, { checkoffs: { provider: "paper", set: { row1: checkoffValue }, remove: [] } })).status,
+      ).toBe(200);
+      for (const events of streams) expect(await events.next()).toEqual({ type: "checkoffs_changed", workspaceId: hub.id });
       if (teardown === "cancel") for (const { reader } of streams) await reader.cancel();
       else {
         for (const controller of controllers) controller.abort();
@@ -201,6 +216,182 @@ describe("Hub live sync: revision event stream", () => {
       expect(await handlesSettleAt(idle)).toBeLessThanOrEqual(idle);
     }
     expect((await call(hub.root, "HEAD", `${hub.path}/events`)).status).toBe(200);
+    const aborted = new AbortController();
+    aborted.abort();
+    const abortedResponse = await call(hub.root, "GET", `${hub.path}/events`, undefined, { signal: aborted.signal });
+    expect(abortedResponse.status).toBe(200);
+    expect(await readEvents(abortedResponse).next()).toBeNull();
+    expect(await handlesSettleAt(idle)).toBeLessThanOrEqual(idle);
+  });
+
+  it("enforces per-workspace and global SSE caps with 429 and Retry-After across randomized connection lifecycles", async () => {
+    const hubs = await Promise.all(Array.from({ length: 5 }, () => createReturn()));
+    const idle = await handlesSettleAt(0);
+    const assertTooMany = async (response: Response, root: string) => {
+      expect(response.status).toBe(429);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(response.headers.get("retry-after")).toBe("5");
+      const text = await response.text();
+      expect(JSON.parse(text)).toEqual({ error: "too_many_connections" });
+      for (const secret of [EMPLOYER, LABEL, root]) expect(text).not.toContain(secret);
+    };
+
+    const seededStreams: Array<{ reader: ReadableStreamDefaultReader<Uint8Array> }> = [];
+    try {
+      for (let w = 0; w < 4; w++) {
+        const target = hubs[w];
+        if (!target) throw new Error("Missing workspace fixture");
+        for (let i = 0; i < 4; i++) {
+          const res = await call(target.root, "GET", `${target.path}/events`);
+          expect(res.status).toBe(200);
+          const events = readEvents(res);
+          expect(await events.next()).toMatchObject({ workspaceId: target.id, revision: 1 });
+          seededStreams.push(events);
+        }
+        await assertTooMany(await call(target.root, "GET", `${target.path}/events`), target.root);
+      }
+      const fifth = hubs[4];
+      if (!fifth) throw new Error("Missing fifth workspace fixture");
+      await assertTooMany(await call(fifth.root, "GET", `${fifth.path}/events`), fifth.root);
+      expect((await call(fifth.root, "GET", "/api/hub/workspaces/r2025-missing/events")).status).toBe(404);
+      expect((await call(fifth.root, "HEAD", `${fifth.path}/events`)).status).toBe(200);
+      await seededStreams.pop()?.reader.cancel();
+      const recovered = await call(fifth.root, "GET", `${fifth.path}/events`);
+      expect(recovered.status).toBe(200);
+      const recoveredEvents = readEvents(recovered);
+      expect(await recoveredEvents.next()).toMatchObject({ workspaceId: fifth.id, revision: 1 });
+      seededStreams.push(recoveredEvents);
+    } finally {
+      for (const { reader } of seededStreams) await reader.cancel();
+    }
+    expect(await handlesSettleAt(idle)).toBeLessThanOrEqual(idle);
+
+    const stepArb = fc.record({
+      op: fc.constantFrom("connect", "cancel", "abort", "head", "preAborted"),
+      workspace: fc.integer({ min: 0, max: 4 }),
+    });
+    await fc.assert(
+      fc.asyncProperty(fc.array(stepArb, { minLength: 10, maxLength: 35 }), async (steps) => {
+        const openByWs: Array<Array<{ reader: ReadableStreamDefaultReader<Uint8Array>; controller: AbortController }>> = Array.from(
+          { length: 5 },
+          () => [],
+        );
+        let totalOpen = 0;
+        try {
+          for (const { op, workspace } of steps) {
+            const target = hubs[workspace];
+            const bucket = openByWs[workspace];
+            if (!target || !bucket) throw new Error("Invalid workspace index");
+            if (op === "connect") {
+              const controller = new AbortController();
+              const response = await call(target.root, "GET", `${target.path}/events`, undefined, { signal: controller.signal });
+              if (totalOpen >= 16 || bucket.length >= 4) {
+                await assertTooMany(response, target.root);
+              } else {
+                expect(response.status).toBe(200);
+                const events = readEvents(response);
+                expect(await events.next()).toMatchObject({ workspaceId: target.id, revision: 1 });
+                bucket.push({ reader: events.reader, controller });
+                totalOpen += 1;
+              }
+            } else if (op === "cancel" && bucket.length > 0) {
+              const item = bucket.pop();
+              if (item) {
+                await item.reader.cancel();
+                totalOpen -= 1;
+              }
+            } else if (op === "abort" && bucket.length > 0) {
+              const item = bucket.pop();
+              if (item) {
+                item.controller.abort();
+                expect(await item.reader.read()).toEqual({ done: true, value: undefined });
+                totalOpen -= 1;
+              }
+            } else if (op === "head") {
+              expect((await call(target.root, "HEAD", `${target.path}/events`)).status).toBe(200);
+            } else if (op === "preAborted") {
+              const controller = new AbortController();
+              controller.abort();
+              const response = await call(target.root, "GET", `${target.path}/events`, undefined, { signal: controller.signal });
+              expect(response.status).toBe(200);
+              expect(await readEvents(response).next()).toBeNull();
+            }
+          }
+        } finally {
+          for (const bucket of openByWs) {
+            for (const item of bucket) await item.reader.cancel();
+          }
+        }
+        expect(await handlesSettleAt(idle)).toBeLessThanOrEqual(idle);
+      }),
+      { numRuns: 12 },
+    );
+  });
+
+  it("isolates workspace events and closes active streams immediately when a workspace is deleted", async () => {
+    const hubA = await createReturn(5_000_000);
+    const hubBCreated = CreatedSchema.parse(
+      await (
+        await call(hubA.root, "POST", "/api/hub/workspaces", {
+          householdLabel: "Second household",
+          taxYear: 2025,
+          label: "Second return",
+          input: inputWith(4_000_000),
+        })
+      ).json(),
+    );
+    const hubBId = hubBCreated.entry.workspaceId;
+    const hubBPath = `/api/hub/workspaces/${hubBId}`;
+    const idle = await handlesSettleAt(0);
+    const streamsA = [];
+    const streamB = readEvents(await call(hubA.root, "GET", `${hubBPath}/events`));
+    try {
+      expect(await streamB.next()).toMatchObject({ workspaceId: hubBId, revision: 1 });
+      for (let i = 0; i < 4; i++) {
+        const res = await call(hubA.root, "GET", `${hubA.path}/events`);
+        expect(res.status).toBe(200);
+        const events = readEvents(res);
+        expect(await events.next()).toMatchObject({ workspaceId: hubA.id, revision: 1 });
+        streamsA.push(events);
+      }
+      expect(
+        (await call(hubA.root, "PATCH", hubA.path, { checkoffs: { provider: "paper", set: { row1: "a1" }, remove: [] } })).status,
+      ).toBe(200);
+      for (const events of streamsA) expect(await events.next()).toEqual({ type: "checkoffs_changed", workspaceId: hubA.id });
+      await mcpSetWages(hubA.root, hubA.id, 5_555_555);
+      for (const events of streamsA) expect(await events.next()).toMatchObject({ workspaceId: hubA.id, revision: 2 });
+
+      expect((await call(hubA.root, "DELETE", `${hubA.path}?revision=1`)).status).toBe(200);
+      for (const events of streamsA) expect(await events.next()).toBeNull();
+      expect(await handlesSettleAt(idle + 4)).toBeLessThan(idle + 8);
+      expect((await call(hubA.root, "GET", `${hubA.path}/events`)).status).toBe(404);
+
+      const aliasRoot = join(mkdtempSync(join(tmpdir(), "taxharness-hub-alias-")), "workspaces");
+      roots.push(join(aliasRoot, ".."));
+      symlinkSync(hubA.root, aliasRoot);
+      const extraB = [];
+      try {
+        for (let i = 0; i < 3; i++) {
+          const res = await call(aliasRoot, "GET", `${hubBPath}/events`);
+          expect(res.status).toBe(200);
+          const events = readEvents(res);
+          expect(await events.next()).toMatchObject({ workspaceId: hubBId, revision: 1 });
+          extraB.push(events);
+        }
+        const fifthViaAlias = await call(aliasRoot, "GET", `${hubBPath}/events`);
+        expect(fifthViaAlias.status).toBe(429);
+        expect(fifthViaAlias.headers.get("retry-after")).toBe("5");
+        await mcpSetWages(hubA.root, hubBId, 4_444_444);
+        expect(await streamB.next()).toMatchObject({ workspaceId: hubBId, revision: 2 });
+        for (const events of extraB) expect(await events.next()).toMatchObject({ workspaceId: hubBId, revision: 2 });
+      } finally {
+        for (const events of extraB) await events.reader.cancel();
+      }
+      expect(streamB.raw()).not.toContain(hubA.id);
+    } finally {
+      for (const events of streamsA) await events.reader.cancel();
+      await streamB.reader.cancel();
+    }
     expect(await handlesSettleAt(idle)).toBeLessThanOrEqual(idle);
   });
 

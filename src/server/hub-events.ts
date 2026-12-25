@@ -1,7 +1,7 @@
 import { type FSWatcher, statSync, watch } from "node:fs";
 import { join } from "node:path";
 import { hubWorkspaceRef, readHubIndexAt } from "../workspace/hub.js";
-import { HEAD_FILE, readHead } from "../workspace/store.js";
+import { CHECKOFF_FILE, HEAD_FILE, readHead, readRunnerCheckoffs, type WorkspaceRef } from "../workspace/store.js";
 
 interface HubRevisionEvent {
   type: "workspace_changed";
@@ -10,8 +10,29 @@ interface HubRevisionEvent {
   updatedAt: string;
 }
 
+interface Subscriber {
+  send(frame: Uint8Array, onlyIfReady?: boolean): void;
+  close(): void;
+}
+
+interface SharedWorkspaceWatcher {
+  readonly subscribers: Set<Subscriber>;
+  lastRevision: HubRevisionEvent | null;
+  isClosed(): boolean;
+  checkRevision(): void;
+  close(): void;
+}
+
 const POLL_MS = 1_000;
 const HEARTBEAT_MS = 5_000;
+const MAX_TOTAL_SSE_CONNECTIONS = 16;
+const MAX_WORKSPACE_SSE_CONNECTIONS = 4;
+const MAX_SUBSCRIBER_BACKLOG = 64;
+
+const encoder = new TextEncoder();
+const KEEP_ALIVE_FRAME = encoder.encode(": keep-alive\n\n");
+const watchers = new Map<string, SharedWorkspaceWatcher>();
+let activeConnections = 0;
 
 export function hubRevisionEvent(root: string, workspaceId: string): HubRevisionEvent | null {
   const ref = hubWorkspaceRef(root, workspaceId);
@@ -22,67 +43,225 @@ export function hubRevisionEvent(root: string, workspaceId: string): HubRevision
   return { type: "workspace_changed", workspaceId, revision: head.value.head, updatedAt: modified.mtime.toISOString() };
 }
 
-function openWatcher(dir: string, onHeadChange: () => void): FSWatcher | null {
+function watcherKey(ref: WorkspaceRef, workspaceId: string): string {
+  return `${ref.dir}\0${workspaceId}`;
+}
+
+function encodeDataFrame(payload: unknown): Uint8Array {
+  return encoder.encode(`data: ${JSON.stringify(payload)}\n\n`);
+}
+
+function safeCloseWatcher(watcher: FSWatcher | null): void {
+  if (watcher === null) return;
+  try {
+    watcher.close();
+  } catch {
+    return;
+  }
+}
+
+function readRevisionSafe(root: string, workspaceId: string): HubRevisionEvent | null {
+  try {
+    return hubRevisionEvent(root, workspaceId);
+  } catch {
+    return null;
+  }
+}
+
+function isReturnRegistered(root: string, workspaceId: string): boolean {
+  try {
+    return readHubIndexAt(root).returns.some((entry) => entry.workspaceId === workspaceId);
+  } catch {
+    return true;
+  }
+}
+
+function readCheckoffsSafe(ref: WorkspaceRef): string | null {
+  try {
+    if (!statSync(ref.dir, { throwIfNoEntry: false })?.isDirectory()) return null;
+    return JSON.stringify(readRunnerCheckoffs(ref));
+  } catch {
+    return null;
+  }
+}
+
+function openWorkspaceWatcher(dir: string, onHeadChange: () => void, onCheckoffChange: () => void, onError: () => void): FSWatcher | null {
   try {
     const watcher = watch(dir, (_event, filename) => {
-      if (filename === null || filename === HEAD_FILE) onHeadChange();
+      if (!filename) {
+        onHeadChange();
+        onCheckoffChange();
+        return;
+      }
+      if (filename === HEAD_FILE) onHeadChange();
+      else if (filename === CHECKOFF_FILE) onCheckoffChange();
     });
-    watcher.on("error", () => watcher.close());
+    watcher.on("error", () => {
+      safeCloseWatcher(watcher);
+      onError();
+    });
     return watcher;
   } catch {
     return null;
   }
 }
 
-function watchHubRevision(root: string, workspaceId: string, onEvent: (event: HubRevisionEvent) => void): () => void {
-  let last: number | null = null;
-  const read = () => {
-    try {
-      return hubRevisionEvent(root, workspaceId);
-    } catch {
-      return null;
-    }
-  };
-  const check = () => {
-    const event = read();
-    if (event === null || event.revision === last) return;
-    last = event.revision;
-    onEvent(event);
-  };
-  const watcher = openWatcher(hubWorkspaceRef(root, workspaceId).dir, check);
-  const poll = setInterval(check, POLL_MS);
-  check();
-  return () => {
+function createSharedWatcher(key: string, root: string, workspaceId: string, ref: WorkspaceRef): SharedWorkspaceWatcher {
+  const subscribers = new Set<Subscriber>();
+  const checkoffFrame = encodeDataFrame({ type: "checkoffs_changed", workspaceId });
+  let lastRevision = readRevisionSafe(root, workspaceId);
+  let lastCheckoffs = readCheckoffsSafe(ref);
+  let closed = false;
+  let watcher: FSWatcher | null = null;
+  let poll: ReturnType<typeof setInterval> | undefined;
+  let heartbeat: ReturnType<typeof setInterval> | undefined;
+
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    if (watchers.get(key) === entry) watchers.delete(key);
     clearInterval(poll);
-    watcher?.close();
+    clearInterval(heartbeat);
+    const currentWatcher = watcher;
+    watcher = null;
+    safeCloseWatcher(currentWatcher);
+    for (const subscriber of [...subscribers]) subscriber.close();
   };
+
+  const broadcast = (frame: Uint8Array, onlyIfReady = false) => {
+    if (closed) return;
+    for (const subscriber of [...subscribers]) subscriber.send(frame, onlyIfReady);
+  };
+
+  const checkRevision = () => {
+    if (closed) return;
+    const event = readRevisionSafe(root, workspaceId);
+    if (event === null) {
+      if (!isReturnRegistered(root, workspaceId)) close();
+      return;
+    }
+    if (event.revision === lastRevision?.revision) return;
+    lastRevision = event;
+    entry.lastRevision = event;
+    broadcast(encodeDataFrame(event));
+  };
+
+  const checkCheckoffs = () => {
+    if (closed) return;
+    const next = readCheckoffsSafe(ref);
+    if (next === null || next === lastCheckoffs) return;
+    lastCheckoffs = next;
+    broadcast(checkoffFrame);
+  };
+
+  const entry: SharedWorkspaceWatcher = { subscribers, lastRevision, isClosed: () => closed, checkRevision, close };
+
+  poll = setInterval(() => {
+    checkRevision();
+    checkCheckoffs();
+  }, POLL_MS);
+  heartbeat = setInterval(() => {
+    broadcast(KEEP_ALIVE_FRAME, true);
+  }, HEARTBEAT_MS);
+  watcher = openWorkspaceWatcher(ref.dir, checkRevision, checkCheckoffs, () => {
+    watcher = null;
+    checkRevision();
+  });
+
+  return entry;
 }
 
 export function hubReturnExists(root: string, workspaceId: string): boolean {
   return readHubIndexAt(root).returns.some((entry) => entry.workspaceId === workspaceId) && hubRevisionEvent(root, workspaceId) !== null;
 }
 
-export function hubEventStream(root: string, workspaceId: string, signal: AbortSignal): ReadableStream<Uint8Array> {
-  const encoder = new TextEncoder();
+export function closeHubEventStreams(root: string, workspaceId: string): void {
+  let ref: WorkspaceRef;
+  try {
+    ref = hubWorkspaceRef(root, workspaceId);
+  } catch {
+    return;
+  }
+  const existing = watchers.get(watcherKey(ref, workspaceId));
+  if (existing !== undefined) existing.close();
+}
+
+export function hubEventStream(root: string, workspaceId: string, signal: AbortSignal): ReadableStream<Uint8Array> | null {
+  if (signal.aborted) {
+    return new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.close();
+      },
+    });
+  }
+  const ref = hubWorkspaceRef(root, workspaceId);
+  const key = watcherKey(ref, workspaceId);
+  const existing = watchers.get(key);
+  if (activeConnections >= MAX_TOTAL_SSE_CONNECTIONS) return null;
+  if (existing !== undefined && existing.subscribers.size >= MAX_WORKSPACE_SSE_CONNECTIONS) return null;
+  if (existing !== undefined) existing.checkRevision();
+
   let stop: (() => void) | undefined;
   return new ReadableStream<Uint8Array>({
     start(controller) {
-      const send = (text: string) => controller.enqueue(encoder.encode(text));
-      const unwatch = watchHubRevision(root, workspaceId, (event) => send(`data: ${JSON.stringify(event)}\n\n`));
-      const heartbeat = setInterval(() => {
-        if ((controller.desiredSize ?? 0) > 0) send(": keep-alive\n\n");
-      }, HEARTBEAT_MS);
-      const onAbort = () => {
+      let shared = watchers.get(key);
+      if (shared === undefined || shared.isClosed()) {
+        shared = createSharedWatcher(key, root, workspaceId, ref);
+        watchers.set(key, shared);
+      }
+      const entry = shared;
+      let closed = false;
+      const closeController = () => {
+        try {
+          controller.close();
+        } catch {
+          return;
+        }
+      };
+      const closeSubscriber = () => {
         stop?.();
-        controller.close();
+        closeController();
+      };
+      const subscriber: Subscriber = {
+        send(frame, onlyIfReady = false) {
+          if (closed) return;
+          const desiredSize = controller.desiredSize;
+          if (desiredSize === null) {
+            closeSubscriber();
+            return;
+          }
+          if (onlyIfReady && desiredSize <= 0) return;
+          if (!onlyIfReady && desiredSize <= -MAX_SUBSCRIBER_BACKLOG) {
+            closeSubscriber();
+            return;
+          }
+          try {
+            controller.enqueue(frame);
+          } catch {
+            closeSubscriber();
+          }
+        },
+        close: closeSubscriber,
       };
       stop = () => {
-        clearInterval(heartbeat);
-        unwatch();
-        signal.removeEventListener("abort", onAbort);
+        if (closed) return;
+        closed = true;
+        signal.removeEventListener("abort", closeSubscriber);
+        if (entry.subscribers.delete(subscriber)) activeConnections = Math.max(0, activeConnections - 1);
+        if (entry.subscribers.size === 0 && !entry.isClosed()) entry.close();
       };
-      signal.addEventListener("abort", onAbort, { once: true });
-      if (signal.aborted) onAbort();
+      entry.subscribers.add(subscriber);
+      activeConnections += 1;
+      signal.addEventListener("abort", closeSubscriber, { once: true });
+      if (signal.aborted) {
+        closeSubscriber();
+        return;
+      }
+      if (entry.lastRevision === null && !isReturnRegistered(root, workspaceId)) {
+        entry.close();
+        return;
+      }
+      if (entry.lastRevision !== null) subscriber.send(encodeDataFrame(entry.lastRevision));
     },
     cancel() {
       stop?.();
