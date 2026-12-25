@@ -11,7 +11,7 @@ import {
   resolveParserBounds,
   spendRows,
 } from "./row-limit.js";
-import { createTxfIncomeAccumulator, type IncomeBox } from "./txf-income.js";
+import { createTxfIncomeAccumulator, type IncomeBox, txfPayerName } from "./txf-income.js";
 
 export type TxfReferenceProfile = "v042" | "alternate-brokerage";
 
@@ -237,7 +237,7 @@ export function parseTxf(input: string, options: ParseTxfOptions = {}): TxfResul
     if (record.type === "S") {
       const reference = accountReference(record);
       const payers = summaryPayers.get(reference) ?? new Set<string>();
-      payers.add(record.descriptions[0]?.toLowerCase() ?? "");
+      payers.add(txfPayerName(record.descriptions[0]).toLowerCase());
       summaryPayers.set(reference, payers);
     } else if (CAPITAL_CODES.has(record.code)) {
       capitalDetailReferences.add(accountReference(record));
@@ -286,14 +286,15 @@ export function parseTxf(input: string, options: ParseTxfOptions = {}): TxfResul
         );
       } else if (box) {
         const summary = summaryPayers.get(accountReference(record));
-        if (type === "D" && summary && (!descriptions[0] || summary.has("") || summary.has(descriptions[0].toLowerCase()))) {
+        const namedPayer = txfPayerName(descriptions[0]);
+        if (type === "D" && summary && (!namedPayer || summary.has("") || summary.has(namedPayer.toLowerCase()))) {
           continue;
         }
         if (amounts.length !== 1) throw new Error("Expected one TXF amount");
         if (!alternate && code === 490) pushWarning(`${label}: federal taxable interest with a state exemption requires review`, true);
         if (!alternate && code === 491) pushWarning(`${label}: federally tax-exempt interest with state taxability requires review`, true);
-        const hasExplicitPayer = Boolean(descriptions[0]);
-        const payer = descriptions[0] || broker;
+        const hasExplicitPayer = Boolean(namedPayer);
+        const payer = namedPayer || broker;
         if (payer.length > MAX_TEXT_FIELD_LENGTH) throw new ParserLimitError("TXF payer exceeds the character limit");
         const value = requiredMoneyCents(amounts[0] ?? "");
         const account = options.accountKeys ? JSON.stringify([broker, copy, line]) : "";

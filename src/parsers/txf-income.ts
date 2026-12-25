@@ -23,6 +23,48 @@ const INT_BOX_SET: ReadonlySet<string> = new Set(INT_BOXES);
 const MAGNITUDE_BOXES: ReadonlySet<IncomeBox> = new Set(["penalty", "intWithheld", "intForeignTax", "divWithheld", "foreignTax"]);
 const MAX_TXF_TOTALS = 2 * MAX_TAX_FORM_RECORDS;
 
+const BOX_LABEL_MEMOS: ReadonlySet<string> = new Set(
+  [
+    "Dividends",
+    "Dividend Income",
+    "Ordinary Dividends",
+    "Total Ordinary Dividends",
+    "Qualified Dividends",
+    "Capital Gain Distributions",
+    "Total Capital Gain Distributions",
+    "Unrecaptured Section 1250 Gain",
+    "Section 1250 Gain",
+    "Section 1202 Gain",
+    "Collectibles (28%) Gain",
+    "28% Rate Gain",
+    "Section 199A Dividends",
+    "Nondividend Distributions",
+    "Non-Taxable Distributions",
+    "Exempt-Interest Dividends",
+    "Tax-Exempt Dividends",
+    "Interest",
+    "Interest Income",
+    "Tax-Exempt Interest",
+    "Specified Private Activity Bond Interest",
+    "Private Activity Bond Interest",
+    "U.S. Savings Bonds and Treasury Obligations",
+    "U.S. Savings Bonds and Treasury Obligations Interest",
+    "U.S. Treasury Interest",
+    "Early Withdrawal Penalty",
+    "Federal Income Tax Withheld",
+    "Federal Tax Withheld",
+    "Foreign Tax Paid",
+  ].map(normalizeMemo),
+);
+
+function normalizeMemo(memo: string): string {
+  return memo.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+export function txfPayerName(memo = ""): string {
+  return BOX_LABEL_MEMOS.has(normalizeMemo(memo)) ? "" : memo;
+}
+
 interface IntBucket {
   kind: "1099-int";
   copy: string;
@@ -71,8 +113,12 @@ function hasExplicitPayerName(bucket: IncomeBucket): boolean {
 }
 
 function hasCompatiblePayer(primary: IncomeBucket, secondary: IncomeBucket): boolean {
-  if (!hasExplicitPayerName(primary) || !hasExplicitPayerName(secondary)) return true;
-  return normalizePayer(primary.payer) === normalizePayer(secondary.payer);
+  if (!hasExplicitPayerName(secondary)) return true;
+  return hasExplicitPayerName(primary) && normalizePayer(primary.payer) === normalizePayer(secondary.payer);
+}
+
+function isUnresolvedPayer(secondary: IncomeBucket, primaries: readonly IncomeBucket[]): boolean {
+  return primaries.length > 1 || primaries.some((primary) => !hasExplicitPayerName(primary)) || !hasExplicitPayerName(secondary);
 }
 
 function isPrimaryInt(bucket: IntBucket): boolean {
@@ -103,10 +149,11 @@ function mergeDivBucket(dst: DivBucket, src: DivBucket): void {
   dst.firstRow = Math.min(dst.firstRow, src.firstRow);
 }
 
-function formatUnmergedWarning(bucket: IncomeBucket, matchCount: number): string {
+function formatUnmergedWarning(bucket: IncomeBucket, matchCount: number, primaryCount: number): string {
   const formLabel = bucket.kind === "1099-int" ? "1099-INT" : "1099-DIV";
   const boxList = Object.keys(bucket.boxes).join(", ");
-  const reason = matchCount === 0 ? "have no matching primary form" : "match multiple primary forms";
+  const ambiguous = matchCount > 1 || (hasExplicitPayerName(bucket) && primaryCount > 1);
+  const reason = ambiguous ? "cannot be matched unambiguously among multiple primary forms" : "have no matching primary form";
   return `TXF record ${bucket.firstRow} (${formLabel} C${bucket.copy}/L${bucket.line}): secondary box(es) (${boxList}) ${reason} and require review`;
 }
 
@@ -131,8 +178,8 @@ function reconcileIntBuckets(buckets: Map<string, IntBucket>, pushWarning: (mess
       if (compatiblePrimaries.length === 1 && compatiblePrimaries[0]) {
         mergeIntBucket(compatiblePrimaries[0], bucket);
         merged.add(bucket);
-      } else if (compatiblePrimaries.length > 1 || !hasExplicitPayerName(bucket)) {
-        pushWarning(formatUnmergedWarning(bucket, compatiblePrimaries.length), true);
+      } else if (compatiblePrimaries.length > 1 || isUnresolvedPayer(bucket, primaries)) {
+        pushWarning(formatUnmergedWarning(bucket, compatiblePrimaries.length, primaries.length), true);
       }
     }
   }
@@ -161,8 +208,8 @@ function reconcileDivBuckets(buckets: Map<string, DivBucket>, pushWarning: (mess
       if (candidates.length === 1 && candidates[0]) {
         mergeDivBucket(candidates[0], bucket);
         merged.add(bucket);
-      } else if (candidates.length > 1 || compatiblePrimaries.length > 0 || !hasExplicitPayerName(bucket)) {
-        pushWarning(formatUnmergedWarning(bucket, candidates.length), true);
+      } else if (compatiblePrimaries.length > 0 || isUnresolvedPayer(bucket, primaries)) {
+        pushWarning(formatUnmergedWarning(bucket, candidates.length, primaries.length), true);
       }
     }
   }
