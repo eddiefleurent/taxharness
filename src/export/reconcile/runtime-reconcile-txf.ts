@@ -2,6 +2,7 @@ import { taxParamsFor } from "../../tax/core/params.js";
 import type { CapitalLot, TaxReturnInput, TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import { form8949AdjustmentCents, form8949Lots } from "../../tax/index.js";
+import { scheduleDSpecialTotals } from "../federal/capital-form-amounts.js";
 import { reconcileTxfBasisAdjustments, txfCostBasisCents, txfWashCents } from "../federal/txf-capital-amounts.js";
 import { parseExportInput } from "../parse-export-input.js";
 import {
@@ -352,15 +353,17 @@ export function reconcileTxfExport(rawInput: TaxReturnInputDraft, result: TaxCal
   checkEqual(issues, "txf", "short_rounded_gain_mismatch", shortRoundedGain, expShortRoundedGain, "short_rounded_gain");
   checkEqual(issues, "txf", "long_rounded_gain_mismatch", longRoundedGain, expLongRoundedGain, "long_rounded_gain");
   const rounded = (cents: number) => roundCents(BigInt(cents), wholeDollar);
+  const special = scheduleDSpecialTotals(result.federal.scheduleD);
   const stTotal =
     (wholeDollar ? shortRoundedGain : shortGain) +
     rounded(result.federal.scheduleD.homeSaleShortTermGainCents ?? 0) +
+    rounded(special.shortTermCents) +
     rounded(input.k1ShortTermCapitalGainCents) -
     rounded(input.priorShortTermLossCarryforwardCents);
   const ltTotal =
     (wholeDollar ? longRoundedGain : longGain) +
     rounded(result.federal.scheduleD.homeSaleTaxableGainCents ?? 0) +
-    rounded(Math.max(0, input.form4797Section1231GainCents)) +
+    rounded(special.longTermCents) +
     rounded(input.k1LongTermCapitalGainCents) +
     roundCents(divCapGain, wholeDollar) -
     rounded(input.priorLongTermLossCarryforwardCents);
