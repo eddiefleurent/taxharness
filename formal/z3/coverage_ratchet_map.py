@@ -47,6 +47,7 @@ ANCHORED_FILE_VERIFICATION: dict[str, tuple[str, str]] = {
     "src/tax/federal-household-credits.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_federal.js"),
     "src/tax/federal-income-sources.ts": ("composed_federal", "bun_sync_composed.js"),
     "src/tax/federal-other-taxes.ts": ("composed_federal", "bun_sync_composed.js"),
+    "src/tax/federal-state-allocations.ts": ("federal_state_allocations", "bun_sync_federal_state_allocations.js"),
     "src/tax/filed-values.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_loss_amendment.js"),
     "src/tax/foreign-tax-credit.ts": ("minimal_drop_and_bun_check", "bun_sync_runner.js"),
     "src/tax/form-1040x.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_loss_amendment.js"),

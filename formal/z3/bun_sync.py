@@ -45,6 +45,7 @@ from loss_amendment_cases import loss_amendment_extra_cases
 from loss_amendment_tasks import LOSS_AMENDMENT_EVALUATORS, LOSS_AMENDMENT_SYNC_SPECS
 from business_loss_qbi_credit_sync import form_461_sync_cases, form_461_sync_expected, worksheet_b_sync_cases, _worksheet_b_sync_expected
 from form_collection_expansion_sync import form_collection_expansion_sync_cases, form_collection_expansion_sync_expected
+from federal_state_allocations import federal_state_allocations_sync_cases, federal_state_allocations_sync_expected
 from core_federal_sync_tasks import CORE_FEDERAL_SYNC_EVALUATORS, CORE_FEDERAL_SYNC_SPECS, core_federal_sync_cases
 from credits_forms_sync_tasks import CREDITS_FORMS_SYNC_EVALUATORS, CREDITS_FORMS_SYNC_SPECS, credits_forms_sync_cases
 
@@ -78,7 +79,7 @@ _DIRECT_EVALUATORS = {
     "form8863": form_8863_expected,
     "form8839": form_8839_expected,
     "eic": eic_expected,
-    "form461": form_461_sync_expected, "schedule8812WorksheetB": _worksheet_b_sync_expected, "formCollectionExpansion": form_collection_expansion_sync_expected,
+    "form461": form_461_sync_expected, "schedule8812WorksheetB": _worksheet_b_sync_expected, "formCollectionExpansion": form_collection_expansion_sync_expected, "federalStateAllocations": federal_state_allocations_sync_expected,
     **LOSS_AMENDMENT_EVALUATORS, **RECONCILER_EVALUATORS, **CORE_FEDERAL_SYNC_EVALUATORS, **CREDITS_FORMS_SYNC_EVALUATORS,
 }
 
@@ -150,7 +151,7 @@ def _build_sync_jobs(
         ("form8960", extra_forms["form8960"], False),
         ("form8949", extra_forms["form8949"], False),
         *((k, extra_forms[k], False) for k in LOSS_AMENDMENT_EVALUATORS), *((k, extra_forms[k], False) for k in RECONCILER_EVALUATORS), *((k, extra_forms[k], False) for k in CORE_FEDERAL_SYNC_EVALUATORS), *((k, extra_forms[k], False) for k in CREDITS_FORMS_SYNC_EVALUATORS),
-        ("form461", extra_forms["form461"], False), ("schedule8812WorksheetB", extra_forms["schedule8812WorksheetB"], False), ("formCollectionExpansion", extra_forms["formCollectionExpansion"], False),
+        ("form461", extra_forms["form461"], False), ("schedule8812WorksheetB", extra_forms["schedule8812WorksheetB"], False), ("formCollectionExpansion", extra_forms["formCollectionExpansion"], False), ("federalStateAllocations", extra_forms["federalStateAllocations"], False),
     ]
     jobs: list[tuple[str, int, list[dict], dict[tuple[int, str], dict] | None]] = []
     for kind, cases, needs_tables in series:
@@ -229,7 +230,7 @@ def bun_check(tables: list[dict], witness: dict) -> None:
 
     worksheets = worksheet_cases(tables)
     extra_forms = {**extra_form_cases(tables), **federal_credits_surtax_cases(tables), **loss_amendment_extra_cases(), **reconciler_extra_cases(), **non_joint_spouse_extra_cases(), **core_federal_sync_cases(), **credits_forms_sync_cases()}
-    extra_forms["form461"], extra_forms["schedule8812WorksheetB"], extra_forms["formCollectionExpansion"] = form_461_sync_cases(), worksheet_b_sync_cases(), form_collection_expansion_sync_cases()
+    extra_forms["form461"], extra_forms["schedule8812WorksheetB"], extra_forms["formCollectionExpansion"], extra_forms["federalStateAllocations"] = form_461_sync_cases(), worksheet_b_sync_cases(), form_collection_expansion_sync_cases(), federal_state_allocations_sync_cases()
     extra_forms["form8949"].extend(form8949_basis_reduction_cases())
     add_conservation_rows(extra_forms, carry_cases)
     extra_forms["form6251"].extend(z3_w["form6251"])
@@ -343,7 +344,7 @@ def bun_check(tables: list[dict], witness: dict) -> None:
         ("form8839", "Form 8839 Adoption Credit rows across all 20 year/status pairs and both modes"),
         ("eic", "Schedule EIC rows across all 20 year/status pairs and both modes"),
         ("creditWaterfall", "federal nonrefundable credit waterfall rows across all 20 year/status pairs and both modes"),
-        ("form461", "Form 461 rows across statuses, modes, and carryforward merge paths"), ("schedule8812WorksheetB", "Schedule 8812 Worksheet B rows across both modes"), ("formCollectionExpansion", "Form collection expansion rows (1098/ISO/1099-C/1099-LTC)"),
+        ("form461", "Form 461 rows across statuses, modes, and carryforward merge paths"), ("schedule8812WorksheetB", "Schedule 8812 Worksheet B rows across both modes"), ("formCollectionExpansion", "Form collection expansion rows (1098/ISO/1099-C/1099-LTC)"), ("federalStateAllocations", "Federal-state allocation rows (rents/SS/capital/student loan/adjusted TMT)"),
         *LOSS_AMENDMENT_SYNC_SPECS, *RECONCILER_SYNC_SPECS, *CORE_FEDERAL_SYNC_SPECS, *CREDITS_FORMS_SYNC_SPECS,
     )
     for key, label in extra_sync_specs:
