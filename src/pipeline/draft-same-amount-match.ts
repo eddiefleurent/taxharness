@@ -9,7 +9,7 @@ interface SameAmountEntry {
   meta: RecordLifecycleMeta;
 }
 
-const PARTY_FIELDS = ["employer", "payer", "broker", "payerName", "lenderName"];
+const PARTY_FIELDS = ["employer", "payer", "broker", "payerName", "lenderName", "corporation"];
 
 function scopePair(original: RecordLifecycleMeta, corrected: RecordLifecycleMeta): [ScopeKey, ScopeKey] {
   const mixedTokens = isTokenizedAccountId(original.account ?? undefined) !== isTokenizedAccountId(corrected.account ?? undefined);
