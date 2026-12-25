@@ -1,8 +1,14 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { beforeAll, describe, expect, it } from "vitest";
-import { enumerateCliffTasks, mergeCliffReports, runCliffShardTask, sweepTaxCliffs } from "../../formal/states/cliff-catalog.js";
-import { runAsyncProperty } from "../helpers/property-harness.js";
+import {
+  enumerateCliffTasks,
+  mergeCliffReports,
+  resolveFormalWorkerCount,
+  runCliffShardTask,
+  sweepTaxCliffs,
+} from "../../formal/states/cliff-catalog.js";
+import { runAsyncProperty, runProperty } from "../helpers/property-harness.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -101,8 +107,47 @@ describe("formal check Bun worker sharding parity", () => {
     if (typeof sharded !== "object" || sharded === null) throw new Error("expected state tax report object");
     expect(Reflect.get(sharded, "schedulesChecked")).toBeGreaterThanOrEqual(42);
     expect(Reflect.get(sharded, "noIncomeTaxCases")).toBeGreaterThanOrEqual(116);
-    expect(Reflect.get(sharded, "apportionmentChecks")).toBeGreaterThanOrEqual(29_799);
+    expect(Reflect.get(sharded, "apportionmentChecks")).toBeGreaterThanOrEqual(30_800);
   }, 120_000);
+
+  it("scales default worker count across core counts and preserves override and cap invariants", () => {
+    const previousEnv = process.env.TAXHARNESS_FORMAL_WORKERS;
+    try {
+      delete process.env.TAXHARNESS_FORMAL_WORKERS;
+      expect(resolveFormalWorkerCount(16, 4)).toBeGreaterThanOrEqual(2);
+      expect(resolveFormalWorkerCount(16, 4)).toBeLessThanOrEqual(4);
+      runProperty({
+        name: "formal worker count scaling across core counts",
+        runs: 200,
+        baseSeed: 0x7a_40_01,
+        generate: (rng) => ({ taskCount: rng.int(0, 64), cpuCount: rng.int(1, 32) }),
+        check: ({ taskCount, cpuCount }) => {
+          const workers = resolveFormalWorkerCount(taskCount, cpuCount);
+          if (taskCount <= 1) {
+            expect(workers).toBe(taskCount);
+            return;
+          }
+          expect(workers).toBeGreaterThanOrEqual(1);
+          expect(workers).toBeLessThanOrEqual(Math.min(4, taskCount));
+          if (cpuCount >= 4 && taskCount >= 2) {
+            expect(workers).toBeGreaterThanOrEqual(2);
+          }
+          expect(workers).toBe(Math.min(Math.max(1, cpuCount - 1), 4, taskCount));
+        },
+      });
+      process.env.TAXHARNESS_FORMAL_WORKERS = "3";
+      expect(resolveFormalWorkerCount(16, 1)).toBe(3);
+      expect(resolveFormalWorkerCount(2, 16)).toBe(2);
+      process.env.TAXHARNESS_FORMAL_WORKERS = "1";
+      expect(resolveFormalWorkerCount(16, 16)).toBe(1);
+    } finally {
+      if (previousEnv === undefined) {
+        delete process.env.TAXHARNESS_FORMAL_WORKERS;
+      } else {
+        process.env.TAXHARNESS_FORMAL_WORKERS = previousEnv;
+      }
+    }
+  });
 
   it("fails apportionment oracle coverage gate with a clear error if any calculated state is omitted", async () => {
     const outcome = await runBunEval(

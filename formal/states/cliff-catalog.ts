@@ -1680,7 +1680,10 @@ export function mergeCliffReports(reports: readonly CliffReport[]): CliffReport 
 
 const DEFAULT_FORMAL_WORKER_CAP = 4;
 
-export function resolveFormalWorkerCount(taskCount: number): number {
+export function resolveFormalWorkerCount(
+  taskCount: number,
+  cpuCount = typeof os.availableParallelism === "function" ? os.availableParallelism() : os.cpus().length,
+): number {
   if (taskCount <= 1) return taskCount;
   const raw = process.env.TAXHARNESS_FORMAL_WORKERS;
   if (raw !== undefined && raw !== "") {
@@ -1689,10 +1692,7 @@ export function resolveFormalWorkerCount(taskCount: number): number {
       return Math.min(parsed, taskCount);
     }
   }
-  const cpuCount = typeof os.availableParallelism === "function"
-    ? os.availableParallelism()
-    : os.cpus().length;
-  return Math.min(Math.max(1, Math.floor(cpuCount / 4)), DEFAULT_FORMAL_WORKER_CAP, taskCount);
+  return Math.min(Math.max(1, cpuCount - 1), DEFAULT_FORMAL_WORKER_CAP, taskCount);
 }
 
 export async function runWorkerPool<TTask, TResult>(

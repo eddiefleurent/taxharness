@@ -475,5 +475,325 @@
       ]
     },
     "expected": { "wv.taxableIncomeCents": 5800000, "wv.totalTaxCents": 196500, "wv.refundCents": 53500 }
+  },
+  {
+    "id": "al-form40-2023-mfj",
+    "sourceCitation": "Alabama DOR Form 40 Instruction Booklet (2023), Married Filing Jointly Standard Deduction and Federal Tax Deduction Line 12, pages 10-18; https://www.revenue.alabama.gov/individual-corporate/",
+    "taxYear": 2023,
+    "frozenAt": "2026-12-24",
+    "input": {
+      "taxYear": 2023,
+      "filingStatus": "mfj",
+      "state": "AL",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "AL Employer",
+          "box1WagesCents": 9500000,
+          "box2FedWithheldCents": 0,
+          "state": "AL",
+          "box16StateWagesCents": 9500000,
+          "box17StateWithheldCents": 350000
+        }
+      ]
+    },
+    "expected": { "al.taxableIncomeCents": 7709300, "al.totalTaxCents": 377500, "al.amountOwedCents": 27500 }
+  },
+  {
+    "id": "ar-ar1000f-2024-mfj",
+    "sourceCitation": "Arkansas DFA Form AR1000F Instruction Booklet (2024), Married Filing Jointly Standard Deduction and Tax Table, pages 14-22; https://www.dfa.arkansas.gov/income-tax/individual-income-tax/",
+    "taxYear": 2024,
+    "frozenAt": "2026-12-24",
+    "input": {
+      "taxYear": 2024,
+      "filingStatus": "mfj",
+      "state": "AR",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "AR Employer",
+          "box1WagesCents": 9000000,
+          "box2FedWithheldCents": 0,
+          "state": "AR",
+          "box16StateWagesCents": 9000000,
+          "box17StateWithheldCents": 320000
+        }
+      ]
+    },
+    "expected": { "ar.taxableIncomeCents": 8518000, "ar.totalTaxCents": 285400, "ar.refundCents": 34600 }
+  },
+  {
+    "id": "de-pitres-2022-mfj",
+    "sourceCitation": "Delaware Division of Revenue Form PIT-RES Instruction Booklet (2022), Married Filing Jointly Standard Deduction and Personal Credits, pages 10-16; https://revenue.delaware.gov/personal-income-tax-forms/",
+    "taxYear": 2022,
+    "frozenAt": "2026-12-24",
+    "input": {
+      "taxYear": 2022,
+      "filingStatus": "mfj",
+      "state": "DE",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "DE Employer",
+          "box1WagesCents": 10000000,
+          "box2FedWithheldCents": 0,
+          "state": "DE",
+          "box16StateWagesCents": 10000000,
+          "box17StateWithheldCents": 500000
+        }
+      ]
+    },
+    "expected": { "de.taxableIncomeCents": 9350000, "de.totalTaxCents": 493500, "de.refundCents": 6500 }
+  },
+  {
+    "id": "ky-740-2024-mfj-pension",
+    "sourceCitation": "Kentucky DOR Form 740 Instruction Booklet (2024), Schedule M Pension Income Exclusion ($31,110) and 4.0% Flat Tax, pages 12-18; https://revenue.ky.gov/Forms/Pages/default.aspx",
+    "taxYear": 2024,
+    "frozenAt": "2026-12-24",
+    "input": {
+      "taxYear": 2024,
+      "filingStatus": "mfj",
+      "state": "KY",
+      "roundingMode": "wholeDollar",
+      "primaryAge": 65,
+      "spouseAge": 64,
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "KY Employer",
+          "box1WagesCents": 7000000,
+          "box2FedWithheldCents": 0,
+          "state": "KY",
+          "box16StateWagesCents": 7000000,
+          "box17StateWithheldCents": 280000
+        }
+      ],
+      "form1099Rs": [
+        {
+          "id": "r1",
+          "owner": "primary",
+          "payer": "KY Pension",
+          "box1GrossDistributionCents": 3500000,
+          "box2aTaxableAmountCents": 3500000,
+          "box7DistributionCode": "7"
+        }
+      ]
+    },
+    "expected": { "ky.taxableIncomeCents": 7073000, "ky.totalTaxCents": 278900, "ky.refundCents": 1100 }
+  },
+  {
+    "id": "la-it540-2025-mfj",
+    "sourceCitation": "Louisiana DOR Form IT-540 Instruction Booklet (2025), Married Filing Jointly Standard Deduction and 3.0% Flat Tax, pages 10-16; https://revenue.louisiana.gov/IndividualIncomeTax",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-24",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "mfj",
+      "state": "LA",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "LA Employer",
+          "box1WagesCents": 9500000,
+          "box2FedWithheldCents": 0,
+          "state": "LA",
+          "box16StateWagesCents": 9500000,
+          "box17StateWithheldCents": 220000
+        }
+      ]
+    },
+    "expected": { "la.taxableIncomeCents": 7000000, "la.totalTaxCents": 210000, "la.refundCents": 10000 }
+  },
+  {
+    "id": "md-502-2025-mfj-local",
+    "sourceCitation": "Comptroller of Maryland Form 502 Instruction Booklet (2025), Married Filing Jointly State Tax and Line 28 Montgomery County Local Tax (3.20%), pages 14-22; https://www.marylandtaxes.gov/individual/income/",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-24",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "mfj",
+      "state": "MD",
+      "roundingMode": "wholeDollar",
+      "mdCounty": "Montgomery",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "MD Employer",
+          "box1WagesCents": 11000000,
+          "box2FedWithheldCents": 0,
+          "state": "MD",
+          "box16StateWagesCents": 11000000,
+          "box17StateWithheldCents": 800000
+        }
+      ]
+    },
+    "expected": { "md.taxableIncomeCents": 9690000, "md.totalTaxCents": 765200, "md.localTaxCents": 310100, "md.refundCents": 34800 }
+  },
+  {
+    "id": "ms-80105-2026-mfj",
+    "sourceCitation": "Mississippi DOR Form 80-105 Instruction Booklet (2026), Married Filing Jointly Exemption and 4.0% Flat Tax Over $10,000, pages 10-16; https://www.dor.ms.gov/individual",
+    "taxYear": 2026,
+    "frozenAt": "2026-12-24",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "mfj",
+      "state": "MS",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "MS Employer",
+          "box1WagesCents": 9500000,
+          "box2FedWithheldCents": 0,
+          "state": "MS",
+          "box16StateWagesCents": 9500000,
+          "box17StateWithheldCents": 280000
+        }
+      ]
+    },
+    "expected": { "ms.taxableIncomeCents": 7840000, "ms.totalTaxCents": 273600, "ms.refundCents": 6400 }
+  },
+  {
+    "id": "ok-511-2023-hoh",
+    "sourceCitation": "Oklahoma Tax Commission Form 511 Instruction Booklet (2023), Head of Household Standard Deduction and Tax Table, pages 12-18; https://oklahoma.gov/tax/forms/income.html",
+    "taxYear": 2023,
+    "frozenAt": "2026-12-24",
+    "input": {
+      "taxYear": 2023,
+      "filingStatus": "hoh",
+      "state": "OK",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "OK Employer",
+          "box1WagesCents": 7000000,
+          "box2FedWithheldCents": 0,
+          "state": "OK",
+          "box16StateWagesCents": 7000000,
+          "box17StateWithheldCents": 250000
+        }
+      ]
+    },
+    "expected": { "ok.taxableIncomeCents": 5965000, "ok.totalTaxCents": 247800, "ok.refundCents": 2200 }
+  },
+  {
+    "id": "sc-sc1040-2024-mfj",
+    "sourceCitation": "South Carolina DOR Form SC1040 Instruction Booklet (2024), Married Filing Jointly Tax Computation Schedule, pages 12-18; https://dor.sc.gov/forms",
+    "taxYear": 2024,
+    "frozenAt": "2026-12-24",
+    "input": {
+      "taxYear": 2024,
+      "filingStatus": "mfj",
+      "state": "SC",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "SC Employer",
+          "box1WagesCents": 10000000,
+          "box2FedWithheldCents": 0,
+          "state": "SC",
+          "box16StateWagesCents": 10000000,
+          "box17StateWithheldCents": 420000
+        }
+      ]
+    },
+    "expected": { "sc.taxableIncomeCents": 7080000, "sc.totalTaxCents": 373400, "sc.refundCents": 46600 }
+  },
+  {
+    "id": "va-760-2025-qss",
+    "sourceCitation": "Virginia Tax Form 760 Instruction Booklet (2025), Standard Deduction and Personal Exemption Worksheet, pages 12-18; https://www.tax.virginia.gov/forms",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-24",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "mfj",
+      "qualifyingSurvivingSpouse": true,
+      "state": "VA",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "VA Employer",
+          "box1WagesCents": 8500000,
+          "box2FedWithheldCents": 0,
+          "state": "VA",
+          "box16StateWagesCents": 8500000,
+          "box17StateWithheldCents": 400000
+        }
+      ]
+    },
+    "expected": { "va.taxableIncomeCents": 7532000, "va.totalTaxCents": 407300, "va.amountOwedCents": 7300 }
+  },
+  {
+    "id": "wv-it140-2024-mfj-ss",
+    "sourceCitation": "West Virginia Tax Division Form IT-140 Instruction Booklet (2024), Schedule M 35% Social Security Phase-In Exemption Above $100,000 AGI, pages 12-18; https://tax.wv.gov/Individuals/Pages/Individuals.aspx",
+    "taxYear": 2024,
+    "frozenAt": "2026-12-24",
+    "input": {
+      "taxYear": 2024,
+      "filingStatus": "mfj",
+      "state": "WV",
+      "roundingMode": "wholeDollar",
+      "primaryAge": 62,
+      "spouseAge": 62,
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "WV Employer",
+          "box1WagesCents": 10000000,
+          "box2FedWithheldCents": 0,
+          "state": "WV",
+          "box16StateWagesCents": 10000000,
+          "box17StateWithheldCents": 450000
+        }
+      ],
+      "ssa1099s": [{ "id": "s1", "recipient": "primary", "box5NetBenefitsCents": 2000000 }]
+    },
+    "expected": { "wv.taxableIncomeCents": 10705000, "wv.totalTaxCents": 459200, "wv.amountOwedCents": 9200 }
+  },
+  {
+    "id": "wv-it140-2026-mfj-ss",
+    "sourceCitation": "West Virginia Tax Division Form IT-140 Instruction Booklet (2026), Schedule M 100% Social Security Exemption, pages 12-18; https://tax.wv.gov/Individuals/Pages/Individuals.aspx",
+    "taxYear": 2026,
+    "frozenAt": "2026-12-24",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "mfj",
+      "state": "WV",
+      "roundingMode": "wholeDollar",
+      "primaryAge": 62,
+      "spouseAge": 62,
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "WV Employer",
+          "box1WagesCents": 10000000,
+          "box2FedWithheldCents": 0,
+          "state": "WV",
+          "box16StateWagesCents": 10000000,
+          "box17StateWithheldCents": 450000
+        }
+      ],
+      "ssa1099s": [{ "id": "s1", "recipient": "primary", "box5NetBenefitsCents": 2000000 }]
+    },
+    "expected": { "wv.taxableIncomeCents": 9600000, "wv.totalTaxCents": 359900, "wv.refundCents": 90100 }
   }
 ]

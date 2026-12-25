@@ -23,7 +23,7 @@ const fixtureSchema = z
       .regex(/\b20\d{2}\b/)
       .regex(/(?:example|worksheet|page|line)/i)
       .regex(/https:\/\//),
-    taxYear: z.union([z.literal(2024), z.literal(2025), z.literal(2026)]),
+    taxYear: z.union([z.literal(2022), z.literal(2023), z.literal(2024), z.literal(2025), z.literal(2026)]),
     frozenAt: z.iso.date(),
     input: TaxReturnInputSchema,
     expected: z.record(
@@ -120,29 +120,53 @@ describe("frozen publication holdout", () => {
       .flatMap(([, entries]) => entries);
 
     const statusesByState = new Map<string, Set<string>>();
+    const coveredYears = new Set<number>();
     let hohCount = 0;
     let mfsCount = 0;
+    let qssCount = 0;
+    let creditCount = 0;
+    let retirementCount = 0;
+    let socialSecurityCount = 0;
+    let localTaxCount = 0;
 
     for (const item of stateBookletCases) {
       const code = item.input.state;
       if (code === "none") continue;
+      coveredYears.add(item.taxYear);
       const statuses = statusesByState.get(code) ?? new Set<string>();
       const effectiveStatus = item.input.qualifyingSurvivingSpouse ? "qss" : item.input.filingStatus;
       statuses.add(effectiveStatus);
       statusesByState.set(code, statuses);
       if (item.input.filingStatus === "hoh") hohCount += 1;
       if (item.input.filingStatus === "mfs") mfsCount += 1;
+      if (item.input.qualifyingSurvivingSpouse) qssCount += 1;
+      if (Object.keys(item.expected).some((k) => k.endsWith(".refundableCreditsCents"))) creditCount += 1;
+      if ((item.input.form1099Rs?.length ?? 0) > 0) retirementCount += 1;
+      if ((item.input.ssa1099s?.length ?? 0) > 0) socialSecurityCount += 1;
+      if (Object.keys(item.expected).some((k) => k.endsWith(".localTaxCents"))) localTaxCount += 1;
     }
 
     const missingStates = CALCULATED_STATES.filter((code) => !statusesByState.has(code)).sort();
     expect(missingStates, `missing state booklet holdout fixtures: ${missingStates.join(", ")}`).toEqual([]);
+    expect(statusesByState.has("WA"), "state booklet holdouts must include WA capital gains fixtures").toBe(true);
+    expect(statusesByState.has("NH"), "state booklet holdouts must include NH DP-10 fixtures").toBe(true);
+    expect([...coveredYears].sort((a, b) => a - b)).toEqual([2022, 2023, 2024, 2025, 2026]);
     expect(hohCount, "state booklet holdouts must include at least one hoh fixture").toBeGreaterThan(0);
     expect(mfsCount, "state booklet holdouts must include at least one mfs fixture").toBeGreaterThan(0);
+    expect(qssCount, "state booklet holdouts must include at least one qss fixture").toBeGreaterThan(0);
+    expect(creditCount, "state booklet holdouts must include state credit fixtures").toBeGreaterThan(0);
+    expect(retirementCount, "state booklet holdouts must include retirement exclusion fixtures").toBeGreaterThan(0);
+    expect(socialSecurityCount, "state booklet holdouts must include Social Security fixtures").toBeGreaterThan(0);
+    expect(localTaxCount, "state booklet holdouts must include local tax fixtures").toBeGreaterThan(0);
 
-    for (const code of CALCULATED_STATES) {
+    for (const code of [...CALCULATED_STATES, "NH", "WA"] as const) {
       expect(Object.hasOwn(STATE_VERIFICATION, code), `missing STATE_VERIFICATION entry for ${code}`).toBe(true);
       const record = stateVerification(code);
       expect(record.tier).not.toBe("unverified");
+      expect(
+        record.verifiedStatuses.some((status) => status !== "single"),
+        `${code} must verify a non-single status`,
+      ).toBe(true);
       const fixtureStatuses = statusesByState.get(code) ?? new Set<string>();
       for (const status of fixtureStatuses) {
         expect(record.verifiedStatuses, `${code} manifest missing booklet status ${status}`).toContain(status);

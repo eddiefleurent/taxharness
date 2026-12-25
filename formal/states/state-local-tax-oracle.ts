@@ -13,7 +13,7 @@ import {
   type TaxYear,
 } from "../../src/tax/core/schemas.js";
 import { bigBrackets, bigLine, bigRational } from "./state-oracle-math.js";
-
+import { verifyIowaLocalSurtaxOracle } from "./state-ia-local-surtax-oracle.js";
 const MODES: readonly RoundingMode[] = ["cents", "wholeDollar"];
 
 const MD_FLAT_ORACLE_2025: Record<Exclude<MdCounty, "Anne Arundel" | "Frederick">, number> = {
@@ -855,13 +855,12 @@ function verifyOregonLocalTaxOracle(): number {
 }
 
 export function verifyLocalTaxOracles(): number {
-  return (
-    verifyMarylandLocalTaxOracle() +
+  return verifyMarylandLocalTaxOracle() +
     verifyIndianaCountyTaxOracle() +
     verifyNyMctmtOracle() +
     verifyNycAndYonkersOracle() +
-    verifyOregonLocalTaxOracle()
-  );
+    verifyOregonLocalTaxOracle() +
+    verifyIowaLocalSurtaxOracle();
 }
 
 if ("main" in import.meta && import.meta.main === true) {
