@@ -351,6 +351,101 @@ describe("Northeast and Midwest statutory fixes (12 states)", () => {
     });
   });
 
+  it("DE: Form 8606 basis recovery on primary IRA preserves spouse's independent $12,500 pension exclusion", () => {
+    const exactRepro = calculateReturn(
+      makeReturn("DE", 2025, "mfj", d(20_000), 0, {
+        primaryAge: 62,
+        spouseAge: 62,
+        form8606: {
+          nondeductibleBasisCents: 0,
+          priorBasisCents: d(80_000),
+          yearEndTraditionalIraValueCents: 0,
+          traditionalIraDistributionsCents: d(100_000),
+          rothConversionCents: 0,
+        },
+        form1099Rs: [
+          {
+            id: "r-primary-ira",
+            payer: "IRA Custodian",
+            owner: "primary",
+            box1GrossDistributionCents: d(100_000),
+            box2bTaxableAmountNotDetermined: true,
+            box4FedWithheldCents: 0,
+            box7DistributionCode: "7",
+            iraSepSimple: true,
+          },
+          {
+            id: "r-spouse-pension",
+            payer: "Pension Trust",
+            owner: "spouse",
+            box1GrossDistributionCents: d(30_000),
+            box2aTaxableAmountCents: d(30_000),
+            box4FedWithheldCents: 0,
+            box7DistributionCode: "7",
+            iraSepSimple: false,
+          },
+        ],
+      }),
+    );
+    expect(exactRepro.federal.agiCents).toBe(d(70_000));
+    expect(exactRepro.state.lines.find((l) => l.line === "1")?.amountCents).toBe(d(45_000));
+    expect(exactRepro.state.warnings.some((w) => w.code === "DE_PENSION_EXCLUSION_UNATTRIBUTED_OWNER")).toBe(false);
+
+    runProperty({
+      name: "DE Form 8606 primary IRA basis reduction with spouse pension",
+      runs: 30,
+      baseSeed: 0x4445_8606,
+      generate: (rng) => ({
+        wagesDollars: rng.int(10_000, 50_000),
+        primaryBasisDollars: rng.int(75_000, 100_000),
+        spousePensionDollars: rng.int(5_000, 40_000),
+      }),
+      check: ({ wagesDollars, primaryBasisDollars, spousePensionDollars }) => {
+        const res = calculateReturn(
+          makeReturn("DE", 2025, "mfj", d(wagesDollars), 0, {
+            primaryAge: 62,
+            spouseAge: 62,
+            form8606: {
+              nondeductibleBasisCents: 0,
+              priorBasisCents: d(primaryBasisDollars),
+              yearEndTraditionalIraValueCents: 0,
+              traditionalIraDistributionsCents: d(100_000),
+              rothConversionCents: 0,
+            },
+            form1099Rs: [
+              {
+                id: "r-p",
+                payer: "IRA",
+                owner: "primary",
+                box1GrossDistributionCents: d(100_000),
+                box2bTaxableAmountNotDetermined: true,
+                box4FedWithheldCents: 0,
+                box7DistributionCode: "7",
+                iraSepSimple: true,
+              },
+              {
+                id: "r-s",
+                payer: "Pension",
+                owner: "spouse",
+                box1GrossDistributionCents: d(spousePensionDollars),
+                box2aTaxableAmountCents: d(spousePensionDollars),
+                box4FedWithheldCents: 0,
+                box7DistributionCode: "7",
+                iraSepSimple: false,
+              },
+            ],
+          }),
+        );
+        const primaryTaxable = d(100_000 - primaryBasisDollars);
+        const spouseTaxable = d(spousePensionDollars);
+        const expectedExclusion = Math.min(d(12_500), primaryTaxable) + Math.min(d(12_500), spouseTaxable);
+        const expectedDeAgi = d(wagesDollars) + primaryTaxable + spouseTaxable - expectedExclusion;
+        expect(res.state.lines.find((l) => l.line === "1")?.amountCents).toBe(expectedDeAgi);
+        expect(res.state.warnings.some((w) => w.code === "DE_PENSION_EXCLUSION_UNATTRIBUTED_OWNER")).toBe(false);
+      },
+    });
+  });
+
   it("NY: IT-272 tuition credit is per-student and full-year resident only", () => {
     const tuition3 = { nyQualifiedTuitionCents: d(3_000) };
     const twoStudents = calculateReturn(

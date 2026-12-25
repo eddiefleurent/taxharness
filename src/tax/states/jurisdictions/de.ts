@@ -34,13 +34,95 @@ const DE_LOCAL_INCOME_TAX_WARNING: EngineWarning = {
     "Delaware local wage taxes (such as the City of Wilmington earned income tax) are not included. Review any applicable local return separately.",
 };
 
-function dePensionByOwnerCents(input: TaxReturnInput, owner: "primary" | "spouse" | "code1", joint: boolean) {
+function splitOwnerRetirement(
+  fedTotalCents: number,
+  ownedNonCode1Raw: number,
+  unownedNonCode1Raw: number,
+  code1Raw: number,
+  math: LineMath,
+) {
+  if (fedTotalCents <= 0) return { owned: 0, unowned: 0, code1: 0 };
+  const rawTotal = sumSafeCents([ownedNonCode1Raw, unownedNonCode1Raw, code1Raw]);
+  if (rawTotal <= 0) return { owned: fedTotalCents, unowned: 0, code1: 0 };
+  if (fedTotalCents >= rawTotal) {
+    const code1 = Math.min(fedTotalCents, code1Raw);
+    const afterCode1 = sumSafeCents([fedTotalCents, -code1]);
+    const unowned = Math.min(afterCode1, unownedNonCode1Raw);
+    return { owned: sumSafeCents([afterCode1, -unowned]), unowned, code1 };
+  }
+  const code1 =
+    code1Raw === 0
+      ? 0
+      : code1Raw === rawTotal
+        ? fedTotalCents
+        : math.roundRational(BigInt(fedTotalCents) * BigInt(code1Raw), BigInt(rawTotal));
+  const afterCode1 = Math.max(0, sumSafeCents([fedTotalCents, -code1]));
+  const nonCode1Raw = sumSafeCents([ownedNonCode1Raw, unownedNonCode1Raw]);
+  if (nonCode1Raw <= 0) return { owned: 0, unowned: 0, code1 };
+  const owned =
+    unownedNonCode1Raw === 0
+      ? afterCode1
+      : ownedNonCode1Raw === 0
+        ? 0
+        : math.roundRational(BigInt(afterCode1) * BigInt(ownedNonCode1Raw), BigInt(nonCode1Raw));
+  return { owned, unowned: sumSafeCents([afterCode1, -owned]), code1 };
+}
+
+function deTaxableRetirementByOwner(input: TaxReturnInput, federal: StateFederalContext, joint: boolean, math: LineMath) {
   const activeForms = joint ? input.form1099Rs : input.form1099Rs.filter((r) => r.owner !== "spouse");
-  return sumSafeCents(
-    activeForms
-      .filter((r) => (owner === "code1" ? r.box7DistributionCode === "1" : r.owner === owner && r.box7DistributionCode !== "1"))
-      .map((r) => taxableAmountFor1099R(r)),
+  const sumRaw = (pred: (r: TaxReturnInput["form1099Rs"][number]) => boolean) =>
+    sumSafeCents(activeForms.filter(pred).map((r) => taxableAmountFor1099R(r)));
+  const totalRetFed = Math.max(0, federal.taxableIraAndPensionCents ?? 0);
+  const pNonConvFed = Math.max(
+    0,
+    sumSafeCents([federal.primaryTaxableNonIraPensionCents ?? 0, federal.primaryTaxableIraDistributionCents ?? 0]),
   );
+  const sNonConvFed = joint
+    ? Math.max(0, sumSafeCents([federal.spouseTaxableNonIraPensionCents ?? 0, federal.spouseTaxableIraDistributionCents ?? 0]))
+    : 0;
+  const nonConvSum = sumSafeCents([pNonConvFed, sNonConvFed]);
+  let pAndUFed = pNonConvFed;
+  let sFed = sNonConvFed;
+  if (totalRetFed > nonConvSum) {
+    const convFed = sumSafeCents([totalRetFed, -nonConvSum]);
+    const pConvRaw = sumRaw((r) => r.owner !== "spouse" && r.isRothConversion);
+    const sConvRaw = joint ? sumRaw((r) => r.owner === "spouse" && r.isRothConversion) : 0;
+    const convRawSum = sumSafeCents([pConvRaw, sConvRaw]);
+    const sConvFed =
+      sConvRaw === 0 ? 0 : pConvRaw === 0 ? convFed : math.roundRational(BigInt(convFed) * BigInt(sConvRaw), BigInt(convRawSum));
+    pAndUFed = sumSafeCents([pNonConvFed, convFed, -sConvFed]);
+    sFed = sumSafeCents([sNonConvFed, sConvFed]);
+  } else if (totalRetFed < nonConvSum && nonConvSum > 0) {
+    sFed =
+      sNonConvFed === 0
+        ? 0
+        : pNonConvFed === 0
+          ? totalRetFed
+          : math.roundRational(BigInt(totalRetFed) * BigInt(sNonConvFed), BigInt(nonConvSum));
+    pAndUFed = sumSafeCents([totalRetFed, -sFed]);
+  }
+  const primary = splitOwnerRetirement(
+    pAndUFed,
+    sumRaw((r) => r.owner === "primary" && r.box7DistributionCode !== "1"),
+    sumRaw((r) => r.owner === undefined && r.box7DistributionCode !== "1"),
+    sumRaw((r) => r.owner !== "spouse" && r.box7DistributionCode === "1"),
+    math,
+  );
+  const spouse = joint
+    ? splitOwnerRetirement(
+        sFed,
+        sumRaw((r) => r.owner === "spouse" && r.box7DistributionCode !== "1"),
+        0,
+        sumRaw((r) => r.owner === "spouse" && r.box7DistributionCode === "1"),
+        math,
+      )
+    : { owned: 0, unowned: 0, code1: 0 };
+  return {
+    pOwnedPensionCents: primary.owned,
+    sOwnedPensionCents: spouse.owned,
+    uOwnedPensionCents: primary.unowned,
+    code1Cents: sumSafeCents([primary.code1, spouse.code1]),
+  };
 }
 
 function deInvestmentByOwnerCents(input: TaxReturnInput, math: LineMath) {
@@ -62,26 +144,30 @@ function deInvestmentByOwnerCents(input: TaxReturnInput, math: LineMath) {
   return { primary, spouse };
 }
 
-function computeDePensionExclusion(input: TaxReturnInput, eligibleCents: number, pAge60: boolean, sAge60: boolean, math: LineMath) {
+function computeDePensionExclusion(
+  input: TaxReturnInput,
+  federal: StateFederalContext,
+  eligibleCents: number,
+  pAge60: boolean,
+  sAge60: boolean,
+  math: LineMath,
+) {
   const joint = filerCount(input) === 2;
-  const eligiblePoolCents = Math.max(0, sumSafeCents([eligibleCents, -dePensionByOwnerCents(input, "code1", joint)]));
-  const pOwnedPensionCents = Math.min(eligiblePoolCents, dePensionByOwnerCents(input, "primary", joint));
-  const sOwnedPensionCents = joint
-    ? Math.min(Math.max(0, sumSafeCents([eligiblePoolCents, -pOwnedPensionCents])), dePensionByOwnerCents(input, "spouse", joint))
-    : 0;
-  const nonPensionPoolCents = Math.max(0, sumSafeCents([eligiblePoolCents, -pOwnedPensionCents, -sOwnedPensionCents]));
+  const retirement = deTaxableRetirementByOwner(input, federal, joint, math);
+  const eligiblePoolCents = Math.max(0, sumSafeCents([eligibleCents, -retirement.code1Cents]));
+  const pOwnedPensionCents = retirement.pOwnedPensionCents;
+  const sOwnedPensionCents = retirement.sOwnedPensionCents;
+  const nonPensionPoolCents = Math.max(
+    0,
+    sumSafeCents([eligiblePoolCents, -pOwnedPensionCents, -sOwnedPensionCents, -retirement.uOwnedPensionCents]),
+  );
   const invOwned = joint ? deInvestmentByOwnerCents(input, math) : { primary: 0, spouse: 0 };
   const pOwnedInvCents = Math.min(nonPensionPoolCents, invOwned.primary);
   const sOwnedInvCents = Math.min(Math.max(0, sumSafeCents([nonPensionPoolCents, -pOwnedInvCents])), invOwned.spouse);
   const pOwnedCents = sumSafeCents([pOwnedPensionCents, pOwnedInvCents]);
   const sOwnedCents = sumSafeCents([sOwnedPensionCents, sOwnedInvCents]);
   let unattributedPoolCents = Math.max(0, sumSafeCents([eligiblePoolCents, -pOwnedCents, -sOwnedCents]));
-  const activeForms = joint ? input.form1099Rs : input.form1099Rs.filter((r) => r.owner !== "spouse");
-  const totalPensionCents = sumSafeCents(activeForms.filter((r) => r.box7DistributionCode !== "1").map((r) => taxableAmountFor1099R(r)));
-  let unattributedPensionCents = Math.min(
-    unattributedPoolCents,
-    Math.max(0, sumSafeCents([totalPensionCents, -pOwnedPensionCents, -sOwnedPensionCents])),
-  );
+  let unattributedPensionCents = Math.min(unattributedPoolCents, retirement.uOwnedPensionCents);
   let pExclusion = 0;
   let sExclusion = 0;
   const applyUnder60 = (ownedCents: number, isAge60: boolean) => {
@@ -137,7 +223,7 @@ function calculateDe(input: TaxReturnInput, federal: StateFederalContext, math: 
   );
   const pAge60 = isPrimaryAtLeastAge(input, 60) || isPrimaryAtLeastAge(input, 65);
   const sAge60 = filerCount(input) === 2 && (isSpouseAtLeastAge(input, 60) || isSpouseAtLeastAge(input, 65));
-  const pensionExclusion = computeDePensionExclusion(input, eligibleRetirementInvestmentCents, pAge60, sAge60, math);
+  const pensionExclusion = computeDePensionExclusion(input, federal, eligibleRetirementInvestmentCents, pAge60, sAge60, math);
   const agiCents = Math.max(0, sumSafeCents([baseAgiCents, -pensionExclusion.total]));
   const blindCount = Number(input.primaryBlind === true) + Number(filerCount(input) === 2 && input.spouseBlind === true);
   const standardWithSeniorCents = sumSafeCents([
