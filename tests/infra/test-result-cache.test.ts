@@ -148,6 +148,42 @@ describe("content-hashed test result cache", () => {
     expect(recordTestPasses(bypassed, files, options)).toBe(0);
   });
 
+  it("runs all tests in write-only mode even when warm, seeds passing verdicts for PR reads, and keeps bypass precedence", () => {
+    const root = workspace(BASE);
+    const cacheDir = path.join(root, ".cache");
+    const files = listTestFiles(root);
+    const now = Date.parse("2026-12-01T00:00:00Z");
+    const writeOnlyEnv = { PATH: "/bin", GITHUB_EVENT_NAME: "push", TAXHARNESS_TEST_CACHE_MODE: "write-only" };
+    const prEnv = { PATH: "/bin", GITHUB_EVENT_NAME: "pull_request" };
+
+    const seedPlan = planTestRun(files, { cwd: root, cacheDir, env: writeOnlyEnv, now });
+    expect(seedPlan.bypassed).toBe(false);
+    expect(seedPlan.cached).toEqual([]);
+    expect(seedPlan.run).toEqual(files);
+    expect(recordTestPasses(seedPlan, ["tests/a.test.ts", "tests/b.test.ts"], { cwd: root, cacheDir, env: writeOnlyEnv, now })).toBe(2);
+
+    const warmWriteOnly = planTestRun(files, { cwd: root, cacheDir, env: writeOnlyEnv, now });
+    expect(warmWriteOnly.bypassed).toBe(false);
+    expect(warmWriteOnly.cached).toEqual([]);
+    expect(warmWriteOnly.run).toEqual(files);
+
+    const prPlan = planTestRun(files, { cwd: root, cacheDir, env: prEnv, now });
+    expect(prPlan.keys).toEqual(seedPlan.keys);
+    expect(prPlan.cached).toEqual(["tests/a.test.ts", "tests/b.test.ts"]);
+    expect(prPlan.run).toEqual(["tests/docs.test.ts", "tests/server.test.ts"]);
+
+    for (const bypassEnv of [
+      { PATH: "/bin", TAXHARNESS_TEST_NOCACHE: "1", TAXHARNESS_TEST_CACHE_MODE: "write-only" },
+      { PATH: "/bin", TAXHARNESS_FORMAL_NOCACHE: "1", TAXHARNESS_TEST_CACHE_MODE: "write-only" },
+      { PATH: "/bin", GITHUB_EVENT_NAME: "schedule", TAXHARNESS_TEST_CACHE_MODE: "write-only" },
+      { PATH: "/bin", GITHUB_EVENT_NAME: "push" },
+    ]) {
+      const plan = planTestRun(files, { cwd: root, cacheDir, env: bypassEnv, now });
+      expect(plan).toMatchObject({ bypassed: true, cached: [], run: files });
+      expect(recordTestPasses(plan, files, { cwd: root, cacheDir, env: bypassEnv, now })).toBe(0);
+    }
+  });
+
   it("maps vitest JSON results to repo-relative passing files and parses runner groups", () => {
     const root = workspace(BASE);
     const report = {
