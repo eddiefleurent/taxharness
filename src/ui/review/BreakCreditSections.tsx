@@ -15,6 +15,7 @@ import {
   removeCasualtyProperty,
   setAdoptionCarryforward,
   setAdoptionChildField,
+  setAdoptionMfsException,
   setCasualtyEventField,
   setCasualtyPropertyField,
   setSaversField,
@@ -110,6 +111,14 @@ function AdoptionFields({ input, result, onChange }: BreakSectionProps) {
   return (
     <fieldset id={sectionFieldAnchorId(BREAKS, "adoptionCredit")} className="editor-group" tabIndex={-1} data-testid="breaks-adoption">
       <legend>Adoption credit (Form 8839)</legend>
+      {input.filingStatus === "mfs" && (
+        <CheckboxField
+          label="Lived apart from spouse last 6 months and meet Form 8839 MFS exception"
+          checked={input.adoptionCredit?.mfsLivedApartException === true}
+          testId="breaks-adoption-mfs-exception"
+          onChange={(checked) => onChange(setAdoptionMfsException(input, checked))}
+        />
+      )}
       {children.length > 0 && (
         <ol className="editor-cards">
           {children.map((child, index) => (

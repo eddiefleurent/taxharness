@@ -13,6 +13,7 @@ import {
   removeAdoptionChild,
   removeCasualtyProperty,
   setAdoptionChildField,
+  setAdoptionMfsException,
   setCasualtyPropertyField,
   setHsaCoverage,
   setHsaField,
@@ -96,6 +97,14 @@ describe("tax breaks and credits edits", () => {
     expect(adoption.adoptionCredit?.children?.[0]?.qualifiedExpensesCents).toBe(900);
     expect(adoption.adoptionCredit?.carryforwards).toEqual([{ originYear: 2024, amountCents: 0 }]);
     expect(removeAdoptionCarryforward(removeAdoptionChild(adoption, 0), 0)).not.toHaveProperty("adoptionCredit");
+    const mfsBase: TaxReturnInputDraft = { ...BASE, filingStatus: "mfs" };
+    const mfsApart = valid(
+      setAdoptionChildField(addAdoptionChild(setAdoptionMfsException(mfsBase, true)), 0, "qualifiedExpensesCents", 900),
+    );
+    expect(mfsApart.adoptionCredit?.mfsLivedApartException).toBe(true);
+    expect(mfsApart.adoptionCredit?.children?.[0]?.qualifiedExpensesCents).toBe(900);
+    expect(removeAdoptionChild(mfsApart, 0).adoptionCredit).toEqual({ children: [], carryforwards: [], mfsLivedApartException: true });
+    expect(setAdoptionMfsException(removeAdoptionChild(mfsApart, 0), false)).not.toHaveProperty("adoptionCredit");
     const disaster = valid(setCasualtyPropertyField(addCasualtyProperty(addCasualtyEvent(BASE), 0), 0, 1, "fmvBeforeCents", 500));
     expect(disaster.form4684?.sectionAEvents?.[0]?.properties).toEqual([{}, { fmvBeforeCents: 500 }]);
     const onePropertyLeft = removeCasualtyProperty(disaster, 0, 0);
@@ -176,7 +185,12 @@ describe("tax breaks editor rendering and routing", () => {
   it("shows spouse fields only on joint returns and energy costs only through 2025", () => {
     const single = renderToStaticMarkup(createElement(TaxBreaksEditor, { input: setHsaCoverage(BASE, "self"), onChange: () => undefined }));
     expect(single).not.toContain("Spouse&#x27;s HSA coverage");
+    expect(single).not.toContain("breaks-adoption-mfs-exception");
     expect(single).toContain("Solar electric property");
+    const mfsHtml = renderToStaticMarkup(
+      createElement(TaxBreaksEditor, { input: { ...BASE, filingStatus: "mfs" }, onChange: () => undefined }),
+    );
+    expect(mfsHtml).toContain('data-testid="breaks-adoption-mfs-exception"');
     const joint: TaxReturnInputDraft = { ...setHsaCoverage(BASE, "family"), filingStatus: "mfj", taxYear: 2026 };
     const jointHtml = renderToStaticMarkup(createElement(TaxBreaksEditor, { input: joint, onChange: () => undefined }));
     expect(jointHtml).toContain("Spouse&#x27;s HSA coverage");

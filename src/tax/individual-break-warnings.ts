@@ -49,7 +49,7 @@ export function individualBreakWarnings(
     warnings.push({
       code: "ADOPTION_CREDIT_MFS_NOT_COMPUTED",
       message:
-        "Current-year adoption expenses were not computed for a married filing separately return. Only carryforwards from a prior joint return were applied. Review Form 8839 eligibility rules (including the lived-apart exception) before filing.",
+        "Current-year adoption expenses were not computed for a married filing separately return. Only carryforwards from a prior joint return were applied. If you meet the Form 8839 lived-apart exception (IRC 23(f)(1)), set adoptionCredit.mfsLivedApartException to true.",
     });
   }
   const homeOfficeCarryoverCents = breaks?.form8829?.totalCarryoverOutCents ?? 0;
