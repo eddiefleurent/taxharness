@@ -2,11 +2,12 @@ import { readCfbStream } from "./cfb.js";
 import type { RowBudget } from "./row-limit.js";
 import {
   type Cell,
+  createDateStyleLookup,
   createSharedStringCell,
   createWorkbookBudget,
   Grid,
-  isDateFormat,
   MAX_CELLS,
+  MAX_FORMAT_CHARS,
   MAX_ROWS,
   MAX_SHEETS,
   type Sheet,
@@ -238,7 +239,7 @@ export function readXls(bytes: Uint8Array, options: { rowBudget?: RowBudget; wor
       date1904 = dv.getUint16(0, true) === 1;
     } else if (type === 0x041e) {
       if (data.length < 5) throw new WorkbookError("Truncated BIFF8 Format record");
-      formats.set(dv.getUint16(0, true), shortString(data, 2, 2));
+      formats.set(dv.getUint16(0, true), shortString(data, 2, 2, MAX_FORMAT_CHARS));
     } else if (type === 0x00e0) {
       if (data.length < 20) throw new WorkbookError("Truncated BIFF8 XF record");
       xfFormat.push(dv.getUint16(2, true));
@@ -255,10 +256,7 @@ export function readXls(bytes: Uint8Array, options: { rowBudget?: RowBudget; wor
   }
   const globalsEnd = i < records.count ? i : records.count - 1;
 
-  const isDate = (xf: number) => {
-    const id = xfFormat[xf];
-    return id !== undefined && isDateFormat(id, formats.get(id));
-  };
+  const isDate = createDateStyleLookup(xfFormat, formats);
   const numberCell = (value: number, xf: number): Cell => ({ kind: "number", value, date: isDate(xf) });
 
   const chartEnds = new Map<number, number>();

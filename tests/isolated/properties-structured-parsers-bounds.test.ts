@@ -14,8 +14,9 @@ import {
   validateBrokerRows,
   validateBrokerTxf,
 } from "../../src/parsers/index.js";
-import { createWorkbookBudget, MAX_CELL_CHARS, WorkbookError } from "../../src/parsers/workbook-core.js";
+import { createWorkbookBudget, MAX_CELL_CHARS, MAX_FORMAT_CHARS, WorkbookError } from "../../src/parsers/workbook-core.js";
 import { readXlsx } from "../../src/parsers/xlsx.js";
+import { MAX_TAG_CHARS, scanXml } from "../../src/parsers/xlsx-xml.js";
 import { importStructuredDocument, type StructuredImportSink } from "../../src/pipeline/structured-import.js";
 import { MAX_TAX_FORM_RECORDS } from "../../src/tax/core/schemas.js";
 import { MAX_TEXT_FIELD_LENGTH } from "../../src/tax/core/schemas-primitives.js";
@@ -572,5 +573,28 @@ describe("structured parser bounds, XLSX deduplication, and IBKR linear indexing
     } finally {
       replaceSpy.mockRestore();
     }
+  });
+
+  it("enforces single-chunk XML tag limits, XLSX formatCode limits, and O(1) memoized date style lookups", async () => {
+    expect(() => scanXml(`<a x="${"a".repeat(MAX_TAG_CHARS - 9)}"/>`, {})).not.toThrow();
+    expect(() => scanXml(`<a x="${"a".repeat(MAX_TAG_CHARS - 8)}"/>`, {})).toThrow(WorkbookError);
+    expect(() => scanXml(`<a></a${" ".repeat(MAX_TAG_CHARS - 4)}>`, {})).not.toThrow();
+    expect(() => scanXml(`<a></a${" ".repeat(MAX_TAG_CHARS - 3)}>`, {})).toThrow(WorkbookError);
+    const mk = (st: string, w = SIMPLE_SHEET_XML) =>
+      makeAliasedXlsx('<sheet name="S1" r:id="a"/>', '<Relationship Id="a" Target="worksheets/s1.xml"/>', [
+        { name: "xl/styles.xml", xml: `<styleSheet>${st}</styleSheet>` },
+        { name: "xl/worksheets/s1.xml", xml: w },
+      ]);
+    const over = `<numFmts><numFmt numFmtId="164" formatCode='"${"x".repeat(MAX_FORMAT_CHARS - 1)}"'/></numFmts>`;
+    await expect(readXlsx(mk(over))).rejects.toThrow(WorkbookError);
+    const s = ["0", "1", "2", "99", "-1", "bad"];
+    let rows = "";
+    for (let i = 0; i < 4_000; i++) rows += `<row r="${i + 1}"><c r="A${i + 1}" s="${s[i % 6]}"><v>${45000 + i}</v></c></row>`;
+    const valid = `<cellXfs><xf numFmtId="164"/><xf numFmtId="14"/><xf numFmtId="165"/></cellXfs><numFmts><numFmt numFmtId="164" formatCode='"${"x".repeat(MAX_FORMAT_CHARS - 12)}"yyyy-mm-dd'/><numFmt numFmtId="165" formatCode="#,##0.00"/></numFmts>`;
+    const start = performance.now();
+    const wb = await readXlsx(mk(valid, `<worksheet><sheetData>${rows}</sheetData></worksheet>`));
+    expect(performance.now() - start).toBeLessThan(1_000);
+    const dates = wb.sheets[0]?.rows.slice(0, 6).map((r) => r?.[0]?.kind === "number" && r[0].date);
+    expect(dates).toEqual([true, true, false, false, false, false]);
   });
 });

@@ -66,7 +66,7 @@ interface XmlScanner {
   finish(): void;
 }
 
-const MAX_TAG_CHARS = 256 * 1024;
+export const MAX_TAG_CHARS = 256 * 1024;
 const MAX_ENTITY_LOOKBACK = 32;
 
 function holdBackTextTail(text: string, start: number): number {
@@ -231,6 +231,7 @@ export function createXmlScanner(handlers: XmlHandlers): XmlScanner {
           return;
         }
         if (!rawName || i >= len || buf.charCodeAt(i) !== 62) throw new WorkbookError("Malformed .xlsx XML: invalid closing tag");
+        if (i - lt + 1 > MAX_TAG_CHARS) throw new WorkbookError("Malformed .xlsx XML: closing tag exceeds the character limit");
         if (stack.pop() !== rawName) throw new WorkbookError("Malformed .xlsx XML: mismatched closing tag");
         handlers.onClose?.(localName(rawName));
         pos = i + 1;
@@ -278,6 +279,7 @@ export function createXmlScanner(handlers: XmlHandlers): XmlScanner {
         if (carry.length > MAX_TAG_CHARS) throw new WorkbookError("Malformed .xlsx XML: unclosed tag");
         return;
       }
+      if (i - lt + 1 > MAX_TAG_CHARS) throw new WorkbookError("Malformed .xlsx XML: tag exceeds the character limit");
 
       const selfClosing = i > attrStart && buf.charCodeAt(i - 1) === 47;
       const attrs = buf.slice(attrStart, selfClosing ? i - 1 : i);

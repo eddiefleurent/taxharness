@@ -27,6 +27,7 @@ export const MAX_CELLS = 2_000_000;
 export const MAX_SHEETS = 256;
 export const MAX_STREAM_BYTES = 64 * 1024 * 1024;
 export const MAX_CELL_CHARS = DEFAULT_PARSER_BOUNDS.maxFieldChars;
+export const MAX_FORMAT_CHARS = 4096;
 export const MAX_WORKBOOK_CHARS = 16 * 1024 * 1024;
 
 export interface WorkbookBudget {
@@ -109,4 +110,16 @@ export function isDateFormat(formatId: number, code: string | undefined): boolea
   if (code === undefined) return BUILTIN_DATE_FORMATS.has(formatId);
   const bare = code.replace(/"[^"]*"|\\.|\[[^\]]*\]/g, "").split(";")[0] ?? "";
   return /[dmyhs]/i.test(bare) && !/^general$/i.test(bare.trim()) && !/[0#?]/.test(bare.replace(/s+\.0+/gi, ""));
+}
+
+export function createDateStyleLookup(xfFormat: readonly number[], customFormats: ReadonlyMap<number, string>): (style: number) => boolean {
+  const formatIsDate = new Map<number, boolean>();
+  const styleIsDate = xfFormat.map((id) => {
+    const cached = formatIsDate.get(id);
+    if (cached !== undefined) return cached;
+    const isDate = isDateFormat(id, customFormats.get(id));
+    formatIsDate.set(id, isDate);
+    return isDate;
+  });
+  return (style: number) => styleIsDate[style] === true;
 }

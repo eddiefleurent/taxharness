@@ -1,10 +1,11 @@
 import { type RowBudget, spendRows } from "./row-limit.js";
 import {
   type Cell,
+  createDateStyleLookup,
   createSharedStringCell,
   createWorkbookBudget,
-  isDateFormat,
   MAX_COLS,
+  MAX_FORMAT_CHARS,
   MAX_ROWS,
   MAX_SHEETS,
   type Sheet,
@@ -111,6 +112,8 @@ function parseStylesPart(stylesXml: string): (style: number) => boolean {
       if (local === "numFmt") {
         const id = Number(attr(attrs, "numFmtId"));
         const code = attr(attrs, "formatCode");
+        if (code !== undefined && code.length > MAX_FORMAT_CHARS)
+          throw new WorkbookError("Spreadsheet number format exceeds the character limit");
         if (Number.isInteger(id) && code !== undefined) numFmts.set(id, code);
       } else if (local === "cellXfs" && !seenCellXfs) {
         seenCellXfs = true;
@@ -123,10 +126,7 @@ function parseStylesPart(stylesXml: string): (style: number) => boolean {
       if (local === "cellXfs") inCellXfs = false;
     },
   });
-  return (style: number) => {
-    const id = xfFormat[style];
-    return id !== undefined && isDateFormat(id, numFmts.get(id));
-  };
+  return createDateStyleLookup(xfFormat, numFmts);
 }
 
 async function scanWorksheetXmlStream(

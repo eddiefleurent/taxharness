@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { readCfbStream } from "../../src/parsers/cfb.js";
 import { cellText } from "../../src/parsers/excel.js";
 import { readWorkbook } from "../../src/parsers/workbook.js";
-import { createWorkbookBudget, MAX_CELLS, MAX_SHEETS, WorkbookError } from "../../src/parsers/workbook-core.js";
+import { createWorkbookBudget, MAX_CELLS, MAX_FORMAT_CHARS, MAX_SHEETS, WorkbookError } from "../../src/parsers/workbook-core.js";
 import { readXls } from "../../src/parsers/xls-biff8.js";
 import { makeXls, WEALTHFRONT_HEADER } from "../helpers/excel-fixtures.js";
 
@@ -582,5 +582,19 @@ describe("XLS BIFF8 and CFB parser hardening", () => {
       () => readXls(formulaXls, { workbookBudget: createWorkbookBudget(100, 10_000, 4) }),
       /cell exceeds the character limit/i,
     );
+  });
+
+  it("caps BIFF8 Format strings at MAX_FORMAT_CHARS and memoizes date styles across thousands of cells", () => {
+    const fmt = (id: number, s: string) => biffRecord(0x041e, [...u16le(id), ...u16le(s.length), 0, ...Buffer.from(s, "latin1")]);
+    const xf = (id: number) => biffRecord(0x00e0, [...u16le(0), ...u16le(id), ...new Array(16).fill(0)]);
+    expectWorkbookError(() => readXls(buildSingleSheetXls(fmt(164, "m".repeat(MAX_FORMAT_CHARS + 1)), [])), /character limit/i);
+    const bigDate = `"${"x".repeat(MAX_FORMAT_CHARS - 12)}"yyyy-mm-dd`;
+    const globals = [...xf(164), ...xf(14), ...xf(165), ...fmt(164, bigDate), ...fmt(165, "#,##0.00")];
+    const cells: number[] = [];
+    for (let r = 0; r < 4_000; r++) cells.push(...biffRecord(0x0203, [...u16le(r), ...u16le(0), ...u16le(r % 4), ...f64le(45000 + r)]));
+    const start = performance.now();
+    const parsed = readXls(buildSingleSheetXls(globals, cells));
+    expect(performance.now() - start).toBeLessThan(1_000);
+    expect(parsed.sheets[0]?.rows.slice(0, 4).map((r) => r?.[0]?.kind === "number" && r[0].date)).toEqual([true, true, false, false]);
   });
 });
