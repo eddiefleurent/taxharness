@@ -1,3 +1,4 @@
+import { isInheritedDate } from "../tax/core/guards.js";
 import type { CapitalLot } from "../tax/core/schemas.js";
 import { capitalDateWarnings, inferHoldingPeriod, parseHoldingPeriod } from "../tax/index.js";
 import { parseMoneyCents, parseQuantity, requiredMoneyCents } from "./amount.js";
@@ -257,9 +258,16 @@ export function parseCapitalLotRow(
       throw new Error("Unrecognized reporting box");
     }
     const boxTerm = box ? ("ABCGHI".includes(box) ? "short" : "long") : undefined;
-    const explicitTerm = parseHoldingPeriod(cell(cols.term));
-    if (boxTerm && explicitTerm && boxTerm !== explicitTerm) {
+    const rawTerm = cell(cols.term);
+    const explicitTerm = parseHoldingPeriod(rawTerm);
+    const inheritedTermConflict = Boolean(boxTerm && explicitTerm && boxTerm !== explicitTerm && isInheritedDate(rawTerm));
+    if (boxTerm && explicitTerm && boxTerm !== explicitTerm && !inheritedTermConflict) {
       throw new Error("Reporting box conflicts with the holding period");
+    }
+    if (inheritedTermConflict) {
+      warnings.push(
+        `${rowLabel}: inherited holding period conflicts with Form 8949 box ${box}; uses short term from box ${box}, verify against Form 1099-B before filing`,
+      );
     }
     const dateAcquired = normalizeDateCell(rawAcquired);
     const dateSold = normalizeDateCell(rawSold);

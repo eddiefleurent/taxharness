@@ -145,6 +145,40 @@ describe("inherited capital lot holding-period inference (IRC 1223(9))", () => {
     ]);
   });
 
+  it("imports CSV and Excel rows without aborting when Form 8949 Box B accompanies Inherited in the holding-period column", async () => {
+    const header = ["Description", "Date Acquired", "Date Sold", "Proceeds", "Cost Basis", "Form 8949 Box", "Term"];
+    const rows = [
+      header,
+      ["VTI", "INHERITED", "2025-06-15", "1500.00", "1000.00", "B", "Inherited"],
+      ["VXUS", "2025-05-01", "2025-06-15", "2000.00", "1800.00", "B", "INH"],
+      ["SCHD", "2025-05-01", "2025-06-15", "1200.00", "900.00", "", "Inherit"],
+      ["BND", "INHERITED", "2025-06-15", "500.00", "450.00", "E", "Inherited"],
+    ];
+    const csv = rows.map((row) => row.join(",")).join("\n");
+    const sheet: FixtureSheet = { name: "1099-B", rows };
+
+    const fromCsv = parseCapitalCsv(csv, "Fidelity", "box-b-inherited.csv");
+    const fromXlsx = await parseExcel1099(makeXlsx([sheet]), { broker: "Fidelity" });
+
+    for (const result of [fromCsv, fromXlsx]) {
+      expect(result.capitalLots.map((lot) => [lot.description, lot.term, lot.covered])).toEqual([
+        ["VTI", "short", false],
+        ["VXUS", "short", false],
+        ["SCHD", "long", true],
+        ["BND", "long", false],
+      ]);
+      expect(result.warnings.filter((w) => w.includes("inherited holding period conflicts with Form 8949 box B"))).toHaveLength(2);
+    }
+
+    const nonInheritedConflictCsv = [
+      "Description,Date Acquired,Date Sold,Proceeds,Cost Basis,Form 8949 Box,Term",
+      "AAPL,2020-01-01,2025-06-15,1500.00,1000.00,B,Long-term",
+    ].join("\n");
+    expect(() => parseCapitalCsv(nonInheritedConflictCsv, "Fidelity", "conflict.csv")).toThrow(
+      "Reporting box conflicts with the holding period",
+    );
+  });
+
   it("classifies INHERITED, INHERIT, and INH lots as long term for term-less TXF codes while preserving explicit TXF term codes and VARIOUS fallback", () => {
     const records = [
       txfRecord(673, ["PFund 673", "DINHERITED", "D06/15/2025", "$100.00", "$150.00", "$0.00"]),
