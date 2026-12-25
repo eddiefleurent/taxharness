@@ -1,7 +1,9 @@
 import { includedSsa1099s, miscOwner, taxParamsFor } from "../core/index.js";
+import { makeLineMath } from "../core/line-math.js";
 import { type Rational, sumSafeCents } from "../core/money.js";
-import type { StateResidency, TaxReturnInput } from "../core/schemas.js";
+import type { StateResidency, TaxReturnInput, TaxYear } from "../core/schemas.js";
 import { scheduleCProfitForOwner } from "../core/self-employment.js";
+import { IN_RATE } from "./jurisdictions/in.js";
 import type { FilingStateCode, StateFederalContext } from "./types.js";
 
 type OstcDenominatorBasis = "state_agi" | "taxable_income" | "federal_agi";
@@ -13,6 +15,7 @@ export interface OstcRule {
   ratioScale?: bigint;
   minimumShare?: Rational;
   flatRate?: Rational;
+  flatRatesByYear?: Readonly<Record<TaxYear, Rational>>;
   excludedSources?: ReadonlySet<FilingStateCode>;
   otherStateTaxOnly?: ReadonlySet<FilingStateCode>;
   borderStates?: ReadonlySet<FilingStateCode>;
@@ -21,6 +24,13 @@ export interface OstcRule {
 const VA_BORDER_STATES: ReadonlySet<FilingStateCode> = new Set(["KY", "MD", "NC", "WV"]);
 const VA_MINIMUM_SHARE: Rational = { num: 1n, den: 1_000n };
 const PA_FLAT_RATE: Rational = { num: 307n, den: 10_000n };
+const IN_FLAT_RATES: Readonly<Record<TaxYear, Rational>> = {
+  2022: { num: BigInt(IN_RATE[2022]), den: 1_000_000n },
+  2023: { num: BigInt(IN_RATE[2023]), den: 1_000_000n },
+  2024: { num: BigInt(IN_RATE[2024]), den: 1_000_000n },
+  2025: { num: BigInt(IN_RATE[2025]), den: 1_000_000n },
+  2026: { num: BigInt(IN_RATE[2026]), den: 1_000_000n },
+};
 const WI_BORDER_TAX_ONLY: ReadonlySet<FilingStateCode> = new Set(["IA", "IL", "MI", "MN"]);
 
 const STATE_AGI_4DP: OstcRule = { denominator: "state_agi", capMethod: "proportional", ratioScale: 10_000n };
@@ -42,7 +52,7 @@ export const OSTC_RULES: Partial<Record<FilingStateCode, OstcRule>> = {
   IA: STATE_AGI_4DP,
   ID: STATE_AGI_4DP,
   IL: STATE_AGI_4DP,
-  IN: STATE_AGI_3DP,
+  IN: { denominator: "taxable_income", capMethod: "flat", flatRatesByYear: IN_FLAT_RATES },
   KS: STATE_AGI_4DP,
   KY: STATE_AGI_4DP,
   LA: STATE_AGI_4DP,
@@ -82,6 +92,10 @@ export const OSTC_RULES: Partial<Record<FilingStateCode, OstcRule>> = {
 
 export function ostcRuleFor(state: FilingStateCode): OstcRule | undefined {
   return OSTC_RULES[state];
+}
+
+export function flatRateForYear(rule: OstcRule | undefined, taxYear: TaxYear): Rational | undefined {
+  return rule?.flatRatesByYear?.[taxYear] ?? rule?.flatRate;
 }
 
 export function hasInvestmentOrPassiveIncome(input: TaxReturnInput): boolean {
@@ -145,9 +159,12 @@ export function borderStateWorksheetApplies(
   if (residentsCount !== 1 || nonresidentsCount !== 1) return false;
   if (doubleTaxedIncomeCents === undefined) return false;
   if (claimingRow.taxableIncomeCents < doubleTaxedIncomeCents) return false;
-  const evidencedCents = sumSafeCents([
-    ...input.w2s.filter((w2) => w2.state.trim().toUpperCase() === otherRow.entry.state).map((w2) => w2.box1WagesCents),
-    Math.max(0, combinedScheduleC(input)),
-  ]);
-  return evidencedCents >= doubleTaxedIncomeCents && isWageOrBusinessOnlyIncome(input, federal);
+  if (input.w2s.some((w2) => w2.box1WagesCents > 0 && w2.state.trim().toUpperCase() !== otherRow.entry.state)) return false;
+  const totalIncome = federal.totalIncomeCents ?? federal.agiCents;
+  const math = makeLineMath(input.roundingMode);
+  const borderWagesCents = math.line(
+    sumSafeCents(input.w2s.filter((w2) => w2.state.trim().toUpperCase() === otherRow.entry.state).map((w2) => w2.box1WagesCents)),
+  );
+  const evidencedCents = sumSafeCents([borderWagesCents, Math.max(0, math.line(combinedScheduleC(input)))]);
+  return evidencedCents >= totalIncome && evidencedCents >= doubleTaxedIncomeCents && isWageOrBusinessOnlyIncome(input, federal);
 }

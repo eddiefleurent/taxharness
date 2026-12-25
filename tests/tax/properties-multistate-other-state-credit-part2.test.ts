@@ -13,6 +13,22 @@ import {
 } from "../helpers/properties-multistate-other-state-credit-helpers.js";
 import { runProperty } from "../helpers/property-harness.js";
 
+const IN_STATUTORY_FLAT_RATES: Readonly<Record<(typeof TAX_YEARS)[number], bigint>> = {
+  2022: 32_300n,
+  2023: 31_500n,
+  2024: 30_500n,
+  2025: 30_000n,
+  2026: 29_500n,
+};
+
+function oracleFlatRateTax(incomeCents: number, rateMillionths: bigint, mode: "cents" | "wholeDollar"): number {
+  if (incomeCents <= 0) return 0;
+  const num = BigInt(incomeCents) * rateMillionths;
+  const den = 1_000_000n;
+  if (mode === "wholeDollar") return Number(((num + (den * 100n) / 2n) / (den * 100n)) * 100n);
+  return Number((num + den / 2n) / den);
+}
+
 describe("other-state tax credit (OSTC) explicit inputs, reciprocity, and reverse-credit rules", () => {
   it("warns about reverse credits and reciprocity even when no credit is calculated", () => {
     runProperty({
@@ -124,13 +140,16 @@ describe("other-state tax credit (OSTC) explicit inputs, reciprocity, and revers
         const resRow = result.stateReturns!.find((r) => r.code === resident)!;
         const nrRow = result.stateReturns!.find((r) => r.code === work)!;
         const eligible = resRow.ostcEligibleTaxCents ?? resRow.apportionedTaxBeforeCreditsCents;
-        const residentCap = oracleProportionalTax(
-          eligible,
-          doubleTaxedIncomeCents,
-          result.federal.agiCents,
-          roundingMode,
-          OSTC_RULES[resident]?.ratioScale,
-        );
+        const residentCap =
+          resident === "IN"
+            ? oracleFlatRateTax(Math.min(doubleTaxedIncomeCents, resRow.taxableIncomeCents), IN_STATUTORY_FLAT_RATES[taxYear], roundingMode)
+            : oracleProportionalTax(
+                eligible,
+                doubleTaxedIncomeCents,
+                result.federal.agiCents,
+                roundingMode,
+                OSTC_RULES[resident]?.ratioScale,
+              );
         const actualPaid = roundLineCents(actualOtherStateTaxPaidCents, roundingMode);
         const expectedCredit = Math.min(residentCap, actualPaid, eligible);
 
@@ -448,5 +467,126 @@ describe("other-state tax credit (OSTC) explicit inputs, reciprocity, and revers
       expect(wiRow.otherStateTaxCreditCents).toBe(0);
       expect(result.invariants).toEqual([]);
     }
+  });
+
+  it("caps Indiana OSTC using the statutory tax-year flat rate across 2022-2026 without crediting county tax", () => {
+    runProperty({
+      name: "IN statutory flat-rate OSTC cap across 2022-2026",
+      runs: 100,
+      baseSeed: 0x494e_2026,
+      generate: (rng) => {
+        const wagesCents = rng.cents(40_000, 250_000);
+        const exceedTaxable = rng.bool(0.3);
+        return {
+          taxYear: rng.pick(TAX_YEARS),
+          filingStatus: rng.pick(FILING_STATUSES),
+          roundingMode: rng.pick(["cents", "wholeDollar"] as const),
+          withCounty: rng.bool(0.5),
+          wagesCents,
+          doubleTaxedIncomeCents: exceedTaxable ? wagesCents + rng.cents(1_000, 20_000) : rng.int(100_000, wagesCents),
+          actualOtherStateTaxPaidCents: rng.cents(500, 15_000),
+        };
+      },
+      check: ({ taxYear, filingStatus, roundingMode, withCounty, wagesCents, doubleTaxedIncomeCents, actualOtherStateTaxPaidCents }) => {
+        const result = calculateReturn({
+          taxYear,
+          filingStatus,
+          roundingMode,
+          state: "IN",
+          ...(withCounty ? { inCounty: "Marion" } : {}),
+          w2s: [{ id: "w", owner: "primary", employer: "Synthetic", state: "IN", box1WagesCents: wagesCents, box2FedWithheldCents: 0 }],
+          partYearStates: [
+            { state: "IN", residency: "full_year" },
+            {
+              state: "NY",
+              residency: "nonresident",
+              stateSourceIncomeCents: Math.min(doubleTaxedIncomeCents, wagesCents),
+              doubleTaxedIncomeCents,
+              actualOtherStateTaxPaidCents,
+            },
+          ],
+        });
+        const inRow = result.stateReturns!.find((r) => r.code === "IN")!;
+        const stateTaxOnly = inRow.ostcEligibleTaxCents ?? inRow.apportionedTaxBeforeCreditsCents;
+        const qualifyingCents = Math.min(doubleTaxedIncomeCents, inRow.taxableIncomeCents);
+        const flatCap = oracleFlatRateTax(qualifyingCents, IN_STATUTORY_FLAT_RATES[taxYear], roundingMode);
+        const paid = roundLineCents(actualOtherStateTaxPaidCents, roundingMode);
+        const expectedCredit = Math.min(flatCap, paid, stateTaxOnly);
+
+        expect(inRow.otherStateTaxCreditCents).toBe(expectedCredit);
+        expect(inRow.otherStateTaxCreditCents).toBeLessThanOrEqual(stateTaxOnly);
+        expect(result.invariants).toEqual([]);
+      },
+    });
+  });
+
+  it("falls back to the proportional cap for Virginia mixed-income border-state returns", () => {
+    runProperty({
+      name: "VA mixed-income border-state returns use proportional cap",
+      runs: 80,
+      baseSeed: 0x5641_4d49,
+      generate: (rng) => {
+        const vaIncomeCents = rng.cents(30_000, 120_000);
+        const borderWagesCents = rng.cents(20_000, 80_000);
+        return {
+          borderState: rng.pick(["KY", "MD", "NC", "WV"] as const),
+          roundingMode: rng.pick(["cents", "wholeDollar"] as const),
+          unallocatedOther: rng.bool(0.35),
+          vaIncomeCents,
+          borderWagesCents,
+          doubleTaxedIncomeCents: rng.int(1_000_000, borderWagesCents),
+          actualOtherStateTaxPaidCents: rng.cents(3_000, 12_000),
+        };
+      },
+      check: (c) => {
+        const borderW2 = {
+          id: "w-b",
+          owner: "primary" as const,
+          employer: "Border Co",
+          state: c.borderState,
+          box1WagesCents: c.borderWagesCents,
+          box2FedWithheldCents: 0,
+        };
+        const vaW2 = {
+          id: "w-va",
+          owner: "primary" as const,
+          employer: "VA Co",
+          state: "VA",
+          box1WagesCents: c.vaIncomeCents,
+          box2FedWithheldCents: 0,
+        };
+        const result = calculateReturn({
+          taxYear: 2025,
+          filingStatus: "single",
+          roundingMode: c.roundingMode,
+          state: "VA",
+          w2s: c.unallocatedOther ? [borderW2] : [vaW2, borderW2],
+          ...(c.unallocatedOther ? { gamblingWinningsCents: c.vaIncomeCents } : {}),
+          partYearStates: [
+            { state: "VA", residency: "full_year" },
+            {
+              state: c.borderState,
+              residency: "nonresident",
+              stateSourceIncomeCents: c.borderWagesCents,
+              doubleTaxedIncomeCents: c.doubleTaxedIncomeCents,
+              actualOtherStateTaxPaidCents: c.actualOtherStateTaxPaidCents,
+            },
+          ],
+        });
+        const vaRow = result.stateReturns!.find((r) => r.code === "VA")!;
+        const vaTax = vaRow.apportionedTaxBeforeCreditsCents;
+        const propCap = oracleProportionalTax(vaTax, c.doubleTaxedIncomeCents, vaRow.taxableIncomeCents, c.roundingMode, 1_000n);
+        const minShareCap = oracleProportionalTax(vaTax, 1, 1_000, c.roundingMode);
+        const expectedCap = Math.max(propCap, minShareCap);
+        const paid = roundLineCents(c.actualOtherStateTaxPaidCents, c.roundingMode);
+        const expectedCredit = Math.min(expectedCap, paid, vaTax);
+
+        expect(vaRow.otherStateTaxCreditCents).toBe(expectedCredit);
+        if (c.doubleTaxedIncomeCents < vaRow.taxableIncomeCents && expectedCredit > 0) {
+          expect(vaRow.otherStateTaxCredits[0]!.overlapRatio).toBeLessThan(1);
+        }
+        expect(result.invariants).toEqual([]);
+      },
+    });
   });
 });

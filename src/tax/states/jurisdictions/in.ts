@@ -17,7 +17,7 @@ import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import type { StateModule } from "../types.js";
 import { inCountyRateMillionths, inCountyTaxCents } from "./in-county-rates.js";
 
-const IN_RATE: Record<TaxYear, number> = { 2022: 32_300, 2023: 31_500, 2024: 30_500, 2025: 30_000, 2026: 29_500 };
+export const IN_RATE: Record<TaxYear, number> = { 2022: 32_300, 2023: 31_500, 2024: 30_500, 2025: 30_000, 2026: 29_500 };
 
 const IN_COUNTY_WARNING: EngineWarning = {
   code: "IN_COUNTY_INCOME_TAX_NOT_INCLUDED",
