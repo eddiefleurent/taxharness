@@ -1,3 +1,4 @@
+import { isInheritedDate } from "../tax/core/guards.js";
 import { parseDate } from "../tax/index.js";
 import { normalizeHeader } from "./broker-dialect-headers.js";
 import type { BrokerDialect, CapitalColumns, ReportingBoxLetter } from "./broker-dialect-types.js";
@@ -142,7 +143,7 @@ const MONTHS: Record<string, string> = {
 
 export function normalizeDateCell(raw: string): string {
   const trimmed = raw.trim();
-  if (!trimmed || /^(?:various|inherited)$/i.test(trimmed)) return trimmed;
+  if (!trimmed || /^various$/i.test(trimmed) || isInheritedDate(trimmed)) return trimmed;
   if (/^\d{4}-\d{1,2}-\d{1,2}$/.test(trimmed) || /^\d{1,2}[/-]\d{1,2}[/-](?:\d{2}|\d{4})$/.test(trimmed)) {
     return trimmed;
   }

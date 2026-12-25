@@ -1,4 +1,9 @@
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const INHERITED_ACQUIRED_DATE = /^(?:inherited|inherit|inh)$/i;
+
+export function isInheritedDate(value: string | undefined): boolean {
+  return value !== undefined && INHERITED_ACQUIRED_DATE.test(value.trim());
+}
 
 export function isNonNullObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;

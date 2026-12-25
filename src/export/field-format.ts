@@ -1,3 +1,4 @@
+import { isInheritedDate } from "../tax/core/guards.js";
 import { roundToWholeDollarsCents } from "../tax/core/money.js";
 import type { RoundingMode } from "../tax/core/schemas.js";
 
@@ -61,7 +62,9 @@ export function pad2(n: number): string {
 }
 
 export function formatIrsPrintedDate(value: string | undefined): string | undefined {
-  const iso = value === undefined ? null : /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+  if (value === undefined) return undefined;
+  if (isInheritedDate(value)) return "INHERITED";
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
   if (!iso) return value;
   const [year, month, day] = [Number(iso[1]), Number(iso[2]), Number(iso[3])];
   const real = new Date(Date.UTC(year, month - 1, day));

@@ -5,7 +5,7 @@ import type { TaxReturnInput, W2 } from "./core/schemas.js";
 import { form2210EstimatedPaymentsCents } from "./form-2210.js";
 import { inferHoldingPeriod, parseDate } from "./holding-period.js";
 
-const SPECIAL_ACQUIRED = /^(various|inherited|unknown)$/i;
+const SPECIAL_ACQUIRED = /^(various|unknown)$/i;
 
 function daysInCalendarYear(taxYear: number): number {
   return (taxYear % 4 === 0 && taxYear % 100 !== 0) || taxYear % 400 === 0 ? 366 : 365;
@@ -51,8 +51,8 @@ function capitalLotConsistencyWarnings(input: TaxReturnInput, includesSpouse: bo
       issues.push(`sale date is outside tax year ${input.taxYear}`);
     }
     const acquiredRaw = lot.dateAcquired?.trim();
-    if (acquiredRaw && soldRaw && !SPECIAL_ACQUIRED.test(acquiredRaw)) {
-      const inferred = inferHoldingPeriod(acquiredRaw, soldRaw);
+    if (acquiredRaw && !SPECIAL_ACQUIRED.test(acquiredRaw)) {
+      const inferred = inferHoldingPeriod(acquiredRaw, soldRaw ?? "");
       if (inferred !== undefined && inferred !== lot.term) {
         issues.push(`term "${lot.term}" disagrees with the holding period implied by its dates (${inferred}-term)`);
       }
