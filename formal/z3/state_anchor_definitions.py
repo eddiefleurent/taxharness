@@ -73,6 +73,8 @@ STATE_PTET_ANCHORS: dict[str, list[str]] = {
 }
 STATE_MUNI_INTEREST_ANCHORS: dict[str, list[str]] = {
     "src/tax/states/muni-interest.ts": [
+        "if (rule.useBondIssuerStateOnly) return normalizeStateCode(form.bondIssuerState);",
+        "return normalizeStateCode(form.bondIssuerState) || normalizeStateCode(form.state);",
         "if (FEDERALLY_EXEMPT_TERRITORIES.has(issuer)) return true;",
         'if (rule.treatment === "all_muni_taxable") return false;',
         'if (rule.treatment === "reciprocal_taxable" && issuer === "NH" && taxYear !== undefined && taxYear <= 2024) return false;',
@@ -93,6 +95,10 @@ STATE_MUNI_INTEREST_ANCHORS: dict[str, list[str]] = {
         "const taxableDivCents = line(sumSafeCents(divSplits.map((s) => s.taxableCents)));",
         "const outOfStateMuniInterestCents = line(sumSafeCents([taxableIntCents, taxableDivCents]));",
         "const inStateExemptInterestCents = line(sumSafeCents([...intSplits.map((s) => s.exemptCents), ...divSplits.map((s) => s.exemptCents)]));",
+        "if (federalPabCents <= 0) return 0;",
+        "Math.min(form.box9PrivateActivityBondInterestCents ?? 0, stateMuniInterestSummary({ form1099Ints: [form], form1099Divs: [] }, state).taxableIntCents)",
+        "Math.min(form.box13SpecifiedPrivateActivityBondInterestCents, stateMuniInterestSummary({ form1099Ints: [], form1099Divs: [form] }, state).taxableDivCents)",
+        "return Math.min(federalPabCents, math.line(overlap));",
     ],
 }
 STATE_TREASURY_DIVIDENDS_ANCHORS: dict[str, list[str]] = {

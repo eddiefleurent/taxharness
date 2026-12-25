@@ -203,6 +203,7 @@ def check_coverage_ratchet(
     state_ordered: dict[str, list[str]] | None = None,
     root: Path = ROOT,
     allowlist: frozenset[str] = NON_COMPUTATIONAL_ALLOWLIST,
+    state_allowlist: frozenset[str] = STATE_NON_COMPUTATIONAL_ALLOWLIST,
     allowlist_sources: dict[str, str] | None = None,
     allowlist_exceptions: dict[str, frozenset[str]] = STRUCTURAL_ALLOWLIST_EXCEPTIONS,
     backlog: frozenset[str] = UNANCHORED_CALCULATOR_BACKLOG,
@@ -231,44 +232,75 @@ def check_coverage_ratchet(
     overlap = sorted(allowlist & backlog)
     if overlap:
         problems.append(f"file(s) both non-computational and backlog: {', '.join(overlap)}")
-    problems.extend(audit_non_computational_allowlist(allowlist, root=root, sources=allowlist_sources, exceptions=allowlist_exceptions))
 
+    discovered_state = (
+        _discover_shared_state_tax_files(root)
+        if state_files is None
+        else [rel for rel in state_files if not is_per_state_module(rel)]
+    )
+    state_present = set(discovered_state)
+    resolved_state_ordered = state_anchors() if state_ordered is None else state_ordered
+    state_anchored = set(resolved_state_ordered.keys()) | {k for k in anchored if k.startswith("src/tax/states/")}
+    state_exempt = state_allowlist | state_backlog
+    state_missing = sorted(rel for rel in discovered_state if rel not in state_anchored and rel not in state_exempt)
+    if state_missing:
+        problems.append(f"unanchored shared src/tax/states/ file(s): {', '.join(state_missing)}")
+    state_stale = sorted(state_exempt - state_present)
+    if state_stale:
+        problems.append(f"state exemption(s) for missing or per-state file(s): {', '.join(state_stale)}")
+    state_redundant = sorted(state_exempt & state_anchored)
+    if state_redundant:
+        problems.append(f"anchored state file(s) still exempted (remove from coverage_ratchet.py): {', '.join(state_redundant)}")
+    state_overlap = sorted(state_allowlist & state_backlog)
+    if state_overlap:
+        problems.append(f"state file(s) both non-computational and backlog: {', '.join(state_overlap)}")
+
+    problems.extend(
+        audit_non_computational_allowlist(
+            allowlist | state_allowlist,
+            root=root,
+            sources=allowlist_sources,
+            exceptions=allowlist_exceptions,
+        )
+    )
+
+    all_anchored = anchored | state_anchored
     vmap = ANCHORED_FILE_VERIFICATION if verification_map is None else verification_map
     tasks = discover_registered_proof_tasks(root) if registered_tasks is None else registered_tasks
     es_cache: dict[Path, tuple[Path, ...]] = {} if import_cache is None else import_cache
     resolved_task_runners = discover_task_runners(root, es_cache) if task_runners is None else task_runners
     z3_dir = root / "formal" / "z3"
-    unmapped = sorted(rel for rel in anchored if rel not in vmap)
+    unmapped = sorted(rel for rel in all_anchored if rel not in vmap)
     if unmapped:
         problems.append(f"anchored file(s) missing Z3/Bun verification mapping: {', '.join(unmapped)}")
-    stale_vmap = sorted(rel for rel in vmap if rel not in anchored)
+    stale_vmap = sorted(rel for rel in vmap if rel not in all_anchored)
     if stale_vmap:
         problems.append(f"stale verification mapping(s) for unanchored file(s): {', '.join(stale_vmap)}")
     missing_proof_tasks = sorted(
         f"{rel} -> {task}"
         for rel, (task, _runner) in vmap.items()
-        if rel in anchored and (not task or task not in tasks)
+        if rel in all_anchored and (not task or task not in tasks)
     )
     if missing_proof_tasks:
         problems.append(f"anchored file(s) mapped to unregistered Z3 proof task(s): {', '.join(missing_proof_tasks)}")
     non_js_runners = sorted(
         f"{rel} -> {runner}"
         for rel, (_task, runner) in vmap.items()
-        if rel in anchored and runner and not runner.endswith(".js")
+        if rel in all_anchored and runner and not runner.endswith(".js")
     )
     if non_js_runners:
         problems.append(f"anchored file(s) mapped to non-.js runner(s): {', '.join(non_js_runners)}")
     missing_bun_runners = sorted(
         f"{rel} -> {runner}"
         for rel, (_task, runner) in vmap.items()
-        if rel in anchored and (not runner or (runner.endswith(".js") and not (z3_dir / runner).is_file()))
+        if rel in all_anchored and (not runner or (runner.endswith(".js") and not (z3_dir / runner).is_file()))
     )
     if missing_bun_runners:
         problems.append(f"anchored file(s) missing Bun sync runner(s): {', '.join(missing_bun_runners)}")
     unlinked_runners = sorted(
         f"{rel} -> ({task}, {runner})"
         for rel, (task, runner) in vmap.items()
-        if rel in anchored
+        if rel in all_anchored
         and task in tasks
         and runner.endswith(".js")
         and (z3_dir / runner).is_file()
@@ -279,7 +311,7 @@ def check_coverage_ratchet(
     runner_reach: dict[str, frozenset[str]] = {} if runner_imports is None else runner_imports
     unimported: list[str] = []
     for rel, (_task, runner) in sorted(vmap.items()):
-        if rel not in anchored or not runner.endswith(".js") or not (z3_dir / runner).is_file():
+        if rel not in all_anchored or not runner.endswith(".js") or not (z3_dir / runner).is_file():
             continue
         reached = runner_reach.get(runner)
         if reached is None:
@@ -289,28 +321,6 @@ def check_coverage_ratchet(
             unimported.append(f"{rel} -> {runner}")
     if unimported:
         problems.append(f"anchored file(s) not transitively imported by Bun sync runner(s): {', '.join(unimported)}")
-
-    discovered_state = (
-        _discover_shared_state_tax_files(root)
-        if state_files is None
-        else [rel for rel in state_files if not is_per_state_module(rel)]
-    )
-    state_present = set(discovered_state)
-    resolved_state_ordered = state_anchors() if state_ordered is None else state_ordered
-    state_anchored = set(resolved_state_ordered.keys()) | {k for k in anchored if k.startswith("src/tax/states/")}
-    state_exempt = STATE_NON_COMPUTATIONAL_ALLOWLIST | state_backlog
-    state_missing = sorted(rel for rel in discovered_state if rel not in state_anchored and rel not in state_exempt)
-    if state_missing:
-        problems.append(f"unanchored shared src/tax/states/ file(s): {', '.join(state_missing)}")
-    state_stale = sorted(state_exempt - state_present)
-    if state_stale:
-        problems.append(f"state exemption(s) for missing or per-state file(s): {', '.join(state_stale)}")
-    state_redundant = sorted(state_exempt & state_anchored)
-    if state_redundant:
-        problems.append(f"anchored state file(s) still exempted (remove from coverage_ratchet.py): {', '.join(state_redundant)}")
-    state_overlap = sorted(STATE_NON_COMPUTATIONAL_ALLOWLIST & state_backlog)
-    if state_overlap:
-        problems.append(f"state file(s) both non-computational and backlog: {', '.join(state_overlap)}")
 
     if problems:
         raise CoverageRatchetError(
@@ -374,4 +384,23 @@ def self_test_coverage_ratchet(ordered: dict[str, list[str]]) -> None:
     _expect_ratchet_failure("state-redundant", s_backlog, ordered, state_ordered={**s_ordered, s_backlog: ["anchor"]}, **shared)
     s_allow = sorted(STATE_NON_COMPUTATIONAL_ALLOWLIST)[0]
     _expect_ratchet_failure("state-overlap", s_allow, ordered, state_ordered=s_ordered, state_backlog=STATE_UNANCHORED_SHARED_BACKLOG | {s_allow}, **shared)
-    self_test_allowlist_audit(check_coverage_ratchet, _expect_ratchet_failure, ordered, files, NON_COMPUTATIONAL_ALLOWLIST)
+    sample_state = "src/tax/states/muni-interest.ts"
+    _expect_ratchet_failure("state-missing-verification-entry", sample_state, ordered, state_ordered=s_ordered, verification_map={k: v for k, v in ANCHORED_FILE_VERIFICATION.items() if k != sample_state}, **shared)
+    _expect_ratchet_failure("state-unregistered-proof-task", "nonexistent_state_task", ordered, state_ordered=s_ordered, verification_map={**ANCHORED_FILE_VERIFICATION, sample_state: ("nonexistent_state_task", "bun_sync_state_muni_interest.js")}, **shared)
+    _expect_ratchet_failure("state-unlinked-runner", "bun_sync_state_brackets.js", ordered, state_ordered=s_ordered, verification_map={**ANCHORED_FILE_VERIFICATION, sample_state: ("state_muni_interest", "bun_sync_state_brackets.js")}, **shared)
+    _expect_ratchet_failure("state-unimported-module", sample_state, ordered, state_ordered=s_ordered, verification_map={**ANCHORED_FILE_VERIFICATION, sample_state: ("state_brackets", "bun_sync_state_brackets.js")}, **shared)
+    self_test_allowlist_audit(check_coverage_ratchet, _expect_ratchet_failure, ordered, files, NON_COMPUTATIONAL_ALLOWLIST, s_files, STATE_NON_COMPUTATIONAL_ALLOWLIST, shared)
+
+
+if __name__ == "__main__":
+    import sys
+    from anchor_definitions import _ordered
+
+    if sys.argv[1:] == ["--self-test"]:
+        self_test_coverage_ratchet(_ordered())
+        print("coverage ratchet self-test: ok")
+    elif not sys.argv[1:]:
+        check_coverage_ratchet(_ordered(), state_ordered=state_anchors())
+        print("coverage ratchet: ok")
+    else:
+        raise SystemExit("usage: coverage_ratchet.py [--self-test]")
