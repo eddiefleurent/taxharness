@@ -275,8 +275,6 @@ export const WARNING_PREFIX_TARGETS: readonly (readonly [string, string])[] = [
 ];
 
 export const BLOCKER_FIELD_ANCHORS: Readonly<Record<string, string>> = {
-  AGE_FLAG_CONTRADICTS_RETURN_AGE: "review-section-obbb",
-  BUSINESS_LOSS_LIMITATION_REQUIRED: SCHEDULE_C_ANCHOR,
   CARRYOVER_REVIEW: CARRYOVER_LEDGER_REVIEWED_ANCHOR,
   CENTS_ESTIMATE: ROUNDING_MODE_ANCHOR,
   DEPENDENT_AGE_CONTRADICTS_UNDER_17: "review-section-dependents",
