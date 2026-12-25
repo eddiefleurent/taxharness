@@ -195,6 +195,7 @@ export function calculateScheduleCAugustaRule(
       ? isScheduleEUnderMastersExclusion(linkedProp)
       : daysRented >= 1 && daysRented <= AUGUSTA_RULE_MAX_EXCLUDED_DAYS;
   const exceedsFourteenDays = daysRented > AUGUSTA_RULE_MAX_EXCLUDED_DAYS || linkedDays > AUGUSTA_RULE_MAX_EXCLUDED_DAYS;
+  const documented = augustaRule.fairMarketRateDocumented && augustaRule.bonaFideBusinessMeetings;
   const warnings: EngineWarning[] =
     grossRentCents > 0
       ? [
@@ -204,6 +205,16 @@ export function calculateScheduleCAugustaRule(
           },
         ]
       : [];
+  if (grossRentCents > 0 && !documented) {
+    const missing = [
+      !augustaRule.fairMarketRateDocumented ? "documented fair-market rental rate" : "",
+      !augustaRule.bonaFideBusinessMeetings ? "bona fide business meeting records" : "",
+    ].filter(Boolean);
+    warnings.push({
+      code: "AUGUSTA_RULE_DOCUMENTATION_MISSING",
+      message: `Augusta rule entry (${formatUsd(grossRentCents)}) is missing ${missing.join(" and ")}; without them the paying business's IRC 162(a) rent deduction is at risk on examination. These records do not change Schedule E, where the IRC 280A(g) exclusion turns on personal use as a residence and fewer than 15 rental days.`,
+    });
+  }
   return {
     result: {
       daysRented,
@@ -211,7 +222,7 @@ export function calculateScheduleCAugustaRule(
       grossRentCents,
       deductibleCents: 0,
       excludedOnScheduleECents: 0,
-      linkedScheduleEMastersExcluded: exceedsFourteenDays ? false : linkedScheduleEMastersExcluded,
+      linkedScheduleEMastersExcluded,
       exceedsFourteenDays,
     },
     warnings,

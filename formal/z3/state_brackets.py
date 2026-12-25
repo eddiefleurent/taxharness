@@ -28,6 +28,7 @@ from common import (
     zmax,
     zmin,
 )
+from itemized_deductions_state import prove_state_itemized_deductions, replay_state_itemized_deductions
 from state_anchor_definitions import STATE_BRACKETS_ANCHORS
 
 MILLIONTHS = 1_000_000
@@ -92,6 +93,7 @@ def _compute_scheduled_tax(taxable, e1, e2, b1, b2, b3, r1, r2, r3, mutant: str 
 
 
 def prove_state_brackets() -> None:
+    prove_state_itemized_deductions()
     try:
         check_snippets(
             STATE_BRACKETS_ANCHORS,
@@ -328,3 +330,4 @@ def replay_state_brackets() -> None:
     if checked != len(rows):
         raise CheckError(3, f"State brackets incomplete replay: {checked} != {len(rows)}")
     print(f"  State brackets replay: {len(rows)} cases across {len(BRACKET_MODES)} rounding modes")
+    replay_state_itemized_deductions()

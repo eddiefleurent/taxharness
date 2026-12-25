@@ -201,7 +201,7 @@ describe("Federal calculator statutory regressions (8 confirmed defects)", () =>
             recoveryPeriodYears: 39,
             section179ElectedCents: d(40_000),
             bonusEligible: false,
-            costSegregation: { fiveYearCents: d(50_000), sevenYearCents: 0, fifteenYearCents: d(50_000) },
+            costSegregation: { fiveYearCents: d(50_000), sevenYearCents: 0, fifteenYearCents: d(50_000), studyCompleted: true },
           },
         ],
       },

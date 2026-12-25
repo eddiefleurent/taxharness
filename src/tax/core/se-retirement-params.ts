@@ -1,4 +1,4 @@
-const d = (dollars: number): number => Math.round(dollars * 100);
+const d = (dollars: number): number => dollars * 100;
 
 export interface SeRetirementYearParams {
   section415cLimitCents: number;

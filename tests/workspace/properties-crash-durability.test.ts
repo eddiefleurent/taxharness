@@ -1,5 +1,16 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, lstatSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as fc from "fast-check";
@@ -7,6 +18,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { HUB_COMMIT_JOURNAL_FILE, stageHubCommitJournal, WORKSPACE_COMMIT_JOURNAL_FILE } from "../../src/workspace/commit-journal.js";
 import { syncDir } from "../../src/workspace/fs-safe.js";
 import { createHousehold, createHubReturn, hubWorkspaceRef, readHubIndexAt } from "../../src/workspace/hub.js";
+import { readHubIndex } from "../../src/workspace/hub-index.js";
 import { initWorkspace, readRevision } from "../../src/workspace/revisions.js";
 import { readWorkspaceSidecar, type WorkspaceSidecar, writeWorkspaceSidecarUnlocked } from "../../src/workspace/sidecar-store.js";
 import { readHead, resolveWorkspaceRef, withWorkspaceLock } from "../../src/workspace/store.js";
@@ -201,12 +213,11 @@ describe("Workspace write-ahead commit journal SIGKILL crash durability", () => 
           });
           expect(signal).toBe("SIGKILL");
           expect(readHead(ref)).toEqual({ ok: true, value: { head: 2, redo: [] } });
-          expect(readWorkspaceSidecar(ref)).toEqual({ ok: true, value: initialSidecar });
+          expect(JSON.parse(readFileSync(join(ref.dir, "sidecar.json"), "utf8"))).toEqual(initialSidecar);
           expect(existsSync(join(ref.dir, WORKSPACE_COMMIT_JOURNAL_FILE))).toBe(true);
 
-          const headAfterRecovery = withWorkspaceLock(ref, () => readHead(ref));
-          expect(headAfterRecovery).toEqual({ ok: true, value: { head: 2, redo: [] } });
           expect(readWorkspaceSidecar(ref)).toEqual({ ok: true, value: nextSidecar });
+          expect(readHead(ref)).toEqual({ ok: true, value: { head: 2, redo: [] } });
           expect(existsSync(join(ref.dir, WORKSPACE_COMMIT_JOURNAL_FILE))).toBe(false);
           expect(readdirSync(ref.dir).filter((name) => name.startsWith(".tmp-"))).toEqual([]);
           const rev2 = readRevision(ref, 2);
@@ -302,9 +313,7 @@ describe("Returns Hub patchHubReturn commit journal SIGKILL crash durability", (
           expect(readHead(ref)).toEqual({ ok: true, value: { head: 2, redo: [] } });
           expect(existsSync(join(root, HUB_COMMIT_JOURNAL_FILE))).toBe(true);
           expect(statSync(join(root, HUB_COMMIT_JOURNAL_FILE)).mode & 0o777).toBe(0o600);
-          expect(readHubIndexAt(root).returns[0]?.label).toBe("Original 2025");
-
-          createHousehold(root, "Recovery Trigger", NEXT_NOW);
+          expect(readHubIndex(root)).toMatchObject({ ok: true, value: { returns: [{ label: "Original 2025" }] } });
 
           const recovered = readHubIndexAt(root).returns.find((entry) => entry.workspaceId === created.workspaceId);
           expect(recovered).toEqual({

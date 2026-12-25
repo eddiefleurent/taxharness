@@ -195,7 +195,7 @@ def _section_1045_model(proceeds, basis, repl_cost, is_qsbs, held_6mo, delta_day
 
 
 # 4. src/tax/section-83i.ts
-def _section_83i_model(box12_gg, box12_hh, has_83i_fact, sf_83i, sf_rsu, mutant: str | None = None):
+def _section_83i_model(box12_gg, box12_hh, has_83i_fact, sf_83i, sf_rsu, mutant: str | None = None, *, elec_delta=IntVal(15), has_elec=BoolVal(False)):
     warn_hh = IntVal(0) if mutant == "suppress_hh_warning" else If(box12_hh > 0, IntVal(1), IntVal(0))
     warn_gg = (
         If(box12_gg > 0, IntVal(1), IntVal(0))
@@ -203,10 +203,16 @@ def _section_83i_model(box12_gg, box12_hh, has_83i_fact, sf_83i, sf_rsu, mutant:
         else If(And(box12_gg > 0, Not(has_83i_fact)), IntVal(1), IntVal(0))
     )
     warn_sf = If(sf_83i > 0, IntVal(1), IntVal(0)) + If(sf_rsu > 0, IntVal(1), IntVal(0))
+    warn_win = (
+        IntVal(0)
+        if mutant == "allow_late_83i_election"
+        else If(And(has_83i_fact, has_elec, Or(elec_delta < 0, elec_delta > 30)), IntVal(1), IntVal(0))
+    )
     fields = dict(
         hhWarningCount=warn_hh,
         ggWarningCount=warn_gg,
         shortfallWarningCount=warn_sf,
+        electionWindowWarningCount=warn_win,
     )
     law = And(
         warn_hh >= 0,
@@ -215,6 +221,8 @@ def _section_83i_model(box12_gg, box12_hh, has_83i_fact, sf_83i, sf_rsu, mutant:
         warn_gg <= 1,
         warn_sf >= 0,
         warn_sf <= 2,
+        warn_win >= 0,
+        warn_win <= 1,
         Implies(box12_hh > 0, warn_hh >= 1),
         Implies(box12_hh == 0, warn_hh == 0),
         Implies(Or(box12_gg == 0, has_83i_fact), warn_gg == 0),
@@ -224,6 +232,8 @@ def _section_83i_model(box12_gg, box12_hh, has_83i_fact, sf_83i, sf_rsu, mutant:
         Implies(And(sf_83i > 0, sf_rsu > 0), warn_sf == 2),
         Implies(And(sf_83i > 0, sf_rsu == 0), warn_sf == 1),
         Implies(And(sf_83i == 0, sf_rsu > 0), warn_sf == 1),
+        Implies(And(has_83i_fact, has_elec, Or(elec_delta < 0, elec_delta > 30)), warn_win == 1),
+        Implies(And(elec_delta >= 0, elec_delta <= 30), warn_win == 0),
     )
     return fields, law
 

@@ -1,7 +1,7 @@
 import { sumSafeCents } from "./money.js";
 import type { TaxYear } from "./tax-year.js";
 
-const d = (dollars: number): number => Math.round(dollars * 100);
+const d = (dollars: number): number => dollars * 100;
 
 interface LtcAgeTierCaps {
   age40OrUnderCents: number;

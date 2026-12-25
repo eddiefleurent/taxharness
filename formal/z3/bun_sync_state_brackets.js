@@ -1,4 +1,7 @@
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
+import { taxParamsFor } from "../../src/tax/core/params.ts";
+import { ScheduleAInputSchema, TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
+import { calculateScheduleA } from "../../src/tax/schedule-a.ts";
 import {
   applyMillionths,
   computeBracketTaxCents,
@@ -6,8 +9,9 @@ import {
   computeScheduledTaxCents,
   scaledBrackets,
 } from "../../src/tax/states/brackets.ts";
+import { cappedCharitableDeductionCents, stateItemizedDeductionCents } from "../../src/tax/states/itemized-deductions.ts";
 
-const { rows } = await Bun.stdin.json();
+const { rows, charityRows = [], itemizedRows = [] } = await Bun.stdin.json();
 let checked = 0;
 
 for (const { vector, expected } of rows) {
@@ -40,6 +44,90 @@ for (const { vector, expected } of rows) {
       throw new Error(`State brackets ${JSON.stringify(vector)}: ${key} got ${actual[key]}, expected ${value}`);
     }
   }
+  checked++;
+}
+
+function assertCents(label, vector, actual, expected) {
+  if (actual !== expected) throw new Error(`${label} ${JSON.stringify(vector)}: got ${actual}, expected ${expected}`);
+}
+
+for (const { vector, expected } of charityRows) {
+  const math = makeLineMath(vector.mode);
+  const params = taxParamsFor(2026, "single");
+  const sch = ScheduleAInputSchema.parse({
+    charitableCashCents: vector.cash,
+    charitableNonCashCents: vector.nc30,
+    ...(vector.nc50 > 0
+      ? { museumArtGift: { fairMarketValueCents: vector.nc50, adjustedBasisCents: vector.nc50, relatedUseCertified: false } }
+      : {}),
+    ...(vector.cons > 0
+      ? { conservationEasement: { fairMarketValueCents: vector.cons, qualifiedFarmerOrRancher: vector.farmer } }
+      : {}),
+  });
+  const floor = math.applyRate(Math.max(0, vector.agi), params.federal.charitableAgiFloorRate ?? 0);
+  const state = cappedCharitableDeductionCents(sch, vector.agi, floor, params, math);
+  assertCents("State charity cap", vector, state.charitableDeductibleCents, expected);
+  const federal = calculateScheduleA(sch, vector.agi, params, math);
+  const federalTotal =
+    federal.charitableCashDeductibleCents +
+    federal.charitableNonCashDeductibleCents +
+    (federal.charitableConservationDeductibleCents ?? 0);
+  assertCents("Federal Schedule A charity parity", vector, federalTotal, expected);
+  checked++;
+}
+
+for (const { vector, expected } of itemizedRows) {
+  const { values: v, flags, federal, caps } = vector;
+  const input = TaxReturnInputSchema.parse({
+    taxYear: 2026,
+    filingStatus: "single",
+    roundingMode: vector.mode,
+    ...(flags.hasScheduleA
+      ? {
+          scheduleA: {
+            realEstateTaxesCents: v.realEstate,
+            personalPropertyTaxesCents: v.personal,
+            stateAndLocalTaxesCents: v.salt,
+          },
+        }
+      : {}),
+  });
+  const actual = stateItemizedDeductionCents(input, vector.agi, {
+    scheduleA: {
+      grossMedicalCents: v.gross,
+      ltcAllowedCents: v.ltc,
+      mortgageInterestCents: v.mortgage,
+      mortgageInterestBeforeMccCents: v.beforeMcc,
+      investmentInterestCents: v.interest,
+      otherTaxesCents: v.otherTaxes,
+      charitableDeductibleCents: v.charity,
+      gamblingLossesCents: v.gambling,
+      gamblingLossesUncappedBy90PctCents: v.gamblingUncapped,
+      otherItemizedCents: v.other,
+    },
+    federal: {
+      ...(federal.federalInterest !== undefined ? { investmentInterestCents: federal.federalInterest } : {}),
+      ...(federal.federalCharity !== undefined ? { charitableDeductionCents: federal.federalCharity } : {}),
+    },
+    medicalFloorPercent: vector.floorBps / 100,
+    includeLtcInMedical: flags.includeLtc,
+    includeRealEstateTaxes: flags.includeRealEstate,
+    includePersonalPropertyTaxes: flags.includePersonal,
+    includeInvestmentInterest: flags.includeInterest,
+    includeOtherTaxes: flags.includeOtherTaxes,
+    includeStateAndLocalTaxes: flags.includeSalt,
+    includeCharitable: flags.includeCharitable,
+    includeGamblingLosses: flags.includeGambling,
+    includeOtherItemized: flags.includeOther,
+    mortgageUseBeforeMcc: flags.useBeforeMcc,
+    gamblingMode: flags.uncapped90 ? "uncapped90" : "federal",
+    mortgageCapCents: caps.mortgage,
+    realEstateTaxCapCents: caps.realEstate,
+    mortgageAndPropertyCapCents: caps.mortgageAndProperty,
+    saltCapCents: caps.salt,
+    totalCapCents: caps.total,
+  });
+  assertCents("State itemized sum", vector, actual, expected);
   checked++;
 }
 

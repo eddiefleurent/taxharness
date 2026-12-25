@@ -3,7 +3,7 @@ import type { EngineWarning } from "./core/engine-warning.js";
 import { formatUsd, sumSafeCents } from "./core/money.js";
 import { type CapitalLot, type EquityCompFact, type EquityCompPlan, normalizeBox12Code, type TaxReturnInput } from "./core/schemas.js";
 import { dayNumber, parseDate } from "./holding-period.js";
-import { EQUITY_PLAN_LABEL, equityCompShortfallWarnings, section83iW2Warnings } from "./section-83i.js";
+import { EQUITY_PLAN_LABEL, equityCompShortfallWarnings, equityIncomeThisYear, section83iW2Warnings } from "./section-83i.js";
 import { shareUnits, WASH_SALE_WINDOW_DAYS, washSaleSecurityKey } from "./wash-sale-ledger.js";
 
 type EquityCompStatus = "fix" | "ok" | "skipped";
@@ -167,20 +167,6 @@ function skipped(
   };
 }
 
-function yearOf(value: string | undefined): number | undefined {
-  return value ? parseDate(value)?.year : undefined;
-}
-
-function incomeThisYear(fact: EquityCompFact, lot: CapitalLot): boolean {
-  if (fact.plan === "espp" || fact.plan === "iso") return true;
-  if (fact.plan === "83i") {
-    const inclusionYear = yearOf(fact.section83iInclusionDate);
-    if (inclusionYear !== undefined) return inclusionYear === yearOf(lot.dateSold);
-  }
-  const acquired = yearOf(fact.acquiredDate ?? lot.dateAcquired);
-  return acquired === undefined || acquired === yearOf(lot.dateSold);
-}
-
 function washReplacement(lot: CapitalLot, lots: readonly CapitalLot[]): boolean {
   const acquired = dayNumber(lot.dateAcquired);
   if ((lot.washBasisAdjustmentCents ?? 0) > 0) return true;
@@ -229,7 +215,7 @@ function reconcileFact(
     neededAdjustmentCents,
     adjustedGainCents: sumSafeCents([lot.proceedsCents, -correctBasisCents]),
     doubleTaxedCents: nonNegative(sumSafeCents([currentAdjustmentCents, -neededAdjustmentCents])),
-    incomeThisYear: incomeThisYear(fact, lot),
+    incomeThisYear: equityIncomeThisYear(fact, lot),
     qsbs: lot.isQsbs === true,
   };
   if ((lot.washBasisAdjustmentCents ?? 0) > 0) return { ...base, status: "skipped", reason: "wash_sale_reported" };
@@ -362,7 +348,12 @@ export function equityCompWarnings(
   excludesSpouse = false,
 ): EngineWarning[] {
   const w2Only = w2Evidence({ w2s: excludesSpouse ? input.w2s.filter((w) => w.owner !== "spouse") : input.w2s });
-  const section83iWarnings = section83iW2Warnings(w2Only.box12GGCents, w2Only.box12HHCents, input.equityCompFacts);
+  const lotById = new Map(input.capitalLots.map((lot) => [lot.id, lot]));
+  const activeFacts = excludesSpouse
+    ? input.equityCompFacts.filter((f) => lotById.get(f.lotId)?.owner !== "spouse")
+    : input.equityCompFacts;
+  const lotAcquiredById = new Map(input.capitalLots.map((lot) => [lot.id, lot.dateAcquired]));
+  const section83iWarnings = section83iW2Warnings(w2Only.box12GGCents, w2Only.box12HHCents, activeFacts, lotAcquiredById);
   if (input.equityCompFacts.length === 0) return section83iWarnings;
   const result = reconcileEquityComp(input, excludesSpouse);
   const owned = result.fixes.filter((entry) => !(excludesSpouse && input.capitalLots[entry.lotIndex]?.owner === "spouse"));

@@ -20,6 +20,9 @@ function check(row, index) {
     throw new Error(`${name}: calculateReturn failed`, { cause: error });
   }
 
+  let baseline;
+  if (row.baselineInput !== undefined) baseline = calculateReturn(row.baselineInput);
+
   for (const [path, expected] of checks) {
     if (typeof expected !== "boolean" && !Number.isSafeInteger(expected)) {
       throw new Error(`${name}: ${path} must expect a safe integer or boolean`);
@@ -33,6 +36,7 @@ function check(row, index) {
       }
       actual = actual[key];
     }
+    if (baseline !== undefined) actual -= keys.reduce((node, key) => node[key], baseline);
     if (actual !== expected) throw new Error(`${name}: ${path}: expected ${expected}, got ${String(actual)}`);
   }
 }
