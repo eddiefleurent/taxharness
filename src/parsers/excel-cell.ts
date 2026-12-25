@@ -2,17 +2,30 @@ import { parseMoneyCents } from "./amount.js";
 import { type Cell, excelSerialToIso, normalizedCellText } from "./workbook.js";
 
 const MAX_SAFE_DOLLARS = Number.MAX_SAFE_INTEGER / 100;
+const WHOLE_CENT_DECIMAL_RE = /^-?\d+(?:\.\d{1,2})?$/;
+const MAX_WHOLE_CENT_NOISE = 0.05;
 
 export function floatDollarsToCents(value: number, roundFractionalCents = false): number {
   if (!Number.isFinite(value) || Math.abs(value) >= MAX_SAFE_DOLLARS) {
     throw new Error("Dollar amount exceeds the safe cent range");
   }
+  if (value === 0) return 0;
+  const exactText = formatExactFloat(value);
+  if (WHOLE_CENT_DECIMAL_RE.test(exactText)) {
+    const parsed = parseMoneyCents(exactText, false);
+    if (parsed === null || !Number.isSafeInteger(parsed)) throw new Error("Dollar amount exceeds the safe cent range");
+    return parsed === 0 ? 0 : parsed;
+  }
   const scaled = value * 100;
   const cents = Math.round(scaled);
-  const noise = 1e-6 + Math.abs(scaled) * 1e-12;
-  if (Math.abs(scaled - cents) > noise && !roundFractionalCents) throw new Error("Expected whole cents");
-  const result = Math.abs(scaled - cents) > noise ? Math.sign(value) * Math.round(Math.abs(Number(value.toFixed(6))) * 100) : cents;
-  if (!Number.isSafeInteger(result)) throw new Error("Dollar amount exceeds the safe cent range");
+  const noise = Math.min(MAX_WHOLE_CENT_NOISE, 1e-6 + Math.abs(scaled) * 1e-13);
+  if (Math.abs(scaled - cents) <= noise) {
+    if (!Number.isSafeInteger(cents)) throw new Error("Dollar amount exceeds the safe cent range");
+    return cents === 0 ? 0 : cents;
+  }
+  if (!roundFractionalCents) throw new Error("Expected whole cents");
+  const result = parseMoneyCents(exactText, true);
+  if (result === null || !Number.isSafeInteger(result)) throw new Error("Dollar amount exceeds the safe cent range");
   return result === 0 ? 0 : result;
 }
 
@@ -66,7 +79,7 @@ export function cellText(cell: Cell | undefined, date1904: boolean, preserveTiny
         const cents = Math.round(scaled);
         const nearZero = cents === 0 && Math.abs(cell.value) < 1e-9;
         if (Number.isSafeInteger(cents)) {
-          if (cents !== 0 && Math.abs(scaled - cents) <= Math.abs(scaled) * 1e-12) {
+          if (cents !== 0 && Math.abs(scaled - cents) <= Math.min(MAX_WHOLE_CENT_NOISE, Math.abs(scaled) * 1e-13)) {
             return centsToDollarText(cents);
           }
           if (nearZero && (!preserveTinyRaw || !(cell.raw !== undefined && /^-?\d+(?:\.\d+)?$/.test(cell.raw)))) {
@@ -86,10 +99,10 @@ export function cellText(cell: Cell | undefined, date1904: boolean, preserveTiny
   }
 }
 
-export function parseMoneyOrNull(text: string): number | null | undefined {
+export function parseMoneyOrNull(text: string, roundFractionalCents = false): number | null | undefined {
   if (/^(?:--?|—)$/.test(text.trim())) return null;
   try {
-    return parseMoneyCents(text);
+    return parseMoneyCents(text, roundFractionalCents);
   } catch {
     return undefined;
   }
