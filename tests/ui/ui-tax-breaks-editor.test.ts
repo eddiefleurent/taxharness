@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import { hasCreditInput } from "../../src/ui/review/BreakCreditSections.js";
 import {
   addAdoptionCarryforward,
   addAdoptionChild,
@@ -105,6 +106,18 @@ describe("tax breaks and credits edits", () => {
     expect(mfsApart.adoptionCredit?.children?.[0]?.qualifiedExpensesCents).toBe(900);
     expect(removeAdoptionChild(mfsApart, 0).adoptionCredit).toEqual({ children: [], carryforwards: [], mfsLivedApartException: true });
     expect(setAdoptionMfsException(removeAdoptionChild(mfsApart, 0), false)).not.toHaveProperty("adoptionCredit");
+    const mfsOnlyFlag = setAdoptionMfsException(mfsBase, true);
+    expect(hasCreditInput(mfsOnlyFlag)).toBe(true);
+    const switchedToSingle: TaxReturnInputDraft = { ...mfsOnlyFlag, filingStatus: "single" };
+    expect(hasCreditInput(switchedToSingle)).toBe(false);
+    expect(setAdoptionMfsException(switchedToSingle, false)).not.toHaveProperty("adoptionCredit");
+    expect(setAdoptionMfsException(BASE, true)).not.toHaveProperty("adoptionCredit");
+    const switchedWithChild: TaxReturnInputDraft = { ...mfsApart, filingStatus: "single" };
+    expect(setAdoptionMfsException(switchedWithChild, false).adoptionCredit).toEqual({
+      children: mfsApart.adoptionCredit?.children,
+      carryforwards: [],
+    });
+    expect(removeAdoptionChild(switchedWithChild, 0)).not.toHaveProperty("adoptionCredit");
     const disaster = valid(setCasualtyPropertyField(addCasualtyProperty(addCasualtyEvent(BASE), 0), 0, 1, "fmvBeforeCents", 500));
     expect(disaster.form4684?.sectionAEvents?.[0]?.properties).toEqual([{}, { fmvBeforeCents: 500 }]);
     const onePropertyLeft = removeCasualtyProperty(disaster, 0, 0);
@@ -191,6 +204,13 @@ describe("tax breaks editor rendering and routing", () => {
       createElement(TaxBreaksEditor, { input: { ...BASE, filingStatus: "mfs" }, onChange: () => undefined }),
     );
     expect(mfsHtml).toContain('data-testid="breaks-adoption-mfs-exception"');
+    const staleSingle: TaxReturnInputDraft = { ...setAdoptionMfsException({ ...BASE, filingStatus: "mfs" }, true), filingStatus: "single" };
+    const staleSingleHtml = renderToStaticMarkup(
+      createElement(TaxBreaksEditor, { input: staleSingle, result: calculateReturn(staleSingle), onChange: () => undefined }),
+    );
+    expect(staleSingleHtml).not.toContain('data-testid="breaks-adoption-mfs-exception"');
+    expect(staleSingleHtml).not.toContain('data-testid="breaks-result-adoption"');
+    expect(staleSingleHtml).toContain('<details id="tax-breaks-credits" class="editor-section" data-testid="breaks-group-credits">');
     const joint: TaxReturnInputDraft = { ...setHsaCoverage(BASE, "family"), filingStatus: "mfj", taxYear: 2026 };
     const jointHtml = renderToStaticMarkup(createElement(TaxBreaksEditor, { input: joint, onChange: () => undefined }));
     expect(jointHtml).toContain("Spouse&#x27;s HSA coverage");

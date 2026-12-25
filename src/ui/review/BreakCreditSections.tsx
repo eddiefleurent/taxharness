@@ -107,7 +107,7 @@ function AdoptionFields({ input, result, onChange }: BreakSectionProps) {
   const children = input.adoptionCredit?.children ?? [];
   const carryforwards = input.adoptionCredit?.carryforwards ?? [];
   const years = [1, 2, 3, 4, 5].map((back) => String(input.taxYear - back));
-  const adoption = result?.federal.individualBreaks?.adoptionCredit;
+  const adoption = hasAdoptionInput(input) ? result?.federal.individualBreaks?.adoptionCredit : undefined;
   return (
     <fieldset id={sectionFieldAnchorId(BREAKS, "adoptionCredit")} className="editor-group" tabIndex={-1} data-testid="breaks-adoption">
       <legend>Adoption credit (Form 8839)</legend>
@@ -334,6 +334,16 @@ export function CreditSections(props: BreakSectionProps) {
   );
 }
 
+function hasAdoptionInput(input: TaxReturnInputDraft): boolean {
+  const adoption = input.adoptionCredit;
+  if (!adoption) return false;
+  return (
+    (adoption.children?.length ?? 0) > 0 ||
+    (adoption.carryforwards?.length ?? 0) > 0 ||
+    (input.filingStatus === "mfs" && adoption.mfsLivedApartException === true)
+  );
+}
+
 export function hasCreditInput(input: TaxReturnInputDraft): boolean {
-  return [input.saversCredit, input.adoptionCredit, input.form5695, input.form4684].some((value) => value !== undefined);
+  return hasAdoptionInput(input) || [input.saversCredit, input.form5695, input.form4684].some((value) => value !== undefined);
 }

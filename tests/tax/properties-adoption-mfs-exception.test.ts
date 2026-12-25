@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { form8839Triggered, mapForm8839Fields } from "../../src/export/federal/f8839-fields.js";
 import { mapForm88392026Fields } from "../../src/export/federal/f8839-fields-2026.js";
+import { rollForward } from "../../src/tax/carryover-ledger.js";
 import { makeLineMath } from "../../src/tax/core/line-math.js";
 import { taxParamsFor } from "../../src/tax/core/params.js";
 import {
@@ -68,7 +69,7 @@ describe("Form 8839 MFS living-apart exception (IRC 23(f)(1))", () => {
         wages: rng.bool(0.2) ? 0 : rng.cents(20_000, 320_000),
         nonJointCf: rng.bool(0.6) ? rng.cents(100, 4_000) : 0,
         jointCf: rng.bool(0.5) ? rng.cents(100, 4_000) : 0,
-        children: Array.from({ length: rng.int(1, 3) }, (_, i) => ({
+        children: Array.from({ length: rng.int(0, 3) }, (_, i) => ({
           id: `mfs-${i + 1}`,
           specialNeedsFinalized: rng.bool(0.25),
           qualifiedExpensesCents: rng.cents(0, 25_000),
@@ -121,7 +122,8 @@ describe("Form 8839 MFS living-apart exception (IRC 23(f)(1))", () => {
         ]);
         expect(credit.carryforwardsOut.filter((b) => b.originYear === year).every((b) => !b.fromPriorJointReturn)).toBe(true);
         const attempted = children.some((c) => c.specialNeedsFinalized || roundLine(c.qualifiedExpensesCents, mode) > 0);
-        expect(warningCodes(result).includes("ADOPTION_CREDIT_MFS_NOT_COMPUTED")).toBe(!apart && attempted);
+        const excludedNonJointCf = !apart && roundLine(nonJointCf, mode) > 0;
+        expect(warningCodes(result).includes("ADOPTION_CREDIT_MFS_NOT_COMPUTED")).toBe((!apart && attempted) || excludedNonJointCf);
         const parsedMfs = TaxReturnInputSchema.parse(mfsDraft);
         if (apart && form8839Triggered(parsedMfs, result)) {
           const f8839 = year === 2026 ? mapForm88392026Fields(parsedMfs, result) : mapForm8839Fields(parsedMfs, result);
@@ -189,6 +191,39 @@ describe("Form 8839 MFS living-apart exception (IRC 23(f)(1))", () => {
         );
       },
     });
+  });
+
+  it("warns when a rolled-over non-joint MFS carryforward is excluded in the next year until mfsLivedApartException is set", () => {
+    const y2024Input = TaxReturnInputSchema.parse(
+      draft(2024, "mfs", 0, {
+        adoptionCredit: {
+          children: [{ id: "c1", qualifiedExpensesCents: dollars(10_000) }],
+          carryforwards: [],
+          mfsLivedApartException: true,
+        },
+      }),
+    );
+    const y2024Result = run(y2024Input);
+    const rolled = rollForward(y2024Result, y2024Input);
+    expect(rolled.adoptionCredit?.children).toEqual([]);
+    expect(rolled.adoptionCredit?.mfsLivedApartException).toBeUndefined();
+    expect(rolled.adoptionCredit?.carryforwards).toEqual([{ originYear: 2024, amountCents: dollars(10_000), fromPriorJointReturn: false }]);
+
+    const y2025Blocked = run({
+      ...rolled,
+      w2s: [{ id: "w2-2025", owner: "primary", employer: "Acme Corp", box1WagesCents: dollars(120_000), box2FedWithheldCents: 0 }],
+    });
+    expect(adoptionOf(y2025Blocked)?.nonrefundableCreditCents).toBe(0);
+    expect(adoptionOf(y2025Blocked)?.eligibleCarryforwardCents).toBe(0);
+    expect(warningCodes(y2025Blocked)).toContain("ADOPTION_CREDIT_MFS_NOT_COMPUTED");
+
+    const y2025Allowed = run({
+      ...rolled,
+      w2s: [{ id: "w2-2025", owner: "primary", employer: "Acme Corp", box1WagesCents: dollars(120_000), box2FedWithheldCents: 0 }],
+      adoptionCredit: { ...rolled.adoptionCredit, mfsLivedApartException: true },
+    });
+    expect(adoptionOf(y2025Allowed)?.nonrefundableCreditCents).toBe(dollars(10_000));
+    expect(warningCodes(y2025Allowed)).not.toContain("ADOPTION_CREDIT_MFS_NOT_COMPUTED");
   });
 
   it("defaults mfsLivedApartException to false and keeps strict unknown-key rejection", () => {

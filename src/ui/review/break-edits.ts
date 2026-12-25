@@ -80,7 +80,7 @@ function withAdoption(
   carryforwards: readonly AdoptionCarryforward[],
   mfsLivedApartException = input.adoptionCredit?.mfsLivedApartException,
 ): Draft {
-  const apart = mfsLivedApartException === true;
+  const apart = input.filingStatus === "mfs" && mfsLivedApartException === true;
   if (children.length === 0 && carryforwards.length === 0 && !apart) return withField(input, "adoptionCredit", undefined);
   return {
     ...input,
