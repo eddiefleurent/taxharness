@@ -192,12 +192,12 @@ describe("typed warning readiness contract", () => {
     }
   });
 
-  it("blocks all 22 audited federal warnings by default, never bypasses 16 hard blockers, and confirms 6 confirmable warnings", async () => {
+  it("blocks all 25 audited federal warnings by default, never bypasses 16 hard blockers, and confirms 9 confirmable warnings", async () => {
     const hardBlockingCases = hardBlockingFederalWarningCases();
     const confirmableCases = confirmableFederalWarningCases();
 
     expect(hardBlockingCases).toHaveLength(16);
-    expect(confirmableCases).toHaveLength(6);
+    expect(confirmableCases).toHaveLength(9);
 
     for (const { code, draft } of hardBlockingCases) {
       expect(warningReadinessPolicy(code)?.disposition, code).toBe("blocking");
@@ -451,5 +451,40 @@ describe("typed warning readiness contract", () => {
         cleanReturn({ reviewedWarnings: Array.from({ length: 201 }, () => "FORM_1099SA_QUALIFIED_EXPENSES_UNCONFIRMED") }),
       ).success,
     ).toBe(false);
+  });
+
+  it("blocks Iowa export when taxable income is positive and surtax rate is unset, allows zero-taxable-income returns, and clears on explicit rate", async () => {
+    const taxableIa = cleanReturn({ state: "IA" });
+    const taxableRes = calculateReturn(taxableIa);
+    expect(taxableRes.invariants).toEqual([]);
+    expect(taxableRes.state.taxableIncomeCents).toBeGreaterThan(0);
+    expect(taxableRes.state.warnings.map((w) => w.code)).toContain("IA_LOCAL_SURTAX_NOT_INCLUDED");
+
+    const blockedGate = evaluateExportGate(taxableIa, taxableRes);
+    expect(blockedGate.ok).toBe(false);
+    expect(blockedGate.readiness.status).toBe("draft");
+    expect(blockedGate.readiness.reasons.map((r) => r.code)).toContain("IA_LOCAL_SURTAX_NOT_INCLUDED");
+    if (!blockedGate.ok) {
+      expect(blockedGate.response.status).toBe(422);
+      const body: ExportBlockedBody = await blockedGate.response.json();
+      expect(body.error).toBe(EXPORT_BLOCKED_ERROR);
+      expect(body.reasons.map((r) => r.code)).toContain("IA_LOCAL_SURTAX_NOT_INCLUDED");
+    }
+
+    const bypassGate = evaluateExportGate({ ...taxableIa, reviewedWarnings: ["IA_LOCAL_SURTAX_NOT_INCLUDED"] }, taxableRes);
+    expect(bypassGate.ok).toBe(false);
+    expect(bypassGate.readiness.reasons.map((r) => r.code)).toContain("IA_LOCAL_SURTAX_NOT_INCLUDED");
+
+    const zeroRateIa: TaxReturnInputDraft = { ...taxableIa, iaSchoolDistrictSurtaxRate: 0 };
+    const zeroRateRes = calculateReturn(zeroRateIa);
+    expect(zeroRateRes.state.warnings.map((w) => w.code)).not.toContain("IA_LOCAL_SURTAX_NOT_INCLUDED");
+    expect(evaluateExportGate(zeroRateIa, zeroRateRes).ok).toBe(true);
+
+    const zeroTaxableIa = cleanReturn({ state: "IA", w2s: [] });
+    const zeroTaxableRes = calculateReturn(zeroTaxableIa);
+    expect(zeroTaxableRes.invariants).toEqual([]);
+    expect(zeroTaxableRes.state.taxableIncomeCents).toBe(0);
+    expect(zeroTaxableRes.state.warnings.map((w) => w.code)).toContain("IA_LOCAL_SURTAX_NOT_INCLUDED");
+    expect(evaluateExportGate(zeroTaxableIa, zeroTaxableRes).ok).toBe(true);
   });
 });

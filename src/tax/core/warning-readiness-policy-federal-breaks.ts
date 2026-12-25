@@ -46,8 +46,20 @@ export const FEDERAL_BREAKS_WARNING_READINESS_POLICY = {
   },
   FORM_1098_MORTGAGE_LIMIT_REVIEW: { disposition: "advisory" },
   FORM_1098_SCHEDULE_A_MISMATCH: { disposition: "advisory" },
-  ISO_EXERCISES_BARGAIN_ELEMENT_MISMATCH: { disposition: "advisory" },
-  ISO_EXERCISES_INCOMPLETE_PRICES: { disposition: "advisory" },
+  ISO_EXERCISES_BARGAIN_ELEMENT_MISMATCH: {
+    disposition: "confirmable",
+    manualStep:
+      "Reconcile explicit isoBargainElementCents with your Form 3921 isoExercises totals for Form 6251 AMT, or confirm that your entered bargain element is accurate.",
+    confirmLabel: "Confirm as accurate",
+    confirmedSummary: "Form 3921 ISO bargain element override confirmed",
+  },
+  ISO_EXERCISES_INCOMPLETE_PRICES: {
+    disposition: "confirmable",
+    manualStep:
+      "Enter the missing Form 3921 exercise price and exercise-date FMV on flagged ISO exercise records, or confirm that the Form 6251 AMT bargain element is accurate.",
+    confirmLabel: "Confirm as accurate",
+    confirmedSummary: "Form 3921 ISO exercise prices and AMT bargain element confirmed",
+  },
   FORM_1099C_MIXED_BANKRUPTCY_CODES: { disposition: "advisory" },
   FORM_1099C_INSOLVENCY_REVIEW: { disposition: "advisory" },
   FORM_1099C_FORM_982_MISMATCH: { disposition: "advisory" },

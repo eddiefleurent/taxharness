@@ -10,8 +10,8 @@ function seNetCents(profitCents: number): number {
   return raw >= 40_000 ? raw : 0;
 }
 
-describe("W-2 Box 3 missing advisory warning with Schedule SE tax", () => {
-  it("property: fires advisory W2_BOX3_MISSING_WITH_SE_TAX iff included W-2 has Box 1 > 0, Box 3 == 0, and owner SE OASDI base > 0", () => {
+describe("W-2 Box 3 missing confirmable warning with Schedule SE tax", () => {
+  it("property: fires confirmable W2_BOX3_MISSING_WITH_SE_TAX iff included W-2 has Box 1 > 0, Box 3 == 0, and owner SE OASDI base > 0", () => {
     runProperty({
       name: "W-2 Box 3 blank/zero with positive Schedule SE OASDI base",
       runs: 150,
@@ -65,8 +65,8 @@ describe("W-2 Box 3 missing advisory warning with Schedule SE tax", () => {
     });
   });
 
-  it("is classified as advisory and does not trigger when only the other spouse has SE earnings", () => {
-    expect(warningReadinessPolicy("W2_BOX3_MISSING_WITH_SE_TAX")?.disposition).toBe("advisory");
+  it("is classified as confirmable and does not trigger when only the other spouse has SE earnings", () => {
+    expect(warningReadinessPolicy("W2_BOX3_MISSING_WITH_SE_TAX")?.disposition).toBe("confirmable");
     const mfjCrossOwner = calculateReturn({
       taxYear: 2025,
       filingStatus: "mfj",
