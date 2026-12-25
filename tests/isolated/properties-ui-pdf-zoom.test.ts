@@ -1,6 +1,7 @@
 import { Window } from "happy-dom";
 import { expect, it, vi } from "vitest";
 import { browserPdfRuntime, openBrowserPdfDocument } from "../../src/ui/upload/pdf-layout.js";
+import { appendMinimalXref } from "../helpers/hardening-harness.js";
 
 it("keeps oversized portrait and landscape previews within the canvas budget at every zoom step", async () => {
   const win = new Window();
@@ -21,7 +22,7 @@ it("keeps oversized portrait and landscape previews within the canvas budget at 
       destroy: async () => undefined,
     });
   const runtime = vi.spyOn(browserPdfRuntime, "loadPdfJs").mockResolvedValue({ getDocument });
-  const pdf = openBrowserPdfDocument(new Blob(["%PDF-1.4\nsynthetic\n%%EOF"], { type: "application/pdf" }));
+  const pdf = openBrowserPdfDocument(new Blob([appendMinimalXref(["%PDF-1.4\n% synthetic\n"])], { type: "application/pdf" }));
   try {
     const canvas = document.createElement("canvas");
     const signal = new AbortController().signal;

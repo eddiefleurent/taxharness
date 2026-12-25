@@ -97,8 +97,15 @@ export function concatBytes(parts: readonly Uint8Array[]): Uint8Array<ArrayBuffe
   return out;
 }
 
-export function wrapInDecoyCommentSpan(innerBeforeEndstream: Uint8Array, afterEndstream = "\nendobj\n%%EOF\n"): Uint8Array<ArrayBuffer> {
-  return concatBytes([
+export function appendMinimalXref(parts: readonly (Uint8Array | string)[], trailerEntries = ""): Uint8Array<ArrayBuffer> {
+  const body = concatBytes(parts.map((part) => (typeof part === "string" ? ascii(part) : part)));
+  const xrefOffset = body.byteLength;
+  const extra = trailerEntries ? ` ${trailerEntries}` : "";
+  return concatBytes([body, ascii(`xref\n0 1\n0000000000 65535 f \ntrailer\n<< /Size 1${extra} >>\nstartxref\n${xrefOffset}\n%%EOF\n`)]);
+}
+
+export function wrapInDecoyCommentSpan(innerBeforeEndstream: Uint8Array, afterEndstream = "\nendobj\n"): Uint8Array<ArrayBuffer> {
+  return appendMinimalXref([
     ascii(`%PDF-1.5\n% << /Type /ObjStm /Length ${innerBeforeEndstream.byteLength} >> stream\n`),
     innerBeforeEndstream,
     ascii(`endstream${afterEndstream}`),
@@ -106,7 +113,7 @@ export function wrapInDecoyCommentSpan(innerBeforeEndstream: Uint8Array, afterEn
 }
 
 export function wrapInDecoyLiteralStringDict(innerObj: Uint8Array): Uint8Array<ArrayBuffer> {
-  return concatBytes([ascii("%PDF-1.5\n% << /Type /ObjStm /Note (\n"), innerObj, ascii("\n% ) /Length 0 >> stream\n\nendstream\n%%EOF\n")]);
+  return appendMinimalXref([ascii("%PDF-1.5\n% << /Type /ObjStm /Note (\n"), innerObj, ascii("\n% ) /Length 0 >> stream\n\nendstream\n")]);
 }
 
 export const DECOY_PREFLIGHT_KINDS = [

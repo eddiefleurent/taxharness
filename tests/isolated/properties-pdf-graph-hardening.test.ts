@@ -131,35 +131,35 @@ describe("Page tree depth and widget page binding bounds", () => {
 });
 
 function buildAcroFormValuePdf(valueToken: string, widgetCount = 1): Uint8Array<ArrayBuffer> {
-  if (widgetCount <= 1) {
-    return ascii(
-      [
-        "%PDF-1.4",
-        "1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm 4 0 R >>\nendobj",
-        "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj",
-        "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [5 0 R] >>\nendobj",
-        "4 0 obj\n<< /Fields [5 0 R] >>\nendobj",
-        `5 0 obj\n<< /FT /Tx /T (f) /Subtype /Widget /Rect [10 10 190 40] /V ${valueToken} >>\nendobj`,
-        "trailer\n<< /Root 1 0 R >>\n%%EOF\n",
-      ].join("\n"),
-    );
+  const objects =
+    widgetCount <= 1
+      ? [
+          "1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm 4 0 R >>\nendobj\n",
+          "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
+          "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [5 0 R] >>\nendobj\n",
+          "4 0 obj\n<< /Fields [5 0 R] >>\nendobj\n",
+          `5 0 obj\n<< /FT /Tx /T (f) /Subtype /Widget /Rect [10 10 190 40] /V ${valueToken} >>\nendobj\n`,
+        ]
+      : [
+          "1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm 4 0 R >>\nendobj\n",
+          "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
+          `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [${Array.from({ length: widgetCount }, (_, i) => `${6 + i} 0 R`).join(" ")}] >>\nendobj\n`,
+          "4 0 obj\n<< /Fields [5 0 R] >>\nendobj\n",
+          `5 0 obj\n<< /FT /Tx /T (amplified) /V ${valueToken} /Kids [${Array.from({ length: widgetCount }, (_, i) => `${6 + i} 0 R`).join(" ")}] >>\nendobj\n`,
+          ...Array.from(
+            { length: widgetCount },
+            (_, i) => `${6 + i} 0 obj\n<< /Type /Annot /Subtype /Widget /Parent 5 0 R /Rect [10 10 100 30] >>\nendobj\n`,
+          ),
+        ];
+  const header = "%PDF-1.4\n";
+  let offset = header.length;
+  const rows = [`xref\n0 ${objects.length + 1}\n`, "0000000000 65535 f \n"];
+  for (const obj of objects) {
+    rows.push(`${String(offset).padStart(10, "0")} 00000 n \n`);
+    offset += obj.length;
   }
-  const kidRefs = Array.from({ length: widgetCount }, (_, i) => `${6 + i} 0 R`).join(" ");
-  const widgets = Array.from(
-    { length: widgetCount },
-    (_, i) => `${6 + i} 0 obj\n<< /Type /Annot /Subtype /Widget /Parent 5 0 R /Rect [10 10 100 30] >>\nendobj`,
-  );
   return ascii(
-    [
-      "%PDF-1.4",
-      "1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm 4 0 R >>\nendobj",
-      "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj",
-      `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [${kidRefs}] >>\nendobj`,
-      "4 0 obj\n<< /Fields [5 0 R] >>\nendobj",
-      `5 0 obj\n<< /FT /Tx /T (amplified) /V ${valueToken} /Kids [${kidRefs}] >>\nendobj`,
-      ...widgets,
-      "trailer\n<< /Root 1 0 R >>\n%%EOF\n",
-    ].join("\n"),
+    `${header}${objects.join("")}${rows.join("")}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${offset}\n%%EOF\n`,
   );
 }
 

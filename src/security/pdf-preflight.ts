@@ -381,17 +381,17 @@ export function preflightPdfStructure(bytes: Uint8Array, maxTotalBytes: number):
 }
 export async function preflightEncryptedPdfStructure(bytes: Uint8Array, maxTotalBytes: number): Promise<{ compressed: boolean }> {
   const structures = preflightStructureInternal(bytes, maxTotalBytes);
+  await validateXref(bytes, structures);
   await inflateSpans(
     bytes,
     structures.spans.filter((span) => span.kind === "XRef"),
     () => "unreadable",
   );
-  await validateXref(bytes, structures);
   return { compressed: structures.compressed };
 }
 export async function preflightPdfBytes(bytes: Uint8Array, maxTotalBytes: number): Promise<{ compressed: boolean }> {
   const structures = preflightStructureInternal(bytes, maxTotalBytes);
-  await inflateSpans(bytes, structures.spans, () => (hasEncryptDictionary(bytes) ? "encrypted" : "unreadable"));
   await validateXref(bytes, structures);
+  await inflateSpans(bytes, structures.spans, () => (hasEncryptDictionary(bytes) ? "encrypted" : "unreadable"));
   return { compressed: structures.compressed };
 }
