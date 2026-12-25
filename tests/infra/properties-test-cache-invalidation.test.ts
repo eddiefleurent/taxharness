@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -18,6 +18,19 @@ function workspace(files: Record<string, string>): string {
 function write(root: string, name: string, text: string): void {
   mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
   writeFileSync(path.join(root, name), text);
+}
+
+function findOnPath(name: string): string {
+  const extensions = process.platform === "win32" ? [".exe", ".cmd", ".bat", ""] : [""];
+  for (const entry of (process.env.PATH ?? "").split(path.delimiter)) {
+    const dir = entry.replace(/^"|"$/g, "");
+    if (!dir) continue;
+    for (const extension of extensions) {
+      const candidate = path.join(dir, `${name}${extension}`);
+      if (existsSync(candidate)) return candidate;
+    }
+  }
+  return name;
 }
 
 const BASE = {
@@ -152,7 +165,7 @@ describe("test cache invalidation scope", () => {
 
   it("resolves the real node binary version under Bun and falls back to unknown when node is absent", () => {
     expect(resolveNodeVersion()).toBe(process.version);
-    const bunBin = spawnSync("which", ["bun"], { encoding: "utf8" }).stdout.trim();
+    const bunBin = findOnPath("bun");
     const expectedNode = spawnSync("node", ["-v"], { encoding: "utf8" }).stdout.trim();
     const underBun = spawnSync(
       bunBin,
