@@ -330,6 +330,44 @@ describe("TXF secondary income box reconciliation by copy and line", () => {
     });
   });
 
+  it("merges omitted-P Box 8 N289 into N287, keeps explicit-payer N289 distinct, and allows standalone explicit-payer secondary boxes", () => {
+    const withOmittedExempt = parseTxf(
+      txfDocument([txfRecord(287, 40_000, { payer: "Ally Bank" }), txfRecord(289, 15_000), txfRecord(288, 5_000)], "Header Bank"),
+    );
+    expect(withOmittedExempt.warnings).toEqual([]);
+    expect(withOmittedExempt.form1099Ints).toHaveLength(1);
+    expect(withOmittedExempt.form1099Ints[0]).toMatchObject({
+      payer: "Ally Bank",
+      box1InterestCents: 40_000,
+      box3UsTreasuryInterestCents: 5_000,
+      box8TaxExemptInterestCents: 15_000,
+    });
+
+    const distinctExemptPayer = parseTxf(
+      txfDocument([txfRecord(287, 40_000, { payer: "Ally Bank" }), txfRecord(289, 25_000, { payer: "Muni Bond Fund" })], "Header Bank"),
+    );
+    expect(distinctExemptPayer.warnings).toEqual([]);
+    expect(distinctExemptPayer.form1099Ints).toHaveLength(2);
+
+    const standaloneExplicit = parseTxf(
+      txfDocument(
+        [
+          txfRecord(641, -850, { payer: "Foreign Bank" }),
+          txfRecord(290, 4_000, { payer: "Foreign Bank" }),
+          txfRecord(647, 12_000, { payer: "Global Fund" }),
+        ],
+        "Header Bank",
+      ),
+    );
+    expect(standaloneExplicit.warnings).toEqual([]);
+    expect(standaloneExplicit.form1099Ints).toMatchObject([
+      { payer: "Foreign Bank", box1InterestCents: 0, box6ForeignTaxPaidCents: 850, box9PrivateActivityBondInterestCents: 4_000 },
+    ]);
+    expect(standaloneExplicit.form1099Divs).toMatchObject([
+      { payer: "Global Fund", box1aOrdinaryDividendsCents: 0, box3NondividendDistributionsCents: 12_000 },
+    ]);
+  });
+
   it("enforces MAX_TXF_TOTALS before reconciliation even for secondary-only buckets", () => {
     const maxTotals = 2 * MAX_TAX_FORM_RECORDS;
     const records = [

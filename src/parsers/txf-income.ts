@@ -122,7 +122,7 @@ function reconcileIntBuckets(buckets: Map<string, IntBucket>, pushWarning: (mess
       if (primaries.length === 1 && primaries[0]) {
         mergeIntBucket(primaries[0], bucket);
         merged.add(bucket);
-      } else {
+      } else if (primaries.length > 1 || !bucket.hasExplicitPayer) {
         pushWarning(formatUnmergedWarning(bucket, primaries.length), true);
       }
     }
@@ -151,7 +151,7 @@ function reconcileDivBuckets(buckets: Map<string, DivBucket>, pushWarning: (mess
       if (candidates.length === 1 && candidates[0]) {
         mergeDivBucket(candidates[0], bucket);
         merged.add(bucket);
-      } else {
+      } else if (candidates.length > 1 || primaries.length > 0 || !bucket.hasExplicitPayer) {
         pushWarning(formatUnmergedWarning(bucket, candidates.length), true);
       }
     }

@@ -89,8 +89,12 @@ function verifyIncome(): number {
   });
   const text = exportTxf(input);
   const expected = [];
-  const readNumberField = (form: unknown, key: string): number =>
-    typeof form === "object" && form !== null && typeof Reflect.get(form, key) === "number" ? Number(Reflect.get(form, key)) : 0;
+function readNumberField(form: unknown, key: string): number {
+  if (typeof form !== "object" || form === null) return 0;
+  const val: unknown = Reflect.get(form, key);
+  return typeof val === "number" ? val : 0;
+}
+
   for (const [rows, boxes] of [
     [input.form1099Ints, interestBoxes],
     [input.form1099Divs, dividendBoxes],
@@ -101,13 +105,9 @@ function verifyIncome(): number {
     }
   }
   verifyWire(text, expected);
-  const orphanCount =
-    input.form1099Ints.slice(1).filter((r) => r.box1InterestCents === 0 && r.box8TaxExemptInterestCents === 0).length +
-    input.form1099Divs.slice(1).filter((r) => r.box1aOrdinaryDividendsCents === 0 && r.box2aCapitalGainDistCents === 0).length;
   for (const wire of [text, text.replaceAll("\r\n", "\n")]) {
     const parsed = parseTxf(wire);
-    assert.equal(parsed.warnings.length, orphanCount);
-    assert.ok(parsed.warnings.every((w) => /secondary box\(es\) .* have no matching primary form and require review$/.test(w)));
+    assert.deepEqual(parsed.warnings, []);
     for (const [rows, recovered, boxes] of [
       [input.form1099Ints.slice(1), parsed.form1099Ints, interestBoxes],
       [input.form1099Divs.slice(1), parsed.form1099Divs, dividendBoxes],
