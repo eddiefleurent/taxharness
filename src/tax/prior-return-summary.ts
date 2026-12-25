@@ -92,6 +92,9 @@ export const PriorSummaryInputSchema = z.strictObject({
 export type PriorSummaryInput = z.infer<typeof PriorSummaryInputSchema>;
 
 export function normalizePriorSummary(input: PriorSummaryInput): PriorYearReturnSummary {
+  const shortTermLossCarryforwardCents = input.shortTermLossCarryforwardCents ?? 0;
+  const longTermLossCarryforwardCents = input.longTermLossCarryforwardCents ?? 0;
+  const hasDeferredWash = (input.deferredWashSaleBasisCents ?? 0) > 0 || Boolean(input.deferredWashSaleLots?.length);
   return {
     source: input.source ?? "form_1040_text",
     ...(input.priorTaxYear !== undefined ? { priorTaxYear: input.priorTaxYear } : {}),
@@ -99,8 +102,8 @@ export function normalizePriorSummary(input: PriorSummaryInput): PriorYearReturn
     ...(input.dependentCount !== undefined ? { dependentCount: input.dependentCount } : {}),
     ...(input.agiCents !== undefined ? { agiCents: input.agiCents } : {}),
     ...(input.totalTaxCents !== undefined ? { totalTaxCents: input.totalTaxCents } : {}),
-    shortTermLossCarryforwardCents: input.shortTermLossCarryforwardCents ?? 0,
-    longTermLossCarryforwardCents: input.longTermLossCarryforwardCents ?? 0,
+    shortTermLossCarryforwardCents,
+    longTermLossCarryforwardCents,
     qbiLossCarryforwardCents: input.qbiLossCarryforwardCents ?? 0,
     charitableCarryoverCents: input.charitableCarryoverCents ?? 0,
     ...(input.deferredWashSaleBasisCents !== undefined && input.deferredWashSaleBasisCents > 0
@@ -108,7 +111,7 @@ export function normalizePriorSummary(input: PriorSummaryInput): PriorYearReturn
       : {}),
     ...(input.deferredWashSaleLots && input.deferredWashSaleLots.length > 0 ? { deferredWashSaleLots: input.deferredWashSaleLots } : {}),
     detectedPayers: input.detectedPayers ?? input.payers ?? [],
-    hadBrokerage: input.hadBrokerage ?? false,
+    hadBrokerage: input.hadBrokerage ?? (shortTermLossCarryforwardCents > 0 || longTermLossCarryforwardCents > 0 || hasDeferredWash),
     hadBankInterest: input.hadBankInterest ?? false,
     hadSideGig: input.hadSideGig ?? false,
     hadRetirement: input.hadRetirement ?? false,
@@ -119,6 +122,13 @@ export function priorSummaryFromFiledPacket(draft: FiledPacketDraft): PriorYearR
   const carry = draft.carryovers;
   const charity = carry?.charitableVintages?.map((v) => v.amountCents) ?? [];
   const deferred = carry?.deferredWashSaleLots;
+  const hasFiledBrokerageLine = draft.lines.some(
+    (row) =>
+      row.form === "Schedule D" ||
+      row.form === "Form 8949" ||
+      (row.form === "Form 1040" && /^7a?$/i.test(row.line.trim()) && row.amountCents !== 0) ||
+      (row.form === "Schedule B" && row.line.trim() === "6" && row.amountCents > 0),
+  );
   return normalizePriorSummary({
     source: "native_pdf",
     ...(draft.taxYear !== undefined && { priorTaxYear: draft.taxYear }),
@@ -133,6 +143,7 @@ export function priorSummaryFromFiledPacket(draft: FiledPacketDraft): PriorYearR
       deferredWashSaleLots: deferred,
       deferredWashSaleBasisCents: sumSafeCents(deferred.map((lot) => lot.basisAdjustmentCents)),
     }),
+    ...(hasFiledBrokerageLine ? { hadBrokerage: true } : {}),
   });
 }
 
@@ -300,10 +311,12 @@ export function parsePriorYear1040Text(
   const dependentCount = dependentsFrom(text);
   const agi = valueAfter(text, /(?:\bline\s*11\b|\badjusted gross income\b)/i, 11);
   const totalTax = valueAfter(text, /(?:\bline\s*24\b|\btotal tax\b)/i, 24);
-  const capital = valueAfter(text, /\bline\s*7\b(?:\s+capital gain(?: or loss)?|\s*[:|])|\bcapital gain or \(loss\)\b/i, 7);
+  const capital = valueAfter(text, /\bline\s*7a?\b(?:\s+capital gain(?: or loss)?|\s*[:|])|\bcapital gain or \(loss\)\b/i, 7);
   const interest = valueAfter(text, /\bline\s*2b\b(?:\s+taxable interest|\s*[:|])|\btaxable interest\b/i);
   const retirement = valueAfter(text, /\bline\s*[45][ab]\b(?:\s+[^\d:|]*|\s*[:|])|\b(?:ira distributions|pensions and annuities)\b/i);
   const carry = (label: RegExp): number => Math.abs(valueAfter(text, label) ?? 0);
+  const shortTermLossCarryforwardCents = carry(/\bshort[ -]term (?:capital )?loss carry(?:over|forward)\b/i);
+  const longTermLossCarryforwardCents = carry(/\blong[ -]term (?:capital )?loss carry(?:over|forward)\b/i);
   const summary: PriorYearReturnSummary = {
     source: "form_1040_text",
     ...(priorTaxYear !== undefined ? { priorTaxYear } : {}),
@@ -311,12 +324,16 @@ export function parsePriorYear1040Text(
     ...(dependentCount !== undefined ? { dependentCount } : {}),
     ...(agi !== undefined ? { agiCents: agi } : {}),
     ...(totalTax !== undefined && totalTax >= 0 ? { totalTaxCents: totalTax } : {}),
-    shortTermLossCarryforwardCents: carry(/\bshort[ -]term (?:capital )?loss carry(?:over|forward)\b/i),
-    longTermLossCarryforwardCents: carry(/\blong[ -]term (?:capital )?loss carry(?:over|forward)\b/i),
+    shortTermLossCarryforwardCents,
+    longTermLossCarryforwardCents,
     qbiLossCarryforwardCents: carry(/\b(?:qbi|qualified business income) loss carry(?:over|forward)\b/i),
     charitableCarryoverCents: carry(/\bcharitable (?:contribution )?carry(?:over|forward)\b/i),
     detectedPayers: detectPayers(text),
-    hadBrokerage: /\b(?:schedule\s*d|form\s*8949|1099\s*-\s*b|schedule\s*b[^\n]*dividends)\b/i.test(text) || (capital ?? 0) > 0,
+    hadBrokerage:
+      /\b(?:schedule\s*d|form\s*8949|1099\s*-\s*b|schedule\s*b[^\n]*dividends)\b/i.test(text) ||
+      (capital ?? 0) !== 0 ||
+      shortTermLossCarryforwardCents > 0 ||
+      longTermLossCarryforwardCents > 0,
     hadBankInterest: /\bschedule\s*b[^\n]*interest\b/i.test(text) || (interest ?? 0) > 0,
     hadSideGig: /\b(?:schedule\s*c|1099\s*-\s*nec)\b/i.test(text),
     hadRetirement: /\b1099\s*-\s*r\b/i.test(text) || (retirement !== undefined && retirement !== 0),

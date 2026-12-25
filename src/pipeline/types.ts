@@ -39,7 +39,6 @@ import type { FileIntakeTelemetry } from "./dedupe-intake-stats.js";
 import type { Native1099C, Native1099Ltc } from "./special-forms-assembly.js";
 
 export type { FileIntakeSourceKind, FileIntakeTelemetry } from "./dedupe-intake-stats.js";
-
 export const INGEST_STREAM_TYPE = "application/x-ndjson";
 export type IngestProgress =
   { stage: "preparing"; completed: number; total?: number } | { stage: "reading"; completed: number; total: number };
@@ -120,9 +119,7 @@ export type IngestDocument = IngestDocumentCommon &
   );
 
 export class MissingOpenRouterKeyError extends Error {}
-
 export { IngestRowLimitError } from "../parsers/index.js";
-
 export class IngestPageLimitError extends Error {
   constructor(readonly maxPages: number) {
     super("too_many_pages");
@@ -166,9 +163,11 @@ export type ReadonlyExtractedInfoRecordLists = {
   [K in keyof ExtractedInfoRecordLists]?: readonly ExtractedInfoRecordLists[K][number][];
 };
 
+export type SourceFormat = "csv" | "spreadsheet" | "txf" | "ai-pdf";
 export interface PdfSource {
   uploadIndex: number;
   physicalPage?: number;
+  format?: SourceFormat;
 }
 
 type OptionalRecordSourceKind =
@@ -180,13 +179,13 @@ type OptionalRecordSourceKind =
   | "formW2Gs"
   | "form1098Es"
   | "form1098s"
+  | "form1095As"
   | "form1099Qs"
   | "form1099SAs"
   | "ssa1099s"
   | "scheduleK1s";
 export type RecordSources = Record<"w2s" | "form1099Ints" | "form1099Divs" | "capitalLots", Partial<Record<number, PdfSource>>> &
   Partial<Record<OptionalRecordSourceKind, Partial<Record<number, PdfSource>>>>;
-
 interface PageAuditCommon {
   source?: PdfSource;
   filename: string;
@@ -343,13 +342,13 @@ export interface Native1095A {
   policyNumber?: string;
   recipientName?: string;
   accountLast4?: string;
+  ownerHint?: "primary" | "spouse" | "joint" | "unknown";
   corrected?: boolean;
   documentIndex?: number;
   pageIndex?: number;
   months: Array<{ month: number } & Form8962Month>;
-  annual: Form8962Month | undefined;
+  annual?: Form8962Month;
 }
-
 export interface NativeEducationHealth {
   form1098Ts: Native1098T[];
   form1095As: Native1095A[];

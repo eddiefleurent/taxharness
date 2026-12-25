@@ -145,6 +145,7 @@ export function registerEducationHealthMeta(
       lifecycle: record.corrected ? "corrected" : "normal",
       account: record.policyNumber?.trim() || record.accountLast4?.trim() || null,
       recipient: normalizeNativeRecipient(record.recipientName),
+      ...(record.ownerHint ? { ownerHint: record.ownerHint } : {}),
       documentIndex: location?.documentIndex ?? record.documentIndex ?? 0,
       pageIndex: location?.pageIndex ?? record.pageIndex ?? 0,
       ...(location?.source ? { source: location.source } : {}),

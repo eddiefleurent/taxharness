@@ -94,58 +94,78 @@ function spacedFormToken(segment: string, next: string): string | undefined {
   return undefined;
 }
 
-function pushFormToken(out: string[], form: string, includeBase: boolean): void {
-  out.push(form);
-  const parts = form.split("-");
-  const base = parts.find((part) => NUMERIC_PART_RE.test(part) && part.length > 1) ?? parts[0];
-  if (base && base.length > 1 && base !== form && (includeBase || !SPECIFIC_FORM_TOKENS.has(form))) out.push(base);
-}
-
 function isFormToken(token: string): boolean {
   return HYPHENATED_FORM_RE.test(token);
 }
 
 function splitCamelCase(text: string): string {
-  return text.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z]{2,})/g, "$1 $2");
+  return text.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z]{2})/g, "$1 $2");
 }
 
-function collectTokens(text: string, includeWholeHyphenated: boolean): string[] {
+function collectTokens(text: string, includeWholeHyphenated: boolean, maxUnique?: number): string[] {
   const out: string[] = [];
+  const seen = maxUnique === undefined ? undefined : new Set<string>();
+  const emit = (token: string): boolean => {
+    if (seen !== undefined && maxUnique !== undefined) {
+      if (seen.size >= maxUnique) return true;
+      if (!seen.has(token)) {
+        seen.add(token);
+        out.push(token);
+      }
+      return seen.size >= maxUnique;
+    }
+    out.push(token);
+    return false;
+  };
+  const emitForm = (form: string): boolean => {
+    if (emit(form)) return true;
+    const parts = form.split("-");
+    const base = parts.find((part) => NUMERIC_PART_RE.test(part) && part.length > 1) ?? parts[0];
+    if (base && base.length > 1 && base !== form && (includeWholeHyphenated || !SPECIFIC_FORM_TOKENS.has(form))) {
+      return emit(base);
+    }
+    return false;
+  };
   const lower = text.toLowerCase();
-  const segments = lower.match(SEGMENT_RE) ?? [];
-  for (let index = 0; index < segments.length; index++) {
-    const segment = segments[index];
-    if (segment === undefined) continue;
-    const next = segments[index + 1];
+  const pattern = new RegExp(SEGMENT_RE.source, "g");
+  let current = pattern.exec(lower)?.[0];
+  let next = current === undefined ? undefined : pattern.exec(lower)?.[0];
+  while (current !== undefined) {
     if (next !== undefined) {
-      const spaced = spacedFormToken(segment, next);
+      const spaced = spacedFormToken(current, next);
       if (spaced) {
-        pushFormToken(out, spaced, includeWholeHyphenated);
-        index++;
+        if (emitForm(spaced)) return out;
+        current = pattern.exec(lower)?.[0];
+        next = current === undefined ? undefined : pattern.exec(lower)?.[0];
         continue;
       }
     }
-    const form = normalizeFormToken(segment);
+    const form = normalizeFormToken(current);
     if (form) {
-      pushFormToken(out, form, includeWholeHyphenated);
-      continue;
-    }
-    if (segment.includes("-")) {
-      if (includeWholeHyphenated && segment.length > 1) out.push(segment);
-      for (const part of segment.split("-")) {
-        if (part.length > 1 && part !== "taxharness") out.push(part);
+      if (emitForm(form)) return out;
+    } else if (current.includes("-")) {
+      if (includeWholeHyphenated && current.length > 1 && emit(current)) return out;
+      let start = 0;
+      for (;;) {
+        const dash = current.indexOf("-", start);
+        const part = dash < 0 ? current.slice(start) : current.slice(start, dash);
+        if (part.length > 1 && part !== "taxharness" && emit(part)) return out;
+        if (dash < 0) break;
+        start = dash + 1;
       }
-      continue;
+    } else if (current.length > 1 && current !== "taxharness" && emit(current)) {
+      return out;
     }
-    if (segment.length > 1 && segment !== "taxharness") out.push(segment);
+    current = next;
+    next = current === undefined ? undefined : pattern.exec(lower)?.[0];
   }
   return out;
 }
 
+const MAX_QUERY_TOKENS = 32;
+
 function tokenizeQuery(query: string): string[] {
-  const unique = new Set<string>();
-  for (const token of collectTokens(splitCamelCase(query), false)) unique.add(token);
-  return [...unique];
+  return collectTokens(splitCamelCase(query), false, MAX_QUERY_TOKENS);
 }
 
 function indexField(text: string): Set<string> {

@@ -82,8 +82,9 @@ def _ordered_federal_groups() -> dict[str, list[str]]:
             "const changeCents = basisChangeCents(lot);",
             "return changeCents === 0 ? 0 : -changeCents;",
             'const hasWashCode = (code: string | undefined): boolean => code?.includes("W") === true;',
-            "export const uncodedAdjustmentIsWash = (lot: CapitalLot): boolean =>",
-            "lot.adjustmentCents === lot.washSaleDisallowedCents;",
+            "export const uncodedAdjustmentIsWash = (lot: CapitalLot): boolean => "
+            "lot.adjustmentCents !== undefined && lot.adjustmentCode === undefined && "
+            "lot.washSaleDisallowedCents > 0 && lot.adjustmentCents === lot.washSaleDisallowedCents;",
             "export function effectiveWashSaleCents(lot: CapitalLot): number {",
             "if (uncodedAdjustmentIsWash(lot)) return 0;",
             'if (lot.adjustmentCents !== undefined && lot.adjustmentCode !== "W" && hasWashCode(lot.adjustmentCode)) {',

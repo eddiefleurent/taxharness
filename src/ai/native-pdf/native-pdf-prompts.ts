@@ -198,7 +198,7 @@ FORM-SPECIFIC NOTES
   only when this page (or an attached schedule printed on it) explicitly labels that carryover/carryforward
   amount; copy the printed amount as shown (parenthesized loss as negative). "detectedPayers": payer/broker/
   bank names explicitly printed on this page (e.g. Schedule B/D headings), omit if none. Flags, from what is
-  printed on this page only: "hadBrokerage" (Schedule D, Form 8949, 1099-B, or a positive capital gain),
+  printed on this page only: "hadBrokerage" (Schedule D, Form 8949, 1099-B, a nonzero capital gain or loss, or a capital loss carryforward),
   "hadBankInterest" (Schedule B interest or positive taxable interest), "hadSideGig" (Schedule C or 1099-NEC),
   "hadRetirement" (1099-R or a retirement distribution amount). Omit a flag unless printed evidence supports it.
   Instructions for Form 1040 are "instructions" pages with NO "priorYearForm1040".
