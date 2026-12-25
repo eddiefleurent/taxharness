@@ -1,4 +1,7 @@
-import { studentLoanExclusionAddBackCents } from "../../src/tax/core/individual-adjustments.ts";
+import {
+  socialSecurityExclusionAddBackCents,
+  studentLoanExclusionAddBackCents,
+} from "../../src/tax/core/individual-adjustments.ts";
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
 import { taxParamsFor } from "../../src/tax/core/params.ts";
 import { Form6781InputSchema, Form982InputSchema, NolCarryforwardInputSchema, Section1244InputSchema, TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
@@ -346,6 +349,28 @@ export function runLossAmendment(extraForms) {
           },
         },
         c.f8815Applied,
+        math,
+      );
+      return { addBackCents };
+    }
+    if (c.kind === "socialSecurity") {
+      const addBackCents = socialSecurityExclusionAddBackCents(
+        {
+          iraDeduction: {
+            excludedSavingsBondInterestCents: c.iraBond,
+            excludedEmployerAdoptionBenefitsCents: c.iraAdopt,
+          },
+          form8815: {
+            totalProceedsCents: c.f8815Proc,
+            interestRedeemedCents: c.f8815Int,
+            qualifiedHigherEducationExpensesCents: c.f8815Qual,
+            excludedEmployerAdoptionBenefitsCents: c.f8815Adopt,
+          },
+          form8582MagiAdjustments: {
+            excludedSavingsBondInterestCents: c.f8582Bond,
+            excludedEmployerAdoptionBenefitsCents: c.f8582Adopt,
+          },
+        },
         math,
       );
       return { addBackCents };

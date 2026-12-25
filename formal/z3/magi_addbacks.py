@@ -46,6 +46,36 @@ def student_loan_addback_model(
     }
 
 
+def social_security_addback_model(
+    ira_bond,
+    f8582_bond,
+    f8815_proc,
+    f8815_int,
+    f8815_qual,
+    ira_adopt,
+    f8815_adopt,
+    f8582_adopt,
+    mode: str,
+    *,
+    omit_bond_when_f8815_active: bool = True,
+    dedupe_adoption_max: bool = True,
+):
+    manual_bond = _max2(_line_nonneg(ira_bond, mode), _line_nonneg(f8582_bond, mode))
+    has_8815 = Or(
+        _line_nonneg(f8815_proc, mode) > 0,
+        _line_nonneg(f8815_int, mode) > 0,
+        _line_nonneg(f8815_qual, mode) > 0,
+    )
+    savings_bond = If(has_8815, IntVal(0), manual_bond) if omit_bond_when_f8815_active else manual_bond
+    a_ira = _line_nonneg(ira_adopt, mode)
+    a_8815 = _line_nonneg(f8815_adopt, mode)
+    a_8582 = _line_nonneg(f8582_adopt, mode)
+    adoption = _max3(a_ira, a_8815, a_8582) if dedupe_adoption_max else (a_ira + a_8815 + a_8582)
+    return {
+        "addBackCents": savings_bond + adoption,
+    }
+
+
 def ira_magi_overlap_model(
     base_magi,
     ira_bond,
@@ -121,6 +151,19 @@ def magi_addbacks_expected(case: dict) -> dict:
             mode,
         )
         return concrete_cents(res)
+    if case["kind"] == "socialSecurity":
+        res = social_security_addback_model(
+            IntVal(case.get("iraBond", 0)),
+            IntVal(case.get("f8582Bond", 0)),
+            IntVal(case.get("f8815Proc", 0)),
+            IntVal(case.get("f8815Int", 0)),
+            IntVal(case.get("f8815Qual", 0)),
+            IntVal(case.get("iraAdopt", 0)),
+            IntVal(case.get("f8815Adopt", 0)),
+            IntVal(case.get("f8582Adopt", 0)),
+            mode,
+        )
+        return concrete_cents(res)
     if case["kind"] == "iraRothPhaseout":
         res = ira_roth_phaseout_model(
             IntVal(case["capCents"]),
@@ -164,6 +207,18 @@ def magi_addbacks_sync_cases() -> list[dict]:
                 iraBond=0, f8582Bond=250_049,
                 f8815Proc=0, f8815Int=0, f8815Qual=100_000, f8815Applied=0,
                 iraAdopt=0, f8815Adopt=0, f8582Adopt=150_050,
+            ),
+            dict(
+                kind="socialSecurity", mode=mode,
+                iraBond=500_050, f8582Bond=300_000,
+                f8815Proc=0, f8815Int=0, f8815Qual=0,
+                iraAdopt=200_050, f8815Adopt=350_050, f8582Adopt=100_000,
+            ),
+            dict(
+                kind="socialSecurity", mode=mode,
+                iraBond=500_050, f8582Bond=300_000,
+                f8815Proc=400_000, f8815Int=120_000, f8815Qual=250_000,
+                iraAdopt=100_000, f8815Adopt=200_050, f8582Adopt=300_050,
             ),
             dict(
                 kind="iraMagiOverlap", mode=mode, hasForm8815=True,
@@ -211,6 +266,18 @@ def prove_magi_addbacks(prove, expect_counterexample) -> None:
                 )),
             ],
         )
+        ss = social_security_addback_model(ib, fb, fp, fi, fq, ia, f8a, f5a, mode)
+        prove(
+            f"social-security MAGI add-backs {mode} Form 8815 non-double-counting and adoption max-deduplication",
+            [
+                *dom,
+                Not(And(
+                    ss["addBackCents"] >= 0,
+                    Implies(has_8815, ss["addBackCents"] == max_adopt),
+                    Implies(Not(has_8815), ss["addBackCents"] == _max2(_line_nonneg(ib, mode), _line_nonneg(fb, mode)) + max_adopt),
+                )),
+            ],
+        )
         ira = ira_magi_overlap_model(bm, ib, fi, fp, ia, f8a, f5a, mode)
         f8815_cap = _min2(_line_nonneg(fi, mode), _line_nonneg(fp, mode))
         prove(
@@ -225,6 +292,13 @@ def prove_magi_addbacks(prove, expect_counterexample) -> None:
             ],
         )
 
+    bad_ss_8815 = social_security_addback_model(
+        ib, fb, fp, fi, fq, ia, f8a, f5a, "cents", omit_bond_when_f8815_active=False,
+    )
+    expect_counterexample(
+        "social-security MAGI add-back mutant double-counting manual savings bond interest when Form 8815 is active",
+        [*dom, fp > 0, ib > 0, bad_ss_8815["addBackCents"] > _max3(ia, f8a, f5a)],
+    )
     bad_sl_8815 = student_loan_addback_model(
         ib, fb, fp, fi, fq, fa, ia, f8a, f5a, "cents", use_f8815_when_active=False,
     )
