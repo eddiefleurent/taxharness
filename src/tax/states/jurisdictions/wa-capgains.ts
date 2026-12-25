@@ -72,12 +72,10 @@ function computeWaCapitalGains(
   const deductionCents = waCapitalGainsDeductionCents(input, math);
   const federalLossCents = line(input.priorLongTermLossCarryforwardCents);
   const post2021LossCarryforwardCents =
-    grossLongTermOverrideCents !== undefined || input.taxYear === 2022
-      ? 0
-      : Math.min(federalLossCents, line(input.waPost2021LossCarryforwardCents ?? 0));
+    input.taxYear === 2022 ? 0 : Math.min(federalLossCents, line(input.waPost2021LossCarryforwardCents ?? 0));
   const grossLongTermCents =
     grossLongTermOverrideCents !== undefined
-      ? Math.max(0, line(grossLongTermOverrideCents))
+      ? Math.max(0, sumSafeCents([Math.max(0, line(grossLongTermOverrideCents)), -post2021LossCarryforwardCents]))
       : input.waPost2021LossCarryforwardCents === undefined
         ? Math.max(federal.netLongTermGainLossCents, waCurrentYearNetLongTermGainCents(input))
         : sumSafeCents([federal.netLongTermGainLossCents, federalLossCents, -post2021LossCarryforwardCents]);
@@ -204,17 +202,21 @@ export const WA_STATE_MODULE: StateModule<"WA"> = {
           entry.stateSourceIncomeCents !== undefined ? federal.agiCents : Math.max(0, wa.grossLongTermCents),
         sourcedIncomeCents: (entry) => entry.stateSourceIncomeCents ?? entry.stateSourceLongTermCapitalGainCents,
         ratioScale: 10_000n,
-        calculate(entry) {
-          const partWa =
-            entry.stateSourceLongTermCapitalGainCents !== undefined
-              ? computeWaCapitalGains(input, federal, math, entry.stateSourceLongTermCapitalGainCents)
-              : wa;
+        calculate(entry, ratio) {
+          const hasExplicitLtcg = entry.stateSourceLongTermCapitalGainCents !== undefined;
+          const worldwidePreCarryforwardLtcgCents = Math.max(0, sumSafeCents([wa.grossLongTermCents, wa.post2021LossCarryforwardCents]));
+          const allocatedLtcgCents = hasExplicitLtcg
+            ? entry.stateSourceLongTermCapitalGainCents
+            : math.applyRationalRate(worldwidePreCarryforwardLtcgCents, ratio.num, ratio.den);
+          const partWa = computeWaCapitalGains(input, federal, math, allocatedLtcgCents);
           const partWarnings = waCapitalGainsWarningsFor(scoped, partWa);
           const partWarningCodes = new Set(partWarnings.map((w) => w.code));
           const residentWarningCodes = new Set(waCapitalGainsWarningsFor(scoped, wa).map((w) => w.code));
-          const excludeResidentWarningCodes = (["WA_CAPITAL_GAINS_EXCISE_TAX", "WA_CAPITAL_GAINS_MFS_DEDUCTION_SHARED"] as const).filter(
-            (code) => residentWarningCodes.has(code) && !partWarningCodes.has(code),
-          );
+          const excludeResidentWarningCodes = hasExplicitLtcg
+            ? (["WA_CAPITAL_GAINS_EXCISE_TAX", "WA_CAPITAL_GAINS_MFS_DEDUCTION_SHARED"] as const).filter(
+                (code) => residentWarningCodes.has(code) && !partWarningCodes.has(code),
+              )
+            : [];
           const addedWarnings = partWarnings.filter((w) => !residentWarningCodes.has(w.code));
           return {
             formName: "Washington Capital Gains Excise Tax Return",

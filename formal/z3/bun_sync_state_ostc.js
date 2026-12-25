@@ -88,6 +88,62 @@ if (request.op === "facts") {
     }
   }
   console.log(request.rows.length);
+} else if (request.op === "check_wa_invariance") {
+  for (const mode of request.modes) {
+    const baseInput = {
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "CA",
+      roundingMode: mode,
+      waCapitalGainsConfirmed: true,
+      w2s: [
+        { id: "w-ca", employer: "CA Co", owner: "primary", state: "CA", box1WagesCents: 12_000_000, box2FedWithheldCents: 0 },
+        { id: "w-ny", employer: "NY Co", owner: "primary", state: "NY", box1WagesCents: 8_000_000, box2FedWithheldCents: 0 },
+      ],
+      capitalLots: [
+        {
+          id: "wa-lt",
+          source: "1099-b",
+          broker: "Broker",
+          description: "WA tangible capital asset",
+          term: "long",
+          proceedsCents: 40_000_000,
+          costBasisCents: 0,
+        },
+      ],
+    };
+    const withoutWa = calculateReturn({
+      ...baseInput,
+      partYearStates: [
+        { state: "CA", residency: "full_year" },
+        { state: "NY", residency: "nonresident", stateSourceIncomeCents: 8_000_000 },
+      ],
+    });
+    const withWa = calculateReturn({
+      ...baseInput,
+      partYearStates: [
+        { state: "CA", residency: "full_year" },
+        { state: "NY", residency: "nonresident", stateSourceIncomeCents: 8_000_000 },
+        { state: "WA", residency: "nonresident", stateSourceLongTermCapitalGainCents: 40_000_000 },
+      ],
+    });
+    const caBase = withoutWa.stateReturns?.find((row) => row.code === "CA");
+    const caWithWa = withWa.stateReturns?.find((row) => row.code === "CA");
+    const waRow = withWa.stateReturns?.find((row) => row.code === "WA");
+    if (
+      !caBase ||
+      !caWithWa ||
+      !waRow ||
+      caBase.otherStateTaxCreditCents <= 0 ||
+      caWithWa.otherStateTaxCreditCents !== caBase.otherStateTaxCreditCents ||
+      caWithWa.otherStateTaxCredits.length !== 1 ||
+      caWithWa.otherStateTaxCredits[0]?.otherState !== "NY" ||
+      waRow.ostcEligibleTaxCents !== 0
+    ) {
+      throw new Error(`WA nonresident altered CA/NY OSTC in ${mode} mode`);
+    }
+  }
+  console.log(request.modes.length);
 } else {
   throw new Error("Unknown OSTC replay operation");
 }

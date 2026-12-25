@@ -297,16 +297,20 @@ export function computeOtherStateTaxCredits(
   const wageOnly = isWageOnlyIncome(input, federal);
 
   if (nonresidents.length > 0) {
-    const totalRes = residents.reduce((total, row) => addR(total, row.ratio), ZERO);
-    const totalNr = nonresidents.reduce((total, row) => (row.reciprocity?.exempt ? total : addR(total, row.ratio)), ZERO);
+    const incomeResidents = residents.filter((row) => !EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(row.entry.state));
+    const incomeNonresidents = nonresidents.filter((row) => !EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(row.entry.state));
+    const totalRes = incomeResidents.reduce((total, row) => addR(total, row.ratio), ZERO);
+    const totalNr = incomeNonresidents.reduce((total, row) => (row.reciprocity?.exempt ? total : addR(total, row.ratio)), ZERO);
     const excess = subR(addR(totalRes, totalNr), ONE);
     const totalOverlap = totalRes.num > 0n && totalNr.num > 0n ? minR(maxR(excess, ZERO), minR(totalRes, totalNr)) : ZERO;
-    const singleNr = nonresidents.length === 1;
-    const singleRes = residents.length === 1;
+    const singleNr = incomeNonresidents.length === 1;
+    const singleRes = incomeResidents.length === 1;
 
     for (const res of residents) {
-      const resShare = totalRes.num > 0n ? divR(res.ratio, totalRes) : ZERO;
+      const resExcluded = EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(res.entry.state);
+      const resShare = !resExcluded && totalRes.num > 0n ? divR(res.ratio, totalRes) : ZERO;
       for (const nr of nonresidents) {
+        const nrExcluded = EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(nr.entry.state);
         const reverseCredit = isReverseCreditPair(res.entry.state, nr.entry.state);
         const explicit = resolveExplicitOstc(res, nr, singleNr, singleRes);
         const hasExplicit =
@@ -316,7 +320,7 @@ export function computeOtherStateTaxCredits(
         if (!reverseCredit && !hasExplicit && (wageOnly || nr.reciprocity?.exempt) && hasWageReciprocity(res.entry.state, nr.entry.state))
           continue;
         const overlap =
-          totalOverlap.num > 0n && resShare.num > 0n && totalNr.num > 0n
+          !resExcluded && !nrExcluded && totalOverlap.num > 0n && resShare.num > 0n && totalNr.num > 0n
             ? mulR(totalOverlap, mulR(resShare, divR(nr.ratio, totalNr)))
             : ZERO;
         evaluateOstcPair(
@@ -337,7 +341,7 @@ export function computeOtherStateTaxCredits(
     const incomePartYears = partYears.filter((row) => !EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(row.entry.state));
     const totalPy = incomePartYears.reduce((total, row) => addR(total, row.ratio), ZERO);
     const pyExcess = maxR(subR(totalPy, ONE), ZERO);
-    const singlePyPair = partYears.length === 2;
+    const singlePyPair = incomePartYears.length === 2;
     for (let i = 0; i < partYears.length; i++) {
       for (let j = i + 1; j < partYears.length; j++) {
         const a = partYears[i];

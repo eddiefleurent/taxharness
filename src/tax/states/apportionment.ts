@@ -47,7 +47,8 @@ function buildStatePresentation(
   const { entry, state, nc, apportionmentRatio, taxableIncomeCents, apportionedTaxBeforeCreditsCents, totalPaymentsCents } = row;
   if (
     state.formName === null ||
-    (state.status !== "calculated" && !(row.statutory !== undefined && apportionedTaxBeforeCreditsCents > 0))
+    (state.status !== "calculated" &&
+      !(row.statutory !== undefined && (apportionedTaxBeforeCreditsCents > 0 || totalPaymentsCents > 0 || balanceCents > 0)))
   ) {
     return { formName: null, lines: [] };
   }
@@ -312,7 +313,10 @@ export function calculateApportionedStateReturns(
     const settledReturn = applyPtetCreditSettlement(
       {
         ...baseState,
-        status: postOstc.state.status === "no_income_tax" && totalTaxCents > 0 ? "calculated" : postOstc.state.status,
+        status:
+          postOstc.state.status === "no_income_tax" && (totalTaxCents > 0 || (presentation.formName !== null && totalPaymentsCents > 0))
+            ? "calculated"
+            : postOstc.state.status,
         ...(wiredAddback > 0 && { ptetAddbackCents: wiredAddback }),
         ...(wiredExclusion > 0 && { ptetExclusionCents: wiredExclusion }),
         ...(resolvedLocalTax !== undefined && { localTaxCents: resolvedLocalTax }),

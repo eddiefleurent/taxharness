@@ -131,4 +131,6 @@ def replay_state_ostc():
             raise CheckError(3, f"OSTC replay does not distinguish {mutant} cap mutant")
     if _bun(dict(op="check", rows=rows)) != len(vectors):
         raise CheckError(3, "OSTC incomplete engine comparisons")
-    print(f"  State OSTC replay: {len(vectors)} full-return cases")
+    if _bun(dict(op="check_wa_invariance", modes=list(ROUNDING_MODES))) != len(ROUNDING_MODES):
+        raise CheckError(3, "OSTC WA nonresident invariance check failed")
+    print(f"  State OSTC replay: {len(vectors)} full-return cases + {len(ROUNDING_MODES)} WA overlap-invariance cases")
