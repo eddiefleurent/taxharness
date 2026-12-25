@@ -183,6 +183,7 @@ def check_coverage_ratchet(
     full_runner_imports: dict[str, frozenset[str]] | None = None,
     facade_indirect_allowlist: frozenset[str] = ENGINE_FACADE_INDIRECT_ALLOWLIST,
     facade_indirect_baseline: frozenset[str] = ENGINE_FACADE_INDIRECT_ALLOWLIST,
+    indicator_cache: dict[Path, frozenset[str]] | None = None,
 ) -> None:
     """Fail on unanchored calculators, stale/redundant exemptions, or anchored files lacking valid Z3 proof tasks or Bun sync runners."""
     discovered = _discover_federal_tax_files(root) if files is None else list(files)
@@ -221,7 +222,7 @@ def check_coverage_ratchet(
     if state_overlap:
         problems.append(f"state file(s) both non-computational and backlog: {', '.join(state_overlap)}")
 
-    problems.extend(audit_non_computational_allowlist(allowlist | state_allowlist, root=root, sources=allowlist_sources, exceptions=allowlist_exceptions))
+    problems.extend(audit_non_computational_allowlist(allowlist | state_allowlist, root=root, sources=allowlist_sources, exceptions=allowlist_exceptions, indicator_cache=indicator_cache))
 
     all_anchored = anchored | state_anchored
     vmap = ANCHORED_FILE_VERIFICATION if verification_map is None else verification_map
@@ -333,7 +334,7 @@ def self_test_coverage_ratchet(ordered: dict[str, list[str]]) -> None:
     full_reach: dict[str, frozenset[str]] = {}
     tasks = discover_registered_proof_tasks()
     task_runners = discover_task_runners(import_cache=es_cache)
-    shared = dict(registered_tasks=tasks, task_runners=task_runners, import_cache=es_cache, runner_imports=runner_reach, full_runner_imports=full_reach)
+    shared = dict(registered_tasks=tasks, task_runners=task_runners, import_cache=es_cache, runner_imports=runner_reach, full_runner_imports=full_reach, indicator_cache={})
     check_coverage_ratchet(ordered, **shared)
     files = _discover_federal_tax_files()
     dummy = "src/tax/dummy-unanchored-calculator.ts"
