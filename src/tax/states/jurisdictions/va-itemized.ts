@@ -2,7 +2,7 @@ import { d } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
 import { mulRateHalfUp, sumSafeCents } from "../../core/money.js";
 import type { FilingStatus, TaxReturnInput, TaxYear } from "../../core/schemas.js";
-import { federalSaltCapCents } from "../brackets.js";
+import { federalSaltCapCents, resolveStateScheduleAComponents } from "../brackets.js";
 import type { StateFederalContext } from "../types.js";
 
 const VA_LIMITED_ITEMIZED_THRESHOLDS: Record<TaxYear, Record<FilingStatus | "qss", number>> = {
@@ -18,27 +18,25 @@ export function virginiaItemizedDeductionCents(input: TaxReturnInput, federal: S
   if (!sch) return 0;
   const { line, applyRationalRate } = math;
   const agiCents = Math.max(0, line(federal.agiCents));
-  const medicalCents = Math.max(0, sumSafeCents([line(sch.medicalExpensesCents), -applyRationalRate(agiCents, 1n, 10n)]));
+  const components = resolveStateScheduleAComponents(input, agiCents, math, federal);
+  if (!components) return 0;
+  const medicalCents = Math.max(0, sumSafeCents([components.grossMedicalCents, -applyRationalRate(agiCents, 1n, 10n)]));
   const salesTaxCents = line(sch.stateAndLocalGeneralSalesTaxCents ?? 0);
   const stateIncomeTaxCents = line(sch.stateAndLocalTaxesCents);
   const salesElected = salesTaxCents > stateIncomeTaxCents;
-  const agiForSaltCents = Math.max(0, line(federal.agiCents));
-  const vaSaltCapCents = federalSaltCapCents(input, agiForSaltCents, math);
+  const vaSaltCapCents = federalSaltCapCents(input, agiCents, math);
   const line5aCents = Math.min(salesElected ? salesTaxCents : stateIncomeTaxCents, vaSaltCapCents);
   const realEstateCents = line(sch.realEstateTaxesCents ?? 0);
   const personalPropertyCents = line(sch.personalPropertyTaxesCents ?? 0);
-  const otherTaxesCents = line(sch.otherTaxesCents ?? 0);
-  const mortgageCents = line(sch.mortgageInterestCents);
-  const investmentCents = line(federal.investmentInterestCents ?? sch.investmentInterest?.expensesCents ?? 0);
+  const otherTaxesCents = components.otherTaxesCents;
+  const mortgageCents = components.mortgageInterestCents;
+  const investmentCents = line(federal.investmentInterestCents ?? components.investmentInterestCents);
   const charityCents = line(
-    federal.charitableDeductionCents ?? sumSafeCents([line(sch.charitableCashCents), line(sch.charitableNonCashCents)]),
+    federal.charitableDeductionCents ?? sumSafeCents([components.charitableCashCents, components.charitableNonCashCents]),
   );
   const casualtyCents = line(federal.casualtyAndDisasterLossCents ?? input.qualifiedDisasterLossCents ?? 0);
-  const gamblingCents = Math.min(
-    line(sch.gamblingLossesCents ?? 0),
-    line(federal.gamblingWinningsCents ?? input.gamblingWinningsCents ?? 0),
-  );
-  const otherCents = line(sch.otherItemizedCents);
+  const gamblingCents = components.gamblingLossesCents;
+  const otherCents = components.otherItemizedCents;
   const totalLine17Cents = sumSafeCents([
     medicalCents,
     line5aCents,

@@ -18,7 +18,7 @@ import { form2555AgiItems } from "./form-2555.js";
 import { applyScheduleEDepreciation } from "./form-4562.js";
 import { applyForm5329IraExcessParts, calculateRetirementWithForm5329 } from "./form-5329.js";
 import { computeTaxableRothConversionCents } from "./form-5329-ira-excess.js";
-import { applyForm8815Exclusion } from "./form-8815.js";
+import { applyForm8815Exclusion, form8815InputWithKnownAge } from "./form-8815.js";
 import { calculateAcceleratedDeathBenefits } from "./health-exclusions.js";
 import { calculateIraDeduction, type IraCompensationContext } from "./ira-deduction.js";
 import { limitPassiveLossWithSection1231 } from "./pass-through-gains.js";
@@ -246,7 +246,7 @@ export function calculateFederalAdjustedIncome(
       -specialAboveLineCents,
     ]);
     const f8815 = applyForm8815Exclusion(
-      input.form8815,
+      form8815InputWithKnownAge(input, params.includesSpouseWages),
       params,
       magiBeforeStudentLoanCents,
       sources,

@@ -11,7 +11,9 @@ import {
   isJointSpouseReturn,
   isQss,
   positiveNetLongTermGainCents,
+  pre2018MortgageInterestDetail,
   resolveStateDeduction,
+  resolveStateScheduleAComponents,
   seniorCount,
   stateItemizedDeductionCents,
   taxableAfter,
@@ -189,8 +191,19 @@ const AR_RESIDENT_MODULE: StateModule<"AR"> = {
     const { netAgiCents, muni } = ar;
     const stdDedPerFilerCents = d(STANDARD_DEDUCTION_DOLLARS[input.taxYear]);
     const standardDeductionCents = stdDedPerFilerCents * filerCount(input);
-    const itemizedDeductionCents = input.scheduleA ? stateItemizedDeductionCents(input, netAgiCents) : 0;
+    const components = resolveStateScheduleAComponents(input, federal.agiCents, math, federal);
+    const arMortgageDetail = components ? pre2018MortgageInterestDetail(input, components, math, true) : undefined;
+    const itemizedDeductionCents = input.scheduleA
+      ? stateItemizedDeductionCents(input, netAgiCents, { federal, math, mortgageMode: "pre2018", gamblingMode: "uncapped90" })
+      : 0;
     const { deductionCents, usedItemized: itemizing } = resolveStateDeduction(input, standardDeductionCents, itemizedDeductionCents);
+    const arMortgageOriginationChanges =
+      Boolean(arMortgageDetail?.hasUnverifiedPre1987Debt) &&
+      resolveStateDeduction(
+        input,
+        standardDeductionCents,
+        sumSafeCents([itemizedDeductionCents, arMortgageDetail?.uncappedCents ?? 0, -(arMortgageDetail?.allowedCents ?? 0)]),
+      ).deductionCents !== deductionCents;
     const taxableIncomeCents = taxableAfter(netAgiCents, deductionCents);
     const mfjTaxCents = taxBeforeCreditCents(taxableIncomeCents, input.taxYear);
     const mfjAdditionalCreditCents = arAdditionalQualifiedCreditCents(input.taxYear, filerCount(input), taxableIncomeCents);
@@ -285,6 +298,15 @@ const AR_RESIDENT_MODULE: StateModule<"AR"> = {
       stateNamedPaymentLines: { withholding: "15", refund: "21", owed: "20" },
       warnings: [
         ...muni.muniInterestWarnings,
+        ...(arMortgageOriginationChanges
+          ? [
+              {
+                code: "AR_MORTGAGE_ORIGINATION_REVIEW" as const,
+                message:
+                  "Arkansas Form AR3 capped mortgage interest at the pre-2018 $1,000,000 ($500,000 MFS) limit (Ark. Code 26-51-415), but loan origination dates were not provided to verify October 13, 1987 grandfathering or home-equity rules.",
+              },
+            ]
+          : []),
         ...(lowIncomeCreditCents > 0 &&
         includedSsa1099s(
           input.ssa1099s,

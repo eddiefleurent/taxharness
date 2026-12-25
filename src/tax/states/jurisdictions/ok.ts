@@ -13,6 +13,7 @@ import {
   isJointSpouseReturn,
   isMfsMandatoryItemized,
   type ProgressiveBracket,
+  resolveStateScheduleAComponents,
   seniorCount,
   splitRefundableCredits,
   stateItemizedDeductionCents,
@@ -116,18 +117,30 @@ function okSalesTaxReliefCreditCents(input: TaxReturnInput, federal: StateFedera
   return householdIncomeCents <= thresholdCents ? d(40) * exemptions : 0;
 }
 
-function okItemizedDeductionCents(input: TaxReturnInput, okAgiCents: number): number {
+function okItemizedDeductionCents(input: TaxReturnInput, okAgiCents: number, federal: StateFederalContext, math: LineMath): number {
   const sch = input.scheduleA;
   if (!sch) return 0;
+  const components = resolveStateScheduleAComponents(input, federal.agiCents, math, federal);
+  if (!components) return 0;
   const medicalAndCharityCents = stateItemizedDeductionCents(input, okAgiCents, {
+    federal,
+    math,
     mortgageCapCents: 0,
     includeRealEstateTaxes: false,
+    includeOtherTaxes: false,
+    includeGamblingLosses: false,
     includeOtherItemized: false,
   });
-  const realEstateCents = Math.max(0, sch.realEstateTaxesCents ?? 0);
+  const realEstateCents = Math.max(0, math.line(sch.realEstateTaxesCents ?? 0));
   const cappedNonCharitableNonMedicalCents = Math.min(
     d(17_000),
-    sumSafeCents([Math.max(0, sch.mortgageInterestCents), realEstateCents, Math.max(0, sch.otherItemizedCents)]),
+    sumSafeCents([
+      Math.max(0, components.mortgageInterestCents),
+      realEstateCents,
+      Math.max(0, components.otherTaxesCents),
+      Math.max(0, components.gamblingLossesCents),
+      Math.max(0, components.otherItemizedCents),
+    ]),
   );
   return sumSafeCents([medicalAndCharityCents, cappedNonCharitableNonMedicalCents]);
 }
@@ -160,7 +173,7 @@ const OK_RESIDENT_MODULE: StateModule<"OK"> = {
       okModifiedAgiComponents(input, federal, math);
     const standardDeductionCents = STANDARD_DEDUCTION_CENTS[input.filingStatus];
     const usedItemized = isMfsMandatoryItemized(input) || (Boolean(federal.usedItemizedDeduction) && Boolean(input.scheduleA));
-    const deductionCents = usedItemized ? okItemizedDeductionCents(input, okAgiCents) : standardDeductionCents;
+    const deductionCents = usedItemized ? okItemizedDeductionCents(input, okAgiCents, federal, math) : standardDeductionCents;
     const exemptions = exemptionCount(input);
     const seniorSpecialLimitCents: Record<FilingStatus, number> = { single: d(15_000), mfj: d(25_000), hoh: d(19_000), mfs: d(12_500) };
     const primarySeniorLimitCents = input.filingStatus === "mfj" && !jointSpouse ? d(15_000) : seniorSpecialLimitCents[input.filingStatus];

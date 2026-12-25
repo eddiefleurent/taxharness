@@ -47,6 +47,7 @@ describe("Maryland local income tax properties", () => {
           taxYear,
           filingStatus,
           ...(filingStatus === "mfs" ? { spouseItemizes: false } : {}),
+          ...(filingStatus === "hoh" ? { reviewedWarnings: ["HOH_NO_QUALIFYING_PERSON"] } : {}),
           w2s: [{ ...readyBase("MD").w2s![0]!, box1WagesCents: wagesCents, box2FedWithheldCents: Math.round(wagesCents * 0.35) }],
         });
         const withoutCounty = calculateReturn(baseInput);

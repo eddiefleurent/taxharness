@@ -13,6 +13,7 @@ import {
   isJointSpouseReturn,
   type ProgressiveBracket,
   resolveStateDeduction,
+  resolveStateScheduleAComponents,
   seniorCount,
   stateItemizedDeductionCents,
 } from "../brackets.js";
@@ -120,10 +121,21 @@ export const MS_STATE_MODULE: StateModule<"MS"> = {
       ]),
     );
     const standardDeductionCents = STANDARD_DEDUCTION_CENTS[input.filingStatus];
+    const scheduleAComponents = resolveStateScheduleAComponents(input, federal.agiCents, math, federal);
     const itemizedDeductionCents = input.scheduleA
-      ? stateItemizedDeductionCents(input, federal.agiCents, { realEstateTaxCapCents: federalSaltCapCents(input, federal.agiCents, math) })
+      ? stateItemizedDeductionCents(input, federal.agiCents, {
+          federal,
+          math,
+          realEstateTaxCapCents: federalSaltCapCents(input, federal.agiCents, math),
+          includeGamblingLosses: false,
+        })
       : 0;
     const { deductionCents, usedItemized } = resolveStateDeduction(input, standardDeductionCents, itemizedDeductionCents);
+    const msGamblingCents = scheduleAComponents?.gamblingLossesCents ?? 0;
+    const msGamblingChangesDeduction =
+      msGamblingCents > 0 &&
+      resolveStateDeduction(input, standardDeductionCents, sumSafeCents([itemizedDeductionCents, msGamblingCents])).deductionCents !==
+        deductionCents;
     const blindCount = (input.primaryBlind === true ? 1 : 0) + (isJointSpouseReturn(input) && input.spouseBlind === true ? 1 : 0);
     const exemptionCents = sumSafeCents([
       PERSONAL_EXEMPTION_CENTS[input.filingStatus],
@@ -178,6 +190,15 @@ export const MS_STATE_MODULE: StateModule<"MS"> = {
         { line: "6", label: "Mississippi income tax", amountCents: taxCents },
       ],
       warnings: [
+        ...(msGamblingChangesDeduction
+          ? [
+              {
+                code: "MS_GAMBLING_LOSSES_REVIEW" as const,
+                message:
+                  "Mississippi Form 80-108 line 7b disallows Mississippi casino gaming losses while allowing non-Mississippi gambling losses; scheduleA.gamblingLossesCents was excluded pending confirmation of loss source.",
+              },
+            ]
+          : []),
         ...(filerCount(input) === 2 && federal.agiCents !== sumSafeCents(earned)
           ? [
               {

@@ -149,7 +149,13 @@ function mapAzPyNrFields(
           ? Math.min(charitableContributions, input.filingStatus === "mfj" ? 200_000 : 100_000)
           : 0;
   const basicStd = federalBasicStandardDeductionCents(input);
-  const azItemized = stateItemizedDeductionCents(parseExportInput(input), r.federal.agiCents, { medicalFloorPercent: 0 });
+  const parsed = parseExportInput(input);
+  const azItemized = stateItemizedDeductionCents(parsed, r.federal.agiCents, {
+    scheduleA: r.federal.stateScheduleA,
+    math: makeLineMath(parsed.roundingMode),
+    medicalFloorPercent: 0,
+    mortgageUseBeforeMcc: true,
+  });
   const usingItemized = azItemized > sumSafeCents([basicStd, charitablePotential]);
   const charitableForm = usingItemized
     ? 0

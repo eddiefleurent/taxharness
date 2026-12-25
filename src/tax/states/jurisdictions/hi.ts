@@ -12,7 +12,9 @@ import {
   isJointSpouseReturn,
   type ProgressiveBracket,
   positiveNetLongTermGainCents,
+  pre2018MortgageInterestDetail,
   resolveStateDeduction,
+  resolveStateScheduleAComponents,
   scaledBrackets,
   splitRefundableCredits,
   stateItemizedDeductionCents,
@@ -164,25 +166,46 @@ function calculateHi(input: TaxReturnInput, federal: StateFederalContext, math: 
     ]),
   );
   const includeSaltCents = hiAgiCents < HI_SALT_AGI_GATE_CENTS[input.filingStatus];
+  const components = resolveStateScheduleAComponents(input, federal.agiCents, math, federal);
+  const hiMortgageDetail = components ? pre2018MortgageInterestDetail(input, components, math, true) : undefined;
   const rawItemizedCents = input.scheduleA
-    ? stateItemizedDeductionCents(input, hiAgiCents, { includeStateAndLocalTaxes: includeSaltCents })
-    : 0;
-  const medicalItemizedCents = input.scheduleA
     ? stateItemizedDeductionCents(input, hiAgiCents, {
+        federal,
+        math,
+        includeStateAndLocalTaxes: includeSaltCents,
+        mortgageMode: "pre2018",
+        gamblingMode: "uncapped90",
+      })
+    : 0;
+  const exemptFromPeaseCents = input.scheduleA
+    ? stateItemizedDeductionCents(input, hiAgiCents, {
+        federal,
+        math,
         includeRealEstateTaxes: false,
+        includeOtherTaxes: false,
         mortgageCapCents: 0,
         includeCharitable: false,
         includeOtherItemized: false,
+        gamblingMode: "uncapped90",
       })
     : 0;
-  const itemizedSubjectCents = Math.max(0, sumSafeCents([rawItemizedCents, -medicalItemizedCents]));
-  const itemizedExcessCents = Math.max(0, sumSafeCents([hiAgiCents, -HI_ITEMIZED_PHASEOUT_THRESHOLD_CENTS[input.filingStatus]]));
-  const itemizedReductionCents =
-    itemizedSubjectCents > 0 && itemizedExcessCents > 0
-      ? Math.min(math.applyRationalRate(itemizedSubjectCents, 80n, 100n), math.applyRationalRate(itemizedExcessCents, 3n, 100n))
-      : 0;
-  const itemizedDeductionCents = Math.max(0, sumSafeCents([rawItemizedCents, -itemizedReductionCents]));
+  const hiApplyPease = (rawTotal: number): number => {
+    const subjectCents = Math.max(0, sumSafeCents([rawTotal, -exemptFromPeaseCents]));
+    const excessCents = Math.max(0, sumSafeCents([hiAgiCents, -HI_ITEMIZED_PHASEOUT_THRESHOLD_CENTS[input.filingStatus]]));
+    const reductionCents =
+      subjectCents > 0 && excessCents > 0
+        ? Math.min(math.applyRationalRate(subjectCents, 80n, 100n), math.applyRationalRate(excessCents, 3n, 100n))
+        : 0;
+    return Math.max(0, sumSafeCents([rawTotal, -reductionCents]));
+  };
+  const itemizedDeductionCents = hiApplyPease(rawItemizedCents);
   const { deductionCents, usedItemized } = resolveStateDeduction(input, effectiveStandardDeductionCents, itemizedDeductionCents);
+  const hiUncappedItemizedCents = hiMortgageDetail
+    ? hiApplyPease(sumSafeCents([rawItemizedCents, hiMortgageDetail.uncappedCents, -hiMortgageDetail.allowedCents]))
+    : itemizedDeductionCents;
+  const hiMortgageOriginationChanges =
+    Boolean(hiMortgageDetail?.hasUnverifiedPre1987Debt) &&
+    resolveStateDeduction(input, effectiveStandardDeductionCents, hiUncappedItemizedCents).deductionCents !== deductionCents;
   const taxableIncomeCents = Math.max(0, sumSafeCents([hiAgiCents, -deductionCents, -personalExemptionCents]));
   const taxOn = (taxableCents: number, capitalGainCents: number) =>
     hiTaxWithCapitalGainCapCents(taxableCents, capitalGainCents, input.filingStatus, brackets);
@@ -212,6 +235,15 @@ function calculateHi(input: TaxReturnInput, federal: StateFederalContext, math: 
         ]
       : []),
     ...foodPresenceWarning,
+    ...(hiMortgageOriginationChanges
+      ? [
+          {
+            code: "HI_MORTGAGE_ORIGINATION_REVIEW" as const,
+            message:
+              "Hawaii Form N-11 Worksheet A-3 capped mortgage interest at the 2017 $1,000,000 ($500,000 MFS) limit, but loan origination dates were not provided to verify October 13, 1987 grandfathering or home-equity rules.",
+          },
+        ]
+      : []),
     ...(pensionSubtractionCents > 0 ? [HI_PENSION_CONTRIBUTORY_WARNING] : []),
     ...muni.muniInterestWarnings,
   ];

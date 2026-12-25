@@ -12,6 +12,7 @@ import {
   filerCount,
   isJointSpouseReturn,
   isQss,
+  resolveStateScheduleAComponents,
   seniorCount,
   stateFicaDeductionCents,
   stateLines,
@@ -160,7 +161,10 @@ export const MA_STATE_MODULE: StateModule<"MA"> = {
       sumSafeCents([federal.agiCents, fedCapLossDeductionCents, halfSeTaxAddbackCents, ptetAddbackCents, muni.outOfStateMuniInterestCents]),
       sumSafeCents([subtraction, ssSubtractionCents, maCapLossOffsetCents]),
     );
-    const scheduleACharityCents = sumSafeCents([input.scheduleA?.charitableCashCents ?? 0, input.scheduleA?.charitableNonCashCents ?? 0]);
+    const scheduleAComponents = resolveStateScheduleAComponents(input, federal.agiCents, math, federal);
+    const scheduleACharityCents = scheduleAComponents
+      ? sumSafeCents([scheduleAComponents.charitableCashCents, scheduleAComponents.charitableNonCashCents])
+      : 0;
     const nonItemizerCharityCents = input.obbbDeductions?.nonItemizerCharitableCashCents ?? 0;
     const charitableDeductionCents = input.taxYear >= 2023 ? (input.scheduleA ? scheduleACharityCents : nonItemizerCharityCents) : 0;
     const blindCount = Number(input.primaryBlind === true) + Number(isJointSpouseReturn(input) && input.spouseBlind === true);

@@ -30,7 +30,9 @@ export const ScheduleCBusinessSchema = z.object({
   requiredToFile1099: z.boolean().optional(),
   filed1099: z.boolean().optional(),
   statutoryEmployee: falseBool,
-  grossReceiptsCents: zeroCents,
+  grossReceiptsCents: zeroCents.describe(
+    "Schedule C Line 1 gross receipts in integer cents. Receipts already on form1099Necs must not be repeated here (leave grossReceiptsCents at 0 when recording expenses against 1099-NEC income).",
+  ),
   returnsAndAllowancesCents: zeroCents,
   costOfGoodsSoldCents: zeroCents,
   otherIncomeCents: zeroCents,
@@ -133,7 +135,7 @@ export const BUSINESS_INPUT_FIELDS = {
     .max(MAX_BUSINESS_RECORDS)
     .optional()
     .describe(
-      "Schedule C businesses (integer cents). When all receipts are already entered in form1099Necs (or SE form1099Miscs), leave grossReceiptsCents at 0 on the Schedule C business to avoid double-counting receipts; enter only expenses or separate non-1099 receipts.",
+      "Individual Schedule C businesses (integer cents). Receipts already entered on form1099Necs (or SE form1099Miscs) must not be repeated in grossReceiptsCents; leave grossReceiptsCents at 0 to pair expenses with form1099Necs for the same owner.",
     ),
   scheduleEProperties: z.array(ScheduleEPropertyInputSchema).max(MAX_BUSINESS_RECORDS).optional(),
   k1s: z.array(ScheduleK1InputSchema).max(MAX_BUSINESS_RECORDS).optional(),

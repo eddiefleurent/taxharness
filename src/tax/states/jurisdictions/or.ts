@@ -12,6 +12,7 @@ import {
   isJointSpouseReturn,
   MILLIONTHS,
   type ProgressiveBracket,
+  resolveStateScheduleAComponents,
   scaledBrackets,
   seniorCount,
   stateLines,
@@ -136,12 +137,14 @@ export function orTaxCents(taxableIncomeCents: number, brackets: readonly Progre
   return taxCents;
 }
 
-function orItemizedDeductionCents(input: TaxReturnInput, federalAgiCents: number, math: LineMath): number {
+function orItemizedDeductionCents(input: TaxReturnInput, federal: StateFederalContext, math: LineMath): number {
   const sch = input.scheduleA;
   if (!sch) return 0;
-  const medicalFloorCents = math.applyRationalRate(Math.max(0, federalAgiCents), 75n, 1_000n);
-  const medicalCents = Math.max(0, sumSafeCents([sch.medicalExpensesCents, -medicalFloorCents]));
-  const taxesCapCents = federalSaltCapCents(input, federalAgiCents, math);
+  const components = resolveStateScheduleAComponents(input, federal.agiCents, math, federal);
+  if (!components) return 0;
+  const medicalFloorCents = math.applyRationalRate(Math.max(0, federal.agiCents), 75n, 1_000n);
+  const medicalCents = Math.max(0, sumSafeCents([components.grossMedicalCents, -medicalFloorCents]));
+  const taxesCapCents = federalSaltCapCents(input, federal.agiCents, math);
   const taxesCents = Math.min(
     taxesCapCents,
     sumSafeCents([Math.max(0, sch.realEstateTaxesCents ?? 0), Math.max(0, sch.personalPropertyTaxesCents ?? 0)]),
@@ -149,12 +152,13 @@ function orItemizedDeductionCents(input: TaxReturnInput, federalAgiCents: number
   return sumSafeCents([
     medicalCents,
     taxesCents,
-    Math.max(0, sch.otherTaxesCents ?? 0),
-    Math.max(0, sch.mortgageInterestCents),
-    Math.max(0, sch.investmentInterest?.expensesCents ?? 0),
-    Math.max(0, sch.charitableCashCents),
-    Math.max(0, sch.charitableNonCashCents),
-    Math.max(0, sch.otherItemizedCents),
+    Math.max(0, components.otherTaxesCents),
+    Math.max(0, components.mortgageInterestCents),
+    Math.max(0, federal.investmentInterestCents ?? components.investmentInterestCents),
+    Math.max(0, components.charitableCashCents),
+    Math.max(0, components.charitableNonCashCents),
+    Math.max(0, components.gamblingLossesCents),
+    Math.max(0, components.otherItemizedCents),
   ]);
 }
 
@@ -187,7 +191,7 @@ function computeOrModule(input: TaxReturnInput, federal: StateFederalContext, ma
   const standardDeductionTotalCents = spouseItemizesStdDedZero
     ? 0
     : sumSafeCents([params.standardDeductionCents[input.filingStatus], seniorStdDedCents]);
-  const itemizedDeductionCents = orItemizedDeductionCents(input, federal.agiCents, math);
+  const itemizedDeductionCents = orItemizedDeductionCents(input, federal, math);
   const usingItemized = itemizedDeductionCents > standardDeductionTotalCents;
   const standardDeductionCents = usingItemized ? itemizedDeductionCents : standardDeductionTotalCents;
   const taxableIncomeCents = Math.max(

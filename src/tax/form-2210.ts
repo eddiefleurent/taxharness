@@ -1,9 +1,9 @@
 import { computeScheduleBracketTax } from "./brackets.js";
+import type { EngineWarning } from "./core/engine-warning.js";
 import type { LineMath } from "./core/line-math.js";
 import { formatUsd, sumSafeCents } from "./core/money.js";
 import { FORM_2210_QUARTERLY_RATE_BPS, type ReturnTaxParams, taxParamsFor } from "./core/params.js";
 import type { Form2210Input } from "./core/schemas.js";
-import type { EngineWarning } from "./guards.js";
 
 export const FORM_2210_DE_MINIMIS_CENTS = 100_000;
 

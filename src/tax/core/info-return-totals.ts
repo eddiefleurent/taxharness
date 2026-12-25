@@ -36,3 +36,9 @@ function isBusiness1099K(form: Form1099K): boolean {
 export function form1099KBusinessCentsForOwner(input: InfoInput, owner: "primary" | "spouse"): number {
   return sumSafeCents(input.form1099Ks.filter((f) => isBusiness1099K(f) && f.owner === owner).map((f) => f.box1aGrossAmountCents));
 }
+
+export function resolvedObbbOvertimeCents(obbb: TaxReturnInput["obbbDeductions"], includesSpouse: boolean): number {
+  if (!obbb) return 0;
+  if (obbb.qualifiedOvertimeCents > 0) return obbb.qualifiedOvertimeCents;
+  return sumSafeCents([obbb.primaryQualifiedOvertimeCents ?? 0, includesSpouse ? (obbb.spouseQualifiedOvertimeCents ?? 0) : 0]);
+}

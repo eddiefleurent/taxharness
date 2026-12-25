@@ -58,6 +58,8 @@ function gaItemizedDeductionCents(input: TaxReturnInput, federal: StateFederalCo
   if (!sch) return 0;
   const saltCapCents = federalSaltCapCents(input, federal.agiCents, math);
   const nonSaltCents = stateItemizedDeductionCents(input, federal.agiCents, {
+    federal,
+    math,
     includeRealEstateTaxes: false,
     includeStateAndLocalTaxes: false,
   });
@@ -270,11 +272,18 @@ export const GA_STATE_MODULE: StateModule<"GA"> = {
     const exemptionCents = gaExemptionCents(input);
     const { exclusionCents: retirementExclusionCents, warnings } = gaRetirementExclusion(input, federal, gaAgiCents, treasuryCents, math);
     warnings.push(...muni.muniInterestWarnings);
+    const gaOvertimeRawCents =
+      (input.obbbDeductions?.qualifiedOvertimeCents ?? 0) > 0
+        ? (input.obbbDeductions?.qualifiedOvertimeCents ?? 0)
+        : sumSafeCents([
+            input.obbbDeductions?.primaryQualifiedOvertimeCents ?? 0,
+            input.filingStatus === "mfj" && !isQss(input) ? (input.obbbDeductions?.spouseQualifiedOvertimeCents ?? 0) : 0,
+          ]);
     const tipsOvertimeExclusionCents =
       input.taxYear >= 2026 && input.taxYear <= 2028
         ? sumSafeCents([
             Math.min(d(1_750), Math.max(0, input.obbbDeductions?.qualifiedTipsCents ?? 0)),
-            Math.min(d(1_750), Math.max(0, input.obbbDeductions?.qualifiedOvertimeCents ?? 0)),
+            Math.min(d(1_750), Math.max(0, gaOvertimeRawCents)),
           ])
         : 0;
     const totalDedExempCents = sumSafeCents([deductionCents, exemptionCents, retirementExclusionCents, tipsOvertimeExclusionCents]);

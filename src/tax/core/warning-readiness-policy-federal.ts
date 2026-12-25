@@ -1,4 +1,5 @@
 import { AMT_CREDIT_WARNING_READINESS_POLICY } from "./warning-readiness-policy-amt.js";
+import { CONSISTENCY_WARNING_READINESS_POLICY } from "./warning-readiness-policy-consistency.js";
 import { FEDERAL_BREAKS_WARNING_READINESS_POLICY } from "./warning-readiness-policy-federal-breaks.js";
 import { INTERNATIONAL_WARNING_READINESS_POLICY } from "./warning-readiness-policy-international.js";
 import { PASS_THROUGH_WARNING_READINESS_POLICY } from "./warning-readiness-policy-pass-through.js";
@@ -9,6 +10,7 @@ const blockStep = (manualStep: string): WarningReadinessPolicy => ({ disposition
 const blockReason = (reason: string): WarningReadinessPolicy => ({ disposition: "blocking", reason });
 
 export const FEDERAL_WARNING_READINESS_POLICY = {
+  ...CONSISTENCY_WARNING_READINESS_POLICY,
   ...FEDERAL_BREAKS_WARNING_READINESS_POLICY,
   ...PASS_THROUGH_WARNING_READINESS_POLICY,
   ...INTERNATIONAL_WARNING_READINESS_POLICY,

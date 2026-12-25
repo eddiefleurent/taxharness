@@ -13,6 +13,7 @@ import {
   isQss,
   qualifyingChildUnder17Count,
   resolveStateDeduction,
+  resolveStateScheduleAComponents,
   seniorCount,
   splitRefundableCredits,
   stateItemizedDeductionCents,
@@ -73,12 +74,18 @@ export const AZ_STATE_MODULE: StateModule<"AZ"> = {
       sumSafeCents([treasuryCents, ssSubtractionCents]),
     );
     const basicStdDedCents = federalBasicStandardDeductionCents({ taxYear: input.taxYear, filingStatus: status });
-    const azItemizedCents = stateItemizedDeductionCents(input, federal.agiCents, { medicalFloorPercent: 0 });
+    const azItemizedCents = stateItemizedDeductionCents(input, federal.agiCents, {
+      federal,
+      math,
+      medicalFloorPercent: 0,
+      mortgageUseBeforeMcc: true,
+    });
+    const components = resolveStateScheduleAComponents(input, federal.agiCents, math, federal);
     const charitableCashCents = Math.max(
-      Math.max(0, input.scheduleA?.charitableCashCents ?? 0),
+      Math.max(0, components?.charitableCashCents ?? 0),
       Math.max(0, input.obbbDeductions?.nonItemizerCharitableCashCents ?? 0),
     );
-    const charitableContributionsCents = sumSafeCents([charitableCashCents, Math.max(0, input.scheduleA?.charitableNonCashCents ?? 0)]);
+    const charitableContributionsCents = sumSafeCents([charitableCashCents, Math.max(0, components?.charitableNonCashCents ?? 0)]);
     const potentialCharitableAddOnCents =
       charitableContributionsCents <= 0
         ? 0

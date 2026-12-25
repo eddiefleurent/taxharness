@@ -77,6 +77,12 @@ export function nonJointSpouseWarnings(input: TaxReturnInput, excludedW2Count: n
       () => ({ section: "review-group-ssa1099s" }),
     ),
     excludedCategory(input.capitalLots, (lot) => lot.owner === "spouse", "capital lot", ownerFieldTarget("capitalLots")),
+    excludedCategory(
+      [...(input.k1s ?? []), ...(input.scheduleK1s ?? [])],
+      (k1) => k1.owner === "spouse",
+      "Schedule K-1",
+      () => ({ section: "review-section-tech" }),
+    ),
   ];
   for (const item of formChecks) {
     if (item) categories.push(item);

@@ -1,4 +1,5 @@
-import { evaluateBusinessInvestorSources } from "./business-investor-breaks.js";
+import { businessLossLimitationWarnings } from "./business-consistency-warnings.js";
+import { evaluateBusinessInvestorSources, seEligibleScheduleCProfits } from "./business-investor-breaks.js";
 import { calculateCapitalLossSpecial } from "./capital-loss-special.js";
 import { resolveGiftAnnuityScheduleDGain } from "./charitable-gifts.js";
 import { evaluateForm2441Benefits } from "./core/form-2441.js";
@@ -263,7 +264,8 @@ export function calculateFederalIncomeSources(
     ...(primaryClergySeExempt && exemptProfitCents !== undefined && { primaryExemptProfitCents: exemptProfitCents }),
     ...(spouseClergySeExempt && exemptProfitCents !== undefined && { spouseExemptProfitCents: exemptProfitCents }),
   };
-  const [sePrimaryProfit, seSpouseProfit] = profitsWithK1Se(k1Se, primarySeProfitCents, spouseSeProfitCents);
+  const seSchedC = seEligibleScheduleCProfits(primarySeProfitCents, spouseSeProfitCents, biSources, necMisc);
+  const [sePrimaryProfit, seSpouseProfit] = profitsWithK1Se(k1Se, seSchedC[0], seSchedC[1]);
   const se = calculateSelfEmploymentTax(input, params, sePrimaryProfit, seSpouseProfit, math, sePriorSsWages, seAdjustments);
   const seEarnings = buildSeEarningsSnapshot(
     { primarySeProfitCents, spouseSeProfitCents, primaryFarmProfitCents, spouseFarmProfitCents, ...k1Se },
@@ -313,6 +315,7 @@ export function calculateFederalIncomeSources(
       ...(capLossSpecialEval?.warnings ?? []),
       ...traderMtmEval.warnings,
       ...biSources.warnings,
+      ...businessLossLimitationWarnings(input, biSources.scheduleCBusinessProfits, scheduleFNetProfitCents, params.includesSpouseWages),
       ...(scheduleFEval?.warnings ?? []),
       ...(clergyEval?.warnings ?? []),
       ...(statutoryExclusionsEval?.warnings ?? []),

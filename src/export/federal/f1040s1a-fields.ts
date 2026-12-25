@@ -1,4 +1,4 @@
-import { isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../tax/core/index.js";
+import { isPrimaryAtLeastAge, isSpouseAtLeastAge, resolvedObbbOvertimeCents } from "../../tax/core/index.js";
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
@@ -173,7 +173,7 @@ export function mapSchedule1AWithFields(
   out.amount(F.line3Magi, magiCents);
 
   const tipsCents = lineRound(obbb?.qualifiedTipsCents ?? 0, mode);
-  const overtimeCents = lineRound(obbb?.qualifiedOvertimeCents ?? 0, mode);
+  const overtimeCents = lineRound(resolvedObbbOvertimeCents(obbb, params.includesSpouseWages), mode);
   const autoLoanCents = lineRound(obbb?.qualifiedAutoLoanInterestCents ?? 0, mode);
   const tips = cfg.tips.ok && tipsCents > 0 ? stepPart(out, F.tips, tipsCents, magiCents, cfg.tips, false) : 0;
   if (tips > 0 && cfgLines.tipsStep) out.step(cfgLines.tipsStep);
