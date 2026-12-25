@@ -41,17 +41,6 @@ function describeParams(p: ReturnTaxParams): string {
   return `${p.taxYear}/${p.isQualifyingSurvivingSpouse ? "qss" : p.filingStatus}`;
 }
 
-function gcdBigInt(a: bigint, b: bigint): bigint {
-  let x = a < 0n ? -a : a;
-  let y = b < 0n ? -b : b;
-  while (y !== 0n) {
-    const t = x % y;
-    x = y;
-    y = t;
-  }
-  return x;
-}
-
 function checkOrdinaryBracketsDefined(paramsList: readonly ReturnTaxParams[]): string | null {
   for (const p of paramsList) {
     if (p.federal.ordinaryBrackets.length < 7 || p.federal.ordinaryBrackets[3]?.upToCents === undefined) {
@@ -192,29 +181,6 @@ function checkMandatoryRothThresholdNotOneCent(breaksByYear: Readonly<Record<Tax
     const threshold = breaksByYear[year].seRetirement.mandatoryRothCatchUpFicaThresholdCents;
     if (threshold === 1) {
       return `${year} seRetirement.mandatoryRothCatchUpFicaThresholdCents === 1 (breaks 0->1 equivalence)`;
-    }
-  }
-  return null;
-}
-
-function checkIraTenDollarCeilModNotOne(breaksByYear: Readonly<Record<TaxYear, ShippedIndividualBreaksParams>>): string | null {
-  for (const year of TAX_YEARS) {
-    const ira = breaksByYear[year].ira;
-    const limits = [ira.contributionLimitCents, ira.contributionLimitCents + ira.catchUpLimitCents];
-    for (const status of FILING_STATUSES) {
-      const rules = ira.byStatus[status];
-      const ranges = [rules.coveredPhaseout, rules.nonCoveredSpouseCoveredPhaseout, rules.rothPhaseout];
-      for (const phaseout of ranges) {
-        if (!phaseout) continue;
-        const span = BigInt(phaseout.endCents - phaseout.startCents);
-        if (span <= 0n) continue;
-        const tenDollarDenom = span * 1_000n;
-        for (const limit of limits) {
-          if (gcdBigInt(BigInt(limit), tenDollarDenom) === 1n) {
-            return `${year}/${status} IRA limit ${limit} and tenDollarDenom ${tenDollarDenom} are coprime (breaks -1n->-2n equivalence)`;
-          }
-        }
-      }
     }
   }
   return null;
@@ -372,11 +338,6 @@ export const YEAR_COINCIDENCE_GUARDS: Readonly<Record<string, CoincidenceGuard>>
     _eic,
     breaks,
   ) => checkMandatoryRothThresholdNotOneCent(breaks),
-  "src/tax/ira-deduction.ts|computeIraPhaseoutLimitCents|const tenDollarUnits = (num + tenDollarDenom - 1n) / tenDollarDenom;|1n->2n#1": (
-    _p,
-    _eic,
-    breaks,
-  ) => checkIraTenDollarCeilModNotOne(breaks),
   "src/tax/form-4562.ts|calculateForm4562|if (section179AllocationSharePercent < 100 && claimsSection179) {|100->99#1": (
     _p,
     _eic,

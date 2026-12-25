@@ -15,11 +15,13 @@ import {
 } from "../../formal/mutation/manifest-allowlist.ts";
 import { MUTATION_TARGETS, type Mutant } from "../../formal/mutation/mutants.ts";
 import { evaluateReport, type Outcome, reportMutationRun } from "../../formal/mutation/report.ts";
+import { mutantsForShard } from "../../formal/mutation/shard.ts";
 import {
   allShippedIndividualBreaksParams,
   allShippedTaxParams,
   checkYearTableCoincidences,
 } from "../../formal/mutation/year-coincidence-guards.ts";
+import { parseShardSpec } from "../../scripts/verify/shard-spec.ts";
 
 function sampleMutant(overrides: Partial<Mutant> = {}): Mutant {
   return {
@@ -74,6 +76,35 @@ describe("probe ceilings, Z3-replay ratchets, and equivalence tiers", () => {
     const output = lines.join("\n");
     expect(output).toContain("CEILING VIOLATION: src/tax/form-8801.ts: ast-check kills 3 exceeded shrink-only ceiling 2");
     expect(output).toContain("killed[ast-check] src/tax/form-8801.ts:11");
+  });
+
+  it("keeps every module intact in a single shard so sharded runs still catch per-module ast-check ceiling regressions", () => {
+    const form8801 = MUTATION_TARGETS.find((t) => t.rel === "src/tax/form-8801.ts");
+    const tapers = MUTATION_TARGETS.find((t) => t.rel === "src/tax/core/tapers.ts");
+    if (!form8801 || !tapers) throw new Error("expected form-8801.ts and tapers.ts in MUTATION_TARGETS");
+    const allMutants: Mutant[] = [
+      ...Array.from({ length: 6 }, (_, idx) => sampleMutant({ id: `f8801-${idx}`, rel: form8801.rel, line: 10 + idx })),
+      ...Array.from({ length: 12 }, (_, idx) => sampleMutant({ id: `tapers-${idx}`, rel: tapers.rel, line: 20 + idx })),
+    ];
+    const violationsAcrossShards: string[] = [];
+    for (let i = 1; i <= 4; i += 1) {
+      const shardMutants = mutantsForShard(
+        allMutants,
+        parseShardSpec(`${i}/4`),
+        (m) => `${m.rel}|${m.id}`,
+        () => false,
+        (m) => m.rel,
+      );
+      const shardOutcomes: Outcome[] = shardMutants.map((mutant) => ({
+        mutant,
+        killer: mutant.rel === form8801.rel ? "ast-check" : "z3-replay",
+        detail: "killed",
+        anchor: null,
+      }));
+      const evalResult = evaluateReport(shardOutcomes, [], [form8801, tapers], { [form8801.rel]: 4, [tapers.rel]: 0 });
+      violationsAcrossShards.push(...evalResult.ceilingViolations);
+    }
+    expect(violationsAcrossShards).toEqual(["src/tax/form-8801.ts: ast-check kills 6 exceeded shrink-only ceiling 4"]);
   });
 
   it("enforces global Z3-certified kill floor, maxAstCheckKills ceiling, and complete target ceiling manifest", () => {
@@ -193,7 +224,6 @@ describe("probe ceilings, Z3-replay ratchets, and equivalence tiers", () => {
       2026: {
         ...breaks[2026],
         seRetirement: { ...breaks[2026].seRetirement, mandatoryRothCatchUpFicaThresholdCents: 1 },
-        ira: { ...breaks[2026].ira, contributionLimitCents: 700_001 },
         form4562: {
           ...breaks[2026].form4562,
           section179: { ...breaks[2026].form4562.section179, mfs: { ...breaks[2026].form4562.section179.mfs, allocationSharePercent: 99 } },
@@ -202,9 +232,8 @@ describe("probe ceilings, Z3-replay ratchets, and equivalence tiers", () => {
       },
     };
     const breaksErrors = checkYearTableCoincidences(shipped, EQUIVALENT_MUTANT_ENTRIES, undefined, brokenBreaks);
-    expect(breaksErrors).toHaveLength(4);
+    expect(breaksErrors).toHaveLength(3);
     expect(breaksErrors.some((e) => e.includes("mandatoryRothCatchUpFicaThresholdCents"))).toBe(true);
-    expect(breaksErrors.some((e) => e.includes("coprime"))).toBe(true);
     expect(breaksErrors.some((e) => e.includes("allocationSharePercent === 99"))).toBe(true);
     expect(breaksErrors.some((e) => e.includes("bonusDepreciation uses 1% rate"))).toBe(true);
 

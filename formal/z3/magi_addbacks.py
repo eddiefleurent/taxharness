@@ -76,6 +76,35 @@ def ira_magi_overlap_model(
     }
 
 
+TEN_DOLLARS_CENTS = 1_000
+MIN_PARTIAL_DEDUCTION_CENTS = 20_000
+
+
+def ira_roth_phaseout_model(
+    cap_cents,
+    magi_cents,
+    start_cents,
+    end_cents,
+    *,
+    ceiling_offset: int = 1,
+):
+    span = end_cents - start_cents
+    remaining = end_cents - magi_cents
+    num = cap_cents * remaining
+    denom = span * TEN_DOLLARS_CENTS
+    ten_dollar_units = (num + denom - IntVal(ceiling_offset)) / denom
+    rounded_up = ten_dollar_units * TEN_DOLLARS_CENTS
+    partial = _min2(cap_cents, _max2(IntVal(MIN_PARTIAL_DEDUCTION_CENTS), rounded_up))
+    limit = If(
+        cap_cents <= 0,
+        IntVal(0),
+        If(magi_cents <= start_cents, cap_cents, If(magi_cents >= end_cents, IntVal(0), partial)),
+    )
+    return {
+        "rothPhaseoutLimitCents": limit,
+    }
+
+
 def magi_addbacks_expected(case: dict) -> dict:
     mode = case["mode"]
     if case["kind"] == "studentLoan":
@@ -90,6 +119,14 @@ def magi_addbacks_expected(case: dict) -> dict:
             IntVal(case.get("f8815Adopt", 0)),
             IntVal(case.get("f8582Adopt", 0)),
             mode,
+        )
+        return concrete_cents(res)
+    if case["kind"] == "iraRothPhaseout":
+        res = ira_roth_phaseout_model(
+            IntVal(case["capCents"]),
+            IntVal(case["baseMagi"]),
+            IntVal(case["startCents"]),
+            IntVal(case["endCents"]),
         )
         return concrete_cents(res)
     res = ira_magi_overlap_model(
@@ -144,6 +181,12 @@ def magi_addbacks_sync_cases() -> list[dict]:
                 iraAdopt=150_000, f8815Adopt=0, f8582Adopt=250_050,
             ),
         ])
+    cases.append(
+        dict(
+            kind="iraRothPhaseout", mode="cents", status="mfs",
+            baseMagi=248_999, capCents=249_001, startCents=0, endCents=1_000_000,
+        )
+    )
     return cases
 
 
@@ -202,4 +245,35 @@ def prove_magi_addbacks(prove, expect_counterexample) -> None:
     expect_counterexample(
         "ira-deduction MAGI mutant summing duplicate adoption benefits instead of taking max",
         [*dom, ia > 0, f8a > 0, bad_ira_adopt["magiCents"] > bm + ib + _max3(ia, f8a, f5a)],
+    )
+    cap, roth_magi, r_start, r_end = Ints("iraCap iraRothMagi iraRStart iraREnd")
+    roth_dom = [cap >= 0, roth_magi >= 0, r_start >= 0, r_end > r_start]
+    roth = ira_roth_phaseout_model(cap, roth_magi, r_start, r_end)
+    prove(
+        "ira-deduction Roth phaseout bounds and $200 partial-deduction floor",
+        [
+            *roth_dom,
+            Not(And(
+                roth["rothPhaseoutLimitCents"] >= 0,
+                roth["rothPhaseoutLimitCents"] <= cap,
+                Implies(roth_magi <= r_start, roth["rothPhaseoutLimitCents"] == cap),
+                Implies(roth_magi >= r_end, roth["rothPhaseoutLimitCents"] == 0),
+                Implies(
+                    And(cap > 0, roth_magi > r_start, roth_magi < r_end),
+                    roth["rothPhaseoutLimitCents"] >= _min2(cap, IntVal(MIN_PARTIAL_DEDUCTION_CENTS)),
+                ),
+            )),
+        ],
+    )
+    bad_roth_ceil = ira_roth_phaseout_model(cap, roth_magi, r_start, r_end, ceiling_offset=2)
+    expect_counterexample(
+        "ira-deduction Roth phaseout mutant using ceiling offset 2 instead of 1 on compensation-capped limit",
+        [
+            *roth_dom,
+            r_start == 0,
+            r_end == 1_000_000,
+            cap == 249_001,
+            roth_magi == 248_999,
+            bad_roth_ceil["rothPhaseoutLimitCents"] != roth["rothPhaseoutLimitCents"],
+        ],
     )

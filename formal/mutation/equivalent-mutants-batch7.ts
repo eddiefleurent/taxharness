@@ -92,8 +92,6 @@ export const EQUIVALENT_MUTANTS_BATCH7: Readonly<Record<string, EquivalenceEntry
     mathEntry("statutoryLimitCents === 0 yields num=0 and Math.min(0, ...) === 0 in all branches"),
   [`${IRA}|computeIraPhaseoutLimitCents|if (!phaseout || magiCents <= phaseout.startCents) return statutoryLimitCents;|<=-><#1`]:
     mathEntry("at magiCents === phaseout.startCents, remaining === range so roundedUpCents === statutoryLimitCents"),
-  [`${IRA}|computeIraPhaseoutLimitCents|const tenDollarUnits = (num + tenDollarDenom - 1n) / tenDollarDenom;|1n->2n#1`]:
-    yearCoincidence("for every shipped phaseout range (10k/15k/20k), tenDollarDenom is a multiple of 1e9 while statutoryLimitCents is a multiple of 1e5, so num mod tenDollarDenom is never 1"),
   [`${IRA}|calculateIraDeduction|foreignEarnedIncomeExclusionCents: 0,|0->1#1`]:
     mathEntry("fallback iraInput literal is never read by resolveForm2555MagiContext (which reads input.iraDeduction directly)"),
   [`${IRA}|calculateIraDeduction|foreignHousingExclusionOrDeductionCents: 0,|0->1#1`]:

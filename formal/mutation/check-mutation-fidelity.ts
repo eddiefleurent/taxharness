@@ -242,7 +242,17 @@ async function main(): Promise<number> {
   if (cliCategories === undefined) {
     assertLiveEquivalences(new Set(allLive.map(equivalenceKey)), targets.length === MUTATION_TARGETS.length ? undefined : new Set(originals.keys()));
   }
-  const live = shard === undefined ? allLive : mutantsForShard(allLive, shard, equivalenceKey, (m) => equivalenceKey(m) in EQUIVALENT_MUTANTS);
+  const live =
+    shard === undefined
+      ? allLive
+      : mutantsForShard(
+          allLive,
+          shard,
+          equivalenceKey,
+          (m) => equivalenceKey(m) in EQUIVALENT_MUTANTS,
+          (m) => m.rel,
+          (rel) => (AST_CHECK_KILL_CEILINGS[rel] ?? 0) * 2,
+        );
   if (shard !== undefined) console.log(`shard ${shard.index}/${shard.count}: ${live.length} of ${allLive.length} live mutants`);
   if (live.length === 0 && allLive.length > 0) {
     console.log("RESULT ok");
