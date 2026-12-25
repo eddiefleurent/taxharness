@@ -69,13 +69,6 @@ function stdio(requests: readonly unknown[], args: readonly string[]): unknown[]
     .map((line): unknown => JSON.parse(line));
 }
 
-function probe<T>(method: string, result: z.ZodType<T>) {
-  const request = { jsonrpc: "2.0", id: 1, method };
-  const schema = z.object({ id: z.literal(1), result });
-  const [local] = stdio([request], ["--tool-mode=full"]);
-  return { local: schema.parse(local).result, http: schema.parse(handleMcpRequest(request)).result };
-}
-
 const DISCOVERY = ["taxharness_tool_search", "taxharness_tool_call", "taxharness_code_execute"];
 
 function checkCompact(stdioNames: readonly string[]) {
@@ -99,18 +92,26 @@ function checkCompact(stdioNames: readonly string[]) {
 }
 
 function capabilities() {
-  const tools = probe("tools/list", z.object({ tools: z.array(z.object({ name: z.string() })) }));
-  const stdio = tools.local.tools.map((t) => t.name).sort(compareNames);
+  const toolsRequest = { jsonrpc: "2.0", id: 1, method: "tools/list" };
+  const resourcesRequest = { jsonrpc: "2.0", id: 2, method: "resources/list" };
+  const [localToolsRaw, localResourcesRaw] = stdio([toolsRequest, resourcesRequest], ["--tool-mode=full"]);
+  const toolsSchema = z.object({ id: z.literal(1), result: z.object({ tools: z.array(z.object({ name: z.string() })) }) });
+  const resourcesSchema = z.object({ id: z.literal(2), result: z.object({ resources: z.array(z.object({ uri: z.string() })) }) });
+  const tools = { local: toolsSchema.parse(localToolsRaw).result, http: toolsSchema.parse(handleMcpRequest(toolsRequest)).result };
+  const resources = {
+    local: resourcesSchema.parse(localResourcesRaw).result,
+    http: resourcesSchema.parse(handleMcpRequest(resourcesRequest)).result,
+  };
+  const stdioNames = tools.local.tools.map((t) => t.name).sort(compareNames);
   const http = tools.http.tools.map((t) => t.name).sort(compareNames);
-  checkModes(http, stdio);
-  checkCompact(stdio);
+  checkModes(http, stdioNames);
+  checkCompact(stdioNames);
   const catalog = readMcpResource("taxharness://catalog");
   if (!catalog.ok) throw new Error("Missing MCP catalog");
   const names = z.array(z.string());
   const listed = z.object({ httpTools: names, tools: names }).parse(JSON.parse(catalog.content.text));
   deepStrictEqual(listed.httpTools.sort(compareNames), http);
-  deepStrictEqual(listed.tools.sort(compareNames), stdio);
-  const resources = probe("resources/list", z.object({ resources: z.array(z.object({ uri: z.string() })) }));
+  deepStrictEqual(listed.tools.sort(compareNames), stdioNames);
   const shared = resources.http.resources.map((r) => r.uri).sort(compareNames);
   const local = resources.local.resources.map((r) => r.uri).sort(compareNames);
   deepStrictEqual([...shared].sort(compareNames), [
@@ -124,11 +125,11 @@ function capabilities() {
     [...shared, "taxharness://guides/extraction-records", "taxharness://guides/workspace"].sort(compareNames),
   );
   return [
-    `Local stdio starts in compact mode: \`tools/list\` shows only ${DISCOVERY.map((name) => `\`${name}\``).join(", ")}. Every tool below is found with the first, run with the second, and can still be called directly; read-only local tools can also be chained in the sandboxed third. Start it with \`--tool-mode=full\` (\`bun run mcp:full\`) to list all ${stdio.length} tools up front.`,
+    `Local stdio starts in compact mode: \`tools/list\` shows only ${DISCOVERY.map((name) => `\`${name}\``).join(", ")}. Every tool below is found with the first, run with the second, and can still be called directly; read-only local tools can also be chained in the sandboxed third. Start it with \`--tool-mode=full\` (\`bun run mcp:full\`) to list all ${stdioNames.length} tools up front.`,
     "",
-    `| Tool | Local stdio (${stdio.length}) | Local HTTP (${http.length}) |`,
+    `| Tool | Local stdio (${stdioNames.length}) | Local HTTP (${http.length}) |`,
     "| :--- | :---: | :---: |",
-    ...stdio.map((name) => `| \`${name}\` | Yes | ${http.includes(name) ? "Yes" : "No"} |`),
+    ...stdioNames.map((name) => `| \`${name}\` | Yes | ${http.includes(name) ? "Yes" : "No"} |`),
     "",
     "Read these [MCP resources](../src/mcp/core/resources.ts) with `resources/read`:",
     "",

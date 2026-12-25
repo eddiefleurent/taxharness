@@ -40,7 +40,7 @@ import {
   REPLAY_SECTION_ROOTS,
 } from "./reachability.ts";
 import { checkYearTableCoincidences } from "./year-coincidence-guards.ts";
-import { evaluateZ3TargetManifest, loadAnchoredFileVerification, loadZ3TaskModules } from "./z3-manifest-check.ts";
+import { evaluateZ3TargetManifest, loadZ3ManifestMetadata } from "./z3-manifest-check.ts";
 import { Z3_TARGET_MANIFEST } from "./z3-target-manifest.ts";
 
 export {
@@ -72,7 +72,7 @@ export function loadAnchoredFiles(python: string, repoRoot: string): string[] {
     "from anchor_definitions import _ordered",
     "print(json.dumps(sorted(_ordered().keys())))",
   ].join("; ");
-  const out = execFileSync(python, ["-c", snippet], { cwd: repoRoot, encoding: "utf8" });
+  const out = execFileSync(python, ["-S", "-c", snippet], { cwd: repoRoot, encoding: "utf8" });
   const parsed: unknown = JSON.parse(out);
   if (!isStringArray(parsed)) {
     throw new Error("anchor_definitions._ordered() did not return a JSON string array");
@@ -111,6 +111,7 @@ export function computeMutationSummary(repoRoot: string, anchoredFiles: readonly
     const mutants = generateMutants(target.rel, source, target.excludeFunctions, {
       excludeConstants: target.excludeConstants,
       categories,
+      existingSf: sf,
     });
     allGenerated.push(...mutants);
     generatedCount += mutants.length;
@@ -194,7 +195,7 @@ function parseArgs(argv: readonly string[]): { python: string; skipDocs: boolean
 function main(): void {
   const { python, skipDocs } = parseArgs(process.argv.slice(2));
   const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-  const anchoredFiles = loadAnchoredFiles(python, repoRoot);
+  const { anchoredFiles, anchoredFileVerification, taskModules } = loadZ3ManifestMetadata(python, repoRoot);
   const manifest = evaluateCoverageManifest(anchoredFiles);
   console.log(
     `manifest: ${manifest.coveredAnchoredCount}/${manifest.anchoredCount} anchored modules in MUTATION_TARGETS ` +
@@ -221,8 +222,6 @@ function main(): void {
     }
     process.exit(1);
   }
-  const anchoredFileVerification = loadAnchoredFileVerification(python, repoRoot);
-  const taskModules = loadZ3TaskModules(python, repoRoot);
   const z3Manifest = evaluateZ3TargetManifest({ repoRoot, anchoredFileVerification, taskModules });
   if (!z3Manifest.ok) {
     for (const key of z3Manifest.invalidKeys) {

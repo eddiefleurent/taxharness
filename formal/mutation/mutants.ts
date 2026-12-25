@@ -34,6 +34,7 @@ export interface MutationTarget {
 export interface GenerateMutantsOptions {
   excludeConstants?: Readonly<Record<string, string>>;
   categories?: ReadonlySet<ScannerCategory>;
+  existingSf?: ReturnType<typeof parseSourceFile>;
 }
 
 export interface Mutant {
@@ -514,7 +515,7 @@ export function generateMutants(
   excludeFunctions?: Readonly<Record<string, string>>,
   options?: GenerateMutantsOptions,
 ): Mutant[] {
-  const sf = parseSourceFile(rel, source);
+  const sf = options?.existingSf ?? parseSourceFile(rel, source);
   const scanOptions: AstScanOptions | undefined = options?.categories ? { categories: options.categories } : undefined;
   const enableDefaultParams = options?.categories === undefined || options.categories.has("default-params");
   const enableModuleConstants = options?.categories === undefined || options.categories.has("module-constants");
