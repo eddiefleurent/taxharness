@@ -1,11 +1,11 @@
 import { sumSafeCents } from "../../tax/core/money.js";
-import type { StateCode, TaxReturnInputDraft } from "../../tax/core/schemas.js";
+import { type StateCode, type TaxReturnInputDraft, TaxReturnInputSchema } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import { type FilingReadinessReason, form1040BalanceLines, form1040NetBalanceCents } from "../../tax/index.js";
 import { NO_INCOME_TAX_STATES } from "../../tax/states/client.js";
 import { hasOfficialAcroFormTemplates, SUPPORTED_ACROFORM_YEARS } from "../acroform-years.js";
 import { evaluateExportReadiness } from "../export-readiness.js";
-import { parseExportInput } from "../parse-export-input.js";
+import { expandExportInput } from "../parse-export-input.js";
 import { type ExportReadiness2026, evaluateReturn2026Readiness } from "../readiness-matrix-2026.js";
 import { type StateFilingPortal, stateFilingPortalsFor } from "../state-filing-portals.js";
 import { buildPaperPacketAttachments } from "./filing-plan-attachments.js";
@@ -248,7 +248,8 @@ function exportReadiness2026For(input: TaxReturnInputDraft, result: TaxCalculati
 }
 
 export function buildFilingPlan(input: TaxReturnInputDraft, result: TaxCalculationResult, options?: BuildFilingPlanOptions): FilingPlan {
-  const parsedInput = parseExportInput(input);
+  const reportedInput = TaxReturnInputSchema.parse(input);
+  const parsedInput = expandExportInput(reportedInput);
   const gate = evaluateExportReadiness(input, result, { parsedInput });
   const mapReason = (item: FilingReadinessReason): FilingReadinessReason => ({
     code: item.code,
@@ -285,7 +286,7 @@ export function buildFilingPlan(input: TaxReturnInputDraft, result: TaxCalculati
           ]
         : [];
 
-  const requiredAttachments = buildPaperPacketAttachments(parsedInput, result);
+  const requiredAttachments = buildPaperPacketAttachments(parsedInput, result, reportedInput.w2s);
 
   const owesTax = form1040BalanceLines(f).owedCents > 0;
   const primaryState: StateCode = input.state ?? "none";

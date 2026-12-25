@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeTxfCoverage } from "../../src/export/filing-plan/filing-plan.js";
+import { buildFilingPlan, describeTxfCoverage } from "../../src/export/filing-plan/filing-plan.js";
 import { ExportReconciliationError, reconcileTxfExport } from "../../src/export/reconcile/runtime-reconcile.js";
 import { mapAz140Fields } from "../../src/export/states/co-az-md-in-field-maps.js";
 import { mapOhIt1040Fields } from "../../src/export/states/oh-field-map.js";
@@ -353,5 +353,54 @@ describe("statutory employee W-2 export normalization properties", () => {
         expect(value).not.toContain("NaN");
       }
     }
+  });
+
+  it("lists W-2 Copy 2 from reported state wages even when Schedule C coverage keeps them out of TXF wages", () => {
+    runProperty({
+      name: "statutory-employee-w2-copy2-checklist",
+      baseSeed: 0x57a7_0002,
+      runs: 40,
+      generate: (rng) => ({
+        state: rng.pick(["CA", "NY", "OH", "AZ"] as const),
+        taxYear: rng.pick(TAX_YEARS),
+        wages: rng.cents(5_000, 120_000),
+        stateWages: rng.bool(0.75) ? rng.cents(1_000, 120_000) : 0,
+        stateWithheld: rng.bool(0.3) ? rng.cents(1, 5_000) : 0,
+      }),
+      check: ({ state, taxYear, wages, stateWages, stateWithheld }) => {
+        const draft: TaxReturnInputDraft = {
+          taxYear,
+          filingStatus: "single",
+          state,
+          w2s: [
+            {
+              id: "w2-stat",
+              owner: "primary",
+              employer: "State Statutory Co",
+              box1WagesCents: wages,
+              box2FedWithheldCents: 0,
+              socialSecurityTaxWithheldCents: 0,
+              box6MedicareWithheldCents: 0,
+              state,
+              box16StateWagesCents: stateWages,
+              box17StateWithheldCents: stateWithheld,
+              box13: { statutoryEmployee: true },
+            },
+          ],
+          scheduleCBusinesses: [
+            { id: "biz", owner: "primary", businessName: "Statutory Sales", statutoryEmployee: true, grossReceiptsCents: wages },
+          ],
+        };
+        const result = calculateReturn(draft);
+        const parsed = TaxReturnInputSchema.parse(draft);
+        const records = parseTxfRecords(exportTxf(parsed, result));
+        expect(sumByCode(records, 460)).toBe(0);
+        expect(sumByCode(records, 293)).toBe(oracleRoundCents(wages, parsed.roundingMode === "wholeDollar"));
+
+        const line = `${state} state withholding: W-2 Copy 2 (attach to ${state} return)`;
+        const attachments = buildFilingPlan(draft, result).paperPacket.requiredAttachments;
+        expect(attachments.includes(line)).toBe(stateWages > 0 || stateWithheld > 0);
+      },
+    });
   });
 });
