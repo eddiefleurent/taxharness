@@ -7,6 +7,24 @@ import { evaluateVitestStderr, formatUnexpectedStderrAnnotation, isFailOnStderrE
 import { planTestRun, recordTestPasses, type TestCachePlan } from "./test-cache.js";
 import { eligible } from "./test-fast-eligibility.js";
 
+const BUN_SUMMARY = /\n(\d+) pass\n0 fail\n(?:\d+ expect\(\) calls\n)?Ran (\d+) tests? across (\d+) files?\. \[[\d.]+m?s\]\n/g;
+
+function readBunReport(stderr: string, testPaths: readonly string[]): { noisy: boolean } | null {
+  const summary = [...stderr.matchAll(BUN_SUMMARY)].at(-1);
+  if (!summary || summary[1] !== summary[2] || Number(summary[3]) !== testPaths.length) return null;
+  const headers = new Set(testPaths.map((file) => `${file.replace(/^\.\//, "")}:`));
+  const residue = `${stderr.slice(0, summary.index)}${stderr.slice(summary.index + summary[0].length)}`
+    .split("\n")
+    .filter((line) => !headers.has(line))
+    .join("")
+    .replace(/\s/g, "");
+  return { noisy: residue !== ".".repeat(Number(summary[1])) };
+}
+
+function forwardStderr(stderr: string): void {
+  if (stderr) process.stderr.write(stderr.endsWith("\n") ? stderr : `${stderr}\n`);
+}
+
 function run(command: string, args: string[], env: NodeJS.ProcessEnv) {
   return new Promise<boolean>((done) => {
     const child = spawn(command, args, { env, stdio: ["ignore", "pipe", "pipe"] });
@@ -21,27 +39,19 @@ function run(command: string, args: string[], env: NodeJS.ProcessEnv) {
     });
     child.on("close", (code) => {
       const rawCode = code ?? 1;
-      if (command === "bun") {
-        const report =
-          /^([.]+)\n\n(\d+) pass\n0 fail\n(?:\d+ expect\(\) calls\n)?Ran (\d+) tests? across (\d+) files?\. \[[\d.]+m?s\]\n$/.exec(stderr);
-        if (
-          rawCode === 0 &&
-          report &&
-          report[1]?.length === Number(report[2]) &&
-          report[2] === report[3] &&
-          Number(report[4]) === args.length - 2
-        )
-          return done(true);
-        console.error(stderr || "Missing test report");
-        return done(false);
-      }
       const failOnStderr = isFailOnStderrEnabled(env);
+      if (command === "bun") {
+        const report = rawCode === 0 ? readBunReport(stderr, args.slice(2)) : null;
+        const passed = report !== null && !(failOnStderr && report.noisy);
+        if (!passed || report.noisy) forwardStderr(stderr);
+        if (!passed && !stderr) console.error("Missing test report");
+        return done(passed);
+      }
       const { exitCode, unexpectedStderr } = evaluateVitestStderr(rawCode, stderr, failOnStderr);
-      if (exitCode === 0) return done(true);
-      if (stderr) process.stderr.write(stderr.endsWith("\n") ? stderr : `${stderr}\n`);
+      forwardStderr(stderr);
       if (unexpectedStderr) process.stderr.write(`${formatUnexpectedStderrAnnotation(stderr)}\n`);
-      else if (!stderr) console.error("Missing test report");
-      done(false);
+      else if (exitCode !== 0 && !stderr) console.error("Missing test report");
+      done(exitCode === 0);
     });
   });
 }

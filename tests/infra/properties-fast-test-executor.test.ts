@@ -207,6 +207,29 @@ describe("affected test executor", () => {
     }
   }, 60000);
 
+  it("applies the stderr flag to noisy Bun-eligible suites and surfaces their output when allowed", async () => {
+    const noisy = fixture('console.error("bun-stderr-leak"); console.warn("..."); expect(Math.ceil(0.5)).toBe(1)');
+    const logging = fixture('console.log("bun-stdout-line"); console.error("   "); expect(Math.ceil(0.5)).toBe(1)');
+    try {
+      const strict = await invoke([noisy], { TAXHARNESS_FAIL_ON_STDERR: "1" });
+      expect(strict.report.bunFast).toEqual([noisy]);
+      expect(strict.code).toBe(1);
+      expect(strict.stderr).toContain("bun-stderr-leak");
+
+      const allowed = await invoke([noisy], { TAXHARNESS_FAIL_ON_STDERR: "0" });
+      expect(allowed.report.bunFast).toEqual([noisy]);
+      expect(allowed.code, allowed.stderr).toBe(0);
+      expect(allowed.stderr).toContain("bun-stderr-leak");
+
+      const quiet = await invoke([logging], { TAXHARNESS_FAIL_ON_STDERR: "1" });
+      expect(quiet.report.bunFast).toEqual([logging]);
+      expect(quiet.code, quiet.stderr).toBe(0);
+      expect(quiet.stderr).toContain("bun-stdout-line");
+    } finally {
+      for (const file of [noisy, logging]) rmSync(at(file), { force: true });
+    }
+  }, 60000);
+
   it("matches run-tests-cached.ts on stderr pass/fail verdicts, CI error annotations, and zero cached passes", async () => {
     const invokeCached = async (file: string, extraEnv: NodeJS.ProcessEnv = {}) => {
       const child = spawn("bun", ["scripts/verify/run-tests-cached.ts", "--maxWorkers=1", file], {
@@ -251,6 +274,10 @@ describe("affected test executor", () => {
       ]);
       expect(fastAllowed.code, fastAllowed.stderr).toBe(0);
       expect(cachedAllowed.code, cachedAllowed.stderr).toBe(0);
+      expect(fastAllowed.report.vitestFallback).toEqual([noisyFile]);
+      expect(fastAllowed.stderr).toContain("parity-stderr-leak");
+      expect(cachedAllowed.stderr).toContain("parity-stderr-leak");
+      expect(fastAllowed.stderr).not.toContain("::error::Unexpected stderr");
 
       rmSync(at(noisyFile), { force: true });
       whitespaceFile = fixture('process.stderr.write("   \\n"); expect(Math.ceil(0.5)).toBe(1)', true);
