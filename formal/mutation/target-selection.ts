@@ -2,9 +2,9 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { MutationTarget } from "./mutants.ts";
+import { extractRuntimeRelativeImports } from "./reachability.ts";
 import { Z3_TARGET_MANIFEST, type Z3TargetManifestEntry } from "./z3-target-manifest.ts";
 
-const IMPORT_RE = /(?:import|export)\s+(?:type\s+)?(?:[^"']*?\s+from\s+)?["'](\.[^"']+)["']/g;
 const INDEXED_SOURCE_ROOTS = ["src/tax/", "src/pipeline/", "src/ai/native-pdf/"] as const;
 
 function normalizeRel(root: string, filePath: string): string {
@@ -48,10 +48,7 @@ export function buildReverseTaxImportGraph(root: string): Map<string, Set<string
     if (!existsSync(dir)) continue;
     for (const rel of listIndexedTsFiles(root, dir)) {
       const text = readFileSync(path.join(root, rel), "utf8");
-      IMPORT_RE.lastIndex = 0;
-      for (let m = IMPORT_RE.exec(text); m !== null; m = IMPORT_RE.exec(text)) {
-        const spec = m[1];
-        if (!spec) continue;
+      for (const spec of extractRuntimeRelativeImports(rel, text)) {
         const imported = resolveRelativeTsImport(root, rel, spec);
         if (!imported || !isIndexedSourcePath(imported)) continue;
         let deps = reverse.get(imported);

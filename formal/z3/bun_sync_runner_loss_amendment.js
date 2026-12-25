@@ -205,9 +205,12 @@ export function runLossAmendment(extraForms) {
     };
   });
 
-  const baseInput = TaxReturnInputSchema.parse({ taxYear: 2025, filingStatus: "single", roundingMode: "cents", state: "none" });
-  const baseResult = calculateReturn(baseInput);
-  const form1040x = (extraForms.form1040x ?? []).map((c) => {
+  const form1040xRows = extraForms.form1040x ?? [];
+  const baseResult =
+    form1040xRows.length > 0
+      ? calculateReturn(TaxReturnInputSchema.parse({ taxYear: 2025, filingStatus: "single", roundingMode: "cents", state: "none" }))
+      : null;
+  const form1040x = form1040xRows.map((c) => {
     const mode = c.mode ?? "cents";
     const origIn = TaxReturnInputSchema.parse({
       taxYear: 2025, filingStatus: c.status ?? "single", qualifyingSurvivingSpouse: c.qss === true, roundingMode: mode, state: "none",

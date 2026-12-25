@@ -485,7 +485,7 @@ export const Z3_TARGET_MANIFEST: Readonly<Record<string, Z3TargetManifestEntry>>
   "formal/z3/social_security.py": ["src/tax/core/params.ts", "src/tax/core/social-security.ts"],
   "formal/z3/specialty_income_calculators.py": ["src/tax/health-exclusions.ts"],
   "formal/z3/specialty_income_models.py": ["src/tax/health-exclusions.ts"],
-  "formal/z3/state_anchor_definitions.py": "full-suite",
+  "formal/z3/state_anchor_definitions.py": "none",
   "formal/z3/state_apportionment_ratio.py": "none",
   "formal/z3/state_brackets.py": "none",
   "formal/z3/state_cliffs.py": "none",

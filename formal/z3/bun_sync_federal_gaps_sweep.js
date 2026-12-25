@@ -114,11 +114,17 @@ function actual({ kind, values, year, status, mode }) {
   throw new Error(kind);
 }
 
-const cases = await Bun.stdin.json();
-for (const row of cases) {
-  const result = actual(row);
-  for (const [key, expected] of Object.entries(row.expected)) {
-    if (result[key] !== expected) throw new Error(`${JSON.stringify(row)}: ${key} got ${result[key]} expected ${expected}`);
+export function runGapSweepCases(cases) {
+  for (const row of cases) {
+    const result = actual(row);
+    for (const [key, expected] of Object.entries(row.expected)) {
+      if (result[key] !== expected) throw new Error(`${JSON.stringify(row)}: ${key} got ${result[key]} expected ${expected}`);
+    }
   }
+  return cases.length;
 }
-console.log(cases.length);
+
+if (import.meta.main) {
+  const cases = await Bun.stdin.json();
+  console.log(runGapSweepCases(cases));
+}

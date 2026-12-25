@@ -19,7 +19,7 @@ import { Form8962InputSchema } from "../../src/tax/core/form-8962.ts";
 import { taxParamsFor } from "../../src/tax/core/params.ts";
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
 
-export function runFederalGroup(extraForms, taxInput) {
+export function runFederalGroup(extraForms) {
   const form8959 = extraForms.form8959.map((c) => {
     const w2s = c.w2s.map((w, idx) => ({
       id: `w2-${idx}`, employer: "Synthetic", owner: "primary",
@@ -32,7 +32,10 @@ export function runFederalGroup(extraForms, taxInput) {
   });
   const form8960 = extraForms.form8960.map((c) => {
     const rawInvestmentInterestCents = c.investmentInterestExpensesCents ?? 0;
-    const filing = taxInput(c, {
+    const result = calculateReturnWithState({
+      taxYear: c.year,
+      filingStatus: c.status,
+      roundingMode: c.mode,
       w2s: [
         { id: "w8960", employer: "Synthetic", owner: "primary", box1WagesCents: c.wages ?? 0, box2FedWithheldCents: 0 },
       ],
@@ -82,7 +85,6 @@ export function runFederalGroup(extraForms, taxInput) {
       ...(c.electItemized ? { electItemized: true } : {}),
       ...(c.spouseItemizes ? { spouseItemizes: true } : {}),
     });
-    const result = calculateReturnWithState(filing);
     return {
       niitCents: result.federal.niitCents,
       investmentInterestCents: result.federal.deductionUsed === "itemized" ? (result.federal.scheduleA?.investmentInterestCents ?? 0) : 0,
@@ -194,7 +196,10 @@ export function runFederalGroup(extraForms, taxInput) {
     // household credits, Form 8396 mortgage credit, Form 8839 adoption credit, the Form 8801
     // net-regular-tax input (including the mortgage subtraction), and final tax all come from
     // calculateReturnWithState's own result fields — nothing is rebuilt inline here.
-    const filing = taxInput(c, {
+    const result = calculateReturnWithState({
+      taxYear: c.year,
+      filingStatus: c.status,
+      roundingMode: c.mode,
       w2s: [
         { id: "cw-p", employer: "Synthetic", owner: "primary", box1WagesCents: c.primaryWages, box2FedWithheldCents: 0 },
         { id: "cw-s", employer: "Synthetic", owner: "spouse", box1WagesCents: c.spouseWages, box2FedWithheldCents: 0 },
@@ -237,7 +242,6 @@ export function runFederalGroup(extraForms, taxInput) {
       adoptionCredit: { children: [], carryforwards: c.adoptionCarryforwards },
       ...(c.form8962 ? { form8962: Form8962InputSchema.parse(c.form8962) } : {}),
     });
-    const result = calculateReturnWithState(filing);
     const f = result.federal;
     const breaks = f.individualBreaks;
     return {

@@ -55,6 +55,7 @@ jobs:
         uses: ./.github/actions/setup-bun
 
       - name: Cache IRS form templates
+        if: ${{ !startsWith(matrix.lane, 'mutation:') }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: assets/forms
@@ -62,27 +63,131 @@ jobs:
           restore-keys: irs-forms-${{ runner.os }}-
 
       - name: Fetch IRS form templates
+        if: ${{ !startsWith(matrix.lane, 'mutation:') }}
         env:
           GH_TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.token || '' }}
           REPAIR_CACHED_FORMS: "1"
         run: make fetch-forms
 
       - name: Install Poppler for the offline return lab
+        if: ${{ startsWith(matrix.lane, 'tests:') || matrix.lane == 'formal' }}
         run: |
           if ! command -v pdftotext >/dev/null; then
             sudo apt-get update
             sudo apt-get install -y poppler-utils
           fi
 
-      - name: Install PR check tools
+      - name: Cache gitleaks binary
+        if: matrix.lane == 'checks'
+        id: gitleaks-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/bin/gitleaks
+          key: gitleaks-${{ runner.os }}-${{ runner.arch }}-8.30.1
+
+      - name: Install gitleaks
+        if: matrix.lane == 'checks' && steps.gitleaks-cache.outputs.cache-hit != 'true'
+        run: make install-gitleaks
+
+      - name: Detect Python version for Ruff cache
+        if: matrix.lane == 'checks'
+        id: ruff-python-version
+        run: echo "version=$(python3 -c 'import re, sys; print(re.sub(r"[^A-Za-z0-9._-]+", "-", sys.version))')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Ruff virtualenv
+        if: matrix.lane == 'checks'
+        id: ruff-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/taxharness-ruff
+          key: ruff-venv-${{ runner.os }}-${{ runner.arch }}-py${{ steps.ruff-python-version.outputs.version }}-0.15.1
+
+      - name: Install Ruff
+        if: matrix.lane == 'checks' && steps.ruff-cache.outputs.cache-hit != 'true'
+        run: make install-ruff RUFF_VENV="$RUNNER_TEMP/taxharness-ruff"
+
+      - name: Cache Semguard binary
+        if: matrix.lane == 'checks'
+        id: semguard-bin-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/bin/semguard
+          key: semguard-${{ runner.os }}-${{ runner.arch }}-0.11.0
+
+      - name: Install Semguard
+        if: matrix.lane == 'checks' && steps.semguard-bin-cache.outputs.cache-hit != 'true'
+        run: make install-semguard
+
+      - name: Cache Semguard analysis
+        if: matrix.lane == 'checks'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.semguard
+          key: semguard-cache-${{ runner.os }}-${{ runner.arch }}-0.11.0-${{ hashFiles('semguard.toml', '.semguard/rules/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            semguard-cache-${{ runner.os }}-${{ runner.arch }}-0.11.0-${{ hashFiles('semguard.toml', '.semguard/rules/**') }}-
+            semguard-cache-${{ runner.os }}-${{ runner.arch }}-0.11.0-
+
+      - name: Add PR check tool paths
+        if: matrix.lane == 'checks'
         run: |
-          make install-gitleaks install-semguard install-ruff RUFF_VENV="$RUNNER_TEMP/taxharness-ruff"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           echo "$RUNNER_TEMP/taxharness-ruff/bin" >> "$GITHUB_PATH"
+
+      - name: Detect Python version for Z3 cache
+        if: ${{ matrix.lane == 'checks' || startsWith(matrix.lane, 'mutation:') }}
+        id: z3-python-version
+        run: echo "version=$(python3 -c 'import re, sys; print(re.sub(r"[^A-Za-z0-9._-]+", "-", sys.version))')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Z3 Python virtualenv
+        if: ${{ matrix.lane == 'checks' || startsWith(matrix.lane, 'mutation:') }}
+        id: z3-venv-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: formal/.venv
+          key: z3-venv-${{ runner.os }}-${{ runner.arch }}-py${{ steps.z3-python-version.outputs.version }}-z3-solver-5.4.1.0
+
+      - name: Install Z3
+        if: ${{ (matrix.lane == 'checks' || startsWith(matrix.lane, 'mutation:')) && steps.z3-venv-cache.outputs.cache-hit != 'true' }}
+        run: |
           python3 -m venv formal/.venv
           formal/.venv/bin/pip install "z3-solver==5.4.1.0"
 
+      - name: Cache formal verification verdicts
+        if: ${{ matrix.lane == 'checks' || matrix.lane == 'formal' }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/taxharness-formal
+          key: formal-cache-pr-${{ matrix.lane }}-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            formal-cache-pr-${{ matrix.lane }}-${{ runner.os }}-
+
+      - name: Detect agent-browser plan for E2E cache
+        if: matrix.lane == 'checks'
+        id: pr-e2e-plan
+        env:
+          PR_BASE_REF: ${{ github.base_ref }}
+          PR_CHECK_LANE: ${{ matrix.lane }}
+        run: |
+          set -euo pipefail
+          plan="$(bun scripts/verify/pr-check.ts --base "origin/${PR_BASE_REF}" --lane "${PR_CHECK_LANE}" --dry-run --json)"
+          needed="$(printf '%s' "${plan}" | bun -e 'const p = JSON.parse(await Bun.stdin.text()); console.log(p.steps.some((s) => s.name === "e2e" && !s.skipped) ? "true" : "false");')"
+          echo "needed=${needed}" >> "${GITHUB_OUTPUT}"
+          if [ "${needed}" = "true" ]; then
+            version="$(./node_modules/.bin/agent-browser --version | awk '{print $NF}')"
+            test -n "${version}"
+            echo "version=${version}" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Cache agent-browser Chrome binary
+        if: matrix.lane == 'checks' && steps.pr-e2e-plan.outputs.needed == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.agent-browser/browsers
+          key: agent-browser-${{ runner.os }}-${{ steps.pr-e2e-plan.outputs.version }}
+
       - name: Ensure Chrome for agent-browser when E2E is planned
+        if: matrix.lane == 'checks'
         env:
           PR_BASE_REF: ${{ github.base_ref }}
           PR_CHECK_LANE: ${{ matrix.lane }}
@@ -119,7 +224,7 @@ jobs:
           PR_BASE_REF: ${{ github.base_ref }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
-        run: PYTHONDONTWRITEBYTECODE=1 formal/.venv/bin/python formal/z3/proof_sync_gate.py --base "origin/$PR_BASE_REF"
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -S formal/z3/proof_sync_gate.py --base "origin/$PR_BASE_REF"
 
       - name: Run parallel PR check
         env:
@@ -336,6 +441,7 @@ jobs:
     timeout-minutes: 10
     env:
       TAXHARNESS_FORMAL_NOCACHE: ${{ github.event_name == 'push' && '1' || '0' }}
+      TAXHARNESS_FORMAL_WORKERS: "4"
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -370,6 +476,7 @@ jobs:
     env:
       TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES: "1"
       TAXHARNESS_FORMAL_NOCACHE: ${{ github.event_name == 'push' && '1' || '0' }}
+      TAXHARNESS_FORMAL_WORKERS: "4"
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -653,6 +760,9 @@ jobs:
           formal/.venv/bin/pip install "z3-solver==${Z3_SOLVER_VERSION}"
 
       - name: Verify Z3 and state-graph models
+        env:
+          TAXHARNESS_BUN_SYNC_CAPTURE: ${{ runner.temp }}/taxharness-replay-oracle.json
+          TAXHARNESS_GAPS_SWEEP_CAPTURE: ${{ runner.temp }}/taxharness-gap-oracle.json
         run: make verify-formal-z3
 
       - name: Verify mutation coverage manifest and docs
@@ -663,6 +773,7 @@ jobs:
       - name: Verify federal conservation
         env:
           PYTHONDONTWRITEBYTECODE: "1"
+          TAXHARNESS_BUN_SYNC_CAPTURE: ${{ runner.temp }}/taxharness-replay-oracle.json
         run: bun formal/mutation/federal-conservation.ts formal/.venv/bin/python
 
   # A full mutant sweep exceeds one runner's job timeout, so every shard replays a

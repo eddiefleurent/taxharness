@@ -77,8 +77,12 @@ describe("mutation gate target selection", () => {
     const multiHop = selectTargetsForChangedFiles(["src/tax/form-1116-warnings.ts"], MUTATION_TARGETS, graph);
     expect(multiHop.targets.length).toBeGreaterThan(0);
 
-    const form8615 = selectTargetsForChangedFiles(["src/tax/form-8615.ts"], MUTATION_TARGETS, graph);
-    expect(form8615.targets.length).toBeGreaterThan(0);
+    const w2Evidence = selectTargetsForChangedFiles(["src/tax/core/w2-box12-evidence.ts"], MUTATION_TARGETS, graph);
+    expect(w2Evidence.targets.map((t) => t.rel)).toContain("src/tax/core/elective-deferrals.ts");
+    expect(w2Evidence.targets.map((t) => t.rel)).toContain("src/tax/special-adjustments.ts");
+
+    const typeOnlyForm8615 = selectTargetsForChangedFiles(["src/tax/form-8615.ts"], MUTATION_TARGETS, graph);
+    expect(typeOnlyForm8615.targets).toEqual([]);
 
     const syntheticGraph = new Map<string, Set<string>>([
       ["src/tax/core/deep-leaf.ts", new Set(["src/tax/core/mid-a.ts"])],
@@ -172,6 +176,10 @@ describe("mutation gate target selection", () => {
       "src/tax/schedule-r.ts",
     ]);
 
+    const stateAnchors = selectTargetsForChangedFiles(["formal/z3/state_anchor_definitions.py"], MUTATION_TARGETS, graph);
+    expect(stateAnchors.reason).toBe("diff-scoped targets");
+    expect(stateAnchors.targets).toEqual([]);
+
     for (const sharedFile of [
       "formal/z3/export_worksheet_params.js",
       "formal/z3/worksheet_params.py",
@@ -179,7 +187,6 @@ describe("mutation gate target selection", () => {
       "formal/z3/bun_sync.py",
       "formal/z3/bun_sync_composed.js",
       "formal/z3/bun_sync_runner_core_checks_helpers.js",
-      "formal/z3/state_anchor_definitions.py",
       "formal/z3/common.py",
       "formal/z3/brand_new_unmapped_proof.py",
     ]) {

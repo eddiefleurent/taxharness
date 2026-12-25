@@ -26,6 +26,7 @@ export interface CommandRunContext {
   root: string;
   isCi: boolean;
   progress: PrCheckProgress;
+  z3CapturePath?: string;
 }
 
 interface CommandHooks {
@@ -106,17 +107,25 @@ function formalWorkerEnv(): NodeJS.ProcessEnv {
   return { TAXHARNESS_FORMAL_WORKERS: String(Math.min(MAX_FORMAL_WORKERS, availableParallelism())), ...process.env };
 }
 
-function stepEnv(step: PrCheckStepPlan): NodeJS.ProcessEnv {
+function stepEnv(step: PrCheckStepPlan, context: CommandRunContext): NodeJS.ProcessEnv {
   if (step.kind === "tests") return failOnStderrEnv();
   if (step.kind === "export-gates" || step.kind === "formal-states-txf") return formalWorkerEnv();
+  if (
+    (step.kind === "formal-z3" || step.kind === "formal-conservation") &&
+    context.z3CapturePath !== undefined &&
+    process.env.TAXHARNESS_BUN_SYNC_CAPTURE === undefined
+  ) {
+    return { ...process.env, TAXHARNESS_BUN_SYNC_CAPTURE: context.z3CapturePath };
+  }
   return process.env;
 }
 
-function prepareCommands(step: PrCheckStepPlan, root: string): PreparedCommand[] {
+function prepareCommands(step: PrCheckStepPlan, context: CommandRunContext): PreparedCommand[] {
   if (step.kind !== "vite-build") {
-    const env = stepEnv(step);
+    const env = stepEnv(step, context);
     return step.commands.map((command) => ({ command: withToolPath(command), env, cleanup: () => undefined }));
   }
+  const root = context.root;
   const tempDir = mkdtempSync(join(tmpdir(), "taxharness-pr-check-"));
   const configPath = join(tempDir, "vite.config.mts");
   const cacheDir = join(root, ".cache", "vite-pr-check");
@@ -154,7 +163,7 @@ export async function runCommands(context: CommandRunContext, step: PrCheckStepP
   let durationMs = 0;
   let stdout = "";
   let stderr = "";
-  const prepared = prepareCommands(step, context.root);
+  const prepared = prepareCommands(step, context);
   try {
     for (let index = 0; index < prepared.length; index++) {
       const item = prepared[index];

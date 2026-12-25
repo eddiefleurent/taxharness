@@ -66,7 +66,7 @@ export function run(command: string, args: string[], cwd: string, input = "", en
   });
 }
 
-const INFRA_ERROR_RE =
+export const INFRA_ERROR_RE =
   /Cannot find module|ResolveMessage|Failed to resolve|ENOENT|Unable to open|Unexpected token|ParseError/;
 
 function assertHealthyProcess(name: string, result: ProcResult): void {
@@ -82,8 +82,74 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+export const ASSERTION_ONLY_PAYLOAD_LEAVES: ReadonlySet<string> = new Set(["nonJointSpouse"]);
+
 function isCertifiedRows(value: unknown): value is Record<string, unknown[]> {
   return isRecord(value) && Object.values(value).every(Array.isArray);
+}
+
+export function assertCertifiedPayloadAlignment(
+  payload: Record<string, unknown>,
+  certified: Record<string, unknown[]>,
+): void {
+  const checkLeaf = (sectionKey: string, leaf: string, rows: unknown[]): void => {
+    if (ASSERTION_ONLY_PAYLOAD_LEAVES.has(leaf)) return;
+    if (!Object.hasOwn(certified, leaf)) {
+      throw new Error(`missing certified rows for payload section ${sectionKey}`);
+    }
+    const expected = certified[leaf];
+    if (!Array.isArray(expected) || expected.length !== rows.length) {
+      throw new Error(`certified row count mismatch for payload section ${sectionKey}`);
+    }
+  };
+  for (const [key, value] of Object.entries(payload)) {
+    if (Array.isArray(value)) {
+      checkLeaf(key, key, value);
+    } else if (isRecord(value)) {
+      for (const [subKey, subVal] of Object.entries(value)) {
+        if (Array.isArray(subVal)) checkLeaf(`${key}.${subKey}`, subKey, subVal);
+      }
+    }
+  }
+}
+
+export function loadReplayCapture(replayPath: string, gapPath?: string): CertifiedReplay | null {
+  if (!existsSync(replayPath)) return null;
+  let rawReplay: unknown;
+  try {
+    rawReplay = JSON.parse(readFileSync(replayPath, "utf8"));
+  } catch {
+    return null;
+  }
+  if (!isRecord(rawReplay) || !isRecord(rawReplay.payload) || !isCertifiedRows(rawReplay.certified)) {
+    return null;
+  }
+  try {
+    assertCertifiedPayloadAlignment(rawReplay.payload, rawReplay.certified);
+  } catch {
+    return null;
+  }
+  let gapCases: unknown[] = [];
+  if (gapPath !== undefined) {
+    if (!existsSync(gapPath)) return null;
+    let rawGapCases: unknown;
+    try {
+      rawGapCases = JSON.parse(readFileSync(gapPath, "utf8"));
+    } catch {
+      return null;
+    }
+    if (!Array.isArray(rawGapCases)) return null;
+    gapCases = rawGapCases;
+  }
+  return { payload: rawReplay.payload, certified: rawReplay.certified, gapCases };
+}
+
+export function resolveOracleCapturePaths(oracleDir: string): { replayPath: string; gapPath: string } {
+  const resolvedDir = path.resolve(oracleDir);
+  return {
+    replayPath: path.join(resolvedDir, "replay-oracle.json"),
+    gapPath: path.join(resolvedDir, "gap-oracle.json"),
+  };
 }
 
 export async function certify(python: string, dir: string, scratch: string): Promise<CertifiedReplay> {
@@ -94,15 +160,11 @@ export async function certify(python: string, dir: string, scratch: string): Pro
   if (result.code !== 0 || !result.stdout.includes("RESULT ok") || !existsSync(replayPath) || !existsSync(gapPath)) {
     throw new Error(`pristine Z3 replay did not certify (exit ${result.code}):\n${result.stdout.slice(-2000)}${result.stderr.slice(-2000)}`);
   }
-  const rawReplay: unknown = JSON.parse(readFileSync(replayPath, "utf8"));
-  if (!isRecord(rawReplay) || !isRecord(rawReplay.payload) || !isCertifiedRows(rawReplay.certified)) {
-    throw new Error("invalid replay-oracle.json shape");
+  const captured = loadReplayCapture(replayPath, gapPath);
+  if (captured === null) {
+    throw new Error("invalid replay-oracle.json or gap-oracle.json shape");
   }
-  const rawGapCases: unknown = JSON.parse(readFileSync(gapPath, "utf8"));
-  if (!Array.isArray(rawGapCases)) {
-    throw new Error("invalid gap-oracle.json shape");
-  }
-  return { payload: rawReplay.payload, certified: rawReplay.certified, gapCases: rawGapCases };
+  return captured;
 }
 
 function errorLine(result: ProcResult): string {
