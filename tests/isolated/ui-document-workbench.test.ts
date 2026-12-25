@@ -8,6 +8,7 @@ import type { BrowserPdf } from "../../src/ui/shared/PdfSourceLink.js";
 import * as pdfLayout from "../../src/ui/upload/pdf-layout.js";
 import { openSectionAndFocus } from "../../src/ui/upload/prior-return-ui.js";
 import { actUntil } from "../helpers/act-settle.js";
+import { appendMinimalXref } from "../helpers/hardening-harness.js";
 import { ReturnResultsHarness } from "../helpers/return-results-harness.js";
 
 function stubPdfJs(getDocument: Awaited<ReturnType<typeof pdfLayout.loadPdfJs>>["getDocument"]) {
@@ -197,8 +198,8 @@ it("reuses the open PDF handle across review items and pages and destroys it whe
     return next;
   });
   stubPdfJs(getDocument);
-  const fileA = new Blob(["%PDF-1.4\npdf-a\n%%EOF"], { type: "application/pdf" });
-  const fileB = new Blob(["%PDF-1.4\npdf-b\n%%EOF"], { type: "application/pdf" });
+  const fileA = new Blob([appendMinimalXref(["%PDF-1.4\n% pdf-a\n"])], { type: "application/pdf" });
+  const fileB = new Blob([appendMinimalXref(["%PDF-1.4\n% pdf-b\n"])], { type: "application/pdf" });
   const arrayBufferA = vi.spyOn(fileA, "arrayBuffer");
   const arrayBufferB = vi.spyOn(fileB, "arrayBuffer");
   const taxInput = TaxReturnInputSchema.parse({
@@ -338,7 +339,7 @@ it("cancels in-flight renders on rapid page switches and resets the source dropd
   });
   const getDocument = vi.fn().mockImplementation(() => fake.task);
   stubPdfJs(getDocument);
-  const file = new Blob(["%PDF-1.4\npdf-multi\n%%EOF"], { type: "application/pdf" });
+  const file = new Blob([appendMinimalXref(["%PDF-1.4\n% pdf-multi\n"])], { type: "application/pdf" });
   const pdfs = new Map<number, BrowserPdf>([[0, { name: "Brokerage.pdf", url: "blob:http://localhost:5173/multi", file }]]);
   const sourcesA = [
     { uploadIndex: 0, physicalPage: 1 },
@@ -426,7 +427,11 @@ it("destroys the open PDF handle on tab switch, file replacement, and workspaceE
         new Map([
           [
             0,
-            { name: "One.pdf", url: "blob:http://localhost:5173/1", file: new Blob(["%PDF-1.4\nv1\n%%EOF"], { type: "application/pdf" }) },
+            {
+              name: "One.pdf",
+              url: "blob:http://localhost:5173/1",
+              file: new Blob([appendMinimalXref(["%PDF-1.4\n% v1\n"])], { type: "application/pdf" }),
+            },
           ],
         ]),
     );
@@ -440,7 +445,7 @@ it("destroys the open PDF handle on tab switch, file replacement, and workspaceE
               {
                 name: "Two.pdf",
                 url: "blob:http://localhost:5173/2",
-                file: new Blob(["%PDF-1.4\nv2\n%%EOF"], { type: "application/pdf" }),
+                file: new Blob([appendMinimalXref(["%PDF-1.4\n% v2\n"])], { type: "application/pdf" }),
               },
             ],
           ]),

@@ -430,6 +430,12 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
   { rel: "src/tax/form-8958.ts", slice: ["extraForms.form8958"] },
   { rel: "src/tax/irc-1341.ts", slice: ["extraForms.irc1341"] },
   { rel: "src/tax/schedule-h.ts", slice: ["extraForms.scheduleH"] },
+  { rel: "src/tax/capital-loss-special.ts", slice: ["extraForms.capitalLossSpecial"] },
+  { rel: "src/tax/form-6252.ts", slice: ["extraForms.form6252"] },
+  { rel: "src/tax/form-8824.ts", slice: ["extraForms.form8824"] },
+  { rel: "src/tax/involuntary-conversion.ts", slice: ["extraForms.involuntaryConversion"] },
+  { rel: "src/tax/section-1045.ts", slice: ["extraForms.section1045"] },
+  { rel: "src/tax/section-83i.ts", slice: ["extraForms.section83i"] },
 ];
 
 export function resolveTargetCategories(

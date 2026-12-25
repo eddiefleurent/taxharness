@@ -24,7 +24,7 @@ import {
 } from "../../src/security/index.js";
 import { ingestErrorResponse } from "../../src/server/ingest/ingest-form.js";
 import { formatIngestError } from "../../src/ui/upload/ingest-errors.js";
-import { ascii } from "../helpers/hardening-harness.js";
+import { appendMinimalXref } from "../helpers/hardening-harness.js";
 import {
   adversarialAcroFormPdfs,
   adversarialParentPageTreePdfs,
@@ -144,16 +144,18 @@ function buildWidgetAppearancePdf(options: {
   const body = `BT (${value}) Tj ET`;
   const bboxEntry = options.bbox ? `/BBox [${options.bbox.join(" ")}]` : "";
   const matrixEntry = options.matrix ? `/Matrix [${options.matrix.join(" ")}]` : "";
-  return ascii(
+  return appendMinimalXref(
     [
-      "%PDF-1.4",
-      "1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R] >> >>\nendobj",
-      "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj",
-      "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [5 0 R] >>\nendobj",
-      `5 0 obj\n<< /FT /Tx /T (f1) /Subtype /Widget /Rect [${options.rect.join(" ")}] /V (${value}) /AP << /N 6 0 R >> >>\nendobj`,
-      `6 0 obj\n<< /Type /XObject /Subtype /Form ${bboxEntry} ${matrixEntry} /Length ${body.length} >>\nstream\n${body}\nendstream\nendobj`,
-      "trailer\n<< /Root 1 0 R >>\n%%EOF\n",
-    ].join("\n"),
+      [
+        "%PDF-1.4",
+        "1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R] >> >>\nendobj",
+        "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj",
+        "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [5 0 R] >>\nendobj",
+        `5 0 obj\n<< /FT /Tx /T (f1) /Subtype /Widget /Rect [${options.rect.join(" ")}] /V (${value}) /AP << /N 6 0 R >> >>\nendobj`,
+        `6 0 obj\n<< /Type /XObject /Subtype /Form ${bboxEntry} ${matrixEntry} /Length ${body.length} >>\nstream\n${body}\nendstream\nendobj\n`,
+      ].join("\n"),
+    ],
+    "/Root 1 0 R",
   );
 }
 
@@ -162,47 +164,53 @@ function buildXfaPdf(mode: "empty-fields" | "missing-fields" | "orphan-widget" |
   const body = "BT (HYBRID_OK) Tj ET";
   if (mode === "empty-fields" || mode === "missing-fields") {
     const fieldsEntry = mode === "empty-fields" ? "/Fields []" : "";
-    return ascii(
+    return appendMinimalXref(
       [
-        "%PDF-1.4",
-        `1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm << ${fieldsEntry} /XFA 4 0 R >> >>\nendobj`,
-        "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj",
-        "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj",
-        `4 0 obj\n<< /Length ${xfaStream.length} >>\nstream\n${xfaStream}\nendstream\nendobj`,
-        "trailer\n<< /Root 1 0 R >>\n%%EOF\n",
-      ].join("\n"),
+        [
+          "%PDF-1.4",
+          `1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm << ${fieldsEntry} /XFA 4 0 R >> >>\nendobj`,
+          "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj",
+          "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj",
+          `4 0 obj\n<< /Length ${xfaStream.length} >>\nstream\n${xfaStream}\nendstream\nendobj\n`,
+        ].join("\n"),
+      ],
+      "/Root 1 0 R",
     );
   }
   const pageAnnots = mode === "hybrid" ? "/Annots [5 0 R]" : "";
-  return ascii(
+  return appendMinimalXref(
     [
-      "%PDF-1.4",
-      "1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R] /XFA 4 0 R >> >>\nendobj",
-      "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj",
-      `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] ${pageAnnots} >>\nendobj`,
-      `4 0 obj\n<< /Length ${xfaStream.length} >>\nstream\n${xfaStream}\nendstream\nendobj`,
-      "5 0 obj\n<< /FT /Tx /T (hybrid_field) /Subtype /Widget /Rect [200 500 350 520] /V (HYBRID_OK) /AP << /N 6 0 R >> >>\nendobj",
-      `6 0 obj\n<< /Type /XObject /Subtype /Form /BBox [200 500 350 520] /Length ${body.length} >>\nstream\n${body}\nendstream\nendobj`,
-      "trailer\n<< /Root 1 0 R >>\n%%EOF\n",
-    ].join("\n"),
+      [
+        "%PDF-1.4",
+        "1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R] /XFA 4 0 R >> >>\nendobj",
+        "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj",
+        `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] ${pageAnnots} >>\nendobj`,
+        `4 0 obj\n<< /Length ${xfaStream.length} >>\nstream\n${xfaStream}\nendstream\nendobj`,
+        "5 0 obj\n<< /FT /Tx /T (hybrid_field) /Subtype /Widget /Rect [200 500 350 520] /V (HYBRID_OK) /AP << /N 6 0 R >> >>\nendobj",
+        `6 0 obj\n<< /Type /XObject /Subtype /Form /BBox [200 500 350 520] /Length ${body.length} >>\nstream\n${body}\nendstream\nendobj\n`,
+      ].join("\n"),
+    ],
+    "/Root 1 0 R",
   );
 }
 
 function buildDirectStreamAndCheckboxSubDictPdf(): Uint8Array<ArrayBuffer> {
-  return ascii(
+  return appendMinimalXref(
     [
-      "%PDF-1.4",
-      "1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm 4 0 R >>\nendobj",
-      "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj",
-      "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Annots [5 0 R 6 0 R] >>\nendobj",
-      "4 0 obj\n<< /Fields [5 0 R 6 0 R 7 0 R 8 0 R] >>\nendobj",
-      "5 0 obj\n<< /FT /Btn /T (cb_no_off) /Subtype /Widget /Rect [10 10 26 26] /V /Off /AS /Off /AP << /N << /Yes 9 0 R >> >> >>\nendobj",
-      "6 0 obj\n<< /FT /Tx /T (direct_stream) /Subtype /Widget /Rect [10 40 120 60] /V (DIRECT_OK) /AP << /N << /Type /XObject /Subtype /Form /BBox [0 0 110 20] /Length 22 >>\nstream\nBT (DIRECT_OK) Tj ET\n\nendstream >> >>\nendobj",
-      "7 0 obj\n<< /FT /Tx /T (orphan_widget) /Subtype /Widget /Rect [10 80 120 100] /V (ORPHAN) >>\nendobj",
-      "8 0 obj\n<< /FT /Tx /T (rich_blank) /Ff 33554432 /Subtype /Widget /Rect [10 110 120 130] >>\nendobj",
-      "9 0 obj\n<< /Type /XObject /Subtype /Form /BBox [0 0 16 16] /Length 0 >>\nstream\n\nendstream\nendobj",
-      "trailer\n<< /Root 1 0 R >>\n%%EOF\n",
-    ].join("\n"),
+      [
+        "%PDF-1.4",
+        "1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm 4 0 R >>\nendobj",
+        "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj",
+        "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Annots [5 0 R 6 0 R] >>\nendobj",
+        "4 0 obj\n<< /Fields [5 0 R 6 0 R 7 0 R 8 0 R] >>\nendobj",
+        "5 0 obj\n<< /FT /Btn /T (cb_no_off) /Subtype /Widget /Rect [10 10 26 26] /V /Off /AS /Off /AP << /N << /Yes 9 0 R >> >> >>\nendobj",
+        "6 0 obj\n<< /FT /Tx /T (direct_stream) /Subtype /Widget /Rect [10 40 120 60] /V (DIRECT_OK) /AP << /N << /Type /XObject /Subtype /Form /BBox [0 0 110 20] /Length 22 >>\nstream\nBT (DIRECT_OK) Tj ET\n\nendstream >> >>\nendobj",
+        "7 0 obj\n<< /FT /Tx /T (orphan_widget) /Subtype /Widget /Rect [10 80 120 100] /V (ORPHAN) >>\nendobj",
+        "8 0 obj\n<< /FT /Tx /T (rich_blank) /Ff 33554432 /Subtype /Widget /Rect [10 110 120 130] >>\nendobj",
+        "9 0 obj\n<< /Type /XObject /Subtype /Form /BBox [0 0 16 16] /Length 0 >>\nstream\n\nendstream\nendobj\n",
+      ].join("\n"),
+    ],
+    "/Root 1 0 R",
   );
 }
 
@@ -218,17 +226,19 @@ function buildCollidingXObjectKeysPdf(widgetCount: number, existingKeys: number)
   }
   const keys: string[] = [];
   for (let i = 0; i < existingKeys; i++) keys.push(`/FlatWidget${i} 4 0 R`);
-  return ascii(
+  return appendMinimalXref(
     [
-      "%PDF-1.4",
-      `1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [${refs.join(" ")}] >> >>\nendobj`,
-      "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj",
-      `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << /XObject << ${keys.join(" ")} >> >> /Annots [${refs.join(" ")}] >>\nendobj`,
-      "4 0 obj\n<< /Type /XObject /Subtype /Form /BBox [0 0 1 1] /Length 15 >>\nstream\nBT (KEEP) Tj ET\nendstream\nendobj",
-      ...widgets,
-      `${apRef} 0 obj\n<< /Type /XObject /Subtype /Form /BBox [0 0 1 1] /Length 17 >>\nstream\nBT (WIDGET) Tj ET\nendstream\nendobj`,
-      "trailer\n<< /Root 1 0 R >>\n%%EOF\n",
-    ].join("\n"),
+      [
+        "%PDF-1.4",
+        `1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [${refs.join(" ")}] >> >>\nendobj`,
+        "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj",
+        `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << /XObject << ${keys.join(" ")} >> >> /Annots [${refs.join(" ")}] >>\nendobj`,
+        "4 0 obj\n<< /Type /XObject /Subtype /Form /BBox [0 0 1 1] /Length 15 >>\nstream\nBT (KEEP) Tj ET\nendstream\nendobj",
+        ...widgets,
+        `${apRef} 0 obj\n<< /Type /XObject /Subtype /Form /BBox [0 0 1 1] /Length 17 >>\nstream\nBT (WIDGET) Tj ET\nendstream\nendobj\n`,
+      ].join("\n"),
+    ],
+    "/Root 1 0 R",
   );
 }
 
