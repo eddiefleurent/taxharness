@@ -16,6 +16,7 @@ import { foreignTaxCapViolations } from "./form-1116-guards.js";
 import type { Form6251Result } from "./form-6251.js";
 import { nonJointSpouseWarnings } from "./non-joint-spouse-guards.js";
 import { hasConfirmedPriorYearStateRefundWorksheet, isMissingPriorYearSaltCapFor2026 } from "./state-tax-refund.js";
+import { w2AndWithholdingWarnings } from "./w2-withholding-warnings.js";
 import type { WashSaleChainResult } from "./wash-sale-chains.js";
 
 export type { EngineWarning };
@@ -339,6 +340,7 @@ export function collectWarnings(
     ...nonJointSpouseWarnings(spouseInput, input.w2s.length - includedW2s.length),
     ...filingConsistencyWarnings(input),
     ...ageConsistencyWarnings(input, includesSpouse),
+    ...w2AndWithholdingWarnings(input, includedW2s, includesSpouse),
     ...(input.disposedAllPassiveActivities || (input.passiveActivities ?? []).some((a) => a.disposedInFull)
       ? [
           {
