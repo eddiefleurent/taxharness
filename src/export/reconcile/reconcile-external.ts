@@ -2,7 +2,7 @@ import { formatUsd, sumSafeCents } from "../../tax/core/money.js";
 import type { StateCode, TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import { form1040Line38PenaltyCents, form1040NetBalanceCents } from "../../tax/index.js";
-import { evaluateExportGate } from "../export-gate.js";
+import { evaluateExportReadiness } from "../export-readiness.js";
 
 interface ExternalFederalTotals {
   wagesCents?: number;
@@ -258,7 +258,7 @@ export function reconcileExternalTotals(
   const hasAnyChecked = federalDiffs.length > 0 || stateDiffs.length > 0;
   const allMatched = !hasCoverageErrors && hasAnyChecked && [...federalDiffs, ...stateDiffs].every((d) => d.withinTolerance);
   const exactMatched = allMatched && [...federalDiffs, ...stateDiffs].every((d) => d.exactMatch);
-  const gate = evaluateExportGate(input, result);
+  const gate = evaluateExportReadiness(input, result);
   const readyToSubmit = allMatched && result.invariants.length === 0 && gate.ok;
 
   const likelyCauses: string[] = [];

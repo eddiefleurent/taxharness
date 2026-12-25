@@ -3,7 +3,7 @@ import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { AttachedIrsForm, FamilyFilingItem } from "../../tax/index.js";
 import { acroFormTemplatesForYear, hasFormTemplateForYear } from "../acroform-manifest.js";
 import { hasOfficialAcroFormTemplates } from "../acroform-years.js";
-import { parseExportInput } from "../parse-export-input.js";
+import { expandExportInput, parseExportInput } from "../parse-export-input.js";
 import { form461Triggered, mapForm461Fields } from "./f461-fields.js";
 import { form982Triggered, mapForm982Fields } from "./f982-fields.js";
 import { mapSchedule1Fields, scheduleOneTriggered } from "./f1040s1-fields.js";
@@ -302,7 +302,7 @@ export function triggeredSupportingForms(
   options?: TriggeredSupportingFormsOptions,
 ): SupportingIrsFormKey[] {
   if (!options?.includeUnsupportedYears && !hasOfficialAcroFormTemplates(result.federal.taxYear)) return [];
-  const input = options?.parsedInput ?? parseExportInput(rawInput);
+  const input = options?.parsedInput ? expandExportInput(options.parsedInput) : parseExportInput(rawInput);
   return SUPPORTING_FORM_KEYS.filter((key) => SUPPORTING_FORMS[key].triggered(input, result));
 }
 
@@ -312,7 +312,7 @@ export function supportingFormDivergenceReasons(
   parsedInput?: TaxReturnInput,
 ): FamilyFilingItem[] {
   if (!hasOfficialAcroFormTemplates(result.federal.taxYear)) return [];
-  const input = parsedInput ?? parseExportInput(rawInput);
+  const input = parsedInput ? expandExportInput(parsedInput) : parseExportInput(rawInput);
   return SUPPORTING_FORM_KEYS.flatMap((key) => {
     if (!SUPPORTING_FORMS[key].triggered(input, result)) return [];
     const { divergence } = resolveSupportingFormMapper(SUPPORTING_FORMS[key], result.federal.taxYear)(input, result);
