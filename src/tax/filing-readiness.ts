@@ -1,9 +1,9 @@
-import { isW2Jurisdiction, warningReadinessPolicy } from "./core/index.js";
+import { type EngineWarning, isW2Jurisdiction, type WarningReadinessPolicy, warningReadinessPolicy } from "./core/index.js";
 import type { TaxReturnInputDraft } from "./core/schemas.js";
 import type { TaxCalculationResult } from "./engine.js";
 import { type AttachedIrsForms, familyFilingReadiness } from "./family-filing-readiness.js";
 import { scopeFences } from "./scope-fences.js";
-import { stateScopeFences } from "./state-scope-fences.js";
+import { provisionalWarningPolicyOverrides } from "./state-scope-fences.js";
 import type { ProvisionalParamEntry } from "./states/provisional-params.js";
 import type { SupportingFormDefinition } from "./supporting-forms.js";
 
@@ -63,9 +63,8 @@ export function filingReadiness(
 ): FilingReadiness {
   const family = familyFilingReadiness(input, result, options?.attachedForms);
   const fences = scopeFences(input, result, options?.supportingForms);
-  const stateFences = stateScopeFences(result, options?.provisionalParams);
-  const reasons: FilingReadinessReason[] = [...additionalReasons, ...family.reasons, ...fences.reasons, ...stateFences.reasons];
-  const manualSteps: FilingReadinessReason[] = [...family.manualSteps, ...fences.manualSteps, ...stateFences.manualSteps];
+  const reasons: FilingReadinessReason[] = [...additionalReasons, ...family.reasons, ...fences.reasons];
+  const manualSteps: FilingReadinessReason[] = [...family.manualSteps, ...fences.manualSteps];
   const reasonCodes = new Set(reasons.map((item) => item.code));
   const manualStepCodes = new Set(manualSteps.map((item) => item.code));
   const addReason = (code: string, message: string, manualStep?: string, confirmable?: boolean, confirmLabel?: string): void => {
@@ -79,6 +78,53 @@ export function filingReadiness(
       manualSteps.push({ code, message: manualStep, ...meta });
     }
   };
+
+  const reviewedWarnings = new Set(input?.reviewedWarnings ?? []);
+  const provisionalOverrides = provisionalWarningPolicyOverrides(options?.provisionalParams);
+  const resolvePolicy = (code: string): WarningReadinessPolicy | undefined =>
+    provisionalOverrides.get(code) ?? warningReadinessPolicy(code);
+  const evaluateWarningArrays = (
+    sources: ReadonlyArray<{
+      readonly warnings: readonly EngineWarning[];
+      readonly taxableIncomeCents?: number;
+      readonly isFederal: boolean;
+    }>,
+  ): void => {
+    const blockingWarningsByCode = new Map<string, string[]>();
+    for (const source of sources) {
+      for (const warning of source.warnings) {
+        if (source.isFederal && (warning.code === "W2_OWNER_UNCONFIRMED" || warning.code === "W2_STATE_MISSING")) continue;
+        const policy = resolvePolicy(warning.code);
+        if (policy?.requiresTaxableIncome && (source.taxableIncomeCents === undefined || source.taxableIncomeCents <= 0)) continue;
+        if (policy?.disposition === "advisory") continue;
+        if (policy?.disposition === "confirmable" && reviewedWarnings.has(warning.code)) continue;
+        const existing = blockingWarningsByCode.get(warning.code);
+        if (existing) existing.push(warning.message);
+        else blockingWarningsByCode.set(warning.code, [warning.message]);
+      }
+    }
+    const ordered = [...blockingWarningsByCode.entries()].sort(([a], [b]) => a.localeCompare(b));
+    for (const [code, messages] of ordered) {
+      const policy = resolvePolicy(code);
+      const isConfirmable = policy?.disposition === "confirmable";
+      addReason(
+        code,
+        policy?.reason ?? ([...new Set(messages)].filter(Boolean).join(" ") || `Unclassified warning (${code}) requires manual review.`),
+        policy?.manualStep,
+        isConfirmable,
+        isConfirmable ? (policy.confirmLabel ?? "Confirm as accurate") : undefined,
+      );
+    }
+  };
+
+  evaluateWarningArrays([
+    { warnings: result.state.warnings, taxableIncomeCents: result.state.taxableIncomeCents, isFederal: false },
+    ...(result.stateReturns ?? []).map((entry) => ({
+      warnings: entry.warnings,
+      taxableIncomeCents: entry.taxableIncomeCents,
+      isFederal: false,
+    })),
+  ]);
 
   if (input?.carryoverLedger && !input.carryoverLedger.reviewed) {
     const policy = warningReadinessPolicy("CARRYOVER_REVIEW");
@@ -105,28 +151,7 @@ export function filingReadiness(
     );
   }
 
-  const reviewedWarnings = new Set(input?.reviewedWarnings ?? []);
-  const blockingWarningsByCode = new Map<string, string[]>();
-  for (const warning of result.warnings) {
-    if (warning.code === "W2_OWNER_UNCONFIRMED" || warning.code === "W2_STATE_MISSING") continue;
-    const policy = warningReadinessPolicy(warning.code);
-    if (policy?.requiresTaxableIncome || policy?.disposition === "advisory") continue;
-    if (policy?.disposition === "confirmable" && reviewedWarnings.has(warning.code)) continue;
-    const existing = blockingWarningsByCode.get(warning.code);
-    if (existing) existing.push(warning.message);
-    else blockingWarningsByCode.set(warning.code, [warning.message]);
-  }
-  for (const [code, messages] of blockingWarningsByCode) {
-    const policy = warningReadinessPolicy(code);
-    const isConfirmable = policy?.disposition === "confirmable";
-    addReason(
-      code,
-      policy?.reason ?? ([...new Set(messages)].filter(Boolean).join(" ") || `Unclassified warning (${code}) requires manual review.`),
-      policy?.manualStep,
-      isConfirmable,
-      isConfirmable ? (policy.confirmLabel ?? "Confirm as accurate") : undefined,
-    );
-  }
+  evaluateWarningArrays([{ warnings: result.warnings, isFederal: true }]);
 
   if (
     hasUnresolvedW2Owners(input) ||
