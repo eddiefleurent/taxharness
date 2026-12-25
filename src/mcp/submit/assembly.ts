@@ -101,14 +101,7 @@ export function mergeReconciledWithDraft(
       keptIncoming: merged.keptIncoming,
     });
     lifecycleWarnings.push(...life.warnings);
-    return {
-      records: life.records,
-      keptIncoming: life.keptIncoming,
-      skipped: merged.skipped,
-      skippedRecords: merged.skippedRecords,
-      supersededExisting: life.supersededExisting,
-      supersededIncoming: life.supersededIncoming,
-    };
+    return { records: life.records, keptIncoming: life.keptIncoming };
   };
   const w2s = mergeWithLifecycle("w2s", draft.w2s, reconciled.w2s);
   const form1099Ints = mergeWithLifecycle("form1099Ints", draft.form1099Ints, reconciled.form1099Ints);
@@ -128,8 +121,7 @@ export function mergeReconciledWithDraft(
   const form1099Qs = mergeWithLifecycle("form1099Qs", draft.form1099Qs, reconciled.form1099Qs);
   const form1099SAs = mergeWithLifecycle("form1099SAs", draft.form1099SAs, reconciled.form1099SAs);
   const ssa1099s = mergeWithLifecycle("ssa1099s", draft.ssa1099s, reconciled.ssa1099s);
-  const form1098Base = isScheduleAPopulated(draft) ? (draft.form1098s ?? []) : [];
-  const form1098s = mergeWithLifecycle("form1098s", form1098Base, reconciled.form1098s);
+  const form1098s = mergeWithLifecycle("form1098s", draft.form1098s ?? [], reconciled.form1098s);
   return {
     records: {
       w2s: w2s.records,
@@ -252,12 +244,7 @@ export function applyGlobalAssemblies(args: AssemblyArgs) {
     return status;
   });
   const activeForm1098s = reconciled.form1098s.filter((record) => !skippedForm1098s.has(record));
-  const {
-    scheduleA,
-    form1098s,
-    scheduleAApplied,
-    deduplicatedCount: form1098DeduplicatedCount,
-  } = applyForm1098ScheduleAAssembly({
+  const form1098 = applyForm1098ScheduleAAssembly({
     draft,
     filingStatus,
     scheduleCOwner,
@@ -271,6 +258,7 @@ export function applyGlobalAssemblies(args: AssemblyArgs) {
     warningsList,
     pushDocFinding: (docIndex, finding) => pushDocFinding(args, docIndex, finding),
   });
+  const { scheduleA, form1098s, scheduleAApplied } = form1098;
   if (reconciled.form3922s.length > 0) {
     for (const record of reconciled.form3922s) excluded.add(record);
     docStates.forEach((state, index) => {
@@ -349,11 +337,24 @@ export function applyGlobalAssemblies(args: AssemblyArgs) {
   });
   const { form8962, form1095As, apply8962 } = form1095A;
   const effective1095AStatusByDoc = form1095AStatusByDoc.map((status, index) => (form1095A.docDuplicate[index] ? "replay" : status));
+  const targetOf = buildMergedTargetMap(keptObjects, mergeLineage);
+  const docForm1098Applied = docStates.map(
+    (state, index) =>
+      form1098.form1098Applied &&
+      form1098StatusByDoc[index] === "new" &&
+      state.extracted.some((record) => {
+        const resolved = targetOf.get(record) ?? record;
+        return (
+          form1098ReconciledSet.has(resolved) &&
+          (form1098.seededSkippedForm1098s.has(resolved) || (!excluded.has(resolved) && !excluded.has(record)))
+        );
+      }),
+  );
   const provenanceOutcome = collectAppliedProvenance(
     docStates,
     form1098StatusByDoc,
     effective1095AStatusByDoc,
-    scheduleAApplied,
+    docForm1098Applied,
     apply8962,
     apply8863,
     eduContrib,
@@ -367,7 +368,6 @@ export function applyGlobalAssemblies(args: AssemblyArgs) {
     allFindings: args.allFindings,
     warningsList,
   });
-  const targetOf = buildMergedTargetMap(keptObjects, mergeLineage);
   const countedSet = new Set<object>();
   for (const state of docStates) {
     for (const target of resolveAppliedRecords(state.extracted, keptObjects, excluded, targetOf)) countedSet.add(target);
@@ -386,7 +386,7 @@ export function applyGlobalAssemblies(args: AssemblyArgs) {
     form8962,
     form1095As,
     specialFields: special.specialFields,
-    specialDeduplicatedCount: special.deduplicatedCount + form1098DeduplicatedCount + form1095A.deduplicatedCount,
+    specialDeduplicatedCount: special.deduplicatedCount + form1098.deduplicatedCount + form1095A.deduplicatedCount,
     excluded,
     assemblyAppliedCount,
     ...provenanceOutcome,

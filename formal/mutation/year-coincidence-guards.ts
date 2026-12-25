@@ -4,6 +4,7 @@ import { makeLineMath } from "../../src/tax/core/line-math.ts";
 import { type ReturnTaxParams, taxParamsFor } from "../../src/tax/core/params.ts";
 import type { FilingStatus } from "../../src/tax/core/schemas-primitives.ts";
 import { TAX_YEARS, type TaxYear } from "../../src/tax/core/tax-year.ts";
+import { FORM_1099Q_ROTH_LIFETIME_CAP_CENTS } from "../../src/tax/form-1099q.ts";
 import { EQUIVALENT_MUTANT_ENTRIES, type EquivalenceEntry } from "./equivalent-mutants.ts";
 
 const FILING_STATUSES: readonly FilingStatus[] = ["single", "mfj", "mfs", "hoh"];
@@ -230,6 +231,16 @@ function checkQcdSplitInterestCapNotOneCent(healthGivingByYear: Readonly<Record<
   return null;
 }
 
+function checkIraLimitBelowForm1099qLifetimeCap(breaksByYear: Readonly<Record<TaxYear, ShippedIndividualBreaksParams>>): string | null {
+  for (const year of TAX_YEARS) {
+    const limit = breaksByYear[year].ira.contributionLimitCents;
+    if (limit >= FORM_1099Q_ROTH_LIFETIME_CAP_CENTS - 1) {
+      return `${year} ira.contributionLimitCents (${limit}) >= FORM_1099Q_ROTH_LIFETIME_CAP_CENTS - 1 (breaks 0->1 equivalence)`;
+    }
+  }
+  return null;
+}
+
 function scanEicTableCoincidences(
   eicParams: typeof EIC_YEAR_PARAMS,
   kind: "phaseout-midpoint" | "phasein-midpoint" | "earned-gt" | "band-4901" | "band-4899" | "band-gt" | "net-positive",
@@ -369,6 +380,8 @@ export const YEAR_COINCIDENCE_GUARDS: Readonly<Record<string, CoincidenceGuard>>
     (_p, _eic, breaks) => checkForm4562BonusRatesNotOnePercent(breaks),
   "src/tax/qcd.ts|evaluateSpouseQcd|age70HalfOrOlder && Boolean(entry?.splitInterestElection) && !entry?.priorSplitInterestElectionUsed && splitInterestCapCents > 0;|0->1#1":
     (_p, _eic, _breaks, healthGiving) => checkQcdSplitInterestCapNotOneCent(healthGiving),
+  "src/tax/form-1099q.ts|calculateForm1099Qs|priorRothRolloverCents: 0,|0->1#1": (_p, _eic, breaks) =>
+    checkIraLimitBelowForm1099qLifetimeCap(breaks),
 };
 
 export function checkYearTableCoincidences(

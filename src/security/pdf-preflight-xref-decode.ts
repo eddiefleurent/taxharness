@@ -1,7 +1,9 @@
+import { readIndirectRef } from "./pdf-preflight-indirect.js";
 import {
   findTopLevelDictEnd,
   isPdfDelimiter,
   isPdfSpace,
+  matchesAt,
   type ParsedDictInfo,
   readPdfName,
   type ScanBudget,
@@ -10,19 +12,30 @@ import {
 } from "./pdf-preflight-lexer.js";
 
 const LBRACKET = 0x5b;
+const RBRACKET = 0x5d;
 const LT = 0x3c;
+const GT = 0x3e;
+const MAX_DECODE_PARMS_ARRAY_LEN = 64;
+const MAX_PREDICTOR_ROW_BYTES = 16 * 1024 * 1024;
+const NULL_WORD = Uint8Array.from("null", (c) => c.charCodeAt(0));
+const UNIQUE_XREF_AUX_KEYS = new Set(["Prev", "XRefStm", "DecodeParms"]);
+const FORBIDDEN_XREF_AUX_KEYS = new Set(["DP", "F", "FFilter", "FDecodeParms"]);
+const VALID_BITS_PER_COMPONENT = new Set([1, 2, 4, 8, 16]);
 
-interface XrefDecodeParms {
+export interface XrefDecodeParms {
   predictor: number;
   columns: number;
   colors: number;
   bitsPerComponent: number;
 }
 
+type XrefDecodeParmsValue =
+  { kind: "none" } | { kind: "single"; parms: XrefDecodeParms } | { kind: "array"; items: (XrefDecodeParms | null)[] };
+
 interface XrefAuxDict {
   prev: number | null;
   xrefStm: number | null;
-  decodeParms: XrefDecodeParms | null;
+  decodeParms: XrefDecodeParmsValue;
   invalid: boolean;
 }
 
@@ -55,6 +68,44 @@ export function readUnsignedInt(
   const after = i < limit ? bytes[i] : undefined;
   if (after !== undefined && !isPdfSpace(after) && !isPdfDelimiter(after)) return null;
   return { value, end: i };
+}
+
+function readDirectUnsignedInt(bytes: Uint8Array, offset: number, limit: number): { value: number; end: number } | null {
+  const num = readUnsignedInt(bytes, offset, limit);
+  if (!num || readIndirectRef(bytes, offset, limit)) return null;
+  return num;
+}
+
+function readPdfNull(bytes: Uint8Array, offset: number, limit: number): number {
+  if (offset + NULL_WORD.length > limit || !matchesAt(bytes, offset, NULL_WORD)) return -1;
+  const end = offset + NULL_WORD.length;
+  const after = end < limit ? bytes[end] : undefined;
+  if (after !== undefined && !isPdfSpace(after) && !isPdfDelimiter(after)) return -1;
+  return end;
+}
+
+function hasDictDelimiters(bytes: Uint8Array, start: number, end: number): boolean {
+  return (
+    start >= 0 &&
+    end <= bytes.length &&
+    end - start >= 4 &&
+    bytes[start] === LT &&
+    bytes[start + 1] === LT &&
+    bytes[end - 2] === GT &&
+    bytes[end - 1] === GT
+  );
+}
+
+function isValidXrefDecodeParms(parms: XrefDecodeParms): boolean {
+  const validPredictor = parms.predictor === 1 || parms.predictor === 2 || (parms.predictor >= 10 && parms.predictor <= 15);
+  if (!validPredictor) return false;
+  if (parms.columns <= 0 || parms.colors <= 0 || !VALID_BITS_PER_COMPONENT.has(parms.bitsPerComponent)) return false;
+  if (parms.predictor === 2 && parms.bitsPerComponent !== 8) return false;
+  const bitsPerPixel = parms.colors * parms.bitsPerComponent;
+  const bitsPerRow = parms.columns * bitsPerPixel;
+  if (!Number.isSafeInteger(bitsPerPixel) || !Number.isSafeInteger(bitsPerRow) || bitsPerRow <= 0) return false;
+  const rowBytes = Math.ceil(bitsPerRow / 8);
+  return rowBytes > 0 && rowBytes <= MAX_PREDICTOR_ROW_BYTES;
 }
 
 export function validateXRefDictInfo(
@@ -90,48 +141,96 @@ export function validateXRefDictInfo(
   }
 }
 
-function parseDecodeParmsDict(bytes: Uint8Array, start: number, end: number): XrefDecodeParms {
+export function parseDecodeParmsDict(bytes: Uint8Array, start: number, end: number): { parms: XrefDecodeParms; valid: boolean } {
   const parms: XrefDecodeParms = { predictor: 1, columns: 1, colors: 1, bitsPerComponent: 8 };
+  if (!hasDictDelimiters(bytes, start, end)) return { parms, valid: false };
+  const seen = new Set<string>();
   let i = start + 2;
   const limit = end - 2;
   while (i < limit) {
     i = skipWsAndComments(bytes, i, limit);
     if (i >= limit) break;
     const key = readPdfName(bytes, i, limit);
-    if (!key) break;
+    if (!key || seen.has(key.name) || key.name === "BPC") return { parms, valid: false };
+    seen.add(key.name);
     const valStart = skipWsAndComments(bytes, key.end, limit);
-    if (valStart >= limit) break;
+    if (valStart >= limit) return { parms, valid: false };
     if (key.name === "Predictor" || key.name === "Columns" || key.name === "Colors" || key.name === "BitsPerComponent") {
-      const num = readUnsignedInt(bytes, valStart, limit);
-      if (num) {
-        if (key.name === "Predictor") parms.predictor = num.value;
-        else if (key.name === "Columns") parms.columns = num.value;
-        else if (key.name === "Colors") parms.colors = num.value;
-        else parms.bitsPerComponent = num.value;
-        i = num.end;
-        continue;
-      }
+      const num = readDirectUnsignedInt(bytes, valStart, limit);
+      if (!num) return { parms, valid: false };
+      if (key.name === "Predictor") parms.predictor = num.value;
+      else if (key.name === "Columns") parms.columns = num.value;
+      else if (key.name === "Colors") parms.colors = num.value;
+      else parms.bitsPerComponent = num.value;
+      i = num.end;
+      continue;
     }
     const next = skipPdfValue(bytes, valStart, limit);
-    if (next < 0) break;
+    if (next < 0) return { parms, valid: false };
     i = next;
   }
-  return parms;
+  return { parms, valid: isValidXrefDecodeParms(parms) };
+}
+
+function parseDecodeParmsArray(bytes: Uint8Array, start: number, limit: number): { items: (XrefDecodeParms | null)[]; end: number } | null {
+  if (bytes[start] !== LBRACKET) return null;
+  const items: (XrefDecodeParms | null)[] = [];
+  let i = start + 1;
+  for (;;) {
+    i = skipWsAndComments(bytes, i, limit);
+    if (i >= limit) return null;
+    if (bytes[i] === RBRACKET) return { items, end: i + 1 };
+    if (items.length >= MAX_DECODE_PARMS_ARRAY_LEN) return null;
+    const nullEnd = readPdfNull(bytes, i, limit);
+    if (nullEnd >= 0) {
+      items.push(null);
+      i = nullEnd;
+      continue;
+    }
+    if (i + 1 < limit && bytes[i] === LT && bytes[i + 1] === LT) {
+      const subEnd = findTopLevelDictEnd(bytes, i, limit);
+      if (subEnd < 0) return null;
+      const parsed = parseDecodeParmsDict(bytes, i, subEnd);
+      if (!parsed.valid) return null;
+      items.push(parsed.parms);
+      i = subEnd;
+      continue;
+    }
+    return null;
+  }
 }
 
 export function parseXrefAuxDict(bytes: Uint8Array, start: number, end: number): XrefAuxDict {
-  const result: XrefAuxDict = { prev: null, xrefStm: null, decodeParms: null, invalid: false };
+  const result: XrefAuxDict = { prev: null, xrefStm: null, decodeParms: { kind: "none" }, invalid: false };
+  if (!hasDictDelimiters(bytes, start, end)) {
+    result.invalid = true;
+    return result;
+  }
+  const seen = new Set<string>();
   let i = start + 2;
   const limit = end - 2;
   while (i < limit) {
     i = skipWsAndComments(bytes, i, limit);
     if (i >= limit) break;
     const key = readPdfName(bytes, i, limit);
-    if (!key) break;
+    if (!key || FORBIDDEN_XREF_AUX_KEYS.has(key.name)) {
+      result.invalid = true;
+      break;
+    }
+    if (UNIQUE_XREF_AUX_KEYS.has(key.name)) {
+      if (seen.has(key.name)) {
+        result.invalid = true;
+        break;
+      }
+      seen.add(key.name);
+    }
     const valStart = skipWsAndComments(bytes, key.end, limit);
-    if (valStart >= limit) break;
+    if (valStart >= limit) {
+      result.invalid = true;
+      break;
+    }
     if (key.name === "Prev" || key.name === "XRefStm") {
-      const num = readUnsignedInt(bytes, valStart, limit);
+      const num = readDirectUnsignedInt(bytes, valStart, limit);
       if (!num) {
         result.invalid = true;
         break;
@@ -142,31 +241,63 @@ export function parseXrefAuxDict(bytes: Uint8Array, start: number, end: number):
       continue;
     }
     if (key.name === "DecodeParms") {
-      if (bytes[valStart] === LT && bytes[valStart + 1] === LT) {
-        const subEnd = findTopLevelDictEnd(bytes, valStart, limit);
-        if (subEnd > 0) {
-          result.decodeParms = parseDecodeParmsDict(bytes, valStart, subEnd);
-          i = subEnd;
-          continue;
-        }
-      } else if (bytes[valStart] === LBRACKET) {
-        const arrEnd = skipPdfValue(bytes, valStart, limit);
-        if (arrEnd > 0) {
-          const firstVal = skipWsAndComments(bytes, valStart + 1, arrEnd - 1);
-          if (bytes[firstVal] === LT && bytes[firstVal + 1] === LT) {
-            const subEnd = findTopLevelDictEnd(bytes, firstVal, arrEnd - 1);
-            if (subEnd > 0) result.decodeParms = parseDecodeParmsDict(bytes, firstVal, subEnd);
-          }
-          i = arrEnd;
-          continue;
-        }
+      const nullEnd = readPdfNull(bytes, valStart, limit);
+      if (nullEnd >= 0) {
+        result.decodeParms = { kind: "none" };
+        i = nullEnd;
+        continue;
       }
+      if (valStart + 1 < limit && bytes[valStart] === LT && bytes[valStart + 1] === LT) {
+        const subEnd = findTopLevelDictEnd(bytes, valStart, limit);
+        if (subEnd < 0) {
+          result.invalid = true;
+          break;
+        }
+        const parsed = parseDecodeParmsDict(bytes, valStart, subEnd);
+        if (!parsed.valid) {
+          result.invalid = true;
+          break;
+        }
+        result.decodeParms = { kind: "single", parms: parsed.parms };
+        i = subEnd;
+        continue;
+      }
+      if (bytes[valStart] === LBRACKET) {
+        const parsedArr = parseDecodeParmsArray(bytes, valStart, limit);
+        if (!parsedArr) {
+          result.invalid = true;
+          break;
+        }
+        result.decodeParms = { kind: "array", items: parsedArr.items };
+        i = parsedArr.end;
+        continue;
+      }
+      result.invalid = true;
+      break;
     }
     const next = skipPdfValue(bytes, valStart, limit);
-    if (next < 0) break;
+    if (next < 0) {
+      result.invalid = true;
+      break;
+    }
     i = next;
   }
   return result;
+}
+
+export function resolveXrefStageDecodeParms(
+  aux: XrefAuxDict,
+  filterCount: number,
+  filterIsArray = false,
+): readonly (XrefDecodeParms | null)[] | null {
+  if (aux.invalid) return null;
+  if (aux.decodeParms.kind === "none") return [];
+  if (aux.decodeParms.kind === "single") {
+    if (filterIsArray || filterCount !== 1) return null;
+    return [aux.decodeParms.parms];
+  }
+  if (!filterIsArray || aux.decodeParms.items.length !== filterCount) return null;
+  return aux.decodeParms.items;
 }
 
 function paethPredictor(a: number, b: number, c: number): number {
@@ -179,24 +310,23 @@ function paethPredictor(a: number, b: number, c: number): number {
 }
 
 export function unpredictXrefStream(data: Uint8Array, parms: XrefDecodeParms): Uint8Array | null {
-  if (parms.predictor <= 1) return data;
-  if (parms.columns <= 0 || parms.colors <= 0 || parms.bitsPerComponent <= 0) return null;
+  if (!isValidXrefDecodeParms(parms)) return null;
+  if (parms.predictor === 1) return data;
   const rowBytes = Math.ceil((parms.columns * parms.colors * parms.bitsPerComponent) / 8);
   const bpp = Math.max(1, Math.ceil((parms.colors * parms.bitsPerComponent) / 8));
-  if (rowBytes <= 0 || !Number.isSafeInteger(rowBytes)) return null;
   if (parms.predictor === 2) {
-    if (parms.bitsPerComponent !== 8) return null;
+    if (data.length % rowBytes !== 0) return null;
     const out = new Uint8Array(data);
-    for (let rowStart = 0; rowStart + rowBytes <= out.length; rowStart += rowBytes) {
+    for (let rowStart = 0; rowStart < out.length; rowStart += rowBytes) {
       for (let j = bpp; j < rowBytes; j++) {
         out[rowStart + j] = ((out[rowStart + j] ?? 0) + (out[rowStart + j - bpp] ?? 0)) & 0xff;
       }
     }
     return out;
   }
-  if (parms.predictor < 10 || parms.predictor > 15) return null;
   const stride = rowBytes + 1;
-  const rowCount = Math.floor(data.length / stride);
+  if (data.length % stride !== 0) return null;
+  const rowCount = data.length / stride;
   const out = new Uint8Array(rowCount * rowBytes);
   for (let row = 0; row < rowCount; row++) {
     const srcStart = row * stride;

@@ -115,6 +115,17 @@ export function invalidateMergedAttestations(
   }
 }
 
+export function isScheduleAPopulated(input: Record<string, unknown>): boolean {
+  const scheduleA = isRecord(input.scheduleA) ? input.scheduleA : undefined;
+  if (!scheduleA) return false;
+  return (
+    (typeof scheduleA.mortgageInterestCents === "number" && scheduleA.mortgageInterestCents > 0) ||
+    (typeof scheduleA.realEstateTaxesCents === "number" && scheduleA.realEstateTaxesCents > 0) ||
+    (typeof scheduleA.mortgageAverageBalanceCents === "number" && scheduleA.mortgageAverageBalanceCents > 0) ||
+    (typeof scheduleA.mortgageInsurancePremiumsCents === "number" && scheduleA.mortgageInsurancePremiumsCents > 0)
+  );
+}
+
 export function inputAfterEdit<T extends Record<string, unknown>>(previous: Record<string, unknown> | null, next: T): T {
   const dropReviewedWarnings = next.reviewedWarnings !== undefined && !sameReviewedWarningsBasis(previous, next);
   const dropPabConfirmed =
@@ -126,14 +137,38 @@ export function inputAfterEdit<T extends Record<string, unknown>>(previous: Reco
     isRecord(next.carryoverLedger) &&
     next.carryoverLedger.reviewed === true &&
     shouldInvalidateCarryoverReview(previous, next);
-  if (!dropReviewedWarnings && !dropPabConfirmed && !resetCarryoverReviewed) return next;
+  const dropStaleForm1098s =
+    previous !== null &&
+    next.form1098s !== undefined &&
+    isScheduleAPopulated(previous) &&
+    !isScheduleAPopulated(next) &&
+    structuralEqual(previous.form1098s, next.form1098s);
+  if (!dropReviewedWarnings && !dropPabConfirmed && !resetCarryoverReviewed && !dropStaleForm1098s) return next;
   const result: T = { ...next };
   if (dropReviewedWarnings) delete result.reviewedWarnings;
   if (dropPabConfirmed) delete result.privateActivityBondAmtConfirmed;
   if (resetCarryoverReviewed && isRecord(result.carryoverLedger)) {
     Object.assign(result, { carryoverLedger: { ...result.carryoverLedger, reviewed: false } });
   }
+  if (dropStaleForm1098s) delete result.form1098s;
   return result;
+}
+
+export function applyInteractiveReturnEdit(
+  previous: TaxReturnInputDraft | null,
+  next: TaxReturnInputDraft,
+  stashedForm1098s?: TaxReturnInputDraft["form1098s"],
+): { taxInput: TaxReturnInputDraft; stashedForm1098s?: TaxReturnInputDraft["form1098s"] } {
+  const restored =
+    stashedForm1098s && next.form1098s === undefined && isScheduleAPopulated(next) ? { ...next, form1098s: stashedForm1098s } : next;
+  const edited = inputAfterEdit(previous, restored);
+  const droppedForm1098s =
+    previous?.form1098s !== undefined &&
+    edited.form1098s === undefined &&
+    isScheduleAPopulated(previous) &&
+    !isScheduleAPopulated(edited) &&
+    structuralEqual(previous.form1098s, restored.form1098s);
+  return droppedForm1098s ? { taxInput: edited, stashedForm1098s: previous.form1098s } : { taxInput: edited };
 }
 
 export function clearedReviewedWarnings(before: Record<string, unknown>, after: Record<string, unknown>) {
