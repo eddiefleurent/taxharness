@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
-import { shouldBypassFormalCache } from "./formal-cache.js";
+import { resolveTestCacheMode } from "./cache-mode.js";
 
 export const TEST_CACHE_SCHEMA_VERSION = "test-cache-v1";
 const DEFAULT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -137,7 +137,7 @@ function digestFiles(cwd: string, files: Iterable<string>, hashFile: Hasher): st
 function envDigest(env: NodeJS.ProcessEnv): string {
   const relevant = Object.keys(env)
     .filter((key) => key.startsWith("TAXHARNESS_") || key === "TZ" || key === "LANG")
-    .filter((key) => !key.endsWith("_CACHE_DIR") && !key.endsWith("_NOCACHE"))
+    .filter((key) => !key.endsWith("_CACHE_DIR") && !key.endsWith("_NOCACHE") && !key.endsWith("_CACHE_MODE"))
     .sort();
   return createHash("sha256")
     .update(relevant.map((key) => `${key}=${env[key]}`).join("\0"))
@@ -154,7 +154,7 @@ export function resolveTestCacheDir(cacheDir?: string, env: NodeJS.ProcessEnv = 
 }
 
 export function shouldBypassTestCache(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.TAXHARNESS_TEST_NOCACHE === "1" || shouldBypassFormalCache(env);
+  return resolveTestCacheMode(env) === "bypass";
 }
 
 export function computeTestKeys(testFiles: readonly string[], options: TestCacheOptions = {}): Map<string, string> {
@@ -311,8 +311,10 @@ export function listTestFiles(cwd = process.cwd()): string[] {
 
 export function planTestRun(testFiles: readonly string[], options: TestCacheOptions = {}): TestCachePlan {
   const env = options.env ?? process.env;
-  if (shouldBypassTestCache(env)) return { bypassed: true, keys: new Map(), cached: [], run: [...testFiles] };
+  const mode = resolveTestCacheMode(env);
+  if (mode === "bypass") return { bypassed: true, keys: new Map(), cached: [], run: [...testFiles] };
   const keys = computeTestKeys(testFiles, options);
+  if (mode === "write-only") return { bypassed: false, keys, cached: [], run: [...keys.keys()] };
   const cacheDir = resolveTestCacheDir(options.cacheDir, env);
   const now = options.now ?? Date.now();
   const maxAgeMs = options.maxAgeMs ?? DEFAULT_MAX_AGE_MS;
