@@ -243,6 +243,7 @@ describe("per-file ingestion telemetry", () => {
     expect(classifyIntakeFailure("http_429").retryable).toBe(true);
     expect(classifyIntakeFailure("http_503").retryable).toBe(true);
     expect(classifyIntakeFailure("timeout").retryable).toBe(true);
+    expect(classifyIntakeFailure("truncated")).toMatchObject({ errorCode: "truncated", retryable: true });
   });
 });
 

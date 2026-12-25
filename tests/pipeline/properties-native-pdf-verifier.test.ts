@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { diffNativePages } from "../../src/ai/index.js";
+import { diffNativePages, extractionFailureReason } from "../../src/ai/index.js";
 import { parseNativeTranscription, readNativePdf } from "../../src/ai/native-pdf/native-pdf.js";
 import { anonymizeDisputeKeys, partitionAgreedRows, pickAgreedNativeRead } from "../../src/ai/native-pdf/native-pdf-diff.js";
 import { applyNativePatch, parseNativePatch } from "../../src/ai/native-pdf/native-pdf-patch.js";
-import { DEFAULT_MODEL_PRICING, estimateCostUsd, parseUsage } from "../../src/ai/telemetry.js";
+import { DEFAULT_MODEL_PRICING, errorLabel, estimateCostUsd, parseUsage } from "../../src/ai/telemetry.js";
+import { runNativePdfStage } from "../../src/pipeline/native-pdf/native-pdf-stage.js";
 import { bank, dollars, employer, envelope, models, page, run } from "../helpers/native-pdf-run.js";
 import { runProperty } from "../helpers/property-harness.js";
 
@@ -101,6 +102,21 @@ describe("native PDF orchestration", () => {
     expect(count(models.extractorA)).toBe(1);
     expect(telemetry.find((call) => call.stage === "extract_a")?.error).toBe("truncated");
     expect(count(models.escalation)).toBe(1);
+  });
+  it("preserves truncated labels and classifies refused or malformed envelopes as empty_response without retries", async () => {
+    expect(extractionFailureReason("truncated")).toBe("truncated");
+    expect(errorLabel({ name: "ExtractionCallError", errorLabel: "truncated" })).toBe("truncated");
+    const choice = (finish_reason: string, content: string | null) => ({ choices: [{ finish_reason, message: { content } }] });
+    const cfg = { apiKey: "stub", fetchImpl: async () => Response.json(choice("length", null)) };
+    const doc = { bytes: new Uint8Array(4), pageCount: 1, pageUrl: async () => "data:application/pdf;base64,AAAA" };
+    const deps = { decisionsConfig: cfg, extractorConfig: cfg };
+    const stage = await runNativePdfStage({ deps, filename: "a.pdf", documentIndex: 0, pageIndex: 0, taxYear: 2025 }, doc);
+    expect([stage.extractionFailure, stage.audit.extractionFailure]).toEqual(["truncated", "truncated"]);
+    for (const payload of [choice("content_filter", null), choice("stop", " "), { choices: [] }]) {
+      const { count, telemetry } = await run({ a: [Response.json(payload)], b: [read], judge: [read] });
+      const call = telemetry.find((entry) => entry.stage === "extract_a");
+      expect([count(models.extractorA), call?.error, call?.schemaIssues]).toEqual([1, "empty_response", undefined]);
+    }
   });
   it("caps the retry at one extra call, then falls back to the full-page judge", async () => {
     const { read: out, count, calls } = await run({ a: ["{bad"], b: [read], judge: [read] });

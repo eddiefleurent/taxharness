@@ -5,7 +5,7 @@ import { type CallStage, type CallTelemetry, errorLabel, estimateCostUsd, nowMs,
 import { sanitizeSchemaIssues } from "./native-pdf-schema.js";
 
 const ChatResponse = z.object({
-  choices: z.array(z.object({ finish_reason: z.string().nullish(), message: z.object({ content: z.string() }) })).min(1),
+  choices: z.array(z.object({ finish_reason: z.string().nullish(), message: z.object({ content: z.string().nullish() }) })).min(1),
 });
 
 export async function transcribe<T>(
@@ -35,10 +35,12 @@ export async function transcribe<T>(
       retryDelayMs: (attempt) => resolveTransientRetryDelayMs(attempt, config.maxRetries, config.retryDelayMs),
     });
     usage = parseUsage(z.object({ usage: z.unknown() }).safeParse(json).data?.usage);
-    const choice = ChatResponse.parse(json).choices[0];
-    if (!choice) throw new SyntaxError("Incomplete native PDF response");
-    if (choice.finish_reason === "length") error = "truncated";
-    else if (choice.finish_reason && choice.finish_reason !== "stop") throw new SyntaxError("Incomplete native PDF response");
+    const parsed = ChatResponse.safeParse(json);
+    const choice = parsed.success ? parsed.data.choices[0] : undefined;
+    if (!choice) error = "empty_response";
+    else if (choice.finish_reason === "length") error = "truncated";
+    else if (choice.finish_reason && choice.finish_reason !== "stop") error = "empty_response";
+    else if (!choice.message.content?.trim()) error = "empty_response";
     else result = parse(choice.message.content);
   } catch (err) {
     error = errorLabel(err);
