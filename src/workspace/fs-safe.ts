@@ -32,9 +32,27 @@ export function errorCode(err: unknown): string | undefined {
 export { isRecord };
 
 const SYSTEM_SYMLINK_ROOTS: readonly string[] = ["/tmp", "/var", "/etc"];
+const FORBIDDEN_REPO_SUBDIRS: readonly (readonly string[])[] = [[".git"], ["src"], ["assets", "forms"]];
 
-export function forbiddenRepositoryRoots(): readonly string[] {
-  return [resolve(PACKAGE_ROOT, ".git"), resolve(PACKAGE_ROOT, "src"), resolve(PACKAGE_ROOT, "assets", "forms")];
+function resolveRealPackageRoot(packageRoot: string): string {
+  try {
+    return realpathSync(packageRoot);
+  } catch {
+    return canonicalizeSystemRootPrefix(packageRoot);
+  }
+}
+
+const PACKAGE_ROOT_REAL = resolveRealPackageRoot(PACKAGE_ROOT);
+
+export function forbiddenRepositoryRoots(packageRoot: string = PACKAGE_ROOT): readonly string[] {
+  const realRoot = packageRoot === PACKAGE_ROOT ? PACKAGE_ROOT_REAL : resolveRealPackageRoot(packageRoot);
+  const roots = new Set<string>();
+  for (const base of [packageRoot, realRoot]) {
+    for (const segments of FORBIDDEN_REPO_SUBDIRS) {
+      roots.add(resolve(base, ...segments));
+    }
+  }
+  return [...roots];
 }
 
 export function isPathWithinRoot(target: string, root: string, platform: NodeJS.Platform = process.platform): boolean {
