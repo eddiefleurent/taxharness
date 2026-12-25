@@ -1,6 +1,7 @@
 """Bridge the federal worksheet models to their real TypeScript implementations."""
 
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -129,9 +130,9 @@ def prove_federal_worksheets(tables):
     table = next(t for t in tables if t["year"] == 2025 and t["status"] == "single")
     rows = [row for mode in ROUNDING_MODES for row in _make_cases(mode, table)]
     bun = shutil.which("bun") or str(Path.home() / ".bun" / "bin" / "bun")
-    script = Path(__file__).with_name("bun_sync_federal_worksheets.js").read_text()
+    runner = Path(__file__).with_name("bun_sync_federal_worksheets.js")
     proc = subprocess.run(
-        [bun, "--no-env-file", "-e", script], cwd=ROOT, text=True,
+        [bun, "--no-env-file", str(runner)], cwd=ROOT, text=True,
         input=json.dumps(rows), capture_output=True, timeout=60,
     )
     if proc.returncode:
@@ -139,3 +140,6 @@ def prove_federal_worksheets(tables):
     if proc.stdout.strip() != str(len(rows)):
         raise CheckError(3, f"federal worksheet Bun count mismatch: {proc.stdout}")
     print(f"sync: {len(rows)} federal worksheet rows (including every mutant witness)")
+    capture = os.environ.get("TAXHARNESS_FEDERAL_WORKSHEETS_CAPTURE")
+    if capture:
+        Path(capture).write_text(json.dumps(rows))

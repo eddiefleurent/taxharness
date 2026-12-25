@@ -1,8 +1,13 @@
 import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { ASSERTION_ONLY_PAYLOAD_LEAVES, INFRA_ERROR_RE, loadReplayCapture } from "./oracles.ts";
+import {
+  ASSERTION_ONLY_PAYLOAD_LEAVES,
+  CERTIFIED_SIDECAR_RUNNERS,
+  INFRA_ERROR_RE,
+  loadReplayCapture,
+} from "./oracles.ts";
 
-export type WorkerPhase = "slice" | "gap-sweep" | "z3-replay" | "ast-check";
+export type WorkerPhase = "slice" | "gap-sweep" | "federal-worksheets" | "deduction-elections" | "z3-replay" | "ast-check";
 
 export type WorkerRequest =
   | {
@@ -10,6 +15,7 @@ export type WorkerRequest =
       id: string;
       sections: string[];
       runGap: boolean;
+      sidecars?: string[];
       reloadPaths: string[];
     }
   | {
@@ -17,6 +23,7 @@ export type WorkerRequest =
       id: string;
       slice: string[];
       runGap: boolean;
+      sidecars?: string[];
       fastRemaining: string[];
       slowRemaining: string[];
       reloadPaths: string[];
@@ -31,6 +38,7 @@ export type WorkerMessage =
       id: string;
       executedBySection: Record<string, string[]>;
       executedByGapSweep: string[];
+      executedBySidecar?: Record<string, string[]>;
       moduleInitHits: string[];
     }
   | { type: "probe_error"; id: string; message: string }
@@ -84,9 +92,17 @@ function parseWorkerRequest(raw: unknown): WorkerRequest | null {
       typeof raw.id === "string" &&
       isStringArray(raw.sections) &&
       typeof raw.runGap === "boolean" &&
+      (raw.sidecars === undefined || isStringArray(raw.sidecars)) &&
       isStringArray(raw.reloadPaths)
     ) {
-      return { type: "probe", id: raw.id, sections: raw.sections, runGap: raw.runGap, reloadPaths: raw.reloadPaths };
+      return {
+        type: "probe",
+        id: raw.id,
+        sections: raw.sections,
+        runGap: raw.runGap,
+        ...(raw.sidecars !== undefined ? { sidecars: raw.sidecars } : {}),
+        reloadPaths: raw.reloadPaths,
+      };
     }
     return null;
   }
@@ -95,6 +111,7 @@ function parseWorkerRequest(raw: unknown): WorkerRequest | null {
       typeof raw.id === "string" &&
       isStringArray(raw.slice) &&
       typeof raw.runGap === "boolean" &&
+      (raw.sidecars === undefined || isStringArray(raw.sidecars)) &&
       isStringArray(raw.fastRemaining) &&
       isStringArray(raw.slowRemaining) &&
       isStringArray(raw.reloadPaths)
@@ -104,6 +121,7 @@ function parseWorkerRequest(raw: unknown): WorkerRequest | null {
         id: raw.id,
         slice: raw.slice,
         runGap: raw.runGap,
+        ...(raw.sidecars !== undefined ? { sidecars: raw.sidecars } : {}),
         fastRemaining: raw.fastRemaining,
         slowRemaining: raw.slowRemaining,
         reloadPaths: raw.reloadPaths,
@@ -137,7 +155,7 @@ function resolveCandidate(workerDir: string, importer: string, specifier: string
   const cleanImporter = importer.split("?")[0] ?? importer;
   const bases = [path.resolve(path.dirname(cleanImporter), specifier)];
   if (
-    cleanImporter.endsWith(path.join("formal", "z3", "bun_sync_runner.js")) &&
+    cleanImporter.includes(`${path.join("formal", "z3")}${path.sep}`) &&
     (specifier.startsWith("./src/") || specifier.startsWith("./formal/"))
   ) {
     bases.unshift(path.resolve(workerDir, specifier.slice(2)));
@@ -253,14 +271,14 @@ function formatError(err: unknown): { text: string; firstLine: string } {
   return { text, firstLine };
 }
 
-function classifyError(phase: "z3-replay" | "gap-sweep" | "ast-check", err: unknown): { infra: boolean; detail: string } {
+function classifyError(phase: "z3-replay" | "ast-check" | string, err: unknown): { infra: boolean; detail: string } {
   const { text, firstLine } = formatError(err);
   if (err instanceof HarnessConfigError || INFRA_ERROR_RE.test(text)) {
     return { infra: true, detail: `${phase} runner/module error: ${firstLine}` };
   }
   if (phase === "z3-replay") return { infra: false, detail: `crash ${firstLine}` };
-  if (phase === "gap-sweep") return { infra: false, detail: `mismatch ${firstLine.replace(/^.*?: (\w+ got)/, "$1")}` };
-  return { infra: false, detail: `probe failed ${firstLine}` };
+  if (phase === "ast-check") return { infra: false, detail: `probe failed ${firstLine}` };
+  return { infra: false, detail: `mismatch ${firstLine.replace(/^.*?: (\w+ got)/, "$1")}` };
 }
 
 async function importCallable(specifier: string, exportName: string): Promise<(...args: unknown[]) => unknown> {
@@ -272,21 +290,39 @@ async function importCallable(specifier: string, exportName: string): Promise<(.
   return (...args: unknown[]) => Reflect.apply(fn, mod, args);
 }
 
+function parseSidecarPathsArg(raw: string | undefined): Record<string, string> | undefined {
+  if (raw === undefined || raw.length === 0) return undefined;
+  const parsed: unknown = JSON.parse(raw);
+  if (!isRecord(parsed)) throw new Error("invalid sidecarPaths JSON argument");
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(parsed)) {
+    if (typeof value !== "string") throw new Error(`invalid sidecar capture path for ${key}`);
+    out[key] = path.resolve(value);
+  }
+  return out;
+}
+
+function toSidecarPhase(id: string): WorkerPhase {
+  if (id === "gap-sweep" || id === "federal-worksheets" || id === "deduction-elections") return id;
+  return "gap-sweep";
+}
+
 async function runWorker(): Promise<void> {
   const workerDir = realpathSync(path.resolve(process.argv[2] ?? ""));
   const replayPath = path.resolve(process.argv[3] ?? "");
   const gapPath = path.resolve(process.argv[4] ?? "");
+  const sidecarPaths = parseSidecarPathsArg(process.argv[5]);
   if (!workerDir || !replayPath || !gapPath) throw new Error("mutant-worker requires <workerDir> <replayPath> <gapPath>");
 
-  const captured = loadReplayCapture(replayPath, gapPath);
-  if (captured === null) throw new Error("mutant-worker failed to load replay-oracle.json or gap-oracle.json");
+  const captured = loadReplayCapture(replayPath, gapPath, sidecarPaths);
+  if (captured === null) throw new Error("mutant-worker failed to load replay-oracle.json or sidecar oracle captures");
   const expectedJsonByLeaf = new Map<string, string[]>(
     Object.entries(captured.certified).map(([k, rows]) => [k, rows.map((row) => JSON.stringify(row))]),
   );
 
   const replayRunnerPath = path.join(workerDir, "formal/z3/bun_sync_runner.js");
-  const gapRunnerPath = path.join(workerDir, "formal/z3/bun_sync_federal_gaps_sweep.js");
   const astRunnerPath = path.join(workerDir, "formal/z3/bun_sync_runner_ast_checks.js");
+  const sidecarById = new Map(CERTIFIED_SIDECAR_RUNNERS.map((spec) => [spec.id, spec]));
 
   let epoch = 0;
   let activeReloadSet = new Set<string>();
@@ -308,7 +344,16 @@ async function runWorker(): Promise<void> {
   });
 
   const loadReplay = (currentEpoch: number) => importCallable(`${replayRunnerPath}?m=${currentEpoch}`, "runReplayInput");
-  const loadGap = (currentEpoch: number) => importCallable(`${gapRunnerPath}?m=${currentEpoch}`, "runGapSweepCases");
+  const loadSidecar = (sidecarId: string, currentEpoch: number) => {
+    const spec = sidecarById.get(sidecarId);
+    if (spec === undefined) throw new HarnessConfigError(`unknown certified sidecar runner ${sidecarId}`);
+    return importCallable(`${path.join(workerDir, spec.runnerPath)}?m=${currentEpoch}`, spec.exportName);
+  };
+  const casesForSidecar = (sidecarId: string): unknown[] => {
+    const cases = captured.sidecarCases?.[sidecarId] ?? (sidecarId === "gap-sweep" ? captured.gapCases : undefined);
+    if (cases === undefined) throw new HarnessConfigError(`missing certified cases for sidecar ${sidecarId}`);
+    return cases;
+  };
   const loadAst = (currentEpoch: number) => importCallable(`${astRunnerPath}?m=${currentEpoch}`, "runAstMutationChecks");
 
   const evalReplaySections = (
@@ -345,24 +390,34 @@ async function runWorker(): Promise<void> {
           }
           executedBySection[section] = [...hits];
         }
-        let executedByGapSweep: string[] = [];
-        if (msg.runGap) {
+        const probeSidecars = msg.sidecars ?? (msg.runGap ? ["gap-sweep"] : []);
+        const executedBySidecar: Record<string, string[]> = {};
+        for (const sidecarId of probeSidecars) {
           hits.clear();
-          const runGapSweepCases = await loadGap(epoch);
+          const runSidecarCases = await loadSidecar(sidecarId, epoch);
           for (const key of hits) moduleInitHits.add(key);
           hits.clear();
-          const count = runGapSweepCases(captured.gapCases);
-          if (count !== captured.gapCases.length) {
-            send({ type: "probe_error", id: msg.id, message: `pristine gap-sweep count ${String(count)} !== ${captured.gapCases.length}` });
+          const cases = casesForSidecar(sidecarId);
+          const count = runSidecarCases(cases);
+          if (count !== cases.length) {
+            send({ type: "probe_error", id: msg.id, message: `pristine ${sidecarId} count ${String(count)} !== ${cases.length}` });
             return;
           }
-          executedByGapSweep = [...hits];
+          executedBySidecar[sidecarId] = [...hits];
         }
+        const executedByGapSweep = executedBySidecar["gap-sweep"] ?? [];
         hits.clear();
         const runAstMutationChecks = await loadAst(epoch);
         runAstMutationChecks(captured.payload);
         globalThis.__thHit = undefined;
-        send({ type: "probe_result", id: msg.id, executedBySection, executedByGapSweep, moduleInitHits: [...moduleInitHits] });
+        send({
+          type: "probe_result",
+          id: msg.id,
+          executedBySection,
+          executedByGapSweep,
+          executedBySidecar,
+          moduleInitHits: [...moduleInitHits],
+        });
       } catch (err) {
         globalThis.__thHit = undefined;
         const { firstLine } = formatError(err);
@@ -399,22 +454,24 @@ async function runWorker(): Promise<void> {
       }
     }
 
-    if (msg.runGap) {
-      send({ type: "phase", id: msg.id, phase: "gap-sweep" });
+    const evalSidecars = msg.sidecars ?? (msg.runGap ? ["gap-sweep"] : []);
+    for (const sidecarId of evalSidecars) {
+      send({ type: "phase", id: msg.id, phase: toSidecarPhase(sidecarId) });
       try {
-        const runGapSweepCases = await loadGap(epoch);
-        const count = runGapSweepCases(captured.gapCases);
-        if (count !== captured.gapCases.length) {
-          send({ type: "result", id: msg.id, killer: "gap-sweep", detail: `count ${String(count)}` });
+        const runSidecarCases = await loadSidecar(sidecarId, epoch);
+        const cases = casesForSidecar(sidecarId);
+        const count = runSidecarCases(cases);
+        if (count !== cases.length) {
+          send({ type: "result", id: msg.id, killer: sidecarId, detail: `count ${String(count)}` });
           return;
         }
       } catch (err) {
-        const classified = classifyError("gap-sweep", err);
+        const classified = classifyError(sidecarId, err);
         if (classified.infra) {
           send({ type: "infra_error", id: msg.id, message: classified.detail });
           return;
         }
-        send({ type: "result", id: msg.id, killer: "gap-sweep", detail: classified.detail });
+        send({ type: "result", id: msg.id, killer: sidecarId, detail: classified.detail });
         return;
       }
     }

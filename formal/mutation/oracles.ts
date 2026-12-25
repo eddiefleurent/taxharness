@@ -16,6 +16,16 @@ export interface CertifiedReplay {
   payload: Record<string, unknown>;
   certified: Record<string, unknown[]>;
   gapCases: unknown[];
+  sidecarCases?: Record<string, unknown[]>;
+}
+
+export interface CertifiedSidecarSpec {
+  readonly id: string;
+  readonly runnerPath: string;
+  readonly exportName: string;
+  readonly z3Task: string;
+  readonly captureEnvVar: string;
+  readonly captureFile: string;
 }
 
 export interface Oracle {
@@ -29,7 +39,34 @@ export interface Oracle {
 export const REPLAY_RUNNER = "formal/z3/bun_sync_runner.js";
 export const AST_CHECK_RUNNER = "formal/z3/bun_sync_ast_checks.js";
 export const GAP_RUNNER = "formal/z3/bun_sync_federal_gaps_sweep.js";
-const ORACLE_TASKS = "minimal_drop_and_bun_check,federal_gaps_sweep";
+export const CERTIFIED_SIDECAR_RUNNERS: readonly CertifiedSidecarSpec[] = [
+  {
+    id: "gap-sweep",
+    runnerPath: GAP_RUNNER,
+    exportName: "runGapSweepCases",
+    z3Task: "federal_gaps_sweep",
+    captureEnvVar: "TAXHARNESS_GAPS_SWEEP_CAPTURE",
+    captureFile: "gap-oracle.json",
+  },
+  {
+    id: "federal-worksheets",
+    runnerPath: "formal/z3/bun_sync_federal_worksheets.js",
+    exportName: "runFederalWorksheetCases",
+    z3Task: "federal_worksheets",
+    captureEnvVar: "TAXHARNESS_FEDERAL_WORKSHEETS_CAPTURE",
+    captureFile: "federal-worksheets-oracle.json",
+  },
+  {
+    id: "deduction-elections",
+    runnerPath: "formal/z3/bun_sync_deduction_elections.js",
+    exportName: "runDeductionElectionCases",
+    z3Task: "deduction_election_calculators",
+    captureEnvVar: "TAXHARNESS_DEDUCTION_ELECTIONS_CAPTURE",
+    captureFile: "deduction-elections-oracle.json",
+  },
+] as const;
+export const CERTIFIED_SIDECAR_IDS: ReadonlySet<string> = new Set(CERTIFIED_SIDECAR_RUNNERS.map((spec) => spec.id));
+const ORACLE_TASKS = ["minimal_drop_and_bun_check", ...CERTIFIED_SIDECAR_RUNNERS.map((spec) => spec.z3Task)].join(",");
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 export function run(command: string, args: string[], cwd: string, input = "", env: NodeJS.ProcessEnv = process.env, timeoutMs = 120_000): Promise<ProcResult> {
@@ -113,7 +150,22 @@ export function assertCertifiedPayloadAlignment(
   }
 }
 
-export function loadReplayCapture(replayPath: string, gapPath?: string): CertifiedReplay | null {
+function loadJsonArray(filePath: string): unknown[] | null {
+  if (!existsSync(filePath)) return null;
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(filePath, "utf8"));
+  } catch {
+    return null;
+  }
+  return Array.isArray(raw) ? raw : null;
+}
+
+export function loadReplayCapture(
+  replayPath: string,
+  gapPath?: string,
+  sidecarPaths?: Readonly<Record<string, string>>,
+): CertifiedReplay | null {
   if (!existsSync(replayPath)) return null;
   let rawReplay: unknown;
   try {
@@ -131,38 +183,59 @@ export function loadReplayCapture(replayPath: string, gapPath?: string): Certifi
   }
   let gapCases: unknown[] = [];
   if (gapPath !== undefined) {
-    if (!existsSync(gapPath)) return null;
-    let rawGapCases: unknown;
-    try {
-      rawGapCases = JSON.parse(readFileSync(gapPath, "utf8"));
-    } catch {
-      return null;
-    }
-    if (!Array.isArray(rawGapCases)) return null;
+    const rawGapCases = loadJsonArray(gapPath);
+    if (rawGapCases === null) return null;
     gapCases = rawGapCases;
+  }
+  if (sidecarPaths !== undefined) {
+    const sidecarCases: Record<string, unknown[]> = {};
+    for (const [id, filePath] of Object.entries(sidecarPaths)) {
+      const rows = loadJsonArray(filePath);
+      if (rows === null) return null;
+      sidecarCases[id] = rows;
+    }
+    const loadedGap = sidecarCases["gap-sweep"];
+    if (loadedGap !== undefined) gapCases = loadedGap;
+    return { payload: rawReplay.payload, certified: rawReplay.certified, gapCases, sidecarCases };
   }
   return { payload: rawReplay.payload, certified: rawReplay.certified, gapCases };
 }
 
-export function resolveOracleCapturePaths(oracleDir: string): { replayPath: string; gapPath: string } {
+export function resolveOracleCapturePaths(oracleDir: string): {
+  replayPath: string;
+  gapPath: string;
+  sidecarPaths: Record<string, string>;
+} {
   const resolvedDir = path.resolve(oracleDir);
+  const sidecarPaths = Object.fromEntries(
+    CERTIFIED_SIDECAR_RUNNERS.map((spec) => [spec.id, path.join(resolvedDir, spec.captureFile)]),
+  );
   return {
     replayPath: path.join(resolvedDir, "replay-oracle.json"),
-    gapPath: path.join(resolvedDir, "gap-oracle.json"),
+    gapPath: sidecarPaths["gap-sweep"] ?? path.join(resolvedDir, "gap-oracle.json"),
+    sidecarPaths,
   };
 }
 
 export async function certify(python: string, dir: string, scratch: string): Promise<CertifiedReplay> {
-  const replayPath = path.join(scratch, "replay-oracle.json");
-  const gapPath = path.join(scratch, "gap-oracle.json");
-  const env = { ...process.env, PYTHONDONTWRITEBYTECODE: "1", TAXHARNESS_BUN_SYNC_CAPTURE: replayPath, TAXHARNESS_GAPS_SWEEP_CAPTURE: gapPath };
+  const { replayPath, gapPath, sidecarPaths } = resolveOracleCapturePaths(scratch);
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    PYTHONDONTWRITEBYTECODE: "1",
+    TAXHARNESS_BUN_SYNC_CAPTURE: replayPath,
+  };
+  for (const spec of CERTIFIED_SIDECAR_RUNNERS) {
+    const capturePath = sidecarPaths[spec.id];
+    if (capturePath !== undefined) env[spec.captureEnvVar] = capturePath;
+  }
   const result = await run(python, [path.join(dir, "formal/z3/check-tax.py"), "--only", ORACLE_TASKS], dir, "", env);
-  if (result.code !== 0 || !result.stdout.includes("RESULT ok") || !existsSync(replayPath) || !existsSync(gapPath)) {
+  const allSidecarsPresent = Object.values(sidecarPaths).every((filePath) => existsSync(filePath));
+  if (result.code !== 0 || !result.stdout.includes("RESULT ok") || !existsSync(replayPath) || !allSidecarsPresent) {
     throw new Error(`pristine Z3 replay did not certify (exit ${result.code}):\n${result.stdout.slice(-2000)}${result.stderr.slice(-2000)}`);
   }
-  const captured = loadReplayCapture(replayPath, gapPath);
+  const captured = loadReplayCapture(replayPath, gapPath, sidecarPaths);
   if (captured === null) {
-    throw new Error("invalid replay-oracle.json or gap-oracle.json shape");
+    throw new Error("invalid replay-oracle.json or sidecar oracle capture shape");
   }
   return captured;
 }
@@ -262,23 +335,29 @@ export function astCheckOracle(replay: CertifiedReplay): Oracle {
   };
 }
 
-export function gapSweepOracle(replay: CertifiedReplay): Oracle {
-  const count = String(replay.gapCases.length);
+export function sidecarOracle(spec: CertifiedSidecarSpec, cases: readonly unknown[]): Oracle {
+  const count = String(cases.length);
   return {
-    name: "gap-sweep",
-    args: [GAP_RUNNER],
-    input: JSON.stringify(replay.gapCases),
+    name: spec.id,
+    args: [spec.runnerPath],
+    input: JSON.stringify(cases),
     verdict(result) {
-      assertHealthyProcess("gap-sweep", result);
+      assertHealthyProcess(spec.id, result);
       if (result.code !== 0) {
         if (!/got |RangeError|Error:/.test(result.stderr)) {
-          throw new Error(`gap-sweep unrecognized nonzero exit ${result.code}: ${errorLine(result)}`);
+          throw new Error(`${spec.id} unrecognized nonzero exit ${result.code}: ${errorLine(result)}`);
         }
         return `mismatch ${errorLine(result).replace(/^.*?: (\w+ got)/, "$1")}`;
       }
       return result.stdout.trim() === count ? null : `count ${result.stdout.trim()}`;
     },
   };
+}
+
+export function gapSweepOracle(replay: CertifiedReplay): Oracle {
+  const gapSpec = CERTIFIED_SIDECAR_RUNNERS.find((spec) => spec.id === "gap-sweep");
+  if (gapSpec === undefined) throw new Error("missing gap-sweep sidecar spec");
+  return sidecarOracle(gapSpec, replay.sidecarCases?.["gap-sweep"] ?? replay.gapCases);
 }
 
 export interface JudgeResult {

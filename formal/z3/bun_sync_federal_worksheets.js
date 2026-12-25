@@ -1,12 +1,12 @@
-import { makeLineMath } from "./src/tax/core/line-math.ts";
-import { taxParamsFor } from "./src/tax/core/params.ts";
-import { calculateForm4562 } from "./src/tax/form-4562.ts";
-import { calculateForm4952 } from "./src/tax/form-4952.ts";
-import { calculateForm6252 } from "./src/tax/form-6252.ts";
-import { calculateForm8615 } from "./src/tax/form-8615.ts";
-import { calculateForm8824 } from "./src/tax/form-8824.ts";
-import { calculateSimplifiedForm8829 } from "./src/tax/form-8829.ts";
-import { calculateScheduleH } from "./src/tax/schedule-h.ts";
+import { makeLineMath } from "../../src/tax/core/line-math.ts";
+import { taxParamsFor } from "../../src/tax/core/params.ts";
+import { calculateForm4562 } from "../../src/tax/form-4562.ts";
+import { calculateForm4952 } from "../../src/tax/form-4952.ts";
+import { calculateForm6252 } from "../../src/tax/form-6252.ts";
+import { calculateForm8615 } from "../../src/tax/form-8615.ts";
+import { calculateForm8824 } from "../../src/tax/form-8824.ts";
+import { calculateSimplifiedForm8829 } from "../../src/tax/form-8829.ts";
+import { calculateScheduleH } from "../../src/tax/schedule-h.ts";
 
 const params = taxParamsFor(2025, "single");
 const mfsParams = taxParamsFor(2025, "mfs");
@@ -92,11 +92,17 @@ const adapters = {
     }, params, math);
   },
 };
-const rows = await Bun.stdin.json();
-for (const { name, mode, xs, expected } of rows) {
-  const actual = adapters[name](xs, makeLineMath(mode));
-  for (const [field, value] of Object.entries(expected)) {
-    if (actual[field] !== value) throw new Error(`${name} ${mode} ${xs} ${field}: expected ${value}, got ${actual[field]}`);
+export function runFederalWorksheetCases(rows) {
+  for (const { name, mode, xs, expected } of rows) {
+    const actual = adapters[name](xs, makeLineMath(mode));
+    for (const [field, value] of Object.entries(expected)) {
+      if (actual[field] !== value) throw new Error(`${name} ${mode} ${xs} ${field}: expected ${value}, got ${actual[field]}`);
+    }
   }
+  return rows.length;
 }
-console.log(rows.length);
+
+if (import.meta.main) {
+  const rows = await Bun.stdin.json();
+  console.log(runFederalWorksheetCases(rows));
+}
