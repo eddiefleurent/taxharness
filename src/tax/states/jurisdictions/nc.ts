@@ -4,7 +4,13 @@ import { d, FILING_STATUS_LABELS, mapTaxYears } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
 import { sumSafeCents } from "../../core/money.js";
 import type { FilingStatus, TaxReturnInput, TaxYear } from "../../core/schemas.js";
-import { form1099StateWithholdingCents, isMfsMandatoryItemized, resolveStateDeduction, stateItemizedDeductionCents } from "../brackets.js";
+import {
+  form1099StateWithholdingCents,
+  isMfsMandatoryItemized,
+  resolveStateDeduction,
+  resolveStateScheduleAComponents,
+  stateItemizedDeductionCents,
+} from "../brackets.js";
 import { stateEstimatedPaymentsForState } from "../estimated-payments.js";
 import { muniInterestWarnings, stateMuniInterestSummary } from "../muni-interest.js";
 import { ptetExclusionForStateCents } from "../ptet-settlement.js";
@@ -113,8 +119,12 @@ export function calculateNcD400(input: TaxReturnInput, n: StateFederalContext, m
   const ncItemizedCents = input.scheduleA
     ? line(
         stateItemizedDeductionCents(input, n.agiCents, {
+          federal: n,
+          math,
           includePersonalPropertyTaxes: false,
           mortgageAndPropertyCapCents: NC_MORTGAGE_PROPERTY_CAP_CENTS[input.filingStatus],
+          includeOtherTaxes: false,
+          includeGamblingLosses: false,
           includeOtherItemized: false,
         }),
       )
@@ -199,10 +209,8 @@ export function ncStateResult(input: TaxReturnInput, nc: NcD400Result, ssDeducti
     -nc.ncChildDeductionCents,
   ]);
   const usedItemized = isMfsMandatoryItemized(input) || ncDeductionCents > nc.ncStandardDeductionCents;
-  const mfsMortgageAndPropertyCents = sumSafeCents([
-    Math.max(0, input.scheduleA?.mortgageInterestCents ?? 0),
-    Math.max(0, input.scheduleA?.realEstateTaxesCents ?? 0),
-  ]);
+  const ncMortgageCents = resolveStateScheduleAComponents(input, nc.federalAgiCents)?.mortgageInterestCents ?? 0;
+  const mfsMortgageAndPropertyCents = sumSafeCents([Math.max(0, ncMortgageCents), Math.max(0, input.scheduleA?.realEstateTaxesCents ?? 0)]);
   const warnings: EngineWarning[] = [
     ...crossStateW2Warnings(input),
     ...muniInterestWarnings(input, "NC"),

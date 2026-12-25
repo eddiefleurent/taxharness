@@ -58,6 +58,8 @@ function gaItemizedDeductionCents(input: TaxReturnInput, federal: StateFederalCo
   if (!sch) return 0;
   const saltCapCents = federalSaltCapCents(input, federal.agiCents, math);
   const nonSaltCents = stateItemizedDeductionCents(input, federal.agiCents, {
+    federal,
+    math,
     includeRealEstateTaxes: false,
     includeStateAndLocalTaxes: false,
   });

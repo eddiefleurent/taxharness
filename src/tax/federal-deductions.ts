@@ -148,6 +148,7 @@ export function calculateFederalDeductions(
     effectiveQualifiedDisasterLossCents: selected.effectiveQualifiedDisasterLossCents,
     casualtyAndDisasterLossCents: selected.casualtyAndDisasterLossCents,
     scheduleA,
+    stateScheduleA: selected.stateScheduleA,
     charitableDeductionCents: scheduleA
       ? sumSafeCents([
           scheduleA.charitableCashDeductibleCents,

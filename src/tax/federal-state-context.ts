@@ -5,7 +5,7 @@ import { makeLineMath } from "./core/line-math.js";
 import { allocateProportionally, sumSafeCents } from "./core/money.js";
 import { miscOwner, taxParamsFor } from "./core/params.js";
 import type { TaxReturnInput } from "./core/schemas.js";
-import type { StateFederalContext } from "./core/state-types.js";
+import type { StateFederalContext, StateFederalScheduleAContext } from "./core/state-types.js";
 import type { selectDeductions } from "./deduction-selection.js";
 import { disabilityPensionEarnedIncomeCents } from "./disability-retirement.js";
 import type { calculateFederalAdjustedIncome } from "./federal-adjusted-income.js";
@@ -45,6 +45,7 @@ export function assembleFederalStateContext(values: {
   deductionCents: number;
   useItemized: boolean;
   investmentInterestCents?: number;
+  stateScheduleA?: StateFederalScheduleAContext;
   charitableDeductionCents?: number;
   casualtyAndDisasterLossCents?: number;
   qbiDeductionCents: number;
@@ -245,7 +246,8 @@ export function assembleFederalStateContext(values: {
     federalNetInvestmentIncomeTaxCents: niitCents,
     deductionCents,
     usedItemizedDeduction: useItemized,
-    investmentInterestCents: values.investmentInterestCents,
+    ...(values.stateScheduleA && { scheduleA: values.stateScheduleA }),
+    investmentInterestCents: values.investmentInterestCents ?? values.stateScheduleA?.investmentInterestCents,
     ...(values.charitableDeductionCents !== undefined && { charitableDeductionCents: values.charitableDeductionCents }),
     ...(values.casualtyAndDisasterLossCents !== undefined && { casualtyAndDisasterLossCents: values.casualtyAndDisasterLossCents }),
     qbiDeductionCents,

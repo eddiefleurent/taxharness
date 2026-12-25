@@ -248,7 +248,7 @@ export function calculateReturnWithState(
     niitCents,
     deductionCents,
     useItemized: ded.useItemized,
-    investmentInterestCents: ded.scheduleA?.investmentInterestCents,
+    stateScheduleA: ded.stateScheduleA,
     charitableDeductionCents: ded.charitableDeductionCents,
     casualtyAndDisasterLossCents: ded.casualtyAndDisasterLossCents,
     qbiDeductionCents,

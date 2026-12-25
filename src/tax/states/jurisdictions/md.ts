@@ -159,7 +159,11 @@ export const MD_STATE_MODULE: StateModule<"MD"> = {
       minimum === maximum ? d(minimum) : Math.max(d(minimum), Math.min(d(maximum), applyMillionths(agiCents, 150_000, math)));
     const usingItemized = isMfsMandatoryItemized(input) || (federal.usedItemizedDeduction === true && Boolean(input.scheduleA));
     const rawItemizedCents = usingItemized
-      ? stateItemizedDeductionCents(input, federal.agiCents, { realEstateTaxCapCents: federalSaltCapCents(input, federal.agiCents, math) })
+      ? stateItemizedDeductionCents(input, federal.agiCents, {
+          federal,
+          math,
+          realEstateTaxCapCents: federalSaltCapCents(input, federal.agiCents, math),
+        })
       : 0;
     const itemPhase = MD_ITEMIZED_PHASE_START[input.filingStatus];
     const itemReduction =

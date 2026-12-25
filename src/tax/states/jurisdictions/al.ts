@@ -12,6 +12,7 @@ import {
   isQss,
   type ProgressiveBracket,
   resolveStateDeduction,
+  resolveStateScheduleAComponents,
   stateFicaDeductionCents,
   stateItemizedDeductionCents,
 } from "../brackets.js";
@@ -182,12 +183,36 @@ export const AL_STATE_MODULE: StateModule<"AL"> = {
     );
     const alStatus = isQss(input) ? "hoh" : input.filingStatus;
     const standardDeductionCents = phasedDeductionCents(agiCents, alStatus);
+    const scheduleAComponents = resolveStateScheduleAComponents(input, federal.agiCents, math, federal);
+    const alLtcLine26Cents = scheduleAComponents?.ltcQualifiedEnteredCents ?? 0;
     const itemizedDeductionCents = sumSafeCents([
       stateFicaDeductionCents(input, math),
       Math.max(0, federal.additionalMedicareTaxCents ?? 0),
-      input.scheduleA ? stateItemizedDeductionCents(input, agiCents, { medicalFloorPercent: 4 }) : 0,
+      alLtcLine26Cents,
+      input.scheduleA
+        ? stateItemizedDeductionCents(input, agiCents, {
+            federal,
+            math,
+            medicalFloorPercent: 4,
+            includeLtcInMedical: false,
+            includeOtherTaxes: false,
+            mortgageUseBeforeMcc: true,
+          })
+        : 0,
     ]);
     const { deductionCents, usedItemized: usesItemized } = resolveStateDeduction(input, standardDeductionCents, itemizedDeductionCents);
+    const alOtherTaxesCents = scheduleAComponents?.otherTaxesCents ?? 0;
+    if (
+      alOtherTaxesCents > 0 &&
+      resolveStateDeduction(input, standardDeductionCents, sumSafeCents([itemizedDeductionCents, alOtherTaxesCents])).deductionCents !==
+        deductionCents
+    ) {
+      warnings.push({
+        code: "AL_OTHER_TAXES_REVIEW",
+        message:
+          "Alabama Form 40 Schedule A line 8 disallows foreign income taxes and allows only enumerated taxes; scheduleA.otherTaxesCents was excluded pending confirmation of tax type.",
+      });
+    }
     const personalExemptionCents = PERSONAL_EXEMPTION_CENTS[alStatus];
     const dependentExemptionCents = dependentCount(input) * alDependentExemptionPerDepCents(agiCents);
     const exemptionCents = sumSafeCents([personalExemptionCents, dependentExemptionCents]);

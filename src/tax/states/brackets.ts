@@ -9,13 +9,7 @@ import {
   taxParamsFor,
 } from "../core/index.js";
 import type { LineMath } from "../core/line-math.js";
-import {
-  mulRateHalfUp,
-  rateToRational,
-  roundRationalHalfUpToCents,
-  roundRationalToWholeDollarsCents,
-  sumSafeCents,
-} from "../core/money.js";
+import { mulRateHalfUp, roundRationalHalfUpToCents, roundRationalToWholeDollarsCents, sumSafeCents } from "../core/money.js";
 import type { RoundingMode, TaxReturnInput } from "../core/schemas.js";
 import {
   communityPropertyMfsStateLines,
@@ -316,19 +310,14 @@ export function buildCalculatedStateResult(input: TaxReturnInput, math: LineMath
   };
 }
 
-interface StateItemizedOptions {
-  medicalFloorPercent?: number;
-  includeStateAndLocalTaxes?: boolean;
-  includeRealEstateTaxes?: boolean;
-  includePersonalPropertyTaxes?: boolean;
-  realEstateTaxCapCents?: number;
-  mortgageAndPropertyCapCents?: number;
-  mortgageCapCents?: number;
-  saltCapCents?: number;
-  includeCharitable?: boolean;
-  includeOtherItemized?: boolean;
-  totalCapCents?: number;
-}
+export {
+  type Pre2018MortgageInterestDetail,
+  pre2018MortgageInterestDetail,
+  primaryOnlyFederalMortgageInterestCents,
+  resolveStateScheduleAComponents,
+  type StateItemizedOptions,
+  stateItemizedDeductionCents,
+} from "./itemized-deductions.js";
 export function federalSaltCapCents(input: TaxReturnInput, federalAgiCents: number, math: LineMath): number {
   const params = taxParamsFor(input.taxYear, input.filingStatus);
   const addBack = resolveForm2555MagiContext(input, math).totalSection911AddBackCents;
@@ -336,32 +325,6 @@ export function federalSaltCapCents(input: TaxReturnInput, federalAgiCents: numb
     ? saltMagiCents(input.scheduleA, federalAgiCents, math, addBack)
     : sumSafeCents([federalAgiCents, addBack]);
   return saltLimitForMagiCents(magiCents, params, math);
-}
-export function stateItemizedDeductionCents(input: TaxReturnInput, agiCents: number, opts?: StateItemizedOptions): number {
-  const sch = input.scheduleA;
-  if (!sch) return 0;
-  const positiveAgiCents = Math.max(0, agiCents);
-  const floorRate = rateToRational(opts?.medicalFloorPercent ?? 7.5);
-  const floorBps = roundRationalHalfUpToCents(floorRate.num * 100n, floorRate.den);
-  const medicalFloorCents = floorBps > 0 ? mulRateHalfUp(positiveAgiCents, floorBps, 10_000) : 0;
-  const medicalCents = Math.max(0, sumSafeCents([sch.medicalExpensesCents, -medicalFloorCents]));
-  const cap = (v: number, lim?: number) => (lim !== undefined ? Math.min(v, lim) : v);
-  const mortgageCents = cap(Math.max(0, sch.mortgageInterestCents), opts?.mortgageCapCents);
-  const includeRealEstate = opts?.includeRealEstateTaxes !== false;
-  const includePersonalProperty = opts?.includePersonalPropertyTaxes ?? includeRealEstate;
-  const propertyTaxesCents = cap(
-    sumSafeCents([
-      includeRealEstate ? Math.max(0, sch.realEstateTaxesCents ?? 0) : 0,
-      includePersonalProperty ? Math.max(0, sch.personalPropertyTaxesCents ?? 0) : 0,
-    ]),
-    opts?.realEstateTaxCapCents,
-  );
-  const mortgageAndPropertyCents = cap(sumSafeCents([mortgageCents, propertyTaxesCents]), opts?.mortgageAndPropertyCapCents);
-  const saltCents = cap(opts?.includeStateAndLocalTaxes ? Math.max(0, sch.stateAndLocalTaxesCents) : 0, opts?.saltCapCents);
-  const charityCents =
-    opts?.includeCharitable === false ? 0 : sumSafeCents([Math.max(0, sch.charitableCashCents), Math.max(0, sch.charitableNonCashCents)]);
-  const otherCents = opts?.includeOtherItemized === false ? 0 : Math.max(0, sch.otherItemizedCents);
-  return cap(sumSafeCents([medicalCents, mortgageAndPropertyCents, saltCents, charityCents, otherCents]), opts?.totalCapCents);
 }
 const FICA_SS_RATE_MILLIONTHS = 62_000;
 const FICA_MEDICARE_RATE_MILLIONTHS = 14_500;
