@@ -60,15 +60,14 @@ function buildSharedIndirectStringPdf(fieldCount: number, sharedObjBody: string,
   return ascii(`${lines.join("\n")}\n`);
 }
 
-function buildCompressedObjStmPdf(distinctFieldCount: number, valueLength: number): Uint8Array {
+function buildCompressedObjStmPdf(valueBodies: readonly string[]): Uint8Array {
   const objectBodies: Array<{ num: number; body: string }> = [];
   const fieldRefs: string[] = [];
   let nextObj = 10;
-  for (let i = 0; i < distinctFieldCount; i++) {
+  for (const [i, valueBody] of valueBodies.entries()) {
     const strObj = nextObj++;
     const fieldObj = nextObj++;
-    const ch = String.fromCharCode(0x41 + (i % 26));
-    objectBodies.push({ num: strObj, body: `(${ch.repeat(valueLength)})` });
+    objectBodies.push({ num: strObj, body: valueBody });
     objectBodies.push({ num: fieldObj, body: `<< /FT /Tx /T (field_${i}) /V ${strObj} 0 R >>` });
     fieldRefs.push(`${fieldObj} 0 R`);
   }
@@ -225,15 +224,37 @@ describe("Bounded PDF raw string scanning, indirect string memoization, and walk
     expect(memoMs).toBeLessThan(2_000);
   });
 
-  it("rejects AcroForm trees that exhaust the shared linear walk budget with too_complex", async () => {
-    const pdf = buildCompressedObjStmPdf(60, 2_000);
-    expect(pdf.byteLength).toBeLessThan(16_384);
+  it("extracts every value from compressed filled forms whose decompressed strings dwarf the file size", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.integer({ min: 40, max: 80 }),
+        fc.integer({ min: 1_500, max: 3_000 }),
+        fc.integer({ min: 0, max: 25 }),
+        async (fieldCount, valueLength, shift) => {
+          const values = Array.from({ length: fieldCount }, (_, i) => String.fromCharCode(0x41 + ((i + shift) % 26)).repeat(valueLength));
+          const pdf = buildCompressedObjStmPdf(values.map((value) => `(${value})`));
+          expect(pdf.byteLength).toBeLessThan(16_384);
+
+          const inspected = await inspectRawPdfStructure(pdf, true);
+          expect(inspected.ok).toBe(true);
+          if (!inspected.ok) return;
+          expect([...inspected.fallback.text]).toEqual(values.map((value, i) => [`field_${i}`, value]));
+        },
+      ),
+      { numRuns: 12, examples: [[60, 2_000, 0]] },
+    );
+  });
+
+  it("fails closed fast when tiny compressed files expand into padded-string bombs", async () => {
+    const paddedHex = `<${" ".repeat(30_000)}4F4B>`;
+    const distinct = buildCompressedObjStmPdf(Array.from({ length: 400 }, () => paddedHex));
+    const oversized = buildCompressedObjStmPdf([`<${" ".repeat(2_000_000)}4F4B>`]);
+    expect(distinct.byteLength).toBeLessThan(65_536);
+    expect(oversized.byteLength).toBeLessThan(16_384);
 
     const started = performance.now();
-    const inspected = await inspectRawPdfStructure(pdf, true);
-    const elapsed = performance.now() - started;
-
-    expect(inspected).toEqual({ ok: false, error: "too_complex" });
-    expect(elapsed).toBeLessThan(1_000);
+    expect(await inspectRawPdfStructure(distinct, true)).toEqual({ ok: false, error: "too_complex" });
+    expect(await inspectRawPdfStructure(oversized, true)).toEqual({ ok: false, error: "too_large" });
+    expect(performance.now() - started).toBeLessThan(2_000);
   });
 });

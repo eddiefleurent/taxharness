@@ -277,7 +277,7 @@ function parseStreamObject(
 
 export async function scanPdfObjects(
   bytes: Uint8Array,
-): Promise<{ ok: true; objects: Map<RefKey, PdfSlice>; rootRef: RefKey | null } | { ok: false; error: ScanError }> {
+): Promise<{ ok: true; objects: Map<RefKey, PdfSlice>; rootRef: RefKey | null; contentBytes: number } | { ok: false; error: ScanError }> {
   const objects = new Map<RefKey, PdfSlice>();
   const objStreams: ObjStmSpec[] = [];
   let rootRef: RefKey | null = null;
@@ -395,5 +395,5 @@ export async function scanPdfObjects(
       if (objects.size > INGEST_MAX_PDF_XREF_ENTRIES) return { ok: false, error: "too_large" };
     }
   }
-  return { ok: true, objects, rootRef };
+  return { ok: true, objects, rootRef, contentBytes: n + totalInflated };
 }

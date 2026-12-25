@@ -10,8 +10,8 @@ type FieldStringResult = { ok: true; value: string | undefined } | { ok: false; 
 type FieldValueResult =
   { ok: true; present: boolean; value: string | undefined; isName: boolean } | { ok: false; error: "too_large" | "too_complex" };
 
-export function createAcroFormStringBudget(pdfByteLength: number): ScanBudget {
-  return { remaining: Math.max(MIN_ACROFORM_STRING_BUDGET, Math.min(pdfByteLength * 4, MAX_ACROFORM_STRING_BUDGET)), stopOffset: 0 };
+export function createAcroFormStringBudget(contentBytes: number): ScanBudget {
+  return { remaining: Math.max(MIN_ACROFORM_STRING_BUDGET, Math.min(contentBytes * 4, MAX_ACROFORM_STRING_BUDGET)), stopOffset: 0 };
 }
 
 function decodeCached(

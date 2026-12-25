@@ -256,7 +256,7 @@ export async function inspectRawPdfStructure(
   const acroTarget = resolveSlice(scanned.objects, rootDict.get("AcroForm"));
   const acroDict = acroTarget ? readDict(acroTarget) : null;
   if (!acroDict) return { ok: false, error: "invalid_or_encrypted_pdf" };
-  return inspectAcroFormTree(scanned.objects, acroDict, createAcroFormStringBudget(bytes.length));
+  return inspectAcroFormTree(scanned.objects, acroDict, createAcroFormStringBudget(scanned.contentBytes));
 }
 
 function extractStringValue(raw: unknown): string | undefined {
