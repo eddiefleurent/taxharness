@@ -14,6 +14,7 @@ import {
   missingCoverageWarning,
   negativeBasisMessage,
   parseAdjustmentCodeFast,
+  resolveIbkrShortCover,
   resolveProceedsWithFee,
   validateCapitalLotFast,
 } from "./broker-csv-checks.js";
@@ -165,11 +166,11 @@ export function parseCapitalRows(rows: string[][], broker: string, filename = ""
   const warnings: string[] = [];
   const warnedMissingCoverage = new Set<ActiveSection>();
 
-  const preserveNegativeBasis = dialect === "ibkr";
+  const normalizeNegativeBasis = dialect === "ibkr";
   for (let i = header + 1; i < rows.length; i++) {
     const row = rows[i] ?? [];
     if (row.every((field) => !field)) continue;
-    parseCapitalLotRow(row, i, primarySection, broker, options, preserveNegativeBasis, capitalLots, warnings, warnedMissingCoverage);
+    parseCapitalLotRow(row, i, primarySection, broker, options, normalizeNegativeBasis, capitalLots, warnings, warnedMissingCoverage);
   }
 
   return { capitalLots, warnings, dialect };
@@ -181,7 +182,7 @@ export function parseCapitalLotRow(
   active: ActiveSection,
   broker: string,
   options: CapitalRowsOptions,
-  preserveNegativeBasis: boolean,
+  normalizeNegativeBasis: boolean,
   capitalLots: CapitalLot[],
   warnings: string[],
   warnedMissingCoverage: Set<ActiveSection>,
@@ -241,8 +242,11 @@ export function parseCapitalLotRow(
     if (missingCryptoProceeds) warnings.push(cryptoProceedsWarning(rowLabel));
     const rawProceeds = crypto ? (optionalProceeds ?? 0) : requiredMoneyCents(cell(cols.proceeds));
     const parsedBasis = optionalMoney(cell(cols.basis), crypto);
-    if (parsedBasis !== null && parsedBasis < 0) warnings.push(negativeBasisMessage(rowLabel, preserveNegativeBasis));
-    const basis = parsedBasis !== null && !preserveNegativeBasis ? Math.max(0, parsedBasis) : parsedBasis;
+    const isIbkrShortCover = normalizeNegativeBasis && !crypto && rawProceeds < 0 && parsedBasis !== null && parsedBasis > 0;
+    if (!isIbkrShortCover && parsedBasis !== null && parsedBasis < 0) {
+      warnings.push(negativeBasisMessage(rowLabel, normalizeNegativeBasis));
+    }
+    let basis = parsedBasis !== null && parsedBasis < 0 ? (normalizeNegativeBasis ? Math.abs(parsedBasis) : 0) : parsedBasis;
     const coverageFlag = coveredStatus(rawCoverage || rawBox);
     const noncoveredCoverageFlag = coveredStatusFromNoncovered(rawNoncovered);
     const covered =
@@ -280,17 +284,17 @@ export function parseCapitalLotRow(
     const feeAbs = feeCents === null ? 0 : Math.abs(feeCents);
     const gain = cols.gain >= 0 ? optionalMoney(cell(cols.gain), crypto) : null;
     const adjustments = acceptedAdjustments(adjustmentCents, wash, cols.adjustment >= 0, adjustmentCode);
-    const proceeds = missingCryptoProceeds
-      ? rawProceeds
-      : resolveProceedsWithFee(
-          rawProceeds,
-          basis,
-          feeAbs,
-          cols.proceedsIsNet,
-          gain,
-          adjustments,
-          !crypto && cols.gain >= 0 && (basis === null || basis >= 0),
-        );
+    let proceeds: number;
+    if (isIbkrShortCover && parsedBasis !== null) {
+      const resolved = resolveIbkrShortCover(rowLabel, rawProceeds, parsedBasis, feeAbs, gain, adjustments);
+      proceeds = resolved.proceeds;
+      basis = resolved.basis;
+      if (resolved.warning) warnings.push(resolved.warning);
+    } else {
+      proceeds = missingCryptoProceeds
+        ? rawProceeds
+        : resolveProceedsWithFee(rawProceeds, basis, feeAbs, cols.proceedsIsNet, gain, adjustments, !crypto && cols.gain >= 0);
+    }
     if (dedicatedWash !== null && brokerIncludedWashInAdjustment(proceeds, basis, adjustmentCents, wash, gain, adjustmentCode, crypto)) {
       adjustmentCode = adjustmentCode ? parseAdjustmentCodeFast(`${adjustmentCode}W`) : adjustmentCents === wash ? "W" : "OW";
     }

@@ -3,7 +3,12 @@ import { parseQuantity } from "../../src/parsers/amount.js";
 import { IngestRowLimitError, parseBrokerCsv, parseCapitalCsv, type RowBudget } from "../../src/parsers/index.js";
 import { importStructuredDocument, type StructuredImportSink } from "../../src/pipeline/structured-import.js";
 import { sumSafeCents } from "../../src/tax/core/money.js";
+import { TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
+import { calculateReturnWithState } from "../../src/tax/core-engine.js";
+import { form8949GainLossCents } from "../../src/tax/index.js";
 import { dollarText, runProperty } from "../helpers/property-harness.js";
+
+const signedDollarText = (cents: number): string => `${cents < 0 ? "-" : ""}${dollarText(cents, false)}`;
 
 function emptySink(): StructuredImportSink {
   return {
@@ -17,7 +22,7 @@ function emptySink(): StructuredImportSink {
 }
 
 describe("IBKR multi-section CSV parser properties", () => {
-  it("Property IBKR-1: resets column maps on non-capital Forex sub-headers, preserves negative basis, Date/Time, and signed quantities", () => {
+  it("Property IBKR-1: resets column maps on non-capital Forex sub-headers, normalizes negative basis, Date/Time, and signed quantities", () => {
     runProperty({
       name: "IBKR Trades followed by Forex sub-header",
       runs: 40,
@@ -40,7 +45,7 @@ describe("IBKR multi-section CSV parser properties", () => {
           "Statement,Header,Field Name,Field Value",
           "Statement,Data,BrokerName,Interactive Brokers LLC",
           "Trades,Header,DataDiscriminator,Asset Category,Currency,Symbol,Date/Time,Quantity,T. Price,C. Price,Proceeds,Comm/Fee,Basis,Realized P/L,MTM P/L,Code",
-          `Trades,Data,Order,Stocks,USD,AAPL,"2025-06-15, 10:30:00",-${shares},150.00,151.00,${dollarText(proceedsCents, false)},-${dollarText(commCents, false)},-${dollarText(basisMagnitudeCents, false)},${dollarText(realizedPl, false)},-100.00,C;P`,
+          `Trades,Data,Order,Stocks,USD,AAPL,"2025-06-15, 10:30:00",-${shares},150.00,151.00,${dollarText(proceedsCents, false)},-${dollarText(commCents, false)},-${dollarText(basisMagnitudeCents, false)},${signedDollarText(realizedPl)},-100.00,C;P`,
           "Trades,Header,DataDiscriminator,Asset Category,Currency,Symbol,Date/Time,Quantity,T. Price,,Proceeds,Comm in USD,,,MTM in USD,Code",
           ...fxLines,
         ].join("\n");
@@ -53,9 +58,10 @@ describe("IBKR multi-section CSV parser properties", () => {
         expect(lot?.dateSold).toBe("2025-06-15");
         expect(lot?.quantity).toBe(shares);
         expect(lot?.proceedsCents).toBe(netProceeds);
-        expect(lot?.costBasisCents).toBe(-basisMagnitudeCents);
+        expect(lot?.costBasisCents).toBe(basisMagnitudeCents);
+        expect(form8949GainLossCents(lot!.proceedsCents, lot!.costBasisCents, 0)).toBe(realizedPl);
         expect(lot?.adjustmentCode).toBeUndefined();
-        expect(parsed.warnings.some((w) => /negative cost basis/i.test(w))).toBe(true);
+        expect(parsed.warnings.some((w) => /negative cost basis was converted to a positive value/i.test(w))).toBe(true);
         const skippedTradeWarnings = parsed.warnings.filter((w) => /IBKR "Trades" non-capital sub-section/i.test(w));
         expect(skippedTradeWarnings).toHaveLength(1);
         expect(skippedTradeWarnings[0]).toContain(`skipped ${fxRows} data row(s)`);
@@ -107,7 +113,8 @@ describe("IBKR multi-section CSV parser properties", () => {
         const parsed = parseCapitalCsv(csv, "Interactive Brokers", "ibkr-2025.csv");
         expect(parsed.dialect).toBe("ibkr");
         expect(parsed.capitalLots).toHaveLength(1);
-        expect(parsed.capitalLots[0]?.costBasisCents).toBe(-300_000);
+        expect(parsed.capitalLots[0]?.costBasisCents).toBe(300_000);
+        expect(form8949GainLossCents(parsed.capitalLots[0]!.proceedsCents, parsed.capitalLots[0]!.costBasisCents, 0)).toBe(99_900);
         expect(parsed.capitalLots[0]?.dateSold).toBe("2025-08-20");
         expect(parsed.capitalLots[0]?.adjustmentCode).toBeUndefined();
         expect(parsed.form1099Divs).toHaveLength(1);
@@ -149,12 +156,25 @@ describe("IBKR multi-section CSV parser properties", () => {
     );
     expect(handled).toBe(true);
     expect(sink.capitalLots).toHaveLength(1);
-    expect(sink.capitalLots[0]?.costBasisCents).toBe(-1_000_000);
+    expect(sink.capitalLots[0]?.costBasisCents).toBe(1_000_000);
+    expect(form8949GainLossCents(sink.capitalLots[0]!.proceedsCents, sink.capitalLots[0]!.costBasisCents, 0)).toBe(499_900);
     expect(sink.structured1099Divs).toHaveLength(1);
     expect(sink.structured1099Divs[0]?.box1aOrdinaryDividendsCents).toBe(25_000);
     expect(sink.structured1099Divs[0]?.box4FedWithheldCents).toBe(3_750);
     expect(sink.structured1099Ints).toHaveLength(1);
     expect(sink.structured1099Ints[0]?.box1InterestCents).toBe(12_050);
+
+    const taxReturn = calculateReturnWithState(
+      TaxReturnInputSchema.parse({
+        taxYear: 2025,
+        filingStatus: "single",
+        capitalLots: sink.capitalLots,
+        form1099Divs: sink.structured1099Divs,
+        form1099Ints: sink.structured1099Ints,
+      }),
+    );
+    expect(taxReturn.federal.scheduleD.allowableCapitalGainLossCents).toBe(499_900);
+    expect(taxReturn.federal.totalTaxCents).toBe(0);
   });
 
   it("Property IBKR-3: skips non-USD income and trade rows and negative debit interest with one warning per section", () => {
@@ -253,5 +273,120 @@ describe("IBKR multi-section CSV parser properties", () => {
     ].join("\n");
     const budget: RowBudget = { max: 3, used: 0 };
     expect(() => parseCapitalCsv(csv, "Interactive Brokers", "ibkr.csv", { rowBudget: budget })).toThrow(IngestRowLimitError);
+  });
+
+  it("Property IBKR-6: skips opening buys and opening short sales, matches Form 8949 and tax engine totals on combined statements", () => {
+    runProperty({
+      name: "IBKR opening trades skipped and closing sales verified end-to-end",
+      runs: 40,
+      baseSeed: 0x1b42_0006,
+      generate: (rng) => ({
+        shares: rng.int(1, 300),
+        openBuyCostCents: rng.cents(500, 30_000),
+        openBuyCommCents: rng.int(50, 400),
+        openShortProceedsCents: rng.cents(500, 30_000),
+        openShortCommCents: rng.int(50, 400),
+        closeProceedsCents: rng.cents(500, 40_000),
+        closeBasisCents: rng.cents(500, 40_000),
+        closeCommCents: rng.int(50, 400),
+      }),
+      check: ({
+        shares,
+        openBuyCostCents,
+        openBuyCommCents,
+        openShortProceedsCents,
+        openShortCommCents,
+        closeProceedsCents,
+        closeBasisCents,
+        closeCommCents,
+      }) => {
+        const openBuyBasis = sumSafeCents([openBuyCostCents, openBuyCommCents]);
+        const openShortBasis = sumSafeCents([openShortProceedsCents, -openShortCommCents]);
+        const netCloseProceeds = sumSafeCents([closeProceedsCents, -closeCommCents]);
+        const realizedPl = sumSafeCents([netCloseProceeds, -closeBasisCents]);
+        const csv = [
+          "Statement,Header,Field Name,Field Value",
+          "Statement,Data,BrokerName,Interactive Brokers LLC",
+          "Trades,Header,DataDiscriminator,Asset Category,Currency,Symbol,Date/Time,Quantity,T. Price,C. Price,Proceeds,Comm/Fee,Basis,Realized P/L,MTM P/L,Code",
+          `Trades,Data,Order,Stocks,USD,AAPL,"2025-01-10, 09:35:00",${shares},100.00,101.00,-${dollarText(openBuyCostCents, false)},-${dollarText(openBuyCommCents, false)},${dollarText(openBuyBasis, false)},0.00,0.00,O`,
+          `Trades,Data,Order,Stocks,USD,TSLA,"2025-02-12, 11:00:00",-${shares},200.00,199.00,${dollarText(openShortProceedsCents, false)},-${dollarText(openShortCommCents, false)},-${dollarText(openShortBasis, false)},0.00,0.00,O;P`,
+          `Trades,Data,Order,Stocks,USD,AAPL,"2025-06-15, 10:30:00",-${shares},150.00,151.00,${dollarText(closeProceedsCents, false)},-${dollarText(closeCommCents, false)},-${dollarText(closeBasisCents, false)},${signedDollarText(realizedPl)},0.00,C`,
+        ].join("\n");
+
+        const parsed = parseCapitalCsv(csv, "Interactive Brokers", "ibkr-combined.csv");
+        expect(parsed.capitalLots).toHaveLength(1);
+        const lot = parsed.capitalLots[0]!;
+        expect(lot.symbol).toBe("AAPL");
+        expect(lot.proceedsCents).toBe(netCloseProceeds);
+        expect(lot.costBasisCents).toBe(closeBasisCents);
+        expect(form8949GainLossCents(lot.proceedsCents, lot.costBasisCents, 0)).toBe(realizedPl);
+
+        const openingWarnings = parsed.warnings.filter((w) => /IBKR "Trades" section: skipped 2 opening trade row\(s\)/i.test(w));
+        expect(openingWarnings).toHaveLength(1);
+
+        const computed = calculateReturnWithState(
+          TaxReturnInputSchema.parse({ taxYear: 2025, filingStatus: "single", capitalLots: parsed.capitalLots }),
+        );
+        expect(computed.federal.scheduleD.netShortTermGainLossCents).toBe(realizedPl);
+        expect(computed.federal.scheduleD.allowableCapitalGainLossCents).toBe(Math.max(-300_000, realizedPl));
+      },
+    });
+  });
+
+  it("Property IBKR-7: maps closing short covers, warns on mixed C;O reversals, and enforces strict gain check on negative basis", () => {
+    runProperty({
+      name: "IBKR short-cover proceeds and basis mapping",
+      runs: 40,
+      baseSeed: 0x1b42_0007,
+      generate: (rng) => ({
+        shares: rng.int(1, 200),
+        shortOpenProceedsCents: rng.cents(500, 40_000),
+        coverBuyCostCents: rng.cents(500, 40_000),
+        commCents: rng.int(50, 400),
+      }),
+      check: ({ shares, shortOpenProceedsCents, coverBuyCostCents, commCents }) => {
+        const expectedCostBasis = sumSafeCents([coverBuyCostCents, commCents]);
+        const realizedPl = sumSafeCents([shortOpenProceedsCents, -expectedCostBasis]);
+        const csv = [
+          "Statement,Header,Field Name,Field Value",
+          "Statement,Data,BrokerName,Interactive Brokers LLC",
+          "Trades,Header,DataDiscriminator,Asset Category,Currency,Symbol,Date/Time,Quantity,T. Price,C. Price,Proceeds,Comm/Fee,Basis,Realized P/L,MTM P/L,Code",
+          `Trades,Data,Order,Stocks,USD,TSLA,"2025-09-10, 14:00:00",${shares},120.00,121.00,-${dollarText(coverBuyCostCents, false)},-${dollarText(commCents, false)},${dollarText(shortOpenProceedsCents, false)},${signedDollarText(realizedPl)},0.00,C`,
+        ].join("\n");
+
+        const parsed = parseBrokerCsv(csv, "Interactive Brokers");
+        expect(parsed.capitalLots).toHaveLength(1);
+        const lot = parsed.capitalLots[0]!;
+        expect(lot.proceedsCents).toBe(shortOpenProceedsCents);
+        expect(lot.costBasisCents).toBe(expectedCostBasis);
+        expect(form8949GainLossCents(lot.proceedsCents, lot.costBasisCents, 0)).toBe(realizedPl);
+        expect(parsed.warnings.some((w) => /short-cover gain differs/i.test(w))).toBe(false);
+      },
+    });
+
+    const shortCoverMismatchCsv = [
+      "Trades,Header,DataDiscriminator,Asset Category,Currency,Symbol,Date/Time,Quantity,T. Price,C. Price,Proceeds,Comm/Fee,Basis,Realized P/L,MTM P/L,Code",
+      'Trades,Data,Order,Stocks,USD,TSLA,"2025-09-10, 14:00:00",100,120.00,121.00,-12000.00,-1.00,15000.00,2500.00,0.00,C',
+    ].join("\n");
+    const shortMismatch = parseBrokerCsv(shortCoverMismatchCsv, "Interactive Brokers");
+    expect(shortMismatch.capitalLots).toHaveLength(1);
+    expect(shortMismatch.capitalLots[0]?.proceedsCents).toBe(1_500_000);
+    expect(shortMismatch.capitalLots[0]?.costBasisCents).toBe(1_200_100);
+    expect(shortMismatch.warnings.some((w) => /short-cover gain differs/i.test(w))).toBe(true);
+
+    const mixedReversalCsv = [
+      "Trades,Header,DataDiscriminator,Asset Category,Currency,Symbol,Date/Time,Quantity,T. Price,C. Price,Proceeds,Comm/Fee,Basis,Realized P/L,MTM P/L,Code",
+      'Trades,Data,Order,Stocks,USD,AAPL,"2025-06-15, 10:30:00",-200,150.00,151.00,30000.00,-1.00,-24999.50,4999.50,0.00,C;O',
+    ].join("\n");
+    const mixedParsed = parseBrokerCsv(mixedReversalCsv, "Interactive Brokers");
+    expect(mixedParsed.capitalLots).toHaveLength(1);
+    expect(mixedParsed.capitalLots[0]?.costBasisCents).toBe(2_499_950);
+    expect(mixedParsed.warnings.some((w) => /mixed opening\/closing trade/i.test(w))).toBe(true);
+
+    const badGainCsv = [
+      "Trades,Header,DataDiscriminator,Asset Category,Currency,Symbol,Date/Time,Quantity,T. Price,C. Price,Proceeds,Comm/Fee,Basis,Realized P/L,MTM P/L,Code",
+      'Trades,Data,Order,Stocks,USD,AAPL,"2025-06-15, 10:30:00",-100,150.00,151.00,15000.00,-1.00,-10000.00,9999.00,0.00,C',
+    ].join("\n");
+    expect(() => parseBrokerCsv(badGainCsv, "Interactive Brokers")).toThrow(/Gain differs from proceeds minus cost plus adjustment/i);
   });
 });
