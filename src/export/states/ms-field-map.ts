@@ -1,3 +1,4 @@
+import { taxableAmountFor1099R } from "../../tax/core/form-1099r-helpers.js";
 import { isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../tax/core/index.js";
 import { sumSafeCents } from "../../tax/core/money.js";
 import { miscOwner } from "../../tax/core/params.js";
@@ -167,7 +168,7 @@ export function mapMs80105Fields(
     (input.form1099Divs ?? []).some(
       (f) => f.owner === "spouse" && sumSafeCents([nz(f.box1aOrdinaryDividendsCents), nz(f.box2aCapitalGainDistCents)]) > 0,
     ) ||
-    (input.form1099Rs ?? []).some((f) => f.owner === "spouse" && (f.box2aTaxableAmountCents ?? f.box1GrossDistributionCents ?? 0) > 0) ||
+    (input.form1099Rs ?? []).some((f) => f.owner === "spouse" && taxableAmountFor1099R(f) > 0) ||
     (input.capitalLots ?? []).some(
       (lot) =>
         lot.owner === "spouse" &&

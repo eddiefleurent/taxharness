@@ -5,6 +5,7 @@ import { makeLineMath } from "../../src/tax/core/line-math.js";
 import { type FilingStatus, type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn, roundToWholeDollarsCents, sumSafeCents } from "../../src/tax/engine.js";
 import { calculateRetirementDistributions } from "../../src/tax/form-8606.js";
+import { runBox7Form8606PropertyTests } from "../helpers/box7-multi-code-property.js";
 import { ROUNDING_MODES, runProperty, type SeededRng, TAX_YEARS } from "../helpers/property-harness.js";
 
 function iraOwner(rng: SeededRng, owner?: "primary" | "spouse") {
@@ -576,5 +577,9 @@ describe("Joint Form 8606 owner separation", () => {
     expect(splitPartial.invariants).toEqual([]);
     expect(splitPartial.federal.spouseForm8606?.totalIraValueCents).toBe(800_000);
     expect(splitPartial.warnings.some((w) => w.code === "FORM_8606_POTENTIAL_CONVERSION_DOUBLE_COUNT")).toBe(false);
+  });
+
+  it("property: excludes recharacterizations and excess contribution returns across single and two-character Box 7 codes", () => {
+    runBox7Form8606PropertyTests();
   });
 });
