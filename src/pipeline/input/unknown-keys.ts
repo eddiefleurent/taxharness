@@ -26,6 +26,13 @@ function letters(key: string): string {
 
 const KEY_SUGGESTIONS: Readonly<Record<string, string>> = { form3921s: "isoExercises", form3921: "isoExercises" };
 
+const KEY_HINTS: Readonly<Record<string, string>> = {
+  form3921s:
+    ' Use "isoExercises" on TaxReturnInput (each item requires id, corporation, exercisePricePerShareMicros, fmvPerShareAtExerciseMicros, sharesTransferred, and bargainElementCents), or submit raw form3921s rows via taxharness_submit_extraction.',
+  form3921:
+    ' Use "isoExercises" on TaxReturnInput (each item requires id, corporation, exercisePricePerShareMicros, fmvPerShareAtExerciseMicros, sharesTransferred, and bargainElementCents), or submit raw form3921s rows via taxharness_submit_extraction.',
+};
+
 function suggestionFor(key: string, known: readonly string[]): string | undefined {
   const mapped = KEY_SUGGESTIONS[key.toLowerCase()];
   if (mapped !== undefined && known.includes(mapped)) return mapped;
@@ -113,7 +120,8 @@ export function unknownKeyIssues(
   return unknownKeys.map((entry) => {
     const path = entry.path ? `${entry.path}.${entry.key}` : entry.key;
     const where = entry.path ? ` in "${entry.path}"` : "";
-    const hint = entry.suggestion ? ` Did you mean "${entry.suggestion}"?` : "";
+    const detailHint = entry.path === "" ? KEY_HINTS[entry.key.toLowerCase()] : undefined;
+    const hint = detailHint ?? (entry.suggestion ? ` Did you mean "${entry.suggestion}"?` : "");
     const effect = handling === "reject" ? "is not accepted" : "would be silently ignored";
     return {
       path,

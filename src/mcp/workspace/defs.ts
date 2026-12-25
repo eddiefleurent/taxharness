@@ -14,7 +14,7 @@ const OPERATION_SCHEMA = {
     op: {
       type: "string",
       enum: ["set", "add", "update", "remove", "merge"],
-      description: "set/merge(field,value); add(collection,record); update(collection,id|index,changes); remove(collection,id|index)",
+      description: "set/merge: field+value; add: collection+record; update: collection+id|index+changes; remove: collection+id|index",
     },
     field: { type: "string", description: "Top-level key; no dots" },
     value: { description: "set/merge value (null clears)" },
@@ -59,7 +59,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_workspace_patch",
-    description: "Apply operations atomically and recalculate. Use expectedRevision to reject stale edits.",
+    description: "Apply ops atomically (add: record; update: changes; expectedRevision guards stale edits).",
     inputSchema: {
       type: "object",
       properties: {

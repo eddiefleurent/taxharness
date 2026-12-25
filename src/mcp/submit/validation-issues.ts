@@ -45,14 +45,22 @@ function safePath(segments: readonly PropertyKey[]): string {
     .join(".");
 }
 
-const RECORD_VALIDATION_HINTS: Readonly<Record<string, string>> = {
+type ValidationPath = "engine" | "native";
+
+const ENGINE_VALIDATION_HINTS: Readonly<Record<string, string>> = {
   form3921s:
-    'Expected form3921s fields: corporation, exercisePricePerShareMicros (Box 3 micro-dollars, $1 = 1000000, not cents), fmvPerShareAtExerciseMicros (Box 4 micro-dollars), sharesTransferred (Box 5 share count, not cents), optional dateGranted/dateExercised — or dollar strings exercisePricePerShare, fmvPerShareAtExercise, sharesTransferred (e.g. "100"). Computes Form 6251 ISO AMT bargain element.',
+    "Expected engine form3921s fields: corporation (string), exercisePricePerShareMicros (Box 3 integer micro-dollars, $1 = 1000000, not cents), fmvPerShareAtExerciseMicros (Box 4 integer micro-dollars), sharesTransferred (Box 5 numeric share count, e.g. 100), optional id/dateGranted/dateExercised (bargainElementCents is computed automatically for Form 6251 ISO AMT).",
+};
+
+const NATIVE_VALIDATION_HINTS: Readonly<Record<string, string>> = {
+  form3921s:
+    'Expected native dollar-string form3921s fields: payerOrEmployerName (string, not corporation), exercisePricePerShare (Box 3 dollar string, e.g. "10.00"), fmvPerShareAtExercise (Box 4 dollar string, e.g. "50.00"), sharesTransferred (Box 5 share-count string, e.g. "100"), optional dateGranted/dateExercised (or use numeric engine fields: corporation, exercisePricePerShareMicros, fmvPerShareAtExerciseMicros, numeric sharesTransferred). Computes Form 6251 ISO AMT bargain element.',
 };
 
 export function extractValidationDetails(
   zodIssues: readonly z.core.$ZodIssue[],
   recordKey?: string,
+  path: ValidationPath = "engine",
 ): { fields: string[]; issues: SchemaValidationIssue[]; message: string } {
   const fields: string[] = [];
   const seenFields = new Set<string>();
@@ -88,7 +96,8 @@ export function extractValidationDetails(
     .slice(0, 5)
     .map((item) => (item.field === "$" ? item.message : `${item.field}: ${item.message}`))
     .join("; ");
-  const hint = recordKey !== undefined ? RECORD_VALIDATION_HINTS[recordKey] : undefined;
+  const hints = path === "native" ? NATIVE_VALIDATION_HINTS : ENGINE_VALIDATION_HINTS;
+  const hint = recordKey !== undefined ? hints[recordKey] : undefined;
   const base = summary
     ? `Record failed schema validation and was not imported (${summary}).`
     : "Record failed schema validation and was not imported.";

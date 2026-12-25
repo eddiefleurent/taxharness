@@ -258,7 +258,33 @@ describe("MCP DX: form3921s schema descriptions, unknown-key hint, and validatio
       dispatchToolCall("taxharness_validate", { input: { taxYear: 2025, filingStatus: "single", state: "none", form3921s: [] } }),
     );
     expect(unknownRes.ok).toBe(false);
-    expect(unknownRes.issues[0]?.message).toContain('Did you mean "isoExercises"?');
+    const unknownMsg = unknownRes.issues[0]?.message ?? "";
+    expect(unknownMsg).toContain('"isoExercises"');
+    expect(unknownMsg).toContain("id");
+    expect(unknownMsg).toContain("bargainElementCents");
+    expect(unknownMsg).toContain("taxharness_submit_extraction");
+
+    const followedIsoHint = parsePayload<{ ok: boolean; issues: unknown[] }>(
+      dispatchToolCall("taxharness_validate", {
+        input: {
+          taxYear: 2025,
+          filingStatus: "single",
+          state: "none",
+          isoExercises: [
+            {
+              id: "iso-1",
+              corporation: "Example Tech",
+              exercisePricePerShareMicros: 10_000_000,
+              fmvPerShareAtExerciseMicros: 50_000_000,
+              sharesTransferred: 100,
+              bargainElementCents: 400_000,
+            },
+          ],
+        },
+      }),
+    );
+    expect(followedIsoHint.ok).toBe(true);
+    expect(followedIsoHint.issues).toEqual([]);
   });
 
   it("imports valid form3921s matching an independent BigInt oracle and gives actionable field/unit hints on bad rows", async () => {
@@ -316,8 +342,49 @@ describe("MCP DX: form3921s schema descriptions, unknown-key hint, and validatio
     expect(engineFinding?.message).toContain("1000000");
     expect(engineFinding?.message).toContain("sharesTransferred");
     expect(engineFinding?.message).toContain("Form 6251");
+    expect(engineFinding?.message).not.toContain('e.g. "100"');
+
+    const engineHintPayload = parsePayload<{ appliedCount: number; needs_review: unknown[]; draft: unknown }>(
+      await dispatchLocalSubmitExtraction({
+        taxYear: 2025,
+        documents: [
+          {
+            form3921s: [
+              {
+                corporation: "Example Tech",
+                exercisePricePerShareMicros: 10_000_000,
+                fmvPerShareAtExerciseMicros: 50_000_000,
+                sharesTransferred: 100,
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(engineHintPayload.needs_review).toEqual([]);
+    expect(engineHintPayload.appliedCount).toBe(1);
+    expect(TaxReturnInputSchema.parse(engineHintPayload.draft).isoBargainElementCents).toBe(400_000);
 
     const badNativeRow = parsePayload<{ appliedCount: number; needs_review: Array<{ code: string; message: string; path?: string }> }>(
+      await dispatchLocalSubmitExtraction({
+        taxYear: 2025,
+        documents: [
+          {
+            form3921s: [
+              { corporation: "Example Tech", exercisePricePerShare: "10.00", fmvPerShareAtExercise: "50.00", sharesTransferred: 100 },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(badNativeRow.appliedCount).toBe(0);
+    const nativeFinding = badNativeRow.needs_review.find((item) => item.code === "schema_validation");
+    expect(nativeFinding?.path).toBe("form3921s[0]");
+    expect(nativeFinding?.message).toContain("payerOrEmployerName");
+    expect(nativeFinding?.message).toContain("exercisePricePerShare");
+    expect(nativeFinding?.message).toContain('e.g. "100"');
+
+    const nativeHintPayload = parsePayload<{ appliedCount: number; needs_review: unknown[]; draft: unknown }>(
       await dispatchLocalSubmitExtraction({
         taxYear: 2025,
         documents: [
@@ -327,18 +394,16 @@ describe("MCP DX: form3921s schema descriptions, unknown-key hint, and validatio
                 payerOrEmployerName: "Example Tech",
                 exercisePricePerShare: "10.00",
                 fmvPerShareAtExercise: "50.00",
-                sharesTransferred: 100,
+                sharesTransferred: "100",
               },
             ],
           },
         ],
       }),
     );
-    expect(badNativeRow.appliedCount).toBe(0);
-    const nativeFinding = badNativeRow.needs_review.find((item) => item.code === "schema_validation");
-    expect(nativeFinding?.path).toBe("form3921s[0]");
-    expect(nativeFinding?.message).toContain("sharesTransferred");
-    expect(nativeFinding?.message).toContain("exercisePricePerShareMicros");
+    expect(nativeHintPayload.needs_review).toEqual([]);
+    expect(nativeHintPayload.appliedCount).toBe(1);
+    expect(TaxReturnInputSchema.parse(nativeHintPayload.draft).isoBargainElementCents).toBe(400_000);
   });
 });
 
@@ -355,28 +420,36 @@ describe("MCP DX: taxharness_explain_line Form 1040 line 17 AMT alias", () => {
     return parsePayload<ExplainPayload>(res);
   }
 
+  function singleReturn(
+    wageDollars: number,
+    extra: Partial<TaxReturnInputDraft> = {},
+    taxYear: TaxReturnInputDraft["taxYear"] = 2025,
+  ): TaxReturnInputDraft {
+    return {
+      taxYear,
+      filingStatus: "single",
+      state: "none",
+      roundingMode: "wholeDollar",
+      federalDependentCredits: { dependents: [] },
+      w2s: [
+        {
+          id: "w2-1",
+          owner: "primary",
+          employer: "Co",
+          box1WagesCents: d(wageDollars),
+          box2FedWithheldCents: d(Math.floor(wageDollars * 0.15)),
+        },
+      ],
+      ...extra,
+    };
+  }
+
   it("resolves 17, 1040.17, line17, Form 1040 line 17, and amt to AMT / Form 6251 / Schedule 2 Part I across positive and zero AMT returns", () => {
     const aliases = ["17", "1040.17", "line17", "line 17", "Form 1040 line 17", "amt", "AMT"] as const;
 
     fc.assert(
       fc.property(fc.integer({ min: 150_000, max: 350_000 }), fc.integer({ min: 150_000, max: 400_000 }), (wageDollars, isoDollars) => {
-        const input: TaxReturnInputDraft = {
-          taxYear: 2025,
-          filingStatus: "single",
-          state: "none",
-          roundingMode: "wholeDollar",
-          federalDependentCredits: { dependents: [] },
-          w2s: [
-            {
-              id: "w2-1",
-              owner: "primary",
-              employer: "Tech Co",
-              box1WagesCents: d(wageDollars),
-              box2FedWithheldCents: d(Math.floor(wageDollars * 0.2)),
-            },
-          ],
-          isoBargainElementCents: d(isoDollars),
-        };
+        const input = singleReturn(wageDollars, { isoBargainElementCents: d(isoDollars) });
         const expectedAmt = calculateReturn(TaxReturnInputSchema.parse(input)).federal.amtCents;
         expect(expectedAmt).toBeGreaterThan(0);
 
@@ -398,14 +471,7 @@ describe("MCP DX: taxharness_explain_line Form 1040 line 17 AMT alias", () => {
       { numRuns: 10 },
     );
 
-    const zeroAmtNoForm6251: TaxReturnInputDraft = {
-      taxYear: 2025,
-      filingStatus: "single",
-      state: "none",
-      roundingMode: "wholeDollar",
-      federalDependentCredits: { dependents: [] },
-      w2s: [{ id: "w2-1", owner: "primary", employer: "Co", box1WagesCents: d(85_000), box2FedWithheldCents: d(10_000) }],
-    };
+    const zeroAmtNoForm6251 = singleReturn(85_000);
     for (const alias of ["17", "1040.17", "line17", "amt"] as const) {
       const out = explain({ input: zeroAmtNoForm6251, line: alias });
       expect(out.line.amountCents, alias).toBe(0);
@@ -413,7 +479,7 @@ describe("MCP DX: taxharness_explain_line Form 1040 line 17 AMT alias", () => {
       expect(out.note, alias).toContain("Form 1040 line 17");
     }
 
-    const zeroAmtWithForm6251: TaxReturnInputDraft = { ...zeroAmtNoForm6251, isoBargainElementCents: d(5_000) };
+    const zeroAmtWithForm6251 = singleReturn(85_000, { isoBargainElementCents: d(5_000) });
     const zero6251Calc = calculateReturn(TaxReturnInputSchema.parse(zeroAmtWithForm6251));
     expect(zero6251Calc.federal.amtCents).toBe(0);
     for (const alias of ["17", "1040.17", "line17", "amt"] as const) {
@@ -425,16 +491,10 @@ describe("MCP DX: taxharness_explain_line Form 1040 line 17 AMT alias", () => {
   });
 
   it("disambiguates itemized Schedule A line 17 from Form 1040 line 17 and sums AMT + excess APTC repayment on line 17", () => {
-    const itemizedWithAmt: TaxReturnInputDraft = {
-      taxYear: 2025,
-      filingStatus: "single",
-      state: "none",
-      roundingMode: "wholeDollar",
-      federalDependentCredits: { dependents: [] },
-      w2s: [{ id: "w2-1", owner: "primary", employer: "Co", box1WagesCents: d(220_000), box2FedWithheldCents: d(40_000) }],
+    const itemizedWithAmt = singleReturn(220_000, {
       scheduleA: { mortgageInterestCents: d(25_000), stateAndLocalTaxesCents: d(15_000), charitableCashCents: d(10_000) },
       isoBargainElementCents: d(250_000),
-    };
+    });
     const calcItemized = calculateReturn(TaxReturnInputSchema.parse(itemizedWithAmt));
     expect(calcItemized.federal.deductionUsed).toBe("itemized");
     expect(calcItemized.federal.amtCents).toBeGreaterThan(0);
@@ -461,16 +521,10 @@ describe("MCP DX: taxharness_explain_line Form 1040 line 17 AMT alias", () => {
     expect(bare17.note).toContain("1040.17");
     expect(bare17.note).toContain("amt");
 
-    const amtAndAptc: TaxReturnInputDraft = {
-      taxYear: 2025,
-      filingStatus: "single",
-      state: "none",
-      roundingMode: "wholeDollar",
-      federalDependentCredits: { dependents: [] },
-      w2s: [{ id: "w2-1", owner: "primary", employer: "Co", box1WagesCents: d(200_000), box2FedWithheldCents: d(30_000) }],
+    const amtAndAptc = singleReturn(200_000, {
       isoBargainElementCents: d(250_000),
       form8962: { familySize: 1, annual: { enrollmentPremiumsCents: d(6_000), slcspCents: d(6_000), aptcCents: d(4_000) } },
-    };
+    });
     const calcCombined = calculateReturn(TaxReturnInputSchema.parse(amtAndAptc));
     expect(calcCombined.federal.amtCents).toBeGreaterThan(0);
     expect(calcCombined.federal.excessAptcRepaymentCents).toBeGreaterThan(0);
@@ -485,5 +539,56 @@ describe("MCP DX: taxharness_explain_line Form 1040 line 17 AMT alias", () => {
     const amtOnly = explain({ input: amtAndAptc, line: "amt" });
     expect(amtOnly.line.form).toBe("Form 6251");
     expect(amtOnly.line.amountCents).toBe(calcCombined.federal.amtCents);
+  });
+
+  it("uses tax-year-aware Schedule 2 Part I lines for 2022-2023 vs 2024+ and honors explicit form: Schedule 2 on $0 AMT", () => {
+    for (const taxYear of [2022, 2023, 2024, 2025, 2026] as const) {
+      const expectedAmtLine = taxYear <= 2023 ? "1" : "2";
+      const expectedAptcLine = taxYear <= 2023 ? "2" : "1a";
+      const amtInput = singleReturn(200_000, { isoBargainElementCents: d(250_000) }, taxYear);
+      const expectedAmt = calculateReturn(TaxReturnInputSchema.parse(amtInput)).federal.amtCents;
+      expect(expectedAmt, String(taxYear)).toBeGreaterThan(0);
+
+      const sched2Pos = explain({ input: amtInput, line: "amt", form: "Schedule 2" });
+      expect(sched2Pos.line.form, String(taxYear)).toBe("Schedule 2");
+      expect(sched2Pos.line.line, String(taxYear)).toBe(expectedAmtLine);
+      expect(sched2Pos.line.amountCents, String(taxYear)).toBe(expectedAmt);
+      expect(sched2Pos.note, String(taxYear)).toContain(`Schedule 2 line ${expectedAmtLine}`);
+
+      const bareAmt = explain({ input: amtInput, line: "amt" });
+      expect(bareAmt.line.steps[0]?.citation, String(taxYear)).toContain(`Schedule 2 line ${expectedAmtLine}`);
+      expect(bareAmt.note, String(taxYear)).toContain(`Schedule 2 line ${expectedAmtLine}`);
+
+      const zeroWages = singleReturn(85_000, {}, taxYear);
+      for (const formAlias of ["Schedule 2", "Sch 2"] as const) {
+        const sched2Zero = explain({ input: zeroWages, line: "amt", form: formAlias });
+        expect(sched2Zero.line.form, `${taxYear} ${formAlias}`).toBe("Schedule 2");
+        expect(sched2Zero.line.line, `${taxYear} ${formAlias}`).toBe(expectedAmtLine);
+        expect(sched2Zero.line.amountCents, `${taxYear} ${formAlias}`).toBe(0);
+        expect(sched2Zero.line.steps[0]?.citation, `${taxYear} ${formAlias}`).toContain("Form 6251 line 11");
+        expect(sched2Zero.line.steps[0]?.citation, `${taxYear} ${formAlias}`).toContain(`Schedule 2 line ${expectedAmtLine}`);
+      }
+
+      const zeroWith6251 = explain({ input: { ...zeroWages, isoBargainElementCents: d(5_000) }, line: "amt", form: "Schedule 2" });
+      expect(zeroWith6251.line.form, String(taxYear)).toBe("Schedule 2");
+      expect(zeroWith6251.line.line, String(taxYear)).toBe(expectedAmtLine);
+      expect(zeroWith6251.line.amountCents, String(taxYear)).toBe(0);
+      expect(zeroWith6251.graph?.upstream.some((u) => u.form === "Form 6251" && u.line === "11")).toBe(true);
+
+      const combinedInput = singleReturn(
+        200_000,
+        {
+          isoBargainElementCents: d(250_000),
+          form8962: { familySize: 1, annual: { enrollmentPremiumsCents: d(6_000), slcspCents: d(6_000), aptcCents: d(4_000) } },
+        },
+        taxYear,
+      );
+      const combinedCalc = calculateReturn(TaxReturnInputSchema.parse(combinedInput)).federal;
+      const combined17 = explain({ input: combinedInput, line: "1040.17" });
+      expect(combined17.line.amountCents, String(taxYear)).toBe(combinedCalc.amtCents + combinedCalc.excessAptcRepaymentCents);
+      expect(combined17.graph?.upstream.some((u) => u.form === "Schedule 2" && u.line === expectedAptcLine)).toBe(true);
+      expect(combined17.note, String(taxYear)).toContain(`Schedule 2 line ${expectedAmtLine}`);
+      expect(combined17.note, String(taxYear)).toContain(`Schedule 2 line ${expectedAptcLine}`);
+    }
   });
 });

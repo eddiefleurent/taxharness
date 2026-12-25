@@ -236,13 +236,15 @@ export function buildSchedule2(ctx: Ctx): LineProvenance[] {
   const out: LineProvenance[] = [];
   const agiLine = form1040LineLabels(fed.taxYear).agi;
 
+  const aptcLine = fed.taxYear <= 2023 ? "2" : "1a";
+  const amtLine = fed.taxYear <= 2023 ? "1" : "2";
   if (fed.excessAptcRepaymentCents !== 0) {
-    const t = formTrace("sched2", "Schedule 2", "1a", "Excess advance premium tax credit repayment");
+    const t = formTrace("sched2", "Schedule 2", aptcLine, "Excess advance premium tax credit repayment");
     const f = t.fact("aptc", "Form 8962 excess APTC repayment", "input.form8962", fed.excessAptcRepaymentCents);
     t.step(
       "aptc",
-      "schedule-2.1a",
-      "Schedule 2 line 1a; Form 8962; IRC §36B(f)(2)",
+      `schedule-2.${aptcLine}`,
+      `Schedule 2 line ${aptcLine}; Form 8962; IRC §36B(f)(2)`,
       "Excess advance premium tax credit repayment",
       [f],
       fed.excessAptcRepaymentCents,
@@ -250,11 +252,18 @@ export function buildSchedule2(ctx: Ctx): LineProvenance[] {
     out.push(finish(ctx, t));
   }
   if (fed.amtCents !== 0) {
-    const t = formTrace("sched2", "Schedule 2", "2", "Alternative minimum tax");
+    const t = formTrace("sched2", "Schedule 2", amtLine, "Alternative minimum tax");
     const from = [priorLine(final, "16")];
     if (input.isoBargainElementCents > 0)
       from.push(t.fact("iso", "ISO bargain element", "input.isoBargainElementCents", input.isoBargainElementCents));
-    t.step("amt", "schedule-2.2", "Schedule 2 line 2; Form 6251; IRC §55", "Alternative minimum tax from Form 6251", from, fed.amtCents);
+    t.step(
+      "amt",
+      `schedule-2.${amtLine}`,
+      `Schedule 2 line ${amtLine}; Form 6251; IRC §55`,
+      "Alternative minimum tax from Form 6251",
+      from,
+      fed.amtCents,
+    );
     out.push(finish(ctx, t));
   }
   if (fed.seTaxCents !== 0) {

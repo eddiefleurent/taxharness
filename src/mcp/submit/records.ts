@@ -337,7 +337,7 @@ export function engineRecord(
     return;
   }
   if (!stored?.ok) {
-    const details = extractValidationDetails(stored ? stored.issues : [], key);
+    const details = extractValidationDetails(stored ? stored.issues : [], key, "engine");
     state.findings.push({
       code: "schema_validation",
       message: details.message,

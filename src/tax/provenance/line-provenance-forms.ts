@@ -209,7 +209,7 @@ export function buildForm6251(ctx: Ctx): LineProvenance[] {
   t11.step(
     "amt",
     "6251.11.amt",
-    "Form 6251 line 11; Schedule 2 line 2; IRC §55(a)",
+    `Form 6251 line 11; Schedule 2 line ${fed.taxYear <= 2023 ? "1" : "2"}; IRC §55(a)`,
     "Excess of tentative minimum tax over regular tax",
     amtFrom,
     fed.amtCents,
@@ -308,7 +308,7 @@ export function buildForm8962(ctx: Ctx): LineProvenance[] {
   t29.step(
     "repayment",
     "8962.29.repayment",
-    "Form 8962 line 29; Schedule 2 line 1a; IRC §36B(f)(2)",
+    `Form 8962 line 29; Schedule 2 line ${fed.taxYear <= 2023 ? "2" : "1a"}; IRC §36B(f)(2)`,
     "Excess advance premium tax credit repayment (subject to statutory repayment cap)",
     [s24, s25],
     fed.excessAptcRepaymentCents,
