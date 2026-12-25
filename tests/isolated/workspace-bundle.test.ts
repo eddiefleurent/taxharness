@@ -115,11 +115,12 @@ describe("workspace production bundle boundary", () => {
       ].join("\n"),
     );
     try {
+      const { VITEST: _vitest, ...buildEnv } = process.env;
       const viteBin = resolve(ROOT, "node_modules/vite/bin/vite.js");
       const result = spawnSync(
         process.execPath,
         [viteBin, "build", "--config", configPath, "--outDir", outDir, "--sourcemap", "--bypass-lock"],
-        { cwd: ROOT, env: { ...process.env, NODE_ENV: "production" }, encoding: "utf8" },
+        { cwd: ROOT, env: { ...buildEnv, NODE_ENV: "production" }, encoding: "utf8" },
       );
       const combinedOutput = `${result.stdout ?? ""}\n${result.stderr ?? ""}`;
       expect(result.status, combinedOutput).toBe(0);

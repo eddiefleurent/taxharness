@@ -3,7 +3,7 @@ import { dropMatchedByKey, hasVerifiedAccountId, saleMatchKey } from "./dedupe-l
 import { carryDroppedLotWithholding } from "./lot-withholding-merge.js";
 import type { IngestPipelineResult, PdfSource, RecordAccountIds, SourceFormat } from "./types.js";
 
-function nonEmptyTrimmed(value: string | undefined | null): string | null {
+export function nonEmptyTrimmed(value: string | undefined | null): string | null {
   const trimmed = value?.trim();
   return trimmed && trimmed.length > 0 ? trimmed : null;
 }
@@ -27,11 +27,10 @@ export function fileKeyLabel(fileKey: string | undefined): string | undefined {
 
 function formatFromFilename(filename: string | undefined): SourceFormat | undefined {
   const lower = filename?.trim().toLowerCase() ?? "";
-  if (lower.length === 0) return undefined;
-  if (/\.pdf$/.test(lower)) return "ai-pdf";
-  if (/\.csv$/.test(lower)) return "csv";
-  if (/\.xlsx?$/.test(lower)) return "spreadsheet";
-  if (/\.txf$/.test(lower)) return "txf";
+  if (lower.endsWith(".pdf")) return "ai-pdf";
+  if (lower.endsWith(".csv")) return "csv";
+  if (lower.endsWith(".xlsx") || lower.endsWith(".xls")) return "spreadsheet";
+  if (lower.endsWith(".txf")) return "txf";
   return undefined;
 }
 
@@ -47,9 +46,14 @@ export function resolveCapitalLotFormat(source: PdfSource | undefined, fileKeys:
   const inferred = fileKeys.map((key) => formatFromFilename(fileKeyLabel(key)));
   if (inferred.some((fmt) => fmt === undefined)) return undefined;
   if (inferred.every((fmt) => fmt === "ai-pdf")) return "ai-pdf";
-  if (inferred.every((fmt) => isStructuredLotFormat(fmt))) return inferred[0];
-  return undefined;
+  return inferred.every((fmt) => isStructuredLotFormat(fmt)) ? inferred[0] : undefined;
 }
+
+function shouldUpgradeAccount(current: string | null, incoming: string | null): incoming is string {
+  return incoming !== null && (current === null || (!hasVerifiedAccountId(current) && hasVerifiedAccountId(incoming)));
+}
+
+const CROSS_FORMAT_WARNING_TAIL = "and were dropped to avoid counting gains twice. Compare the source files before filing.";
 
 interface CrossFormatLotReconcileOptions {
   accountIds?: RecordAccountIds;
@@ -79,15 +83,12 @@ export function reconcileCrossFormatCapitalLots(
   const nextStructured = [...structuredLots];
   const claimedWithholdingIndices = options.claimedWithholdingIndices ?? new Set<number>();
 
-  const lotEntry = (lot: CapitalLot) => {
-    const trackedBroker = brokerIdentities?.has(lot) ? brokerIdentities.get(lot) : undefined;
-    return {
-      key: fallbackLotKey(lot),
-      account: nonEmptyTrimmed(accountIds?.get(lot)) ?? nonEmptyTrimmed(lot.accountId) ?? nonEmptyTrimmed(lot.accountLast4) ?? "",
-      owner: lot.owner,
-      broker: trackedBroker !== undefined ? trackedBroker : lot.broker,
-    };
-  };
+  const lotEntry = (lot: CapitalLot) => ({
+    key: fallbackLotKey(lot),
+    account: nonEmptyTrimmed(accountIds?.get(lot)) ?? nonEmptyTrimmed(lot.accountId) ?? nonEmptyTrimmed(lot.accountLast4) ?? "",
+    owner: lot.owner,
+    broker: brokerIdentities?.has(lot) ? brokerIdentities.get(lot) : lot.broker,
+  });
 
   const lotIdentityKey = (source: CapitalLot["source"], corrected: boolean, entry: ReturnType<typeof lotEntry>) =>
     JSON.stringify([source, corrected ? 1 : 0, entry.key, entry.account, entry.owner, entry.broker]);
@@ -124,9 +125,8 @@ export function reconcileCrossFormatCapitalLots(
     matchPartition("1099-b", false),
     matchPartition("1099-b", true),
   ] as const;
-  const [cryptoNormal, cryptoCorrected, brokerNormal, brokerCorrected] = partitions;
-  const droppedCryptoCount = cryptoNormal.dropped.length + cryptoCorrected.dropped.length;
-  const droppedBrokerCount = brokerNormal.dropped.length + brokerCorrected.dropped.length;
+  const droppedCryptoCount = partitions[0].dropped.length + partitions[1].dropped.length;
+  const droppedBrokerCount = partitions[2].dropped.length + partitions[3].dropped.length;
   const droppedPdfLots = partitions.flatMap((part) => part.dropped);
   const droppedSet = new Set<CapitalLot>(droppedPdfLots);
   const keptPdfLots = pdfLots.filter((lot) => !droppedSet.has(lot));
@@ -143,36 +143,22 @@ export function reconcileCrossFormatCapitalLots(
     );
     for (const lot of carried.stateCarried) stateCarried.add(lot);
     withholdingConflicts += carried.conflicts;
-  }
-
-  for (const { matches, poolIndices, poolLots } of partitions) {
-    for (const [droppedLot, poolIndex] of matches) {
-      const structuredIndex = poolIndices[poolIndex];
-      const matchedOrig = poolLots[poolIndex];
-      if (structuredIndex === undefined || !matchedOrig) continue;
-      const current = nextStructured[structuredIndex];
-      if (!current) continue;
-      const currentAccount = nonEmptyTrimmed(current.accountId);
+    for (const [droppedLot, poolIndex] of part.matches) {
+      const structuredIndex = part.poolIndices[poolIndex];
+      const matchedOrig = part.poolLots[poolIndex];
+      const current = structuredIndex === undefined ? undefined : nextStructured[structuredIndex];
+      if (!current || !matchedOrig || structuredIndex === undefined) continue;
       const droppedAccount = nonEmptyTrimmed(droppedLot.accountId);
-      const carryAccount =
-        droppedAccount !== null &&
-        (currentAccount === null || (!hasVerifiedAccountId(currentAccount) && hasVerifiedAccountId(droppedAccount)));
-      const currentLast4 = nonEmptyTrimmed(current.accountLast4);
+      const carryAccount = shouldUpgradeAccount(nonEmptyTrimmed(current.accountId), droppedAccount);
       const droppedLast4 = nonEmptyTrimmed(droppedLot.accountLast4);
-      const carryLast4 = currentLast4 === null && droppedLast4 !== null;
+      const carryLast4 = nonEmptyTrimmed(current.accountLast4) === null && droppedLast4 !== null;
       const nextLot =
         carryAccount || carryLast4
           ? { ...current, ...(carryAccount ? { accountId: droppedAccount } : {}), ...(carryLast4 ? { accountLast4: droppedLast4 } : {}) }
           : current;
       nextStructured[structuredIndex] = nextLot;
       const trackedDropped = nonEmptyTrimmed(accountIds?.get(droppedLot)) ?? droppedAccount;
-      const trackedCurrent = nonEmptyTrimmed(accountIds?.get(matchedOrig));
-      if (
-        trackedDropped !== null &&
-        (trackedCurrent === null || (!hasVerifiedAccountId(trackedCurrent) && hasVerifiedAccountId(trackedDropped)))
-      ) {
-        accountIds?.set(nextLot, trackedDropped);
-      }
+      if (shouldUpgradeAccount(nonEmptyTrimmed(accountIds?.get(matchedOrig)), trackedDropped)) accountIds?.set(nextLot, trackedDropped);
     }
   }
 
@@ -180,17 +166,13 @@ export function reconcileCrossFormatCapitalLots(
   if (droppedCryptoCount > 0) {
     warnings.push({
       filename: warningFilename,
-      message:
-        `${droppedCryptoCount} PDF digital-asset lot(s) matched a CSV, spreadsheet, or TXF lot with the same asset, dates, ` +
-        "proceeds, and cost basis and were dropped to avoid counting gains twice. Compare the source files before filing.",
+      message: `${droppedCryptoCount} PDF digital-asset lot(s) matched a CSV, spreadsheet, or TXF lot with the same asset, dates, proceeds, and cost basis ${CROSS_FORMAT_WARNING_TAIL}`,
     });
   }
   if (droppedBrokerCount > 0) {
     warnings.push({
       filename: warningFilename,
-      message:
-        `${droppedBrokerCount} PDF Form 1099-B lot(s) matched a CSV, spreadsheet, or TXF lot with the same sale details ` +
-        "and were dropped to avoid counting gains twice. Compare the source files before filing.",
+      message: `${droppedBrokerCount} PDF Form 1099-B lot(s) matched a CSV, spreadsheet, or TXF lot with the same sale details ${CROSS_FORMAT_WARNING_TAIL}`,
     });
   }
 
@@ -206,33 +188,24 @@ export function reconcileCrossFormatCapitalLots(
   };
 }
 
-interface CrossFormatPartitionOutcome<T> {
-  droppedPdfIndices: Set<number>;
-  updatedStructured: Map<number, CapitalLot>;
-  skipped: T[];
-  stateCarried: Set<T>;
-  withholdingConflicts: number;
-  warnings: IngestPipelineResult["importWarnings"];
-}
-
 export function reconcileCrossFormatPartition<T>(args: {
   pdfParsed: readonly (CapitalLot | undefined)[];
   pdfRaw: readonly T[];
   pdfMask: (index: number) => boolean;
   structParsed: readonly (CapitalLot | undefined)[];
   structMask: (index: number) => boolean;
-}): CrossFormatPartitionOutcome<T> {
+}) {
   const droppedPdfIndices = new Set<number>();
   const updatedStructured = new Map<number, CapitalLot>();
   const skipped: T[] = [];
   const stateCarried = new Set<T>();
-  const pdfIndices: number[] = [];
+  const pdfIndexByLot = new Map<CapitalLot, number>();
   const pdfLots: CapitalLot[] = [];
   const structIndices: number[] = [];
   const structLots: CapitalLot[] = [];
   args.pdfParsed.forEach((lot, index) => {
     if (lot && args.pdfMask(index)) {
-      pdfIndices.push(index);
+      pdfIndexByLot.set(lot, index);
       pdfLots.push(lot);
     }
   });
@@ -244,12 +217,6 @@ export function reconcileCrossFormatPartition<T>(args: {
   });
   if (pdfLots.length === 0 || structLots.length === 0) {
     return { droppedPdfIndices, updatedStructured, skipped, stateCarried, withholdingConflicts: 0, warnings: [] };
-  }
-  const pdfIndexByLot = new Map<CapitalLot, number>();
-  for (let i = 0; i < pdfLots.length; i++) {
-    const lot = pdfLots[i];
-    const origIdx = pdfIndices[i];
-    if (lot && origIdx !== undefined) pdfIndexByLot.set(lot, origIdx);
   }
   const res = reconcileCrossFormatCapitalLots(pdfLots, structLots);
   for (const dropped of res.droppedPdfLots) {
@@ -263,10 +230,8 @@ export function reconcileCrossFormatPartition<T>(args: {
     }
   }
   res.structuredLots.forEach((lot, k) => {
-    if (lot !== structLots[k]) {
-      const origIndex = structIndices[k];
-      if (origIndex !== undefined) updatedStructured.set(origIndex, lot);
-    }
+    const origIndex = structIndices[k];
+    if (lot !== structLots[k] && origIndex !== undefined) updatedStructured.set(origIndex, lot);
   });
   return {
     droppedPdfIndices,
