@@ -1,9 +1,16 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { mapScheduleAFields, SCHEDULE_A_FIELDS } from "../../src/export/federal/f1040sa-fields.js";
+import {
+  FORM_8283_SECTION_A_ROWS,
+  FORM_8283_SECTION_B_ROWS,
+  form8283Triggered,
+  mapForm8283Fields,
+} from "../../src/export/federal/f8283-fields.js";
 import { rollForward } from "../../src/tax/carryover-ledger.js";
 import { type FilingStatus, type TaxReturnInputDraft, TaxReturnInputSchema, type TaxYear } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import { filingReadiness } from "../../src/tax/filing-readiness.js";
 
 const YEARS: readonly TaxYear[] = [2022, 2023, 2024, 2025, 2026];
 const STATUSES: readonly FilingStatus[] = ["single", "mfj", "hoh", "mfs"];
@@ -478,5 +485,116 @@ describe("Health and Giving engine modules (2022-2026 independent oracles)", () 
         expect(parsed.form982?.insolvency).toBe(false);
       }
     }
+  });
+
+  it("property: IRC 170(f)(11)(C) disallows unappraised residence remainders over $5,000, blocks readiness, and aligns Form 8283", () => {
+    const amountArb = fc.oneof(
+      fc.integer({ min: 1_000, max: 4_999 }).map((d) => d * 100),
+      fc.constant(500_000),
+      fc.integer({ min: 5_001, max: 40_000 }).map((d) => d * 100),
+    );
+    fc.assert(
+      fc.property(
+        fc.boolean(),
+        fc.boolean(),
+        amountArb,
+        amountArb,
+        fc.integer({ min: 1_000, max: 50_000 }).map((d) => d * 100),
+        (qualifiedAppraisalObtained, heldLongTerm, certifiedRemainderValueCents, adjustedBasisCents, propertyFmvCents) => {
+          const cappedVal = propertyFmvCents > 0 ? Math.min(certifiedRemainderValueCents, propertyFmvCents) : certifiedRemainderValueCents;
+          const unadjustedDeduction = heldLongTerm ? cappedVal : Math.min(cappedVal, adjustedBasisCents);
+          const isDisallowed = !qualifiedAppraisalObtained && unadjustedDeduction > 500_000;
+          const expectedDeduction = isDisallowed ? 0 : unadjustedDeduction;
+
+          const input = TaxReturnInputSchema.parse({
+            ...baseReturn(2025, "single", 30_000_000),
+            roundingMode: "wholeDollar",
+            w2s: [{ id: "w1", employer: "Acme", owner: "primary", box1WagesCents: 30_000_000, box2FedWithheldCents: 10_000_000 }],
+            scheduleA: {
+              stateAndLocalTaxesCents: 1_000_000,
+              mortgageInterestCents: 2_000_000,
+              residenceRemainder: {
+                certifiedRemainderValueCents,
+                propertyFmvCents,
+                adjustedBasisCents,
+                heldLongTerm,
+                qualifiedAppraisalObtained,
+              },
+            },
+          });
+          const res = calculateReturn(input);
+          expect(res.invariants).toStrictEqual([]);
+
+          const spec = res.federal.scheduleA?.specializedCharity;
+          expect(spec?.residenceRemainder30Cents).toBe(heldLongTerm ? expectedDeduction : 0);
+          expect(spec?.residenceRemainder50Cents).toBe(heldLongTerm ? 0 : expectedDeduction);
+          expect(res.federal.scheduleA?.charitableNonCashDeductibleCents).toBe(expectedDeduction);
+
+          const hasBlockingWarning = res.warnings.some((w) => w.code === "RESIDENCE_REMAINDER_APPRAISAL_REQUIRED");
+          expect(hasBlockingWarning).toBe(isDisallowed);
+
+          const readiness = filingReadiness(input, res);
+          expect(readiness.status).toBe(isDisallowed ? "draft" : "ready");
+          expect(readiness.reasons.some((r) => r.code === "RESIDENCE_REMAINDER_APPRAISAL_REQUIRED")).toBe(isDisallowed);
+
+          const mapped = mapForm8283Fields(input, res);
+          if (isDisallowed) {
+            expect(form8283Triggered(input, res)).toBe(false);
+            expect(Object.keys(mapped.text)).toStrictEqual([]);
+          } else if (expectedDeduction > 50_000) {
+            expect(form8283Triggered(input, res)).toBe(true);
+            if (expectedDeduction <= 500_000) {
+              expect(mapped.text[FORM_8283_SECTION_A_ROWS[0].method]).toBe(
+                qualifiedAppraisalObtained ? "Qualified appraisal" : "Actuarial / FMV",
+              );
+              expect(mapped.text[FORM_8283_SECTION_B_ROWS[0].deductionClaimed]).toBeUndefined();
+            } else {
+              expect(mapped.text[FORM_8283_SECTION_B_ROWS[0].deductionClaimed]).toBeDefined();
+            }
+          }
+        },
+      ),
+      { numRuns: 60 },
+    );
+
+    const exactCentOver = TaxReturnInputSchema.parse({
+      ...baseReturn(2025, "single", 30_000_000),
+      scheduleA: {
+        stateAndLocalTaxesCents: 1_000_000,
+        mortgageInterestCents: 2_000_000,
+        residenceRemainder: {
+          certifiedRemainderValueCents: 500_001,
+          propertyFmvCents: 10_000_000,
+          adjustedBasisCents: 5_000_000,
+          heldLongTerm: true,
+          qualifiedAppraisalObtained: false,
+        },
+      },
+    });
+    const exactCentOverRes = calculateReturn(exactCentOver);
+    expect(exactCentOverRes.federal.scheduleA?.charitableNonCashDeductibleCents).toBe(0);
+    expect(exactCentOverRes.warnings.some((w) => w.code === "RESIDENCE_REMAINDER_APPRAISAL_REQUIRED")).toBe(true);
+
+    const combinedInput = TaxReturnInputSchema.parse({
+      ...baseReturn(2025, "single", 30_000_000),
+      scheduleA: {
+        stateAndLocalTaxesCents: 1_000_000,
+        mortgageInterestCents: 2_000_000,
+        charitableNonCashCents: 100_000,
+        residenceRemainder: {
+          certifiedRemainderValueCents: 1_500_000,
+          propertyFmvCents: 10_000_000,
+          adjustedBasisCents: 5_000_000,
+          heldLongTerm: true,
+          qualifiedAppraisalObtained: false,
+        },
+      },
+    });
+    const combinedRes = calculateReturn(combinedInput);
+    expect(combinedRes.federal.scheduleA?.charitableNonCashDeductibleCents).toBe(100_000);
+    const combinedMapped = mapForm8283Fields(combinedInput, combinedRes);
+    expect(combinedMapped.text[FORM_8283_SECTION_A_ROWS[0].description]).toContain("Noncash charitable contributions");
+    expect(combinedMapped.text[FORM_8283_SECTION_A_ROWS[1].description]).toBeUndefined();
+    expect(combinedMapped.text[FORM_8283_SECTION_B_ROWS[0].description]).toBeUndefined();
   });
 });

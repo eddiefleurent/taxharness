@@ -205,15 +205,17 @@ function collectDonatedProperties(input: TaxReturnInput, result: TaxCalculationR
       const effectiveVal = propFmv > 0 ? Math.min(certVal, propFmv) : certVal;
       const basis = line(rr.adjustedBasisCents);
       const deduction = rr.heldLongTerm ? effectiveVal : Math.min(effectiveVal, basis);
-      items.push({
-        description: "Remainder interest in personal residence or farm",
-        fmvCents: effectiveVal,
-        basisCents: basis,
-        bargainSaleReceivedCents: 0,
-        deductionCents: deduction,
-        method: "Qualified appraisal",
-        category: "real_estate",
-      });
+      if (rr.qualifiedAppraisalObtained || deduction <= FORM_8283_SECTION_B_THRESHOLD_CENTS) {
+        items.push({
+          description: "Remainder interest in personal residence or farm",
+          fmvCents: effectiveVal,
+          basisCents: basis,
+          bargainSaleReceivedCents: 0,
+          deductionCents: deduction,
+          method: rr.qualifiedAppraisalObtained ? "Qualified appraisal" : "Actuarial / FMV",
+          category: "real_estate",
+        });
+      }
     }
 
     const art = sa.museumArtGift;
