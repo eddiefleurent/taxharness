@@ -21,7 +21,12 @@ import { isJointSpouseReturn } from "../../tax/states/joint-spouse.js";
 import { validateOutputDir } from "../../workspace/fs-safe.js";
 import { findLocalFormsDir, loadLocalTemplate } from "../../workspace/local-templates.js";
 import type { McpToolCallResult } from "../core/protocol.js";
-import { type ExtractionReview, extractionReviewReasons, pendingExtractionReviews } from "../core/review-queue.js";
+import {
+  type ExtractionReview,
+  extractionReviewManualSteps,
+  extractionReviewReasons,
+  pendingExtractionReviews,
+} from "../core/review-queue.js";
 import {
   type ComplexityLimits,
   collectCallerLabels,
@@ -80,6 +85,7 @@ export async function renderLocalFilingPacketPdf(
     const result = calculateReturn(parsed.data);
     const gate = evaluateExportReadiness(parsed.data, result, {
       additionalReasons: extractionReviewReasons(extractionReviews),
+      manualSteps: extractionReviewManualSteps(extractionReviews),
       parsedInput: parsed.data,
     });
     if (!gate.ok) {

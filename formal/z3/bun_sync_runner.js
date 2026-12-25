@@ -34,16 +34,12 @@ import { runCoreFederalSync } from "./formal/z3/bun_sync_runner_core_federal.js"
 export function runReplayInput(input) {
 runCoreSyncChecks(input);
 function taxInput(c, fields) {
-  return TaxReturnInputSchema.parse({
-    taxYear: c.year, filingStatus: c.status, roundingMode: c.mode, ...fields,
-  });
+  return TaxReturnInputSchema.parse({ taxYear: c.year, filingStatus: c.status, roundingMode: c.mode, ...fields });
 }
 function w2(id, owner, box3SsWagesCents, box12 = []) {
   return { id, employer: "Synthetic", owner, box1WagesCents: 0, box2FedWithheldCents: 0, box3SsWagesCents, box12 };
 }
-const qdcg = input.qdcg.map((c) =>
-  calculateQdcgTax(c.ti, c.ncg, taxParamsFor(c.year, c.status), c.mode),
-);
+const qdcg = input.qdcg.map((c) => calculateQdcgTax(c.ti, c.ncg, taxParamsFor(c.year, c.status), c.mode));
 const scheduleDWorksheet = (input.scheduleDWorksheet ?? []).map((c) =>
   calculateScheduleDTaxWorksheet(c.ti, c.ncg, c.s1250, taxParamsFor(c.year, c.status), c.mode, c.rate28, c.line10Cap),
 );

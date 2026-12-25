@@ -1,6 +1,7 @@
 import { buildCapitalLotContext, type CapitalLotContext } from "./capital-lot-context.js";
 import { form8949AdjustmentCents, form8949GainLossCents } from "./core/capital-adjustments.js";
 import type { EngineWarning } from "./core/engine-warning.js";
+import { isInheritedDate } from "./core/guards.js";
 import { formatUsd, sumSafeCents } from "./core/money.js";
 import type { CapitalAcquisition, CapitalLot, TaxReturnInput } from "./core/schemas.js";
 import {
@@ -14,7 +15,7 @@ import { applyWashSaleChainsWithContext, shareOfCents, type WashSaleChainLink, t
 import { type CrossAccountWashSaleMatch, matchParsedCrossAccountGroup, SHARE_SCALE } from "./wash-sale-ledger.js";
 import { washSaleRolloverWarnings } from "./wash-sale-rollover.js";
 
-const SPECIAL_DATE = /^(various|inherited)$/i;
+const SPECIAL_VARIOUS = /^various$/i;
 
 function capitalDateWarningsFromDays(
   lot: CapitalLot,
@@ -25,7 +26,7 @@ function capitalDateWarningsFromDays(
   const warnings: EngineWarning[] = [];
   const target = index !== undefined ? { group: "capitalLots" as const, index } : { section: "review-group-capitalLots" };
   const acquiredTrimmed = lot.dateAcquired?.trim();
-  if (acquired === undefined && acquiredTrimmed && !SPECIAL_DATE.test(acquiredTrimmed)) {
+  if (acquired === undefined && acquiredTrimmed && !SPECIAL_VARIOUS.test(acquiredTrimmed) && !isInheritedDate(acquiredTrimmed)) {
     warnings.push({
       code: "CAPITAL_LOT_INVALID_DATE",
       message: `Capital lot (${lot.id}): invalid acquired date; correct before filing.`,
@@ -33,7 +34,7 @@ function capitalDateWarningsFromDays(
     });
   }
   const soldTrimmed = lot.dateSold?.trim();
-  if (sold === undefined && soldTrimmed && !SPECIAL_DATE.test(soldTrimmed)) {
+  if (sold === undefined && soldTrimmed && !SPECIAL_VARIOUS.test(soldTrimmed)) {
     warnings.push({
       code: "CAPITAL_LOT_INVALID_DATE",
       message: `Capital lot (${lot.id}): invalid sold date; correct before filing.`,

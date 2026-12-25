@@ -109,32 +109,54 @@ function skipHex(bytes: Uint8Array, offset: number, limit: number): number {
   return -1;
 }
 
-export function isInsideCommentOrLiteralOnLine(bytes: Uint8Array, offset: number): boolean {
+export function isInsideCommentOrLiteralOnLine(bytes: Uint8Array, offset: number, scanBudget?: { remaining: number }): boolean {
   let start = offset;
+  const maxBack = scanBudget ? Math.min(65536, Math.max(0, scanBudget.remaining)) : 65536;
   while (start > 0 && bytes[start - 1] !== LF && bytes[start - 1] !== CR) {
-    if (offset - start >= 65536 || bytes[start - 1] === RPAREN || bytes[start - 1] === BACKSLASH) return false;
+    if (offset - start >= maxBack) {
+      if (scanBudget) scanBudget.remaining -= offset - start;
+      return false;
+    }
+    if (bytes[start - 1] === RPAREN || bytes[start - 1] === BACKSLASH) {
+      if (scanBudget) scanBudget.remaining -= offset - start + 1;
+      return false;
+    }
     start -= 1;
+  }
+  if (scanBudget) {
+    scanBudget.remaining -= offset - start;
+    if (scanBudget.remaining <= 0) return false;
   }
   let i = start;
   while (i < offset) {
+    if (scanBudget && scanBudget.remaining <= 0) return false;
     const b = bytes[i];
-    if (b === PERCENT) return true;
+    if (b === PERCENT) {
+      if (scanBudget) scanBudget.remaining -= 1;
+      return true;
+    }
     if (b === LPAREN) {
-      const next = skipLiteral(bytes, i, offset + 1);
+      const cap = scanBudget ? Math.min(offset + 1, i + 1 + Math.max(0, scanBudget.remaining)) : offset + 1;
+      const next = skipLiteral(bytes, i, cap);
+      if (scanBudget) scanBudget.remaining -= (next < 0 ? cap : next) - i;
       if (next < 0 || next > offset) return true;
       i = next;
       continue;
     }
     if (b === LT && bytes[i + 1] === LT) {
+      if (scanBudget) scanBudget.remaining -= 2;
       i += 2;
       continue;
     }
     if (b === LT) {
-      const next = skipHex(bytes, i, offset + 1);
+      const cap = scanBudget ? Math.min(offset + 1, i + 1 + Math.max(0, scanBudget.remaining)) : offset + 1;
+      const next = skipHex(bytes, i, cap);
+      if (scanBudget) scanBudget.remaining -= (next < 0 ? cap : next) - i;
       if (next < 0 || next > offset) return true;
       i = next;
       continue;
     }
+    if (scanBudget) scanBudget.remaining -= 1;
     i += 1;
   }
   return false;

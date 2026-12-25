@@ -4,6 +4,7 @@ import {
   isPdfSpace,
   type ParsedDictInfo,
   readPdfName,
+  type ScanBudget,
   skipPdfValue,
   skipWsAndComments,
 } from "./pdf-preflight-lexer.js";
@@ -29,14 +30,27 @@ function isDigit(b: number | undefined): boolean {
   return b !== undefined && b >= 0x30 && b <= 0x39;
 }
 
-export function readUnsignedInt(bytes: Uint8Array, offset: number, limit: number): { value: number; end: number } | null {
+export function readUnsignedInt(
+  bytes: Uint8Array,
+  offset: number,
+  limit: number,
+  scanBudget?: ScanBudget,
+): { value: number; end: number } | null {
   let i = offset;
   if (i >= limit || !isDigit(bytes[i])) return null;
+  const cap = scanBudget ? Math.min(limit, offset + Math.max(0, scanBudget.remaining)) : limit;
   let value = 0;
-  while (i < limit && isDigit(bytes[i])) {
+  while (i < cap && isDigit(bytes[i])) {
     value = value * 10 + ((bytes[i] ?? 0) - 0x30);
-    if (!Number.isSafeInteger(value)) return null;
+    if (!Number.isSafeInteger(value)) {
+      if (scanBudget) scanBudget.remaining -= i - offset + 1;
+      return null;
+    }
     i += 1;
+  }
+  if (scanBudget) {
+    scanBudget.remaining -= i - offset;
+    if (scanBudget.remaining <= 0 && i < limit && isDigit(bytes[i])) return null;
   }
   const after = i < limit ? bytes[i] : undefined;
   if (after !== undefined && !isPdfSpace(after) && !isPdfDelimiter(after)) return null;
@@ -169,7 +183,7 @@ export function unpredictXrefStream(data: Uint8Array, parms: XrefDecodeParms): U
   if (parms.columns <= 0 || parms.colors <= 0 || parms.bitsPerComponent <= 0) return null;
   const rowBytes = Math.ceil((parms.columns * parms.colors * parms.bitsPerComponent) / 8);
   const bpp = Math.max(1, Math.ceil((parms.colors * parms.bitsPerComponent) / 8));
-  if (rowBytes <= 0) return null;
+  if (rowBytes <= 0 || !Number.isSafeInteger(rowBytes)) return null;
   if (parms.predictor === 2) {
     if (parms.bitsPerComponent !== 8) return null;
     const out = new Uint8Array(data);

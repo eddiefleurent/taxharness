@@ -42,8 +42,10 @@ const FAILURES: Readonly<Record<string, string>> = {
   derived_artifact_drift: "A derived file no longer matches what the return produces.",
 };
 const EXPORT_ERRORS: Readonly<Record<string, string>> = {
+  export_blocked_not_ready: "Review and confirm pending extraction findings before exporting workpapers.",
   filing_packet_unavailable: "The filing packet PDF could not be built for this return. Export without it or resolve the readiness items.",
   pdf_not_allowed_in_redacted_mode: "A redacted bundle cannot include the filing packet PDF.",
+  sidecar_corrupt: "The workspace metadata file is corrupted. Repair or reopen the return before exporting workpapers.",
   invalid_return: "Complete the return before exporting workpapers.",
   calculation_invariants: "Resolve the calculation errors before exporting workpapers.",
   redaction_changes_calculation: "Redaction would change a calculated amount, so a redacted bundle was not built.",

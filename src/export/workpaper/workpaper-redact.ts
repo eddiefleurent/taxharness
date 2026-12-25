@@ -169,7 +169,7 @@ const SAFE_PATTERN_BY_KEY: Readonly<Record<string, RegExp>> = {
 };
 
 const SAFE_DATE =
-  /^(?:various|inherited|(?:19|20)\d{2}(?:-\d{1,2}-\d{1,2}(?:T[\d:.]{4,15}(?:Z|[+-]\d{2}:?\d{2})?)?)?|(?:19|20)\d{6}|\d{1,2}[/.-]\d{1,2}[/.-](?:\d{2}|\d{4})|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]{0,6}\.? \d{1,2},? \d{4})$/i;
+  /^(?:various|inherited|inherit|inh|(?:19|20)\d{2}(?:-\d{1,2}-\d{1,2}(?:T[\d:.]{4,15}(?:Z|[+-]\d{2}:?\d{2})?)?)?|(?:19|20)\d{6}|\d{1,2}[/.-]\d{1,2}[/.-](?:\d{2}|\d{4})|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]{0,6}\.? \d{1,2},? \d{4})$/i;
 
 const IRA_ACCOUNT = /\b(?:ira|roth)\b/i;
 const TICKER_OR_CUSIP = /^[A-Z0-9.\-/]{1,12}$/i;
