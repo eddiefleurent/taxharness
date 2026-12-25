@@ -217,20 +217,35 @@ export async function reconcileIngestRecords(input: {
     const trackedBroker = brokerIdentities?.has(lot) ? brokerIdentities.get(lot) : undefined;
     return {
       key: saleMatchKey(lot),
-      account: accountIds?.get(lot) ?? lot.accountId ?? "",
+      account: accountIds?.get(lot) ?? lot.accountId ?? lot.accountLast4 ?? "",
       owner: lot.owner,
       broker: trackedBroker !== undefined ? trackedBroker : lot.broker,
     };
   };
-  const isCrypto = (lot: CapitalLot) => lot.source === "crypto";
-  const cryptoPoolLots = tabularLots.filter((lot) => isCrypto(lot) && !verifiedAiLots.matchedStructured.has(lot));
-  const cryptoPool = cryptoPoolLots.map(lotEntry);
-  const cryptoMatch = dropMatchedByKey(reconciled.capitalLots.filter(isCrypto), cryptoPool, lotEntry);
-  const cryptoKept = new Set(cryptoMatch.kept);
-  reconciled.capitalLots = reconciled.capitalLots.filter((lot) => !isCrypto(lot) || cryptoKept.has(lot));
-  const poolKeys = cryptoPool.map(({ key, account, owner, broker }) => JSON.stringify([key, account, owner, broker]));
-  const cryptoIdentityKeys = new Map(cryptoPoolLots.map((lot, index) => [lot, poolKeys[index] ?? ""]));
-  for (const [lot, index] of cryptoMatch.matches) cryptoIdentityKeys.set(lot, poolKeys[index] ?? "");
+  const matchFallbackLots = (source: CapitalLot["source"]) => {
+    const poolLots = tabularLots.filter((lot) => lot.source === source && !verifiedAiLots.matchedStructured.has(lot));
+    const pool = poolLots.map(lotEntry);
+    const match = dropMatchedByKey(
+      reconciled.capitalLots.filter((lot) => lot.source === source),
+      pool,
+      lotEntry,
+    );
+    const poolKeys = pool.map(({ key, account, owner, broker }) => JSON.stringify([source, key, account, owner, broker]));
+    const identityKeys = new Map(poolLots.map((lot, index) => [lot, poolKeys[index] ?? ""]));
+    for (const [lot, index] of match.matches) identityKeys.set(lot, poolKeys[index] ?? "");
+    return { ...match, identityKeys };
+  };
+  const cryptoMatch = matchFallbackLots("crypto");
+  const brokerMatch = matchFallbackLots("1099-b");
+  const fallbackDropped = new Set<CapitalLot>([...cryptoMatch.dropped, ...brokerMatch.dropped]);
+  reconciled.capitalLots = reconciled.capitalLots.filter((lot) => !fallbackDropped.has(lot));
+  let droppedAmbiguous = 0;
+  if (verifiedAiLots.ambiguous > 0 && fallbackDropped.size > 0) {
+    const bareStructuredKeys = new Set(tabularLots.map((lot) => structuredLotKey({ ...lot, accountId: undefined })));
+    for (const lot of fallbackDropped) {
+      if (bareStructuredKeys.has(structuredLotKey({ ...lot, accountId: undefined }))) droppedAmbiguous++;
+    }
+  }
   const originalTabularLots = [...tabularLots];
   const verifiedWithholding = carryDroppedLotWithholding(tabularLots, tabularLots.length, droppedVerifiedAiLots, (lot) => {
     const accountId = accountIds?.get(lot) ?? lot.accountId;
@@ -240,7 +255,13 @@ export async function reconcileIngestRecords(input: {
     tabularLots,
     tabularLots.length,
     cryptoMatch.dropped,
-    (lot) => cryptoIdentityKeys.get(lot) ?? "",
+    (lot) => cryptoMatch.identityKeys.get(lot) ?? "",
+  );
+  const brokerWithholding = carryDroppedLotWithholding(
+    tabularLots,
+    tabularLots.length,
+    brokerMatch.dropped,
+    (lot) => brokerMatch.identityKeys.get(lot) ?? "",
   );
   tabularLots.forEach((lot, index) => {
     const prev = originalTabularLots[index];
@@ -254,7 +275,7 @@ export async function reconcileIngestRecords(input: {
   });
   const crossFormatIncomeDropped = ints.dropped.length + divs.dropped.length;
   const crossFormatWarnings: IngestPipelineResult["importWarnings"] = [];
-  const lotWithholdingConflicts = verifiedWithholding.conflicts + cryptoWithholding.conflicts;
+  const lotWithholdingConflicts = verifiedWithholding.conflicts + cryptoWithholding.conflicts + brokerWithholding.conflicts;
   if (lotWithholdingConflicts > 0) {
     crossFormatWarnings.push({ filename: "Import", message: `${lotWithholdingConflicts} ${LOT_WITHHOLDING_CONFLICT_MESSAGE}` });
   }
@@ -274,6 +295,14 @@ export async function reconcileIngestRecords(input: {
         "proceeds, and cost basis and were dropped to avoid counting gains twice. Compare the source files before filing.",
     });
   }
+  if (brokerMatch.dropped.length > 0) {
+    crossFormatWarnings.push({
+      filename: "Import",
+      message:
+        `${brokerMatch.dropped.length} PDF Form 1099-B lot(s) matched a CSV, spreadsheet, or TXF lot with the same sale details ` +
+        "and were dropped to avoid counting gains twice. Compare the source files before filing.",
+    });
+  }
   const duplicateIncomeDropped =
     remainingTabularInts.length - identifiedInts.length + remainingTabularDivs.length - identifiedDivs.length + crossFormatIncomeDropped;
   return {
@@ -282,8 +311,8 @@ export async function reconcileIngestRecords(input: {
     tabularDivs,
     tabularLots,
     duplicateIncomeDropped,
-    verifiedLotsDropped: verifiedAiLots.dropped + cryptoMatch.dropped.length,
-    ambiguousVerifiedLots: verifiedAiLots.ambiguous,
+    verifiedLotsDropped: verifiedAiLots.dropped + fallbackDropped.size,
+    ambiguousVerifiedLots: Math.max(0, verifiedAiLots.ambiguous - droppedAmbiguous),
     crossFormatWarnings,
   };
 }

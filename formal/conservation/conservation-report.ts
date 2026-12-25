@@ -101,10 +101,16 @@ export function checkFamily(family: Family, views: RunView[], witnesses: Map<str
         family.observations.some((o) => o.channel === "pdf") &&
         family.observations.some((o) => o.channel === "structured") &&
         view.duplicatesDropped > 0;
+      const hasCrossFormatLotDedupe =
+        family.kind === "1099_b" &&
+        family.observations.some((o) => o.channel === "pdf") &&
+        family.observations.some((o) => o.channel === "structured") &&
+        view.duplicatesDropped > 0;
       const remaining = view.warnings.filter((warning) => {
         if (hasPdfDuplicates && warning.includes("was collapsed as an identical duplicate")) return false;
         if (hasStructuredDuplicates && warning.includes("duplicate records from an earlier TXF upload with identical content and were dropped.")) return false;
         if (hasCrossFormatIncomeDedupe && warning.includes("were dropped to avoid counting income twice.")) return false;
+        if (hasCrossFormatLotDedupe && warning.includes("were dropped to avoid counting gains twice.")) return false;
         if (family.kind === "1099_misc" && warning.includes("subjectToSeTax defaults to false")) return false;
         return true;
       });
@@ -182,9 +188,6 @@ export async function verifySourceConservation(): Promise<ConservationReport> {
       }
       passes.push(`PASS ${family.id} (CE-C2)`);
     }
-  }
-  for (const id of ["F-PDF-TXF"]) {
-    if (!witnesses.has(id)) throw new ConservationFailure(4, `CHANGED finding ${id}`);
   }
   const findings = [...witnesses.keys()].sort();
   return {

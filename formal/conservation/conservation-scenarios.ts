@@ -15,7 +15,6 @@ import {
   importIdentity,
   type Channel,
   type EngineRecord,
-  type Expectation,
   type Family,
   type Kind,
   type Observation,
@@ -311,11 +310,6 @@ export function observationOrders(family: Family): Observation[][] {
   );
 }
 
-function expectation(kind: Kind, pattern: string, channels: Channel[]): Expectation {
-  if (pattern === "duplicate" && channels[0] !== channels[1] && kind === "1099_b") return "F-PDF-TXF";
-  return "conserved";
-}
-
 let serial = 0;
 
 function observation(
@@ -389,7 +383,7 @@ export function buildFamilies(): Family[] {
           id: `${pattern}-${kind}-${channels.join("-")}-documents`,
           kind,
           pack: "documents",
-          expect: expectation(kind, pattern, channels),
+          expect: "conserved",
           observations: pair(kind, pattern, channels),
         });
       }
@@ -440,7 +434,7 @@ export function buildFamilies(): Family[] {
         id: `pdf-txf-overlap-${kind}-pdf-pdf-structured-documents`,
         kind,
         pack: "documents",
-        expect: kind === "1099_b" ? "F-PDF-TXF" : "conserved",
+        expect: "conserved",
         observations: [
           observation(kind, SOURCE_A, "pdf", PARTY_A, BASE_CENTS),
           observation(kind, SOURCE_B, "pdf", PARTY_B, BASE_CENTS),
