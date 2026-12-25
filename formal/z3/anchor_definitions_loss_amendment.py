@@ -80,6 +80,7 @@ def _ordered_loss_amendment() -> dict[str, list[str]]:
         "src/tax/form-5329-part1.ts": [
             "const homebuyerPriorMax = ownerForms.reduce((maxPrior, form) => {",
             "const birthAdoptionChildren = ownerForms.reduce((maxChildren, form) => {",
+            "const clampedGross = BigInt(Math.min(nonRollover1099RGrossCents(form), form8606.traditionalIraDistributionsCents));",
             "const allocateDeterministic = (",
             'allocateDeterministic(\n    "09",',
             'allocateDeterministic(\n    "19",\n    yearParams.birthOrAdoptionPerChildCapCents * birthAdoptionChildren,',
