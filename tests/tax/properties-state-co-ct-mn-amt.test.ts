@@ -312,25 +312,38 @@ describe("Colorado, Connecticut, and Minnesota state AMT", () => {
     const baseline = calculateReturn(stateReturn("CT", 2025, "single", 150_000, { isoBargainElementCents: 25_000_000 }));
 
     const ptetAddbackCents = 4_000_000;
-    const ptetK1 = [
+    const ptetK1: TaxReturnInputDraft["k1s"] = [
       {
         entityName: "Nutmeg Partners LLC",
-        entityType: "P" as const,
+        entityType: "P",
         nonpassiveIncomeCents: 0,
-        ptetElections: [{ state: "CT" as const, entityPtetPaidCents: ptetAddbackCents, ownerCreditCents: 3_500_000 }],
+        ptetElections: [{ state: "CT", entityPtetPaidCents: ptetAddbackCents, ownerCreditCents: 3_500_000 }],
       },
     ];
     const ctPtet = calculateReturn(stateReturn("CT", 2025, "single", 150_000, { isoBargainElementCents: 25_000_000, k1s: ptetK1 }));
-    const ctPtetRegular = calculateReturn(stateReturn("CT", 2025, "single", 150_000, { k1s: ptetK1 }));
-    const ctPtetRegTaxBeforeCredit = sumSafeCents([ctPtetRegular.state.totalTaxCents, ctPtetRegular.state.ptetCreditAppliedCents ?? 0]);
-    const ptetFedAmti = ctPtet.federal.form6251?.amtiCents ?? 0;
-    const expectedPtetMinTax = expectedCtMinTax2025("single", sumSafeCents([ptetFedAmti, ptetAddbackCents]));
-    expect(stateLine(ctPtet, "PTET-ADD")).toBe(ptetAddbackCents);
-    expect(stateLine(ctPtet, "CT-6251")).toBe(Math.max(0, sumSafeCents([expectedPtetMinTax, -ctPtetRegTaxBeforeCredit])));
-    expect(sumSafeCents([ctPtet.state.totalTaxCents, ctPtet.state.ptetCreditAppliedCents ?? 0])).toBeGreaterThan(
-      baseline.state.totalTaxCents,
-    );
+    expect([stateLine(ctPtet, "PTET-ADD"), stateLine(ctPtet, "CT-6251")]).toEqual([0, stateLine(baseline, "CT-6251")]);
     expect(ctPtet.invariants).toEqual([]);
+
+    const ctOosPtet = calculateReturn(
+      stateReturn("CT", 2025, "single", 150_000, {
+        isoBargainElementCents: 25_000_000,
+        k1s: [
+          {
+            entityName: "Garden State LLC",
+            entityType: "P",
+            nonpassiveIncomeCents: 10_000_000,
+            ptetElections: [{ state: "NJ", entityPtetPaidCents: ptetAddbackCents, ownerCreditCents: ptetAddbackCents }],
+          },
+        ],
+        partYearStates: [
+          { state: "CT", residency: "full_year", otherStateCredits: [{ otherState: "NJ", doubleTaxedIncomeCents: 10_000_000 }] },
+          { state: "NJ", residency: "nonresident", stateSourceIncomeCents: 10_000_000 },
+        ],
+      }),
+    );
+    const ctOosRow = ctOosPtet.stateReturns?.find((r) => r.code === "CT");
+    expect(ctOosRow?.lines.find((l) => l.line === "PTET-OOS-ADD")?.amountCents).toBe(ptetAddbackCents);
+    expect(ctOosRow?.lines.find((l) => l.line === "CT-6251")?.amountCents ?? 0).toBeGreaterThan(0);
 
     const muniAddbackCents = 5_000_000;
     const outOfStateMuni = [
@@ -370,10 +383,7 @@ describe("Colorado, Connecticut, and Minnesota state AMT", () => {
       ctCombinedRegular.state.ptetCreditAppliedCents ?? 0,
     ]);
     const combinedFedAmti = ctCombined.federal.form6251?.amtiCents ?? 0;
-    const expectedCombinedMinTax = expectedCtMinTax2025(
-      "single",
-      sumSafeCents([combinedFedAmti, ptetAddbackCents, muniAddbackCents, -treasuryCents]),
-    );
+    const expectedCombinedMinTax = expectedCtMinTax2025("single", sumSafeCents([combinedFedAmti, muniAddbackCents, -treasuryCents]));
     expect(stateLine(ctCombined, "CT-6251")).toBe(Math.max(0, sumSafeCents([expectedCombinedMinTax, -ctCombinedRegBeforeCredit])));
     expect(ctCombined.invariants).toEqual([]);
   });
@@ -460,7 +470,7 @@ describe("Colorado, Connecticut, and Minnesota state AMT", () => {
         const noAdditions = calculateReturn(stateReturn("CT", 2025, status, wages, { isoBargainElementCents: iso * 100 }));
 
         const fedAmti = withAmt.federal.form6251?.amtiCents ?? 0;
-        const adjustedAmti = sumSafeCents([fedAmti, ptetCents, muniCents]);
+        const adjustedAmti = sumSafeCents([fedAmti, muniCents]);
         const baseExemption = status === "mfj" ? 13_700_000 : 8_810_000;
         const phaseoutStart = status === "mfj" ? 125_270_000 : 62_635_000;
         const reduction = roundDollar(Math.max(0, adjustedAmti - phaseoutStart) * 0.25);

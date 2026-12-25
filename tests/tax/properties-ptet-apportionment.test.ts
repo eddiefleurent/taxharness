@@ -197,8 +197,8 @@ describe("Centralized PTET sourced income alignment in shared apportionment", ()
     }
   });
 
-  it("aligns numerator and denominator across all 27 PTET add-back states for nonresident and part-year returns", () => {
-    expect(ADDBACK_STATES).toHaveLength(27);
+  it("aligns numerator and denominator across all 25 PTET add-back states for nonresident and part-year returns", () => {
+    expect(ADDBACK_STATES).toHaveLength(25);
     const k1Cents = 20_000_000;
     const wagesCents = 10_000_000;
     const ptetCents = 1_000_000;
