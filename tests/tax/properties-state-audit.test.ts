@@ -141,7 +141,26 @@ describe("state audit regressions", () => {
           });
           const taxableIndex = result.lines.findIndex(({ line }) => line === taxableLines[state]);
           expect(taxableIndex).toBeGreaterThan(0);
-          const [base, ...deductions] = result.lines.slice(0, taxableIndex).map(({ amountCents }) => amountCents);
+          const preTaxable = result.lines.slice(0, taxableIndex);
+          if (state === "OH") {
+            const agiIndex = preTaxable.findIndex(({ line }) => line === "3");
+            expect(agiIndex).toBeGreaterThan(0);
+            const [fedAgi, ...preAgiDeductions] = preTaxable.slice(0, agiIndex).map(({ amountCents }) => amountCents);
+            const expectedAgi = Math.max(
+              0,
+              preAgiDeductions.reduce((remaining, amount) => remaining - amount, fedAgi!),
+            );
+            expect(preTaxable[agiIndex]!.amountCents).toBe(expectedAgi);
+            const postAgiDeductions = preTaxable.slice(agiIndex + 1).map(({ amountCents }) => amountCents);
+            const taxable = Math.max(
+              0,
+              postAgiDeductions.reduce((remaining, amount) => remaining - amount, expectedAgi),
+            );
+            expect(result.lines[taxableIndex]!.amountCents).toBe(taxable);
+            expect(result.taxableIncomeCents).toBe(taxable);
+            return;
+          }
+          const [base, ...deductions] = preTaxable.map(({ amountCents }) => amountCents);
           const taxable = Math.max(
             0,
             deductions.reduce((remaining, amount) => remaining - amount, base!),

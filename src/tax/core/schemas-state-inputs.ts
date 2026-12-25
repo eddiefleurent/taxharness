@@ -101,6 +101,9 @@ export const STATE_ADJUSTMENT_INPUT_FIELDS = {
   ncUseTaxCents: zeroCents,
   ncApplyToEstimatedTaxCents: zeroCents,
   ncVoluntaryContributionsCents: zeroCents,
+  maRentPaidCents: NonNegativeCentsSchema.optional().describe(
+    "Total qualified rent paid during the tax year for a principal residence in Massachusetts, in integer cents (Form 1 Line 14a / Form 1-NR/PY Line 18a; 50% deduction capped at $4,000 / $2,000 MFS for 2023+ and $3,000 / $1,500 MFS for 2022 under M.G.L. c. 62, § 3(B)(a)(9)).",
+  ),
   mdCounty: MdCountySchema.optional().describe(
     "Maryland county of residence or Baltimore City for Form 502 local income tax. Clears MD_LOCAL_INCOME_TAX_NOT_INCLUDED.",
   ),

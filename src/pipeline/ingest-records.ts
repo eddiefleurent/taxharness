@@ -344,15 +344,19 @@ export function form1098ImportWarning(
     totals.propertyTaxesCents > 0 ? `Box 10 Other $${(totals.propertyTaxesCents / 100).toFixed(2)}` : null,
   ].filter(Boolean);
   const summary = parts.length > 0 ? ` (${parts.join(", ")})` : "";
+  const populatedScheduleA = totals.mortgageInterestCents > 0 || totals.propertyTaxesCents > 0;
   const debtLimitCents = filingStatus === "mfs" ? 37_500_000 : 75_000_000;
   const balanceReview =
     form1098s.length > 1 || totals.box2OutstandingPrincipalCents > debtLimitCents
       ? " Review the average mortgage balance (especially for mid-year refinances or multiple Form 1098 statements) and confirm whether any loan is grandfathered pre-December 16, 2017."
       : "";
+  const lead = populatedScheduleA
+    ? `Imported ${form1098s.length} Form 1098 record(s)${summary} and automatically populated Schedule A. `
+    : `Imported ${form1098s.length} Form 1098 record(s)${summary}. `;
   return {
     filename: "Form 1098",
     message:
-      `Imported ${form1098s.length} Form 1098 record(s)${summary}. ` +
+      lead +
       "Verify the $750,000 ($375,000 MFS) acquisition-debt limit, primary-residence eligibility, and whether Box 10 is deductible property tax rather than insurance/PMI, and include state/local tax withholding before itemizing on Schedule A." +
       balanceReview,
   };

@@ -61,13 +61,19 @@ export function buildMissingDocRadar(input: TaxReturnInputDraft, prior: PriorRet
   ];
 }
 
+const ITEMIZED_CLOSE_THRESHOLD_CENTS = 500_000;
+
 export function computeItemizedGap(
   input: TaxReturnInputDraft,
   result: TaxCalculationResult | null,
   params: ReturnTaxParams,
 ): ItemizedGapSummary {
-  const standardDeductionCents =
-    result?.federal.deductionUsed === "standard" ? result.federal.deductionCents : federalStandardDeductionFor(input, params);
+  const forcedItemizing = params.federal.spouseItemizingForcesItemized === true && input.spouseItemizes === true;
+  const standardDeductionCents = forcedItemizing
+    ? 0
+    : result?.federal.deductionUsed === "standard"
+      ? result.federal.deductionCents
+      : federalStandardDeductionFor(input, params);
   const schA = input.scheduleA;
   const currentItemizedCents =
     result?.federal.scheduleA?.itemizedDeductionsCents ??
@@ -87,7 +93,7 @@ export function computeItemizedGap(
     standardDeductionCents,
     currentItemizedCents,
     remainingToBeatStandardCents,
-    likelyItemizing: currentItemizedCents > standardDeductionCents,
+    likelyItemizing: forcedItemizing || currentItemizedCents > standardDeductionCents,
   };
 }
 
@@ -152,16 +158,16 @@ export function buildOpportunities(
       Boolean(input.obbbDeductions),
     );
   }
-  if (itemizedGap.likelyItemizing || itemizedGap.currentItemizedCents > 0) {
-    addOpp(
-      "itemized",
-      "Schedule A Itemized Deductions",
-      itemizedGap.likelyItemizing
+  const forcedItemizing = params.federal.spouseItemizingForcesItemized === true && input.spouseItemizes === true;
+  const isCloseToStandard =
+    itemizedGap.currentItemizedCents > 0 && itemizedGap.remainingToBeatStandardCents <= ITEMIZED_CLOSE_THRESHOLD_CENTS;
+  if (forcedItemizing || itemizedGap.likelyItemizing || isCloseToStandard) {
+    const reason = forcedItemizing
+      ? "Your spouse itemizes on a Married Filing Separately return, so your standard deduction is $0 and you must itemize."
+      : itemizedGap.likelyItemizing
         ? "Your itemized deductions exceed the standard deduction."
-        : "Your itemized deductions are close to or above the standard deduction.",
-      "#review-section-obbb-scheduleA",
-      itemizedGap.currentItemizedCents > 0,
-    );
+        : "Your itemized deductions are close to the standard deduction.";
+    addOpp("itemized", "Schedule A Itemized Deductions", reason, "#review-section-obbb-scheduleA", itemizedGap.currentItemizedCents > 0);
   }
   const balanceDueCents = result ? Math.max(0, -result.federal.refundOrOwedCents) : 0;
   if (

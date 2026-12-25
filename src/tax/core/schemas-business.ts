@@ -135,7 +135,7 @@ export const BUSINESS_INPUT_FIELDS = {
     .max(MAX_BUSINESS_RECORDS)
     .optional()
     .describe(
-      "Individual Schedule C businesses. Receipts already on form1099Necs must not be repeated in grossReceiptsCents; leave grossReceiptsCents at 0 to pair expenses with form1099Necs for the same owner.",
+      "Individual Schedule C businesses (integer cents). Receipts already entered on form1099Necs (or SE form1099Miscs) must not be repeated in grossReceiptsCents; leave grossReceiptsCents at 0 to pair expenses with form1099Necs for the same owner.",
     ),
   scheduleEProperties: z.array(ScheduleEPropertyInputSchema).max(MAX_BUSINESS_RECORDS).optional(),
   k1s: z.array(ScheduleK1InputSchema).max(MAX_BUSINESS_RECORDS).optional(),

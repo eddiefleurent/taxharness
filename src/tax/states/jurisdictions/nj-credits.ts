@@ -95,7 +95,8 @@ export function njPartYearOutcome(params: {
     math,
   } = params;
   const sourcedExclusionCents = Math.min(sourcedGrossCents, retirementExclusionCents);
-  const taxableBeforePropTaxCents = Math.max(0, sumSafeCents([sourcedGrossCents, -sourcedExclusionCents, -exemptionCents]));
+  const sourcedNjGrossCents = Math.max(0, sumSafeCents([sourcedGrossCents, -sourcedExclusionCents]));
+  const taxableBeforePropTaxCents = Math.max(0, sumSafeCents([sourcedNjGrossCents, -exemptionCents]));
   const propTax = njPropertyTaxOutcome({
     realEstateCents,
     eligible: eligibleForPropTax,
@@ -125,7 +126,13 @@ export function njPartYearOutcome(params: {
     refundableCreditsCents,
     warnings,
     lines: stateLines([
-      ["29", "New Jersey resident-period gross income", sourcedGrossCents],
+      ...(sourcedExclusionCents > 0
+        ? ([
+            ["27", "New Jersey resident-period total income", sourcedGrossCents],
+            ["28c", "Total retirement exclusion amount", sourcedExclusionCents],
+          ] as const)
+        : []),
+      ["29", "New Jersey resident-period gross income", sourcedNjGrossCents],
       ["30", "Prorated personal exemption", exemptionCents],
       ...(propTax.propTaxDeductionCents > 0 ? ([["41", "Property tax deduction (prorated)", propTax.propTaxDeductionCents]] as const) : []),
       ["42", "New Jersey taxable income", propTax.taxableIncomeCents],
