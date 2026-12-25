@@ -323,5 +323,255 @@
       ]
     },
     "expected": { "ut.taxableIncomeCents": 7000000, "ut.totalTaxCents": 287800, "ut.amountOwedCents": 7800 }
+  },
+  {
+    "id": "az-140-2023-mfj",
+    "sourceCitation": "Arizona DOR Form 140 Instruction Booklet (2023), Married Filing Jointly Standard Deduction and 2.5% Flat Rate, pages 10-16; https://azdor.gov/forms/individual",
+    "taxYear": 2023,
+    "frozenAt": "2026-12-24",
+    "input": {
+      "taxYear": 2023,
+      "filingStatus": "mfj",
+      "state": "AZ",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "AZ Employer",
+          "box1WagesCents": 10000000,
+          "box2FedWithheldCents": 0,
+          "state": "AZ",
+          "box16StateWagesCents": 10000000,
+          "box17StateWithheldCents": 200000
+        }
+      ]
+    },
+    "expected": { "az.taxableIncomeCents": 7230000, "az.totalTaxCents": 180800, "az.refundCents": 19200 }
+  },
+  {
+    "id": "co-dr0104-2026-qss-retirement",
+    "sourceCitation": "Colorado DOR Form DR 0104 Instruction Booklet (2026), Pension and Annuity Subtraction ($24,000 Age 65+) and 4.40% Flat Rate, pages 10-18; https://tax.colorado.gov/DR0104",
+    "taxYear": 2026,
+    "frozenAt": "2026-12-24",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "mfj",
+      "qualifyingSurvivingSpouse": true,
+      "state": "CO",
+      "roundingMode": "wholeDollar",
+      "primaryAge": 66,
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "CO Employer",
+          "box1WagesCents": 7000000,
+          "box2FedWithheldCents": 0,
+          "state": "CO",
+          "box16StateWagesCents": 7000000,
+          "box17StateWithheldCents": 250000
+        }
+      ],
+      "form1099Rs": [
+        {
+          "id": "r1",
+          "owner": "primary",
+          "payer": "CO Pension",
+          "box1GrossDistributionCents": 3000000,
+          "box2aTaxableAmountCents": 3000000,
+          "box7DistributionCode": "7"
+        }
+      ]
+    },
+    "expected": { "co.taxableIncomeCents": 3765000, "co.totalTaxCents": 165700, "co.refundCents": 84300 }
+  },
+  {
+    "id": "id-form40-2022-mfj",
+    "sourceCitation": "Idaho State Tax Commission Form 40 Instruction Booklet (2022), Married Filing Jointly Tax Computation Schedule, pages 12-18; https://tax.idaho.gov/forms/",
+    "taxYear": 2022,
+    "frozenAt": "2026-12-24",
+    "input": {
+      "taxYear": 2022,
+      "filingStatus": "mfj",
+      "state": "ID",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "ID Employer",
+          "box1WagesCents": 9500000,
+          "box2FedWithheldCents": 0,
+          "state": "ID",
+          "box16StateWagesCents": 9500000,
+          "box17StateWithheldCents": 400000
+        }
+      ]
+    },
+    "expected": { "id.taxableIncomeCents": 6910000, "id.totalTaxCents": 349100, "id.refundCents": 50900 }
+  },
+  {
+    "id": "mt-form2-2024-mfj",
+    "sourceCitation": "Montana DOR Form 2 Instruction Booklet (2024), Married Filing Jointly Federal Taxable Income Conformity and Tax Rate Schedule, pages 10-16; https://mtrevenue.gov/forms/",
+    "taxYear": 2024,
+    "frozenAt": "2026-12-24",
+    "input": {
+      "taxYear": 2024,
+      "filingStatus": "mfj",
+      "state": "MT",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "MT Employer",
+          "box1WagesCents": 10000000,
+          "box2FedWithheldCents": 0,
+          "state": "MT",
+          "box16StateWagesCents": 10000000,
+          "box17StateWithheldCents": 400000
+        }
+      ]
+    },
+    "expected": { "mt.taxableIncomeCents": 7080000, "mt.totalTaxCents": 368500, "mt.refundCents": 31500 }
+  },
+  {
+    "id": "nm-pit1-2025-hoh-wftc",
+    "sourceCitation": "New Mexico TRD Form PIT-1 Instruction Booklet (2025), Line 25 Working Families Tax Credit (25% of Federal EIC), pages 14-20; https://www.tax.newmexico.gov/forms-publications/",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-24",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "hoh",
+      "state": "NM",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "NM Employer",
+          "box1WagesCents": 2200000,
+          "box2FedWithheldCents": 0,
+          "state": "NM",
+          "box16StateWagesCents": 2200000,
+          "box17StateWithheldCents": 50000
+        }
+      ],
+      "earnedIncomeCredit": { "qualifyingChildrenCount": 2 },
+      "federalDependentCredits": {
+        "primaryTin": "work_ssn",
+        "dependents": [
+          { "age": 4, "qualifyingChildUnder17": true, "tin": "work_ssn", "meetsCitizenshipRequirement": true },
+          { "age": 7, "qualifyingChildUnder17": true, "tin": "work_ssn", "meetsCitizenshipRequirement": true }
+        ]
+      }
+    },
+    "expected": { "nm.taxableIncomeCents": 0, "nm.totalTaxCents": 0, "nm.refundableCreditsCents": 322200, "nm.refundCents": 372200 }
+  },
+  {
+    "id": "or-or40-2025-mfj-local",
+    "sourceCitation": "Oregon DOR Form OR-40 Instruction Booklet (2025), Married Filing Jointly State Tax and Metro SHS / Multnomah PFA Local Income Tax Worksheet, pages 14-24; https://www.oregon.gov/dor/forms/Pages/default.aspx",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-24",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "mfj",
+      "state": "OR",
+      "roundingMode": "wholeDollar",
+      "orLocalResidency": { "metroShsResident": true, "multnomahPfaResident": true },
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "OR Employer",
+          "box1WagesCents": 28000000,
+          "box2FedWithheldCents": 0,
+          "state": "OR",
+          "box16StateWagesCents": 28000000,
+          "box17StateWithheldCents": 2200000
+        }
+      ]
+    },
+    "expected": { "or.taxableIncomeCents": 27263000, "or.totalTaxCents": 2349600, "or.localTaxCents": 181500, "or.amountOwedCents": 149600 }
+  },
+  {
+    "id": "ut-tc40-2026-mfs",
+    "sourceCitation": "Utah State Tax Commission Form TC-40 Instruction Booklet (2026), Married Filing Separately Taxpayer Tax Credit and 4.50% Rate, pages 10-16; https://tax.utah.gov/forms",
+    "taxYear": 2026,
+    "frozenAt": "2026-12-24",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "mfs",
+      "state": "UT",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "UT Employer",
+          "box1WagesCents": 7000000,
+          "box2FedWithheldCents": 0,
+          "state": "UT",
+          "box16StateWagesCents": 7000000,
+          "box17StateWithheldCents": 300000
+        }
+      ]
+    },
+    "expected": { "ut.taxableIncomeCents": 7000000, "ut.totalTaxCents": 281600, "ut.refundCents": 18400 }
+  },
+  {
+    "id": "wa-capgains-2024-single",
+    "sourceCitation": "Washington DOR Form Capital Gains Excise Tax Instructions (2024), $270,000 Standard Deduction and 7% Excise Tax Line, pages 1-8; https://dor.wa.gov/taxes-rates/other-taxes/capital-gains-tax",
+    "taxYear": 2024,
+    "frozenAt": "2026-12-24",
+    "input": {
+      "taxYear": 2024,
+      "filingStatus": "single",
+      "state": "WA",
+      "roundingMode": "wholeDollar",
+      "waCapitalGainsConfirmed": true,
+      "capitalLots": [
+        {
+          "id": "l1",
+          "source": "1099-b",
+          "broker": "Broker",
+          "description": "Stock",
+          "dateAcquired": "2020-01-15",
+          "dateSold": "2024-06-15",
+          "proceedsCents": 60000000,
+          "costBasisCents": 10000000,
+          "term": "long"
+        }
+      ]
+    },
+    "expected": { "wa.taxableIncomeCents": 23000000, "wa.totalTaxCents": 1610000, "wa.amountOwedCents": 1610000 }
+  },
+  {
+    "id": "wa-capgains-2025-mfj-surtax",
+    "sourceCitation": "Washington DOR Form Capital Gains Excise Tax Instructions (2025), $278,000 Standard Deduction, 7% Base Tax, and 2.9% Surtax Over $1,000,000 Line, pages 1-10; https://dor.wa.gov/taxes-rates/other-taxes/capital-gains-tax",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-24",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "mfj",
+      "state": "WA",
+      "roundingMode": "wholeDollar",
+      "waCapitalGainsConfirmed": true,
+      "capitalLots": [
+        {
+          "id": "l1",
+          "source": "1099-b",
+          "broker": "Broker",
+          "description": "Stock",
+          "dateAcquired": "2020-01-15",
+          "dateSold": "2025-06-15",
+          "proceedsCents": 160000000,
+          "costBasisCents": 10000000,
+          "term": "long"
+        }
+      ]
+    },
+    "expected": { "wa.taxableIncomeCents": 122200000, "wa.totalTaxCents": 9197800, "wa.amountOwedCents": 9197800 }
   }
 ]

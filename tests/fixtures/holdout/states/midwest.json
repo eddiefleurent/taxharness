@@ -375,5 +375,305 @@
       ]
     },
     "expected": { "wi.taxableIncomeCents": 4461100, "wi.totalTaxCents": 197300, "wi.refundCents": 22700 }
+  },
+  {
+    "id": "ia-1040-2023-mfj-retirement",
+    "sourceCitation": "Iowa DOR Form IA 1040 Expanded Instructions (2023), Line 2 Retirement Income Exclusion and Tax Rate Schedule, pages 10-16; https://revenue.iowa.gov/taxes/tax-guidance/individual-income-tax",
+    "taxYear": 2023,
+    "frozenAt": "2026-12-24",
+    "input": {
+      "taxYear": 2023,
+      "filingStatus": "mfj",
+      "state": "IA",
+      "roundingMode": "wholeDollar",
+      "primaryAge": 60,
+      "spouseAge": 58,
+      "iaSchoolDistrictSurtaxRate": 0,
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "IA Employer",
+          "box1WagesCents": 7000000,
+          "box2FedWithheldCents": 0,
+          "state": "IA",
+          "box16StateWagesCents": 7000000,
+          "box17StateWithheldCents": 200000
+        }
+      ],
+      "form1099Rs": [
+        {
+          "id": "r1",
+          "owner": "primary",
+          "payer": "Iowa Pension",
+          "box1GrossDistributionCents": 2500000,
+          "box2aTaxableAmountCents": 2500000,
+          "box7DistributionCode": "7"
+        }
+      ]
+    },
+    "expected": { "ia.taxableIncomeCents": 4230000, "ia.totalTaxCents": 190800, "ia.refundCents": 9200 }
+  },
+  {
+    "id": "ia-1040-2025-qss-local-surtax",
+    "sourceCitation": "Iowa DOR Form IA 1040 Expanded Instructions (2025), Line 19 School District and EMS Surtax and 3.8% Flat Tax Rate, pages 12-22; https://revenue.iowa.gov/taxes/tax-guidance/individual-income-tax",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-24",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "mfj",
+      "qualifyingSurvivingSpouse": true,
+      "state": "IA",
+      "roundingMode": "wholeDollar",
+      "iaSchoolDistrictSurtaxRate": 0.05,
+      "iaEmsSurtaxRate": 0.01,
+      "iaSchoolDistrictCode": "1737",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "IA Employer",
+          "box1WagesCents": 8000000,
+          "box2FedWithheldCents": 0,
+          "state": "IA",
+          "box16StateWagesCents": 8000000,
+          "box17StateWithheldCents": 250000
+        }
+      ]
+    },
+    "expected": { "ia.taxableIncomeCents": 4850000, "ia.totalTaxCents": 191100, "ia.localTaxCents": 10800, "ia.refundCents": 58900 }
+  },
+  {
+    "id": "il-1040-2025-hoh-eitc",
+    "sourceCitation": "Illinois DOR Form IL-1040 Instructions (2025), Line 29 Illinois Earned Income Credit (20% of Federal EIC), pages 12-18; https://tax.illinois.gov/forms/incometax/individualincome.html",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-24",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "hoh",
+      "state": "IL",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "IL Employer",
+          "box1WagesCents": 2200000,
+          "box2FedWithheldCents": 0,
+          "state": "IL",
+          "box16StateWagesCents": 2200000,
+          "box17StateWithheldCents": 80000
+        }
+      ],
+      "earnedIncomeCredit": { "qualifyingChildrenCount": 2 },
+      "federalDependentCredits": {
+        "primaryTin": "work_ssn",
+        "dependents": [
+          { "age": 4, "qualifyingChildUnder17": true, "tin": "work_ssn", "meetsCitizenshipRequirement": true },
+          { "age": 7, "qualifyingChildUnder17": true, "tin": "work_ssn", "meetsCitizenshipRequirement": true }
+        ]
+      }
+    },
+    "expected": { "il.taxableIncomeCents": 1345000, "il.totalTaxCents": 0, "il.refundableCreditsCents": 133600, "il.refundCents": 213600 }
+  },
+  {
+    "id": "il-1040-2023-mfj-ss-retirement",
+    "sourceCitation": "Illinois DOR Form IL-1040 Instructions (2023), Line 5 Federally Taxed Social Security and Retirement Income Subtraction, pages 6-12; https://tax.illinois.gov/forms/incometax/individualincome.html",
+    "taxYear": 2023,
+    "frozenAt": "2026-12-24",
+    "input": {
+      "taxYear": 2023,
+      "filingStatus": "mfj",
+      "state": "IL",
+      "roundingMode": "wholeDollar",
+      "primaryAge": 67,
+      "spouseAge": 66,
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "IL Employer",
+          "box1WagesCents": 6000000,
+          "box2FedWithheldCents": 0,
+          "state": "IL",
+          "box16StateWagesCents": 6000000,
+          "box17StateWithheldCents": 250000
+        }
+      ],
+      "form1099Rs": [
+        {
+          "id": "r1",
+          "owner": "primary",
+          "payer": "IL Pension",
+          "box1GrossDistributionCents": 2000000,
+          "box2aTaxableAmountCents": 2000000,
+          "box7DistributionCode": "7"
+        }
+      ],
+      "ssa1099s": [{ "recipient": "primary", "box5NetBenefitsCents": 2400000 }]
+    },
+    "expected": { "il.taxableIncomeCents": 5315000, "il.totalTaxCents": 263100, "il.amountOwedCents": 13100 }
+  },
+  {
+    "id": "in-it40-2024-mfj-county",
+    "sourceCitation": "Indiana DOR Form IT-40 Instruction Booklet (2024), Line 8 3.05% State Tax and Schedule CT-40 Marion County Tax, pages 16-24; https://www.in.gov/dor/tax-forms/individual/",
+    "taxYear": 2024,
+    "frozenAt": "2026-12-24",
+    "input": {
+      "taxYear": 2024,
+      "filingStatus": "mfj",
+      "state": "IN",
+      "roundingMode": "wholeDollar",
+      "inCounty": "Marion",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "IN Employer",
+          "box1WagesCents": 9000000,
+          "box2FedWithheldCents": 0,
+          "state": "IN",
+          "box16StateWagesCents": 9000000,
+          "box17StateWithheldCents": 450000
+        }
+      ]
+    },
+    "expected": { "in.taxableIncomeCents": 8800000, "in.totalTaxCents": 446200, "in.localTaxCents": 177800, "in.refundCents": 3800 }
+  },
+  {
+    "id": "mi-1040-2023-hoh-eitc",
+    "sourceCitation": "Michigan Treasury Form MI-1040 Instruction Booklet (2023), Line 27 Michigan Earned Income Tax Credit (30% of Federal EIC), pages 12-18; https://www.michigan.gov/taxes/iit",
+    "taxYear": 2023,
+    "frozenAt": "2026-12-24",
+    "input": {
+      "taxYear": 2023,
+      "filingStatus": "hoh",
+      "state": "MI",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "MI Employer",
+          "box1WagesCents": 2200000,
+          "box2FedWithheldCents": 0,
+          "state": "MI",
+          "box16StateWagesCents": 2200000,
+          "box17StateWithheldCents": 60000
+        }
+      ],
+      "earnedIncomeCredit": { "qualifyingChildrenCount": 2 },
+      "federalDependentCredits": {
+        "primaryTin": "work_ssn",
+        "dependents": [
+          { "age": 5, "qualifyingChildUnder17": true, "tin": "work_ssn", "meetsCitizenshipRequirement": true },
+          { "age": 8, "qualifyingChildUnder17": true, "tin": "work_ssn", "meetsCitizenshipRequirement": true }
+        ]
+      }
+    },
+    "expected": { "mi.taxableIncomeCents": 580000, "mi.totalTaxCents": 0, "mi.refundableCreditsCents": 171700, "mi.refundCents": 231700 }
+  },
+  {
+    "id": "mo-1040-2024-mfj-ss",
+    "sourceCitation": "Missouri DOR Form MO-1040 Instruction Booklet (2024), Form MO-A Part 3 Social Security Benefit Exemption, pages 10-18; https://dor.mo.gov/forms/",
+    "taxYear": 2024,
+    "frozenAt": "2026-12-24",
+    "input": {
+      "taxYear": 2024,
+      "filingStatus": "mfj",
+      "state": "MO",
+      "roundingMode": "wholeDollar",
+      "primaryAge": 67,
+      "spouseAge": 66,
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "MO Employer",
+          "box1WagesCents": 8000000,
+          "box2FedWithheldCents": 0,
+          "state": "MO",
+          "box16StateWagesCents": 8000000,
+          "box17StateWithheldCents": 250000
+        }
+      ],
+      "ssa1099s": [{ "recipient": "primary", "box5NetBenefitsCents": 2400000 }]
+    },
+    "expected": { "mo.taxableIncomeCents": 4731400, "mo.totalTaxCents": 209100, "mo.refundCents": 40900 }
+  },
+  {
+    "id": "nd-nd1-2026-mfj",
+    "sourceCitation": "North Dakota Office of State Tax Commissioner Form ND-1 Instruction Booklet (2026), Married Filing Jointly Tax Rate Schedule, pages 10-16; https://www.tax.nd.gov/forms",
+    "taxYear": 2026,
+    "frozenAt": "2026-12-24",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "mfj",
+      "state": "ND",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "ND Employer",
+          "box1WagesCents": 12000000,
+          "box2FedWithheldCents": 0,
+          "state": "ND",
+          "box16StateWagesCents": 12000000,
+          "box17StateWithheldCents": 150000
+        }
+      ]
+    },
+    "expected": { "nd.taxableIncomeCents": 8780000, "nd.totalTaxCents": 9800, "nd.refundCents": 140200 }
+  },
+  {
+    "id": "ne-1040n-2022-mfj",
+    "sourceCitation": "Nebraska DOR Form 1040N Instruction Booklet (2022), Married Filing Jointly Standard Deduction and Tax Calculation Schedule, pages 12-18; https://revenue.nebraska.gov/individuals",
+    "taxYear": 2022,
+    "frozenAt": "2026-12-24",
+    "input": {
+      "taxYear": 2022,
+      "filingStatus": "mfj",
+      "state": "NE",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "NE Employer",
+          "box1WagesCents": 10000000,
+          "box2FedWithheldCents": 0,
+          "state": "NE",
+          "box16StateWagesCents": 10000000,
+          "box17StateWithheldCents": 450000
+        }
+      ]
+    },
+    "expected": { "ne.taxableIncomeCents": 8530000, "ne.totalTaxCents": 363800, "ne.refundCents": 86200 }
+  },
+  {
+    "id": "oh-it1040-2024-mfj",
+    "sourceCitation": "Ohio Department of Taxation Form IT 1040 Instruction Booklet (2024), Married Filing Jointly Personal Exemptions and Tax Table, pages 14-20; https://tax.ohio.gov/individual/file-now",
+    "taxYear": 2024,
+    "frozenAt": "2026-12-24",
+    "input": {
+      "taxYear": 2024,
+      "filingStatus": "mfj",
+      "state": "OH",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "OH Employer",
+          "box1WagesCents": 9500000,
+          "box2FedWithheldCents": 0,
+          "state": "OH",
+          "box16StateWagesCents": 9500000,
+          "box17StateWithheldCents": 250000
+        }
+      ]
+    },
+    "expected": { "oh.taxableIncomeCents": 9120000, "oh.totalTaxCents": 215200, "oh.refundCents": 34800 }
   }
 ]

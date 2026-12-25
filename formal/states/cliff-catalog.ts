@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import os from "node:os";
 import { calculateQdcgTax } from "../../src/tax/brackets.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { makeLineMath } from "../../src/tax/core/line-math.js";
@@ -18,6 +17,8 @@ import {
   riPublishedTaxCents, scPublishedTaxCents, statutoryCliffs, vaTaxTableBandTargetsCents,
   type StateCase,
 } from "./state-thresholds.js";
+import { resolveFormalWorkerCount, runWorkerPool } from "./worker-pool.js";
+export { resolveFormalWorkerCount, runWorkerPool };
 
 type Jurisdiction = "federal" | FilingStateCode;
 
@@ -1676,85 +1677,6 @@ export function mergeCliffReports(reports: readonly CliffReport[]): CliffReport 
     merged.findings.push(...report.findings);
   }
   return merged;
-}
-
-const DEFAULT_FORMAL_WORKER_CAP = 4;
-
-export function resolveFormalWorkerCount(taskCount: number): number {
-  if (taskCount <= 1) return taskCount;
-  const raw = process.env.TAXHARNESS_FORMAL_WORKERS;
-  if (raw !== undefined && raw !== "") {
-    const parsed = Number.parseInt(raw, 10);
-    if (Number.isFinite(parsed) && parsed >= 1) {
-      return Math.min(parsed, taskCount);
-    }
-  }
-  const cpuCount = typeof os.availableParallelism === "function"
-    ? os.availableParallelism()
-    : os.cpus().length;
-  return Math.min(Math.max(1, Math.floor(cpuCount / 4)), DEFAULT_FORMAL_WORKER_CAP, taskCount);
-}
-
-export async function runWorkerPool<TTask, TResult>(
-  workerUrl: URL,
-  tasks: readonly TTask[],
-  workerCount: number,
-): Promise<TResult[]> {
-  if (tasks.length === 0) return [];
-  const count = Math.min(Math.max(1, workerCount), tasks.length);
-  const workers = Array.from({ length: count }, () => new Worker(workerUrl.href, { type: "module" }));
-  try {
-    return await new Promise<TResult[]>((resolve, reject) => {
-      const results = new Array<TResult>(tasks.length);
-      let nextIndex = 0;
-      let completed = 0;
-      let settled = false;
-
-      const fail = (error: unknown) => {
-        if (settled) return;
-        settled = true;
-        reject(error instanceof Error ? error : new Error(String(error)));
-      };
-
-      const dispatch = (worker: Worker) => {
-        if (settled || nextIndex >= tasks.length) return;
-        const index = nextIndex++;
-        worker.postMessage({ index, task: tasks[index] });
-      };
-
-      for (const worker of workers) {
-        worker.onmessage = (event: MessageEvent<{ index: number; result?: TResult; error?: string }>) => {
-          if (settled) return;
-          const { index, result, error } = event.data;
-          if (error !== undefined) {
-            fail(new Error(error));
-            return;
-          }
-          if (result === undefined) {
-            fail(new Error(`Missing worker result for task ${index}`));
-            return;
-          }
-          results[index] = result;
-          completed++;
-          if (completed === tasks.length) {
-            settled = true;
-            resolve(results);
-            return;
-          }
-          dispatch(worker);
-        };
-        worker.onerror = (event) => {
-          fail(event.error ?? new Error(event.message || "Worker error"));
-        };
-        worker.onmessageerror = () => {
-          fail(new Error("Worker message deserialization error"));
-        };
-        dispatch(worker);
-      }
-    });
-  } finally {
-    for (const worker of workers) worker.terminate();
-  }
 }
 
 export async function sweepTaxCliffsSharded(scope: "federal" | "state", options: CliffSweepOptions = {}): Promise<CliffReport> {
