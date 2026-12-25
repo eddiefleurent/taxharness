@@ -164,9 +164,17 @@ export function evaluateEducationAndEicCredits(
       ),
       Math.max(0, ctx.scheduleEInvestmentIncomeCents ?? 0),
     ]);
+    const childless = input.earnedIncomeCredit.qualifyingChildrenCount === 0;
+    const inEicRange = (age: number) => age >= 25 && age < 65;
+    const childlessAgeIneligible =
+      childless &&
+      (params.includesSpouseWages
+        ? input.primaryAge !== undefined && input.spouseAge !== undefined && !inEicRange(input.primaryAge) && !inEicRange(input.spouseAge)
+        : input.primaryAge !== undefined && !inEicRange(input.primaryAge));
     const eic = calculateEarnedIncomeCredit(
       {
         ...input.earnedIncomeCredit,
+        meetsAgeAndResidencyRules: input.earnedIncomeCredit.meetsAgeAndResidencyRules && !childlessAgeIneligible,
         electNontaxableCombatPay: input.includeCombatPayInEarnedIncome ?? input.earnedIncomeCredit.electNontaxableCombatPay,
         canBeClaimedAsDependent: claimableDependent || input.earnedIncomeCredit.canBeClaimedAsDependent,
       },

@@ -186,6 +186,7 @@ NON_COMPUTATIONAL_ALLOWLIST: frozenset[str] = frozenset({
     "src/tax/schedule-a-seed.ts",
     "src/tax/supporting-forms.ts",
     # Readiness / warnings / scope fences / citations / second-opinion / quick-check
+    "src/tax/age-consistency-warnings.ts",
     "src/tax/capital-warnings.ts",
     "src/tax/filing-consistency-warnings.ts",
     "src/tax/core/elective-deferral-warnings.ts",

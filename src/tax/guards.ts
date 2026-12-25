@@ -1,3 +1,4 @@
+import { ageConsistencyWarnings } from "./age-consistency-warnings.js";
 import type { CapitalLotContext } from "./capital-lot-context.js";
 import { capitalWarnings, capitalWarningsWithContext, nondividendDistributionWarnings } from "./capital-warnings.js";
 import { isGenericSection125Box14Code } from "./core/box14-ny.js";
@@ -337,6 +338,7 @@ export function collectWarnings(
     ...socialSecurityWarnings(input, includedW2s),
     ...nonJointSpouseWarnings(spouseInput, input.w2s.length - includedW2s.length),
     ...filingConsistencyWarnings(input),
+    ...ageConsistencyWarnings(input, includesSpouse),
     ...(input.disposedAllPassiveActivities || (input.passiveActivities ?? []).some((a) => a.disposedInFull)
       ? [
           {
