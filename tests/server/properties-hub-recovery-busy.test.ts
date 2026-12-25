@@ -16,6 +16,7 @@ const PAST_ONE_POLL_MS = 1_500;
 const roots: string[] = [];
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   await cleanupBridges();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
@@ -75,11 +76,14 @@ describe("Reads that collide with a slow commit stay retryable", () => {
         const reader = await holdingLock(ref, async () => {
           commitSlowly(ref, wagesCents);
           const sleeps = vi.spyOn(Atomics, "wait");
-          const open = early ?? subscribe();
-          await new Promise((resolve) => setTimeout(resolve, PAST_ONE_POLL_MS));
-          expect(sleeps).not.toHaveBeenCalled();
-          sleeps.mockRestore();
-          return open;
+          try {
+            const open = early ?? subscribe();
+            await new Promise((resolve) => setTimeout(resolve, PAST_ONE_POLL_MS));
+            expect(sleeps).not.toHaveBeenCalled();
+            return open;
+          } finally {
+            sleeps.mockRestore();
+          }
         });
 
         expect(await nextRevision(reader)).toBe(2);

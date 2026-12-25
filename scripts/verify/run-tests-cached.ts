@@ -7,10 +7,12 @@ import { allTestFiles, partitionTestFiles } from "../../vitest-projects.js";
 import { balancedTestShard, estimateTestWeight } from "./pr-check-lanes.js";
 import { resolveVitestWorkers, runBunFastLane } from "./run-tests-fast.js";
 import { parseShardSpec, type TestShard } from "./shard-spec.js";
+import { evaluateVitestStderr, formatUnexpectedStderrAnnotation, isFailOnStderrEnabled } from "./stderr-policy.js";
 import { planTestRun, recordTestPasses, type TestCacheOptions, type TestCachePlan } from "./test-cache.js";
 import { eligible } from "./test-fast-eligibility.js";
 
 export { parseShardSpec, type TestShard } from "./shard-spec.js";
+export { resolveVitestExitCode } from "./stderr-policy.js";
 
 interface VitestFileResult {
   name: string;
@@ -21,12 +23,6 @@ export function passedFiles(report: { testResults?: VitestFileResult[] }, cwd = 
   return (report.testResults ?? [])
     .filter((result) => result.status === "passed")
     .map((result) => path.relative(cwd, result.name).split(path.sep).join("/"));
-}
-
-export function resolveVitestExitCode(exitCode: number, stderrText: string, failOnStderr: boolean): number {
-  if (exitCode !== 0) return exitCode;
-  if (failOnStderr && stderrText.trim().length > 0) return 1;
-  return 0;
 }
 
 function runVitest(
@@ -52,10 +48,9 @@ function runVitest(
     child.on("error", () => resolve({ exitCode: 1, unexpectedStderr: false }));
     child.on("close", (code) => {
       const rawCode = code ?? 1;
-      const finalCode = resolveVitestExitCode(rawCode, stderrText, failOnStderr);
-      const unexpectedStderr = rawCode === 0 && finalCode !== 0;
+      const { exitCode: finalCode, unexpectedStderr } = evaluateVitestStderr(rawCode, stderrText, failOnStderr);
       if (unexpectedStderr) {
-        process.stderr.write("::error::Unexpected stderr output during Vitest run\n");
+        process.stderr.write(`${formatUnexpectedStderrAnnotation(stderrText)}\n`);
       }
       resolve({ exitCode: finalCode, unexpectedStderr });
     });
@@ -199,7 +194,7 @@ export async function runCachedTests(
   const env = options.env ?? process.env;
   const baseFiles = options.files ?? filesForGroups([], cwd, options.partition);
   const files = shardTestFiles(baseFiles, options.shard, cwd);
-  const failOnStderr = options.failOnStderr ?? env.TAXHARNESS_FAIL_ON_STDERR === "1";
+  const failOnStderr = options.failOnStderr ?? isFailOnStderrEnabled(env);
   const plan: TestCachePlan = planTestRun(files, options);
   const planMs = performance.now() - started;
   const shardLabel = options.shard ? ` (shard ${options.shard.index}/${options.shard.count})` : "";

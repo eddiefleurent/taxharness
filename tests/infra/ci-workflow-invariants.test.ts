@@ -242,22 +242,47 @@ describe("CI workflow structure: build split, single Bun-cache saver, and Vitest
     expect(cachePaths).toContain("~/.semguard");
   });
 
-  it("shards the unit suite 4-way with PR test caching and runs no browser fuzzer jobs", () => {
+  it("shards the unit suite 4-way with write-only main seeding, PR test caching, and dynamic poppler gating", () => {
     const unit = ci["unit-and-acroform"]!;
     expect(unit.strategy?.matrix?.shard).toEqual([1, 2, 3, 4]);
-    expect(unit.env?.TAXHARNESS_TEST_NOCACHE).toBe("$" + "{{ github.event_name == 'push' && '1' || '0' }}");
+    expect(unit.env?.TAXHARNESS_TEST_CACHE_MODE).toBe("$" + "{{ github.event_name == 'push' && 'write-only' || 'read-write' }}");
+    expect(unit.env?.TAXHARNESS_TEST_NOCACHE).toBeUndefined();
     const unitSteps = jobSteps(ci, "unit-and-acroform");
     const cacheStep = unitSteps.find((step) => step.name === "Cache unit test verdicts");
     expect(cacheStep, "unit test cache step missing").not.toBeUndefined();
-    expect(cacheStep?.if).toBe("env.TAXHARNESS_TEST_NOCACHE != '1'");
+    expect(cacheStep?.if).toBeUndefined();
     expect(cacheStep?.with?.path).toBe("~/.cache/taxharness-tests");
+    const unitCacheKey = String(cacheStep?.with?.key ?? "");
+    expect(unitCacheKey).toContain("hashFiles(");
+    expect(unitCacheKey.endsWith("-$" + "{{ github.run_id }}-$" + "{{ github.run_attempt }}")).toBe(true);
+    const popplerUnit = unitSteps.find((step) => step.name === "Install Poppler for the offline return lab");
+    expect(popplerUnit?.run).toContain("tests/isolated/parsers.test.ts");
+    expect(popplerUnit?.run).toContain("shardTestFiles");
     const testStep = unitSteps.find((step) => step.name === "Unit tests and AcroForm contracts");
     expect(testStep?.run).toBe("make test TEST_SHARD=" + "$" + "{{ matrix.shard }}/4");
-    const prTestCache = jobSteps(ci, "pr-check").find((step) => step.name === "Cache unit test verdicts");
+    const prSteps = jobSteps(ci, "pr-check");
+    const prTestCache = prSteps.find((step) => step.name === "Cache unit test verdicts");
     expect(prTestCache, "pr-check unit test cache step missing").not.toBeUndefined();
     expect(prTestCache?.if).toContain("startsWith(matrix.lane, 'tests:')");
     expect(prTestCache?.uses).toContain(`actions/cache${CACHE_PIN}`);
     expect(prTestCache?.with?.path).toBe("~/.cache/taxharness-tests");
+    expect(String(prTestCache?.with?.["restore-keys"] ?? "")).toContain("test-cache-shard-1-");
+    for (const shard of [2, 3, 4]) {
+      const restoreStep = prSteps.find((step) => step.name === `Restore main test verdict shard ${shard}`);
+      expect(restoreStep, `pr-check shard ${shard} restore step missing`).not.toBeUndefined();
+      const basePrefix = String(restoreStep?.with?.key ?? "");
+      expect(basePrefix).toContain(`test-cache-shard-${shard}-`);
+      expect(basePrefix).toContain("hashFiles(");
+      const restoreLines = String(restoreStep?.with?.["restore-keys"] ?? "")
+        .trim()
+        .split("\n");
+      expect(restoreLines[0]).toBe(`${basePrefix}-`);
+      expect(restoreLines[1]).toBe(`test-cache-shard-${shard}-` + "$" + "{{ runner.os }}-");
+    }
+    const prPoppler = prSteps.find((step) => step.name === "Install Poppler for the offline return lab");
+    expect(prPoppler?.if).toBe("$" + "{{ startsWith(matrix.lane, 'tests:') }}");
+    expect(prPoppler?.run).toContain("tests/isolated/parsers.test.ts");
+    expect(prPoppler?.run).toContain("selectShardTests");
   });
 
   it("requires the PR check job and every push-only job in the verify aggregator", () => {
@@ -295,6 +320,16 @@ describe("CI workflow structure: build split, single Bun-cache saver, and Vitest
       runs: { steps: WorkflowStep[] };
     };
     expect(setupBun.inputs?.["cache-mode"]?.default).toBe("restore");
+    expect(setupBun.inputs?.["with-node"]?.default).toBe("false");
+    const nodeStep = setupBun.runs.steps.find((step) => step.uses?.startsWith("actions/setup-node@"));
+    expect(nodeStep?.if).toBe("inputs.with-node == 'true'");
+    for (const [jobId, job] of Object.entries(ci)) {
+      const bunStep = (job.steps ?? []).find((step) => step.uses === "./.github/actions/setup-bun");
+      if (!bunStep) continue;
+      if (jobId === "e2e-browser") expect(bunStep.with?.["with-node"]).toBe("true");
+      else if (jobId === "pr-check") expect(bunStep.with?.["with-node"]).toBe("$" + "{{ matrix.lane == 'checks' && 'true' || 'false' }}");
+      else expect(bunStep.with?.["with-node"]).toBeUndefined();
+    }
     const saveSteps = setupBun.runs.steps.filter((step) => step.uses?.startsWith(`actions/cache/save${CACHE_PIN}`));
     const restoreSteps = setupBun.runs.steps.filter((step) => step.uses?.startsWith(`actions/cache/restore${CACHE_PIN}`));
     expect(saveSteps).toHaveLength(1);
@@ -441,15 +476,21 @@ describe("CI workflow invariants: concurrency, dead plumbing removed, and formal
     expect(bad.stderr).toContain("--mode all|tests|gates");
   });
 
-  it("caches and fetches all configured multi-year form manifests in CI without hardcoding a single year", () => {
+  it("caches and fetches all configured multi-year form manifests in CI and skips fetch-forms on exact cache hits", () => {
     const ci = workflowJobs(".github/workflows/ci.yml");
     for (const jobId of ["pr-check", "build", "unit-and-acroform", "export-gates", "e2e-browser"]) {
       const steps = jobSteps(ci, jobId);
       const cacheStep = steps.find((step) => step.uses?.startsWith("actions/cache") && step.with?.path === "assets/forms");
       expect(cacheStep, `${jobId} missing multi-year assets/forms cache step`).not.toBeUndefined();
+      expect(cacheStep?.id).toBe("irs-forms-cache");
       const key = String(cacheStep?.with?.key ?? "");
       expect(key).toContain("config/forms-*.manifest.json");
       expect(key).toContain("scripts/dev/forms-*.sha256");
+      expect(key).not.toContain("github.run_id");
+      expect(key).not.toContain("github.run_attempt");
+      const fetchStep = steps.find((step) => step.name === "Fetch IRS form templates");
+      expect(fetchStep?.if).toContain("steps.irs-forms-cache.outputs.cache-hit != 'true'");
+      expect(fetchStep?.env?.REPAIR_CACHED_FORMS).toBe("1");
     }
   });
 });

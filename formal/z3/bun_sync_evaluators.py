@@ -37,6 +37,7 @@ from core_federal_sync_tasks import CORE_FEDERAL_SYNC_EVALUATORS
 from capital_deferral_sync_tasks import CAPITAL_DEFERRAL_SYNC_EVALUATORS
 from credit_carryover_sync_tasks import CREDIT_CARRYOVER_SYNC_CHUNK_SIZES, CREDIT_CARRYOVER_SYNC_EVALUATORS
 from credits_forms_sync_tasks import CREDITS_FORMS_SYNC_EVALUATORS
+from business_deductions_sync_tasks import BUSINESS_DEDUCTIONS_SYNC_EVALUATORS
 
 _WORKSHEET_MODULES = frozenset({"scheduleA", "hsa", "dependent", "se", "form8582"})
 _CHUNK_SIZES: dict[str, int] = {
@@ -72,6 +73,7 @@ _DIRECT_EVALUATORS = {
     "form461": form_461_sync_expected, "schedule8812WorksheetB": _worksheet_b_sync_expected, "formCollectionExpansion": form_collection_expansion_sync_expected, "federalStateAllocations": federal_state_allocations_sync_expected,
     **LOSS_AMENDMENT_EVALUATORS, **RECONCILER_EVALUATORS, **CORE_FEDERAL_SYNC_EVALUATORS, **CREDITS_FORMS_SYNC_EVALUATORS, **CAPITAL_DEFERRAL_SYNC_EVALUATORS,
     **CREDIT_CARRYOVER_SYNC_EVALUATORS,
+    **BUSINESS_DEDUCTIONS_SYNC_EVALUATORS,
 }
 
 
@@ -143,6 +145,7 @@ def build_sync_jobs(
         ("form8949", extra_forms["form8949"], False),
         *((k, extra_forms[k], False) for k in LOSS_AMENDMENT_EVALUATORS), *((k, extra_forms[k], False) for k in RECONCILER_EVALUATORS), *((k, extra_forms[k], False) for k in CORE_FEDERAL_SYNC_EVALUATORS), *((k, extra_forms[k], False) for k in (*CREDITS_FORMS_SYNC_EVALUATORS, *CAPITAL_DEFERRAL_SYNC_EVALUATORS)),
         *((k, extra_forms[k], False) for k in CREDIT_CARRYOVER_SYNC_EVALUATORS),
+        *((k, extra_forms[k], False) for k in BUSINESS_DEDUCTIONS_SYNC_EVALUATORS),
         ("form461", extra_forms["form461"], False), ("schedule8812WorksheetB", extra_forms["schedule8812WorksheetB"], False), ("formCollectionExpansion", extra_forms["formCollectionExpansion"], False), ("federalStateAllocations", extra_forms["federalStateAllocations"], False),
     ]
     jobs: list[tuple[str, int, list[dict], dict[tuple[int, str], dict] | None]] = []

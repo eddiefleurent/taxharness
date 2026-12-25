@@ -1,21 +1,31 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { availableParallelism, tmpdir } from "node:os";
-import { join, relative, resolve } from "node:path";
+import { readFileSync, statSync } from "node:fs";
+import { availableParallelism } from "node:os";
+import { relative, resolve } from "node:path";
 import { parsePositiveInt } from "./pr-check-progress.js";
+import { evaluateVitestStderr, formatUnexpectedStderrAnnotation, isFailOnStderrEnabled } from "./stderr-policy.js";
 import { planTestRun, recordTestPasses, type TestCachePlan } from "./test-cache.js";
 import { eligible } from "./test-fast-eligibility.js";
 
-const BUN_REPORT_STRICT =
-  /^([.]+)\n\n(\d+) pass\n(?:(\d+) skip\n)?0 fail\n(?:\d+ expect\(\) calls\n)?Ran (\d+) tests? across (\d+) files?\. \[[\d.]+m?s\]\n$/;
-const BUN_REPORT_TAIL =
-  /(?:^|\n)([.]+)\n\n(\d+) pass\n(?:(\d+) skip\n)?0 fail\n(?:\d+ expect\(\) calls\n)?Ran (\d+) tests? across (\d+) files?\. \[[\d.]+m?s\]\n$/;
+const BUN_SUMMARY =
+  /\n(\d+) pass\n(?:(\d+) skip\n)?0 fail\n(?:\d+ expect\(\) calls\n)?Ran (\d+) tests? across (\d+) files?\. \[[\d.]+m?s\]\n/g;
 
-function isValidBunReport(stderr: string, expectedFiles: number, failOnStderr: boolean): boolean {
-  const report = (failOnStderr ? BUN_REPORT_STRICT : BUN_REPORT_TAIL).exec(stderr);
-  if (!report) return false;
-  const totalTests = Number(report[2]) + Number(report[3] ?? 0);
-  return report[1]?.length === totalTests && totalTests === Number(report[4]) && Number(report[5]) === expectedFiles;
+function readBunReport(stderr: string, testPaths: readonly string[]): { noisy: boolean } | null {
+  const summary = [...stderr.matchAll(BUN_SUMMARY)].at(-1);
+  if (!summary) return null;
+  const total = Number(summary[1]) + Number(summary[2] ?? 0);
+  if (total !== Number(summary[3]) || Number(summary[4]) !== testPaths.length) return null;
+  const headers = new Set(testPaths.map((file) => `${file.replace(/^\.\//, "")}:`));
+  const residue = `${stderr.slice(0, summary.index)}${stderr.slice(summary.index + summary[0].length)}`
+    .split("\n")
+    .filter((line) => !headers.has(line))
+    .join("")
+    .replace(/\s/g, "");
+  return { noisy: residue !== ".".repeat(total) };
+}
+
+function forwardStderr(stderr: string): void {
+  if (stderr) process.stderr.write(stderr.endsWith("\n") ? stderr : `${stderr}\n`);
 }
 
 export function resolveBunExecutable(env: NodeJS.ProcessEnv = process.env): string {
@@ -45,11 +55,11 @@ export function runBunFastLane(
       done({ exitCode: 1, passed: [] });
     });
     child.on("close", (code) => {
-      if (code === 0 && isValidBunReport(stderr, files.length, failOnStderr)) {
-        return done({ exitCode: 0, passed: [...files] });
-      }
-      console.error(stderr || "Missing test report");
-      done({ exitCode: code && code !== 0 ? code : 1, passed: [] });
+      const report = code === 0 ? readBunReport(stderr, files) : null;
+      const passed = report !== null && !(failOnStderr && report.noisy);
+      if (!passed || report.noisy) forwardStderr(stderr);
+      if (!passed && !stderr) console.error("Missing test report");
+      done(passed ? { exitCode: 0, passed: [...files] } : { exitCode: code || 1, passed: [] });
     });
   });
 }
@@ -67,9 +77,13 @@ function run(command: string, args: string[], env: NodeJS.ProcessEnv) {
       done(false);
     });
     child.on("close", (code) => {
-      if (code === 0 && !stderr) return done(true);
-      console.error(stderr || "Missing test report");
-      done(false);
+      const rawCode = code ?? 1;
+      const failOnStderr = isFailOnStderrEnabled(env);
+      const { exitCode, unexpectedStderr } = evaluateVitestStderr(rawCode, stderr, failOnStderr);
+      forwardStderr(stderr);
+      if (unexpectedStderr) process.stderr.write(`${formatUnexpectedStderrAnnotation(stderr)}\n`);
+      else if (exitCode !== 0 && !stderr) console.error("Missing test report");
+      done(exitCode === 0);
     });
   });
 }
@@ -106,38 +120,18 @@ async function execute(
   onPass?: (passedFiles: readonly string[]) => void,
 ) {
   if (fast) {
-    const result = await runBunFastLane(files, { env, failOnStderr: true });
+    const result = await runBunFastLane(files, { env, failOnStderr: isFailOnStderrEnabled(env) });
     if (result.exitCode === 0) onPass?.(result.passed);
     return result.exitCode === 0;
   }
-  const dir = mkdtempSync(join(tmpdir(), "taxharness-vite-"));
-  try {
-    const config = join(dir, "config.mts");
-    writeFileSync(
-      config,
-      `import config from ${JSON.stringify(resolve("vitest.config.ts"))};
-      const original = config.test.onConsoleLog;
-      config.test.onConsoleLog = (log, type) => {
-        if (original(log, type) === false) return false;
-        if (type === "stderr") {
-          process.stderr.write(log);
-          return false;
-        }
-      };
-      export default {...config,cacheDir:${JSON.stringify(dir)}}`,
-    );
-    const vitest = resolve("node_modules/vitest/vitest.mjs");
-    for (const batch of chunkTestFiles(files, VITEST_BATCH_SIZE)) {
-      if (
-        !(await run("node", [vitest, "run", "--config", config, "--no-cache", "--silent=false", `--maxWorkers=${workers}`, ...batch], env))
-      )
-        return false;
-      onPass?.(batch);
-    }
-    return true;
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
+  const config = resolve("vitest.config.ts");
+  const vitest = resolve("node_modules/vitest/vitest.mjs");
+  for (const batch of chunkTestFiles(files, VITEST_BATCH_SIZE)) {
+    if (!(await run("node", [vitest, "run", "--config", config, "--no-cache", "--silent=false", `--maxWorkers=${workers}`, ...batch], env)))
+      return false;
+    onPass?.(batch);
   }
+  return true;
 }
 
 function tryPlanTestRun(files: readonly string[], env: NodeJS.ProcessEnv): TestCachePlan {
@@ -185,7 +179,7 @@ async function main(args: string[]) {
   if (!files.length) throw new Error("Expected test paths or --files-from <path|->");
   for (const file of files)
     if (!/^tests\/(?:[\w-]+\/)*[\w.-]+\.test\.tsx?$/.test(file) || !statSync(file).isFile()) throw new Error(`Invalid test path: ${file}`);
-  const env: NodeJS.ProcessEnv = { ...process.env, TAXHARNESS_FAIL_ON_STDERR: "1", NO_COLOR: "1" };
+  const env: NodeJS.ProcessEnv = { ...process.env, TAXHARNESS_FAIL_ON_STDERR: process.env.TAXHARNESS_FAIL_ON_STDERR ?? "1", NO_COLOR: "1" };
   const workers = resolveVitestWorkers(env, availableParallelism(), explicitWorkers);
   const cachePlan = tryPlanTestRun(files, env);
   const entries = cachePlan.run.map((file) => ({ file, fast: eligible(file, readFileSync(file, "utf8")) }));

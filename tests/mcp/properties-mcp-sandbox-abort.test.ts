@@ -3,14 +3,13 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PDFDocument, StandardFonts } from "pdf-lib";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { dispatchLocalIngestFiles } from "../../src/mcp/ingest/tool.js";
 import { resolveStdioTools } from "../../src/mcp/server.js";
 import { createStdioToolDispatcher } from "../../src/mcp/stdio-dispatch.js";
 import { buildOpenRouterIngestDeps } from "../../src/pipeline/index.js";
 
 const tempDirs: string[] = [];
-const savedKey = process.env.OPENROUTER_API_KEY;
 
 function makeTempDir(): string {
   const dir = mkdtempSync(join(tmpdir(), "taxharness-abort-test-"));
@@ -46,8 +45,7 @@ function runBunScript(script: string): Promise<{ code: number | null; stdout: st
 
 afterEach(() => {
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-  if (savedKey === undefined) delete process.env.OPENROUTER_API_KEY;
-  else process.env.OPENROUTER_API_KEY = savedKey;
+  vi.unstubAllEnvs();
 });
 
 describe("sandbox AbortSignal propagation properties", () => {
@@ -163,7 +161,7 @@ describe("sandbox AbortSignal propagation properties", () => {
     const pdfPath = join(dir, "w2.pdf");
     const outputPath = join(dir, "out.json");
     await createSamplePdf(pdfPath, "Form W-2 Wage and Tax Statement 2025 Employer Wages 50000");
-    process.env.OPENROUTER_API_KEY = "sk-or-test-abort";
+    vi.stubEnv("OPENROUTER_API_KEY", "sk-or-test-abort");
 
     const abortController = new AbortController();
     let fetchSignalAborted = false;
