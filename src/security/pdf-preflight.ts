@@ -91,11 +91,10 @@ export function hasEncryptDictionary(bytes: Uint8Array): boolean {
   return false;
 }
 function typeValueScanner(bytes: Uint8Array) {
-  let remaining = bytes.length * 2 + 65536;
+  const budget = { remaining: bytes.length * 2 + 65536 };
   return (from: number, limit = bytes.length): number => {
-    const cursor = skipWsAndComments(bytes, from, limit);
-    remaining -= cursor - from;
-    if (remaining < 0) throw new PdfPageCountError("too_complex");
+    const cursor = skipWsAndComments(bytes, from, limit, budget);
+    if (budget.remaining <= 0) throw new PdfPageCountError("too_complex");
     return cursor;
   };
 }
@@ -259,15 +258,18 @@ function scanCompressedStructures(bytes: Uint8Array, maxTotalBytes: number): Pre
     if (bytes[cursor] !== SLASH) {
       if (++indirectCandidates > INGEST_MAX_PDF_OBJECT_STREAMS) throwTooComplex();
       const dict = findDictBounded(i);
-      if (dict && hasStreamKeywordAfter(bytes, dict.end)) {
+      const hasStream = dict ? hasStreamKeywordAfter(bytes, dict.end, loop2Budget) : false;
+      if (loop2Budget.remaining <= 0) throwTooComplex();
+      if (dict && hasStream) {
         if (!seenDictStarts.has(dict.start)) {
           seenDictStarts.add(dict.start);
           const dictInfo = parseTopLevelDict(bytes, dict.start, dict.end);
           recordStreamSpan(classifyStreamKind(dictInfo), dict.end, dictInfo);
         }
         i = advancePastDict(bytes, i, key.end, dict.end);
-      } else if (!dict && readIndirectRef(bytes, cursor, bytes.length) && !isInsideCommentOrLiteralOnLine(bytes, i)) {
-        throwTooComplex();
+      } else if (!dict && readIndirectRef(bytes, cursor, bytes.length)) {
+        const inside = isInsideCommentOrLiteralOnLine(bytes, i, loop2Budget);
+        if (loop2Budget.remaining <= 0 || !inside) throwTooComplex();
       }
       continue;
     }
