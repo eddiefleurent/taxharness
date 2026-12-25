@@ -40,6 +40,7 @@ import {
   w2DedupKey,
 } from "./dedupe.js";
 import { mergeDraftForm1095AsAndForm8962 } from "./dedupe-form1095a.js";
+import { deriveForm8962Coverage } from "./dedupe-form1095a-coverage.js";
 import { type KindMergeResult, mergeRecordsWithUniqueIds, uniqueId } from "./dedupe-record-merge.js";
 import { reconcileCrossBatchKind, withCorrectedDedupKey } from "./draft-lifecycle-merge.js";
 import { mergeCarryforwardFields, mergeDraftIso, mergeFileKeys, mergeSpecialFormFields } from "./return-merge-schedule-a.js";
@@ -64,7 +65,7 @@ export {
   SCHEDULE_A_MERGE_STRATEGIES,
   type ScheduleAMergeStrategy,
 } from "./return-merge-schedule-a.js";
-export { mergeForm8863, mergeForm8962, uniqueId };
+export { deriveForm8962Coverage, mergeForm8863, mergeForm8962, uniqueId };
 export const RECORD_KINDS = [
   "w2s",
   "form1099Ints",

@@ -35,7 +35,7 @@ export function deriveForm8962Coverage(
       );
     }
   }
-  if (monthly.length > 0) {
+  if (monthly.length > 0 && (annualOnly.length === 0 || monthly.some((form) => form.months?.some(isNonZeroRow)))) {
     const months = new Map<number, Form8962Month[]>();
     for (const form of monthly) {
       for (const { month, ...amounts } of form.months ?? []) months.set(month, [...(months.get(month) ?? []), amounts]);

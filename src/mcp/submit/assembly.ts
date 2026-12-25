@@ -1,5 +1,6 @@
 import { crossFormatDuplicateWarnings } from "../../pipeline/cross-format-warnings.js";
 import { form1099MiscDedupKey } from "../../pipeline/dedupe.js";
+import { hasRetainedForm1095As } from "../../pipeline/dedupe-form1095a.js";
 import { isCorrectedDraftRecord, reconcileCrossBatchKind, withCorrectedDedupKey } from "../../pipeline/draft-lifecycle-merge.js";
 import type { assembleEducationHealth } from "../../pipeline/native-pdf/native-education-health.js";
 import type { PostExtractionAssemblyResult } from "../../pipeline/post-extract-assembly.js";
@@ -328,7 +329,8 @@ export function applyGlobalAssemblies(args: AssemblyArgs) {
       state.contentHashes?.form1095A,
       form8962Populated,
     );
-    if (status === "conflict" && eduContrib[index]?.hasCorrected1095A && (draft.form1095As?.length ?? 0) > 0) return "new";
+    if (status === "conflict" && eduContrib[index]?.hasCorrected1095A && hasRetainedForm1095As(draft.form8962, draft.form1095As))
+      return "new";
     if (status === "conflict") pushDocFinding(args, index, { ...FORM_1095A_CONFLICT_FINDING, pathDigest: state.pathDigest });
     return status;
   });
@@ -346,10 +348,11 @@ export function applyGlobalAssemblies(args: AssemblyArgs) {
     pushDocFinding: (docIndex, finding) => pushDocFinding(args, docIndex, finding),
   });
   const { form8962, form1095As, apply8962 } = form1095A;
+  const effective1095AStatusByDoc = form1095AStatusByDoc.map((status, index) => (form1095A.docDuplicate[index] ? "replay" : status));
   const provenanceOutcome = collectAppliedProvenance(
     docStates,
     form1098StatusByDoc,
-    form1095AStatusByDoc,
+    effective1095AStatusByDoc,
     scheduleAApplied,
     apply8962,
     apply8863,

@@ -425,4 +425,140 @@ describe("Form 1095-A cross-batch lifecycle reconciliation and Form 8962 re-deri
     expect(ambiguousMerged.taxInput.form1095As).toHaveLength(3);
     expect(ambiguousMerged.importWarnings.some((w) => /Multiple original Form 1095-A/i.test(w.message))).toBe(true);
   });
+
+  it("re-derives or clears Form 8962 when workspace patches update or remove stored form1095As", () => {
+    runProperty({
+      name: "workspace patch form1095As removal and update stay in sync with Form 8962 and taxes",
+      runs: 25,
+      baseSeed: 1095_04,
+      generate: (rng) => ({
+        wages: rng.int(2_800_000, 6_500_000),
+        pA: rng.int(35_000, 75_000),
+        aA: rng.int(10_000, 35_000),
+        pB: rng.int(25_000, 65_000),
+        aB: rng.int(8_000, 30_000),
+        pBNext: rng.int(30_000, 70_000),
+        slcsp: rng.int(55_000, 95_000),
+      }),
+      check: ({ wages, pA, aA, pB, aB, pBNext, slcsp }) => {
+        const w2Override = {
+          w2s: [{ id: "w2-1", owner: "primary" as const, employer: "Acme Corp", box1WagesCents: wages, box2FedWithheldCents: 400_000 }],
+        };
+        const polA = makeNativeMonthly("MKT-AK", "POL-A", fullYearMonths(pA, slcsp, aA));
+        const polB = makeNativeMonthly("MKT-AK", "POL-B", fullYearMonths(pB, slcsp, aB));
+        const seeded = TaxReturnInputSchema.parse({
+          ...singleBatchDraft([polA, polB], w2Override),
+          form8962: { ...singleBatchDraft([polA, polB], w2Override).form8962!, familySize: 3, region: "alaska" },
+        });
+        const polAId = seeded.form1095As?.find((p) => p.policyNumber === "POL-A")?.id ?? "";
+        const polBId = seeded.form1095As?.find((p) => p.policyNumber === "POL-B")?.id ?? "";
+
+        const removeA = parseOperations([{ op: "remove", collection: "form1095As", id: polAId }]);
+        expect(removeA.ok).toBe(true);
+        if (!removeA.ok) return;
+        const afterRemoveA = applyOperations(seeded, removeA.operations);
+        expect(afterRemoveA.ok).toBe(true);
+        if (!afterRemoveA.ok) return;
+        const parsedAfterA = TaxReturnInputSchema.parse(afterRemoveA.input);
+        const oracleB = TaxReturnInputSchema.parse({
+          ...singleBatchDraft([polB], w2Override),
+          form8962: { ...singleBatchDraft([polB], w2Override).form8962!, familySize: 3, region: "alaska" },
+        });
+        expect(parsedAfterA.form1095As).toHaveLength(1);
+        expect(parsedAfterA.form8962?.familySize).toBe(3);
+        expect(parsedAfterA.form8962?.region).toBe("alaska");
+        expect(parsedAfterA.form8962?.months).toEqual(oracleB.form8962?.months);
+        expect(calculateReturn(parsedAfterA).federal.totalTaxCents).toBe(calculateReturn(oracleB).federal.totalTaxCents);
+        expect(calculateReturn(parsedAfterA).federal.refundOrOwedCents).toBe(calculateReturn(oracleB).federal.refundOrOwedCents);
+
+        const updateB = parseOperations([
+          { op: "update", collection: "form1095As", id: polBId, changes: { months: fullYearMonths(pBNext, slcsp, aB) } },
+        ]);
+        expect(updateB.ok).toBe(true);
+        if (!updateB.ok) return;
+        const afterUpdateB = applyOperations(parsedAfterA, updateB.operations);
+        expect(afterUpdateB.ok).toBe(true);
+        if (!afterUpdateB.ok) return;
+        const parsedUpdatedB = TaxReturnInputSchema.parse(afterUpdateB.input);
+        expect(parsedUpdatedB.form8962?.months?.[0]).toEqual({ enrollmentPremiumsCents: pBNext, slcspCents: slcsp, aptcCents: aB });
+
+        const removeB = parseOperations([{ op: "remove", collection: "form1095As", id: polBId }]);
+        expect(removeB.ok).toBe(true);
+        if (!removeB.ok) return;
+        const afterRemoveAll = applyOperations(parsedUpdatedB, removeB.operations);
+        expect(afterRemoveAll.ok).toBe(true);
+        if (!afterRemoveAll.ok) return;
+        const parsedEmpty = TaxReturnInputSchema.parse(afterRemoveAll.input);
+        expect(parsedEmpty.form8962).toBeUndefined();
+        const calcEmpty = calculateReturn(parsedEmpty).federal;
+        expect(calcEmpty.netPremiumTaxCreditCents).toBe(0);
+        expect(calcEmpty.excessAptcRepaymentCents).toBe(0);
+
+        const withElections: Record<string, unknown> = {
+          ...parsedUpdatedB,
+          form8962: { ...parsedUpdatedB.form8962!, sharedPolicyAllocation: true },
+        };
+        const afterRemoveWithElection = applyOperations(withElections, removeB.operations);
+        expect(afterRemoveWithElection.ok).toBe(true);
+        if (!afterRemoveWithElection.ok) return;
+        const parsedElection = TaxReturnInputSchema.parse(afterRemoveWithElection.input);
+        expect(parsedElection.form8962?.sharedPolicyAllocation).toBe(true);
+        expect(parsedElection.form8962?.months).toBeUndefined();
+        expect(parsedElection.form8962?.annual).toBeUndefined();
+      },
+    });
+  });
+
+  it("preserves a zeroed corrected Form 1095-A cancellation record when a subsequent policy batch is imported", () => {
+    runProperty({
+      name: "zeroed corrected 1095-A cancellation survives subsequent policy imports and blocks stale replays",
+      runs: 25,
+      baseSeed: 1095_05,
+      generate: (rng) => ({
+        wages: rng.int(2_800_000, 6_500_000),
+        pA: rng.int(35_000, 75_000),
+        aA: rng.int(10_000, 35_000),
+        pB: rng.int(30_000, 70_000),
+        aB: rng.int(10_000, 35_000),
+        slcsp: rng.int(50_000, 90_000),
+      }),
+      check: ({ wages, pA, aA, pB, aB, slcsp }) => {
+        const w2Override = {
+          w2s: [{ id: "w2-1", owner: "primary" as const, employer: "Acme Corp", box1WagesCents: wages, box2FedWithheldCents: 400_000 }],
+        };
+        const polAOrig = makeNativeMonthly("MKT-FFM", "POL-CANCEL", fullYearMonths(pA, slcsp, aA));
+        const polACancel = makeNativeMonthly("MKT-FFM", "POL-CANCEL", fullYearMonths(0, 0, 0), { corrected: true });
+        const polB = makeNativeMonthly("MKT-CA", "POL-ACTIVE", fullYearMonths(pB, slcsp, aB));
+
+        const step1 = singleBatchDraft([polAOrig], w2Override);
+        const step2 = mergeDraftBatch(
+          { taxInput: step1, audit: [], fileKeys: ["pol-a.pdf"], importWarnings: [], totalCostUsd: 0 },
+          { taxInput: singleBatchDraft([polACancel], { w2s: [] }), fileKeys: ["pol-a-cancel.pdf"] },
+        );
+        expect(step2.taxInput.form1095As).toHaveLength(1);
+        expect(step2.taxInput.form8962?.months?.[0]).toEqual({ enrollmentPremiumsCents: 0, slcspCents: 0, aptcCents: 0 });
+
+        const step3 = mergeDraftBatch(
+          { taxInput: step2.taxInput, audit: [], fileKeys: step2.fileKeys, importWarnings: [], totalCostUsd: 0 },
+          { taxInput: singleBatchDraft([polB], { w2s: [] }), fileKeys: ["pol-b.pdf"] },
+        );
+        const parsedStep3 = TaxReturnInputSchema.parse(step3.taxInput);
+        const oracleB = TaxReturnInputSchema.parse(singleBatchDraft([polB], w2Override));
+        expect(parsedStep3.form1095As).toHaveLength(2);
+        expect(parsedStep3.form1095As?.find((p) => p.policyNumber === "POL-CANCEL")?.corrected).toBe(true);
+        expect(parsedStep3.form1095As?.find((p) => p.policyNumber === "POL-ACTIVE")?.months[0]?.enrollmentPremiumsCents).toBe(pB);
+        expect(parsedStep3.form8962?.months).toEqual(oracleB.form8962?.months);
+        expect(calculateReturn(parsedStep3).federal.totalTaxCents).toBe(calculateReturn(oracleB).federal.totalTaxCents);
+
+        const step4ReplayOrigA = mergeDraftBatch(
+          { taxInput: step3.taxInput, audit: [], fileKeys: step3.fileKeys, importWarnings: [], totalCostUsd: 0 },
+          { taxInput: singleBatchDraft([polAOrig], { w2s: [] }), fileKeys: ["pol-a-late-replay.pdf"] },
+        );
+        const parsedStep4 = TaxReturnInputSchema.parse(step4ReplayOrigA.taxInput);
+        expect(parsedStep4.form1095As).toHaveLength(2);
+        expect(parsedStep4.form8962?.months).toEqual(oracleB.form8962?.months);
+        expect(calculateReturn(parsedStep4).federal.totalTaxCents).toBe(calculateReturn(oracleB).federal.totalTaxCents);
+      },
+    });
+  });
 });

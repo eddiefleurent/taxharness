@@ -344,4 +344,130 @@ describe("MCP sequential workspace lifecycle reconciliation", () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it("handles mixed attributed/unattributed Form 1095-A batches, patch policy removal sync, and zeroed cancellation persistence across MCP calls", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "taxharness-1095a-edge-mcp-")));
+    try {
+      const open = (workspace: string, input: Record<string, unknown>) =>
+        dispatchWorkspaceTool("taxharness_workspace_open", { workspace, input }, { root, now: NOW });
+      const submit = (workspace: string, documents: unknown[]) =>
+        dispatchLocalSubmitExtraction({ workspace, documents }, { root, now: NOW }).then(parseSubmit);
+      const monthsFor = (premium: string, slcsp: string, aptc: string) =>
+        Array.from({ length: 12 }, (_, i) => ({ month: i + 1, enrollmentPremium: premium, slcsp, aptc }));
+      const baseInput = {
+        taxYear: 2025 as const,
+        filingStatus: "single" as const,
+        state: "none" as const,
+        roundingMode: "cents" as const,
+        w2s: [{ id: "w2-1", owner: "primary" as const, employer: "Acme", box1WagesCents: 4_500_000, box2FedWithheldCents: 400_000 }],
+      };
+
+      const polA = {
+        marketplaceIdentifier: "MKT-FFM",
+        policyNumber: "POL-A",
+        recipientName: "Alex Rivera",
+        months: monthsFor("500.00", "600.00", "350.00"),
+      };
+      const polB = {
+        marketplaceIdentifier: "MKT-CA",
+        policyNumber: "POL-B",
+        recipientName: "Sam Rivera",
+        months: monthsFor("250.00", "600.00", "150.00"),
+      };
+      const polUnattributedOverlap = {
+        marketplaceIdentifier: "MKT-TX",
+        policyNumber: "POL-UNATTR",
+        recipientName: "Pat Rivera",
+        months: monthsFor("400.00", "600.00", "200.00"),
+      };
+      const polC = {
+        marketplaceIdentifier: "MKT-WA",
+        policyNumber: "POL-C",
+        recipientName: "Jordan Rivera",
+        months: monthsFor("100.00", "600.00", "50.00"),
+      };
+
+      expect((await open("ws-mixed", baseInput)).isError).toBeUndefined();
+      const first = await submit("ws-mixed", [{ sourcePath: "/docs/polA.pdf", form1095As: [polA] }]);
+      expect(first.draft.form1095As).toHaveLength(1);
+
+      const mixedDupAndNew = await submit("ws-mixed", [{ form1095As: [polA] }, { sourcePath: "/docs/polB.pdf", form1095As: [polB] }]);
+      expect(mixedDupAndNew.draft.form1095As).toHaveLength(2);
+      expect(mixedDupAndNew.draft.form8962?.months?.[0]).toEqual({
+        enrollmentPremiumsCents: 75_000,
+        slcspCents: 60_000,
+        aptcCents: 50_000,
+      });
+      expect(mixedDupAndNew.documents[0]?.status).toBe("duplicate");
+      expect(mixedDupAndNew.documents[1]?.status).toBe("applied");
+      expect(mixedDupAndNew.deduplicatedCount).toBe(1);
+      expect(mixedDupAndNew.needs_review).toEqual([]);
+
+      const mixedUnattrAndNew = await submit("ws-mixed", [
+        { form1095As: [polUnattributedOverlap] },
+        { sourcePath: "/docs/polC.pdf", form1095As: [polC] },
+      ]);
+      expect(mixedUnattrAndNew.draft.form1095As).toHaveLength(3);
+      expect(mixedUnattrAndNew.draft.form1095As?.some((p) => p.policyNumber === "POL-C")).toBe(true);
+      expect(mixedUnattrAndNew.draft.form1095As?.some((p) => p.policyNumber === "POL-UNATTR")).toBe(false);
+      expect(mixedUnattrAndNew.draft.form8962?.months?.[0]).toEqual({
+        enrollmentPremiumsCents: 85_000,
+        slcspCents: 60_000,
+        aptcCents: 55_000,
+      });
+      expect(mixedUnattrAndNew.documents[0]?.status).toBe("needs_review");
+      expect(mixedUnattrAndNew.documents[1]?.status).toBe("applied");
+
+      const polAId = mixedUnattrAndNew.draft.form1095As?.find((p) => p.policyNumber === "POL-A")?.id ?? "";
+      const removedA = await dispatchWorkspaceTool(
+        "taxharness_workspace_patch",
+        { workspace: "ws-mixed", operations: [{ op: "remove", collection: "form1095As", id: polAId }] },
+        { root, now: NOW },
+      );
+      expect(removedA.isError).toBeUndefined();
+      const afterUnrelated = await submit("ws-mixed", [
+        { sourcePath: "/docs/int.pdf", form1099Ints: [{ payerOrEmployerName: "Bank", box1Interest: "100.00" }] },
+      ]);
+      expect(afterUnrelated.draft.form1095As).toHaveLength(2);
+      expect(afterUnrelated.draft.form8962?.months?.[0]).toEqual({
+        enrollmentPremiumsCents: 35_000,
+        slcspCents: 60_000,
+        aptcCents: 20_000,
+      });
+
+      const remainingIds = (afterUnrelated.draft.form1095As ?? []).map((p) => p.id);
+      const removeRest = await dispatchWorkspaceTool(
+        "taxharness_workspace_patch",
+        { workspace: "ws-mixed", operations: remainingIds.map((id) => ({ op: "remove", collection: "form1095As", id })) },
+        { root, now: NOW },
+      );
+      expect(removeRest.isError).toBeUndefined();
+      const statusCleared = JSON.parse(
+        (await dispatchWorkspaceTool("taxharness_workspace_status", { workspace: "ws-mixed", includeInput: true }, { root, now: NOW }))
+          .content[0]?.text ?? "{}",
+      ) as { input: TaxReturnInput };
+      expect(statusCleared.input.form8962).toBeUndefined();
+      expect(calculateReturn(statusCleared.input).federal.netPremiumTaxCreditCents).toBe(0);
+      expect(calculateReturn(statusCleared.input).federal.excessAptcRepaymentCents).toBe(0);
+
+      expect((await open("ws-cancel", baseInput)).isError).toBeUndefined();
+      await submit("ws-cancel", [{ sourcePath: "/docs/cancel-orig.pdf", form1095As: [polA] }]);
+      const cancelled = await submit("ws-cancel", [
+        { sourcePath: "/docs/cancel-corr.pdf", form1095As: [{ ...polA, corrected: true, months: monthsFor("0.00", "0.00", "0.00") }] },
+      ]);
+      expect(cancelled.draft.form1095As).toHaveLength(1);
+      expect(cancelled.draft.form8962?.months?.[0]).toEqual({ enrollmentPremiumsCents: 0, slcspCents: 0, aptcCents: 0 });
+
+      const addedB = await submit("ws-cancel", [{ sourcePath: "/docs/cancel-polB.pdf", form1095As: [polB] }]);
+      expect(addedB.draft.form1095As).toHaveLength(2);
+      expect(addedB.draft.form1095As?.find((p) => p.policyNumber === "POL-A")?.corrected).toBe(true);
+      expect(addedB.draft.form8962?.months?.[0]).toEqual({ enrollmentPremiumsCents: 25_000, slcspCents: 60_000, aptcCents: 15_000 });
+
+      const staleOrigA = await submit("ws-cancel", [{ sourcePath: "/docs/cancel-orig-late.pdf", form1095As: [polA] }]);
+      expect(staleOrigA.draft.form1095As).toHaveLength(2);
+      expect(staleOrigA.draft.form8962?.months?.[0]).toEqual({ enrollmentPremiumsCents: 25_000, slcspCents: 60_000, aptcCents: 15_000 });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

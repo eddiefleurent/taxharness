@@ -1,6 +1,7 @@
 import { z } from "zod";
+import { deriveForm8962Coverage } from "../pipeline/return-merge.js";
 import { isRecord } from "../tax/core/guards.js";
-import { TaxReturnInputSchema } from "../tax/core/schemas.js";
+import { Form1095ASchema, TaxReturnInputSchema } from "../tax/core/schemas.js";
 import {
   COLLECTION_NAMES,
   collectionFieldIssue,
@@ -338,6 +339,43 @@ function form8962CoverageChanged(before: unknown, after: unknown): boolean {
   );
 }
 
+function hasManualForm8962Elections(form8962: Record<string, unknown>): boolean {
+  return (
+    form8962.sharedPolicyAllocation === true ||
+    (Array.isArray(form8962.sharedPolicyAllocations) && form8962.sharedPolicyAllocations.length > 0) ||
+    form8962.alternativeMarriageCalculation === true ||
+    form8962.alternativeMarriageYear !== undefined ||
+    form8962.mfsDomesticAbuseOrAbandonmentException === true ||
+    (typeof form8962.dependentModifiedAgiCents === "number" && form8962.dependentModifiedAgiCents > 0)
+  );
+}
+
+function syncForm8962FromPatched1095As(input: Record<string, unknown>): void {
+  const existing8962 = isRecord(input.form8962) ? input.form8962 : undefined;
+  const parsed = z.array(Form1095ASchema).safeParse(input.form1095As ?? []);
+  if (!parsed.success) return;
+  const coverage = deriveForm8962Coverage(parsed.data, () => undefined);
+  if (coverage) {
+    const {
+      months: _months,
+      annual: _annual,
+      ...preserved
+    } = existing8962 ?? {
+      familySize: input.filingStatus === "mfj" || input.filingStatus === "hoh" ? 2 : 1,
+      region: input.state === "AK" ? "alaska" : input.state === "HI" ? "hawaii" : "contiguous",
+    };
+    input.form8962 = { ...preserved, ...coverage };
+    return;
+  }
+  if (!existing8962) return;
+  if (hasManualForm8962Elections(existing8962)) {
+    const { months: _months, annual: _annual, ...preserved } = existing8962;
+    input.form8962 = preserved;
+  } else {
+    delete input.form8962;
+  }
+}
+
 export function applyOperations(base: Record<string, unknown>, operations: readonly WorkspaceOperation[]): PatchOutcome {
   const input = cloneJson(base);
   const changes: AppliedChange[] = [];
@@ -349,8 +387,11 @@ export function applyOperations(base: Record<string, unknown>, operations: reado
   const touched1095As = operations.some(
     (op) => (op.op === "set" && op.field === "form1095As") || ("collection" in op && op.collection === "form1095As"),
   );
-  if (!touched1095As && Array.isArray(input.form1095As) && form8962CoverageChanged(base.form8962, input.form8962)) {
+  const coverageChanged = form8962CoverageChanged(base.form8962, input.form8962);
+  if (!touched1095As && Array.isArray(input.form1095As) && coverageChanged) {
     delete input.form1095As;
+  } else if (touched1095As && !coverageChanged) {
+    syncForm8962FromPatched1095As(input);
   }
   return { ok: true, input, changes };
 }

@@ -1,5 +1,6 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { FORM_1099_Q_UNCONFIRMED_REVIEW_WARNING, form1099QNeedsReview, sanitizeSchemaIssues } from "../../ai/index.js";
+import { hasRetainedForm1095As } from "../../pipeline/dedupe-form1095a.js";
 import { createNativeRecordSinks } from "../../pipeline/ingest-records.js";
 import { assembleEducationHealth, type NativeEducationHealth } from "../../pipeline/native-pdf/native-education-health.js";
 import type { NativeSpecialForms } from "../../pipeline/native-pdf/native-special-forms.js";
@@ -204,7 +205,7 @@ export async function dispatchLocalSubmitExtraction(
       return localResult({ error: "Prior-year Form 1040 page contains no usable prior-return data.", pageNumber: state.pageNumber }, true);
     const eduPage = eduPages.length > eduBefore ? eduPages[eduPages.length - 1] : undefined;
     const specialPage = specialPages.length > specialBefore ? specialPages[specialPages.length - 1] : undefined;
-    const hasPersisted1095A = form8962Populated && (draft.form1095As?.length ?? 0) > 0;
+    const hasPersisted1095A = hasRetainedForm1095As(draft.form8962, draft.form1095As);
     trackDocProvenanceHashes(
       state,
       newSinks.form1098s.slice(f1098Before),

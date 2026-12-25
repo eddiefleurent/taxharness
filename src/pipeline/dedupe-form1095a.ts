@@ -25,6 +25,29 @@ function isForm8962CoveragePopulated(form8962: Form8962DraftInput | undefined): 
   return Boolean(form8962.months?.some((month) => isNonZeroRow(month)));
 }
 
+function hasExplicitForm8962Coverage(form8962: Form8962DraftInput | undefined): boolean {
+  if (!form8962) return false;
+  return form8962.annual !== undefined || (form8962.months !== undefined && form8962.months.length > 0);
+}
+
+function isZeroForm1095A(record: Form1095ADraft): boolean {
+  const hasNonZeroMonth = record.months?.some((month) => isNonZeroRow(month)) ?? false;
+  return !hasNonZeroMonth && !isNonZeroRow(record.annual);
+}
+
+export function hasRetainedForm1095As(
+  form8962: Form8962DraftInput | undefined,
+  form1095As: readonly Form1095ADraft[] | undefined,
+): boolean {
+  if (!form1095As || form1095As.length === 0) return false;
+  if (isForm8962CoveragePopulated(form8962)) return true;
+  return (
+    hasExplicitForm8962Coverage(form8962) &&
+    form1095As.some((record) => isCorrectedDraftRecord(record)) &&
+    form1095As.every((record) => isZeroForm1095A(record))
+  );
+}
+
 function ownerHintFromLifecycle(raw: string | null | undefined): Form1095A["ownerHint"] {
   return raw === "primary" || raw === "spouse" || raw === "joint" ? raw : undefined;
 }
@@ -147,7 +170,8 @@ export function mergeDraftForm1095AsAndForm8962(args: {
   }
 
   const basePopulated = isForm8962CoveragePopulated(baseForm8962);
-  const existing = basePopulated ? (baseForm1095As ?? []) : [];
+  const retained = hasRetainedForm1095As(baseForm8962, baseForm1095As);
+  const existing = retained ? (baseForm1095As ?? []) : [];
   if (basePopulated && existing.length === 0) {
     if (incomingList.some((record) => isCorrectedDraftRecord(record))) {
       warn(LEGACY_CORRECTED_1095A_WARNING);
