@@ -1,4 +1,4 @@
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument, PDFName, PDFRawStream } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { createZipBudget } from "../../src/parsers/index.js";
 import { expandDocuments } from "../../src/pipeline/structured-import.js";
@@ -31,15 +31,28 @@ const MIB = 1024 * 1024;
 async function paddedPdf(targetBytes: number): Promise<Uint8Array<ArrayBuffer>> {
   const doc = await PDFDocument.create();
   doc.addPage([400, 600]);
-  const base = await doc.save();
-  const extra = Math.max(0, targetBytes - base.byteLength);
-  const out = new Uint8Array(base.byteLength + extra);
-  out.set(base, 0);
-  if (extra > 0) {
-    out.fill(0x20, base.byteLength);
-    out[base.byteLength] = 0x25;
-    out[out.byteLength - 1] = 0x0a;
+  const base = await doc.save({ useObjectStreams: false });
+  let remaining = Math.max(0, targetBytes - base.byteLength);
+  const chunkCap = 12 * MIB;
+  while (remaining > 0) {
+    const size = Math.min(remaining, chunkCap);
+    const body = new Uint8Array(size);
+    body[0] = 0xff;
+    body[1] = 0xd8;
+    const dict = doc.context.obj({
+      Type: PDFName.of("XObject"),
+      Subtype: PDFName.of("Image"),
+      Width: 1,
+      Height: 1,
+      Filter: PDFName.of("DCTDecode"),
+      Length: size,
+    });
+    doc.context.register(PDFRawStream.of(dict, body));
+    remaining -= size;
   }
+  const bytes = await doc.save({ useObjectStreams: false });
+  const out = new Uint8Array(bytes.byteLength);
+  out.set(bytes, 0);
   return out;
 }
 

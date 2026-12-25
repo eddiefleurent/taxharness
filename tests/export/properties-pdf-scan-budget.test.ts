@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { acroformToFiledPacket } from "../../src/export/acroform-to-filed-packet.js";
 import { scanPdfObjects } from "../../src/export/pdf/pdf-raw-objects.js";
 import { INGEST_MAX_PDF_XREF_ENTRIES } from "../../src/security/pdf-preflight.js";
+import { appendMinimalXref } from "../helpers/hardening-harness.js";
 
 function ascii(text: string): Uint8Array {
   return new TextEncoder().encode(text);
@@ -32,7 +33,7 @@ describe("Raw PDF object scan budget", { timeout: 120_000 }, () => {
   });
 
   it("rejects duplicate indirect object headers exceeding INGEST_MAX_PDF_XREF_ENTRIES", async () => {
-    const duplicateHeaders = ascii(`%PDF-1.4\n${"1 0 obj 0 endobj\n".repeat(INGEST_MAX_PDF_XREF_ENTRIES + 1)}%%EOF\n`);
+    const duplicateHeaders = appendMinimalXref([`%PDF-1.4\n${"1 0 obj 0 endobj\n".repeat(INGEST_MAX_PDF_XREF_ENTRIES + 1)}`]);
     expect(await scanPdfObjects(duplicateHeaders)).toEqual({ ok: false, error: "too_large" });
     expect(await acroformToFiledPacket(duplicateHeaders)).toEqual({ ok: false, error: "too_large" });
   });

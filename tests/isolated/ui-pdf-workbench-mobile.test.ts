@@ -22,6 +22,7 @@ import {
 } from "../../src/ui/shared/pdf-zoom.js";
 import * as pdfLayout from "../../src/ui/upload/pdf-layout.js";
 import { actUntil } from "../helpers/act-settle.js";
+import { appendMinimalXref } from "../helpers/hardening-harness.js";
 import { ReturnResultsHarness } from "../helpers/return-results-harness.js";
 
 function setupDom() {
@@ -132,8 +133,8 @@ describe("Decoupled inline PDF workbench and mobile bottom sheet", () => {
     getDocument.mockReturnValueOnce(fakeA.task).mockReturnValueOnce(fakeB.task);
     stubPdfJs(getDocument);
 
-    const fileA = new Blob(["%PDF-1.4\npdf-w2\n%%EOF"], { type: "application/pdf" });
-    const fileB = new Blob(["%PDF-1.4\npdf-1099\n%%EOF"], { type: "application/pdf" });
+    const fileA = new Blob([appendMinimalXref(["%PDF-1.4\n% pdf-w2\n"])], { type: "application/pdf" });
+    const fileB = new Blob([appendMinimalXref(["%PDF-1.4\n% pdf-1099\n"])], { type: "application/pdf" });
     const pdfs = new Map<number, BrowserPdf>([
       [0, { name: "2025-W2-Primary.pdf", url: "blob:http://localhost:5173/w2", file: fileA }],
       [1, { name: "2025-1099-DIV.pdf", url: "blob:http://localhost:5173/div", file: fileB }],
