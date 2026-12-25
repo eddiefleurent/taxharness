@@ -284,7 +284,7 @@ describe("CI workflow structure: build split, single Bun-cache saver, and Vitest
         .trim()
         .split("\n");
       expect(restoreLines[0]).toBe(`${basePrefix}-`);
-      expect(restoreLines[1]).toBe(`test-cache-shard-${shard}-` + "$" + "{{ runner.os }}-");
+      expect(restoreLines[1]).toBe(`test-cache-shard-${shard}-\${{ runner.os }}-`);
     }
     const prPoppler = prSteps.find((step) => step.name === "Install Poppler for the offline return lab");
     expect(prPoppler?.if).toBe("$" + "{{ startsWith(matrix.lane, 'tests:') }}");
