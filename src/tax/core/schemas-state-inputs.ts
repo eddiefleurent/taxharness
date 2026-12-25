@@ -170,6 +170,9 @@ export const STATE_ADJUSTMENT_INPUT_FIELDS = {
   waOtherDeductionsCents: NonNegativeCentsSchema.optional().describe(
     "Other statutory Washington capital gains deductions (qualified family-owned small business, charitable), in integer cents.",
   ),
+  waMfsStandardDeductionCents: NonNegativeCentsSchema.optional().describe(
+    "Taxpayer's allocated share of the couple's combined Washington capital gains standard deduction under RCW 82.87.060(1) when filing MFS, in integer cents. Clamped to the annual combined deduction cap; defaults to 50% when omitted.",
+  ),
   waCapitalGainsConfirmed: z
     .boolean()
     .optional()

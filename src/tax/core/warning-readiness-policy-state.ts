@@ -341,6 +341,7 @@ export const STATE_WARNING_READINESS_POLICY = {
     reason: "Washington capital gains excise tax likely applies and is not calculated.",
     manualStep: "File the Washington Department of Revenue capital gains excise tax return and pay any tax due.",
   },
+  WA_CAPITAL_GAINS_MFS_DEDUCTION_SHARED: ADVISORY,
   WI_1NPR_SUBTRACTION_SOURCING_REVIEW: ADVISORY,
   WI_CDCC_FULL_YEAR_ONLY: ADVISORY,
   WI_EITC_FULL_YEAR_ONLY: ADVISORY,
