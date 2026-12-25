@@ -11,6 +11,7 @@ import {
   UNCOVERED_ANCHORED_ALLOWLIST,
 } from "../../formal/mutation/manifest-allowlist.ts";
 import { MUTATION_TARGETS, type Mutant } from "../../formal/mutation/mutants.ts";
+import { replayOracle, slicePayload } from "../../formal/mutation/oracles.ts";
 import { type Outcome, report } from "../../formal/mutation/report.ts";
 import {
   buildReverseTaxImportGraph,
@@ -370,6 +371,20 @@ describe("mutation gate strict semantic kill policy", () => {
     const equivOutcome: Outcome = { mutant: sampleMutant({ rel: target.rel }), killer: null, detail: "", anchor: null };
     expect(report([], [equivOutcome], false, [target])).toBe(0);
   });
+
+  it("fails closed when replay slicing selects a nonexistent payload key or empty slice", () => {
+    const payload = { qdcg: [{ mode: "cents" }], extraForms: { form8582Depreciation: [{ id: 1 }] } };
+    expect(slicePayload(payload, ["extraForms.form8582Depreciation"])).toEqual({
+      qdcg: [],
+      extraForms: { form8582Depreciation: [{ id: 1 }] },
+    });
+    expect(() => slicePayload(payload, ["extraForms.form4562ScheduleE"])).toThrow(/missing payload key extraForms\.form4562ScheduleE/);
+    expect(() => slicePayload(payload, ["nonexistentTopLevel"])).toThrow(/missing payload key nonexistentTopLevel/);
+    expect(() => slicePayload(payload, ["missingGroup.leaf"])).toThrow(/missing payload group missingGroup/);
+    expect(() => replayOracle("z3-replay", { payload, certified: { form8582Depreciation: [{}] }, gapCases: [] }, [])).toThrow(
+      /slice must not be empty/,
+    );
+  });
 });
 
 describe("shrink-only anchored coverage manifest", () => {
@@ -437,18 +452,18 @@ describe("shrink-only anchored coverage manifest", () => {
     const floorTargets = MUTATION_COVERAGE_FLOORS.targetCount;
     const floorCovered = MUTATION_COVERAGE_FLOORS.coveredAnchoredCount;
     const doc = [
-      `Current result: **${floorKillableStr}/${floorKillableStr}** killable live mutants across **${floorTargets} modules** (257 equivalent, **0 anchor-only** kills; \`${floorCovered}/134\` anchored modules covered).`,
+      `Current result: **${floorKillableStr}/${floorKillableStr}** killable live mutants across **${floorTargets} modules** (257 equivalent, **0 anchor-only** kills; \`${floorCovered}/135\` anchored modules covered).`,
       "Reference: https://example.invalid/forms/2025/2025-540nr-booklet.html",
     ].join("\n");
     const higherSummary: MutationSummary = {
       targetCount: floorTargets + 1,
-      anchoredCount: 130,
+      anchoredCount: 135,
       coveredAnchoredCount: floorCovered + 1,
       allowlistedCount: MUTATION_COVERAGE_FLOORS.maxAllowlistedCount - 1,
       generatedCount: floorKillable + 300,
       typeOnlyCount: 7,
       liveCount: floorKillable + 293,
-      equivalentCount: 277,
+      equivalentCount: 254,
       killableLiveCount: floorKillable + 16,
     };
     expect(checkMutationFloors(higherSummary)).toEqual([]);
@@ -467,7 +482,7 @@ describe("shrink-only anchored coverage manifest", () => {
     ]);
     expect(checkDocContent("formal/README.md", doc, regressedSummary)).toHaveLength(3);
 
-    const missingPolicyDoc = `Current result: **${floorKillableStr}/${floorKillableStr}** killable mutants across **${floorTargets} modules** (\`${floorCovered}/134\` anchored modules).`;
+    const missingPolicyDoc = `Current result: **${floorKillableStr}/${floorKillableStr}** killable mutants across **${floorTargets} modules** (\`${floorCovered}/135\` anchored modules).`;
     expect(checkDocContent("formal/README.md", missingPolicyDoc, higherSummary)).toEqual([
       "formal/README.md: missing 0 anchor-only kill policy statement",
     ]);

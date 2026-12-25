@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from z3 import And, BoolVal, If, Implies, Ints, IntVal, Not, Or, substitute
+from z3 import And, BoolVal, If, Implies, Ints, IntVal, Not, substitute
 
 from common import (
     ROUNDING_MODES, _line_nonneg, _max0, _min2, _round_div_rel, _round_nonneg, concrete_values,
 )
-
-FORM_1116_QDCG_EXCEPTION_THRESHOLD_CENTS = 2_000_000
+from form_1116_rate_groups import (
+    FORM_1116_QDCG_EXCEPTION_THRESHOLD_CENTS,
+    prove_form_1116_qdcg_and_rate_groups,
+)
 
 def form_1116_model(
     paid,
@@ -34,6 +36,8 @@ def form_1116_model(
     use_uncapped_qdcg_for_exception: bool = True,
     scale_qdcg_numerator: bool = True,
     scale_qdcg_denominator: bool = True,
+    scale_rate_25_28: bool = True,
+    zero_ww28_at_amt: bool = True,
 ):
     paid_l = _line_nonneg(paid, mode)
     prior_cf_l = _line_nonneg(_max0(prior_carryforward), mode)
@@ -59,9 +63,18 @@ def form_1116_model(
         uncapped_foreign_qdcg = _line_nonneg(_max0(qdcg["foreignQdcg"]), mode)
         foreign_qdcg = _min2(uncapped_foreign_qdcg, fi_l)
         stacking_base = _min2(ti_pos, _max0(qdcg["stackingBase"])) if "stackingBase" in qdcg else ti_pos
-        ww_pref = _min2(stacking_base, _max0(qdcg["worldwideNcg"]))
-        stack_ord = stacking_base - ww_pref
-        ww_non_pref = ti_pos - ww_pref
+        top_rate = qdcg.get("topRate", 37)
+        raw_ww25 = _max0(qdcg.get("worldwide25", IntVal(0)))
+        raw_ww28 = _max0(qdcg.get("worldwide28", IntVal(0)))
+        ww_25 = _min2(stacking_base, raw_ww25) if scale_rate_25_28 else IntVal(0)
+        if scale_rate_25_28 and (not zero_ww28_at_amt or top_rate != 28):
+            ww_28 = _min2(stacking_base - ww_25, raw_ww28)
+        else:
+            ww_28 = IntVal(0)
+        ww_pref = _min2(stacking_base - ww_25 - ww_28, _max0(qdcg["worldwideNcg"]))
+        total_ww_pref = ww_pref + ww_25 + ww_28
+        stack_ord = stacking_base - total_ww_pref
+        ww_non_pref = ti_pos - total_ww_pref
         l1 = qdcg["l1"]
         l2 = qdcg["l2"]
         rate_base = qdcg.get("rateBase", stack_ord)
@@ -71,17 +84,19 @@ def form_1116_model(
         # Return-level verdict when the caller knows it; else the direct-calculator proxy.
         exc = qdcg.get("exception", And(ww_20 == 0, exc_qdcg < FORM_1116_QDCG_EXCEPTION_THRESHOLD_CENTS))
         must_adjust = qdcg.get("mustAdjust", BoolVal(True))
-        qdcg_applied = And(must_adjust, ww_pref > 0, Not(exc)) if enforce_qdcg_exception else And(must_adjust, ww_pref > 0)
+        qdcg_applied = And(must_adjust, total_ww_pref > 0, Not(exc)) if enforce_qdcg_exception else And(must_adjust, total_ww_pref > 0)
         f20 = _min2(foreign_qdcg, ww_20)
         f15 = _min2(foreign_qdcg - f20, ww_15)
         f_ord = fi_l - foreign_qdcg
-        top_rate = qdcg.get("topRate", 37)
 
         def _scale_pref(amount, pct):
             return _round_nonneg(amount * pct, top_rate, mode)
 
         scaled_fi = _min2(fi_l, f_ord + _scale_pref(f15, 15) + _scale_pref(f20, 20))
-        scaled_ti = _min2(ti_pos, ww_non_pref + _scale_pref(ww_15, 15) + _scale_pref(ww_20, 20))
+        scaled_ti = _min2(
+            ti_pos,
+            ww_non_pref + _scale_pref(ww_15, 15) + _scale_pref(ww_20, 20) + _scale_pref(ww_25, 25) + _scale_pref(ww_28, 28),
+        )
         adj_fi = If(qdcg_applied, scaled_fi, fi_l) if scale_qdcg_numerator else fi_l
         adj_ti = If(And(qdcg_applied, qdcg.get("adjustLine18", True)), scaled_ti, ti_pos) if scale_qdcg_denominator else ti_pos
     net_fi = _max0(adj_fi - alloc_ded if related_expenses is None or not subtract_line_2 else adj_fi - exp_l - alloc_ded)
@@ -151,6 +166,8 @@ def form_1116_expected(case: dict) -> dict:
             "l1": IntVal(raw_qdcg["l1"]),
             "l2": IntVal(raw_qdcg["l2"]),
             "topRate": raw_qdcg.get("topRatePercent", 37),
+            **({"worldwide25": IntVal(raw_qdcg["worldwide25Cents"])} if "worldwide25Cents" in raw_qdcg else {}),
+            **({"worldwide28": IntVal(raw_qdcg["worldwide28Cents"])} if "worldwide28Cents" in raw_qdcg else {}),
             **({"stackingBase": IntVal(raw_qdcg["stackingBaseCents"])} if "stackingBaseCents" in raw_qdcg else {}),
         }
         if raw_qdcg is not None
@@ -317,76 +334,4 @@ def prove_form_1116(prove, expect_counterexample) -> None:
         [domain, uncapped_credit["ratioConstraints"], Not(uncapped_credit["allowedCreditCents"] <= uncapped_credit["limitationCents"])],
     )
 
-    fqdcg, ww_ncg, l1, l2 = Ints("fqdcg1116 wwncg1116 l11116 l21116")
-    qdcg_spec = {"foreignQdcg": fqdcg, "worldwideNcg": ww_ncg, "l1": l1, "l2": l2}
-    qdcg_domain = And(domain, fqdcg >= 0, ww_ncg >= 0, l1 > 0, l2 > l1)
-    for mode in ROUNDING_MODES:
-        uncapped_fq = _line_nonneg(fqdcg, mode)
-        ww_pref = _min2(_max0(ti), ww_ncg)
-        ww_ord = _max0(ti) - ww_pref
-        ww_20 = _max0(_max0(ti) - If(ww_ord > l2, ww_ord, l2))
-        by_rate = {}
-        for top_rate in (37, 28):
-            qm = form_1116_model(
-                paid, fi, ti, reg, mode, worldwide_gross=wg, deduction=ded,
-                qdcg={**qdcg_spec, "topRate": top_rate}, alloc_ratio_vars=(qa0, ra0), ratio_vars=(q0, r0),
-            )
-            by_rate[top_rate] = qm
-            prove(
-                f"form-1116 {mode} QDCG adjustment exception (uncapped) and exact 0/{top_rate}-15/{top_rate}-20/{top_rate} bounds",
-                [qdcg_domain, qm["ratioConstraints"], Not(And(
-                    qm["adjustedForeignPassiveIncomeCents"] >= 0,
-                    qm["adjustedForeignPassiveIncomeCents"] <= qm["foreignPassiveIncomeCents"],
-                    qm["adjustedWorldwideTaxableIncomeCents"] >= 0,
-                    qm["adjustedWorldwideTaxableIncomeCents"] <= qm["worldwideTaxableIncomeCents"],
-                    Implies(And(ww_20 == 0, uncapped_fq < FORM_1116_QDCG_EXCEPTION_THRESHOLD_CENTS), And(
-                        Not(qm["qdcgAdjustmentApplied"]),
-                        qm["adjustedForeignPassiveIncomeCents"] == qm["foreignPassiveIncomeCents"],
-                        qm["adjustedWorldwideTaxableIncomeCents"] == qm["worldwideTaxableIncomeCents"],
-                    )),
-                    Implies(And(ww_pref > 0, Or(ww_20 > 0, uncapped_fq >= FORM_1116_QDCG_EXCEPTION_THRESHOLD_CENTS)),
-                            qm["qdcgAdjustmentApplied"]),
-                    qm["limitationCents"] >= 0,
-                    qm["limitationCents"] <= qm["regularTaxCents"],
-                    qm["allowedCreditCents"] + qm["carryforwardOutCents"] == qm["foreignTaxPaidCents"] + qm["priorCarryforwardCents"],
-                ))],
-            )
-    capped_exc = form_1116_model(
-        paid, fi, ti, reg, "cents", worldwide_gross=wg, deduction=ded,
-        qdcg=qdcg_spec, alloc_ratio_vars=(qa0, ra0), ratio_vars=(q0, r0), use_uncapped_qdcg_for_exception=False,
-    )
-    expect_counterexample(
-        "form-1116 checking $20,000 QDCG exception against capped foreignQdcg instead of uncapped foreignQdcg",
-        [qdcg_domain, fi == 1_500_000, fqdcg == 2_500_000, ww_ncg == 2_500_000, ti == 10_000_000, l1 == 4_835_000, l2 == 53_340_000,
-         capped_exc["ratioConstraints"], Not(capped_exc["qdcgAdjustmentApplied"])],
-    )
-    no_exc = form_1116_model(
-        paid, fi, ti, reg, "cents", worldwide_gross=wg, deduction=ded,
-        qdcg=qdcg_spec, alloc_ratio_vars=(qa0, ra0), ratio_vars=(q0, r0), enforce_qdcg_exception=False,
-    )
-    ww_pref_e = _min2(_max0(ti), ww_ncg)
-    ww_ord_e = _max0(ti) - ww_pref_e
-    ww_20_e = _max0(_max0(ti) - If(ww_ord_e > l2, ww_ord_e, l2))
-    expect_counterexample(
-        "form-1116 ignoring the $20,000 QDCG adjustment exception",
-        [qdcg_domain, ww_20_e == 0, no_exc["foreignQdcgCents"] < FORM_1116_QDCG_EXCEPTION_THRESHOLD_CENTS,
-         no_exc["ratioConstraints"], no_exc["qdcgAdjustmentApplied"]],
-    )
-    no_num_scale = form_1116_model(
-        paid, fi, ti, reg, "cents", worldwide_gross=wg, deduction=ded,
-        qdcg=qdcg_spec, alloc_ratio_vars=(qa0, ra0), ratio_vars=(q0, r0), scale_qdcg_numerator=False,
-    )
-    expect_counterexample(
-        "form-1116 scaling Line 18 denominator without scaling Line 1a foreign QDCG numerator",
-        [qdcg_domain, ti <= l1, ww_ncg >= fi, fqdcg == fi, fi >= FORM_1116_QDCG_EXCEPTION_THRESHOLD_CENTS,
-         no_num_scale["ratioConstraints"], no_num_scale["adjustedForeignPassiveIncomeCents"] != 0],
-    )
-    no_den_scale = form_1116_model(
-        paid, fi, ti, reg, "cents", worldwide_gross=wg, deduction=ded,
-        qdcg=qdcg_spec, alloc_ratio_vars=(qa0, ra0), ratio_vars=(q0, r0), scale_qdcg_denominator=False,
-    )
-    expect_counterexample(
-        "form-1116 scaling foreign QDCG numerator without scaling Line 18 worldwide taxable income",
-        [qdcg_domain, ti > 0, ti <= l1, ww_ncg == ti, fqdcg >= FORM_1116_QDCG_EXCEPTION_THRESHOLD_CENTS,
-         no_den_scale["ratioConstraints"], no_den_scale["adjustedWorldwideTaxableIncomeCents"] != 0],
-    )
+    prove_form_1116_qdcg_and_rate_groups(prove, expect_counterexample, form_1116_model)

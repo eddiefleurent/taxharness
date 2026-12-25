@@ -26,9 +26,14 @@ import { runAstMutationChecks3 } from "./bun_sync_runner_ast_checks_3.js";
 import { runAstMutationChecks4 } from "./bun_sync_runner_ast_checks_4.js";
 import { runAstMutationChecks5 } from "./bun_sync_runner_ast_checks_5.js";
 import { runAstMutationChecks6 } from "./bun_sync_runner_ast_checks_6.js";
-import { runAstMutationChecks7 } from "./bun_sync_runner_ast_checks_7.js";
+import { foreignTaxCreditChecks } from "./bun_sync_runner_ast_checks_7.js";
+import { electiveDeferralsChecks } from "./bun_sync_runner_ast_checks_7a.js";
+import { specialAdjustmentsChecks } from "./bun_sync_runner_ast_checks_7b.js";
+import { iraDeductionChecks } from "./bun_sync_runner_ast_checks_7c.js";
+import { form4562Checks } from "./bun_sync_runner_ast_checks_7d.js";
 import { runAstMutationChecks8 } from "./bun_sync_runner_ast_checks_8.js";
 import { runAstMutationChecks9 } from "./bun_sync_runner_ast_checks_9.js";
+import { runAstMutationChecks10 } from "./bun_sync_runner_ast_checks_10.js";
 
 function assertEq(actual, expected, label) {
   if (actual !== expected) {
@@ -488,7 +493,12 @@ export function runAstMutationChecks(input) {
   runAstMutationChecks4(input);
   runAstMutationChecks5(input);
   runAstMutationChecks6();
-  runAstMutationChecks7();
+  foreignTaxCreditChecks();
+  electiveDeferralsChecks();
+  specialAdjustmentsChecks();
+  iraDeductionChecks();
+  form4562Checks();
   runAstMutationChecks8();
   runAstMutationChecks9();
+  runAstMutationChecks10();
 }

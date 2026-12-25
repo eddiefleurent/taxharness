@@ -44,6 +44,12 @@ def extra_form_cases(tables: list[dict]) -> dict[str, list[dict]]:
              "qdcg": {"foreignQdcgCents": 3_000_000, "worldwideNetCapitalGainCents": 3_000_000, "l1": 4_835_000, "l2": 53_340_000, "topRatePercent": 28, "stackingBaseCents": 10_000_000}},
             {"paid": 500_000, "foreignPassive": 3_000_000, "worldwideGross": 42_000_000, "deduction": 0, "worldwideTi": 42_000_000, "regularTax": 8_000_000,
              "qdcg": {"foreignQdcgCents": 3_000_000, "worldwideNetCapitalGainCents": 3_000_000, "l1": 4_835_000, "l2": 53_340_000, "topRatePercent": 28, "stackingBaseCents": 33_000_000}},
+            {"paid": 600_000, "foreignPassive": 4_000_000, "worldwideGross": 30_000_000, "deduction": 1_575_000, "worldwideTi": 28_425_000, "regularTax": 6_500_000,
+             "qdcg": {"foreignQdcgCents": 2_500_000, "worldwideNetCapitalGainCents": 4_000_000, "worldwide25Cents": 3_000_050, "worldwide28Cents": 2_000_050, "l1": 4_835_000, "l2": 53_340_000, "topRatePercent": 37}},
+            {"paid": 550_000, "foreignPassive": 3_500_000, "worldwideGross": 25_000_000, "deduction": 0, "worldwideTi": 25_000_000, "regularTax": 5_800_000,
+             "qdcg": {"foreignQdcgCents": 2_500_000, "worldwideNetCapitalGainCents": 3_000_000, "worldwide25Cents": 2_000_000, "worldwide28Cents": 4_000_000, "l1": 4_835_000, "l2": 53_340_000, "topRatePercent": 28, "stackingBaseCents": 20_000_000}},
+            {"paid": 350_000, "foreignPassive": 2_500_000, "worldwideGross": 20_000_000, "deduction": 0, "worldwideTi": 20_000_000, "regularTax": 4_200_000,
+             "qdcg": {"foreignQdcgCents": 2_000_000, "worldwideNetCapitalGainCents": 0, "worldwide25Cents": 3_000_000, "worldwide28Cents": 1_500_000, "l1": 4_835_000, "l2": 53_340_000, "topRatePercent": 37}},
             {"paid": 3_000_050, "foreignPassive": 30_000_050, "relatedExpenses": 24_000_050, "worldwideGross": 40_000_000, "deduction": 1_575_000, "worldwideTi": 13_900_000, "regularTax": 2_600_000},
             {"paid": 3_150_000, "foreignPassive": 7_000_050, "grossForeign": 20_000_050, "worldwideGross": 25_000_000, "deduction": 1_575_000, "worldwideTi": 10_425_000, "regularTax": 2_800_000},
             {"paid": 500_000, "foreignPassive": 2_000_000, "relatedExpenses": 1_900_000, "grossForeign": 60_000_000, "worldwideGross": 50_000_000, "deduction": 1_575_000, "worldwideTi": 9_000_000, "regularTax": 1_500_000},
@@ -159,6 +165,9 @@ def extra_form_cases(tables: list[dict]) -> dict[str, list[dict]]:
                 {"expenses": 600_000, "explicitBenefits": 0, "box10Benefits": 0, "qualifyingPersons": 1,
                  "mfsException": False, "primaryWages": 150_000, "primarySe": 0, "primaryHalfSe": 0, "primaryMonths": 5,
                  "spouseWages": 0, "spouseSe": 0, "spouseHalfSe": 0, "spouseMonths": 8, "agi": 4_000_000, "taxAfterFtc": 500_000},
+                {"expenses": 600_000, "explicitBenefits": 0, "box10Benefits": 100_000, "qualifyingPersons": 2,
+                 "mfsException": False, "primaryWages": 5_000_000, "primarySe": 0, "primaryHalfSe": 0, "primaryMonths": 0, "primaryFeie": 4_800_000,
+                 "spouseWages": 4_000_000, "spouseSe": 0, "spouseHalfSe": 0, "spouseMonths": 0, "spouseFeie": 3_900_000, "agi": 5_000_000, "taxAfterFtc": 500_000},
             ):
                 cases["form2441"].append({**row, **spec})
             for spec in (

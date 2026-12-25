@@ -358,8 +358,8 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
     rel: "src/tax/form-461.ts",
     slice: ["extraForms.form461"],
   },
-  { rel: "src/tax/form-8824-section121.ts", slice: ["extraForms.form8824"] },
-  { rel: "src/tax/trader-mtm.ts", slice: ["extraForms.traderMtm"] },
+  { rel: "src/tax/form-8824-section121.ts", slice: [] },
+  { rel: "src/tax/trader-mtm.ts", slice: [] },
   { rel: "src/tax/core/eic-params.ts", slice: ["extraForms.eic"] },
   {
     rel: "src/tax/schedule-8812-worksheet-b.ts",
@@ -371,6 +371,29 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
     excludeFunctions: {
       seBusinessWarnings: NON_COMPUTATIONAL_WARNINGS,
     },
+  },
+  {
+    rel: "src/tax/foreign-tax-credit.ts",
+    slice: ["extraForms.form1116", "extraForms.form1116Baskets"],
+  },
+  {
+    rel: "src/tax/form-4562.ts",
+    slice: ["extraForms.form8582Depreciation"],
+  },
+  {
+    rel: "src/tax/ira-deduction.ts",
+    slice: ["extraForms.magiAddBacks"],
+    excludeFunctions: {
+      formatIraExcessWarningMessage: NON_COMPUTATIONAL_WARNINGS,
+    },
+  },
+  {
+    rel: "src/tax/core/elective-deferrals.ts",
+    slice: ["worksheets.se"],
+  },
+  {
+    rel: "src/tax/special-adjustments.ts",
+    slice: ["extraForms.creditWaterfall"],
   },
 ];
 

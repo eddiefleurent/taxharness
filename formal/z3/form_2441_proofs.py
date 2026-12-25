@@ -30,15 +30,15 @@ def prove_form_2441(prove, expect_counterexample) -> None:
 
     (
         expenses, exp_ben, box10, box10_in_box1, qp, p_wages, p_se, p_half_se, p_months,
-        s_wages, s_se, s_half_se, s_months, tax_after_ftc,
+        s_wages, s_se, s_half_se, s_months, tax_after_ftc, p_feie, s_feie,
     ) = Ints(
-        "exp2441 eb2441 b102441 b10ib12441 qp2441 pw2441 pse2441 phs2441 pm2441 sw2441 sse2441 shs2441 sm2441 tax2441"
+        "exp2441 eb2441 b102441 b10ib12441 qp2441 pw2441 pse2441 phs2441 pm2441 sw2441 sse2441 shs2441 sm2441 tax2441 pfeie2441 sfeie2441"
     )
     mfs_ex = Bool("mfsex2441")
     domain = And(
         expenses >= 0, exp_ben >= 0, box10 >= 0, box10_in_box1 >= 0, qp >= 0,
-        p_wages >= 0, p_half_se >= 0, p_months >= 0, p_months <= 12,
-        s_wages >= 0, s_half_se >= 0, s_months >= 0, s_months <= 12,
+        p_wages >= 0, p_half_se >= 0, p_months >= 0, p_months <= 12, p_feie >= 0,
+        s_wages >= 0, s_half_se >= 0, s_months >= 0, s_months <= 12, s_feie >= 0,
     )
 
     for mode in ROUNDING_MODES:
@@ -55,13 +55,15 @@ def prove_form_2441(prove, expect_counterexample) -> None:
                 s_wages, s_se, s_half_se, s_months,
                 agi, tax_after_ftc, includes_spouse, excl_limit, 50, mfs_needs_ex,
                 FORM_2441_STAGES_2026_MFJ, mode, rate_override=IntVal(35),
-                box10_in_box1=box10_in_box1,
+                box10_in_box1=box10_in_box1, p_feie=p_feie, s_feie=s_feie,
             )
             deemed = If(qp >= 2, FORM_2441_DEEMED_TWO, If(qp == 1, FORM_2441_DEEMED_ONE, 0))
             prove(
-                f"form-2441 {mode} {label} caps, Box 10 Box-1 dedup, deemed-month overlap cap, earned-income limit, MFS gate, and nonrefundability",
+                f"form-2441 {mode} {label} caps, Box 10 Box-1 dedup, FEIE subtraction, deemed-month overlap cap, earned-income limit, MFS gate, and nonrefundability",
                 [domain, Not(And(
                     Implies(box10_in_box1 >= box10, live["employerDependentCareBenefitsCents"] == _line_nonneg(exp_ben, mode)),
+                    Implies(And(p_months == 0, p_feie >= _line_nonneg(p_wages, mode) + p_se), live["primaryEarnedIncomeCents"] == 0),
+                    Implies(And(BoolVal(includes_spouse), s_months == 0, s_feie >= _line_nonneg(s_wages, mode) + s_se), live["spouseEarnedIncomeCents"] == 0),
                     live["excludedEmployerBenefitsCents"] >= 0,
                     live["excludedEmployerBenefitsCents"] <= live["qualifyingExpensesCents"],
                     live["excludedEmployerBenefitsCents"] <= excl_limit,
@@ -206,4 +208,16 @@ def prove_form_2441(prove, expect_counterexample) -> None:
     expect_counterexample(
         "form-2441 double-using excluded expenses for the dependent care credit",
         [domain, reuse_exp["eligibleExpensesCents"] + reuse_exp["excludedEmployerBenefitsCents"] > reuse_exp["qualifyingExpensesCents"]],
+    )
+    no_feie = form_2441_model(
+        expenses, exp_ben, box10, qp, mfs_ex,
+        p_wages, p_se, p_half_se, p_months,
+        s_wages, s_se, s_half_se, s_months,
+        agi, tax_after_ftc, True, 500_000, 35, False,
+        FORM_2441_STAGES_LEGACY, "cents", rate_override=IntVal(20),
+        box10_in_box1=box10_in_box1, p_feie=p_feie, s_feie=s_feie, subtract_feie=False,
+    )
+    expect_counterexample(
+        "form-2441 ignoring excluded foreign earned income subtraction from earned income",
+        [domain, p_months == 0, p_wages > 0, p_se >= 0, p_feie >= p_wages + p_se, no_feie["primaryEarnedIncomeCents"] > 0],
     )

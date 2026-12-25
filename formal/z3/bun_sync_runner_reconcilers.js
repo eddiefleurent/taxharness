@@ -320,25 +320,45 @@ export function runReconcilers(extraForms) {
   });
 
   const form8863Merge = (extraForms.form8863Merge ?? []).map((c) => {
-    const mkStudent = (id, spec) => ({
-      id,
-      creditType: "aotc",
-      qualifiedExpensesCents: 400_000,
-      meetsAotcEligibility: true,
-      details:
-        spec.order === 0
-          ? { name: `Student ${spec.name}`, ssn: `000-00-000${spec.ssn}` }
-          : { ssn: `000-00-000${spec.ssn}`, name: `Student ${spec.name}` },
-    });
-    const baseStudents = Array.from({ length: c.baseCount }, (_, idx) =>
-      idx === 0 ? mkStudent("b-0", c.baseSample) : mkStudent(`b-${idx}`, { name: 100 + idx, ssn: 100 + idx, order: 0 }),
-    );
+    const mkStudent = (id, spec) => {
+      const nameField = spec.name > 0 ? { name: `Student ${spec.name}` } : {};
+      const ssnField = spec.ssn > 0 ? { ssn: `000-00-000${spec.ssn}` } : {};
+      const instField = { institution: `School ${spec.inst ?? 1}` };
+      return {
+        id,
+        creditType: (spec.cred ?? 0) === 0 ? "aotc" : "llc",
+        qualifiedExpensesCents: spec.exp ?? 400_000,
+        meetsAotcEligibility: true,
+        details:
+          spec.order === 0
+            ? { ...nameField, ...ssnField, ...instField }
+            : { ...instField, ...ssnField, ...nameField },
+      };
+    };
+    const baseInput =
+      c.baseCount === 0
+        ? undefined
+        : {
+            students: Array.from({ length: c.baseCount }, (_, idx) =>
+              idx === 0 ? mkStudent("b-0", c.baseSample) : mkStudent(`b-${idx}`, { name: 100 + idx, ssn: 100 + idx, order: 0 }),
+            ),
+          };
     const incomingStudents = c.incoming.map((spec, idx) => mkStudent(`i-${idx}`, spec));
     let overflow = false;
-    const merged = mergeForm8863({ students: baseStudents }, { students: incomingStudents }, () => {
-      overflow = true;
-    });
-    return { finalCount: merged?.students.length ?? 0, overflow };
+    let duplicateWarning = false;
+    let conflictWarning = false;
+    const merged = mergeForm8863(
+      baseInput,
+      { students: incomingStudents },
+      () => {
+        overflow = true;
+      },
+      (message) => {
+        if (message.includes("Kept multiple Form 8863 students")) duplicateWarning = true;
+        if (message.includes("Skipped a conflicting Form 1098-T record")) conflictWarning = true;
+      },
+    );
+    return { finalCount: merged?.students.length ?? 0, overflow, duplicateWarning, conflictWarning };
   });
 
   const pipelineDedupe = (extraForms.pipelineDedupe ?? []).map((c) => {

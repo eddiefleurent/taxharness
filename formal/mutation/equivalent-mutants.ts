@@ -1,4 +1,5 @@
 import { EQUIVALENT_MUTANTS_AST } from "./equivalent-mutants-ast.ts";
+import { EQUIVALENT_MUTANTS_BATCH7 } from "./equivalent-mutants-batch7.ts";
 import { EQUIVALENT_MUTANTS_EXPANDED } from "./equivalent-mutants-expanded.ts";
 
 const T = "src/tax/core/tapers.ts";
@@ -518,6 +519,7 @@ export const EQUIVALENT_MUTANTS: Readonly<Record<string, string>> = {
   ["src/tax/schedule-8812-worksheet-b.ts|hasSchedule8812WorksheetBCredits|const hasForm8396 = input.form8396 !== undefined && form8396CurrentYear !== undefined;|&&->||#1"]:
     "form8396CurrentYear is produced from input.form8396 by calculateForm8396CurrentYear and is defined exactly when input.form8396 is defined",
   ...EQUIVALENT_MUTANTS_AST,
+  ...EQUIVALENT_MUTANTS_BATCH7,
   ...EQUIVALENT_MUTANTS_EXPANDED,
 };
 
