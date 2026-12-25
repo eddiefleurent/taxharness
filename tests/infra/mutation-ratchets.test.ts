@@ -55,6 +55,16 @@ describe("probe ceilings, Z3-replay ratchets, and equivalence tiers", () => {
     expect(within.astCheckKills).toBe(3);
     expect(within.ceilingViolations).toEqual([]);
 
+    const sidecarOutcomes: Outcome[] = [
+      { mutant: sampleMutant({ id: "s-1", rel: target.rel, line: 20 }), killer: "federal-worksheets", detail: "mismatch", anchor: null },
+      { mutant: sampleMutant({ id: "s-2", rel: target.rel, line: 21 }), killer: "deduction-elections", detail: "mismatch", anchor: null },
+    ];
+    const sidecarEval = evaluateReport(sidecarOutcomes, [], [target], { [target.rel]: 0 });
+    expect(sidecarEval.survivors).toBe(0);
+    expect(sidecarEval.z3Certified).toBe(2);
+    expect(sidecarEval.astCheckKills).toBe(0);
+    expect(sidecarEval.ceilingViolations).toEqual([]);
+
     const missing = evaluateReport(probeOutcomes, [], [target], {});
     expect(missing.ceilingViolations).toEqual([
       "src/tax/form-8801.ts: missing ast-check kill ceiling in AST_CHECK_KILL_CEILINGS (observed 3 ast-check kill(s))",

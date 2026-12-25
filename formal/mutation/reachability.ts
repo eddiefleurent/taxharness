@@ -2,6 +2,8 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import type ts from "typescript5";
+import type { MutationTarget } from "./mutants.ts";
+import { CERTIFIED_SIDECAR_RUNNERS, type CertifiedSidecarSpec } from "./oracles.ts";
 
 let cachedTs: typeof ts | null = null;
 
@@ -370,15 +372,25 @@ export function listPayloadSectionKeys(payload: Record<string, unknown>): string
 
 export interface StaticReachability {
   gapReachableTargets: Set<string>;
+  sidecarReachableTargets?: Map<string, Set<string>>;
   sectionReachableTargets: Map<string, Set<string> | "all">;
   reloadFilesFor(targetRel: string): string[];
   isGapReachable(targetRel: string): boolean;
+  reachableSidecarsFor?(targetRel: string): string[];
   reachableSectionsFor(targetRel: string, allSections: readonly string[]): string[];
 }
 
-export function buildStaticReachability(root: string, allSections: readonly string[]): StaticReachability {
+export function buildStaticReachability(
+  root: string,
+  allSections: readonly string[],
+  sidecars: readonly CertifiedSidecarSpec[] = CERTIFIED_SIDECAR_RUNNERS,
+): StaticReachability {
   const graphs = buildRuntimeModuleGraphs(root);
-  const gapReachableTargets = transitiveClosure(graphs.forward, ["formal/z3/bun_sync_federal_gaps_sweep.js"]);
+  const sidecarReachableTargets = new Map<string, Set<string>>();
+  for (const spec of sidecars) {
+    sidecarReachableTargets.set(spec.id, transitiveClosure(graphs.forward, [spec.runnerPath]));
+  }
+  const gapReachableTargets = sidecarReachableTargets.get("gap-sweep") ?? new Set<string>();
   const sectionReachableTargets = new Map<string, Set<string> | "all">();
 
   for (const section of allSections) {
@@ -393,6 +405,7 @@ export function buildStaticReachability(root: string, allSections: readonly stri
   const reloadCache = new Map<string, string[]>();
   return {
     gapReachableTargets,
+    sidecarReachableTargets,
     sectionReachableTargets,
     reloadFilesFor(targetRel: string): string[] {
       let cached = reloadCache.get(targetRel);
@@ -404,6 +417,13 @@ export function buildStaticReachability(root: string, allSections: readonly stri
     },
     isGapReachable(targetRel: string): boolean {
       return gapReachableTargets.has(targetRel);
+    },
+    reachableSidecarsFor(targetRel: string): string[] {
+      const matched: string[] = [];
+      for (const spec of sidecars) {
+        if (sidecarReachableTargets.get(spec.id)?.has(targetRel)) matched.push(spec.id);
+      }
+      return matched;
     },
     reachableSectionsFor(targetRel: string, sections: readonly string[]): string[] {
       const fast: string[] = [];
@@ -418,4 +438,35 @@ export function buildStaticReachability(root: string, allSections: readonly stri
       return [...fast, ...slow];
     },
   };
+}
+
+export function evaluateTargetSliceReachability(
+  targets: readonly MutationTarget[],
+  reachability: StaticReachability,
+): string[] {
+  const errors: string[] = [];
+  for (const target of targets) {
+    if (target.slice.length === 0) {
+      const sidecars = reachability.reachableSidecarsFor
+        ? reachability.reachableSidecarsFor(target.rel)
+        : reachability.isGapReachable(target.rel)
+          ? ["gap-sweep"]
+          : [];
+      if (sidecars.length === 0) {
+        errors.push(`${target.rel}: empty slice is not reachable from any wired certified sidecar runner`);
+      }
+      continue;
+    }
+    for (const section of target.slice) {
+      const reach = reachability.sectionReachableTargets.get(section);
+      if (reach === undefined) {
+        errors.push(`${target.rel}: slice section "${section}" is missing from REPLAY_SECTION_ROOTS`);
+        continue;
+      }
+      if (reach !== "all" && !reach.has(target.rel)) {
+        errors.push(`${target.rel}: slice section "${section}" does not statically reach ${target.rel}`);
+      }
+    }
+  }
+  return errors;
 }

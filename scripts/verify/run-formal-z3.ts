@@ -51,7 +51,12 @@ export function runSingleCheck(spec: FormalCheckSpec, cwd = process.cwd()): Prom
     const stdoutChunks: Buffer[] = [];
     const stderrChunks: Buffer[] = [];
     const mergedEnv: NodeJS.ProcessEnv = { ...process.env, PYTHONDONTWRITEBYTECODE: "1", ...spec.env };
-    for (const key of ["TAXHARNESS_BUN_SYNC_CAPTURE", "TAXHARNESS_GAPS_SWEEP_CAPTURE"] as const) {
+    for (const key of [
+      "TAXHARNESS_BUN_SYNC_CAPTURE",
+      "TAXHARNESS_GAPS_SWEEP_CAPTURE",
+      "TAXHARNESS_FEDERAL_WORKSHEETS_CAPTURE",
+      "TAXHARNESS_DEDUCTION_ELECTIONS_CAPTURE",
+    ] as const) {
       const targetPath = mergedEnv[key];
       if (targetPath && targetPath.trim().length > 0) {
         mkdirSync(path.dirname(targetPath), { recursive: true });

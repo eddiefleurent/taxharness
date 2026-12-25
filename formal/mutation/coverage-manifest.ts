@@ -34,6 +34,11 @@ import {
   selectTargetConstants,
   selectTargetFunctions,
 } from "./mutants.ts";
+import {
+  buildStaticReachability,
+  evaluateTargetSliceReachability,
+  REPLAY_SECTION_ROOTS,
+} from "./reachability.ts";
 import { checkYearTableCoincidences } from "./year-coincidence-guards.ts";
 import { evaluateZ3TargetManifest, loadAnchoredFileVerification, loadZ3TaskModules } from "./z3-manifest-check.ts";
 import { Z3_TARGET_MANIFEST } from "./z3-target-manifest.ts";
@@ -247,6 +252,13 @@ function main(): void {
     process.exit(1);
   }
   console.log(`z3-manifest: ${Object.keys(Z3_TARGET_MANIFEST).length} formal/z3/ entries validated`);
+  const staticReachability = buildStaticReachability(repoRoot, Object.keys(REPLAY_SECTION_ROOTS));
+  const sliceReachabilityErrors = evaluateTargetSliceReachability(MUTATION_TARGETS, staticReachability);
+  if (sliceReachabilityErrors.length > 0) {
+    for (const err of sliceReachabilityErrors) console.error(`SLICE REACHABILITY ERROR: ${err}`);
+    process.exit(1);
+  }
+  console.log(`reachability: ${MUTATION_TARGETS.length} MUTATION_TARGETS slices statically verified`);
   const summary = computeMutationSummary(repoRoot, anchoredFiles);
   console.log(
     `summary: ${summary.targetCount} targets, ${summary.generatedCount} generated, ${summary.typeOnlyCount} type-only, ` +
