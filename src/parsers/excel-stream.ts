@@ -41,7 +41,7 @@ const YEAR_CELL_RE = /^(?:19|20)\d{2}$/;
 interface ActiveLotBlock {
   headerRowIndex: number;
   headerKey: string;
-  rawWidth: number;
+  rawHeaders: string[];
   effectiveCols: CapitalColumns;
   hasBox: boolean;
   appendBox: string | undefined;
@@ -110,6 +110,47 @@ export function createExcelWorkbookConsumer(options: ExcelImportOptions = {}) {
     for (const warning of active.warnings) result.warnings.push(warning);
   };
 
+  const openLotBlock = (row: string[], headerRowIndex: number, hasError: boolean): void => {
+    const headerCols = columnsFor(row);
+    if (isSplitGainsSummary(headerCols)) throw new Error("Spreadsheet contains position totals. Export the individual tax lots.");
+    const coverageColumn = headerCols.box >= 0 || headerCols.covered >= 0 || headerCols.noncovered >= 0;
+    const appendBox = box && !coverageColumn ? box : undefined;
+    const effectiveHeaders = appendBox !== undefined ? [...row, "Form 8949 Box"] : row;
+    const effectiveCols = appendBox !== undefined ? columnsFor(effectiveHeaders) : headerCols;
+    const explicitSource = context === "da" ? "crypto" : undefined;
+    const defaultSource = inferDefaultSource(effectiveCols, effectiveHeaders, [], broker, filename, explicitSource);
+    const section = createActiveSection(effectiveHeaders, effectiveCols, broker, defaultSource);
+    const currentSheetIndex = sheetIndex;
+    const currentLabel = label;
+    const lotOptions: CapitalRowsOptions = {
+      kind: "Spreadsheet",
+      ...(explicitSource ? { source: explicitSource } : {}),
+      rowLabel: (r) => `${currentLabel} row ${r + 1}`,
+      lotId: (source, r) => `xls-${source === "crypto" ? "crypto" : "lot"}-${currentSheetIndex + 1}-${r + 1}`,
+    };
+    activeLotBlock = {
+      headerRowIndex,
+      headerKey: row.join("\u0000").toLowerCase(),
+      rawHeaders: row,
+      effectiveCols,
+      hasBox: Boolean(box),
+      appendBox,
+      coverageColumn,
+      section,
+      lotOptions,
+      normalizeNegativeBasis: detectBrokerDialect(effectiveHeaders, broker, filename) === "ibkr",
+      blockContext: context,
+      lotStartIndex: result.capitalLots.length,
+      errorRows: hasError ? [headerRowIndex] : [],
+      warnings: [],
+      warnedMissingCoverage: new Set<ActiveSection>(),
+      sawDaBox: false,
+      blankLotIndices: [],
+      blankRowIndices: [],
+      blankDefaultedCovered: [],
+    };
+  };
+
   const processTextRow = (rowIndex: number, row: string[], hasError: boolean): void => {
     sheetIdentityCollector.observeRow(row);
     workbookIdentityCollector.observeRow(row);
@@ -124,6 +165,7 @@ export function createExcelWorkbookConsumer(options: ExcelImportOptions = {}) {
     const skipBanner = hasNumericProceeds && filledCount > 1 && !YEAR_CELL_RE.test(activeProceedsCell.trim());
     const banner = !hasError && !isHeader && !skipBanner ? detectBannerRow(filledCells, context === "da", singleTextRow) : undefined;
 
+    let reopen: { headers: string[]; headerRowIndex: number } | undefined;
     if (activeLotBlock) {
       if (isHeader) {
         if (row.join("\u0000").toLowerCase() !== activeLotBlock.headerKey) {
@@ -133,12 +175,14 @@ export function createExcelWorkbookConsumer(options: ExcelImportOptions = {}) {
           return;
         }
       } else if (banner && (banner.context || banner.box)) {
+        reopen = { headers: activeLotBlock.rawHeaders, headerRowIndex: activeLotBlock.headerRowIndex };
         flushLotBlock();
       } else {
         if (hasError) activeLotBlock.errorRows.push(rowIndex);
         if (filledCount <= 1) return;
         const active = activeLotBlock;
-        const padded = row.length < active.rawWidth ? [...row, ...Array<string>(active.rawWidth - row.length).fill("")] : row;
+        const padded =
+          row.length < active.rawHeaders.length ? [...row, ...Array<string>(active.rawHeaders.length - row.length).fill("")] : row;
         const preparedRow = active.appendBox !== undefined ? [...padded, active.appendBox] : padded;
         const { box: boxIdx, covered: covIdx, noncovered: noncovIdx } = active.effectiveCols;
         const rawBox = boxIdx >= 0 ? normalizeOptionalPlaceholder(preparedRow[boxIdx] ?? "", "box") : "";
@@ -210,50 +254,13 @@ export function createExcelWorkbookConsumer(options: ExcelImportOptions = {}) {
         pendingUnsupported = 0;
       }
       if (banner.box) box = banner.box;
+      if (reopen && (!titleContext || titleContext === "b" || titleContext === "da"))
+        openLotBlock(reopen.headers, reopen.headerRowIndex, false);
       return;
     }
 
     if (isHeader) {
-      const headerCols = columnsFor(row);
-      if (isSplitGainsSummary(headerCols)) {
-        throw new Error("Spreadsheet contains position totals. Export the individual tax lots.");
-      }
-      const coverageColumn = headerCols.box >= 0 || headerCols.covered >= 0 || headerCols.noncovered >= 0;
-      const appendBox = box && !coverageColumn ? box : undefined;
-      const effectiveHeaders = appendBox !== undefined ? [...row, "Form 8949 Box"] : row;
-      const effectiveCols = appendBox !== undefined ? columnsFor(effectiveHeaders) : headerCols;
-      const explicitSource = context === "da" ? "crypto" : undefined;
-      const defaultSource = inferDefaultSource(effectiveCols, effectiveHeaders, [], broker, filename, explicitSource);
-      const section = createActiveSection(effectiveHeaders, effectiveCols, broker, defaultSource);
-      const currentSheetIndex = sheetIndex;
-      const currentLabel = label;
-      const lotOptions: CapitalRowsOptions = {
-        kind: "Spreadsheet",
-        ...(explicitSource ? { source: explicitSource } : {}),
-        rowLabel: (r) => `${currentLabel} row ${r + 1}`,
-        lotId: (source, r) => `xls-${source === "crypto" ? "crypto" : "lot"}-${currentSheetIndex + 1}-${r + 1}`,
-      };
-      activeLotBlock = {
-        headerRowIndex: rowIndex,
-        headerKey: row.join("\u0000").toLowerCase(),
-        rawWidth: row.length,
-        effectiveCols,
-        hasBox: Boolean(box),
-        appendBox,
-        coverageColumn,
-        section,
-        lotOptions,
-        normalizeNegativeBasis: detectBrokerDialect(effectiveHeaders, broker, filename) === "ibkr",
-        blockContext: context,
-        lotStartIndex: result.capitalLots.length,
-        errorRows: hasError ? [rowIndex] : [],
-        warnings: [],
-        warnedMissingCoverage: new Set<ActiveSection>(),
-        sawDaBox: false,
-        blankLotIndices: [],
-        blankRowIndices: [],
-        blankDefaultedCovered: [],
-      };
+      openLotBlock(row, rowIndex, hasError);
       return;
     }
 
@@ -378,15 +385,11 @@ export function createExcelWorkbookConsumer(options: ExcelImportOptions = {}) {
     finish(): ExcelImportResult {
       if (!explicitBroker && pendingWorkbookPayerRecords.length > 0) {
         const workbookPayer = workbookIdentityCollector.resolvePayer();
-        if (workbookPayer) {
-          for (const record of pendingWorkbookPayerRecords) record.payer = workbookPayer;
-        }
+        if (workbookPayer) for (const record of pendingWorkbookPayerRecords) record.payer = workbookPayer;
       }
       if (options.incomeIdentities && pendingWorkbookIdentityRecords.length > 0) {
         const workbookIdentity = workbookIdentityCollector.resolve();
-        if (workbookIdentity) {
-          for (const record of pendingWorkbookIdentityRecords) options.incomeIdentities.set(record, workbookIdentity);
-        }
+        if (workbookIdentity) for (const record of pendingWorkbookIdentityRecords) options.incomeIdentities.set(record, workbookIdentity);
       }
       if (!result.capitalLots.length && !result.form1099Divs.length && !result.form1099Ints.length && !incomeRowsSeen) {
         throw new Error("Spreadsheet has no 1099-B lot table and no 1099-DIV or 1099-INT box rows");
