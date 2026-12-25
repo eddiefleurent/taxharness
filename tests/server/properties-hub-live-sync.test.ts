@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { dispatchWorkspaceTool } from "../../src/mcp/workspace/tools.js";
 import { createApp } from "../../src/server/app.js";
+import { hubEventWatcherSnapshot } from "../../src/server/hub-events.js";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import type { HubSyncApi } from "../../src/ui/hub/hub-client.js";
 import { createHubSync, type HubSyncStatus } from "../../src/ui/hub/hub-sync.js";
@@ -96,12 +97,7 @@ function readEvents(response: Response) {
   return { next, reader, raw: () => raw };
 }
 
-const liveHandles = () => process.getActiveResourcesInfo().filter((kind) => kind === "FSEventWrap" || kind === "Timeout").length;
-
-async function handlesSettleAt(expected: number): Promise<number> {
-  for (let round = 0; round < 40 && liveHandles() > expected; round++) await new Promise((resolve) => setImmediate(resolve));
-  return liveHandles();
-}
+const IDLE_SNAPSHOT = { active: false, subscribers: 0, hasWatcher: false, activeTimers: 0 };
 
 describe("Hub live sync: optimistic revision locking", () => {
   it("accepts a save only against the current head and otherwise answers 409 with the latest revision metadata", async () => {
@@ -188,7 +184,7 @@ describe("Hub live sync: revision event stream", () => {
 
   it("shares watchers per workspace and releases every watcher and timer when readers cancel or requests abort", async () => {
     const hub = await createReturn();
-    const idle = await handlesSettleAt(0);
+    expect(hubEventWatcherSnapshot(hub.root, hub.id)).toEqual(IDLE_SNAPSHOT);
     for (const teardown of ["cancel", "abort"] as const) {
       const expectedInitial = teardown === "cancel" ? 1 : 2;
       const controllers = Array.from({ length: 4 }, () => new AbortController());
@@ -200,9 +196,7 @@ describe("Hub live sync: revision event stream", () => {
         expect(await events.next()).toMatchObject({ revision: expectedInitial });
         streams.push(events);
       }
-      const activeHandles = liveHandles();
-      expect(activeHandles).toBeGreaterThanOrEqual(idle + 2);
-      expect(activeHandles).toBeLessThan(idle + 8);
+      expect(hubEventWatcherSnapshot(hub.root, hub.id)).toMatchObject({ active: true, subscribers: 4, activeTimers: 2 });
       await mcpSetWages(hub.root, hub.id, teardown === "cancel" ? 6_111_111 : 6_222_222);
       const expectedRev = teardown === "cancel" ? 2 : 3;
       for (const events of streams) expect(await events.next()).toMatchObject({ workspaceId: hub.id, revision: expectedRev });
@@ -216,7 +210,7 @@ describe("Hub live sync: revision event stream", () => {
         for (const controller of controllers) controller.abort();
         for (const events of streams) expect(await events.next()).toBeNull();
       }
-      expect(await handlesSettleAt(idle)).toBeLessThanOrEqual(idle);
+      expect(hubEventWatcherSnapshot(hub.root, hub.id)).toEqual(IDLE_SNAPSHOT);
     }
     expect((await call(hub.root, "HEAD", `${hub.path}/events`)).status).toBe(200);
     const aborted = new AbortController();
@@ -224,12 +218,12 @@ describe("Hub live sync: revision event stream", () => {
     const abortedResponse = await call(hub.root, "GET", `${hub.path}/events`, undefined, { signal: aborted.signal });
     expect(abortedResponse.status).toBe(200);
     expect(await readEvents(abortedResponse).next()).toBeNull();
-    expect(await handlesSettleAt(idle)).toBeLessThanOrEqual(idle);
+    expect(hubEventWatcherSnapshot(hub.root, hub.id)).toEqual(IDLE_SNAPSHOT);
   });
 
   it("enforces per-workspace and global SSE caps with 429 and Retry-After across randomized connection lifecycles", async () => {
     const hubs = await Promise.all(Array.from({ length: 5 }, () => createReturn()));
-    const idle = await handlesSettleAt(0);
+    for (const target of hubs) expect(hubEventWatcherSnapshot(target.root, target.id)).toEqual(IDLE_SNAPSHOT);
     const assertTooMany = async (response: Response, root: string) => {
       expect(response.status).toBe(429);
       expect(response.headers.get("cache-control")).toBe("no-store");
@@ -267,7 +261,7 @@ describe("Hub live sync: revision event stream", () => {
     } finally {
       for (const { reader } of seededStreams) await reader.cancel();
     }
-    expect(await handlesSettleAt(idle)).toBeLessThanOrEqual(idle);
+    for (const target of hubs) expect(hubEventWatcherSnapshot(target.root, target.id)).toEqual(IDLE_SNAPSHOT);
 
     const stepArb = fc.record({
       op: fc.constantFrom("connect", "cancel", "abort", "head", "preAborted"),
@@ -325,7 +319,7 @@ describe("Hub live sync: revision event stream", () => {
             for (const item of bucket) await item.reader.cancel();
           }
         }
-        expect(await handlesSettleAt(idle)).toBeLessThanOrEqual(idle);
+        for (const target of hubs) expect(hubEventWatcherSnapshot(target.root, target.id)).toEqual(IDLE_SNAPSHOT);
       }),
       { numRuns: 12 },
     );
@@ -345,7 +339,8 @@ describe("Hub live sync: revision event stream", () => {
     );
     const hubBId = hubBCreated.entry.workspaceId;
     const hubBPath = `/api/hub/workspaces/${hubBId}`;
-    const idle = await handlesSettleAt(0);
+    expect(hubEventWatcherSnapshot(hubA.root, hubA.id)).toEqual(IDLE_SNAPSHOT);
+    expect(hubEventWatcherSnapshot(hubA.root, hubBId)).toEqual(IDLE_SNAPSHOT);
     const streamsA = [];
     const streamB = readEvents(await call(hubA.root, "GET", `${hubBPath}/events`));
     try {
@@ -366,7 +361,8 @@ describe("Hub live sync: revision event stream", () => {
 
       expect((await call(hubA.root, "DELETE", `${hubA.path}?revision=1`)).status).toBe(200);
       for (const events of streamsA) expect(await events.next()).toBeNull();
-      expect(await handlesSettleAt(idle + 4)).toBeLessThan(idle + 8);
+      expect(hubEventWatcherSnapshot(hubA.root, hubA.id)).toEqual(IDLE_SNAPSHOT);
+      expect(hubEventWatcherSnapshot(hubA.root, hubBId)).toMatchObject({ active: true, subscribers: 1, activeTimers: 2 });
       expect((await call(hubA.root, "GET", `${hubA.path}/events`)).status).toBe(404);
 
       const aliasRoot = join(mkdtempSync(join(tmpdir(), "taxharness-hub-alias-")), "workspaces");
@@ -395,14 +391,15 @@ describe("Hub live sync: revision event stream", () => {
       for (const events of streamsA) await events.reader.cancel();
       await streamB.reader.cancel();
     }
-    expect(await handlesSettleAt(idle)).toBeLessThanOrEqual(idle);
+    expect(hubEventWatcherSnapshot(hubA.root, hubA.id)).toEqual(IDLE_SNAPSHOT);
+    expect(hubEventWatcherSnapshot(hubA.root, hubBId)).toEqual(IDLE_SNAPSHOT);
   });
 
   it("closes active SSE streams and reclaims slots when a workspace directory is deleted on disk while still indexed", async () => {
     const hub = await createReturn(5_000_000);
     const others = await Promise.all(Array.from({ length: 4 }, () => createReturn()));
     const fifth = await createReturn();
-    const idle = await handlesSettleAt(0);
+    expect(hubEventWatcherSnapshot(hub.root, hub.id)).toEqual(IDLE_SNAPSHOT);
     const streams = [];
     const replacementStreams: Array<{ reader: ReadableStreamDefaultReader<Uint8Array> }> = [];
     try {
@@ -420,7 +417,7 @@ describe("Hub live sync: revision event stream", () => {
       rmSync(join(hub.root, hub.id), { recursive: true, force: true });
 
       for (const events of streams) expect(await events.next()).toBeNull();
-      expect(await handlesSettleAt(idle)).toBeLessThanOrEqual(idle);
+      expect(hubEventWatcherSnapshot(hub.root, hub.id)).toEqual(IDLE_SNAPSHOT);
       const listing = await (await call(hub.root, "GET", "/api/hub/workspaces")).json();
       expect(listing).toMatchObject({ households: [{ returns: [{ workspaceId: hub.id, state: "missing" }] }] });
       expect((await call(hub.root, "GET", `${hub.path}/events`)).status).toBe(404);
@@ -439,7 +436,8 @@ describe("Hub live sync: revision event stream", () => {
       for (const events of streams) await events.reader.cancel();
       for (const { reader } of replacementStreams) await reader.cancel();
     }
-    expect(await handlesSettleAt(idle)).toBeLessThanOrEqual(idle);
+    expect(hubEventWatcherSnapshot(hub.root, hub.id)).toEqual(IDLE_SNAPSHOT);
+    for (const other of others) expect(hubEventWatcherSnapshot(other.root, other.id)).toEqual(IDLE_SNAPSHOT);
   });
 
   it("is loopback-only and answers 404 for unknown, malformed or deleted returns", async () => {

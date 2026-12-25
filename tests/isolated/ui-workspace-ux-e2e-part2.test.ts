@@ -1,5 +1,5 @@
 import { act } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DRAFT_SAVE_DEBOUNCE_MS } from "../../src/ui/draft/use-debounced-draft-save.js";
 import { actUntil } from "../helpers/act-settle.js";
 import {
@@ -103,6 +103,7 @@ describe("Workspace UX e2e: local-only uploads, prior-1040 ingest, imported docu
 });
 describe("Workspace UX e2e: sample isolation and automatic replacement", () => {
   it("keeps sample data out of localStorage and replaces it with a clean real return on upload", async () => {
+    vi.useFakeTimers();
     const calls = stubNetwork([ingestPayload(false)]);
     const dom = await mountWorkspace();
     await click(buttonByText(dom, "Load Sample Return"));
@@ -111,7 +112,7 @@ describe("Workspace UX e2e: sample isolation and automatic replacement", () => {
     expect(q(dom, '[data-testid="sample-return-banner"]').textContent).toContain("Sample return active.");
     expect(has(dom, '[data-testid="ingest-mode"]')).toBe(false);
     await act(async () => {
-      await new Promise((r) => setTimeout(r, DRAFT_SAVE_DEBOUNCE_MS + 80));
+      await vi.advanceTimersByTimeAsync(DRAFT_SAVE_DEBOUNCE_MS + 80);
     });
     expect(draftStored(dom)).toBeNull();
 

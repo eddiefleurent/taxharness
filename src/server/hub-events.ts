@@ -29,6 +29,8 @@ interface SharedWorkspaceWatcher {
   readonly subscribers: Set<Subscriber>;
   lastRevision: RevisionRead;
   isClosed(): boolean;
+  hasWatcher(): boolean;
+  activeTimers(): number;
   checkRevision(): void;
   close(): void;
 }
@@ -133,6 +135,8 @@ function createSharedWatcher(key: string, root: string, workspaceId: string, ref
     if (watchers.get(key) === entry) watchers.delete(key);
     clearInterval(poll);
     clearInterval(heartbeat);
+    poll = undefined;
+    heartbeat = undefined;
     const currentWatcher = watcher;
     watcher = null;
     safeCloseWatcher(currentWatcher);
@@ -166,7 +170,15 @@ function createSharedWatcher(key: string, root: string, workspaceId: string, ref
     broadcast(checkoffFrame);
   };
 
-  const entry: SharedWorkspaceWatcher = { subscribers, lastRevision, isClosed: () => closed, checkRevision, close };
+  const entry: SharedWorkspaceWatcher = {
+    subscribers,
+    lastRevision,
+    isClosed: () => closed,
+    hasWatcher: () => watcher !== null,
+    activeTimers: () => (poll !== undefined ? 1 : 0) + (heartbeat !== undefined ? 1 : 0),
+    checkRevision,
+    close,
+  };
 
   poll = setInterval(() => {
     checkRevision();
@@ -185,6 +197,23 @@ function createSharedWatcher(key: string, root: string, workspaceId: string, ref
 
 export function hubReturnExists(root: string, workspaceId: string): boolean {
   return readHubIndexAt(root).returns.some((entry) => entry.workspaceId === workspaceId) && hubRevisionEvent(root, workspaceId) !== null;
+}
+
+export function hubEventWatcherSnapshot(
+  root: string,
+  workspaceId: string,
+): { active: boolean; subscribers: number; hasWatcher: boolean; activeTimers: number } {
+  let key: string;
+  try {
+    key = watcherKey(hubWorkspaceRef(root, workspaceId), workspaceId);
+  } catch {
+    return { active: false, subscribers: 0, hasWatcher: false, activeTimers: 0 };
+  }
+  const existing = watchers.get(key);
+  if (existing === undefined || existing.isClosed()) {
+    return { active: false, subscribers: 0, hasWatcher: false, activeTimers: 0 };
+  }
+  return { active: true, subscribers: existing.subscribers.size, hasWatcher: existing.hasWatcher(), activeTimers: existing.activeTimers() };
 }
 
 export function closeHubEventStreams(root: string, workspaceId: string): void {

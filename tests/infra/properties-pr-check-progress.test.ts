@@ -113,11 +113,15 @@ describe("pr-check progress and bounded concurrency", () => {
 
   it("emits heartbeats with the latest output line while a command is running", async () => {
     const dir = tempDir();
+    const sentinel = join(dir, "heartbeat.done");
     const heartbeats: string[] = [];
-    const script = `process.stdout.write("working line\\n"); setTimeout(() => {}, 90);`;
+    const script = `const fs = require("node:fs"); process.stdout.write("working line\\n"); const timer = setInterval(() => { if (fs.existsSync(${JSON.stringify(sentinel)})) { clearInterval(timer); process.exit(0); } }, 10);`;
     const results = await executePlan(planOf([activeStep("slow", "lint", script)]), dir, {
-      heartbeatMs: 15,
-      onHeartbeat: (_step, _command, _elapsed, lastOutput) => heartbeats.push(lastOutput),
+      heartbeatMs: 20,
+      onHeartbeat: (_step, _command, _elapsed, lastOutput) => {
+        heartbeats.push(lastOutput);
+        if (lastOutput.includes("working line")) writeFileSync(sentinel, "ok");
+      },
     });
     expect(results[0]?.status).toBe("passed");
     expect(heartbeats.length).toBeGreaterThan(0);

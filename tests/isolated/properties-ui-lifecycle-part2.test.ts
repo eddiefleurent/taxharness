@@ -1,5 +1,5 @@
 import { act, createElement } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DEVICE_OWNER, draftKeyForOwner } from "../../src/ui/draft/draft-keys.js";
 import { DRAFT_SAVE_DEBOUNCE_MS } from "../../src/ui/draft/use-debounced-draft-save.js";
 import { Workspace } from "../../src/ui/workbench/Workspace.js";
@@ -26,17 +26,22 @@ describe("React StrictMode lifecycle: Workspace", () => {
     expect(net.calls).toHaveLength(0);
 
     expect(dom.container.textContent).not.toContain("Clear return");
-    await act(async () => {
-      findButton(dom.container, "Load Sample Return").click();
-    });
-    await flushMicrotasks();
-    expect(dom.container.textContent).toContain("Clear return");
-    expect(dom.container.textContent).toContain("4. File");
-    expect(dom.container.querySelector('[data-testid="draft-opt-in"]')).toBeNull();
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, DRAFT_SAVE_DEBOUNCE_MS + 20));
-    });
-    expect(dom.win.localStorage.getItem(draftKeyForOwner(DEVICE_OWNER))).toBeNull();
+    vi.useFakeTimers();
+    try {
+      await act(async () => {
+        findButton(dom.container, "Load Sample Return").click();
+      });
+      await flushMicrotasks();
+      expect(dom.container.textContent).toContain("Clear return");
+      expect(dom.container.textContent).toContain("4. File");
+      expect(dom.container.querySelector('[data-testid="draft-opt-in"]')).toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(DRAFT_SAVE_DEBOUNCE_MS + 20);
+      });
+      expect(dom.win.localStorage.getItem(draftKeyForOwner(DEVICE_OWNER))).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
 
     await makeSampleReady(dom.win, dom.container);
     await act(async () => (dom.container.querySelector('[data-testid="export-filing-pdf"]') as HTMLButtonElement).click());

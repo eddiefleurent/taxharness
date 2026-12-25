@@ -76,23 +76,42 @@ describe("QuickJS sandbox timeout with hung host calls", () => {
 
   it("does not charge worker start-up against the script's time limit", async () => {
     const script = `
+      import { Worker } from "node:worker_threads";
       import { CODE_LIMITS } from "./src/mcp/sandbox/code-execute.ts";
       import { runCodeInWorker } from "./src/mcp/sandbox/code-sandbox.ts";
+
+      let clockOffsetMs = 0;
+      const realDateNow = Date.now;
+      Date.now = () => realDateNow() + clockOffsetMs;
+
+      let releaseRun;
+      const runHeld = new Promise((resolve) => { releaseRun = resolve; });
+      const origPostMessage = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (message, ...rest) {
+        if (message && typeof message === "object" && message.type === "run") {
+          runHeld.then(() => origPostMessage.call(this, message, ...rest));
+          return;
+        }
+        return origPostMessage.call(this, message, ...rest);
+      };
+
       let called = 0;
       const host = {
         call: async () => { called += 1; return { ok: true, data: {} }; },
         search: async () => ({ ok: true, data: {} }),
       };
       const pending = runCodeInWorker('return await taxharness.call("taxharness_calculate", {});', host, { ...CODE_LIMITS, timeoutMs: 500 });
-      const until = Date.now() + 1_500;
-      while (Date.now() < until);
-      await pending;
-      console.log(JSON.stringify({ called }));
+      clockOffsetMs = 2_000;
+      releaseRun();
+      const result = await pending;
+      Date.now = realDateNow;
+      Worker.prototype.postMessage = origPostMessage;
+      console.log(JSON.stringify({ called, isError: Boolean(result.isError) }));
       process.exit(0);
     `;
     const run = await runBunScript(script);
     expect(run.code, run.stderr).toBe(0);
-    expect(JSON.parse(run.stdout.trim())).toEqual({ called: 1 });
+    expect(JSON.parse(run.stdout.trim())).toEqual({ called: 1, isError: false });
   }, 30_000);
 
   it("aborts the in-flight host.call signal before runCodeInWorker resolves on timeout", async () => {
