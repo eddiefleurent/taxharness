@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { parseExcel1099 } from "../../src/parsers/excel.js";
 import {
   createDateStyleLookup,
@@ -174,8 +174,34 @@ const SAMPLE_CUSTOM_CODES: ReadonlyArray<{ code: string; isDate: boolean }> = [
 ];
 
 describe("property: spreadsheet date-format memoization, style caps, and XML tag limits", () => {
-  it("matches an independent date-style oracle across randomized format tables and enforces table caps", () => {
-    expect(isDateFormat(164, `"${"x".repeat(MAX_FORMAT_CHARS - 12)}"yyyy-mm-dd`)).toBe(true);
+  it("matches an independent date-style oracle across randomized format tables, edge syntax, and table caps", () => {
+    const edgeCases: ReadonlyArray<[string, boolean]> = [
+      ["yyyy-mm-dd", true],
+      ["hh:mm:ss.000", true],
+      ["s.0s.00", true],
+      ["ss.00#", false],
+      ["ss.00.0", false],
+      ["0.00s", false],
+      ['"0"yyyy-mm-dd', true],
+      ['"a;b"yyyy-mm-dd;0.00', true],
+      ["0.00;yyyy-mm-dd", false],
+      ["yyyy\\0mm", true],
+      ['\\"yyyy"', true],
+      ['["a]yyyy', true],
+      ['"[a"yyyy', true],
+      ["[0]yyyy-mm-dd", true],
+      ["[".repeat(MAX_FORMAT_CHARS), false],
+      [`${"[".repeat(MAX_FORMAT_CHARS - 10)}yyyy-mm-dd`, true],
+      [`${"[".repeat(MAX_FORMAT_CHARS - 1)}0`, false],
+      [`"${"a".repeat(MAX_FORMAT_CHARS - 1)}`, false],
+      ["s".repeat(MAX_FORMAT_CHARS), true],
+      [`"${"x".repeat(MAX_FORMAT_CHARS - 12)}"yyyy-mm-dd`, true],
+      ["General", false],
+      ["  GENERAL  ", false],
+    ];
+    for (const [code, expected] of edgeCases) {
+      expect(isDateFormat(164, code), code.slice(0, 32)).toBe(expected);
+    }
     expect(() => isDateFormat(164, "m".repeat(MAX_FORMAT_CHARS + 1))).toThrow(WorkbookError);
     expect(() => createDateStyleLookup(new Array(MAX_CELL_STYLES + 1).fill(0), new Map())).toThrow(WorkbookError);
 
@@ -281,7 +307,7 @@ describe("property: spreadsheet date-format memoization, style caps, and XML tag
     expect(() => scanXml(overClosing, {})).toThrow(/closing tag exceeds the character limit/i);
   });
 
-  it("caps XLSX format length, format count, and style count while evaluating date styles once per format", async () => {
+  it("caps XLSX format length, format count, and style count while parsing adversarial unmatched-bracket formats cleanly", async () => {
     const overFormatCode = `<numFmts><numFmt numFmtId="164" formatCode='"${"x".repeat(MAX_FORMAT_CHARS - 1)}"'/></numFmts>`;
     await expect(readXlsx(buildXlsxArchive(overFormatCode))).rejects.toThrow(/number format exceeds the character limit/i);
 
@@ -291,33 +317,45 @@ describe("property: spreadsheet date-format memoization, style caps, and XML tag
     const tooManyXfs = Array.from({ length: MAX_CELL_STYLES + 1 }, () => '<xf numFmtId="0"/>').join("");
     await expect(readXlsx(buildXlsxArchive(`<cellXfs>${tooManyXfs}</cellXfs>`))).rejects.toThrow(/cell style limit/i);
 
-    const styles = ["0", "1", "2", "99", "-1", "bad"];
+    const unmatchedBrackets = "[".repeat(MAX_FORMAT_CHARS);
+    const repeatedSeconds = "s".repeat(MAX_FORMAT_CHARS);
+    const numFmtTags: string[] = [
+      `<numFmt numFmtId="164" formatCode='"${"x".repeat(MAX_FORMAT_CHARS - 12)}"yyyy-mm-dd'/>`,
+      '<numFmt numFmtId="165" formatCode="#,##0.00"/>',
+      `<numFmt numFmtId="166" formatCode="${unmatchedBrackets}"/>`,
+      `<numFmt numFmtId="167" formatCode="${repeatedSeconds}"/>`,
+    ];
+    for (let i = 4; i < MAX_NUMBER_FORMATS; i++) {
+      numFmtTags.push(`<numFmt numFmtId="${1000 + i}" formatCode="${unmatchedBrackets}"/>`);
+    }
+
+    const styles = ["0", "1", "2", "3", "4", "99", "-1", "bad"];
+    const expectedFlags = [true, true, false, false, true, false, false, false];
     const rows: string[] = [];
     for (let i = 0; i < 4_000; i++) {
       rows.push(`<row r="${i + 1}"><c r="A${i + 1}" s="${styles[i % styles.length]}"><v>${45000 + i}</v></c></row>`);
     }
     const validStyles =
-      '<cellXfs><xf numFmtId="164"/><xf numFmtId="14"/><xf numFmtId="165"/></cellXfs>' +
-      `<numFmts><numFmt numFmtId="164" formatCode='"${"x".repeat(MAX_FORMAT_CHARS - 12)}"yyyy-mm-dd'/><numFmt numFmtId="165" formatCode="#,##0.00"/></numFmts>`;
+      '<cellXfs><xf numFmtId="164"/><xf numFmtId="14"/><xf numFmtId="165"/><xf numFmtId="166"/><xf numFmtId="167"/></cellXfs>' +
+      `<numFmts>${numFmtTags.join("")}</numFmts>`;
     const archive = buildXlsxArchive(
       validStyles,
       `<?xml version="1.0" encoding="UTF-8"?><worksheet><sheetData>${rows.join("")}</sheetData></worksheet>`,
     );
 
-    const replaceSpy = vi.spyOn(String.prototype, "replace");
-    try {
-      const wb = await readXlsx(archive);
-      const longStringReplaces = replaceSpy.mock.contexts.filter((ctx) => typeof ctx === "string" && ctx.length >= MAX_FORMAT_CHARS - 100);
-      expect(longStringReplaces.length).toBeLessThanOrEqual(4);
-      const sample = wb.sheets[0]?.rows.slice(0, 6).map((r) => (r?.[0]?.kind === "number" ? r[0].date : null));
-      expect(sample).toEqual([true, true, false, false, false, false]);
-      expect(wb.sheets[0]?.rows).toHaveLength(4_000);
-    } finally {
-      replaceSpy.mockRestore();
+    const wb = await readXlsx(archive);
+    expect(wb.sheets[0]?.rows).toHaveLength(4_000);
+    for (let i = 0; i < 4_000; i++) {
+      expect(wb.sheets[0]?.rows[i]?.[0]).toEqual({
+        kind: "number",
+        value: 45000 + i,
+        raw: String(45000 + i),
+        date: expectedFlags[i % expectedFlags.length],
+      });
     }
   });
 
-  it("caps legacy BIFF8 XLS format length, format count, and style count while memoizing date styles", () => {
+  it("caps legacy BIFF8 XLS format length, format count, and style count while parsing adversarial unmatched-bracket formats cleanly", () => {
     const overLen = buildSingleSheetXls([biffFormat(164, "m".repeat(MAX_FORMAT_CHARS + 1))], []);
     expect(() => readXls(overLen)).toThrow(/number format exceeds the character limit/i);
 
@@ -328,21 +366,31 @@ describe("property: spreadsheet date-format memoization, style caps, and XML tag
     expect(() => readXls(buildSingleSheetXls(manyXfs, []))).toThrow(/cell style limit/i);
 
     const bigDate = `"${"x".repeat(MAX_FORMAT_CHARS - 12)}"yyyy-mm-dd`;
-    const globals = [biffXf(164), biffXf(14), biffXf(165), biffFormat(164, bigDate), biffFormat(165, "#,##0.00")];
+    const unmatchedFull = "[".repeat(MAX_FORMAT_CHARS);
+    const unmatchedFiller = "[".repeat(1024);
+    const globals: Uint8Array[] = [
+      biffXf(164),
+      biffXf(14),
+      biffXf(165),
+      biffXf(166),
+      biffXf(167),
+      biffFormat(164, bigDate),
+      biffFormat(165, "#,##0.00"),
+      biffFormat(166, unmatchedFull),
+      biffFormat(167, "s".repeat(MAX_FORMAT_CHARS)),
+    ];
+    for (let i = 4; i < MAX_NUMBER_FORMATS; i++) {
+      globals.push(biffFormat(1000 + i, unmatchedFiller));
+    }
+    const expectedFlags = [true, true, false, false, true, false];
     const cells: Uint8Array[] = [];
-    for (let r = 0; r < 4_000; r++) cells.push(biffNumber(r, 0, r % 4, 45000 + r));
+    for (let r = 0; r < 4_000; r++) cells.push(biffNumber(r, 0, r % expectedFlags.length, 45000 + r));
     const xls = buildSingleSheetXls(globals, cells);
 
-    const replaceSpy = vi.spyOn(String.prototype, "replace");
-    try {
-      const parsed = readXls(xls);
-      const longStringReplaces = replaceSpy.mock.contexts.filter((ctx) => typeof ctx === "string" && ctx.length >= MAX_FORMAT_CHARS - 100);
-      expect(longStringReplaces.length).toBeLessThanOrEqual(2);
-      const sample = parsed.sheets[0]?.rows.slice(0, 4).map((r) => (r?.[0]?.kind === "number" ? r[0].date : null));
-      expect(sample).toEqual([true, true, false, false]);
-      expect(parsed.sheets[0]?.rows).toHaveLength(4_000);
-    } finally {
-      replaceSpy.mockRestore();
+    const parsed = readXls(xls);
+    expect(parsed.sheets[0]?.rows).toHaveLength(4_000);
+    for (let r = 0; r < 4_000; r++) {
+      expect(parsed.sheets[0]?.rows[r]?.[0]).toEqual({ kind: "number", value: 45000 + r, date: expectedFlags[r % expectedFlags.length] });
     }
   });
 

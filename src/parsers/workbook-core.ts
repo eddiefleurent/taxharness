@@ -108,11 +108,82 @@ export function excelSerialToIso(serial: number, date1904 = false): string | und
 
 const BUILTIN_DATE_FORMATS = new Set([14, 15, 16, 17, 18, 19, 20, 21, 22, 27, 30, 36, 45, 46, 47, 50, 57]);
 
+function stripFormatSection(code: string): string {
+  const parts: string[] = [];
+  let start = 0;
+  let noMoreQuotes = false;
+  let noMoreCloseBracket = false;
+  for (let i = 0; i < code.length; ) {
+    const ch = code.charCodeAt(i);
+    if (ch === 59) {
+      parts.push(code.slice(start, i));
+      return parts.join("");
+    }
+    if (ch === 34 && !noMoreQuotes) {
+      const close = code.indexOf('"', i + 1);
+      if (close === -1) {
+        noMoreQuotes = true;
+        i++;
+      } else {
+        if (i > start) parts.push(code.slice(start, i));
+        i = close + 1;
+        start = i;
+      }
+      continue;
+    }
+    if (ch === 91 && !noMoreCloseBracket) {
+      const close = code.indexOf("]", i + 1);
+      if (close === -1) {
+        noMoreCloseBracket = true;
+        i++;
+      } else {
+        if (i > start) parts.push(code.slice(start, i));
+        i = close + 1;
+        start = i;
+      }
+      continue;
+    }
+    if (ch === 92 && i + 1 < code.length) {
+      const next = code.charCodeAt(i + 1);
+      if (next !== 10 && next !== 13 && next !== 0x2028 && next !== 0x2029) {
+        if (i > start) parts.push(code.slice(start, i));
+        i += 2;
+        start = i;
+        continue;
+      }
+    }
+    i++;
+  }
+  if (start === 0) return code;
+  if (start < code.length) parts.push(code.slice(start));
+  return parts.join("");
+}
+
 export function isDateFormat(formatId: number, code: string | undefined): boolean {
   if (code === undefined) return BUILTIN_DATE_FORMATS.has(formatId);
   if (code.length > MAX_FORMAT_CHARS) throw new WorkbookError("Spreadsheet number format exceeds the character limit");
-  const bare = code.replace(/"[^"]*"|\\.|\[[^\]]*\]/g, "").split(";")[0] ?? "";
-  return /[dmyhs]/i.test(bare) && !/^general$/i.test(bare.trim()) && !/[0#?]/.test(bare.replace(/s+\.0+/gi, ""));
+  const bare = stripFormatSection(code);
+  let hasDateToken = false;
+  for (let i = 0; i < bare.length; ) {
+    const ch = bare.charCodeAt(i);
+    if (ch === 35 || ch === 63) return false;
+    if (ch === 115 || ch === 83) {
+      hasDateToken = true;
+      let k = i + 1;
+      while (k < bare.length && (bare.charCodeAt(k) === 115 || bare.charCodeAt(k) === 83)) k++;
+      if (k + 1 < bare.length && bare.charCodeAt(k) === 46 && bare.charCodeAt(k + 1) === 48) {
+        k += 2;
+        while (k < bare.length && bare.charCodeAt(k) === 48) k++;
+      }
+      i = k;
+      continue;
+    }
+    if (ch === 48) return false;
+    const lower = ch | 32;
+    if (lower === 100 || lower === 109 || lower === 121 || lower === 104) hasDateToken = true;
+    i++;
+  }
+  return hasDateToken && bare.trim().toLowerCase() !== "general";
 }
 
 export function createDateStyleLookup(
