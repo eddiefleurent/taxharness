@@ -255,8 +255,15 @@ describe("CI workflow structure: build split, single Bun-cache saver, and Vitest
     const unitCacheKey = String(cacheStep?.with?.key ?? "");
     expect(unitCacheKey).toContain("hashFiles(");
     expect(unitCacheKey.endsWith("-$" + "{{ github.run_id }}-$" + "{{ github.run_attempt }}")).toBe(true);
+    const popplerFiles = [
+      "tests/isolated/parsers.test.ts",
+      "tests/pipeline/eval-pdf-vs-image.test.ts",
+      "tests/export/form-checksums.test.ts",
+      "tests/export/properties-2026-unpinned-voucher-upgrade.test.ts",
+      "tests/mcp/mcp-input-diagnostics.test.ts",
+    ];
     const popplerUnit = unitSteps.find((step) => step.name === "Install Poppler for the offline return lab");
-    expect(popplerUnit?.run).toContain("tests/isolated/parsers.test.ts");
+    for (const file of popplerFiles) expect(popplerUnit?.run).toContain(file);
     expect(popplerUnit?.run).toContain("shardTestFiles");
     const testStep = unitSteps.find((step) => step.name === "Unit tests and AcroForm contracts");
     expect(testStep?.run).toBe("make test TEST_SHARD=" + "$" + "{{ matrix.shard }}/4");
@@ -281,7 +288,7 @@ describe("CI workflow structure: build split, single Bun-cache saver, and Vitest
     }
     const prPoppler = prSteps.find((step) => step.name === "Install Poppler for the offline return lab");
     expect(prPoppler?.if).toBe("$" + "{{ startsWith(matrix.lane, 'tests:') }}");
-    expect(prPoppler?.run).toContain("tests/isolated/parsers.test.ts");
+    for (const file of popplerFiles) expect(prPoppler?.run).toContain(file);
     expect(prPoppler?.run).toContain("selectShardTests");
   });
 
