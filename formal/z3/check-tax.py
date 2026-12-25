@@ -133,6 +133,7 @@ _ZERO_ARG_TASKS = {
     "capital_deferral_sync": ("capital_deferral_sync_tasks", "prove_capital_deferral_sync"),
     "credit_carryover_sync": ("credit_carryover_sync_tasks", "prove_credit_carryover_sync"),
     "business_deductions_sync": ("business_deductions_sync_tasks", "prove_business_deductions_sync"),
+    "capital_assets_sync": ("capital_assets_sync_tasks", "prove_capital_assets_sync"),
 }
 
 _TABLE_ARG_TASKS = {
@@ -308,7 +309,7 @@ def main() -> int:
         ("federal_gaps_sweep", None),
         ("specialty_income_calculators", None),
         ("deduction_election_calculators", None),
-        ("oil_gas_fixed_point", None), ("business_loss_qbi_credit_calculators", None), ("form_collection_expansion", None), ("federal_state_allocations", None), ("core_federal_sync", None), ("credits_forms_sync", None), ("capital_deferral_sync", None), ("credit_carryover_sync", None), ("business_deductions_sync", None),
+        ("oil_gas_fixed_point", None), ("business_loss_qbi_credit_calculators", None), ("form_collection_expansion", None), ("federal_state_allocations", None), ("core_federal_sync", None), ("credits_forms_sync", None), ("capital_deferral_sync", None), ("credit_carryover_sync", None), ("business_deductions_sync", None), ("capital_assets_sync", None),
         ("form_8582", None),
         ("dependent_credits", None),
         ("form_8880", None),

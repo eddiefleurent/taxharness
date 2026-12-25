@@ -78,6 +78,15 @@ export const BUSINESS_DEDUCTIONS_SYNC_TARGETS = [
   "src/tax/se-benefits.ts",
 ] as const;
 
+export const CAPITAL_ASSETS_SYNC_TARGETS = [
+  "src/tax/capital-lot-context.ts",
+  "src/tax/crypto-1099da-lots.ts",
+  "src/tax/form-1099-da-reconcile.ts",
+  "src/tax/home-sale-exclusion.ts",
+  "src/tax/opportunity-zones.ts",
+  "src/tax/qsbs.ts",
+] as const;
+
 export const FORM_5329_TARGETS = [
   "src/tax/form-5329-ira-excess.ts",
   "src/tax/form-5329-part1.ts",
