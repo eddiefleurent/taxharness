@@ -58,9 +58,8 @@ export function pushIsoMergeWarnings(
   warningsList: Finding[],
 ): void {
   const lifecycle = new Set(iso.lifecycleWarnings);
-  for (const w of iso.warnings) {
+  for (const w of iso.warnings)
     warningsList.push({ code: lifecycle.has(w) ? "statement_lifecycle" : "iso_bargain_element_conflict", message: w.message });
-  }
 }
 
 export function applyMergedPriors(
@@ -82,9 +81,8 @@ export function applyMergedPriors(
   }
   const mergedPrior = mergePriorReturnSummaries(matchingPriors);
   const next = mergedPrior ? applyPriorReturnSummaryToInput(draft, mergedPrior.summary) : draft;
-  for (const warning of priorReturnConflictWarnings(mergedPrior)) {
+  for (const warning of priorReturnConflictWarnings(mergedPrior))
     warningsList.push({ code: "prior_return_conflict", message: warning.message });
-  }
   return mergedPrior ? { draft: next, priorReturnSummary: mergedPrior.summary } : { draft: next };
 }
 
@@ -108,14 +106,9 @@ export function mergeReconciledWithDraft(
       keptIncoming: merged.keptIncoming,
     });
     lifecycleWarnings.push(...life.warnings);
-    return {
-      records: life.records,
-      keptIncoming: life.keptIncoming,
-      skipped: merged.skipped,
-      skippedRecords: merged.skippedRecords,
-      supersededExisting: life.supersededExisting,
-      supersededIncoming: life.supersededIncoming,
-    };
+    const { records, keptIncoming, supersededExisting, supersededIncoming } = life;
+    const { skipped, skippedRecords } = merged;
+    return { records, keptIncoming, skipped, skippedRecords, supersededExisting, supersededIncoming };
   };
   const w2s = mergeWithLifecycle("w2s", draft.w2s, reconciled.w2s);
   const form1099Ints = mergeWithLifecycle("form1099Ints", draft.form1099Ints, reconciled.form1099Ints);
@@ -381,9 +374,8 @@ export function applyGlobalAssemblies(args: AssemblyArgs) {
     warningsList,
   });
   const countedSet = new Set<object>();
-  for (const state of docStates) {
+  for (const state of docStates)
     for (const target of resolveAppliedRecords(state.extracted, keptObjects, excluded, targetOf)) countedSet.add(target);
-  }
   const scheduleAAssemblyCount = scheduleAApplied && countedSet.size === 0 ? 1 : 0;
   const assemblyAppliedCount = (apply8863 ? 1 : 0) + (apply8962 ? 1 : 0) + scheduleAAssemblyCount + special.appliedCount;
   const assemblyAppliedByDoc = provenanceOutcome.assemblyAppliedByDoc.map((applied, i) => applied || Boolean(special.docApplied[i]));
