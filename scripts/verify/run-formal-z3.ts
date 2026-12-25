@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import type { FormalCacheSpec } from "./formal-cache.js";
 import { formalZ3CacheMap, hasDisallowedRetryOutput, isFormalCheckPassing, runWithFormalCache } from "./formal-cache-specs.js";
@@ -51,6 +51,12 @@ export function runSingleCheck(spec: FormalCheckSpec, cwd = process.cwd()): Prom
     const stdoutChunks: Buffer[] = [];
     const stderrChunks: Buffer[] = [];
     const mergedEnv: NodeJS.ProcessEnv = { ...process.env, PYTHONDONTWRITEBYTECODE: "1", ...spec.env };
+    for (const key of ["TAXHARNESS_BUN_SYNC_CAPTURE", "TAXHARNESS_GAPS_SWEEP_CAPTURE"] as const) {
+      const targetPath = mergedEnv[key];
+      if (targetPath && targetPath.trim().length > 0) {
+        mkdirSync(path.dirname(targetPath), { recursive: true });
+      }
+    }
     const timeoutMs = resolveCheckTimeoutMs(spec, mergedEnv);
     const killGraceMs = Math.max(1, Math.floor(spec.killGraceMs ?? DEFAULT_KILL_GRACE_MS));
 

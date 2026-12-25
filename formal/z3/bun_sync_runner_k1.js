@@ -182,7 +182,7 @@ function checkK1CharityPlacement() {
 }
 
 export function runScheduleK1(extraForms) {
-  checkK1CharityPlacement();
+  if ((extraForms.scheduleK1 ?? []).length > 0) checkK1CharityPlacement();
   return {
     scheduleK1: (extraForms.scheduleK1 ?? []).map(scheduleK1),
     k1SelfEmployment: (extraForms.k1SelfEmployment ?? []).map(k1SelfEmployment),

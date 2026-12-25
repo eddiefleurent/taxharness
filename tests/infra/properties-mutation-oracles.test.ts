@@ -9,12 +9,15 @@ import {
   GAP_RUNNER,
   gapSweepOracle,
   judge,
+  loadReplayCapture,
   type Oracle,
   type ProcResult,
   REPLAY_RUNNER,
   replayOracle,
   run,
 } from "../../formal/mutation/oracles.ts";
+import type { StaticReachability } from "../../formal/mutation/reachability.ts";
+import { instrumentBlockFunctions, type PristineCoverage, planMutantEvaluation } from "../../formal/mutation/worker-pool.ts";
 import { runAsyncProperty, runProperty, type SeededRng } from "../helpers/property-harness.js";
 
 const REPLAY: CertifiedReplay = { payload: { rows: [] }, certified: { rows: [] }, gapCases: [] };
@@ -292,5 +295,103 @@ describe("mutation oracle crash classification properties", () => {
     const oracle = replayOracle("z3-replay", REPLAY);
     expect(() => oracle.verdict({ ...proc("", 1), spawnError: "boom" })).toThrow(/spawn failed/);
     expect(() => oracle.verdict({ ...proc("", 1), signal: "SIGKILL" })).toThrow(/terminated by signal/);
+  });
+
+  it("prunes only unreachable or provably unexecuted sections while staying conservative for untracked symbols and unknown sections", () => {
+    const sections = ["qdcg", "worksheets.scheduleA", "extraForms.form8960", "extraForms.unknownFuture"] as const;
+    runProperty({
+      name: "planMutantEvaluation matches independent reachability and execution-prefix oracle",
+      runs: 80,
+      baseSeed: 0x9a1c_0de1,
+      generate: (rng) => ({
+        tracked: rng.bool(0.65),
+        gapStatic: rng.bool(0.5),
+        gapHit: rng.bool(0.5),
+        hasSlice: rng.bool(0.7),
+        staticMask: sections.map((_, i) => (i === 3 ? true : rng.bool(0.5))),
+        hitMask: sections.map(() => rng.bool(0.5)),
+      }),
+      check: (input) => {
+        const rel = "src/tax/sample.ts";
+        const fnName = input.tracked ? "blockFn" : "MODULE_CONST";
+        const fnKey = `${rel}|${fnName}`;
+        const slice = input.hasSlice ? ["qdcg"] : [];
+        const target = { rel, slice };
+        const reachability: StaticReachability = {
+          gapReachableTargets: input.gapStatic ? new Set([rel]) : new Set(),
+          sectionReachableTargets: new Map(
+            sections.map((section, idx) => [section, idx === 3 ? "all" : input.staticMask[idx] ? new Set([rel]) : new Set<string>()]),
+          ),
+          reloadFilesFor: () => [rel],
+          isGapReachable: (r) => input.gapStatic && r === rel,
+          reachableSectionsFor: (r, all) => all.filter((_, idx) => idx === 3 || (input.staticMask[idx] && r === rel)),
+        };
+        const executedBySection = new Map<string, Set<string>>();
+        sections.forEach((section, idx) => {
+          executedBySection.set(section, input.hitMask[idx] ? new Set([fnKey]) : new Set());
+        });
+        const coverage: PristineCoverage = {
+          instrumentedFnKeys: input.tracked ? new Set([fnKey]) : new Set(),
+          executedBySection,
+          executedByGapSweep: input.gapHit ? new Set([fnKey]) : new Set(),
+        };
+
+        const plan = planMutantEvaluation(target, fnName, sections, reachability, coverage);
+        const canHit = (idx: number) => !input.tracked || Boolean(input.hitMask[idx]);
+        expect(plan.slice).toEqual(input.hasSlice && canHit(0) ? ["qdcg"] : []);
+        expect(plan.runGap).toBe(input.gapStatic && (!input.tracked || input.gapHit));
+
+        const expectedRemaining = sections.filter((section, idx) => {
+          if (slice.includes(section)) return false;
+          const staticallyReachable = idx === 3 || Boolean(input.staticMask[idx]);
+          return staticallyReachable && canHit(idx);
+        });
+        expect([...plan.fastRemaining, ...plan.slowRemaining].sort()).toEqual([...expectedRemaining].sort());
+        expect(plan.slowRemaining).toEqual(expectedRemaining.filter((s) => s === "extraForms.form8960"));
+      },
+    });
+  });
+
+  it("instruments only block-bodied top-level functions and validates replay captures fail-closed", () => {
+    const source = [
+      "export const CONST = 42;",
+      "export const concise = (x: number) => x + 1;",
+      "export function blockFn(x: number): number {",
+      "  return x * 2;",
+      "}",
+      "const arrowBlock = (y: number) => {",
+      "  return y + CONST;",
+      "};",
+    ].join("\n");
+    const { text, instrumentedNames } = instrumentBlockFunctions("src/tax/demo.ts", source);
+    expect(instrumentedNames.sort()).toEqual(["arrowBlock", "blockFn"]);
+    expect(text).toContain('globalThis.__thHit?.("src/tax/demo.ts|blockFn")');
+    expect(text).toContain('globalThis.__thHit?.("src/tax/demo.ts|arrowBlock")');
+    expect(text).not.toContain('concise"');
+
+    const root = mkdtempSync(path.join(tmpdir(), "th-capture-load-"));
+    try {
+      const missing = path.join(root, "missing.json");
+      expect(loadReplayCapture(missing)).toBeNull();
+      const corrupt = path.join(root, "corrupt.json");
+      writeFileSync(corrupt, "{not-json");
+      expect(loadReplayCapture(corrupt)).toBeNull();
+      const badShape = path.join(root, "bad.json");
+      writeFileSync(badShape, JSON.stringify({ payload: [], certified: {} }));
+      expect(loadReplayCapture(badShape)).toBeNull();
+      const validReplay = path.join(root, "replay.json");
+      const validGap = path.join(root, "gap.json");
+      writeFileSync(validReplay, JSON.stringify({ payload: { qdcg: [] }, certified: { qdcg: [] } }));
+      writeFileSync(validGap, JSON.stringify([{ kind: "_salt" }]));
+      expect(loadReplayCapture(validReplay)).toEqual({ payload: { qdcg: [] }, certified: { qdcg: [] }, gapCases: [] });
+      expect(loadReplayCapture(validReplay, validGap)).toEqual({
+        payload: { qdcg: [] },
+        certified: { qdcg: [] },
+        gapCases: [{ kind: "_salt" }],
+      });
+      expect(loadReplayCapture(validReplay, missing)).toBeNull();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

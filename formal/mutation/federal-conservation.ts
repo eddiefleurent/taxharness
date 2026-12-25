@@ -1,7 +1,7 @@
 import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { certify, replayOracle, run } from "./oracles.ts";
+import { certify, loadReplayCapture, replayOracle, run } from "./oracles.ts";
 
 const mutations = [
   { file: "additional-medicare", key: "form8959", from: "seNetEarningsCents, -remainingThresholdCents", to: "seNetEarningsCents, -thresholdCents" },
@@ -17,7 +17,8 @@ const python = process.argv[2];
 if (!python) throw new Error("Missing Python interpreter");
 const scratch = mkdtempSync(path.join(tmpdir(), "taxharness-federal-conservation-"));
 try {
-  const replay = await certify(python, root, scratch);
+  const capturePath = process.env.TAXHARNESS_BUN_SYNC_CAPTURE;
+  const replay = (capturePath ? loadReplayCapture(capturePath) : null) ?? (await certify(python, root, scratch));
   for (const entry of ["src", "formal/z3", "package.json", "tsconfig.json"]) cpSync(path.join(root, entry), path.join(scratch, entry), { recursive: true });
   symlinkSync(path.join(root, "node_modules"), path.join(scratch, "node_modules"), "dir");
   symlinkSync(path.join(root, "config"), path.join(scratch, "config"), "dir");

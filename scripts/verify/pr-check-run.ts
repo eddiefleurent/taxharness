@@ -1,4 +1,6 @@
-import { availableParallelism } from "node:os";
+import { mkdtempSync, rmSync } from "node:fs";
+import { availableParallelism, tmpdir } from "node:os";
+import { join } from "node:path";
 import { allTestFiles } from "../../vitest-projects.js";
 import { type ConcurrencyGate, createConcurrencyGate } from "./concurrency-gate.js";
 import { failOnStderrEnv, runCommands, runTrackedCommand, type StepRun } from "./pr-check-commands.js";
@@ -46,6 +48,7 @@ interface ExecutionState {
   plan: PrCheckPlan;
   isCi: boolean;
   progress: PrCheckProgress;
+  z3CapturePath?: string;
   lightGate: ConcurrencyGate;
   promises: Map<string, Promise<PrCheckStepResult>>;
   affected: Map<string, AffectedPayload>;
@@ -230,15 +233,25 @@ function defaultLightConcurrency(): number {
 }
 
 export async function executePlan(plan: PrCheckPlan, root: string, options: ExecutePlanOptions = {}): Promise<PrCheckStepResult[]> {
+  const needsCapture =
+    process.env.TAXHARNESS_BUN_SYNC_CAPTURE === undefined &&
+    plan.steps.some((step) => step.kind === "formal-z3" && !step.skipped) &&
+    plan.steps.some((step) => step.kind === "formal-conservation" && !step.skipped);
+  const z3CaptureDir = needsCapture ? mkdtempSync(join(tmpdir(), "taxharness-z3-capture-")) : undefined;
   const state: ExecutionState = {
     root,
     plan,
     isCi: isCiEnvironment(),
     progress: options,
+    z3CapturePath: z3CaptureDir !== undefined ? join(z3CaptureDir, "replay-oracle.json") : undefined,
     lightGate: createConcurrencyGate(options.lightConcurrency ?? defaultLightConcurrency()),
     promises: new Map(),
     affected: new Map(),
     heavyQueue: Promise.resolve(),
   };
-  return Promise.all(plan.steps.map((step) => runStep(state, step)));
+  try {
+    return await Promise.all(plan.steps.map((step) => runStep(state, step)));
+  } finally {
+    if (z3CaptureDir !== undefined) rmSync(z3CaptureDir, { recursive: true, force: true });
+  }
 }

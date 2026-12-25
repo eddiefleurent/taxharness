@@ -68,7 +68,7 @@ function generateGraphWorld(rng: SeededRng): GraphWorld {
       const key = `${i}:${j}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      edges.push({ importer: files[i]!, imported: files[j]!, statementStyle: rng.int(0, 5), specifierStyle: rng.int(0, 2) });
+      edges.push({ importer: files[i]!, imported: files[j]!, statementStyle: rng.int(0, 8), specifierStyle: rng.int(0, 2) });
     }
   }
   return { files, edges };
@@ -80,6 +80,10 @@ function relativeSpecifier(importer: string, imported: string, style: number): s
   if (style === 0) return spec.replace(/\.ts$/, ".js");
   if (style === 1) return spec;
   return spec.replace(/\.ts$/, "");
+}
+
+function isTypeOnlyStyle(style: number): boolean {
+  return style === 1 || style === 3 || style === 6 || style === 7;
 }
 
 function importStatement(edge: ImportEdge, spec: string): string {
@@ -94,8 +98,14 @@ function importStatement(edge: ImportEdge, spec: string): string {
       return `export type { Shape } from "${spec}";`;
     case 4:
       return `export * from "${spec}";`;
-    default:
+    case 5:
       return `import "${spec}";`;
+    case 6:
+      return `import { type Shape } from "${spec}";`;
+    case 7:
+      return `export { type Shape } from "${spec}";`;
+    default:
+      return `import { type Shape, value } from "${spec}";`;
   }
 }
 
@@ -131,6 +141,7 @@ function writeGraphWorld(root: string, world: GraphWorld): void {
 function expectedReverseGraph(world: GraphWorld): Map<string, Set<string>> {
   const expected = new Map<string, Set<string>>();
   for (const edge of world.edges) {
+    if (isTypeOnlyStyle(edge.statementStyle)) continue;
     if (!isIndexedPath(edge.imported) || !isIndexedPath(edge.importer)) continue;
     let dependents = expected.get(edge.imported);
     if (!dependents) {

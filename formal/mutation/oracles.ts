@@ -66,7 +66,7 @@ export function run(command: string, args: string[], cwd: string, input = "", en
   });
 }
 
-const INFRA_ERROR_RE =
+export const INFRA_ERROR_RE =
   /Cannot find module|ResolveMessage|Failed to resolve|ENOENT|Unable to open|Unexpected token|ParseError/;
 
 function assertHealthyProcess(name: string, result: ProcResult): void {
@@ -86,6 +86,32 @@ function isCertifiedRows(value: unknown): value is Record<string, unknown[]> {
   return isRecord(value) && Object.values(value).every(Array.isArray);
 }
 
+export function loadReplayCapture(replayPath: string, gapPath?: string): CertifiedReplay | null {
+  if (!existsSync(replayPath)) return null;
+  let rawReplay: unknown;
+  try {
+    rawReplay = JSON.parse(readFileSync(replayPath, "utf8"));
+  } catch {
+    return null;
+  }
+  if (!isRecord(rawReplay) || !isRecord(rawReplay.payload) || !isCertifiedRows(rawReplay.certified)) {
+    return null;
+  }
+  let gapCases: unknown[] = [];
+  if (gapPath !== undefined) {
+    if (!existsSync(gapPath)) return null;
+    let rawGapCases: unknown;
+    try {
+      rawGapCases = JSON.parse(readFileSync(gapPath, "utf8"));
+    } catch {
+      return null;
+    }
+    if (!Array.isArray(rawGapCases)) return null;
+    gapCases = rawGapCases;
+  }
+  return { payload: rawReplay.payload, certified: rawReplay.certified, gapCases };
+}
+
 export async function certify(python: string, dir: string, scratch: string): Promise<CertifiedReplay> {
   const replayPath = path.join(scratch, "replay-oracle.json");
   const gapPath = path.join(scratch, "gap-oracle.json");
@@ -94,15 +120,11 @@ export async function certify(python: string, dir: string, scratch: string): Pro
   if (result.code !== 0 || !result.stdout.includes("RESULT ok") || !existsSync(replayPath) || !existsSync(gapPath)) {
     throw new Error(`pristine Z3 replay did not certify (exit ${result.code}):\n${result.stdout.slice(-2000)}${result.stderr.slice(-2000)}`);
   }
-  const rawReplay: unknown = JSON.parse(readFileSync(replayPath, "utf8"));
-  if (!isRecord(rawReplay) || !isRecord(rawReplay.payload) || !isCertifiedRows(rawReplay.certified)) {
-    throw new Error("invalid replay-oracle.json shape");
+  const captured = loadReplayCapture(replayPath, gapPath);
+  if (captured === null) {
+    throw new Error("invalid replay-oracle.json or gap-oracle.json shape");
   }
-  const rawGapCases: unknown = JSON.parse(readFileSync(gapPath, "utf8"));
-  if (!Array.isArray(rawGapCases)) {
-    throw new Error("invalid gap-oracle.json shape");
-  }
-  return { payload: rawReplay.payload, certified: rawReplay.certified, gapCases: rawGapCases };
+  return captured;
 }
 
 function errorLine(result: ProcResult): string {

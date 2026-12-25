@@ -1,0 +1,383 @@
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import type ts from "typescript5";
+
+let cachedTs: typeof ts | null = null;
+
+function loadTs(): typeof ts {
+  if (cachedTs === null) {
+    const mod: typeof ts = createRequire(import.meta.url)("typescript5");
+    cachedTs = mod;
+  }
+  return cachedTs;
+}
+
+export function extractRuntimeRelativeImports(fileName: string, text: string): string[] {
+  const tsMod = loadTs();
+  const kind = fileName.endsWith(".js") ? tsMod.ScriptKind.JS : tsMod.ScriptKind.TS;
+  const sf = tsMod.createSourceFile(fileName, text, tsMod.ScriptTarget.Latest, false, kind);
+  const specifiers: string[] = [];
+
+  for (const stmt of sf.statements) {
+    if (tsMod.isImportDeclaration(stmt) && tsMod.isStringLiteral(stmt.moduleSpecifier)) {
+      const spec = stmt.moduleSpecifier.text;
+      if (!spec.startsWith(".")) continue;
+      const clause = stmt.importClause;
+      if (!clause) {
+        specifiers.push(spec);
+        continue;
+      }
+      if (clause.isTypeOnly) continue;
+      if (!clause.name && clause.namedBindings && tsMod.isNamedImports(clause.namedBindings)) {
+        const elems = clause.namedBindings.elements;
+        if (elems.length > 0 && elems.every((el) => el.isTypeOnly)) continue;
+      }
+      specifiers.push(spec);
+    } else if (tsMod.isExportDeclaration(stmt) && stmt.moduleSpecifier && tsMod.isStringLiteral(stmt.moduleSpecifier)) {
+      const spec = stmt.moduleSpecifier.text;
+      if (!spec.startsWith(".")) continue;
+      if (stmt.isTypeOnly) continue;
+      if (stmt.exportClause && tsMod.isNamedExports(stmt.exportClause)) {
+        const elems = stmt.exportClause.elements;
+        if (elems.length > 0 && elems.every((el) => el.isTypeOnly)) continue;
+      }
+      specifiers.push(spec);
+    }
+  }
+
+  const visitDynamic = (node: ts.Node): void => {
+    if (
+      tsMod.isCallExpression(node) &&
+      node.expression.kind === tsMod.SyntaxKind.ImportKeyword &&
+      node.arguments.length >= 1
+    ) {
+      const first = node.arguments[0];
+      if (first && tsMod.isStringLiteral(first) && first.text.startsWith(".")) {
+        specifiers.push(first.text);
+      }
+    }
+    tsMod.forEachChild(node, visitDynamic);
+  };
+  visitDynamic(sf);
+
+  return specifiers;
+}
+
+function normalizeRel(root: string, filePath: string): string {
+  return path.relative(root, filePath).split(path.sep).join("/");
+}
+
+export function resolveModuleSpecifier(root: string, fromRel: string, specifier: string): string | null {
+  const baseDir = path.dirname(path.resolve(root, fromRel));
+  const rawBases = [path.resolve(baseDir, specifier)];
+  if (fromRel.startsWith("formal/z3/") && (specifier.startsWith("./src/") || specifier.startsWith("./formal/"))) {
+    rawBases.unshift(path.resolve(root, specifier.slice(2)));
+  }
+  for (const raw of rawBases) {
+    const candidates = [raw];
+    if (raw.endsWith(".js")) candidates.unshift(`${raw.slice(0, -3)}.ts`);
+    if (!path.extname(raw)) {
+      candidates.push(`${raw}.ts`, `${raw}.js`, path.join(raw, "index.ts"), path.join(raw, "index.js"));
+    }
+    for (const candidate of candidates) {
+      if (existsSync(candidate)) return normalizeRel(root, candidate);
+    }
+  }
+  return null;
+}
+
+const SKIP_DIRS = new Set(["__pycache__", "node_modules", "dist"]);
+
+function listCodeFiles(root: string, dirRel: string, excludeDirRels: ReadonlySet<string>): string[] {
+  const start = path.resolve(root, dirRel);
+  if (!existsSync(start)) return [];
+  const out: string[] = [];
+  const walk = (dir: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (SKIP_DIRS.has(entry.name)) continue;
+        if (excludeDirRels.has(normalizeRel(root, full))) continue;
+        walk(full);
+      } else if (entry.isFile() && (entry.name.endsWith(".ts") || entry.name.endsWith(".js"))) {
+        out.push(normalizeRel(root, full));
+      }
+    }
+  };
+  walk(start);
+  return out;
+}
+
+export interface ModuleImportGraphs {
+  forward: Map<string, Set<string>>;
+  reverse: Map<string, Set<string>>;
+}
+
+export function buildRuntimeModuleGraphs(root: string): ModuleImportGraphs {
+  const forward = new Map<string, Set<string>>();
+  const reverse = new Map<string, Set<string>>();
+  const exclude = new Set(["src/tax/states"]);
+  const files = [
+    ...listCodeFiles(root, "src/tax", exclude),
+    ...listCodeFiles(root, "src/pipeline", exclude),
+    ...listCodeFiles(root, "src/ai/native-pdf", exclude),
+    ...listCodeFiles(root, "formal/z3", exclude),
+  ];
+
+  for (const rel of files) {
+    const text = readFileSync(path.resolve(root, rel), "utf8");
+    let fwd = forward.get(rel);
+    if (!fwd) {
+      fwd = new Set<string>();
+      forward.set(rel, fwd);
+    }
+    for (const spec of extractRuntimeRelativeImports(rel, text)) {
+      const imported = resolveModuleSpecifier(root, rel, spec);
+      if (!imported) continue;
+      fwd.add(imported);
+      let rev = reverse.get(imported);
+      if (!rev) {
+        rev = new Set<string>();
+        reverse.set(imported, rev);
+      }
+      rev.add(rel);
+    }
+  }
+  return { forward, reverse };
+}
+
+export function transitiveClosure(graph: ReadonlyMap<string, ReadonlySet<string>>, seeds: readonly string[]): Set<string> {
+  const visited = new Set<string>();
+  const queue: string[] = [];
+  for (const seed of seeds) {
+    if (!visited.has(seed)) {
+      visited.add(seed);
+      queue.push(seed);
+    }
+  }
+  for (let i = 0; i < queue.length; i++) {
+    const current = queue[i];
+    if (current === undefined) continue;
+    const neighbors = graph.get(current);
+    if (!neighbors) continue;
+    for (const next of neighbors) {
+      if (!visited.has(next)) {
+        visited.add(next);
+        queue.push(next);
+      }
+    }
+  }
+  return visited;
+}
+
+const WAVE1_SHARED_ROOTS = ["src/tax/core/line-math.ts", "src/tax/core/params.ts"] as const;
+
+export const REPLAY_SECTION_ROOTS: Readonly<Record<string, readonly string[]>> = {
+  qdcg: ["src/tax/brackets.ts", "src/tax/core/params.ts"],
+  scheduleDWorksheet: ["src/tax/brackets.ts", "src/tax/core/params.ts"],
+  qbi: ["src/tax/form-8995a.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
+  carry: ["src/tax/schedule-d.ts", "src/tax/core/params.ts"],
+  tapers: ["src/tax/core/tapers.ts", "src/tax/core/money.ts"],
+  printedTariffs: ["src/tax/core/printed-tariff.ts"],
+  "worksheets.scheduleA": ["src/tax/schedule-a.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
+  "worksheets.form8582": ["src/tax/form-8582.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts", "src/tax/core/schemas.ts"],
+  "worksheets.hsa": ["src/tax/core/form-8889.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts", "src/tax/core/schemas.ts"],
+  "worksheets.dependent": [
+    "src/tax/dependent-credits.ts",
+    "src/tax/dependent-credits-special.ts",
+    "src/tax/core/params.ts",
+    "src/tax/core/line-math.ts",
+    "src/tax/core/schemas.ts",
+  ],
+  "worksheets.se": ["src/tax/core/self-employment.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts", "src/tax/core/schemas.ts"],
+  "extraForms.form1116": ["src/tax/credits.ts", "src/tax/core/line-math.ts"],
+  "extraForms.form1116Baskets": [
+    "src/tax/form-1116-baskets.ts",
+    "src/tax/form-1116-vintages.ts",
+    "src/tax/core/params.ts",
+    "src/tax/core/line-math.ts",
+    "src/tax/core/schemas.ts",
+  ],
+  "extraForms.form6251": ["src/tax/form-6251.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts", "src/tax/core/schemas.ts"],
+  "extraForms.form8606": ["src/tax/form-8606.ts", "src/tax/core/line-math.ts"],
+  "extraForms.retirement": ["src/tax/form-8606.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts", "src/tax/core/schemas.ts"],
+  "extraForms.form2210": ["src/tax/form-2210.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
+  "extraForms.form2441": ["src/tax/core/form-2441.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts", "src/tax/core/schemas.ts"],
+  "extraForms.obbb": ["src/tax/obbb-deductions.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts", "src/tax/core/schemas.ts"],
+  "extraForms.qbiMulti": [
+    "src/tax/form-8995a.ts",
+    "src/tax/qbi-shared-deductions.ts",
+    "src/tax/core/params.ts",
+    "src/tax/core/line-math.ts",
+    "src/tax/core/schemas.ts",
+  ],
+  "extraForms.form8582Activities": [
+    "src/tax/form-8582.ts",
+    "src/tax/core/params.ts",
+    "src/tax/core/line-math.ts",
+    "src/tax/core/schemas.ts",
+  ],
+  "extraForms.form461": ["src/tax/form-461.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
+  "extraForms.schedule8812WorksheetB": [
+    "src/tax/schedule-8812-worksheet-b.ts",
+    "src/tax/form-8396.ts",
+    "src/tax/individual-breaks.ts",
+    "src/tax/core/params.ts",
+    "src/tax/core/line-math.ts",
+    "src/tax/core/schemas.ts",
+  ],
+  "extraForms.formCollectionExpansion": ["src/tax/form-collection-expansion.ts", "src/tax/core/schemas.ts"],
+  "extraForms.form8962": ["src/tax/core/form-8962.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
+  "extraForms.socialSecurity": ["src/tax/core/social-security.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
+  "extraForms.nonJointSpouse": ["src/tax/non-joint-spouse-guards.ts"],
+  "extraForms.form8959": ["src/tax/additional-medicare.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
+  "extraForms.form8960": ["src/tax/core-engine.ts", "src/tax/federal-other-taxes.ts", "src/tax/form-4952.ts", "src/tax/core/schemas.ts"],
+  "extraForms.form8949": ["src/tax/core/capital-adjustments.ts"],
+  "extraForms.form8880": ["src/tax/individual-credits.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
+  "extraForms.form8863": ["src/tax/core/form-8863.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
+  "extraForms.form8839": ["src/tax/individual-credits.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
+  "extraForms.eic": ["src/tax/core/eic.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
+  "extraForms.creditWaterfall": [
+    "src/tax/core-engine.ts",
+    "src/tax/core/form-8962.ts",
+    "src/tax/core/individual-adjustments.ts",
+    "src/tax/form-8396.ts",
+    "src/tax/schedule-r.ts",
+    "src/tax/core/schemas.ts",
+  ],
+  "extraForms.form982": ["src/tax/form-982.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts", "src/tax/core/schemas.ts"],
+  "extraForms.form6781": ["src/tax/form-6781.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts", "src/tax/core/schemas.ts"],
+  "extraForms.section1244": ["src/tax/section-1244.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts", "src/tax/core/schemas.ts"],
+  "extraForms.nolCarryforward": [
+    "src/tax/nol-carryforward.ts",
+    "src/tax/engine.ts",
+    "src/tax/core/params.ts",
+    "src/tax/core/line-math.ts",
+    "src/tax/core/schemas.ts",
+  ],
+  "extraForms.form8615Worksheet": ["src/tax/form-8615-worksheet.ts", "src/tax/core/line-math.ts"],
+  "extraForms.form5329Part1": ["src/tax/form-5329-part1.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
+  "extraForms.form5329": [
+    "src/tax/form-5329.ts",
+    "src/tax/form-5329-ira-excess.ts",
+    "src/tax/core/params.ts",
+    "src/tax/core/line-math.ts",
+  ],
+  "extraForms.form1040x": ["src/tax/form-1040x.ts", "src/tax/engine.ts", "src/tax/core/schemas.ts"],
+  "extraForms.seBenefitsBusinesses": ["src/tax/se-benefits-businesses.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
+  "extraForms.magiAddBacks": [
+    "src/tax/core/individual-adjustments.ts",
+    "src/tax/ira-deduction.ts",
+    "src/tax/core/params.ts",
+    "src/tax/core/line-math.ts",
+  ],
+  "extraForms.washSaleChains": ["src/tax/wash-sale-chains.ts", "src/tax/wash-sale-ledger.ts"],
+  "extraForms.crypto1099daLots": ["src/tax/crypto-1099da-lots.ts", "src/tax/form-1099-da-reconcile.ts"],
+  "extraForms.equityCompReconciler": ["src/tax/equity-comp-reconciler.ts"],
+  "extraForms.form8949Allocation": ["src/tax/form-8949-allocation.ts", "src/tax/form-8949-boxes.ts", "src/tax/core/schemas.ts"],
+  "extraForms.pipelineCrossfoot": ["src/pipeline/crossfoot.ts", "src/ai/native-pdf/native-pdf-crossfoot.ts"],
+  "extraForms.pipelineDedupeLots": ["src/pipeline/dedupe-lots.ts"],
+  "extraForms.disabilityRetirement": [
+    "src/tax/disability-retirement.ts",
+    "src/tax/core/line-math.ts",
+    "src/tax/core/schemas.ts",
+  ],
+  "extraForms.form8582Depreciation": ["src/tax/form-8582-depreciation.ts", "src/tax/core/money.ts", "src/tax/core/schemas.ts"],
+  "extraForms.form8863Merge": ["src/tax/form-8863-merge.ts"],
+  "extraForms.pipelineDedupe": ["src/pipeline/dedupe.ts", "src/pipeline/dedupe-info-returns.ts", "src/tax/core/schemas.ts"],
+  "extraForms.washSaleRollover": ["src/tax/wash-sale-rollover.ts"],
+  "extraForms.priorPacketRollover": ["src/tax/prior-packet-rollover.ts"],
+  "extraForms.form7203": ["src/tax/form-7203.ts", "src/tax/core/schemas-pass-through.ts"],
+  "extraForms.form6198": ["src/tax/form-6198.ts"],
+  "extraForms.form8801": ["src/tax/form-8801.ts", "src/tax/core/line-math.ts"],
+  "extraForms.scheduleK1": ["src/tax/schedule-k1-routing.ts", "src/tax/core/schemas.ts"],
+  "extraForms.k1SelfEmployment": [
+    "src/tax/k1-self-employment.ts",
+    "src/tax/core/self-employment.ts",
+    "src/tax/core/params.ts",
+    "src/tax/core/line-math.ts",
+  ],
+  "extraForms.k1Qbi": ["src/tax/k1-qbi.ts"],
+  "extraForms.passThroughGains": [
+    "src/tax/pass-through-gains.ts",
+    "src/tax/core/params.ts",
+    "src/tax/core/line-math.ts",
+    "src/tax/core/schemas.ts",
+  ],
+  "extraForms.section904j": ["src/tax/section-904j.ts"],
+  "extraForms.form2555": ["src/tax/form-2555.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
+  "extraForms.foreignAssets": ["src/tax/foreign-assets.ts", "src/tax/core/params.ts", "src/tax/core/schemas.ts"],
+};
+
+const SLOW_SECTIONS = new Set(["extraForms.form8960", "extraForms.creditWaterfall", "extraForms.nolCarryforward"]);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function listPayloadSectionKeys(payload: Record<string, unknown>): string[] {
+  const keys: string[] = [];
+  for (const [k, v] of Object.entries(payload)) {
+    if (Array.isArray(v)) {
+      keys.push(k);
+    } else if (isRecord(v)) {
+      for (const [subKey, subVal] of Object.entries(v)) {
+        if (Array.isArray(subVal)) keys.push(`${k}.${subKey}`);
+      }
+    }
+  }
+  return keys;
+}
+
+export interface StaticReachability {
+  gapReachableTargets: Set<string>;
+  sectionReachableTargets: Map<string, Set<string> | "all">;
+  reloadFilesFor(targetRel: string): string[];
+  isGapReachable(targetRel: string): boolean;
+  reachableSectionsFor(targetRel: string, allSections: readonly string[]): string[];
+}
+
+export function buildStaticReachability(root: string, allSections: readonly string[]): StaticReachability {
+  const graphs = buildRuntimeModuleGraphs(root);
+  const gapReachableTargets = transitiveClosure(graphs.forward, ["formal/z3/bun_sync_federal_gaps_sweep.js"]);
+  const sectionReachableTargets = new Map<string, Set<string> | "all">();
+
+  for (const section of allSections) {
+    const roots = REPLAY_SECTION_ROOTS[section];
+    if (roots === undefined) {
+      sectionReachableTargets.set(section, "all");
+    } else {
+      sectionReachableTargets.set(section, transitiveClosure(graphs.forward, [...WAVE1_SHARED_ROOTS, ...roots]));
+    }
+  }
+
+  const reloadCache = new Map<string, string[]>();
+  return {
+    gapReachableTargets,
+    sectionReachableTargets,
+    reloadFilesFor(targetRel: string): string[] {
+      let cached = reloadCache.get(targetRel);
+      if (cached === undefined) {
+        cached = [...transitiveClosure(graphs.reverse, [targetRel])].sort();
+        reloadCache.set(targetRel, cached);
+      }
+      return cached;
+    },
+    isGapReachable(targetRel: string): boolean {
+      return gapReachableTargets.has(targetRel);
+    },
+    reachableSectionsFor(targetRel: string, sections: readonly string[]): string[] {
+      const fast: string[] = [];
+      const slow: string[] = [];
+      for (const section of sections) {
+        const reach = sectionReachableTargets.get(section);
+        if (reach === undefined || reach === "all" || reach.has(targetRel)) {
+          if (SLOW_SECTIONS.has(section)) slow.push(section);
+          else fast.push(section);
+        }
+      }
+      return [...fast, ...slow];
+    },
+  };
+}
