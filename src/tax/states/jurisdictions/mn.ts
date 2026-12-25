@@ -39,7 +39,7 @@ import {
 } from "../mn-tables.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { evaluateMnAmt } from "./mn-amt.js";
-import { minnesotaItemizedDeductionCents } from "./mn-itemized.js";
+import { minnesotaItemizedDeductionCents, minnesotaNonItemizerCharitableSubtractionCents } from "./mn-itemized.js";
 
 export { minnesotaStandardDeductionReductionCents } from "../mn-tables.js";
 
@@ -179,10 +179,6 @@ export const MN_STATE_MODULE: StateModule<"MN"> = {
     const ssSubtractionCents = math.line(mnSocialSecuritySubtractionCents(input, federal, math.applyRationalRate));
     const ptetAddbackCents = ptetAddbackForStateCents(input, "MN", math);
     const muni = stateMuniInterestSummary(input, "MN", math);
-    const fedModifiedAgiCents = Math.max(
-      0,
-      sumSafeCents([federal.agiCents, ptetAddbackCents, muni.outOfStateMuniInterestCents, -treasuryCents, -ssSubtractionCents]),
-    );
     const blindCount = Number(!!input.primaryBlind) + Number(isJointSpouseReturn(input) && !!input.spouseBlind);
     const age65AdditionalCents =
       (seniorCount(input) + blindCount) *
@@ -193,8 +189,25 @@ export const MN_STATE_MODULE: StateModule<"MN"> = {
     );
     const standardAmtCents = sumSafeCents([baseDeductionCents, -deductionReductionCents]);
     const itemizedAmt = minnesotaItemizedDeductionCents(input, federal, math);
-    const resolvedDeduction = resolveStateDeduction(input, standardAmtCents, itemizedAmt.deductionCents);
-    const standardDeductionCents = resolvedDeduction.deductionCents;
+    const potentialCharitableSubtractionCents = minnesotaNonItemizerCharitableSubtractionCents(input, federal, math);
+    const resolvedDeduction = resolveStateDeduction(
+      input,
+      sumSafeCents([standardAmtCents, potentialCharitableSubtractionCents]),
+      itemizedAmt.deductionCents,
+    );
+    const standardDeductionCents = resolvedDeduction.usedItemized ? itemizedAmt.deductionCents : standardAmtCents;
+    const charitableSubtractionCents = resolvedDeduction.usedItemized ? 0 : potentialCharitableSubtractionCents;
+    const fedModifiedAgiCents = Math.max(
+      0,
+      sumSafeCents([
+        federal.agiCents,
+        ptetAddbackCents,
+        muni.outOfStateMuniInterestCents,
+        -treasuryCents,
+        -ssSubtractionCents,
+        -charitableSubtractionCents,
+      ]),
+    );
     const depExemptionCents = mnDependentExemptionCents(input, federal.agiCents, math.applyRationalRate);
     const taxableIncomeCents = taxableAfter(fedModifiedAgiCents, sumSafeCents([standardDeductionCents, depExemptionCents]));
     const brackets = bracketTable(MN_BRACKET_EDGES[input.taxYear][input.filingStatus], MN_RATES);
@@ -272,6 +285,9 @@ export const MN_STATE_MODULE: StateModule<"MN"> = {
         ...additionLines,
         ["3", "US Treasury interest/dividends subtraction", treasuryCents],
         ...(ssSubtractionCents > 0 ? [["3a", "Minnesota Social Security subtraction", ssSubtractionCents] as const] : []),
+        ...(charitableSubtractionCents > 0
+          ? [["3b", "Minnesota charitable contribution subtraction (Schedule M1M)", charitableSubtractionCents] as const]
+          : []),
         [
           "4",
           resolvedDeduction.usedItemized ? "Minnesota itemized deductions (Schedule M1SA)" : "Minnesota standard deduction",

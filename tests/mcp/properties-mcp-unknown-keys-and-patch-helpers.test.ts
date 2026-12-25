@@ -113,6 +113,18 @@ describe("findUnknownKeys deep and record traversal", () => {
       { numRuns: 20 },
     );
   });
+
+  it("ignores Object.prototype keys like constructor and toString when formatting unknown-key hints", () => {
+    for (const protoKey of ["constructor", "toString", "valueOf", "hasOwnProperty"] as const) {
+      const payload = validatePayload({ ...BASE, [protoKey]: "unexpected" });
+      expect(payload.ok).toBe(false);
+      const issues = Issues.parse(payload.issues);
+      const message = issues.find((issue) => issue.path === protoKey)?.message ?? "";
+      expect(message).toContain(`Unknown field "${protoKey}"`);
+      expect(message).not.toContain("[native code]");
+      expect(message).not.toContain("function ");
+    }
+  });
 });
 
 describe("taxharness_workspace_patch collection hints and shallow merge", () => {

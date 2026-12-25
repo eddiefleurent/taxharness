@@ -230,11 +230,13 @@ const returnSchema = z.object({
     "wholeDollar uses the IRS tax table and is required for a filing-ready return; cents is an estimate that blocks filing readiness (CENTS_ESTIMATE). Defaults to cents.",
   ),
   state: StateCodeSchema.default("none").describe(
-    "Home state postal code, or none for no state return. Defaults to none when omitted, so set it explicitly when filing a state return.",
+    "Single full-year home state postal code, or none for no state return. Defaults to none when omitted. Ignored when partYearStates is set; list every state to calculate (including any full_year home state) inside partYearStates.",
   ),
   partYearStates: z
     .array(StateResidencySchema)
-    .describe("Part-year or nonresident state residency entries (one per state). Omit for a single full-year state.")
+    .describe(
+      "Multi-state, part-year, or nonresident residency entries (one per state). When set, partYearStates replaces full-year state — every state to calculate must be listed here (including any full_year home state). Omit for a single full-year state.",
+    )
     .min(1)
     .max(MAX_PART_YEAR_STATES)
     .refine(
@@ -266,7 +268,9 @@ const returnSchema = z.object({
     .describe("1099-B and crypto disposal lots for Form 8949 and Schedule D. Proceeds and basis are integer cents."),
   capitalAcquisitions: z.array(CapitalAcquisitionSchema).max(MAX_CAPITAL_LOTS).default([]),
   ...EQUITY_COMP_INPUT_FIELDS,
-  isoBargainElementCents: zeroCents,
+  isoBargainElementCents: zeroCents.describe(
+    "Total Incentive Stock Option (ISO) AMT bargain element in integer cents for Form 6251 line 2i: (FMV at exercise - exercise price) * shares held past year-end (exclude same-year disqualifying dispositions). Auto-summed from isoExercises when 0.",
+  ),
   privateActivityBondInterestCents: zeroCents,
   ...PRIVATE_ACTIVITY_BOND_INPUT_FIELDS,
   priorYearAmtCreditCents: zeroCents,

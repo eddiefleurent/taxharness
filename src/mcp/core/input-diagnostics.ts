@@ -176,6 +176,36 @@ export function unitSanityHints(input: TaxReturnInput): string[] {
   return hints;
 }
 
+export const STATE_SUPERSEDED_BY_PART_YEAR_CODE = "STATE_SUPERSEDED_BY_PART_YEAR_STATES";
+
+export function partYearStateSupersessionWarning(
+  input: Pick<TaxReturnInput, "state" | "partYearStates">,
+  existingWarnings: readonly { code: string }[] = [],
+): { code: string; message: string } | null {
+  const entries = input.partYearStates;
+  if (!entries || entries.length === 0 || input.state === "none") return null;
+  if (entries.some((entry) => entry.state === input.state)) return null;
+  if (existingWarnings.some((warning) => warning.code === "STATE_NOT_IN_PART_YEAR_STATES")) return null;
+  const listed = entries.map((entry) => entry.state).join(", ");
+  return {
+    code: STATE_SUPERSEDED_BY_PART_YEAR_CODE,
+    message: `partYearStates (${listed}) replaces full-year state (${input.state}), so no ${input.state} return is calculated. Add ${input.state} to partYearStates (e.g. residency: "full_year" or "part_year") to include it, or set state to "none".`,
+  };
+}
+
+export function mcpReturnWarnings<T extends { code: string; message: string }>(
+  input: Pick<TaxReturnInput, "state" | "partYearStates">,
+  warnings: readonly T[],
+): Array<{ code: string; message: string }> {
+  const extra = partYearStateSupersessionWarning(input, warnings);
+  return extra ? [...warnings, extra] : [...warnings];
+}
+
+export function stateScopeHints(input: Pick<TaxReturnInput, "state" | "partYearStates">): string[] {
+  const warning = partYearStateSupersessionWarning(input);
+  return warning ? [warning.message] : [];
+}
+
 const BLOCKER_FIELD_PATHS: ReadonlyMap<string, string> = new Map([
   ["W2_CODE_W_HSA_COVERAGE_MISSING", "hsa"],
   ["FORM_1099G_STATE_REFUND_REVIEW", "priorYearStateRefundWorksheet"],

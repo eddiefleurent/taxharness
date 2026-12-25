@@ -23,11 +23,14 @@ STATE_OSTC_ANCHORS: dict[str, list[str]] = {
     ],
     "src/tax/states/other-state-tax-credit.ts": [
         "apportionedTaxBeforeCreditsCents: otherDraft.taxPaidCents ?? otherDraft.apportionedTaxBeforeCreditsCents,",
+        "if (EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(otherRow.entry.state) || rule?.excludedSources?.has(otherRow.entry.state)) return;",
         "const explicitTaxPaid = baseExplicitTaxPaid !== undefined ? sumSafeCents([baseExplicitTaxPaid, eligiblePtetCents]) : undefined;",
         "const claimCap = remClaim.get(claimingRow.entry.state) ?? 0;",
         "const otherCap = explicitTaxPaid ?? Math.max(0, sumSafeCents([remOtherAvailable, ptetNetAdjustmentCents]));",
         "let creditCents = Math.max(0, Math.min(claimingTaxOnOverlap, otherTaxOnOverlap, claimCap, otherCap));",
         "remClaim.set(claimingRow.entry.state, sumSafeCents([claimCap, -creditCents]));",
+        "const incomeResidents = residents.filter((row) => !EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(row.entry.state));",
+        "const incomeNonresidents = nonresidents.filter((row) => !EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(row.entry.state));",
     ],
 }
 STATE_PTET_ANCHORS: dict[str, list[str]] = {

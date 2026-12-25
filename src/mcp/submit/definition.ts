@@ -16,6 +16,10 @@ const DOCUMENT_ITEM_PROPERTIES: Record<string, unknown> = {
   records: { type: "array" },
   priorYearForm1040: { type: "object" },
   ...Object.fromEntries(RECORD_ARRAY_KEYS.map((key) => [key, { type: "array" }])),
+  form3921s: {
+    type: "array",
+    description: "ISO AMT: corporation, exercisePricePerShareMicros, fmvPerShareAtExerciseMicros ($1=1000000), sharesTransferred (count)",
+  },
 };
 
 export const LOCAL_SUBMIT_EXTRACTION_TOOL: McpToolDefinition = {

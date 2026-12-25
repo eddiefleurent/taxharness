@@ -3,7 +3,14 @@ import { buildCalculationReceipts } from "../../tax/index.js";
 import type { ApportionedStateReturn, StateReturnResult } from "../../tax/states/client.js";
 import { CROSS_CHECK_TOOL, dispatchCrossCheck } from "./cross-check-tool.js";
 import { dispatchExportToolCall, EXPORT_TOOLS } from "./export-tools.js";
-import { findUnknownKeys, readinessReport, unitSanityHints, unknownKeyIssues } from "./input-diagnostics.js";
+import {
+  findUnknownKeys,
+  mcpReturnWarnings,
+  readinessReport,
+  stateScopeHints,
+  unitSanityHints,
+  unknownKeyIssues,
+} from "./input-diagnostics.js";
 import { validateIntent } from "./intent.js";
 import { dispatchInterview, INTERVIEW_TOOL } from "./interview-tool.js";
 import { labelsFrom, parseTaxInput } from "./parse-input.js";
@@ -106,18 +113,19 @@ function validateInput(rawArgs: unknown, limits?: ComplexityLimits): McpToolCall
   }
   const sanitize = createDiagnosticSanitizer(labels);
   const reviews = pendingExtractionReviews(rawArgs.input, parsed.data);
+  const hints = [...unitSanityHints(parsed.data), ...stateScopeHints(parsed.data)];
   try {
     return toolResult({
       ok: true,
       issues: [],
-      hints: unitSanityHints(parsed.data),
+      hints,
       ...withPendingExtractionReviews(readinessReport(parsed.data, calculateReturn(parsed.data), sanitize), reviews),
     });
   } catch {
     return toolResult({
       ok: true,
       issues: [],
-      hints: unitSanityHints(parsed.data),
+      hints,
       ...withPendingExtractionReviews(
         {
           filingReadiness: "draft",
@@ -184,7 +192,7 @@ function calculateInput(name: string, rawArgs: unknown, limits?: ComplexityLimit
     },
     states,
     ...passThroughSummary(f),
-    warnings: sanitizeDiagnostics(result.warnings, sanitizeMessage),
+    warnings: sanitizeDiagnostics(mcpReturnWarnings(parsed.data, result.warnings), sanitizeMessage),
     invariants: sanitizeDiagnostics(result.invariants, sanitizeMessage),
     ...withPendingExtractionReviews(readinessReport(parsed.data, result, sanitizeMessage), pendingExtractionReviews(rawInput, parsed.data)),
   });

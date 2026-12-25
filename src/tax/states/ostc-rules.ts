@@ -86,6 +86,8 @@ export const OSTC_RULES: Partial<Record<FilingStateCode, OstcRule>> = {
   WV: STATE_AGI_4DP,
 };
 
+export const EXCISE_ONLY_OSTC_EXCLUDED_SOURCES: ReadonlySet<FilingStateCode> = new Set(["WA"]);
+
 export function ostcRuleFor(state: FilingStateCode): OstcRule | undefined {
   return OSTC_RULES[state];
 }
