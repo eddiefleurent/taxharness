@@ -19,6 +19,8 @@ import {
   recordAnchorId,
   SCHEDULE_A_ANCHOR,
   UNREAD_PAGES_ANCHOR,
+  WA_CAPITAL_GAINS_CONFIRMED_ANCHOR,
+  WA_MFS_STANDARD_DEDUCTION_ANCHOR,
   warningAnchor,
 } from "../../src/ui/shared/review-targets.js";
 import { openSectionAndFocus } from "../../src/ui/upload/prior-return-ui.js";
@@ -214,6 +216,7 @@ const KNOWN_ENGINE_WARNING_CODES = [
   "W2_STATE_WITHHOLDING_WITHOUT_STATE",
   "WASH_SALE_EXCEEDS_LOSS",
   "WA_CAPITAL_GAINS_EXCISE_TAX",
+  "WA_CAPITAL_GAINS_MFS_DEDUCTION_SHARED",
   "WI_1NPR_SUBTRACTION_SOURCING_REVIEW",
   "WI_CDCC_FULL_YEAR_ONLY",
   "WI_EITC_FULL_YEAR_ONLY",
@@ -342,7 +345,10 @@ describe("Structured warning targets and fallback registry", () => {
       ["SUPPORTING_FORM_EXPORT_INCOMPLETE:8915-F", "review-section-tech"],
       ["SUPPORTING_FORM_EXPORT_INCOMPLETE:8853-C", "review-section-breaks"],
       ["SUPPORTING_FORM_EXPORT_INCOMPLETE:8283", SCHEDULE_A_ANCHOR],
+      ["WA_CAPITAL_GAINS_EXCISE_TAX", WA_CAPITAL_GAINS_CONFIRMED_ANCHOR],
+      ["WA_CAPITAL_GAINS_MFS_DEDUCTION_SHARED", WA_MFS_STANDARD_DEDUCTION_ANCHOR],
     ];
+    expect(WA_MFS_STANDARD_DEDUCTION_ANCHOR).not.toBe(WA_CAPITAL_GAINS_CONFIRMED_ANCHOR);
     for (const [code, anchor] of expected) expect(warningAnchor(code, SAMPLE_2025_INPUT)).toBe(anchor);
   });
 

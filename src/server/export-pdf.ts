@@ -83,19 +83,19 @@ export async function renderFilingPacketPdf(input: TaxReturnInput, options: Rend
   }
 
   const [{ calculateReturn }, exportMod] = await Promise.all([import("../tax/engine.js"), import("../export/index.js")]);
-  const sheetCount = exportMod.countForm8949Sheets(input);
-  const tooMany8949Sheets = (): FilingPacketPdfResult =>
+  const result = calculateReturn(input);
+  const sheetCount = exportMod.countForm8949Sheets(input, result);
+  const tooMany8949Sheets = (actualCount = sheetCount): FilingPacketPdfResult =>
     jsonError("too_many_form_8949_sheets", 413, {
-      sheetCount,
+      sheetCount: actualCount,
       maxSheets: exportMod.MAX_FORM_8949_PDF_SHEETS,
-      message: `Form 8949 requires ${sheetCount} PDF sheets (limit ${exportMod.MAX_FORM_8949_PDF_SHEETS}). Export TXF or the transfer sheet instead.`,
+      message: `Form 8949 requires ${actualCount} PDF sheets (limit ${exportMod.MAX_FORM_8949_PDF_SHEETS}). Export TXF or the transfer sheet instead.`,
     });
 
   if (form === "8949" && sheetCount > exportMod.MAX_FORM_8949_PDF_SHEETS) {
     return tooMany8949Sheets();
   }
 
-  const result = calculateReturn(input);
   const gate = evaluateExportReadiness(input, result, { parsedInput: input });
   if (!gate.ok) return { ok: false, error: EXPORT_BLOCKED_ERROR, response: gate.response };
 
@@ -124,7 +124,7 @@ export async function renderFilingPacketPdf(input: TaxReturnInput, options: Rend
       return jsonError("unsupported_pdf_form", 400);
     }
   } catch (error) {
-    if (error instanceof exportMod.Form8949SheetLimitError) return tooMany8949Sheets();
+    if (error instanceof exportMod.Form8949SheetLimitError) return tooMany8949Sheets(error.sheetCount);
     if (error instanceof exportMod.PdfPacketLimitError) {
       const payload = error.toPayload();
       return { ok: false, error: payload.error, response: Response.json(payload, { status: 413 }) };

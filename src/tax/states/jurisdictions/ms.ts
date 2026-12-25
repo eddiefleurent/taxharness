@@ -98,10 +98,7 @@ export const MS_STATE_MODULE: StateModule<"MS"> = {
     );
     const primaryAtLeast60 = isPrimaryAtLeastAge(input, 60) || isPrimaryAtLeastAge(input, 65);
     const spouseAtLeast60 = jointSpouse && (isSpouseAtLeastAge(input, 60) || isSpouseAtLeastAge(input, 65));
-    const retirementSubtractionCents = sumSafeCents([
-      primaryAtLeast60 ? primaryQualifiedRetirementCents : 0,
-      spouseAtLeast60 ? spouseQualifiedRetirementCents : 0,
-    ]);
+    const retirementSubtractionCents = sumSafeCents([primaryQualifiedRetirementCents, spouseQualifiedRetirementCents]);
     const under60NonEarlyRetirementCents = sumSafeCents([
       primaryAtLeast60 ? 0 : primaryQualifiedRetirementCents,
       spouseAtLeast60 ? 0 : spouseQualifiedRetirementCents,
@@ -213,7 +210,7 @@ export const MS_STATE_MODULE: StateModule<"MS"> = {
               {
                 code: "MS_UNDER60_RETIREMENT_REVIEW" as const,
                 message:
-                  "Mississippi exempts retirement income once the recipient has met the retirement plan requirements, even under age 60; this estimate taxes non-early retirement income for under-60 filers. Verify plan retirement-age and service requirements before filing.",
+                  "Mississippi exempts qualified non-early retirement income once the recipient has met the retirement plan requirements, regardless of age; this estimate exempts non-early retirement income for under-60 filers. Verify plan retirement-age and service requirements before filing.",
               },
             ]
           : []),

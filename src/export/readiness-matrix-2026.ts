@@ -3,10 +3,9 @@ import { federal as federal2026, stateTemplates as stateTemplates2026 } from "..
 import { sumSafeCents } from "../tax/core/money.js";
 import type { StateCode, TaxReturnInputDraft } from "../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../tax/engine.js";
-import { form8949Lots } from "../tax/index.js";
 import { PROVISIONAL_2026_PARAMS, type ProvisionalParamEntry, unconfirmedProvisionalParamsFor } from "../tax/states/provisional-params.js";
 import { hasOfficialAcroFormTemplates } from "./acroform-years.js";
-import { isScheduleDTriggered } from "./federal/capital-form-amounts.js";
+import { isScheduleDTriggered, scheduleDForm8949Lots } from "./federal/capital-form-amounts.js";
 import { type AttachableFederalFormKey, FEDERAL_ATTACHMENT_ORDER, isCoreAttachedFormKey } from "./federal/irs-attachment-order.js";
 import { supportingTemplateKey, triggeredSupportingForms } from "./federal/supporting-forms.js";
 import { parseExportInput } from "./parse-export-input.js";
@@ -328,7 +327,7 @@ function requiredFederalEntries(rawInput: TaxReturnInputDraft, result: TaxCalcul
   );
   if (scheduleBRequired(result)) triggered.add("f1040sb");
   if (isScheduleDTriggered(input, result)) triggered.add("f1040sd");
-  if (form8949Lots(input, result.federal.roundingMode).length > 0) triggered.add("f8949");
+  if (scheduleDForm8949Lots(input, result.federal).length > 0) triggered.add("f8949");
   if (result.federal.dependentCredits.schedule8812) triggered.add("f1040s8");
   const templateKeys = FEDERAL_ATTACHMENT_ORDER.filter((key) => triggered.has(key)).map((key) =>
     isCoreAttachedFormKey(key) ? key : supportingTemplateKey(key),

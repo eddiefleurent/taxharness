@@ -245,6 +245,19 @@ export function verifyWarningPolicyExhaustiveness(): number {
       assert.equal(confirmed.status, "ready", `Confirmable warning ${code} must clear when included in reviewedWarnings`);
       assert.deepEqual(confirmed.reasons, [], `Confirmable warning ${code} must not leave reasons when confirmed`);
       assert.equal(evaluateExportGate(withReviewed, withWarning).ok, true, `Confirmable warning ${code} must pass export gate when confirmed`);
+
+      if (isState) {
+        const onSecondary = withSecondaryStateWarningOnly(cleanResult, syntheticWarning, 0, 0);
+        const secBlocked = filingReadiness(cleanDraft, onSecondary);
+        assert.equal(secBlocked.status, "draft", `State confirmable warning ${code} on secondary stateReturns must force draft`);
+        assert.ok(secBlocked.reasons.some((r) => r.code === code && r.confirmable === true), `Secondary stateReturns ${code} missing confirmable reason`);
+        assert.equal(evaluateExportGate(cleanDraft, onSecondary).ok, false, `Secondary stateReturns ${code} must block export by default`);
+
+        const secConfirmed = filingReadiness(withReviewed, onSecondary);
+        assert.equal(secConfirmed.status, "ready", `Secondary stateReturns confirmable warning ${code} must clear when reviewed`);
+        assert.deepEqual(secConfirmed.reasons, [], `Secondary stateReturns confirmable warning ${code} must not leave reasons when confirmed`);
+        assert.equal(evaluateExportGate(withReviewed, onSecondary).ok, true, `Secondary stateReturns confirmable warning ${code} must pass export gate when confirmed`);
+      }
     } else {
       const withAdvisory = isState
         ? withPrimaryStateWarningOnly(cleanResult, syntheticWarning, cleanResult.state.taxableIncomeCents)
@@ -252,6 +265,13 @@ export function verifyWarningPolicyExhaustiveness(): number {
       const ready = filingReadiness(cleanDraft, withAdvisory);
       assert.equal(ready.status, "ready", `Advisory warning ${code} must not force draft`);
       assert.deepEqual(ready.reasons, [], `Advisory warning ${code} must not add readiness reasons`);
+
+      if (isState) {
+        const onSecondary = withSecondaryStateWarningOnly(cleanResult, syntheticWarning, 0, 0);
+        const secReady = filingReadiness(cleanDraft, onSecondary);
+        assert.equal(secReady.status, "ready", `Advisory state warning ${code} on secondary stateReturns must not force draft`);
+        assert.deepEqual(secReady.reasons, [], `Advisory state warning ${code} on secondary stateReturns must not add readiness reasons`);
+      }
     }
     checks++;
   }
@@ -278,58 +298,117 @@ function verifyUnknownWarningCodeFailClosed(cleanDraft: TaxReturnInputDraft, cle
   let checks = 0;
   const unknownCode = "UNCLASSIFIED_RUNTIME_WARNING_TEST";
   assert.equal(warningReadinessPolicy(unknownCode), undefined, "Test unknown warning code must be absent from WARNING_READINESS_POLICY");
-  const withUnknown = withFederalWarningOnly(cleanResult, { code: unknownCode, message: `Synthetic ${unknownCode}` });
-  const readiness = filingReadiness(cleanDraft, withUnknown);
-  assert.equal(readiness.status, "draft", "Unclassified runtime warning must force draft");
-  assert.ok(readiness.reasons.some((r) => r.code === unknownCode), "Unclassified runtime warning missing from reasons");
-  assert.equal(evaluateExportGate(cleanDraft, withUnknown).ok, false, "Unclassified runtime warning must block export");
-  assert.notEqual(
-    readiness.reasons.find((r) => r.code === unknownCode)?.confirmable,
-    true,
-    "Unclassified runtime warning must not be confirmable",
-  );
+  const warning = { code: unknownCode, message: `Synthetic ${unknownCode}` };
+  const placements: ReadonlyArray<readonly [string, TaxCalculationResult]> = [
+    ["federal", withFederalWarningOnly(cleanResult, warning)],
+    ["primary state", withPrimaryStateWarningOnly(cleanResult, warning, 0)],
+    ["secondary state", withSecondaryStateWarningOnly(cleanResult, warning, 0, 0)],
+  ];
   const withReviewed: TaxReturnInputDraft = { ...cleanDraft, reviewedWarnings: [unknownCode] };
-  const reviewedReadiness = filingReadiness(withReviewed, withUnknown);
-  assert.equal(reviewedReadiness.status, "draft", "Unclassified runtime warning with reviewedWarnings must force draft");
-  assert.ok(
-    reviewedReadiness.reasons.some((r) => r.code === unknownCode),
-    "Unclassified runtime warning with reviewedWarnings missing from reasons",
-  );
-  assert.equal(evaluateExportGate(withReviewed, withUnknown).ok, false, "Unclassified runtime warning with reviewedWarnings must block export");
-  checks++;
+  for (const [label, withUnknown] of placements) {
+    const readiness = filingReadiness(cleanDraft, withUnknown);
+    assert.equal(readiness.status, "draft", `Unclassified ${label} runtime warning must force draft`);
+    assert.ok(readiness.reasons.some((r) => r.code === unknownCode), `Unclassified ${label} runtime warning missing from reasons`);
+    assert.equal(evaluateExportGate(cleanDraft, withUnknown).ok, false, `Unclassified ${label} runtime warning must block export`);
+    assert.notEqual(
+      readiness.reasons.find((r) => r.code === unknownCode)?.confirmable,
+      true,
+      `Unclassified ${label} runtime warning must not be confirmable`,
+    );
+    const reviewedReadiness = filingReadiness(withReviewed, withUnknown);
+    assert.equal(reviewedReadiness.status, "draft", `Unclassified ${label} runtime warning with reviewedWarnings must force draft`);
+    assert.ok(
+      reviewedReadiness.reasons.some((r) => r.code === unknownCode),
+      `Unclassified ${label} runtime warning with reviewedWarnings missing from reasons`,
+    );
+    assert.equal(
+      evaluateExportGate(withReviewed, withUnknown).ok,
+      false,
+      `Unclassified ${label} runtime warning with reviewedWarnings must block export`,
+    );
+    checks++;
+  }
   return checks;
 }
 
 function verifyNegativeRoutingChecks(cleanDraft: TaxReturnInputDraft, cleanResult: TaxCalculationResult): number {
   let checks = 0;
 
-  const misroutedFedBlocking = withPrimaryStateWarningOnly(
-    cleanResult,
-    { code: "CAPITAL_LOT_DATE_ORDER", message: "Misrouted federal blocking warning" },
-    100_000,
-  );
-  const fedBlockingReadiness = filingReadiness(cleanDraft, misroutedFedBlocking);
-  assert.equal(
-    fedBlockingReadiness.status,
-    "ready",
-    "Negative routing: federal blocking warning placed only in result.state.warnings must not silently pass via dual-injection",
-  );
-  assert.ok(!fedBlockingReadiness.reasons.some((r) => r.code === "CAPITAL_LOT_DATE_ORDER"));
-  checks++;
+  const misroutedBlockingPlacements: ReadonlyArray<readonly [string, TaxCalculationResult]> = [
+    [
+      "primary state",
+      withPrimaryStateWarningOnly(cleanResult, { code: "CAPITAL_LOT_DATE_ORDER", message: "Misrouted federal blocking warning" }, 100_000),
+    ],
+    [
+      "secondary state",
+      withSecondaryStateWarningOnly(
+        cleanResult,
+        { code: "CAPITAL_LOT_DATE_ORDER", message: "Misrouted federal blocking warning" },
+        0,
+        0,
+      ),
+    ],
+  ];
+  const withBlockingReviewed: TaxReturnInputDraft = { ...cleanDraft, reviewedWarnings: ["CAPITAL_LOT_DATE_ORDER"] };
+  for (const [label, misroutedFedBlocking] of misroutedBlockingPlacements) {
+    const fedBlockingReadiness = filingReadiness(cleanDraft, misroutedFedBlocking);
+    assert.equal(
+      fedBlockingReadiness.status,
+      "draft",
+      `Fail-closed routing: federal blocking warning placed in ${label} warnings must force draft`,
+    );
+    assert.ok(fedBlockingReadiness.reasons.some((r) => r.code === "CAPITAL_LOT_DATE_ORDER"));
+    assert.notEqual(fedBlockingReadiness.reasons.find((r) => r.code === "CAPITAL_LOT_DATE_ORDER")?.confirmable, true);
+    assert.equal(evaluateExportGate(cleanDraft, misroutedFedBlocking).ok, false);
+    const bypassReadiness = filingReadiness(withBlockingReviewed, misroutedFedBlocking);
+    assert.equal(bypassReadiness.status, "draft");
+    assert.ok(bypassReadiness.reasons.some((r) => r.code === "CAPITAL_LOT_DATE_ORDER"));
+    assert.equal(evaluateExportGate(withBlockingReviewed, misroutedFedBlocking).ok, false);
+    checks++;
+  }
 
-  const misroutedFedConfirmable = withPrimaryStateWarningOnly(
-    cleanResult,
-    { code: "FORM_1099SA_QUALIFIED_EXPENSES_UNCONFIRMED", message: "Misrouted federal confirmable warning" },
-    100_000,
-  );
-  const fedConfirmableReadiness = filingReadiness(cleanDraft, misroutedFedConfirmable);
-  assert.equal(
-    fedConfirmableReadiness.status,
-    "ready",
-    "Negative routing: federal confirmable warning placed only in result.state.warnings must not be picked up by stateScopeFences",
-  );
-  assert.ok(!fedConfirmableReadiness.reasons.some((r) => r.code === "FORM_1099SA_QUALIFIED_EXPENSES_UNCONFIRMED"));
-  checks++;
+  const misroutedConfirmablePlacements: ReadonlyArray<readonly [string, TaxCalculationResult]> = [
+    [
+      "primary state",
+      withPrimaryStateWarningOnly(
+        cleanResult,
+        { code: "FORM_1099SA_QUALIFIED_EXPENSES_UNCONFIRMED", message: "Misrouted federal confirmable warning" },
+        100_000,
+      ),
+    ],
+    [
+      "secondary state",
+      withSecondaryStateWarningOnly(
+        cleanResult,
+        { code: "FORM_1099SA_QUALIFIED_EXPENSES_UNCONFIRMED", message: "Misrouted federal confirmable warning" },
+        0,
+        0,
+      ),
+    ],
+  ];
+  const withConfirmableReviewed: TaxReturnInputDraft = {
+    ...cleanDraft,
+    reviewedWarnings: ["FORM_1099SA_QUALIFIED_EXPENSES_UNCONFIRMED"],
+  };
+  for (const [label, misroutedFedConfirmable] of misroutedConfirmablePlacements) {
+    const fedConfirmableReadiness = filingReadiness(cleanDraft, misroutedFedConfirmable);
+    assert.equal(
+      fedConfirmableReadiness.status,
+      "draft",
+      `Fail-closed routing: federal confirmable warning placed in ${label} warnings must block by default`,
+    );
+    assert.ok(
+      fedConfirmableReadiness.reasons.some(
+        (r) => r.code === "FORM_1099SA_QUALIFIED_EXPENSES_UNCONFIRMED" && r.confirmable === true,
+      ),
+    );
+    assert.equal(evaluateExportGate(cleanDraft, misroutedFedConfirmable).ok, false);
+    const confirmedReadiness = filingReadiness(withConfirmableReviewed, misroutedFedConfirmable);
+    assert.equal(confirmedReadiness.status, "ready");
+    assert.deepEqual(confirmedReadiness.reasons, []);
+    assert.equal(evaluateExportGate(withConfirmableReviewed, misroutedFedConfirmable).ok, true);
+    checks++;
+  }
 
   for (const code of ["IN_COUNTY_INCOME_TAX_NOT_INCLUDED", "MD_LOCAL_INCOME_TAX_NOT_INCLUDED", "OR_LOCAL_TAX_NOT_INCLUDED"] as const) {
     const misroutedStateConditional = withFederalWarningOnly(cleanResult, { code, message: `Misrouted ${code}` });

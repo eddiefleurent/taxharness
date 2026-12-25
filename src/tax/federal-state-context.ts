@@ -16,21 +16,7 @@ import { isIraDistribution, taxableAmountFor1099R } from "./form-8606.js";
 export function assembleFederalStateContext(values: {
   input: TaxReturnInput;
   sources: ReturnType<typeof calculateFederalIncomeSources>;
-  adj: Pick<
-    ReturnType<typeof calculateFederalAdjustedIncome>,
-    | "educatorExpenses"
-    | "studentLoanInterest"
-    | "iraDeduction"
-    | "primaryTaxableIraDistributionCents"
-    | "spouseTaxableIraDistributionCents"
-    | "scheduleEOrdinaryIncomeCents"
-    | "eicScheduleEInvestmentIncomeCents"
-    | "seRetirement"
-    | "seHealthInsurance"
-    | "earlyDistributionPenaltyCents"
-    | "earlyDistribution10PctBaseCents"
-    | "earlyDistribution25PctBaseCents"
-  >;
+  adj: ReturnType<typeof calculateFederalAdjustedIncome>;
   hsa: ReturnType<typeof calculateFederalAdjustedIncome>["hsa"];
   obbbDeductions: ReturnType<typeof selectDeductions>["obbbDeductions"];
   scheduleD: ReturnType<typeof calculateFederalIncomeSources>["scheduleD"];
@@ -132,6 +118,13 @@ export function assembleFederalStateContext(values: {
       input.form1099Rs
         .filter((f) => (f.owner ?? "primary") === owner && !isIraDistribution(f))
         .map((f) => rentMath.line(taxableAmountFor1099R(f))),
+    );
+  const rothConvByOwner = (owner: "primary" | "spouse"): number =>
+    (owner === "primary" ? values.adj.form8606 : values.adj.spouseForm8606)?.taxableConversionCents ??
+    rentMath.line(
+      sumSafeCents(
+        input.form1099Rs.filter((f) => (f.owner ?? "primary") === owner && f.isRothConversion).map((f) => taxableAmountFor1099R(f)),
+      ),
     );
   const spouseShareCents = (owner: "primary" | "spouse" | "joint" | undefined, cents: number): number =>
     owner === "spouse" ? cents : owner === "joint" ? rentMath.applyRationalRate(cents, 1n, 2n) : 0;
@@ -317,6 +310,8 @@ export function assembleFederalStateContext(values: {
     taxableIraAndPensionCents: sources.taxableIraAndPensionCents,
     primaryTaxableIraDistributionCents,
     spouseTaxableIraDistributionCents,
+    primaryTaxableRothConversionCents: rothConvByOwner("primary"),
+    spouseTaxableRothConversionCents: returnParams.includesSpouseWages ? rothConvByOwner("spouse") : 0,
     primaryNetMiscRentsCents,
     spouseNetMiscRentsCents,
     spouseNonTreasuryInvestmentCents,

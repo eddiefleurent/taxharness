@@ -672,14 +672,6 @@ async function verifySupportingFormsGate(): Promise<number> {
         assert.equal(response.status, 422, `${entry.formCode} on ${path} must block with 422`);
         assert.equal(response.headers.get("X-TaxHarness-Readiness"), "draft", `${entry.formCode} on ${path} readiness`);
         assert.ok(reasonsHeader.split(",").includes(expectedCode), `${entry.formCode} on ${path} must report ${expectedCode}`);
-      } else if (
-        (entry.formCode === "6252" || entry.formCode === "8824") &&
-        path === "/api/export/txf"
-      ) {
-        const rawJson: unknown = await response.json();
-        const json = isRecord(rawJson) ? rawJson : null;
-        assert.equal(response.status, 422, `${entry.formCode} on ${path} fails downstream reconciliation rather than export gate`);
-        assert.equal(asStringField(json, "error"), "export_reconciliation_failed", `${entry.formCode} on ${path} must not fail with export_blocked_not_ready`);
       } else {
         assert.equal(response.status, 200, `${entry.formCode} on ${path} must pass with 200, got ${response.status}`);
         assert.equal(response.headers.get("X-TaxHarness-Readiness"), "ready", `${entry.formCode} on ${path} readiness`);

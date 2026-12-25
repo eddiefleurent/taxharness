@@ -2,6 +2,7 @@ import { taxParamsFor } from "../../tax/core/params.js";
 import type { CapitalLot, TaxReturnInput, TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import { form8949AdjustmentCents, form8949Lots } from "../../tax/index.js";
+import { scheduleDSpecialTotals } from "../federal/capital-form-amounts.js";
 import { reconcileTxfBasisAdjustments, txfCostBasisCents, txfWashCents } from "../federal/txf-capital-amounts.js";
 import { parseExportInput } from "../parse-export-input.js";
 import {
@@ -51,6 +52,8 @@ export function reconcileTxfExport(rawInput: TaxReturnInputDraft, result: TaxCal
   let intForeignTaxPaid = 0n;
   let foreignTaxPaid = 0n;
   let exemptDivPaid = 0n;
+  let k1ShortCapGain = 0n;
+  let k1LongCapGain = 0n;
   let shortProceeds = 0n;
   let shortGain = 0n;
   let longProceeds = 0n;
@@ -86,6 +89,8 @@ export function reconcileTxfExport(rawInput: TaxReturnInputDraft, result: TaxCal
     else if (code === 641) intForeignTaxPaid += amounts[0] ?? 0n;
     else if (code === 649) foreignTaxPaid += amounts[0] ?? 0n;
     else if (code === 487) exemptDivPaid += amounts[0] ?? 0n;
+    else if (code === 453) k1ShortCapGain += amounts[0] ?? 0n;
+    else if (code === 454) k1LongCapGain += amounts[0] ?? 0n;
     else if (SHORT_TXF_CODES.has(code) || LONG_TXF_CODES.has(code)) {
       if (amounts.length < 2 || amounts.length > 3) {
         issues.push({ scope: "txf", code: "invalid_capital_record", field: `N${code}` });
@@ -351,17 +356,23 @@ export function reconcileTxfExport(rawInput: TaxReturnInputDraft, result: TaxCal
   }
   checkEqual(issues, "txf", "short_rounded_gain_mismatch", shortRoundedGain, expShortRoundedGain, "short_rounded_gain");
   checkEqual(issues, "txf", "long_rounded_gain_mismatch", longRoundedGain, expLongRoundedGain, "long_rounded_gain");
+  checkEqual(issues, "txf", "k1_short_cap_gain_mismatch", k1ShortCapGain, BigInt(input.k1ShortTermCapitalGainCents), "N453");
+  checkEqual(issues, "txf", "k1_long_cap_gain_mismatch", k1LongCapGain, BigInt(input.k1LongTermCapitalGainCents), "N454");
   const rounded = (cents: number) => roundCents(BigInt(cents), wholeDollar);
+  const special = scheduleDSpecialTotals(result.federal.scheduleD);
   const stTotal =
     (wholeDollar ? shortRoundedGain : shortGain) +
     rounded(result.federal.scheduleD.homeSaleShortTermGainCents ?? 0) +
-    rounded(input.k1ShortTermCapitalGainCents) -
+    rounded(result.federal.scheduleD.passThroughBasisShortTermGainCents ?? 0) +
+    rounded(special.shortTermCents) +
+    roundCents(k1ShortCapGain, wholeDollar) -
     rounded(input.priorShortTermLossCarryforwardCents);
   const ltTotal =
     (wholeDollar ? longRoundedGain : longGain) +
     rounded(result.federal.scheduleD.homeSaleTaxableGainCents ?? 0) +
-    rounded(Math.max(0, input.form4797Section1231GainCents)) +
-    rounded(input.k1LongTermCapitalGainCents) +
+    rounded(result.federal.scheduleD.passThroughBasisLongTermGainCents ?? 0) +
+    rounded(special.longTermCents) +
+    roundCents(k1LongCapGain, wholeDollar) +
     roundCents(divCapGain, wholeDollar) -
     rounded(input.priorLongTermLossCarryforwardCents);
   checkEqual(
