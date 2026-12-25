@@ -1,7 +1,8 @@
-import { SCHEDULE_E_EXPENSE_KEYS } from "../../tax/core/index.js";
+import { SCHEDULE_E_EXPENSE_KEYS, w2TotalLocalWithheldCents } from "../../tax/core/index.js";
 import { formatUsd, sumSafeCents } from "../../tax/core/money.js";
 import { miscOwner, taxParamsFor } from "../../tax/core/params.js";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
+import { normalizeStatutoryEmployeeW2s } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 
 export type TxfCategoryId =
@@ -60,21 +61,23 @@ export function describeTxfCoverage(input: TaxReturnInputDraft, result?: TaxCalc
     input.filingStatus ?? "mfj",
     input.qualifyingSurvivingSpouse === true,
   ).includesSpouseWages;
+  const normalized = normalizeStatutoryEmployeeW2s(input, includesSpouse);
   const includedByOwner = <T extends { owner?: string }>(forms: readonly T[] | undefined): T[] =>
     includesSpouse ? [...(forms ?? [])] : (forms ?? []).filter((form) => form.owner !== "spouse");
   const miscIncluded = (input.form1099Miscs ?? []).filter(
     (f) => includesSpouse || miscOwner(f, { scheduleCOwner: input.scheduleCOwner ?? "primary" }) !== "spouse",
   );
 
-  const hasW2 = anyAmount(includedByOwner(input.w2s), [
-    "box1WagesCents",
-    "box2FedWithheldCents",
-    "socialSecurityTaxWithheldCents",
-    "box6MedicareWithheldCents",
-    "box17StateWithheldCents",
-    "box19NycWithheldCents",
-    "box19YonkersWithheldCents",
-  ]);
+  const includedRawW2s = includedByOwner(input.w2s);
+  const includedNormalizedW2s = includedByOwner(normalized.w2s);
+  const hasW2 =
+    anyAmount(includedNormalizedW2s, [
+      "box1WagesCents",
+      "box2FedWithheldCents",
+      "socialSecurityTaxWithheldCents",
+      "box6MedicareWithheldCents",
+      "box17StateWithheldCents",
+    ]) || includedNormalizedW2s.some((w2) => w2TotalLocalWithheldCents(w2) !== 0);
   const has1099Int = anyAmount(includedByOwner(input.form1099Ints), [
     "box1InterestCents",
     "box2EarlyWithdrawalPenaltyCents",
@@ -238,6 +241,16 @@ export function describeTxfCoverage(input: TaxReturnInputDraft, result?: TaxCalc
   if ((hasScheduleE || hasK1) && (input.passiveActivities?.length ?? 0) === 0) coveredFormStepKeys.push("schedule-e");
 
   const manualEntryNotices: string[] = [];
+  const movedStatutoryW2Cents = sumSafeCents(
+    includedRawW2s.map((w2, index) =>
+      w2.box1WagesCents > 0 && includedNormalizedW2s[index]?.box1WagesCents === 0 ? w2.box1WagesCents : 0,
+    ),
+  );
+  if (movedStatutoryW2Cents > 0) {
+    manualEntryNotices.push(
+      `Statutory employee W-2 Box 1 wages (${formatUsd(movedStatutoryW2Cents)}) are omitted from TXF W-2 wages and reported on Schedule C; verify the W-2 Box 13 statutory employee checkbox and Schedule C statutory employee indicator in desktop tax software.`,
+    );
+  }
   const divSection199aCents = sumSafeCents(includedDivs.map((form) => Math.max(0, form.section199aDividendsCents ?? 0)));
   if (divSection199aCents > 0) {
     manualEntryNotices.push(

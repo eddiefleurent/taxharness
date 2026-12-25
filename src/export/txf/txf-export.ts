@@ -9,7 +9,7 @@ import { form8949Lots } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 import { stripContactPii } from "../contact-pii.js";
 import { reconcileTxfBasisAdjustments, txfCostBasisCents, txfWashCents } from "../federal/txf-capital-amounts.js";
-import { expandExportScheduleK1s } from "../parse-export-input.js";
+import { expandExportInput } from "../parse-export-input.js";
 import { reconcileTxfExport } from "../reconcile/runtime-reconcile.js";
 import {
   form1098ERecords,
@@ -306,7 +306,7 @@ function scheduleCRecords(input: TaxReturnInput): TxfRecord[] {
 }
 
 export function exportTxf(rawInput: TaxReturnInput, result?: TaxCalculationResult): string {
-  const input = expandExportScheduleK1s(rawInput);
+  const input = expandExportInput(rawInput);
   const mode = result?.federal.roundingMode ?? input.roundingMode;
   const records = [
     ...intRecords(input),
