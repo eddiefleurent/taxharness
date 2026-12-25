@@ -119,11 +119,16 @@ def prove_deduction_election_calculators() -> None:
             sh_ad >= 0, sh_ad <= 30,
             sh_ar >= 0, sh_ar <= 500_000,
         ]
-        away_and_biz, has_afs, clothes_ok = Bools("sh_away_and_biz sh_has_afs sh_clothes_ok")
-        _, law = _schedule_c_safe_harbors_model(sh_af, away_and_biz, sh_du, sh_dq, has_afs, sh_ph, sh_pp, sh_cl, clothes_ok, sh_ad, sh_ar, mode)
+        away_and_biz, has_afs, clothes_ok, aug_doc = Bools("sh_away_and_biz sh_has_afs sh_clothes_ok sh_aug_doc")
+        _, law = _schedule_c_safe_harbors_model(sh_af, away_and_biz, sh_du, sh_dq, has_afs, sh_ph, sh_pp, sh_cl, clothes_ok, sh_ad, sh_ar, mode, aug_documented=aug_doc)
         prove(f"deduction_election schedule-c-safe-harbors {mode}", [*shdom, Not(law)])
-        for mut in ("allow_de_minimis_over_cap", "allow_augusta_schedule_c_deduction"):
-            _, broken = _schedule_c_safe_harbors_model(sh_af, BoolVal(True), sh_du, sh_dq, BoolVal(False), sh_ph, sh_pp, sh_cl, BoolVal(True), sh_ad, sh_ar, mode, mut)
+        for mut, doc_flag in (
+            ("allow_de_minimis_over_cap", True),
+            ("allow_augusta_schedule_c_deduction", True),
+            ("ignore_augusta_documentation", False),
+            ("documentation_gates_schedule_e_exclusion", False),
+        ):
+            _, broken = _schedule_c_safe_harbors_model(sh_af, BoolVal(True), sh_du, sh_dq, BoolVal(False), sh_ph, sh_pp, sh_cl, BoolVal(True), sh_ad, sh_ar, mode, mut, aug_documented=BoolVal(doc_flag))
             expect_counterexample(f"deduction_election schedule-c-safe-harbors {mode} {mut} mutant", [*shdom, Not(broken)])
 
         # 12. Special adjustments
@@ -191,13 +196,17 @@ def prove_deduction_election_calculators() -> None:
         expect_counterexample(f"deduction_election section-1045 {mut} mutant", [*s1045dom, Not(broken)])
 
     # 4. Section 83(i)
-    gg, hh, sf83, sfr = Ints("s83_gg s83_hh s83_sf83 s83_sfr")
-    s83dom = [And(x >= 0, x <= 20_000_000) for x in (gg, hh, sf83, sfr)]
-    for hf in (False, True):
-        _, law = _section_83i_model(gg, hh, BoolVal(hf), sf83, sfr)
-        prove(f"deduction_election section-83i hasFact={hf}", [*s83dom, Not(law)])
-    for mut, hf in (("suppress_hh_warning", False), ("emit_gg_despite_83i_fact", True)):
-        _, broken = _section_83i_model(gg, hh, BoolVal(hf), sf83, sfr, mut)
+    gg, hh, sf83, sfr, edelta = Ints("s83_gg s83_hh s83_sf83 s83_sfr s83_edelta")
+    s83dom = [*(And(x >= 0, x <= 20_000_000) for x in (gg, hh, sf83, sfr)), edelta >= -15, edelta <= 60]
+    for hf, he in ((False, False), (True, False), (True, True)):
+        _, law = _section_83i_model(gg, hh, BoolVal(hf), sf83, sfr, elec_delta=edelta, has_elec=BoolVal(he))
+        prove(f"deduction_election section-83i hasFact={hf} hasElec={he}", [*s83dom, Not(law)])
+    for mut, hf, he in (
+        ("suppress_hh_warning", False, False),
+        ("emit_gg_despite_83i_fact", True, False),
+        ("allow_late_83i_election", True, True),
+    ):
+        _, broken = _section_83i_model(gg, hh, BoolVal(hf), sf83, sfr, mut, elec_delta=edelta, has_elec=BoolVal(he))
         expect_counterexample(f"deduction_election section-83i {mut} mutant", [*s83dom, Not(broken)])
 
     # 9. Form 8824 + Section 121 (Rev. Proc. 2005-14)
@@ -262,10 +271,15 @@ def replay_deduction_election_calculators() -> None:
             cases.append(dict(kind="rentalSafeHarbors", mode=mode, values=list(vals), expected=concrete_values(fields)))
 
         # 11. Schedule C safe harbors
-        for vals in ((120_000, True, 200_000, 2, False, 120_000, 60, 80_000, True, 10, 50_000), (120_000, False, 300_000, 1, False, 120_000, 50, 80_000, False, 10, 50_000)):
+        for vals in (
+            (120_000, True, 200_000, 2, False, 120_000, 60, 80_000, True, 10, 50_000, True, True),
+            (120_000, False, 300_000, 1, False, 120_000, 50, 80_000, False, 10, 50_000, False, True),
+            (120_000, True, 200_000, 1, False, 120_000, 50, 80_000, True, 10, 50_000, True, False),
+        ):
             fields, _ = _schedule_c_safe_harbors_model(
                 IntVal(vals[0]), BoolVal(vals[1]), IntVal(vals[2]), IntVal(vals[3]), BoolVal(vals[4]),
                 IntVal(vals[5]), IntVal(vals[6]), IntVal(vals[7]), BoolVal(vals[8]), IntVal(vals[9]), IntVal(vals[10]), mode,
+                aug_documented=BoolVal(vals[11] and vals[12]),
             )
             cases.append(dict(kind="scheduleCSafeHarbors", mode=mode, values=list(vals), expected=concrete_values(fields)))
 
@@ -303,8 +317,16 @@ def replay_deduction_election_calculators() -> None:
         fields, _ = _section_1045_model(IntVal(vals[0]), IntVal(vals[1]), IntVal(vals[2]), BoolVal(vals[3]), BoolVal(vals[4]), IntVal(vals[5]))
         cases.append(dict(kind="section1045", mode="cents", values=list(vals), expected=concrete_values(fields)))
 
-    for vals in ((500_000, 200_000, False, 100_000, 50_000), (500_000, 0, True, 0, 50_000)):
-        fields, _ = _section_83i_model(IntVal(vals[0]), IntVal(vals[1]), BoolVal(vals[2]), IntVal(vals[3]), IntVal(vals[4]))
+    for vals in (
+        (500_000, 200_000, False, 100_000, 50_000, False, 0),
+        (500_000, 0, True, 0, 50_000, True, 30),
+        (500_000, 0, True, 0, 0, True, 31),
+        (0, 0, True, 0, 0, True, -1),
+    ):
+        fields, _ = _section_83i_model(
+            IntVal(vals[0]), IntVal(vals[1]), BoolVal(vals[2]), IntVal(vals[3]), IntVal(vals[4]),
+            has_elec=BoolVal(vals[5]), elec_delta=IntVal(vals[6]),
+        )
         cases.append(dict(kind="section83i", mode="cents", values=list(vals), expected=concrete_values(fields)))
 
     for vals in ((40_000_000, 10_000_000, True, 0, 5_000_000, 25_000_000, 20_000_000, 0, 0, 0, 10_000_000, 0), (40_000_000, 30_000_000, True, 0, 5_000_000, 25_000_000, 20_000_000, 0, 0, 0, 30_000_000, 0)):

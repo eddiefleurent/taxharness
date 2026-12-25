@@ -1,7 +1,15 @@
 import { type FSWatcher, statSync, watch } from "node:fs";
 import { join } from "node:path";
 import { hubWorkspaceRef, readHubIndexAt } from "../workspace/hub.js";
-import { CHECKOFF_FILE, HEAD_FILE, readHead, readRunnerCheckoffs, type WorkspaceRef } from "../workspace/store.js";
+import {
+  CHECKOFF_FILE,
+  HEAD_FILE,
+  readHead,
+  readRunnerCheckoffs,
+  tryWithWorkspaceReadRecovery,
+  type WorkspaceRef,
+  withWorkspaceReadRecovery,
+} from "../workspace/store.js";
 
 interface HubRevisionEvent {
   type: "workspace_changed";
@@ -10,6 +18,8 @@ interface HubRevisionEvent {
   updatedAt: string;
 }
 
+type RevisionRead = HubRevisionEvent | "busy" | null;
+
 interface Subscriber {
   send(frame: Uint8Array, onlyIfReady?: boolean): void;
   close(): void;
@@ -17,7 +27,7 @@ interface Subscriber {
 
 interface SharedWorkspaceWatcher {
   readonly subscribers: Set<Subscriber>;
-  lastRevision: HubRevisionEvent | null;
+  lastRevision: RevisionRead;
   isClosed(): boolean;
   checkRevision(): void;
   close(): void;
@@ -34,13 +44,20 @@ const KEEP_ALIVE_FRAME = encoder.encode(": keep-alive\n\n");
 const watchers = new Map<string, SharedWorkspaceWatcher>();
 let activeConnections = 0;
 
-export function hubRevisionEvent(root: string, workspaceId: string): HubRevisionEvent | null {
-  const ref = hubWorkspaceRef(root, workspaceId);
-  const head = readHead(ref);
+function revisionEventOf(ref: WorkspaceRef, workspaceId: string, head: ReturnType<typeof readHead>): HubRevisionEvent | null {
   if (!head.ok) return null;
   const modified = statSync(join(ref.dir, HEAD_FILE), { throwIfNoEntry: false });
   if (!modified) return null;
   return { type: "workspace_changed", workspaceId, revision: head.value.head, updatedAt: modified.mtime.toISOString() };
+}
+
+export function hubRevisionEvent(root: string, workspaceId: string): HubRevisionEvent | null {
+  const ref = hubWorkspaceRef(root, workspaceId);
+  return revisionEventOf(
+    ref,
+    workspaceId,
+    withWorkspaceReadRecovery(ref, () => readHead(ref)),
+  );
 }
 
 function watcherKey(ref: WorkspaceRef, workspaceId: string): string {
@@ -60,9 +77,11 @@ function safeCloseWatcher(watcher: FSWatcher | null): void {
   }
 }
 
-function readRevisionSafe(root: string, workspaceId: string): HubRevisionEvent | null {
+function readRevisionSafe(root: string, workspaceId: string): RevisionRead {
   try {
-    return hubRevisionEvent(root, workspaceId);
+    const ref = hubWorkspaceRef(root, workspaceId);
+    const attempt = tryWithWorkspaceReadRecovery(ref, () => readHead(ref));
+    return attempt.acquired ? revisionEventOf(ref, workspaceId, attempt.value) : "busy";
   } catch {
     return null;
   }
@@ -128,11 +147,12 @@ function createSharedWatcher(key: string, root: string, workspaceId: string, ref
   const checkRevision = () => {
     if (closed) return;
     const event = readRevisionSafe(root, workspaceId);
+    if (event === "busy") return;
     if (event === null) {
       close();
       return;
     }
-    if (event.revision === lastRevision?.revision) return;
+    if (lastRevision !== "busy" && event.revision === lastRevision?.revision) return;
     lastRevision = event;
     entry.lastRevision = event;
     broadcast(encodeDataFrame(event));
@@ -253,7 +273,7 @@ export function hubEventStream(root: string, workspaceId: string, signal: AbortS
         entry.close();
         return;
       }
-      subscriber.send(encodeDataFrame(entry.lastRevision));
+      if (entry.lastRevision !== "busy") subscriber.send(encodeDataFrame(entry.lastRevision));
     },
     cancel() {
       stop?.();

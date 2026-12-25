@@ -42,6 +42,7 @@ export const STATIC_CHECK_STEPS: readonly Step[] = [
   { name: "lint-duplicates", cmd: ["make", "lint-duplicates"] },
   { name: "lint-filesize", cmd: ["make", "lint-filesize"] },
   { name: "lint-exports", cmd: ["make", "lint-exports"] },
+  { name: "lint-schema-reachability", cmd: ["make", "lint-schema-reachability"] },
 ];
 
 export const CHECK_FAST_STEPS: readonly Step[] = [
@@ -57,6 +58,7 @@ export const CHECK_FAST_STEPS: readonly Step[] = [
   { name: "lint-duplicates", cmd: ["make", "lint-duplicates"] },
   { name: "lint-filesize", cmd: ["make", "lint-filesize"] },
   { name: "lint-exports", cmd: ["make", "lint-exports"] },
+  { name: "lint-schema-reachability", cmd: ["make", "lint-schema-reachability"] },
 ];
 
 function resolveCommand(cmd: readonly string[]): string[] {

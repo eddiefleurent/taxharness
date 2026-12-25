@@ -231,6 +231,19 @@ export function workspaceDocumentReadiness(
   return { ...stateView, readiness };
 }
 
+function retainConfirmations(
+  confirmations: Readonly<Record<string, string>> | undefined,
+  w2s: TaxReturnInputDraft["w2s"],
+  audit: readonly PageAuditRecord[],
+  records: RecordSources | undefined,
+): Readonly<Record<string, string>> {
+  if (!confirmations || Object.keys(confirmations).length === 0) return EMPTY_CONFIRMATIONS;
+  const kept = reviewFindingsForW2s(w2s, audit, records)
+    .filter((f) => Object.hasOwn(confirmations, f.key) && confirmations[f.key] === f.context)
+    .map((f) => [f.key, f.context] as const);
+  return kept.length > 0 ? Object.fromEntries(kept) : EMPTY_CONFIRMATIONS;
+}
+
 export function workspaceOpenFindings(
   hasReturn: boolean,
   w2s: TaxReturnInputDraft["w2s"],
@@ -267,7 +280,7 @@ export function reduceReturnDocument(state: ReturnDocumentState, action: ReturnD
         previousResult: null,
         audit: action.audit ?? [],
         ...(action.importSources ? { importSources: action.importSources } : {}),
-        confirmations: action.confirmations ?? EMPTY_CONFIRMATIONS,
+        confirmations: retainConfirmations(action.confirmations, action.taxInput.w2s, action.audit ?? [], action.importSources?.records),
         importWarnings: action.importWarnings ?? [],
         totalCostUsd: action.totalCostUsd ?? 0,
         isSample: action.isSample ?? false,
@@ -324,7 +337,7 @@ export function reduceReturnDocument(state: ReturnDocumentState, action: ReturnD
         future: changed ? [] : state.future,
         previousResult: action.result !== state.result ? (state.result ?? state.previousResult) : state.previousResult,
         previousInput: action.result !== state.result && state.result ? state.taxInput : state.previousInput,
-        confirmations: EMPTY_CONFIRMATIONS,
+        confirmations: retainConfirmations(state.confirmations, taxInput.w2s, state.audit, state.importSources?.records),
         serverReadiness: undefined,
       };
     }

@@ -17,6 +17,7 @@ export function sanitizeStoreError(err: unknown): string {
   if (err instanceof WorkspaceBusyError) return "Workspace is busy with another write; retry shortly.";
   const code = errorCode(err);
   if (code === "EACCES" || code === "EPERM") return "Permission denied writing the workspace.";
+  if (code === "EROFS") return "Workspace storage is read-only.";
   if (code === "ELOOP") return "Symlink rejected inside the workspace.";
   if (code === "ENOSPC") return "Disk full while writing the workspace.";
   return "Workspace storage failed.";

@@ -23,7 +23,7 @@ import {
 } from "../../workspace/hub-service.js";
 import { householdTimeline, lineageStatus, rollForwardHubReturn } from "../../workspace/lineage.js";
 import { LOCAL_COMPLEXITY_LIMITS } from "../../workspace/local-limits.js";
-import { readHead, WORKSPACE_ID_PATTERN } from "../../workspace/store.js";
+import { readHead, WORKSPACE_ID_PATTERN, withWorkspaceReadRecovery } from "../../workspace/store.js";
 import type { McpToolCallResult } from "../core/protocol.js";
 import { toolResult } from "../core/result.js";
 import { decodeBundleBase64, workpaperVerifyResult } from "../core/workpaper-tool.js";
@@ -50,7 +50,8 @@ const checkArgs = (args: Record<string, unknown>, allowed: readonly string[], sc
 };
 const only = (args: Record<string, unknown>, allowed: readonly string[]) => Object.keys(args).every((k) => allowed.includes(k));
 const withWorkspaceRevision = <T extends { workspaceId: string }>(root: string, entry: T) => {
-  const head = readHead(hubWorkspaceRef(root, entry.workspaceId));
+  const ref = hubWorkspaceRef(root, entry.workspaceId);
+  const head = withWorkspaceReadRecovery(ref, () => readHead(ref));
   return head.ok ? { ...entry, workspaceRevision: head.value.head } : entry;
 };
 const withWorkspaceRevisions = (root: string, listing: ReturnType<typeof listHub>) => ({

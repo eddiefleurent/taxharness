@@ -15,7 +15,12 @@ import {
   type RevisionRecord,
   readRevision,
 } from "../../workspace/revisions.js";
-import { readWorkspaceSidecar, type WorkspaceSidecar, withSidecarRollback } from "../../workspace/sidecar-store.js";
+import {
+  readWorkspaceSidecar,
+  readWorkspaceSidecarUnlocked,
+  type WorkspaceSidecar,
+  withSidecarRollback,
+} from "../../workspace/sidecar-store.js";
 import {
   defaultWorkspaceRoot,
   listRevisionNumbers,
@@ -24,6 +29,7 @@ import {
   type WorkspaceHead,
   type WorkspaceRef,
   withLock,
+  withWorkspaceReadRecovery,
   workspaceState,
 } from "../../workspace/store.js";
 import { carryForwardProvenance, type SubmittedProvenanceEntry } from "../../workspace/submitted-provenance.js";
@@ -98,11 +104,13 @@ export function resolveExistingWorkspaceRef(raw: unknown, root: string): { ok: t
 export function loadWorkspaceState(raw: unknown, root: string): { ok: true; loaded: WorkspaceLoadedState } | { ok: false; error: string } {
   const resolved = resolveExistingWorkspaceRef(raw, root);
   if (!resolved.ok) return resolved;
-  const head = readHead(resolved.ref);
-  if (!head.ok) return head;
-  const record = readRevision(resolved.ref, head.value.head);
-  if (!record.ok) return record;
-  return { ok: true, loaded: { ref: resolved.ref, head: head.value, record: record.value } };
+  return withWorkspaceReadRecovery(resolved.ref, () => {
+    const head = readHead(resolved.ref);
+    if (!head.ok) return head;
+    const record = readRevision(resolved.ref, head.value.head);
+    if (!record.ok) return record;
+    return { ok: true, loaded: { ref: resolved.ref, head: head.value, record: record.value } };
+  });
 }
 
 export function checkExpectedRevision(expected: unknown, actual: number): { error: string; extra?: Record<string, unknown> } | null {
@@ -146,7 +154,7 @@ export function commitRevisionWithSidecar(
 ): CommitSidecarResult {
   try {
     return withLock<CommitSidecarResult>(ref, expected, () => {
-      const current = readWorkspaceSidecar(ref);
+      const current = readWorkspaceSidecarUnlocked(ref);
       if (!current.ok) return { ok: false, error: current.error };
       const append = (sidecar: WorkspaceSidecar): CommitSidecarResult => ({
         ok: true,

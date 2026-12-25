@@ -168,6 +168,8 @@ export function runReconcilers(extraForms) {
         ...(c.acquisitionFmvCents !== undefined ? { acquisitionFmvCents: c.acquisitionFmvCents } : {}),
         ...(c.grantFmvCents !== undefined ? { grantFmvCents: c.grantFmvCents } : {}),
         ...(c.grantDateOptionPriceCents !== undefined ? { grantDateOptionPriceCents: c.grantDateOptionPriceCents } : {}),
+        ...(c.section83iElectionDate !== undefined ? { section83iElectionDate: c.section83iElectionDate } : {}),
+        ...(c.section83iInclusionDate !== undefined ? { section83iInclusionDate: c.section83iInclusionDate } : {}),
       };
       const rec = reconcileEquityComp({ capitalLots: [lot], equityCompFacts: [fact], w2s: [] });
       const entry = rec.lots[0];
