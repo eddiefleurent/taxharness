@@ -1,3 +1,5 @@
+import { isInheritedDate } from "./core/guards.js";
+
 export type HoldingPeriod = "short" | "long";
 
 const ISO_DATE = /^(\d{4})-(\d{1,2})-(\d{1,2})$/;
@@ -102,6 +104,7 @@ export function dayNumber(value: string | undefined): number | undefined {
 }
 
 export function inferHoldingPeriod(acquired: string, sold: string): HoldingPeriod | undefined {
+  if (isInheritedDate(acquired)) return "long";
   const start = parseDate(acquired);
   const end = parseDate(sold);
   if (!start || !end) return undefined;
@@ -113,6 +116,7 @@ export function inferHoldingPeriod(acquired: string, sold: string): HoldingPerio
 }
 
 export function parseHoldingPeriod(value: string): HoldingPeriod | undefined {
+  if (isInheritedDate(value)) return "long";
   const normalized = value.toLowerCase().replace(/[^a-z0-9<>]/g, "");
   if (/^(?:short(?:$|term)|st$|s$|holdingperiodshort)/.test(normalized)) return "short";
   if (/^(?:long(?:$|term)|lt$|l$|holdingperiodlong)/.test(normalized)) return "long";
