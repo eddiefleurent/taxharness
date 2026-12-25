@@ -68,14 +68,6 @@ function readRevisionSafe(root: string, workspaceId: string): HubRevisionEvent |
   }
 }
 
-function isReturnRegistered(root: string, workspaceId: string): boolean {
-  try {
-    return readHubIndexAt(root).returns.some((entry) => entry.workspaceId === workspaceId);
-  } catch {
-    return true;
-  }
-}
-
 function readCheckoffsSafe(ref: WorkspaceRef): string | null {
   try {
     if (!statSync(ref.dir, { throwIfNoEntry: false })?.isDirectory()) return null;
@@ -137,7 +129,7 @@ function createSharedWatcher(key: string, root: string, workspaceId: string, ref
     if (closed) return;
     const event = readRevisionSafe(root, workspaceId);
     if (event === null) {
-      if (!isReturnRegistered(root, workspaceId)) close();
+      close();
       return;
     }
     if (event.revision === lastRevision?.revision) return;
@@ -257,11 +249,11 @@ export function hubEventStream(root: string, workspaceId: string, signal: AbortS
         closeSubscriber();
         return;
       }
-      if (entry.lastRevision === null && !isReturnRegistered(root, workspaceId)) {
+      if (entry.lastRevision === null) {
         entry.close();
         return;
       }
-      if (entry.lastRevision !== null) subscriber.send(encodeDataFrame(entry.lastRevision));
+      subscriber.send(encodeDataFrame(entry.lastRevision));
     },
     cancel() {
       stop?.();

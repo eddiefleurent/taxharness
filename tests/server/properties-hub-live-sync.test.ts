@@ -395,6 +395,50 @@ describe("Hub live sync: revision event stream", () => {
     expect(await handlesSettleAt(idle)).toBeLessThanOrEqual(idle);
   });
 
+  it("closes active SSE streams and reclaims slots when a workspace directory is deleted on disk while still indexed", async () => {
+    const hub = await createReturn(5_000_000);
+    const others = await Promise.all(Array.from({ length: 4 }, () => createReturn()));
+    const fifth = await createReturn();
+    const idle = await handlesSettleAt(0);
+    const streams = [];
+    const replacementStreams: Array<{ reader: ReadableStreamDefaultReader<Uint8Array> }> = [];
+    try {
+      for (let i = 0; i < 4; i++) {
+        const res = await call(hub.root, "GET", `${hub.path}/events`);
+        expect(res.status).toBe(200);
+        const events = readEvents(res);
+        expect(await events.next()).toMatchObject({ workspaceId: hub.id, revision: 1 });
+        streams.push(events);
+      }
+      const checkoffRes = await call(hub.root, "PATCH", hub.path, { checkoffs: { provider: "paper", set: { row1: "a1" }, remove: [] } });
+      expect(checkoffRes.status).toBe(200);
+      for (const events of streams) expect(await events.next()).toEqual({ type: "checkoffs_changed", workspaceId: hub.id });
+
+      rmSync(join(hub.root, hub.id), { recursive: true, force: true });
+
+      for (const events of streams) expect(await events.next()).toBeNull();
+      expect(await handlesSettleAt(idle)).toBeLessThanOrEqual(idle);
+      const listing = await (await call(hub.root, "GET", "/api/hub/workspaces")).json();
+      expect(listing).toMatchObject({ households: [{ returns: [{ workspaceId: hub.id, state: "missing" }] }] });
+      expect((await call(hub.root, "GET", `${hub.path}/events`)).status).toBe(404);
+
+      for (const other of others) {
+        for (let i = 0; i < 4; i++) {
+          const res = await call(other.root, "GET", `${other.path}/events`);
+          expect(res.status).toBe(200);
+          const events = readEvents(res);
+          expect(await events.next()).toMatchObject({ workspaceId: other.id, revision: 1 });
+          replacementStreams.push(events);
+        }
+      }
+      expect((await call(fifth.root, "GET", `${fifth.path}/events`)).status).toBe(429);
+    } finally {
+      for (const events of streams) await events.reader.cancel();
+      for (const { reader } of replacementStreams) await reader.cancel();
+    }
+    expect(await handlesSettleAt(idle)).toBeLessThanOrEqual(idle);
+  });
+
   it("is loopback-only and answers 404 for unknown, malformed or deleted returns", async () => {
     const hub = await createReturn();
     const events = `${hub.path}/events`;
