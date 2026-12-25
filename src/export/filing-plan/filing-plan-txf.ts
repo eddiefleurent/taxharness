@@ -1,8 +1,7 @@
-import { SCHEDULE_E_EXPENSE_KEYS, w2TotalLocalWithheldCents } from "../../tax/core/index.js";
+import { normalizeStatutoryEmployeeW2s, SCHEDULE_E_EXPENSE_KEYS, w2TotalLocalWithheldCents } from "../../tax/core/index.js";
 import { formatUsd, sumSafeCents } from "../../tax/core/money.js";
 import { miscOwner, taxParamsFor } from "../../tax/core/params.js";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
-import { normalizeStatutoryEmployeeW2s } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 
 export type TxfCategoryId =
