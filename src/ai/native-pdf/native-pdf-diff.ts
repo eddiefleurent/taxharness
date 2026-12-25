@@ -1,15 +1,18 @@
 import { isFields } from "../untrusted.js";
-import { COMPATIBLE_SCALAR_KEYS, PARTY_NAME_KEYS, STRICT_SCALAR_KEYS } from "./native-pdf-diff-keys.js";
+import { IGNORED_SCALAR_KEYS, METADATA_SCALAR_KEYS, PARTY_NAME_KEYS } from "./native-pdf-diff-keys.js";
 import { countDisputeShapeKeys } from "./native-pdf-dispute-shape.js";
 import { accountCompatible, type Rows, retained } from "./native-pdf-empty-rows.js";
 import { nativePageHasRecords, pageKindConflict } from "./native-pdf-kind-dispute.js";
 import { accountOf, canonical, lockFields, lockOneSided, normalizePayerName, restoreRows, worstLegibility } from "./native-pdf-lock.js";
-import { contradictsZero, moneySignature, moneySignatureEntries, type NormalizedPage } from "./native-pdf-money.js";
+import { contradictsZero, isMoneyFieldKey, moneySignature, moneySignatureEntries, type NormalizedPage } from "./native-pdf-money.js";
 import { fallbackUnsupportedFormTypes, promoteRecordPageKind } from "./native-pdf-page-kind.js";
 import { RECORD_ARRAY_KEYS, RECORDLESS_PAGE_KINDS } from "./native-pdf-schema.js";
 import { rowHasExplicitSummaryEvidence } from "./native-pdf-summary-evidence.js";
 
-export { COMPATIBLE_SCALAR_KEYS, PARTY_NAME_KEYS };
+export { IGNORED_SCALAR_KEYS, METADATA_SCALAR_KEYS, PARTY_NAME_KEYS };
+
+const METADATA_SCALAR_KEY_SET: ReadonlySet<string> = new Set<string>(METADATA_SCALAR_KEYS);
+const NON_STRICT_TOP_LEVEL_KEYS: ReadonlySet<string> = new Set<string>(["accountLast4", ...PARTY_NAME_KEYS, ...IGNORED_SCALAR_KEYS]);
 
 function priorNonMoneySignature(prior: NonNullable<NormalizedPage["priorYearForm1040"]>): string {
   return JSON.stringify({
@@ -90,6 +93,19 @@ function partyNameOf(row: Record<string, unknown>, key: (typeof PARTY_NAME_KEYS)
   return typeof value === "string" ? normalizePayerName(value) : "";
 }
 
+function box13Fields(row: Record<string, unknown>): Record<string, unknown> {
+  return isFields(row.box13) ? row.box13 : {};
+}
+
+function sameBox13(left: Record<string, unknown>, right: Record<string, unknown>): boolean {
+  const leftBox13 = box13Fields(left);
+  const rightBox13 = box13Fields(right);
+  for (const key of new Set([...Object.keys(leftBox13), ...Object.keys(rightBox13)])) {
+    if (scalarOf(leftBox13[key]) !== scalarOf(rightBox13[key])) return false;
+  }
+  return true;
+}
+
 function identityCompatible(rich: Rows[number], partial: Rows[number]): boolean {
   const left: Record<string, unknown> = rich;
   const right: Record<string, unknown> = partial;
@@ -101,15 +117,17 @@ function identityCompatible(rich: Rows[number], partial: Rows[number]): boolean 
   if ((left.corrected === true) !== (right.corrected === true)) return false;
   if ((left.voided === true) !== (right.voided === true)) return false;
   if (rowHasExplicitSummaryEvidence(left) !== rowHasExplicitSummaryEvidence(right)) return false;
-  for (const key of COMPATIBLE_SCALAR_KEYS) {
+  for (const key of new Set([...Object.keys(left), ...Object.keys(right)])) {
+    if (isMoneyFieldKey(key) || NON_STRICT_TOP_LEVEL_KEYS.has(key)) continue;
     const a = scalarOf(left[key]);
     const b = scalarOf(right[key]);
     if (a !== undefined && b !== undefined && a !== b) return false;
   }
-  const box13 = (row: Record<string, unknown>) => (isFields(row.box13) ? row.box13 : {});
-  for (const key of new Set([...Object.keys(box13(left)), ...Object.keys(box13(right))])) {
-    const a = scalarOf(box13(left)[key]);
-    const b = scalarOf(box13(right)[key]);
+  const leftBox13 = box13Fields(left);
+  const rightBox13 = box13Fields(right);
+  for (const key of new Set([...Object.keys(leftBox13), ...Object.keys(rightBox13)])) {
+    const a = scalarOf(leftBox13[key]);
+    const b = scalarOf(rightBox13[key]);
     if (a !== undefined && b !== undefined && a !== b) return false;
   }
   return true;
@@ -120,15 +138,18 @@ function keepsTaxInputs(rich: Rows[number], partial: Rows[number]): boolean {
   const right: Record<string, unknown> = partial;
   for (const key of PARTY_NAME_KEYS) if (partyNameOf(right, key) && !partyNameOf(left, key)) return false;
   if (accountOf(partial) && !accountOf(rich)) return false;
-  for (const key of STRICT_SCALAR_KEYS) {
-    if (scalarOf(left[key]) !== scalarOf(right[key])) return false;
+  for (const key of new Set([...Object.keys(left), ...Object.keys(right)])) {
+    if (isMoneyFieldKey(key) || NON_STRICT_TOP_LEVEL_KEYS.has(key)) continue;
+    const a = scalarOf(left[key]);
+    const b = scalarOf(right[key]);
+    if (a === undefined && b === undefined) continue;
+    if (METADATA_SCALAR_KEY_SET.has(key)) {
+      if (b !== undefined && a === undefined) return false;
+    } else if (a !== b) {
+      return false;
+    }
   }
-  for (const key of COMPATIBLE_SCALAR_KEYS) {
-    if (scalarOf(right[key]) !== undefined && scalarOf(left[key]) === undefined) return false;
-  }
-  const box13 = (row: Record<string, unknown>) => (isFields(row.box13) ? row.box13 : {});
-  if (scalarOf(box13(left).retirementPlan) !== scalarOf(box13(right).retirementPlan)) return false;
-  return Object.keys(box13(right)).every((key) => scalarOf(box13(right)[key]) === undefined || scalarOf(box13(left)[key]) !== undefined);
+  return sameBox13(left, right);
 }
 
 function rowCovers(rich: Rows[number], partial: Rows[number]): boolean {
