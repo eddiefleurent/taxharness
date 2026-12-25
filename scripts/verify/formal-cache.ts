@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
+import { resolveNodeVersion } from "./runtime-version.js";
 
 export const FORMAL_CACHE_SCHEMA_VERSION = "formal-cache-v1";
 
@@ -236,7 +237,7 @@ export async function computeFormalCacheKey(spec: FormalCacheSpec): Promise<stri
   }
   hash.update("\0");
 
-  hash.update(`pin:node:${process.version}\0`);
+  hash.update(`pin:node:${resolveNodeVersion()}\0`);
   hash.update(`pin:bun:${getBunRuntime()?.version ?? "none"}\0`);
 
   if (spec.toolPins) {
