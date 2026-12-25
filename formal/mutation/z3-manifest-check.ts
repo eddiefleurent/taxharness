@@ -7,6 +7,10 @@ import { Z3_TARGET_MANIFEST, type Z3TargetManifestEntry } from "./z3-target-mani
 const JS_IMPORT_RE = /(?:import|export)\s+(?:type\s+)?(?:[^"']*?\s+from\s+)?["'](\.[^"']+)["']|\bimport\(\s*["'](\.[^"']+)["']\s*\)/g;
 const SKIP_DIRS = new Set(["__pycache__"]);
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 function isVerificationTuple(value: unknown): value is readonly [string, string] {
   return Array.isArray(value) && value.length === 2 && typeof value[0] === "string" && typeof value[1] === "string";
 }
@@ -84,17 +88,17 @@ export function loadZ3ManifestMetadata(python: string, repoRoot: string): Z3Mani
   ].join("; ");
   const out = execFileSync(python, ["-S", "-c", snippet], { cwd: repoRoot, encoding: "utf8" });
   const parsed: unknown = JSON.parse(out);
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+  if (!isRecord(parsed)) {
     throw new Error("combined Z3 manifest metadata loader did not return a JSON object");
   }
-  const record = parsed as Record<string, unknown>;
-  if (!isStringArray(record.anchoredFiles)) {
+  const { anchoredFiles, anchoredFileVerification, taskModules } = parsed;
+  if (!isStringArray(anchoredFiles)) {
     throw new Error("anchor_definitions._ordered() did not return a JSON string array");
   }
   return {
-    anchoredFiles: record.anchoredFiles,
-    anchoredFileVerification: parseAnchoredFileVerification(record.anchoredFileVerification),
-    taskModules: parseZ3TaskModules(record.taskModules),
+    anchoredFiles,
+    anchoredFileVerification: parseAnchoredFileVerification(anchoredFileVerification),
+    taskModules: parseZ3TaskModules(taskModules),
   };
 }
 
