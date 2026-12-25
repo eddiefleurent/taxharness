@@ -128,6 +128,8 @@ export interface StateFederalContext {
   taxableIraAndPensionCents?: number;
   primaryTaxableIraDistributionCents?: number;
   spouseTaxableIraDistributionCents?: number;
+  primaryTaxableRothConversionCents?: number;
+  spouseTaxableRothConversionCents?: number;
   primaryNetMiscRentsCents?: number;
   spouseNetMiscRentsCents?: number;
   spouseNonTreasuryInvestmentCents?: number;
