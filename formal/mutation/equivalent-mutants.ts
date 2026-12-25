@@ -523,6 +523,16 @@ export const EQUIVALENT_MUTANTS: Readonly<Record<string, string>> = {
     "an adoptionCredit with zero children and zero carryforwards contributes no credit, and when any other Worksheet B credit exists the OR is already true",
   ["src/tax/schedule-8812-worksheet-b.ts|coordinateSchedule8812WorksheetB|const mortgageInterestCreditCents = form8396Eval?.result.creditCents ?? 0;|0->1#1"]:
     "the non-Worksheet-B branch only runs when form8396 is absent, so the 0 to 1 fallback feeds adoption and Form 5695 calculators that have no credit input and is unobservable",
+  ["src/tax/form-collection-expansion.ts|foldForm1098s|const enteredMortgageInterestCents = base.mortgageInterestCents ?? 0;|base.mortgageInterestCents ?? 0->base.mortgageInterestCents#1"]:
+    "ScheduleAInputSchema defaults mortgageInterestCents to 0 (zeroCents), so base.mortgageInterestCents is always a non-negative integer and never nullish",
+  ["src/tax/form-collection-expansion.ts|foldForm1098s|const enteredMortgageInterestCents = base.mortgageInterestCents ?? 0;|0->1#1"]:
+    "ScheduleAInputSchema defaults mortgageInterestCents to 0 (zeroCents), so the ?? fallback is unreachable for any parsed ScheduleAInput",
+  ["src/tax/form-collection-expansion.ts|hasAdbBenefitAmounts|(adb.grossLtcPaymentsCents ?? 0) > 0 |||adb.grossLtcPaymentsCents ?? 0->adb.grossLtcPaymentsCents#1"]:
+    "in JS undefined > 0 is false, matching (undefined ?? 0) > 0 for every optional non-negative integer",
+  ["src/tax/form-collection-expansion.ts|hasAdbBenefitAmounts|(adb.qualifiedLtcPaymentsCents ?? 0) > 0 |||adb.qualifiedLtcPaymentsCents ?? 0->adb.qualifiedLtcPaymentsCents#1"]:
+    "in JS undefined > 0 is false, matching (undefined ?? 0) > 0 for every optional non-negative integer",
+  ["src/tax/form-collection-expansion.ts|hasAdbBenefitAmounts|(adb.acceleratedDeathBenefitsCents ?? 0) > 0|adb.acceleratedDeathBenefitsCents ?? 0->adb.acceleratedDeathBenefitsCents#1"]:
+    "in JS undefined > 0 is false, matching (undefined ?? 0) > 0 for every optional non-negative integer",
   ...EQUIVALENT_MUTANTS_AST,
   ...EQUIVALENT_MUTANTS_BATCH7,
 };

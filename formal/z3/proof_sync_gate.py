@@ -58,6 +58,10 @@ TASK_PROOF_MODULES: dict[str, tuple[str, ...]] = {
     "business_loss_qbi_credit_calculators": (
         "formal/z3/business_loss_qbi_credit_calculators.py",
     ),
+    "form_collection_expansion": (
+        "formal/z3/form_collection_expansion.py",
+        "formal/z3/form_collection_expansion_sync.py",
+    ),
     "composed_federal": (
         "formal/z3/composed_federal.py",
     ),

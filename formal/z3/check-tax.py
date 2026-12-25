@@ -114,6 +114,7 @@ from deduction_election_calculators import prove_deduction_election_calculators,
 from loss_amendment_tasks import prove_loss_amendment_federal  # noqa: E402
 from oil_gas_fixed_point import prove_oil_gas_fixed_point, replay_oil_gas_fixed_point  # noqa: E402
 from business_loss_qbi_credit_calculators import prove_business_loss_qbi_credit_calculators, replay_business_loss_qbi_credit_calculators  # noqa: E402
+from form_collection_expansion import prove_form_collection_expansion, replay_form_collection_expansion  # noqa: E402
 _PROVE_PAIR_TASKS = {
     "form_1116": prove_form_1116,
     "form_1116_baskets": prove_form_1116_baskets,
@@ -154,7 +155,7 @@ _REPLAY_TASKS = {
     "federal_gaps_sweep": (prove_federal_gaps_sweep, replay_federal_gaps_sweep),
     "specialty_income_calculators": (prove_specialty_income_calculators, replay_specialty_income_calculators),
     "deduction_election_calculators": (prove_deduction_election_calculators, replay_deduction_election_calculators),
-    "oil_gas_fixed_point": (prove_oil_gas_fixed_point, replay_oil_gas_fixed_point), "business_loss_qbi_credit_calculators": (prove_business_loss_qbi_credit_calculators, replay_business_loss_qbi_credit_calculators),
+    "oil_gas_fixed_point": (prove_oil_gas_fixed_point, replay_oil_gas_fixed_point), "business_loss_qbi_credit_calculators": (prove_business_loss_qbi_credit_calculators, replay_business_loss_qbi_credit_calculators), "form_collection_expansion": (prove_form_collection_expansion, replay_form_collection_expansion),
 }
 
 _ZERO_ARG_TASKS = {
@@ -226,8 +227,6 @@ def _status(entry: tuple[str, object, str, tuple[int, str] | None, float]) -> st
 
 def format_retry_start(name: str, elapsed_s: float, reason: str, retry_timeout_ms: int) -> str:
     return f"retry: {name} first attempt was undecided after {elapsed_s:.2f}s ({reason}); rerunning alone with a {retry_timeout_ms} ms budget"
-
-
 def format_retry_summary(name: str, first_s: float, outcome: str, retry_s: float) -> str:
     verdict = "proved" if outcome == "pass" else f"still {outcome}"
     return f"retry: {name} first attempt undecided after {first_s:.2f}s; isolated retry {verdict} after {retry_s:.2f}s"
@@ -339,7 +338,7 @@ def main() -> int:
         ("federal_gaps_sweep", None),
         ("specialty_income_calculators", None),
         ("deduction_election_calculators", None),
-        ("oil_gas_fixed_point", None), ("business_loss_qbi_credit_calculators", None),
+        ("oil_gas_fixed_point", None), ("business_loss_qbi_credit_calculators", None), ("form_collection_expansion", None),
         ("form_8582", None),
         ("dependent_credits", None),
         ("form_8880", None),
