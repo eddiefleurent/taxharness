@@ -17,6 +17,7 @@ import {
 } from "./multi-account-summary.js";
 import type { SummaryStateWithholdingEvent } from "./multi-account-summary-state.js";
 import { dropPartialNativeDivs, dropPartialNativeInts, type NativeRecordSet } from "./partial-reads.js";
+import { canonicalIsoDate } from "./statement-scope.js";
 import type { ExtractedInfoRecordLists, ReadonlyExtractedInfoRecordLists } from "./types.js";
 
 export {
@@ -190,8 +191,8 @@ export const form1099MiscTwinKey = (f: Form1099Misc): string => form1099MiscDedu
 export const form3921DedupKey = (f: Form3921Record): string =>
   JSON.stringify([
     normalizeParty(f.corporation),
-    f.dateGranted ?? null,
-    f.dateExercised ?? null,
+    canonicalIsoDate(f.dateGranted) ?? null,
+    canonicalIsoDate(f.dateExercised) ?? null,
     f.exercisePricePerShareMicros,
     f.fmvPerShareAtExerciseMicros,
     f.sharesTransferred,

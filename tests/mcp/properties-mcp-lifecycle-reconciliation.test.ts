@@ -5,8 +5,10 @@ import { describe, expect, it } from "vitest";
 import type { McpToolCallResult } from "../../src/mcp/core/protocol.js";
 import { dispatchLocalSubmitExtraction } from "../../src/mcp/submit/extraction.js";
 import { dispatchWorkspaceTool } from "../../src/mcp/workspace/tools.js";
+import { form3921RecordKey } from "../../src/pipeline/dedupe.js";
 import { type TaxReturnInput, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import { runAsyncProperty } from "../helpers/property-harness.js";
 
 const NOW = () => "2026-03-20T12:00:00.000Z";
 
@@ -328,5 +330,223 @@ describe("MCP sequential workspace lifecycle reconciliation", () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  it("flags an accountless compatible Form 3921 original alongside an exact-account replacement in both single-batch and cross-batch", async () => {
+    const baseDraft = TaxReturnInputSchema.parse({ taxYear: 2025, filingStatus: "single", state: "none" });
+    await runAsyncProperty({
+      name: "accountless Form 3921 sibling warning alongside account-matched correction",
+      runs: 5,
+      baseSeed: 0x3921_d001,
+      generate: (rng) => {
+        const ex = rng.int(5, 25);
+        const origFmv = ex + rng.int(20, 80);
+        const corrFmv = ex + rng.int(10, 70);
+        const finalCorrFmv = corrFmv === origFmv ? corrFmv + 5 : corrFmv;
+        const shares = rng.int(50, 300);
+        const extraShares = shares + rng.int(10, 100);
+        return { ex, origFmv, corrFmv: finalCorrFmv, shares, extraShares, accountLast4: String(rng.int(1000, 9999)) };
+      },
+      check: async ({ ex, origFmv, corrFmv, shares, extraShares, accountLast4 }) => {
+        const withAccountDoc = {
+          sourcePath: "/docs/3921-with-acct.pdf",
+          form3921s: [
+            {
+              payerOrEmployerName: "Acme Corp",
+              accountLast4,
+              dateGranted: "2021-01-15",
+              dateExercised: "2025-03-15",
+              exercisePricePerShare: `${ex}.00`,
+              fmvPerShareAtExercise: `${origFmv}.00`,
+              sharesTransferred: String(shares),
+            },
+          ],
+        };
+        const accountlessDoc = {
+          sourcePath: "/docs/3921-no-acct.pdf",
+          form3921s: [
+            {
+              payerOrEmployerName: "Acme Corp",
+              dateGranted: "2021-01-15",
+              dateExercised: "2025-03-15",
+              exercisePricePerShare: `${ex}.00`,
+              fmvPerShareAtExercise: `${origFmv}.00`,
+              sharesTransferred: String(extraShares),
+            },
+          ],
+        };
+        const correctedDoc = {
+          sourcePath: "/docs/3921-corr-acct.pdf",
+          form3921s: [
+            {
+              payerOrEmployerName: "Acme Corp",
+              accountLast4,
+              corrected: true,
+              dateGranted: "2021-01-15",
+              dateExercised: "2025-03-15",
+              exercisePricePerShare: `${ex}.00`,
+              fmvPerShareAtExercise: `${corrFmv}.00`,
+              sharesTransferred: String(shares),
+            },
+          ],
+        };
+        const expectedBargain = (corrFmv - ex) * 100 * shares + (origFmv - ex) * 100 * extraShares;
+
+        const single = parseSubmit(
+          await dispatchLocalSubmitExtraction({ draft: baseDraft, documents: [withAccountDoc, accountlessDoc, correctedDoc] }),
+        );
+        const batch1 = parseSubmit(await dispatchLocalSubmitExtraction({ draft: baseDraft, documents: [withAccountDoc, accountlessDoc] }));
+        const batch2 = parseSubmit(await dispatchLocalSubmitExtraction({ draft: batch1.draft, documents: [correctedDoc] }));
+
+        for (const outcome of [single, batch2]) {
+          expect(outcome.draft.isoExercises).toHaveLength(2);
+          expect(outcome.draft.isoBargainElementCents).toBe(expectedBargain);
+          expect(outcome.warnings.some((w) => w.code === "statement_lifecycle" && /supersed/i.test(w.message))).toBe(true);
+          expect(outcome.warnings.some((w) => w.code === "statement_lifecycle" && /no account number/i.test(w.message))).toBe(true);
+        }
+      },
+    });
+  });
+
+  it("matches and deduplicates equivalent Form 3921 date formats across workspace patch and extraction submits", async () => {
+    const formatVariants = (year: number, month: number, day: number): readonly string[] => {
+      const mm = String(month).padStart(2, "0");
+      const dd = String(day).padStart(2, "0");
+      return [`${mm}/${dd}/${year}`, `${month}/${day}/${year}`, `${year}/${mm}/${dd}`, `${year}-${month}-${day}`];
+    };
+
+    await runAsyncProperty({
+      name: "Form 3921 non-ISO date format normalization across patch, correction, and replay",
+      runs: 6,
+      baseSeed: 0x3921_d002,
+      generate: (rng) => {
+        const grantMonth = rng.int(1, 9);
+        const grantDay = rng.int(1, 28);
+        const exMonth = rng.int(1, 9);
+        const exDay = rng.int(1, 28);
+        const variantIdx = rng.int(0, 3);
+        const ex = rng.int(5, 25);
+        const origFmv = ex + rng.int(30, 90);
+        const corrFmv = ex + rng.int(10, 70);
+        const finalCorrFmv = corrFmv === origFmv ? corrFmv + 4 : corrFmv;
+        const shares = rng.int(100, 500);
+        return { grantMonth, grantDay, exMonth, exDay, variantIdx, ex, origFmv, corrFmv: finalCorrFmv, shares };
+      },
+      check: async ({ grantMonth, grantDay, exMonth, exDay, variantIdx, ex, origFmv, corrFmv, shares }) => {
+        const isoGranted = `2021-${String(grantMonth).padStart(2, "0")}-${String(grantDay).padStart(2, "0")}`;
+        const isoExercised = `2025-${String(exMonth).padStart(2, "0")}-${String(exDay).padStart(2, "0")}`;
+        const patchedGranted = formatVariants(2021, grantMonth, grantDay)[variantIdx] ?? isoGranted;
+        const patchedExercised = formatVariants(2025, exMonth, exDay)[variantIdx] ?? isoExercised;
+        const origSpread = (origFmv - ex) * 100 * shares;
+        const corrSpread = (corrFmv - ex) * 100 * shares;
+
+        const root = realpathSync(mkdtempSync(join(tmpdir(), "taxharness-3921-datefmt-")));
+        try {
+          const opened = await dispatchWorkspaceTool(
+            "taxharness_workspace_open",
+            { workspace: "iso-date-ws", input: { taxYear: 2025, filingStatus: "single", state: "none" } },
+            { root, now: NOW },
+          );
+          expect(opened.isError).toBeUndefined();
+
+          const patched = await dispatchWorkspaceTool(
+            "taxharness_workspace_patch",
+            {
+              workspace: "iso-date-ws",
+              operations: [
+                {
+                  op: "add",
+                  collection: "isoExercises",
+                  record: {
+                    id: "iso-patched-datefmt",
+                    corporation: "Acme Corp",
+                    dateGranted: patchedGranted,
+                    dateExercised: patchedExercised,
+                    exercisePricePerShareMicros: ex * 1_000_000,
+                    fmvPerShareAtExerciseMicros: origFmv * 1_000_000,
+                    sharesTransferred: shares,
+                    bargainElementCents: origSpread,
+                    accountLast4: "4321",
+                  },
+                },
+              ],
+            },
+            { root, now: NOW },
+          );
+          expect(patched.isError).toBeUndefined();
+
+          const submit = (documents: unknown[]) =>
+            dispatchLocalSubmitExtraction({ workspace: "iso-date-ws", documents }, { root, now: NOW }).then(parseSubmit);
+
+          const replayIso = await submit([
+            {
+              sourcePath: "/docs/3921-iso-replay.pdf",
+              form3921s: [
+                {
+                  payerOrEmployerName: "Acme Corp",
+                  accountLast4: "4321",
+                  dateGranted: isoGranted,
+                  dateExercised: isoExercised,
+                  exercisePricePerShare: `${ex}.00`,
+                  fmvPerShareAtExercise: `${origFmv}.00`,
+                  sharesTransferred: String(shares),
+                },
+              ],
+            },
+          ]);
+          expect(replayIso.appliedCount).toBe(0);
+          expect(replayIso.deduplicatedCount).toBe(1);
+          expect(replayIso.documents[0]?.status).toBe("duplicate");
+          expect(replayIso.draft.isoExercises).toHaveLength(1);
+          expect(replayIso.draft.isoBargainElementCents).toBe(origSpread);
+
+          const correctedIso = await submit([
+            {
+              sourcePath: "/docs/3921-iso-corr.pdf",
+              form3921s: [
+                {
+                  payerOrEmployerName: "Acme Corp",
+                  accountLast4: "4321",
+                  corrected: true,
+                  dateGranted: isoGranted,
+                  dateExercised: isoExercised,
+                  exercisePricePerShare: `${ex}.00`,
+                  fmvPerShareAtExercise: `${corrFmv}.00`,
+                  sharesTransferred: String(shares),
+                },
+              ],
+            },
+          ]);
+          expect(correctedIso.appliedCount).toBe(1);
+          expect(correctedIso.draft.isoExercises).toHaveLength(1);
+          expect(correctedIso.draft.isoExercises?.[0]?.corrected).toBe(true);
+          expect(correctedIso.draft.isoBargainElementCents).toBe(corrSpread);
+          expect(calculateReturn(TaxReturnInputSchema.parse(correctedIso.draft)).federal.form6251?.isoBargainElementCents).toBe(corrSpread);
+          expect(correctedIso.warnings.some((w) => w.code === "statement_lifecycle" && /supersed/i.test(w.message))).toBe(true);
+          expect(correctedIso.warnings.some((w) => w.code === "iso_bargain_element_conflict")).toBe(false);
+
+          const [savedExercise] = correctedIso.draft.isoExercises ?? [];
+          expect(savedExercise?.corrected).toBe(true);
+          expect(
+            savedExercise
+              ? form3921RecordKey({
+                  id: "a",
+                  corporation: "Acme Corp",
+                  dateGranted: patchedGranted,
+                  dateExercised: patchedExercised,
+                  exercisePricePerShareMicros: ex * 1_000_000,
+                  fmvPerShareAtExerciseMicros: corrFmv * 1_000_000,
+                  sharesTransferred: shares,
+                  bargainElementCents: corrSpread,
+                  accountLast4: "4321",
+                  corrected: true,
+                }) === form3921RecordKey(savedExercise)
+              : false,
+          ).toBe(true);
+        } finally {
+          rmSync(root, { recursive: true, force: true });
+        }
+      },
+    });
   });
 });

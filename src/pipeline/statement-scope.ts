@@ -1,3 +1,4 @@
+import { parseDate } from "../tax/index.js";
 import type { PageStatementMeta, StatementLifecycle } from "./types.js";
 
 const CORPORATE_SUFFIXES = new Set([
@@ -262,14 +263,23 @@ export interface EventDateKey {
   dateExercised?: string;
 }
 
+const SLASH_ISO_DATE = /^(\d{4})\/(\d{1,2})\/(\d{1,2})$/;
+
+export function canonicalIsoDate(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  if (!trimmed) return undefined;
+  const slashIso = SLASH_ISO_DATE.exec(trimmed);
+  const parsed = parseDate(slashIso ? `${slashIso[1]}-${slashIso[2]}-${slashIso[3]}` : trimmed);
+  if (!parsed) return trimmed;
+  return `${String(parsed.year).padStart(4, "0")}-${String(parsed.month).padStart(2, "0")}-${String(parsed.day).padStart(2, "0")}`;
+}
+
 export function form3921DatesCompatible(original: EventDateKey, corrected: EventDateKey): boolean {
-  const og = original.dateGranted?.trim() || undefined;
-  const cg = corrected.dateGranted?.trim() || undefined;
-  if (og !== undefined && cg !== undefined && og !== cg) return false;
-  const oe = original.dateExercised?.trim() || undefined;
-  const ce = corrected.dateExercised?.trim() || undefined;
-  if (oe !== undefined && ce !== undefined && oe !== ce) return false;
-  return true;
+  const sameOrMissing = (a: string | undefined, b: string | undefined) => a === undefined || b === undefined || a === b;
+  return (
+    sameOrMissing(canonicalIsoDate(original.dateGranted), canonicalIsoDate(corrected.dateGranted)) &&
+    sameOrMissing(canonicalIsoDate(original.dateExercised), canonicalIsoDate(corrected.dateExercised))
+  );
 }
 
 export interface EventScopedCandidate<T> {
@@ -279,25 +289,27 @@ export interface EventScopedCandidate<T> {
   matched: boolean;
 }
 
-interface EventScopedResolution<T> {
-  superseded: Set<T>;
-  accountScopedAmbiguous: Set<T>;
-  multiMatchAmbiguous: Set<T>;
-}
-
 export function resolveEventScopedSupersession<T>(
   normals: readonly EventScopedCandidate<T>[],
   corrected: readonly EventScopedCandidate<T>[],
-): EventScopedResolution<T> {
+): { superseded: Set<T>; accountScopedAmbiguous: Set<T>; multiMatchAmbiguous: Set<T> } {
   const superseded = new Set<T>();
   const accountScopedAmbiguous = new Set<T>();
   const multiMatchAmbiguous = new Set<T>();
+  const flagCandidate = (orig: EventScopedCandidate<T>, corr: EventScopedCandidate<T>) => {
+    (orig.scope.account === null && corr.scope.account !== null ? accountScopedAmbiguous : multiMatchAmbiguous).add(orig.record);
+  };
   for (const corr of corrected) {
-    if (corr.matched) continue;
     const compat = normals.filter((orig) => scopesCompatible(orig.scope, corr.scope) && form3921DatesCompatible(orig.dates, corr.dates));
     if (compat.length === 0) continue;
+    if (corr.matched) {
+      for (const orig of compat) flagCandidate(orig, corr);
+      continue;
+    }
     const strong = compat.filter((orig) => scopesStronglyMatch(orig.scope, corr.scope));
     const pool = strong.length > 0 ? strong : compat;
+    const poolSet = new Set(pool);
+    for (const orig of compat) if (!poolSet.has(orig)) flagCandidate(orig, corr);
     const [singlePool] = pool;
     if (pool.length === 1 && singlePool) {
       if (scopesStronglyMatch(singlePool.scope, corr.scope) || canUnambiguouslySupersede(singlePool.scope, corr.scope)) {
