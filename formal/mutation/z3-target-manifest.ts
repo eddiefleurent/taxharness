@@ -343,7 +343,11 @@ export const Z3_TARGET_MANIFEST: Readonly<Record<string, Z3TargetManifestEntry>>
   "formal/z3/bun_sync_runner_schedule_a_validation.js": targetSet(LINE_AND_PARAMS, "src/tax/schedule-a.ts"),
   "formal/z3/bun_sync_specialty_income.js": targetSet(LINE_AND_PARAMS, "src/tax/health-exclusions.ts", "src/tax/involuntary-conversion.ts"),
   "formal/z3/bun_sync_state_apportionment_ratio.js": "none",
-  "formal/z3/bun_sync_state_brackets.js": ["src/tax/core/line-math.ts"],
+  "formal/z3/bun_sync_state_brackets.js": [
+    "src/tax/core/line-math.ts",
+    "src/tax/core/params.ts",
+    "src/tax/schedule-a.ts",
+  ],
   "formal/z3/bun_sync_state_cliffs.js": "none",
   "formal/z3/bun_sync_state_cliffs.py": "none",
   "formal/z3/bun_sync_state_community_property.js": ["src/tax/core/line-math.ts"],
