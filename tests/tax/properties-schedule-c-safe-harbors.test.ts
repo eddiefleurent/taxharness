@@ -209,7 +209,7 @@ describe("Schedule C safe harbors and Augusta rule properties (2022-2026)", () =
     });
   });
 
-  it("property: Augusta rule documentation flags clear linkedScheduleEMastersExcluded and emit documentation warning when false", () => {
+  it("property: Augusta rule documentation flags only raise a warning and never change the reported Schedule E exclusion", () => {
     runProperty({
       name: "schedule-c-augusta-rule-documentation-flags",
       runs: 30,
@@ -240,8 +240,40 @@ describe("Schedule C safe harbors and Augusta rule properties (2022-2026)", () =
         const documented = g.fairMarketRateDocumented && g.bonaFideBusinessMeetings;
         const augusta = res.federal.scheduleCBreaks?.businesses[0]?.safeHarbors?.augustaRule;
         expect(res.invariants).toEqual([]);
-        expect(augusta?.linkedScheduleEMastersExcluded).toBe(g.daysRented <= 14 && documented);
+        expect(augusta?.linkedScheduleEMastersExcluded).toBe(g.daysRented <= 14);
         expect(res.warnings.some((w) => w.code === "AUGUSTA_RULE_DOCUMENTATION_MISSING")).toBe(!documented);
+      },
+    });
+  });
+
+  it("property: a linked Augusta entry reports the same exclusion that Schedule E applies to the rent", () => {
+    runProperty({
+      name: "schedule-c-augusta-linked-schedule-e-agreement",
+      runs: 40,
+      baseSeed: 0x280c_2026,
+      generate: (rng) => ({ taxYear: rng.pick(TAX_YEARS), entryDays: rng.int(1, 20), rentalDays: rng.int(1, 20), documented: rng.bool() }),
+      check: (g) => {
+        const rentsCents = d(9_000);
+        const res = calculateReturn(
+          baseReturn(g.taxYear, {
+            scheduleEProperties: [{ rentsReceivedCents: rentsCents, fairRentalDays: g.rentalDays, personalUseDays: 200 }],
+            scheduleCBusinesses: [
+              {
+                grossReceiptsCents: d(150_000),
+                augustaRule: {
+                  daysRented: g.entryDays,
+                  dailyFairMarketRentCents: d(1_000),
+                  fairMarketRateDocumented: g.documented,
+                  linkedScheduleEPropertyIndex: 0,
+                },
+              },
+            ],
+          }),
+        );
+        const excluded = g.rentalDays < 15;
+        expect(res.invariants).toEqual([]);
+        expect(res.federal.scheduleCBreaks?.businesses[0]?.safeHarbors?.augustaRule?.linkedScheduleEMastersExcluded).toBe(excluded);
+        expect(res.federal.scheduleEOrdinaryIncomeCents).toBe(excluded ? 0 : rentsCents);
       },
     });
   });

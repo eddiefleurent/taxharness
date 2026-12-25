@@ -3,7 +3,7 @@ import type { EngineWarning } from "./core/engine-warning.js";
 import { formatUsd, sumSafeCents } from "./core/money.js";
 import { type CapitalLot, type EquityCompFact, type EquityCompPlan, normalizeBox12Code, type TaxReturnInput } from "./core/schemas.js";
 import { dayNumber, parseDate } from "./holding-period.js";
-import { EQUITY_PLAN_LABEL, equityCompShortfallWarnings, section83iElectionTimely, section83iW2Warnings } from "./section-83i.js";
+import { EQUITY_PLAN_LABEL, equityCompShortfallWarnings, equityIncomeThisYear, section83iW2Warnings } from "./section-83i.js";
 import { shareUnits, WASH_SALE_WINDOW_DAYS, washSaleSecurityKey } from "./wash-sale-ledger.js";
 
 type EquityCompStatus = "fix" | "ok" | "skipped";
@@ -167,18 +167,6 @@ function skipped(
   };
 }
 
-const yearOf = (value: string | undefined): number | undefined => (value ? parseDate(value)?.year : undefined);
-
-function incomeThisYear(fact: EquityCompFact, lot: CapitalLot): boolean {
-  if (fact.plan === "espp" || fact.plan === "iso") return true;
-  if (fact.plan === "83i" && section83iElectionTimely(fact.section83iElectionDate, fact.acquiredDate ?? lot.dateAcquired) !== false) {
-    const inclusionYear = yearOf(fact.section83iInclusionDate);
-    if (inclusionYear !== undefined) return inclusionYear === yearOf(lot.dateSold);
-  }
-  const acquired = yearOf(fact.acquiredDate ?? lot.dateAcquired);
-  return acquired === undefined || acquired === yearOf(lot.dateSold);
-}
-
 function washReplacement(lot: CapitalLot, lots: readonly CapitalLot[]): boolean {
   const acquired = dayNumber(lot.dateAcquired);
   if ((lot.washBasisAdjustmentCents ?? 0) > 0) return true;
@@ -227,7 +215,7 @@ function reconcileFact(
     neededAdjustmentCents,
     adjustedGainCents: sumSafeCents([lot.proceedsCents, -correctBasisCents]),
     doubleTaxedCents: nonNegative(sumSafeCents([currentAdjustmentCents, -neededAdjustmentCents])),
-    incomeThisYear: incomeThisYear(fact, lot),
+    incomeThisYear: equityIncomeThisYear(fact, lot),
     qsbs: lot.isQsbs === true,
   };
   if ((lot.washBasisAdjustmentCents ?? 0) > 0) return { ...base, status: "skipped", reason: "wash_sale_reported" };

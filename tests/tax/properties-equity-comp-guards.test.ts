@@ -238,4 +238,39 @@ describe("Equity-comp reconciler guards", () => {
     });
     expect(mfsSpouseLate.warnings.some((w) => w.code === "SECTION_83I_ELECTION_WINDOW_EXCEEDED")).toBe(false);
   });
+
+  it("property: an unreadable fact acquisition date falls back to the lot date and fails closed when neither is readable", () => {
+    runProperty({
+      name: "section-83i-acquired-date-fallback",
+      runs: 40,
+      baseSeed: 0x8311_2026,
+      generate: (rng) => ({ offsetDays: rng.int(-10, 60), factDate: rng.pick([undefined, "", "not-a-date"]), lotDateReadable: rng.bool() }),
+      check: ({ offsetDays, factDate, lotDateReadable }) => {
+        const draft: TaxReturnInputDraft = {
+          taxYear: 2025,
+          w2s: [w2("primary")],
+          capitalLots: [
+            lot("s83i-fb", { dateAcquired: lotDateReadable ? "2021-04-01" : "VARIOUS", dateSold: "2025-11-01", costBasisCents: 100_000 }),
+          ],
+          equityCompFacts: [
+            {
+              id: "f-83i-fb",
+              lotId: "s83i-fb",
+              plan: "83i",
+              acquiredDate: factDate,
+              actualCostCents: 100_000,
+              acquisitionFmvCents: 700_000,
+              section83iElectionDate: new Date(Date.UTC(2021, 3, 1 + offsetDays)).toISOString().slice(0, 10),
+              section83iInclusionDate: "2025-11-01",
+            },
+          ],
+        };
+        const timely = lotDateReadable && offsetDays >= 0 && offsetDays <= 30;
+        const rec = reconcileEquityComp(TaxReturnInputSchema.parse(draft));
+        const res = calculateReturn(draft);
+        expect(res.warnings.some((w) => w.code === "SECTION_83I_ELECTION_WINDOW_EXCEEDED")).toBe(!timely);
+        if (lotDateReadable) expect(rec.lots[0]?.incomeThisYear).toBe(timely);
+      },
+    });
+  });
 });

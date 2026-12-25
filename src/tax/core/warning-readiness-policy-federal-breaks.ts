@@ -103,7 +103,7 @@ export const FEDERAL_BREAKS_WARNING_READINESS_POLICY = {
   AUGUSTA_RULE_DOCUMENTATION_MISSING: {
     disposition: "confirmable",
     manualStep:
-      "Document comparable fair-market rental rates and bona fide business meeting records for the Augusta rule entry, or confirm that the IRC section 280A(g) exclusion is not claimed.",
+      "Document comparable fair-market rental rates and bona fide business meeting records for the Augusta rule entry, or confirm you have reviewed the risk to the paying business's IRC section 162(a) rent deduction. Confirming does not change the Schedule E treatment of the rent.",
     confirmLabel: "Confirm as accurate",
     confirmedSummary: "Augusta rule documentation status confirmed",
   },

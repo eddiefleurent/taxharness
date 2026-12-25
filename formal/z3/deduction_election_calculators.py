@@ -126,6 +126,7 @@ def prove_deduction_election_calculators() -> None:
             ("allow_de_minimis_over_cap", True),
             ("allow_augusta_schedule_c_deduction", True),
             ("ignore_augusta_documentation", False),
+            ("documentation_gates_schedule_e_exclusion", False),
         ):
             _, broken = _schedule_c_safe_harbors_model(sh_af, BoolVal(True), sh_du, sh_dq, BoolVal(False), sh_ph, sh_pp, sh_cl, BoolVal(True), sh_ad, sh_ar, mode, mut, aug_documented=BoolVal(doc_flag))
             expect_counterexample(f"deduction_election schedule-c-safe-harbors {mode} {mut} mutant", [*shdom, Not(broken)])

@@ -111,12 +111,15 @@ def _schedule_c_safe_harbors_model(
     clothes_ded = If(clothes_ok, cl_l, IntVal(0))
     ad_l = _line_nonneg(aug_daily, mode)
     aug_ded = (aug_days * ad_l) if mutant == "allow_augusta_schedule_c_deduction" else IntVal(0)
+    aug_excludable = And(aug_days >= 1, aug_days <= 14)
     aug_masters = (
-        If(And(aug_days >= 1, aug_days <= 14), IntVal(1), IntVal(0))
-        if mutant == "ignore_augusta_documentation"
-        else If(And(aug_days >= 1, aug_days <= 14, aug_documented), IntVal(1), IntVal(0))
+        If(And(aug_excludable, aug_documented), IntVal(1), IntVal(0))
+        if mutant == "documentation_gates_schedule_e_exclusion"
+        else If(aug_excludable, IntVal(1), IntVal(0))
     )
-    aug_doc_warn = If(And(aug_days > 0, ad_l > 0, Not(aug_documented)), IntVal(1), IntVal(0))
+    aug_doc_warn = (
+        IntVal(0) if mutant == "ignore_augusta_documentation" else If(And(aug_days > 0, ad_l > 0, Not(aug_documented)), IntVal(1), IntVal(0))
+    )
     fields = dict(
         travelDeltaCents=travel_ded,
         deMinimisDeductibleCents=dm_ded,
@@ -151,7 +154,7 @@ def _schedule_c_safe_harbors_model(
         Implies(clothes_ok, clothes_ded == cl_l),
         Implies(aug_days <= 14, aug_ded == 0),
         Implies(aug_days > 14, aug_ded == 0),
-        Implies(Not(aug_documented), aug_masters == 0),
+        aug_masters == If(aug_excludable, IntVal(1), IntVal(0)),
         Implies(And(aug_days > 0, ad_l > 0, Not(aug_documented)), aug_doc_warn == 1),
     )
     return fields, law
