@@ -350,7 +350,11 @@ export const REPLAY_SECTION_ROOTS: Readonly<Record<string, readonly string[]>> =
   "extraForms.householdEstimateParams": ["src/tax/schedule-h.ts", "src/tax/core/params.ts"],
 };
 
-const SLOW_SECTIONS = new Set(["extraForms.form8960", "extraForms.creditWaterfall", "extraForms.nolCarryforward"]);
+export const SLOW_SECTIONS: ReadonlySet<string> = new Set([
+  "extraForms.form8960",
+  "extraForms.creditWaterfall",
+  "extraForms.nolCarryforward",
+]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);

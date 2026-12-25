@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,9 +25,10 @@ import {
   resolveOracleCapturePaths,
   run,
 } from "./oracles.ts";
-import { type Outcome, reportMutationRun } from "./report.ts";
+import { buildStaticReachability, SLOW_SECTIONS } from "./reachability.ts";
+import { buildShardSummary, type MutationShardSummary, type Outcome, reportMutationRun } from "./report.ts";
 import { parseShardSpec } from "../../scripts/verify/shard-spec.ts";
-import { mutantsForShard } from "./shard.ts";
+import { DEFAULT_HOT_MODULE_SPLIT_RATIO, estimateModuleCost, mutantsForShard } from "./shard.ts";
 import { buildReverseTaxImportGraph, gitChangedFiles, selectTargetsByOnlyFilters, selectTargetsForChangedFiles } from "./target-selection.ts";
 import { runPersistentMutationEvaluation } from "./worker-pool.ts";
 
@@ -158,6 +159,12 @@ async function resolveCertifiedOracles(
   };
 }
 
+function writeSummaryIfRequested(summaryOut: string | undefined, summary: MutationShardSummary): void {
+  if (summaryOut === undefined) return;
+  mkdirSync(path.dirname(summaryOut), { recursive: true });
+  writeFileSync(summaryOut, `${JSON.stringify(summary, null, 2)}\n`, "utf8");
+}
+
 async function main(): Promise<number> {
   const started = performance.now();
   const python = argValue("--python") ?? (existsSync(path.join(ROOT, "formal/.venv/bin/python")) ? "formal/.venv/bin/python" : "python3");
@@ -168,6 +175,13 @@ async function main(): Promise<number> {
   const verbose = process.argv.includes("--verbose");
   const cliCategories = parseCategorySelection();
   const shard = process.argv.includes("--shard") ? parseShardSpec(argValue("--shard") ?? "") : undefined;
+  const summaryOutFlag = process.argv.includes("--summary-out");
+  const summaryOutRaw = summaryOutFlag ? argValue("--summary-out") : undefined;
+  if (summaryOutFlag && (summaryOutRaw === undefined || summaryOutRaw.trim().length === 0)) {
+    throw new Error("--summary-out requires a non-empty file path");
+  }
+  const summaryOut = summaryOutRaw !== undefined ? path.resolve(summaryOutRaw) : undefined;
+  const fullSweepRequested = onlyFilters.length === 0 && changedFrom === undefined && cliCategories === undefined;
   const defaultWorkers = availableParallelism() <= 4 ? availableParallelism() : Math.max(2, Math.min(12, availableParallelism() - 1));
   const workerCount = Number(argValue("--workers") ?? defaultWorkers);
 
@@ -180,6 +194,13 @@ async function main(): Promise<number> {
     const selection = selectTargetsForChangedFiles(changed, MUTATION_TARGETS, reverse);
     targets = selection.targets;
     if (targets.length === 0) {
+      writeSummaryIfRequested(summaryOut, {
+        version: 1,
+        ...(shard !== undefined ? { shard: { index: shard.index, count: shard.count } } : {}),
+        fullSweep: false,
+        staleEquivalents: 0,
+        modules: [],
+      });
       console.log(`No mutation targets affected by ${changed.length} changed file(s) from ${changedFrom}; skipping.`);
       console.log("RESULT ok");
       return 0;
@@ -204,6 +225,8 @@ async function main(): Promise<number> {
   if (cliCategories === undefined) {
     assertLiveEquivalences(new Set(allLive.map(equivalenceKey)), targets.length === MUTATION_TARGETS.length ? undefined : new Set(originals.keys()));
   }
+  const slowSectionList = [...SLOW_SECTIONS];
+  const staticReachability = shard !== undefined ? buildStaticReachability(ROOT, slowSectionList) : undefined;
   const live =
     shard === undefined
       ? allLive
@@ -213,10 +236,28 @@ async function main(): Promise<number> {
           equivalenceKey,
           (m) => equivalenceKey(m) in EQUIVALENT_MUTANTS,
           (m) => m.rel,
-          (rel) => (AST_CHECK_KILL_CEILINGS[rel] ?? 0) * 5,
+          undefined,
+          {
+            moduleCost: (rel, liveCount, equivCount) =>
+              estimateModuleCost({
+                liveCount,
+                equivCount,
+                astCheckCeiling: AST_CHECK_KILL_CEILINGS[rel] ?? 0,
+                slowSectionCount: staticReachability?.reachableSectionsFor(rel, slowSectionList).length ?? 0,
+                reloadFanOut: staticReachability?.reloadFilesFor(rel).length ?? 0,
+              }),
+            splitBudgetRatio: DEFAULT_HOT_MODULE_SPLIT_RATIO,
+          },
         );
   if (shard !== undefined) console.log(`shard ${shard.index}/${shard.count}: ${live.length} of ${allLive.length} live mutants`);
   if (live.length === 0 && allLive.length > 0) {
+    writeSummaryIfRequested(summaryOut, {
+      version: 1,
+      ...(shard !== undefined ? { shard: { index: shard.index, count: shard.count } } : {}),
+      fullSweep: fullSweepRequested,
+      staleEquivalents: 0,
+      modules: [],
+    });
     console.log("RESULT ok");
     return 0;
   }
@@ -264,11 +305,18 @@ async function main(): Promise<number> {
       targets,
       AST_CHECK_KILL_CEILINGS,
     );
-    const fullUnshardedSweep =
-      shard === undefined && onlyFilters.length === 0 && changedFrom === undefined && cliCategories === undefined;
+    const fullUnshardedSweep = shard === undefined && fullSweepRequested;
     const globalFloorErrors = fullUnshardedSweep
       ? checkGlobalKillRatchets(runReport.z3Certified, runReport.astCheckKills)
       : [];
+    writeSummaryIfRequested(
+      summaryOut,
+      buildShardSummary(runReport, {
+        ...(shard !== undefined ? { shard: { index: shard.index, count: shard.count } } : {}),
+        fullSweep: fullSweepRequested,
+        staleEquivalents: stale.length,
+      }),
+    );
     for (const err of globalFloorErrors) console.log(`GLOBAL RATCHET VIOLATION: ${err}`);
     for (const [rel, text] of originals) {
       if (readFileSync(path.join(ROOT, rel), "utf8") !== text) throw new Error(`${rel} changed during the run`);

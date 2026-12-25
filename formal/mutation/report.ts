@@ -33,6 +33,45 @@ export interface ReportEvaluation {
   modules: ModuleReportStats[];
 }
 
+export interface ModuleSummaryCounts {
+  rel: string;
+  live: number;
+  z3Replay: number;
+  gapSweep: number;
+  astCheck: number;
+  equiv: number;
+  survived: number;
+}
+
+export interface MutationShardSummary {
+  version: 1;
+  shard?: { index: number; count: number };
+  fullSweep: boolean;
+  staleEquivalents: number;
+  modules: ModuleSummaryCounts[];
+}
+
+export function buildShardSummary(
+  evaluation: ReportEvaluation,
+  metadata: { shard?: { index: number; count: number }; fullSweep: boolean; staleEquivalents: number },
+): MutationShardSummary {
+  return {
+    version: 1,
+    ...(metadata.shard !== undefined ? { shard: { index: metadata.shard.index, count: metadata.shard.count } } : {}),
+    fullSweep: metadata.fullSweep,
+    staleEquivalents: metadata.staleEquivalents,
+    modules: evaluation.modules.map(({ rel, live, z3Replay, gapSweep, astCheck, equiv, survived }) => ({
+      rel,
+      live,
+      z3Replay,
+      gapSweep,
+      astCheck,
+      equiv,
+      survived,
+    })),
+  };
+}
+
 const pad = (value: string | number, width: number): string => String(value).padEnd(width);
 
 export function evaluateReport(
