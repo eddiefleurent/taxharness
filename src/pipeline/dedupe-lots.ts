@@ -1,4 +1,5 @@
 import { form8949AdjustmentCents, form8949AdjustmentCode, effectiveWashSaleCents as washSale } from "../tax/core/capital-adjustments.js";
+import { isInheritedDate } from "../tax/core/guards.js";
 import type { CapitalLot } from "../tax/core/schemas.js";
 import { normalizeParty } from "./multi-account-summary.js";
 
@@ -8,6 +9,7 @@ export function capitalLotValueKey({ id: _id, ...fields }: CapitalLot): string {
 
 export function saleDateKey(date: string | undefined): string {
   const text = date?.trim().toLowerCase() ?? "";
+  if (isInheritedDate(text)) return "inherited";
   if (!text.includes("/")) return text;
   const mdy = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text);
   if (!mdy) return text;

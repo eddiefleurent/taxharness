@@ -63,7 +63,7 @@ const LotDate = z.preprocess(
   z
     .string()
     .trim()
-    .regex(/^(?:\d{4}-\d{2}-\d{2}|VARIOUS|INHERITED)$/i)
+    .regex(/^(?:\d{4}-\d{2}-\d{2}|VARIOUS|INHERITED|INHERIT|INH)$/i)
     .refine((v) => {
       const iso = ISO_DATE.exec(v);
       return !iso || isCalendarDate(Number(iso[1]), Number(iso[2]), Number(iso[3]));

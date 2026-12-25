@@ -1,3 +1,4 @@
+import { isInheritedDate } from "../../tax/core/guards.js";
 import { sumSafeCents } from "../../tax/core/money.js";
 import { conservedBuckets, crossfootSales, type IntervalTerm, signedIntervalSumContainsZero } from "./native-pdf-crossfoot.js";
 import type { NormalizedPage } from "./native-pdf-money.js";
@@ -39,6 +40,7 @@ function contradictsBox(row: Summary) {
 
 function dateTerm(row: Detail): SaleRow["term"] {
   const acquired = row.dateAcquired;
+  if (isInheritedDate(acquired)) return "long";
   const sold = row.dateSold;
   if (!acquired || !sold || !/^\d{4}-\d{2}-\d{2}$/.test(acquired) || !/^\d{4}-\d{2}-\d{2}$/.test(sold)) return "unknown";
   const anniversary = `${Number(acquired.slice(0, 4)) + 1}${acquired.slice(4)}`;
