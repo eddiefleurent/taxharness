@@ -87,6 +87,8 @@ def _rate_val(x: int, num: int, den: int, mode: str) -> int:
 
 
 _NON_PENALTY_CODES = frozenset({"2", "3", "4", "7", "G", "H", "Q"})
+_NON_TRADITIONAL_CODES = frozenset({"4", "G", "H", "J", "Q", "T"})
+_ROLLOVER_CODES = frozenset({"G", "H"})
 
 
 def _is_early(form: dict, age: int | None) -> bool:
@@ -106,14 +108,18 @@ def evaluate_owner_part1_concrete(
     yp = FORM_5329_PARAMS[year]
 
     def form_taxable(f: dict) -> int:
-        covered = bool(f.get("iraSepSimple")) and not f.get("isRothConversion") and not f.get("isRollover") and not f.get("isQualifiedCharitableDistribution")
+        box7 = f["box7DistributionCode"]
+        is_ira = bool(f.get("iraSepSimple")) or bool(f.get("isRothConversion")) or box7.startswith("S")
+        covered = is_ira and not f.get("isRothConversion") and box7[:1] not in _NON_TRADITIONAL_CODES
+        net_gross = max(0, int(f["box1GrossDistributionCents"]) - int(f.get("rolloverCents", 0)))
         if form8606 is not None and covered:
             tot = int(form8606["traditionalIraDistributionsCents"])
             if tot <= 0:
                 return 0
-            clamped = min(int(f["box1GrossDistributionCents"]), tot)
+            clamped = min(net_gross, tot)
             return _rate_val(int(form8606["taxableTraditionalIraDistributionsCents"]), clamped, tot, mode)
-        return _line_val(f["box2aTaxableAmountCents"], mode)
+        raw = min(int(f["box2aTaxableAmountCents"]), net_gross) if f.get("box2aTaxableAmountCents") is not None else (0 if box7 in _ROLLOVER_CODES else net_gross)
+        return _line_val(raw, mode)
 
     hb_prior = 0
     ba_children = 0
@@ -374,4 +380,19 @@ def prove_form_5329_part1(prove, expect_counterexample) -> None:
         expect_counterexample(
             f"form-5329-part1 code 22 mutant sequential cap mixing breaks permutation invariance {mode}",
             [*dom, Not(da_bad_f["excluded"] == da_bad_r["excluded"])],
+        )
+
+    g, r, tot, tx = Ints("p1Gross p1Roll p1Tot p1Tx")
+    rdom = [g >= 0, r >= 0, tot > 0, tx >= 0, tx <= tot]
+    for mode in ROUNDING_MODES:
+        net = _max0(g - r)
+        alloc = _round_nonneg(tx * _min2(net, tot), tot, mode)
+        raw_alloc = _round_nonneg(tx * _min2(g, tot), tot, mode)
+        prove(
+            f"form-5329-part1 form8606 rollover exclusion and bounded allocation {mode}",
+            [*rdom, Not(And(alloc >= 0, alloc <= raw_alloc, If(r >= g, And(alloc == 0, _round_nonneg(alloc, 10, mode) == 0), True)))],
+        )
+        expect_counterexample(
+            f"form-5329-part1 mutant raw box1 gross penalizes full rollover {mode}",
+            [*rdom, r >= g, Not(raw_alloc == 0)],
         )
