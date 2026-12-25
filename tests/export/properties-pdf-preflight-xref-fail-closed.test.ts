@@ -22,13 +22,24 @@ async function pdfjsPageCount(bytes: Uint8Array): Promise<number> {
   }
 }
 
-type XrefBypassMode =
-  "valid" | "no_startxref" | "shifted_startxref" | "out_of_range_offset" | "non_object_offset_bad_header" | "non_object_offset_mid_obj";
+const BROKEN_XREF_MODES = ["no_startxref", "out_of_range_offset", "non_object_offset_bad_header", "non_object_offset_mid_obj"] as const;
+const PADDING_KINDS = ["comment", "spaces", "nulls", "newlines"] as const;
+
+type XrefBypassMode = "valid" | (typeof BROKEN_XREF_MODES)[number];
+type PaddingKind = (typeof PADDING_KINDS)[number];
+
+function trailingPadding(kind: PaddingKind, length: number): Uint8Array {
+  if (kind === "comment") return ascii(`% ${"X".repeat(length)}\n`);
+  return ascii({ spaces: " ", nulls: "\0", newlines: "\n" }[kind].repeat(length));
+}
+
+function withTrailingPadding(bytes: Uint8Array, kind: PaddingKind, length: number): Uint8Array<ArrayBuffer> {
+  return concatBytes([bytes, trailingPadding(kind, length)]);
+}
 
 function buildCraftedPdf(options: {
   mode: XrefBypassMode;
   xrefKind: "plain" | "stream";
-  trailingCommentBytes?: number;
   outOfRangeDelta?: number;
   contentText?: string;
 }): Uint8Array<ArrayBuffer> {
@@ -90,11 +101,6 @@ function buildCraftedPdf(options: {
     push(xrefBody);
     push(ascii(`\nendstream\nendobj\nstartxref\n${xrefOffset}\n%%EOF\n`));
   }
-
-  if (options.mode === "shifted_startxref") {
-    const padLen = Math.max(65_540, options.trailingCommentBytes ?? 66_000);
-    push(ascii(`% ${"X".repeat(padLen)}\n`));
-  }
   return concatBytes(chunks);
 }
 
@@ -138,14 +144,11 @@ function buildIndirectImageFilterPdf(options: { mode: XrefBypassMode; filterObj:
       `xref\n0 2\n0000000000 65535 f \n${padOffset(obj1XrefOffset)} 00000 n \n9 1\n${padOffset(offsets.get(9) ?? 0)} 00000 n \ntrailer\n<< /Size 10 >>\nstartxref\n${xrefOffset}\n%%EOF\n`,
     ),
   );
-  if (options.mode === "shifted_startxref") {
-    push(ascii(`% ${"Y".repeat(66_000)}\n`));
-  }
   return concatBytes(chunks);
 }
 
 describe("PDF preflight fail-closed xref validation and ordering", { timeout: 120_000 }, () => {
-  it("rejects no_startxref, shifted_startxref, and broken_root_xref inputs that pdfjs-dist would otherwise recover", async () => {
+  it("rejects no_startxref and broken_root_xref inputs that pdfjs-dist would otherwise recover", async () => {
     const clean = buildCraftedPdf({ mode: "valid", xrefKind: "plain" });
     expect(await pdfjsPageCount(clean)).toBe(1);
     await expect(preflightPdfBytes(clean, 20_000_000)).resolves.toEqual({ compressed: false });
@@ -153,13 +156,7 @@ describe("PDF preflight fail-closed xref validation and ordering", { timeout: 12
     expect(await countPdfPagesAsync(clean)).toBe(1);
     expect((await openNativePdf(clean, 10)).pageCount).toBe(1);
 
-    for (const mode of [
-      "no_startxref",
-      "shifted_startxref",
-      "out_of_range_offset",
-      "non_object_offset_bad_header",
-      "non_object_offset_mid_obj",
-    ] as const) {
+    for (const mode of BROKEN_XREF_MODES) {
       const pdf = buildCraftedPdf({ mode, xrefKind: "plain" });
       expect(await pdfjsPageCount(pdf), mode).toBe(1);
       await expect(preflightPdfBytes(pdf, 20_000_000), mode).rejects.toBeInstanceOf(PdfPageCountError);
@@ -170,34 +167,61 @@ describe("PDF preflight fail-closed xref validation and ordering", { timeout: 12
     }
   });
 
-  it("property: rejects missing, shifted, out-of-range, and non-object live xref entries across plain and stream xref tables", async () => {
+  it("property: rejects missing, out-of-range, and non-object live xref entries across plain and stream xref tables", async () => {
     await runAsyncProperty({
       name: "fail closed on missing or invalid xref tables",
       runs: 18,
       baseSeed: 0xfa11_c105,
       generate: (rng) => ({
-        mode: rng.pick([
-          "no_startxref",
-          "shifted_startxref",
-          "out_of_range_offset",
-          "non_object_offset_bad_header",
-          "non_object_offset_mid_obj",
-        ] as const),
+        mode: rng.pick(BROKEN_XREF_MODES),
         xrefKind: rng.pick(["plain", "stream"] as const),
-        trailingCommentBytes: rng.int(65_537, 72_000),
         outOfRangeDelta: rng.int(1, 50_000),
         useObjectStreams: rng.bool(),
       }),
-      check: async ({ mode, xrefKind, trailingCommentBytes, outOfRangeDelta, useObjectStreams }) => {
-        const crafted = buildCraftedPdf({ mode, xrefKind, trailingCommentBytes, outOfRangeDelta });
+      check: async ({ mode, xrefKind, outOfRangeDelta, useObjectStreams }) => {
+        const crafted = buildCraftedPdf({ mode, xrefKind, outOfRangeDelta });
         await expect(preflightPdfBytes(crafted, 20_000_000)).rejects.toMatchObject({ reason: "too_complex" });
         await expect(preflightEncryptedPdfStructure(crafted, 20_000_000)).rejects.toMatchObject({ reason: "too_complex" });
 
         const doc = await PDFDocument.create();
-        doc.addPage([200, 200]).drawText(`Valid ${trailingCommentBytes}`);
+        doc.addPage([200, 200]).drawText(`Valid ${outOfRangeDelta}`);
         const validBytes = await doc.save({ useObjectStreams });
         await expect(preflightPdfBytes(validBytes, 20_000_000)).resolves.toEqual({ compressed: useObjectStreams });
         await expect(preflightEncryptedPdfStructure(validBytes, 20_000_000)).resolves.toEqual({ compressed: useObjectStreams });
+      },
+    });
+  });
+
+  it("property: inspects the xref behind more than 64 KiB of trailing padding, accepting intact tables and rejecting broken ones", async () => {
+    const bomb = new Uint8Array(deflateSync(new Uint8Array(33 * 1024 * 1024)));
+    await runAsyncProperty({
+      name: "trailing padding does not change the preflight verdict",
+      runs: 16,
+      baseSeed: 0xfa11_c107,
+      generate: (rng) => ({
+        xrefKind: rng.pick(["plain", "stream"] as const),
+        paddingKind: rng.pick(PADDING_KINDS),
+        paddingBytes: rng.int(65_537, 200_000),
+        mode: rng.pick(BROKEN_XREF_MODES.filter((candidate) => candidate !== "no_startxref")),
+      }),
+      check: async ({ xrefKind, paddingKind, paddingBytes, mode }) => {
+        const intact = withTrailingPadding(buildCraftedPdf({ mode: "valid", xrefKind }), paddingKind, paddingBytes);
+        expect(await pdfjsPageCount(intact)).toBe(1);
+        const compressed = xrefKind === "stream";
+        await expect(preflightPdfBytes(intact, 20_000_000)).resolves.toEqual({ compressed });
+        await expect(preflightEncryptedPdfStructure(intact, 20_000_000)).resolves.toEqual({ compressed });
+        expect(await countPdfPagesAsync(intact)).toBe(1);
+
+        for (const broken of [mode, "no_startxref"] as const) {
+          const pdf = withTrailingPadding(buildCraftedPdf({ mode: broken, xrefKind }), paddingKind, paddingBytes);
+          await expect(preflightPdfBytes(pdf, 20_000_000), broken).rejects.toMatchObject({ reason: "too_complex" });
+          await expect(preflightEncryptedPdfStructure(pdf, 20_000_000), broken).rejects.toMatchObject({ reason: "too_complex" });
+        }
+
+        const oversized = buildIndirectImageFilterPdf({ mode: "valid", filterObj: "/FlateDecode", imageBody: bomb });
+        await expect(preflightPdfBytes(withTrailingPadding(oversized, paddingKind, paddingBytes), 25_000_000)).rejects.toMatchObject({
+          reason: "too_large",
+        });
       },
     });
   });
@@ -220,16 +244,7 @@ describe("PDF preflight fail-closed xref validation and ordering", { timeout: 12
       name: "validateXref precedes inflateSpans for indirect image filter PDFs",
       runs: 12,
       baseSeed: 0xfa11_c106,
-      generate: (rng) => ({
-        mode: rng.pick([
-          "no_startxref",
-          "shifted_startxref",
-          "out_of_range_offset",
-          "non_object_offset_bad_header",
-          "non_object_offset_mid_obj",
-        ] as const),
-        payloadKind: rng.pick(["bomb", "corrupt", "jpeg"] as const),
-      }),
+      generate: (rng) => ({ mode: rng.pick(BROKEN_XREF_MODES), payloadKind: rng.pick(["bomb", "corrupt", "jpeg"] as const) }),
       check: async ({ mode, payloadKind }) => {
         const filterObj = payloadKind === "jpeg" ? "/DCTDecode" : "/FlateDecode";
         const imageBody = payloadKind === "bomb" ? bomb33 : payloadKind === "corrupt" ? corruptFlate : fakeJpeg;

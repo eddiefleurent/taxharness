@@ -37,7 +37,6 @@ const OBJ_WORD = Uint8Array.from("obj", (c) => c.charCodeAt(0));
 const STREAM_WORD = Uint8Array.from("stream", (c) => c.charCodeAt(0));
 const PDF_HEADER_WORD = Uint8Array.from("%PDF-", (c) => c.charCodeAt(0));
 const MAX_XREF_SECTIONS = 1024;
-const STARTXREF_SEARCH_WINDOW = 65536;
 const LT = 0x3c;
 
 function matchesKeyword(bytes: Uint8Array, offset: number, word: Uint8Array): boolean {
@@ -108,8 +107,7 @@ function findStartXrefOffset(
   scanBudget: ScanBudget,
   onTooComplex: () => never,
 ): number | null {
-  const minPos = Math.max(0, bytes.length - STARTXREF_SEARCH_WINDOW);
-  for (let i = bytes.length - STARTXREF_WORD.length; i >= minPos; i--) {
+  for (let i = bytes.length - STARTXREF_WORD.length; i >= 0; i--) {
     if (bytes[i] !== STARTXREF_WORD[0]) continue;
     if (!matchesKeyword(bytes, i, STARTXREF_WORD)) continue;
     if (isOffsetInRanges(i, excluded)) continue;
