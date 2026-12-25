@@ -14,7 +14,7 @@ import {
   TOOL_CATEGORIES,
   toolCategory,
 } from "../../src/mcp/tool-discovery.js";
-import { TOOL_SEARCH_ALIASES } from "../../src/mcp/tool-search.js";
+import { rankTools, TOOL_SEARCH_ALIASES } from "../../src/mcp/tool-search.js";
 
 const registered = resolveStdioTools(false);
 const names = registered.map((tool) => tool.name);
@@ -460,4 +460,53 @@ describe("compact tool discovery", () => {
     ]);
     expect(report.directSeen).toEqual(["taxharness_ingest_files", "taxharness_ui_bridge_start", "taxharness_hub_manage", "taxharness_txf"]);
   }, 30_000);
+
+  it("enforces the 200-character query limit before trimming while accepting queries up to 200 characters", async () => {
+    const errorText = (result: ReturnType<typeof searchTools>) => String(asRecord(JSON.parse(result.content[0]?.text ?? "{}")).error);
+    fc.assert(
+      fc.property(fc.string({ minLength: 201, maxLength: 400 }), (query) => {
+        const result = searchTools(registered, { query });
+        expect(result.isError).toBe(true);
+        expect(errorText(result)).toContain("200");
+      }),
+    );
+
+    for (const query of [" ".repeat(201), `${" ".repeat(195)}w-2${" ".repeat(5)}`, "A".repeat(201)]) {
+      const result = searchTools(registered, { query });
+      expect(result.isError).toBe(true);
+      expect(errorText(result)).toContain("200");
+    }
+
+    const paddedValid = searchTools(registered, { query: `${" ".repeat(197)}w-2` });
+    expect(paddedValid.isError).toBeFalsy();
+    expect(matches(paddedValid).map((match) => match.name)).toContain("taxharness_workspace_confirm");
+
+    const maxValid = searchTools(registered, { query: "a".repeat(200) });
+    expect(maxValid.isError).toBeFalsy();
+
+    const base = async (): Promise<StdioToolOutcome> => ({ kind: "result", result: { structuredContent: {} } });
+    const dispatch = createDiscoveryDispatcher(registered, base);
+    const overLimit = await dispatch("taxharness_tool_search", { query: "x".repeat(201) });
+    expect(overLimit.kind === "result" && asRecord(overLimit.result).isError).toBe(true);
+  });
+
+  it("handles long uppercase runs in linear time, preserves acronym splitting, and caps direct rankTools query tokens", () => {
+    expect(rankTools(registered, "USACrypto", toolCategory).map((tool) => tool.name)).toContain("taxharness_fill_wallet_basis");
+    expect(rankTools(registered, "IRSAmend", toolCategory).map((tool) => tool.name)).toContain("taxharness_amend_return");
+
+    const t0 = performance.now();
+    expect(rankTools(registered, "A".repeat(40_000), toolCategory)).toEqual([]);
+    expect(performance.now() - t0).toBeLessThan(1_000);
+
+    const withinCap = `${Array.from({ length: 31 }, (_, i) => `zword${i}`).join(" ")} bitcoin`;
+    expect(rankTools(registered, withinCap, toolCategory).map((tool) => tool.name)).toContain("taxharness_fill_wallet_basis");
+
+    const beyondCap = `${Array.from({ length: 32 }, (_, i) => `zword${i}`).join(" ")} bitcoin`;
+    expect(rankTools(registered, beyondCap, toolCategory)).toEqual([]);
+
+    const t1 = performance.now();
+    const manyWords = Array.from({ length: 5_000 }, (_, i) => `tok${i}`).join(" ");
+    expect(rankTools(registered, manyWords, toolCategory)).toEqual([]);
+    expect(performance.now() - t1).toBeLessThan(1_000);
+  });
 });

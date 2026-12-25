@@ -55,7 +55,10 @@ export function runCodeInWorker(code: string, host: CodeHost, limits: CodeLimits
     const controller = new AbortController();
     const calls: { name: string; ok: boolean }[] = [];
     const active = new Set<Promise<void>>();
-    const callQueue: { id: unknown; name: string; args: Record<string, unknown> }[] = [];
+    const callQueue: (
+      | { kind: "call"; id: unknown; name: string; args: Record<string, unknown> }
+      | { kind: "search"; id: unknown; query: unknown; category: unknown }
+    )[] = [];
     const maxCalls = Math.min(limits.maxCalls, CODE_LIMITS.maxCalls);
     let deadline = Number.POSITIVE_INFINITY;
     let started = false;
@@ -104,16 +107,21 @@ export function runCodeInWorker(code: string, host: CodeHost, limits: CodeLimits
       const next = callQueue.shift();
       if (!next) return;
       callRunning = true;
-      const record = { name: next.name, ok: false };
+      const record = { name: next.kind === "call" ? next.name : "taxharness_tool_search", ok: false };
       calls.push(record);
+      const run =
+        next.kind === "call"
+          ? () => host.call(next.name, next.args, controller.signal)
+          : () => host.search(next.query, next.category, controller.signal);
+      const failureError = next.kind === "call" ? "Tool call failed." : "Tool search failed.";
       const task = Promise.resolve()
-        .then(() => host.call(next.name, next.args, controller.signal))
+        .then(run)
         .then(
           (outcome) => {
             record.ok = outcome.ok;
             reply(next.id, outcome);
           },
-          () => reply(next.id, { ok: false, error: "Tool call failed." }),
+          () => reply(next.id, { ok: false, error: failureError }),
         )
         .finally(() => {
           active.delete(task);
@@ -146,21 +154,8 @@ export function runCodeInWorker(code: string, host: CodeHost, limits: CodeLimits
           reply(message.id, { ok: false, error: `Tool-call limit of ${maxCalls} reached.` });
           return;
         }
-        const record = { name: "taxharness_tool_search", ok: false };
-        calls.push(record);
-        const task = Promise.resolve()
-          .then(() => host.search(message.query, message.category, controller.signal))
-          .then(
-            (outcome) => {
-              record.ok = outcome.ok;
-              reply(message.id, outcome);
-            },
-            () => reply(message.id, { ok: false, error: "Tool search failed." }),
-          )
-          .finally(() => {
-            active.delete(task);
-          });
-        active.add(task);
+        callQueue.push({ kind: "search", id: message.id, query: message.query, category: message.category });
+        pumpCallQueue();
         return;
       }
       if (message.type !== "call") return;
@@ -173,7 +168,7 @@ export function runCodeInWorker(code: string, host: CodeHost, limits: CodeLimits
         reply(message.id, { ok: false, error: `Tool-call limit of ${maxCalls} reached.` });
         return;
       }
-      callQueue.push({ id: message.id, name, args });
+      callQueue.push({ kind: "call", id: message.id, name, args });
       pumpCallQueue();
     });
     worker.on("error", (error: unknown) => {

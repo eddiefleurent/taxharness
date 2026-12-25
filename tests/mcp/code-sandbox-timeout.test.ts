@@ -146,4 +146,113 @@ describe("QuickJS sandbox timeout with hung host calls", () => {
       unhandled: null,
     });
   }, 30_000);
+
+  it("queues sandbox searches under the deadline, aborts hung host.search, and enforces the 1024-byte search arg limit", async () => {
+    const script = `
+      import { CODE_LIMITS } from "./src/mcp/sandbox/code-execute.ts";
+      import { runCodeInWorker } from "./src/mcp/sandbox/code-sandbox.ts";
+
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const parse = (r) => (r.isError ? JSON.parse(r.content[0]?.text ?? "{}") : r.structuredContent);
+
+      let inFlight = 0;
+      let maxInFlight = 0;
+      const serialEvents = [];
+      const serialRes = await runCodeInWorker(
+        'return await Promise.all([taxharness.search("a"), taxharness.search("b"), taxharness.search("c")]);',
+        {
+          call: async () => ({ ok: true, data: {} }),
+          search: async (query) => {
+            inFlight += 1;
+            maxInFlight = Math.max(maxInFlight, inFlight);
+            serialEvents.push("start:" + String(query));
+            await wait(40);
+            serialEvents.push("end:" + String(query));
+            inFlight -= 1;
+            return { ok: true, data: { query } };
+          },
+        },
+      );
+
+      const startedQueries = [];
+      const deadlineRes = await runCodeInWorker(
+        'return await Promise.all([taxharness.search("first"), taxharness.search("second"), taxharness.search("third")]);',
+        {
+          call: async () => ({ ok: true, data: {} }),
+          search: async (query) => {
+            startedQueries.push(String(query));
+            await wait(750);
+            return { ok: true, data: { query } };
+          },
+        },
+        { ...CODE_LIMITS, timeoutMs: 500 },
+      );
+      await wait(150);
+
+      let observedSignal = null;
+      let abortEventFired = false;
+      const hungSearchRes = await runCodeInWorker(
+        'return await taxharness.search("hang");',
+        {
+          call: async () => ({ ok: true, data: {} }),
+          search: (_query, _category, signal) => new Promise((_resolve, reject) => {
+            observedSignal = signal ?? null;
+            signal?.addEventListener("abort", () => {
+              abortEventFired = true;
+              reject(new DOMException("Aborted", "AbortError"));
+            }, { once: true });
+          }),
+        },
+        { ...CODE_LIMITS, timeoutMs: 500 },
+      );
+      const abortedBeforeResolve = observedSignal?.aborted === true;
+
+      const receivedQueries = [];
+      const sizeHost = {
+        call: async () => ({ ok: true, data: {} }),
+        search: async (query) => {
+          receivedQueries.push(String(query));
+          return { ok: true, data: { len: String(query).length } };
+        },
+      };
+      const oversizedRes = await runCodeInWorker('return await taxharness.search("x".repeat(1025));', sizeHost);
+      const utf8ValidRes = await runCodeInWorker('return await taxharness.search("€".repeat(200));', sizeHost);
+
+      console.log(JSON.stringify({
+        serial: { isError: Boolean(serialRes.isError), maxInFlight, serialEvents },
+        deadline: { isError: Boolean(deadlineRes.isError), error: parse(deadlineRes).error, startedQueries },
+        hungSearch: {
+          isError: Boolean(hungSearchRes.isError),
+          error: parse(hungSearchRes).error,
+          hasSignal: observedSignal instanceof AbortSignal,
+          abortedBeforeResolve,
+          abortEventFired,
+        },
+        oversized: { isError: Boolean(oversizedRes.isError), error: parse(oversizedRes).error },
+        utf8Valid: { isError: Boolean(utf8ValidRes.isError), result: parse(utf8ValidRes).result },
+        receivedCount: receivedQueries.length,
+      }));
+      process.exit(0);
+    `;
+    const run = await runBunScript(script);
+    expect(run.code, run.stderr).toBe(0);
+    const out = JSON.parse(run.stdout.trim());
+    expect(out.serial).toEqual({
+      isError: false,
+      maxInFlight: 1,
+      serialEvents: ["start:a", "end:a", "start:b", "end:b", "start:c", "end:c"],
+    });
+    expect(out.deadline).toEqual({ isError: true, error: "Script stopped at the time limit.", startedQueries: ["first"] });
+    expect(out.hungSearch).toEqual({
+      isError: true,
+      error: "Script stopped at the time limit.",
+      hasSignal: true,
+      abortedBeforeResolve: true,
+      abortEventFired: true,
+    });
+    expect(out.oversized.isError).toBe(true);
+    expect(out.oversized.error).toMatch(/1024-byte size limit/);
+    expect(out.utf8Valid).toEqual({ isError: false, result: { len: 200 } });
+    expect(out.receivedCount).toBe(1);
+  }, 30_000);
 });

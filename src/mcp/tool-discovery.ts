@@ -57,6 +57,7 @@ function activeCategories(registered: readonly McpToolDefinition[]): readonly To
 }
 
 const ANY_TOOL = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true };
+const MAX_SEARCH_QUERY_LENGTH = 200;
 
 function buildToolSearchTool(categories: readonly ToolCategory[]): McpToolDefinition {
   return {
@@ -66,7 +67,7 @@ function buildToolSearchTool(categories: readonly ToolCategory[]): McpToolDefini
     inputSchema: {
       type: "object",
       properties: {
-        query: { type: "string", maxLength: 200 },
+        query: { type: "string", maxLength: MAX_SEARCH_QUERY_LENGTH },
         names: { type: "array", items: { type: "string", maxLength: 100 }, maxItems: 20 },
         category: { type: "string", enum: [...categories] },
         includeSchema: { type: "boolean" },
@@ -161,6 +162,9 @@ function formatSearchMatch(tool: McpToolDefinition, withSchema: boolean) {
 export function searchTools(registered: readonly McpToolDefinition[], args: Record<string, unknown>): McpToolCallResult {
   const { query, names, category, includeSchema } = args;
   if (query !== undefined && typeof query !== "string") return fail("query must be a string.");
+  if (query !== undefined && query.length > MAX_SEARCH_QUERY_LENGTH) {
+    return fail(`query must be at most ${MAX_SEARCH_QUERY_LENGTH} characters.`);
+  }
   const categories = activeCategories(registered);
   if (category !== undefined && !categories.some((known) => known === category)) return fail("Unknown category.");
   if (includeSchema !== undefined && typeof includeSchema !== "boolean") return fail("includeSchema must be a boolean.");

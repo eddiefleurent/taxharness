@@ -106,7 +106,7 @@ function isFormToken(token: string): boolean {
 }
 
 function splitCamelCase(text: string): string {
-  return text.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z]{2,})/g, "$1 $2");
+  return text.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z]{2})/g, "$1 $2");
 }
 
 function collectTokens(text: string, includeWholeHyphenated: boolean): string[] {
@@ -142,9 +142,14 @@ function collectTokens(text: string, includeWholeHyphenated: boolean): string[] 
   return out;
 }
 
+const MAX_QUERY_TOKENS = 32;
+
 function tokenizeQuery(query: string): string[] {
   const unique = new Set<string>();
-  for (const token of collectTokens(splitCamelCase(query), false)) unique.add(token);
+  for (const token of collectTokens(splitCamelCase(query), false)) {
+    unique.add(token);
+    if (unique.size >= MAX_QUERY_TOKENS) break;
+  }
   return [...unique];
 }
 
