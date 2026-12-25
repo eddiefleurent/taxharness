@@ -192,12 +192,12 @@ describe("typed warning readiness contract", () => {
     }
   });
 
-  it("blocks all 22 audited federal warnings by default, never bypasses 16 hard blockers, and confirms 6 confirmable warnings", async () => {
+  it("blocks all 25 audited federal warnings by default, never bypasses 16 hard blockers, and confirms 9 confirmable warnings", async () => {
     const hardBlockingCases = hardBlockingFederalWarningCases();
     const confirmableCases = confirmableFederalWarningCases();
 
     expect(hardBlockingCases).toHaveLength(16);
-    expect(confirmableCases).toHaveLength(6);
+    expect(confirmableCases).toHaveLength(9);
 
     for (const { code, draft } of hardBlockingCases) {
       expect(warningReadinessPolicy(code)?.disposition, code).toBe("blocking");
@@ -451,5 +451,84 @@ describe("typed warning readiness contract", () => {
         cleanReturn({ reviewedWarnings: Array.from({ length: 201 }, () => "FORM_1099SA_QUALIFIED_EXPENSES_UNCONFIRMED") }),
       ).success,
     ).toBe(false);
+  });
+
+  it("property: Iowa surtax blocks iff taxable income > 0 and both surtax rates are unset, resists reviewedWarnings bypass, and clears on explicit rate", () => {
+    runProperty({
+      name: "Iowa local surtax readiness gating",
+      runs: 40,
+      baseSeed: 0x1a_507a,
+      generate: (rng) => ({
+        taxYear: rng.pick([2022, 2023, 2024, 2025, 2026] as const),
+        wagesDollars: rng.pick([0, 5_000, rng.int(40_000, 180_000)]),
+        rateMode: rng.pick(["unset", "schoolZero", "schoolPositive", "emsZero", "emsPositive"] as const),
+      }),
+      check: ({ taxYear, wagesDollars, rateMode }) => {
+        const rateOverrides: Partial<TaxReturnInputDraft> =
+          rateMode === "unset"
+            ? {}
+            : rateMode === "schoolZero"
+              ? { iaSchoolDistrictSurtaxRate: 0 }
+              : rateMode === "schoolPositive"
+                ? { iaSchoolDistrictSurtaxRate: 0.05 }
+                : rateMode === "emsZero"
+                  ? { iaEmsSurtaxRate: 0 }
+                  : { iaEmsSurtaxRate: 0.01 };
+        const draft = cleanReturn({
+          taxYear,
+          state: "IA",
+          earnedIncomeCredit: { qualifyingChildrenCount: 0, meetsAgeAndResidencyRules: false },
+          ...rateOverrides,
+          w2s:
+            wagesDollars === 0
+              ? []
+              : [
+                  {
+                    id: "w1",
+                    owner: "primary",
+                    employer: "Acme IA",
+                    state: "IA",
+                    box1WagesCents: dollars(wagesDollars),
+                    box2FedWithheldCents: dollars(Math.ceil(wagesDollars * 0.3)),
+                    box3SsWagesCents: Math.min(dollars(wagesDollars), dollars(147_000)),
+                    box16StateWagesCents: dollars(wagesDollars),
+                    box17StateWithheldCents: dollars(Math.ceil(wagesDollars * 0.06)),
+                  },
+                ],
+        });
+        const res = calculateReturn(draft);
+        expect(res.invariants).toEqual([]);
+        const hasWarning = res.state.warnings.some((w) => w.code === "IA_LOCAL_SURTAX_NOT_INCLUDED");
+        expect(hasWarning).toBe(rateMode === "unset");
+
+        const shouldBlock = rateMode === "unset" && res.state.taxableIncomeCents > 0;
+        const gate = evaluateExportGate(draft, res);
+        expect(gate.ok).toBe(!shouldBlock);
+        expect(gate.readiness.status).toBe(shouldBlock ? "draft" : "ready");
+        expect(gate.readiness.reasons.some((r) => r.code === "IA_LOCAL_SURTAX_NOT_INCLUDED")).toBe(shouldBlock);
+
+        if (shouldBlock) {
+          const bypassGate = evaluateExportGate({ ...draft, reviewedWarnings: ["IA_LOCAL_SURTAX_NOT_INCLUDED"] }, res);
+          expect(bypassGate.ok).toBe(false);
+          expect(bypassGate.readiness.reasons.some((r) => r.code === "IA_LOCAL_SURTAX_NOT_INCLUDED")).toBe(true);
+        }
+      },
+    });
+  });
+
+  it("returns HTTP 422 ExportBlockedBody for unconfigured positive-taxable-income Iowa returns", async () => {
+    const taxableIa = cleanReturn({ state: "IA" });
+    const taxableRes = calculateReturn(taxableIa);
+    expect(taxableRes.invariants).toEqual([]);
+    expect(taxableRes.state.taxableIncomeCents).toBeGreaterThan(0);
+
+    const blockedGate = evaluateExportGate(taxableIa, taxableRes);
+    expect(blockedGate.ok).toBe(false);
+    if (!blockedGate.ok) {
+      expect(blockedGate.response.status).toBe(422);
+      const body: ExportBlockedBody = await blockedGate.response.json();
+      expect(body.error).toBe(EXPORT_BLOCKED_ERROR);
+      expect(body.reasons.map((r) => r.code)).toContain("IA_LOCAL_SURTAX_NOT_INCLUDED");
+    }
   });
 });

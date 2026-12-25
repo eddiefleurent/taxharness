@@ -428,7 +428,16 @@ describe("Schedule J farm income averaging (IRC 1301)", () => {
       roundingMode: "wholeDollar",
       state: "none",
       federalDependentCredits: { dependents: [] },
-      w2s: [{ id: "w1", owner: "primary", employer: "Co", box1WagesCents: 120_000_00, box2FedWithheldCents: 50_000_00 }],
+      w2s: [
+        {
+          id: "w1",
+          owner: "primary",
+          employer: "Co",
+          box1WagesCents: 120_000_00,
+          box2FedWithheldCents: 50_000_00,
+          box3SsWagesCents: 120_000_00,
+        },
+      ],
       scheduleF: { raisedProductsSalesCents: 90_000_00 },
       scheduleJ: {
         electedFarmIncomeCents: 90_000_00,

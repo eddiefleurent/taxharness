@@ -47,6 +47,7 @@ function base(state: StateCode, overrides: Partial<TaxReturnInputDraft> = {}): T
         state,
         box1WagesCents: dollars(90_000),
         box2FedWithheldCents: dollars(12_000),
+        box3SsWagesCents: dollars(90_000),
         box16StateWagesCents: dollars(90_000),
         box17StateWithheldCents: dollars(3_000),
       },

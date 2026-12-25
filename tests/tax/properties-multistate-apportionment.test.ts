@@ -259,7 +259,7 @@ describe("multi-state and part-year apportionment", () => {
           })),
         };
         expect(fenceCodes(complete)).not.toContain(fence);
-        expect(filingReadiness(complete, calculateReturn(complete)).status).toBe(/MD|IN/.test(`${first},${second}`) ? "draft" : "ready");
+        expect(filingReadiness(complete, calculateReturn(complete)).status).toBe(/MD|IN|IA/.test(`${first},${second}`) ? "draft" : "ready");
         const noAgi = { ...complete, adjustmentsToIncomeCents: wages * 2 };
         expect(fenceCodes(noAgi)).not.toContain(fence);
         expect(
