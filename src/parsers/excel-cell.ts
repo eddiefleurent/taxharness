@@ -11,8 +11,8 @@ export function floatDollarsToCents(value: number, roundFractionalCents = false)
   const cents = Math.round(scaled);
   const noise = 1e-6 + Math.abs(scaled) * 1e-12;
   if (Math.abs(scaled - cents) > noise && !roundFractionalCents) throw new Error("Expected whole cents");
-  const result = Math.abs(scaled - cents) > noise ? Math.sign(value) * Math.round(Math.abs(Number(value.toFixed(6))) * 100) : cents;
-  if (!Number.isSafeInteger(result)) throw new Error("Dollar amount exceeds the safe cent range");
+  const result = Math.abs(scaled - cents) > noise ? parseMoneyCents(value.toFixed(6), true) : cents;
+  if (result === null || !Number.isSafeInteger(result)) throw new Error("Dollar amount exceeds the safe cent range");
   return result === 0 ? 0 : result;
 }
 

@@ -9,16 +9,17 @@ export function parseMoneyCents(raw: string, roundFractionalCents = false): numb
     throw new Error("Invalid dollar amount");
   }
   const [, leadingSign, currencySign, whole, fraction = ""] = match;
-  if (fraction.length > 2 && !roundFractionalCents) throw new Error("Expected whole cents");
-  const cents = Number((whole ?? "").replace(/,/g, "") + fraction.slice(0, 2).padEnd(2, "0"));
-  const rounded = cents + (roundFractionalCents && Number(fraction[2] ?? 0) >= 5 ? 1 : 0);
+  const trimmedFraction = fraction.replace(/0+$/, "");
+  if (trimmedFraction.length > 2 && !roundFractionalCents) throw new Error("Expected whole cents");
+  const cents = Number((whole ?? "").replace(/,/g, "") + trimmedFraction.slice(0, 2).padEnd(2, "0"));
+  const rounded = cents + (roundFractionalCents && Number(trimmedFraction[2] ?? 0) >= 5 ? 1 : 0);
   if (!Number.isSafeInteger(rounded)) throw new Error("Dollar amount exceeds the safe cent range");
   if (rounded === 0) return 0;
   return parentheses || leadingSign === "-" || currencySign === "-" ? -rounded : rounded;
 }
 
-export function requiredMoneyCents(raw: string): number {
-  const cents = parseMoneyCents(raw);
+export function requiredMoneyCents(raw: string, roundFractionalCents = false): number {
+  const cents = parseMoneyCents(raw, roundFractionalCents);
   if (cents === null) throw new Error("Missing dollar amount");
   return cents;
 }
