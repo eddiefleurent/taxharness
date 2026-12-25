@@ -73,7 +73,7 @@ export function ensureStagedBatchesDir(root: string): string {
   }
   if (process.platform === "win32") chmodSync(dir, 0o700);
   else {
-    const fd = openSync(dir, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+    const fd = openSync(dir, constants.O_RDONLY | (constants.O_DIRECTORY ?? 0) | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
     try {
       fchmodSync(fd, 0o700);
     } finally {
