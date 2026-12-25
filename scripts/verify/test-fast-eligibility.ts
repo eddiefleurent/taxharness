@@ -4,12 +4,32 @@ import { isIsolatedTest } from "../../vitest-projects.js";
 
 declare const Bun: { Transpiler: new (options: { loader: string }) => { scanImports(source: string): { path: string }[] } } | undefined;
 
+const STATIC_IMPORT_RE =
+  /(?:^|[\s;])(?:import|export)\s+(?:type\s+)?(?:[^;'"]*?\s+from\s+)?["']([^"']+)["']|\bimport\(\s*["']([^"']+)["']\s*\)/g;
+
 let cachedTranspiler: { scanImports(source: string): { path: string }[] } | null | undefined;
 function getTranspiler(): { scanImports(source: string): { path: string }[] } | null {
   if (cachedTranspiler === undefined) {
     cachedTranspiler = typeof Bun === "undefined" ? null : new Bun.Transpiler({ loader: "ts" });
   }
   return cachedTranspiler;
+}
+
+function scanImportPaths(source: string): string[] | null {
+  const transpiler = getTranspiler();
+  if (transpiler !== null) {
+    try {
+      return transpiler.scanImports(source).map((item) => item.path);
+    } catch {
+      return null;
+    }
+  }
+  const found: string[] = [];
+  for (const match of source.matchAll(STATIC_IMPORT_RE)) {
+    const specifier = match[1] ?? match[2];
+    if (specifier) found.push(specifier);
+  }
+  return found;
 }
 
 const supportedMethods = new Set([
@@ -44,8 +64,11 @@ const supportedMethods = new Set([
 const allowedVitestImports = new Set(["afterAll", "afterEach", "beforeAll", "beforeEach", "describe", "expect", "it", "test"]);
 const allowedMemberCalls = new Set([
   "describe.each",
+  "describe.skipIf",
   "it.each",
+  "it.skipIf",
   "test.each",
+  "test.skipIf",
   "expect.any",
   "expect.anything",
   "expect.arrayContaining",
@@ -54,15 +77,15 @@ const allowedMemberCalls = new Set([
   "expect.stringMatching",
 ]);
 const pureImportPattern =
-  /^(?:fast-check|zod|\.\.\/(?:\.\.\/)?src\/(?:(?:tax|security|export|pipeline|ai|parsers|redaction|mcp\/core|ui\/(?:shared|draft|review))\/)|\.?\.\/helpers\/[\w.-]+\.js$)/;
-const pureTargetPattern = /\/src\/(?:tax|security|export|pipeline|ai|parsers|redaction|mcp\/core|ui\/(?:shared|draft|review))\//;
+  /^(?:fast-check|zod|node:path|node:crypto|\.\.\/(?:\.\.\/)?(?:src\/(?:(?:tax|security|export|pipeline|ai|parsers|redaction|mcp\/(?:core|submit|reasoning|packet)|ui\/(?:shared|draft|review))\/)|config\/)|\.?\.\/helpers\/[\w.-]+\.js$)/;
+const pureTargetPattern =
+  /\/(?:src\/(?:tax|security|export|pipeline|ai|parsers|redaction|mcp\/(?:core|submit|reasoning|packet)|ui\/(?:shared|draft|review))|config)\//;
 const unsafeHelperPattern =
-  /\b(?:vi|vitest|document|window(?=\s*\.)|jsdom|setTimeout|setInterval|setImmediate|queueMicrotask|MessageChannel|fetch)\b|node:(?:child_process|fs|http|https|net|worker_threads)/;
+  /\b(?:vi|vitest|document(?=\s*\.)|window(?=\s*\.)|jsdom|setTimeout|setInterval|setImmediate|queueMicrotask|MessageChannel|fetch)\b|node:(?:child_process|fs|http|https|net|worker_threads)/;
 const helperPurityCache = new Map<string, boolean>();
+const pureBareSpecifiers = new Set(["fast-check", "zod", "node:path", "node:crypto"]);
 
 function helperGraphSafe(fromFile: string, specifier: string, seen: Set<string> = new Set()): boolean {
-  const transpiler = getTranspiler();
-  if (transpiler === null) return false;
   const abs = resolve(dirname(fromFile), specifier).replace(/\.js$/, ".ts");
   if (seen.has(abs)) return true;
   const cached = helperPurityCache.get(abs);
@@ -77,28 +100,23 @@ function helperGraphSafe(fromFile: string, specifier: string, seen: Set<string> 
     helperPurityCache.set(abs, false);
     return false;
   }
-  let ok = false;
-  try {
-    ok = transpiler.scanImports(source).every((item) => {
-      if (item.path === "fast-check" || item.path === "zod") return true;
-      if (!item.path.startsWith(".")) return false;
-      const target = resolve(dirname(abs), item.path).replace(/\.js$/, ".ts").replaceAll("\\", "/");
-      if (target.includes("/tests/helpers/")) return helperGraphSafe(abs, item.path, seen);
+  const imports = scanImportPaths(source);
+  const ok =
+    imports?.every((importPath) => {
+      if (pureBareSpecifiers.has(importPath)) return true;
+      if (!importPath.startsWith(".")) return false;
+      const target = resolve(dirname(abs), importPath).replace(/\.js$/, ".ts").replaceAll("\\", "/");
+      if (target.includes("/tests/helpers/")) return helperGraphSafe(abs, importPath, seen);
       return pureTargetPattern.test(target);
-    });
-  } catch {
-    ok = false;
-  }
+    }) ?? false;
   if (seen.size === 1 || !ok) helperPurityCache.set(abs, ok);
   return ok;
 }
 
 export function eligible(file: string, source: string, root: string = process.cwd()): boolean {
   if (!file.endsWith(".test.ts") || isIsolatedTest(file)) return false;
-  const transpiler = getTranspiler();
-  if (transpiler === null) return false;
   let matchedImport = false;
-  const rest = source.replace(/^import \{([^}]+)\} from ["']vitest["'];?$/m, (full, names: string) => {
+  const rest = source.replace(/^import\s*\{([^}]+)\}\s*from\s*["']vitest["'];?$/m, (full, names: string) => {
     const items = names
       .split(",")
       .map((part) => part.trim())
@@ -109,12 +127,12 @@ export function eligible(file: string, source: string, root: string = process.cw
   });
   if (
     !matchedImport ||
-    /vitest|\b(?:vi|onTestFinished|onTestFailed|require|process|Bun|jest|jsdom|window(?=\s*\.)|document|fetch|setTimeout|setInterval|setImmediate|queueMicrotask|MessageChannel)\b|\bimport\s*\(|\b(?:it|test)\s*\([^\n]*,\s*(?:async\s*)?\(\s*[^)\s]|\.(?:resolves|rejects|soft|poll)\b/.test(
+    /vitest|\b(?:vi|onTestFinished|onTestFailed|require|process|Bun|jest|jsdom|window(?=\s*\.)|document(?=\s*\.)|fetch|setTimeout|setInterval|setImmediate|queueMicrotask|MessageChannel)\b|\bimport\s*\(|\b(?:it|test)\s*\([^\n]*,\s*(?:async\s*)?\(\s*[^)\s]|\.(?:soft|poll)\b/.test(
       rest,
     )
   )
     return false;
-  for (const match of rest.matchAll(/\b((?:describe|test|it|expect)\s*(?:\.\s*\w+|\[))/g)) {
+  for (const match of rest.matchAll(/(?<![.\w$-])((?:describe|test|it|expect)\s*(?:\.\s*\w+\s*(?=[.(])|\[))/g)) {
     const normalized = (match[1] ?? "").replace(/\s+/g, "");
     if (!allowedMemberCalls.has(normalized)) return false;
   }
@@ -122,13 +140,11 @@ export function eligible(file: string, source: string, root: string = process.cw
     if (!method || !supportedMethods.has(method)) return false;
   }
   const absFile = resolve(root, file);
-  try {
-    return transpiler.scanImports(rest).every((item) => {
-      if (!pureImportPattern.test(item.path)) return false;
-      if (item.path.includes("helpers/")) return helperGraphSafe(absFile, item.path);
-      return true;
-    });
-  } catch {
-    return false;
-  }
+  const imports = scanImportPaths(rest);
+  if (imports === null) return false;
+  return imports.every((importPath) => {
+    if (!pureImportPattern.test(importPath)) return false;
+    if (importPath.includes("helpers/")) return helperGraphSafe(absFile, importPath);
+    return true;
+  });
 }

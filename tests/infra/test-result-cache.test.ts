@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -280,11 +281,97 @@ describe("content-hashed test result cache", () => {
 });
 
 describe("default vitest workers", () => {
-  it("stays small enough for a 4 GiB runner whatever the host reports, and yields to an explicit choice", () => {
-    expect(defaultWorkerArgs([])).toEqual(["--maxWorkers=2"]);
-    expect(defaultWorkerArgs(["--testTimeout=9"])).toEqual(["--maxWorkers=2"]);
-    expect(defaultWorkerArgs(["--maxWorkers=16"])).toEqual([]);
+  it("scales bounded defaults by host CPUs, honors TAXHARNESS_TEST_WORKERS, and yields to explicit --maxWorkers", () => {
+    expect(defaultWorkerArgs([], {}, 1)).toEqual(["--maxWorkers=1"]);
+    expect(defaultWorkerArgs([], {}, 2)).toEqual(["--maxWorkers=2"]);
+    expect(defaultWorkerArgs(["--testTimeout=9"], {}, 4)).toEqual(["--maxWorkers=4"]);
+    expect(defaultWorkerArgs([], {}, 16)).toEqual(["--maxWorkers=4"]);
+    expect(defaultWorkerArgs([], { TAXHARNESS_TEST_WORKERS: "3" }, 16)).toEqual(["--maxWorkers=3"]);
+    expect(defaultWorkerArgs(["--maxWorkers=16"], {}, 4)).toEqual([]);
+    expect(defaultWorkerArgs(["--maxWorkers", "16"], { TAXHARNESS_TEST_WORKERS: "2" }, 4)).toEqual([]);
   });
+});
+
+describe("weighted LPT shardTestFiles and Bun fast-lane routing in runCachedTests", () => {
+  it("balances heavy suites across shards with weighted LPT regardless of input order", () => {
+    const heavyBody = 'import { expect, it } from "vitest";\nimport { PDFDocument } from "pdf-lib";\n'.padEnd(8_000, " ");
+    const lightBody = 'import { expect, it } from "vitest";\nit("ok", () => { expect(Math.floor(1.5)).toBe(1); });\n';
+    const root = workspace({
+      "tests/export/heavy-a.test.ts": heavyBody,
+      "tests/export/heavy-b.test.ts": heavyBody,
+      "tests/tax/light-1.test.ts": lightBody,
+      "tests/tax/light-2.test.ts": lightBody,
+      "tests/tax/light-3.test.ts": lightBody,
+      "tests/tax/light-4.test.ts": lightBody,
+    });
+    const files = listTestFiles(root);
+    const shards = [1, 2].map((index) => shardTestFiles(files, { index, count: 2 }, root));
+    expect(shards.flat().sort()).toEqual(files);
+    expect(new Set(shards.flat()).size).toBe(files.length);
+    expect(shardTestFiles([...files].reverse(), { index: 1, count: 2 }, root)).toEqual(shards[0]);
+    const heavyPerShard = shards.map((shard) => shard.filter((file) => file.includes("heavy-")).length);
+    expect(heavyPerShard).toEqual([1, 1]);
+  });
+
+  it("executes Bun-eligible files in Bun and ineligible files in Vitest, enforcing stderr and recording both lanes", async () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), "taxharness-dual-lane-"));
+    const cacheDir = mkdtempSync(path.join(os.tmpdir(), "taxharness-dual-cache-"));
+    workspaces.push(root, cacheDir);
+    mkdirSync(path.join(root, "tests", "isolated"), { recursive: true });
+    for (const entry of readdirSync(process.cwd())) {
+      if (entry !== "tests" && entry !== ".git") symlinkSync(path.join(process.cwd(), entry), path.join(root, entry));
+    }
+    const pureFile = "tests/pure-fast.test.ts";
+    const fallbackFile = "tests/fallback-vi.test.ts";
+    const noisyFile = "tests/noisy-fast.test.ts";
+    write(root, pureFile, 'import { expect, it } from "vitest";\nit("pure", () => { expect(2 + 2).toBe(4); });\n');
+    write(
+      root,
+      fallbackFile,
+      'import { expect, it, vi } from "vitest";\nit("fallback", () => { expect(typeof vi.fn()).toBe("function"); });\n',
+    );
+    write(
+      root,
+      noisyFile,
+      'import { expect, it } from "vitest";\nit("noisy", () => { console.error("unexpected-bun-stderr"); expect(Math.floor(1.5)).toBe(1); });\n',
+    );
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      TAXHARNESS_FAIL_ON_STDERR: "1",
+      TAXHARNESS_TEST_NOCACHE: "0",
+      TAXHARNESS_FORMAL_NOCACHE: "0",
+      GITHUB_EVENT_NAME: "pull_request",
+      TAXHARNESS_TEST_WORKERS: "2",
+    };
+    delete env.TAXHARNESS_TEST_CACHE_MODE;
+    const first = await runCachedTests({ cwd: root, cacheDir, env, files: [pureFile, fallbackFile] });
+    expect(first.exitCode).toBe(0);
+    expect(first.bunFast).toEqual([pureFile]);
+    expect(first.vitestFallback).toEqual([fallbackFile]);
+    expect(first.recorded).toBe(2);
+
+    const second = await runCachedTests({ cwd: root, cacheDir, env, files: [pureFile, fallbackFile] });
+    expect(second.exitCode).toBe(0);
+    expect(second.plan.cached.sort()).toEqual([fallbackFile, pureFile]);
+    expect(second.plan.run).toEqual([]);
+
+    const noisyRun = spawnSync("bun", ["scripts/verify/run-tests-cached.ts"], {
+      cwd: root,
+      encoding: "utf8",
+      env: { ...env, TAXHARNESS_TEST_CACHE_DIR: cacheDir },
+    });
+    expect(noisyRun.status).not.toBe(0);
+    expect(noisyRun.stderr).toContain("unexpected-bun-stderr");
+    for (const runner of ["bun-test", "vitest"] as const) {
+      const afterNoisy = planTestRun([noisyFile], { cwd: root, cacheDir, env, runner });
+      expect(afterNoisy.cached).toEqual([]);
+      expect(afterNoisy.run).toEqual([noisyFile]);
+    }
+    const bunLane = planTestRun([pureFile, fallbackFile], { cwd: root, cacheDir, env, runner: "bun-test" });
+    expect(bunLane.cached).toEqual([pureFile]);
+    const vitestLane = planTestRun([pureFile, fallbackFile], { cwd: root, cacheDir, env, runner: "vitest" });
+    expect(vitestLane.cached).toEqual([fallbackFile]);
+  }, 60000);
 });
 
 describe("vitest isolation partition", () => {

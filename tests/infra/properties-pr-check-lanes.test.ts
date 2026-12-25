@@ -74,6 +74,10 @@ function onlyStep(kind: PrCheckStepPlan["kind"], commands: PrCheckStepPlan["comm
   };
 }
 
+function sortedIds(items: readonly { id: number }[]): number[] {
+  return items.map((mutant) => mutant.id).sort((a, b) => a - b);
+}
+
 describe("CI lanes cover the whole pr-check plan", () => {
   it("lists every shard of every lane exactly once in the pull_request matrix", () => {
     const all = workflowLanes();
@@ -190,12 +194,7 @@ describe("shards partition their work", () => {
             (mutant) => mutant.slow,
           );
         });
-        expect(
-          shards
-            .flat()
-            .map((mutant) => mutant.id)
-            .sort((a, b) => a - b),
-        ).toEqual(mutants.map((mutant) => mutant.id));
+        expect(sortedIds(shards.flat())).toEqual(mutants.map((mutant) => mutant.id));
         const slow = shards.map((shard) => shard.filter((mutant) => mutant.slow).length);
         expect(Math.max(...slow) - Math.min(...slow)).toBeLessThanOrEqual(1);
       },
@@ -229,12 +228,7 @@ describe("shards partition their work", () => {
             (mutant) => mutant.rel,
           );
         });
-        expect(
-          shards
-            .flat()
-            .map((mutant) => mutant.id)
-            .sort((a, b) => a - b),
-        ).toEqual(mutants.map((mutant) => mutant.id));
+        expect(sortedIds(shards.flat())).toEqual(mutants.map((mutant) => mutant.id));
         const seenModules = new Set<string>();
         for (const shard of shards) {
           const shardModules = new Set(shard.map((mutant) => mutant.rel));
@@ -300,12 +294,7 @@ describe("shards partition their work", () => {
             options,
           );
         });
-        expect(
-          shards
-            .flat()
-            .map((mutant) => mutant.id)
-            .sort((a, b) => a - b),
-        ).toEqual(mutants.map((mutant) => mutant.id));
+        expect(sortedIds(shards.flat())).toEqual(mutants.map((mutant) => mutant.id));
         const reversed = Array.from({ length: count }, (_, index) =>
           mutantsForShard(
             [...mutants].reverse(),
@@ -548,14 +537,12 @@ describe("pr-check uses the runner's cores", () => {
       const results = await executePlan(plan, root);
       for (const result of results) expect(result.status, result.name).toBe("passed");
       const events = readFileSync(logFile, "utf8").trim().split("\n");
-      const z3End = events.indexOf("end:formal-z3");
-      const exportStart = events.indexOf("start:export-gates");
-      const exportEnd = events.indexOf("end:export-gates");
-      const statesStart = events.indexOf("start:formal-states-txf");
-      const statesEnd = events.indexOf("end:formal-states-txf");
-      expect(exportStart).toBeGreaterThan(z3End);
-      expect(statesStart).toBeGreaterThan(z3End);
-      expect(Math.max(exportStart, statesStart)).toBeLessThan(Math.min(exportEnd, statesEnd));
+      const at = (event: string) => events.indexOf(event);
+      expect(at("start:export-gates")).toBeGreaterThan(at("end:formal-z3"));
+      expect(at("start:formal-states-txf")).toBeGreaterThan(at("end:formal-z3"));
+      expect(Math.max(at("start:export-gates"), at("start:formal-states-txf"))).toBeLessThan(
+        Math.min(at("end:export-gates"), at("end:formal-states-txf")),
+      );
       const expectedSplit = resolveFormalWorkers(availableParallelism(), 2);
       expect(Number(results.find((r) => r.name === "export-gates")?.output)).toBe(expectedSplit);
       expect(Number(results.find((r) => r.name === "formal-states-txf")?.output)).toBe(expectedSplit);
@@ -566,37 +553,47 @@ describe("pr-check uses the runner's cores", () => {
     }
   });
 
-  it("weights isolated, export, and mcp tests heavier than standard tests during shard selection", () => {
+  const seedSuites = (entries: Record<string, string>): string => {
     const root = mkdtempSync(join(tmpdir(), "taxharness-weights-"));
     workspaces.push(root);
-    const body = "x".repeat(4_000);
-    const files = ["tests/isolated/heavy.test.ts", "tests/export/pdf.test.ts", "tests/mcp/session.test.ts", "tests/tax/unit.test.ts"];
-    for (const file of files) {
+    for (const [file, text] of Object.entries(entries)) {
       mkdirSync(dirname(join(root, file)), { recursive: true });
-      writeFileSync(join(root, file), body);
+      writeFileSync(join(root, file), text);
     }
+    return root;
+  };
+  it("weights isolated, export, and mcp tests heavier than standard tests during shard selection", () => {
+    const files = ["tests/isolated/heavy.test.ts", "tests/export/pdf.test.ts", "tests/mcp/session.test.ts", "tests/tax/unit.test.ts"];
+    const root = seedSuites(Object.fromEntries(files.map((file) => [file, "x".repeat(4_000)])));
     const [isolated, exportW, mcpW, standardW] = files.map((file) => estimateTestWeight(file, root));
     expect(isolated).toBeGreaterThan(exportW!);
     expect(exportW).toBeGreaterThan(mcpW!);
     expect(mcpW).toBeGreaterThan(standardW!);
-    const sharded = [1, 2, 3].flatMap((index) => selectShardTests(files, { index, count: 3 }, root));
-    expect(sharded.sort()).toEqual([...files].sort());
+    expect([1, 2, 3].flatMap((index) => selectShardTests(files, { index, count: 3 }, root)).sort()).toEqual([...files].sort());
+  });
+
+  it("weights fast-check property suites and PDF export suites heavier than plain suites of equal size", () => {
+    const suite = (imports: string, body: string) =>
+      `${imports}\nimport { expect, it, vi } from "vitest";\nit("a", () => { ${body} });\n`.padEnd(2_000, " ");
+    const plain = "vi.fn(); expect(Math.floor(1.5)).toBe(1);";
+    const root = seedSuites({
+      "tests/tax/plain-pure.test.ts": suite("", plain),
+      "tests/tax/prop-pure.test.ts": suite('import * as fc from "fast-check";', "fc.assert(fc.property(fc.integer(), () => true));"),
+      "tests/export/plain-export.test.ts": suite("", plain),
+      "tests/export/pdf-export.test.ts": suite('import { PDFDocument } from "pdf-lib";', 'expect(typeof PDFDocument).toBe("function");'),
+    });
+    const weight = (file: string) => estimateTestWeight(file, root);
+    expect(weight("tests/tax/prop-pure.test.ts")).toBeGreaterThan(weight("tests/tax/plain-pure.test.ts"));
+    expect(weight("tests/export/pdf-export.test.ts")).toBeGreaterThan(weight("tests/export/plain-export.test.ts"));
   });
 
   it("strips Vitest runner variables from viteBuildEnv without mutating the source environment", () => {
-    const source: NodeJS.ProcessEnv = {
-      PATH: "/usr/bin",
-      NODE_ENV: "production",
-      TAXHARNESS_FAIL_ON_STDERR: "1",
-      VITEST: "true",
-      VITEST_POOL_ID: "1",
-      VITEST_WORKER_ID: "2",
-    };
+    const kept = { PATH: "/usr/bin", NODE_ENV: "production" as const, TAXHARNESS_FAIL_ON_STDERR: "1" };
+    const runnerVars = { VITEST: "true", VITEST_POOL_ID: "1", VITEST_WORKER_ID: "2" };
+    const source: NodeJS.ProcessEnv = { ...kept, ...runnerVars };
     const cleaned = viteBuildEnv(source);
-    expect(cleaned).toEqual({ PATH: "/usr/bin", NODE_ENV: "production", TAXHARNESS_FAIL_ON_STDERR: "1" });
-    expect("VITEST" in cleaned).toBe(false);
-    expect("VITEST_POOL_ID" in cleaned).toBe(false);
-    expect("VITEST_WORKER_ID" in cleaned).toBe(false);
+    expect(cleaned).toEqual(kept);
+    for (const name of Object.keys(runnerVars)) expect(name in cleaned, name).toBe(false);
     expect(source.VITEST).toBe("true");
     expect(viteBuildEnv({ PATH: "/bin" })).toEqual({ PATH: "/bin" });
   });
