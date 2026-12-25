@@ -35,6 +35,8 @@ UNANCHORED_CALCULATOR_BACKLOG: frozenset[str] = frozenset({
     "src/tax/se-health-ptc-iteration.ts",
     "src/tax/federal-adjusted-income-fixed-point.ts",
 })
+# Shrink-only numeric ceiling for ENGINE_FACADE_INDIRECT_ALLOWLIST (lower as modules gain direct runners).
+MAX_ENGINE_FACADE_INDIRECT_ALLOWLIST = 16
 
 _ES_FROM_IMPORT_RE = re.compile(
     r"""(?m)^\s*(?:import|export)\s+(?!type\b)(?:[^;\n]*?\bfrom\s+|\{[^;]*?\}\s*from\s+)["']([^"']+)["']""",
@@ -180,6 +182,7 @@ def check_coverage_ratchet(
     runner_imports: dict[str, frozenset[str]] | None = None,
     full_runner_imports: dict[str, frozenset[str]] | None = None,
     facade_indirect_allowlist: frozenset[str] = ENGINE_FACADE_INDIRECT_ALLOWLIST,
+    facade_indirect_baseline: frozenset[str] = ENGINE_FACADE_INDIRECT_ALLOWLIST,
 ) -> None:
     """Fail on unanchored calculators, stale/redundant exemptions, or anchored files lacking valid Z3 proof tasks or Bun sync runners."""
     discovered = _discover_federal_tax_files(root) if files is None else list(files)
@@ -218,14 +221,7 @@ def check_coverage_ratchet(
     if state_overlap:
         problems.append(f"state file(s) both non-computational and backlog: {', '.join(state_overlap)}")
 
-    problems.extend(
-        audit_non_computational_allowlist(
-            allowlist | state_allowlist,
-            root=root,
-            sources=allowlist_sources,
-            exceptions=allowlist_exceptions,
-        )
-    )
+    problems.extend(audit_non_computational_allowlist(allowlist | state_allowlist, root=root, sources=allowlist_sources, exceptions=allowlist_exceptions))
 
     all_anchored = anchored | state_anchored
     vmap = ANCHORED_FILE_VERIFICATION if verification_map is None else verification_map
@@ -276,7 +272,9 @@ def check_coverage_ratchet(
     unimported: list[str] = []
     facade_blocked: list[str] = []
     facade_direct: list[str] = []
-    disallowed_facade = sorted(facade_indirect_allowlist - ENGINE_FACADE_INDIRECT_ALLOWLIST)
+    if len(facade_indirect_allowlist) > MAX_ENGINE_FACADE_INDIRECT_ALLOWLIST:
+        problems.append(f"engine-facade indirect allowlist size {len(facade_indirect_allowlist)} exceeds shrink-only ceiling {MAX_ENGINE_FACADE_INDIRECT_ALLOWLIST}")
+    disallowed_facade = sorted(facade_indirect_allowlist - facade_indirect_baseline)
     if disallowed_facade:
         problems.append(f"disallowed engine-facade indirect allowlist addition(s): {', '.join(disallowed_facade)}")
     stale_facade = sorted(rel for rel in facade_indirect_allowlist if rel not in all_anchored or rel not in vmap)
@@ -358,6 +356,8 @@ def self_test_coverage_ratchet(ordered: dict[str, list[str]]) -> None:
     _expect_ratchet_failure("facade-bypass-synthetic", synthetic_facade, {**ordered, synthetic_facade: ["anchor"]}, files=[*files, synthetic_facade], verification_map={**ANCHORED_FILE_VERIFICATION, synthetic_facade: ("composed_federal", "bun_sync_composed.js")}, **shared)
     _expect_ratchet_failure("facade-bypass-real", "src/tax/form-collection-expansion.ts", ordered, verification_map={**ANCHORED_FILE_VERIFICATION, "src/tax/form-collection-expansion.ts": ("composed_federal", "bun_sync_composed.js")}, **shared)
     _expect_ratchet_failure("facade-allowlist-growth", sample_anchored, ordered, facade_indirect_allowlist=ENGINE_FACADE_INDIRECT_ALLOWLIST | {sample_anchored}, **shared)
+    grown_facade = ENGINE_FACADE_INDIRECT_ALLOWLIST | {"src/tax/form-collection-expansion.ts"}
+    _expect_ratchet_failure("facade-allowlist-ceiling", f"exceeds shrink-only ceiling {MAX_ENGINE_FACADE_INDIRECT_ALLOWLIST}", ordered, verification_map={**ANCHORED_FILE_VERIFICATION, "src/tax/form-collection-expansion.ts": ("composed_federal", "bun_sync_composed.js")}, facade_indirect_allowlist=grown_facade, facade_indirect_baseline=grown_facade, **shared)
     _expect_ratchet_failure("facade-allowlist-stale", "src/tax/core-engine.ts", {k: v for k, v in ordered.items() if k != "src/tax/core-engine.ts"}, files=[f for f in files if f != "src/tax/core-engine.ts"], verification_map={k: v for k, v in ANCHORED_FILE_VERIFICATION.items() if k != "src/tax/core-engine.ts"}, **shared)
     _expect_ratchet_failure("facade-allowlist-direct", "src/tax/core-engine.ts", ordered, verification_map={**ANCHORED_FILE_VERIFICATION, "src/tax/core-engine.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_federal.js")}, **shared)
     _expect_ratchet_failure("facade-allowlist-unreached", "src/tax/core-engine.ts", ordered, **{**shared, "full_runner_imports": {**full_reach, "bun_sync_composed.js": frozenset({"src/tax/engine.ts"})}})
