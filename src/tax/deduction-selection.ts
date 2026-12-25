@@ -4,6 +4,7 @@ import { formatUsd, sumSafeCents } from "./core/money.js";
 import type { ReturnTaxParams } from "./core/params.js";
 import { ScheduleAInputSchema, type TaxReturnInput } from "./core/schemas.js";
 import { federalStandardDeductionFor } from "./core/standard-deduction.js";
+import type { StateFederalScheduleAContext } from "./core/state-types.js";
 import { type Form4684Result, finalizeForm4684Deductions } from "./form-4684.js";
 import type { QbiDeduction } from "./form-8995a.js";
 import type { EngineWarning } from "./guards.js";
@@ -15,8 +16,66 @@ import {
   limitItemizedDeductions,
   limitNiitAllocableDeductions,
   type ScheduleALine16Extras,
+  type ScheduleAResult,
   scheduleAWarnings,
 } from "./schedule-a.js";
+
+function buildStateScheduleAContext(
+  scheduleAInput: TaxReturnInput["scheduleA"],
+  scheduleA: ScheduleAResult | undefined,
+  gamblingWinningsCents: number,
+  math: LineMath,
+  ltcContext?: ScheduleALtcContext,
+): StateFederalScheduleAContext | undefined {
+  if (!scheduleAInput || !scheduleA) return undefined;
+  const { line } = math;
+  const seHealthLtcUsedTotalCents = sumSafeCents([
+    Math.max(0, line(ltcContext?.seHealthLtcUsedPrimaryCents ?? 0)),
+    Math.max(0, line(ltcContext?.seHealthLtcUsedSpouseCents ?? 0)),
+  ]);
+  return {
+    grossMedicalCents: sumSafeCents([line(scheduleAInput.medicalExpensesCents), scheduleA.medicalAdditions.totalAdditionalMedicalCents]),
+    ltcAllowedCents: scheduleA.medicalAdditions.ltcAllowedCents,
+    ltcQualifiedEnteredCents: Math.max(
+      0,
+      sumSafeCents([
+        sumSafeCents(
+          (scheduleAInput.longTermCarePremiums ?? []).filter((item) => item.qualifiedContract).map((item) => line(item.premiumsPaidCents)),
+        ),
+        -seHealthLtcUsedTotalCents,
+      ]),
+    ),
+    homeImprovementsAllowedCents: scheduleA.medicalAdditions.homeImprovementsAllowedCents,
+    medicalDeductibleCents: scheduleA.medicalDeductibleCents,
+    mortgageInterestCents: scheduleA.mortgageInterestCents,
+    mortgageInterestBeforeMccCents: sumSafeCents([scheduleA.mortgageInterestCents, scheduleA.mortgageInterestCreditReductionCents]),
+    mortgageInterestCreditReductionCents: scheduleA.mortgageInterestCreditReductionCents,
+    secondHomeBoatOrRvQualified: scheduleA.secondHomeBoatOrRvQualified,
+    secondHomeBoatOrRvQualifiedInterestCents: scheduleA.secondHomeBoatOrRvQualified
+      ? line(scheduleAInput.secondHomeBoatOrRv?.interestCents ?? 0)
+      : 0,
+    secondHomeBoatOrRvAverageBalanceCents: scheduleA.secondHomeBoatOrRvQualified
+      ? line(scheduleAInput.secondHomeBoatOrRv?.averageBalanceCents ?? 0)
+      : 0,
+    investmentInterestCents: scheduleA.investmentInterestCents,
+    charitableCashCents: sumSafeCents([line(scheduleAInput.charitableCashCents), scheduleA.specializedCharity.additionalCash60Cents]),
+    charitableNonCashCents: sumSafeCents([
+      line(scheduleAInput.charitableNonCashCents),
+      scheduleA.specializedCharity.additionalNonCash30Cents,
+      scheduleA.specializedCharity.additionalNonCash50Cents,
+    ]),
+    charitableVolunteerMileageCents: scheduleA.specializedCharity.volunteerMileageCents,
+    charitableDeductibleCents: sumSafeCents([
+      scheduleA.charitableCashDeductibleCents,
+      scheduleA.charitableNonCashDeductibleCents,
+      scheduleA.charitableConservationDeductibleCents,
+    ]),
+    otherTaxesCents: scheduleA.otherTaxesCents,
+    gamblingLossesCents: scheduleA.gamblingLossesCents,
+    gamblingLossesUncappedBy90PctCents: Math.min(line(scheduleAInput.gamblingLossesCents ?? 0), line(gamblingWinningsCents)),
+    otherItemizedCents: scheduleA.otherItemizedCents,
+  };
+}
 
 export function selectDeductions(
   input: TaxReturnInput,
@@ -57,6 +116,10 @@ export function selectDeductions(
         }
       : baseScheduleAInput;
   const section911AddBackCents = resolveForm2555MagiContext(input, math).totalSection911AddBackCents;
+  const gamblingWinningsCents = sumSafeCents([
+    input.gamblingWinningsCents ?? 0,
+    sumSafeCents(input.formW2Gs.map((f) => f.box1GrossWinningsCents)),
+  ]);
   const scheduleABeforeLimit = adjustedScheduleAInput
     ? calculateScheduleA(
         adjustedScheduleAInput,
@@ -66,7 +129,7 @@ export function selectDeductions(
         agiCents,
         mccInterestReductionCents,
         investmentInterestCents,
-        sumSafeCents([input.gamblingWinningsCents ?? 0, sumSafeCents(input.formW2Gs.map((f) => f.box1GrossWinningsCents))]),
+        gamblingWinningsCents,
         line16Extras,
         { primaryAge: input.primaryAge, spouseAge: input.spouseAge, ...ltcContext },
         section911AddBackCents,
@@ -227,11 +290,13 @@ export function selectDeductions(
     useItemized && itemizedQbi
       ? itemizedQbi
       : qbiAt(sumSafeCents([agiCents, -(useItemized ? itemizedBeforeSection68Cents : deductionCents), -obbbDeductionsCents]));
+  const stateScheduleA = buildStateScheduleAContext(adjustedScheduleAInput, scheduleA, gamblingWinningsCents, math, ltcContext);
   return {
     form4684,
     effectiveQualifiedDisasterLossCents: disaster,
     casualtyAndDisasterLossCents: sumSafeCents([disaster, form4684ScheduleALine15Cents]),
     scheduleA,
+    stateScheduleA,
     itemizedBeforeSection68Cents,
     section68ReductionCents,
     useItemized,

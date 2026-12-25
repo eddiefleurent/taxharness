@@ -40,9 +40,33 @@ interface StateFederalForm6251Context {
   otherAmtPreferencesCents: number;
 }
 
+export interface StateFederalScheduleAContext {
+  grossMedicalCents: number;
+  ltcAllowedCents: number;
+  ltcQualifiedEnteredCents: number;
+  homeImprovementsAllowedCents: number;
+  medicalDeductibleCents: number;
+  mortgageInterestCents: number;
+  mortgageInterestBeforeMccCents: number;
+  mortgageInterestCreditReductionCents: number;
+  secondHomeBoatOrRvQualified: boolean;
+  secondHomeBoatOrRvQualifiedInterestCents: number;
+  secondHomeBoatOrRvAverageBalanceCents: number;
+  investmentInterestCents: number;
+  charitableCashCents: number;
+  charitableNonCashCents: number;
+  charitableVolunteerMileageCents: number;
+  charitableDeductibleCents: number;
+  otherTaxesCents: number;
+  gamblingLossesCents: number;
+  gamblingLossesUncappedBy90PctCents: number;
+  otherItemizedCents: number;
+}
+
 export interface StateFederalContext {
   primaryAge?: number;
   spouseAge?: number;
+  scheduleA?: StateFederalScheduleAContext;
   agiCents: number;
   taxableIncomeCents: number;
   taxableIncomeBeforeFloorCents?: number;
