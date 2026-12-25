@@ -49,7 +49,6 @@ const DIV_BOXES = [
   "divWithheld",
   "foreignTax",
   "exemptDiv",
-  "sec199a",
 ] as const;
 type IncomeBox = (typeof INT_BOXES)[number] | (typeof DIV_BOXES)[number];
 
@@ -383,7 +382,6 @@ export function parseTxf(input: string, options: ParseTxfOptions = {}): TxfResul
           box3NondividendDistributionsCents: boxes.nondividend,
           box4FedWithheldCents: boxes.divWithheld,
           box7ForeignTaxPaidCents: boxes.foreignTax,
-          section199aDividendsCents: boxes.sec199a,
           exemptInterestDividendsCents: boxes.exemptDiv,
         }),
       );

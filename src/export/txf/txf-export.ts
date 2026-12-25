@@ -1,13 +1,15 @@
 import { foldForDetection } from "../../redaction/index.js";
+import { taxableAmountFor1099R } from "../../tax/core/form-1099r-helpers.js";
 import { isCalendarDate } from "../../tax/core/guards.js";
 import { w2TotalLocalWithheldCents } from "../../tax/core/index.js";
 import { sumSafeCents } from "../../tax/core/money.js";
 import { taxParamsFor } from "../../tax/core/params.js";
 import { type CapitalLot, computeScheduleCBusinessAmounts, type RoundingMode, type TaxReturnInput } from "../../tax/core/schemas.js";
-import { expandScheduleK1s, form8949Lots } from "../../tax/index.js";
+import { form8949Lots } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 import { stripContactPii } from "../contact-pii.js";
 import { reconcileTxfBasisAdjustments, txfCostBasisCents, txfWashCents } from "../federal/txf-capital-amounts.js";
+import { expandExportScheduleK1s } from "../parse-export-input.js";
 import { reconcileTxfExport } from "../reconcile/runtime-reconcile.js";
 import {
   form1098ERecords,
@@ -202,24 +204,26 @@ function retirementRecords(input: TaxReturnInput): TxfRecord[] {
   const includesSpouse = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true).includesSpouseWages;
   const included = includesSpouse ? input.form1099Rs : input.form1099Rs.filter((f) => f.owner !== "spouse");
   return included.flatMap((form, index) => {
-    const isSimple = form.iraSepSimple && (form.box7DistributionCode ?? "").toUpperCase().includes("S");
+    const taxableCents = taxableAmountFor1099R(form);
+    const isSimple = (form.box7DistributionCode ?? "").toUpperCase().startsWith("S");
+    const isIra = form.iraSepSimple || form.isRothConversion || isSimple;
     const boxes: Array<[number, number]> = isSimple
       ? [
           [623, form.box1GrossDistributionCents],
-          [624, form.box2aTaxableAmountCents ?? 0],
+          [624, taxableCents],
           [625, form.box4FedWithheldCents],
           [626, form.stateWithheldCents ?? 0],
         ]
-      : form.iraSepSimple
+      : isIra
         ? [
             [477, form.box1GrossDistributionCents],
-            [478, form.box2aTaxableAmountCents ?? 0],
+            [478, taxableCents],
             [532, form.box4FedWithheldCents],
             [533, form.stateWithheldCents ?? 0],
           ]
         : [
             [475, form.box1GrossDistributionCents],
-            [476, form.box2aTaxableAmountCents ?? 0],
+            [476, taxableCents],
             [529, form.box4FedWithheldCents],
             [530, form.stateWithheldCents ?? 0],
           ];
@@ -302,7 +306,7 @@ function scheduleCRecords(input: TaxReturnInput): TxfRecord[] {
 }
 
 export function exportTxf(rawInput: TaxReturnInput, result?: TaxCalculationResult): string {
-  const input = expandScheduleK1s(rawInput).input;
+  const input = expandExportScheduleK1s(rawInput);
   const mode = result?.federal.roundingMode ?? input.roundingMode;
   const records = [
     ...intRecords(input),

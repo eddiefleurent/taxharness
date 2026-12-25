@@ -1,0 +1,230 @@
+import { taxableAmountFor1099R } from "../../tax/core/form-1099r-helpers.js";
+import { w2TotalLocalWithheldCents } from "../../tax/core/index.js";
+import { sumSafeCents } from "../../tax/core/money.js";
+import { miscOwner } from "../../tax/core/params.js";
+import { computeScheduleCBusinessAmounts, type TaxReturnInput } from "../../tax/core/schemas.js";
+import type { TaxCalculationResult } from "../../tax/engine.js";
+import { checkEqual, type ExportReconciliationIssue, roundCents } from "./runtime-reconcile-shared.js";
+
+type SectionCheck = (txfCode: number, expected: bigint, issueCode: string) => void;
+
+const CORE_SUMMARY_CODES = [265, 286, 287, 288, 289, 290, 340, 453, 454, 487, 488, 615, 616, 641, 644, 645, 647, 649, 683] as const;
+
+function sumBigInt(values: readonly number[]): bigint {
+  return values.reduce((sum, value) => sum + BigInt(value), 0n);
+}
+
+function sumNegAbs(values: readonly number[]): bigint {
+  return values.reduce((sum, value) => sum - BigInt(Math.abs(value)), 0n);
+}
+
+function reconcileW2Section(input: TaxReturnInput, includesSpouse: boolean, check: SectionCheck): void {
+  const included = includesSpouse ? input.w2s : input.w2s.filter((w) => w.owner !== "spouse");
+  const primary = included.filter((w) => w.owner !== "spouse");
+  const spouse = included.filter((w) => w.owner === "spouse");
+  check(460, sumBigInt(primary.map((w) => w.box1WagesCents)), "w2_wages_mismatch");
+  check(461, sumNegAbs(primary.map((w) => w.box2FedWithheldCents)), "w2_fed_withheld_mismatch");
+  check(462, sumNegAbs(primary.map((w) => w.socialSecurityTaxWithheldCents)), "w2_ss_withheld_mismatch");
+  check(463, sumNegAbs(primary.map((w) => w2TotalLocalWithheldCents(w))), "w2_local_withheld_mismatch");
+  check(464, sumNegAbs(primary.map((w) => w.box17StateWithheldCents)), "w2_state_withheld_mismatch");
+  check(480, sumNegAbs(primary.map((w) => w.box6MedicareWithheldCents)), "w2_medicare_withheld_mismatch");
+  check(506, sumBigInt(spouse.map((w) => w.box1WagesCents)), "w2_spouse_wages_mismatch");
+  check(507, sumNegAbs(spouse.map((w) => w.box2FedWithheldCents)), "w2_spouse_fed_withheld_mismatch");
+  check(508, sumNegAbs(spouse.map((w) => w.socialSecurityTaxWithheldCents)), "w2_spouse_ss_withheld_mismatch");
+  check(509, sumNegAbs(spouse.map((w) => w2TotalLocalWithheldCents(w))), "w2_spouse_local_withheld_mismatch");
+  check(510, sumNegAbs(spouse.map((w) => w.box6MedicareWithheldCents)), "w2_spouse_medicare_withheld_mismatch");
+  check(511, sumNegAbs(spouse.map((w) => w.box17StateWithheldCents)), "w2_spouse_state_withheld_mismatch");
+}
+
+function reconcile1099RSection(
+  input: TaxReturnInput,
+  result: TaxCalculationResult,
+  includesSpouse: boolean,
+  codeTotals: ReadonlyMap<number, bigint>,
+  check: SectionCheck,
+  issues: ExportReconciliationIssue[],
+): void {
+  const included = includesSpouse ? input.form1099Rs : input.form1099Rs.filter((f) => f.owner !== "spouse");
+  const isSimple = (f: TaxReturnInput["form1099Rs"][number]) => (f.box7DistributionCode ?? "").toUpperCase().startsWith("S");
+  const isIra = (f: TaxReturnInput["form1099Rs"][number]) => f.iraSepSimple || f.isRothConversion || isSimple(f);
+  const simple = included.filter(isSimple);
+  const iraSep = included.filter((f) => isIra(f) && !isSimple(f));
+  const pension = included.filter((f) => !isIra(f));
+
+  check(623, sumBigInt(simple.map((f) => f.box1GrossDistributionCents)), "f1099r_simple_gross_mismatch");
+  check(624, sumBigInt(simple.map((f) => taxableAmountFor1099R(f))), "f1099r_simple_taxable_mismatch");
+  check(625, sumNegAbs(simple.map((f) => f.box4FedWithheldCents)), "f1099r_simple_fed_withheld_mismatch");
+  check(626, sumNegAbs(simple.map((f) => f.stateWithheldCents ?? 0)), "f1099r_simple_state_withheld_mismatch");
+
+  check(477, sumBigInt(iraSep.map((f) => f.box1GrossDistributionCents)), "f1099r_ira_gross_mismatch");
+  check(478, sumBigInt(iraSep.map((f) => taxableAmountFor1099R(f))), "f1099r_ira_taxable_mismatch");
+  check(532, sumNegAbs(iraSep.map((f) => f.box4FedWithheldCents)), "f1099r_ira_fed_withheld_mismatch");
+  check(533, sumNegAbs(iraSep.map((f) => f.stateWithheldCents ?? 0)), "f1099r_ira_state_withheld_mismatch");
+
+  check(475, sumBigInt(pension.map((f) => f.box1GrossDistributionCents)), "f1099r_pension_gross_mismatch");
+  check(476, sumBigInt(pension.map((f) => taxableAmountFor1099R(f))), "f1099r_pension_taxable_mismatch");
+  check(529, sumNegAbs(pension.map((f) => f.box4FedWithheldCents)), "f1099r_pension_fed_withheld_mismatch");
+  check(530, sumNegAbs(pension.map((f) => f.stateWithheldCents ?? 0)), "f1099r_pension_state_withheld_mismatch");
+
+  const f = result.federal;
+  const wholeDollar = f.roundingMode === "wholeDollar";
+  const hasTaxableModifier =
+    Boolean(f.form8606) ||
+    Boolean(f.spouseForm8606) ||
+    (f.individualBreaks?.qcd?.excludedQcdCents ?? 0) > 0 ||
+    (f.publicSafety402l?.totalExcludedCents ?? 0) > 0 ||
+    (f.form5329?.totalDisasterDeferredIncomeCents ?? 0) > 0;
+  if (!hasTaxableModifier) {
+    const iraTaxable = (codeTotals.get(624) ?? 0n) + (codeTotals.get(478) ?? 0n);
+    const pensionTaxable = codeTotals.get(476) ?? 0n;
+    checkEqual(
+      issues,
+      "txf",
+      "f1099r_taxable_total_mismatch",
+      roundCents(iraTaxable, wholeDollar) + roundCents(pensionTaxable, wholeDollar),
+      BigInt(f.taxableIraAndPensionCents),
+      "N476+N478+N624",
+    );
+  }
+}
+
+function reconcileOther1099And1098Sections(input: TaxReturnInput, includesSpouse: boolean, check: SectionCheck): void {
+  const necs = includesSpouse ? input.form1099Necs : input.form1099Necs.filter((f) => f.owner !== "spouse");
+  const miscs = includesSpouse ? input.form1099Miscs : input.form1099Miscs.filter((f) => miscOwner(f, input) !== "spouse");
+  const gs = includesSpouse ? input.form1099Gs : input.form1099Gs.filter((f) => f.owner !== "spouse");
+  const ssas = input.ssa1099s.filter((f) => includesSpouse || f.recipient !== "spouse");
+  const primarySsa = ssas.filter((f) => f.recipient !== "spouse");
+  const spouseSsa = ssas.filter((f) => f.recipient === "spouse");
+  const form1098Es = includesSpouse ? input.form1098Es : input.form1098Es.filter((f) => f.owner !== "spouse");
+
+  check(561, sumBigInt(necs.map((f) => f.box1NonemployeeCompensationCents)), "f1099nec_comp_mismatch");
+  check(
+    558,
+    sumNegAbs([...necs.map((f) => f.box4FedWithheldCents), ...miscs.map((f) => f.box4FedWithheldCents)]),
+    "f1099_nec_misc_fed_withheld_mismatch",
+  );
+
+  check(479, sumBigInt(gs.map((f) => f.box1UnemploymentCents)), "f1099g_unemployment_mismatch");
+  check(260, sumBigInt(gs.map((f) => f.box2StateLocalRefundCents ?? 0)), "f1099g_state_refund_mismatch");
+  check(606, sumNegAbs(gs.map((f) => f.box4FederalWithholdingCents)), "f1099g_fed_withheld_mismatch");
+
+  check(555, sumBigInt(miscs.map((f) => f.box1RentsCents)), "f1099misc_rents_mismatch");
+  check(556, sumBigInt(miscs.map((f) => f.box2RoyaltiesCents)), "f1099misc_royalties_mismatch");
+  check(557, sumBigInt(miscs.map((f) => f.box3OtherIncomeCents)), "f1099misc_other_income_mismatch");
+  check(559, sumBigInt(miscs.map((f) => f.box5FishingBoatProceedsCents)), "f1099misc_fishing_mismatch");
+  check(560, sumBigInt(miscs.map((f) => f.box6MedicalHealthCarePaymentsCents)), "f1099misc_medical_mismatch");
+  check(674, sumBigInt(miscs.map((f) => f.box8SubstitutePaymentsCents)), "f1099misc_substitute_mismatch");
+  check(563, sumNegAbs(miscs.map((f) => f.stateWithheldCents ?? 0)), "f1099misc_state_withheld_mismatch");
+
+  check(266, sumBigInt(primarySsa.map((f) => f.box5NetBenefitsCents)), "ssa1099_benefits_mismatch");
+  check(611, sumNegAbs(primarySsa.map((f) => f.box6FederalTaxWithheldCents)), "ssa1099_withheld_mismatch");
+  check(483, sumBigInt(spouseSsa.map((f) => f.box5NetBenefitsCents)), "ssa1099_spouse_benefits_mismatch");
+  check(612, sumNegAbs(spouseSsa.map((f) => f.box6FederalTaxWithheldCents)), "ssa1099_spouse_withheld_mismatch");
+
+  check(636, sumNegAbs(form1098Es.map((f) => f.box1StudentLoanInterestCents)), "f1098e_student_loan_interest_mismatch");
+}
+
+function reconcileScheduleASection(input: TaxReturnInput, check: SectionCheck): void {
+  const a = input.scheduleA;
+  check(273, a ? -BigInt(Math.abs(a.medicalExpensesCents ?? 0)) : 0n, "schedule_a_medical_mismatch");
+  check(275, a ? -BigInt(Math.abs(a.stateAndLocalTaxesCents ?? 0)) : 0n, "schedule_a_salt_mismatch");
+  check(276, a ? -BigInt(Math.abs(a.realEstateTaxesCents ?? 0)) : 0n, "schedule_a_real_estate_mismatch");
+  check(535, a ? -BigInt(Math.abs(a.personalPropertyTaxesCents ?? 0)) : 0n, "schedule_a_personal_property_mismatch");
+  check(283, a ? -BigInt(Math.abs(a.mortgageInterestCents)) : 0n, "schedule_a_mortgage_mismatch");
+  check(280, a ? -BigInt(Math.abs(a.charitableCashCents)) : 0n, "schedule_a_charity_cash_mismatch");
+  check(485, a ? -BigInt(Math.abs(a.charitableNonCashCents ?? 0)) : 0n, "schedule_a_charity_noncash_mismatch");
+}
+
+function reconcileScheduleCSection(input: TaxReturnInput, includesSpouse: boolean, check: SectionCheck): void {
+  let gross293 = 0n;
+  let cogs295 = 0n;
+  let returns296 = 0n;
+  let expenses302 = 0n;
+  let otherIncome303 = 0n;
+
+  if (includesSpouse || input.scheduleCOwner !== "spouse") {
+    const preExpense = input.scheduleCNetProfitCents;
+    gross293 += BigInt(Math.max(preExpense, 0));
+    const expenses = sumSafeCents([input.scheduleCExpensesCents, Math.max(-preExpense, 0)]);
+    expenses302 -= BigInt(Math.abs(expenses));
+  }
+  if (includesSpouse && input.spouseScheduleCNetProfitCents !== 0) {
+    if (input.spouseScheduleCNetProfitCents > 0) {
+      gross293 += BigInt(input.spouseScheduleCNetProfitCents);
+    } else {
+      expenses302 -= BigInt(Math.abs(input.spouseScheduleCNetProfitCents));
+    }
+  }
+  for (const business of input.scheduleCBusinesses ?? []) {
+    if (business.owner === "spouse" && !includesSpouse) continue;
+    const amounts = computeScheduleCBusinessAmounts(business);
+    gross293 += BigInt(amounts.grossReceiptsCents);
+    returns296 -= BigInt(Math.abs(amounts.returnsAndAllowancesCents));
+    cogs295 -= BigInt(Math.abs(amounts.costOfGoodsSoldCents));
+    otherIncome303 += BigInt(amounts.otherIncomeCents);
+    expenses302 -= BigInt(Math.abs(sumSafeCents([amounts.totalExpensesCents, amounts.homeOfficeCents])));
+  }
+
+  check(293, gross293, "schedule_c_gross_mismatch");
+  check(295, cogs295, "schedule_c_cogs_mismatch");
+  check(296, returns296, "schedule_c_returns_mismatch");
+  check(302, expenses302, "schedule_c_expenses_mismatch");
+  check(303, otherIncome303, "schedule_c_other_income_mismatch");
+}
+
+function reconcileScheduleEAndK1Sections(input: TaxReturnInput, includesSpouse: boolean, check: SectionCheck): void {
+  const ordinary325 =
+    (input.passiveActivities ?? []).length === 0 && input.scheduleEOrdinaryIncomeCents !== 0
+      ? BigInt(input.scheduleEOrdinaryIncomeCents)
+      : 0n;
+  check(325, ordinary325, "schedule_e_ordinary_mismatch");
+
+  const props = input.scheduleEProperties ?? [];
+  check(326, sumBigInt(props.map((p) => p.rentsReceivedCents)), "schedule_e_rents_mismatch");
+  check(327, sumBigInt(props.map((p) => p.royaltiesReceivedCents)), "schedule_e_royalties_mismatch");
+  check(328, sumNegAbs(props.map((p) => p.advertisingCents)), "schedule_e_advertising_mismatch");
+  check(329, sumNegAbs(props.map((p) => p.autoAndTravelCents)), "schedule_e_auto_travel_mismatch");
+  check(330, sumNegAbs(props.map((p) => p.cleaningAndMaintenanceCents)), "schedule_e_cleaning_mismatch");
+  check(331, sumNegAbs(props.map((p) => p.commissionsCents)), "schedule_e_commissions_mismatch");
+  check(332, sumNegAbs(props.map((p) => p.insuranceCents)), "schedule_e_insurance_mismatch");
+  check(333, sumNegAbs(props.map((p) => p.legalAndProfessionalCents)), "schedule_e_legal_mismatch");
+  check(334, sumNegAbs(props.map((p) => p.mortgageInterestCents)), "schedule_e_mortgage_mismatch");
+  check(335, sumNegAbs(props.map((p) => p.otherInterestCents)), "schedule_e_other_interest_mismatch");
+  check(336, sumNegAbs(props.map((p) => p.repairsCents)), "schedule_e_repairs_mismatch");
+  check(337, sumNegAbs(props.map((p) => p.suppliesCents)), "schedule_e_supplies_mismatch");
+  check(338, sumNegAbs(props.map((p) => p.taxesCents)), "schedule_e_taxes_mismatch");
+  check(339, sumNegAbs(props.map((p) => p.utilitiesCents)), "schedule_e_utilities_mismatch");
+  check(341, sumNegAbs(props.map((p) => sumSafeCents([p.otherExpensesCents, p.expensesCents]))), "schedule_e_other_expenses_mismatch");
+  check(502, sumNegAbs(props.map((p) => p.managementFeesCents)), "schedule_e_management_fees_mismatch");
+
+  const includedK1s = includesSpouse ? (input.k1s ?? []) : (input.k1s ?? []).filter((k1) => k1.owner !== "spouse");
+  const k1Ordinary = sumBigInt(
+    includedK1s.map((k1) =>
+      sumSafeCents([k1.nonpassiveIncomeCents, -k1.nonpassiveLossCents, -k1.section179Cents, k1.passiveIncomeCents, -k1.passiveLossCents]),
+    ),
+  );
+  check(448, k1Ordinary, "k1_ordinary_income_mismatch");
+}
+
+export function reconcileTxfSections(
+  input: TaxReturnInput,
+  result: TaxCalculationResult,
+  includesSpouse: boolean,
+  codeTotals: ReadonlyMap<number, bigint>,
+  issues: ExportReconciliationIssue[],
+): void {
+  const checkedCodes = new Set<number>(CORE_SUMMARY_CODES);
+  const check: SectionCheck = (txfCode, expected, issueCode) => {
+    checkedCodes.add(txfCode);
+    checkEqual(issues, "txf", issueCode, codeTotals.get(txfCode) ?? 0n, expected, `N${txfCode}`);
+  };
+  reconcileW2Section(input, includesSpouse, check);
+  reconcile1099RSection(input, result, includesSpouse, codeTotals, check, issues);
+  reconcileOther1099And1098Sections(input, includesSpouse, check);
+  reconcileScheduleASection(input, check);
+  reconcileScheduleCSection(input, includesSpouse, check);
+  reconcileScheduleEAndK1Sections(input, includesSpouse, check);
+  for (const code of codeTotals.keys()) {
+    if (!checkedCodes.has(code)) issues.push({ scope: "txf", code: "unexpected_txf_code", field: `N${code}` });
+  }
+}

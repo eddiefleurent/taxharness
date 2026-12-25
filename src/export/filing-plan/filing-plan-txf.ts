@@ -1,5 +1,5 @@
 import { SCHEDULE_E_EXPENSE_KEYS } from "../../tax/core/index.js";
-import { sumSafeCents } from "../../tax/core/money.js";
+import { formatUsd, sumSafeCents } from "../../tax/core/money.js";
 import { miscOwner, taxParamsFor } from "../../tax/core/params.js";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
@@ -25,6 +25,7 @@ export interface TxfCoverage {
   categories: TxfCategoryId[];
   formLabels: string[];
   coveredFormStepKeys: string[];
+  manualEntryNotices: string[];
 }
 
 const TXF_CATEGORY_LABELS: Readonly<Record<TxfCategoryId, string>> = {
@@ -81,13 +82,16 @@ export function describeTxfCoverage(input: TaxReturnInputDraft, result?: TaxCalc
     "box4FedWithheldCents",
     "box6ForeignTaxPaidCents",
     "box8TaxExemptInterestCents",
+    "box9PrivateActivityBondInterestCents",
   ]);
-  const has1099Div = anyAmount(includedByOwner(input.form1099Divs), [
+  const includedDivs = includedByOwner(input.form1099Divs);
+  const has1099Div = anyAmount(includedDivs, [
     "box1aOrdinaryDividendsCents",
     "box1bQualifiedDividendsCents",
     "box2aCapitalGainDistCents",
     "box2bUnrecap1250GainCents",
     "box2dCollectiblesGainCents",
+    "box3NondividendDistributionsCents",
     "box4FedWithheldCents",
     "box7ForeignTaxPaidCents",
     "exemptInterestDividendsCents",
@@ -95,7 +99,6 @@ export function describeTxfCoverage(input: TaxReturnInputDraft, result?: TaxCalc
   const has8949 = (input.capitalLots ?? []).some((lot) => lot.isMarkToMarket !== true);
   const has1099R = anyAmount(includedByOwner(input.form1099Rs), [
     "box1GrossDistributionCents",
-    "box2aTaxableAmountCents",
     "box4FedWithheldCents",
     "stateWithheldCents",
   ]);
@@ -157,8 +160,10 @@ export function describeTxfCoverage(input: TaxReturnInputDraft, result?: TaxCalc
       ...SCHEDULE_E_EXPENSE_KEYS,
       "expensesCents",
     ]);
+  const includedK1s = includedByOwner(input.k1s);
+  const includedScheduleK1s = includedByOwner(input.scheduleK1s);
   const hasK1 =
-    (input.k1s ?? []).some(
+    includedK1s.some(
       (k1) =>
         sumSafeCents([
           k1.nonpassiveIncomeCents ?? 0,
@@ -167,6 +172,17 @@ export function describeTxfCoverage(input: TaxReturnInputDraft, result?: TaxCalc
           k1.passiveIncomeCents ?? 0,
           -(k1.passiveLossCents ?? 0),
         ]) !== 0,
+    ) ||
+    includedScheduleK1s.some(
+      (k1) =>
+        (k1.ordinaryBusinessCents ?? 0) !== 0 ||
+        (k1.netRentalRealEstateCents ?? 0) !== 0 ||
+        (k1.otherNetRentalCents ?? 0) !== 0 ||
+        (k1.guaranteedPaymentsCents ?? 0) !== 0 ||
+        (k1.otherIncomeLossCents ?? 0) !== 0 ||
+        (k1.section179Cents ?? 0) !== 0 ||
+        (k1.netShortTermCapitalGainCents ?? 0) !== 0 ||
+        (k1.netLongTermCapitalGainCents ?? 0) !== 0,
     ) ||
     (input.k1ShortTermCapitalGainCents ?? 0) !== 0 ||
     (input.k1LongTermCapitalGainCents ?? 0) !== 0;
@@ -212,16 +228,43 @@ export function describeTxfCoverage(input: TaxReturnInputDraft, result?: TaxCalc
   const formLabels = categories.map((id) => TXF_CATEGORY_LABELS[id]);
 
   const coveredFormStepKeys: string[] = [];
-  const hasForm8606 = result ? Boolean(result.federal.form8606) : Boolean(input.form8606);
+  const hasForm8606 = result
+    ? Boolean(result.federal.form8606 || (includesSpouse && result.federal.spouseForm8606))
+    : Boolean(input.form8606 || (includesSpouse && input.spouseForm8606));
   if (has1099R && !hasForm8606) coveredFormStepKeys.push("form-1099-r");
   if (has1099Nec) coveredFormStepKeys.push("form-1099-nec");
   if (has1099Misc) coveredFormStepKeys.push("form-1099-misc");
   if (hasScheduleA) coveredFormStepKeys.push("schedule-a");
   if ((hasScheduleE || hasK1) && (input.passiveActivities?.length ?? 0) === 0) coveredFormStepKeys.push("schedule-e");
 
-  return { hasRecords: categories.length > 0, categories, formLabels, coveredFormStepKeys };
-}
+  const manualEntryNotices: string[] = [];
+  const section199aCents = sumSafeCents([
+    ...includedDivs.map((form) => Math.max(0, form.section199aDividendsCents ?? 0)),
+    ...includedScheduleK1s.map((k1) => Math.max(0, k1.qbiReitDividendsCents ?? 0)),
+  ]);
+  if (section199aCents > 0) {
+    manualEntryNotices.push(
+      `1099-DIV Box 5 Section 199A dividends (${formatUsd(section199aCents)}) are not supported by TXF V042; enter Box 5 manually in desktop tax software to claim the Section 199A QBI REIT dividend deduction.`,
+    );
+  }
+  const hasK1Qbi =
+    includedScheduleK1s.some(
+      (k1) =>
+        (k1.qbiIncomeCents ?? 0) !== 0 || (k1.qbiW2WagesCents ?? 0) > 0 || (k1.qbiUbiaCents ?? 0) > 0 || (k1.qbiPtpIncomeCents ?? 0) !== 0,
+    ) ||
+    includedK1s.some(
+      (k1) => (k1.qbi?.qbiCents ?? 0) !== 0 || (k1.qbi?.ptpCents ?? 0) !== 0 || (k1.qbiW2WagesCents ?? 0) > 0 || (k1.qbiUbiaCents ?? 0) > 0,
+    );
+  if (hasK1Qbi) {
+    manualEntryNotices.push(
+      "Schedule K-1 Section 199A QBI statement items (QBI income, W-2 wages, UBIA, and PTP income) are not supported by TXF V042; enter K-1 Section 199A amounts manually in desktop tax software on Form 8995 / 8995-A.",
+    );
+  }
+  if (has1099R && hasForm8606) {
+    manualEntryNotices.push(
+      "Form 8606 nondeductible IRA basis modifies per-slip 1099-R taxable amounts beyond TXF codes; complete Form 8606 manually in desktop tax software and verify Form 1040 line 4b.",
+    );
+  }
 
-export function hasTxfRecords(input: TaxReturnInputDraft): boolean {
-  return describeTxfCoverage(input).hasRecords;
+  return { hasRecords: categories.length > 0, categories, formLabels, coveredFormStepKeys, manualEntryNotices };
 }

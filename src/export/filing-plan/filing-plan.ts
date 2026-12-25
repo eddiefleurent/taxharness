@@ -17,7 +17,7 @@ import {
   irsMailingAddressFor,
 } from "./filing-plan-data.js";
 import { buildFilingPlanSections, type FilingPlanSection } from "./filing-plan-sections.js";
-import { hasTxfRecords as computeHasTxfRecords } from "./filing-plan-txf.js";
+import { describeTxfCoverage as computeTxfCoverage } from "./filing-plan-txf.js";
 
 export { scheduleDForm8949Lots, scheduleDForm8949Pages } from "../federal/capital-form-amounts.js";
 export type { FilingOptionId, FilingOptionPlan, IrsMailingAddress } from "./filing-plan-data.js";
@@ -125,7 +125,8 @@ function buildOptions(input: TaxReturnInputDraft, result: TaxCalculationResult, 
   const hasStateReturn = incomeStates.length > 0;
   const isMultiStateOrPartYear = (input.partYearStates?.length ?? 0) > 0 || incomeStates.length > 1;
   const hasComplex1116 = hasActiveForm1116(result);
-  const hasTxfRecords = computeHasTxfRecords(input);
+  const txfCoverage = computeTxfCoverage(input, result);
+  const hasTxfRecords = txfCoverage.hasRecords;
   const paperSupported = hasOfficialAcroFormTemplates(input.taxYear);
   const oltFreeState = result.federal.agiCents <= agiLimitCents;
 
@@ -236,7 +237,7 @@ function buildOptions(input: TaxReturnInputDraft, result: TaxCalculationResult, 
       pros: [
         "Imports W-2, 1099-INT/DIV/R/NEC/MISC/G, SSA-1099, 1098-E, 1099-B lots, and Schedule A/C/E and K-1 records directly into desktop software",
       ],
-      cons: ["Exports the TXF record types listed above; state returns entered separately"],
+      cons: ["Exports the TXF record types listed above; state returns entered separately", ...txfCoverage.manualEntryNotices],
     },
   ];
 }
