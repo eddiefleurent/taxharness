@@ -1,5 +1,4 @@
 import { type CapitalLot, type Form1099Div, Form1099DivSchema, type Form1099Int, Form1099IntSchema } from "../tax/core/schemas.js";
-import { parseMoneyCents } from "./amount.js";
 import {
   type ActiveSection,
   type CapitalCsvResult,
@@ -11,8 +10,22 @@ import {
   parseTrackedCapitalRow,
   type StreamBoxTracker,
 } from "./broker-csv-checks.js";
-import { columnsFor, isSplitGainsSummary, isTotalOrSummaryRow, normalizeHeader, OPTIONAL_PLACEHOLDER } from "./broker-dialects.js";
-import { CentTotal } from "./ibkr-cent-total.js";
+import { columnsFor, isSplitGainsSummary, normalizeHeader } from "./broker-dialects.js";
+import {
+  CentTotal,
+  classifyIbkrTradeCode,
+  extractTaxYear,
+  isDividendWithholdingDescription,
+  isForeignTaxDescription,
+  isIncomeTotalRow,
+  isInterestWithholdingDescription,
+  isZeroOptionAssignmentOrExercise,
+  type NonUsdTracker,
+  parseOptionalIbkrAmount,
+  recordNonUsd,
+  recordSkipped,
+  type SkippedTracker,
+} from "./ibkr-cent-total.js";
 import { incomeIdentity } from "./income-identity.js";
 
 const INCOME_SECTION_KEYS = new Set(["dividends", "interest", "withholdingtax"]);
@@ -21,8 +34,6 @@ const METADATA_SECTION_KEYS = new Set(["statement", "accountinformation", "notes
 type IbkrSectionKind =
   "capital" | "dividends" | "interest" | "withholdingtax" | "statement" | "accountinformation" | "metadata" | "unsupported";
 type ActiveIbkrCapitalBlock = { section: ActiveSection; tracker: StreamBoxTracker };
-type SkippedTracker = { label: string; count: number };
-type NonUsdTracker = { sectionName: string; currencies: Set<string>; count: number };
 
 interface IbkrCsvAccumulator {
   onRow: (row: string[], i: number) => void;
@@ -39,6 +50,7 @@ interface ActiveIbkrSection {
   dateCol: number;
   descriptionCol: number;
   discriminatorCol: number;
+  codeCol: number;
 }
 
 const isIbkrHeaderRow = (row: readonly string[]): boolean =>
@@ -57,41 +69,6 @@ export const isIbkrMultiSectionRow = (row: string[]): boolean =>
   isIbkrHeaderRow(row) && (isIbkrCapitalOrSummaryHeader(row) || isIbkrIncomeHeader(row));
 
 export const isIbkrMultiSectionCsv = (rows: readonly string[][]): boolean => rows.some(isIbkrMultiSectionRow);
-
-function parseOptionalAmount(raw: string): number | null {
-  const trimmed = raw.trim();
-  if (!trimmed || OPTIONAL_PLACEHOLDER.test(trimmed)) return null;
-  const parsed = parseMoneyCents(trimmed, true);
-  if (parsed === null) throw new Error(`Invalid dollar amount: ${trimmed}`);
-  return parsed;
-}
-
-function extractTaxYear(text: string): number | undefined {
-  const matches = text.match(/\b(19|20)\d{2}\b/g);
-  const last = matches?.[matches.length - 1];
-  return last ? Number(last) : undefined;
-}
-
-const isForeignTaxDescription = (description: string): boolean =>
-  /\b(?!US\b)[A-Z]{2}\s+Tax\b/.test(description) || /\bforeign\s+tax\b/i.test(description);
-const isInterestWithholdingDescription = (description: string): boolean =>
-  /\binterest\b/i.test(description) && !/\bdiv(?:idend)?s?\b/i.test(description);
-const isDividendWithholdingDescription = (description: string): boolean => /\bdiv(?:idend)?s?\b/i.test(description);
-
-function isIncomeTotalRow(currency: string, description: string, date: string): boolean {
-  const trimmedCurrency = currency.trim();
-  if (/^(?:sub[\s-]*)?total\b/i.test(trimmedCurrency)) return true;
-  if (!trimmedCurrency && !date.trim() && (!description.trim() || /^(?:sub[\s-]*)?total\b/i.test(description.trim()))) return true;
-  return isTotalOrSummaryRow(description || trimmedCurrency, "", "", date);
-}
-
-function recordNonUsd(skippedNonUsd: Map<string, NonUsdTracker>, secKey: string, sectionName: string, currencyUpper: string): void {
-  const existing = skippedNonUsd.get(secKey);
-  if (existing) {
-    existing.count += 1;
-    existing.currencies.add(currencyUpper);
-  } else skippedNonUsd.set(secKey, { sectionName, currencies: new Set([currencyUpper]), count: 1 });
-}
 
 export function createIbkrCsvAccumulator(
   broker: string,
@@ -119,6 +96,8 @@ export function createIbkrCsvAccumulator(
   const sectionsWithCapital = new Set<string>();
   const skippedUnsupported = new Map<string, SkippedTracker>();
   const skippedNonUsd = new Map<string, NonUsdTracker>();
+  const skippedOpening = new Map<string, SkippedTracker>();
+  const skippedOptionAction = new Map<string, SkippedTracker>();
 
   let statementBroker = "";
   let accountNumber = "";
@@ -155,6 +134,7 @@ export function createIbkrCsvAccumulator(
       const dateCol = normalizedHeaders.indexOf("date");
       const descriptionCol = normalizedHeaders.indexOf("description");
       const discriminatorCol = normalizedHeaders.indexOf("datadiscriminator");
+      let codeCol = -1;
 
       const cCols = columnsFor(row);
       let sectionKind: IbkrSectionKind = "unsupported";
@@ -165,10 +145,9 @@ export function createIbkrCsvAccumulator(
           sawCapitalHeader = true;
           sectionsWithCapital.add(secKey);
           sectionKind = "capital";
-          const capitalCols =
-            discriminatorCol >= 0 && cCols.codes >= 0 && normalizeHeader(row[cCols.codes] ?? "") === "code"
-              ? { ...cCols, codes: -1 }
-              : cCols;
+          const hasTradeCodeCol = discriminatorCol >= 0 && cCols.codes >= 0 && normalizeHeader(row[cCols.codes] ?? "") === "code";
+          if (hasTradeCodeCol) codeCol = cCols.codes;
+          const capitalCols = hasTradeCodeCol ? { ...cCols, codes: -1 } : cCols;
           const defaultSource = cryptoHeaderIndices?.has(i)
             ? "crypto"
             : inferDefaultSource(capitalCols, row, [], broker, filename, options.source);
@@ -195,6 +174,7 @@ export function createIbkrCsvAccumulator(
         dateCol,
         descriptionCol,
         discriminatorCol,
+        codeCol,
       });
       return;
     }
@@ -208,13 +188,9 @@ export function createIbkrCsvAccumulator(
 
     if (!active || active.kind === "unsupported") {
       const trackerKey = active ? `${secKey}:${active.headerIndex}` : secKey || "unknown";
-      const tracker = skippedUnsupported.get(trackerKey);
-      if (tracker) tracker.count += 1;
-      else {
-        const displayName = active?.rawName || rawSection || "Unknown";
-        const suffix = sectionsWithCapital.has(secKey) ? " non-capital sub-section" : " section";
-        skippedUnsupported.set(trackerKey, { label: `IBKR "${displayName}"${suffix}`, count: 1 });
-      }
+      const displayName = active?.rawName || rawSection || "Unknown";
+      const suffix = sectionsWithCapital.has(secKey) ? " non-capital sub-section" : " section";
+      recordSkipped(skippedUnsupported, trackerKey, `IBKR "${displayName}"${suffix}`);
       return;
     }
 
@@ -236,6 +212,17 @@ export function createIbkrCsvAccumulator(
         sectionWarnings.push(`${rowLabel(i)}: skipped a total row`);
         return;
       }
+      const block = capitalBlocks.get(active.headerIndex);
+      const rawCode = active.codeCol >= 0 ? (row[active.codeCol] ?? "").trim() : "";
+      const codeKind = rawCode ? classifyIbkrTradeCode(rawCode) : "other";
+      if (codeKind === "open") {
+        recordSkipped(skippedOpening, secKey, active.rawName);
+        return;
+      }
+      if (codeKind === "assignment" && block && isZeroOptionAssignmentOrExercise(row, block.section.cols)) {
+        recordSkipped(skippedOptionAction, secKey, active.rawName);
+        return;
+      }
       if (active.currencyCol >= 0) {
         const currencyUpper = (row[active.currencyCol] ?? "").trim().toUpperCase();
         if (currencyUpper !== "" && currencyUpper !== "USD") {
@@ -243,7 +230,11 @@ export function createIbkrCsvAccumulator(
           return;
         }
       }
-      const block = capitalBlocks.get(active.headerIndex);
+      if (codeKind === "mixed") {
+        lotWarnings.push(
+          `${rowLabel(i)}: IBKR mixed opening/closing trade (${rawCode}); verify proceeds, cost basis, and realized gain before filing.`,
+        );
+      }
       if (block) {
         parseTrackedCapitalRow(
           row,
@@ -281,7 +272,7 @@ export function createIbkrCsvAccumulator(
 
     let amountCents: number | null;
     try {
-      amountCents = parseOptionalAmount(rawAmount);
+      amountCents = parseOptionalIbkrAmount(rawAmount);
     } catch (err) {
       throw new Error(`${rowLabel(i)}: ${err instanceof Error ? err.message : "invalid amount"}`, { cause: err });
     }
@@ -309,6 +300,16 @@ export function createIbkrCsvAccumulator(
 
     for (const tracker of skippedUnsupported.values()) {
       sectionWarnings.push(`${tracker.label}: skipped ${tracker.count} data row(s); review and enter manually if applicable.`);
+    }
+    for (const tracker of skippedOpening.values()) {
+      sectionWarnings.push(
+        `IBKR "${tracker.label}" section: skipped ${tracker.count} opening trade row(s) (Code=O; non-taxable acquisitions/short opens).`,
+      );
+    }
+    for (const tracker of skippedOptionAction.values()) {
+      sectionWarnings.push(
+        `IBKR "${tracker.label}" section: skipped ${tracker.count} option assignment/exercise row(s) (Code=A/Ex with $0 proceeds and $0 realized P/L; premium is reflected in underlying stock basis/proceeds).`,
+      );
     }
     for (const tracker of skippedNonUsd.values()) {
       const currencyList = [...tracker.currencies].sort((a, b) => a.localeCompare(b)).join(", ");

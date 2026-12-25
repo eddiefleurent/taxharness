@@ -127,7 +127,7 @@ export function createConsolidatedCsvAccumulator(
   let bSection: ActiveSection | undefined;
   let sawNonCryptoBSection = false;
   let dialect: BrokerDialect | undefined;
-  let preserveNegativeBasis = false;
+  let normalizeNegativeBasis = false;
   const boxTracker = createStreamBoxTracker();
   const warnedOtherSections = new Set<string>();
 
@@ -153,7 +153,7 @@ export function createConsolidatedCsvAccumulator(
     bSection = createActiveSection(row, bCols, broker, defaultSource);
 
     dialect = detectBrokerDialect(row, broker, filename);
-    preserveNegativeBasis = dialect === "ibkr";
+    normalizeNegativeBasis = dialect === "ibkr";
   };
 
   const onRow = (row: string[], i: number): void => {
@@ -321,7 +321,7 @@ export function createConsolidatedCsvAccumulator(
         boxTracker,
         broker,
         bOptions,
-        preserveNegativeBasis,
+        normalizeNegativeBasis,
         capitalLots,
         lotWarnings,
         warnedMissingCoverage,
