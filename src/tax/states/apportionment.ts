@@ -73,7 +73,8 @@ function buildStatePresentation(
   const reciprocityLines = wageReciprocityLines(entry.state, row.reciprocity);
   if (row.statutory) {
     const { formName, lines, paymentLines: numbers } = row.statutory;
-    const bodyLines = row.reciprocity.exempt ? reciprocalExemptLines(entry.state) : lines;
+    const useExemptLines = row.reciprocity.exempt && (row.reciprocity.localExempt || !row.statutory.preservesReciprocityLines);
+    const bodyLines = useExemptLines ? reciprocalExemptLines(entry.state) : lines;
     const custom = row.reciprocity.exempt
       ? undefined
       : customOstcPresentation(row, formName, bodyLines, creditCents, credits, row.statutory.localTaxCents);
@@ -283,14 +284,13 @@ export function calculateApportionedStateReturns(
     } = postOstc.state;
     const statutoryPaymentsAdjustmentCents = postOstc.statutory?.paymentsAdjustmentCents;
     const isFull = entry.residency === "full_year";
+    const reciprocalFullExempt = row.reciprocity.exempt && row.reciprocity.localExempt;
     const resolvedLocalTax =
       postOstc.localTaxCents ??
       presentation.localTaxCents ??
-      (isFull ? fullLocalTax : row.reciprocity.exempt ? 0 : (postOstc.statutory?.localTaxCents ?? 0));
+      (isFull ? fullLocalTax : reciprocalFullExempt ? 0 : (postOstc.statutory?.localTaxCents ?? 0));
     const nrLocalWh =
-      !row.reciprocity.exempt && (postOstc.statutory?.localWithholdingCents ?? 0) > 0
-        ? postOstc.statutory?.localWithholdingCents
-        : undefined;
+      !reciprocalFullExempt && (postOstc.statutory?.localWithholdingCents ?? 0) > 0 ? postOstc.statutory?.localWithholdingCents : undefined;
     const resolvedLocalWh = isFull ? (statutoryPaymentsAdjustmentCents === undefined ? fullLocalWh : undefined) : nrLocalWh;
     const wiredAddback = appliedPtetAddbackFromState(state);
     const wiredExclusion = state.ptetExclusionCents ?? state.lines.find((line) => line.line === "PTET-EXCL")?.amountCents ?? 0;

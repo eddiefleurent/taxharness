@@ -171,7 +171,7 @@ export function transitiveClosure(graph: ReadonlyMap<string, ReadonlySet<string>
   return visited;
 }
 
-const WAVE1_SHARED_ROOTS = ["src/tax/core/line-math.ts", "src/tax/core/params.ts"] as const;
+const CORE_CHECKS_SHARED_ROOTS = ["src/tax/core/line-math.ts", "src/tax/core/params.ts"] as const;
 
 export const REPLAY_SECTION_ROOTS: Readonly<Record<string, readonly string[]>> = {
   qdcg: ["src/tax/brackets.ts", "src/tax/core/params.ts"],
@@ -364,7 +364,7 @@ export function buildStaticReachability(root: string, allSections: readonly stri
     if (roots === undefined) {
       sectionReachableTargets.set(section, "all");
     } else {
-      sectionReachableTargets.set(section, transitiveClosure(graphs.forward, [...WAVE1_SHARED_ROOTS, ...roots]));
+      sectionReachableTargets.set(section, transitiveClosure(graphs.forward, [...CORE_CHECKS_SHARED_ROOTS, ...roots]));
     }
   }
 

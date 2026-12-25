@@ -29,10 +29,10 @@ import { runForm8582Activities } from "./formal/z3/bun_sync_form8582_activities.
 import { runForm461, runWorksheetB } from "./formal/z3/bun_sync_business_loss_credit_rows.js";
 import { evalFormCollectionExpansionRow } from "./formal/z3/bun_sync_form_collection_expansion.js";
 import { runScheduleAValidation } from "./formal/z3/bun_sync_runner_schedule_a_validation.js";
-import { runWave1Checks } from "./formal/z3/bun_sync_runner_wave1.js";
+import { runCoreSyncChecks } from "./formal/z3/bun_sync_runner_core_checks.js";
 import { runCoreFederalSync } from "./formal/z3/bun_sync_runner_core_federal.js";
 export function runReplayInput(input) {
-runWave1Checks(input);
+runCoreSyncChecks(input);
 function taxInput(c, fields) {
   return TaxReturnInputSchema.parse({
     taxYear: c.year, filingStatus: c.status, roundingMode: c.mode, ...fields,

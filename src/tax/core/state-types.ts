@@ -201,6 +201,15 @@ export interface StateReturnResult {
   warnings: EngineWarning[];
 }
 
+export interface WageReciprocity {
+  entry: StateResidency;
+  residentStates: readonly FilingStateCode[];
+  exclusionCents: number;
+  exempt: boolean;
+  localExempt: boolean;
+  preReciprocitySourceCents?: number;
+}
+
 export interface StatutoryStateApportionment {
   formName: string;
   taxableIncomeCents: number;
@@ -213,6 +222,7 @@ export interface StatutoryStateApportionment {
   localWithholdingCents?: number;
   refundableCreditsCents?: number;
   paymentsAdjustmentCents?: number;
+  preservesReciprocityLines?: boolean;
   lines: StateReturnLine[];
   paymentLines: { withholding: string; estimated: string; refund: string; owed: string };
   warnings?: EngineWarning[];
@@ -234,7 +244,7 @@ export interface StateModuleOutput {
     sourcedIncomeCents?: (entry: StateResidency) => number | undefined;
     ratioScale?: bigint;
     allowsAboveOne?: boolean;
-    calculate: (entry: StateResidency, ratio: Rational) => StatutoryStateApportionment;
+    calculate: (entry: StateResidency, ratio: Rational, reciprocity?: WageReciprocity) => StatutoryStateApportionment;
   };
 }
 

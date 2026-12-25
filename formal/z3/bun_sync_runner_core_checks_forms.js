@@ -6,10 +6,10 @@ import { mergeForm8863 } from "../../src/tax/form-8863-merge.ts";
 import { allocateForm8949Lots, partitionForm8949 } from "../../src/tax/form-8949-allocation.ts";
 import { form8949Box } from "../../src/tax/form-8949-boxes.ts";
 import { nonJointSpouseWarnings } from "../../src/tax/non-joint-spouse-guards.ts";
-import { expectEq } from "./bun_sync_runner_wave1_helpers.js";
+import { expectEq } from "./bun_sync_runner_core_checks_helpers.js";
 
-export function runWave1FormChecks(input, { math, p2025s, p2025mfj, p2025mfs }) {
-  // Batch B: core/form-2441.ts
+export function runCoreFormChecks(input, { math, p2025s, p2025mfj, p2025mfs }) {
+  // core/form-2441.ts
   if ((input.extraForms?.form2441?.length ?? 0) > 0) {
     const cfg2025 = p2025s.federal.form2441.single;
     expectEq(computeForm2441RatePercent(1_500_000, cfg2025), 35, "f2441 rate at exact 15k");
@@ -215,7 +215,7 @@ export function runWave1FormChecks(input, { math, p2025s, p2025mfj, p2025mfs }) 
     expectEq(f2441ZeroTax.result.creditCents, 0, "f2441 zero tax limit -> 0 credit");
   }
 
-  // Batch B: form-8863-merge.ts
+  // form-8863-merge.ts
   if ((input.extraForms?.form8863Merge?.length ?? 0) > 0) {
     const mkS = (id, exp) => ({ id, creditType: "aotc", qualifiedExpensesCents: exp });
     const base20 = { students: Array.from({ length: 20 }, (_, i) => mkS(`s-${i}`, (i + 1) * 100)) };
@@ -236,7 +236,7 @@ export function runWave1FormChecks(input, { math, p2025s, p2025mfj, p2025mfs }) 
     expectEq(dupId.students[3].id, "s-ok", "f8863Merge keeps non-colliding id");
   }
 
-  // Batch B: disability-retirement.ts
+  // disability-retirement.ts
   if ((input.extraForms?.disabilityRetirement?.length ?? 0) > 0) {
     expectEq(
       disabilityPensionReview({
@@ -286,7 +286,7 @@ export function runWave1FormChecks(input, { math, p2025s, p2025mfj, p2025mfs }) 
     );
   }
 
-  // Batch B: form-8949-allocation.ts & form-8949-boxes.ts
+  // form-8949-allocation.ts & form-8949-boxes.ts
   if ((input.extraForms?.form8949Allocation?.length ?? 0) > 0) {
     const mkLot = (i, overrides = {}) => ({
       id: `l-${i}`,
@@ -337,7 +337,7 @@ export function runWave1FormChecks(input, { math, p2025s, p2025mfj, p2025mfs }) 
     expectEq(p12.short[1].entries.length, 1, "partition8949 page 2 has 1");
   }
 
-  // Batch B: form-1116-vintages.ts
+  // form-1116-vintages.ts
   if ((input.extraForms?.form1116Baskets?.length ?? 0) > 0) {
     const vInput = TaxReturnInputSchema.parse({
       taxYear: 2025,

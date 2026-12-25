@@ -157,6 +157,19 @@ export function planStatePdfExportMetadata(input: TaxReturnInputDraft, result: T
     const tier = statePdfExportTier(code, residency?.residency, input.taxYear);
     const shortForm = statePdfFormLabel(code, residency?.residency);
     const formName = stateReturn.formName ?? (shortForm ? `${code} ${shortForm}` : `${code} Filing Worksheet`);
+    if (code === "IN" && stateReturn.formName === "Form IT-40RNR") {
+      planned.push({
+        code,
+        stateReturn,
+        residency,
+        tier: "worksheet",
+        formName,
+        acroformUnavailableCode: "STATE_ACROFORM_RESIDENCY_UNSUPPORTED",
+        acroformUnavailableReason:
+          "Official IN Form IT-40RNR PDF template is not bundled (Form IT-40PNR does not apply to reciprocal wage-only county tax returns); included structured IN Form IT-40RNR filing worksheet instead.",
+      });
+      continue;
+    }
     planned.push({ code, stateReturn, residency, tier, formName });
   }
   return planned;

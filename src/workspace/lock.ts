@@ -122,7 +122,7 @@ function unlinkIfPresent(path: string): void {
 }
 
 function openExclusive(path: string): number {
-  return openSync(path, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600);
+  return openSync(path, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | (constants.O_NOFOLLOW ?? 0), 0o600);
 }
 
 function sleepSync(ms: number): void {

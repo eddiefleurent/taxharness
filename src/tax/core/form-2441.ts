@@ -42,6 +42,11 @@ export interface Form2441Result {
   mfsIneligible: boolean;
 }
 
+export function form2441ExclusionLimitCents(params: ReturnTaxParams, mfsException: boolean): number {
+  const cfg = params.federal.form2441[params.filingStatus];
+  return cfg.mfsNeedsEx && mfsException ? params.federal.form2441.single.exclLimit : cfg.exclLimit;
+}
+
 export function computeForm2441RatePercent(agiCents: number, cfg: Form2441StatusParams): number {
   let rate = cfg.maxRate;
   for (const s of cfg.stages) {
@@ -170,9 +175,10 @@ export function evaluateForm2441Benefits(
 
   const dollarLimitCents = qualifyingPersons >= 2 ? cfg.twoLimit : qualifyingPersons === 1 ? cfg.oneLimit : 0;
 
+  const exclLimitCents = form2441ExclusionLimitCents(params, input.dependentCareMfsException);
   const excludedEmployerBenefitsCents =
     qualifyingPersons > 0
-      ? Math.min(employerDependentCareBenefitsCents, qualifyingExpensesCents, cfg.exclLimit, earnedIncomeLimitCents)
+      ? Math.min(employerDependentCareBenefitsCents, qualifyingExpensesCents, exclLimitCents, earnedIncomeLimitCents)
       : 0;
   const taxableEmployerBenefitsCents = Math.max(0, sumSafeCents([employerDependentCareBenefitsCents, -excludedEmployerBenefitsCents]));
   if (taxableEmployerBenefitsCents > 0) {

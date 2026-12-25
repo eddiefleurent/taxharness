@@ -1,5 +1,5 @@
 import { lotFormName } from "../core/capital-lot-withholding.js";
-import type { Form2441Result } from "../core/form-2441.js";
+import { type Form2441Result, form2441ExclusionLimitCents } from "../core/form-2441.js";
 import { type ElectiveDeferralsResult, SECTION_402G_BOX12_CODES } from "../core/index.js";
 import { makeLineMath } from "../core/line-math.js";
 import { sumSafeCents } from "../core/money.js";
@@ -159,7 +159,7 @@ export function addTaxableDependentCare1z(
   const params = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true);
   const f = {
     ...form2441,
-    exclLimitCents: params.federal.form2441[params.filingStatus].exclLimit,
+    exclLimitCents: form2441ExclusionLimitCents(params, input.dependentCareMfsException),
     includesSpouse: params.includesSpouseWages,
   };
   const benefits: string[] = [];

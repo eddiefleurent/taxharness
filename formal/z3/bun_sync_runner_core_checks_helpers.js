@@ -7,7 +7,7 @@ export function expectEq(actual, expected, label) {
   }
 }
 
-export function wave1Context() {
+export function coreChecksContext() {
   return {
     math: makeLineMath("cents"),
     p2025s: taxParamsFor(2025, "single"),

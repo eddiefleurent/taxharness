@@ -54,26 +54,30 @@ export function buildApportionmentDraftRow(
 ): ApportionmentDraftRow {
   const { entry } = recip;
   const reciprocalWageExempt = recip.exempt;
+  const reciprocalFullExempt = recip.exempt && recip.localExempt;
   const isFull = entry.residency === "full_year";
-  const statutory = isFull ? undefined : base?.apportionment?.calculate(entry, ratio);
-  const taxableIncomeCents = reciprocalWageExempt
+  const statutory = isFull ? undefined : base?.apportionment?.calculate(entry, ratio, recip);
+  const taxableIncomeCents = reciprocalFullExempt
     ? 0
-    : (statutory?.taxableIncomeCents ?? math.applyRationalRate(state.taxableIncomeCents, ratio.num, ratio.den));
-  const apportionedTaxBeforeCreditsCents = reciprocalWageExempt
+    : (statutory?.taxableIncomeCents ??
+      (reciprocalWageExempt ? 0 : math.applyRationalRate(state.taxableIncomeCents, ratio.num, ratio.den)));
+  const apportionedTaxBeforeCreditsCents = reciprocalFullExempt
     ? 0
-    : (statutory?.totalTaxCents ?? math.applyRationalRate(state.totalTaxCents, ratio.num, ratio.den));
+    : (statutory?.totalTaxCents ?? (reciprocalWageExempt ? 0 : math.applyRationalRate(state.totalTaxCents, ratio.num, ratio.den)));
   const withholdingCents = state.status === "no_income_tax" ? w2WithholdingForState(scoped, entry.state, math) : state.withholdingCents;
   const estimatedPaymentsCents = state.status === "calculated" || state.formName !== null ? state.estimatedPaymentsCents : 0;
-  const refundableCreditsCents = reciprocalWageExempt
+  const refundableCreditsCents = reciprocalFullExempt
     ? 0
     : isFull
       ? (state.refundableCreditsCents ?? 0)
       : statutory
         ? (statutory.refundableCreditsCents ?? 0)
-        : math.applyRationalRate(state.refundableCreditsCents ?? 0, ratio.num, ratio.den);
+        : reciprocalWageExempt
+          ? 0
+          : math.applyRationalRate(state.refundableCreditsCents ?? 0, ratio.num, ratio.den);
   const localWithholdingCents = isFull
     ? (state.localWithholdingCents ?? 0)
-    : reciprocalWageExempt
+    : reciprocalFullExempt
       ? 0
       : (statutory?.localWithholdingCents ?? 0);
   const ostcEligibleTaxCents = reciprocalWageExempt
@@ -102,13 +106,15 @@ export function buildApportionmentDraftRow(
         : base?.ptetCreditEligibleTaxCents !== undefined
           ? math.applyRationalRate(base.ptetCreditEligibleTaxCents, ratio.num, ratio.den)
           : undefined;
-  const absorbedRefundableCreditsCents = reciprocalWageExempt
+  const absorbedRefundableCreditsCents = reciprocalFullExempt
     ? 0
     : isFull
       ? (base?.absorbedRefundableCreditsCents ?? 0)
       : statutory
         ? (statutory.absorbedRefundableCreditsCents ?? 0)
-        : math.applyRationalRate(base?.absorbedRefundableCreditsCents ?? 0, ratio.num, ratio.den);
+        : reciprocalWageExempt
+          ? 0
+          : math.applyRationalRate(base?.absorbedRefundableCreditsCents ?? 0, ratio.num, ratio.den);
   return {
     entry,
     ratio,

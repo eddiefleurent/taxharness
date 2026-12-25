@@ -1,3 +1,4 @@
+import { form2441ExclusionLimitCents } from "../../tax/core/form-2441.js";
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
@@ -102,7 +103,7 @@ export function mapForm2441WithFields(input: TaxReturnInput, result: TaxCalculat
   const F = fields;
   if (!form) return out.done();
   const params = returnParams(input);
-  const cfg = params.federal.form2441[input.filingStatus];
+  const exclLimitCents = form2441ExclusionLimitCents(params, input.dependentCareMfsException);
   const spouseEarnedCents = params.includesSpouseWages ? form.spouseEarnedIncomeCents : form.primaryEarnedIncomeCents;
   if (input.filingStatus === "mfs" && input.dependentCareMfsException) out.check(F.mfsException);
   if (input.dependentCarePrimaryStudentOrDisabledMonths > 0 || input.dependentCareSpouseStudentOrDisabledMonths > 0) {
@@ -110,7 +111,7 @@ export function mapForm2441WithFields(input: TaxReturnInput, result: TaxCalculat
   }
   const line3 =
     form.employerDependentCareBenefitsCents > 0
-      ? fillPartThree(out, form, cfg.exclLimit, spouseEarnedCents, F)
+      ? fillPartThree(out, form, exclLimitCents, spouseEarnedCents, F)
       : Math.min(form.qualifyingExpensesCents, form.dollarLimitCents);
   const stopAfterLine29 = form.employerDependentCareBenefitsCents > 0 && line3 === 0 && form.creditCents === 0;
   if (!stopAfterLine29) {

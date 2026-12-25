@@ -1,9 +1,16 @@
 import { describe, expect, it } from "vitest";
+import { FORM_1040_FIELDS, mapForm1040Fields } from "../../src/export/federal/f1040-fields.js";
+import { FORM_1040_2026_FIELDS, mapForm10402026Fields } from "../../src/export/federal/f1040-fields-2026.js";
+import { FORM_2441_FIELDS, mapForm2441Fields } from "../../src/export/federal/f2441-fields.js";
+import { FORM_2441_2026_FIELDS, mapForm24412026Fields } from "../../src/export/federal/f2441-fields-2026.js";
 import { buildFilingTransferSheet } from "../../src/export/transfer-sheet.js";
 import { computeForm2441RatePercent } from "../../src/tax/core/form-2441.js";
+import { makeLineMath } from "../../src/tax/core/line-math.js";
 import { taxParamsFor } from "../../src/tax/core/params.js";
-import { FILING_STATUSES, type TaxReturnInputDraft, type W2 } from "../../src/tax/core/schemas.js";
-import { calculateReturn } from "../../src/tax/engine.js";
+import { FILING_STATUSES, type TaxReturnInputDraft, TaxReturnInputSchema, type W2 } from "../../src/tax/core/schemas.js";
+import { buildReturnProvenance, calculateReturn } from "../../src/tax/engine.js";
+import { excludedDependentCareBenefitsCents } from "../../src/tax/states/dependent-care-benefits.js";
+import type { StateFederalContext } from "../../src/tax/states/types.js";
 import { runProperty, TAX_YEARS } from "../helpers/property-harness.js";
 
 const d = (dollars: number): number => Math.round(dollars * 100);
@@ -341,8 +348,8 @@ describe("OBBB deductions (2025–2026) and Form 2441 property tests", () => {
         expect(f2441.eligibleExpensesCents).toBeLessThanOrEqual(f2441.reducedDollarLimitCents);
         expect(f2441.eligibleExpensesCents).toBeLessThanOrEqual(c.careExpensesCents);
 
-        const maxExcl =
-          c.taxYear === 2026 ? (c.filingStatus === "mfs" ? d(3_750) : d(7_500)) : c.filingStatus === "mfs" ? d(2_500) : d(5_000);
+        const usesMfsHalfCap = c.filingStatus === "mfs" && !c.mfsException;
+        const maxExcl = c.taxYear === 2026 ? (usesMfsHalfCap ? d(3_750) : d(7_500)) : usesMfsHalfCap ? d(2_500) : d(5_000);
         expect(f2441.excludedEmployerBenefitsCents).toBeLessThanOrEqual(maxExcl);
 
         if (c.filingStatus === "mfs" && !c.mfsException) {
@@ -418,5 +425,120 @@ describe("OBBB deductions (2025–2026) and Form 2441 property tests", () => {
     expect(active.federal.form2441?.reducedDollarLimitCents).toBe(d(4_000));
     expect(active.federal.form2441?.applicableRatePercent).toBe(35);
     expect(active.federal.childAndDependentCareCreditCents).toBe(d(1_400));
+  });
+
+  it("matches an independent IRC section 129(e)(2) oracle for MFS living-apart exception caps across engine, Part II, 1040 line 1e, PDF, provenance, and state fallback", () => {
+    const parseExportDollarsToCents = (raw: string | undefined): number => {
+      expect(typeof raw).toBe("string");
+      return Math.round(Number(raw!.replaceAll(",", "")) * 100);
+    };
+
+    runProperty({
+      name: "form2441-mfs-exception-independent-oracle",
+      runs: 150,
+      baseSeed: 0x2441_0129,
+      generate: (rng) => ({
+        taxYear: rng.pick(TAX_YEARS),
+        filingStatus: rng.pick(["single", "mfs", "hoh"] as const),
+        mfsExceptionMode: rng.pick(["omitted", "false", "true"] as const),
+        wagesDollars: rng.pick([0, 1_500, 3_000, 4_500, 6_000, 10_000, 80_000]),
+        box10Dollars: rng.pick([1_000, 2_500, 3_750, 4_500, 5_000, 6_000, 7_500, 9_500]),
+        expensesDollars: rng.pick([0, 2_000, 4_000, 5_000, 6_000, 8_000, 10_000]),
+        qualifyingPersons: rng.pick([0, 1, 2] as const),
+      }),
+      check: (c) => {
+        const mfsExceptionActive = c.mfsExceptionMode === "true";
+        const isOrdinaryMfs = c.filingStatus === "mfs" && !mfsExceptionActive;
+        const statutoryCapCents = c.taxYear >= 2026 ? (isOrdinaryMfs ? 375_000 : 750_000) : isOrdinaryMfs ? 250_000 : 500_000;
+        const wagesCents = d(c.wagesDollars);
+        const box10Cents = d(c.box10Dollars);
+        const expensesCents = d(c.expensesDollars);
+        const dollarLimitCents = c.qualifyingPersons >= 2 ? 600_000 : c.qualifyingPersons === 1 ? 300_000 : 0;
+        const expectedExcludedCents = c.qualifyingPersons > 0 ? Math.min(box10Cents, expensesCents, statutoryCapCents, wagesCents) : 0;
+        const expectedTaxableCents = Math.max(0, box10Cents - expectedExcludedCents);
+        const expectedReducedLimitCents = Math.max(0, dollarLimitCents - expectedExcludedCents);
+        const expectedEligibleExpensesCents = isOrdinaryMfs
+          ? 0
+          : Math.min(expensesCents - expectedExcludedCents, expectedReducedLimitCents, wagesCents);
+
+        const parsed = TaxReturnInputSchema.parse({
+          taxYear: c.taxYear,
+          filingStatus: c.filingStatus,
+          state: "none",
+          w2s: [makeWageW2("w1", "primary", wagesCents, box10Cents)],
+          dependentCareExpensesCents: expensesCents,
+          dependentCareQualifyingPersons: c.qualifyingPersons,
+          ...(c.mfsExceptionMode !== "omitted" ? { dependentCareMfsException: mfsExceptionActive } : {}),
+        });
+        const res = calculateReturn(parsed);
+        expect(res.invariants).toEqual([]);
+        const f2441 = res.federal.form2441!;
+        expect(f2441.excludedEmployerBenefitsCents).toBe(expectedExcludedCents);
+        expect(f2441.taxableEmployerBenefitsCents).toBe(expectedTaxableCents);
+        expect(f2441.reducedDollarLimitCents).toBe(expectedReducedLimitCents);
+        expect(f2441.eligibleExpensesCents).toBe(expectedEligibleExpensesCents);
+        expect(res.federal.wagesCents).toBe(wagesCents + expectedTaxableCents);
+        if (isOrdinaryMfs) {
+          expect(f2441.creditCents).toBe(0);
+          expect(res.federal.childAndDependentCareCreditCents).toBe(0);
+        }
+
+        const f2441Fields = c.taxYear === 2026 ? FORM_2441_2026_FIELDS : FORM_2441_FIELDS;
+        const pdf = c.taxYear === 2026 ? mapForm24412026Fields(parsed, res) : mapForm2441Fields(parsed, res);
+        expect(parseExportDollarsToCents(pdf.text[f2441Fields.line21ExclusionLimit])).toBe(statutoryCapCents);
+        expect(pdf.checkboxes[f2441Fields.mfsException] === true).toBe(c.filingStatus === "mfs" && mfsExceptionActive);
+        if (c.qualifyingPersons > 0) {
+          expect(pdf.divergence).toBeUndefined();
+          expect(parseExportDollarsToCents(pdf.text[f2441Fields.line25Excluded])).toBe(expectedExcludedCents);
+          expect(parseExportDollarsToCents(pdf.text[f2441Fields.line26Taxable])).toBe(expectedTaxableCents);
+          expect(parseExportDollarsToCents(pdf.text[f2441Fields.line29])).toBe(expectedReducedLimitCents);
+        }
+
+        const f1040Fields = c.taxYear === 2026 ? FORM_1040_2026_FIELDS : FORM_1040_FIELDS;
+        const pdf1040 = c.taxYear === 2026 ? mapForm10402026Fields(parsed, res) : mapForm1040Fields(parsed, res);
+        if (expectedTaxableCents > 0) {
+          expect(parseExportDollarsToCents(pdf1040.text[f1040Fields.line1eDependentCareBenefits])).toBe(expectedTaxableCents);
+          const prov = buildReturnProvenance(parsed, res);
+          const line1z = prov.federal.find((l) => l.line === "1z");
+          const capFact = line1z?.given.find((g) => g.source === "taxParams.federal.form2441");
+          expect(capFact?.amountCents).toBe(statutoryCapCents);
+        } else {
+          expect(pdf1040.text[f1040Fields.line1eDependentCareBenefits]).toBeUndefined();
+        }
+
+        if (c.qualifyingPersons > 0) {
+          const fallbackFederal: StateFederalContext = {
+            agiCents: res.federal.agiCents,
+            taxableIncomeCents: res.federal.taxableIncomeCents,
+            totalFederalTaxCents: res.federal.totalTaxCents,
+            federalIncomeTaxCents: res.federal.incomeTaxCents,
+            federalIncomeTaxAfterCreditsCents: res.federal.incomeTaxCents,
+            federalNetInvestmentIncomeTaxCents: 0,
+            deductionCents: res.federal.deductionCents,
+            qbiDeductionCents: 0,
+            wagesCents: res.federal.wagesCents,
+            taxableInterestCents: 0,
+            ordinaryDividendsCents: 0,
+            usTreasuryInterestCents: 0,
+            usTreasuryDividendCents: 0,
+            netLongTermGainLossCents: 0,
+            netShortTermGainLossCents: 0,
+            combinedCapitalGainLossCents: 0,
+            earnedIncomeCreditCents: 0,
+            childAndDependentCareCreditCents: res.federal.childAndDependentCareCreditCents,
+            childTaxCreditAndOdcCents: 0,
+            additionalChildTaxCreditCents: 0,
+          };
+          const stateFallbackExcluded = excludedDependentCareBenefitsCents(
+            parsed,
+            fallbackFederal,
+            expensesCents,
+            wagesCents,
+            makeLineMath("cents"),
+          );
+          expect(stateFallbackExcluded).toBe(expectedExcludedCents);
+        }
+      },
+    });
   });
 });

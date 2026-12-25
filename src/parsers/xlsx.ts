@@ -3,7 +3,7 @@ import {
   type Cell,
   createSharedStringCell,
   createWorkbookBudget,
-  isDateFormat,
+  DateStyleTable,
   MAX_COLS,
   MAX_ROWS,
   MAX_SHEETS,
@@ -102,31 +102,25 @@ function parseSharedStringsPart(sharedXml: string, maxCellChars: number): Array<
 }
 
 function parseStylesPart(stylesXml: string): (style: number) => boolean {
-  const numFmts = new Map<number, string>();
-  const xfFormat: number[] = [];
+  const styles = new DateStyleTable();
   let inCellXfs = false;
   let seenCellXfs = false;
   scanXml(stylesXml, {
     onOpen(local, attrs, selfClosing) {
       if (local === "numFmt") {
-        const id = Number(attr(attrs, "numFmtId"));
-        const code = attr(attrs, "formatCode");
-        if (Number.isInteger(id) && code !== undefined) numFmts.set(id, code);
+        styles.addFormat(Number(attr(attrs, "numFmtId")), attr(attrs, "formatCode"));
       } else if (local === "cellXfs" && !seenCellXfs) {
         seenCellXfs = true;
         if (!selfClosing) inCellXfs = true;
       } else if (local === "xf" && inCellXfs) {
-        xfFormat.push(Number(attr(attrs, "numFmtId") ?? 0));
+        styles.addStyle(Number(attr(attrs, "numFmtId") ?? 0));
       }
     },
     onClose(local) {
       if (local === "cellXfs") inCellXfs = false;
     },
   });
-  return (style: number) => {
-    const id = xfFormat[style];
-    return id !== undefined && isDateFormat(id, numFmts.get(id));
-  };
+  return styles.build();
 }
 
 async function scanWorksheetXmlStream(

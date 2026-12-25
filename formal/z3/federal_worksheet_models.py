@@ -219,16 +219,19 @@ def child(xs, mode, broken, table, symbolic_pref=False):
 
 
 def household(xs, mode, broken, table):
-    a, b, qa, qb, withholding = (line(x, mode) for x in xs)
+    a, b, qa, qb, withholding, fa = (line(x, mode) for x in xs)
     def subject(wages):
         return If(wages >= 280_000, wages, 0)
-    def futa(wages, quarter):
-        return If(quarter >= 100_000, low(wages, IntVal(700_000)), 0)
     medicare = subject(a) + subject(b)
     social = low(subject(a), IntVal(17_610_000)) + low(subject(b), IntVal(17_610_000))
-    if broken:
+    if broken is True:
         social = low(medicare, IntVal(17_610_000))
-    unemployment = futa(a, qa) + futa(b, qb)
+    qfa = qa if broken == "uncapped_exempt_quarter" else low(qa, fa)
+    qfb = low(qb, b)
+    if broken == "per_employee_futa":
+        unemployment = If(qfa >= 100_000, low(fa, IntVal(700_000)), 0) + If(qfb >= 100_000, low(b, IntVal(700_000)), 0)
+    else:
+        unemployment = If(qfa + qfb >= 100_000, low(fa, IntVal(700_000)) + low(b, IntVal(700_000)), 0)
     ss = rate(social * 124, 1000, mode)
     med = rate(medicare * 29, 1000, mode)
     ui = rate(unemployment * 60, 10000, mode)
@@ -238,6 +241,9 @@ def household(xs, mode, broken, table):
                 medicareTaxCents=med, futaTaxCents=ui, totalTaxCents=total, netTaxCents=total), And(
         social <= medicare, social <= 35_220_000, unemployment <= 1_400_000,
         Implies(And(a >= 17_610_000, b >= 17_610_000), social == 35_220_000),
-        Implies(And(qa < 100_000, qb < 100_000), unemployment == 0),
+        Implies(low(qa, fa) + low(qb, b) < 100_000, unemployment == 0),
+        Implies(low(qa, fa) + low(qb, b) >= 100_000, unemployment == low(fa, IntVal(700_000)) + low(b, IntVal(700_000))),
+        Implies(And(low(qa, fa) + low(qb, b) >= 100_000, fa >= 700_000, b >= 700_000), unemployment == 1_400_000),
+        Implies(And(fa == 0, qb < 100_000), unemployment == 0),
         Implies(And(a < 280_000, b < 280_000), social + medicare == 0),
         total >= withholding)

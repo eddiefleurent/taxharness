@@ -82,9 +82,12 @@ const adapters = {
       childRegularTaxCents: math.line(regular), useItemized: true,
     }).result;
   },
-  household([a, b, qa, qb, federalIncomeTaxWithheldCents], math) {
+  household([a, b, qa, qb, federalIncomeTaxWithheldCents, fa], math) {
     return calculateScheduleH({
-      employees: [{ cashWagesCents: a, maxQuarterlyWagesCents: qa }, { cashWagesCents: b, maxQuarterlyWagesCents: qb }],
+      employees: [
+        { cashWagesCents: a, futaWagesCents: fa, maxQuarterlyWagesCents: qa },
+        { cashWagesCents: b, maxQuarterlyWagesCents: qb },
+      ],
       federalIncomeTaxWithheldCents, socialSecurityMedicareWithheldCents: 0,
     }, params, math);
   },

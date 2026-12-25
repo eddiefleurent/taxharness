@@ -31,8 +31,13 @@ from common import (
 from state_anchor_definitions import STATE_DEPENDENT_CARE_BENEFITS_ANCHORS
 
 
-def _excl_limit(year: int, status: str, mutant: str | None = None) -> int:
-    is_mfs = False if mutant == "wrong_mfs_limit" else (status == "mfs")
+def _excl_limit(year: int, status: str, mfs_exception: bool = False, mutant: str | None = None) -> int:
+    if mutant == "wrong_mfs_limit":
+        is_mfs = False
+    elif mutant == "ignore_mfs_exception":
+        is_mfs = status == "mfs"
+    else:
+        is_mfs = status == "mfs" and not mfs_exception
     is_2026_plus = False if mutant == "wrong_2026_limit" else (year >= 2026)
     if is_2026_plus:
         return 375_000 if is_mfs else 750_000
@@ -52,6 +57,7 @@ def _excluded_benefits_model(
     year: int,
     status: str,
     mode: str,
+    mfs_exception: bool = False,
     mutant: str | None = None,
 ):
     override_line = z3_line(fed_override, mode)
@@ -69,7 +75,7 @@ def _excluded_benefits_model(
         w2_sum = w1_net + w2_net
 
     raw_benefits = z3_line(emp_benefits, mode) + z3_line(w2_sum, mode)
-    excl_limit = IntVal(_excl_limit(year, status, mutant=mutant))
+    excl_limit = IntVal(_excl_limit(year, status, mfs_exception=mfs_exception, mutant=mutant))
 
     cap = zmin(raw_benefits, excl_limit)
     if mutant != "ignore_expenses_limit":
@@ -138,26 +144,26 @@ def prove_state_dependent_care_benefits() -> None:
         prove(f"state dependent care override path ({mode})", [Not(And(*ov_checks))])
 
         for year in (2025, 2026):
-            for status in ("single", "mfj", "hoh", "mfs"):
-                lim = IntVal(_excl_limit(year, status))
+            for status, mfs_ex in (("single", False), ("mfj", False), ("hoh", False), ("mfs", False), ("mfs", True)):
+                lim = IntVal(_excl_limit(year, status, mfs_exception=mfs_ex))
                 res = _excluded_benefits_model(
-                    IntVal(0), IntVal(0), emp, w1_b10, w1_b1, w2_b10, w2_b1, exp, earned, year, status, mode
+                    IntVal(0), IntVal(0), emp, w1_b10, w1_b1, w2_b10, w2_b1, exp, earned, year, status, mode, mfs_exception=mfs_ex
                 )
                 raw = z3_line(emp, mode) + z3_line(zmax(IntVal(0), w1_b10 - w1_b1) + zmax(IntVal(0), w2_b10 - w2_b1), mode)
                 res_emp2 = _excluded_benefits_model(
-                    IntVal(0), IntVal(0), emp2, w1_b10, w1_b1, w2_b10, w2_b1, exp, earned, year, status, mode
+                    IntVal(0), IntVal(0), emp2, w1_b10, w1_b1, w2_b10, w2_b1, exp, earned, year, status, mode, mfs_exception=mfs_ex
                 )
                 res_b10_2 = _excluded_benefits_model(
-                    IntVal(0), IntVal(0), emp, w1_b10_2, w1_b1, w2_b10, w2_b1, exp, earned, year, status, mode
+                    IntVal(0), IntVal(0), emp, w1_b10_2, w1_b1, w2_b10, w2_b1, exp, earned, year, status, mode, mfs_exception=mfs_ex
                 )
                 res_b1_2 = _excluded_benefits_model(
-                    IntVal(0), IntVal(0), emp, w1_b10, w1_b1_2, w2_b10, w2_b1, exp, earned, year, status, mode
+                    IntVal(0), IntVal(0), emp, w1_b10, w1_b1_2, w2_b10, w2_b1, exp, earned, year, status, mode, mfs_exception=mfs_ex
                 )
                 res_exp2 = _excluded_benefits_model(
-                    IntVal(0), IntVal(0), emp, w1_b10, w1_b1, w2_b10, w2_b1, exp2, earned, year, status, mode
+                    IntVal(0), IntVal(0), emp, w1_b10, w1_b1, w2_b10, w2_b1, exp2, earned, year, status, mode, mfs_exception=mfs_ex
                 )
                 res_earned2 = _excluded_benefits_model(
-                    IntVal(0), IntVal(0), emp, w1_b10, w1_b1, w2_b10, w2_b1, exp, earned2, year, status, mode
+                    IntVal(0), IntVal(0), emp, w1_b10, w1_b1, w2_b10, w2_b1, exp, earned2, year, status, mode, mfs_exception=mfs_ex
                 )
                 checks = [
                     res >= 0,
@@ -174,8 +180,9 @@ def prove_state_dependent_care_benefits() -> None:
                     Implies(exp <= exp2, res <= res_exp2),
                     Implies(earned <= earned2, res <= res_earned2),
                 ]
+                tag = f"{status}-ex" if mfs_ex else status
                 prove(
-                    f"state dependent care fallback bounds, exactness, and monotonicity ({year} {status} {mode})",
+                    f"state dependent care fallback bounds, exactness, and monotonicity ({year} {tag} {mode})",
                     [*nonneg, Not(And(*checks))],
                 )
 
@@ -257,6 +264,18 @@ def prove_state_dependent_care_benefits() -> None:
         ],
     )
     expect_counterexample(
+        "state dependent care ignores MFS living-apart exception",
+        [
+            Not(
+                _excluded_benefits_model(
+                    IntVal(0), IntVal(0), IntVal(500_000), IntVal(0), IntVal(0), IntVal(0), IntVal(0),
+                    IntVal(500_000), IntVal(500_000), 2025, "mfs", "cents", mfs_exception=True, mutant="ignore_mfs_exception",
+                )
+                == 500_000
+            ),
+        ],
+    )
+    expect_counterexample(
         "state dependent care ignores earnedLimitCents",
         [
             *nonneg,
@@ -304,6 +323,7 @@ def _expected_row(vec: dict, mutant: str | None = None) -> dict[str, int]:
         vec["year"],
         vec["status"],
         vec["mode"],
+        mfs_exception=vec.get("mfsException", False),
         mutant=mutant,
     )
     return concrete_values({"excludedCents": expr})
@@ -335,8 +355,10 @@ def replay_state_dependent_care_benefits() -> None:
         dict(label="w2_dedup_and_isolation", year=2025, status="single", fedOverride=None, empBenefits=50_050, w1Box10=100_000, w1Box1Incl=250_000, w2Box10=200_040, w2Box1Incl=50_000, expenses=500_000, earnedLimit=500_000),
         dict(label="cap_2025_single", year=2025, status="single", fedOverride=None, empBenefits=600_000, w1Box10=0, w1Box1Incl=0, w2Box10=0, w2Box1Incl=0, expenses=600_000, earnedLimit=700_000),
         dict(label="cap_2025_mfs", year=2025, status="mfs", fedOverride=None, empBenefits=600_000, w1Box10=0, w1Box1Incl=0, w2Box10=0, w2Box1Incl=0, expenses=600_000, earnedLimit=700_000),
+        dict(label="cap_2025_mfs_exception", year=2025, status="mfs", mfsException=True, fedOverride=None, empBenefits=600_000, w1Box10=0, w1Box1Incl=0, w2Box10=0, w2Box1Incl=0, expenses=600_000, earnedLimit=700_000),
         dict(label="cap_2026_single", year=2026, status="single", fedOverride=None, empBenefits=800_000, w1Box10=0, w1Box1Incl=0, w2Box10=0, w2Box1Incl=0, expenses=800_000, earnedLimit=900_000),
         dict(label="cap_2026_mfs", year=2026, status="mfs", fedOverride=None, empBenefits=800_000, w1Box10=0, w1Box1Incl=0, w2Box10=0, w2Box1Incl=0, expenses=800_000, earnedLimit=900_000),
+        dict(label="cap_2026_mfs_exception", year=2026, status="mfs", mfsException=True, fedOverride=None, empBenefits=800_000, w1Box10=0, w1Box1Incl=0, w2Box10=0, w2Box1Incl=0, expenses=800_000, earnedLimit=900_000),
         dict(label="expenses_binding", year=2025, status="mfj", fedOverride=None, empBenefits=400_000, w1Box10=0, w1Box1Incl=0, w2Box10=0, w2Box1Incl=0, expenses=175_000, earnedLimit=400_000),
         dict(label="earned_limit_binding", year=2025, status="hoh", fedOverride=None, empBenefits=400_000, w1Box10=0, w1Box1Incl=0, w2Box10=0, w2Box1Incl=0, expenses=400_000, earnedLimit=125_000),
     )
@@ -349,6 +371,7 @@ def replay_state_dependent_care_benefits() -> None:
         "net_w2s_before_clamp",
         "wrong_2026_limit",
         "wrong_mfs_limit",
+        "ignore_mfs_exception",
         "ignore_earned_limit",
         "ignore_expenses_limit",
     ):

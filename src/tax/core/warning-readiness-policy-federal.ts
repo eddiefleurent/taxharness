@@ -326,6 +326,7 @@ export const FEDERAL_WARNING_READINESS_POLICY = {
   IRC_402L_PUBLIC_SAFETY_EXCLUDED: ADVISORY,
   LEGAL_FEES_CAPPED_AT_AWARD: ADVISORY,
   SCHEDULE_F_CONSERVATION_CARRYFORWARD: ADVISORY,
+  SCHEDULE_H_FUTA_ANNUAL_TOTALS_ONLY: ADVISORY,
   SCHEDULE_J_PRE_2022_BASE_RATE_APPROXIMATED: {
     disposition: "blocking",
     reason: "Schedule J base-year tax was approximated using clamped tax brackets for an unsupported base year.",

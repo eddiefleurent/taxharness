@@ -168,6 +168,12 @@ def extra_form_cases(tables: list[dict]) -> dict[str, list[dict]]:
                 {"expenses": 600_000, "explicitBenefits": 0, "box10Benefits": 100_000, "qualifyingPersons": 2,
                  "mfsException": False, "primaryWages": 5_000_000, "primarySe": 0, "primaryHalfSe": 0, "primaryMonths": 0, "primaryFeie": 4_800_000,
                  "spouseWages": 4_000_000, "spouseSe": 0, "spouseHalfSe": 0, "spouseMonths": 0, "spouseFeie": 3_900_000, "agi": 5_000_000, "taxAfterFtc": 500_000},
+                {"expenses": 800_000, "explicitBenefits": 0, "box10Benefits": 800_000, "qualifyingPersons": 1,
+                 "mfsException": True, "primaryWages": 5_000_000, "primarySe": 0, "primaryHalfSe": 0, "primaryMonths": 0,
+                 "spouseWages": 0, "spouseSe": 0, "spouseHalfSe": 0, "spouseMonths": 0, "agi": 5_000_000, "taxAfterFtc": 500_000},
+                {"expenses": 800_000, "explicitBenefits": 0, "box10Benefits": 800_000, "qualifyingPersons": 1,
+                 "mfsException": False, "primaryWages": 5_000_000, "primarySe": 0, "primaryHalfSe": 0, "primaryMonths": 0,
+                 "spouseWages": 0, "spouseSe": 0, "spouseHalfSe": 0, "spouseMonths": 0, "agi": 5_000_000, "taxAfterFtc": 500_000},
             ):
                 cases["form2441"].append({**row, **spec})
             for spec in (

@@ -3,14 +3,11 @@ import { type Rational, rateToRational, roundRationalHalfUpToCents, sumSafeCents
 import type { StateResidency, TaxReturnInput } from "../core/schemas.js";
 import { clampUnit, cmpR, resolveRatio, roundStateRatio } from "./apportionment-ratio.js";
 import { hasWageReciprocity, isReverseCreditPair } from "./other-state-credit-warnings.js";
-import type { FilingStateCode, StateFederalContext, StateModuleOutput, StateReturnLine } from "./types.js";
+import type { FilingStateCode, StateFederalContext, StateModuleOutput, StateReturnLine, WageReciprocity } from "./types.js";
 
-export interface WageReciprocity {
-  entry: StateResidency;
-  residentStates: readonly FilingStateCode[];
-  exclusionCents: number;
-  exempt: boolean;
-}
+export type { WageReciprocity };
+
+const STATE_ONLY_RECIPROCITY_STATES: ReadonlySet<FilingStateCode> = new Set(["IN"]);
 
 function hasExplicitOstcInputs(entry: StateResidency, entries: readonly StateResidency[]): boolean {
   const residents = entries.filter((row) => row.residency !== "nonresident");
@@ -90,14 +87,16 @@ export function resolveWageReciprocity(
   math: LineMath,
   base: StateModuleOutput | undefined,
 ): WageReciprocity {
-  const none: WageReciprocity = { entry, residentStates: [], exclusionCents: 0, exempt: false };
+  const none: WageReciprocity = { entry, residentStates: [], exclusionCents: 0, exempt: false, localExempt: false };
   if (!wageReciprocityApplies(entry, entries)) return none;
   const residentStates = entries.filter((row) => row.residency !== "nonresident").map((row) => row.state);
+  const localExempt = !STATE_ONLY_RECIPROCITY_STATES.has(entry.state);
   if (wageOnly) {
     const wageSource = entry.apportionmentRatio === undefined ? entry.stateSourceIncomeCents : undefined;
     const ratio = resolveRatio(entry, federal, base);
     const sourcedWages = wageSource ?? (ratio ? math.applyRationalRate(federal.wagesCents, ratio.num, ratio.den) : 0);
-    return { entry, residentStates, exclusionCents: Math.max(0, math.line(sourcedWages)), exempt: true };
+    const exclusionCents = Math.max(0, math.line(sourcedWages));
+    return { entry, residentStates, exclusionCents, exempt: true, localExempt, preReciprocitySourceCents: exclusionCents };
   }
   const rawWorkWages = rawWorkStateWageCents(input, entry.state);
   const workWages = math.line(rawWorkWages);
@@ -109,7 +108,14 @@ export function resolveWageReciprocity(
   if (exclusionCents <= 0) return none;
   const remaining = Math.max(0, sumSafeCents([sourceCents, -exclusionCents]));
   const { apportionmentRatio: _removedRatio, ...restEntry } = entry;
-  return { entry: { ...restEntry, stateSourceIncomeCents: remaining }, residentStates, exclusionCents, exempt: remaining <= 0 };
+  return {
+    entry: { ...restEntry, stateSourceIncomeCents: remaining },
+    residentStates,
+    exclusionCents,
+    exempt: remaining <= 0,
+    localExempt,
+    preReciprocitySourceCents: sourceCents,
+  };
 }
 
 export function wageReciprocityLines(code: FilingStateCode, reciprocity: WageReciprocity): StateReturnLine[] {

@@ -186,7 +186,7 @@ describe("mutation gate target selection", () => {
       "formal/z3/anchor_mutants.py",
       "formal/z3/bun_sync.py",
       "formal/z3/bun_sync_composed.js",
-      "formal/z3/bun_sync_runner_wave1_helpers.js",
+      "formal/z3/bun_sync_runner_core_checks_helpers.js",
       "formal/z3/common.py",
       "formal/z3/brand_new_unmapped_proof.py",
     ]) {
@@ -404,7 +404,7 @@ describe("shrink-only anchored coverage manifest", () => {
     expect(clean.staleAllowlist).toEqual([]);
     expect(clean.invalidAllowlistMetadata).toEqual([]);
     for (const entry of UNCOVERED_ANCHORED_ALLOWLIST) {
-      expect(entry.wave.trim().length).toBeGreaterThan(0);
+      expect(entry.domain.trim().length).toBeGreaterThan(0);
       expect(entry.targetSlice.trim().length).toBeGreaterThan(0);
     }
 
@@ -424,7 +424,7 @@ describe("shrink-only anchored coverage manifest", () => {
       [...MUTATION_TARGETS, { rel: firstAllowlisted.rel, slice: [firstAllowlisted.targetSlice] }],
       [
         ...UNCOVERED_ANCHORED_ALLOWLIST.filter((entry) => entry.rel !== firstAllowlisted.rel),
-        { rel: newAnchored, wave: firstAllowlisted.wave, targetSlice: firstAllowlisted.targetSlice },
+        { rel: newAnchored, domain: firstAllowlisted.domain, targetSlice: firstAllowlisted.targetSlice },
       ],
     );
     expect(swapped.ok).toBe(false);
@@ -433,21 +433,21 @@ describe("shrink-only anchored coverage manifest", () => {
 
     const withRedundant = evaluateCoverageManifest(anchored, MUTATION_TARGETS, [
       ...UNCOVERED_ANCHORED_ALLOWLIST,
-      { rel: "src/tax/schedule-a.ts", wave: "wave-2-core-federal", targetSlice: "worksheets.scheduleA" },
+      { rel: "src/tax/schedule-a.ts", domain: "core-federal", targetSlice: "worksheets.scheduleA" },
     ]);
     expect(withRedundant.ok).toBe(false);
     expect(withRedundant.redundantAllowlist).toEqual(["src/tax/schedule-a.ts"]);
 
     const withStale = evaluateCoverageManifest(anchored, MUTATION_TARGETS, [
       ...UNCOVERED_ANCHORED_ALLOWLIST,
-      { rel: "src/tax/deleted-module.ts", wave: "wave-2-core-federal", targetSlice: "worksheets.scheduleA" },
+      { rel: "src/tax/deleted-module.ts", domain: "core-federal", targetSlice: "worksheets.scheduleA" },
     ]);
     expect(withStale.ok).toBe(false);
     expect(withStale.staleAllowlist).toEqual(["src/tax/deleted-module.ts"]);
 
     const withInvalidMetadata = evaluateCoverageManifest([...anchored, "src/tax/untagged-module.ts"], MUTATION_TARGETS, [
       ...UNCOVERED_ANCHORED_ALLOWLIST,
-      { rel: "src/tax/untagged-module.ts", wave: "wave-2-core-federal", targetSlice: "   " },
+      { rel: "src/tax/untagged-module.ts", domain: "core-federal", targetSlice: "   " },
     ]);
     expect(withInvalidMetadata.ok).toBe(false);
     expect(withInvalidMetadata.invalidAllowlistMetadata).toEqual(["src/tax/untagged-module.ts"]);
