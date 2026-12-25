@@ -87,8 +87,11 @@ describe("Group 4: statutory employee, passive/at-risk business losses, trader S
         { id: "c1", owner: "primary" as const, grossReceiptsCents: 1_000_000, officeExpenseCents: 3_000_000, materialParticipation: false },
       ],
     };
-    expect(calculateReturn(schCLossPassive).warnings.map((w) => w.code)).toContain("BUSINESS_LOSS_LIMITATION_REQUIRED");
-    expect(filingReadiness(schCLossPassive, calculateReturn(schCLossPassive)).status).toBe("draft");
+    const schCLossPassiveRes = calculateReturn(schCLossPassive);
+    expect(schCLossPassiveRes.warnings.find((w) => w.code === "BUSINESS_LOSS_LIMITATION_REQUIRED")?.target).toEqual({
+      section: "review-section-business-rentals",
+    });
+    expect(filingReadiness(schCLossPassive, schCLossPassiveRes).status).toBe("draft");
 
     const schCLossNotAtRisk = {
       ...BASE,
@@ -127,8 +130,11 @@ describe("Group 4: statutory employee, passive/at-risk business losses, trader S
         allInvestmentAtRisk: true,
       },
     };
-    expect(calculateReturn(schFLoss).warnings.map((w) => w.code)).toContain("BUSINESS_LOSS_LIMITATION_REQUIRED");
-    expect(filingReadiness(schFLoss, calculateReturn(schFLoss)).status).toBe("draft");
+    const schFLossRes = calculateReturn(schFLoss);
+    expect(schFLossRes.warnings.find((w) => w.code === "BUSINESS_LOSS_LIMITATION_REQUIRED")?.target).toEqual({
+      section: "review-section-tech",
+    });
+    expect(filingReadiness(schFLoss, schFLossRes).status).toBe("draft");
 
     const schFProfit = {
       ...BASE,

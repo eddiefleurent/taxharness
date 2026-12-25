@@ -73,7 +73,7 @@ export function businessLossLimitationWarnings(
     warnings.push({
       code: "BUSINESS_LOSS_LIMITATION_REQUIRED",
       message: `Schedule C business "${biz.businessName ?? biz.id ?? `#${i + 1}`}" has a net loss (${formatUsd(netCents)}) while ${reasons.join(" and ")}. TaxHarness does not apply Form 8582/6198 loss limitations to Schedule C losses; compute the allowed loss before filing.`,
-      target: { section: "review-section-tech" },
+      target: { section: "review-section-business-rentals" },
     });
   });
   const farm = input.scheduleF;
