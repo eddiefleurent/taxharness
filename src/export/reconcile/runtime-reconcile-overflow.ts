@@ -1,9 +1,10 @@
 import { individualBreaksParamsFor } from "../../tax/core/individual-breaks-params.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
+import { acroFormYearPipeline } from "../acroform-year-registry.js";
 import { FORM_4137_FIELDS, FORM_4137_MAX_EMPLOYER_ROWS, form4137EmployerRowFields } from "../federal/f4137-fields.js";
 import { FORM_4562_MAX_SECTION_179_ROWS, form4562GdsRealRowFields, form4562Section179RowFields } from "../federal/f4562-fields.js";
 import { FORM_4797_PART2_LINE10_ROWS } from "../federal/f4797-fields.js";
-import { FORM_8582_FIELDS, FORM_8582_MAX_TABLE_ROWS, form8582PartFiveRow, form8582PartFourRow } from "../federal/f8582-fields.js";
+import { FORM_8582_MAX_TABLE_ROWS } from "../federal/f8582-fields.js";
 import { FORM_8839_FIELDS, FORM_8839_MAX_CHILDREN_PER_COPY, type Form8839FieldMap } from "../federal/f8839-fields.js";
 import { FORM_8839_2026_FIELDS } from "../federal/f8839-fields-2026.js";
 import { FORM_8919_FIELDS, FORM_8919_MAX_FIRM_ROWS, form8919FirmRowFields } from "../federal/f8919-fields.js";
@@ -27,12 +28,13 @@ function copiesOf(forms: SupportingFormValuesMap, key: SupportingIrsFormKey): re
   return "text" in entry ? [entry] : entry;
 }
 
-function reconcileForm8582Tables(forms: SupportingFormValuesMap, issues: ExportReconciliationIssue[]): void {
+function reconcileForm8582Tables(forms: SupportingFormValuesMap, issues: ExportReconciliationIssue[], taxYear: number): void {
   const f8582 = copiesOf(forms, "f8582")?.[0];
   if (!f8582) return;
-  const F = FORM_8582_FIELDS;
+  const f8582Year = acroFormYearPipeline(taxYear).supportingReconcile.f8582;
+  const F = f8582Year.fields;
   const checkTable = (
-    rowFields: typeof form8582PartFourRow,
+    rowFields: typeof f8582Year.partFourRow,
     totals: { income: string; loss: string; priorLoss: string; gain: string; overallLoss: string },
     summaryLines: { income: string; loss: string; priorLoss: string },
   ) => {
@@ -85,7 +87,7 @@ function reconcileForm8582Tables(forms: SupportingFormValuesMap, issues: ExportR
     );
   };
   checkTable(
-    form8582PartFourRow,
+    f8582Year.partFourRow,
     {
       income: F.partFourTotalIncome,
       loss: F.partFourTotalLoss,
@@ -96,7 +98,7 @@ function reconcileForm8582Tables(forms: SupportingFormValuesMap, issues: ExportR
     { income: F.line1aActiveIncome, loss: F.line1bActiveLoss, priorLoss: F.line1cActivePriorLoss },
   );
   checkTable(
-    form8582PartFiveRow,
+    f8582Year.partFiveRow,
     {
       income: F.partFiveTotalIncome,
       loss: F.partFiveTotalLoss,
@@ -135,13 +137,14 @@ function reconcileSummaryRowContinuations(
   issues: ExportReconciliationIssue[],
 ): void {
   const f = result.federal;
+  const f8582Year = acroFormYearPipeline(f.taxYear).supportingReconcile.f8582;
   const last8582 = FORM_8582_MAX_TABLE_ROWS - 1;
-  const tableRow = (r: ReturnType<typeof form8582PartFourRow>) => ({
+  const tableRow = (r: ReturnType<typeof f8582Year.partFourRow>) => ({
     label: r.name,
     amounts: [r.netIncome, r.netLoss, r.priorLoss, r.gain, r.loss],
   });
   for (const copy of copiesOf(forms, "f8582") ?? []) {
-    requireMarkedContinuations(copy, [tableRow(form8582PartFourRow(last8582)), tableRow(form8582PartFiveRow(last8582))], issues);
+    requireMarkedContinuations(copy, [tableRow(f8582Year.partFourRow(last8582)), tableRow(f8582Year.partFiveRow(last8582))], issues);
   }
   for (const copy of copiesOf(forms, "f4137") ?? []) {
     const r = form4137EmployerRowFields(FORM_4137_MAX_EMPLOYER_ROWS - 1);
@@ -238,7 +241,7 @@ export function reconcileOverflowAndMultiCopyForms(
   const f = result.federal;
   const exact = (cents: number) => roundCents(BigInt(cents), f.roundingMode === "wholeDollar");
 
-  reconcileForm8582Tables(forms, issues);
+  reconcileForm8582Tables(forms, issues, f.taxYear);
   reconcileForm8997Tables(forms, issues);
   reconcileSummaryRowContinuations(result, forms, issues);
 

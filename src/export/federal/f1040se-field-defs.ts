@@ -101,7 +101,7 @@ const SCHEDULE_E_FIELDS_2026 = {
   line31TotalK1Losses: p2("f2_49[0]"),
   line32PartTwoTotal: p2("f2_50[0]"),
   line41TotalIncomeOrLoss: p3("f3_4[0]"),
-  line43ReProReconciliation: p3("Line42_ReadOrder[0].f3_6[0]"),
+  line43ReProReconciliation: p3("f3_6[0]"),
 } as const;
 
 const colField2026 = (col: 0 | 1 | 2) => {
