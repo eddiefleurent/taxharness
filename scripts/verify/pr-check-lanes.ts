@@ -1,5 +1,5 @@
-import { readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { isIsolatedTest } from "../../vitest-projects.js";
 import type { PrCheckCommand, PrCheckPlan, PrCheckStepKind, PrCheckStepPlan } from "./pr-check-plan.js";
 import { parseShardSpec, type TestShard } from "./shard-spec.js";
@@ -63,6 +63,14 @@ function shardStep(step: PrCheckStepPlan, shard: TestShard): PrCheckStepPlan {
 export function filterPlanByLane(plan: PrCheckPlan, lane: PrCheckLane | null): PrCheckPlan {
   if (lane === null) return plan;
   return { ...plan, steps: plan.steps.filter((step) => laneForStep(step.kind) === lane.name).map((step) => shardStep(step, lane.shard)) };
+}
+
+export function writeSkippedMutationSummary(plan: PrCheckPlan, lane: PrCheckLane | null, summaryOut: string | undefined): void {
+  if (lane?.name !== "mutation" || !summaryOut) return;
+  if (!plan.steps.some((step) => step.kind === "formal-mutation" && step.skipped)) return;
+  const summary = { version: 1, shard: lane.shard, fullSweep: false, staleEquivalents: 0, modules: [] };
+  mkdirSync(dirname(summaryOut), { recursive: true });
+  writeFileSync(summaryOut, `${JSON.stringify(summary)}\n`, "utf8");
 }
 
 export function balancedTestShard(files: readonly string[], shard: TestShard, sizeOf: (file: string) => number): string[] {

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { filterPlanByLane, type PrCheckLane, parseLane, selectShardTests } from "./pr-check-lanes.js";
+import { filterPlanByLane, type PrCheckLane, parseLane, selectShardTests, writeSkippedMutationSummary } from "./pr-check-lanes.js";
 import { type PrCheckCommand, type PrCheckPlan, planPrCheck } from "./pr-check-plan.js";
 import { createStderrProgress } from "./pr-check-progress.js";
 import {
@@ -172,6 +172,7 @@ async function main(argv: readonly string[]): Promise<number> {
     printPlan(plan, options.json);
     return 0;
   }
+  writeSkippedMutationSummary(plan, options.lane, process.env.TAXHARNESS_MUTATION_SUMMARY_OUT);
   const steps = await executePlan(plan, root, options.json ? {} : createStderrProgress());
   const totalMs = Math.round(performance.now() - started);
   const summary: PrCheckSummary = {

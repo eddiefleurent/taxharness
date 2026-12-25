@@ -300,6 +300,17 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: PYTHONDONTWRITEBYTECODE=1 python3 -S formal/z3/proof_sync_gate.py --base "origin/$PR_BASE_REF"
 
+      - name: Prepare mutation shard summary path
+        if: startsWith(matrix.lane, 'mutation:')
+        env:
+          PR_CHECK_LANE: ${{ matrix.lane }}
+        run: |
+          set -euo pipefail
+          shard="${PR_CHECK_LANE#mutation:}"
+          index="${shard%/*}"
+          echo "MUTATION_SHARD_INDEX=${index}" >> "$GITHUB_ENV"
+          echo "TAXHARNESS_MUTATION_SUMMARY_OUT=${RUNNER_TEMP}/mutation-summary-${index}.json" >> "$GITHUB_ENV"
+
       - name: Run parallel PR check
         env:
           PR_BASE_REF: ${{ github.base_ref }}
@@ -309,6 +320,15 @@ jobs:
           VITEST_FS_MODULE_CACHE: "0"
           Z3_SOLVER_VERSION: "5.4.1.0"
         run: bun scripts/verify/pr-check.ts --base "origin/$PR_BASE_REF" --lane "$PR_CHECK_LANE"
+
+      - name: Upload mutation shard summary
+        if: ${{ !cancelled() && startsWith(matrix.lane, 'mutation:') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-summary-${{ env.MUTATION_SHARD_INDEX }}
+          path: ${{ env.TAXHARNESS_MUTATION_SUMMARY_OUT }}
+          retention-days: 1
+          overwrite: true
 
   # Fast path: build dist and check bundle budgets so downstream jobs never wait
   # on static checks. This is also the workflow's single Bun-cache saver and
@@ -716,7 +736,8 @@ jobs:
   # pull requests this aggregates the `pr-check` lanes (one failed or cancelled lane
   # makes the whole job result non-success, and every push-only job is skipped);
   # everywhere else it requires the full sharded suite and expects `pr-check` to be
-  # skipped.
+  # skipped. `formal-mutation-summary` must succeed on every event, because it alone
+  # enforces the kill ceilings of modules split across mutation shards.
   verify:
     name: Typecheck, build, tests, formal checks, parity, E2E, eval, budgets
     needs:
@@ -731,6 +752,7 @@ jobs:
         mcp-contracts,
         formal-verify,
         formal-mutation,
+        formal-mutation-summary,
       ]
     if: always()
     runs-on: ubuntu-latest
@@ -749,6 +771,7 @@ jobs:
           MCP_CONTRACTS: ${{ needs.mcp-contracts.result }}
           FORMAL_VERIFY: ${{ needs.formal-verify.result }}
           FORMAL_MUTATION: ${{ needs.formal-mutation.result }}
+          FORMAL_MUTATION_SUMMARY: ${{ needs.formal-mutation-summary.result }}
         run: |
           set -euo pipefail
           if [ "${EVENT_NAME}" = "pull_request" ]; then
@@ -769,10 +792,13 @@ jobs:
             "e2e-browser:${E2E_BROWSER}" \
             "mcp-contracts:${MCP_CONTRACTS}" \
             "formal-verify:${FORMAL_VERIFY}" \
-            "formal-mutation:${FORMAL_MUTATION}"; do
+            "formal-mutation:${FORMAL_MUTATION}" \
+            "formal-mutation-summary:${FORMAL_MUTATION_SUMMARY}"; do
             job="${pair%%:*}"
             result="${pair#*:}"
-            if [ "${job}" = "pr-check" ]; then
+            if [ "${job}" = "formal-mutation-summary" ]; then
+              expected="success"
+            elif [ "${job}" = "pr-check" ]; then
               expected="${expected_pr}"
             else
               expected="${expected_push}"
@@ -911,12 +937,15 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           PUSH_BEFORE_SHA: ${{ github.event.before }}
           MUTATION_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+          SHARD_INDEX: ${{ matrix.shard }}
+          SHARD_TOTAL: ${{ strategy.job-total }}
+          SUMMARY_OUT: ${{ runner.temp }}/mutation-summary-${{ matrix.shard }}.json
         run: |
           set -euo pipefail
           base_ref="${PUSH_BEFORE_SHA:-}"
           if [ "${EVENT_NAME:-}" != "push" ] || [ -z "$base_ref" ] || [ "$base_ref" = "0000000000000000000000000000000000000000" ] || ! git rev-parse --verify "$base_ref" >/dev/null 2>&1; then
             echo "event=${EVENT_NAME:-unknown} base_ref=${base_ref:-none}; running full mutation fidelity checks"
-            bun formal/mutation/check-mutation-fidelity.ts --python formal/.venv/bin/python --shard "$MUTATION_SHARD"
+            bun formal/mutation/check-mutation-fidelity.ts --python formal/.venv/bin/python --shard "$MUTATION_SHARD" --summary-out "$SUMMARY_OUT"
             exit 0
           fi
           if [ -n "$(git diff --name-only "${base_ref}...HEAD" -- \
@@ -928,7 +957,44 @@ jobs:
             src/pipeline/dedupe-lots.ts \
             src/ai/native-pdf/native-pdf-crossfoot.ts \
             src/ai/native-pdf/native-pdf-statement.ts)" ]; then
-            bun formal/mutation/check-mutation-fidelity.ts --python formal/.venv/bin/python --changed-from "$base_ref" --shard "$MUTATION_SHARD"
+            bun formal/mutation/check-mutation-fidelity.ts --python formal/.venv/bin/python --changed-from "$base_ref" --shard "$MUTATION_SHARD" --summary-out "$SUMMARY_OUT"
           else
             echo "no changes under src/tax/, formal/, or anchored pipeline/native-pdf modules since $base_ref; skipping diff-scoped mutation gate"
+            printf '{"version":1,"shard":{"index":%s,"count":%s},"fullSweep":false,"staleEquivalents":0,"modules":[]}\n' "$SHARD_INDEX" "$SHARD_TOTAL" > "$SUMMARY_OUT"
           fi
+
+      - name: Upload mutation shard summary
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-summary-${{ matrix.shard }}
+          path: ${{ runner.temp }}/mutation-summary-${{ matrix.shard }}.json
+          retention-days: 1
+          overwrite: true
+
+  formal-mutation-summary:
+    name: Mutation fidelity summary
+    if: ${{ !cancelled() && (needs.pr-check.result == 'success' || needs.formal-mutation.result == 'success') }}
+    needs: [pr-check, formal-mutation]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Bun and install dependencies
+        uses: ./.github/actions/setup-bun
+
+      - name: Download mutation shard summaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mutation-summary-*
+          path: ${{ runner.temp }}/mutation-summaries
+          merge-multiple: true
+
+      - name: Aggregate mutation shard summaries and enforce ceilings
+        run: bun formal/mutation/aggregate-shard-summaries.ts --dir "${{ runner.temp }}/mutation-summaries" --expected-shards 6

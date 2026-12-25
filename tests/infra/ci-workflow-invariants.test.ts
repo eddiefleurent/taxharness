@@ -298,6 +298,7 @@ describe("CI workflow structure: build split, single Bun-cache saver, and Vitest
       "mcp-contracts",
       "formal-verify",
       "formal-mutation",
+      "formal-mutation-summary",
     ]);
     const checkStep = jobSteps(ci, "verify").find((step) => step.name === "Verify all required checks succeeded");
     expect(checkStep, "verify result-check step missing").not.toBeUndefined();
@@ -403,9 +404,9 @@ describe("CI workflow invariants: concurrency, dead plumbing removed, and formal
   });
 
   it.each([
-    [".github/workflows/ci.yml", 2],
-    [".github/workflows/formal-nightly.yml", 1],
-  ])("replays every mutant shard exactly once in %s", (file, invocations) => {
+    [".github/workflows/ci.yml", 2, ["pr-check", "formal-mutation"]],
+    [".github/workflows/formal-nightly.yml", 1, ["formal-mutation"]],
+  ])("replays every mutant shard exactly once in %s", (file, invocations, summaryNeeds) => {
     const job = workflowJobs(file)["formal-mutation"];
     const shards = job?.strategy?.matrix?.shard;
     if (!Array.isArray(shards)) throw new Error(`${file} formal-mutation has no shard matrix`);
@@ -423,8 +424,15 @@ describe("CI workflow invariants: concurrency, dead plumbing removed, and formal
     expect(replays).toHaveLength(invocations);
     for (const { line, shard } of replays) {
       expect(line).toContain('--shard "$MUTATION_SHARD"');
+      expect(line).toContain('--summary-out "$SUMMARY_OUT"');
       expect(shard).toBe("$" + "{{ matrix.shard }}/" + "$" + "{{ strategy.job-total }}");
     }
+    const summaryJob = workflowJobs(file)["formal-mutation-summary"];
+    expect(summaryJob, `${file} formal-mutation-summary job missing`).not.toBeUndefined();
+    expect(needsList(summaryJob!)).toEqual(summaryNeeds);
+    const summaryRuns = jobRuns(workflowJobs(file), "formal-mutation-summary");
+    expect(summaryRuns).toContain("formal/mutation/aggregate-shard-summaries.ts");
+    expect(summaryRuns).toContain("--expected-shards 6");
   });
 
   it("runs the nightly mutation checks after a failed proof step, uncached and with the same solver strategy as CI", () => {
