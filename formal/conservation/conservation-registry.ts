@@ -289,7 +289,7 @@ export const CONSERVATION_REGISTRY: Record<Kind, ConservationKindSpec> = {
   },
 };
 
-export const ALL_CONSERVATION_KINDS = Object.keys(CONSERVATION_REGISTRY) as Kind[];
+export const ALL_CONSERVATION_KINDS: readonly Kind[] = Object.values(CONSERVATION_REGISTRY).map((spec) => spec.kind);
 
 export const SPECIAL_FORM_SCHEMA_FIELDS = [
   "scheduleK1s",

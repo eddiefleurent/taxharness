@@ -297,9 +297,7 @@ async function verifyMcpStructuredIngest(): Promise<number> {
       [],
       meta,
     );
-    const f2210 = withPartialForm2210.merged.form2210 as
-      | { priorYearTaxCents?: number; priorYearAgiCents?: number; priorYearFilingStatus?: string }
-      | undefined;
+    const f2210 = asRecord(withPartialForm2210.merged.form2210);
     if (f2210?.priorYearTaxCents !== 120_000 || f2210?.priorYearAgiCents !== 18_500_000 || f2210?.priorYearFilingStatus !== "mfj") {
       throw new ConservationFailure(1, `mcp:mergeStructuredIngest:${kind} failed partial form2210 merge: ${JSON.stringify(f2210)}`);
     }
@@ -327,6 +325,13 @@ async function verifyMcpStructuredIngest(): Promise<number> {
   return scenarios;
 }
 
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  const out: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) out[key] = entry;
+  return out;
+}
+
 async function verifyMcpEditWorkspace(): Promise<number> {
   const root = mkdtempSync(path.join(tmpdir(), "taxharness-conservation-ws-"));
   let scenarios = 0;
@@ -346,7 +351,9 @@ async function verifyMcpEditWorkspace(): Promise<number> {
     const parseToolPayload = (res: ReturnType<typeof editWorkspace>): Record<string, unknown> => {
       if (res.isError) throw new ConservationFailure(1, `editWorkspace failed: ${JSON.stringify(res.content)}`);
       const text = res.content[0]?.type === "text" ? res.content[0].text : "";
-      return JSON.parse(text) as Record<string, unknown>;
+      const parsed = asRecord(JSON.parse(text));
+      if (!parsed) throw new ConservationFailure(1, `editWorkspace returned non-object payload: ${text}`);
+      return parsed;
     };
 
     const reedit = parseToolPayload(editWorkspace("conservation-ws", { baseRevision: 1, input: w2Batch.taxInput }, root));

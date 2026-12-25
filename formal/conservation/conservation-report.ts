@@ -14,14 +14,9 @@ import {
   sum,
   type ConservationReport,
   type Family,
-  type Kind,
   type Observation,
   type RunView,
 } from "./conservation-types.js";
-
-const KIND_DISPLAY: Record<Kind, string> = Object.fromEntries(
-  Object.entries(CONSERVATION_REGISTRY).map(([kind, spec]) => [kind, spec.displayName]),
-) as Record<Kind, string>;
 
 function failureText(family: Family, view: RunView): string {
   return [
@@ -44,7 +39,7 @@ function witnessLines(id: string, family: Family, view: RunView): string[] {
   return [
     `KNOWN finding ${id} (${ce})`,
     `scenario: ${family.id}`,
-    `form: ${KIND_DISPLAY[family.kind]}`,
+    `form: ${CONSERVATION_REGISTRY[family.kind].displayName}`,
     `order: ${orderText(view.order)}`,
     `expected: ${fmt(view.expected)}`,
     `actual: ${fmt(view.actual)}`,
