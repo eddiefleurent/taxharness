@@ -72,42 +72,32 @@ function deTaxableRetirementByOwner(input: TaxReturnInput, federal: StateFederal
   let sNonIraFed = joint ? Math.max(0, federal.spouseTaxableNonIraPensionCents ?? 0) : 0;
   let pIraFed = Math.max(0, federal.primaryTaxableIraDistributionCents ?? 0);
   let sIraFed = joint ? Math.max(0, federal.spouseTaxableIraDistributionCents ?? 0) : 0;
+  const pAndUConvFed = Math.max(0, federal.primaryTaxableRothConversionCents ?? 0);
+  const sConvFed = joint ? Math.max(0, federal.spouseTaxableRothConversionCents ?? 0) : 0;
   const nonConvSum = sumSafeCents([pNonIraFed, sNonIraFed, pIraFed, sIraFed]);
-  let pConvFed = 0;
-  let sConvFed = 0;
-  let uConvFed = 0;
-  if (totalRetFed > nonConvSum) {
-    const convFed = sumSafeCents([totalRetFed, -nonConvSum]);
-    const pSig = Math.max(
-      sumRaw((r) => r.owner === "primary" && r.isRothConversion),
-      input.form8606?.rothConversionCents ?? 0,
-    );
-    const sSig = joint
-      ? Math.max(
-          sumRaw((r) => r.owner === "spouse" && r.isRothConversion),
-          input.spouseForm8606?.rothConversionCents ?? 0,
-        )
-      : 0;
-    const uSig = sumRaw((r) => r.owner === undefined && r.isRothConversion);
-    const sigSum = sumSafeCents([pSig, sSig, uSig]);
-    if (sigSum <= 0) {
-      uConvFed = convFed;
-    } else {
-      sConvFed = allocatePart(convFed, sSig, sigSum, math);
-      const rem = Math.max(0, sumSafeCents([convFed, -sConvFed]));
-      pConvFed = allocatePart(rem, pSig, sumSafeCents([pSig, uSig]), math);
-      uConvFed = sumSafeCents([rem, -pConvFed]);
-    }
-  } else if (totalRetFed < nonConvSum && nonConvSum > 0) {
+  const nonConvTarget = Math.max(0, sumSafeCents([totalRetFed, -pAndUConvFed, -sConvFed]));
+  if (nonConvTarget < nonConvSum && nonConvSum > 0) {
     const scalePair = (a: number, b: number, target: number) => {
       const bScaled = allocatePart(target, b, sumSafeCents([a, b]), math);
       return [sumSafeCents([target, -bScaled]), bScaled] as const;
     };
-    const nonIraTarget = Math.min(sumSafeCents([pNonIraFed, sNonIraFed]), Math.max(0, sumSafeCents([totalRetFed, -pIraFed, -sIraFed])));
+    const nonIraTarget = Math.min(sumSafeCents([pNonIraFed, sNonIraFed]), Math.max(0, sumSafeCents([nonConvTarget, -pIraFed, -sIraFed])));
     [pNonIraFed, sNonIraFed] = scalePair(pNonIraFed, sNonIraFed, nonIraTarget);
-    const iraTarget = Math.max(0, sumSafeCents([totalRetFed, -pNonIraFed, -sNonIraFed]));
+    const iraTarget = Math.max(0, sumSafeCents([nonConvTarget, -pNonIraFed, -sNonIraFed]));
     if (iraTarget < sumSafeCents([pIraFed, sIraFed])) [pIraFed, sIraFed] = scalePair(pIraFed, sIraFed, iraTarget);
   }
+  const pConvOwnedRaw = Math.max(
+    sumRaw((r) => r.owner === "primary" && r.isRothConversion),
+    input.form8606?.rothConversionCents ?? 0,
+  );
+  const uConvRaw = sumRaw((r) => r.owner === undefined && r.isRothConversion);
+  const pConvFed =
+    pAndUConvFed <= 0
+      ? 0
+      : uConvRaw === 0
+        ? pAndUConvFed
+        : allocatePart(pAndUConvFed, pConvOwnedRaw, sumSafeCents([pConvOwnedRaw, uConvRaw]), math);
+  const uConvFed = sumSafeCents([pAndUConvFed, -pConvFed]);
   const splitBucket = (fedTotal: number, isSpouse: boolean, iraBucket: boolean) =>
     splitOwnerRetirement(
       fedTotal,

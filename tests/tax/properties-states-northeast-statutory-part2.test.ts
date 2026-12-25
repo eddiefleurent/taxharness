@@ -414,6 +414,18 @@ describe("Northeast and Midwest statutory fixes (12 states)", () => {
     expect(spouseConversion.state.lines.find((l) => l.line === "1")?.amountCents).toBe(d(65_000));
     expect(spouseConversion.state.warnings.some((w) => w.code === "DE_PENSION_EXCLUSION_UNATTRIBUTED_OWNER")).toBe(false);
 
+    const basisCoveredSpouseConv = calculateReturn(
+      makeReturn("DE", 2025, "mfj", d(20_000), 0, {
+        primaryAge: 62,
+        spouseAge: 62,
+        spouseForm8606: f8606(d(50_000), 0, d(50_000)),
+        form1099Rs: [{ ...iraBlank2a("r-p-conv", "primary", d(50_000)), box2aTaxableAmountCents: d(50_000), isRothConversion: true }],
+      }),
+    );
+    expect(basisCoveredSpouseConv.federal.agiCents).toBe(d(70_000));
+    expect(basisCoveredSpouseConv.state.lines.find((l) => l.line === "1")?.amountCents).toBe(d(57_500));
+    expect(basisCoveredSpouseConv.state.warnings.some((w) => w.code === "DE_PENSION_EXCLUSION_UNATTRIBUTED_OWNER")).toBe(false);
+
     runProperty({
       name: "DE Form 8606 primary IRA basis reduction with spouse pension",
       runs: 30,
