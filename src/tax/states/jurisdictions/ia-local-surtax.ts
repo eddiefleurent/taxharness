@@ -18,9 +18,15 @@ interface IaLocalSurtaxResult {
 }
 
 export function calculateIaLocalSurtax(input: TaxReturnInput, stateTaxAfterCreditsCents: number, math: LineMath): IaLocalSurtaxResult {
+  const baseCents = Math.max(0, stateTaxAfterCreditsCents);
   const configured = input.iaSchoolDistrictSurtaxRate !== undefined || input.iaEmsSurtaxRate !== undefined;
   if (!configured) {
-    return { configured: false, localTaxCents: 0, label: "Iowa school district / EMS surtax", warnings: [IA_LOCAL_SURTAX_WARNING] };
+    return {
+      configured: false,
+      localTaxCents: 0,
+      label: "Iowa school district / EMS surtax",
+      warnings: baseCents > 0 ? [IA_LOCAL_SURTAX_WARNING] : [],
+    };
   }
   const schoolRate =
     input.iaSchoolDistrictSurtaxRate !== undefined && input.iaSchoolDistrictSurtaxRate > 0
@@ -30,7 +36,6 @@ export function calculateIaLocalSurtax(input: TaxReturnInput, stateTaxAfterCredi
   const schoolMillionths = schoolRate ? roundRationalHalfUpToCents(schoolRate.num * 1_000_000n, schoolRate.den) : 0;
   const emsMillionths = emsRate ? roundRationalHalfUpToCents(emsRate.num * 1_000_000n, emsRate.den) : 0;
   const totalMillionths = sumSafeCents([schoolMillionths, emsMillionths]);
-  const baseCents = Math.max(0, stateTaxAfterCreditsCents);
   const localTaxCents = baseCents > 0 && totalMillionths > 0 ? applyMillionths(baseCents, totalMillionths, math) : 0;
   const pct = (totalMillionths / 10_000).toFixed(2);
   const district = input.iaSchoolDistrictCode ? `district ${input.iaSchoolDistrictCode}, ` : "";

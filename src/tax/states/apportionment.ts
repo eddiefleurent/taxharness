@@ -4,7 +4,13 @@ import type { LineMath } from "../core/line-math.js";
 import { type Rational, sumSafeCents } from "../core/money.js";
 import type { StateResidency, TaxReturnInput } from "../core/schemas.js";
 import { resolveRatio } from "./apportionment-ratio.js";
-import { buildNcLines, customOstcPresentation, runPostOstcAdjustment, summarizeMultiStateReturns } from "./apportionment-summary.js";
+import {
+  buildNcLines,
+  customOstcPresentation,
+  mergeApportionedStateWarnings,
+  runPostOstcAdjustment,
+  summarizeMultiStateReturns,
+} from "./apportionment-summary.js";
 import { stateLines, w2WithholdingForState } from "./brackets.js";
 import { stateApportionedEstimatedLabel } from "./estimated-payments.js";
 import { stateFilingInput } from "./filing-input.js";
@@ -296,23 +302,16 @@ export function calculateApportionedStateReturns(
       -totalTaxCents,
       row.statutory?.paymentsAdjustmentCents ?? state.paymentsAdjustmentCents ?? 0,
     ]);
-    const stateWarnings = state.warnings.filter(({ code }) => code !== "STATE_W2_STATE_MISMATCH");
-    stateWarnings.push(...(row.statutory?.warnings ?? []), ...(ptetOstcWarnings.get(entry.state) ?? []));
-    if (state.status === "no_income_tax" && withholdingCents > 0) {
-      stateWarnings.push({
-        code: "STATE_WITHHOLDING_NO_INCOME_TAX",
-        message: `Verify ${entry.state} W-2 Box 17 withholding and confirm how to recover it.`,
-      });
-    }
-    if (otherStateTaxCreditCents > 0) {
-      const rev = otherStateTaxCredits.some((item) => item.reverseCredit);
-      stateWarnings.push({
-        code: "STATE_OTHER_STATE_TAX_CREDIT_ESTIMATE",
-        message: rev
-          ? `Estimated ${entry.state} reverse credit for income tax paid to ${creditStatesLabel(otherStateTaxCredits)}. Verify nonresident reverse-credit forms before filing.`
-          : `Estimated ${entry.state} credit for income tax paid to ${creditStatesLabel(otherStateTaxCredits)}. Verify resident-credit forms and state reciprocity rules before filing.`,
-      });
-    }
+    const stateWarnings = mergeApportionedStateWarnings(
+      entry,
+      state,
+      row.statutory?.warnings,
+      ptetOstcWarnings.get(entry.state),
+      otherStateTaxCreditCents,
+      otherStateTaxCredits,
+      sumSafeCents([row.ostcEligibleTaxCents, -otherStateTaxCreditCents]),
+      withholdingCents,
+    );
     const presentation = buildStatePresentation(
       { ...row, state: postOstc.state, ...(postOstc.statutory ? { statutory: postOstc.statutory } : {}) },
       otherStateTaxCreditCents,

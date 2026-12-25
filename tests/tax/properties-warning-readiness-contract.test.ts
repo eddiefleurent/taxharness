@@ -453,7 +453,7 @@ describe("typed warning readiness contract", () => {
     ).toBe(false);
   });
 
-  it("property: Iowa surtax blocks iff taxable income > 0 and both surtax rates are unset, resists reviewedWarnings bypass, and clears on explicit rate", () => {
+  it("property: Iowa surtax blocks iff surtax base > 0 and both surtax rates are unset, resists reviewedWarnings bypass, and clears on explicit rate", () => {
     runProperty({
       name: "Iowa local surtax readiness gating",
       runs: 40,
@@ -498,10 +498,11 @@ describe("typed warning readiness contract", () => {
         });
         const res = calculateReturn(draft);
         expect(res.invariants).toEqual([]);
+        const expectsSurtaxBase = wagesDollars >= 40_000;
         const hasWarning = res.state.warnings.some((w) => w.code === "IA_LOCAL_SURTAX_NOT_INCLUDED");
-        expect(hasWarning).toBe(rateMode === "unset");
+        expect(hasWarning).toBe(rateMode === "unset" && expectsSurtaxBase);
 
-        const shouldBlock = rateMode === "unset" && res.state.taxableIncomeCents > 0;
+        const shouldBlock = rateMode === "unset" && expectsSurtaxBase;
         const gate = evaluateExportGate(draft, res);
         expect(gate.ok).toBe(!shouldBlock);
         expect(gate.readiness.status).toBe(shouldBlock ? "draft" : "ready");
@@ -516,19 +517,66 @@ describe("typed warning readiness contract", () => {
     });
   });
 
-  it("returns HTTP 422 ExportBlockedBody for unconfigured positive-taxable-income Iowa returns", async () => {
-    const taxableIa = cleanReturn({ state: "IA" });
-    const taxableRes = calculateReturn(taxableIa);
-    expect(taxableRes.invariants).toEqual([]);
-    expect(taxableRes.state.taxableIncomeCents).toBeGreaterThan(0);
+  it("allows 2022 low-income Iowa resident returns with positive taxable income and $0 surtax base, allows Iowa nonresidents, and blocks positive-tax part-year Iowa returns", async () => {
+    const w2 = (id: string, state: "IA" | "MN", wages: number, fedWh: number, stateWh: number) => ({
+      id,
+      owner: "primary" as const,
+      employer: `${state} Co`,
+      state,
+      box1WagesCents: dollars(wages),
+      box2FedWithheldCents: dollars(fedWh),
+      box3SsWagesCents: dollars(wages),
+      box16StateWagesCents: dollars(wages),
+      box17StateWithheldCents: dollars(stateWh),
+    });
 
-    const blockedGate = evaluateExportGate(taxableIa, taxableRes);
-    expect(blockedGate.ok).toBe(false);
-    if (!blockedGate.ok) {
-      expect(blockedGate.response.status).toBe(422);
-      const body: ExportBlockedBody = await blockedGate.response.json();
+    const lowIncome2022 = cleanReturn({
+      taxYear: 2022,
+      state: "IA",
+      earnedIncomeCredit: { qualifyingChildrenCount: 0, meetsAgeAndResidencyRules: false },
+      w2s: [w2("w-ia-low", "IA", 5_000, 0, 0)],
+    });
+    const lowRes = calculateReturn(lowIncome2022);
+    expect(lowRes.invariants).toEqual([]);
+    expect(lowRes.state.taxableIncomeCents).toBe(dollars(2_790));
+    expect(lowRes.state.totalTaxCents).toBe(0);
+    expect(lowRes.state.warnings.map((w) => w.code)).not.toContain("IA_LOCAL_SURTAX_NOT_INCLUDED");
+    expect(evaluateExportGate(lowIncome2022, lowRes).ok).toBe(true);
+
+    const iaNonresident = cleanReturn({
+      state: "MN",
+      w2s: [w2("w-mn", "MN", 60_000, 12_000, 3_500), w2("w-ia-nr", "IA", 40_000, 8_000, 1_800)],
+      partYearStates: [
+        { state: "MN", residency: "full_year" },
+        { state: "IA", residency: "nonresident", apportionmentRatio: 0.4, stateSourceIncomeCents: dollars(40_000) },
+      ],
+    });
+    const nrRes = calculateReturn(iaNonresident);
+    const iaNr = nrRes.stateReturns?.find((r) => r.code === "IA");
+    expect(nrRes.invariants).toEqual([]);
+    expect(iaNr?.taxableIncomeCents).toBeGreaterThan(0);
+    expect(iaNr?.warnings.map((w) => w.code)).not.toContain("IA_LOCAL_SURTAX_NOT_INCLUDED");
+    expect(nrRes.warnings.map((w) => w.code)).not.toContain("IA_LOCAL_SURTAX_NOT_INCLUDED");
+    expect(evaluateExportGate(iaNonresident, nrRes).ok).toBe(true);
+
+    const iaPartYear = cleanReturn({
+      state: "IA",
+      w2s: iaNonresident.w2s,
+      partYearStates: [
+        { state: "IA", residency: "part_year", apportionmentRatio: 0.4, stateSourceIncomeCents: dollars(40_000) },
+        { state: "MN", residency: "part_year", apportionmentRatio: 0.6, stateSourceIncomeCents: dollars(60_000) },
+      ],
+    });
+    const pyRes = calculateReturn(iaPartYear);
+    const blockedPy = evaluateExportGate(iaPartYear, pyRes);
+    expect(blockedPy.ok).toBe(false);
+    if (!blockedPy.ok) {
+      expect(blockedPy.response.status).toBe(422);
+      const body: ExportBlockedBody = await blockedPy.response.json();
       expect(body.error).toBe(EXPORT_BLOCKED_ERROR);
       expect(body.reasons.map((r) => r.code)).toContain("IA_LOCAL_SURTAX_NOT_INCLUDED");
     }
+    const configuredPy: TaxReturnInputDraft = { ...iaPartYear, iaSchoolDistrictSurtaxRate: 0 };
+    expect(evaluateExportGate(configuredPy, calculateReturn(configuredPy)).ok).toBe(true);
   });
 });
