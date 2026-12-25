@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { FilingStatus, TaxReturnInputDraft, TaxYear } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import { filingReadiness } from "../../src/tax/filing-readiness.js";
 import { runProperty, TAX_YEARS } from "../helpers/property-harness.js";
 
 function required<T>(value: T | undefined): T {
@@ -185,6 +186,145 @@ describe("WA, NH, and West state statutory gap properties", () => {
         expect(detailed.state.lines.some((l) => l.line === "wa-carryforward")).toBe(allowedLoss > 0);
         expect(detailed.state.lines.some((l) => l.line === "wa-exempt-loss")).toBe(exemptLossDollars > 0);
         expect(detailed.state.lines.some((l) => l.line === "wa-other-deductions")).toBe(otherDeductionsDollars > 0);
+      },
+    });
+  });
+
+  it("WA limits MFS returns to 50% default standard deduction across 2022-2026 while preserving full deduction for non-MFS and QSS", () => {
+    const fullDeductions: Record<TaxYear, number> = { 2022: 250_000, 2023: 262_000, 2024: 270_000, 2025: 278_000, 2026: 290_000 };
+    const mfsDefaults: Record<TaxYear, number> = { 2022: 125_000, 2023: 131_000, 2024: 135_000, 2025: 139_000, 2026: 145_000 };
+    const makeWaGain = (
+      taxYear: TaxYear,
+      filingStatus: FilingStatus,
+      gainCents: number,
+      extra?: Partial<TaxReturnInputDraft>,
+    ): TaxReturnInputDraft => ({
+      taxYear,
+      filingStatus,
+      state: "WA",
+      w2s: [],
+      capitalLots:
+        gainCents !== 0
+          ? [
+              {
+                id: "l1",
+                source: "1099-b",
+                broker: "Broker",
+                description: "Stock",
+                term: "long",
+                proceedsCents: Math.max(0, gainCents),
+                costBasisCents: Math.max(0, -gainCents),
+              },
+            ]
+          : [],
+      ...extra,
+    });
+
+    const repro2025 = calculateReturn(makeWaGain(2025, "mfs", dollars(400_000), { waCapitalGainsConfirmed: true }));
+    expect(repro2025.invariants).toEqual([]);
+    expect(repro2025.state.lines.find((l) => l.line === "wa-deduction")?.amountCents).toBe(dollars(139_000));
+    expect(repro2025.state.totalTaxCents).toBe(dollars(18_270));
+    expect(warningCodes(repro2025)).toContain("WA_CAPITAL_GAINS_MFS_DEDUCTION_SHARED");
+    expect(warningCodes(repro2025)).not.toContain("WA_CAPITAL_GAINS_EXCISE_TAX");
+
+    runProperty({
+      name: "WA MFS default deduction and non-MFS invariance",
+      runs: 120,
+      baseSeed: 0x71_0008,
+      generate: (rng) => {
+        const filingStatus = rng.pick<FilingStatus>(["single", "mfj", "hoh", "mfs"]);
+        return {
+          taxYear: rng.pick(TAX_YEARS),
+          filingStatus,
+          qualifyingSurvivingSpouse: filingStatus === "mfj" && rng.bool(0.5),
+          gainDollars: rng.bool(0.15) ? 0 : rng.bool(0.1) ? -rng.int(1, 50_000) : rng.int(1, 1_500_000),
+          confirmed: rng.bool(0.5),
+          ignoredMfsAllocDollars: rng.int(0, 200_000),
+        };
+      },
+      check: ({ taxYear, filingStatus, qualifyingSurvivingSpouse, gainDollars, confirmed, ignoredMfsAllocDollars }) => {
+        const expectedDeduction = dollars(filingStatus === "mfs" ? required(mfsDefaults[taxYear]) : required(fullDeductions[taxYear]));
+        const input = makeWaGain(taxYear, filingStatus, dollars(gainDollars), {
+          ...(qualifyingSurvivingSpouse ? { qualifyingSurvivingSpouse: true } : {}),
+          waCapitalGainsConfirmed: confirmed,
+          ...(filingStatus !== "mfs" ? { waMfsStandardDeductionCents: dollars(ignoredMfsAllocDollars) } : {}),
+        });
+        const res = calculateReturn(input);
+        const readinessCodes = filingReadiness(input, res).reasons.map((r) => r.code);
+        expect(res.invariants).toEqual([]);
+        expect(warningCodes(res).includes("WA_CAPITAL_GAINS_MFS_DEDUCTION_SHARED")).toBe(filingStatus === "mfs" && gainDollars > 0);
+        expect(readinessCodes).not.toContain("WA_CAPITAL_GAINS_MFS_DEDUCTION_SHARED");
+        const expectExciseWarning = !confirmed && dollars(gainDollars) > expectedDeduction;
+        expect(warningCodes(res).includes("WA_CAPITAL_GAINS_EXCISE_TAX")).toBe(expectExciseWarning);
+        expect(readinessCodes.includes("WA_CAPITAL_GAINS_EXCISE_TAX")).toBe(expectExciseWarning);
+        if (confirmed) {
+          const taxableCents = Math.max(0, dollars(gainDollars) - expectedDeduction);
+          const baseTax = roundedShare(taxableCents, 7, 100);
+          const surtax = taxYear >= 2025 ? roundedShare(Math.max(0, taxableCents - dollars(1_000_000)), 29, 1_000) : 0;
+          expect(res.state.lines.find((l) => l.line === "wa-deduction")?.amountCents).toBe(expectedDeduction);
+          expect(res.state.totalTaxCents).toBe(baseTax + surtax);
+        }
+      },
+    });
+  });
+
+  it("WA clamps explicit waMfsStandardDeductionCents to the combined couple cap, respects wholeDollar rounding, and clears WA_CAPITAL_GAINS_MFS_DEDUCTION_SHARED", () => {
+    const fullDeductions: Record<TaxYear, number> = { 2022: 250_000, 2023: 262_000, 2024: 270_000, 2025: 278_000, 2026: 290_000 };
+    runProperty({
+      name: "WA MFS explicit allocation clamping and couple cap",
+      runs: 120,
+      baseSeed: 0x71_0009,
+      generate: (rng) => ({
+        taxYear: rng.pick(TAX_YEARS),
+        gainCents: rng.int(100_000, 1_500_000) * 100,
+        allocCents: rng.bool(0.15) ? 0 : rng.int(0, 400_000) * 100 + rng.int(0, 99),
+        roundingMode: rng.pick<"cents" | "wholeDollar">(["cents", "wholeDollar"]),
+      }),
+      check: ({ taxYear, gainCents, allocCents, roundingMode }) => {
+        const capCents = dollars(required(fullDeductions[taxYear]));
+        const rateTax = (base: number, num: bigint, den: bigint): number =>
+          roundingMode === "wholeDollar"
+            ? Number(((BigInt(base) * num + 50n * den) / (100n * den)) * 100n)
+            : Number((2n * BigInt(base) * num + den) / (2n * den));
+        const roundedAllocCents = roundingMode === "wholeDollar" ? Math.round(allocCents / 100) * 100 : allocCents;
+        const clampedAllocCents = Math.min(capCents, Math.max(0, roundedAllocCents));
+        const makeMfs = (shareCents: number, confirmed: boolean): TaxReturnInputDraft => ({
+          taxYear,
+          filingStatus: "mfs",
+          state: "WA",
+          roundingMode,
+          w2s: [],
+          capitalLots: [
+            {
+              id: "l1",
+              source: "1099-b",
+              broker: "Broker",
+              description: "Stock",
+              term: "long",
+              proceedsCents: gainCents,
+              costBasisCents: 0,
+            },
+          ],
+          waMfsStandardDeductionCents: shareCents,
+          waCapitalGainsConfirmed: confirmed,
+        });
+
+        const confirmedRes = calculateReturn(makeMfs(allocCents, true));
+        expect(confirmedRes.invariants).toEqual([]);
+        expect(warningCodes(confirmedRes)).not.toContain("WA_CAPITAL_GAINS_MFS_DEDUCTION_SHARED");
+        expect(confirmedRes.state.lines.find((l) => l.line === "wa-deduction")?.amountCents).toBe(clampedAllocCents);
+        const taxableCents = Math.max(0, gainCents - clampedAllocCents);
+        const surtaxBaseCents = taxYear >= 2025 ? Math.max(0, taxableCents - dollars(1_000_000)) : 0;
+        expect(confirmedRes.state.totalTaxCents).toBe(rateTax(taxableCents, 7n, 100n) + rateTax(surtaxBaseCents, 29n, 1_000n));
+
+        const unconfirmedRes = calculateReturn(makeMfs(allocCents, false));
+        expect(warningCodes(unconfirmedRes)).not.toContain("WA_CAPITAL_GAINS_MFS_DEDUCTION_SHARED");
+        expect(warningCodes(unconfirmedRes).includes("WA_CAPITAL_GAINS_EXCISE_TAX")).toBe(gainCents > clampedAllocCents);
+
+        const spouseBRes = calculateReturn(makeMfs(capCents - clampedAllocCents, true));
+        const spouseADed = required(confirmedRes.state.lines.find((l) => l.line === "wa-deduction")).amountCents;
+        const spouseBDed = required(spouseBRes.state.lines.find((l) => l.line === "wa-deduction")).amountCents;
+        expect(spouseADed + spouseBDed).toBe(capCents);
       },
     });
   });

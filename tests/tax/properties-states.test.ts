@@ -18,7 +18,10 @@ import {
   NH_INTEREST_DIVIDENDS_EXEMPTION_CENTS,
   newHampshireInterestDividendsWarnings,
 } from "../../src/tax/states/jurisdictions/nh-interest-dividends.js";
-import { WA_CAPITAL_GAINS_DEDUCTION_CENTS } from "../../src/tax/states/jurisdictions/wa-capgains.js";
+import {
+  WA_CAPITAL_GAINS_DEDUCTION_CENTS,
+  WA_CAPITAL_GAINS_MFS_DEFAULT_DEDUCTION_CENTS,
+} from "../../src/tax/states/jurisdictions/wa-capgains.js";
 import { ReturnBar } from "../../src/ui/review/ReturnBar.js";
 import { SummaryCards } from "../../src/ui/review/SummaryCards.js";
 import { makeRandomReturn, runProperty, type SeededRng, TAX_YEARS } from "../helpers/property-harness.js";
@@ -255,7 +258,8 @@ describe("Washington capital gains excise tax warning", () => {
         status: rng.pick(FILING_STATUSES),
       }),
       check: ({ year, state, offsetCents, status }) => {
-        const gain = WA_CAPITAL_GAINS_DEDUCTION_CENTS[year] + offsetCents;
+        const threshold = status === "mfs" ? WA_CAPITAL_GAINS_MFS_DEFAULT_DEDUCTION_CENTS[year] : WA_CAPITAL_GAINS_DEDUCTION_CENTS[year];
+        const gain = threshold + offsetCents;
         const res = calculateReturn(longTermGain(year, state, gain, status));
         expect(codes(res).includes("WA_CAPITAL_GAINS_EXCISE_TAX")).toBe(state === "WA" && offsetCents > 0);
       },
@@ -289,7 +293,8 @@ describe("Washington capital gains excise tax warning", () => {
         section1231Cents,
         extraCarryforwardCents,
       }) => {
-        const threshold = WA_CAPITAL_GAINS_DEDUCTION_CENTS[taxYear];
+        const threshold =
+          filingStatus === "mfs" ? WA_CAPITAL_GAINS_MFS_DEFAULT_DEDUCTION_CENTS[taxYear] : WA_CAPITAL_GAINS_DEDUCTION_CENTS[taxYear];
         const proceedsCents = threshold + offsetCents + longLossCents - adjustmentCents - distributionsCents - k1Cents - section1231Cents;
         const lot = { source: "1099-b", broker: "Broker", description: "Asset" } as const;
         const result = calculateReturn({

@@ -15,7 +15,25 @@ export const WA_CAPITAL_GAINS_DEDUCTION_CENTS: Record<TaxYear, number> = {
   2026: d(290_000),
 };
 
+export const WA_CAPITAL_GAINS_MFS_DEFAULT_DEDUCTION_CENTS: Record<TaxYear, number> = {
+  2022: d(125_000),
+  2023: d(131_000),
+  2024: d(135_000),
+  2025: d(139_000),
+  2026: d(145_000),
+};
+
 export const WA_CAPITAL_GAINS_SURTAX_THRESHOLD_CENTS = d(1_000_000);
+
+function waCapitalGainsDeductionCents(input: TaxReturnInput, math?: LineMath): number {
+  const fullCapCents = WA_CAPITAL_GAINS_DEDUCTION_CENTS[input.taxYear];
+  if (input.filingStatus !== "mfs") return fullCapCents;
+  if (input.waMfsStandardDeductionCents === undefined) {
+    return WA_CAPITAL_GAINS_MFS_DEFAULT_DEDUCTION_CENTS[input.taxYear];
+  }
+  const allocatedCents = math ? math.line(input.waMfsStandardDeductionCents) : input.waMfsStandardDeductionCents;
+  return Math.min(fullCapCents, Math.max(0, allocatedCents));
+}
 
 export function waCurrentYearNetLongTermGainCents(input: TaxReturnInput): number {
   return sumSafeCents([
@@ -46,7 +64,7 @@ interface WaCapitalGainsResult {
 
 export function calculateWaCapitalGains(input: TaxReturnInput, federal: StateFederalContext, math?: LineMath): WaCapitalGainsResult {
   const line = (cents: number): number => (math ? math.line(cents) : cents);
-  const deductionCents = WA_CAPITAL_GAINS_DEDUCTION_CENTS[input.taxYear];
+  const deductionCents = waCapitalGainsDeductionCents(input, math);
   const federalLossCents = line(input.priorLongTermLossCarryforwardCents);
   const post2021LossCarryforwardCents =
     input.taxYear === 2022 ? 0 : Math.min(federalLossCents, line(input.waPost2021LossCarryforwardCents ?? 0));
@@ -84,16 +102,27 @@ export function calculateWaCapitalGains(input: TaxReturnInput, federal: StateFed
   };
 }
 
-export function washingtonCapitalGainsWarnings(input: TaxReturnInput, federal: StateFederalContext): EngineWarning[] {
+export function washingtonCapitalGainsWarnings(input: TaxReturnInput, federal: StateFederalContext, math?: LineMath): EngineWarning[] {
   if (input.state !== "WA") return [];
-  const wa = calculateWaCapitalGains(input, federal);
-  if (!wa.overThreshold || wa.confirmed) return [];
-  return [
-    {
+  const wa = calculateWaCapitalGains(input, federal, math);
+  const warnings: EngineWarning[] = [];
+  if (wa.overThreshold && !wa.confirmed) {
+    warnings.push({
       code: "WA_CAPITAL_GAINS_EXCISE_TAX",
       message: `Washington's capital gains excise tax may apply for ${input.taxYear}. Federal Schedule D or current-year net long-term gains exceed the Washington deduction. Review which loss carryforwards Washington allows, set waExemptCapitalGainsCents for exempt gains (real estate, retirement accounts), and set waCapitalGainsConfirmed: true to include the computed excise tax.`,
-    },
-  ];
+    });
+  }
+  if (
+    input.filingStatus === "mfs" &&
+    input.waMfsStandardDeductionCents === undefined &&
+    sumSafeCents([wa.grossLongTermCents, wa.exemptLossOffsetCents]) > 0
+  ) {
+    warnings.push({
+      code: "WA_CAPITAL_GAINS_MFS_DEDUCTION_SHARED",
+      message: `Under RCW 82.87.060(1), married individuals filing separately share one combined Washington capital gains standard deduction for ${input.taxYear}. This return defaults to 50% of the annual deduction; set waMfsStandardDeductionCents to specify your allocated share.`,
+    });
+  }
+  return warnings;
 }
 
 export const WA_STATE_MODULE: StateModule<"WA"> = {
@@ -101,7 +130,7 @@ export const WA_STATE_MODULE: StateModule<"WA"> = {
   calculate(input, federal, math) {
     const line = math.line;
     const scoped = input.state === "WA" ? input : { ...input, state: "WA" as const };
-    const warnings: EngineWarning[] = [...crossStateW2Warnings(scoped), ...washingtonCapitalGainsWarnings(scoped, federal)];
+    const warnings: EngineWarning[] = [...crossStateW2Warnings(scoped), ...washingtonCapitalGainsWarnings(scoped, federal, math)];
     const estimatedPaymentsCents = line(input.stateEstimatedPaymentsCents?.WA ?? 0);
     const wa = calculateWaCapitalGains(input, federal, math);
     let computedTaxCents = 0;
