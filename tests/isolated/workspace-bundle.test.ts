@@ -182,6 +182,14 @@ describe("workspace production bundle boundary", () => {
         ).toBe(true);
       }
 
+      const bundledSources = assetFiles
+        .filter((name) => name.endsWith(".js.map"))
+        .flatMap((name) => parseSourceMapSources(readFileSync(join(outDir, "assets", name), "utf8")));
+      const pdfLibPakoCopies = bundledSources.filter((source) =>
+        /node_modules\/(?:pdf-lib|@pdf-lib\/[^/]+)\/node_modules\/pako\/lib\/zlib\/deflate\.js$/.test(source),
+      );
+      expect(new Set(pdfLibPakoCopies).size, "expected pdf-lib packages to share one bundled pako").toBeLessThanOrEqual(1);
+
       const budget = checkBundleBudget(outDir);
       expect(budget.ok).toBe(true);
       expect(budget.emittedAssets.some((asset) => asset.label.endsWith(".mjs"))).toBe(true);

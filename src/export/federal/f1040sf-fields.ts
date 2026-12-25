@@ -55,6 +55,10 @@ const SCHEDULE_F_FIELDS_2026 = {
   line34NetFarmProfit: p1("f1_61[0]"),
 } as const;
 
+export function scheduleFFieldsForYear(taxYear: number) {
+  return taxYear >= 2026 ? SCHEDULE_F_FIELDS_2026 : SCHEDULE_F_FIELDS;
+}
+
 export function scheduleFTriggered(_input: TaxReturnInput, result: TaxCalculationResult): boolean {
   const f = result.federal.scheduleF;
   return f !== undefined && (f.line9GrossIncomeCents !== 0 || f.line33TotalExpensesCents !== 0 || f.line34NetFarmProfitCents !== 0);
@@ -66,7 +70,7 @@ export function mapScheduleFFields(input: TaxReturnInput, result: TaxCalculation
   const f = federal.scheduleF;
   if (!f) return out.done();
 
-  const F = federal.taxYear >= 2026 ? SCHEDULE_F_FIELDS_2026 : SCHEDULE_F_FIELDS;
+  const F = scheduleFFieldsForYear(federal.taxYear);
   const sf = input.scheduleF;
   if (f.accountingMethod === "accrual" && !f.partIII) {
     out.diverge(

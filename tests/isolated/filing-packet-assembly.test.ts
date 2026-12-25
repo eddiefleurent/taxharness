@@ -21,7 +21,12 @@ import { CA_540_FIELDS } from "../../src/export/states/state-field-maps.js";
 import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 
-const DIST_FORMS_2025 = resolve(process.cwd(), "dist", "forms", "2025");
+const FORMS_DIRS_2025 = [resolve(process.cwd(), "assets", "forms", "2025"), resolve(process.cwd(), "dist", "forms", "2025")];
+
+function resolveForm2025Path(file: string): string | null {
+  return FORMS_DIRS_2025.map((dir) => resolve(dir, file)).find((path) => existsSync(path)) ?? null;
+}
+
 const REQUIRE_TEMPLATES = process.env.TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES === "1";
 
 function textOnPage(pdf: PDFDocument, index: number): string {
@@ -340,19 +345,23 @@ describe("single-pass in-memory filing packet PDF assembly", () => {
     timeout: 20_000,
   }, async (ctx) => {
     const keys = ["f1040", "f1040sb", "f1040sd", "f8949"] as const;
-    const missing = keys.filter((key) => !existsSync(resolve(DIST_FORMS_2025, `${key}.pdf`)));
+    const resolved = Object.fromEntries(keys.map((key) => [key, resolveForm2025Path(`${key}.pdf`)])) as Record<
+      (typeof keys)[number],
+      string | null
+    >;
+    const missing = keys.filter((key) => resolved[key] === null);
     if (missing.length > 0) {
       if (REQUIRE_TEMPLATES) {
-        throw new Error(`Missing dist/forms/2025 templates: ${missing.join(", ")}`);
+        throw new Error(`Missing 2025 IRS templates: ${missing.join(", ")}`);
       }
-      ctx.skip(`dist/forms/2025 missing templates (${missing.join(", ")})`);
+      ctx.skip(`Missing 2025 IRS templates (${missing.join(", ")})`);
     }
 
     const officialTemplates: OfficialIrsTemplates = {
-      f1040: new Uint8Array(readFileSync(resolve(DIST_FORMS_2025, "f1040.pdf"))),
-      f1040sb: new Uint8Array(readFileSync(resolve(DIST_FORMS_2025, "f1040sb.pdf"))),
-      f1040sd: new Uint8Array(readFileSync(resolve(DIST_FORMS_2025, "f1040sd.pdf"))),
-      f8949: new Uint8Array(readFileSync(resolve(DIST_FORMS_2025, "f8949.pdf"))),
+      f1040: new Uint8Array(readFileSync(resolved.f1040!)),
+      f1040sb: new Uint8Array(readFileSync(resolved.f1040sb!)),
+      f1040sd: new Uint8Array(readFileSync(resolved.f1040sd!)),
+      f8949: new Uint8Array(readFileSync(resolved.f8949!)),
     };
     const input = makeMultiSheetReturn({ lotCount: 50, draft: true });
     const result = calculateReturn(input);

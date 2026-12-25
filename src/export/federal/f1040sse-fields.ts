@@ -28,7 +28,7 @@ export const SCHEDULE_SE_FIELDS = {
 
 const SCHEDULE_SE_FIELDS_2026 = { ...SCHEDULE_SE_FIELDS, line8aSsWages: p1("f1_14[0]") } as const;
 
-function scheduleSeFieldsForYear(taxYear: number) {
+export function scheduleSeFieldsForYear(taxYear: number) {
   return taxYear >= 2026 ? SCHEDULE_SE_FIELDS_2026 : SCHEDULE_SE_FIELDS;
 }
 

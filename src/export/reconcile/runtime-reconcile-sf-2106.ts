@@ -1,10 +1,9 @@
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import { SCHEDULE_F_FIELDS } from "../federal/f1040sf-fields.js";
+import { acroFormYearPipeline } from "../acroform-year-registry.js";
 import { SCHEDULE_J_FIELDS } from "../federal/f1040sj-fields.js";
 import { SCHEDULE_R_FIELDS } from "../federal/f1040sr-fields.js";
 import { FORM_2106_FIELDS } from "../federal/f2106-fields.js";
 import { FORM_3903_FIELDS } from "../federal/f3903-fields.js";
-import { FORM_5695_FIELDS } from "../federal/f5695-fields.js";
 import { FORM_8396_FIELDS } from "../federal/f8396-fields.js";
 import { FORM_8801_FIELDS } from "../federal/f8801-fields.js";
 import { FORM_8829_FIELDS } from "../federal/f8829-fields.js";
@@ -14,17 +13,6 @@ import { createSupportingReconciler } from "./runtime-reconcile-helpers.js";
 import type { SupportingFormValuesMap } from "./runtime-reconcile-shared.js";
 import { checkEqual, type ExportReconciliationIssue, readFieldCents, selectFieldsForYear } from "./runtime-reconcile-shared.js";
 
-const SCHEDULE_F_CASH_PART_I_FIELDS: readonly string[] = [
-  SCHEDULE_F_FIELDS.line1aPurchasedLivestockSales,
-  SCHEDULE_F_FIELDS.line1bPurchasedLivestockBasis,
-  SCHEDULE_F_FIELDS.line1cPurchasedLivestockNet,
-  SCHEDULE_F_FIELDS.line2RaisedSales,
-  SCHEDULE_F_FIELDS.line3bCooperativeDistributionsTaxable,
-  SCHEDULE_F_FIELDS.line4bAgriculturalProgramsTaxable,
-  SCHEDULE_F_FIELDS.line8OtherFarmIncome,
-  SCHEDULE_F_FIELDS.line9GrossIncome,
-];
-
 export function reconcileScheduleFAndForm2106(
   result: TaxCalculationResult,
   forms: SupportingFormValuesMap,
@@ -32,21 +20,33 @@ export function reconcileScheduleFAndForm2106(
 ): void {
   const f = result.federal;
   const { primary, check, checkNz } = createSupportingReconciler(result, forms, issues);
+  const yearSupporting = acroFormYearPipeline(f.taxYear).supportingReconcile;
 
   const sf = primary("f1040sf");
   if (sf && f.scheduleF) {
-    check(sf, SCHEDULE_F_FIELDS.line33TotalExpenses, f.scheduleF.line33TotalExpensesCents);
-    check(sf, SCHEDULE_F_FIELDS.line34NetFarmProfit, f.scheduleF.line34NetFarmProfitCents);
+    const sfFields = yearSupporting.f1040sf;
+    check(sf, sfFields.line33TotalExpenses, f.scheduleF.line33TotalExpensesCents);
+    check(sf, sfFields.line34NetFarmProfit, f.scheduleF.line34NetFarmProfitCents);
     if (f.scheduleF.accountingMethod === "accrual" && f.scheduleF.partIII) {
-      check(sf, SCHEDULE_F_FIELDS.line50GrossIncome, f.scheduleF.partIII.line50GrossIncomeCents);
-      check(sf, SCHEDULE_F_FIELDS.line50GrossIncome, f.scheduleF.line9GrossIncomeCents);
-      for (const cashField of SCHEDULE_F_CASH_PART_I_FIELDS) {
+      check(sf, sfFields.line50GrossIncome, f.scheduleF.partIII.line50GrossIncomeCents);
+      check(sf, sfFields.line50GrossIncome, f.scheduleF.line9GrossIncomeCents);
+      const cashPartIFields: readonly string[] = [
+        sfFields.line1aPurchasedLivestockSales,
+        sfFields.line1bPurchasedLivestockBasis,
+        sfFields.line1cPurchasedLivestockNet,
+        sfFields.line2RaisedSales,
+        sfFields.line3bCooperativeDistributionsTaxable,
+        sfFields.line4bAgriculturalProgramsTaxable,
+        sfFields.line8OtherFarmIncome,
+        sfFields.line9GrossIncome,
+      ];
+      for (const cashField of cashPartIFields) {
         if ((sf.text[cashField] ?? "").trim() !== "") {
           issues.push({ scope: "supporting", code: "line_mismatch", field: cashField });
         }
       }
     } else {
-      check(sf, SCHEDULE_F_FIELDS.line9GrossIncome, f.scheduleF.line9GrossIncomeCents);
+      check(sf, sfFields.line9GrossIncome, f.scheduleF.line9GrossIncomeCents);
     }
   }
 
@@ -117,8 +117,14 @@ export function reconcileScheduleFAndForm2106(
 
   const f5695 = primary("f5695");
   if (f5695 && f.individualBreaks?.form5695) {
-    checkNz(f5695, FORM_5695_FIELDS.line15ResidentialCleanEnergyCredit, f.individualBreaks.form5695.partICreditCents);
-    checkNz(f5695, FORM_5695_FIELDS.line32EnergyEfficientHomeImprovementCredit, f.individualBreaks.form5695.partIICreditCents);
+    const f5695Year = yearSupporting.f5695;
+    if (f5695Year.layout === "2026") {
+      checkNz(f5695, f5695Year.fields.line3ResidentialCleanEnergyCredit, f.individualBreaks.form5695.partICreditCents);
+      checkNz(f5695, f5695Year.fields.line4CarryforwardToNextYear, f.individualBreaks.form5695.partI.carryforwardToNextYearCents);
+    } else {
+      checkNz(f5695, f5695Year.fields.line15ResidentialCleanEnergyCredit, f.individualBreaks.form5695.partICreditCents);
+      checkNz(f5695, f5695Year.fields.line32EnergyEfficientHomeImprovementCredit, f.individualBreaks.form5695.partIICreditCents);
+    }
   }
   const f8396 = primary("f8396");
   if (f8396 && f.individualBreaks?.form8396) check(f8396, FORM_8396_FIELDS.line9Credit, f.individualBreaks.form8396.creditCents);
