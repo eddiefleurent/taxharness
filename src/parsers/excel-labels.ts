@@ -1,77 +1,15 @@
 import { type Form1099Div, Form1099DivSchema, type Form1099Int, Form1099IntSchema } from "../tax/core/schemas.js";
-import { parseMoneyOrNull } from "./excel-cell.js";
+import { incomeRow, parseMoneyOrNull } from "./excel-cell.js";
 import { type IncomeIdentities, incomeIdentity } from "./income-identity.js";
 import type { RowBudget } from "./row-limit.js";
 import type { ZipBudget } from "./zip.js";
 
-export type FormContext = "b" | "da" | "div" | "int" | "other";
-
-const UNSUPPORTED_1099_RE = /1099[\s-]*(MISC|OID|R|K|NEC|Q|SA|G)\b/;
-
-export function formContextOf(text: string): FormContext | undefined {
-  const t = text.toUpperCase().replace(/\s+/g, " ");
-  if (/1099[\s-]*DIV\b|\bDIVIDENDS AND DISTRIBUTIONS\b/.test(t)) return "div";
-  if (/1099[\s-]*INT\b/.test(t)) return "int";
-  if (/1099[\s-]*DA\b|\bDIGITAL ASSET PROCEEDS\b/.test(t)) return "da";
-  if (/1099[\s-]*B\b|\bPROCEEDS FROM BROKER\b|\bFORM 8949\b|\bREALIZED GAIN/.test(t)) return "b";
-  if (UNSUPPORTED_1099_RE.test(t)) return "other";
-  return undefined;
-}
-
-export function unsupportedFormLabel(text: string): string | undefined {
-  if (formContextOf(text) !== "other") return undefined;
-  const match = UNSUPPORTED_1099_RE.exec(text.toUpperCase().replace(/\s+/g, " "));
-  return match?.[1] ? `1099-${match[1]}` : undefined;
-}
-
-export function sectionBox(text: string, digitalContext = false): string | undefined {
-  const explicit = /\bbox\s+([A-L])\b/i.exec(text)?.[1];
-  if (explicit) return explicit.toUpperCase();
-  const term = /\bshort[\s-]*term\b/i.test(text) ? "short" : /\blong[\s-]*term\b/i.test(text) ? "long" : undefined;
-  if (!term) return undefined;
-  const digital = digitalContext || /\b1099[\s-]*da\b|\bdigital\s+assets?\b|\bcrypto(?:currency)?\b/i.test(text);
-  const notReported =
-    /\bnot\s+reported\s+(?:to\s+(?:the\s+)?irs|on\s+form\s+1099-?(?:b|da))\b|\b1099-?(?:b|da)\s+not\s+(?:received|issued)\b/i.test(text);
-  const noncovered = /\bnon[\s-]*covered\b|\buncovered\b|\bbasis\s+(?:is\s+)?not\s+reported\b/i.test(text);
-  const covered = !noncovered && /\bcovered\b|\bbasis\s+(?:is\s+)?reported\b/i.test(text);
-  if (notReported && !/basis\s+(?:is\s+)?not\s+reported/i.test(text)) {
-    return digital ? (term === "short" ? "I" : "L") : term === "short" ? "C" : "F";
-  }
-  if (noncovered) return digital ? (term === "short" ? "H" : "K") : term === "short" ? "B" : "E";
-  if (covered) return digital ? (term === "short" ? "G" : "J") : term === "short" ? "A" : "D";
-  return undefined;
-}
-
-interface RowBanner {
-  context?: FormContext;
-  otherForm?: string;
-  box?: string;
-}
-
-const YEAR_CELL_RE = /^(?:19|20)\d{2}$/;
-
-export function detectBannerRow(cells: readonly string[], digitalContext: boolean, singleTextRow: boolean): RowBanner | undefined {
-  if (cells.length === 0) return undefined;
-  const text = cells.join(" ");
-  const titleContext = formContextOf(text);
-  const digital = titleContext === undefined ? digitalContext : titleContext === "da";
-  const titleBox = sectionBox(text, digital);
-  if (!singleTextRow) {
-    if (titleContext === undefined && titleBox === undefined) return undefined;
-    const hasDataCell = cells.some((cell) => {
-      if (parseMoneyOrNull(cell) === undefined) return false;
-      if (titleContext !== undefined && YEAR_CELL_RE.test(cell.trim())) return false;
-      return true;
-    });
-    if (hasDataCell) return undefined;
-  }
-  const otherForm = titleContext === "other" ? unsupportedFormLabel(text) : undefined;
-  return {
-    ...(titleContext !== undefined ? { context: titleContext } : {}),
-    ...(otherForm !== undefined ? { otherForm } : {}),
-    ...(titleBox !== undefined ? { box: titleBox } : {}),
-  };
-}
+export {
+  type FormContext,
+  formContextOf,
+  sectionBox,
+  unsupportedFormLabel,
+} from "./excel-banners.js";
 
 type DivBox =
   | "ordinary"
@@ -118,7 +56,7 @@ export const INT_LABELS: Array<[RegExp, IntBox | "unsupported"]> = [
 const IGNORED_INCOME_LABEL_RE =
   /^(?:(?:tax|calendar|statement)\s+)?year$|^tin(?:\s+(?:number|no\.?|#))?$|^payer(?:['’]s)?(?:\s+(?:name|tin|id|federal\s+id(?:entification)?(?:\s+number)?|phone|telephone))?$|^recipient(?:['’]s)?(?:\s+(?:name|tin|id|account(?:\s+(?:number|no\.?|id|#))?))?$|^(?:account|acct)(?:\s+(?:number|no\.?|id|#))?$|^(?:grand\s+|sub[\s-]*)?totals?(?:\s+(?:1099[\s-]*(?:div|int)|amount|income))?$|^page(?:\s+(?:number|no\.?|#))?$/i;
 
-export function isIgnoredIncomeLabel(label: string): boolean {
+function isIgnoredIncomeLabel(label: string): boolean {
   return IGNORED_INCOME_LABEL_RE.test(label.replace(/\s+/g, " ").trim().replace(/\s*:$/, "").trim());
 }
 
@@ -137,6 +75,70 @@ export interface IncomeBlock {
   title: number;
   boxes: Map<string, number>;
   unsupported: number;
+}
+
+export interface IncomeSectionAccumulator {
+  block: IncomeBlock | undefined;
+  blocks: IncomeBlock[];
+  pendingUnsupported: number;
+  incomeRowsSeen: number;
+}
+
+export function processIncomeBoxRow(
+  acc: IncomeSectionAccumulator,
+  context: "div" | "int",
+  rowIndex: number,
+  row: string[],
+  hasError: boolean,
+  label: string,
+  warnings: string[],
+): void {
+  if (hasError) {
+    warnings.push(
+      `${label} row ${rowIndex + 1}: spreadsheet formula error cell in 1099-${context.toUpperCase()} row; verify amounts manually`,
+    );
+  }
+  const income = incomeRow(row);
+  if (!income) return;
+  const target = labelBox(income.label, context === "div" ? DIV_LABELS : INT_LABELS);
+  if (!target) {
+    if (!isIgnoredIncomeLabel(income.label)) {
+      const cents = parseMoneyOrNull(income.amount);
+      if (typeof cents === "number" && cents !== 0) {
+        if (acc.block?.context === context) acc.block.unsupported++;
+        else acc.pendingUnsupported++;
+        warnings.push(`${label} row ${rowIndex + 1}: unrecognized 1099-${context.toUpperCase()} box requires review`);
+      }
+    }
+    return;
+  }
+  acc.incomeRowsSeen++;
+  if (!acc.block || acc.block.context !== context) {
+    acc.block = { context, title: rowIndex, boxes: new Map(), unsupported: acc.pendingUnsupported };
+    acc.pendingUnsupported = 0;
+    acc.blocks.push(acc.block);
+  }
+  const cents = parseMoneyOrNull(income.amount);
+  if (cents === undefined) throw new Error(`${label} row ${rowIndex + 1}: invalid dollar amount`);
+  if (cents === null) return;
+  if (target === "unsupported") {
+    if (cents !== 0) {
+      acc.block.unsupported++;
+      warnings.push(`${label} row ${rowIndex + 1}: unsupported 1099-${context.toUpperCase()} box requires review`);
+    }
+    return;
+  }
+  if (acc.block.boxes.has(target)) {
+    if (target === "stateWithheld") {
+      if (cents !== 0) {
+        acc.block.unsupported++;
+        warnings.push(`${label} row ${rowIndex + 1}: unsupported 1099-${context.toUpperCase()} box requires review`);
+      }
+      return;
+    }
+    throw new Error(`${label} row ${rowIndex + 1}: duplicate 1099-${context.toUpperCase()} box`);
+  }
+  acc.block.boxes.set(target, cents);
 }
 
 export function buildIncomeRecord(b: IncomeBlock, id: string, payer: string, label: string): Form1099Div | Form1099Int {

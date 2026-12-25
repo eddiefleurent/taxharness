@@ -274,6 +274,7 @@ describe("taper combinators: generalized algebraic & boundary properties", () =>
         const adInput = {
           children: [{ id: "c1", qualifiedExpensesCents: 1_500_000, priorYearExpensesCents: 0, specialNeedsFinalized: false }],
           carryforwards: [],
+          mfsLivedApartException: false,
         };
         const ad1 = calculateAdoptionCredit(adInput, params2025, agi1, 10_000_000, math)!;
         const ad2 = calculateAdoptionCredit(adInput, params2025, agi2, 10_000_000, math)!;

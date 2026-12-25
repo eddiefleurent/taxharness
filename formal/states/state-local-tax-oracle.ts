@@ -14,6 +14,7 @@ import {
 } from "../../src/tax/core/schemas.js";
 import { bigBrackets, bigLine, bigRational } from "./state-oracle-math.js";
 import { verifyIowaLocalSurtaxOracle } from "./state-ia-local-surtax-oracle.js";
+import { verifyNyMctmtOracle } from "./state-ny-mctmt-oracle.js";
 const MODES: readonly RoundingMode[] = ["cents", "wholeDollar"];
 
 const MD_FLAT_ORACLE_2025: Record<Exclude<MdCounty, "Anne Arundel" | "Frederick">, number> = {
@@ -220,14 +221,6 @@ const IN_COUNTY_ORACLE_OVERRIDES: Partial<Record<TaxYear, Partial<Record<InCount
   2026: { Boone: 17_025, Carroll: 24_733, Grant: 27_500, Greene: 23_500, Howard: 23_500, Shelby: 17_000, Union: 27_500 },
 };
 
-const MCTMT_ZONE1_ORACLE: Record<TaxYear, bigint> = {
-  2022: 3_400n,
-  2023: 4_700n,
-  2024: 6_000n,
-  2025: 6_000n,
-  2026: 6_000n,
-};
-
 function hasWarningCode(res: ReturnType<typeof calculateReturn>, code: string): boolean {
   return res.state.warnings.some((w) => w.code === code);
 }
@@ -378,81 +371,6 @@ function verifyIndianaCountyTaxOracle(): number {
         assert.equal(pyRowCounty.totalTaxCents, pyRowBase.totalTaxCents + expectedPyLocal, `IN part-year county tax ${county}/${taxYear}/${mode}`);
         checks++;
       }
-    }
-  }
-  return checks;
-}
-
-function verifyNyMctmtOracle(): number {
-  let checks = 0;
-
-  for (const taxYear of TAX_YEARS) {
-    const thresholdCents = taxYear >= 2026 ? 15_000_000 : 5_000_000;
-    const zone1Rate = MCTMT_ZONE1_ORACLE[taxYear];
-    const zone2Rate = 3_400n;
-    const profits = [
-      4_000_049,
-      taxYear >= 2026 ? 16_242_500 : 5_414_100,
-      taxYear >= 2026 ? 18_500_051 : 8_500_051,
-      25_000_049,
-    ];
-
-    for (const mode of MODES) {
-      for (const profitCents of profits) {
-        const baseDraft: TaxReturnInputDraft = {
-          taxYear,
-          filingStatus: "single",
-          state: "NY",
-          roundingMode: mode,
-          scheduleCNetProfitCents: profitCents,
-        };
-        const netSeCents = bigRational(bigLine(profitCents, mode), 9_235n, 10_000n, mode);
-        const above = netSeCents > thresholdCents;
-        const noneRes = calculateReturn({ ...baseDraft, mctmtZone: "none" });
-        const omittedRes = calculateReturn(baseDraft);
-        const z1Res = calculateReturn({ ...baseDraft, mctmtZone: "zone1" });
-        const z2Res = calculateReturn({ ...baseDraft, mctmtZone: "zone2" });
-
-        assert.equal(noneRes.state.lines.find((l) => l.line === "54b"), undefined, `NY MCTMT none line 54b ${taxYear}/${mode}/${profitCents}`);
-        assert.equal(hasWarningCode(noneRes, "NY_MCTMT_ZONE_REVIEW"), false, `NY MCTMT none warning ${taxYear}/${mode}/${profitCents}`);
-        assert.equal(hasWarningCode(omittedRes, "NY_MCTMT_ZONE_REVIEW"), above, `NY MCTMT omitted warning ${taxYear}/${mode}/${profitCents}`);
-        assert.equal(omittedRes.state.totalTaxCents, noneRes.state.totalTaxCents, `NY MCTMT omitted tax ${taxYear}/${mode}/${profitCents}`);
-
-        const expectedZ1 = above ? bigRational(netSeCents, zone1Rate, 1_000_000n, mode) : 0;
-        const expectedZ2 = above ? bigRational(netSeCents, zone2Rate, 1_000_000n, mode) : 0;
-        assert.equal(z1Res.state.lines.find((l) => l.line === "54b")?.amountCents ?? 0, expectedZ1, `NY MCTMT zone1 line 54b ${taxYear}/${mode}/${profitCents}`);
-        assert.equal(z2Res.state.lines.find((l) => l.line === "54b")?.amountCents ?? 0, expectedZ2, `NY MCTMT zone2 line 54b ${taxYear}/${mode}/${profitCents}`);
-        assert.equal(z1Res.state.totalTaxCents, noneRes.state.totalTaxCents + expectedZ1, `NY MCTMT zone1 total ${taxYear}/${mode}/${profitCents}`);
-        assert.equal(z2Res.state.totalTaxCents, noneRes.state.totalTaxCents + expectedZ2, `NY MCTMT zone2 total ${taxYear}/${mode}/${profitCents}`);
-        assert.equal(hasWarningCode(z1Res, "NY_MCTMT_ZONE_REVIEW"), false);
-        assert.equal(hasWarningCode(z2Res, "NY_MCTMT_ZONE_REVIEW"), false);
-        checks += 4;
-      }
-
-      const primaryProfit = taxYear >= 2026 ? 20_000_000 : 10_000_000;
-      const spouseProfit = 3_000_000;
-      const jointBase: TaxReturnInputDraft = {
-        taxYear,
-        filingStatus: "mfj",
-        state: "NY",
-        roundingMode: mode,
-        form1099Necs: [
-          { id: "n1", owner: "primary", payer: "P1", box1NonemployeeCompensationCents: primaryProfit },
-          { id: "n2", owner: "spouse", payer: "P2", box1NonemployeeCompensationCents: spouseProfit },
-        ],
-      };
-      const jointNone = calculateReturn({ ...jointBase, mctmtZone: "none" });
-      const jointZ1 = calculateReturn({ ...jointBase, mctmtZone: "zone1" });
-      const jointZ2 = calculateReturn({ ...jointBase, mctmtZone: "zone2" });
-      const primaryNetSe = bigRational(bigLine(primaryProfit, mode), 9_235n, 10_000n, mode);
-      const expectedJointZ1 = bigRational(primaryNetSe, zone1Rate, 1_000_000n, mode);
-      const expectedJointZ2 = bigRational(primaryNetSe, zone2Rate, 1_000_000n, mode);
-      assert.equal(jointZ1.state.lines.find((l) => l.line === "54a")?.amountCents, primaryNetSe, `NY MCTMT joint per-spouse base ${taxYear}/${mode}`);
-      assert.equal(jointZ1.state.lines.find((l) => l.line === "54b")?.amountCents, expectedJointZ1, `NY MCTMT joint zone1 ${taxYear}/${mode}`);
-      assert.equal(jointZ2.state.lines.find((l) => l.line === "54b")?.amountCents, expectedJointZ2, `NY MCTMT joint zone2 ${taxYear}/${mode}`);
-      assert.equal(jointZ1.state.totalTaxCents, jointNone.state.totalTaxCents + expectedJointZ1, `NY MCTMT joint zone1 total ${taxYear}/${mode}`);
-      assert.equal(jointZ2.state.totalTaxCents, jointNone.state.totalTaxCents + expectedJointZ2, `NY MCTMT joint zone2 total ${taxYear}/${mode}`);
-      checks += 2;
     }
   }
   return checks;

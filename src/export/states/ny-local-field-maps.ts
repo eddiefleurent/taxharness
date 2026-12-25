@@ -1,3 +1,4 @@
+import { sumSafeCents } from "../../tax/core/money.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
 import { stateLineCents, wholeDollarDigits } from "./state-field-map-kit.js";
 
@@ -26,6 +27,11 @@ export const NY_IT201_LOCAL_FIELDS = {
 export const NY_IT203_LOCAL_FIELDS = {
   nycPartYearTax: "51 dollars",
   nycPartYearNetTax: "52a dollars",
+  mctmtZone1Base: "52b dollars",
+  mctmtZone2Base: "52c dollars",
+  mctmtZone1Tax: "53d dollars",
+  mctmtZone2Tax: "53e dollars",
+  mctmtTotal: "53f dollars",
   yonkersPartYearSurcharge: "54 dollars",
   totalLocalTaxes: "55 dollars",
   useTax: "56 dollars",
@@ -35,12 +41,33 @@ export const NY_IT203_LOCAL_FIELDS = {
   yonkersWithholding: "64 dollars",
 } as const;
 
+interface NyMctmtPdfFields {
+  readonly mctmtZone1Base: string;
+  readonly mctmtZone2Base: string;
+  readonly mctmtZone1Tax: string;
+  readonly mctmtZone2Tax: string;
+  readonly mctmtTotal: string;
+}
+
 function putIfPositive(text: Record<string, string>, field: string, cents: number | undefined): void {
   if (cents !== undefined && cents > 0) text[field] = wholeDollarDigits(cents);
 }
 
 function putIfDefined(text: Record<string, string>, field: string, cents: number | undefined): void {
   if (cents !== undefined) text[field] = wholeDollarDigits(cents);
+}
+
+function applyNyMctmtFields(s: StateReturnResult, text: Record<string, string>, L: NyMctmtPdfFields): number {
+  const mctmtBase = stateLineCents(s, "54a");
+  const mctmtTaxLine = s.lines.find((row) => row.line === "54b");
+  if (mctmtBase !== undefined && mctmtTaxLine && mctmtTaxLine.amountCents > 0) {
+    const isZone2 = mctmtTaxLine.label.includes("Zone 2");
+    text[isZone2 ? L.mctmtZone2Base : L.mctmtZone1Base] = wholeDollarDigits(mctmtBase);
+    text[isZone2 ? L.mctmtZone2Tax : L.mctmtZone1Tax] = wholeDollarDigits(mctmtTaxLine.amountCents);
+    text[L.mctmtTotal] = wholeDollarDigits(mctmtTaxLine.amountCents);
+    return mctmtTaxLine.amountCents;
+  }
+  return 0;
 }
 
 export function applyNyIt201LocalFields(s: StateReturnResult, text: Record<string, string>): void {
@@ -60,14 +87,7 @@ export function applyNyIt201LocalFields(s: StateReturnResult, text: Record<strin
       putIfDefined(text, L.nycNetTax, stateLineCents(s, "54"));
     }
   }
-  const mctmtBase = stateLineCents(s, "54a");
-  const mctmtTaxLine = s.lines.find((row) => row.line === "54b");
-  if (mctmtBase !== undefined && mctmtTaxLine && mctmtTaxLine.amountCents > 0) {
-    const isZone2 = mctmtTaxLine.label.includes("Zone 2");
-    text[isZone2 ? L.mctmtZone2Base : L.mctmtZone1Base] = wholeDollarDigits(mctmtBase);
-    text[isZone2 ? L.mctmtZone2Tax : L.mctmtZone1Tax] = wholeDollarDigits(mctmtTaxLine.amountCents);
-    text[L.mctmtTotal] = wholeDollarDigits(mctmtTaxLine.amountCents);
-  }
+  applyNyMctmtFields(s, text, L);
   const yonkersLine55 = s.lines.find((row) => row.line === "55");
   if (yonkersLine55) {
     putIfDefined(
@@ -90,8 +110,12 @@ export function applyNyIt203LocalFields(s: StateReturnResult, text: Record<strin
     text[L.nycPartYearTax] = wholeDollarDigits(nycPartYear);
     text[L.nycPartYearNetTax] = wholeDollarDigits(nycPartYear);
   }
+  const mctmtTaxCents = applyNyMctmtFields(s, text, L);
   putIfPositive(text, L.yonkersPartYearSurcharge, stateLineCents(s, "360.1-yonkers"));
-  const localTotal = stateLineCents(s, "360.1-total") ?? s.localTaxCents;
+  const localTotal =
+    s.localTaxCents !== undefined && s.localTaxCents > 0
+      ? s.localTaxCents
+      : sumSafeCents([stateLineCents(s, "360.1-total") ?? 0, mctmtTaxCents]);
   putIfPositive(text, L.totalLocalTaxes, localTotal);
   putIfPositive(text, L.nycWithholding, stateLineCents(s, "63"));
   putIfPositive(text, L.yonkersWithholding, stateLineCents(s, "64"));
