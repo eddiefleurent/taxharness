@@ -9,7 +9,7 @@ import { reconcileOfficialPdfFields } from "../../src/export/reconcile/runtime-r
 import { app } from "../../src/server/app.js";
 import { type RoundingMode, type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
-import { mirrorGroups } from "../../src/ui/shared/form-preview-model.js";
+import { mirrorGroups, mirrorTrace, traceForRow } from "../../src/ui/shared/form-preview-model.js";
 import { runProperty } from "../helpers/property-harness.js";
 
 const d = (dollars: number) => dollars * 100;
@@ -249,8 +249,14 @@ describe("property: Schedule D export and Form 8824 Rev. Proc. 2005-14 reconcili
     expect(capSection?.items.find((item) => item.label === "Box F Net gain/(loss)")?.amountCents).toBe(d(6_500));
 
     const preview = mirrorGroups(result, input).find((g) => g.form === "Form 8949");
-    expect(preview?.entries.find((e) => e.label === "Page 1 · Part I · Box C total gain or loss")?.amountCents).toBe(d(7_000));
-    expect(preview?.entries.find((e) => e.label === "Page 1 · Part II · Box F total gain or loss")?.amountCents).toBe(d(6_500));
+    const boxCRow = preview?.entries.find((e) => e.label === "Page 1 · Part I · Box C total gain or loss");
+    const boxFRow = preview?.entries.find((e) => e.label === "Page 1 · Part II · Box F total gain or loss");
+    expect(boxCRow?.amountCents).toBe(d(7_000));
+    expect(boxFRow?.amountCents).toBe(d(6_500));
+
+    const traces = mirrorTrace(input, result);
+    expect(boxCRow ? traceForRow(boxCRow, traces)?.amountCents : undefined).toBe(d(7_000));
+    expect(boxFRow ? traceForRow(boxFRow, traces)?.amountCents : undefined).toBe(d(6_500));
 
     const deferredGroups = mirrorGroups(result, input, undefined, { includeForm8949: false });
     expect(deferredGroups.some((g) => g.form === "Form 8949")).toBe(true);
