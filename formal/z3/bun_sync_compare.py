@@ -11,6 +11,7 @@ from core_federal_sync_tasks import CORE_FEDERAL_SYNC_SPECS
 from capital_deferral_sync_tasks import CAPITAL_DEFERRAL_SYNC_SPECS
 from credit_carryover_sync_tasks import CREDIT_CARRYOVER_SYNC_SPECS
 from credits_forms_sync_tasks import CREDITS_FORMS_SYNC_SPECS
+from business_deductions_sync_tasks import BUSINESS_DEDUCTIONS_SYNC_SPECS
 
 EXTRA_SYNC_SPECS = (
     ("form1116", "form1116 rows across both modes"),
@@ -36,6 +37,7 @@ EXTRA_SYNC_SPECS = (
     ("form461", "Form 461 rows across statuses, modes, and carryforward merge paths"), ("schedule8812WorksheetB", "Schedule 8812 Worksheet B rows across both modes"), ("formCollectionExpansion", "Form collection expansion rows (1098/ISO/1099-C/1099-LTC)"), ("federalStateAllocations", "Federal-state allocation rows (rents/SS/capital/student loan/adjusted TMT)"),
     *LOSS_AMENDMENT_SYNC_SPECS, *RECONCILER_SYNC_SPECS, *CORE_FEDERAL_SYNC_SPECS, *CREDITS_FORMS_SYNC_SPECS, *CAPITAL_DEFERRAL_SYNC_SPECS,
     *CREDIT_CARRYOVER_SYNC_SPECS,
+    *BUSINESS_DEDUCTIONS_SYNC_SPECS,
 )
 
 
