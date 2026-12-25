@@ -12,6 +12,7 @@ import {
 } from "./broker-csv-checks.js";
 import { columnsFor, isSplitGainsSummary, normalizeHeader } from "./broker-dialects.js";
 import {
+  appendIbkrSkipWarnings,
   CentTotal,
   classifyIbkrTradeCode,
   detectIbkrTradeColumns,
@@ -23,6 +24,7 @@ import {
   isZeroOptionAssignmentOrExercise,
   type NonUsdTracker,
   parseOptionalIbkrAmount,
+  readIbkrTradeCode,
   recordNonUsd,
   recordSkipped,
   type SkippedTracker,
@@ -52,6 +54,7 @@ interface ActiveIbkrSection {
   descriptionCol: number;
   discriminatorCol: number;
   codeCol: number;
+  ibkrCodeCol: number;
 }
 
 const isIbkrHeaderRow = (row: readonly string[]): boolean =>
@@ -136,6 +139,7 @@ export function createIbkrCsvAccumulator(
       const descriptionCol = normalizedHeaders.indexOf("description");
       const discriminatorCol = normalizedHeaders.indexOf("datadiscriminator");
       let codeCol = -1;
+      let ibkrCodeCol = -1;
 
       const cCols = columnsFor(row);
       let sectionKind: IbkrSectionKind = "unsupported";
@@ -146,9 +150,10 @@ export function createIbkrCsvAccumulator(
           sawCapitalHeader = true;
           sectionsWithCapital.add(secKey);
           sectionKind = "capital";
-          const { tradeCodeCol } = detectIbkrTradeColumns(row, normalizedHeaders, cCols);
-          codeCol = tradeCodeCol;
-          const capitalCols = tradeCodeCol >= 0 && tradeCodeCol === cCols.codes ? { ...cCols, codes: -1 } : cCols;
+          const detected = detectIbkrTradeColumns(row, normalizedHeaders, cCols);
+          codeCol = detected.tradeCodeCol;
+          ibkrCodeCol = detected.ibkrCodeCol;
+          const capitalCols = ibkrCodeCol >= 0 ? { ...cCols, codes: -1 } : cCols;
           const defaultSource = cryptoHeaderIndices?.has(i)
             ? "crypto"
             : inferDefaultSource(capitalCols, row, [], broker, filename, options.source);
@@ -176,6 +181,7 @@ export function createIbkrCsvAccumulator(
         descriptionCol,
         discriminatorCol,
         codeCol,
+        ibkrCodeCol,
       });
       return;
     }
@@ -214,7 +220,7 @@ export function createIbkrCsvAccumulator(
         return;
       }
       const block = capitalBlocks.get(active.headerIndex);
-      const rawCode = active.codeCol >= 0 ? (row[active.codeCol] ?? "").trim() : "";
+      const rawCode = readIbkrTradeCode(row, active.codeCol, active.ibkrCodeCol);
       const codeKind = rawCode ? classifyIbkrTradeCode(rawCode) : "other";
       if (codeKind === "open") {
         recordSkipped(skippedOpening, secKey, active.rawName);
@@ -299,30 +305,7 @@ export function createIbkrCsvAccumulator(
     if (firstError !== undefined) throw firstError;
     if (!sawCapitalHeader && sawSplitSummary) throw new Error(`${kind} contains position totals. Export the individual tax lots.`);
 
-    for (const tracker of skippedUnsupported.values()) {
-      sectionWarnings.push(`${tracker.label}: skipped ${tracker.count} data row(s); review and enter manually if applicable.`);
-    }
-    for (const tracker of skippedOpening.values()) {
-      sectionWarnings.push(
-        `IBKR "${tracker.label}" section: skipped ${tracker.count} opening trade row(s) (Code=O; non-taxable acquisitions/short opens).`,
-      );
-    }
-    for (const tracker of skippedOptionAction.values()) {
-      sectionWarnings.push(
-        `IBKR "${tracker.label}" section: skipped ${tracker.count} option assignment/exercise row(s) (Code=A/Ex with $0 proceeds and $0 realized P/L; premium is reflected in underlying stock basis/proceeds).`,
-      );
-    }
-    for (const tracker of skippedNonUsd.values()) {
-      const currencyList = [...tracker.currencies].sort((a, b) => a.localeCompare(b)).join(", ");
-      sectionWarnings.push(
-        `IBKR "${tracker.sectionName}" section: skipped ${tracker.count} non-USD (${currencyList}) data row(s); convert foreign-currency amounts to USD and enter manually if applicable.`,
-      );
-    }
-    if (negativeInterestCount > 0) {
-      sectionWarnings.push(
-        `IBKR "Interest" section: skipped ${negativeInterestCount} negative debit interest row(s); review separately as investment interest expense.`,
-      );
-    }
+    appendIbkrSkipWarnings(sectionWarnings, skippedUnsupported, skippedOpening, skippedOptionAction, skippedNonUsd, negativeInterestCount);
 
     const rawDivTotal = dividendCents.value;
     const rawIntTotal = interestCents.value;

@@ -19,7 +19,7 @@ export function detectIbkrTradeColumns(
   headers: readonly string[],
   normalizedHeaders: readonly string[],
   cols: CapitalColumns,
-): { isIbkrTradeLedger: boolean; tradeCodeCol: number; discriminatorCol: number } {
+): { isIbkrTradeLedger: boolean; tradeCodeCol: number; ibkrCodeCol: number; discriminatorCol: number } {
   const discriminatorCol = normalizedHeaders.indexOf("datadiscriminator");
   const openCloseCol = normalizedHeaders.findIndex((h) => h === "opencloseindicator" || h === "openclose");
   const isIbkrTradeLedger =
@@ -31,13 +31,15 @@ export function detectIbkrTradeColumns(
       cols.box < 0 &&
       cols.covered < 0 &&
       cols.noncovered < 0);
-  const tradeCodeCol =
-    openCloseCol >= 0
-      ? openCloseCol
-      : isIbkrTradeLedger && cols.codes >= 0 && normalizeHeader(headers[cols.codes] ?? "") === "code"
-        ? cols.codes
-        : -1;
-  return { isIbkrTradeLedger, tradeCodeCol, discriminatorCol };
+  const ibkrCodeCol = isIbkrTradeLedger && cols.codes >= 0 && normalizeHeader(headers[cols.codes] ?? "") === "code" ? cols.codes : -1;
+  const tradeCodeCol = openCloseCol >= 0 ? openCloseCol : ibkrCodeCol;
+  return { isIbkrTradeLedger, tradeCodeCol, ibkrCodeCol, discriminatorCol };
+}
+
+export function readIbkrTradeCode(row: readonly string[], primaryCol: number, secondaryCol: number): string {
+  const first = primaryCol >= 0 ? (row[primaryCol] ?? "").trim() : "";
+  const second = secondaryCol >= 0 && secondaryCol !== primaryCol ? (row[secondaryCol] ?? "").trim() : "";
+  return first && second ? `${first};${second}` : first || second;
 }
 
 export class CentTotal {
@@ -75,6 +77,40 @@ export function recordNonUsd(skippedNonUsd: Map<string, NonUsdTracker>, secKey: 
     existing.count += 1;
     existing.currencies.add(currencyUpper);
   } else skippedNonUsd.set(secKey, { sectionName, currencies: new Set([currencyUpper]), count: 1 });
+}
+
+export function appendIbkrSkipWarnings(
+  sectionWarnings: string[],
+  skippedUnsupported: ReadonlyMap<string, SkippedTracker>,
+  skippedOpening: ReadonlyMap<string, SkippedTracker>,
+  skippedOptionAction: ReadonlyMap<string, SkippedTracker>,
+  skippedNonUsd: ReadonlyMap<string, NonUsdTracker>,
+  negativeInterestCount: number,
+): void {
+  for (const tracker of skippedUnsupported.values()) {
+    sectionWarnings.push(`${tracker.label}: skipped ${tracker.count} data row(s); review and enter manually if applicable.`);
+  }
+  for (const tracker of skippedOpening.values()) {
+    sectionWarnings.push(
+      `IBKR "${tracker.label}" section: skipped ${tracker.count} opening trade row(s) (Code=O; non-taxable acquisitions/short opens).`,
+    );
+  }
+  for (const tracker of skippedOptionAction.values()) {
+    sectionWarnings.push(
+      `IBKR "${tracker.label}" section: skipped ${tracker.count} option assignment/exercise row(s) (Code=A/Ex with $0 proceeds and $0 realized P/L; premium is reflected in underlying stock basis/proceeds).`,
+    );
+  }
+  for (const tracker of skippedNonUsd.values()) {
+    const currencyList = [...tracker.currencies].sort((a, b) => a.localeCompare(b)).join(", ");
+    sectionWarnings.push(
+      `IBKR "${tracker.sectionName}" section: skipped ${tracker.count} non-USD (${currencyList}) data row(s); convert foreign-currency amounts to USD and enter manually if applicable.`,
+    );
+  }
+  if (negativeInterestCount > 0) {
+    sectionWarnings.push(
+      `IBKR "Interest" section: skipped ${negativeInterestCount} negative debit interest row(s); review separately as investment interest expense.`,
+    );
+  }
 }
 
 export function classifyIbkrTradeCode(rawCode: string): "open" | "mixed" | "assignment" | "other" {

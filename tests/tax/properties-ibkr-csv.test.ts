@@ -555,17 +555,28 @@ describe("IBKR multi-section CSV parser properties", () => {
         expect(streamed.warnings.filter((w) => /skipped IBKR option assignment\/exercise/i.test(w))).toHaveLength(1);
 
         const flexCsv = [
-          "ClientAccountID,Symbol,DateTime,Quantity,TradePrice,Proceeds,IBCommission,CostBasis,FifoPnlRealized,Open/CloseIndicator",
-          `U1234567,AAPL,20250110;093500,${shares},100.00,-${dollarText(openBuyCostCents, false)},-${dollarText(commCents, false)},${dollarText(openBuyBasis, false)},0.00,O`,
-          `U1234567,AAPL,20250615;103000,-${shares},150.00,${dollarText(closeSellProceedsCents, false)},-${dollarText(commCents, false)},-${dollarText(closeSellBasisCents, false)},${signedDollarText(longPl)},C`,
+          "ClientAccountID,Symbol,DateTime,Quantity,TradePrice,Proceeds,IBCommission,CostBasis,FifoPnlRealized,Open/CloseIndicator,Code",
+          `U1234567,AAPL,20250110;093500,${shares},100.00,-${dollarText(openBuyCostCents, false)},-${dollarText(commCents, false)},${dollarText(openBuyBasis, false)},0.00,O,O;P`,
+          `U1234567,AAPL,20250615;103000,-${shares},150.00,${dollarText(closeSellProceedsCents, false)},-${dollarText(commCents, false)},-${dollarText(closeSellBasisCents, false)},${signedDollarText(longPl)},C,C;P`,
         ].join("\n");
         const parsedFlex = parseBrokerCsv(flexCsv);
         expect(parsedFlex.dialect).toBe("ibkr");
         expect(parsedFlex.capitalLots).toHaveLength(1);
         expect(parsedFlex.capitalLots[0]?.proceedsCents).toBe(netLongProceeds);
         expect(parsedFlex.capitalLots[0]?.costBasisCents).toBe(closeSellBasisCents);
+        expect(parsedFlex.capitalLots[0]?.adjustmentCode).toBeUndefined();
       },
     });
+
+    const dualColMultiCsv = [
+      "Trades,Header,DataDiscriminator,Asset Category,Currency,Symbol,Date/Time,Quantity,T. Price,C. Price,Proceeds,Comm/Fee,Basis,Realized P/L,MTM P/L,Open/Close Indicator,Code",
+      'Trades,Data,Order,Stocks,USD,AAPL,"2025-06-15, 10:30:00",-100,150.00,151.00,15000.00,-1.00,-10000.00,4999.00,0.00,C,C;P',
+      'Trades,Data,Order,Equity and Index Options,USD,NVDA250620C00120000,"2025-06-20, 16:20:00",-1,0.00,0.00,0.00,0.00,-500.00,0.00,0.00,C,C;Ex',
+    ].join("\n");
+    const parsedDual = parseCapitalCsv(dualColMultiCsv, "Interactive Brokers", "ibkr-dual-cols.csv");
+    expect(parsedDual.capitalLots).toHaveLength(1);
+    expect(parsedDual.capitalLots[0]?.costBasisCents).toBe(1_000_000);
+    expect(parsedDual.capitalLots[0]?.adjustmentCode).toBeUndefined();
 
     const form8949CodeOCsv = [
       "Symbol,Date Acquired,Date Sold,Proceeds,Cost Basis,Code,Adjustment",

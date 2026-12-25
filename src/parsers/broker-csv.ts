@@ -41,7 +41,7 @@ import {
   PROCEEDS_HEADER_SET,
   reportingBox,
 } from "./broker-dialects.js";
-import { classifyIbkrTradeCode, isZeroOptionAssignmentOrExercise } from "./ibkr-cent-total.js";
+import { classifyIbkrTradeCode, isZeroOptionAssignmentOrExercise, readIbkrTradeCode } from "./ibkr-cent-total.js";
 import { enforceRowsBounds, resolveParserBounds } from "./row-limit.js";
 
 export { type ActiveSection, type CapitalCsvResult, type CapitalRowsOptions, createActiveSection } from "./broker-csv-checks.js";
@@ -217,7 +217,7 @@ export function parseCapitalLotRow(
     throw new Error(`${rowLabel}: unexpected column count`);
   }
   if (normalizeNegativeBasis && active.ibkrTradeCodeCol >= 0) {
-    const rawTradeCode = cell(active.ibkrTradeCodeCol).trim();
+    const rawTradeCode = readIbkrTradeCode(row, active.ibkrTradeCodeCol, active.ibkrCodeCol);
     const codeKind = rawTradeCode ? classifyIbkrTradeCode(rawTradeCode) : "other";
     if (codeKind === "open") {
       warnings.push(`${rowLabel}: skipped IBKR opening trade (${rawTradeCode}; non-taxable acquisition/short open)`);
@@ -288,7 +288,7 @@ export function parseCapitalLotRow(
           : isUndeterminedBoxX
             ? false
             : (coverageFlag ?? (rawNoncovered ? noncoveredCoverageFlag === true : !rawCoverage)));
-    const rawCodes = normalizeNegativeBasis && cols.codes === active.ibkrTradeCodeCol ? "" : cell(cols.codes).trim();
+    const rawCodes = normalizeNegativeBasis && active.ibkrCodeCol >= 0 && cols.codes === active.ibkrCodeCol ? "" : cell(cols.codes).trim();
     let adjustmentCode =
       rawCodes && !/^[-–—]+$/.test(rawCodes) && !OPTIONAL_PLACEHOLDER.test(rawCodes) ? parseAdjustmentCodeFast(rawCodes) : undefined;
     const parsedAdjustmentCents = optionalMoney(cell(cols.adjustment), crypto);
