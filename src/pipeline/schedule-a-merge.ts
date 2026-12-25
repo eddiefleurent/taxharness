@@ -145,8 +145,9 @@ export function mergeScheduleAWithSeeding(args: {
     const explicitIncoming = Math.max(0, sumSafeCents([incomingSaltCents, -args.skippedWithheldCents]));
     return mergeScheduleA(args.base, { ...args.incoming, stateAndLocalTaxesCents: explicitIncoming });
   }
-  const saltDelta = Math.max(0, sumSafeCents([args.mergedWithheldCents, -baseSaltCents]));
-  return mergeScheduleA(args.base, { ...args.incoming, stateAndLocalTaxesCents: saltDelta });
+  const merged = mergeScheduleA(args.base, { ...args.incoming, stateAndLocalTaxesCents: 0 });
+  if (!merged || (merged.stateAndLocalTaxesCents ?? 0) === args.mergedWithheldCents) return merged;
+  return { ...merged, stateAndLocalTaxesCents: args.mergedWithheldCents };
 }
 
 function hasForm1098ScheduleAFields(scheduleA: TaxReturnInputDraft["scheduleA"]): boolean {

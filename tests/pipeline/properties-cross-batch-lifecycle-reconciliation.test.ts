@@ -508,6 +508,31 @@ describe("cross-batch lifecycle reconciliation across all 16 form kinds", () => 
     expect(unmatched.taxInput.form1099Divs).toHaveLength(1);
     expect(unmatched.importWarnings.some((w) => /does not match any original/i.test(w.message))).toBe(true);
   });
+
+  it("lowers auto-seeded Schedule A SALT when a corrected W-2 reduces state withholding", () => {
+    const origW2 = W2Schema.parse({
+      id: "w2-orig",
+      owner: "primary",
+      employer: "Acme Corp",
+      box1WagesCents: 15_000_000,
+      box2FedWithheldCents: 2_500_000,
+      box17StateWithheldCents: 1_000_000,
+      accountLast4: "2025",
+    });
+    const correctedW2 = W2Schema.parse({ ...origW2, id: "w2-corr", box17StateWithheldCents: 600_000, corrected: true });
+    const base = draftOf({
+      filingStatus: "single",
+      w2s: [origW2],
+      scheduleA: { stateAndLocalTaxesCents: 1_000_000, mortgageInterestCents: 1_800_000 },
+    });
+    const merged = mergeDraftBatch(
+      batchOf(base, ["w2-orig.pdf"]),
+      incomingOf(draftOf({ filingStatus: "single", w2s: [correctedW2], scheduleA: { stateAndLocalTaxesCents: 600_000 } }), ["w2-corr.pdf"]),
+    );
+    expect(merged.taxInput.w2s).toHaveLength(1);
+    expect(merged.taxInput.scheduleA?.stateAndLocalTaxesCents).toBe(600_000);
+    expect(merged.taxInput.scheduleA?.mortgageInterestCents).toBe(1_800_000);
+  });
 });
 
 describe("cross-format broker lifecycle reconciliation", () => {
