@@ -11,13 +11,35 @@ function loadTs(): typeof ts {
   return cachedTs;
 }
 
+export type ScannerCategory = "unary-minus" | "float-literal" | "default-params" | "module-constants";
+
+export const ALL_SCANNER_CATEGORIES: readonly ScannerCategory[] = [
+  "unary-minus",
+  "float-literal",
+  "default-params",
+  "module-constants",
+];
+
+export interface AstScanOptions {
+  categories?: ReadonlySet<ScannerCategory>;
+}
+
 export interface DiscoveredFunction {
   name: string;
   kind: "declaration" | "arrow" | "expression";
   exported: boolean;
   start: number;
   end: number;
+  parameters: readonly ts.ParameterDeclaration[];
   body: ts.Node;
+}
+
+export interface DiscoveredConstant {
+  name: string;
+  exported: boolean;
+  start: number;
+  end: number;
+  initializer: ts.Expression;
 }
 
 export interface AstEdit {
@@ -57,6 +79,18 @@ const ROUNDING_SWAPS: Readonly<Record<string, string>> = {
 
 const DECIMAL_INT_RE = /^\d[\d_]*$/;
 const DECIMAL_BIGINT_RE = /^\d[\d_]*n$/;
+const DECIMAL_FLOAT_RE = /^\d[\d_]*\.\d[\d_]*$/;
+
+function formatScaledDecimal(scaled: bigint, decimals: number): string {
+  const scale = 10n ** BigInt(decimals);
+  const whole = scaled / scale;
+  const frac = (scaled % scale).toString().padStart(decimals, "0").replace(/0+$/, "");
+  return `${whole}.${frac.length > 0 ? frac : "0"}`;
+}
+
+function isCategoryEnabled(options: AstScanOptions | undefined, category: ScannerCategory): boolean {
+  return options?.categories === undefined || options.categories.has(category);
+}
 
 export function parseSourceFile(rel: string, source: string): ts.SourceFile {
   const tsMod = loadTs();
@@ -83,6 +117,7 @@ export function discoverTopLevelFunctions(rel: string, source: string, existingS
         exported,
         start: stmt.getStart(sf),
         end: stmt.getEnd(),
+        parameters: stmt.parameters,
         body: stmt.body,
       });
       continue;
@@ -97,6 +132,7 @@ export function discoverTopLevelFunctions(rel: string, source: string, existingS
             exported,
             start: decl.getStart(sf),
             end: decl.getEnd(),
+            parameters: decl.initializer.parameters,
             body: decl.initializer.body,
           });
         } else if (tsMod.isFunctionExpression(decl.initializer)) {
@@ -106,10 +142,34 @@ export function discoverTopLevelFunctions(rel: string, source: string, existingS
             exported,
             start: decl.getStart(sf),
             end: decl.getEnd(),
+            parameters: decl.initializer.parameters,
             body: decl.initializer.body,
           });
         }
       }
+    }
+  }
+  return found;
+}
+
+export function discoverTopLevelConstants(rel: string, source: string, existingSf?: ts.SourceFile): DiscoveredConstant[] {
+  const tsMod = loadTs();
+  const sf = existingSf ?? parseSourceFile(rel, source);
+  const found: DiscoveredConstant[] = [];
+
+  for (const stmt of sf.statements) {
+    if (!tsMod.isVariableStatement(stmt)) continue;
+    const exported = hasExportModifier(tsMod, stmt);
+    for (const decl of stmt.declarationList.declarations) {
+      if (!tsMod.isIdentifier(decl.name) || !decl.initializer) continue;
+      if (tsMod.isArrowFunction(decl.initializer) || tsMod.isFunctionExpression(decl.initializer)) continue;
+      found.push({
+        name: decl.name.text,
+        exported,
+        start: decl.getStart(sf),
+        end: decl.getEnd(),
+        initializer: decl.initializer,
+      });
     }
   }
   return found;
@@ -130,9 +190,11 @@ function mathMethodCall(tsMod: typeof ts, node: ts.CallExpression): string | nul
   return node.expression.name.text;
 }
 
-export function collectAstEdits(sf: ts.SourceFile, source: string, root: ts.Node): AstEdit[] {
+export function collectAstEdits(sf: ts.SourceFile, source: string, root: ts.Node, options?: AstScanOptions): AstEdit[] {
   const tsMod = loadTs();
   const edits: AstEdit[] = [];
+  const enableUnaryMinus = isCategoryEnabled(options, "unary-minus");
+  const enableFloatLiteral = isCategoryEnabled(options, "float-literal");
 
   const visit = (node: ts.Node, inLoopIncrementor = false): void => {
     if (
@@ -247,6 +309,27 @@ export function collectAstEdits(sf: ts.SourceFile, source: string, root: ts.Node
           operator: "unary-not",
         });
       }
+    } else if (enableUnaryMinus && tsMod.isPrefixUnaryExpression(node) && node.operator === tsMod.SyntaxKind.MinusToken) {
+      const parentIsMinus =
+        node.parent !== undefined &&
+        tsMod.isPrefixUnaryExpression(node.parent) &&
+        node.parent.operator === tsMod.SyntaxKind.MinusToken;
+      const isLiteralOperand = tsMod.isNumericLiteral(node.operand) || tsMod.isBigIntLiteral(node.operand);
+      if (!parentIsMinus && !isLiteralOperand) {
+        const start = node.getStart(sf);
+        const operandText = node.operand.getText(sf);
+        const prevChar = source[start - 1] ?? "";
+        const needsParens =
+          /[\w$]/.test(prevChar) ||
+          (prevChar === "-" && operandText.startsWith("-")) ||
+          (prevChar === "+" && operandText.startsWith("+"));
+        edits.push({
+          at: start,
+          before: node.getText(sf),
+          after: needsParens ? `(${operandText})` : operandText,
+          operator: "unary-minus",
+        });
+      }
     } else if (node.kind === tsMod.SyntaxKind.TrueKeyword || node.kind === tsMod.SyntaxKind.FalseKeyword) {
       const isTrue = node.kind === tsMod.SyntaxKind.TrueKeyword;
       edits.push({
@@ -298,6 +381,28 @@ export function collectAstEdits(sf: ts.SourceFile, source: string, root: ts.Node
         edits.push({ at: start, before: raw, after: `${value + 1n}`, operator: "literal+1" });
         if (value > 0n && !inLoopIncrementor) {
           edits.push({ at: start, before: raw, after: `${value - 1n}`, operator: "literal-1" });
+        }
+      } else if (enableFloatLiteral && DECIMAL_FLOAT_RE.test(raw)) {
+        const [intPart = "0", fracPart = "0"] = raw.split(".");
+        const cleanInt = intPart.replaceAll("_", "");
+        const cleanFrac = fracPart.replaceAll("_", "");
+        const decimals = cleanFrac.length;
+        const scale = 10n ** BigInt(decimals);
+        const scaled = BigInt(cleanInt) * scale + BigInt(cleanFrac);
+        const start = node.getStart(sf);
+        edits.push({
+          at: start,
+          before: raw,
+          after: formatScaledDecimal(scaled + 1n, decimals),
+          operator: "float+step",
+        });
+        if (scaled > 0n && !inLoopIncrementor) {
+          edits.push({
+            at: start,
+            before: raw,
+            after: formatScaledDecimal(scaled - 1n, decimals),
+            operator: "float-step",
+          });
         }
       }
     } else if (tsMod.isBigIntLiteral(node)) {
