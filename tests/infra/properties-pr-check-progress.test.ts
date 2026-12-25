@@ -128,6 +128,6 @@ describe("pr-check progress and bounded concurrency", () => {
     const workflow = parse(readFileSync(join(process.cwd(), ".github/workflows/ci.yml"), "utf8")) as {
       jobs: Record<string, { "timeout-minutes"?: number }>;
     };
-    expect(workflow.jobs["pr-check"]?.["timeout-minutes"]).toBeGreaterThanOrEqual(30);
+    expect(workflow.jobs["pr-check"]?.["timeout-minutes"]).toBeGreaterThanOrEqual(45);
   });
 });

@@ -399,6 +399,30 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
     rel: "src/tax/form-collection-expansion.ts",
     slice: ["extraForms.formCollectionExpansion"],
   },
+  {
+    rel: "src/tax/charitable-gifts.ts",
+    slice: ["extraForms.charitableGifts"],
+  },
+  {
+    rel: "src/tax/health-exclusions.ts",
+    slice: ["extraForms.healthExclusions"],
+  },
+  {
+    rel: "src/tax/qcd.ts",
+    slice: ["extraForms.qcd"],
+  },
+  {
+    rel: "src/tax/state-tax-refund.ts",
+    slice: ["extraForms.stateTaxRefund"],
+  },
+  {
+    rel: "src/tax/statutory-exclusions.ts",
+    slice: ["extraForms.statutoryExclusions"],
+  },
+  {
+    rel: "src/tax/dependent-credits.ts",
+    slice: ["worksheets.dependent", "extraForms.dependentCredits"],
+  },
 ];
 
 export function resolveTargetCategories(

@@ -548,7 +548,7 @@ export const EQUIVALENT_MUTANTS: Readonly<Record<string, string>> = Object.fromE
 
 export const EQUIVALENCE_CATEGORY_CEILINGS = {
   "js-sort-quirk": 22,
-  "year-table-coincidence": 33,
+  "year-table-coincidence": 34,
 } as const;
 
 export function checkEquivalenceCategoryCeilings(

@@ -97,8 +97,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
-    timeout-minutes: 30
+        shard: [1, 2, 3, 4, 5, 6]
+    timeout-minutes: 45
     permissions:
       contents: read
     env:
