@@ -237,6 +237,10 @@ describe("pr-check path triggers", () => {
       "src/parsers/zip.ts",
       "src/tax/engine.ts",
       "src/tax/core/info-return-totals.ts",
+      "src/ui/draft/return-merge.ts",
+      "src/mcp/ingest/merge.ts",
+      "src/mcp/workspace/merge.ts",
+      "src/workspace/three-way-merge.ts",
     ];
     for (const file of triggers) {
       const plan = planPrCheck({ base: "origin/main", changed: [file], root: workspace([file]) });
@@ -245,6 +249,15 @@ describe("pr-check path triggers", () => {
       expect(gate.commands, file).toEqual([{ command: "bun", args: ["scripts/verify/run-formal-z3.ts", "--spec", "source-conservation"] }]);
       expect(filterPlanByMode(plan, "gates").steps.some((candidate) => candidate.name === "formal-source-conservation")).toBe(true);
       expect(filterPlanByMode(plan, "tests").steps.some((candidate) => candidate.name === "formal-source-conservation")).toBe(false);
+    }
+    for (const file of [
+      "src/ui/draft/return-merge.ts",
+      "src/mcp/ingest/merge.ts",
+      "src/mcp/workspace/merge.ts",
+      "formal/conservation/conservation-registry.ts",
+    ]) {
+      const plan = planPrCheck({ base: "origin/main", changed: [file], root: workspace([file]) });
+      expect(step(plan, "formal-return-merge").skipped, file).toBe(false);
     }
     expect(laneForStep("formal-source-conservation")).toBe("checks");
 
