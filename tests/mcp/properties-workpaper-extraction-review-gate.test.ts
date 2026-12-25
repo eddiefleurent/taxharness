@@ -166,6 +166,8 @@ describe("workpaper export extraction review gate", () => {
           expect(blockedMcp.payload.invariants).toEqual([]);
           const mcpReasons = blockedMcp.payload.reasons as Array<{ code: string; message: string }>;
           expect(mcpReasons.some((reason) => reason.code === "EXTRACTION_NEEDS_REVIEW")).toBe(true);
+          const mcpManualSteps = blockedMcp.payload.manualSteps as Array<{ code: string; message: string }>;
+          expect(mcpManualSteps.some((step) => step.code === "EXTRACTION_NEEDS_REVIEW")).toBe(true);
           for (const secret of secrets) expect(JSON.stringify(blockedMcp.payload)).not.toContain(secret);
           expect(existsSync(outOmitted)).toBe(false);
 
@@ -178,6 +180,7 @@ describe("workpaper export extraction review gate", () => {
           });
           expect(blockedFalse.isError).toBe(true);
           expect(blockedFalse.payload.status).toBe("draft");
+          expect(blockedFalse.payload.manualSteps).toEqual(mcpManualSteps);
           expect(existsSync(outFalseDir)).toBe(false);
 
           if (mode === "full") {
@@ -192,10 +195,15 @@ describe("workpaper export extraction review gate", () => {
             expect(blockedTrue.payload.status).toBe("draft");
             const trueReasons = blockedTrue.payload.reasons as Array<{ code: string }>;
             expect(trueReasons.some((reason) => reason.code === "EXTRACTION_NEEDS_REVIEW")).toBe(true);
+            const trueManualSteps = blockedTrue.payload.manualSteps as Array<{ code: string }>;
+            expect(trueManualSteps.some((step) => step.code === "EXTRACTION_NEEDS_REVIEW")).toBe(true);
             expect(existsSync(outTrue)).toBe(false);
           }
 
-          assertBlockedHttpResponse(await callHttp(root, "POST", `/api/hub/workspaces/${entry.workspaceId}/workpaper`, { mode }), secrets);
+          const blockedHttp = await callHttp(root, "POST", `/api/hub/workspaces/${entry.workspaceId}/workpaper`, { mode });
+          assertBlockedHttpResponse(blockedHttp, secrets);
+          expect(blockedMcp.payload.reasons).toEqual((blockedHttp.payload as Record<string, unknown>).reasons);
+          expect(blockedMcp.payload.manualSteps).toEqual((blockedHttp.payload as Record<string, unknown>).manualSteps);
           assertBlockedHttpResponse(
             await callHttp(root, "POST", `/api/hub/workspaces/${entry.workspaceId}/workpaper`, { mode, includeFilingPacket: false }),
             secrets,
@@ -368,6 +376,8 @@ describe("workpaper export extraction review gate", () => {
 
     const blockedHttp = await callHttp(root, "POST", `/api/hub/workspaces/${entry.workspaceId}/workpaper`, { mode: "full" });
     assertBlockedHttpResponse(blockedHttp, secrets);
+    expect(blockedMcp.payload.reasons).toEqual((blockedHttp.payload as Record<string, unknown>).reasons);
+    expect(blockedMcp.payload.manualSteps).toEqual((blockedHttp.payload as Record<string, unknown>).manualSteps);
     const httpReasons = (blockedHttp.payload as { reasons: Array<{ code: string; message: string }> }).reasons;
     expect(httpReasons.find((reason) => reason.code === "EXTRACTION_NEEDS_REVIEW")?.message).toContain("600 extraction findings");
 

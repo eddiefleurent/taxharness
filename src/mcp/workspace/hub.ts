@@ -304,6 +304,7 @@ async function exportWorkpaper(args: Record<string, unknown>, root: string): Pro
           reviewGate.invariants.length > 0 ? "Export blocked: unresolved tax invariants." : "Export blocked: return is not filing-ready.",
         status: reviewGate.readiness.status,
         reasons: reviewGate.readiness.reasons,
+        manualSteps: reviewGate.readiness.manualSteps,
         invariants: reviewGate.invariants,
       },
       true,
