@@ -46,7 +46,7 @@ export function reviewFindingsForW2s(
     const label = `${page.filename}, ${location}`;
     const countOnly =
       !page.extractionFailure &&
-      page.triage.formType === "w2" &&
+      page.triage?.formType === "w2" &&
       page.recordsExtracted > 0 &&
       !page.receipts?.hardFail &&
       !page.judge?.error &&

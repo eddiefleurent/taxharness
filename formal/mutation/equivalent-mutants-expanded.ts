@@ -182,4 +182,10 @@ export const EQUIVALENT_MUTANTS_EXPANDED: Readonly<Record<string, EquivalenceEnt
     mathEntry("hasRollover only gates an early return; without a positive replacement cost every lot takes the replacementCostCents <= 0 branch, so the results.length === 0 return yields the same lots, undefined summary, and empty warnings"),
   ["src/tax/section-1045.ts|applySection1045ToLots|const hasRollover = lots.some((lot) => (lot.section1045RolloverCostCents ?? 0) > 0);|>->>=#1"]:
     mathEntry("hasRollover only gates an early return; without a positive replacement cost every lot takes the replacementCostCents <= 0 branch, so the results.length === 0 return yields the same lots, undefined summary, and empty warnings"),
+  ["src/tax/section-83i.ts|section83iElectionTimely|if (electionDay === undefined || acquiredDay === undefined) return false;|||->&&#1"]: mathEntry(
+    "when exactly one day is undefined, delta is NaN and both window comparisons are false, returning the same false as the guard",
+  ),
+  ["src/tax/section-83i.ts|section83iW2Warnings|: electionDay < acquiredDay|<-><=#1"]: mathEntry(
+    "this branch is only reached for an untimely election with both days defined, so delta is never 0 and < matches <=",
+  ),
 };
