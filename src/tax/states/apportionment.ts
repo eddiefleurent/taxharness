@@ -182,31 +182,53 @@ export function calculateApportionedStateReturns(
     drafts.push(buildApportionmentDraftRow(recip, ratio, scoped, base, state, modules[index], federal, math));
     draftEntryIndices.push(index);
   }
+  const recalculateDraftWithOstc = (draftIdx: number, confirmedSources: ReadonlySet<FilingStateCode>) => {
+    const existingRow = drafts[draftIdx];
+    const entryIndex = draftEntryIndices[draftIdx];
+    if (!existingRow || entryIndex === undefined) return;
+    const recip = reciprocity[entryIndex];
+    const mod = modules[entryIndex];
+    if (!recip || !mod) return;
+    const calcInput = withConfirmedOstcStates(
+      input.state === "none" ? { ...input, state: existingRow.entry.state } : input,
+      confirmedSources,
+    );
+    const nextBase = mod.calculate(calcInput, federal, math);
+    const nextRatio = resolveRatio(recip.entry, federal, nextBase) ?? existingRow.ratio;
+    ratios[entryIndex] = nextRatio;
+    const scoped = { ...input, state: existingRow.entry.state };
+    drafts[draftIdx] = buildApportionmentDraftRow(recip, nextRatio, scoped, nextBase, nextBase.state, mod, federal, math);
+  };
   let ptetOstcWarnings = new Map<FilingStateCode, EngineWarning[]>();
   let creditsByState = computeOtherStateTaxCredits(ostcDraftRows(drafts, input, math), input, federal, math, ptetOstcWarnings);
   const confirmedOstcByState = collectConfirmedOstcPtetStates(drafts, creditsByState, input, math);
   if (confirmedOstcByState.size > 0) {
+    const pass1Drafts = [...drafts];
+    const pass1Ratios = [...ratios];
     for (let draftIdx = 0; draftIdx < drafts.length; draftIdx++) {
-      const existingRow = drafts[draftIdx];
-      const entryIndex = draftEntryIndices[draftIdx];
-      if (!existingRow || entryIndex === undefined) continue;
-      const confirmedSources = confirmedOstcByState.get(existingRow.entry.state);
-      if (!confirmedSources) continue;
-      const recip = reciprocity[entryIndex];
-      const mod = modules[entryIndex];
-      if (!recip || !mod) continue;
-      const calcInput = withConfirmedOstcStates(
-        input.state === "none" ? { ...input, state: existingRow.entry.state } : input,
-        confirmedSources,
-      );
-      const nextBase = mod.calculate(calcInput, federal, math);
-      const nextRatio = resolveRatio(recip.entry, federal, nextBase) ?? existingRow.ratio;
-      ratios[entryIndex] = nextRatio;
-      const scoped = { ...input, state: existingRow.entry.state };
-      drafts[draftIdx] = buildApportionmentDraftRow(recip, nextRatio, scoped, nextBase, nextBase.state, mod, federal, math);
+      const stateCode = drafts[draftIdx]?.entry.state;
+      const confirmedSources = stateCode ? confirmedOstcByState.get(stateCode) : undefined;
+      if (confirmedSources) recalculateDraftWithOstc(draftIdx, confirmedSources);
     }
     ptetOstcWarnings = new Map<FilingStateCode, EngineWarning[]>();
     creditsByState = computeOtherStateTaxCredits(ostcDraftRows(drafts, input, math), input, federal, math, ptetOstcWarnings);
+    const postPass2Confirmed = collectConfirmedOstcPtetStates(drafts, creditsByState, input, math);
+    for (let draftIdx = 0; draftIdx < drafts.length; draftIdx++) {
+      const stateCode = drafts[draftIdx]?.entry.state;
+      const entryIndex = draftEntryIndices[draftIdx];
+      const priorSources = stateCode ? confirmedOstcByState.get(stateCode) : undefined;
+      if (!stateCode || entryIndex === undefined || !priorSources) continue;
+      const remaining = postPass2Confirmed.get(stateCode);
+      if (!remaining) {
+        const priorDraft = pass1Drafts[draftIdx];
+        if (priorDraft) drafts[draftIdx] = priorDraft;
+        ratios[entryIndex] = pass1Ratios[entryIndex];
+        confirmedOstcByState.delete(stateCode);
+      } else if (remaining.size < priorSources.size || [...priorSources].some((s) => !remaining.has(s))) {
+        confirmedOstcByState.set(stateCode, remaining);
+        recalculateDraftWithOstc(draftIdx, remaining);
+      }
+    }
   }
   const multiStateWarnings = [...allocationWarnings(entries, ratios), ...otherStateCreditWarnings(entries, { wageOnly }), ...draftWarnings];
   const warnings: EngineWarning[] = [...multiStateWarnings];

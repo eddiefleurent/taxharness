@@ -222,6 +222,36 @@ describe("Part-year sourced income only absorbs the state's own PTET add-back", 
       { numRuns: 15 },
     );
   });
+
+  it("reverts a Pass 2 out-of-state PTET add-back if the enlarged part-year denominator eliminates the Pass 1 ratio-overlap OSTC", () => {
+    const result = calculateReturn({
+      taxYear: 2025,
+      filingStatus: "single",
+      roundingMode: "cents",
+      state: "IL",
+      w2s: [{ id: "w1", owner: "primary", employer: "Acme", state: "IL", box1WagesCents: 10_000_000, box2FedWithheldCents: 0 }],
+      k1s: [
+        {
+          entityName: "Prairie Empire LLC",
+          entityType: "P",
+          nonpassiveIncomeCents: 20_000_000,
+          ptetElections: [
+            { state: "IL", entityPtetPaidCents: 100_000, ownerCreditCents: 100_000 },
+            { state: "NY", entityPtetPaidCents: 1_029_636, ownerCreditCents: 1_029_636 },
+          ],
+        },
+      ],
+      partYearStates: [
+        { state: "IL", residency: "part_year", stateSourceIncomeCents: 14_734_971 },
+        { state: "NY", residency: "part_year", stateSourceIncomeCents: 14_734_971 },
+      ],
+    });
+    const il = result.stateReturns?.find((row) => row.code === "IL");
+    expect(il?.otherStateTaxCreditCents).toBe(0);
+    expect(il?.outOfStatePtetAddbackCents).toBeUndefined();
+    expect(il?.inStatePtetAddbackCents).toBe(100_000);
+    expect(Math.abs((il?.apportionmentRatio ?? -1) - (14_734_971 + 100_000) / (30_000_000 + 100_000))).toBeLessThanOrEqual(0.0005);
+  });
 });
 
 describe("CT in-state PTET omits individual add-back while MA preserves entity-level gross-up from federal K-1", () => {

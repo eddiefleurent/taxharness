@@ -296,40 +296,61 @@ describe("Colorado, Connecticut, and Minnesota state AMT", () => {
     }
   });
 
-  it("includes Connecticut Schedule 1 additions (PTET and out-of-state muni interest) in Form CT-6251 AMT", () => {
+  const expectedCtMinTax2025 = (filingStatus: "single" | "mfj", adjustedAmtiCents: number) => {
     const roundDollar = (cents: number) => Math.round(cents / 100) * 100;
-    const expectedCtMinTax2025 = (filingStatus: "single" | "mfj", adjustedAmtiCents: number) => {
-      const baseExemption = filingStatus === "mfj" ? 13_700_000 : 8_810_000;
-      const phaseoutStart = filingStatus === "mfj" ? 125_270_000 : 62_635_000;
-      const bracket28Start = 23_910_000;
-      const reduction = roundDollar(Math.max(0, adjustedAmtiCents - phaseoutStart) * 0.25);
-      const exemption = Math.max(0, baseExemption - reduction);
-      const excess = Math.max(0, adjustedAmtiCents - exemption);
-      const tmt = roundDollar(Math.min(excess, bracket28Start) * 0.26 + Math.max(0, excess - bracket28Start) * 0.28);
-      return Math.min(roundDollar(tmt * 0.19), roundDollar(adjustedAmtiCents * 0.055));
-    };
+    const baseExemption = filingStatus === "mfj" ? 13_700_000 : 8_810_000;
+    const phaseoutStart = filingStatus === "mfj" ? 125_270_000 : 62_635_000;
+    const reduction = roundDollar(Math.max(0, adjustedAmtiCents - phaseoutStart) * 0.25);
+    const excess = Math.max(0, adjustedAmtiCents - Math.max(0, baseExemption - reduction));
+    const tmt = roundDollar(Math.min(excess, 23_910_000) * 0.26 + Math.max(0, excess - 23_910_000) * 0.28);
+    return Math.min(roundDollar(tmt * 0.19), roundDollar(adjustedAmtiCents * 0.055));
+  };
+  const ctOosPtetExtra = (ptetCents: number): Partial<TaxReturnInputDraft> => ({
+    k1s: [
+      {
+        entityName: "Garden Partners LLC",
+        entityType: "P",
+        nonpassiveIncomeCents: 10_000_000,
+        ptetElections: [{ state: "NJ", entityPtetPaidCents: ptetCents, ownerCreditCents: ptetCents }],
+      },
+    ],
+    partYearStates: [
+      { state: "CT", residency: "full_year", otherStateCredits: [{ otherState: "NJ", doubleTaxedIncomeCents: 10_000_000 }] },
+      { state: "NJ", residency: "nonresident", stateSourceIncomeCents: 10_000_000 },
+    ],
+  });
+  const ctRowOf = (res: ReturnType<typeof calculateReturn>) => res.stateReturns?.find((entry) => entry.code === "CT") ?? res.state;
+  const rowLine = (row: ReturnType<typeof ctRowOf>, line: string) => row.lines.find((item) => item.line === line)?.amountCents ?? 0;
+  const ctTaxBeforeOstc = (res: ReturnType<typeof calculateReturn>) =>
+    res.stateReturns?.find((entry) => entry.code === "CT")?.apportionedTaxBeforeCreditsCents ?? res.state.totalTaxCents;
 
+  it("includes Connecticut Schedule 1 additions (PTET and out-of-state muni interest) in Form CT-6251 AMT", () => {
     const baseline = calculateReturn(stateReturn("CT", 2025, "single", 150_000, { isoBargainElementCents: 25_000_000 }));
 
     const ptetAddbackCents = 4_000_000;
-    const ptetK1 = [
-      {
-        entityName: "Nutmeg Partners LLC",
-        entityType: "P" as const,
-        nonpassiveIncomeCents: 0,
-        ptetElections: [{ state: "CT" as const, entityPtetPaidCents: ptetAddbackCents, ownerCreditCents: 3_500_000 }],
-      },
-    ];
-    const ctPtet = calculateReturn(stateReturn("CT", 2025, "single", 150_000, { isoBargainElementCents: 25_000_000, k1s: ptetK1 }));
-    const ctPtetRegular = calculateReturn(stateReturn("CT", 2025, "single", 150_000, { k1s: ptetK1 }));
-    const ctPtetRegTaxBeforeCredit = sumSafeCents([ctPtetRegular.state.totalTaxCents, ctPtetRegular.state.ptetCreditAppliedCents ?? 0]);
-    const ptetFedAmti = ctPtet.federal.form6251?.amtiCents ?? 0;
-    const expectedPtetMinTax = expectedCtMinTax2025("single", sumSafeCents([ptetFedAmti, ptetAddbackCents]));
-    expect(stateLine(ctPtet, "PTET-ADD")).toBe(ptetAddbackCents);
-    expect(stateLine(ctPtet, "CT-6251")).toBe(Math.max(0, sumSafeCents([expectedPtetMinTax, -ctPtetRegTaxBeforeCredit])));
-    expect(sumSafeCents([ctPtet.state.totalTaxCents, ctPtet.state.ptetCreditAppliedCents ?? 0])).toBeGreaterThan(
-      baseline.state.totalTaxCents,
+    const ctInStatePtet = calculateReturn(
+      stateReturn("CT", 2025, "single", 150_000, {
+        isoBargainElementCents: 25_000_000,
+        k1s: [
+          {
+            entityName: "Nutmeg Partners LLC",
+            entityType: "P",
+            nonpassiveIncomeCents: 0,
+            ptetElections: [{ state: "CT", entityPtetPaidCents: ptetAddbackCents, ownerCreditCents: 3_500_000 }],
+          },
+        ],
+      }),
     );
+    expect(stateLine(ctInStatePtet, "PTET-ADD")).toBe(0);
+    expect(stateLine(ctInStatePtet, "CT-6251")).toBe(stateLine(baseline, "CT-6251"));
+
+    const oosPtetExtra = ctOosPtetExtra(ptetAddbackCents);
+    const ctPtet = calculateReturn(stateReturn("CT", 2025, "single", 150_000, { isoBargainElementCents: 25_000_000, ...oosPtetExtra }));
+    const ctPtetRegular = calculateReturn(stateReturn("CT", 2025, "single", 150_000, oosPtetExtra));
+    const ctPtetRow = ctRowOf(ctPtet);
+    const expectedPtetMinTax = expectedCtMinTax2025("single", sumSafeCents([ctPtet.federal.form6251?.amtiCents ?? 0, ptetAddbackCents]));
+    expect(rowLine(ctPtetRow, "PTET-OOS-ADD")).toBe(ptetAddbackCents);
+    expect(rowLine(ctPtetRow, "CT-6251")).toBe(Math.max(0, sumSafeCents([expectedPtetMinTax, -ctTaxBeforeOstc(ctPtetRegular)])));
     expect(ctPtet.invariants).toEqual([]);
 
     const muniAddbackCents = 5_000_000;
@@ -362,19 +383,16 @@ describe("Colorado, Connecticut, and Minnesota state AMT", () => {
       { id: "t-us", payer: "Treasury", box1InterestCents: 0, box3UsTreasuryInterestCents: treasuryCents },
     ];
     const ctCombined = calculateReturn(
-      stateReturn("CT", 2025, "single", 150_000, { isoBargainElementCents: 25_000_000, k1s: ptetK1, form1099Ints: combinedInts }),
+      stateReturn("CT", 2025, "single", 150_000, { isoBargainElementCents: 25_000_000, ...oosPtetExtra, form1099Ints: combinedInts }),
     );
-    const ctCombinedRegular = calculateReturn(stateReturn("CT", 2025, "single", 150_000, { k1s: ptetK1, form1099Ints: combinedInts }));
-    const ctCombinedRegBeforeCredit = sumSafeCents([
-      ctCombinedRegular.state.totalTaxCents,
-      ctCombinedRegular.state.ptetCreditAppliedCents ?? 0,
-    ]);
-    const combinedFedAmti = ctCombined.federal.form6251?.amtiCents ?? 0;
+    const ctCombinedRegular = calculateReturn(stateReturn("CT", 2025, "single", 150_000, { ...oosPtetExtra, form1099Ints: combinedInts }));
     const expectedCombinedMinTax = expectedCtMinTax2025(
       "single",
-      sumSafeCents([combinedFedAmti, ptetAddbackCents, muniAddbackCents, -treasuryCents]),
+      sumSafeCents([ctCombined.federal.form6251?.amtiCents ?? 0, ptetAddbackCents, muniAddbackCents, -treasuryCents]),
     );
-    expect(stateLine(ctCombined, "CT-6251")).toBe(Math.max(0, sumSafeCents([expectedCombinedMinTax, -ctCombinedRegBeforeCredit])));
+    expect(rowLine(ctRowOf(ctCombined), "CT-6251")).toBe(
+      Math.max(0, sumSafeCents([expectedCombinedMinTax, -ctTaxBeforeOstc(ctCombinedRegular)])),
+    );
     expect(ctCombined.invariants).toEqual([]);
   });
 
@@ -423,7 +441,6 @@ describe("Colorado, Connecticut, and Minnesota state AMT", () => {
   });
 
   it("property: Connecticut Form CT-6251 matches statutory oracle with Schedule 1 additions", () => {
-    const roundDollar = (cents: number) => Math.round(cents / 100) * 100;
     runProperty({
       name: "CT_AMT_SCHEDULE_1_ADDITIONS",
       runs: 25,
@@ -439,39 +456,24 @@ describe("Colorado, Connecticut, and Minnesota state AMT", () => {
         const ptetCents = ptetAddback * 100;
         const muniCents = muniAddback * 100;
         const extra: Partial<TaxReturnInputDraft> = {
-          ...(ptetCents > 0
-            ? {
-                k1s: [
-                  {
-                    entityName: "Synthetic CT LLC",
-                    entityType: "P",
-                    nonpassiveIncomeCents: 0,
-                    ptetElections: [{ state: "CT", entityPtetPaidCents: ptetCents, ownerCreditCents: 0 }],
-                  },
-                ],
-              }
-            : {}),
+          ...(ptetCents > 0 ? ctOosPtetExtra(ptetCents) : {}),
           ...(muniCents > 0
             ? { form1099Ints: [{ id: "m-ny", payer: "NY Muni", box1InterestCents: 0, box8TaxExemptInterestCents: muniCents, state: "NY" }] }
             : {}),
         };
         const withAmt = calculateReturn(stateReturn("CT", 2025, status, wages, { ...extra, isoBargainElementCents: iso * 100 }));
         const regular = calculateReturn(stateReturn("CT", 2025, status, wages, extra));
-        const noAdditions = calculateReturn(stateReturn("CT", 2025, status, wages, { isoBargainElementCents: iso * 100 }));
+        const noAdditions = calculateReturn(
+          stateReturn("CT", 2025, status, wages, {
+            ...(ptetCents > 0 ? { k1s: [{ entityName: "Garden Partners LLC", entityType: "P", nonpassiveIncomeCents: 10_000_000 }] } : {}),
+            isoBargainElementCents: iso * 100,
+          }),
+        );
+        const adjustedAmti = sumSafeCents([withAmt.federal.form6251?.amtiCents ?? 0, ptetCents, muniCents]);
+        const expectedAmt = Math.max(0, sumSafeCents([expectedCtMinTax2025(status, adjustedAmti), -ctTaxBeforeOstc(regular)]));
 
-        const fedAmti = withAmt.federal.form6251?.amtiCents ?? 0;
-        const adjustedAmti = sumSafeCents([fedAmti, ptetCents, muniCents]);
-        const baseExemption = status === "mfj" ? 13_700_000 : 8_810_000;
-        const phaseoutStart = status === "mfj" ? 125_270_000 : 62_635_000;
-        const reduction = roundDollar(Math.max(0, adjustedAmti - phaseoutStart) * 0.25);
-        const exemption = Math.max(0, baseExemption - reduction);
-        const excess = Math.max(0, adjustedAmti - exemption);
-        const tmt = roundDollar(Math.min(excess, 23_910_000) * 0.26 + Math.max(0, excess - 23_910_000) * 0.28);
-        const ctMinTax = Math.min(roundDollar(tmt * 0.19), roundDollar(adjustedAmti * 0.055));
-        const expectedAmt = Math.max(0, sumSafeCents([ctMinTax, -regular.state.totalTaxCents]));
-
-        expect(stateLine(withAmt, "CT-6251")).toBe(expectedAmt);
-        expect(withAmt.state.totalTaxCents).toBeGreaterThanOrEqual(noAdditions.state.totalTaxCents);
+        expect(rowLine(ctRowOf(withAmt), "CT-6251")).toBe(expectedAmt);
+        expect(ctTaxBeforeOstc(withAmt)).toBeGreaterThanOrEqual(noAdditions.state.totalTaxCents);
         expect(withAmt.invariants).toEqual([]);
       },
     });
