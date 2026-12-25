@@ -32,6 +32,13 @@ const WINDOW_DETAILS = [
   ") more than 30 days after acquiredDate (",
 ];
 
+function windowWarningDetail(warnings) {
+  if (warnings.length === 0) return 0;
+  const [{ code, message }] = warnings;
+  const index = WINDOW_DETAILS.findIndex((detail) => message.includes(detail));
+  return warnings.length === 1 && code === "SECTION_83I_ELECTION_WINDOW_EXCEEDED" && index >= 0 ? 1 + index : -1;
+}
+
 function evalSection83iElection({ plan, dates }) {
   const fact = {
     lotId: "lot-1",
@@ -42,10 +49,9 @@ function evalSection83iElection({ plan, dates }) {
   };
   const lot = { dateAcquired: dates.lotAcquired ?? undefined, dateSold: dates.sold ?? undefined };
   const warnings = section83iW2Warnings(0, 0, [fact], new Map([["lot-1", lot.dateAcquired]]));
-  const found = warnings.find((w) => w.code === "SECTION_83I_ELECTION_WINDOW_EXCEEDED");
   return {
     equityIncomeThisYear: equityIncomeThisYear(fact, lot),
-    windowWarningDetail: found ? 1 + WINDOW_DETAILS.findIndex((detail) => found.message.includes(detail)) : 0,
+    windowWarningDetail: windowWarningDetail(warnings),
   };
 }
 
