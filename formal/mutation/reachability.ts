@@ -342,6 +342,10 @@ export const REPLAY_SECTION_ROOTS: Readonly<Record<string, readonly string[]>> =
   "extraForms.involuntaryConversion": ["src/tax/involuntary-conversion.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
   "extraForms.section1045": ["src/tax/section-1045.ts"],
   "extraForms.section83i": ["src/tax/section-83i.ts"],
+  "extraForms.carryoverCredits": ["src/tax/carryover-credits.ts"],
+  "extraForms.form1116Resolution": ["src/tax/form-1116-baskets.ts", "src/tax/form-1116-warnings.ts"],
+  "extraForms.form5695Credits": ["src/tax/form-5695.ts"],
+  "extraForms.householdEstimateParams": ["src/tax/schedule-h.ts", "src/tax/core/params.ts"],
 };
 
 const SLOW_SECTIONS = new Set(["extraForms.form8960", "extraForms.creditWaterfall", "extraForms.nolCarryforward"]);

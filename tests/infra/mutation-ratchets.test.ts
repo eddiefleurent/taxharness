@@ -244,6 +244,15 @@ describe("probe ceilings, Z3-replay ratchets, and equivalence tiers", () => {
     expect(healthErrors).toHaveLength(1);
     expect(healthErrors[0]).toContain("qcdSplitInterestCapCents === 1");
 
+    const form5695Failures = (year: 2024 | 2026, override: Partial<(typeof breaks)[2026]["form5695"]>) => {
+      const changed = { ...breaks, [year]: { ...breaks[year], form5695: { ...breaks[year].form5695, ...override } } };
+      return checkYearTableCoincidences(shipped, EQUIVALENT_MUTANT_ENTRIES, undefined, changed).map((e) => /form5695 [^)]*/.exec(e)?.[0]);
+    };
+    expect(form5695Failures(2024, { partIRatePercent: 50 })).toEqual(["form5695 uses a 50 percent rate"]);
+    expect(form5695Failures(2024, { partIIRatePercent: 1 })).toEqual(["form5695 uses a 1 percent rate"]);
+    expect(form5695Failures(2024, { partIIActive: false })).toEqual(Array(2).fill("form5695 Part II is inactive before 2026"));
+    expect(form5695Failures(2026, { partICarryforwardAllowed: false })).toEqual(["form5695 denies the Part I carryforward"]);
+
     const brokenIraLimit = { ...breaks, 2026: { ...breaks[2026], ira: { ...breaks[2026].ira, contributionLimitCents: 3_500_000 } } };
     const iraErrors = checkYearTableCoincidences(shipped, EQUIVALENT_MUTANT_ENTRIES, undefined, brokenIraLimit);
     expect(iraErrors).toHaveLength(1);
