@@ -334,6 +334,8 @@ describe("Structured warning targets and fallback registry", () => {
       ["SCHEDULE_2_LINE_23", "review-section-breaks"],
       ["SCHEDULE_3_LINE_20", "review-section-breaks"],
       ["SCHEDULE_3_LINE_31", "review-section-dependents"],
+      ["TERRITORY_EXCLUSION_MAGI_CONFLICT", "review-section-advanced-forms"],
+      ["TERRITORY_EXCLUSION_SOURCE_UNCONFIRMED", "review-section-advanced-forms"],
       ["FORM_4562_SCHEDULE_E_UNLINKED_DEPRECIATION", "review-section-breaks-form4562"],
       ["FORM_4562_FUTURE_CODE", "review-section-breaks-form4562"],
       ["FORM_6252_INSTALLMENT_LOSS_INELIGIBLE", "review-section-breaks-form6252"],
