@@ -6,6 +6,7 @@ const MAX_DICT_SCAN_BUDGET = MAX_DICT_SCAN_BYTES * 4;
 export interface ParsedDictInfo {
   filterRef?: string;
   filters: string[];
+  filterIsArray?: boolean;
   filterInvalid: boolean;
   length: number | null;
   lengthRef: string | null;
@@ -146,12 +147,12 @@ function readDirectIntArray(bytes: Uint8Array, offset: number, limit: number): {
     i = num.end;
   }
 }
-function readFilterValue(bytes: Uint8Array, offset: number, limit: number): { filters: string[]; end: number } | null {
+function readFilterValue(bytes: Uint8Array, offset: number, limit: number): { filters: string[]; isArray: boolean; end: number } | null {
   let i = skipWsAndComments(bytes, offset, limit);
   if (i >= limit) return null;
   if (bytes[i] === SLASH) {
     const parsed = readPdfName(bytes, i, limit);
-    return parsed ? { filters: [parsed.name], end: parsed.end } : null;
+    return parsed ? { filters: [parsed.name], isArray: false, end: parsed.end } : null;
   }
   if (bytes[i] !== LBRACKET) return null;
   i += 1;
@@ -159,7 +160,7 @@ function readFilterValue(bytes: Uint8Array, offset: number, limit: number): { fi
   for (;;) {
     i = skipWsAndComments(bytes, i, limit);
     if (i >= limit) return null;
-    if (bytes[i] === RBRACKET) return { filters, end: i + 1 };
+    if (bytes[i] === RBRACKET) return { filters, isArray: true, end: i + 1 };
     if (bytes[i] !== SLASH || filters.length >= MAX_FILTER_ARRAY_LEN) return null;
     const parsed = readPdfName(bytes, i, limit);
     if (!parsed) return null;
@@ -322,7 +323,10 @@ function setField<K extends keyof ParsedDictInfo>(info: ParsedDictInfo, field: K
 function parseTrackedValue(bytes: Uint8Array, key: string, valStart: number, limit: number, info: ParsedDictInfo, dup: boolean): number {
   if (key === "Filter") {
     const filter = dup ? null : readFilterValue(bytes, valStart, limit);
-    if (filter) return setField(info, "filters", filter.filters, filter.end);
+    if (filter) {
+      info.filterIsArray = filter.isArray;
+      return setField(info, "filters", filter.filters, filter.end);
+    }
     const ref = dup ? null : readIndirectRef(bytes, valStart, limit);
     if (ref) return setField(info, "filterRef", ref.ref, ref.end);
     info.filterInvalid = true;
