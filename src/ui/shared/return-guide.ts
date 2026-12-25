@@ -299,5 +299,18 @@ export function txfManualSteps(input: TaxReturnInputDraft, result: TaxCalculatio
     }
     manual.push(step);
   }
+  const includesSpouse = input.filingStatus === undefined || input.filingStatus === "mfj";
+  const section199aCents = sumSafeCents(
+    (input.form1099Divs ?? [])
+      .filter((form) => includesSpouse || form.owner !== "spouse")
+      .map((form) => Math.max(0, form.section199aDividendsCents ?? 0)),
+  );
+  if (section199aCents > 0) {
+    manual.push({
+      key: "form-1099-div-199a",
+      title: "1099-DIV Box 5 Section 199A dividends",
+      body: `Enter 1099-DIV Box 5 Section 199A dividends (${formatUsd(section199aCents)}) manually because TXF V042 has no refnum for Box 5.`,
+    });
+  }
   return manual;
 }

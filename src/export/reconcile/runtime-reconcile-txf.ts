@@ -12,6 +12,7 @@ import {
   parseAmountCents,
   roundCents,
 } from "./runtime-reconcile-shared.js";
+import { reconcileTxfSections } from "./runtime-reconcile-txf-sections.js";
 
 const SHORT_TXF_CODES = new Set([321, 711, 712]);
 const LONG_TXF_CODES = new Set([323, 713, 714]);
@@ -59,6 +60,7 @@ export function reconcileTxfExport(rawInput: TaxReturnInputDraft, result: TaxCal
   let longProceeds = 0n;
   let longGain = 0n;
   const capByCode = new Map<number, { proceeds: bigint; basis: bigint; adjustment: bigint; gain: bigint; count: number }>();
+  const codeTotals = new Map<number, bigint>();
 
   for (const record of body) {
     if (!record.trim()) continue;
@@ -113,7 +115,7 @@ export function reconcileTxfExport(rawInput: TaxReturnInputDraft, result: TaxCal
         longProceeds += proceeds;
         longGain += gain;
       }
-    }
+    } else codeTotals.set(code, (codeTotals.get(code) ?? 0n) + (amounts[0] ?? 0n));
   }
 
   const exemptDivCents = includedDivs.reduce((sum, f) => sum + BigInt(f.exemptInterestDividendsCents), 0n);
@@ -391,5 +393,6 @@ export function reconcileTxfExport(rawInput: TaxReturnInputDraft, result: TaxCal
     roundCents(BigInt(result.federal.scheduleD.netLongTermGainLossCents), wholeDollar),
     "schedule_d_line15",
   );
+  reconcileTxfSections(input, includesSpouse, codeTotals, issues);
   if (issues.length > 0) throw new ExportReconciliationError(issues);
 }

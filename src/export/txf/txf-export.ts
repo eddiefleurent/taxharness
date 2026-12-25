@@ -1,4 +1,5 @@
 import { foldForDetection } from "../../redaction/index.js";
+import { taxableAmountFor1099R } from "../../tax/core/form-1099r-helpers.js";
 import { isCalendarDate } from "../../tax/core/guards.js";
 import { w2TotalLocalWithheldCents } from "../../tax/core/index.js";
 import { sumSafeCents } from "../../tax/core/money.js";
@@ -202,24 +203,25 @@ function retirementRecords(input: TaxReturnInput): TxfRecord[] {
   const includesSpouse = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true).includesSpouseWages;
   const included = includesSpouse ? input.form1099Rs : input.form1099Rs.filter((f) => f.owner !== "spouse");
   return included.flatMap((form, index) => {
+    const taxableCents = taxableAmountFor1099R(form);
     const isSimple = form.iraSepSimple && (form.box7DistributionCode ?? "").toUpperCase().includes("S");
     const boxes: Array<[number, number]> = isSimple
       ? [
           [623, form.box1GrossDistributionCents],
-          [624, form.box2aTaxableAmountCents ?? 0],
+          [624, taxableCents],
           [625, form.box4FedWithheldCents],
           [626, form.stateWithheldCents ?? 0],
         ]
       : form.iraSepSimple
         ? [
             [477, form.box1GrossDistributionCents],
-            [478, form.box2aTaxableAmountCents ?? 0],
+            [478, taxableCents],
             [532, form.box4FedWithheldCents],
             [533, form.stateWithheldCents ?? 0],
           ]
         : [
             [475, form.box1GrossDistributionCents],
-            [476, form.box2aTaxableAmountCents ?? 0],
+            [476, taxableCents],
             [529, form.box4FedWithheldCents],
             [530, form.stateWithheldCents ?? 0],
           ];

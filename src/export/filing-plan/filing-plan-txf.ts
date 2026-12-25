@@ -1,5 +1,5 @@
 import { SCHEDULE_E_EXPENSE_KEYS } from "../../tax/core/index.js";
-import { sumSafeCents } from "../../tax/core/money.js";
+import { formatUsd, sumSafeCents } from "../../tax/core/money.js";
 import { miscOwner, taxParamsFor } from "../../tax/core/params.js";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
@@ -25,6 +25,7 @@ export interface TxfCoverage {
   categories: TxfCategoryId[];
   formLabels: string[];
   coveredFormStepKeys: string[];
+  manualEntryNotices: string[];
 }
 
 const TXF_CATEGORY_LABELS: Readonly<Record<TxfCategoryId, string>> = {
@@ -82,7 +83,8 @@ export function describeTxfCoverage(input: TaxReturnInputDraft, result?: TaxCalc
     "box6ForeignTaxPaidCents",
     "box8TaxExemptInterestCents",
   ]);
-  const has1099Div = anyAmount(includedByOwner(input.form1099Divs), [
+  const includedDivs = includedByOwner(input.form1099Divs);
+  const has1099Div = anyAmount(includedDivs, [
     "box1aOrdinaryDividendsCents",
     "box1bQualifiedDividendsCents",
     "box2aCapitalGainDistCents",
@@ -219,9 +221,18 @@ export function describeTxfCoverage(input: TaxReturnInputDraft, result?: TaxCalc
   if (hasScheduleA) coveredFormStepKeys.push("schedule-a");
   if ((hasScheduleE || hasK1) && (input.passiveActivities?.length ?? 0) === 0) coveredFormStepKeys.push("schedule-e");
 
-  return { hasRecords: categories.length > 0, categories, formLabels, coveredFormStepKeys };
-}
+  const manualEntryNotices: string[] = [];
+  const section199aCents = sumSafeCents(includedDivs.map((form) => Math.max(0, form.section199aDividendsCents ?? 0)));
+  if (section199aCents > 0) {
+    manualEntryNotices.push(
+      `1099-DIV Box 5 Section 199A dividends (${formatUsd(section199aCents)}) are not supported by TXF V042; enter Box 5 manually in desktop tax software to claim the Section 199A QBI REIT dividend deduction.`,
+    );
+  }
+  if (has1099R && hasForm8606) {
+    manualEntryNotices.push(
+      "Form 8606 nondeductible IRA basis modifies per-slip 1099-R taxable amounts beyond TXF codes; complete Form 8606 manually in desktop tax software and verify Form 1040 line 4b.",
+    );
+  }
 
-export function hasTxfRecords(input: TaxReturnInputDraft): boolean {
-  return describeTxfCoverage(input).hasRecords;
+  return { hasRecords: categories.length > 0, categories, formLabels, coveredFormStepKeys, manualEntryNotices };
 }
