@@ -270,6 +270,8 @@ const form1116 = input.extraForms.form1116.map((c) =>
             { upToCents: Number.POSITIVE_INFINITY, rate: 0.2 },
           ],
           ...(c.qdcg.topRatePercent !== undefined && { topRatePercent: c.qdcg.topRatePercent }),
+          ...(c.qdcg.worldwide25Cents !== undefined && { worldwide25Cents: c.qdcg.worldwide25Cents }),
+          ...(c.qdcg.worldwide28Cents !== undefined && { worldwide28Cents: c.qdcg.worldwide28Cents }),
           ...(c.qdcg.stackingBaseCents !== undefined && { stackingBaseCents: c.qdcg.stackingBaseCents }),
         },
       }),
@@ -504,6 +506,8 @@ const form2441 = input.extraForms.form2441.map((c) => {
         primary: { profitCents: c.primarySe, deductibleHalfSeTaxCents: c.primaryHalfSe },
         spouse: { profitCents: c.spouseSe, deductibleHalfSeTaxCents: c.spouseHalfSe },
       },
+      ...(c.primaryFeie !== undefined && { primaryExcludedForeignEarnedIncomeCents: c.primaryFeie }),
+      ...(c.spouseFeie !== undefined && { spouseExcludedForeignEarnedIncomeCents: c.spouseFeie }),
     },
     makeLineMath(c.mode),
   ).result ?? null;
@@ -599,13 +603,7 @@ const obbb = input.extraForms.obbb.map((c) => {
       nonItemizerCharitableCashCents: c.charity,
     },
   });
-  return calculateObbbDeductions(
-    filing,
-    taxParamsFor(c.year, c.status),
-    c.agi,
-    c.deductionUsed,
-    makeLineMath(c.mode),
-  ).result;
+  return calculateObbbDeductions(filing, taxParamsFor(c.year, c.status), c.agi, c.deductionUsed, makeLineMath(c.mode)).result;
 });
 if (input.extraForms.qbiMulti.length > 0) {
   const zeroWeight = allocateCentsByBigIntWeights(1, [0]);

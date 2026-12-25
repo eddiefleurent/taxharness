@@ -1,7 +1,9 @@
 import { PDFDocument } from "pdf-lib";
 import { parseTxf } from "../../src/parsers/txf.js";
 import type { IngestDocument } from "../../src/pipeline/ingest.js";
-import { wageParts } from "./conservation-oracle.js";
+import { FORM_1098_PMI_CENTS, FORM_1098_PRINCIPAL_CENTS, wageParts } from "./conservation-oracle.js";
+import { isExtendedKind } from "./conservation-oracle-extended.js";
+import { buildExtendedFamilies, extendedNativeTranscription } from "./conservation-scenarios-extended.js";
 import {
   ADDRESS_A,
   ADDRESS_B,
@@ -39,6 +41,7 @@ export function nativeTranscription(o: Observation): Record<string, unknown> {
     taxYear: TAX_YEAR,
     legibility: "clear",
   };
+  if (isExtendedKind(o.kind)) return extendedNativeTranscription({ ...o, kind: o.kind }, envelope, identity);
   switch (o.kind) {
     case "w2": {
       const w = wageParts(o.amountCents);
@@ -148,6 +151,8 @@ export function nativeTranscription(o: Observation): Record<string, unknown> {
           {
             ...identity,
             box1MortgageInterest: money(o.amountCents),
+            box2OutstandingPrincipal: money(FORM_1098_PRINCIPAL_CENTS),
+            box5MortgageInsurancePremiums: money(FORM_1098_PMI_CENTS),
             box6PointsPaid: "300.50",
             propertyTax: "2500.49",
           },
@@ -560,5 +565,6 @@ export function buildFamilies(): Family[] {
       lotPage("unrelated", SOURCE_B, "831491", ALT_CENTS + 100, "void", true),
     ],
   });
+  families.push(...buildExtendedFamilies(observation));
   return families;
 }

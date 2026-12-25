@@ -1,4 +1,5 @@
 import { EQUIVALENT_MUTANTS_AST } from "./equivalent-mutants-ast.ts";
+import { EQUIVALENT_MUTANTS_BATCH7 } from "./equivalent-mutants-batch7.ts";
 
 const T = "src/tax/core/tapers.ts";
 const P = "src/tax/core/printed-tariff.ts";
@@ -533,6 +534,7 @@ export const EQUIVALENT_MUTANTS: Readonly<Record<string, string>> = {
   ["src/tax/form-collection-expansion.ts|hasAdbBenefitAmounts|(adb.acceleratedDeathBenefitsCents ?? 0) > 0|adb.acceleratedDeathBenefitsCents ?? 0->adb.acceleratedDeathBenefitsCents#1"]:
     "in JS undefined > 0 is false, matching (undefined ?? 0) > 0 for every optional non-negative integer",
   ...EQUIVALENT_MUTANTS_AST,
+  ...EQUIVALENT_MUTANTS_BATCH7,
 };
 
 export function assertLiveEquivalences(liveKeys: ReadonlySet<string>, selectedFiles?: ReadonlySet<string>): void {

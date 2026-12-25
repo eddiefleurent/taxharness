@@ -7,10 +7,11 @@ from qdcg import qdcg_model
 
 
 def depreciation(xs, mode, broken, table):
-    cost, election, prior, profit, date = xs
+    cost, election, prior, profit, date, mfs = xs
     cost, election, prior, profit = (line(x, mode) for x in xs[:4])
     phase = pos(cost - 400_000_000)
-    cap = pos(250_000_000 - phase)
+    pre_split = pos(250_000_000 - phase)
+    cap = pre_split if broken == "no_mfs_split" else If(mfs == 1, rate(pre_split * 50, 100, mode), pre_split)
     current = low(low(cost, election), cap)
     tentative = current + prior
     bonus = If(date == 0, 0, If(date == 1, rate((cost - current) * 40, 100, mode), cost - current))
@@ -18,7 +19,7 @@ def depreciation(xs, mode, broken, table):
     macrs = low(book, rate(book, 5, mode))
     limit = pos(profit - bonus - macrs)
     eff_limit = low(limit, cap)
-    allowed = tentative if broken else low(eff_limit, tentative)
+    allowed = tentative if broken is True else low(eff_limit, tentative)
     carry = tentative - allowed
     fields = dict(section179PhaseoutReductionCents=phase, section179ReducedDollarLimitCents=cap,
                   section179TentativeCents=tentative, section179AllowedCents=allowed,
@@ -26,6 +27,9 @@ def depreciation(xs, mode, broken, table):
                   bonusDepreciationCents=bonus, macrsDepreciationCents=macrs,
                   totalDepreciationCents=allowed + bonus + macrs)
     law = And(current <= cap, current <= cost, current <= election, allowed <= limit, allowed <= cap,
+              cap <= pre_split,
+              Implies(mfs == 0, cap == pre_split),
+              Implies(mfs == 1, cap == rate(pre_split * 50, 100, mode)),
               allowed >= 0, carry >= 0, allowed + carry == prior + current,
               allowed + bonus + macrs <= cost + prior, Or(allowed == eff_limit, carry == 0),
               Implies(cost >= 650_000_000, current == 0))

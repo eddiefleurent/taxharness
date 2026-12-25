@@ -42,6 +42,7 @@ describe("python z3 anchor snippets", () => {
       "  ['import { sumSafeCents } from \"./money.js\";'],",
       '  ["const totalExcludedReceiptsCents = sumSafeCents(["],',
       '  ["export function evaluateStatutoryExclusions(", "const totalExcludedReceiptsCents = sumSafeCents(["],',
+      '  ["const section179ReducedDollarLimitCents ="],',
       "]",
       "for snippets in bad:",
       "  try:",

@@ -8,12 +8,12 @@ import {
   buildCalculatedStateResult,
   computeProgressiveTaxCents,
   dependentCount,
-  federalObligationCents,
   resolveStateDeduction,
   stateLines,
 } from "../brackets.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
+import { stateFederalObligationSummary } from "../treasury-dividends.js";
 import type { StateModule } from "../types.js";
 import { nyCdccCents } from "./ny-cdcc.js";
 import {
@@ -123,7 +123,8 @@ export const NY_STATE_MODULE: StateModule<"NY"> = {
   calculate(input, federal, math) {
     const schedule = NY_SCHEDULE[input.filingStatus];
     const period = NY_RATE_PERIOD[input.taxYear];
-    const treasuryCents = federalObligationCents(input, federal.usTreasuryDividendCents, math);
+    const treasury = stateFederalObligationSummary(input, federal.usTreasuryDividendCents, "NY", math);
+    const treasuryCents = treasury.treasuryCents;
     const ssSubtractionCents = federal.socialSecurityTaxableCents ?? 0;
     const mods = input.nyModifications;
     const pensionExclusionCents = math.line(nyPensionAnnuityExclusionCents(input, federal.taxableIraAndPensionCents ?? 0));
@@ -216,6 +217,7 @@ export const NY_STATE_MODULE: StateModule<"NY"> = {
         ...local.warnings,
         ...localWithholdingWarnings,
         ...muni.muniInterestWarnings,
+        ...treasury.warnings,
         ...(mfsHouseholdWarning ? [mfsHouseholdWarning] : []),
         ...(householdCreditCents > 0 || local.nycHouseholdCreditCents > 0 ? [NY_HOUSEHOLD_DEPENDENT_WARNING] : []),
         ...nyTuitionBillsWarnings(input),

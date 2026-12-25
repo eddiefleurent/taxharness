@@ -37,9 +37,10 @@ jobs:
           - tests:1/3
           - tests:2/3
           - tests:3/3
-          - mutation:1/3
-          - mutation:2/3
-          - mutation:3/3
+          - mutation:1/4
+          - mutation:2/4
+          - mutation:3/4
+          - mutation:4/4
     timeout-minutes: 30
     steps:
       - name: Check out repository
@@ -109,6 +110,14 @@ jobs:
               touch "$marker"
             fi
           fi
+
+      - name: Check diff-scoped proof sync
+        if: matrix.lane == 'formal'
+        env:
+          PR_BASE_REF: ${{ github.base_ref }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: PYTHONDONTWRITEBYTECODE=1 formal/.venv/bin/python formal/z3/proof_sync_gate.py --base "origin/$PR_BASE_REF"
 
       - name: Run parallel PR check
         env:
@@ -708,16 +717,14 @@ jobs:
       - name: Verify diff-scoped mutation fidelity
         env:
           PYTHONDONTWRITEBYTECODE: "1"
+          EVENT_NAME: ${{ github.event_name }}
           PUSH_BEFORE_SHA: ${{ github.event.before }}
           MUTATION_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
         run: |
           set -euo pipefail
           base_ref="${PUSH_BEFORE_SHA:-}"
-          if [ -z "$base_ref" ] || [ "$base_ref" = "0000000000000000000000000000000000000000" ]; then
-            base_ref="HEAD~1"
-          fi
-          if ! git rev-parse --verify "$base_ref" >/dev/null 2>&1; then
-            echo "base ref $base_ref unavailable; running full mutation fidelity checks"
+          if [ "${EVENT_NAME:-}" != "push" ] || [ -z "$base_ref" ] || [ "$base_ref" = "0000000000000000000000000000000000000000" ] || ! git rev-parse --verify "$base_ref" >/dev/null 2>&1; then
+            echo "event=${EVENT_NAME:-unknown} base_ref=${base_ref:-none}; running full mutation fidelity checks"
             bun formal/mutation/check-mutation-fidelity.ts --python formal/.venv/bin/python --shard "$MUTATION_SHARD"
             exit 0
           fi

@@ -22,8 +22,7 @@ def _ordered_loss_amendment() -> dict[str, list[str]]:
             'code: "FORM_982_UNSUPPORTED_EXCLUSION",',
         ],
         "src/tax/form-6781.ts": [
-            "const hasStraddleElection =",
-            "input.mixedStraddleElection || input.straddleByStraddleElection || input.mixedStraddleAccountElection;",
+            "const hasStraddleElection = input.mixedStraddleElection || input.straddleByStraddleElection || input.mixedStraddleAccountElection;",
             "if (!hasContracts && directNetCents === 0 && line4Form1099BAdjustmentsCents === 0 && !hasStraddleElection) return undefined;",
             "const line2TotalLossCents = sumSafeCents(contracts.map((row) => row.lossCents));",
             "const line2TotalGainCents = sumSafeCents(contracts.map((row) => row.gainCents));",

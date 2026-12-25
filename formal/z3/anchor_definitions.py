@@ -107,8 +107,8 @@ def _ordered() -> dict[str, list[str]]:
             "cashAfterFloorCents, applyRationalRate(positiveAgiCents, 3n, 5n)",
             "applyRationalRate(positiveAgiCents, 3n, 10n)",
             "Math.max(0, sumSafeCents([applyRationalRate(positiveAgiCents, 1n, 2n), -charitableCashDeductibleCents]))",
-            "const charitableCashCarryoverOutCents =",
-            "cashAfterFloorCents > charitableCashDeductibleCents ? sumSafeCents([cashCents, -charitableCashDeductibleCents]) : 0;",
+            "const charitableCashCarryoverOutCents =\n"
+            "    cashAfterFloorCents > charitableCashDeductibleCents ? sumSafeCents([cashCents, -charitableCashDeductibleCents]) : 0;",
             "const charitableNonCashCarryoverOutCents = sumSafeCents([nonCash50CarryoverOutCents, nonCash30CarryoverOutCents]);",
             "const rawMortgageInterestCents = sumSafeCents([line(input.mortgageInterestCents), secondHomeQualifiedInterestCents]);",
             "const qualifiedPre2017DebtCents = Math.min(mortgageAverageBalanceCents, mortgageGrandfatheredDebtLimitCents);",

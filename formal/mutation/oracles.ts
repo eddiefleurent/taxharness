@@ -116,7 +116,7 @@ function emptied(value: unknown): unknown {
   return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, emptied(v)]));
 }
 
-function slicePayload(payload: Record<string, unknown>, slice: readonly string[]): Record<string, unknown> {
+export function slicePayload(payload: Record<string, unknown>, slice: readonly string[]): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(payload)) {
     out[k] = emptied(v);
@@ -124,6 +124,7 @@ function slicePayload(payload: Record<string, unknown>, slice: readonly string[]
   for (const entry of slice) {
     const dot = entry.indexOf(".");
     if (dot < 0) {
+      if (!Object.hasOwn(payload, entry)) throw new Error(`missing payload key ${entry}`);
       out[entry] = payload[entry];
     } else {
       const head = entry.slice(0, dot);
@@ -131,6 +132,7 @@ function slicePayload(payload: Record<string, unknown>, slice: readonly string[]
       const group = out[head];
       const source = payload[head];
       if (!isRecord(group) || !isRecord(source)) throw new Error(`missing payload group ${head}`);
+      if (!Object.hasOwn(source, leaf)) throw new Error(`missing payload key ${entry}`);
       group[leaf] = source[leaf];
     }
   }
@@ -146,6 +148,9 @@ function firstDifference(actual: Record<string, unknown[]>, expected: Record<str
 }
 
 export function replayOracle(name: string, replay: CertifiedReplay, slice?: readonly string[]): Oracle {
+  if (slice !== undefined && slice.length === 0) {
+    throw new Error(`${name} slice must not be empty`);
+  }
   const script = readFileSync(path.resolve(REPO_ROOT, REPLAY_RUNNER), "utf8");
   const keep = slice ? new Set(slice.map((entry) => entry.split(".").at(-1) ?? entry)) : undefined;
   const expected = keep

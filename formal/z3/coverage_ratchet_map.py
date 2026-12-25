@@ -150,6 +150,7 @@ ANCHORED_FILE_VERIFICATION: dict[str, tuple[str, str]] = {
     "src/tax/states/part-year-methods.ts": ("state_part_year_methods", "bun_sync_state_part_year_methods.js"),
     "src/tax/states/ptet-out-of-state.ts": ("state_ptet", "bun_sync_state_ptet.js"),
     "src/tax/states/ptet-settlement.ts": ("state_ptet", "bun_sync_state_ptet.js"),
+    "src/tax/states/treasury-dividends.ts": ("state_muni_interest", "bun_sync_state_treasury_dividends.js"),
 }
 
 # Engine facade modules where static runner import traversal must stop so catch-all
