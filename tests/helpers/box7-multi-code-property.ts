@@ -11,9 +11,22 @@ import { calculateReturn, roundToWholeDollarsCents } from "../../src/tax/engine.
 import { ROUNDING_MODES, runProperty, TAX_YEARS } from "./property-harness.js";
 
 const RECHAR_CODES = ["N", "R"] as const;
-const EXCESS_RETURN_CODES = ["8", "P", "18", "81", "1P", "P1", "J8", "JP"] as const;
-const ROTH_EXCESS_CODES = ["J8", "JP", "J, 8", "8J", "J8 (excess)", "JP - prior year"] as const;
-const EXCESS_ACCOUNTS = ["plan", "ira", "roth"] as const;
+const EXCESS_RETURN_CODES = ["8", "P", "18", "81", "1P", "P1", "J8", "JP", "B8", "BP"] as const;
+const ROTH_EXCESS_CODES = [
+  "J8",
+  "JP",
+  "J, 8",
+  "8J",
+  "J8 (excess)",
+  "JP - prior year",
+  "B8",
+  "BP",
+  "B, 8",
+  "8B",
+  "B8 (excess)",
+  "BP - prior year",
+] as const;
+const EXCESS_ACCOUNTS = ["plan", "ira", "roth", "roth401k"] as const;
 const LABELED_EXEMPT_CODES = [
   "2 (early distribution)",
   "2 - early distribution",
@@ -237,7 +250,7 @@ export function runBox7Form8606PropertyTests(): void {
             id: `${account}-${code}`,
             payer: "Custodian",
             box1GrossDistributionCents: grossCents,
-            box7DistributionCode: account === "roth" ? `J${code}` : code,
+            box7DistributionCode: account === "roth" ? `J${code}` : account === "roth401k" ? `B${code}` : code,
             iraSepSimple: account === "ira",
             recipientUnderAge59Half: true,
           },
@@ -361,7 +374,7 @@ export function runBox7Form5329PropertyTests(): void {
       expect(result.federal.earlyDistributionPenaltyCents).toBe(0);
       expect(result.federal.form5329?.primary.partOne.line1EarlyDistributionsCents ?? 0).toBe(0);
       expect(result.federal.form5329?.primary.partOne.line4AdditionalTaxCents ?? 0).toBe(0);
-      const omittedTaxable = isRechar || iraSepSimple || code.startsWith("J") ? 0 : line(grossCents);
+      const omittedTaxable = isRechar || iraSepSimple || code.startsWith("J") || code.startsWith("B") ? 0 : line(grossCents);
       const expectedTaxable = omitBox2a ? omittedTaxable : isRechar ? 0 : line(Math.min(earningsCents, grossCents));
       expect(result.federal.taxableIraAndPensionCents).toBe(expectedTaxable);
     },

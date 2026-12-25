@@ -85,7 +85,7 @@ def _parse_box7_codes(raw: str) -> tuple[str, ...]:
 
 
 def _omitted_box2a_is_zero(codes: tuple[str, ...], is_ira: bool) -> bool:
-    return bool(_ROLLOVER_CODES & set(codes)) or bool(_EXCESS_RETURN_CODES & set(codes)) and (is_ira or bool(set("JQT") & set(codes)))
+    return bool(_ROLLOVER_CODES & set(codes)) or bool(_EXCESS_RETURN_CODES & set(codes)) and (is_ira or bool(set("BJQT") & set(codes)))
 
 
 def _is_early(form: dict, age: int | None) -> bool:
@@ -383,7 +383,7 @@ def prove_form_5329_part1(prove, expect_counterexample) -> None:
             [*rdom, r >= g, Not(raw_alloc == 0)],
         )
 
-    for is_ira, code in [(i, c) for i in (True, False) for c in ("N", "R", "8", "P", "18", "81", "1P", "P1", "J8", "JP", "2 (EARLY)", "G (ROLLOVER)", "J8 (EXCESS)")]:
+    for is_ira, code in [(i, c) for i in (True, False) for c in ("N", "R", "8", "P", "18", "81", "1P", "P1", "J8", "JP", "B8", "BP", "2 (EARLY)", "G (ROLLOVER)", "J8 (EXCESS)")]:
         tokens = _parse_box7_codes(code)
         exempt_multi = any(c in _NON_PENALTY_CODES for c in tokens)
         non_trad = any(c in _NON_TRADITIONAL_CODES for c in tokens)

@@ -4,7 +4,7 @@ import type { Form1099R } from "./schemas.js";
 const NON_PENALTY_CODES = new Set(["2", "3", "4", "7", "8", "G", "H", "N", "P", "Q", "R"]);
 const NON_TAXABLE_DEFAULT_CODES = new Set(["G", "H", "N", "R"]);
 const EXCESS_RETURN_CODES = new Set(["8", "P"]);
-const ROTH_DISTRIBUTION_CODES = new Set(["J", "Q", "T"]);
+const ROTH_DISTRIBUTION_CODES = new Set(["B", "J", "Q", "T"]);
 const PENALTY_FREE_AGE = 61;
 const LABELED_BOX7_PREFIX_RE = /^([A-Z0-9](?:(?:\s*[,/-]\s*|\s+)?[A-Z0-9])?)\s*(?:\(|[-–—:]\s+)/;
 

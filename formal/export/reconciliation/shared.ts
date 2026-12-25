@@ -126,7 +126,7 @@ export function statutory1099RTaxableCents(form: Form1099R): bigint {
   }
   const codes = box7CodeTokens(form.box7DistributionCode);
   if (codes.some((code) => ROLLOVER_1099R_CODES.has(code))) return 0n;
-  const iraOrRoth = isIra1099R(form) || codes.some((code) => ["J", "Q", "T"].includes(code));
+  const iraOrRoth = isIra1099R(form) || codes.some((code) => ["B", "J", "Q", "T"].includes(code));
   if (iraOrRoth && codes.some((code) => code === "8" || code === "P")) return 0n;
   return BigInt(netGross);
 }
