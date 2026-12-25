@@ -4,6 +4,7 @@ import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { fillOfficialIrsForms } from "../../src/export/acroform-filler.js";
 import { CA_540_S_FIELDS } from "../../src/export/states/ca-schedule-s-field-map.js";
+import { NY_IT203_FIELDS, NY_IT203_LOCAL_FIELDS } from "../../src/export/states/ny-field-maps.js";
 import { NY_IT112R_FIELDS } from "../../src/export/states/ny-it112r-field-map.js";
 import { fillStatePlanSpecs, planStatePdfExports } from "../../src/export/states/state-acroform-registry.js";
 import { wholeDollarDigits } from "../../src/export/states/state-field-map-kit.js";
@@ -513,5 +514,75 @@ describe.runIf(HAS_TEMPLATES)("official 2025 CA Schedule S and NY Form IT-112-R 
     expect(line(F.otherIncomeA)).toBe(0);
     expect(line(F.wagesA) + line(F.iraA) + line(F.pensionsA) + line(F.unemploymentA)).toBe(line(F.totalIncomeA));
     expect(warnings.some((warning) => warning.startsWith("NY_IT112R_PART1_COL_A_REVIEW"))).toBe(false);
+  });
+
+  it("fills official 2025 NY Form IT-203 MCTMT lines 52b-52f and reconciles lines 50, 52a, 52f, 54, 55, and 58", async () => {
+    const scenarios = [
+      {
+        residency: "part_year" as const,
+        ratio: 0.5,
+        profit: 40_000_000,
+        local: { nycPartYearResident: true, nycMonthsResident: 6 },
+        zone: 1 as const,
+        expectedBase: "184700",
+        expectedMctmt: "1108",
+      },
+      {
+        residency: "nonresident" as const,
+        ratio: 0.4,
+        profit: 20_000_000,
+        local: { mctmtZone: "zone2" as const },
+        zone: 2 as const,
+        expectedBase: "73880",
+        expectedMctmt: "251",
+      },
+    ];
+    const nyTemplate = loadTemplate("states/ny_it203.pdf");
+    const L = NY_IT203_LOCAL_FIELDS;
+    for (const s of scenarios) {
+      const input = TaxReturnInputSchema.parse({
+        taxYear: 2025,
+        filingStatus: "single",
+        state: "NY",
+        roundingMode: "wholeDollar",
+        w2s: [],
+        scheduleCNetProfitCents: s.profit,
+        partYearStates: [{ state: "NY", residency: s.residency, apportionmentRatio: s.ratio }],
+        nyLocalResidency: s.local,
+      });
+      const result = calculateReturn(input);
+      const plan = planStatePdfExports(input, result).find((p) => p.code === "NY");
+      expect(plan?.code).toBe("NY");
+      const filled = await fillStatePlanSpecs(
+        plan!,
+        input,
+        result,
+        { ny_it203: nyTemplate },
+        { includeForms: true, flatten: false, strict: true },
+      );
+      expect(filled.unmappedFields).toEqual([]);
+      const nyEntry = filled.entries[0];
+      expect(nyEntry?.key).toBe("ny_it203");
+      const f = await readTextFields(nyEntry!.savedBytes!, [
+        NY_IT203_FIELDS.totalNysTax,
+        L.nycPartYearNetTax,
+        L.mctmtZone1Base,
+        L.mctmtZone2Base,
+        L.mctmtZone1Tax,
+        L.mctmtZone2Tax,
+        L.mctmtTotal,
+        L.yonkersPartYearSurcharge,
+        L.totalLocalTaxes,
+        NY_IT203_FIELDS.totalTax,
+      ]);
+      expect(f[L.mctmtTotal]).toBe(s.expectedMctmt);
+      expect(f[s.zone === 1 ? L.mctmtZone1Base : L.mctmtZone2Base]).toBe(s.expectedBase);
+      expect(f[s.zone === 1 ? L.mctmtZone1Tax : L.mctmtZone2Tax]).toBe(s.expectedMctmt);
+      expect(f[s.zone === 1 ? L.mctmtZone2Base : L.mctmtZone1Base]).toBe("");
+      expect(f[s.zone === 1 ? L.mctmtZone2Tax : L.mctmtZone1Tax]).toBe("");
+      const num = (k: string) => Number(f[k] || "0");
+      expect(num(L.nycPartYearNetTax) + num(L.mctmtTotal) + num(L.yonkersPartYearSurcharge)).toBe(num(L.totalLocalTaxes));
+      expect(num(NY_IT203_FIELDS.totalNysTax) + num(L.totalLocalTaxes)).toBe(num(NY_IT203_FIELDS.totalTax));
+    }
   });
 });

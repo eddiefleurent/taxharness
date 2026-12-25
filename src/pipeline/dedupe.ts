@@ -17,6 +17,7 @@ import {
 } from "./multi-account-summary.js";
 import type { SummaryStateWithholdingEvent } from "./multi-account-summary-state.js";
 import { dropPartialNativeDivs, dropPartialNativeInts, type NativeRecordSet } from "./partial-reads.js";
+import { canonicalIsoDate } from "./statement-scope.js";
 import type { ExtractedInfoRecordLists, ReadonlyExtractedInfoRecordLists, SourceFormat } from "./types.js";
 
 export {
@@ -190,12 +191,23 @@ export const form1099MiscTwinKey = (f: Form1099Misc): string => form1099MiscDedu
 export const form3921DedupKey = (f: Form3921Record): string =>
   JSON.stringify([
     normalizeParty(f.corporation),
-    f.dateGranted ?? null,
-    f.dateExercised ?? null,
+    canonicalIsoDate(f.dateGranted) ?? null,
+    canonicalIsoDate(f.dateExercised) ?? null,
     f.exercisePricePerShareMicros,
     f.fmvPerShareAtExerciseMicros,
     f.sharesTransferred,
   ]);
+
+const form3921IdentityKey = (f: Form3921Record): string =>
+  JSON.stringify([
+    normalizeParty(f.corporation),
+    f.accountLast4?.trim().toLowerCase() ?? "",
+    f.recipientName?.trim().toLowerCase() ?? "",
+    f.ownerHint ?? "",
+  ]);
+
+export const form3921RecordKey = (f: Form3921Record): string =>
+  JSON.stringify([form3921DedupKey(f), form3921IdentityKey(f), f.corrected === true]);
 
 export const form3922DedupKey = (f: Form3922Record): string =>
   JSON.stringify([
@@ -326,7 +338,7 @@ export function dedupeExtractedRecords(
     (f) => f.stateWithheldCents,
     { ...baseSupersession, ownerOf: (f) => miscOwner(f, { scheduleCOwner }) },
   );
-  const form3921s = dedupeBy(input3921s, form3921DedupKey, identities);
+  const form3921s = dedupeBy(input3921s, (f) => (identities?.has(f) ? form3921DedupKey(f) : form3921RecordKey(f)), identities);
   const form3922s = dedupeBy(input3922s, form3922DedupKey, identities);
   const form1098s = dedupeBy(input1098s, (f) => (identities?.has(f) ? form1098DedupKey(f) : form1098RecordKey(f)), identities);
   const info = dedupeInfoReturnRecords(records, identities, baseSupersession);

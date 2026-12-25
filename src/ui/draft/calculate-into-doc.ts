@@ -15,25 +15,30 @@ export function createCalculateIntoDoc(
     if (onCalcError) onCalcError(message);
     else setError(message);
   };
-  return function calculateIntoDoc(next: TaxReturnInputDraft, commitInput: boolean) {
+  return function calculateIntoDoc(next: TaxReturnInputDraft, commitInput: boolean, stashedForm1098s?: TaxReturnInputDraft["form1098s"]) {
     const { gen } = calcGuard.start();
+    const applyAction = (result: ReturnType<typeof initialResultFor>) => ({
+      type: "apply_calculation" as const,
+      taxInput: next,
+      result,
+      exact: true,
+      ...(stashedForm1098s ? { stashedForm1098s } : {}),
+    });
     try {
       const immediate = initialResultFor(next);
       if (immediate) {
         calcGuard.finish(gen);
-        dispatchDoc(
-          commitInput ? { type: "apply_calculation", taxInput: next, result: immediate } : { type: "set_result", result: immediate },
-        );
+        dispatchDoc(commitInput ? applyAction(immediate) : { type: "set_result", result: immediate });
         setError(null);
         return;
       }
     } catch (err) {
       calcGuard.finish(gen);
-      if (commitInput) dispatchDoc({ type: "apply_calculation", taxInput: next, result: null });
+      if (commitInput) dispatchDoc(applyAction(null));
       reportError(err);
       return;
     }
-    if (commitInput) dispatchDoc({ type: "apply_calculation", taxInput: next, result: null });
+    if (commitInput) dispatchDoc(applyAction(null));
     setError(null);
     void calculateReturnAsync(next)
       .then((calculated) => {

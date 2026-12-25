@@ -103,17 +103,22 @@ export function filingReadiness(
         else blockingWarningsByCode.set(warning.code, [warning.message]);
       }
     }
+    const nyIsIt203 =
+      (result.stateReturns?.find((entry) => entry.code === "NY")?.formName ??
+        (result.state.code === "NY" ? result.state.formName : undefined)) === "Form IT-203";
     const ordered = [...blockingWarningsByCode.entries()].sort(([a], [b]) => a.localeCompare(b));
     for (const [code, messages] of ordered) {
       const policy = resolvePolicy(code);
       const isConfirmable = policy?.disposition === "confirmable";
-      addReason(
-        code,
-        policy?.reason ?? ([...new Set(messages)].filter(Boolean).join(" ") || `Unclassified warning (${code}) requires manual review.`),
-        policy?.manualStep,
-        isConfirmable,
-        isConfirmable ? (policy.confirmLabel ?? "Confirm as accurate") : undefined,
-      );
+      const nyIt203Mctmt = code === "NY_MCTMT_ZONE_REVIEW" && nyIsIt203;
+      const reason = nyIt203Mctmt
+        ? "New York MCTMT may apply to self-employment earnings over the threshold in the MCTD on Form IT-203 (lines 52b-52f), but the MCTMT zone (nyLocalResidency.mctmtZone) has not been selected, so MCTMT is not calculated."
+        : (policy?.reason ??
+          ([...new Set(messages)].filter(Boolean).join(" ") || `Unclassified warning (${code}) requires manual review.`));
+      const manualStep = nyIt203Mctmt
+        ? "Complete Form MTA-305 and enter MCTMT on Form IT-203 lines 52b-52f before filing."
+        : policy?.manualStep;
+      addReason(code, reason, manualStep, isConfirmable, isConfirmable ? (policy.confirmLabel ?? "Confirm as accurate") : undefined);
     }
   };
 

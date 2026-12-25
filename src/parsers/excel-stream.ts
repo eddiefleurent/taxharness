@@ -1,6 +1,6 @@
 import type { CapitalLot, Form1099Div, Form1099Int } from "../tax/core/schemas.js";
 import { type ActiveSection, type CapitalRowsOptions, createActiveSection, isCapitalHeaderRow, parseCapitalLotRow } from "./broker-csv.js";
-import { inferDefaultSource } from "./broker-csv-checks.js";
+import { allowsSubCentLots, inferDefaultSource } from "./broker-csv-checks.js";
 import {
   type CapitalColumns,
   columnsFor,
@@ -169,8 +169,11 @@ export function createExcelWorkbookConsumer(options: ExcelImportOptions = {}) {
     const activeBasisCell =
       activeLotBlock && activeLotBlock.effectiveCols.basis >= 0 ? (row[activeLotBlock.effectiveCols.basis] ?? "") : "";
     const activeSoldCell = activeLotBlock && activeLotBlock.effectiveCols.sold >= 0 ? (row[activeLotBlock.effectiveCols.sold] ?? "") : "";
-    const hasNumericProceeds = activeProceedsCell !== "" && typeof parseMoneyOrNull(activeProceedsCell) === "number";
-    const hasNumericBasis = activeBasisCell !== "" && typeof parseMoneyOrNull(activeBasisCell) === "number";
+    const allowSubCent =
+      activeLotBlock !== undefined &&
+      allowsSubCentLots(activeLotBlock.section, activeLotBlock.normalizeNegativeBasis, activeLotBlock.blockContext === "da");
+    const hasNumericProceeds = activeProceedsCell !== "" && typeof parseMoneyOrNull(activeProceedsCell, allowSubCent) === "number";
+    const hasNumericBasis = activeBasisCell !== "" && typeof parseMoneyOrNull(activeBasisCell, allowSubCent) === "number";
     const hasSoldDate = activeSoldCell !== "" && isDateLikeCell(activeSoldCell);
     const isHeader = filledCount >= 3 && !hasNumericProceeds && isCapitalHeaderRow(row);
     const singleTextRow = !hasError && filledCount === 1 && parseMoneyOrNull(firstFilled) === undefined;

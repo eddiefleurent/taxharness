@@ -22,6 +22,8 @@ export const HEAVY_GATE_KINDS = new Set<PrCheckStepKind>([
   "e2e",
 ]);
 
+const PARALLEL_FORMAL_KINDS = new Set<PrCheckStepKind>(["export-gates", "formal-states-txf"]);
+
 export type PrCheckStepStatus = "passed" | "failed" | "skipped";
 export type PrCheckMode = "all" | "tests" | "gates";
 
@@ -43,12 +45,20 @@ interface AffectedPayload {
   affected: string[];
 }
 
+interface FormalPairSlot {
+  remaining: number;
+  ready?: Promise<void>;
+  finishAll?: () => void;
+}
+
 interface ExecutionState {
   root: string;
   plan: PrCheckPlan;
   isCi: boolean;
   progress: PrCheckProgress;
   z3CapturePath?: string;
+  formalConcurrency: number;
+  formalPair?: FormalPairSlot;
   lightGate: ConcurrencyGate;
   promises: Map<string, Promise<PrCheckStepResult>>;
   affected: Map<string, AffectedPayload>;
@@ -62,6 +72,32 @@ function enqueueHeavy<T>(state: ExecutionState, task: () => Promise<T>): Promise
     () => undefined,
   );
   return run;
+}
+
+async function runInFormalPair<T>(state: ExecutionState, task: () => Promise<T>): Promise<T> {
+  const slot = state.formalPair;
+  if (slot === undefined) return enqueueHeavy(state, task);
+  if (slot.ready === undefined) {
+    let releaseStart: () => void = () => undefined;
+    const ready = new Promise<void>((resolve) => {
+      releaseStart = resolve;
+    });
+    const allDone = new Promise<void>((resolve) => {
+      slot.finishAll = resolve;
+    });
+    slot.ready = ready;
+    void enqueueHeavy(state, () => {
+      releaseStart();
+      return allDone;
+    });
+  }
+  await slot.ready;
+  try {
+    return await task();
+  } finally {
+    slot.remaining -= 1;
+    if (slot.remaining <= 0) slot.finishAll?.();
+  }
 }
 
 export function allTopLevelTests(root: string): string[] {
@@ -174,7 +210,10 @@ async function executeActiveStep(state: ExecutionState, step: PrCheckStepPlan): 
   if (HEAVY_GATE_KINDS.has(step.kind)) {
     const testsStep = state.plan.steps.find((candidate) => candidate.kind === "tests" && !candidate.skipped);
     if (testsStep !== undefined) await runStep(state, testsStep);
-    run = await enqueueHeavy(state, start);
+    run =
+      PARALLEL_FORMAL_KINDS.has(step.kind) && state.formalPair !== undefined
+        ? await runInFormalPair(state, start)
+        : await enqueueHeavy(state, start);
   } else if (step.kind !== "tests" && step.kind !== "affected-tests") {
     await state.lightGate.acquire();
     try {
@@ -237,6 +276,8 @@ export async function executePlan(plan: PrCheckPlan, root: string, options: Exec
     process.env.TAXHARNESS_BUN_SYNC_CAPTURE === undefined &&
     plan.steps.some((step) => step.kind === "formal-z3" && !step.skipped) &&
     plan.steps.some((step) => step.kind === "formal-conservation" && !step.skipped);
+  const formalPairSteps = plan.steps.filter((step) => !step.skipped && PARALLEL_FORMAL_KINDS.has(step.kind) && step.after.length === 0);
+  const parallelFormal = formalPairSteps.length === 2;
   const z3CaptureDir = needsCapture ? mkdtempSync(join(tmpdir(), "taxharness-z3-capture-")) : undefined;
   const state: ExecutionState = {
     root,
@@ -244,6 +285,8 @@ export async function executePlan(plan: PrCheckPlan, root: string, options: Exec
     isCi: isCiEnvironment(),
     progress: options,
     z3CapturePath: z3CaptureDir !== undefined ? join(z3CaptureDir, "replay-oracle.json") : undefined,
+    formalConcurrency: parallelFormal ? 2 : 1,
+    formalPair: parallelFormal ? { remaining: formalPairSteps.length } : undefined,
     lightGate: createConcurrencyGate(options.lightConcurrency ?? defaultLightConcurrency()),
     promises: new Map(),
     affected: new Map(),

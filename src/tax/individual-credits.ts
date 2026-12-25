@@ -149,8 +149,8 @@ export function calculateAdoptionCredit(
   const yearParams = individualBreaksParamsFor(params.taxYear);
   const { adoption } = yearParams;
   const limitCents = Math.max(0, taxLimitCents);
-  const currentYearAllowed = yearParams.adoptionAllowedByStatus[params.filingStatus];
-  const needsJointOrigin = yearParams.adoptionCarryforwardNeedsJointOriginByStatus[params.filingStatus];
+  const currentYearAllowed = yearParams.adoptionAllowedByStatus[params.filingStatus] || input.mfsLivedApartException;
+  const needsJointOrigin = yearParams.adoptionCarryforwardNeedsJointOriginByStatus[params.filingStatus] && !input.mfsLivedApartException;
 
   const buckets = input.carryforwards
     .map((b): AdoptionCarryforwardBucket => ({ ...b, amountCents: math.line(b.amountCents) }))
