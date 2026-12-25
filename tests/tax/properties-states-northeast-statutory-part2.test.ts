@@ -351,45 +351,68 @@ describe("Northeast and Midwest statutory fixes (12 states)", () => {
     });
   });
 
-  it("DE: Form 8606 basis recovery on primary IRA preserves spouse's independent $12,500 pension exclusion", () => {
+  it("DE: Form 8606 basis recovery, code-1 early pension isolation, and spouseForm8606 Roth conversions", () => {
+    const f8606 = (priorBasisCents: number, traditionalIraDistributionsCents: number, rothConversionCents = 0) => ({
+      nondeductibleBasisCents: 0,
+      priorBasisCents,
+      yearEndTraditionalIraValueCents: 0,
+      traditionalIraDistributionsCents,
+      rothConversionCents,
+    });
+    const iraBlank2a = (id: string, owner: "primary" | "spouse", grossCents: number) => ({
+      id,
+      payer: "IRA",
+      owner,
+      box1GrossDistributionCents: grossCents,
+      box2bTaxableAmountNotDetermined: true,
+      box4FedWithheldCents: 0,
+      box7DistributionCode: "7",
+      iraSepSimple: true,
+    });
+    const pension = (id: string, owner: "primary" | "spouse", amtCents: number, box7DistributionCode = "7") => ({
+      id,
+      payer: "Pension",
+      owner,
+      box1GrossDistributionCents: amtCents,
+      box2aTaxableAmountCents: amtCents,
+      box4FedWithheldCents: 0,
+      box7DistributionCode,
+      iraSepSimple: false,
+    });
+
     const exactRepro = calculateReturn(
       makeReturn("DE", 2025, "mfj", d(20_000), 0, {
         primaryAge: 62,
         spouseAge: 62,
-        form8606: {
-          nondeductibleBasisCents: 0,
-          priorBasisCents: d(80_000),
-          yearEndTraditionalIraValueCents: 0,
-          traditionalIraDistributionsCents: d(100_000),
-          rothConversionCents: 0,
-        },
-        form1099Rs: [
-          {
-            id: "r-primary-ira",
-            payer: "IRA Custodian",
-            owner: "primary",
-            box1GrossDistributionCents: d(100_000),
-            box2bTaxableAmountNotDetermined: true,
-            box4FedWithheldCents: 0,
-            box7DistributionCode: "7",
-            iraSepSimple: true,
-          },
-          {
-            id: "r-spouse-pension",
-            payer: "Pension Trust",
-            owner: "spouse",
-            box1GrossDistributionCents: d(30_000),
-            box2aTaxableAmountCents: d(30_000),
-            box4FedWithheldCents: 0,
-            box7DistributionCode: "7",
-            iraSepSimple: false,
-          },
-        ],
+        form8606: f8606(d(80_000), d(100_000)),
+        form1099Rs: [iraBlank2a("r-primary-ira", "primary", d(100_000)), pension("r-spouse-pension", "spouse", d(30_000))],
       }),
     );
     expect(exactRepro.federal.agiCents).toBe(d(70_000));
     expect(exactRepro.state.lines.find((l) => l.line === "1")?.amountCents).toBe(d(45_000));
     expect(exactRepro.state.warnings.some((w) => w.code === "DE_PENSION_EXCLUSION_UNATTRIBUTED_OWNER")).toBe(false);
+
+    const code1WithIraBasis = calculateReturn(
+      makeReturn("DE", 2025, "single", d(20_000), 0, {
+        primaryAge: 60,
+        form8606: f8606(d(90_000), d(100_000)),
+        form1099Rs: [pension("r-early-pension", "primary", d(30_000), "1"), iraBlank2a("r-ira", "primary", d(100_000))],
+      }),
+    );
+    expect(code1WithIraBasis.federal.agiCents).toBe(d(60_000));
+    expect(code1WithIraBasis.state.lines.find((l) => l.line === "1")?.amountCents).toBe(d(50_000));
+
+    const spouseConversion = calculateReturn(
+      makeReturn("DE", 2025, "mfj", d(20_000), 0, {
+        primaryAge: 62,
+        spouseAge: 62,
+        spouseForm8606: f8606(0, 0, d(50_000)),
+        form1099Rs: [pension("r-primary-pension", "primary", d(20_000))],
+      }),
+    );
+    expect(spouseConversion.federal.agiCents).toBe(d(90_000));
+    expect(spouseConversion.state.lines.find((l) => l.line === "1")?.amountCents).toBe(d(65_000));
+    expect(spouseConversion.state.warnings.some((w) => w.code === "DE_PENSION_EXCLUSION_UNATTRIBUTED_OWNER")).toBe(false);
 
     runProperty({
       name: "DE Form 8606 primary IRA basis reduction with spouse pension",
@@ -405,35 +428,8 @@ describe("Northeast and Midwest statutory fixes (12 states)", () => {
           makeReturn("DE", 2025, "mfj", d(wagesDollars), 0, {
             primaryAge: 62,
             spouseAge: 62,
-            form8606: {
-              nondeductibleBasisCents: 0,
-              priorBasisCents: d(primaryBasisDollars),
-              yearEndTraditionalIraValueCents: 0,
-              traditionalIraDistributionsCents: d(100_000),
-              rothConversionCents: 0,
-            },
-            form1099Rs: [
-              {
-                id: "r-p",
-                payer: "IRA",
-                owner: "primary",
-                box1GrossDistributionCents: d(100_000),
-                box2bTaxableAmountNotDetermined: true,
-                box4FedWithheldCents: 0,
-                box7DistributionCode: "7",
-                iraSepSimple: true,
-              },
-              {
-                id: "r-s",
-                payer: "Pension",
-                owner: "spouse",
-                box1GrossDistributionCents: d(spousePensionDollars),
-                box2aTaxableAmountCents: d(spousePensionDollars),
-                box4FedWithheldCents: 0,
-                box7DistributionCode: "7",
-                iraSepSimple: false,
-              },
-            ],
+            form8606: f8606(d(primaryBasisDollars), d(100_000)),
+            form1099Rs: [iraBlank2a("r-p", "primary", d(100_000)), pension("r-s", "spouse", d(spousePensionDollars))],
           }),
         );
         const primaryTaxable = d(100_000 - primaryBasisDollars);
