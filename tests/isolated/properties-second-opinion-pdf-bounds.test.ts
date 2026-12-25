@@ -19,21 +19,7 @@ import { lazyPacketSourceLoaders } from "../../src/export/states/acroform-packet
 import { AZ_140_FIELDS } from "../../src/export/states/co-az-md-in-field-maps.js";
 import { INGEST_MAX_PDF_IMAGE_PIXELS, INGEST_MAX_PDF_STREAM_BYTES } from "../../src/security/pdf-preflight.js";
 import { base, extract, filedPdf, realTemplates, wage } from "../helpers/filed-pdf-fixtures.js";
-
-function ascii(text: string): Uint8Array {
-  return new TextEncoder().encode(text);
-}
-
-function concatBytes(parts: readonly Uint8Array[]): Uint8Array {
-  const total = parts.reduce((sum, part) => sum + part.byteLength, 0);
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const part of parts) {
-    out.set(part, offset);
-    offset += part.byteLength;
-  }
-  return out;
-}
+import { appendMinimalXref, ascii } from "../helpers/hardening-harness.js";
 
 async function singleTextFieldPdf(t: PDFString | PDFHexString, v: PDFString | PDFHexString): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
@@ -51,7 +37,7 @@ const ACROFORM_PDF_HEADER = [
 ];
 
 const rawAcroFormPdf = (...objects: string[]): Uint8Array =>
-  ascii([...ACROFORM_PDF_HEADER, ...objects, "trailer << /Root 1 0 R >>", "%%EOF"].join("\n"));
+  appendMinimalXref([`${[...ACROFORM_PDF_HEADER, ...objects].join("\n")}\n`], "/Root 1 0 R");
 
 const officialForms = (folder: string): string[] =>
   existsSync(folder)
@@ -70,20 +56,20 @@ describe("Second Opinion PDF preflight, bounds, and cycle safety", { timeout: 12
 
   it("rejects FlateDecode decompression bombs and unsupported filter chains in preflight", async () => {
     const bomb = deflateSync(new Uint8Array(INGEST_MAX_PDF_STREAM_BYTES + 64 * 1024));
-    const bombPdf = concatBytes([
+    const bombPdf = appendMinimalXref([
       ascii(`%PDF-1.5\n1 0 obj\n<< /Type /ObjStm /N 1 /First 0 /Filter /FlateDecode /Length ${bomb.length} >>\nstream\n`),
       bomb,
-      ascii("\nendstream\nendobj\n%%EOF\n"),
+      ascii("\nendstream\nendobj\n"),
     ]);
     expect(await acroformToFiledPacket(bombPdf)).toEqual({ ok: false, error: "too_large" });
 
     const small = deflateSync(new Uint8Array(16));
-    const complexPdf = concatBytes([
+    const complexPdf = appendMinimalXref([
       ascii(
         `%PDF-1.5\n1 0 obj\n<< /Type /ObjStm /N 1 /First 0 /Filter [/FlateDecode /FlateDecode /FlateDecode /FlateDecode /FlateDecode] /Length ${small.length} >>\nstream\n`,
       ),
       small,
-      ascii("\nendstream\nendobj\n%%EOF\n"),
+      ascii("\nendstream\nendobj\n"),
     ]);
     expect(await acroformToFiledPacket(complexPdf)).toEqual({ ok: false, error: "too_complex" });
   });
@@ -102,14 +88,16 @@ describe("Second Opinion PDF preflight, bounds, and cycle safety", { timeout: 12
     const sharedDag = rawAcroFormPdf("4 0 obj << /Fields [5 0 R 5 0 R] >> endobj", "5 0 obj << /FT /Tx /T (f1040.foo) /V (100) >> endobj");
     expect(await acroformToFiledPacket(sharedDag)).toEqual({ ok: false, error: "too_complex" });
 
-    const cyclicPages = ascii(
+    const cyclicPages = appendMinimalXref(
       [
-        "%PDF-1.4",
-        "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj",
-        "2 0 obj << /Type /Pages /Kids [2 0 R] /Count 1 >> endobj",
-        "trailer << /Root 1 0 R >>",
-        "%%EOF",
-      ].join("\n"),
+        [
+          "%PDF-1.4",
+          "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj",
+          "2 0 obj << /Type /Pages /Kids [2 0 R] /Count 1 >> endobj",
+          "",
+        ].join("\n"),
+      ],
+      "/Root 1 0 R",
     );
     expect(await acroformToFiledPacket(cyclicPages)).toEqual({ ok: false, error: "too_complex" });
   });
@@ -401,19 +389,22 @@ describe("Second Opinion PDF preflight, bounds, and cycle safety", { timeout: 12
       const meta = opts.indirectMeta ? "/N 20 0 R /First 21 0 R" : `/N ${entries.length} /First ${header.length}`;
       const extraObjs = opts.indirectMeta ? `20 0 obj ${entries.length} endobj\n21 0 obj ${header.length} endobj\n` : "";
       const filter = opts.filter ?? "/FlateDecode";
-      return concatBytes([
-        ascii(
-          [
-            "%PDF-1.5",
-            "1 0 obj << /Type /Catalog /Pages 2 0 R /AcroForm 4 0 R >> endobj",
-            "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj",
-            "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >> endobj",
-            `${extraObjs}10 0 obj << /Type /ObjStm ${meta} /Filter ${filter} /Length ${streamBytes.length} >>\nstream\n`,
-          ].join("\n"),
-        ),
-        streamBytes,
-        ascii("\nendstream\nendobj\ntrailer << /Root 1 0 R >>\n%%EOF\n"),
-      ]);
+      return appendMinimalXref(
+        [
+          ascii(
+            [
+              "%PDF-1.5",
+              "1 0 obj << /Type /Catalog /Pages 2 0 R /AcroForm 4 0 R >> endobj",
+              "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj",
+              "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >> endobj",
+              `${extraObjs}10 0 obj << /Type /ObjStm ${meta} /Filter ${filter} /Length ${streamBytes.length} >>\nstream\n`,
+            ].join("\n"),
+          ),
+          streamBytes,
+          ascii("\nendstream\nendobj\n"),
+        ],
+        "/Root 1 0 R",
+      );
     };
 
     const cyclicEntries: ReadonlyArray<readonly [number, string]> = [
@@ -437,39 +428,43 @@ describe("Second Opinion PDF preflight, bounds, and cycle safety", { timeout: 12
 
   it("fails closed on unresolvable /Root or /AcroForm while keeping flat PDFs as flat_or_non_acroform", async () => {
     const loadPdfJs = vi.fn();
-    const danglingRoot = ascii(
+    const danglingRoot = appendMinimalXref(
       [
-        "%PDF-1.4",
-        "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj",
-        "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >> endobj",
-        "trailer << /Root 99 0 R >>",
-        "%%EOF",
-      ].join("\n"),
+        [
+          "%PDF-1.4",
+          "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj",
+          "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >> endobj",
+          "",
+        ].join("\n"),
+      ],
+      "/Root 99 0 R",
     );
     expect(await acroformToFiledPacket(danglingRoot, { loadPdfJs })).toEqual({ ok: false, error: "invalid_or_encrypted_pdf" });
     expect(loadPdfJs).not.toHaveBeenCalled();
 
-    const missingTrailerRoot = ascii(
+    const missingTrailerRoot = appendMinimalXref([
       [
         "%PDF-1.4",
         "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj",
         "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj",
         "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >> endobj",
-        "%%EOF",
+        "",
       ].join("\n"),
-    );
+    ]);
     expect(await acroformToFiledPacket(missingTrailerRoot, { loadPdfJs })).toEqual({ ok: false, error: "invalid_or_encrypted_pdf" });
     expect(loadPdfJs).not.toHaveBeenCalled();
 
-    const danglingAcroForm = ascii(
+    const danglingAcroForm = appendMinimalXref(
       [
-        "%PDF-1.4",
-        "1 0 obj << /Type /Catalog /Pages 2 0 R /AcroForm 99 0 R >> endobj",
-        "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj",
-        "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >> endobj",
-        "trailer << /Root 1 0 R >>",
-        "%%EOF",
-      ].join("\n"),
+        [
+          "%PDF-1.4",
+          "1 0 obj << /Type /Catalog /Pages 2 0 R /AcroForm 99 0 R >> endobj",
+          "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj",
+          "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >> endobj",
+          "",
+        ].join("\n"),
+      ],
+      "/Root 1 0 R",
     );
     expect(await acroformToFiledPacket(danglingAcroForm, { loadPdfJs })).toEqual({ ok: false, error: "invalid_or_encrypted_pdf" });
     expect(loadPdfJs).not.toHaveBeenCalled();
@@ -481,18 +476,10 @@ describe("Second Opinion PDF preflight, bounds, and cycle safety", { timeout: 12
 
   it("traverses unnamed intermediate /Kids subtrees and preserves multi-widget terminal fields", async () => {
     const loadPdfJs = vi.fn();
-    const unnamedCycle = ascii(
-      [
-        "%PDF-1.4",
-        "1 0 obj << /Type /Catalog /Pages 2 0 R /AcroForm 4 0 R >> endobj",
-        "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj",
-        "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >> endobj",
-        "4 0 obj << /Fields [5 0 R] >> endobj",
-        "5 0 obj << /Kids [6 0 R] >> endobj",
-        "6 0 obj << /Kids [5 0 R] >> endobj",
-        "trailer << /Root 1 0 R >>",
-        "%%EOF",
-      ].join("\n"),
+    const unnamedCycle = rawAcroFormPdf(
+      "4 0 obj << /Fields [5 0 R] >> endobj",
+      "5 0 obj << /Kids [6 0 R] >> endobj",
+      "6 0 obj << /Kids [5 0 R] >> endobj",
     );
     expect(await acroformToFiledPacket(unnamedCycle, { loadPdfJs })).toEqual({ ok: false, error: "too_complex" });
     expect(loadPdfJs).not.toHaveBeenCalled();
@@ -526,35 +513,20 @@ describe("Second Opinion PDF preflight, bounds, and cycle safety", { timeout: 12
 
   it("enforces depth, count, and string-length bounds on inline field dictionaries", async () => {
     const loadPdfJs = vi.fn();
-    const baseHeader = [
-      "%PDF-1.4",
-      "1 0 obj << /Type /Catalog /Pages 2 0 R /AcroForm 4 0 R >> endobj",
-      "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj",
-      "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >> endobj",
-    ];
-    const inlineOverValue = ascii(
-      [
-        ...baseHeader,
-        `4 0 obj << /Fields [ << /FT /Tx /T (notes) /V (${"v".repeat(MAX_ACROFORM_VALUE_LENGTH + 1)}) >> ] >> endobj`,
-        "trailer << /Root 1 0 R >>",
-        "%%EOF",
-      ].join("\n"),
+    const inlineOverValue = rawAcroFormPdf(
+      `4 0 obj << /Fields [ << /FT /Tx /T (notes) /V (${"v".repeat(MAX_ACROFORM_VALUE_LENGTH + 1)}) >> ] >> endobj`,
     );
     expect(await acroformToFiledPacket(inlineOverValue, { loadPdfJs })).toEqual({ ok: false, error: "too_large" });
     expect(loadPdfJs).not.toHaveBeenCalled();
 
     let nestedInline = "<< /FT /Tx /T (leaf) /V (1) >>";
     for (let depth = 0; depth < MAX_ACROFORM_DEPTH; depth++) nestedInline = `<< /Kids [ ${nestedInline} ] >>`;
-    const inlineOverDepth = ascii(
-      [...baseHeader, `4 0 obj << /Fields [ ${nestedInline} ] >> endobj`, "trailer << /Root 1 0 R >>", "%%EOF"].join("\n"),
-    );
+    const inlineOverDepth = rawAcroFormPdf(`4 0 obj << /Fields [ ${nestedInline} ] >> endobj`);
     expect(await acroformToFiledPacket(inlineOverDepth, { loadPdfJs })).toEqual({ ok: false, error: "too_complex" });
     expect(loadPdfJs).not.toHaveBeenCalled();
 
     const manyInline = Array.from({ length: MAX_ACROFORM_FIELDS + 1 }, () => "<< /FT /Tx /T (x) /V (1) >>").join(" ");
-    const inlineOverCount = ascii(
-      [...baseHeader, `4 0 obj << /Fields [ ${manyInline} ] >> endobj`, "trailer << /Root 1 0 R >>", "%%EOF"].join("\n"),
-    );
+    const inlineOverCount = rawAcroFormPdf(`4 0 obj << /Fields [ ${manyInline} ] >> endobj`);
     expect(await acroformToFiledPacket(inlineOverCount, { loadPdfJs })).toEqual({ ok: false, error: "too_large" });
     expect(loadPdfJs).not.toHaveBeenCalled();
   });
