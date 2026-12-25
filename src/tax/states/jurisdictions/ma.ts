@@ -49,6 +49,14 @@ const SURTAX_THRESHOLD: Partial<Record<TaxYear, number>> = {
 
 const EXEMPTION_CENTS: Record<FilingStatus, number> = { single: d(4_400), mfs: d(4_400), hoh: d(6_800), mfj: d(8_800) };
 
+const MA_RENTAL_CAP_CENTS: Record<TaxYear, Record<FilingStatus, number>> = {
+  2022: { single: d(3_000), hoh: d(3_000), mfj: d(3_000), mfs: d(1_500) },
+  2023: { single: d(4_000), hoh: d(4_000), mfj: d(4_000), mfs: d(2_000) },
+  2024: { single: d(4_000), hoh: d(4_000), mfj: d(4_000), mfs: d(2_000) },
+  2025: { single: d(4_000), hoh: d(4_000), mfj: d(4_000), mfs: d(2_000) },
+  2026: { single: d(4_000), hoh: d(4_000), mfj: d(4_000), mfs: d(2_000) },
+};
+
 const MA_FED_CAPLOSS_LIMIT: Record<FilingStatus, number> = { single: d(3_000), hoh: d(3_000), mfj: d(3_000), mfs: d(1_500) };
 
 const MA_CAPLOSS_INT_DIV_LIMIT: Record<FilingStatus, number> = { single: d(2_000), hoh: d(2_000), mfj: d(2_000), mfs: d(1_000) };
@@ -163,8 +171,14 @@ export const MA_STATE_MODULE: StateModule<"MA"> = {
       blindCount * MA_BLIND_EXEMPTION_CENTS,
     ]);
     const ficaDeductionCents = maFicaDeductionCents(input, federal, math);
-    const afterExemption = taxableAfter(maAgiCents, sumSafeCents([exemptionCents, ficaDeductionCents]));
     const shortTermGainCents = Math.min(Math.max(0, federal.netShortTermGainLossCents), Math.max(0, federal.combinedCapitalGainLossCents));
+    const rentPaidCents = math.line(input.maRentPaidCents ?? 0);
+    const rawRentalDeductionCents = Math.min(MA_RENTAL_CAP_CENTS[input.taxYear][status], math.applyRationalRate(rentPaidCents, 1n, 2n));
+    const rentalDeductionCents = Math.min(
+      rawRentalDeductionCents,
+      taxableAfter(maAgiCents, sumSafeCents([shortTermGainCents, ficaDeductionCents])),
+    );
+    const afterExemption = taxableAfter(maAgiCents, sumSafeCents([exemptionCents, ficaDeductionCents, rentalDeductionCents]));
     const surtaxThreshold = SURTAX_THRESHOLD[input.taxYear];
     const cftcEligible = Boolean(MA_CFTC_ELIGIBLE[status]) && input.taxYear >= 2023;
     const cftc = maCftcQualifying(input);
@@ -240,6 +254,12 @@ export const MA_STATE_MODULE: StateModule<"MA"> = {
         ...(muni.outOfStateMuniInterestCents > 0
           ? [["MUNI-ADD", "Massachusetts taxable out-of-state municipal bond interest", muni.outOfStateMuniInterestCents] as const]
           : []),
+        ...(rentalDeductionCents > 0
+          ? ([
+              ["14a", "Qualified Massachusetts rent paid", rentPaidCents],
+              ["14", "Massachusetts rental deduction", rentalDeductionCents],
+            ] as const)
+          : []),
         ["1", "Income after exemption, FICA, and U.S. obligation subtraction", afterExemption],
         ["2", "Part B income tax (5%)", full.partBTaxCents],
         ["3", "Part A short-term capital gains tax", full.partATaxCents],
@@ -290,12 +310,20 @@ export const MA_STATE_MODULE: StateModule<"MA"> = {
               : prorate(maAgiCents);
           const proratedExemptionCents = math.applyRationalRate(exemptionCents, exemptionRatio.num, exemptionRatio.den);
           const proratedFicaCents = prorate(ficaDeductionCents);
-          const sourcedTaxableCents = taxableAfter(sourcedMaAgiCents, sumSafeCents([proratedExemptionCents, proratedFicaCents]));
+          const proratedShortTermCents = prorate(shortTermGainCents);
+          const nrpyRentalDeductionCents = Math.min(
+            rawRentalDeductionCents,
+            taxableAfter(sourcedMaAgiCents, sumSafeCents([proratedShortTermCents, proratedFicaCents])),
+          );
+          const sourcedTaxableCents = taxableAfter(
+            sourcedMaAgiCents,
+            sumSafeCents([proratedExemptionCents, proratedFicaCents, nrpyRentalDeductionCents]),
+          );
           const cftcScale = entry.residency === "nonresident" ? ZERO : exemptionRatio;
           const eitcScale = entry.residency === "nonresident" ? ZERO : exemptionRatio;
           const sourced = computeTaxComponents(
             sourcedTaxableCents,
-            prorate(shortTermGainCents),
+            proratedShortTermCents,
             prorate(charitableDeductionCents),
             prorate(investmentCents),
             eitcScale,
@@ -331,6 +359,12 @@ export const MA_STATE_MODULE: StateModule<"MA"> = {
             lines: stateLines([
               ["14f", "Total income from all sources (MA AGI)", maAgiCents],
               ["14d", `Massachusetts source income (ratio ${ratioLabel})`, sourcedMaAgiCents],
+              ...(nrpyRentalDeductionCents > 0
+                ? ([
+                    ["18a", "Qualified Massachusetts rent paid", rentPaidCents],
+                    ["18", "Massachusetts rental deduction", nrpyRentalDeductionCents],
+                  ] as const)
+                : []),
               ["22", "Prorated personal exemption", proratedExemptionCents],
               ["25", "Massachusetts taxable income", sourcedTaxableCents],
               ["26", "Part B income tax (5%)", sourced.partBTaxCents],

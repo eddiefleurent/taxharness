@@ -59,6 +59,8 @@ export const MA_FORM1_NRPY_FIELDS = {
   residentPercentage: "Total days as Massachusetts resident Percentage",
   sourceIncome: "line 14d. Total income this return. Add lines 14a through 14c",
   totalIncome: "line 14f. Total income. Add lines 14d and line 14e. See instructions",
+  rentPaid: "line 18a. Enter the total qualified Massachusetts rent paid in 2025",
+  rentalDeduction: "line 18. Enter the total qualified Massachusetts rent paid in 2025 divided by 2",
   exemption: "line 22. Part-year residents: Multiply line 22a by line 3. Nonresidents: Multiply line 22a by line 14g",
   taxableIncome: "line 25. Total Taxable 5.0% Income. Add Lines 23 And 24",
   taxPartB:
@@ -181,6 +183,9 @@ export function mapMaForm1NrPyFields(
     [F.taxAfterCredits, w(stateLineCents(s, "36") ?? taxAfterCredits)],
     [F.totalTaxLine41, w(s.totalTaxCents)],
   ];
+  if (line(s, "18") > 0) {
+    extra.push([F.rentPaid, w(line(s, "18a"))], [F.rentalDeduction, w(line(s, "18"))]);
+  }
   if (limited > 0) extra.push([F.limitedIncomeCredit, w(limited)]);
   if (ostcCents > 0) extra.push([F.otherStateCredit, w(ostcCents)]);
   if (line(s, "47") > 0) extra.push([F.eitc, w(line(s, "47"))]);
