@@ -344,11 +344,11 @@ export const EXTRACTION_FAILURE_REASONS = [
   "empty_response",
   "empty_read",
   "unverified_read",
+  "truncated",
   "error",
 ] as const;
 export const ExtractionFailureReasonSchema = z.enum(EXTRACTION_FAILURE_REASONS);
 export type ExtractionFailureReason = z.infer<typeof ExtractionFailureReasonSchema>;
-
 export const UnreadPageSchema = z.object({
   document: z.number().int().min(0).max(10_000),
   page: z.number().int().min(1).max(10_000),

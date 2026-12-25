@@ -104,7 +104,8 @@ export function nowMs(): number {
   return typeof performance !== "undefined" ? performance.now() : Date.now();
 }
 
-const STABLE_ERROR_LABEL = /^(schema_validation|invalid_json|timeout|network|empty_response|error|gateway_redirect|http_(?:0|\d{3}))$/;
+const STABLE_ERROR_LABEL =
+  /^(schema_validation|invalid_json|timeout|network|empty_response|truncated|error|gateway_redirect|http_(?:0|\d{3}))$/;
 
 export function errorLabel(err: unknown): string {
   if (isFields(err)) {
