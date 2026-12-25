@@ -5,8 +5,6 @@ import {
   buildCalculatedStateResult,
   computeFlatTaxCents,
   federalObligationCents,
-  federalSaltCapCents,
-  federalStandardDeductionCents,
   isJointSpouseReturn,
   stateLines,
   taxableAfter,
@@ -15,6 +13,7 @@ import { isQss } from "../joint-spouse.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import type { StateFederalContext, StateModule } from "../types.js";
+import { computeCoAdditions } from "./co-additions.js";
 import { coMuniAmtOverlap, evaluateCoAmt } from "./co-amt.js";
 import {
   coChildCounts,
@@ -26,13 +25,6 @@ import {
 const CO_RATE: Record<TaxYear, number> = { 2022: 44_000, 2023: 44_000, 2024: 42_500, 2025: 44_000, 2026: 44_000 };
 
 const CO_EITC_PERCENT: Record<TaxYear, bigint> = { 2022: 20n, 2023: 50n, 2024: 50n, 2025: 50n, 2026: 25n };
-
-const CO_DEDUCTION_LIMIT: Record<FilingStatus, readonly [number, number, number]> = {
-  single: [30_000, 12_000, 1_000],
-  hoh: [30_000, 12_000, 1_000],
-  mfs: [30_000, 12_000, 1_000],
-  mfj: [60_000, 16_000, 2_000],
-};
 
 function coRegularChildCredit2026Cents(agiCents: number, filingStatus: FilingStatus, under6Count: number): number {
   if (under6Count <= 0) return 0;
@@ -240,33 +232,16 @@ export const CO_STATE_MODULE: StateModule<"CO"> = {
       sumSafeCents([federal.agiCents, ptetAddbackCents, muni.outOfStateMuniInterestCents]),
       totalSubtractionCents,
     );
-    const overtimeAddbackCents = input.taxYear >= 2026 ? (federal.overtimeDeductionCents ?? 0) : 0;
-    const stateIncomeTaxAddbackCents =
-      federal.usedItemizedDeduction === true && input.scheduleA
-        ? (() => {
-            const incomeTaxCents = math.line(Math.max(0, input.scheduleA.stateAndLocalTaxesCents));
-            const salesTaxCents = math.line(Math.max(0, input.scheduleA.stateAndLocalGeneralSalesTaxCents ?? 0));
-            if (salesTaxCents > incomeTaxCents || incomeTaxCents <= 0) return 0;
-            const realEstateCents = math.line(Math.max(0, input.scheduleA.realEstateTaxesCents ?? 0));
-            const personalPropertyCents = math.line(Math.max(0, input.scheduleA.personalPropertyTaxesCents ?? 0));
-            const totalSaltCents = sumSafeCents([incomeTaxCents, realEstateCents, personalPropertyCents]);
-            const cappedSaltCents = Math.min(totalSaltCents, federalSaltCapCents(input, federal.agiCents, math));
-            const statePortionCents = Math.max(0, sumSafeCents([cappedSaltCents, -realEstateCents, -personalPropertyCents]));
-            const standardCents = federalStandardDeductionCents(input, federal);
-            const excessOverStandardCents = Math.max(0, sumSafeCents([federal.deductionCents, -standardCents]));
-            return Math.min(statePortionCents, excessOverStandardCents);
-          })()
-        : 0;
-    const deductionLimit =
-      CO_DEDUCTION_LIMIT[isQss(input) ? "single" : input.filingStatus][input.taxYear === 2022 ? 0 : input.taxYear < 2026 ? 1 : 2];
-    const deductionAddbackCents =
-      federal.agiCents >= d(input.taxYear === 2022 ? 400_000 : 300_000) && (input.taxYear !== 2022 || federal.usedItemizedDeduction)
-        ? Math.max(0, sumSafeCents([federal.deductionCents, -d(deductionLimit), -stateIncomeTaxAddbackCents]))
-        : 0;
+    const { overtimeAddbackCents, stateIncomeTaxAddbackCents, deductionAddbackCents, qbiAddbackCents } = computeCoAdditions(
+      input,
+      federal,
+      math,
+    );
     const federalBaseCents =
       overtimeAddbackCents > 0 ||
       deductionAddbackCents > 0 ||
       stateIncomeTaxAddbackCents > 0 ||
+      qbiAddbackCents > 0 ||
       ptetAddbackCents > 0 ||
       muni.outOfStateMuniInterestCents > 0
         ? (federal.taxableIncomeBeforeFloorCents ?? federal.taxableIncomeCents)
@@ -277,6 +252,7 @@ export const CO_STATE_MODULE: StateModule<"CO"> = {
         overtimeAddbackCents,
         deductionAddbackCents,
         stateIncomeTaxAddbackCents,
+        qbiAddbackCents,
         ptetAddbackCents,
         muni.outOfStateMuniInterestCents,
       ]),
@@ -287,6 +263,7 @@ export const CO_STATE_MODULE: StateModule<"CO"> = {
     const muniAmtOverlapCents = coMuniAmtOverlap(input, federal.form6251?.privateActivityBondInterestCents ?? 0, math);
     const coAmtAdditionsCents = sumSafeCents([
       overtimeAddbackCents,
+      qbiAddbackCents,
       ptetAddbackCents,
       muni.outOfStateMuniInterestCents,
       -Math.min(muniAmtOverlapCents, muni.outOfStateMuniInterestCents),
@@ -337,6 +314,7 @@ export const CO_STATE_MODULE: StateModule<"CO"> = {
         ...(stateIncomeTaxAddbackCents > 0
           ? [["DR 0104AD-SIT", "Colorado state income tax addback", stateIncomeTaxAddbackCents] as const]
           : []),
+        ...(qbiAddbackCents > 0 ? [["DR 0104AD 2", "Qualified business income deduction addback", qbiAddbackCents] as const] : []),
         ...(overtimeAddbackCents > 0 ? [["DR 0104AD", "Overtime deduction addback", overtimeAddbackCents] as const] : []),
         ...(deductionAddbackCents > 0 ? [["DR 0104AD-DED", "Federal deduction addback", deductionAddbackCents] as const] : []),
         ...(ptetAddbackCents > 0 ? [["PTET-ADD", "Colorado PTET federal deduction add-back", ptetAddbackCents] as const] : []),
