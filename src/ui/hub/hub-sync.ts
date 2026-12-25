@@ -91,6 +91,7 @@ export function createHubSync(options: HubSyncOptions) {
     options.commitPending();
     const remoteJson = canonicalJson(remote.input);
     const local = localState(at);
+    if (remoteJson !== at.synced && remoteJson !== at.attempted) at.explicit = null;
     if (remoteJson === at.synced || remoteJson === at.attempted || remoteJson === local?.json) {
       return adopt(at, remote.head, remoteJson);
     }
@@ -103,6 +104,7 @@ export function createHubSync(options: HubSyncOptions) {
   const push = async (at: HubLink, drain: boolean): Promise<void> => {
     const local = localState(at);
     if (!local?.dirty) {
+      at.explicit = null;
       if (status !== "remote") show("saved");
       return;
     }

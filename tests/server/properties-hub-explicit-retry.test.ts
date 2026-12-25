@@ -154,4 +154,77 @@ describe("Hub sync: explicit saves that fail transiently", () => {
       { numRuns: 24 },
     );
   });
+
+  it("never lets a spent or superseded Save click authorise a later autosave over a newer filed return", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.record({
+          wages: fc.uniqueArray(fc.integer({ min: 100_000, max: 9_999_999 }), { minLength: 3, maxLength: 3 }),
+          click: fc.constantFrom("unchanged", "failedThenReverted"),
+        }),
+        async ({ wages: [initial = 0, chosen = 0, remote = 0], click }) => {
+          const hub = await filedReturn(initial);
+          let local = draftWith(initial);
+          let status: HubSyncStatus = "saved";
+          let down = false;
+          const api: HubSyncApi = {
+            async read() {
+              const { head, input } = await hub.read();
+              return { kind: "read", head, input: TaxReturnInputSchema.parse(input) };
+            },
+            async save(_id, expectedHead, value, explicit = false) {
+              if (down) return { kind: "failed" };
+              const response = await hub.save(expectedHead, value, !explicit);
+              if (response.status === 412) return { kind: "filed" };
+              if (response.status === 409) return { kind: "conflict" };
+              return { kind: "saved", ...SavedSchema.parse(await response.json()), adjusted: false };
+            },
+          };
+          const sync = createHubSync({
+            api,
+            readLocal: () => local,
+            commitPending: () => undefined,
+            hasUncommitted: () => false,
+            canSave: () => true,
+            applyRemote: (input) => {
+              local = input;
+            },
+            onStatus: (next) => {
+              status = next;
+            },
+            debounceMs: 1,
+            retryMs: 1,
+          });
+          try {
+            sync.attach({ workspaceId: hub.id, taxYear: 2025, head: 1 }, local);
+            if (click === "unchanged") {
+              expect(await sync.flush(true)).toBe(true);
+            } else {
+              down = true;
+              local = draftWith(chosen);
+              expect(await sync.flush(true)).toBe(false);
+              local = draftWith(initial);
+            }
+            expect((await hub.save(1, draftWith(remote), false)).status).toBe(200);
+            sync.noteRemote(2);
+            await until(() => wagesOf(local) === remote);
+            down = false;
+
+            local = draftWith(click === "unchanged" ? initial : chosen);
+            sync.noteLocal();
+            await until(() => status === "saved" || status === "filed");
+
+            expect(status).toBe("filed");
+            expect(sync.hasUnsaved()).toBe(true);
+            const after = await hub.read();
+            expect(wagesOf(after.input)).toBe(remote);
+            expect(after.head).toBe(2);
+          } finally {
+            sync.detach();
+          }
+        },
+      ),
+      { numRuns: 12 },
+    );
+  });
 });
