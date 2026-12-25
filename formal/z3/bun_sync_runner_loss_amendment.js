@@ -370,6 +370,7 @@ export function runLossAmendment(extraForms) {
                 qualifiedHigherEducationExpensesCents: c.f8815Qual,
                 excludedEmployerAdoptionBenefitsCents: c.f8815Adopt,
               },
+              federalDependentCredits: { puertoRicoExcludedIncomeCents: c.puertoRico, form4563ExclusionCents: c.form4563 },
               scheduleA: {
                 possessionIncomeExclusionCents: c.schedAPoss,
               },

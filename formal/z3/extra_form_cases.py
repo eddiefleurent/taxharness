@@ -181,6 +181,9 @@ def extra_form_cases(tables: list[dict]) -> dict[str, list[dict]]:
                  "autoLoan": 1_200_050, "charity": 250_050, "agi": 15_025_001, "deductionUsed": "standard"},
                 {"tips": 1_000_000, "overtime": 2_600_000, "primaryAge65": True, "spouseAge65": False,
                  "autoLoan": 800_000, "charity": 150_000, "agi": 30_000_001, "deductionUsed": "itemized"},
+                {"tips": 1_000_000, "overtime": 500_000, "primaryAge65": True, "spouseAge65": False,
+                 "autoLoan": 800_000, "charity": 0, "agi": 14_000_000, "deductionUsed": "standard",
+                 "puertoRico": 1_000_050, "form4563": 1_000_050, "possession": 2_000_100},
             ):
                 cases["obbb"].append({**row, **spec})
     for mode in ROUNDING_MODES:

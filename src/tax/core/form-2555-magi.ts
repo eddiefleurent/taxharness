@@ -178,3 +178,43 @@ export function resolveForm2555NiitMagi(input: Form2555MagiSources | undefined, 
     hasConflict: ctx.hasConflict,
   };
 }
+
+interface TerritoryExclusionMagiSources {
+  federalDependentCredits?: { puertoRicoExcludedIncomeCents?: number; form4563ExclusionCents?: number };
+  scheduleA?: { possessionIncomeExclusionCents?: number };
+  form8582MagiAdjustments?: { possessionIncomeExclusionCents?: number };
+}
+
+interface TerritoryExclusionMagiContext {
+  puertoRicoExcludedIncomeCents: number;
+  form4563ExclusionCents: number;
+  totalTerritoryAddBackCents: number;
+  unattributedTerritoryCents: number;
+  hasConflict: boolean;
+}
+
+export function resolveTerritoryExclusionMagiContext(
+  { federalDependentCredits, scheduleA, form8582MagiAdjustments }: TerritoryExclusionMagiSources,
+  { line }: Pick<LineMath, "line">,
+): TerritoryExclusionMagiContext {
+  const puertoRicoCents = federalDependentCredits?.puertoRicoExcludedIncomeCents ?? 0;
+  const form4563Cents = federalDependentCredits?.form4563ExclusionCents ?? 0;
+  const puertoRicoExcludedIncomeCents = line(puertoRicoCents);
+  const form4563ExclusionCents = line(form4563Cents);
+  const itemizedCents = sumSafeCents([puertoRicoExcludedIncomeCents, form4563ExclusionCents]);
+  const possessionTotals = [
+    line(scheduleA?.possessionIncomeExclusionCents ?? 0),
+    line(form8582MagiAdjustments?.possessionIncomeExclusionCents ?? 0),
+  ];
+  const hasConflict =
+    hasPositiveConflict([itemizedCents, ...possessionTotals]) &&
+    hasPositiveConflict([line(sumSafeCents([puertoRicoCents, form4563Cents])), ...possessionTotals]);
+  const totalTerritoryAddBackCents = itemizedCents > 0 && !hasConflict ? itemizedCents : Math.max(itemizedCents, ...possessionTotals);
+  return {
+    puertoRicoExcludedIncomeCents,
+    form4563ExclusionCents,
+    totalTerritoryAddBackCents,
+    unattributedTerritoryCents: sumSafeCents([totalTerritoryAddBackCents, -itemizedCents]),
+    hasConflict,
+  };
+}

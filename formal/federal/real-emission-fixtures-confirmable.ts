@@ -400,6 +400,14 @@ export const REAL_CONFIRMABLE_FIXTURES: readonly RealEmissionFixture[] = [
     }),
   },
   {
+    code: "TERRITORY_EXCLUSION_SOURCE_UNCONFIRMED",
+    label: "Possession income exclusion without a Puerto Rico or Form 4563 source on Schedule 1-A",
+    draft: baseDraft({
+      scheduleA: { possessionIncomeExclusionCents: 1_000_000 },
+      obbbDeductions: { qualifiedTipsCents: 100_000 },
+    }),
+  },
+  {
     code: "FOREIGN_FORM_8938_REQUIRED",
     label: "Specified foreign financial assets above Form 8938 threshold",
     draft: baseDraft({

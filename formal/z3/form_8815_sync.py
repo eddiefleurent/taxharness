@@ -46,6 +46,7 @@ def form_8815_full_model(
     s911_override,
     has_adopt_override,
     adopt_override,
+    territory_addback,
     magi_before,
     taxable_int,
     us_treasury,
@@ -75,7 +76,7 @@ def form_8815_full_model(
         if mutant == "ignore_adopt_override"
         else If(has_adopt_override, adopt_override, _line_nonneg(adoption_raw, mode))
     )
-    magi = _max0(magi_before + resolved_s911 + resolved_adopt)
+    magi = _max0(magi_before + resolved_s911 + territory_addback + resolved_adopt)
 
     raw_tent = If(
         Or(proceeds <= 0, interest <= 0, net_exp <= 0),
@@ -136,7 +137,7 @@ def form_8815_full_model(
         excl + red == tent,
         applied <= excl,
         applied <= _max0(taxable_int),
-        Implies(And(has_input, has_adopt_override), magi == _max0(magi_before + resolved_s911 + adopt_override)),
+        Implies(And(has_input, has_adopt_override), magi == _max0(magi_before + resolved_s911 + territory_addback + adopt_override)),
         Implies(And(eligible, magi >= phase_end), excl == 0),
         Implies(And(eligible, magi <= phase_start), excl == tent),
         Implies(us_treasury >= 0, out_us_treasury >= 0),
@@ -147,16 +148,16 @@ def form_8815_full_model(
 
 
 def prove_form_8815_sync() -> None:
-    iv = Ints("f88_pa f88_sa f88_pr f88_in f88_qe f88_nb f88_fe f88_ho f88_ad f88_s9 f88_ao f88_mg f88_ti f88_tr f88_to")
+    iv = Ints("f88_pa f88_sa f88_pr f88_in f88_qe f88_nb f88_fe f88_ho f88_ad f88_s9 f88_ao f88_tr9 f88_mg f88_ti f88_tr f88_to")
     bv = [Bool(f"f88_b{k}") for k in range(8)]
     dom = [
         And(iv[0] >= 0, iv[0] <= 100),
         And(iv[1] >= 0, iv[1] <= 100),
-        *[And(x >= 0, x <= 20_000_000) for x in iv[2:11]],
-        And(iv[11] >= -5_000_000, iv[11] <= 25_000_000),
-        And(iv[12] >= -1_000_000, iv[12] <= 20_000_000),
-        And(iv[13] >= 0, iv[13] <= 20_000_000),
-        And(iv[14] >= 0, iv[14] <= 30_000_000),
+        *[And(x >= 0, x <= 20_000_000) for x in iv[2:12]],
+        And(iv[12] >= -5_000_000, iv[12] <= 25_000_000),
+        And(iv[13] >= -1_000_000, iv[13] <= 20_000_000),
+        And(iv[14] >= 0, iv[14] <= 20_000_000),
+        And(iv[15] >= 0, iv[15] <= 30_000_000),
     ]
     for mode in ROUNDING_MODES:
         args = (
@@ -204,6 +205,7 @@ def form_8815_sync_cases() -> list[dict]:
         {"year": 2025, "status": "single", "proceeds": 1_000_000, "interest": 300_000, "qual": 1_000_000, "feie": 500_000, "housing": 300_000, "adopt": 200_000, "magi": 9_500_000, "taxInt": 500_000, "treas": 200_000, "totInc": 10_000_000},
         {"year": 2025, "status": "single", "proceeds": 1_000_000, "interest": 300_000, "qual": 1_000_000, "feie": 1_000_000, "housing": 500_000, "s911": 400_000, "magi": 9_900_000, "taxInt": 500_000, "treas": 200_000, "totInc": 10_000_000},
         {"year": 2025, "status": "single", "proceeds": 1_000_000, "interest": 300_000, "qual": 1_000_000, "adopt": 100_000, "adoptOverride": 450_000, "magi": 9_900_000, "taxInt": 500_000, "treas": 200_000, "totInc": 10_000_000},
+        {"year": 2025, "status": "single", "proceeds": 1_000_000, "interest": 300_000, "qual": 1_000_000, "s911": 200_000, "territory": 550_000, "magi": 9_950_000, "taxInt": 500_000, "treas": 200_000, "totInc": 10_000_000},
         {"year": 2025, "status": "single", "proceeds": 1_000_000, "interest": 300_000, "qual": 1_000_000, "magi": -500_000, "taxInt": 100_000, "treas": 50_000, "totInc": 1_000_000},
         # Taxable interest capping & negative taxable interest & treasury cap
         {"year": 2025, "status": "single", "proceeds": 1_000_000, "interest": 300_000, "qual": 1_000_000, "magi": 5_000_000, "taxInt": 100_000, "treas": 100_000, "totInc": 5_000_000},
@@ -241,6 +243,7 @@ def form_8815_sync_expected(case: dict) -> dict:
         IntVal(case.get("s911", 0)),
         BoolVal("adoptOverride" in case),
         IntVal(case.get("adoptOverride", 0)),
+        IntVal(case.get("territory", 0)),
         IntVal(case["magi"]),
         IntVal(case["taxInt"]),
         IntVal(case["treas"]),

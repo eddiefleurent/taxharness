@@ -40,4 +40,16 @@ function check(row, index) {
 const rows = await Bun.stdin.json();
 if (!Array.isArray(rows) || rows.length === 0) throw new Error("Composed parity expected a nonempty JSON array");
 rows.forEach(check);
+const terrSalt = calculateReturn({
+  taxYear: 2025,
+  filingStatus: "single",
+  state: "none",
+  roundingMode: "cents",
+  w2s: [{ id: "w", employer: "Synthetic", owner: "primary", box1WagesCents: 50_000_000, box2FedWithheldCents: 0 }],
+  federalDependentCredits: { dependents: [], puertoRicoExcludedIncomeCents: 5_000_000 },
+  scheduleA: { stateAndLocalTaxesCents: 4_000_000, mortgageInterestCents: 2_000_000 },
+});
+if (terrSalt.federal.scheduleA?.saltMagiCents !== 55_000_000 || terrSalt.federal.scheduleA?.saltLimitCents !== 2_500_000) {
+  throw new Error(`Composed territory SALT parity failed: ${JSON.stringify(terrSalt.federal.scheduleA)}`);
+}
 console.log(rows.length);

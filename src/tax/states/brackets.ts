@@ -4,6 +4,7 @@ import {
   d,
   federalStandardDeductionForReturn,
   resolveForm2555MagiContext,
+  resolveTerritoryExclusionMagiContext,
   saltLimitForMagiCents,
   saltMagiCents,
   taxParamsFor,
@@ -321,9 +322,10 @@ export {
 export function federalSaltCapCents(input: TaxReturnInput, federalAgiCents: number, math: LineMath): number {
   const params = taxParamsFor(input.taxYear, input.filingStatus);
   const addBack = resolveForm2555MagiContext(input, math).totalSection911AddBackCents;
+  const territoryAddBack = resolveTerritoryExclusionMagiContext(input, math).totalTerritoryAddBackCents;
   const magiCents = input.scheduleA
-    ? saltMagiCents(input.scheduleA, federalAgiCents, math, addBack)
-    : sumSafeCents([federalAgiCents, addBack]);
+    ? saltMagiCents(input.scheduleA, federalAgiCents, math, addBack, territoryAddBack)
+    : sumSafeCents([federalAgiCents, addBack, territoryAddBack]);
   return saltLimitForMagiCents(magiCents, params, math);
 }
 const FICA_SS_RATE_MILLIONTHS = 62_000;

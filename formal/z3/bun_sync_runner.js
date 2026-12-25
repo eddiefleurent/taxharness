@@ -532,6 +532,7 @@ const obbb = input.extraForms.obbb.map((c) => {
       qualifiedAutoLoanInterestCents: c.autoLoan,
       nonItemizerCharitableCashCents: c.charity,
     },
+    ...(c.possession !== undefined && { federalDependentCredits: { dependents: [], puertoRicoExcludedIncomeCents: c.puertoRico, form4563ExclusionCents: c.form4563 }, scheduleA: { possessionIncomeExclusionCents: c.possession } }),
   });
   return calculateObbbDeductions(filing, taxParamsFor(c.year, c.status), c.agi, c.deductionUsed, makeLineMath(c.mode)).result;
 });

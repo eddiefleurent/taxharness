@@ -275,7 +275,7 @@ export function calculateReturnWithState(
   invariants.push(...verifyStateWithholdingInvariants(sourceInput, stateOutput.state, apportioned?.stateReturns, federalContext, math));
   const passThrough = evaluatePassThroughBasis(input);
   const income = [adj.taxableInterestCents, sources.ordinaryDividendsCents, scheduleD.allowableCapitalGainLossCents];
-  const intl = internationalOutcome(input, params, math, income);
+  const intl = internationalOutcome(input, params, math, income, { schedule8812: dependentCredits.schedule8812, obbbDeductions });
   warnings.push(...intl.warnings, ...stateScopeWarnings(input), ...(form8958Eval?.warnings ?? []));
   warnings.push(...passThroughBasisWarnings(passThrough), ...k1Expansion.warnings, ...isoDispositionWarnings(input));
   return {

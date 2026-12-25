@@ -29,6 +29,25 @@ export function runCoreCreditChecks(input, { math, p2025s, p2025mfj, p2025mfs, p
     const exAddBack = schedule8812Exclusions({ dependents: [], form2555ExclusionCents: 100 }, math, 1);
     expectEq(exAddBack.line2bCents, 100, "sch8812Excl max(100, 1)");
     expectEq(schedule8812Exclusions({ dependents: [] }, math, 1).hasStructuredInputs, true, "sch8812Excl addBack=1");
+    const exTerr1 = schedule8812Exclusions({ dependents: [] }, math, 0, 1);
+    expectEq(exTerr1.hasStructuredInputs, true, "sch8812Excl territory=1");
+    expectEq(exTerr1.line2aCents, 0, "sch8812Excl territory=1 line2a");
+    expectEq(exTerr1.line2cCents, 0, "sch8812Excl territory=1 line2c");
+    expectEq(exTerr1.line2dCents, 1, "sch8812Excl territory=1 line2d");
+    const exTerr2c = schedule8812Exclusions({ dependents: [], form4563ExclusionCents: 1 }, math, 0, 50);
+    expectEq(exTerr2c.line2aCents, 0, "sch8812Excl territory->2c line2a");
+    expectEq(exTerr2c.line2cCents, 1, "sch8812Excl territory->2c line2c");
+    expectEq(exTerr2c.line2dCents, 50, "sch8812Excl territory->2c line2d");
+    const exTerrBoth = schedule8812Exclusions({ dependents: [], puertoRicoExcludedIncomeCents: 1, form4563ExclusionCents: 10 }, math, 0, 50);
+    expectEq(exTerrBoth.line2aCents, 1, "sch8812Excl territory both line2a");
+    expectEq(exTerrBoth.line2cCents, 10, "sch8812Excl territory both line2c");
+    expectEq(exTerrBoth.line2dCents, 50, "sch8812Excl territory both line2d");
+    const exTerrLower = schedule8812Exclusions({ dependents: [], puertoRicoExcludedIncomeCents: 100 }, math, 0, 50);
+    expectEq(exTerrLower.line2aCents, 100, "sch8812Excl territory<raw line2a");
+    expectEq(exTerrLower.line2cCents, 0, "sch8812Excl territory<raw line2c");
+    expectEq(exTerrLower.line2dCents, 100, "sch8812Excl territory<raw line2d");
+    const exTerr2555 = schedule8812Exclusions({ dependents: [], puertoRicoExcludedIncomeCents: 30, form4563ExclusionCents: 20 }, math, 7, 50);
+    expectEq(exTerr2555.line2dCents, 57, "sch8812Excl territory + 2555 line2d");
     expectEq(schedule8812UncollectedFicaAndRrtaCents([], math).rrtaTier1TaxCents, 0, "sch8812Uncollected empty");
   }
 

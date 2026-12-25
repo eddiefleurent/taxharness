@@ -230,6 +230,7 @@ export function runFederalGroup(extraForms) {
       ...(c.form5695 ? { form5695: c.form5695 } : {}),
       federalDependentCredits: {
         primaryTin: "work_ssn", spouseTin: "work_ssn", specialSituations: false,
+        ...(c.puertoRicoExcludedIncomeCents !== undefined ? { puertoRicoExcludedIncomeCents: c.puertoRicoExcludedIncomeCents } : {}),
         dependents: Array.from({ length: c.dependentOthers }, () => (
           { qualifyingChildUnder17: false, meetsCitizenshipRequirement: true, tin: "work_ssn" }
         )),

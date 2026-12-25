@@ -4,7 +4,13 @@ import type { ReturnTaxParams } from "./params.js";
 import type { ScheduleAInput } from "./schemas.js";
 import { linearPhaseoutCents, taperRoundingFor } from "./tapers.js";
 
-export function saltMagiCents(input: ScheduleAInput, agiCents: number, { line }: LineMath, section911AddBackCents?: number): number {
+export function saltMagiCents(
+  input: ScheduleAInput,
+  agiCents: number,
+  { line }: LineMath,
+  section911AddBackCents?: number,
+  territoryAddBackCents?: number,
+): number {
   const section911Cents =
     section911AddBackCents !== undefined
       ? section911AddBackCents
@@ -13,7 +19,8 @@ export function saltMagiCents(input: ScheduleAInput, agiCents: number, { line }:
           line(input.foreignHousingExclusionCents ?? 0),
           line(input.foreignHousingDeductionCents ?? 0),
         ]);
-  return sumSafeCents([agiCents, section911Cents, line(input.possessionIncomeExclusionCents ?? 0)]);
+  const territoryCents = territoryAddBackCents !== undefined ? territoryAddBackCents : line(input.possessionIncomeExclusionCents ?? 0);
+  return sumSafeCents([agiCents, section911Cents, territoryCents]);
 }
 
 export function saltLimitForMagiCents(magiCents: number, params: ReturnTaxParams, math: LineMath): number {

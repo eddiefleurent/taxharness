@@ -10,8 +10,10 @@ const p3 = (n: string) => `form1[0].Page3[0].f3_${n}[0]`;
 
 export const SCHEDULE_1A_2026_FIELDS = {
   line1Agi: p1("03"),
+  line2aPuertoRicoExclusion: p1("04"),
   line2bForm2555Exclusion: p1("05"),
   line2cForm2555HousingDeduction: p1("06"),
+  line2dForm4563Exclusion: p1("07"),
   line2eTotalAdjustments: p1("08"),
   line3Magi: p1("09"),
   tips: {
