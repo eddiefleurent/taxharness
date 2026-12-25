@@ -1,8 +1,8 @@
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { chunkTestFiles, resolveVitestWorkers, VITEST_BATCH_SIZE } from "../../scripts/verify/run-tests-fast.js";
 
@@ -14,7 +14,29 @@ for (const entry of readdirSync(process.cwd())) {
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 const at = (path: string) => join(root, path);
-const bunExecutable = process.env.BUN || execFileSync("sh", ["-c", "command -v bun"], { encoding: "utf8" }).trim();
+
+function resolveTestBunPath(): string {
+  const configured = process.env.BUN?.trim();
+  if (configured && existsSync(configured)) return configured;
+  if ("Bun" in globalThis || process.versions?.bun) return process.execPath;
+  const executable = process.platform === "win32" ? "bun.exe" : "bun";
+  for (const directory of (process.env.PATH ?? "").split(delimiter)) {
+    if (!directory) continue;
+    const candidate = join(directory, executable);
+    if (existsSync(candidate)) return candidate;
+  }
+  if (process.env.HOME) {
+    const candidate = join(process.env.HOME, ".bun", "bin", executable);
+    if (existsSync(candidate)) return candidate;
+  }
+  if (process.platform === "win32" && process.env.USERPROFILE) {
+    const candidate = join(process.env.USERPROFILE, ".bun", "bin", "bun.exe");
+    if (existsSync(candidate)) return candidate;
+  }
+  return "bun";
+}
+
+const bunExecutable = resolveTestBunPath();
 
 function childEnv(): NodeJS.ProcessEnv {
   return {
