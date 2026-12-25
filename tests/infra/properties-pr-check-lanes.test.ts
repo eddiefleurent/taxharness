@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -12,7 +12,7 @@ import { MUTATION_TARGETS } from "../../formal/mutation/mutants.js";
 import { buildStaticReachability, SLOW_SECTIONS } from "../../formal/mutation/reachability.js";
 import { buildShardSummary, evaluateReport, type MutationShardSummary, type Outcome } from "../../formal/mutation/report.js";
 import { DEFAULT_HOT_MODULE_SPLIT_RATIO, estimateModuleCost, mutantsForShard } from "../../formal/mutation/shard.js";
-import { resolveFormalWorkers } from "../../scripts/verify/pr-check-commands.js";
+import { resolveFormalWorkers, viteBuildEnv } from "../../scripts/verify/pr-check-commands.js";
 import {
   balancedTestShard,
   estimateTestWeight,
@@ -128,10 +128,21 @@ describe("CI lanes cover the whole pr-check plan", () => {
     expect(() => filterPlanByLane(plan, parseLane("mutation:1/3"))).toThrow(/lane sharding/);
   });
 
-  it("exits 2 on an unknown, unsharded, or out-of-range lane instead of running a partial check", () => {
-    for (const lane of ["bogus", "tests", "tests:0/2", "tests:3/2", "mutation:1", "checks:1/2", "tests:1/2:3", ""]) {
-      const run = spawnSync("bun", ["scripts/verify/pr-check.ts", "--base", "HEAD", "--dry-run", "--lane", lane], { encoding: "utf8" });
-      expect(run.status, lane).toBe(2);
+  it("exits 2 on an unknown, unsharded, or out-of-range lane instead of running a partial check", async () => {
+    const invalidLanes = ["bogus", "tests", "tests:0/2", "tests:3/2", "mutation:1", "checks:1/2", "tests:1/2:3", ""];
+    const results = await Promise.all(
+      invalidLanes.map(
+        (lane) =>
+          new Promise<{ lane: string; status: number | null }>((resolve) => {
+            execFile("bun", ["scripts/verify/pr-check.ts", "--base", "HEAD", "--dry-run", "--lane", lane], { encoding: "utf8" }, (err) => {
+              const code = err && "code" in err && typeof err.code === "number" ? err.code : err ? 1 : 0;
+              resolve({ lane, status: code });
+            });
+          }),
+      ),
+    );
+    for (const { lane, status } of results) {
+      expect(status, lane).toBe(2);
     }
   });
 });
@@ -526,14 +537,12 @@ describe("pr-check uses the runner's cores", () => {
       const results = await executePlan(plan, root);
       for (const result of results) expect(result.status, result.name).toBe("passed");
       const events = readFileSync(logFile, "utf8").trim().split("\n");
-      const z3End = events.indexOf("end:formal-z3");
-      const exportStart = events.indexOf("start:export-gates");
-      const exportEnd = events.indexOf("end:export-gates");
-      const statesStart = events.indexOf("start:formal-states-txf");
-      const statesEnd = events.indexOf("end:formal-states-txf");
-      expect(exportStart).toBeGreaterThan(z3End);
-      expect(statesStart).toBeGreaterThan(z3End);
-      expect(Math.max(exportStart, statesStart)).toBeLessThan(Math.min(exportEnd, statesEnd));
+      const at = (event: string) => events.indexOf(event);
+      expect(at("start:export-gates")).toBeGreaterThan(at("end:formal-z3"));
+      expect(at("start:formal-states-txf")).toBeGreaterThan(at("end:formal-z3"));
+      expect(Math.max(at("start:export-gates"), at("start:formal-states-txf"))).toBeLessThan(
+        Math.min(at("end:export-gates"), at("end:formal-states-txf")),
+      );
       const expectedSplit = resolveFormalWorkers(availableParallelism(), 2);
       expect(Number(results.find((r) => r.name === "export-gates")?.output)).toBe(expectedSplit);
       expect(Number(results.find((r) => r.name === "formal-states-txf")?.output)).toBe(expectedSplit);
@@ -544,48 +553,48 @@ describe("pr-check uses the runner's cores", () => {
     }
   });
 
-  it("weights isolated, export, and mcp tests heavier than standard tests during shard selection", () => {
+  const seedSuites = (entries: Record<string, string>): string => {
     const root = mkdtempSync(join(tmpdir(), "taxharness-weights-"));
     workspaces.push(root);
-    const body = "x".repeat(4_000);
-    const files = ["tests/isolated/heavy.test.ts", "tests/export/pdf.test.ts", "tests/mcp/session.test.ts", "tests/tax/unit.test.ts"];
-    for (const file of files) {
-      mkdirSync(dirname(join(root, file)), { recursive: true });
-      writeFileSync(join(root, file), body);
-    }
-    const [isolated, exportW, mcpW, standardW] = files.map((file) => estimateTestWeight(file, root));
-    expect(isolated).toBeGreaterThan(exportW!);
-    expect(exportW).toBeGreaterThan(mcpW!);
-    expect(mcpW).toBeGreaterThan(standardW!);
-    const sharded = [1, 2, 3].flatMap((index) => selectShardTests(files, { index, count: 3 }, root));
-    expect(sharded.sort()).toEqual([...files].sort());
-  });
-
-  it("weights fast-check property suites and PDF export suites heavier than plain suites of equal size", () => {
-    const root = mkdtempSync(join(tmpdir(), "taxharness-weights-refined-"));
-    workspaces.push(root);
-    const pad = (text: string) => text.padEnd(2_000, " ");
-    const entries: Record<string, string> = {
-      "tests/tax/plain-pure.test.ts": pad('import { expect, it } from "vitest";\nit("a", () => { expect(Math.floor(1.5)).toBe(1); });\n'),
-      "tests/tax/prop-pure.test.ts": pad(
-        'import * as fc from "fast-check";\nimport { expect, it } from "vitest";\nit("a", () => { fc.assert(fc.property(fc.integer(), () => true)); });\n',
-      ),
-      "tests/export/plain-export.test.ts": pad(
-        'import { expect, it, vi } from "vitest";\nit("a", () => { vi.fn(); expect(Math.floor(1.5)).toBe(1); });\n',
-      ),
-      "tests/export/pdf-export.test.ts": pad(
-        'import { PDFDocument } from "pdf-lib";\nimport { expect, it } from "vitest";\nit("a", () => { expect(typeof PDFDocument).toBe("function"); });\n',
-      ),
-    };
     for (const [file, text] of Object.entries(entries)) {
       mkdirSync(dirname(join(root, file)), { recursive: true });
       writeFileSync(join(root, file), text);
     }
-    expect(estimateTestWeight("tests/tax/prop-pure.test.ts", root)).toBeGreaterThan(
-      estimateTestWeight("tests/tax/plain-pure.test.ts", root),
-    );
-    expect(estimateTestWeight("tests/export/pdf-export.test.ts", root)).toBeGreaterThan(
-      estimateTestWeight("tests/export/plain-export.test.ts", root),
-    );
+    return root;
+  };
+  it("weights isolated, export, and mcp tests heavier than standard tests during shard selection", () => {
+    const files = ["tests/isolated/heavy.test.ts", "tests/export/pdf.test.ts", "tests/mcp/session.test.ts", "tests/tax/unit.test.ts"];
+    const root = seedSuites(Object.fromEntries(files.map((file) => [file, "x".repeat(4_000)])));
+    const [isolated, exportW, mcpW, standardW] = files.map((file) => estimateTestWeight(file, root));
+    expect(isolated).toBeGreaterThan(exportW!);
+    expect(exportW).toBeGreaterThan(mcpW!);
+    expect(mcpW).toBeGreaterThan(standardW!);
+    expect([1, 2, 3].flatMap((index) => selectShardTests(files, { index, count: 3 }, root)).sort()).toEqual([...files].sort());
+  });
+
+  it("weights fast-check property suites and PDF export suites heavier than plain suites of equal size", () => {
+    const suite = (imports: string, body: string) =>
+      `${imports}\nimport { expect, it, vi } from "vitest";\nit("a", () => { ${body} });\n`.padEnd(2_000, " ");
+    const plain = "vi.fn(); expect(Math.floor(1.5)).toBe(1);";
+    const root = seedSuites({
+      "tests/tax/plain-pure.test.ts": suite("", plain),
+      "tests/tax/prop-pure.test.ts": suite('import * as fc from "fast-check";', "fc.assert(fc.property(fc.integer(), () => true));"),
+      "tests/export/plain-export.test.ts": suite("", plain),
+      "tests/export/pdf-export.test.ts": suite('import { PDFDocument } from "pdf-lib";', 'expect(typeof PDFDocument).toBe("function");'),
+    });
+    const weight = (file: string) => estimateTestWeight(file, root);
+    expect(weight("tests/tax/prop-pure.test.ts")).toBeGreaterThan(weight("tests/tax/plain-pure.test.ts"));
+    expect(weight("tests/export/pdf-export.test.ts")).toBeGreaterThan(weight("tests/export/plain-export.test.ts"));
+  });
+
+  it("strips Vitest runner variables from viteBuildEnv without mutating the source environment", () => {
+    const kept = { PATH: "/usr/bin", NODE_ENV: "production" as const, TAXHARNESS_FAIL_ON_STDERR: "1" };
+    const runnerVars = { VITEST: "true", VITEST_POOL_ID: "1", VITEST_WORKER_ID: "2" };
+    const source: NodeJS.ProcessEnv = { ...kept, ...runnerVars };
+    const cleaned = viteBuildEnv(source);
+    expect(cleaned).toEqual(kept);
+    for (const name of Object.keys(runnerVars)) expect(name in cleaned, name).toBe(false);
+    expect(source.VITEST).toBe("true");
+    expect(viteBuildEnv({ PATH: "/bin" })).toEqual({ PATH: "/bin" });
   });
 });

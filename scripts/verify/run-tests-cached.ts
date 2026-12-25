@@ -121,6 +121,20 @@ function partitionFastLane(
   return { bunFast, vitestFallback };
 }
 
+function planLane(files: readonly string[], options: TestCacheOptions): TestCachePlan {
+  return files.length > 0 ? planTestRun(files, options) : { bypassed: false, keys: new Map(), cached: [], run: [] };
+}
+
+function mergePlans(files: readonly string[], ...lanes: readonly TestCachePlan[]): TestCachePlan {
+  const cached = new Set(lanes.flatMap((lane) => lane.cached));
+  return {
+    bypassed: lanes.some((lane) => lane.bypassed),
+    keys: new Map(lanes.flatMap((lane) => [...lane.keys])),
+    cached: files.filter((file) => cached.has(file)),
+    run: files.filter((file) => !cached.has(file)),
+  };
+}
+
 async function runProjects(
   files: readonly string[],
   workDir: string,
@@ -195,15 +209,19 @@ export async function runCachedTests(
   const baseFiles = options.files ?? filesForGroups([], cwd, options.partition);
   const files = shardTestFiles(baseFiles, options.shard, cwd);
   const failOnStderr = options.failOnStderr ?? isFailOnStderrEnabled(env);
-  const plan: TestCachePlan = planTestRun(files, options);
+  const partition = options.partition ?? partitionTestFiles(cwd);
+  const extraArgs = options.extraArgs ?? [];
+  const lanes = partitionFastLane(files, cwd, partition, extraArgs);
+  const bunPlan = planLane(lanes.bunFast, { ...options, runner: "bun-test" });
+  const vitestPlan = planLane(lanes.vitestFallback, { ...options, runner: "vitest" });
+  const plan = mergePlans(files, bunPlan, vitestPlan);
   const planMs = performance.now() - started;
   const shardLabel = options.shard ? ` (shard ${options.shard.index}/${options.shard.count})` : "";
   const mode = plan.bypassed ? "bypassed" : `${plan.cached.length} cached, ${plan.run.length} to run`;
   console.log(`[test-cache] ${files.length} files${shardLabel}: ${mode} (keys ${(planMs / 1000).toFixed(2)}s)`);
   if (plan.run.length === 0) return { exitCode: 0, plan, recorded: 0, bunFast: [], vitestFallback: [] };
-  const partition = options.partition ?? partitionTestFiles(cwd);
-  const extraArgs = options.extraArgs ?? [];
-  const { bunFast, vitestFallback } = partitionFastLane(plan.run, cwd, partition, extraArgs);
+  const bunFast = bunPlan.run;
+  const vitestFallback = vitestPlan.run;
   if (bunFast.length > 0) {
     console.log(`[test-cache] lanes: ${bunFast.length} bun-fast, ${vitestFallback.length} vitest`);
   }
@@ -215,10 +233,15 @@ export async function runCachedTests(
     ]);
     const exitCode = bunResult.exitCode !== 0 ? bunResult.exitCode : vitestResult.exitCode;
     const passedSet = new Set([...bunResult.passed, ...vitestResult.passed]);
-    const recorded = recordTestPasses(
-      plan,
-      plan.run.filter((file) => passedSet.has(file)),
-      options,
+    const recorded = [bunPlan, vitestPlan].reduce(
+      (total, lane) =>
+        total +
+        recordTestPasses(
+          lane,
+          lane.run.filter((file) => passedSet.has(file)),
+          options,
+        ),
+      0,
     );
     if (!plan.bypassed) console.log(`[test-cache] recorded ${recorded} passing files`);
     return { exitCode, plan, recorded, bunFast, vitestFallback };

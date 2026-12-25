@@ -19,8 +19,15 @@ function tempDir(): string {
   return dir;
 }
 
-function activeStep(name: string, kind: PrCheckStepPlan["kind"], script: string): PrCheckStepPlan {
-  return { name, kind, commands: [{ command: process.execPath, args: ["-e", script] }], after: [], skipped: false, skipReason: null };
+function activeStep(name: string, kind: PrCheckStepPlan["kind"], script: string, scriptArgs: readonly string[] = []): PrCheckStepPlan {
+  return {
+    name,
+    kind,
+    commands: [{ command: process.execPath, args: ["-e", script, ...scriptArgs] }],
+    after: [],
+    skipped: false,
+    skipReason: null,
+  };
 }
 
 function skippedStep(name: string, kind: PrCheckStepPlan["kind"], reason: string): PrCheckStepPlan {
@@ -53,10 +60,10 @@ describe("pr-check progress and bounded concurrency", () => {
         const dir = tempDir();
         const logFile = join(dir, "events.log");
         writeFileSync(logFile, "");
+        const script = `const fs = require("node:fs"); const log = process.argv[1]; const name = process.argv[2]; const delayMs = Number(process.argv[3]); fs.appendFileSync(log, "start:" + name + "\\n"); setTimeout(() => fs.appendFileSync(log, "end:" + name + "\\n"), delayMs);`;
         const plans = Array.from({ length: steps }, (_, index) => {
           const name = `light-${index}`;
-          const script = `const fs = require("node:fs"); const log = ${JSON.stringify(logFile)}; fs.appendFileSync(log, "start:${name}\\n"); setTimeout(() => fs.appendFileSync(log, "end:${name}\\n"), ${delayMs});`;
-          return activeStep(name, "lint", script);
+          return activeStep(name, "lint", script, [logFile, name, String(delayMs)]);
         });
         const results = await executePlan(planOf(plans), dir, { lightConcurrency: limit });
         expect(results).toHaveLength(steps);
@@ -113,11 +120,15 @@ describe("pr-check progress and bounded concurrency", () => {
 
   it("emits heartbeats with the latest output line while a command is running", async () => {
     const dir = tempDir();
+    const sentinel = join(dir, "heartbeat.done");
     const heartbeats: string[] = [];
-    const script = `process.stdout.write("working line\\n"); setTimeout(() => {}, 90);`;
-    const results = await executePlan(planOf([activeStep("slow", "lint", script)]), dir, {
-      heartbeatMs: 15,
-      onHeartbeat: (_step, _command, _elapsed, lastOutput) => heartbeats.push(lastOutput),
+    const script = `const fs = require("node:fs"); process.stdout.write("working line\\n"); const sentinel = process.argv[1]; const timer = setInterval(() => { if (fs.existsSync(sentinel)) { clearInterval(timer); process.exit(0); } }, 10);`;
+    const results = await executePlan(planOf([activeStep("slow", "lint", script, [sentinel])]), dir, {
+      heartbeatMs: 20,
+      onHeartbeat: (_step, _command, _elapsed, lastOutput) => {
+        heartbeats.push(lastOutput);
+        if (lastOutput.includes("working line")) writeFileSync(sentinel, "ok");
+      },
     });
     expect(results[0]?.status).toBe("passed");
     expect(heartbeats.length).toBeGreaterThan(0);

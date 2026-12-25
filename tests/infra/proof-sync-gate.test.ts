@@ -9,7 +9,7 @@ const GATE_SCRIPT = resolve(REPO_ROOT, "formal/z3/proof_sync_gate.py");
 
 function runGate(args: string[]): { status: number; output: string } {
   try {
-    const out = execFileSync(PYTHON_BIN, [GATE_SCRIPT, ...args], {
+    const out = execFileSync(PYTHON_BIN, ["-S", GATE_SCRIPT, ...args], {
       cwd: REPO_ROOT,
       encoding: "utf8",
       env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" },

@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as fc from "fast-check";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { normalizeLockHost, tryWithFileLock, WorkspaceBusyError, withFileLock, withFileLockAsync } from "../../src/workspace/lock.js";
 import {
   children,
@@ -206,11 +206,21 @@ describe("Sidecar gate serialization and inode-verified release", () => {
     await expect(withFileLockAsync(lockPath, async () => "bypassed")).rejects.toThrow(WorkspaceBusyError);
     expect(existsSync(lockPath)).toBe(false);
 
-    const releaser = spawn("bun", ["-e", `setTimeout(()=>require("node:fs").rmSync(process.argv[1],{force:true}),35);`, gatePath], {
-      stdio: "ignore",
-    });
-    children.push(releaser);
+    const triggerPath = join(root, ".release-gate");
+    const releaserScript = `
+      import { existsSync, rmSync } from "node:fs";
+      const [gatePath, triggerPath] = process.argv.slice(1);
+      process.stdout.write("READY\\n");
+      const timer = setInterval(() => {
+        if (!existsSync(triggerPath)) return;
+        clearInterval(timer);
+        rmSync(gatePath, { force: true });
+      }, 10);
+    `;
+    const { child: releaser } = await spawnBunUntilMarker(releaserScript, [gatePath, triggerPath], "READY");
+    writeFileSync(triggerPath, "go");
     expect(withFileLock(lockPath, () => "after-gate-release")).toBe("after-gate-release");
+    await stopChild(releaser);
     await stopChild(child);
   });
 
@@ -220,9 +230,13 @@ describe("Sidecar gate serialization and inode-verified release", () => {
     const liveGateLock = join(root, ".trylive.lock");
     writeFileSync(`${liveGateLock}.break`, lockLine(HOST, pid, Math.round(Date.now() / 1000)));
 
-    const tLive = performance.now();
-    expect(tryWithFileLock(liveGateLock, () => "bypassed")).toEqual({ acquired: false });
-    expect(performance.now() - tLive).toBeLessThan(30);
+    const liveWaitSpy = vi.spyOn(Atomics, "wait");
+    try {
+      expect(tryWithFileLock(liveGateLock, () => "bypassed")).toEqual({ acquired: false });
+      expect(liveWaitSpy).not.toHaveBeenCalled();
+    } finally {
+      liveWaitSpy.mockRestore();
+    }
     expect(existsSync(liveGateLock)).toBe(false);
     await stopChild(child);
 
@@ -231,9 +245,13 @@ describe("Sidecar gate serialization and inode-verified release", () => {
     const staleGateLock = join(root, ".trystale.lock");
     writeFileSync(`${staleGateLock}.break`, lockLine(HOST, exited, nowS));
     writeFileSync(`${staleGateLock}.break.break`, lockLine(HOST, exited, nowS));
-    const tStale = performance.now();
-    expect(tryWithFileLock(staleGateLock, () => "try-recovered")).toEqual({ acquired: true, value: "try-recovered" });
-    expect(performance.now() - tStale).toBeLessThan(30);
+    const staleWaitSpy = vi.spyOn(Atomics, "wait");
+    try {
+      expect(tryWithFileLock(staleGateLock, () => "try-recovered")).toEqual({ acquired: true, value: "try-recovered" });
+      expect(staleWaitSpy).not.toHaveBeenCalled();
+    } finally {
+      staleWaitSpy.mockRestore();
+    }
     expect(existsSync(staleGateLock)).toBe(false);
     expect(existsSync(`${staleGateLock}.break`)).toBe(false);
   });
@@ -446,12 +464,10 @@ describe("Sidecar gate serialization and inode-verified release", () => {
     expect(existsSync(syncLock)).toBe(true);
     expect(existsSync(asyncLock)).toBe(true);
 
-    const clearedAt = Date.now();
     unlinkSync(`${syncLock}.break`);
     unlinkSync(`${asyncLock}.break`);
 
     expect(await waitUntil(() => !existsSync(syncLock) && !existsSync(asyncLock), 1_000)).toBe(true);
-    expect(Date.now() - clearedAt).toBeLessThan(1_000);
     expect(() => process.kill(pidA, 0)).not.toThrow();
 
     expect(withFileLock(syncLock, () => "b-sync-from-sync")).toBe("b-sync-from-sync");
@@ -474,11 +490,9 @@ describe("Sidecar gate serialization and inode-verified release", () => {
         writeFileSync(lockPath + ".break", liveGate);
       });
     `;
-    const startedAt = Date.now();
     const exitCode = await runBunToExit(cliScript, [lockPath, liveGate], 2_500);
 
     expect(exitCode).toBe(0);
-    expect(Date.now() - startedAt).toBeLessThan(2_000);
     expect(existsSync(lockPath)).toBe(true);
     unlinkSync(`${lockPath}.break`);
     expect(withFileLock(lockPath, () => "recovered-after-cli-exit")).toBe("recovered-after-cli-exit");

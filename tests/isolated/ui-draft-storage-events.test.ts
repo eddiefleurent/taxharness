@@ -68,13 +68,12 @@ function stubApiFetch() {
 
 async function flushUi(ms = 20): Promise<void> {
   await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, ms));
+    await vi.advanceTimersByTimeAsync(ms);
   });
 }
 
 async function waitFor(predicate: () => boolean, timeoutMs = 3000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
+  for (let elapsed = 0; elapsed < timeoutMs; elapsed += 20) {
     if (predicate()) return;
     await flushUi(20);
   }
@@ -122,6 +121,7 @@ async function dispatchStorageChanges(dom: DomHandle, before: Map<string, string
 }
 
 afterEach(async () => {
+  vi.useRealTimers();
   const handles = openHandles.splice(0);
   for (const handle of handles) {
     await act(async () => handle.root.unmount());
@@ -133,6 +133,7 @@ afterEach(async () => {
 
 describe("Cross-tab draft storage events", () => {
   it("keeps a future-schema own slot when another tab broadcasts it", async () => {
+    vi.useFakeTimers();
     stubApiFetch();
     const dom = createDom("http://localhost/");
     saveDraft({ taxInput: CUSTOM_DRAFT, options: OPTIONS, confirmations: {}, importWarnings: [] }, dom.win.localStorage, {
@@ -157,6 +158,7 @@ describe("Cross-tab draft storage events", () => {
   });
 
   it("honors its own owner-scoped clear tombstone and does not rewrite the cleared copy", async () => {
+    vi.useFakeTimers();
     stubApiFetch();
     const dom = createDom("http://localhost/");
     saveDraft({ taxInput: CUSTOM_DRAFT, options: OPTIONS, confirmations: {}, importWarnings: [] }, dom.win.localStorage, {
@@ -180,6 +182,7 @@ describe("Cross-tab draft storage events", () => {
   });
 
   it("keeps another owner's slot and workspace byte-identical when a different owner clears", async () => {
+    vi.useFakeTimers();
     stubApiFetch();
     const dom = createDom("http://localhost/");
     saveDraft({ taxInput: CUSTOM_DRAFT, options: OPTIONS, confirmations: {}, importWarnings: [] }, dom.win.localStorage, {
@@ -213,6 +216,7 @@ describe("Cross-tab draft storage events", () => {
   });
 
   it("leaves a corrupt legacy blob and another owner's slot untouched when that owner clears", async () => {
+    vi.useFakeTimers();
     stubApiFetch();
     const dom = createDom("http://localhost/");
     saveDraft({ taxInput: CUSTOM_DRAFT, options: OPTIONS, confirmations: {}, importWarnings: [] }, dom.win.localStorage, {
@@ -236,6 +240,7 @@ describe("Cross-tab draft storage events", () => {
   });
 
   it("resets in-memory state without deleting a live own slot when a bare legacy marker arrives", async () => {
+    vi.useFakeTimers();
     stubApiFetch();
     const dom = createDom("http://localhost/");
     saveDraft({ taxInput: CUSTOM_DRAFT, options: OPTIONS, confirmations: {}, importWarnings: [] }, dom.win.localStorage, {

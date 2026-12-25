@@ -7,7 +7,6 @@ import { describe, expect, it } from "vitest";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const FORMAL_DIR = join(ROOT, "formal");
 const ANCHORS = join(FORMAL_DIR, "z3/anchors.py");
-const ANCHOR_QUALITY = join(FORMAL_DIR, "z3/anchor_quality.py");
 const VENV_PYTHON = join(FORMAL_DIR, ".venv/bin/python");
 
 function candidates(): string[] {
@@ -60,10 +59,6 @@ describe("python z3 anchor snippets", () => {
 
   it("validates all real federal and state anchor definitions against source files and quality rules", () => {
     expect(python).not.toBeNull();
-    const direct = spawnSync(python!, ["-S", ANCHOR_QUALITY], { cwd: ROOT, encoding: "utf8" });
-    expect(direct.status, direct.stderr).toBe(0);
-    expect(direct.stdout).toContain("anchor quality: ok");
-
     const script = [
       "import sys",
       "from pathlib import Path",

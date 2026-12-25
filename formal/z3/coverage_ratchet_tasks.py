@@ -7,19 +7,34 @@ from collections.abc import Callable
 from pathlib import Path
 
 
+def list_z3_files(z3_dir: Path) -> frozenset[str]:
+    return frozenset(p.name for p in z3_dir.iterdir() if p.is_file()) if z3_dir.is_dir() else frozenset()
+
+
+def merge_shared(shared: dict[str, object] | None, **overrides: object) -> dict[str, object]:
+    merged = dict(shared) if shared else {}
+    if "allowlist_sources" in overrides and isinstance(merged.get("allowlist_sources"), dict) and isinstance(overrides["allowlist_sources"], dict):
+        overrides["allowlist_sources"] = {**merged["allowlist_sources"], **overrides["allowlist_sources"]}
+    merged.update(overrides)
+    return merged
+
+
 def _py_module_imports_and_js_refs(
     z3_dir: Path,
     mod_name: str,
     cache: dict[str, tuple[frozenset[str], frozenset[str]]],
+    z3_files: frozenset[str] | None = None,
 ) -> tuple[frozenset[str], frozenset[str]]:
     cached = cache.get(mod_name)
     if cached is not None:
         return cached
-    py_path = z3_dir / f"{mod_name}.py"
-    if not py_path.is_file():
+    files = list_z3_files(z3_dir) if z3_files is None else z3_files
+    py_name = f"{mod_name}.py"
+    if py_name not in files:
         empty = (frozenset(), frozenset())
         cache[mod_name] = empty
         return empty
+    py_path = z3_dir / py_name
     def _runner_ref(node: ast.AST) -> str | None:
         if (
             isinstance(node, ast.Call)
@@ -47,16 +62,16 @@ def _py_module_imports_and_js_refs(
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.module:
             top = node.module.split(".")[0]
-            if (z3_dir / f"{top}.py").is_file():
+            if f"{top}.py" in files:
                 local_imports.add(top)
         elif isinstance(node, ast.Import):
             for alias in node.names:
                 top = alias.name.split(".")[0]
-                if (z3_dir / f"{top}.py").is_file():
+                if f"{top}.py" in files:
                     local_imports.add(top)
         else:
             ref = _runner_ref(node)
-            if ref is not None and (z3_dir / ref).is_file():
+            if ref is not None and ref in files:
                 js_refs.add(ref)
     result = (frozenset(local_imports), frozenset(js_refs))
     cache[mod_name] = result
@@ -67,6 +82,7 @@ def _py_closure(
     z3_dir: Path,
     seed_modules: set[str],
     cache: dict[str, tuple[frozenset[str], frozenset[str]]],
+    z3_files: frozenset[str] | None = None,
 ) -> tuple[set[str], set[str]]:
     visited: set[str] = set()
     js_refs: set[str] = set()
@@ -76,7 +92,7 @@ def _py_closure(
         if mod in visited:
             continue
         visited.add(mod)
-        imports, refs = _py_module_imports_and_js_refs(z3_dir, mod, cache)
+        imports, refs = _py_module_imports_and_js_refs(z3_dir, mod, cache, z3_files)
         js_refs.update(refs)
         for nxt in imports:
             if nxt not in visited:
@@ -89,11 +105,13 @@ def _expand_js_sub_runners(
     root: Path,
     direct_imports_fn: Callable[[Path, Path, Path, dict[Path, tuple[Path, ...]]], tuple[Path, ...]],
     import_cache: dict[Path, tuple[Path, ...]],
+    z3_files: frozenset[str] | None = None,
 ) -> frozenset[str]:
     root_abs = root.resolve()
     z3_dir = (root_abs / "formal" / "z3").resolve()
+    files = list_z3_files(z3_dir) if z3_files is None else z3_files
     expanded: set[str] = set()
-    stack = [z3_dir / runner for runner in runners if (z3_dir / runner).is_file()]
+    stack = [z3_dir / runner for runner in runners if runner in files]
     while stack:
         cur = stack.pop().resolve()
         if cur.parent != z3_dir or cur.suffix != ".js" or cur.name in expanded:
@@ -164,17 +182,19 @@ def discover_task_runners(
     root: Path,
     direct_imports_fn: Callable[[Path, Path, Path, dict[Path, tuple[Path, ...]]], tuple[Path, ...]],
     import_cache: dict[Path, tuple[Path, ...]] | None = None,
+    z3_files: frozenset[str] | None = None,
 ) -> dict[str, frozenset[str]]:
     """Map each registered proof task in check-tax.py to the .js runner(s) it invokes."""
     z3_dir = root.resolve() / "formal" / "z3"
+    files = list_z3_files(z3_dir) if z3_files is None else z3_files
     py_cache: dict[str, tuple[frozenset[str], frozenset[str]]] = {}
     es_cache = {} if import_cache is None else import_cache
     task_mods = _discover_task_modules(root)
     result: dict[str, frozenset[str]] = {}
     for task, mods in task_mods.items():
-        _, direct_js = _py_closure(z3_dir, mods, py_cache)
+        _, direct_js = _py_closure(z3_dir, mods, py_cache, files)
         if direct_js:
-            result[task] = _expand_js_sub_runners(direct_js, root, direct_imports_fn, es_cache)
+            result[task] = _expand_js_sub_runners(direct_js, root, direct_imports_fn, es_cache, files)
         else:
             result[task] = frozenset()
     return result
