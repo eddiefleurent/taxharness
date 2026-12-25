@@ -48,7 +48,7 @@ export function useReturnEditing({
   }, []);
 
   function applyCalculation(next: TaxReturnInputDraft) {
-    const edited = inputAfterEdit(taxInputRef.current, next);
+    const edited = inputAfterEdit(taxInputRef.current, next, { preserveForm1098s: true });
     taxInputRef.current = edited;
     calculateIntoDoc(edited, true);
   }

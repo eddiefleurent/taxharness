@@ -12,7 +12,8 @@ import { mergeForm1098ScheduleA } from "../../src/pipeline/ingest-records.js";
 import { mergeDraftBatch } from "../../src/pipeline/return-merge.js";
 import { type TaxReturnInput, type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturnWithState } from "../../src/tax/index.js";
-import { setScheduleAMoney } from "../../src/ui/review/deduction-edits.js";
+import { createInitialReturnDocument, reduceReturnDocument } from "../../src/ui/draft/return-state.js";
+import { setMortgageGrandfathered, setScheduleAMoney } from "../../src/ui/review/deduction-edits.js";
 import { inputAfterEdit } from "../../src/workspace/return-edits.js";
 
 const NOW = () => "2026-03-20T12:00:00.000Z";
@@ -217,6 +218,16 @@ describe("Form 1098 preservation on extraction submit and Schedule A reset clean
       expect(first.draft.form1098s).toHaveLength(1);
       expect(calculateReturnWithState(first.draft).federal.totalTaxCents).toBeLessThan(baselineTax);
 
+      await patchWs(root, "clear-and-replace", [{ op: "set", field: "scheduleA", value: zeroMortgageScheduleA(200_000, 600_000) }]);
+      const zeroed = await statusInput(root, "clear-and-replace");
+      expect(zeroed.scheduleA?.charitableCashCents).toBe(200_000);
+      expect(zeroed.scheduleA?.stateAndLocalTaxesCents).toBe(600_000);
+      expect(zeroed.form1098s).toBeUndefined();
+      expect(calculateReturnWithState(zeroed).federal.totalTaxCents).toBe(baselineTax);
+
+      await submitDocs(root, "clear-and-replace", [
+        doc1098("/docs/lender-a.pdf", "Lender A", { interest: "18,000.00", principal: "400,000.00", propertyTax: "4,000.00" }),
+      ]);
       await patchWs(root, "clear-and-replace", [{ op: "set", field: "scheduleA", value: null }]);
       const cleared = await statusInput(root, "clear-and-replace");
       expect(cleared.scheduleA).toBeUndefined();
@@ -374,15 +385,16 @@ describe("Form 1098 preservation on extraction submit and Schedule A reset clean
     }
   });
 
-  it("preserves imported form1098s when clearing and retyping mortgage interest in the deduction editor", () => {
+  it("preserves form1098s during UI deduction editing and restores lump-sum itemized deductions when toggling checkboxes", () => {
     fc.assert(
       fc.property(
         fc.record({
           initialInterest: fc.integer({ min: 100_000, max: 3_000_000 }),
           replacementInterest: fc.integer({ min: 100_000, max: 3_000_000 }),
           charityCents: fc.integer({ min: 0, max: 500_000 }),
+          lumpSumCents: fc.integer({ min: 2_000_000, max: 4_000_000 }),
         }),
-        ({ initialInterest, replacementInterest, charityCents }) => {
+        ({ initialInterest, replacementInterest, charityCents, lumpSumCents }) => {
           const importedRecord: Form1098Record = {
             id: "f1098-only-interest",
             lender: "Home Lender",
@@ -406,19 +418,37 @@ describe("Form 1098 preservation on extraction submit and Schedule A reset clean
           ];
 
           for (const initial of variants) {
-            const afterBlank = inputAfterEdit(initial, setScheduleAMoney(initial, "mortgageInterestCents", undefined));
-            expect(afterBlank.form1098s).toEqual([importedRecord]);
-            expect(afterBlank.scheduleA?.mortgageInterestCents).toBeUndefined();
+            const doc0 = createInitialReturnDocument({ taxInput: initial, result: null });
+            const blankDraft = setScheduleAMoney(initial, "mortgageInterestCents", undefined);
+            const docBlank = reduceReturnDocument(doc0, { type: "apply_calculation", taxInput: blankDraft, result: null });
+            expect(docBlank.kind).toBe("loaded");
+            if (docBlank.kind !== "loaded") return;
+            expect(docBlank.taxInput.form1098s).toEqual([importedRecord]);
+            expect(docBlank.taxInput.scheduleA?.mortgageInterestCents).toBeUndefined();
 
-            const afterRetype = inputAfterEdit(afterBlank, setScheduleAMoney(afterBlank, "mortgageInterestCents", replacementInterest));
-            expect(afterRetype.form1098s).toEqual([importedRecord]);
-            expect(afterRetype.scheduleA?.mortgageInterestCents).toBe(replacementInterest);
+            const retypeDraft = setScheduleAMoney(docBlank.taxInput, "mortgageInterestCents", replacementInterest);
+            const docRetyped = reduceReturnDocument(docBlank, { type: "apply_calculation", taxInput: retypeDraft, result: null });
+            expect(docRetyped.kind).toBe("loaded");
+            if (docRetyped.kind !== "loaded") return;
+            expect(docRetyped.taxInput.form1098s).toEqual([importedRecord]);
+            expect(docRetyped.taxInput.scheduleA?.mortgageInterestCents).toBe(replacementInterest);
 
-            const { scheduleA: _removed, ...withoutScheduleA } = initial;
-            const afterFullReset: TaxReturnInputDraft = inputAfterEdit(initial, withoutScheduleA);
-            expect(afterFullReset.scheduleA).toBeUndefined();
-            expect(afterFullReset.form1098s).toBeUndefined();
+            const afterZeroedPatch = inputAfterEdit(initial, {
+              ...initial,
+              scheduleA: { mortgageInterestCents: 0, charitableCashCents: charityCents, stateAndLocalTaxesCents: 0 },
+            });
+            expect(afterZeroedPatch.form1098s).toBeUndefined();
           }
+
+          const lumpSumDraft: TaxReturnInputDraft = { ...base, itemizedDeductionsCents: lumpSumCents };
+          const lumpSumBefore = calculateReturnWithState(TaxReturnInputSchema.parse(lumpSumDraft));
+          const checked = setMortgageGrandfathered(lumpSumDraft, true);
+          const unchecked = setMortgageGrandfathered(checked, false);
+          expect(unchecked.scheduleA).toBeUndefined();
+          expect(unchecked.form1098s).toEqual([importedRecord]);
+          const lumpSumAfter = calculateReturnWithState(TaxReturnInputSchema.parse(unchecked));
+          expect(lumpSumAfter.federal.deductionCents).toBe(lumpSumBefore.federal.deductionCents);
+          expect(lumpSumAfter.federal.totalTaxCents).toBe(lumpSumBefore.federal.totalTaxCents);
         },
       ),
       { numRuns: 25 },

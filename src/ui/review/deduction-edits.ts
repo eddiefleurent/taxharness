@@ -81,8 +81,7 @@ export interface DeductionComparison {
 
 function withScheduleA(input: TaxReturnInputDraft, next: ScheduleADraft): TaxReturnInputDraft {
   const { scheduleA: _previous, ...rest } = input;
-  if (Object.keys(next).length > 0) return { ...rest, scheduleA: next };
-  return (input.form1098s?.length ?? 0) > 0 ? { ...rest, scheduleA: {} } : rest;
+  return Object.keys(next).length > 0 ? { ...rest, scheduleA: next } : rest;
 }
 
 function withObbb(input: TaxReturnInputDraft, next: ObbbDraft): TaxReturnInputDraft {

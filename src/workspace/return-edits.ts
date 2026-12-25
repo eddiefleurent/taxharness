@@ -126,7 +126,11 @@ export function isScheduleAPopulated(input: Record<string, unknown>): boolean {
   );
 }
 
-export function inputAfterEdit<T extends Record<string, unknown>>(previous: Record<string, unknown> | null, next: T): T {
+export function inputAfterEdit<T extends Record<string, unknown>>(
+  previous: Record<string, unknown> | null,
+  next: T,
+  options?: { preserveForm1098s?: boolean },
+): T {
   const dropReviewedWarnings = next.reviewedWarnings !== undefined && !sameReviewedWarningsBasis(previous, next);
   const dropPabConfirmed =
     previous !== null &&
@@ -138,10 +142,11 @@ export function inputAfterEdit<T extends Record<string, unknown>>(previous: Reco
     next.carryoverLedger.reviewed === true &&
     shouldInvalidateCarryoverReview(previous, next);
   const dropStaleForm1098s =
+    !options?.preserveForm1098s &&
     previous !== null &&
     next.form1098s !== undefined &&
     isScheduleAPopulated(previous) &&
-    next.scheduleA === undefined &&
+    !isScheduleAPopulated(next) &&
     structuralEqual(previous.form1098s, next.form1098s);
   if (!dropReviewedWarnings && !dropPabConfirmed && !resetCarryoverReviewed && !dropStaleForm1098s) return next;
   const result: T = { ...next };

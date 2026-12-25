@@ -302,7 +302,7 @@ export function reduceReturnDocument(state: ReturnDocumentState, action: ReturnD
       return { ...state, serverReadiness: undefined, serverReadinessEpoch: (state.serverReadinessEpoch ?? 0) + 1 };
     case "apply_calculation": {
       if (state.kind !== "loaded") return state;
-      const taxInput = action.exact ? action.taxInput : inputAfterEdit(state.taxInput, action.taxInput);
+      const taxInput = action.exact ? action.taxInput : inputAfterEdit(state.taxInput, action.taxInput, { preserveForm1098s: true });
       const changed = !structuralEqual(taxInput, state.taxInput);
       return {
         ...state,
