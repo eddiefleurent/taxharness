@@ -291,6 +291,66 @@ describe("Northeast and Midwest statutory fixes (12 states)", () => {
     });
   });
 
+  it("DE: property — owned 1099-R with blank Box 2a stays capped at $12,500 per spouse on a dual age-60+ joint return", () => {
+    runProperty({
+      name: "DE owned 1099-R with blank Box 2a per-spouse cap",
+      runs: 40,
+      baseSeed: 0x4445_2a00,
+      generate: (rng) => ({
+        wagesDollars: rng.int(20_000, 80_000),
+        grossDollars: rng.int(5_000, 45_000),
+        owner: rng.int(0, 1) === 0 ? ("primary" as const) : ("spouse" as const),
+        notDetermined: rng.int(0, 1) === 1,
+        primaryAge: rng.int(60, 70),
+        spouseAge: rng.int(60, 70),
+      }),
+      check: ({ wagesDollars, grossDollars, owner, notDetermined, primaryAge, spouseAge }) => {
+        const res = calculateReturn(
+          makeReturn("DE", 2025, "mfj", d(wagesDollars), 0, {
+            primaryAge,
+            spouseAge,
+            form1099Rs: [
+              {
+                id: "r-blank-2a",
+                payer: "Pension",
+                owner,
+                box1GrossDistributionCents: d(grossDollars),
+                box2bTaxableAmountNotDetermined: notDetermined,
+                box4FedWithheldCents: 0,
+                box7DistributionCode: "7",
+                iraSepSimple: false,
+              },
+            ],
+          }),
+        ).state;
+        const expectedExclusion = Math.min(d(grossDollars), d(12_500));
+        const expectedAgi = d(wagesDollars) + d(grossDollars) - expectedExclusion;
+        expect(res.lines.find((l) => l.line === "1")?.amountCents).toBe(expectedAgi);
+        expect(res.warnings.some((w) => w.code === "DE_PENSION_EXCLUSION_UNATTRIBUTED_OWNER")).toBe(false);
+
+        const code1 = calculateReturn(
+          makeReturn("DE", 2025, "mfj", d(wagesDollars), 0, {
+            primaryAge,
+            spouseAge,
+            form1099Rs: [
+              {
+                id: "r-blank-2a-c1",
+                payer: "Pension",
+                owner,
+                box1GrossDistributionCents: d(grossDollars),
+                box2bTaxableAmountNotDetermined: notDetermined,
+                box4FedWithheldCents: 0,
+                box7DistributionCode: "1",
+                iraSepSimple: false,
+              },
+            ],
+          }),
+        ).state;
+        expect(code1.lines.find((l) => l.line === "1")?.amountCents).toBe(d(wagesDollars) + d(grossDollars));
+      },
+    });
+  });
+
   it("NY: IT-272 tuition credit is per-student and full-year resident only", () => {
     const tuition3 = { nyQualifiedTuitionCents: d(3_000) };
     const twoStudents = calculateReturn(

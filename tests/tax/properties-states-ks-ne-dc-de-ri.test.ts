@@ -364,8 +364,8 @@ describe("DE statutory rules", () => {
     expect(lineOf(result, "1")).toBe(4_500_000);
   });
 
-  it("a missing taxable amount is never replaced by the gross distribution for the exclusion", () => {
-    const result = calculateReturn(
+  it("blank box 2a follows federal taxable 1099-R fallback while nontaxable rollovers never receive an exclusion", () => {
+    const taxableFallback = calculateReturn(
       draft("DE", 2025, {
         primaryAge: 59,
         w2s: [w2("p", "primary", 2_000_000)],
@@ -381,7 +381,25 @@ describe("DE statutory rules", () => {
         ],
       }),
     );
-    expect(lineOf(result, "1")).toBe(4_500_000);
+    expect(lineOf(taxableFallback, "1")).toBe(4_300_000);
+
+    const rollover = calculateReturn(
+      draft("DE", 2025, {
+        primaryAge: 59,
+        w2s: [w2("p", "primary", 2_000_000)],
+        form1099Rs: [
+          {
+            id: "r",
+            payer: "Pension",
+            owner: "primary",
+            box1GrossDistributionCents: 2_500_000,
+            box7DistributionCode: "G",
+            iraSepSimple: false,
+          },
+        ],
+      }),
+    );
+    expect(lineOf(rollover, "1")).toBe(2_000_000);
   });
 
   it("additional personal credit applies at age 60, not only at 65", () => {

@@ -1,4 +1,5 @@
 import type { EngineWarning } from "../../core/engine-warning.js";
+import { taxableAmountFor1099R } from "../../core/form-1099r-helpers.js";
 import { d, isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
 import { sumSafeCents } from "../../core/money.js";
@@ -33,11 +34,12 @@ const DE_LOCAL_INCOME_TAX_WARNING: EngineWarning = {
     "Delaware local wage taxes (such as the City of Wilmington earned income tax) are not included. Review any applicable local return separately.",
 };
 
-function dePensionByOwnerCents(input: TaxReturnInput, owner: "primary" | "spouse" | "code1") {
+function dePensionByOwnerCents(input: TaxReturnInput, owner: "primary" | "spouse" | "code1", joint: boolean) {
+  const activeForms = joint ? input.form1099Rs : input.form1099Rs.filter((r) => r.owner !== "spouse");
   return sumSafeCents(
-    input.form1099Rs
+    activeForms
       .filter((r) => (owner === "code1" ? r.box7DistributionCode === "1" : r.owner === owner && r.box7DistributionCode !== "1"))
-      .map((r) => r.box2aTaxableAmountCents ?? 0),
+      .map((r) => taxableAmountFor1099R(r)),
   );
 }
 
@@ -62,9 +64,11 @@ function deInvestmentByOwnerCents(input: TaxReturnInput, math: LineMath) {
 
 function computeDePensionExclusion(input: TaxReturnInput, eligibleCents: number, pAge60: boolean, sAge60: boolean, math: LineMath) {
   const joint = filerCount(input) === 2;
-  const pOwnedPensionCents = dePensionByOwnerCents(input, "primary");
-  const sOwnedPensionCents = joint ? dePensionByOwnerCents(input, "spouse") : 0;
-  const eligiblePoolCents = Math.max(0, sumSafeCents([eligibleCents, -dePensionByOwnerCents(input, "code1")]));
+  const eligiblePoolCents = Math.max(0, sumSafeCents([eligibleCents, -dePensionByOwnerCents(input, "code1", joint)]));
+  const pOwnedPensionCents = Math.min(eligiblePoolCents, dePensionByOwnerCents(input, "primary", joint));
+  const sOwnedPensionCents = joint
+    ? Math.min(Math.max(0, sumSafeCents([eligiblePoolCents, -pOwnedPensionCents])), dePensionByOwnerCents(input, "spouse", joint))
+    : 0;
   const nonPensionPoolCents = Math.max(0, sumSafeCents([eligiblePoolCents, -pOwnedPensionCents, -sOwnedPensionCents]));
   const invOwned = joint ? deInvestmentByOwnerCents(input, math) : { primary: 0, spouse: 0 };
   const pOwnedInvCents = Math.min(nonPensionPoolCents, invOwned.primary);
@@ -72,9 +76,8 @@ function computeDePensionExclusion(input: TaxReturnInput, eligibleCents: number,
   const pOwnedCents = sumSafeCents([pOwnedPensionCents, pOwnedInvCents]);
   const sOwnedCents = sumSafeCents([sOwnedPensionCents, sOwnedInvCents]);
   let unattributedPoolCents = Math.max(0, sumSafeCents([eligiblePoolCents, -pOwnedCents, -sOwnedCents]));
-  const totalPensionCents = sumSafeCents(
-    input.form1099Rs.filter((r) => r.box7DistributionCode !== "1").map((r) => r.box2aTaxableAmountCents ?? 0),
-  );
+  const activeForms = joint ? input.form1099Rs : input.form1099Rs.filter((r) => r.owner !== "spouse");
+  const totalPensionCents = sumSafeCents(activeForms.filter((r) => r.box7DistributionCode !== "1").map((r) => taxableAmountFor1099R(r)));
   let unattributedPensionCents = Math.min(
     unattributedPoolCents,
     Math.max(0, sumSafeCents([totalPensionCents, -pOwnedPensionCents, -sOwnedPensionCents])),
