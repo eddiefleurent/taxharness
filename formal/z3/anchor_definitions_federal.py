@@ -133,8 +133,8 @@ def _ordered_federal_groups() -> dict[str, list[str]]:
             "return Math.floor(Math.floor(cents / 100) / 50) * 5_000;",
             "if (roundedEarned <= 0 || roundedEarned >= completedPhaseoutCents || roundedAgi >= completedPhaseoutCents) {",
             "const effectiveMidpoint = Math.min(lower + 2_500, (lower + completedPhaseoutCents) / 2);",
-            "const tier: 0 | 1 | 2 | 3 =",
-            "  input.qualifyingChildrenCount <= 0 ? 0 : input.qualifyingChildrenCount === 1 ? 1 : input.qualifyingChildrenCount === 2 ? 2 : 3;",
+            "const tier: 0 | 1 | 2 | 3 =\n"
+            "    input.qualifyingChildrenCount <= 0 ? 0 : input.qualifyingChildrenCount === 1 ? 1 : input.qualifyingChildrenCount === 2 ? 2 : 3;",
             "const phaseoutBaseCents = Math.max(effectiveEarnedIncomeCents, context.agiCents);",
             "const creditCents = Math.min(phaseInCents, phaseoutLimitCents);",
         ],

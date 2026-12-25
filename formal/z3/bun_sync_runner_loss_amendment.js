@@ -1,3 +1,4 @@
+import { studentLoanExclusionAddBackCents } from "../../src/tax/core/individual-adjustments.ts";
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
 import { taxParamsFor } from "../../src/tax/core/params.ts";
 import { Form6781InputSchema, Form982InputSchema, NolCarryforwardInputSchema, Section1244InputSchema, TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
@@ -9,6 +10,7 @@ import { calculateForm5329 } from "../../src/tax/form-5329.ts";
 import { calculateForm6781 } from "../../src/tax/form-6781.ts";
 import { clampCents, line5WorksheetPreferential, prorateCents } from "../../src/tax/form-8615-worksheet.ts";
 import { calculateForm982 } from "../../src/tax/form-982.ts";
+import { calculateIraDeduction } from "../../src/tax/ira-deduction.ts";
 import { calculateNolCarryforward } from "../../src/tax/nol-carryforward.ts";
 import {
   buildOwnerSeEarnings,
@@ -206,12 +208,13 @@ export function runLossAmendment(extraForms) {
   const baseInput = TaxReturnInputSchema.parse({ taxYear: 2025, filingStatus: "single", roundingMode: "cents", state: "none" });
   const baseResult = calculateReturn(baseInput);
   const form1040x = (extraForms.form1040x ?? []).map((c) => {
+    const mode = c.mode ?? "cents";
     const origIn = TaxReturnInputSchema.parse({
-      taxYear: 2025, filingStatus: c.status ?? "single", qualifyingSurvivingSpouse: c.qss === true, roundingMode: "cents", state: "none",
+      taxYear: 2025, filingStatus: c.status ?? "single", qualifyingSurvivingSpouse: c.qss === true, roundingMode: mode, state: "none",
       form1099Ints: [{ id: "o", payer: "B", box1InterestCents: 1 }],
     });
     const corrIn = TaxReturnInputSchema.parse({
-      taxYear: 2025, filingStatus: c.status ?? "single", qualifyingSurvivingSpouse: c.qss === true, roundingMode: "cents", state: "none",
+      taxYear: 2025, filingStatus: c.status ?? "single", qualifyingSurvivingSpouse: c.qss === true, roundingMode: mode, state: "none",
       form1099Ints: [{ id: "c", payer: "B", box1InterestCents: 2 }],
     });
     const synth = (spec) => {
@@ -319,5 +322,71 @@ export function runLossAmendment(extraForms) {
     return seRetirementEarnings(c.owner, matched, params, se, makeLineMath(c.mode).applyRationalRate);
   });
 
-  return { form982, form6781, section1244, nolCarryforward, form8615Worksheet, form5329Part1, form5329, form1040x, seBenefitsBusinesses };
+  const magiAddBacks = (extraForms.magiAddBacks ?? []).map((c) => {
+    const math = makeLineMath(c.mode);
+    if (c.kind === "studentLoan") {
+      const addBackCents = studentLoanExclusionAddBackCents(
+        {
+          iraDeduction: {
+            excludedSavingsBondInterestCents: c.iraBond,
+            excludedEmployerAdoptionBenefitsCents: c.iraAdopt,
+          },
+          form8815: {
+            totalProceedsCents: c.f8815Proc,
+            interestRedeemedCents: c.f8815Int,
+            qualifiedHigherEducationExpensesCents: c.f8815Qual,
+            excludedEmployerAdoptionBenefitsCents: c.f8815Adopt,
+          },
+          form8582MagiAdjustments: {
+            excludedSavingsBondInterestCents: c.f8582Bond,
+            excludedEmployerAdoptionBenefitsCents: c.f8582Adopt,
+          },
+        },
+        c.f8815Applied,
+        math,
+      );
+      return { addBackCents };
+    }
+    const params = taxParamsFor(2025, "single");
+    const out = calculateIraDeduction(
+      {
+        taxYear: 2025,
+        filingStatus: "single",
+        iraDeduction: {
+          foreignEarnedIncomeExclusionCents: 0,
+          foreignHousingExclusionOrDeductionCents: 0,
+          excludedSavingsBondInterestCents: c.iraBond,
+          excludedEmployerAdoptionBenefitsCents: c.iraAdopt,
+          primary: { traditionalContributionCents: 500_000, rothContributionCents: 0, coveredByWorkplacePlan: true, age50OrOlder: false },
+        },
+        ...(c.hasForm8815
+          ? {
+              form8815: {
+                totalProceedsCents: c.f8815Proc,
+                interestRedeemedCents: c.f8815Int,
+                qualifiedHigherEducationExpensesCents: 0,
+                excludedEmployerAdoptionBenefitsCents: c.f8815Adopt,
+              },
+            }
+          : {}),
+        form8582MagiAdjustments: {
+          excludedEmployerAdoptionBenefitsCents: c.f8582Adopt,
+        },
+      },
+      params,
+      c.baseMagi,
+      {
+        primaryWagesCents: 10_000_000,
+        spouseWagesCents: 0,
+        primarySeProfitCents: 0,
+        spouseSeProfitCents: 0,
+        primaryDeductibleHalfSeTaxCents: 0,
+        spouseDeductibleHalfSeTaxCents: 0,
+      },
+      math,
+    );
+    return { magiCents: out.result.magiCents };
+  });
+
+  return { form982, form6781, section1244, nolCarryforward, form8615Worksheet, form5329Part1, form5329, form1040x, seBenefitsBusinesses, magiAddBacks };
 }

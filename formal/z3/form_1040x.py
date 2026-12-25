@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from z3 import And, If, Implies, Ints, IntVal, Not, Or
 
-from common import concrete_cents
+from common import ROUNDING_MODES, _line_nonneg, concrete_cents
 
 
 def form_1040x_balances_model(
@@ -39,12 +39,23 @@ def form_1040x_balances_model(
     }
 
 
-def form_1040x_settlement_model(total_payments, paid_cents, overpayment_cents, total_tax):
-    line16 = paid_cents
-    line17 = total_payments + paid_cents
-    line18 = overpayment_cents
-    line19 = line17 - overpayment_cents
-    net = line19 - total_tax
+def form_1040x_settlement_model(
+    total_payments,
+    paid_cents,
+    overpayment_cents,
+    total_tax,
+    mode: str = "cents",
+    *,
+    round_settlement: bool = True,
+):
+    r = (lambda v: _line_nonneg(v, mode)) if round_settlement else (lambda v: v)
+    p12 = r(total_payments)
+    line16 = r(paid_cents)
+    line17 = p12 + line16
+    line18 = r(overpayment_cents)
+    t11 = r(total_tax)
+    line19 = line17 - line18
+    net = line19 - t11
     line20 = If(-net > 0, -net, IntVal(0))
     line21 = If(net > 0, net, IntVal(0))
     line22 = line21
@@ -69,11 +80,13 @@ def form_1040x_expected(case: dict) -> dict:
         IntVal(c["agiCents"]), IntVal(c["deductionCents"]), IntVal(c["qbiDeductionCents"]), IntVal(c["obbbDeductionsCents"]),
     )
     vals = concrete_cents(m)
+    mode = case.get("mode", "cents")
     s = form_1040x_settlement_model(
         IntVal(c["totalPaymentsCents"]),
         IntVal(case["paidCents"]),
         IntVal(case["overpaymentCents"]),
         IntVal(c["totalTaxCents"]),
+        mode,
     )
     svals = concrete_cents(s)
     line_map = {
@@ -87,7 +100,6 @@ def form_1040x_expected(case: dict) -> dict:
         "8": (a["totalTaxCents"], c["totalTaxCents"]),
         "11": (a["totalTaxCents"], c["totalTaxCents"]),
         "12": (a["totalPaymentsCents"], c["totalPaymentsCents"]),
-        "17": (a["totalPaymentsCents"], c["totalPaymentsCents"]),
     }
     changed_lines = [ln for ln, (ov, cv) in line_map.items() if cv - ov != 0]
     desc = f"Changed lines: {', '.join(changed_lines)}." if changed_lines else "No net change to lines 1 through 15."
@@ -127,18 +139,30 @@ def prove_form_1040x(prove, expect_counterexample) -> None:
             )),
         ],
     )
-    s = form_1040x_settlement_model(pay, paid, over, tax)
-    prove(
-        "form-1040x settlement lines 16-23 cash conservation",
-        [
-            pay >= 0, paid >= 0, over >= 0, tax >= 0,
-            Not(And(
-                s["20"] >= 0,
-                s["21"] >= 0,
-                Or(s["20"] == 0, s["21"] == 0),
-                s["22"] - s["20"] + over - paid == pay - tax,
-            )),
-        ],
+    for mode in ROUNDING_MODES:
+        s = form_1040x_settlement_model(pay, paid, over, tax, mode)
+        extra_wd = (
+            [s["16"] % 100 == 0, s["17"] % 100 == 0, s["18"] % 100 == 0, s["19"] % 100 == 0, s["20"] % 100 == 0, s["21"] % 100 == 0]
+            if mode == "wholeDollar"
+            else []
+        )
+        prove(
+            f"form-1040x {mode} settlement lines 16-23 cash conservation and roundForSettlement",
+            [
+                pay >= 0, paid >= 0, over >= 0, tax >= 0,
+                Not(And(
+                    s["20"] >= 0,
+                    s["21"] >= 0,
+                    Or(s["20"] == 0, s["21"] == 0),
+                    s["22"] - s["20"] + s["18"] - s["16"] == _line_nonneg(pay, mode) - _line_nonneg(tax, mode),
+                    *extra_wd,
+                )),
+            ],
+        )
+    bad_round = form_1040x_settlement_model(pay, paid, over, tax, "wholeDollar", round_settlement=False)
+    expect_counterexample(
+        "form-1040x mutant omitting roundForSettlement in wholeDollar mode leaves fractional cents on lines 16-21",
+        [pay >= 0, paid >= 0, over >= 0, tax >= 0, Not(And(bad_round["20"] % 100 == 0, bad_round["21"] % 100 == 0))],
     )
     # Mutant 1: omitting a4a != c4a fails to un-clamp on QBI-only transitions
     bad_qbi = form_1040x_balances_model(a1, a2, a4a, a4b, c1, c2, c4a, c4b, include_4a_change=False)

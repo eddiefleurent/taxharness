@@ -258,6 +258,30 @@ def reconciler_extra_cases() -> dict[str, list[dict]]:
                     {"name": 3, "ssn": 3, "order": 1},
                 ],
             },
+            {
+                "baseCount": 0,
+                "baseSample": {"name": 0, "ssn": 0, "order": 0},
+                "incoming": [
+                    {"name": 1, "ssn": 0, "order": 0, "exp": 400_000, "cred": 0, "inst": 1},
+                    {"name": 1, "ssn": 0, "order": 1, "exp": 400_000, "cred": 0, "inst": 1},
+                ],
+            },
+            {
+                "baseCount": 0,
+                "baseSample": {"name": 0, "ssn": 0, "order": 0},
+                "incoming": [
+                    {"name": 1, "ssn": 0, "order": 0, "exp": 400_000, "cred": 0, "inst": 1},
+                    {"name": 1, "ssn": 0, "order": 0, "exp": 500_000, "cred": 0, "inst": 1},
+                ],
+            },
+            {
+                "baseCount": 0,
+                "baseSample": {"name": 0, "ssn": 0, "order": 0},
+                "incoming": [
+                    {"name": 1, "ssn": 1, "order": 0, "exp": 400_000, "cred": 0, "inst": 1},
+                    {"name": 1, "ssn": 1, "order": 1, "exp": 400_000, "cred": 0, "inst": 1},
+                ],
+            },
         ],
         "pipelineDedupe": [
             {

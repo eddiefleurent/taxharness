@@ -16,6 +16,7 @@ import {
   calculateForm2106,
   calculateForm3903,
   calculateLegalFeeAdjustments,
+  evaluateSpecialAdjustmentsForIncome,
 } from "../../src/tax/special-adjustments.ts";
 import { evaluateStatutoryExclusions } from "../../src/tax/statutory-exclusions.ts";
 import { evaluateTraderMtm } from "../../src/tax/trader-mtm.ts";
@@ -238,7 +239,7 @@ for (let i = 0; i < cases.length; i++) {
     assertEq(i, c.kind, "workClothesDeductibleCents", ev.workClothes.deductibleCents, e.workClothesDeductibleCents);
     assertEq(i, c.kind, "rentOtherPropertyDeltaCents", ev.rentOtherPropertyDeltaCents, e.rentOtherPropertyDeltaCents);
   } else if (c.kind === "specialAdjustments") {
-    const [veh, meals, ra, rb, resMiles, movGoods, movReimb, activeMil, discFees, discAward, eduExp] = v;
+    const [veh, meals, ra, rb, resMiles, movGoods, movReimb, activeMil, discFees, discAward, eduExp, codeHWages = 0, codeHContrib = 0, codeHExcess = 0] = v;
     const f2106 = calculateForm2106(
       {
         category: "reservist",
@@ -279,12 +280,24 @@ for (let i = 0; i < cases.length; i++) {
       p2026,
       math,
     );
-    assertEq(i, c.kind, "schedule1Line12Cents", f2106.result.schedule1Line12Cents, e.schedule1Line12Cents);
-    assertEq(i, c.kind, "schedule1Line14Cents", f3903.result.schedule1Line14Cents, e.schedule1Line14Cents);
-    assertEq(i, c.kind, "schedule1Line24hCents", legal.result.schedule1Line24hCents, e.schedule1Line24hCents);
+    const specEv = evaluateSpecialAdjustmentsForIncome(
+      {
+        w2s: codeHContrib > 0
+          ? [{ owner: "primary", employer: "Union Plan", box1WagesCents: codeHWages, box2FedWithheldCents: 0, box12: [{ code: "H", amountCents: codeHContrib }] }]
+          : [],
+      },
+      5_000_000,
+      p2025,
+      math,
+      { primary: { section501c18dExcessCents: codeHExcess } },
+    );
+    assertEq(i, c.kind, "schedule1Line12Cents", f2106?.result.schedule1Line12Cents ?? 0, e.schedule1Line12Cents);
+    assertEq(i, c.kind, "schedule1Line14Cents", f3903?.result.schedule1Line14Cents ?? 0, e.schedule1Line14Cents);
+    assertEq(i, c.kind, "schedule1Line24fCents", specEv.schedule1Line24fCents, e.schedule1Line24fCents);
+    assertEq(i, c.kind, "schedule1Line24hCents", legal?.result.schedule1Line24hCents ?? 0, e.schedule1Line24hCents);
     assertEq(i, c.kind, "excessEducatorExpensesCents", edu.excessCents, e.excessEducatorExpensesCents);
   } else if (c.kind === "electiveDeferrals") {
-    const [pretax, simple, roth, age, unc] = v;
+    const [pretax, simple, roth, age, unc, codeH = 0] = v;
     const ev = evaluateElectiveDeferrals(
       {
         primaryAge: age,
@@ -299,6 +312,7 @@ for (let i = 0; i < cases.length; i++) {
               ...(pretax > 0 ? [{ code: "D", amountCents: pretax }] : []),
               ...(simple > 0 ? [{ code: "S", amountCents: simple }] : []),
               ...(roth > 0 ? [{ code: "AA", amountCents: roth }] : []),
+              ...(codeH > 0 ? [{ code: "H", amountCents: codeH }] : []),
             ],
           },
         ],

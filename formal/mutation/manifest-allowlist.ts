@@ -25,7 +25,6 @@ export const UNCOVERED_ANCHORED_ALLOWLIST: readonly AllowlistEntry[] = [
   { rel: "src/tax/carryover-credits.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.creditWaterfall" },
   { rel: "src/tax/charitable-gifts.ts", wave: "wave-2-core-federal", targetSlice: "worksheets.scheduleA" },
   { rel: "src/tax/core-engine.ts", wave: "wave-2-core-federal", targetSlice: "federal.coreEngine" },
-  { rel: "src/tax/core/elective-deferrals.ts", wave: "wave-2-core-federal", targetSlice: "worksheets.se" },
   { rel: "src/tax/core/individual-breaks-params.ts", wave: "wave-2-core-federal", targetSlice: "extraForms.obbb" },
   { rel: "src/tax/core/params-years-builders.ts", wave: "wave-2-core-federal", targetSlice: "brackets" },
   { rel: "src/tax/core/schedule-h-form-2210-params.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.scheduleHForm2210" },
@@ -36,7 +35,6 @@ export const UNCOVERED_ANCHORED_ALLOWLIST: readonly AllowlistEntry[] = [
   { rel: "src/tax/farm-schedule.ts", wave: "wave-5-business-specialty", targetSlice: "extraForms.farmSchedule" },
   { rel: "src/tax/federal-income-sources.ts", wave: "wave-2-core-federal", targetSlice: "federal.incomeSources" },
   { rel: "src/tax/filed-values.ts", wave: "wave-2-core-federal", targetSlice: "federal.filedValues" },
-  { rel: "src/tax/foreign-tax-credit.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.form1116Baskets" },
   { rel: "src/tax/form-1099-da-reconcile.ts", wave: "wave-3-capital-wash", targetSlice: "extraForms.form8949" },
   { rel: "src/tax/form-1099q.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.form1099q" },
   { rel: "src/tax/form-1116-baskets.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.form1116Baskets" },
@@ -45,7 +43,6 @@ export const UNCOVERED_ANCHORED_ALLOWLIST: readonly AllowlistEntry[] = [
   { rel: "src/tax/form-2210.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.form2210" },
   { rel: "src/tax/form-4137-8919.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.form4137_8919" },
   { rel: "src/tax/form-4562-vehicles-costseg.ts", wave: "wave-5-business-specialty", targetSlice: "extraForms.form4562" },
-  { rel: "src/tax/form-4562.ts", wave: "wave-5-business-specialty", targetSlice: "extraForms.form4562" },
   { rel: "src/tax/form-4684.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.form4684" },
   { rel: "src/tax/form-5695.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.form5695" },
   { rel: "src/tax/form-6252.ts", wave: "wave-3-capital-wash", targetSlice: "extraForms.form6252" },
@@ -60,7 +57,6 @@ export const UNCOVERED_ANCHORED_ALLOWLIST: readonly AllowlistEntry[] = [
   { rel: "src/tax/health-exclusions.ts", wave: "wave-2-core-federal", targetSlice: "worksheets.hsa" },
   { rel: "src/tax/home-sale-exclusion.ts", wave: "wave-3-capital-wash", targetSlice: "extraForms.homeSale" },
   { rel: "src/tax/involuntary-conversion.ts", wave: "wave-3-capital-wash", targetSlice: "extraForms.involuntaryConversion" },
-  { rel: "src/tax/ira-deduction.ts", wave: "wave-2-core-federal", targetSlice: "extraForms.iraDeduction" },
   { rel: "src/tax/irc-1341.ts", wave: "wave-4-credits-forms", targetSlice: "extraForms.irc1341" },
   { rel: "src/tax/occupation-rules.ts", wave: "wave-5-business-specialty", targetSlice: "extraForms.occupationRules" },
   { rel: "src/tax/oil-gas-breaks.ts", wave: "wave-5-business-specialty", targetSlice: "extraForms.oilGas" },
@@ -75,7 +71,6 @@ export const UNCOVERED_ANCHORED_ALLOWLIST: readonly AllowlistEntry[] = [
   { rel: "src/tax/se-benefits.ts", wave: "wave-5-business-specialty", targetSlice: "worksheets.se" },
   { rel: "src/tax/section-1045.ts", wave: "wave-3-capital-wash", targetSlice: "extraForms.section1045" },
   { rel: "src/tax/section-83i.ts", wave: "wave-3-capital-wash", targetSlice: "extraForms.section83i" },
-  { rel: "src/tax/special-adjustments.ts", wave: "wave-2-core-federal", targetSlice: "extraForms.specialAdjustments" },
   { rel: "src/tax/state-tax-refund.ts", wave: "wave-2-core-federal", targetSlice: "worksheets.scheduleA" },
   { rel: "src/tax/statutory-exclusions.ts", wave: "wave-2-core-federal", targetSlice: "extraForms.statutoryExclusions" },
   { rel: "src/tax/wash-sale-chains.ts", wave: "wave-3-capital-wash", targetSlice: "extraForms.washSales" },
@@ -230,10 +225,10 @@ export interface MutationSummary {
 }
 
 export const MUTATION_COVERAGE_FLOORS = {
-  targetCount: 64,
-  coveredAnchoredCount: 64,
-  killableLiveCount: 5080,
-  maxAllowlistedCount: 70,
+  targetCount: 73,
+  coveredAnchoredCount: 73,
+  killableLiveCount: 6360,
+  maxAllowlistedCount: 62,
 } as const;
 
 function formatNumber(n: number): string {

@@ -10,6 +10,7 @@ _FUNC_HEADER_RE = re.compile(
     r"\s*(?:<[^>{}]*>)?\s*\([^)]*\)?(?:\s*:\s*[^{]+)?\s*\{?$"
 )
 _CONTROL_OPEN_RE = re.compile(r"^(?:else\s+)?(?:if|for|while|switch)\s*\(.+\)\s*\{$", re.DOTALL)
+_TRUNCATED_ASSIGNMENT_RE = re.compile(r"(?:^|[^=!<>])=$")
 
 
 class AnchorDrift(Exception):
@@ -44,7 +45,7 @@ def _unclosed_container_opening(snippet: str) -> bool:
 
 
 def classify_anchor_snippet(snippet: str) -> str:
-    """Return 'import', 'function_header', 'unclosed_container', or 'behavioral'."""
+    """Return 'import', 'function_header', 'unclosed_container', 'truncated_assignment', or 'behavioral'."""
     stripped = snippet.strip()
     if _IMPORT_RE.match(stripped):
         return "import"
@@ -52,17 +53,21 @@ def classify_anchor_snippet(snippet: str) -> str:
         return "function_header"
     if _unclosed_container_opening(stripped):
         return "unclosed_container"
+    if _TRUNCATED_ASSIGNMENT_RE.search(stripped):
+        return "truncated_assignment"
     return "behavioral"
 
 
 def check_anchor_quality(ordered: dict[str, list[str]]) -> None:
-    """Reject import-only snippets and modules whose anchors lack any behavioral snippet."""
+    """Reject import-only, truncated-assignment, and weak-only anchor sets."""
     for rel, snippets in ordered.items():
         if not snippets:
             raise AnchorDrift(f"quality: {rel} has no anchors")
         categories = [classify_anchor_snippet(snippet) for snippet in snippets]
         if "import" in categories:
             raise AnchorDrift(f"quality: {rel} pins an import-only anchor")
+        if "truncated_assignment" in categories:
+            raise AnchorDrift(f"quality: {rel} pins a truncated assignment anchor without a right-hand expression")
         if all(category != "behavioral" for category in categories):
             joined = ", ".join(sorted(set(categories)))
             raise AnchorDrift(f"quality: {rel} only pins weak anchors ({joined})")
@@ -100,6 +105,19 @@ def self_test_anchor_quality(ordered: dict[str, list[str]], state_ordered: dict[
             [
                 "export function evaluateStatutoryExclusions(",
                 "const totalExcludedReceiptsCents = sumSafeCents([",
+            ],
+        ),
+        (
+            "truncated-assignment-only",
+            [
+                "const section179ReducedDollarLimitCents =",
+            ],
+        ),
+        (
+            "mixed-with-truncated-assignment",
+            [
+                "const section179ReducedDollarLimitCents =",
+                "const totalDepreciationCents = sumSafeCents([section179AllowedCents, bonusDepreciationCents, macrsDepreciationCents]);",
             ],
         ),
     )

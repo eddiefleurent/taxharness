@@ -175,7 +175,8 @@ STATE_PART_YEAR_METHODS_ANCHORS: dict[str, list[str]] = {
         "const ratio = onSource ? { num: 1n, den: 1n } : resolvedRatio;",
         "const totalTaxCents = taxableAfter(prorate(sumSafeCents([state.totalTaxCents, postCredit])), postCredit);",
         "const ostcEligibleTaxCents = taxableAfter(prorate(sumSafeCents([residentOstcBaseCents, postCredit])), postCredit);",
-        "const absorbedRefundableCreditsCents =",
+        "const absorbedRefundableCreditsCents =\n"
+        "        resolvedResident.absorbedRefundableCreditsCents !== undefined ? prorate(resolvedResident.absorbedRefundableCreditsCents) : 0;",
         "const refundableCreditsCents = prorate(state.refundableCreditsCents ?? 0);",
         "const deductionCents = sumSafeCents([",
         "plan.unproratedDeductionCents ?? 0,",

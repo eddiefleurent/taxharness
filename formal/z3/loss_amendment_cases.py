@@ -336,8 +336,21 @@ def loss_amendment_extra_cases() -> dict[str, list[dict]]:
             corrected=dict(agiCents=2_000_000, deductionCents=1_575_000, qbiDeductionCents=0, obbbDeductionsCents=424_999, totalTaxCents=0, totalPaymentsCents=0),
             paidCents=0, overpaymentCents=0,
         ),
+        dict(
+            mode="wholeDollar",
+            original=dict(agiCents=2_500_000, deductionCents=1_575_000, qbiDeductionCents=0, obbbDeductionsCents=0, totalTaxCents=92_500, totalPaymentsCents=100_000),
+            corrected=dict(agiCents=2_800_000, deductionCents=1_575_000, qbiDeductionCents=0, obbbDeductionsCents=0, totalTaxCents=135_050, totalPaymentsCents=100_050),
+            paidCents=25_049, overpaymentCents=10_050,
+        ),
+        dict(
+            mode="wholeDollar",
+            original=dict(agiCents=2_500_000, deductionCents=1_575_000, qbiDeductionCents=0, obbbDeductionsCents=0, totalTaxCents=120_000, totalPaymentsCents=150_000),
+            corrected=dict(agiCents=2_000_000, deductionCents=1_575_000, qbiDeductionCents=0, obbbDeductionsCents=0, totalTaxCents=42_549, totalPaymentsCents=150_050),
+            paidCents=10_050, overpaymentCents=30_049,
+        ),
     ])
 
+    from magi_addbacks import magi_addbacks_sync_cases
     return {
         "form982": form982,
         "form6781": form6781,
@@ -348,4 +361,5 @@ def loss_amendment_extra_cases() -> dict[str, list[dict]]:
         "form5329": f5329,
         "form1040x": f1040x,
         "seBenefitsBusinesses": se_benefits_businesses_sync_cases(),
+        "magiAddBacks": magi_addbacks_sync_cases(),
     }

@@ -79,6 +79,9 @@ def form_2441_model(
     deduct_box10_in_box1: bool = True,
     cap_excl_by_expenses: bool = True,
     subtract_excl_from_expenses: bool = True,
+    p_feie=0,
+    s_feie=0,
+    subtract_feie: bool = True,
 ):
     q_exp = _line_nonneg(expenses, mode)
     net_box10 = _max0(box10_benefits - box10_in_box1) if deduct_box10_in_box1 else box10_benefits
@@ -90,12 +93,12 @@ def form_2441_model(
         If(qualifying_persons == 1, FORM_2441_DEEMED_ONE, 0),
     )
     p_wages_l = _line_nonneg(p_wages, mode)
-    p_actual = _max0(p_wages_l + p_se - p_half_se)
+    p_actual = _max0(p_wages_l + p_se - p_half_se - (p_feie if subtract_feie else IntVal(0)))
     p_deemed = p_months * deemed_monthly
     p_earned_raw = If(p_actual > p_deemed, p_actual, p_deemed)
     if includes_spouse:
         s_wages_l = _line_nonneg(s_wages, mode)
-        s_actual = _max0(s_wages_l + s_se - s_half_se)
+        s_actual = _max0(s_wages_l + s_se - s_half_se - (s_feie if subtract_feie else IntVal(0)))
         s_deemed = s_months * deemed_monthly
         s_earned_raw = If(s_actual > s_deemed, s_actual, s_deemed)
         overlap = p_months + s_months - 12
@@ -197,6 +200,8 @@ def form_2441_expected(case: dict) -> dict | None:
         cfg["stages"],
         case["mode"],
         box10_in_box1=IntVal(case.get("box10InBox1", 0)),
+        p_feie=IntVal(case.get("primaryFeie", 0)),
+        s_feie=IntVal(case.get("spouseFeie", 0)),
     )
     vals = concrete_values({k: res[k] for k in FORM_2441_OUTPUT_KEYS})
     if vals["qualifyingExpensesCents"] == 0 and vals["employerDependentCareBenefitsCents"] == 0:
