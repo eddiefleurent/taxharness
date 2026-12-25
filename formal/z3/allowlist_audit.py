@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 from pathlib import Path
 
 _REGEX_PREFIX_KEYWORDS = frozenset(
@@ -273,6 +274,7 @@ def strip_ts_comments_and_strings(text: str) -> str:
         expect_expression = False
     return "".join(out)
 
+@lru_cache(maxsize=None)
 def scan_computational_indicators(source: str) -> frozenset[str]:
     """Return all tax arithmetic and convergence-loop indicators present in TypeScript code."""
     code = strip_ts_comments_and_strings(source)
