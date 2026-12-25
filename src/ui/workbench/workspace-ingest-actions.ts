@@ -71,6 +71,7 @@ export function createWorkspaceIngestActions(deps: WorkspaceActionDeps) {
       result: null,
       audit: latestDoc.audit,
       ...(latestDoc.importSources ? { importSources: latestDoc.importSources } : {}),
+      confirmations: latestDoc.confirmations,
       importWarnings: latestDoc.importWarnings,
       totalCostUsd: latestDoc.totalCostUsd ?? 0,
     });

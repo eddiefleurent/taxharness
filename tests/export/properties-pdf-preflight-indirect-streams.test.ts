@@ -9,6 +9,7 @@ import {
   PdfPageCountError,
   preflightPdfBytes,
 } from "../../src/security/limits.js";
+import { appendMinimalXref } from "../helpers/hardening-harness.js";
 import { runAsyncProperty } from "../helpers/property-harness.js";
 
 function ascii(text: string): Uint8Array<ArrayBuffer> {
@@ -38,10 +39,10 @@ function indirectStreamPdf(options: {
   const head = ascii(
     `%PDF-1.5\n1 0 obj\n<< /Type /${options.kind} ${typeFields} /Filter /FlateDecode /Length ${options.lengthRef}${options.extraDict ?? ""} >>\nstream\n`,
   );
-  const tail = ascii("\nendstream\nendobj\n%%EOF\n");
+  const tail = ascii("\nendstream\nendobj\n");
   const objects = ascii(options.lengthObjects);
   if (options.position === "before") {
-    return concatBytes([
+    return appendMinimalXref([
       ascii("%PDF-1.5\n"),
       objects,
       ascii("1 0 obj\n<< /Type /"),
@@ -51,7 +52,7 @@ function indirectStreamPdf(options: {
       tail,
     ]);
   }
-  return concatBytes([head, options.body, tail, objects]);
+  return appendMinimalXref([head, options.body, tail, objects]);
 }
 
 function singleLengthObject(num: number, gen: number, value: string): string {
@@ -254,12 +255,12 @@ describe("PDF preflight indirect stream references", { timeout: 120_000 }, () =>
       body,
       position: "before",
     });
-    const escaped = concatBytes([
+    const escaped = appendMinimalXref([
       ascii("%PDF-1.5\n"),
       ascii(singleLengthObject(9, 3, String(body.byteLength))),
       ascii(`1 0 obj\n<< /Type /ObjStm /N 1 /First 0 /Filter /FlateDecode /Lengt#68 9 3 R >>\nstream\n`),
       body,
-      ascii("\nendstream\nendobj\n%%EOF\n"),
+      ascii("\nendstream\nendobj\n"),
     ]);
     await expect(preflightPdfBytes(pdf, 20_000_000)).resolves.toEqual({ compressed: true });
     await expect(preflightPdfBytes(escaped, 20_000_000)).resolves.toEqual({ compressed: true });
@@ -270,8 +271,13 @@ describe("PDF preflight indirect stream references", { timeout: 120_000 }, () =>
     doc.addPage([300, 400]).drawText("Direct compressed PDF");
     const compressed = await doc.save({ useObjectStreams: true });
     await expect(preflightPdfBytes(compressed, 20_000_000)).resolves.toEqual({ compressed: true });
-    const flat = ascii(
-      "%PDF-1.4\n% /Type 1 0 R\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R /Note (/Type 1 0 R) /Extra << /Type 1 0 R >> >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n",
+    const flat = appendMinimalXref(
+      [
+        ascii(
+          "%PDF-1.4\n% /Type 1 0 R\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R /Note (/Type 1 0 R) /Extra << /Type 1 0 R >> >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>\nendobj\n",
+        ),
+      ],
+      "/Root 1 0 R",
     );
     await expect(preflightPdfBytes(flat, 20_000_000)).resolves.toEqual({ compressed: false });
   });
