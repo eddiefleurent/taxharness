@@ -65,7 +65,21 @@ def _ordered_multi_item() -> dict[str, list[str]]:
             "const deductionCents = Math.min(tentativeDeductionCents, grossIncomeLimitCents);",
         ],
         "src/tax/core/schedule-h-form-2210-params.ts": [
-            "2025: 280_000,",
+            "export const SCHEDULE_H_SS_MEDICARE_THRESHOLD_CENTS: Record<number, number> = {\n"
+            "  2022: 240_000,\n"
+            "  2023: 260_000,\n"
+            "  2024: 270_000,\n"
+            "  2025: 280_000,\n"
+            "  2026: 300_000,\n"
+            "};",
+            "export const FORM_2210_QUARTERLY_RATE_BPS: Record<number, readonly [number, number, number, number]> = {\n"
+            "  2022: [300, 400, 500, 600],\n"
+            "  2023: [700, 700, 700, 800],\n"
+            "  2024: [800, 800, 800, 800],\n"
+            "  2025: [700, 700, 700, 700],\n"
+            "  2026: [700, 600, 700, 700],\n"
+            "  2027: [800, 800, 800, 800],\n"
+            "};",
         ],
         "src/tax/schedule-h.ts": [
             "const SCHEDULE_H_FUTA_WAGE_CAP_PER_EMPLOYEE_CENTS = 700_000;",
@@ -142,7 +156,7 @@ def _ordered_multi_item() -> dict[str, list[str]]:
             "      : qbiExcessOverThresholdCents >= qbiPhaseoutRangeCents\n"
             "        ? { num: 0n, den: 1n }\n"
             "        : { num: BigInt(qbiPhaseoutRangeCents) - BigInt(qbiExcessOverThresholdCents), den: BigInt(qbiPhaseoutRangeCents) };",
-            "const scheduleALine = (cents: number): number =>",
+            "const scheduleALine = (cents: number): number => applyRationalRate(cents, sstbApplicablePercentage.num, sstbApplicablePercentage.den);",
             "const applicableBusinessQbiCents = scheduleALine(currentBusinessQbiCents);",
             "const qbiW2WagesCents = scheduleALine(rawW2WagesCents);",
             "const qbiUbiaCents = scheduleALine(rawUbiaCents);",
