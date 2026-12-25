@@ -161,6 +161,87 @@ describe("Colorado 2025-2026 statutory audit", () => {
     expect(r.state.taxableIncomeCents).toBe(d(349_000));
     expect(r.state.totalTaxCents).toBe(1_535_600);
   });
+
+  const qbiK1 = (entityName: string, incomeCents: number, qbiW2WagesCents: number) => ({
+    entityName,
+    entityType: "P" as const,
+    nonpassiveIncomeCents: incomeCents,
+    qbi: { trade: true, qbiCents: incomeCents, ptpCents: 0, isSstb: false, materialParticipation: true },
+    qbiW2WagesCents,
+  });
+
+  it("2025 CO MFJ $1,229,038.73 AGI with $145,807.75 QBI deduction adds back QBI under C.R.S. 39-22-104(3)(o)", () => {
+    const r = calculateReturn({
+      taxYear: 2025,
+      state: "CO",
+      filingStatus: "mfj",
+      roundingMode: "cents",
+      w2s: [w2("primary", d(500_000), "CO")],
+      k1s: [qbiK1("Front Range Ops LLC", 72_903_873, d(400_000))],
+    });
+    expect(r.federal.agiCents).toBe(122_903_873);
+    expect(r.federal.qbiDeductionCents).toBe(14_580_775);
+    expect(lineAt(r.state.lines, "DR 0104AD 2")).toBe(14_580_775);
+    expect(r.state.taxableIncomeCents).toBe(121_303_873);
+    expect(r.state.totalTaxCents).toBe(5_325_570);
+  });
+
+  it("enforces strict $500,000 single/QSS and $1,000,000 MFJ AGI thresholds for CO QBI addback", () => {
+    const run = (filingStatus: "single" | "mfj", wagesCents: number, qualifyingSurvivingSpouse?: boolean) =>
+      calculateReturn({
+        taxYear: 2025,
+        state: "CO",
+        filingStatus,
+        ...(qualifyingSurvivingSpouse ? { qualifyingSurvivingSpouse } : {}),
+        roundingMode: "cents",
+        w2s: [w2("primary", wagesCents, "CO")],
+        k1s: [qbiK1("Alpine Partners LLC", d(200_000), d(200_000))],
+      });
+    expect(lineAt(run("single", d(300_000)).state.lines, "DR 0104AD 2")).toBe(0);
+    expect(lineAt(run("single", d(300_000) + 1).state.lines, "DR 0104AD 2")).toBe(d(40_000));
+    expect(lineAt(run("mfj", d(400_000), true).state.lines, "DR 0104AD 2")).toBe(d(40_000));
+    expect(lineAt(run("mfj", d(800_000)).state.lines, "DR 0104AD 2")).toBe(0);
+    expect(lineAt(run("mfj", d(800_000) + 1).state.lines, "DR 0104AD 2")).toBe(d(40_000));
+  });
+
+  it("exempts active Schedule F filers from CO QBI addback and ignores spouse Schedule F on non-joint returns", () => {
+    const run = (filingStatus: "single" | "mfj", wagesCents: number, owner: "primary" | "spouse") =>
+      calculateReturn({
+        taxYear: 2025,
+        state: "CO",
+        filingStatus,
+        roundingMode: "cents",
+        w2s: [w2("primary", wagesCents, "CO")],
+        k1s: [qbiK1("Summit Ventures LLC", d(200_000), d(200_000))],
+        scheduleF: { owner, raisedProductsSalesCents: d(10_000) },
+      });
+    const singlePrimary = run("single", d(400_000), "primary");
+    const singleSpouse = run("single", d(400_000), "spouse");
+    const mfjSpouse = run("mfj", d(900_000), "spouse");
+    expect(lineAt(singlePrimary.state.lines, "DR 0104AD 2")).toBe(0);
+    expect(lineAt(singleSpouse.state.lines, "DR 0104AD 2")).toBe(singleSpouse.federal.qbiDeductionCents);
+    expect(lineAt(singleSpouse.state.lines, "DR 0104AD 2")).toBeGreaterThan(0);
+    expect(lineAt(mfjSpouse.state.lines, "DR 0104AD 2")).toBe(0);
+  });
+
+  it("apportions CO QBI addback on Form DR 0104PN without altering modified federal AGI", () => {
+    const r = calculateReturn({
+      taxYear: 2025,
+      state: "CO",
+      filingStatus: "mfj",
+      roundingMode: "cents",
+      w2s: [w2("primary", d(900_000), "CO")],
+      k1s: [qbiK1("Rockies Holdings LLC", d(200_000), d(200_000))],
+      partYearStates: [{ state: "CO", residency: "part_year", apportionmentRatio: 0.5 }],
+    });
+    const co = r.stateReturns?.find((entry) => entry.code === "CO");
+    expect(r.federal.qbiDeductionCents).toBe(d(40_000));
+    expect(co?.formName).toBe("Form DR 0104PN");
+    expect(lineAt(co?.lines ?? [], "PN 12")).toBe(d(1_084_000));
+    expect(lineAt(co?.lines ?? [], "PN 32")).toBe(d(1_100_000));
+    expect(co?.taxableIncomeCents).toBe(d(542_000));
+    expect(co?.totalTaxCents).toBe(2_384_800);
+  });
 });
 
 describe("Utah 2025-2026 statutory audit", () => {
