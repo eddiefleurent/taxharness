@@ -87,9 +87,8 @@ function mnSocialSecuritySubtractionCents(
     ...input.form1099Divs.map((f) => f.exemptInterestDividendsCents),
   ]);
   const provisionalIncomeCents = sumSafeCents([federal.agiCents, -ssTaxableCents, taxExemptInterestCents, Math.floor(ssGrossCents / 2)]);
-  const altKey = input.taxYear === 2022 ? "2022" : "2023+";
-  const altCapCents = MN_SS_ALT_CAP_CENTS[altKey][input.filingStatus];
-  const altThresholdCents = MN_SS_ALT_PROVISIONAL_THRESHOLD_CENTS[altKey][input.filingStatus];
+  const altCapCents = MN_SS_ALT_CAP_CENTS[input.taxYear][input.filingStatus];
+  const altThresholdCents = MN_SS_ALT_PROVISIONAL_THRESHOLD_CENTS[input.taxYear][input.filingStatus];
   const altExcessCents = Math.max(0, sumSafeCents([provisionalIncomeCents, -altThresholdCents]));
   const altReductionCents = applyRate(altExcessCents, 20n, 100n);
   const altSubtractionCents = Math.min(ssTaxableCents, Math.max(0, sumSafeCents([altCapCents, -altReductionCents])));

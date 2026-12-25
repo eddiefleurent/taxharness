@@ -55,6 +55,11 @@ export const PROVISIONAL_2026_GOV_SOURCES: Record<Provisional2026WarningCode, Pr
     agency: "Arkansas Department of Finance and Administration",
     url: "https://www.dfa.arkansas.gov/office/taxes/income-tax-administration/individual-income-tax/forms/",
   },
+  CA_CALEITC_YCTC_2026_ESTIMATE: {
+    formName: "Form FTB 3514 (2026) California Earned Income Tax Credit and Young Child Tax Credit",
+    agency: "California Franchise Tax Board",
+    url: "https://www.ftb.ca.gov/file/personal/credits/california-earned-income-tax-credit.html",
+  },
   DC_STANDARD_DEDUCTION_2026_ESTIMATE: {
     formName: "Form D-40 (2026) Standard Deduction",
     agency: "DC Office of Tax and Revenue",

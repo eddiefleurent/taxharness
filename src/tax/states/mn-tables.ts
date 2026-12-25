@@ -195,14 +195,20 @@ export const MN_SS_SIMPLIFIED_THRESHOLD_CENTS: Partial<Record<TaxYear, Record<Fi
   2026: { single: d(86_410), hoh: d(86_410), mfj: d(110_780), mfs: d(55_390) },
 };
 
-export const MN_SS_ALT_CAP_CENTS: Record<"2022" | "2023+", Record<FilingStatus, number>> = {
+export const MN_SS_ALT_CAP_CENTS: Record<TaxYear, Record<FilingStatus, number>> = {
   2022: { single: d(4_260), hoh: d(4_260), mfj: d(5_450), mfs: d(2_725) },
-  "2023+": { single: d(4_560), hoh: d(4_560), mfj: d(5_840), mfs: d(2_920) },
+  2023: { single: d(4_560), hoh: d(4_560), mfj: d(5_840), mfs: d(2_920) },
+  2024: { single: d(4_560), hoh: d(4_560), mfj: d(5_840), mfs: d(2_920) },
+  2025: { single: d(4_560), hoh: d(4_560), mfj: d(5_840), mfs: d(2_920) },
+  2026: { single: d(4_560), hoh: d(4_560), mfj: d(5_840), mfs: d(2_920) },
 };
 
-export const MN_SS_ALT_PROVISIONAL_THRESHOLD_CENTS: Record<"2022" | "2023+", Record<FilingStatus, number>> = {
+export const MN_SS_ALT_PROVISIONAL_THRESHOLD_CENTS: Record<TaxYear, Record<FilingStatus, number>> = {
   2022: { single: d(64_670), hoh: d(64_670), mfj: d(82_770), mfs: d(41_385) },
-  "2023+": { single: d(69_250), hoh: d(69_250), mfj: d(88_630), mfs: d(44_315) },
+  2023: { single: d(69_250), hoh: d(69_250), mfj: d(88_630), mfs: d(44_315) },
+  2024: { single: d(69_250), hoh: d(69_250), mfj: d(88_630), mfs: d(44_315) },
+  2025: { single: d(69_250), hoh: d(69_250), mfj: d(88_630), mfs: d(44_315) },
+  2026: { single: d(69_250), hoh: d(69_250), mfj: d(88_630), mfs: d(44_315) },
 };
 
 interface MnDependentFacts {

@@ -67,7 +67,7 @@ function renderState(state: StateCode, taxYear: TaxYear, filingStatus: FilingSta
 }
 
 describe("state estimate caveats", () => {
-  it.each(["AR", "ID", "MD", "NY", "OR"] as const)(
+  it.each(["AR", "CA", "ID", "MD", "NY", "OR"] as const)(
     "shows %s registry-derived provisional 2026 notices in setup before calculation and in results only for 2026",
     (state) => {
       const expectedEntries = unconfirmedProvisionalParamsFor(state, 2026);
@@ -113,7 +113,7 @@ describe("state estimate caveats", () => {
         },
       ]),
     );
-    for (const state of ["AR", "DC", "ID", "MD", "NY", "OR"] as const) {
+    for (const state of ["AR", "CA", "DC", "ID", "MD", "NY", "OR"] as const) {
       const caveats = stateCaveats(state, 2026, "single", allConfirmed);
       const registryMessages = Object.values(PROVISIONAL_2026_PARAMS)
         .filter((entry) => entry.state === state)

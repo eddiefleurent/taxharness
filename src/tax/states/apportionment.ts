@@ -249,7 +249,8 @@ export function calculateApportionedStateReturns(
       -totalTaxCents,
       row.statutory?.paymentsAdjustmentCents ?? state.paymentsAdjustmentCents ?? 0,
     ]);
-    const stateWarnings = state.warnings.filter(({ code }) => code !== "STATE_W2_STATE_MISMATCH");
+    const excludedCodes = new Set(row.statutory?.excludeResidentWarningCodes ?? []);
+    const stateWarnings = state.warnings.filter(({ code }) => code !== "STATE_W2_STATE_MISMATCH" && !excludedCodes.has(code));
     stateWarnings.push(...(row.statutory?.warnings ?? []), ...(ptetOstcWarnings.get(entry.state) ?? []));
     if (state.status === "no_income_tax" && withholdingCents > 0) {
       stateWarnings.push({
