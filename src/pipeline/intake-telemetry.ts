@@ -83,6 +83,10 @@ const FAILURE_CATALOG: Readonly<Record<string, { message: string; retryable: boo
   timeout: { message: "AI extraction timed out. Retry this file to try again.", retryable: true },
   network: { message: "Network error while contacting OpenRouter. Check connectivity and retry this file.", retryable: true },
   empty_response: { message: "AI model returned an empty response. Retry this file to try again.", retryable: true },
+  truncated: {
+    message: "AI response was truncated before completing the page. Retry this file or review pages manually.",
+    retryable: true,
+  },
   invalid_json: { message: "AI model returned malformed structured output. Retry this file to try again.", retryable: true },
   schema_validation: { message: "AI extraction did not pass schema checks. Retry this file or review pages manually.", retryable: true },
   unverified_read: { message: "One or more pages could not be verified consistently. Retry or review those pages.", retryable: true },
