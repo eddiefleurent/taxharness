@@ -316,25 +316,43 @@ describe("typed warning readiness contract", () => {
     });
   });
 
-  it("property: unclassified runtime warning codes always fail closed and cannot be cleared via reviewedWarnings", () => {
+  it("property: unclassified runtime warning codes always fail closed across federal and state arrays and cannot be cleared via reviewedWarnings", () => {
     const clean = cleanReturn();
     const baseResult = calculateReturn(clean);
     const asEngineWarningCode = (code: string): EngineWarningCode => code as EngineWarningCode;
 
     runProperty({
-      name: "unclassified runtime warning fail-closed readiness",
+      name: "unclassified runtime warning fail-closed readiness across federal and state arrays",
       runs: 30,
       baseSeed: 0xfa11_c105,
-      generate: (rng) => ({ suffix: rng.int(1000, 999_999), includeMessage: rng.bool(), attemptReviewedBypass: rng.bool() }),
-      check: ({ suffix, includeMessage, attemptReviewedBypass }) => {
+      generate: (rng) => ({
+        suffix: rng.int(1000, 999_999),
+        includeMessage: rng.bool(),
+        attemptReviewedBypass: rng.bool(),
+        placement: rng.pick(["federal", "primaryState", "secondaryState"] as const),
+      }),
+      check: ({ suffix, includeMessage, attemptReviewedBypass, placement }) => {
         const unknownCode = `UNCLASSIFIED_TEST_WARNING_${suffix}`;
         expect(warningReadinessPolicy(unknownCode)).toBeUndefined();
         expect(TaxReturnInputSchema.safeParse(cleanReturn({ reviewedWarnings: [unknownCode] })).success).toBe(false);
 
+        const warning = { code: asEngineWarningCode(unknownCode), message: includeMessage ? `Unknown issue ${suffix}` : "" };
+        const secondaryState = {
+          ...baseResult.state,
+          code: "MD" as const,
+          residency: "part_year" as const,
+          apportionmentRatio: 0.5,
+          apportionedTaxBeforeCreditsCents: 0,
+          otherStateTaxCreditCents: 0,
+          otherStateTaxCredits: [],
+          taxableIncomeCents: 0,
+          warnings: placement === "secondaryState" ? [warning] : [],
+        };
         const synthetic: TaxCalculationResult = {
           ...baseResult,
-          warnings: [{ code: asEngineWarningCode(unknownCode), message: includeMessage ? `Unknown issue ${suffix}` : "" }],
-          state: { ...baseResult.state, warnings: [] },
+          warnings: placement === "federal" ? [warning] : [],
+          state: { ...baseResult.state, taxableIncomeCents: 0, warnings: placement === "primaryState" ? [warning] : [] },
+          stateReturns: placement === "secondaryState" ? [secondaryState] : undefined,
         };
         const draft: TaxReturnInputDraft = attemptReviewedBypass ? { ...clean, reviewedWarnings: [unknownCode] } : clean;
         const readiness = filingReadiness(draft, synthetic);
@@ -349,6 +367,72 @@ describe("typed warning readiness contract", () => {
         expect(gate.ok).toBe(false);
         expect(gate.readiness.status).toBe("draft");
         expect(gate.readiness.reasons.map((r) => r.code)).toContain(unknownCode);
+      },
+    });
+  });
+
+  it("property: confirmable and blocking warnings in state.warnings and stateReturns[i].warnings obey the unified readiness contract", () => {
+    const clean = cleanReturn();
+    const baseResult = calculateReturn(clean);
+    const blockingPool = Object.entries(WARNING_READINESS_POLICY)
+      .filter(([, p]) => p.disposition === "blocking" && !("requiresTaxableIncome" in p && p.requiresTaxableIncome))
+      .map(([code]) => code)
+      .filter((code) => code !== "W2_OWNER_UNCONFIRMED" && code !== "W2_STATE_MISSING");
+    const confirmablePool = Object.entries(WARNING_READINESS_POLICY)
+      .filter(([, p]) => p.disposition === "confirmable")
+      .map(([code]) => code);
+
+    runProperty({
+      name: "state arrays enforce confirmable and blocking warning policies",
+      runs: 40,
+      baseSeed: 0x57a7_e001,
+      generate: (rng) => ({
+        placement: rng.pick(["primaryState", "secondaryState"] as const),
+        kind: rng.pick(["confirmable", "blocking"] as const),
+        codeIndex: rng.int(0, 999),
+        reviewed: rng.bool(),
+      }),
+      check: ({ placement, kind, codeIndex, reviewed }) => {
+        const pool = kind === "confirmable" ? confirmablePool : blockingPool;
+        const code = pool[codeIndex % pool.length]!;
+        const warning = { code: code as EngineWarningCode, message: `Synthetic ${code}` };
+        const secondaryState = {
+          ...baseResult.state,
+          code: "MD" as const,
+          residency: "part_year" as const,
+          apportionmentRatio: 0.5,
+          apportionedTaxBeforeCreditsCents: 0,
+          otherStateTaxCreditCents: 0,
+          otherStateTaxCredits: [],
+          taxableIncomeCents: 0,
+          warnings: placement === "secondaryState" ? [warning] : [],
+        };
+        const synthetic: TaxCalculationResult = {
+          ...baseResult,
+          warnings: [],
+          state: { ...baseResult.state, taxableIncomeCents: 0, warnings: placement === "primaryState" ? [warning] : [] },
+          stateReturns: placement === "secondaryState" ? [secondaryState] : undefined,
+        };
+        const draft: TaxReturnInputDraft = reviewed ? { ...clean, reviewedWarnings: [code] } : clean;
+        const readiness = filingReadiness(draft, synthetic);
+        const gate = evaluateExportGate(draft, synthetic);
+
+        if (kind === "confirmable" && reviewed) {
+          expect(readiness.status).toBe("ready");
+          expect(readiness.reasons).toEqual([]);
+          expect(gate.ok).toBe(true);
+        } else {
+          expect(readiness.status).toBe("draft");
+          expect(gate.ok).toBe(false);
+          const reason = readiness.reasons.find((r) => r.code === code);
+          expect(reason?.code).toBe(code);
+          if (kind === "confirmable") {
+            expect(reason?.confirmable).toBe(true);
+            expect(typeof reason?.confirmLabel).toBe("string");
+          } else {
+            expect(reason?.confirmable).toBeUndefined();
+          }
+        }
       },
     });
   });
