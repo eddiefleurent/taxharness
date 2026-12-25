@@ -559,8 +559,7 @@ function verifyVaOstcRules(): number {
         state: "VA",
         roundingMode: mode,
         w2s: [
-          { id: "w1", owner: "primary", employer: "VA Co", state: "VA", box1WagesCents: 6_000_000, box2FedWithheldCents: 0, box17StateWithheldCents: 0 },
-          { id: "w2", owner: "primary", employer: "Border Co", state: border, box1WagesCents: doubleTaxed, box2FedWithheldCents: 0, box17StateWithheldCents: 0 },
+          { id: "w2", owner: "primary", employer: "Border Co", state: border, box1WagesCents: 10_000_000, box2FedWithheldCents: 0, box17StateWithheldCents: 0 },
         ],
         partYearStates: [
           { state: "VA", residency: "full_year" },
@@ -585,8 +584,7 @@ function verifyVaOstcRules(): number {
         state: "VA",
         roundingMode: mode,
         w2s: [
-          { id: "w1", owner: "primary", employer: "VA Co", state: "VA", box1WagesCents: 6_000_000, box2FedWithheldCents: 0, box17StateWithheldCents: 0 },
-          { id: "w2", owner: "primary", employer: "Border Co", state: border, box1WagesCents: doubleTaxed, box2FedWithheldCents: 0, box17StateWithheldCents: 0 },
+          { id: "w2", owner: "primary", employer: "Border Co", state: border, box1WagesCents: 10_000_000, box2FedWithheldCents: 0, box17StateWithheldCents: 0 },
         ],
         form1099Ints: [{ id: "i", payer: "Bank", box1InterestCents: 100_000, box3UsTreasuryInterestCents: 0 }],
         partYearStates: [
@@ -631,8 +629,7 @@ function verifyVaOstcRules(): number {
       state: "VA",
       roundingMode: mode,
       w2s: [
-        { id: "w1", owner: "primary", employer: "VA Co", state: "VA", box1WagesCents: 6_000_000, box2FedWithheldCents: 0, box17StateWithheldCents: 0 },
-        { id: "w2", owner: "primary", employer: "NC Co", state: "NC", box1WagesCents: 4_000_000, box2FedWithheldCents: 0, box17StateWithheldCents: 0 },
+        { id: "w2", owner: "primary", employer: "NC Co", state: "NC", box1WagesCents: 10_000_000, box2FedWithheldCents: 0, box17StateWithheldCents: 0 },
       ],
       partYearStates: [
         { state: "VA", residency: "full_year" },
@@ -653,8 +650,7 @@ function verifyVaOstcRules(): number {
       state: "VA",
       roundingMode: mode,
       w2s: [
-        { id: "w1", owner: "primary", employer: "VA Co", state: "VA", box1WagesCents: 6_000_000, box2FedWithheldCents: 0, box17StateWithheldCents: 0 },
-        { id: "w2", owner: "primary", employer: "NC Co", state: "NC", box1WagesCents: 4_000_000, box2FedWithheldCents: 0, box17StateWithheldCents: 0 },
+        { id: "w2", owner: "primary", employer: "NC Co", state: "NC", box1WagesCents: 10_000_000, box2FedWithheldCents: 0, box17StateWithheldCents: 0 },
       ],
       partYearStates: [
         { state: "VA", residency: "part_year", apportionmentRatio: 0.8, residentDays: 292 },
