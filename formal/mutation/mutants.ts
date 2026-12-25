@@ -303,6 +303,10 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
       seBusinessWarnings: NON_COMPUTATIONAL_WARNINGS,
     },
   },
+  {
+    rel: "src/tax/form-collection-expansion.ts",
+    slice: ["extraForms.formCollectionExpansion"],
+  },
 ];
 
 export function selectTargetFunctions(
