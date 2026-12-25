@@ -149,6 +149,16 @@ export function mergeScheduleAWithSeeding(args: {
   return mergeScheduleA(args.base, { ...args.incoming, stateAndLocalTaxesCents: saltDelta });
 }
 
+function hasForm1098ScheduleAFields(scheduleA: TaxReturnInputDraft["scheduleA"]): boolean {
+  if (!scheduleA) return false;
+  return (
+    (scheduleA.mortgageInterestCents ?? 0) > 0 ||
+    (scheduleA.realEstateTaxesCents ?? 0) > 0 ||
+    (scheduleA.mortgageAverageBalanceCents ?? 0) > 0 ||
+    (scheduleA.mortgageInsurancePremiumsCents ?? 0) > 0
+  );
+}
+
 export function mergeBatchScheduleA(args: {
   base: TaxReturnInputDraft;
   incoming: TaxReturnInputDraft;
@@ -180,10 +190,17 @@ export function mergeBatchScheduleA(args: {
   if (!args.allowMerge || skipDuplicateOnly) return undefined;
   const filingStatus = args.incoming.filingStatus ?? args.base.filingStatus ?? "mfj";
   const scheduleCOwner = args.incoming.scheduleCOwner ?? args.base.scheduleCOwner ?? "primary";
+  const baseWithheldCents = scheduleAWithholdingCents(args.base, filingStatus, scheduleCOwner);
+  const supersededBaseSet = new Set<Form1098Record>(args.supersededBaseForm1098s ?? []);
+  const survivingBaseForm1098s = (args.base.form1098s ?? []).filter((record) => !supersededBaseSet.has(record));
+  const seededBaseScheduleA =
+    !hasForm1098ScheduleAFields(baseScheduleA) && hasForm1098ScheduleAFields(incoming) && survivingBaseForm1098s.length > 0
+      ? mergeForm1098ScheduleA(baseScheduleA, survivingBaseForm1098s, baseWithheldCents)
+      : baseScheduleA;
   return mergeScheduleAWithSeeding({
-    base: baseScheduleA,
+    base: seededBaseScheduleA,
     incoming,
-    baseWithheldCents: scheduleAWithholdingCents(args.base, filingStatus, scheduleCOwner),
+    baseWithheldCents,
     incomingWithheldCents: scheduleAWithholdingCents(args.incoming, filingStatus, scheduleCOwner),
     mergedWithheldCents: scheduleAWithholdingCents(args.merged, filingStatus, scheduleCOwner),
     skippedWithheldCents: stateWithholdingCentsForScheduleA(args.skippedSources, filingStatus, scheduleCOwner),
