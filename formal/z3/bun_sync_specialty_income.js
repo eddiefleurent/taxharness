@@ -201,7 +201,7 @@ for (let i = 0; i < cases.length; i += 1) {
           priorDepreciationCents: 0,
           priorYearSection179CarryforwardCents: 0,
           bonusEligible: false,
-          costSegregation: { fiveYearCents: fiveYr, sevenYearCents: 0, fifteenYearCents: 0 },
+          costSegregation: { fiveYearCents: fiveYr, sevenYearCents: 0, fifteenYearCents: 0, studyCompleted: true },
         },
       ],
       math,

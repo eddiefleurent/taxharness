@@ -479,4 +479,39 @@ describe("Health and Giving engine modules (2022-2026 independent oracles)", () 
       }
     }
   });
+
+  it("property: residence remainder gifts over $5,000 without qualifiedAppraisalObtained are disallowed under IRC 170(f)(11)", () => {
+    const makeDraft = (valueCents: number, qualifiedAppraisalObtained: boolean) => ({
+      ...baseReturn(2025, "single", 30_000_000),
+      scheduleA: {
+        stateAndLocalTaxesCents: 1_000_000,
+        mortgageInterestCents: 1_500_000,
+        charitableCashCents: 0,
+        charitableNonCashCents: 0,
+        medicalExpensesCents: 0,
+        otherItemizedCents: 0,
+        residenceRemainder: {
+          certifiedRemainderValueCents: valueCents,
+          propertyFmvCents: valueCents * 2,
+          adjustedBasisCents: valueCents,
+          heldLongTerm: true,
+          qualifiedAppraisalObtained,
+        },
+      },
+    });
+
+    const appraised = calculateReturn(makeDraft(5_000_000, true));
+    const unappraised = calculateReturn(makeDraft(5_000_000, false));
+    expect(appraised.invariants).toStrictEqual([]);
+    expect(unappraised.invariants).toStrictEqual([]);
+    expect(appraised.federal.scheduleA?.specializedCharity?.residenceRemainder30Cents).toBe(5_000_000);
+    expect(unappraised.federal.scheduleA?.specializedCharity?.residenceRemainder30Cents).toBe(0);
+    expect(unappraised.federal.totalTaxCents).toBeGreaterThan(appraised.federal.totalTaxCents);
+    expect(unappraised.warnings.some((w) => w.code === "CHARITABLE_RESIDENCE_REMAINDER_NO_APPRAISAL")).toBe(true);
+    expect(appraised.warnings.some((w) => w.code === "CHARITABLE_RESIDENCE_REMAINDER_NO_APPRAISAL")).toBe(false);
+
+    const smallUnappraised = calculateReturn(makeDraft(500_000, false));
+    expect(smallUnappraised.federal.scheduleA?.specializedCharity?.residenceRemainder30Cents).toBe(500_000);
+    expect(smallUnappraised.warnings.some((w) => w.code === "CHARITABLE_RESIDENCE_REMAINDER_NO_APPRAISAL")).toBe(false);
+  });
 });

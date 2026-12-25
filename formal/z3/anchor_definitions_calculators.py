@@ -97,7 +97,7 @@ def _ordered_calculators() -> dict[str, list[str]]:
             "daysRented >= 1 && daysRented <= AUGUSTA_RULE_MAX_EXCLUDED_DAYS;",
             "const exceedsFourteenDays = daysRented > AUGUSTA_RULE_MAX_EXCLUDED_DAYS || linkedDays > AUGUSTA_RULE_MAX_EXCLUDED_DAYS;",
             "deductibleCents: 0,",
-            "linkedScheduleEMastersExcluded: exceedsFourteenDays ? false : linkedScheduleEMastersExcluded,",
+            "linkedScheduleEMastersExcluded: exceedsFourteenDays || !documented ? false : linkedScheduleEMastersExcluded,",
         ],
         "src/tax/special-adjustments.ts": [
             "export function calculateForm2106(",

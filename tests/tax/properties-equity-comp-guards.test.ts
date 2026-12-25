@@ -163,4 +163,54 @@ describe("Equity-comp reconciler guards", () => {
     expect(unconfirmed(draft(1_500_000, 800_000))).toEqual([]);
     expect(unconfirmed(draft(800_000, 1_500_000))).toEqual([]);
   });
+
+  it("enforces the 30-day IRC 83(i)(4)(A) election window and warns when section83iElectionDate is late, early, or invalid", () => {
+    runProperty({
+      name: "section-83i-election-window",
+      runs: 40,
+      baseSeed: 0x8310_2026,
+      generate: (rng) => ({ offsetDays: rng.int(-10, 60) }),
+      check: ({ offsetDays }) => {
+        const acquired = 90;
+        const res = calculateReturn({
+          taxYear: 2025,
+          w2s: [w2("primary")],
+          capitalLots: [lot("s83i", { dateAcquired: iso(acquired), dateSold: "2025-11-01", costBasisCents: 100_000 })],
+          equityCompFacts: [
+            {
+              id: "f-83i",
+              lotId: "s83i",
+              plan: "83i",
+              acquiredDate: iso(acquired),
+              actualCostCents: 100_000,
+              acquisitionFmvCents: 700_000,
+              section83iElectionDate: iso(acquired + offsetDays),
+              section83iInclusionDate: "2025-11-01",
+            },
+          ],
+        });
+        const timely = offsetDays >= 0 && offsetDays <= 30;
+        expect(res.invariants).toEqual([]);
+        expect(res.warnings.some((w) => w.code === "SECTION_83I_ELECTION_WINDOW_EXCEEDED")).toBe(!timely);
+      },
+    });
+    const invalidDate = calculateReturn({
+      taxYear: 2025,
+      w2s: [w2("primary")],
+      capitalLots: [lot("s83i-bad", { dateAcquired: "2021-04-01", dateSold: "2025-09-01", costBasisCents: 100_000 })],
+      equityCompFacts: [
+        {
+          id: "f-83i-bad",
+          lotId: "s83i-bad",
+          plan: "83i",
+          acquiredDate: "2021-04-01",
+          actualCostCents: 100_000,
+          acquisitionFmvCents: 700_000,
+          section83iElectionDate: "not-a-date",
+          section83iInclusionDate: "2025-09-01",
+        },
+      ],
+    });
+    expect(invalidDate.warnings.some((w) => w.code === "SECTION_83I_ELECTION_WINDOW_EXCEEDED")).toBe(true);
+  });
 });

@@ -230,6 +230,8 @@ for (let i = 0; i < cases.length; i++) {
       augustaRule: {
         daysRented: augDays,
         dailyFairMarketRentCents: augDaily,
+        fairMarketRateDocumented: true,
+        bonaFideBusinessMeetings: true,
       },
     });
     const ev = evaluateScheduleCSafeHarbors(biz, undefined, math);

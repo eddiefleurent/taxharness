@@ -195,6 +195,7 @@ export function calculateScheduleCAugustaRule(
       ? isScheduleEUnderMastersExclusion(linkedProp)
       : daysRented >= 1 && daysRented <= AUGUSTA_RULE_MAX_EXCLUDED_DAYS;
   const exceedsFourteenDays = daysRented > AUGUSTA_RULE_MAX_EXCLUDED_DAYS || linkedDays > AUGUSTA_RULE_MAX_EXCLUDED_DAYS;
+  const documented = augustaRule.fairMarketRateDocumented && augustaRule.bonaFideBusinessMeetings;
   const warnings: EngineWarning[] =
     grossRentCents > 0
       ? [
@@ -204,6 +205,16 @@ export function calculateScheduleCAugustaRule(
           },
         ]
       : [];
+  if (grossRentCents > 0 && !documented) {
+    const missing = [
+      !augustaRule.fairMarketRateDocumented ? "documented fair-market rental rate" : "",
+      !augustaRule.bonaFideBusinessMeetings ? "bona fide business meeting records" : "",
+    ].filter(Boolean);
+    warnings.push({
+      code: "AUGUSTA_RULE_DOCUMENTATION_MISSING",
+      message: `Augusta rule entry (${formatUsd(grossRentCents)}) is missing ${missing.join(" and ")}; IRC 280A(g) exclusion and business substantiation require comparable fair-market rent evidence and bona fide business meeting documentation.`,
+    });
+  }
   return {
     result: {
       daysRented,
@@ -211,7 +222,7 @@ export function calculateScheduleCAugustaRule(
       grossRentCents,
       deductibleCents: 0,
       excludedOnScheduleECents: 0,
-      linkedScheduleEMastersExcluded: exceedsFourteenDays ? false : linkedScheduleEMastersExcluded,
+      linkedScheduleEMastersExcluded: exceedsFourteenDays || !documented ? false : linkedScheduleEMastersExcluded,
       exceedsFourteenDays,
     },
     warnings,

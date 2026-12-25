@@ -3,76 +3,10 @@ import type { LineMath } from "./core/line-math.js";
 import { formatUsd, sumSafeCents } from "./core/money.js";
 import type { ReturnTaxParams } from "./core/params.js";
 import type { Form5695Input } from "./core/schemas-individual-breaks.js";
+import type { Form5695PartIIResult, Form5695PartIResult, Form5695Result } from "./form-5695-types.js";
 import type { EngineWarning } from "./guards.js";
 
-export interface Form5695PartIResult {
-  solarElectricCostCents: number;
-  solarWaterHeatingCostCents: number;
-  smallWindEnergyCostCents: number;
-  geothermalHeatPumpCostCents: number;
-  batteryStorageEligible: boolean;
-  batteryStorageCostCents: number;
-  qualifiedCleanEnergyCostCents: number;
-  cleanEnergyCreditCents: number;
-  fuelCellEligible: boolean;
-  fuelCellCostCents: number;
-  fuelCellTentativeCreditCents: number;
-  fuelCellCapacityKw: number;
-  fuelCellCapacityCapCents: number;
-  fuelCellCreditCents: number;
-  priorYearCarryforwardCents: number;
-  totalAvailableCents: number;
-  taxLimitCents: number;
-  creditCents: number;
-  carryforwardToNextYearCents: number;
-}
-
-export interface Form5695PartIIResult {
-  sectionAEligible: boolean;
-  insulationAndAirSealingCostCents: number;
-  insulationCreditCents: number;
-  mostExpensiveDoorCostCents: number;
-  mostExpensiveDoorCreditCents: number;
-  nextTwoDoorsCostCents: number;
-  otherDoorsCostCents: number;
-  remainingDoorsCostCents: number;
-  remainingDoorsCreditCents: number;
-  exteriorDoorsCreditCents: number;
-  windowsAndSkylightsCostCents: number;
-  windowsAndSkylightsCreditCents: number;
-  sectionBEligible: boolean;
-  centralAirConditionerCostCents: number;
-  centralAirConditionerCreditCents: number;
-  waterHeaterCostCents: number;
-  waterHeaterCreditCents: number;
-  furnaceOrBoilerCostCents: number;
-  furnaceOrBoilerCreditCents: number;
-  electricalPanelEligible: boolean;
-  electricalPanelCostCents: number;
-  electricalPanelCreditCents: number;
-  homeEnergyAuditEligible: boolean;
-  homeEnergyAuditCostCents: number;
-  homeEnergyAuditCreditCents: number;
-  generalBucketUncappedCents: number;
-  generalBucketCappedCents: number;
-  heatPumpCostCents: number;
-  heatPumpWaterHeaterCostCents: number;
-  biomassStoveOrBoilerCostCents: number;
-  heatPumpAndBiomassCostCents: number;
-  heatPumpAndBiomassCreditCents: number;
-  tentativeCreditCents: number;
-  taxLimitCents: number;
-  creditCents: number;
-}
-
-export interface Form5695Result {
-  partI: Form5695PartIResult;
-  partII: Form5695PartIIResult;
-  partICreditCents: number;
-  partIICreditCents: number;
-  totalCreditCents: number;
-  carryforwardToNextYearCents: number;
-}
+export type { Form5695PartIIResult, Form5695PartIResult, Form5695Result };
 
 const ZERO_DOORS = {
   mostExpensiveDoorCostCents: 0,
@@ -88,34 +22,49 @@ function applyPercent(math: LineMath, cents: number, ratePercent: number): numbe
   return cents > 0 && ratePercent > 0 ? math.applyRationalRate(cents, BigInt(ratePercent), 100n) : 0;
 }
 
+function splitEqualDoors(aggregateCostCents: number, doorCount: number): number[] {
+  const baseCents = Number(BigInt(aggregateCostCents) / BigInt(doorCount));
+  const rem = Number(BigInt(aggregateCostCents) % BigInt(doorCount));
+  return Array.from({ length: doorCount }, (_, idx) => baseCents + (idx < rem ? 1 : 0));
+}
+
 function computeExteriorDoors(input: Form5695Input, p: Form5695YearParams, math: LineMath, warnings: EngineWarning[]) {
   const { line } = math;
   const rate = (c: number) => applyPercent(math, c, p.partIIRatePercent);
-  const perDoorList = input.exteriorDoorCostsCents
+  let doorList = input.exteriorDoorCostsCents
     .map(line)
     .filter((c) => c > 0)
     .sort((a, b) => b - a);
-  let mostExpensiveDoorCostCents = 0;
-  let nextTwoDoorsCostCents = 0;
-  let otherDoorsCostCents = 0;
   let maxAggregateCapCents = p.exteriorDoorsMaxCapCents;
-  if (perDoorList.length > 0) {
-    mostExpensiveDoorCostCents = perDoorList[0] ?? 0;
-    nextTwoDoorsCostCents = sumSafeCents(perDoorList.slice(1, 3));
-    otherDoorsCostCents = sumSafeCents(perDoorList.slice(3));
-  } else {
+  if (doorList.length === 0) {
     const aggregateCostCents = line(input.exteriorDoorsCostCents);
-    if (aggregateCostCents <= 0) return { ...ZERO_DOORS };
-    mostExpensiveDoorCostCents = aggregateCostCents;
-    if (p.partIIRegime !== "pre_ira_2022") {
-      maxAggregateCapCents = p.exteriorDoorPerDoorCapCents;
-      warnings.push({
-        code: "FORM_5695_EXTERIOR_DOORS_UNITEMIZED",
-        message:
-          "Aggregate exterior door costs were conservatively capped at the single-door limit ($250). Provide itemized per-door costs in exteriorDoorCostsCents to claim up to $500 across multiple doors.",
-      });
+    const doorCount = input.exteriorDoorCount;
+    if (aggregateCostCents <= 0 || doorCount === 0) return { ...ZERO_DOORS };
+    if (doorCount !== undefined && doorCount >= 2) {
+      doorList = splitEqualDoors(aggregateCostCents, doorCount);
+      if (p.partIIRegime !== "pre_ira_2022") {
+        warnings.push({
+          code: "FORM_5695_EXTERIOR_DOORS_UNITEMIZED",
+          message: `Aggregate exterior door costs were split evenly across ${doorCount} doors (capped at $250 per door and $500 total). Provide itemized per-door costs in exteriorDoorCostsCents for exact Form 5695 Part II reporting.`,
+        });
+      }
+    } else {
+      doorList = [aggregateCostCents];
+      if (p.partIIRegime !== "pre_ira_2022") {
+        maxAggregateCapCents = p.exteriorDoorPerDoorCapCents;
+        if (doorCount !== 1) {
+          warnings.push({
+            code: "FORM_5695_EXTERIOR_DOORS_UNITEMIZED",
+            message:
+              "Aggregate exterior door costs were conservatively capped at the single-door limit ($250). Provide itemized per-door costs in exteriorDoorCostsCents to claim up to $500 across multiple doors.",
+          });
+        }
+      }
     }
   }
+  const mostExpensiveDoorCostCents = doorList[0] ?? 0;
+  const nextTwoDoorsCostCents = sumSafeCents(doorList.slice(1, 3));
+  const otherDoorsCostCents = sumSafeCents(doorList.slice(3));
   const mostExpensiveDoorCreditCents = Math.min(rate(mostExpensiveDoorCostCents), p.exteriorDoorPerDoorCapCents);
   const remainingDoorsCostCents = sumSafeCents([nextTwoDoorsCostCents, otherDoorsCostCents]);
   const remainingDoorsCreditCents = rate(remainingDoorsCostCents);

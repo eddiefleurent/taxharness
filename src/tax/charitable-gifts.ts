@@ -106,10 +106,12 @@ export function calculateSpecializedCharitableGifts(
     const certVal = line(rr.certifiedRemainderValueCents);
     const propFmv = line(rr.propertyFmvCents);
     const effectiveVal = propFmv > 0 ? Math.min(certVal, propFmv) : certVal;
+    const rawDeduction = rr.heldLongTerm ? effectiveVal : Math.min(effectiveVal, line(rr.adjustedBasisCents));
+    const allowedDeduction = rawDeduction > FORM_8283_APPRAISAL_THRESHOLD_CENTS && !rr.qualifiedAppraisalObtained ? 0 : rawDeduction;
     if (rr.heldLongTerm) {
-      residenceRemainder30Cents = effectiveVal;
+      residenceRemainder30Cents = allowedDeduction;
     } else {
-      residenceRemainder50Cents = Math.min(effectiveVal, line(rr.adjustedBasisCents));
+      residenceRemainder50Cents = allowedDeduction;
     }
   }
 
@@ -182,7 +184,15 @@ export function specializedCharitableWarnings(input: ScheduleAInput, math: LineM
     const certVal = line(rr.certifiedRemainderValueCents);
     const propFmv = line(rr.propertyFmvCents);
     const effectiveVal = propFmv > 0 ? Math.min(certVal, propFmv) : certVal;
-    residenceRemainderDeductionCents = rr.heldLongTerm ? effectiveVal : Math.min(effectiveVal, line(rr.adjustedBasisCents));
+    const rawDeduction = rr.heldLongTerm ? effectiveVal : Math.min(effectiveVal, line(rr.adjustedBasisCents));
+    if (rawDeduction > FORM_8283_APPRAISAL_THRESHOLD_CENTS && !rr.qualifiedAppraisalObtained) {
+      warnings.push({
+        code: "CHARITABLE_RESIDENCE_REMAINDER_NO_APPRAISAL",
+        message: `Residence remainder charitable gift (${formatUsd(rawDeduction)}) exceeds $5,000 and was disallowed under IRC section 170(f)(11)(C) because qualifiedAppraisalObtained is false. Obtain a qualified appraisal and attach Form 8283 Section B to claim the deduction.`,
+      });
+    } else {
+      residenceRemainderDeductionCents = rawDeduction;
+    }
   }
   const art = input.museumArtGift;
   const museumArtDeductionCents = art

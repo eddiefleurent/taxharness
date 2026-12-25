@@ -208,4 +208,41 @@ describe("Schedule C safe harbors and Augusta rule properties (2022-2026)", () =
       },
     });
   });
+
+  it("property: Augusta rule documentation flags clear linkedScheduleEMastersExcluded and emit documentation warning when false", () => {
+    runProperty({
+      name: "schedule-c-augusta-rule-documentation-flags",
+      runs: 25,
+      baseSeed: 0x280b_2026,
+      generate: (rng) => ({
+        taxYear: rng.pick(TAX_YEARS),
+        daysRented: rng.int(1, 14),
+        dailyRentCents: rng.cents(500, 2_000, false),
+        fairMarketRateDocumented: rng.bool(),
+        bonaFideBusinessMeetings: rng.bool(),
+      }),
+      check: (g) => {
+        const res = calculateReturn(
+          baseReturn(g.taxYear, {
+            scheduleCBusinesses: [
+              {
+                grossReceiptsCents: d(150_000),
+                augustaRule: {
+                  daysRented: g.daysRented,
+                  dailyFairMarketRentCents: g.dailyRentCents,
+                  fairMarketRateDocumented: g.fairMarketRateDocumented,
+                  bonaFideBusinessMeetings: g.bonaFideBusinessMeetings,
+                },
+              },
+            ],
+          }),
+        );
+        const documented = g.fairMarketRateDocumented && g.bonaFideBusinessMeetings;
+        const augusta = res.federal.scheduleCBreaks?.businesses[0]?.safeHarbors?.augustaRule;
+        expect(res.invariants).toEqual([]);
+        expect(augusta?.linkedScheduleEMastersExcluded).toBe(documented);
+        expect(res.warnings.some((w) => w.code === "AUGUSTA_RULE_DOCUMENTATION_MISSING")).toBe(!documented);
+      },
+    });
+  });
 });

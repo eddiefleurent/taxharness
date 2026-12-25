@@ -26,6 +26,7 @@ def charitable_gifts_full_model(
     rr_fmv,
     rr_basis,
     rr_lt,
+    rr_appraised,
     has_art,
     art_fmv,
     art_basis,
@@ -71,8 +72,11 @@ def charitable_gifts_full_model(
     rr_fmv_l = _line_nonneg(rr_fmv, mode)
     rr_bas_l = _line_nonneg(rr_basis, mode)
     rr_eff = If(rr_fmv_l > 0, _min2(rr_cert_l, rr_fmv_l), rr_cert_l)
-    rr_30 = If(And(has_rr, rr_lt), rr_eff, IntVal(0))
-    rr_50 = If(And(has_rr, Not(rr_lt)), _min2(rr_eff, rr_bas_l), IntVal(0))
+    rr_raw = If(has_rr, If(rr_lt, rr_eff, _min2(rr_eff, rr_bas_l)), IntVal(0))
+    rr_no_appraisal = And(has_rr, rr_raw > APPRAISAL_THRESHOLD, Not(rr_appraised))
+    rr_allowed = If(rr_no_appraisal, IntVal(0), rr_raw)
+    rr_30 = If(And(has_rr, rr_lt), rr_allowed, IntVal(0))
+    rr_50 = If(And(has_rr, Not(rr_lt)), rr_allowed, IntVal(0))
     rr_ded = rr_30 + rr_50
 
     art_fmv_l = _line_nonneg(art_fmv, mode)
@@ -137,6 +141,7 @@ def charitable_gifts_full_model(
         warnAppraisal=needs_appraisal,
         warnSectionA=warn_section_a,
         warnCga1099R=warn_cga_1099r,
+        warnRrNoAppraisal=rr_no_appraisal,
     )
     sb_tol = 1 if mode == "cents" else 100
     law = And(
@@ -173,12 +178,12 @@ def charitable_gifts_full_model(
 
 def prove_charitable_gifts_sync() -> None:
     iv = Ints("cgf_m cgf_gn cgf_cf cgf_cp cgf_cb cgf_rc cgf_rf cgf_rb cgf_af cgf_ab cgf_lf cgf_lb cgf_ef cgf_ec")
-    bv = [Bool(f"cgf_b{k}") for k in range(13)]
+    bv = [Bool(f"cgf_b{k}") for k in range(14)]
     dom = [iv[0] >= -100, iv[0] <= 10_000, *[And(v >= 0, v <= 20_000_000) for v in iv[1:]]]
     for mode in ROUNDING_MODES:
         _, law = charitable_gifts_full_model(
             iv[0], iv[1], bv[0], bv[1], iv[2], iv[3], iv[4], bv[2], bv[3], bv[4],
-            bv[5], iv[5], iv[6], iv[7], bv[6],
+            bv[5], iv[5], iv[6], iv[7], bv[6], bv[13],
             bv[7], iv[8], iv[9], bv[8], bv[9],
             bv[10], iv[10], iv[11], bv[11],
             bv[12], iv[12], iv[13], Bool("cgf_bf"), mode,
@@ -187,7 +192,7 @@ def prove_charitable_gifts_sync() -> None:
         for mut in ("drop_sale_basis", "ignore_1099r_8949_dedupe", "appraisal_ge"):
             _, bad = charitable_gifts_full_model(
                 iv[0], iv[1], bv[0], bv[1], iv[2], iv[3], iv[4], bv[2], bv[3], bv[4],
-                bv[5], iv[5], iv[6], iv[7], bv[6],
+                bv[5], iv[5], iv[6], iv[7], bv[6], bv[13],
                 bv[7], iv[8], iv[9], bv[8], bv[9],
                 bv[10], iv[10], iv[11], bv[11],
                 bv[12], iv[12], iv[13], Bool("cgf_bf"), mode, mutant=mut,
@@ -243,6 +248,10 @@ def charitable_gifts_sync_cases() -> list[dict]:
         {"rr": {"cert": 400_000, "fmv": 600_000, "basis": 300_000, "lt": False}},
         {"rr": {"cert": 600_000, "fmv": 500_000, "basis": 700_000, "lt": False}},
         {"rr": {"cert": 600_000, "fmv": 500_001, "basis": 500_001, "lt": False}},
+        {"rr": {"cert": 500_000, "fmv": 0, "basis": 200_000, "lt": True, "appraised": False}},
+        {"rr": {"cert": 500_001, "fmv": 0, "basis": 200_000, "lt": True, "appraised": False}},
+        {"rr": {"cert": 600_000, "fmv": 500_000, "basis": 500_000, "lt": False, "appraised": False}},
+        {"rr": {"cert": 600_000, "fmv": 500_001, "basis": 500_001, "lt": False, "appraised": False}},
         # Museum art: related+LT, related+ST, unrelated+LT, fmv<basis vs basis<fmv, 500_000 vs 500_001
         {"art": {"fmv": 500_000, "basis": 200_000, "rel": True, "lt": True}},
         {"art": {"fmv": 500_001, "basis": 200_000, "rel": True, "lt": True}},
@@ -307,7 +316,7 @@ def charitable_gifts_sync_expected(case: dict) -> dict:
         IntVal(case.get("miles", 0)), IntVal(case.get("generalNonCash", 0)),
         BoolVal(has_cga), BoolVal(cga_is_cash), IntVal(cga_fmv), IntVal(cga_pv), IntVal(cga_basis), BoolVal(cga_lt),
         BoolVal(False), BoolVal(False),
-        BoolVal(rr is not None), IntVal((rr or {}).get("cert", 0)), IntVal((rr or {}).get("fmv", 0)), IntVal((rr or {}).get("basis", 0)), BoolVal(bool((rr or {}).get("lt", False))),
+        BoolVal(rr is not None), IntVal((rr or {}).get("cert", 0)), IntVal((rr or {}).get("fmv", 0)), IntVal((rr or {}).get("basis", 0)), BoolVal(bool((rr or {}).get("lt", False))), BoolVal(bool((rr or {}).get("appraised", True))),
         BoolVal(art is not None), IntVal((art or {}).get("fmv", 0)), IntVal((art or {}).get("basis", 0)), BoolVal(bool((art or {}).get("rel", False))), BoolVal(bool((art or {}).get("lt", False))),
         BoolVal(life is not None), IntVal((life or {}).get("fmv", 0)), IntVal((life or {}).get("basis", 0)), BoolVal(bool((life or {}).get("owner", False))),
         BoolVal(ce is not None), IntVal((ce or {}).get("fmv", 0)), IntVal((ce or {}).get("carry", 0)), BoolVal(bool((ce or {}).get("farmer", False))),
@@ -325,13 +334,13 @@ def charitable_gifts_sync_expected(case: dict) -> dict:
         IntVal(case.get("miles", 0)), IntVal(case.get("generalNonCash", 0)),
         BoolVal(has_cga), BoolVal(cga_is_cash), IntVal(cga_fmv), IntVal(cga_pv), IntVal(cga_basis), BoolVal(cga_lt),
         BoolVal(has_1099r_f), BoolVal(has_8949_match),
-        BoolVal(rr is not None), IntVal((rr or {}).get("cert", 0)), IntVal((rr or {}).get("fmv", 0)), IntVal((rr or {}).get("basis", 0)), BoolVal(bool((rr or {}).get("lt", False))),
+        BoolVal(rr is not None), IntVal((rr or {}).get("cert", 0)), IntVal((rr or {}).get("fmv", 0)), IntVal((rr or {}).get("basis", 0)), BoolVal(bool((rr or {}).get("lt", False))), BoolVal(bool((rr or {}).get("appraised", True))),
         BoolVal(art is not None), IntVal((art or {}).get("fmv", 0)), IntVal((art or {}).get("basis", 0)), BoolVal(bool((art or {}).get("rel", False))), BoolVal(bool((art or {}).get("lt", False))),
         BoolVal(life is not None), IntVal((life or {}).get("fmv", 0)), IntVal((life or {}).get("basis", 0)), BoolVal(bool((life or {}).get("owner", False))),
         BoolVal(ce is not None), IntVal((ce or {}).get("fmv", 0)), IntVal((ce or {}).get("carry", 0)), BoolVal(bool((ce or {}).get("farmer", False))),
         mode,
     )
     v = concrete_values(fields)
-    for k in ("conservationIs100Pct", "warnAppraisal", "warnSectionA", "warnCga1099R"):
+    for k in ("conservationIs100Pct", "warnAppraisal", "warnSectionA", "warnCga1099R", "warnRrNoAppraisal"):
         v[k] = bool(v[k])
     return v

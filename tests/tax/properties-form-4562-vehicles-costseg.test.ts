@@ -341,4 +341,57 @@ describe("Form 4562 IRC 280F vehicles and cost segregation properties (2022-2026
       },
     });
   });
+
+  it("property: uncompleted cost segregation study keeps full basis in parent recovery period and emits distinct readiness warning", () => {
+    runProperty({
+      name: "form-4562-cost-segregation-study-incomplete",
+      runs: 25,
+      baseSeed: 0x168d_2026,
+      generate: (rng) => ({
+        taxYear: rng.pick(TAX_YEARS),
+        buildingCostCents: rng.cents(300_000, 900_000, false),
+        fiveYearCents: rng.cents(20_000, 100_000, false),
+        fifteenYearCents: rng.cents(20_000, 80_000, false),
+      }),
+      check: (g) => {
+        const makeDraft = (studyCompleted: boolean): TaxReturnInputDraft =>
+          baseReturn(g.taxYear, {
+            scheduleEProperties: [{ address: "Rental", rentsReceivedCents: d(40_000) }],
+            form4562: {
+              assets: [
+                {
+                  description: "Rental Building",
+                  activity: "scheduleE",
+                  activityIndex: 0,
+                  costBasisCents: g.buildingCostCents,
+                  businessUsePercent: 100,
+                  placedInServiceDate: `${g.taxYear}-03-15`,
+                  recoveryPeriodYears: 27.5,
+                  bonusEligible: true,
+                  costSegregation: {
+                    fiveYearCents: g.fiveYearCents,
+                    sevenYearCents: 0,
+                    fifteenYearCents: g.fifteenYearCents,
+                    studyCompleted,
+                  },
+                },
+              ],
+            },
+          });
+        const incomplete = calculateReturn(makeDraft(false));
+        const completed = calculateReturn(makeDraft(true));
+        expect(incomplete.invariants).toEqual([]);
+        expect(incomplete.federal.form4562?.assets).toHaveLength(1);
+        expect(incomplete.federal.form4562?.assets[0]?.recoveryPeriodYears).toBe(27.5);
+        expect(incomplete.federal.form4562?.assets[0]?.costBasisCents).toBe(g.buildingCostCents);
+        expect(incomplete.federal.form4562?.scheduleEDepreciationCents ?? 0).toBeLessThan(
+          completed.federal.form4562?.scheduleEDepreciationCents ?? 0,
+        );
+        expect(incomplete.warnings.some((w) => w.code === "FORM_4562_COST_SEG_STUDY_INCOMPLETE")).toBe(true);
+        expect(incomplete.warnings.some((w) => w.code === "FORM_4562_COST_SEGREGATION_STUDY")).toBe(false);
+        expect(completed.warnings.some((w) => w.code === "FORM_4562_COST_SEGREGATION_STUDY")).toBe(true);
+        expect(completed.warnings.some((w) => w.code === "FORM_4562_COST_SEG_STUDY_INCOMPLETE")).toBe(false);
+      },
+    });
+  });
 });
