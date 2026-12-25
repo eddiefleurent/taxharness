@@ -70,7 +70,10 @@ function matchesLockIdentity(path: string, dev: bigint, ino: bigint, contents: s
     throw err;
   }
   const read = readFileRegularNoFollow(path, MAX_LOCK_BYTES, "workspace lock");
-  if (!read.ok) return false;
+  if (!read.ok) {
+    if (read.code === undefined || isTerminalFsError(read)) return false;
+    throw Object.assign(new Error(read.error), { code: read.code });
+  }
   return new TextDecoder().decode(read.bytes) === contents;
 }
 
