@@ -216,7 +216,7 @@ export async function assembleOfficialIrsDocument(
   templates: OfficialIrsTemplates,
   options: AssembleOfficialIrsOptions = {},
 ): Promise<AssembledIrsFormsResult> {
-  const sheetCount = templates.f8949 ? countForm8949Sheets(input) : 0;
+  const sheetCount = templates.f8949 ? countForm8949Sheets(input, result) : 0;
   if (templates.f8949 && sheetCount > MAX_FORM_8949_PDF_SHEETS) {
     throw new Form8949SheetLimitError(sheetCount, MAX_FORM_8949_PDF_SHEETS);
   }

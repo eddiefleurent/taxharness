@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { isScheduleDNotRequired, isScheduleDTriggered, printedScheduleD } from "../../src/export/federal/capital-form-amounts.js";
 import { mapForm1040Fields } from "../../src/export/federal/f1040-fields.js";
 import { mapScheduleDFields, SCHEDULE_D_FIELDS } from "../../src/export/federal/f1040sd-fields.js";
+import { FORM_8949_TOTAL_FIELDS, mapForm8949Sheets } from "../../src/export/federal/f8949-fields.js";
 import { ExportReconciliationError, reconcileOfficialPdfFields, reconcileTxfExport } from "../../src/export/reconcile/runtime-reconcile.js";
 import { buildFilingTransferSheet } from "../../src/export/transfer-sheet.js";
 import { exportTxf } from "../../src/export/txf/txf-export.js";
@@ -570,19 +571,26 @@ describe("property: TXF and Schedule D reconciliation across special capital gai
 
         const form1040 = mapForm1040Fields(input, result);
         const scheduleD = mapScheduleDFields(input, result);
+        const { sheets: form8949Sheets } = mapForm8949Sheets(input, result);
+        const fmt = (cents: number) =>
+          mode === "wholeDollar"
+            ? (cents / 100).toLocaleString("en-US")
+            : (cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         expect(scheduleD.text[SCHEDULE_D_FIELDS.line4Form6252And8824ShortTerm]).toBeUndefined();
         expect(scheduleD.text[SCHEDULE_D_FIELDS.line11Form4797]).toBeUndefined();
-        expect(scheduleD.text[SCHEDULE_D_FIELDS.line3GainLoss]).toBe(
-          mode === "wholeDollar"
-            ? ((expectedSt + expectedStLot) / 100).toLocaleString("en-US")
-            : ((expectedSt + expectedStLot) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
-        );
-        expect(scheduleD.text[SCHEDULE_D_FIELDS.line10GainLoss]).toBe(
-          mode === "wholeDollar"
-            ? ((expectedLt + expectedLtLot) / 100).toLocaleString("en-US")
-            : ((expectedLt + expectedLtLot) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
-        );
-        expect(() => reconcileOfficialPdfFields(input, result, { transferSheet: transferLines, form1040, scheduleD })).not.toThrow();
+        expect(scheduleD.text[SCHEDULE_D_FIELDS.line3GainLoss]).toBe(fmt(expectedSt + expectedStLot));
+        expect(scheduleD.text[SCHEDULE_D_FIELDS.line10GainLoss]).toBe(fmt(expectedLt + expectedLtLot));
+        const boxCSheet = form8949Sheets.find((s) => s.part1?.box === "C")?.part1;
+        const boxFSheet = form8949Sheets.find((s) => s.part2?.box === "F")?.part2;
+        expect(boxCSheet?.fields.text[FORM_8949_TOTAL_FIELDS.part1Proceeds]).toBe(scheduleD.text[SCHEDULE_D_FIELDS.line3Proceeds]);
+        expect(boxCSheet?.fields.text[FORM_8949_TOTAL_FIELDS.part1Basis]).toBe(scheduleD.text[SCHEDULE_D_FIELDS.line3Basis]);
+        expect(boxCSheet?.fields.text[FORM_8949_TOTAL_FIELDS.part1GainLoss]).toBe(scheduleD.text[SCHEDULE_D_FIELDS.line3GainLoss]);
+        expect(boxFSheet?.fields.text[FORM_8949_TOTAL_FIELDS.part2Proceeds]).toBe(scheduleD.text[SCHEDULE_D_FIELDS.line10Proceeds]);
+        expect(boxFSheet?.fields.text[FORM_8949_TOTAL_FIELDS.part2Basis]).toBe(scheduleD.text[SCHEDULE_D_FIELDS.line10Basis]);
+        expect(boxFSheet?.fields.text[FORM_8949_TOTAL_FIELDS.part2GainLoss]).toBe(scheduleD.text[SCHEDULE_D_FIELDS.line10GainLoss]);
+        expect(() =>
+          reconcileOfficialPdfFields(input, result, { transferSheet: transferLines, form1040, scheduleD, form8949Sheets }),
+        ).not.toThrow();
         const txf = exportTxf(input, result);
         expect(() => reconcileTxfExport(input, result, txf)).not.toThrow();
       },

@@ -74,14 +74,34 @@ function homeSaleRow(homeSale: HomeSaleExclusionResult | undefined, taxableCents
   ];
 }
 
-function passThroughBasisRow(gainCents: number): ColumnCents[] {
-  if (gainCents <= 0) return [];
-  return [{ proceedsCents: gainCents, basisCents: 0, adjustmentCents: 0, gainLossCents: gainCents }];
+function passThroughBasisLots(input: Pick<TaxReturnInput, "taxYear">, sd: ScheduleDSummary): CapitalLot[] {
+  const stCents = sd.passThroughBasisShortTermGainCents ?? 0;
+  const ltCents = sd.passThroughBasisLongTermGainCents ?? 0;
+  const dateSold = `${input.taxYear}-12-31`;
+  const make = (term: "short" | "long", cents: number): CapitalLot => ({
+    id: `pass-through-basis-${term}`,
+    source: "1099-b",
+    broker: "Pass-through basis",
+    description: "Pass-through excess distribution / loan repayment gain",
+    term,
+    covered: false,
+    reportedOn1099B: false,
+    dateAcquired: "Various",
+    dateSold,
+    proceedsCents: cents,
+    costBasisCents: 0,
+    washSaleDisallowedCents: 0,
+  });
+  return [...(stCents > 0 ? [make("short", stCents)] : []), ...(ltCents > 0 ? [make("long", ltCents)] : [])];
 }
 
 function includedCapitalInput(input: TaxReturnInput): TaxReturnInput {
   const includesSpouse = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true).includesSpouseWages;
   return includesSpouse ? input : { ...input, capitalLots: input.capitalLots.filter((lot) => lot.owner !== "spouse") };
+}
+
+export function scheduleDForm8949Lots(input: TaxReturnInput, federal: Federal1040Result): CapitalLot[] {
+  return [...form8949Lots(includedCapitalInput(input), federal.roundingMode), ...passThroughBasisLots(input, federal.scheduleD)];
 }
 
 export function scheduleDSpecialTotals(sd: ScheduleDSummary): { shortTermCents: number; longTermCents: number } {
@@ -116,19 +136,13 @@ export function printedScheduleD(input: TaxReturnInput, federal: Federal1040Resu
   const mode = federal.roundingMode;
   const sd = federal.scheduleD;
   const homeSale = federal.individualBreaks?.homeSale;
-  const lots = form8949Lots(includedCapitalInput(input), mode);
+  const lots = scheduleDForm8949Lots(input, federal);
   const line1b = lineFor(lots, ["A", "G"], mode);
   const line2 = lineFor(lots, ["B", "H"], mode);
-  const line3 = lineFor(lots, ["C", "I"], mode, [
-    ...homeSaleRow(homeSale, sd.homeSaleShortTermGainCents ?? 0),
-    ...passThroughBasisRow(sd.passThroughBasisShortTermGainCents ?? 0),
-  ]);
+  const line3 = lineFor(lots, ["C", "I"], mode, homeSaleRow(homeSale, sd.homeSaleShortTermGainCents ?? 0));
   const line8b = lineFor(lots, ["D", "J"], mode);
   const line9 = lineFor(lots, ["E", "K"], mode);
-  const line10 = lineFor(lots, ["F", "L"], mode, [
-    ...homeSaleRow(homeSale, sd.homeSaleTaxableGainCents ?? 0),
-    ...passThroughBasisRow(sd.passThroughBasisLongTermGainCents ?? 0),
-  ]);
+  const line10 = lineFor(lots, ["F", "L"], mode, homeSaleRow(homeSale, sd.homeSaleTaxableGainCents ?? 0));
   const shortTermGainCents = sumSafeCents([line1b, line2, line3].map((row) => row.totals.gainLossCents));
   const longTermGainCents = sumSafeCents([line8b, line9, line10].map((row) => row.totals.gainLossCents));
   const special = scheduleDSpecialTotals(sd);

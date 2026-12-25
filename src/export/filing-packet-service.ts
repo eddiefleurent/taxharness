@@ -43,7 +43,8 @@ export async function renderFullFilingPacketPdf(
 ): Promise<RenderFullFilingPacketResult> {
   const supportedYear = hasOfficialAcroFormTemplates(input.taxYear);
   const transferSheetOnly = options.mode === "transfer-sheet" || !supportedYear;
-  const sheetCount = countForm8949Sheets(input);
+  const result = calculateReturn(input);
+  const sheetCount = countForm8949Sheets(input, result);
   const tooMany8949 = (): RenderFullFilingPacketError => ({
     ok: false,
     code: "too_many_form_8949_sheets",
@@ -53,7 +54,6 @@ export async function renderFullFilingPacketPdf(
     message: `Form 8949 requires ${sheetCount} PDF sheets (limit ${MAX_FORM_8949_PDF_SHEETS}). Export TXF or the transfer sheet instead.`,
   });
 
-  const result = calculateReturn(input);
   const gate = evaluateExportReadiness(input, result, { mode: transferSheetOnly ? "transfer-sheet" : "official" });
   if (!gate.ok && transferSheetOnly) {
     return {
