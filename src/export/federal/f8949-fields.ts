@@ -3,7 +3,6 @@ import type { RoundingMode, TaxReturnInput, TaxReturnInputDraft } from "../../ta
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import {
   type AllocatedForm8949Lot,
-  allocateForm8949Lots,
   type ColumnCents,
   capitalDateWarnings,
   FORM_8949_LONG_BOXES,
@@ -14,7 +13,6 @@ import {
   form8949AdjustmentCode,
   form8949Box,
   form8949Lots,
-  sumColumns,
 } from "../../tax/index.js";
 import {
   type FormFieldValues,
@@ -24,7 +22,7 @@ import {
   pad2,
 } from "../field-format.js";
 import { parseExportInput } from "../parse-export-input.js";
-import { scheduleDForm8949Lots } from "./capital-form-amounts.js";
+import { scheduleDForm8949Lots, scheduleDForm8949Pages } from "./capital-form-amounts.js";
 
 export { FORM_8949_ROWS_PER_PAGE, type Form8949LongBox, type Form8949ShortBox, form8949Box, form8949PrintedDate };
 
@@ -201,31 +199,24 @@ export function mapForm8949Sheets(
     warnings.push("Form 8949: one or more nonzero column (g) amounts need a column (f) code.");
   }
 
-  const allocated = allocateForm8949Lots(scheduleDForm8949Lots(input, result.federal), mode);
-  const renderPart = <Box extends Form8949ShortBox | Form8949LongBox>(
-    part: 1 | 2,
-    boxes: readonly Box[],
-  ): Array<{ box: Box; fields: FormFieldValues }> =>
-    boxes.flatMap((box) => {
-      const entries = allocated.filter((entry) => entry.box === box);
-      if (entries.length > FORM_8949_ROWS_PER_PAGE) {
-        const pageCount = Math.ceil(entries.length / FORM_8949_ROWS_PER_PAGE);
-        warnings.push(
-          `Form 8949 Part ${part === 1 ? "I" : "II"} (Box ${box}) has ${entries.length} rows (> ${FORM_8949_ROWS_PER_PAGE} rows per page); generated ${pageCount} continuation pages.`,
-        );
-      }
-      const pages: Array<{ box: Box; fields: FormFieldValues }> = [];
-      for (let start = 0; start < entries.length; start += FORM_8949_ROWS_PER_PAGE) {
-        const slice = entries.slice(start, start + FORM_8949_ROWS_PER_PAGE);
-        pages.push({
-          box,
-          fields: mapForm8949SinglePart(part, box, slice, sumColumns(slice.map(({ amount }) => amount)), input.taxYear, mode),
-        });
-      }
-      return pages;
-    });
-  const part1Pages = renderPart(1, FORM_8949_SHORT_BOXES);
-  const part2Pages = renderPart(2, FORM_8949_LONG_BOXES);
+  const { short, long } = scheduleDForm8949Pages(input, result.federal);
+  const warnedBoxes = new Set<string>();
+  const warnOverflow = (part: "I" | "II", box: string, count: number) => {
+    if (count <= FORM_8949_ROWS_PER_PAGE || warnedBoxes.has(`${part}:${box}`)) return;
+    warnedBoxes.add(`${part}:${box}`);
+    const pageCount = Math.ceil(count / FORM_8949_ROWS_PER_PAGE);
+    warnings.push(
+      `Form 8949 Part ${part} (Box ${box}) has ${count} rows (> ${FORM_8949_ROWS_PER_PAGE} rows per page); generated ${pageCount} continuation pages.`,
+    );
+  };
+  const part1Pages = short.map(({ box, entries, totals, boxRowCount }) => {
+    warnOverflow("I", box, boxRowCount);
+    return { box, fields: mapForm8949SinglePart(1, box, entries, totals, input.taxYear, mode) };
+  });
+  const part2Pages = long.map(({ box, entries, totals, boxRowCount }) => {
+    warnOverflow("II", box, boxRowCount);
+    return { box, fields: mapForm8949SinglePart(2, box, entries, totals, input.taxYear, mode) };
+  });
 
   const sheetCount = Math.max(part1Pages.length, part2Pages.length);
   const sheets: Form8949SheetPair[] = [];

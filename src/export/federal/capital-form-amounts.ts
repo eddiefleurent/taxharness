@@ -3,8 +3,15 @@ import { taxParamsFor } from "../../tax/core/params.js";
 import type { CapitalLot, RoundingMode, TaxReturnInput } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import {
+  type AllocatedForm8949Lot,
+  allocateForm8949Lots,
   type ColumnCents,
   exactLotColumns,
+  FORM_8949_LONG_BOXES,
+  FORM_8949_ROWS_PER_PAGE,
+  FORM_8949_SHORT_BOXES,
+  type Form8949LongBox,
+  type Form8949ShortBox,
   form8949Box,
   form8949Lots,
   type HomeSaleExclusionResult,
@@ -102,6 +109,21 @@ function includedCapitalInput(input: TaxReturnInput): TaxReturnInput {
 
 export function scheduleDForm8949Lots(input: TaxReturnInput, federal: Federal1040Result): CapitalLot[] {
   return [...form8949Lots(includedCapitalInput(input), federal.roundingMode), ...passThroughBasisLots(input, federal.scheduleD)];
+}
+
+export function scheduleDForm8949Pages(input: TaxReturnInput, federal: Federal1040Result) {
+  const allocated = allocateForm8949Lots(scheduleDForm8949Lots(input, federal), federal.roundingMode);
+  const paginate = <Box extends Form8949ShortBox | Form8949LongBox>(boxes: readonly Box[]) =>
+    boxes.flatMap((box) => {
+      const entries = allocated.filter((entry) => entry.box === box);
+      const pages: Array<{ box: Box; entries: AllocatedForm8949Lot[]; totals: ColumnCents; boxRowCount: number }> = [];
+      for (let start = 0; start < entries.length; start += FORM_8949_ROWS_PER_PAGE) {
+        const slice = entries.slice(start, start + FORM_8949_ROWS_PER_PAGE);
+        pages.push({ box, entries: slice, totals: sumColumns(slice.map(({ amount }) => amount)), boxRowCount: entries.length });
+      }
+      return pages;
+    });
+  return { short: paginate(FORM_8949_SHORT_BOXES), long: paginate(FORM_8949_LONG_BOXES) };
 }
 
 export function scheduleDSpecialTotals(sd: ScheduleDSummary): { shortTermCents: number; longTermCents: number } {

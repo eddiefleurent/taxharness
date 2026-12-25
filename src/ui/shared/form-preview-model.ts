@@ -1,13 +1,8 @@
+import { scheduleDForm8949Lots, scheduleDForm8949Pages } from "../../export/filing-plan/filing-plan.js";
 import { buildFilingTransferSheet, type FilingLine } from "../../export/transfer-sheet.js";
 import { traceKey, traceRelations } from "../../pipeline/line-provenance-graph.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
-import {
-  form1040LineLabels,
-  form8949Box,
-  type LineProvenance,
-  partitionForm8949,
-  scheduleOneAdditionalIncomeCents,
-} from "../../tax/index.js";
+import { form1040LineLabels, form8949Box, type LineProvenance, scheduleOneAdditionalIncomeCents } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 import { getCachedReturnProvenance } from "./return-parse-cache.js";
 
@@ -81,8 +76,8 @@ function supplementalRows(result: TaxCalculationResult, input?: TaxReturnInput, 
       f.qbiDeductionCents,
     );
   }
-  if (includeForm8949 && input?.capitalLots.length) {
-    const { short, long } = partitionForm8949(input, f.roundingMode);
+  if (includeForm8949 && input && scheduleDForm8949Lots(input, f).length > 0) {
+    const { short, long } = scheduleDForm8949Pages(input, f);
     for (const [part, pages] of [
       ["I", short],
       ["II", long],
@@ -141,7 +136,7 @@ export function mirrorGroups(
     group.push(row);
     groups.set(row.form, group);
   }
-  if (!includeForm8949 && input?.capitalLots.length && !groups.has("Form 8949")) {
+  if (!includeForm8949 && input && scheduleDForm8949Lots(input, result.federal).length > 0 && !groups.has("Form 8949")) {
     groups.set("Form 8949", []);
   }
   const priorityIndex = (form: string) => DISPLAY_PRIORITY.indexOf(form);
