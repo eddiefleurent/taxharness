@@ -140,7 +140,9 @@ export function referenceForm2441Benefits(
   }
   const earnedLimit = status === "mfj" ? Math.min(pEarned, sEarned) : pEarned;
   const dollarLimit = persons >= 2 ? cfg.twoLimitCents : persons === 1 ? cfg.oneLimitCents : 0;
-  const excluded = persons > 0 ? Math.min(employerBenefits, expenses, cfg.exclLimitCents, earnedLimit) : 0;
+  const exclLimitCents =
+    cfg.mfsNeedsException && draft.dependentCareMfsException ? extra.form2441.single.exclLimitCents : cfg.exclLimitCents;
+  const excluded = persons > 0 ? Math.min(employerBenefits, expenses, exclLimitCents, earnedLimit) : 0;
   const taxableEmployerBenefitsCents = Math.max(0, employerBenefits - excluded);
   const reducedLimit = Math.max(0, dollarLimit - excluded);
   const eligibleExpensesCents = mfsIneligible ? 0 : Math.min(expenses - excluded, reducedLimit, earnedLimit);

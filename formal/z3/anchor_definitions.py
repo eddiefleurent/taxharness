@@ -318,6 +318,7 @@ def _ordered() -> dict[str, list[str]]:
             "const safeHarborMet = deMinimisExempt || (installments",
         ],
         "src/tax/core/form-2441.ts": [
+            "return cfg.mfsNeedsEx && mfsException ? params.federal.form2441.single.exclLimit : cfg.exclLimit;",
             "const steps = (BigInt(agiCents) - BigInt(s.at) + BigInt(s.step) - 1n) / BigInt(s.step);",
             "w.box10DependentCareBenefitsCents ?? 0, -(w.dependentCareBenefitsIncludedInBox1Cents ?? 0)",
             "const mfsIneligible = cfg.mfsNeedsEx && !input.dependentCareMfsException;",
@@ -326,7 +327,7 @@ def _ordered() -> dict[str, list[str]]:
             "if (Math.min(primaryEarnedIncomeCents, spouseWithoutOverlap) >= Math.min(primaryWithoutOverlap, spouseEarnedIncomeCents)) {",
             "? Math.min(primaryEarnedIncomeCents, spouseEarnedIncomeCents)",
             "qualifyingPersons >= 2 ? cfg.twoLimit : qualifyingPersons === 1 ? cfg.oneLimit : 0;",
-            "? Math.min(employerDependentCareBenefitsCents, qualifyingExpensesCents, cfg.exclLimit, earnedIncomeLimitCents)",
+            "? Math.min(employerDependentCareBenefitsCents, qualifyingExpensesCents, exclLimitCents, earnedIncomeLimitCents)",
             "sumSafeCents([dollarLimitCents, -excludedEmployerBenefitsCents])",
             ": Math.min(qualifyingExpensesCents - excludedEmployerBenefitsCents, reducedDollarLimitCents, earnedIncomeLimitCents);",
             "const creditCents = Math.min(",
