@@ -41,7 +41,7 @@ function arUpperTaxCents(taxableCents: number, year: 2025 | 2026): number {
 }
 function arTaxBeforeCreditCents(taxableCents: number, year: 2025 | 2026): number {
   const dollars = Math.floor(taxableCents / 100);
-  if (year !== 2025 || taxableCents <= 0 || dollars > 100_000) return arExactTaxCents(taxableCents, year);
+  if (taxableCents <= 0 || dollars > 100_000) return arExactTaxCents(taxableCents, year);
   const rowStart = dollars <= 75_000 ? dollars - (dollars % 100) : dollars - ((dollars - 1) % 100);
   const midpointTax = arExactTaxCents(d(rowStart + 50), year);
   return Math.floor((midpointTax + 50) / 100) * 100;

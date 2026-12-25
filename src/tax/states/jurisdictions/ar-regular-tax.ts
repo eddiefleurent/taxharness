@@ -64,6 +64,7 @@ const SCHEDULES: Record<TaxYear, ArkansasSchedule> = {
     firstAdjustmentDollars: 290,
     wideAdjustmentBandMidpoints: [],
     highIncome: { thresholdDollars: 100_000, baseTaxCents: 362_010 },
+    regularTableShiftDollars: 75_001,
   },
 };
 

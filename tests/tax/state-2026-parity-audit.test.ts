@@ -18,7 +18,7 @@ const ALL_PROVISIONAL_2026_CODES = Object.keys(PROVISIONAL_2026_PARAMS) as Provi
 const CHILD_AGE_2: FederalDependent = { age: 2, qualifyingChildUnder17: true, tin: "work_ssn", meetsCitizenshipRequirement: true };
 
 function baseDraft(
-  state: "AR" | "DC" | "ID" | "MD" | "NY" | "OR",
+  state: "AR" | "CA" | "DC" | "ID" | "MD" | "NY" | "OR",
   taxYear: TaxYear,
   filingStatus: FilingStatus,
   wagesCents: number,
@@ -287,6 +287,7 @@ describe("2026 provisional parameter warnings across ID, OR, AR, MD, and DC", ()
     expectProvisionalBlocked(baseDraft("AR", 2026, "single", d(70_000), readyExtra), "AR_TAX_TABLES_2026_ESTIMATE");
     expectProvisionalBlocked(baseDraft("AR", 2026, "single", d(15_000), readyExtra), "AR_LOW_INCOME_TABLE_2026_ESTIMATE");
     expectProvisionalBlocked(baseDraft("AR", 2026, "single", d(27_000 + 2_470), readyExtra), "AR_ADDITIONAL_CREDIT_2026_ESTIMATE");
+    expectProvisionalBlocked(baseDraft("CA", 2026, "single", d(15_000), readyExtra), "CA_CALEITC_YCTC_2026_ESTIMATE");
     expectProvisionalBlocked(
       baseDraft("NY", 2026, "single", d(50_000), { ...readyExtra, nyStarCreditCents: 45_600 }),
       "NY_STAR_CREDIT_2026_ESTIMATE",
@@ -365,7 +366,7 @@ describe("2026 provisional parameter warnings across ID, OR, AR, MD, and DC", ()
 
   it("emits zero provisional 2026 warnings on 2022 through 2025 returns", () => {
     const priorYears: readonly TaxYear[] = [2022, 2023, 2024, 2025];
-    const states = ["AR", "DC", "ID", "MD", "NY", "OR"] as const;
+    const states = ["AR", "CA", "DC", "ID", "MD", "NY", "OR"] as const;
     for (const year of priorYears) {
       for (const state of states) {
         const result = calculateReturn(

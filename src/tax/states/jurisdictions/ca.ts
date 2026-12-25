@@ -21,56 +21,29 @@ import { stateMuniInterestSummary } from "../muni-interest.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import type { StateModule } from "../types.js";
 import { applyCaExemptionAndSectionACredits, calculateCaAmt, caPriorYearAmtCreditWarnings } from "./ca-amt.js";
-import { calEitcFromTable2025Cents } from "./ca-caleitc-table-2025.js";
 import { californiaDeduction, caTableMidpointCents } from "./ca-deductions.js";
 import { caExemptionBreakdown } from "./ca-exemptions.js";
-import { caCdccMultiplierPercent, calculateCaYctcCents, caScheduleCNetProfitCents } from "./ca-helpers.js";
+import {
+  ca540NrWarnings,
+  caCalEitcYctc2026Warnings,
+  caCdccMultiplierPercent,
+  calculateCalEitcCents,
+  calculateCaYctcCents,
+  caScheduleCNetProfitCents,
+} from "./ca-helpers.js";
 import {
   ca540NrCreditEligible,
   caNrCreditPercentage,
   caQualifyingChildrenUnder6Count,
   caSourcedEarnedIncomeCents,
 } from "./ca-nr-credits.js";
-import { CA_EITC_RATES, CA_MFS_DISALLOWED, CA_PHASEOUT_STEP_DOLLARS, CA_SCHEDULE, CA_YEARS, type CaliforniaYear } from "./ca-parameters.js";
+import { CA_MFS_DISALLOWED, CA_PHASEOUT_STEP_DOLLARS, CA_SCHEDULE, CA_YEARS } from "./ca-parameters.js";
 import { applyCaUseTaxSettlement } from "./ca-payments.js";
 
 const CA_RATES = [10_000, 20_000, 40_000, 60_000, 80_000, 93_000, 103_000, 113_000, 123_000];
 const CA_TABLE_CEILING_CENTS = d(100_000);
 
-export function calculateCalEitcCents(
-  earnedIncomeCents: number,
-  agiCents: number,
-  dependents: number,
-  year: CaliforniaYear,
-  applyRationalRate: (baseCents: number, num: bigint, den: bigint) => number,
-): number {
-  const maxIncomeCents = d(year.calEitcMaxIncome);
-  if (earnedIncomeCents <= 0 || earnedIncomeCents > maxIncomeCents || agiCents > maxIncomeCents) return 0;
-  if (year.calEitcOfficialTable) return calEitcFromTable2025Cents(earnedIncomeCents, agiCents, dependents);
-  const idx: 0 | 1 | 2 | 3 = dependents <= 0 ? 0 : dependents === 1 ? 1 : dependents === 2 ? 2 : 3;
-  const maxCreditCents = d(year.calEitcMaxCredits[idx]);
-  const phaseoutStartCents = d(year.calEitcPhaseoutStarts[idx]);
-  const incomeForPhaseoutCents = Math.max(earnedIncomeCents, agiCents);
-  const rate = CA_EITC_RATES[idx];
-  const phaseInCreditCents = Math.min(maxCreditCents, applyRationalRate(earnedIncomeCents, rate, 1_000_000n));
-  if (incomeForPhaseoutCents <= phaseoutStartCents) {
-    return phaseInCreditCents;
-  }
-  const plateauCents = d(idx === 0 ? year.calEitcKinkCredits[0] : year.calEitcKinkCredits[1]);
-  const kinkOffsetCents = Number((BigInt(maxCreditCents - plateauCents) * 1_000_000n) / rate);
-  const kinkCents = phaseoutStartCents + kinkOffsetCents;
-  if (incomeForPhaseoutCents <= kinkCents) {
-    const reductionCents = applyRationalRate(incomeForPhaseoutCents - phaseoutStartCents, rate, 1_000_000n);
-    const stage1ReducedCents = Math.max(plateauCents, sumSafeCents([maxCreditCents, -reductionCents]));
-    return Math.min(phaseInCreditCents, stage1ReducedCents);
-  }
-  const remainingCents = maxIncomeCents - incomeForPhaseoutCents;
-  const spanCents = maxIncomeCents - kinkCents;
-  const stage2ReducedCents = spanCents <= 0 ? 0 : Math.max(0, applyRationalRate(plateauCents, BigInt(remainingCents), BigInt(spanCents)));
-  return Math.min(phaseInCreditCents, stage2ReducedCents);
-}
-
-export { calculateCaYctcCents } from "./ca-helpers.js";
+export { calculateCalEitcCents, calculateCaYctcCents } from "./ca-helpers.js";
 
 export const CA_STATE_MODULE: StateModule<"CA"> = {
   code: "CA",
@@ -245,7 +218,12 @@ export const CA_STATE_MODULE: StateModule<"CA"> = {
       withholdingLine: "71",
       refundLine: "115",
       amountOwedLine: "114",
-      warnings: [...caPriorYearAmtCreditWarnings(input), ...muni.muniInterestWarnings, ...caDeductionWarnings],
+      warnings: [
+        ...caPriorYearAmtCreditWarnings(input),
+        ...muni.muniInterestWarnings,
+        ...caDeductionWarnings,
+        ...caCalEitcYctc2026Warnings(input.taxYear, calEitcCents, yctcCents),
+      ],
       lines: [
         ...exemptions.lines,
         ...stateLines([
@@ -350,16 +328,13 @@ export const CA_STATE_MODULE: StateModule<"CA"> = {
             entry.residency === "nonresident" ? 0 : math.applyRationalRate(earlyWithdrawalTaxCents, exemptionRatio.num, exemptionRatio.den);
           const nrEligibleTaxCents = sumSafeCents([regularTaxCents, nrAmtCents]);
           const totalTaxBeforeRefundableCents = sumSafeCents([regularTaxCents, sourcedSurtaxCents, nrAmtCents, nrEarlyCents]);
-          const nrWarnings =
-            entry.residency === "part_year" && earlyWithdrawalTaxCents > 0
-              ? [
-                  {
-                    code: "CA_540NR_EARLY_DISTRIBUTION_SOURCING" as const,
-                    message:
-                      "Form 540NR early-distribution tax is prorated; confirm the distribution was California-source during your part-year residency before filing.",
-                  },
-                ]
-              : undefined;
+          const nrWarnings = ca540NrWarnings(
+            input.taxYear,
+            entry.residency,
+            earlyWithdrawalTaxCents,
+            apportionedCalEitcCents,
+            apportionedYctcCents,
+          );
           const nrRate = (Number(effectiveRate.num) / 10_000).toFixed(4);
           return {
             formName: "Form 540NR",
@@ -370,7 +345,7 @@ export const CA_STATE_MODULE: StateModule<"CA"> = {
             ostcIncomeBaseCents: sourcedAgiCents,
             ...(apportionedRefundableCents > 0 && { refundableCreditsCents: apportionedRefundableCents }),
             ...(useTaxCents > 0 && { paymentsAdjustmentCents: -useTaxCents }),
-            ...(nrWarnings && { warnings: nrWarnings }),
+            ...(nrWarnings.length > 0 && { warnings: nrWarnings }),
             paymentLines: { withholding: "81", estimated: "82", refund: "125", owed: "121" },
             lines: stateLines([
               ["19", "Total California taxable income", taxableIncomeCents],

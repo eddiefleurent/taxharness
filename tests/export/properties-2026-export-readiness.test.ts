@@ -223,7 +223,7 @@ describe("2026 export gate and readiness matrix", () => {
 
     expect(summary.stateParameters.total).toBe(all2026Params.length);
     expect(summary.stateParameters.confirmedCount).toBe(3);
-    expect(summary.stateParameters.blockingCount).toBe(9);
+    expect(summary.stateParameters.blockingCount).toBe(10);
     expect(summary.stateParameters.confirmed.map((p) => p.code).sort()).toEqual([
       "DC_STANDARD_DEDUCTION_2026_ESTIMATE",
       "NY_IT214_2026_ESTIMATE",
@@ -233,6 +233,7 @@ describe("2026 export gate and readiness matrix", () => {
       "AR_ADDITIONAL_CREDIT_2026_ESTIMATE",
       "AR_LOW_INCOME_TABLE_2026_ESTIMATE",
       "AR_TAX_TABLES_2026_ESTIMATE",
+      "CA_CALEITC_YCTC_2026_ESTIMATE",
       "ID_ZERO_TAX_THRESHOLD_2026_ESTIMATE",
       "MD_CDCC_AGI_CAP_2026_ESTIMATE",
       "NY_STAR_CREDIT_2026_ESTIMATE",
