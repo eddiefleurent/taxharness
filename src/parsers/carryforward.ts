@@ -8,6 +8,7 @@ import {
   CARRYFORWARD_SCHEMA_VERSION,
   CarryforwardPayloadSchema,
   type DeferredWashSaleLotSummary,
+  MAX_DEFERRED_WASH_SALE_LOTS,
   SUPPORTED_CARRYFORWARD_SCHEMA_VERSIONS,
 } from "./carryforward-schemas.js";
 
@@ -216,18 +217,38 @@ export function parsePriorYearCarryforward(input: string | unknown): Carryforwar
     data.spouseForm8606BasisCarryforwardCents ?? Math.max(0, summary?.spouseForm8606?.remainingBasisCarryforwardCents ?? 0);
   const passiveActivityLossCarryforwardCents = data.passiveActivityLossCarryforwardCents ?? summary?.passiveLossDisallowedCents ?? 0;
   const charitableContributionCarryoverCents = data.charitableContributionCarryoverCents ?? 0;
-  const deferredWashSaleLots = data.deferredWashSaleLots ?? summary?.scheduleD.washSaleChains?.deferred;
-  const deferredWashSaleBasisCents =
-    data.deferredWashSaleBasisCents ??
-    summary?.scheduleD.washSaleChains?.deferredBasisCarryforwardCents ??
-    (deferredWashSaleLots && deferredWashSaleLots.length > 0
-      ? sumSafeCents(deferredWashSaleLots.map((lot) => lot.basisAdjustmentCents))
-      : 0);
+  const chainWash = summary?.scheduleD.washSaleChains;
+  const rolloverWash = summary?.scheduleD.washSaleRollover;
+  const chainLots = chainWash?.deferred ?? [];
+  const rolloverLots = (rolloverWash?.remaining ?? []).map(({ originYear: _year, ...lot }) => lot);
+  const snapshotWashSaleLots = [...chainLots, ...rolloverLots].filter((lot) => lot.basisAdjustmentCents > 0);
+  const explicitWashLots = data.deferredWashSaleLots;
+  const useExplicitWashLots =
+    explicitWashLots !== undefined && (explicitWashLots.length > 0 || data.deferredWashSaleBasisCents !== undefined);
+  const deferredWashSaleLots = useExplicitWashLots ? explicitWashLots : snapshotWashSaleLots.length > 0 ? snapshotWashSaleLots : undefined;
+  if (deferredWashSaleLots && deferredWashSaleLots.length > MAX_DEFERRED_WASH_SALE_LOTS) {
+    throw new CarryforwardImportError(
+      `Invalid carryforward payload: deferredWashSaleLots exceeds maximum of ${MAX_DEFERRED_WASH_SALE_LOTS}`,
+    );
+  }
   const priorTaxYear = data.priorTaxYear ?? summary?.taxYear;
   const filingStatus = data.filingStatus ?? data.result?.filingStatus;
 
+  let deferredWashSaleBasisCents: number;
   let safeHarbor: SafeHarborSummary;
   try {
+    const hasSnapshotWash = chainWash !== undefined || rolloverWash !== undefined;
+    const snapshotWashSaleBasisCents = hasSnapshotWash
+      ? sumSafeCents([
+          chainWash?.deferredBasisCarryforwardCents ?? sumSafeCents(chainLots.map((lot) => lot.basisAdjustmentCents)),
+          rolloverWash?.remainingDeferredBasisCents ?? sumSafeCents(rolloverLots.map((lot) => lot.basisAdjustmentCents)),
+        ])
+      : undefined;
+    deferredWashSaleBasisCents =
+      data.deferredWashSaleBasisCents ??
+      (explicitWashLots && explicitWashLots.length > 0
+        ? sumSafeCents(explicitWashLots.map((lot) => lot.basisAdjustmentCents))
+        : (snapshotWashSaleBasisCents ?? 0));
     sumSafeCents([shortTermLossCarryforwardCents, longTermLossCarryforwardCents]);
     safeHarbor = computeSafeHarbor(priorYearFederalTaxCents, priorYearAgiCents, filingStatus);
   } catch (error) {
@@ -302,10 +323,32 @@ const CARRYFORWARD_CENT_FIELDS = [
   "passiveActivityLossCarryforwardCents",
   "charitableContributionCarryoverCents",
   "qbiLossCarryforwardCents",
+  "qbiSstbLossCarryforwardCents",
   "traditionalIraBasisCarryforwardCents",
   "spouseForm8606BasisCarryforwardCents",
   "deferredWashSaleBasisCents",
 ] as const;
+
+function washSaleLotsConflict(
+  first: readonly DeferredWashSaleLotSummary[] | undefined,
+  second: readonly DeferredWashSaleLotSummary[] | undefined,
+): boolean {
+  if (!first?.length || !second?.length) return false;
+  if (first.length !== second.length) return true;
+  const sig = (lot: DeferredWashSaleLotSummary) =>
+    JSON.stringify([
+      lot.acquisitionId,
+      lot.lossLotId,
+      lot.securityKey,
+      lot.microShares,
+      lot.basisAdjustmentCents,
+      lot.tackedAcquiredDate,
+      lot.replacementAcquiredDate ?? "",
+    ]);
+  const a = first.map(sig).sort();
+  const b = second.map(sig).sort();
+  return a.some((entry, i) => entry !== b[i]);
+}
 
 export function carryforwardConflictFields(first: PriorYearCarryforward, second: PriorYearCarryforward): string[] {
   const conflicts: string[] = CARRYFORWARD_CENT_FIELDS.filter((field) => {
@@ -313,9 +356,11 @@ export function carryforwardConflictFields(first: PriorYearCarryforward, second:
     const b = second[field] ?? 0;
     return a !== 0 && b !== 0 && a !== b;
   });
-  if (first.priorTaxYear !== undefined && second.priorTaxYear !== undefined && first.priorTaxYear !== second.priorTaxYear) {
+  if (first.priorTaxYear !== undefined && second.priorTaxYear !== undefined && first.priorTaxYear !== second.priorTaxYear)
     conflicts.push("priorTaxYear");
-  }
+  if (first.filingStatus !== undefined && second.filingStatus !== undefined && first.filingStatus !== second.filingStatus)
+    conflicts.push("filingStatus");
+  if (washSaleLotsConflict(first.deferredWashSaleLots, second.deferredWashSaleLots)) conflicts.push("deferredWashSaleLots");
   return conflicts;
 }
 
