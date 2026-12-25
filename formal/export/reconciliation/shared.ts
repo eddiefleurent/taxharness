@@ -91,15 +91,20 @@ export interface ExportReconciliationReport {
 
 export const BOUNDARY_RESIDUES = [0, 1, 24, 25, 49, 50, 51, 74, 75, 99] as const;
 export const SWEEP_RESIDUES = [0, 49, 50, 51, 99] as const;
-export const ROLLOVER_1099R_CODES = new Set(["G", "H", "N", "R"]);
+export const ROLLOVER_1099R_CODES = new Set(["8", "G", "H", "N", "P", "R"]);
 export const NON_TRADITIONAL_1099R_CODES = new Set(["4", "8", "G", "H", "J", "N", "P", "Q", "R", "T"]);
+const LABELED_BOX7_PREFIX_RE = /^([A-Z0-9](?:(?:\s*[,/-]\s*|\s+)?[A-Z0-9])?)\s*(?:\(|[-–—:]\s+)/;
 
 function box7CodeTokens(raw: string): readonly string[] {
-  const compact = raw.trim().toUpperCase().replace(/[\s,/-]+/g, "");
-  if (compact.length === 0 || compact.length > 2 || !/^[A-Z0-9]+$/.test(compact)) {
-    return [];
+  const trimmed = raw.trim().toUpperCase();
+  const compact = trimmed.replace(/[\s,/-]+/g, "");
+  if (compact.length >= 1 && compact.length <= 2 && /^[A-Z0-9]+$/.test(compact)) {
+    return [...compact];
   }
-  return [...compact];
+  const labeled = LABELED_BOX7_PREFIX_RE.exec(trimmed);
+  if (!labeled?.[1]) return [];
+  const prefix = labeled[1].replace(/[\s,/-]+/g, "");
+  return prefix.length >= 1 && prefix.length <= 2 && /^[A-Z0-9]+$/.test(prefix) ? [...prefix] : [];
 }
 
 export function isIra1099R(form: Form1099R): boolean {

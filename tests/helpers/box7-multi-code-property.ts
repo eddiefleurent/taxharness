@@ -1,6 +1,10 @@
 import { expect } from "vitest";
 import { FORM_1040_FIELDS, mapForm1040Fields } from "../../src/export/federal/irs-field-maps.js";
 import { formatIrsDollarString } from "../../src/export/field-format.js";
+import { KY_740_FIELDS, mapKy740Fields } from "../../src/export/states/la-ky-or-field-maps.js";
+import { mapMs80105Fields } from "../../src/export/states/ms-field-map.js";
+import { AR_AR1000F_FIELDS, mapArAr1000fFields } from "../../src/export/states/ut-ar-field-maps.js";
+import { parseBox7DistributionCodes } from "../../src/tax/core/form-1099r-helpers.js";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { isBlockingWarningCode } from "../../src/tax/core/warning-readiness-policy.js";
 import { calculateReturn, roundToWholeDollarsCents } from "../../src/tax/engine.js";
@@ -8,6 +12,33 @@ import { ROUNDING_MODES, runProperty, TAX_YEARS } from "./property-harness.js";
 
 const RECHAR_CODES = ["N", "R"] as const;
 const EXCESS_RETURN_CODES = ["8", "P", "18", "81", "1P", "P1", "J8", "JP"] as const;
+const ROTH_EXCESS_CODES = ["J8", "JP", "J, 8", "8J", "J8 (excess)", "JP - prior year"] as const;
+const LABELED_EXEMPT_CODES = [
+  "2 (early distribution)",
+  "2 - early distribution",
+  "2: early distribution",
+  "2 — early distribution",
+  "G (rollover)",
+  "N (recharacterization)",
+  "R (recharacterization)",
+  "8 (excess contribution)",
+  "P (prior year excess)",
+  "J8 (excess)",
+  "1, 8 (excess)",
+  "8/1 (excess contribution)",
+] as const;
+const NON_TAXABLE_OMITTED_CODES = [
+  "G",
+  "H",
+  "N",
+  "R",
+  "8",
+  "P",
+  "G (rollover)",
+  "N (recharacterization)",
+  "R (recharacterization)",
+  "8 (excess)",
+] as const;
 
 export function runBox7Form8606PropertyTests(): void {
   for (const code of RECHAR_CODES) {
@@ -119,13 +150,14 @@ export function runBox7Form8606PropertyTests(): void {
       expect(result.invariants).toEqual([]);
       expect(result.federal.form8606?.traditionalIraDistributionsCents).toBe(0);
       expect(result.federal.form8606?.remainingBasisCarryforwardCents).toBe(line(priorBasisCents));
-      const expectedTaxable = isRechar ? 0 : line(omitBox2a ? grossCents : Math.min(earningsCents, grossCents));
+      const expectedTaxable = omitBox2a ? 0 : isRechar ? 0 : line(Math.min(earningsCents, grossCents));
       expect(result.federal.taxableIraAndPensionCents).toBe(expectedTaxable);
       expect(result.federal.earlyDistributionPenaltyCents).toBe(0);
       const missingBox2aWarnings = result.warnings.filter((w) => w.code === "FORM_1099R_EXCESS_RETURN_MISSING_BOX2A");
       if (!isRechar && omitBox2a) {
         expect(missingBox2aWarnings).toHaveLength(1);
         expect(isBlockingWarningCode("FORM_1099R_EXCESS_RETURN_MISSING_BOX2A")).toBe(false);
+        expect(missingBox2aWarnings[0]?.message).toContain("$0");
       } else {
         expect(missingBox2aWarnings).toHaveLength(0);
       }
@@ -133,6 +165,129 @@ export function runBox7Form8606PropertyTests(): void {
       expect(printed[FORM_1040_FIELDS.line4bIraTaxable]).toBe(formatIrsDollarString(expectedTaxable, roundingMode));
       if (line(grossCents) > expectedTaxable) {
         expect(printed[FORM_1040_FIELDS.line4aIraDistributions]).toBe(formatIrsDollarString(line(grossCents), roundingMode));
+      }
+    },
+  });
+
+  runProperty({
+    name: "roth-excess-return-emits-missing-box2a-warning-with-unchecked-ira-box",
+    runs: 80,
+    baseSeed: 0x8606_b071,
+    generate: (rng) => {
+      const grossCents = rng.cents(500, 12_000);
+      return {
+        taxYear: rng.pick(TAX_YEARS),
+        roundingMode: rng.pick(ROUNDING_MODES),
+        code: rng.pick(ROTH_EXCESS_CODES),
+        omitBox2a: rng.bool(0.6),
+        grossCents,
+        earningsCents: rng.cents(0, Math.floor(grossCents / 100)),
+      };
+    },
+    check: ({ taxYear, roundingMode, code, omitBox2a, grossCents, earningsCents }) => {
+      const line = roundingMode === "wholeDollar" ? roundToWholeDollarsCents : (cents: number) => cents;
+      const result = calculateReturn({
+        taxYear,
+        filingStatus: "single",
+        roundingMode,
+        state: "none",
+        primaryAge: 32,
+        form1099Rs: [
+          {
+            id: `roth-ex-${code}`,
+            payer: "Roth Custodian",
+            box1GrossDistributionCents: grossCents,
+            ...(omitBox2a ? {} : { box2aTaxableAmountCents: earningsCents }),
+            box7DistributionCode: code,
+            iraSepSimple: false,
+            recipientUnderAge59Half: true,
+          },
+        ],
+      });
+      expect(result.invariants).toEqual([]);
+      expect(result.federal.earlyDistributionPenaltyCents).toBe(0);
+      expect(result.federal.taxableIraAndPensionCents).toBe(omitBox2a ? 0 : line(Math.min(earningsCents, grossCents)));
+      const warnings = result.warnings.filter((w) => w.code === "FORM_1099R_EXCESS_RETURN_MISSING_BOX2A");
+      expect(warnings).toHaveLength(omitBox2a ? 1 : 0);
+    },
+  });
+
+  const nonIraExcess = calculateReturn({
+    taxYear: 2025,
+    filingStatus: "single",
+    roundingMode: "cents",
+    state: "none",
+    primaryAge: 35,
+    form1099Rs: [
+      {
+        id: "plan-excess",
+        payer: "401k Plan",
+        box1GrossDistributionCents: 2_000_00,
+        box7DistributionCode: "8",
+        iraSepSimple: false,
+        recipientUnderAge59Half: true,
+      },
+    ],
+  });
+  expect(nonIraExcess.invariants).toEqual([]);
+  expect(nonIraExcess.federal.taxableIraAndPensionCents).toBe(0);
+  expect(nonIraExcess.warnings.some((w) => w.code === "FORM_1099R_EXCESS_RETURN_MISSING_BOX2A")).toBe(false);
+
+  runProperty({
+    name: "state-export-mappers-default-rechar-and-excess-codes-to-zero-without-box2a",
+    runs: 40,
+    baseSeed: 0x8606_b072,
+    generate: (rng) => ({
+      code: rng.pick(NON_TAXABLE_OMITTED_CODES),
+      grossCents: rng.cents(1_000, 20_000),
+      wagesCents: rng.cents(20_000, 80_000),
+    }),
+    check: ({ code, grossCents, wagesCents }) => {
+      const baseDraft = {
+        taxYear: 2025 as const,
+        filingStatus: "single" as const,
+        roundingMode: "cents" as const,
+        primaryAge: 68,
+        w2s: [{ id: "w", owner: "primary" as const, employer: "Co", box1WagesCents: wagesCents, box2FedWithheldCents: 5_000_00 }],
+        form1099Rs: [
+          {
+            id: "r",
+            owner: "primary" as const,
+            payer: "Cust",
+            box1GrossDistributionCents: grossCents,
+            box7DistributionCode: code,
+            iraSepSimple: true,
+          },
+        ],
+      };
+      const kyDraft = { ...baseDraft, state: "KY" as const };
+      const kyRes = calculateReturn(kyDraft);
+      if (kyRes.state) {
+        expect(mapKy740Fields(kyDraft, kyRes.state, kyRes).text[KY_740_FIELDS.line8]).toBe("0");
+      }
+      const arDraft = { ...baseDraft, state: "AR" as const };
+      const arRes = calculateReturn(arDraft);
+      if (arRes.state) {
+        expect(mapArAr1000fFields(arDraft, arRes.state, arRes).text[AR_AR1000F_FIELDS.personalCredit7aCount]).toBe("3");
+      }
+      const msDraft = {
+        ...baseDraft,
+        filingStatus: "mfj" as const,
+        state: "MS" as const,
+        form1099Rs: [
+          {
+            id: "r-sp",
+            owner: "spouse" as const,
+            payer: "Cust",
+            box1GrossDistributionCents: grossCents,
+            box7DistributionCode: code,
+            iraSepSimple: true,
+          },
+        ],
+      };
+      const msRes = calculateReturn(msDraft);
+      if (msRes.state) {
+        expect(mapMs80105Fields(msDraft, msRes.state, msRes).warnings.some((w) => w.startsWith("MS_MFJ_COLUMN_A_BUNDLED:"))).toBe(false);
       }
     },
   });
@@ -183,10 +338,79 @@ export function runBox7Form5329PropertyTests(): void {
       expect(result.federal.earlyDistributionPenaltyCents).toBe(0);
       expect(result.federal.form5329?.primary.partOne.line1EarlyDistributionsCents ?? 0).toBe(0);
       expect(result.federal.form5329?.primary.partOne.line4AdditionalTaxCents ?? 0).toBe(0);
-      const expectedTaxable = isRechar ? 0 : line(omitBox2a ? grossCents : Math.min(earningsCents, grossCents));
+      const expectedTaxable = omitBox2a ? 0 : isRechar ? 0 : line(Math.min(earningsCents, grossCents));
       expect(result.federal.taxableIraAndPensionCents).toBe(expectedTaxable);
     },
   });
+
+  runProperty({
+    name: "box7-labeled-exempt-codes-suppress-penalty-and-default-non-taxable",
+    runs: 60,
+    baseSeed: 0x5329_b071,
+    generate: (rng) => {
+      const grossCents = rng.cents(500, 15_000);
+      return {
+        taxYear: rng.pick(TAX_YEARS),
+        roundingMode: rng.pick(ROUNDING_MODES),
+        code: rng.pick(LABELED_EXEMPT_CODES),
+        explicitBox2a: rng.bool(0.5),
+        grossCents,
+        earningsCents: rng.cents(10, Math.floor(grossCents / 100)),
+        age: rng.int(22, 58),
+      };
+    },
+    check: ({ taxYear, roundingMode, code, explicitBox2a, grossCents, earningsCents, age }) => {
+      const line = roundingMode === "wholeDollar" ? roundToWholeDollarsCents : (cents: number) => cents;
+      const isCode2 = code.startsWith("2");
+      const result = calculateReturn({
+        taxYear,
+        filingStatus: "single",
+        roundingMode,
+        state: "none",
+        primaryAge: age,
+        form1099Rs: [
+          {
+            id: `lbl-${code}`,
+            payer: "Custodian",
+            box1GrossDistributionCents: grossCents,
+            ...(explicitBox2a ? { box2aTaxableAmountCents: earningsCents } : {}),
+            box7DistributionCode: code,
+            iraSepSimple: true,
+            recipientUnderAge59Half: true,
+          },
+        ],
+      });
+      expect(result.invariants).toEqual([]);
+      expect(result.federal.earlyDistributionPenaltyCents).toBe(0);
+      const expectedTaxable = explicitBox2a ? line(Math.min(earningsCents, grossCents)) : isCode2 ? line(grossCents) : 0;
+      expect(result.federal.taxableIraAndPensionCents).toBe(expectedTaxable);
+    },
+  });
+
+  const labeledEarlyPenalty = calculateReturn({
+    taxYear: 2025,
+    filingStatus: "single",
+    roundingMode: "cents",
+    state: "none",
+    primaryAge: 35,
+    form1099Rs: [
+      {
+        id: "lbl-early-1",
+        payer: "Custodian",
+        box1GrossDistributionCents: 1_000_00,
+        box2aTaxableAmountCents: 1_000_00,
+        box7DistributionCode: "1 (early distribution)",
+        iraSepSimple: true,
+        recipientUnderAge59Half: true,
+      },
+    ],
+  });
+  expect(labeledEarlyPenalty.invariants).toEqual([]);
+  expect(labeledEarlyPenalty.federal.earlyDistributionPenaltyCents).toBe(100_00);
+
+  for (const invalid of ["PRIVATE CODE", "A-SECRET", "1099R", "ZQABCDEFGH", "ACME_EIN_987654321"]) {
+    expect(parseBox7DistributionCodes(invalid)).toEqual([]);
+  }
 
   const nonCodeResult = calculateReturn({
     taxYear: 2025,

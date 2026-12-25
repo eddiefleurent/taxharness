@@ -1,3 +1,4 @@
+import { taxableAmountFor1099R } from "../../tax/core/form-1099r-helpers.js";
 import { isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../tax/core/index.js";
 import { mulRateHalfUp, sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
@@ -96,11 +97,6 @@ export const KY_740_FIELDS = {
 } as const;
 
 const lineOf = (s: StateReturnResult, n: string): number => stateLineCents(s, n) ?? 0;
-const taxable1099R = (f: NonNullable<TaxReturnInputDraft["form1099Rs"]>[number]): number => {
-  if (f.box2aTaxableAmountCents !== undefined) return Math.min(f.box2aTaxableAmountCents, f.box1GrossDistributionCents);
-  const code = (f.box7DistributionCode ?? "7").charAt(0);
-  return code === "G" || code === "H" ? 0 : f.box1GrossDistributionCents;
-};
 const w = wholeDollarDigits;
 const isJoint = (input: TaxReturnInputDraft): boolean => input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse !== true;
 const LA_PRE_2025_SINGLE_BRACKETS = bracketTable([12_500, 50_000], [18_500, 35_000, 42_500]);
@@ -235,7 +231,7 @@ export function mapKy740Fields(input: TaxReturnInputDraft, s: StateReturnResult,
       Math.max(
         0,
         sumSafeCents(
-          form1099Rs.filter((f) => (owner === "primary" ? f.owner !== "spouse" : joint && f.owner === "spouse")).map(taxable1099R),
+          form1099Rs.filter((f) => (owner === "primary" ? f.owner !== "spouse" : joint && f.owner === "spouse")).map(taxableAmountFor1099R),
         ),
       ),
     );
