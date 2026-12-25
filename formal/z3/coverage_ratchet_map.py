@@ -50,7 +50,7 @@ ANCHORED_FILE_VERIFICATION: dict[str, tuple[str, str]] = {
     "src/tax/filed-values.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_loss_amendment.js"),
     "src/tax/foreign-tax-credit.ts": ("minimal_drop_and_bun_check", "bun_sync_runner.js"),
     "src/tax/form-1040x.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_loss_amendment.js"),
-    "src/tax/form-collection-expansion.ts": ("composed_federal", "bun_sync_composed.js"),
+    "src/tax/form-collection-expansion.ts": ("form_collection_expansion", "bun_sync_form_collection_expansion.js"),
     "src/tax/form-1099-da-reconcile.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_reconcilers.js"),
     "src/tax/form-1099q.ts": ("supplemental_income_worksheets", "bun_sync_worksheets.js"),
     "src/tax/form-1116-baskets.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_federal.js"),
@@ -151,6 +151,36 @@ ANCHORED_FILE_VERIFICATION: dict[str, tuple[str, str]] = {
     "src/tax/states/ptet-out-of-state.ts": ("state_ptet", "bun_sync_state_ptet.js"),
     "src/tax/states/ptet-settlement.ts": ("state_ptet", "bun_sync_state_ptet.js"),
 }
+
+# Engine facade modules where static runner import traversal must stop so catch-all
+# runners (such as bun_sync_composed.js) cannot transitively satisfy reachability.
+ENGINE_FACADE_FILES: frozenset[str] = frozenset({
+    "src/tax/engine.ts",
+    "src/tax/core-engine.ts",
+    "src/tax/index.ts",
+})
+
+# Frozen, shrink-only allowlist of existing anchored modules legitimately exercised
+# through an engine facade runner. Never add new entries here; remove entries as
+# modules gain direct Bun sync runner imports.
+ENGINE_FACADE_INDIRECT_ALLOWLIST: frozenset[str] = frozenset({
+    "src/tax/capital-lot-context.ts",
+    "src/tax/core-engine.ts",
+    "src/tax/deduction-selection.ts",
+    "src/tax/federal-household-credits.ts",
+    "src/tax/federal-income-sources.ts",
+    "src/tax/federal-other-taxes.ts",
+    "src/tax/form-1116-baskets.ts",
+    "src/tax/form-1116-extended.ts",
+    "src/tax/form-1116-warnings.ts",
+    "src/tax/form-2210.ts",
+    "src/tax/form-5695.ts",
+    "src/tax/form-8949-boxes.ts",
+    "src/tax/obbb-deductions.ts",
+    "src/tax/pre-nol-deductions.ts",
+    "src/tax/states/ostc-drafts.ts",
+    "src/tax/states/other-state-tax-credit.ts",
+})
 
 
 # Non-state src/tax/ files that are schemas, parameter tables, warning/readiness helpers,
