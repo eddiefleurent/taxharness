@@ -127,24 +127,33 @@ def prove_deduction_election_calculators() -> None:
             expect_counterexample(f"deduction_election schedule-c-safe-harbors {mode} {mut} mutant", [*shdom, Not(broken)])
 
         # 12. Special adjustments
-        sa_v, sa_m, sa_ra, sa_rb, sa_rm, sa_mg, sa_mr, sa_df, sa_da, sa_ed = Ints("sa_v sa_m sa_ra sa_rb sa_rm sa_mg sa_mr sa_df sa_da sa_ed")
+        sa_v, sa_m, sa_ra, sa_rb, sa_rm, sa_mg, sa_mr, sa_df, sa_da, sa_ed, sa_hw, sa_hc, sa_hx = Ints(
+            "sa_v sa_m sa_ra sa_rb sa_rm sa_mg sa_mr sa_df sa_da sa_ed sa_hw sa_hc sa_hx"
+        )
         sadom = [
             sa_rm >= 0, sa_rm <= 500,
-            *[And(x >= 0, x <= 20_000_000) for x in (sa_v, sa_m, sa_ra, sa_rb, sa_mg, sa_mr, sa_df, sa_da, sa_ed)],
+            *[And(x >= 0, x <= 20_000_000) for x in (sa_v, sa_m, sa_ra, sa_rb, sa_mg, sa_mr, sa_df, sa_da, sa_ed, sa_hw, sa_hc, sa_hx)],
         ]
         for mil in (False, True):
-            _, law = _special_adjustments_model(sa_v, sa_m, sa_ra, sa_rb, sa_rm, sa_mg, sa_mr, BoolVal(mil), sa_df, sa_da, sa_ed, mode)
+            _, law = _special_adjustments_model(
+                sa_v, sa_m, sa_ra, sa_rb, sa_rm, sa_mg, sa_mr, BoolVal(mil), sa_df, sa_da, sa_ed, mode,
+                code_h_wages=sa_hw, code_h_contrib=sa_hc, code_h_excess=sa_hx,
+            )
             prove(f"deduction_election special-adjustments {mode} mil={mil}", [*sadom, Not(law)])
         for mut, mil in (
             ("reservist_allows_100_miles", True),
             ("allow_non_military_moving", False),
             ("uncapped_legal_fees", True),
+            ("uncapped_section_501c18d", True),
         ):
-            _, broken = _special_adjustments_model(sa_v, sa_m, sa_ra, sa_rb, sa_rm, sa_mg, sa_mr, BoolVal(mil), sa_df, sa_da, sa_ed, mode, mut)
+            _, broken = _special_adjustments_model(
+                sa_v, sa_m, sa_ra, sa_rb, sa_rm, sa_mg, sa_mr, BoolVal(mil), sa_df, sa_da, sa_ed, mode, mut,
+                code_h_wages=sa_hw, code_h_contrib=sa_hc, code_h_excess=sa_hx,
+            )
             expect_counterexample(f"deduction_election special-adjustments {mode} {mut} mutant", [*sadom, Not(broken)])
 
         # 13. Elective deferrals
-        ed_p, ed_s, ed_r, ed_age = Ints("ed_p ed_s ed_r ed_age")
+        ed_p, ed_s, ed_r, ed_h, ed_age = Ints("ed_p ed_s ed_r ed_h ed_age")
         eddom = [
             ed_p >= 0,
             ed_p <= 10_000_000,
@@ -152,19 +161,22 @@ def prove_deduction_election_calculators() -> None:
             ed_s <= 10_000_000,
             ed_r >= 0,
             ed_r <= 10_000_000,
+            ed_h >= 0,
+            ed_h <= 10_000_000,
             ed_age >= 20,
             ed_age <= 75,
         ]
         for unc in (False, True):
-            _, law = _elective_deferrals_model(ed_p, ed_s, ed_r, ed_age, BoolVal(unc), mode)
+            _, law = _elective_deferrals_model(ed_p, ed_s, ed_r, ed_age, BoolVal(unc), mode, code_h=ed_h)
             prove(f"deduction_election elective-deferrals {mode} unc={unc}", [*eddom, Not(law)])
         for mut, unc in (
             ("add_roth_excess_to_wages", False),
             ("drop_super_catchup_60_63", False),
             ("ignore_owner_uncertain_suppression", True),
             ("ignore_simple_ira_cap", False),
+            ("ignore_section_501c18d_excess", False),
         ):
-            _, broken = _elective_deferrals_model(ed_p, ed_s, ed_r, ed_age, BoolVal(unc), mode, mut)
+            _, broken = _elective_deferrals_model(ed_p, ed_s, ed_r, ed_age, BoolVal(unc), mode, mut, code_h=ed_h)
             expect_counterexample(f"deduction_election elective-deferrals {mode} {mut} mutant", [*eddom, Not(broken)])
 
     # Mode-independent integer-cent models:
@@ -258,22 +270,32 @@ def replay_deduction_election_calculators() -> None:
             cases.append(dict(kind="scheduleCSafeHarbors", mode=mode, values=list(vals), expected=concrete_values(fields)))
 
         # 12. Special adjustments
-        for vals in ((300_000, 100_000, 50_000, 20_000, 150, 400_000, 100_000, True, 250_000, 200_000, 60_000), (300_000, 100_000, 0, 0, 100, 400_000, 0, False, 100_000, 200_000, 30_000)):
+        for vals in (
+            (300_000, 100_000, 50_000, 20_000, 150, 400_000, 100_000, True, 250_000, 200_000, 60_000, 4_000_000, 800_000, 0),
+            (300_000, 100_000, 0, 0, 100, 400_000, 0, False, 100_000, 200_000, 30_000, 2_000_000, 600_050, 200_000),
+            (0, 0, 0, 0, 0, 0, 0, False, 0, 0, 0, 1_500_050, 500_000, 0),
+        ):
             fields, _ = _special_adjustments_model(
-                *[IntVal(v) for v in vals[:7]], BoolVal(vals[7]), *[IntVal(v) for v in vals[8:]], mode,
+                *[IntVal(v) for v in vals[:7]], BoolVal(vals[7]), *[IntVal(v) for v in vals[8:11]], mode,
+                code_h_wages=IntVal(vals[11]), code_h_contrib=IntVal(vals[12]), code_h_excess=IntVal(vals[13]),
             )
             cases.append(dict(kind="specialAdjustments", mode=mode, values=list(vals), expected=concrete_values(fields)))
 
         # 13. Elective deferrals
         for vals in (
-            (2_500_000, 0, 500_000, 45, False),
-            (3_000_000, 0, 600_000, 61, False),
-            (2_800_000, 0, 200_000, 45, True),
-            (0, 2_000_000, 0, 40, False),
-            (0, 3_400_000, 0, 61, False),
-            (1_000_000, 1_800_000, 0, 40, False),
+            (2_500_000, 0, 500_000, 45, False, 0),
+            (3_000_000, 0, 600_000, 61, False, 0),
+            (2_800_000, 0, 200_000, 45, True, 0),
+            (0, 2_000_000, 0, 40, False, 0),
+            (0, 3_400_000, 0, 61, False, 0),
+            (1_000_000, 1_800_000, 0, 40, False, 0),
+            (2_000_000, 0, 0, 45, False, 600_000),
+            (1_800_000, 0, 400_000, 45, False, 500_000),
+            (0, 1_800_000, 0, 40, False, 700_000),
         ):
-            fields, _ = _elective_deferrals_model(IntVal(vals[0]), IntVal(vals[1]), IntVal(vals[2]), IntVal(vals[3]), BoolVal(vals[4]), mode)
+            fields, _ = _elective_deferrals_model(
+                IntVal(vals[0]), IntVal(vals[1]), IntVal(vals[2]), IntVal(vals[3]), BoolVal(vals[4]), mode, code_h=IntVal(vals[5]),
+            )
             cases.append(dict(kind="electiveDeferrals", mode=mode, values=list(vals), expected=concrete_values(fields)))
 
     # Mode-independent vectors

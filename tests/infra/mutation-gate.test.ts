@@ -243,17 +243,17 @@ describe("shrink-only anchored coverage manifest", () => {
 
   it("treats mutation floors as monotonic lower bounds and maxAllowlistedCount as a hard ceiling", () => {
     const doc = [
-      "Current result: **2,840/2,840** killable live mutants across **64 modules** (257 equivalent, **0 anchor-only** kills; `64/134` anchored modules covered).",
+      `Current result: **${MUTATION_COVERAGE_FLOORS.killableLiveCount.toLocaleString("en-US")}/${MUTATION_COVERAGE_FLOORS.killableLiveCount.toLocaleString("en-US")}** killable live mutants across **${MUTATION_COVERAGE_FLOORS.targetCount} modules** (257 equivalent, **0 anchor-only** kills; \`${MUTATION_COVERAGE_FLOORS.coveredAnchoredCount}/135\` anchored modules covered).`,
       "Reference: https://example.invalid/forms/2025/2025-540nr-booklet.html",
     ].join("\n");
     const higherSummary: MutationSummary = {
       targetCount: MUTATION_COVERAGE_FLOORS.targetCount + 1,
-      anchoredCount: 130,
+      anchoredCount: 135,
       coveredAnchoredCount: MUTATION_COVERAGE_FLOORS.coveredAnchoredCount + 1,
       allowlistedCount: MUTATION_COVERAGE_FLOORS.maxAllowlistedCount - 1,
-      generatedCount: 3000,
+      generatedCount: MUTATION_COVERAGE_FLOORS.killableLiveCount + 300,
       typeOnlyCount: 7,
-      liveCount: 2993,
+      liveCount: MUTATION_COVERAGE_FLOORS.killableLiveCount + 293,
       equivalentCount: 254,
       killableLiveCount: MUTATION_COVERAGE_FLOORS.killableLiveCount + 16,
     };
@@ -265,7 +265,7 @@ describe("shrink-only anchored coverage manifest", () => {
       targetCount: MUTATION_COVERAGE_FLOORS.targetCount - 1,
       coveredAnchoredCount: MUTATION_COVERAGE_FLOORS.coveredAnchoredCount - 1,
       allowlistedCount: MUTATION_COVERAGE_FLOORS.maxAllowlistedCount + 1,
-      killableLiveCount: 2820,
+      killableLiveCount: MUTATION_COVERAGE_FLOORS.killableLiveCount - 20,
     };
     expect(checkMutationFloors(regressedSummary)).toHaveLength(4);
     expect(checkMutationFloors({ ...higherSummary, allowlistedCount: MUTATION_COVERAGE_FLOORS.maxAllowlistedCount + 1 })).toEqual([
@@ -273,7 +273,7 @@ describe("shrink-only anchored coverage manifest", () => {
     ]);
     expect(checkDocContent("formal/README.md", doc, regressedSummary)).toHaveLength(3);
 
-    const missingPolicyDoc = "Current result: **2,840/2,840** killable mutants across **64 modules** (`64/134` anchored modules).";
+    const missingPolicyDoc = `Current result: **${MUTATION_COVERAGE_FLOORS.killableLiveCount}/${MUTATION_COVERAGE_FLOORS.killableLiveCount}** killable mutants across **${MUTATION_COVERAGE_FLOORS.targetCount} modules** (\`${MUTATION_COVERAGE_FLOORS.coveredAnchoredCount}/135\` anchored modules).`;
     expect(checkDocContent("formal/README.md", missingPolicyDoc, higherSummary)).toEqual([
       "formal/README.md: missing 0 anchor-only kill policy statement",
     ]);

@@ -13,10 +13,12 @@ from federal_worksheet_models import actual_office, child, depreciation, exchang
 # Raw fixture amounts are integer cents; non-money inputs are noted by the adapters.
 CASES = {
     depreciation: [
-        [300_000, 200_000, 20_000, 100_000, 0],
-        [410_000_050, 280_000_000, 0, 500_000_000, 1],
-        [650_000_000, 300_000_000, 50, 0, 2],
-        [123_456, 10_001, 121, 500_000, 2],
+        [300_000, 200_000, 20_000, 100_000, 0, 0],
+        [410_000_050, 280_000_000, 0, 500_000_000, 1, 0],
+        [410_000_050, 280_000_000, 0, 500_000_000, 1, 1],
+        [300_000, 200_000, 20_000, 100_000, 0, 1],
+        [650_000_000, 300_000_000, 50, 0, 2, 0],
+        [123_456, 10_001, 121, 500_000, 2, 0],
     ],
     home_office: [[301, 500_000], [300, 123_400], [0, 0], [55, 35_000]],
     actual_office: [
@@ -89,7 +91,7 @@ def _make_cases(mode, table):
         if model == child:
             domain.extend([xs[6] <= 1, xs[7] <= 1, xs[12] + xs[13] <= xs[4]])
         if model == depreciation:
-            domain.append(xs[4] <= 2)
+            domain.extend([xs[4] <= 2, xs[5] <= 1])
         if model == installment:
             domain.append(xs[6] <= 1)
         if model == household:
@@ -105,6 +107,9 @@ def _make_cases(mode, table):
         if model == child:
             candidates = And(candidates, xs[4] > 0, xs[0] >= 300_000)
         expect_counterexample(label, [*domain, candidates, Not(mutated)])
+        if model == depreciation:
+            _, no_mfs_split = model(xs, mode, "no_mfs_split", table)
+            expect_counterexample(f"{label} [no_mfs_split]", [*domain, candidates, Not(no_mfs_split)])
         for row in fixtures:
             values = [IntVal(v) for v in row]
             expected, _ = model(values, mode, False, table)
