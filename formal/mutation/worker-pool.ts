@@ -14,13 +14,12 @@ import {
   replayOracle,
   sidecarOracle,
 } from "./oracles.ts";
-import { buildStaticReachability, listPayloadSectionKeys, type StaticReachability } from "./reachability.ts";
+import { buildStaticReachability, listPayloadSectionKeys, SLOW_SECTIONS, type StaticReachability } from "./reachability.ts";
 
 const WORKER_SCRIPT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "mutant-worker.ts");
 const REPLAY_TIMEOUT_MS = 120_000;
 const AST_TIMEOUT_MS = 30_000;
 const WORKER_RECYCLE_INTERVAL = 400;
-const SLOW_SECTIONS = new Set(["extraForms.form8960", "extraForms.creditWaterfall", "extraForms.nolCarryforward"]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);

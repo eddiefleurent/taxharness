@@ -5,7 +5,13 @@ import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { z } from "zod";
-import { mutantsForShard } from "../../formal/mutation/shard.js";
+import { aggregateShardSummaries, parseShardSummary } from "../../formal/mutation/aggregate-shard-summaries.js";
+import { EQUIVALENT_MUTANT_ENTRIES } from "../../formal/mutation/equivalent-mutants.js";
+import { AST_CHECK_KILL_CEILINGS, MUTATION_COVERAGE_FLOORS } from "../../formal/mutation/manifest-allowlist.js";
+import { MUTATION_TARGETS } from "../../formal/mutation/mutants.js";
+import { buildStaticReachability, SLOW_SECTIONS } from "../../formal/mutation/reachability.js";
+import { buildShardSummary, evaluateReport, type MutationShardSummary, type Outcome } from "../../formal/mutation/report.js";
+import { DEFAULT_HOT_MODULE_SPLIT_RATIO, estimateModuleCost, mutantsForShard } from "../../formal/mutation/shard.js";
 import { resolveFormalWorkers, viteBuildEnv } from "../../scripts/verify/pr-check-commands.js";
 import {
   balancedTestShard,
@@ -229,6 +235,232 @@ describe("shards partition their work", () => {
       },
     });
     for (const bad of ["", "1", "0/3", "4/3", "1/0", "a/b", "1/3/5"]) expect(() => parseShardSpec(bad)).toThrow(/Invalid --shard/);
+  });
+
+  it("partitions mutants disjointly, completely, and order-independently across 1..6 shards with hot-module splitting and slow-first order", () => {
+    runProperty({
+      name: "cost-weighted LPT with hot-module splitting is a complete order-independent partition",
+      runs: 60,
+      baseSeed: 0x7071_5a4d,
+      generate: (rng) => {
+        const moduleCount = rng.int(2, 14);
+        const metrics = new Map<string, { astMax: number; slowSections: number; reloads: number }>();
+        const mutants: { id: number; rel: string; slow: boolean }[] = [];
+        let id = 0;
+        for (let m = 0; m < moduleCount; m += 1) {
+          const rel = `src/tax/mod-${m}.ts`;
+          const hot = m === 0;
+          const size = hot ? rng.int(30, 80) : rng.int(1, 18);
+          metrics.set(rel, {
+            astMax: hot ? rng.int(20, 60) : rng.int(0, 6),
+            slowSections: hot ? 3 : rng.int(0, 3),
+            reloads: hot ? rng.int(200, 450) : rng.int(1, 60),
+          });
+          for (let k = 0; k < size; k += 1) {
+            mutants.push({ id: id++, rel, slow: rng.bool(hot ? 0.2 : 0.1) });
+          }
+        }
+        return { mutants, metrics, count: rng.int(1, 6) };
+      },
+      check: ({ mutants, metrics, count }) => {
+        const options = {
+          moduleCost: (rel: string, liveCount: number, equivCount: number) => {
+            const meta = metrics.get(rel) ?? { astMax: 0, slowSections: 0, reloads: 0 };
+            return estimateModuleCost({
+              liveCount,
+              equivCount,
+              astCheckCeiling: meta.astMax,
+              slowSectionCount: meta.slowSections,
+              reloadFanOut: meta.reloads,
+            });
+          },
+          splitBudgetRatio: DEFAULT_HOT_MODULE_SPLIT_RATIO,
+        };
+        const shards = Array.from({ length: count }, (_, index) => {
+          const cut = Math.floor((mutants.length * index) / count);
+          const rotated = [...mutants.slice(cut), ...mutants.slice(0, cut)];
+          return mutantsForShard(
+            rotated,
+            parseShardSpec(`${index + 1}/${count}`),
+            (mutant) => `${mutant.rel}|m${mutant.id}`,
+            (mutant) => mutant.slow,
+            (mutant) => mutant.rel,
+            undefined,
+            options,
+          );
+        });
+        expect(
+          shards
+            .flat()
+            .map((mutant) => mutant.id)
+            .sort((a, b) => a - b),
+        ).toEqual(mutants.map((mutant) => mutant.id));
+        const reversed = Array.from({ length: count }, (_, index) =>
+          mutantsForShard(
+            [...mutants].reverse(),
+            parseShardSpec(`${index + 1}/${count}`),
+            (mutant) => `${mutant.rel}|m${mutant.id}`,
+            (mutant) => mutant.slow,
+            (mutant) => mutant.rel,
+            undefined,
+            options,
+          ),
+        );
+        expect(reversed).toEqual(shards);
+        for (const shard of shards) {
+          const firstNormal = shard.findIndex((mutant) => !mutant.slow);
+          if (firstNormal >= 0) {
+            expect(shard.slice(firstNormal).every((mutant) => !mutant.slow)).toBe(true);
+          }
+        }
+      },
+    });
+  });
+
+  it("detects every per-module ast-check ceiling regression across split shards and enforces global ratchets on full sweeps", () => {
+    runProperty({
+      name: "cross-shard aggregation catches split-module ceiling breaches",
+      runs: 50,
+      baseSeed: 0xce11_1a66,
+      generate: (rng) => {
+        const shardCount = rng.int(2, 6);
+        const ceiling = rng.int(2, 12);
+        const totalAst = ceiling + rng.int(1, shardCount);
+        const rel = "src/tax/core/money.ts";
+        const perShard = Array.from({ length: shardCount }, () => 0);
+        for (let k = 0; k < totalAst; k += 1) {
+          const idx = k % shardCount;
+          perShard[idx] = (perShard[idx] ?? 0) + 1;
+        }
+        return { shardCount, ceiling, totalAst, rel, perShard };
+      },
+      check: ({ shardCount, ceiling, totalAst, rel, perShard }) => {
+        const summaries: MutationShardSummary[] = perShard.map((astCount, idx) => {
+          const outcomes: Outcome[] = Array.from({ length: astCount }, (_, k) => ({
+            mutant: {
+              id: `m-${idx}-${k}`,
+              rel,
+              fn: "sumSafeCents",
+              line: 10 + k,
+              operator: "binary",
+              before: "+",
+              after: "-",
+              lineText: "return a + b;",
+              occurrence: 1,
+              text: "",
+            },
+            killer: "ast-check",
+            detail: "probe",
+            anchor: null,
+          }));
+          const evaluation = evaluateReport(outcomes, [], [{ rel, excludeFunctions: {}, slice: [] }], { [rel]: ceiling });
+          return parseShardSummary(
+            buildShardSummary(evaluation, { shard: { index: idx + 1, count: shardCount }, fullSweep: false, staleEquivalents: 0 }),
+            `shard-${idx + 1}`,
+          );
+        });
+        const aggregated = aggregateShardSummaries(summaries, { ceilings: { [rel]: ceiling }, expectedShards: shardCount });
+        expect(aggregated.ok).toBe(false);
+        expect(aggregated.totalAstCheck).toBe(totalAst);
+        expect(aggregated.ceilingViolations).toEqual([`${rel}: ast-check kills ${totalAst} exceeded shrink-only ceiling ${ceiling}`]);
+      },
+    });
+
+    const passingFull: MutationShardSummary[] = [1, 2].map((index) => ({
+      version: 1,
+      shard: { index, count: 2 },
+      fullSweep: true,
+      staleEquivalents: 0,
+      modules: [
+        {
+          rel: "src/tax/form-8801.ts",
+          live: Math.ceil(MUTATION_COVERAGE_FLOORS.minZ3CertifiedKills / 2),
+          z3Replay: Math.ceil(MUTATION_COVERAGE_FLOORS.minZ3CertifiedKills / 2),
+          gapSweep: 0,
+          astCheck: 0,
+          equiv: 0,
+          survived: 0,
+        },
+      ],
+    }));
+    const fullOk = aggregateShardSummaries(passingFull, { expectedShards: 2, requireFullSweep: true });
+    expect(fullOk.ok).toBe(true);
+
+    const regressedFull: MutationShardSummary[] = passingFull.map((summary) => ({
+      ...summary,
+      modules: summary.modules.map((mod) => ({ ...mod, z3Replay: 10 })),
+    }));
+    const fullBad = aggregateShardSummaries(regressedFull, { expectedShards: 2, requireFullSweep: true });
+    expect(fullBad.ok).toBe(false);
+    expect(fullBad.globalFloorErrors.some((err) => err.includes("z3CertifiedKills"))).toBe(true);
+  });
+
+  it("balances modeled 6-shard cost across all MUTATION_TARGETS and spreads hot modules across shards", () => {
+    const slowSectionList = [...SLOW_SECTIONS];
+    const reach = buildStaticReachability(process.cwd(), slowSectionList);
+    const equivByRel = new Map<string, number>();
+    for (const key of Object.keys(EQUIVALENT_MUTANT_ENTRIES)) {
+      const rel = key.split("|")[0] ?? "";
+      equivByRel.set(rel, (equivByRel.get(rel) ?? 0) + 1);
+    }
+    const syntheticMutants: { id: string; rel: string; slow: boolean }[] = [];
+    const costByRel = new Map<string, number>();
+    for (const target of MUTATION_TARGETS) {
+      const equivCount = equivByRel.get(target.rel) ?? 0;
+      const astCheckCeiling = AST_CHECK_KILL_CEILINGS[target.rel] ?? 0;
+      const liveCount = Math.max(40, equivCount + astCheckCeiling + 30);
+      const slowSectionCount = reach.reachableSectionsFor(target.rel, slowSectionList).length;
+      const reloadFanOut = reach.reloadFilesFor(target.rel).length;
+      costByRel.set(target.rel, estimateModuleCost({ liveCount, equivCount, astCheckCeiling, slowSectionCount, reloadFanOut }));
+      for (let i = 0; i < liveCount; i += 1) {
+        syntheticMutants.push({ id: `${target.rel}#${i}`, rel: target.rel, slow: i < equivCount });
+      }
+    }
+    const totalCountByRel = new Map<string, number>();
+    for (const mutant of syntheticMutants) {
+      totalCountByRel.set(mutant.rel, (totalCountByRel.get(mutant.rel) ?? 0) + 1);
+    }
+    const options = { moduleCost: (rel: string) => costByRel.get(rel) ?? 0, splitBudgetRatio: DEFAULT_HOT_MODULE_SPLIT_RATIO };
+    const shards = Array.from({ length: 6 }, (_, index) =>
+      mutantsForShard(
+        syntheticMutants,
+        parseShardSpec(`${index + 1}/6`),
+        (m) => m.id,
+        (m) => m.slow,
+        (m) => m.rel,
+        undefined,
+        options,
+      ),
+    );
+    expect(shards.flat().length).toBe(syntheticMutants.length);
+    const shardCosts = shards.map((shard) => {
+      const counts = new Map<string, number>();
+      for (const m of shard) counts.set(m.rel, (counts.get(m.rel) ?? 0) + 1);
+      let cost = 0;
+      for (const [rel, count] of counts) {
+        cost += (costByRel.get(rel) ?? 0) * (count / (totalCountByRel.get(rel) ?? 1));
+      }
+      return cost;
+    });
+    const ratio = Math.max(...shardCosts) / Math.min(...shardCosts);
+    expect(ratio).toBeLessThan(1.35);
+
+    const moneyShards = shards.filter((shard) => shard.some((m) => m.rel === "src/tax/core/money.ts")).length;
+    expect(moneyShards).toBeGreaterThanOrEqual(2);
+
+    const hotModules = [
+      "src/tax/special-adjustments.ts",
+      "src/tax/form-6251.ts",
+      "src/tax/wash-sale-rollover.ts",
+      "src/tax/schedule-a.ts",
+      "src/tax/trader-mtm.ts",
+      "src/tax/foreign-tax-credit.ts",
+      "src/tax/schedule-d.ts",
+      "src/tax/federal-other-taxes.ts",
+      "src/tax/core/money.ts",
+    ];
+    const shardsWithHot = shards.filter((shard) => shard.some((m) => hotModules.includes(m.rel))).length;
+    expect(shardsWithHot).toBeGreaterThanOrEqual(4);
   });
 
   it("runs every affected test across the test lanes, for scoped and full-suite selections", async () => {

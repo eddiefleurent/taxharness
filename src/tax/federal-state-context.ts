@@ -221,6 +221,7 @@ export function assembleFederalStateContext(values: {
     ...(values.charitableDeductionCents !== undefined && { charitableDeductionCents: values.charitableDeductionCents }),
     ...(values.casualtyAndDisasterLossCents !== undefined && { casualtyAndDisasterLossCents: values.casualtyAndDisasterLossCents }),
     qbiDeductionCents,
+    hasScheduleF: sources.scheduleF !== undefined,
     wagesCents,
     deductibleHalfSeTaxCents: sources.deductibleHalfSeTaxCents,
     primarySeProfitCents: sources.primarySeProfitCents,
