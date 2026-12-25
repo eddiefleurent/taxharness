@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DEFAULT_CHAT_URL, type ExtractorConfig, postGatewayJson, prepareGatewayRequest } from "../gateway.js";
+import { DEFAULT_CHAT_URL, type ExtractorConfig, postGatewayJson, prepareGatewayRequest, withProviderZdr } from "../gateway.js";
 import { resolveTransientRetryDelayMs } from "../model-routing.js";
 import { type CallStage, type CallTelemetry, errorLabel, estimateCostUsd, nowMs, parseUsage } from "../telemetry.js";
 import { sanitizeSchemaIssues } from "./native-pdf-schema.js";
@@ -25,7 +25,7 @@ export async function transcribe<T>(
     const prepared = prepareGatewayRequest(DEFAULT_CHAT_URL);
     const json = await postGatewayJson(prepared, {
       apiKey: config.apiKey,
-      body: JSON.stringify(body),
+      body: JSON.stringify(withProviderZdr(body)),
       timeoutMs: config.timeoutMs ?? 90_000,
       config,
       fetchImpl: config.fetchImpl,

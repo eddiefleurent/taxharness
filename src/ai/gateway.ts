@@ -1,4 +1,5 @@
 import type { ModelPrice } from "./telemetry.js";
+import { isFields } from "./untrusted.js";
 
 const GATEWAY_MAX_ATTEMPTS = 8;
 const GATEWAY_REDIRECT_CAUSE_MAX_DEPTH = 4;
@@ -226,10 +227,22 @@ async function waitForRetry(ms: number, signal?: AbortSignal, delay?: (ms: numbe
   }
 }
 
+export function withProviderZdr(body: Record<string, unknown>): Record<string, unknown> {
+  const existingProvider = isFields(body.provider) ? body.provider : {};
+  return { ...body, provider: { ...existingProvider, zdr: true } };
+}
+
+function normalizeGatewayJsonBody(rawBody: string): string {
+  const parsed: unknown = JSON.parse(rawBody);
+  if (!isFields(parsed)) throw new SyntaxError("Gateway request body must be a JSON object");
+  return JSON.stringify(withProviderZdr(parsed));
+}
+
 export async function postGatewayJson(prepared: PreparedGatewayRequest, options: GatewayJsonPostOptions): Promise<unknown> {
   const { url, redirect } = prepared;
   const { config } = options;
   const fetchFn = options.fetchImpl ?? fetch;
+  const body = normalizeGatewayJsonBody(options.body);
 
   const maxErrorBytes = options.maxErrorBytes ?? GATEWAY_MAX_ERROR_BYTES;
   const maxJsonBytes = options.maxJsonBytes ?? GATEWAY_MAX_JSON_BYTES;
@@ -262,7 +275,7 @@ export async function postGatewayJson(prepared: PreparedGatewayRequest, options:
       const res = await fetchFn(url, {
         method: "POST",
         headers: { Authorization: `Bearer ${options.apiKey}`, "Content-Type": "application/json" },
-        body: options.body,
+        body,
         signal: requestSignal(controller.signal, config.signal),
         ...(redirect ? { redirect } : {}),
       });

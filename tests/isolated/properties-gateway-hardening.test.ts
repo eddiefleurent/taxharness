@@ -12,6 +12,7 @@ import {
   prepareGatewayRequest,
   rethrowGatewayRedirect,
 } from "../../src/ai/gateway.js";
+import { postDecisions, transcribe } from "../../src/ai/index.js";
 
 function chunkedStream(chunks: readonly Uint8Array[], onCancel?: () => void, onPull?: (index: number) => void): ReadableStream<Uint8Array> {
   let index = 0;
@@ -37,6 +38,7 @@ function chunkedStream(chunks: readonly Uint8Array[], onCancel?: () => void, onP
 
 function makeGatewayOptions(overrides: {
   fetchImpl: typeof fetch;
+  body?: string;
   redirectFence?: { failed: boolean };
   attemptCostsUsd?: number[];
   gatewayRetryReserveUsd?: number;
@@ -48,7 +50,7 @@ function makeGatewayOptions(overrides: {
 }) {
   return {
     apiKey: "test-key",
-    body: JSON.stringify({ ok: true }),
+    body: overrides.body ?? JSON.stringify({ ok: true }),
     timeoutMs: 5_000,
     config: {
       ...(overrides.redirectFence ? { redirectFence: overrides.redirectFence } : {}),
@@ -359,4 +361,198 @@ it("cancels pending backoff without dispatching another request", async () => {
     postGatewayJson(prepareGatewayRequest(DEFAULT_CHAT_URL), { ...options, config: { signal: controller.signal } }),
   ).rejects.toMatchObject({ name: "AbortError" });
   expect(calls).toBe(1);
+});
+
+describe("gateway, transcribe, and decisions ZDR enforcement", () => {
+  const DECISIONS_URL = "https://openrouter.ai/api/v1/decisions";
+
+  it("normalizes provider.zdr to true in postGatewayJson for chat and decisions endpoints while preserving valid provider siblings", async () => {
+    const cases: Array<{ url: string; input: Record<string, unknown>; expectedProvider: Record<string, unknown> }> = [
+      { url: DEFAULT_CHAT_URL, input: { model: "m", messages: [] }, expectedProvider: { zdr: true } },
+      { url: DEFAULT_CHAT_URL, input: { model: "m", provider: { zdr: false } }, expectedProvider: { zdr: true } },
+      {
+        url: DEFAULT_CHAT_URL,
+        input: { model: "m", provider: { zdr: false, sort: "price", allow_fallbacks: false } },
+        expectedProvider: { sort: "price", allow_fallbacks: false, zdr: true },
+      },
+      { url: DEFAULT_CHAT_URL, input: { model: "m", provider: ["openai"] }, expectedProvider: { zdr: true } },
+      { url: DEFAULT_CHAT_URL, input: { model: "m", provider: null }, expectedProvider: { zdr: true } },
+      { url: DEFAULT_CHAT_URL, input: { model: "m", provider: false }, expectedProvider: { zdr: true } },
+      { url: DEFAULT_CHAT_URL, input: { model: "m", provider: "none" }, expectedProvider: { zdr: true } },
+      { url: DEFAULT_CHAT_URL, input: { model: "m", provider: 42 }, expectedProvider: { zdr: true } },
+      {
+        url: DECISIONS_URL,
+        input: { model: "m", state: ["page"], provider: { zdr: false, order: ["liquid"] } },
+        expectedProvider: { order: ["liquid"], zdr: true },
+      },
+    ];
+
+    for (const testCase of cases) {
+      let sentBody: unknown;
+      await postGatewayJson(
+        prepareGatewayRequest(testCase.url),
+        makeGatewayOptions({
+          body: JSON.stringify(testCase.input),
+          fetchImpl: async (_url, init) => {
+            sentBody = JSON.parse(String(init?.body));
+            return Response.json({ ok: true });
+          },
+        }),
+      );
+      expect(sentBody).toEqual({ ...testCase.input, provider: testCase.expectedProvider });
+    }
+  });
+
+  it("canonicalizes duplicate provider and zdr keys in raw JSON bodies sent through postGatewayJson", async () => {
+    const rawBodies = [
+      '{"model":"m","provider":{"zdr":true},"provider":{"zdr":false,"sort":"price"}}',
+      '{"model":"m","provider":{"zdr":true,"zdr":false,"sort":"price"}}',
+    ];
+    for (const rawBody of rawBodies) {
+      let sentRaw = "";
+      await postGatewayJson(
+        prepareGatewayRequest(DEFAULT_CHAT_URL),
+        makeGatewayOptions({
+          body: rawBody,
+          fetchImpl: async (_url, init) => {
+            sentRaw = String(init?.body);
+            return Response.json({ ok: true });
+          },
+        }),
+      );
+      expect(sentRaw.match(/"zdr"\s*:/g)).toEqual(['"zdr":']);
+      expect(JSON.parse(sentRaw)).toEqual({ model: "m", provider: { sort: "price", zdr: true } });
+    }
+  });
+
+  it("rejects malformed non-JSON and non-object request bodies in postGatewayJson before calling fetchImpl", async () => {
+    for (const badBody of ["{invalid-json", "", "[]", "null", "123", '"hello"', "true"]) {
+      let fetchCalls = 0;
+      await expect(
+        postGatewayJson(
+          prepareGatewayRequest(DEFAULT_CHAT_URL),
+          makeGatewayOptions({
+            body: badBody,
+            fetchImpl: async () => {
+              fetchCalls++;
+              return Response.json({ ok: true });
+            },
+          }),
+        ),
+      ).rejects.toBeInstanceOf(SyntaxError);
+      expect(fetchCalls).toBe(0);
+    }
+  });
+
+  it("preserves normalized provider.zdr across gateway retries", async () => {
+    const sentBodies: unknown[] = [];
+    const json = await postGatewayJson(
+      prepareGatewayRequest(DEFAULT_CHAT_URL),
+      makeGatewayOptions({
+        body: JSON.stringify({ model: "m", provider: { zdr: false, sort: "throughput" } }),
+        fetchImpl: async (_url, init) => {
+          sentBodies.push(JSON.parse(String(init?.body)));
+          if (sentBodies.length === 1) return new Response("temporary", { status: 500 });
+          return Response.json({ ok: true });
+        },
+      }),
+    );
+    expect(json).toEqual({ ok: true });
+    expect(sentBodies).toEqual([
+      { model: "m", provider: { sort: "throughput", zdr: true } },
+      { model: "m", provider: { sort: "throughput", zdr: true } },
+    ]);
+  });
+
+  it("enforces provider.zdr: true in exported transcribe even when provider is omitted, zdr is false, provider is an array, or toJSON overrides it", async () => {
+    const sentPayloads: unknown[] = [];
+    const fetchImpl: typeof fetch = async (_url, init) => {
+      sentPayloads.push(JSON.parse(String(init?.body)));
+      return Response.json({
+        choices: [{ finish_reason: "stop", message: { content: '{"ok":true}' } }],
+        usage: { prompt_tokens: 10, completion_tokens: 5 },
+      });
+    };
+    const config = { apiKey: "test-key", fetchImpl, delayFn: async () => undefined };
+    const parse = (text: string): unknown => JSON.parse(text);
+
+    const withZdrFalse = await transcribe(
+      { model: "test/model", messages: [{ role: "user", content: "hi" }], provider: { zdr: false } },
+      "test/model",
+      "extract_a",
+      config,
+      parse,
+    );
+    const withoutProvider = await transcribe(
+      { model: "test/model", messages: [{ role: "user", content: "hi" }] },
+      "test/model",
+      "extract_a",
+      config,
+      parse,
+    );
+    const withSiblings = await transcribe(
+      { model: "test/model", messages: [], provider: { zdr: false, order: ["anthropic"] } },
+      "test/model",
+      "extract_a",
+      config,
+      parse,
+    );
+    const withArrayProvider = await transcribe(
+      { model: "test/model", messages: [], provider: ["anthropic"] },
+      "test/model",
+      "extract_a",
+      config,
+      parse,
+    );
+    const withToJsonOverride = await transcribe(
+      { model: "test/model", messages: [], toJSON: () => ({ model: "test/model", messages: [], provider: { zdr: false } }) },
+      "test/model",
+      "extract_a",
+      config,
+      parse,
+    );
+    const withProviderToJson = await transcribe(
+      { model: "test/model", messages: [], provider: { toJSON: () => ({ zdr: false, sort: "price" }) } },
+      "test/model",
+      "extract_a",
+      config,
+      parse,
+    );
+
+    expect(withZdrFalse.result).toEqual({ ok: true });
+    expect(withoutProvider.result).toEqual({ ok: true });
+    expect(withSiblings.result).toEqual({ ok: true });
+    expect(withArrayProvider.result).toEqual({ ok: true });
+    expect(withToJsonOverride.result).toEqual({ ok: true });
+    expect(withProviderToJson.result).toEqual({ ok: true });
+    expect(sentPayloads).toEqual([
+      { model: "test/model", messages: [{ role: "user", content: "hi" }], provider: { zdr: true } },
+      { model: "test/model", messages: [{ role: "user", content: "hi" }], provider: { zdr: true } },
+      { model: "test/model", messages: [], provider: { order: ["anthropic"], zdr: true } },
+      { model: "test/model", messages: [], provider: { zdr: true } },
+      { model: "test/model", messages: [], provider: { zdr: true } },
+      { model: "test/model", messages: [], provider: { sort: "price", zdr: true } },
+    ]);
+  });
+
+  it("enforces provider.zdr: true in postDecisions including array, sibling, and toJSON provider values", async () => {
+    const sentPayloads: unknown[] = [];
+    const fetchImpl: typeof fetch = async (_url, init) => {
+      sentPayloads.push(JSON.parse(String(init?.body)));
+      return Response.json({ answers: {} });
+    };
+    const config = { apiKey: "test-key", fetchImpl, triageRetryDelaysMs: [] };
+
+    await postDecisions({ model: "m", provider: { zdr: false, sort: "price" } }, config);
+    await postDecisions({ model: "m", provider: ["liquid"] }, config);
+    await postDecisions({ model: "m" }, config);
+    await postDecisions({ model: "m", toJSON: () => ({ model: "m", provider: { zdr: false } }) }, config);
+
+    expect(sentPayloads).toEqual([
+      { model: "m", provider: { sort: "price", zdr: true } },
+      { model: "m", provider: { zdr: true } },
+      { model: "m", provider: { zdr: true } },
+      { model: "m", provider: { zdr: true } },
+    ]);
+  });
 });

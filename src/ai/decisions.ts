@@ -1,4 +1,4 @@
-import { type GatewayAuthConfig, postGatewayJson, prepareGatewayRequest } from "./gateway.js";
+import { type GatewayAuthConfig, postGatewayJson, prepareGatewayRequest, withProviderZdr } from "./gateway.js";
 import { nowMs } from "./telemetry.js";
 
 const DEFAULT_DECISIONS_URL = "https://openrouter.ai/api/v1/decisions";
@@ -30,8 +30,7 @@ interface DecisionsCallResult {
 
 export async function postDecisions(body: Record<string, unknown>, config: DecisionsClientConfig): Promise<DecisionsCallResult> {
   const prepared = prepareGatewayRequest(DEFAULT_DECISIONS_URL);
-  const existingProvider = body.provider && typeof body.provider === "object" ? body.provider : {};
-  const serialized = JSON.stringify({ ...body, provider: { ...existingProvider, zdr: true } });
+  const serialized = JSON.stringify(withProviderZdr(body));
   const timeoutMs = config.timeoutMs ?? 20_000;
   const delays = config.triageRetryDelaysMs ?? DEFAULT_TRIAGE_RETRY_DELAYS_MS;
   const started = nowMs();
