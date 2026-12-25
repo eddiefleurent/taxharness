@@ -9,7 +9,17 @@ import {
 } from "../../src/security/limits.js";
 import { app, type Env } from "../../src/server/app.js";
 import { quietExpectedErrorLogs } from "../helpers/expected-error-logs.js";
-import { CSV, filesForm, ingestPost, JSON_PATHS, jsonPost, paddedJson, spyFetch, VALID_INPUT } from "../helpers/hardening-harness.js";
+import {
+  appendMinimalXref,
+  CSV,
+  filesForm,
+  ingestPost,
+  JSON_PATHS,
+  jsonPost,
+  paddedJson,
+  spyFetch,
+  VALID_INPUT,
+} from "../helpers/hardening-harness.js";
 import { makeZip } from "../helpers/import-fixtures.js";
 import { runAsyncProperty } from "../helpers/property-harness.js";
 import { defaultSyntheticStateTemplate, defaultSyntheticTemplate } from "../helpers/synthetic-templates.js";
@@ -92,7 +102,8 @@ describe("API hardening: body, upload and page caps", () => {
             expect(response.status).toBe(413);
             expect(await response.json()).toEqual({ error: "too_many_pages" });
           } else {
-            const pdf = (count: number): string => `%PDF-1.4\n${"<< /Type /Page >>\n".repeat(count)}<< /Type /Pages >>\n`;
+            const pdf = (count: number): Uint8Array<ArrayBuffer> =>
+              appendMinimalXref([`%PDF-1.4\n${"<< /Type /Page >>\n".repeat(count)}<< /Type /Pages >>\n`]);
             response = await ingestPost(
               filesForm([
                 { name: "a.pdf", content: pdf(INGEST_MAX_PAGES - 1) },

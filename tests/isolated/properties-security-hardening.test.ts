@@ -30,7 +30,7 @@ import {
 } from "../../src/security/pdf-preflight.js";
 import { unlockLocalPdf } from "../../src/security/pdf-unlock.js";
 import { photoPage } from "../../src/ui/upload/photo-page.js";
-import { ascii, concatBytes, decoyPreflightCase, encodeAscii85, encodeAsciiHex } from "../helpers/hardening-harness.js";
+import { appendMinimalXref, ascii, concatBytes, decoyPreflightCase, encodeAscii85, encodeAsciiHex } from "../helpers/hardening-harness.js";
 import { runAsyncProperty, runProperty } from "../helpers/property-harness.js";
 
 describe("PDF preflight XRef, stream, header, and page size bounds", () => {
@@ -71,9 +71,9 @@ describe("PDF preflight XRef, stream, header, and page size bounds", () => {
       generate: (rng) => ({ escaped: rng.bool(), padding: 1025 + rng.int(0, 512) }),
       check: async ({ escaped, padding }) => {
         const typeName = escaped ? "/Obj#53tm" : "/ObjStm";
-        const corruptStreamPdf = ascii(
-          `%PDF-1.5\n1 0 obj\n<< /Type ${typeName} /N 1 /First 0 /Filter /FlateDecode /Length 9 >>\nstream\nnot-zlib!\nendstream\nendobj\n%%EOF\n`,
-        );
+        const corruptStreamPdf = appendMinimalXref([
+          `%PDF-1.5\n1 0 obj\n<< /Type ${typeName} /N 1 /First 0 /Filter /FlateDecode /Length 9 >>\nstream\nnot-zlib!\nendstream\nendobj\n`,
+        ]);
         await expect(countPdfPagesAsync(corruptStreamPdf)).rejects.toBeInstanceOf(PdfPageCountError);
         await expect(countPdfPagesAsync(corruptStreamPdf)).rejects.toMatchObject({ reason: "unreadable" });
         await expect(openNativePdf(corruptStreamPdf, 10)).rejects.toMatchObject({ reason: "unreadable" });
@@ -111,7 +111,7 @@ describe("PDF preflight XRef, stream, header, and page size bounds", () => {
       `<< /Type /ObjStm % >>\n /N 1 /First 0 /Filter /FlateDecode /Length ${bomb.length} >>`,
     ];
     for (const dict of cases) {
-      const pdf = concatBytes([ascii(`%PDF-1.5\n1 0 obj\n${dict}\nstream\n`), bomb, ascii("\nendstream\nendobj\n%%EOF\n")]);
+      const pdf = appendMinimalXref([ascii(`%PDF-1.5\n1 0 obj\n${dict}\nstream\n`), bomb, ascii("\nendstream\nendobj\n")]);
       await expect(countPdfPagesAsync(pdf)).rejects.toMatchObject({ reason: "too_large" });
       await expect(openNativePdf(pdf, 10)).rejects.toMatchObject({ reason: "too_large" });
     }
@@ -130,12 +130,12 @@ describe("PDF preflight XRef, stream, header, and page size bounds", () => {
 
   it("Property H2e: decoy % stream comments, invalid stream EOLs, and malformed ObjStm dicts fail closed", async () => {
     const bomb = deflateSync(new Uint8Array(INGEST_MAX_PDF_STREAM_BYTES + 64 * 1024));
-    const decoyCommentBomb = concatBytes([
+    const decoyCommentBomb = appendMinimalXref([
       ascii(
         `%PDF-1.5\n1 0 obj\n<< /Type /ObjStm /N 1 /First 0 /Filter /FlateDecode /Length ${bomb.length} >>\n% stream\n% decoy\n% endstream\nstream\n`,
       ),
       bomb,
-      ascii("\nendstream\nendobj\n%%EOF\n"),
+      ascii("\nendstream\nendobj\n"),
     ]);
     await expect(countPdfPagesAsync(decoyCommentBomb)).rejects.toMatchObject({ reason: "too_large" });
     await expect(openNativePdf(decoyCommentBomb, 10)).rejects.toMatchObject({ reason: "too_large" });
@@ -156,10 +156,10 @@ describe("PDF preflight XRef, stream, header, and page size bounds", () => {
   it("Property H2f: chained deflate bombs and indirect, unsupported, or overly deep /Filter values fail closed", async () => {
     const doubleBomb = deflateSync(deflateSync(new Uint8Array(INGEST_MAX_PDF_STREAM_BYTES + 64 * 1024)));
     for (const filterExpr of ["[/FlateDecode /FlateDecode]", "[/Fl /FlateDecode]"]) {
-      const pdf = concatBytes([
+      const pdf = appendMinimalXref([
         ascii(`%PDF-1.5\n1 0 obj\n<< /Type /ObjStm /N 1 /First 0 /Filter ${filterExpr} /Length ${doubleBomb.length} >>\nstream\n`),
         doubleBomb,
-        ascii("\nendstream\nendobj\n%%EOF\n"),
+        ascii("\nendstream\nendobj\n"),
       ]);
       await expect(countPdfPagesAsync(pdf)).rejects.toMatchObject({ reason: "too_large" });
       await expect(openNativePdf(pdf, 10)).rejects.toMatchObject({ reason: "too_large" });
@@ -188,14 +188,14 @@ describe("PDF preflight XRef, stream, header, and page size bounds", () => {
   it("Property H2g: valid multi-stage deflate, /Fl, /Filter [], hex strings, and escaped-paren metadata pass preflight", async () => {
     const doubleSmall = deflateSync(deflateSync(ascii("1 0 << /Type /Catalog >>")));
     const validPreflightCases = [
-      concatBytes([
+      appendMinimalXref([
         ascii(
           `%PDF-1.5\n1 0 obj\n<< /Type /ObjStm /Note (a \\( (>>) \\) \\\\) /ID <ABCD>/Filter [/FlateDecode /Fl] /Length ${doubleSmall.length} >>\r\nstream\r\n`,
         ),
         doubleSmall,
-        ascii("\r\nendstream\r\nendobj\n%%EOF\n"),
+        ascii("\r\nendstream\r\nendobj\n"),
       ]),
-      ascii(`%PDF-1.5\n1 0 obj\n<< /Type /ObjStm /Filter [] /ID <ABCD>>>\nstream\n1 0 << >>\nendstream\nendobj\n%%EOF\n`),
+      appendMinimalXref([`%PDF-1.5\n1 0 obj\n<< /Type /ObjStm /Filter [] /ID <ABCD>>>\nstream\n1 0 << >>\nendstream\nendobj\n`]),
     ];
     for (const pdf of validPreflightCases) {
       await expect(preflightPdfBytes(pdf, 1_000_000)).resolves.toEqual({ compressed: true });
@@ -227,12 +227,12 @@ describe("PDF preflight XRef, stream, header, and page size bounds", () => {
       small,
       ascii("\nendstream\nendobj\n%%EOF\n"),
     ]);
-    const indirectLengthObjStm = concatBytes([
+    const indirectLengthObjStm = appendMinimalXref([
       ascii(
         `%PDF-1.5\n9 0 obj\n${small.length}\nendobj\n1 0 obj\n<< /Type /ObjStm /N 1 /First 0 /Filter /FlateDecode /Length 9 0 R >>\nstream\n`,
       ),
       small,
-      ascii("\nendstream\nendobj\n%%EOF\n"),
+      ascii("\nendstream\nendobj\n"),
     ]);
     for (const pdf of [indirectObjStmBomb, indirectXRef]) {
       await expect(countPdfPagesAsync(pdf)).rejects.toMatchObject({ reason: "too_complex" });
@@ -254,16 +254,19 @@ describe("PDF preflight XRef, stream, header, and page size bounds", () => {
       });
     });
     expect(Buffer.from(embeddedEndstreamBomb).includes(ascii("endstream"))).toBe(true);
-    const embeddedEndstreamPdf = concatBytes([
+    const embeddedEndstreamPdf = appendMinimalXref([
       ascii(`%PDF-1.5\n1 0 obj\n<< /Type /ObjStm /N 1 /First 0 /Filter /FlateDecode /Length ${embeddedEndstreamBomb.length} >>\nstream\n`),
       embeddedEndstreamBomb,
-      ascii("\nendstream\nendobj\n%%EOF\n"),
+      ascii("\nendstream\nendobj\n"),
     ]);
     await expect(countPdfPagesAsync(embeddedEndstreamPdf)).rejects.toMatchObject({ reason: "too_large" });
     await expect(openNativePdf(embeddedEndstreamPdf, 10)).rejects.toMatchObject({ reason: "too_large" });
 
-    const benignIndirectTypeMeta = ascii(
-      "%PDF-1.4\n% /Type 1 0 R\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R /Note (/Type 1 0 R) /Extra << /Type 1 0 R >> >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n",
+    const benignIndirectTypeMeta = appendMinimalXref(
+      [
+        "%PDF-1.4\n% /Type 1 0 R\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R /Note (/Type 1 0 R) /Extra << /Type 1 0 R >> >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>\nendobj\n",
+      ],
+      "/Root 1 0 R",
     );
     expect(await countPdfPagesAsync(benignIndirectTypeMeta)).toBe(1);
     expect((await openNativePdf(benignIndirectTypeMeta, 10)).pageCount).toBe(1);
@@ -319,10 +322,10 @@ describe("PDF preflight XRef, stream, header, and page size bounds", () => {
       return cur;
     })();
     const wrapStream = (dict: string, body: Uint8Array) =>
-      concatBytes([
+      appendMinimalXref([
         ascii(`%PDF-1.4\n1 0 obj\n<< ${dict} /Length ${body.byteLength} >>\nstream\n`),
         body,
-        ascii("\nendstream\nendobj\n%%EOF\n"),
+        ascii("\nendstream\nendobj\n"),
       ]);
 
     const sampled = wrapStream("/FunctionType 0 /Size [255] /Filter /FlateDecode", concatBytes([small, ascii("\n")]));
@@ -367,10 +370,10 @@ describe("PDF preflight XRef, stream, header, and page size bounds", () => {
   it("Property H2l: /Subtype /Image dimension bounds, valid DCTDecode scans, and encrypted unlock preflight", async () => {
     const fakeJpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
     const imagePdf = (dict: string, body: Uint8Array = fakeJpeg, extraObjs = "") =>
-      concatBytes([
+      appendMinimalXref([
         ascii(`%PDF-1.4\n${extraObjs}1 0 obj\n<< /Type /XObject /Subtype /Image ${dict} /Length ${body.byteLength} >>\nstream\n`),
         body,
-        ascii("\nendstream\nendobj\n%%EOF\n"),
+        ascii("\nendstream\nendobj\n"),
       ]);
 
     const bomb33 = new Uint8Array(deflateSync(new Uint8Array(33 * 1024 * 1024)));
@@ -404,7 +407,7 @@ describe("PDF preflight XRef, stream, header, and page size bounds", () => {
       `9 0 obj\n${INGEST_MAX_PDF_IMAGE_DIMENSION + 1}\nendobj\n`,
     );
     const multiImagePdf = (dims: ReadonlyArray<readonly [number, number]>) =>
-      concatBytes([
+      appendMinimalXref([
         ascii("%PDF-1.4\n"),
         ...dims.flatMap(([w, h], i) => [
           ascii(
@@ -413,7 +416,6 @@ describe("PDF preflight XRef, stream, header, and page size bounds", () => {
           fakeJpeg,
           ascii("\nendstream\nendobj\n"),
         ]),
-        ascii("%%EOF\n"),
       ]);
     const maxTiles = Math.floor(INGEST_MAX_PDF_TOTAL_IMAGE_PIXELS / 4_000_000);
     const tiles = Array.from({ length: maxTiles }, () => [2000, 2000] as const);

@@ -16,6 +16,7 @@ import { dispatchWorkspaceTool } from "../../src/mcp/workspace/tools.js";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { buildReturnProvenance, calculateReturn } from "../../src/tax/engine.js";
 import { analyzeReturnGaps, form1040LineLabels } from "../../src/tax/index.js";
+import { appendMinimalXref } from "../helpers/hardening-harness.js";
 
 type Change = { scope?: string; form?: string; line?: string; field?: string; code?: string; deltaCents: number };
 type Diff = {
@@ -497,7 +498,7 @@ describe("local taxharness_second_opinion packetPdfPath", () => {
     const encryptedPath = join(dir, "jane-doe-encrypted.pdf");
     writeFileSync(encryptedPath, await makeTestPdf({ taxpayerName: "Jane Doe" }, true));
     const corruptPath = join(dir, "jane-doe-corrupt.pdf");
-    writeFileSync(corruptPath, "%PDF-1.7\ncorrupt");
+    writeFileSync(corruptPath, appendMinimalXref(["%PDF-1.7\ncorrupt\n"]));
 
     const cases: Array<[string, string]> = [
       [flatPath, "flat_or_non_acroform"],

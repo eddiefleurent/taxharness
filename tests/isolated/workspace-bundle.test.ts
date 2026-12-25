@@ -119,7 +119,7 @@ describe("workspace production bundle boundary", () => {
       const { VITEST: _vitest, VITEST_POOL_ID: _poolId, VITEST_WORKER_ID: _workerId, ...prodEnv } = process.env;
       const result = spawnSync(
         process.execPath,
-        [viteBin, "build", "--config", configPath, "--outDir", outDir, "--sourcemap", "--bypass-lock"],
+        [viteBin, "build", "--config", configPath, "--outDir", outDir, "--sourcemap", "hidden", "--bypass-lock"],
         { cwd: ROOT, env: { ...prodEnv, NODE_ENV: "production" }, encoding: "utf8" },
       );
       const combinedOutput = `${result.stdout ?? ""}\n${result.stderr ?? ""}`;

@@ -37,7 +37,6 @@ const OBJ_WORD = Uint8Array.from("obj", (c) => c.charCodeAt(0));
 const STREAM_WORD = Uint8Array.from("stream", (c) => c.charCodeAt(0));
 const PDF_HEADER_WORD = Uint8Array.from("%PDF-", (c) => c.charCodeAt(0));
 const MAX_XREF_SECTIONS = 1024;
-const STARTXREF_SEARCH_WINDOW = 65536;
 const LT = 0x3c;
 
 function matchesKeyword(bytes: Uint8Array, offset: number, word: Uint8Array): boolean {
@@ -108,8 +107,7 @@ function findStartXrefOffset(
   scanBudget: ScanBudget,
   onTooComplex: () => never,
 ): number | null {
-  const minPos = Math.max(0, bytes.length - STARTXREF_SEARCH_WINDOW);
-  for (let i = bytes.length - STARTXREF_WORD.length; i >= minPos; i--) {
+  for (let i = bytes.length - STARTXREF_WORD.length; i >= 0; i--) {
     if (bytes[i] !== STARTXREF_WORD[0]) continue;
     if (!matchesKeyword(bytes, i, STARTXREF_WORD)) continue;
     if (isOffsetInRanges(i, excluded)) continue;
@@ -287,7 +285,7 @@ export async function validateXrefStreamOffsets(options: ValidateXrefOptions): P
   const rowBudget: ScanBudget = { remaining: Math.max(maxEntries * 4, bytes.length) };
   const decodedBudget: ScanBudget = { remaining: maxStreamBytes * 4 };
   const startXref = findStartXrefOffset(bytes, excluded, scanBudget, onTooComplex);
-  if (startXref === null) return;
+  if (startXref === null) return onTooComplex();
   const headerOffset = findPdfHeaderOffset(bytes);
   const offsetShifts = headerOffset > 0 ? [0, headerOffset] : [0];
   const queue: number[] = [startXref];
@@ -346,9 +344,10 @@ export async function validateXrefStreamOffsets(options: ValidateXrefOptions): P
   const seenDictStarts = new Set<number>();
   for (const offset of liveOffsets) {
     if (isOffsetInRanges(offset, excluded)) onTooComplex();
-    if (offset < 0 || offset >= bytes.length) continue;
+    if (offset < 0 || offset >= bytes.length) onTooComplex();
     const afterObj = parseIndirectObjHeader(bytes, offset, scanBudget, onTooComplex);
-    if (afterObj < 0 || seenAfterObj.has(afterObj)) continue;
+    if (afterObj < 0) onTooComplex();
+    if (seenAfterObj.has(afterObj)) continue;
     seenAfterObj.add(afterObj);
     const dictStart = skipWsBounded(bytes, afterObj, scanBudget, onTooComplex);
     if (bytes[dictStart] !== LT || bytes[dictStart + 1] !== LT) continue;
