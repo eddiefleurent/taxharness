@@ -227,6 +227,24 @@ describe("WA part-year and multi-state capital gains excise tax (RCW 82.87.040 /
     expect(waRatio?.taxableIncomeCents).toBe(d(122_000));
     expect(waRatio?.totalTaxCents).toBe(d(8_540));
 
+    const ratioBelowThresholdUnconfirmed = calculateReturn({
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "WA",
+      roundingMode: "cents",
+      w2s: [w2("w-ca", "CA", d(100_000)), w2("w-wa", "WA", d(100_000))],
+      capitalLots: [ltLot("lt-400k", d(400_000))],
+      partYearStates: [
+        { state: "CA", residency: "part_year", apportionmentRatio: 0.5 },
+        { state: "WA", residency: "part_year", apportionmentRatio: 0.5 },
+      ],
+    });
+    expect(ratioBelowThresholdUnconfirmed.invariants).toEqual([]);
+    const waRatioBelow = ratioBelowThresholdUnconfirmed.stateReturns?.find((r) => r.code === "WA");
+    expect(waRatioBelow?.totalTaxCents).toBe(0);
+    expect(waRatioBelow?.warnings.map((w) => w.code)).not.toContain("WA_CAPITAL_GAINS_EXCISE_TAX");
+    expect(ratioBelowThresholdUnconfirmed.warnings.map((w) => w.code)).not.toContain("WA_CAPITAL_GAINS_EXCISE_TAX");
+
     const withCarryforward = calculateReturn({
       taxYear: 2025,
       filingStatus: "single",

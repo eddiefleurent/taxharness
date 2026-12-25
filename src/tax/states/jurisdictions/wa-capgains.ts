@@ -212,11 +212,9 @@ export const WA_STATE_MODULE: StateModule<"WA"> = {
           const partWarnings = waCapitalGainsWarningsFor(scoped, partWa);
           const partWarningCodes = new Set(partWarnings.map((w) => w.code));
           const residentWarningCodes = new Set(waCapitalGainsWarningsFor(scoped, wa).map((w) => w.code));
-          const excludeResidentWarningCodes = hasExplicitLtcg
-            ? (["WA_CAPITAL_GAINS_EXCISE_TAX", "WA_CAPITAL_GAINS_MFS_DEDUCTION_SHARED"] as const).filter(
-                (code) => residentWarningCodes.has(code) && !partWarningCodes.has(code),
-              )
-            : [];
+          const excludeResidentWarningCodes = (["WA_CAPITAL_GAINS_EXCISE_TAX", "WA_CAPITAL_GAINS_MFS_DEDUCTION_SHARED"] as const).filter(
+            (code) => residentWarningCodes.has(code) && !partWarningCodes.has(code),
+          );
           const addedWarnings = partWarnings.filter((w) => !residentWarningCodes.has(w.code));
           return {
             formName: "Washington Capital Gains Excise Tax Return",
