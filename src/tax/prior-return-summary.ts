@@ -304,6 +304,8 @@ export function parsePriorYear1040Text(
   const interest = valueAfter(text, /\bline\s*2b\b(?:\s+taxable interest|\s*[:|])|\btaxable interest\b/i);
   const retirement = valueAfter(text, /\bline\s*[45][ab]\b(?:\s+[^\d:|]*|\s*[:|])|\b(?:ira distributions|pensions and annuities)\b/i);
   const carry = (label: RegExp): number => Math.abs(valueAfter(text, label) ?? 0);
+  const shortTermLossCarryforwardCents = carry(/\bshort[ -]term (?:capital )?loss carry(?:over|forward)\b/i);
+  const longTermLossCarryforwardCents = carry(/\blong[ -]term (?:capital )?loss carry(?:over|forward)\b/i);
   const summary: PriorYearReturnSummary = {
     source: "form_1040_text",
     ...(priorTaxYear !== undefined ? { priorTaxYear } : {}),
@@ -311,12 +313,16 @@ export function parsePriorYear1040Text(
     ...(dependentCount !== undefined ? { dependentCount } : {}),
     ...(agi !== undefined ? { agiCents: agi } : {}),
     ...(totalTax !== undefined && totalTax >= 0 ? { totalTaxCents: totalTax } : {}),
-    shortTermLossCarryforwardCents: carry(/\bshort[ -]term (?:capital )?loss carry(?:over|forward)\b/i),
-    longTermLossCarryforwardCents: carry(/\blong[ -]term (?:capital )?loss carry(?:over|forward)\b/i),
+    shortTermLossCarryforwardCents,
+    longTermLossCarryforwardCents,
     qbiLossCarryforwardCents: carry(/\b(?:qbi|qualified business income) loss carry(?:over|forward)\b/i),
     charitableCarryoverCents: carry(/\bcharitable (?:contribution )?carry(?:over|forward)\b/i),
     detectedPayers: detectPayers(text),
-    hadBrokerage: /\b(?:schedule\s*d|form\s*8949|1099\s*-\s*b|schedule\s*b[^\n]*dividends)\b/i.test(text) || (capital ?? 0) > 0,
+    hadBrokerage:
+      /\b(?:schedule\s*d|form\s*8949|1099\s*-\s*b|schedule\s*b[^\n]*dividends)\b/i.test(text) ||
+      (capital ?? 0) !== 0 ||
+      shortTermLossCarryforwardCents > 0 ||
+      longTermLossCarryforwardCents > 0,
     hadBankInterest: /\bschedule\s*b[^\n]*interest\b/i.test(text) || (interest ?? 0) > 0,
     hadSideGig: /\b(?:schedule\s*c|1099\s*-\s*nec)\b/i.test(text),
     hadRetirement: /\b1099\s*-\s*r\b/i.test(text) || (retirement !== undefined && retirement !== 0),

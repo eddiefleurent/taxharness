@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
-import { applyPriorReturnSummaryToInput, isPriorYear1040Text, parsePriorYear1040Text } from "../../src/tax/prior-return-summary.js";
+import {
+  applyPriorReturnSummaryToInput,
+  isPriorYear1040Text,
+  normalizePriorSummary,
+  parsePriorYear1040Text,
+  priorSummaryToDiffContext,
+} from "../../src/tax/prior-return-summary.js";
+import { buildMissingDocRadar } from "../../src/tax/quick-check-sections.js";
 import { runProperty } from "../helpers/property-harness.js";
 
 function parsed(text: string) {
@@ -191,5 +198,47 @@ describe("prior year return summary", () => {
     const merged = applyPriorReturnSummaryToInput(populated, incoming);
     expect(merged.priorShortTermLossCarryforwardCents).toBe(50_000);
     expect(merged.form2210).toEqual({ priorYearTaxCents: 99_000, priorYearAgiCents: 400_000 });
+  });
+
+  it("property: sets hadBrokerage and brokerage radar for nonzero Line 7 losses/gains and capital-loss carryforwards without Schedule D", () => {
+    const formatAmount = (cents: number, form: "negative" | "paren" | "plain") => {
+      const text = `${Math.floor(cents / 100).toLocaleString("en-US")}.${String(cents % 100).padStart(2, "0")}`;
+      if (form === "negative") return `-${text}`;
+      if (form === "paren") return `(${text})`;
+      return text;
+    };
+    runProperty({
+      name: "prior-1040-had-brokerage-capital-losses",
+      runs: 80,
+      baseSeed: 1040_7001,
+      generate: (rng) => ({
+        mode: rng.pick(["loss_neg", "loss_paren", "gain", "zero", "absent", "st_carry", "lt_carry"] as const),
+        cents: rng.int(100, 5_000_000),
+        carryForm: rng.pick(["negative", "paren", "plain"] as const),
+      }),
+      check: ({ mode, cents, carryForm }) => {
+        const lines = ["2024 Form 1040", "Line 11: 120,000.00", "Line 24: 18,000.00"];
+        if (mode === "loss_neg") lines.push(`Line 7: ${formatAmount(cents, "negative")}`);
+        if (mode === "loss_paren") lines.push(`Line 7: ${formatAmount(cents, "paren")}`);
+        if (mode === "gain") lines.push(`Line 7: ${formatAmount(cents, "plain")}`);
+        if (mode === "zero") lines.push("Line 7: 0.00");
+        if (mode === "st_carry") lines.push(`Short-term capital loss carryover: ${formatAmount(cents, carryForm)}`);
+        if (mode === "lt_carry") lines.push(`Long-term capital loss carryforward: ${formatAmount(cents, carryForm)}`);
+        const expected = mode !== "zero" && mode !== "absent";
+        const { summary } = parsed(lines.join("\n"));
+        expect(summary.hadBrokerage).toBe(expected);
+        const brokerage = buildMissingDocRadar({ taxYear: 2025 }, priorSummaryToDiffContext(summary)).find((c) => c.id === "brokerage");
+        expect(brokerage?.priorYearHad).toBe(expected);
+      },
+    });
+    const { summary: combined } = parsed(
+      "2024 Form 1040\nLine 7: -3,000.00\nLine 11: 95,000.00\nLong-term capital loss carryforward: 15,000.00",
+    );
+    expect(combined.hadBrokerage).toBe(true);
+    expect(combined.longTermLossCarryforwardCents).toBe(1_500_000);
+    expect(
+      buildMissingDocRadar({ taxYear: 2025 }, priorSummaryToDiffContext(combined)).find((c) => c.id === "brokerage")?.priorYearHad,
+    ).toBe(true);
+    expect(normalizePriorSummary({ hadBrokerage: false, longTermLossCarryforwardCents: 1_500_000 }).hadBrokerage).toBe(false);
   });
 });
