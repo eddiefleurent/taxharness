@@ -28,6 +28,10 @@ const DeferredWashSaleLotSchema = z.strictObject({
 });
 
 const PriorTaxYearSchema = z.number().int().min(2000).max(2099);
+const OriginYearSchema = z.number().int().min(1980).max(2100);
+export const MAX_DEFERRED_WASH_SALE_LOTS = 500;
+
+const RolloverWashSaleLotSchema = DeferredWashSaleLotSchema.extend({ originYear: OriginYearSchema.optional() });
 
 const FederalSummarySchema = z.object({
   taxYear: PriorTaxYearSchema.optional(),
@@ -43,7 +47,16 @@ const FederalSummarySchema = z.object({
     shortTermCapitalLossCarryforwardCents: NonNegativeCentsSchema,
     longTermCapitalLossCarryforwardCents: NonNegativeCentsSchema,
     washSaleChains: z
-      .object({ deferredBasisCarryforwardCents: NonNegativeCentsSchema, deferred: z.array(DeferredWashSaleLotSchema).max(500).optional() })
+      .object({
+        deferredBasisCarryforwardCents: NonNegativeCentsSchema,
+        deferred: z.array(DeferredWashSaleLotSchema).max(MAX_DEFERRED_WASH_SALE_LOTS).optional(),
+      })
+      .optional(),
+    washSaleRollover: z
+      .object({
+        remainingDeferredBasisCents: NonNegativeCentsSchema.optional(),
+        remaining: z.array(RolloverWashSaleLotSchema).max(MAX_DEFERRED_WASH_SALE_LOTS).optional(),
+      })
       .optional(),
   }),
 });
@@ -66,7 +79,7 @@ const SupplementalFieldsSchema = {
   traditionalIraBasisCarryforwardCents: NonNegativeCentsSchema.optional(),
   spouseForm8606BasisCarryforwardCents: NonNegativeCentsSchema.optional(),
   deferredWashSaleBasisCents: NonNegativeCentsSchema.optional(),
-  deferredWashSaleLots: z.array(DeferredWashSaleLotSchema).max(500).optional(),
+  deferredWashSaleLots: z.array(DeferredWashSaleLotSchema).max(MAX_DEFERRED_WASH_SALE_LOTS).optional(),
 };
 
 export const CarryforwardPayloadSchema = z.strictObject({
