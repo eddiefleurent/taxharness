@@ -5,7 +5,7 @@ import { calculateForm6252 } from "../../src/tax/form-6252.ts";
 import { calculateForm8824 } from "../../src/tax/form-8824.ts";
 import { calculateInvoluntaryConversion, form4684GainOffsetsFor } from "../../src/tax/involuntary-conversion.ts";
 import { applySection1045ToLots } from "../../src/tax/section-1045.ts";
-import { EQUITY_PLAN_LABEL, equityCompShortfallWarnings, section83iW2Warnings } from "../../src/tax/section-83i.ts";
+import { EQUITY_PLAN_LABEL, equityCompShortfallWarnings, equityIncomeThisYear, section83iW2Warnings } from "../../src/tax/section-83i.ts";
 
 const CONVERSION_PROPERTY_TYPES = ["principal_residence", "business_or_investment", "condemned_real_property", "other_personal"];
 const ISSUER_SOURCES = { "Issuer Inc": 1, SYM: 2, "Described stock": 3, "New Issuer Inc": 4 };
@@ -25,7 +25,38 @@ function warningCents(warnings, code) {
   return found ? centsInMessage(found.message) : -1;
 }
 
+const WINDOW_DETAILS = [
+  "has an invalid section83iElectionDate",
+  "has no readable acquisition date",
+  ") before acquiredDate (",
+  ") more than 30 days after acquiredDate (",
+];
+
+function windowWarningDetail(warnings) {
+  if (warnings.length === 0) return 0;
+  const [{ code, message }] = warnings;
+  const index = WINDOW_DETAILS.findIndex((detail) => message.includes(detail));
+  return warnings.length === 1 && code === "SECTION_83I_ELECTION_WINDOW_EXCEEDED" && index >= 0 ? 1 + index : -1;
+}
+
+function evalSection83iElection({ plan, dates }) {
+  const fact = {
+    lotId: "lot-1",
+    plan,
+    acquiredDate: dates.factAcquired ?? undefined,
+    section83iElectionDate: dates.election ?? undefined,
+    section83iInclusionDate: dates.inclusion ?? undefined,
+  };
+  const lot = { dateAcquired: dates.lotAcquired ?? undefined, dateSold: dates.sold ?? undefined };
+  const warnings = section83iW2Warnings(0, 0, [fact], new Map([["lot-1", lot.dateAcquired]]));
+  return {
+    equityIncomeThisYear: equityIncomeThisYear(fact, lot),
+    windowWarningDetail: windowWarningDetail(warnings),
+  };
+}
+
 function evalSection83i(c) {
+  if (c.dates) return evalSection83iElection(c);
   const w2 = section83iW2Warnings(c.gg, c.hh, c.facts.map((plan) => ({ plan })));
   const [rsu, espp, iso, nso, deferred] = c.shortfalls;
   const shortfall = equityCompShortfallWarnings({ rsu, espp, iso, nso, "83i": deferred });
