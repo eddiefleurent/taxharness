@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { applyNyIt203LocalFields, NY_IT203_LOCAL_FIELDS } from "../../src/export/states/ny-local-field-maps.js";
 import { d, sumSafeCents } from "../../src/tax/core/index.js";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
@@ -208,5 +209,202 @@ describe("NY local tax regressions", () => {
     expect(eligibleFixed.result.invariants).toEqual([]);
     expect(eligibleFixed.line("69")).toBe(d(16));
     expect(eligibleFixed.line("69a")).toBe(d(21) + Math.round(((d(100_000) - d(12_000)) * 2_280) / 1_000_000));
+  });
+
+  it("property: Form IT-203 part-year NYC allocates MCTMT earnings before the $50k cliff and separates lines 54a/54b from 360.1-total", () => {
+    const belowCliff = runNy({
+      taxYear: 2025,
+      filingStatus: "single",
+      roundingMode: "cents",
+      scheduleCNetProfitCents: d(260_000),
+      partYearStates: [{ state: "NY", residency: "part_year", apportionmentRatio: 0.2 }],
+      nyLocalResidency: { nycPartYearResident: true, nycMonthsResident: 3 },
+    });
+    expect(belowCliff.result.invariants).toEqual([]);
+    const nyBelow = belowCliff.result.stateReturns?.find((row) => row.code === "NY");
+    expect(nyBelow?.formName).toBe("Form IT-203");
+    expect(nyBelow?.lines.find((row) => row.line === "54a")).toBeUndefined();
+    expect(nyBelow?.lines.find((row) => row.line === "54b")).toBeUndefined();
+    const below3601 = nyBelow?.lines.find((row) => row.line === "360.1-total")?.amountCents ?? 0;
+    const belowNyc = nyBelow?.lines.find((row) => row.line === "360.1-nyc")?.amountCents ?? 0;
+    expect(below3601).toBe(belowNyc);
+    expect(nyBelow?.localTaxCents).toBe(below3601);
+
+    const halfSplit = runNy({
+      taxYear: 2025,
+      filingStatus: "single",
+      roundingMode: "cents",
+      scheduleCNetProfitCents: d(433_135),
+      partYearStates: [{ state: "NY", residency: "part_year", apportionmentRatio: 0.5 }],
+      nyLocalResidency: { nycPartYearResident: true, nycMonthsResident: 6 },
+    });
+    expect(halfSplit.result.invariants).toEqual([]);
+    const nyHalf = halfSplit.result.stateReturns?.find((row) => row.code === "NY");
+    const fedNetSe = Math.round(d(433_135) * 0.9235);
+    const allocatedNetSe = Math.round(fedNetSe * 0.5);
+    const expectedMctmt = Math.round(allocatedNetSe * 0.006);
+    expect(nyHalf?.lines.find((row) => row.line === "54a")?.amountCents).toBe(allocatedNetSe);
+    expect(nyHalf?.lines.find((row) => row.line === "54b")?.amountCents).toBe(expectedMctmt);
+    const halfNyc = nyHalf?.lines.find((row) => row.line === "360.1-nyc")?.amountCents ?? 0;
+    const half3601 = nyHalf?.lines.find((row) => row.line === "360.1-total")?.amountCents ?? 0;
+    const halfLine46 = nyHalf?.lines.find((row) => row.line === "46")?.amountCents ?? 0;
+    expect(half3601).toBe(halfNyc);
+    expect(nyHalf?.localTaxCents).toBe(sumSafeCents([half3601, expectedMctmt]));
+    expect(nyHalf?.totalTaxCents).toBe(sumSafeCents([halfLine46, nyHalf?.localTaxCents ?? 0]));
+    const exported: Record<string, string> = {};
+    if (nyHalf) applyNyIt203LocalFields(nyHalf, exported);
+    expect(exported[NY_IT203_LOCAL_FIELDS.totalLocalTaxes]).toBe(String(Math.round((nyHalf?.localTaxCents ?? 0) / 100)));
+  });
+
+  it("property: Form IT-203 enforces 2026 $150k MCTMT threshold and honors explicit MCTD net earnings overrides per spouse", () => {
+    const under2026 = runNy({
+      taxYear: 2026,
+      filingStatus: "single",
+      roundingMode: "cents",
+      scheduleCNetProfitCents: d(250_000),
+      partYearStates: [{ state: "NY", residency: "part_year", apportionmentRatio: 0.5 }],
+      nyLocalResidency: { nycPartYearResident: true, nycMonthsResident: 6 },
+    });
+    expect(under2026.result.invariants).toEqual([]);
+    const ny2026Under = under2026.result.stateReturns?.find((row) => row.code === "NY");
+    expect(ny2026Under?.lines.find((row) => row.line === "54a")).toBeUndefined();
+    expect(ny2026Under?.lines.find((row) => row.line === "54b")).toBeUndefined();
+
+    const over2026 = runNy({
+      taxYear: 2026,
+      filingStatus: "single",
+      roundingMode: "cents",
+      scheduleCNetProfitCents: d(250_000),
+      partYearStates: [{ state: "NY", residency: "part_year", apportionmentRatio: 0.5 }],
+      nyLocalResidency: { nycPartYearResident: true, nycMonthsResident: 6, mctdNetEarningsCents: d(160_000) },
+    });
+    const ny2026Over = over2026.result.stateReturns?.find((row) => row.code === "NY");
+    expect(ny2026Over?.lines.find((row) => row.line === "54a")?.amountCents).toBe(d(160_000));
+    expect(ny2026Over?.lines.find((row) => row.line === "54b")?.amountCents).toBe(Math.round(d(160_000) * 0.006));
+
+    const mfjOverride = runNy({
+      taxYear: 2025,
+      filingStatus: "mfj",
+      roundingMode: "cents",
+      scheduleCNetProfitCents: d(200_000),
+      spouseScheduleCNetProfitCents: d(200_000),
+      partYearStates: [{ state: "NY", residency: "part_year", apportionmentRatio: 0.5 }],
+      nyLocalResidency: {
+        nycPartYearResident: true,
+        nycMonthsResident: 6,
+        mctdNetEarningsCents: d(45_000),
+        spouseMctdNetEarningsCents: d(80_000),
+      },
+    });
+    const nyMfj = mfjOverride.result.stateReturns?.find((row) => row.code === "NY");
+    expect(nyMfj?.lines.find((row) => row.line === "54a")?.amountCents).toBe(d(80_000));
+    expect(nyMfj?.lines.find((row) => row.line === "54b")?.amountCents).toBe(Math.round(d(80_000) * 0.006));
+  });
+
+  it("property: Form IT-203 supports explicit mctmtZone without city residency, caps ratio at 1, and aligns zone review warning", () => {
+    const nonresidentMctmt = runNy({
+      taxYear: 2025,
+      filingStatus: "single",
+      roundingMode: "cents",
+      scheduleCNetProfitCents: d(200_000),
+      partYearStates: [{ state: "NY", residency: "nonresident", apportionmentRatio: 0.4 }],
+      nyLocalResidency: { mctmtZone: "zone1" },
+    });
+    expect(nonresidentMctmt.result.invariants).toEqual([]);
+    const nyNr = nonresidentMctmt.result.stateReturns?.find((row) => row.code === "NY");
+    const nrBase = Math.round(Math.round(d(200_000) * 0.9235) * 0.4);
+    const nrTax = Math.round(nrBase * 0.006);
+    expect(nyNr?.lines.find((row) => row.line === "360.1-total")).toBeUndefined();
+    expect(nyNr?.lines.find((row) => row.line === "54a")?.amountCents).toBe(nrBase);
+    expect(nyNr?.lines.find((row) => row.line === "54b")?.amountCents).toBe(nrTax);
+    expect(nyNr?.localTaxCents).toBe(nrTax);
+    expect(nyNr?.totalTaxCents).toBe(sumSafeCents([nyNr?.lines.find((row) => row.line === "46")?.amountCents ?? 0, nrTax]));
+    const nrFields: Record<string, string> = {};
+    if (nyNr) applyNyIt203LocalFields(nyNr, nrFields);
+    expect(nrFields[NY_IT203_LOCAL_FIELDS.totalLocalTaxes]).toBe(String(Math.round(nrTax / 100)));
+
+    const aboveOneRatio = runNy({
+      taxYear: 2025,
+      filingStatus: "single",
+      roundingMode: "cents",
+      scheduleCNetProfitCents: d(100_000),
+      partYearStates: [{ state: "NY", residency: "part_year", apportionmentRatio: 1.25 }],
+      nyLocalResidency: { mctmtZone: "zone1" },
+    });
+    const nyCapped = aboveOneRatio.result.stateReturns?.find((row) => row.code === "NY");
+    const fullNetSe = Math.round(d(100_000) * 0.9235);
+    expect(nyCapped?.lines.find((row) => row.line === "54a")?.amountCents).toBe(fullNetSe);
+    expect(nyCapped?.lines.find((row) => row.line === "54b")?.amountCents).toBe(Math.round(fullNetSe * 0.006));
+
+    const belowWithoutZone = runNy({
+      taxYear: 2025,
+      filingStatus: "single",
+      roundingMode: "cents",
+      scheduleCNetProfitCents: d(100_000),
+      partYearStates: [{ state: "NY", residency: "part_year", apportionmentRatio: 0.4 }],
+    });
+    const nyNoWarn = belowWithoutZone.result.stateReturns?.find((row) => row.code === "NY");
+    expect(nyNoWarn?.warnings.some((warning) => warning.code === "NY_MCTMT_ZONE_REVIEW")).toBe(false);
+  });
+
+  it("property: full-year NY with part-year NYC or Yonkers prorates MCTMT by city residence fraction", () => {
+    const pyNyc = runNy({
+      taxYear: 2025,
+      filingStatus: "single",
+      roundingMode: "cents",
+      scheduleCNetProfitCents: d(100_000),
+      nyLocalResidency: { nycPartYearResident: true, nycMonthsResident: 3 },
+    });
+    expect(pyNyc.result.invariants).toEqual([]);
+    expect(pyNyc.line("54a")).toBeUndefined();
+    expect(pyNyc.line("54b")).toBeUndefined();
+
+    const pyYonkers = runNy({
+      taxYear: 2025,
+      filingStatus: "single",
+      roundingMode: "cents",
+      scheduleCNetProfitCents: d(200_000),
+      nyLocalResidency: { yonkersPartYearResident: true, yonkersIncomePercentageBps: 5_000 },
+    });
+    expect(pyYonkers.result.invariants).toEqual([]);
+    const expectedBase = Math.round(Math.round(d(200_000) * 0.9235) * 0.5);
+    expect(pyYonkers.line("54a")).toBe(expectedBase);
+    expect(pyYonkers.line("54b")).toBe(Math.round(expectedBase * 0.0034));
+  });
+
+  it("property: Form IT-203 post-OSTC Yonkers adjustment reduces 360.1-yonkers, 360.1-total, and localTaxCents without altering MCTMT", () => {
+    const shared: Partial<TaxReturnInputDraft> = {
+      taxYear: 2025,
+      filingStatus: "single",
+      roundingMode: "cents",
+      scheduleCNetProfitCents: d(250_000),
+      nyLocalResidency: { yonkersPartYearResident: true, yonkersMonthsResident: 6 },
+    };
+    const withoutOstc = runNy({ ...shared, partYearStates: [{ state: "NY", residency: "part_year", stateSourceIncomeCents: d(150_000) }] });
+    const withOstc = runNy({
+      ...shared,
+      partYearStates: [
+        { state: "NY", residency: "part_year", stateSourceIncomeCents: d(150_000) },
+        { state: "NJ", residency: "nonresident", stateSourceIncomeCents: d(100_000) },
+      ],
+    });
+    expect(withoutOstc.result.invariants).toEqual([]);
+    expect(withOstc.result.invariants).toEqual([]);
+    const nyPre = withoutOstc.result.stateReturns?.find((row) => row.code === "NY");
+    const nyPost = withOstc.result.stateReturns?.find((row) => row.code === "NY");
+    const preYonkers = nyPre?.lines.find((row) => row.line === "360.1-yonkers")?.amountCents ?? 0;
+    const postYonkers = nyPost?.lines.find((row) => row.line === "360.1-yonkers")?.amountCents ?? 0;
+    const preMctmt = nyPre?.lines.find((row) => row.line === "54b")?.amountCents ?? 0;
+    const postMctmt = nyPost?.lines.find((row) => row.line === "54b")?.amountCents ?? 0;
+    const delta = nyPost?.yonkersOstcAdjustmentCents ?? 0;
+    expect(preMctmt).toBeGreaterThan(0);
+    expect(delta).toBeGreaterThan(0);
+    expect(postMctmt).toBe(preMctmt);
+    expect(nyPost?.lines.find((row) => row.line === "54a")?.amountCents).toBe(nyPre?.lines.find((row) => row.line === "54a")?.amountCents);
+    expect(postYonkers).toBe(preYonkers - delta);
+    expect(nyPre?.lines.find((row) => row.line === "360.1-total")?.amountCents).toBe(preYonkers);
+    expect(nyPost?.lines.find((row) => row.line === "360.1-total")?.amountCents).toBe(postYonkers);
+    expect(nyPre?.localTaxCents).toBe(sumSafeCents([preYonkers, preMctmt]));
+    expect(nyPost?.localTaxCents).toBe(sumSafeCents([postYonkers, postMctmt]));
   });
 });

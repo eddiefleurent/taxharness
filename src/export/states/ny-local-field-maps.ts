@@ -91,7 +91,7 @@ export function applyNyIt203LocalFields(s: StateReturnResult, text: Record<strin
     text[L.nycPartYearNetTax] = wholeDollarDigits(nycPartYear);
   }
   putIfPositive(text, L.yonkersPartYearSurcharge, stateLineCents(s, "360.1-yonkers"));
-  const localTotal = stateLineCents(s, "360.1-total") ?? s.localTaxCents;
+  const localTotal = s.localTaxCents ?? stateLineCents(s, "360.1-total");
   putIfPositive(text, L.totalLocalTaxes, localTotal);
   putIfPositive(text, L.nycWithholding, stateLineCents(s, "63"));
   putIfPositive(text, L.yonkersWithholding, stateLineCents(s, "64"));
