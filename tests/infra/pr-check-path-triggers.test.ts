@@ -2,7 +2,10 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import { filterPlanByMode } from "../../scripts/verify/pr-check.js";
+import { laneForStep } from "../../scripts/verify/pr-check-lanes.js";
 import { type PrCheckPlan, type PrCheckStepPlan, planPrCheck } from "../../scripts/verify/pr-check-plan.js";
+import { runProperty } from "../helpers/property-harness.js";
 
 const workspaces: string[] = [];
 
@@ -205,5 +208,105 @@ describe("pr-check path triggers", () => {
     });
     expect(step(statesOnly, "formal-states-txf").skipped).toBe(false);
     expect(step(statesOnly, "export-gates").skipped).toBe(false);
+  });
+
+  it("triggers formal-source-conservation on every conservation runtime surface and skips unrelated paths", () => {
+    const triggers = [
+      "formal/conservation/check-conservation.ts",
+      "formal/conservation/conservation-scenarios.ts",
+      "src/pipeline/ingest.ts",
+      "src/pipeline/dedupe.ts",
+      "src/pipeline/return-merge.ts",
+      "src/ai/native-pdf/native-pdf-statement.ts",
+      "src/ai/extracted.ts",
+      "src/ai/gateway.ts",
+      "src/redaction/tax-ids.ts",
+      "src/redaction/encoding.ts",
+      "src/security/pdf-preflight.ts",
+      "src/security/pdf-preflight-streams.ts",
+      "src/security/pdf-unlock.ts",
+      "src/security/pdf-tree.ts",
+      "src/security/document-format.ts",
+      "src/security/limits.ts",
+      "src/security/index.ts",
+      "src/parsers/txf.ts",
+      "src/parsers/amount.ts",
+      "src/parsers/row-limit.ts",
+      "src/parsers/income-identity.ts",
+      "src/parsers/index.ts",
+      "src/parsers/zip.ts",
+      "src/tax/engine.ts",
+      "src/tax/core/info-return-totals.ts",
+    ];
+    for (const file of triggers) {
+      const plan = planPrCheck({ base: "origin/main", changed: [file], root: workspace([file]) });
+      const gate = step(plan, "formal-source-conservation");
+      expect(gate.skipped, file).toBe(false);
+      expect(gate.commands, file).toEqual([{ command: "bun", args: ["scripts/verify/run-formal-z3.ts", "--spec", "source-conservation"] }]);
+      expect(filterPlanByMode(plan, "gates").steps.some((candidate) => candidate.name === "formal-source-conservation")).toBe(true);
+      expect(filterPlanByMode(plan, "tests").steps.some((candidate) => candidate.name === "formal-source-conservation")).toBe(false);
+    }
+    expect(laneForStep("formal-source-conservation")).toBe("checks");
+
+    const nonTriggers = [
+      "src/parsers/csv.ts",
+      "src/parsers/broker-csv.ts",
+      "src/parsers/excel.ts",
+      "src/security/headers.ts",
+      "src/security/loopback.ts",
+      "src/ui/App.tsx",
+      "src/mcp/server.ts",
+      "src/workspace/store.ts",
+      "src/export/reader.ts",
+      "formal/z3/state_brackets.py",
+      "docs/guide.md",
+    ];
+    for (const file of nonTriggers) {
+      const plan = planPrCheck({ base: "origin/main", changed: [file], root: workspace([file]) });
+      const gate = step(plan, "formal-source-conservation");
+      expect(gate.skipped, file).toBe(true);
+      expect(gate.commands, file).toEqual([]);
+    }
+  });
+
+  it("plans formal-source-conservation iff any conservation-surface file changed, independent of file order", () => {
+    const tagged: readonly { file: string; triggers: boolean }[] = [
+      { file: "formal/conservation/conservation-oracle.ts", triggers: true },
+      { file: "src/pipeline/broker-pdf-lifecycle.ts", triggers: true },
+      { file: "src/ai/native-pdf/native-pdf-schema.ts", triggers: true },
+      { file: "src/redaction/normalize.ts", triggers: true },
+      { file: "src/security/pdf-preflight-xref.ts", triggers: true },
+      { file: "src/security/limits.ts", triggers: true },
+      { file: "src/parsers/txf.ts", triggers: true },
+      { file: "src/parsers/amount.ts", triggers: true },
+      { file: "src/tax/core/info-return-totals.ts", triggers: true },
+      { file: "src/parsers/csv.ts", triggers: false },
+      { file: "src/security/headers.ts", triggers: false },
+      { file: "src/mcp/server.ts", triggers: false },
+      { file: "src/workspace/store.ts", triggers: false },
+      { file: "src/ui/App.tsx", triggers: false },
+      { file: "docs/guide.md", triggers: false },
+    ];
+    runProperty({
+      name: "formal-source-conservation trigger monotonicity and order independence",
+      runs: 50,
+      baseSeed: 0xc0a5_e27a,
+      generate: (rng) => {
+        const picked = tagged.filter(() => rng.bool(0.3));
+        return picked.length > 0 ? picked : [tagged[tagged.length - 1]!];
+      },
+      check: (picked) => {
+        const files = picked.map((entry) => entry.file);
+        const expectedActive = picked.some((entry) => entry.triggers);
+        const root = workspace(files);
+        const forward = step(planPrCheck({ base: "origin/main", changed: files, root }), "formal-source-conservation");
+        const reversed = step(planPrCheck({ base: "origin/main", changed: [...files].reverse(), root }), "formal-source-conservation");
+        expect(forward).toEqual(reversed);
+        expect(forward.skipped).toBe(!expectedActive);
+        expect(forward.commands).toEqual(
+          expectedActive ? [{ command: "bun", args: ["scripts/verify/run-formal-z3.ts", "--spec", "source-conservation"] }] : [],
+        );
+      },
+    });
   });
 });
