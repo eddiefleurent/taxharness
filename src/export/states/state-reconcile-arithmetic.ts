@@ -157,11 +157,19 @@ const STATE_BALANCE_CHECKS: Partial<Record<BaseOfficialStateTemplateKey, readonl
   wi_form1: [bal(WI_FORM1_FIELDS.totalPayments, WI_FORM1_FIELDS.totalTax, WI_FORM1_FIELDS.refund, WI_FORM1_FIELDS.amountOwed)],
 };
 
+function isTemplateKey(
+  descriptors: Record<BaseOfficialStateTemplateKey, StateReconciliationDescriptor>,
+  key: string,
+): key is BaseOfficialStateTemplateKey {
+  return Object.hasOwn(descriptors, key);
+}
+
 export function attachArithmeticChecks(
   descriptors: Record<BaseOfficialStateTemplateKey, StateReconciliationDescriptor>,
 ): Record<BaseOfficialStateTemplateKey, StateReconciliationDescriptor> {
   const out = { ...descriptors };
-  for (const key of Object.keys(out) as BaseOfficialStateTemplateKey[]) {
+  for (const key of Object.keys(out)) {
+    if (!isTemplateKey(out, key)) continue;
     const checks = [...(STATE_ADDITIONS_CHECKS[key] ?? []), ...(STATE_BALANCE_CHECKS[key] ?? [])];
     const agiField = STATE_FED_AGI_FIELDS[key];
     const existing = out[key];
