@@ -65,10 +65,12 @@ export const CORRUPT_WORKSPACE_ERROR =
 
 export function workspaceHistory(loaded: WorkspaceLoadedState, limit: number) {
   const entries: Array<Record<string, unknown>> = [];
+  const visited = new Set<number>();
   let current: RevisionRecord | null = loaded.record;
   let canUndo = false;
   let missingParent: number | null = null;
   while (current && entries.length < limit) {
+    visited.add(current.revision);
     entries.push({
       revision: current.revision,
       parent: current.parent,
@@ -77,6 +79,10 @@ export function workspaceHistory(loaded: WorkspaceLoadedState, limit: number) {
       changes: current.changes,
     });
     if (current.parent === null) break;
+    if (visited.has(current.parent)) {
+      missingParent = current.parent;
+      break;
+    }
     const parent = readRevision(loaded.ref, current.parent);
     if (entries.length === 1) canUndo = parent.ok;
     if (!parent.ok) {

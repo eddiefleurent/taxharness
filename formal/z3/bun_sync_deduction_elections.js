@@ -1,5 +1,5 @@
 import { calculateCapitalLossSpecial } from "../../src/tax/capital-loss-special.ts";
-import { calculateSpecializedCharitableGifts } from "../../src/tax/charitable-gifts.ts";
+import { calculateSpecializedCharitableGifts } from "../../src/tax/core/charitable-gifts.ts";
 import { evaluateElectiveDeferrals } from "../../src/tax/core/elective-deferrals.ts";
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
 import { taxParamsFor } from "../../src/tax/core/params.ts";

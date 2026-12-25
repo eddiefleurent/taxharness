@@ -320,7 +320,7 @@ export const REPLAY_SECTION_ROOTS: Readonly<Record<string, readonly string[]>> =
   "extraForms.healthExclusions": ["src/tax/health-exclusions.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
   "extraForms.stateTaxRefund": ["src/tax/state-tax-refund.ts"],
   "extraForms.charitableGifts": [
-    "src/tax/charitable-gifts.ts",
+    "src/tax/core/charitable-gifts.ts",
     "src/tax/core/params.ts",
     "src/tax/core/line-math.ts",
     "src/tax/core/schemas.ts",

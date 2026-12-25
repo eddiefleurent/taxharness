@@ -10,7 +10,7 @@ export {
 } from "./capital-loss-special.js";
 export { capitalDateWarnings } from "./capital-warnings.js";
 export { hydrateCarryovers } from "./carryover-hydration.js";
-export { GIFT_ANNUITY_LOT_PATTERN } from "./charitable-gifts.js";
+export { GIFT_ANNUITY_LOT_PATTERN } from "./core/charitable-gifts.js";
 export {
   type EngineWarningCode,
   effectiveHsaMonths,

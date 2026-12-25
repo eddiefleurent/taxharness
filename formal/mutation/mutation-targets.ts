@@ -284,7 +284,7 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
   { rel: "src/tax/special-adjustments.ts", slice: ["extraForms.creditWaterfall"] },
   { rel: "src/tax/form-collection-expansion.ts", slice: ["extraForms.formCollectionExpansion"] },
   { rel: "src/tax/federal-state-allocations.ts", slice: ["extraForms.federalStateAllocations"] },
-  { rel: "src/tax/charitable-gifts.ts", slice: ["extraForms.charitableGifts"] },
+  { rel: "src/tax/core/charitable-gifts.ts", slice: ["extraForms.charitableGifts"] },
   { rel: "src/tax/health-exclusions.ts", slice: ["extraForms.healthExclusions"] },
   { rel: "src/tax/qcd.ts", slice: ["extraForms.qcd"] },
   { rel: "src/tax/state-tax-refund.ts", slice: ["extraForms.stateTaxRefund"] },

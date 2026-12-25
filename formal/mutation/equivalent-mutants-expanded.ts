@@ -53,17 +53,17 @@ export const EQUIVALENT_MUTANTS_EXPANDED: Readonly<Record<string, EquivalenceEnt
     mathEntry('internal Map key "age:undefined" vs "age:unknown" cannot collide with any numeric "age:<n>" or "id:<str>" key and is never exposed in outputs'),
   ['src/tax/health-exclusions.ts|calculateScheduleAMedicalAdditions|item.owner === "primary" ? usedPrimaryCents : item.owner === "spouse" ? usedSpouseCents : (usedDependentByInsured.get(depKey) ?? 0);|usedDependentByInsured.get(depKey) ?? 0->usedDependentByInsured.get(depKey)#1']:
     mathEntry("capLtcPremiumsCents declares default parameter priorUsedCapCents = 0, so passing undefined from a Map miss binds priorUsedCapCents to 0"),
-  ["src/tax/charitable-gifts.ts|computeGiftAnnuityBargainSaleGain|const saleBasis = transferFmv > 0 ? roundRational(BigInt(basis) * BigInt(cappedAnnuityPv), BigInt(transferFmv)) : 0;|0->1#2"]:
+  ["src/tax/core/charitable-gifts.ts|computeGiftAnnuityBargainSaleGain|const saleBasis = transferFmv > 0 ? roundRational(BigInt(basis) * BigInt(cappedAnnuityPv), BigInt(transferFmv)) : 0;|0->1#2"]:
     mathEntry("when transferFmv <= 0, cappedAnnuityPv <= 0 so Math.max(0, cappedAnnuityPv - saleBasis) === 0 for both saleBasis = 0 and saleBasis = 1"),
-  ["src/tax/charitable-gifts.ts|resolveGiftAnnuityScheduleDGain|if (raw.totalGainCents <= 0) return raw;|<=-><#1"]:
+  ["src/tax/core/charitable-gifts.ts|resolveGiftAnnuityScheduleDGain|if (raw.totalGainCents <= 0) return raw;|<=-><#1"]:
     mathEntry("when raw.totalGainCents === 0, raw is { shortTermGainCents: 0, longTermGainCents: 0, totalGainCents: 0 }, identical to either branch of the final return"),
-  ["src/tax/charitable-gifts.ts|calculateSpecializedCharitableGifts|const saleBasis = transferFmv > 0 ? roundRational(BigInt(basis) * BigInt(cappedAnnuityPv), BigInt(transferFmv)) : 0;|0->1#1"]:
+  ["src/tax/core/charitable-gifts.ts|calculateSpecializedCharitableGifts|const saleBasis = transferFmv > 0 ? roundRational(BigInt(basis) * BigInt(cappedAnnuityPv), BigInt(transferFmv)) : 0;|0->1#1"]:
     mathEntry("for non-negative integer transferFmv === 1: if annuityPv === 0 then cappedAnnuityPv === 0 and roundRational(0n, 1n) === 0; if annuityPv >= 1 then giftValue === 0 so Math.min(0, giftBasis) === 0 regardless of saleBasis"),
-  ["src/tax/charitable-gifts.ts|calculateSpecializedCharitableGifts|const saleBasis = transferFmv > 0 ? roundRational(BigInt(basis) * BigInt(cappedAnnuityPv), BigInt(transferFmv)) : 0;|0->1#2"]:
+  ["src/tax/core/charitable-gifts.ts|calculateSpecializedCharitableGifts|const saleBasis = transferFmv > 0 ? roundRational(BigInt(basis) * BigInt(cappedAnnuityPv), BigInt(transferFmv)) : 0;|0->1#2"]:
     mathEntry("when transferFmv === 0, giftValue = Math.max(0, 0 - annuityPv) === 0 so Math.min(0, giftBasis) === 0 for both saleBasis = 0 and saleBasis = 1"),
-  ["src/tax/charitable-gifts.ts|specializedCharitableWarnings|const saleBasis = transferFmv > 0 ? roundRational(BigInt(basis) * BigInt(cappedAnnuityPv), BigInt(transferFmv)) : 0;|0->1#1"]:
+  ["src/tax/core/charitable-gifts.ts|specializedCharitableWarnings|const saleBasis = transferFmv > 0 ? roundRational(BigInt(basis) * BigInt(cappedAnnuityPv), BigInt(transferFmv)) : 0;|0->1#1"]:
     mathEntry("for non-negative integer transferFmv === 1: if annuityPv === 0 then cappedAnnuityPv === 0 and roundRational(0n, 1n) === 0; if annuityPv >= 1 then giftValue === 0 so Math.min(0, giftBasis) === 0 regardless of saleBasis"),
-  ["src/tax/charitable-gifts.ts|specializedCharitableWarnings|const saleBasis = transferFmv > 0 ? roundRational(BigInt(basis) * BigInt(cappedAnnuityPv), BigInt(transferFmv)) : 0;|0->1#2"]:
+  ["src/tax/core/charitable-gifts.ts|specializedCharitableWarnings|const saleBasis = transferFmv > 0 ? roundRational(BigInt(basis) * BigInt(cappedAnnuityPv), BigInt(transferFmv)) : 0;|0->1#2"]:
     mathEntry("when transferFmv === 0, giftValue = Math.max(0, 0 - annuityPv) === 0 so Math.min(0, giftBasis) === 0 for both saleBasis = 0 and saleBasis = 1"),
   ["src/tax/qcd.ts|evaluateSpouseQcd|age70HalfOrOlder && Boolean(entry?.splitInterestElection) && !entry?.priorSplitInterestElectionUsed && splitInterestCapCents > 0;|>->>=#1"]:
     mathEntry("when splitInterestCapCents === 0, Math.min(splitInterestClaimedCents, 0) === 0 even if splitInterestEligible evaluates to true"),

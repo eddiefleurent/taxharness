@@ -87,6 +87,7 @@ export function branchSidecarEntries(sidecar: WorkspaceSidecar | null | undefine
   const branch = new Set<number>([loaded.record.revision]);
   let oldest: { revision: number; parent: number | null } = loaded.record;
   while (oldest.parent !== null && oldest.parent >= earliest) {
+    if (branch.has(oldest.parent)) return entries;
     const parent = readRevision(loaded.ref, oldest.parent);
     if (!parent.ok) return entries;
     oldest = parent.value;

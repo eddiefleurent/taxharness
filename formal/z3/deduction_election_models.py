@@ -1,7 +1,7 @@
 """Z3 proof models for deduction, election, and safe-harbor federal calculators (13 files).
 
 Covers:
-  1. src/tax/charitable-gifts.ts
+  1. src/tax/core/charitable-gifts.ts
   2. src/tax/capital-loss-special.ts
   3. src/tax/section-1045.ts
   4. src/tax/section-83i.ts
@@ -32,7 +32,7 @@ def _round_sym_nonneg(num, den, mode: str):
     return _line_nonneg((2 * num + den) / (2 * den), mode)
 
 
-# 1. src/tax/charitable-gifts.ts
+# 1. src/tax/core/charitable-gifts.ts
 def _charitable_gifts_model(
     miles,
     cga_fmv,

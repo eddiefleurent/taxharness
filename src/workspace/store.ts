@@ -194,7 +194,7 @@ function readRawRevision(ref: WorkspaceRef, revision: number): StoreResult<{ raw
   const read = readJson(revisionPath(ref, revision), "workspace revision");
   if (!read.ok) return read;
   const { schemaVersion, parent, op, createdAt, changes, input } = read.value;
-  const validParent = parent === null || typeof parent === "number";
+  const validParent = parent === null || (typeof parent === "number" && Number.isSafeInteger(parent) && parent >= 1 && parent < revision);
   if (
     read.value.revision !== revision ||
     !isRecord(input) ||

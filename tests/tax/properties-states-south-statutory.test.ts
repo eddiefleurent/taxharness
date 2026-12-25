@@ -109,7 +109,8 @@ describe("South statutory fixes (AL, AR, MO, SC, LA, MS)", () => {
             },
           }),
         );
-        expect(lineCents(itemizedRes, "3")).toBe(charityCents);
+        const expectedArCharity = taxYear >= 2026 ? Math.max(0, charityCents - Math.round(wagesCents * 0.005)) : charityCents;
+        expect(lineCents(itemizedRes, "3")).toBe(expectedArCharity);
         expect(itemizedRes.state.totalTaxCents).toBeLessThan(singleRes.state.totalTaxCents);
 
         const seRes = calculateReturn(
@@ -308,7 +309,8 @@ describe("South statutory fixes (AL, AR, MO, SC, LA, MS)", () => {
             },
           }),
         );
-        expect(lineCents(itemized, "3")).toBe(charityCents);
+        const expectedMsCharity = taxYear >= 2026 ? Math.max(0, charityCents - Math.round(wagesCents * 0.005)) : charityCents;
+        expect(lineCents(itemized, "3")).toBe(expectedMsCharity);
         expect(itemized.state.taxableIncomeCents).toBeLessThan(plain.state.taxableIncomeCents);
 
         const withAddBacks = calculateReturn(
