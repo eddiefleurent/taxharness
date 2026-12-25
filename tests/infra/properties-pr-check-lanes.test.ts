@@ -6,7 +6,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { z } from "zod";
 import { mutantsForShard } from "../../formal/mutation/shard.js";
-import { resolveFormalWorkers } from "../../scripts/verify/pr-check-commands.js";
+import { resolveFormalWorkers, viteBuildEnv } from "../../scripts/verify/pr-check-commands.js";
 import {
   balancedTestShard,
   estimateTestWeight,
@@ -338,5 +338,23 @@ describe("pr-check uses the runner's cores", () => {
     expect(mcpW).toBeGreaterThan(standardW!);
     const sharded = [1, 2, 3].flatMap((index) => selectShardTests(files, { index, count: 3 }, root));
     expect(sharded.sort()).toEqual([...files].sort());
+  });
+
+  it("strips Vitest runner variables from viteBuildEnv without mutating the source environment", () => {
+    const source: NodeJS.ProcessEnv = {
+      PATH: "/usr/bin",
+      NODE_ENV: "production",
+      TAXHARNESS_FAIL_ON_STDERR: "1",
+      VITEST: "true",
+      VITEST_POOL_ID: "1",
+      VITEST_WORKER_ID: "2",
+    };
+    const cleaned = viteBuildEnv(source);
+    expect(cleaned).toEqual({ PATH: "/usr/bin", NODE_ENV: "production", TAXHARNESS_FAIL_ON_STDERR: "1" });
+    expect("VITEST" in cleaned).toBe(false);
+    expect("VITEST_POOL_ID" in cleaned).toBe(false);
+    expect("VITEST_WORKER_ID" in cleaned).toBe(false);
+    expect(source.VITEST).toBe("true");
+    expect(viteBuildEnv({ PATH: "/bin" })).toEqual({ PATH: "/bin" });
   });
 });

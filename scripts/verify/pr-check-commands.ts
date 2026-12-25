@@ -102,6 +102,11 @@ export function failOnStderrEnv(): NodeJS.ProcessEnv {
   return env;
 }
 
+export function viteBuildEnv(baseEnv: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const { VITEST: _vitest, VITEST_POOL_ID: _poolId, VITEST_WORKER_ID: _workerId, ...env } = baseEnv;
+  return env;
+}
+
 const MAX_FORMAL_WORKERS = 4;
 
 export function resolveFormalWorkers(cpus: number = availableParallelism(), concurrentSteps = 1): number {
@@ -146,7 +151,7 @@ function prepareCommands(step: PrCheckStepPlan, context: CommandRunContext): Pre
   writeFileSync(configPath, configText);
   return step.commands.map((command) => ({
     command: { command: command.command, args: [...command.args, "--config", configPath] },
-    env: process.env,
+    env: viteBuildEnv(),
     cleanup: () => rmSync(tempDir, { recursive: true, force: true }),
   }));
 }
