@@ -89,7 +89,7 @@ const AR_SCHEDULES: Record<TaxYear, ArSched> = {
     lowerEdges: [559_900, 1_119_900, 1_599_900, 2_639_900],
     lowerRates: [0, 20_000, 30_000, 34_000, 37_000],
     lowerLimit: 9_470_000, upperRate: 37_000, upperSub: 7_990, firstAdjDollars: 290,
-    wideMidpoints: [], highThreshold: 10_000_000, highBaseTax: 362_010,
+    wideMidpoints: [], highThreshold: 10_000_000, highBaseTax: 362_010, regularTableFromDollars: 75_001,
   },
 };
 

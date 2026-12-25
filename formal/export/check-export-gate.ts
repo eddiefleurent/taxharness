@@ -812,7 +812,7 @@ async function verifyProvisional2026ParamsHttpGate(): Promise<number> {
   const httpRoutes = ["/api/export/sheet", "/api/export/txf", "/api/export/pdf"] as const;
   const childAge2 = { age: 2, qualifyingChildUnder17: true, tin: "work_ssn", meetsCitizenshipRequirement: true };
   const make2026Body = (
-    state: "AR" | "DC" | "ID" | "MD" | "NY" | "OR",
+    state: "AR" | "CA" | "DC" | "ID" | "MD" | "NY" | "OR",
     wagesCents: number,
     extra: Record<string, unknown> = {},
   ): Record<string, unknown> => ({
@@ -828,6 +828,9 @@ async function verifyProvisional2026ParamsHttpGate(): Promise<number> {
     AR_ADDITIONAL_CREDIT_2026_ESTIMATE: make2026Body("AR", 2_947_000),
     AR_LOW_INCOME_TABLE_2026_ESTIMATE: make2026Body("AR", 1_500_000),
     AR_TAX_TABLES_2026_ESTIMATE: make2026Body("AR", 7_000_000),
+    CA_CALEITC_YCTC_2026_ESTIMATE: make2026Body("CA", 1_500_000, {
+      federalDependentCredits: { primaryTin: "work_ssn", specialSituations: false, dependents: [childAge2] },
+    }),
     DC_STANDARD_DEDUCTION_2026_ESTIMATE: make2026Body("DC", 7_000_000, {
       w2s: [{ id: "w1", owner: "primary", employer: "Example Co", state: "DC", box1WagesCents: 7_000_000, box2FedWithheldCents: 1_200_000 }],
     }),
