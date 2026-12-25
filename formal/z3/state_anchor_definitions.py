@@ -232,6 +232,6 @@ STATE_ITEMIZED_DEDUCTIONS_ANCHORS: dict[str, list[str]] = {
         "const mortgageAndPropertyCents = cap(sumSafeCents([mortgageCents, propertyTaxesCents]), opts?.mortgageAndPropertyCapCents);",
         "const otherTaxesCents = opts?.includeOtherTaxes === false ? 0 : Math.max(0, components.otherTaxesCents);",
         'opts?.gamblingMode === "uncapped90"',
-        "sumSafeCents([medicalCents, mortgageAndPropertyCents, otherTaxesCents, saltCents, charityCents, gamblingCents, otherCents])",
+        "sumSafeCents([medicalCents, mortgageAndPropertyCents, investmentInterestCents, otherTaxesCents, saltCents, charityCents, gamblingCents, otherCents])",
     ],
 }

@@ -217,6 +217,7 @@ function calculateMe(
         includeRealEstateTaxes: false,
         includeOtherTaxes: false,
         mortgageCapCents: 0,
+        includeInvestmentInterest: false,
         includeCharitable: false,
         includeGamblingLosses: false,
         includeOtherItemized: false,

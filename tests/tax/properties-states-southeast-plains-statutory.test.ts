@@ -184,7 +184,8 @@ describe("Southeast & Plains statutory fixes (GA, KS, KY, NC, OK, VA)", () => {
           }),
         );
         const cap = status === "mfs" ? d(10_000) : d(20_000);
-        const expectedDed = cap + charity;
+        const effectiveCharity = taxYear >= 2026 ? Math.max(0, charity - d(600)) : charity;
+        const expectedDed = cap + effectiveCharity;
         expect(res.state.lines.find((line) => line.line === "12a")?.amountCents).toBe(expectedDed);
         expect(res.state.taxableIncomeCents).toBe(d(120_000) - expectedDed);
       },

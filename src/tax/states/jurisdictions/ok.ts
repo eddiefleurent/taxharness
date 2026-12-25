@@ -126,6 +126,7 @@ function okItemizedDeductionCents(input: TaxReturnInput, okAgiCents: number, fed
     federal,
     math,
     mortgageCapCents: 0,
+    includeInvestmentInterest: false,
     includeRealEstateTaxes: false,
     includeOtherTaxes: false,
     includeGamblingLosses: false,
@@ -136,6 +137,7 @@ function okItemizedDeductionCents(input: TaxReturnInput, okAgiCents: number, fed
     d(17_000),
     sumSafeCents([
       Math.max(0, components.mortgageInterestCents),
+      Math.max(0, federal.investmentInterestCents ?? components.investmentInterestCents),
       realEstateCents,
       Math.max(0, components.otherTaxesCents),
       Math.max(0, components.gamblingLossesCents),

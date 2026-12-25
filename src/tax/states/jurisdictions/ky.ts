@@ -44,7 +44,7 @@ function kyItemizedDeductionCents(input: TaxReturnInput, federal: StateFederalCo
   if (!components) return 0;
   const mortgageCents = Math.max(0, components.mortgageInterestCents);
   const investmentCents = Math.max(0, federal.investmentInterestCents ?? components.investmentInterestCents);
-  const contributionsCents = sumSafeCents([Math.max(0, components.charitableCashCents), Math.max(0, components.charitableNonCashCents)]);
+  const contributionsCents = Math.max(0, federal.charitableDeductionCents ?? components.charitableDeductibleCents);
   const gamblingCents = Math.max(0, components.gamblingLossesCents);
   return math.line(sumSafeCents([mortgageCents, investmentCents, contributionsCents, gamblingCents]));
 }

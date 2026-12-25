@@ -106,6 +106,7 @@ const KS_RESIDENT_MODULE: StateModule<"KS"> = {
       ? stateItemizedDeductionCents(input, ksAgiCents, {
           federal,
           math,
+          includeInvestmentInterest: false,
           includeOtherTaxes: false,
           includeGamblingLosses: false,
           includeOtherItemized: false,
