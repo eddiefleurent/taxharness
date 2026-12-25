@@ -533,4 +533,64 @@ describe("state wage reciprocity on wage-only and mixed income", () => {
     expect(revRows.res.otherStateTaxCreditCents).toBe(0);
     expect(revResult.invariants).toEqual([]);
   });
+
+  it("applies Indiana county tax across KY, MI, OH, PA, WI with and without work county on wage-only and mixed returns", () => {
+    const partners: readonly FilingStateCode[] = ["KY", "MI", "OH", "PA", "WI"];
+    const counties = [
+      ["Marion", 20_200],
+      ["Hamilton", 11_000],
+      ["Lake", 15_000],
+      ["Clark", 20_000],
+      ["St. Joseph", 17_500],
+    ] as const;
+    runProperty({
+      name: "IN state-only reciprocity county tax across KY/MI/OH/PA/WI",
+      runs: 100,
+      baseSeed: 0x2ec1_0009,
+      generate: (rng) => ({
+        resident: rng.pick(partners),
+        taxYear: rng.pick(TAX_YEARS),
+        filingStatus: rng.pick(FILING_STATUSES),
+        wagesCents: rng.cents(40_000, 150_000),
+        otherCents: rng.bool() ? rng.cents(10_000, 50_000) : 0,
+        stateWhCents: rng.cents(0, 4_000),
+        localWhCents: rng.cents(0, 2_500),
+        county: rng.bool() ? rng.pick(counties) : undefined,
+      }),
+      check: (s) => {
+        const res = calculateReturn({
+          taxYear: s.taxYear,
+          filingStatus: s.filingStatus,
+          roundingMode: "cents",
+          state: s.resident,
+          ...(s.county ? { inNonresidentWorkCounty: s.county[0] } : {}),
+          w2s: [{ ...makeW2("w", "IN", s.wagesCents, s.stateWhCents), box19LocalWithheldCents: s.localWhCents }],
+          ...(s.otherCents > 0 ? { scheduleEOrdinaryIncomeCents: s.otherCents } : {}),
+          partYearStates: [
+            { state: s.resident, residency: "full_year" },
+            { state: "IN", residency: "nonresident", stateSourceIncomeCents: s.wagesCents + s.otherCents },
+          ],
+        });
+        const all = res.stateReturns!;
+        const home = all.find((r) => r.code === s.resident)!;
+        const ind = all.find((r) => r.code === "IN")!;
+        const summary = summarizeMultiStateReturns(all);
+        const ex = (s.filingStatus === "mfj" ? 2 : 1) * 100_000;
+        const exp = s.county ? Math.floor((Math.max(0, s.wagesCents + s.otherCents - ex) * s.county[1] + 500_000) / 1_000_000) : 0;
+        expect([ind.localTaxCents, ind.localWithholdingCents, ind.formName]).toEqual([
+          exp,
+          s.county && s.localWhCents > 0 ? s.localWhCents : undefined,
+          s.otherCents === 0 && s.county ? "Form IT-40RNR" : "Form IT-40PNR (Schedule A)",
+        ]);
+        expect(ind.ostcEligibleTaxCents).toBe(s.otherCents === 0 ? 0 : ind.totalTaxCents - exp);
+        expect(home.otherStateTaxCreditCents).toBeLessThanOrEqual(ind.ostcEligibleTaxCents ?? 0);
+        if (s.otherCents === 0) expect(ind.totalTaxCents).toBe(exp);
+        expect(ind.refundCents - ind.amountOwedCents).toBe(
+          s.stateWhCents + (ind.localWithholdingCents ?? 0) + (ind.refundableCreditsCents ?? 0) - ind.totalTaxCents,
+        );
+        expect(summary.netBalanceCents).toBe(summary.totalRefundCents - summary.totalAmountOwedCents);
+        expect(res.invariants).toEqual([]);
+      },
+    });
+  });
 });

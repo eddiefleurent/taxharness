@@ -2,6 +2,7 @@ import type { EngineWarning } from "../../core/engine-warning.js";
 import { d } from "../../core/index.js";
 import { sumSafeCents } from "../../core/money.js";
 import type { FederalDependent, FilingStatus, TaxYear } from "../../core/schemas.js";
+import { clampUnit, ONE, roundStateRatio, ZERO } from "../apportionment-ratio.js";
 import {
   buildCalculatedStateResult,
   computeFlatTaxCents,
@@ -167,33 +168,81 @@ export const IN_STATE_MODULE: StateModule<"IN"> = {
       apportionment: {
         worldwideIncomeCents: () => totalBaseCents,
         ratioScale: 1_000n,
-        calculate(entry, ratio) {
+        calculate(entry, ratio, reciprocity) {
           const prorate = (amount: number) => math.applyRationalRate(amount, ratio.num, ratio.den);
-          const inSourceCents =
-            entry.apportionmentRatio === undefined && entry.stateSourceIncomeCents !== undefined
+          const stateExempt = reciprocity?.exempt === true;
+          const inSourceCents = stateExempt
+            ? 0
+            : entry.apportionmentRatio === undefined && entry.stateSourceIncomeCents !== undefined
               ? Math.max(0, math.line(entry.stateSourceIncomeCents))
               : prorate(totalBaseCents);
           const inPropertyTaxDeductionCents = entry.residency === "part_year" ? propertyTaxDeductionCents : 0;
           const inRenterDeductionCents = entry.residency === "part_year" ? renterDeductionCents : 0;
-          const proratedExemptionCents = prorate(allowance);
-          const inTaxableCents = taxableAfter(
-            inSourceCents,
-            sumSafeCents([inPropertyTaxDeductionCents, inRenterDeductionCents, proratedExemptionCents]),
-          );
-          const inGrossTaxCents = computeFlatTaxCents(inTaxableCents, rate, input.roundingMode);
+          const proratedExemptionCents = stateExempt ? 0 : prorate(allowance);
+          const inTaxableCents = stateExempt
+            ? 0
+            : taxableAfter(inSourceCents, sumSafeCents([inPropertyTaxDeductionCents, inRenterDeductionCents, proratedExemptionCents]));
+          const inGrossTaxCents = stateExempt ? 0 : computeFlatTaxCents(inTaxableCents, rate, input.roundingMode);
           const effectiveCounty =
             entry.residency === "nonresident" ? input.inNonresidentWorkCounty : (input.inCounty ?? input.inNonresidentWorkCounty);
           const effectiveCountyRate = effectiveCounty ? inCountyRateMillionths(effectiveCounty, input.taxYear) : undefined;
-          const inLocalCents = effectiveCounty ? inCountyTaxCents(effectiveCounty, input.taxYear, inTaxableCents, input.roundingMode) : 0;
+          const hasStateOnlyReciprocity =
+            entry.residency === "nonresident" &&
+            reciprocity !== undefined &&
+            !reciprocity.localExempt &&
+            (reciprocity.exempt || reciprocity.exclusionCents > 0);
+          const localSourceCents = hasStateOnlyReciprocity
+            ? Math.max(0, math.line(reciprocity.preReciprocitySourceCents ?? inSourceCents))
+            : inSourceCents;
+          const localRatio = hasStateOnlyReciprocity
+            ? localSourceCents <= 0
+              ? ZERO
+              : totalBaseCents <= 0
+                ? roundStateRatio(ONE, 1_000n)
+                : roundStateRatio(clampUnit({ num: BigInt(localSourceCents), den: BigInt(totalBaseCents) }), 1_000n)
+            : ratio;
+          const proratedLocalExemptionCents = hasStateOnlyReciprocity
+            ? math.applyRationalRate(allowance, localRatio.num, localRatio.den)
+            : proratedExemptionCents;
+          const inLocalTaxableCents = hasStateOnlyReciprocity
+            ? taxableAfter(localSourceCents, proratedLocalExemptionCents)
+            : inTaxableCents;
+          const inLocalCents = effectiveCounty
+            ? inCountyTaxCents(effectiveCounty, input.taxYear, inLocalTaxableCents, input.roundingMode)
+            : 0;
           const effectiveCountyLabel =
             effectiveCounty && effectiveCountyRate !== undefined
               ? `Indiana county tax (${effectiveCounty}, ${(effectiveCountyRate / 10_000).toFixed(4)}%)`
               : undefined;
           const inCombinedCents = sumSafeCents([inGrossTaxCents, inLocalCents]);
-          const inApportionedEitcCents = prorate(inEitcCents);
+          const inApportionedEitcCents = stateExempt ? 0 : prorate(inEitcCents);
           const inTaxCents = Math.max(0, sumSafeCents([inCombinedCents, -inApportionedEitcCents]));
           const inRefundableCreditsCents = Math.max(0, sumSafeCents([inApportionedEitcCents, -inCombinedCents]));
           const inAbsorbedRefundableCents = Math.min(inCombinedCents, inApportionedEitcCents);
+          if (stateExempt && effectiveCounty) {
+            return {
+              formName: "Form IT-40RNR",
+              preservesReciprocityLines: true,
+              taxableIncomeCents: 0,
+              totalTaxCents: inTaxCents,
+              ostcEligibleTaxCents: 0,
+              ostcIncomeBaseCents: 0,
+              localTaxCents: inLocalCents,
+              ...(inLocalWhCents > 0 ? { localWithholdingCents: inLocalWhCents } : {}),
+              paymentLines: { withholding: "6", estimated: "7", refund: "9", owed: "11" },
+              lines: stateLines([
+                ["1", "Indiana-source wages subject to county tax", localSourceCents],
+                [
+                  "2",
+                  `Prorated personal exemptions (ratio ${(Number(localRatio.num) / Number(localRatio.den)).toFixed(3)})`,
+                  proratedLocalExemptionCents,
+                ],
+                ["3", "Indiana county taxable income", inLocalTaxableCents],
+                ["4", effectiveCountyLabel ?? "Indiana county tax", inLocalCents],
+                ...(inLocalWhCents > 0 ? ([["5", "Indiana county tax withheld", inLocalWhCents]] as const) : []),
+              ]),
+            };
+          }
           return {
             formName: "Form IT-40PNR (Schedule A)",
             taxableIncomeCents: inTaxableCents,

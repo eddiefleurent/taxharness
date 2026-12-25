@@ -13,4 +13,5 @@ export type {
   StateReturnResult,
   StateSupport,
   StatutoryStateApportionment,
+  WageReciprocity,
 } from "../core/index.js";
