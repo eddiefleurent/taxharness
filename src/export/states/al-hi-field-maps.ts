@@ -5,6 +5,7 @@ import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
 import {
+  muniAddbackCentsOf,
   otherStateCreditCentsOf,
   ptetAddbackCentsOf,
   ptetCreditAppliedCentsOf,
@@ -149,9 +150,7 @@ const isJoint = (input: TaxReturnInputDraft): boolean => input.filingStatus === 
 const isQss = (input: TaxReturnInputDraft): boolean => input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse === true;
 
 function pairs(list: ReadonlyArray<readonly [string, number]>): Record<string, string> {
-  const text: Record<string, string> = {};
-  for (const [field, cents] of list) text[field] = w(cents);
-  return text;
+  return Object.fromEntries(list.map(([field, cents]) => [field, w(cents)]));
 }
 
 export function mapAlForm40Fields(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult): FormFieldValues {
@@ -161,7 +160,10 @@ export function mapAlForm40Fields(input: TaxReturnInputDraft, s: StateReturnResu
   const exemptionTotal = lineOf(s, "4");
   const fedTaxDeduction = lineOf(s, "5");
   const alAgi = lineOf(s, "10");
-  const totalAdjustments = sumSafeCents([fedAgi, -alAgi]);
+  const muniAddback = muniAddbackCentsOf(s);
+  const otherAddback = Math.max(ptetAddbackCentsOf(s), sumSafeCents([alAgi, -fedAgi, -muniAddback]));
+  const totalIncome = sumSafeCents([fedAgi, muniAddback, otherAddback]);
+  const totalAdjustments = Math.max(0, sumSafeCents([totalIncome, -alAgi]));
   const personalCents = input.filingStatus === "single" || input.filingStatus === "mfs" ? 150_000 : 300_000;
   const dependentExemption = Math.max(0, sumSafeCents([exemptionTotal, -personalCents]));
   const itemized = (s.lines.find((row) => row.line === "3")?.label ?? "").toLowerCase().includes("itemized");
@@ -199,9 +201,9 @@ export function mapAlForm40Fields(input: TaxReturnInputDraft, s: StateReturnResu
   }
   const text = pairs([
     [F.wagesIncome, fedAgi],
-    [F.interestDividendIncome, 0],
-    [F.otherIncome, 0],
-    [F.totalIncome, fedAgi],
+    [F.interestDividendIncome, muniAddback],
+    [F.otherIncome, otherAddback],
+    [F.totalIncome, totalIncome],
     [F.totalAdjustments, totalAdjustments],
     [F.alAgi, alAgi],
     [F.fedAgiPage2, fedAgi],
@@ -255,18 +257,20 @@ export function mapHiN11Fields(input: TaxReturnInputDraft, s: StateReturnResult,
   const deduction = lineOf(s, "SD");
   const exemption = lineOf(s, "PE");
   const hiAgi = lineOf(s, "20");
+  const muniAddback = muniAddbackCentsOf(s);
   const ptetAddback = ptetAddbackCentsOf(s);
+  const totalAdditions = sumSafeCents([muniAddback, ptetAddback]);
   const ptetCredit = ptetCreditAppliedCentsOf(s);
-  const line12 = sumSafeCents([fedAgi, ptetAddback]);
-  const totalSubtractions = sumSafeCents([line12, -hiAgi]);
+  const line12 = sumSafeCents([fedAgi, totalAdditions]);
+  const totalSubtractions = Math.max(sumSafeCents([pension, ssSubtraction, treasury]), sumSafeCents([line12, -hiAgi]));
+  const printedHiAgi = sumSafeCents([line12, -totalSubtractions]);
   const otherSubtractions = sumSafeCents([totalSubtractions, -pension, -ssSubtraction]);
   const itemized = (s.lines.find((row) => row.line === "SD")?.label ?? "").toLowerCase().includes("itemized");
   const foodCredit = lineOf(s, "FE");
   const eitc = lineOf(s, "EITC");
   const cdcc = lineOf(s, "CDCC");
   const refundableClaimed = sumSafeCents([foodCredit, eitc, cdcc]);
-  const refundableExcess = s.refundableCreditsCents ?? 0;
-  const appliedRefundable = Math.max(0, sumSafeCents([refundableClaimed, -refundableExcess]));
+  const appliedRefundable = Math.max(0, sumSafeCents([refundableClaimed, -(s.refundableCreditsCents ?? 0)]));
   const ostc = otherStateCreditCentsOf(s);
   const grossTax = sumSafeCents([s.totalTaxCents, appliedRefundable, ostc, ptetCredit]);
   const adjustedTax = sumSafeCents([grossTax, -refundableClaimed]);
@@ -305,7 +309,7 @@ export function mapHiN11Fields(input: TaxReturnInputDraft, s: StateReturnResult,
       "HI_ITEMIZED_DETAIL_UNMAPPED: Hawaii itemized deductions are entered only as the line 22 total on this PDF export (Worksheet A detail lines 21a-21f are not filled); verify Worksheets A-1 through A-6 before filing.",
     );
   }
-  if (lineOf(s, "CG") > 0) {
+  if (capGainApplies) {
     warnings.push(
       "HI_CAPITAL_GAIN_WORKSHEET_UNMAPPED: The Hawaii capital-gains tax savings is reflected in line 27 tax on this PDF export but the Capital Gains Tax Worksheet (line 27a) is not filled; verify the worksheet before filing.",
     );
@@ -329,18 +333,18 @@ export function mapHiN11Fields(input: TaxReturnInputDraft, s: StateReturnResult,
   const text = pairs([
     [F.federalAgi, fedAgi],
     [F.additionsWages, 0],
-    [F.additionsBonds, 0],
+    [F.additionsBonds, muniAddback],
     [F.additionsOther, ptetAddback],
-    [F.totalAdditions, ptetAddback],
+    [F.totalAdditions, totalAdditions],
     [F.line12, line12],
     [F.pensionSubtraction, pension],
     [F.socialSecuritySubtraction, ssSubtraction],
     [F.otherSubtractions, otherSubtractions],
     [F.totalSubtractions, totalSubtractions],
-    [F.hiAgi, hiAgi],
+    [F.hiAgi, printedHiAgi],
     [F.totalItemized, itemized ? deduction : 0],
     [F.standardDeduction, itemized ? 0 : deduction],
-    [F.afterDeduction, sumSafeCents([hiAgi, -deduction])],
+    [F.afterDeduction, sumSafeCents([printedHiAgi, -deduction])],
     [F.exemptionAmount, exemption],
     [F.taxableIncome, s.taxableIncomeCents],
     [F.tax, grossTax],

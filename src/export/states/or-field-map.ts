@@ -7,9 +7,9 @@ import type { FormFieldValues } from "../field-format.js";
 import {
   mapStandard,
   otherStateCreditCentsOf,
-  ptetAddbackCentsOf,
   ptetCreditRefundableCentsOf,
   ptetCreditTotalCentsOf,
+  stateAdditionsCentsOf,
   stateLineCents,
   treasuryObligationCentsOf,
   wholeDollarDigits,
@@ -75,9 +75,9 @@ export function mapOr40Fields(input: TaxReturnInputDraft, s: StateReturnResult, 
   const ssTaxable = r.federal.socialSecurityTaxableCents ?? 0;
   const itemizedPresent = s.lines.some((row) => row.line === "16");
   const deductionUsed = itemizedPresent ? lineOf(s, "16") : lineOf(s, "17");
-  const ptetAddback = ptetAddbackCentsOf(s);
+  const additions = sumSafeCents([stateAdditionsCentsOf(s), lineOf(s, "8")]);
   const ptetTotal = ptetCreditTotalCentsOf(s);
-  const incomeAfterAdditions = sumSafeCents([r.federal.agiCents, ptetAddback]);
+  const incomeAfterAdditions = sumSafeCents([r.federal.agiCents, additions]);
   const treasuryInput = treasuryObligationCentsOf(input);
   const incomeAfterSubtractions =
     s.taxableIncomeCents === 0
@@ -112,7 +112,7 @@ export function mapOr40Fields(input: TaxReturnInputDraft, s: StateReturnResult, 
       owed: [F.netTax42, F.amountOwed46],
     },
     [
-      [F.additions, w(ptetAddback)],
+      [F.additions, w(additions)],
       [F.incomeAfterAdditions, w(incomeAfterAdditions)],
       [F.federalTaxSubtraction, w(fedTaxSubtraction)],
       [F.socialSecurity, w(ssTaxable)],

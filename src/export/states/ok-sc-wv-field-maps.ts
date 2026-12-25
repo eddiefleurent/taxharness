@@ -9,6 +9,7 @@ import {
   otherStateCreditCentsOf,
   ptetExclusionCentsOf,
   type StateAmendmentFieldInput,
+  stateAdditionsCentsOf,
   stateLineCents,
   wholeDollarDigits,
 } from "./state-field-map-kit.js";
@@ -104,8 +105,10 @@ export function mapOk511Fields(
   const ssSubtraction = lineOf(s, "2b");
   const pensionSubtraction = lineOf(s, "2c");
   const ptetExcl = ptetExclusionCentsOf(s);
+  const additions = stateAdditionsCentsOf(s);
   const subtractions = sumSafeCents([treasury, ssSubtraction, pensionSubtraction, ptetExcl]);
-  const okAgi = Math.max(0, sumSafeCents([fedAgi, -subtractions]));
+  const afterSubtractions = Math.max(0, sumSafeCents([fedAgi, -subtractions]));
+  const okAgi = sumSafeCents([afterSubtractions, additions]);
   const deduction = lineOf(s, "3");
   const exemptionAmount = lineOf(s, "4");
   const exemptionCount = Math.round(exemptionAmount / 100_000);
@@ -181,10 +184,10 @@ export function mapOk511Fields(
   const text = pairs([
     [F.federalAgi, fedAgi],
     [F.subtractions, subtractions],
-    [F.afterSubtractions, okAgi],
+    [F.afterSubtractions, afterSubtractions],
     [F.outOfStateIncome, 0],
-    [F.afterOutOfState, okAgi],
-    [F.additions, 0],
+    [F.afterOutOfState, afterSubtractions],
+    [F.additions, additions],
     [F.oklahomaAgi, okAgi],
     [F.adjustments, 0],
     [F.incomeAfterAdjustments, okAgi],
