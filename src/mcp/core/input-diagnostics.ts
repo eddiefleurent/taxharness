@@ -22,20 +22,67 @@ interface ReadinessReport {
 
 const MAX_UNIT_HINTS = 25;
 const WHOLE_DOLLAR_SUSPECT_CENTS = 1_000_000;
+const NON_WAGE_WHOLE_DOLLAR_SUSPECT_CENTS = 10_000;
+
+function hasCentScaleAmount(input: TaxReturnInput): boolean {
+  const isCentScale = (cents: number | undefined) =>
+    cents !== undefined && Number.isSafeInteger(cents) && Math.abs(cents) >= WHOLE_DOLLAR_SUSPECT_CENTS;
+  if (
+    input.w2s.some(
+      (w2) => isCentScale(w2.box1WagesCents) || isCentScale(w2.box2FedWithheldCents) || isCentScale(w2.box16StateWagesCents),
+    ) ||
+    input.form1099Ints.some((f) => isCentScale(f.box1InterestCents) || isCentScale(f.box3UsTreasuryInterestCents)) ||
+    input.form1099Divs.some((f) => isCentScale(f.box1aOrdinaryDividendsCents) || isCentScale(f.usTreasuryDividendCents)) ||
+    input.form1099Rs.some((f) => isCentScale(f.box1GrossDistributionCents) || isCentScale(f.box2aTaxableAmountCents)) ||
+    input.ssa1099s.some((f) => isCentScale(f.box5NetBenefitsCents)) ||
+    input.form1099Necs.some((f) => isCentScale(f.box1NonemployeeCompensationCents)) ||
+    input.form1099Miscs.some(
+      (f) =>
+        isCentScale(f.box1RentsCents) ||
+        isCentScale(f.box2RoyaltiesCents) ||
+        isCentScale(f.box3OtherIncomeCents) ||
+        isCentScale(f.box5FishingBoatProceedsCents) ||
+        isCentScale(f.box6MedicalHealthCarePaymentsCents),
+    ) ||
+    input.form1099Gs.some((f) => isCentScale(f.box1UnemploymentCents)) ||
+    input.form1099Ks.some((f) => isCentScale(f.box1aGrossAmountCents)) ||
+    input.formW2Gs.some((f) => isCentScale(f.box1GrossWinningsCents)) ||
+    input.capitalLots.some((lot) => isCentScale(lot.proceedsCents) || isCentScale(lot.costBasisCents)) ||
+    (input.scheduleCBusinesses ?? []).some((b) => isCentScale(b.grossReceiptsCents)) ||
+    (input.form1098s ?? []).some((f) => isCentScale(f.box1MortgageInterestCents) || isCentScale(f.box10PropertyTaxesCents))
+  ) {
+    return true;
+  }
+  return (
+    isCentScale(input.scheduleCNetProfitCents) ||
+    isCentScale(input.spouseScheduleCNetProfitCents) ||
+    isCentScale(input.scheduleEOrdinaryIncomeCents) ||
+    isCentScale(input.additionalIncomeCents) ||
+    isCentScale(input.gamblingWinningsCents) ||
+    isCentScale(input.itemizedDeductionsCents) ||
+    isCentScale(input.scheduleA?.mortgageInterestCents) ||
+    isCentScale(input.scheduleA?.stateAndLocalTaxesCents) ||
+    isCentScale(input.scheduleA?.realEstateTaxesCents) ||
+    isCentScale(input.scheduleA?.charitableCashCents)
+  );
+}
+
 export function unitSanityHints(input: TaxReturnInput): string[] {
+  if (hasCentScaleAmount(input)) return [];
   const hints: string[] = [];
   let flaggedCount = 0;
-  const suspect = (cents: number) => Number.isSafeInteger(cents) && cents > 0 && cents < WHOLE_DOLLAR_SUSPECT_CENTS;
-  const flag = (label: string, cents: number | undefined) => {
-    if (cents === undefined || !suspect(cents)) return;
+  const suspectWage = (cents: number) => Number.isSafeInteger(cents) && cents > 0 && cents < WHOLE_DOLLAR_SUSPECT_CENTS;
+  const suspectNonWage = (cents: number) => Number.isSafeInteger(cents) && cents > 0 && cents < NON_WAGE_WHOLE_DOLLAR_SUSPECT_CENTS;
+  const flag = (label: string, cents: number | undefined, predicate: (value: number) => boolean = suspectNonWage) => {
+    if (cents === undefined || !predicate(cents)) return;
     flaggedCount += 1;
     if (hints.length < MAX_UNIT_HINTS) {
       hints.push(`${label} is ${formatUsd(cents)} — confirm amounts are in integer cents, not whole dollars`);
     }
   };
   input.w2s.forEach((w2, index) => {
-    flag(`W-2 #${index + 1} box1WagesCents`, w2.box1WagesCents);
-    if (suspect(w2.box1WagesCents)) flag(`W-2 #${index + 1} box2FedWithheldCents`, w2.box2FedWithheldCents);
+    flag(`W-2 #${index + 1} box1WagesCents`, w2.box1WagesCents, suspectWage);
+    if (suspectWage(w2.box1WagesCents)) flag(`W-2 #${index + 1} box2FedWithheldCents`, w2.box2FedWithheldCents, suspectWage);
   });
   input.form1099Ints.forEach((form, index) => {
     flag(`1099-INT #${index + 1} box1InterestCents`, form.box1InterestCents);

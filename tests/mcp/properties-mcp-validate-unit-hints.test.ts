@@ -1,0 +1,103 @@
+import * as fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { dispatchToolCall } from "../../src/mcp/core/tools.js";
+
+function validateHints(input: Record<string, unknown>): string[] {
+  const res = dispatchToolCall("taxharness_validate", { input });
+  expect(res.isError).not.toBe(true);
+  const payload = JSON.parse(res.content[0]?.text ?? "{}") as { ok: boolean; hints: string[] };
+  expect(payload.ok).toBe(true);
+  return payload.hints;
+}
+
+const BASE = {
+  taxYear: 2025,
+  filingStatus: "single",
+  state: "MA",
+  roundingMode: "wholeDollar",
+  federalDependentCredits: { dependents: [] },
+};
+
+describe("Property: taxharness_validate cent-vs-dollar hints avoid false positives on round integer-cent amounts", () => {
+  it("does not warn on normal round dollar amounts in integer cents like $640.00 and $7,600.00 on 1099s and capital lots", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 100, max: 9_999 }), (dollars) => {
+        const cents = dollars * 100;
+        const intHints = validateHints({ ...BASE, form1099Ints: [{ id: "int-1", payer: "Bank", box1InterestCents: cents }] });
+        expect(intHints).toEqual([]);
+
+        const divHints = validateHints({ ...BASE, form1099Divs: [{ id: "div-1", payer: "Fund", box1aOrdinaryDividendsCents: cents }] });
+        expect(divHints).toEqual([]);
+
+        const necHints = validateHints({
+          ...BASE,
+          form1099Necs: [{ id: "nec-1", payer: "Client", owner: "primary", box1NonemployeeCompensationCents: cents }],
+        });
+        expect(necHints).toEqual([]);
+
+        const lotHints = validateHints({
+          ...BASE,
+          capitalLots: [
+            {
+              id: "lot-1",
+              source: "1099-b",
+              broker: "Broker",
+              description: "ETF",
+              term: "long",
+              covered: true,
+              proceedsCents: cents,
+              costBasisCents: cents,
+            },
+          ],
+        });
+        expect(lotHints).toEqual([]);
+      }),
+      { numRuns: 30 },
+    );
+
+    expect(
+      validateHints({
+        ...BASE,
+        form1099Ints: [{ id: "int-1", payer: "Bank", box1InterestCents: 64_000 }],
+        form1099Gs: [{ id: "g-1", payerName: "State", box1UnemploymentCents: 760_000 }],
+      }),
+    ).toEqual([]);
+  });
+
+  it("does not warn on any smaller field when the return already has cent-scale income (>= $10,000)", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 10_000, max: 250_000 }), fc.integer({ min: 1, max: 9_999 }), (mainDollars, secondaryDollars) => {
+        const mainCents = mainDollars * 100;
+        const secondaryCents = secondaryDollars * 100;
+        const withW2Hints = validateHints({
+          ...BASE,
+          w2s: [
+            { id: "w2-1", owner: "primary", employer: "Main Corp", box1WagesCents: mainCents, box2FedWithheldCents: 0 },
+            { id: "w2-2", owner: "primary", employer: "Side Corp", box1WagesCents: secondaryCents, box2FedWithheldCents: 0 },
+          ],
+          form1099Ints: [{ id: "int-1", payer: "Bank", box1InterestCents: secondaryCents }],
+        });
+        expect(withW2Hints).toEqual([]);
+
+        const withSsaHints = validateHints({
+          ...BASE,
+          ssa1099s: [{ box5NetBenefitsCents: mainCents, box6FederalTaxWithheldCents: 0, recipient: "primary" }],
+          form1099Divs: [{ id: "div-1", payer: "Fund", box1aOrdinaryDividendsCents: secondaryCents }],
+        });
+        expect(withSsaHints).toEqual([]);
+      }),
+      { numRuns: 25 },
+    );
+  });
+
+  it("still warns when all amounts are tiny dollar-like figures on a return with no cent-scale income", () => {
+    const w2DollarMistake = validateHints({
+      ...BASE,
+      w2s: [{ id: "w2-1", owner: "primary", employer: "Main Corp", box1WagesCents: 85_000, box2FedWithheldCents: 12_000 }],
+    });
+    expect(w2DollarMistake.some((h) => h.includes("W-2 #1 box1WagesCents"))).toBe(true);
+
+    const intDollarMistake = validateHints({ ...BASE, form1099Ints: [{ id: "int-1", payer: "Bank", box1InterestCents: 640 }] });
+    expect(intDollarMistake.some((h) => h.includes("1099-INT #1 box1InterestCents"))).toBe(true);
+  });
+});
