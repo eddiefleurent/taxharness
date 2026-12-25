@@ -262,50 +262,77 @@ describe("MCP sandbox queueing and search arg properties", () => {
       mode: fc.constantFrom<"ok" | "syncThrow" | "asyncReject">("ok", "syncThrow", "asyncReject"),
       delayMs: fc.integer({ min: 0, max: 12 }),
     });
-    const maxCallsArb = fc.oneof(fc.integer({ min: -5, max: 6 }), fc.constantFrom<number | "NaN" | "Infinity">(150, "NaN", "Infinity"));
+    const maxCallsCaseArb = fc.oneof(
+      fc.integer({ min: -5, max: 0 }).map((n) => ({ rawMaxCalls: n as number | "NaN" | "Infinity", expectedLimit: 0 })),
+      fc.integer({ min: 1, max: 6 }).map((k) => ({ rawMaxCalls: k as number | "NaN" | "Infinity", expectedLimit: k })),
+      fc
+        .tuple(fc.integer({ min: 0, max: 4 }), fc.constantFrom(0.1, 0.5, 0.9))
+        .map(([k, frac]) => ({ rawMaxCalls: (k + frac) as number | "NaN" | "Infinity", expectedLimit: k })),
+    );
     const timeoutArb = fc.oneof(
       fc.integer({ min: -100, max: 0 }),
       fc.constantFrom<number | "NaN" | "Infinity">(5_000, 120_000, "NaN", "Infinity"),
     );
 
     await fc.assert(
-      fc.asyncProperty(fc.array(opArb, { minLength: 1, maxLength: 6 }), maxCallsArb, timeoutArb, async (ops, maxCalls, timeoutMs) => {
-        const out = await driver.request({ type: "interleave", ops, maxCalls, timeoutMs });
-        expect(out.unhandled).toBeNull();
-        expect(out.isError).toBe(false);
-        expect(Number(out.maxInFlight)).toBeLessThanOrEqual(1);
+      fc.asyncProperty(
+        fc.array(opArb, { minLength: 1, maxLength: 6 }),
+        maxCallsCaseArb,
+        timeoutArb,
+        async (ops, { rawMaxCalls, expectedLimit }, timeoutMs) => {
+          const out = await driver.request({ type: "interleave", ops, maxCalls: rawMaxCalls, timeoutMs });
+          expect(out.unhandled).toBeNull();
+          expect(out.isError).toBe(false);
+          expect(Number(out.maxInFlight)).toBeLessThanOrEqual(1);
 
-        const effectiveMaxCalls =
-          typeof maxCalls === "number" && Number.isFinite(maxCalls) ? Math.min(100, Math.max(0, Math.floor(maxCalls))) : 100;
-        const expectedStartedCount = Math.min(ops.length, effectiveMaxCalls);
-        const started = Array.isArray(out.started) ? out.started.map(String) : [];
-        const events = Array.isArray(out.events) ? out.events.map(String) : [];
+          const expectedStartedCount = Math.min(ops.length, expectedLimit);
+          const started = Array.isArray(out.started) ? out.started.map(String) : [];
+          const events = Array.isArray(out.events) ? out.events.map(String) : [];
 
-        const expectedOrder = ops.slice(0, expectedStartedCount).map((op, idx) => `${op.kind}:${idx}`);
-        expect(started).toEqual(expectedOrder);
-        expect(events).toEqual(expectedOrder.flatMap((label) => [`start:${label}`, `end:${label}`]));
+          const expectedOrder = ops.slice(0, expectedStartedCount).map((op, idx) => `${op.kind}:${idx}`);
+          expect(started).toEqual(expectedOrder);
+          expect(events).toEqual(expectedOrder.flatMap((label) => [`start:${label}`, `end:${label}`]));
 
-        const resultList = asRecord(out.payload).result;
-        expect(Array.isArray(resultList)).toBe(true);
-        const settled = Array.isArray(resultList) ? resultList.map(asRecord) : [];
-        expect(settled).toHaveLength(ops.length);
-        for (let i = 0; i < ops.length; i++) {
-          const entry = settled[i] ?? {};
-          const op = ops[i];
-          if (i >= expectedStartedCount) {
-            expect(entry.ok).toBe(false);
-            expect(String(entry.err)).toContain(`Tool-call limit of ${effectiveMaxCalls} reached.`);
-          } else if (op?.mode === "ok") {
-            expect(entry.ok).toBe(true);
-            expect(entry.v).toEqual({ kind: op.kind, idx: i });
-          } else {
-            expect(entry.ok).toBe(false);
-            expect(entry.err).toBe(op?.kind === "search" ? "Tool search failed." : "Tool call failed.");
+          const resultList = asRecord(out.payload).result;
+          expect(Array.isArray(resultList)).toBe(true);
+          const settled = Array.isArray(resultList) ? resultList.map(asRecord) : [];
+          expect(settled).toHaveLength(ops.length);
+          for (let i = 0; i < ops.length; i++) {
+            const entry = settled[i] ?? {};
+            const op = ops[i];
+            if (i >= expectedStartedCount) {
+              expect(entry.ok).toBe(false);
+              expect(String(entry.err)).toContain(`Tool-call limit of ${expectedLimit} reached.`);
+            } else if (op?.mode === "ok") {
+              expect(entry.ok).toBe(true);
+              expect(entry.v).toEqual({ kind: op.kind, idx: i });
+            } else {
+              expect(entry.ok).toBe(false);
+              expect(entry.err).toBe(op?.kind === "search" ? "Tool search failed." : "Tool call failed.");
+            }
           }
-        }
-      }),
+        },
+      ),
       { numRuns: 10 },
     );
+
+    const burstOps = Array.from({ length: 105 }, (_, i) => ({ kind: i % 2 === 0 ? "search" : "call", mode: "ok", delayMs: 0 }));
+    for (const rawMaxCalls of [150, "NaN", "Infinity"] as const) {
+      const out = await driver.request({ type: "interleave", ops: burstOps, maxCalls: rawMaxCalls, timeoutMs: 15_000 });
+      expect(out.unhandled).toBeNull();
+      expect(out.isError).toBe(false);
+      expect(Number(out.maxInFlight)).toBe(1);
+      const started = Array.isArray(out.started) ? out.started.map(String) : [];
+      expect(started).toHaveLength(100);
+      const resultList = asRecord(out.payload).result;
+      const settled = Array.isArray(resultList) ? resultList.map(asRecord) : [];
+      expect(settled).toHaveLength(105);
+      expect(settled.slice(0, 100).every((entry) => entry.ok === true)).toBe(true);
+      for (const overflow of settled.slice(100)) {
+        expect(overflow.ok).toBe(false);
+        expect(String(overflow.err)).toContain("Tool-call limit of 100 reached.");
+      }
+    }
 
     await fc.assert(
       fc.asyncProperty(fc.integer({ min: 1, max: 20 }), async (tinyTimeoutMs) => {
