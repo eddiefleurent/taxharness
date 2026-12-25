@@ -1,5 +1,6 @@
 import { AST_CHECK_KILL_CEILINGS } from "./manifest-allowlist.ts";
 import { equivalenceKey, MUTATION_TARGETS, type Mutant, type MutationTarget } from "./mutants.ts";
+import { CERTIFIED_SIDECAR_IDS } from "./oracles.ts";
 
 export interface Outcome {
   mutant: Mutant;
@@ -53,7 +54,7 @@ export function evaluateReport(
     if (mine.length === 0) continue;
     const by = (name: string) => mine.filter((o) => o.killer === name).length;
     const z3Replay = by("z3-replay");
-    const gapSweep = by("gap-sweep");
+    const gapSweep = mine.filter((o) => o.killer !== null && CERTIFIED_SIDECAR_IDS.has(o.killer)).length;
     const astCheck = by("ast-check");
     const anchorOnly = mine.filter((o) => o.killer === null && o.anchor !== null).length;
     const survived = mine.filter((o) => o.killer === null).length;

@@ -378,7 +378,7 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
   },
   {
     rel: "src/tax/form-4562.ts",
-    slice: ["extraForms.form8582Depreciation"],
+    slice: [],
   },
   {
     rel: "src/tax/ira-deduction.ts",
@@ -389,7 +389,7 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
   },
   {
     rel: "src/tax/core/elective-deferrals.ts",
-    slice: ["worksheets.se"],
+    slice: [],
   },
   {
     rel: "src/tax/special-adjustments.ts",

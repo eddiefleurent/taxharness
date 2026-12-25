@@ -4,7 +4,16 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { discoverTopLevelFunctions, type Mutant, type MutationTarget, parseSourceFile } from "./mutants.ts";
 import type { WorkerMessage, WorkerPhase, WorkerRequest } from "./mutant-worker.ts";
-import { astCheckOracle, type CertifiedReplay, gapSweepOracle, judge, type JudgeResult, type Oracle, replayOracle } from "./oracles.ts";
+import {
+  astCheckOracle,
+  CERTIFIED_SIDECAR_RUNNERS,
+  type CertifiedReplay,
+  judge,
+  type JudgeResult,
+  type Oracle,
+  replayOracle,
+  sidecarOracle,
+} from "./oracles.ts";
 import { buildStaticReachability, listPayloadSectionKeys, type StaticReachability } from "./reachability.ts";
 
 const WORKER_SCRIPT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "mutant-worker.ts");
@@ -22,7 +31,24 @@ function isStringArray(value: unknown): value is string[] {
 }
 
 function isWorkerPhase(value: unknown): value is WorkerPhase {
-  return value === "slice" || value === "gap-sweep" || value === "z3-replay" || value === "ast-check";
+  return (
+    value === "slice" ||
+    value === "gap-sweep" ||
+    value === "federal-worksheets" ||
+    value === "deduction-elections" ||
+    value === "z3-replay" ||
+    value === "ast-check"
+  );
+}
+
+function parseStringArrayMap(raw: unknown): Record<string, string[]> | null {
+  if (!isRecord(raw)) return null;
+  const out: Record<string, string[]> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (!isStringArray(v)) return null;
+    out[k] = v;
+  }
+  return out;
 }
 
 function parseWorkerMessage(raw: unknown): WorkerMessage | null {
@@ -38,16 +64,17 @@ function parseWorkerMessage(raw: unknown): WorkerMessage | null {
     isStringArray(raw.executedByGapSweep) &&
     isStringArray(raw.moduleInitHits)
   ) {
-    const executedBySection: Record<string, string[]> = {};
-    for (const [k, v] of Object.entries(raw.executedBySection)) {
-      if (!isStringArray(v)) return null;
-      executedBySection[k] = v;
-    }
+    const executedBySection = parseStringArrayMap(raw.executedBySection);
+    if (executedBySection === null) return null;
+    const executedBySidecar =
+      raw.executedBySidecar === undefined ? undefined : parseStringArrayMap(raw.executedBySidecar);
+    if (raw.executedBySidecar !== undefined && executedBySidecar === null) return null;
     return {
       type: "probe_result",
       id: raw.id,
       executedBySection,
       executedByGapSweep: raw.executedByGapSweep,
+      ...(executedBySidecar !== undefined && executedBySidecar !== null ? { executedBySidecar } : {}),
       moduleInitHits: raw.moduleInitHits,
     };
   }
@@ -72,6 +99,7 @@ export interface PristineCoverage {
   instrumentedFnKeys: Set<string>;
   executedBySection: Map<string, Set<string>>;
   executedByGapSweep: Set<string>;
+  executedBySidecar?: Map<string, Set<string>>;
   moduleInitHits?: ReadonlySet<string>;
 }
 
@@ -108,14 +136,20 @@ class PersistentWorker {
 
   private readonly replayPath: string;
   private readonly gapPath: string;
+  private readonly sidecarPaths: Record<string, string> | undefined;
 
   constructor(
     readonly dir: string,
     replayPath: string,
     gapPath: string,
+    sidecarPaths?: Readonly<Record<string, string>>,
   ) {
     this.replayPath = path.resolve(replayPath);
     this.gapPath = path.resolve(gapPath);
+    this.sidecarPaths =
+      sidecarPaths === undefined
+        ? undefined
+        : Object.fromEntries(Object.entries(sidecarPaths).map(([id, filePath]) => [id, path.resolve(filePath)]));
   }
 
   private async ensureStarted(): Promise<ChildProcess> {
@@ -125,7 +159,9 @@ class PersistentWorker {
     this.kill();
     this.stderrBuf = "";
     this.handledCount = 0;
-    const child = spawn(process.execPath, [WORKER_SCRIPT, this.dir, this.replayPath, this.gapPath], {
+    const workerArgs = [WORKER_SCRIPT, this.dir, this.replayPath, this.gapPath];
+    if (this.sidecarPaths !== undefined) workerArgs.push(JSON.stringify(this.sidecarPaths));
+    const child = spawn(process.execPath, workerArgs, {
       cwd: this.dir,
       env: process.env,
       stdio: ["ignore", "pipe", "pipe", "ipc"],
@@ -164,9 +200,10 @@ class PersistentWorker {
     return child;
   }
 
-  async sendProbe(sections: string[], runGap: boolean, reloadPaths: string[]): Promise<{
+  async sendProbe(sections: string[], sidecars: string[], reloadPaths: string[]): Promise<{
     executedBySection: Record<string, string[]>;
     executedByGapSweep: string[];
+    executedBySidecar: Record<string, string[]>;
     moduleInitHits: string[];
   }> {
     const child = await this.ensureStarted();
@@ -190,6 +227,7 @@ class PersistentWorker {
           resolve({
             executedBySection: msg.executedBySection,
             executedByGapSweep: msg.executedByGapSweep,
+            executedBySidecar: msg.executedBySidecar ?? { "gap-sweep": msg.executedByGapSweep },
             moduleInitHits: msg.moduleInitHits,
           });
         } else if (msg.type === "probe_error" && msg.id === id) {
@@ -210,7 +248,14 @@ class PersistentWorker {
       child.on("message", onMsg);
       child.once("exit", onExit);
       child.once("error", onErr);
-      const req: WorkerRequest = { type: "probe", id, sections, runGap, reloadPaths };
+      const req: WorkerRequest = {
+        type: "probe",
+        id,
+        sections,
+        runGap: sidecars.includes("gap-sweep"),
+        sidecars,
+        reloadPaths,
+      };
       child.send(req);
     });
   }
@@ -297,6 +342,7 @@ class PersistentWorker {
 export interface MutantEvalPlan {
   slice: string[];
   runGap: boolean;
+  sidecars: string[];
   fastRemaining: string[];
   slowRemaining: string[];
 }
@@ -311,11 +357,23 @@ export function planMutantEvaluation(
   const fnKey = `${target.rel}|${fnName}`;
   const isTracked = coverage.instrumentedFnKeys.has(fnKey) && !(coverage.moduleInitHits?.has(fnKey) ?? false);
   const canExecuteSection = (section: string): boolean => !isTracked || (coverage.executedBySection.get(section)?.has(fnKey) ?? false);
-  const canExecuteGap = !isTracked || coverage.executedByGapSweep.has(fnKey);
+  const canExecuteSidecar = (sidecarId: string): boolean => {
+    if (!isTracked) return true;
+    const hitSet =
+      coverage.executedBySidecar?.get(sidecarId) ??
+      (sidecarId === "gap-sweep" ? coverage.executedByGapSweep : undefined);
+    return hitSet?.has(fnKey) ?? false;
+  };
 
   const sliceSet = new Set(target.slice);
   const slice = target.slice.filter(canExecuteSection);
-  const runGap = reachability.isGapReachable(target.rel) && canExecuteGap;
+  const staticSidecars = reachability.reachableSidecarsFor
+    ? reachability.reachableSidecarsFor(target.rel)
+    : reachability.isGapReachable(target.rel)
+      ? ["gap-sweep"]
+      : [];
+  const sidecars = staticSidecars.filter(canExecuteSidecar);
+  const runGap = sidecars.includes("gap-sweep");
 
   const reachable = reachability.reachableSectionsFor(target.rel, allSections);
   const fastRemaining: string[] = [];
@@ -326,7 +384,7 @@ export function planMutantEvaluation(
     if (SLOW_SECTIONS.has(section)) slowRemaining.push(section);
     else fastRemaining.push(section);
   }
-  return { slice, runGap, fastRemaining, slowRemaining };
+  return { slice, runGap, sidecars, fastRemaining, slowRemaining };
 }
 
 export interface PersistentPoolContext {
@@ -334,12 +392,28 @@ export interface PersistentPoolContext {
   controlDir: string;
   replayPath: string;
   gapPath: string;
+  sidecarPaths?: Record<string, string>;
   replay: CertifiedReplay;
   activeTargets: readonly MutationTarget[];
 }
 
-function buildLegacyChain(target: MutationTarget, replay: CertifiedReplay, shared: { full: Oracle; gaps: Oracle; probes: Oracle }): Oracle[] {
-  return target.slice.length > 0 ? [replayOracle("z3-replay", replay, target.slice), shared.gaps, shared.full, shared.probes] : [shared.gaps, shared.full, shared.probes];
+function buildLegacyChain(
+  target: MutationTarget,
+  replay: CertifiedReplay,
+  shared: { full: Oracle; sidecars: ReadonlyMap<string, Oracle>; probes: Oracle },
+  reachability: StaticReachability,
+): Oracle[] {
+  const sidecarIds = reachability.reachableSidecarsFor
+    ? reachability.reachableSidecarsFor(target.rel)
+    : reachability.isGapReachable(target.rel)
+      ? ["gap-sweep"]
+      : [];
+  const sidecarOracles = sidecarIds
+    .map((id) => shared.sidecars.get(id))
+    .filter((oracle): oracle is Oracle => oracle !== undefined);
+  return target.slice.length > 0
+    ? [replayOracle("z3-replay", replay, target.slice), ...sidecarOracles, shared.full, shared.probes]
+    : [...sidecarOracles, shared.full, shared.probes];
 }
 
 export async function runPersistentMutationEvaluation(
@@ -353,13 +427,19 @@ export async function runPersistentMutationEvaluation(
   const reachability = buildStaticReachability(firstDir, allSections);
 
   const activeSectionsSet = new Set<string>();
-  let anyGapReachable = false;
+  const activeSidecarsSet = new Set<string>();
   for (const target of ctx.activeTargets) {
     for (const s of target.slice) activeSectionsSet.add(s);
     for (const s of reachability.reachableSectionsFor(target.rel, allSections)) activeSectionsSet.add(s);
-    if (reachability.isGapReachable(target.rel)) anyGapReachable = true;
+    const sidecars = reachability.reachableSidecarsFor
+      ? reachability.reachableSidecarsFor(target.rel)
+      : reachability.isGapReachable(target.rel)
+        ? ["gap-sweep"]
+        : [];
+    for (const id of sidecars) activeSidecarsSet.add(id);
   }
   const activeSections = allSections.filter((s) => activeSectionsSet.has(s));
+  const activeSidecars = CERTIFIED_SIDECAR_RUNNERS.map((spec) => spec.id).filter((id) => activeSidecarsSet.has(id));
 
   const originals = new Map<string, string>();
   const instrumentedFnKeys = new Set<string>();
@@ -377,17 +457,18 @@ export async function runPersistentMutationEvaluation(
 
   const resolvedReplayPath = path.resolve(ctx.replayPath);
   const resolvedGapPath = path.resolve(ctx.gapPath);
-  const workers = realDirs.map((dir) => new PersistentWorker(dir, resolvedReplayPath, resolvedGapPath));
+  const workers = realDirs.map((dir) => new PersistentWorker(dir, resolvedReplayPath, resolvedGapPath, ctx.sidecarPaths));
   let coverage: PristineCoverage;
   try {
     const probeWorker = workers[0];
     if (probeWorker === undefined) throw new Error("expected at least one persistent worker");
     const probeReloadPaths = [...probeReloadRels].map((rel) => path.join(firstDir, rel));
-    const probe = await probeWorker.sendProbe(activeSections, anyGapReachable, probeReloadPaths);
+    const probe = await probeWorker.sendProbe(activeSections, activeSidecars, probeReloadPaths);
     coverage = {
       instrumentedFnKeys,
       executedBySection: new Map(Object.entries(probe.executedBySection).map(([k, list]) => [k, new Set(list)])),
       executedByGapSweep: new Set(probe.executedByGapSweep),
+      executedBySidecar: new Map(Object.entries(probe.executedBySidecar).map(([k, list]) => [k, new Set(list)])),
       moduleInitHits: new Set(probe.moduleInitHits),
     };
   } finally {
@@ -398,16 +479,21 @@ export async function runPersistentMutationEvaluation(
   }
 
   const targetByRel = new Map(ctx.activeTargets.map((t) => [t.rel, t]));
+  const sidecarOracles = new Map<string, Oracle>();
+  for (const spec of CERTIFIED_SIDECAR_RUNNERS) {
+    const cases = ctx.replay.sidecarCases?.[spec.id] ?? (spec.id === "gap-sweep" ? ctx.replay.gapCases : undefined);
+    if (cases !== undefined) sidecarOracles.set(spec.id, sidecarOracle(spec, cases));
+  }
   const sharedOracles = {
     full: replayOracle("z3-replay", ctx.replay),
-    gaps: gapSweepOracle(ctx.replay),
+    sidecars: sidecarOracles,
     probes: astCheckOracle(ctx.replay),
   };
   const legacyChains = new Map<string, Oracle[]>();
   const getLegacyChain = (target: MutationTarget): Oracle[] => {
     let chain = legacyChains.get(target.rel);
     if (chain === undefined) {
-      chain = buildLegacyChain(target, ctx.replay, sharedOracles);
+      chain = buildLegacyChain(target, ctx.replay, sharedOracles, reachability);
       legacyChains.set(target.rel, chain);
     }
     return chain;
@@ -435,6 +521,7 @@ export async function runPersistentMutationEvaluation(
             id: mutant.id,
             slice: plan.slice,
             runGap: plan.runGap,
+            sidecars: plan.sidecars,
             fastRemaining: plan.fastRemaining,
             slowRemaining: plan.slowRemaining,
             reloadPaths,

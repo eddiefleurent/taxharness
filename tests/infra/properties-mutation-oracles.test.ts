@@ -3,10 +3,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { wrapFailFastRows } from "../../formal/mutation/mutant-worker.ts";
+import { MUTATION_TARGETS } from "../../formal/mutation/mutants.ts";
 import {
   AST_CHECK_RUNNER,
   assertCertifiedPayloadAlignment,
   astCheckOracle,
+  CERTIFIED_SIDECAR_RUNNERS,
   type CertifiedReplay,
   GAP_RUNNER,
   gapSweepOracle,
@@ -18,8 +20,14 @@ import {
   replayOracle,
   resolveOracleCapturePaths,
   run,
+  sidecarOracle,
 } from "../../formal/mutation/oracles.ts";
-import { buildStaticReachability, type StaticReachability } from "../../formal/mutation/reachability.ts";
+import {
+  buildStaticReachability,
+  evaluateTargetSliceReachability,
+  REPLAY_SECTION_ROOTS,
+  type StaticReachability,
+} from "../../formal/mutation/reachability.ts";
 import { instrumentBlockFunctions, type PristineCoverage, planMutantEvaluation } from "../../formal/mutation/worker-pool.ts";
 import { runAsyncProperty, runProperty, type SeededRng } from "../helpers/property-harness.js";
 
@@ -455,5 +463,88 @@ describe("mutation oracle crash classification properties", () => {
     const wrappedMismatch = wrapFailFastRows("hsa", rows, certifiedJson, mismatchChecked);
     expect(() => wrappedMismatch.map((_, idx) => (idx === 0 ? { deduction: 1 } : outputs[idx]))).toThrow(/hsa\[0\]/);
     expect(mismatchChecked.has("hsa")).toBe(false);
+  });
+
+  it("loads multi-sidecar oracle captures fail-closed and plans sidecars by reachability and pristine coverage", () => {
+    expect(CERTIFIED_SIDECAR_RUNNERS.map((s) => s.id)).toEqual(["gap-sweep", "federal-worksheets", "deduction-elections"]);
+    const wsSpec = CERTIFIED_SIDECAR_RUNNERS[1];
+    if (!wsSpec) throw new Error("expected federal-worksheets sidecar spec");
+    const wsOracle = sidecarOracle(wsSpec, [{ name: "depreciation" }]);
+    expect(wsOracle.verdict({ ...proc("", 0), stdout: "1\n" })).toBeNull();
+    expect(wsOracle.verdict({ ...proc("", 0), stdout: "0\n" })).toBe("count 0");
+    expect(wsOracle.verdict(proc("Error: depreciation expected 1, got 2"))).toContain("mismatch ");
+
+    const root = mkdtempSync(path.join(tmpdir(), "th-sidecar-capture-"));
+    try {
+      const paths = resolveOracleCapturePaths(root);
+      writeFileSync(paths.replayPath, JSON.stringify({ payload: { qdcg: [] }, certified: { qdcg: [] } }));
+      for (const spec of CERTIFIED_SIDECAR_RUNNERS) {
+        const filePath = paths.sidecarPaths[spec.id];
+        if (!filePath) throw new Error(`missing path for ${spec.id}`);
+        writeFileSync(filePath, JSON.stringify([{ runner: spec.id }]));
+      }
+      const loaded = loadReplayCapture(paths.replayPath, paths.gapPath, paths.sidecarPaths);
+      expect(loaded?.sidecarCases).toEqual({
+        "gap-sweep": [{ runner: "gap-sweep" }],
+        "federal-worksheets": [{ runner: "federal-worksheets" }],
+        "deduction-elections": [{ runner: "deduction-elections" }],
+      });
+      const missingOne = { ...paths.sidecarPaths, "federal-worksheets": path.join(root, "absent.json") };
+      expect(loadReplayCapture(paths.replayPath, paths.gapPath, missingOne)).toBeNull();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+
+    const rel = "src/tax/form-4562.ts";
+    const fnKey = `${rel}|calculateForm4562`;
+    const reachability: StaticReachability = {
+      gapReachableTargets: new Set(),
+      sidecarReachableTargets: new Map([
+        ["gap-sweep", new Set()],
+        ["federal-worksheets", new Set([rel])],
+        ["deduction-elections", new Set([rel])],
+      ]),
+      sectionReachableTargets: new Map(),
+      reloadFilesFor: () => [rel],
+      isGapReachable: () => false,
+      reachableSidecarsFor: (r) => (r === rel ? ["federal-worksheets", "deduction-elections"] : []),
+      reachableSectionsFor: () => [],
+    };
+    const coverage: PristineCoverage = {
+      instrumentedFnKeys: new Set([fnKey]),
+      executedBySection: new Map(),
+      executedByGapSweep: new Set(),
+      executedBySidecar: new Map([
+        ["federal-worksheets", new Set([fnKey])],
+        ["deduction-elections", new Set()],
+      ]),
+    };
+    const trackedPlan = planMutantEvaluation({ rel, slice: [] }, "calculateForm4562", [], reachability, coverage);
+    expect(trackedPlan.sidecars).toEqual(["federal-worksheets"]);
+    expect(trackedPlan.runGap).toBe(false);
+
+    const untrackedPlan = planMutantEvaluation({ rel, slice: [] }, "CONST_VALUE", [], reachability, coverage);
+    expect(untrackedPlan.sidecars).toEqual(["federal-worksheets", "deduction-elections"]);
+  });
+
+  it("validates MUTATION_TARGETS slice reachability and rejects unreachable or unbacked slices", () => {
+    const reachability = buildStaticReachability(process.cwd(), Object.keys(REPLAY_SECTION_ROOTS));
+    expect(evaluateTargetSliceReachability(MUTATION_TARGETS, reachability)).toEqual([]);
+
+    const badSlices = evaluateTargetSliceReachability(
+      [
+        { rel: "src/tax/form-4562.ts", slice: ["extraForms.form8582Depreciation"] },
+        { rel: "src/tax/core/elective-deferrals.ts", slice: ["worksheets.se"] },
+        { rel: "src/tax/core/tapers.ts", slice: ["extraForms.nonexistentSection"] },
+        { rel: "src/tax/unbacked-orphan-module.ts", slice: [] },
+      ],
+      reachability,
+    );
+    expect(badSlices).toEqual([
+      'src/tax/form-4562.ts: slice section "extraForms.form8582Depreciation" does not statically reach src/tax/form-4562.ts',
+      'src/tax/core/elective-deferrals.ts: slice section "worksheets.se" does not statically reach src/tax/core/elective-deferrals.ts',
+      'src/tax/core/tapers.ts: slice section "extraForms.nonexistentSection" is missing from REPLAY_SECTION_ROOTS',
+      "src/tax/unbacked-orphan-module.ts: empty slice is not reachable from any wired certified sidecar runner",
+    ]);
   });
 });

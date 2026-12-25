@@ -21,8 +21,6 @@ import {
 import { evaluateStatutoryExclusions } from "../../src/tax/statutory-exclusions.ts";
 import { evaluateTraderMtm } from "../../src/tax/trader-mtm.ts";
 
-const cases = JSON.parse(await Bun.stdin.text());
-
 function assertEq(idx, kind, key, got, exp) {
   if (got !== exp) {
     throw new RangeError(`deduction election case #${idx} (${kind}) ${key}: got ${got}, expected ${exp}`);
@@ -32,6 +30,7 @@ function assertEq(idx, kind, key, got, exp) {
 const p2025 = taxParamsFor(2025, "single");
 const p2026 = taxParamsFor(2026, "single");
 
+export function runDeductionElectionCases(cases) {
 for (let i = 0; i < cases.length; i++) {
   const c = cases[i];
   const math = makeLineMath(c.mode);
@@ -333,5 +332,10 @@ for (let i = 0; i < cases.length; i++) {
     throw new Error(`unknown deduction election case kind: ${c.kind}`);
   }
 }
+return cases.length;
+}
 
-console.log(cases.length);
+if (import.meta.main) {
+  const cases = JSON.parse(await Bun.stdin.text());
+  console.log(runDeductionElectionCases(cases));
+}
