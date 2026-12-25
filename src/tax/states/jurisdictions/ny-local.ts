@@ -298,19 +298,18 @@ export function calculateNyLocalTax(params: NyLocalInputs): NyLocalResult {
   const unsupportedLocalWithholding = (!nycActive && nycWithholdingCents > 0) || (!yonkersActive && yonkersWithholdingCents > 0);
 
   const warnings: EngineWarning[] = [];
+  const warn = (code: EngineWarning["code"], message: string) => warnings.push({ code, message });
   if (nycFullYear && yonkersFullYear) {
-    warnings.push({
-      code: "NY_DUPLICATE_FULL_YEAR_LOCAL_RESIDENCY",
-      message:
-        "New York City and Yonkers cannot both be full-year residences in the same tax year. Set only one of nyLocalResidency.nycFullYearResident or yonkersFullYearResident to true, or use part-year residency if you moved between cities.",
-    });
+    warn(
+      "NY_DUPLICATE_FULL_YEAR_LOCAL_RESIDENCY",
+      "New York City and Yonkers cannot both be full-year residences in the same tax year. Set only one of nyLocalResidency.nycFullYearResident or yonkersFullYearResident to true, or use part-year residency if you moved between cities.",
+    );
   }
   if (mctmt.exceedsThresholdWithoutZone) {
-    warnings.push({
-      code: "NY_MCTMT_ZONE_REVIEW",
-      message:
-        "Self-employment earnings exceed the NY MCTMT threshold. If you work in the Metropolitan Commuter Transportation District (NYC or surrounding counties), set mctmtZone to 'zone1' or 'zone2' (or 'none' if outside the MCTD).",
-    });
+    warn(
+      "NY_MCTMT_ZONE_REVIEW",
+      "Self-employment earnings exceed the NY MCTMT threshold. If you work in the Metropolitan Commuter Transportation District (NYC or surrounding counties), set mctmtZone to 'zone1' or 'zone2' (or 'none' if outside the MCTD).",
+    );
   }
   if (nycCdccResult.warning) warnings.push(nycCdccResult.warning);
   const local = input.nyLocalResidency;
@@ -318,19 +317,19 @@ export function calculateNyLocalTax(params: NyLocalInputs): NyLocalResult {
   const partYearNo = local?.nycPartYearResident === false && local?.yonkersPartYearResident === false;
   const localExplicitlyNo = nyFullYearAllowed ? fullYearNo : nyPartYearAllowed ? partYearNo : fullYearNo || partYearNo;
   if (unsupportedLocalWithholding) {
-    warnings.push({
-      code: "NY_LOCAL_WITHHOLDING_UNSUPPORTED",
-      message:
-        "Local NYC or Yonkers withholding is present without local residency enabled. Set nyLocalResidency: { nycFullYearResident: true } (or yonkersFullYearResident: true); for a part-year NY return set nycPartYearResident: true (or yonkersPartYearResident: true) to calculate Form IT-360.1 NYC/Yonkers tax and credit local withholding.",
-    });
+    warn(
+      "NY_LOCAL_WITHHOLDING_UNSUPPORTED",
+      "Local NYC or Yonkers withholding is present without local residency enabled. Set nyLocalResidency: { nycFullYearResident: true } (or yonkersFullYearResident: true); for a part-year NY return set nycPartYearResident: true (or yonkersPartYearResident: true) to calculate Form IT-360.1 NYC/Yonkers tax and credit local withholding.",
+    );
   } else if (!nycActive && !yonkersActive && !localExplicitlyNo) {
-    warnings.push({
-      code: "NY_LOCAL_INCOME_TAX_NOT_INCLUDED",
-      message:
-        "Form IT-201 amounts shown here cover New York State income tax. Review New York City and Yonkers resident income taxes separately.",
-    });
+    warn(
+      "NY_LOCAL_INCOME_TAX_NOT_INCLUDED",
+      "Form IT-201 amounts shown here cover New York State income tax. Review New York City and Yonkers resident income taxes separately.",
+    );
   }
 
+  const pos = (line: string, label: string, amountCents: number): StateReturnLine[] =>
+    amountCents > 0 ? [{ line, label, amountCents }] : [];
   const lines: StateReturnLine[] = [
     ...(nycActive
       ? [
@@ -340,7 +339,7 @@ export function calculateNyLocalTax(params: NyLocalInputs): NyLocalResult {
             amountCents: nycTaxableIncomeCents,
           },
           { line: "47a", label: "New York City resident tax before credits", amountCents: nycTaxBeforeCredits },
-          ...(nycHouseholdCredit > 0 ? [{ line: "48", label: "New York City household credit", amountCents: nycHouseholdCredit }] : []),
+          ...pos("48", "New York City household credit", nycHouseholdCredit),
           { line: "49", label: "Subtract line 48 from line 47a", amountCents: netNycTaxCents },
           { line: "52", label: "New York City tax after credits", amountCents: netNycTaxCents },
           { line: "54", label: "Net New York City resident tax", amountCents: netNycTaxCents },
@@ -367,17 +366,11 @@ export function calculateNyLocalTax(params: NyLocalInputs): NyLocalResult {
           },
         ]
       : []),
-    ...(totalLocalTaxCents > 0
-      ? [{ line: "58", label: "Total New York City, MCTMT, and Yonkers taxes", amountCents: totalLocalTaxCents }]
-      : []),
-    ...(useTaxCents > 0 ? [{ line: "59", label: "Sales or use tax", amountCents: useTaxCents }] : []),
-    ...(schoolCredits.fixedCents > 0
-      ? [{ line: "69", label: "New York City school tax credit (fixed amount)", amountCents: schoolCredits.fixedCents }]
-      : []),
-    ...(schoolCredits.rateReductionCents > 0
-      ? [{ line: "69a", label: "New York City school tax credit (rate reduction amount)", amountCents: schoolCredits.rateReductionCents }]
-      : []),
-    ...(nycEitc > 0 ? [{ line: "70", label: "New York City earned income credit", amountCents: nycEitc }] : []),
+    ...pos("58", "Total New York City, MCTMT, and Yonkers taxes", totalLocalTaxCents),
+    ...pos("59", "Sales or use tax", useTaxCents),
+    ...pos("69", "New York City school tax credit (fixed amount)", schoolCredits.fixedCents),
+    ...pos("69a", "New York City school tax credit (rate reduction amount)", schoolCredits.rateReductionCents),
+    ...pos("70", "New York City earned income credit", nycEitc),
   ];
 
   return {

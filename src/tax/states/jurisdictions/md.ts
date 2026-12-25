@@ -346,6 +346,7 @@ export const MD_STATE_MODULE: StateModule<"MD"> = {
             const partYearNetLocalCents = partYearLocalCredits?.netLocalTaxCents;
             const grossPartYearCents = sumSafeCents([grossPartYearStateCents, partYearNetLocalCents ?? 0]);
             const refundablePartYearCents = sumSafeCents([partYearEic.refundableCents, cdccRefundable ? cdccRawCents : 0, mdCtcCents]);
+            const dedLabel = `Prorated Maryland ${usingItemized ? "itemized" : "standard"} deduction`;
             return {
               formName: "Form 502",
               taxableIncomeCents: mdTaxable26ACents,
@@ -359,11 +360,7 @@ export const MD_STATE_MODULE: StateModule<"MD"> = {
               lines: [
                 ...additionLines,
                 { line: "16", label: "Maryland adjusted gross income", amountCents: mdAgiCents },
-                {
-                  line: "17",
-                  label: usingItemized ? "Prorated Maryland itemized deduction" : "Prorated Maryland standard deduction",
-                  amountCents: mdDeduction26ACents,
-                },
+                { line: "17", label: dedLabel, amountCents: mdDeduction26ACents },
                 { line: "19", label: "Prorated personal exemptions", amountCents: mdExemption26ACents },
                 { line: "20", label: "Maryland taxable income", amountCents: mdTaxable26ACents },
                 { line: "21", label: "Maryland state bracket tax", amountCents: directBracketCents },
