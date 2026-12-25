@@ -68,7 +68,22 @@ describe("proof_sync_gate.py", () => {
     expect(res.output).toContain("src/tax/form-4562.ts");
   });
 
-  it("allows an explicit non-semantic override marker", () => {
+  it("does not bypass the gate when the override marker is quoted inline in prose or inside a fenced block", () => {
+    const inlineProse = runGate([
+      "--files",
+      "src/tax/form-4562.ts",
+      "--override-text",
+      "Document the `Proof-Sync: non-semantic` marker without applying it.",
+    ]);
+    expect(inlineProse.status).toBe(1);
+    expect(inlineProse.output).toContain("src/tax/form-4562.ts");
+
+    const fenced = runGate(["--files", "src/tax/form-4562.ts", "--override-text", "Example:\n```text\nProof-Sync: non-semantic\n```"]);
+    expect(fenced.status).toBe(1);
+    expect(fenced.output).toContain("src/tax/form-4562.ts");
+  });
+
+  it("allows an explicit standalone non-semantic override trailer line", () => {
     const res = runGate(["--files", "src/tax/form-4562.ts", "--override-text", "Rename helper\n\nProof-Sync: non-semantic"]);
     expect(res.status).toBe(0);
     expect(res.output).toContain("non-semantic override applied");

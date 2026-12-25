@@ -16,7 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from coverage_ratchet_map import ANCHORED_FILE_VERIFICATION  # noqa: E402
 
-OVERRIDE_MARKER_RE = re.compile(r"proof-sync\s*:\s*non-semantic", re.IGNORECASE)
+OVERRIDE_MARKER_RE = re.compile(r"^[ \t]*proof-sync[ \t]*:[ \t]*non-semantic[ \t]*$", re.IGNORECASE)
+FENCE_RE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})(.*)$")
 
 INFRA_Z3_FILES: frozenset[str] = frozenset({
     "formal/z3/allowlist_audit.py",
@@ -180,7 +181,26 @@ def _matches_source_stem(source_file: str, candidate: str) -> bool:
 
 
 def has_non_semantic_override(override_text: str) -> bool:
-    return bool(OVERRIDE_MARKER_RE.search(override_text or ""))
+    active_fence: tuple[str, int] | None = None
+    for raw_line in (override_text or "").splitlines():
+        fence_match = FENCE_RE.match(raw_line)
+        if active_fence is not None:
+            if (
+                fence_match is not None
+                and fence_match.group(1)[0] == active_fence[0]
+                and len(fence_match.group(1)) >= active_fence[1]
+                and not fence_match.group(2).strip()
+            ):
+                active_fence = None
+            continue
+        if fence_match is not None:
+            token, rest = fence_match.group(1), fence_match.group(2)
+            if token[0] == "~" or "`" not in rest:
+                active_fence = (token[0], len(token))
+                continue
+        if OVERRIDE_MARKER_RE.match(raw_line):
+            return True
+    return False
 
 
 def check_proof_sync(
@@ -281,6 +301,18 @@ def _self_test() -> None:
         accepted = _accepted_satisfiers(src, task_name, runner)
         has_py = any(p in accepted or _matches_source_stem(src, p) for p in py_modules)
         assert has_py, f"anchored tax source has no mapped Z3 .py proof module: {src}"
+
+    r_quoted_inline = check_proof_sync(
+        ["src/tax/form-4562.ts"],
+        override_text="Require an explicit `Proof-Sync: non-semantic` marker in PR descriptions.",
+    )
+    assert not r_quoted_inline.ok and not r_quoted_inline.overridden
+
+    r_fenced_example = check_proof_sync(
+        ["src/tax/form-4562.ts"],
+        override_text="Example trailer:\n```\nProof-Sync: non-semantic\n```\n",
+    )
+    assert not r_fenced_example.ok and not r_fenced_example.overridden
 
     r_override = check_proof_sync(["src/tax/form-4562.ts"], override_text="Refactor naming\n\nProof-Sync: non-semantic")
     assert r_override.ok and r_override.overridden

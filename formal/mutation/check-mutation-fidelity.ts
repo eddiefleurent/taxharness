@@ -89,7 +89,12 @@ function oracleChains(targets: readonly MutationTarget[], replay: CertifiedRepla
   const full = replayOracle("z3-replay", replay);
   const gaps = gapSweepOracle(replay);
   const probes = astCheckOracle(replay);
-  return new Map(targets.map((t) => [t.rel, [replayOracle("z3-replay", replay, t.slice), gaps, full, probes]]));
+  return new Map(
+    targets.map((t) => [
+      t.rel,
+      t.slice.length > 0 ? [replayOracle("z3-replay", replay, t.slice), gaps, full, probes] : [gaps, full, probes],
+    ]),
+  );
 }
 
 function assertIsolatedRegularFile(dir: string, file: string): void {

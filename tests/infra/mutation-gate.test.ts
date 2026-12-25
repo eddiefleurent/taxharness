@@ -11,6 +11,7 @@ import {
   UNCOVERED_ANCHORED_ALLOWLIST,
 } from "../../formal/mutation/manifest-allowlist.ts";
 import { MUTATION_TARGETS, type Mutant } from "../../formal/mutation/mutants.ts";
+import { replayOracle, slicePayload } from "../../formal/mutation/oracles.ts";
 import { type Outcome, report } from "../../formal/mutation/report.ts";
 import {
   buildReverseTaxImportGraph,
@@ -179,6 +180,20 @@ describe("mutation gate strict semantic kill policy", () => {
     const target = firstTarget();
     const equivOutcome: Outcome = { mutant: sampleMutant({ rel: target.rel }), killer: null, detail: "", anchor: null };
     expect(report([], [equivOutcome], false, [target])).toBe(0);
+  });
+
+  it("fails closed when replay slicing selects a nonexistent payload key or empty slice", () => {
+    const payload = { qdcg: [{ mode: "cents" }], extraForms: { form8582Depreciation: [{ id: 1 }] } };
+    expect(slicePayload(payload, ["extraForms.form8582Depreciation"])).toEqual({
+      qdcg: [],
+      extraForms: { form8582Depreciation: [{ id: 1 }] },
+    });
+    expect(() => slicePayload(payload, ["extraForms.form4562ScheduleE"])).toThrow(/missing payload key extraForms\.form4562ScheduleE/);
+    expect(() => slicePayload(payload, ["nonexistentTopLevel"])).toThrow(/missing payload key nonexistentTopLevel/);
+    expect(() => slicePayload(payload, ["missingGroup.leaf"])).toThrow(/missing payload group missingGroup/);
+    expect(() => replayOracle("z3-replay", { payload, certified: { form8582Depreciation: [{}] }, gapCases: [] }, [])).toThrow(
+      /slice must not be empty/,
+    );
   });
 });
 
