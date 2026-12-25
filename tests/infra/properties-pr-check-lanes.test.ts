@@ -445,20 +445,10 @@ describe("shards partition their work", () => {
     const ratio = Math.max(...shardCosts) / Math.min(...shardCosts);
     expect(ratio).toBeLessThan(1.35);
 
-    const moneyShards = shards.filter((shard) => shard.some((m) => m.rel === "src/tax/core/money.ts")).length;
-    expect(moneyShards).toBeGreaterThanOrEqual(2);
-
-    const hotModules = [
-      "src/tax/special-adjustments.ts",
-      "src/tax/form-6251.ts",
-      "src/tax/wash-sale-rollover.ts",
-      "src/tax/schedule-a.ts",
-      "src/tax/trader-mtm.ts",
-      "src/tax/foreign-tax-credit.ts",
-      "src/tax/schedule-d.ts",
-      "src/tax/federal-other-taxes.ts",
-      "src/tax/core/money.ts",
-    ];
+    const splitThreshold = ([...costByRel.values()].reduce((sum, cost) => sum + cost, 0) / 6) * DEFAULT_HOT_MODULE_SPLIT_RATIO;
+    const hotModules = [...costByRel].filter(([, cost]) => cost > splitThreshold).map(([rel]) => rel);
+    const unsplit = hotModules.filter((rel) => shards.filter((shard) => shard.some((m) => m.rel === rel)).length < 2);
+    expect(unsplit).toEqual([]);
     const shardsWithHot = shards.filter((shard) => shard.some((m) => hotModules.includes(m.rel))).length;
     expect(shardsWithHot).toBeGreaterThanOrEqual(4);
   });
