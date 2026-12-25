@@ -1,9 +1,7 @@
-import { taxParamsFor } from "../../tax/core/params.js";
-import type { RoundingMode, TaxReturnInput, TaxReturnInputDraft } from "../../tax/core/schemas.js";
-import type { TaxCalculationResult } from "../../tax/engine.js";
+import type { TaxReturnInput, TaxReturnInputDraft } from "../../tax/core/schemas.js";
+import type { Federal1040Result, TaxCalculationResult } from "../../tax/engine.js";
 import type { ReportingBox } from "../../tax/index.js";
-import { form8949Lots } from "../../tax/index.js";
-import { allocateForm8949Lots } from "../federal/capital-form-amounts.js";
+import { allocateForm8949Lots, scheduleDForm8949Lots } from "../federal/capital-form-amounts.js";
 import { SCHEDULE_8812_FIELDS } from "../federal/f1040s8-fields.js";
 import type { Form1040XDraftReport } from "../federal/f1040x-field-map.js";
 import {
@@ -58,14 +56,9 @@ function emptyForm8949BoxTotals(): Form8949BoxTotals {
 
 const ALL_8949_BOXES: readonly ReportingBox[] = ["A", "B", "C", "G", "H", "I", "D", "E", "F", "J", "K", "L"];
 
-function includedCapitalInput(input: TaxReturnInput): TaxReturnInput {
-  const includesSpouse = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true).includesSpouseWages;
-  return includesSpouse ? input : { ...input, capitalLots: input.capitalLots.filter((lot) => lot.owner !== "spouse") };
-}
-
-function expectedForm8949ByBox(input: TaxReturnInput, mode: RoundingMode): Map<ReportingBox, Form8949BoxTotals> {
+function expectedForm8949ByBox(input: TaxReturnInput, federal: Federal1040Result): Map<ReportingBox, Form8949BoxTotals> {
   const byBox = new Map<ReportingBox, Form8949BoxTotals>();
-  for (const entry of allocateForm8949Lots(form8949Lots(includedCapitalInput(input), mode), mode)) {
+  for (const entry of allocateForm8949Lots(scheduleDForm8949Lots(input, federal), federal.roundingMode)) {
     const totals = byBox.get(entry.box) ?? emptyForm8949BoxTotals();
     totals.count += 1;
     totals.proceeds += BigInt(entry.amount.proceedsCents);
@@ -134,7 +127,7 @@ function reconcileForm8949Sheets(
     }
   }
 
-  const expectedByBox = expectedForm8949ByBox(input, result.federal.roundingMode);
+  const expectedByBox = expectedForm8949ByBox(input, result.federal);
   for (const box of printedByBox.keys()) {
     if (!ALL_8949_BOXES.some((b) => b === box)) {
       issues.push({ scope: "f8949", code: "unexpected_checked_box", field: `box_${box}` });

@@ -4,10 +4,9 @@ import { sumSafeCents } from "../../tax/core/money.js";
 import { taxParamsFor } from "../../tax/core/params.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import { form8949Lots } from "../../tax/index.js";
 import type { FilingStateCode } from "../../tax/states/client.js";
 import { hasOfficialAcroFormTemplates } from "../acroform-years.js";
-import { isScheduleDTriggered } from "../federal/capital-form-amounts.js";
+import { isScheduleDTriggered, scheduleDForm8949Lots } from "../federal/capital-form-amounts.js";
 import { type AttachableFederalFormKey, FEDERAL_ATTACHMENT_ORDER, isCoreAttachedFormKey } from "../federal/irs-attachment-order.js";
 import { CORE_FORM_LABELS, SUPPORTING_FORMS, triggeredSupportingForms } from "../federal/supporting-forms.js";
 import { type PlannedStatePdfMetadata, planStatePdfExportMetadata } from "../states/state-pdf-plan.js";
@@ -108,7 +107,7 @@ function activeFederalFormKeys(input: TaxReturnInput, result: TaxCalculationResu
   );
   if (isScheduleBTriggered(result)) active.add("f1040sb");
   if (isScheduleDTriggered(input, result)) active.add("f1040sd");
-  if (form8949Lots(input, result.federal.roundingMode).length > 0) active.add("f8949");
+  if (scheduleDForm8949Lots(input, result.federal).length > 0) active.add("f8949");
   if (result.federal.dependentCredits.schedule8812) active.add("f1040s8");
   return active;
 }
