@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as fc from "fast-check";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { normalizeLockHost, tryWithFileLock, WorkspaceBusyError, withFileLock, withFileLockAsync } from "../../src/workspace/lock.js";
 import {
   children,
@@ -536,36 +536,30 @@ describe("Non-ASCII hostname UTF-8 byte bounding and read limit", () => {
     );
   });
 
-  it("handles 64-character multi-byte hostnames for acquire, contention, and release without leaking", async () => {
+  it("handles 64-character multi-byte hostnames for acquire, contention, and release without leaking", () => {
     for (const rawHost of ["é".repeat(64), "中".repeat(64), "🚀".repeat(64)]) {
-      vi.resetModules();
-      vi.doMock("node:os", async () => {
-        const actual = await vi.importActual<typeof import("node:os")>("node:os");
-        return { ...actual, hostname: () => rawHost };
-      });
-      try {
-        const mockedLock = await import("../../src/workspace/lock.js");
-        const root = tempRoot();
-        const lockPath = join(root, ".utf8.lock");
-        const pastUnreadable = new Date(Date.now() - 5_000);
+      const root = tempRoot();
+      const lockPath = join(root, ".utf8.lock");
+      const pastUnreadable = new Date(Date.now() - 5_000);
+      const lockOptions = { hostname: () => rawHost };
 
-        const result = mockedLock.withFileLock(lockPath, () => {
+      const result = withFileLock(
+        lockPath,
+        () => {
           const payload = readFileSync(lockPath, "utf8");
           const [writtenHost = ""] = payload.split(" ");
           expect(writtenHost).toBe(normalizeLockHost(rawHost));
           expect(Buffer.byteLength(writtenHost, "utf8")).toBeLessThanOrEqual(64);
           expect(Buffer.byteLength(payload, "utf8")).toBeLessThanOrEqual(256);
           utimesSync(lockPath, pastUnreadable, pastUnreadable);
-          expect(() => mockedLock.withFileLock(lockPath, () => "stolen")).toThrow(mockedLock.WorkspaceBusyError);
+          expect(() => withFileLock(lockPath, () => "stolen", lockOptions)).toThrow(WorkspaceBusyError);
           return "utf8-ok";
-        });
+        },
+        lockOptions,
+      );
 
-        expect(result).toBe("utf8-ok");
-        expect(existsSync(lockPath)).toBe(false);
-      } finally {
-        vi.doUnmock("node:os");
-        vi.resetModules();
-      }
+      expect(result).toBe("utf8-ok");
+      expect(existsSync(lockPath)).toBe(false);
     }
   });
 
