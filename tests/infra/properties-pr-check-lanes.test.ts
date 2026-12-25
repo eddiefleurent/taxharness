@@ -279,16 +279,16 @@ describe("pr-check uses the runner's cores", () => {
     const root = mkdtempSync(join(tmpdir(), "taxharness-formal-parallel-"));
     workspaces.push(root);
     const logFile = join(root, "events.log");
-    const stepScript = (name: string, delayMs: number): string =>
-      [
-        'const fs = require("node:fs");',
-        `fs.appendFileSync(${JSON.stringify(logFile)}, ${JSON.stringify(`start:${name}\n`)});`,
-        `setTimeout(() => { fs.appendFileSync(${JSON.stringify(logFile)}, ${JSON.stringify(`end:${name}\n`)}); process.stdout.write(String(process.env.TAXHARNESS_FORMAL_WORKERS ?? "")); }, ${delayMs});`,
-      ].join(" ");
+    const stepScript = [
+      'const fs = require("node:fs");',
+      "const [logPath, stepName, delay] = process.argv.slice(1);",
+      'fs.appendFileSync(logPath, "start:" + stepName + "\\n");',
+      'setTimeout(() => { fs.appendFileSync(logPath, "end:" + stepName + "\\n"); process.stdout.write(String(process.env.TAXHARNESS_FORMAL_WORKERS ?? "")); }, Number(delay));',
+    ].join(" ");
     const makeStep = (kind: PrCheckStepPlan["kind"], delayMs: number): PrCheckStepPlan => ({
       name: kind,
       kind,
-      commands: [{ command: process.execPath, args: ["-e", stepScript(kind, delayMs)] }],
+      commands: [{ command: process.execPath, args: ["-e", stepScript, "--", logFile, kind, String(delayMs)] }],
       after: [],
       skipped: false,
       skipReason: null,
