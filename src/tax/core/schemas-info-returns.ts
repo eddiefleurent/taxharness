@@ -111,10 +111,29 @@ export const Form1099DivSchema = z.object({
   inStateExemptInterestDividendsCents: NonNegativeCentsSchema.optional().describe(
     "Optional portion of Box 12 exempt-interest dividends derived from home-state municipal obligations in integer cents, excluded in out-of-state-taxing states without splitting the 1099-DIV.",
   ),
+  usTerritoryExemptInterestDividendsCents: NonNegativeCentsSchema.optional().describe(
+    "Optional portion of Box 12 exempt-interest dividends derived from U.S. territory obligations (PR, GU, VI, AS, MP) under 48 U.S.C. § 745 et seq. in integer cents, excluded where permitted by state law (Illinois Pub 101 disallows indirect mutual fund pass-through; California R&TC § 17145 requires the fund to meet the 50% asset threshold).",
+  ),
+  inStateMuniAssetPercent: z
+    .number()
+    .min(0)
+    .max(100)
+    .optional()
+    .describe(
+      "Optional percentage (0 to 100) of municipal bond mutual fund assets (or Minnesota exempt-interest dividends) held in qualifying state-exempt obligations at each quarter-end, used to enforce statutory state fund thresholds (50% in CA under R&TC § 17145, 95% in MN under Minn. Stat. § 290.0131 subd. 2).",
+    ),
   box13SpecifiedPrivateActivityBondInterestCents: zeroCents,
   usTreasuryDividendCents: zeroCents.describe(
     "Portion of Box 1a ordinary dividends from U.S. Treasury or money-market funds in integer cents, used for state subtraction.",
   ),
+  usTreasuryFundAssetPercent: z
+    .number()
+    .min(0)
+    .max(100)
+    .optional()
+    .describe(
+      "Optional percentage (0 to 100) of mutual fund assets held in qualifying U.S. government obligations at each quarter-end, used to enforce statutory 50% state fund thresholds (CA R&TC § 17145, CT CGS § 12-718 / § 12-701(a)(20), NY Tax Law § 612(c)(1)).",
+    ),
   foreignPassiveIncomeCents: NonNegativeCentsSchema.optional(),
   foreignQualifiedDividendsAndLtcgCents: NonNegativeCentsSchema.optional(),
   box16StateWithholdingCents: NonNegativeCentsSchema.optional(),

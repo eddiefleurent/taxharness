@@ -114,14 +114,28 @@ describe("Municipal bond interest rules table and shared helper", () => {
     });
   });
 
-  it("supports multi-state muni fund inStateExemptInterestDividendsCents without splitting forms or emitting warnings", () => {
+  it("supports multi-state muni fund inStateExemptInterestDividendsCents without splitting forms or emitting unlabeled warnings", () => {
     const math = makeLineMath("cents");
-    const input = { form1099Ints: [], form1099Divs: [divMuni(d(10_000), undefined, d(3_500))] };
-    const summary = stateMuniInterestSummary(input, "CA", math);
-    expect(summary.outOfStateMuniInterestCents).toBe(d(6_500));
-    expect(summary.inStateExemptInterestCents).toBe(d(3_500));
-    expect(summary.muniInterestWarnings).toEqual([]);
-    expect(muniInterestWarnings(input, "CA")).toEqual([]);
+    const nyInput = { form1099Ints: [], form1099Divs: [divMuni(d(10_000), undefined, d(3_500))] };
+    const nySummary = stateMuniInterestSummary(nyInput, "NY", math);
+    expect(nySummary.outOfStateMuniInterestCents).toBe(d(6_500));
+    expect(nySummary.inStateExemptInterestCents).toBe(d(3_500));
+    expect(nySummary.muniInterestWarnings).toEqual([]);
+    expect(muniInterestWarnings(nyInput, "NY")).toEqual([]);
+
+    const caVerifiedInput = {
+      form1099Ints: [],
+      form1099Divs: [{ ...divMuni(d(10_000), undefined, d(3_500)), inStateMuniAssetPercent: 60 }],
+    };
+    const caVerifiedSummary = stateMuniInterestSummary(caVerifiedInput, "CA", math);
+    expect(caVerifiedSummary.outOfStateMuniInterestCents).toBe(d(6_500));
+    expect(caVerifiedSummary.inStateExemptInterestCents).toBe(d(3_500));
+    expect(caVerifiedSummary.muniInterestWarnings).toEqual([]);
+
+    const caUnverifiedSummary = stateMuniInterestSummary(nyInput, "CA", math);
+    expect(caUnverifiedSummary.outOfStateMuniInterestCents).toBe(d(6_500));
+    expect(caUnverifiedSummary.inStateExemptInterestCents).toBe(d(3_500));
+    expect(caUnverifiedSummary.muniInterestWarnings.map((w) => w.code)).toEqual(["STATE_MUNI_FUND_THRESHOLD_UNVERIFIED"]);
   });
 
   it("clamps inStateExemptInterestDividendsCents to exemptInterestDividendsCents", () => {
@@ -249,7 +263,7 @@ describe("Statutory municipal bond interest tax impact across major states", () 
 });
 
 describe("All-muni-exempt states, no-income-tax states, and credit-reader zero double-counting", () => {
-  it("exempts federally protected U.S. territory municipal bonds (PR, GU, VI, AS, MP) in every calculated state", () => {
+  it("exempts direct U.S. territory municipal bonds (PR, GU, VI, AS, MP) in every state and disallows mutual fund pass-through in IL", () => {
     const territories = ["PR", "GU", "VI", "AS", "MP"] as const;
     for (const state of CALCULATED_STATES) {
       const base = calculateReturn(baseDraft(state, 150_000));
@@ -258,10 +272,20 @@ describe("All-muni-exempt states, no-income-tax states, and credit-reader zero d
         const withTerritoryDiv = calculateReturn(baseDraft(state, 150_000, { form1099Divs: [divMuni(d(10_000), territory)] }));
         expect(withTerritoryInt.state.taxableIncomeCents, `${state} must exempt ${territory} 1099-INT`).toBe(base.state.taxableIncomeCents);
         expect(withTerritoryInt.state.totalTaxCents, `${state} must not tax ${territory} 1099-INT`).toBe(base.state.totalTaxCents);
-        expect(withTerritoryDiv.state.taxableIncomeCents, `${state} must exempt ${territory} 1099-DIV`).toBe(base.state.taxableIncomeCents);
-        expect(withTerritoryDiv.state.totalTaxCents, `${state} must not tax ${territory} 1099-DIV`).toBe(base.state.totalTaxCents);
         expect(withTerritoryInt.state.warnings.some((w) => w.code.includes("MUNI_BOND_STATE_REVIEW"))).toBe(false);
         expect(withTerritoryDiv.state.warnings.some((w) => w.code.includes("MUNI_BOND_STATE_REVIEW"))).toBe(false);
+        if (state === "IL") {
+          expect(withTerritoryDiv.state.taxableIncomeCents - base.state.taxableIncomeCents, `IL must tax ${territory} 1099-DIV`).toBe(
+            d(10_000),
+          );
+          expect(withTerritoryDiv.state.totalTaxCents, `IL must tax ${territory} 1099-DIV`).toBeGreaterThan(base.state.totalTaxCents);
+          expect(withTerritoryDiv.state.warnings.map((w) => w.code)).toContain("STATE_MUNI_TERRITORY_FUND_DISALLOWED");
+        } else {
+          expect(withTerritoryDiv.state.taxableIncomeCents, `${state} must exempt ${territory} 1099-DIV`).toBe(
+            base.state.taxableIncomeCents,
+          );
+          expect(withTerritoryDiv.state.totalTaxCents, `${state} must not tax ${territory} 1099-DIV`).toBe(base.state.totalTaxCents);
+        }
       }
     }
   });

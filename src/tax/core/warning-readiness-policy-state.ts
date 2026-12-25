@@ -322,6 +322,9 @@ export const STATE_WARNING_READINESS_POLICY = {
       "Remove the unapplied stateExtensionPaymentsCents, statePriorYearAppliedCents, or stateUseTaxCents entry and apply it through a supported state field or report it directly on your state return before filing.",
   },
   STATE_MUNI_BOND_STATE_REVIEW: ADVISORY,
+  STATE_MUNI_FUND_THRESHOLD_NOT_MET: ADVISORY,
+  STATE_MUNI_FUND_THRESHOLD_UNVERIFIED: ADVISORY,
+  STATE_MUNI_TERRITORY_FUND_DISALLOWED: ADVISORY,
   STATE_NOT_IN_PART_YEAR_STATES: ADVISORY,
   STATE_OSTC_PTET_ADDBACK_REVIEW: ADVISORY,
   STATE_OSTC_PTET_DISALLOWED: ADVISORY,
@@ -334,6 +337,8 @@ export const STATE_WARNING_READINESS_POLICY = {
   STATE_PTET_REVIEW: ADVISORY,
   STATE_RECIPROCITY_REVIEW: ADVISORY,
   STATE_REVERSE_CREDIT_REVIEW: ADVISORY,
+  STATE_TREASURY_FUND_THRESHOLD_NOT_MET: ADVISORY,
+  STATE_TREASURY_FUND_THRESHOLD_UNVERIFIED: ADVISORY,
   STATE_W2_STATE_MISMATCH: {
     disposition: "blocking",
     manualStep: "Enter part-year or nonresident state residency and apportionment details for each out-of-state W-2 before filing.",

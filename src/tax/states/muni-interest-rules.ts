@@ -31,19 +31,36 @@ export interface StateMuniInterestRule {
   readonly treatment: MuniInterestTreatment;
   readonly useBondIssuerStateOnly?: boolean;
   readonly warningCode?: MuniWarningCode;
+  readonly minFundAssetPercent?: number;
+  readonly thresholdAppliesToTerritoryDivs?: boolean;
+  readonly disallowsTerritoryFundPassthrough?: boolean;
 }
 
 const outOfStateTaxable = (
   state: FilingStateCode,
-  options?: { readonly useBondIssuerStateOnly?: boolean; readonly warningCode?: MuniWarningCode },
+  options?: {
+    readonly useBondIssuerStateOnly?: boolean;
+    readonly warningCode?: MuniWarningCode;
+    readonly minFundAssetPercent?: number;
+    readonly thresholdAppliesToTerritoryDivs?: boolean;
+  },
 ): StateMuniInterestRule => ({
   state,
   treatment: "out_of_state_taxable",
   ...(options?.useBondIssuerStateOnly ? { useBondIssuerStateOnly: true } : {}),
   ...(options?.warningCode ? { warningCode: options.warningCode } : {}),
+  ...(options?.minFundAssetPercent !== undefined ? { minFundAssetPercent: options.minFundAssetPercent } : {}),
+  ...(options?.thresholdAppliesToTerritoryDivs ? { thresholdAppliesToTerritoryDivs: true } : {}),
 });
 
-const allMuniTaxable = (state: FilingStateCode): StateMuniInterestRule => ({ state, treatment: "all_muni_taxable" });
+const allMuniTaxable = (
+  state: FilingStateCode,
+  options?: { readonly disallowsTerritoryFundPassthrough?: boolean },
+): StateMuniInterestRule => ({
+  state,
+  treatment: "all_muni_taxable",
+  ...(options?.disallowsTerritoryFundPassthrough ? { disallowsTerritoryFundPassthrough: true } : {}),
+});
 
 const allMuniExempt = (state: FilingStateCode): StateMuniInterestRule => ({ state, treatment: "all_muni_exempt" });
 
@@ -53,7 +70,7 @@ export const MUNI_INTEREST_RULES: Partial<Record<FilingStateCode, StateMuniInter
   AL: outOfStateTaxable("AL"),
   AR: outOfStateTaxable("AR"),
   AZ: outOfStateTaxable("AZ"),
-  CA: outOfStateTaxable("CA"),
+  CA: outOfStateTaxable("CA", { minFundAssetPercent: 50, thresholdAppliesToTerritoryDivs: true }),
   CO: outOfStateTaxable("CO"),
   CT: outOfStateTaxable("CT"),
   DC: allMuniExempt("DC"),
@@ -62,7 +79,7 @@ export const MUNI_INTEREST_RULES: Partial<Record<FilingStateCode, StateMuniInter
   HI: outOfStateTaxable("HI"),
   IA: allMuniTaxable("IA"),
   ID: outOfStateTaxable("ID"),
-  IL: allMuniTaxable("IL"),
+  IL: allMuniTaxable("IL", { disallowsTerritoryFundPassthrough: true }),
   IN: allMuniExempt("IN"),
   KS: outOfStateTaxable("KS"),
   KY: outOfStateTaxable("KY"),
@@ -71,7 +88,7 @@ export const MUNI_INTEREST_RULES: Partial<Record<FilingStateCode, StateMuniInter
   MD: outOfStateTaxable("MD"),
   ME: outOfStateTaxable("ME"),
   MI: outOfStateTaxable("MI"),
-  MN: outOfStateTaxable("MN"),
+  MN: outOfStateTaxable("MN", { minFundAssetPercent: 95 }),
   MO: outOfStateTaxable("MO"),
   MS: outOfStateTaxable("MS"),
   MT: outOfStateTaxable("MT"),

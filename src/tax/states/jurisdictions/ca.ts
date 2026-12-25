@@ -14,11 +14,11 @@ import {
   buildCalculatedStateResult,
   communityPropertyMfsStateLines,
   computeBracketTaxCents,
-  federalObligationCents,
   stateLines,
 } from "../brackets.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
+import { stateFederalObligationSummary } from "../treasury-dividends.js";
 import type { StateModule } from "../types.js";
 import { applyCaExemptionAndSectionACredits, calculateCaAmt, caPriorYearAmtCreditWarnings } from "./ca-amt.js";
 import { californiaDeduction, caTableMidpointCents } from "./ca-deductions.js";
@@ -50,7 +50,7 @@ export const CA_STATE_MODULE: StateModule<"CA"> = {
   calculate(input, federal, math) {
     const year = CA_YEARS[input.taxYear];
     const schedule = CA_SCHEDULE[input.filingStatus];
-    const treasuryCents = federalObligationCents(input, federal.usTreasuryDividendCents, math);
+    const treasury = stateFederalObligationSummary(input, federal.usTreasuryDividendCents, "CA", math);
     const fedParams = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true);
     const hsaResult = calculateHsaDeduction(input, fedParams, math);
     const employerCodeWCents = sumSafeCents([
@@ -68,7 +68,7 @@ export const CA_STATE_MODULE: StateModule<"CA"> = {
     const educatorAddbackCents = calculateEducatorExpenses(input.educatorExpenses, fedParams, math)?.deductionCents ?? 0;
     const ssSubtractionCents = federal.socialSecurityTaxableCents ?? 0;
     const caSubtractionsCents = sumSafeCents([
-      treasuryCents,
+      treasury.treasuryCents,
       ssSubtractionCents,
       math.line(federal.unemploymentCompensationCents ?? 0),
       hsaTaxableDistributionCents,
@@ -221,6 +221,7 @@ export const CA_STATE_MODULE: StateModule<"CA"> = {
       warnings: [
         ...caPriorYearAmtCreditWarnings(input),
         ...muni.muniInterestWarnings,
+        ...treasury.warnings,
         ...caDeductionWarnings,
         ...caCalEitcYctc2026Warnings(input.taxYear, calEitcCents, yctcCents),
       ],
