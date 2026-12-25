@@ -22,13 +22,16 @@ import { isSafeEntryPath, readCanonicalZip } from "./workpaper-zip.js";
 const ManifestSchema = z
   .object({
     kind: z.literal(WORKPAPER_BUNDLE_KIND),
-    schemaVersion: z.literal(WORKPAPER_SCHEMA_VERSION),
+    schemaVersion: z.union([z.literal(1), z.literal(WORKPAPER_SCHEMA_VERSION)]),
     mode: z.enum(["full", "redacted"]),
     taxYear: z.number().int(),
     filingStatus: z.string(),
     roundingMode: z.string(),
     engine: z.object({ name: z.literal("taxharness"), calculation: z.literal("calculateReturn") }).strict(),
-    snapshotFormat: z.literal(`${WORKPAPER_SNAPSHOT_FORMAT}/${WORKPAPER_SCHEMA_VERSION}`),
+    snapshotFormat: z.union([
+      z.literal(`${WORKPAPER_SNAPSHOT_FORMAT}/1`),
+      z.literal(`${WORKPAPER_SNAPSHOT_FORMAT}/${WORKPAPER_SCHEMA_VERSION}`),
+    ]),
     entries: z
       .array(
         z
@@ -48,7 +51,8 @@ const ManifestSchema = z
       .strict()
       .optional(),
   })
-  .strict();
+  .strict()
+  .refine((data) => data.snapshotFormat === `${WORKPAPER_SNAPSHOT_FORMAT}/${data.schemaVersion}`);
 
 type ArtifactStatus = "ok" | "hash_mismatch" | "missing" | "unexpected";
 interface WorkpaperArtifactCheck {
@@ -168,7 +172,7 @@ export function verifyWorkpaperBundle(zipBytes: Uint8Array): WorkpaperVerificati
   const envelope = z
     .object({
       format: z.literal(WORKPAPER_SNAPSHOT_FORMAT),
-      version: z.literal(WORKPAPER_SCHEMA_VERSION),
+      version: z.literal(manifest.data.schemaVersion),
       mode: z.enum(["full", "redacted"]),
       taxInput: z.unknown(),
     })
@@ -185,7 +189,9 @@ export function verifyWorkpaperBundle(zipBytes: Uint8Array): WorkpaperVerificati
   ) {
     return { ...fail("invalid_snapshot", artifacts), ...base };
   }
-  if (snapshotDocument(input.data, manifest.data.mode) !== new TextDecoder().decode(files.get(SNAPSHOT_PATH))) {
+  if (
+    snapshotDocument(input.data, manifest.data.mode, manifest.data.schemaVersion) !== new TextDecoder().decode(files.get(SNAPSHOT_PATH))
+  ) {
     return { ...fail("non_canonical_snapshot", artifacts), ...base };
   }
   if (manifest.data.mode === "redacted") {
@@ -203,7 +209,7 @@ export function verifyWorkpaperBundle(zipBytes: Uint8Array): WorkpaperVerificati
   const result = calculateReturn(input.data);
   const recomputation = recompute(parseJsonEntry(files.get(RESULT_PATH) ?? new Uint8Array()), result);
   if (recomputation.status !== "match") return { ok: false, error: "calculation_drift", artifacts, recomputation, ...base };
-  const derived = derivedArtifacts(input.data, result);
+  const derived = derivedArtifacts(input.data, result, manifest.data.schemaVersion);
   const allowedPaths = new Set<string>([SNAPSHOT_PATH, ...derived.entries.map((entry) => entry.path)]);
   if (manifest.data.mode === "full") allowedPaths.add(PDF_PATH);
   let hasUnexpected = false;
