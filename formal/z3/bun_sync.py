@@ -45,6 +45,7 @@ from loss_amendment_cases import loss_amendment_extra_cases
 from loss_amendment_tasks import LOSS_AMENDMENT_EVALUATORS, LOSS_AMENDMENT_SYNC_SPECS
 from business_loss_qbi_credit_sync import form_461_sync_cases, form_461_sync_expected, worksheet_b_sync_cases, _worksheet_b_sync_expected
 from form_collection_expansion_sync import form_collection_expansion_sync_cases, form_collection_expansion_sync_expected
+from core_federal_sync_tasks import CORE_FEDERAL_SYNC_EVALUATORS, CORE_FEDERAL_SYNC_SPECS, core_federal_sync_cases
 
 _WORKSHEET_MODULES = frozenset({"scheduleA", "hsa", "dependent", "se", "form8582"})
 _CHUNK_SIZES: dict[str, int] = {
@@ -77,8 +78,7 @@ _DIRECT_EVALUATORS = {
     "form8839": form_8839_expected,
     "eic": eic_expected,
     "form461": form_461_sync_expected, "schedule8812WorksheetB": _worksheet_b_sync_expected, "formCollectionExpansion": form_collection_expansion_sync_expected,
-    **LOSS_AMENDMENT_EVALUATORS,
-    **RECONCILER_EVALUATORS,
+    **LOSS_AMENDMENT_EVALUATORS, **RECONCILER_EVALUATORS, **CORE_FEDERAL_SYNC_EVALUATORS,
 }
 
 
@@ -148,8 +148,7 @@ def _build_sync_jobs(
         ("form8959", extra_forms["form8959"], False),
         ("form8960", extra_forms["form8960"], False),
         ("form8949", extra_forms["form8949"], False),
-        *((k, extra_forms[k], False) for k in LOSS_AMENDMENT_EVALUATORS),
-        *((k, extra_forms[k], False) for k in RECONCILER_EVALUATORS),
+        *((k, extra_forms[k], False) for k in LOSS_AMENDMENT_EVALUATORS), *((k, extra_forms[k], False) for k in RECONCILER_EVALUATORS), *((k, extra_forms[k], False) for k in CORE_FEDERAL_SYNC_EVALUATORS),
         ("form461", extra_forms["form461"], False), ("schedule8812WorksheetB", extra_forms["schedule8812WorksheetB"], False), ("formCollectionExpansion", extra_forms["formCollectionExpansion"], False),
     ]
     jobs: list[tuple[str, int, list[dict], dict[tuple[int, str], dict] | None]] = []
@@ -228,7 +227,7 @@ def bun_check(tables: list[dict], witness: dict) -> None:
                 carry_cases.append({"year": table["year"], "status": table["status"], "mode": mode, "st": st, "lt": lt, "ti": ti, "cap": cap})
 
     worksheets = worksheet_cases(tables)
-    extra_forms = {**extra_form_cases(tables), **federal_credits_surtax_cases(tables), **loss_amendment_extra_cases(), **reconciler_extra_cases(), **non_joint_spouse_extra_cases()}
+    extra_forms = {**extra_form_cases(tables), **federal_credits_surtax_cases(tables), **loss_amendment_extra_cases(), **reconciler_extra_cases(), **non_joint_spouse_extra_cases(), **core_federal_sync_cases()}
     extra_forms["form461"], extra_forms["schedule8812WorksheetB"], extra_forms["formCollectionExpansion"] = form_461_sync_cases(), worksheet_b_sync_cases(), form_collection_expansion_sync_cases()
     extra_forms["form8949"].extend(form8949_basis_reduction_cases())
     add_conservation_rows(extra_forms, carry_cases)
@@ -344,8 +343,7 @@ def bun_check(tables: list[dict], witness: dict) -> None:
         ("eic", "Schedule EIC rows across all 20 year/status pairs and both modes"),
         ("creditWaterfall", "federal nonrefundable credit waterfall rows across all 20 year/status pairs and both modes"),
         ("form461", "Form 461 rows across statuses, modes, and carryforward merge paths"), ("schedule8812WorksheetB", "Schedule 8812 Worksheet B rows across both modes"), ("formCollectionExpansion", "Form collection expansion rows (1098/ISO/1099-C/1099-LTC)"),
-        *LOSS_AMENDMENT_SYNC_SPECS,
-        *RECONCILER_SYNC_SPECS,
+        *LOSS_AMENDMENT_SYNC_SPECS, *RECONCILER_SYNC_SPECS, *CORE_FEDERAL_SYNC_SPECS,
     )
     for key, label in extra_sync_specs:
         for case, got, want in zip(extra_forms[key], actual[key], _expected_for(key), strict=True):

@@ -45,7 +45,13 @@ function buildStatePresentation(
   balanceCents: number,
 ): { formName: string | null; lines: StateReturnLine[]; localTaxCents?: number } {
   const { entry, state, nc, apportionmentRatio, taxableIncomeCents, apportionedTaxBeforeCreditsCents, totalPaymentsCents } = row;
-  if (state.status !== "calculated" || state.formName === null) return { formName: null, lines: [] };
+  if (
+    state.formName === null ||
+    (state.status !== "calculated" &&
+      !(row.statutory !== undefined && (apportionedTaxBeforeCreditsCents > 0 || totalPaymentsCents > 0 || balanceCents > 0)))
+  ) {
+    return { formName: null, lines: [] };
+  }
   if (entry.residency === "full_year" && creditCents === 0) return { formName: state.formName, lines: state.lines };
   const refund = balanceCents >= 0;
   const residencyLabel = entry.residency === "part_year" ? "Part-Year" : "Nonresident";
@@ -174,7 +180,7 @@ export function calculateApportionedStateReturns(
       draftWarnings.push({ code: "STATE_APPORTIONMENT_INCOMPLETE", message: `A state tax calculation is unavailable for ${entry.state}.` });
       continue;
     }
-    if (state.status === "no_income_tax" && (input.stateEstimatedPaymentsCents?.[entry.state] ?? 0) > 0) {
+    if (state.status === "no_income_tax" && state.formName === null && (input.stateEstimatedPaymentsCents?.[entry.state] ?? 0) > 0) {
       draftWarnings.push({
         code: "STATE_ESTIMATED_PAYMENTS_NOT_APPLIED",
         message: `No ${entry.state} income tax return is calculated, so state estimated payments were not applied to a refund or balance due.`,
@@ -307,6 +313,10 @@ export function calculateApportionedStateReturns(
     const settledReturn = applyPtetCreditSettlement(
       {
         ...baseState,
+        status:
+          postOstc.state.status === "no_income_tax" && (totalTaxCents > 0 || (presentation.formName !== null && totalPaymentsCents > 0))
+            ? "calculated"
+            : postOstc.state.status,
         ...(wiredAddback > 0 && { ptetAddbackCents: wiredAddback }),
         ...(wiredExclusion > 0 && { ptetExclusionCents: wiredExclusion }),
         ...(resolvedLocalTax !== undefined && { localTaxCents: resolvedLocalTax }),

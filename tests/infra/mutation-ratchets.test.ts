@@ -17,6 +17,7 @@ import { MUTATION_TARGETS, type Mutant } from "../../formal/mutation/mutants.ts"
 import { evaluateReport, type Outcome, reportMutationRun } from "../../formal/mutation/report.ts";
 import { mutantsForShard } from "../../formal/mutation/shard.ts";
 import {
+  allShippedHealthGivingParams,
   allShippedIndividualBreaksParams,
   allShippedTaxParams,
   checkYearTableCoincidences,
@@ -236,6 +237,12 @@ describe("probe ceilings, Z3-replay ratchets, and equivalence tiers", () => {
     expect(breaksErrors.some((e) => e.includes("mandatoryRothCatchUpFicaThresholdCents"))).toBe(true);
     expect(breaksErrors.some((e) => e.includes("allocationSharePercent === 99"))).toBe(true);
     expect(breaksErrors.some((e) => e.includes("bonusDepreciation uses 1% rate"))).toBe(true);
+
+    const healthGiving = allShippedHealthGivingParams();
+    const brokenHealthGiving = { ...healthGiving, 2026: { ...healthGiving[2026], qcdSplitInterestCapCents: 1 } };
+    const healthErrors = checkYearTableCoincidences(shipped, EQUIVALENT_MUTANT_ENTRIES, undefined, breaks, brokenHealthGiving);
+    expect(healthErrors).toHaveLength(1);
+    expect(healthErrors[0]).toContain("qcdSplitInterestCapCents === 1");
 
     const unguarded: Record<string, EquivalenceEntry> = {
       ...EQUIVALENT_MUTANT_ENTRIES,

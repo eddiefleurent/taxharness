@@ -1,5 +1,5 @@
 import { EIC_YEAR_PARAMS } from "../../src/tax/core/eic-params.ts";
-import { individualBreaksParamsFor } from "../../src/tax/core/individual-breaks-params.ts";
+import { healthGivingParamsFor, individualBreaksParamsFor } from "../../src/tax/core/individual-breaks-params.ts";
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
 import { type ReturnTaxParams, taxParamsFor } from "../../src/tax/core/params.ts";
 import type { FilingStatus } from "../../src/tax/core/schemas-primitives.ts";
@@ -9,6 +9,7 @@ import { EQUIVALENT_MUTANT_ENTRIES, type EquivalenceEntry } from "./equivalent-m
 const FILING_STATUSES: readonly FilingStatus[] = ["single", "mfj", "mfs", "hoh"];
 
 export type ShippedIndividualBreaksParams = ReturnType<typeof individualBreaksParamsFor>;
+export type ShippedHealthGivingParams = ReturnType<typeof healthGivingParamsFor>;
 
 export function allShippedTaxParams(): ReturnTaxParams[] {
   const out: ReturnTaxParams[] = [];
@@ -31,10 +32,21 @@ export function allShippedIndividualBreaksParams(): Record<TaxYear, ShippedIndiv
   };
 }
 
+export function allShippedHealthGivingParams(): Record<TaxYear, ShippedHealthGivingParams> {
+  return {
+    2022: healthGivingParamsFor(2022),
+    2023: healthGivingParamsFor(2023),
+    2024: healthGivingParamsFor(2024),
+    2025: healthGivingParamsFor(2025),
+    2026: healthGivingParamsFor(2026),
+  };
+}
+
 type CoincidenceGuard = (
   paramsList: readonly ReturnTaxParams[],
   eicParams: typeof EIC_YEAR_PARAMS,
   breaksByYear: Readonly<Record<TaxYear, ShippedIndividualBreaksParams>>,
+  healthGivingByYear: Readonly<Record<TaxYear, ShippedHealthGivingParams>>,
 ) => string | null;
 
 function describeParams(p: ReturnTaxParams): string {
@@ -208,6 +220,16 @@ function checkForm4562BonusRatesNotOnePercent(breaksByYear: Readonly<Record<TaxY
   return null;
 }
 
+function checkQcdSplitInterestCapNotOneCent(healthGivingByYear: Readonly<Record<TaxYear, ShippedHealthGivingParams>>): string | null {
+  for (const year of TAX_YEARS) {
+    const cap = healthGivingByYear[year].qcdSplitInterestCapCents;
+    if (cap === 1) {
+      return `${year} healthGiving.qcdSplitInterestCapCents === 1 (breaks 0->1 equivalence)`;
+    }
+  }
+  return null;
+}
+
 function scanEicTableCoincidences(
   eicParams: typeof EIC_YEAR_PARAMS,
   kind: "phaseout-midpoint" | "phasein-midpoint" | "earned-gt" | "band-4901" | "band-4899" | "band-gt" | "net-positive",
@@ -345,6 +367,8 @@ export const YEAR_COINCIDENCE_GUARDS: Readonly<Record<string, CoincidenceGuard>>
   ) => checkForm4562Section179ShareNot99(breaks),
   "src/tax/form-4562.ts|calculateForm4562|bonusEligibleNow && bonusRatePercent > 0 ? applyRationalRate(unrecoveredBeforeBonusCents, BigInt(bonusRatePercent), 100n) : 0;|0->1#1":
     (_p, _eic, breaks) => checkForm4562BonusRatesNotOnePercent(breaks),
+  "src/tax/qcd.ts|evaluateSpouseQcd|age70HalfOrOlder && Boolean(entry?.splitInterestElection) && !entry?.priorSplitInterestElectionUsed && splitInterestCapCents > 0;|0->1#1":
+    (_p, _eic, _breaks, healthGiving) => checkQcdSplitInterestCapNotOneCent(healthGiving),
 };
 
 export function checkYearTableCoincidences(
@@ -352,6 +376,7 @@ export function checkYearTableCoincidences(
   entries: Readonly<Record<string, EquivalenceEntry>> = EQUIVALENT_MUTANT_ENTRIES,
   eicParams: typeof EIC_YEAR_PARAMS = EIC_YEAR_PARAMS,
   breaksByYear: Readonly<Record<TaxYear, ShippedIndividualBreaksParams>> = allShippedIndividualBreaksParams(),
+  healthGivingByYear: Readonly<Record<TaxYear, ShippedHealthGivingParams>> = allShippedHealthGivingParams(),
 ): string[] {
   const errors: string[] = [];
   const yearKeys = Object.entries(entries)
@@ -363,7 +388,7 @@ export function checkYearTableCoincidences(
       errors.push(`MISSING GUARD for year-table-coincidence equivalence: ${key}`);
       continue;
     }
-    const failure = guard(paramsList, eicParams, breaksByYear);
+    const failure = guard(paramsList, eicParams, breaksByYear, healthGivingByYear);
     if (failure !== null) {
       errors.push(`BROKEN year-table-coincidence (${failure}) — remove equivalence: ${key}`);
     }

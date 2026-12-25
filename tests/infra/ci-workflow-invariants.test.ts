@@ -358,7 +358,7 @@ describe("CI workflow invariants: concurrency, dead plumbing removed, and formal
     ]) {
       expect(mutationRuns).toContain(anchored);
     }
-    expect(ci["pr-check"]?.["timeout-minutes"]).toBeGreaterThanOrEqual(30);
+    expect(ci["pr-check"]?.["timeout-minutes"]).toBeGreaterThanOrEqual(45);
     expect(ci["formal-verify"]?.["timeout-minutes"]).toBeGreaterThanOrEqual(30);
   });
 
@@ -369,11 +369,11 @@ describe("CI workflow invariants: concurrency, dead plumbing removed, and formal
     const job = workflowJobs(file)["formal-mutation"];
     const shards = job?.strategy?.matrix?.shard;
     if (!Array.isArray(shards)) throw new Error(`${file} formal-mutation has no shard matrix`);
-    expect(shards.length).toBeGreaterThanOrEqual(3);
+    expect(shards.length).toBeGreaterThanOrEqual(6);
     expect(shards).toEqual(Array.from({ length: shards.length }, (_, index) => index + 1));
     expect(Object.keys(job?.strategy?.matrix ?? {})).toEqual(["shard"]);
     expect(job?.strategy?.["fail-fast"]).toBe(false);
-    expect(job?.["timeout-minutes"]).toBeGreaterThanOrEqual(30);
+    expect(job?.["timeout-minutes"]).toBeGreaterThanOrEqual(45);
     const replays = (job?.steps ?? []).flatMap((step) =>
       (step.run ?? "")
         .split("\n")

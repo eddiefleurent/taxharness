@@ -308,6 +308,22 @@ export const REPLAY_SECTION_ROOTS: Readonly<Record<string, readonly string[]>> =
   "extraForms.section904j": ["src/tax/section-904j.ts"],
   "extraForms.form2555": ["src/tax/form-2555.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
   "extraForms.foreignAssets": ["src/tax/foreign-assets.ts", "src/tax/core/params.ts", "src/tax/core/schemas.ts"],
+  "extraForms.statutoryExclusions": ["src/tax/statutory-exclusions.ts", "src/tax/core/line-math.ts"],
+  "extraForms.healthExclusions": ["src/tax/health-exclusions.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
+  "extraForms.stateTaxRefund": ["src/tax/state-tax-refund.ts"],
+  "extraForms.charitableGifts": [
+    "src/tax/charitable-gifts.ts",
+    "src/tax/core/params.ts",
+    "src/tax/core/line-math.ts",
+    "src/tax/core/schemas.ts",
+  ],
+  "extraForms.qcd": ["src/tax/qcd.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
+  "extraForms.dependentCredits": [
+    "src/tax/dependent-credits.ts",
+    "src/tax/core/params.ts",
+    "src/tax/core/line-math.ts",
+    "src/tax/core/schemas.ts",
+  ],
 };
 
 const SLOW_SECTIONS = new Set(["extraForms.form8960", "extraForms.creditWaterfall", "extraForms.nolCarryforward"]);
