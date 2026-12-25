@@ -274,6 +274,7 @@ def strip_ts_comments_and_strings(text: str) -> str:
         expect_expression = False
     return "".join(out)
 
+
 @lru_cache(maxsize=None)
 def scan_computational_indicators(source: str) -> frozenset[str]:
     """Return all tax arithmetic and convergence-loop indicators present in TypeScript code."""
