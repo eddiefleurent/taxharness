@@ -3,6 +3,7 @@ import { retirementLines } from "../../src/export/federal/f1040-fields.js";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import type { TaxYear } from "../../src/tax/core/tax-year.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import { runBox7Form5329PropertyTests } from "../helpers/box7-multi-code-property.js";
 import { runProperty } from "../helpers/property-harness.js";
 
 const TAX_YEARS: readonly TaxYear[] = [2022, 2023, 2024, 2025, 2026];
@@ -585,6 +586,10 @@ describe("Form 5329 Part I IRC §72(t) exceptions and Part IX missed RMD engine"
         expect(result.federal.earlyDistributionPenaltyCents).toBe(expectedTax);
       },
     });
+  });
+
+  it("property: exempts Box 7 codes N, R, 8, P and two-character pairs from Form 5329 Part I penalties", () => {
+    runBox7Form5329PropertyTests();
   });
 });
 

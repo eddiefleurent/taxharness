@@ -91,23 +91,36 @@ export interface ExportReconciliationReport {
 
 export const BOUNDARY_RESIDUES = [0, 1, 24, 25, 49, 50, 51, 74, 75, 99] as const;
 export const SWEEP_RESIDUES = [0, 49, 50, 51, 99] as const;
-export const ROLLOVER_1099R_CODES = new Set(["G", "H"]);
-export const NON_TRADITIONAL_1099R_CODES = new Set(["4", "G", "H", "J", "Q", "T"]);
+export const ROLLOVER_1099R_CODES = new Set(["G", "H", "N", "R"]);
+export const NON_TRADITIONAL_1099R_CODES = new Set(["4", "8", "G", "H", "J", "N", "P", "Q", "R", "T"]);
+
+function box7CodeTokens(raw: string): readonly string[] {
+  const compact = raw.trim().toUpperCase().replace(/[\s,/-]+/g, "");
+  if (compact.length === 0 || compact.length > 2 || !/^[A-Z0-9]+$/.test(compact)) {
+    return [];
+  }
+  return [...compact];
+}
 
 export function isIra1099R(form: Form1099R): boolean {
   return form.iraSepSimple || form.isRothConversion || form.box7DistributionCode.startsWith("S");
 }
 
 export function isCoveredTraditional1099R(form: Form1099R): boolean {
-  return isIra1099R(form) && !form.isRothConversion && !NON_TRADITIONAL_1099R_CODES.has(form.box7DistributionCode.charAt(0));
+  return (
+    isIra1099R(form) &&
+    !form.isRothConversion &&
+    !box7CodeTokens(form.box7DistributionCode).some((code) => NON_TRADITIONAL_1099R_CODES.has(code))
+  );
 }
 
 export function statutory1099RTaxableCents(form: Form1099R): bigint {
+  const netGross = Math.max(0, form.box1GrossDistributionCents - (form.rolloverCents ?? 0));
   if (form.box2aTaxableAmountCents !== undefined) {
-    return BigInt(Math.min(form.box2aTaxableAmountCents, form.box1GrossDistributionCents));
+    return BigInt(Math.min(form.box2aTaxableAmountCents, netGross));
   }
-  if (ROLLOVER_1099R_CODES.has(form.box7DistributionCode)) return 0n;
-  return BigInt(form.box1GrossDistributionCents);
+  if (box7CodeTokens(form.box7DistributionCode).some((code) => ROLLOVER_1099R_CODES.has(code))) return 0n;
+  return BigInt(netGross);
 }
 
 export function statutoryRational(amount: bigint, num: bigint, den: bigint, wholeDollar: boolean): bigint {
