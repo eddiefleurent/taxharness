@@ -251,6 +251,7 @@ export function applyGlobalAssemblies(args: AssemblyArgs) {
     form1098s,
     scheduleAApplied,
     form1098Applied,
+    seededSkippedForm1098s,
     deduplicatedCount: form1098DeduplicatedCount,
   } = applyForm1098ScheduleAAssembly({
     draft,
@@ -347,7 +348,8 @@ export function applyGlobalAssemblies(args: AssemblyArgs) {
       form1098StatusByDoc[index] === "new" &&
       state.extracted.some((record) => {
         const resolved = targetOf.get(record) ?? record;
-        return form1098ReconciledSet.has(resolved) && !excluded.has(resolved) && !excluded.has(record);
+        if (!form1098ReconciledSet.has(resolved)) return false;
+        return seededSkippedForm1098s.has(resolved) || (!excluded.has(resolved) && !excluded.has(record));
       }),
   );
   const provenanceOutcome = collectAppliedProvenance(

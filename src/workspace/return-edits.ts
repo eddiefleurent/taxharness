@@ -141,7 +141,7 @@ export function inputAfterEdit<T extends Record<string, unknown>>(previous: Reco
     previous !== null &&
     next.form1098s !== undefined &&
     isScheduleAPopulated(previous) &&
-    !isScheduleAPopulated(next) &&
+    next.scheduleA === undefined &&
     structuralEqual(previous.form1098s, next.form1098s);
   if (!dropReviewedWarnings && !dropPabConfirmed && !resetCarryoverReviewed && !dropStaleForm1098s) return next;
   const result: T = { ...next };

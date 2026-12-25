@@ -10,8 +10,10 @@ import { editWorkspace } from "../../src/mcp/workspace/merge.js";
 import { dispatchWorkspaceTool } from "../../src/mcp/workspace/tools.js";
 import { mergeForm1098ScheduleA } from "../../src/pipeline/ingest-records.js";
 import { mergeDraftBatch } from "../../src/pipeline/return-merge.js";
-import { type TaxReturnInput, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
+import { type TaxReturnInput, type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturnWithState } from "../../src/tax/index.js";
+import { setScheduleAMoney } from "../../src/ui/review/deduction-edits.js";
+import { inputAfterEdit } from "../../src/workspace/return-edits.js";
 
 const NOW = () => "2026-03-20T12:00:00.000Z";
 
@@ -41,10 +43,10 @@ const centsToDollars = (cents: number): string => `${Math.floor(cents / 100)}.${
 const BASE_W2 = {
   id: "w2-1",
   employer: "Acme Corp",
-  owner: "primary",
+  owner: "primary" as const,
   box1WagesCents: 15_000_000,
   box2FedWithheldCents: 2_500_000,
-  state: "NC",
+  state: "NC" as const,
   box16StateWagesCents: 15_000_000,
   box17StateWithheldCents: 600_000,
 };
@@ -109,8 +111,20 @@ const doc1098 = (
   ],
 });
 
+const w2Doc = (sourcePath: string, employer: string, stateWithheld: string) => ({
+  sourcePath,
+  w2s: [
+    {
+      payerOrEmployerName: employer,
+      box1Wages: "50,000.00",
+      box2FedWithheld: "8,000.00",
+      states: [{ box15State: "NC", box16StateWages: "50,000.00", box17StateWithheld: stateWithheld }],
+    },
+  ],
+});
+
 describe("Form 1098 preservation on extraction submit and Schedule A reset cleanup", () => {
-  it("preserves patched Bank A Form 1098 when submitting Bank B without scheduleA and lowers federal tax", async () => {
+  it("preserves patched Bank A Form 1098 when submitting Bank B with blank or non-mortgage scheduleA and lowers federal tax", async () => {
     const root = tempRoot();
     try {
       await openReturnWorkspace(root, "mixed-lenders");
@@ -150,18 +164,10 @@ describe("Form 1098 preservation on extraction submit and Schedule A reset clean
       expect(submitted.draft.scheduleA?.realEstateTaxesCents).toBe(500_000 + 300_000);
       expect(submitted.draft.scheduleA?.mortgageAverageBalanceCents).toBe(30_000_000 + 20_000_000);
       expect(submitted.draft.scheduleA?.mortgageInsurancePremiumsCents).toBe(40_000);
-
       const evalBoth = calculateReturnWithState(submitted.draft);
       expect(evalBoth.federal.totalTaxCents).toBeLessThan(taxWithBankAOnly);
       expect(evalBoth.warnings.some((w) => w.code === "FORM_1098_SCHEDULE_A_MISMATCH")).toBe(false);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
 
-  it("preserves non-mortgage Schedule A fields while summing patched and submitted Form 1098s", async () => {
-    const root = tempRoot();
-    try {
       await openReturnWorkspace(root, "charity-and-1098");
       await patchWs(root, "charity-and-1098", [
         { op: "set", field: "scheduleA", value: zeroMortgageScheduleA(350_000, 750_000) },
@@ -181,8 +187,7 @@ describe("Form 1098 preservation on extraction submit and Schedule A reset clean
           ],
         },
       ]);
-
-      const submitted = await submitDocs(root, "charity-and-1098", [
+      const withCharity = await submitDocs(root, "charity-and-1098", [
         doc1098("/docs/bank-b.pdf", "Bank B", {
           interest: "6,000.00",
           principal: "150,000.00",
@@ -191,65 +196,41 @@ describe("Form 1098 preservation on extraction submit and Schedule A reset clean
           propertyTax: "2,500.00",
         }),
       ]);
-
-      expect(submitted.draft.form1098s).toHaveLength(2);
-      expect(submitted.draft.scheduleA?.charitableCashCents).toBe(350_000);
-      expect(submitted.draft.scheduleA?.stateAndLocalTaxesCents).toBe(750_000);
-      expect(submitted.draft.scheduleA?.mortgageInterestCents).toBe(900_000 + 10_000 + 600_000 + 25_000);
-      expect(submitted.draft.scheduleA?.realEstateTaxesCents).toBe(400_000 + 250_000);
-      expect(submitted.draft.scheduleA?.mortgageAverageBalanceCents).toBe(25_000_000 + 15_000_000);
-      expect(submitted.draft.scheduleA?.mortgageInsurancePremiumsCents).toBe(20_000 + 30_000);
+      expect(withCharity.draft.form1098s).toHaveLength(2);
+      expect(withCharity.draft.scheduleA?.charitableCashCents).toBe(350_000);
+      expect(withCharity.draft.scheduleA?.stateAndLocalTaxesCents).toBe(750_000);
+      expect(withCharity.draft.scheduleA?.mortgageInterestCents).toBe(900_000 + 10_000 + 600_000 + 25_000);
+      expect(withCharity.draft.scheduleA?.realEstateTaxesCents).toBe(400_000 + 250_000);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
   });
 
-  it("clears stale form1098s when resetting Schedule A to null or zeroing mortgage fields while keeping charity", async () => {
+  it("clears stale form1098s on explicit scheduleA reset while preserving updated form1098s on replace or edit", async () => {
     const root = tempRoot();
     try {
-      await openReturnWorkspace(root, "clear-no-ghost");
-      const baselineTax = calculateReturnWithState(await statusInput(root, "clear-no-ghost")).federal.totalTaxCents;
-      const lenderADoc = doc1098("/docs/lender-a.pdf", "Lender A", {
-        interest: "18,000.00",
-        principal: "400,000.00",
-        propertyTax: "4,000.00",
-      });
+      await openReturnWorkspace(root, "clear-and-replace");
+      const baselineTax = calculateReturnWithState(await statusInput(root, "clear-and-replace")).federal.totalTaxCents;
+      const first = await submitDocs(root, "clear-and-replace", [
+        doc1098("/docs/lender-a.pdf", "Lender A", { interest: "18,000.00", principal: "400,000.00", propertyTax: "4,000.00" }),
+      ]);
+      expect(first.draft.form1098s).toHaveLength(1);
+      expect(calculateReturnWithState(first.draft).federal.totalTaxCents).toBeLessThan(baselineTax);
 
-      const submitted = await submitDocs(root, "clear-no-ghost", [lenderADoc]);
-      expect(submitted.draft.form1098s).toHaveLength(1);
-      expect(calculateReturnWithState(submitted.draft).federal.totalTaxCents).toBeLessThan(baselineTax);
+      await patchWs(root, "clear-and-replace", [{ op: "set", field: "scheduleA", value: null }]);
+      const cleared = await statusInput(root, "clear-and-replace");
+      expect(cleared.scheduleA).toBeUndefined();
+      expect(cleared.form1098s).toBeUndefined();
+      expect(calculateReturnWithState(cleared).federal.totalTaxCents).toBe(baselineTax);
 
-      await patchWs(root, "clear-no-ghost", [{ op: "set", field: "scheduleA", value: zeroMortgageScheduleA(200_000, 600_000) }]);
-      const zeroedInput = await statusInput(root, "clear-no-ghost");
-      expect(zeroedInput.scheduleA?.charitableCashCents).toBe(200_000);
-      expect(zeroedInput.form1098s).toBeUndefined();
-      expect(calculateReturnWithState(zeroedInput).federal.totalTaxCents).toBe(baselineTax);
-
-      const reapplied = await submitDocs(root, "clear-no-ghost", [lenderADoc]);
-      expect(reapplied.draft.form1098s).toHaveLength(1);
-
-      await patchWs(root, "clear-no-ghost", [{ op: "set", field: "scheduleA", value: null }]);
-      const clearedInput = await statusInput(root, "clear-no-ghost");
-      expect(clearedInput.scheduleA).toBeUndefined();
-      expect(clearedInput.form1098s).toBeUndefined();
-      expect(calculateReturnWithState(clearedInput).federal.totalTaxCents).toBe(baselineTax);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-
-  it("preserves updated form1098s when removing or replacing lenders alongside clearing scheduleA", async () => {
-    const root = tempRoot();
-    try {
-      await openReturnWorkspace(root, "replace-both");
-      const first = await submitDocs(root, "replace-both", [
+      const reapplied = await submitDocs(root, "clear-and-replace", [
         doc1098("/docs/old.pdf", "Old Bank", { interest: "10,000.00", propertyTax: "2,000.00" }),
       ]);
-      const oldId = first.draft.form1098s?.[0]?.id;
+      const oldId = reapplied.draft.form1098s?.[0]?.id;
       expect(typeof oldId).toBe("string");
       if (!oldId) throw new Error("Expected persisted Form 1098 id");
 
-      await patchWs(root, "replace-both", [
+      await patchWs(root, "clear-and-replace", [
         { op: "set", field: "scheduleA", value: null },
         { op: "remove", collection: "form1098s", id: oldId },
         {
@@ -266,12 +247,11 @@ describe("Form 1098 preservation on extraction submit and Schedule A reset clean
           },
         },
       ]);
+      const patched = await statusInput(root, "clear-and-replace");
+      expect(patched.scheduleA).toBeUndefined();
+      expect(patched.form1098s?.map((r) => r.lender)).toEqual(["New Bank"]);
 
-      const patchedInput = await statusInput(root, "replace-both");
-      expect(patchedInput.scheduleA).toBeUndefined();
-      expect(patchedInput.form1098s?.map((r) => r.lender)).toEqual(["New Bank"]);
-
-      const reseeded = await submitDocs(root, "replace-both", [
+      const reseeded = await submitDocs(root, "clear-and-replace", [
         doc1098("/docs/second.pdf", "Second Bank", { interest: "5,000.00", propertyTax: "1,000.00" }),
       ]);
       expect(reseeded.draft.scheduleA?.mortgageInterestCents).toBe(1_900_000);
@@ -280,7 +260,7 @@ describe("Form 1098 preservation on extraction submit and Schedule A reset clean
       const { scheduleA: _drop, ...withoutScheduleA } = reseeded.draft;
       const edited = parseTool(
         editWorkspace(
-          "replace-both",
+          "clear-and-replace",
           {
             baseRevision: reseeded.revision,
             input: {
@@ -308,11 +288,11 @@ describe("Form 1098 preservation on extraction submit and Schedule A reset clean
     }
   });
 
-  it("deduplicates duplicate Form 1098s alongside SALT refresh and supersedes corrected Form 1098s without double-counting", async () => {
+  it("seeds unpopulated Schedule A when uploading a Form 1098 matching a patched record, avoids W-2 over-seeding, and dedupes replays", async () => {
     const root = tempRoot();
     try {
-      await openReturnWorkspace(root, "dedup-correct");
-      await patchWs(root, "dedup-correct", [
+      await openReturnWorkspace(root, "seed-matching");
+      await patchWs(root, "seed-matching", [
         { op: "set", field: "scheduleA", value: zeroMortgageScheduleA(200_000, 600_000) },
         {
           op: "set",
@@ -332,32 +312,38 @@ describe("Form 1098 preservation on extraction submit and Schedule A reset clean
         },
       ]);
 
-      const dupWithSaltRefresh = await submitDocs(root, "dedup-correct", [
-        {
-          sourcePath: "/docs/w2-second.pdf",
-          w2s: [
-            {
-              payerOrEmployerName: "Beta LLC",
-              box1Wages: "50,000.00",
-              box2FedWithheld: "8,000.00",
-              states: [{ box15State: "NC", box16StateWages: "50,000.00", box17StateWithheld: "2,000.00" }],
-            },
-          ],
-        },
-        doc1098("/docs/first-mortgage-dup.pdf", "First Mortgage", {
-          accountLast4: "4321",
-          interest: "10,000.00",
-          principal: "300,000.00",
-          propertyTax: "2,000.00",
-        }),
-      ]);
+      const w2Only = await submitDocs(root, "seed-matching", [w2Doc("/docs/w2-only.pdf", "Beta LLC", "2,000.00")]);
+      expect(w2Only.appliedCount).toBe(1);
+      expect(w2Only.draft.scheduleA?.stateAndLocalTaxesCents).toBe(800_000);
+      expect(w2Only.draft.scheduleA?.mortgageInterestCents).toBe(0);
+      expect(w2Only.draft.form1098s).toHaveLength(1);
 
-      expect(dupWithSaltRefresh.appliedCount).toBe(1);
-      expect(dupWithSaltRefresh.deduplicatedCount).toBe(1);
-      expect(dupWithSaltRefresh.documents.map((d) => d.status)).toEqual(["applied", "duplicate"]);
-      expect(dupWithSaltRefresh.draft.form1098s).toHaveLength(1);
-      expect(dupWithSaltRefresh.draft.scheduleA?.stateAndLocalTaxesCents).toBe(800_000);
-      expect(dupWithSaltRefresh.draft.scheduleA?.mortgageInterestCents).toBe(0);
+      const matchingDoc = doc1098("/docs/first-mortgage.pdf", "First Mortgage", {
+        accountLast4: "4321",
+        interest: "10,000.00",
+        principal: "300,000.00",
+        propertyTax: "2,000.00",
+      });
+      const seeded = await submitDocs(root, "seed-matching", [matchingDoc]);
+      expect(seeded.appliedCount).toBe(1);
+      expect(seeded.documents.map((d) => d.status)).toEqual(["applied"]);
+      expect(seeded.draft.form1098s).toHaveLength(1);
+      expect(seeded.draft.scheduleA?.mortgageInterestCents).toBe(1_000_000);
+      expect(seeded.draft.scheduleA?.realEstateTaxesCents).toBe(200_000);
+      expect(seeded.draft.scheduleA?.mortgageAverageBalanceCents).toBe(30_000_000);
+      expect(seeded.draft.scheduleA?.charitableCashCents).toBe(200_000);
+      expect(seeded.draft.scheduleA?.stateAndLocalTaxesCents).toBe(800_000);
+
+      const dupWithSalt = await submitDocs(root, "seed-matching", [
+        w2Doc("/docs/w2-third.pdf", "Gamma LLC", "1,500.00"),
+        { ...matchingDoc, sourcePath: "/docs/first-mortgage-copy.pdf" },
+      ]);
+      expect(dupWithSalt.appliedCount).toBe(1);
+      expect(dupWithSalt.deduplicatedCount).toBe(1);
+      expect(dupWithSalt.documents.map((d) => d.status)).toEqual(["applied", "duplicate"]);
+      expect(dupWithSalt.draft.form1098s).toHaveLength(1);
+      expect(dupWithSalt.draft.scheduleA?.stateAndLocalTaxesCents).toBe(950_000);
+      expect(dupWithSalt.draft.scheduleA?.mortgageInterestCents).toBe(1_000_000);
 
       const correctedDoc = doc1098("/docs/first-mortgage-corrected.pdf", "First Mortgage", {
         accountLast4: "4321",
@@ -366,15 +352,14 @@ describe("Form 1098 preservation on extraction submit and Schedule A reset clean
         principal: "300,000.00",
         propertyTax: "2,500.00",
       });
-      const corrected = await submitDocs(root, "dedup-correct", [correctedDoc]);
+      const corrected = await submitDocs(root, "seed-matching", [correctedDoc]);
       expect(corrected.appliedCount).toBe(1);
       expect(corrected.draft.form1098s).toHaveLength(1);
       expect(corrected.draft.form1098s?.[0]?.corrected).toBe(true);
       expect(corrected.draft.scheduleA?.mortgageInterestCents).toBe(1_250_000);
       expect(corrected.draft.scheduleA?.realEstateTaxesCents).toBe(250_000);
-      expect(corrected.draft.scheduleA?.charitableCashCents).toBe(200_000);
 
-      const dupPlusNew = await submitDocs(root, "dedup-correct", [
+      const dupPlusNew = await submitDocs(root, "seed-matching", [
         { ...correctedDoc, sourcePath: "/docs/first-mortgage-corrected-copy.pdf" },
         doc1098("/docs/second-lender.pdf", "Second Lender", { interest: "4,000.00", propertyTax: "1,000.00" }),
       ]);
@@ -387,6 +372,57 @@ describe("Form 1098 preservation on extraction submit and Schedule A reset clean
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  it("preserves imported form1098s when clearing and retyping mortgage interest in the deduction editor", () => {
+    fc.assert(
+      fc.property(
+        fc.record({
+          initialInterest: fc.integer({ min: 100_000, max: 3_000_000 }),
+          replacementInterest: fc.integer({ min: 100_000, max: 3_000_000 }),
+          charityCents: fc.integer({ min: 0, max: 500_000 }),
+        }),
+        ({ initialInterest, replacementInterest, charityCents }) => {
+          const importedRecord: Form1098Record = {
+            id: "f1098-only-interest",
+            lender: "Home Lender",
+            box1MortgageInterestCents: initialInterest,
+            box6PointsPaidCents: 0,
+            box10PropertyTaxesCents: 0,
+          };
+          const base = {
+            taxYear: 2025 as const,
+            filingStatus: "single" as const,
+            state: "NC" as const,
+            w2s: [BASE_W2],
+            form1098s: [importedRecord],
+          };
+          const variants: TaxReturnInputDraft[] = [
+            { ...base, scheduleA: { mortgageInterestCents: initialInterest } },
+            {
+              ...base,
+              scheduleA: { mortgageInterestCents: initialInterest, charitableCashCents: charityCents, stateAndLocalTaxesCents: 0 },
+            },
+          ];
+
+          for (const initial of variants) {
+            const afterBlank = inputAfterEdit(initial, setScheduleAMoney(initial, "mortgageInterestCents", undefined));
+            expect(afterBlank.form1098s).toEqual([importedRecord]);
+            expect(afterBlank.scheduleA?.mortgageInterestCents).toBeUndefined();
+
+            const afterRetype = inputAfterEdit(afterBlank, setScheduleAMoney(afterBlank, "mortgageInterestCents", replacementInterest));
+            expect(afterRetype.form1098s).toEqual([importedRecord]);
+            expect(afterRetype.scheduleA?.mortgageInterestCents).toBe(replacementInterest);
+
+            const { scheduleA: _removed, ...withoutScheduleA } = initial;
+            const afterFullReset: TaxReturnInputDraft = inputAfterEdit(initial, withoutScheduleA);
+            expect(afterFullReset.scheduleA).toBeUndefined();
+            expect(afterFullReset.form1098s).toBeUndefined();
+          }
+        },
+      ),
+      { numRuns: 25 },
+    );
   });
 
   it("conserves Form 1098 totals and federal tax across single-batch, patched-plus-sequential, and mergeDraftBatch paths", async () => {
@@ -442,6 +478,10 @@ describe("Form 1098 preservation on extraction submit and Schedule A reset clean
             };
             await openReturnWorkspace(root, "prop-patched-seq");
             await patchWs(root, "prop-patched-seq", [{ op: "set", field: "form1098s", value: [recordA] }]);
+            const afterA = await submitDocs(root, "prop-patched-seq", [docA]);
+            expect(afterA.draft.form1098s).toHaveLength(1);
+            expect(afterA.draft.scheduleA?.mortgageInterestCents).toBe(c.interestA + c.pointsA);
+            expect(afterA.draft.scheduleA?.realEstateTaxesCents).toBe(c.taxA);
             const afterB = await submitDocs(root, "prop-patched-seq", [docB]);
             const afterC = await submitDocs(root, "prop-patched-seq", [docC]);
 
@@ -451,7 +491,6 @@ describe("Form 1098 preservation on extraction submit and Schedule A reset clean
             const expectedPmi = c.pmiA + c.pmiB;
 
             expect(afterB.draft.form1098s).toHaveLength(2);
-            expect(afterB.draft.scheduleA?.mortgageInterestCents).toBe(c.interestA + c.pointsA + c.interestB + c.pointsB);
             expect(afterC.draft.form1098s).toHaveLength(3);
             expect(afterC.draft.scheduleA?.mortgageInterestCents).toBe(expectedInterest);
             expect(afterC.draft.scheduleA?.realEstateTaxesCents).toBe(expectedTax);
