@@ -250,4 +250,10 @@ export const EQUIVALENT_MUTANTS_EXPANDED: Readonly<Record<string, EquivalenceEnt
     yearCoincidence("evaluated only when Part II is neither pre-IRA nor active, and no shipped tax year before 2026 has an inactive Part II (guarded for every tax year)"),
   ["src/tax/form-5695.ts|calculateForm5695PartI|const priorYearCarryforwardCents = p.partICarryforwardAllowed ? line(input.priorYearCarryforwardCents) : 0;|0->1#1"]:
     yearCoincidence("unreachable fallback: IRC 25D(c) carryforwards are allowed in every shipped tax year, including after the 2025 expenditure sunset (guarded for every tax year)"),
+  ["src/tax/section-83i.ts|section83iElectionTimely|if (electionDay === undefined || acquiredDay === undefined) return false;|||->&&#1"]: mathEntry(
+    "when exactly one day is undefined, delta is NaN and both window comparisons are false, returning the same false as the guard",
+  ),
+  ["src/tax/section-83i.ts|section83iW2Warnings|: electionDay < acquiredDay|<-><=#1"]: mathEntry(
+    "this branch is only reached for an untimely election with both days defined, so delta is never 0 and < matches <=",
+  ),
 };
