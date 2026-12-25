@@ -1,6 +1,6 @@
 import { type Context, Hono } from "hono";
 import type { AmendmentStateTemplateKey, OfficialIrsFormKey, OfficialStateTemplateKey } from "../export/index.js";
-import { evaluateExportGate } from "../export/index.js";
+import { evaluateExportReadiness } from "../export/index.js";
 import { mcpRoutes } from "../mcp/core/http.js";
 import {
   bodyLimit,
@@ -130,7 +130,7 @@ async function handleExportSheet(c: AppContext): Promise<Response> {
     import("../export/index.js"),
   ]);
   const result = calculateReturn(input);
-  const gate = evaluateExportGate(input, result);
+  const gate = evaluateExportReadiness(input, result, { mode: "transfer-sheet", parsedInput: input });
   if (!gate.ok) return gate.response;
   const lines = buildFilingTransferSheet(result);
   try {
@@ -153,7 +153,7 @@ async function handleExportTxf(c: AppContext): Promise<Response> {
     import("../tax/engine.js"),
   ]);
   const result = calculateReturn(input);
-  const gate = evaluateExportGate(input, result);
+  const gate = evaluateExportReadiness(input, result, { mode: "transfer-sheet", parsedInput: input });
   if (!gate.ok) return gate.response;
   let body: string;
   try {

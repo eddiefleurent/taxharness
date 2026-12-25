@@ -6,6 +6,7 @@ import { PDFDocument } from "pdf-lib";
 import { afterEach, describe, expect, it } from "vitest";
 import { syntheticHouseholds } from "../../scripts/dev/replay-parity.js";
 import { MAX_SECOND_OPINION_PDF_BYTES } from "../../src/export/acroform-to-filed-packet.js";
+import { evaluateExportReadiness } from "../../src/export/index.js";
 import type { McpToolCallResult } from "../../src/mcp/core/protocol.js";
 import { dispatchReasoningTool } from "../../src/mcp/core/reasoning-tools.js";
 import { exceedsComplexityLimits } from "../../src/mcp/core/sanitize.js";
@@ -14,7 +15,6 @@ import { dispatchLocalReasoningTool, LOCAL_REASONING_TOOLS } from "../../src/mcp
 import { dispatchWorkspaceTool } from "../../src/mcp/workspace/tools.js";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { buildReturnProvenance, calculateReturn } from "../../src/tax/engine.js";
-import { filingReadiness } from "../../src/tax/filing-readiness.js";
 import { analyzeReturnGaps, form1040LineLabels } from "../../src/tax/index.js";
 
 type Change = { scope?: string; form?: string; line?: string; field?: string; code?: string; deltaCents: number };
@@ -272,7 +272,7 @@ describe("UI and MCP parity for explain and gaps", () => {
       expect(mcp.itemizedGap, household.id).toEqual(ui.itemizedGap);
       expect((mcp.clues as Array<{ id: string }>).map((clue) => clue.id)).toEqual(ui.clues.map((clue) => clue.id));
       const blocking = (mcp.blockingReasons as Array<{ code: string }>).map((reason) => reason.code);
-      const readiness = filingReadiness(data, result);
+      const { readiness } = evaluateExportReadiness(data, result, { parsedInput: data });
       const expected = [...result.invariants.map((item) => item.code), ...readiness.reasons.map((reason) => reason.code)];
       expect(blocking, household.id).toEqual(expected);
       expect(mcp.filingReadiness).toBe(expected.length === 0 ? "ready" : "draft");
