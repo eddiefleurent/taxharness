@@ -1224,9 +1224,11 @@ function configureNyRecapture(scenario: Scenario): void {
   const worksheetEdges = boundaries.filter(({ cliff }) => cliff.basis === "state taxable income");
   const statute = "N.Y. Tax Law § 601(d-1), IT-201 worksheets (https://www.tax.ny.gov/forms/current-forms/it/it201i.htm)";
   const rule = "Recapture worksheet ratio rounded to four decimal places";
+  const agiOrigins = [d(status === "mfj" ? 2_155_350 : status === "hoh" ? 1_616_450 : 1_077_550), d(5_000_000)];
   const recurrence = benefits.map((benefit, i): RecurringSteps => {
-    const changeOfWorksheet = worksheetEdges[i - 1];
-    const origin = changeOfWorksheet ? changeOfWorksheet.cliff.thresholdCents - 1 : d(107_650);
+    const agiTier = i - (benefits.length - 2);
+    const changeOfWorksheet = agiTier < 0 ? worksheetEdges[i - 1] : undefined;
+    const origin = agiTier >= 0 ? (agiOrigins[agiTier] ?? d(107_650)) : changeOfWorksheet ? changeOfWorksheet.cliff.thresholdCents - 1 : d(107_650);
     const first = origin + 250;
     const worksheetStart = changeOfWorksheet?.income ?? origin;
     return {

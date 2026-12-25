@@ -736,22 +736,22 @@ export function statutoryCliffs({ state, taxYear, filingStatus }: StateCase, gai
       add("NJ", [larger ? 20_000 : 10_000], joint ? 25_200 : larger ? 26_600 : 12_600);
       break;
     case "NY": {
-      const edges = joint ? [161_550, 323_200, 2_155_350, 5_000_000]
-        : filingStatus === "hoh" ? [269_300, 1_616_450, 5_000_000] : [215_400, 1_077_550, 5_000_000];
+      const edges = joint ? [161_550, 323_200] : filingStatus === "hoh" ? [269_300] : [215_400];
       const period = taxYear === 2022 ? 2022 : taxYear === 2026 ? 2026 : 2023;
+      const nyStatus = filingStatus === "mfs" ? "single" : filingStatus;
       const worksheetSteps = {
-        2022: { single: [20_663, 482_736, 520_000, 14_995_205], mfj: [20_722, 62_274, 1_937_203, 1_043_250, 14_990_405], hoh: [36_161, 1_013_846, 728_000, 14_993_257] },
-        2023: { single: [29_271, 482_752, 520_000, 14_995_155], mfj: [25_955, 88_179, 1_937_235, 1_043_250, 14_990_395], hoh: [51_287, 1_013_846, 728_000, 14_993_232] },
-        2026: { single: [32_627, 482_752, 520_000, 14_995_195], mfj: [25_955, 98_579, 1_937_235, 1_043_250, 14_990_315], hoh: [57_335, 1_013_824, 728_000, 14_993_262] },
-      }[period][filingStatus === "mfs" ? "single" : filingStatus];
+        2022: { single: [20_663], mfj: [20_722, 62_274], hoh: [36_161] },
+        2023: { single: [29_271], mfj: [25_955, 88_179], hoh: [51_287] },
+        2026: { single: [32_627], mfj: [25_955, 98_579], hoh: [57_335] },
+      }[period][nyStatus];
       for (const [index, edge] of edges.entries()) {
         const step = worksheetSteps[index];
         if (step === undefined) throw new Error(`Missing NY worksheet step ${index}`);
         add("NY", [edge], step, "taxable");
       }
-      const topStep = worksheetSteps[edges.length];
-      if (topStep === undefined) throw new Error(`Missing NY worksheet top step ${edges.length}`);
-      add("NY", [25_000_000], topStep);
+      const tier965Step = { 2022: { single: 0, mfj: 0, hoh: 18 }, 2023: { single: 15, mfj: 45, hoh: 0 }, 2026: { single: 55, mfj: 0, hoh: 0 } }[period][nyStatus];
+      if (tier965Step > 0) add("NY", [joint ? 2_155_350 : filingStatus === "hoh" ? 1_616_450 : 1_077_550], tier965Step);
+      add("NY", [25_000_000], joint ? 14_990_370 : filingStatus === "hoh" ? 14_993_280 : 14_995_200);
       if (filingStatus === "single") {
         add("NY", [20_000], 500);
         add("NY", [25_000, 28_000], 2_000);
