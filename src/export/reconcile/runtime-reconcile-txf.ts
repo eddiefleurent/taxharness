@@ -12,6 +12,7 @@ import {
   parseAmountCents,
   roundCents,
 } from "./runtime-reconcile-shared.js";
+import { reconcileTxfSections } from "./runtime-reconcile-txf-sections.js";
 
 const SHORT_TXF_CODES = new Set([321, 711, 712]);
 const LONG_TXF_CODES = new Set([323, 713, 714]);
@@ -36,29 +37,12 @@ export function reconcileTxfExport(rawInput: TaxReturnInputDraft, result: TaxCal
     throw new ExportReconciliationError([{ scope: "txf", code: "invalid_txf_structure" }]);
   }
 
-  let pab = 0n;
-  let nondividend = 0n;
-  let depreciation = 0n;
-  let intTaxable = 0n;
-  let intTaxExempt = 0n;
-  let divOrdinary = 0n;
-  let divQualified = 0n;
-  let divCapGain = 0n;
-  let divUnrecap1250 = 0n;
-  let divCollectibles28 = 0n;
-  let earlyWithdrawalPenalty = 0n;
-  let divWithheld = 0n;
-  let intWithheld = 0n;
-  let intForeignTaxPaid = 0n;
-  let foreignTaxPaid = 0n;
-  let exemptDivPaid = 0n;
-  let k1ShortCapGain = 0n;
-  let k1LongCapGain = 0n;
   let shortProceeds = 0n;
   let shortGain = 0n;
   let longProceeds = 0n;
   let longGain = 0n;
   const capByCode = new Map<number, { proceeds: bigint; basis: bigint; adjustment: bigint; gain: bigint; count: number }>();
+  const codeTotals = new Map<number, bigint>();
 
   for (const record of body) {
     if (!record.trim()) continue;
@@ -73,25 +57,7 @@ export function reconcileTxfExport(rawInput: TaxReturnInputDraft, result: TaxCal
         else amounts.push(parsed);
       }
     }
-    if (code === 287 || code === 288) intTaxable += amounts[0] ?? 0n;
-    else if (code === 290) pab += amounts[0] ?? 0n;
-    else if (code === 647) nondividend += amounts[0] ?? 0n;
-    else if (code === 340) depreciation += amounts[0] ?? 0n;
-    else if (code === 289) intTaxExempt += amounts[0] ?? 0n;
-    else if (code === 286) divOrdinary += amounts[0] ?? 0n;
-    else if (code === 683) divQualified += amounts[0] ?? 0n;
-    else if (code === 488) divCapGain += amounts[0] ?? 0n;
-    else if (code === 645) divUnrecap1250 += amounts[0] ?? 0n;
-    else if (code === 644) divCollectibles28 += amounts[0] ?? 0n;
-    else if (code === 265) earlyWithdrawalPenalty += amounts[0] ?? 0n;
-    else if (code === 615) divWithheld += amounts[0] ?? 0n;
-    else if (code === 616) intWithheld += amounts[0] ?? 0n;
-    else if (code === 641) intForeignTaxPaid += amounts[0] ?? 0n;
-    else if (code === 649) foreignTaxPaid += amounts[0] ?? 0n;
-    else if (code === 487) exemptDivPaid += amounts[0] ?? 0n;
-    else if (code === 453) k1ShortCapGain += amounts[0] ?? 0n;
-    else if (code === 454) k1LongCapGain += amounts[0] ?? 0n;
-    else if (SHORT_TXF_CODES.has(code) || LONG_TXF_CODES.has(code)) {
+    if (SHORT_TXF_CODES.has(code) || LONG_TXF_CODES.has(code)) {
       if (amounts.length < 2 || amounts.length > 3) {
         issues.push({ scope: "txf", code: "invalid_capital_record", field: `N${code}` });
         continue;
@@ -113,8 +79,34 @@ export function reconcileTxfExport(rawInput: TaxReturnInputDraft, result: TaxCal
         longProceeds += proceeds;
         longGain += gain;
       }
+      continue;
     }
+    if (amounts.length !== 1) {
+      issues.push({ scope: "txf", code: "invalid_summary_record", field: `N${code}` });
+      continue;
+    }
+    codeTotals.set(code, (codeTotals.get(code) ?? 0n) + (amounts[0] ?? 0n));
   }
+
+  const tot = (code: number) => codeTotals.get(code) ?? 0n;
+  const pab = tot(290);
+  const nondividend = tot(647);
+  const depreciation = tot(340);
+  const intTaxable = tot(287) + tot(288);
+  const intTaxExempt = tot(289);
+  const divOrdinary = tot(286);
+  const divQualified = tot(683);
+  const divCapGain = tot(488);
+  const divUnrecap1250 = tot(645);
+  const divCollectibles28 = tot(644);
+  const earlyWithdrawalPenalty = tot(265);
+  const divWithheld = tot(615);
+  const intWithheld = tot(616);
+  const intForeignTaxPaid = tot(641);
+  const foreignTaxPaid = tot(649);
+  const exemptDivPaid = tot(487);
+  const k1ShortCapGain = tot(453);
+  const k1LongCapGain = tot(454);
 
   const exemptDivCents = includedDivs.reduce((sum, f) => sum + BigInt(f.exemptInterestDividendsCents), 0n);
   const excessQualDiv = includedDivs.reduce(
@@ -391,5 +383,6 @@ export function reconcileTxfExport(rawInput: TaxReturnInputDraft, result: TaxCal
     roundCents(BigInt(result.federal.scheduleD.netLongTermGainLossCents), wholeDollar),
     "schedule_d_line15",
   );
+  reconcileTxfSections(input, result, includesSpouse, codeTotals, issues);
   if (issues.length > 0) throw new ExportReconciliationError(issues);
 }

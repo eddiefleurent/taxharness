@@ -124,17 +124,19 @@ function joinAmounts(items: ReadonlyArray<readonly [string, number]>): string {
 export function formSteps(input: TaxReturnInputDraft, result: TaxCalculationResult): GuideStep[] {
   const f = result.federal;
   const steps: GuideStep[] = [];
-  if ((input.form1099Rs?.length ?? 0) > 0 || f.form8606) {
-    const ira = f.form8606
-      ? ` Complete Form 8606: total basis ${formatUsd(f.form8606.totalBasisCents)}, taxable conversion ${formatUsd(f.form8606.taxableConversionCents)}, basis carried to next year ${formatUsd(f.form8606.remainingBasisCarryforwardCents)}.`
-      : "";
+  const forms8606 = [f.form8606, f.spouseForm8606].filter((item): item is NonNullable<typeof item> => Boolean(item));
+  if ((input.form1099Rs?.length ?? 0) > 0 || forms8606.length > 0) {
+    const ira =
+      forms8606.length > 0
+        ? ` Complete Form 8606: total basis ${formatUsd(sumSafeCents(forms8606.map((item) => item.totalBasisCents)))}, taxable conversion ${formatUsd(sumSafeCents(forms8606.map((item) => item.taxableConversionCents)))}, basis carried to next year ${formatUsd(sumSafeCents(forms8606.map((item) => item.remainingBasisCarryforwardCents)))}.`
+        : "";
     const penalty =
       f.earlyDistributionPenaltyCents > 0
         ? ` Additional 10% tax on early distributions: ${formatUsd(f.earlyDistributionPenaltyCents)}.`
         : "";
     steps.push({
       key: "form-1099-r",
-      title: f.form8606 ? "Retirement distributions (1099-R / Form 8606)" : "Retirement distributions (1099-R)",
+      title: forms8606.length > 0 ? "Retirement distributions (1099-R / Form 8606)" : "Retirement distributions (1099-R)",
       body: `Enter each 1099-R with Box 1, Box 2a, Box 4, and the Box 7 code. Taxable IRA and pension total: ${formatUsd(f.taxableIraAndPensionCents)}.${ira}${penalty}`,
     });
   }
@@ -276,14 +278,15 @@ export function txfManualSteps(input: TaxReturnInputDraft, result: TaxCalculatio
   const covered = new Set(coverage.coveredFormStepKeys);
   const categories = new Set(coverage.categories);
   const f = result.federal;
+  const forms8606 = [f.form8606, f.spouseForm8606].filter((item): item is NonNullable<typeof item> => Boolean(item));
   const manual: GuideStep[] = [];
   for (const step of formSteps(input, result)) {
     if (covered.has(step.key)) continue;
-    if (step.key === "form-1099-r" && categories.has("form_1099_r") && f.form8606) {
+    if (step.key === "form-1099-r" && categories.has("form_1099_r") && forms8606.length > 0) {
       manual.push({
         key: "form-8606",
         title: "Nondeductible IRA basis (Form 8606)",
-        body: `Complete Form 8606: total basis ${formatUsd(f.form8606.totalBasisCents)}, taxable conversion ${formatUsd(f.form8606.taxableConversionCents)}, basis carried to next year ${formatUsd(f.form8606.remainingBasisCarryforwardCents)}.`,
+        body: `Complete Form 8606: total basis ${formatUsd(sumSafeCents(forms8606.map((item) => item.totalBasisCents)))}, taxable conversion ${formatUsd(sumSafeCents(forms8606.map((item) => item.taxableConversionCents)))}, basis carried to next year ${formatUsd(sumSafeCents(forms8606.map((item) => item.remainingBasisCarryforwardCents)))}.`,
       });
       continue;
     }
@@ -298,6 +301,44 @@ export function txfManualSteps(input: TaxReturnInputDraft, result: TaxCalculatio
       continue;
     }
     manual.push(step);
+  }
+  const includesSpouse = (input.filingStatus === undefined || input.filingStatus === "mfj") && input.qualifyingSurvivingSpouse !== true;
+  const includedScheduleK1s = (input.scheduleK1s ?? []).filter((k1) => includesSpouse || k1.owner !== "spouse");
+  const includedK1s = (input.k1s ?? []).filter((k1) => includesSpouse || k1.owner !== "spouse");
+  const divSection199aCents = sumSafeCents(
+    (input.form1099Divs ?? [])
+      .filter((form) => includesSpouse || form.owner !== "spouse")
+      .map((form) => Math.max(0, form.section199aDividendsCents ?? 0)),
+  );
+  if (divSection199aCents > 0) {
+    manual.push({
+      key: "form-1099-div-199a",
+      title: "1099-DIV Box 5 Section 199A dividends",
+      body: `Enter 1099-DIV Box 5 Section 199A dividends (${formatUsd(divSection199aCents)}) manually because TXF V042 has no refnum for Box 5.`,
+    });
+  }
+  const k1ReitDividendsCents = sumSafeCents(includedScheduleK1s.map((k1) => Math.max(0, k1.qbiReitDividendsCents ?? 0)));
+  if (k1ReitDividendsCents > 0) {
+    manual.push({
+      key: "k1-reit-199a",
+      title: "Schedule K-1 Section 199A REIT dividends",
+      body: `Enter Schedule K-1 Section 199A qualified REIT dividends (${formatUsd(k1ReitDividendsCents)}) manually on Form 8995 / 8995-A because TXF V042 has no refnum for K-1 Section 199A statements.`,
+    });
+  }
+  const hasK1Qbi =
+    includedScheduleK1s.some(
+      (k1) =>
+        (k1.qbiIncomeCents ?? 0) !== 0 || (k1.qbiW2WagesCents ?? 0) > 0 || (k1.qbiUbiaCents ?? 0) > 0 || (k1.qbiPtpIncomeCents ?? 0) !== 0,
+    ) ||
+    includedK1s.some(
+      (k1) => (k1.qbi?.qbiCents ?? 0) !== 0 || (k1.qbi?.ptpCents ?? 0) !== 0 || (k1.qbiW2WagesCents ?? 0) > 0 || (k1.qbiUbiaCents ?? 0) > 0,
+    );
+  if (hasK1Qbi) {
+    manual.push({
+      key: "k1-qbi-199a",
+      title: "Schedule K-1 Section 199A QBI items",
+      body: "Enter Schedule K-1 Section 199A QBI income, W-2 wages, UBIA, and PTP amounts manually on Form 8995 / 8995-A because TXF V042 has no refnum for K-1 QBI statements.",
+    });
   }
   return manual;
 }
