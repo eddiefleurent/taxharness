@@ -53,6 +53,15 @@ export function expandCostSegregationAssets(assets: readonly Form4562AssetInput[
       expanded.push({ asset });
       continue;
     }
+    if (!cs.studyCompleted) {
+      const label = asset.description?.trim() || "Building";
+      warnings.push({
+        code: "FORM_4562_COST_SEG_STUDY_INCOMPLETE",
+        message: `Cost segregation for ${label} (${formatUsd(rawSegTotal)} preliminary components) was not applied because studyCompleted is not true (missing or false); full basis remains in ${asset.recoveryPeriodYears}-year recovery until an engineering study is completed.`,
+      });
+      expanded.push({ asset });
+      continue;
+    }
 
     let five = rawFive;
     let seven = rawSeven;

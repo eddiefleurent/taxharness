@@ -163,4 +163,151 @@ describe("Equity-comp reconciler guards", () => {
     expect(unconfirmed(draft(1_500_000, 800_000))).toEqual([]);
     expect(unconfirmed(draft(800_000, 1_500_000))).toEqual([]);
   });
+
+  it("enforces the 30-day IRC 83(i)(4)(A) election window, updates deferral recognition, and respects MFS spouse isolation", () => {
+    runProperty({
+      name: "section-83i-election-window",
+      runs: 40,
+      baseSeed: 0x8310_2026,
+      generate: (rng) => ({ offsetDays: rng.int(-10, 60) }),
+      check: ({ offsetDays }) => {
+        const inputDraft: TaxReturnInputDraft = {
+          taxYear: 2025,
+          w2s: [w2("primary")],
+          capitalLots: [lot("s83i", { dateAcquired: "2021-04-01", dateSold: "2025-11-01", costBasisCents: 100_000 })],
+          equityCompFacts: [
+            {
+              id: "f-83i",
+              lotId: "s83i",
+              plan: "83i",
+              acquiredDate: "2021-04-01",
+              actualCostCents: 100_000,
+              acquisitionFmvCents: 700_000,
+              section83iElectionDate: new Date(Date.UTC(2021, 3, 1 + offsetDays)).toISOString().slice(0, 10),
+              section83iInclusionDate: "2025-11-01",
+            },
+          ],
+        };
+        const parsed = TaxReturnInputSchema.parse(inputDraft);
+        const rec = reconcileEquityComp(parsed);
+        const res = calculateReturn(inputDraft);
+        const timely = offsetDays >= 0 && offsetDays <= 30;
+        expect(res.invariants).toEqual([]);
+        expect(rec.lots[0]?.incomeThisYear).toBe(timely);
+        expect(rec.w2ShortfallCents["83i"]).toBe(timely ? 600_000 : 0);
+        expect(res.warnings.some((w) => w.code === "SECTION_83I_ELECTION_WINDOW_EXCEEDED")).toBe(!timely);
+        expect(res.warnings.some((w) => w.code === "EQUITY_COMP_W2_INCOME_UNCONFIRMED")).toBe(timely);
+      },
+    });
+    const invalidDate = calculateReturn({
+      taxYear: 2025,
+      w2s: [w2("primary")],
+      capitalLots: [lot("s83i-bad", { dateAcquired: "2021-04-01", dateSold: "2025-09-01", costBasisCents: 100_000 })],
+      equityCompFacts: [
+        {
+          id: "f-83i-bad",
+          lotId: "s83i-bad",
+          plan: "83i",
+          acquiredDate: "2021-04-01",
+          actualCostCents: 100_000,
+          acquisitionFmvCents: 700_000,
+          section83iElectionDate: "not-a-date",
+          section83iInclusionDate: "2025-09-01",
+        },
+      ],
+    });
+    expect(invalidDate.warnings.some((w) => w.code === "SECTION_83I_ELECTION_WINDOW_EXCEEDED")).toBe(true);
+
+    const mfsSpouseLate = calculateReturn({
+      taxYear: 2025,
+      filingStatus: "mfs",
+      w2s: [w2("primary")],
+      capitalLots: [lot("s83i-sp", { owner: "spouse", dateAcquired: "2021-04-01", dateSold: "2025-09-01", costBasisCents: 100_000 })],
+      equityCompFacts: [
+        {
+          id: "f-83i-sp",
+          lotId: "s83i-sp",
+          plan: "83i",
+          acquiredDate: "2021-04-01",
+          actualCostCents: 100_000,
+          acquisitionFmvCents: 700_000,
+          section83iElectionDate: "2021-05-15",
+          section83iInclusionDate: "2025-09-01",
+        },
+      ],
+    });
+    expect(mfsSpouseLate.warnings.some((w) => w.code === "SECTION_83I_ELECTION_WINDOW_EXCEEDED")).toBe(false);
+  });
+
+  it("property: an unreadable fact acquisition date falls back to the lot date and fails closed when neither is readable", () => {
+    runProperty({
+      name: "section-83i-acquired-date-fallback",
+      runs: 40,
+      baseSeed: 0x8311_2026,
+      generate: (rng) => ({ offsetDays: rng.int(-10, 60), factDate: rng.pick([undefined, "", "not-a-date"]), lotDateReadable: rng.bool() }),
+      check: ({ offsetDays, factDate, lotDateReadable }) => {
+        const draft: TaxReturnInputDraft = {
+          taxYear: 2025,
+          w2s: [w2("primary")],
+          capitalLots: [
+            lot("s83i-fb", { dateAcquired: lotDateReadable ? "2021-04-01" : "VARIOUS", dateSold: "2025-11-01", costBasisCents: 100_000 }),
+          ],
+          equityCompFacts: [
+            {
+              id: "f-83i-fb",
+              lotId: "s83i-fb",
+              plan: "83i",
+              acquiredDate: factDate,
+              actualCostCents: 100_000,
+              acquisitionFmvCents: 700_000,
+              section83iElectionDate: new Date(Date.UTC(2021, 3, 1 + offsetDays)).toISOString().slice(0, 10),
+              section83iInclusionDate: "2025-11-01",
+            },
+          ],
+        };
+        const timely = lotDateReadable && offsetDays >= 0 && offsetDays <= 30;
+        const rec = reconcileEquityComp(TaxReturnInputSchema.parse(draft));
+        const res = calculateReturn(draft);
+        expect(res.warnings.some((w) => w.code === "SECTION_83I_ELECTION_WINDOW_EXCEEDED")).toBe(!timely);
+        if (lotDateReadable) expect(rec.lots[0]?.incomeThisYear).toBe(timely);
+      },
+    });
+  });
+
+  it("property: with no readable acquisition date, an 83(i) lot keeps the timing warning but never re-flags wages recorded in another year", () => {
+    runProperty({
+      name: "section-83i-unverifiable-window-inclusion-year",
+      runs: 60,
+      baseSeed: 0x8312_2026,
+      generate: (rng) => ({
+        inclusionYear: rng.pick([undefined, 2022, 2023, 2024, 2025]),
+        factDate: rng.pick([undefined, "", "VARIOUS"]),
+        electionDate: rng.pick(["2023-03-20", "not-a-date"]),
+      }),
+      check: ({ inclusionYear, factDate, electionDate }) => {
+        const draft: TaxReturnInputDraft = {
+          taxYear: 2025,
+          w2s: [w2("primary")],
+          capitalLots: [lot("s83i-various", { dateAcquired: "VARIOUS", dateSold: "2025-11-01", costBasisCents: 100_000 })],
+          equityCompFacts: [
+            {
+              id: "f-83i-various",
+              lotId: "s83i-various",
+              plan: "83i",
+              acquiredDate: factDate,
+              actualCostCents: 100_000,
+              acquisitionFmvCents: 700_000,
+              section83iElectionDate: electionDate,
+              section83iInclusionDate: inclusionYear === undefined ? undefined : `${inclusionYear}-06-15`,
+            },
+          ],
+        };
+        const owedThisYear = inclusionYear === undefined || inclusionYear === 2025;
+        const res = calculateReturn(draft);
+        expect(reconcileEquityComp(TaxReturnInputSchema.parse(draft)).w2ShortfallCents["83i"]).toBe(owedThisYear ? 600_000 : 0);
+        expect(res.warnings.some((w) => w.code === UNCONFIRMED)).toBe(owedThisYear);
+        expect(res.warnings.some((w) => w.code === "SECTION_83I_ELECTION_WINDOW_EXCEEDED")).toBe(true);
+      },
+    });
+  });
 });

@@ -101,12 +101,16 @@ for (let i = 0; i < cases.length; i++) {
     const lotRes = ev.summary.lots[0];
     for (const k of Object.keys(e)) assertEq(i, c.kind, k, lotRes[k], e[k]);
   } else if (c.kind === "section83i") {
-    const [gg, hh, hasFact, sf83, sfr] = v;
-    const w2w = section83iW2Warnings(gg, hh, hasFact ? [{ plan: "83i" }] : []);
+    const [gg, hh, hasFact, sf83, sfr, hasElec = false, elecDelta = 0] = v;
+    const acqDate = "2021-04-01";
+    const elecDate = new Date(Date.UTC(2021, 3, 1 + elecDelta)).toISOString().slice(0, 10);
+    const fact = { id: "f1", lotId: "lot-1", plan: "83i", acquiredDate: acqDate, ...(hasElec ? { section83iElectionDate: elecDate } : {}) };
+    const w2w = section83iW2Warnings(gg, hh, hasFact ? [fact] : []);
     const sfw = equityCompShortfallWarnings({ rsu: sfr, espp: 0, iso: 0, nso: 0, "83i": sf83 });
     assertEq(i, c.kind, "hhWarningCount", w2w.filter((w) => w.code === "SECTION_83I_DEFERRED_INCOME_TRACKING").length, e.hhWarningCount);
     assertEq(i, c.kind, "ggWarningCount", w2w.filter((w) => w.code === "SECTION_83I_BOX12_GG_INCLUDED").length, e.ggWarningCount);
     assertEq(i, c.kind, "shortfallWarningCount", sfw.length, e.shortfallWarningCount);
+    assertEq(i, c.kind, "electionWindowWarningCount", w2w.filter((w) => w.code === "SECTION_83I_ELECTION_WINDOW_EXCEEDED").length, e.electionWindowWarningCount);
   } else if (c.kind === "traderMtm") {
     const [mp, mb, ap, ab] = v;
     const ev = evaluateTraderMtm(
@@ -199,7 +203,7 @@ for (let i = 0; i < cases.length; i++) {
     assertEq(i, c.kind, "totalAnnualMaintenanceCents", sh.totalAnnualMaintenanceCents, e.totalAnnualMaintenanceCents);
     assertEq(i, c.kind, "allowedCents", sh.allowedCents, e.allowedCents);
   } else if (c.kind === "scheduleCSafeHarbors") {
-    const [airfare, awayAndBiz, dmUnit, dmQty, hasAfs, phoneAmt, phonePct, clothesCost, clothesOk, augDays, augDaily] = v;
+    const [airfare, awayAndBiz, dmUnit, dmQty, hasAfs, phoneAmt, phonePct, clothesCost, clothesOk, augDays, augDaily, augFmvDoc = true, augMeetings = true] = v;
     const biz = ScheduleCBusinessSchema.parse({
       owner: "primary",
       businessTravel: {
@@ -230,6 +234,8 @@ for (let i = 0; i < cases.length; i++) {
       augustaRule: {
         daysRented: augDays,
         dailyFairMarketRentCents: augDaily,
+        fairMarketRateDocumented: augFmvDoc,
+        bonaFideBusinessMeetings: augMeetings,
       },
     });
     const ev = evaluateScheduleCSafeHarbors(biz, undefined, math);
@@ -238,6 +244,8 @@ for (let i = 0; i < cases.length; i++) {
     assertEq(i, c.kind, "utilitiesDeltaCents", ev.utilitiesDeltaCents, e.utilitiesDeltaCents);
     assertEq(i, c.kind, "workClothesDeductibleCents", ev.workClothes.deductibleCents, e.workClothesDeductibleCents);
     assertEq(i, c.kind, "rentOtherPropertyDeltaCents", ev.rentOtherPropertyDeltaCents, e.rentOtherPropertyDeltaCents);
+    assertEq(i, c.kind, "augustaMastersExcluded", ev.augustaRule.linkedScheduleEMastersExcluded ? 1 : 0, e.augustaMastersExcluded);
+    assertEq(i, c.kind, "augustaDocWarningCount", ev.warnings.filter((w) => w.code === "AUGUSTA_RULE_DOCUMENTATION_MISSING").length, e.augustaDocWarningCount);
   } else if (c.kind === "specialAdjustments") {
     const [veh, meals, ra, rb, resMiles, movGoods, movReimb, activeMil, discFees, discAward, eduExp, codeHWages = 0, codeHContrib = 0, codeHExcess = 0] = v;
     const f2106 = calculateForm2106(

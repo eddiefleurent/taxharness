@@ -312,14 +312,60 @@ describe("Form 5695 Part II — Energy Efficient Home Improvement Credit (IRC §
     expect(pdf.text(FORM_5695_FIELDS.line20dWindowsCredit)).toBeUndefined();
   });
 
-  it("conservatively caps aggregate exteriorDoorsCostCents at $250 and emits an advisory warning", () => {
-    const res = calculateReturn({ ...baseReturn(100_000_00, 2025), form5695: { exteriorDoorsCostCents: 2_300_00, exteriorDoorCount: 2 } });
-    const p2 = res.federal.individualBreaks!.form5695!.partII;
-    expect(p2.mostExpensiveDoorCostCents).toBe(2_300_00);
-    expect(p2.remainingDoorsCostCents).toBe(0);
-    expect(p2.exteriorDoorsCreditCents).toBe(25_000);
-    expect(res.warnings.some((w) => w.code === "FORM_5695_EXTERIOR_DOORS_UNITEMIZED")).toBe(true);
-    expect(res.invariants).toEqual([]);
+  it("honors exteriorDoorCount (0, 1, 2+, and omitted) across 2022-2026 and rounding modes", () => {
+    const omitted = calculateReturn({ ...baseReturn(100_000_00, 2025), form5695: { exteriorDoorsCostCents: 2_300_00 } });
+    const p2Omitted = omitted.federal.individualBreaks!.form5695!.partII;
+    expect(p2Omitted.mostExpensiveDoorCostCents).toBe(2_300_00);
+    expect(p2Omitted.remainingDoorsCostCents).toBe(0);
+    expect(p2Omitted.exteriorDoorsCreditCents).toBe(25_000);
+    expect(omitted.warnings.some((w) => w.code === "FORM_5695_EXTERIOR_DOORS_UNITEMIZED")).toBe(true);
+    expect(omitted.invariants).toEqual([]);
+
+    const zero = calculateReturn({ ...baseReturn(100_000_00, 2025), form5695: { exteriorDoorsCostCents: 2_300_00, exteriorDoorCount: 0 } });
+    expect(zero.federal.individualBreaks!.form5695!.partII.exteriorDoorsCreditCents).toBe(0);
+    expect(zero.warnings.some((w) => w.code === "FORM_5695_EXTERIOR_DOORS_UNITEMIZED")).toBe(false);
+
+    const one = calculateReturn({ ...baseReturn(100_000_00, 2025), form5695: { exteriorDoorsCostCents: 2_300_00, exteriorDoorCount: 1 } });
+    expect(one.federal.individualBreaks!.form5695!.partII.exteriorDoorsCreditCents).toBe(25_000);
+    expect(one.warnings.some((w) => w.code === "FORM_5695_EXTERIOR_DOORS_UNITEMIZED")).toBe(false);
+
+    const two = calculateReturn({ ...baseReturn(100_000_00, 2025), form5695: { exteriorDoorsCostCents: 2_300_00, exteriorDoorCount: 2 } });
+    const p2Two = two.federal.individualBreaks!.form5695!.partII;
+    expect(p2Two.mostExpensiveDoorCostCents).toBe(1_150_00);
+    expect(p2Two.remainingDoorsCostCents).toBe(1_150_00);
+    expect(p2Two.exteriorDoorsCreditCents).toBe(50_000);
+    expect(two.federal.totalTaxCents).toBe(omitted.federal.totalTaxCents - 25_000);
+    expect(two.warnings.some((w) => w.code === "FORM_5695_EXTERIOR_DOORS_UNITEMIZED")).toBe(true);
+    expect(two.invariants).toEqual([]);
+
+    const threeWholeDollar = calculateReturn({
+      ...baseReturn(100_000_00, 2025),
+      roundingMode: "wholeDollar",
+      form5695: { exteriorDoorsCostCents: 2_300_00, exteriorDoorCount: 3 },
+    });
+    const p2ThreeWd = threeWholeDollar.federal.individualBreaks!.form5695!.partII;
+    expect(p2ThreeWd.mostExpensiveDoorCostCents % 100).toBe(0);
+    expect(p2ThreeWd.remainingDoorsCostCents % 100).toBe(0);
+    expect(p2ThreeWd.mostExpensiveDoorCostCents + p2ThreeWd.remainingDoorsCostCents).toBe(2_300_00);
+    expect(p2ThreeWd.exteriorDoorsCreditCents).toBe(50_000);
+
+    const preIraZero = calculateReturn({
+      ...baseReturn(100_000_00, 2022),
+      form5695: { exteriorDoorsCostCents: 2_300_00, exteriorDoorCount: 0 },
+    });
+    expect(preIraZero.federal.individualBreaks!.form5695!.partII.exteriorDoorsCreditCents).toBe(0);
+    const preIraTwo = calculateReturn({
+      ...baseReturn(100_000_00, 2022),
+      form5695: { exteriorDoorsCostCents: 100_05, exteriorDoorCount: 2 },
+    });
+    expect(preIraTwo.federal.individualBreaks!.form5695!.partII.exteriorDoorsCreditCents).toBe(1_001);
+    expect(preIraTwo.warnings.some((w) => w.code === "FORM_5695_EXTERIOR_DOORS_UNITEMIZED")).toBe(false);
+
+    const repealed2026 = calculateReturn({
+      ...baseReturn(100_000_00, 2026),
+      form5695: { exteriorDoorsCostCents: 2_300_00, exteriorDoorCount: 2 },
+    });
+    expect(repealed2026.federal.individualBreaks!.form5695!.partII.exteriorDoorsCreditCents).toBe(0);
 
     const cheap = calculateReturn({ ...baseReturn(100_000_00, 2025), form5695: { exteriorDoorsCostCents: 500_00, exteriorDoorCount: 2 } });
     expect(cheap.federal.individualBreaks!.form5695!.partII.exteriorDoorsCreditCents).toBe(15_000);
