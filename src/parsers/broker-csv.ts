@@ -1,3 +1,4 @@
+import { isInheritedDate } from "../tax/core/guards.js";
 import type { CapitalLot } from "../tax/core/schemas.js";
 import { capitalDateWarnings, inferHoldingPeriod, parseHoldingPeriod } from "../tax/index.js";
 import { parseMoneyCents, parseQuantity, requiredMoneyCents } from "./amount.js";
@@ -41,7 +42,14 @@ import {
   PROCEEDS_HEADER_SET,
   reportingBox,
 } from "./broker-dialects.js";
-import { classifyIbkrTradeCode, isZeroOptionAssignmentOrExercise, readIbkrTradeCode } from "./ibkr-cent-total.js";
+import {
+  classifyIbkrTradeCode,
+  filterIbkrDiscriminatorRow,
+  findIbkrOrderAssetCategories,
+  findIbkrOrderCategoriesByHeader,
+  isZeroOptionAssignmentOrExercise,
+  readIbkrTradeCode,
+} from "./ibkr-cent-total.js";
 import { enforceRowsBounds, resolveParserBounds } from "./row-limit.js";
 
 export { type ActiveSection, type CapitalCsvResult, type CapitalRowsOptions, createActiveSection } from "./broker-csv-checks.js";
@@ -135,8 +143,9 @@ export function parseCapitalRows(rows: string[][], broker: string, filename = ""
     return first.needsCryptoRetry() ? feed("crypto").finalize() : first.finalize();
   }
   if (isIbkrMultiSectionCsv(rows)) {
+    const orderCategoriesByHeader = findIbkrOrderCategoriesByHeader(rows);
     const feed = (cryptoHeaderIndices?: ReadonlySet<number>) => {
-      const acc = createIbkrCsvAccumulator(broker, filename, options, parseCapitalLotRow, cryptoHeaderIndices);
+      const acc = createIbkrCsvAccumulator(broker, filename, options, parseCapitalLotRow, cryptoHeaderIndices, orderCategoriesByHeader);
       for (let i = 0; i < rows.length; i++) {
         const row = rows[i];
         if (row) acc.onRow(row, i);
@@ -152,15 +161,16 @@ export function parseCapitalRows(rows: string[][], broker: string, filename = ""
 
   const firstHeaders = rows[header] ?? [];
   const firstCols = columnsFor(firstHeaders);
-  if (isSplitGainsSummary(firstCols)) {
-    throw new Error(`${kind} contains position totals. Export the individual tax lots.`);
-  }
+  if (isSplitGainsSummary(firstCols)) throw new Error(`${kind} contains position totals. Export the individual tax lots.`);
 
+  const orderAssetCategories = findIbkrOrderAssetCategories(rows, header + 1, firstHeaders);
   const primarySection = createActiveSection(
     firstHeaders,
     firstCols,
     broker,
     inferDefaultSource(firstCols, firstHeaders, rows, broker, filename, options.source, header + 1),
+    false,
+    orderAssetCategories,
   );
   const dialect = detectBrokerDialect(firstHeaders, broker, filename);
   const capitalLots: CapitalLot[] = [];
@@ -205,13 +215,7 @@ export function parseCapitalLotRow(
     warnings.push(`${rowLabel}: skipped a total row`);
     return;
   }
-  if (normalizeNegativeBasis && active.ibkrDiscriminatorCol >= 0) {
-    const disc = normalizeHeader(cell(active.ibkrDiscriminatorCol));
-    if (disc === "total" || disc === "subtotal") {
-      warnings.push(`${rowLabel}: skipped a total row`);
-      return;
-    }
-  }
+  if (normalizeNegativeBasis && active.ibkrDiscriminatorCol >= 0 && filterIbkrDiscriminatorRow(rowLabel, row, active, warnings)) return;
   const extraNonEmpty = row.length > headers.length && row.slice(headers.length).some((cellValue) => cellValue.trim() !== "");
   if (extraNonEmpty || (row.length < headers.length && row.length <= Math.max(cols.proceeds, cols.basis))) {
     throw new Error(`${rowLabel}: unexpected column count`);
@@ -247,19 +251,22 @@ export function parseCapitalLotRow(
     const box = isUndeterminedBoxX ? undefined : (reportingBox(rawBox) ?? reportingBox(rawCoverage));
     const source: CapitalLot["source"] = options.source ?? (box ? (isDigitalAssetBox(box) ? "crypto" : "1099-b") : defaultSource);
     const crypto = source === "crypto";
-    if (rawBox && !box && !isUndeterminedBoxX && coveredStatus(rawBox) === undefined) {
-      throw new Error("Unrecognized reporting box");
-    }
+    if (rawBox && !box && !isUndeterminedBoxX && coveredStatus(rawBox) === undefined) throw new Error("Unrecognized reporting box");
     if (isUndeterminedBoxX) {
       warnings.push(`${rowLabel}: undetermined Form 8949 box X (noncovered); verify holding period and cost basis before filing`);
     }
-    if (box && options.source === "1099-b" && isDigitalAssetBox(box)) {
-      throw new Error("Unrecognized reporting box");
-    }
+    if (box && options.source === "1099-b" && isDigitalAssetBox(box)) throw new Error("Unrecognized reporting box");
     const boxTerm = box ? ("ABCGHI".includes(box) ? "short" : "long") : undefined;
-    const explicitTerm = parseHoldingPeriod(cell(cols.term));
-    if (boxTerm && explicitTerm && boxTerm !== explicitTerm) {
+    const rawTerm = cell(cols.term);
+    const explicitTerm = parseHoldingPeriod(rawTerm);
+    const inheritedTermConflict = Boolean(boxTerm && explicitTerm && boxTerm !== explicitTerm && isInheritedDate(rawTerm));
+    if (boxTerm && explicitTerm && boxTerm !== explicitTerm && !inheritedTermConflict) {
       throw new Error("Reporting box conflicts with the holding period");
+    }
+    if (inheritedTermConflict) {
+      warnings.push(
+        `${rowLabel}: inherited holding period conflicts with Form 8949 box ${box}; uses short term from box ${box}, verify against Form 1099-B before filing`,
+      );
     }
     const dateAcquired = normalizeDateCell(rawAcquired);
     const dateSold = normalizeDateCell(rawSold);
