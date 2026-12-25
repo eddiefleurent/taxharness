@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin, type ProxyOptions } from "vite";
 
@@ -63,6 +64,21 @@ const ZOD_JSON_SCHEMA_PROCESSORS_STUB = [
   ...ZOD_JSON_SCHEMA_PROCESSOR_NAMES.map((name) => `export const ${name} = u;`),
 ].join("\n");
 
+const PDF_LIB_SCOPED_IMPORTER_PATTERN = /[\\/]node_modules[\\/]@pdf-lib[\\/]/;
+
+function sharePdfLibPakoPlugin(): Plugin {
+  const pdfLibManifest = createRequire(import.meta.url).resolve("pdf-lib/package.json");
+  return {
+    name: "share-pdf-lib-pako",
+    apply: "build",
+    enforce: "pre",
+    resolveId(source, importer, options) {
+      if (source !== "pako" || !importer || !PDF_LIB_SCOPED_IMPORTER_PATTERN.test(importer)) return null;
+      return this.resolve(source, pdfLibManifest, { ...options, skipSelf: true });
+    },
+  };
+}
+
 function stripBrowserZodJsonSchemaPlugin(): Plugin {
   return {
     name: "strip-browser-zod-json-schema",
@@ -108,7 +124,7 @@ export default defineConfig({
   define: { __TAXHARNESS_BUILD__: JSON.stringify(process.env.GITHUB_SHA || new Date().toISOString()) },
 
   envDir: process.env.TAXHARNESS_DISABLE_DOTENV === "1" ? false : undefined,
-  plugins: [react(), stripBrowserZodJsonSchemaPlugin()],
+  plugins: [react(), sharePdfLibPakoPlugin(), stripBrowserZodJsonSchemaPlugin()],
   build: {
     outDir: "dist",
     emptyOutDir: true,
