@@ -117,7 +117,7 @@ export interface ModuleImportGraphs {
 export function buildRuntimeModuleGraphs(root: string): ModuleImportGraphs {
   const forward = new Map<string, Set<string>>();
   const reverse = new Map<string, Set<string>>();
-  const exclude = new Set(["src/tax/states"]);
+  const exclude = new Set<string>();
   const files = [
     ...listCodeFiles(root, "src/tax", exclude),
     ...listCodeFiles(root, "src/pipeline", exclude),

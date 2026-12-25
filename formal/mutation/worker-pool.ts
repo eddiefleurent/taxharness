@@ -35,14 +35,21 @@ function parseWorkerMessage(raw: unknown): WorkerMessage | null {
     raw.type === "probe_result" &&
     typeof raw.id === "string" &&
     isRecord(raw.executedBySection) &&
-    isStringArray(raw.executedByGapSweep)
+    isStringArray(raw.executedByGapSweep) &&
+    isStringArray(raw.moduleInitHits)
   ) {
     const executedBySection: Record<string, string[]> = {};
     for (const [k, v] of Object.entries(raw.executedBySection)) {
       if (!isStringArray(v)) return null;
       executedBySection[k] = v;
     }
-    return { type: "probe_result", id: raw.id, executedBySection, executedByGapSweep: raw.executedByGapSweep };
+    return {
+      type: "probe_result",
+      id: raw.id,
+      executedBySection,
+      executedByGapSweep: raw.executedByGapSweep,
+      moduleInitHits: raw.moduleInitHits,
+    };
   }
   if (raw.type === "probe_error" && typeof raw.id === "string" && typeof raw.message === "string") {
     return { type: "probe_error", id: raw.id, message: raw.message };
@@ -65,6 +72,7 @@ export interface PristineCoverage {
   instrumentedFnKeys: Set<string>;
   executedBySection: Map<string, Set<string>>;
   executedByGapSweep: Set<string>;
+  moduleInitHits?: ReadonlySet<string>;
 }
 
 function assertIsolatedRegularFile(dir: string, file: string): void {
@@ -98,11 +106,17 @@ class PersistentWorker {
   private stderrBuf = "";
   private handledCount = 0;
 
+  private readonly replayPath: string;
+  private readonly gapPath: string;
+
   constructor(
     readonly dir: string,
-    private readonly replayPath: string,
-    private readonly gapPath: string,
-  ) {}
+    replayPath: string,
+    gapPath: string,
+  ) {
+    this.replayPath = path.resolve(replayPath);
+    this.gapPath = path.resolve(gapPath);
+  }
 
   private async ensureStarted(): Promise<ChildProcess> {
     if (this.child !== null && this.child.exitCode === null && this.child.signalCode === null && this.child.connected) {
@@ -153,6 +167,7 @@ class PersistentWorker {
   async sendProbe(sections: string[], runGap: boolean, reloadPaths: string[]): Promise<{
     executedBySection: Record<string, string[]>;
     executedByGapSweep: string[];
+    moduleInitHits: string[];
   }> {
     const child = await this.ensureStarted();
     const id = "probe";
@@ -172,7 +187,11 @@ class PersistentWorker {
         if (msg === null) return;
         if (msg.type === "probe_result" && msg.id === id) {
           cleanup();
-          resolve({ executedBySection: msg.executedBySection, executedByGapSweep: msg.executedByGapSweep });
+          resolve({
+            executedBySection: msg.executedBySection,
+            executedByGapSweep: msg.executedByGapSweep,
+            moduleInitHits: msg.moduleInitHits,
+          });
         } else if (msg.type === "probe_error" && msg.id === id) {
           cleanup();
           reject(new Error(`pristine oracle disagreement: ${msg.message}`));
@@ -290,7 +309,7 @@ export function planMutantEvaluation(
   coverage: PristineCoverage,
 ): MutantEvalPlan {
   const fnKey = `${target.rel}|${fnName}`;
-  const isTracked = coverage.instrumentedFnKeys.has(fnKey);
+  const isTracked = coverage.instrumentedFnKeys.has(fnKey) && !(coverage.moduleInitHits?.has(fnKey) ?? false);
   const canExecuteSection = (section: string): boolean => !isTracked || (coverage.executedBySection.get(section)?.has(fnKey) ?? false);
   const canExecuteGap = !isTracked || coverage.executedByGapSweep.has(fnKey);
 
@@ -356,7 +375,9 @@ export async function runPersistentMutationEvaluation(
     for (const dep of reachability.reloadFilesFor(target.rel)) probeReloadRels.add(dep);
   }
 
-  const workers = realDirs.map((dir) => new PersistentWorker(dir, ctx.replayPath, ctx.gapPath));
+  const resolvedReplayPath = path.resolve(ctx.replayPath);
+  const resolvedGapPath = path.resolve(ctx.gapPath);
+  const workers = realDirs.map((dir) => new PersistentWorker(dir, resolvedReplayPath, resolvedGapPath));
   let coverage: PristineCoverage;
   try {
     const probeWorker = workers[0];
@@ -367,6 +388,7 @@ export async function runPersistentMutationEvaluation(
       instrumentedFnKeys,
       executedBySection: new Map(Object.entries(probe.executedBySection).map(([k, list]) => [k, new Set(list)])),
       executedByGapSweep: new Set(probe.executedByGapSweep),
+      moduleInitHits: new Set(probe.moduleInitHits),
     };
   } finally {
     for (const [rel, original] of originals) {

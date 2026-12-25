@@ -1,6 +1,6 @@
 import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { INFRA_ERROR_RE, loadReplayCapture } from "./oracles.ts";
+import { ASSERTION_ONLY_PAYLOAD_LEAVES, INFRA_ERROR_RE, loadReplayCapture } from "./oracles.ts";
 
 export type WorkerPhase = "slice" | "gap-sweep" | "z3-replay" | "ast-check";
 
@@ -26,7 +26,13 @@ export type WorkerRequest =
 export type WorkerMessage =
   | { type: "ready" }
   | { type: "phase"; id: string; phase: WorkerPhase }
-  | { type: "probe_result"; id: string; executedBySection: Record<string, string[]>; executedByGapSweep: string[] }
+  | {
+      type: "probe_result";
+      id: string;
+      executedBySection: Record<string, string[]>;
+      executedByGapSweep: string[];
+      moduleInitHits: string[];
+    }
   | { type: "probe_error"; id: string; message: string }
   | { type: "result"; id: string; killer: string | null; detail: string }
   | { type: "infra_error"; id: string; message: string };
@@ -55,6 +61,8 @@ class MismatchSignal extends Error {
     this.location = location;
   }
 }
+
+class HarnessConfigError extends Error {}
 
 function send(msg: WorkerMessage): void {
   if (typeof process.send === "function") process.send(msg);
@@ -153,14 +161,20 @@ function wrapFailFastRows(
   expectedJson: readonly string[] | undefined,
   checkedKeys: Set<string>,
 ): unknown[] {
-  if (expectedJson === undefined) return rows;
+  if (expectedJson === undefined) {
+    if (ASSERTION_ONLY_PAYLOAD_LEAVES.has(leafKey)) return rows;
+    throw new HarnessConfigError(`z3-replay missing certified rows for ${leafKey}`);
+  }
+  if (expectedJson.length !== rows.length) {
+    throw new HarnessConfigError(`z3-replay certified row count mismatch for ${leafKey}`);
+  }
   const wrapped = rows.slice();
   Object.defineProperty(wrapped, "map", {
     value: function failFastMap<U>(callback: (value: unknown, index: number, array: unknown[]) => U, thisArg?: unknown): U[] {
       const out: U[] = new Array(rows.length);
       for (let i = 0; i < rows.length; i++) {
         const value = callback.call(thisArg, rows[i], i, rows);
-        if (JSON.stringify(value) !== expectedJson[i]) {
+        if ((JSON.stringify(value) ?? "null") !== expectedJson[i]) {
           throw new MismatchSignal(`${leafKey}[${i}]`);
         }
         out[i] = value;
@@ -211,14 +225,18 @@ function verifyUncheckedLeaves(
   checkedKeys: ReadonlySet<string>,
   expectedJsonByLeaf: ReadonlyMap<string, readonly string[]>,
 ): string | null {
-  if (!isRecord(actual)) throw new Error("z3-replay invalid output shape");
+  if (!isRecord(actual)) throw new HarnessConfigError("z3-replay invalid output shape");
   for (const leaf of leaves) {
     const expected = expectedJsonByLeaf.get(leaf);
-    if (expected === undefined || checkedKeys.has(leaf)) continue;
+    if (expected === undefined) {
+      if (ASSERTION_ONLY_PAYLOAD_LEAVES.has(leaf)) continue;
+      throw new HarnessConfigError(`z3-replay missing certified rows for ${leaf}`);
+    }
+    if (checkedKeys.has(leaf)) continue;
     const got = actual[leaf];
     if (!Array.isArray(got) || got.length !== expected.length) return `mismatch ${leaf}[0]`;
     for (let i = 0; i < expected.length; i++) {
-      if (JSON.stringify(got[i]) !== expected[i]) return `mismatch ${leaf}[${i}]`;
+      if ((JSON.stringify(got[i]) ?? "null") !== expected[i]) return `mismatch ${leaf}[${i}]`;
     }
   }
   return null;
@@ -237,7 +255,7 @@ function formatError(err: unknown): { text: string; firstLine: string } {
 
 function classifyError(phase: "z3-replay" | "gap-sweep" | "ast-check", err: unknown): { infra: boolean; detail: string } {
   const { text, firstLine } = formatError(err);
-  if (INFRA_ERROR_RE.test(text)) {
+  if (err instanceof HarnessConfigError || INFRA_ERROR_RE.test(text)) {
     return { infra: true, detail: `${phase} runner/module error: ${firstLine}` };
   }
   if (phase === "z3-replay") return { infra: false, detail: `crash ${firstLine}` };
@@ -317,6 +335,7 @@ async function runWorker(): Promise<void> {
         };
         const executedBySection: Record<string, string[]> = {};
         const runReplayInput = await loadReplay(epoch);
+        const moduleInitHits = new Set<string>(hits);
         for (const section of msg.sections) {
           hits.clear();
           const detail = evalReplaySections(runReplayInput, [section]);
@@ -330,6 +349,8 @@ async function runWorker(): Promise<void> {
         if (msg.runGap) {
           hits.clear();
           const runGapSweepCases = await loadGap(epoch);
+          for (const key of hits) moduleInitHits.add(key);
+          hits.clear();
           const count = runGapSweepCases(captured.gapCases);
           if (count !== captured.gapCases.length) {
             send({ type: "probe_error", id: msg.id, message: `pristine gap-sweep count ${String(count)} !== ${captured.gapCases.length}` });
@@ -341,7 +362,7 @@ async function runWorker(): Promise<void> {
         const runAstMutationChecks = await loadAst(epoch);
         runAstMutationChecks(captured.payload);
         globalThis.__thHit = undefined;
-        send({ type: "probe_result", id: msg.id, executedBySection, executedByGapSweep });
+        send({ type: "probe_result", id: msg.id, executedBySection, executedByGapSweep, moduleInitHits: [...moduleInitHits] });
       } catch (err) {
         globalThis.__thHit = undefined;
         const { firstLine } = formatError(err);

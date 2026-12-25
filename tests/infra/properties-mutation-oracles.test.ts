@@ -4,6 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   AST_CHECK_RUNNER,
+  assertCertifiedPayloadAlignment,
   astCheckOracle,
   type CertifiedReplay,
   GAP_RUNNER,
@@ -14,9 +15,10 @@ import {
   type ProcResult,
   REPLAY_RUNNER,
   replayOracle,
+  resolveOracleCapturePaths,
   run,
 } from "../../formal/mutation/oracles.ts";
-import type { StaticReachability } from "../../formal/mutation/reachability.ts";
+import { buildStaticReachability, type StaticReachability } from "../../formal/mutation/reachability.ts";
 import { instrumentBlockFunctions, type PristineCoverage, planMutantEvaluation } from "../../formal/mutation/worker-pool.ts";
 import { runAsyncProperty, runProperty, type SeededRng } from "../helpers/property-harness.js";
 
@@ -305,6 +307,7 @@ describe("mutation oracle crash classification properties", () => {
       baseSeed: 0x9a1c_0de1,
       generate: (rng) => ({
         tracked: rng.bool(0.65),
+        moduleInitHit: rng.bool(0.25),
         gapStatic: rng.bool(0.5),
         gapHit: rng.bool(0.5),
         hasSlice: rng.bool(0.7),
@@ -334,12 +337,14 @@ describe("mutation oracle crash classification properties", () => {
           instrumentedFnKeys: input.tracked ? new Set([fnKey]) : new Set(),
           executedBySection,
           executedByGapSweep: input.gapHit ? new Set([fnKey]) : new Set(),
+          moduleInitHits: input.moduleInitHit ? new Set([fnKey]) : new Set(),
         };
 
         const plan = planMutantEvaluation(target, fnName, sections, reachability, coverage);
-        const canHit = (idx: number) => !input.tracked || Boolean(input.hitMask[idx]);
+        const conservative = !input.tracked || input.moduleInitHit;
+        const canHit = (idx: number) => conservative || Boolean(input.hitMask[idx]);
         expect(plan.slice).toEqual(input.hasSlice && canHit(0) ? ["qdcg"] : []);
-        expect(plan.runGap).toBe(input.gapStatic && (!input.tracked || input.gapHit));
+        expect(plan.runGap).toBe(input.gapStatic && (conservative || input.gapHit));
 
         const expectedRemaining = sections.filter((section, idx) => {
           if (slice.includes(section)) return false;
@@ -390,8 +395,48 @@ describe("mutation oracle crash classification properties", () => {
         gapCases: [{ kind: "_salt" }],
       });
       expect(loadReplayCapture(validReplay, missing)).toBeNull();
+
+      const missingCertified = path.join(root, "missing-certified.json");
+      writeFileSync(
+        missingCertified,
+        JSON.stringify({ payload: { qdcg: [{}], extraForms: { form8960: [{}] } }, certified: { qdcg: [{}] } }),
+      );
+      expect(loadReplayCapture(missingCertified)).toBeNull();
+      expect(() => assertCertifiedPayloadAlignment({ qdcg: [{}], extraForms: { form8960: [{}] } }, { qdcg: [{}] })).toThrow(
+        /missing certified rows for payload section extraForms\.form8960/,
+      );
+
+      const rowCountMismatch = path.join(root, "row-mismatch.json");
+      writeFileSync(rowCountMismatch, JSON.stringify({ payload: { qdcg: [{}, {}] }, certified: { qdcg: [{}] } }));
+      expect(loadReplayCapture(rowCountMismatch)).toBeNull();
+      expect(() => assertCertifiedPayloadAlignment({ qdcg: [{}, {}] }, { qdcg: [{}] })).toThrow(/certified row count mismatch/);
+
+      const assertionOnly = path.join(root, "assertion-only.json");
+      writeFileSync(
+        assertionOnly,
+        JSON.stringify({ payload: { qdcg: [{}], extraForms: { nonJointSpouse: [{}] } }, certified: { qdcg: [{}] } }),
+      );
+      expect(loadReplayCapture(assertionOnly)).toEqual({
+        payload: { qdcg: [{}], extraForms: { nonJointSpouse: [{}] } },
+        certified: { qdcg: [{}] },
+        gapCases: [],
+      });
+
+      const relOracleDir = path.relative(process.cwd(), root);
+      const resolved = resolveOracleCapturePaths(relOracleDir);
+      expect(path.isAbsolute(resolved.replayPath)).toBe(true);
+      expect(path.isAbsolute(resolved.gapPath)).toBe(true);
+      expect(resolved.replayPath).toBe(path.join(root, "replay-oracle.json"));
+      expect(resolved.gapPath).toBe(path.join(root, "gap-oracle.json"));
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  it("includes src/tax/states runtime dependents in the worker reload closure so cached state modules cannot retain stale tax helpers", () => {
+    const reachability = buildStaticReachability(process.cwd(), ["extraForms.form8960"]);
+    const moneyReloads = reachability.reloadFilesFor("src/tax/core/money.ts");
+    expect(moneyReloads).toContain("src/tax/states/client.ts");
+    expect(moneyReloads).toContain("src/tax/core-engine.ts");
   });
 });

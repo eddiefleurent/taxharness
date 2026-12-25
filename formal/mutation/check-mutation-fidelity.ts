@@ -16,7 +16,7 @@ import {
   resolveTargetCategories,
   type ScannerCategory,
 } from "./mutants.ts";
-import { type CertifiedReplay, certify, loadReplayCapture, REPLAY_RUNNER, run } from "./oracles.ts";
+import { type CertifiedReplay, certify, loadReplayCapture, REPLAY_RUNNER, resolveOracleCapturePaths, run } from "./oracles.ts";
 import { type Outcome, reportMutationRun } from "./report.ts";
 import { parseShardSpec } from "../../scripts/verify/shard-spec.ts";
 import { mutantsForShard } from "./shard.ts";
@@ -137,18 +137,16 @@ async function resolveCertifiedOracles(
   oracleDir?: string,
 ): Promise<{ replay: CertifiedReplay; replayPath: string; gapPath: string }> {
   if (oracleDir !== undefined && oracleDir.length > 0) {
-    const candidateReplay = path.join(oracleDir, "replay-oracle.json");
-    const candidateGap = path.join(oracleDir, "gap-oracle.json");
-    const loaded = loadReplayCapture(candidateReplay, candidateGap);
+    const { replayPath, gapPath } = resolveOracleCapturePaths(oracleDir);
+    const loaded = loadReplayCapture(replayPath, gapPath);
     if (loaded !== null) {
-      return { replay: loaded, replayPath: candidateReplay, gapPath: candidateGap };
+      return { replay: loaded, replayPath, gapPath };
     }
   }
   const replay = await certify(pythonPath, firstDir, scratch);
   return {
     replay,
-    replayPath: path.join(scratch, "replay-oracle.json"),
-    gapPath: path.join(scratch, "gap-oracle.json"),
+    ...resolveOracleCapturePaths(scratch),
   };
 }
 
