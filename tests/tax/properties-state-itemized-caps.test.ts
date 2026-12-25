@@ -3,6 +3,7 @@ import { azDeductionDetails } from "../../src/export/states/co-az-md-in-field-ma
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { stateItemizedDeductionCents } from "../../src/tax/states/brackets.js";
+import { CALCULATED_STATES } from "../../src/tax/states/registry.js";
 import { runProperty } from "../helpers/property-harness.js";
 
 describe("State itemized deduction federal Schedule A unification", () => {
@@ -228,5 +229,52 @@ describe("State itemized deduction federal Schedule A unification", () => {
     const details = azDeductionDetails(azDraft, azResult);
     expect(details.usingItemized).toBe(true);
     expect(details.azItemized).toBe(25_000_00 + Math.round(130_000_00 * 0.6));
+  });
+
+  it("deducts net-investment-income-capped interest entered without a Schedule A while federal takes the standard deduction", () => {
+    runProperty({
+      name: "state investment interest is independent of the federal deduction choice and entry field",
+      runs: 12,
+      baseSeed: 9104,
+      generate: (r) => ({
+        wagesDollars: r.int(70_000, 140_000),
+        interestDollars: r.int(4_000, 9_000),
+        expenseDollars: r.int(3_500, 12_000),
+      }),
+      check: (g) => {
+        const draft = (state: (typeof CALCULATED_STATES)[number]): TaxReturnInputDraft => ({
+          state,
+          taxYear: 2025,
+          filingStatus: "single",
+          roundingMode: "cents",
+          w2s: [{ id: "w1", owner: "primary", employer: "Co", box1WagesCents: g.wagesDollars * 100, box2FedWithheldCents: 0 }],
+          form1099Ints: [{ id: "i1", payer: "Bank", box1InterestCents: g.interestDollars * 100 }],
+        });
+        const expenseCents = g.expenseDollars * 100;
+        const allowedDollars = Math.min(g.expenseDollars, g.interestDollars);
+        const expectedTaxableCents = (g.wagesDollars + g.interestDollars - Math.max(3_250, allowedDollars)) * 100;
+        const entries: Partial<TaxReturnInputDraft>[] = [
+          { investmentInterestExpenseCents: expenseCents },
+          { priorYearInvestmentInterestCarryforwardCents: expenseCents },
+        ];
+        for (const entry of entries) {
+          const de = calculateReturn({ ...draft("DE"), ...entry });
+          expect(de.federal.deductionUsed).toBe("standard");
+          expect(de.state?.taxableIncomeCents).toBe(expectedTaxableCents);
+        }
+        const azDraft = {
+          ...draft("AZ"),
+          form1099Ints: [{ id: "i1", payer: "Bank", box1InterestCents: 30_000_00 }],
+          investmentInterestExpenseCents: expenseCents + 20_000_00,
+        };
+        const azDetails = azDeductionDetails(azDraft, calculateReturn(azDraft));
+        expect(azDetails.azItemized).toBe(Math.min(expenseCents + 20_000_00, 30_000_00));
+        for (const state of CALCULATED_STATES) {
+          const topLevel = calculateReturn({ ...draft(state), investmentInterestExpenseCents: expenseCents });
+          const nested = calculateReturn({ ...draft(state), scheduleA: { investmentInterest: { expensesCents: expenseCents } } });
+          expect([state, topLevel.state?.totalTaxCents]).toEqual([state, nested.state?.totalTaxCents]);
+        }
+      },
+    });
   });
 });
