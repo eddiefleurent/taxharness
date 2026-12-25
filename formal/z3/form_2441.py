@@ -21,16 +21,19 @@ FORM_2441_STAGES_2026_MFJ = ((1_500_000, 200_000, 35), (15_000_000, 400_000, 20)
 def form_2441_cfg(year: int, status: str) -> dict:
     if year == 2026:
         stages = FORM_2441_STAGES_2026_MFJ if status == "mfj" else FORM_2441_STAGES_2026_STD
-        excl = 375_000 if status == "mfs" else 750_000
+        single_excl = 750_000
+        excl = 375_000 if status == "mfs" else single_excl
         max_rate = 50
     else:
         stages = FORM_2441_STAGES_LEGACY
-        excl = 250_000 if status == "mfs" else 500_000
+        single_excl = 500_000
+        excl = 250_000 if status == "mfs" else single_excl
         max_rate = 35
     return {
         "oneLimit": FORM_2441_ONE_LIMIT,
         "twoLimit": FORM_2441_TWO_LIMIT,
         "exclLimit": excl,
+        "singleExclLimit": single_excl,
         "deemedOne": FORM_2441_DEEMED_ONE,
         "deemedTwo": FORM_2441_DEEMED_TWO,
         "maxRate": max_rate,
@@ -82,6 +85,8 @@ def form_2441_model(
     p_feie=0,
     s_feie=0,
     subtract_feie: bool = True,
+    unmarried_excl_limit: int | None = None,
+    apply_mfs_excl_exception: bool = True,
 ):
     q_exp = _line_nonneg(expenses, mode)
     net_box10 = _max0(box10_benefits - box10_in_box1) if deduct_box10_in_box1 else box10_benefits
@@ -126,7 +131,16 @@ def form_2441_model(
         If(qualifying_persons == 1, FORM_2441_ONE_LIMIT, 0),
     )
     excl_base = _min2(emp_ben, q_exp) if cap_excl_by_expenses else emp_ben
-    excluded = If(qualifying_persons > 0, _min2(_min2(excl_base, excl_limit), earned_limit), 0)
+    eff_excl_limit = (
+        If(
+            And(BoolVal(mfs_needs_ex), mfs_exception),
+            IntVal(unmarried_excl_limit if unmarried_excl_limit is not None else (excl_limit * 2 if mfs_needs_ex else excl_limit)),
+            IntVal(excl_limit),
+        )
+        if apply_mfs_excl_exception
+        else IntVal(excl_limit)
+    )
+    excluded = If(qualifying_persons > 0, _min2(_min2(excl_base, eff_excl_limit), earned_limit), 0)
     taxable_ben = _max0(emp_ben - excluded)
     reduced_limit = _max0(dollar_limit - excluded) if reduce_dollar_limit else dollar_limit
     remaining_exp = (q_exp - excluded) if subtract_excl_from_expenses else q_exp
@@ -202,6 +216,7 @@ def form_2441_expected(case: dict) -> dict | None:
         box10_in_box1=IntVal(case.get("box10InBox1", 0)),
         p_feie=IntVal(case.get("primaryFeie", 0)),
         s_feie=IntVal(case.get("spouseFeie", 0)),
+        unmarried_excl_limit=cfg["singleExclLimit"],
     )
     vals = concrete_values({k: res[k] for k in FORM_2441_OUTPUT_KEYS})
     if vals["qualifyingExpensesCents"] == 0 and vals["employerDependentCareBenefitsCents"] == 0:

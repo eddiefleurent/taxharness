@@ -10,6 +10,7 @@ for (const { vector, expected } of rows) {
     taxYear: vector.year,
     filingStatus: vector.status,
     roundingMode: vector.mode,
+    dependentCareMfsException: vector.mfsException ?? false,
     employerDependentCareBenefitsCents: vector.empBenefits,
     w2s: [
       {

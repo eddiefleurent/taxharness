@@ -58,6 +58,7 @@ def prove_form_2441(prove, expect_counterexample) -> None:
                 box10_in_box1=box10_in_box1, p_feie=p_feie, s_feie=s_feie,
             )
             deemed = If(qp >= 2, FORM_2441_DEEMED_TWO, If(qp == 1, FORM_2441_DEEMED_ONE, 0))
+            eff_excl_cap = If(And(BoolVal(mfs_needs_ex), mfs_ex), IntVal(excl_limit * 2), IntVal(excl_limit))
             prove(
                 f"form-2441 {mode} {label} caps, Box 10 Box-1 dedup, FEIE subtraction, deemed-month overlap cap, earned-income limit, MFS gate, and nonrefundability",
                 [domain, Not(And(
@@ -66,7 +67,7 @@ def prove_form_2441(prove, expect_counterexample) -> None:
                     Implies(And(BoolVal(includes_spouse), s_months == 0, s_feie >= _line_nonneg(s_wages, mode) + s_se), live["spouseEarnedIncomeCents"] == 0),
                     live["excludedEmployerBenefitsCents"] >= 0,
                     live["excludedEmployerBenefitsCents"] <= live["qualifyingExpensesCents"],
-                    live["excludedEmployerBenefitsCents"] <= excl_limit,
+                    live["excludedEmployerBenefitsCents"] <= eff_excl_cap,
                     live["excludedEmployerBenefitsCents"] <= live["earnedIncomeLimitCents"],
                     live["taxableEmployerBenefitsCents"] >= 0,
                     live["effectiveDeemedMonths"] >= 0,
@@ -220,4 +221,16 @@ def prove_form_2441(prove, expect_counterexample) -> None:
     expect_counterexample(
         "form-2441 ignoring excluded foreign earned income subtraction from earned income",
         [domain, p_months == 0, p_wages > 0, p_se >= 0, p_feie >= p_wages + p_se, no_feie["primaryEarnedIncomeCents"] > 0],
+    )
+    no_mfs_excl_ex = form_2441_model(
+        expenses, exp_ben, box10, qp, BoolVal(True),
+        p_wages, p_se, p_half_se, p_months,
+        s_wages, s_se, s_half_se, s_months,
+        agi, tax_after_ftc, False, 250_000, 35, True,
+        FORM_2441_STAGES_LEGACY, "cents", rate_override=IntVal(20),
+        box10_in_box1=box10_in_box1, apply_mfs_excl_exception=False,
+    )
+    expect_counterexample(
+        "form-2441 keeping MFS half exclusion cap when MFS living-apart exception applies",
+        [domain, qp >= 1, expenses >= 500_000, exp_ben >= 500_000, p_wages >= 500_000, p_se == 0, p_half_se == 0, no_mfs_excl_ex["excludedEmployerBenefitsCents"] != 500_000],
     )
