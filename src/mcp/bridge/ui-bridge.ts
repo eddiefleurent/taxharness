@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { parseReturnJson } from "../../security/json-guard.js";
 import { isRecord } from "../../workspace/fs-safe.js";
 import { LOCAL_STDIO_MAX_FILE_BYTES } from "../../workspace/local-limits.js";
-import { sanitizeStoreError } from "../../workspace/lock.js";
+import { sanitizeStoreError, WorkspaceBusyError } from "../../workspace/lock.js";
 import { readHead, resolveWorkspaceRef, withWorkspaceReadRecovery } from "../../workspace/store.js";
 import type { McpToolCallResult } from "../core/protocol.js";
 import { editWorkspace } from "../workspace/merge.js";
@@ -216,7 +216,7 @@ export async function startUiBridge(options: UiBridgeOptions): Promise<{ ok: tru
       body = parsed.value;
     }
     const outcome = await runRoute(entry.route, url, body, workspace, options).catch((err: unknown) => ({
-      status: 500,
+      status: err instanceof WorkspaceBusyError ? 503 : 500,
       body: { error: sanitizeStoreError(err) },
     }));
     return send(res, outcome.status, withoutLocalPath(outcome.body), outcome.status === 503 ? { ...cors, "Retry-After": "1" } : cors);

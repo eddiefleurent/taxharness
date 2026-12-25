@@ -1,6 +1,7 @@
 import { type FSWatcher, statSync, watch } from "node:fs";
 import { join } from "node:path";
 import { hubWorkspaceRef, readHubIndexAt } from "../workspace/hub.js";
+import { WorkspaceBusyError } from "../workspace/lock.js";
 import {
   CHECKOFF_FILE,
   HEAD_FILE,
@@ -17,6 +18,8 @@ interface HubRevisionEvent {
   updatedAt: string;
 }
 
+type RevisionRead = HubRevisionEvent | "busy" | null;
+
 interface Subscriber {
   send(frame: Uint8Array, onlyIfReady?: boolean): void;
   close(): void;
@@ -24,7 +27,7 @@ interface Subscriber {
 
 interface SharedWorkspaceWatcher {
   readonly subscribers: Set<Subscriber>;
-  lastRevision: HubRevisionEvent | null;
+  lastRevision: RevisionRead;
   isClosed(): boolean;
   checkRevision(): void;
   close(): void;
@@ -67,11 +70,11 @@ function safeCloseWatcher(watcher: FSWatcher | null): void {
   }
 }
 
-function readRevisionSafe(root: string, workspaceId: string): HubRevisionEvent | null {
+function readRevisionSafe(root: string, workspaceId: string): RevisionRead {
   try {
     return hubRevisionEvent(root, workspaceId);
-  } catch {
-    return null;
+  } catch (err) {
+    return err instanceof WorkspaceBusyError ? "busy" : null;
   }
 }
 
@@ -135,11 +138,12 @@ function createSharedWatcher(key: string, root: string, workspaceId: string, ref
   const checkRevision = () => {
     if (closed) return;
     const event = readRevisionSafe(root, workspaceId);
+    if (event === "busy") return;
     if (event === null) {
       close();
       return;
     }
-    if (event.revision === lastRevision?.revision) return;
+    if (lastRevision !== "busy" && event.revision === lastRevision?.revision) return;
     lastRevision = event;
     entry.lastRevision = event;
     broadcast(encodeDataFrame(event));
@@ -260,7 +264,7 @@ export function hubEventStream(root: string, workspaceId: string, signal: AbortS
         entry.close();
         return;
       }
-      subscriber.send(encodeDataFrame(entry.lastRevision));
+      if (entry.lastRevision !== "busy") subscriber.send(encodeDataFrame(entry.lastRevision));
     },
     cancel() {
       stop?.();
