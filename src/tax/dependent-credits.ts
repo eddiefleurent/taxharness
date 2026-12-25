@@ -1,5 +1,5 @@
 import type { EngineWarning } from "./core/engine-warning.js";
-import { resolveForm2555MagiContext } from "./core/index.js";
+import { resolveForm2555MagiContext, resolveTerritoryExclusionMagiContext } from "./core/index.js";
 import type { LineMath } from "./core/line-math.js";
 import { sumSafeCents } from "./core/money.js";
 import type { ReturnTaxParams } from "./core/params.js";
@@ -142,7 +142,13 @@ export function calculateDependentCredits(
     return result;
   }
   const form2555Magi = resolveForm2555MagiContext(input, math);
-  const exclusions = schedule8812Exclusions(facts, math, form2555Magi.totalSection911AddBackCents);
+  const territoryMagi = resolveTerritoryExclusionMagiContext(input, math);
+  const exclusions = schedule8812Exclusions(
+    facts,
+    math,
+    form2555Magi.totalSection911AddBackCents,
+    territoryMagi.totalTerritoryAddBackCents,
+  );
   if (facts.specialSituations === true && !exclusions.hasStructuredInputs) {
     result.finding = {
       kind: "unsupported",

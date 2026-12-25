@@ -17,6 +17,10 @@ def salt_effective_bounds(salt: tuple) -> tuple[int, int]:
     return cap // divisor, floor // divisor
 
 
+def salt_magi(agi, section911_addback=IntVal(0), territory_addback=IntVal(0)):
+    return agi + section911_addback + territory_addback
+
+
 def salt_limit(agi, salt: tuple, mode: str, *, keep_floor=True, halve_last=True):
     cap, floor, threshold, rate, divisor = salt
     if not halve_last:

@@ -178,3 +178,55 @@ export function resolveForm2555NiitMagi(input: Form2555MagiSources | undefined, 
     hasConflict: ctx.hasConflict,
   };
 }
+
+interface TerritoryExclusionMagiSources {
+  federalDependentCredits?: { puertoRicoExcludedIncomeCents?: number; form4563ExclusionCents?: number };
+  scheduleA?: { possessionIncomeExclusionCents?: number };
+  form8582MagiAdjustments?: { possessionIncomeExclusionCents?: number };
+}
+
+interface TerritoryExclusionMagiContext {
+  puertoRicoExcludedIncomeCents: number;
+  form4563ExclusionCents: number;
+  schedule8812TerritoryTotalCents: number;
+  scheduleAPossessionExclusionCents: number;
+  form8582PossessionExclusionCents: number;
+  totalTerritoryAddBackCents: number;
+  hasTerritoryExclusion: boolean;
+  hasConflict: boolean;
+}
+
+const ZERO_TERRITORY_MAGI_CONTEXT: TerritoryExclusionMagiContext = {
+  puertoRicoExcludedIncomeCents: 0,
+  form4563ExclusionCents: 0,
+  schedule8812TerritoryTotalCents: 0,
+  scheduleAPossessionExclusionCents: 0,
+  form8582PossessionExclusionCents: 0,
+  totalTerritoryAddBackCents: 0,
+  hasTerritoryExclusion: false,
+  hasConflict: false,
+};
+
+export function resolveTerritoryExclusionMagiContext(
+  input: TerritoryExclusionMagiSources | undefined,
+  { line }: Pick<LineMath, "line">,
+): TerritoryExclusionMagiContext {
+  if (!input) return ZERO_TERRITORY_MAGI_CONTEXT;
+  const puertoRicoExcludedIncomeCents = line(input.federalDependentCredits?.puertoRicoExcludedIncomeCents ?? 0);
+  const form4563ExclusionCents = line(input.federalDependentCredits?.form4563ExclusionCents ?? 0);
+  const schedule8812TerritoryTotalCents = sumSafeCents([puertoRicoExcludedIncomeCents, form4563ExclusionCents]);
+  const scheduleAPossessionExclusionCents = line(input.scheduleA?.possessionIncomeExclusionCents ?? 0);
+  const form8582PossessionExclusionCents = line(input.form8582MagiAdjustments?.possessionIncomeExclusionCents ?? 0);
+  const candidates = [schedule8812TerritoryTotalCents, scheduleAPossessionExclusionCents, form8582PossessionExclusionCents];
+  const totalTerritoryAddBackCents = Math.max(0, ...candidates);
+  return {
+    puertoRicoExcludedIncomeCents,
+    form4563ExclusionCents,
+    schedule8812TerritoryTotalCents,
+    scheduleAPossessionExclusionCents,
+    form8582PossessionExclusionCents,
+    totalTerritoryAddBackCents,
+    hasTerritoryExclusion: totalTerritoryAddBackCents > 0,
+    hasConflict: hasPositiveConflict(candidates),
+  };
+}

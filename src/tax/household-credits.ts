@@ -1,7 +1,7 @@
 import { calculateEarnedIncomeCredit, type EarnedIncomeCreditResult } from "./core/eic.js";
 import { calculateForm8863, type Form8863Result } from "./core/form-8863.js";
 import { calculateForm8962, type Form8962Result } from "./core/form-8962.js";
-import { resolveForm2555MagiContext } from "./core/index.js";
+import { resolveForm2555MagiContext, resolveTerritoryExclusionMagiContext } from "./core/index.js";
 import type { LineMath } from "./core/line-math.js";
 import { sumSafeCents } from "./core/money.js";
 import type { ReturnTaxParams } from "./core/params.js";
@@ -114,7 +114,8 @@ export function evaluateEducationAndEicCredits(
         "A taxpayer who can be claimed as a dependent cannot claim the American opportunity or lifetime learning credit under IRC section 25A(g)(3). No education credit is claimed.",
     });
   } else if (input.form8863) {
-    const educationMagiCents = sumSafeCents([ctx.agiCents, form2555Magi.totalSection911AddBackCents]);
+    const territoryAddBackCents = resolveTerritoryExclusionMagiContext(input, math).totalTerritoryAddBackCents;
+    const educationMagiCents = sumSafeCents([ctx.agiCents, form2555Magi.totalSection911AddBackCents, territoryAddBackCents]);
     const ed = calculateForm8863(
       input.form8863,
       params,

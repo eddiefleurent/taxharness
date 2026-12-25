@@ -1,5 +1,5 @@
 import type { EngineWarning } from "./core/engine-warning.js";
-import { d } from "./core/index.js";
+import { d, resolveTerritoryExclusionMagiContext } from "./core/index.js";
 import type { LineMath } from "./core/line-math.js";
 import { formatUsd, sumSafeCents } from "./core/money.js";
 import type { ReturnTaxParams } from "./core/params.js";
@@ -129,10 +129,22 @@ function foreignAssetWarnings(r: ForeignAssetReporting | undefined, reportedInve
 export function internationalOutcome(input: TaxReturnInput, params: ReturnTaxParams, math: LineMath, income: readonly number[]) {
   const form2555 = calculateForm2555(input, params, math);
   const foreignAssets = foreignAssetReporting(input, params, form2555?.people.some((p) => p.qualifies) ?? false);
+  const territoryMagi = resolveTerritoryExclusionMagiContext(input, math);
+  const territoryWarnings: EngineWarning[] = territoryMagi.hasConflict
+    ? [
+        {
+          code: "TERRITORY_EXCLUSION_MAGI_CONFLICT",
+          message:
+            "Conflicting IRC sections 931/933 territory income exclusion amounts appear across schedules. Reconcile territory exclusion amounts before filing so federal MAGI worksheets are accurate.",
+          target: { section: "review-section-advanced-forms" },
+        },
+      ]
+    : [];
   return {
     fields: { ...(form2555 && { form2555 }), ...(foreignAssets && { foreignAssets }) },
     warnings: [
       ...form2555Warnings(input, form2555, math),
+      ...territoryWarnings,
       ...foreignAssetWarnings(foreignAssets, sumSafeCents(income.map((v) => Math.max(0, v)))),
     ],
   };

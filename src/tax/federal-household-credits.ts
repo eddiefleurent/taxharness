@@ -1,5 +1,5 @@
 import type { EngineWarning } from "./core/engine-warning.js";
-import { resolveForm2555MagiContext } from "./core/index.js";
+import { resolveForm2555MagiContext, resolveTerritoryExclusionMagiContext } from "./core/index.js";
 import type { LineMath } from "./core/line-math.js";
 import { formatUsd, sumSafeCents } from "./core/money.js";
 import type { ReturnTaxParams } from "./core/params.js";
@@ -96,7 +96,12 @@ export function calculateFederalHouseholdCredits(
   });
   const scheduleRCreditCents = scheduleR?.creditCents ?? 0;
   const taxAfterScheduleRCents = sumSafeCents([taxAfterEducationCreditCents, -scheduleRCreditCents]);
-  const section911MagiCents = sumSafeCents([agiCents, resolveForm2555MagiContext(input, math).totalSection911AddBackCents]);
+  const territoryAddBackCents = resolveTerritoryExclusionMagiContext(input, math).totalTerritoryAddBackCents;
+  const section911MagiCents = sumSafeCents([
+    agiCents,
+    resolveForm2555MagiContext(input, math).totalSection911AddBackCents,
+    territoryAddBackCents,
+  ]);
   const saversCredit = calculateSaversCredit(saversInput, params, section911MagiCents, taxAfterScheduleRCents, math);
   warnings.push(...saversCreditWarnings(saversCredit));
   const saversCreditCents = saversCredit?.creditCents ?? 0;

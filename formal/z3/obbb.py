@@ -59,13 +59,15 @@ def obbb_model(
     use_ceil: bool = True,
     enforce_mfs_excl: bool = True,
     enforce_charity_gate: bool = True,
+    territory_addback=IntVal(0),
 ):
     eff_status = status if enforce_mfs_excl else ("single" if status == "mfs" else status)
     cfg = obbb_cfg(year, eff_status)
+    magi = agi + territory_addback
     if cfg is None:
         zero = IntVal(0)
         return {
-            "magiCents": agi,
+            "magiCents": magi,
             "form2555ExclusionAddBackCents": zero,
             "form2555HousingDeductionAddBackCents": zero,
             "section911AddBackCents": zero,
@@ -86,17 +88,17 @@ def obbb_model(
     a_ok, a_max, a_at, a_step, a_drop = cfg["auto"]
     c_cap = cfg["charityCap"]
 
-    tips_ded = _obbb_step_phaseout_z3(tips_l, agi, t_ok, t_max, t_at, t_step, t_drop, use_ceil=False)
-    ot_ded = _obbb_step_phaseout_z3(ot_l, agi, o_ok, o_max, o_at, o_step, o_drop, use_ceil=False)
+    tips_ded = _obbb_step_phaseout_z3(tips_l, magi, t_ok, t_max, t_at, t_step, t_drop, use_ceil=False)
+    ot_ded = _obbb_step_phaseout_z3(ot_l, magi, o_ok, o_max, o_at, o_step, o_drop, use_ceil=False)
     if s_ok:
         n_raw = If(primary_65, 1, 0) + If(And(BoolVal(status == "mfj"), spouse_65), 1, 0)
         n = _min2(n_raw, s_max_n)
-        excess = _max0(agi - s_at)
+        excess = _max0(magi - s_at)
         red = If(excess > 0, _round_nonneg(excess * 3, 50, mode), 0)
         senior_ded = n * _max0(s_per - red)
     else:
         senior_ded = IntVal(0)
-    auto_ded = _obbb_step_phaseout_z3(auto_l, agi, a_ok, a_max, a_at, a_step, a_drop, use_ceil=use_ceil)
+    auto_ded = _obbb_step_phaseout_z3(auto_l, magi, a_ok, a_max, a_at, a_step, a_drop, use_ceil=use_ceil)
     if enforce_charity_gate:
         charity_ded = If(And(is_standard, BoolVal(c_cap > 0)), _min2(charity_l, c_cap), 0)
     else:
@@ -104,7 +106,7 @@ def obbb_model(
     total = tips_ded + ot_ded + senior_ded + auto_ded + charity_ded
     zero = IntVal(0)
     return {
-        "magiCents": agi,
+        "magiCents": magi,
         "form2555ExclusionAddBackCents": zero,
         "form2555HousingDeductionAddBackCents": zero,
         "section911AddBackCents": zero,
@@ -228,4 +230,18 @@ def prove_obbb_deductions(prove, expect_counterexample) -> None:
     expect_counterexample(
         "obbb allowing non-itemizer charitable deduction in 2025 or for itemizers",
         [domain, Not(bad_charity["nonItemizerCharitableDeductionCents"] == 0)],
+    )
+    terr = Ints("terrObbb")[0]
+    with_terr = obbb_model(tips, ot, p65, s65, auto_loan, charity, agi, is_std, 2026, "single", "cents", territory_addback=terr)
+    no_terr = obbb_model(tips, ot, p65, s65, auto_loan, charity, agi, is_std, 2026, "single", "cents")
+    prove(
+        "obbb territory exclusion add-back increases MAGI and is antitone in phased-out deductions",
+        [domain, terr >= 0, Not(And(
+            with_terr["magiCents"] == agi + terr,
+            with_terr["tipsDeductionCents"] <= no_terr["tipsDeductionCents"],
+            with_terr["overtimeDeductionCents"] <= no_terr["overtimeDeductionCents"],
+            with_terr["seniorDeductionCents"] <= no_terr["seniorDeductionCents"],
+            with_terr["autoLoanInterestDeductionCents"] <= no_terr["autoLoanInterestDeductionCents"],
+            with_terr["nonItemizerCharitableDeductionCents"] == no_terr["nonItemizerCharitableDeductionCents"],
+        ))],
     )

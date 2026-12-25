@@ -109,9 +109,10 @@ export function calculateScheduleA(
   line16Extras?: ScheduleALine16Extras,
   ltcContext?: ScheduleALtcContext,
   section911AddBackCents?: number,
+  territoryAddBackCents?: number,
 ) {
   const { line, applyRate, applyRationalRate, roundRational } = math;
-  const saltMagi = saltMagiCents(input, agiCents, math, section911AddBackCents);
+  const saltMagi = saltMagiCents(input, agiCents, math, section911AddBackCents, territoryAddBackCents);
   const saltLimitCents = saltLimitForMagiCents(saltMagi, params, math);
   const stateAndLocalGeneralSalesTaxCents = line(input.stateAndLocalGeneralSalesTaxCents ?? 0);
   const saltLine5aCents = Math.max(line(input.stateAndLocalTaxesCents), stateAndLocalGeneralSalesTaxCents);

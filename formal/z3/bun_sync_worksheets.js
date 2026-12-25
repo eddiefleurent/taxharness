@@ -227,7 +227,7 @@ const adapters = {
     ).result.primary;
   },
   form_8815_exclusion([interest, expenses, benefits, magi, taxableInt, age24], math, _mode, params) {
-    return calculateForm8815(
+    const base = calculateForm8815(
       {
         totalProceedsCents: 1_000_000, interestRedeemedCents: interest,
         qualifiedHigherEducationExpensesCents: expenses, nontaxableEducationalBenefitsCents: benefits,
@@ -236,6 +236,19 @@ const adapters = {
       },
       params, math.line(magi), math.line(taxableInt), math,
     ).result;
+    const withTerritory = calculateForm8815(
+      {
+        totalProceedsCents: 1_000_000, interestRedeemedCents: interest,
+        qualifiedHigherEducationExpensesCents: expenses, nontaxableEducationalBenefitsCents: benefits,
+        foreignEarnedIncomeExclusionCents: 0, foreignHousingExclusionOrDeductionCents: 0,
+        excludedEmployerAdoptionBenefitsCents: 0, ownerAge24BeforeIssue: age24 === 1,
+      },
+      params, math.line(magi), math.line(taxableInt), math, 0, 500_000,
+    ).result;
+    if (withTerritory.magiCents !== Math.max(0, math.line(magi) + 500_000)) {
+      throw new RangeError("calculateForm8815 territoryAddBackCents MAGI mismatch");
+    }
+    return base;
   },
   form_1099q([earn1, qual1, roll1, priorRoll, penEx1, earn2, qual2, roll2, acct1, acct2], math, _mode, params) {
     const res = calculateForm1099Qs(

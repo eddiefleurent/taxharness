@@ -34,6 +34,7 @@ export function calculateForm8815(
   taxableInterestBeforeExclusionCents: number,
   math: LineMath,
   section911AddBackCents?: number,
+  territoryAddBackCents = 0,
 ): Form8815Evaluation | undefined {
   if (!input) return undefined;
   const warnings: EngineWarning[] = [];
@@ -55,7 +56,12 @@ export function calculateForm8815(
       : sumSafeCents([line(input.foreignEarnedIncomeExclusionCents), line(input.foreignHousingExclusionOrDeductionCents)]);
   const magiCents = Math.max(
     0,
-    sumSafeCents([magiBeforeStudentLoanCents, resolvedSection911Cents, line(input.excludedEmployerAdoptionBenefitsCents)]),
+    sumSafeCents([
+      magiBeforeStudentLoanCents,
+      resolvedSection911Cents,
+      territoryAddBackCents,
+      line(input.excludedEmployerAdoptionBenefitsCents),
+    ]),
   );
 
   const base = {
@@ -153,6 +159,7 @@ export function applyForm8815Exclusion(
   totalIncomeCents: number,
   math: LineMath,
   section911AddBackCents?: number,
+  territoryAddBackCents = 0,
 ) {
   const evaluated = calculateForm8815(
     input,
@@ -161,6 +168,7 @@ export function applyForm8815Exclusion(
     interest.taxableInterestCents,
     math,
     section911AddBackCents,
+    territoryAddBackCents,
   );
   const applied = evaluated?.result.appliedExclusionCents ?? 0;
   return {

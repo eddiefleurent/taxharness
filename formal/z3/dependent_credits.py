@@ -84,3 +84,17 @@ def prove_dependent_credits() -> None:
         *domain, year == 2025, children >= 3, with_iib["earnedLimit"] < with_iib["refundableLimit"],
         with_iib["actc"] > without_iib["actc"],
     ])
+    raw_2a, raw_2c, terr = Ints("s8812Raw2a s8812Raw2c s8812TerrAddBack")
+    extra_terr = zmax(0, terr - raw_2a - raw_2c)
+    add_to_2c = And(raw_2c > 0, raw_2a == 0)
+    line_2a = If(add_to_2c, raw_2a, raw_2a + extra_terr)
+    line_2c = If(add_to_2c, raw_2c + extra_terr, raw_2c)
+    prove("schedule-8812 territory add-back reconciles lines 2a and 2c without double-counting", [
+        raw_2a >= 0, raw_2c >= 0, terr >= 0,
+        Not(And(
+            line_2a >= raw_2a,
+            line_2c >= raw_2c,
+            line_2a + line_2c == zmax(raw_2a + raw_2c, terr),
+            Implies(terr <= raw_2a + raw_2c, And(line_2a == raw_2a, line_2c == raw_2c)),
+        )),
+    ])
