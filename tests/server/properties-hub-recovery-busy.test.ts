@@ -2,7 +2,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as fc from "fast-check";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { hubEventStream } from "../../src/server/hub-events.js";
 import { stageWorkspaceCommitJournal } from "../../src/workspace/commit-journal.js";
 import { createHousehold, createHubReturn, hubWorkspaceRef } from "../../src/workspace/hub.js";
@@ -49,7 +49,7 @@ async function nextRevision(reader: ReadableStreamDefaultReader<Uint8Array>): Pr
 }
 
 describe("Reads that collide with a slow commit stay retryable", () => {
-  it("keeps the live stream open through lock contention, whether it subscribed before or during the commit", async () => {
+  it("keeps the live stream open through lock contention without stalling the server, whether it subscribed before or during the commit", async () => {
     await fc.assert(
       fc.asyncProperty(fc.boolean(), fc.integer({ min: 100_000, max: 9_000_000 }), async (subscribeDuringCommit, wagesCents) => {
         const root = join(realpathSync(mkdtempSync(join(tmpdir(), "taxharness-busy-sse-"))), "workspaces");
@@ -74,8 +74,11 @@ describe("Reads that collide with a slow commit stay retryable", () => {
 
         const reader = await holdingLock(ref, async () => {
           commitSlowly(ref, wagesCents);
+          const sleeps = vi.spyOn(Atomics, "wait");
           const open = early ?? subscribe();
           await new Promise((resolve) => setTimeout(resolve, PAST_ONE_POLL_MS));
+          expect(sleeps).not.toHaveBeenCalled();
+          sleeps.mockRestore();
           return open;
         });
 

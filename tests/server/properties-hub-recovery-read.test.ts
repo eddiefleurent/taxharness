@@ -14,6 +14,7 @@ import {
 import { createHousehold, createHubReturn, hubWorkspaceRef, readHubIndexAt } from "../../src/workspace/hub.js";
 import { appendRevisionUnlocked } from "../../src/workspace/revisions.js";
 import { readWorkspaceSidecar, type WorkspaceSidecar, writeWorkspaceSidecarUnlocked } from "../../src/workspace/sidecar-store.js";
+import { quietExpectedErrorLogs } from "../helpers/expected-error-logs.js";
 
 const app = createApp();
 const LOOPBACK = { host: "127.0.0.1:8787", "x-taxharness-request": "1" };
@@ -178,6 +179,7 @@ describe("HTTP GET hub routes fast-path and self-healing crash recovery", () => 
   it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
     "serves clean HTTP GETs on read-only directories and returns 500 internal_error when pending journal cannot lock",
     async () => {
+      quietExpectedErrorLogs();
       const root = tempRoot();
       const household = createHousehold(root, "Home", NOW);
       const created = createHubReturn(root, {
