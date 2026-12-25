@@ -301,8 +301,8 @@ describe("Form 1098 unconditional merge and Schedule A reset clearing", () => {
       );
       expect(first.draft.form1098s).toHaveLength(1);
 
-      const oldId = first.draft.form1098s?.[0]?.id;
-      expect(oldId).toBeDefined();
+      const oldId = first.draft.form1098s?.[0]?.id ?? "";
+      expect(oldId.length).toBeGreaterThan(0);
 
       const replacement = {
         id: "f1098-new",
