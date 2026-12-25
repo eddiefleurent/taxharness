@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { IN_IT40_FIELDS, mapInIt40Fields } from "../../src/export/states/co-az-md-in-field-maps.js";
 import { IN_IT40PNR_FIELDS, mapInIt40PnrFields } from "../../src/export/states/ne-ky-in-field-maps.js";
+import { dispatchReasoningTool } from "../../src/mcp/core/reasoning-tools.js";
 import { d } from "../../src/tax/core/index.js";
 import {
   FILING_STATUSES,
@@ -45,14 +46,12 @@ function makeInInput(
   };
 }
 
-function makeChildDependent(id: string) {
+function makeChildDependent() {
   return {
-    id,
     age: 8,
-    tinType: "work_ssn" as const,
+    tin: "work_ssn" as const,
     qualifyingChildUnder17: true,
-    citizenship: "us_citizen" as const,
-    livedWithTaxpayerOverHalfYear: true,
+    meetsCitizenshipRequirement: true,
     eicDetails: { relationship: "child", monthsInUs: 12 },
   };
 }
@@ -62,11 +61,7 @@ describe("Indiana Renter's Deduction (Ind. Code § 6-3-2-6, IT-40 Schedule 2 Lin
     const baseInput = makeInInput(2025, "mfj", d(104_625), {
       roundingMode: "wholeDollar",
       inCounty: "Marion",
-      federalDependentCredits: {
-        primaryTin: "work_ssn",
-        spouseTin: "work_ssn",
-        dependents: [makeChildDependent("dep-1"), makeChildDependent("dep-2")],
-      },
+      federalDependentCredits: { primaryTin: "work_ssn", spouseTin: "work_ssn", dependents: [makeChildDependent(), makeChildDependent()] },
     });
     const withoutRent = calculateReturn(baseInput);
     const withRentInput = { ...baseInput, inRentPaidCents: d(19_800) };
@@ -100,6 +95,25 @@ describe("Indiana Renter's Deduction (Ind. Code § 6-3-2-6, IT-40 Schedule 2 Lin
     expect(exactCents.state.taxableIncomeCents).toBe(d(94_625));
     expect(exactCents.state.localTaxCents).toBe(191_143);
     expect(exactCents.state.totalTaxCents).toBe(475_018);
+
+    const explainedRes = dispatchReasoningTool("taxharness_explain_line", { input: withRentInput, state: "IN", line: "Sch 2 1" });
+    expect(explainedRes.isError).toBeUndefined();
+    const explained = JSON.parse(explainedRes.content[0]?.text ?? "{}") as {
+      line: {
+        line: string;
+        amountCents: number;
+        given: Array<{ source: string; amountCents?: number; summary?: string }>;
+        steps: Array<{ citation: string; from: string[] }>;
+      };
+      graph: { upstream: Array<{ line: string }> };
+    };
+    expect(explained.line.line).toBe("Sch 2 1");
+    expect(explained.line.amountCents).toBe(d(3_000));
+    expect(explained.line.given).toEqual(
+      expect.arrayContaining([expect.objectContaining({ source: "input.inRentPaidCents", amountCents: d(19_800) })]),
+    );
+    expect(explained.line.steps[0]?.citation).toContain("Ind. Code § 6-3-2-6");
+    expect(explained.graph.upstream.some((row) => row.line === "taxable-income")).toBe(false);
   });
 
   it("caps renter's deduction at $3,000 ($1,500 MFS) and reduces both state and county taxable income across 2022–2026", () => {
@@ -218,6 +232,16 @@ describe("Indiana Renter's Deduction (Ind. Code § 6-3-2-6, IT-40 Schedule 2 Lin
         expect(Number(pnrMapped.text[IN_IT40PNR_FIELDS.totalIncome]) - Number(pnrMapped.text[IN_IT40PNR_FIELDS.deductions])).toBe(
           Number(pnrMapped.text[IN_IT40PNR_FIELDS.afterDeductions]),
         );
+
+        const pnrExplain = dispatchReasoningTool("taxharness_explain_line", { input: pyWithRentInput, state: "IN", line: "Sch C 1" });
+        expect(pnrExplain.isError).toBeUndefined();
+        const pnrPayload = JSON.parse(pnrExplain.content[0]?.text ?? "{}") as {
+          line: { given: Array<{ source: string; amountCents?: number }>; steps: Array<{ citation: string }> };
+        };
+        expect(pnrPayload.line.given).toEqual(
+          expect.arrayContaining([expect.objectContaining({ source: "input.inRentPaidCents", amountCents: rentPaid })]),
+        );
+        expect(pnrPayload.line.steps[0]?.citation).toContain("Ind. Code § 6-3-2-6");
       },
     });
   });

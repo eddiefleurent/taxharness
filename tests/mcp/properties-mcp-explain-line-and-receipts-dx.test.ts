@@ -111,9 +111,9 @@ describe("MCP DX: U.S. Treasury redaction, same-form explain_line resolution, an
     });
   });
 
-  it("resolves same-form case collisions in explain_line across MT, HI, NM, OR, WV, and ND while keeping cross-form ambiguity", () => {
+  it("resolves exact-case same-form collisions in explain_line across MT, HI, NM, OR, WV, and ND and disambiguates non-exact casing", () => {
     const cases: ReadonlyArray<{ state: TaxReturnInputDraft["state"]; form: string; lines: readonly string[] }> = [
-      { state: "MT", form: "Form 2", lines: ["refund", "Refund", "REFUND", "payments", "Payments", "PAYMENTS"] },
+      { state: "MT", form: "Form 2", lines: ["refund", "Refund", "payments", "Payments"] },
       { state: "HI", form: "Form N-11", lines: ["refund", "Refund", "payments", "Payments", "agi", "AGI"] },
       { state: "NM", form: "Form PIT-1", lines: ["refund", "Refund", "payments", "Payments", "agi", "AGI"] },
       { state: "OR", form: "Form OR-40", lines: ["refund", "Refund", "payments", "Payments"] },
@@ -161,13 +161,52 @@ describe("MCP DX: U.S. Treasury redaction, same-form explain_line resolution, an
           expect(res.isError, `${entry.state} form=${String(withForm)} line=${lineArg}`).toBeUndefined();
           const explained = parseResult<{ line: { form: string; line: string } }>(res);
           expect(explained.line.form).toBe(entry.form);
-          if (lineArg === "refund" || lineArg === "Refund" || lineArg === "payments" || lineArg === "Payments") {
+          const sameCaseVariants = listed.lines.filter((item) => item.line.toLowerCase() === lineArg.toLowerCase());
+          if (sameCaseVariants.length > 1) {
             expect(explained.line.line).toBe(lineArg);
           } else {
             expect(explained.line.line.toLowerCase()).toBe(lineArg.toLowerCase());
           }
         }
       }
+    }
+
+    const mtWithEstimated = makeBaseInput("MT", {
+      w2s: [
+        {
+          id: "w2-1",
+          owner: "primary",
+          employer: "Big Sky Co",
+          state: "MT",
+          box1WagesCents: d(60_000),
+          box2FedWithheldCents: d(8_000),
+          box17StateWithheldCents: d(4_000),
+        },
+      ],
+      stateEstimatedPaymentsCents: { MT: d(1_500) },
+    });
+    const totalPayments = parseResult<{ line: { form: string; line: string; amountCents: number } }>(
+      dispatchReasoningTool("taxharness_explain_line", { input: mtWithEstimated, state: "MT", form: "Form 2", line: "payments" }),
+    );
+    const withholdingOnly = parseResult<{ line: { form: string; line: string; amountCents: number } }>(
+      dispatchReasoningTool("taxharness_explain_line", { input: mtWithEstimated, state: "MT", form: "Form 2", line: "Payments" }),
+    );
+    expect(totalPayments.line.line).toBe("payments");
+    expect(totalPayments.line.amountCents).toBe(d(5_500));
+    expect(withholdingOnly.line.line).toBe("Payments");
+    expect(withholdingOnly.line.amountCents).toBe(d(4_000));
+
+    for (const withForm of [false, true]) {
+      const nonExact = dispatchReasoningTool("taxharness_explain_line", {
+        input: mtWithEstimated,
+        state: "MT",
+        ...(withForm ? { form: "Form 2" } : {}),
+        line: "PAYMENTS",
+      });
+      expect(nonExact.isError).toBe(true);
+      const nonExactPayload = parseResult<{ error: string; available: Array<{ form: string; line: string; label: string }> }>(nonExact);
+      expect(nonExactPayload.error).toBe("Several lines match on that form; pass exact line casing.");
+      expect(nonExactPayload.available.map((item) => item.line)).toEqual(["payments", "Payments"]);
     }
 
     const crossFormInput = makeBaseInput("NC", {
