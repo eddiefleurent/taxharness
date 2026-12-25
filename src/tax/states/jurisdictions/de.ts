@@ -76,7 +76,7 @@ function computeDePensionExclusion(input: TaxReturnInput, eligibleCents: number,
     const sCapOwn = Math.min(d(12_500), sOwnedCents);
     const pRoom = Math.max(0, d(12_500) - pCapOwn);
     const sRoom = Math.max(0, d(12_500) - sCapOwn);
-    const unattributedAllowed = Math.min(d(12_500), unattributedPoolCents, sumSafeCents([pRoom, sRoom]));
+    const unattributedAllowed = Math.min(unattributedPoolCents, sumSafeCents([pRoom, sRoom]));
     const pHalf = Math.min(pRoom, math.applyRationalRate(unattributedAllowed, 1n, 2n));
     const sUnattr = Math.min(sRoom, sumSafeCents([unattributedAllowed, -pHalf]));
     const pUnattr = sumSafeCents([pHalf, Math.min(Math.max(0, pRoom - pHalf), sumSafeCents([unattributedAllowed, -pHalf, -sUnattr]))]);
@@ -185,7 +185,7 @@ function calculateDe(input: TaxReturnInput, federal: StateFederalContext, math: 
             {
               code: "DE_PENSION_EXCLUSION_UNATTRIBUTED_OWNER" as const,
               message:
-                "Delaware age-60+ pension and investment exclusion is capped at $12,500 per qualifying spouse; unattributed retirement/investment income was conservatively capped at $12,500.",
+                "Delaware age-60+ pension and investment exclusion is capped at $12,500 per qualifying spouse; unattributed retirement/investment income was split across qualifying spouses up to $12,500 each.",
             },
           ]
         : []),
