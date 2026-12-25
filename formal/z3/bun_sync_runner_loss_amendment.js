@@ -347,6 +347,41 @@ export function runLossAmendment(extraForms) {
       );
       return { addBackCents };
     }
+    if (c.kind === "iraRothPhaseout") {
+      const status = c.status ?? "mfs";
+      const params = taxParamsFor(2025, status);
+      const out = calculateIraDeduction(
+        {
+          taxYear: 2025,
+          filingStatus: status,
+          mfsLivedApartAllYear: false,
+          iraDeduction: {
+            foreignEarnedIncomeExclusionCents: 0,
+            foreignHousingExclusionOrDeductionCents: 0,
+            excludedSavingsBondInterestCents: 0,
+            excludedEmployerAdoptionBenefitsCents: 0,
+            primary: {
+              traditionalContributionCents: 0,
+              rothContributionCents: c.capCents,
+              coveredByWorkplacePlan: false,
+              age50OrOlder: false,
+            },
+          },
+        },
+        params,
+        c.baseMagi,
+        {
+          primaryWagesCents: c.capCents,
+          spouseWagesCents: 0,
+          primarySeProfitCents: 0,
+          spouseSeProfitCents: 0,
+          primaryDeductibleHalfSeTaxCents: 0,
+          spouseDeductibleHalfSeTaxCents: 0,
+        },
+        math,
+      );
+      return { rothPhaseoutLimitCents: out.result.primary.rothPhaseoutLimitCents };
+    }
     const params = taxParamsFor(2025, "single");
     const out = calculateIraDeduction(
       {

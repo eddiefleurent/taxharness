@@ -174,6 +174,51 @@ describe("shards partition their work", () => {
         expect(Math.max(...slow) - Math.min(...slow)).toBeLessThanOrEqual(1);
       },
     });
+    runProperty({
+      name: "module-grouped mutation shards keep every module intact, disjoint, complete, and order-independent",
+      runs: 60,
+      baseSeed: 0x51c7_9a22,
+      generate: (rng) => {
+        const moduleCount = rng.int(1, 16);
+        const mutants: { id: number; rel: string; slow: boolean }[] = [];
+        let id = 0;
+        for (let m = 0; m < moduleCount; m += 1) {
+          const size = rng.int(1, 20);
+          for (let k = 0; k < size; k += 1) {
+            mutants.push({ id: id++, rel: `src/tax/mod-${m}.ts`, slow: rng.bool(0.15) });
+          }
+        }
+        return { mutants, count: rng.int(1, 6) };
+      },
+      check: ({ mutants, count }) => {
+        const shards = Array.from({ length: count }, (_, index) => {
+          const cut = Math.floor((mutants.length * index) / count);
+          const runnerOrder = [...mutants.slice(cut), ...mutants.slice(0, cut)];
+          const spec = parseShardSpec(`${index + 1}/${count}`);
+          return mutantsForShard(
+            runnerOrder,
+            spec,
+            (mutant) => `${mutant.rel}|m${mutant.id}`,
+            (mutant) => mutant.slow,
+            (mutant) => mutant.rel,
+          );
+        });
+        expect(
+          shards
+            .flat()
+            .map((mutant) => mutant.id)
+            .sort((a, b) => a - b),
+        ).toEqual(mutants.map((mutant) => mutant.id));
+        const seenModules = new Set<string>();
+        for (const shard of shards) {
+          const shardModules = new Set(shard.map((mutant) => mutant.rel));
+          for (const rel of shardModules) {
+            expect(seenModules.has(rel)).toBe(false);
+            seenModules.add(rel);
+          }
+        }
+      },
+    });
     for (const bad of ["", "1", "0/3", "4/3", "1/0", "a/b", "1/3/5"]) expect(() => parseShardSpec(bad)).toThrow(/Invalid --shard/);
   });
 

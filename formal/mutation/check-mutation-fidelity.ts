@@ -4,6 +4,7 @@ import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertLiveEquivalences, EQUIVALENT_MUTANTS } from "./equivalent-mutants.ts";
+import { AST_CHECK_KILL_CEILINGS, checkGlobalKillRatchets } from "./manifest-allowlist.ts";
 import {
   ALL_SCANNER_CATEGORIES,
   assertUniqueEquivalenceKeys,
@@ -16,7 +17,7 @@ import {
   type ScannerCategory,
 } from "./mutants.ts";
 import { astCheckOracle, type CertifiedReplay, certify, gapSweepOracle, judge, type Oracle, REPLAY_RUNNER, replayOracle, run } from "./oracles.ts";
-import { type Outcome, report } from "./report.ts";
+import { type Outcome, reportMutationRun } from "./report.ts";
 import { parseShardSpec } from "../../scripts/verify/shard-spec.ts";
 import { mutantsForShard } from "./shard.ts";
 import { buildReverseTaxImportGraph, gitChangedFiles, selectTargetsByOnlyFilters, selectTargetsForChangedFiles } from "./target-selection.ts";
@@ -241,7 +242,17 @@ async function main(): Promise<number> {
   if (cliCategories === undefined) {
     assertLiveEquivalences(new Set(allLive.map(equivalenceKey)), targets.length === MUTATION_TARGETS.length ? undefined : new Set(originals.keys()));
   }
-  const live = shard === undefined ? allLive : mutantsForShard(allLive, shard, equivalenceKey, (m) => equivalenceKey(m) in EQUIVALENT_MUTANTS);
+  const live =
+    shard === undefined
+      ? allLive
+      : mutantsForShard(
+          allLive,
+          shard,
+          equivalenceKey,
+          (m) => equivalenceKey(m) in EQUIVALENT_MUTANTS,
+          (m) => m.rel,
+          (rel) => (AST_CHECK_KILL_CEILINGS[rel] ?? 0) * 2,
+        );
   if (shard !== undefined) console.log(`shard ${shard.index}/${shard.count}: ${live.length} of ${allLive.length} live mutants`);
   if (live.length === 0 && allLive.length > 0) {
     console.log("RESULT ok");
@@ -275,18 +286,28 @@ async function main(): Promise<number> {
     const equivalents = outcomes.filter((o) => equivalentIds.has(o.mutant.id));
     const stale = equivalents.filter((o) => o.killer !== null);
     for (const o of stale) console.log(`STALE equivalent (now killed; remove it): ${equivalenceKey(o.mutant)}`);
-    const survivors = report(
+    const runReport = reportMutationRun(
       outcomes.filter((o) => !equivalentIds.has(o.mutant.id)),
       equivalents,
       verbose,
       targets,
+      AST_CHECK_KILL_CEILINGS,
     );
+    const fullUnshardedSweep =
+      shard === undefined && onlyFilters.length === 0 && changedFrom === undefined && cliCategories === undefined;
+    const globalFloorErrors = fullUnshardedSweep
+      ? checkGlobalKillRatchets(runReport.z3Certified, runReport.astCheckKills)
+      : [];
+    for (const err of globalFloorErrors) console.log(`GLOBAL RATCHET VIOLATION: ${err}`);
     for (const [rel, text] of originals) {
       if (readFileSync(path.join(ROOT, rel), "utf8") !== text) throw new Error(`${rel} changed during the run`);
     }
     console.log(`time: ${((performance.now() - started) / 1000).toFixed(1)}s with ${dirs.length} isolated worker copies; src/ untouched`);
-    if (survivors > 0 || stale.length > 0) {
-      console.log(`FAIL mutant: ${survivors} live mutant(s) survived, ${stale.length} stale equivalence entries`);
+    if (runReport.survivors > 0 || stale.length > 0 || runReport.ceilingViolations.length > 0 || globalFloorErrors.length > 0) {
+      console.log(
+        `FAIL mutant: ${runReport.survivors} live mutant(s) survived, ${stale.length} stale equivalence entries, ` +
+          `${runReport.ceilingViolations.length} probe ceiling violation(s), ${globalFloorErrors.length} global ratchet violation(s)`,
+      );
       return 2;
     }
     console.log("RESULT ok");
