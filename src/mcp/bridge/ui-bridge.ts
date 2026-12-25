@@ -30,6 +30,7 @@ interface UiBridgeOptions {
   origins?: readonly string[];
   token?: string;
   now?: () => string;
+  onError?: (error: Error) => void;
 }
 
 export interface UiBridge {
@@ -240,7 +241,13 @@ export async function startUiBridge(options: UiBridgeOptions): Promise<{ ok: tru
     return { ok: false, error: "Could not bind the UI bridge on 127.0.0.1." };
   }
   boundPort = address.port;
-  server.on("error", () => process.stderr.write("TaxHarness UI bridge server error.\n"));
+  server.on("error", (error: Error) => {
+    if (options.onError) {
+      options.onError(error);
+      return;
+    }
+    process.stderr.write("TaxHarness UI bridge server error.\n");
+  });
   server.unref();
   server.on("connection", (socket) => socket.unref());
   const close = () =>

@@ -1,8 +1,9 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { availableParallelism, tmpdir } from "node:os";
-import { join, relative, resolve } from "node:path";
+import { readFileSync, statSync } from "node:fs";
+import { availableParallelism } from "node:os";
+import { relative, resolve } from "node:path";
 import { parsePositiveInt } from "./pr-check-progress.js";
+import { evaluateVitestStderr, formatUnexpectedStderrAnnotation, isFailOnStderrEnabled } from "./stderr-policy.js";
 import { planTestRun, recordTestPasses, type TestCachePlan } from "./test-cache.js";
 import { eligible } from "./test-fast-eligibility.js";
 
@@ -19,19 +20,27 @@ function run(command: string, args: string[], env: NodeJS.ProcessEnv) {
       done(false);
     });
     child.on("close", (code) => {
+      const rawCode = code ?? 1;
       if (command === "bun") {
         const report =
           /^([.]+)\n\n(\d+) pass\n0 fail\n(?:\d+ expect\(\) calls\n)?Ran (\d+) tests? across (\d+) files?\. \[[\d.]+m?s\]\n$/.exec(stderr);
         if (
-          code === 0 &&
+          rawCode === 0 &&
           report &&
           report[1]?.length === Number(report[2]) &&
           report[2] === report[3] &&
           Number(report[4]) === args.length - 2
         )
           return done(true);
-      } else if (code === 0 && !stderr) return done(true);
-      console.error(stderr || "Missing test report");
+        console.error(stderr || "Missing test report");
+        return done(false);
+      }
+      const failOnStderr = isFailOnStderrEnabled(env);
+      const { exitCode, unexpectedStderr } = evaluateVitestStderr(rawCode, stderr, failOnStderr);
+      if (exitCode === 0) return done(true);
+      if (stderr) process.stderr.write(stderr.endsWith("\n") ? stderr : `${stderr}\n`);
+      if (unexpectedStderr) process.stderr.write(`${formatUnexpectedStderrAnnotation(stderr)}\n`);
+      else if (!stderr) console.error("Missing test report");
       done(false);
     });
   });
@@ -77,34 +86,14 @@ async function execute(
     if (ok) onPass?.(files);
     return ok;
   }
-  const dir = mkdtempSync(join(tmpdir(), "taxharness-vite-"));
-  try {
-    const config = join(dir, "config.mts");
-    writeFileSync(
-      config,
-      `import config from ${JSON.stringify(resolve("vitest.config.ts"))};
-      const original = config.test.onConsoleLog;
-      config.test.onConsoleLog = (log, type) => {
-        if (original(log, type) === false) return false;
-        if (type === "stderr") {
-          process.stderr.write(log);
-          return false;
-        }
-      };
-      export default {...config,cacheDir:${JSON.stringify(dir)}}`,
-    );
-    const vitest = resolve("node_modules/vitest/vitest.mjs");
-    for (const batch of chunkTestFiles(files, VITEST_BATCH_SIZE)) {
-      if (
-        !(await run("node", [vitest, "run", "--config", config, "--no-cache", "--silent=false", `--maxWorkers=${workers}`, ...batch], env))
-      )
-        return false;
-      onPass?.(batch);
-    }
-    return true;
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
+  const config = resolve("vitest.config.ts");
+  const vitest = resolve("node_modules/vitest/vitest.mjs");
+  for (const batch of chunkTestFiles(files, VITEST_BATCH_SIZE)) {
+    if (!(await run("node", [vitest, "run", "--config", config, "--no-cache", "--silent=false", `--maxWorkers=${workers}`, ...batch], env)))
+      return false;
+    onPass?.(batch);
   }
+  return true;
 }
 
 function tryPlanTestRun(files: readonly string[], env: NodeJS.ProcessEnv): TestCachePlan {
@@ -152,7 +141,7 @@ async function main(args: string[]) {
   if (!files.length) throw new Error("Expected test paths or --files-from <path|->");
   for (const file of files)
     if (!/^tests\/(?:[\w-]+\/)*[\w.-]+\.test\.tsx?$/.test(file) || !statSync(file).isFile()) throw new Error(`Invalid test path: ${file}`);
-  const env: NodeJS.ProcessEnv = { ...process.env, TAXHARNESS_FAIL_ON_STDERR: "1", NO_COLOR: "1" };
+  const env: NodeJS.ProcessEnv = { ...process.env, TAXHARNESS_FAIL_ON_STDERR: process.env.TAXHARNESS_FAIL_ON_STDERR ?? "1", NO_COLOR: "1" };
   const workers = resolveVitestWorkers(env, availableParallelism(), explicitWorkers);
   const cachePlan = tryPlanTestRun(files, env);
   const entries = cachePlan.run.map((file) => ({ file, fast: eligible(file, readFileSync(file, "utf8")) }));

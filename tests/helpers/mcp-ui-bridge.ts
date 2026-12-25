@@ -15,11 +15,13 @@ export const NOW = () => "2026-01-01T00:00:00.000Z";
 export const ORIGIN = "http://127.0.0.1:5173";
 const roots: string[] = [];
 const bridges: UiBridge[] = [];
+const bridgeErrors: Error[] = [];
 
 export async function cleanupBridges(): Promise<void> {
   await stopActiveUiBridge();
   for (const bridge of bridges) await bridge.close();
   bridges.length = 0;
+  bridgeErrors.length = 0;
   for (const root of roots) rmSync(root, { recursive: true, force: true });
   roots.length = 0;
 }
@@ -43,8 +45,13 @@ export async function workspace(): Promise<{ root: string; id: string }> {
   return { root, id: "live" };
 }
 
-export async function bridgeFor(ws: { root: string; id: string }): Promise<UiBridge> {
-  const started = await startUiBridge({ workspace: ws.id, root: ws.root, origins: configuredUiOrigins(""), now: NOW });
+export async function bridgeFor(
+  ws: { root: string; id: string },
+  onError: (error: Error) => void = (error) => {
+    bridgeErrors.push(error);
+  },
+): Promise<UiBridge> {
+  const started = await startUiBridge({ workspace: ws.id, root: ws.root, origins: configuredUiOrigins(""), now: NOW, onError });
   if (!started.ok) throw new Error(started.error);
   bridges.push(started.bridge);
   return started.bridge;
