@@ -58,15 +58,6 @@ export function badOrderLotInput() {
   };
 }
 
-export function fastestRunMs(run: () => void, attempts = 3): number {
-  const elapsed = (): number => {
-    const started = performance.now();
-    run();
-    return performance.now() - started;
-  };
-  return Math.min(...Array.from({ length: attempts }, elapsed));
-}
-
 export function textOf(result: { content: Array<{ text: string }> }): string {
   return result.content.map((part) => part.text).join("\n");
 }

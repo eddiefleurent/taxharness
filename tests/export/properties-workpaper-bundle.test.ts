@@ -326,10 +326,16 @@ describe("workpaper bundles: offline verification", () => {
 
   it("rejects oversized writeCanonicalZip inputs before hashing entry buffers", () => {
     const chunk = new Uint8Array(8 * 1024 * 1024);
-    const oversized = Array.from({ length: 33 }, (_, i) => ({ path: `e${String(i).padStart(2, "0")}.bin`, bytes: chunk }));
-    const started = performance.now();
+    let payloadReads = 0;
+    const guarded = new Proxy(chunk, {
+      get(target, prop) {
+        if (prop !== "length" && prop !== "byteLength") payloadReads += 1;
+        return Reflect.get(target, prop, target);
+      },
+    });
+    const oversized = Array.from({ length: 33 }, (_, i) => ({ path: `e${String(i).padStart(2, "0")}.bin`, bytes: guarded }));
     expect(() => writeCanonicalZip(oversized)).toThrow(RangeError);
-    expect(performance.now() - started).toBeLessThan(100);
+    expect(payloadReads).toBe(0);
   });
 });
 

@@ -62,13 +62,13 @@ function stubApiFetch() {
 
 async function flushUi(ms = 20): Promise<void> {
   await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, ms));
+    if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(ms);
+    else await new Promise((resolve) => setTimeout(resolve, ms));
   });
 }
 
 async function waitFor(predicate: () => boolean, timeoutMs = 3000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
+  for (let elapsed = 0; elapsed < timeoutMs; elapsed += 20) {
     if (predicate()) return;
     await flushUi(20);
   }
@@ -82,6 +82,7 @@ function buttonByText(container: DomHandle["container"], text: string): HTMLButt
 }
 
 afterEach(async () => {
+  vi.useRealTimers();
   const handles = openHandles.splice(0);
   for (const handle of handles) {
     await act(async () => handle.root.unmount());
@@ -167,6 +168,7 @@ describe("App draft restore and legacy draft purge", () => {
 
 describe("Cross-tab draft revocation", () => {
   it("clears in-memory state and cancels the pending save after another tab signs out and removes the envelope", async () => {
+    vi.useFakeTimers();
     stubApiFetch();
     const dom = createDom("http://localhost/");
     await act(async () =>
@@ -224,6 +226,7 @@ describe("Cross-tab draft revocation", () => {
 
 describe("Sample overwrite guard and storage failure resilience", () => {
   it("guards Load Sample Return on mount and from header, preserving draft on Keep my draft", async () => {
+    vi.useFakeTimers();
     stubApiFetch();
     const dom = createDom("http://localhost/");
     saveDraft({ taxInput: CUSTOM_DRAFT, options: OPTIONS, confirmations: {}, importWarnings: [] });
@@ -240,7 +243,7 @@ describe("Sample overwrite guard and storage failure resilience", () => {
     await waitFor(() => dom.container.textContent?.includes("$111,000.00") ?? false);
 
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, DRAFT_SAVE_DEBOUNCE_MS + 50));
+      await vi.advanceTimersByTimeAsync(DRAFT_SAVE_DEBOUNCE_MS + 50);
     });
     expect(loadDraft()?.taxInput).toEqual(CUSTOM_DRAFT);
 

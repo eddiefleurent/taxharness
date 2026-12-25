@@ -121,14 +121,16 @@ export function hasButton(dom: DomSession, label: string): boolean {
 export async function settle() {
   for (let round = 0; round < 4; round += 1)
     await act(async () => {
-      await new Promise((r) => setTimeout(r, 5));
+      if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(5);
+      else await new Promise((r) => setTimeout(r, 5));
     });
 }
 
 export async function settleUntil(done: () => boolean) {
   for (let round = 0; round < 300 && !done(); round += 1) {
     await act(async () => {
-      await new Promise((r) => setTimeout(r, 10));
+      if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(10);
+      else await new Promise((r) => setTimeout(r, 10));
     });
   }
 }
@@ -279,6 +281,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  vi.useRealTimers();
   expect(consoleErrorSpy).not.toHaveBeenCalled();
   const open = sessions.splice(0);
   for (const session of open) await act(async () => session.root.unmount());

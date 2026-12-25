@@ -174,9 +174,10 @@ describe("JsonInspector base-revision conflict banner and lifted draft state", (
   });
 
   it("triggers beforeunload warning when JsonInspector is dirty on opted-in returns", async () => {
+    vi.useFakeTimers();
     const dom = await mountSeededReviewTab();
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, DRAFT_SAVE_DEBOUNCE_MS + 100));
+      await vi.advanceTimersByTimeAsync(DRAFT_SAVE_DEBOUNCE_MS + 100);
     });
     expect(dispatchBeforeUnload(dom.win).defaultPrevented).toBe(false);
 

@@ -118,43 +118,32 @@ afterEach(async () => {
 });
 
 describe("lazy receipts, paginated provenance, and preview memoization", () => {
-  it("mounts zero LineProvenanceInspector nodes while closed at 2,000 lots and stays under 50 ms", async () => {
-    const warmup = resultsProps(makeLargeBrokerageInput(1));
-    const input = makeLargeBrokerageInput(2000);
-    const props = resultsProps(input);
+  it("mounts zero LineProvenanceInspector nodes while closed at 2,000 lots with O(1) DOM size", async () => {
+    const smallProps = resultsProps(makeLargeBrokerageInput(1));
+    const largeProps = resultsProps(makeLargeBrokerageInput(2000));
     const win = setupWindow();
     const { createRoot } = await import("react-dom/client");
-    const warmupContainer = document.createElement("div");
-    document.body.appendChild(warmupContainer);
-    const warmupRoot = createRoot(warmupContainer);
-    await act(async () => warmupRoot.render(createElement(ReturnResultsHarness, warmup)));
-    await act(async () => warmupRoot.unmount());
 
-    const samplesMs: number[] = [];
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      const sampleContainer = document.createElement("div");
-      document.body.appendChild(sampleContainer);
-      const sampleRoot = createRoot(sampleContainer);
-      const start = performance.now();
-      await act(async () => sampleRoot.render(createElement(ReturnResultsHarness, props)));
-      samplesMs.push(performance.now() - start);
-      await act(async () => sampleRoot.unmount());
-      sampleContainer.remove();
-    }
-    const elapsedMs = Math.min(...samplesMs);
+    const smallContainer = document.createElement("div");
+    document.body.appendChild(smallContainer);
+    const smallRoot = createRoot(smallContainer);
+    await act(async () => smallRoot.render(createElement(ReturnResultsHarness, smallProps)));
+    const smallNodeCount = smallContainer.querySelectorAll("*").length;
+    await act(async () => smallRoot.unmount());
+    smallContainer.remove();
 
     const container = document.createElement("div");
     document.body.appendChild(container);
     const root = createRoot(container);
     mounted.push({ win, root });
-    await act(async () => root.render(createElement(ReturnResultsHarness, props)));
+    await act(async () => root.render(createElement(ReturnResultsHarness, largeProps)));
 
     const drawer = container.querySelector<HTMLDetailsElement>('[data-testid="receipts-drawer"]');
     expect(drawer).not.toBeNull();
     expect(drawer?.open).toBe(false);
     expect(container.querySelector('[data-testid="line-provenance-inspector"]')).toBeNull();
     expect(container.querySelectorAll(".receipt")).toHaveLength(0);
-    expect(elapsedMs).toBeLessThan(50);
+    expect(container.querySelectorAll("*").length).toBeLessThanOrEqual(smallNodeCount + 16);
   });
 
   it("paginates Form 1040 Line 7 given facts to 50 initial items with Show more in LineProvenanceInspector", async () => {

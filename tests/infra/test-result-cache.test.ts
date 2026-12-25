@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -307,17 +307,50 @@ describe("verify-all dependency graph", () => {
   });
 
   it("caps concurrent steps when maxConcurrency is specified", async () => {
-    const results = await runGraph(
-      [
-        { name: "a", cmd: ["sh", "-c", "sleep 0.12"] },
-        { name: "b", cmd: ["sh", "-c", "sleep 0.12"] },
-        { name: "c", cmd: ["sh", "-c", "sleep 0.12"] },
-        { name: "d", cmd: ["sh", "-c", "sleep 0.12"] },
-      ],
+    const dir = workspace({});
+    const logPath = path.join(dir, "events.log");
+    const releaseWave1 = path.join(dir, "release-wave-1");
+    const stepScript = `
+      const fs = require("node:fs");
+      const [name, logPath, markerPath, releasePath] = process.argv.slice(1);
+      fs.appendFileSync(logPath, "+" + name + "\\n");
+      fs.writeFileSync(markerPath, "started");
+      const timer = setInterval(() => {
+        if (!fs.existsSync(releasePath)) return;
+        clearInterval(timer);
+        fs.appendFileSync(logPath, "-" + name + "\\n");
+        process.exit(0);
+      }, 10);
+    `;
+    const names = ["a", "b", "c", "d"] as const;
+    const runPromise = runGraph(
+      names.map((name) => ({ name, cmd: ["bun", "-e", stepScript, name, logPath, path.join(dir, `${name}.started`), releaseWave1] })),
       { maxConcurrency: 2 },
     );
+
+    const waitStarted = async (expected: number) => {
+      for (let i = 0; i < 200; i += 1) {
+        const count = names.filter((name) => existsSync(path.join(dir, `${name}.started`))).length;
+        if (count >= expected) return count;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      return names.filter((name) => existsSync(path.join(dir, `${name}.started`))).length;
+    };
+
+    expect(await waitStarted(2)).toBe(2);
+    writeFileSync(releaseWave1, "go");
+
+    const results = await runPromise;
     expect(results.map((r) => r.code)).toEqual([0, 0, 0, 0]);
-    const starts = results.map((r) => r.startMs).sort((a, b) => a - b);
-    expect(starts[2]).toBeGreaterThanOrEqual(80);
+    const events = readFileSync(logPath, "utf8").trim().split("\n");
+    expect(events).toHaveLength(8);
+    let active = 0;
+    let peak = 0;
+    for (const entry of events) {
+      active += entry.startsWith("+") ? 1 : -1;
+      peak = Math.max(peak, active);
+    }
+    expect(active).toBe(0);
+    expect(peak).toBe(2);
   });
 });
