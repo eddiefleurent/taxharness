@@ -94,6 +94,7 @@ from state_brackets import prove_state_brackets, replay_state_brackets  # noqa: 
 from state_community_property import prove_state_community_property, replay_state_community_property  # noqa: E402
 from state_dependent_care_benefits import prove_state_dependent_care_benefits, replay_state_dependent_care_benefits  # noqa: E402
 from state_move_dates import prove_state_move_dates, replay_state_move_dates  # noqa: E402
+from state_muni_interest import prove_state_muni_interest, replay_state_muni_interest  # noqa: E402
 from state_ostc import prove_state_ostc, replay_state_ostc  # noqa: E402
 from state_part_year_methods import prove_state_part_year_methods, replay_state_part_year_methods  # noqa: E402
 from state_ptet import prove_state_ptet, replay_state_ptet  # noqa: E402
@@ -147,7 +148,7 @@ _REPLAY_TASKS = {
     "state_brackets": (prove_state_brackets, replay_state_brackets),
     "state_apportionment_ratio": (prove_state_apportionment_ratio, replay_state_apportionment_ratio),
     "state_part_year_methods": (prove_state_part_year_methods, replay_state_part_year_methods),
-    "state_move_dates": (prove_state_move_dates, replay_state_move_dates),
+    "state_move_dates": (prove_state_move_dates, replay_state_move_dates), "state_muni_interest": (prove_state_muni_interest, replay_state_muni_interest),
     "state_dependent_care_benefits": (prove_state_dependent_care_benefits, replay_state_dependent_care_benefits),
     "federal_worksheet_gaps": (prove_federal_worksheet_gaps, replay_federal_worksheet_gaps),
     "federal_gaps_sweep": (prove_federal_gaps_sweep, replay_federal_gaps_sweep),
@@ -329,7 +330,7 @@ def main() -> int:
         ("state_brackets", None),
         ("state_apportionment_ratio", None),
         ("state_part_year_methods", None),
-        ("state_move_dates", None),
+        ("state_move_dates", None), ("state_muni_interest", None),
         ("state_dependent_care_benefits", None),
         ("federal_worksheets", tables),
         ("deduction_credit_worksheets", None),
