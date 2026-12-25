@@ -44,6 +44,7 @@ export interface StatePtetSummary {
 interface PtetSettlementOptions {
   readonly eligibleTaxCents?: number;
   readonly absorbedRefundableCreditsCents?: number;
+  readonly confirmedOstcStates?: ReadonlySet<FilingStateCode>;
 }
 
 export interface OutOfStatePtetOstcResolution {
@@ -57,12 +58,9 @@ function matchingK1PtetElections(
   input: Pick<TaxReturnInput, "k1s"> & PtetFilingStatusFields,
   stateCode: FilingStateCode,
 ): K1PtetElection[] {
-  const k1s = eligibleK1sForFilingStatus(input);
-  if (k1s.length === 0) return [];
   const matches: K1PtetElection[] = [];
-  for (const k1 of k1s) {
-    if (!k1.ptetElections) continue;
-    for (const election of k1.ptetElections) {
+  for (const k1 of eligibleK1sForFilingStatus(input)) {
+    for (const election of k1.ptetElections ?? []) {
       if (isInStatePtetElection(election, stateCode)) matches.push(election);
     }
   }
@@ -73,6 +71,7 @@ export function computeStatePtetSummary(
   input: PtetSettlementInput,
   stateCode: FilingStateCode,
   math: Pick<LineMath, "line">,
+  confirmedOstcStates?: ReadonlySet<FilingStateCode>,
 ): StatePtetSummary {
   const rule = ptetRuleFor(stateCode);
   const elections = matchingK1PtetElections(input, stateCode);
@@ -80,7 +79,7 @@ export function computeStatePtetSummary(
   const addbackTreatment: PtetAddbackTreatment = rule?.addbackTreatment ?? "none";
   const outOfStateAddbackTreatment: PtetOutOfStateAddbackTreatment = rule?.outOfStateAddbackTreatment ?? "none";
   const creditRefundability: PtetCreditRefundability = rule?.creditRefundability ?? "none";
-  const outOfStateAddbackCents = computeOutOfStatePtetAddback(input, stateCode, math).outOfStateAddbackCents;
+  const outOfStateAddbackCents = computeOutOfStatePtetAddback(input, stateCode, math, confirmedOstcStates).outOfStateAddbackCents;
   if (elections.length === 0 || !activeInYear) {
     return {
       state: stateCode,
@@ -131,25 +130,29 @@ export function inStatePtetAddbackForStateCents(
   stateCode: FilingStateCode,
   math: Pick<LineMath, "line">,
 ): number {
-  if (!input.k1s || input.k1s.length === 0) return 0;
-  return computeStatePtetSummary(input, stateCode, math).inStateAddbackCents;
+  return input.k1s?.length ? computeStatePtetSummary(input, stateCode, math).inStateAddbackCents : 0;
 }
 
 export function outOfStatePtetAddbackForStateCents(
   input: PtetSettlementInput,
   stateCode: FilingStateCode,
   math: Pick<LineMath, "line">,
+  confirmedOstcStates?: ReadonlySet<FilingStateCode>,
 ): number {
-  return computeOutOfStatePtetAddback(input, stateCode, math).outOfStateAddbackCents;
+  return computeOutOfStatePtetAddback(input, stateCode, math, confirmedOstcStates).outOfStateAddbackCents;
 }
 
-export function ptetAddbackForStateCents(input: PtetSettlementInput, stateCode: FilingStateCode, math: Pick<LineMath, "line">): number {
-  return computeStatePtetSummary(input, stateCode, math).addbackCents;
+export function ptetAddbackForStateCents(
+  input: PtetSettlementInput,
+  stateCode: FilingStateCode,
+  math: Pick<LineMath, "line">,
+  confirmedOstcStates?: ReadonlySet<FilingStateCode>,
+): number {
+  return computeStatePtetSummary(input, stateCode, math, confirmedOstcStates).addbackCents;
 }
 
 export function ptetExclusionForStateCents(input: PtetSettlementInput, stateCode: FilingStateCode, math: Pick<LineMath, "line">): number {
-  if (!input.k1s || input.k1s.length === 0) return 0;
-  return computeStatePtetSummary(input, stateCode, math).exclusionCents;
+  return input.k1s?.length ? computeStatePtetSummary(input, stateCode, math).exclusionCents : 0;
 }
 
 export function adjustEntryForStatePtet(entry: StateResidency, input: PtetSettlementInput, math: Pick<LineMath, "line">): StateResidency {
@@ -252,8 +255,8 @@ export function applyPtetCreditSettlement<T extends StateReturnResult>(
   options?: PtetSettlementOptions,
 ): T {
   if (state.status !== "calculated" || state.code === "none") return state;
-  const outOfState = computeOutOfStatePtetAddback(input, state.code, math);
-  const summary = computeStatePtetSummary(input, state.code, math);
+  const outOfState = computeOutOfStatePtetAddback(input, state.code, math, options?.confirmedOstcStates);
+  const summary = computeStatePtetSummary(input, state.code, math, options?.confirmedOstcStates);
   if (!summary.hasElections && outOfState.outOfStateAddbackCents <= 0) return state;
   const { addbackFields, reconciledLines, ostcOnlyWarnings } = reconcilePtetAddbackSettlement(
     state,
@@ -379,9 +382,9 @@ export function k1PtetScopeWarnings(
     Partial<Pick<TaxReturnInput, "taxYear" | "filingStatus" | "qualifyingSurvivingSpouse" | "k1s" | "ptetNotElectedConfirmed">>,
 ): EngineWarning[] {
   const eligibleK1s = eligibleK1sForFilingStatus(input);
-  if (eligibleK1s.length === 0) return [];
-  if (input.ptetNotElectedConfirmed === true) return [];
-  if (eligibleK1s.some((k1) => (k1.ptetElections?.length ?? 0) > 0)) return [];
+  if (eligibleK1s.length === 0 || input.ptetNotElectedConfirmed === true || eligibleK1s.some((k1) => (k1.ptetElections?.length ?? 0) > 0)) {
+    return [];
+  }
   const taxYear = input.taxYear ?? 2025;
   const activeStates: FilingStateCode[] = input.partYearStates
     ? input.partYearStates.map((entry) => entry.state)
@@ -390,10 +393,6 @@ export function k1PtetScopeWarnings(
       : [];
   const ptetStates = [...new Set(activeStates.filter((code) => isPtetActiveInYear(code, taxYear)))].sort((a, b) => a.localeCompare(b));
   if (ptetStates.length === 0) return [];
-  return [
-    {
-      code: "STATE_PTET_REVIEW",
-      message: `Schedule K-1 pass-through income is reported in PTET-eligible state(s) (${ptetStates.join(", ")}) with no PTET elections entered. Confirm whether any partnership or S-corporation elected PTET, or set ptetNotElectedConfirmed: true.`,
-    },
-  ];
+  const message = `Schedule K-1 pass-through income is reported in PTET-eligible state(s) (${ptetStates.join(", ")}) with no PTET elections entered. Confirm whether any partnership or S-corporation elected PTET, or set ptetNotElectedConfirmed: true.`;
+  return [{ code: "STATE_PTET_REVIEW", message }];
 }

@@ -34,11 +34,11 @@ function baseSingleDraft(state: FilingStateCode): TaxReturnInputDraft {
 }
 
 describe("PTET 36-state parity suite", () => {
-  it("classifies all 42 calculated states across 27 addback, 8 exclusion, 1 none-active, and 6 inactive", () => {
+  it("classifies all 42 calculated states across 26 addback, 8 exclusion, 2 none-active, and 6 inactive", () => {
     expect(ALL_RULES).toHaveLength(42);
-    expect(ADDBACK_STATES).toHaveLength(27);
+    expect(ADDBACK_STATES).toHaveLength(26);
     expect(EXCLUSION_STATES.sort()).toEqual(["AR", "GA", "LA", "NC", "NM", "OK", "SC", "WI"]);
-    expect(NONE_ACTIVE_STATES).toEqual(["AL"]);
+    expect(NONE_ACTIVE_STATES.sort()).toEqual(["AL", "CT"]);
     expect(INACTIVE_STATES.sort()).toEqual(["DC", "DE", "ME", "ND", "PA", "VT"]);
     for (const code of [...EXCLUSION_STATES, ...INACTIVE_STATES]) {
       expect(PTET_RULES[code]?.creditRefundability).toBe("none");
@@ -155,27 +155,34 @@ describe("PTET 36-state parity suite", () => {
     }
   });
 
-  it("handles Alabama active PTET with no addback and refundable credit", () => {
-    const base = baseSingleDraft("AL");
-    const withoutPtet = calculateReturn(base);
-    const withPtet = calculateReturn({
-      ...base,
-      ptetNotElectedConfirmed: false,
-      k1s: [
-        {
-          id: "k1",
-          entityName: "Alabama LP",
-          entityType: "P",
-          nonpassiveIncomeCents: 5_000_000,
-          ptetElections: [{ state: "AL", entityPtetPaidCents: 200_000, ownerCreditCents: 1_500_000 }],
-        },
-      ],
-    });
-    expect(withPtet.state.taxableIncomeCents).toBe(withoutPtet.state.taxableIncomeCents);
-    expect(withPtet.state.ptetAddbackCents).toBeUndefined();
-    expect(withPtet.state.lines.find((l) => l.line === "PTET-ADD")).toBeUndefined();
-    expect((withPtet.state.ptetCreditAppliedCents ?? 0) + (withPtet.state.ptetCreditRefundableCents ?? 0)).toBe(1_500_000);
-    expect(withPtet.state.ptetCreditRefundableCents ?? 0).toBeGreaterThan(0);
+  it("handles AL and CT active PTET with no in-state addback and refundable credit", () => {
+    for (const code of ["AL", "CT"] as const) {
+      const base = baseSingleDraft(code);
+      const withoutPtet = calculateReturn(base);
+      const withPtet = calculateReturn({
+        ...base,
+        ptetNotElectedConfirmed: false,
+        k1s: [
+          {
+            id: "k1",
+            entityName: `${code} LP`,
+            entityType: "P",
+            nonpassiveIncomeCents: 5_000_000,
+            ptetElections: [{ state: code, entityPtetPaidCents: 200_000, ownerCreditCents: 1_500_000 }],
+          },
+        ],
+      });
+      expect(withPtet.state.taxableIncomeCents, `${code} taxableIncomeCents`).toBe(withoutPtet.state.taxableIncomeCents);
+      expect(withPtet.state.ptetAddbackCents, `${code} ptetAddbackCents`).toBeUndefined();
+      expect(
+        withPtet.state.lines.find((l) => l.line === "PTET-ADD"),
+        `${code} no PTET-ADD`,
+      ).toBeUndefined();
+      expect((withPtet.state.ptetCreditAppliedCents ?? 0) + (withPtet.state.ptetCreditRefundableCents ?? 0), `${code} credit`).toBe(
+        1_500_000,
+      );
+      expect(withPtet.state.ptetCreditRefundableCents ?? 0, `${code} refundable`).toBeGreaterThan(0);
+    }
   });
 
   it("does not emit a synthetic PTET-ADD line when the state calculator did not apply an add-back", () => {
