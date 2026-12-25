@@ -234,7 +234,7 @@ export const MD_STATE_MODULE: StateModule<"MD"> = {
     const localTax = mdLocalTaxCents(input, taxableIncomeCents, largeSchedule, math);
     const localCredits = localCreditsFor(localTax, taxableIncomeCents, fedEicCents);
     const netLocalTaxCents = localCredits?.netLocalTaxCents;
-    const { totalTaxCents, refundableCreditsCents } = splitRefundableCredits(
+    const { totalTaxCents, refundableCreditsCents, absorbedRefundableCreditsCents } = splitRefundableCredits(
       sumSafeCents([taxAfterEicCents, netLocalTaxCents ?? 0]),
       sumSafeCents([residentEic.refundableCents, cdccRefundable ? cdccRawCents : 0, mdCtcCents]),
     );
@@ -246,6 +246,7 @@ export const MD_STATE_MODULE: StateModule<"MD"> = {
       ...(netLocalTaxCents !== undefined ? { localTaxCents: netLocalTaxCents } : {}),
       ...(localTax && mdLocalWhCents > 0 ? { localWithholdingCents: mdLocalWhCents } : {}),
       refundableCreditsCents,
+      absorbedRefundableCreditsCents,
       withholdingLine: "41",
       refundLine: "50",
       amountOwedLine: "47",

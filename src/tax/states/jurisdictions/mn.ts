@@ -266,6 +266,7 @@ export const MN_STATE_MODULE: StateModule<"MN"> = {
       totalTaxCents: taxCents,
       ostcEligibleTaxCents: taxAfterMarriageCents,
       refundableCreditsCents,
+      absorbedRefundableCreditsCents: Math.min(taxAfterMarriageCents, refundableCreditsTotal),
       ...(warnings.length > 0 ? { warnings } : {}),
       lines: stateLines([
         ["1", "Federal AGI", federal.agiCents],

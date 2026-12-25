@@ -130,7 +130,7 @@ export const LA_STATE_MODULE: StateModule<"LA"> = {
     const taxAfterNonrefundableCents = sumSafeCents([taxBeforeCreditsCents, -nonrefundableCdccCents]);
     const laEitcCents = laResidency === "nonresident" ? 0 : math.applyRationalRate(federal.earnedIncomeCreditCents ?? 0, 5n, 100n);
     const totalRefundableCents = sumSafeCents([laEitcCents, cdcc.refundableCents]);
-    const { totalTaxCents, refundableCreditsCents, ostcEligibleTaxCents } = splitRefundableCredits(
+    const { totalTaxCents, refundableCreditsCents, ostcEligibleTaxCents, absorbedRefundableCreditsCents } = splitRefundableCredits(
       taxAfterNonrefundableCents,
       totalRefundableCents,
     );
@@ -143,6 +143,7 @@ export const LA_STATE_MODULE: StateModule<"LA"> = {
       totalTaxCents,
       ostcEligibleTaxCents,
       refundableCreditsCents,
+      absorbedRefundableCreditsCents,
       appliedCreditsCents: sumSafeCents([nonrefundableCdccCents, totalRefundableCents]),
       lines: [
         { line: "1", label: "Federal AGI", amountCents: federal.agiCents },

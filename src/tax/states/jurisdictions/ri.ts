@@ -234,6 +234,7 @@ function calculateRi(input: TaxReturnInput, federal: StateFederalContext, math: 
     totalTaxCents: taxCents,
     refundableCreditsCents,
     ostcEligibleTaxCents,
+    absorbedRefundableCreditsCents,
   } = splitRefundableCredits(Math.max(0, sumSafeCents([taxBeforeCreditsCents, -cdccCents])), eitcCents);
   return buildCalculatedStateResult(input, math, {
     code: "RI",
@@ -242,6 +243,7 @@ function calculateRi(input: TaxReturnInput, federal: StateFederalContext, math: 
     totalTaxCents: taxCents,
     ostcEligibleTaxCents,
     refundableCreditsCents,
+    absorbedRefundableCreditsCents,
     appliedCreditsCents: sumSafeCents([cdccCents, eitcCents]),
     withholdingLine: "withholding",
     refundLine: "refund",

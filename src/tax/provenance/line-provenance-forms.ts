@@ -99,21 +99,27 @@ export function buildSchedule1AAndLine13b(ctx: Ctx): LineProvenance[] {
   return out;
 }
 
+function qbiSourceFor(input: Ctx["input"]): string {
+  if (input.qbiTrades?.length) return "input.qbiTrades";
+  if (input.scheduleCBusinesses?.length) return "input.scheduleCBusinesses";
+  if (input.scheduleCNetProfitCents !== 0) return "input.scheduleCNetProfitCents";
+  if (input.spouseScheduleCNetProfitCents !== 0) return "input.spouseScheduleCNetProfitCents";
+  if (input.form1099Necs.length > 0) return "input.form1099Necs";
+  if (input.form1099Miscs.some((f) => form1099MiscSeCents(f) > 0)) return "input.form1099Miscs";
+  if (input.scheduleF) return "input.scheduleF";
+  if (input.k1s?.length) return "input.k1s";
+  if (input.scheduleK1s?.length) return "input.scheduleK1s";
+  if (input.form1099Divs.some((f) => f.section199aDividendsCents > 0)) return "input.form1099Divs";
+  return "input.scheduleEOrdinaryIncomeCents";
+}
+
 export function buildForm8995AndLine13(ctx: Ctx): LineProvenance[] {
   const { input, fed } = ctx;
   if (fed.qbiDeductionCents === 0 && fed.qbiLossCarryforwardOutCents === 0) return [];
   const out: LineProvenance[] = [];
   const form = fed.qbiAboveThreshold ? "Form 8995-A" : "Form 8995";
   const lineNum = fed.qbiAboveThreshold ? "39" : "15";
-  const qbiSource = input.qbiTrades?.length
-    ? "input.qbiTrades"
-    : input.scheduleCBusinesses?.length
-      ? "input.scheduleCBusinesses"
-      : input.scheduleCNetProfitCents !== 0
-        ? "input.scheduleCNetProfitCents"
-        : input.form1099Miscs.some((f) => form1099MiscSeCents(f) > 0)
-          ? "input.form1099Miscs"
-          : "input.scheduleEOrdinaryIncomeCents";
+  const qbiSource = qbiSourceFor(input);
   const qbiFormLine = singleFactLine(
     ctx,
     fed.qbiAboveThreshold ? "f8995a" : "f8995",

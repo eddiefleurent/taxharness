@@ -126,6 +126,7 @@ export const IN_STATE_MODULE: StateModule<"IN"> = {
     const inEitcCents = math.applyRationalRate(federal.earnedIncomeCreditCents ?? 0, 10n, 100n);
     const totalTaxCents = Math.max(0, sumSafeCents([grossCombinedCents, -inEitcCents]));
     const refundableCreditsCents = Math.max(0, sumSafeCents([inEitcCents, -grossCombinedCents]));
+    const absorbedRefundableCreditsCents = Math.min(grossCombinedCents, inEitcCents);
     const rateLabel = `Indiana income tax (${(rate / 10_000).toFixed(2)}%)`;
     const countyLabel =
       input.inCounty && countyRate !== undefined
@@ -144,6 +145,7 @@ export const IN_STATE_MODULE: StateModule<"IN"> = {
       ...(localTaxCents !== undefined ? { localTaxCents } : {}),
       ...(localTaxCents !== undefined && inLocalWhCents > 0 ? { localWithholdingCents: inLocalWhCents } : {}),
       refundableCreditsCents,
+      absorbedRefundableCreditsCents,
       warnings,
       lines: stateLines([
         ["1", "Federal AGI", federal.agiCents],
@@ -183,6 +185,7 @@ export const IN_STATE_MODULE: StateModule<"IN"> = {
           const inApportionedEitcCents = prorate(inEitcCents);
           const inTaxCents = Math.max(0, sumSafeCents([inCombinedCents, -inApportionedEitcCents]));
           const inRefundableCreditsCents = Math.max(0, sumSafeCents([inApportionedEitcCents, -inCombinedCents]));
+          const inAbsorbedRefundableCents = Math.min(inCombinedCents, inApportionedEitcCents);
           return {
             formName: "Form IT-40PNR (Schedule A)",
             taxableIncomeCents: inTaxableCents,
@@ -192,6 +195,7 @@ export const IN_STATE_MODULE: StateModule<"IN"> = {
             localTaxCents: inLocalCents,
             ...(effectiveCounty && inLocalWhCents > 0 ? { localWithholdingCents: inLocalWhCents } : {}),
             ...(inRefundableCreditsCents > 0 ? { refundableCreditsCents: inRefundableCreditsCents } : {}),
+            ...(inAbsorbedRefundableCents > 0 ? { absorbedRefundableCreditsCents: inAbsorbedRefundableCents } : {}),
             paymentLines: { withholding: "14", estimated: "16", refund: "25", owed: "28" },
             lines: stateLines([
               ["Sch A 37A", "Total income (Column A)", totalBaseCents],

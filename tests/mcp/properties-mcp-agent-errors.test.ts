@@ -151,7 +151,13 @@ describe("MCP workspace patch, undo, and redo diagnostics over stdio", () => {
         { jsonrpc: "2.0", id: 1, method: "tools/list" },
         callTool(2, "taxharness_workspace_open", {
           workspace: "ws",
-          input: { taxYear: 2025, filingStatus: "single", state: "VA", roundingMode: "wholeDollar" },
+          input: {
+            taxYear: 2025,
+            filingStatus: "single",
+            state: "VA",
+            roundingMode: "wholeDollar",
+            scheduleCBusinesses: [{ id: "c-0", businessName: "Existing", owner: "primary", grossReceiptsCents: 100 }],
+          },
         }),
         callTool(3, "taxharness_workspace_patch", {
           workspace: "ws",

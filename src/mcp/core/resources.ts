@@ -185,7 +185,7 @@ const WORKSPACE_GUIDE_BASE = [
   "",
   "Workspaces are local stdio only. Start with `bun run mcp` from the TaxHarness checkout (equivalent to `bun src/mcp/server.ts`). Workspaces live under `taxharness/workspaces/<id>` in the OS per-user app-data directory by default; set `TAXHARNESS_WORKSPACE_DIR` to change the root, or pass an absolute directory path as `workspace`.",
   "",
-  "`taxharness_workspace_patch` examples (`field` is a top-level `TaxReturnInput` key, never a dotted path; replace whole nested objects, shallow-merge with `merge`, or use `collection`/`id`/`changes`):",
+  "`taxharness_workspace_patch` examples (`field` is a top-level `TaxReturnInput` key, never a dotted path; replace whole nested objects, shallow-merge with `merge`, or use `add`/`update`/`remove` with `collection` — `add`/`update`/`remove` apply to every collection, including `ssa1099s`, `scheduleCBusinesses`, `passiveActivities`, and `form1099SAs`; `set` with an array of records is also allowed only when a collection is currently empty or absent):",
   "```json",
   '{"workspace":"my-return","expectedRevision":1,"operations":[',
   '  {"op":"set","field":"roundingMode","value":"wholeDollar"},',

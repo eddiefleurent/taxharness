@@ -38,10 +38,20 @@ function findStateReturn(result: ReturnType<typeof calculateReturn>, code: Filin
 describe("Shared pre-refundable OSTC tax tracking helpers", () => {
   it("splitRefundableCredits returns pre-refundable ostcEligibleTaxCents alongside net tax and excess refundable", () => {
     const partial = splitRefundableCredits(d(1_693), d(1_000));
-    expect(partial).toEqual({ totalTaxCents: d(693), refundableCreditsCents: 0, ostcEligibleTaxCents: d(1_693) });
+    expect(partial).toEqual({
+      totalTaxCents: d(693),
+      refundableCreditsCents: 0,
+      ostcEligibleTaxCents: d(1_693),
+      absorbedRefundableCreditsCents: d(1_000),
+    });
 
     const excess = splitRefundableCredits(d(800), d(1_200));
-    expect(excess).toEqual({ totalTaxCents: 0, refundableCreditsCents: d(400), ostcEligibleTaxCents: d(800) });
+    expect(excess).toEqual({
+      totalTaxCents: 0,
+      refundableCreditsCents: d(400),
+      ostcEligibleTaxCents: d(800),
+      absorbedRefundableCreditsCents: d(800),
+    });
   });
 
   it("buildCalculatedStateResult emits taxAfterNonrefundableCents as ostcEligibleTaxCents unless explicitly overridden", () => {

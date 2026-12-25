@@ -322,10 +322,13 @@ export function applyPtetCreditSettlement<T extends StateReturnResult>(
       message: `${state.code} nonrefundable PTET credit exceeded current-year tax liability; remaining unused credit carries forward${summary.carryforwardYears !== undefined ? ` for up to ${summary.carryforwardYears} years` : ""}.`,
     });
   }
-  return {
+  const ptetAbsorbed = summary.creditRefundability === "refundable" ? appliedToTaxCents : 0;
+  const nextAbsorbed = Math.max(0, sumSafeCents([state.absorbedRefundableCreditsCents ?? 0, -freedRefundableCents, ptetAbsorbed]));
+  const settled: T = {
     ...state,
     totalTaxCents: newTotalTaxCents,
     ...(newRefundableCreditsCents > 0 ? { refundableCreditsCents: newRefundableCreditsCents } : {}),
+    ...(nextAbsorbed > 0 ? { absorbedRefundableCreditsCents: nextAbsorbed } : {}),
     ...addbackFields,
     ...(appliedExclusionCents > 0 ? { ptetExclusionCents: appliedExclusionCents } : {}),
     ...(appliedToTaxCents > 0 ? { ptetCreditAppliedCents: appliedToTaxCents } : {}),
@@ -344,6 +347,8 @@ export function applyPtetCreditSettlement<T extends StateReturnResult>(
     ),
     warnings: nextWarnings,
   };
+  if (nextAbsorbed <= 0) delete settled.absorbedRefundableCreditsCents;
+  return settled;
 }
 
 export function calculateSingleStateWithPtet(

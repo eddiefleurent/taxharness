@@ -159,6 +159,7 @@ export interface StateReturnResult {
   withholdingCents: number;
   estimatedPaymentsCents: number;
   refundableCreditsCents?: number;
+  absorbedRefundableCreditsCents?: number;
   paymentsAdjustmentCents?: number;
   localWithholdingCents?: number;
   ptetAddbackCents?: number;
@@ -228,6 +229,7 @@ export interface ApportionedStateReturn extends StateReturnResult {
   apportionmentRatio: number;
   ostcEligibleTaxCents?: number;
   apportionedTaxBeforeCreditsCents: number;
+  preCreditAbsorbedRefundableCreditsCents?: number;
   otherStateTaxCreditCents: number;
   otherStateTaxCredits: OtherStateTaxCreditItem[];
   localSurtaxOstcAdjustmentCents?: number;

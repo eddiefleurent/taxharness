@@ -333,6 +333,15 @@ export function collectWarnings(
     ...w2CodeWHsaWarnings(input, includesSpouse),
     ...socialSecurityWarnings(input, includedW2s),
     ...nonJointSpouseWarnings(input, input.w2s.length - includedW2s.length),
+    ...(input.qualifyingSurvivingSpouse === true && input.filingStatus !== "mfj"
+      ? [
+          {
+            code: "QUALIFYING_SURVIVING_SPOUSE_FILING_STATUS_MISMATCH" as const,
+            message: `qualifyingSurvivingSpouse is true with filingStatus "${input.filingStatus}". Qualifying Surviving Spouse (IRC section 2(a)) is only computed when filingStatus is "mfj" with qualifyingSurvivingSpouse: true. Set filingStatus to "mfj" or remove qualifyingSurvivingSpouse.`,
+            target: { section: "return-filing-status" },
+          },
+        ]
+      : []),
     ...(input.disposedAllPassiveActivities || (input.passiveActivities ?? []).some((a) => a.disposedInFull)
       ? [
           {

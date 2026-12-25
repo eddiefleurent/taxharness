@@ -267,11 +267,7 @@ function calculateCtForAgi(
   const ctEitcBonusCents =
     input.taxYear >= 2025 && federalEicCents > 0 && (input.earnedIncomeCredit?.qualifyingChildrenCount ?? 0) > 0 ? d(250) : 0;
   const ctEitcCents = ctResidency === "full_year" ? sumSafeCents([ctEitcBaseCents, ctEitcBonusCents]) : 0;
-  const {
-    totalTaxCents: taxCents,
-    refundableCreditsCents,
-    ostcEligibleTaxCents,
-  } = splitRefundableCredits(taxBeforeRefundableCents, ctEitcCents);
+  const split = splitRefundableCredits(taxBeforeRefundableCents, ctEitcCents);
   const realEstateCents = Math.max(0, input.scheduleA?.realEstateTaxesCents ?? 0);
   const warnings: EngineWarning[] = [...ctPriorYearAmtCreditWarnings(input), ...muniWarnings];
   if (ctResidency !== "full_year" && federalEicCents > 0) {
@@ -298,9 +294,7 @@ function calculateCtForAgi(
     code: "CT",
     formName: CT_FORM_NAME,
     taxableIncomeCents: taxableCents,
-    totalTaxCents: taxCents,
-    ostcEligibleTaxCents,
-    refundableCreditsCents,
+    ...split,
     withholdingLine: "withholding",
     refundLine: "refund",
     amountOwedLine: "owed",
@@ -326,7 +320,7 @@ function calculateCtForAgi(
       ...(propTaxCreditCents > 0 ? [{ line: "11", label: "Property tax credit", amountCents: propTaxCreditCents }] : []),
       ...(ctAmtCents > 0 ? [{ line: "CT-6251", label: "Connecticut alternative minimum tax", amountCents: ctAmtCents }] : []),
       { line: "20a", label: `Connecticut earned income tax credit (${input.taxYear === 2022 ? "41.5" : "40"}%)`, amountCents: ctEitcCents },
-      { line: "10", label: "Connecticut income tax", amountCents: taxCents },
+      { line: "10", label: "Connecticut income tax", amountCents: split.totalTaxCents },
     ],
   });
 }

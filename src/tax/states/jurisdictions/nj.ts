@@ -266,7 +266,7 @@ export const NJ_STATE_MODULE: StateModule<"NJ"> = {
     const ctcFullYearCents = njCtcFullYearCents(input, taxableIncomeCents);
     const ctcCents =
       njResidency === "nonresident" ? 0 : njResidency === "part_year" ? njProrateByResidency(ctcFullYearCents) : ctcFullYearCents;
-    const { totalTaxCents, refundableCreditsCents, ostcEligibleTaxCents } = splitRefundableCredits(
+    const { totalTaxCents, refundableCreditsCents, ostcEligibleTaxCents, absorbedRefundableCreditsCents } = splitRefundableCredits(
       taxBeforeCreditsCents,
       sumSafeCents([cdccCents, eitcCents, ctcCents, propTaxCreditCents]),
     );
@@ -284,6 +284,7 @@ export const NJ_STATE_MODULE: StateModule<"NJ"> = {
       totalTaxCents,
       ostcEligibleTaxCents,
       refundableCreditsCents,
+      absorbedRefundableCreditsCents,
       withholdingLine: "55",
       refundLine: "80",
       amountOwedLine: "79",
@@ -364,12 +365,14 @@ export const NJ_STATE_MODULE: StateModule<"NJ"> = {
           const apportionedTaxCents = prorate(nrSettled.totalTaxCents);
           const apportionedOstcTaxCents = prorate(nrSettled.ostcEligibleTaxCents);
           const apportionedRefundableCents = prorate(nrSettled.refundableCreditsCents);
+          const apportionedAbsorbedCents = prorate(nrSettled.absorbedRefundableCreditsCents);
           return {
             formName: "Form NJ-1040NR",
             taxableIncomeCents,
             totalTaxCents: apportionedTaxCents,
             ostcEligibleTaxCents: apportionedOstcTaxCents,
             ...(apportionedRefundableCents > 0 ? { refundableCreditsCents: apportionedRefundableCents } : {}),
+            ...(apportionedAbsorbedCents > 0 ? { absorbedRefundableCreditsCents: apportionedAbsorbedCents } : {}),
             paymentLines: { withholding: "50", estimated: "51", refund: "64", owed: "58" },
             lines: stateLines([
               ["29 A", "Gross income from all sources", grossIncomeCents],

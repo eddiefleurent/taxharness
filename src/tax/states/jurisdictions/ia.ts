@@ -189,7 +189,7 @@ export const IA_STATE_MODULE: StateModule<"IA"> = {
       math,
     );
     const localSurtax = calculateIaLocalSurtax(input, taxAfterExemptionCreditCents, math);
-    const { totalTaxCents, refundableCreditsCents } = splitRefundableCredits(
+    const { totalTaxCents, refundableCreditsCents, absorbedRefundableCreditsCents } = splitRefundableCredits(
       sumSafeCents([taxAfterExemptionCreditCents, localSurtax.localTaxCents]),
       sumSafeCents([iaEitcCents, iaCdccCents]),
     );
@@ -201,6 +201,7 @@ export const IA_STATE_MODULE: StateModule<"IA"> = {
       totalTaxCents,
       ...(localSurtax.configured ? { localTaxCents: localSurtax.localTaxCents } : {}),
       refundableCreditsCents,
+      absorbedRefundableCreditsCents,
       ...(warnings.length > 0 ? { warnings } : {}),
       lines: stateLines([
         ["1", useFederalTaxable ? "Federal taxable income" : "Federal AGI", baseCents],
@@ -243,6 +244,9 @@ export const IA_STATE_MODULE: StateModule<"IA"> = {
             localTaxCents,
             ostcEligibleTaxCents: apportionedStateTaxCents,
             refundableCreditsCents: settled.refundableCreditsCents,
+            ...(settled.absorbedRefundableCreditsCents > 0
+              ? { absorbedRefundableCreditsCents: settled.absorbedRefundableCreditsCents }
+              : {}),
             paymentLines: GENERIC_PAYMENT_LINES,
             warnings: [
               ...(settled.refundableCreditsCents > 0 ? [partYearCreditWarning("IA")] : []),

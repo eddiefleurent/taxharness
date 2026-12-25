@@ -66,7 +66,7 @@ export async function exportWorkspaceSnapshot(args: Record<string, unknown>, roo
     filingStatus: data.filingStatus,
     state: data.state,
     roundingMode: data.roundingMode,
-    ...(data.qualifyingSurvivingSpouse === true ? { qualifyingSurvivingSpouse: true } : {}),
+    ...(data.filingStatus === "mfj" && data.qualifyingSurvivingSpouse === true ? { qualifyingSurvivingSpouse: true } : {}),
   };
   const nowDate = new Date(now());
   const target = resolveExportTarget(args, snapshotFilename(options, nowDate));

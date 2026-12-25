@@ -5,7 +5,7 @@ import type { ReturnOptions } from "../../workspace/return-options.js";
 import { DownloadIcon, InfoIcon } from "../components/icons.js";
 import { Button } from "../components/primitives.js";
 import { ACROFORM_YEARS_LABEL, type ExportMode, stateOptions } from "../draft/return-options.js";
-import { ROUNDING_MODE_ANCHOR } from "../shared/review-anchor-registry.js";
+import { FILING_STATUS_ANCHOR, ROUNDING_MODE_ANCHOR } from "../shared/review-anchor-registry.js";
 import { stateCaveats } from "../shared/state-caveats.js";
 
 export type { ExportMode, ReturnOptions };
@@ -88,6 +88,7 @@ export function ReturnBar({
         <label className="control control-wide control-status">
           <span className="control-label">{hasReturn ? "Status" : "Filing status"}</span>
           <select
+            id={FILING_STATUS_ANCHOR}
             aria-label="Filing status"
             value={filingStatus}
             disabled={loading}

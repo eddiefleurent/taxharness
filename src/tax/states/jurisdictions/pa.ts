@@ -115,7 +115,7 @@ export const PA_STATE_MODULE: StateModule<"PA"> = {
     const cdccRate = input.taxYear >= 2024 ? 100n : 30n;
     const cdccCents = math.applyRationalRate(cdccBaseCents, cdccRate, 100n);
     const wptcCents = input.taxYear >= 2025 ? math.applyRationalRate(federal.earnedIncomeCreditCents ?? 0, 10n, 100n) : 0;
-    const { totalTaxCents, refundableCreditsCents, ostcEligibleTaxCents } = splitRefundableCredits(
+    const { totalTaxCents, refundableCreditsCents, ostcEligibleTaxCents, absorbedRefundableCreditsCents } = splitRefundableCredits(
       Math.max(0, sumSafeCents([taxBeforeCreditsCents, -taxForgivenessCents])),
       sumSafeCents([cdccCents, wptcCents]),
     );
@@ -136,6 +136,7 @@ export const PA_STATE_MODULE: StateModule<"PA"> = {
       totalTaxCents,
       ostcEligibleTaxCents,
       refundableCreditsCents,
+      absorbedRefundableCreditsCents,
       warnings,
       lines: stateLines([
         ["1", "Compensation", compensationCents],
@@ -173,6 +174,7 @@ export const PA_STATE_MODULE: StateModule<"PA"> = {
             totalTaxCents: paTaxCents,
             refundableCreditsCents: paRefundableCreditsCents,
             ostcEligibleTaxCents: paOstcEligibleTaxCents,
+            absorbedRefundableCreditsCents: paAbsorbedRefundableCents,
           } = splitRefundableCredits(paTaxAfterForgivenessCents, sumSafeCents([pyCdccCents, pyWptcCents]));
           return {
             formName: "PA-40 (Schedule NRH)",
@@ -180,6 +182,7 @@ export const PA_STATE_MODULE: StateModule<"PA"> = {
             totalTaxCents: paTaxCents,
             ostcEligibleTaxCents: paOstcEligibleTaxCents,
             ...(paRefundableCreditsCents > 0 ? { refundableCreditsCents: paRefundableCreditsCents } : {}),
+            ...(paAbsorbedRefundableCents > 0 ? { absorbedRefundableCreditsCents: paAbsorbedRefundableCents } : {}),
             paymentLines: { withholding: "13", estimated: "15", refund: "30", owed: "27" },
             lines: stateLines([
               ["11", "Total Pennsylvania taxable income (all sources)", taxableIncomeCents],
