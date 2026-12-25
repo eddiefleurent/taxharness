@@ -3,6 +3,7 @@ import { handleMcpRequest } from "../../src/mcp/core/server.js";
 import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
 import { calculateReturn, type Federal1040Result } from "../../src/tax/engine.js";
 import { filingReadiness } from "../../src/tax/filing-readiness.js";
+import { workspaceDocumentReadiness } from "../../src/ui/draft/return-state.js";
 import { buildReviewQueue } from "../../src/ui/review/review-queue.js";
 import { calculationSchema, type ParityPlan, planSchema, toolResultSchema, validationSchema } from "./replay-parity-schema.js";
 
@@ -213,7 +214,7 @@ function planSnapshot(plan: ParityPlan): PlanSnapshot {
 }
 export function runUiPath(input: TaxReturnInputDraft): ParitySnapshot {
   const result = calculateReturn(input);
-  const readiness = filingReadiness(input, result);
+  const readiness = workspaceDocumentReadiness(input, result, input.state ?? null).readiness ?? filingReadiness(input, result);
   const queue = buildReviewQueue({ input, result, readiness, openFindings: [], audit: [], importWarnings: [] });
   const f = result.federal;
   const states =

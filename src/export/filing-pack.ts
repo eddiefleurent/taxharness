@@ -18,6 +18,7 @@ import {
   type PdfFillDiagnostic,
 } from "./acroform-filler.js";
 import type { OfficialStateTemplateKey } from "./acroform-manifest.js";
+import { evaluateExportReadiness } from "./export-readiness.js";
 import {
   attachedIrsFormSet,
   loadSupportingTemplates,
@@ -380,7 +381,7 @@ export async function generateForm8949Pdf(
   options: FillOfficialIrsOptions & { readiness?: Pick<FilingReadiness, "status" | "reasons"> } = {},
 ): Promise<Uint8Array> {
   const assembled = await assembleForm8949Document(input, res, template, { flatten: options.flatten, strict: options.strict });
-  const readiness = options.readiness ?? filingReadiness(input, res);
+  const readiness = options.readiness ?? evaluateExportReadiness(input, res).readiness;
   await markDraftDocument(assembled.doc, readiness);
   return assembled.doc.save({ ...UNYIELDING_PDF_SAVE, updateFieldAppearances: false });
 }

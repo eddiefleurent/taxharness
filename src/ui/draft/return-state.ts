@@ -1,5 +1,6 @@
+import { evaluateExportReadiness } from "../../export/export-readiness.js";
 import type { PageAuditRecord, RecordSources } from "../../pipeline/types.js";
-import type { StateCode, TaxReturnInputDraft } from "../../tax/core/schemas.js";
+import { type StateCode, type TaxReturnInputDraft, TaxReturnInputSchema } from "../../tax/core/schemas.js";
 import { type FilingReadiness, filingReadiness, isTemplateOutageOnlyReadiness } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 import { stateSupport } from "../../tax/states/client.js";
@@ -213,7 +214,12 @@ export function workspaceDocumentReadiness(
   serverReadiness?: FilingReadiness | null,
 ) {
   const stateView = workspaceStateView(taxInput, state);
-  const local = result ? filingReadiness(taxInput ?? undefined, result) : null;
+  const parsed = taxInput ? TaxReturnInputSchema.safeParse(taxInput) : null;
+  const local = result
+    ? taxInput && parsed?.success
+      ? evaluateExportReadiness(taxInput, result, { parsedInput: parsed.data }).readiness
+      : filingReadiness(taxInput ?? undefined, result)
+    : null;
   const readiness = mergeServerReadiness(local, serverReadiness ?? null);
   return { ...stateView, readiness };
 }

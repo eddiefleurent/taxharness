@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { buildWorkpaperBundle } from "../../src/export/workpaper/workpaper-bundle.js";
+import { buildWorkpaperBundle, derivedArtifacts, snapshotDocument } from "../../src/export/workpaper/workpaper-bundle.js";
 import { verifyWorkpaperBundle } from "../../src/export/workpaper/workpaper-verify.js";
 import { readCanonicalZip, type WorkpaperZipEntry, writeCanonicalZip } from "../../src/export/workpaper/workpaper-zip.js";
 import { containsUnmaskedTin } from "../../src/redaction/tax-ids.js";
-import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
+import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
+import { calculateReturn } from "../../src/tax/engine.js";
 import { partYear, wage as stateWage } from "../helpers/properties-multistate-apportionment-helpers.js";
 
 const PII = ["Jordan Example", "123-45-6789", "Northwind Holdings LLC", "742 Evergreen Terrace", "98-7654321"];
@@ -97,7 +98,13 @@ interface RawZipEntrySpec {
   gapBefore?: number;
 }
 function rawZipWithLayout(specs: RawZipEntrySpec[], trailingGap = 0): Uint8Array {
-  const le = (n: number, size: number) => Array.from({ length: size }, (_, i) => (n >>> (8 * i)) & 0xff);
+  const pack = (...pairs: number[]) => {
+    const out: number[] = [];
+    for (let i = 0; i < pairs.length; i += 2) {
+      for (let j = 0; j < pairs[i + 1]!; j++) out.push((pairs[i]! >>> (8 * j)) & 0xff);
+    }
+    return Uint8Array.from(out);
+  };
   const enc = new TextEncoder();
   const localChunks: Uint8Array[] = [];
   const centralChunks: Uint8Array[] = [];
@@ -110,37 +117,14 @@ function rawZipWithLayout(specs: RawZipEntrySpec[], trailingGap = 0): Uint8Array
     }
     const nameBytes = enc.encode(spec.name);
     const offset = spec.localOffsetOverride ?? localLen;
+    const len = spec.payload.length;
     if (spec.localOffsetOverride === undefined) {
-      const hdr = Uint8Array.from([
-        ...le(0x04034b50, 4),
-        ...le(20, 2),
-        ...le(0x800, 2),
-        ...le(0, 2),
-        ...le(0, 4),
-        ...le(0, 4),
-        ...le(spec.payload.length, 4),
-        ...le(spec.payload.length, 4),
-        ...le(nameBytes.length, 2),
-        ...le(0, 2),
-      ]);
+      const hdr = pack(0x04034b50, 4, 20, 2, 0x800, 2, 0, 2, 0, 4, 0, 4, len, 4, len, 4, nameBytes.length, 2, 0, 2);
       localChunks.push(hdr, nameBytes, spec.payload);
-      localLen += hdr.length + nameBytes.length + spec.payload.length;
+      localLen += hdr.length + nameBytes.length + len;
     }
-    const csize = spec.compressedSizeOverride ?? spec.payload.length;
-    const chdr = Uint8Array.from([
-      ...le(0x02014b50, 4),
-      ...le(20, 2),
-      ...le(20, 2),
-      ...le(0x800, 2),
-      ...le(0, 2),
-      ...le(0, 4),
-      ...le(0, 4),
-      ...le(csize, 4),
-      ...le(spec.payload.length, 4),
-      ...le(nameBytes.length, 2),
-      ...le(0, 12),
-      ...le(offset, 4),
-    ]);
+    const csize = spec.compressedSizeOverride ?? len;
+    const chdr = pack(0x02014b50, 4, 20, 2, 20, 2, 0x800, 2, 0, 2, 0, 4, 0, 4, csize, 4, len, 4, nameBytes.length, 2, 0, 12, offset, 4);
     centralChunks.push(chdr, nameBytes);
     centralLen += chdr.length + nameBytes.length;
   }
@@ -148,15 +132,7 @@ function rawZipWithLayout(specs: RawZipEntrySpec[], trailingGap = 0): Uint8Array
     localChunks.push(new Uint8Array(trailingGap));
     localLen += trailingGap;
   }
-  const end = Uint8Array.from([
-    ...le(0x06054b50, 4),
-    ...le(0, 4),
-    ...le(specs.length, 2),
-    ...le(specs.length, 2),
-    ...le(centralLen, 4),
-    ...le(localLen, 4),
-    ...le(0, 2),
-  ]);
+  const end = pack(0x06054b50, 4, 0, 4, specs.length, 2, specs.length, 2, centralLen, 4, localLen, 4, 0, 2);
   const out = new Uint8Array(localLen + centralLen + end.length);
   let pos = 0;
   for (const chunk of [...localChunks, ...centralChunks, end]) {
@@ -577,5 +553,36 @@ describe("workpaper bundles: redacted mode", () => {
     const report = verifyWorkpaperBundle(writeCanonicalZip(tamperedEntries));
     expect(report.ok).toBe(false);
     expect(report.error).toBe("redaction_incomplete");
+  });
+
+  it("verifies both v2 export-readiness bundles and legacy v1 filing-readiness bundles on diverging itemized returns", () => {
+    const diverging: TaxReturnInputDraft = {
+      ...wageReturn(8_500_000, 1_400_000),
+      roundingMode: "wholeDollar",
+      itemizedDeductionsCents: 2_500_000,
+    };
+    const parsed = TaxReturnInputSchema.parse(diverging);
+    const v2Entries = entriesOf(build(diverging, "full"));
+    const v2Manifest = JSON.parse(text(v2Entries.find((e) => e.path === "manifest.json")!.bytes));
+    expect(v2Manifest.schemaVersion).toBe(2);
+    expect(
+      JSON.parse(text(v2Entries.find((e) => e.path === "readiness.json")!.bytes)).reasons.map((r: { code: string }) => r.code),
+    ).toContain("SCHEDULE_A_DETAIL_MISSING");
+    expect(verifyWorkpaperBundle(build(diverging, "full")).ok).toBe(true);
+    const legacyReadiness = derivedArtifacts(parsed, calculateReturn(parsed), 1).entries.find((e) => e.path === "readiness.json")!.bytes;
+    const v2WithV1Readiness = v2Entries.map((e) => (e.path === "readiness.json" ? { ...e, bytes: legacyReadiness } : { ...e }));
+    expect(verifyWorkpaperBundle(resealManifest(v2WithV1Readiness)).error).toBe("derived_artifact_drift");
+    const enc = new TextEncoder();
+    const v1ManifestBytes = enc.encode(
+      `${JSON.stringify({ ...v2Manifest, schemaVersion: 1, snapshotFormat: "taxharness-workpaper-return/1" })}\n`,
+    );
+    const v1ManifestWithV2Snapshot = v2WithV1Readiness.map((e) =>
+      e.path === "manifest.json" ? { ...e, bytes: v1ManifestBytes } : { ...e },
+    );
+    expect(verifyWorkpaperBundle(resealManifest(v1ManifestWithV2Snapshot)).error).toBe("invalid_snapshot");
+    const v1Entries = v1ManifestWithV2Snapshot.map((e) =>
+      e.path === "return-snapshot.taxharness.json" ? { ...e, bytes: enc.encode(snapshotDocument(parsed, "full", 1)) } : { ...e },
+    );
+    expect(verifyWorkpaperBundle(resealManifest(v1Entries))).toMatchObject({ ok: true, recomputation: { status: "match", driftCents: 0 } });
   });
 });
