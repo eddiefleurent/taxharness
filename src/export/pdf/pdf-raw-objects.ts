@@ -197,8 +197,8 @@ export function readRefArray(slice: PdfSlice, maxItems: number): RefKey[] | null
   return items ? items.filter((item): item is { kind: "ref"; ref: RefKey } => item.kind === "ref").map((item) => item.ref) : null;
 }
 
-export function decodeBoundedString(slice: PdfSlice, maxChars: number): string | null | undefined {
-  return decodeBoundedPdfString(slice.buf, skipWs(slice.buf, slice.start, slice.end), slice.end, maxChars);
+export function decodeBoundedString(slice: PdfSlice, maxChars: number, budget?: ScanBudget): string | null | undefined {
+  return decodeBoundedPdfString(slice.buf, skipWs(slice.buf, slice.start, slice.end), slice.end, maxChars, budget);
 }
 
 type ObjStmSpec = { start: number; end: number; dict: Map<string, PdfSlice> };
@@ -277,7 +277,7 @@ function parseStreamObject(
 
 export async function scanPdfObjects(
   bytes: Uint8Array,
-): Promise<{ ok: true; objects: Map<RefKey, PdfSlice>; rootRef: RefKey | null } | { ok: false; error: ScanError }> {
+): Promise<{ ok: true; objects: Map<RefKey, PdfSlice>; rootRef: RefKey | null; contentBytes: number } | { ok: false; error: ScanError }> {
   const objects = new Map<RefKey, PdfSlice>();
   const objStreams: ObjStmSpec[] = [];
   let rootRef: RefKey | null = null;
@@ -395,5 +395,5 @@ export async function scanPdfObjects(
       if (objects.size > INGEST_MAX_PDF_XREF_ENTRIES) return { ok: false, error: "too_large" };
     }
   }
-  return { ok: true, objects, rootRef };
+  return { ok: true, objects, rootRef, contentBytes: n + totalInflated };
 }

@@ -96,7 +96,7 @@ describe("structural invariant: src/ui stays a lean static bundle", () => {
       !EXCLUDED_EXPORT.has(file) &&
       (file === "src/export/amendments/state-amendment-resident-maps.ts" ||
         (/^src\/export\/filing-plan\/filing-plan(?:-[a-z-]+)?\.ts$/.test(file) && file !== "src/export/filing-plan/filing-plan-types.ts") ||
-        /^src\/export\/pdf\/pdf-(?:acroform-structure|raw-(?:lex|objects|strings))\.ts$/.test(file) ||
+        /^src\/export\/pdf\/pdf-(?:acroform-(?:strings|structure)|raw-(?:lex|objects|strings))\.ts$/.test(file) ||
         file.startsWith("src/export/federal/") ||
         (file.startsWith("src/export/states/") && !file.startsWith("src/export/states/state-reconcile")) ||
         ROOT_EXPORT.test(file));

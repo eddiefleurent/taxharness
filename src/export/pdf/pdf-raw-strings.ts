@@ -1,5 +1,4 @@
-const hexVal = (b: number | undefined) =>
-  b === undefined ? -1 : b >= 0x30 && b <= 0x39 ? b - 0x30 : b >= 0x41 && b <= 0x46 ? b - 0x37 : b >= 0x61 && b <= 0x66 ? b - 0x57 : -1;
+import { chargeBudget, hexVal, type ScanBudget } from "./pdf-raw-lex.js";
 
 const ESCAPES: Record<number, number> = { 110: 0x0a, 114: 0x0d, 116: 0x09, 98: 0x08, 102: 0x0c };
 
@@ -28,19 +27,30 @@ function decodeOctal(buf: Uint8Array, i: number, end: number, first: number): { 
   return { byte: oct & 0xff, next: pos };
 }
 
-export function decodeBoundedPdfString(buf: Uint8Array, start: number, end: number, maxChars: number): string | null | undefined {
+export function decodeBoundedPdfString(
+  buf: Uint8Array,
+  start: number,
+  end: number,
+  maxChars: number,
+  budget?: ScanBudget,
+): string | null | undefined {
   if (start >= end) return undefined;
   const maxRaw = maxChars * 2 + 4;
+  const maxInput = maxRaw * 4 + 64;
   const raw: number[] = [];
   if (buf[start] === 0x28) {
+    if (!chargeBudget(budget, 1, start)) return null;
+    const inputLimit = Math.min(end, start + 1 + maxInput);
     let depth = 1;
-    for (let i = start + 1; i < end && depth > 0; i++) {
+    let i = start + 1;
+    for (; i < inputLimit && depth > 0; i++) {
+      const iterStart = i;
       const b = buf[i] ?? 0;
       if (b === 0x5c && ++i < end) {
         const esc = buf[i] ?? 0;
         if (esc in ESCAPES) raw.push(ESCAPES[esc] ?? esc);
         else if (esc === 0x0d) {
-          if (buf[i + 1] === 0x0a) i += 1;
+          if (i + 1 < end && buf[i + 1] === 0x0a) i += 1;
         } else if (esc >= 0x30 && esc <= 0x37) {
           const parsed = decodeOctal(buf, i, end, esc);
           raw.push(parsed.byte);
@@ -52,14 +62,26 @@ export function decodeBoundedPdfString(buf: Uint8Array, start: number, end: numb
       } else if (b === 0x29) {
         if (--depth > 0) raw.push(b);
       } else raw.push(b);
-      if (raw.length > maxRaw) return null;
+      if (!chargeBudget(budget, i - iterStart + 1, i)) return null;
+      if (i - start > maxInput || raw.length > maxRaw) return null;
     }
+    if (depth > 0 && i < end) return null;
     return decodePdfBytes(raw, maxChars);
   }
-  if (buf[start] === 0x3c && buf[start + 1] !== 0x3c) {
+  if (buf[start] === 0x3c && (start + 1 >= end || buf[start + 1] !== 0x3c)) {
+    if (!chargeBudget(budget, 1, start)) return null;
+    const inputLimit = Math.min(end, start + 1 + maxInput);
     let hi = -1;
-    for (let i = start + 1; i < end && buf[i] !== 0x3e; i++) {
-      const nib = hexVal(buf[i]);
+    let closed = false;
+    let i = start + 1;
+    for (; i < inputLimit; i++) {
+      if (!chargeBudget(budget, 1, i)) return null;
+      const b = buf[i];
+      if (b === 0x3e) {
+        closed = true;
+        break;
+      }
+      const nib = hexVal(b);
       if (nib < 0) continue;
       if (hi < 0) hi = nib;
       else {
@@ -68,6 +90,7 @@ export function decodeBoundedPdfString(buf: Uint8Array, start: number, end: numb
         if (raw.length > maxRaw) return null;
       }
     }
+    if (!closed && i < end) return null;
     if (hi >= 0) raw.push(hi << 4);
     return decodePdfBytes(raw, maxChars);
   }

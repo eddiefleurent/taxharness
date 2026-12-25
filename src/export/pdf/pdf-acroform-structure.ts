@@ -6,7 +6,13 @@ import {
 } from "../../security/pdf-preflight.js";
 import { isRecord } from "../../tax/core/guards.js";
 import {
-  decodeBoundedString,
+  createAcroFormStringBudget,
+  decodeMemoizedFieldString,
+  decodeMemoizedFieldValue,
+  type PdfStringCache,
+} from "./pdf-acroform-strings.js";
+import type { ScanBudget } from "./pdf-raw-lex.js";
+import {
   type FieldArrayItem,
   type PdfSlice,
   type RefKey,
@@ -61,7 +67,6 @@ export interface PdfJsModuleLike {
   }): PdfJsLoadingTaskLike;
 }
 
-const SLASH = 0x2f;
 const ACRO_BUTTON_PUSH = 1 << 16;
 const ACRO_BUTTON_RADIO = 1 << 15;
 
@@ -133,6 +138,7 @@ type RawFieldFrame = {
 function inspectAcroFormTree(
   objects: Map<RefKey, PdfSlice>,
   acroDict: Map<string, PdfSlice>,
+  walkBudget: ScanBudget,
 ): { ok: true; fallback: BoundedAcroFormIndex } | { ok: false; error: PdfTreeReadError } {
   const fallback = emptyIndex();
   if (!acroDict.has("Fields")) return { ok: true, fallback };
@@ -142,6 +148,7 @@ function inspectAcroFormTree(
   if (rootItems === null) return { ok: false, error: "too_large" };
 
   const seenRefs = new Set<RefKey>();
+  const stringCache: PdfStringCache = new Map();
   const stack: RawFieldFrame[] = [];
   for (let i = rootItems.length - 1; i >= 0; i--) {
     const item = rootItems[i];
@@ -169,9 +176,9 @@ function inspectAcroFormTree(
     const dict = slice ? readDict(slice) : null;
     if (!dict) return { ok: false, error: "invalid_or_encrypted_pdf" };
 
-    const tSlice = resolveSlice(objects, dict.get("T"));
-    const partial = tSlice ? decodeBoundedString(tSlice, MAX_ACROFORM_NAME_LENGTH) : undefined;
-    if (partial === null) return { ok: false, error: "too_large" };
+    const partialRes = decodeMemoizedFieldString(objects, dict.get("T"), MAX_ACROFORM_NAME_LENGTH, walkBudget, stringCache);
+    if (!partialRes.ok) return partialRes;
+    const partial = partialRes.value;
     const name = partial !== undefined && partial !== "" ? (frame.prefix ? `${frame.prefix}.${partial}` : partial) : frame.prefix;
     if (name.length > MAX_ACROFORM_NAME_LENGTH) return { ok: false, error: "too_large" };
 
@@ -181,18 +188,11 @@ function inspectAcroFormTree(
 
     let v = frame.v;
     let vIsName = frame.vIsName;
-    const vSlice = resolveSlice(objects, dict.get("V"));
-    if (vSlice) {
-      const vStart = skipWs(vSlice.buf, vSlice.start, vSlice.end);
-      if (vSlice.buf[vStart] === SLASH) {
-        v = readName(vSlice.buf, vStart, vSlice.end)?.name;
-        vIsName = true;
-      } else {
-        const decodedV = decodeBoundedString(vSlice, MAX_ACROFORM_VALUE_LENGTH);
-        if (decodedV === null) return { ok: false, error: "too_large" };
-        v = decodedV;
-        vIsName = false;
-      }
+    const decodedV = decodeMemoizedFieldValue(objects, dict.get("V"), MAX_ACROFORM_VALUE_LENGTH, walkBudget, stringCache);
+    if (!decodedV.ok) return decodedV;
+    if (decodedV.present) {
+      v = decodedV.value;
+      vIsName = decodedV.isName;
     }
 
     const kidsTarget = resolveSlice(objects, dict.get("Kids"));
@@ -256,7 +256,7 @@ export async function inspectRawPdfStructure(
   const acroTarget = resolveSlice(scanned.objects, rootDict.get("AcroForm"));
   const acroDict = acroTarget ? readDict(acroTarget) : null;
   if (!acroDict) return { ok: false, error: "invalid_or_encrypted_pdf" };
-  return inspectAcroFormTree(scanned.objects, acroDict);
+  return inspectAcroFormTree(scanned.objects, acroDict, createAcroFormStringBudget(scanned.contentBytes));
 }
 
 function extractStringValue(raw: unknown): string | undefined {
