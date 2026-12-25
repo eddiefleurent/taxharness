@@ -69,6 +69,9 @@ export function stateReceipt(state: StateReturnResult | ApportionedStateReturn, 
   }
   steps.push(amount(label, state.totalTaxCents, statutes?.statute));
 
+  const lowerForm = form.toLowerCase();
+  const lowerState = state.name.toLowerCase();
+  const formLabel = lowerForm === lowerState || lowerForm.startsWith(`${lowerState} `) ? form : `${state.name} ${form}`;
   const citationPrefix = statutes ? `${statutes.statute}; ` : "";
   return {
     id: `state.${state.code}`,
@@ -76,7 +79,7 @@ export function stateReceipt(state: StateReturnResult | ApportionedStateReturn, 
     line: "Tax summary",
     label,
     amountCents: state.totalTaxCents,
-    citation: `${citationPrefix}${state.name} ${form} instructions; ${residency === "full_year" ? "residency and tax computation" : "residency, income allocation, and tax computation"}`,
+    citation: `${citationPrefix}${formLabel} instructions; ${residency === "full_year" ? "residency and tax computation" : "residency, income allocation, and tax computation"}`,
     statute: statutes?.statute,
     ruleId: `state.${state.code}.total_tax.${residency}`,
     evidenceTier: "estimate",

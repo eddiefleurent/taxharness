@@ -89,6 +89,13 @@ function genericStateRef(row: StateReturnLine, summaryFinals: ReadonlyMap<string
   return undefined;
 }
 
+const IN_RENTER_CAP_LABEL: Record<TaxReturnInput["filingStatus"], string> = {
+  single: "$3,000",
+  mfj: "$3,000",
+  hoh: "$3,000",
+  mfs: "$1,500",
+};
+
 export function buildPrintedStateLines(input: TaxReturnInput, s: StateRet, summaryFinals: ReadonlyMap<string, string>): LineProvenance[] {
   const code = s.code;
   const form = s.formName ?? `${code} return`;
@@ -104,11 +111,22 @@ export function buildPrintedStateLines(input: TaxReturnInput, s: StateRet, summa
     const t = new LineTrace(`state.${code}.printed`, form, lineKey, row.label);
     let from: string[] = [];
 
+    const isInRenterLine = code === "IN" && (lineKey === "Sch 2 1" || lineKey === "Sch C 1");
     if (code === "NC" && lineKey === "12a") {
       const dedRefs = ["9", "9s", "10b", "11"].map((k) => printedFinals.get(k)).filter((id): id is string => id !== undefined);
       from = dedRefs.length > 0 ? dedRefs : [t.fact("nc-ded", "NC deductions", "input.state", row.amountCents)];
     } else if (code === "NC") {
       from = ncLineFacts(t, input, row, summaryFinals);
+    } else if (isInRenterLine) {
+      from = [
+        t.fact(
+          "in-rent-paid",
+          "Indiana principal residence rent paid",
+          "input.inRentPaidCents",
+          input.inRentPaidCents ?? 0,
+          `${IN_RENTER_CAP_LABEL[input.filingStatus]} cap under Ind. Code § 6-3-2-6`,
+        ),
+      ];
     } else {
       const ref = genericStateRef(row, summaryFinals);
       if (ref) from = [ref];
@@ -119,7 +137,8 @@ export function buildPrintedStateLines(input: TaxReturnInput, s: StateRet, summa
       from = fallbackRef ? [fallbackRef] : [t.fact("state", "Filing state", "input.state", undefined, code)];
     }
 
-    const stepId = t.step("line", `${code}.line.${lineKey}`, `${form} line ${lineKey}`, row.label, from, row.amountCents);
+    const citation = isInRenterLine ? `${form} ${lineKey}; Ind. Code § 6-3-2-6` : `${form} line ${lineKey}`;
+    const stepId = t.step("line", `${code}.line.${lineKey}`, citation, row.label, from, row.amountCents);
     printedFinals.set(lineKey, stepId);
     out.push(t.build());
   }

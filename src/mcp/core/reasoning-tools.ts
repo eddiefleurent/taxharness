@@ -187,12 +187,14 @@ function explainLine(args: Record<string, unknown>, limits?: ComplexityLimits, i
     return toolResult({ taxYear: provenance.taxYear, filingStatus: provenance.filingStatus, scope, lines: available });
   if (typeof args.line !== "string" || args.line.trim().length === 0)
     return toolResult({ error: 'Pass line as a string, e.g. "16" or "16a".' }, true);
-  const wanted = args.line
-    .trim()
-    .toLowerCase()
-    .replace(/^line\s*/, "");
+  const rawWanted = args.line.trim().replace(/^line\s*/i, "");
+  const wanted = rawWanted.toLowerCase();
   const form = typeof args.form === "string" ? args.form.trim().toLowerCase() : null;
-  const matches = pool.filter((line) => line.line.toLowerCase() === wanted && (form === null || line.form.toLowerCase().includes(form)));
+  const rawMatches = pool.filter((line) => line.line.toLowerCase() === wanted && (form === null || line.form.toLowerCase().includes(form)));
+  const exactCase = rawMatches.length > 1 ? rawMatches.filter((line) => line.line === rawWanted) : rawMatches;
+  const byCase = exactCase.length > 0 ? exactCase : rawMatches;
+  const exactForm = byCase.length > 1 && form !== null ? byCase.filter((line) => line.form.toLowerCase() === form) : byCase;
+  const matches = exactForm.length > 0 ? exactForm : byCase;
   const subLines = !stateCode
     ? pool.filter((line) => line.form === "Form 1040" && line.line.toLowerCase().replace(/[a-z]+$/, "") === wanted)
     : [];
@@ -208,11 +210,15 @@ function explainLine(args: Record<string, unknown>, limits?: ComplexityLimits, i
     }
   }
   if (!selected) return toolResult({ error: "No explainable line matches.", scope, available }, true);
-  if (matches.length > 1)
+  if (matches.length > 1) {
+    const sanitizeLabel = createDiagnosticSanitizer(labels);
+    const sameForm = matches.every((line) => line.form === matches[0]?.form);
+    const error = sameForm ? "Several lines match on that form; pass exact line casing." : "Several forms have that line; pass form.";
     return toolResult(
-      { error: "Several forms have that line; pass form.", scope, available: matches.map((l) => ({ form: l.form, line: l.line })) },
+      { error, scope, available: matches.map((l) => ({ form: l.form, line: l.line, label: sanitizeLabel(l.label) })) },
       true,
     );
+  }
   const note =
     subLineNote ??
     (form === null && selected.form !== "Form 1040" && subLines.length > 0
