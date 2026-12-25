@@ -1,5 +1,16 @@
 import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
-import { countAged, linearPhaseout, mulBigRate, mulRate, roundDiv, steppedPhaseout, sumOf, w2Box12Sum } from "./oracle-reference-math.js";
+import {
+  countAged,
+  isPrimaryAgeAtLeast,
+  isSpouseAgeAtLeast,
+  linearPhaseout,
+  mulBigRate,
+  mulRate,
+  roundDiv,
+  steppedPhaseout,
+  sumOf,
+  w2Box12Sum,
+} from "./oracle-reference-math.js";
 import type { RefStatus, RefTaxYear } from "./oracle-reference-params.js";
 import type { RefExtraYearParams, RefIraRange } from "./oracle-reference-params-extra.js";
 
@@ -37,6 +48,7 @@ function evalHsaAccount(
   distributions: NonNullable<TaxReturnInputDraft["form1099SAs"]>,
   yearEndValueCents: number | undefined,
   part3FailCents: number,
+  ownerAge65OrOlder: boolean,
 ): RefHsaResult {
   let remEmployer = employerCents;
   let remDirect = directCents;
@@ -62,7 +74,8 @@ function evalHsaAccount(
     const ordinary = gross - rollover - earnings - withdrawn;
     const qualified = code5 ? 0 : (form.qualifiedMedicalExpensesCents ?? 0);
     const taxable = Math.max(0, ordinary - qualified);
-    const exempt = form.additionalTaxException || form.distributionCode === "3" || code4 || form.distributionCode === "6";
+    const exempt =
+      ownerAge65OrOlder || form.additionalTaxException || form.distributionCode === "3" || code4 || form.distributionCode === "6";
     taxableDist += taxable;
     earningsTotal += earnings;
     if (!exempt) penalizedTotal += taxable;
@@ -160,10 +173,20 @@ export function referenceHsa(draft: TaxReturnInputDraft, status: RefStatus, extr
     primarySa,
     hsa?.yearEndAccountValueCents,
     primaryPart3,
+    isPrimaryAgeAtLeast(draft, 65),
   );
   const spouse =
     joint && (spouseCoverage || spouseSa.length > 0 || spousePart3 > 0)
-      ? evalHsaAccount(spouseLimit, spouseEmployer, spouseDirect, spousePrior, spouseSa, hsa?.spouseYearEndAccountValueCents, spousePart3)
+      ? evalHsaAccount(
+          spouseLimit,
+          spouseEmployer,
+          spouseDirect,
+          spousePrior,
+          spouseSa,
+          hsa?.spouseYearEndAccountValueCents,
+          spousePart3,
+          isSpouseAgeAtLeast(draft, 65),
+        )
       : { deductionCents: 0, taxableIncomeCents: 0, additionalTaxesCents: 0 };
   return {
     deductionCents: primary.deductionCents + spouse.deductionCents,

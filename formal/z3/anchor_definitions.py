@@ -149,6 +149,7 @@ def _ordered() -> dict[str, list[str]]:
             "const ordinaryDistribution = sumSafeCents([gross, -rollover, -earnings, -withdrawn]);",
             "const qualifiedMedical = isCode5 ? 0 : line(form.qualifiedMedicalExpensesCents);",
             "Math.max(0, ordinaryDistribution - qualifiedMedical)",
+            "ownerAge65OrOlder || form.additionalTaxException",
             "const contributionCents = sumSafeCents([remainingEmployerCents, remainingDirectCents]);",
             "const currentYearExcessCents = Math.max(0, contributionCents - annualLimitCents);",
             "const unusedLimitCents = Math.max(0, annualLimitCents - contributionCents);",
@@ -172,6 +173,8 @@ def _ordered() -> dict[str, list[str]]:
             "spouseBaseLimit = sumSafeCents([combinedLimit, -primaryBaseLimit]);",
             "const primaryLimit = primaryClaimable ? 0 : sumSafeCents([primaryBaseLimit, prorate(primaryCatchUp, primaryMonths)]);",
             "const spouseLimit = spouseClaimable ? 0 : sumSafeCents([spouseBaseLimit, prorate(spouseCatchUp, spouseMonths)]);",
+            "isPrimaryAtLeastAge(input, 65),",
+            "isSpouseAtLeastAge(input, 65),",
         ],
         "src/tax/dependent-credits.ts": [
             "Math.max(0, sumSafeCents([magiCents, -phaseoutThresholdCents]))",

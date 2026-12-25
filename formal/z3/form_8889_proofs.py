@@ -17,7 +17,9 @@ def prove_hsa() -> None:
         "hsaBaseLim hsaMonths hsaSpouseMonths hsaMedStart hsaGross hsaRoll hsaEarn hsaTimelyW hsaQual hsaAcctVal"
     )
     gross2, timely_w2, qualified2 = Ints("hsaGross2 hsaTimelyW2 hsaQual2")
-    has_agreement, last_month, dist_exc = Bool("agreed"), Bool("hsaLastMonth"), Bool("hsaDistExc")
+    has_agreement, last_month, dist_exc, owner_age_65 = (
+        Bool("agreed"), Bool("hsaLastMonth"), Bool("hsaDistExc"), Bool("hsaOwnerAge65"),
+    )
     family_domain = [family > 0, family % 100 == 0, agreed_share >= 0]
     full_domain = [
         limit >= 0, employer >= 0, direct >= 0, prior_excess >= 0,
@@ -81,6 +83,7 @@ def prove_hsa() -> None:
             timely_withdrawn=nonnegative_line(timely_w, mode),
             qualified=nonnegative_line(qualified, mode),
             additional_tax_exception=dist_exc,
+            owner_age_65_or_older=owner_age_65,
             year_end_value=nonnegative_line(acct_val, mode),
             mode=mode,
         )
@@ -127,6 +130,11 @@ def prove_hsa() -> None:
                 Implies(roll_l + earn_l + tw_l + qual_l >= gross_l, account["taxableDistributionCents"] == 0),
                 account["distributionAdditionalTaxCents"] >= 0,
                 Implies(dist_exc, account["distributionAdditionalTaxCents"] == 0),
+                Implies(owner_age_65, account["distributionAdditionalTaxCents"] == 0),
+                Implies(
+                    And(Not(owner_age_65), Not(dist_exc)),
+                    account["distributionAdditionalTaxCents"] == rate_nonnegative(account["taxableDistributionCents"], 1, 5, mode),
+                ),
                 account["excessContributionExciseCents"] >= 0,
                 account["excessContributionExciseCents"] <= rate_nonnegative(val_l, 3, 50, mode),
                 Implies(account["excessContributionCents"] == 0, account["excessContributionExciseCents"] == 0),
@@ -199,6 +207,14 @@ def prove_hsa() -> None:
     )
     expect_counterexample("form-8889 charging 20% additional tax on qualified medical expenses", [
         *full_domain, qualified >= gross, no_qual["distributionAdditionalTaxCents"] > 0,
+    ])
+    no_age_65 = hsa_account_model(
+        limit, employer, direct, gross=gross, rollover=rollover, earnings=earnings,
+        timely_withdrawn=timely_w, qualified=qualified, year_end_value=acct_val,
+        owner_age_65_or_older=BoolVal(True), respect_age_65=False,
+    )
+    expect_counterexample("form-8889 charging 20% additional tax when HSA owner is age 65 or older", [
+        *full_domain, no_age_65["distributionAdditionalTaxCents"] > 0,
     ])
     med_allow_last = hsa_effective_months(months, BoolVal(True), med_start, medicare_blocks_last_month=False)
     expect_counterexample("form-8889 Medicare enrollment allowing last-month rule override", [

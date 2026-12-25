@@ -167,6 +167,7 @@ const form8582 = input.worksheets.form8582.map((c) => {
 });
 const hsa = input.worksheets.hsa.map((c) => {
   const filing = taxInput(c, {
+    primaryAge: c.primaryAge, spouseAge: c.spouseAge, ...(c.primaryAge65OrOlder !== undefined || c.spouseAge65OrOlder !== undefined ? { obbbDeductions: { primaryAge65OrOlder: c.primaryAge65OrOlder, spouseAge65OrOlder: c.spouseAge65OrOlder } } : {}),
     primaryClaimable: c.primaryClaimable, spouseClaimable: c.spouseClaimable, w2s: [
       w2("hsa-primary", "primary", 0, [{ code: "W", amountCents: c.employer ?? 0 }]),
       w2("hsa-spouse", "spouse", 0, [{ code: "W", amountCents: c.spouseEmployer ?? 0 }]),
