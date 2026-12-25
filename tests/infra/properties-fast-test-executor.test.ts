@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,6 +14,7 @@ for (const entry of readdirSync(process.cwd())) {
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 const at = (path: string) => join(root, path);
+const bunExecutable = process.env.BUN || execFileSync("sh", ["-c", "command -v bun"], { encoding: "utf8" }).trim();
 
 function childEnv(): NodeJS.ProcessEnv {
   return {
@@ -29,7 +30,7 @@ function childEnv(): NodeJS.ProcessEnv {
 }
 
 async function invoke(files: string[], extraEnv: NodeJS.ProcessEnv = {}) {
-  const child = spawn("bun", ["scripts/verify/run-tests-fast.ts", "--json", "--files-from", "-"], {
+  const child = spawn(bunExecutable, ["scripts/verify/run-tests-fast.ts", "--json", "--files-from", "-"], {
     cwd: root,
     env: { ...childEnv(), ...extraEnv },
   });
@@ -265,4 +266,19 @@ describe("affected test executor", () => {
       rmSync(at(isolatedFile), { force: true });
     }
   }, 60000);
+
+  it("runs Bun-eligible suites when bun is not on PATH", async () => {
+    const emptyPath = join(root, "empty-path");
+    mkdirSync(emptyPath, { recursive: true });
+    const file = fixture("expect(Math.floor(3.5)).toBe(3)");
+    try {
+      const result = await invoke([file], { PATH: emptyPath, BUN: "" });
+      expect(result.code, result.stderr).toBe(0);
+      expect(result.report.passed).toBe(true);
+      expect(result.report.bunFast).toEqual([file]);
+      expect(result.report.vitestFallback).toEqual([]);
+    } finally {
+      rmSync(at(file), { force: true });
+    }
+  }, 30000);
 });

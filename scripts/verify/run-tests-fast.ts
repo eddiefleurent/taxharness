@@ -18,17 +18,23 @@ function isValidBunReport(stderr: string, expectedFiles: number, failOnStderr: b
   return report[1]?.length === totalTests && totalTests === Number(report[4]) && Number(report[5]) === expectedFiles;
 }
 
+export function resolveBunExecutable(env: NodeJS.ProcessEnv = process.env): string {
+  if ("Bun" in globalThis || process.versions?.bun) return process.execPath;
+  return env.BUN || "bun";
+}
+
 export function runBunFastLane(
   files: readonly string[],
   options: { cwd?: string; env?: NodeJS.ProcessEnv; failOnStderr?: boolean; stdoutStream?: NodeJS.WritableStream } = {},
 ): Promise<{ exitCode: number; passed: string[] }> {
   if (files.length === 0) return Promise.resolve({ exitCode: 0, passed: [] });
-  const env = Object.fromEntries(Object.entries(options.env ?? process.env).filter(([key]) => key !== "GITHUB_ACTIONS"));
+  const sourceEnv = options.env ?? process.env;
+  const env = Object.fromEntries(Object.entries(sourceEnv).filter(([key]) => key !== "GITHUB_ACTIONS"));
   const failOnStderr = options.failOnStderr ?? true;
   const stdoutStream = options.stdoutStream ?? process.stderr;
   const args = ["test", "--dots", ...files.map((file) => `./${file}`)];
   return new Promise((done) => {
-    const child = spawn("bun", args, { cwd: options.cwd, env, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(resolveBunExecutable(sourceEnv), args, { cwd: options.cwd, env, stdio: ["ignore", "pipe", "pipe"] });
     let stderr = "";
     child.stdout.on("data", (chunk) => stdoutStream.write(chunk));
     child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
