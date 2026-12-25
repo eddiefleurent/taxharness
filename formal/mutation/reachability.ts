@@ -228,6 +228,12 @@ export const REPLAY_SECTION_ROOTS: Readonly<Record<string, readonly string[]>> =
     "src/tax/core/schemas.ts",
   ],
   "extraForms.formCollectionExpansion": ["src/tax/form-collection-expansion.ts", "src/tax/core/schemas.ts"],
+  "extraForms.federalStateAllocations": [
+    "src/tax/federal-state-allocations.ts",
+    "src/tax/core/line-math.ts",
+    "src/tax/core/params.ts",
+    "src/tax/core/schemas.ts",
+  ],
   "extraForms.form8962": ["src/tax/core/form-8962.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
   "extraForms.socialSecurity": ["src/tax/core/social-security.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
   "extraForms.nonJointSpouse": ["src/tax/non-joint-spouse-guards.ts"],

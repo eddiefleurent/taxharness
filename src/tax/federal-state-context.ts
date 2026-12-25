@@ -2,7 +2,7 @@ import { form8949AdjustmentCents } from "./core/capital-adjustments.js";
 import type { limitForm2441Credit } from "./core/form-2441.js";
 import type { Form8958Result } from "./core/index.js";
 import { makeLineMath } from "./core/line-math.js";
-import { allocateProportionally, sumSafeCents } from "./core/money.js";
+import { sumSafeCents } from "./core/money.js";
 import { miscOwner, taxParamsFor } from "./core/params.js";
 import type { TaxReturnInput } from "./core/schemas.js";
 import type { StateFederalContext, StateFederalScheduleAContext } from "./core/state-types.js";
@@ -10,7 +10,16 @@ import type { selectDeductions } from "./deduction-selection.js";
 import { disabilityPensionEarnedIncomeCents } from "./disability-retirement.js";
 import type { calculateFederalAdjustedIncome } from "./federal-adjusted-income.js";
 import type { calculateFederalIncomeSources } from "./federal-income-sources.js";
-import { calculateForm6251Line7Tax, type Form6251Result } from "./form-6251.js";
+import {
+  allocateCapitalGainLossCents,
+  allocateNetMiscRentsCents,
+  allocateSocialSecurityTaxableCents,
+  allocateStudentLoanInterestCents,
+  calculateAdjustedTmtCents,
+  splitJointCapitalCents,
+  spouseOwnerShareCents,
+} from "./federal-state-allocations.js";
+import type { Form6251Result } from "./form-6251.js";
 import { isIraDistribution, taxableAmountFor1099R } from "./form-8606.js";
 
 export function assembleFederalStateContext(values: {
@@ -107,12 +116,13 @@ export function assembleFederalStateContext(values: {
   const rawSpouseRents = rentMath.line(
     sumSafeCents(input.form1099Miscs.filter((f) => miscOwner(f, input) === "spouse" && !f.subjectToSeTax).map((f) => f.box1RentsCents)),
   );
-  const netScheduleERents = Math.max(0, sumSafeCents([scheduleEOrdinaryIncomeCents, -sources.necMisc.miscRoyaltiesCents]));
-  const totalRawRents = sumSafeCents([rawPrimaryRents, rawSpouseRents]);
-  const [primaryNetMiscRentsCents = 0, spouseNetMiscRentsCents = 0] =
-    totalRawRents > 0
-      ? allocateProportionally(Math.min(totalRawRents, netScheduleERents), [rawPrimaryRents, rawSpouseRents], rentMath.roundRational)
-      : [0, 0];
+  const { primaryNetMiscRentsCents, spouseNetMiscRentsCents } = allocateNetMiscRentsCents(
+    rawPrimaryRents,
+    rawSpouseRents,
+    scheduleEOrdinaryIncomeCents,
+    sources.necMisc.miscRoyaltiesCents,
+    rentMath,
+  );
   const nonIraPensionByOwner = (owner: "primary" | "spouse"): number =>
     sumSafeCents(
       input.form1099Rs
@@ -126,8 +136,6 @@ export function assembleFederalStateContext(values: {
         input.form1099Rs.filter((f) => (f.owner ?? "primary") === owner && f.isRothConversion).map((f) => taxableAmountFor1099R(f)),
       ),
     );
-  const spouseShareCents = (owner: "primary" | "spouse" | "joint" | undefined, cents: number): number =>
-    owner === "spouse" ? cents : owner === "joint" ? rentMath.applyRationalRate(cents, 1n, 2n) : 0;
   const ssGrossByOwner = (owner: "primary" | "spouse"): number =>
     Math.max(
       0,
@@ -135,17 +143,19 @@ export function assembleFederalStateContext(values: {
     );
   const primarySsGrossCents = ssGrossByOwner("primary");
   const spouseSsGrossCents = returnParams.includesSpouseWages ? ssGrossByOwner("spouse") : 0;
-  const totalSsGrossCents = sumSafeCents([primarySsGrossCents, spouseSsGrossCents]);
-  const [primarySocialSecurityTaxableCents = 0, spouseSocialSecurityTaxableCents = 0] =
-    totalSsGrossCents > 0 && socialSecurityTaxableCents > 0
-      ? allocateProportionally(socialSecurityTaxableCents, [primarySsGrossCents, spouseSsGrossCents], rentMath.roundRational)
-      : [0, 0];
+  const { primarySocialSecurityTaxableCents, spouseSocialSecurityTaxableCents } = allocateSocialSecurityTaxableCents(
+    primarySsGrossCents,
+    spouseSsGrossCents,
+    socialSecurityTaxableCents,
+    rentMath,
+  );
   const spouseNonTreasuryInvestmentCents = sumSafeCents([
-    ...input.form1099Ints.map((f) => spouseShareCents(f.owner, rentMath.line(f.box1InterestCents))),
+    ...input.form1099Ints.map((f) => spouseOwnerShareCents(f.owner, rentMath.line(f.box1InterestCents), rentMath)),
     ...input.form1099Divs.map((f) =>
-      spouseShareCents(
+      spouseOwnerShareCents(
         f.owner,
         Math.max(0, sumSafeCents([rentMath.line(f.box1aOrdinaryDividendsCents), -rentMath.line(f.usTreasuryDividendCents ?? 0)])),
+        rentMath,
       ),
     ),
   ]);
@@ -160,44 +170,19 @@ export function assembleFederalStateContext(values: {
   const ownedRawCents = (owner: "primary" | "spouse"): number =>
     sumSafeCents([rentMath.line(sumSafeCents([lotRawCents(owner), capDistRawCents(owner)]))]);
   const jointRawCents = rentMath.line(sumSafeCents([lotRawCents("joint"), capDistRawCents("joint")]));
-  const jointPrimaryCents = rentMath.applyRationalRate(jointRawCents, 1n, 2n);
-  const rawPrimaryCapitalCents = sumSafeCents([ownedRawCents("primary"), jointPrimaryCents]);
-  const rawSpouseCapitalCents = sumSafeCents([ownedRawCents("spouse"), sumSafeCents([jointRawCents, -jointPrimaryCents])]);
-  const combinedCapitalCents = scheduleD.combinedCapitalGainLossCents;
-  const allowableCapitalCents = scheduleD.allowableCapitalGainLossCents;
-  const attributedCapitalCents = sumSafeCents([rawPrimaryCapitalCents, rawSpouseCapitalCents]);
-  const scaledCapitalShareCents = (rawCents: number): number => {
-    if (combinedCapitalCents === 0) return rawCents;
-    const sign = combinedCapitalCents < 0 ? -1n : 1n;
-    return rentMath.roundRational(BigInt(allowableCapitalCents) * BigInt(rawCents) * sign, BigInt(Math.abs(combinedCapitalCents)));
-  };
-  const disallowedLossCents =
-    combinedCapitalCents < 0 && allowableCapitalCents > combinedCapitalCents
-      ? sumSafeCents([allowableCapitalCents, -combinedCapitalCents])
-      : 0;
-  const bothLossesCents = sumSafeCents([-rawPrimaryCapitalCents, -rawSpouseCapitalCents]);
-  const primaryLossShareCents =
-    rawPrimaryCapitalCents < 0 && rawSpouseCapitalCents < 0 && bothLossesCents > 0
-      ? rentMath.roundRational(BigInt(disallowedLossCents) * BigInt(-rawPrimaryCapitalCents), BigInt(bothLossesCents))
-      : 0;
-  const primaryCapitalGainLossCents =
-    disallowedLossCents > 0 && rawPrimaryCapitalCents >= 0 && rawSpouseCapitalCents < 0
-      ? rawPrimaryCapitalCents
-      : disallowedLossCents > 0 && rawPrimaryCapitalCents < 0 && rawSpouseCapitalCents >= 0
-        ? sumSafeCents([rawPrimaryCapitalCents, disallowedLossCents])
-        : disallowedLossCents > 0 && rawPrimaryCapitalCents < 0 && rawSpouseCapitalCents < 0
-          ? sumSafeCents([rawPrimaryCapitalCents, primaryLossShareCents])
-          : scaledCapitalShareCents(rawPrimaryCapitalCents);
-  const spouseCapitalGainLossCents =
-    disallowedLossCents > 0 && rawPrimaryCapitalCents >= 0 && rawSpouseCapitalCents < 0
-      ? sumSafeCents([rawSpouseCapitalCents, disallowedLossCents])
-      : disallowedLossCents > 0 && rawPrimaryCapitalCents < 0 && rawSpouseCapitalCents >= 0
-        ? rawSpouseCapitalCents
-        : disallowedLossCents > 0 && rawPrimaryCapitalCents < 0 && rawSpouseCapitalCents < 0
-          ? sumSafeCents([allowableCapitalCents, -primaryCapitalGainLossCents])
-          : combinedCapitalCents === 0
-            ? rawSpouseCapitalCents
-            : sumSafeCents([scaledCapitalShareCents(attributedCapitalCents), -primaryCapitalGainLossCents]);
+  const { rawPrimaryCapitalCents, rawSpouseCapitalCents } = splitJointCapitalCents(
+    ownedRawCents("primary"),
+    ownedRawCents("spouse"),
+    jointRawCents,
+    rentMath,
+  );
+  const { primaryCapitalGainLossCents, spouseCapitalGainLossCents } = allocateCapitalGainLossCents(
+    rawPrimaryCapitalCents,
+    rawSpouseCapitalCents,
+    scheduleD.combinedCapitalGainLossCents,
+    scheduleD.allowableCapitalGainLossCents,
+    rentMath,
+  );
   const studentLoanDeductionCents = studentLoanInterest?.deductionCents ?? 0;
   const manualStudentLoan = input.studentLoanInterest;
   const manualPrimaryStudentLoanCents = manualStudentLoan && manualStudentLoan.owner !== "spouse" ? manualStudentLoan.interestPaidCents : 0;
@@ -210,21 +195,13 @@ export function assembleFederalStateContext(values: {
       owner === "primary" ? manualPrimaryStudentLoanCents : manualSpouseStudentLoanCents,
       rentMath.line(sumSafeCents(input.form1098Es.filter((f) => f.owner === owner).map((f) => f.box1StudentLoanInterestCents))),
     ]);
-  const primaryStudentLoanWeightCents = studentLoanWeightCents("primary");
-  const spouseStudentLoanWeightCents = studentLoanWeightCents("spouse");
-  const totalStudentLoanWeightCents = sumSafeCents([primaryStudentLoanWeightCents, spouseStudentLoanWeightCents]);
-  const primaryStudentLoanInterestDeductionCents =
-    studentLoanDeductionCents <= 0
-      ? 0
-      : totalStudentLoanWeightCents > 0
-        ? rentMath.roundRational(
-            BigInt(studentLoanDeductionCents) * BigInt(primaryStudentLoanWeightCents),
-            BigInt(totalStudentLoanWeightCents),
-          )
-        : studentLoanDeductionCents;
-  const spouseStudentLoanInterestDeductionCents = returnParams.includesSpouseWages
-    ? sumSafeCents([studentLoanDeductionCents, -primaryStudentLoanInterestDeductionCents])
-    : 0;
+  const { primaryStudentLoanInterestDeductionCents, spouseStudentLoanInterestDeductionCents } = allocateStudentLoanInterestCents(
+    studentLoanDeductionCents,
+    studentLoanWeightCents("primary"),
+    studentLoanWeightCents("spouse"),
+    returnParams.includesSpouseWages,
+    rentMath,
+  );
   const qsbsExcludedGainCents = sources.qsbs?.totalExcludedGainCents ?? 0;
   return {
     ...(input.primaryAge !== undefined && { primaryAge: input.primaryAge }),
@@ -352,7 +329,7 @@ export function assembleFederalStateContext(values: {
     }),
     ...(values.form6251 && {
       form6251: {
-        adjustedTmt: adjustedTmt.bind(null, input, values.form6251, taxableIncomeCents),
+        adjustedTmt: calculateAdjustedTmtCents.bind(null, input, values.form6251, taxableIncomeCents),
         amtiCents: values.form6251.amtiCents,
         exemptionCents: values.form6251.exemptionCents,
         amtTaxableExcessCents: values.form6251.amtTaxableExcessCents,
@@ -365,26 +342,4 @@ export function assembleFederalStateContext(values: {
     }),
     ...(values.form8958 && { form8958: values.form8958 }),
   };
-}
-function adjustedTmt(input: TaxReturnInput, form: Form6251Result, taxableIncomeCents: number, amti: number) {
-  const { taxYear, filingStatus, qualifyingSurvivingSpouse, roundingMode } = input;
-  const math = makeLineMath(roundingMode);
-  const { federal } = taxParamsFor(taxYear, filingStatus, qualifyingSurvivingSpouse === true);
-  const { exemptionCents, phaseoutThresholdCents } = federal.amt;
-  const reduction = math.applyRate(Math.max(0, sumSafeCents([amti, -phaseoutThresholdCents])), federal.amtPhaseoutRate);
-  const exemption = Math.max(0, sumSafeCents([exemptionCents, -reduction]));
-  const tax = calculateForm6251Line7Tax(
-    {
-      amtTaxableExcessCents: Math.max(0, sumSafeCents([amti, -exemption])),
-      taxableIncomeCents,
-      netCapitalGainCents: form.netCapitalGainCents ?? 0,
-      unrecapturedSection1250GainCents: form.unrecapturedSection1250GainCents,
-      rate28GainCents: form.rate28GainCents,
-      form2555StackingCents: form.form2555StackingCents,
-    },
-    federal,
-    roundingMode,
-    math,
-  ).line7Cents;
-  return Math.max(0, sumSafeCents([tax, -(form.amtForeignTaxCreditCents ?? 0)]));
 }

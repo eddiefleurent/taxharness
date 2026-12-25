@@ -6,6 +6,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { dispatchWorkspaceTool } from "../../src/mcp/workspace/tools.js";
 import { createApp } from "../../src/server/app.js";
+import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
+import type { HubSyncApi } from "../../src/ui/hub/hub-client.js";
+import { createHubSync, type HubSyncStatus } from "../../src/ui/hub/hub-sync.js";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -462,4 +465,95 @@ it("protects a newly filed return from background writes while allowing explicit
   expect((await read()).head).toBe(1);
   expect((await save(1, value)).status).toBe(200);
   expect((await read()).head).toBe(2);
+});
+
+it("resolves conflicts on filed returns via keepMine while keeping subsequent automatic saves guarded", async () => {
+  const draftWith = (wagesCents: number): TaxReturnInputDraft => ({
+    taxYear: 2025,
+    filingStatus: "single",
+    state: "NC",
+    w2s: [{ id: "w1", owner: "primary", employer: EMPLOYER, box1WagesCents: wagesCents, box2FedWithheldCents: 0 }],
+  });
+  await fc.assert(
+    fc.asyncProperty(
+      fc.uniqueArray(fc.integer({ min: 100_000, max: 9_999_999 }), { minLength: 4, maxLength: 4 }),
+      async ([initial, localEdit, remoteEdit, laterEdit]) => {
+        if (initial === undefined || localEdit === undefined || remoteEdit === undefined || laterEdit === undefined) return;
+        const hub = await createReturn(initial);
+        expect((await call(hub.root, "PATCH", hub.path, { expectedRevision: 1, status: "filed" })).status).toBe(200);
+        let local = draftWith(initial);
+        let status: HubSyncStatus = "saved";
+        const api: HubSyncApi = {
+          async read() {
+            const response = await call(hub.root, "GET", hub.path);
+            if (response.status === 404) return { kind: "missing" };
+            const parsed = ReadSchema.safeParse(await response.json());
+            const input = parsed.success ? TaxReturnInputSchema.safeParse(parsed.data.input) : null;
+            if (!parsed.success || !input?.success) return { kind: "failed" };
+            return { kind: "read", head: parsed.data.head, input: input.data };
+          },
+          async save(_id, expectedHead, value, explicit = false) {
+            const response = await call(hub.root, "PATCH", hub.path, { input: { automatic: !explicit, expectedHead, value } });
+            if (response.status === 404) return { kind: "missing" };
+            if (response.status === 412) return { kind: "filed" };
+            if (response.status === 409) return { kind: "conflict" };
+            const parsed = PatchedSchema.safeParse(await response.json());
+            return parsed.success ? { kind: "saved", head: parsed.data.head, adjusted: parsed.data.adjusted === true } : { kind: "failed" };
+          },
+        };
+        const sync = createHubSync({
+          api,
+          readLocal: () => local,
+          commitPending: () => undefined,
+          hasUncommitted: () => false,
+          canSave: () => true,
+          applyRemote: (input) => {
+            local = input;
+          },
+          onStatus: (next) => {
+            status = next;
+          },
+          debounceMs: 60_000,
+          retryMs: 60_000,
+        });
+        try {
+          sync.attach({ workspaceId: hub.id, taxYear: 2025, head: 1 }, local);
+          local = draftWith(localEdit);
+          expect(await sync.flush()).toBe(false);
+          expect(status).toBe("filed");
+          expect(sync.hasUnsaved()).toBe(true);
+          expect(sync.leavingLosesEdits()).toBe(true);
+          expect((await hub.read()).head).toBe(1);
+
+          await mcpSetWages(hub.root, hub.id, remoteEdit);
+          sync.noteRemote(2);
+          await sync.flush();
+          expect(status).toBe("conflict");
+          expect(sync.hasUnsaved()).toBe(true);
+          expect(sync.leavingLosesEdits()).toBe(true);
+          expect((await hub.read()).input).toMatchObject({ w2s: [{ box1WagesCents: remoteEdit }] });
+
+          await sync.keepMine();
+          expect(status).toBe("saved");
+          expect(sync.hasUnsaved()).toBe(false);
+          expect(sync.leavingLosesEdits()).toBe(false);
+          const resolved = await hub.read();
+          expect(resolved.head).toBe(3);
+          expect(resolved.input).toMatchObject({ w2s: [{ box1WagesCents: localEdit }] });
+
+          local = draftWith(laterEdit);
+          expect(await sync.flush()).toBe(false);
+          expect(status).toBe("filed");
+          expect(sync.hasUnsaved()).toBe(true);
+          expect(sync.leavingLosesEdits()).toBe(true);
+          const guarded = await hub.read();
+          expect(guarded.head).toBe(3);
+          expect(guarded.input).toMatchObject({ w2s: [{ box1WagesCents: localEdit }] });
+        } finally {
+          sync.detach();
+        }
+      },
+    ),
+    { numRuns: 8 },
+  );
 });

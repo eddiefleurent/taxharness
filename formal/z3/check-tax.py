@@ -109,6 +109,7 @@ _REPLAY_TASKS = {
     "oil_gas_fixed_point": ("oil_gas_fixed_point", "prove_oil_gas_fixed_point", "replay_oil_gas_fixed_point"),
     "business_loss_qbi_credit_calculators": ("business_loss_qbi_credit_calculators", "prove_business_loss_qbi_credit_calculators", "replay_business_loss_qbi_credit_calculators"),
     "form_collection_expansion": ("form_collection_expansion", "prove_form_collection_expansion", "replay_form_collection_expansion"),
+    "federal_state_allocations": ("federal_state_allocations", "prove_federal_state_allocations", "replay_federal_state_allocations"),
 }
 
 _ZERO_ARG_TASKS = {
@@ -305,7 +306,7 @@ def main() -> int:
         ("federal_gaps_sweep", None),
         ("specialty_income_calculators", None),
         ("deduction_election_calculators", None),
-        ("oil_gas_fixed_point", None), ("business_loss_qbi_credit_calculators", None), ("form_collection_expansion", None), ("core_federal_sync", None), ("credits_forms_sync", None), ("capital_deferral_sync", None),
+        ("oil_gas_fixed_point", None), ("business_loss_qbi_credit_calculators", None), ("form_collection_expansion", None), ("federal_state_allocations", None), ("core_federal_sync", None), ("credits_forms_sync", None), ("capital_deferral_sync", None),
         ("form_8582", None),
         ("dependent_credits", None),
         ("form_8880", None),

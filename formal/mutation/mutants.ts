@@ -400,6 +400,10 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
     slice: ["extraForms.formCollectionExpansion"],
   },
   {
+    rel: "src/tax/federal-state-allocations.ts",
+    slice: ["extraForms.federalStateAllocations"],
+  },
+  {
     rel: "src/tax/charitable-gifts.ts",
     slice: ["extraForms.charitableGifts"],
   },
