@@ -29,6 +29,7 @@ import {
   loadPriorProvenance,
   mergeReconciledWithDraft,
   mergeSubmittedPathDigests,
+  pushIsoMergeWarnings,
 } from "./assembly.js";
 import { checkEngineBoxes, mergeSubmittedLots, reconcileSubmittedPages } from "./crossfoot.js";
 import { LOCAL_SUBMIT_EXTRACTION_TOOL } from "./definition.js";
@@ -244,22 +245,20 @@ export async function dispatchLocalSubmitExtraction(
     scheduleCOwner,
     meta: assemblyMeta,
   });
-  const mergedRecords = mergeReconciledWithDraft(draft, assembled.reconciled, scheduleCOwner);
-  const lotMerge = mergeSubmittedLots(draft.capitalLots, assembled.reconciled.capitalLots, docStates, warningsList);
-  const iso = mergeDraftIso(draft, {
-    isoBargainElementCents: assembled.isoBargainElementCents,
-    isoExercises: assembled.reconciled.form3921s,
-  });
+  const { reconciled } = assembled;
+  const mergedRecords = mergeReconciledWithDraft(draft, reconciled, scheduleCOwner);
+  const lotMerge = mergeSubmittedLots(draft.capitalLots, reconciled.capitalLots, docStates, warningsList);
+  const iso = mergeDraftIso(draft, { isoBargainElementCents: assembled.isoBargainElementCents, isoExercises: reconciled.form3921s });
   const keptObjects = new Set<object>([
     ...mergedRecords.keptIncoming,
     ...iso.keptIncoming,
-    ...assembled.reconciled.form3922s,
-    ...assembled.reconciled.form1098s,
+    ...reconciled.form3922s,
+    ...reconciled.form1098s,
     ...lotMerge.keptOriginals,
   ]);
-  const activeForm1095As = assembled.reconciled.form1095As.filter((row) => !skippedForm1095As.has(row));
+  const activeForm1095As = reconciled.form1095As.filter((row) => !skippedForm1095As.has(row));
   const education = assembleEducationHealth(
-    [{ form1098Ts: assembled.reconciled.form1098Ts, form1095As: activeForm1095As }],
+    [{ form1098Ts: reconciled.form1098Ts, form1095As: activeForm1095As }],
     filingStatus,
     draft.state,
   );
@@ -304,7 +303,7 @@ export async function dispatchLocalSubmitExtraction(
     mergeLineage: assemblyMeta.mergeLineage,
   });
   const { appliedCount, newlyAppliedDigests, documents: documentsOut } = docSummary;
-  for (const warning of iso.warnings) warningsList.push({ code: "iso_bargain_element_conflict", message: warning.message });
+  pushIsoMergeWarnings(iso, warningsList);
   const { form1098s: _mergedForm1098s, ...mergedCoreRecords } = mergedRecords.records;
   const merged: TaxReturnInputDraft = {
     ...draft,

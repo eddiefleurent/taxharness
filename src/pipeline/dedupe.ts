@@ -197,6 +197,17 @@ export const form3921DedupKey = (f: Form3921Record): string =>
     f.sharesTransferred,
   ]);
 
+const form3921IdentityKey = (f: Form3921Record): string =>
+  JSON.stringify([
+    normalizeParty(f.corporation),
+    f.accountLast4?.trim().toLowerCase() ?? "",
+    f.recipientName?.trim().toLowerCase() ?? "",
+    f.ownerHint ?? "",
+  ]);
+
+export const form3921RecordKey = (f: Form3921Record): string =>
+  JSON.stringify([form3921DedupKey(f), form3921IdentityKey(f), f.corrected === true]);
+
 export const form3922DedupKey = (f: Form3922Record): string =>
   JSON.stringify([
     normalizeParty(f.corporation),
@@ -326,7 +337,7 @@ export function dedupeExtractedRecords(
     (f) => f.stateWithheldCents,
     { ...baseSupersession, ownerOf: (f) => miscOwner(f, { scheduleCOwner }) },
   );
-  const form3921s = dedupeBy(input3921s, form3921DedupKey, identities);
+  const form3921s = dedupeBy(input3921s, (f) => (identities?.has(f) ? form3921DedupKey(f) : form3921RecordKey(f)), identities);
   const form3922s = dedupeBy(input3922s, form3922DedupKey, identities);
   const form1098s = dedupeBy(input1098s, (f) => (identities?.has(f) ? form1098DedupKey(f) : form1098RecordKey(f)), identities);
   const info = dedupeInfoReturnRecords(records, identities, baseSupersession);

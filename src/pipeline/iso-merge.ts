@@ -1,6 +1,7 @@
 import type { Form3921Record } from "../ai/index.js";
 import { formatUsd, sumSafeCents } from "../tax/core/money.js";
-import { form3921DedupKey } from "./dedupe.js";
+import { form3921DedupKey, form3921RecordKey } from "./dedupe.js";
+import { reconcileCrossBatchKind } from "./draft-lifecycle-merge.js";
 
 export interface MergeWarningEntry {
   filename: string;
@@ -14,6 +15,7 @@ interface IsoMergeOutcome {
   skipped: number;
   keptIncoming: Form3921Record[];
   warnings: MergeWarningEntry[];
+  lifecycleWarnings: MergeWarningEntry[];
 }
 
 function uniqueIsoId(id: string, taken: ReadonlySet<string>): string {
@@ -24,7 +26,11 @@ function uniqueIsoId(id: string, taken: ReadonlySet<string>): string {
 }
 
 function isoKeyOrder(left: Form3921Record, right: Form3921Record): number {
-  return form3921DedupKey(left).localeCompare(form3921DedupKey(right)) || left.id.localeCompare(right.id);
+  return (
+    form3921DedupKey(left).localeCompare(form3921DedupKey(right)) ||
+    form3921RecordKey(left).localeCompare(form3921RecordKey(right)) ||
+    left.id.localeCompare(right.id)
+  );
 }
 
 export function mergeIso(existing: number, incoming: number, warnings: MergeWarningEntry[], filename = "Add to current return"): number {
@@ -66,25 +72,49 @@ export function mergeIsoExercises(
   if (incoming.length === 0) {
     if (existing.length > 0) {
       if (incomingCents <= existingCents) {
-        return { isoBargainElementCents: existingCents, isoExercises: existingRecords, added: 0, skipped: 0, keptIncoming: [], warnings };
+        return {
+          isoBargainElementCents: existingCents,
+          isoExercises: existingRecords,
+          added: 0,
+          skipped: 0,
+          keptIncoming: [],
+          warnings,
+          lifecycleWarnings: [],
+        };
       }
       const kept = Math.max(existingCents, incomingCents);
       warnings.push({
         filename,
         message: `New documents report an ISO bargain element of ${formatUsd(incomingCents)} and the return already has ${formatUsd(existingCents)}. Kept ${formatUsd(kept)}; review Form 6251 line 2i against every Form 3921.`,
       });
-      return { isoBargainElementCents: kept, isoExercises: existingRecords, added: 0, skipped: 0, keptIncoming: [], warnings };
+      return {
+        isoBargainElementCents: kept,
+        isoExercises: existingRecords,
+        added: 0,
+        skipped: 0,
+        keptIncoming: [],
+        warnings,
+        lifecycleWarnings: [],
+      };
     }
     const merged = mergeIso(existingCents, incomingCents, warnings, filename);
-    return { isoBargainElementCents: merged, isoExercises: existingRecords, added: 0, skipped: 0, keptIncoming: [], warnings };
+    return {
+      isoBargainElementCents: merged,
+      isoExercises: existingRecords,
+      added: 0,
+      skipped: 0,
+      keptIncoming: [],
+      warnings,
+      lifecycleWarnings: [],
+    };
   }
-  const seenKeys = new Set(existing.map(form3921DedupKey));
+  const seenKeys = new Set(existing.map(form3921RecordKey));
   const takenIds = new Set(existing.map((record) => record.id));
   const newRecords: Form3921Record[] = [];
   const keptIncoming: Form3921Record[] = [];
   let skipped = 0;
   for (const record of incoming) {
-    const key = form3921DedupKey(record);
+    const key = form3921RecordKey(record);
     if (seenKeys.has(key)) {
       skipped += 1;
       continue;
@@ -96,20 +126,65 @@ export function mergeIsoExercises(
     newRecords.push(stored);
     keptIncoming.push(record);
   }
-  const existingTotal =
-    existing.length === 0 || existingCents > 0 ? existingCents : sumSafeCents(existing.map((record) => record.bargainElementCents));
+  const existingSum = sumSafeCents(existing.map((record) => record.bargainElementCents));
+  const existingTotal = existing.length === 0 || existingCents > 0 ? existingCents : existingSum;
   if (newRecords.length === 0) {
-    return { isoBargainElementCents: existingTotal, isoExercises: existingRecords, added: 0, skipped, keptIncoming: [], warnings };
+    return {
+      isoBargainElementCents: existingTotal,
+      isoExercises: existingRecords,
+      added: 0,
+      skipped,
+      keptIncoming: [],
+      warnings,
+      lifecycleWarnings: [],
+    };
   }
-  const addedCents = sumSafeCents(newRecords.map((record) => record.bargainElementCents));
+  const noWarnings: MergeWarningEntry[] = [];
+  const noSuperseded: Form3921Record[] = [];
+  const reconciled =
+    existing.length > 0
+      ? reconcileCrossBatchKind({
+          kind: "isoExercises",
+          existingCount: existing.length,
+          merged: [...existing, ...newRecords],
+          keptIncoming,
+        })
+      : {
+          records: newRecords,
+          added: newRecords.length,
+          keptIncoming,
+          supersededExisting: noSuperseded,
+          supersededIncoming: noSuperseded,
+          warnings: noWarnings,
+        };
+  const reconciledCents = sumSafeCents(reconciled.records.map((record) => record.bargainElementCents));
   const legacyReconciliation = existing.length === 0 && existingCents > 0;
-  const mergedCents = legacyReconciliation ? Math.max(existingCents, addedCents) : sumSafeCents([existingTotal, addedCents]);
+  const hasManualOverride = existing.length > 0 && existingCents > 0 && existingCents !== existingSum;
+  const mergedCents = legacyReconciliation
+    ? Math.max(existingCents, reconciledCents)
+    : hasManualOverride && reconciled.supersededExisting.length === 0
+      ? sumSafeCents([existingCents, ...reconciled.keptIncoming.map((record) => record.bargainElementCents)])
+      : reconciledCents;
   if (legacyReconciliation) {
     warnings.push({
       filename,
-      message: `New Form 3921 records report an ISO bargain element of ${formatUsd(addedCents)} while the return already has an un-itemized ISO bargain element of ${formatUsd(existingCents)}. Reconciled conservatively to ${formatUsd(mergedCents)} rather than double-counting; review Form 6251 line 2i against every Form 3921.`,
+      message: `New Form 3921 records report an ISO bargain element of ${formatUsd(reconciledCents)} while the return already has an un-itemized ISO bargain element of ${formatUsd(existingCents)}. Reconciled conservatively to ${formatUsd(mergedCents)} rather than double-counting; review Form 6251 line 2i against every Form 3921.`,
+    });
+  } else if (hasManualOverride && reconciled.supersededExisting.length > 0) {
+    warnings.push({
+      filename,
+      message: `Corrected Form 3921 records superseded prior exercise(s) while isoBargainElementCents (${formatUsd(existingCents)}) differed from the prior Form 3921 sum (${formatUsd(existingSum)}). Reconciled to ${formatUsd(mergedCents)}; review Form 6251 line 2i against every Form 3921.`,
     });
   }
-  const isoExercises = [...existing, ...newRecords].sort(isoKeyOrder);
-  return { isoBargainElementCents: mergedCents, isoExercises, added: newRecords.length, skipped, keptIncoming, warnings };
+  const unchangedExisting = reconciled.keptIncoming.length === 0 && reconciled.supersededExisting.length === 0;
+  const isoExercises = unchangedExisting ? existingRecords : [...reconciled.records].sort(isoKeyOrder);
+  return {
+    isoBargainElementCents: unchangedExisting ? existingTotal : mergedCents,
+    isoExercises,
+    added: reconciled.added,
+    skipped,
+    keptIncoming: reconciled.keptIncoming,
+    warnings: [...warnings, ...reconciled.warnings],
+    lifecycleWarnings: reconciled.warnings,
+  };
 }

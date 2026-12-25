@@ -257,6 +257,65 @@ export function canUnambiguouslySupersede(original: ScopeKey, corrected: ScopeKe
   return scopesCompatible(original, corrected) && (original.account !== null || corrected.account === null);
 }
 
+export interface EventDateKey {
+  dateGranted?: string;
+  dateExercised?: string;
+}
+
+export function form3921DatesCompatible(original: EventDateKey, corrected: EventDateKey): boolean {
+  const og = original.dateGranted?.trim() || undefined;
+  const cg = corrected.dateGranted?.trim() || undefined;
+  if (og !== undefined && cg !== undefined && og !== cg) return false;
+  const oe = original.dateExercised?.trim() || undefined;
+  const ce = corrected.dateExercised?.trim() || undefined;
+  if (oe !== undefined && ce !== undefined && oe !== ce) return false;
+  return true;
+}
+
+export interface EventScopedCandidate<T> {
+  record: T;
+  scope: ScopeKey;
+  dates: EventDateKey;
+  matched: boolean;
+}
+
+interface EventScopedResolution<T> {
+  superseded: Set<T>;
+  accountScopedAmbiguous: Set<T>;
+  multiMatchAmbiguous: Set<T>;
+}
+
+export function resolveEventScopedSupersession<T>(
+  normals: readonly EventScopedCandidate<T>[],
+  corrected: readonly EventScopedCandidate<T>[],
+): EventScopedResolution<T> {
+  const superseded = new Set<T>();
+  const accountScopedAmbiguous = new Set<T>();
+  const multiMatchAmbiguous = new Set<T>();
+  for (const corr of corrected) {
+    if (corr.matched) continue;
+    const compat = normals.filter((orig) => scopesCompatible(orig.scope, corr.scope) && form3921DatesCompatible(orig.dates, corr.dates));
+    if (compat.length === 0) continue;
+    const strong = compat.filter((orig) => scopesStronglyMatch(orig.scope, corr.scope));
+    const pool = strong.length > 0 ? strong : compat;
+    const [singlePool] = pool;
+    if (pool.length === 1 && singlePool) {
+      if (scopesStronglyMatch(singlePool.scope, corr.scope) || canUnambiguouslySupersede(singlePool.scope, corr.scope)) {
+        superseded.add(singlePool.record);
+      } else {
+        accountScopedAmbiguous.add(singlePool.record);
+      }
+      continue;
+    }
+    for (const orig of pool) multiMatchAmbiguous.add(orig.record);
+  }
+  for (const record of superseded) {
+    accountScopedAmbiguous.delete(record);
+    multiMatchAmbiguous.delete(record);
+  }
+  return { superseded, accountScopedAmbiguous, multiMatchAmbiguous };
+}
+
 const SUPERSEDED_ORIGINAL_MARKERS: readonly RegExp[] = [
   /\bsuperseded\s+by\s+(?:a\s+|the\s+)?(?:later\s+)?corrected\b/i,
   /\boriginal\s+statement\b[^\n]*\bsuperseded\b/i,
