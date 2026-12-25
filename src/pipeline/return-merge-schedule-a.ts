@@ -1,5 +1,6 @@
 import { sumSafeCents } from "../tax/core/money.js";
 import {
+  Form2210InputSchema,
   Form8606InputSchema,
   type ScheduleAInput,
   ScheduleAInputSchema,
@@ -186,7 +187,7 @@ const CARRYFORWARD_SCALARS = [
 ] as const;
 
 export type CarryforwardMergeKind =
-  "scalar_positive" | "adopt_if_absent" | "form8606_basis" | "nol_carryforward" | "carryover_ledger" | "ftc_vintages";
+  "scalar_positive" | "form2210_fields" | "form8606_basis" | "nol_carryforward" | "carryover_ledger" | "ftc_vintages";
 
 export const CARRYFORWARD_FIELD_REGISTRY = {
   priorShortTermLossCarryforwardCents: "scalar_positive",
@@ -194,7 +195,7 @@ export const CARRYFORWARD_FIELD_REGISTRY = {
   priorQbiLossCarryforwardCents: "scalar_positive",
   priorQbiSstbLossCarryforwardCents: "scalar_positive",
   priorYearAmtCreditCents: "scalar_positive",
-  form2210: "adopt_if_absent",
+  form2210: "form2210_fields",
   form8606: "form8606_basis",
   spouseForm8606: "form8606_basis",
   nolCarryforward: "nol_carryforward",
@@ -203,6 +204,33 @@ export const CARRYFORWARD_FIELD_REGISTRY = {
 } as const satisfies Record<string, CarryforwardMergeKind>;
 
 export type CarryforwardFieldKey = keyof typeof CARRYFORWARD_FIELD_REGISTRY;
+
+type Form2210Draft = Partial<NonNullable<TaxReturnInputDraft["form2210"]>>;
+type CarryforwardDraft = Omit<Partial<TaxReturnInputDraft>, "form2210"> & { form2210?: Form2210Draft };
+
+const FORM_2210_FIELDS = [
+  "priorYearTaxCents",
+  "priorYearAgiCents",
+  "priorYearFilingStatus",
+  "priorYearJointTaxAllocationRatio",
+  "priorYearSpouseSeparateTaxCents",
+  "quarterlyEstimatedPaymentsCents",
+  "quarterlyWithholdingCents",
+  "annualizedTaxCents",
+  "quarterlyAnnualizedIncomeCents",
+  "letIrsCalculatePenalty",
+  "penaltyTiming",
+] as const satisfies readonly (keyof Form2210Draft)[];
+
+function assertForm2210FieldsExhaustive(): void {
+  const schemaKeys = Object.keys(Form2210InputSchema.shape).sort((a, b) => a.localeCompare(b));
+  const fieldKeys = [...FORM_2210_FIELDS].sort((a, b) => a.localeCompare(b));
+  if (schemaKeys.length !== fieldKeys.length || schemaKeys.some((key, index) => key !== fieldKeys[index])) {
+    throw new Error("FORM_2210_FIELDS does not match Form2210InputSchema.shape");
+  }
+}
+
+assertForm2210FieldsExhaustive();
 
 function hasCarryoverLedger(ledger: TaxReturnInputDraft["carryoverLedger"]): boolean {
   return ledger !== undefined && (ledger.entries.length > 0 || ledger.expectedDocuments.length > 0 || ledger.warnings.length > 0);
@@ -218,16 +246,36 @@ function mergeForm8606Basis(
   return incomingBasis > 0 && (existing.priorBasisCents ?? 0) === 0 ? { ...existing, priorBasisCents: incomingBasis } : undefined;
 }
 
+function copyMissingForm2210Field<K extends keyof Form2210Draft>(target: Form2210Draft, source: Form2210Draft, key: K): boolean {
+  const value = source[key];
+  if (value === undefined || target[key] !== undefined) return false;
+  target[key] = structuredClone(value);
+  return true;
+}
+
+function mergeForm2210(existing: Form2210Draft | undefined, incoming: Form2210Draft | undefined): Form2210Draft | undefined {
+  if (!incoming) return undefined;
+  const next: Form2210Draft = existing === undefined ? {} : structuredClone(existing);
+  let changed = false;
+  for (const field of FORM_2210_FIELDS) {
+    if (copyMissingForm2210Field(next, incoming, field)) changed = true;
+  }
+  return changed ? next : undefined;
+}
+
 export function mergeCarryforwardFields(
   existing: Partial<TaxReturnInputDraft>,
   incoming: Partial<TaxReturnInputDraft>,
-): Partial<TaxReturnInputDraft> {
-  const next: Partial<TaxReturnInputDraft> = {};
+): Partial<TaxReturnInputDraft>;
+export function mergeCarryforwardFields(existing: CarryforwardDraft, incoming: CarryforwardDraft): CarryforwardDraft;
+export function mergeCarryforwardFields(existing: CarryforwardDraft, incoming: CarryforwardDraft): CarryforwardDraft {
+  const next: CarryforwardDraft = {};
   for (const field of CARRYFORWARD_SCALARS) {
     const value = incoming[field];
     if (typeof value === "number" && value > 0 && (existing[field] ?? 0) === 0) next[field] = value;
   }
-  if (incoming.form2210 && existing.form2210 === undefined) next.form2210 = incoming.form2210;
+  const form2210 = mergeForm2210(existing.form2210, incoming.form2210);
+  if (form2210) next.form2210 = form2210;
   const form8606 = mergeForm8606Basis(existing.form8606, incoming.form8606);
   if (form8606) next.form8606 = form8606;
   const spouseForm8606 = mergeForm8606Basis(existing.spouseForm8606, incoming.spouseForm8606);
@@ -277,13 +325,42 @@ export function mergeFileKeys(
   return { fileKeys, uploadMap, filesAdded: fileKeys.length - existing.length };
 }
 
-export function extractCarryforwardDraft(raw: Readonly<Record<string, unknown>>): Partial<TaxReturnInputDraft> {
-  const out: Partial<TaxReturnInputDraft> = {};
+function parseForm2210(value: unknown): Form2210Draft | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  const out: Form2210Draft = {};
+  const read = <K extends keyof Form2210Draft>(
+    key: K,
+    schema: { safeParse(v: unknown): { success: true; data: Form2210Draft[K] } | { success: false } },
+  ): void => {
+    if (!(key in value)) return;
+    const raw: unknown = Reflect.get(value, key);
+    if (raw === undefined) return;
+    const parsed = schema.safeParse(raw);
+    if (parsed.success && parsed.data !== undefined) out[key] = structuredClone(parsed.data);
+  };
+  const s = Form2210InputSchema.shape;
+  read("priorYearTaxCents", s.priorYearTaxCents);
+  read("priorYearAgiCents", s.priorYearAgiCents);
+  read("priorYearFilingStatus", s.priorYearFilingStatus);
+  read("priorYearJointTaxAllocationRatio", s.priorYearJointTaxAllocationRatio);
+  read("priorYearSpouseSeparateTaxCents", s.priorYearSpouseSeparateTaxCents);
+  read("quarterlyEstimatedPaymentsCents", s.quarterlyEstimatedPaymentsCents);
+  read("quarterlyWithholdingCents", s.quarterlyWithholdingCents);
+  read("annualizedTaxCents", s.annualizedTaxCents);
+  read("quarterlyAnnualizedIncomeCents", s.quarterlyAnnualizedIncomeCents);
+  read("letIrsCalculatePenalty", s.letIrsCalculatePenalty);
+  read("penaltyTiming", s.penaltyTiming);
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+export function extractCarryforwardDraft(raw: Readonly<Record<string, unknown>>): CarryforwardDraft {
+  const out: CarryforwardDraft = {};
   for (const field of CARRYFORWARD_SCALARS) {
     const value = raw[field];
     if (typeof value === "number") out[field] = value;
   }
-  if (raw.form2210 !== undefined) out.form2210 = { priorYearTaxCents: 0 };
+  const form2210 = parseForm2210(raw.form2210);
+  if (form2210) out.form2210 = form2210;
   const form8606 = parseForm8606(raw.form8606);
   if (form8606) out.form8606 = form8606;
   const spouseForm8606 = parseForm8606(raw.spouseForm8606);

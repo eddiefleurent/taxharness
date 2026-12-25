@@ -831,6 +831,7 @@ function verifyAdditionalReadinessCodes(): number {
       employer: "Synthetic Employer",
       box1WagesCents: 6_000_000,
       box2FedWithheldCents: 2_000_000,
+      box3SsWagesCents: 6_000_000,
       state: "NC",
       box16StateWagesCents: 6_000_000,
       box17StateWithheldCents: 200_000,
@@ -1319,6 +1320,7 @@ function verifyAdditionalReadinessCodes(): number {
     employer: "Synthetic Employer",
     box1WagesCents: 6_000_000,
     box2FedWithheldCents: 800_000,
+    box3SsWagesCents: 6_000_000,
     state: "NC",
     box16StateWagesCents: 6_000_000,
     box17StateWithheldCents: 200_000,
@@ -1365,6 +1367,15 @@ function verifyAdditionalReadinessCodes(): number {
       },
     },
     {
+      label: "IA local surtax missing with positive taxable income",
+      expectedCode: "IA_LOCAL_SURTAX_NOT_INCLUDED",
+      draft: {
+        ...cleanBase(),
+        state: "IA",
+        w2s: [baseW2({ state: "IA" })],
+      },
+    },
+    {
       label: "WA capital gains excise tax unconfirmed",
       expectedCode: "WA_CAPITAL_GAINS_EXCISE_TAX",
       draft: {
@@ -1395,7 +1406,7 @@ function verifyAdditionalReadinessCodes(): number {
     assert.equal(gate.ok, false, `${label}: export gate must block`);
     checks++;
   }
-  for (const state of ["MD", "IN", "OR"] as const) {
+  for (const state of ["MD", "IN", "IA", "OR"] as const) {
     const zeroTaxableDraft: TaxReturnInputDraft = {
       ...cleanBase(),
       state,
@@ -1408,6 +1419,7 @@ function verifyAdditionalReadinessCodes(): number {
         (r) =>
           r.code === "MD_LOCAL_INCOME_TAX_NOT_INCLUDED" ||
           r.code === "IN_COUNTY_INCOME_TAX_NOT_INCLUDED" ||
+          r.code === "IA_LOCAL_SURTAX_NOT_INCLUDED" ||
           r.code === "OR_LOCAL_TAX_NOT_INCLUDED",
       ),
       `${state} zero taxable income must not trigger local tax block`,
@@ -2033,6 +2045,51 @@ function verifyAdditionalReadinessCodes(): number {
           mortgagePreDec2017Grandfathered: true,
           mortgageAverageBalanceCents: 90_000_000,
         },
+      },
+    },
+    {
+      label: "ISO exercises bargain element mismatch",
+      expectedCode: "ISO_EXERCISES_BARGAIN_ELEMENT_MISMATCH",
+      draft: {
+        ...cleanBase(),
+        isoBargainElementCents: 2_500_000,
+        isoExercises: [
+          {
+            id: "iso-mismatch",
+            corporation: "Acme Corp",
+            exercisePricePerShareMicros: 10_000_000,
+            fmvPerShareAtExerciseMicros: 30_000_000,
+            sharesTransferred: 1_000,
+            bargainElementCents: 2_000_000,
+          },
+        ],
+      },
+    },
+    {
+      label: "ISO exercises incomplete prices",
+      expectedCode: "ISO_EXERCISES_INCOMPLETE_PRICES",
+      draft: {
+        ...cleanBase(),
+        isoExercises: [
+          {
+            id: "iso-incomplete",
+            corporation: "Acme Corp",
+            exercisePricePerShareMicros: 0,
+            fmvPerShareAtExerciseMicros: 0,
+            sharesTransferred: 500,
+            bargainElementCents: 0,
+            pricesIncomplete: true,
+          },
+        ],
+      },
+    },
+    {
+      label: "W-2 Box 3 missing with Schedule SE tax",
+      expectedCode: "W2_BOX3_MISSING_WITH_SE_TAX",
+      draft: {
+        ...cleanBase(),
+        w2s: [baseW2({ box2FedWithheldCents: 2_000_000, box3SsWagesCents: 0 })],
+        scheduleCNetProfitCents: 2_000_000,
       },
     },
   ];

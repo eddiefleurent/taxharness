@@ -29,6 +29,7 @@ function cleanBase(taxYear: TaxYear, overrides: Partial<TaxReturnInputDraft> = {
         state: "NC",
         box1WagesCents: d(400_000),
         box2FedWithheldCents: d(250_000),
+        box3SsWagesCents: d(147_000),
         box16StateWagesCents: d(400_000),
         box17StateWithheldCents: d(25_000),
       },

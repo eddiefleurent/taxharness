@@ -429,8 +429,6 @@ describe("form collection expansion and double-count guards", () => {
     const advisoryCodes = [
       "FORM_1098_MORTGAGE_LIMIT_REVIEW",
       "FORM_1098_SCHEDULE_A_MISMATCH",
-      "ISO_EXERCISES_BARGAIN_ELEMENT_MISMATCH",
-      "ISO_EXERCISES_INCOMPLETE_PRICES",
       "FORM_1099C_MIXED_BANKRUPTCY_CODES",
       "FORM_1099C_INSOLVENCY_REVIEW",
       "FORM_1099C_FORM_982_MISMATCH",
@@ -441,6 +439,9 @@ describe("form collection expansion and double-count guards", () => {
     ];
     for (const code of advisoryCodes) {
       expect(warningReadinessPolicy(code)?.disposition, code).toBe("advisory");
+    }
+    for (const code of ["ISO_EXERCISES_BARGAIN_ELEMENT_MISMATCH", "ISO_EXERCISES_INCOMPLETE_PRICES"]) {
+      expect(warningReadinessPolicy(code)?.disposition, code).toBe("confirmable");
     }
   });
 

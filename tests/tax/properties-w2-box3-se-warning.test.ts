@@ -3,6 +3,7 @@ import { d } from "../../src/tax/core/index.js";
 import { TAX_PARAMS } from "../../src/tax/core/params.js";
 import { warningReadinessPolicy } from "../../src/tax/core/warning-readiness-policy.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import { filingReadiness } from "../../src/tax/filing-readiness.js";
 import { runProperty } from "../helpers/property-harness.js";
 
 function seNetCents(profitCents: number): number {
@@ -10,8 +11,8 @@ function seNetCents(profitCents: number): number {
   return raw >= 40_000 ? raw : 0;
 }
 
-describe("W-2 Box 3 missing advisory warning with Schedule SE tax", () => {
-  it("property: fires advisory W2_BOX3_MISSING_WITH_SE_TAX iff included W-2 has Box 1 > 0, Box 3 == 0, and owner SE OASDI base > 0", () => {
+describe("W-2 Box 3 missing confirmable warning with Schedule SE tax", () => {
+  it("property: fires confirmable W2_BOX3_MISSING_WITH_SE_TAX iff included W-2 has Box 1 > 0, Box 3 == 0, and owner SE OASDI base > 0", () => {
     runProperty({
       name: "W-2 Box 3 blank/zero with positive Schedule SE OASDI base",
       runs: 150,
@@ -35,38 +36,45 @@ describe("W-2 Box 3 missing advisory warning with Schedule SE tax", () => {
         return { taxYear, filingStatus, oasdiBase, primaryBox1, primaryBox3, primarySchC, spouseSchC };
       },
       check: ({ taxYear, filingStatus, oasdiBase, primaryBox1, primaryBox3, primarySchC }) => {
-        const result = calculateReturn({
+        const draft = {
           taxYear,
           filingStatus,
-          state: "TX",
-          roundingMode: "cents",
+          state: "TX" as const,
+          roundingMode: "cents" as const,
           w2s: [
             {
               id: "w2-p",
               employer: "Example Co",
-              owner: "primary",
+              owner: "primary" as const,
               box1WagesCents: primaryBox1,
               box2FedWithheldCents: 0,
               box3SsWagesCents: primaryBox3,
             },
           ],
-          scheduleCOwner: "primary",
+          scheduleCOwner: "primary" as const,
           scheduleCNetProfitCents: primarySchC,
-        });
+        };
+        const result = calculateReturn(draft);
         const primaryOasdiBase = Math.min(seNetCents(primarySchC), Math.max(0, oasdiBase - primaryBox3));
         const shouldWarn = primaryBox1 > 0 && primaryBox3 === 0 && primaryOasdiBase > 0;
         const warns = result.warnings.filter((w) => w.code === "W2_BOX3_MISSING_WITH_SE_TAX");
         expect(warns.length > 0).toBe(shouldWarn);
         expect(result.invariants).toEqual([]);
+        const readiness = filingReadiness(draft, result);
+        const reason = readiness.reasons.find((r) => r.code === "W2_BOX3_MISSING_WITH_SE_TAX");
+        expect(reason !== undefined).toBe(shouldWarn);
         if (shouldWarn) {
           expect(warns[0]?.target).toEqual({ group: "w2s", index: 0, field: "box3SsWagesCents" });
+          expect(reason?.confirmable).toBe(true);
+          const confirmed = filingReadiness({ ...draft, reviewedWarnings: ["W2_BOX3_MISSING_WITH_SE_TAX"] }, result);
+          expect(confirmed.reasons.some((r) => r.code === "W2_BOX3_MISSING_WITH_SE_TAX")).toBe(false);
         }
       },
     });
   });
 
-  it("is classified as advisory and does not trigger when only the other spouse has SE earnings", () => {
-    expect(warningReadinessPolicy("W2_BOX3_MISSING_WITH_SE_TAX")?.disposition).toBe("advisory");
+  it("is classified as confirmable and does not trigger when only the other spouse has SE earnings", () => {
+    expect(warningReadinessPolicy("W2_BOX3_MISSING_WITH_SE_TAX")?.disposition).toBe("confirmable");
     const mfjCrossOwner = calculateReturn({
       taxYear: 2025,
       filingStatus: "mfj",

@@ -13,6 +13,12 @@ import type {
   W2,
 } from "../../src/tax/core/schemas.js";
 import {
+  extendedEngineRecord,
+  extendedTaxInputPatch,
+  isExtendedKind,
+  projectExtended,
+} from "./conservation-oracle-extended.js";
+import {
   TAX_YEAR,
   add,
   clean,
@@ -37,7 +43,11 @@ export function wageParts(wages: number) {
   };
 }
 
+export const FORM_1098_PRINCIPAL_CENTS = 45_000_000;
+export const FORM_1098_PMI_CENTS = 120_000;
+
 export function engineRecord(o: Observation): EngineRecord {
+  if (isExtendedKind(o.kind)) return extendedEngineRecord({ ...o, kind: o.kind });
   switch (o.kind) {
     case "w2": return w2Record(o);
     case "1099_int": return intRecord(o);
@@ -56,7 +66,10 @@ export function engineRecord(o: Observation): EngineRecord {
     };
     case "form_1098": return {
       id: `oracle-${o.obsId}`, lender: o.party,
-      box1MortgageInterestCents: o.amountCents, box6PointsPaidCents: 30_050, box10PropertyTaxesCents: 250_049,
+      box1MortgageInterestCents: o.amountCents,
+      box2OutstandingPrincipalCents: FORM_1098_PRINCIPAL_CENTS,
+      box5MortgageInsurancePremiumsCents: FORM_1098_PMI_CENTS,
+      box6PointsPaidCents: 30_050, box10PropertyTaxesCents: 250_049,
     };
     case "1099_r": return form1099RRecord(o);
     case "1099_nec": return form1099NecRecord(o);
@@ -211,6 +224,7 @@ function canonicalDate(date: string | undefined): string | null {
 }
 
 export function project(kind: Kind, record: EngineRecord): string {
+  if (isExtendedKind(kind)) return projectExtended(kind, record);
   switch (kind) {
     case "w2": {
       if (!isW2(record)) throw new Error("expected W2 record");
@@ -292,7 +306,14 @@ export function project(kind: Kind, record: EngineRecord): string {
     case "form_1098": {
       if (!isForm1098(record)) throw new Error("expected Form1098Record");
       const f = record;
-      return JSON.stringify([f.lender, f.box1MortgageInterestCents, f.box6PointsPaidCents, f.box10PropertyTaxesCents]);
+      return JSON.stringify([
+        f.lender,
+        f.box1MortgageInterestCents,
+        f.box2OutstandingPrincipalCents ?? 0,
+        f.box5MortgageInsurancePremiumsCents ?? 0,
+        f.box6PointsPaidCents,
+        f.box10PropertyTaxesCents,
+      ]);
     }
     case "1099_r": {
       if (!isForm1099R(record)) throw new Error("expected Form1099R record");
@@ -418,12 +439,16 @@ export function supplementalTaxInput(kind: Kind, records: EngineRecord[]): Pick<
   const mortgages = kind === "form_1098" ? records.filter(isForm1098) : [];
   const w2s = kind === "w2" ? records.filter(isW2) : [];
   const stateWithheld = sumSafeCents(w2s.map((w) => w.box17StateWithheldCents));
+  const mortgageAverageBalanceCents = sumSafeCents(mortgages.map((f) => f.box2OutstandingPrincipalCents ?? 0));
+  const mortgageInsurancePremiumsCents = sumSafeCents(mortgages.map((f) => f.box5MortgageInsurancePremiumsCents ?? 0));
   const hasScheduleA = mortgages.length > 0 || stateWithheld > 0;
   return {
     isoBargainElementCents: sumSafeCents(iso.map((f) => f.bargainElementCents)),
     ...(hasScheduleA && {
       scheduleA: {
         mortgageInterestCents: sumSafeCents(mortgages.flatMap((f) => [f.box1MortgageInterestCents, f.box6PointsPaidCents])),
+        ...(mortgageAverageBalanceCents > 0 ? { mortgageAverageBalanceCents } : {}),
+        ...(mortgageInsurancePremiumsCents > 0 ? { mortgageInsurancePremiumsCents } : {}),
         realEstateTaxesCents: sumSafeCents(mortgages.map((f) => f.box10PropertyTaxesCents)),
         ...(stateWithheld > 0 ? { stateAndLocalTaxesCents: stateWithheld } : {}),
       },
@@ -431,11 +456,57 @@ export function supplementalTaxInput(kind: Kind, records: EngineRecord[]): Pick<
   };
 }
 
+const EXPECTED_SYNTHETIC_ENGINE_WARNINGS = new Set([
+  "FORM_1099SA_QUALIFIED_EXPENSES_UNCONFIRMED",
+]);
+
 export function nonAdvisoryWarnings<T extends { code: string }>(warnings: readonly T[]): T[] {
-  return warnings.filter((warning) => warningReadinessPolicy(warning.code)?.disposition !== "advisory");
+  return warnings.filter(
+    (warning) =>
+      warningReadinessPolicy(warning.code)?.disposition !== "advisory" &&
+      !EXPECTED_SYNTHETIC_ENGINE_WARNINGS.has(warning.code),
+  );
+}
+
+export function canonicalTaxSignature(result: ReturnType<typeof calculateReturn>): string {
+  const federal = {
+    ...result.federal,
+    ...(result.federal.scheduleK1Waterfall
+      ? {
+          scheduleK1Waterfall: {
+            ...result.federal.scheduleK1Waterfall,
+            rows: [...result.federal.scheduleK1Waterfall.rows]
+              .map(({ id: _id, ...row }) => row)
+              .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
+          },
+        }
+      : {}),
+    ...(result.federal.form8582
+      ? {
+          form8582: {
+            ...result.federal.form8582,
+            activities: [...result.federal.form8582.activities]
+              .map(({ id: _id, sourceIndex: _idx, ...activity }) => activity)
+              .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
+          },
+        }
+      : {}),
+    ...(result.federal.form8863
+      ? {
+          form8863: {
+            ...result.federal.form8863,
+            students: [...result.federal.form8863.students]
+              .map(({ id: _id, ...student }) => student)
+              .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
+          },
+        }
+      : {}),
+  };
+  return JSON.stringify({ federal, state: result.state });
 }
 
 export function taxOf(kind: Kind, records: EngineRecord[]): { signature: string; agiCents: number; totalTaxCents: number } {
+  const extendedPatch = isExtendedKind(kind) ? extendedTaxInputPatch(kind, records) : {};
   const input = {
     taxYear: TAX_YEAR,
     filingStatus: "mfj" as const,
@@ -448,6 +519,7 @@ export function taxOf(kind: Kind, records: EngineRecord[]): { signature: string;
     form1099Rs: kind === "1099_r" ? records.filter(isForm1099R) : [],
     form1099Necs: kind === "1099_nec" ? records.filter(isForm1099Nec) : [],
     form1099Miscs: kind === "1099_misc" ? records.filter(isForm1099Misc) : [],
+    ...extendedPatch,
     ...supplementalTaxInput(kind, records),
   };
   const result = calculateReturn(input);
@@ -455,14 +527,14 @@ export function taxOf(kind: Kind, records: EngineRecord[]): { signature: string;
     throw new Error(`oracle tax is not clean: ${JSON.stringify(result.invariants)} ${JSON.stringify(nonAdvisoryWarnings(result.warnings))}`);
   }
   return {
-    signature: JSON.stringify({ federal: result.federal, state: result.state }),
+    signature: canonicalTaxSignature(result),
     agiCents: result.federal.agiCents,
     totalTaxCents: result.federal.totalTaxCents,
   };
 }
 
 export function withId(record: EngineRecord, id: string): EngineRecord {
-  return { ...record, id };
+  return "id" in record ? { ...record, id } : record;
 }
 
 export function slots(counts: Map<string, number>, protos: Map<string, EngineRecord>): EngineRecord[] {

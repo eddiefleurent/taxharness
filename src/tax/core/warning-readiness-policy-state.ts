@@ -102,7 +102,14 @@ export const STATE_WARNING_READINESS_POLICY = {
   HI_PART_YEAR_CDCC_RESIDENCY_EXPENSES: ADVISORY,
   HI_PART_YEAR_LTCG_SOURCE_REVIEW: ADVISORY,
   HI_PENSION_CONTRIBUTORY_REVIEW: ADVISORY,
-  IA_LOCAL_SURTAX_NOT_INCLUDED: ADVISORY,
+  IA_LOCAL_SURTAX_NOT_INCLUDED: {
+    disposition: "blocking",
+    reason:
+      "Iowa school district and EMS surtax (Form IA 1040 line 19) is not included. Set iaSchoolDistrictSurtaxRate (e.g. 0.05 for 5%, or 0 if no surtax applies) or iaEmsSurtaxRate to calculate it.",
+    manualStep:
+      "Set iaSchoolDistrictSurtaxRate (including 0 when no surtax applies) or iaEmsSurtaxRate, or compute the surtax on Form IA 1040 line 19 before filing.",
+    requiresTaxableIncome: true,
+  },
   IA_MFS_ALTERNATE_TAX_COMBINED_INCOME: ADVISORY,
   ID_CTC_RESIDENCY_DAYS_REQUIRED: {
     disposition: "blocking",

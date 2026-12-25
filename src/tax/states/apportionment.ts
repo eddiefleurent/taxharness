@@ -9,6 +9,7 @@ import {
   buildNcLines,
   collectConfirmedOstcPtetStates,
   customOstcPresentation,
+  mergeApportionedStateWarnings,
   runPostOstcAdjustment,
   summarizeMultiStateReturns,
 } from "./apportionment-summary.js";
@@ -249,24 +250,17 @@ export function calculateApportionedStateReturns(
       -totalTaxCents,
       row.statutory?.paymentsAdjustmentCents ?? state.paymentsAdjustmentCents ?? 0,
     ]);
-    const excludedCodes = new Set(row.statutory?.excludeResidentWarningCodes ?? []);
-    const stateWarnings = state.warnings.filter(({ code }) => code !== "STATE_W2_STATE_MISMATCH" && !excludedCodes.has(code));
-    stateWarnings.push(...(row.statutory?.warnings ?? []), ...(ptetOstcWarnings.get(entry.state) ?? []));
-    if (state.status === "no_income_tax" && withholdingCents > 0) {
-      stateWarnings.push({
-        code: "STATE_WITHHOLDING_NO_INCOME_TAX",
-        message: `Verify ${entry.state} W-2 Box 17 withholding and confirm how to recover it.`,
-      });
-    }
-    if (otherStateTaxCreditCents > 0) {
-      const rev = otherStateTaxCredits.some((item) => item.reverseCredit);
-      stateWarnings.push({
-        code: "STATE_OTHER_STATE_TAX_CREDIT_ESTIMATE",
-        message: rev
-          ? `Estimated ${entry.state} reverse credit for income tax paid to ${creditStatesLabel(otherStateTaxCredits)}. Verify nonresident reverse-credit forms before filing.`
-          : `Estimated ${entry.state} credit for income tax paid to ${creditStatesLabel(otherStateTaxCredits)}. Verify resident-credit forms and state reciprocity rules before filing.`,
-      });
-    }
+    const stateWarnings = mergeApportionedStateWarnings(
+      entry,
+      state,
+      row.statutory?.warnings,
+      ptetOstcWarnings.get(entry.state),
+      otherStateTaxCreditCents,
+      otherStateTaxCredits,
+      sumSafeCents([row.ostcEligibleTaxCents, -otherStateTaxCreditCents]),
+      withholdingCents,
+      row.statutory?.excludeResidentWarningCodes,
+    );
     const presentation = buildStatePresentation(
       { ...row, state: postOstc.state, ...(postOstc.statutory ? { statutory: postOstc.statutory } : {}) },
       otherStateTaxCreditCents,

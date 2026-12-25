@@ -284,7 +284,9 @@ export function oracleApplyCarryforwards(
     const value = prev > 0 ? prev : next;
     if (value > 0) target[field] = value;
   }
-  if (existing.form2210 === undefined && incoming.form2210 !== undefined) target.form2210 = incoming.form2210;
+  if (incoming.form2210 !== undefined) {
+    target.form2210 = existing.form2210 === undefined ? incoming.form2210 : { ...incoming.form2210, ...existing.form2210 };
+  }
   for (const key of ["form8606", "spouseForm8606"] as const) {
     if (existing[key] === undefined && incoming[key] !== undefined) target[key] = incoming[key];
     else if ((existing[key]?.priorBasisCents ?? 0) === 0 && (incoming[key]?.priorBasisCents ?? 0) > 0) {

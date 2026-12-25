@@ -4,6 +4,7 @@ import { calculateReturn } from "../../src/tax/engine.js";
 import { filingReadiness } from "../../src/tax/filing-readiness.js";
 import {
   FOREIGN_QDCG_ANCHOR,
+  IA_SURTAX_ANCHOR,
   IN_COUNTY_ANCHOR,
   MCTMT_ZONE_ANCHOR,
   MD_COUNTY_ANCHOR,
@@ -28,6 +29,7 @@ function base(state: TaxReturnInputDraft["state"], overrides: Partial<TaxReturnI
         state: state ?? "NC",
         box1WagesCents: dollars(90_000),
         box2FedWithheldCents: dollars(25_000),
+        box3SsWagesCents: dollars(90_000),
         box16StateWagesCents: dollars(90_000),
         box17StateWithheldCents: dollars(3_000),
       },
@@ -60,6 +62,18 @@ describe("state and local tax blockers", () => {
     const after = readiness({ ...initial, inCounty: "Marion" });
     expect(after.gate.reasons.map((reason) => reason.code)).not.toContain("IN_COUNTY_INCOME_TAX_NOT_INCLUDED");
     expect(after.gate.status).toBe("ready");
+  });
+
+  it("an explicit IA surtax rate clears the IA local surtax draft blocker to ready", () => {
+    const initial = base("IA");
+    expect(readiness(initial).gate.status).toBe("draft");
+    expect(reasonCodes(initial)).toContain("IA_LOCAL_SURTAX_NOT_INCLUDED");
+    const afterZero = readiness({ ...initial, iaSchoolDistrictSurtaxRate: 0 });
+    expect(afterZero.gate.reasons.map((reason) => reason.code)).not.toContain("IA_LOCAL_SURTAX_NOT_INCLUDED");
+    expect(afterZero.gate.status).toBe("ready");
+    const afterEms = readiness({ ...initial, iaEmsSurtaxRate: 0.01 });
+    expect(afterEms.gate.reasons.map((reason) => reason.code)).not.toContain("IA_LOCAL_SURTAX_NOT_INCLUDED");
+    expect(afterEms.gate.status).toBe("ready");
   });
 
   it("an MCTMT zone clears the NY MCTMT zone review for self-employment income", () => {
@@ -107,11 +121,14 @@ describe("state and local tax blockers", () => {
 
   it("resolves every state-local blocker code to its field anchor", () => {
     const input = base("MD");
+    expect(warningAnchor("IA_LOCAL_SURTAX_NOT_INCLUDED", input)).toBe(IA_SURTAX_ANCHOR);
     expect(warningAnchor("MD_LOCAL_INCOME_TAX_NOT_INCLUDED", input)).toBe(MD_COUNTY_ANCHOR);
     expect(warningAnchor("IN_COUNTY_INCOME_TAX_NOT_INCLUDED", input)).toBe(IN_COUNTY_ANCHOR);
     expect(warningAnchor("NY_MCTMT_NOT_CALCULATED", input)).toBe(MCTMT_ZONE_ANCHOR);
     expect(warningAnchor("NY_MCTMT_ZONE_REVIEW", input)).toBe(MCTMT_ZONE_ANCHOR);
     expect(warningAnchor("FTC_FORM_1116_QDCG_ADJUSTMENT", input, { section: "review-section-tech" })).toBe(FOREIGN_QDCG_ANCHOR);
     expect(warningAnchor("SCHEDULE_D_RATE_GAIN_REVIEW", input)).toBe(SCHEDULE_D_RATE_GAIN_ANCHOR);
+    expect(warningAnchor("ISO_EXERCISES_BARGAIN_ELEMENT_MISMATCH", input)).toBe("review-section-tech");
+    expect(warningAnchor("ISO_EXERCISES_INCOMPLETE_PRICES", input)).toBe("review-section-tech");
   });
 });
