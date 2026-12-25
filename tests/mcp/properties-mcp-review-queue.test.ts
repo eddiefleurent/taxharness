@@ -7,7 +7,7 @@ import { syntheticHouseholds } from "../../scripts/dev/replay-parity.js";
 import { dispatchReasoningTool } from "../../src/mcp/core/reasoning-tools.js";
 import { type TaxReturnInput, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
-import { filingReadiness } from "../../src/tax/index.js";
+import { workspaceDocumentReadiness } from "../../src/ui/draft/return-state.js";
 import { buildReviewQueue } from "../../src/ui/review/review-queue.js";
 import { startHeadless } from "../helpers/mcp-headless-client.js";
 import { makeRandomReturn, runProperty } from "../helpers/property-harness.js";
@@ -40,7 +40,8 @@ function checkGaps(input: unknown): Gaps {
 
 function browserQueue(input: TaxReturnInput) {
   const result = calculateReturn(input);
-  return buildReviewQueue({ input, result, readiness: filingReadiness(input, result), openFindings: [], audit: [], importWarnings: [] });
+  const { readiness } = workspaceDocumentReadiness(input, result, input.state);
+  return buildReviewQueue({ input, result, readiness, openFindings: [], audit: [], importWarnings: [] });
 }
 
 const codesIn = (items: readonly { category: string; code?: string | undefined }[], ...categories: string[]): string[] =>

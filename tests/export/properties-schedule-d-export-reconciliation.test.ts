@@ -3,10 +3,13 @@ import { isScheduleDNotRequired, isScheduleDTriggered } from "../../src/export/f
 import { FORM_1040_FIELDS, mapForm1040Fields } from "../../src/export/federal/f1040-fields.js";
 import { mapScheduleDFields, SCHEDULE_D_FIELDS } from "../../src/export/federal/f1040sd-fields.js";
 import { FORM_8824_FIELDS, mapForm8824Fields } from "../../src/export/federal/f8824-fields.js";
+import { buildFilingPlan } from "../../src/export/filing-plan/filing-plan.js";
 import { buildPaperPacketAttachments } from "../../src/export/filing-plan/filing-plan-attachments.js";
 import { reconcileOfficialPdfFields } from "../../src/export/reconcile/runtime-reconcile.js";
+import { app } from "../../src/server/app.js";
 import { type RoundingMode, type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import { mirrorGroups, mirrorTrace, traceForRow } from "../../src/ui/shared/form-preview-model.js";
 import { runProperty } from "../helpers/property-harness.js";
 
 const d = (dollars: number) => dollars * 100;
@@ -216,5 +219,85 @@ describe("property: Schedule D export and Form 8824 Rev. Proc. 2005-14 reconcili
       const scheduleD = mapScheduleDFields(input, result);
       expect(() => reconcileOfficialPdfFields(input, result, { form1040, scheduleD }), testCase.name).not.toThrow();
     }
+  });
+
+  it("includes pass-through basis gains in Form 8949 preview and filing plan even without capitalLots", () => {
+    const draft = baseDraft({
+      sCorpBases: [
+        {
+          id: "sb",
+          entityName: "Alpha S-Corp",
+          beginningStockBasisCents: d(5_000),
+          distributionsCents: d(12_000),
+          stockHeldOverOneYear: false,
+        },
+      ],
+      partnershipBases: [
+        { id: "pb", entityName: "Beta LP", beginningBasisCents: d(3_000), distributionsCents: d(9_500), interestHeldOverOneYear: true },
+      ],
+    });
+    const input = TaxReturnInputSchema.parse(draft);
+    const result = calculateReturn(input);
+    expect(result.invariants).toEqual([]);
+
+    const plan = buildFilingPlan(input, result);
+    const capSection = plan.sections.find((s) => s.id === "capital_gains");
+    expect(capSection?.present).toBe(true);
+    expect(capSection?.items.find((item) => item.label === "Box C (1 lots) Proceeds")?.amountCents).toBe(d(7_000));
+    expect(capSection?.items.find((item) => item.label === "Box C Net gain/(loss)")?.amountCents).toBe(d(7_000));
+    expect(capSection?.items.find((item) => item.label === "Box F (1 lots) Proceeds")?.amountCents).toBe(d(6_500));
+    expect(capSection?.items.find((item) => item.label === "Box F Net gain/(loss)")?.amountCents).toBe(d(6_500));
+
+    const preview = mirrorGroups(result, input).find((g) => g.form === "Form 8949");
+    const boxCRow = preview?.entries.find((e) => e.label === "Page 1 · Part I · Box C total gain or loss");
+    const boxFRow = preview?.entries.find((e) => e.label === "Page 1 · Part II · Box F total gain or loss");
+    expect(boxCRow?.amountCents).toBe(d(7_000));
+    expect(boxFRow?.amountCents).toBe(d(6_500));
+
+    const traces = mirrorTrace(input, result);
+    const boxCTrace = boxCRow ? traceForRow(boxCRow, traces) : undefined;
+    const boxFTrace = boxFRow ? traceForRow(boxFRow, traces) : undefined;
+    expect(boxCTrace?.amountCents).toBe(d(7_000));
+    expect(boxCTrace?.given[0]?.source).toBe("input.sCorpBases");
+    expect(boxFTrace?.amountCents).toBe(d(6_500));
+    expect(boxFTrace?.given[0]?.source).toBe("input.partnershipBases");
+
+    const deferredGroups = mirrorGroups(result, input, undefined, { includeForm8949: false });
+    expect(deferredGroups.some((g) => g.form === "Form 8949")).toBe(true);
+  });
+
+  it("counts pass-through basis gain rows in the standalone Form 8949 PDF 50-sheet precheck and HTTP 413 payload", async () => {
+    const lots = Array.from({ length: 550 }, (_, index) => ({
+      id: `lot-${index}`,
+      source: "1099-b" as const,
+      broker: "Broker",
+      description: `LOT ${index}`,
+      term: "short" as const,
+      covered: false,
+      reportedOn1099B: false,
+      dateAcquired: "2025-01-10",
+      dateSold: "2025-06-15",
+      proceedsCents: d(100),
+      costBasisCents: d(90),
+    }));
+    const draft = baseDraft({
+      capitalLots: lots,
+      sCorpBases: [
+        {
+          id: "sb",
+          entityName: "Alpha S-Corp",
+          beginningStockBasisCents: d(5_000),
+          distributionsCents: d(12_000),
+          stockHeldOverOneYear: false,
+        },
+      ],
+    });
+    const response = await app.request("http://localhost/api/export/pdf?form=8949", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-taxharness-request": "1", origin: "http://localhost" },
+      body: JSON.stringify(draft),
+    });
+    expect(response.status).toBe(413);
+    expect(await response.json()).toMatchObject({ error: "too_many_form_8949_sheets", sheetCount: 51, maxSheets: 50 });
   });
 });

@@ -11,6 +11,40 @@ const MAX_CHUNKS_PER_LABEL = 4;
 const MAX_TOTAL_LABEL_CHARS = 32_768;
 const MAX_SANITIZED_ISSUES = 50;
 
+const NON_PII_STATUTORY_LABELS: ReadonlySet<string> = new Set([
+  "u.s. treasury",
+  "us treasury",
+  "united states treasury",
+  "u.s. department of the treasury",
+  "us department of the treasury",
+  "department of the treasury",
+  "treasury",
+  "treasury direct",
+  "treasurydirect",
+  "u.s. treasury direct",
+  "us treasury direct",
+  "u.s. obligations",
+  "us obligations",
+  "u.s. obligation",
+  "us obligation",
+  "u.s. government obligations",
+  "us government obligations",
+  "u.s. government obligation",
+  "us government obligation",
+  "u.s. government",
+  "us government",
+  "united states government",
+  "social security",
+  "social security administration",
+  "ssa",
+  "internal revenue service",
+  "irs",
+]);
+
+function isStatutoryPublicLabel(label: string): boolean {
+  return NON_PII_STATUTORY_LABELS.has(label.trim().toLowerCase().replace(/\s+/g, " "));
+}
+
 function isRecordValue(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -48,7 +82,7 @@ const PRIORITY_LABEL_KEYS: ReadonlySet<string> = new Set([
 
 function addLabelBounded(raw: string, out: Set<string>, budget: { chars: number }): void {
   const trimmed = raw.trim();
-  if (trimmed.length < 2) return;
+  if (trimmed.length < 2 || isStatutoryPublicLabel(trimmed)) return;
   for (const part of boundedLabelParts(trimmed)) {
     if (out.size >= MAX_COLLECTED_LABELS) return;
     if (out.has(part)) continue;
@@ -174,7 +208,7 @@ function escapeRegExp(text: string): string {
 export function createDiagnosticSanitizer(labels: readonly string[]): (message: string) => string {
   const expanded = new Set<string>();
   for (const label of labels) {
-    if (label.length === 0) continue;
+    if (label.length === 0 || isStatutoryPublicLabel(label)) continue;
     for (const part of boundedLabelParts(label)) expanded.add(part);
   }
   const unique: string[] = [];

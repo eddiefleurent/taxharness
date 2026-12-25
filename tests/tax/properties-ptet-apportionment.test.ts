@@ -197,8 +197,8 @@ describe("Centralized PTET sourced income alignment in shared apportionment", ()
     }
   });
 
-  it("aligns numerator and denominator across all 27 PTET add-back states for nonresident and part-year returns", () => {
-    expect(ADDBACK_STATES).toHaveLength(27);
+  it("aligns numerator and denominator across all 26 PTET add-back states for nonresident and part-year returns", () => {
+    expect(ADDBACK_STATES).toHaveLength(26);
     const k1Cents = 20_000_000;
     const wagesCents = 10_000_000;
     const ptetCents = 1_000_000;
@@ -324,16 +324,18 @@ describe("Centralized PTET sourced income alignment in shared apportionment", ()
     );
     expect(hiInactive.stateReturns?.find((r) => r.code === "HI")?.apportionmentRatio).toBe(0.5);
 
-    const alNone = calculateReturn(
-      makeNonresidentPtetDraft({
-        nrState: "AL",
-        homeWagesCents: 10_000_000,
-        k1Cents: 10_000_000,
-        entityPtetPaidCents: 1_000_000,
-        ownerCreditCents: 1_000_000,
-      }),
-    );
-    expect(alNone.stateReturns?.find((r) => r.code === "AL")?.apportionmentRatio).toBe(0.5);
+    for (const noneState of ["AL", "CT"] as const) {
+      const noneResult = calculateReturn(
+        makeNonresidentPtetDraft({
+          nrState: noneState,
+          homeWagesCents: 10_000_000,
+          k1Cents: 10_000_000,
+          entityPtetPaidCents: 1_000_000,
+          ownerCreditCents: 1_000_000,
+        }),
+      );
+      expect(noneResult.stateReturns?.find((r) => r.code === noneState)?.apportionmentRatio, `${noneState} ratio`).toBe(0.5);
+    }
   });
 
   it("does not generate a negative Form 502SU hh adjustment when MD PTET add-back crosses an exemption cliff", () => {

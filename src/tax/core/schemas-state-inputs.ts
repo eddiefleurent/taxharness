@@ -125,6 +125,9 @@ export const STATE_ADJUSTMENT_INPUT_FIELDS = {
   inNonresidentWorkCounty: InCountySchema.optional().describe(
     "Indiana county of principal employment on January 1 for Form IT-40PNR nonresident county income tax.",
   ),
+  inRentPaidCents: NonNegativeCentsSchema.optional().describe(
+    "Indiana principal residence rent paid in integer cents for Form IT-40 Schedule 2 Line 1 renter's deduction (up to $3,000; $1,500 if MFS; Ind. Code § 6-3-2-6).",
+  ),
   iaSchoolDistrictCode: z
     .string()
     .trim()

@@ -97,8 +97,8 @@ describe("UI and MCP parity replay over synthetic households", () => {
     expect(missing.discrepancies).toEqual([]);
     expect(missing.ui.readinessStatus).toBe("draft");
     expect(missing.mcp.readinessStatus).toBe("draft");
-    expect(missing.ui.blockerCodes).toEqual(["FORM_8615_PARENT_INFO_MISSING"]);
-    expect(missing.mcp.blockerCodes).toEqual(["FORM_8615_PARENT_INFO_MISSING"]);
+    expect(missing.ui.blockerCodes).toEqual(["FORM_8615_PARENT_INFO_MISSING", "FORM_8615_PARENT_INFO_REQUIRED"]);
+    expect(missing.mcp.blockerCodes).toEqual(["FORM_8615_PARENT_INFO_MISSING", "FORM_8615_PARENT_INFO_REQUIRED"]);
     expect(missing.ui.filingPlan.blockingCodes).toContain("FORM_8615_PARENT_INFO_MISSING");
     expect(missing.ui.filingPlan.readyToFile).toBe(false);
     expect(missing.mcp.filingPlan.readyToFile).toBe(false);

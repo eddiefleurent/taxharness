@@ -1,8 +1,14 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { beforeAll, describe, expect, it } from "vitest";
-import { enumerateCliffTasks, mergeCliffReports, runCliffShardTask, sweepTaxCliffs } from "../../formal/states/cliff-catalog.js";
-import { runAsyncProperty } from "../helpers/property-harness.js";
+import {
+  enumerateCliffTasks,
+  mergeCliffReports,
+  resolveFormalWorkerCount,
+  runCliffShardTask,
+  sweepTaxCliffs,
+} from "../../formal/states/cliff-catalog.js";
+import { runAsyncProperty, runProperty } from "../helpers/property-harness.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -101,8 +107,113 @@ describe("formal check Bun worker sharding parity", () => {
     if (typeof sharded !== "object" || sharded === null) throw new Error("expected state tax report object");
     expect(Reflect.get(sharded, "schedulesChecked")).toBeGreaterThanOrEqual(42);
     expect(Reflect.get(sharded, "noIncomeTaxCases")).toBeGreaterThanOrEqual(116);
-    expect(Reflect.get(sharded, "apportionmentChecks")).toBeGreaterThanOrEqual(29_799);
+    expect(Reflect.get(sharded, "apportionmentChecks")).toBeGreaterThanOrEqual(30_800);
   }, 120_000);
+
+  it("scales default worker count safely across core counts and enforces override bounds", () => {
+    const previousEnv = process.env.TAXHARNESS_FORMAL_WORKERS;
+    try {
+      delete process.env.TAXHARNESS_FORMAL_WORKERS;
+      expect(resolveFormalWorkerCount(16, 1)).toBe(1);
+      expect(resolveFormalWorkerCount(16, 2)).toBe(1);
+      expect(resolveFormalWorkerCount(16, 3)).toBe(2);
+      expect(resolveFormalWorkerCount(16, 4)).toBe(3);
+      expect(resolveFormalWorkerCount(16, 5)).toBe(4);
+      expect(resolveFormalWorkerCount(16, 32)).toBe(4);
+      expect(resolveFormalWorkerCount(-5, 8)).toBe(0);
+      expect(resolveFormalWorkerCount(Number.NaN, 8)).toBe(0);
+      expect(resolveFormalWorkerCount(16, Number.NaN)).toBe(1);
+      runProperty({
+        name: "formal worker count scaling bounds and monotonicity",
+        runs: 200,
+        baseSeed: 0x7a_40_01,
+        generate: (rng) => ({ taskCount: rng.int(0, 64), cpuCount: rng.int(1, 32), extraTasks: rng.int(0, 16), extraCpus: rng.int(0, 16) }),
+        check: ({ taskCount, cpuCount, extraTasks, extraCpus }) => {
+          const workers = resolveFormalWorkerCount(taskCount, cpuCount);
+          if (taskCount <= 1) {
+            expect(workers).toBe(taskCount);
+            return;
+          }
+          expect(workers).toBeGreaterThanOrEqual(1);
+          expect(workers).toBeLessThanOrEqual(4);
+          expect(workers).toBeLessThanOrEqual(taskCount);
+          if (cpuCount >= 2) {
+            expect(workers).toBeLessThan(cpuCount);
+          }
+          if (cpuCount >= 3 && taskCount >= 2) {
+            expect(workers).toBeGreaterThanOrEqual(2);
+          }
+          expect(resolveFormalWorkerCount(taskCount + extraTasks, cpuCount)).toBeGreaterThanOrEqual(workers);
+          expect(resolveFormalWorkerCount(taskCount, cpuCount + extraCpus)).toBeGreaterThanOrEqual(workers);
+        },
+      });
+      process.env.TAXHARNESS_FORMAL_WORKERS = "3";
+      expect(resolveFormalWorkerCount(16, 1)).toBe(3);
+      expect(resolveFormalWorkerCount(2, 16)).toBe(2);
+      process.env.TAXHARNESS_FORMAL_WORKERS = "1";
+      expect(resolveFormalWorkerCount(16, 16)).toBe(1);
+      process.env.TAXHARNESS_FORMAL_WORKERS = "999";
+      expect(resolveFormalWorkerCount(64, 4)).toBe(16);
+      process.env.TAXHARNESS_FORMAL_WORKERS = "3abc";
+      expect(resolveFormalWorkerCount(16, 1)).toBe(1);
+      process.env.TAXHARNESS_FORMAL_WORKERS = "0";
+      expect(resolveFormalWorkerCount(16, 4)).toBe(3);
+    } finally {
+      if (previousEnv === undefined) {
+        delete process.env.TAXHARNESS_FORMAL_WORKERS;
+      } else {
+        process.env.TAXHARNESS_FORMAL_WORKERS = previousEnv;
+      }
+    }
+  });
+
+  it("rejects deterministically without hanging when a pooled worker exits or throws", async () => {
+    const outcome = await runBunEval(
+      `
+        import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+        import { tmpdir } from "node:os";
+        import { join } from "node:path";
+        import { pathToFileURL } from "node:url";
+        import { runWorkerPool } from "./formal/states/cliff-catalog.ts";
+
+        const dir = mkdtempSync(join(tmpdir(), "taxharness-worker-pool-"));
+        try {
+          const errorWorker = join(dir, "error-worker.ts");
+          writeFileSync(
+            errorWorker,
+            'globalThis.addEventListener("message", (event) => { const { index } = event.data; globalThis.postMessage({ index, error: "boom-" + index }); });',
+          );
+          let errMsg = "";
+          try {
+            await runWorkerPool(pathToFileURL(errorWorker), [0, 1, 2], 2);
+          } catch (error) {
+            errMsg = error instanceof Error ? error.message : String(error);
+          }
+
+          const exitWorker = join(dir, "exit-worker.ts");
+          writeFileSync(
+            exitWorker,
+            'globalThis.addEventListener("message", () => { process.exit(0); });',
+          );
+          let exitMsg = "";
+          try {
+            await runWorkerPool(pathToFileURL(exitWorker), [0, 1], 2);
+          } catch (error) {
+            exitMsg = error instanceof Error ? error.message : String(error);
+          }
+
+          console.log(JSON.stringify({ errMsg, exitMsg }));
+        } finally {
+          rmSync(dir, { recursive: true, force: true });
+        }
+      `,
+      "2",
+    );
+    expect(outcome).toMatchObject({
+      errMsg: expect.stringMatching(/^boom-\d+$/),
+      exitMsg: expect.stringMatching(/Worker exited unexpectedly during task \d+/),
+    });
+  }, 30_000);
 
   it("fails apportionment oracle coverage gate with a clear error if any calculated state is omitted", async () => {
     const outcome = await runBunEval(

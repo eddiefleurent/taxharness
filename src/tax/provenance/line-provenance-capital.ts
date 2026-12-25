@@ -1,6 +1,45 @@
-import { partitionForm8949 } from "../form-8949-allocation.js";
+import { taxParamsFor } from "../core/params.js";
+import type { CapitalLot } from "../core/schemas.js";
+import {
+  allocateForm8949Lots,
+  FORM_8949_LONG_BOXES,
+  FORM_8949_ROWS_PER_PAGE,
+  FORM_8949_SHORT_BOXES,
+  form8949Lots,
+  sumColumns,
+} from "../form-8949-allocation.js";
 import { type Ctx, finish, formTrace, includedDivEntries } from "./line-provenance-support.js";
 import type { LineProvenance } from "./line-provenance-types.js";
+
+function passThroughBasisLot(term: "short" | "long", cents: number, taxYear: number): CapitalLot {
+  return {
+    id: `pass-through-basis-${term}`,
+    source: "1099-b",
+    broker: "Pass-through basis",
+    description: "Pass-through excess distribution / loan repayment gain",
+    term,
+    covered: false,
+    reportedOn1099B: false,
+    dateAcquired: "Various",
+    dateSold: `${taxYear}-12-31`,
+    proceedsCents: cents,
+    costBasisCents: 0,
+    washSaleDisallowedCents: 0,
+  };
+}
+
+function passThroughBasisSourceFor(fed: Ctx["fed"], term: "short" | "long"): string {
+  const loanChar = term === "long" ? "capital_long" : "capital_short";
+  const hasSCorp = (fed.form7203s ?? []).some(
+    (r) =>
+      (r.distributionGainCents > 0 && r.distributionGainTerm === term) ||
+      r.loans.some((l) => l.line34RepaymentGainCents > 0 && l.repaymentGainCharacter === loanChar),
+  );
+  const hasPartnership = (fed.partnershipBases ?? []).some((r) => r.section731GainCents > 0 && r.section731GainTerm === term);
+  return (
+    [hasSCorp ? "input.sCorpBases" : "", hasPartnership ? "input.partnershipBases" : ""].filter(Boolean).join(", ") || "input.sCorpBases"
+  );
+}
 
 export function buildForm8949AndScheduleD(ctx: Ctx): LineProvenance[] {
   const { input, fed } = ctx;
@@ -19,38 +58,67 @@ export function buildForm8949AndScheduleD(ctx: Ctx): LineProvenance[] {
   const part1Steps: string[] = [];
   const part2Steps: string[] = [];
 
-  if (input.capitalLots.length > 0) {
-    const { short, long } = partitionForm8949(input, fed.roundingMode);
-    for (const [part, pages, stepSink] of [
-      ["I", short, part1Steps],
-      ["II", long, part2Steps],
+  const passThroughLots: CapitalLot[] = [
+    ...((d.passThroughBasisShortTermGainCents ?? 0) > 0
+      ? [passThroughBasisLot("short", d.passThroughBasisShortTermGainCents ?? 0, input.taxYear)]
+      : []),
+    ...((d.passThroughBasisLongTermGainCents ?? 0) > 0
+      ? [passThroughBasisLot("long", d.passThroughBasisLongTermGainCents ?? 0, input.taxYear)]
+      : []),
+  ];
+  const passThroughLotSet = new Set<CapitalLot>(passThroughLots);
+
+  if (input.capitalLots.length > 0 || passThroughLots.length > 0) {
+    const includesSpouse = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true).includesSpouseWages;
+    const includedInput = includesSpouse ? input : { ...input, capitalLots: input.capitalLots.filter((lot) => lot.owner !== "spouse") };
+    const allocated = allocateForm8949Lots([...form8949Lots(includedInput, fed.roundingMode), ...passThroughLots], fed.roundingMode);
+    for (const [part, boxes, stepSink] of [
+      ["I", FORM_8949_SHORT_BOXES, part1Steps],
+      ["II", FORM_8949_LONG_BOXES, part2Steps],
     ] as const) {
-      pages.forEach(({ box, entries, totals }, index) => {
-        const pageLine = `Page ${index + 1} · Part ${part} · Box ${box}`;
-        const label = `${pageLine} total gain or loss`;
-        const scope = `f8949.${part}.${index + 1}.${box}`;
-        const t = formTrace(scope, "Form 8949", pageLine, label);
-        const facts = entries.map((entry, rowIdx) => {
-          const origIdx = resolveIndex(entry.lot.id, entry.lotIndex);
-          return t.fact(
-            `lot.${rowIdx + 1}`,
-            `Capital lot #${origIdx + 1}`,
-            `input.capitalLots[${origIdx}]`,
-            entry.amount.gainLossCents,
-            `Part ${part} Box ${box} gain or (loss)`,
+      let pageIndex = 0;
+      for (const box of boxes) {
+        const boxEntries = allocated.filter((entry) => entry.box === box);
+        for (let start = 0; start < boxEntries.length; start += FORM_8949_ROWS_PER_PAGE) {
+          const entries = boxEntries.slice(start, start + FORM_8949_ROWS_PER_PAGE);
+          const totals = sumColumns(entries.map(({ amount }) => amount));
+          const pageLine = `Page ${pageIndex + 1} · Part ${part} · Box ${box}`;
+          const label = `${pageLine} total gain or loss`;
+          const scope = `f8949.${part}.${pageIndex + 1}.${box}`;
+          const t = formTrace(scope, "Form 8949", pageLine, label);
+          const facts = entries.map((entry, rowIdx) => {
+            if (passThroughLotSet.has(entry.lot)) {
+              const source = passThroughBasisSourceFor(fed, entry.lot.term);
+              return t.fact(
+                `lot.${rowIdx + 1}`,
+                "Pass-through excess distribution / loan repayment gain",
+                source,
+                entry.amount.gainLossCents,
+                `Part ${part} Box ${box} gain (IRC §731(a) / §1368(b)(2) / §1367(b)(2))`,
+              );
+            }
+            const origIdx = resolveIndex(entry.lot.id, entry.lotIndex);
+            return t.fact(
+              `lot.${rowIdx + 1}`,
+              `Capital lot #${origIdx + 1}`,
+              `input.capitalLots[${origIdx}]`,
+              entry.amount.gainLossCents,
+              `Part ${part} Box ${box} gain or (loss)`,
+            );
+          });
+          const stepId = t.step(
+            "page-total",
+            `f8949.part${part}.box${box}`,
+            `Form 8949 Part ${part} Box ${box}; IRC §1001`,
+            `Sum Form 8949 Part ${part} Box ${box} lots on page ${pageIndex + 1}`,
+            facts,
+            totals.gainLossCents,
           );
-        });
-        const stepId = t.step(
-          "page-total",
-          `f8949.part${part}.box${box}`,
-          `Form 8949 Part ${part} Box ${box}; IRC §1001`,
-          `Sum Form 8949 Part ${part} Box ${box} lots on page ${index + 1}`,
-          facts,
-          totals.gainLossCents,
-        );
-        stepSink.push(stepId);
-        out.push(finish(ctx, t));
-      });
+          stepSink.push(stepId);
+          out.push(finish(ctx, t));
+          pageIndex += 1;
+        }
+      }
     }
   }
 

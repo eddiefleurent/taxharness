@@ -3,14 +3,8 @@ import { taxParamsFor } from "../../tax/core/params.js";
 import { computeScheduleCBusinessAmounts, type TaxReturnInput, type TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import { includedSsa1099s } from "../../tax/core/social-security.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import {
-  FILING_STATUS_LABELS,
-  form8949AdjustmentCents,
-  form8949Box,
-  form8949Lots,
-  individualBreakAmounts,
-  type ReportingBox,
-} from "../../tax/index.js";
+import { FILING_STATUS_LABELS, form8949AdjustmentCents, form8949Box, individualBreakAmounts, type ReportingBox } from "../../tax/index.js";
+import { scheduleDForm8949Lots } from "../federal/capital-form-amounts.js";
 import { parseExportInput } from "../parse-export-input.js";
 import { buildExtraFilingPlanSections } from "./filing-plan-sections-extra.js";
 import {
@@ -88,7 +82,7 @@ export function buildFilingPlanSections(
   });
 
   const parsedInput = preParsedInput ?? parseExportInput(input);
-  const lots = form8949Lots(parsedInput, result.federal.roundingMode);
+  const lots = scheduleDForm8949Lots(parsedInput, result.federal);
   const boxGroups = new Map<ReportingBox, typeof lots>();
   for (const lot of lots) {
     const box = form8949Box(lot);

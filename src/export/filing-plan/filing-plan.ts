@@ -19,6 +19,7 @@ import {
 import { buildFilingPlanSections, type FilingPlanSection } from "./filing-plan-sections.js";
 import { hasTxfRecords as computeHasTxfRecords } from "./filing-plan-txf.js";
 
+export { scheduleDForm8949Lots, scheduleDForm8949Pages } from "../federal/capital-form-amounts.js";
 export type { FilingOptionId, FilingOptionPlan, IrsMailingAddress } from "./filing-plan-data.js";
 export type { FilingPlanField, FilingPlanSection } from "./filing-plan-sections.js";
 export { describeTxfCoverage, type TxfCategoryId, type TxfCoverage } from "./filing-plan-txf.js";

@@ -411,5 +411,230 @@
       ]
     },
     "expected": { "vt.taxableIncomeCents": 4705000, "vt.totalTaxCents": 157600, "vt.refundCents": 62400 }
+  },
+  {
+    "id": "ma-form1-2026-mfj",
+    "sourceCitation": "Massachusetts DOR Form 1 Instruction Booklet (2026), Married Filing Jointly Personal Exemptions and 5% Tax Line, pages 12-18; https://www.mass.gov/orgs/massachusetts-department-of-revenue",
+    "taxYear": 2026,
+    "frozenAt": "2026-12-24",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "mfj",
+      "state": "MA",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "MA Employer",
+          "box1WagesCents": 11000000,
+          "box2FedWithheldCents": 0,
+          "state": "MA",
+          "box16StateWagesCents": 11000000,
+          "box17StateWithheldCents": 500000
+        }
+      ]
+    },
+    "expected": { "ma.taxableIncomeCents": 9920000, "ma.totalTaxCents": 496000, "ma.refundCents": 4000 }
+  },
+  {
+    "id": "me-1040me-2023-hoh",
+    "sourceCitation": "Maine Revenue Services Form 1040ME Instruction Booklet (2023), Head of Household Standard Deduction and Tax Rate Schedule, pages 10-16; https://www.maine.gov/revenue/tax-return-forms",
+    "taxYear": 2023,
+    "frozenAt": "2026-12-24",
+    "input": {
+      "taxYear": 2023,
+      "filingStatus": "hoh",
+      "state": "ME",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "ME Employer",
+          "box1WagesCents": 7500000,
+          "box2FedWithheldCents": 0,
+          "state": "ME",
+          "box16StateWagesCents": 7500000,
+          "box17StateWithheldCents": 350000
+        }
+      ]
+    },
+    "expected": { "me.taxableIncomeCents": 4950000, "me.totalTaxCents": 299200, "me.refundCents": 50800 }
+  },
+  {
+    "id": "nh-dp10-2022-single",
+    "sourceCitation": "New Hampshire DRA Form DP-10 Instructions (2022), Line 9 Interest and Dividends Tax at 5% Rate and $2,400 Exemption, pages 1-6; https://www.revenue.nh.gov/forms/2022/documents/dp-10-inst.pdf",
+    "taxYear": 2022,
+    "frozenAt": "2026-12-24",
+    "input": {
+      "taxYear": 2022,
+      "filingStatus": "single",
+      "state": "NH",
+      "roundingMode": "wholeDollar",
+      "form1099Ints": [
+        { "id": "i1", "owner": "primary", "payer": "Granite Bank", "box1InterestCents": 1000000, "box8TaxExemptInterestCents": 0 }
+      ]
+    },
+    "expected": { "nh.taxableIncomeCents": 760000, "nh.totalTaxCents": 38000, "nh.amountOwedCents": 38000 }
+  },
+  {
+    "id": "nh-dp10-2024-mfj-senior",
+    "sourceCitation": "New Hampshire DRA Form DP-10 Instructions (2024), Line 9 Interest and Dividends Tax at 3% Rate and Age 65+ Additional Exemptions, pages 1-6; https://www.revenue.nh.gov/forms/2024/documents/dp-10-inst.pdf",
+    "taxYear": 2024,
+    "frozenAt": "2026-12-24",
+    "input": {
+      "taxYear": 2024,
+      "filingStatus": "mfj",
+      "state": "NH",
+      "roundingMode": "wholeDollar",
+      "primaryAge": 66,
+      "spouseAge": 66,
+      "form1099Ints": [
+        { "id": "i1", "owner": "primary", "payer": "Granite Bank", "box1InterestCents": 1500000, "box8TaxExemptInterestCents": 0 }
+      ],
+      "form1099Divs": [
+        {
+          "id": "d1",
+          "owner": "primary",
+          "payer": "Index Fund",
+          "box1aOrdinaryDividendsCents": 500000,
+          "box1bQualifiedDividendsCents": 200000,
+          "box2aCapitalGainDistCents": 0
+        }
+      ]
+    },
+    "expected": { "nh.taxableIncomeCents": 1280000, "nh.totalTaxCents": 38400, "nh.amountOwedCents": 38400 }
+  },
+  {
+    "id": "ny-it201-2024-mfj-nyc-pension",
+    "sourceCitation": "New York DTF Form IT-201 Instructions (2024), Line 29 Pension Exclusion ($20,000) and Line 47 New York City Resident Tax, pages 20-38; https://www.tax.ny.gov/forms/income_cur_forms.htm",
+    "taxYear": 2024,
+    "frozenAt": "2026-12-24",
+    "input": {
+      "taxYear": 2024,
+      "filingStatus": "mfj",
+      "state": "NY",
+      "roundingMode": "wholeDollar",
+      "primaryAge": 65,
+      "spouseAge": 64,
+      "nyLocalResidency": { "nycFullYearResident": true },
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "NY Employer",
+          "box1WagesCents": 9000000,
+          "box2FedWithheldCents": 0,
+          "state": "NY",
+          "box16StateWagesCents": 9000000,
+          "box17StateWithheldCents": 700000
+        }
+      ],
+      "form1099Rs": [
+        {
+          "id": "r1",
+          "owner": "primary",
+          "payer": "NY Pension",
+          "box1GrossDistributionCents": 2500000,
+          "box2aTaxableAmountCents": 2500000,
+          "box7DistributionCode": "7"
+        }
+      ]
+    },
+    "expected": {
+      "ny.taxableIncomeCents": 7895000,
+      "ny.localTaxCents": 284200,
+      "ny.totalTaxCents": 685200,
+      "ny.refundableCreditsCents": 29300,
+      "ny.refundCents": 44100
+    }
+  },
+  {
+    "id": "pa-40-2024-qss-retirement",
+    "sourceCitation": "Pennsylvania DOR Form PA-40 Instruction Booklet (2024), Line 1a Compensation and Exempt Qualified Retirement Distributions, pages 10-18; https://www.pa.gov/agencies/revenue/forms-and-publications/pa-personal-income-tax-forms.html",
+    "taxYear": 2024,
+    "frozenAt": "2026-12-24",
+    "input": {
+      "taxYear": 2024,
+      "filingStatus": "mfj",
+      "qualifyingSurvivingSpouse": true,
+      "state": "PA",
+      "roundingMode": "wholeDollar",
+      "primaryAge": 65,
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "PA Employer",
+          "box1WagesCents": 6500000,
+          "box2FedWithheldCents": 0,
+          "state": "PA",
+          "box16StateWagesCents": 6500000,
+          "box17StateWithheldCents": 200000
+        }
+      ],
+      "form1099Rs": [
+        {
+          "id": "r1",
+          "owner": "primary",
+          "payer": "PA Plan",
+          "box1GrossDistributionCents": 2000000,
+          "box2aTaxableAmountCents": 2000000,
+          "box7DistributionCode": "7"
+        }
+      ]
+    },
+    "expected": { "pa.taxableIncomeCents": 6500000, "pa.totalTaxCents": 199600, "pa.refundCents": 400 }
+  },
+  {
+    "id": "ri-1040-2025-mfj",
+    "sourceCitation": "Rhode Island Division of Taxation Form RI-1040 Instruction Booklet (2025), Married Filing Jointly Standard Deduction and Tax Computation Worksheet, pages 10-16; https://tax.ri.gov/forms/individual-tax-forms/personal-income-tax-forms",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-24",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "mfj",
+      "state": "RI",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "RI Employer",
+          "box1WagesCents": 10000000,
+          "box2FedWithheldCents": 0,
+          "state": "RI",
+          "box16StateWagesCents": 10000000,
+          "box17StateWithheldCents": 350000
+        }
+      ]
+    },
+    "expected": { "ri.taxableIncomeCents": 6800000, "ri.totalTaxCents": 255100, "ri.refundCents": 94900 }
+  },
+  {
+    "id": "vt-in111-2022-mfs",
+    "sourceCitation": "Vermont Department of Taxes Form IN-111 Instruction Booklet (2022), Married Filing Separately Tax Rate Schedule, pages 10-16; https://tax.vermont.gov/individuals/income-tax",
+    "taxYear": 2022,
+    "frozenAt": "2026-12-24",
+    "input": {
+      "taxYear": 2022,
+      "filingStatus": "mfs",
+      "state": "VT",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "VT Employer",
+          "box1WagesCents": 6500000,
+          "box2FedWithheldCents": 0,
+          "state": "VT",
+          "box16StateWagesCents": 6500000,
+          "box17StateWithheldCents": 250000
+        }
+      ]
+    },
+    "expected": { "vt.taxableIncomeCents": 5400000, "vt.totalTaxCents": 241900, "vt.refundCents": 8100 }
   }
 ]

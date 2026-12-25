@@ -16,18 +16,14 @@ import {
   mapScheduleDFields,
   SCHEDULE_8812_FIELDS,
 } from "../../src/export/federal/irs-field-maps.js";
-import {
-  evaluateExportGate,
-  generateAmendmentPacket,
-  SUPPORTING_FORMS as EXPORT_SUPPORTING_FORMS,
-  type SupportingIrsFormKey,
-} from "../../src/export/index.js";
+import { evaluateExportReadiness, generateAmendmentPacket, SUPPORTING_FORMS as EXPORT_SUPPORTING_FORMS, type SupportingIrsFormKey } from "../../src/export/index.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { SUPPORTING_FORMS, warningReadinessPolicy } from "../../src/tax/index.js";
 import { PROVISIONAL_2026_PARAMS, type Provisional2026WarningCode } from "../../src/tax/states/provisional-params.js";
 import { type TaxReturnInput, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { defaultSyntheticStateTemplate } from "../../tests/helpers/synthetic-templates.js";
 import { CSV } from "../../tests/helpers/hardening-harness.js";
+import { verifyDivergenceParity } from "./check-divergence-parity.js";
 import { verifyRealWarningFixturesHttpGate } from "./real-warning-http-gate.js";
 
 const routes = [
@@ -650,7 +646,7 @@ async function verifySupportingFormsGate(): Promise<number> {
       assert.equal(entry.isRequired(simplifiedResult.federal), false, "Simplified 8829 fixture must not require Form 8829");
       assert.equal(result.federal.individualBreaks?.form8829?.method, "regular", "Explicit regular 8829 must resolve to regular");
       assert.equal(entry.isRequired(result.federal), true, "Regular 8829 fixture must trigger isRequired");
-      const gate = evaluateExportGate(parsed, result);
+      const gate = evaluateExportReadiness(parsed, result, { parsedInput: parsed });
       assert.equal(gate.ok, true, "Mapped regular 8829 must pass export gate");
     } else {
       assert.equal(entry.isRequired(result.federal), true, `Fixture for ${entry.formCode} must trigger isRequired`);
@@ -676,14 +672,6 @@ async function verifySupportingFormsGate(): Promise<number> {
         assert.equal(response.status, 422, `${entry.formCode} on ${path} must block with 422`);
         assert.equal(response.headers.get("X-TaxHarness-Readiness"), "draft", `${entry.formCode} on ${path} readiness`);
         assert.ok(reasonsHeader.split(",").includes(expectedCode), `${entry.formCode} on ${path} must report ${expectedCode}`);
-      } else if (
-        (entry.formCode === "6252" || entry.formCode === "8824") &&
-        path === "/api/export/txf"
-      ) {
-        const rawJson: unknown = await response.json();
-        const json = isRecord(rawJson) ? rawJson : null;
-        assert.equal(response.status, 422, `${entry.formCode} on ${path} fails downstream reconciliation rather than export gate`);
-        assert.equal(asStringField(json, "error"), "export_reconciliation_failed", `${entry.formCode} on ${path} must not fail with export_blocked_not_ready`);
       } else {
         assert.equal(response.status, 200, `${entry.formCode} on ${path} must pass with 200, got ${response.status}`);
         assert.equal(response.headers.get("X-TaxHarness-Readiness"), "ready", `${entry.formCode} on ${path} readiness`);
@@ -1065,6 +1053,7 @@ export async function verifyExportGate(): Promise<ExportGateReport> {
   combinations += await verifyProvisional2026ParamsHttpGate();
   combinations += await verifyRealWarningFixturesHttpGate(dynamicTemplateLoader, defaultSyntheticStateTemplate);
   combinations += await verifyAmendmentDualReturnGate();
+  combinations += await verifyDivergenceParity();
   return { combinations };
 }
 

@@ -78,6 +78,8 @@ const IN_SENIOR_LOW_INCOME_LIMIT: Record<FilingStatus, number> = { single: d(40_
 
 const IN_PROP_TAX_CAP: Record<FilingStatus, number> = { single: d(2_500), mfj: d(2_500), hoh: d(2_500), mfs: d(1_250) };
 
+const IN_RENTER_DEDUCTION_CAP: Record<FilingStatus, number> = { single: d(3_000), mfj: d(3_000), hoh: d(3_000), mfs: d(1_500) };
+
 const IN_PROP_TAX_WARNING: EngineWarning = {
   code: "IN_PROP_TAX_PRINCIPAL_RESIDENCE_CHECK",
   message:
@@ -99,6 +101,7 @@ export const IN_STATE_MODULE: StateModule<"IN"> = {
     const propertyTaxDeductionCents = math.line(
       Math.min(IN_PROP_TAX_CAP[input.filingStatus], Math.max(0, input.scheduleA?.realEstateTaxesCents ?? 0)),
     );
+    const renterDeductionCents = math.line(Math.min(IN_RENTER_DEDUCTION_CAP[input.filingStatus], Math.max(0, input.inRentPaidCents ?? 0)));
     const seniors = seniorCount(input);
     const deps = input.federalDependentCredits?.dependents ?? [];
     const childExemptionCents = sumSafeCents(
@@ -113,7 +116,7 @@ export const IN_STATE_MODULE: StateModule<"IN"> = {
       lowIncomeSeniorCents,
     ]);
     const subtraction = math.line(
-      sumSafeCents([treasuryCents, ssSubtractionCents, obbbTipsOvertimeCents, propertyTaxDeductionCents, allowance]),
+      sumSafeCents([treasuryCents, ssSubtractionCents, obbbTipsOvertimeCents, propertyTaxDeductionCents, renterDeductionCents, allowance]),
     );
     const taxableIncomeCents = taxableAfter(sumSafeCents([federal.agiCents, ptetAddbackCents]), subtraction);
     const rate = IN_RATE[input.taxYear];
@@ -150,6 +153,7 @@ export const IN_STATE_MODULE: StateModule<"IN"> = {
       lines: stateLines([
         ["1", "Federal AGI", federal.agiCents],
         ...(ptetAddbackCents > 0 ? [["PTET-ADD", "Indiana PTET federal deduction add-back", ptetAddbackCents] as const] : []),
+        ...(renterDeductionCents > 0 ? ([["Sch 2 1", "Renter's deduction", renterDeductionCents]] as const) : []),
         ["2", "Personal exemption and U.S. obligation subtraction", subtraction],
         ["3", "Indiana taxable income", taxableIncomeCents],
         ["4", rateLabel, localTaxCents !== undefined ? grossTaxCents : totalTaxCents],
@@ -170,8 +174,12 @@ export const IN_STATE_MODULE: StateModule<"IN"> = {
               ? Math.max(0, math.line(entry.stateSourceIncomeCents))
               : prorate(totalBaseCents);
           const inPropertyTaxDeductionCents = entry.residency === "part_year" ? propertyTaxDeductionCents : 0;
+          const inRenterDeductionCents = entry.residency === "part_year" ? renterDeductionCents : 0;
           const proratedExemptionCents = prorate(allowance);
-          const inTaxableCents = taxableAfter(inSourceCents, sumSafeCents([inPropertyTaxDeductionCents, proratedExemptionCents]));
+          const inTaxableCents = taxableAfter(
+            inSourceCents,
+            sumSafeCents([inPropertyTaxDeductionCents, inRenterDeductionCents, proratedExemptionCents]),
+          );
           const inGrossTaxCents = computeFlatTaxCents(inTaxableCents, rate, input.roundingMode);
           const effectiveCounty =
             entry.residency === "nonresident" ? input.inNonresidentWorkCounty : (input.inCounty ?? input.inNonresidentWorkCounty);
@@ -200,6 +208,7 @@ export const IN_STATE_MODULE: StateModule<"IN"> = {
             lines: stateLines([
               ["Sch A 37A", "Total income (Column A)", totalBaseCents],
               ["Sch A 37B", "Indiana-source income (Column B)", inSourceCents],
+              ...(inRenterDeductionCents > 0 ? ([["Sch C 1", "Renter's deduction", inRenterDeductionCents]] as const) : []),
               ...(inPropertyTaxDeductionCents > 0
                 ? ([["Sch C 2", "Homeowner's residential property tax deduction", inPropertyTaxDeductionCents]] as const)
                 : []),

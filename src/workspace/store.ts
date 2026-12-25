@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { chmodSync, type FSWatcher, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, unlinkSync, watch } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, posix, resolve, win32 } from "node:path";
 import { z } from "zod";
@@ -312,8 +312,7 @@ export function moveHead(ref: WorkspaceRef, expected: WorkspaceHead, next: Works
   withLock(ref, expected, () => writeHead(ref, next));
 }
 
-const CHECKOFF_FILE = "runner-checkoffs.json";
-const CHECKOFF_POLL_MS = 1_000;
+export const CHECKOFF_FILE = "runner-checkoffs.json";
 const MAX_CHECKOFF_ROWS = 2_000;
 
 const CheckoffHash = z.string().regex(/^[0-9a-z]{1,7}$/);
@@ -341,39 +340,4 @@ export function saveRunnerDelta(ref: WorkspaceRef, delta: z.infer<typeof RunnerD
     writeAtomicReplace(join(ref.dir, CHECKOFF_FILE), `${JSON.stringify(next)}\n`);
     return next;
   });
-}
-
-function openCheckoffWatcher(dir: string, onChange: () => void): FSWatcher | null {
-  try {
-    const watcher = watch(dir, (_event, filename) => {
-      if (filename === null || filename === CHECKOFF_FILE) onChange();
-    });
-    watcher.on("error", () => watcher.close());
-    return watcher;
-  } catch {
-    return null;
-  }
-}
-
-export function watchRunnerCheckoffs(ref: WorkspaceRef, onChange: () => void): () => void {
-  const snapshot = () => {
-    try {
-      return JSON.stringify(readRunnerCheckoffs(ref));
-    } catch {
-      return null;
-    }
-  };
-  let last = snapshot();
-  const check = () => {
-    const next = snapshot();
-    if (next === null || next === last) return;
-    last = next;
-    onChange();
-  };
-  const watcher = openCheckoffWatcher(ref.dir, check);
-  const poll = setInterval(check, CHECKOFF_POLL_MS);
-  return () => {
-    clearInterval(poll);
-    watcher?.close();
-  };
 }

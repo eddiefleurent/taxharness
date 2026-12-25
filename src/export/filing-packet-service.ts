@@ -43,17 +43,17 @@ export async function renderFullFilingPacketPdf(
 ): Promise<RenderFullFilingPacketResult> {
   const supportedYear = hasOfficialAcroFormTemplates(input.taxYear);
   const transferSheetOnly = options.mode === "transfer-sheet" || !supportedYear;
-  const sheetCount = countForm8949Sheets(input);
-  const tooMany8949 = (): RenderFullFilingPacketError => ({
+  const result = calculateReturn(input);
+  const sheetCount = countForm8949Sheets(input, result);
+  const tooMany8949 = (actualCount = sheetCount): RenderFullFilingPacketError => ({
     ok: false,
     code: "too_many_form_8949_sheets",
     status: 413,
-    sheetCount,
+    sheetCount: actualCount,
     maxSheets: MAX_FORM_8949_PDF_SHEETS,
-    message: `Form 8949 requires ${sheetCount} PDF sheets (limit ${MAX_FORM_8949_PDF_SHEETS}). Export TXF or the transfer sheet instead.`,
+    message: `Form 8949 requires ${actualCount} PDF sheets (limit ${MAX_FORM_8949_PDF_SHEETS}). Export TXF or the transfer sheet instead.`,
   });
 
-  const result = calculateReturn(input);
   const gate = evaluateExportReadiness(input, result, { mode: transferSheetOnly ? "transfer-sheet" : "official" });
   if (!gate.ok && transferSheetOnly) {
     return {
@@ -172,7 +172,7 @@ export async function renderFullFilingPacketPdf(
       warnings: packet.warnings,
     };
   } catch (error) {
-    if (error instanceof Form8949SheetLimitError) return tooMany8949();
+    if (error instanceof Form8949SheetLimitError) return tooMany8949(error.sheetCount);
     if (error instanceof PdfPacketLimitError) {
       const payload = error.toPayload();
       return { ok: false, code: "pdf_packet_limit", status: 413, payload, message: String(payload.error) };

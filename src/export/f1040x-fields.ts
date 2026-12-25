@@ -15,7 +15,7 @@ import { assembleOfficialIrsDocument, type OfficialIrsFormKey, type OfficialIrsT
 import { CORE_IRS_FORM_KEYS } from "./acroform-manifest.js";
 import { hasOfficialAcroFormTemplates, SUPPORTED_ACROFORM_YEARS } from "./acroform-years.js";
 import { buildStateAmendmentPackets, type GeneratedStateAmendmentPacket } from "./amendments/state-amendment-packet.js";
-import { evaluateExportGate } from "./export-gate.js";
+import { evaluateExportReadiness } from "./export-readiness.js";
 import { printedScheduleD } from "./federal/capital-form-amounts.js";
 import { scheduleBContinuation } from "./federal/f1040sb-fields.js";
 import { type Form1040XDraftReport, mapForm1040XFields } from "./federal/f1040x-field-map.js";
@@ -84,7 +84,7 @@ function signature(values: FormFieldValues) {
 }
 
 function gateFor(input: TaxReturnInput, result: TaxCalculationResult, additionalReasons: readonly FilingReadinessReason[] = []) {
-  const gate = evaluateExportGate(input, result, additionalReasons);
+  const gate = evaluateExportReadiness(input, result, { additionalReasons, parsedInput: input });
   return { ok: result.invariants.length === 0 && gate.ok, status: gate.readiness.status, reasons: gate.readiness.reasons };
 }
 

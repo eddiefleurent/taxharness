@@ -1,9 +1,9 @@
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
+import { evaluateExportGate } from "../../src/export/export-gate.js";
 import type { FormFieldValues } from "../../src/export/field-format.js";
 import {
   SUPPORTING_FORMS as EXPORT_SUPPORTING_FORMS,
-  evaluateExportGate,
   FORM_8995_FIELDS,
   FORM_8995A_FIELDS,
   fillOfficialIrsForms,

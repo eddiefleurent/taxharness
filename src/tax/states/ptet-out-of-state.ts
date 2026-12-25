@@ -40,10 +40,20 @@ function isPtetResidentOfState(input: Pick<PtetSettlementInput, "state" | "partY
   return input.state === stateCode;
 }
 
-function shouldAddbackOutOfStatePtet(rule: StatePtetRule | undefined): boolean {
+const confirmedOstcStatesByInput = new WeakMap<PtetSettlementInput, ReadonlySet<FilingStateCode>>();
+
+export function withConfirmedOstcStates<T extends PtetSettlementInput>(input: T, confirmedOstcStates: ReadonlySet<FilingStateCode>): T {
+  const scoped = { ...input };
+  confirmedOstcStatesByInput.set(scoped, confirmedOstcStates);
+  return scoped;
+}
+
+function shouldAddbackOutOfStatePtet(rule: StatePtetRule | undefined, confirmedOstcStates?: ReadonlySet<FilingStateCode>): boolean {
   if (!rule) return false;
   if (rule.outOfStateAddbackTreatment === "all_out_of_state") return true;
-  if (rule.outOfStateAddbackTreatment === "when_ostc_creditable") return rule.ostcCreditability !== "disallowed";
+  if (rule.outOfStateAddbackTreatment === "when_ostc_creditable") {
+    return rule.ostcCreditability !== "disallowed" && (confirmedOstcStates?.size ?? 0) > 0;
+  }
   return false;
 }
 
@@ -75,19 +85,26 @@ export function computeOutOfStatePtetAddback(
   input: PtetSettlementInput,
   stateCode: FilingStateCode,
   math: Pick<LineMath, "line">,
+  confirmedOstcStates?: ReadonlySet<FilingStateCode>,
 ): OutOfStatePtetAddbackResolution {
   const rule = ptetRuleFor(stateCode);
-  if (!shouldAddbackOutOfStatePtet(rule) || !isPtetResidentOfState(input, stateCode)) {
+  const effectiveConfirmed = confirmedOstcStates ?? confirmedOstcStatesByInput.get(input);
+  if (!shouldAddbackOutOfStatePtet(rule, effectiveConfirmed) || !isPtetResidentOfState(input, stateCode)) {
     return { outOfStateAddbackCents: 0, ostcOnlyStates: [] };
   }
+  const requiresConfirmedOstc = rule?.outOfStateAddbackTreatment === "when_ostc_creditable";
+  const isSourceEligible = (sourceState: FilingStateCode): boolean =>
+    !requiresConfirmedOstc || (effectiveConfirmed?.has(sourceState) ?? false);
 
   const k1OutOfStateElections: K1PtetElection[] = [];
   const k1CoveredStates = new Set<FilingStateCode>();
   for (const k1 of eligibleK1sForFilingStatus(input)) {
     for (const election of k1.ptetElections ?? []) {
       if (isInStatePtetElection(election, stateCode)) continue;
+      const sourceState: FilingStateCode = election.state === "NYC" ? "NY" : election.state;
+      if (!isSourceEligible(sourceState)) continue;
       k1OutOfStateElections.push(election);
-      k1CoveredStates.add(election.state === "NYC" ? "NY" : election.state);
+      k1CoveredStates.add(sourceState);
     }
   }
 
@@ -99,7 +116,7 @@ export function computeOutOfStatePtetAddback(
   const ostcOnlyAmounts: number[] = [];
   const ostcOnlyStates: FilingStateCode[] = [];
   for (const [otherState, amountCents] of explicitByOtherState.entries()) {
-    if (k1CoveredStates.has(otherState)) continue;
+    if (k1CoveredStates.has(otherState) || !isSourceEligible(otherState)) continue;
     const rounded = math.line(amountCents);
     if (rounded > 0) {
       ostcOnlyAmounts.push(rounded);

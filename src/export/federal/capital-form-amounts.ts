@@ -3,8 +3,15 @@ import { taxParamsFor } from "../../tax/core/params.js";
 import type { CapitalLot, RoundingMode, TaxReturnInput } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import {
+  type AllocatedForm8949Lot,
+  allocateForm8949Lots,
   type ColumnCents,
   exactLotColumns,
+  FORM_8949_LONG_BOXES,
+  FORM_8949_ROWS_PER_PAGE,
+  FORM_8949_SHORT_BOXES,
+  type Form8949LongBox,
+  type Form8949ShortBox,
   form8949Box,
   form8949Lots,
   type HomeSaleExclusionResult,
@@ -13,7 +20,7 @@ import {
   roundColumnTotals,
   sumColumns,
 } from "../../tax/index.js";
-import type { Federal1040Result } from "../../tax/results.js";
+import type { Federal1040Result, ScheduleDSummary } from "../../tax/results.js";
 import { lineRound } from "../field-format.js";
 
 export {
@@ -74,16 +81,84 @@ function homeSaleRow(homeSale: HomeSaleExclusionResult | undefined, taxableCents
   ];
 }
 
+function passThroughBasisLots(input: Pick<TaxReturnInput, "taxYear">, sd: ScheduleDSummary): CapitalLot[] {
+  const stCents = sd.passThroughBasisShortTermGainCents ?? 0;
+  const ltCents = sd.passThroughBasisLongTermGainCents ?? 0;
+  const dateSold = `${input.taxYear}-12-31`;
+  const make = (term: "short" | "long", cents: number): CapitalLot => ({
+    id: `pass-through-basis-${term}`,
+    source: "1099-b",
+    broker: "Pass-through basis",
+    description: "Pass-through excess distribution / loan repayment gain",
+    term,
+    covered: false,
+    reportedOn1099B: false,
+    dateAcquired: "Various",
+    dateSold,
+    proceedsCents: cents,
+    costBasisCents: 0,
+    washSaleDisallowedCents: 0,
+  });
+  return [...(stCents > 0 ? [make("short", stCents)] : []), ...(ltCents > 0 ? [make("long", ltCents)] : [])];
+}
+
 function includedCapitalInput(input: TaxReturnInput): TaxReturnInput {
   const includesSpouse = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true).includesSpouseWages;
   return includesSpouse ? input : { ...input, capitalLots: input.capitalLots.filter((lot) => lot.owner !== "spouse") };
+}
+
+export function scheduleDForm8949Lots(input: TaxReturnInput, federal: Federal1040Result): CapitalLot[] {
+  return [...form8949Lots(includedCapitalInput(input), federal.roundingMode), ...passThroughBasisLots(input, federal.scheduleD)];
+}
+
+export function scheduleDForm8949Pages(input: TaxReturnInput, federal: Federal1040Result) {
+  const allocated = allocateForm8949Lots(scheduleDForm8949Lots(input, federal), federal.roundingMode);
+  const paginate = <Box extends Form8949ShortBox | Form8949LongBox>(boxes: readonly Box[]) =>
+    boxes.flatMap((box) => {
+      const entries = allocated.filter((entry) => entry.box === box);
+      const pages: Array<{ box: Box; entries: AllocatedForm8949Lot[]; totals: ColumnCents; boxRowCount: number }> = [];
+      for (let start = 0; start < entries.length; start += FORM_8949_ROWS_PER_PAGE) {
+        const slice = entries.slice(start, start + FORM_8949_ROWS_PER_PAGE);
+        pages.push({ box, entries: slice, totals: sumColumns(slice.map(({ amount }) => amount)), boxRowCount: entries.length });
+      }
+      return pages;
+    });
+  return { short: paginate(FORM_8949_SHORT_BOXES), long: paginate(FORM_8949_LONG_BOXES) };
+}
+
+export function scheduleDSpecialTotals(sd: ScheduleDSummary): { shortTermCents: number; longTermCents: number } {
+  return {
+    shortTermCents: sumSafeCents([
+      sd.form6252ShortTermGainCents ?? 0,
+      sd.form8824ShortTermGainCents ?? 0,
+      sd.form6781ShortTermGainLossCents ?? 0,
+      sd.section1244ShortTermLossCents ?? 0,
+      sd.involuntaryConversionShortTermGainCents ?? 0,
+      sd.capitalLossSpecialShortTermLossCents ?? 0,
+      sd.form4684ShortTermGainCents ?? 0,
+      sd.qofInclusionShortTermGainCents ?? 0,
+      sd.giftAnnuityShortTermGainCents ?? 0,
+    ]),
+    longTermCents: sumSafeCents([
+      sd.form4797Section1231GainLossCents,
+      sd.form6252LongTermGainCents ?? 0,
+      sd.form8824LongTermGainCents ?? 0,
+      sd.form6781LongTermGainLossCents ?? 0,
+      sd.section1244LongTermLossCents ?? 0,
+      sd.involuntaryConversionLongTermGainCents ?? 0,
+      sd.capitalLossSpecialLongTermLossCents ?? 0,
+      sd.form4684LongTermGainCents ?? 0,
+      sd.qofInclusionLongTermGainCents ?? 0,
+      sd.giftAnnuityLongTermGainCents ?? 0,
+    ]),
+  };
 }
 
 export function printedScheduleD(input: TaxReturnInput, federal: Federal1040Result): ScheduleDPrint {
   const mode = federal.roundingMode;
   const sd = federal.scheduleD;
   const homeSale = federal.individualBreaks?.homeSale;
-  const lots = form8949Lots(includedCapitalInput(input), mode);
+  const lots = scheduleDForm8949Lots(input, federal);
   const line1b = lineFor(lots, ["A", "G"], mode);
   const line2 = lineFor(lots, ["B", "H"], mode);
   const line3 = lineFor(lots, ["C", "I"], mode, homeSaleRow(homeSale, sd.homeSaleShortTermGainCents ?? 0));
@@ -92,32 +167,12 @@ export function printedScheduleD(input: TaxReturnInput, federal: Federal1040Resu
   const line10 = lineFor(lots, ["F", "L"], mode, homeSaleRow(homeSale, sd.homeSaleTaxableGainCents ?? 0));
   const shortTermGainCents = sumSafeCents([line1b, line2, line3].map((row) => row.totals.gainLossCents));
   const longTermGainCents = sumSafeCents([line8b, line9, line10].map((row) => row.totals.gainLossCents));
-  const line4Cents = sumSafeCents([
-    sd.form6252ShortTermGainCents ?? 0,
-    sd.form8824ShortTermGainCents ?? 0,
-    sd.form6781ShortTermGainLossCents ?? 0,
-    sd.section1244ShortTermLossCents ?? 0,
-    sd.involuntaryConversionShortTermGainCents ?? 0,
-    sd.capitalLossSpecialShortTermLossCents ?? 0,
-    sd.form4684ShortTermGainCents ?? 0,
-    sd.qofInclusionShortTermGainCents ?? 0,
-    sd.giftAnnuityShortTermGainCents ?? 0,
-  ]);
+  const special = scheduleDSpecialTotals(sd);
+  const line4Cents = special.shortTermCents;
   const line5Cents = sd.k1ShortTermGainLossCents;
   const line6Cents = lineRound(input.priorShortTermLossCarryforwardCents, mode);
   const line7Cents = sumSafeCents([shortTermGainCents, line4Cents, line5Cents, -line6Cents]);
-  const line11Cents = sumSafeCents([
-    sd.form4797Section1231GainLossCents,
-    sd.form6252LongTermGainCents ?? 0,
-    sd.form8824LongTermGainCents ?? 0,
-    sd.form6781LongTermGainLossCents ?? 0,
-    sd.section1244LongTermLossCents ?? 0,
-    sd.involuntaryConversionLongTermGainCents ?? 0,
-    sd.capitalLossSpecialLongTermLossCents ?? 0,
-    sd.form4684LongTermGainCents ?? 0,
-    sd.qofInclusionLongTermGainCents ?? 0,
-    sd.giftAnnuityLongTermGainCents ?? 0,
-  ]);
+  const line11Cents = special.longTermCents;
   const line12Cents = sd.k1LongTermGainLossCents;
   const line13Cents = sd.capitalGainDistributionsCents;
   const line14Cents = lineRound(input.priorLongTermLossCarryforwardCents, mode);
@@ -151,6 +206,8 @@ export function isScheduleDTriggered(input: TaxReturnInput, result: TaxCalculati
     form8949Lots(includedCapitalInput(input), result.federal.roundingMode).length > 0 ||
     sd.k1ShortTermGainLossCents !== 0 ||
     sd.k1LongTermGainLossCents !== 0 ||
+    (sd.passThroughBasisShortTermGainCents ?? 0) !== 0 ||
+    (sd.passThroughBasisLongTermGainCents ?? 0) !== 0 ||
     sd.form4797Section1231GainLossCents !== 0 ||
     input.priorShortTermLossCarryforwardCents !== 0 ||
     input.priorLongTermLossCarryforwardCents !== 0 ||
@@ -173,7 +230,9 @@ export function isScheduleDTriggered(input: TaxReturnInput, result: TaxCalculati
     (sd.qofInclusionShortTermGainCents ?? 0) !== 0 ||
     (sd.qofInclusionLongTermGainCents ?? 0) !== 0 ||
     (sd.giftAnnuityShortTermGainCents ?? 0) !== 0 ||
-    (sd.giftAnnuityLongTermGainCents ?? 0) !== 0
+    (sd.giftAnnuityLongTermGainCents ?? 0) !== 0 ||
+    (sd.rate28GainCents ?? 0) !== 0 ||
+    (sd.unrecapturedSection1250GainCents ?? 0) !== 0
   );
 }
 

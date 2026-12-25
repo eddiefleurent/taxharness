@@ -31,6 +31,9 @@ function failureMessageFor(code: string | undefined): string {
   if (code === "timeout" || code === "network") {
     return "AI extraction timed out or hit a network error. Retry this file to try again.";
   }
+  if (code === "truncated") {
+    return "AI response was truncated before completing the page. Retry this file or enter amounts manually.";
+  }
   if (code === "gateway_redirect") {
     return "Blocked unexpected redirect while contacting OpenRouter. Check network settings.";
   }
