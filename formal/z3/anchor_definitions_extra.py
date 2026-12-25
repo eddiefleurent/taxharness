@@ -9,7 +9,10 @@ def _ordered_multi_item() -> dict[str, list[str]]:
             "const useScaled = BigInt(roundRationalHalfUpToCents(useRate.num * 10_000n, useRate.den));",
             "const section179PhaseoutReductionCents = Math.max(0, sumSafeCents([section179TotalPropertyCostCents, -section179PhaseoutThresholdCents]));",
             "const section179PreSplitLimitCents = Math.max(0, sumSafeCents([section179DollarLimitCents, -section179PhaseoutReductionCents]));",
-            "const section179ReducedDollarLimitCents =",
+            "const section179ReducedDollarLimitCents =\n"
+            "    section179AllocationSharePercent === 100\n"
+            "      ? section179PreSplitLimitCents\n"
+            "      : applyRationalRate(section179PreSplitLimitCents, BigInt(section179AllocationSharePercent), 100n);",
             "const tentative = Math.min(p.eligible179Cents, remaining179DollarCap);",
             "const section179AllowedCents = Math.min(section179TentativeCents, section179ReducedDollarLimitCents, section179BusinessIncomeLimitCents);",
             "const section179CarryforwardOutCents = sumSafeCents([section179TentativeCents, -section179AllowedCents]);",
@@ -133,17 +136,23 @@ def _ordered_multi_item() -> dict[str, list[str]]:
             "const priorSstbInput = Math.min(Math.max(0, priorSstbLossCarryforwardCents), Math.max(0, priorQbiLossCarryforwardCents));",
             "const strandedPriorSstbCents = input.qbiIsSstb ? 0 : priorSstbInput;",
             "const applicablePriorLossCents = sumSafeCents([priorQbiLossCarryforwardCents, -strandedPriorSstbCents]);",
-            "const sstbApplicablePercentage: Rational =",
+            "const sstbApplicablePercentage: Rational =\n"
+            "    !input.qbiIsSstb || qbiExcessOverThresholdCents <= 0\n"
+            "      ? { num: 1n, den: 1n }\n"
+            "      : qbiExcessOverThresholdCents >= qbiPhaseoutRangeCents\n"
+            "        ? { num: 0n, den: 1n }\n"
+            "        : { num: BigInt(qbiPhaseoutRangeCents) - BigInt(qbiExcessOverThresholdCents), den: BigInt(qbiPhaseoutRangeCents) };",
             "const scheduleALine = (cents: number): number =>",
             "const applicableBusinessQbiCents = scheduleALine(currentBusinessQbiCents);",
             "const qbiW2WagesCents = scheduleALine(rawW2WagesCents);",
             "const qbiUbiaCents = scheduleALine(rawUbiaCents);",
             "const netBusinessQbiCents = sumSafeCents([",
-            "const tentativeBusinessQbiComponentCents =",
+            "const tentativeBusinessQbiComponentCents = netBusinessQbiCents > 0 ? applyRationalRate(netBusinessQbiCents, 1n, 5n) : 0;",
             "const qbiWageLimitCents = applyRationalRate(qbiW2WagesCents, 1n, 2n);",
             "applyRationalRate(qbiUbiaCents, 1n, 40n)",
-            "const businessQbiComponentCents =",
-            "const qbiLossCarryforwardOutCents =",
+            "const businessQbiComponentCents =\n"
+            "    qbiExcessOverThresholdCents <= 0 ? tentativeBusinessQbiComponentCents : Math.max(qbiLimitedComponentCents, qbiPhasedInComponentCents);",
+            "const qbiLossCarryforwardOutCents = sumSafeCents([netBusinessQbiCents < 0 ? -netBusinessQbiCents : 0, strandedPriorSstbCents]);",
             "const reitQbiComponentCents = applyRationalRate(q.section199aDividendsCents, 1n, 5n);",
             "const qbiIncomeLimitCents = applyRationalRate(",
             "const { minimumQbi } = params.federal;",
@@ -277,10 +286,10 @@ def _ordered_multi_item() -> dict[str, list[str]]:
             "const includesSpouse = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true).includesSpouseWages;",
             "if (includesSpouse) return [];",
             'const spouseW2Index = input.w2s.findIndex((w) => w.owner === "spouse");',
-            "const spouseScheduleC =",
-            '  (input.scheduleCOwner === "spouse" && input.scheduleCNetProfitCents !== 0) ||',
-            "  input.spouseScheduleCNetProfitCents !== 0 ||",
-            '  (input.scheduleCBusinesses ?? []).some((b) => b.owner === "spouse");',
+            "const spouseScheduleC =\n"
+            '    (input.scheduleCOwner === "spouse" && input.scheduleCNetProfitCents !== 0) ||\n'
+            "    input.spouseScheduleCNetProfitCents !== 0 ||\n"
+            '    (input.scheduleCBusinesses ?? []).some((b) => b.owner === "spouse");',
             "if (excludedW2Count > 0) {",
             '  target: spouseW2Index >= 0 ? { group: "w2s", index: spouseW2Index, field: "owner" } : { section: "review-section-tech" },',
             "if (spouseScheduleC) {",

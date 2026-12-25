@@ -1,0 +1,67 @@
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+
+const REPO_ROOT = resolve(import.meta.dirname, "../..");
+const PYTHON_BIN = existsSync(resolve(REPO_ROOT, "formal/.venv/bin/python")) ? resolve(REPO_ROOT, "formal/.venv/bin/python") : "python3";
+const GATE_SCRIPT = resolve(REPO_ROOT, "formal/z3/proof_sync_gate.py");
+
+function runGate(args: string[]): { status: number; output: string } {
+  try {
+    const out = execFileSync(PYTHON_BIN, [GATE_SCRIPT, ...args], {
+      cwd: REPO_ROOT,
+      encoding: "utf8",
+      env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" },
+    });
+    return { status: 0, output: out };
+  } catch (err) {
+    const e = err as { status?: number; stdout?: string; stderr?: string };
+    return { status: e.status ?? 1, output: `${e.stdout ?? ""}${e.stderr ?? ""}` };
+  }
+}
+
+describe("proof_sync_gate.py", () => {
+  it("passes built-in self-test", () => {
+    const res = runGate(["--self-test"]);
+    expect(res.status).toBe(0);
+    expect(res.output).toContain("proof_sync_gate self-test: ok");
+  });
+
+  it("fails when an anchored src/tax file changes without mapped Z3 proof or runner update", () => {
+    const res = runGate(["--files", "src/tax/form-4562.ts"]);
+    expect(res.status).toBe(1);
+    expect(res.output).toContain("src/tax/form-4562.ts");
+    expect(res.output).toContain("bun_sync_federal_worksheets.js");
+  });
+
+  it("passes when the mapped Bun sync runner is updated alongside the calculator", () => {
+    const res = runGate(["--files", "src/tax/form-4562.ts,formal/z3/bun_sync_federal_worksheets.js"]);
+    expect(res.status).toBe(0);
+    expect(res.output).toContain("proof-sync: ok");
+  });
+
+  it("passes when the mapped Z3 proof module is updated alongside the calculator", () => {
+    const res = runGate(["--files", "src/tax/form-1040x.ts,formal/z3/form_1040x.py"]);
+    expect(res.status).toBe(0);
+    expect(res.output).toContain("proof-sync: ok");
+  });
+
+  it("rejects anchor-only edits as insufficient for semantic proof sync", () => {
+    const res = runGate(["--files", "src/tax/form-4562.ts,formal/z3/anchor_definitions_extra.py"]);
+    expect(res.status).toBe(1);
+    expect(res.output).toContain("src/tax/form-4562.ts");
+  });
+
+  it("allows an explicit non-semantic override marker", () => {
+    const res = runGate(["--files", "src/tax/form-4562.ts", "--override-text", "Rename helper\n\nProof-Sync: non-semantic"]);
+    expect(res.status).toBe(0);
+    expect(res.output).toContain("non-semantic override applied");
+  });
+
+  it("ignores non-tax or non-anchored files", () => {
+    const res = runGate(["--files", "README.md,src/ui/App.tsx"]);
+    expect(res.status).toBe(0);
+    expect(res.output).toContain("0 anchored src/tax/ file(s) checked");
+  });
+});

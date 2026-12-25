@@ -110,6 +110,14 @@ jobs:
             fi
           fi
 
+      - name: Check diff-scoped proof sync
+        if: matrix.lane == 'formal'
+        env:
+          PR_BASE_REF: ${{ github.base_ref }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: PYTHONDONTWRITEBYTECODE=1 formal/.venv/bin/python formal/z3/proof_sync_gate.py --base "origin/$PR_BASE_REF"
+
       - name: Run parallel PR check
         env:
           PR_BASE_REF: ${{ github.base_ref }}

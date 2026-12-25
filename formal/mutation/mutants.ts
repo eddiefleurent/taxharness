@@ -303,6 +303,29 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
       seBusinessWarnings: NON_COMPUTATIONAL_WARNINGS,
     },
   },
+  {
+    rel: "src/tax/foreign-tax-credit.ts",
+    slice: ["extraForms.form1116", "extraForms.form1116Baskets"],
+  },
+  {
+    rel: "src/tax/form-4562.ts",
+    slice: ["extraForms.form4562ScheduleE"],
+  },
+  {
+    rel: "src/tax/ira-deduction.ts",
+    slice: ["extraForms.magiAddBacks"],
+    excludeFunctions: {
+      formatIraExcessWarningMessage: NON_COMPUTATIONAL_WARNINGS,
+    },
+  },
+  {
+    rel: "src/tax/core/elective-deferrals.ts",
+    slice: ["worksheets.se"],
+  },
+  {
+    rel: "src/tax/special-adjustments.ts",
+    slice: ["extraForms.creditWaterfall"],
+  },
 ];
 
 export function selectTargetFunctions(

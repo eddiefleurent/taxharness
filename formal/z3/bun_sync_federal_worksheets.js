@@ -9,8 +9,9 @@ import { calculateSimplifiedForm8829 } from "./src/tax/form-8829.ts";
 import { calculateScheduleH } from "./src/tax/schedule-h.ts";
 
 const params = taxParamsFor(2025, "single");
+const mfsParams = taxParamsFor(2025, "mfs");
 const adapters = {
-  depreciation([costBasisCents, section179ElectedCents, priorYearSection179CarryforwardCents, profit, date], math) {
+  depreciation([costBasisCents, section179ElectedCents, priorYearSection179CarryforwardCents, profit, date, mfs], math) {
     const asset = {
       costBasisCents, section179ElectedCents, businessUsePercent: 100, recoveryPeriodYears: 5,
       placedInServiceDate: date === 1 ? "2025-01-19" : "2025-01-20",
@@ -19,7 +20,9 @@ const adapters = {
     };
     return calculateForm4562(
       { assets: [asset], priorYearSection179CarryforwardCents, includeW2WagesInSection179Limit: false },
-      params, { defaultScheduleCOwner: "primary", scheduleCNetProfitBefore179Cents: math.line(profit), w2WagesCents: 0 }, math,
+      mfs === 1 ? mfsParams : params,
+      { defaultScheduleCOwner: "primary", scheduleCNetProfitBefore179Cents: math.line(profit), w2WagesCents: 0 },
+      math,
     ).result;
   },
   home_office([squareFeet, profit], math) {

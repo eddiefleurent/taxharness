@@ -148,7 +148,10 @@ def _schedule_c_safe_harbors_model(
 
 
 # 12. src/tax/special-adjustments.ts
-def _special_adjustments_model(veh, meals, reimb_a, reimb_b, res_miles, mov_goods, mov_reimb, active_mil, disc_fees, disc_award, edu_exp, mode: str, mutant: str | None = None):
+def _special_adjustments_model(
+    veh, meals, reimb_a, reimb_b, res_miles, mov_goods, mov_reimb, active_mil, disc_fees, disc_award, edu_exp, mode: str, mutant: str | None = None,
+    *, code_h_wages=0, code_h_contrib=0, code_h_excess=0,
+):
     v_l, m_l, ra_l, rb_l = [_line_nonneg(x, mode) for x in (veh, meals, reimb_a, reimb_b)]
     l8a = _max0(v_l - ra_l)
     l8b = _max0(m_l - rb_l)
@@ -166,9 +169,17 @@ def _special_adjustments_model(veh, meals, reimb_a, reimb_b, res_miles, mov_good
     ed_l = _line_nonneg(edu_exp, mode)
     edu_excess = _max0(ed_l - 35_000)
 
+    # W-2 Box 12 Code H section 501(c)(18)(D) deduction (Schedule 1 line 24f)
+    h_comp_limit = _round_nonneg(code_h_wages, 4, mode)
+    h_eligible = _min2(code_h_contrib, h_comp_limit)
+    h_after_excess = _max0(code_h_contrib - code_h_excess)
+    h_raw_ded = h_eligible if mutant == "uncapped_section_501c18d" else _min2(_min2(h_eligible, IntVal(700_000)), h_after_excess)
+    l24f = If(code_h_contrib > 0, _line_nonneg(h_raw_ded, mode), IntVal(0))
+
     fields = dict(
         schedule1Line12Cents=f2106_l12,
         schedule1Line14Cents=f3903_l14,
+        schedule1Line24fCents=l24f,
         schedule1Line24hCents=l24h,
         excessEducatorExpensesCents=edu_excess,
     )
@@ -185,6 +196,10 @@ def _special_adjustments_model(veh, meals, reimb_a, reimb_b, res_miles, mov_good
         f3903_l14 >= 0,
         Implies(Not(active_mil), f3903_l14 == 0),
         Implies(active_mil, And(f3903_l14 <= mg_l, Implies(mg_l >= mr_l, f3903_l14 + mr_l == mg_l), Implies(mg_l < mr_l, f3903_l14 == 0))),
+        l24f >= 0,
+        l24f <= IntVal(700_000),
+        l24f <= _line_nonneg(h_after_excess, mode),
+        Implies(code_h_contrib == 0, l24f == 0),
         l24h >= 0,
         l24h <= da_l,
         l24h <= df_l,
@@ -197,7 +212,7 @@ def _special_adjustments_model(veh, meals, reimb_a, reimb_b, res_miles, mov_good
 
 
 # 13. src/tax/core/elective-deferrals.ts
-def _elective_deferrals_model(pretax, simple, roth, age, owner_uncertain, mode: str, mutant: str | None = None):
+def _elective_deferrals_model(pretax, simple, roth, age, owner_uncertain, mode: str, mutant: str | None = None, *, code_h=0):
     # 2025 limits: 402(g) $23,500 / 50+ $7,500 / 60-63 $11,250; SIMPLE $16,500 / 50+ $3,500 / 60-63 $5,250
     base = IntVal(2_350_000)
     simple_base = IntVal(1_650_000)
@@ -210,12 +225,13 @@ def _elective_deferrals_model(pretax, simple, roth, age, owner_uncertain, mode: 
     combined = base + catch_up
     simple_combined = simple_base + simple_cu
     total_pretax = pretax + simple
-    total = total_pretax + roth
+    total = total_pretax + roth + code_h
     raw_combined_excess = _max0(total - combined)
     raw_simple_excess = IntVal(0) if mutant == "ignore_simple_ira_cap" else _max0(simple - simple_combined)
     raw_excess = If(raw_combined_excess >= raw_simple_excess, raw_combined_excess, raw_simple_excess)
-    raw_pretax_ex = _min2(raw_excess, total_pretax)
-    raw_roth_ex = raw_excess - raw_pretax_ex
+    raw_h_ex = IntVal(0) if mutant == "ignore_section_501c18d_excess" else _min2(raw_excess - raw_simple_excess, code_h)
+    raw_pretax_ex = _min2(raw_excess - raw_h_ex, total_pretax)
+    raw_roth_ex = raw_excess - raw_pretax_ex - raw_h_ex
 
     suppressed_flag = BoolVal(False) if mutant == "ignore_owner_uncertain_suppression" else And(owner_uncertain, raw_excess > 0)
     if mutant == "add_roth_excess_to_wages":
@@ -226,19 +242,24 @@ def _elective_deferrals_model(pretax, simple, roth, age, owner_uncertain, mode: 
 
     fields = dict(
         combinedLimitCents=combined,
+        section501c18dDeferralsCents=code_h,
         excessCents=If(suppressed_flag, IntVal(0), raw_excess),
         pretaxExcessCents=If(suppressed_flag, IntVal(0), raw_pretax_ex),
         rothExcessCents=If(suppressed_flag, IntVal(0), raw_roth_ex),
+        section501c18dExcessCents=If(suppressed_flag, IntVal(0), raw_h_ex),
         taxableExcessAddBackCents=taxable_addback,
         suppressedAddBackCents=suppressed_addback,
     )
     true_cu = If(age < 50, IntVal(0), If(And(age >= 60, age <= 63), IntVal(1_125_000), IntVal(750_000)))
     true_simple_cu = If(age < 50, IntVal(0), If(And(age >= 60, age <= 63), IntVal(525_000), IntVal(350_000)))
     true_simple_ex = _max0(simple - (simple_base + true_simple_cu))
+    true_h_ex = _min2(raw_excess - raw_simple_excess, code_h)
     law = And(
         combined == base + true_cu,
         raw_excess >= true_simple_ex,
         raw_excess >= _max0(total - (base + true_cu)),
+        raw_h_ex == true_h_ex,
+        raw_h_ex + raw_pretax_ex + raw_roth_ex == raw_excess,
         Implies(And(owner_uncertain, raw_excess > 0), And(taxable_addback == 0, suppressed_addback == _line_nonneg(raw_pretax_ex, mode))),
         Implies(Not(owner_uncertain), taxable_addback == _line_nonneg(raw_pretax_ex, mode)),
         taxable_addback <= _line_nonneg(total_pretax, mode),

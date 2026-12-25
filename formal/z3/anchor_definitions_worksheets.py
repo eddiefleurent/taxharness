@@ -10,8 +10,8 @@ def _ordered_worksheets() -> dict[str, list[str]]:
             "const mostExpensiveDoorCreditCents = Math.min(rate(mostExpensiveDoorCostCents), p.exteriorDoorPerDoorCapCents);",
             "const exteriorDoorsCreditCents = Math.min(sumSafeCents([mostExpensiveDoorCreditCents, remainingDoorsCreditCents]), maxAggregateCapCents);",
             "export function calculateForm5695PartII(",
-            "const sectionAEligible =",
-            "p.partIIActive && input.mainHomeInUs && input.originalUser && input.expectedUseAtLeast5Years && !input.relatedToNewConstruction;",
+            "const sectionAEligible =\n"
+            "    p.partIIActive && input.mainHomeInUs && input.originalUser && input.expectedUseAtLeast5Years && !input.relatedToNewConstruction;",
             "const generalBucketCappedCents = Math.min(generalBucketUncappedCents, p.generalAnnualCapCents);",
             "const heatPumpAndBiomassCreditCents = Math.min(rate(heatPumpAndBiomassCostCents), p.heatPumpAndBiomassAnnualCapCents);",
             "const tentativeCreditCents = sumSafeCents([generalBucketCappedCents, heatPumpAndBiomassCreditCents]);",
@@ -64,7 +64,11 @@ def _ordered_worksheets() -> dict[str, list[str]]:
             "function individualExclusionCap(",
             "const numerator = Math.min(priorTerm, ...qualifyingTerms, MONTHS_PER_TWO_YEARS * DAYS_PER_TWO_YEARS);",
             "capCents: applyRationalRate(baseCapCents, BigInt(numerator), BigInt(DAYS_PER_TWO_YEARS * MONTHS_PER_TWO_YEARS)),",
-            "const survivingSpouseCapApplied =",
+            "const survivingSpouseCapApplied =\n"
+            "    !params.includesSpouseWages &&\n"
+            "    params.federal.homeSaleExclusionSurvivingSpouseEligible &&\n"
+            "    input.soldWithinTwoYearsOfSpouseDeath &&\n"
+            "    input.survivingSpouseMetJointRequirementsBeforeDeath;",
             "if (eitherOwnsTwoYears && bothUseTwoYears && neitherUsedPrior) {",
             "applicableCapCents = jointCapCents;",
             "const taxableSection1250GainCents = Math.min(realizedGainOrLossCents, unrecapturedSection1250GainCents);",
@@ -164,7 +168,12 @@ def _ordered_worksheets() -> dict[str, list[str]]:
             "const interestRedeemedCents = Math.min(rawInterestRedeemedCents, totalProceedsCents);",
             "const netQualifiedExpensesCents = Math.max(0, sumSafeCents([qualifiedHigherEducationExpensesCents, -nontaxableEducationalBenefitsCents]));",
             "if (!input.ownerAge24BeforeIssue) {",
-            "const tentativeExclusionCents =",
+            "const tentativeExclusionCents =\n"
+            "    totalProceedsCents <= 0 || interestRedeemedCents <= 0 || netQualifiedExpensesCents <= 0\n"
+            "      ? 0\n"
+            "      : netQualifiedExpensesCents >= totalProceedsCents\n"
+            "        ? interestRedeemedCents\n"
+            "        : roundRational(BigInt(interestRedeemedCents) * BigInt(netQualifiedExpensesCents), BigInt(totalProceedsCents));",
             "const excludableInterestCents = ratioPhaseoutCents({",
             'basis: "reduction",',
             "const appliedExclusionCents = Math.min(excludableInterestCents, Math.max(0, taxableInterestBeforeExclusionCents));",
