@@ -28,6 +28,7 @@ afterEach(cleanupBridges);
 describe("UI bridge security fails closed", () => {
   it("returns an error without closing a server that never started listening", async () => {
     const ws = await workspace();
+    const captured: Error[] = [];
     const listen = vi.spyOn(Server.prototype, "listen").mockImplementation(function (this: Server) {
       queueMicrotask(() => this.emit("error", new Error("bind refused")));
       return this;
@@ -36,14 +37,62 @@ describe("UI bridge security fails closed", () => {
       return this;
     });
     try {
-      expect(await startUiBridge({ workspace: ws.id, root: ws.root })).toEqual({
+      expect(await startUiBridge({ workspace: ws.id, root: ws.root, onError: (error) => captured.push(error) })).toEqual({
         ok: false,
         error: "Could not bind the UI bridge on 127.0.0.1.",
       });
       expect(close).not.toHaveBeenCalled();
+      expect(captured).toEqual([]);
     } finally {
       listen.mockRestore();
       close.mockRestore();
+    }
+  });
+
+  it("routes post-listen server errors to an injected onError sink with zero stderr writes, and falls back to stderr when omitted", async () => {
+    const ws = await workspace();
+    const servers: Server[] = [];
+    const realListen = Server.prototype.listen;
+    const listenSpy = vi.spyOn(Server.prototype, "listen").mockImplementation(function (this: Server, ...args: unknown[]) {
+      servers.push(this);
+      return realListen.apply(this, args as Parameters<Server["listen"]>);
+    });
+    const stderrWrites: string[] = [];
+    const stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation((chunk: string | Uint8Array) => {
+      stderrWrites.push(typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8"));
+      return true;
+    });
+    const startedBridges: Array<{ close(): Promise<void> }> = [];
+    try {
+      const captured: Error[] = [];
+      const withSink = await startUiBridge({
+        workspace: ws.id,
+        root: ws.root,
+        origins: configuredUiOrigins(""),
+        onError: (error) => captured.push(error),
+      });
+      expect(withSink.ok).toBe(true);
+      if (!withSink.ok) return;
+      startedBridges.push(withSink.bridge);
+      const firstServer = servers[0];
+      expect(firstServer instanceof Server).toBe(true);
+      const simulated = new Error("simulated post-listen socket error");
+      firstServer?.emit("error", simulated);
+      expect(captured).toEqual([simulated]);
+      expect(stderrWrites).toEqual([]);
+
+      const withoutSink = await startUiBridge({ workspace: ws.id, root: ws.root, origins: configuredUiOrigins("") });
+      expect(withoutSink.ok).toBe(true);
+      if (!withoutSink.ok) return;
+      startedBridges.push(withoutSink.bridge);
+      const secondServer = servers[1];
+      expect(secondServer instanceof Server).toBe(true);
+      secondServer?.emit("error", new Error("default fallback error"));
+      expect(stderrWrites).toEqual(["TaxHarness UI bridge server error.\n"]);
+    } finally {
+      for (const bridge of startedBridges) await bridge.close();
+      stderrSpy.mockRestore();
+      listenSpy.mockRestore();
     }
   });
 

@@ -53,6 +53,13 @@ export const activeSessions: DomSession[] = [];
 
 export async function mountStrict(initial: ReactElement, url = "http://localhost:5173/"): Promise<DomSession> {
   const win = new Window({ url });
+  const pendingFrames = new Map<number, ReturnType<typeof setTimeout>>();
+  let nextFrameId = 1;
+  let disposed = false;
+  const cancelPendingFrames = () => {
+    for (const timer of pendingFrames.values()) clearTimeout(timer);
+    pendingFrames.clear();
+  };
   const globals: Record<string, unknown> = {
     IS_REACT_ACT_ENVIRONMENT: true,
     window: win,
@@ -76,8 +83,23 @@ export async function mountStrict(initial: ReactElement, url = "http://localhost
     MouseEvent: win.MouseEvent,
     KeyboardEvent: win.KeyboardEvent,
     getComputedStyle: win.getComputedStyle.bind(win),
-    requestAnimationFrame: (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0),
-    cancelAnimationFrame: (id: number) => clearTimeout(id),
+    requestAnimationFrame: (cb: FrameRequestCallback) => {
+      if (disposed) return 0;
+      const id = nextFrameId++;
+      const timer = setTimeout(() => {
+        pendingFrames.delete(id);
+        if (!disposed) cb(Date.now());
+      }, 0);
+      pendingFrames.set(id, timer);
+      return id;
+    },
+    cancelAnimationFrame: (id: number) => {
+      const timer = pendingFrames.get(id);
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        pendingFrames.delete(id);
+      }
+    },
   };
   for (const [key, value] of Object.entries(globals)) vi.stubGlobal(key, value);
   const { createRoot } = await import("react-dom/client");
@@ -99,14 +121,21 @@ export async function mountStrict(initial: ReactElement, url = "http://localhost
     unmount: async () => {
       if (unmounted) return;
       unmounted = true;
+      disposed = true;
       await act(async () => {
+        cancelPendingFrames();
+        await Promise.resolve();
         root.unmount();
+        cancelPendingFrames();
+        await Promise.resolve();
+        await Promise.resolve();
       });
     },
     cleanup: async () => {
       const idx = activeSessions.indexOf(session);
       if (idx >= 0) activeSessions.splice(idx, 1);
       await session.unmount();
+      cancelPendingFrames();
       await win.happyDOM.close();
     },
   };

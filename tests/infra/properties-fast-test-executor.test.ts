@@ -206,4 +206,92 @@ describe("affected test executor", () => {
       rmSync(tempBase, { recursive: true, force: true });
     }
   }, 60000);
+
+  it("applies the stderr flag to noisy Bun-eligible suites and surfaces their output when allowed", async () => {
+    const noisy = fixture('console.error("bun-stderr-leak"); console.warn("..."); expect(Math.ceil(0.5)).toBe(1)');
+    const logging = fixture('console.log("bun-stdout-line"); console.error("   "); expect(Math.ceil(0.5)).toBe(1)');
+    try {
+      const strict = await invoke([noisy], { TAXHARNESS_FAIL_ON_STDERR: "1" });
+      expect(strict.report.bunFast).toEqual([noisy]);
+      expect(strict.code).toBe(1);
+      expect(strict.stderr).toContain("bun-stderr-leak");
+
+      const allowed = await invoke([noisy], { TAXHARNESS_FAIL_ON_STDERR: "0" });
+      expect(allowed.report.bunFast).toEqual([noisy]);
+      expect(allowed.code, allowed.stderr).toBe(0);
+      expect(allowed.stderr).toContain("bun-stderr-leak");
+
+      const quiet = await invoke([logging], { TAXHARNESS_FAIL_ON_STDERR: "1" });
+      expect(quiet.report.bunFast).toEqual([logging]);
+      expect(quiet.code, quiet.stderr).toBe(0);
+      expect(quiet.stderr).toContain("bun-stdout-line");
+    } finally {
+      for (const file of [noisy, logging]) rmSync(at(file), { force: true });
+    }
+  }, 60000);
+
+  it("matches run-tests-cached.ts on stderr pass/fail verdicts, CI error annotations, and zero cached passes", async () => {
+    const invokeCached = async (file: string, extraEnv: NodeJS.ProcessEnv = {}) => {
+      const child = spawn("bun", ["scripts/verify/run-tests-cached.ts", "--maxWorkers=1", file], {
+        cwd: root,
+        env: { ...childEnv(), ...extraEnv },
+      });
+      let stdout = "";
+      let stderr = "";
+      child.stdout.on("data", (chunk) => {
+        stdout += chunk;
+      });
+      child.stderr.on("data", (chunk) => {
+        stderr += chunk;
+      });
+      const code = await new Promise<number | null>((done, reject) => {
+        child.on("error", reject);
+        child.on("close", done);
+      });
+      return { code, stdout, stderr };
+    };
+
+    const cacheDirFast = mkdtempSync(join(tmpdir(), "taxharness-parity-fast-"));
+    const cacheDirCached = mkdtempSync(join(tmpdir(), "taxharness-parity-cached-"));
+    const noisyFile = fixture('process.stderr.write("parity-stderr-leak\\n"); expect(Math.ceil(0.5)).toBe(1)', true);
+    let whitespaceFile: string | null = null;
+    try {
+      const [fastNoisy, cachedNoisy] = await Promise.all([
+        invoke([noisyFile], { TAXHARNESS_FAIL_ON_STDERR: "1", TAXHARNESS_TEST_CACHE_DIR: cacheDirFast }),
+        invokeCached(noisyFile, { TAXHARNESS_FAIL_ON_STDERR: "1", TAXHARNESS_TEST_CACHE_DIR: cacheDirCached }),
+      ]);
+      expect(fastNoisy.code).toBe(1);
+      expect(cachedNoisy.code).toBe(1);
+      expect(fastNoisy.stderr).toContain("::error::Unexpected stderr output during Vitest run:");
+      expect(fastNoisy.stderr).toContain("parity-stderr-leak");
+      expect(cachedNoisy.stderr).toContain("::error::Unexpected stderr output during Vitest run:");
+      expect(cachedNoisy.stderr).toContain("parity-stderr-leak");
+      expect(cachedNoisy.stdout).toContain("recorded 0 passing files");
+
+      const [fastAllowed, cachedAllowed] = await Promise.all([
+        invoke([noisyFile], { TAXHARNESS_FAIL_ON_STDERR: "0", TAXHARNESS_TEST_CACHE_DIR: cacheDirFast }),
+        invokeCached(noisyFile, { TAXHARNESS_FAIL_ON_STDERR: "0", TAXHARNESS_TEST_CACHE_DIR: cacheDirCached }),
+      ]);
+      expect(fastAllowed.code, fastAllowed.stderr).toBe(0);
+      expect(cachedAllowed.code, cachedAllowed.stderr).toBe(0);
+      expect(fastAllowed.report.vitestFallback).toEqual([noisyFile]);
+      expect(fastAllowed.stderr).toContain("parity-stderr-leak");
+      expect(cachedAllowed.stderr).toContain("parity-stderr-leak");
+      expect(fastAllowed.stderr).not.toContain("::error::Unexpected stderr");
+
+      rmSync(at(noisyFile), { force: true });
+      whitespaceFile = fixture('process.stderr.write("   \\n"); expect(Math.ceil(0.5)).toBe(1)', true);
+      const [fastBlank, cachedBlank] = await Promise.all([
+        invoke([whitespaceFile], { TAXHARNESS_FAIL_ON_STDERR: "1", TAXHARNESS_TEST_CACHE_DIR: cacheDirFast }),
+        invokeCached(whitespaceFile, { TAXHARNESS_FAIL_ON_STDERR: "1", TAXHARNESS_TEST_CACHE_DIR: cacheDirCached }),
+      ]);
+      expect(fastBlank.code, fastBlank.stderr).toBe(0);
+      expect(cachedBlank.code, cachedBlank.stderr).toBe(0);
+    } finally {
+      rmSync(at(noisyFile), { force: true });
+      if (whitespaceFile) rmSync(at(whitespaceFile), { force: true });
+      rmSync(cacheDirFast, { recursive: true, force: true });
+      rmSync(cacheDirCached, { recursive: true, force: true });
+    }
+  }, 60000);
 });
