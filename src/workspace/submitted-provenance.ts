@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { isRecord } from "./fs-safe.js";
+import { isScheduleAPopulated } from "./return-edits.js";
+
+export { isScheduleAPopulated };
 
 export const MAX_SUBMITTED_PROVENANCE_ENTRIES = 10_000;
 const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/;
@@ -68,17 +71,6 @@ export function parseRevisionProvenance(raw: unknown): { ok: true; value: Submit
   if (raw === undefined) return { ok: true, value: undefined };
   const parsed = SubmittedProvenanceListSchema.safeParse(raw);
   return parsed.success ? { ok: true, value: parsed.data } : { ok: false };
-}
-
-export function isScheduleAPopulated(input: Record<string, unknown>): boolean {
-  const scheduleA = isRecord(input.scheduleA) ? input.scheduleA : undefined;
-  if (!scheduleA) return false;
-  return (
-    (typeof scheduleA.mortgageInterestCents === "number" && scheduleA.mortgageInterestCents > 0) ||
-    (typeof scheduleA.realEstateTaxesCents === "number" && scheduleA.realEstateTaxesCents > 0) ||
-    (typeof scheduleA.mortgageAverageBalanceCents === "number" && scheduleA.mortgageAverageBalanceCents > 0) ||
-    (typeof scheduleA.mortgageInsurancePremiumsCents === "number" && scheduleA.mortgageInsurancePremiumsCents > 0)
-  );
 }
 
 function isForm8962MonthPopulated(month: unknown): boolean {

@@ -125,8 +125,7 @@ export function mergeReconciledWithDraft(
   const form1099Qs = mergeWithLifecycle("form1099Qs", draft.form1099Qs, reconciled.form1099Qs);
   const form1099SAs = mergeWithLifecycle("form1099SAs", draft.form1099SAs, reconciled.form1099SAs);
   const ssa1099s = mergeWithLifecycle("ssa1099s", draft.ssa1099s, reconciled.ssa1099s);
-  const form1098Base = isScheduleAPopulated(draft) ? (draft.form1098s ?? []) : [];
-  const form1098s = mergeWithLifecycle("form1098s", form1098Base, reconciled.form1098s);
+  const form1098s = mergeWithLifecycle("form1098s", draft.form1098s ?? [], reconciled.form1098s);
   return {
     records: {
       w2s: w2s.records,

@@ -60,7 +60,7 @@ export function applyForm1098ScheduleAAssembly(args: {
     });
     return { scheduleA: undefined, form1098s: undefined, scheduleAApplied: false, deduplicatedCount: 0 };
   }
-  const baseForm1098s = scheduleAPopulated ? (draft.form1098s ?? []) : [];
+  const baseForm1098s = draft.form1098s ?? [];
   const form1098Merged = activeForm1098s.length > 0 ? mergeRecordKind("form1098s", baseForm1098s, activeForm1098s) : undefined;
   const form1098Life = form1098Merged
     ? reconcileCrossBatchKind({
@@ -89,11 +89,12 @@ export function applyForm1098ScheduleAAssembly(args: {
   let scheduleAApplied = false;
   if (keptNewForm1098s.length > 0 || supersededBaseForm1098s.length > 0 || needsSaltRefresh) {
     const baseScheduleA = excludeForm1098Contributions(draft.scheduleA, supersededBaseForm1098s);
+    const seedForm1098s = scheduleAPopulated ? keptNewForm1098s : (form1098Life?.records ?? keptNewForm1098s);
     const incomingScheduleA =
-      keptNewForm1098s.length > 0
+      seedForm1098s.length > 0
         ? assembleScheduleAWithSeeding({
             baseScheduleA: undefined,
-            form1098s: keptNewForm1098s,
+            form1098s: seedForm1098s,
             sources: mergedRecords,
             filingStatus,
             scheduleCOwner,
