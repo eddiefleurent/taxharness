@@ -48,6 +48,8 @@ def _hsa_specs(joint: bool) -> list[dict]:
         {"noHsa": True, "spouseEmployer": 70_000, "distributions": [], "spouseDistributions": [_dist(90_000, distributionCode="6")]},
         {"noHsa": True, "distributions": [_dist(0)], "spouseDistributions": [_dist(0), _dist(0)]},
         {"coverage": "self", "months": 0, "lastMonth": True, "direct": 50_000},
+        {"coverage": "self", "primaryAge": 64, "distributions": [_dist(100_000)]},
+        {"coverage": "self", "primaryAge": 65, "distributions": [_dist(100_000)]},
     ]
     if joint:
         specs += [
@@ -73,6 +75,8 @@ def _hsa_specs(joint: bool) -> list[dict]:
             {"coverage": "family", "spouseCoverage": "family", "months": 12, "spouseMonths": 12, "direct": 300_000, "spouseDirect": 300_000},
             {"coverage": "family", "spouseCoverage": "family", "months": 7, "spouseMonths": 12, "direct": 300_000, "spouseDirect": 300_000},
             {"coverage": "family", "spouseCoverage": "family", "months": 12, "spouseMonths": 7, "direct": 300_000, "spouseDirect": 300_000},
+            {"coverage": "self", "primaryAge": 65, "spouseAge": 64, "distributions": [_dist(100_000)], "spouseDistributions": [_dist(80_000)]},
+            {"coverage": "self", "primaryAge": 64, "spouseAge": 65, "distributions": [_dist(100_000)], "spouseDistributions": [_dist(80_000)]},
         ]
     return specs
 

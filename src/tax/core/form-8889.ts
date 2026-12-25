@@ -3,6 +3,7 @@ import type { LineMath } from "./line-math.js";
 import { sumSafeCents } from "./money.js";
 import type { ReturnTaxParams } from "./params.js";
 import type { TaxReturnInput } from "./schemas.js";
+import { isPrimaryAtLeastAge, isSpouseAtLeastAge } from "./standard-deduction.js";
 import { sumW2Box12CodeByOwner } from "./w2-box12-evidence.js";
 
 export function effectiveHsaMonths(
@@ -25,6 +26,7 @@ function calculateAccount(
   distributions: TaxReturnInput["form1099SAs"],
   yearEndAccountValueCents: number | undefined,
   part3Failures: { lastMonthRuleFailureCents: number; qhfdFailureCents: number },
+  ownerAge65OrOlder: boolean,
   math: LineMath,
 ) {
   const { line, applyRationalRate } = math;
@@ -50,7 +52,8 @@ function calculateAccount(
     const ordinaryDistribution = sumSafeCents([gross, -rollover, -earnings, -withdrawn]);
     const qualifiedMedical = isCode5 ? 0 : line(form.qualifiedMedicalExpensesCents);
     const taxable = Math.max(0, ordinaryDistribution - qualifiedMedical);
-    const exempt = form.additionalTaxException || form.distributionCode === "3" || isCode4 || form.distributionCode === "6";
+    const exempt =
+      ownerAge65OrOlder || form.additionalTaxException || form.distributionCode === "3" || isCode4 || form.distributionCode === "6";
     return { gross, taxable, earnings, penalized: exempt ? 0 : taxable };
   });
   const taxableDistributionCents = sumSafeCents(distributionParts.map((part) => part.taxable));
@@ -243,6 +246,7 @@ export function calculateHsaDeduction(input: TaxReturnInput, params: ReturnTaxPa
     primaryDistributions,
     hsa?.yearEndAccountValueCents,
     primaryPart3,
+    isPrimaryAtLeastAge(input, 65),
     math,
   );
   const spouse =
@@ -256,6 +260,7 @@ export function calculateHsaDeduction(input: TaxReturnInput, params: ReturnTaxPa
           spouseDistributions,
           hsa?.spouseYearEndAccountValueCents,
           spousePart3,
+          isSpouseAtLeastAge(input, 65),
           math,
         )
       : undefined;

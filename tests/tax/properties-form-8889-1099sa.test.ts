@@ -532,3 +532,68 @@ describe("Form 8889 W-2 Box 12 Code W and missing HSA coverage readiness", () =>
     });
   });
 });
+
+describe("Form 8889 age 65+ 20% additional tax exemption", () => {
+  it("exempts age 65+ owners from the 20% Code 1 tax while enforcing age 64 and mixed-age MFJ isolation", () => {
+    runProperty({
+      name: "age 65+ waives 20% tax and checks Line 17a; age 64 pays 20%; mixed-age MFJ checks each owner independently",
+      runs: 120,
+      baseSeed: 0x8889_6501,
+      generate: (rng) => {
+        const pGross = rng.int(200, 5_000);
+        const sGross = rng.int(200, 5_000);
+        const p65 = rng.bool();
+        const s65 = rng.bool();
+        return {
+          year: rng.pick(ALL_TAX_YEARS),
+          pGross,
+          pMed: rng.int(0, pGross - 100),
+          sGross,
+          sMed: rng.int(0, sGross - 100),
+          p65,
+          s65,
+          pAge: p65 ? rng.int(65, 85) : 64,
+          sAge: s65 ? rng.int(65, 85) : 64,
+          flag: rng.bool(),
+        };
+      },
+      check: (s) => {
+        const pTax = (s.pGross - s.pMed) * 100;
+        const sTax = (s.sGross - s.sMed) * 100;
+        const pPen = s.p65 ? 0 : (s.pGross - s.pMed) * 20;
+        const sPen = s.s65 ? 0 : (s.sGross - s.sMed) * 20;
+        const ages = s.flag
+          ? { obbbDeductions: { primaryAge65OrOlder: s.p65, spouseAge65OrOlder: s.s65 } }
+          : { primaryAge: s.pAge, spouseAge: s.sAge };
+        const input = TaxReturnInputSchema.parse({
+          taxYear: s.year,
+          filingStatus: "mfj",
+          roundingMode: "cents",
+          state: "none",
+          ...ages,
+          w2s: [{ id: "w1", owner: "primary", employer: "Acme", box1WagesCents: 6_000_000, box2FedWithheldCents: 0 }],
+          form1099SAs: [
+            sa({ id: "sa-p", owner: "primary", box1GrossDistributionCents: s.pGross * 100, qualifiedMedicalExpensesCents: s.pMed * 100 }),
+            sa({ id: "sa-s", owner: "spouse", box1GrossDistributionCents: s.sGross * 100, qualifiedMedicalExpensesCents: s.sMed * 100 }),
+          ],
+        });
+        const result = calculateReturn(input);
+        const hsa = result.federal.hsa;
+        expect(result.invariants).toEqual([]);
+        expect(hsa?.primary.taxableDistributionCents).toBe(pTax);
+        expect(hsa?.primary.taxableIncomeCents).toBe(pTax);
+        expect(hsa?.primary.distributionAdditionalTaxCents).toBe(pPen);
+        expect(hsa?.spouse?.taxableDistributionCents).toBe(sTax);
+        expect(hsa?.spouse?.taxableIncomeCents).toBe(sTax);
+        expect(hsa?.spouse?.distributionAdditionalTaxCents).toBe(sPen);
+        expect(hsa?.additionalTaxesCents).toBe(pPen + sPen);
+        const mapped = mapForm8889Fields(input, result);
+        expect(mapped.checkboxes[FORM_8889_FIELDS.line17aException]).toBe(s.p65);
+        expect(fieldCents(mapped.text[FORM_8889_FIELDS.line17bAdditionalTax])).toBe(pPen);
+        expect(mapped.extraCopies?.[0]?.values.checkboxes[FORM_8889_FIELDS.line17aException]).toBe(s.s65);
+        expect(fieldCents(mapped.extraCopies?.[0]?.values.text[FORM_8889_FIELDS.line17bAdditionalTax])).toBe(sPen);
+        expect(mapped.divergence).toBeUndefined();
+      },
+    });
+  });
+});

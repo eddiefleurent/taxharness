@@ -76,6 +76,7 @@ def hsa_account_model(
     include_unabsorbed_prior_in_excess: bool = True,
     last_month_failure=0,
     qhfd_failure=0,
+    owner_age_65_or_older: bool = False,
 ):
     dist_list = distributions if distributions is not None else [{
         "gross": gross, "rollover": rollover, "earnings": earnings,
@@ -119,7 +120,7 @@ def hsa_account_model(
         d_qual = IntVal(0) if code == "5" else d.get("qualified", 0)
         d_taxable = zmax(0, ord_dist - d_qual) if subtract_qualified else zmax(0, ord_dist)
         exc = d.get("additional_tax_exception", False)
-        exempt = exc is True or code in ("3", "4", "6")
+        exempt = owner_age_65_or_older or exc is True or code in ("3", "4", "6")
         d_penalized = IntVal(0) if exempt else (d_taxable if exc is False else If(exc, 0, d_taxable))
         gross_total = gross_total + d_gross
         taxable_dist_total = taxable_dist_total + d_taxable
@@ -276,7 +277,7 @@ def hsa_case_model(case: dict, mode: str) -> dict:
             primary_months=p_eff, spouse_months=s_eff,
         )
 
-    def account(base_limit, eff_months, prefix, employer, direct, prior_excess, catchup, claimable):
+    def account(base_limit, eff_months, prefix, employer, direct, prior_excess, catchup, claimable, owner_age_65):
         def key(label):
             return prefix + label[0].upper() + label[1:] if prefix else label
         catchup_limit = rate_nonnegative(IntVal(100_000 if catchup else 0) * eff_months, 1, 12, mode)
@@ -303,6 +304,7 @@ def hsa_case_model(case: dict, mode: str) -> dict:
             effective_months=eff_months,
             distributions=dists,
             year_end_value=nonnegative_line(IntVal(case[key("value")]), mode) if key("value") in case else None,
+            owner_age_65_or_older=owner_age_65,
             mode=mode,
         )
         return {
@@ -318,12 +320,14 @@ def hsa_case_model(case: dict, mode: str) -> dict:
             )
         }
 
+    p_age_65 = case["primaryAge"] >= 65 if case.get("primaryAge") is not None else bool(case.get("primaryAge65OrOlder"))
+    s_age_65 = case["spouseAge"] >= 65 if case.get("spouseAge") is not None else bool(case.get("spouseAge65OrOlder"))
     primary = account(
         primary_base, p_eff, "",
         nonnegative_line(IntVal(case.get("employer", 0)), mode),
         nonnegative_line(IntVal(case.get("direct", 0)), mode),
         nonnegative_line(IntVal(case.get("priorExcess", 0)), mode),
-        case.get("primaryCatchup"), p_claim,
+        case.get("primaryCatchup"), p_claim, p_age_65,
     )
     accounts = {"primary": primary}
     if joint and (
@@ -331,7 +335,7 @@ def hsa_case_model(case: dict, mode: str) -> dict:
         or case.get("spouseLastMonthFailure") or case.get("spouseQhfdFailure")
     ):
         accounts["spouse"] = account(
-            spouse_base, s_eff, "spouse", spouse_employer, spouse_direct, spouse_prior_excess, case.get("spouseCatchup"), s_claim,
+            spouse_base, s_eff, "spouse", spouse_employer, spouse_direct, spouse_prior_excess, case.get("spouseCatchup"), s_claim, s_age_65,
         )
     return {
         **{owner: concrete_cents(acc) for owner, acc in accounts.items()},
@@ -371,6 +375,6 @@ def hsa_case_expected(case: dict, mode: str) -> dict | None:
         and spouse_employer == 0
     ):
         return None
-    keep = ("year", "status", "mode", "distributions", "spouseDistributions")
+    keep = ("year", "status", "mode", "distributions", "spouseDistributions", "primaryAge", "spouseAge", "primaryAge65OrOlder", "spouseAge65OrOlder")
     extra = {"employer": case.get("employer", 0), "spouseEmployer": case.get("spouseEmployer", 0) if joint else 0}
-    return hsa_case_model({**{k: case[k] for k in keep}, **extra, "coverage": "self", "months": 0, "spouseMonths": 0}, mode)
+    return hsa_case_model({**{k: case[k] for k in keep if k in case}, **extra, "coverage": "self", "months": 0, "spouseMonths": 0}, mode)

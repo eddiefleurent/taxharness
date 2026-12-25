@@ -1,5 +1,6 @@
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
+import { isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../tax/core/standard-deduction.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import { effectiveHsaMonths, type HsaDeductionResult, makeLineMath } from "../../tax/index.js";
 import type { FormFieldValues } from "../field-format.js";
@@ -61,6 +62,7 @@ interface AccountMapSpec {
   coverage: "self" | "family" | undefined;
   months: number;
   age55OrOlder: boolean;
+  ownerAge65OrOlder: boolean;
   claimable: boolean;
   marriedFamily: boolean;
   combinedFamilyLimitCents: number | undefined;
@@ -145,7 +147,8 @@ function mapSingleAccount(
       const ordinary = minus(gross, excluded);
       const med = isCode5 ? 0 : math.line(form.qualifiedMedicalExpensesCents);
       const taxable = positive(minus(ordinary, med));
-      const exempt = form.additionalTaxException || form.distributionCode === "3" || isCode4 || form.distributionCode === "6";
+      const exempt =
+        spec.ownerAge65OrOlder || form.additionalTaxException || form.distributionCode === "3" || isCode4 || form.distributionCode === "6";
       excludedCents = sumSafeCents([excludedCents, excluded]);
       medicalCents = sumSafeCents([medicalCents, med]);
       if (taxable > 0 && exempt) {
@@ -238,6 +241,7 @@ export function mapForm8889Fields(input: TaxReturnInput, result: TaxCalculationR
       coverage: effectivePrimaryCoverage,
       months: primaryMonths,
       age55OrOlder: Boolean(input.hsa?.age55OrOlder),
+      ownerAge65OrOlder: isPrimaryAtLeastAge(input, 65),
       claimable: primaryClaimable,
       marriedFamily,
       combinedFamilyLimitCents,
@@ -250,6 +254,7 @@ export function mapForm8889Fields(input: TaxReturnInput, result: TaxCalculationR
       coverage: effectiveSpouseCoverage,
       months: spouseMonths,
       age55OrOlder: Boolean(input.hsa?.spouseAge55OrOlder),
+      ownerAge65OrOlder: isSpouseAtLeastAge(input, 65),
       claimable: spouseClaimable,
       marriedFamily,
       combinedFamilyLimitCents,
