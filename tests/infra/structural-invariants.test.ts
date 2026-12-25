@@ -135,48 +135,50 @@ describe("structural invariant: ZDR on every OpenRouter request", () => {
     expect(rawFetch, "call the model through postDecisions or the gateway helpers so ZDR is applied").toEqual([]);
   });
 
-  it("gets every model fetch redirect option from the gateway helper", () => {
-    for (const file of ["src/ai/gateway.ts", "src/ai/decisions.ts"]) {
-      const source = read(file);
-      const calls = [...source.matchAll(/\bfetchFn\(url,\s*\{/g)];
-      expect(calls.length).toBe(file === "src/ai/gateway.ts" ? 1 : 0);
-      for (const call of calls) {
-        const open = source.indexOf("{", call.index!);
-        const options = source.slice(open, balancedFrom(source, open) + 1);
-        expect(source).toMatch(/const redirect = gatewayRedirect\(\)/);
-        expect(options).toMatch(/\.\.\.\(redirect \? \{ redirect \} : \{\}\)/);
-        expect(options.match(/\bredirect\b/g)).toHaveLength(2);
-      }
-    }
+  it("enforces redirect fencing and provider.zdr normalization at the shared transport boundary", () => {
+    const gateway = read("src/ai/gateway.ts");
+    const calls = [...gateway.matchAll(/\bfetchFn\(url,\s*\{/g)];
+    expect(calls.length).toBe(1);
+    const open = gateway.indexOf("{", calls[0]!.index!);
+    const options = gateway.slice(open, balancedFrom(gateway, open) + 1);
+    for (const p of [/\.\.\.\(redirect \? \{ redirect \} : \{\}\)/, /\bbody,/]) expect(options).toMatch(p);
+    expect(options.match(/\bredirect\b/g)).toHaveLength(2);
+    expect(options).not.toMatch(/\bbody:\s*options\.body\b/);
+    for (const p of [/const redirect = gatewayRedirect\(\)/, /function normalizeGatewayJsonBody[\s\S]*?withProviderZdr\(/])
+      expect(gateway).toMatch(p);
+    const normIdx = gateway.indexOf("normalizeGatewayJsonBody(options.body)");
+    expect(normIdx > -1 && normIdx < gateway.indexOf("for (let attempt")).toBe(true);
+    for (const file of ["src/ai/decisions.ts", "src/ai/native-pdf/native-pdf-transport.ts"])
+      expect(read(file)).toMatch(/JSON\.stringify\(withProviderZdr\(body\)\)/);
   });
 
-  it("registers every request-body builder so a new one needs an explicit ZDR review", () => {
-    const builders = listSource("src/ai").flatMap((file) =>
-      [...read(file).matchAll(/export (?:async )?function (build\w*RequestBody)\b/g)].map((m) => `${file}:${m[1]}`),
-    );
+  it("registers exported/private request builders, guards wrapper spreads, and enforces provider.zdr: true", () => {
+    const aiFiles = listSource("src/ai");
+    const builderRe = /(?:export\s+)?(?:async\s+)?function\s+(build\w*RequestBody|requestBody)\b/g;
+    const builders = aiFiles.flatMap((file) => [...read(file).matchAll(builderRe)].map((m) => `${file}:${m[1]}`));
     expect(builders).toEqual([
+      "src/ai/filed-return-extract.ts:requestBody",
       "src/ai/native-pdf/native-pdf-triage.ts:buildNativeTriageRequestBody",
       "src/ai/native-pdf/native-pdf.ts:buildNativeExtractorRequestBody",
     ]);
-  });
-
-  it("ends every provider object with zdr: true and puts nothing after it in the request object", () => {
-    let providerSites = 0;
-    for (const file of listSource("src/ai")) {
+    let [wrapperSpreads, providerSites] = [0, 0];
+    for (const file of aiFiles) {
       const source = read(file);
-      for (const match of source.matchAll(/\bprovider:\s*(\{)/g)) {
+      for (const match of source.matchAll(/\.\.\.build\w*RequestBody\s*\(/g)) {
+        wrapperSpreads++;
+        const tail = source.slice(source.indexOf(")", match.index!) + 1, balancedFrom(source, enclosingObjectStart(source, match.index!)));
+        expect(tail, `${file}: wrapper spreading a request-body builder must not override provider`).not.toMatch(/\bprovider\b|\.\.\./);
+      }
+      for (const match of source.matchAll(/(?<!\.)\bprovider\s*:\s*/g)) {
         providerSites++;
-        const open = match.index! + match[0].length - 1;
+        const open = match.index! + match[0].length;
+        expect(source[open], `${file}: provider must be an object literal ending with zdr: true`).toBe("{");
         const close = balancedFrom(source, open);
-        const value = source.slice(open, close + 1);
-        expect(value, `${file}: provider must end with zdr: true so no config can override it`).toMatch(/zdr:\s*true\s*\}$/);
-        const objectStart = enclosingObjectStart(source, match.index!);
-        const objectEnd = balancedFrom(source, objectStart);
-        const tail = source.slice(close + 1, objectEnd);
-        expect(tail, `${file}: spread after provider can overwrite zdr: true; move provider after every spread`).not.toMatch(/\.\.\./);
+        expect(source.slice(open, close + 1), `${file}: provider must end with zdr: true`).toMatch(/zdr:\s*true\s*\}$/);
+        expect(source.slice(close + 1, balancedFrom(source, enclosingObjectStart(source, match.index!))), file).not.toMatch(/\.\.\./);
       }
     }
-    expect(providerSites).toBe(3);
+    expect([wrapperSpreads, providerSites]).toEqual([1, 3]);
   });
 });
 
