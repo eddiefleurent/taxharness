@@ -3,7 +3,16 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
+  checkEquivalenceCategoryCeilings,
+  EQUIVALENCE_CATEGORY_CEILINGS,
+  EQUIVALENT_MUTANT_ENTRIES,
+  type EquivalenceEntry,
+} from "../../formal/mutation/equivalent-mutants.ts";
+import {
+  AST_CHECK_KILL_CEILINGS,
+  checkAstCheckCeilingManifest,
   checkDocContent,
+  checkGlobalKillRatchets,
   checkMutationFloors,
   evaluateCoverageManifest,
   MUTATION_COVERAGE_FLOORS,
@@ -11,12 +20,13 @@ import {
   UNCOVERED_ANCHORED_ALLOWLIST,
 } from "../../formal/mutation/manifest-allowlist.ts";
 import { MUTATION_TARGETS, type Mutant } from "../../formal/mutation/mutants.ts";
-import { type Outcome, report } from "../../formal/mutation/report.ts";
+import { evaluateReport, type Outcome, report, reportMutationRun } from "../../formal/mutation/report.ts";
 import {
   buildReverseTaxImportGraph,
   selectTargetsByOnlyFilters,
   selectTargetsForChangedFiles,
 } from "../../formal/mutation/target-selection.ts";
+import { allShippedTaxParams, checkYearTableCoincidences } from "../../formal/mutation/year-coincidence-guards.ts";
 
 const ROOT = process.cwd();
 
@@ -243,7 +253,7 @@ describe("shrink-only anchored coverage manifest", () => {
 
   it("treats mutation floors as monotonic lower bounds and maxAllowlistedCount as a hard ceiling", () => {
     const doc = [
-      "Current result: **2,840/2,840** killable live mutants across **64 modules** (257 equivalent, **0 anchor-only** kills; `64/134` anchored modules covered).",
+      `Current result: **2,840/2,840** killable live mutants (**2,800** by certified Z3 replay, **40** by isolated \`ast-check\` probes) across **${MUTATION_COVERAGE_FLOORS.targetCount} modules** (257 equivalent, **0 anchor-only** kills; \`${MUTATION_COVERAGE_FLOORS.coveredAnchoredCount}/135\` anchored modules covered).`,
       "Reference: https://example.invalid/forms/2025/2025-540nr-booklet.html",
     ].join("\n");
     const higherSummary: MutationSummary = {
@@ -273,9 +283,23 @@ describe("shrink-only anchored coverage manifest", () => {
     ]);
     expect(checkDocContent("formal/README.md", doc, regressedSummary)).toHaveLength(3);
 
-    const missingPolicyDoc = "Current result: **2,840/2,840** killable mutants across **64 modules** (`64/134` anchored modules).";
+    const missingPolicyDoc =
+      "Current result: **2,840/2,840** killable mutants (**2,800** by certified Z3 replay, **40** by isolated `ast-check` probes) across **64 modules** (`64/134` anchored modules).";
     expect(checkDocContent("formal/README.md", missingPolicyDoc, higherSummary)).toEqual([
       "formal/README.md: missing 0 anchor-only kill policy statement",
+    ]);
+
+    const combinedOnlyDoc =
+      "Current result: **2,840/2,840** killable live mutants across **64 modules** (257 equivalent, **0 anchor-only** kills; `64/134` anchored modules covered).";
+    expect(checkDocContent("formal/README.md", combinedOnlyDoc, higherSummary)).toEqual([
+      "formal/README.md: missing separate Z3-certified kill count (combined-only claims are rejected)",
+      "formal/README.md: missing separate ast-check probe kill count (combined-only claims are rejected)",
+    ]);
+
+    const mismatchedSplitDoc =
+      "Current result: **2,840/2,840** killable live mutants (**2,700** by certified Z3 replay, **40** by isolated `ast-check` probes) across **64 modules** (**0 anchor-only** kills; `64/134` anchored modules covered).";
+    expect(checkDocContent("formal/README.md", mismatchedSplitDoc, higherSummary)).toEqual([
+      "formal/README.md: documented Z3-certified (2,700) + ast-check (40) counts do not equal documented killable total (2,840)",
     ]);
   });
 
@@ -285,5 +309,98 @@ describe("shrink-only anchored coverage manifest", () => {
     const out = execFileSync("bun", ["formal/mutation/coverage-manifest.ts", "--python", python], { cwd: ROOT, encoding: "utf8" });
     expect(out).toContain("RESULT ok");
     expect(out).toContain("docs: formal/README.md and formal/TAX_PROOFS.md satisfy mutation coverage floors");
+  });
+});
+
+describe("probe ceilings, Z3-replay ratchets, and equivalence tiers", () => {
+  it("fails per-module ast-check ceiling checks when a target exceeds its ceiling", () => {
+    const target = MUTATION_TARGETS.find((t) => t.rel === "src/tax/form-8801.ts");
+    if (!target) throw new Error("expected src/tax/form-8801.ts in MUTATION_TARGETS");
+    const probeOutcomes: Outcome[] = [1, 2, 3].map((idx) => ({
+      mutant: sampleMutant({ id: `m-${idx}`, rel: target.rel, line: 10 + idx }),
+      killer: "ast-check",
+      detail: "probe failed",
+      anchor: null,
+    }));
+    const within = evaluateReport(probeOutcomes, [], [target], { [target.rel]: 3 });
+    expect(within.survivors).toBe(0);
+    expect(within.astCheckKills).toBe(3);
+    expect(within.ceilingViolations).toEqual([]);
+
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, "log").mockImplementation((...values: unknown[]) => {
+      lines.push(values.map(String).join(" "));
+    });
+    try {
+      const exceeded = reportMutationRun(probeOutcomes, [], false, [target], { [target.rel]: 2 });
+      expect(exceeded.survivors).toBe(0);
+      expect(exceeded.ceilingViolations).toEqual(["src/tax/form-8801.ts: ast-check kills 3 exceeded shrink-only ceiling 2"]);
+    } finally {
+      spy.mockRestore();
+    }
+    const output = lines.join("\n");
+    expect(output).toContain("CEILING VIOLATION: src/tax/form-8801.ts: ast-check kills 3 exceeded shrink-only ceiling 2");
+    expect(output).toContain("killed[ast-check] src/tax/form-8801.ts:11");
+  });
+
+  it("enforces global Z3-certified kill floor and maxAstCheckKills ceiling regressions", () => {
+    expect(checkGlobalKillRatchets(MUTATION_COVERAGE_FLOORS.minZ3CertifiedKills, MUTATION_COVERAGE_FLOORS.maxAstCheckKills)).toEqual([]);
+    expect(
+      checkGlobalKillRatchets(MUTATION_COVERAGE_FLOORS.minZ3CertifiedKills - 1, MUTATION_COVERAGE_FLOORS.maxAstCheckKills + 1),
+    ).toEqual([
+      `astCheckKills = ${MUTATION_COVERAGE_FLOORS.maxAstCheckKills + 1}, expected <= ${MUTATION_COVERAGE_FLOORS.maxAstCheckKills}`,
+      `z3CertifiedKills = ${MUTATION_COVERAGE_FLOORS.minZ3CertifiedKills - 1}, expected >= ${MUTATION_COVERAGE_FLOORS.minZ3CertifiedKills}`,
+    ]);
+    expect(checkAstCheckCeilingManifest()).toEqual([]);
+    const inflated = { ...AST_CHECK_KILL_CEILINGS, "src/tax/form-8801.ts": (AST_CHECK_KILL_CEILINGS["src/tax/form-8801.ts"] ?? 0) + 1 };
+    expect(checkAstCheckCeilingManifest(MUTATION_TARGETS, inflated, MUTATION_COVERAGE_FLOORS.maxAstCheckKills)).toEqual([
+      `sum(AST_CHECK_KILL_CEILINGS) = ${MUTATION_COVERAGE_FLOORS.maxAstCheckKills + 1}, expected <= maxAstCheckKills (${MUTATION_COVERAGE_FLOORS.maxAstCheckKills})`,
+    ]);
+  });
+
+  it("enforces shrink-only ceilings for js-sort-quirk and year-table-coincidence equivalences", () => {
+    expect(checkEquivalenceCategoryCeilings(EQUIVALENT_MUTANT_ENTRIES)).toEqual([]);
+    const extraSort: Record<string, EquivalenceEntry> = {
+      ...EQUIVALENT_MUTANT_ENTRIES,
+      "src/tax/fake.ts|sortFn|a - b|-->+#1": { category: "js-sort-quirk", reason: "synthetic sort quirk" },
+    };
+    expect(checkEquivalenceCategoryCeilings(extraSort)).toEqual([
+      `js-sort-quirk equivalences = ${EQUIVALENCE_CATEGORY_CEILINGS["js-sort-quirk"] + 1}, expected <= ${EQUIVALENCE_CATEGORY_CEILINGS["js-sort-quirk"]}`,
+    ]);
+    const extraYear: Record<string, EquivalenceEntry> = {
+      ...EQUIVALENT_MUTANT_ENTRIES,
+      "src/tax/fake.ts|yearFn|x === 0|0->1#1": { category: "year-table-coincidence", reason: "synthetic year coincidence" },
+    };
+    expect(checkEquivalenceCategoryCeilings(extraYear)).toEqual([
+      `year-table-coincidence equivalences = ${EQUIVALENCE_CATEGORY_CEILINGS["year-table-coincidence"] + 1}, expected <= ${EQUIVALENCE_CATEGORY_CEILINGS["year-table-coincidence"]}`,
+    ]);
+  });
+
+  it("detects broken year-table-coincidence assumptions against shipped tax parameters", () => {
+    const shipped = allShippedTaxParams();
+    expect(checkYearTableCoincidences(shipped)).toEqual([]);
+
+    const brokenRmd = shipped.map((p, idx) =>
+      idx === 0 ? { ...p, federal: { ...p.federal, form5329: { ...p.federal.form5329, rmdReducedRateNum: 2n } } } : p,
+    );
+    const rmdErrors = checkYearTableCoincidences(brokenRmd);
+    expect(rmdErrors).toHaveLength(1);
+    expect(rmdErrors[0]).toContain("rmdReducedRateNum");
+    expect(rmdErrors[0]).toContain("src/tax/form-5329-part9.ts|evaluateOwnerPartNine");
+
+    const brokenForm461 = shipped.map((p, idx) =>
+      idx === 0 ? { ...p, federal: { ...p.federal, excessBusinessLossThresholdCents: 30_500_002 } } : p,
+    );
+    const f461Errors = checkYearTableCoincidences(brokenForm461);
+    expect(f461Errors).toHaveLength(2);
+    expect(f461Errors[0]).toContain("src/tax/form-461.ts|calculateForm461");
+
+    const unguarded: Record<string, EquivalenceEntry> = {
+      ...EQUIVALENT_MUTANT_ENTRIES,
+      "src/tax/fake.ts|unguarded|x === 0|0->1#1": { category: "year-table-coincidence", reason: "missing guard" },
+    };
+    expect(checkYearTableCoincidences(shipped, unguarded)).toEqual([
+      "MISSING GUARD for year-table-coincidence equivalence: src/tax/fake.ts|unguarded|x === 0|0->1#1",
+    ]);
   });
 });

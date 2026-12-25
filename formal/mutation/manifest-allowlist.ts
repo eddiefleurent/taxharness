@@ -227,13 +227,88 @@ export interface MutationSummary {
   liveCount: number;
   equivalentCount: number;
   killableLiveCount: number;
+  z3CertifiedKills?: number;
+  astCheckKills?: number;
 }
 
+export const AST_CHECK_KILL_CEILINGS: Readonly<Record<string, number>> = {
+  "src/tax/core/schemas-info-returns.ts": 0,
+  "src/tax/core/tapers.ts": 0,
+  "src/tax/core/salt-limit.ts": 0,
+  "src/tax/core/printed-tariff.ts": 0,
+  "src/tax/form-8995a.ts": 8,
+  "src/tax/qbi-shared-deductions.ts": 0,
+  "src/tax/core/social-security.ts": 0,
+  "src/tax/brackets.ts": 64,
+  "src/tax/core/self-employment.ts": 97,
+  "src/tax/core/eic.ts": 2,
+  "src/tax/core/form-8863.ts": 0,
+  "src/tax/core/form-8889.ts": 1,
+  "src/tax/form-6251.ts": 50,
+  "src/tax/form-8582.ts": 2,
+  "src/tax/federal-household-credits.ts": 9,
+  "src/tax/form-982.ts": 0,
+  "src/tax/form-5329.ts": 65,
+  "src/tax/form-5329-ira-excess.ts": 72,
+  "src/tax/form-5329-part1.ts": 15,
+  "src/tax/form-5329-part9.ts": 0,
+  "src/tax/form-1040x.ts": 40,
+  "src/tax/form-6781.ts": 0,
+  "src/tax/section-1244.ts": 2,
+  "src/tax/wash-sale-rollover.ts": 53,
+  "src/tax/prior-packet-rollover.ts": 0,
+  "src/tax/form-7203.ts": 0,
+  "src/tax/form-6198.ts": 0,
+  "src/tax/form-8801.ts": 3,
+  "src/tax/schedule-k1.ts": 1,
+  "src/tax/k1-self-employment.ts": 0,
+  "src/tax/k1-qbi.ts": 3,
+  "src/tax/pass-through-gains.ts": 0,
+  "src/tax/foreign-assets.ts": 1,
+  "src/tax/form-2555.ts": 26,
+  "src/tax/section-904j.ts": 0,
+  "src/tax/schedule-k1-routing.ts": 3,
+  "src/tax/pre-nol-deductions.ts": 0,
+  "src/tax/nol-carryforward.ts": 0,
+  "src/tax/form-8615-worksheet.ts": 2,
+  "src/tax/obbb-deductions.ts": 4,
+  "src/tax/schedule-a.ts": 10,
+  "src/tax/additional-medicare.ts": 0,
+  "src/tax/federal-other-taxes.ts": 25,
+  "src/tax/individual-credits.ts": 5,
+  "src/tax/core/form-8962.ts": 1,
+  "src/tax/core/capital-adjustments.ts": 2,
+  "src/tax/schedule-d.ts": 113,
+  "src/tax/core/line-math.ts": 0,
+  "src/tax/core/money.ts": 59,
+  "src/tax/core/params.ts": 12,
+  "src/tax/core/individual-adjustments.ts": 19,
+  "src/tax/core/form-2441.ts": 0,
+  "src/tax/dependent-credits-special.ts": 0,
+  "src/tax/form-4952.ts": 0,
+  "src/tax/form-8396.ts": 0,
+  "src/tax/schedule-r.ts": 0,
+  "src/tax/form-8863-merge.ts": 33,
+  "src/tax/disability-retirement.ts": 3,
+  "src/tax/form-8949-allocation.ts": 3,
+  "src/tax/form-8949-boxes.ts": 0,
+  "src/tax/non-joint-spouse-guards.ts": 4,
+  "src/tax/form-1116-vintages.ts": 0,
+  "src/tax/form-461.ts": 1,
+  "src/tax/form-8824-section121.ts": 16,
+  "src/tax/trader-mtm.ts": 20,
+  "src/tax/core/eic-params.ts": 0,
+  "src/tax/schedule-8812-worksheet-b.ts": 1,
+  "src/tax/se-benefits-businesses.ts": 0,
+};
+
 export const MUTATION_COVERAGE_FLOORS = {
-  targetCount: 64,
-  coveredAnchoredCount: 64,
-  killableLiveCount: 5080,
-  maxAllowlistedCount: 70,
+  targetCount: 68,
+  coveredAnchoredCount: 68,
+  killableLiveCount: 5326,
+  maxAllowlistedCount: 67,
+  maxAstCheckKills: 850,
+  minZ3CertifiedKills: 4476,
 } as const;
 
 function formatNumber(n: number): string {
@@ -242,6 +317,48 @@ function formatNumber(n: number): string {
 
 function parseCount(raw: string): number {
   return Number.parseInt(raw.replaceAll(",", ""), 10);
+}
+
+export function checkAstCheckCeilingManifest(
+  targets: readonly MutationTarget[] = MUTATION_TARGETS,
+  ceilings: Readonly<Record<string, number>> = AST_CHECK_KILL_CEILINGS,
+  maxTotal: number = MUTATION_COVERAGE_FLOORS.maxAstCheckKills,
+): string[] {
+  const errors: string[] = [];
+  const targetSet = new Set(targets.map((target) => target.rel));
+  let totalCeiling = 0;
+  for (const target of targets) {
+    const value = ceilings[target.rel];
+    if (value === undefined) {
+      errors.push(`${target.rel}: missing from AST_CHECK_KILL_CEILINGS`);
+      continue;
+    }
+    if (!Number.isInteger(value) || value < 0) {
+      errors.push(`${target.rel}: invalid ast-check ceiling ${String(value)} (must be a non-negative integer)`);
+      continue;
+    }
+    totalCeiling += value;
+  }
+  for (const rel of Object.keys(ceilings)) {
+    if (!targetSet.has(rel)) {
+      errors.push(`${rel}: stale entry in AST_CHECK_KILL_CEILINGS (not in MUTATION_TARGETS)`);
+    }
+  }
+  if (totalCeiling > maxTotal) {
+    errors.push(`sum(AST_CHECK_KILL_CEILINGS) = ${totalCeiling}, expected <= maxAstCheckKills (${maxTotal})`);
+  }
+  return errors;
+}
+
+export function checkGlobalKillRatchets(z3CertifiedKills: number, astCheckKills: number): string[] {
+  const errors: string[] = [];
+  if (astCheckKills > MUTATION_COVERAGE_FLOORS.maxAstCheckKills) {
+    errors.push(`astCheckKills = ${astCheckKills}, expected <= ${MUTATION_COVERAGE_FLOORS.maxAstCheckKills}`);
+  }
+  if (z3CertifiedKills < MUTATION_COVERAGE_FLOORS.minZ3CertifiedKills) {
+    errors.push(`z3CertifiedKills = ${z3CertifiedKills}, expected >= ${MUTATION_COVERAGE_FLOORS.minZ3CertifiedKills}`);
+  }
+  return errors;
 }
 
 export function checkMutationFloors(summary: MutationSummary): string[] {
@@ -264,6 +381,14 @@ export function checkMutationFloors(summary: MutationSummary): string[] {
       `allowlistedCount = ${summary.allowlistedCount}, expected <= ${MUTATION_COVERAGE_FLOORS.maxAllowlistedCount}`,
     );
   }
+  if (summary.astCheckKills !== undefined && summary.astCheckKills > MUTATION_COVERAGE_FLOORS.maxAstCheckKills) {
+    errors.push(`astCheckKills = ${summary.astCheckKills}, expected <= ${MUTATION_COVERAGE_FLOORS.maxAstCheckKills}`);
+  }
+  if (summary.z3CertifiedKills !== undefined && summary.z3CertifiedKills < MUTATION_COVERAGE_FLOORS.minZ3CertifiedKills) {
+    errors.push(
+      `z3CertifiedKills = ${summary.z3CertifiedKills}, expected >= ${MUTATION_COVERAGE_FLOORS.minZ3CertifiedKills}`,
+    );
+  }
   return errors;
 }
 
@@ -278,10 +403,11 @@ export function checkDocContent(rel: string, content: string, summary: MutationS
       if (left > 0 && left === right) fullKillRatios.push(left);
     }
   }
+  let docKillable: number | undefined;
   if (fullKillRatios.length === 0) {
     errors.push(`${rel}: missing 100% killable mutant ratio (N/N)`);
   } else {
-    const docKillable = Math.max(...fullKillRatios);
+    docKillable = Math.max(...fullKillRatios);
     if (summary.killableLiveCount < docKillable) {
       errors.push(
         `${rel}: live killable mutant count (${formatNumber(summary.killableLiveCount)}) regressed below documented floor (${formatNumber(docKillable)})`,
@@ -309,6 +435,33 @@ export function checkDocContent(rel: string, content: string, summary: MutationS
   }
   if (!/0\s+anchor-only/i.test(content)) {
     errors.push(`${rel}: missing 0 anchor-only kill policy statement`);
+  }
+  const z3Match = /\*{0,2}(\d[\d,]*)\*{0,2}\s+(?:by\s+)?(?:certified\s+Z3(?:\s+replay)?|Z3-certified)\b/i.exec(content);
+  const astMatch = /\*{0,2}(\d[\d,]*)\*{0,2}\s+(?:by\s+)?(?:isolated\s+)?`?(?:ast-check|AST\s+contract\s+probe)/i.exec(content);
+  if (!z3Match) {
+    errors.push(`${rel}: missing separate Z3-certified kill count (combined-only claims are rejected)`);
+  }
+  if (!astMatch) {
+    errors.push(`${rel}: missing separate ast-check probe kill count (combined-only claims are rejected)`);
+  }
+  if (z3Match && astMatch) {
+    const docZ3 = parseCount(z3Match[1] ?? "0");
+    const docAst = parseCount(astMatch[1] ?? "0");
+    if (docKillable !== undefined && docZ3 + docAst !== docKillable) {
+      errors.push(
+        `${rel}: documented Z3-certified (${formatNumber(docZ3)}) + ast-check (${formatNumber(docAst)}) counts do not equal documented killable total (${formatNumber(docKillable)})`,
+      );
+    }
+    if (summary.z3CertifiedKills !== undefined && summary.z3CertifiedKills < docZ3) {
+      errors.push(
+        `${rel}: live Z3-certified kills (${formatNumber(summary.z3CertifiedKills)}) regressed below documented count (${formatNumber(docZ3)})`,
+      );
+    }
+    if (summary.astCheckKills !== undefined && summary.astCheckKills > docAst) {
+      errors.push(
+        `${rel}: live ast-check kills (${formatNumber(summary.astCheckKills)}) exceeded documented count (${formatNumber(docAst)})`,
+      );
+    }
   }
   return errors;
 }

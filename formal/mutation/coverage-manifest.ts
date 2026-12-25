@@ -2,11 +2,20 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { assertLiveEquivalences, EQUIVALENT_MUTANTS } from "./equivalent-mutants.ts";
 import {
+  assertLiveEquivalences,
+  checkEquivalenceCategoryCeilings,
+  EQUIVALENCE_CATEGORY_CEILINGS,
+  EQUIVALENT_MUTANT_ENTRIES,
+  EQUIVALENT_MUTANTS,
+} from "./equivalent-mutants.ts";
+import {
+  AST_CHECK_KILL_CEILINGS,
   type AllowlistEntry,
   type AllowlistWave,
+  checkAstCheckCeilingManifest,
   checkDocContent,
+  checkGlobalKillRatchets,
   checkMutationFloors,
   evaluateCoverageManifest,
   type ManifestEvaluation,
@@ -15,12 +24,19 @@ import {
   UNCOVERED_ANCHORED_ALLOWLIST,
 } from "./manifest-allowlist.ts";
 import { assertUniqueEquivalenceKeys, equivalenceKey, generateMutants, MUTATION_TARGETS, type Mutant, selectTargetFunctions } from "./mutants.ts";
+import { checkYearTableCoincidences } from "./year-coincidence-guards.ts";
 
 export {
+  AST_CHECK_KILL_CEILINGS,
   type AllowlistEntry,
   type AllowlistWave,
+  checkAstCheckCeilingManifest,
   checkDocContent,
+  checkEquivalenceCategoryCeilings,
+  checkGlobalKillRatchets,
   checkMutationFloors,
+  checkYearTableCoincidences,
+  EQUIVALENCE_CATEGORY_CEILINGS,
   evaluateCoverageManifest,
   type ManifestEvaluation,
   MUTATION_COVERAGE_FLOORS,
@@ -179,6 +195,31 @@ function main(): void {
     for (const err of floorErrors) console.error(`FLOOR REGRESSION: ${err}`);
     process.exit(1);
   }
+  const probeCeilingErrors = checkAstCheckCeilingManifest();
+  if (probeCeilingErrors.length > 0) {
+    for (const err of probeCeilingErrors) console.error(`PROBE CEILING ERROR: ${err}`);
+    process.exit(1);
+  }
+  const totalProbeCeiling = Object.values(AST_CHECK_KILL_CEILINGS).reduce((acc, value) => acc + value, 0);
+  const zeroProbeModules = Object.values(AST_CHECK_KILL_CEILINGS).filter((value) => value === 0).length;
+  console.log(
+    `probes: ${MUTATION_TARGETS.length} targets bounded (${zeroProbeModules} at 0, sum ceiling ${totalProbeCeiling} <= ${MUTATION_COVERAGE_FLOORS.maxAstCheckKills}, ` +
+      `min Z3-certified floor ${MUTATION_COVERAGE_FLOORS.minZ3CertifiedKills})`,
+  );
+  const categoryErrors = checkEquivalenceCategoryCeilings(EQUIVALENT_MUTANT_ENTRIES);
+  if (categoryErrors.length > 0) {
+    for (const err of categoryErrors) console.error(`EQUIVALENCE TIER CEILING: ${err}`);
+    process.exit(1);
+  }
+  const coincidenceErrors = checkYearTableCoincidences();
+  if (coincidenceErrors.length > 0) {
+    for (const err of coincidenceErrors) console.error(`YEAR COINCIDENCE FAILURE: ${err}`);
+    process.exit(1);
+  }
+  console.log(
+    `equivalences: js-sort-quirk <= ${EQUIVALENCE_CATEGORY_CEILINGS["js-sort-quirk"]}, ` +
+      `year-table-coincidence <= ${EQUIVALENCE_CATEGORY_CEILINGS["year-table-coincidence"]} (all parameter guards verified)`,
+  );
   if (!skipDocs) {
     const docErrors = checkMutationDocs(repoRoot, summary);
     if (docErrors.length > 0) {
