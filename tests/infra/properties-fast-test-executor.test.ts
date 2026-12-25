@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -180,4 +180,30 @@ describe("affected test executor", () => {
       rmSync(cacheDir, { recursive: true, force: true });
     }
   }, 30000);
+
+  it("exits 0 and emits valid --json when TAXHARNESS_TEST_CACHE_DIR is read-only or unwritable", async () => {
+    const tempBase = mkdtempSync(join(tmpdir(), "taxharness-ro-cache-"));
+    const readOnlyDir = join(tempBase, "readonly");
+    const blockerFile = join(tempBase, "not-a-directory");
+    mkdirSync(readOnlyDir, { recursive: true });
+    chmodSync(readOnlyDir, 0o555);
+    writeFileSync(blockerFile, "occupied");
+    const fastFile = fixture("expect(Math.floor(2.9)).toBe(2)");
+    const fallbackFile = fixture('expect(typeof vi.fn()).toBe("function")', true);
+    try {
+      for (const cacheDir of [readOnlyDir, join(blockerFile, "nested")]) {
+        const result = await invoke([fastFile, fallbackFile], { TAXHARNESS_TEST_CACHE_DIR: cacheDir });
+        expect(result.code, result.stderr).toBe(0);
+        expect(result.report.passed).toBe(true);
+        expect(result.report.bunFast).toEqual([fastFile]);
+        expect(result.report.vitestFallback).toEqual([fallbackFile]);
+        expect(result.report.cached).toEqual([]);
+      }
+    } finally {
+      chmodSync(readOnlyDir, 0o755);
+      rmSync(at(fastFile), { force: true });
+      rmSync(at(fallbackFile), { force: true });
+      rmSync(tempBase, { recursive: true, force: true });
+    }
+  }, 60000);
 });

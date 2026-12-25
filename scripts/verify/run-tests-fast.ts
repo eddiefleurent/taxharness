@@ -4,7 +4,7 @@ import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { isIsolatedTest } from "../../vitest-projects.js";
 import { parsePositiveInt } from "./pr-check-progress.js";
-import { planTestRun, recordTestPasses } from "./test-cache.js";
+import { planTestRun, recordTestPasses, type TestCachePlan } from "./test-cache.js";
 
 declare const Bun: { Transpiler: new (options: { loader: string }) => { scanImports(source: string): { path: string }[] } } | undefined;
 
@@ -238,6 +238,22 @@ async function execute(
   }
 }
 
+function tryPlanTestRun(files: readonly string[], env: NodeJS.ProcessEnv): TestCachePlan {
+  try {
+    return planTestRun(files, { env });
+  } catch {
+    return { bypassed: true, keys: new Map(), cached: [], run: [...files] };
+  }
+}
+
+function tryRecordTestPasses(plan: TestCachePlan, batch: readonly string[], env: NodeJS.ProcessEnv): void {
+  try {
+    recordTestPasses(plan, batch, { env });
+  } catch {
+    return;
+  }
+}
+
 async function main(args: string[]) {
   const paths: string[] = [];
   let json = false;
@@ -269,13 +285,13 @@ async function main(args: string[]) {
     if (!/^tests\/(?:[\w-]+\/)*[\w.-]+\.test\.tsx?$/.test(file) || !statSync(file).isFile()) throw new Error(`Invalid test path: ${file}`);
   const env: NodeJS.ProcessEnv = { ...process.env, TAXHARNESS_FAIL_ON_STDERR: "1", NO_COLOR: "1" };
   const workers = resolveVitestWorkers(env, availableParallelism(), explicitWorkers);
-  const cachePlan = planTestRun(files, { env });
+  const cachePlan = tryPlanTestRun(files, env);
   const entries = cachePlan.run.map((file) => ({ file, fast: eligible(file, readFileSync(file, "utf8")) }));
   const lanes = await Promise.all(
     [true, false].map(async (fast) => {
       const lanePaths = entries.filter((e) => e.fast === fast).map((e) => e.file);
       const passed =
-        !lanePaths.length || (await execute(lanePaths, fast, env, workers, (batch) => recordTestPasses(cachePlan, batch, { env })));
+        !lanePaths.length || (await execute(lanePaths, fast, env, workers, (batch) => tryRecordTestPasses(cachePlan, batch, env)));
       return { paths: lanePaths, passed };
     }),
   );
