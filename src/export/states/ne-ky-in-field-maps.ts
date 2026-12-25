@@ -250,11 +250,13 @@ export function mapInIt40PnrFields(input: TaxReturnInputDraft, s: StateReturnRes
   const put = (field: string, cents: number): void => {
     text[field] = w(cents);
   };
+  const deductions = sumSafeCents([lineOf(s, "Sch C 1"), lineOf(s, "Sch C 2")]);
+  const afterDeductions = Math.max(0, sumSafeCents([sourceIncome, -deductions]));
   put(F.indianaIncome, sourceIncome);
   put(F.addBacks, 0);
   put(F.totalIncome, sourceIncome);
-  put(F.deductions, 0);
-  put(F.afterDeductions, sourceIncome);
+  put(F.deductions, deductions);
+  put(F.afterDeductions, afterDeductions);
   put(F.exemptions, proratedExemptions);
   put(F.adjustedGrossIncome, s.taxableIncomeCents);
   put(F.stateTax, grossStateTax);

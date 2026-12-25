@@ -187,12 +187,15 @@ function explainLine(args: Record<string, unknown>, limits?: ComplexityLimits, i
     return toolResult({ taxYear: provenance.taxYear, filingStatus: provenance.filingStatus, scope, lines: available });
   if (typeof args.line !== "string" || args.line.trim().length === 0)
     return toolResult({ error: 'Pass line as a string, e.g. "16" or "16a".' }, true);
-  const wanted = args.line
-    .trim()
-    .toLowerCase()
-    .replace(/^line\s*/, "");
+  const rawWanted = args.line.trim().replace(/^line\s*/i, "");
+  const wanted = rawWanted.toLowerCase();
   const form = typeof args.form === "string" ? args.form.trim().toLowerCase() : null;
-  const matches = pool.filter((line) => line.line.toLowerCase() === wanted && (form === null || line.form.toLowerCase().includes(form)));
+  const rawMatches = pool.filter((line) => line.line.toLowerCase() === wanted && (form === null || line.form.toLowerCase().includes(form)));
+  const exactCase = rawMatches.length > 1 ? rawMatches.filter((line) => line.line === rawWanted) : rawMatches;
+  const byCase = exactCase.length > 0 ? exactCase : rawMatches;
+  const exactForm = byCase.length > 1 && form !== null ? byCase.filter((line) => line.form.toLowerCase() === form) : byCase;
+  const narrowed = exactForm.length > 0 ? exactForm : byCase;
+  const matches = narrowed.length > 1 && narrowed.every((line) => line.form === narrowed[0]?.form) ? narrowed.slice(0, 1) : narrowed;
   const subLines = !stateCode
     ? pool.filter((line) => line.form === "Form 1040" && line.line.toLowerCase().replace(/[a-z]+$/, "") === wanted)
     : [];
