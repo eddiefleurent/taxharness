@@ -331,9 +331,6 @@ export async function executeCode(
   const runtime = module.newRuntime();
   runtime.setMemoryLimit(limits.memoryBytes);
   runtime.setMaxStackSize(limits.stackBytes);
-  onStart();
-  const deadline = Date.now() + limits.timeoutMs;
-  runtime.setInterruptHandler(() => Date.now() > deadline);
   let rejectFatal: (error: ScriptLimitError) => void = () => undefined;
   const fatal = new Promise<never>((_, reject) => {
     rejectFatal = reject;
@@ -343,7 +340,7 @@ export async function executeCode(
     memory,
     memoryBytes: limits.memoryBytes,
     memoryExhausted: false,
-    deadline,
+    deadline: Number.POSITIVE_INFINITY,
     runtime,
     ctx: runtime.newContext(),
     bridge: undefined,
@@ -368,13 +365,16 @@ export async function executeCode(
   let outcome: { ok: true; result: unknown } | { ok: false; error: string; details?: unknown };
   try {
     installHost(session, host, limits);
-    const result = await runScript(session, code, limits, deadline);
+    onStart();
+    session.deadline = Date.now() + limits.timeoutMs;
+    runtime.setInterruptHandler(() => Date.now() > session.deadline);
+    const result = await runScript(session, code, limits, session.deadline);
     outcome = { ok: true, result };
   } catch (error) {
     if (isMemoryExhaustionError(error)) session.memoryExhausted = true;
     const fallback = memoryFull(session)
       ? MEMORY_LIMIT_ERROR
-      : Date.now() > deadline
+      : Date.now() > session.deadline
         ? "Script stopped at the time limit."
         : SCRIPT_FAILED_ERROR;
     const message = error instanceof ScriptLimitError ? error.message : fallback;
