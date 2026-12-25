@@ -18,6 +18,8 @@ const NyLocalResidencyInputSchema = z.object({
   yonkersMonthsResident: z.number().int().min(1).max(12).optional(),
   yonkersPartYearNetStateTaxCents: NonNegativeCentsSchema.optional(),
   mctmtZone: MctmtZoneSchema.optional(),
+  mctdNetEarningsCents: NonNegativeCentsSchema.optional(),
+  spouseMctdNetEarningsCents: NonNegativeCentsSchema.optional(),
   useTaxCents: zeroCents,
   nycUnder4CareExpensesCents: NonNegativeCentsSchema.optional(),
 });

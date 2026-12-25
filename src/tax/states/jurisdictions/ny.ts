@@ -33,6 +33,7 @@ import {
   NY_MFS_HOUSEHOLD_WARNING,
   nyTableMidpointCents,
 } from "./ny-local.js";
+import { calculateNyMctmt, NY_MCTMT_ZONE_REVIEW_WARNING, nyMctmtLines } from "./ny-mctmt.js";
 import { nyPensionAnnuityExclusionCents, nyPensionExclusionWarnings } from "./ny-pension.js";
 import { nyLocalWithholdingSummary } from "./ny-withholding.js";
 import { allocateYonkersIncome } from "./ny-yonkers.js";
@@ -329,39 +330,48 @@ export const NY_STATE_MODULE: StateModule<"NY"> = {
             local.yonkersPartYear && input.nyLocalResidency?.yonkersPartYearNetStateTaxCents === undefined
               ? math.applyRationalRate(allocateYonkersIncome(input, math, partYearYonkersBaseCents), 1_675n, 10_000n)
               : local.yonkersTaxCents;
-          const localPartYearCents = localPartYearActive ? sumSafeCents([local.totalLocalTaxCents, -local.yonkersTaxCents, yonkersTax]) : 0;
-          const totalWithLocalCents = sumSafeCents([apportionedTaxCents, localPartYearCents]);
+          const it3601TotalCents = localPartYearActive ? sumSafeCents([local.netNycTaxCents, yonkersTax]) : 0;
+          const it203Mctmt = calculateNyMctmt(input, federal, math, local.nycPartYear, local.yonkersPartYear, ratio);
+          const localTaxCents = sumSafeCents([it3601TotalCents, it203Mctmt.taxCents]);
+          const totalWithLocalCents = sumSafeCents([apportionedTaxCents, localTaxCents]);
           const apportionedRefundableCents = it203Credits.refundableCreditsCents;
           return {
             formName: "Form IT-203",
             taxableIncomeCents: taxableIncomeCents,
             totalTaxCents: totalWithLocalCents,
-            localTaxCents: localPartYearCents,
+            localTaxCents,
             ostcEligibleTaxCents: apportionedTaxCents,
             ptetCreditEligibleTaxCents: 0,
             ostcIncomeBaseCents: sourcedAgiCents,
+            excludeResidentWarningCodes: ["NY_MCTMT_ZONE_REVIEW"],
+            ...(it203Mctmt.exceedsThresholdWithoutZone ? { warnings: [NY_MCTMT_ZONE_REVIEW_WARNING] } : {}),
             ...(localPartYearActive && local.creditedLocalWithholdingCents > 0
               ? { paymentsAdjustmentCents: local.creditedLocalWithholdingCents }
               : {}),
             ...(apportionedRefundableCents > 0 ? { refundableCreditsCents: apportionedRefundableCents } : {}),
             paymentLines: { withholding: "62", estimated: "65", refund: "68", owed: "70" },
-            lines: stateLines([
-              ["31", "Worldwide income after adjustments", agiCents],
-              ["31 NY", "New York income after adjustments", sourcedAgiCents],
-              ["37", "New York taxable income", taxableIncomeCents],
-              ["38", "New York State tax before credits", taxBeforeCreditsCents],
-              ...it203Credits.lines,
-              ["46", `Allocated New York tax (income fraction ${(Number(ratio.num) / 10_000).toFixed(4)})`, apportionedTaxCents],
-              ...(localPartYearCents > 0
-                ? [
-                    ["360.1-nyc", "New York City part-year tax (Form IT-360.1)", local.netNycTaxCents] as const,
-                    ["360.1-yonkers", "Yonkers part-year surcharge (Form IT-360.1)", yonkersTax] as const,
-                    ["360.1-total", "Form IT-360.1 local tax", localPartYearCents] as const,
-                  ]
-                : []),
-              ...(local.nycPartYear && nyc > 0 ? ([["63", "New York City tax withheld", nyc]] as const) : []),
-              ...(local.yonkersPartYear && yonkers > 0 ? ([["64", "Yonkers tax withheld", yonkers]] as const) : []),
-            ]),
+            lines: [
+              ...stateLines([
+                ["31", "Worldwide income after adjustments", agiCents],
+                ["31 NY", "New York income after adjustments", sourcedAgiCents],
+                ["37", "New York taxable income", taxableIncomeCents],
+                ["38", "New York State tax before credits", taxBeforeCreditsCents],
+                ...it203Credits.lines,
+                ["46", `Allocated New York tax (income fraction ${(Number(ratio.num) / 10_000).toFixed(4)})`, apportionedTaxCents],
+                ...(it3601TotalCents > 0
+                  ? [
+                      ["360.1-nyc", "New York City part-year tax (Form IT-360.1)", local.netNycTaxCents] as const,
+                      ["360.1-yonkers", "Yonkers part-year surcharge (Form IT-360.1)", yonkersTax] as const,
+                      ["360.1-total", "Form IT-360.1 local tax", it3601TotalCents] as const,
+                    ]
+                  : []),
+              ]),
+              ...nyMctmtLines(it203Mctmt),
+              ...stateLines([
+                ...(local.nycPartYear && nyc > 0 ? ([["63", "New York City tax withheld", nyc]] as const) : []),
+                ...(local.yonkersPartYear && yonkers > 0 ? ([["64", "Yonkers tax withheld", yonkers]] as const) : []),
+              ]),
+            ],
           };
         },
       },
