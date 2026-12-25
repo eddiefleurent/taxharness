@@ -12,6 +12,7 @@ export { capFailureOutput, MAX_FAILURE_OUTPUT_CHARS } from "./pr-check-output.js
 export const HEAVY_GATE_KINDS = new Set<PrCheckStepKind>([
   "formal-z3",
   "formal-return-merge",
+  "formal-source-conservation",
   "export-gates",
   "formal-states-txf",
   "formal-mutation",

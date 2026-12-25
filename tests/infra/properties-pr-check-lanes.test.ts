@@ -20,6 +20,7 @@ const CHANGE_POOL = [
   "src/pipeline/return-merge.ts",
   "src/ui/App.tsx",
   "formal/z3/check-tax.py",
+  "formal/conservation/check-conservation.ts",
   "formal/states/check-state-tax.ts",
   "package.json",
   "pyproject.toml",
