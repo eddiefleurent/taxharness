@@ -57,7 +57,7 @@ make verify-release
 
 Both `make test` and `make verify-all` use content-hash caching (`scripts/verify/run-tests-cached.ts` and `scripts/verify/verify-all.ts`) keyed by each file's import graph, configs, fixtures, and runtime versions (24-hour TTL; bypassed in CI push/schedule runs or with `TAXHARNESS_TEST_NOCACHE=1` / `TAXHARNESS_FORMAL_NOCACHE=1`).
 
-Biome is pinned in `package.json` (`biome.json`) and enforces `--error-on-warnings` (`make check-biome`, `make lint`, `make format-check`). CI runs `pr-check` on PRs as parallel lanes (`bun scripts/verify/pr-check.ts --base origin/main --lane <checks|formal|tests:1/3|mutation:1/3>` runs one locally; omit `--lane` for all of them), and the full sharded suite on `main` pushes, `merge_group`, and `workflow_dispatch` (`.github/workflows/ci.yml`).
+Biome is pinned in `package.json` (`biome.json`) and enforces `--error-on-warnings` (`make check-biome`, `make lint`, `make format-check`). CI runs `pr-check` on PRs as parallel lanes (`bun scripts/verify/pr-check.ts --base origin/main --lane <checks|formal|tests:1/3|mutation:1/6>` runs one locally; omit `--lane` for all of them), and the full sharded suite on `main` pushes, `merge_group`, and `workflow_dispatch` (`.github/workflows/ci.yml`).
 
 ## Engineering & Tax-Law Rules
 
