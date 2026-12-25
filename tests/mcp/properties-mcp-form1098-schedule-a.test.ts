@@ -423,8 +423,10 @@ describe("Form 1098 preservation on extraction submit and Schedule A reset clean
             const docBlank = reduceReturnDocument(doc0, { type: "apply_calculation", taxInput: blankDraft, result: null });
             expect(docBlank.kind).toBe("loaded");
             if (docBlank.kind !== "loaded") return;
-            expect(docBlank.taxInput.form1098s).toEqual([importedRecord]);
+            expect(docBlank.taxInput.form1098s).toBeUndefined();
             expect(docBlank.taxInput.scheduleA?.mortgageInterestCents).toBeUndefined();
+            const blankCalc = calculateReturnWithState(TaxReturnInputSchema.parse(docBlank.taxInput));
+            expect(blankCalc.federal.scheduleA?.mortgageInterestCents ?? 0).toBe(0);
 
             const retypeDraft = setScheduleAMoney(docBlank.taxInput, "mortgageInterestCents", replacementInterest);
             const docRetyped = reduceReturnDocument(docBlank, { type: "apply_calculation", taxInput: retypeDraft, result: null });

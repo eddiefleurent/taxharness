@@ -305,11 +305,11 @@ export function patchHubReturn(rawRoot: string, id: string, request: PatchHubRet
     let adjusted = false;
     let journalStaged = false;
     if (request.input !== undefined) {
-      const { expectedHead, value, automatic } = request.input;
+      const { expectedHead, value } = request.input;
       const record = withLock(ref, expectedHead, () => {
         const previous = readRevision(ref, expectedHead);
         if (!previous.ok) throw new HubNotFoundError(previous.error);
-        const nextInput = inputAfterEdit(previous.value.input, value, automatic ? { preserveForm1098s: true } : undefined);
+        const nextInput = inputAfterEdit(previous.value.input, value);
         const targetHead = (listRevisionNumbers(ref).at(-1) ?? 0) + 1;
         stageHubCommitJournal(root, id, targetHead, entry);
         journalStaged = true;

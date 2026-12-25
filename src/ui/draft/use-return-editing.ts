@@ -1,6 +1,6 @@
 import { type Dispatch, useEffect, useRef } from "react";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
-import { inputAfterEdit } from "../../workspace/return-edits.js";
+import { applyInteractiveReturnEdit } from "../../workspace/return-edits.js";
 import { useRequestGuard } from "../shared/async-guard.js";
 import { needsColdCalculation } from "../shared/cold-load.js";
 import { createCalculateIntoDoc } from "./calculate-into-doc.js";
@@ -35,6 +35,8 @@ export function useReturnEditing({
   docRef.current = doc;
   const taxInputRef = useRef(taxInput);
   taxInputRef.current = taxInput;
+  const stashedForm1098sRef = useRef<TaxReturnInputDraft["form1098s"]>(undefined);
+  stashedForm1098sRef.current = doc.kind === "loaded" ? doc.stashedForm1098s : undefined;
   const onBeforeHistoryStepRef = useRef(onBeforeHistoryStep);
   onBeforeHistoryStepRef.current = onBeforeHistoryStep;
   const calculateIntoDoc = createCalculateIntoDoc(calcGuard, dispatchDoc, setError, onCalcError);
@@ -48,9 +50,10 @@ export function useReturnEditing({
   }, []);
 
   function applyCalculation(next: TaxReturnInputDraft) {
-    const edited = inputAfterEdit(taxInputRef.current, next, { preserveForm1098s: true });
+    const { taxInput: edited, stashedForm1098s } = applyInteractiveReturnEdit(taxInputRef.current, next, stashedForm1098sRef.current);
     taxInputRef.current = edited;
-    calculateIntoDoc(edited, true);
+    stashedForm1098sRef.current = stashedForm1098s;
+    calculateIntoDoc(edited, true, stashedForm1098s);
   }
 
   function stepHistory(direction: "undo" | "redo") {
@@ -60,6 +63,7 @@ export function useReturnEditing({
     if (!target) return;
     onBeforeHistoryStepRef.current();
     taxInputRef.current = target;
+    stashedForm1098sRef.current = undefined;
     dispatchDoc({ type: direction });
     calculateIntoDoc(target, false);
   }
