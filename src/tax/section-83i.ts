@@ -22,10 +22,14 @@ function section83iElectionTimely(electionDate: string | undefined, acquiredDate
 
 const yearOf = (value: string | undefined): number | undefined => (value ? parseDate(value)?.year : undefined);
 
+function section83iInclusionRecordApplies(electionDate: string | undefined, acquiredDate: string | undefined): boolean {
+  return dayNumber(acquiredDate) === undefined || section83iElectionTimely(electionDate, acquiredDate) !== false;
+}
+
 export function equityIncomeThisYear(fact: EquityCompFact, lot: CapitalLot): boolean {
   if (fact.plan === "espp" || fact.plan === "iso") return true;
   const acquiredDate = equityAcquiredDate(fact.acquiredDate, lot.dateAcquired);
-  if (fact.plan === "83i" && section83iElectionTimely(fact.section83iElectionDate, acquiredDate) !== false) {
+  if (fact.plan === "83i" && section83iInclusionRecordApplies(fact.section83iElectionDate, acquiredDate)) {
     const inclusionYear = yearOf(fact.section83iInclusionDate);
     if (inclusionYear !== undefined) return inclusionYear === yearOf(lot.dateSold);
   }

@@ -273,4 +273,41 @@ describe("Equity-comp reconciler guards", () => {
       },
     });
   });
+
+  it("property: with no readable acquisition date, an 83(i) lot keeps the timing warning but never re-flags wages recorded in another year", () => {
+    runProperty({
+      name: "section-83i-unverifiable-window-inclusion-year",
+      runs: 60,
+      baseSeed: 0x8312_2026,
+      generate: (rng) => ({
+        inclusionYear: rng.pick([undefined, 2022, 2023, 2024, 2025]),
+        factDate: rng.pick([undefined, "", "VARIOUS"]),
+        electionDate: rng.pick(["2023-03-20", "not-a-date"]),
+      }),
+      check: ({ inclusionYear, factDate, electionDate }) => {
+        const draft: TaxReturnInputDraft = {
+          taxYear: 2025,
+          w2s: [w2("primary")],
+          capitalLots: [lot("s83i-various", { dateAcquired: "VARIOUS", dateSold: "2025-11-01", costBasisCents: 100_000 })],
+          equityCompFacts: [
+            {
+              id: "f-83i-various",
+              lotId: "s83i-various",
+              plan: "83i",
+              acquiredDate: factDate,
+              actualCostCents: 100_000,
+              acquisitionFmvCents: 700_000,
+              section83iElectionDate: electionDate,
+              section83iInclusionDate: inclusionYear === undefined ? undefined : `${inclusionYear}-06-15`,
+            },
+          ],
+        };
+        const owedThisYear = inclusionYear === undefined || inclusionYear === 2025;
+        const res = calculateReturn(draft);
+        expect(reconcileEquityComp(TaxReturnInputSchema.parse(draft)).w2ShortfallCents["83i"]).toBe(owedThisYear ? 600_000 : 0);
+        expect(res.warnings.some((w) => w.code === UNCONFIRMED)).toBe(owedThisYear);
+        expect(res.warnings.some((w) => w.code === "SECTION_83I_ELECTION_WINDOW_EXCEEDED")).toBe(true);
+      },
+    });
+  });
 });
