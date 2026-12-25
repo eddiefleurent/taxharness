@@ -209,7 +209,16 @@ export const WA_STATE_MODULE: StateModule<"WA"> = {
             ? entry.stateSourceLongTermCapitalGainCents
             : math.applyRationalRate(worldwidePreCarryforwardLtcgCents, ratio.num, ratio.den);
           const partWa = computeWaCapitalGains(input, federal, math, allocatedLtcgCents);
-          const partWarnings = waCapitalGainsWarningsFor(scoped, partWa);
+          const warningWa =
+            hasExplicitLtcg || entry.apportionmentRatio !== undefined
+              ? partWa
+              : computeWaCapitalGains(
+                  input,
+                  federal,
+                  math,
+                  Math.min(worldwidePreCarryforwardLtcgCents, Math.max(0, line(entry.stateSourceIncomeCents ?? 0))),
+                );
+          const partWarnings = waCapitalGainsWarningsFor(scoped, warningWa);
           const partWarningCodes = new Set(partWarnings.map((w) => w.code));
           const residentWarningCodes = new Set(waCapitalGainsWarningsFor(scoped, wa).map((w) => w.code));
           const excludeResidentWarningCodes = (["WA_CAPITAL_GAINS_EXCISE_TAX", "WA_CAPITAL_GAINS_MFS_DEDUCTION_SHARED"] as const).filter(

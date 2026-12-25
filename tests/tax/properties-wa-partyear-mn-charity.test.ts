@@ -35,112 +35,98 @@ function stateLine(lines: ReadonlyArray<{ line: string; amountCents: number }>, 
   return lines.find((row) => row.line === line)?.amountCents ?? 0;
 }
 
+function waPy2025(extra: Partial<TaxReturnInputDraft>): TaxReturnInputDraft {
+  return { taxYear: 2025, filingStatus: "single", state: "WA", roundingMode: "cents", ...extra };
+}
+
 describe("WA part-year and multi-state capital gains excise tax (RCW 82.87.040 / 82.87.060 / 82.87.100)", () => {
   it("computes unprorated WA excise tax on boss-mover-ca-wa with and without WA stateSourceIncomeCents", () => {
-    const base: TaxReturnInputDraft = {
-      taxYear: 2025,
-      filingStatus: "single",
-      state: "WA",
-      roundingMode: "cents",
+    const base = waPy2025({
       waCapitalGainsConfirmed: true,
       w2s: [w2("w-ca", "CA", d(120_000)), w2("w-wa", "WA", d(130_000))],
       capitalLots: [ltLot("oct-wa", d(350_000))],
-    };
-
-    const withTotalIncome: TaxReturnInputDraft = {
-      ...base,
-      partYearStates: [
-        { state: "CA", residency: "part_year", stateSourceIncomeCents: d(120_000) },
-        { state: "WA", residency: "part_year", stateSourceIncomeCents: d(480_000), stateSourceLongTermCapitalGainCents: d(350_000) },
-      ],
-    };
-    const resBoth = calculateReturn(withTotalIncome);
-    expect(resBoth.invariants).toEqual([]);
-    const waBoth = resBoth.stateReturns?.find((r) => r.code === "WA");
-    const caBoth = resBoth.stateReturns?.find((r) => r.code === "CA");
-    expect(waBoth?.status).toBe("calculated");
-    expect(waBoth?.formName).toBe("Washington Capital Gains Excise Tax Return");
-    expect(waBoth?.taxableIncomeCents).toBe(d(72_000));
-    expect(waBoth?.apportionedTaxBeforeCreditsCents).toBe(d(5_040));
-    expect(waBoth?.totalTaxCents).toBe(d(5_040));
-    expect(waBoth?.ostcEligibleTaxCents).toBe(0);
-    expect(waBoth?.otherStateTaxCreditCents).toBe(0);
-    expect(stateLine(waBoth?.lines ?? [], "wa-deduction")).toBe(d(278_000));
-    expect(caBoth?.otherStateTaxCreditCents).toBe(0);
-    expect(resBoth.warnings.map((w) => w.code)).not.toContain("STATE_APPORTIONMENT_INCOMPLETE");
-    expect(resBoth.warnings.map((w) => w.code)).not.toContain("STATE_APPORTIONMENT_RATIO_TOTAL");
-    expect(filingReadiness(withTotalIncome, resBoth).reasons.map((r) => r.code)).not.toContain("MULTI_STATE_APPORTIONMENT_UNSUPPORTED");
-
-    const ltcgOnly: TaxReturnInputDraft = {
-      ...base,
-      partYearStates: [
-        { state: "CA", residency: "part_year", stateSourceIncomeCents: d(120_000) },
-        { state: "WA", residency: "part_year", stateSourceLongTermCapitalGainCents: d(350_000) },
-      ],
-    };
-    const resLtcgOnly = calculateReturn(ltcgOnly);
-    expect(resLtcgOnly.invariants).toEqual([]);
-    const waLtcgOnly = resLtcgOnly.stateReturns?.find((r) => r.code === "WA");
-    const caLtcgOnly = resLtcgOnly.stateReturns?.find((r) => r.code === "CA");
-    expect(waLtcgOnly?.status).toBe("calculated");
-    expect(waLtcgOnly?.taxableIncomeCents).toBe(d(72_000));
-    expect(waLtcgOnly?.totalTaxCents).toBe(d(5_040));
-    expect(caLtcgOnly?.otherStateTaxCreditCents).toBe(0);
-    expect(resLtcgOnly.warnings.map((w) => w.code)).not.toContain("STATE_APPORTIONMENT_INCOMPLETE");
-    expect(resLtcgOnly.warnings.map((w) => w.code)).not.toContain("STATE_APPORTIONMENT_RATIO_TOTAL");
-    expect(filingReadiness(ltcgOnly, resLtcgOnly).reasons.map((r) => r.code)).not.toContain("MULTI_STATE_APPORTIONMENT_UNSUPPORTED");
+    });
+    const drafts: readonly TaxReturnInputDraft[] = [
+      {
+        ...base,
+        partYearStates: [
+          { state: "CA", residency: "part_year", stateSourceIncomeCents: d(120_000) },
+          { state: "WA", residency: "part_year", stateSourceIncomeCents: d(480_000), stateSourceLongTermCapitalGainCents: d(350_000) },
+        ],
+      },
+      {
+        ...base,
+        partYearStates: [
+          { state: "CA", residency: "part_year", stateSourceIncomeCents: d(120_000) },
+          { state: "WA", residency: "part_year", stateSourceLongTermCapitalGainCents: d(350_000) },
+        ],
+      },
+    ];
+    for (const draft of drafts) {
+      const res = calculateReturn(draft);
+      expect(res.invariants).toEqual([]);
+      const waRet = res.stateReturns?.find((r) => r.code === "WA");
+      const caRet = res.stateReturns?.find((r) => r.code === "CA");
+      expect(waRet?.status).toBe("calculated");
+      expect(waRet?.formName).toBe("Washington Capital Gains Excise Tax Return");
+      expect(waRet?.taxableIncomeCents).toBe(d(72_000));
+      expect(waRet?.apportionedTaxBeforeCreditsCents).toBe(d(5_040));
+      expect(waRet?.totalTaxCents).toBe(d(5_040));
+      expect(waRet?.ostcEligibleTaxCents).toBe(0);
+      expect(waRet?.otherStateTaxCreditCents).toBe(0);
+      expect(stateLine(waRet?.lines ?? [], "wa-deduction")).toBe(d(278_000));
+      expect(caRet?.otherStateTaxCreditCents).toBe(0);
+      expect(res.warnings.map((w) => w.code)).not.toContain("STATE_APPORTIONMENT_INCOMPLETE");
+      expect(res.warnings.map((w) => w.code)).not.toContain("STATE_APPORTIONMENT_RATIO_TOTAL");
+      expect(filingReadiness(draft, res).reasons.map((r) => r.code)).not.toContain("MULTI_STATE_APPORTIONMENT_UNSUPPORTED");
+    }
   });
 
   it("allocates only WA-domiciled LTCG, suppresses warning below threshold, and activates WA return when federal net LTCG is lowered by non-WA losses", () => {
-    const mixedConfirmed = calculateReturn({
-      taxYear: 2025,
-      filingStatus: "single",
-      state: "WA",
-      roundingMode: "cents",
-      waCapitalGainsConfirmed: true,
-      w2s: [w2("w-ca", "CA", d(100_000)), w2("w-wa", "WA", d(100_000))],
-      capitalLots: [ltLot("ca-lot", d(150_000)), ltLot("wa-lot", d(350_000))],
-      partYearStates: [
-        { state: "CA", residency: "part_year", stateSourceIncomeCents: d(250_000) },
-        { state: "WA", residency: "part_year", stateSourceIncomeCents: d(450_000), stateSourceLongTermCapitalGainCents: d(350_000) },
-      ],
-    });
+    const wages100k = [w2("w-ca", "CA", d(100_000)), w2("w-wa", "WA", d(100_000))];
+    const mixedConfirmed = calculateReturn(
+      waPy2025({
+        waCapitalGainsConfirmed: true,
+        w2s: wages100k,
+        capitalLots: [ltLot("ca-lot", d(150_000)), ltLot("wa-lot", d(350_000))],
+        partYearStates: [
+          { state: "CA", residency: "part_year", stateSourceIncomeCents: d(250_000) },
+          { state: "WA", residency: "part_year", stateSourceIncomeCents: d(450_000), stateSourceLongTermCapitalGainCents: d(350_000) },
+        ],
+      }),
+    );
     expect(mixedConfirmed.invariants).toEqual([]);
     const waMixed = mixedConfirmed.stateReturns?.find((r) => r.code === "WA");
     expect(waMixed?.taxableIncomeCents).toBe(d(72_000));
     expect(waMixed?.totalTaxCents).toBe(d(5_040));
 
-    const belowThresholdUnconfirmed = calculateReturn({
-      taxYear: 2025,
-      filingStatus: "single",
-      state: "WA",
-      roundingMode: "cents",
-      w2s: [w2("w-ca", "CA", d(100_000)), w2("w-wa", "WA", d(100_000))],
-      capitalLots: [ltLot("ca-lot", d(400_000)), ltLot("wa-lot", d(100_000))],
-      partYearStates: [
-        { state: "CA", residency: "part_year", stateSourceIncomeCents: d(500_000) },
-        { state: "WA", residency: "part_year", stateSourceLongTermCapitalGainCents: d(100_000) },
-      ],
-    });
+    const belowThresholdUnconfirmed = calculateReturn(
+      waPy2025({
+        w2s: wages100k,
+        capitalLots: [ltLot("ca-lot", d(400_000)), ltLot("wa-lot", d(100_000))],
+        partYearStates: [
+          { state: "CA", residency: "part_year", stateSourceIncomeCents: d(500_000) },
+          { state: "WA", residency: "part_year", stateSourceLongTermCapitalGainCents: d(100_000) },
+        ],
+      }),
+    );
     expect(belowThresholdUnconfirmed.invariants).toEqual([]);
     const waBelow = belowThresholdUnconfirmed.stateReturns?.find((r) => r.code === "WA");
     expect(waBelow?.totalTaxCents).toBe(0);
     expect(waBelow?.warnings.map((w) => w.code)).not.toContain("WA_CAPITAL_GAINS_EXCISE_TAX");
 
-    const federalLossOffsetsWaGain = calculateReturn({
-      taxYear: 2025,
-      filingStatus: "single",
-      state: "WA",
-      roundingMode: "cents",
-      waCapitalGainsConfirmed: true,
-      stateEstimatedPaymentsCents: { WA: d(6_000) },
-      w2s: [w2("w-ca", "CA", d(100_000)), w2("w-wa", "WA", d(100_000))],
-      capitalLots: [ltLot("ca-loss", -d(200_000)), ltLot("wa-gain", d(350_000))],
-      partYearStates: [
-        { state: "CA", residency: "part_year", stateSourceIncomeCents: d(100_000) },
-        { state: "WA", residency: "part_year", stateSourceLongTermCapitalGainCents: d(350_000) },
-      ],
-    });
+    const federalLossOffsetsWaGain = calculateReturn(
+      waPy2025({
+        waCapitalGainsConfirmed: true,
+        stateEstimatedPaymentsCents: { WA: d(6_000) },
+        w2s: wages100k,
+        capitalLots: [ltLot("ca-loss", -d(200_000)), ltLot("wa-gain", d(350_000))],
+        partYearStates: [
+          { state: "CA", residency: "part_year", stateSourceIncomeCents: d(100_000) },
+          { state: "WA", residency: "part_year", stateSourceLongTermCapitalGainCents: d(350_000) },
+        ],
+      }),
+    );
     expect(federalLossOffsetsWaGain.invariants).toEqual([]);
     const waOffset = federalLossOffsetsWaGain.stateReturns?.find((r) => r.code === "WA");
     expect(waOffset?.status).toBe("calculated");
@@ -209,77 +195,94 @@ describe("WA part-year and multi-state capital gains excise tax (RCW 82.87.040 /
   });
 
   it("applies explicit WA ratio when LTCG source is omitted, preserves post-2021 carryforward, keeps refund return on $0 tax, and flags >100% non-WA part-year totals", () => {
-    const ratioAllocated = calculateReturn({
-      taxYear: 2025,
-      filingStatus: "single",
-      state: "WA",
-      roundingMode: "cents",
-      waCapitalGainsConfirmed: true,
-      w2s: [w2("w-ca", "CA", d(100_000)), w2("w-wa", "WA", d(100_000))],
-      capitalLots: [ltLot("lt-1", d(800_000))],
-      partYearStates: [
-        { state: "CA", residency: "part_year", apportionmentRatio: 0.5 },
-        { state: "WA", residency: "part_year", apportionmentRatio: 0.5 },
-      ],
-    });
+    const split50 = [
+      { state: "CA" as const, residency: "part_year" as const, apportionmentRatio: 0.5 },
+      { state: "WA" as const, residency: "part_year" as const, apportionmentRatio: 0.5 },
+    ];
+    const ratioAllocated = calculateReturn(
+      waPy2025({
+        waCapitalGainsConfirmed: true,
+        w2s: [w2("w-ca", "CA", d(100_000)), w2("w-wa", "WA", d(100_000))],
+        capitalLots: [ltLot("lt-1", d(800_000))],
+        partYearStates: split50,
+      }),
+    );
     expect(ratioAllocated.invariants).toEqual([]);
     const waRatio = ratioAllocated.stateReturns?.find((r) => r.code === "WA");
     expect(waRatio?.taxableIncomeCents).toBe(d(122_000));
     expect(waRatio?.totalTaxCents).toBe(d(8_540));
 
-    const ratioBelowThresholdUnconfirmed = calculateReturn({
-      taxYear: 2025,
-      filingStatus: "single",
-      state: "WA",
-      roundingMode: "cents",
-      w2s: [w2("w-ca", "CA", d(100_000)), w2("w-wa", "WA", d(100_000))],
-      capitalLots: [ltLot("lt-400k", d(400_000))],
-      partYearStates: [
-        { state: "CA", residency: "part_year", apportionmentRatio: 0.5 },
-        { state: "WA", residency: "part_year", apportionmentRatio: 0.5 },
-      ],
-    });
+    const ratioBelowThresholdUnconfirmed = calculateReturn(
+      waPy2025({
+        w2s: [w2("w-ca", "CA", d(100_000)), w2("w-wa", "WA", d(100_000))],
+        capitalLots: [ltLot("lt-400k", d(400_000))],
+        partYearStates: split50,
+      }),
+    );
     expect(ratioBelowThresholdUnconfirmed.invariants).toEqual([]);
     const waRatioBelow = ratioBelowThresholdUnconfirmed.stateReturns?.find((r) => r.code === "WA");
     expect(waRatioBelow?.totalTaxCents).toBe(0);
     expect(waRatioBelow?.warnings.map((w) => w.code)).not.toContain("WA_CAPITAL_GAINS_EXCISE_TAX");
     expect(ratioBelowThresholdUnconfirmed.warnings.map((w) => w.code)).not.toContain("WA_CAPITAL_GAINS_EXCISE_TAX");
 
-    const withCarryforward = calculateReturn({
-      taxYear: 2025,
-      filingStatus: "single",
-      state: "WA",
-      roundingMode: "cents",
-      waCapitalGainsConfirmed: true,
-      priorLongTermLossCarryforwardCents: d(150_000),
-      waPost2021LossCarryforwardCents: d(100_000),
-      w2s: [w2("w-ca", "CA", d(100_000))],
-      capitalLots: [ltLot("lt-wa", d(400_000))],
+    const sourceOnlyBase = waPy2025({
+      w2s: [w2("w-ca", "CA", d(200_000)), w2("w-wa", "WA", d(50_000))],
+      capitalLots: [ltLot("lt-350k", d(350_000))],
+    });
+    const sourceIncomeOnlyCouldExceed = calculateReturn({
+      ...sourceOnlyBase,
       partYearStates: [
-        { state: "CA", residency: "part_year", stateSourceIncomeCents: d(100_000) },
-        { state: "WA", residency: "part_year", stateSourceLongTermCapitalGainCents: d(400_000) },
+        { state: "CA", residency: "part_year", stateSourceIncomeCents: d(200_000) },
+        { state: "WA", residency: "part_year", stateSourceIncomeCents: d(400_000) },
       ],
     });
+    expect(sourceIncomeOnlyCouldExceed.invariants).toEqual([]);
+    expect(sourceIncomeOnlyCouldExceed.stateReturns?.find((r) => r.code === "WA")?.warnings.map((w) => w.code)).toContain(
+      "WA_CAPITAL_GAINS_EXCISE_TAX",
+    );
+
+    const sourceIncomeOnlyCannotExceed = calculateReturn({
+      ...sourceOnlyBase,
+      partYearStates: [
+        { state: "CA", residency: "part_year", stateSourceIncomeCents: d(500_000) },
+        { state: "WA", residency: "part_year", stateSourceIncomeCents: d(100_000) },
+      ],
+    });
+    expect(sourceIncomeOnlyCannotExceed.stateReturns?.find((r) => r.code === "WA")?.warnings.map((w) => w.code)).not.toContain(
+      "WA_CAPITAL_GAINS_EXCISE_TAX",
+    );
+
+    const withCarryforward = calculateReturn(
+      waPy2025({
+        waCapitalGainsConfirmed: true,
+        priorLongTermLossCarryforwardCents: d(150_000),
+        waPost2021LossCarryforwardCents: d(100_000),
+        w2s: [w2("w-ca", "CA", d(100_000))],
+        capitalLots: [ltLot("lt-wa", d(400_000))],
+        partYearStates: [
+          { state: "CA", residency: "part_year", stateSourceIncomeCents: d(100_000) },
+          { state: "WA", residency: "part_year", stateSourceLongTermCapitalGainCents: d(400_000) },
+        ],
+      }),
+    );
     expect(withCarryforward.invariants).toEqual([]);
     const waCf = withCarryforward.stateReturns?.find((r) => r.code === "WA");
     expect(stateLine(waCf?.lines ?? [], "wa-carryforward")).toBe(d(100_000));
     expect(waCf?.taxableIncomeCents).toBe(d(22_000));
     expect(waCf?.totalTaxCents).toBe(d(1_540));
 
-    const zeroTaxRefund = calculateReturn({
-      taxYear: 2025,
-      filingStatus: "single",
-      state: "WA",
-      roundingMode: "cents",
-      waCapitalGainsConfirmed: true,
-      stateEstimatedPaymentsCents: { WA: d(6_000) },
-      w2s: [w2("w-ca", "CA", d(120_000)), w2("w-wa", "WA", d(130_000))],
-      capitalLots: [ltLot("lt-small", d(100_000))],
-      partYearStates: [
-        { state: "CA", residency: "part_year", stateSourceIncomeCents: d(120_000) },
-        { state: "WA", residency: "part_year", stateSourceLongTermCapitalGainCents: d(100_000) },
-      ],
-    });
+    const zeroTaxRefund = calculateReturn(
+      waPy2025({
+        waCapitalGainsConfirmed: true,
+        stateEstimatedPaymentsCents: { WA: d(6_000) },
+        w2s: [w2("w-ca", "CA", d(120_000)), w2("w-wa", "WA", d(130_000))],
+        capitalLots: [ltLot("lt-small", d(100_000))],
+        partYearStates: [
+          { state: "CA", residency: "part_year", stateSourceIncomeCents: d(120_000) },
+          { state: "WA", residency: "part_year", stateSourceLongTermCapitalGainCents: d(100_000) },
+        ],
+      }),
+    );
     expect(zeroTaxRefund.invariants).toEqual([]);
     const waRefund = zeroTaxRefund.stateReturns?.find((r) => r.code === "WA");
     expect(waRefund?.status).toBe("calculated");
@@ -289,20 +292,18 @@ describe("WA part-year and multi-state capital gains excise tax (RCW 82.87.040 /
     expect(waRefund?.lines.length).toBeGreaterThan(0);
     expect(stateLine(waRefund?.lines ?? [], "wa-refund")).toBe(d(6_000));
 
-    const excessNonWaRatios = calculateReturn({
-      taxYear: 2025,
-      filingStatus: "single",
-      state: "WA",
-      roundingMode: "cents",
-      waCapitalGainsConfirmed: true,
-      w2s: [w2("w-ca", "CA", d(120_000)), w2("w-ny", "NY", d(120_000))],
-      capitalLots: [ltLot("lt-wa", d(350_000))],
-      partYearStates: [
-        { state: "CA", residency: "part_year", apportionmentRatio: 0.6 },
-        { state: "NY", residency: "part_year", apportionmentRatio: 0.6 },
-        { state: "WA", residency: "part_year", stateSourceLongTermCapitalGainCents: d(350_000) },
-      ],
-    });
+    const excessNonWaRatios = calculateReturn(
+      waPy2025({
+        waCapitalGainsConfirmed: true,
+        w2s: [w2("w-ca", "CA", d(120_000)), w2("w-ny", "NY", d(120_000))],
+        capitalLots: [ltLot("lt-wa", d(350_000))],
+        partYearStates: [
+          { state: "CA", residency: "part_year", apportionmentRatio: 0.6 },
+          { state: "NY", residency: "part_year", apportionmentRatio: 0.6 },
+          { state: "WA", residency: "part_year", stateSourceLongTermCapitalGainCents: d(350_000) },
+        ],
+      }),
+    );
     expect(excessNonWaRatios.warnings.map((w) => w.code)).toContain("STATE_APPORTIONMENT_RATIO_TOTAL");
   });
 
