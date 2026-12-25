@@ -1,0 +1,239 @@
+import { deflateSync } from "node:zlib";
+import * as fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { inspectRawPdfStructure, MAX_ACROFORM_FIELDS } from "../../src/export/pdf/pdf-acroform-structure.js";
+import type { ScanBudget } from "../../src/export/pdf/pdf-raw-lex.js";
+import { decodeBoundedString } from "../../src/export/pdf/pdf-raw-objects.js";
+import { decodeBoundedPdfString } from "../../src/export/pdf/pdf-raw-strings.js";
+
+function ascii(text: string): Uint8Array {
+  return new TextEncoder().encode(text);
+}
+
+function encodeLiteralWithFeatures(text: string, mode: "plain" | "octal" | "lf-cont" | "crlf-cont"): string {
+  let out = "(";
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (mode === "octal") {
+      out += `\\${code.toString(8).padStart(3, "0")}`;
+    } else if (code === 0x0a) out += "\\n";
+    else if (code === 0x0d) out += "\\r";
+    else if (code === 0x09) out += "\\t";
+    else if (code === 0x08) out += "\\b";
+    else if (code === 0x0c) out += "\\f";
+    else if (code === 0x5c) out += "\\\\";
+    else if (code === 0x28) out += "\\(";
+    else if (code === 0x29) out += "\\)";
+    else out += text[i];
+    if (mode === "lf-cont" && i % 3 === 0) out += "\\\n";
+    if (mode === "crlf-cont" && i % 3 === 0) out += "\\\r\n";
+  }
+  return `${out})`;
+}
+
+function encodeHexWithWhitespace(bytes: readonly number[], spacing: string): string {
+  const parts = bytes.map((b) => b.toString(16).padStart(2, "0"));
+  return `<${parts.join(spacing)}>`;
+}
+
+function buildSharedIndirectStringPdf(fieldCount: number, sharedObjBody: string, attachTo: "V" | "T"): Uint8Array {
+  const lines: string[] = [
+    "%PDF-1.4",
+    "1 0 obj << /Type /Catalog /Pages 2 0 R /AcroForm 4 0 R >> endobj",
+    "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj",
+    "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >> endobj",
+    `5 0 obj ${sharedObjBody} endobj`,
+  ];
+  const refs: string[] = [];
+  for (let i = 0; i < fieldCount; i++) {
+    const objNum = 6 + i;
+    refs.push(`${objNum} 0 R`);
+    if (attachTo === "V") {
+      lines.push(`${objNum} 0 obj << /FT /Tx /T (f${i}) /V 5 0 R >> endobj`);
+    } else {
+      lines.push(`${objNum} 0 obj << /FT /Tx /T 5 0 R /V (v${i}) >> endobj`);
+    }
+  }
+  lines.push(`4 0 obj << /Fields [${refs.join(" ")}] >> endobj`);
+  lines.push("trailer << /Root 1 0 R >>");
+  lines.push("%%EOF");
+  return ascii(`${lines.join("\n")}\n`);
+}
+
+function buildCompressedObjStmPdf(distinctFieldCount: number, valueLength: number): Uint8Array {
+  const objectBodies: Array<{ num: number; body: string }> = [];
+  const fieldRefs: string[] = [];
+  let nextObj = 10;
+  for (let i = 0; i < distinctFieldCount; i++) {
+    const strObj = nextObj++;
+    const fieldObj = nextObj++;
+    const ch = String.fromCharCode(0x41 + (i % 26));
+    objectBodies.push({ num: strObj, body: `(${ch.repeat(valueLength)})` });
+    objectBodies.push({ num: fieldObj, body: `<< /FT /Tx /T (field_${i}) /V ${strObj} 0 R >>` });
+    fieldRefs.push(`${fieldObj} 0 R`);
+  }
+  objectBodies.push({ num: 4, body: `<< /Fields [${fieldRefs.join(" ")}] >>` });
+
+  let header = "";
+  let body = "";
+  for (const entry of objectBodies) {
+    header += `${entry.num} ${body.length} `;
+    body += `${entry.body}\n`;
+  }
+  const rawStream = ascii(`${header}${body}`);
+  const compressed = new Uint8Array(deflateSync(rawStream));
+
+  const prefix = ascii(
+    [
+      "%PDF-1.5",
+      "1 0 obj << /Type /Catalog /Pages 2 0 R /AcroForm 4 0 R >> endobj",
+      "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj",
+      "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >> endobj",
+      `5 0 obj << /Type /ObjStm /N ${objectBodies.length} /First ${header.length} /Filter /FlateDecode /Length ${compressed.length} >>\nstream\n`,
+    ].join("\n"),
+  );
+  const suffix = ascii("\nendstream\nendobj\ntrailer << /Root 1 0 R >>\n%%EOF\n");
+  const out = new Uint8Array(prefix.length + compressed.length + suffix.length);
+  out.set(prefix, 0);
+  out.set(compressed, prefix.length);
+  out.set(suffix, prefix.length + compressed.length);
+  return out;
+}
+
+describe("Bounded PDF raw string scanning, indirect string memoization, and walk budget", { timeout: 60_000 }, () => {
+  it("preserves exact decoding for valid literal strings with escapes, octal codes, nested parens, and continuations", () => {
+    fc.assert(
+      fc.property(
+        fc.string({ minLength: 0, maxLength: 64 }).filter((s) => [...s].every((ch) => ch.charCodeAt(0) <= 0x7f)),
+        fc.constantFrom("plain" as const, "octal" as const, "lf-cont" as const, "crlf-cont" as const),
+        (text, mode) => {
+          const encoded = ascii(encodeLiteralWithFeatures(text, mode));
+          expect(decodeBoundedPdfString(encoded, 0, encoded.length, 128)).toBe(text);
+        },
+      ),
+      { numRuns: 80 },
+    );
+
+    const nested = ascii("(outer (inner (deep)) tail)");
+    expect(decodeBoundedPdfString(nested, 0, nested.length, 64)).toBe("outer (inner (deep)) tail");
+  });
+
+  it("preserves exact decoding for valid hex strings with odd nibbles, UTF-16BE BOM, and whitespace", () => {
+    fc.assert(
+      fc.property(
+        fc.array(fc.integer({ min: 0x20, max: 0x7e }), { minLength: 0, maxLength: 48 }),
+        fc.constantFrom("", " ", "\n", " \t\r\n "),
+        (bytes, spacing) => {
+          const encoded = ascii(encodeHexWithWhitespace(bytes, spacing));
+          const expected = String.fromCharCode(...bytes);
+          expect(decodeBoundedPdfString(encoded, 0, encoded.length, 64)).toBe(expected);
+        },
+      ),
+      { numRuns: 60 },
+    );
+
+    const oddNibble = ascii("<41 4>");
+    expect(decodeBoundedPdfString(oddNibble, 0, oddNibble.length, 16)).toBe("A@");
+
+    const utf16Be = ascii("<FE FF 00 41 00 42 20 14>");
+    expect(decodeBoundedPdfString(utf16Be, 0, utf16Be.length, 16)).toBe("AB\u2014");
+  });
+
+  it("rejects padded literal continuations and padded hex whitespace in O(maxChars) time and honors ScanBudget", () => {
+    const lfPadded = ascii(`(${"\\\n".repeat(120_000)}ok)`);
+    const crlfPadded = ascii(`(${"\\\r\n".repeat(120_000)}ok)`);
+    const hexPadded = ascii(`<${" ".repeat(240_000)}4F4B>`);
+
+    const started = performance.now();
+    expect(decodeBoundedPdfString(lfPadded, 0, lfPadded.length, 64)).toBeNull();
+    expect(decodeBoundedPdfString(crlfPadded, 0, crlfPadded.length, 64)).toBeNull();
+    expect(decodeBoundedPdfString(hexPadded, 0, hexPadded.length, 64)).toBeNull();
+    expect(performance.now() - started).toBeLessThan(500);
+
+    const literalBudget: ScanBudget = { remaining: 10, stopOffset: 0 };
+    const sampleLiteral = ascii("(0123456789abcdef)");
+    expect(decodeBoundedPdfString(sampleLiteral, 0, sampleLiteral.length, 64, literalBudget)).toBeNull();
+    expect(literalBudget.remaining).toBeLessThanOrEqual(0);
+
+    const hexBudget: ScanBudget = { remaining: 10, stopOffset: 0 };
+    const sampleHex = ascii("<4142434445464748494A>");
+    expect(decodeBoundedString({ buf: sampleHex, start: 0, end: sampleHex.length }, 64, hexBudget)).toBeNull();
+    expect(hexBudget.remaining).toBeLessThanOrEqual(0);
+  });
+
+  it("memoizes shared indirect literal and hex strings accurately across AcroForm fields", async () => {
+    const pdf = ascii(
+      [
+        "%PDF-1.4",
+        "1 0 obj << /Type /Catalog /Pages 2 0 R /AcroForm 4 0 R >> endobj",
+        "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj",
+        "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >> endobj",
+        "5 0 obj (shared\\(val\\)\\\n_ok) endobj",
+        "6 0 obj <FE FF 00 31 00 32 00 33> endobj",
+        "7 0 obj (group) endobj",
+        "8 0 obj /Yes endobj",
+        "9 0 obj << /T 7 0 R /V (inherited) /Kids [10 0 R 11 0 R 12 0 R 13 0 R] >> endobj",
+        "10 0 obj << /FT /Tx /T (a) /V 5 0 R >> endobj",
+        "11 0 obj << /FT /Tx /T (b) /V 5 0 R >> endobj",
+        "12 0 obj << /FT /Tx /T (c) /V 6 0 R >> endobj",
+        "13 0 obj << /FT /Tx /T (d) /V 999 0 R >> endobj",
+        "14 0 obj << /FT /Btn /T (chk) /V 8 0 R >> endobj",
+        "4 0 obj << /Fields [9 0 R 14 0 R] >> endobj",
+        "trailer << /Root 1 0 R >>",
+        "%%EOF",
+      ].join("\n"),
+    );
+
+    const inspected = await inspectRawPdfStructure(pdf, false);
+    expect(inspected.ok).toBe(true);
+    if (!inspected.ok) return;
+    expect(inspected.fallback.text.get("group.a")).toBe("shared(val)_ok");
+    expect(inspected.fallback.text.get("group.b")).toBe("shared(val)_ok");
+    expect(inspected.fallback.text.get("group.c")).toBe("123");
+    expect(inspected.fallback.text.get("group.d")).toBe("inherited");
+    expect(inspected.fallback.checked.has("chk")).toBe(true);
+  });
+
+  it("handles 277 KB shared padded-string adversarial PDFs fast without quadratic stalls", async () => {
+    const oversizedLiteralPdf = buildSharedIndirectStringPdf(3_000, `(${"\\\n".repeat(75_000)}x)`, "V");
+    const oversizedHexPdf = buildSharedIndirectStringPdf(3_000, `<${" ".repeat(150_000)}78>`, "V");
+    expect(oversizedLiteralPdf.byteLength).toBeGreaterThan(250_000);
+    expect(oversizedHexPdf.byteLength).toBeGreaterThan(250_000);
+
+    const t0 = performance.now();
+    const litRes = await inspectRawPdfStructure(oversizedLiteralPdf, false);
+    const litMs = performance.now() - t0;
+    expect(litRes).toEqual({ ok: false, error: "too_large" });
+    expect(litMs).toBeLessThan(1_000);
+
+    const t1 = performance.now();
+    const hexRes = await inspectRawPdfStructure(oversizedHexPdf, false);
+    const hexMs = performance.now() - t1;
+    expect(hexRes).toEqual({ ok: false, error: "too_large" });
+    expect(hexMs).toBeLessThan(1_000);
+
+    const inCapSharedLiteral = buildSharedIndirectStringPdf(MAX_ACROFORM_FIELDS, `(${"\\\n".repeat(12_000)}ok)`, "V");
+    const t2 = performance.now();
+    const memoRes = await inspectRawPdfStructure(inCapSharedLiteral, false);
+    const memoMs = performance.now() - t2;
+    expect(memoRes.ok).toBe(true);
+    if (memoRes.ok) {
+      expect(memoRes.fallback.text.size).toBe(MAX_ACROFORM_FIELDS);
+      expect(memoRes.fallback.text.get("f0")).toBe("ok");
+      expect(memoRes.fallback.text.get(`f${MAX_ACROFORM_FIELDS - 1}`)).toBe("ok");
+    }
+    expect(memoMs).toBeLessThan(2_000);
+  });
+
+  it("rejects AcroForm trees that exhaust the shared linear walk budget with too_complex", async () => {
+    const pdf = buildCompressedObjStmPdf(60, 2_000);
+    expect(pdf.byteLength).toBeLessThan(16_384);
+
+    const started = performance.now();
+    const inspected = await inspectRawPdfStructure(pdf, true);
+    const elapsed = performance.now() - started;
+
+    expect(inspected).toEqual({ ok: false, error: "too_complex" });
+    expect(elapsed).toBeLessThan(1_000);
+  });
+});
