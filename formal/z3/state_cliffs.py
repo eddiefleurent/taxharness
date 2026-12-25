@@ -183,7 +183,7 @@ CLIFF_ANCHORS = {
     "src/tax/states/jurisdictions/ny.ts": [
         'single: [8_500, 11_700, 13_900, 80_650, 215_400, 1_077_550, 5_000_000, 25_000_000],',
         '2026: [39_000, 44_000, 51_500, 54_000, 59_000, 68_500, 96_500, 103_000, 109_000],',
-        'single: [567, 2_047, 30_172, 32_500]',
+        'single: [567, 2_047]',
         'if (agiCents <= RECAPTURE_START_CENTS) return 0;',
         'const phaseTenThousandths = mulRateHalfUp(phaseCents, 10_000, RECAPTURE_RANGE_CENTS);',
     ],

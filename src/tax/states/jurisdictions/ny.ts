@@ -76,9 +76,9 @@ function nyTableTaxCents(taxableIncomeCents: number, period: RatePeriod, schedul
   return roundRationalToWholeDollarsCents(BigInt(baseCents) * 1_000_000n + BigInt(sliceCents) * BigInt(rateMillionths), 1_000_000n);
 }
 const NY_RECAPTURE_INCREMENT: Record<RatePeriod, Record<Schedule, readonly number[]>> = {
-  2022: { single: [536, 1_293, 30_171, 32_500], mfj: [430, 646, 1_940, 60_349, 32_500], hoh: [752, 1_616, 45_261, 32_500] },
-  2023: { single: [568, 1_831, 30_172, 32_500], mfj: [333, 807, 2_747, 60_350, 32_500], hoh: [787, 2_289, 45_261, 32_500] },
-  2026: { single: [567, 2_047, 30_172, 32_500], mfj: [333, 807, 3_071, 60_350, 32_500], hoh: [787, 2_559, 45_260, 32_500] },
+  2022: { single: [536, 1_293], mfj: [430, 646, 1_940], hoh: [752, 1_616] },
+  2023: { single: [568, 1_831], mfj: [333, 807, 2_747], hoh: [787, 2_289] },
+  2026: { single: [567, 2_047], mfj: [333, 807, 3_071], hoh: [787, 2_559] },
 };
 const RECAPTURE_START_CENTS = d(107_650);
 const RECAPTURE_RANGE_CENTS = d(50_000);
@@ -93,11 +93,31 @@ function nyRecaptureCents(
 ): number {
   if (agiCents <= RECAPTURE_START_CENTS) return 0;
   if (agiCents > d(25_000_000)) {
-    return sumSafeCents([applyMillionths(taxableIncomeCents, 109_000, math), -bracketTaxCents]);
+    return Math.max(0, sumSafeCents([applyMillionths(taxableIncomeCents, 109_000, math), -bracketTaxCents]));
+  }
+  const brackets = NY_BRACKETS[schedule];
+  const rates = NY_RATES[period];
+  const increments = NY_RECAPTURE_INCREMENT[period][schedule];
+  const tierRecapture = (thresholdCents: number, priorRate: number, targetRate: number, floorBaseTaxCents: number): number => {
+    const flatTargetCents = applyMillionths(taxableIncomeCents, targetRate, math);
+    const spreadCents = applyMillionths(Math.min(taxableIncomeCents, thresholdCents), targetRate - priorRate, math);
+    const baseTaxCents = Math.max(sumSafeCents([flatTargetCents, -spreadCents]), Math.min(flatTargetCents, floorBaseTaxCents));
+    const phaseCents = Math.min(RECAPTURE_RANGE_CENTS, sumSafeCents([agiCents, -thresholdCents]));
+    const phaseTenThousandths = mulRateHalfUp(phaseCents, 10_000, RECAPTURE_RANGE_CENTS);
+    const phaseInCents = math.applyRationalRate(sumSafeCents([flatTargetCents, -baseTaxCents]), BigInt(phaseTenThousandths), 10_000n);
+    return Math.max(0, sumSafeCents([baseTaxCents, phaseInCents, -bracketTaxCents]));
+  };
+  const tier1030Cents = d(brackets[6] ?? 0);
+  if (agiCents > tier1030Cents) {
+    return tierRecapture(tier1030Cents, rates[6] ?? 0, rates[7] ?? 0, applyMillionths(taxableIncomeCents, rates[6] ?? 0, math));
+  }
+  const tier965Cents = d(brackets[5] ?? 0);
+  if (agiCents > tier965Cents) {
+    const lowerFloorCents =
+      taxableIncomeCents > d(brackets[4] ?? 0) ? sumSafeCents([bracketTaxCents, ...increments.map((dollars) => d(dollars))]) : 0;
+    return tierRecapture(tier965Cents, rates[5] ?? 0, rates[6] ?? 0, lowerFloorCents);
   }
   const startingBracket = schedule === "mfj" ? 3 : 4;
-  const brackets = NY_BRACKETS[schedule];
-  const increments = NY_RECAPTURE_INCREMENT[period][schedule];
   let index = 0;
   let baseCents = 0;
   while (index < increments.length - 1 && taxableIncomeCents > d(brackets[startingBracket + index] ?? 0)) {
@@ -108,7 +128,7 @@ function nyRecaptureCents(
   const phaseCents = Math.min(RECAPTURE_RANGE_CENTS, agiCents - phaseStartCents);
   const benefitCents =
     index === 0
-      ? sumSafeCents([applyMillionths(taxableIncomeCents, NY_RATES[period][startingBracket] ?? 0, math), -bracketTaxCents])
+      ? sumSafeCents([applyMillionths(taxableIncomeCents, rates[startingBracket] ?? 0, math), -bracketTaxCents])
       : d(increments[index] ?? 0);
   const phaseTenThousandths = mulRateHalfUp(phaseCents, 10_000, RECAPTURE_RANGE_CENTS);
   const incrementCents = math.applyRationalRate(benefitCents, BigInt(phaseTenThousandths), 10_000n);

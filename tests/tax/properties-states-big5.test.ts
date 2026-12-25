@@ -367,14 +367,14 @@ describe("Progressive state returns", () => {
 
   it("keeps New York tax monotone across benefit-recapture boundaries", () => {
     const wagesBoundaries: Record<FilingStatus, number[]> = {
-      single: [8_865_000, 22_340_000, 108_555_000],
-      mfs: [8_865_000, 22_340_000, 108_555_000],
-      mfj: [4_395_000, 17_760_000, 33_925_000, 217_140_000],
-      hoh: [11_885_000, 28_050_000, 162_765_000],
+      single: [8_865_000, 22_340_000, 107_755_000, 108_555_000],
+      mfs: [8_865_000, 22_340_000, 107_755_000, 108_555_000],
+      mfj: [4_395_000, 17_760_000, 33_925_000, 215_535_000, 217_140_000],
+      hoh: [11_885_000, 28_050_000, 161_645_000, 162_765_000],
     };
     for (const taxYear of TAX_YEARS) {
       for (const filingStatus of FILING_STATUSES) {
-        for (const boundary of [...wagesBoundaries[filingStatus], 10_765_000, 15_765_000, 2_500_000_000]) {
+        for (const boundary of [...wagesBoundaries[filingStatus], 10_765_000, 15_765_000, 500_000_000, 2_500_000_000]) {
           runProperty({
             name: "ST-P9 New York benefit-recapture boundaries",
             runs: 12,

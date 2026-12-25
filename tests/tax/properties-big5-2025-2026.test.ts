@@ -90,6 +90,19 @@ describe("New York 2025-2026 statutory parameters", () => {
     expect(lineAmount(calculateReturn(withWages("NY", 2026, "single", 30_800_000)).state, "39")).toBe(2_054_945);
   });
 
+  it("gates 9.65% and 10.30% millionaire recapture on NY AGI even when deductions reduce taxable income", () => {
+    expect(lineAmount(calculateReturn(withWages("NY", 2024, "mfj", 217_000_000)).state, "39")).toBe(16_521_659);
+    const single965 = withWages("NY", 2024, "single", 120_000_000, { scheduleA: { charitableCashCents: 40_000_000 } });
+    expect(lineAmount(calculateReturn(single965).state, "39")).toBe(9_650_000);
+    const single1030 = withWages("NY", 2024, "single", 600_000_000, { scheduleA: { charitableCashCents: 200_000_000 } });
+    expect(lineAmount(calculateReturn(single1030).state, "39")).toBe(51_500_000);
+    const zeroTaxable = withWages("NY", 2024, "single", 120_000_000, { scheduleA: { charitableCashCents: 240_000_000 } });
+    expect(calculateReturn(zeroTaxable).state.taxableIncomeCents).toBe(0);
+    expect(lineAmount(calculateReturn(zeroTaxable).state, "39")).toBe(0);
+    const wholeDollarMfj = calculateReturn(withWages("NY", 2024, "mfj", 217_000_000, { roundingMode: "wholeDollar" })).state;
+    expect(lineAmount(wholeDollarMfj, "39")).toBe(16_521_600);
+  });
+
   it("pays the enhanced Empire State Child Credit for 2025 and 2026", () => {
     const twoKids = withDep(withWages("NY", 2025, "single", 3_000_000), 2);
     twoKids.federalDependentCredits = { dependents: [{ age: 2 }, { age: 10 }] };
