@@ -31,17 +31,6 @@ export function calculateScheduleH(input: ScheduleHInput, params: ReturnTaxParam
   const wageBaseCents = params.federal.oasdiWageBaseCents;
   const employees = input.employees && input.employees.length > 0 ? input.employees : undefined;
   const cashWagesCents = employees ? line(sumSafeCents(employees.map((e) => e.cashWagesCents))) : line(input.cashWagesCents);
-  const futaQuarterlyMet = (
-    maxQuarterly: number | undefined,
-    futaWages: number | undefined,
-    cashWages: number,
-    futaApplies?: boolean,
-  ): boolean => {
-    if (futaApplies === true) return true;
-    if (futaApplies === false) return false;
-    if (maxQuarterly !== undefined) return line(maxQuarterly) >= SCHEDULE_H_FUTA_QUARTERLY_THRESHOLD_CENTS;
-    return line(futaWages ?? cashWages) >= SCHEDULE_H_FUTA_QUARTERLY_THRESHOLD_CENTS;
-  };
   const subjectEmployees = employees ? employees.filter((e) => line(e.cashWagesCents) >= thresholdCents) : undefined;
   const subjectEmployeeList = subjectEmployees ?? [];
   const socialSecurityMedicareExempt = employees ? subjectEmployeeList.length === 0 : cashWagesCents < thresholdCents;
@@ -52,19 +41,28 @@ export function calculateScheduleH(input: ScheduleHInput, params: ReturnTaxParam
   const socialSecurityTaxCents = socialSecurityMedicareExempt ? 0 : applyRationalRate(ssTaxableWagesCents, 124n, 1_000n);
   const medicareTaxCents = socialSecurityMedicareExempt ? 0 : applyRationalRate(medicareTaxableWagesCents, 29n, 1_000n);
   const employerFutaApplies = employees
-    ? (input.futaApplies ??
-      (employees.some((e) => e.futaApplies === true) ? true : employees.every((e) => e.futaApplies === false) ? false : undefined))
+    ? (input.futaApplies ?? (employees.some((e) => e.futaApplies === true) ? true : undefined))
     : input.futaApplies;
-  const employerMaxQuarterly = employees
-    ? (input.maxQuarterlyFutaWagesCents ??
-      (employees.some((e) => e.maxQuarterlyWagesCents !== undefined)
-        ? sumSafeCents(employees.map((e) => line(e.maxQuarterlyWagesCents ?? e.futaWagesCents ?? e.cashWagesCents)))
-        : undefined))
-    : input.maxQuarterlyFutaWagesCents;
-  const employerFutaWages = employees
-    ? sumSafeCents(employees.map((e) => line(e.futaWagesCents ?? e.cashWagesCents)))
-    : input.futaWagesCents;
-  const futaApplies = futaQuarterlyMet(employerMaxQuarterly, employerFutaWages, cashWagesCents, employerFutaApplies);
+  const futaApplies = (() => {
+    if (employerFutaApplies === true) return true;
+    if (employerFutaApplies === false) return false;
+    const quarterlyThreshold = BigInt(SCHEDULE_H_FUTA_QUARTERLY_THRESHOLD_CENTS);
+    if (input.maxQuarterlyFutaWagesCents !== undefined) {
+      return BigInt(line(input.maxQuarterlyFutaWagesCents)) >= quarterlyThreshold;
+    }
+    if (employees) {
+      const annualizedQuarterlyFuta = employees.reduce((acc, e) => {
+        const empFuta = BigInt(line(e.futaWagesCents ?? e.cashWagesCents));
+        if (e.maxQuarterlyWagesCents !== undefined) {
+          const empMaxQ = BigInt(line(e.maxQuarterlyWagesCents));
+          return acc + 4n * (empMaxQ < empFuta ? empMaxQ : empFuta);
+        }
+        return acc + empFuta;
+      }, 0n);
+      return annualizedQuarterlyFuta >= 4n * quarterlyThreshold;
+    }
+    return BigInt(line(input.futaWagesCents ?? cashWagesCents)) >= 4n * quarterlyThreshold;
+  })();
   const futaTaxableWagesCents = !futaApplies
     ? 0
     : employees

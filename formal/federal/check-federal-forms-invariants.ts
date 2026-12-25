@@ -631,9 +631,9 @@ function verifyScheduleHBoundarySweeps(): number {
   }
 
   const perEmployeeCases: readonly (readonly [readonly number[], boolean, number, number, number])[] = [
-    [[100_000, 100_000, 100_000], true, 0, 0, 300_000],
-    [[279_900, 100], true, 0, 0, 280_000],
-    [[280_000, 99_900], false, 280_000, 280_000, 379_900],
+    [[100_000, 100_000, 100_000], true, 0, 0, 0],
+    [[279_900, 100], true, 0, 0, 0],
+    [[280_000, 99_900], false, 280_000, 280_000, 0],
     [[800_000, 800_000], false, 1_600_000, 1_600_000, 1_400_000],
   ];
   for (const [employeeWages, expectedExempt, expectedSsTaxable, expectedMedTaxable, expectedFutaTaxable] of perEmployeeCases) {

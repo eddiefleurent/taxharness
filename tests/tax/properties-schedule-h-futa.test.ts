@@ -50,6 +50,7 @@ describe("Schedule H employer-level FUTA threshold (IRC 3306(a)(3))", () => {
   it("property: evaluates the $1,000 quarterly FUTA threshold across all household employees combined with per-employee $7,000 caps", () => {
     const cap = d(7_000);
     const quarterThreshold = d(1_000);
+    const annualPigeonhole = d(4_000);
     const runH = (taxYear: TaxReturnInputDraft["taxYear"], mode: RoundingMode, scheduleH: TaxReturnInputDraft["scheduleH"]) => {
       const res = calculateReturn(base(taxYear, mode, scheduleH));
       expect(res.invariants).toEqual([]);
@@ -66,20 +67,25 @@ describe("Schedule H employer-level FUTA threshold (IRC 3306(a)(3))", () => {
         const q2 = rng.cents(100, 999);
         const w1 = q1 + rng.cents(0, 9_000);
         const w2 = q2 + rng.cents(0, 2_000);
+        const ann1 = rng.cents(400, 3_200);
+        const ann2 = rng.cents(400, 3_200);
         const highW = rng.cents(4_000, 12_000);
         const highQ = rng.cents(1_000, 3_000);
         const lowW = rng.cents(200, 900);
         const lowQ = Math.min(lowW, rng.cents(100, 800));
         const creditBps = [540, 450, 420, 270][rng.int(0, 3)] ?? 540;
-        return { taxYear, mode, q1, q2, w1, w2, highW, highQ, lowW, lowQ, creditBps };
+        return { taxYear, mode, q1, q2, w1, w2, ann1, ann2, highW, highQ, lowW, lowQ, creditBps };
       },
-      check: ({ taxYear, mode, q1, q2, w1, w2, highW, highQ, lowW, lowQ, creditBps }) => {
+      check: ({ taxYear, mode, q1, q2, w1, w2, ann1, ann2, highW, highQ, lowW, lowQ, creditBps }) => {
         const lq1 = roundIndependent(q1, mode);
         const lq2 = roundIndependent(q2, mode);
         const lw1 = roundIndependent(w1, mode);
         const lw2 = roundIndependent(w2, mode);
+        const lAnn1 = roundIndependent(ann1, mode);
+        const lAnn2 = roundIndependent(ann2, mode);
         const lHighW = roundIndependent(highW, mode);
         const lLowW = roundIndependent(lowW, mode);
+
         const combined = runH(taxYear, mode, {
           cashWagesCents: w1 + w2,
           stateUnemploymentCreditRateBps: creditBps,
@@ -98,17 +104,24 @@ describe("Schedule H employer-level FUTA threshold (IRC 3306(a)(3))", () => {
         expect(combined?.futaTaxCents).toBe(expectedTax);
         expect(combined?.futaQuarterlyExempt).toBe(!met);
 
-        const omittedQ = runH(taxYear, mode, { cashWagesCents: q1 + q2, employees: [{ cashWagesCents: q1 }, { cashWagesCents: q2 }] })
-          .federal.scheduleH;
-        expect(omittedQ?.futaTaxableWagesCents).toBe(met ? lq1 + lq2 : 0);
-        expect(omittedQ?.futaQuarterlyExempt).toBe(!met);
+        const annualOnly = runH(taxYear, mode, {
+          cashWagesCents: ann1 + ann2,
+          employees: [{ cashWagesCents: ann1 }, { cashWagesCents: ann2 }],
+        }).federal.scheduleH;
+        const annualMet = lAnn1 + lAnn2 >= annualPigeonhole;
+        expect(annualOnly?.futaTaxableWagesCents).toBe(annualMet ? Math.min(lAnn1, cap) + Math.min(lAnn2, cap) : 0);
+        expect(annualOnly?.futaQuarterlyExempt).toBe(!annualMet);
+
+        const singleAnnual = runH(taxYear, mode, { cashWagesCents: ann1 }).federal.scheduleH;
+        expect(singleAnnual?.futaTaxableWagesCents).toBe(lAnn1 >= annualPigeonhole ? Math.min(lAnn1, cap) : 0);
+        expect(singleAnnual?.futaQuarterlyExempt).toBe(lAnn1 < annualPigeonhole);
 
         const partialQ = runH(taxYear, mode, {
-          cashWagesCents: w1 + lowW,
-          employees: [{ cashWagesCents: w1, maxQuarterlyWagesCents: q1 }, { cashWagesCents: lowW }],
+          cashWagesCents: w1 + ann2,
+          employees: [{ cashWagesCents: w1, maxQuarterlyWagesCents: q1 }, { cashWagesCents: ann2 }],
         }).federal.scheduleH;
-        const partialMet = lq1 + lLowW >= quarterThreshold;
-        expect(partialQ?.futaTaxableWagesCents).toBe(partialMet ? Math.min(lw1, cap) + Math.min(lLowW, cap) : 0);
+        const partialMet = 4 * lq1 + lAnn2 >= annualPigeonhole;
+        expect(partialQ?.futaTaxableWagesCents).toBe(partialMet ? Math.min(lw1, cap) + Math.min(lAnn2, cap) : 0);
         expect(partialQ?.futaQuarterlyExempt).toBe(!partialMet);
 
         const cross = runH(taxYear, mode, {
@@ -120,6 +133,16 @@ describe("Schedule H employer-level FUTA threshold (IRC 3306(a)(3))", () => {
         }).federal.scheduleH;
         expect(cross?.futaTaxableWagesCents).toBe(Math.min(lHighW, cap) + Math.min(lLowW, cap));
         expect(cross?.futaQuarterlyExempt).toBe(false);
+
+        const legacyEmployeeFalse = runH(taxYear, mode, {
+          cashWagesCents: w1 + w2,
+          employees: [
+            { cashWagesCents: w1, maxQuarterlyWagesCents: q1, futaApplies: false },
+            { cashWagesCents: w2, maxQuarterlyWagesCents: q2, futaApplies: false },
+          ],
+        }).federal.scheduleH;
+        expect(legacyEmployeeFalse?.futaTaxableWagesCents).toBe(expectedTaxable);
+        expect(legacyEmployeeFalse?.futaQuarterlyExempt).toBe(!met);
 
         const suppressed = runH(taxYear, mode, {
           cashWagesCents: highW + lowW,
@@ -174,17 +197,71 @@ describe("Schedule H employer-level FUTA threshold (IRC 3306(a)(3))", () => {
         expect(overrideAbove?.futaTaxableWagesCents).toBe(Math.min(lw1, cap) + Math.min(lLowW, cap));
         expect(overrideAbove?.futaQuarterlyExempt).toBe(false);
 
-        const exemptFamily = runH(taxYear, mode, {
+        const exemptWithQuarterly = runH(taxYear, mode, {
+          cashWagesCents: d(4_800) + lowW,
+          employees: [
+            { cashWagesCents: d(4_800), futaWagesCents: 0, maxQuarterlyWagesCents: d(1_200) },
+            { cashWagesCents: lowW, futaWagesCents: lowW, maxQuarterlyWagesCents: lowQ },
+          ],
+        }).federal.scheduleH;
+        expect(exemptWithQuarterly?.futaTaxableWagesCents).toBe(0);
+        expect(exemptWithQuarterly?.futaQuarterlyExempt).toBe(true);
+
+        const exemptAnnualOnly = runH(taxYear, mode, {
           cashWagesCents: d(5_000) + lowW,
           employees: [
             { cashWagesCents: d(5_000), futaWagesCents: 0 },
             { cashWagesCents: lowW, futaWagesCents: lowW },
           ],
         }).federal.scheduleH;
-        expect(exemptFamily?.futaTaxableWagesCents).toBe(0);
-        expect(exemptFamily?.futaQuarterlyExempt).toBe(true);
+        expect(exemptAnnualOnly?.futaTaxableWagesCents).toBe(0);
+        expect(exemptAnnualOnly?.futaQuarterlyExempt).toBe(true);
       },
     });
+  });
+
+  it("handles exact annual pigeonhole boundary ($3,999.99 vs $4,000.00), exempt quarterly cap, and legacy per-employee false flags", () => {
+    const belowAnnual = calculateReturn(
+      base(2025, "cents", { cashWagesCents: 399_999, employees: [{ cashWagesCents: 200_000 }, { cashWagesCents: 199_999 }] }),
+    ).federal.scheduleH;
+    expect(belowAnnual?.futaTaxableWagesCents).toBe(0);
+    expect(belowAnnual?.futaQuarterlyExempt).toBe(true);
+
+    const atAnnual = calculateReturn(
+      base(2025, "cents", { cashWagesCents: 400_000, employees: [{ cashWagesCents: 200_000 }, { cashWagesCents: 200_000 }] }),
+    ).federal.scheduleH;
+    expect(atAnnual?.futaTaxableWagesCents).toBe(400_000);
+    expect(atAnnual?.futaQuarterlyExempt).toBe(false);
+
+    const twoLowAnnual = calculateReturn(
+      base(2025, "cents", { cashWagesCents: d(1_200), employees: [{ cashWagesCents: d(600) }, { cashWagesCents: d(600) }] }),
+    ).federal.scheduleH;
+    expect(twoLowAnnual?.futaTaxableWagesCents).toBe(0);
+    expect(twoLowAnnual?.futaQuarterlyExempt).toBe(true);
+
+    const exemptSpouseWithQuarter = calculateReturn(
+      base(2025, "cents", {
+        cashWagesCents: d(6_000),
+        employees: [
+          { cashWagesCents: d(4_800), futaWagesCents: 0, maxQuarterlyWagesCents: d(1_200) },
+          { cashWagesCents: d(1_200), maxQuarterlyWagesCents: d(300) },
+        ],
+      }),
+    ).federal.scheduleH;
+    expect(exemptSpouseWithQuarter?.futaTaxableWagesCents).toBe(0);
+    expect(exemptSpouseWithQuarter?.futaQuarterlyExempt).toBe(true);
+
+    const legacyFalseTriggered = calculateReturn(
+      base(2025, "cents", {
+        cashWagesCents: d(2_400),
+        employees: [
+          { cashWagesCents: d(1_200), maxQuarterlyWagesCents: d(600), futaApplies: false },
+          { cashWagesCents: d(1_200), maxQuarterlyWagesCents: d(600), futaApplies: false },
+        ],
+      }),
+    ).federal.scheduleH;
+    expect(legacyFalseTriggered?.futaTaxableWagesCents).toBe(d(2_400));
+    expect(legacyFalseTriggered?.futaQuarterlyExempt).toBe(false);
   });
 
   it("exports Schedule H Question C and propagates employer-level FUTA tax to Schedule 2 for 2025 and 2026", () => {
