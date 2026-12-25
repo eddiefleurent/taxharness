@@ -270,9 +270,10 @@ export function mergeDraftBatch(base: DraftMergeBase, batch: DraftMergeBatch, op
     lots.rows !== undefined
       ? reconcileCrossBatchKind({
           kind: "capitalLots",
-          existingCount: base.taxInput.capitalLots?.length ?? 0,
+          existingCount: lots.survivingExistingCount,
           merged: lots.rows,
           sources: lots.sources,
+          keptIncoming: lots.keptIncoming,
         })
       : undefined;
   const finalLotRows =
