@@ -1,3 +1,4 @@
+import { reconciledAdoptionExclusionCents, reconciledManualSavingsBondExclusionCents } from "./core/individual-adjustments.js";
 import type { LineMath } from "./core/line-math.js";
 import { allocateProportionally, sumSafeCents } from "./core/money.js";
 import type { ReturnTaxParams } from "./core/params.js";
@@ -50,16 +51,13 @@ export function form8582AddsBackHalfSeTax(taxYear: number): boolean {
 
 export function form8582ExclusionAddBackCents(
   input: Pick<TaxReturnInput, "iraDeduction" | "form8815" | "scheduleA" | "form8582MagiAdjustments">,
-  { line }: Pick<LineMath, "line">,
+  math: Pick<LineMath, "line">,
 ): number {
-  const extra = input.form8582MagiAdjustments;
-  const adoptionCents = Math.max(
-    line(input.iraDeduction?.excludedEmployerAdoptionBenefitsCents ?? 0),
-    line(input.form8815?.excludedEmployerAdoptionBenefitsCents ?? 0),
-    line(extra?.excludedEmployerAdoptionBenefitsCents ?? 0),
-  );
-  const savingsBondCents = line(extra?.excludedSavingsBondInterestCents ?? 0);
-  return sumSafeCents([adoptionCents, savingsBondCents, line(extra?.otherMagiAddBackCents ?? 0)]);
+  return sumSafeCents([
+    reconciledAdoptionExclusionCents(input, math),
+    reconciledManualSavingsBondExclusionCents(input, math),
+    math.line(input.form8582MagiAdjustments?.otherMagiAddBackCents ?? 0),
+  ]);
 }
 
 interface Form8582MagiInput {

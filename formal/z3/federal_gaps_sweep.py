@@ -300,8 +300,8 @@ def _snippets():
             "const saltLimitCents = saltLimitForMagiCents(saltMagi, params, math);",
         ],
         "src/tax/form-8582.ts": [
-            "line(input.iraDeduction?.excludedEmployerAdoptionBenefitsCents ?? 0),",
-            "line(input.form8815?.excludedEmployerAdoptionBenefitsCents ?? 0),",
+            "reconciledAdoptionExclusionCents(input, math),",
+            "reconciledManualSavingsBondExclusionCents(input, math),",
         ],
         "src/tax/qbi-shared-deductions.ts": [
             "const units = quotas.map((quota) => quota / totalWeight);",
