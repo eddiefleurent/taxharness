@@ -6,7 +6,6 @@ import { filingReadiness } from "../../src/tax/filing-readiness.js";
 import { runProperty } from "../helpers/property-harness.js";
 
 const d = (dollars: number): number => Math.round(dollars * 100);
-const halfUp = (num: number, den: number): number => Math.floor((2 * num + den) / (2 * den));
 
 function w2(owner: "primary" | "spouse", dollars: number, state: string) {
   return { id: `w-${owner}-${dollars}-${state}`, owner, employer: "Employer", state, box1WagesCents: d(dollars), box2FedWithheldCents: 0 };
@@ -20,76 +19,125 @@ function lineCents(result: ReturnType<typeof calculateReturn>, line: string): nu
   return result.state.lines.find((row) => row.line === line)?.amountCents ?? 0;
 }
 
-const AR_2026_EDGES = [d(5_599), d(11_199), d(15_999), d(26_399)];
-const AR_2026_RATES = [0, 20_000, 30_000, 34_000, 37_000];
+const AR_2026_STATUTORY_POINTS: ReadonlyArray<{
+  readonly label: string;
+  readonly wagesDollars: number;
+  readonly expectedTaxCents: number;
+}> = [
+  { label: "0% bracket ceiling ($5,599 taxable)", wagesDollars: 8_069, expectedTaxCents: 0 },
+  { label: "2.0% bracket ceiling ($11,199 taxable)", wagesDollars: 13_669, expectedTaxCents: 11_200 },
+  { label: "3.4% bracket ceiling ($26,399 taxable)", wagesDollars: 28_869, expectedTaxCents: 60_960 },
+  { label: "3.7% lower schedule ($50,000 taxable)", wagesDollars: 52_470, expectedTaxCents: 148_284 },
+  { label: "lower-to-upper join cap ($94,700 taxable)", wagesDollars: 97_170, expectedTaxCents: 313_400 },
+  { label: "first transition band ($94,800 taxable)", wagesDollars: 97_270, expectedTaxCents: 313_770 },
+  { label: "final $10 adjustment band ($97,600 taxable)", wagesDollars: 100_070, expectedTaxCents: 352_130 },
+  { label: "upper-schedule base ($100,000 taxable)", wagesDollars: 102_470, expectedTaxCents: 362_010 },
+  { label: "flat 3.7% above $100,000 ($120,000 taxable)", wagesDollars: 122_470, expectedTaxCents: 436_010 },
+];
 
-function ar2026BracketOracleCents(taxableCents: number): number {
-  if (taxableCents > d(94_700)) {
-    if (taxableCents >= d(100_000)) return d(3_620) + 10 + halfUp((taxableCents - d(100_000)) * 37_000, 1_000_000);
-    const bands = Math.ceil((taxableCents - d(94_700)) / d(100));
-    const adj = Math.max(0, d(290) - (bands - 1) * d(10));
-    return halfUp(taxableCents * 37_000, 1_000_000) - 7_990 - adj;
-  }
-  let lower = 0;
-  let total = 0;
-  for (const [idx, edge] of [...AR_2026_EDGES, Number.MAX_SAFE_INTEGER].entries()) {
-    total += halfUp(Math.max(0, Math.min(taxableCents, edge) - lower) * AR_2026_RATES[idx]!, 1_000_000);
-    lower = edge;
-  }
-  const upperAtEdge = halfUp((d(94_700) + 1) * 37_000, 1_000_000) - 7_990 - d(290);
-  return Math.min(total, upperAtEdge);
-}
-
-const MN_M1M_ORACLE: Record<
-  TaxYear,
-  { altCap: Record<FilingStatus, number>; altThreshold: Record<FilingStatus, number>; simplifiedThreshold?: Record<FilingStatus, number> }
-> = {
-  2022: {
-    altCap: { single: 4_260, hoh: 4_260, mfj: 5_450, mfs: 2_725 },
-    altThreshold: { single: 64_670, hoh: 64_670, mfj: 82_770, mfs: 41_385 },
+const MN_SS_STATUTORY_POINTS: ReadonlyArray<{
+  readonly label: string;
+  readonly year: TaxYear;
+  readonly status: FilingStatus;
+  readonly wagesDollars: number;
+  readonly ssa1099s: ReadonlyArray<{ readonly box5NetBenefitsCents: number; readonly recipient: "primary" | "spouse" }>;
+  readonly expectedSubtractionCents: number;
+}> = [
+  {
+    label: "2022 single alternate subtraction (provisional $70,000 vs $64,670 threshold)",
+    year: 2022,
+    status: "single",
+    wagesDollars: 55_000,
+    ssa1099s: [{ box5NetBenefitsCents: d(30_000), recipient: "primary" }],
+    expectedSubtractionCents: 319_400,
   },
-  2023: {
-    altCap: { single: 4_560, hoh: 4_560, mfj: 5_840, mfs: 2_920 },
-    altThreshold: { single: 69_250, hoh: 69_250, mfj: 88_630, mfs: 44_315 },
-    simplifiedThreshold: { single: 78_000, hoh: 78_000, mfj: 100_000, mfs: 50_000 },
+  {
+    label: "2022 MFJ alternate subtraction (provisional $90,000 vs $82,770 threshold)",
+    year: 2022,
+    status: "mfj",
+    wagesDollars: 75_000,
+    ssa1099s: [{ box5NetBenefitsCents: d(30_000), recipient: "primary" }],
+    expectedSubtractionCents: 400_400,
   },
-  2024: {
-    altCap: { single: 4_560, hoh: 4_560, mfj: 5_840, mfs: 2_920 },
-    altThreshold: { single: 69_250, hoh: 69_250, mfj: 88_630, mfs: 44_315 },
-    simplifiedThreshold: { single: 82_190, hoh: 82_190, mfj: 105_380, mfs: 52_690 },
+  {
+    label: "2022 MFS alternate subtraction (provisional $50,000 vs $41,385 threshold)",
+    year: 2022,
+    status: "mfs",
+    wagesDollars: 35_000,
+    ssa1099s: [{ box5NetBenefitsCents: d(30_000), recipient: "primary" }],
+    expectedSubtractionCents: 100_200,
   },
-  2025: {
-    altCap: { single: 4_560, hoh: 4_560, mfj: 5_840, mfs: 2_920 },
-    altThreshold: { single: 69_250, hoh: 69_250, mfj: 88_630, mfs: 44_315 },
-    simplifiedThreshold: { single: 84_490, hoh: 84_490, mfj: 108_320, mfs: 54_160 },
+  {
+    label: "2026 single simplified full subtraction at $86,410 AGI threshold",
+    year: 2026,
+    status: "single",
+    wagesDollars: 60_910,
+    ssa1099s: [{ box5NetBenefitsCents: d(30_000), recipient: "primary" }],
+    expectedSubtractionCents: 2_550_000,
   },
-  2026: {
-    altCap: { single: 4_560, hoh: 4_560, mfj: 5_840, mfs: 2_920 },
-    altThreshold: { single: 69_250, hoh: 69_250, mfj: 88_630, mfs: 44_315 },
-    simplifiedThreshold: { single: 86_410, hoh: 86_410, mfj: 110_780, mfs: 55_390 },
+  {
+    label: "2026 single simplified 10% phaseout step ($86,500 AGI)",
+    year: 2026,
+    status: "single",
+    wagesDollars: 61_000,
+    ssa1099s: [{ box5NetBenefitsCents: d(30_000), recipient: "primary" }],
+    expectedSubtractionCents: 2_295_000,
   },
-};
-
-function mnSocialSecurityOracleCents(
-  year: TaxYear,
-  status: FilingStatus,
-  agiCents: number,
-  ssGrossCents: number,
-  ssTaxableCents: number,
-): number {
-  const row = MN_M1M_ORACLE[year];
-  const provisional = agiCents - ssTaxableCents + Math.floor(ssGrossCents / 2);
-  const altExcess = Math.max(0, provisional - d(row.altThreshold[status]));
-  const altReduction = halfUp(altExcess * 20, 100);
-  const alt = Math.min(ssTaxableCents, Math.max(0, d(row.altCap[status]) - altReduction));
-  if (!row.simplifiedThreshold) return alt;
-  const simpThreshold = d(row.simplifiedThreshold[status]);
-  if (agiCents <= simpThreshold) return ssTaxableCents;
-  const step = status === "mfs" ? d(2_000) : d(4_000);
-  const steps = Math.min(10, Math.ceil((agiCents - simpThreshold) / step));
-  const simplified = halfUp(ssTaxableCents * (100 - steps * 10), 100);
-  return Math.max(simplified, alt);
-}
+  {
+    label: "2026 MFJ simplified full subtraction at $110,780 AGI threshold",
+    year: 2026,
+    status: "mfj",
+    wagesDollars: 85_280,
+    ssa1099s: [{ box5NetBenefitsCents: d(30_000), recipient: "primary" }],
+    expectedSubtractionCents: 2_550_000,
+  },
+  {
+    label: "2026 MFS simplified full subtraction at $55,390 AGI threshold",
+    year: 2026,
+    status: "mfs",
+    wagesDollars: 29_890,
+    ssa1099s: [{ box5NetBenefitsCents: d(30_000), recipient: "primary" }],
+    expectedSubtractionCents: 2_550_000,
+  },
+  {
+    label: "2026 HoH simplified 10% phaseout step ($86,500 AGI)",
+    year: 2026,
+    status: "hoh",
+    wagesDollars: 61_000,
+    ssa1099s: [{ box5NetBenefitsCents: d(30_000), recipient: "primary" }],
+    expectedSubtractionCents: 2_295_000,
+  },
+  {
+    label: "2025 MFJ frozen alternate beats $0 simplified ($117,000 provisional)",
+    year: 2025,
+    status: "mfj",
+    wagesDollars: 76_970,
+    ssa1099s: [
+      { box5NetBenefitsCents: d(40_030), recipient: "primary" },
+      { box5NetBenefitsCents: d(40_030), recipient: "spouse" },
+    ],
+    expectedSubtractionCents: 16_600,
+  },
+  {
+    label: "2026 MFJ CPI-indexed simplified ($110,780 threshold) overtakes frozen alternate at same income",
+    year: 2026,
+    status: "mfj",
+    wagesDollars: 76_970,
+    ssa1099s: [
+      { box5NetBenefitsCents: d(40_030), recipient: "primary" },
+      { box5NetBenefitsCents: d(40_030), recipient: "spouse" },
+    ],
+    expectedSubtractionCents: 680_500,
+  },
+  {
+    label: "2026 MFS frozen alternate beats $0 simplified ($58,000 provisional)",
+    year: 2026,
+    status: "mfs",
+    wagesDollars: 35_000,
+    ssa1099s: [{ box5NetBenefitsCents: d(46_000), recipient: "primary" }],
+    expectedSubtractionCents: 18_300,
+  },
+];
 
 describe("AR 2026 Status 4 split warning and Act 1 formula schedule", () => {
   it("property: emits AR_ADDITIONAL_CREDIT_2026_ESTIMATE and blocks readiness on MFJ Status 4 split returns when either spouse falls in the phaseout window", () => {
@@ -138,59 +186,135 @@ describe("AR 2026 Status 4 split warning and Act 1 formula schedule", () => {
     expect(warningCodes(result)).not.toContain("AR_ADDITIONAL_CREDIT_2026_ESTIMATE");
   });
 
-  it("property: AR 2026 regular tax follows the published Act 1 3.7% formula schedule pending final AR1000F tables", () => {
+  it.each(AR_2026_STATUTORY_POINTS)("matches AR 2026 Act 1 3.7% statutory point: $label", ({ wagesDollars, expectedTaxCents }) => {
+    const result = calculateReturn({
+      taxYear: 2026,
+      state: "AR",
+      filingStatus: "single",
+      roundingMode: "cents",
+      w2s: [w2("primary", wagesDollars, "AR")],
+    });
+    expect(result.invariants).toEqual([]);
+    expect(lineCents(result, "6")).toBe(expectedTaxCents);
+    expect(warningCodes(result)).toContain("AR_TAX_TABLES_2026_ESTIMATE");
+  });
+
+  it("property: AR 2026 regular tax is monotone non-decreasing and has a 3.7% marginal slope above $100,000 taxable", () => {
     runProperty({
-      name: "ar-2026-act1-formula-schedule",
-      runs: 24,
+      name: "ar-2026-act1-monotonicity-and-top-slope",
+      runs: 30,
       baseSeed: 0x2026_a402,
-      generate: (rng) => ({ wages: rng.pick([35_000, 50_000, 77_470, 77_471, 97_170, 97_270, 102_470, 112_470]) }),
-      check: ({ wages }) => {
-        const result = calculateReturn({
+      generate: (rng) => ({ baseWages: rng.int(8_000, 140_000), deltaDollars: rng.pick([1, 50, 100, 1_000, 5_000]) }),
+      check: ({ baseWages, deltaDollars }) => {
+        const lower = calculateReturn({
           taxYear: 2026,
           state: "AR",
           filingStatus: "single",
           roundingMode: "cents",
-          w2s: [w2("primary", wages, "AR")],
+          w2s: [w2("primary", baseWages, "AR")],
         });
-        const taxableCents = d(wages - 2_470);
-        expect(result.invariants).toEqual([]);
-        expect(lineCents(result, "6")).toBe(ar2026BracketOracleCents(taxableCents));
-        expect(warningCodes(result)).toContain("AR_TAX_TABLES_2026_ESTIMATE");
+        const higher = calculateReturn({
+          taxYear: 2026,
+          state: "AR",
+          filingStatus: "single",
+          roundingMode: "cents",
+          w2s: [w2("primary", baseWages + deltaDollars, "AR")],
+        });
+        expect(lower.invariants).toEqual([]);
+        expect(higher.invariants).toEqual([]);
+        const lowerTax = lineCents(lower, "6");
+        const higherTax = lineCents(higher, "6");
+        expect(higherTax).toBeGreaterThanOrEqual(lowerTax);
+        if (baseWages >= 102_470) {
+          const expectedSlopeCents = Math.round(deltaDollars * 3.7);
+          expect(Math.abs(higherTax - lowerTax - expectedSlopeCents)).toBeLessThanOrEqual(1);
+        }
       },
     });
   });
 });
 
 describe("MN 2022-2026 alternative Social Security subtraction explicit year indexing", () => {
-  it("property: matches official MN Schedule M1M Worksheet for Line 14 across 2022-2026 and all filing statuses", () => {
+  it.each(MN_SS_STATUTORY_POINTS)(
+    "matches Minn. Stat. 290.0132 subd. 26 statutory point: $label",
+    ({ year, status, wagesDollars, ssa1099s, expectedSubtractionCents }) => {
+      const result = calculateReturn({
+        taxYear: year,
+        state: "MN",
+        filingStatus: status,
+        roundingMode: "cents",
+        w2s: [w2("primary", wagesDollars, "MN")],
+        ssa1099s: [...ssa1099s],
+      });
+      expect(result.invariants).toEqual([]);
+      expect(lineCents(result, "3a")).toBe(expectedSubtractionCents);
+    },
+  );
+
+  it("property: MN alternate subtraction stays statutorily frozen across 2023-2026 when simplified phases out to $0 and is non-increasing in wages", () => {
+    const mfsFrozenByYear = ([2023, 2024, 2025, 2026] as const).map((year) => {
+      const res = calculateReturn({
+        taxYear: year,
+        state: "MN",
+        filingStatus: "mfs",
+        roundingMode: "cents",
+        w2s: [w2("primary", 35_000, "MN")],
+        ssa1099s: [{ box5NetBenefitsCents: d(46_000), recipient: "primary" }],
+      });
+      expect(res.invariants).toEqual([]);
+      return lineCents(res, "3a");
+    });
+    expect(mfsFrozenByYear).toEqual([18_300, 18_300, 18_300, 18_300]);
+
+    const mfjFrozenByYear = ([2023, 2024, 2025] as const).map((year) => {
+      const res = calculateReturn({
+        taxYear: year,
+        state: "MN",
+        filingStatus: "mfj",
+        roundingMode: "cents",
+        w2s: [w2("primary", 76_970, "MN")],
+        ssa1099s: [
+          { box5NetBenefitsCents: d(40_030), recipient: "primary" },
+          { box5NetBenefitsCents: d(40_030), recipient: "spouse" },
+        ],
+      });
+      expect(res.invariants).toEqual([]);
+      return lineCents(res, "3a");
+    });
+    expect(mfjFrozenByYear).toEqual([16_600, 16_600, 16_600]);
+
     runProperty({
-      name: "mn-ss-alt-explicit-year-indexing",
-      runs: 40,
+      name: "mn-ss-subtraction-wage-monotonicity",
+      runs: 24,
       baseSeed: 0x2026_b501,
       generate: (rng) => ({
         year: rng.pick<TaxYear>([2022, 2023, 2024, 2025, 2026]),
         status: rng.pick<FilingStatus>(["single", "hoh", "mfj", "mfs"]),
-        wages: rng.pick([45_000, 68_000, 88_000, 118_000]),
-        ssBenefits: rng.pick([18_000, 30_000]),
+        baseWages: rng.int(55_000, 125_000),
+        wageBump: rng.pick([1_000, 5_000, 10_000]),
       }),
-      check: ({ year, status, wages, ssBenefits }) => {
-        const result = calculateReturn({
+      check: ({ year, status, baseWages, wageBump }) => {
+        const lower = calculateReturn({
           taxYear: year,
           state: "MN",
           filingStatus: status,
           roundingMode: "cents",
-          w2s: [w2("primary", wages, "MN")],
-          ssa1099s: [{ box5NetBenefitsCents: d(ssBenefits), recipient: "primary" }],
+          w2s: [w2("primary", baseWages, "MN")],
+          ssa1099s: [{ box5NetBenefitsCents: d(30_000), recipient: "primary" }],
         });
-        const expected = mnSocialSecurityOracleCents(
-          year,
-          status,
-          result.federal.agiCents,
-          d(ssBenefits),
-          result.federal.socialSecurityTaxableCents ?? 0,
-        );
-        expect(result.invariants).toEqual([]);
-        expect(lineCents(result, "3a")).toBe(expected);
+        const higher = calculateReturn({
+          taxYear: year,
+          state: "MN",
+          filingStatus: status,
+          roundingMode: "cents",
+          w2s: [w2("primary", baseWages + wageBump, "MN")],
+          ssa1099s: [{ box5NetBenefitsCents: d(30_000), recipient: "primary" }],
+        });
+        expect(lower.invariants).toEqual([]);
+        expect(higher.invariants).toEqual([]);
+        expect(lower.federal.socialSecurityTaxableCents).toBe(d(25_500));
+        expect(higher.federal.socialSecurityTaxableCents).toBe(d(25_500));
+        expect(lineCents(higher, "3a")).toBeLessThanOrEqual(lineCents(lower, "3a"));
       },
     });
   });
