@@ -223,7 +223,9 @@ export function parsePriorYearCarryforward(input: string | unknown): Carryforwar
   const rolloverLots = (rolloverWash?.remaining ?? []).map(({ originYear: _year, ...lot }) => lot);
   const snapshotWashSaleLots = [...chainLots, ...rolloverLots].filter((lot) => lot.basisAdjustmentCents > 0);
   const explicitWashLots = data.deferredWashSaleLots;
-  const deferredWashSaleLots = explicitWashLots ?? (snapshotWashSaleLots.length > 0 ? snapshotWashSaleLots : undefined);
+  const useExplicitWashLots =
+    explicitWashLots !== undefined && (explicitWashLots.length > 0 || data.deferredWashSaleBasisCents !== undefined);
+  const deferredWashSaleLots = useExplicitWashLots ? explicitWashLots : snapshotWashSaleLots.length > 0 ? snapshotWashSaleLots : undefined;
   if (deferredWashSaleLots && deferredWashSaleLots.length > MAX_DEFERRED_WASH_SALE_LOTS) {
     throw new CarryforwardImportError(
       `Invalid carryforward payload: deferredWashSaleLots exceeds maximum of ${MAX_DEFERRED_WASH_SALE_LOTS}`,
