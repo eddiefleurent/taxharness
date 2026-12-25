@@ -4,9 +4,10 @@ import {
   type Cell,
   createSharedStringCell,
   createWorkbookBudget,
+  DateStyleTable,
   Grid,
-  isDateFormat,
   MAX_CELLS,
+  MAX_FORMAT_CHARS,
   MAX_ROWS,
   MAX_SHEETS,
   type Sheet,
@@ -209,8 +210,7 @@ export function readXls(bytes: Uint8Array, options: { rowBudget?: RowBudget; wor
   if (version !== 0x0600) throw new WorkbookError("Only BIFF8 (Excel 97-2003) .xls files are supported");
 
   const sst: Array<Extract<Cell, { kind: "string" }>> = [];
-  const formats = new Map<number, string>();
-  const xfFormat: number[] = [];
+  const styles = new DateStyleTable();
   const boundSheets: Array<{ name: string; pos: number; kind: number }> = [];
   let date1904 = false;
 
@@ -238,10 +238,11 @@ export function readXls(bytes: Uint8Array, options: { rowBudget?: RowBudget; wor
       date1904 = dv.getUint16(0, true) === 1;
     } else if (type === 0x041e) {
       if (data.length < 5) throw new WorkbookError("Truncated BIFF8 Format record");
-      formats.set(dv.getUint16(0, true), shortString(data, 2, 2));
+      if (u16At(data, 2) > MAX_FORMAT_CHARS) throw new WorkbookError("Spreadsheet number format exceeds the character limit");
+      styles.addFormat(dv.getUint16(0, true), shortString(data, 2, 2, MAX_FORMAT_CHARS));
     } else if (type === 0x00e0) {
       if (data.length < 20) throw new WorkbookError("Truncated BIFF8 XF record");
-      xfFormat.push(dv.getUint16(2, true));
+      styles.addStyle(dv.getUint16(2, true));
     } else if (type === 0x00fc) {
       if (data.length < 8) throw new WorkbookError("Truncated BIFF8 SST record");
       const { segments, lastIndex } = readContinuationSegments(i, data);
@@ -255,10 +256,7 @@ export function readXls(bytes: Uint8Array, options: { rowBudget?: RowBudget; wor
   }
   const globalsEnd = i < records.count ? i : records.count - 1;
 
-  const isDate = (xf: number) => {
-    const id = xfFormat[xf];
-    return id !== undefined && isDateFormat(id, formats.get(id));
-  };
+  const isDate = styles.build();
   const numberCell = (value: number, xf: number): Cell => ({ kind: "number", value, date: isDate(xf) });
 
   const chartEnds = new Map<number, number>();
