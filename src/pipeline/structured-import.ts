@@ -168,7 +168,7 @@ export async function importStructuredDocument(
     lot.id = `import-${documentIndex}-${lot.id}`;
     sink.sources?.set(lot, { filename: doc.filename, documentIndex, format });
     sink.sourceFormats?.set(lot, format);
-    if (doc.uploadIndex !== undefined) sink.pdfSources?.set(lot, { uploadIndex: doc.uploadIndex });
+    if (doc.uploadIndex !== undefined) sink.pdfSources?.set(lot, { uploadIndex: doc.uploadIndex, format });
     if (brokerIdentity !== undefined) sink.brokerIdentities?.set(lot, brokerIdentity);
     capitalLots.push(lot);
   };

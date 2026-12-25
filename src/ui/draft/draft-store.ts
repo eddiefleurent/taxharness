@@ -47,7 +47,11 @@ const DraftOptionsSchema = z.object({
 
 const DraftConfirmationsSchema = z.object({}).catchall(z.string());
 const DraftStringListSchema = z.array(z.string()).optional();
-const PdfSourceSchema = z.object({ uploadIndex: z.number().int().min(0), physicalPage: z.number().int().min(1).optional() });
+const PdfSourceSchema = z.object({
+  uploadIndex: z.number().int().min(0),
+  physicalPage: z.number().int().min(1).optional(),
+  format: z.enum(["csv", "spreadsheet", "txf", "ai-pdf"]).optional(),
+});
 const DraftImportWarningsSchema = z.array(
   z.object({ filename: z.string(), message: z.string(), sources: z.array(PdfSourceSchema).optional() }),
 );

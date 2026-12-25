@@ -164,9 +164,12 @@ export async function ingestDocuments(
       specialFormsPages.push(result.specialForms);
     }
     for (const records of result.nativeRecords ?? (result.records ? [result.records] : [])) {
-      if (item.source) for (const record of records.records) sources.set(record, item.source);
       const isCrypto = records.kind === "crypto";
       const isLot = records.kind === "1099_b" || isCrypto;
+      if (item.source) {
+        const recordSource = isLot ? { ...item.source, format: "ai-pdf" as const } : item.source;
+        for (const record of records.records) sources.set(record, recordSource);
+      }
       const occurrences = isLot ? documentLotOccurrences : new Map<string, number>();
       const recordPageIdentity = result.nativeRecords && !isLot ? "native-pdf" : result.pageIdentity;
       prevPageLifecycle = registerNativeBatchMeta(meta, records, {
