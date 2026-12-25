@@ -78,6 +78,7 @@ export interface StateFederalContext {
   deductionCents: number;
   usedItemizedDeduction?: boolean;
   qbiDeductionCents: number;
+  hasScheduleF?: boolean;
   wagesCents: number;
   deductibleHalfSeTaxCents?: number;
   primarySeProfitCents?: number;
