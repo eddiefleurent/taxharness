@@ -149,12 +149,33 @@ describe("formal verdict cache: content-addressed key & PASS-only caching", () =
 
   it.each([
     { label: "TAXHARNESS_FORMAL_NOCACHE=1", env: { TAXHARNESS_FORMAL_NOCACHE: "1" } },
-    { label: "GITHUB_EVENT_NAME=push", env: { GITHUB_EVENT_NAME: "push" } },
+    {
+      label: "TAXHARNESS_FORMAL_NOCACHE=1 over write-only",
+      env: { TAXHARNESS_FORMAL_NOCACHE: "1", TAXHARNESS_FORMAL_CACHE_MODE: "write-only" },
+    },
+    { label: "GITHUB_EVENT_NAME=push without write-only", env: { GITHUB_EVENT_NAME: "push" } },
     { label: "GITHUB_EVENT_NAME=schedule", env: { GITHUB_EVENT_NAME: "schedule" } },
+    {
+      label: "GITHUB_EVENT_NAME=schedule over write-only",
+      env: { GITHUB_EVENT_NAME: "schedule", TAXHARNESS_FORMAL_CACHE_MODE: "write-only" },
+    },
   ])("bypasses cache completely when $label is set", async ({ env }) => {
     const { repoDir, cacheDir } = setupFixtureRepo();
     expect(shouldBypassFormalCache(env)).toBe(true);
     expect(shouldBypassFormalCache({ GITHUB_EVENT_NAME: "pull_request", TAXHARNESS_FORMAL_NOCACHE: "0" })).toBe(false);
+
+    const emptyDir = makeTempDir("taxharness-cache-bypass-");
+    let bypassWrites = 0;
+    const coldBypass = await withFormalCache(
+      { name: "state-tax", entrypoints: ["check.ts"], cwd: repoDir, cacheDir: emptyDir, env },
+      async () => {
+        bypassWrites += 1;
+        return { passed: true, value: "no-write" };
+      },
+    );
+    expect(coldBypass.bypassed).toBe(true);
+    expect(bypassWrites).toBe(1);
+    expect(readdirSync(emptyDir)).toEqual([]);
 
     const warmSpec = { name: "state-tax", entrypoints: ["check.ts"], cwd: repoDir, cacheDir, env: {} };
     let runs = 0;
@@ -174,8 +195,55 @@ describe("formal verdict cache: content-addressed key & PASS-only caching", () =
     expect(runs).toBe(2);
   });
 
-  it("tracks local tax, merge, and conservation proofs", () => {
+  it("always executes checks in write-only mode even when warm and writes passing verdicts only", async () => {
+    const { repoDir, cacheDir } = setupFixtureRepo();
+    const writeOnlyEnv = { GITHUB_EVENT_NAME: "push", TAXHARNESS_FORMAL_CACHE_MODE: "write-only" };
+    expect(shouldBypassFormalCache(writeOnlyEnv)).toBe(false);
+    const baseSpec = { name: "state-tax", entrypoints: ["check.ts"], cwd: repoDir, cacheDir };
+
+    let runs = 0;
+    const failed = await withFormalCache({ ...baseSpec, env: writeOnlyEnv }, async () => {
+      runs += 1;
+      return { passed: false, summary: { exitCode: 1 }, value: "fail" };
+    });
+    expect(failed.hit).toBe(false);
+    expect(failed.bypassed).toBe(false);
+    expect(failed.entry).toBeNull();
+    expect(readdirSync(cacheDir)).toEqual([]);
+
+    const seeded = await withFormalCache({ ...baseSpec, env: writeOnlyEnv }, async () => {
+      runs += 1;
+      return { passed: true, summary: { cases: 7 }, value: "seeded" };
+    });
+    expect(seeded.hit).toBe(false);
+    expect(seeded.bypassed).toBe(false);
+    expect(seeded.entry?.summary).toEqual({ cases: 7 });
+    expect(readdirSync(cacheDir)).toHaveLength(1);
+
+    const rerunWriteOnly = await withFormalCache({ ...baseSpec, env: writeOnlyEnv }, async () => {
+      runs += 1;
+      return { passed: true, summary: { cases: 8 }, value: "reseeded" };
+    });
+    expect(rerunWriteOnly.hit).toBe(false);
+    expect(rerunWriteOnly.bypassed).toBe(false);
+    expect(rerunWriteOnly.value).toBe("reseeded");
+    expect(runs).toBe(3);
+
+    const prHit = await withFormalCache({ ...baseSpec, env: { GITHUB_EVENT_NAME: "pull_request" } }, async () => {
+      runs += 1;
+      return { passed: true, value: "should-not-run" };
+    });
+    expect(prHit.hit).toBe(true);
+    expect(prHit.entry?.summary).toEqual({ cases: 8 });
+    expect(runs).toBe(3);
+  });
+
+  it("tracks local tax, merge, and conservation proofs and normalizes pythonPath parity", () => {
+    const relMap = formalZ3CacheMap("formal", "formal/.venv/bin/python");
+    const absMap = formalZ3CacheMap("formal", path.resolve(process.cwd(), "formal/.venv/bin/python"));
     expect(Object.keys(formalZ3CacheMap("formal", "python3")).sort()).toEqual(["return-merge", "source-conservation", "tax-z3"]);
+    expect(relMap["tax-z3"]?.toolPins?.pythonPath).toBe("formal/.venv/bin/python");
+    expect(absMap["tax-z3"]?.toolPins?.pythonPath).toBe("formal/.venv/bin/python");
   });
 
   it("resolves cache dir from TAXHARNESS_FORMAL_CACHE_DIR when explicit cacheDir is omitted", () => {
@@ -244,7 +312,7 @@ describe("formal verdict cache: content-addressed key & PASS-only caching", () =
     }
   });
 
-  it("scopes CI formal cache keys by job and run attempt and gates cache steps on TAXHARNESS_FORMAL_NOCACHE", () => {
+  it("seeds main formal caches in write-only mode under content-addressed keys while keeping formal-mutation uncached", () => {
     const expr = (value: string) => `\${{ ${value} }}`;
     const workflow = parse(readFileSync(path.join(process.cwd(), ".github/workflows/ci.yml"), "utf8")) as {
       jobs: Record<
@@ -256,18 +324,20 @@ describe("formal verdict cache: content-addressed key & PASS-only caching", () =
     for (const jobId of ["formal-and-eval", "export-gates", "formal-verify"]) {
       const job = workflow.jobs[jobId];
       expect(job, `${jobId} job missing from ci.yml`).not.toBeUndefined();
-      expect(job?.env?.TAXHARNESS_FORMAL_NOCACHE).toBe(expr("github.event_name == 'push' && '1' || '0'"));
+      expect(job?.env?.TAXHARNESS_FORMAL_CACHE_MODE).toBe(expr("github.event_name == 'push' && 'write-only' || 'read-write'"));
+      expect(job?.env?.TAXHARNESS_FORMAL_NOCACHE).toBeUndefined();
 
       const cacheStep = job?.steps?.find((step) => step.name === "Cache formal verification verdicts");
       expect(cacheStep, `${jobId} missing formal cache step`).not.toBeUndefined();
-      const gate = "env.TAXHARNESS_FORMAL_NOCACHE != '1'";
-      expect(cacheStep?.if).toBe(gate);
+      expect(cacheStep?.if).toBeUndefined();
       expect(cacheStep?.uses).toBe("actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9");
       expect(cacheStep?.with?.path).toBe("~/.cache/taxharness-formal");
-      expect(cacheStep?.with?.key).toBe(
-        `formal-cache-${expr("github.job")}-${expr("runner.os")}-${expr("github.run_id")}-${expr("github.run_attempt")}`,
-      );
-      expect(cacheStep?.with?.["restore-keys"]?.trim()).toBe(`formal-cache-${expr("github.job")}-${expr("runner.os")}-`);
+      expect(cacheStep?.with?.key).toContain(`formal-cache-${expr("github.job")}-${expr("runner.os")}-`);
+      expect(cacheStep?.with?.key).toContain("hashFiles(");
+      expect(cacheStep?.with?.key).not.toContain("github.run_id");
+      expect(cacheStep?.with?.key).not.toContain("github.run_attempt");
     }
+
+    expect(workflow.jobs["formal-mutation"]?.env?.TAXHARNESS_FORMAL_NOCACHE).toBe("1");
   });
 });
