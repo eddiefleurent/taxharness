@@ -317,6 +317,110 @@ describe("Schedule H per-employee threshold, FUTA caps and Schedule 2 Line 9 exp
     expect(result.federal.scheduleH?.futaTaxableWagesCents).toBe(d(7_000));
     expect(result.federal.scheduleH?.futaTaxCents).toBe(d(42));
   });
+
+  it("property: evaluates Schedule H $1,000 quarterly FUTA test at the employer level with per-employee $7,000 caps", () => {
+    const cap = d(7_000);
+    const quarterThreshold = d(1_000);
+    const runH = (scheduleH: TaxReturnInputDraft["scheduleH"]) => {
+      const res = calculateReturn({ ...base(2024, "mfj", d(60_000)), scheduleH });
+      expect(res.invariants).toEqual([]);
+      return res.federal.scheduleH;
+    };
+    runProperty({
+      name: "schedule-h-employer-level-futa-threshold",
+      runs: 40,
+      baseSeed: 0x5c80_0001,
+      generate: (rng) => {
+        const q1 = rng.cents(100, 999);
+        const q2 = rng.cents(100, 999);
+        const w1 = q1 + rng.cents(0, 9_000);
+        const w2 = q2 + rng.cents(0, 2_000);
+        const highW = rng.cents(4_000, 12_000);
+        const highQ = rng.cents(1_000, 3_000);
+        const lowW = rng.cents(200, 900);
+        const lowQ = Math.min(lowW, rng.cents(100, 800));
+        return { q1, q2, w1, w2, highW, highQ, lowW, lowQ };
+      },
+      check: ({ q1, q2, w1, w2, highW, highQ, lowW, lowQ }) => {
+        const combinedH = runH({
+          cashWagesCents: w1 + w2,
+          employees: [
+            { cashWagesCents: w1, maxQuarterlyWagesCents: q1 },
+            { cashWagesCents: w2, maxQuarterlyWagesCents: q2 },
+          ],
+        });
+        expect(combinedH?.futaTaxableWagesCents).toBe(q1 + q2 >= quarterThreshold ? Math.min(w1, cap) + Math.min(w2, cap) : 0);
+        expect(combinedH?.futaQuarterlyExempt).toBe(q1 + q2 < quarterThreshold);
+
+        const omittedQ = runH({ cashWagesCents: q1 + q2, employees: [{ cashWagesCents: q1 }, { cashWagesCents: q2 }] });
+        expect(omittedQ?.futaTaxableWagesCents).toBe(q1 + q2 >= quarterThreshold ? q1 + q2 : 0);
+        expect(omittedQ?.futaQuarterlyExempt).toBe(q1 + q2 < quarterThreshold);
+
+        const crossH = runH({
+          cashWagesCents: highW + lowW,
+          employees: [
+            { cashWagesCents: highW, maxQuarterlyWagesCents: highQ },
+            { cashWagesCents: lowW, maxQuarterlyWagesCents: lowQ },
+          ],
+        });
+        expect(crossH?.futaTaxableWagesCents).toBe(Math.min(highW, cap) + Math.min(lowW, cap));
+        expect(crossH?.futaQuarterlyExempt).toBe(false);
+
+        const suppressed = runH({
+          cashWagesCents: highW + lowW,
+          futaApplies: false,
+          employees: [
+            { cashWagesCents: highW, maxQuarterlyWagesCents: highQ, futaApplies: true },
+            { cashWagesCents: lowW, maxQuarterlyWagesCents: lowQ },
+          ],
+        });
+        expect(suppressed?.futaTaxableWagesCents).toBe(0);
+        expect(suppressed?.futaQuarterlyExempt).toBe(true);
+
+        const forced = runH({
+          cashWagesCents: lowW + d(300),
+          futaApplies: true,
+          employees: [
+            { cashWagesCents: lowW, maxQuarterlyWagesCents: d(200), futaApplies: false },
+            { cashWagesCents: d(300), maxQuarterlyWagesCents: d(200), futaApplies: false },
+          ],
+        });
+        expect(forced?.futaTaxableWagesCents).toBe(Math.min(lowW, cap) + d(300));
+        expect(forced?.futaQuarterlyExempt).toBe(false);
+
+        const empFlag = runH({
+          cashWagesCents: lowW + d(300),
+          employees: [
+            { cashWagesCents: lowW, maxQuarterlyWagesCents: d(200), futaApplies: true },
+            { cashWagesCents: d(300), maxQuarterlyWagesCents: d(200) },
+          ],
+        });
+        expect(empFlag?.futaTaxableWagesCents).toBe(Math.min(lowW, cap) + d(300));
+
+        const overrideBelow = runH({
+          cashWagesCents: highW + lowW,
+          maxQuarterlyFutaWagesCents: d(999),
+          employees: [
+            { cashWagesCents: highW, maxQuarterlyWagesCents: highQ },
+            { cashWagesCents: lowW, maxQuarterlyWagesCents: lowQ },
+          ],
+        });
+        expect(overrideBelow?.futaTaxableWagesCents).toBe(0);
+        expect(overrideBelow?.futaQuarterlyExempt).toBe(true);
+
+        const overrideAbove = runH({
+          cashWagesCents: w1 + lowW,
+          maxQuarterlyFutaWagesCents: quarterThreshold,
+          employees: [
+            { cashWagesCents: w1, maxQuarterlyWagesCents: d(400) },
+            { cashWagesCents: lowW, maxQuarterlyWagesCents: d(400) },
+          ],
+        });
+        expect(overrideAbove?.futaTaxableWagesCents).toBe(Math.min(w1, cap) + Math.min(lowW, cap));
+        expect(overrideAbove?.futaQuarterlyExempt).toBe(false);
+      },
+    });
+  });
 });
 
 describe("Form 1099-Q MFS filtering, multi-form SECURE 2.0 cap and Schedule 1/2 export", () => {
