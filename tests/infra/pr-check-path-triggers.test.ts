@@ -2,6 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import { filterPlanByMode } from "../../scripts/verify/pr-check.js";
+import { laneForStep } from "../../scripts/verify/pr-check-lanes.js";
 import { type PrCheckPlan, type PrCheckStepPlan, planPrCheck } from "../../scripts/verify/pr-check-plan.js";
 
 const workspaces: string[] = [];
@@ -205,5 +207,31 @@ describe("pr-check path triggers", () => {
     });
     expect(step(statesOnly, "formal-states-txf").skipped).toBe(false);
     expect(step(statesOnly, "export-gates").skipped).toBe(false);
+  });
+
+  it("triggers formal-source-conservation on conservation, pipeline, pdf-preflight, txf, and tax changes only", () => {
+    const triggers = [
+      "formal/conservation/check-conservation.ts",
+      "src/pipeline/return-merge.ts",
+      "src/security/pdf-preflight.ts",
+      "src/parsers/txf.ts",
+      "src/tax/engine.ts",
+    ];
+    for (const file of triggers) {
+      const plan = planPrCheck({ base: "origin/main", changed: [file], root: workspace([file]) });
+      const gate = step(plan, "formal-source-conservation");
+      expect(gate.skipped).toBe(false);
+      expect(gate.commands).toEqual([{ command: "bun", args: ["scripts/verify/run-formal-z3.ts", "--spec", "source-conservation"] }]);
+      expect(filterPlanByMode(plan, "gates").steps.some((candidate) => candidate.name === "formal-source-conservation")).toBe(true);
+      expect(filterPlanByMode(plan, "tests").steps.some((candidate) => candidate.name === "formal-source-conservation")).toBe(false);
+    }
+    expect(laneForStep("formal-source-conservation")).toBe("checks");
+
+    for (const file of ["src/parsers/csv.ts", "src/redaction/tax-ids.ts", "formal/z3/state_brackets.py", "src/security/other.ts"]) {
+      const plan = planPrCheck({ base: "origin/main", changed: [file], root: workspace([file]) });
+      const gate = step(plan, "formal-source-conservation");
+      expect(gate.skipped).toBe(true);
+      expect(gate.commands).toEqual([]);
+    }
   });
 });

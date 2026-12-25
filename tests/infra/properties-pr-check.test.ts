@@ -8,6 +8,15 @@ import { capFailureOutput, executePlan, MAX_FAILURE_OUTPUT_CHARS } from "../../s
 import { runProperty, type SeededRng } from "../helpers/property-harness.js";
 
 const CONSERVATION = { command: "bun", args: ["formal/mutation/federal-conservation.ts", "formal/.venv/bin/python"] };
+const PATH_GATE_NAMES = [
+  "mcp-live",
+  "formal-z3",
+  "formal-return-merge",
+  "formal-source-conservation",
+  "export-gates",
+  "formal-states-txf",
+  "formal-mutation",
+] as const;
 const workspaces: string[] = [];
 
 afterAll(() => {
@@ -219,12 +228,8 @@ describe("pr-check path-gated pre-merge checks", () => {
       expect(step(mergePlan, skipped).skipped).toBe(true);
       expect(step(mergePlan, skipped).commands).toEqual([]);
     }
-    const unrelatedRoot = workspace(["src/export/reader.ts", "formal/z3/check-tax.py"]);
-    const unrelated = planPrCheck({
-      base: "origin/main",
-      changed: ["src/export/reader.ts", "formal/z3/check-tax.py"],
-      root: unrelatedRoot,
-    });
+    const unrelatedFiles = ["src/export/reader.ts", "formal/z3/check-tax.py"];
+    const unrelated = planPrCheck({ base: "origin/main", changed: unrelatedFiles, root: workspace(unrelatedFiles) });
     expect(step(unrelated, "formal-return-merge").skipped).toBe(true);
     expect(step(unrelated, "formal-return-merge").commands).toEqual([]);
   });
@@ -289,7 +294,7 @@ describe("pr-check path-gated pre-merge checks", () => {
     for (const file of ["docs/guide.md", "src/parsers/csv.ts", "src/ui/App.tsx"]) {
       const root = workspace([file]);
       const plan = planPrCheck({ base: "origin/main", changed: [file], root });
-      for (const name of ["mcp-live", "formal-z3", "formal-return-merge", "export-gates", "formal-states-txf", "formal-mutation"]) {
+      for (const name of PATH_GATE_NAMES) {
         expect(step(plan, name).skipped).toBe(true);
         expect(step(plan, name).commands).toEqual([]);
       }
@@ -303,6 +308,7 @@ describe("pr-check path-gated pre-merge checks", () => {
       ["mcp-live", { command: "bun", args: ["scripts/dev/test-mcp-live.ts"] }],
       ["formal-z3", { command: "bun", args: ["scripts/verify/run-formal-z3.ts", "--spec", "tax-z3"] }],
       ["formal-return-merge", { command: "bun", args: ["scripts/verify/run-formal-z3.ts", "--spec", "return-merge"] }],
+      ["formal-source-conservation", { command: "bun", args: ["scripts/verify/run-formal-z3.ts", "--spec", "source-conservation"] }],
       ["export-gates", { command: "make", args: ["verify-export-gates"] }],
       ["formal-states-txf", { command: "make", args: ["verify-formal-states-txf"] }],
       ["check-active-docs", { command: "bun", args: ["--no-env-file", "scripts/verify/check-active-docs.ts"] }],
@@ -582,15 +588,7 @@ describe("pr-check planning properties", () => {
         expect(step(plan, "affected-tests").skipped).toBe(true);
         expect(step(plan, "tests").skipped).toBe(false);
         expect(step(plan, "tests").commands[0]?.args).toEqual(["scripts/verify/run-tests-fast.ts", ...allTests]);
-        for (const gate of [
-          "mcp-live",
-          "formal-z3",
-          "formal-return-merge",
-          "export-gates",
-          "formal-states-txf",
-          "formal-mutation",
-          "e2e",
-        ]) {
+        for (const gate of [...PATH_GATE_NAMES, "e2e"]) {
           expect(step(plan, gate).skipped).toBe(false);
         }
         expect(step(plan, "formal-mutation").commands.flatMap((item) => item.args)).not.toContain("--changed-from");
