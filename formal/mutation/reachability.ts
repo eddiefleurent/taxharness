@@ -330,6 +330,12 @@ export const REPLAY_SECTION_ROOTS: Readonly<Record<string, readonly string[]>> =
   "extraForms.form8958": ["src/tax/form-8958.ts", "src/tax/core/line-math.ts"],
   "extraForms.irc1341": ["src/tax/irc-1341.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
   "extraForms.scheduleH": ["src/tax/schedule-h.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
+  "extraForms.capitalLossSpecial": ["src/tax/capital-loss-special.ts", "src/tax/core/line-math.ts"],
+  "extraForms.form6252": ["src/tax/form-6252.ts", "src/tax/core/line-math.ts"],
+  "extraForms.form8824": ["src/tax/form-8824.ts", "src/tax/core/line-math.ts"],
+  "extraForms.involuntaryConversion": ["src/tax/involuntary-conversion.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
+  "extraForms.section1045": ["src/tax/section-1045.ts"],
+  "extraForms.section83i": ["src/tax/section-83i.ts"],
 };
 
 const SLOW_SECTIONS = new Set(["extraForms.form8960", "extraForms.creditWaterfall", "extraForms.nolCarryforward"]);

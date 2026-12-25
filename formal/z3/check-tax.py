@@ -129,6 +129,7 @@ _ZERO_ARG_TASKS = {
     "printed_tariff": ("printed_tariff", "prove_printed_tariff"),
     "core_federal_sync": ("core_federal_sync_tasks", "prove_core_federal_sync"),
     "credits_forms_sync": ("credits_forms_sync_tasks", "prove_credits_forms_sync"),
+    "capital_deferral_sync": ("capital_deferral_sync_tasks", "prove_capital_deferral_sync"),
 }
 
 _TABLE_ARG_TASKS = {
@@ -304,7 +305,7 @@ def main() -> int:
         ("federal_gaps_sweep", None),
         ("specialty_income_calculators", None),
         ("deduction_election_calculators", None),
-        ("oil_gas_fixed_point", None), ("business_loss_qbi_credit_calculators", None), ("form_collection_expansion", None), ("core_federal_sync", None), ("credits_forms_sync", None),
+        ("oil_gas_fixed_point", None), ("business_loss_qbi_credit_calculators", None), ("form_collection_expansion", None), ("core_federal_sync", None), ("credits_forms_sync", None), ("capital_deferral_sync", None),
         ("form_8582", None),
         ("dependent_credits", None),
         ("form_8880", None),

@@ -25,10 +25,13 @@ const BUSINESS_LOSS_QBI_TARGETS = [
 ] as const;
 
 const DEDUCTION_ELECTION_TARGETS = [
+  "src/tax/capital-loss-special.ts",
   "src/tax/charitable-gifts.ts",
   "src/tax/core/elective-deferrals.ts",
   "src/tax/form-8824-section121.ts",
   "src/tax/irc-1341.ts",
+  "src/tax/section-1045.ts",
+  "src/tax/section-83i.ts",
   "src/tax/special-adjustments.ts",
   "src/tax/statutory-exclusions.ts",
   "src/tax/trader-mtm.ts",
@@ -50,6 +53,15 @@ const CREDITS_FORMS_SYNC_TARGETS = [
   "src/tax/form-8958.ts",
   "src/tax/irc-1341.ts",
   "src/tax/schedule-h.ts",
+] as const;
+
+const CAPITAL_DEFERRAL_SYNC_TARGETS = [
+  "src/tax/capital-loss-special.ts",
+  "src/tax/form-6252.ts",
+  "src/tax/form-8824.ts",
+  "src/tax/involuntary-conversion.ts",
+  "src/tax/section-1045.ts",
+  "src/tax/section-83i.ts",
 ] as const;
 
 const FORM_5329_TARGETS = [
@@ -115,7 +127,14 @@ const AST_CHECKS_2_TARGETS = [
   "src/tax/form-6251.ts",
 ] as const;
 
-const FEDERAL_WORKSHEET_TARGETS = [...LINE_AND_PARAMS, "src/tax/form-4562.ts", "src/tax/form-4952.ts", "src/tax/schedule-h.ts"] as const;
+const FEDERAL_WORKSHEET_TARGETS = [
+  ...LINE_AND_PARAMS,
+  "src/tax/form-4562.ts",
+  "src/tax/form-4952.ts",
+  "src/tax/form-6252.ts",
+  "src/tax/form-8824.ts",
+  "src/tax/schedule-h.ts",
+] as const;
 
 const FEDERAL_GAPS_SWEEP_TARGETS = [
   ...LINE_AND_PARAMS,
@@ -254,6 +273,7 @@ export const Z3_TARGET_MANIFEST: Readonly<Record<string, Z3TargetManifestEntry>>
     "src/tax/schedule-d.ts",
     "src/tax/wash-sale-rollover.ts",
   ),
+  "formal/z3/bun_sync_runner_capital_deferral.js": targetSet(LINE_AND_PARAMS, CAPITAL_DEFERRAL_SYNC_TARGETS, "src/tax/core/capital-adjustments.ts"),
   "formal/z3/bun_sync_runner_core_checks.js": "full-suite",
   "formal/z3/bun_sync_runner_core_checks_credits.js": targetSet(
     LINE_AND_PARAMS,
@@ -320,7 +340,7 @@ export const Z3_TARGET_MANIFEST: Readonly<Record<string, Z3TargetManifestEntry>>
   ),
   "formal/z3/bun_sync_runner_rollover.js": ["src/tax/prior-packet-rollover.ts", "src/tax/wash-sale-rollover.ts"],
   "formal/z3/bun_sync_runner_schedule_a_validation.js": targetSet(LINE_AND_PARAMS, "src/tax/schedule-a.ts"),
-  "formal/z3/bun_sync_specialty_income.js": targetSet(LINE_AND_PARAMS, "src/tax/health-exclusions.ts"),
+  "formal/z3/bun_sync_specialty_income.js": targetSet(LINE_AND_PARAMS, "src/tax/health-exclusions.ts", "src/tax/involuntary-conversion.ts"),
   "formal/z3/bun_sync_state_apportionment_ratio.js": "none",
   "formal/z3/bun_sync_state_brackets.js": ["src/tax/core/line-math.ts"],
   "formal/z3/bun_sync_state_cliffs.js": "none",
@@ -350,6 +370,8 @@ export const Z3_TARGET_MANIFEST: Readonly<Record<string, Z3TargetManifestEntry>>
   "formal/z3/bun_sync_worksheets.py": "full-suite",
   "formal/z3/business_loss_qbi_credit_calculators.py": BUSINESS_LOSS_QBI_TARGETS,
   "formal/z3/business_loss_qbi_credit_sync.py": BUSINESS_LOSS_QBI_TARGETS,
+  "formal/z3/capital_deferral_sync_tasks.py": CAPITAL_DEFERRAL_SYNC_TARGETS,
+  "formal/z3/capital_loss_special_sync.py": ["src/tax/capital-loss-special.ts"],
   "formal/z3/cases.py": "full-suite",
   "formal/z3/charitable_gifts_sync.py": ["src/tax/charitable-gifts.ts"],
   "formal/z3/check-tax.py": "full-suite",
@@ -395,7 +417,7 @@ export const Z3_TARGET_MANIFEST: Readonly<Record<string, Z3TargetManifestEntry>>
   ),
   "formal/z3/federal_gaps_sweep.py": FEDERAL_GAPS_SWEEP_TARGETS,
   "formal/z3/federal_worksheet_gaps.py": FEDERAL_WORKSHEET_GAPS_TARGETS,
-  "formal/z3/federal_worksheet_models.py": ["src/tax/form-4562.ts", "src/tax/form-4952.ts", "src/tax/schedule-h.ts"],
+  "formal/z3/federal_worksheet_models.py": ["src/tax/form-4562.ts", "src/tax/form-4952.ts", "src/tax/form-6252.ts", "src/tax/form-8824.ts", "src/tax/schedule-h.ts"],
   "formal/z3/foreign_assets.py": ["src/tax/foreign-assets.ts"],
   "formal/z3/form_1040x.py": ["src/tax/form-1040x.ts"],
   "formal/z3/form_1099q_sync.py": ["src/tax/form-1099q.ts"],
@@ -419,6 +441,7 @@ export const Z3_TARGET_MANIFEST: Readonly<Record<string, Z3TargetManifestEntry>>
   "formal/z3/form_6198.py": targetSet("src/tax/form-6198.ts", K1_TARGETS),
   "formal/z3/form_6251.py": targetSet("src/tax/form-6251.ts", "src/tax/form-8801.ts", CREDIT_WATERFALL_TARGETS),
   "formal/z3/form_6251_proofs.py": ["src/tax/form-6251.ts", "src/tax/form-8801.ts"],
+  "formal/z3/form_6252_sync.py": ["src/tax/form-6252.ts"],
   "formal/z3/form_6781.py": ["src/tax/form-6781.ts"],
   "formal/z3/form_7203.py": targetSet("src/tax/form-6198.ts", "src/tax/form-7203.ts", "src/tax/pass-through-gains.ts", K1_TARGETS),
   "formal/z3/form_8582.py": ["src/tax/form-8582.ts"],
@@ -429,6 +452,7 @@ export const Z3_TARGET_MANIFEST: Readonly<Record<string, Z3TargetManifestEntry>>
   "formal/z3/form_8615_worksheet.py": ["src/tax/form-8615-worksheet.ts"],
   "formal/z3/form_8801.py": ["src/tax/form-8801.ts"],
   "formal/z3/form_8815_sync.py": ["src/tax/form-8815.ts"],
+  "formal/z3/form_8824_sync.py": ["src/tax/form-8824.ts"],
   "formal/z3/form_8839.py": targetSet("src/tax/individual-credits.ts", "src/tax/schedule-8812-worksheet-b.ts", CREDIT_WATERFALL_TARGETS),
   "formal/z3/form_8863.py": targetSet("src/tax/core/form-8863.ts", CREDIT_WATERFALL_TARGETS),
   "formal/z3/form_8863_merge.py": ["src/tax/form-8863-merge.ts"],
@@ -449,6 +473,7 @@ export const Z3_TARGET_MANIFEST: Readonly<Record<string, Z3TargetManifestEntry>>
   "formal/z3/form_collection_expansion.py": ["src/tax/form-collection-expansion.ts"],
   "formal/z3/form_collection_expansion_sync.py": ["src/tax/form-collection-expansion.ts"],
   "formal/z3/health_exclusions_sync.py": ["src/tax/health-exclusions.ts"],
+  "formal/z3/involuntary_conversion_sync.py": ["src/tax/involuntary-conversion.ts"],
   "formal/z3/irc_1341_sync.py": ["src/tax/irc-1341.ts"],
   "formal/z3/k1_cases.py": K1_TARGETS,
   "formal/z3/k1_qbi.py": ["src/tax/k1-qbi.ts", "src/tax/schedule-k1.ts"],
@@ -502,11 +527,13 @@ export const Z3_TARGET_MANIFEST: Readonly<Record<string, Z3TargetManifestEntry>>
     "src/tax/schedule-k1.ts",
   ],
   "formal/z3/se_benefits_businesses.py": ["src/tax/se-benefits-businesses.ts"],
+  "formal/z3/section_1045_sync.py": ["src/tax/section-1045.ts"],
   "formal/z3/section_1244.py": ["src/tax/section-1244.ts"],
+  "formal/z3/section_83i_sync.py": ["src/tax/section-83i.ts"],
   "formal/z3/section_904j.py": ["src/tax/section-904j.ts"],
   "formal/z3/social_security.py": ["src/tax/core/params.ts", "src/tax/core/social-security.ts"],
-  "formal/z3/specialty_income_calculators.py": ["src/tax/health-exclusions.ts"],
-  "formal/z3/specialty_income_models.py": ["src/tax/health-exclusions.ts"],
+  "formal/z3/specialty_income_calculators.py": ["src/tax/health-exclusions.ts", "src/tax/involuntary-conversion.ts"],
+  "formal/z3/specialty_income_models.py": ["src/tax/health-exclusions.ts", "src/tax/involuntary-conversion.ts"],
   "formal/z3/state_anchor_definitions.py": "none",
   "formal/z3/state_apportionment_ratio.py": "none",
   "formal/z3/state_brackets.py": "none",
@@ -533,6 +560,7 @@ export const Z3_TARGET_MANIFEST: Readonly<Record<string, Z3TargetManifestEntry>>
     "src/tax/schedule-r.ts",
     "src/tax/state-tax-refund.ts",
   ],
+  "formal/z3/sync_dates.py": ["src/tax/capital-loss-special.ts", "src/tax/section-1045.ts"],
   "formal/z3/tapers.py": targetSet(
     "src/tax/core/form-8863.ts",
     "src/tax/core/line-math.ts",
