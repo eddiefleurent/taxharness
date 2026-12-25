@@ -9,28 +9,26 @@ import { shouldBypassFormalCache } from "./formal-cache.js";
 export const TEST_CACHE_SCHEMA_VERSION = "test-cache-v1";
 const DEFAULT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const SOURCE_EXTENSIONS = [".ts", ".tsx", ".mts", ".js", ".mjs", ".jsx", ".json"] as const;
-const SKIP_NAMES = new Set(["node_modules", ".git", ".venv", "__pycache__", ".ruff_cache", "reports"]);
-const ROOT_DOC_FILES = new Set(["README.md", "AGENTS.md", "LICENSE"]);
-const GLOBAL_DIRS = [".github", ".githooks", "assets", "config", "data", "skills"] as const;
+const CACHE_SCOPE = z
+  .object({
+    skipNames: z.array(z.string()),
+    rootDocFiles: z.array(z.string()),
+    globalDirs: z.array(z.string()),
+    conditionalTreeDirs: z.array(z.string()),
+  })
+  .parse(JSON.parse(readFileSync(new URL("../../config/test-cache-scope.json", import.meta.url), "utf8")));
+const SKIP_NAMES = new Set(CACHE_SCOPE.skipNames);
+const ROOT_DOC_FILES = new Set(CACHE_SCOPE.rootDocFiles);
+const GLOBAL_DIRS = CACHE_SCOPE.globalDirs;
 const referencePattern = (dir: string): RegExp => new RegExp(`["'\`](?:\\.\\.?/|/)*${dir}(?:/|["'\`])`);
 const rootFilePattern = (file: string): RegExp => new RegExp(`["'\`](?:\\.\\.?/|/)*${file.replace(".", "\\.")}["'\`]`);
-const CONDITIONAL_TREES = [
-  { dir: "src", pattern: /["'`](?:\.\/)?src(?:\/|["'`])/ },
-  { dir: "dist", pattern: referencePattern("dist") },
-  { dir: "docs", pattern: referencePattern("docs") },
-  { dir: "tests", pattern: referencePattern("tests") },
-  { dir: "scripts", pattern: referencePattern("scripts") },
-  { dir: "formal", pattern: referencePattern("formal") },
-  { dir: "migrations", pattern: referencePattern("migrations") },
-  { dir: "public", pattern: referencePattern("public") },
-  { dir: "calculators", pattern: referencePattern("calculators") },
-  { dir: "privacy", pattern: referencePattern("privacy") },
-  { dir: "refunds", pattern: referencePattern("refunds") },
-  { dir: "terms", pattern: referencePattern("terms") },
-  { dir: "README.md", pattern: rootFilePattern("README.md"), file: true },
-  { dir: "AGENTS.md", pattern: rootFilePattern("AGENTS.md"), file: true },
-  { dir: "LICENSE", pattern: rootFilePattern("LICENSE"), file: true },
-] as const;
+const CONDITIONAL_TREES: ReadonlyArray<{ dir: string; pattern: RegExp; file?: true }> = [
+  ...CACHE_SCOPE.conditionalTreeDirs.map((dir) => ({
+    dir,
+    pattern: dir === "src" ? /["'`](?:\.\/)?src(?:\/|["'`])/ : referencePattern(dir),
+  })),
+  ...CACHE_SCOPE.rootDocFiles.map((file) => ({ dir: file, pattern: rootFilePattern(file), file: true as const })),
+];
 const REPO_SCAN_PATTERN = /node:fs|Bun\.file|\bls-files\b|\b(?:readdir|glob)(?:Sync)?\b|\bBun\.Glob\b/;
 const PROCESS_PATTERN = /child_process|Bun\.spawn|process\.env\.PATH/;
 

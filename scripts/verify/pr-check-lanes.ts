@@ -2,8 +2,8 @@ import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { isIsolatedTest } from "../../vitest-projects.js";
 import type { PrCheckCommand, PrCheckPlan, PrCheckStepKind, PrCheckStepPlan } from "./pr-check-plan.js";
-import { eligible } from "./run-tests-fast.js";
 import { parseShardSpec, type TestShard } from "./shard-spec.js";
+import { eligible } from "./test-fast-eligibility.js";
 
 export type PrCheckLaneName = "checks" | "tests" | "formal" | "mutation";
 
