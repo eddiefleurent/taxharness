@@ -9,6 +9,7 @@ import {
   apportionmentRatioOf,
   formatRatio4,
   mapStandard,
+  muniAddbackCentsOf,
   otherStateCreditCentsOf,
   ptetAddbackCentsOf,
   stateLineCents,
@@ -20,7 +21,9 @@ export { NY_IT201_LOCAL_FIELDS, NY_IT203_LOCAL_FIELDS };
 
 export const NY_IT201_FIELDS = {
   federalAgi: "Line19",
+  muniBondInterest: "Line20",
   otherAdditions: "Line23",
+  totalBeforeSubtractions: "Line24",
   nyAgi: "Line33",
   taxableIncome: "Line37",
   taxableIncomePage3: "Line38",
@@ -97,7 +100,14 @@ export function mapNyIt201Fields(input: TaxReturnInputDraft, s: StateReturnResul
           [F.taxAfterNonrefundableCredits, wholeDollarDigits(line44Cents)],
         ]
       : [];
+  const muniAddbackCents = Math.max(stateLineCents(s, "20") ?? 0, muniAddbackCentsOf(s));
+  const line24Cents = stateLineCents(s, "24");
   const ptetAddbackCents = ptetAddbackCentsOf(s);
+  const otherAdditionsCents =
+    line24Cents !== undefined
+      ? Math.max(ptetAddbackCents, sumSafeCents([line24Cents, -r.federal.agiCents, -muniAddbackCents]))
+      : ptetAddbackCents;
+  const totalBeforeSubtractionsCents = line24Cents ?? sumSafeCents([r.federal.agiCents, muniAddbackCents, otherAdditionsCents]);
   const mapped = mapStandard(
     s,
     r,
@@ -112,7 +122,9 @@ export function mapNyIt201Fields(input: TaxReturnInputDraft, s: StateReturnResul
       owed: F.amountOwed,
     },
     [
-      ...(ptetAddbackCents > 0 ? ([[F.otherAdditions, wholeDollarDigits(ptetAddbackCents)]] as const) : []),
+      ...(muniAddbackCents > 0 ? ([[F.muniBondInterest, wholeDollarDigits(muniAddbackCents)]] as const) : []),
+      ...(otherAdditionsCents > 0 ? ([[F.otherAdditions, wholeDollarDigits(otherAdditionsCents)]] as const) : []),
+      [F.totalBeforeSubtractions, wholeDollarDigits(totalBeforeSubtractionsCents)],
       [F.nyAgi, nyAgi],
       ...ostcLines,
       [F.totalNysTax, wholeDollarDigits(Math.max(0, sumSafeCents([stateLineCents(s, "46") ?? s.totalTaxCents, -otherStateCredit])))],

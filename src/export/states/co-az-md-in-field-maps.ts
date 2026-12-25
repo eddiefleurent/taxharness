@@ -14,6 +14,7 @@ import {
   ptetCreditCarryforwardCentsOf,
   ptetCreditRefundableCentsOf,
   ptetCreditTotalCentsOf,
+  stateAdditionsCentsOf,
   stateLineCents,
   wholeDollarDigits,
 } from "./state-field-map-kit.js";
@@ -189,7 +190,8 @@ export function mapCoDr0104Fields(input: TaxReturnInputDraft, s: StateReturnResu
 }
 
 export function azDeductionDetails(input: TaxReturnInputDraft, r: TaxCalculationResult) {
-  const basicStd = federalBasicStandardDeductionCents(input);
+  const azStatus = input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse === true ? "hoh" : input.filingStatus;
+  const basicStd = federalBasicStandardDeductionCents({ taxYear: input.taxYear, filingStatus: azStatus });
   const parsed = parseExportInput(input);
   const azItemized = stateItemizedDeductionCents(parsed, r.federal.agiCents, {
     scheduleA: r.federal.stateScheduleA,
@@ -211,7 +213,7 @@ export function azDeductionDetails(input: TaxReturnInputDraft, r: TaxCalculation
       : taxYear === 2025
         ? makeLineMath(input.roundingMode ?? r.federal.roundingMode).applyRationalRate(charitableContributions, 34n, 100n)
         : taxYear >= 2026
-          ? Math.min(charitableContributions, input.filingStatus === "mfj" ? 200_000 : 100_000)
+          ? Math.min(charitableContributions, azStatus === "mfj" ? 200_000 : 100_000)
           : 0;
   const usingItemized = azItemized > sumSafeCents([basicStd, charitablePotential]);
   return { basicStd, azItemized, charitablePotential, usingItemized };
@@ -230,8 +232,8 @@ export function mapAz140Fields(input: TaxReturnInputDraft, s: StateReturnResult,
   const blind = blindCount * 150_000;
   const deduction = usingItemized ? azItemized : basicStd;
   const charitableAddOn = usingItemized ? 0 : charitablePotential;
-  const ptetAddback = ptetAddbackCentsOf(s);
-  const subtotalAdditions = sumSafeCents([fedAgi, ptetAddback]);
+  const additions = stateAdditionsCentsOf(s);
+  const subtotalAdditions = sumSafeCents([fedAgi, additions]);
   const rawAzAgi = sumSafeCents([s.taxableIncomeCents, deduction, charitableAddOn]);
   const azAgi = s.taxableIncomeCents === 0 ? Math.min(Math.max(0, subtotalAdditions), rawAzAgi) : rawAzAgi;
   const beforeExemptions = sumSafeCents([azAgi, senior, blind]);
@@ -246,7 +248,7 @@ export function mapAz140Fields(input: TaxReturnInputDraft, s: StateReturnResult,
   const text = pairsToText([
     [F.federalAgi, fedAgi],
     [F.modifiedFederalAgi, fedAgi],
-    ...(ptetAddback > 0 ? ([[F.otherAdditions, ptetAddback]] as const) : []),
+    ...(additions > 0 ? ([[F.otherAdditions, additions]] as const) : []),
     [F.subtotalAdditions, subtotalAdditions],
     [F.ltcgSubtraction, ltcg],
     [F.usObligations, usObligations],

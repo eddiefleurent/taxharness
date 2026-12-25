@@ -142,13 +142,23 @@ export function reconcileStateReadback(
     for (const ref of check.add) lhs += readRefCents(issues, readback.text, ref, fieldLabel);
     for (const ref of check.subtract ?? []) lhs -= readRefCents(issues, readback.text, ref, fieldLabel);
     if (check.clampMinZero && lhs < 0n) lhs = 0n;
+    const tol = BigInt(check.toleranceCents ?? 0);
+    if (check.minCents !== undefined) {
+      const rawMin = typeof check.minCents === "function" ? check.minCents(input, stateReturn, result, residency) : check.minCents;
+      if (rawMin !== undefined) {
+        const expectedMin = applyStateRounding(rawMin, "wholeDollar", returnMode);
+        if (lhs + tol < expectedMin) {
+          issues.push({ scope: "state", code: "arithmetic_mismatch", field: fieldLabel });
+        }
+      }
+      if (check.equals === undefined) continue;
+    }
     let rhs = 0n;
     if (check.equals !== undefined) {
       const rhsRefs = Array.isArray(check.equals) ? check.equals : [check.equals];
       for (const ref of rhsRefs) rhs += readRefCents(issues, readback.text, ref, fieldLabel);
     }
     const diff = lhs >= rhs ? lhs - rhs : rhs - lhs;
-    const tol = BigInt(check.toleranceCents ?? 0);
     if (diff > tol) {
       issues.push({ scope: "state", code: "arithmetic_mismatch", field: fieldLabel });
     }

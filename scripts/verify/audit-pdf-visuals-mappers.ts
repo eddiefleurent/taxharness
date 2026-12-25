@@ -106,7 +106,7 @@ const NON_MAPPER_FILES = new Set(
     "acroform-packet-residency-sources.ts acroform-packet-residency-sources-extra.ts acroform-packet-source-kit.ts pdf-acroform-structure.ts pdf-raw-lex.ts pdf-raw-objects.ts pdf-raw-strings.ts",
     "irs-field-maps.ts filing-plan-attachments.ts filing-plan-state-amendments.ts state-amendment-packet.ts",
     "state-amendment-verify.ts state-amendment-worksheet-pdf.ts state-pdf-plan.ts supporting-forms.ts state-acroform-registry.ts",
-    "state-reconcile-descriptors.ts state-reconcile-descriptors-a.ts state-reconcile-descriptors-b.ts",
+    "state-reconcile-descriptors.ts state-reconcile-descriptors-a.ts state-reconcile-descriptors-b.ts state-reconcile-additions.ts",
     "state-reconcile-descriptors-c.ts state-reconcile-descriptors-d.ts state-reconcile-ostc.ts state-reconcile-selections.ts state-reconcile-arithmetic.ts readiness-matrix-2026.ts",
   ].flatMap((line) => line.split(" ")),
 );

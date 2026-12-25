@@ -13,13 +13,14 @@ import {
   ca540SettlementPairs,
   isoDateToMmDdDigits,
   mapStandard,
+  muniAddbackCentsOf,
   otherStateCreditCentsOf,
-  ptetAddbackCentsOf,
   ptetCreditAppliedCentsOf,
   ptetCreditCarryforwardCentsOf,
   ptetCreditRefundableCentsOf,
   ptetCreditTotalCentsOf,
   splitRatio4,
+  stateAdditionsCentsOf,
   stateLineCents,
   statePaymentsTotal,
   wholeDollarDigits,
@@ -274,21 +275,17 @@ export function mapNj1040Fields(
   for (const [boxes, cents] of pairs) setNjDigitBoxes(text, boxes, cents, mode);
   const warnings: string[] = [];
   if (residency?.residency === "part_year") {
-    const fromDigits = isoDateToMmDdDigits(residency.startDate);
-    const toDigits = isoDateToMmDdDigits(residency.endDate);
-    if (fromDigits) {
-      B.residencyFrom.forEach((fieldName, index) => {
-        const digit = fromDigits[index];
-        if (digit !== undefined) text[fieldName] = digit;
+    const fillDate = (iso: string | undefined, boxes: readonly string[]): boolean => {
+      const digits = isoDateToMmDdDigits(iso);
+      if (!digits) return false;
+      boxes.forEach((f, i) => {
+        if (digits[i] !== undefined) text[f] = digits[i];
       });
-    }
-    if (toDigits) {
-      B.residencyTo.forEach((fieldName, index) => {
-        const digit = toDigits[index];
-        if (digit !== undefined) text[fieldName] = digit;
-      });
-    }
-    if (!fromDigits || !toDigits) {
+      return true;
+    };
+    const hasFrom = fillDate(residency.startDate, B.residencyFrom);
+    const hasTo = fillDate(residency.endDate, B.residencyTo);
+    if (!hasFrom || !hasTo) {
       warnings.push(
         "NJ_PART_YEAR_DATES_MISSING: New Jersey part-year residency dates (startDate/endDate) are incomplete; enter the From and To MM/DD residency dates on Form NJ-1040 before filing.",
       );
@@ -299,7 +296,7 @@ export function mapNj1040Fields(
 
 export function mapVa760Fields(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult): FormFieldValues {
   const F = VA_760_FIELDS;
-  const ptetAdd = ptetAddbackCentsOf(s);
+  const additions = Math.max(stateLineCents(s, "2") ?? 0, stateAdditionsCentsOf(s));
   const ptetTotal = ptetCreditTotalCentsOf(s);
   const netTax = stateLineCents(s, "18") ?? sumSafeCents([s.totalTaxCents, ptetCreditAppliedCentsOf(s)]);
   const priorYear = stateLineCents(s, "21") ?? 0;
@@ -324,10 +321,10 @@ export function mapVa760Fields(input: TaxReturnInputDraft, s: StateReturnResult,
       totalPayments: F.totalPayments,
     },
     [
-      ...(ptetAdd > 0
+      ...(additions > 0
         ? ([
-            [F.additions, wholeDollarDigits(ptetAdd)],
-            [F.line3Subtotal, wholeDollarDigits(sumSafeCents([r.federal.agiCents, ptetAdd]))],
+            [F.additions, wholeDollarDigits(additions)],
+            [F.line3Subtotal, wholeDollarDigits(sumSafeCents([r.federal.agiCents, additions]))],
           ] as const)
         : []),
       [F.vaAgi, wholeDollarDigits(stateLineCents(s, "9") ?? stateLineCents(s, "10") ?? r.federal.agiCents)],
@@ -389,5 +386,10 @@ export function mapMaForm1Fields(input: TaxReturnInputDraft, s: StateReturnResul
     extra,
   );
   mapped.radios = maForm1Radios(input);
+  const maMuniAdd = muniAddbackCentsOf(s);
+  if (maMuniAdd > 0)
+    mapped.warnings.push(
+      `MA_MUNI_ADD_SCHEDULE_B_REQUIRED: Massachusetts out-of-state municipal bond interest of $${wholeDollarDigits(maMuniAdd)} is included in Line 21 taxable income on this PDF export; complete and attach Schedule B before filing.`,
+    );
   return mapped;
 }

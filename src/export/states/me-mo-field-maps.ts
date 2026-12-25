@@ -5,7 +5,13 @@ import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
-import { otherStateCreditCentsOf, type StateAmendmentFieldInput, stateLineCents, wholeDollarDigits } from "./state-field-map-kit.js";
+import {
+  otherStateCreditCentsOf,
+  type StateAmendmentFieldInput,
+  stateAdditionsCentsOf,
+  stateLineCents,
+  wholeDollarDigits,
+} from "./state-field-map-kit.js";
 import { me1040meRadios } from "./state-radio-maps.js";
 
 export const ME_1040ME_FIELDS = {
@@ -98,7 +104,8 @@ export function mapMe1040meFields(
   const line27Cents = sumSafeCents([totalPayments, -priorOverpaymentCents]);
   const overpaid = Math.max(0, sumSafeCents([line27Cents, -netTax]));
   const underpaid = Math.max(0, sumSafeCents([netTax, -line27Cents]));
-  const subtractions = sumSafeCents([fedAgi, -meAgi]);
+  const additions = stateAdditionsCentsOf(s);
+  const subtractions = Math.max(0, sumSafeCents([fedAgi, additions, -meAgi]));
   const filers = joint ? 2 : 1;
   const deps = depCount(input);
   const warnings: string[] = [];
@@ -114,7 +121,7 @@ export function mapMe1040meFields(
   }
   const text = pairs([
     [F.federalAgi, fedAgi],
-    [F.additions, 0],
+    [F.additions, additions],
     [F.subtractions, subtractions],
     [F.maineAgi, meAgi],
     [F.deduction, deduction],
