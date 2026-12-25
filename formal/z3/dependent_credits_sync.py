@@ -237,6 +237,7 @@ def dependent_credits_sync_cases() -> list[dict]:
         {"year": 2025, "status": "single", "facts": {"dependents": [d_ctc], "primaryTin": "work_ssn", "form2555ExclusionCents": 1}, "tax": 0, "wages": 500_000},
         {"year": 2025, "status": "single", "form2555": {"foreignEarnedIncomeExclusionCents": 500_000}, "facts": {"dependents": [d_ctc], "primaryTin": "work_ssn", "specialSituations": False}, "tax": 0, "wages": 500_000},
         {"year": 2025, "status": "single", "form2555": {"foreignEarnedIncomeExclusionCents": 500_000, "disallowedDeductionsCents": 500_000}, "facts": {"dependents": [d_ctc], "primaryTin": "work_ssn", "specialSituations": False}, "tax": 0, "wages": 500_000},
+        {"year": 2025, "status": "single", "form2555": {"foreignEarnedIncomeExclusionCents": 1}, "facts": {"dependents": [d_ctc], "primaryTin": "work_ssn"}, "tax": 0, "wages": 500_000},
         # Taxpayer TINs: primary=none, spouse=none (MFJ vs single), primary=undefined, spouse=undefined (MFJ vs single), ITIN filer (2024 vs 2025 single vs 2025 MFJ with spouse work_ssn)
         {"year": 2025, "status": "single", "facts": {"dependents": [d_ctc], "primaryTin": "none", "specialSituations": False}, "tax": 300_000},
         {"year": 2025, "status": "mfj", "facts": {"dependents": [d_ctc], "primaryTin": "work_ssn", "spouseTin": "none", "specialSituations": False}, "tax": 300_000},
@@ -308,18 +309,21 @@ def dependent_credits_sync_expected(case: dict) -> dict:
     med_blocked = case.get("includeMedicaid") is None and med_ii_all > 0
 
     f2555 = case.get("form2555")
-    f2555_gross = (f2555 or {}).get("foreignEarnedIncomeExclusionCents", 0)
-    f2555_dis = (f2555 or {}).get("disallowedDeductionsCents", 0)
-    s911_addback = max(0, f2555_gross - f2555_dis)
-    has_s911 = f2555_gross > 0
-    has_struct = bool(
+    f2555_gross_z = _line_nonneg(IntVal((f2555 or {}).get("foreignEarnedIncomeExclusionCents", 0)), mode)
+    f2555_dis_z = _line_nonneg(IntVal((f2555 or {}).get("disallowedDeductionsCents", 0)), mode)
+    l2b_raw = _line_nonneg(IntVal((facts or {}).get("form2555ExclusionCents", 0)), mode)
+    s911_net_z = _max0(f2555_gross_z - f2555_dis_z)
+    l2b_s911 = If(s911_net_z >= l2b_raw, s911_net_z, l2b_raw)
+    gross_s911_z = If(f2555_gross_z >= l2b_raw, f2555_gross_z, l2b_raw)
+    has_s911_z = Or(l2b_s911 > 0, gross_s911_z > 0)
+    has_explicit_struct = bool(
         facts and (
             "puertoRicoExcludedIncomeCents" in facts
             or "form2555ExclusionCents" in facts
             or "form4563ExclusionCents" in facts
-            or s911_addback > 0
         )
     )
+    has_struct_z = Or(BoolVal(has_explicit_struct), And(BoolVal(facts is not None), l2b_s911 > 0))
     spec = None if facts is None else facts.get("specialSituations")
     spec_state = 0 if spec is None else (2 if spec else 1)
 
@@ -345,8 +349,6 @@ def dependent_credits_sync_expected(case: dict) -> dict:
     o_cnt = sum(1 for c in dep_classes if c == "odc")
 
     l2a_z = _line_nonneg(IntVal((facts or {}).get("puertoRicoExcludedIncomeCents", 0)), mode)
-    l2b_raw = _line_nonneg(IntVal((facts or {}).get("form2555ExclusionCents", 0)), mode)
-    l2b_s911 = _line_nonneg(IntVal(s911_addback), mode)
     l2b_z = If(l2b_raw >= l2b_s911, l2b_raw, l2b_s911)
     l2c_z = _line_nonneg(IntVal((facts or {}).get("form4563ExclusionCents", 0)), mode)
 
@@ -367,8 +369,8 @@ def dependent_credits_sync_expected(case: dict) -> dict:
         IntVal(year), BoolVal(is_joint), BoolVal(empty_deps),
         BoolVal(bool(case.get("primaryClaimable", False))), BoolVal(bool(case.get("spouseClaimable", False))),
         BoolVal(facts is not None and deps is not None), BoolVal(med_blocked), BoolVal(bool(case.get("ftc1116", False))),
-        IntVal(spec_state), BoolVal(has_struct),
-        l2a_z, l2b_z, l2c_z, BoolVal(has_s911),
+        IntVal(spec_state), has_struct_z,
+        l2a_z, l2b_z, l2c_z, has_s911_z,
         BoolVal(tin_none), BoolVal(tin_miss), BoolVal(dep_miss),
         IntVal(c_cnt), IntVal(o_cnt),
         IntVal(case.get("agi", 0)), IntVal(tax_lim), BoolVal(combat_blocked),

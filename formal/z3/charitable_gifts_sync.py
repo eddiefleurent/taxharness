@@ -4,14 +4,10 @@ from __future__ import annotations
 
 from z3 import And, Bool, BoolVal, If, Implies, Ints, IntVal, Not, Or
 
-from common import ROUNDING_MODES, _line_nonneg, _max0, _min2, concrete_values, expect_counterexample, prove
+from common import ROUNDING_MODES, _line_nonneg, _max0, _min2, _round_nonneg, concrete_values, expect_counterexample, prove
 
 APPRAISAL_THRESHOLD = 500_000
 SECTION_A_THRESHOLD = 50_000
-
-
-def _round_sym_nonneg(num, den, mode: str):
-    return _line_nonneg((2 * num + den) / (2 * den), mode)
 
 
 def charitable_gifts_full_model(
@@ -56,7 +52,7 @@ def charitable_gifts_full_model(
     sale_basis = (
         IntVal(0)
         if mutant == "drop_sale_basis"
-        else If(fmv_l > 0, _round_sym_nonneg(bas_l * capped_pv, fmv_l, mode), IntVal(0))
+        else If(fmv_l > 0, _round_nonneg(bas_l * capped_pv, fmv_l, mode), IntVal(0))
     )
     raw_gain = If(And(has_cga, Not(cga_is_cash)), _max0(capped_pv - sale_basis), IntVal(0))
     gift_basis = _max0(bas_l - sale_basis)
@@ -142,7 +138,7 @@ def charitable_gifts_full_model(
         warnSectionA=warn_section_a,
         warnCga1099R=warn_cga_1099r,
     )
-    sb_tol = 1 if mode == "cents" else 101
+    sb_tol = 1 if mode == "cents" else 100
     law = And(
         raw_gain >= 0,
         schd_st + schd_lt == schd_total,
@@ -227,6 +223,7 @@ def charitable_gifts_sync_cases() -> list[dict]:
         {"cga": {"propertyType": "appreciated_property", "fmv": 1, "pv": 1, "basis": 0, "lt": False}},
         {"cga": {"propertyType": "appreciated_property", "fmv": 1, "pv": 1, "basis": 1, "lt": False}},
         {"cga": {"propertyType": "appreciated_property", "fmv": 1, "pv": 1, "basis": 0, "lt": False}, "rCode": "F"},
+        {"cga": {"propertyType": "appreciated_property", "fmv": 20_000, "pv": 9_900, "basis": 100, "lt": True}},
         {"generalNonCash": 50_000, "cga": {"propertyType": "appreciated_property", "fmv": 100, "pv": 50, "basis": 0, "lt": False}},
         {"generalNonCash": 50_000, "cga": {"propertyType": "appreciated_property", "fmv": 100, "pv": 200, "basis": 100, "lt": True}},
         {"cga": {"propertyType": "appreciated_property", "fmv": 900_000, "pv": 400_000, "basis": 200_000, "lt": True}, "rCode": "F"},
