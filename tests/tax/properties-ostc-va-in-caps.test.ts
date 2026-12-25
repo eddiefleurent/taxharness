@@ -165,6 +165,35 @@ describe("Indiana multi-state flat-rate OSTC ledger and Virginia border-state gu
         },
       },
       {
+        label: "pure border-state Schedule C business record without comma",
+        draft: {
+          taxYear: 2025,
+          filingStatus: "single",
+          roundingMode: "cents",
+          state: "VA",
+          w2s: [],
+          scheduleCBusinesses: [
+            {
+              id: "biz-nc-nocomma",
+              owner: "primary",
+              businessName: "Border Studio",
+              businessCityStateZip: "Charlotte NC 28202",
+              grossReceiptsCents: 10_000_000,
+            },
+          ],
+          partYearStates: [
+            { state: "VA", residency: "full_year" },
+            {
+              state: "NC",
+              residency: "nonresident",
+              stateSourceIncomeCents: 10_000_000,
+              doubleTaxedIncomeCents: 5_000_000,
+              actualOtherStateTaxPaidCents: 420_000,
+            },
+          ],
+        },
+      },
+      {
         label: "MFS primary border W-2 ignoring excluded spouse VA W-2",
         draft: {
           taxYear: 2025,
@@ -218,6 +247,56 @@ describe("Indiana multi-state flat-rate OSTC ledger and Virginia border-state gu
               grossReceiptsCents: 4_000_000,
             },
           ],
+          partYearStates: [
+            { state: "VA", residency: "full_year" },
+            {
+              state: "NC",
+              residency: "nonresident",
+              stateSourceIncomeCents: 10_000_000,
+              doubleTaxedIncomeCents: 5_000_000,
+              actualOtherStateTaxPaidCents: 420_000,
+            },
+          ],
+        },
+      },
+      {
+        label: "VA-sourced Schedule C business address without comma even with full stateSourceIncomeCents",
+        draft: {
+          taxYear: 2025,
+          filingStatus: "single",
+          roundingMode: "cents",
+          state: "VA",
+          w2s: [{ id: "w", owner: "primary", employer: "NC Co", state: "NC", box1WagesCents: 6_000_000, box2FedWithheldCents: 0 }],
+          scheduleCBusinesses: [
+            {
+              id: "biz-va-nocomma",
+              owner: "primary",
+              businessName: "VA Consulting",
+              businessCityStateZip: "Richmond VA 23219",
+              grossReceiptsCents: 4_000_000,
+            },
+          ],
+          partYearStates: [
+            { state: "VA", residency: "full_year" },
+            {
+              state: "NC",
+              residency: "nonresident",
+              stateSourceIncomeCents: 10_000_000,
+              doubleTaxedIncomeCents: 5_000_000,
+              actualOtherStateTaxPaidCents: 420_000,
+            },
+          ],
+        },
+      },
+      {
+        label: "tax-exempt municipal bond interest on 1099-INT",
+        draft: {
+          taxYear: 2025,
+          filingStatus: "single",
+          roundingMode: "cents",
+          state: "VA",
+          w2s: [{ id: "w", owner: "primary", employer: "NC Co", state: "NC", box1WagesCents: 10_000_000, box2FedWithheldCents: 0 }],
+          form1099Ints: [{ id: "muni", payer: "Muni Bond", box1InterestCents: 0, box8TaxExemptInterestCents: 500_000 }],
           partYearStates: [
             { state: "VA", residency: "full_year" },
             {
@@ -359,5 +438,51 @@ describe("Indiana multi-state flat-rate OSTC ledger and Virginia border-state gu
     });
     expect(zeroDoubleTaxed.stateReturns!.find((r) => r.code === "VA")!.otherStateTaxCreditCents).toBe(0);
     expect(zeroDoubleTaxed.invariants).toEqual([]);
+  });
+
+  it("preserves MD/VA reciprocal wage exemption when tax-exempt municipal interest is present with only an apportionment ratio", () => {
+    const cases: readonly { label: string; extra: Partial<TaxReturnInputDraft> }[] = [
+      {
+        label: "1099-INT box 8 tax-exempt municipal interest",
+        extra: { form1099Ints: [{ id: "muni", payer: "Muni Fund", box1InterestCents: 0, box8TaxExemptInterestCents: 500_000 }] },
+      },
+      {
+        label: "1099-DIV exempt-interest dividends",
+        extra: {
+          form1099Divs: [{ id: "muni-div", payer: "Muni ETF", box1aOrdinaryDividendsCents: 0, exemptInterestDividendsCents: 500_000 }],
+        },
+      },
+    ];
+    for (const { label, extra } of cases) {
+      const result = calculateReturn({
+        taxYear: 2025,
+        filingStatus: "single",
+        roundingMode: "cents",
+        state: "VA",
+        w2s: [
+          {
+            id: "w-md",
+            owner: "primary",
+            employer: "Maryland Co",
+            state: "MD",
+            box1WagesCents: 8_000_000,
+            box2FedWithheldCents: 0,
+            box17StateWithheldCents: 320_000,
+          },
+        ],
+        ...extra,
+        partYearStates: [
+          { state: "VA", residency: "full_year" },
+          { state: "MD", residency: "nonresident", apportionmentRatio: 1 },
+        ],
+      });
+      const va = result.stateReturns!.find((r) => r.code === "VA")!;
+      const md = result.stateReturns!.find((r) => r.code === "MD")!;
+      expect(md.taxableIncomeCents, label).toBe(0);
+      expect(md.totalTaxCents, label).toBe(0);
+      expect(md.refundCents, label).toBe(320_000);
+      expect(va.otherStateTaxCreditCents, label).toBe(0);
+      expect(result.invariants, label).toEqual([]);
+    }
   });
 });

@@ -1,7 +1,13 @@
 import { includedSsa1099s, miscOwner, taxParamsFor } from "../core/index.js";
 import { makeLineMath } from "../core/line-math.js";
 import { type Rational, sumSafeCents } from "../core/money.js";
-import { computeScheduleCBusinessAmounts, type StateResidency, type TaxReturnInput, type TaxYear } from "../core/schemas.js";
+import {
+  computeScheduleCBusinessAmounts,
+  type StateResidency,
+  type TaxReturnInput,
+  type TaxYear,
+  US_STATE_CODES,
+} from "../core/schemas.js";
 import { form1099MiscSeCents, scheduleCProfitForOwner } from "../core/self-employment.js";
 import type { FilingStateCode, StateFederalContext } from "./types.js";
 
@@ -100,12 +106,8 @@ export function flatRateForYear(rule: OstcRule | undefined, taxYear: TaxYear): R
 export function hasInvestmentOrPassiveIncome(input: TaxReturnInput): boolean {
   const includesSpouse = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true).includesSpouseWages;
   return (
-    input.form1099Ints.some(
-      (form) => form.box1InterestCents > 0 || form.box3UsTreasuryInterestCents > 0 || form.box8TaxExemptInterestCents > 0,
-    ) ||
-    input.form1099Divs.some(
-      (form) => form.box1aOrdinaryDividendsCents > 0 || form.box2aCapitalGainDistCents > 0 || form.exemptInterestDividendsCents > 0,
-    ) ||
+    input.form1099Ints.some((form) => form.box1InterestCents > 0 || form.box3UsTreasuryInterestCents > 0) ||
+    input.form1099Divs.some((form) => form.box1aOrdinaryDividendsCents > 0 || form.box2aCapitalGainDistCents > 0) ||
     input.form1099Rs.some((form) => form.box1GrossDistributionCents > 0) ||
     input.form1099SAs.some((form) => form.box1GrossDistributionCents > 0) ||
     includedSsa1099s(input.ssa1099s, includesSpouse).some((form) => form.box5NetBenefitsCents > 0) ||
@@ -147,14 +149,24 @@ function isWageOrBusinessOnlyIncome(input: TaxReturnInput, federal: StateFederal
   return totalIncome > 0 && totalIncome >= federal.wagesCents;
 }
 
+const US_STATE_CODE_SET: ReadonlySet<string> = new Set(US_STATE_CODES);
+
 function normalizeStateCode(state: string | undefined): string {
   return (state ?? "").trim().toUpperCase();
 }
 
 function scheduleCBusinessStateCode(businessCityStateZip: string | undefined): string | undefined {
   if (!businessCityStateZip) return undefined;
-  const match = businessCityStateZip.trim().match(/,\s*([A-Za-z]{2})(?:\s+\d{5}(?:-\d{4})?)?$/);
-  return match?.[1]?.toUpperCase();
+  const match = businessCityStateZip.trim().match(/(?:^|,\s*|\s+)([A-Za-z]{2})(?:\s+\d{5}(?:-\d{4})?)?$/);
+  const code = match?.[1]?.toUpperCase();
+  return code !== undefined && US_STATE_CODE_SET.has(code) ? code : undefined;
+}
+
+function hasTaxExemptInterestOrDividends(input: TaxReturnInput, includesSpouse: boolean): boolean {
+  const includedInts = includesSpouse ? input.form1099Ints : input.form1099Ints.filter((f) => f.owner !== "spouse");
+  if (includedInts.some((f) => f.box8TaxExemptInterestCents > 0)) return true;
+  const includedDivs = includesSpouse ? input.form1099Divs : input.form1099Divs.filter((f) => f.owner !== "spouse");
+  return includedDivs.some((f) => f.exemptInterestDividendsCents > 0);
 }
 
 function hasNonBorderSeFormIncome(input: TaxReturnInput, borderState: FilingStateCode, includesSpouse: boolean): boolean {
@@ -212,6 +224,7 @@ export function borderStateWorksheetApplies(
   if (!isWageOrBusinessOnlyIncome(input, federal)) return false;
   const borderState = otherRow.entry.state;
   const includesSpouse = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true).includesSpouseWages;
+  if (hasTaxExemptInterestOrDividends(input, includesSpouse)) return false;
   const includedW2s = includesSpouse ? input.w2s : input.w2s.filter((w2) => w2.owner !== "spouse");
   if (includedW2s.some((w2) => w2.box1WagesCents > 0 && normalizeStateCode(w2.state) !== borderState)) return false;
   if (hasNonBorderSeFormIncome(input, borderState, includesSpouse)) return false;
