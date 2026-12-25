@@ -10,6 +10,7 @@ import {
   preflightPdfStructure,
 } from "../../src/security/pdf-preflight.js";
 import { findEnclosingDict, parseTopLevelDict } from "../../src/security/pdf-preflight-lexer.js";
+import { appendMinimalXref } from "../helpers/hardening-harness.js";
 import { runAsyncProperty } from "../helpers/property-harness.js";
 
 const encoder = new TextEncoder();
@@ -26,20 +27,20 @@ function concatBytes(parts: readonly Uint8Array[]): Uint8Array<ArrayBuffer> {
 }
 
 function wrapStreamPdf(dictBody: string, body: Uint8Array, extraObjs = ""): Uint8Array<ArrayBuffer> {
-  return concatBytes([
+  return appendMinimalXref([
     encoder.encode(`%PDF-1.5\n${extraObjs}1 0 obj\n<< ${dictBody} /Length ${body.byteLength} >>\nstream\n`),
     body,
-    encoder.encode("\nendstream\nendobj\n%%EOF\n"),
+    encoder.encode("\nendstream\nendobj\n"),
   ]);
 }
 
 function wrapOverlappingStreamPdfWithPrefix(innerBody: Uint8Array, innerPrefix: Uint8Array): Uint8Array<ArrayBuffer> {
   const innerSuffix = encoder.encode("\nendstream\n");
   const outerBody = concatBytes([innerPrefix, innerBody, innerSuffix]);
-  return concatBytes([
+  return appendMinimalXref([
     encoder.encode(`%PDF-1.5\n1 0 obj\n<< /Length ${outerBody.byteLength} >>\nstream\n`),
     outerBody,
-    encoder.encode("endstream\nendobj\n%%EOF\n"),
+    encoder.encode("endstream\nendobj\n"),
   ]);
 }
 
@@ -159,10 +160,10 @@ describe("compressed PDF scan work", () => {
     const fields = kind === "ObjStm" ? "/N 1 /First 0" : "/Size 1 /W [1 2 1]";
     const inner = `<< /Type /${kind} ${fields} /Length ${body.byteLength} >> stream\n`;
     const build = (comments: boolean) =>
-      concatBytes([
+      appendMinimalXref([
         encoder.encode(`%PDF-1.5\n${comments ? "% ( open comment\n" : ""}<< /Outer ${inner}`),
         body,
-        encoder.encode(`\nendstream >>\n${comments ? "% ) close comment\n" : ""}%%EOF\n`),
+        encoder.encode(`\nendstream >>\n${comments ? "% ) close comment\n" : ""}`),
       ]);
     const baseline = preflightPdfStructure(build(false), 20_000_000);
     expect(baseline).toEqual({ compressed: true });
@@ -349,7 +350,7 @@ describe("compressed PDF scan work", () => {
 
   it.each([50, 200])("skips %i repeated inferred stream markers inside one bounded stream body without rescanning", async (count) => {
     const blocks = Array.from({ length: count }, () => "<< /X /Type >> stream\n").join("");
-    const bytes = encoder.encode(`%PDF-1.5\n<< /Outer 1\n${blocks}${"A".repeat(512 * 1024)}\nendstream >>\n%%EOF\n`);
+    const bytes = appendMinimalXref([encoder.encode(`%PDF-1.5\n<< /Outer 1\n${blocks}${"A".repeat(512 * 1024)}\nendstream >>\n`)]);
     const started = performance.now();
     expect(preflightPdfStructure(bytes, 20_000_000)).toEqual({ compressed: false });
     await expect(preflightPdfBytes(bytes, 20_000_000)).resolves.toEqual({ compressed: false });
@@ -357,7 +358,7 @@ describe("compressed PDF scan work", () => {
   });
 
   it("accepts an inferred stream dictionary without /Length when its body fits the scan budget", async () => {
-    const bytes = encoder.encode("%PDF-1.5\n<< /Outer << /X /Type >> stream\nhello\nendstream >>\n%%EOF\n");
+    const bytes = appendMinimalXref([encoder.encode("%PDF-1.5\n<< /Outer << /X /Type >> stream\nhello\nendstream >>\n")]);
     expect(preflightPdfStructure(bytes, 20_000_000)).toEqual({ compressed: false });
     await expect(preflightPdfBytes(bytes, 20_000_000)).resolves.toEqual({ compressed: false });
   });
