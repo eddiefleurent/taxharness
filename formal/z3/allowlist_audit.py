@@ -6,6 +6,8 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
+from coverage_ratchet_tasks import merge_shared
+
 _REGEX_PREFIX_KEYWORDS = frozenset(
     {
         "await",
@@ -351,7 +353,6 @@ def self_test_allowlist_audit(
     shared: dict[str, object] | None = None,
 ) -> None:
     """Verify the static allowlist audit rejects computational fixtures and allows legitimate helpers."""
-    extra = shared or {}
     comp_fixture = "src/tax/dummy-computational-fixture.ts"
     for label, snippet in (
         ("allowlist-bigint", "export const f = (x: number) => Number(BigInt(x) * 2n);"),
@@ -368,25 +369,25 @@ def self_test_allowlist_audit(
         ("allowlist-mul-rate-half-up", "export const f = (x: number) => mulRateHalfUp(x, 1, 2);"),
         ("allowlist-fixed-point", "export function solve(x: number) { while (x > 0) x -= 1; return x; }"),
     ):
-        expect_failure_fn(label, comp_fixture, ordered, files=[*files, comp_fixture], allowlist=allowlist | {comp_fixture}, allowlist_sources={comp_fixture: snippet}, **extra)
+        expect_failure_fn(label, comp_fixture, ordered, **merge_shared(shared, files=[*files, comp_fixture], allowlist=allowlist | {comp_fixture}, allowlist_sources={comp_fixture: snippet}))
     # Legitimate schema, provenance, and warning helpers pass without false positives.
     legit_fixtures = {
         "src/tax/core/schemas-synthetic.ts": "export const s = (a: number) => Math.max(0, sumSafeCents([a]));",
         "src/tax/provenance/line-provenance-synthetic.ts": "export const p = (a: number) => sumSafeCents([a]);",
         "src/tax/synthetic-warnings.ts": 'export const w = (a: number) => ({ msg: "Math.trunc while(x)", n: Math.min(a, 1) });',
     }
-    check_fn(ordered, files=[*files, *legit_fixtures.keys()], allowlist=allowlist | frozenset(legit_fixtures.keys()), allowlist_sources=legit_fixtures, **extra)
+    check_fn(ordered, **merge_shared(shared, files=[*files, *legit_fixtures.keys()], allowlist=allowlist | frozenset(legit_fixtures.keys()), allowlist_sources=legit_fixtures))
     # Category rules still reject unauthorized indicators (e.g. Math.trunc in a schema file).
-    expect_failure_fn("schema-disallowed-indicator", "src/tax/core/schemas-synthetic.ts", ordered, files=[*files, "src/tax/core/schemas-synthetic.ts"], allowlist=allowlist | {"src/tax/core/schemas-synthetic.ts"}, allowlist_sources={"src/tax/core/schemas-synthetic.ts": "export const bad = (x: number) => Math.trunc(x);"}, **extra)
-    expect_failure_fn("stale-structural-exception", "src/tax/nonexistent-exception.ts", ordered, allowlist_exceptions={**STRUCTURAL_ALLOWLIST_EXCEPTIONS, "src/tax/nonexistent-exception.ts": frozenset({"BigInt"})}, **extra)
+    expect_failure_fn("schema-disallowed-indicator", "src/tax/core/schemas-synthetic.ts", ordered, **merge_shared(shared, files=[*files, "src/tax/core/schemas-synthetic.ts"], allowlist=allowlist | {"src/tax/core/schemas-synthetic.ts"}, allowlist_sources={"src/tax/core/schemas-synthetic.ts": "export const bad = (x: number) => Math.trunc(x);"}))
+    expect_failure_fn("stale-structural-exception", "src/tax/nonexistent-exception.ts", ordered, **merge_shared(shared, allowlist_exceptions={**STRUCTURAL_ALLOWLIST_EXCEPTIONS, "src/tax/nonexistent-exception.ts": frozenset({"BigInt"})}))
     if state_files is not None and state_allowlist is not None:
         state_fixture = "src/tax/states/dummy-computational-state.ts"
         for label, snippet in (
             ("state-allowlist-sum-safe-cents", "export const f = (a: number, b: number) => sumSafeCents([a, b]);"),
             ("state-allowlist-math-max", "export const f = (a: number) => Math.max(0, a);"),
         ):
-            expect_failure_fn(label, state_fixture, ordered, state_files=[*state_files, state_fixture], state_allowlist=state_allowlist | {state_fixture}, allowlist_sources={state_fixture: snippet}, **extra)
+            expect_failure_fn(label, state_fixture, ordered, **merge_shared(shared, state_files=[*state_files, state_fixture], state_allowlist=state_allowlist | {state_fixture}, allowlist_sources={state_fixture: snippet}))
         state_warn = "src/tax/states/synthetic-warnings.ts"
-        check_fn(ordered, state_files=[*state_files, state_warn], state_allowlist=state_allowlist | {state_warn}, allowlist_sources={state_warn: "export const w = (a: number) => sumSafeCents([a]);"}, **extra)
-        expect_failure_fn("state-warn-disallowed-indicator", state_warn, ordered, state_files=[*state_files, state_warn], state_allowlist=state_allowlist | {state_warn}, allowlist_sources={state_warn: "export const w = (x: number) => Math.trunc(x);"}, **extra)
+        check_fn(ordered, **merge_shared(shared, state_files=[*state_files, state_warn], state_allowlist=state_allowlist | {state_warn}, allowlist_sources={state_warn: "export const w = (a: number) => sumSafeCents([a]);"}))
+        expect_failure_fn("state-warn-disallowed-indicator", state_warn, ordered, **merge_shared(shared, state_files=[*state_files, state_warn], state_allowlist=state_allowlist | {state_warn}, allowlist_sources={state_warn: "export const w = (x: number) => Math.trunc(x);"}))
 

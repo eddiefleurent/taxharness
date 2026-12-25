@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -124,10 +124,21 @@ describe("CI lanes cover the whole pr-check plan", () => {
     expect(() => filterPlanByLane(plan, parseLane("mutation:1/3"))).toThrow(/lane sharding/);
   });
 
-  it("exits 2 on an unknown, unsharded, or out-of-range lane instead of running a partial check", () => {
-    for (const lane of ["bogus", "tests", "tests:0/2", "tests:3/2", "mutation:1", "checks:1/2", "tests:1/2:3", ""]) {
-      const run = spawnSync("bun", ["scripts/verify/pr-check.ts", "--base", "HEAD", "--dry-run", "--lane", lane], { encoding: "utf8" });
-      expect(run.status, lane).toBe(2);
+  it("exits 2 on an unknown, unsharded, or out-of-range lane instead of running a partial check", async () => {
+    const invalidLanes = ["bogus", "tests", "tests:0/2", "tests:3/2", "mutation:1", "checks:1/2", "tests:1/2:3", ""];
+    const results = await Promise.all(
+      invalidLanes.map(
+        (lane) =>
+          new Promise<{ lane: string; status: number | null }>((resolve) => {
+            execFile("bun", ["scripts/verify/pr-check.ts", "--base", "HEAD", "--dry-run", "--lane", lane], { encoding: "utf8" }, (err) => {
+              const code = err && "code" in err && typeof err.code === "number" ? err.code : err ? 1 : 0;
+              resolve({ lane, status: code });
+            });
+          }),
+      ),
+    );
+    for (const { lane, status } of results) {
+      expect(status, lane).toBe(2);
     }
   });
 });
