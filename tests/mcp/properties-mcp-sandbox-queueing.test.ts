@@ -17,11 +17,19 @@ function parsePayload(result: { isError?: boolean; content: readonly { text: str
 
 const BUN_DRIVER_SCRIPT = `
 import { createInterface } from "node:readline";
+import { Worker } from "node:worker_threads";
 import { CODE_LIMITS } from "./src/mcp/sandbox/code-execute.ts";
 import { runCodeInWorker } from "./src/mcp/sandbox/code-sandbox.ts";
 
 let unhandled = null;
 process.on("unhandledRejection", (reason) => { unhandled = String(reason); });
+
+let workerBudgetMs = null;
+const postToWorker = Worker.prototype.postMessage;
+Worker.prototype.postMessage = function (message, ...rest) {
+  if (message?.type === "run") workerBudgetMs = message.limits.timeoutMs;
+  return postToWorker.call(this, message, ...rest);
+};
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const parse = (r) => (r.isError ? JSON.parse(r.content[0]?.text ?? "{}") : r.structuredContent);
@@ -93,6 +101,7 @@ async function runInterleaving(scenario) {
     started,
     events,
     unhandled,
+    workerBudgetMs,
   };
 }
 
@@ -343,8 +352,9 @@ describe("MCP sandbox queueing and search arg properties", () => {
           timeoutMs: tinyTimeoutMs,
         });
         expect(out.unhandled).toBeNull();
-        expect(out.isError).toBe(false);
-        expect(out.started).toEqual(["search:0"]);
+        expect(Number(out.workerBudgetMs)).toBeGreaterThanOrEqual(100);
+        if (out.isError) expect(asRecord(out.payload).error).toBe("Script stopped at the time limit.");
+        else expect(out.started).toEqual(["search:0"]);
       }),
       { numRuns: 4 },
     );

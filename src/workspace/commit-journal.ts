@@ -14,6 +14,48 @@ const REVISION_FILE_PATTERN = /^(\d{6,15})\.json$/;
 const DEAD_PID_TEMP_PATTERN = /^\.tmp-(\d+)-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const TRASH_DIR_PATTERN = /^\.trash-(\d+)-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.([\w-]+)$/;
 
+function hasJournalFile(path: string, label: string): boolean {
+  try {
+    const stat = lstatSync(path);
+    if (stat.isSymbolicLink()) {
+      throw Object.assign(new Error(`Invalid ${label}: symlinks are not allowed in the path.`), { code: "ELOOP" });
+    }
+    if (!stat.isFile()) {
+      throw new Error(`Invalid ${label}: path is not a regular file.`);
+    }
+    return true;
+  } catch (err) {
+    if (errorCode(err) === "ENOENT") return false;
+    throw err;
+  }
+}
+
+export function hasPendingWorkspaceRecovery(dir: string): boolean {
+  return hasJournalFile(join(dir, WORKSPACE_COMMIT_JOURNAL_FILE), "workspace commit journal");
+}
+
+export function hasPendingHubRecovery(root: string): boolean {
+  if (hasJournalFile(join(root, HUB_COMMIT_JOURNAL_FILE), "hub commit journal")) return true;
+  let entries: string[];
+  try {
+    entries = readdirSync(root);
+  } catch (err) {
+    if (errorCode(err) === "ENOENT") return false;
+    throw err;
+  }
+  for (const name of entries) {
+    const match = TRASH_DIR_PATTERN.exec(name);
+    if (!match?.[1] || !match[2] || !isPidDead(Number(match[1]))) continue;
+    try {
+      const stat = lstatSync(join(root, name));
+      if (stat.isDirectory() && !stat.isSymbolicLink()) return true;
+    } catch (err) {
+      if (errorCode(err) !== "ENOENT") throw err;
+    }
+  }
+  return false;
+}
+
 function unlinkIfPresent(path: string): boolean {
   try {
     unlinkSync(path);
@@ -122,8 +164,7 @@ export function recoverWorkspaceOnLock(dir: string): void {
   const read = readFileRegularNoFollow(journalPath, LOCAL_STDIO_MAX_FILE_BYTES, "workspace commit journal");
   if (!read.ok) {
     if (read.code === "ENOENT") return;
-    if (read.code === "ELOOP") throw Object.assign(new Error(read.error), { code: "ELOOP" });
-    return;
+    throw read.code ? Object.assign(new Error(read.error), { code: read.code }) : new Error(read.error);
   }
   const journal = parseWorkspaceJournal(read.bytes);
   if (!journal) {
@@ -188,8 +229,7 @@ export function recoverHubCommitJournal<TReturn extends { workspaceId: string },
   const read = readFileRegularNoFollow(journalPath, LOCAL_STDIO_MAX_FILE_BYTES, "hub commit journal");
   if (!read.ok) {
     if (read.code === "ENOENT") return;
-    if (read.code === "ELOOP") throw Object.assign(new Error(read.error), { code: "ELOOP" });
-    return;
+    throw read.code ? Object.assign(new Error(read.error), { code: read.code }) : new Error(read.error);
   }
   const journal = parseHubJournal(read.bytes, ops.parseEntry);
   if (!journal) {

@@ -13,7 +13,7 @@ SEMGUARD_VERSION := 0.11.0
 SEMGUARD_INSTALL_DIR ?= $(HOME)/.local/bin
 SEMGUARD := $(shell ([ -x "$(SEMGUARD_INSTALL_DIR)/semguard" ] && echo "$(SEMGUARD_INSTALL_DIR)/semguard") || command -v semguard 2>/dev/null || echo "$(SEMGUARD_INSTALL_DIR)/semguard")
 
-.PHONY: install install-hooks install-ruff install-gitleaks install-semguard secret-scan secret-scan-staged typecheck check-biome lint lint-python lint-semguard format-check lint-comments lint-duplicates lint-filesize lint-exports build bundle-budget build-release test golden check check-static check-fast verify-all verify-release verify-export-gates verify-formal-states-txf verify-formal-z3 verify-formal-mutation eval eval-tcb serve dev e2e stage-forms fetch-forms oracle-taxsim audit-pdf-visuals
+.PHONY: install install-hooks install-ruff install-gitleaks install-semguard secret-scan secret-scan-staged typecheck check-biome lint lint-python lint-semguard format-check lint-comments lint-duplicates lint-filesize lint-exports lint-schema-reachability build bundle-budget build-release test golden check check-static check-fast verify-all verify-release verify-export-gates verify-formal-states-txf verify-formal-z3 verify-formal-mutation eval eval-tcb serve dev e2e stage-forms fetch-forms oracle-taxsim audit-pdf-visuals
 
 install:
 	$(BUN) install
@@ -50,6 +50,9 @@ lint-filesize:
 
 lint-exports:
 	$(Q)$(BUN_RUN) lint:exports
+
+lint-schema-reachability:
+	$(Q)$(BUN_RUN) lint:schema-reachability
 
 install-gitleaks:
 	$(Q)set -eu; \

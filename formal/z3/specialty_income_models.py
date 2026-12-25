@@ -236,7 +236,7 @@ def _oil_gas_model(gross1, opex1, idc1, cost1, amort1, gross2, opex2, cost2, tax
     return fields, law
 
 
-def _vehicles_costseg_model(placed_year, biz_use_pct, elected_179, raw_dep, five_yr, bldg_cost, parent_179, mode, mutant=None):
+def _vehicles_costseg_model(placed_year, biz_use_pct, elected_179, raw_dep, five_yr, bldg_cost, parent_179, mode, mutant=None, study_completed=BoolVal(True)):
     # Pre-2022 IRC 280F table lookup: year 4+ cap is $6,460 (2022 table) vs $7,060 (2025 table)
     yr4_cap = (
         If(placed_year < 2022, IntVal(706_000), If(placed_year <= 2022, IntVal(646_000), IntVal(706_000)))
@@ -260,7 +260,7 @@ def _vehicles_costseg_model(placed_year, biz_use_pct, elected_179, raw_dep, five
     # Cost segregation: 5-yr component + building component; Section 179 preserved on 5-yr component
     f_l, b_l = _line_nonneg(five_yr, mode), _line_nonneg(bldg_cost, mode)
     p179_l = _line_nonneg(parent_179, mode)
-    seg_five = _min2(f_l, b_l)
+    seg_five = _min2(f_l, b_l) if mutant == "ignore_study_completed" else If(study_completed, _min2(f_l, b_l), IntVal(0))
     seg_bldg = b_l - seg_five
     seg_179_five = IntVal(0) if mutant == "zero_costseg_179" else _min2(p179_l, seg_five)
 
@@ -274,6 +274,7 @@ def _vehicles_costseg_model(placed_year, biz_use_pct, elected_179, raw_dep, five
     )
     law = And(
         seg_five + seg_bldg == b_l,
+        Implies(Not(study_completed), And(seg_five == 0, seg_bldg == b_l, seg_179_five == 0)),
         Implies(placed_year < 2022, yr4_cap == 646_000),
         Implies(biz_use_pct <= 50, suv_179 == 0),
         suv_179 <= suv_cap,

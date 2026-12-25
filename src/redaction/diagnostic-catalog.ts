@@ -121,6 +121,10 @@ export const STATIC_DIAGNOSTIC_MESSAGES: Readonly<Record<string, string>> = {
     "Pre-tax deferrals exceed the base IRC section 402(g) limit; confirm whether any age-based catch-up contributions were designated Roth under IRC section 414(v)(7).",
   FORM_4562_COST_SEGREGATION_STUDY:
     "Cost segregation study reallocates depreciable building basis into shorter MACRS recovery periods; retain the engineering study for IRS substantiation.",
+  FORM_4562_COST_SEG_STUDY_INCOMPLETE:
+    "Cost segregation study is not marked completed; depreciable building basis remains in its original MACRS recovery period until the engineering study is complete.",
+  SECTION_83I_ELECTION_WINDOW_EXCEEDED:
+    "IRC section 83(i) deferral election date is invalid or outside the statutory 30-day window after stock acquisition under IRC section 83(i)(4)(A); deferral is not applied.",
   SCHEDULE_E_SMALL_LANDLORD_INELIGIBLE:
     "Rental property does not qualify for the Reg. section 1.263(a)-3(h) safe harbor for small taxpayers because building unadjusted basis or average annual gross receipts exceeds the statutory threshold.",
   SCHEDULE_E_SMALL_LANDLORD_CAP_EXCEEDED:

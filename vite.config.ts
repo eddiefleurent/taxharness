@@ -82,9 +82,9 @@ const ALLOWED_BUILD_WARNING_CODES = new Set<string>([]);
 const REACT_VENDOR_MODULE_PATTERN =
   /(?:[\\/]node_modules[\\/](?:react|react-dom|scheduler)[\\/]|[\\/]src[\\/]ui[\\/](?:chunk-recovery\.ts|components[\\/](?:LazyBoundary|ConfirmDialog|ErrorBoundary|primitives|Field|Dialog|LiveAnnouncer)\.tsx))/;
 const TAX_BREAKS_PATTERN =
-  /[\\/]src[\\/]tax[\\/](?:foreign-assets|(?:business-investor|oil-gas|schedule-c)-breaks|individual-break-warnings|opportunity-zones|charitable-gifts|statutory-exclusions|form-1040x-dependents|form-1116-[a-z-]+|form-5695|earned-income-credit-review|deduction-selection|(?:age|business|filing)-consistency-warnings|totals-detail-warnings|w2-withholding-warnings)\./;
+  /[\\/]src[\\/]tax[\\/](?:foreign-assets|(?:business-investor|oil-gas|schedule-c)-breaks|schedule-c-safe-harbors|form-4562-vehicles-costseg|section-83i|individual-break-warnings|opportunity-zones|charitable-gifts|statutory-exclusions|form-1040x-dependents|form-1116-[a-z-]+|form-5695|earned-income-credit-review|deduction-selection|(?:age|business|filing)-consistency-warnings|totals-detail-warnings|w2-withholding-warnings)\./;
 const TAX_STATE_HELPERS_PATTERN =
-  /(?:[\\/]src[\\/]tax[\\/]states[\\/](?:apportionment-ratio|brackets|joint-spouse|move-dates|jurisdictions[\\/]or-federal-subtraction|provisional-params)|[\\/]src[\\/]tax[\\/]core[\\/]box14-ny)\./;
+  /(?:[\\/]src[\\/]tax[\\/]states[\\/](?:apportionment-ratio|brackets|joint-spouse|move-dates|jurisdictions[\\/]or-federal-subtraction|provisional-params)|[\\/]src[\\/]tax[\\/]core[\\/]box14-ny|[\\/]src[\\/]tax[\\/]federal-state-(?:allocations|context))\./;
 
 function failOnUnexpectedBuildWarning(warning: { code?: string; message?: string }): void {
   if (warning.code && ALLOWED_BUILD_WARNING_CODES.has(warning.code)) return;

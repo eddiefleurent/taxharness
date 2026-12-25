@@ -80,10 +80,17 @@ def prove_specialty_income_calculators() -> None:
             py >= 2018, py <= 2022, bup >= 0, bup <= 100,
             *[And(x >= 0, x <= 50_000_000) for x in (e179, rdep, f5, bc, p179)],
         ]
-        _, law = _vehicles_costseg_model(py, bup, e179, rdep, f5, bc, p179, mode)
-        prove(f"specialty_income form-4562-vehicles-costseg {mode}", [*vdom, Not(law)])
-        for mut in ("pre2022_uses_tax_year_cap", "zero_costseg_179", "drop_50pct_use_rule", "drop_heavy_suv_cap"):
-            _, broken = _vehicles_costseg_model(py, bup, e179, rdep, f5, bc, p179, mode, mut)
+        for sc in (True, False):
+            _, law = _vehicles_costseg_model(py, bup, e179, rdep, f5, bc, p179, mode, study_completed=BoolVal(sc))
+            prove(f"specialty_income form-4562-vehicles-costseg {mode} study={sc}", [*vdom, Not(law)])
+        for mut, sc in (
+            ("pre2022_uses_tax_year_cap", True),
+            ("zero_costseg_179", True),
+            ("drop_50pct_use_rule", True),
+            ("drop_heavy_suv_cap", True),
+            ("ignore_study_completed", False),
+        ):
+            _, broken = _vehicles_costseg_model(py, bup, e179, rdep, f5, bc, p179, mode, mut, study_completed=BoolVal(sc))
             expect_counterexample(f"specialty_income form-4562-vehicles-costseg {mode} {mut} mutant", [*vdom, Not(broken)])
 
         # 6. Health exclusions
@@ -181,10 +188,11 @@ def replay_specialty_income_calculators() -> None:
 
         # 5. Form 4562 vehicles & cost segregation vectors
         for vals in (
-            (2020, 100, 4_000_000, 1_000_000, 5_000_000, 50_000_000, 4_000_000),
-            (2022, 50, 4_000_000, 1_000_000, 10_000_000, 40_000_000, 12_000_000),
+            (2020, 100, 4_000_000, 1_000_000, 5_000_000, 50_000_000, 4_000_000, True),
+            (2022, 50, 4_000_000, 1_000_000, 10_000_000, 40_000_000, 12_000_000, True),
+            (2020, 100, 4_000_000, 1_000_000, 5_000_000, 50_000_000, 4_000_000, False),
         ):
-            fields, _ = _vehicles_costseg_model(*[IntVal(v) for v in vals], mode)
+            fields, _ = _vehicles_costseg_model(*[IntVal(v) for v in vals[:7]], mode, study_completed=BoolVal(vals[7]))
             cases.append(dict(kind="vehiclesCostSeg", mode=mode, values=list(vals), expected=concrete_values(fields)))
 
         # 6. Health exclusions vectors

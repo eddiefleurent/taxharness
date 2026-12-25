@@ -34,6 +34,13 @@ describe("allowlist audit and pr-check trigger properties", () => {
       ["const half = total / 2; Math.floor(half);", ["Math.floor"]],
       ["const value = `prefix $" + "{sumSafeCents([a, b])}`;", ["sumSafeCents"]],
       ["const escaped = /\\\\/; const flag = 'it\\'s'; const worst = Math.min(a, b);", ["Math.min"]],
+      ["const r = Math.round(x * 100); const c = Math.ceil(y / 100);", ["Math.ceil", "Math.round"]],
+      ["const w = roundToWholeDollarsCents(x);", ["roundToWholeDollarsCents"]],
+      ["const h = roundRationalHalfUpToCents(n, d);", ["roundRationalHalfUpToCents"]],
+      ["const p = allocateProportionally(t, w, r);", ["allocateProportionally"]],
+      ["const e = allocateProportionallyExact(t, w, r);", ["allocateProportionally"]],
+      ["const m = mulRateHalfUp(x, 1, 2);", ["mulRateHalfUp"]],
+      ['const ignored = "Math.round Math.ceil roundToWholeDollarsCents mulRateHalfUp allocateProportionallyExact";', []],
     ];
     const script = [
       "import json, sys",

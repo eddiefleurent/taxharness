@@ -5,14 +5,28 @@ import { SAMPLE_2025_INPUT } from "../../src/ui/draft/sample-return.js";
 import {
   FOREIGN_QDCG_ANCHOR,
   FORM_1116_ANCHOR,
+  FORM_5695_ANCHOR,
   HSA_FORM_8889_ANCHOR,
   MFS_SPOUSE_ITEMIZING_ANCHOR,
   QBI_ANCHOR,
   SCHEDULE_A_ANCHOR,
+  SCHEDULE_C_ANCHOR,
   warningAnchor,
 } from "../../src/ui/shared/review-targets.js";
 
 describe("Structured warning targets", () => {
+  it("routes confirmable documentation warnings to the editor that holds the flagged entry", () => {
+    const expected: Record<string, string> = {
+      AUGUSTA_RULE_DOCUMENTATION_MISSING: SCHEDULE_C_ANCHOR,
+      FORM_4562_COST_SEG_STUDY_INCOMPLETE: "review-section-breaks-form4562",
+      FORM_5695_EXTERIOR_DOORS_UNITEMIZED: FORM_5695_ANCHOR,
+      SECTION_83I_ELECTION_WINDOW_EXCEEDED: "review-group-capitalLots",
+    };
+    for (const [code, anchor] of Object.entries(expected)) {
+      expect(warningAnchor(code, SAMPLE_2025_INPUT)).toBe(anchor);
+    }
+  });
+
   it("resolves structured Form 1116 and lump-sum engine targets without stale review-section-tech fallbacks", () => {
     expect(warningAnchor("FORM_5329_PART_VII_HSA", SAMPLE_2025_INPUT)).toBe(HSA_FORM_8889_ANCHOR);
     expect(warningAnchor("FORM_8889_HSA_DETAILS", SAMPLE_2025_INPUT)).toBe(HSA_FORM_8889_ANCHOR);

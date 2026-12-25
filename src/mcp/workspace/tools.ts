@@ -1,8 +1,7 @@
 import { maskAccountIds, restoreMaskedAccountIds } from "../../redaction/index.js";
 import { carryForwardConfirmations } from "../../workspace/confirmations.js";
 import { isRecord } from "../../workspace/fs-safe.js";
-import { HubNotFoundError, HubRuleError, LabelSchema } from "../../workspace/hub.js";
-import { readHubIndex } from "../../workspace/hub-index.js";
+import { HubNotFoundError, HubRuleError, LabelSchema, readHubIndexAt } from "../../workspace/hub.js";
 import { CARRYOVER_CONFIRM_STEP } from "../../workspace/ledger-review.js";
 import { rollForwardHubReturn } from "../../workspace/lineage.js";
 import { LOCAL_COMPLEXITY_LIMITS } from "../../workspace/local-limits.js";
@@ -317,11 +316,10 @@ export async function dispatchWorkspaceTool(
           return fail("Supply only a new workspace and rollForwardFrom source.");
         const parentId = cleanArgs.rollForwardFrom;
         if (WORKSPACE_ID_PATTERN.test(parentId)) {
-          const hubIndex = readHubIndex(root);
-          if (hubIndex.ok && hubIndex.value.returns.some((entry) => entry.workspaceId === parentId)) {
-            const label = LabelSchema.safeParse(cleanArgs.workspace);
-            if (!label.success) return fail("Invalid label for rolled-forward hub return.");
-            try {
+          try {
+            if (readHubIndexAt(root).returns.some((entry) => entry.workspaceId === parentId)) {
+              const label = LabelSchema.safeParse(cleanArgs.workspace);
+              if (!label.success) return fail("Invalid label for rolled-forward hub return.");
               const { entry, preview } = rollForwardHubReturn(root, parentId, { label: label.data, now: now() });
               const continuity = {
                 sourceYear: preview.sourceYear,
@@ -333,10 +331,10 @@ export async function dispatchWorkspaceTool(
               const { sourceYear, targetYear, rows, totals, warnings, digest } = preview;
               const summary = { sourceYear, targetYear, rows, totals, warnings, digest };
               return toolResult({ created: true, workspace: entry.workspaceId, revision: 1, entry, preview: summary, continuity });
-            } catch (err) {
-              if (err instanceof HubNotFoundError || err instanceof HubRuleError) return fail(err.message);
-              throw err;
             }
+          } catch (err) {
+            if (err instanceof HubNotFoundError || err instanceof HubRuleError) return fail(err.message);
+            throw err;
           }
         }
         const result = await openWorkspace(cleanArgs, root, now);
