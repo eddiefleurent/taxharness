@@ -14,12 +14,14 @@ import { SAMPLE_2025_INPUT } from "../../src/ui/draft/sample-return.js";
 import { usePdfExport } from "../../src/ui/review/ReturnFileActions.js";
 import { isTemplateOutageOnlyReadiness, isTemplateOutageReason, requestPdfExport } from "../../src/ui/shared/api.js";
 
-(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 const openMounts: Array<{ win: Window; root: Root }> = [];
 
 async function mountExportHarness() {
   const win = new Window({ url: "http://localhost:8787/" });
-  Object.assign(globalThis, { window: win, document: win.document, HTMLElement: win.HTMLElement });
+  vi.stubGlobal("window", win);
+  vi.stubGlobal("document", win.document);
+  vi.stubGlobal("HTMLElement", win.HTMLElement);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const raw = win.document.createElement("div");
   win.document.body.appendChild(raw);
   const container = raw as unknown as HTMLElement;
