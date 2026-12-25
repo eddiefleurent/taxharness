@@ -466,6 +466,74 @@ describe("MCP sequential workspace lifecycle reconciliation", () => {
       const staleOrigA = await submit("ws-cancel", [{ sourcePath: "/docs/cancel-orig-late.pdf", form1095As: [polA] }]);
       expect(staleOrigA.draft.form1095As).toHaveLength(2);
       expect(staleOrigA.draft.form8962?.months?.[0]).toEqual({ enrollmentPremiumsCents: 25_000, slcspCents: 60_000, aptcCents: 15_000 });
+
+      expect((await open("ws-patch-corr", baseInput)).isError).toBeUndefined();
+      await submit("ws-patch-corr", [
+        { sourcePath: "/docs/p-orig-a.pdf", form1095As: [polA] },
+        { sourcePath: "/docs/p-orig-b.pdf", form1095As: [polB] },
+      ]);
+      const patchCorrMonth = (enrollmentPremiumsCents: number, aptcCents: number) =>
+        Array.from({ length: 12 }, (_, i) => ({ month: i + 1, enrollmentPremiumsCents, slcspCents: 60_000, aptcCents }));
+      const readInput = async (workspace: string) =>
+        (
+          JSON.parse(
+            (await dispatchWorkspaceTool("taxharness_workspace_status", { workspace, includeInput: true }, { root, now: NOW })).content[0]
+              ?.text ?? "{}",
+          ) as { input: TaxReturnInput }
+        ).input;
+
+      const patchAddCorr = await dispatchWorkspaceTool(
+        "taxharness_workspace_patch",
+        {
+          workspace: "ws-patch-corr",
+          operations: [
+            {
+              op: "add",
+              collection: "form1095As",
+              record: {
+                id: "1095a-corr-1",
+                marketplaceIdentifier: "MKT-FFM",
+                policyNumber: "POL-A",
+                recipientName: "Alex Rivera",
+                corrected: true,
+                months: patchCorrMonth(40_000, 20_000),
+              },
+            },
+          ],
+        },
+        { root, now: NOW },
+      );
+      expect(patchAddCorr.isError).toBeUndefined();
+      const afterCorr1 = await readInput("ws-patch-corr");
+      expect(afterCorr1.form1095As).toHaveLength(2);
+      expect(afterCorr1.form1095As?.find((p) => p.policyNumber === "POL-A")?.corrected).toBe(true);
+      expect(afterCorr1.form8962?.months?.[0]).toEqual({ enrollmentPremiumsCents: 65_000, slcspCents: 60_000, aptcCents: 35_000 });
+
+      const patchAddCorr2 = await dispatchWorkspaceTool(
+        "taxharness_workspace_patch",
+        {
+          workspace: "ws-patch-corr",
+          operations: [
+            {
+              op: "add",
+              collection: "form1095As",
+              record: {
+                id: "1095a-corr-2",
+                marketplaceIdentifier: "MKT-FFM",
+                policyNumber: "POL-A",
+                recipientName: "Alex Rivera",
+                corrected: true,
+                months: patchCorrMonth(30_000, 10_000),
+              },
+            },
+          ],
+        },
+        { root, now: NOW },
+      );
+      expect(patchAddCorr2.isError).toBeUndefined();
+      const afterCorr2 = await readInput("ws-patch-corr");
+      expect(afterCorr2.form1095As).toHaveLength(2);
+      expect(afterCorr2.form8962?.months?.[0]).toEqual({ enrollmentPremiumsCents: 55_000, slcspCents: 60_000, aptcCents: 25_000 });
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

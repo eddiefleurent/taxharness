@@ -111,6 +111,38 @@ export function form1095ARecordKey(record: Form1095ADraft): string {
   ]);
 }
 
+function prepareCorrectedSupersession(records: readonly Form1095ADraft[], existingCount: number): Form1095ADraft[] {
+  const incomingCorrectedScopes = records
+    .slice(existingCount)
+    .filter((record) => isCorrectedDraftRecord(record))
+    .map(scopeOf1095A);
+  if (incomingCorrectedScopes.length === 0) return [...records];
+  return records.map((record, index) => {
+    if (index >= existingCount || !isCorrectedDraftRecord(record)) return record;
+    const priorScope = scopeOf1095A(record);
+    if (!incomingCorrectedScopes.some((incomingScope) => scopesStronglyMatch(priorScope, incomingScope))) return record;
+    const { corrected: _priorCorrected, ...supersedeable } = record;
+    return supersedeable;
+  });
+}
+
+export function reconcilePatchedForm1095As(base: readonly Form1095A[], patched: readonly Form1095A[]): Form1095A[] {
+  if (patched.length <= 1 || !patched.some((record) => isCorrectedDraftRecord(record))) return [...patched];
+  const baseById = new Map(base.map((record) => [record.id, form1095ARecordKey(record)] as const));
+  const unchanged: Form1095A[] = [];
+  const touched: Form1095A[] = [];
+  for (const record of patched) {
+    if (baseById.get(record.id) === form1095ARecordKey(record)) unchanged.push(record);
+    else touched.push(record);
+  }
+  const ordered = touched.length > 0 ? [...unchanged, ...touched] : [...patched];
+  const existingCount = touched.length > 0 ? unchanged.length : 0;
+  const prepared = prepareCorrectedSupersession(ordered, existingCount);
+  const reconciled = reconcileCrossBatchKind({ kind: "form1095As", existingCount, merged: prepared });
+  const keptIds = new Set(reconciled.records.map((record) => record.id));
+  return patched.filter((record) => keptIds.has(record.id));
+}
+
 function applyDerivedCoverageToForm8962(
   base: Form8962DraftInput | undefined,
   incoming: Form8962DraftInput | undefined,
@@ -201,17 +233,7 @@ export function mergeDraftForm1095AsAndForm8962(args: {
     incomingSources,
     remap,
   });
-  const incomingCorrectedScopes = merged.keptIncoming.filter((record) => isCorrectedDraftRecord(record)).map(scopeOf1095A);
-  const preparedRecords =
-    incomingCorrectedScopes.length > 0
-      ? merged.records.map((record, index) => {
-          if (index >= existing.length || !isCorrectedDraftRecord(record)) return record;
-          const priorScope = scopeOf1095A(record);
-          if (!incomingCorrectedScopes.some((incomingScope) => scopesStronglyMatch(priorScope, incomingScope))) return record;
-          const { corrected: _priorCorrected, ...supersedeable } = record;
-          return supersedeable;
-        })
-      : merged.records;
+  const preparedRecords = prepareCorrectedSupersession(merged.records, existing.length);
   const reconciled = reconcileCrossBatchKind({
     kind: "form1095As",
     existingCount: existing.length,

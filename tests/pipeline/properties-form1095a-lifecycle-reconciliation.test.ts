@@ -453,6 +453,35 @@ describe("Form 1095-A cross-batch lifecycle reconciliation and Form 8962 re-deri
         const polAId = seeded.form1095As?.find((p) => p.policyNumber === "POL-A")?.id ?? "";
         const polBId = seeded.form1095As?.find((p) => p.policyNumber === "POL-B")?.id ?? "";
 
+        const addCorrA = parseOperations([
+          {
+            op: "add",
+            collection: "form1095As",
+            record: {
+              id: "1095a-corr-a",
+              marketplaceIdentifier: "MKT-AK",
+              policyNumber: "POL-A",
+              recipientName: "Alex Rivera",
+              corrected: true,
+              months: fullYearMonths(pBNext, slcsp, aB),
+            },
+          },
+        ]);
+        expect(addCorrA.ok).toBe(true);
+        if (!addCorrA.ok) return;
+        const afterCorrA = applyOperations(seeded, addCorrA.operations);
+        expect(afterCorrA.ok).toBe(true);
+        if (!afterCorrA.ok) return;
+        const parsedCorrA = TaxReturnInputSchema.parse(afterCorrA.input);
+        const corrPolA = makeNativeMonthly("MKT-AK", "POL-A", fullYearMonths(pBNext, slcsp, aB), { corrected: true });
+        const oracleCorrA = TaxReturnInputSchema.parse({
+          ...singleBatchDraft([corrPolA, polB], w2Override),
+          form8962: { ...singleBatchDraft([corrPolA, polB], w2Override).form8962!, familySize: 3, region: "alaska" },
+        });
+        expect(parsedCorrA.form1095As).toHaveLength(2);
+        expect(parsedCorrA.form8962?.months).toEqual(oracleCorrA.form8962?.months);
+        expect(calculateReturn(parsedCorrA).federal.totalTaxCents).toBe(calculateReturn(oracleCorrA).federal.totalTaxCents);
+
         const removeA = parseOperations([{ op: "remove", collection: "form1095As", id: polAId }]);
         expect(removeA.ok).toBe(true);
         if (!removeA.ok) return;
