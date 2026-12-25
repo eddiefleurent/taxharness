@@ -267,11 +267,8 @@ export function parseCapitalLotRow(
     const boxTerm = box ? ("ABCGHI".includes(box) ? "short" : "long") : undefined;
     const rawTerm = cell(cols.term);
     const explicitTerm = parseHoldingPeriod(rawTerm);
-    const inheritedTermConflict = Boolean(boxTerm && explicitTerm && boxTerm !== explicitTerm && isInheritedDate(rawTerm));
-    if (boxTerm && explicitTerm && boxTerm !== explicitTerm && !inheritedTermConflict) {
-      throw new Error("Reporting box conflicts with the holding period");
-    }
-    if (inheritedTermConflict) {
+    if (boxTerm && explicitTerm && boxTerm !== explicitTerm) {
+      if (!isInheritedDate(rawTerm)) throw new Error("Reporting box conflicts with the holding period");
       warnings.push(
         `${rowLabel}: inherited holding period conflicts with Form 8949 box ${box}; uses short term from box ${box}, verify against Form 1099-B before filing`,
       );
