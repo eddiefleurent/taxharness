@@ -3,19 +3,36 @@ import { calculateReturn } from "../../src/tax/engine.ts";
 
 function engine(vector, active, paid) {
   const { resident, nonresident, mode, double, explicit } = vector;
-  const source = 5_500_100;
+  const isWa = nonresident === "WA";
+  const source = isWa ? 40_000_000 : 5_500_100;
   const result = calculateReturn({
     taxYear: 2025,
     filingStatus: "single",
     state: resident,
     roundingMode: mode,
+    ...(isWa ? { waCapitalGainsConfirmed: true } : {}),
     w2s: [{ id: "w", employer: "Synthetic", owner: "primary", state: resident, box1WagesCents: 10_000_000, box2FedWithheldCents: 0 }],
+    ...(isWa
+      ? {
+          capitalLots: [
+            {
+              id: "wa-lt",
+              source: "1099-b",
+              broker: "Broker",
+              description: "WA tangible capital asset",
+              term: "long",
+              proceedsCents: source,
+              costBasisCents: 0,
+            },
+          ],
+        }
+      : {}),
     partYearStates: [
       { state: resident, residency: "full_year" },
       {
         state: nonresident,
         residency: "nonresident",
-        stateSourceIncomeCents: source,
+        ...(isWa ? { stateSourceLongTermCapitalGainCents: source } : { stateSourceIncomeCents: source }),
         doubleTaxedIncomeCents: active ? double : 0,
         ...(!active || explicit ? { actualOtherStateTaxPaidCents: paid } : {}),
       },
@@ -24,6 +41,9 @@ function engine(vector, active, paid) {
   const r = result.stateReturns?.find((row) => row.code === resident);
   const n = result.stateReturns?.find((row) => row.code === nonresident);
   if (r?.status !== "calculated" || n?.status !== "calculated") throw new Error(`Uncalculated OSTC pair: ${JSON.stringify(vector)}`);
+  if (isWa && n.ostcEligibleTaxCents !== 0) {
+    throw new Error(`WA ostcEligibleTaxCents must be 0, got ${n.ostcEligibleTaxCents}`);
+  }
   return { r, n, agi: result.federal.agiCents, source };
 }
 

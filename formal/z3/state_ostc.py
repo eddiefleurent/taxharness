@@ -1,16 +1,17 @@
-"""One ordinary resident claimant and one nonresident source: NC/SC, PA/NY, WI/NY.
+"""One ordinary resident claimant and one nonresident source: NC/SC, PA/NY, WI/NY, CA/WA.
 
 The proof starts at the worksheet-cap seam, not at the gross-income or
 state-tax computation. Real return facts and independent cap arithmetic
-feed the same allocation AST during replay. No reverse-credit/border
-exceptions or other state credits are represented.
+feed the same allocation AST during replay, including WA's excise-only
+exclusion under Quinn v. State (EXCISE_ONLY_OSTC_EXCLUDED_SOURCES). No
+reverse-credit/border exceptions or other state credits are represented.
 """
 
 import json
 import subprocess
 from pathlib import Path
 
-from z3 import And, Ints, IntVal, Not, Or
+from z3 import And, If, Ints, IntVal, Not, Or
 
 from state_anchor_definitions import STATE_OSTC_ANCHORS
 from anchors import AnchorDrift, check_snippets
@@ -20,9 +21,10 @@ from common import (
 )
 
 
-def _allocation(res, nr, res_cap, other_cap, paid, mutant=None):
+def _allocation(res, nr, res_cap, other_cap, paid, excise_excluded=IntVal(0), mutant=None):
     # With one pair both ledgers are initially the full respective tax.
-    credit = _max0(_min2(_min2(res if mutant == 'resident' else res_cap, paid if mutant == 'other' else other_cap), _min2(res, paid)))
+    raw_credit = _max0(_min2(_min2(res if mutant == 'resident' else res_cap, paid if mutant == 'other' else other_cap), _min2(res, paid)))
+    credit = If(And(excise_excluded == 1, mutant != 'excise'), IntVal(0), raw_credit)
     return dict(credit=credit, residentNet=res - credit, nonresidentNet=nr,
                 combined=res + nr - credit)
 
@@ -39,12 +41,17 @@ def prove_state_ostc():
                    model["combined"] >= res, model["combined"] >= source_tax,
                    model["residentNet"] + model["nonresidentNet"] + credit == res + source_tax,
                    Or(credit == res, credit == paid, credit == resident_cap, credit == other_cap))
+    def excise_law(model):
+        return And(model["credit"] == 0, model["residentNet"] == res,
+                   model["nonresidentNet"] == nr, model["combined"] == res + nr)
     inputs = (res, nr, resident_cap, other_cap, paid)
     nonnegative = [x >= 0 for x in inputs]
     domain = [*nonnegative, paid <= nr]
     prove("two-state OSTC cap and conservation", [*domain, Not(law(_allocation(*inputs)))])
     prove("two-state OSTC conservation on evidenced-paid basis",
           [*nonnegative, Not(law(_allocation(res, paid, resident_cap, other_cap, paid), paid))])
+    prove("two-state OSTC excise-only source exclusion",
+          [*nonnegative, Not(excise_law(_allocation(*inputs, excise_excluded=IntVal(1))))])
     expect_counterexample("OSTC omits resident worksheet cap",
                           [*domain, res == 200, nr == 150, resident_cap == 50, other_cap == 150, paid == nr,
                            Not(law(_allocation(*inputs, mutant="resident")))])
@@ -53,6 +60,9 @@ def prove_state_ostc():
     expect_counterexample("OSTC omits prorated other-state cap",
                           [*domain, paid == nr, other_cap > 0, other_cap < paid,
                            resident_cap > other_cap, res > other_cap, Not(law(_allocation(*inputs, mutant="other")))])
+    expect_counterexample("OSTC ignores excise-only source exclusion",
+                          [*domain, res > 0, nr > 0, paid > 0, resident_cap > 0, other_cap > 0,
+                           Not(excise_law(_allocation(*inputs, excise_excluded=IntVal(1), mutant="excise")))])
 
 
 def _share(amount, double, income, mode, scaled=False):
@@ -70,6 +80,7 @@ def _share(amount, double, income, mode, scaled=False):
 def _expected(row, mutant=None):
     res, nr, income, taxable, source = (row[k] for k in ("res", "nr", "income", "taxable", "source"))
     double, mode, state, paid = (row[k] for k in ("double", "mode", "resident", "paid"))
+    excise_excluded = IntVal(1 if row["nonresident"] == "WA" else 0)
     if not 0 <= paid <= nr:
         raise CheckError(3, "OSTC replay outside paid <= modeled nonresident liability domain")
     if state == "PA":
@@ -79,7 +90,8 @@ def _expected(row, mutant=None):
     other_cap = (_share(paid, double, source, mode, scaled=True) if state == "WI" else IntVal(paid))
     if not row["explicit"]:
         other_cap = _share(nr, double, source, mode, scaled=(state == "WI"))
-    fields = _allocation(IntVal(res), IntVal(nr), resident_cap, other_cap, IntVal(paid), mutant=mutant)
+    fields = _allocation(IntVal(res), IntVal(nr), resident_cap, other_cap, IntVal(paid),
+                         excise_excluded=excise_excluded, mutant=mutant)
     values = concrete_values(fields)
     if values["credit"]:
         values.update(concrete_values(dict(residentCap=resident_cap, otherCap=other_cap)))
@@ -104,12 +116,16 @@ def replay_state_ostc():
         for mode in ROUNDING_MODES
         for d, e, f in ((0, True, 2), (450_050, True, 2), (1_250_049, True, 1),
                         (3_000_000, False, 1), (5_500_100, False, 1), (5_500_100, True, 8))
+    ] + [
+        dict(resident="CA", nonresident="WA", mode=mode, double=d, explicit=e, fraction=1)
+        for mode in ROUNDING_MODES
+        for d, e in ((40_000_000, True), (40_000_000, False))
     ]
     facts = _bun(dict(op="facts", vectors=vectors))
     if len(facts) != len(vectors):
         raise CheckError(3, "OSTC incomplete facts")
     rows = [dict(vector=vector, expected=_expected(fact)) for vector, fact in zip(vectors, facts, strict=True)]
-    for mutant in ("resident", "other"):
+    for mutant in ("resident", "other", "excise"):
         if not any(_expected(fact, mutant)["credit"] != row["expected"]["credit"]
                    for fact, row in zip(facts, rows, strict=True)):
             raise CheckError(3, f"OSTC replay does not distinguish {mutant} cap mutant")
