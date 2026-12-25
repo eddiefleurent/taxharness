@@ -16,7 +16,7 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
 const at = (path: string) => join(root, path);
 
 function childEnv(): NodeJS.ProcessEnv {
-  return {
+  const env: NodeJS.ProcessEnv = {
     ...process.env,
     TAXHARNESS_FAIL_ON_STDERR: "1",
     TAXHARNESS_TEST_NOCACHE: "0",
@@ -26,6 +26,9 @@ function childEnv(): NodeJS.ProcessEnv {
     CLAUDECODE: undefined,
     REPL_ID: undefined,
   };
+  delete env.TAXHARNESS_TEST_CACHE_MODE;
+  delete env.TAXHARNESS_FORMAL_CACHE_MODE;
+  return env;
 }
 
 async function invoke(files: string[], extraEnv: NodeJS.ProcessEnv = {}) {

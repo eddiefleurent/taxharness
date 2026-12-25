@@ -252,7 +252,9 @@ describe("CI workflow structure: build split, single Bun-cache saver, and Vitest
     expect(cacheStep, "unit test cache step missing").not.toBeUndefined();
     expect(cacheStep?.if).toBeUndefined();
     expect(cacheStep?.with?.path).toBe("~/.cache/taxharness-tests");
-    expect(String(cacheStep?.with?.key)).toContain("hashFiles(");
+    const unitCacheKey = String(cacheStep?.with?.key ?? "");
+    expect(unitCacheKey).toContain("hashFiles(");
+    expect(unitCacheKey.endsWith("-$" + "{{ github.run_id }}-$" + "{{ github.run_attempt }}")).toBe(true);
     const popplerUnit = unitSteps.find((step) => step.name === "Install Poppler for the offline return lab");
     expect(popplerUnit?.run).toContain("tests/isolated/parsers.test.ts");
     expect(popplerUnit?.run).toContain("shardTestFiles");
@@ -265,6 +267,18 @@ describe("CI workflow structure: build split, single Bun-cache saver, and Vitest
     expect(prTestCache?.uses).toContain(`actions/cache${CACHE_PIN}`);
     expect(prTestCache?.with?.path).toBe("~/.cache/taxharness-tests");
     expect(String(prTestCache?.with?.["restore-keys"] ?? "")).toContain("test-cache-shard-1-");
+    for (const shard of [2, 3, 4]) {
+      const restoreStep = prSteps.find((step) => step.name === `Restore main test verdict shard ${shard}`);
+      expect(restoreStep, `pr-check shard ${shard} restore step missing`).not.toBeUndefined();
+      const basePrefix = String(restoreStep?.with?.key ?? "");
+      expect(basePrefix).toContain(`test-cache-shard-${shard}-`);
+      expect(basePrefix).toContain("hashFiles(");
+      const restoreLines = String(restoreStep?.with?.["restore-keys"] ?? "")
+        .trim()
+        .split("\n");
+      expect(restoreLines[0]).toBe(`${basePrefix}-`);
+      expect(restoreLines[1]).toBe(`test-cache-shard-${shard}-` + "$" + "{{ runner.os }}-");
+    }
     const prPoppler = prSteps.find((step) => step.name === "Install Poppler for the offline return lab");
     expect(prPoppler?.if).toBe("$" + "{{ startsWith(matrix.lane, 'tests:') }}");
     expect(prPoppler?.run).toContain("tests/isolated/parsers.test.ts");
@@ -464,9 +478,6 @@ describe("CI workflow invariants: concurrency, dead plumbing removed, and formal
 
   it("caches and fetches all configured multi-year form manifests in CI and skips fetch-forms on exact cache hits", () => {
     const ci = workflowJobs(".github/workflows/ci.yml");
-    const ciRaw = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8");
-    expect(ciRaw).not.toContain("github.run_id");
-    expect(ciRaw).not.toContain("github.run_attempt");
     for (const jobId of ["pr-check", "build", "unit-and-acroform", "export-gates", "e2e-browser"]) {
       const steps = jobSteps(ci, jobId);
       const cacheStep = steps.find((step) => step.uses?.startsWith("actions/cache") && step.with?.path === "assets/forms");
@@ -475,6 +486,8 @@ describe("CI workflow invariants: concurrency, dead plumbing removed, and formal
       const key = String(cacheStep?.with?.key ?? "");
       expect(key).toContain("config/forms-*.manifest.json");
       expect(key).toContain("scripts/dev/forms-*.sha256");
+      expect(key).not.toContain("github.run_id");
+      expect(key).not.toContain("github.run_attempt");
       const fetchStep = steps.find((step) => step.name === "Fetch IRS form templates");
       expect(fetchStep?.if).toContain("steps.irs-forms-cache.outputs.cache-hit != 'true'");
       expect(fetchStep?.env?.REPAIR_CACHED_FORMS).toBe("1");

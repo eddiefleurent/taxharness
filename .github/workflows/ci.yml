@@ -207,6 +207,7 @@ jobs:
           key: test-cache-pr-${{ matrix.lane }}-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'package.json', 'tsconfig.json', 'vitest*.ts', 'config/**', 'src/**', 'scripts/**', 'tests/**', 'formal/**') }}
           restore-keys: |
             test-cache-pr-${{ matrix.lane }}-${{ runner.os }}-
+            test-cache-shard-1-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'package.json', 'tsconfig.json', 'vitest*.ts', 'config/**', 'src/**', 'scripts/**', 'tests/**', 'formal/**') }}-
             test-cache-shard-1-${{ runner.os }}-
             test-cache-shard-2-${{ runner.os }}-
             test-cache-shard-3-${{ runner.os }}-
@@ -219,6 +220,7 @@ jobs:
           path: ~/.cache/taxharness-tests
           key: test-cache-shard-2-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'package.json', 'tsconfig.json', 'vitest*.ts', 'config/**', 'src/**', 'scripts/**', 'tests/**', 'formal/**') }}
           restore-keys: |
+            test-cache-shard-2-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'package.json', 'tsconfig.json', 'vitest*.ts', 'config/**', 'src/**', 'scripts/**', 'tests/**', 'formal/**') }}-
             test-cache-shard-2-${{ runner.os }}-
 
       - name: Restore main test verdict shard 3
@@ -228,6 +230,7 @@ jobs:
           path: ~/.cache/taxharness-tests
           key: test-cache-shard-3-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'package.json', 'tsconfig.json', 'vitest*.ts', 'config/**', 'src/**', 'scripts/**', 'tests/**', 'formal/**') }}
           restore-keys: |
+            test-cache-shard-3-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'package.json', 'tsconfig.json', 'vitest*.ts', 'config/**', 'src/**', 'scripts/**', 'tests/**', 'formal/**') }}-
             test-cache-shard-3-${{ runner.os }}-
 
       - name: Restore main test verdict shard 4
@@ -237,6 +240,7 @@ jobs:
           path: ~/.cache/taxharness-tests
           key: test-cache-shard-4-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'package.json', 'tsconfig.json', 'vitest*.ts', 'config/**', 'src/**', 'scripts/**', 'tests/**', 'formal/**') }}
           restore-keys: |
+            test-cache-shard-4-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'package.json', 'tsconfig.json', 'vitest*.ts', 'config/**', 'src/**', 'scripts/**', 'tests/**', 'formal/**') }}-
             test-cache-shard-4-${{ runner.os }}-
 
       - name: Detect agent-browser plan for E2E cache
@@ -500,7 +504,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/taxharness-tests
-          key: test-cache-shard-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'package.json', 'tsconfig.json', 'vitest*.ts', 'config/**', 'src/**', 'scripts/**', 'tests/**', 'formal/**') }}
+          key: test-cache-shard-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'package.json', 'tsconfig.json', 'vitest*.ts', 'config/**', 'src/**', 'scripts/**', 'tests/**', 'formal/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       # run-tests-cached.ts deterministically partitions test files across the 4 shards
       # before cache filtering, so each file belongs to exactly one shard across the matrix.
