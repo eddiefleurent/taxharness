@@ -169,4 +169,38 @@ describe("Form 5329 and Form 8915-F measure only distributions included in incom
     expect(mapped.text[FORM_8915F_FIELDS.line2ColB]).toBe("4,000.00");
     expect(mapped.text[FORM_8915F_FIELDS.line11PlanCurrentYear]).toBe("1,333.33");
   });
+
+  it("property: Form 8915-F line 7 reports only the included income above the disaster limit", () => {
+    runProperty({
+      name: "line 7 leaves out officer premiums",
+      runs: 60,
+      baseSeed: 89157,
+      generate: (rng) => ({ includedDollars: rng.int(1, 40_000), premiumDollars: rng.int(1, 3_000), age: rng.pick([45, 62]) }),
+      check: ({ includedDollars, premiumDollars, age }) => {
+        const grossCents = (includedDollars + premiumDollars) * 100;
+        const input = TaxReturnInputSchema.parse({
+          taxYear: 2025,
+          filingStatus: "single",
+          primaryAge: age,
+          form1099Rs: [
+            {
+              id: "storm",
+              payer: "Fire Pension",
+              box1GrossDistributionCents: grossCents,
+              box2aTaxableAmountCents: grossCents,
+              box7DistributionCode: age < 59 ? "1" : "7",
+              qualifiedDisasterRecoveryDistribution: true,
+              disasterId: "DR-1",
+              retiredPublicSafetyOfficer: true,
+              publicSafetyHealthInsurancePremiumsCents: premiumDollars * 100,
+            },
+          ],
+        });
+        const mapped = mapForm8915FFields(input, calculateReturn(input));
+        const excessDollars = includedDollars > 22_000 ? includedDollars - 22_000 : 0;
+        const printed = (mapped.text[FORM_8915F_FIELDS.line7TaxableExcess] ?? "0").replaceAll(",", "");
+        expect(Number(printed)).toBe(excessDollars);
+      },
+    });
+  });
 });

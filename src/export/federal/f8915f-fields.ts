@@ -202,6 +202,7 @@ function mapOwner8915F(owner: "primary" | "spouse", input: TaxReturnInput, resul
   let iraDeferredCents = 0;
   let iraForm8606EligibleCents = 0;
   let iraNon8606EligibleCents = 0;
+  let line7Cents = 0;
 
   for (const form of activeForms) {
     const breakdown = partOne.byFormId[form.id];
@@ -209,6 +210,7 @@ function mapOwner8915F(owner: "primary" | "spouse", input: TaxReturnInput, resul
     const eligible = breakdown.excludedCents;
     const available = Math.max(breakdown.earlyTaxableCents, eligible);
     const deferred = breakdown.disasterDeferredIncomeCents;
+    line7Cents = sumSafeCents([line7Cents, breakdown.disasterExcessTaxableCents ?? 0]);
     if (!isIraDistribution(form)) {
       nonIraColACents = sumSafeCents([nonIraColACents, available]);
       nonIraColBCents = sumSafeCents([nonIraColBCents, eligible]);
@@ -238,7 +240,6 @@ function mapOwner8915F(owner: "primary" | "spouse", input: TaxReturnInput, resul
 
   const line5bColACents = sumSafeCents([nonIraColACents, tradIraColACents, rothIraColACents]);
   const line6Cents = sumSafeCents([nonIraColBCents, tradIraColBCents, rothIraColBCents]);
-  const line7Cents = positive(sumSafeCents([line5bColACents, -line6Cents]));
   out.amount(F.line5bColA, line5bColACents);
   out.amount(F.line5bColB, line6Cents);
   out.amount(F.line6TotalQualified, line6Cents);

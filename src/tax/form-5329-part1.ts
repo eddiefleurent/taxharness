@@ -189,7 +189,8 @@ export function evaluateOwnerPartOne(
           message: `${ownerPrefix} (${form.payer}): qualified disaster recovery distribution of ${formatUsd(eligible)} is reported on Form 8915-F, not Form 5329 line 2.`,
         });
       }
-      const subjectToTax = early ? Math.max(0, sumSafeCents([formTaxable, -eligible])) : 0;
+      const excessTaxable = Math.max(0, sumSafeCents([formTaxable, -eligible]));
+      const subjectToTax = early ? excessTaxable : 0;
       const formPenalty = isSimple ? applyRationalRate(subjectToTax, 1n, 4n) : applyRationalRate(subjectToTax, 1n, 10n);
       if (eligible > 0 || subjectToTax > 0) {
         (isSimple ? simpleParts : tenParts).push(subjectToTax);
@@ -200,6 +201,7 @@ export function evaluateOwnerPartOne(
           subjectToTaxCents: subjectToTax,
           penaltyCents: formPenalty,
           disasterDeferredIncomeCents: formDeferred,
+          disasterExcessTaxableCents: excessTaxable,
         };
       }
       continue;
