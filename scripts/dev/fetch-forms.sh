@@ -92,7 +92,7 @@ try_download() {
   local name="$3"
   local expected_year="${4:-${TAX_YEAR}}"
   rm -f "${dest}.tmp"
-  if ! curl -fsSL -A "${USER_AGENT}" "${url}" -o "${dest}.tmp"; then
+  if ! curl -fsSL --retry 2 --retry-max-time 20 -A "${USER_AGENT}" "${url}" -o "${dest}.tmp"; then
     rm -f "${dest}.tmp"
     return 1
   fi
@@ -196,7 +196,7 @@ fetch_continuous_use_irs_form() {
   local current_url="https://www.irs.gov/pub/irs-pdf/${name}"
   echo "Downloading ${current_url} -> ${dest}"
   rm -f "${dest}.tmp"
-  if ! curl -fsSL -A "${USER_AGENT}" "${current_url}" -o "${dest}.tmp"; then
+  if ! curl -fsSL --retry 2 --retry-max-time 20 -A "${USER_AGENT}" "${current_url}" -o "${dest}.tmp"; then
     rm -f "${dest}.tmp"
     echo "Error: could not download continuous-use form ${name}" >&2
     exit 1
