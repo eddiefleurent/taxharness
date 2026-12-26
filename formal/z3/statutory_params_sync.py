@@ -15,6 +15,8 @@ YEARS = (2022, 2023, 2024, 2025, 2026)
 DEPENDENT_FLOOR = {2022: 1_150, 2023: 1_250, 2024: 1_300, 2025: 1_350, 2026: 1_350}
 DEPENDENT_ADDON = {2022: 400, 2023: 400, 2024: 450, 2025: 450, 2026: 450}
 REFUNDABLE_CHILD = {2022: 1_500, 2023: 1_600, 2024: 1_700, 2025: 1_700, 2026: 1_700}
+KIDDIE_THRESHOLD = {2022: 2_300, 2023: 2_500, 2024: 2_600, 2025: 2_700, 2026: 2_700}
+OTHER_BUSINESS_LOSS = {2022: 270_000, 2023: 289_000, 2024: 305_000, 2025: 313_000, 2026: 256_000}
 JOINT_BUSINESS_LOSS = {2022: 540_000, 2023: 578_000, 2024: 610_000, 2025: 626_000, 2026: 512_000}
 QBI_JOINT = {2022: 340_100, 2023: 364_200, 2024: 383_900, 2025: 394_600, 2026: 403_500}
 QBI_OTHER = {2022: 170_050, 2023: 182_100, 2024: 191_950, 2025: 197_300, 2026: 201_750}
@@ -34,45 +36,45 @@ def filing(status: str, surviving: bool = False) -> dict:
     }
 
 
-def halved_if_separate(who, joint_amount: int, *, unhalved: bool = False):
-    """Limits the Code sets at one-half for a married individual filing separately."""
-    return dollars(joint_amount) if unhalved else If(who["separate"], dollars(joint_amount) / 2, dollars(joint_amount))
+def by_return(who, shared: int, separate: int, *, ignore_separate: bool = False):
+    """A printed limit and the printed amount for a married individual filing separately."""
+    return dollars(shared) if ignore_separate else If(who["separate"], dollars(separate), dollars(shared))
 
 
 def surtax_threshold(who, *, surviving_as_joint: bool):
     """IRC 1411(b) puts a surviving spouse at the joint $250,000. IRC 3101(b)(2) does not."""
     joint = Or(who["joint"], And(who["surviving"], surviving_as_joint))
-    return If(joint, dollars(250_000), If(who["separate"], dollars(250_000) / 2, dollars(200_000)))
+    return If(joint, dollars(250_000), by_return(who, 200_000, 125_000))
 
 
 def rental_allowance(who):
-    """IRC 469(i): 50 cents per dollar of MAGI over $100,000, all halved on a separate return living apart."""
-    most, start = halved_if_separate(who, 25_000), halved_if_separate(who, 100_000)
+    """IRC 469(i): 50 cents per dollar of MAGI over $100,000, or over $50,000 on a separate return living apart."""
+    most, start = by_return(who, 25_000, 12_500), by_return(who, 100_000, 50_000)
     return {"maximumCents": most, "zeroAtMagiCents": start + 2 * most, "requiresLivingApart": who["separate"]}
 
 
 def elderly_credit(who):
     """IRC 22(c)(2) initial amounts and IRC 22(d) adjusted gross income limits."""
     return {
-        "initialCents": If(who["separate"], dollars(3_750), dollars(5_000)),
-        "bothInitialCents": If(who["joint"], dollars(7_500), If(who["separate"], dollars(3_750), dollars(5_000))),
-        "agiLimitCents": If(who["joint"], dollars(10_000), If(who["separate"], dollars(5_000), dollars(7_500))),
+        "initialCents": by_return(who, 5_000, 3_750),
+        "bothInitialCents": If(who["joint"], dollars(7_500), by_return(who, 5_000, 3_750)),
+        "agiLimitCents": If(who["joint"], dollars(10_000), by_return(who, 7_500, 5_000)),
         "requiresLivingApart": who["separate"],
     }
 
 
 def status_limits(who) -> dict:
     """Limits that depend only on filing status, each from its own Code section."""
-    individual_home, joint_home = dollars(250_000), 2 * dollars(250_000)
+    individual_home, joint_home = dollars(250_000), dollars(500_000)
     return {
-        "capitalLossDeductionLimitCents": halved_if_separate(who, 3_000),
+        "capitalLossDeductionLimitCents": by_return(who, 3_000, 1_500),
         "niitThresholdCents": surtax_threshold(who, surviving_as_joint=True),
         "additionalMedicareThresholdCents": surtax_threshold(who, surviving_as_joint=False),
         "directForeignTaxCreditCapCents": If(who["joint"], dollars(600), dollars(300)),
         "dependentCreditsPhaseoutThresholdCents": If(who["joint"], dollars(400_000), dollars(200_000)),
-        "form2210HighIncomeAgiThresholdCents": halved_if_separate(who, 150_000),
-        "mortgageDebtLimitCents": halved_if_separate(who, 750_000),
-        "mortgageGrandfatheredDebtLimitCents": halved_if_separate(who, 1_000_000),
+        "form2210HighIncomeAgiThresholdCents": by_return(who, 150_000, 75_000),
+        "mortgageDebtLimitCents": by_return(who, 750_000, 375_000),
+        "mortgageGrandfatheredDebtLimitCents": by_return(who, 1_000_000, 500_000),
         "homeSaleExclusionMaxCents": If(who["joint"], joint_home, individual_home),
         "homeSaleExclusionSingleCapCents": individual_home,
         "homeSaleExclusionJointCapCents": joint_home,
@@ -93,14 +95,13 @@ def status_flags(who) -> dict:
 
 
 def year_amounts(year: int, who) -> dict:
-    """Indexed amounts whose joint figure is fixed by statute at twice the other returns' figure."""
-    joint_loss = dollars(JOINT_BUSINESS_LOSS[year])
-    band = dollars(75_000 if year >= 2026 else 50_000)
-    other = If(who["separate"], dollars(QBI_SEPARATE_2026), dollars(QBI_OTHER[year])) if year == 2026 else dollars(QBI_OTHER[year])
+    """Each column as printed in that year's revenue procedure or in IRC 199A(b)(3)(B) and (d)(3)."""
+    joint_band, other_band = (150_000, 75_000) if year >= 2026 else (100_000, 50_000)
+    other = by_return(who, QBI_OTHER[year], QBI_SEPARATE_2026 if year == 2026 else QBI_OTHER[year])
     return {
-        "excessBusinessLossThresholdCents": If(who["joint"], joint_loss, joint_loss / 2),
+        "excessBusinessLossThresholdCents": If(who["joint"], dollars(JOINT_BUSINESS_LOSS[year]), dollars(OTHER_BUSINESS_LOSS[year])),
         "qbiThresholdCents": If(who["joint"], dollars(QBI_JOINT[year]), other),
-        "qbiPhaseInRangeCents": If(who["joint"], 2 * band, band),
+        "qbiPhaseInRangeCents": If(who["joint"], dollars(joint_band), dollars(other_band)),
     }
 
 
@@ -157,7 +158,7 @@ def prove_status_limits() -> None:
     one_status = [Not(And(who["joint"], who["surviving"])), Not(And(who["separate"], Or(who["joint"], who["surviving"])))]
     limits = status_limits(who)
     rental, elderly = limits["passiveRentalAllowance"], limits["scheduleR"]
-    prove("a separate return never gets more than half of a joint return's shared limits", [*one_status, who["separate"], Not(And(
+    prove("printed separate-return limits are exactly half of the joint limits the Code tells them to halve", [*one_status, who["separate"], Not(And(
         2 * limits["capitalLossDeductionLimitCents"] == dollars(3_000), 2 * limits["mortgageDebtLimitCents"] == dollars(750_000),
         2 * limits["mortgageGrandfatheredDebtLimitCents"] == dollars(1_000_000), 2 * rental["maximumCents"] == dollars(25_000),
         2 * rental["zeroAtMagiCents"] == dollars(150_000), 2 * limits["niitThresholdCents"] == dollars(250_000),
@@ -172,7 +173,7 @@ def prove_status_limits() -> None:
     remaining = rental["maximumCents"] - (magi - (rental["zeroAtMagiCents"] - 2 * rental["maximumCents"])) / 2
     prove("the rental allowance is gone exactly at its MAGI ceiling", [*one_status, magi == rental["zeroAtMagiCents"], remaining != 0])
     expect_counterexample("a separate return given the full shared limit", [
-        *one_status, halved_if_separate(who, 3_000, unhalved=True) != limits["capitalLossDeductionLimitCents"],
+        *one_status, by_return(who, 3_000, 1_500, ignore_separate=True) != limits["capitalLossDeductionLimitCents"],
     ])
     expect_counterexample("a surviving spouse treated as a joint filer for Additional Medicare Tax", [
         *one_status, surtax_threshold(who, surviving_as_joint=True) != limits["additionalMedicareThresholdCents"],
@@ -194,13 +195,15 @@ def prove_year_amounts() -> None:
     who = {key: Bool(f"sp_{key}") for key in ("joint", "surviving", "separate")}
     for year in YEARS:
         amounts = year_amounts(year, who)
-        prove(f"{year} joint business loss and QBI bands are at least twice an unmarried return's", [
+        prove(f"{year} printed joint business loss and QBI amounts are twice an unmarried return's", [
             Not(who["separate"]), Not(And(
                 Implies(who["joint"], amounts["excessBusinessLossThresholdCents"] == dollars(JOINT_BUSINESS_LOSS[year])),
                 Implies(Not(who["joint"]), 2 * amounts["excessBusinessLossThresholdCents"] == dollars(JOINT_BUSINESS_LOSS[year])),
                 Implies(Not(who["joint"]), 2 * amounts["qbiThresholdCents"] == dollars(QBI_JOINT[year])),
             )),
         ])
+    for year in YEARS:
+        prove(f"{year} printed child tax threshold is twice the IRC 1(g)(4) base", [dollars(KIDDIE_THRESHOLD[year]) != 2 * dollars(DEPENDENT_FLOOR[year])])
 
 
 def proof():
@@ -267,8 +270,7 @@ def expected(case):
         shared = shared_amounts(case["year"])
         return {"taxYear": case["year"], **{key: shared[key] for key in case["keys"]}, "thresholds": thresholds}
     if kind == "childTax":
-        base = dollars(DEPENDENT_FLOOR[case["year"]])
-        return concrete({"baseAmountCents": base, "secondThresholdCents": 2 * base})
+        return concrete({"baseAmountCents": dollars(DEPENDENT_FLOOR[case["year"]]), "secondThresholdCents": dollars(KIDDIE_THRESHOLD[case["year"]])})
     if kind == "years":
         return {str(year): year * case["scale"] for year in YEARS}
     if kind == "nonJoint":
