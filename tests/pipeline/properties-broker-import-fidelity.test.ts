@@ -3,6 +3,7 @@ import { expect, it } from "vitest";
 import { parseCapitalCsv } from "../../src/parsers/broker-csv.js";
 import type { IncomeIdentity } from "../../src/parsers/income-identity.js";
 import { ingestDocuments } from "../../src/pipeline/ingest.js";
+import { mergeDraftBatch } from "../../src/pipeline/return-merge.js";
 import { xlsxDoc } from "../helpers/dedup-upload-fixtures.js";
 import { makeXlsx } from "../helpers/excel-fixtures.js";
 
@@ -130,3 +131,69 @@ it.each(["Account,Account Number", "Account,Account No", "Account,Client Account
     );
   },
 );
+
+const placeholders = fc.constantFrom("—", "–", "-", "−", "―", "??", "N/A", "none", "unknown", "redacted", "missing", "unassigned");
+
+const imported = (headers: string, id: string, count: number, name: string) =>
+  ingestDocuments([csv(headers, id, count, name)], "csv", 2025, offline);
+
+function restore(saved: Awaited<ReturnType<typeof imported>>, next: Awaited<ReturnType<typeof imported>>) {
+  return mergeDraftBatch({ taxInput: saved.taxInput, audit: [], importWarnings: [], totalCostUsd: 0 }, { taxInput: next.taxInput });
+}
+
+it("never collapses two accounts that share a placeholder account number", async () => {
+  await fc.assert(
+    fc.asyncProperty(placeholders, copies, copies, async (placeholder, a, b) => {
+      const docs = [
+        csv("Account,Account Number", placeholder, a, "Personal"),
+        { ...csv("Account,Account Number", placeholder, b, "Joint"), filename: "joint.csv" },
+      ];
+      const result = await ingestDocuments(docs, "csv", 2025, offline);
+      const lots = result.taxInput.capitalLots ?? [];
+      expect(lots).toHaveLength(a + b);
+      expect(lots.filter((lot) => lot.accountId !== undefined)).toEqual([]);
+      expect(result.duplicatesDropped).toBe(0);
+    }),
+    { numRuns: 30 },
+  );
+});
+
+it("keeps both copies when an already stored account ID is a placeholder", async () => {
+  await fc.assert(
+    fc.asyncProperty(placeholders, copies, async (placeholder, count) => {
+      const parsed = await imported("Account", "", count, "Individual");
+      const lots = (parsed.taxInput.capitalLots ?? []).map((lot) => ({ ...lot, accountId: placeholder }));
+      const saved = { ...parsed, taxInput: { ...parsed.taxInput, capitalLots: lots } };
+      expect(restore(saved, saved).taxInput.capitalLots).toHaveLength(2 * count);
+    }),
+    { numRuns: 20 },
+  );
+});
+
+it("warns about possible overlap between a saved account name and an imported account number", async () => {
+  await fc.assert(
+    fc.asyncProperty(copies, copies, fc.boolean(), async (a, b, numberSavedFirst) => {
+      const named = await imported("Account", "", a, "Individual");
+      const numbered = await imported("Account,Account Number", "U123456", b, "Individual");
+      const merged = numberSavedFirst ? restore(numbered, named) : restore(named, numbered);
+      expect(merged.taxInput.capitalLots).toHaveLength(a + b);
+      const overlap = merged.importWarnings.filter((warning) => /may duplicate/.test(warning.message));
+      expect(overlap).toHaveLength(1);
+      expect(overlap[0]?.message.startsWith(`${Math.min(a, b)} lot(s)`)).toBe(true);
+    }),
+    { numRuns: 20 },
+  );
+});
+
+it("raises no name overlap warning between two numbered accounts", async () => {
+  await fc.assert(
+    fc.asyncProperty(copies, copies, async (a, b) => {
+      const first = await imported("Account,Account Number", "U123456", a, "Individual");
+      const second = await imported("Account,Account Number", "U987654", b, "Individual");
+      const merged = restore(first, second);
+      expect(merged.taxInput.capitalLots).toHaveLength(a + b);
+      expect(merged.importWarnings.filter((warning) => /may duplicate/.test(warning.message))).toEqual([]);
+    }),
+    { numRuns: 10 },
+  );
+});

@@ -26,6 +26,7 @@ import {
 import { createConsolidatedCsvAccumulator, isConsolidated1099Csv } from "./broker-csv-consolidated.js";
 import { createIbkrCsvAccumulator, isIbkrMultiSectionCsv } from "./broker-csv-ibkr.js";
 import { parseCapitalCsvStream } from "./broker-csv-stream.js";
+import { parseAccountIdCell } from "./broker-dialect-values.js";
 import {
   BASIS_HEADER_SET,
   columnsFor,
@@ -357,7 +358,7 @@ export function parseCapitalLotRow(
     }
     const symbol = cols.symbol >= 0 ? cleanSymbol(cell(cols.symbol)) : undefined;
     const cusip = cols.cusip >= 0 ? cell(cols.cusip).trim() || undefined : undefined;
-    const accountId = cols.accountId >= 0 ? cell(cols.accountId).trim() || undefined : undefined;
+    const accountId = cols.accountId >= 0 ? parseAccountIdCell(cell(cols.accountId)) : undefined;
     const accountType = cols.accountType >= 0 ? cell(cols.accountType).trim() || undefined : undefined;
     const quantity = cols.quantity >= 0 ? parseQuantity(cell(cols.quantity)) : undefined;
     const boxlessCryptoHistory =

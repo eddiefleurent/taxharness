@@ -12,6 +12,7 @@ import {
 } from "./broker-csv-checks.js";
 import { createConsolidatedWarningTracker, truncateColLabel } from "./broker-csv-consolidated-warnings.js";
 import { ACCOUNT_ID_HEADERS } from "./broker-dialect-headers.js";
+import { parseAccountIdCell } from "./broker-dialect-values.js";
 import {
   type BrokerDialect,
   columnsFor,
@@ -133,7 +134,7 @@ export function createConsolidatedCsvAccumulator(
   const warnedOtherSections = new Set<string>();
 
   const attachIdentity = (record: Form1099Int | Form1099Div, row: string[]): void => {
-    const account = row[colIndex(activeHeaders, ...ACCOUNT_ID_HEADERS, "acctnumber", "account")] ?? "";
+    const account = parseAccountIdCell(row[colIndex(activeHeaders, ...ACCOUNT_ID_HEADERS, "acctnumber", "account")] ?? "") ?? "";
     const year = (row[colIndex(activeHeaders, "taxyear")] ?? "").trim();
     if (year && !/^\d{4}$/.test(year)) return;
     const identity = incomeIdentity(account, resolvePayer(row, activeHeaders, ""), year ? Number(year) : undefined);
