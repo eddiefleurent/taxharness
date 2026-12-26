@@ -12,7 +12,6 @@ import { TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
 import { calculateSocialSecurityBenefits } from "../../src/tax/core/social-security.ts";
 import { calculateForm7203 } from "../../src/tax/form-7203.ts";
 import { calculateForm8396CurrentYear, finalizeForm8396Credit } from "../../src/tax/form-8396.ts";
-import { foreignAssetReporting } from "../../src/tax/foreign-assets.ts";
 import { allocateCentsByBigIntWeights } from "../../src/tax/qbi-shared-deductions.ts";
 import { calculateScheduleR } from "../../src/tax/schedule-r.ts";
 
@@ -132,43 +131,6 @@ function socialSecurityChecks() {
   assertEq(ssa("mfs", 2_400_004, 2_000_000, true).taxableCents, 450_003, "ssa mfs livedApart adjustedBase boundary");
 }
 
-function foreignAssetsChecks() {
-  const mk = (filingStatus, livesAbroad, owner, yearEndValueCents, maxValueCents) =>
-    foreignAssetReporting(
-      TaxReturnInputSchema.parse({
-        taxYear: 2025,
-        filingStatus,
-        foreignAssets: {
-          livesAbroad,
-          assets: [
-            {
-              id: "a1",
-              kind: "financial_account",
-              owner,
-              interest: "financial_interest",
-              countryCode: "GB",
-              yearEndValueCents,
-              maxValueCents,
-            },
-          ],
-        },
-      }),
-      taxParamsFor(2025, filingStatus),
-      false,
-    );
-
-  const domJoint = mk("mfj", false, "joint", 10_000_000, 15_000_000);
-  assertEq(domJoint?.form8938.yearEndThresholdCents, 10_000_000, "f8938 domestic joint yearEnd");
-  assertEq(domJoint?.form8938.anyTimeThresholdCents, 15_000_000, "f8938 domestic joint anyTime");
-  const abrJoint = mk("mfj", true, "joint", 40_000_000, 60_000_000);
-  assertEq(abrJoint?.form8938.yearEndThresholdCents, 40_000_000, "f8938 abroad joint yearEnd");
-  const abrSingle = mk("single", true, "joint", 20_000_000, 30_000_000);
-  assertEq(abrSingle?.form8938.yearEndThresholdCents, 20_000_000, "f8938 abroad single yearEnd");
-  assertEq(abrSingle?.form8938.yearEndValueCents, 20_000_000, "f8938 single joint divisor 1");
-  const abrHoh = mk("hoh", true, "joint", 20_000_000, 30_000_000);
-  assertEq(abrHoh?.form8938.yearEndValueCents, 20_000_000, "f8938 hoh joint divisor 1");
-}
-
 function form7203Checks() {
   const res = calculateForm7203({
     id: "sc1",
@@ -282,7 +244,6 @@ export function runAstMutationChecks10() {
   paramsChecks();
   eicParamsChecks();
   socialSecurityChecks();
-  foreignAssetsChecks();
   form7203Checks();
   form8863And8396AndScheduleRChecks();
   bracketsAndQbiChecks();

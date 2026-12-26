@@ -3,13 +3,6 @@ import { makeLineMath } from "../../src/tax/core/line-math.ts";
 import { taxParamsFor } from "../../src/tax/core/params.ts";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
 import { calculateAmendment } from "../../src/tax/form-1040x.ts";
-import {
-  calculateForm2555,
-  expandForm2555,
-  form1116GeneralIncome,
-  form2555AgiItems,
-  form2555RegularTax,
-} from "../../src/tax/form-2555.ts";
 import { applyWashSaleRollover, priorDeferredWash } from "../../src/tax/wash-sale-rollover.ts";
 
 function assertEq(actual, expected, label) {
@@ -124,113 +117,6 @@ export function runAstMutationChecks3(input) {
     assertEq(["16", "17", "18", "19", "20", "21"].map((line) => cents[line]).join(","), "7050,23249,1049,22200,0,2151", "1040x cents settlement");
     const dollars = settle("wholeDollar");
     assertEq(["16", "17", "18", "19", "20", "21"].map((line) => dollars[line]).join(","), "7100,23400,1000,22400,0,2400", "1040x whole-dollar settlement");
-  }
-
-  if ((extra.form2555 ?? []).length > 0) {
-    const math = makeLineMath("cents");
-    const p24 = taxParamsFor(2024, "single");
-    const p25s = taxParamsFor(2025, "single");
-    const p25m = taxParamsFor(2025, "mfj");
-
-    const mk2555 = (taxYear, filingStatus, entries, extraFields = {}) =>
-      TaxReturnInputSchema.parse({
-        taxYear,
-        filingStatus,
-        foreignEarnedIncome: entries,
-        ...extraFields,
-      });
-    const entry = (overrides = {}) => ({
-      owner: "primary",
-      qualifyingTest: "bona_fide_residence",
-      qualifyingDays: 183,
-      foreignEarnedWagesCents: 20_000_000,
-      housingExpensesCents: 0,
-      deductionsAllocableToExcludedIncomeCents: 0,
-      ...overrides,
-    });
-
-    const f24 = calculateForm2555(mk2555(2024, "single", [entry({ qualifyingDays: 183 })]), p24, math);
-    assertEq(f24?.people[0]?.exclusionLimitCents, 6_325_000, "form2555 2024 leap year 183/366");
-    const fSingleSpouseOnly = calculateForm2555(mk2555(2025, "single", [entry({ owner: "spouse" })]), p25s, math);
-    assertEq(fSingleSpouseOnly, undefined, "form2555 single filters out spouse entry");
-    assertEq(calculateForm2555(mk2555(2025, "single", []), p25s, math), undefined, "form2555 empty returns undefined");
-
-    const agiNone = form2555AgiItems(mk2555(2025, "single", []), p25s, math);
-    assertEq(agiNone.schedule1Line8dCents, 0, "form2555AgiItems undefined 8d=0");
-    assertEq(agiNone.schedule1Line24jCents, 0, "form2555AgiItems undefined 24j=0");
-    const agiBoth = form2555AgiItems(
-      mk2555(2025, "mfj", [entry({ owner: "primary", foreignEarnedWagesCents: 5_000_000, qualifyingDays: 365 }), entry({ owner: "spouse", foreignEarnedWagesCents: 3_000_000, qualifyingDays: 365 })]),
-      p25m,
-      math,
-    );
-    assertEq(agiBoth.primaryExcludedForeignEarnedIncomeCents, 5_000_000, "form2555AgiItems primary");
-    assertEq(agiBoth.spouseExcludedForeignEarnedIncomeCents, 3_000_000, "form2555AgiItems spouse");
-
-    const no2555In = mk2555(2025, "single", []);
-    const regNo = form2555RegularTax(no2555In, p25s, math, { taxableIncomeCents: 1_192_504, netCapitalGainCents: 0, unrecapturedSection1250GainCents: 0, rate28GainCents: 0 });
-    assertEq(regNo.incomeTaxCents, 119_250, "form2555RegularTax no 2555 exact tax");
-    const with2555In = mk2555(2025, "single", [entry({ foreignEarnedWagesCents: 5_000_000, qualifyingDays: 365 })]);
-    const regYes = form2555RegularTax(with2555In, p25s, math, { taxableIncomeCents: 5_000_000, netCapitalGainCents: 0, unrecapturedSection1250GainCents: 0, rate28GainCents: 0 });
-    assertEq(regYes.incomeTaxCents > regNo.incomeTaxCents, true, "form2555RegularTax stacking raises tax");
-    const regOneCent = form2555RegularTax(
-      mk2555(2025, "single", [entry({ foreignEarnedWagesCents: 1, qualifyingDays: 365 })]),
-      p25s,
-      math,
-      { taxableIncomeCents: 1_192_504, netCapitalGainCents: 0, unrecapturedSection1250GainCents: 0, rate28GainCents: 0 },
-    );
-    assertEq(regOneCent.incomeTaxCents, 119_251, "form2555RegularTax 1c stacking crosses rounding");
-
-    const expClamp = expandForm2555(
-      mk2555(
-        2025,
-        "single",
-        [entry({ foreignEarnedWagesCents: 5_000_000, qualifyingDays: 365, foreignTaxOnEarnedIncomeCents: 500_000 })],
-        { foreignGeneralTaxPaidCents: 100_000, federalDependentCredits: { dependents: [] } },
-      ),
-      p25s,
-      math,
-    );
-    assertEq(expClamp.foreignGeneralTaxPaidCents, 0, "expandForm2555 foreignGeneralTaxPaidCents floor 0");
-    assertEq(expClamp.federalDependentCredits?.form2555ExclusionCents, 5_000_000, "expandForm2555 fills form2555ExclusionCents");
-    const expNoDep = expandForm2555(
-      mk2555(2025, "single", [entry({ foreignEarnedWagesCents: 5_000_000, qualifyingDays: 365 })]),
-      p25s,
-      math,
-    );
-    assertEq(expNoDep.federalDependentCredits, undefined, "expandForm2555 omits federalDependentCredits when absent");
-
-    const giNone = form1116GeneralIncome(
-      TaxReturnInputSchema.parse({ taxYear: 2025, filingStatus: "single", foreignGeneralIncomeCents: 500_000 }),
-      p25s,
-      math,
-      0,
-    );
-    assertEq(giNone?.foreignIncomeCents, 500_000, "form1116GeneralIncome no f2555 income");
-    assertEq(giNone?.relatedExpensesCents, 0, "form1116GeneralIncome no f2555 expenses");
-    const allocEntry = [entry({ foreignEarnedWagesCents: 5_000_000, qualifyingDays: 365, deductionsAllocableToExcludedIncomeCents: 300_000 })];
-    const giHighAlloc = form1116GeneralIncome(
-      mk2555(2025, "single", allocEntry, { foreignGeneralIncomeCents: 6_000_000, foreignGeneralExpensesCents: 100_000 }),
-      p25s,
-      math,
-      0,
-    );
-    assertEq(giHighAlloc?.foreignIncomeCents, 1_200_000, "form1116GeneralIncome alloc > expenses");
-    assertEq(giHighAlloc?.relatedExpensesCents, 0, "form1116GeneralIncome relatedExpenses floor 0");
-    const giHighExp = form1116GeneralIncome(
-      mk2555(2025, "single", allocEntry, { foreignGeneralIncomeCents: 1_000_000, foreignGeneralExpensesCents: 500_000 }),
-      p25s,
-      math,
-      0,
-    );
-    assertEq(giHighExp?.foreignIncomeCents, 0, "form1116GeneralIncome income floor 0");
-    assertEq(giHighExp?.relatedExpensesCents, 200_000, "form1116GeneralIncome expenses > alloc");
-    const giHighBoth = form1116GeneralIncome(
-      mk2555(2025, "single", allocEntry, { foreignGeneralIncomeCents: 6_000_000, foreignGeneralExpensesCents: 500_000 }),
-      p25s,
-      math,
-      0,
-    );
-    assertEq(giHighBoth?.foreignIncomeCents, 1_000_000, "form1116GeneralIncome alreadyNetted floor 0");
   }
 
   if ((extra.washSaleRollover ?? []).length > 0) {

@@ -347,8 +347,6 @@ export const EQUIVALENT_MUTANTS_AST: Readonly<Record<string, EquivalenceEntry>> 
     mathEntry("in JavaScript, undefined >= 330 evaluates to false identically to 0 >= 330"),
   ["src/tax/form-2555.ts|form2555RegularTax|const stackingCents = calculateForm2555(input, params, math)?.stackingCents ?? 0;|calculateForm2555(input, params, math)?.stackingCents ?? 0->calculateForm2555(input, params, math)?.stackingCents#1"]:
     mathEntry("in JavaScript, undefined > 0 evaluates to false identically to 0 > 0, taking the same calculateScheduleDTaxWorksheet branch"),
-  ["src/tax/form-2555.ts|form2555RegularTax|return stackingCents > 0|>->>=#1"]:
-    mathEntry("when stackingCents === 0, foreignEarnedIncomeTax computes calculateScheduleDTaxWorksheet(taxable + 0) minus ordinaryIncomeTax(0) = 0, returning identical tax"),
 
   // wash-sale-rollover.ts
   ['src/tax/form-1040x.ts|computeRefundableCredits|(before.irc1341CreditCents ?? 0) > 0 || (after.irc1341?.schedule3Line13zCreditCents ?? 0) > 0 ? "IRC 1341" : "",|before.irc1341CreditCents ?? 0->before.irc1341CreditCents#1']: mathEntry(UNDEF_GT_ZERO),

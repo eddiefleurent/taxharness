@@ -142,6 +142,7 @@ def _ordered_reconcilers() -> dict[str, list[str]]:
             "const housingExclusionCents = p.electHousingExclusion ? employerHousingShareCents : 0;",
             "const deductionBaseCents = selfEmploymentCents > 0 ? sumSafeCents([housingAmountCents, -employerHousingShareCents]) : 0;",
             "const deductionLimitCents = Math.max(0, sumSafeCents([foreignEarnedIncomeCents, -totalExclusionCents]));",
+            "const gainExcessCents = Math.max(0, sumSafeCents([t.netCapitalGainCents, -taxable]));",
             "const incomeTaxCents = Math.max(0, sumSafeCents([line4.incomeTaxCents, -line5]));",
             "grossForeignIncomeCents: sumSafeCents([enteredCents, manualExclusionCents]),",
             "foreignIncomeCents: Math.max(0, sumSafeCents([enteredCents, alreadyNettedCents, -exclusionCents])),",

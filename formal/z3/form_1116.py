@@ -80,9 +80,13 @@ def form_1116_model(
         rate_base = qdcg.get("rateBase", stack_ord)
         ww_15 = _max0(_min2(rate_base + ww_pref, l2) - If(rate_base > l1, rate_base, l1))
         ww_20 = _max0(rate_base + ww_pref - If(rate_base > l2, rate_base, l2))
+        # Form 6251 lines 30 and 33 replace the recomputed groups on the AMT Form 1116.
+        ww_15, ww_20 = qdcg.get("line30", ww_15), qdcg.get("line33", ww_20)
         exc_qdcg = uncapped_foreign_qdcg if use_uncapped_qdcg_for_exception else foreign_qdcg
         # Return-level verdict when the caller knows it; else the direct-calculator proxy.
         exc = qdcg.get("exception", And(ww_20 == 0, exc_qdcg < FORM_1116_QDCG_EXCEPTION_THRESHOLD_CENTS))
+        if "amtCeiling" in qdcg:
+            exc = And(exc, stack_ord <= qdcg["amtCeiling"])
         must_adjust = qdcg.get("mustAdjust", BoolVal(True))
         qdcg_applied = And(must_adjust, total_ww_pref > 0, Not(exc)) if enforce_qdcg_exception else And(must_adjust, total_ww_pref > 0)
         f20 = _min2(foreign_qdcg, ww_20)

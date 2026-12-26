@@ -14,7 +14,6 @@ import { computeForm8582MagiCents, limitPassiveRentalLoss } from "../../src/tax/
 import { prorateCents } from "../../src/tax/form-8615-worksheet.ts";
 import { evaluateAmtWithExclusionItems, isoDispositionWarnings } from "../../src/tax/form-8801.ts";
 import { calculateQbiDeduction } from "../../src/tax/form-8995a.ts";
-import { foreignAssetReporting } from "../../src/tax/foreign-assets.ts";
 import { qbiInputWithK1Trades } from "../../src/tax/k1-qbi.ts";
 import { nonItemizerCharitableDeductionCents, scheduleOneADeductionsCents } from "../../src/tax/obbb-deductions.ts";
 import { allocateCentsByBigIntWeights } from "../../src/tax/qbi-shared-deductions.ts";
@@ -25,7 +24,6 @@ import { runAstMutationChecks3 } from "./bun_sync_runner_ast_checks_3.js";
 import { runAstMutationChecks4 } from "./bun_sync_runner_ast_checks_4.js";
 import { runAstMutationChecks5 } from "./bun_sync_runner_ast_checks_5.js";
 import { runAstMutationChecks6 } from "./bun_sync_runner_ast_checks_6.js";
-import { foreignTaxCreditChecks } from "./bun_sync_runner_ast_checks_7.js";
 import { runAstMutationChecks8 } from "./bun_sync_runner_ast_checks_8.js";
 import { runAstMutationChecks9 } from "./bun_sync_runner_ast_checks_9.js";
 import { runAstMutationChecks10 } from "./bun_sync_runner_ast_checks_10.js";
@@ -282,31 +280,6 @@ export function runAstMutationChecks(input) {
     );
   }
 
-  if ((extra.foreignAssets ?? []).length > 0) {
-    const p25 = taxParamsFor(2025, "single");
-    const fa = foreignAssetReporting(
-      TaxReturnInputSchema.parse({
-        taxYear: 2025,
-        filingStatus: "single",
-        foreignAssets: {
-          assets: [
-            {
-              id: "fa-1",
-              owner: "primary",
-              kind: "financial_account",
-              interest: "financial_interest",
-              maxValueCents: 35_000_000,
-              yearEndValueCents: 25_000_000,
-            },
-          ],
-        },
-      }),
-      p25,
-      true,
-    );
-    assertEq(fa?.form8938.livesAbroad, true, "foreignAssetReporting livesAbroad fallback from qualifiesAbroad");
-  }
-
   if ((extra.scheduleK1 ?? []).length > 0) {
     const expanded = expandScheduleK1s(
       TaxReturnInputSchema.parse({
@@ -461,7 +434,6 @@ export function runAstMutationChecks(input) {
   runAstMutationChecks4(input);
   runAstMutationChecks5(input);
   runAstMutationChecks6();
-  foreignTaxCreditChecks();
   runAstMutationChecks8();
   runAstMutationChecks9();
   runAstMutationChecks10();

@@ -153,14 +153,15 @@ export function foreignEarnedIncomeTax(
   const taxable = t.taxableIncomeCents;
   if (taxable <= 0) return { ordinaryTaxCents: 0, preferentialTaxCents: 0, incomeTaxCents: 0 };
   const stack = t.stackingCents;
+  const gainExcessCents = Math.max(0, sumSafeCents([t.netCapitalGainCents, -taxable]));
   const line4 = calculateScheduleDTaxWorksheet(
     sumSafeCents([taxable, stack]),
-    t.netCapitalGainCents,
-    t.unrecapturedSection1250GainCents,
+    sumSafeCents([t.netCapitalGainCents, -gainExcessCents]),
+    sumSafeCents([t.unrecapturedSection1250GainCents, -Math.max(0, sumSafeCents([gainExcessCents, -t.rate28GainCents]))]),
     params,
     roundingMode,
-    t.rate28GainCents,
-    t.scheduleDLine10Cents,
+    sumSafeCents([t.rate28GainCents, -gainExcessCents]),
+    sumSafeCents([t.scheduleDLine10Cents ?? t.netCapitalGainCents, -gainExcessCents]),
   );
   const line5 = ordinaryIncomeTax(stack, params.federal.ordinaryBrackets, roundingMode);
   const incomeTaxCents = Math.max(0, sumSafeCents([line4.incomeTaxCents, -line5]));

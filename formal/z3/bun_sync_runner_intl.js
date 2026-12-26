@@ -40,11 +40,12 @@ function foreignAssets(c) {
     incomeCents: a.income, ...(a.country && { countryCode: a.country }),
   }));
   const input = TaxReturnInputSchema.parse({
-    taxYear: 2025, filingStatus: c.status, state: "none", foreignAssets: { assets, livesAbroad: c.abroad },
+    taxYear: 2025, filingStatus: c.status, state: "none", foreignAssets: { assets, ...(c.abroad !== null && { livesAbroad: c.abroad }) },
   });
-  const r = foreignAssetReporting(input, taxParamsFor(2025, c.status, false), false);
+  const r = foreignAssetReporting(input, taxParamsFor(2025, c.status, false), c.qualifiesAbroad);
   return {
     form8938: [r.form8938.required, r.form8938.yearEndValueCents, r.form8938.maxValueCents],
+    thresholds: [r.form8938.livesAbroad, r.form8938.yearEndThresholdCents, r.form8938.anyTimeThresholdCents],
     fbar: [
       r.fbar.primaryAggregateMaxCents, r.fbar.spouseAggregateMaxCents, r.scheduleB.line7aFbarRequired, r.fbar.primaryRequired,
       r.fbar.spouseRequired,
