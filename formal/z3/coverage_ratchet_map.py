@@ -344,6 +344,7 @@ NON_COMPUTATIONAL_ALLOWLIST: frozenset[str] = frozenset({
     "src/tax/form-1116-vintage-ledger.ts",
     "src/tax/form-4562-types.ts",
     "src/tax/form-5329-types.ts",
+    "src/tax/form-6251-types.ts",
 })
 
 # Shared src/tax/states/ files that are barrels, registries, declarative rule tables,

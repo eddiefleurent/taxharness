@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import self_employment_sync
 from form_8582_depreciation_sync import (
     form_8582_depreciation_sync_cases, form_8582_depreciation_sync_expected, prove_form_8582_depreciation_sync,
 )
@@ -28,6 +29,7 @@ BUSINESS_DEDUCTIONS_SYNC_EVALUATORS = {
     "seBenefits": se_benefits_sync_expected,
     "scheduleCSafeHarbors": schedule_c_safe_harbors_sync_expected,
     "scheduleCBreaks": schedule_c_breaks_sync_expected,
+    "seIncomeByOwner": self_employment_sync.expected,
 }
 
 BUSINESS_DEDUCTIONS_SYNC_SPECS = (
@@ -37,6 +39,7 @@ BUSINESS_DEDUCTIONS_SYNC_SPECS = (
     ("seBenefits", "self-employed SEP IRA, Solo 401(k), SE health insurance, and PTC coordination rows"),
     ("scheduleCSafeHarbors", "Schedule C business travel, de minimis, phone/internet, work clothes, and Augusta rule rows"),
     ("scheduleCBreaks", "Schedule C standard mileage, meals, IRC 195 startup cost, and 263A(h) summary rows"),
+    ("seIncomeByOwner", "Schedule C, 1099-NEC, 1099-K and 1099-MISC income by owner on joint and separate return rows"),
 )
 
 
@@ -48,6 +51,7 @@ def business_deductions_sync_cases() -> dict[str, list[dict]]:
         "seBenefits": se_benefits_sync_cases(),
         "scheduleCSafeHarbors": schedule_c_safe_harbors_sync_cases(),
         "scheduleCBreaks": schedule_c_breaks_sync_cases(),
+        "seIncomeByOwner": self_employment_sync.cases(),
     }
 
 
@@ -58,3 +62,4 @@ def prove_business_deductions_sync() -> None:
     prove_se_benefits_sync()
     prove_schedule_c_safe_harbors_sync()
     prove_schedule_c_breaks_sync()
+    self_employment_sync.proof()

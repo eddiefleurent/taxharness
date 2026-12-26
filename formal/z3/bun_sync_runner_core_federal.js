@@ -1,3 +1,4 @@
+import { run as amtWorksheets } from "./amt_worksheets_sync.js";
 import {
   calculateSpecializedCharitableGifts,
   resolveGiftAnnuityScheduleDGain,
@@ -438,5 +439,6 @@ export function runCoreFederalSync(extraForms) {
     charitableGifts: (extraForms.charitableGifts ?? []).map(evalCharitableGifts),
     qcd: (extraForms.qcd ?? []).map(evalQcd),
     dependentCredits: (extraForms.dependentCredits ?? []).map(evalDependentCredits),
+    amtWorksheets: (extraForms.amtWorksheets ?? []).map(amtWorksheets),
   };
 }

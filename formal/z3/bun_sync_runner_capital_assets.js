@@ -1,3 +1,4 @@
+import { run as washRollover } from "./wash_rollover_sync.js";
 import { buildCapitalLotContext, computeWashSaleEligibleIds, unsoldParsedBuys } from "../../src/tax/capital-lot-context.ts";
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
 import { taxParamsFor } from "../../src/tax/core/params.ts";
@@ -211,6 +212,7 @@ const EVALUATORS = {
   capitalLotContext: evalLotContext,
   walletBasis: replayWalletBasis,
   scheduleDNetting,
+  washRollover,
 };
 
 export function runCapitalAssetsSync(extraForms) {

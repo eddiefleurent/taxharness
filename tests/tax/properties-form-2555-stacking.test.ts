@@ -187,6 +187,13 @@ function amtBracketTaxOracle(excessCents: number, amt28Cents: number, mode: Roun
   return roundRat(low * 26n + high * 28n, 100n, mode);
 }
 
+function gainAfterExcess(ncgCents: number, s1250Cents: number, rate28Cents: number, excessCents: number) {
+  const total = Math.max(0, ncgCents - excessCents);
+  const rate28 = Math.max(0, rate28Cents - excessCents);
+  const s1250 = Math.max(0, s1250Cents + Math.min(0, rate28Cents - excessCents));
+  return { total, s1250, atGainRates: total - rate28 - s1250 };
+}
+
 function amtLine7FeitwOracle(
   excessCents: number,
   taxableCents: number,
@@ -200,15 +207,16 @@ function amtLine7FeitwOracle(
   if (excessCents <= 0) return 0;
   const line12 = excessCents + stackCents;
   const ti = taxableCents + stackCents;
-  const line14 = Math.min(ncgCents, Math.max(0, s1250Cents));
-  const r28 = Math.min(ncgCents - line14, Math.max(0, rate28Cents));
-  const line13 = ncgCents - line14 - r28;
-  const line15 = Math.min(line13 + line14, ncgCents);
+  const amtGain = gainAfterExcess(ncgCents, s1250Cents, rate28Cents, stackCents > 0 ? Math.max(0, ncgCents - excessCents) : 0);
+  const regularGain = gainAfterExcess(ncgCents, s1250Cents, rate28Cents, stackCents > 0 ? Math.max(0, ncgCents - taxableCents) : 0);
+  const line14 = amtGain.s1250;
+  const line13 = amtGain.atGainRates;
+  const line15 = Math.min(line13 + line14, amtGain.total);
   const line16 = Math.min(line12, line15);
   const line17 = line12 - line16;
   const line18 = amtBracketTaxOracle(line17, law.amt28, mode);
   const line19 = law.ltcg0;
-  const line20 = Math.max(0, ti - line13);
+  const line20 = Math.max(0, ti - regularGain.atGainRates);
   const line21 = Math.max(0, line19 - line20);
   const line22 = Math.min(line12, line13);
   const line23 = Math.min(line21, line22);
@@ -216,7 +224,7 @@ function amtLine7FeitwOracle(
   const line25 = law.ltcg15;
   const line26 = line21;
   const ceiling24 = law.ordinaryEdges[3] ?? 0;
-  const ord = Math.max(0, ti - ncgCents);
+  const ord = Math.max(0, ti - regularGain.total);
   const line27 = Math.max(ord, Math.min(line20, ceiling24));
   const line28 = line26 + line27;
   const line29 = Math.max(0, line25 - line28);

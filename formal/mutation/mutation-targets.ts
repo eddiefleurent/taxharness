@@ -64,7 +64,7 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
   { rel: "src/tax/brackets.ts", slice: ["extraForms.taxBrackets", "qdcg", "scheduleDWorksheet"] },
   {
     rel: "src/tax/core/self-employment.ts",
-    slice: ["worksheets.se"],
+    slice: ["worksheets.se", "extraForms.seIncomeByOwner"],
     excludeFunctions: {
       w2Box3MissingSeWarnings: NON_COMPUTATIONAL_WARNINGS,
     },
@@ -96,7 +96,7 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
   },
   {
     rel: "src/tax/form-6251.ts",
-    slice: ["extraForms.form6251"],
+    slice: ["extraForms.form6251", "extraForms.amtWorksheets"],
     excludeFunctions: {
       exposeForm6251: "UI/result visibility projection helper (no tax math)",
     },
@@ -157,7 +157,7 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
   { rel: "src/tax/section-1244.ts", slice: ["extraForms.section1244"] },
   {
     rel: "src/tax/wash-sale-rollover.ts",
-    slice: ["extraForms.washSaleRollover"],
+    slice: ["extraForms.washSaleRollover", "extraForms.washRollover"],
     excludeFunctions: {
       washSaleRolloverWarnings: NON_COMPUTATIONAL_WARNINGS,
     },
@@ -172,7 +172,7 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
   },
   { rel: "src/tax/form-7203.ts", slice: ["extraForms.form7203"] },
   { rel: "src/tax/form-6198.ts", slice: ["extraForms.form6198"] },
-  { rel: "src/tax/form-8801.ts", slice: ["extraForms.form8801"] },
+  { rel: "src/tax/form-8801.ts", slice: ["extraForms.form8801", "extraForms.amtWorksheets"] },
   {
     rel: "src/tax/schedule-k1.ts",
     slice: ["extraForms.scheduleK1"],

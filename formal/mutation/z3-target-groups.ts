@@ -32,6 +32,8 @@ export const DEDUCTION_ELECTION_TARGETS = [
 export const CORE_FEDERAL_SYNC_TARGETS = [
   "src/tax/core/charitable-gifts.ts",
   "src/tax/dependent-credits.ts",
+  "src/tax/form-6251.ts",
+  "src/tax/form-8801.ts",
   "src/tax/health-exclusions.ts",
   "src/tax/qcd.ts",
   "src/tax/state-tax-refund.ts",
@@ -92,6 +94,7 @@ export const CREDIT_CARRYOVER_SYNC_TARGETS = [
 ] as const;
 
 export const BUSINESS_DEDUCTIONS_SYNC_TARGETS = [
+  "src/tax/core/self-employment.ts",
   "src/tax/form-8582-depreciation.ts",
   "src/tax/occupation-rules.ts",
   "src/tax/rental-safe-harbors.ts",
@@ -108,6 +111,7 @@ export const CAPITAL_ASSETS_SYNC_TARGETS = [
   "src/tax/opportunity-zones.ts",
   "src/tax/qsbs.ts",
   "src/tax/schedule-d.ts",
+  "src/tax/wash-sale-rollover.ts",
 ] as const;
 
 export const BUSINESS_PROPERTY_SYNC_TARGETS = [
@@ -224,12 +228,6 @@ export const SCHEDULE_A_TARGETS = [
   "src/tax/core/salt-limit.ts",
   "src/tax/core/tapers.ts",
   "src/tax/schedule-a.ts",
-] as const;
-
-export const AST_CHECKS_2_TARGETS = [
-  ...LINE_AND_PARAMS,
-  "src/tax/core/self-employment.ts",
-  "src/tax/form-6251.ts",
 ] as const;
 
 export const FEDERAL_WORKSHEET_TARGETS = [

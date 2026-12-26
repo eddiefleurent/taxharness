@@ -115,7 +115,7 @@ SOURCE_PROOF_MODULES: dict[str, tuple[str, ...]] = {
     "src/tax/core/salt-limit.ts": ("formal/z3/schedule_a.py", "formal/z3/schedule_a_proofs.py", "formal/z3/federal_gaps_sweep.py"),
     "src/tax/core/schedule-h-form-2210-params.ts": ("formal/z3/form_2210.py", "formal/z3/form_2210_proofs.py", "formal/z3/federal_worksheet_models.py"),
     "src/tax/core/schemas-info-returns.ts": ("formal/z3/form_8959.py", "formal/z3/cases.py"),
-    "src/tax/core/self-employment.ts": ("formal/z3/se.py",),
+    "src/tax/core/self-employment.ts": ("formal/z3/se.py", "formal/z3/self_employment_sync.py"),
     "src/tax/dependent-credits-special.ts": ("formal/z3/dependent_credits.py",),
     "src/tax/federal-household-credits.ts": ("formal/z3/credit_waterfall.py", "formal/z3/credit_waterfall_proofs.py", "formal/z3/credit_waterfall_cases.py"),
     "src/tax/federal-other-taxes.ts": ("formal/z3/form_8960.py",),
@@ -123,6 +123,8 @@ SOURCE_PROOF_MODULES: dict[str, tuple[str, ...]] = {
     "src/tax/form-1116-baskets.ts": ("formal/z3/extra_form_cases_baskets.py",),
     "src/tax/form-1116-extended.ts": ("formal/z3/form_1116_baskets.py", "formal/z3/extra_form_cases_baskets.py"),
     "src/tax/form-1116-warnings.ts": ("formal/z3/form_1116_baskets.py", "formal/z3/extra_form_cases_baskets.py"),
+    "src/tax/form-6251.ts": ("formal/z3/form_6251.py", "formal/z3/amt_worksheets_sync.py"),
+    "src/tax/form-8801.ts": ("formal/z3/form_8801.py", "formal/z3/amt_worksheets_sync.py"),
     "src/tax/form-8949-boxes.ts": ("formal/z3/form_8949_allocation.py",),
     "src/tax/individual-credits.ts": ("formal/z3/form_8880.py", "formal/z3/form_8839.py"),
     "src/tax/non-joint-spouse-guards.ts": ("formal/z3/non_joint_spouse.py",),
@@ -130,6 +132,7 @@ SOURCE_PROOF_MODULES: dict[str, tuple[str, ...]] = {
     "src/tax/schedule-k1-routing.ts": ("formal/z3/schedule_k1.py", "formal/z3/k1_cases.py"),
     "src/tax/wash-sale-holdings.ts": ("formal/z3/wash_sale_chains.py",),
     "src/tax/wash-sale-ledger.ts": ("formal/z3/wash_sale_chains.py",),
+    "src/tax/wash-sale-rollover.ts": ("formal/z3/wash_rollover_sync.py",),
 }
 
 

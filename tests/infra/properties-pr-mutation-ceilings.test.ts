@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { z } from "zod";
+import { aggregateShardSummaries } from "../../formal/mutation/aggregate-shard-summaries.js";
 import { AST_CHECK_KILL_CEILINGS } from "../../formal/mutation/manifest-allowlist.js";
 import type { MutationShardSummary } from "../../formal/mutation/report.js";
 import { runProperty } from "../helpers/property-harness.js";
@@ -62,6 +63,16 @@ function aggregate(directory: string): { status: number | null; output: string }
   return { status: run.status, output: `${run.stdout}${run.stderr}` };
 }
 
+function shardSummary(index: number, astCheck: number): MutationShardSummary {
+  return {
+    version: 1,
+    shard: { index, count: 6 },
+    fullSweep: false,
+    staleEquivalents: 0,
+    modules: [{ rel: HOT_MODULE, live: astCheck, z3Replay: 0, gapSweep: 0, astCheck, equiv: 0, survived: 0 }],
+  };
+}
+
 describe("pull_request mutation lanes enforce whole-module kill ceilings", () => {
   it("writes one uploadable summary per lane when no mutation is planned, and they aggregate cleanly", () => {
     const runnerTemp = tempDir();
@@ -94,38 +105,55 @@ describe("pull_request mutation lanes enforce whole-module kill ceilings", () =>
   }, 60_000);
 
   it("rejects a split module whose shards each pass alone but exceed the ceiling together, and any missing shard", () => {
-    const ceiling = AST_CHECK_KILL_CEILINGS[HOT_MODULE] ?? 0;
-    expect(ceiling).toBeGreaterThan(6);
     runProperty({
       name: "aggregate kill ceiling across PR mutation shards",
-      runs: 8,
+      runs: 60,
       baseSeed: 0x2890_ce11,
-      generate: (rng) => ({ excess: rng.int(-3, 3), parts: rng.int(2, 6), dropped: rng.int(1, 6) }),
-      check: ({ excess, parts, dropped }) => {
-        const directory = tempDir();
+      generate: (rng) => ({ ceiling: rng.int(7, 120), excess: rng.int(-3, 3), parts: rng.int(2, 6), dropped: rng.int(1, 6) }),
+      check: ({ ceiling, excess, parts, dropped }) => {
         const total = ceiling + excess;
-        for (let index = 1; index <= 6; index += 1) {
+        const summaries = Array.from({ length: 6 }, (_, position) => {
+          const index = position + 1;
           const astCheck = index > parts ? 0 : Math.floor(total / parts) + (index <= total % parts ? 1 : 0);
           expect(astCheck).toBeLessThanOrEqual(ceiling);
-          const summary: MutationShardSummary = {
-            version: 1,
-            shard: { index, count: 6 },
-            fullSweep: false,
-            staleEquivalents: 0,
-            modules: [{ rel: HOT_MODULE, live: astCheck, z3Replay: 0, gapSweep: 0, astCheck, equiv: 0, survived: 0 }],
-          };
-          writeFileSync(join(directory, `mutation-summary-${index}.json`), JSON.stringify(summary));
-        }
-        const complete = aggregate(directory);
-        expect(complete.status, complete.output).toBe(excess > 0 ? 2 : 0);
-        if (excess > 0) expect(complete.output).toContain(`ast-check kills ${total} exceeded shrink-only ceiling ${ceiling}`);
-        rmSync(join(directory, `mutation-summary-${dropped}.json`));
-        expect(readdirSync(directory)).toHaveLength(5);
-        const partial = aggregate(directory);
-        expect(partial.status, partial.output).toBe(2);
-        expect(partial.output).toContain(`missing shard summary ${dropped}/6`);
+          return shardSummary(index, astCheck);
+        });
+        const options = { ceilings: { [HOT_MODULE]: ceiling }, expectedShards: 6 };
+        const complete = aggregateShardSummaries(summaries, options);
+        expect(complete.ok).toBe(excess <= 0);
+        expect(complete.totalAstCheck).toBe(total);
+        expect(complete.ceilingViolations).toEqual(
+          excess > 0 ? [`${HOT_MODULE}: ast-check kills ${total} exceeded shrink-only ceiling ${ceiling}`] : [],
+        );
+        const partial = aggregateShardSummaries(
+          summaries.filter((_, position) => position !== dropped - 1),
+          options,
+        );
+        expect(partial.ok).toBe(false);
+        expect(partial.shardErrors).toContain(`missing shard summary ${dropped}/6`);
       },
     });
+  });
+
+  it("fails the aggregation command on a single kill over the committed ceiling and on a missing shard", () => {
+    const ceiling = AST_CHECK_KILL_CEILINGS[HOT_MODULE] ?? -1;
+    expect(ceiling).toBeGreaterThanOrEqual(0);
+    const directory = tempDir();
+    const write = (index: number, astCheck: number) =>
+      writeFileSync(join(directory, `mutation-summary-${index}.json`), JSON.stringify(shardSummary(index, astCheck)));
+    for (let index = 1; index <= 6; index += 1) write(index, index === 1 ? ceiling : 0);
+    const within = aggregate(directory);
+    expect(within.status, within.output).toBe(0);
+    write(4, 1);
+    const over = aggregate(directory);
+    expect(over.status, over.output).toBe(2);
+    expect(over.output).toContain(`ast-check kills ${ceiling + 1} exceeded shrink-only ceiling ${ceiling}`);
+    write(4, 0);
+    rmSync(join(directory, "mutation-summary-5.json"));
+    expect(readdirSync(directory)).toHaveLength(5);
+    const partial = aggregate(directory);
+    expect(partial.status, partial.output).toBe(2);
+    expect(partial.output).toContain("missing shard summary 5/6");
   }, 60_000);
 
   it("runs the same aggregation job after either mutation path and downloads what both upload", () => {

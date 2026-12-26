@@ -183,49 +183,12 @@ const dependent = input.worksheets.dependent.map((c) => {
     partIibLine25: result.schedule8812?.lines[25] ?? 0,
   };
 });
-if (input.worksheets.se.length > 0) {
-  const params = taxParamsFor(2025, "single");
-  const seNoBox7 = calculateSelfEmploymentTax(
-    {
-      w2s: [
-        { id: "se-nobox7-1", employer: "Synthetic", owner: "primary", box1WagesCents: 0, box2FedWithheldCents: 0, box3SsWagesCents: params.federal.oasdiWageBaseCents - 5, box12: [] },
-        { id: "se-nobox7-2", employer: "Synthetic", owner: "primary", box1WagesCents: 0, box2FedWithheldCents: 0, box3SsWagesCents: 0, box12: [] },
-      ],
-    },
-    params,
-    100_000,
-    0,
-    makeLineMath("cents"),
-  );
-  if (seNoBox7.seTaxCents !== 2679) {
-    throw new RangeError(`SE omitted box7SocialSecurityTipsCents expected seTaxCents 2679, got ${seNoBox7.seTaxCents}`);
-  }
-}
 const se = input.worksheets.se.map((c) => {
   if (c.kind === "misc") return { seCents: form1099MiscSeCents(c.misc), otherIncomeCents: form1099MiscOtherIncomeCents(c.misc), owner: miscOwner(c.misc, { scheduleCOwner: c.scheduleCOwner }) };
   const pFirst = Math.min(49, c.primaryBox3), sFirst = Math.min(49, c.spouseBox3);
   const filing = taxInput(c, { w2s: [w2("p-first", "primary", pFirst), w2("p-second", "primary", c.primaryBox3 - pFirst), w2("s-first", "spouse", sFirst), w2("s-second", "spouse", c.spouseBox3 - sFirst)] });
   return calculateSelfEmploymentTax(filing, taxParamsFor(c.year, c.status), c.primaryProfit, c.spouseProfit, makeLineMath(c.mode));
 });
-if (input.extraForms.form6251.length > 0) {
-  const excludedPab = privateActivityBondInterestCentsFor({
-    privateActivityBondInterestCents: 500,
-    privateActivityBondExcludedCents: 100,
-    form1099Ints: [],
-    form1099Divs: [],
-  });
-  if (excludedPab !== 400) {
-    throw new RangeError(`privateActivityBondInterestCentsFor expected 400, got ${excludedPab}`);
-  }
-  const omittedExcludedPab = privateActivityBondInterestCentsFor({
-    privateActivityBondInterestCents: 500,
-    form1099Ints: [],
-    form1099Divs: [],
-  });
-  if (omittedExcludedPab !== 500) {
-    throw new RangeError(`privateActivityBondInterestCentsFor omitted excluded expected 500, got ${omittedExcludedPab}`);
-  }
-}
 const form6251 = input.extraForms.form6251.map((c) => {
   const params = taxParamsFor(c.year, c.status);
   const amtForm1116Baskets = c.amtForm1116Passive
@@ -279,9 +242,6 @@ const form6251 = input.extraForms.form6251.map((c) => {
     makeLineMath(c.mode),
   );
   if (!tentative) return null;
-  if (tentative.priorYearAmtCreditUsedCents !== 0) {
-    throw new RangeError(`Expected tentative Form 6251 priorYearAmtCreditUsedCents to be 0, got ${tentative.priorYearAmtCreditUsedCents}`);
-  }
   const netRegularTaxCents =
     c.taxAfterFtc
     + (c.excessAptc ?? 0)
