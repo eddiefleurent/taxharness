@@ -403,54 +403,63 @@ describe("shards partition their work", () => {
       const rel = key.split("|")[0] ?? "";
       equivByRel.set(rel, (equivByRel.get(rel) ?? 0) + 1);
     }
-    const syntheticMutants: { id: string; rel: string; slow: boolean }[] = [];
-    const costByRel = new Map<string, number>();
-    for (const target of MUTATION_TARGETS) {
-      const equivCount = equivByRel.get(target.rel) ?? 0;
-      const astCheckCeiling = AST_CHECK_KILL_CEILINGS[target.rel] ?? 0;
-      const liveCount = Math.max(40, equivCount + astCheckCeiling + 30);
-      const slowSectionCount = reach.reachableSectionsFor(target.rel, slowSectionList).length;
-      const reloadFanOut = reach.reloadFilesFor(target.rel).length;
-      costByRel.set(target.rel, estimateModuleCost({ liveCount, equivCount, astCheckCeiling, slowSectionCount, reloadFanOut }));
-      for (let i = 0; i < liveCount; i += 1) {
-        syntheticMutants.push({ id: `${target.rel}#${i}`, rel: target.rel, slow: i < equivCount });
+    const heavyProbeLoad: Readonly<Record<string, number>> = {
+      "src/tax/schedule-d.ts": 118,
+      "src/tax/core/params.ts": 115,
+      "src/tax/foreign-tax-credit.ts": 112,
+      "src/tax/core/self-employment.ts": 102,
+    };
+    for (const minShardsWithHot of [0, 4]) {
+      const probeLoad = minShardsWithHot > 0 ? heavyProbeLoad : {};
+      const syntheticMutants: { id: string; rel: string; slow: boolean }[] = [];
+      const costByRel = new Map<string, number>();
+      for (const target of MUTATION_TARGETS) {
+        const equivCount = equivByRel.get(target.rel) ?? 0;
+        const astCheckCeiling = Math.max(AST_CHECK_KILL_CEILINGS[target.rel] ?? 0, probeLoad[target.rel] ?? 0);
+        const liveCount = Math.max(40, equivCount + astCheckCeiling + 30);
+        const slowSectionCount = reach.reachableSectionsFor(target.rel, slowSectionList).length;
+        const reloadFanOut = reach.reloadFilesFor(target.rel).length;
+        costByRel.set(target.rel, estimateModuleCost({ liveCount, equivCount, astCheckCeiling, slowSectionCount, reloadFanOut }));
+        for (let i = 0; i < liveCount; i += 1) {
+          syntheticMutants.push({ id: `${target.rel}#${i}`, rel: target.rel, slow: i < equivCount });
+        }
       }
-    }
-    const totalCountByRel = new Map<string, number>();
-    for (const mutant of syntheticMutants) {
-      totalCountByRel.set(mutant.rel, (totalCountByRel.get(mutant.rel) ?? 0) + 1);
-    }
-    const options = { moduleCost: (rel: string) => costByRel.get(rel) ?? 0, splitBudgetRatio: DEFAULT_HOT_MODULE_SPLIT_RATIO };
-    const shards = Array.from({ length: 6 }, (_, index) =>
-      mutantsForShard(
-        syntheticMutants,
-        parseShardSpec(`${index + 1}/6`),
-        (m) => m.id,
-        (m) => m.slow,
-        (m) => m.rel,
-        undefined,
-        options,
-      ),
-    );
-    expect(shards.flat().length).toBe(syntheticMutants.length);
-    const shardCosts = shards.map((shard) => {
-      const counts = new Map<string, number>();
-      for (const m of shard) counts.set(m.rel, (counts.get(m.rel) ?? 0) + 1);
-      let cost = 0;
-      for (const [rel, count] of counts) {
-        cost += (costByRel.get(rel) ?? 0) * (count / (totalCountByRel.get(rel) ?? 1));
+      const totalCountByRel = new Map<string, number>();
+      for (const mutant of syntheticMutants) {
+        totalCountByRel.set(mutant.rel, (totalCountByRel.get(mutant.rel) ?? 0) + 1);
       }
-      return cost;
-    });
-    const ratio = Math.max(...shardCosts) / Math.min(...shardCosts);
-    expect(ratio).toBeLessThan(1.35);
+      const options = { moduleCost: (rel: string) => costByRel.get(rel) ?? 0, splitBudgetRatio: DEFAULT_HOT_MODULE_SPLIT_RATIO };
+      const shards = Array.from({ length: 6 }, (_, index) =>
+        mutantsForShard(
+          syntheticMutants,
+          parseShardSpec(`${index + 1}/6`),
+          (m) => m.id,
+          (m) => m.slow,
+          (m) => m.rel,
+          undefined,
+          options,
+        ),
+      );
+      expect(shards.flat().length).toBe(syntheticMutants.length);
+      const shardCosts = shards.map((shard) => {
+        const counts = new Map<string, number>();
+        for (const m of shard) counts.set(m.rel, (counts.get(m.rel) ?? 0) + 1);
+        let cost = 0;
+        for (const [rel, count] of counts) {
+          cost += (costByRel.get(rel) ?? 0) * (count / (totalCountByRel.get(rel) ?? 1));
+        }
+        return cost;
+      });
+      const ratio = Math.max(...shardCosts) / Math.min(...shardCosts);
+      expect(ratio).toBeLessThan(1.35);
 
-    const splitThreshold = ([...costByRel.values()].reduce((sum, cost) => sum + cost, 0) / 6) * DEFAULT_HOT_MODULE_SPLIT_RATIO;
-    const hotModules = [...costByRel].filter(([, cost]) => cost > splitThreshold).map(([rel]) => rel);
-    const unsplit = hotModules.filter((rel) => shards.filter((shard) => shard.some((m) => m.rel === rel)).length < 2);
-    expect(unsplit).toEqual([]);
-    const shardsWithHot = shards.filter((shard) => shard.some((m) => hotModules.includes(m.rel))).length;
-    expect(shardsWithHot).toBeGreaterThanOrEqual(4);
+      const splitThreshold = ([...costByRel.values()].reduce((sum, cost) => sum + cost, 0) / 6) * DEFAULT_HOT_MODULE_SPLIT_RATIO;
+      const hotModules = [...costByRel].filter(([, cost]) => cost > splitThreshold).map(([rel]) => rel);
+      const unsplit = hotModules.filter((rel) => shards.filter((shard) => shard.some((m) => m.rel === rel)).length < 2);
+      expect(unsplit).toEqual([]);
+      const shardsWithHot = shards.filter((shard) => shard.some((m) => hotModules.includes(m.rel))).length;
+      expect(shardsWithHot).toBeGreaterThanOrEqual(minShardsWithHot);
+    }
   });
 
   it("runs every affected test across the test lanes, for scoped and full-suite selections", async () => {
