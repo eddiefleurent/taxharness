@@ -8,6 +8,7 @@ const BACKSLASH = 0x5c;
 const CR = 0x0d;
 const LF = 0x0a;
 const MAX_INDIRECT_DEPTH = 32;
+const MAX_PHYSICAL_OBJECT_HEADERS = 200_000;
 const ENDOBJ_WORD = Uint8Array.from("endobj", (c) => c.charCodeAt(0));
 const OBJ_WORD = Uint8Array.from("obj", (c) => c.charCodeAt(0));
 const STREAM_WORD = Uint8Array.from("stream", (c) => c.charCodeAt(0));
@@ -306,7 +307,6 @@ export function validateObjectRevisions(
   excluded: readonly { start: number; end: number }[],
   sections: ReadonlySet<number>,
   live: ReadonlyMap<number, number>,
-  maxObjects: number,
   reject: () => never,
 ): void {
   const boundaries = [...sections].sort((a, b) => a - b);
@@ -344,7 +344,7 @@ export function validateObjectRevisions(
       i++;
       continue;
     }
-    if (++count > maxObjects) reject();
+    if (++count > MAX_PHYSICAL_OBJECT_HEADERS) reject();
     while ((boundaries[revision] ?? Infinity) < i) revision++;
     const number = Number.parseInt(header.ref, 10);
     const prior = seen.get(number);

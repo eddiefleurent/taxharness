@@ -2,6 +2,7 @@ import { PDFDocument, PDFName, PDFRawStream, PDFRef } from "pdf-lib";
 import { expect, it } from "vitest";
 import { preflightPdfBytes } from "../../src/security/pdf-preflight.js";
 import { HARDENED_PDFJS_OPTIONS, loadPdfJs } from "../../src/ui/upload/browser-pdf-loader.js";
+import { appendMinimalXref } from "../helpers/hardening-harness.js";
 
 const encode = (text: string) => new TextEncoder().encode(text);
 const stream = (body: string, dict = "") => `<< ${dict} /Length ${body.length} >>\nstream\n${body}\nendstream`;
@@ -114,4 +115,11 @@ it("charges shared pattern calls on every page against the document limit", asyn
   await expect(preflight()).resolves.toEqual({ compressed: false });
   addPage();
   await expect(preflight()).rejects.toMatchObject({ reason: "too_large" });
+});
+
+it("checks late duplicates even when physical definitions outnumber the xref entry limit", async () => {
+  const body = Array.from({ length: 100_001 }, (_, i) => `${i + 1} 0 obj 0 endobj\n`).join("");
+  const checkBody = (tail: string) => preflightPdfBytes(appendMinimalXref([encode(`%PDF-1.4\n${body}${tail}`)]), 5_000_000);
+  await expect(checkBody("")).resolves.toEqual({ compressed: false });
+  await expect(checkBody("100001 0 obj 1 endobj\n")).rejects.toMatchObject({ reason: "too_large" });
 });

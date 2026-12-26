@@ -365,5 +365,5 @@ export async function validateXrefStreamOffsets(options: ValidateXrefOptions): P
     if (bodyStart < 0 || !seenStreamStarts.has(bodyStart)) onTooComplex();
   }
   for (const [number, offset] of liveOffsets) liveOffsets.set(number, normalized.get(offset) ?? offset);
-  validateObjectRevisions(bytes, excluded, sections, liveOffsets, maxEntries, options.onTooLarge);
+  validateObjectRevisions(bytes, excluded, sections, liveOffsets, options.onTooLarge);
 }
