@@ -82,7 +82,7 @@ describe("mutation gate target selection", () => {
     expect(w2Evidence.targets.map((t) => t.rel)).toContain("src/tax/special-adjustments.ts");
 
     const typeOnlyForm8615 = selectTargetsForChangedFiles(["src/tax/form-8615.ts"], MUTATION_TARGETS, graph);
-    expect(typeOnlyForm8615.targets).toEqual([]);
+    expect(typeOnlyForm8615.targets.map((t) => t.rel)).toEqual(["src/tax/form-8615.ts"]);
 
     const syntheticGraph = new Map<string, Set<string>>([
       ["src/tax/core/deep-leaf.ts", new Set(["src/tax/core/mid-a.ts"])],
