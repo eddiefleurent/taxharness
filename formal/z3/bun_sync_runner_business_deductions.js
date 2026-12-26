@@ -1,4 +1,3 @@
-import { run as seIncomeByOwner } from "./self_employment_sync.js";
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
 import { taxParamsFor } from "../../src/tax/core/params.ts";
 import { ScheduleCBusinessSchema, ScheduleEPropertyInputSchema, TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
@@ -20,6 +19,7 @@ import {
   form7206DeductionCents,
   seHealthMedicalExpenseReductionCents,
 } from "../../src/tax/se-benefits.ts";
+import { run as seIncomeByOwner } from "./self_employment_sync.js";
 
 function parseAllUsdCents(message) {
   return [...message.matchAll(/\$([\d,]+)\.(\d\d)/g)].map(([, d, c]) => Number(`${d.replaceAll(",", "")}${c}`));

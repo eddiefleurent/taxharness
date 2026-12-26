@@ -21,6 +21,7 @@ import { UT_TC40_FIELDS } from "../../src/export/states/ut-tc40-fields.js";
 import { type RoundingMode, type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import type { FilingStateCode } from "../../src/tax/states/types.js";
+import { testWithOfficialForms as test } from "../helpers/official-forms.js";
 
 const STATE_FORMS_DIR = resolve(process.cwd(), "assets/forms/2025/states");
 const ALL_OFFICIAL_RESIDENT_STATES = Object.keys(STATE_ACROFORM_REGISTRY) as Array<keyof typeof STATE_ACROFORM_REGISTRY>;
@@ -384,7 +385,7 @@ describe("Ohio part-year OSTC keeps the Schedule of Credits consistent with IT 1
     ],
   });
 
-  it("prints Schedule of Credits Line 37 + Line 38 = Line 39 = IT 1040 Line 9 on the strict real PDF", async () => {
+  test("prints Schedule of Credits Line 37 + Line 38 = Line 39 = IT 1040 Line 9 on the strict real PDF", async () => {
     const { result, plan } = planFor("OH", draft);
     expect(plan.residency?.residency).toBe("part_year");
     expect(otherStateCreditCentsOf(plan.stateReturn)).toBeGreaterThan(0);

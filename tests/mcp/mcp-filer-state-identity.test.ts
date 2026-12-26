@@ -1,7 +1,7 @@
 import { readFileSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 import { PDFDocument } from "pdf-lib";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect } from "vitest";
 import { appendDocumentPages } from "../../src/export/index.js";
 import { applyFilerToFederalPacket } from "../../src/mcp/filer/fields.js";
 import { parseFiler } from "../../src/mcp/filer/input.js";
@@ -15,6 +15,7 @@ import {
   type StateCase,
   verifyStateIdentityCase,
 } from "../helpers/mcp-filer-state-identity-harness.js";
+import { testWithOfficialForms as test } from "../helpers/official-forms.js";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -22,7 +23,7 @@ afterEach(() => {
 });
 
 describe("state filer identity auto-fill over real 2025 PDFs (east)", () => {
-  it.each(EAST_STATE_CASES)(
+  test.each(EAST_STATE_CASES)(
     "$key fills primary identity on single and spouse identity only on MFJ with no hand-fill warnings",
     async (stateCase: StateCase) => {
       await verifyStateIdentityCase(stateCase);
@@ -32,7 +33,7 @@ describe("state filer identity auto-fill over real 2025 PDFs (east)", () => {
 });
 
 describe("federal filer identity on Form 8801 and Schedule R", () => {
-  it("pre-fills Form 8801 name and SSN in the filing packet", async () => {
+  test("pre-fills Form 8801 name and SSN in the filing packet", async () => {
     const input = {
       taxYear: 2025,
       filingStatus: "single",
@@ -62,7 +63,7 @@ describe("federal filer identity on Form 8801 and Schedule R", () => {
     expect(fieldText(federal, "f8801", "topmostSubform[0].Page1[0].f1_2[0]")).toBe("900-12-3456");
   });
 
-  it("pre-fills Schedule R name and SSN, joint on MFJ", async () => {
+  test("pre-fills Schedule R name and SSN, joint on MFJ", async () => {
     const source = await PDFDocument.load(readFileSync(resolve(process.cwd(), "assets/forms/2025/f1040sr.pdf")), {
       ignoreEncryption: true,
     });

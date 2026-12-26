@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { mapCa540Fields } from "../../src/export/states/state-field-maps.js";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import { testWithOfficialForms as test } from "../helpers/official-forms.js";
 
 const TEMPLATE = resolve(process.cwd(), "assets/forms/2025/states/ca_540.pdf");
 
@@ -60,7 +61,7 @@ async function fillReal(values: Record<string, string>): Promise<PDFDocument> {
 const dollars = (cents: number): string => String(Math.round(cents / 100));
 
 describe("CA Form 540 official PDF line coverage", () => {
-  it("populates every key line on the real 2025 template and matches the state result", async () => {
+  test("populates every key line on the real 2025 template and matches the state result", async () => {
     const parsed = TaxReturnInputSchema.parse(input());
     const result = calculateReturn(parsed);
     const ca = result.state!;
@@ -87,7 +88,7 @@ describe("CA Form 540 official PDF line coverage", () => {
     expect(read("71")).toBe("4000");
   });
 
-  it("reports total amount due on line 114 equal to amount you owe on line 111", async () => {
+  test("reports total amount due on line 114 equal to amount you owe on line 111", async () => {
     const parsed = TaxReturnInputSchema.parse(
       input({
         w2s: [
@@ -202,7 +203,7 @@ describe("CA Form 540 official PDF line coverage", () => {
     expect(Number(text["540_form_3006"]) + Number(text["540_form_3008"])).toBe(Number(text["540_form_3010"]));
   });
 
-  it("maps CA other-state tax credit (code 187) to line 43 and reconciles line 47 with line 48", async () => {
+  test("maps CA other-state tax credit (code 187) to line 43 and reconciles line 47 with line 48", async () => {
     const parsed = TaxReturnInputSchema.parse(
       input({
         partYearStates: [

@@ -1,4 +1,3 @@
-import { run as washRollover } from "./wash_rollover_sync.js";
 import { buildCapitalLotContext, computeWashSaleEligibleIds, unsoldParsedBuys } from "../../src/tax/capital-lot-context.ts";
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
 import { taxParamsFor } from "../../src/tax/core/params.ts";
@@ -8,6 +7,7 @@ import { calculateHomeSaleExclusion } from "../../src/tax/home-sale-exclusion.ts
 import { applyOpportunityZones, opportunityZoneDeadlineWarnings } from "../../src/tax/opportunity-zones.ts";
 import { applyQsbsToLots } from "../../src/tax/qsbs.ts";
 import { run as scheduleDNetting } from "./schedule_d_sync.js";
+import { run as washRollover } from "./wash_rollover_sync.js";
 
 function usdCents(message) {
   return [...message.matchAll(/\$([\d,]+)\.(\d\d)/g)].map(([, d, c]) => Number(`${d.replaceAll(",", "")}${c}`));

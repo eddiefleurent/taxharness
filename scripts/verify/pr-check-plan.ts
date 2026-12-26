@@ -337,7 +337,7 @@ export function planPrCheck(input: PrCheckPlanInput): PrCheckPlan {
     planBiome(changed, root, diffFailed),
     planGitleaks(base, diffFailed),
     planRuff(changed, root, diffFailed),
-    activeStep("semguard", "semguard", [{ command: "semguard", args: ["check"] }]),
+    activeStep("semguard", "semguard", [{ command: "semguard", args: ["check", "--no-server"] }]),
     ...planPathGates(changed, diffFailed),
     ...planFormalMutation(base, changed, diffFailed),
     ...LINT_STEPS.map((lint) => activeStep(lint.name, "lint", [{ command: "bun", args: [lint.script] }])),

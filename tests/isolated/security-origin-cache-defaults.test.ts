@@ -7,6 +7,7 @@ import { localApiGuard, localHostGuard } from "../../src/security/local-origin.j
 import { parseIngestForm } from "../../src/server/ingest/ingest-form.js";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import { testWithOfficialForms as test } from "../helpers/official-forms.js";
 
 describe("local HTTP origin port guard and security headers", () => {
   it("enforces the bound port on Host and Origin when expectedPort is provided", () => {
@@ -58,7 +59,7 @@ describe("local HTTP origin port guard and security headers", () => {
 });
 
 describe("pdf-decrypt cache scoping", () => {
-  it("does not cache non-template PDFs by default and supports opt-in template caching with clearDecryptCache", async () => {
+  test("does not cache non-template PDFs by default and supports opt-in template caching with clearDecryptCache", async () => {
     clearDecryptCache();
     const templatePath = resolve(process.cwd(), "assets/forms/2025/f1040.pdf");
     const bytes = new Uint8Array(readFileSync(templatePath));

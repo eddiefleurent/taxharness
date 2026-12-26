@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { form8949PrintedDate } from "../../src/export/federal/f8949-fields.js";
 import { dispatchLocalFilingPacket } from "../../src/mcp/packet/filing-packet.js";
+import { testWithOfficialForms as test } from "../helpers/official-forms.js";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -58,7 +59,7 @@ describe("taxharness_filing_packet output safety and cover checklist", () => {
     }
   });
 
-  it("writes a state summary and portal pointer on the cover checklist", async () => {
+  test("writes a state summary and portal pointer on the cover checklist", async () => {
     const outputDir = mkdtempSync(join(tmpdir(), "taxharness-packet-"));
     dirs.push(outputDir);
     const res = await dispatchLocalFilingPacket({ input, outputDir });
@@ -72,7 +73,7 @@ describe("taxharness_filing_packet output safety and cover checklist", () => {
     expect(text).toContain("hand-write on each official state form");
   });
 
-  it("resolves official IRS templates when process.cwd() is not the repository root", async () => {
+  test("resolves official IRS templates when process.cwd() is not the repository root", async () => {
     const outputDir = mkdtempSync(join(tmpdir(), "taxharness-packet-cwd-"));
     dirs.push(outputDir);
     const prevCwd = process.cwd();

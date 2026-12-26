@@ -10,6 +10,7 @@ import { mapNj1040Fields } from "../../src/export/states/state-field-maps.js";
 import { reconcileStateReadback } from "../../src/export/states/state-reconcile.js";
 import { type StateResidency, type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import { testWithOfficialForms as test } from "../helpers/official-forms.js";
 import { defaultSyntheticStateTemplate } from "../helpers/synthetic-templates.js";
 
 function required<T>(value: T | undefined): T {
@@ -57,7 +58,7 @@ function makePartYearDraft(
 }
 
 describe("MD and NJ part-year PDF fields and strict readback reconciliation", () => {
-  it("exports 2025 MD part-year Form 502 with P box, MM/DD/YYYY dates, Line 12 nonresidence income, and $0 Line 13", async () => {
+  test("exports 2025 MD part-year Form 502 with P box, MM/DD/YYYY dates, Line 12 nonresidence income, and $0 Line 13", async () => {
     const input = makePartYearDraft(
       "MD",
       10_000_000,
@@ -89,7 +90,7 @@ describe("MD and NJ part-year PDF fields and strict readback reconciliation", ()
     expect(entry.readback.text[MD_502_FIELDS.mdAgi]).toBe("50000");
   });
 
-  it("exports 2025 NJ part-year NJ-1040 with From/To MM/DD digit boxes Text21-Text28", async () => {
+  test("exports 2025 NJ part-year NJ-1040 with From/To MM/DD digit boxes Text21-Text28", async () => {
     const input = makePartYearDraft("NJ", 10_000_000, {
       startDate: "2025-07-01",
       endDate: "2025-12-31",
@@ -116,7 +117,7 @@ describe("MD and NJ part-year PDF fields and strict readback reconciliation", ()
     expect(NJ_1040_DIGIT_BOXES.residencyTo.map((field) => entry.readback.text[field])).toEqual(["1", "2", "3", "1"]);
   });
 
-  it("warns and skips only omitted date checks when MD or NJ part-year dates are omitted", async () => {
+  test("warns and skips only omitted date checks when MD or NJ part-year dates are omitted", async () => {
     const templates = await loadTemplates();
 
     const mdInput = makePartYearDraft("MD", 10_000_000, { stateSourceIncomeCents: 5_000_000 }, { mdCounty: "Montgomery" });
@@ -144,7 +145,7 @@ describe("MD and NJ part-year PDF fields and strict readback reconciliation", ()
     expect(njEntry.warnings.some((w) => w.includes("NJ_PART_YEAR_DATES_MISSING"))).toBe(true);
   });
 
-  it("throws ExportReconciliationError when any verified MD or NJ part-year field is cleared or tampered with", async () => {
+  test("throws ExportReconciliationError when any verified MD or NJ part-year field is cleared or tampered with", async () => {
     const templates = await loadTemplates();
 
     const mdInput = makePartYearDraft(
@@ -205,7 +206,7 @@ describe("MD and NJ part-year PDF fields and strict readback reconciliation", ()
     }
   });
 
-  it("preserves full-year MD and NJ exports without part-year markers or warnings", async () => {
+  test("preserves full-year MD and NJ exports without part-year markers or warnings", async () => {
     const templates = await loadTemplates();
 
     const mdFull = TaxReturnInputSchema.parse({

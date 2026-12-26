@@ -11,6 +11,7 @@ import { dispatchLocalInterview, dispatchWorkspaceTool, resolveLocalToolArgs } f
 import { app } from "../../src/server/app.js";
 import { listHub } from "../../src/workspace/hub.js";
 import { resolveWorkspaceRef } from "../../src/workspace/store.js";
+import { testWithOfficialForms as test } from "../helpers/official-forms.js";
 import { runProperty } from "../helpers/property-harness.js";
 
 const WS = "corrupt-ws";
@@ -85,7 +86,7 @@ async function callFilingPacket(root: string, outDir: string) {
 }
 
 describe("corrupt sidecar fails closed across workspace-backed MCP tools", () => {
-  it("fails closed for every corrupt or schema-invalid sidecar payload and succeeds when missing", async () => {
+  test("fails closed for every corrupt or schema-invalid sidecar payload and succeeds when missing", async () => {
     const clean = await setupWorkspace();
     expect(existsSync(clean.sidecarPath)).toBe(false);
     for (const tool of CORE_HYDRATED_TOOLS) {

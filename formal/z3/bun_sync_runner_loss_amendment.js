@@ -4,16 +4,16 @@ import {
 } from "../../src/tax/core/individual-adjustments.ts";
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
 import { taxParamsFor } from "../../src/tax/core/params.ts";
+import { Form982InputSchema, Form6781InputSchema, NolCarryforwardInputSchema, Section1244InputSchema, TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
 import { Form5695InputSchema } from "../../src/tax/core/schemas-individual-breaks.ts";
-import { Form6781InputSchema, Form982InputSchema, NolCarryforwardInputSchema, Section1244InputSchema, TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
 import { calculateReturn } from "../../src/tax/engine.ts";
+import { calculateForm982 } from "../../src/tax/form-982.ts";
 import { calculateAmendment } from "../../src/tax/form-1040x.ts";
-import { calculateForm5695PartII } from "../../src/tax/form-5695.ts";
-import { evaluateOwnerPartOne } from "../../src/tax/form-5329-part1.ts";
 import { calculateForm5329 } from "../../src/tax/form-5329.ts";
+import { evaluateOwnerPartOne } from "../../src/tax/form-5329-part1.ts";
+import { calculateForm5695PartII } from "../../src/tax/form-5695.ts";
 import { calculateForm6781 } from "../../src/tax/form-6781.ts";
 import { clampCents, line5WorksheetPreferential, prorateCents } from "../../src/tax/form-8615-worksheet.ts";
-import { calculateForm982 } from "../../src/tax/form-982.ts";
 import { calculateIraDeduction } from "../../src/tax/ira-deduction.ts";
 import { calculateNolCarryforward } from "../../src/tax/nol-carryforward.ts";
 import {

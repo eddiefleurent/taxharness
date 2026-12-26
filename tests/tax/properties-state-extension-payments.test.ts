@@ -24,6 +24,7 @@ import { calculateReturn } from "../../src/tax/engine.js";
 import { filingReadiness } from "../../src/tax/filing-readiness.js";
 import { buildStateLines } from "../../src/tax/provenance/line-provenance-state.js";
 import { warningAnchor } from "../../src/ui/shared/review-targets.js";
+import { testWithOfficialForms as test } from "../helpers/official-forms.js";
 import { runProperty } from "../helpers/property-harness.js";
 
 const d = (dollars: number): number => dollars * 100;
@@ -480,7 +481,7 @@ describe("state extension, prior-year applied, and use-tax payment handling", ()
     expect(filingReadiness(zeroDraft, zeroRes).status).toBe("ready");
   });
 
-  it("fills the real 2025 CA Form 540/540NR and NY Form IT-201/IT-203 AcroForm payment lines with combined estimated, prior-year, and extension totals", async () => {
+  test("fills the real 2025 CA Form 540/540NR and NY Form IT-201/IT-203 AcroForm payment lines with combined estimated, prior-year, and extension totals", async () => {
     const readFilledField = async (templateName: string, values: Record<string, string>, fieldName: string): Promise<string> => {
       const doc = await PDFDocument.load(readFileSync(resolve(process.cwd(), "assets/forms/2025/states", templateName)));
       const form = doc.getForm();

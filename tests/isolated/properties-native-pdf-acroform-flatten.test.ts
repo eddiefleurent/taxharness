@@ -25,6 +25,7 @@ import {
 import { ingestErrorResponse } from "../../src/server/ingest/ingest-form.js";
 import { formatIngestError } from "../../src/ui/upload/ingest-errors.js";
 import { appendMinimalXref } from "../helpers/hardening-harness.js";
+import { testWithOfficialForms as test } from "../helpers/official-forms.js";
 import {
   adversarialAcroFormPdfs,
   adversarialParentPageTreePdfs,
@@ -274,7 +275,7 @@ describe("openNativePdf safe AcroForm flattening", () => {
       return outcome;
     }
 
-    it.each(batches)(
+    test.each(batches)(
       "batch %i",
       async (batch) => {
         const { opened, encrypted } = await outcomeOf(batch);
@@ -283,7 +284,7 @@ describe("openNativePdf safe AcroForm flattening", () => {
       60_000,
     );
 
-    it("covers every template across the batches", async () => {
+    test("covers every template across the batches", async () => {
       const files = walkPdfs(join(process.cwd(), "assets/forms/2025"));
       expect(files.length).toBeGreaterThanOrEqual(105);
       let opened = 0;
@@ -298,7 +299,7 @@ describe("openNativePdf safe AcroForm flattening", () => {
     }, 360_000);
   });
 
-  it("preserves filled text and checkbox values on real IRS and state templates with and without pre-rendered appearances", async () => {
+  test("preserves filled text and checkbox values on real IRS and state templates with and without pre-rendered appearances", async () => {
     const templates = [
       join(process.cwd(), "assets/forms/2025/f1040.pdf"),
       join(process.cwd(), "assets/forms/2025/states/ga_500.pdf"),

@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import { readdirSync } from "node:fs";
 import { resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect } from "vitest";
 import { OFFICIAL_IRS_FORM_TEMPLATE_KEYS, PAYMENT_VOUCHER_IRS_FORM_TEMPLATE_KEYS } from "../../src/export/acroform-manifest.js";
 import { reconstructLayoutPage } from "../../src/parsers/pdf-layout-grid.js";
+import { testWithOfficialForms as test } from "../helpers/official-forms.js";
 import { reconstructLayoutPage as reconstructBefore1040Fix } from "../helpers/pdf-layout-before-1040-fix.js";
 import { pdfPages } from "../helpers/pdf-pages.js";
 
@@ -19,7 +20,7 @@ function pageHash(text: string | null): string | null {
 }
 
 describe("official 2025 IRS form layout", () => {
-  it("matches the pre-1040-fix parser on every page of every bundled form", async () => {
+  test("matches the pre-1040-fix parser on every page of every bundled form", async () => {
     const files = readdirSync(FORMS_DIR)
       .filter((name) => name.endsWith(".pdf") && EXPECTED_FORM_FILES.has(name))
       .sort();

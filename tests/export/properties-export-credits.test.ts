@@ -10,6 +10,7 @@ import { FORM_8962_FIELDS, mapForm8962Fields } from "../../src/export/federal/f8
 import { formatIrsDollarString } from "../../src/export/field-format.js";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import { testWithOfficialForms as test } from "../helpers/official-forms.js";
 import { runProperty } from "../helpers/property-harness.js";
 
 const template = (name: string) => readFileSync(`assets/forms/2025/${name}.pdf`);
@@ -17,7 +18,7 @@ const text = async (bytes: Uint8Array, field: string) =>
   (await PDFDocument.load(bytes, { parseSpeed: ParseSpeeds.Fastest })).getForm().getTextField(field).getText();
 
 describe("credit PDF transfers", () => {
-  it("fills real IRS templates and reconciles repayment and refundable credits", async () => {
+  test("fills real IRS templates and reconciles repayment and refundable credits", async () => {
     for (const aptcCents of [0, 200_000, 1_200_000]) {
       const input = TaxReturnInputSchema.parse({
         taxYear: 2025,
@@ -72,7 +73,7 @@ describe("credit PDF transfers", () => {
   }, 20_000);
 });
 
-it("maps income, education and premium rows to actual IRS fields", async () => {
+test("maps income, education and premium rows to actual IRS fields", async () => {
   for (const region of ["alaska", "hawaii", "contiguous"] as const) {
     for (const monthly of [false, true]) {
       const period = { enrollmentPremiumsCents: 100_000, slcspCents: 90_000, aptcCents: 120_000 };
@@ -158,7 +159,7 @@ it("maps income, education and premium rows to actual IRS fields", async () => {
   }
 }, 15_000);
 
-it("omits education forms when no eligible credit is calculated", async () => {
+test("omits education forms when no eligible credit is calculated", async () => {
   for (const [filingStatus, students] of [
     ["mfs", [{ id: "a", creditType: "aotc", qualifiedExpensesCents: 400_000 }]],
     ["single", []],
@@ -169,7 +170,7 @@ it("omits education forms when no eligible credit is calculated", async () => {
   }
 });
 
-it("writes the repayment limit when excess advance credit is capped", async () => {
+test("writes the repayment limit when excess advance credit is capped", async () => {
   const input = TaxReturnInputSchema.parse({
     taxYear: 2025,
     filingStatus: "single",

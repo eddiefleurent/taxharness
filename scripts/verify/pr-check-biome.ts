@@ -5,6 +5,7 @@ const DEFAULT_BIOME_INCLUDES: readonly string[] = [
   "src/**",
   "scripts/**",
   "tests/**",
+  "formal/z3/**/*.js",
   "!**/*.md",
   "vite.config.ts",
   "vitest-projects.ts",

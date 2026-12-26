@@ -10,6 +10,7 @@ import { reconcileSupportingForms } from "../../src/export/reconcile/runtime-rec
 import { buildFilingTransferSheet } from "../../src/export/transfer-sheet.js";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import { testWithOfficialForms as test } from "../helpers/official-forms.js";
 import { runProperty } from "../helpers/property-harness.js";
 
 const d = (dollars: number): number => dollars * 100;
@@ -178,7 +179,7 @@ describe("Schedule 1 line 24f section 501(c)(18)(D) export", () => {
     });
   });
 
-  it("maps the real 2025 and 2026 Schedule 1 f2_21 AcroForm field for line 24f", async () => {
+  test("maps the real 2025 and 2026 Schedule 1 f2_21 AcroForm field for line 24f", async () => {
     expect(SCHEDULE_1_FIELDS.line24fSection501c18d).toBe("topmostSubform[0].Page2[0].f2_21[0]");
     for (const year of [2025, 2026] as const) {
       const pdf = await PDFDocument.load(readFileSync(resolve(process.cwd(), `assets/forms/${year}/f1040s1.pdf`)));

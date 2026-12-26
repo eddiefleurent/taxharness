@@ -9,6 +9,7 @@ import { mapNj1040Fields } from "../../src/export/states/state-field-maps.js";
 import { MN_M1_FIELDS } from "../../src/export/states/wi-mn-field-maps.js";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import { testWithOfficialForms as test } from "../helpers/official-forms.js";
 
 function readNjBoxesCents(text: Record<string, string>, boxes: readonly string[]): number {
   return Number(boxes.map((box) => text[box] ?? "0").join(""));
@@ -22,7 +23,7 @@ function onlyState(result: ReturnType<typeof calculateReturn>, code: string) {
 }
 
 describe("NJ-1040, MN M1, and UT TC-40B state PDF export audit", () => {
-  it("NJ-1040 real template splits undefined_114 across Line 40 and Line 55 for independent $1M+ digits", async () => {
+  test("NJ-1040 real template splits undefined_114 across Line 40 and Line 55 for independent $1M+ digits", async () => {
     const njBytes = new Uint8Array(readFileSync("assets/forms/2025/states/nj_1040.pdf"));
     const doc = await PDFDocument.load(njBytes);
     const field = doc.getForm().getTextField("undefined_114");
@@ -267,7 +268,7 @@ describe("NJ-1040, MN M1, and UT TC-40B state PDF export audit", () => {
     expect(Number(tc40b[UT_TC40B_FIELDS.line41])).toBe(Math.round(ut.totalTaxCents / 100));
   });
 
-  it("strictly reconciles resident MN Form M1 with M1MT AMT and M1M-1 municipal interest", async () => {
+  test("strictly reconciles resident MN Form M1 with M1MT AMT and M1M-1 municipal interest", async () => {
     const mnM1Template = new Uint8Array(readFileSync("assets/forms/2025/states/mn_m1.pdf"));
     const amtInput = TaxReturnInputSchema.parse({
       taxYear: 2025,
@@ -342,7 +343,7 @@ describe("NJ-1040, MN M1, and UT TC-40B state PDF export audit", () => {
     );
   });
 
-  it("strictly reconciles part-year MN Form M1 and Schedule M1NR with apportioned M1MT and NIIT surtax", async () => {
+  test("strictly reconciles part-year MN Form M1 and Schedule M1NR with apportioned M1MT and NIIT surtax", async () => {
     const mnM1Template = new Uint8Array(readFileSync("assets/forms/2025/states/mn_m1.pdf"));
     const mnM1NrTemplate = new Uint8Array(readFileSync("assets/forms/2025/states/mn_m1nr.pdf"));
     const templates = { mn_m1: mnM1Template, mn_m1nr: mnM1NrTemplate };
@@ -402,7 +403,7 @@ describe("NJ-1040, MN M1, and UT TC-40B state PDF export audit", () => {
     }
   });
 
-  it("handles zero-ratio/below-minimum MN nonresident and PY/NR M1M-1 + M1NR 26 subtraction identity", async () => {
+  test("handles zero-ratio/below-minimum MN nonresident and PY/NR M1M-1 + M1NR 26 subtraction identity", async () => {
     const mnM1Template = new Uint8Array(readFileSync("assets/forms/2025/states/mn_m1.pdf"));
     const mnM1NrTemplate = new Uint8Array(readFileSync("assets/forms/2025/states/mn_m1nr.pdf"));
     const nrInput = TaxReturnInputSchema.parse({

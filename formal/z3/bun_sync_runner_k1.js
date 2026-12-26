@@ -71,7 +71,7 @@ function scheduleK1(c) {
     dividends: div
       ? [div.box1aOrdinaryDividendsCents, div.box1bQualifiedDividendsCents, div.box7ForeignTaxPaidCents, div.section199aDividendsCents]
       : [],
-    royalties: out.input.form1099Miscs.map((f) => [f.box2RoyaltiesCents, f.owner]).flat(),
+    royalties: out.input.form1099Miscs.flatMap((f) => [f.box2RoyaltiesCents, f.owner]),
     deductions: [out.input.scheduleA?.charitableCashCents ?? null, out.input.investmentInterestExpenseCents ?? null],
     qbi: legacy.qbi ? [legacy.qbi.trade, legacy.qbi.qbiCents, legacy.qbi.ptpCents, legacy.qbi.isSstb, legacy.qbi.materialParticipation] : null,
     amt: out.input.amtPreferences

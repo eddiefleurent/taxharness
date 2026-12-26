@@ -4,8 +4,8 @@ import { TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
 import { calculateForm4952 } from "../../src/tax/form-4952.ts";
 import { computeForm8582MagiCents, form8582ExclusionAddBackCents } from "../../src/tax/form-8582.ts";
 import { calculateObbbDeductions } from "../../src/tax/obbb-deductions.ts";
-import { calculateScheduleR } from "../../src/tax/schedule-r.ts";
 import { expandScheduleK1s } from "../../src/tax/schedule-k1-routing.ts";
+import { calculateScheduleR } from "../../src/tax/schedule-r.ts";
 
 function setup(c, fields) {
   const filingStatus = c.status === "qss" ? "mfj" : c.status;

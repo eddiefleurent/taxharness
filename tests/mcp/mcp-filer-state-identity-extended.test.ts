@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { ParseSpeeds, PDFDocument } from "pdf-lib";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect } from "vitest";
 import { OFFICIAL_STATE_FORM_TEMPLATE_KEYS } from "../../src/export/acroform-manifest.js";
 import { appendDocumentPages, fillStatePlanSpecs, planStatePdfExports } from "../../src/export/index.js";
 import { decryptPdfIfEncrypted } from "../../src/export/pdf/pdf-decrypt.js";
@@ -15,6 +15,7 @@ import { TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { form8958Case } from "../helpers/acroform-deferral-case.js";
 import { runStatePacket } from "../helpers/mcp-filer-state-identity-harness.js";
+import { testWithOfficialForms as test } from "../helpers/official-forms.js";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -418,7 +419,7 @@ async function expectKyDirectFill(stateCase: StateCase): Promise<void> {
 }
 
 describe("state filer identity auto-fill over real 2025 PDFs", () => {
-  it("maps only field names that exist on the real 2025 state templates", async () => {
+  test("maps only field names that exist on the real 2025 state templates", async () => {
     expect(Object.keys(STATE_IDENTITY_TAGS)).toHaveLength(79);
     const keys = [...OFFICIAL_STATE_FORM_TEMPLATE_KEYS];
     for (const key of keys) {
@@ -440,7 +441,7 @@ describe("state filer identity auto-fill over real 2025 PDFs", () => {
     }
   }, 120_000);
 
-  it.each(CASES)(
+  test.each(CASES)(
     "$key fills primary identity on single and spouse identity only on MFJ with no hand-fill warnings",
     async (stateCase: StateCase) => {
       if (stateCase.key === "ky_740") {
@@ -478,7 +479,7 @@ describe("state filer identity auto-fill over real 2025 PDFs", () => {
     120_000,
   );
 
-  it("never fills spouse fields through the state helper on a non-joint return", async () => {
+  test("never fills spouse fields through the state helper on a non-joint return", async () => {
     const bytes = await decryptPdfIfEncrypted(
       new Uint8Array(readFileSync(resolve(process.cwd(), "assets/forms/2025/states/wi_form1.pdf"))),
     );
@@ -495,7 +496,7 @@ describe("state filer identity auto-fill over real 2025 PDFs", () => {
 });
 
 describe("federal filer identity on Form 5695", () => {
-  it("pre-fills Form 5695 page 1 name and SSN, joint on MFJ", async () => {
+  test("pre-fills Form 5695 page 1 name and SSN, joint on MFJ", async () => {
     const source = await PDFDocument.load(readFileSync(resolve(process.cwd(), "assets/forms/2025/f5695.pdf")), { ignoreEncryption: true });
     const merged = await PDFDocument.create();
     await appendDocumentPages(merged, source, source.getPageIndices(), { flatten: false, fieldPrefix: "f5695" });
@@ -518,7 +519,7 @@ describe("federal filer identity on Form 5695", () => {
 });
 
 describe("federal filer identity on extra Schedule C copies and Form 8958", () => {
-  it("fills every extra Schedule C copy with its owner name and SSN on MFJ", async () => {
+  test("fills every extra Schedule C copy with its owner name and SSN on MFJ", async () => {
     const merged = await PDFDocument.create();
     for (const prefix of ["f1040sc_primary_biz1", "f1040sc_spouse_biz1"] as const) {
       const source = await PDFDocument.load(readFileSync(resolve(process.cwd(), "assets/forms/2025/f1040sc.pdf")), {
@@ -547,7 +548,7 @@ describe("federal filer identity on extra Schedule C copies and Form 8958", () =
     expect(fieldText(doc, "f1040sc_spouse_biz1", "topmostSubform[0].Page1[0].f1_2[0]")).toBe("900-98-7654");
   });
 
-  it("fills Form 8958 spouse identity on MFS community-property returns without leaking spouse onto Form 1040", async () => {
+  test("fills Form 8958 spouse identity on MFS community-property returns without leaking spouse onto Form 1040", async () => {
     const merged = await PDFDocument.create();
     for (const [key, prefix] of [
       ["f8958", "f8958"],
@@ -585,7 +586,7 @@ describe("federal filer identity on extra Schedule C copies and Form 8958", () =
     expect(fieldText(doc, "f1040", `${p1}.f1_19[0]`)).toBe("");
   });
 
-  it("accepts spouse filer identity in the local packet for an MFS Form 8958 return", async () => {
+  test("accepts spouse filer identity in the local packet for an MFS Form 8958 return", async () => {
     const input = { taxYear: 2025, roundingMode: "wholeDollar", spouseItemizes: false, ...form8958Case };
     const { payload, outputDir, isError } = await runPacket({ input, filer: { ...FILER, ...SPOUSE }, includeState: false });
     expect(isError).toBe(false);

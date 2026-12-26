@@ -421,7 +421,8 @@ describe("browser sync keeps the user's edits", () => {
     expect(sync.flushUnload()).toBe(false);
   });
 
-  it("resets HTTP 500 failure count on recovery and disconnects after three consecutive 500 edit failures", async () => {
+  it("resets HTTP 500 failure count on recovery and disconnects after three consecutive 500 edit failures", async ({ skip }) => {
+    skip(process.getuid?.() === 0, "root ignores the read-only folder this test relies on");
     const diskFull = storeErrorFlags(Object.assign(new Error("no space"), { code: "ENOSPC" }));
     expect(diskFull).toEqual({ conflict: false, busy: false, storage: true });
     const ws = await workspace();

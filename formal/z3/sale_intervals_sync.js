@@ -1,4 +1,4 @@
-import { printedInterval, signedIntervalSumContainsZero, partitionsConserve, partialAmountsOverlap, crossfootSales, conservedBuckets } from "../../src/ai/native-pdf/native-pdf-crossfoot.ts";
+import { conservedBuckets, crossfootSales, partialAmountsOverlap, partitionsConserve, printedInterval, signedIntervalSumContainsZero } from "../../src/ai/native-pdf/native-pdf-crossfoot.ts";
 
 export function run({ summary, lots, independent, terms, rounded }) {
   return {

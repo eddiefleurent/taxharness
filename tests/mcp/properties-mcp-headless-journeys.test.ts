@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect } from "vitest";
 import { assertHeadlessScenario, coveredCapabilitiesForScenario, type HeadlessScenario } from "../helpers/capability-manifest.js";
 import { type HeadlessClient, startHeadless } from "../helpers/mcp-headless-client.js";
 import { editorParity } from "../helpers/mcp-headless-editors.js";
@@ -11,6 +11,7 @@ import { householdFiling } from "../helpers/mcp-headless-household.js";
 import { workspaceRecovery } from "../helpers/mcp-headless-recovery.js";
 import { statePackets } from "../helpers/mcp-headless-state-packets.js";
 import { annualTransitions, secondOpinion } from "../helpers/mcp-headless-transitions.js";
+import { testWithOfficialForms as test } from "../helpers/official-forms.js";
 
 interface JourneyTrackers {
   readonly semanticChecks: Set<string>;
@@ -22,7 +23,7 @@ function journey(
   label: string,
   exercise: (client: HeadlessClient, dir: string, trackers: JourneyTrackers) => Promise<void>,
 ) {
-  it(`[headless:${scenario}] ${label}`, async ({ task }) => {
+  test(`[headless:${scenario}] ${label}`, async ({ task }) => {
     const calls: string[] = [];
     const trackers: JourneyTrackers = { semanticChecks: new Set<string>(), recoveryChecks: new Set<string>() };
     const dir = await mkdtemp(join(tmpdir(), "taxharness-headless-"));

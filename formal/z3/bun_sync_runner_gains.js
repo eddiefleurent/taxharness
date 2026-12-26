@@ -1,8 +1,8 @@
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
 import { taxParamsFor } from "../../src/tax/core/params.ts";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
-import { section904jComparison, section904jDirectWarnings, section904jForm1116Warnings } from "../../src/tax/section-904j.ts";
 import { limitPassiveLossWithSection1231, passThroughBasisGains, section1231Netting } from "../../src/tax/pass-through-gains.ts";
+import { section904jComparison, section904jDirectWarnings, section904jForm1116Warnings } from "../../src/tax/section-904j.ts";
 
 function sCorp(s, i) {
   return {
