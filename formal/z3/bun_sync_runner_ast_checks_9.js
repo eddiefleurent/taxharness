@@ -8,7 +8,6 @@ import { schedule8812Exclusions } from "../../src/tax/dependent-credits-special.
 import { calculateReturn } from "../../src/tax/engine.ts";
 import { calculateForm461 } from "../../src/tax/form-461.ts";
 import { calculateForm4952, investmentCapitalGains } from "../../src/tax/form-4952.ts";
-import { form2555AgiItems } from "../../src/tax/form-2555.ts";
 import { line5WorksheetPreferential } from "../../src/tax/form-8615-worksheet.ts";
 import { calculateAdoptionCredit } from "../../src/tax/individual-credits.ts";
 import { k1QbiItem, qbiInputWithK1Trades } from "../../src/tax/k1-qbi.ts";
@@ -88,20 +87,6 @@ export function runAstMutationChecks9() {
     { categories: [], priorAtRiskUsedCents: 100_000 },
   );
   assertEq(k1Item?.qbiCents, 400_000, "k1-qbi k1QbiItem -row.priorAtRiskUsedCents");
-
-  const f2555In = TaxReturnInputSchema.parse({
-    taxYear: 2025,
-    filingStatus: "single",
-    foreignEarnedIncome: [
-      {
-        owner: "primary",
-        qualifyingTest: "bona_fide_residence",
-        foreignEarnedWagesCents: 5_000_000,
-        qualifyingDays: 365,
-      },
-    ],
-  });
-  assertEq(form2555AgiItems(f2555In, p25, math).schedule1Line8dCents, -5_000_000, "f2555 -netExclusionCents");
 
   const nolObbb = calculateReturn(
     TaxReturnInputSchema.parse({

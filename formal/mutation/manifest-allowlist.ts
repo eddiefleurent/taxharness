@@ -136,8 +136,8 @@ export const AST_CHECK_KILL_CEILINGS: Readonly<Record<string, number>> = {
   "src/tax/k1-self-employment.ts": 1,
   "src/tax/k1-qbi.ts": 4,
   "src/tax/pass-through-gains.ts": 0,
-  "src/tax/foreign-assets.ts": 11,
-  "src/tax/form-2555.ts": 31,
+  "src/tax/foreign-assets.ts": 0,
+  "src/tax/form-2555.ts": 0,
   "src/tax/section-904j.ts": 0,
   "src/tax/schedule-k1-routing.ts": 3,
   "src/tax/pre-nol-deductions.ts": 1,
@@ -172,7 +172,7 @@ export const AST_CHECK_KILL_CEILINGS: Readonly<Record<string, number>> = {
   "src/tax/core/eic-params.ts": 24,
   "src/tax/schedule-8812-worksheet-b.ts": 5,
   "src/tax/se-benefits-businesses.ts": 0,
-  "src/tax/foreign-tax-credit.ts": 112,
+  "src/tax/foreign-tax-credit.ts": 0,
   "src/tax/form-4562.ts": 0,
   "src/tax/ira-deduction.ts": 0,
   "src/tax/core/elective-deferrals.ts": 0,
@@ -245,10 +245,10 @@ export const AST_CHECK_KILL_CEILINGS: Readonly<Record<string, number>> = {
 export const MUTATION_COVERAGE_FLOORS = {
   targetCount: 136,
   coveredAnchoredCount: 136,
-  killableLiveCount: 16981,
+  killableLiveCount: 16993,
   maxAllowlistedCount: 0,
-  maxAstCheckKills: 1033,
-  minZ3CertifiedKills: 15948,
+  maxAstCheckKills: 879,
+  minZ3CertifiedKills: 16114,
 } as const;
 
 function formatNumber(n: number): string {

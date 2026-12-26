@@ -56,12 +56,13 @@ def foreign_assets_expected(case: dict) -> dict:
         if includes_spouse
         else 0
     )
+    abroad = case["qualifiesAbroad"] if case["abroad"] is None else case["abroad"]
     m = foreign_assets_model(
         IntVal(year_end),
         IntVal(max_value),
         IntVal(primary),
         IntVal(spouse),
-        case["abroad"],
+        abroad,
         status == "mfj",
     )
     v = concrete_values(m)
@@ -72,6 +73,7 @@ def foreign_assets_expected(case: dict) -> dict:
     )
     return {
         "form8938": [bool(v["form8938"]), year_end, max_value],
+        "thresholds": [abroad, *FORM_8938_CENTS[(abroad, status == "mfj")]],
         "fbar": [
             primary,
             spouse,
@@ -106,10 +108,33 @@ def foreign_assets_cases() -> list[dict]:
             asset["country"] = country
         return asset
 
-    def c(status, abroad, assets):
-        return {"status": status, "abroad": abroad, "assets": assets}
+    def c(status, abroad, assets, qualifies_abroad=False):
+        return {
+            "status": status,
+            "abroad": abroad,
+            "qualifiesAbroad": qualifies_abroad,
+            "assets": assets,
+        }
 
+    at_thresholds = [
+        c(status, abroad, [a("joint", mx=any_time + 1, ye=0, country="PT")])
+        for (abroad, joint), (_, any_time) in FORM_8938_CENTS.items()
+        for status in (("mfj",) if joint else ("single", "hoh", "mfs"))
+    ] + [
+        c(status, abroad, [a("joint", mx=year_end + extra, ye=year_end + extra)])
+        for (abroad, joint), (year_end, _) in FORM_8938_CENTS.items()
+        for status in (("mfj",) if joint else ("single", "hoh"))
+        for extra in (0, 1)
+    ]
+    from_form_2555 = [
+        c(status, abroad, [a(mx=25_000_000, ye=15_000_000)], qualifies)
+        for status in ("single", "mfj")
+        for abroad in (None, False, True)
+        for qualifies in (False, True)
+    ]
     return [
+        *at_thresholds,
+        *from_form_2555,
         c("single", False, [a(mx=7_500_000, ye=5_000_000, country="DE")]),
         c("single", False, [a(mx=7_500_001, ye=1, country="DE")]),
         c("single", False, [a(mx=5_000_001, ye=5_000_001)]),

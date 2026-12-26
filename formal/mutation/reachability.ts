@@ -347,6 +347,13 @@ export const REPLAY_SECTION_ROOTS: Readonly<Record<string, readonly string[]>> =
   "extraForms.carryoverCredits": ["src/tax/carryover-credits.ts"],
   "extraForms.form1116Resolution": ["src/tax/form-1116-baskets.ts", "src/tax/form-1116-warnings.ts"],
   "extraForms.form5695Credits": ["src/tax/form-5695.ts"],
+  "extraForms.foreignCreditInputs": ["src/tax/foreign-tax-credit.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
+  "extraForms.foreignIncomeReturn": [
+    "src/tax/form-2555.ts",
+    "src/tax/core/params.ts",
+    "src/tax/core/line-math.ts",
+    "src/tax/core/schemas.ts",
+  ],
   "extraForms.householdEstimateParams": ["src/tax/schedule-h.ts", "src/tax/core/params.ts"],
   "extraForms.occupationRules": ["src/tax/occupation-rules.ts", "src/tax/core/line-math.ts"],
   "extraForms.rentalSafeHarbors": ["src/tax/rental-safe-harbors.ts", "src/tax/core/line-math.ts", "src/tax/core/schemas.ts"],

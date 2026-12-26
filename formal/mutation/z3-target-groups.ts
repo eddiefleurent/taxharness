@@ -66,6 +66,8 @@ export const CREDIT_CARRYOVER_SYNC_TARGETS = [
   "src/tax/carryover-credits.ts",
   "src/tax/core/schedule-h-form-2210-params.ts",
   ...FORM_1116_RESOLUTION_TARGETS,
+  "src/tax/foreign-tax-credit.ts",
+  "src/tax/form-2555.ts",
   "src/tax/form-5695.ts",
 ] as const;
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 from z3 import And, If, Ints, IntVal, Not, Or
 
 from common import concrete_values, parse_tables, read
-from qdcg import qdcg_expected
+from schedule_d_worksheet import schedule_d_worksheet_expected
 
 FEIE_LIMIT_CENTS = {2022: 11_200_000, 2023: 12_000_000, 2024: 12_650_000, 2025: 13_000_000, 2026: 13_290_000}
 _TABLES: dict | None = None
@@ -71,22 +71,43 @@ def form_2555_person_model(c: dict, mode: str, *, cap_housing_by_wages: bool = T
     return {
         "limit": limit, "base": base, "cap": cap, "housing": housing, "hx": hx, "feie": feie, "total": total,
         "net": total - ded44, "deduction": current + carry_in, "carry": deduction_base - current, "disallowed": disallowed,
-        "fei": fei, "qualifies": If(days > 0, IntVal(1), IntVal(0)),
+        "fei": fei, "qualifies": If(days > 0, IntVal(1), IntVal(0)), "days": days, "allocable": ded44,
     }
+
+
+def capital_gain_excess_model(taxable, gain, s1250, rate28, line10, *, apply_excess: bool = True) -> dict:
+    """IRC 911(f)(2)(A): gain above taxable income leaves the stacked worksheet, 28% gain first and unrecaptured 1250 gain next."""
+    excess = _max0(gain - taxable) if apply_excess else IntVal(0)
+    return {
+        "excess": excess, "gain": gain - excess, "rate28": _max0(rate28 - excess),
+        "s1250": _max0(s1250 - _max0(excess - rate28)), "line10": _max0(line10 - excess),
+    }
+
+
+def stacked_tax_expected(stack: int, case: dict) -> list[int]:
+    """IRC 911(f)(1)(A): tax with the excluded amount added back, less tax on the excluded amount alone."""
+    table = _table(case["year"], case["status"])
+    ti, gain, s1250, rate28 = case["ti"], case["ncg"], case.get("s1250", 0), case.get("rate28", 0)
+    line10 = case["line10"] if case.get("line10") is not None else gain
+    edges = (table["ordinary"], table["ltcg"], case["mode"])
+    if stack == 0:
+        row = schedule_d_worksheet_expected(ti, gain, s1250, rate28, *edges, line10)
+        return [row["incomeTaxCents"], row["preferentialTaxCents"], row["ordinaryTaxCents"]]
+    if ti <= 0:
+        return [0, 0, 0]
+    kept = concrete_values(capital_gain_excess_model(*(IntVal(v) for v in (ti, gain, s1250, rate28, line10))))
+    line4 = schedule_d_worksheet_expected(ti + stack, kept["gain"], kept["s1250"], kept["rate28"], *edges, kept["line10"])
+    line5 = schedule_d_worksheet_expected(stack, 0, 0, 0, *edges)["incomeTaxCents"]
+    tax = max(0, line4["incomeTaxCents"] - line5)
+    pref = min(line4["preferentialTaxCents"], tax)
+    return [tax, pref, tax - pref]
 
 
 def form_2555_expected(case: dict) -> dict:
     v = concrete_values(form_2555_person_model(case, case["mode"]))
     keys = ("qualifies", "limit", "base", "cap", "housing", "hx", "feie", "net", "deduction", "carry", "disallowed")
     person = [v[k] for k in keys]
-    table = _table(case["year"], case["status"])
-    stack = v["net"] + v["deduction"]
-    ti = case["ti"]
-    line4 = qdcg_expected(ti + stack, case["ncg"], table["ordinary"], table["ltcg"], case["mode"])
-    line5 = qdcg_expected(stack, 0, table["ordinary"], table["ltcg"], case["mode"])["incomeTaxCents"]
-    tax = max(0, line4["incomeTaxCents"] - line5) if ti > 0 else 0
-    pref = min(line4["preferentialTaxCents"], tax)
-    return {"person": person, "tax": [tax, pref, tax - pref]}
+    return {"person": person, "tax": stacked_tax_expected(v["net"] + v["deduction"], case)}
 
 
 def form_2555_cases() -> list[dict]:
@@ -157,3 +178,25 @@ def prove_form_2555(prove, expect_counterexample) -> None:
     loose_hx = housing
     loose_total = _min(limit, _max0(fei - loose_hx)) + loose_hx
     expect_counterexample("Form 2555 housing exclusion without the employer-provided amount cap", [domain, Not(loose_total <= fei)])
+    prove_capital_gain_excess(prove, expect_counterexample)
+
+
+def prove_capital_gain_excess(prove, expect_counterexample) -> None:
+    taxable, stack, gain, s1250, rate28, line10 = Ints("cgeTi cgeStack cgeGain cge1250 cge28 cgeLine10")
+    domain = And(taxable > 0, stack > 0, s1250 >= 0, rate28 >= 0, line10 >= s1250 + rate28, gain >= line10)
+    kept = capital_gain_excess_model(taxable, gain, s1250, rate28, line10)
+    prove("Form 2555 stacking never taxes excluded income at capital gain rates", [
+        domain, Or(taxable + stack - kept["gain"] < stack, kept["gain"] > taxable, kept["gain"] < 0),
+    ])
+    removed = (rate28 - kept["rate28"]) + (s1250 - kept["s1250"])
+    prove("the capital gain excess removes 28 percent gain and then unrecaptured section 1250 gain", [
+        domain, Not(And(
+            removed == _min(kept["excess"], rate28 + s1250), kept["rate28"] + kept["s1250"] <= kept["line10"], kept["line10"] <= kept["gain"],
+            Or(kept["rate28"] == 0, kept["s1250"] == s1250),
+        )),
+    ])
+    prove("stacking leaves gains alone when taxable income covers them", [
+        domain, gain <= taxable, Or(kept["gain"] != gain, kept["rate28"] != rate28, kept["s1250"] != s1250, kept["line10"] != line10),
+    ])
+    ignored = capital_gain_excess_model(taxable, gain, s1250, rate28, line10, apply_excess=False)
+    expect_counterexample("Form 2555 stacking without the IRC 911(f)(2) capital gain excess", [domain, taxable + stack - ignored["gain"] < stack])

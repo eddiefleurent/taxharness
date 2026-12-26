@@ -196,7 +196,7 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
   },
   {
     rel: "src/tax/form-2555.ts",
-    slice: ["extraForms.form2555"],
+    slice: ["extraForms.form2555", "extraForms.foreignIncomeReturn"],
     excludeFunctions: {
       form2555Warnings: NON_COMPUTATIONAL_WARNINGS,
     },
@@ -278,7 +278,7 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
       seBusinessWarnings: NON_COMPUTATIONAL_WARNINGS,
     },
   },
-  { rel: "src/tax/foreign-tax-credit.ts", slice: ["extraForms.form1116", "extraForms.form1116Baskets"] },
+  { rel: "src/tax/foreign-tax-credit.ts", slice: ["extraForms.form1116", "extraForms.foreignCreditInputs", "extraForms.form1116Baskets"] },
   { rel: "src/tax/form-4562.ts", slice: ["extraForms.macrsSection179"] },
   {
     rel: "src/tax/ira-deduction.ts",

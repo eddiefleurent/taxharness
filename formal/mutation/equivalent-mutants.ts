@@ -375,7 +375,7 @@ export const EQUIVALENT_MUTANT_ENTRIES: Readonly<Record<string, EquivalenceEntry
   [`${F2555}|form2555PersonResult|${F2555_TEST}|0->1#1`]:
     mathEntry("the schema requires physicalPresenceFullDays for the physical presence test, so the default is never read on that branch"),
   [`${F2555}|foreignEarnedIncomeTax|if (taxable <= 0) return { ordinaryTaxCents: 0, preferentialTaxCents: 0, incomeTaxCents: 0 };|<=-><#1`]:
-    mathEntry("when taxable == 0, line4.incomeTaxCents <= ordinaryIncomeTax(stack) == line5 so max(0, line4 - line5) is 0 and all returned tax fields are 0 either way"),
+    mathEntry("when taxable == 0, the capital gain excess removes every gain, so line4 == ordinaryIncomeTax(stack) == line5, max(0, line4 - line5) is 0 and all returned tax fields are 0 either way"),
   [`${SCHA}|calculateScheduleA|if (agiCents <= pmiBounds.startCents) {|<=-><#1`]:
     mathEntry("when agiCents == pmiBounds.startCents, excessCents is 0, steps is 0, and allowedNum == stepReductionDenominator so applyRationalRate returns the full entered amount"),
   [`${PRE_NOL}|${EMPTY_NOL}|<=-><#1`]: mathEntry(ZERO_NOL_REASON),

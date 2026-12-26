@@ -165,7 +165,17 @@ function feitwRegularTaxOracle(
 ): number {
   if (taxableCents <= 0) return 0;
   if (stackCents <= 0) return scheduleDWorksheetOracle(taxableCents, ncgCents, s1250Cents, rate28Cents, law, mode);
-  const line4 = scheduleDWorksheetOracle(taxableCents + stackCents, ncgCents, s1250Cents, rate28Cents, law, mode);
+  const capitalGainExcess = ncgCents > taxableCents ? ncgCents - taxableCents : 0;
+  const rate28Absorbed = Math.min(rate28Cents, capitalGainExcess);
+  const s1250Absorbed = Math.min(s1250Cents, capitalGainExcess - rate28Absorbed);
+  const line4 = scheduleDWorksheetOracle(
+    taxableCents + stackCents,
+    ncgCents - capitalGainExcess,
+    s1250Cents - s1250Absorbed,
+    rate28Cents - rate28Absorbed,
+    law,
+    mode,
+  );
   const line5 = ordinaryTaxOracle(stackCents, law, mode);
   return Math.max(0, line4 - line5);
 }
@@ -246,7 +256,7 @@ function amtTmtOracle(
 }
 
 describe("Form 2555 regular FEITW and IRC 911(f)(2) AMT stacking", () => {
-  it("matches the IRS FEITW total ($2,220.00) on 2025 Single with $130k FEIE and $40k qualified dividends", () => {
+  it("matches the IRC 911(f)(2) total ($3,638.00) on 2025 Single with $130k FEIE and $40k qualified dividends", () => {
     const input: TaxReturnInputDraft = {
       taxYear: 2025,
       filingStatus: "single",
@@ -273,9 +283,56 @@ describe("Form 2555 regular FEITW and IRC 911(f)(2) AMT stacking", () => {
     };
     const result = calculateReturn(input);
     const plan = buildFilingPlan(input, result);
-    expect(result.federal.incomeTaxCents).toBe(222_000);
+    expect(result.federal.incomeTaxCents).toBe(363_800);
     expect(plan.readyToFile).toBe(true);
     expect(result.invariants).toEqual([]);
+  });
+
+  it("taxes a return whose taxable income is all capital gain at the gain rate, never offset by excluded wages", () => {
+    runProperty({
+      name: "form-2555-capital-gain-excess-flat-rate",
+      runs: 120,
+      baseSeed: 0x2555_9112,
+      generate: (rng) => ({
+        gainDollars: rng.int(15_751, 60_000),
+        kind: rng.pick(["qualified", "collectibles", "section1250"] as const),
+        mode: rng.pick(MODES),
+      }),
+      check: ({ gainDollars, kind, mode }) => {
+        const gainCents = gainDollars * 100;
+        const qualified = kind === "qualified";
+        const result = calculateReturn({
+          taxYear: 2025,
+          filingStatus: "single",
+          roundingMode: mode,
+          state: "none",
+          w2s: [{ id: "w1", employer: "Overseas Co", owner: "primary", box1WagesCents: FEIE_2025_CENTS, box2FedWithheldCents: 0 }],
+          form1099Divs: [
+            {
+              id: "d1",
+              payer: "Broker",
+              box1aOrdinaryDividendsCents: qualified ? gainCents : 0,
+              box1bQualifiedDividendsCents: qualified ? gainCents : 0,
+              box2aCapitalGainDistCents: qualified ? 0 : gainCents,
+              ...(kind === "collectibles" && { box2dCollectiblesGainCents: gainCents }),
+              ...(kind === "section1250" && { box2bUnrecap1250GainCents: gainCents }),
+              box4FedWithheldCents: 0,
+              section199aDividendsCents: 0,
+              box7ForeignTaxPaidCents: 0,
+              usTreasuryDividendCents: 0,
+              exemptInterestDividendsCents: 0,
+              box13SpecifiedPrivateActivityBondInterestCents: 0,
+            },
+          ],
+          foreignEarnedIncome: [{ qualifyingTest: "bona_fide_residence", qualifyingDays: 365, foreignEarnedWagesCents: FEIE_2025_CENTS }],
+        });
+        const taxableDollars = gainDollars - 15_750;
+        const flatRate = qualified ? 15n : 24n;
+        expect(result.federal.taxableIncomeCents).toBe(taxableDollars * 100);
+        expect(result.federal.incomeTaxCents).toBe(roundRat(BigInt(taxableDollars * 100) * flatRate, 100n, mode));
+        expect(result.invariants).toEqual([]);
+      },
+    });
   });
 
   it("matches the IRS AMT FEITW totals ($65,550.00 TMT, $17,062.00 AMT) on 2025 Single with $130k FEIE, $180k US wages, and $150k ISO spread", () => {
