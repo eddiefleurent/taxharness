@@ -1,6 +1,8 @@
+import { makeLineMath } from "../core/line-math.js";
 import { sumSafeCents } from "../core/money.js";
 import { scheduleThreeCreditsCents } from "../family-filing-readiness.js";
 import { form1040BalanceLines } from "../form-1040-balance.js";
+import type { TaxCalculationResult } from "../results.js";
 import {
   absentDocs,
   type Ctx,
@@ -13,7 +15,58 @@ import {
   trace,
   w2DocFacts,
 } from "./line-provenance-support.js";
+import type { LineTrace } from "./line-provenance-trace.js";
 import type { LineProvenance } from "./line-provenance-types.js";
+
+export function addExcessClergyAllowance1z(
+  t: LineTrace,
+  input: Ctx["input"],
+  clergy: NonNullable<TaxCalculationResult["federal"]["clergyTax"]>,
+  amountCents: number,
+  roundingMode: TaxCalculationResult["federal"]["roundingMode"],
+): string | undefined {
+  if (amountCents === 0) return undefined;
+  const { line } = makeLineMath(roundingMode);
+  const facts = [
+    t.fact(
+      "clergy.allowance",
+      "Clergy housing allowance",
+      "input.clergyTax.housingAllowanceCents",
+      clergy.housingAllowanceCents,
+      "designated housing allowance",
+    ),
+    ...(input.clergyTax?.housingExpensesCents !== undefined
+      ? [
+          t.fact(
+            "clergy.expenses",
+            "Actual housing expenses",
+            "input.clergyTax.housingExpensesCents",
+            line(input.clergyTax.housingExpensesCents),
+            "actual housing expenses",
+          ),
+        ]
+      : []),
+    ...(input.clergyTax?.fairRentalValueCents !== undefined
+      ? [
+          t.fact(
+            "clergy.frv",
+            "Fair rental value",
+            "input.clergyTax.fairRentalValueCents",
+            line(input.clergyTax.fairRentalValueCents),
+            "fair rental value",
+          ),
+        ]
+      : []),
+  ];
+  return t.step(
+    "excess-clergy-allowance",
+    "1040.1h.excess-allowance",
+    "Form 1040 line 1h; IRC §107",
+    "Taxable excess clergy housing allowance above actual housing expenses and fair rental value",
+    facts,
+    amountCents,
+  );
+}
 
 export function additionalIncomeCents(fed: Ctx["fed"]): number {
   return sumSafeCents([fed.otherIncomeCents, fed.scheduleCNetProfitCents, fed.scheduleEOrdinaryIncomeCents, fed.form4797OrdinaryLossCents]);
@@ -30,6 +83,7 @@ export function line1a(ctx: Ctx): LineProvenance {
     -(fed.form4137?.unreportedTipsIncomeCents ?? 0),
     -(fed.form8919?.totalWagesCents ?? 0),
     -(fed.electiveDeferrals?.totalTaxableExcessAddBackCents ?? 0),
+    -(fed.clergyTax?.taxableExcessHousingAllowanceCents ?? 0),
   ]);
   t.step(
     "wages-1a",

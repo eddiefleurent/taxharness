@@ -2,6 +2,7 @@ import { sumSafeCents } from "../../tax/core/money.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import { form1040BalanceLines, form1040LineLabels, scheduleThreeCreditsCents } from "../../tax/index.js";
 import { summarizeMultiStateReturns } from "../../tax/states/client.js";
+import { form1040Line1h } from "../federal/f1040-fields.js";
 import type { SupportingIrsFormKey } from "../federal/supporting-forms.js";
 import type { FormFieldValues } from "../field-format.js";
 import type { FilingLine } from "../transfer-sheet.js";
@@ -107,15 +108,10 @@ export function reconcileTransferSheet(
   const careBenefits = f.form2441?.taxableEmployerBenefitsCents ?? 0;
   const tipsLine4 = f.form4137?.unreportedTipsIncomeCents ?? 0;
   const wages8919Line6 = f.form8919?.totalWagesCents ?? 0;
-  const excessDeferrals1h = f.electiveDeferrals?.totalTaxableExcessAddBackCents ?? 0;
-  const hasLine1Breakout = careBenefits !== 0 || tipsLine4 !== 0 || wages8919Line6 !== 0 || excessDeferrals1h !== 0;
+  const line1hAmount = form1040Line1h(f).totalCents;
+  const hasLine1Breakout = careBenefits !== 0 || tipsLine4 !== 0 || wages8919Line6 !== 0 || line1hAmount !== 0;
   const federalPairs: Array<[string, string, number, string]> = [
-    [
-      "Form 1040",
-      "1a",
-      sumSafeCents([f.wagesCents, -careBenefits, -tipsLine4, -wages8919Line6, -excessDeferrals1h]),
-      "f1040_line_mismatch",
-    ],
+    ["Form 1040", "1a", sumSafeCents([f.wagesCents, -careBenefits, -tipsLine4, -wages8919Line6, -line1hAmount]), "f1040_line_mismatch"],
     ["Form 1040", "2a", f.taxExemptInterestCents, "f1040_line_mismatch"],
     ["Form 1040", "2b", f.taxableInterestCents, "f1040_line_mismatch"],
     ["Form 1040", "3a", f.qualifiedDividendsCents, "f1040_line_mismatch"],
@@ -146,7 +142,7 @@ export function reconcileTransferSheet(
   if (careBenefits !== 0) federalPairs.push(["Form 1040", "1e", careBenefits, "f1040_line_mismatch"]);
   if (tipsLine4 !== 0) federalPairs.push(["Form 1040", "1c", tipsLine4, "f1040_line_mismatch"]);
   if (wages8919Line6 !== 0) federalPairs.push(["Form 1040", "1g", wages8919Line6, "f1040_line_mismatch"]);
-  if (excessDeferrals1h !== 0) federalPairs.push(["Form 1040", "1h", excessDeferrals1h, "f1040_line_mismatch"]);
+  if (line1hAmount !== 0) federalPairs.push(["Form 1040", "1h", line1hAmount, "f1040_line_mismatch"]);
   if (hasLine1Breakout) federalPairs.push(["Form 1040", "1z", f.wagesCents, "f1040_line_mismatch"]);
   if (f.dependentCredits.schedule8812) {
     federalPairs.push(["Form 1040", "19", f.childTaxCreditAndOdcCents, "f1040_line_mismatch"]);

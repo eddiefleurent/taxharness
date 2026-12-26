@@ -10,6 +10,7 @@ import {
   passThroughTransferLines,
 } from "../tax/index.js";
 import { summarizeMultiStateReturns } from "../tax/states/client.js";
+import { form1040Line1h } from "./federal/f1040-fields.js";
 import { describeSchedule1, describeSchedule2, describeSchedule3 } from "./schedule-descriptors.js";
 import { appendSpecializedTransferLines } from "./transfer-sheet-supporting.js";
 
@@ -46,17 +47,25 @@ export function buildFilingTransferSheet(res: TaxCalculationResult): FilingLine[
   const taxableCareBenefitsCents = f.form2441?.taxableEmployerBenefitsCents ?? 0;
   const tipsLine4Cents = f.form4137?.unreportedTipsIncomeCents ?? 0;
   const wages8919Line6Cents = f.form8919?.totalWagesCents ?? 0;
-  const excessDeferralsLine1hCents = f.electiveDeferrals?.totalTaxableExcessAddBackCents ?? 0;
+  const line1h = form1040Line1h(f);
+  const hasExcessDeferrals = (f.electiveDeferrals?.totalTaxableExcessAddBackCents ?? 0) > 0;
+  const hasExcessAllowance = (f.clergyTax?.taxableExcessHousingAllowanceCents ?? 0) > 0;
+  const line1hLabel =
+    hasExcessDeferrals && hasExcessAllowance
+      ? "Other earned income (excess 402(g) deferrals; excess allowance)"
+      : hasExcessAllowance
+        ? "Other earned income (excess clergy housing allowance)"
+        : "Other earned income (excess 402(g) deferrals)";
   f1040(
     "1a",
     "Total wages (W-2 Box 1)",
-    sumSafeCents([f.wagesCents, -taxableCareBenefitsCents, -tipsLine4Cents, -wages8919Line6Cents, -excessDeferralsLine1hCents]),
+    sumSafeCents([f.wagesCents, -taxableCareBenefitsCents, -tipsLine4Cents, -wages8919Line6Cents, -line1h.totalCents]),
   );
   f1040Nz("1c", "Tip income not reported on Form W-2 (Form 4137, line 4)", tipsLine4Cents);
   f1040Nz("1e", "Taxable dependent care benefits (Form 2441, line 26)", taxableCareBenefitsCents);
   f1040Nz("1g", "Wages from Form 8919, line 6", wages8919Line6Cents);
-  f1040Nz("1h", "Other earned income (excess 402(g) deferrals)", excessDeferralsLine1hCents);
-  if (taxableCareBenefitsCents !== 0 || tipsLine4Cents !== 0 || wages8919Line6Cents !== 0 || excessDeferralsLine1hCents !== 0) {
+  f1040Nz("1h", line1hLabel, line1h.totalCents);
+  if (taxableCareBenefitsCents !== 0 || tipsLine4Cents !== 0 || wages8919Line6Cents !== 0 || line1h.totalCents !== 0) {
     f1040("1z", "Total wages", f.wagesCents);
   }
   f1040("2a", "Tax-exempt interest", f.taxExemptInterestCents);
