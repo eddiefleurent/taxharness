@@ -29,6 +29,8 @@ export interface Form5329FormBreakdown {
   exceptionCode?: Form5329ExceptionCode;
   disasterDeferredIncomeCents: number;
   disasterExcessTaxableCents?: number;
+  disasterPaidCents?: number;
+  disasterQualifiedCents?: number;
 }
 
 export interface Form5329IncomeExclusions {

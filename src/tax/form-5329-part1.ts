@@ -74,6 +74,11 @@ export function evaluateOwnerPartOne(
   const taxableForForm = (form: Form1099R): number =>
     Math.max(0, sumSafeCents([reportedTaxableForForm(form), -(exclusions?.excludedByForm.get(form) ?? 0)]));
   let iraIncomeLeftCents = exclusions?.iraIncomeAfterQcdCents;
+  const qualifiedDisasterIncome = (form: Form1099R, taxableCents: number, paidCents: number, qualifiedCents: number): number => {
+    if (!isIraDistribution(form)) return Math.max(0, sumSafeCents([qualifiedCents, -paidCents, taxableCents]));
+    if (!form8606 || !isCoveredTraditionalDistribution(form)) return Math.min(taxableCents, qualifiedCents);
+    return paidCents > 0 ? applyRationalRate(taxableCents, BigInt(qualifiedCents), BigInt(paidCents)) : 0;
+  };
 
   const preallocatedExclusion = new Map<number, number>();
   const allocateDeterministic = (
@@ -169,11 +174,15 @@ export function evaluateOwnerPartOne(
       const priorUsed = line(form.priorDisasterExclusionUsedCents ?? 0);
       const alreadyUsed = disasterUsedByKey.get(key) ?? 0;
       const remaining = Math.max(0, sumSafeCents([yearParams.disasterPerEventCapCents, -priorUsed, -alreadyUsed]));
-      const eligible = Math.min(formTaxable, remaining);
-      disasterUsedByKey.set(key, sumSafeCents([alreadyUsed, eligible]));
+      const reportedTaxable = reportedTaxableForForm(form);
+      const paidCents = line(nonRollover1099RGrossCents(form));
+      const distributableCents = sumSafeCents([paidCents, -reportedTaxable, formTaxable]);
+      const qualifiedCents = Math.min(distributableCents, remaining);
+      const eligible = qualifiedDisasterIncome(form, formTaxable, distributableCents, qualifiedCents);
+      disasterUsedByKey.set(key, sumSafeCents([alreadyUsed, qualifiedCents]));
       let formDeferred = 0;
       if (eligible > 0) {
-        disasterDistributionCents = sumSafeCents([disasterDistributionCents, eligible]);
+        disasterDistributionCents = sumSafeCents([disasterDistributionCents, qualifiedCents]);
         if (!hasDisasterElectOut) {
           const currentYearTaxable = applyRationalRate(eligible, 1n, 3n);
           formDeferred = sumSafeCents([eligible, -currentYearTaxable]);
@@ -186,7 +195,7 @@ export function evaluateOwnerPartOne(
         }
         warnings.push({
           code: "FORM_5329_DISASTER_FORM_8915F",
-          message: `${ownerPrefix} (${form.payer}): qualified disaster recovery distribution of ${formatUsd(eligible)} is reported on Form 8915-F, not Form 5329 line 2.`,
+          message: `${ownerPrefix} (${form.payer}): qualified disaster recovery distribution of ${formatUsd(qualifiedCents)} is reported on Form 8915-F, not Form 5329 line 2.`,
         });
       }
       const excessTaxable = Math.max(0, sumSafeCents([formTaxable, -eligible]));
@@ -196,12 +205,14 @@ export function evaluateOwnerPartOne(
         (isSimple ? simpleParts : tenParts).push(subjectToTax);
         byFormId[form.id] = {
           formId: form.id,
-          earlyTaxableCents: reportedTaxableForForm(form),
+          earlyTaxableCents: reportedTaxable,
           excludedCents: eligible,
           subjectToTaxCents: subjectToTax,
           penaltyCents: formPenalty,
           disasterDeferredIncomeCents: formDeferred,
           disasterExcessTaxableCents: excessTaxable,
+          disasterPaidCents: paidCents,
+          disasterQualifiedCents: qualifiedCents,
         };
       }
       continue;

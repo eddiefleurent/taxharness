@@ -480,7 +480,9 @@ export function checkForm1040Lines(
     exact(engine.form5329?.primaryDisasterDeferredIraCents ?? 0) -
     exact(engine.form5329?.spouseDisasterDeferredIraCents ?? 0);
   const pensionTaxable =
-    roundCents(pensions.reduce((sum, form) => sum + statutory1099RTaxableCents(form), 0n), wholeDollar) - disasterDeferredNonIra;
+    roundCents(pensions.reduce((sum, form) => sum + statutory1099RTaxableCents(form), 0n), wholeDollar) -
+    disasterDeferredNonIra -
+    exact(engine.publicSafety402l?.totalExcludedCents ?? 0);
   const pensionGross = roundCents(pensions.reduce((sum, form) => sum + BigInt(form.box1GrossDistributionCents), 0n), wholeDollar);
   const iraTaxable = exact(engine.taxableIraAndPensionCents) - pensionTaxable;
   const separateIraGross = roundCents(

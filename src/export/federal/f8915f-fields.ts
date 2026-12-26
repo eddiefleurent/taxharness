@@ -194,11 +194,13 @@ function mapOwner8915F(owner: "primary" | "spouse", input: TaxReturnInput, resul
 
   let nonIraColACents = 0;
   let nonIraColBCents = 0;
+  let nonIraTaxableCents = 0;
   let nonIraDeferredCents = 0;
   let tradIraColACents = 0;
   let tradIraColBCents = 0;
   let rothIraColACents = 0;
   let rothIraColBCents = 0;
+  let rothIraTaxableCents = 0;
   let iraDeferredCents = 0;
   let iraForm8606EligibleCents = 0;
   let iraNon8606EligibleCents = 0;
@@ -208,20 +210,23 @@ function mapOwner8915F(owner: "primary" | "spouse", input: TaxReturnInput, resul
     const breakdown = partOne.byFormId[form.id];
     if (!breakdown) continue;
     const eligible = breakdown.excludedCents;
-    const available = Math.max(breakdown.earlyTaxableCents, eligible);
+    const paid = breakdown.disasterPaidCents ?? 0;
+    const qualified = breakdown.disasterQualifiedCents ?? 0;
     const deferred = breakdown.disasterDeferredIncomeCents;
     line7Cents = sumSafeCents([line7Cents, breakdown.disasterExcessTaxableCents ?? 0]);
     if (!isIraDistribution(form)) {
-      nonIraColACents = sumSafeCents([nonIraColACents, available]);
-      nonIraColBCents = sumSafeCents([nonIraColBCents, eligible]);
+      nonIraColACents = sumSafeCents([nonIraColACents, paid]);
+      nonIraColBCents = sumSafeCents([nonIraColBCents, qualified]);
+      nonIraTaxableCents = sumSafeCents([nonIraTaxableCents, eligible]);
       nonIraDeferredCents = sumSafeCents([nonIraDeferredCents, deferred]);
     } else if (isRothIraForm(form)) {
-      rothIraColACents = sumSafeCents([rothIraColACents, available]);
-      rothIraColBCents = sumSafeCents([rothIraColBCents, eligible]);
+      rothIraColACents = sumSafeCents([rothIraColACents, paid]);
+      rothIraColBCents = sumSafeCents([rothIraColBCents, qualified]);
+      rothIraTaxableCents = sumSafeCents([rothIraTaxableCents, eligible]);
       iraDeferredCents = sumSafeCents([iraDeferredCents, deferred]);
     } else {
-      tradIraColACents = sumSafeCents([tradIraColACents, available]);
-      tradIraColBCents = sumSafeCents([tradIraColBCents, eligible]);
+      tradIraColACents = sumSafeCents([tradIraColACents, paid]);
+      tradIraColBCents = sumSafeCents([tradIraColBCents, qualified]);
       iraDeferredCents = sumSafeCents([iraDeferredCents, deferred]);
       if (ownerForm8606 && isCoveredTraditionalDistribution(form)) {
         iraForm8606EligibleCents = sumSafeCents([iraForm8606EligibleCents, eligible]);
@@ -246,15 +251,17 @@ function mapOwner8915F(owner: "primary" | "spouse", input: TaxReturnInput, resul
   out.nonZero(F.line7TaxableExcess, line7Cents);
 
   const iraTotalQualifiedCents = sumSafeCents([tradIraColBCents, rothIraColBCents]);
+  const iraTaxableCents = sumSafeCents([iraForm8606EligibleCents, iraNon8606EligibleCents, rothIraTaxableCents]);
   const totalDeferredCents = sumSafeCents([nonIraDeferredCents, iraDeferredCents]);
   const ownerElectOut = totalDeferredCents === 0;
   const electOutMismatch = nonIraColBCents > 0 && iraTotalQualifiedCents > 0 && (nonIraDeferredCents === 0) !== (iraDeferredCents === 0);
 
   if (nonIraColBCents > 0) {
-    const nonIraCurrentYearCents = sumSafeCents([nonIraColBCents, -nonIraDeferredCents]);
+    const nonIraCurrentYearCents = sumSafeCents([nonIraTaxableCents, -nonIraDeferredCents]);
     out.check(F.line8Yes);
     out.amount(F.line8PlanQualified, nonIraColBCents);
-    out.amount(F.line10PlanTaxable, nonIraColBCents);
+    out.nonZero(F.line9PlanCost, sumSafeCents([nonIraColBCents, -nonIraTaxableCents]));
+    out.amount(F.line10PlanTaxable, nonIraTaxableCents);
     if (ownerElectOut) out.check(F.line11ElectOut);
     out.amount(F.line11PlanCurrentYear, nonIraCurrentYearCents);
     out.amount(F.line13PlanTotalIncome, nonIraCurrentYearCents);
@@ -264,18 +271,18 @@ function mapOwner8915F(owner: "primary" | "spouse", input: TaxReturnInput, resul
   }
 
   if (iraTotalQualifiedCents > 0) {
-    const iraCurrentYearCents = sumSafeCents([iraTotalQualifiedCents, -iraDeferredCents]);
+    const iraCurrentYearCents = sumSafeCents([iraTaxableCents, -iraDeferredCents]);
     out.check(F.line16Yes);
     if (iraForm8606EligibleCents > 0 || rothIraColBCents > 0) {
       out.check(F.line17Yes);
       out.nonZero(F.line18Form8606Line15b, iraForm8606EligibleCents);
-      out.nonZero(F.line19Form8606Line25b, rothIraColBCents);
+      out.nonZero(F.line19Form8606Line25b, rothIraTaxableCents);
       out.nonZero(F.line20IraNon8606, iraNon8606EligibleCents);
     } else {
       out.check(F.line17No);
       out.amount(F.line20IraNon8606, iraNon8606EligibleCents);
     }
-    out.amount(F.line21IraTaxable, iraTotalQualifiedCents);
+    out.amount(F.line21IraTaxable, iraTaxableCents);
     if (ownerElectOut) out.check(F.line22ElectOut);
     out.amount(F.line22IraCurrentYear, iraCurrentYearCents);
     out.amount(F.line24IraTotalIncome, iraCurrentYearCents);

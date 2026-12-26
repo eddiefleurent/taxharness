@@ -58,6 +58,25 @@ def disaster_spread(taxable, excluded, limit, mode, *, before_exclusion=False):
     return {"eligible": eligible, "deferred": deferred, "income": included - deferred}
 
 
+def qualified_income(paid, cost, limit, *, limit_income=False):
+    """Form 8915-F lines 2 through 10: the limit caps what was paid out, then the plan cost comes off."""
+    taxable = paid - cost
+    income = _min2(taxable, limit) if limit_income else _max0(_min2(paid, limit) - cost)
+    return {"income": income, "excess": taxable - income}
+
+
+def prove_payment_limit():
+    paid, cost, limit = Ints("re_paid re_cost re_paid_limit")
+    amounts = [cost >= 0, cost <= paid, limit >= 0]
+    split = qualified_income(paid, cost, limit)
+    prove("disaster relief never covers more income than the payments within the limit carry", [*amounts, Not(And(
+        split["income"] >= 0, split["excess"] >= 0, split["income"] + split["excess"] == paid - cost,
+        Implies(cost <= limit, split["income"] + cost <= limit), Implies(paid <= limit, split["excess"] == 0),
+    ))])
+    by_income = qualified_income(paid, cost, limit, limit_income=True)
+    expect_counterexample("disaster limit applied to income lets more than the limit through", [*amounts, cost <= limit, by_income["income"] + cost > limit])
+
+
 def prove_excess_tax():
     prior, room, taken, returned, reported, withdrawn, value, more = Ints("re_prior re_room re_taken re_returned re_reported re_withdrawn re_value re_more")
     amounts = [cents >= 0 for cents in (prior, room, taken, returned, reported, withdrawn, value, more)]
@@ -107,6 +126,7 @@ def prove_income_measure():
 def proof():
     prove_excess_tax()
     prove_income_measure()
+    prove_payment_limit()
 
 
 def cents_of(record, key, mode):
@@ -152,10 +172,10 @@ def conversion_expected(case):
 
 
 def officer_exclusions(forms, mode):
-    """IRC 402(l): each officer's premiums come out of income in the order received, up to $3,000 a year."""
+    """IRC 402(l): each officer's premiums come out of plan income, never IRA income, in the order received, up to $3,000 a year."""
     left, excluded = IntVal(300_000), []
     for form in forms:
-        premiums = cents_of(form, "publicSafetyHealthInsurancePremiumsCents", mode) if form.get("retiredPublicSafetyOfficer") else IntVal(0)
+        premiums = cents_of(form, "publicSafetyHealthInsurancePremiumsCents", mode) if form.get("retiredPublicSafetyOfficer") and not _is_ira(form) else IntVal(0)
         excluded.append(_min2(_min2(premiums, _line_nonneg(IntVal(_taxable(form)), mode)), left))
         left = left - excluded[-1]
     return excluded
@@ -169,7 +189,8 @@ def included_forms(forms, ira_income, mode):
         if left is not None and _is_ira(form) and form.get("qualifiedDisasterRecoveryDistribution") and not form["isRothConversion"]:
             included = _min2(included, left)
             left = left - included
-        restated.append({**form, **concrete_values({"box2aTaxableAmountCents": included})})
+        outside = _line_nonneg(IntVal(_taxable(form)), mode) - included
+        restated.append({**form, **concrete_values({"box2aTaxableAmountCents": included, "outsideIncomeCents": outside})})
     return restated
 
 

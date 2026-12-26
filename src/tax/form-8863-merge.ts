@@ -20,38 +20,36 @@ const CONFLICT_WARNING =
   "Skipped a conflicting Form 1098-T record for an existing Form 8863 student with different expenses, credit type, or institution. Review and reconcile corrected or multi-school Form 1098-T amounts before filing.";
 
 const DUPLICATE_WARNING =
-  "Kept multiple Form 8863 students with the same name and no SSN because their institution, expenses, and credit type also match. Confirm whether these are separate students or remove the duplicate before filing.";
+  "Kept multiple Form 8863 students with no SSN because their name, institution, expenses, and credit type all match. Confirm whether these are separate students or remove the duplicate before filing.";
+
+const MIXED_IDENTITY_WARNING =
+  "Kept two Form 8863 students with the same name because only one shows an SSN. If they are the same student, combine their Form 1098-T amounts into one record before filing.";
 
 type Form8863ConflictHandler = (message: string, incoming: Form8863Student) => void;
-
-const canonicalStudentDetails = (details: Form8863Student["details"]) =>
-  details === undefined
-    ? null
-    : [
-        details.name ?? null,
-        details.ssn ?? null,
-        details.noSecondInstitution ?? null,
-        details.institution ?? null,
-        details.address ?? null,
-        details.ein ?? null,
-        details.received1098T ?? null,
-        details.prior1098TBox7 ?? null,
-        details.fourPriorYears ?? null,
-        details.halfTime ?? null,
-        details.completedFourYears ?? null,
-        details.felony ?? null,
-      ];
 
 const normalizedSsn = (ssn: string | undefined): string => (ssn ?? "").replace(/\D/g, "");
 
 const normalizedText = (value: string | undefined): string => (value ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+
+const unnamedStudentDetails = (details: Form8863Student["details"]) => [
+  details?.noSecondInstitution,
+  normalizedText(details?.institution),
+  details?.address,
+  details?.ein,
+  details?.received1098T,
+  details?.prior1098TBox7,
+  details?.fourPriorYears,
+  details?.halfTime,
+  details?.completedFourYears,
+  details?.felony,
+];
 
 const studentKey = (student: Form8863Student): string => {
   const ssn = normalizedSsn(student.details?.ssn);
   if (ssn.length > 0) return JSON.stringify(["ssn", ssn]);
   const name = normalizedText(student.details?.name);
   if (name.length > 0) return JSON.stringify(["name", name]);
-  return JSON.stringify([canonicalStudentDetails(student.details), student.creditType, student.qualifiedExpensesCents]);
+  return JSON.stringify([unnamedStudentDetails(student.details), student.creditType, student.qualifiedExpensesCents]);
 };
 
 const studentsConflict = (existing: Form8863Student, incoming: Form8863Student): boolean =>
@@ -59,8 +57,16 @@ const studentsConflict = (existing: Form8863Student, incoming: Form8863Student):
   existing.creditType !== incoming.creditType ||
   normalizedText(existing.details?.institution) !== normalizedText(incoming.details?.institution);
 
-const nameOnlyIdentity = (student: Form8863Student): boolean =>
-  normalizedSsn(student.details?.ssn).length === 0 && normalizedText(student.details?.name).length > 0;
+const showsSsn = (student: Form8863Student): boolean => normalizedSsn(student.details?.ssn).length > 0;
+
+const onlyOneShowsSsn = (known: Iterable<Form8863Student>, incoming: Form8863Student): boolean => {
+  const name = normalizedText(incoming.details?.name);
+  if (name.length === 0) return false;
+  for (const other of known) {
+    if (normalizedText(other.details?.name) === name && showsSsn(other) !== showsSsn(incoming)) return true;
+  }
+  return false;
+};
 
 const notifyConflict = (existing: Form8863Student, incoming: Form8863Student, onConflict?: Form8863ConflictHandler): void => {
   if (studentsConflict(existing, incoming)) onConflict?.(CONFLICT_WARNING, incoming);
@@ -88,7 +94,7 @@ const dedupeInitial = (
     const key = studentKey(student);
     const existing = known.get(key);
     if (existing) {
-      if (nameOnlyIdentity(student) && !studentsConflict(existing, student)) {
+      if (!showsSsn(student) && !studentsConflict(existing, student)) {
         kept.push(student);
         onConflict?.(DUPLICATE_WARNING, student);
         continue;
@@ -97,6 +103,7 @@ const dedupeInitial = (
       notifyConflict(existing, student, onConflict);
       continue;
     }
+    if (onlyOneShowsSsn(known.values(), student)) onConflict?.(MIXED_IDENTITY_WARNING, student);
     known.set(key, student);
     kept.push(student);
   }
@@ -129,6 +136,7 @@ export function mergeForm8863(
       notifyConflict(existing, student, onConflict);
       continue;
     }
+    if (onlyOneShowsSsn(known.values(), student)) onConflict?.(MIXED_IDENTITY_WARNING, student);
     known.set(key, student);
     let id = student.id;
     while (usedIds.has(id)) {

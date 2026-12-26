@@ -347,11 +347,11 @@ def _ordered_reconcilers() -> dict[str, list[str]]:
         ],
         "src/tax/form-8863-merge.ts": [
             "const MAX_STUDENTS = 20;",
-            'const canonicalStudentDetails = (details: Form8863Student["details"]) => details === undefined ? null : [details.name ?? null, details.ssn ?? null, details.noSecondInstitution ?? null, details.institution ?? null, details.address ?? null, details.ein ?? null, details.received1098T ?? null, details.prior1098TBox7 ?? null, details.fourPriorYears ?? null, details.halfTime ?? null, details.completedFourYears ?? null, details.felony ?? null,];',
+            'const unnamedStudentDetails = (details: Form8863Student["details"]) => [details?.noSecondInstitution, normalizedText(details?.institution), details?.address, details?.ein, details?.received1098T, details?.prior1098TBox7, details?.fourPriorYears, details?.halfTime, details?.completedFourYears, details?.felony];',
             "const ssn = normalizedSsn(student.details?.ssn);",
             'if (ssn.length > 0) return JSON.stringify(["ssn", ssn]);',
             'if (name.length > 0) return JSON.stringify(["name", name]);',
-            "return JSON.stringify([canonicalStudentDetails(student.details), student.creditType, student.qualifiedExpensesCents]);",
+            "return JSON.stringify([unnamedStudentDetails(student.details), student.creditType, student.qualifiedExpensesCents]);",
             "export function mergeForm8863(",
             "if (existing) {",
             "if (base.students.length + added.length > MAX_STUDENTS) onOverflow?.(OVERFLOW_WARNING);",

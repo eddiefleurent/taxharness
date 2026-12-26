@@ -1,4 +1,5 @@
 import type { EngineWarning } from "./core/engine-warning.js";
+import { isIraDistribution } from "./core/form-1099r-helpers.js";
 import type { LineMath } from "./core/line-math.js";
 import { formatUsd, sumSafeCents } from "./core/money.js";
 import type { ClergyTaxInput, Form1099R } from "./core/schemas.js";
@@ -32,6 +33,7 @@ export function calculatePublicSafety402l(
   const excludedByFormId: Record<string, number> = {};
   let primaryExcludedCents = 0;
   let spouseExcludedCents = 0;
+  let ineligibleIraPremiumsCents = 0;
 
   for (const form of forms) {
     const owner: "primary" | "spouse" = form.owner === "spouse" ? "spouse" : "primary";
@@ -39,11 +41,15 @@ export function calculatePublicSafety402l(
     if (form.retiredPublicSafetyOfficer !== true) continue;
     const premiumsCents = math.line(form.publicSafetyHealthInsurancePremiumsCents ?? 0);
     if (premiumsCents <= 0) continue;
+    if (isIraDistribution(form)) {
+      ineligibleIraPremiumsCents = sumSafeCents([ineligibleIraPremiumsCents, premiumsCents]);
+      continue;
+    }
     const baseTaxableCents = math.line(baseTaxableOf(form));
     const excludedCents = Math.min(remaining[owner], premiumsCents, baseTaxableCents);
     if (excludedCents <= 0) continue;
     remaining[owner] = sumSafeCents([remaining[owner], -excludedCents]);
-    excludedByFormId[form.id] = excludedCents;
+    excludedByFormId[form.id] = sumSafeCents([excludedByFormId[form.id] ?? 0, excludedCents]);
     if (owner === "spouse") {
       spouseExcludedCents = sumSafeCents([spouseExcludedCents, excludedCents]);
     } else {
@@ -52,7 +58,16 @@ export function calculatePublicSafety402l(
   }
 
   const totalExcludedCents = sumSafeCents([primaryExcludedCents, spouseExcludedCents]);
-  if (totalExcludedCents <= 0) return { warnings: [] };
+  const ineligible: EngineWarning[] =
+    ineligibleIraPremiumsCents > 0
+      ? [
+          {
+            code: "IRC_402L_IRA_NOT_ELIGIBLE",
+            message: `Did not exclude ${formatUsd(ineligibleIraPremiumsCents)} of retired public safety officer premiums entered on IRA, SEP or SIMPLE distributions. IRC 402(l) covers only governmental retirement plans, so enter the premiums on the plan's own Form 1099-R.`,
+          },
+        ]
+      : [];
+  if (totalExcludedCents <= 0) return { warnings: ineligible };
 
   return {
     result: { primaryExcludedCents, spouseExcludedCents, totalExcludedCents, excludedByFormId },
@@ -61,6 +76,7 @@ export function calculatePublicSafety402l(
         code: "IRC_402L_PUBLIC_SAFETY_EXCLUDED",
         message: `Excluded ${formatUsd(totalExcludedCents)} of retired public safety officer health or long-term care insurance premiums from Form 1099-R taxable distributions under IRC 402(l) (up to $3,000 per eligible officer).`,
       },
+      ...ineligible,
     ],
   };
 }

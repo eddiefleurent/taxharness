@@ -336,7 +336,10 @@ export function retirementLines(input: TaxReturnInput, federal: TaxCalculationRe
   ]);
   const deferredPension = Math.max(0, sumSafeCents([federal.form5329?.totalDisasterDeferredIncomeCents ?? 0, -deferredIra]));
   const rawPensionTaxable = lineRound(sumSafeCents(pensions.map(taxableAmountFor1099R)), mode);
-  const pensionTaxableCents = Math.max(0, sumSafeCents([rawPensionTaxable, -deferredPension]));
+  const pensionTaxableCents = Math.max(
+    0,
+    sumSafeCents([rawPensionTaxable, -deferredPension, -(federal.publicSafety402l?.totalExcludedCents ?? 0)]),
+  );
   const pensionGrossCents = lineRound(sumSafeCents(pensions.map((form) => form.box1GrossDistributionCents)), mode);
   const iraTaxableCents = sumSafeCents([federal.taxableIraAndPensionCents, -pensionTaxableCents]);
   const separateIraGrossCents = lineRound(

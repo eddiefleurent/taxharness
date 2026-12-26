@@ -28,8 +28,13 @@ def disagree(a, b):
 
 
 def keeps_namesake(a, b):
-    """Two people can share a name, so an identical record with no SSN is kept for review."""
-    return And(same_student(a, b), a["ssn"] == 0, a["name"] > 0, Not(disagree(a, b)))
+    """Two people can share a record, so an identical one with no SSN is kept for review."""
+    return And(same_student(a, b), a["ssn"] == 0, Not(disagree(a, b)))
+
+
+def half_identified(a, b):
+    """One name with an SSN on only one record may be one student or two."""
+    return And(a["name"] > 0, a["name"] == b["name"], (a["ssn"] == 0) != (b["ssn"] == 0))
 
 
 def admitted(held, offered, *, limit=LIMIT):
@@ -43,7 +48,8 @@ def prove_identity():
     prove("student identity is an equivalence, so one key per student decides every match", [*domain, Not(And(
         same_student(a, a), same_student(a, b) == same_student(b, a), Implies(And(same_student(a, b), same_student(b, c)), same_student(a, c)),
     ))])
-    prove("only a named record without an SSN can be kept beside its match", [*domain, keeps_namesake(a, b), Or(a["ssn"] > 0, disagree(a, b), a["name"] == 0)])
+    prove("only a record without an SSN can be kept beside its match", [*domain, keeps_namesake(a, b), Or(a["ssn"] > 0, disagree(a, b))])
+    prove("a half-identified pair is never merged, whichever record comes first", [*domain, half_identified(a, b), Or(same_student(a, b), Not(half_identified(b, a)))])
     expect_counterexample("students matched by name despite different SSNs", [
         *domain, a["ssn"] > 0, b["ssn"] > 0, a["ssn"] != b["ssn"], same_student(a, b, name_alone=True),
     ])
@@ -88,7 +94,7 @@ def encoder():
             "school": code("school", tidy(details.get("institution"))),
             "expenses": IntVal(student["qualifiedExpensesCents"]),
             "credit": code("credit", student["creditType"]),
-            "rest": code("rest", (bool(details), *rest)),
+            "rest": code("rest", tuple(rest)),
         }
 
     return encode
@@ -119,6 +125,8 @@ def expected(case):
         record = encode(student)
         matches = [other for other, _ in known if holds(same_student(record, other))]
         if not matches:
+            if any(holds(half_identified(record, other)) for other, _ in known):
+                notices.append(["half-identified", student["id"]])
             known.append((record, student))
             offered.append(student)
         elif starting and holds(keeps_namesake(record, matches[0])):

@@ -63,6 +63,9 @@ def _return_rows(mode: str) -> list[dict]:
     officer = {"retiredPublicSafetyOfficer": True, "publicSafetyHealthInsurancePremiumsCents": 250_050}
     officers = [_form(900_000, "7", **officer), _form(100_050, "7", **officer), _form(800_000, "7", owner="spouse", **officer), _form(700_000)]
     rows += [row(officers, None, includesSpouseWages=joint) for joint in (True, False)] + [row([_ira(100_000, "7", **officer)], _basis(50_000, 0, 0))]
+    off_plan = [_ira(500_000, "7", **officer), _form(400_000, "S", **officer), _conversion(300_000, **officer), _ira(200_000, "7", owner="spouse", **officer)]
+    rows += [row(forms, None, includesSpouseWages=joint) for forms in (off_plan, [*off_plan, *officers]) for joint in (True, False)]
+    rows += [row([_form(500_000, "7", owner=owner, **officer) for owner in owners], None, includesSpouseWages=True) for owners in (("primary", "primary"), ("primary", "spouse"))]
     rows += [row([_conversion(1_000)], _basis(basis_cents, 0, year_end)) for basis_cents in (0, 999, 1_000, 5_000) for year_end in (0, 1, 100)]
     rows += [row([_conversion(1_000, owner="spouse")], None, includesSpouseWages=True, spouseForm8606=_basis(basis_cents, 0, year_end)) for basis_cents in (0, 999, 1_000, 5_000) for year_end in (0, 1, 100)]
     rows += [row([_form(gross, code)]) for gross in (1, 4, 5, 6, 100, 499, 500, 1_000) for code in ("1", "S")]

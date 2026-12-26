@@ -28,20 +28,26 @@ function parseAllUsdCents(message) {
 function evalOccupationRules(c) {
   const math = makeLineMath(c.mode);
   if (c.kind === "402l") {
-    const baseById = new Map(c.forms.map((f) => [f.id, f.base]));
     const forms = c.forms.map((f) => ({
       id: f.id,
       payer: "Pension",
       owner: f.owner,
       box1GrossDistributionCents: f.base,
+      box7DistributionCode: f.code ?? "7",
+      iraSepSimple: f.ira ?? false,
+      isRothConversion: f.conversion ?? false,
       retiredPublicSafetyOfficer: f.retired,
       ...(f.premiums !== null && f.premiums !== undefined ? { publicSafetyHealthInsurancePremiumsCents: f.premiums } : {}),
     }));
-    const ev = calculatePublicSafety402l(forms, c.includesSpouseWages, math, (form) => baseById.get(form.id) ?? 0);
-    const msg = ev.warnings.find((w) => w.code === "IRC_402L_PUBLIC_SAFETY_EXCLUDED")?.message;
+    const ev = calculatePublicSafety402l(forms, c.includesSpouseWages, math, (form) => form.box1GrossDistributionCents);
+    const centsIn = (code) => {
+      const message = ev.warnings.find((w) => w.code === code)?.message;
+      return message ? (parseAllUsdCents(message)[0] ?? -1) : -1;
+    };
     return {
       result: ev.result ?? null,
-      warningCents: msg ? (parseAllUsdCents(msg)[0] ?? -1) : -1,
+      warningCents: centsIn("IRC_402L_PUBLIC_SAFETY_EXCLUDED"),
+      ineligibleCents: centsIn("IRC_402L_IRA_NOT_ELIGIBLE"),
     };
   }
   const ev = evaluateClergyTax(c.input ?? undefined, c.includesSpouseWages, math);

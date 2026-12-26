@@ -119,18 +119,25 @@ def _owner(forms: list[dict], entry: dict | None, donated: int, age: int | None,
 
 
 def _public_safety(forms: list[dict], mode: str) -> dict | None:
-    """IRC 402(l): up to $3,000 per retired officer, limited to premiums and to the taxable distribution."""
+    """IRC 402(l): up to $3,000 per retired officer, limited to premiums and to the taxable distribution.
+
+    IRC 402(l)(4)(A) covers governmental plans, so an IRA never qualifies.
+    """
     used, by_form = {"primary": 0, "spouse": 0}, {}
     for form in forms:
         owner = form.get("owner", "primary")
-        premiums = line(form.get("publicSafetyHealthInsurancePremiumsCents", 0), mode) if form.get("retiredPublicSafetyOfficer") else 0
+        premiums = line(form.get("publicSafetyHealthInsurancePremiumsCents", 0), mode) if form.get("retiredPublicSafetyOfficer") and not _is_ira(form) else 0
         excluded = min(OFFICER_CAP - used[owner], premiums, line(_taxable(form), mode))
         if excluded > 0:
             used[owner] += excluded
-            by_form[form["id"]] = excluded
+            by_form[form["id"]] = by_form.get(form["id"], 0) + excluded
     if not by_form:
         return None
     return {"primaryExcludedCents": used["primary"], "spouseExcludedCents": used["spouse"], "totalExcludedCents": sum(used.values()), "excludedByFormId": by_form}
+
+
+def _ira_premiums(forms: list[dict], mode: str) -> int:
+    return sum(line(form.get("publicSafetyHealthInsurancePremiumsCents", 0), mode) for form in forms if form.get("retiredPublicSafetyOfficer") and _is_ira(form))
 
 
 def _pro_rata(prefix: str, result: dict | None) -> list[tuple]:
@@ -157,6 +164,8 @@ def _retirement(case: dict) -> dict:
     taxable = sum(form["taxableConversionCents"] + form["taxableTraditionalIraDistributionsCents"] for form in on_forms) - sum(owner["otherQcd"] for owner in owners)
     taxable += sum(line(sum(owner[key] for owner in owners), mode) for key in ("iraRaw", "pension")) - (safety["totalExcludedCents"] if safety else 0)
     warnings = primary["warnings"] + spouse["warnings"] + ([("IRC_402L_PUBLIC_SAFETY_EXCLUDED", [safety["totalExcludedCents"]])] if safety else [])
+    ineligible = _ira_premiums(active, mode)
+    warnings += [("IRC_402L_IRA_NOT_ELIGIBLE", [ineligible])] if ineligible else []
     warnings += _pro_rata("", primary["form8606"]) + _pro_rata("SPOUSE_", spouse["form8606"])
     warnings += [("SPOUSE_FORM_8606_ON_NON_JOINT_RETURN", [])] if spouse_entry and not joint else []
     warnings += [("SPOUSE_FORM_1099R_ON_NON_JOINT_RETURN", [])] if len(active) < len(case["forms"]) else []

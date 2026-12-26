@@ -394,30 +394,6 @@ export const EQUIVALENT_MUTANTS_AST: Readonly<Record<string, EquivalenceEntry>> 
     mathEntry("clamping to 1 instead of 0 only changes a nonpositive base to one cent, which rounds to zero cents at the 0.9 percent additional Medicare rate"),
   ["src/tax/federal-other-taxes.ts|calculateFederalOtherTaxes|...(generalIncome && { generalIncome }),|&&->||#1"]:
     mathEntry("generalCategoryIncome uses ctx.generalIncome ?? fallback, so an absent property and a present undefined property both fall back identically"),
-  ["src/tax/form-8863-merge.ts|canonicalStudentDetails|details.name ?? null,|details.name ?? null->details.name#1"]:
-    mathEntry("canonicalStudentDetails is only serialized in an array by JSON.stringify, which encodes undefined entries identically to null"),
-  ["src/tax/form-8863-merge.ts|canonicalStudentDetails|details.ssn ?? null,|details.ssn ?? null->details.ssn#1"]:
-    mathEntry("canonicalStudentDetails is only serialized in an array by JSON.stringify, which encodes undefined entries identically to null"),
-  ["src/tax/form-8863-merge.ts|canonicalStudentDetails|details.noSecondInstitution ?? null,|details.noSecondInstitution ?? null->details.noSecondInstitution#1"]:
-    mathEntry("canonicalStudentDetails is only serialized in an array by JSON.stringify, which encodes undefined entries identically to null"),
-  ["src/tax/form-8863-merge.ts|canonicalStudentDetails|details.institution ?? null,|details.institution ?? null->details.institution#1"]:
-    mathEntry("canonicalStudentDetails is only serialized in an array by JSON.stringify, which encodes undefined entries identically to null"),
-  ["src/tax/form-8863-merge.ts|canonicalStudentDetails|details.address ?? null,|details.address ?? null->details.address#1"]:
-    mathEntry("canonicalStudentDetails is only serialized in an array by JSON.stringify, which encodes undefined entries identically to null"),
-  ["src/tax/form-8863-merge.ts|canonicalStudentDetails|details.ein ?? null,|details.ein ?? null->details.ein#1"]:
-    mathEntry("canonicalStudentDetails is only serialized in an array by JSON.stringify, which encodes undefined entries identically to null"),
-  ["src/tax/form-8863-merge.ts|canonicalStudentDetails|details.received1098T ?? null,|details.received1098T ?? null->details.received1098T#1"]:
-    mathEntry("canonicalStudentDetails is only serialized in an array by JSON.stringify, which encodes undefined entries identically to null"),
-  ["src/tax/form-8863-merge.ts|canonicalStudentDetails|details.prior1098TBox7 ?? null,|details.prior1098TBox7 ?? null->details.prior1098TBox7#1"]:
-    mathEntry("canonicalStudentDetails is only serialized in an array by JSON.stringify, which encodes undefined entries identically to null"),
-  ["src/tax/form-8863-merge.ts|canonicalStudentDetails|details.fourPriorYears ?? null,|details.fourPriorYears ?? null->details.fourPriorYears#1"]:
-    mathEntry("canonicalStudentDetails is only serialized in an array by JSON.stringify, which encodes undefined entries identically to null"),
-  ["src/tax/form-8863-merge.ts|canonicalStudentDetails|details.halfTime ?? null,|details.halfTime ?? null->details.halfTime#1"]:
-    mathEntry("canonicalStudentDetails is only serialized in an array by JSON.stringify, which encodes undefined entries identically to null"),
-  ["src/tax/form-8863-merge.ts|canonicalStudentDetails|details.completedFourYears ?? null,|details.completedFourYears ?? null->details.completedFourYears#1"]:
-    mathEntry("canonicalStudentDetails is only serialized in an array by JSON.stringify, which encodes undefined entries identically to null"),
-  ["src/tax/form-8863-merge.ts|canonicalStudentDetails|details.felony ?? null,|details.felony ?? null->details.felony#1"]:
-    mathEntry("canonicalStudentDetails is only serialized in an array by JSON.stringify, which encodes undefined entries identically to null"),
   ["src/tax/form-8949-allocation.ts|allocateForm8949Lots|const proceedsCents = proceeds[idx] ?? 0;|proceeds[idx] ?? 0->proceeds[idx]#1"]:
     mathEntry("allocateWholeDollarsCents returns a dense array with the same length as the ordered lot rows, so every allocated index is defined"),
   ["src/tax/form-8949-allocation.ts|allocateForm8949Lots|const basisCents = basis[idx] ?? 0;|basis[idx] ?? 0->basis[idx]#1"]:

@@ -82,8 +82,8 @@ for (let i = 0; i < cases.length; i += 1) {
     const [prem1, tax1, prem2, tax2, allow, exp, fmv, form4361] = v;
     const ps = calculatePublicSafety402l(
       [
-        { id: "r1", owner: "primary", retiredPublicSafetyOfficer: true, publicSafetyHealthInsurancePremiumsCents: prem1 },
-        { id: "r2", owner: "primary", retiredPublicSafetyOfficer: true, publicSafetyHealthInsurancePremiumsCents: prem2 },
+        { id: "r1", owner: "primary", iraSepSimple: false, isRothConversion: false, box7DistributionCode: "7", retiredPublicSafetyOfficer: true, publicSafetyHealthInsurancePremiumsCents: prem1 },
+        { id: "r2", owner: "primary", iraSepSimple: false, isRothConversion: false, box7DistributionCode: "7", retiredPublicSafetyOfficer: true, publicSafetyHealthInsurancePremiumsCents: prem2 },
       ],
       false,
       math,

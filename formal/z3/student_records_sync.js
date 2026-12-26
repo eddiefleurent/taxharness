@@ -2,6 +2,7 @@ import { mergeForm8863, mergeForm8863WithStats } from "../../src/tax/form-8863-m
 
 const NOTICES = [
   ["namesake", "Kept multiple Form 8863 students"],
+  ["half-identified", "Kept two Form 8863 students"],
   ["conflict", "Skipped a conflicting Form 1098-T"],
 ];
 
