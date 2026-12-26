@@ -2,7 +2,7 @@ import { isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../tax/core/index.js
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import type { StateReturnResult } from "../../tax/states/client.js";
+import { orRegularExemptions, type StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
 import {
   mapStandard,
@@ -61,16 +61,16 @@ export const OR_40_FIELDS = {
   age65SpouseCheckbox: "or-40-p3-14",
   blindSpouseCheckbox: "or-40-p3-15",
   regularSelfCheckbox: "or-40-p2-2",
+  claimableSelfCheckbox: "or-40-p2-4",
   regularSpouseCheckbox: "or-40-p2-6",
+  claimableSpouseCheckbox: "or-40-p2-8",
 } as const;
 
 const lineOf = (s: StateReturnResult, n: string): number => stateLineCents(s, n) ?? 0;
 const w = wholeDollarDigits;
-const isJoint = (input: TaxReturnInputDraft): boolean => input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse !== true;
-const depCount = (input: TaxReturnInputDraft): number => input.federalDependentCredits?.dependents?.length ?? 0;
 export function mapOr40Fields(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult): FormFieldValues {
   const F = OR_40_FIELDS;
-  const joint = isJoint(input);
+  const { joint, self, spouse, deps, total } = orRegularExemptions(input);
   const fedTaxSubtraction = lineOf(s, "10");
   const ssTaxable = r.federal.socialSecurityTaxableCents ?? 0;
   const itemizedPresent = s.lines.some((row) => row.line === "16");
@@ -137,11 +137,11 @@ export function mapOr40Fields(input: TaxReturnInputDraft, s: StateReturnResult, 
       [F.otherRefundable39, w(line39Refundable)],
       [F.totalPayments40, w(totalPayments40)],
       [F.penaltyInterest45, "0"],
-      [F.exemptionSelfCount, "1"],
-      [F.exemptionSpouseCount, joint ? "1" : "0"],
-      [F.exemptionDependentsCount, String(depCount(input))],
+      [F.exemptionSelfCount, self ? "1" : "0"],
+      [F.exemptionSpouseCount, spouse ? "1" : "0"],
+      [F.exemptionDependentsCount, String(deps)],
       [F.exemptionDisabilityCount, "0"],
-      [F.exemptionTotalCount, String((joint ? 2 : 1) + depCount(input))],
+      [F.exemptionTotalCount, String(total)],
     ],
   );
   mapped.checkboxes = {
@@ -149,8 +149,10 @@ export function mapOr40Fields(input: TaxReturnInputDraft, s: StateReturnResult, 
     [F.blindPrimaryCheckbox]: input.primaryBlind === true,
     [F.age65SpouseCheckbox]: joint && isSpouseAtLeastAge(input, 65),
     [F.blindSpouseCheckbox]: joint && input.spouseBlind === true,
-    [F.regularSelfCheckbox]: true,
-    [F.regularSpouseCheckbox]: joint,
+    [F.regularSelfCheckbox]: self,
+    [F.regularSpouseCheckbox]: spouse,
+    [F.claimableSelfCheckbox]: !self,
+    [F.claimableSpouseCheckbox]: joint && !spouse,
   };
   mapped.radios = orFilingStatusRadios("or-40_p1_33", input);
   if (treasurySubtraction > 0) {
