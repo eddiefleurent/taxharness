@@ -410,7 +410,7 @@ describe("shards partition their work", () => {
       "src/tax/core/self-employment.ts": 102,
     };
     for (const minShardsWithHot of [0, 4]) {
-      const probeLoad = minShardsWithHot > 0 ? heavyProbeLoad : {};
+      const probeLoad: Readonly<Record<string, number>> = minShardsWithHot > 0 ? heavyProbeLoad : {};
       const syntheticMutants: { id: string; rel: string; slow: boolean }[] = [];
       const costByRel = new Map<string, number>();
       for (const target of MUTATION_TARGETS) {
