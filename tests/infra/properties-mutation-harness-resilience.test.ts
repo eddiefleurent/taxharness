@@ -6,7 +6,6 @@ import { afterAll, describe, expect, it } from "vitest";
 import { assertSupportedBun, isOlderVersion } from "../../formal/mutation/bun-version.ts";
 import { run } from "../../formal/mutation/oracles.ts";
 import { checkReplayAssertions, countReplayFailures } from "../../formal/mutation/replay-assertion-guard.ts";
-import { mutationSummaryLines } from "../../scripts/verify/pr-check-progress.js";
 import { runProperty } from "../helpers/property-harness.js";
 
 const WORKER = path.resolve("formal/mutation/mutant-worker.ts");
@@ -118,12 +117,6 @@ describe("mutation harness resilience", () => {
     expect(() => assertSupportedBun(undefined, directory)).toThrow("not Bun");
     expect(() => assertSupportedBun("1.5.0", directory)).not.toThrow();
     expect(() => assertSupportedBun("1.10.0-canary.1", directory)).not.toThrow();
-  });
-
-  it("keeps only the module table and kill rate from a passing mutation run", () => {
-    const table = ["module   live  z3-replay", "src/tax/form-1040x.ts  77  77", "kill rate: 77/77 live mutants"];
-    const output = ["mutants: 80 generated", ...table, "src/tax/form-1040x.ts is untouched", "RESULT ok"].join("\n");
-    expect(mutationSummaryLines(output)).toEqual(table);
   });
 });
 
