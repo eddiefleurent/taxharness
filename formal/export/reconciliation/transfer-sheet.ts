@@ -53,11 +53,20 @@ export function checkTransferSheet(
   const sheetBreaks = readBreakAmounts(f.individualBreaks);
   const tipsTaxable = BigInt(f.form4137?.unreportedTipsIncomeCents ?? 0);
   const wages8919Taxable = BigInt(f.form8919?.totalWagesCents ?? 0);
-  checkPair("1a", mustLine("Form 1040", "1a"), BigInt(f.wagesCents) - careTaxable - tipsTaxable - wages8919Taxable, f1040(F.line1aWages));
+  const line1hTaxable =
+    BigInt(f.electiveDeferrals?.totalTaxableExcessAddBackCents ?? 0) +
+    BigInt(f.clergyTax?.taxableExcessHousingAllowanceCents ?? 0);
+  checkPair(
+    "1a",
+    mustLine("Form 1040", "1a"),
+    BigInt(f.wagesCents) - careTaxable - tipsTaxable - wages8919Taxable - line1hTaxable,
+    f1040(F.line1aWages),
+  );
   checkPair("1c", optLine("Form 1040", "1c"), tipsTaxable, f1040(F.line1cTipIncome));
   checkPair("1e", optLine("Form 1040", "1e"), careTaxable, f1040(F.line1eDependentCareBenefits));
   checkPair("1g", optLine("Form 1040", "1g"), wages8919Taxable, f1040(F.line1gForm8919Wages));
-  if (careTaxable !== 0n || tipsTaxable !== 0n || wages8919Taxable !== 0n)
+  checkPair("1h", optLine("Form 1040", "1h"), line1hTaxable, f1040(F.line1hOtherEarnedIncome));
+  if (careTaxable !== 0n || tipsTaxable !== 0n || wages8919Taxable !== 0n || line1hTaxable !== 0n)
     checkPair("1z", mustLine("Form 1040", "1z"), BigInt(f.wagesCents), f1040(F.line1zTotalWages));
   checkPair("2a", mustLine("Form 1040", "2a"), BigInt(f.taxExemptInterestCents), f1040(F.line2aTaxExemptInterest));
   checkPair("2b", mustLine("Form 1040", "2b"), BigInt(f.taxableInterestCents), f1040(F.line2bTaxableInterest));

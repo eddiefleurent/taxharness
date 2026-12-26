@@ -452,14 +452,22 @@ export function checkForm1040Lines(
   const brk = readBreakAmounts(engine.individualBreaks);
   const tipsLine4 = exact(engine.form4137?.unreportedTipsIncomeCents ?? 0);
   const wages8919Line6 = exact(engine.form8919?.totalWagesCents ?? 0);
-  assertCents(`${label} line 1a`, line(F.line1aWages), exact(engine.wagesCents) - careBenefits - tipsLine4 - wages8919Line6);
+  const line1h =
+    exact(engine.electiveDeferrals?.totalTaxableExcessAddBackCents ?? 0) +
+    exact(engine.clergyTax?.taxableExcessHousingAllowanceCents ?? 0);
+  assertCents(`${label} line 1a`, line(F.line1aWages), exact(engine.wagesCents) - careBenefits - tipsLine4 - wages8919Line6 - line1h);
   assertCents(`${label} line 1c`, line(F.line1cTipIncome), tipsLine4);
   assertCents(`${label} line 1e`, line(F.line1eDependentCareBenefits), careBenefits);
   assertCents(`${label} line 1g`, line(F.line1gForm8919Wages), wages8919Line6);
+  assertCents(`${label} line 1h`, line(F.line1hOtherEarnedIncome), line1h);
   assertCents(
     `${label} line 1z`,
     line(F.line1zTotalWages),
-    line(F.line1aWages) + line(F.line1cTipIncome) + line(F.line1eDependentCareBenefits) + line(F.line1gForm8919Wages),
+    line(F.line1aWages) +
+      line(F.line1cTipIncome) +
+      line(F.line1eDependentCareBenefits) +
+      line(F.line1gForm8919Wages) +
+      line(F.line1hOtherEarnedIncome),
   );
   assertCents(`${label} line 2a`, line(F.line2aTaxExemptInterest), exact(engine.taxExemptInterestCents));
   assertCents(`${label} line 2b`, line(F.line2bTaxableInterest), exact(engine.taxableInterestCents));

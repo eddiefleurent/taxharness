@@ -134,6 +134,7 @@ export function buildCalculationReceipts(input: TaxReturnInputDraft, result: Tax
   const params = taxParamsFor(input.taxYear, filingStatus, input.qualifyingSurvivingSpouse === true);
   const { line } = makeLineMath(roundingMode);
   const taxableCareCents = f.form2441?.taxableEmployerBenefitsCents ?? 0;
+  const clergyExcessCents = f.clergyTax?.taxableExcessHousingAllowanceCents ?? 0;
   const w2Facts = (input.w2s ?? []).flatMap((w2, index) =>
     params.includesSpouseWages || w2.owner !== "spouse"
       ? [fact(`w2.${index + 1}.box1`, `W-2 ${index + 1} Box 1 wages`, w2.box1WagesCents)]
@@ -175,10 +176,19 @@ export function buildCalculationReceipts(input: TaxReturnInputDraft, result: Tax
       statute: "IRC § 61(a)(1)",
       ruleId: "federal.wages",
       evidenceTier: "statutory_exact",
-      inputs: [...w2Facts, fact("f2441.taxable_benefits", "Taxable dependent care benefits", taxableCareCents)],
+      inputs: [
+        ...w2Facts,
+        fact("f2441.taxable_benefits", "Taxable dependent care benefits", taxableCareCents),
+        ...(clergyExcessCents > 0 ? [fact("clergy.excess_allowance", "Taxable excess clergy housing allowance", clergyExcessCents)] : []),
+      ],
       steps: [
-        amount("Included W-2 Box 1 wages after line rounding", sumSafeCents([f.wagesCents, -taxableCareCents]), "IRC § 61(a)(1)"),
+        amount(
+          "Included W-2 Box 1 wages after line rounding",
+          sumSafeCents([f.wagesCents, -taxableCareCents, -clergyExcessCents]),
+          "IRC § 61(a)(1)",
+        ),
         amount("Add taxable dependent care benefits", taxableCareCents, "IRC § 129"),
+        ...(clergyExcessCents > 0 ? [amount("Add taxable excess clergy housing allowance", clergyExcessCents, "IRC § 107")] : []),
       ],
       notes: ["W-2 references use their one-based positions in the return input."],
     }),

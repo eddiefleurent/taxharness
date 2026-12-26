@@ -5,7 +5,8 @@ import { reconcileOfficialPdfFields, reconcileTransferSheet } from "../../src/ex
 import { buildFilingTransferSheet } from "../../src/export/transfer-sheet.js";
 import { exportTxf } from "../../src/export/txf/txf-export.js";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
-import { calculateReturn } from "../../src/tax/engine.js";
+import { buildReturnProvenance, calculateReturn } from "../../src/tax/engine.js";
+import { buildCalculationReceipts } from "../../src/tax/receipts.js";
 import { runProperty } from "../helpers/property-harness.js";
 
 const d = (dollars: number): number => dollars * 100;
@@ -141,6 +142,35 @@ describe("Form 1040 line 1a / 1h / 1z clergy excess housing allowance export", (
         expect(() => reconcileOfficialPdfFields(input, result, { transferSheet: sheet, form1040: f1040 })).not.toThrow();
         expect(() => exportTxf(input, result)).not.toThrow();
 
+        const prov = buildReturnProvenance(input, result);
+        const line1aProv = prov.federal.find((line) => line.line === "1a");
+        const line1zProv = prov.federal.find((line) => line.line === "1z");
+        expect(line1aProv?.amountCents).toBe(expectedLine1a);
+        expect(line1zProv?.amountCents).toBe(expectedLine1z);
+        expect(line1zProv?.steps.find((s) => s.ruleId === "1040.1z.wages")?.amountCents).toBe(expectedLine1a);
+        const clergyStep = line1zProv?.steps.find((s) => s.ruleId === "1040.1h.excess-allowance");
+        const deferralStep = line1zProv?.steps.find((s) => s.ruleId === "1040.1h.excess-402g");
+        if (expectedClergyExcess > 0) expect(clergyStep?.amountCents).toBe(expectedClergyExcess);
+        else expect(clergyStep).toBeUndefined();
+        if (expectedDeferralExcess > 0) expect(deferralStep?.amountCents).toBe(expectedDeferralExcess);
+        else expect(deferralStep).toBeUndefined();
+        if (expectedLine1h > 0) {
+          expect(line1zProv?.steps.find((s) => s.ruleId === "1040.1z.total")?.amountCents).toBe(expectedLine1z);
+          expect(expectedLine1a + (clergyStep?.amountCents ?? 0) + (deferralStep?.amountCents ?? 0)).toBe(expectedLine1z);
+        }
+
+        const receipt1z = buildCalculationReceipts(input, result).receipts.find((r) => r.id === "f1040.1z");
+        expect(receipt1z?.amountCents).toBe(expectedLine1z);
+        const clergyReceiptFact = receipt1z?.inputs.find((f) => f.factId === "clergy.excess_allowance");
+        if (expectedClergyExcess > 0) {
+          expect(clergyReceiptFact?.amountCents).toBe(expectedClergyExcess);
+        } else {
+          expect(clergyReceiptFact).toBeUndefined();
+        }
+        if (expectedDeferralExcess === 0) {
+          expect(receipt1z?.steps[0]?.amountCents).toBe(expectedLine1a);
+        }
+
         if (expectedClergyExcess > 0) {
           const corrupted1040 = {
             ...f1040,
@@ -189,5 +219,12 @@ describe("Form 1040 line 1a / 1h / 1z clergy excess housing allowance export", (
     expect(() =>
       reconcileOfficialPdfFields(mfj, mfjResult, { transferSheet: buildFilingTransferSheet(mfjResult), form1040: mfj1040 }),
     ).not.toThrow();
+    const prov = buildReturnProvenance(mfj, mfjResult);
+    expect(prov.federal.find((line) => line.line === "1a")?.amountCents).toBe(d(50_000));
+    const line1zProv = prov.federal.find((line) => line.line === "1z");
+    expect(line1zProv?.amountCents).toBe(d(56_000));
+    expect(line1zProv?.steps.find((s) => s.ruleId === "1040.1z.wages")?.amountCents).toBe(d(50_000));
+    expect(line1zProv?.steps.find((s) => s.ruleId === "1040.1h.excess-allowance")?.amountCents).toBe(d(6_000));
+    expect(line1zProv?.steps.find((s) => s.ruleId === "1040.1z.total")?.amountCents).toBe(d(56_000));
   });
 });
