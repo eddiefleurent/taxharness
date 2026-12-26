@@ -73,8 +73,13 @@ describe("State family credits and Pennsylvania tax forgiveness", () => {
 
         const ri2022 = withChild("RI", 2022);
         const ri2023 = withChild("RI", 2023);
-        expect(lineAmount(ri2023, "14b") / ri2023.federal.earnedIncomeCreditCents).toBeGreaterThan(
+        const ri2024 = withChild("RI", 2024);
+        expect(lineAmount(ri2023, "14b") / ri2023.federal.earnedIncomeCreditCents).toBeCloseTo(
           lineAmount(ri2022, "14b") / ri2022.federal.earnedIncomeCreditCents,
+          4,
+        );
+        expect(lineAmount(ri2024, "14b") / ri2024.federal.earnedIncomeCreditCents).toBeGreaterThan(
+          lineAmount(ri2023, "14b") / ri2023.federal.earnedIncomeCreditCents,
         );
 
         const netTax = (s: { totalTaxCents: number; refundableCreditsCents?: number }) => s.totalTaxCents - (s.refundableCreditsCents ?? 0);

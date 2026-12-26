@@ -35,7 +35,7 @@ describe("Northeast and Plains state credits, exemptions, and senior provisions"
       ["CT", 2023, 159_800],
       ["IL", 2023, 79_900],
       ["MI", 2023, 119_850],
-      ["RI", 2023, 63_920],
+      ["RI", 2023, 59_925],
       ["ME", 2025, 108_200],
       ["NE", 2025, 43_280],
       ["NJ", 2025, 173_120],

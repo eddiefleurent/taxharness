@@ -45,6 +45,13 @@ function gaDeductionCents(year: TaxYear, status: FilingStatus): number {
 }
 
 const GA_PRE_2024_FILER_EXEMPTION: Record<FilingStatus, number> = { single: d(2_700), hoh: d(2_700), mfj: d(7_400), mfs: d(3_700) };
+const GA_PRE_2024_ADDITIONAL_STANDARD_CENTS = d(1_300);
+
+function gaAdditionalStandardDeductionCents(input: TaxReturnInput): number {
+  if (input.taxYear >= 2024) return 0;
+  const blindCount = Number(input.primaryBlind === true) + Number(filerCount(input) === 2 && input.spouseBlind === true);
+  return GA_PRE_2024_ADDITIONAL_STANDARD_CENTS * (seniorCount(input) + blindCount);
+}
 
 function gaExemptionCents(input: TaxReturnInput): number {
   const { taxYear, filingStatus } = input;
@@ -270,7 +277,10 @@ export const GA_STATE_MODULE: StateModule<"GA"> = {
       isMfsMandatoryItemized(input) || (federal.usedItemizedDeduction === true && Boolean(itemizableScheduleA(input, federal)));
     const deductionCents = usingItemized
       ? gaItemizedDeductionCents(input, federal, math)
-      : gaDeductionCents(input.taxYear, isQss(input) ? "hoh" : input.filingStatus);
+      : sumSafeCents([
+          gaDeductionCents(input.taxYear, isQss(input) ? "hoh" : input.filingStatus),
+          gaAdditionalStandardDeductionCents(input),
+        ]);
     const exemptionCents = gaExemptionCents(input);
     const { exclusionCents: retirementExclusionCents, warnings } = gaRetirementExclusion(input, federal, gaAgiCents, treasuryCents, math);
     warnings.push(...muni.muniInterestWarnings);
