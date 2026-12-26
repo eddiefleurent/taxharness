@@ -212,7 +212,7 @@ verify-export-gates:
 	$(BUN) scripts/verify/run-export-gates.ts --formal-dir $(FORMAL_DIR) --bun $(BUN)
 
 verify-formal-states-txf:
-	$(BUN) scripts/verify/run-formal-states-txf.ts --formal-dir $(FORMAL_DIR) --bun $(BUN)
+	$(BUN) scripts/verify/run-formal-states-txf.ts --formal-dir $(FORMAL_DIR) --bun $(BUN) $(if $(SPECS),--spec $(SPECS))
 
 verify-formal-z3:
 	PYTHONDONTWRITEBYTECODE=1 $(BUN) scripts/verify/run-formal-z3.ts --formal-dir $(FORMAL_DIR) --bun $(BUN) --python $(FORMAL_PY)

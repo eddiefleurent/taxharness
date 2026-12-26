@@ -59,9 +59,10 @@ Checks boundary cent-residue pairs across all Form 8949 boxes (A–L) in both `c
 
 ## State Schedules, Federal Form Invariants & TXF v042 Export
 
-Run `make verify-formal-states-txf` to run all three offline verifiers (`RESULT ok` on pass, non-zero on counterexample):
+Run `make verify-formal-states-txf` to run all four offline verifiers (`RESULT ok` on pass, non-zero on counterexample). `SPECS=state-tax,state-cliffs` picks some of them; pull requests run `state-cliffs` in its own job:
 
-- **`formal/states/check-state-tax.ts`** sweeps calculated state schedules, no-income-tax returns, exact-rational rate/bracket shapes, state boundary probes, apportionment/OSTC BigInt oracles (`state-apportionment-oracle.ts`, `state-apportionment-great-lakes-southwest-oracle.ts`, `state-apportionment-coastal-interior-oracle.ts`, `state-apportionment-plains-mountain-oracle.ts`, `state-apportionment-northeast-plains-mountain-oracle.ts`), and statutory cliffs (`cliff-catalog.ts`).
+- **`formal/states/check-state-tax.ts`** sweeps calculated state schedules, no-income-tax returns, exact-rational rate/bracket shapes, state boundary probes, apportionment/OSTC BigInt oracles (`state-apportionment-oracle.ts`, `state-apportionment-great-lakes-southwest-oracle.ts`, `state-apportionment-coastal-interior-oracle.ts`, `state-apportionment-plains-mountain-oracle.ts`, `state-apportionment-northeast-plains-mountain-oracle.ts`), and the statutory cliffs listed in `state-thresholds.ts`.
+- **`formal/states/check-state-cliffs.ts`** sweeps the engine for state cliffs and holds each one to its statutory row (`cliff-catalog.ts`).
 - **`formal/federal/check-federal-forms-invariants.ts`** verifies end-to-end laws for Form 8962 PTC, Form 1099-DA/8949/Schedule D, IRC §86 Social Security, Schedule H, Form 1099-Q, Form 8615, Forms 4137/8919, and federal statutory cliffs.
 - **`formal/export/check-txf-export.ts`** independently checks TXF v042 wire formatting, supported income boxes, signed capital lots, transferable wash sales, sanitized labels, engine round-trips, and multi-file upload deduplication.
 

@@ -282,37 +282,36 @@ function federalScenarios(taxYear: TaxYear, filingStatus: FilingStatus): Scenari
   return scenarios;
 }
 
-function crossing(target: number, at: (income: number) => number, low: number, high = maxIncome): number {
-  while (low < high) {
-    const mid = Math.floor((low + high) / 2);
-    if (at(mid) < target) low = mid + 1;
-    else high = mid;
+function crossing(target: number, at: (income: number) => number, low: number, limit = maxIncome): number {
+  let before = low;
+  let beforeValue = at(before);
+  if (beforeValue >= target) return low;
+  let after = Math.min(limit, before + Math.max(1, target - beforeValue));
+  let afterValue = at(after);
+  while (afterValue < target) {
+    if (after >= limit) return limit;
+    const step = 2 * (after - before);
+    before = after;
+    beforeValue = afterValue;
+    after = Math.min(limit, before + step);
+    afterValue = at(after);
   }
-  return low;
-}
-
-function crossingMonotoneTarget(target: number, at: (income: number) => number, low: number): number {
-  let lowValue = at(low);
-  let step = Math.max(1, target - lowValue);
-  let high = low + step;
-  let highValue = at(high);
-  while (highValue < target) {
-    low = high;
-    lowValue = highValue;
-    step *= 2;
-    high = low + step;
-    highValue = at(high);
-  }
-  if (highValue > lowValue) {
-    const guess = low + Math.ceil((target - lowValue) * (high - low) / (highValue - lowValue));
-    if (guess > low && guess <= high) {
-      const guessValue = at(guess);
-      if (guessValue >= target && at(guess - 1) < target) return guess;
-      if (guessValue >= target) high = guess;
-      else low = guess;
+  for (let round = 0; after - before > 1; round++) {
+    const share = (target - beforeValue) / (afterValue - beforeValue);
+    const guess = round % 3 === 2
+      ? Math.floor((before + after) / 2)
+      : before + Math.ceil(share * (after - before)) - (round % 3);
+    const next = Math.min(after - 1, Math.max(before + 1, guess));
+    const value = at(next);
+    if (value >= target) {
+      after = next;
+      afterValue = value;
+    } else {
+      before = next;
+      beforeValue = value;
     }
   }
-  return crossing(target, at, low, high);
+  return after;
 }
 
 export function stateScenarios(row: StateCase, centers: readonly number[] = []): Scenario[] {
@@ -878,7 +877,7 @@ function configureTaxTableBands(scenario: Scenario, config: TaxTableBandConfig):
   let low = crossing(1, taxableAt, scenario.minimum ?? 0);
   for (const target of config.targets) {
     if (config.tax(target) <= config.tax(target - 1) + 1) continue;
-    const income = crossingMonotoneTarget(target, taxableAt, low);
+    const income = crossing(target, taxableAt, low);
     const increase = config.tax(taxableAt(income)) - config.tax(taxableAt(income - 1));
     low = income;
     if (increase <= 1) continue;
@@ -917,7 +916,7 @@ function configureVaTaxTable(scenario: Scenario): void {
   const edges = new Map(scenario.boundaries.map((edge) => [edge.income, edge]));
   let low = crossing(1, taxableAt, scenario.minimum ?? 0);
   for (const target of targets) {
-    const income = crossingMonotoneTarget(target, taxableAt, low);
+    const income = crossing(target, taxableAt, low);
     low = income;
     if (edges.has(income)) continue;
     const increase = netTax(at(income), scenario.jurisdiction) - netTax(at(income - 1), scenario.jurisdiction);
@@ -1042,7 +1041,7 @@ function configureRecurringTaxTable(scenario: Scenario, config: RecurringTaxTabl
   let explicitLow = minIncome;
   for (const target of config.explicitTargetCents ?? []) {
     if (target <= minTaxable || target > maxTaxable) continue;
-    const income = crossingMonotoneTarget(target, taxableAt, explicitLow);
+    const income = crossing(target, taxableAt, explicitLow);
     if (income <= minIncome || income > maxScenarioIncome) continue;
     explicitLow = income;
     const increase = netIncreaseAt(income);

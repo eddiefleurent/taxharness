@@ -133,7 +133,14 @@ const PATH_GATES: readonly PathGate[] = [
     name: "formal-states-txf",
     kind: "formal-states-txf",
     triggers: FORMAL_STATES_TXF_TRIGGERS,
-    command: { command: "make", args: ["verify-formal-states-txf"] },
+    command: { command: "make", args: ["verify-formal-states-txf", "SPECS=state-tax,federal-forms,txf-export"] },
+    skipReason: "no tax, export, or formal changes",
+  },
+  {
+    name: "formal-state-cliffs",
+    kind: "formal-state-cliffs",
+    triggers: FORMAL_STATES_TXF_TRIGGERS,
+    command: { command: "make", args: ["verify-formal-states-txf", "SPECS=state-cliffs"] },
     skipReason: "no tax, export, or formal changes",
   },
   {

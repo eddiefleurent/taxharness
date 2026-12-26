@@ -12,6 +12,7 @@ export type PrCheckStepKind =
   | "formal-source-conservation"
   | "export-gates"
   | "formal-states-txf"
+  | "formal-state-cliffs"
   | "formal-mutation"
   | "mutation-rules"
   | "formal-conservation"

@@ -8,6 +8,8 @@ import { capFailureOutput, executePlan, MAX_FAILURE_OUTPUT_CHARS } from "../../s
 import { runProperty, type SeededRng } from "../helpers/property-harness.js";
 
 const CONSERVATION = { command: "bun", args: ["formal/mutation/federal-conservation.ts", "formal/.venv/bin/python"] };
+const STATES_TXF = { command: "make", args: ["verify-formal-states-txf", "SPECS=state-tax,federal-forms,txf-export"] };
+const STATE_CLIFFS = { command: "make", args: ["verify-formal-states-txf", "SPECS=state-cliffs"] };
 const PATH_GATE_NAMES = [
   "mcp-live",
   "formal-z3",
@@ -15,6 +17,7 @@ const PATH_GATE_NAMES = [
   "formal-source-conservation",
   "export-gates",
   "formal-states-txf",
+  "formal-state-cliffs",
   "formal-mutation",
 ] as const;
 const workspaces: string[] = [];
@@ -224,7 +227,7 @@ describe("pr-check path-gated pre-merge checks", () => {
     const mergePlan = planPrCheck({ base: "origin/main", changed: ["src/pipeline/return-merge.ts"], root: mergeRoot });
     expect(step(mergePlan, "mcp-live").skipped).toBe(false);
     expect(step(mergePlan, "formal-return-merge").skipped).toBe(false);
-    for (const skipped of ["formal-z3", "export-gates", "formal-states-txf", "formal-mutation"]) {
+    for (const skipped of ["formal-z3", "export-gates", "formal-states-txf", "formal-state-cliffs", "formal-mutation"]) {
       expect(step(mergePlan, skipped).skipped).toBe(true);
       expect(step(mergePlan, skipped).commands).toEqual([]);
     }
@@ -234,18 +237,16 @@ describe("pr-check path-gated pre-merge checks", () => {
     expect(step(unrelated, "formal-return-merge").commands).toEqual([]);
   });
 
-  it("triggers formal-states-txf on tax, export, or formal changes only", () => {
+  it("triggers every states-txf check on tax, export, or formal changes only", () => {
     for (const trigger of ["src/tax/filing-readiness.ts", "src/export/reader.ts", "formal/states/check-state-tax.ts"]) {
-      const root = workspace([trigger]);
-      const plan = planPrCheck({ base: "origin/main", changed: [trigger], root });
-      const gate = step(plan, "formal-states-txf");
-      expect(gate.skipped).toBe(false);
-      expect(gate.commands).toEqual([{ command: "make", args: ["verify-formal-states-txf"] }]);
+      const plan = planPrCheck({ base: "origin/main", changed: [trigger], root: workspace([trigger]) });
+      expect(step(plan, "formal-states-txf").commands).toEqual([STATES_TXF]);
+      expect(step(plan, "formal-state-cliffs").commands).toEqual([STATE_CLIFFS]);
     }
-    const root = workspace(["src/pipeline/return-merge.ts", "assets/forms/2025/f1040.pdf"]);
-    const unrelated = planPrCheck({ base: "origin/main", changed: ["src/pipeline/return-merge.ts", "assets/forms/2025/f1040.pdf"], root });
-    expect(step(unrelated, "formal-states-txf").skipped).toBe(true);
-    expect(step(unrelated, "formal-states-txf").commands).toEqual([]);
+    const files = ["src/pipeline/return-merge.ts", "assets/forms/2025/f1040.pdf"];
+    const unrelated = planPrCheck({ base: "origin/main", changed: files, root: workspace(files) });
+    const gates = ["formal-states-txf", "formal-state-cliffs"].map((name) => step(unrelated, name));
+    expect(gates.map((gate) => [gate.skipped, gate.commands])).toEqual(gates.map(() => [true, []]));
   });
 
   it("triggers diff-scoped formal-mutation on tax or formal changes only", () => {
@@ -310,7 +311,8 @@ describe("pr-check path-gated pre-merge checks", () => {
       ["formal-return-merge", { command: "bun", args: ["scripts/verify/run-formal-z3.ts", "--spec", "return-merge"] }],
       ["formal-source-conservation", { command: "bun", args: ["scripts/verify/run-formal-z3.ts", "--spec", "source-conservation"] }],
       ["export-gates", { command: "make", args: ["verify-export-gates"] }],
-      ["formal-states-txf", { command: "make", args: ["verify-formal-states-txf"] }],
+      ["formal-states-txf", STATES_TXF],
+      ["formal-state-cliffs", STATE_CLIFFS],
       ["check-active-docs", { command: "bun", args: ["--no-env-file", "scripts/verify/check-active-docs.ts"] }],
       ["check-coverage-tracker", { command: "bun", args: ["scripts/verify/check-coverage-tracker.ts"] }],
       ["e2e", { command: "make", args: ["e2e", "E2E_PREBUILT=1"] }],

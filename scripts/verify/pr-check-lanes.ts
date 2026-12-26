@@ -4,8 +4,9 @@ import { isIsolatedTest } from "../../vitest-projects.js";
 import type { PrCheckCommand, PrCheckPlan, PrCheckStepKind, PrCheckStepPlan } from "./pr-check-plan.js";
 import { parseShardSpec, type TestShard } from "./shard-spec.js";
 import { eligible } from "./test-fast-eligibility.js";
+import { measuredTestWeight } from "./test-weights.js";
 
-export type PrCheckLaneName = "checks" | "tests" | "formal" | "mutation";
+export type PrCheckLaneName = "checks" | "tests" | "formal" | "cliffs" | "mutation";
 
 export interface PrCheckLane {
   name: PrCheckLaneName;
@@ -18,12 +19,13 @@ const LANE_BY_KIND: Partial<Record<PrCheckStepKind, PrCheckLaneName>> = {
   tests: "tests",
   "export-gates": "formal",
   "formal-states-txf": "formal",
+  "formal-state-cliffs": "cliffs",
   "formal-mutation": "mutation",
 };
 const MUTATION_FIDELITY_SCRIPT = "formal/mutation/check-mutation-fidelity.ts";
 
 function isLaneName(value: string): value is PrCheckLaneName {
-  return value === "checks" || value === "tests" || value === "formal" || value === "mutation";
+  return value === "checks" || value === "tests" || value === "formal" || value === "cliffs" || value === "mutation";
 }
 
 export function parseLane(raw: string): PrCheckLane | null {
@@ -90,6 +92,8 @@ const FAST_CHECK_PATTERN = /from\s+["']fast-check["']|\bfc\.assert\s*\(|\brunPro
 const PDF_EXPORT_PATTERN = /\b(?:pdf-lib|pdfjs-dist|pdftoppm|pdftotext|HAS_TEMPLATES|fillAcroForm)\b|assets\/forms/;
 
 export function estimateTestWeight(file: string, root: string): number {
+  const measured = measuredTestWeight(file);
+  if (measured !== undefined) return measured;
   const fullPath = join(root, file);
   const exists = existsSync(fullPath);
   const bytes = exists ? statSync(fullPath).size : 0;

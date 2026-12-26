@@ -152,7 +152,7 @@ async function main(argv: readonly string[]): Promise<number> {
   const options = parseCli(argv);
   if (options === null) {
     process.stderr.write(
-      "usage: bun scripts/verify/pr-check.ts --base <ref> [--mode all|tests|gates] [--lane checks|formal|tests:<i>/<n>|mutation:<i>/<n>] [--json] [--dry-run]\n",
+      "usage: bun scripts/verify/pr-check.ts --base <ref> [--mode all|tests|gates] [--lane checks|formal|cliffs|tests:<i>/<n>|mutation:<i>/<n>] [--json] [--dry-run]\n",
     );
     return 2;
   }

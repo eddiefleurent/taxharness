@@ -124,6 +124,7 @@ function formalWorkerEnv(context: CommandRunContext): NodeJS.ProcessEnv {
 function stepEnv(step: PrCheckStepPlan, context: CommandRunContext): NodeJS.ProcessEnv {
   if (step.kind === "tests") return failOnStderrEnv();
   if (step.kind === "export-gates" || step.kind === "formal-states-txf") return formalWorkerEnv(context);
+  if (step.kind === "formal-state-cliffs") return formalWorkerEnv({ ...context, formalConcurrency: 1 });
   if (
     (step.kind === "formal-z3" || step.kind === "formal-conservation") &&
     context.z3CapturePath !== undefined &&

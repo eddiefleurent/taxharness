@@ -1,0 +1,104 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
+import { z } from "zod";
+import { balancedTestShard, estimateTestWeight } from "../../scripts/verify/pr-check-lanes.js";
+import { planPrCheck } from "../../scripts/verify/pr-check-plan.js";
+import { defaultStatesTxfChecks, selectStatesTxfChecks } from "../../scripts/verify/run-formal-states-txf.js";
+import { testTimeLines } from "../../scripts/verify/run-tests-cached.js";
+import { LONG_TEST_SECONDS, longestFirst, WEIGHT_PER_SECOND } from "../../scripts/verify/test-weights.js";
+import measured from "../../scripts/verify/test-weights.json" with { type: "json" };
+import { allTestFiles } from "../../vitest-projects.js";
+import { runProperty } from "../helpers/property-harness.js";
+
+const SECONDS = new Map<string, number>(Object.entries(measured.seconds));
+const FILES = allTestFiles();
+
+function testLaneCount(): number {
+  const workflow = z
+    .object({ jobs: z.object({ "pr-check": z.object({ strategy: z.object({ matrix: z.object({ lane: z.array(z.string()) }) }) }) }) })
+    .parse(parse(readFileSync(".github/workflows/ci.yml", "utf8")));
+  return workflow.jobs["pr-check"].strategy.matrix.lane.filter((lane) => lane.startsWith("tests:")).length;
+}
+
+describe("measured test weights", () => {
+  it("only reorders: every file stays exactly once, long files lead, and the rest keep their order", () => {
+    runProperty({
+      name: "longest-first order is a permutation",
+      runs: 80,
+      baseSeed: 0x10e6_57f1,
+      generate: (rng) => {
+        const known = FILES.filter(() => rng.bool(0.1));
+        const unknown = Array.from({ length: rng.int(0, 20) }, (_, index) => `tests/new-${index}.test.ts`);
+        return { files: rng.bool(0.5) ? [...unknown, ...known] : [...known, ...unknown] };
+      },
+      check: ({ files }) => {
+        const ordered = longestFirst(files, (file) => file);
+        expect([...ordered].sort()).toEqual([...files].sort());
+        const isLong = (file: string) => (SECONDS.get(file) ?? 0) >= LONG_TEST_SECONDS;
+        const longCount = files.filter(isLong).length;
+        const lead = ordered.slice(0, longCount).map((file) => SECONDS.get(file) ?? 0);
+        expect(lead.every((seconds, index) => seconds >= LONG_TEST_SECONDS && seconds <= (lead[index - 1] ?? Infinity))).toBe(true);
+        expect(ordered.slice(longCount)).toEqual(files.filter((file) => !isLong(file)));
+      },
+    });
+  });
+
+  it("splits the measured seconds evenly over the pull request test jobs", () => {
+    const count = testLaneCount();
+    const shards = Array.from({ length: count }, (_, index) =>
+      balancedTestShard(FILES, { index: index + 1, count }, (file) => estimateTestWeight(file, process.cwd())),
+    );
+    expect(shards.flat().sort()).toEqual([...FILES].sort());
+    const secondsOf = (shard: readonly string[]) => shard.reduce((total, file) => total + (SECONDS.get(file) ?? 0), 0);
+    const loads = shards.map(secondsOf);
+    const mean = loads.reduce((total, load) => total + load, 0) / count;
+    expect(Math.max(...loads)).toBeLessThan(mean * 1.25);
+  });
+
+  it("weighs an unlisted file by its size, on the same scale", () => {
+    const quick = FILES.filter((file) => !SECONDS.has(file));
+    const seconds = quick.map((file) => estimateTestWeight(file, process.cwd()) / WEIGHT_PER_SECOND);
+    expect(quick.length).toBeGreaterThan(0);
+    expect(seconds.every((value) => value > 0)).toBe(true);
+    const median = seconds.sort((a, b) => a - b)[Math.floor(seconds.length / 2)] ?? 0;
+    expect(median).toBeLessThan(1);
+  });
+
+  it("prints the slow files of a run, slowest first", () => {
+    const at = (name: string, ms: number) => ({ name: `/repo/${name}`, status: "passed", startTime: 1_000, endTime: 1_000 + ms });
+    const report = { testResults: [at("tests/a.test.ts", 1_500), at("tests/b.test.ts", 400), at("tests/c.test.ts", 12_340)] };
+    expect(testTimeLines(report, "/repo")).toEqual(["[test-time] 12.3s tests/c.test.ts", "[test-time] 1.5s tests/a.test.ts"]);
+  });
+});
+
+describe("choosing state and TXF checks", () => {
+  const options = { formalDir: "formal", bunPath: "bun" };
+  const names = defaultStatesTxfChecks(options).map((check) => check.name);
+
+  it("covers every check across the pull request steps", () => {
+    const plan = planPrCheck({ base: "origin/main", changed: [], diffFailed: true, root: process.cwd() });
+    const picked = plan.steps
+      .flatMap((step) => step.commands)
+      .filter((command) => command.args[0] === "verify-formal-states-txf")
+      .flatMap((command) => selectStatesTxfChecks({ ...options, specs: command.args.slice(1).map((arg) => arg.replace(/^SPECS=/, "")) }));
+    expect(picked.map((check) => check.name).sort()).toEqual([...names].sort());
+  });
+
+  it("runs all of them unless some are named, and refuses a name it does not know", () => {
+    expect(selectStatesTxfChecks(options).map((check) => check.name)).toEqual(names);
+    runProperty({
+      name: "named checks",
+      runs: 40,
+      baseSeed: 0x57a7_e5ec,
+      generate: (rng) => ({ wanted: names.filter(() => rng.bool(0.5)), joined: rng.bool(0.5) }),
+      check: ({ wanted, joined }) => {
+        if (wanted.length === 0) return;
+        const specs = joined ? [wanted.join(",")] : wanted;
+        expect(selectStatesTxfChecks({ ...options, specs }).map((check) => check.name)).toEqual(wanted);
+        expect(() => selectStatesTxfChecks({ ...options, specs: [...specs, "state-cliff"] })).toThrow(/unknown formal check: state-cliff/);
+      },
+    });
+    for (const specs of [[""], ["state-tax,"]]) expect(() => selectStatesTxfChecks({ ...options, specs })).toThrow(/unknown formal check/);
+  });
+});

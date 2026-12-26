@@ -1,4 +1,7 @@
+import path from "node:path";
 import { configDefaults, defineConfig, mergeConfig } from "vitest/config";
+import { BaseSequencer, type TestSpecification } from "vitest/node";
+import { longestFirst } from "./scripts/verify/test-weights.js";
 import viteConfig from "./vite.config.js";
 import { ISOLATED_TEST_GLOBS, SHARED_TEST_EXCLUDES, SHARED_TEST_GLOBS } from "./vitest-projects.js";
 
@@ -21,6 +24,15 @@ function suppressHarmlessTestLog(log: string): false | undefined {
   return lines.length > 0 && lines.every(isHarmlessTestLogLine) ? false : undefined;
 }
 
+class LongestFirstSequencer extends BaseSequencer {
+  override async sort(files: TestSpecification[]): Promise<TestSpecification[]> {
+    const ordered = longestFirst(await super.sort(files), (spec) => path.relative(this.ctx.config.root, spec.moduleId));
+    if (ordered.length !== files.length || new Set(ordered).size !== new Set(files).size)
+      throw new Error("Reordering changed the test files");
+    return ordered;
+  }
+}
+
 export default mergeConfig(
   viteConfig,
   defineConfig({
@@ -28,6 +40,7 @@ export default mergeConfig(
     test: {
       execArgv: ["--disable-warning=ExperimentalWarning"],
       testTimeout: 30_000,
+      sequence: { sequencer: LongestFirstSequencer },
       onConsoleLog: suppressHarmlessTestLog,
       projects: [
         {
