@@ -446,7 +446,7 @@ printf '%s\\n' "$*" >> ${JSON.stringify(logFile)}
   it("skips biome when only biome-ignored JS/JSON paths change and scopes mixed changes to included paths", () => {
     const ignoredOnly = planPrCheck({
       base: "origin/main",
-      changed: ["formal/z3/bun_sync_continuity.js", "formal/z3/bun_sync_oil_gas_fixed_point.js", "config/forms-2025.manifest.json"],
+      changed: ["formal/mutation/oracles.ts", "formal/states/cliff-catalog.ts", "config/forms-2025.manifest.json"],
       root: ROOT,
     });
     const ignoredBiome = ignoredOnly.steps.find((candidate) => candidate.name === "biome");
@@ -455,13 +455,23 @@ printf '%s\\n' "$*" >> ${JSON.stringify(logFile)}
 
     const mixed = planPrCheck({
       base: "origin/main",
-      changed: ["formal/z3/bun_sync_continuity.js", "scripts/verify/pr-check-plan.ts"],
+      changed: ["formal/mutation/oracles.ts", "formal/z3/bun_sync_continuity.js", "scripts/verify/pr-check-plan.ts"],
       root: ROOT,
     });
     const mixedBiome = mixed.steps.find((candidate) => candidate.name === "biome");
     expect(mixedBiome?.skipped).toBe(false);
     expect(mixedBiome?.commands).toEqual([
-      { command: "bunx", args: ["biome", "check", "--error-on-warnings", "--no-errors-on-unmatched", "scripts/verify/pr-check-plan.ts"] },
+      {
+        command: "bunx",
+        args: [
+          "biome",
+          "check",
+          "--error-on-warnings",
+          "--no-errors-on-unmatched",
+          "formal/z3/bun_sync_continuity.js",
+          "scripts/verify/pr-check-plan.ts",
+        ],
+      },
     ]);
   });
 });
