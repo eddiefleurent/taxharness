@@ -17,6 +17,7 @@ import {
   INGEST_MAX_PDF_PAGE_TREE_DEPTH,
   INGEST_MAX_PDF_PAGE_TREE_NODES,
 } from "./pdf-preflight.js";
+import { validatePdfContextContentBudget } from "./pdf-preflight-content-budget.js";
 
 const PERMISSION_MODIFY_BIT = 1 << 3;
 const PERMISSION_COPY_BIT = 1 << 4;
@@ -388,6 +389,9 @@ export async function decryptAndSerialize(
     if (counted === null || !Number.isSafeInteger(counted) || counted < 1 || counted > maxPages) return null;
     pages = counted;
   }
+  await validatePdfContextContentBudget(pdfLib, parsed.context, (reason) => {
+    throw new Error(reason);
+  });
   const bytes = await PDFWriter.forContext(parsed.context, Number.POSITIVE_INFINITY).serializeToBuffer();
   return { bytes, pages };
 }
