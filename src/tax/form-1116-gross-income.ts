@@ -1,10 +1,12 @@
 import { standaloneOilGasRoyaltiesFor } from "./business-investor-breaks.js";
-import { form8949AdjustmentCents, form8949GainLossCents } from "./core/capital-adjustments.js";
+import { form8949GainLossCents } from "./core/capital-adjustments.js";
 import type { LineMath } from "./core/line-math.js";
 import { sumSafeCents } from "./core/money.js";
 import { computeScheduleCBusinessAmounts, computeScheduleEPropertyAmounts, type TaxReturnInput } from "./core/schemas.js";
 import type { calculateFederalAdjustedIncome } from "./federal-adjusted-income.js";
 import type { calculateFederalIncomeSources } from "./federal-income-sources.js";
+import { exactLotColumns, roundColumnTotals, sumColumns } from "./form-8949-allocation.js";
+import { LONG_TERM_LINE_BOXES, lotsInBoxes, SHORT_TERM_LINE_BOXES } from "./form-8949-boxes.js";
 import type { ExpandedScheduleK1s } from "./schedule-k1-routing.js";
 
 type Sources = ReturnType<typeof calculateFederalIncomeSources>;
@@ -110,15 +112,18 @@ function capitalAndOrdinaryLossesCents(
   const { scheduleD, form6781, section1244, capitalLossSpecial, form4684, traderMtm } = sources;
   const details = expansion?.details ?? [];
   const routings = expansion?.routings ?? [];
-  const lotLossesCents = sumSafeCents(
-    sources.scheduleDLots.map((lot) =>
-      lossOnly(form8949GainLossCents(lot.proceedsCents, lot.costBasisCents, form8949AdjustmentCents(lot))),
-    ),
-  );
+  const lotGainsCents = [...SHORT_TERM_LINE_BOXES, ...LONG_TERM_LINE_BOXES].map((boxes) => {
+    const gains = lotsInBoxes(sources.scheduleDLots, boxes)
+      .map(exactLotColumns)
+      .filter((row) => row.gainLossCents > 0);
+    return roundColumnTotals(sumColumns(gains), input.roundingMode).gainLossCents;
+  });
   return sumSafeCents([
     scheduleD.combinedCapitalGainLossCents,
     -scheduleD.allowableCapitalGainLossCents,
-    line(lotLossesCents),
+    -form8949GainLossCents(scheduleD.shortTermProceedsCents, scheduleD.shortTermBasisCents, scheduleD.shortTermAdjustmentsCents),
+    -form8949GainLossCents(scheduleD.longTermProceedsCents, scheduleD.longTermBasisCents, scheduleD.longTermAdjustmentsCents),
+    ...lotGainsCents,
     line(input.priorShortTermLossCarryforwardCents),
     line(input.priorLongTermLossCarryforwardCents),
     nettedK1LossesCents(

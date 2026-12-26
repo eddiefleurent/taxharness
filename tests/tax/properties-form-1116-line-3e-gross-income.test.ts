@@ -262,6 +262,21 @@ const grossCodes = (result: ReturnType<typeof calculateReturn>) =>
     .filter((code) => ["FTC_FORM_1116_GROSS_INCOME_REVIEW", "FTC_FORM_1116_LINE_2_REVIEW"].includes(code));
 
 describe("Form 1116 line 3e is gross income from all sources", () => {
+  it("keeps loss-only sales out of gross income across separately rounded Schedule D lines", () => {
+    for (const fraction of [1, 25, 49, 50, 51, 74, 99]) {
+      for (const roundingMode of ROUNDING_MODES) {
+        const capitalLots = (["short", "long"] as const).map((term) => ({
+          ...lot(term, 900, 1_000, term),
+          costBasisCents: c(1_000) + fraction,
+        }));
+        const { result, form, mapped } = form1116Of({ ...BASE, roundingMode, capitalLots });
+        expect(result.invariants).toEqual([]);
+        expect(form?.worldwideGrossIncomeCents).toBe(c(100_000));
+        expect(mapped.text[FORM_1116_FIELDS.line3eColA]?.replace(/\.00$/, "")).toBe("100,000");
+      }
+    }
+  });
+
   it.each(HAND_WORKED)("counts $name", ({ extra, addedGross }) => {
     for (const roundingMode of ROUNDING_MODES) {
       const { result, form, mapped } = form1116Of({ ...BASE, ...extra, roundingMode });
