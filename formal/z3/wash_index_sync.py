@@ -26,7 +26,7 @@ def cases():
         holdings = [dict(account=a, id=str(i), source="lot", acquiredDay=i // 2) for i, a in enumerate(accounts)]
         if len(accounts) > 3:
             holdings.append(dict(account="B", id="0", source="acquisition", acquiredDay=0))
-        for dead in ([], [1, 3, 5] if len(accounts) > 3 else list(range(len(accounts)))):
+        for dead in ([], [1, 3, 5] if len(accounts) > 3 else list(range(len(accounts))), [0, len(holdings)]):
             rows.append(dict(kind="index", rows=holdings[::-1], dead=dead, days=list(range(-1, 6))))
     losses = [dict(security=s, account=a, soldDay=d) for s, a, d in product("XY", "ABC", range(1, 6))]
     losses.append(dict(security="X", account="B"))

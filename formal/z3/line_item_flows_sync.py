@@ -192,8 +192,9 @@ def small_foreign_tax_expected(case):
 def unit_shares_expected(case):
     mode = "wholeDollar" if case.get("unit") == 100 else "cents"
     keys = case.get("keys", "")
-    order = sorted(range(len(keys)), key=lambda index: (keys[index], index))
-    ranks = [order.index(index) for index in range(len(keys))] or None
+    padded = [*keys, *[""] * (len(case["weights"]) - len(keys))] if keys else []
+    order = sorted(range(len(padded)), key=lambda index: (padded[index], index))
+    ranks = [order.index(index) for index in range(len(padded))] or None
     shares, _ = _alloc_hamilton_z3(IntVal(case["total"]), [IntVal(weight) for weight in case["weights"]], mode, tie_ranks=ranks)
     return list(concrete_values({str(index): share for index, share in enumerate(shares)}).values())
 

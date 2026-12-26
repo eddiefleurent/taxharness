@@ -7,9 +7,11 @@ from z3 import BoolVal, IntVal, Ints, Or
 from capital_assets_sync_common import scalar
 from common import expect_counterexample, prove
 from wash_sale_chains import wash_match_eligibility_model, pro_rata_z3
+from wash_sale_ledger_shared_ids import prove_shared_purchase_ids, shared_purchase_id_rows
 
 
 def proof():
+    prove_shared_purchase_ids()
     n, a, b = Ints("match_loss first_capacity second_capacity")
     first = pro_rata_z3(n, a, 6)
     both = pro_rata_z3(n, a + b, 6)
@@ -88,9 +90,10 @@ def cases():
     ):
         add([{k: v for k, v in {**a, **edit}.items() if v is not None}, b], [buy], chain=False)
     add([a], [lot("c", "B", None, None)], chain=False)
-    add([a], [lot("c", None, 2, None)], chain=False)
-    add([a], [lot("c", "A", 2, None, broker="Q")], chain=False)
-    add([a], [lot("c", "A", 2, None)], chain=False)
+    for lots, buys in shared_purchase_id_rows(lot):
+        add(lots, buys, chain=False)
+    for account, start, broker in ((None, 2, "P"), ("A", 2, "Q"), ("A", 2, "P"), ("B", 1, ""), (None, 1, "P")):
+        add([a], [lot("c", account, start, None, broker=broker)], chain=False)
     add([lot("a", None), b], chain=False)
     add([lot("a", "A", -5, 0), lot("d", "A", -4, 1), lot("e", "A", -3, 2)], [lot("x", "A", 3, None), lot("y", "C", 4, None, 8)], chain=False)
     for start, end in ((-80, 0), (-90, 0), (-90, 1)):
@@ -177,8 +180,6 @@ def cases():
     add([lot("a", start=None, account="A"), lot("d", "A", -80, 0, 1, 22)], [buy], chain=False)
     for pair in ([lot("z", start=None), a], [a, lot("z", start=None)]):
         add(pair, [buy], chain=False)
-    add([a], [lot("c", "B", 1, None, broker="")], chain=False)
-    add([a], [lot("c", None, 1, None, broker="P")], chain=False)
     add([lot("a", start=None)], [lot("x", "B", 1, None, 1), lot("y", "B", 2, None, 1), lot("z", "B", 3, None, 1)], chain=False)
     add([lot("a", start=None), lot("d", "D", None, 1, 1)], [lot("x", "A", 1, None, 1), lot("y", "B", 2, None, 1), buy], chain=False)
     add([lot("a", start=None), lot("d", "D", None, 1, 1)], [lot("x", "A", 1, None, 1), lot("y", "B", 2, None, 1), lot("z", "C", 3, None, 1)], chain=False)
@@ -262,7 +263,7 @@ def expected(c):
     lots = [r for r in c["lots"] if r["source"] != "crypto" and not r.get("isMarkToMarket")]
     all_rows = lots + c["buys"]
     pool = sorted([r for r in all_rows if "dateAcquired" in r], key=lambda r: (r["dateAcquired"], r["id"]))
-    capacity = {r["id"]: round(r.get("quantity", 1) * 1000000) for r in pool}
+    capacity = {id(r): round(r.get("quantity", 1) * 1000000) for r in pool}
     sales = sorted([r for r in lots if "dateSold" in r], key=lambda r: (r["dateSold"], r.get("dateAcquired", ""), r["id"]))
 
     def blocked(r):
@@ -277,8 +278,8 @@ def expected(c):
                 if b["accountId"] != r["accountId"] or blocked(b) or b.get("dateSold", "Z") <= r["dateSold"]:
                     continue
                 if abs(daynum(r, "dateSold") - daynum(b, "dateAcquired")) <= 30:
-                    take = min(left, capacity[b["id"]])
-                    capacity[b["id"]] -= take
+                    take = min(left, capacity[id(b)])
+                    capacity[id(b)] -= take
                     left -= take
     result = []
     deferred = []
@@ -294,7 +295,7 @@ def expected(c):
         allocated = used = 0
         for r in pool:
             k = r["id"]
-            available = capacity[k]
+            available = capacity[id(r)]
             same = bool(sale.get("accountId") and r.get("accountId") == sale["accountId"] and r["broker"] == sale["broker"])
             sold = daynum(r, "dateSold")
             start = daynum(r, "dateAcquired")
@@ -306,7 +307,7 @@ def expected(c):
                 break
             exact = "quantity" in r and "quantity" in sale
             take = min(whole - used, available) if exact else available
-            capacity[k] -= take
+            capacity[id(r)] -= take
             used += take
             total = share(loss, used, whole) if exact else loss
             amount = total - allocated

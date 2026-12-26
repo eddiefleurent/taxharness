@@ -124,6 +124,8 @@ def other_tax_rows():
         row("scheduleTwo", general, {"taxableIncomeBeforeFloorCents": income, **({} if senior is None else {"seniorDeductionCents": senior})})
         for income in (0, 500_000, -100) for senior in (None, 0, 600_000)
     ]
+    abroad = {"foreignEarnedIncomeExclusionCents": 4_000_050, "foreignHousingExclusionCents": 100_050, "disallowedDeductionsCents": 50_000}
+    rows += [row("scheduleTwo", {"foreignGeneralIncomeCents": 6_000_050, "form2555": abroad}, {"agiCents": 5_000_000}, mode=mode) for mode in ROUNDING_MODES]
     trading = {"agiCents": 90_000_000, "taxableInterestCents": 100_000}
     return [*rows, row("scheduleTwo", {}, {**trading, "traderMtm": {"netOrdinaryGainLossCents": 5_000}}), row("scheduleTwo", {}, trading)]
 

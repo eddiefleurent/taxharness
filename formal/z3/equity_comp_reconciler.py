@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from z3 import And, Bool, BoolVal, If, Implies, Ints, IntVal, Not
+from z3 import And, Bool, BoolVal, If, Implies, Ints, IntVal, Not, Or
 
 from common import _max0, _min2, concrete_values
 
@@ -127,6 +127,17 @@ def prove_equity_comp_reconciler(prove, expect_counterexample) -> None:
             f"equity-comp {plan} ordinary income floor and statutory bounds",
             [*dom, Not(And(ord_val >= 0, *extra))],
         )
+
+    wash_basis, rest = Ints("eqWashBasis eqRest")
+    replacement = Bool("eqReplacement")
+    skipped = IntVal(-1)
+    first_test = If(wash_basis > 0, skipped, If(replacement, skipped, rest))
+    repeated_test = If(wash_basis > 0, skipped, If(Or(wash_basis > 0, replacement), skipped, rest))
+    prove("equity-comp wash basis is decided once, before the replacement search", [Not(first_test == repeated_test)])
+    expect_counterexample(
+        "equity-comp replacement search alone misses a reported wash basis",
+        [wash_basis > 0, rest >= 0, Not(If(replacement, skipped, rest) == skipped)],
+    )
 
     no_floor_mut = equity_ordinary_model("rsu", BoolVal(False), cost, fmv, proc, g_fmv, g_opt, apply_floor=False)
     expect_counterexample(

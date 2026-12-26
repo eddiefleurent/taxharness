@@ -104,6 +104,8 @@ def unit_share_rows():
     ] + [
         row("unitShares", total=total, weights=[1] * len(keys), unit=1, keys=keys)
         for total, keys in ((1, "cba"), (2, "baa"), (1, "aab"), (1, "baac"), (1, "aa"), (2, "cbaa"))
+    ] + [
+        row("unitShares", total=total, weights=[1, 1, 1], unit=1, keys="aa") for total in (1, 2)
     ]
 
 

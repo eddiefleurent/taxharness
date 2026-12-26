@@ -102,7 +102,7 @@ export function calculateSection1244(
       entries,
       totalQualifiedLossCents,
       ordinaryLossAllowedCents,
-      form4797OrdinaryLossCents: ordinaryLossAllowedCents === 0 ? 0 : -ordinaryLossAllowedCents,
+      form4797OrdinaryLossCents: -ordinaryLossAllowedCents,
       excessShortTermCapitalLossCents,
       excessLongTermCapitalLossCents,
       totalExcessCapitalLossCents,

@@ -227,7 +227,7 @@ def _ordered_worksheets() -> dict[str, list[str]]:
             "export function hasConfirmedPriorYearStateRefundWorksheet(input: PriorYearStateRefundInput): boolean {",
             "export function taxableStateTaxRefundCentsForTotal(input: PriorYearStateRefundInput, totalBox2Cents: number): number {",
             "if (worksheet.itemizedDeductions === false) return 0;",
-            "Math.max(0, sumSafeCents([worksheet.saltPaidCents, -saltCapCents]))",
+            "const saltExcessCents = Math.max(0, sumSafeCents([worksheet.saltPaidCents ?? 0, -(saltCapCents ?? 0)]));",
             "const afterSaltCapCents = Math.max(0, sumSafeCents([totalBox2Cents, -saltExcessCents]));",
             "return Math.min(afterSaltCapCents, excess, totalBox2Cents);",
         ],

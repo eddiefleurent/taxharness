@@ -112,7 +112,6 @@ function evaluateProgressiveTaxCents(
   brackets: readonly PrintedTariffBracket[],
   rounding: PrintedTariffAboveCeilingRounding,
 ): number {
-  if (incomeCents <= 0) return 0;
   let lowerCents = 0;
   let taxMillionths = 0n;
   let perBracketCents = 0;

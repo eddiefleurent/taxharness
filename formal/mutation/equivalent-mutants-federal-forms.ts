@@ -27,8 +27,6 @@ export const EQUIVALENT_MUTANTS_FEDERAL_FORMS: Readonly<Record<string, Equivalen
   [`${FTC}|applyForm1116QdcgAdjustment|const fifteenTopCents = qdcg.ltcgBrackets[1]?.upToCents ?? 0;|qdcg.ltcgBrackets[1]?.upToCents ?? 0->qdcg.ltcgBrackets[1]?.upToCents#1`]:
     yearCoincidence(LTCG_ALWAYS_TWO),
   [`${FTC}|applyForm1116QdcgAdjustment|const fifteenTopCents = qdcg.ltcgBrackets[1]?.upToCents ?? 0;|0->1#1`]: yearCoincidence(LTCG_ALWAYS_TWO),
-  [`${FTC}|applyForm1116QdcgAdjustment|qdcg.amtRateGroups?.line30 ?? Math.max(0, Math.min(qdcgTopCents, fifteenTopCents) - Math.max(stackingOrdCents, zeroTopCents));|0->1#1`]:
-    mathEntry("a 1-cent worldwide15 floor only affects cases where worldwide15 is 0 and applyRationalRate(1, 15n, 37n) rounds to 0"),
   [`${FTC}|calculateForm1116PassiveCredit|deductionCents > 0 && grossForeignIncomeCents > 0 && effectiveGrossIncomeCents > 0|>->>=#1`]: mathEntry(ZERO_ALLOC),
   [`${FTC}|calculateForm1116PassiveCredit|deductionCents > 0 && grossForeignIncomeCents > 0 && effectiveGrossIncomeCents > 0|>->>=#2`]: mathEntry(ZERO_ALLOC),
   [`${FTC}|calculateForm1116PassiveCredit|deductionCents > 0 && grossForeignIncomeCents > 0 && effectiveGrossIncomeCents > 0|&&->||#2`]: mathEntry(ZERO_ALLOC),

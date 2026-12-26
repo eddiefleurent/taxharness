@@ -41,7 +41,6 @@ interface LossEntry {
 }
 
 interface ReplacementEntry {
-  key: string;
   id: string;
   source: "lot" | "acquisition";
   accountId: string | undefined;
@@ -118,7 +117,6 @@ function lotReplacement(lot: CapitalLot): ReplacementEntry[] {
     ? []
     : [
         {
-          key: `lot:${lot.id}`,
           id: lot.id,
           source: "lot",
           accountId: lot.accountId,
@@ -138,7 +136,6 @@ function acquisitionReplacement(acquisition: CapitalAcquisition): ReplacementEnt
     ? []
     : [
         {
-          key: `acquisition:${acquisition.id}`,
           id: acquisition.id,
           source: "acquisition",
           accountId: acquisition.accountId,
@@ -174,7 +171,7 @@ function matchEntries(key: string, losses: LossEntry[], replacements: Replacemen
   if (losses.length === 0 || replacements.length === 0) return [];
   losses.sort(compareLoss);
   replacements.sort(compareReplacement);
-  const capacity = new Map<string, number>(replacements.map((rep) => [rep.key, rep.units ?? WHOLE_LOT_UNITS]));
+  const capacity = replacements.map((rep) => rep.units ?? WHOLE_LOT_UNITS);
   const acctKeys = replacements.map((rep) => (rep.broker && rep.accountId ? `${rep.broker}\0${rep.accountId}` : ""));
   const nextDiffAcct = new Int32Array(replacements.length);
   for (let i = replacements.length - 1; i >= 0; i--) {
@@ -221,7 +218,7 @@ function matchEntries(key: string, losses: LossEntry[], replacements: Replacemen
       if (windowStart >= replacements.length) break;
       const rep = replacements[windowStart];
       if (rep === undefined) break;
-      if (rep.acquiredDay < minDay || (capacity.get(rep.key) ?? 0) <= 0) {
+      if (rep.acquiredDay < minDay || (capacity[windowStart] ?? 0) <= 0) {
         nextLive[windowStart] = windowStart + 1;
         windowStart += 1;
       } else {
@@ -229,7 +226,6 @@ function matchEntries(key: string, losses: LossEntry[], replacements: Replacemen
       }
     }
     const lossUnits = loss.units ?? WHOLE_LOT_UNITS;
-    const lossLotKey = `lot:${loss.lot.id}`;
     let remainingUnits = lossUnits;
     let matchedUnitsTotal = 0;
     let allocatedCentsTotal = 0;
@@ -237,7 +233,7 @@ function matchEntries(key: string, losses: LossEntry[], replacements: Replacemen
       const rep = replacements[i];
       if (rep === undefined) break;
       if (rep.acquiredDay > maxDay) break;
-      const available = capacity.get(rep.key) ?? 0;
+      const available = capacity[i] ?? 0;
       if (available <= 0 || (rep.soldDay !== undefined && rep.soldDay <= loss.soldDay)) {
         nextLive[i] = i + 1;
         i = findLive(i + 1);
@@ -245,10 +241,6 @@ function matchEntries(key: string, losses: LossEntry[], replacements: Replacemen
       }
       if (sameAccount(loss.lot, rep)) {
         i = findNextDiffAcct(i);
-        continue;
-      }
-      if (rep.key === lossLotKey) {
-        i = findLive(i + 1);
         continue;
       }
       const exact = loss.units !== undefined && rep.units !== undefined;
@@ -262,7 +254,7 @@ function matchEntries(key: string, losses: LossEntry[], replacements: Replacemen
           : remainingCents;
       allocatedCentsTotal = sumSafeCents([allocatedCentsTotal, disallowed]);
       const updatedCapacity = available - matchedUnits;
-      capacity.set(rep.key, updatedCapacity);
+      capacity[i] = updatedCapacity;
       if (updatedCapacity <= 0) nextLive[i] = i + 1;
       remainingUnits = leftoverUnits;
       const permanent = isIraAccountType(rep.accountType);
@@ -302,7 +294,6 @@ export function matchParsedCrossAccountGroup(
     }
     if (acquiredDay !== undefined) {
       replacements.push({
-        key: `lot:${lot.id}`,
         id: lot.id,
         source: "lot",
         accountId: lot.accountId,
@@ -319,7 +310,6 @@ export function matchParsedCrossAccountGroup(
     if (entry.acquiredDay === undefined) continue;
     const { acquisition } = entry;
     replacements.push({
-      key: `acquisition:${acquisition.id}`,
       id: acquisition.id,
       source: "acquisition",
       accountId: acquisition.accountId,

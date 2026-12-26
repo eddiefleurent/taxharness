@@ -49,12 +49,10 @@ def printed_tariff_bracket_tax_model(income, edges, rates_millionths, rounding: 
         else:
             total_millionths = total_millionths + slice_millionths
     if rounding == "perBracket":
-        raw = per_bracket_cents
-    elif rounding == "wholeDollar":
-        raw = ((total_millionths + 50_000_000) / 100_000_000) * 100
-    else:
-        raw = (2 * total_millionths + 1_000_000) / 2_000_000
-    return If(income <= 0, IntVal(0), raw)
+        return per_bracket_cents
+    if rounding == "wholeDollar":
+        return ((total_millionths + 50_000_000) / 100_000_000) * 100
+    return (2 * total_millionths + 1_000_000) / 2_000_000
 
 
 def printed_tariff_model(
@@ -208,6 +206,9 @@ def prove_printed_tariff() -> None:
             f"printed tariff MN bounded deviation from wholeDollar bracket tax [{above_rounding}]",
             [order4, ti >= 0, Not(z3_abs(t - cont_wd) <= dev_bound)],
         )
+
+    for rounding in ("wholeDollar", "cents", "perBracket"):
+        prove(f"printed tariff bracket tax is zero without income [{rounding}]", [order4, ti <= 0, Not(printed_tariff_bracket_tax_model(ti, e4, mn_rates, rounding) == 0)])
 
     band_w50 = 5_000
     first_w25 = 2_500

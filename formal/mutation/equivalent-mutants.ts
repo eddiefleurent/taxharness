@@ -1,3 +1,4 @@
+import { EQUIVALENCE_CATEGORY_CEILINGS } from "./mutation-limits.ts";
 import { EQUIVALENT_MUTANTS_INTAKE } from "./equivalent-mutants-intake.ts";
 import { EQUIVALENT_MUTANTS_SOURCES } from "./equivalent-mutants-sources.ts";
 import {
@@ -62,7 +63,6 @@ const K1_HALF_SHARE =
 
 const LINEAR_GUARD = "if (incomeCents <= startCents || span === 0n || rateNum === 0n) {";
 const STEPPED_GUARD = "if (incomeCents <= startCents || span === 0n || dropPerStepCents === 0) {";
-const TENTATIVE = "const tentative = netQbiCents > 0 ? applyRationalRate(netQbiCents, 1n, 5n) : 0;";
 const IN_PHASE = "const inPhaseIn = excessCents > 0 && excessCents < phaseoutRangeCents;";
 const NET_QBI = "netNonPositive || weight <= 0 ? 0 : sumSafeCents([weight, -(poolAllocated[index] ?? 0)]),";
 const INCOME_LIMIT = "const qbiIncomeLimitCents = applyRationalRate(Math.max(0, taxableIncomeBeforeQbiCents - q.netCapitalGainCents), 1n, 5n);";
@@ -96,11 +96,7 @@ const EMPTY_NOL = "if (!nolInput || (math.line(nolInput.pre2018CarryforwardCents
 const ZERO_NOL_REASON = "With both rounded balances zero, calculateNolCarryforward returns undefined and the fallback still emits zero income and no warnings.";
 
 export const EQUIVALENT_MUTANT_ENTRIES: Readonly<Record<string, EquivalenceEntry>> = {
-  [`${T}|roundNonNegativeRationalBigInt|if (num <= 0n) return 0n;|<=-><#1`]: mathEntry("num == 0 rounds to 0 in halfUp, floor, ceil and wholeDollar"),
-  [`${T}|roundNonNegativeRationalBigInt|if (num <= 0n) return 0n;|0n->1n#2`]:
-    mathEntry("unreachable: every caller passes num > 0 (positive excess, rate and span are guaranteed by the early returns)"),
   [`${T}|linearPhaseoutCents|${LINEAR_GUARD}|<=-><#1`]: mathEntry("income == start gives excess 0, reduction 0 and maxCents, same as the early return"),
-  [`${T}|linearPhaseoutCents|${LINEAR_GUARD}|||->&&#1`]: mathEntry("income <= start falls through to num <= 0, reduction 0 < span, so maxCents again"),
   [`${T}|linearPhaseoutCents|${LINEAR_GUARD}|||->&&#2`]: mathEntry("span 0 falls through to reduction >= 0 = span and returns floor == max; rate 0 gives reduction 0"),
   [`${T}|linearPhaseoutCents|if (reduction >= span) {|>=->>#1`]: mathEntry("reduction == span returns max - span == floor either way"),
   [`${T}|steppedPhaseoutCents|${STEPPED_GUARD}|<=-><#1`]: mathEntry("income == start gives excess 0 and ceil((0 + step - 1) / step) = 0 steps"),
@@ -108,16 +104,10 @@ export const EQUIVALENT_MUTANT_ENTRIES: Readonly<Record<string, EquivalenceEntry
   [`${T}|steppedPhaseoutCents|if (reduction >= span) {|>=->>#1`]: mathEntry("reduction == span returns max - span == floor either way"),
   [`${T}|ratioPhaseoutCents|if (reduction >= span) {|>=->>#1`]: mathEntry("reduction == span returns max - span == floor either way"),
   [`${T}|ratioPhaseoutCents|if (remaining >= span) {|>=->>#1`]: mathEntry("remaining == span returns floor + span == max either way"),
-  [`${P}|evaluateProgressiveTaxCents|if (incomeCents <= 0) return 0;|<=-><#1`]: mathEntry("income 0 accumulates zero bracket tax"),
-  [`${P}|evaluateProgressiveTaxCents|if (incomeCents <= 0) return 0;|0->1#2`]:
-    mathEntry("the <= 0 branch only feeds validateCeilingMonotonicity, where both compared taxes shift together; computePrintedTariffTaxCents returns 0 before calling it"),
   [`${P}|computePrintedTariffTaxCents|if (taxableIncomeCents <= 0) return 0;|<=-><#1`]: mathEntry("taxTableBandMidpointCents(0) is 0, so the next guard returns 0"),
   [`${Q}|sstbApplicablePercent|return !isSstb || excessCents <= 0|<=-><#1`]: mathEntry(ZERO_PCT_FALLTHROUGH),
   [`${Q}|sstbApplicablePercent|: excessCents >= phaseoutRangeCents|>=->>#1`]: mathEntry(FULL_RANGE),
   [`${Q}|sstbApplicablePercent|? { num: 0n, den: 1n }|1n->2n#1`]: mathEntry(ZERO_OVER_TWO),
-  [`${Q}|tradeComponentCents|${TENTATIVE}|>->>=#1`]: mathEntry("only called for groups with net QBI > 0 (calculateMultiTradeQbi skips net <= 0)"),
-  [`${Q}|tradeComponentCents|${TENTATIVE}|0->1#1`]: mathEntry(ONE_FIFTH),
-  [`${Q}|tradeComponentCents|${TENTATIVE}|0->1#2`]: mathEntry("unreachable: only called for groups with net QBI > 0"),
   [`${Q}|tradeComponentCents|${IN_PHASE}|>->>=#1`]: mathEntry(PHASE_EDGE),
   [`${Q}|tradeComponentCents|${IN_PHASE}|<-><=#1`]: mathEntry(PHASE_EDGE),
   [`${Q}|tradeComponentCents|inPhaseIn && tentative > greaterLimit|>->>=#1`]: mathEntry(PHASE_TIE),
@@ -217,8 +207,6 @@ export const EQUIVALENT_MUTANT_ENTRIES: Readonly<Record<string, EquivalenceEntry
     mathEntry("calculateTableEic only calls bandLowerCents on whole-dollar rounded amounts (multiples of 100 cents), so cents / 100 is always an exact integer"),
   [`${E}|calculateTableEic|if (roundedEarned <= 0 || roundedEarned >= completedPhaseoutCents || roundedAgi >= completedPhaseoutCents) {|0->1#1`]:
     mathEntry("roundedEarned is a whole-dollar multiple of 100 cents, so <= 1 is identical to <= 0"),
-  [`${E}|calculateTableEic|const effectiveMidpoint = Math.min(lower + 2_500, (lower + completedPhaseoutCents) / 2);|2_500->2501#1`]:
-    yearCoincidence("the shifted midpoint never crosses a whole-dollar rounding boundary: exhaustive scan of every shipped parameter row and $50 band"),
   [`${E}|calculateTableEic|const roundedAgi = Math.max(0, math.line(agiCents));|0->1#1`]:
     mathEntry("AGI 1 and AGI 0 both sit in band 0 below every phaseout start, so phaseoutScaled is 0 and earned (>= $1 here) dominates the max base"),
   [`${E}|calculateTableEic|roundedEarned >= earnedIncomeAmountCents || BigInt(eiLower + 4_900) * creditBps >= maxScaled|>=->>#1`]:
@@ -293,8 +281,6 @@ export const EQUIVALENT_MUTANT_ENTRIES: Readonly<Record<string, EquivalenceEntry
   [`${S1244}|calculateSection1244|a.proceedsCents - b.proceedsCents,|-->+#1`]:
     mathEntry("when totalLossCents and costBasisCents are already tied, proceedsCents is equal unless both have 0 loss (where both receive 0 ordinary loss)"),
   [`${S1244}|calculateSection1244|const ordinaryLossCents = ordinaryByIndex.get(item.index) ?? 0;|0->1#1`]: mathEntry(SAME_LEN_FALLBACK),
-  [`${S1244}|calculateSection1244|form4797OrdinaryLossCents: ordinaryLossAllowedCents === 0 ? 0 : -ordinaryLossAllowedCents,|0->1#2`]:
-    mathEntry("unreachable: totalQualifiedLossCents > 0 and statutoryOrdinaryCapCents > 0 guarantee ordinaryLossAllowedCents > 0"),
   [`${P9}|evaluateOwnerPartNine|const hasActivity = rawShortfall > 0 || line55AdditionalTaxCents > 0;|0->1#2`]:
     mathEntry("line55AdditionalTaxCents > 0 implies taxableShortfall > 0 implies rawShortfall > 0, so the first disjunct is already true"),
   [`${P1}|evaluateOwnerPartOne|for (let index = 0; index < ownerForms.length; index += 1) {|<-><=#1`]:
@@ -521,10 +507,7 @@ export const EQUIVALENT_MUTANTS: Readonly<Record<string, string>> = Object.fromE
   Object.entries(EQUIVALENT_MUTANT_ENTRIES).map(([key, entry]) => [key, entry.reason]),
 );
 
-export const EQUIVALENCE_CATEGORY_CEILINGS = {
-  "js-sort-quirk": 22,
-  "year-table-coincidence": 40,
-} as const;
+export { EQUIVALENCE_CATEGORY_CEILINGS };
 
 export function checkEquivalenceCategoryCeilings(
   entries: Readonly<Record<string, EquivalenceEntry>> = EQUIVALENT_MUTANT_ENTRIES,

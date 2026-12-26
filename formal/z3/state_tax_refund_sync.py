@@ -57,7 +57,7 @@ def state_tax_refund_full_model(
     )
 
     def _taxable_for(total_box2):
-        salt_exc = IntVal(0) if mutant == "drop_salt_excess" else If(And(has_salt_paid, has_eff_cap), _max0(salt_paid - eff_cap), IntVal(0))
+        salt_exc = IntVal(0) if mutant == "drop_salt_excess" else _max0(If(has_salt_paid, salt_paid, IntVal(0)) - If(has_eff_cap, eff_cap, IntVal(0)))
         after_salt = _max0(total_box2 - salt_exc)
         exc_cap = If(has_item_excess, item_excess, after_salt)
         raw = _min2(_min2(after_salt, exc_cap), total_box2)

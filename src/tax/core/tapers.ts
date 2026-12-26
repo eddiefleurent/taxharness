@@ -64,7 +64,6 @@ function roundNonNegativeRationalBigInt(num: bigint, den: bigint, rounding: Tape
   if (den <= 0n) {
     throw new RangeError(`Denominator must be positive, received ${den}`);
   }
-  if (num <= 0n) return 0n;
   switch (rounding) {
     case "halfUp":
       return (2n * num + den) / (2n * den);

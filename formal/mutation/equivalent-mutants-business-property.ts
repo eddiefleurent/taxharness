@@ -177,12 +177,8 @@ export const EQUIVALENT_MUTANTS_BUSINESS_PROPERTY: Readonly<Record<string, Equiv
     mathEntry("dead fallback: idcPreferenceShares has exactly one entry per property, so the indexed value is always defined"),
   ["src/tax/oil-gas-breaks.ts|calculateOilGasBreaks|independentProducerExcessIdcCents: item.prop.isIndependentProducer ? (idcPreferenceShares[idx] ?? 0) : 0,|idcPreferenceShares[idx] ?? 0->idcPreferenceShares[idx]#1"]:
     mathEntry("dead fallback: idcPreferenceShares has exactly one entry per property, so the indexed value is always defined"),
-  ["src/tax/oil-gas-fixed-point.ts|percentageDepletionAddBackCents|if (!oilGas) return 0;|0->1#1"]:
-    mathEntry("unreachable: the only caller runs after resolveFederalIncomeAndDeductions returned early for a missing oilGasBreaks, whose presence depends only on the input"),
   ["src/tax/oil-gas-fixed-point.ts|resolveFederalIncomeAndDeductions|const unmergedK1CharitableCashCents = k1Expansion?.unmergedCharitableCashCents ?? 0;|k1Expansion?.unmergedCharitableCashCents ?? 0->k1Expansion?.unmergedCharitableCashCents#1"]:
     mathEntry("every callee declares unmergedK1CharitableCashCents = 0 as its default, so passing undefined is the same as passing 0"),
-  ["src/tax/oil-gas-fixed-point.ts|resolveFederalIncomeAndDeductions|if (!pass.sources.oilGasBreaks || input.oilGasBreaks?.taxableIncomeBeforeDepletionOverrideCents !== undefined) {|||->&&#1"]:
-    mathEntry("skipping the early return is harmless: the loop only changes the depletion base, which is unused without oil and gas properties and is replaced by the override when one is entered"),
   ["src/tax/oil-gas-fixed-point.ts|resolveFederalIncomeAndDeductions|let curBaseCents = -1;|1->2#1"]:
     mathEntry("the sentinel is only compared with nextBaseCents, which is clamped to at least 0, so -1 and -2 both never match"),
   ["src/tax/oil-gas-fixed-point.ts|reallocateIdcPreferencesForSuspendedLosses|const shareCents = shares[index] ?? 0;|shares[index] ?? 0->shares[index]#1"]:

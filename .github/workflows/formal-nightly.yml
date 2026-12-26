@@ -138,12 +138,29 @@ jobs:
           python3 -m venv formal/.venv
           formal/.venv/bin/pip install "z3-solver==${Z3_SOLVER_VERSION}"
 
+      - name: Restore earlier claim finds
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: formal/.claim-finds
+          key: claim-finds-${{ github.run_id }}
+          restore-keys: claim-finds-
+
       - name: Verify full mutation fidelity
         env:
           PYTHONDONTWRITEBYTECODE: "1"
           MUTATION_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
           SUMMARY_OUT: ${{ runner.temp }}/mutation-summary-${{ matrix.shard }}.json
-        run: bun formal/mutation/check-mutation-fidelity.ts --python formal/.venv/bin/python --shard "$MUTATION_SHARD" --summary-out "$SUMMARY_OUT"
+        run: >-
+          bun formal/mutation/check-mutation-fidelity.ts --python formal/.venv/bin/python --shard "$MUTATION_SHARD" --summary-out "$SUMMARY_OUT"
+          --claim-seed "$GITHUB_RUN_NUMBER" --claim-scale 20 --claim-finds-in formal/.claim-finds --claim-finds-out "$RUNNER_TEMP/claim-finds-${{ matrix.shard }}.json"
+
+      - name: Upload claim finds
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: claim-finds-${{ matrix.shard }}
+          path: ${{ runner.temp }}/claim-finds-${{ matrix.shard }}.json
+          retention-days: 7
 
       - name: Upload mutation shard summary
         if: ${{ !cancelled() }}
@@ -178,3 +195,31 @@ jobs:
 
       - name: Aggregate mutation shard summaries and enforce ceilings
         run: bun formal/mutation/aggregate-shard-summaries.ts --dir "${{ runner.temp }}/mutation-summaries" --expected-shards 6 --require-full-sweep
+
+  # Pull requests restore the newest saved finds and fail while a disproved claim is still declared.
+  # Each shard retries the earlier finds first, so a find leaves the list only when its input agrees again
+  # or its claim is gone. If a shard wrote no list, the old finds stay the newest.
+  save-claim-finds:
+    name: Save nightly claim finds
+    if: ${{ !cancelled() }}
+    needs: [formal-mutation]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Download claim finds
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: claim-finds-*
+          path: formal/.claim-finds
+          merge-multiple: true
+
+      - name: Require a list from every shard
+        run: test "$(find formal/.claim-finds -name 'claim-finds-*.json' | wc -l)" -eq 6
+
+      - name: Save claim finds for pull requests
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: formal/.claim-finds
+          key: claim-finds-${{ github.run_id }}-${{ github.run_attempt }}

@@ -153,12 +153,6 @@ export const EQUIVALENT_MUTANTS_INTAKE: Readonly<Record<string, EquivalenceEntry
     mathEntry("JSON array serialization emits null for an undefined element as well as for explicit null. The key never observes the element before serialization."),
   ["src/pipeline/dedupe.ts|form3921DedupKey|canonicalIsoDate(f.dateExercised) ?? null,|canonicalIsoDate(f.dateExercised) ?? null->canonicalIsoDate(f.dateExercised)#1"]:
     mathEntry("JSON array serialization emits null for an undefined element as well as for explicit null. The key never observes the element before serialization."),
-  ["src/pipeline/dedupe.ts|form3922DedupKey|f.dateGranted ?? null,|f.dateGranted ?? null->f.dateGranted#1"]:
-    mathEntry("JSON array serialization emits null for an undefined element as well as for explicit null. The key never observes the element before serialization."),
-  ["src/pipeline/dedupe.ts|form3922DedupKey|f.datePurchased ?? null,|f.datePurchased ?? null->f.datePurchased#1"]:
-    mathEntry("JSON array serialization emits null for an undefined element as well as for explicit null. The key never observes the element before serialization."),
-  ["src/pipeline/dedupe.ts|form3922DedupKey|f.dateTitleTransferred ?? null,|f.dateTitleTransferred ?? null->f.dateTitleTransferred#1"]:
-    mathEntry("JSON array serialization emits null for an undefined element as well as for explicit null. The key never observes the element before serialization."),
   ["src/pipeline/dedupe.ts|dedupeExtractedRecords|const sumLen = (lists: readonly (readonly unknown[])[]) => lists.reduce((n, list) => n + list.length, 0);|0->1#1"]:
     mathEntry("The same reduction computes input and output cardinalities. Adding one to both initial values cancels in their difference."),
   ["src/tax/core-engine.ts|calculateReturnWithState|niitAllocableStateTaxCents: ded.useItemized ? (ded.scheduleA?.niitAllocableStateTaxCents ?? 0) : 0,|ded.scheduleA?.niitAllocableStateTaxCents ?? 0->ded.scheduleA?.niitAllocableStateTaxCents#1"]:

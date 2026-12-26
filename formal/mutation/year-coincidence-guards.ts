@@ -243,10 +243,9 @@ function checkIraLimitBelowForm1099qLifetimeCap(breaksByYear: Readonly<Record<Ta
 
 function scanEicTableCoincidences(
   eicParams: typeof EIC_YEAR_PARAMS,
-  kind: "phaseout-midpoint" | "phasein-midpoint" | "earned-gt" | "band-4901" | "band-4899" | "band-gt" | "net-positive",
+  kind: "phasein-midpoint" | "earned-gt" | "band-4901" | "band-4899" | "band-gt" | "net-positive",
 ): string | null {
   const math = makeLineMath("wholeDollar");
-  let phaseoutMidpointDiffs = 0;
   for (const year of TAX_YEARS) {
     const yp = eicParams[year];
     for (let tier = 0; tier < 4; tier += 1) {
@@ -279,14 +278,6 @@ function scanEicTableCoincidences(
               const b = math.roundRational(BigInt(lower + 2_501) * creditBps, 10_000n);
               if (a !== b) return `${label} band ${lower}: phase-in midpoint 2500 vs 2501 differs (${a} vs ${b})`;
             }
-          } else if (kind === "phaseout-midpoint") {
-            if (phaseoutStart <= lower) {
-              const mOrig = Math.min(lower + 2_500, (lower + completed) / 2);
-              const mMut = Math.min(lower + 2_501, (lower + completed) / 2);
-              const a = math.roundRational(maxScaled - BigInt(mOrig - phaseoutStart) * phaseoutBps, 10_000n);
-              const b = math.roundRational(maxScaled - BigInt(mMut - phaseoutStart) * phaseoutBps, 10_000n);
-              if (a !== b) phaseoutMidpointDiffs += 1;
-            }
           } else if (kind === "net-positive") {
             const phaseIn = origCond ? maxScaled : BigInt(lower + 2_500) * creditBps;
             const phaseOut =
@@ -298,9 +289,6 @@ function scanEicTableCoincidences(
         }
       }
     }
-  }
-  if (kind === "phaseout-midpoint" && phaseoutMidpointDiffs > 57) {
-    return `EIC phaseout-midpoint 2500 vs 2501 boundary-crossing bands increased to ${phaseoutMidpointDiffs} (baseline 57)`;
   }
   return null;
 }
@@ -341,8 +329,6 @@ export const YEAR_COINCIDENCE_GUARDS: Readonly<Record<string, CoincidenceGuard>>
     checkTopBracketStartDefined(p),
   "src/tax/schedule-a.ts|limitItemizedDeductions|const topBracketStartCents = brackets.at(-2)?.upToCents ?? 0;|brackets.at(-2)?.upToCents ?? 0->brackets.at(-2)?.upToCents#1":
     (p) => checkTopBracketStartDefined(p),
-  "src/tax/core/eic.ts|calculateTableEic|const effectiveMidpoint = Math.min(lower + 2_500, (lower + completedPhaseoutCents) / 2);|2_500->2501#1":
-    (_p, eic) => scanEicTableCoincidences(eic, "phaseout-midpoint"),
   "src/tax/core/eic.ts|calculateTableEic|roundedEarned >= earnedIncomeAmountCents || BigInt(eiLower + 4_900) * creditBps >= maxScaled|>=->>#1":
     (_p, eic) => scanEicTableCoincidences(eic, "earned-gt"),
   "src/tax/core/eic.ts|calculateTableEic|roundedEarned >= earnedIncomeAmountCents || BigInt(eiLower + 4_900) * creditBps >= maxScaled|4_900->4901#1":

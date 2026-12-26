@@ -388,6 +388,7 @@ export const Z3_TARGET_MANIFEST: Readonly<Record<string, Z3TargetManifestEntry>>
   "formal/z3/wash_index_sync.js": targetSet("src/tax/capital-lot-context.ts", WASH_MATCHING_TARGETS),
   "formal/z3/wash_index_sync.py": WASH_MATCHING_TARGETS,
   "formal/z3/wash_matching_sync.js": targetSet("src/tax/capital-lot-context.ts", WASH_MATCHING_TARGETS),
+  "formal/z3/wash_sale_ledger_shared_ids.py": ["src/tax/wash-sale-ledger.ts"],
   "formal/z3/wash_matching_sync.py": targetSet(WASH_MATCHING_TARGETS, "src/tax/schedule-d.ts"),
   "formal/z3/individual_return_sync_tasks.py": INDIVIDUAL_RETURN_SYNC_TARGETS,
   "formal/z3/health_exclusions_sync.py": ["src/tax/deduction-selection.ts", "src/tax/health-exclusions.ts"],

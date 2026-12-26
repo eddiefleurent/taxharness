@@ -212,13 +212,13 @@ export const form3921RecordKey = (f: Form3921Record): string =>
 export const form3922DedupKey = (f: Form3922Record): string =>
   JSON.stringify([
     normalizeParty(f.corporation),
-    f.dateGranted ?? null,
-    f.datePurchased ?? null,
+    f.dateGranted,
+    f.datePurchased,
     f.fmvAtGrantMicros,
     f.fmvAtPurchaseMicros,
     f.purchasePricePerShareMicros,
     f.sharesTransferred,
-    f.dateTitleTransferred ?? null,
+    f.dateTitleTransferred,
   ]);
 
 export const form1098DedupKey = (f: Form1098Record): string =>

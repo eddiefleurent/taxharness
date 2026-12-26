@@ -1,7 +1,7 @@
 import type { FilingStatus, TaxYear } from "./schemas.js";
 import { type SeRetirementYearParams, seRet } from "./se-retirement-params.js";
 
-const d = (dollars: number): number => Math.round(dollars * 100);
+const d = (dollars: number): number => dollars * 100;
 
 interface StudentLoanPhaseout {
   startCents: number;

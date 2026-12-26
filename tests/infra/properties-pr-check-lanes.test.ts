@@ -347,6 +347,7 @@ describe("shards partition their work", () => {
               after: "-",
               lineText: "return a + b;",
               occurrence: 1,
+              at: 0,
               text: "",
             },
             killer: "ast-check",

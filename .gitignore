@@ -1,6 +1,7 @@
 node_modules
 dist/
 formal/.venv
+formal/.claim-finds
 __pycache__/
 *.pyc
 .ruff_cache/

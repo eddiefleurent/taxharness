@@ -1,8 +1,6 @@
 import { type EquivalenceEntry, mathEntry } from "./equivalent-mutants-ast.ts";
 
 export const EQUIVALENT_MUTANTS_SOURCES: Readonly<Record<string, EquivalenceEntry>> = {
-  ["src/tax/core/individual-breaks-params.ts|d|const d = (dollars: number): number => Math.round(dollars * 100);|Math.round(->Math.floor(#1"]:
-    mathEntry("Every call to d supplies a whole dollar limit. Multiplication by 100 is exact and integral within the safe range, so floor and round agree."),
   ["src/tax/federal-income-sources.ts|calculateFederalIncomeSources|qcdEval && qcdEval.result.excludedQcdCents > 0|>->>=#1"]:
     mathEntry("At zero total exclusion both owner amounts are zero, so the second retirement calculation repeats the first with its default exclusions."),
   ["src/tax/federal-income-sources.ts|calculateFederalIncomeSources|spouseQcdExcludedCents: qcdEval.result.spouse?.excludedQcdCents ?? 0,|qcdEval.result.spouse?.excludedQcdCents ?? 0->qcdEval.result.spouse?.excludedQcdCents#1"]:
@@ -71,12 +69,6 @@ export const EQUIVALENT_MUTANTS_SOURCES: Readonly<Record<string, EquivalenceEntr
     mathEntry("Actual cost is required and scaling a defined integer always produces a defined value."),
   ["src/tax/equity-comp-reconciler.ts|factTotals|actualCostCents: scaled(fact.actualCostCents, lotUnits, factUnits) ?? 0,|0->1#1"]:
     mathEntry("Actual cost is required and scaling a defined integer always produces a defined value."),
-  ["src/tax/equity-comp-reconciler.ts|washReplacement|if ((lot.washBasisAdjustmentCents ?? 0) > 0) return true;|lot.washBasisAdjustmentCents ?? 0->lot.washBasisAdjustmentCents#1"]:
-    mathEntry("Positive wash basis already returns in reconcileFact before washReplacement is reached. Undefined and zero both fail the positive test."),
-  ["src/tax/equity-comp-reconciler.ts|washReplacement|if ((lot.washBasisAdjustmentCents ?? 0) > 0) return true;|0->1#2"]:
-    mathEntry("Positive wash basis already returns in reconcileFact before washReplacement is reached. Undefined and zero both fail the positive test."),
-  ["src/tax/equity-comp-reconciler.ts|washReplacement|if ((lot.washBasisAdjustmentCents ?? 0) > 0) return true;|true->false#1"]:
-    mathEntry("Positive wash basis already returns in reconcileFact before washReplacement is reached. Undefined and zero both fail the positive test."),
   ["src/tax/equity-comp-reconciler.ts|reconcileFact|if ((lot.washBasisAdjustmentCents ?? 0) > 0) return { ...base, status: \"skipped\", reason: \"wash_sale_reported\" };|lot.washBasisAdjustmentCents ?? 0->lot.washBasisAdjustmentCents#1"]:
     mathEntry("Both undefined and zero fail the positive wash-basis comparison."),
   ["src/tax/equity-comp-reconciler.ts|reconcileEquityComp|const owned = owners.map((owner, index) => sumSafeCents([income(plan, owner), -planEvidence(byOwner[index] ?? [], plan)]));|byOwner[index] ?? []->byOwner[index]#1"]:
@@ -115,8 +107,6 @@ export const EQUIVALENT_MUTANTS_SOURCES: Readonly<Record<string, EquivalenceEntr
     mathEntry("The index is in range of a dense Int32Array. Every slot is numeric, so the nullish fallback is unreachable."),
   ["src/tax/wash-sale-holdings.ts|buildSecurityGroup|for (let i = 0; i <= len; i++) nextLive[i] = i;|0->1#1"]:
     mathEntry("Int32Array initializes slot zero to zero, so assigning its identity value is redundant."),
-  ["src/tax/wash-sale-holdings.ts|findLive|while (cur < len) {|<-><=#1"]:
-    mathEntry("The end sentinel maps to itself, so the extra iteration immediately breaks."),
   ["src/tax/wash-sale-holdings.ts|findLive|const next = nextLive[ptr] ?? cur;|nextLive[ptr] ?? cur->nextLive[ptr]#1"]:
     mathEntry("The index is in range of a dense Int32Array. Every slot is numeric, so the nullish fallback is unreachable."),
   ["src/tax/wash-sale-holdings.ts|findNextDiffAcct|let cur = findLive(nextLive, len, nextDiffAcct[start] ?? start + 1);|nextDiffAcct[start] ?? start + 1->nextDiffAcct[start]#1"]:
@@ -313,11 +303,11 @@ export const EQUIVALENT_MUTANTS_SOURCES: Readonly<Record<string, EquivalenceEntr
     mathEntry("At the length sentinel the replacement is undefined and the next guard breaks before any match or capacity update."),
   ["src/tax/wash-sale-ledger.ts|matchEntries|if (windowStart >= replacements.length) break;|>=->>#1"]:
     mathEntry("At the length sentinel the replacement is undefined and the next guard breaks before any match or capacity update."),
-  ["src/tax/wash-sale-ledger.ts|matchEntries|if (rep.acquiredDay < minDay || (capacity.get(rep.key) ?? 0) <= 0) {|capacity.get(rep.key) ?? 0->capacity.get(rep.key)#1"]:
-    mathEntry("Every replacement key is inserted into capacity before matching. Updates replace its value and never delete the key."),
-  ["src/tax/wash-sale-ledger.ts|matchEntries|if (rep.acquiredDay < minDay || (capacity.get(rep.key) ?? 0) <= 0) {|0->1#1"]:
-    mathEntry("Every replacement key is inserted into capacity before matching. Updates replace its value and never delete the key."),
-  ["src/tax/wash-sale-ledger.ts|matchEntries|if (rep.acquiredDay < minDay || (capacity.get(rep.key) ?? 0) <= 0) {|<=-><#1"]:
+  ["src/tax/wash-sale-ledger.ts|matchEntries|if (rep.acquiredDay < minDay || (capacity[windowStart] ?? 0) <= 0) {|capacity[windowStart] ?? 0->capacity[windowStart]#1"]:
+    mathEntry("Capacity has one entry for each replacement, and updates replace it without removing it."),
+  ["src/tax/wash-sale-ledger.ts|matchEntries|if (rep.acquiredDay < minDay || (capacity[windowStart] ?? 0) <= 0) {|0->1#1"]:
+    mathEntry("Capacity has one entry for each replacement, and updates replace it without removing it."),
+  ["src/tax/wash-sale-ledger.ts|matchEntries|if (rep.acquiredDay < minDay || (capacity[windowStart] ?? 0) <= 0) {|<=-><#1"]:
     mathEntry("Exhausting a replacement immediately advances its nextLive pointer. A later lookup cannot return that zero-capacity entry."),
   ["src/tax/wash-sale-ledger.ts|matchEntries|nextLive[windowStart] = windowStart + 1;|+->-#1"]:
     mathEntry("windowStart advances monotonically past this expired entry. No subsequent traversal starts before it or follows a backward edge to it."),
@@ -331,22 +321,16 @@ export const EQUIVALENT_MUTANTS_SOURCES: Readonly<Record<string, EquivalenceEntr
     mathEntry("Without a measured loss quantity exact is false, so matching consumes all available capacity, allocates all remaining cents and sets leftover units to zero."),
   ["src/tax/wash-sale-ledger.ts|matchEntries|for (let i = findLive(windowStart); i < replacements.length; ) {|<-><=#1"]:
     mathEntry("At the length sentinel the replacement is undefined and the next guard breaks before any match or capacity update."),
-  ["src/tax/wash-sale-ledger.ts|matchEntries|const available = capacity.get(rep.key) ?? 0;|capacity.get(rep.key) ?? 0->capacity.get(rep.key)#1"]:
-    mathEntry("Every replacement key is inserted into capacity before matching. Updates replace its value and never delete the key."),
-  ["src/tax/wash-sale-ledger.ts|matchEntries|const available = capacity.get(rep.key) ?? 0;|0->1#1"]:
-    mathEntry("Every replacement key is inserted into capacity before matching. Updates replace its value and never delete the key."),
+  ["src/tax/wash-sale-ledger.ts|matchEntries|const available = capacity[i] ?? 0;|capacity[i] ?? 0->capacity[i]#1"]:
+    mathEntry("Capacity has one entry for each replacement, and updates replace it without removing it."),
+  ["src/tax/wash-sale-ledger.ts|matchEntries|const available = capacity[i] ?? 0;|0->1#1"]:
+    mathEntry("Capacity has one entry for each replacement, and updates replace it without removing it."),
   ["src/tax/wash-sale-ledger.ts|matchEntries|if (available <= 0 || (rep.soldDay !== undefined && rep.soldDay <= loss.soldDay)) {|<=-><#1"]:
     mathEntry("Exhausting a replacement immediately advances its nextLive pointer. A later lookup cannot return that zero-capacity entry."),
   ["src/tax/wash-sale-ledger.ts|matchEntries|nextLive[i] = i + 1;|1->0#1"]:
     mathEntry("Omitting the shortcut for an exhausted or sold replacement only revisits it at the explicit availability and sale-date guard, which advances to the following index."),
   ["src/tax/wash-sale-ledger.ts|matchEntries|i = findLive(i + 1);|1->0#1"]:
     mathEntry("The current entry has already been linked to its successor. If demand remains after matching, the entire replacement was consumed."),
-  ["src/tax/wash-sale-ledger.ts|matchEntries|i = findLive(i + 1);|+->-#2"]:
-    mathEntry("The loss lot has its own sale day equal to the current loss date. The preceding already-sold check removes it before this branch."),
-  ["src/tax/wash-sale-ledger.ts|matchEntries|i = findLive(i + 1);|1->0#2"]:
-    mathEntry("The loss lot has its own sale day equal to the current loss date. The preceding already-sold check removes it before this branch."),
-  ["src/tax/wash-sale-ledger.ts|matchEntries|i = findLive(i + 1);|1->2#2"]:
-    mathEntry("The loss lot has its own sale day equal to the current loss date. The preceding already-sold check removes it before this branch."),
   ["src/tax/wash-sale-ledger.ts|matchEntries|exact && leftoverUnits > 0|&&->||#1"]:
     mathEntry("For an exact final match cumulative units equal the whole loss, so the pro rata amount less previous allocations equals the remaining cents. Inexact matches have no leftover units."),
   ["src/tax/wash-sale-ledger.ts|matchEntries|exact && leftoverUnits > 0|>->>=#1"]:
@@ -357,7 +341,7 @@ export const EQUIVALENT_MUTANTS_SOURCES: Readonly<Record<string, EquivalenceEntr
     mathEntry("Omitting the shortcut for an exhausted or sold replacement only revisits it at the explicit availability and sale-date guard, which advances to the following index."),
   ["src/tax/wash-sale-ledger.ts|matchEntries|lossSoldDate: loss.lot.dateSold ?? \"\",|loss.lot.dateSold ?? \"\"->loss.lot.dateSold#1"]:
     mathEntry("A parsed day is required for this entry and is constructed only from a defined date, so the empty date fallback cannot run."),
-  ["src/tax/wash-sale-ledger.ts|matchEntries|i = findLive(i + 1);|1->0#3"]:
+  ["src/tax/wash-sale-ledger.ts|matchEntries|i = findLive(i + 1);|1->0#2"]:
     mathEntry("The current entry has already been linked to its successor. If demand remains after matching, the entire replacement was consumed."),
   ["src/tax/wash-sale-ledger.ts|matchParsedCrossAccountGroup|dateAcquired: lot.dateAcquired ?? \"\",|lot.dateAcquired ?? \"\"->lot.dateAcquired#1"]:
     mathEntry("A parsed day is required for this entry and is constructed only from a defined date, so the empty date fallback cannot run."),
