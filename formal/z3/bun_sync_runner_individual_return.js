@@ -1,27 +1,3 @@
-import { run as saleIntervals } from "./sale_intervals_sync.js";
-import { run as brokerStatement } from "./broker_statement_sync.js";
-import { run as boxReview } from "./box_review_sync.js";
-import { run as recordCopies } from "./record_copies_sync.js";
-import { run as lotCopies } from "./lot_copies_sync.js";
-import { run as returnLedger } from "./return_ledger_sync.js";
-import { run as washMatching } from "./wash_matching_sync.js";
-import { run as washIndex } from "./wash_index_sync.js";
-import { run as incomeRouting } from "./income_routing_sync.js";
-import { run as iraContributions } from "./ira_contributions_sync.js";
-import { run as specialAdjustments } from "./special_adjustments_sync.js";
-import { run as eicYearTables } from "./eic_year_tables_sync.js";
-import { run as traderElection } from "./trader_election_sync.js";
-import { run as studentRecords } from "./student_records_sync.js";
-import { run as amendedReturn } from "./amended_return_sync.js";
-import { run as surtaxLines } from "./surtax_lines_sync.js";
-import { run as individualLimits } from "./individual_limits_sync.js";
-import { run as itemizedLimits } from "./itemized_limits_sync.js";
-import { run as workplaceDeferrals } from "./workplace_deferrals_sync.js";
-import { run as centArithmetic } from "./money_sync.js";
-import { run as statutoryParams } from "./statutory_params_sync.js";
-import { run as taxBrackets } from "./tax_brackets_sync.js";
-import { run as equityReview } from "./equity_review_sync.js";
-import { breakTables } from "./bun_sync_runner_sources.js";
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
 import { FORM_2210_QUARTERLY_RATE_BPS, taxParamsFor } from "../../src/tax/core/params.ts";
 import {
@@ -46,6 +22,30 @@ import {
 } from "../../src/tax/form-2210.ts";
 import { calculateForm8606, calculateRetirementDistributions, isCoveredTraditionalDistribution } from "../../src/tax/form-8606.ts";
 import { calculateForm8615, evaluateForm8615 } from "../../src/tax/form-8615.ts";
+import { run as amendedReturn } from "./amended_return_sync.js";
+import { run as boxReview } from "./box_review_sync.js";
+import { run as brokerStatement } from "./broker_statement_sync.js";
+import { breakTables } from "./bun_sync_runner_sources.js";
+import { run as eicYearTables } from "./eic_year_tables_sync.js";
+import { run as equityReview } from "./equity_review_sync.js";
+import { run as incomeRouting } from "./income_routing_sync.js";
+import { run as individualLimits } from "./individual_limits_sync.js";
+import { run as iraContributions } from "./ira_contributions_sync.js";
+import { run as itemizedLimits } from "./itemized_limits_sync.js";
+import { run as lotCopies } from "./lot_copies_sync.js";
+import { run as centArithmetic } from "./money_sync.js";
+import { run as recordCopies } from "./record_copies_sync.js";
+import { run as returnLedger } from "./return_ledger_sync.js";
+import { run as saleIntervals } from "./sale_intervals_sync.js";
+import { run as specialAdjustments } from "./special_adjustments_sync.js";
+import { run as statutoryParams } from "./statutory_params_sync.js";
+import { run as studentRecords } from "./student_records_sync.js";
+import { run as surtaxLines } from "./surtax_lines_sync.js";
+import { run as taxBrackets } from "./tax_brackets_sync.js";
+import { run as traderElection } from "./trader_election_sync.js";
+import { run as washIndex } from "./wash_index_sync.js";
+import { run as washMatching } from "./wash_matching_sync.js";
+import { run as workplaceDeferrals } from "./workplace_deferrals_sync.js";
 
 function usdCents(message) {
   return [...message.matchAll(/(-?)\$([\d,]+)\.(\d\d)/g)].map(([, sign, d, c]) => Number(`${sign}${d.replaceAll(",", "")}${c}`));

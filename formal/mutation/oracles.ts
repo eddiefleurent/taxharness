@@ -81,6 +81,12 @@ function killProcessGroup(child: ChildProcess): void {
 
 export function run(command: string, args: string[], cwd: string, input = "", env: NodeJS.ProcessEnv = process.env, timeoutMs = 120_000): Promise<ProcResult> {
   return new Promise((resolve) => {
+    const forward = (signal: NodeJS.Signals): void => {
+      killProcessGroup(child);
+      process.kill(process.pid, signal);
+    };
+    process.once("SIGINT", forward);
+    process.once("SIGTERM", forward);
     const child = spawn(command, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"], detached: true });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
@@ -97,12 +103,6 @@ export function run(command: string, args: string[], cwd: string, input = "", en
       spawnError = String(error);
       err.push(Buffer.from(spawnError));
     });
-    const forward = (signal: NodeJS.Signals): void => {
-      killProcessGroup(child);
-      process.kill(process.pid, signal);
-    };
-    process.once("SIGINT", forward);
-    process.once("SIGTERM", forward);
     child.on("close", (code, signal) => {
       clearTimeout(timer);
       process.off("SIGINT", forward);

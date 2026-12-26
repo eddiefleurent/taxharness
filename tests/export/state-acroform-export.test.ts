@@ -22,6 +22,7 @@ import { pdfTextPages } from "../../src/parsers/pdf-text-pages.js";
 import { app, type Env } from "../../src/server/app.js";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import { testWithOfficialForms as test } from "../helpers/official-forms.js";
 import { stateFieldValues } from "../helpers/state-only-fill.js";
 
 const FORMS_DIR = resolve(process.cwd(), "assets/forms/2025");
@@ -351,7 +352,7 @@ describe("state AcroForm non-blocking worksheet fallback handling", () => {
     expect(pages.slice(1).join(" ")).toContain("SUBMISSION AND PORTAL GUIDANCE");
   });
 
-  it("delivers HTTP 200 with worksheet, transfer-sheet notice, and X-TaxHarness-State-Fallbacks for all four fallback triggers", async () => {
+  test("delivers HTTP 200 with worksheet, transfer-sheet notice, and X-TaxHarness-State-Fallbacks for all four fallback triggers", async () => {
     const brokenCaTemplate = await makeSyntheticTemplate("BROKEN-CA-540", ["unrelated_field"]);
     const baseEnv = (input: TaxReturnInputDraft, stateLoader?: Env["LOAD_OFFICIAL_STATE_TEMPLATE"]): Env => {
       const parsed = TaxReturnInputSchema.parse(input);

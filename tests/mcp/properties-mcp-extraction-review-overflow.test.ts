@@ -12,6 +12,7 @@ import { appendSidecarEntries, withExtractionReviewEntries } from "../../src/mcp
 import { dispatchWorkspaceTool, resolveLocalToolArgs } from "../../src/mcp/workspace/tools.js";
 import { LOCAL_COMPLEXITY_LIMITS } from "../../src/workspace/local-limits.js";
 import { type WorkspaceSidecar, WorkspaceSidecarSchema } from "../../src/workspace/sidecar-store.js";
+import { testWithOfficialForms as test } from "../helpers/official-forms.js";
 import { runProperty } from "../helpers/property-harness.js";
 
 const CODE = "EXTRACTION_NEEDS_REVIEW";
@@ -209,7 +210,7 @@ describe("extraction review overflow", () => {
 });
 
 describe("extraction review gating parity", () => {
-  it.each([
+  test.each([
     ["one finding", 1],
     ["overflowed findings", 600],
   ])(

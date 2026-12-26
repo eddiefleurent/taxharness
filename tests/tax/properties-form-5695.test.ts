@@ -9,6 +9,7 @@ import { formatIrsDollarString } from "../../src/export/field-format.js";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { scheduleThreeCreditsCents } from "../../src/tax/index.js";
+import { testWithOfficialForms as test } from "../helpers/official-forms.js";
 
 const FORMS_DIR = resolve(process.cwd(), "assets/forms/2025");
 
@@ -278,7 +279,7 @@ describe("Form 5695 Part II — Energy Efficient Home Improvement Credit (IRC §
     expect(p2.creditCents).toBe(320_000);
   });
 
-  it("disqualifies Part II Section A on new construction and skips PDF lines 18-20 while checking line 17e Yes", async () => {
+  test("disqualifies Part II Section A on new construction and skips PDF lines 18-20 while checking line 17e Yes", async () => {
     const input = TaxReturnInputSchema.parse({
       ...baseReturn(120_000_00, 2025),
       form5695: {
@@ -424,7 +425,7 @@ describe("Form 5695 credit-limit ordering, 2026 OBBBA sunset, and real PDF filli
     expect(res2026.warnings.some((w) => w.code === "FORM_5695_PART_II_REPEALED_2026")).toBe(true);
   });
 
-  it("fills the official 2025 f5695.pdf and f1040s3.pdf AcroForm fields accurately", async () => {
+  test("fills the official 2025 f5695.pdf and f1040s3.pdf AcroForm fields accurately", async () => {
     const input = TaxReturnInputSchema.parse({
       taxYear: 2025,
       filingStatus: "single",

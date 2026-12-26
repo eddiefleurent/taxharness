@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -55,6 +55,14 @@ describe("biome configured path wildcard properties", () => {
     for (const { includes, file, expected } of cases) {
       expect(isBiomeConfiguredPath(file, "/nonexistent-root", includes), `${includes.join(",")} :: ${file}`).toBe(expected);
     }
+  });
+
+  it("lints every Z3 replay script in the repository", () => {
+    const scripts = readdirSync("formal/z3", { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".js"));
+    expect(scripts.length).toBeGreaterThan(50);
+    const files = scripts.map((file) => join("formal/z3", file));
+    expect(files.filter((file) => !isBiomeConfiguredPath(file, process.cwd()))).toEqual([]);
+    expect(files.filter((file) => !isBiomeConfiguredPath(file, "/nonexistent-root"))).toEqual([]);
   });
 
   it("uses configured includes when selecting changed files for pr-check", () => {

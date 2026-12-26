@@ -105,7 +105,7 @@ lint-semguard:
 	version=$$("$$bin" --version) && [ "$$version" = "semguard $(SEMGUARD_VERSION)" ] || { \
 		printf 'error: expected semguard %s; run make install-semguard\n' "$(SEMGUARD_VERSION)" >&2; exit 1; \
 	}; \
-	"$$bin" check && $(BUN) scripts/lint/lint-semguard-baseline.ts
+	"$$bin" check --no-server && $(BUN) scripts/lint/lint-semguard-baseline.ts
 
 # Prefer a gitleaks binary (pinned rules in .gitleaks.toml); fall back to the
 # zero-dependency Bun scanner on offline machines unless REQUIRE_GITLEAKS=1.

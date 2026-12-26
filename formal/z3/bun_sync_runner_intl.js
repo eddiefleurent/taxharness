@@ -2,7 +2,7 @@ import { makeLineMath } from "../../src/tax/core/line-math.ts";
 import { taxParamsFor } from "../../src/tax/core/params.ts";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
 import { foreignAssetReporting } from "../../src/tax/foreign-assets.ts";
-import { form2555PersonResult, foreignEarnedIncomeTax } from "../../src/tax/form-2555.ts";
+import { foreignEarnedIncomeTax, form2555PersonResult } from "../../src/tax/form-2555.ts";
 
 function form2555(c) {
   const person = form2555PersonResult(

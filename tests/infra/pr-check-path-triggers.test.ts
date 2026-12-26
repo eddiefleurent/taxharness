@@ -112,11 +112,7 @@ describe("pr-check path triggers", () => {
   });
 
   it("skips biome when only biome-ignored JS/TS/JSON files under formal/ or config/ change", () => {
-    const ignored = [
-      "formal/mutation/manifest-allowlist.ts",
-      "formal/z3/bun_sync_business_loss_qbi_credit.js",
-      "config/forms-2025.manifest.json",
-    ];
+    const ignored = ["formal/mutation/manifest-allowlist.ts", "formal/states/cliff-catalog.ts", "config/forms-2025.manifest.json"];
     const plan = planPrCheck({ base: "origin/main", changed: ignored, root: workspace(ignored) });
     expect(step(plan, "biome").skipped).toBe(true);
     expect(step(plan, "biome").commands).toEqual([]);

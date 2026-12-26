@@ -2,8 +2,9 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PDFDocument } from "pdf-lib";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect } from "vitest";
 import { dispatchLocalFilingPacket } from "../../src/mcp/packet/filing-packet.js";
+import { testWithOfficialForms as test } from "../helpers/official-forms.js";
 
 const folders: string[] = [];
 const primary = {
@@ -42,7 +43,7 @@ async function readPacket(input: Record<string, unknown>, filer: typeof primary)
 }
 
 describe("headless federal packet identity", () => {
-  it("prints only the survivor on QSS, retains the distinct status, and does not silently ignore conflicting identities", async () => {
+  test("prints only the survivor on QSS, retains the distinct status, and does not silently ignore conflicting identities", async () => {
     const input = {
       ...base,
       qualifyingSurvivingSpouse: true,
@@ -61,7 +62,7 @@ describe("headless federal packet identity", () => {
     expect((await packet(base, primary)).response.isError).toBe(true);
   });
 
-  it.each(["primary", "spouse", "both"])(
+  test.each(["primary", "spouse", "both"])(
     "preserves the identity of each attached individual schedule for %s activity",
     async (activity) => {
       const p = activity !== "spouse";

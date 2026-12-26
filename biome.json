@@ -7,6 +7,7 @@
       "src/**",
       "scripts/**",
       "tests/**",
+      "formal/z3/**/*.js",
       "!**/*.md",
       "vite.config.ts",
       "vitest-projects.ts",
@@ -33,6 +34,7 @@
       "includes": ["src/export/txf/txf-export.ts", "src/parsers/zip.ts"],
       "linter": { "rules": { "suspicious": { "noControlCharactersInRegex": "off" } } }
     },
+    { "includes": ["formal/**"], "formatter": { "enabled": false } },
     { "includes": ["tests/**"], "linter": { "rules": { "correctness": { "noComponentHookFactories": "off" } } } },
     { "includes": ["tests/infra/lint-comments.test.ts"], "linter": { "rules": { "suspicious": { "noTemplateCurlyInString": "off" } } } },
     {

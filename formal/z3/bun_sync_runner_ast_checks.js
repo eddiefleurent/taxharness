@@ -1,1 +1,1 @@
-export function runAstMutationChecks() {}
+export const runAstMutationChecks = () => undefined;

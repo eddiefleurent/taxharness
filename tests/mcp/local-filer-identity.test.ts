@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { MCP_TOOLS } from "../../src/mcp/core/server.js";
 import { dispatchToolCall } from "../../src/mcp/core/tools.js";
 import { dispatchLocalFilingPacket } from "../../src/mcp/packet/filing-packet.js";
+import { testWithOfficialForms as test } from "../helpers/official-forms.js";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -99,7 +100,7 @@ function text(doc: PDFDocument, name: string): string | undefined {
 }
 
 describe("local filing packet identity fill", () => {
-  it("fills Form 1040, attached schedules, and CA 540 identity fields from filer", async () => {
+  test("fills Form 1040, attached schedules, and CA 540 identity fields from filer", async () => {
     const { res, outputDir, payload } = await runPacket({ input: SCHEDULES_INPUT, filer: FILER });
     if (res.isError) throw new Error(JSON.stringify(payload));
     expect(payload.identityPrefilled).toBe(true);
@@ -149,7 +150,7 @@ describe("local filing packet identity fill", () => {
     expect(text(state, "ca_540.540_form_2002")).toBe("900-12-3456");
   });
 
-  it("fills spouse identity on joint returns and the spouse copy of Schedule SE", async () => {
+  test("fills spouse identity on joint returns and the spouse copy of Schedule SE", async () => {
     const input = {
       ...SCHEDULES_INPUT,
       filingStatus: "mfj",
@@ -188,7 +189,7 @@ describe("local filing packet identity fill", () => {
     expect(String(badKey.payload.error)).not.toContain("secretSsnKey900123456");
   });
 
-  it("keeps filled values when flatten is requested and never writes the SSN to the cover checklist", async () => {
+  test("keeps filled values when flatten is requested and never writes the SSN to the cover checklist", async () => {
     const { res, outputDir, payload } = await runPacket({ input: SCHEDULES_INPUT, filer: FILER, flatten: true });
     if (res.isError) throw new Error(JSON.stringify(payload));
     const federal = await loadPdf(outputDir, "01-federal-1040-packet.pdf");
@@ -213,7 +214,7 @@ describe("local filing packet identity fill", () => {
     expect(cover).not.toContain("900123456");
   });
 
-  it("keeps the hand-fill reminder and lists every attached form when filer is omitted", async () => {
+  test("keeps the hand-fill reminder and lists every attached form when filer is omitted", async () => {
     const input = {
       ...SCHEDULES_INPUT,
       federalDependentCredits: {
@@ -239,7 +240,7 @@ describe("local filing packet identity fill", () => {
     for (const label of ["Schedule B", "Schedule D", "Form 8949", "Schedule 8812"]) expect(footer).toContain(label);
   });
 
-  it("checks Schedule D line 22 Yes when qualified dividends accompany a loss", async () => {
+  test("checks Schedule D line 22 Yes when qualified dividends accompany a loss", async () => {
     const input = { ...BASE_INPUT, form1099Divs: SCHEDULES_INPUT.form1099Divs, capitalLots: SCHEDULES_INPUT.capitalLots };
     const { res, outputDir, payload } = await runPacket({ input });
     if (res.isError) throw new Error(JSON.stringify(payload));

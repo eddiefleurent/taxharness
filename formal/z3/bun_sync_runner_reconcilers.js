@@ -1,4 +1,3 @@
-import { boundedIndexes } from "./wash_index_sync.js";
 import { printedInterval, signedIntervalSumContainsZero } from "../../src/ai/native-pdf/native-pdf-crossfoot.ts";
 import { crossfootBoxes } from "../../src/pipeline/crossfoot.ts";
 import { dedupeExtractedRecords, form1099RDedupKey } from "../../src/pipeline/dedupe.ts";
@@ -16,12 +15,13 @@ import { mergeForm8863 } from "../../src/tax/form-8863-merge.ts";
 import { allocateForm8949Lots, exactLotColumns, partitionForm8949, roundColumnTotals, sumColumns } from "../../src/tax/form-8949-allocation.ts";
 import { applyWashSaleChains } from "../../src/tax/wash-sale-chains.ts";
 import { analyzeCrossAccountWashSales } from "../../src/tax/wash-sale-ledger.ts";
-import { runRollover } from "./bun_sync_runner_rollover.js";
 import { runPassThroughGains, runSection904j } from "./bun_sync_runner_gains.js";
 import { runInternational } from "./bun_sync_runner_intl.js";
 import { runScheduleK1 } from "./bun_sync_runner_k1.js";
 import { runPassThrough } from "./bun_sync_runner_passthrough.js";
+import { runRollover } from "./bun_sync_runner_rollover.js";
 import { evalNonJointSpouse } from "./non_joint_spouse_sync.js";
+import { boundedIndexes } from "./wash_index_sync.js";
 
 function isoDay(day) {
   return new Date(day * 86_400_000).toISOString().slice(0, 10);

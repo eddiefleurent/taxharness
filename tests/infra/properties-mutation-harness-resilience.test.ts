@@ -85,6 +85,22 @@ describe("mutation harness resilience", () => {
     }
   }, 40_000);
 
+  it("stops a step that was only just started when the interrupt arrives", async () => {
+    for (const signal of ["INT", "TERM", "INT", "TERM"]) {
+      const directory = tempDir("th-run-early-signal-");
+      const pidFile = path.join(directory, "pid");
+      const step = `echo $$ > "${pidFile}"; kill -${signal} $PPID; exec sleep 60`;
+      const driver = path.join(directory, "driver.ts");
+      writeFileSync(
+        driver,
+        `import { run } from ${JSON.stringify(path.resolve("formal/mutation/oracles.ts"))};\nawait run("/bin/sh", ["-c", ${JSON.stringify(step)}], ${JSON.stringify(directory)});\n`,
+      );
+      expect(spawnSync("bun", [driver], { stdio: "ignore", timeout: 20_000 }).signal).toBe(`SIG${signal}`);
+      const pid = Number(readFileSync(pidFile, "utf8"));
+      await expect.poll(() => isAlive(pid), { timeout: 5_000 }).toBe(false);
+    }
+  }, 40_000);
+
   it("judges the mutant after an import crash in a fresh worker", () => {
     const directory = tempDir("th-worker-restart-");
     mkdirSync(path.join(directory, "formal/z3"), { recursive: true });

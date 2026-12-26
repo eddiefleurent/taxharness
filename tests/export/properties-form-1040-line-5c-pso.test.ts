@@ -1,0 +1,92 @@
+import { readFileSync } from "node:fs";
+import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { describe, expect, it } from "vitest";
+import { mapForm1040Fields } from "../../src/export/federal/f1040-fields.js";
+import { mapForm10402026Fields } from "../../src/export/federal/f1040-fields-2026.js";
+import { TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
+import { calculateReturn } from "../../src/tax/engine.js";
+import { officialFormsTest } from "../helpers/official-forms.js";
+import { runProperty } from "../helpers/property-harness.js";
+
+interface Mark {
+  text: string;
+  x: number;
+  y: number;
+}
+
+async function pageOneMarks(path: string): Promise<{ labels: Mark[]; boxes: Mark[] }> {
+  const task = getDocument({ data: new Uint8Array(readFileSync(path)) });
+  try {
+    const page = await (await task.promise).getPage(1);
+    const { items } = await page.getTextContent();
+    const labels = items.flatMap((item) =>
+      "str" in item && item.str.trim() ? [{ text: item.str.trim(), x: Number(item.transform[4]), y: Number(item.transform[5]) }] : [],
+    );
+    const annotations = await page.getAnnotations();
+    const boxes = annotations
+      .filter((annotation) => annotation.checkBox === true)
+      .map(({ fieldName, rect }) => ({ text: String(fieldName), x: Number(rect[0]), y: Number(rect[1]) }));
+    return { labels, boxes };
+  } finally {
+    await task.destroy();
+  }
+}
+
+async function line5cBoxes(taxYear: number): Promise<string[]> {
+  const { labels, boxes } = await pageOneMarks(`assets/forms/${taxYear}/f1040.pdf`);
+  const [label, ...others] = labels.filter(({ text }) => /\bPSO\b/.test(text));
+  if (!label || others.length > 0) throw new Error(`Expected PSO once on page 1 of the ${taxYear} Form 1040`);
+  const row = boxes.filter((box) => Math.abs(box.y - label.y) < 6).sort((left, right) => left.x - right.x);
+  const beforePso = row.filter((box) => box.x < label.x);
+  if (beforePso.length !== 2) throw new Error(`PSO is not the second box: ${JSON.stringify({ label, row })}`);
+  return row.map((box) => box.text);
+}
+
+const PSO_BOX = {
+  2025: { map: mapForm1040Fields, field: "topmostSubform[0].Page1[0].c1_39[0]", row: [38, 39, 40] },
+  2026: { map: mapForm10402026Fields, field: "topmostSubform[0].Page1[0].c1_41[0]", row: [40, 41, 42] },
+} as const;
+
+describe("Form 1040 line 5c, public safety officer box", () => {
+  for (const taxYear of [2025, 2026] as const)
+    officialFormsTest(taxYear)(`is the second of the three boxes printed on line 5c of the official ${taxYear} form`, async () => {
+      const boxes = await line5cBoxes(taxYear);
+      expect(boxes).toEqual(PSO_BOX[taxYear].row.map((box) => `topmostSubform[0].Page1[0].c1_${box}[0]`));
+      expect(boxes[1]).toBe(PSO_BOX[taxYear].field);
+    });
+
+  it("is checked exactly when officer insurance premiums came off a pension, and then needs no manual step", () => {
+    runProperty({
+      name: "PSO box follows the officer premium exclusion",
+      runs: 60,
+      baseSeed: 0x0402_0005,
+      generate: (rng) => ({
+        taxYear: rng.pick([2025, 2026] as const),
+        officer: rng.pick([true, false]),
+        iraSepSimple: rng.pick([true, false, false]),
+        premiumsCents: rng.pick([0, 1_00, rng.cents(1, 6_000)]),
+      }),
+      check: ({ taxYear, officer, iraSepSimple, premiumsCents }) => {
+        const input = TaxReturnInputSchema.parse({
+          taxYear,
+          filingStatus: "single",
+          state: "none",
+          form1099Rs: [
+            {
+              id: "pension",
+              payer: "City Fire Pension",
+              box1GrossDistributionCents: 40_000_00,
+              iraSepSimple,
+              retiredPublicSafetyOfficer: officer,
+              publicSafetyHealthInsurancePremiumsCents: premiumsCents,
+            },
+          ],
+        });
+        const { map, field } = PSO_BOX[taxYear];
+        const { checkboxes, warnings } = map(input, calculateReturn(input));
+        expect(checkboxes[field]).toBe(officer && !iraSepSimple && premiumsCents > 0);
+        expect(warnings.filter((warning) => /line 5c/.test(warning))).toEqual([]);
+      },
+    });
+  });
+});

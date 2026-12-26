@@ -1,8 +1,10 @@
-import * as info from "../../src/pipeline/dedupe-info-returns.ts";
 import * as records from "../../src/pipeline/dedupe.ts";
+import * as info from "../../src/pipeline/dedupe-info-returns.ts";
+
+const keyBuilders = { ...records, ...info };
 
 export function run({ lists, native, direct, key, row }) {
-  if (key) return { value: JSON.parse((info[key] ?? records[key])(row)) };
+  if (key) return { value: JSON.parse(keyBuilders[key](row)) };
   const all = Object.values(lists).flat();
   const ids = new WeakMap(all.map(r => [r, "synthetic"]));
   const docs = new Map(all.map(r => [r, { documentIndex: 1 }]));

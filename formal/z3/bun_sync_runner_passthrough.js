@@ -1,8 +1,8 @@
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
-import { calculateForm6198 } from "../../src/tax/form-6198.ts";
-import { calculateForm8801, deferralPreferencesCents, exclusionItemInputs, form8801Fields, isoDispositionWarnings } from "../../src/tax/form-8801.ts";
-import { calculateForm7203, calculatePartnershipBasis } from "../../src/tax/form-7203.ts";
 import { BASIS_LOSS_CATEGORIES } from "../../src/tax/core/schemas-pass-through.ts";
+import { calculateForm6198 } from "../../src/tax/form-6198.ts";
+import { calculateForm7203, calculatePartnershipBasis } from "../../src/tax/form-7203.ts";
+import { calculateForm8801, deferralPreferencesCents, exclusionItemInputs, form8801Fields, isoDispositionWarnings } from "../../src/tax/form-8801.ts";
 
 function losses(pairs) {
   return Object.fromEntries(pairs.map(([currentCents, carryoverCents], i) => [BASIS_LOSS_CATEGORIES[i], { currentCents, carryoverCents }]));

@@ -47,6 +47,7 @@ export const FORM_1040_FIELDS = {
   line4bIraTaxable: "topmostSubform[0].Page1[0].f1_63[0]",
   line5aPensionsAnnuities: "topmostSubform[0].Page1[0].f1_65[0]",
   line5bPensionsTaxable: "topmostSubform[0].Page1[0].f1_66[0]",
+  line5cPublicSafetyOfficer: "topmostSubform[0].Page1[0].c1_39[0]",
   line6aSocialSecurityBenefits: "topmostSubform[0].Page1[0].f1_68[0]",
   line6bSocialSecurityTaxable: "topmostSubform[0].Page1[0].f1_69[0]",
   line6dMfsLivedApart: "topmostSubform[0].Page1[0].c1_42[0]",
@@ -291,6 +292,7 @@ export function mapForm1040Fields(
     [FORM_1040_FIELDS.filingStatusMfs]: result.filingStatus === "mfs",
     [FORM_1040_FIELDS.filingStatusHoh]: result.filingStatus === "hoh",
     [FORM_1040_FIELDS.filingStatusQss]: qualifyingSurvivingSpouse,
+    [FORM_1040_FIELDS.line5cPublicSafetyOfficer]: (federal.publicSafety402l?.totalExcludedCents ?? 0) > 0,
     [FORM_1040_FIELDS.line6dMfsLivedApart]:
       result.filingStatus === "mfs" && input.mfsLivedApartAllYear === true && (federal.socialSecurityGrossCents ?? 0) > 0,
     [FORM_1040_FIELDS.digitalAssetsYes]: hasCrypto,

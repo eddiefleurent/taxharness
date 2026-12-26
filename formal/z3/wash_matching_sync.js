@@ -1,6 +1,6 @@
 import { buildCapitalLotContext } from "../../src/tax/capital-lot-context.ts";
+import { chainedCapitalLots, washSaleChainSummary, withoutLossLots, withWashSaleChains } from "../../src/tax/wash-sale-chains.ts";
 import { analyzeCrossAccountWashSales, matchParsedCrossAccountGroup } from "../../src/tax/wash-sale-ledger.ts";
-import { withWashSaleChains, withoutLossLots, washSaleChainSummary, chainedCapitalLots } from "../../src/tax/wash-sale-chains.ts";
 import { boundedIndexes } from "./wash_index_sync.js";
 
 export function run(c) {
@@ -13,13 +13,14 @@ export function run(c) {
     }
     const input = { capitalLots: c.lots, capitalAcquisitions: c.buys, taxYear: 2025, carryoverLedger: c.roll };
     const { chain, input: out, context } = withWashSaleChains(input, ctx);
+    const eligibleIds = chain.eligibleIds;
     const filtered = withoutLossLots(chain, new Set(["a"]));
     return {
       raw: withWashSaleChains(input).context.rawLots === input.capitalLots,
       reused: c.lots.map((r, i) => r === chain.lots[i]),
       summary: washSaleChainSummary(chain) ?? null,
-      eligible: [...chain.eligibleIds],
-      cached: chain.eligibleIds === chain.eligibleIds,
+      eligible: [...eligibleIds],
+      cached: eligibleIds === chain.eligibleIds,
       filtered: filtered.links.map((l) => l.lossLotId),
       carry: filtered.deferred.map((l) => l.lossLotId),
       kept: withoutLossLots(chain, new Set()) === chain,

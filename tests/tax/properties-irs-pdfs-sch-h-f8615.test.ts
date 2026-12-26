@@ -8,6 +8,7 @@ import { FORM_8615_FIELDS, form8615Triggered, mapForm8615Fields } from "../../sr
 import { fillOfficialIrsForms, formatIrsDollarString, type OfficialIrsTemplates } from "../../src/export/index.js";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import { testWithOfficialForms as test } from "../helpers/official-forms.js";
 
 const FORM_DIR = resolve("assets/forms/2025");
 const HAS_ALL =
@@ -79,7 +80,7 @@ describe("2025 Schedule H and Form 8615 official PDF field maps", () => {
     }
   });
 
-  it("fills Schedule H Part I, FUTA, and Part III reconciling to Schedule 2 line 9 in strict mode", async () => {
+  test("fills Schedule H Part I, FUTA, and Part III reconciling to Schedule 2 line 9 in strict mode", async () => {
     const { input, result } = parseAndCalc({
       scheduleH: {
         cashWagesCents: d(10_000),
@@ -218,7 +219,7 @@ describe("2025 Schedule H and Form 8615 official PDF field maps", () => {
     );
   });
 
-  it("fills Form 8615 standard-deduction lines and checks Form 1040 line 16 box 3 in strict mode", async () => {
+  test("fills Form 8615 standard-deduction lines and checks Form 1040 line 16 box 3 in strict mode", async () => {
     const { input, result } = parseAndCalc({
       form1099Ints: [{ id: "i1", payer: "Bank", box1InterestCents: d(20_000) }],
       form8615: parent8615(),
@@ -248,7 +249,7 @@ describe("2025 Schedule H and Form 8615 official PDF field maps", () => {
     expect(await readText(filled.forms.f1040!, FORM_1040_FIELDS.line16OtherFormNumber)).toBe("8615");
   });
 
-  it("fills Form 8615 itemized QDCG and sibling-allocation scenarios reconciling line 18", async () => {
+  test("fills Form 8615 itemized QDCG and sibling-allocation scenarios reconciling line 18", async () => {
     const itemized = parseAndCalc({
       roundingMode: "cents",
       primaryClaimable: true,
@@ -297,7 +298,7 @@ describe("2025 Schedule H and Form 8615 official PDF field maps", () => {
     expect(await readText(filled.forms.f1040!, FORM_1040_FIELDS.line16OtherFormNumber)).toBe("8615");
   });
 
-  it("omits Form 8615 when it does not apply and blocks attachment when parent info is missing", async () => {
+  test("omits Form 8615 when it does not apply and blocks attachment when parent info is missing", async () => {
     const below = parseAndCalc({ form1099Ints: [{ id: "i1", payer: "Bank", box1InterestCents: d(2_000) }], form8615: parent8615() });
     expect(below.result.federal.form8615!.applies).toBe(false);
     expect(form8615Triggered(below.input, below.result)).toBe(false);

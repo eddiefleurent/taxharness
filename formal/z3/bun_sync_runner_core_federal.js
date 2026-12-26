@@ -1,4 +1,3 @@
-import { run as amtWorksheets } from "./amt_worksheets_sync.js";
 import {
   calculateSpecializedCharitableGifts,
   resolveGiftAnnuityScheduleDGain,
@@ -17,6 +16,7 @@ import {
   taxableStateTaxRefundCentsForTotal,
 } from "../../src/tax/state-tax-refund.ts";
 import { evaluateStatutoryExclusions } from "../../src/tax/statutory-exclusions.ts";
+import { run as amtWorksheets } from "./amt_worksheets_sync.js";
 
 function evalStatutoryExclusions(c) {
   const math = makeLineMath(c.mode);

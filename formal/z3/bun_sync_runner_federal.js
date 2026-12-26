@@ -12,13 +12,13 @@ import {
   form8949GainLossCents,
   uncodedAdjustmentIsWash,
 } from "../../src/tax/core/capital-adjustments.ts";
-import { calculateAdoptionCredit, calculateSaversCredit } from "../../src/tax/individual-credits.ts";
-import { calculateForm8863 } from "../../src/tax/core/form-8863.ts";
 import { calculateEarnedIncomeCredit } from "../../src/tax/core/eic.ts";
-import { calculateReturnWithState } from "../../src/tax/core-engine.ts";
+import { calculateForm8863 } from "../../src/tax/core/form-8863.ts";
 import { Form8962InputSchema } from "../../src/tax/core/form-8962.ts";
-import { taxParamsFor } from "../../src/tax/core/params.ts";
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
+import { taxParamsFor } from "../../src/tax/core/params.ts";
+import { calculateReturnWithState } from "../../src/tax/core-engine.ts";
+import { calculateAdoptionCredit, calculateSaversCredit } from "../../src/tax/individual-credits.ts";
 
 export function runFederalGroup(extraForms) {
   const form8959 = extraForms.form8959.map((c) => {

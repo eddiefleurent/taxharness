@@ -9,8 +9,8 @@ import { evaluateIrc1341 } from "../../src/tax/irc-1341.ts";
 import { evaluateSmallLandlordSafeHarbor, isShortTermRentalNonPassive } from "../../src/tax/rental-safe-harbors.ts";
 import { calculateSection195StartupCosts, effectiveScheduleCCarAndTruckCents, effectiveScheduleCMealsCents } from "../../src/tax/schedule-c-breaks.ts";
 import { evaluateScheduleCSafeHarbors } from "../../src/tax/schedule-c-safe-harbors.ts";
-import { applySection1045ToLots } from "../../src/tax/section-1045.ts";
 import { equityCompShortfallWarnings, section83iW2Warnings } from "../../src/tax/section-83i.ts";
+import { applySection1045ToLots } from "../../src/tax/section-1045.ts";
 import {
   calculateEducatorExcessItemizedCents,
   calculateForm2106,

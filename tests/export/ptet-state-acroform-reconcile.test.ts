@@ -14,6 +14,7 @@ import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/co
 import { calculateReturn } from "../../src/tax/engine.js";
 import { ptetRuleFor } from "../../src/tax/states/ptet-rules.js";
 import type { FilingStateCode } from "../../src/tax/states/types.js";
+import { testWithOfficialForms as test } from "../helpers/official-forms.js";
 
 const STATE_FORMS_DIR = resolve(process.cwd(), "assets/forms/2025/states");
 
@@ -109,7 +110,7 @@ async function exportStateStrict(code: FilingStateCode, draft: TaxReturnInputDra
 }
 
 describe("PTET AcroForm state mapping and strict reconciliation", () => {
-  it.each(PTET_ACROFORM_STATES)(
+  test.each(PTET_ACROFORM_STATES)(
     "exports %s with PTET election passing strict reconciliation",
     async (state) => {
       const draft = ptetDraft(state);
@@ -121,7 +122,7 @@ describe("PTET AcroForm state mapping and strict reconciliation", () => {
     30_000,
   );
 
-  it("maps California Form 540 nonrefundable PTET credit (code 242) and matches engine balance due", async () => {
+  test("maps California Form 540 nonrefundable PTET credit (code 242) and matches engine balance due", async () => {
     const draft = TaxReturnInputSchema.parse({
       taxYear: 2025,
       filingStatus: "single",
@@ -147,7 +148,7 @@ describe("PTET AcroForm state mapping and strict reconciliation", () => {
     expect(result.state.ptetCreditAppliedCents).toBe(1_000_000);
   }, 30_000);
 
-  it.each(["IA", "ID", "OR", "UT"] as const)(
+  test.each(["IA", "ID", "OR", "UT"] as const)(
     "exports %s with PTET without throwing ExportReconciliationError",
     async (state) => {
       const draft = ptetDraft(state);
@@ -158,7 +159,7 @@ describe("PTET AcroForm state mapping and strict reconciliation", () => {
     30_000,
   );
 
-  it("handles out-of-state PTET add-back (PTET-OOS-ADD) strictly for NY with OSTC and CA all_out_of_state", async () => {
+  test("handles out-of-state PTET add-back (PTET-OOS-ADD) strictly for NY with OSTC and CA all_out_of_state", async () => {
     const nyDraft = TaxReturnInputSchema.parse({
       taxYear: 2025,
       filingStatus: "mfj",
@@ -220,7 +221,7 @@ describe("PTET AcroForm state mapping and strict reconciliation", () => {
     expect(caExport.filled.unmappedFields).toEqual([]);
   }, 30_000);
 
-  it.each(["CA", "AZ", "UT", "MO"] as const)(
+  test.each(["CA", "AZ", "UT", "MO"] as const)(
     "handles nonrefundable PTET credit carryforward (PTET-CF) strictly for %s",
     async (state) => {
       const draft = ptetDraft(
@@ -248,7 +249,7 @@ describe("PTET AcroForm state mapping and strict reconciliation", () => {
     30_000,
   );
 
-  it("caps nonrefundable no-carryforward PTET credit strictly for HI", async () => {
+  test("caps nonrefundable no-carryforward PTET credit strictly for HI", async () => {
     const draft = ptetDraft(
       "HI",
       {

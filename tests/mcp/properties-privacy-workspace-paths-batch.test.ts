@@ -41,6 +41,7 @@ import {
 import { normalizeLockHost } from "../../src/workspace/lock.js";
 import { resolveDefaultWorkspaceRoot } from "../../src/workspace/store.js";
 import viteConfig from "../../vite.config.js";
+import { testWithOfficialForms as test } from "../helpers/official-forms.js";
 
 const tempDirs: string[] = [];
 
@@ -391,7 +392,7 @@ describe("Cross-platform path boundary guard and OS symlink canonicalization", (
 });
 
 describe("Bounded directory enumeration in ingest", () => {
-  it("skips repository templates when scanning their parent", () => {
+  test("skips repository templates when scanning their parent", () => {
     const result = discoverIngestPaths({ rawPaths: undefined, rawDirectories: [resolve("assets")], recursive: true, maxFiles: 100 });
     expect(result.ok).toBe(true);
     if (result.ok) expect(result.paths.some((path) => isInForbiddenRepositoryRoot(path))).toBe(false);

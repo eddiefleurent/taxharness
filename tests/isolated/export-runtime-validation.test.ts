@@ -32,6 +32,7 @@ import { calculateReturn } from "../../src/tax/engine.js";
 import { filingReadiness } from "../../src/tax/filing-readiness.js";
 import { CALCULATED_STATES } from "../../src/tax/states/registry.js";
 import { PDF_EXPORT_ERRORS } from "../../src/ui/shared/api.js";
+import { testWithOfficialForms as test } from "../helpers/official-forms.js";
 
 const PII_NAME = "Alex Secret Taxpayer";
 const PII_EMPLOYER = "Confidential Payroll LLC";
@@ -531,7 +532,7 @@ describe("Runtime exact-cent reconciliation", () => {
 });
 
 describe("Validated filing packet propagation, supporting forms, and UI error mapping", () => {
-  it("returns exact readiness, diagnostics, and warnings from generateValidatedFilingPacket", async () => {
+  test("returns exact readiness, diagnostics, and warnings from generateValidatedFilingPacket", async () => {
     const result = calculateReturn(BASE_INPUT);
     const packet = await generateValidatedFilingPacket(result, {
       input: BASE_INPUT,
@@ -555,7 +556,7 @@ describe("Validated filing packet propagation, supporting forms, and UI error ma
     expect(packet.fieldCounts.f1040).toBeGreaterThan(0);
   });
 
-  it("surfaces supporting-form loader rejections as blocked export readiness reasons", async () => {
+  test("surfaces supporting-form loader rejections as blocked export readiness reasons", async () => {
     const hsaInput: TaxReturnInputDraft = {
       ...BASE_INPUT,
       federalDependentCredits: { primaryTin: "work_ssn", spouseTin: "work_ssn", specialSituations: false, dependents: [] },
