@@ -19,7 +19,7 @@ def _signed_round_div(num, den, mode: str):
 
 
 def trade_component_z3(net_qbi, wages, ubia, excess, phase, mode: str):
-    tent = If(net_qbi > 0, _round_nonneg(net_qbi, 5, mode), IntVal(0))
+    tent = _round_nonneg(net_qbi, 5, mode)
     w_lim = _round_nonneg(wages, 2, mode)
     wu_lim = _round_nonneg(wages, 4, mode) + _round_nonneg(ubia, 40, mode)
     greater = If(w_lim > wu_lim, w_lim, wu_lim)

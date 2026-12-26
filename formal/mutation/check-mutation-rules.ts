@@ -188,7 +188,8 @@ async function main(): Promise<number> {
   const before = await withTree(ROOT, base, null, loadTree);
   const head = await loadTree(ROOT);
   const facts = await headFacts(before, head);
-  const finds = readClaimFinds(argValue("--finds"));
+  const findsDir = argValue("--finds");
+  const finds = readClaimFinds(findsDir === undefined ? undefined : path.resolve(changeRoot(ROOT), findsDir));
   const errors = [
     ...compareRules(before, head, facts),
     ...disprovedClaimErrors(finds, facts.claims),

@@ -44,7 +44,7 @@ function tradeComponentCents(
   phaseoutRangeCents: number,
   { applyRationalRate }: LineMath,
 ): number {
-  const tentative = netQbiCents > 0 ? applyRationalRate(netQbiCents, 1n, 5n) : 0;
+  const tentative = applyRationalRate(netQbiCents, 1n, 5n);
   const wageLimit = applyRationalRate(w2WagesCents, 1n, 2n);
   const wageUbiaLimit = sumSafeCents([applyRationalRate(w2WagesCents, 1n, 4n), applyRationalRate(ubiaCents, 1n, 40n)]);
   const greaterLimit = Math.max(wageLimit, wageUbiaLimit);

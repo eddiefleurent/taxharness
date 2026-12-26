@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import * as fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { EQUIVALENT_MUTANTS } from "../../formal/mutation/equivalent-mutants.ts";
 import { isJudgeFile } from "../../formal/mutation/main-judge.ts";
 import {
   compareRules,
@@ -247,9 +248,9 @@ class Repo {
     this.commit("change");
   }
 
-  run(script: string): { status: number | null; output: string } {
+  run(script: string, ...extra: string[]): { status: number | null; output: string } {
     const env = { ...GIT_ENV, TAXHARNESS_MAIN_JUDGE: undefined };
-    const run = spawnSync("bun", [script, "--base", "base"], { cwd: this.dir, encoding: "utf8", env });
+    const run = spawnSync("bun", [script, "--base", "base", ...extra], { cwd: this.dir, encoding: "utf8", env });
     return { status: run.status, output: `${run.stdout}\n${run.stderr}` };
   }
 }
@@ -292,7 +293,7 @@ describe("mutation rules on a real change", () => {
     });
     repo.write(GUARD, SMALL_GUARD_TEST);
     repo.write("NOTICE", "taxharness\n");
-    repo.write(".gitignore", "node_modules\n.cache\n");
+    repo.write(".gitignore", "node_modules\n.cache\nformal/.claim-finds\n");
     symlinkSync(path.join(ROOT, "node_modules"), path.join(repo.dir, "node_modules"), "dir");
     repo.git("init", "-q");
     repo.commit("base");
@@ -325,6 +326,19 @@ describe("mutation rules on a real change", () => {
     repo.change({ [RULES]: blindRules });
     const { status, output } = repo.run(RULES_CLI);
     expect(output).toContain("The edited judge fails main's own guard tests");
+    expect(status).toBe(1);
+  }, 120_000);
+
+  it("still reads the nightly finds when main's version judges the change", () => {
+    repo.change({ [RULES]: (text) => `${text}export const HARMLESS = 1;\n` });
+    const finds = Object.keys(EQUIVALENT_MUTANTS)
+      .slice(0, 1)
+      .map((key) => ({ key, section: "one", input: "{}", detail: "two" }));
+    repo.write("formal/.claim-finds/claim-finds-1.json", JSON.stringify(finds));
+    const { status, output } = repo.run(RULES_CLI, "--finds", "formal/.claim-finds");
+    rmSync(path.join(repo.dir, "formal/.claim-finds"), { recursive: true });
+    expect(output).toContain("main's version judges it");
+    expect(output).toContain(`disproved a harmless claim that is still declared: ${finds[0]?.key}`);
     expect(status).toBe(1);
   }, 120_000);
 

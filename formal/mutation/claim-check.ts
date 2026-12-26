@@ -7,6 +7,7 @@ import { type ClaimBudget, type ClaimMessage, type ClaimOutcome, type ClaimReque
 import { type SwitchSite, switchSource } from "./claim-switch.ts";
 import { discoverTopLevelFunctions } from "./ast-mutants.ts";
 import { equivalenceKey, generateMutants, MUTATION_TARGETS, type Mutant, resolveTargetCategories } from "./mutants.ts";
+import { EQUIVALENT_MUTANT_ENTRIES } from "./equivalent-mutants.ts";
 import { CLAIM_BUDGET } from "./mutation-limits.ts";
 import type { ClaimFind } from "./claim-finds.ts";
 
@@ -20,7 +21,7 @@ const STALL_MS = 60_000;
 export const DEFAULT_CLAIM_SEED = 1;
 export const ADDED_CLAIM_SCALE = 10;
 
-export type ClaimStatus = "false" | "held" | "never-changed" | "never-run" | "unreached" | "untestable";
+export type ClaimStatus = "false" | "held" | "never-changed" | "unused-fallback" | "never-run" | "unreached" | "untestable";
 
 export interface ClaimVerdict {
   readonly key: string;
@@ -58,11 +59,21 @@ export interface ClaimReport {
   readonly finds: ClaimFind[];
 }
 
+const UNTESTED: Partial<Record<ClaimStatus, string>> = {
+  "never-run": "no input entered the branch",
+  unreached: "no input reached the line",
+  untestable: "the value is fixed when the module loads",
+};
+
+function isYearChecked(key: string): boolean {
+  return EQUIVALENT_MUTANT_ENTRIES[key]?.category === "year-table-coincidence";
+}
+
 export function reportClaims(verdicts: readonly ClaimVerdict[], seed: number): ClaimReport {
   const errors: string[] = [];
   let untested = 0;
   const finds: ClaimFind[] = [];
-  const counts: Record<ClaimStatus, number> = { false: 0, held: 0, "never-changed": 0, "never-run": 0, unreached: 0, untestable: 0 };
+  const counts: Record<ClaimStatus, number> = { false: 0, held: 0, "never-changed": 0, "unused-fallback": 0, "never-run": 0, unreached: 0, untestable: 0 };
   for (const verdict of verdicts) {
     counts[verdict.status] += 1;
     if (verdict.status === "false") {
@@ -72,19 +83,27 @@ export function reportClaims(verdicts: readonly ClaimVerdict[], seed: number): C
         `FALSE HARMLESS CLAIM: ${verdict.key}\n  Where: ${section}, seed ${seed}\n  Input: ${input.slice(0, 4_000)}\n  Result: ${detail}\n` +
           "  Fix: remove the claim and certify the mutant with a replay row that uses this input.",
       );
-    } else if (verdict.status === "unreached" || verdict.status === "untestable") {
+    } else if (verdict.status in UNTESTED && !(verdict.status === "never-run" && isYearChecked(verdict.key))) {
       untested += 1;
-      const why = verdict.status === "unreached" ? "no input reached the line" : "the value is fixed when the module loads";
-      errors.push(`UNTESTED HARMLESS CLAIM: ${verdict.key}\n  ${why}, so nothing tested it. Add a replay row that reaches the line, or certify the mutant.`);
+      errors.push(
+        `UNTESTED HARMLESS CLAIM: ${verdict.key}\n  ${UNTESTED[verdict.status]}, so nothing tested it. ` +
+          "Add a replay row that reaches the code, certify the mutant, or delete code that nothing can reach.",
+      );
     }
   }
   const summary =
     `claims: ${verdicts.length} harmless claims tested with seed ${seed}: ${counts.false} false, ${counts.held} gave the same results with the changed code running, ` +
-    `${counts["never-changed"]} never took a different value, ${counts["never-run"]} sit in a branch no input entered, ${untested} could not be tested`;
+    `${counts["never-changed"]} never took a different value, ${counts["unused-fallback"]} change a fallback that no input needed, ` +
+    `${counts["never-run"]} change a branch that no input entered, ${untested} could not be tested`;
   return { errors, summary, finds };
 }
 
-function buildSwitchedTree(root: string, dir: string, sites: readonly SwitchSite[]): Set<number> {
+interface SwitchFacts {
+  readonly untestable: ReadonlySet<number>;
+  readonly fallbacks: ReadonlySet<number>;
+}
+
+function buildSwitchedTree(root: string, dir: string, sites: readonly SwitchSite[]): SwitchFacts {
   mkdirSync(path.join(dir, "formal"), { recursive: true });
   cpSync(path.join(root, "src"), path.join(dir, "src"), { recursive: true });
   cpSync(path.join(root, "formal/z3"), path.join(dir, "formal/z3"), { recursive: true, filter: (from) => !from.includes("__pycache__") });
@@ -92,12 +111,14 @@ function buildSwitchedTree(root: string, dir: string, sites: readonly SwitchSite
   symlinkSync(path.join(root, "node_modules"), path.join(dir, "node_modules"), "dir");
   symlinkSync(path.join(root, "config"), path.join(dir, "config"), "dir");
   const untestable = new Set<number>();
+  const fallbacks = new Set<number>();
   const byFile = new Map<string, SwitchSite[]>();
   for (const site of sites) byFile.set(site.mutant.rel, [...(byFile.get(site.mutant.rel) ?? []), site]);
   for (const [rel, mine] of byFile) {
     const file = path.join(dir, rel);
     const switched = switchSource(rel, readFileSync(file, "utf8"), mine);
     for (const site of switched.untestable) untestable.add(site.id);
+    for (const id of switched.fallbacks) fallbacks.add(id);
     writeFileSync(file, switched.text);
   }
   for (const { rel, fn: name, mark } of WORK_MARKS) {
@@ -108,7 +129,7 @@ function buildSwitchedTree(root: string, dir: string, sites: readonly SwitchSite
     const body = fn.body.getStart() + 1;
     writeFileSync(file, `${text.slice(0, body)} globalThis.__eqWork?.(${mark});${text.slice(body)}`);
   }
-  return untestable;
+  return { untestable, fallbacks };
 }
 
 function collectThresholds(root: string): number[] {
@@ -182,7 +203,7 @@ class ClaimProcess {
   }
 }
 
-function verdictOf(site: SwitchSite, outcome: ClaimOutcome | null, untestable: boolean): ClaimVerdict {
+function verdictOf(site: SwitchSite, outcome: ClaimOutcome | null, facts: SwitchFacts): ClaimVerdict {
   const { key } = site;
   if (outcome === null) return { key, status: "false", ran: 0, compared: 0, changed: 0, detail: "the broken code never finishes" };
   const { ran, compared, changed, difference } = outcome;
@@ -198,9 +219,10 @@ function verdictOf(site: SwitchSite, outcome: ClaimOutcome | null, untestable: b
       detail: describeDifference(difference.normal, difference.broken),
     };
   }
-  if (untestable) return { key, status: "untestable", ran, compared, changed };
+  if (facts.untestable.has(site.id)) return { key, status: "untestable", ran, compared, changed };
   if (changed > 0) return { key, status: "held", ran, compared, changed };
   if (compared > 0) return { key, status: "never-changed", ran, compared, changed };
+  if (ran > 0 && facts.fallbacks.has(site.id)) return { key, status: "unused-fallback", ran, compared, changed };
   return { key, status: ran > 0 ? "never-run" : "unreached", ran, compared, changed };
 }
 
@@ -247,7 +269,7 @@ export async function checkClaims(mutants: readonly Mutant[], options: ClaimOpti
   };
   const workers = Array.from({ length: Math.max(1, options.workers) }, () => new ClaimProcess(config));
   try {
-    const untestable = buildSwitchedTree(options.root, dir, sites);
+    const facts = buildSwitchedTree(options.root, dir, sites);
     const found = new Map<number, ClaimSeed[]>();
     const scans = await Promise.all(workers.map((worker, part) => worker.send({ type: "scan", part, parts: workers.length }, STALL_MS * 5)));
     for (const message of scans) {
@@ -274,7 +296,7 @@ export async function checkClaims(mutants: readonly Mutant[], options: ClaimOpti
           Math.max(STALL_MS, (config.budget.rowVariants / CLAIM_BUDGET.rowVariants) * scale * STALL_MS),
         );
         const outcome = message?.type === "tested" ? message.outcome : null;
-        verdicts.set(site.id, verdictOf(site, outcome, untestable.has(site.id)));
+        verdicts.set(site.id, verdictOf(site, outcome, facts));
       }
     };
     await Promise.all(workers.map(drain));

@@ -63,7 +63,6 @@ const K1_HALF_SHARE =
 
 const LINEAR_GUARD = "if (incomeCents <= startCents || span === 0n || rateNum === 0n) {";
 const STEPPED_GUARD = "if (incomeCents <= startCents || span === 0n || dropPerStepCents === 0) {";
-const TENTATIVE = "const tentative = netQbiCents > 0 ? applyRationalRate(netQbiCents, 1n, 5n) : 0;";
 const IN_PHASE = "const inPhaseIn = excessCents > 0 && excessCents < phaseoutRangeCents;";
 const NET_QBI = "netNonPositive || weight <= 0 ? 0 : sumSafeCents([weight, -(poolAllocated[index] ?? 0)]),";
 const INCOME_LIMIT = "const qbiIncomeLimitCents = applyRationalRate(Math.max(0, taxableIncomeBeforeQbiCents - q.netCapitalGainCents), 1n, 5n);";
@@ -109,9 +108,6 @@ export const EQUIVALENT_MUTANT_ENTRIES: Readonly<Record<string, EquivalenceEntry
   [`${Q}|sstbApplicablePercent|return !isSstb || excessCents <= 0|<=-><#1`]: mathEntry(ZERO_PCT_FALLTHROUGH),
   [`${Q}|sstbApplicablePercent|: excessCents >= phaseoutRangeCents|>=->>#1`]: mathEntry(FULL_RANGE),
   [`${Q}|sstbApplicablePercent|? { num: 0n, den: 1n }|1n->2n#1`]: mathEntry(ZERO_OVER_TWO),
-  [`${Q}|tradeComponentCents|${TENTATIVE}|>->>=#1`]: mathEntry("only called for groups with net QBI > 0 (calculateMultiTradeQbi skips net <= 0)"),
-  [`${Q}|tradeComponentCents|${TENTATIVE}|0->1#1`]: mathEntry(ONE_FIFTH),
-  [`${Q}|tradeComponentCents|${TENTATIVE}|0->1#2`]: mathEntry("unreachable: only called for groups with net QBI > 0"),
   [`${Q}|tradeComponentCents|${IN_PHASE}|>->>=#1`]: mathEntry(PHASE_EDGE),
   [`${Q}|tradeComponentCents|${IN_PHASE}|<-><=#1`]: mathEntry(PHASE_EDGE),
   [`${Q}|tradeComponentCents|inPhaseIn && tentative > greaterLimit|>->>=#1`]: mathEntry(PHASE_TIE),
@@ -285,8 +281,6 @@ export const EQUIVALENT_MUTANT_ENTRIES: Readonly<Record<string, EquivalenceEntry
   [`${S1244}|calculateSection1244|a.proceedsCents - b.proceedsCents,|-->+#1`]:
     mathEntry("when totalLossCents and costBasisCents are already tied, proceedsCents is equal unless both have 0 loss (where both receive 0 ordinary loss)"),
   [`${S1244}|calculateSection1244|const ordinaryLossCents = ordinaryByIndex.get(item.index) ?? 0;|0->1#1`]: mathEntry(SAME_LEN_FALLBACK),
-  [`${S1244}|calculateSection1244|form4797OrdinaryLossCents: ordinaryLossAllowedCents === 0 ? 0 : -ordinaryLossAllowedCents,|0->1#2`]:
-    mathEntry("unreachable: totalQualifiedLossCents > 0 and statutoryOrdinaryCapCents > 0 guarantee ordinaryLossAllowedCents > 0"),
   [`${P9}|evaluateOwnerPartNine|const hasActivity = rawShortfall > 0 || line55AdditionalTaxCents > 0;|0->1#2`]:
     mathEntry("line55AdditionalTaxCents > 0 implies taxableShortfall > 0 implies rawShortfall > 0, so the first disjunct is already true"),
   [`${P1}|evaluateOwnerPartOne|for (let index = 0; index < ownerForms.length; index += 1) {|<-><=#1`]:

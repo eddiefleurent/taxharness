@@ -35,10 +35,14 @@ export const EQUIVALENT_MUTANTS_EXPANDED: Readonly<Record<string, EquivalenceEnt
     mathEntry("unreachable for 2026: private helper whose only caller effectiveSaltCapCents handles taxYear >= 2026 and returns before calling defaultSaltCapCents"),
   ["src/tax/state-tax-refund.ts|taxableStateTaxRefundCentsForTotal|if (totalBox2Cents <= 0) return 0;|<=-><#1"]:
     mathEntry("when totalBox2Cents === 0, afterSaltCapCents = Math.max(0, 0 - saltExcess) = 0 and Math.min(0, excess, 0) === 0"),
-  ["src/tax/state-tax-refund.ts|taxableStateTaxRefundCentsForTotal|worksheet.saltPaidCents !== undefined && saltCapCents !== undefined|&&->||#1"]:
-    mathEntry("hasConfirmedPriorYearStateRefundWorksheet returning true with itemizedDeductions !== false guarantees both saltPaidCents and effectiveSaltCapCents are defined"),
-  ["src/tax/state-tax-refund.ts|taxableStateTaxRefundCentsForTotal|: 0;|0->1#1"]:
-    mathEntry("unreachable fallback: hasConfirmedPriorYearStateRefundWorksheet with itemizedDeductions !== false guarantees both saltPaidCents and saltCapCents are defined"),
+  ["src/tax/state-tax-refund.ts|taxableStateTaxRefundCentsForTotal|const saltExcessCents = Math.max(0, sumSafeCents([worksheet.saltPaidCents ?? 0, -(saltCapCents ?? 0)]));|worksheet.saltPaidCents ?? 0->worksheet.saltPaidCents#1"]:
+    mathEntry("hasConfirmedPriorYearStateRefundWorksheet with itemizedDeductions !== false guarantees that both saltPaidCents and saltCapCents are defined, so neither fallback is used"),
+  ["src/tax/state-tax-refund.ts|taxableStateTaxRefundCentsForTotal|const saltExcessCents = Math.max(0, sumSafeCents([worksheet.saltPaidCents ?? 0, -(saltCapCents ?? 0)]));|0->1#2"]:
+    mathEntry("hasConfirmedPriorYearStateRefundWorksheet with itemizedDeductions !== false guarantees that both saltPaidCents and saltCapCents are defined, so neither fallback is used"),
+  ["src/tax/state-tax-refund.ts|taxableStateTaxRefundCentsForTotal|const saltExcessCents = Math.max(0, sumSafeCents([worksheet.saltPaidCents ?? 0, -(saltCapCents ?? 0)]));|saltCapCents ?? 0->saltCapCents#1"]:
+    mathEntry("hasConfirmedPriorYearStateRefundWorksheet with itemizedDeductions !== false guarantees that both saltPaidCents and saltCapCents are defined, so neither fallback is used"),
+  ["src/tax/state-tax-refund.ts|taxableStateTaxRefundCentsForTotal|const saltExcessCents = Math.max(0, sumSafeCents([worksheet.saltPaidCents ?? 0, -(saltCapCents ?? 0)]));|0->1#3"]:
+    mathEntry("hasConfirmedPriorYearStateRefundWorksheet with itemizedDeductions !== false guarantees that both saltPaidCents and saltCapCents are defined, so neither fallback is used"),
   ["src/tax/state-tax-refund.ts|taxableStateTaxRefundCentsForTotal|const excess = worksheet.itemizedExcessOverStandardCents ?? afterSaltCapCents;|worksheet.itemizedExcessOverStandardCents ?? afterSaltCapCents->worksheet.itemizedExcessOverStandardCents#1"]:
     mathEntry("unreachable fallback: hasConfirmedPriorYearStateRefundWorksheet with itemizedDeductions !== false guarantees itemizedExcessOverStandardCents is defined"),
   ['src/tax/health-exclusions.ts|calculateScheduleAMedicalAdditions|const depKey = item.insuredId !== undefined ? `id:${item.insuredId}` : `age:${age ?? "unknown"}`;|age ?? "unknown"->age#1']:

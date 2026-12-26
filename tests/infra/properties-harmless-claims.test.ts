@@ -155,6 +155,31 @@ describe("harmless claim check", () => {
     expect(testClaims([SOLAR_ONE_CENT], rows)).toEqual([solar]);
   }, 120_000);
 
+  it("fails a claim on a branch that no input entered and counts an unused fallback apart", () => {
+    const base = { ran: 5, compared: 0, changed: 0 };
+    const yearChecked =
+      "src/tax/form-5695.ts|calculateForm5695PartI|const priorYearCarryforwardCents = p.partICarryforwardAllowed ? line(input.priorYearCarryforwardCents) : 0;|0->1#1";
+    const { errors, summary } = reportClaims(
+      [
+        { ...base, key: "branch", status: "never-run" },
+        { ...base, key: "fallback", status: "unused-fallback" },
+        { ...base, key: "constant", status: "untestable" },
+        { ...base, key: yearChecked, status: "never-run" },
+      ],
+      1,
+    );
+    expect(errors.map((error) => error.split("\n")[0])).toEqual(["UNTESTED HARMLESS CLAIM: branch", "UNTESTED HARMLESS CLAIM: constant"]);
+    expect(summary).toContain("2 could not be tested");
+    const source =
+      "export function subject(a?: number, b = 2): number {\n  const [c = 3] = [a];\n  return (a ?? 4) + (b > 0 ? c : 5);\n}\n";
+    const sites = generateMutants("sample.ts", source).map((mutant, id): SwitchSite => ({ id, key: equivalenceKey(mutant), mutant }));
+    const { fallbacks } = switchSource("sample.ts", source, sites);
+    const numbers = sites.filter((site) => /^\d$/.test(site.mutant.before));
+    const unused = numbers.filter((site) => fallbacks.has(site.id)).map((site) => site.mutant.before);
+    expect(new Set(unused)).toEqual(new Set(numbers.map((site) => site.mutant.before).filter((value) => ["2", "3", "4"].includes(value))));
+    expect(unused.length).toBeGreaterThan(0);
+  });
+
   it("names the values that differ, whatever part of the result they are in", () => {
     fc.assert(
       fc.property(

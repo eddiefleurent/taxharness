@@ -14,6 +14,7 @@ export interface SwitchSite {
 export interface SwitchedSource {
   readonly text: string;
   readonly untestable: SwitchSite[];
+  readonly fallbacks: ReadonlySet<number>;
 }
 
 function required<T>(value: T | undefined): T {
@@ -135,6 +136,15 @@ function widen(sf: ts.SourceFile, source: string, placed: { swap: Swap; node: ts
   return { swap, node };
 }
 
+function isFallbackValue(node: ts.Node): boolean {
+  for (let current = node; current.parent !== undefined && !tsMod.isStatement(current) && !tsMod.isFunctionLike(current); current = current.parent) {
+    const { parent } = current;
+    if (tsMod.isBinaryExpression(parent) && parent.operatorToken.kind === tsMod.SyntaxKind.QuestionQuestionToken && parent.right === current) return true;
+    if ((tsMod.isBindingElement(parent) || tsMod.isParameter(parent)) && parent.initializer === current) return true;
+  }
+  return false;
+}
+
 function enclosingConstant(node: ts.Node): ts.VariableDeclaration | null {
   for (let current: ts.Node | undefined = node; current !== undefined; current = current.parent) {
     if (tsMod.isVariableDeclaration(current) && tsMod.isIdentifier(current.name) && current.initializer !== undefined) return current;
@@ -220,12 +230,14 @@ function applyWraps(source: string, wraps: readonly Wrap[]): string {
 export function switchSource(rel: string, source: string, sites: readonly SwitchSite[]): SwitchedSource {
   const sf = parseSourceFile(rel, source);
   const untestable: SwitchSite[] = [];
+  const fallbacks = new Set<number>();
   const groups = new Map<string, Swap[]>();
   const hosts = new Map<ts.Node, Set<number>>();
   for (const site of sites) {
     const direct = swapFor(sf, source, site);
     const placed = isLoadTime(direct.node) ? constantSwaps(sf, source, site, direct.node) : [direct];
     if (placed.length === 0) untestable.push(site);
+    if (isFallbackValue(direct.node)) fallbacks.add(site.id);
     for (const { swap, node } of placed.map((one) => widen(sf, source, one))) {
       const range = `${swap.start}:${swap.end}`;
       groups.set(range, [...(groups.get(range) ?? []), swap]);
@@ -237,5 +249,5 @@ export function switchSource(rel: string, source: string, sites: readonly Switch
     ...[...hosts].map(([host, ids]) => hostWrap(host, sf, [...ids])),
     ...[...groups.values()].map((group) => swapWrap(source, group)),
   ];
-  return { text: applyWraps(source, wraps), untestable };
+  return { text: applyWraps(source, wraps), untestable, fallbacks };
 }

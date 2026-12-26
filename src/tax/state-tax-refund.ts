@@ -78,10 +78,7 @@ export function taxableStateTaxRefundCentsForTotal(input: PriorYearStateRefundIn
   const worksheet = resolvePriorYearStateRefundWorksheet(input);
   if (worksheet.itemizedDeductions === false) return 0;
   const saltCapCents = effectiveSaltCapCents(input, worksheet);
-  const saltExcessCents =
-    worksheet.saltPaidCents !== undefined && saltCapCents !== undefined
-      ? Math.max(0, sumSafeCents([worksheet.saltPaidCents, -saltCapCents]))
-      : 0;
+  const saltExcessCents = Math.max(0, sumSafeCents([worksheet.saltPaidCents ?? 0, -(saltCapCents ?? 0)]));
   const afterSaltCapCents = Math.max(0, sumSafeCents([totalBox2Cents, -saltExcessCents]));
   const excess = worksheet.itemizedExcessOverStandardCents ?? afterSaltCapCents;
   return Math.min(afterSaltCapCents, excess, totalBox2Cents);
