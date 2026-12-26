@@ -6,12 +6,15 @@ import type { FilingLine } from "../../src/export/transfer-sheet.js";
 import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { App } from "../../src/ui/App.js";
+import type { AppLazyLoaders } from "../../src/ui/components/LazyBoundary.js";
 import { Field, fieldDescribedBy, LiveAnnouncerProvider, useLiveAnnouncer } from "../../src/ui/components/primitives.js";
+import { WorkspaceBoundary } from "../../src/ui/LazyBoundaries.js";
 import { ReturnBar } from "../../src/ui/review/ReturnBar.js";
 import { CountInput, MoneyInput, StateCodeInput, TextInput } from "../../src/ui/review/ReviewInputs.js";
 import { SummaryCards } from "../../src/ui/review/SummaryCards.js";
 import { TransferSheetTable } from "../../src/ui/review/TransferSheetTable.js";
 import { UploadPanel } from "../../src/ui/upload/UploadPanel.js";
+import { Workspace } from "../../src/ui/workbench/Workspace.js";
 import { WorkspaceHeader } from "../../src/ui/workbench/WorkspaceChrome.js";
 
 interface Mounted {
@@ -251,15 +254,14 @@ describe("LiveAnnouncerProvider and workspace live status announcements", () => 
   it("mounts LiveAnnouncerProvider once in App", async () => {
     const m = await mount(createElement("div"));
     vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    const alreadyLoaded: AppLazyLoaders = {
+      workspaceBoundary: async () => ({ default: WorkspaceBoundary }),
+      workspace: async () => ({ default: Workspace }),
+    };
     await act(async () => {
-      m.root.render(createElement(App));
+      m.root.render(createElement(App, { lazyLoaders: alreadyLoaded }));
     });
-    for (let i = 0; i < 400 && m.container.querySelector('[data-testid="live-announcer"]') === null; i += 1) {
-      await act(async () => {
-        await vi.dynamicImportSettled();
-        await new Promise<void>((resolve) => setTimeout(resolve, 5));
-      });
-    }
+    expect(m.container.querySelector("main")?.getAttribute("aria-busy")).toBeNull();
     expect(m.container.querySelectorAll('[data-testid="live-announcer"]')).toHaveLength(1);
   });
 
