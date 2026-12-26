@@ -3,7 +3,7 @@ import { form1040LineLabels, sumSafeCents } from "./core/index.js";
 import type { TaxReturnInputDraft } from "./core/schemas.js";
 import { hasPositiveW2Box12Code } from "./core/w2-box12-evidence.js";
 import { earnedIncomeCreditReviewMessage, needsEarnedIncomeCreditReview } from "./earned-income-credit-review.js";
-import { individualBreakSteps } from "./individual-break-steps.js";
+import { individualBreakSteps, publicSafetyOfficerSteps } from "./individual-break-steps.js";
 import { individualBreakAmounts } from "./individual-breaks.js";
 import { internationalFilingSteps } from "./international-filing-steps.js";
 import { scheduleOneADeductionsCents } from "./obbb-deductions.js";
@@ -355,7 +355,7 @@ export const SCHEDULE_8812_IDENTITY: FamilyFilingItem = {
 export function familyFilingReadiness(
   input: TaxReturnInputDraft | undefined,
   result: TaxCalculationResult,
-  attached: AttachedIrsForms = NO_ATTACHED_FORMS,
+  attached?: AttachedIrsForms,
 ): FamilyFilingReadiness {
   const { federal } = result;
   const reasons: FamilyFilingItem[] = [];
@@ -390,6 +390,7 @@ export function familyFilingReadiness(
 
   const dependentCount = input?.federalDependentCredits?.dependents?.length ?? federal.dependentCredits.dependentClasses.length;
   const manualSteps = form1040ManualSteps(dependentCount, federal, attached);
+  if (!attached) manualSteps.push(...publicSafetyOfficerSteps(federal));
   if (federal.dependentCredits.schedule8812) manualSteps.push(SCHEDULE_8812_IDENTITY);
   return { reasons, manualSteps };
 }

@@ -8,6 +8,17 @@ interface IndividualBreakStep {
   message: string;
 }
 
+export function publicSafetyOfficerSteps(federal: TaxCalculationResult["federal"]): IndividualBreakStep[] {
+  if ((federal.publicSafety402l?.totalExcludedCents ?? 0) <= 0) return [];
+  const mark = federal.taxYear >= 2025 ? "check the PSO box on line 5c" : 'write "PSO" next to line 5b';
+  return [
+    {
+      code: "FORM_1040_LINE_5_PSO",
+      message: `Form 1040: ${mark} to show that retired public safety officer insurance premiums were already taken off line 5b.`,
+    },
+  ];
+}
+
 export function individualBreakSteps(federal: TaxCalculationResult["federal"], attached: AttachedIrsForms): IndividualBreakStep[] {
   const amounts = individualBreakAmounts(federal.individualBreaks);
   const steps: IndividualBreakStep[] = [];
