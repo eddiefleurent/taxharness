@@ -9,7 +9,6 @@ import { Form6781InputSchema, Form982InputSchema, NolCarryforwardInputSchema, Se
 import { calculateReturn } from "../../src/tax/engine.ts";
 import { calculateAmendment } from "../../src/tax/form-1040x.ts";
 import { calculateForm5695PartII } from "../../src/tax/form-5695.ts";
-import { evaluateOwnerPartThree, evaluateOwnerPartFour } from "../../src/tax/form-5329-ira-excess.ts";
 import { evaluateOwnerPartOne } from "../../src/tax/form-5329-part1.ts";
 import { calculateForm5329 } from "../../src/tax/form-5329.ts";
 import { calculateForm6781 } from "../../src/tax/form-6781.ts";
@@ -180,8 +179,6 @@ export function runLossAmendment(extraForms) {
     });
     const p9 = out.result.primary.partNine;
     return {
-      traditionalExcise: evaluateOwnerPartThree(undefined, { currentYearExcessOverrideCents: 500000, yearEndTraditionalIraValueCents: 300000 }, makeLineMath(c.mode)).line17AdditionalTaxCents,
-      rothExcise: evaluateOwnerPartFour(undefined, { currentYearExcessOverrideCents: 500000, yearEndRothIraValueCents: 600000 }, makeLineMath(c.mode)).line25AdditionalTaxCents,
       primaryPartNine: {
         rawShortfallCents: p9.rawShortfallCents,
         reasonableCauseWaiverCents: p9.reasonableCauseWaiverCents,

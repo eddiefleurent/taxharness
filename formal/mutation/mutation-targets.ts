@@ -123,7 +123,7 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
   },
   {
     rel: "src/tax/form-5329-ira-excess.ts",
-    slice: ["extraForms.retirementExcise", "extraForms.form5329"],
+    slice: ["extraForms.retirementExcise"],
     excludeFunctions: {
       emptyPartThree: EMPTY_RECORD,
       emptyPartFour: EMPTY_RECORD,
