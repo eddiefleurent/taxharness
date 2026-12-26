@@ -394,6 +394,6 @@ export async function preflightPdfBytes(
   const structures = preflightStructureInternal(bytes, maxTotalBytes);
   await validateXref(bytes, structures);
   await inflateSpans(bytes, structures.spans, () => (hasEncryptDictionary(bytes) ? "encrypted" : "unreadable"));
-  if (!options?.skipContentBudget) await validatePdfContentBudget(bytes, failPreflight);
+  if (!options?.skipContentBudget) await validatePdfContentBudget(await import("pdf-lib"), bytes, failPreflight);
   return { compressed: structures.compressed };
 }

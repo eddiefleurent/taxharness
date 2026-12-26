@@ -370,8 +370,11 @@ export async function validatePdfContextContentBudget(
   }
 }
 
-export async function validatePdfContentBudget(bytes: Uint8Array, onError: (reason: ContentBudgetErrorReason) => never): Promise<void> {
-  const pdfLib = await import("pdf-lib");
+export async function validatePdfContentBudget(
+  pdfLib: PdfLibModule,
+  bytes: Uint8Array,
+  onError: (reason: ContentBudgetErrorReason) => never,
+): Promise<void> {
   let doc: PdfLib.PDFDocument;
   try {
     doc = await pdfLib.PDFDocument.load(bytes, {
