@@ -14,6 +14,13 @@ const EMPTY_RECORD = "static zero-valued result object factory";
 const ZOD_SCHEMA = "Zod input validation schema definition (no tax math)";
 
 export const MUTATION_TARGETS: readonly MutationTarget[] = [
+  { rel: "src/ai/native-pdf/native-pdf-crossfoot.ts", slice: ["extraForms.saleIntervals", "extraForms.pipelineCrossfoot"] },
+  { rel: "src/ai/native-pdf/native-pdf-statement.ts", slice: ["extraForms.brokerStatement"] },
+  { rel: "src/pipeline/crossfoot.ts", slice: ["extraForms.boxReview", "extraForms.pipelineCrossfoot"] },
+  { rel: "src/pipeline/dedupe-info-returns.ts", slice: ["extraForms.recordCopies", "extraForms.pipelineDedupe"] },
+  { rel: "src/pipeline/dedupe-lots.ts", slice: ["extraForms.lotCopies", "extraForms.pipelineDedupeLots"] },
+  { rel: "src/pipeline/dedupe.ts", slice: ["extraForms.recordCopies", "extraForms.pipelineDedupe"] },
+  { rel: "src/tax/core-engine.ts", slice: ["extraForms.returnLedger", "extraForms.form8960"] },
   {
     rel: "src/tax/core/schemas-info-returns.ts",
     slice: ["extraForms.form8959"],

@@ -1,3 +1,9 @@
+import { run as saleIntervals } from "./sale_intervals_sync.js";
+import { run as brokerStatement } from "./broker_statement_sync.js";
+import { run as boxReview } from "./box_review_sync.js";
+import { run as recordCopies } from "./record_copies_sync.js";
+import { run as lotCopies } from "./lot_copies_sync.js";
+import { run as returnLedger } from "./return_ledger_sync.js";
 import { run as washMatching } from "./wash_matching_sync.js";
 import { run as washIndex } from "./wash_index_sync.js";
 import { run as incomeRouting } from "./income_routing_sync.js";
@@ -250,6 +256,12 @@ function evalDeductions(c) {
 }
 
 const EVALUATORS = {
+  saleIntervals,
+  brokerStatement,
+  boxReview,
+  recordCopies,
+  lotCopies,
+  returnLedger,
   washIndex,
   washMatching,
   incomeRouting,

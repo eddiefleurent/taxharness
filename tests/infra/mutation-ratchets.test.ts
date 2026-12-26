@@ -149,7 +149,7 @@ describe("probe ceilings, Z3-replay ratchets, and equivalence tiers", () => {
     const floorKillable = MUTATION_COVERAGE_FLOORS.killableLiveCount;
     const summary: MutationSummary = {
       targetCount: MUTATION_COVERAGE_FLOORS.targetCount,
-      anchoredCount: 135,
+      anchoredCount: MUTATION_COVERAGE_FLOORS.coveredAnchoredCount,
       coveredAnchoredCount: MUTATION_COVERAGE_FLOORS.coveredAnchoredCount,
       allowlistedCount: MUTATION_COVERAGE_FLOORS.maxAllowlistedCount,
       generatedCount: floorKillable + 578,
@@ -160,7 +160,7 @@ describe("probe ceilings, Z3-replay ratchets, and equivalence tiers", () => {
     };
     const badZ3 = MUTATION_COVERAGE_FLOORS.minZ3CertifiedKills - 5;
     const badAst = floorKillable - badZ3;
-    const doc = `Current result: **${floorKillable.toLocaleString("en-US")}/${floorKillable.toLocaleString("en-US")}** killable live mutants (**${badZ3.toLocaleString("en-US")}** by certified Z3 replay, **${badAst.toLocaleString("en-US")}** by isolated \`ast-check\` probes) across **${MUTATION_COVERAGE_FLOORS.targetCount} modules** (**0 anchor-only** kills; \`${MUTATION_COVERAGE_FLOORS.coveredAnchoredCount}/135\` anchored modules covered).`;
+    const doc = `Current result: **${floorKillable.toLocaleString("en-US")}/${floorKillable.toLocaleString("en-US")}** killable live mutants (**${badZ3.toLocaleString("en-US")}** by certified Z3 replay, **${badAst.toLocaleString("en-US")}** by isolated \`ast-check\` probes) across **${MUTATION_COVERAGE_FLOORS.targetCount} modules** (**0 anchor-only** kills; \`${MUTATION_COVERAGE_FLOORS.coveredAnchoredCount}/${summary.anchoredCount}\` anchored modules covered).`;
     const errors = checkDocContent("formal/README.md", doc, summary, {
       minZ3CertifiedKills: MUTATION_COVERAGE_FLOORS.minZ3CertifiedKills,
       maxAstCheckKills: MUTATION_COVERAGE_FLOORS.maxAstCheckKills,

@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
+  ALLOWLIST_CEILING_RELS,
   checkDocContent,
   checkMutationFloors,
   evaluateCoverageManifest,
@@ -81,8 +82,8 @@ describe("mutation gate target selection", () => {
     expect(w2Evidence.targets.map((t) => t.rel)).toContain("src/tax/core/elective-deferrals.ts");
     expect(w2Evidence.targets.map((t) => t.rel)).toContain("src/tax/special-adjustments.ts");
 
-    const typeOnlyForm8615 = selectTargetsForChangedFiles(["src/tax/form-8615.ts"], MUTATION_TARGETS, graph);
-    expect(typeOnlyForm8615.targets.map((t) => t.rel)).toEqual(["src/tax/form-8615.ts"]);
+    const form8615 = selectTargetsForChangedFiles(["src/tax/form-8615.ts"], MUTATION_TARGETS, graph);
+    expect(form8615.targets.map((t) => t.rel)).toEqual(["src/pipeline/dedupe.ts", "src/tax/core-engine.ts", "src/tax/form-8615.ts"]);
 
     const syntheticGraph = new Map<string, Set<string>>([
       ["src/tax/core/deep-leaf.ts", new Set(["src/tax/core/mid-a.ts"])],
@@ -108,7 +109,11 @@ describe("mutation gate target selection", () => {
       ["src/redaction/tax-ids.ts", new Set(["src/tax/core/tapers.ts"])],
     ]);
     const viaPipeline = selectTargetsForChangedFiles(["src/pipeline/crossfoot.ts"], MUTATION_TARGETS, syntheticGraph);
-    expect(viaPipeline.targets.map((t) => t.rel)).toEqual(["src/tax/core/tapers.ts"]);
+    expect(viaPipeline.targets.map((t) => t.rel).sort()).toEqual([
+      "src/ai/native-pdf/native-pdf-crossfoot.ts",
+      "src/pipeline/crossfoot.ts",
+      "src/tax/core/tapers.ts",
+    ]);
 
     const viaRedaction = selectTargetsForChangedFiles(["src/redaction/tax-ids.ts"], MUTATION_TARGETS, syntheticGraph);
     expect(viaRedaction.targets).toEqual([]);
@@ -408,10 +413,20 @@ describe("shrink-only anchored coverage manifest", () => {
     expect(clean.redundantAllowlist).toEqual([]);
     expect(clean.staleAllowlist).toEqual([]);
     expect(clean.invalidAllowlistMetadata).toEqual([]);
-    for (const entry of UNCOVERED_ANCHORED_ALLOWLIST) {
-      expect(entry.domain.trim().length).toBeGreaterThan(0);
-      expect(entry.targetSlice.trim().length).toBeGreaterThan(0);
-    }
+    expect(UNCOVERED_ANCHORED_ALLOWLIST).toEqual([]);
+    expect(ALLOWLIST_CEILING_RELS.size).toBe(0);
+    expect(MUTATION_COVERAGE_FLOORS.maxAllowlistedCount).toBe(0);
+    expect(clean.allowlistedCount).toBe(0);
+    const former = "src/tax/core-engine.ts";
+    const regression = evaluateCoverageManifest(
+      anchored,
+      MUTATION_TARGETS.filter((t) => t.rel !== former),
+      [former, former],
+    );
+    expect(regression.duplicateAllowlist).toEqual([former]);
+    expect(regression.disallowedAllowlistAdditions).toEqual([former]);
+    expect(regression.missingFromManifest).toEqual([former]);
+    expect(regression.ok).toBe(false);
 
     const withNewAnchored = evaluateCoverageManifest(
       [...anchored, "src/tax/new-anchored-form.ts"],
@@ -420,21 +435,6 @@ describe("shrink-only anchored coverage manifest", () => {
     );
     expect(withNewAnchored.ok).toBe(false);
     expect(withNewAnchored.missingFromManifest).toEqual(["src/tax/new-anchored-form.ts"]);
-
-    const firstAllowlisted = UNCOVERED_ANCHORED_ALLOWLIST[0];
-    const newAnchored = "src/tax/new-anchored-form.ts";
-    if (!firstAllowlisted) throw new Error("allowlist must not be empty");
-    const swapped = evaluateCoverageManifest(
-      [...anchored.filter((rel) => rel !== firstAllowlisted.rel), newAnchored],
-      [...MUTATION_TARGETS, { rel: firstAllowlisted.rel, slice: [firstAllowlisted.targetSlice] }],
-      [
-        ...UNCOVERED_ANCHORED_ALLOWLIST.filter((entry) => entry.rel !== firstAllowlisted.rel),
-        { rel: newAnchored, domain: firstAllowlisted.domain, targetSlice: firstAllowlisted.targetSlice },
-      ],
-    );
-    expect(swapped.ok).toBe(false);
-    expect(swapped.disallowedAllowlistAdditions).toEqual([newAnchored]);
-    expect(swapped.missingFromManifest).toEqual([newAnchored]);
 
     const withRedundant = evaluateCoverageManifest(anchored, MUTATION_TARGETS, [
       ...UNCOVERED_ANCHORED_ALLOWLIST,
@@ -468,18 +468,18 @@ describe("shrink-only anchored coverage manifest", () => {
     const floorTargets = MUTATION_COVERAGE_FLOORS.targetCount;
     const floorCovered = MUTATION_COVERAGE_FLOORS.coveredAnchoredCount;
     const doc = [
-      `Current result: **${floorKillableStr}/${floorKillableStr}** killable live mutants (**${floorZ3Str}** by certified Z3 replay, **${floorAstStr}** by isolated \`ast-check\` probes) across **${floorTargets} modules** (578 equivalent, **0 anchor-only** kills; \`${floorCovered}/135\` anchored modules covered).`,
+      `Current result: **${floorKillableStr}/${floorKillableStr}** killable live mutants (**${floorZ3Str}** by certified Z3 replay, **${floorAstStr}** by isolated \`ast-check\` probes) across **${floorTargets} modules** (578 equivalent, **0 anchor-only** kills; \`${floorCovered}/${floorCovered}\` anchored modules covered).`,
       "Reference: https://example.invalid/forms/2025/2025-540nr-booklet.html",
     ].join("\n");
     const higherSummary: MutationSummary = {
       targetCount: floorTargets + 1,
-      anchoredCount: 135,
+      anchoredCount: floorCovered + 1,
       coveredAnchoredCount: floorCovered + 1,
-      allowlistedCount: MUTATION_COVERAGE_FLOORS.maxAllowlistedCount - 1,
+      allowlistedCount: MUTATION_COVERAGE_FLOORS.maxAllowlistedCount,
       generatedCount: floorKillable + 300,
       typeOnlyCount: 7,
       liveCount: floorKillable + 293,
-      equivalentCount: 254,
+      equivalentCount: 277,
       killableLiveCount: floorKillable + 16,
       z3CertifiedKills: floorZ3 + 16,
       astCheckKills: floorAst,
@@ -502,19 +502,19 @@ describe("shrink-only anchored coverage manifest", () => {
     ]);
     expect(checkDocContent("formal/README.md", doc, regressedSummary)).toHaveLength(3);
 
-    const missingPolicyDoc = `Current result: **${floorKillableStr}/${floorKillableStr}** killable mutants (**${floorZ3Str}** by certified Z3 replay, **${floorAstStr}** by isolated \`ast-check\` probes) across **${floorTargets} modules** (\`${floorCovered}/135\` anchored modules).`;
+    const missingPolicyDoc = `Current result: **${floorKillableStr}/${floorKillableStr}** killable mutants (**${floorZ3Str}** by certified Z3 replay, **${floorAstStr}** by isolated \`ast-check\` probes) across **${floorTargets} modules** (\`${floorCovered}/${floorCovered}\` anchored modules).`;
     expect(checkDocContent("formal/README.md", missingPolicyDoc, higherSummary)).toEqual([
       "formal/README.md: missing 0 anchor-only kill policy statement",
     ]);
 
-    const combinedOnlyDoc = `Current result: **${floorKillableStr}/${floorKillableStr}** killable live mutants across **${floorTargets} modules** (578 equivalent, **0 anchor-only** kills; \`${floorCovered}/135\` anchored modules covered).`;
+    const combinedOnlyDoc = `Current result: **${floorKillableStr}/${floorKillableStr}** killable live mutants across **${floorTargets} modules** (578 equivalent, **0 anchor-only** kills; \`${floorCovered}/${floorCovered}\` anchored modules covered).`;
     expect(checkDocContent("formal/README.md", combinedOnlyDoc, higherSummary)).toEqual([
       "formal/README.md: missing separate Z3-certified kill count (combined-only claims are rejected)",
       "formal/README.md: missing separate ast-check probe kill count (combined-only claims are rejected)",
     ]);
 
     const mismatchedZ3Str = (floorZ3 - 100).toLocaleString("en-US");
-    const mismatchedSplitDoc = `Current result: **${floorKillableStr}/${floorKillableStr}** killable live mutants (**${mismatchedZ3Str}** by certified Z3 replay, **${floorAstStr}** by isolated \`ast-check\` probes) across **${floorTargets} modules** (**0 anchor-only** kills; \`${floorCovered}/135\` anchored modules covered).`;
+    const mismatchedSplitDoc = `Current result: **${floorKillableStr}/${floorKillableStr}** killable live mutants (**${mismatchedZ3Str}** by certified Z3 replay, **${floorAstStr}** by isolated \`ast-check\` probes) across **${floorTargets} modules** (**0 anchor-only** kills; \`${floorCovered}/${floorCovered}\` anchored modules covered).`;
     expect(checkDocContent("formal/README.md", mismatchedSplitDoc, higherSummary)).toEqual([
       `formal/README.md: documented Z3-certified (${mismatchedZ3Str}) + ast-check (${floorAstStr}) counts do not equal documented killable total (${floorKillableStr})`,
     ]);
