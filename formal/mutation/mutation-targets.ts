@@ -282,12 +282,12 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
   { rel: "src/tax/form-4562.ts", slice: [] },
   {
     rel: "src/tax/ira-deduction.ts",
-    slice: ["extraForms.magiAddBacks"],
+    slice: ["extraForms.iraContributions", "extraForms.magiAddBacks"],
     excludeFunctions: {
       formatIraExcessWarningMessage: NON_COMPUTATIONAL_WARNINGS,
     },
   },
-  { rel: "src/tax/core/elective-deferrals.ts", slice: [] },
+  { rel: "src/tax/core/elective-deferrals.ts", slice: ["extraForms.workplaceDeferrals"] },
   { rel: "src/tax/special-adjustments.ts", slice: ["extraForms.creditWaterfall"] },
   { rel: "src/tax/form-collection-expansion.ts", slice: ["extraForms.formCollectionExpansion"] },
   { rel: "src/tax/federal-state-allocations.ts", slice: ["extraForms.federalStateAllocations"] },

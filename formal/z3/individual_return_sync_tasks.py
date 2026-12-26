@@ -13,6 +13,8 @@ import equity_review_sync
 import income_routing_sync
 import wash_index_sync
 import wash_matching_sync
+import ira_contributions_sync
+import workplace_deferrals_sync
 from estimated_tax_penalty_sync import estimated_tax_penalty_sync_cases, estimated_tax_penalty_sync_expected, prove_estimated_tax_penalty_sync
 from filed_return_lines_sync import filed_return_lines_sync_cases, filed_return_lines_sync_expected, prove_filed_return_lines_sync
 from itemize_or_standard_sync import itemize_or_standard_sync_cases, itemize_or_standard_sync_expected, prove_itemize_or_standard_sync
@@ -38,6 +40,8 @@ INDIVIDUAL_RETURN_SYNC_EVALUATORS = {
     "estimatedTaxPenalty": estimated_tax_penalty_sync_expected,
     "retirementIncome": retirement_distributions_sync_expected,
     "kiddieTax": kiddie_tax_sync_expected,
+    "iraContributions": ira_contributions_sync.expected,
+    "workplaceDeferrals": workplace_deferrals_sync.expected,
 }
 
 INDIVIDUAL_RETURN_SYNC_SPECS = (
@@ -58,9 +62,11 @@ INDIVIDUAL_RETURN_SYNC_SPECS = (
     ("estimatedTaxPenalty", "Form 2210 safe-harbor, installment, due-date, and daily penalty rows"),
     ("retirementIncome", "Form 8606 and Form 1099-R retirement distribution rows"),
     ("kiddieTax", "Form 8615 parent-rate tax rows"),
+    ("iraContributions", "IRA limits, spousal compensation, phase-outs and excess contribution rows"),
+    ("workplaceDeferrals", "IRC 402(g), SIMPLE, catch-up and excess deferral rows"),
 )
 
-INDIVIDUAL_RETURN_SYNC_CHUNK_SIZES = {"itemizeOrStandard": 40, "estimatedTaxPenalty": 40, "retirementIncome": 60, "kiddieTax": 40}
+INDIVIDUAL_RETURN_SYNC_CHUNK_SIZES = {"itemizeOrStandard": 40, "estimatedTaxPenalty": 40, "retirementIncome": 60, "kiddieTax": 40, "iraContributions": 60, "workplaceDeferrals": 80}
 
 
 def individual_return_sync_cases() -> dict[str, list[dict]]:
@@ -82,6 +88,8 @@ def individual_return_sync_cases() -> dict[str, list[dict]]:
         "estimatedTaxPenalty": estimated_tax_penalty_sync_cases(),
         "retirementIncome": retirement_distributions_sync_cases(),
         "kiddieTax": kiddie_tax_sync_cases(),
+        "iraContributions": ira_contributions_sync.cases(),
+        "workplaceDeferrals": workplace_deferrals_sync.cases(),
     }
 
 
@@ -103,3 +111,5 @@ def prove_individual_return_sync() -> None:
     prove_estimated_tax_penalty_sync()
     prove_retirement_distributions_sync()
     prove_kiddie_tax_sync()
+    ira_contributions_sync.proof()
+    workplace_deferrals_sync.proof()

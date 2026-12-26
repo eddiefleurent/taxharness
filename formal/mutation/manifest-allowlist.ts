@@ -174,8 +174,8 @@ export const AST_CHECK_KILL_CEILINGS: Readonly<Record<string, number>> = {
   "src/tax/se-benefits-businesses.ts": 0,
   "src/tax/foreign-tax-credit.ts": 112,
   "src/tax/form-4562.ts": 181,
-  "src/tax/ira-deduction.ts": 162,
-  "src/tax/core/elective-deferrals.ts": 115,
+  "src/tax/ira-deduction.ts": 0,
+  "src/tax/core/elective-deferrals.ts": 0,
   "src/tax/special-adjustments.ts": 142,
   "src/tax/form-collection-expansion.ts": 0,
   "src/tax/federal-state-allocations.ts": 0,
@@ -245,10 +245,10 @@ export const AST_CHECK_KILL_CEILINGS: Readonly<Record<string, number>> = {
 export const MUTATION_COVERAGE_FLOORS = {
   targetCount: 136,
   coveredAnchoredCount: 136,
-  killableLiveCount: 16966,
+  killableLiveCount: 16971,
   maxAllowlistedCount: 0,
-  maxAstCheckKills: 1762,
-  minZ3CertifiedKills: 15204,
+  maxAstCheckKills: 1485,
+  minZ3CertifiedKills: 15486,
 } as const;
 
 function formatNumber(n: number): string {

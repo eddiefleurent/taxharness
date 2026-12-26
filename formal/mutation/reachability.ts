@@ -382,6 +382,8 @@ export const REPLAY_SECTION_ROOTS: Readonly<Record<string, readonly string[]>> =
   "extraForms.equityReview": ["src/tax/equity-comp-reconciler.ts"],
   "extraForms.washIndex": ["src/tax/wash-sale-holdings.ts", "src/tax/wash-sale-ledger.ts"],
   "extraForms.washMatching": ["src/tax/wash-sale-chains.ts", "src/tax/wash-sale-holdings.ts", "src/tax/wash-sale-ledger.ts"],
+  "extraForms.iraContributions": ["src/tax/ira-deduction.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
+  "extraForms.workplaceDeferrals": ["src/tax/core/elective-deferrals.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
   "extraForms.kiddieTax": ["src/tax/form-8615.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
 };
 

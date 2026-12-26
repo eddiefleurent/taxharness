@@ -116,6 +116,8 @@ export const INDIVIDUAL_RETURN_SYNC_TARGETS = [
   "src/tax/core-engine.ts",
   ...WASH_MATCHING_TARGETS,
   "src/tax/equity-comp-reconciler.ts",
+  "src/tax/core/elective-deferrals.ts",
+  "src/tax/ira-deduction.ts",
   "src/tax/core/individual-breaks-params.ts",
   "src/tax/federal-income-sources.ts",
   "src/tax/core/params-years-builders.ts",
