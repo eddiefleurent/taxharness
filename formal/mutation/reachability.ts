@@ -127,6 +127,7 @@ export function buildRuntimeModuleGraphs(root: string): ModuleImportGraphs {
     ...listCodeFiles(root, "formal/z3", exclude),
   ];
 
+  const queued = new Set(files);
   for (const rel of files) {
     const text = readFileSync(path.resolve(root, rel), "utf8");
     let fwd = forward.get(rel);
@@ -137,6 +138,10 @@ export function buildRuntimeModuleGraphs(root: string): ModuleImportGraphs {
     for (const spec of extractRuntimeRelativeImports(rel, text)) {
       const imported = resolveModuleSpecifier(root, rel, spec);
       if (!imported) continue;
+      if (!queued.has(imported) && /\.(?:ts|js)$/.test(imported)) {
+        queued.add(imported);
+        files.push(imported);
+      }
       fwd.add(imported);
       let rev = reverse.get(imported);
       if (!rev) {
@@ -394,6 +399,9 @@ export const REPLAY_SECTION_ROOTS: Readonly<Record<string, readonly string[]>> =
   "extraForms.macrsSection179": ["src/tax/form-4562.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
   "extraForms.specialAdjustments": ["src/tax/special-adjustments.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
   "extraForms.workplaceDeferrals": ["src/tax/core/elective-deferrals.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
+  "extraForms.centArithmetic": ["src/tax/core/money.ts"],
+  "extraForms.statutoryParams": ["src/tax/core/params.ts"],
+  "extraForms.taxBrackets": ["src/tax/brackets.ts", "src/tax/core/money.ts"],
   "extraForms.kiddieTax": ["src/tax/form-8615.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
 };
 

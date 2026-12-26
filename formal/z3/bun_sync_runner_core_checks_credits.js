@@ -1,12 +1,4 @@
 import { calculateEducatorExpenses, calculateStudentLoanInterest } from "../../src/tax/core/individual-adjustments.ts";
-import {
-  allocateProportionally,
-  allocateProportionallyExact,
-  roundRationalHalfUpToCents,
-  roundRationalToWholeDollarsCents,
-  roundToWholeDollarsCents,
-  sumSafeCents,
-} from "../../src/tax/core/money.ts";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
 import { schedule8812Exclusions, schedule8812UncollectedFicaAndRrtaCents } from "../../src/tax/dependent-credits-special.ts";
 import { calculateForm4952, investmentCapitalGains } from "../../src/tax/form-4952.ts";
@@ -14,12 +6,8 @@ import { calculateForm8396CurrentYear, finalizeForm8396Credit } from "../../src/
 import { calculateScheduleR } from "../../src/tax/schedule-r.ts";
 import { expectEq } from "./bun_sync_runner_core_checks_helpers.js";
 
-export function runCoreCreditChecks(input, { math, p2025s, p2025mfj, p2025mfs, p2025qss }) {
-  // core/params.ts (QSS overrides)
+export function runCoreCreditChecks(input, { math, p2025s, p2025mfj, p2025mfs }) {
   if ((input.worksheets?.dependent?.length ?? 0) > 0) {
-    expectEq(p2025qss.federal.dependentCreditsPhaseoutThresholdCents, 20_000_000, "params QSS dependentCreditsPhaseoutThreshold");
-    expectEq(p2025qss.federal.directForeignTaxCreditCapCents, 30_000, "params QSS directForeignTaxCreditCap");
-
     // dependent-credits-special.ts
     const exNone = schedule8812Exclusions({ dependents: [] }, math, 0);
     expectEq(exNone.hasStructuredInputs, false, "sch8812Excl none");
@@ -49,29 +37,6 @@ export function runCoreCreditChecks(input, { math, p2025s, p2025mfj, p2025mfs, p
     const exTerr2555 = schedule8812Exclusions({ dependents: [], puertoRicoExcludedIncomeCents: 30, form4563ExclusionCents: 20 }, math, 7, 50);
     expectEq(exTerr2555.line2dCents, 57, "sch8812Excl territory + 2555 line2d");
     expectEq(schedule8812UncollectedFicaAndRrtaCents([], math).rrtaTier1TaxCents, 0, "sch8812Uncollected empty");
-  }
-
-  // core/money.ts
-  if ((input.tapers?.length ?? 0) > 0) {
-    expectEq(sumSafeCents([]), 0, "money sumSafeCents empty");
-    expectEq(roundRationalHalfUpToCents(-3n, 2n), -2, "money roundHalfUp negative");
-    expectEq(roundRationalHalfUpToCents(1n, 10n), 0, "money roundHalfUp +0");
-    expectEq(roundRationalHalfUpToCents(-1n, 10n), 0, "money roundHalfUp -0");
-    expectEq(roundRationalToWholeDollarsCents(-150n, 1n), -200, "money roundWholeDollars negative");
-    expectEq(roundRationalToWholeDollarsCents(10n, 1n), 0, "money roundWholeDollars +0");
-    expectEq(roundRationalToWholeDollarsCents(-10n, 1n), 0, "money roundWholeDollars -0");
-    expectEq(roundToWholeDollarsCents(50), 100, "money roundToWholeDollarsCents 50");
-    expectEq(Object.is(roundRationalHalfUpToCents(-1n, 10n), 0), true, "money safeCentsFromBigInt 0n negative is +0");
-    expectEq(JSON.stringify(allocateProportionally(0, [10, 20], roundRationalHalfUpToCents)), "[0,0]", "money allocProp total=0");
-    expectEq(JSON.stringify(allocateProportionally(1, [0, 0], roundRationalHalfUpToCents)), "[0,0]", "money allocProp weight=0");
-    expectEq(JSON.stringify(allocateProportionally(1, [1, 0], roundRationalHalfUpToCents)), "[1,0]", "money allocProp 1 into [1,0]");
-    expectEq(JSON.stringify(allocateProportionally(100, [1, 1], roundRationalHalfUpToCents)), "[1,1]", "money allocProp capped by weight");
-    expectEq(JSON.stringify(allocateProportionally(2, [2, 2], roundRationalHalfUpToCents)), "[1,1]", "money allocProp 2 into [2,2] kills cumWeight=1");
-    expectEq(JSON.stringify(allocateProportionally(5, [10, 0, 10], roundRationalHalfUpToCents)), "[3,0,2]", "money allocProp zero middle weight");
-    expectEq(JSON.stringify(allocateProportionallyExact(10, [5, 5], roundRationalHalfUpToCents)), "[5,5]", "money allocPropExact rem=0");
-    expectEq(JSON.stringify(allocateProportionallyExact(10, [1, 1], roundRationalToWholeDollarsCents)), "[0,10]", "money allocPropExact rem!=0 last index");
-    expectEq(JSON.stringify(allocateProportionallyExact(10, [1, 0], roundRationalToWholeDollarsCents)), "[10,0]", "money allocPropExact rem!=0 skips trailing 0 weight");
-    expectEq(JSON.stringify(allocateProportionallyExact(1, [1, 0], roundRationalToWholeDollarsCents)), "[1,0]", "money allocPropExact 1-cent weight at index 0");
   }
 
   // core/individual-adjustments.ts, form-8396.ts, schedule-r.ts

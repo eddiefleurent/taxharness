@@ -31,6 +31,7 @@ interface ShardItem<T> {
 }
 
 interface WorkUnit<T> {
+  group: string;
   unitKey: string;
   items: ShardItem<T>[];
   weight: number;
@@ -53,6 +54,7 @@ function splitModuleItems<T>(group: string, items: readonly ShardItem<T>[], tota
     const bucket = buckets[i];
     if (bucket === undefined || bucket.length === 0) continue;
     units.push({
+      group,
       unitKey: `${group}#${String(i).padStart(4, "0")}`,
       items: bucket,
       weight: totalWeight * (bucket.length / items.length),
@@ -109,7 +111,7 @@ export function mutantsForShard<T>(
       const chunks = Math.min(entry.items.length, Math.max(2, Math.ceil(entry.weight / budgetThreshold)));
       workUnits.push(...splitModuleItems(entry.group, entry.items, entry.weight, chunks));
     } else {
-      workUnits.push({ unitKey: entry.group, items: entry.items, weight: entry.weight });
+      workUnits.push({ group: entry.group, unitKey: entry.group, items: entry.items, weight: entry.weight });
     }
   }
 
@@ -119,11 +121,17 @@ export function mutantsForShard<T>(
 
   const loads = Array.from({ length: shard.count }, () => 0);
   const assignedItems: ShardItem<T>[] = [];
+  const hostsByGroup = new Map<string, Set<number>>();
   for (const unit of workUnits) {
-    let best = 0;
-    for (let i = 1; i < shard.count; i += 1) {
-      if ((loads[i] ?? 0) < (loads[best] ?? 0)) best = i;
+    const hosts = hostsByGroup.get(unit.group) ?? new Set<number>();
+    hostsByGroup.set(unit.group, hosts);
+    const everyShardHosts = hosts.size >= shard.count;
+    let best = -1;
+    for (let i = 0; i < shard.count; i += 1) {
+      if (hosts.has(i) && !everyShardHosts) continue;
+      if (best < 0 || (loads[i] ?? 0) < (loads[best] ?? 0)) best = i;
     }
+    hosts.add(best);
     loads[best] = (loads[best] ?? 0) + unit.weight;
     if (best === shard.index - 1) {
       assignedItems.push(...unit.items);

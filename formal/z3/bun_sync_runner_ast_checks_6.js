@@ -1,4 +1,3 @@
-import { resolveRegularForm1116RateGroups } from "../../src/tax/brackets.ts";
 import { studentLoanExclusionAddBackCents } from "../../src/tax/core/individual-adjustments.ts";
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
 import { mergeForm8863WithStats } from "../../src/tax/form-8863-merge.ts";
@@ -195,38 +194,6 @@ function form8863Checks() {
   assertEq(empty.skipped, 0, "f8863 empty merge skipped");
 }
 
-function resolveRateGroupChecks() {
-  const cases = [
-    [1000, 0, 0, 0, 0, 500, [0, 0, 0]],
-    [1000, 1, 0, 0, 1000, 500, [1, 0, 0]],
-    [500, 1000, 0, 0, 1000, 500, [1000, 0, 0]],
-    [500, 1000, 1, 0, 1000, 500, [500, 0, 0]],
-    [500, 1000, 0, 1, 1000, 500, [500, 0, 0]],
-    [1000, 1000, 200, 100, 1000, 100, [700, 100, 100]],
-    [0, 1000, 200, 100, 1000, 100, [0, 0, 0]],
-    [1000, 1000, 200, 100, 0, 100, [1000, 0, 0]],
-    [1000, 1000, 500, 100, 300, 100, [700, 200, 0]],
-    [1000, 1000, 0, 100, 1000, 100, [900, 0, 0]],
-    [1000, 1000, 200, 0, 1000, 100, [800, 100, 0]],
-    [3000, 1000, 200, 100, 1000, 500, [700, 200, 100]],
-    [1000, 1000, 200, 100, 1000, 0, [700, 200, 100]],
-  ];
-  for (const [line18, ncg, unrecaptured, rate28, scheduleD10, ceiling24, expected] of cases) {
-    const actual = resolveRegularForm1116RateGroups(
-      line18,
-      ncg,
-      unrecaptured,
-      rate28,
-      scheduleD10,
-      ceiling24,
-    );
-    const label = `form1116 rate groups ${line18}/${ncg}/${unrecaptured}/${rate28}/${scheduleD10}/${ceiling24}`;
-    assertEq(actual.worldwideNetCapitalGainCents, expected[0], `${label} ncg`);
-    assertEq(actual.worldwide25Cents, expected[1], `${label} 25`);
-    assertEq(actual.worldwide28Cents, expected[2], `${label} 28`);
-  }
-}
-
 function studentLoanExclusionChecks() {
   const math = makeLineMath("cents");
   assertEq(
@@ -325,6 +292,5 @@ function studentLoanExclusionChecks() {
 
 export function runAstMutationChecks6() {
   form8863Checks();
-  resolveRateGroupChecks();
   studentLoanExclusionChecks();
 }

@@ -1,9 +1,3 @@
-import {
-  computeScheduleBracketTax,
-  federalTaxTableMidpointCents,
-  ordinaryIncomeTax,
-  taxTableMidpointCents,
-} from "../../src/tax/brackets.ts";
 import { calculateEarnedIncomeCredit, EarnedIncomeCreditInputSchema } from "../../src/tax/core/eic.ts";
 import { calculateHsaDeduction } from "../../src/tax/core/form-8889.ts";
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
@@ -21,7 +15,6 @@ import { calculateScheduleA, limitNiitAllocableDeductions } from "../../src/tax/
 import { expandScheduleK1s } from "../../src/tax/schedule-k1-routing.ts";
 import { runAstMutationChecks2 } from "./bun_sync_runner_ast_checks_2.js";
 import { runAstMutationChecks3 } from "./bun_sync_runner_ast_checks_3.js";
-import { runAstMutationChecks4 } from "./bun_sync_runner_ast_checks_4.js";
 import { runAstMutationChecks5 } from "./bun_sync_runner_ast_checks_5.js";
 import { runAstMutationChecks6 } from "./bun_sync_runner_ast_checks_6.js";
 import { runAstMutationChecks8 } from "./bun_sync_runner_ast_checks_8.js";
@@ -37,45 +30,6 @@ function assertEq(actual, expected, label) {
 export function runAstMutationChecks(input) {
   const extra = input.extraForms ?? {};
   const ws = input.worksheets ?? {};
-
-  if ((input.qdcg ?? []).length > 0 || (input.scheduleDWorksheet ?? []).length > 0) {
-    assertEq(taxTableMidpointCents(400), 0, "taxTableMidpointCents(4)");
-    assertEq(taxTableMidpointCents(499), 0, "taxTableMidpointCents(<5)");
-    assertEq(taxTableMidpointCents(500), 1_000, "taxTableMidpointCents(5)");
-    assertEq(taxTableMidpointCents(1_500), 2_000, "taxTableMidpointCents(15)");
-    assertEq(taxTableMidpointCents(2_499), 2_000, "taxTableMidpointCents(24.99)");
-    assertEq(taxTableMidpointCents(2_500), 3_750, "taxTableMidpointCents(25)");
-    assertEq(taxTableMidpointCents(5_000), 6_250, "taxTableMidpointCents(50)");
-    assertEq(taxTableMidpointCents(299_999), 298_750, "taxTableMidpointCents(2999.99)");
-    assertEq(taxTableMidpointCents(300_000), 302_500, "taxTableMidpointCents(3000)");
-    assertEq(taxTableMidpointCents(305_000), 307_500, "taxTableMidpointCents(3050)");
-    assertEq(federalTaxTableMidpointCents(500_000, "wholeDollar"), 502_500, "federalTaxTableMidpointCents(wd,<100k)");
-    assertEq(federalTaxTableMidpointCents(500_000, "cents"), undefined, "federalTaxTableMidpointCents(cents)");
-    assertEq(federalTaxTableMidpointCents(10_000_000, "wholeDollar"), undefined, "federalTaxTableMidpointCents(>=100k)");
-    const p25 = taxParamsFor(2025, "single");
-    assertEq(computeScheduleBracketTax(500_000, p25.federal.ordinaryBrackets, "wholeDollar"), 50_000, "computeScheduleBracketTax(wd)");
-    assertEq(computeScheduleBracketTax(1_234_567, p25.federal.ordinaryBrackets, "cents"), 124_298, "computeScheduleBracketTax(cents)");
-    assertEq(computeScheduleBracketTax(1_234_567, p25.federal.ordinaryBrackets, "wholeDollar"), 124_300, "computeScheduleBracketTax(wd2)");
-    const fullRateBrackets = [
-      { upToCents: 100, rate: 0.1 },
-      { upToCents: Number.POSITIVE_INFINITY, rate: 1 },
-    ];
-    assertEq(computeScheduleBracketTax(1, [{ upToCents: Number.POSITIVE_INFINITY, rate: 1 }], "cents"), 1, "forEachBracketSlice 1c");
-    assertEq(computeScheduleBracketTax(101, fullRateBrackets, "cents"), 11, "forEachBracketSlice remaining 1c");
-    assertEq(
-      ordinaryIncomeTax(
-        10_000_499,
-        [
-          { upToCents: 10_000_499, rate: 0.5 },
-          { upToCents: Number.POSITIVE_INFINITY, rate: 1 },
-        ],
-        "wholeDollar",
-      ),
-      5_000_200,
-      "ordinaryIncomeTax wholeDollar offset 0",
-    );
-    assertEq(ordinaryIncomeTax(2_000_000, p25.federal.ordinaryBrackets, "cents"), 216_150, "ordinaryIncomeTax(20k,cents)");
-  }
 
   if ((extra.qbiMulti ?? []).length > 0) {
     const tie3a = allocateCentsByBigIntWeights(1, [1, 1, 1], 1, ["c", "b", "a"]);
@@ -431,7 +385,6 @@ export function runAstMutationChecks(input) {
   }
   runAstMutationChecks2(input);
   runAstMutationChecks3(input);
-  runAstMutationChecks4(input);
   runAstMutationChecks5(input);
   runAstMutationChecks6();
   runAstMutationChecks8();

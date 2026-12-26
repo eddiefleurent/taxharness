@@ -1,7 +1,7 @@
 import { calculateForm8962 } from "../../src/tax/core/form-8962.ts";
 import { EIC_YEAR_PARAMS } from "../../src/tax/core/eic-params.ts";
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
-import { excludeSpouseW2sAndMiscs, miscOwner, taxParamsFor } from "../../src/tax/core/params.ts";
+import { taxParamsFor } from "../../src/tax/core/params.ts";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
 import { disabilityPensionEarnedIncomeCents, disabilityPensionReview } from "../../src/tax/disability-retirement.ts";
 import { calculateFederalIncomeSources } from "../../src/tax/federal-income-sources.ts";
@@ -162,42 +162,6 @@ function federalOtherTaxesChecks() {
 function simpleModuleChecks() {
   const params = taxParamsFor(2025, "single");
   const math = makeLineMath("cents");
-  assertEq(taxParamsFor(2025, "mfj", true).allowsSpouseHsaCoverage, false, "mfj surviving spouse hsa coverage");
-  assertEq(miscOwner({ subjectToSeTax: true }, { scheduleCOwner: "spouse" }), "spouse", "miscOwner schedule C fallback");
-  assertEq(miscOwner({ subjectToSeTax: false }, { scheduleCOwner: "spouse" }), "primary", "miscOwner primary fallback");
-
-  const spouseRow = { owner: "spouse" };
-  const primaryRow = { owner: "primary" };
-  const rawInput = {
-    w2s: [primaryRow, spouseRow],
-    form1099Miscs: [primaryRow, spouseRow],
-    form1099Ints: [primaryRow, spouseRow],
-    form1099Divs: [primaryRow, spouseRow],
-    form1099Gs: [primaryRow, spouseRow],
-    form1099Ks: [primaryRow, spouseRow],
-    form1099Qs: [primaryRow, spouseRow],
-    formW2Gs: [primaryRow, spouseRow],
-    form1098Es: [primaryRow, spouseRow],
-    scheduleCOwner: "primary",
-    capitalLots: [primaryRow, spouseRow],
-    k1s: [primaryRow, spouseRow],
-    studentLoanInterest: { interestPaidCents: 500, owner: "spouse" },
-  };
-  const excluded = excludeSpouseW2sAndMiscs(rawInput);
-  for (const key of ["form1099Miscs", "form1099Gs", "form1099Ks", "form1099Qs", "formW2Gs", "form1098Es", "k1s"]) {
-    assertEq(excluded[key].length, 1, `excludeSpouse ${key} length`);
-    assertEq(excluded[key][0].owner, "primary", `excludeSpouse ${key} owner`);
-  }
-  assertEq(excluded.studentLoanInterest.spouseInterestPaidCents, 0, "excludeSpouse spouse interest zero");
-  assertEq(excluded.studentLoanInterest.interestPaidCents, 0, "excludeSpouse spouse owner interest zero");
-  const primaryLoan = excludeSpouseW2sAndMiscs({
-    ...rawInput,
-    studentLoanInterest: { interestPaidCents: 500, owner: "primary" },
-  });
-  assertEq(primaryLoan.studentLoanInterest.interestPaidCents, 500, "excludeSpouse primary owner interest kept");
-  assertEq(primaryLoan.studentLoanInterest.spouseInterestPaidCents, 0, "excludeSpouse primary spouse interest zero");
-
-
   const form461 = calculateForm461(
     { k1s: [] },
     params,

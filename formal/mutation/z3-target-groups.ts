@@ -131,6 +131,9 @@ export const INDIVIDUAL_RETURN_SYNC_TARGETS = [
   "src/tax/form-8606.ts",
   "src/tax/form-8615.ts",
   "src/tax/special-adjustments.ts",
+  "src/tax/brackets.ts",
+  "src/tax/core/money.ts",
+  "src/tax/core/params.ts",
 ] as const;
 
 export const FORM_5329_TARGETS = [
