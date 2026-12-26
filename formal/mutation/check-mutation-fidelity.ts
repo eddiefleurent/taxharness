@@ -3,6 +3,7 @@ import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rm
 import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { assertSupportedBun } from "./bun-version.ts";
 import { assertLiveEquivalences, EQUIVALENT_MUTANTS } from "./equivalent-mutants.ts";
 import { AST_CHECK_KILL_CEILINGS, checkGlobalKillRatchets } from "./manifest-allowlist.ts";
 import {
@@ -338,6 +339,7 @@ async function main(): Promise<number> {
 
 if (import.meta.main) {
   try {
+    assertSupportedBun();
     process.exitCode = await main();
   } catch (error: unknown) {
     console.error(error instanceof Error ? error.message : String(error));

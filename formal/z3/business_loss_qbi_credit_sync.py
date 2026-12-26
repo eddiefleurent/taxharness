@@ -147,7 +147,7 @@ def _worksheet_b_sync_expected(case: dict) -> dict:
     if case.get("form5695Field"):
         field = case["form5695Field"]
         amount = case.get("form5695Amount", 0)
-        has_form5695 = amount > 0
+        has_form5695 = concrete_values({"v": _line_nonneg(IntVal(amount), mode)})["v"] > 0
         if field == "priorYearCarryforward":
             f5695_avail = concrete_values({"v": _line_nonneg(IntVal(amount), mode)})["v"]
         elif year <= 2025:
@@ -216,6 +216,11 @@ def worksheet_b_sync_cases() -> list[dict]:
             {**base, "form5695Field": "geothermalHeatPump", "form5695Amount": 100_000},
             {**base, "form5695Field": "batteryStorage", "form5695Amount": 100_000},
             {**base, "form5695Field": "fuelCell", "form5695Amount": 100_000},
+            *(
+                {**base, "adoptionEmpty": True, "children": children, "taxAvail": tax_avail, "form5695Field": field, "form5695Amount": 1}
+                for field in ("solarElectric", "solarWaterHeating", "smallWind", "geothermalHeatPump", "batteryStorage", "fuelCell", "priorYearCarryforward")
+                for children, tax_avail in ((1, 100_000), (2, 400_000))
+            ),
             {**base, "mPaid": 500_000, "mRate": 20},
             {**base, "adoptCf": 100_000},
             {**base, "solarCost": 100_000},

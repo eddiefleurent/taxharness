@@ -1,0 +1,168 @@
+import { type ChildProcess, spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { assertSupportedBun, isOlderVersion } from "../../formal/mutation/bun-version.ts";
+import { run } from "../../formal/mutation/oracles.ts";
+import { checkReplayAssertions, countReplayFailures } from "../../formal/mutation/replay-assertion-guard.ts";
+import { mutationSummaryLines } from "../../scripts/verify/pr-check-progress.js";
+import { runProperty } from "../helpers/property-harness.js";
+
+const WORKER = path.resolve("formal/mutation/mutant-worker.ts");
+const directories: string[] = [];
+const children: ChildProcess[] = [];
+
+afterAll(() => {
+  for (const child of children) child.kill("SIGKILL");
+  for (const directory of directories) rmSync(directory, { recursive: true, force: true });
+});
+
+function tempDir(prefix: string): string {
+  const directory = realpathSync(mkdtempSync(path.join(tmpdir(), prefix)));
+  directories.push(directory);
+  return directory;
+}
+
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+  return !(existsSync(`/proc/${pid}/stat`) && /\) Z /.test(readFileSync(`/proc/${pid}/stat`, "utf8")));
+}
+
+type Reply = Record<string, unknown>;
+
+function workerFor(directory: string) {
+  const child = spawn("bun", [WORKER, directory, path.join(directory, "replay.json"), path.join(directory, "gap.json")], {
+    stdio: ["ignore", "ignore", "inherit", "ipc"],
+    serialization: "json",
+  });
+  children.push(child);
+  const replyTo = (accepts: (reply: Reply) => boolean): Promise<Reply> =>
+    new Promise((resolve) => {
+      const listen = (reply: unknown) => {
+        if (!accepts(reply as Reply)) return;
+        child.off("message", listen);
+        resolve(reply as Reply);
+      };
+      child.on("message", listen);
+    });
+  return { child, replyTo };
+}
+
+describe("mutation harness resilience", () => {
+  it("ends a timed-out step even when its own workers still hold the output pipe", async () => {
+    const pidFile = path.join(tempDir("th-run-timeout-"), "pid");
+    const grandchild = "setInterval(() => {}, 1000)";
+    const parent = `const c = require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(grandchild)}], { stdio: "inherit" }); require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(c.pid)); setInterval(() => {}, 1000);`;
+    const result = await run(process.execPath, ["-e", parent], tmpdir(), "", process.env, 1_500);
+    expect(result.timedOut).toBe(true);
+    const pid = Number(readFileSync(pidFile, "utf8"));
+    await expect.poll(() => isAlive(pid), { timeout: 5_000 }).toBe(false);
+  }, 20_000);
+
+  it("reports whether a mutant crashed while importing or only while replaying a row", async () => {
+    const directory = tempDir("th-worker-");
+    mkdirSync(path.join(directory, "formal/z3"), { recursive: true });
+    const runner = path.join(directory, "formal/z3/bun_sync_runner.js");
+    const replayBody = "export function runReplayInput(input) { return { rows: input.rows.map((row) => row) }; }\n";
+    writeFileSync(path.join(directory, "replay.json"), JSON.stringify({ payload: { rows: [1] }, certified: { rows: [1] } }));
+    writeFileSync(path.join(directory, "gap.json"), "[]");
+    writeFileSync(path.join(directory, "formal/z3/bun_sync_runner_ast_checks.js"), "export function runAstMutationChecks() {}\n");
+    writeFileSync(runner, replayBody);
+    const { child, replyTo } = workerFor(directory);
+    await replyTo((reply) => reply.type === "ready");
+    const judge = async (id: string, source: string) => {
+      writeFileSync(runner, source);
+      const reply = replyTo((message) => message.type === "result" && message.id === id);
+      child.send({
+        type: "eval",
+        id,
+        slice: ["rows"],
+        runGap: false,
+        sidecars: [],
+        fastRemaining: [],
+        slowRemaining: [],
+        reloadPaths: [runner],
+      });
+      return await reply;
+    };
+    expect(await judge("clean", replayBody)).toMatchObject({ killer: null });
+    const atImport = await judge("import", `throw new TypeError("broken at import");\n${replayBody}`);
+    expect(atImport).toMatchObject({ killer: "z3-replay", importCrashed: true });
+    const inRow = await judge("row", 'export function runReplayInput() { throw new TypeError("broken in a row"); }\n');
+    expect(inRow).toMatchObject({ killer: "z3-replay" });
+    expect(inRow.importCrashed).toBeUndefined();
+  }, 30_000);
+
+  it("refuses a Bun older than the pinned one and accepts the pinned one or newer", () => {
+    runProperty({
+      name: "version order is numeric, part by part",
+      runs: 200,
+      baseSeed: 0xb0_1500,
+      generate: (rng) => ({
+        actual: [rng.int(0, 2), rng.int(0, 12), rng.int(0, 12)],
+        pinned: [rng.int(0, 2), rng.int(0, 12), rng.int(0, 12)],
+      }),
+      check: ({ actual, pinned }) => {
+        const rank = ([major = 0, minor = 0, patch = 0]: number[]) => major * 10_000 + minor * 100 + patch;
+        expect(isOlderVersion(actual.join("."), pinned.join("."))).toBe(rank(actual) < rank(pinned));
+      },
+    });
+    const directory = tempDir("th-bun-pin-");
+    writeFileSync(path.join(directory, ".bun-version"), "1.5.0\n");
+    expect(() => assertSupportedBun("1.4.5", directory)).toThrow("need Bun 1.5.0 or later");
+    expect(() => assertSupportedBun(undefined, directory)).toThrow("not Bun");
+    expect(() => assertSupportedBun("1.5.0", directory)).not.toThrow();
+    expect(() => assertSupportedBun("1.10.0-canary.1", directory)).not.toThrow();
+  });
+
+  it("keeps only the module table and kill rate from a passing mutation run", () => {
+    const table = ["module   live  z3-replay", "src/tax/form-1040x.ts  77  77", "kill rate: 77/77 live mutants"];
+    const output = ["mutants: 80 generated", ...table, "src/tax/form-1040x.ts is untouched", "RESULT ok"].join("\n");
+    expect(mutationSummaryLines(output)).toEqual(table);
+  });
+});
+
+describe("hard-coded replay check guard", () => {
+  it("counts every way a replay can fail but not text or comments that mention one", () => {
+    runProperty({
+      name: "replay failure count",
+      runs: 40,
+      baseSeed: 0x5e1f_c4ec,
+      generate: (rng) => ({ throws: rng.int(0, 5), exits: rng.int(0, 5), importsAssert: rng.bool() }),
+      check: ({ throws, exits, importsAssert }) => {
+        const lines = [
+          ...(importsAssert ? ['import assert from "node:assert/strict";'] : []),
+          ...Array.from({ length: throws }, (_, index) => `if (value === ${index}) { throw new RangeError("expected ${index}"); }`),
+          ...Array.from({ length: exits }, () => "process.exit(1);"),
+          'const text = "throw new Error";',
+          "/* throw new Error */",
+        ];
+        expect(countReplayFailures("probe.js", lines.join("\n"))).toBe(throws + exits + (importsAssert ? 1 : 0));
+      },
+    });
+  });
+
+  it("follows imports and names the runner that gains a hard-coded check", () => {
+    const root = tempDir("th-replay-guard-");
+    const entry = "formal/z3/entry.js";
+    const helper = "formal/z3/helper.js";
+    mkdirSync(path.join(root, "formal/z3"), { recursive: true });
+    writeFileSync(path.join(root, entry), 'import { run } from "./helper.js";\nexport const rows = run({});\n');
+    writeFileSync(path.join(root, helper), 'export function run(c) { if (c.x !== 5) throw new RangeError("x"); }\n');
+    expect(checkReplayAssertions(root, {}, [entry])).toEqual([expect.stringContaining(`${helper} can fail in 1 places and 0 are allowed`)]);
+    expect(checkReplayAssertions(root, { [helper]: { failures: 1 } }, [entry])).toEqual([]);
+    expect(checkReplayAssertions(root, { [helper]: { failures: 2 } }, [entry])).toEqual([expect.stringContaining("lower its")]);
+    expect(checkReplayAssertions(root, { [helper]: { failures: 1 }, "formal/z3/gone.js": { failures: 1 } }, [entry])).toEqual([
+      expect.stringContaining("no longer runs it"),
+    ]);
+  });
+
+  it("finds no hard-coded check in this repository's replay", () => {
+    expect(checkReplayAssertions(process.cwd())).toEqual([]);
+  });
+});

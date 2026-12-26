@@ -5,13 +5,6 @@
       "rule": "python/deep-nesting",
       "bindings": {
         "D": 5,
-        "F": "formal/z3/bun_sync.py#bun_check"
-      }
-    },
-    {
-      "rule": "python/deep-nesting",
-      "bindings": {
-        "D": 5,
         "F": "formal/z3/eic.py#prove_eic"
       }
     },
@@ -33,22 +26,6 @@
     {
       "rule": "python/function-size",
       "bindings": {
-        "F": "formal/z3/bun_sync.py#bun_check",
-        "Kind": "function",
-        "N": 233
-      }
-    },
-    {
-      "rule": "python/function-size",
-      "bindings": {
-        "F": "formal/z3/common.py#_race_solve",
-        "Kind": "function",
-        "N": 115
-      }
-    },
-    {
-      "rule": "python/function-size",
-      "bindings": {
         "F": "formal/z3/eic.py#eic_model",
         "Kind": "function",
         "N": 101
@@ -65,41 +42,9 @@
     {
       "rule": "python/function-size",
       "bindings": {
-        "F": "formal/z3/federal_credits_surtax_cases.py#federal_credits_surtax_cases",
-        "Kind": "function",
-        "N": 275
-      }
-    },
-    {
-      "rule": "python/function-size",
-      "bindings": {
-        "F": "formal/z3/form_1116.py#prove_form_1116",
-        "Kind": "function",
-        "N": 218
-      }
-    },
-    {
-      "rule": "python/function-size",
-      "bindings": {
         "F": "formal/z3/form_2210_proofs.py#prove_form_2210",
         "Kind": "function",
         "N": 198
-      }
-    },
-    {
-      "rule": "python/function-size",
-      "bindings": {
-        "F": "formal/z3/form_2441.py#form_2441_model",
-        "Kind": "function",
-        "N": 103
-      }
-    },
-    {
-      "rule": "python/function-size",
-      "bindings": {
-        "F": "formal/z3/form_2441_proofs.py#prove_form_2441",
-        "Kind": "function",
-        "N": 199
       }
     },
     {
@@ -113,49 +58,9 @@
     {
       "rule": "python/function-size",
       "bindings": {
-        "F": "formal/z3/form_8582.py#prove_form_8582",
-        "Kind": "function",
-        "N": 128
-      }
-    },
-    {
-      "rule": "python/function-size",
-      "bindings": {
-        "F": "formal/z3/form_8606.py#prove_form_8606",
-        "Kind": "function",
-        "N": 122
-      }
-    },
-    {
-      "rule": "python/function-size",
-      "bindings": {
         "F": "formal/z3/form_8863.py#prove_form_8863",
         "Kind": "function",
         "N": 83
-      }
-    },
-    {
-      "rule": "python/function-size",
-      "bindings": {
-        "F": "formal/z3/form_8889.py#hsa_account_model",
-        "Kind": "function",
-        "N": 126
-      }
-    },
-    {
-      "rule": "python/function-size",
-      "bindings": {
-        "F": "formal/z3/form_8889.py#hsa_case_model",
-        "Kind": "function",
-        "N": 104
-      }
-    },
-    {
-      "rule": "python/function-size",
-      "bindings": {
-        "F": "formal/z3/form_8889_proofs.py#prove_hsa",
-        "Kind": "function",
-        "N": 226
       }
     },
     {
@@ -185,14 +90,6 @@
     {
       "rule": "python/function-size",
       "bindings": {
-        "F": "formal/z3/form_8995a.py#prove_qbi",
-        "Kind": "function",
-        "N": 147
-      }
-    },
-    {
-      "rule": "python/function-size",
-      "bindings": {
         "F": "formal/z3/form_8995a.py#qbi_z3",
         "Kind": "function",
         "N": 82
@@ -204,14 +101,6 @@
         "F": "formal/z3/form_8995a_proofs.py#prove_qbi_aggregation",
         "Kind": "function",
         "N": 103
-      }
-    },
-    {
-      "rule": "python/function-size",
-      "bindings": {
-        "F": "formal/z3/obbb.py#prove_obbb_deductions",
-        "Kind": "function",
-        "N": 95
       }
     },
     {
@@ -457,13 +346,6 @@
       }
     },
     {
-      "rule": "structure/wide-modules",
-      "bindings": {
-        "M": "scripts/eval/taxcalcbench",
-        "N": 27
-      }
-    },
-    {
       "rule": "typescript/nested-closures",
       "bindings": {
         "F": "formal/conservation/conservation-scenarios.ts#observationOrders~f1~f0~f0",
@@ -515,15 +397,6 @@
         "G": "formal/federal/check-readiness-matrix.ts#matrixARows~f1~f0",
         "H": "formal/federal/check-readiness-matrix.ts#matrixARows~f1",
         "I": "formal/federal/check-readiness-matrix.ts#matrixARows"
-      }
-    },
-    {
-      "rule": "typescript/nested-closures",
-      "bindings": {
-        "F": "formal/security/check-privacy-boundary.ts#verifyPrivacyBoundary~f0~f1~f0",
-        "G": "formal/security/check-privacy-boundary.ts#verifyPrivacyBoundary~f0~f1",
-        "H": "formal/security/check-privacy-boundary.ts#verifyPrivacyBoundary~f0",
-        "I": "formal/security/check-privacy-boundary.ts#verifyPrivacyBoundary"
       }
     },
     {
@@ -709,31 +582,7 @@
     {
       "rule": "typescript/no-await-in-loop",
       "bindings": {
-        "Aw": 246
-      }
-    },
-    {
-      "rule": "typescript/no-await-in-loop",
-      "bindings": {
-        "Aw": 291
-      }
-    },
-    {
-      "rule": "typescript/no-await-in-loop",
-      "bindings": {
-        "Aw": 315
-      }
-    },
-    {
-      "rule": "typescript/no-await-in-loop",
-      "bindings": {
         "Aw": 340
-      }
-    },
-    {
-      "rule": "typescript/no-await-in-loop",
-      "bindings": {
-        "Aw": 366
       }
     },
     {
@@ -752,60 +601,6 @@
       "rule": "typescript/no-await-in-loop",
       "bindings": {
         "Aw": 550
-      }
-    },
-    {
-      "rule": "typescript/no-await-in-loop",
-      "bindings": {
-        "Aw": 704
-      }
-    },
-    {
-      "rule": "typescript/no-await-in-loop",
-      "bindings": {
-        "Aw": 786
-      }
-    },
-    {
-      "rule": "typescript/no-await-in-loop",
-      "bindings": {
-        "Aw": 795
-      }
-    },
-    {
-      "rule": "typescript/no-await-in-loop",
-      "bindings": {
-        "Aw": 823
-      }
-    },
-    {
-      "rule": "typescript/no-await-in-loop",
-      "bindings": {
-        "Aw": 1034
-      }
-    },
-    {
-      "rule": "typescript/no-await-in-loop",
-      "bindings": {
-        "Aw": 1149
-      }
-    },
-    {
-      "rule": "typescript/no-await-in-loop",
-      "bindings": {
-        "Aw": 1175
-      }
-    },
-    {
-      "rule": "typescript/no-await-in-loop",
-      "bindings": {
-        "Aw": 1410
-      }
-    },
-    {
-      "rule": "typescript/no-await-in-loop",
-      "bindings": {
-        "Aw": 1678
       }
     },
     {
@@ -1039,15 +834,6 @@
     {
       "rule": "typescript/no-console",
       "bindings": {
-        "Call": "formal/security/check-privacy-boundary.ts~e4",
-        "Console": "formal/security/check-privacy-boundary.ts~e7",
-        "Member": "formal/security/check-privacy-boundary.ts~e5",
-        "Method": "log"
-      }
-    },
-    {
-      "rule": "typescript/no-console",
-      "bindings": {
         "Call": "formal/states/check-state-tax.ts~e45",
         "Console": "formal/states/check-state-tax.ts~e48",
         "Member": "formal/states/check-state-tax.ts~e46",
@@ -1087,33 +873,6 @@
         "Call": "formal/states/state-ratio-and-ostc-oracle.ts~e15",
         "Console": "formal/states/state-ratio-and-ostc-oracle.ts~e18",
         "Member": "formal/states/state-ratio-and-ostc-oracle.ts~e16",
-        "Method": "log"
-      }
-    },
-    {
-      "rule": "typescript/no-console",
-      "bindings": {
-        "Call": "formal/z3/bun_sync_composed.js~e17",
-        "Console": "formal/z3/bun_sync_composed.js~e20",
-        "Member": "formal/z3/bun_sync_composed.js~e18",
-        "Method": "log"
-      }
-    },
-    {
-      "rule": "typescript/no-console",
-      "bindings": {
-        "Call": "formal/z3/bun_sync_federal_gaps_sweep.js~e26",
-        "Console": "formal/z3/bun_sync_federal_gaps_sweep.js~e29",
-        "Member": "formal/z3/bun_sync_federal_gaps_sweep.js~e27",
-        "Method": "log"
-      }
-    },
-    {
-      "rule": "typescript/no-console",
-      "bindings": {
-        "Call": "formal/z3/bun_sync_federal_worksheets.js~e29",
-        "Console": "formal/z3/bun_sync_federal_worksheets.js~e32",
-        "Member": "formal/z3/bun_sync_federal_worksheets.js~e30",
         "Method": "log"
       }
     },
@@ -1750,12 +1509,6 @@
     {
       "rule": "typescript/sort-has-comparator",
       "bindings": {
-        "Call": "formal/conservation/conservation-report.ts#verifySourceConservation~e82"
-      }
-    },
-    {
-      "rule": "typescript/sort-has-comparator",
-      "bindings": {
         "Call": "formal/states/check-state-tax.ts#verifyStateTax~e15"
       }
     },
@@ -1823,18 +1576,6 @@
       "rule": "typescript/sort-has-comparator",
       "bindings": {
         "Call": "scripts/eval/taxcalcbench/regression.ts#lineReport~e2"
-      }
-    },
-    {
-      "rule": "typescript/sort-has-comparator",
-      "bindings": {
-        "Call": "scripts/eval/taxcalcbench/run-tcb.ts#run~e222"
-      }
-    },
-    {
-      "rule": "typescript/sort-has-comparator",
-      "bindings": {
-        "Call": "scripts/eval/taxcalcbench/run-tcb.ts#run~e329"
       }
     },
     {
@@ -1949,12 +1690,6 @@
       "rule": "typescript/sort-has-comparator",
       "bindings": {
         "Call": "src/tax/qsbs.ts#mergeAdjustmentCode~e3"
-      }
-    },
-    {
-      "rule": "typescript/sort-has-comparator",
-      "bindings": {
-        "Call": "src/tax/states/warnings.ts#crossStateW2Warnings~e5"
       }
     }
   ]

@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { assertSupportedBun } from "./bun-version.ts";
 import {
   assertLiveEquivalences,
   checkEquivalenceCategoryCeilings,
@@ -39,6 +40,7 @@ import {
   evaluateTargetSliceReachability,
   REPLAY_SECTION_ROOTS,
 } from "./reachability.ts";
+import { checkReplayAssertions, replayRunnerFiles } from "./replay-assertion-guard.ts";
 import { checkYearTableCoincidences } from "./year-coincidence-guards.ts";
 import { evaluateZ3TargetManifest, loadZ3ManifestMetadata } from "./z3-manifest-check.ts";
 import { Z3_TARGET_MANIFEST } from "./z3-target-manifest.ts";
@@ -258,6 +260,12 @@ function main(): void {
     process.exit(1);
   }
   console.log(`reachability: ${MUTATION_TARGETS.length} MUTATION_TARGETS slices statically verified`);
+  const assertionErrors = checkReplayAssertions(repoRoot);
+  if (assertionErrors.length > 0) {
+    for (const err of assertionErrors) console.error(`HARD-CODED REPLAY CHECK: ${err}`);
+    process.exit(1);
+  }
+  console.log(`replay: ${replayRunnerFiles(repoRoot).length} runner files hold no hard-coded checks`);
   const summary = computeMutationSummary(repoRoot, anchoredFiles);
   console.log(
     `summary: ${summary.targetCount} targets, ${summary.generatedCount} generated, ${summary.typeOnlyCount} type-only, ` +
@@ -305,5 +313,6 @@ function main(): void {
 }
 
 if (import.meta.main) {
+  assertSupportedBun();
   main();
 }

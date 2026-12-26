@@ -41,7 +41,7 @@ export type WorkerMessage =
       moduleInitHits: string[];
     }
   | { type: "probe_error"; id: string; message: string }
-  | { type: "result"; id: string; killer: string | null; detail: string }
+  | { type: "result"; id: string; killer: string | null; detail: string; importCrashed?: boolean }
   | { type: "infra_error"; id: string; message: string };
 
 interface BunResolveArgs {
@@ -422,11 +422,21 @@ async function runWorker(): Promise<void> {
     epoch += 1;
     activeReloadSet = new Set(msg.reloadPaths);
     let runReplayInput: ((...args: unknown[]) => unknown) | null = null;
+    let importing = false;
+    const importRunner = async <T>(load: () => Promise<T>): Promise<T> => {
+      importing = true;
+      const loaded = await load();
+      importing = false;
+      return loaded;
+    };
+    const sendCrash = (killer: string, detail: string): void => {
+      send({ type: "result", id: msg.id, killer, detail, ...(importing && { importCrashed: true }) });
+    };
 
     if (msg.slice.length > 0) {
       send({ type: "phase", id: msg.id, phase: "slice" });
       try {
-        runReplayInput = await loadReplay(epoch);
+        runReplayInput = await importRunner(() => loadReplay(epoch));
         const detail = evalReplaySections(runReplayInput, msg.slice);
         if (detail !== null) {
           send({ type: "result", id: msg.id, killer: "z3-replay", detail });
@@ -442,7 +452,7 @@ async function runWorker(): Promise<void> {
           send({ type: "infra_error", id: msg.id, message: classified.detail });
           return;
         }
-        send({ type: "result", id: msg.id, killer: "z3-replay", detail: classified.detail });
+        sendCrash("z3-replay", classified.detail);
         return;
       }
     }
@@ -451,7 +461,7 @@ async function runWorker(): Promise<void> {
     for (const sidecarId of evalSidecars) {
       send({ type: "phase", id: msg.id, phase: toSidecarPhase(sidecarId) });
       try {
-        const runSidecarCases = await loadSidecar(sidecarId, epoch);
+        const runSidecarCases = await importRunner(() => loadSidecar(sidecarId, epoch));
         const cases = casesForSidecar(sidecarId);
         const count = runSidecarCases(cases);
         if (count !== cases.length) {
@@ -464,7 +474,7 @@ async function runWorker(): Promise<void> {
           send({ type: "infra_error", id: msg.id, message: classified.detail });
           return;
         }
-        send({ type: "result", id: msg.id, killer: sidecarId, detail: classified.detail });
+        sendCrash(sidecarId, classified.detail);
         return;
       }
     }
@@ -472,7 +482,7 @@ async function runWorker(): Promise<void> {
     if (msg.fastRemaining.length > 0 || msg.slowRemaining.length > 0) {
       send({ type: "phase", id: msg.id, phase: "z3-replay" });
       try {
-        runReplayInput ??= await loadReplay(epoch);
+        runReplayInput ??= await importRunner(() => loadReplay(epoch));
         if (msg.fastRemaining.length > 0) {
           const detail = evalReplaySections(runReplayInput, msg.fastRemaining);
           if (detail !== null) {
@@ -497,14 +507,14 @@ async function runWorker(): Promise<void> {
           send({ type: "infra_error", id: msg.id, message: classified.detail });
           return;
         }
-        send({ type: "result", id: msg.id, killer: "z3-replay", detail: classified.detail });
+        sendCrash("z3-replay", classified.detail);
         return;
       }
     }
 
     send({ type: "phase", id: msg.id, phase: "ast-check" });
     try {
-      const runAstMutationChecks = await loadAst(epoch);
+      const runAstMutationChecks = await importRunner(() => loadAst(epoch));
       runAstMutationChecks(captured.payload);
     } catch (err) {
       const classified = classifyError("ast-check", err);
@@ -512,7 +522,7 @@ async function runWorker(): Promise<void> {
         send({ type: "infra_error", id: msg.id, message: classified.detail });
         return;
       }
-      send({ type: "result", id: msg.id, killer: "ast-check", detail: classified.detail });
+      sendCrash("ast-check", classified.detail);
       return;
     }
 

@@ -93,6 +93,8 @@ def printed_tariff_expected(case: dict) -> dict[str, int]:
     above_rounding = case.get("aboveCeilingRounding", "wholeDollar")
     mid = printed_tariff_midpoint_model(ti, band_w, ceiling, zero_below, first_w, first_ceil)
     tax = printed_tariff_model(ti, edges, rates, band_w, ceiling, zero_below, first_w, first_ceil, above_rounding)
+    if "flatTaxCents" in case:
+        tax = If(mid > 0, IntVal(case["flatTaxCents"]), IntVal(0))
     return concrete_cents({"midpointCents": mid, "taxCents": tax})
 
 
@@ -144,6 +146,9 @@ def printed_tariff_cases() -> list[dict]:
     for rate in (499_999, 1_000_000):
         cases.append({"taxableIncomeCents": 1, "edgesCents": [], "ratesMillionths": [rate], "bandWidthCents": 2,
                       "tableCeilingCents": 0, "zeroBelowCents": 0, "aboveCeilingRounding": "cents"})
+    for ti in (0, 1, 499, 500, 99_999, 100_000):
+        cases.append({"taxableIncomeCents": ti, "edgesCents": [], "ratesMillionths": [50_000], "bandWidthCents": 5_000,
+                      "tableCeilingCents": 100_000, "zeroBelowCents": 500, "flatTaxCents": 999})
     return cases
 
 

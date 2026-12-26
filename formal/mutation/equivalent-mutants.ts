@@ -496,18 +496,6 @@ export const EQUIVALENT_MUTANT_ENTRIES: Readonly<Record<string, EquivalenceEntry
     yearCoincidence("every shipped excessBusinessLossThresholdCents is divisible by 4 cents, so both threshold halvings are exact integers"),
   ["src/tax/form-461.ts|calculateForm461|const oneLineLossCutoffCents = Math.floor(singleThresholdCents / 2);|Math.floor(->Math.ceil(#1"]:
     yearCoincidence("every shipped excessBusinessLossThresholdCents is divisible by 4 cents, so both threshold halvings are exact integers"),
-  ["src/tax/schedule-8812-worksheet-b.ts|hasForm5695PartIInput|math.line(input.solarElectricCostCents) > 0 |||0->1#1"]:
-    mathEntry("one cent of 30% clean energy cost rounds to a zero credit, so the mutant branch change still produces identical credits"),
-  ["src/tax/schedule-8812-worksheet-b.ts|hasForm5695PartIInput|math.line(input.solarWaterHeatingCostCents) > 0 |||0->1#1"]:
-    mathEntry("one cent of 30% clean energy cost rounds to a zero credit, so the mutant branch change still produces identical credits"),
-  ["src/tax/schedule-8812-worksheet-b.ts|hasForm5695PartIInput|math.line(input.smallWindEnergyCostCents) > 0 |||0->1#1"]:
-    mathEntry("one cent of 30% clean energy cost rounds to a zero credit, so the mutant branch change still produces identical credits"),
-  ["src/tax/schedule-8812-worksheet-b.ts|hasForm5695PartIInput|math.line(input.geothermalHeatPumpCostCents) > 0 |||0->1#1"]:
-    mathEntry("one cent of 30% clean energy cost rounds to a zero credit, so the mutant branch change still produces identical credits"),
-  ["src/tax/schedule-8812-worksheet-b.ts|hasForm5695PartIInput|math.line(input.batteryStorageCostCents) > 0 |||0->1#1"]:
-    mathEntry("one cent of 30% clean energy cost rounds to a zero credit, so the mutant branch change still produces identical credits"),
-  ["src/tax/schedule-8812-worksheet-b.ts|hasForm5695PartIInput|math.line(input.fuelCellCostCents) > 0 |||0->1#1"]:
-    mathEntry("one cent of 30% clean energy cost rounds to a zero credit, so the mutant branch change still produces identical credits"),
   ["src/tax/schedule-8812-worksheet-b.ts|hasSchedule8812WorksheetBCredits|const hasForm8396 = input.form8396 !== undefined && form8396CurrentYear !== undefined;|&&->||#1"]:
     mathEntry("form8396CurrentYear is produced from input.form8396 by calculateForm8396CurrentYear and is defined exactly when input.form8396 is defined"),
   ["src/tax/form-collection-expansion.ts|foldForm1098s|const enteredMortgageInterestCents = base.mortgageInterestCents ?? 0;|base.mortgageInterestCents ?? 0->base.mortgageInterestCents#1"]:

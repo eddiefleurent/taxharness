@@ -253,4 +253,5 @@ def form_8815_sync_expected(case: dict) -> dict:
     v = concrete_values(fields)
     for k in ("present", "knownAgeOwner24", "disallowedMfs", "disallowedAge", "warnCapped"):
         v[k] = bool(v[k])
+    v["directMagiCents"] = v["magiCents"]
     return v

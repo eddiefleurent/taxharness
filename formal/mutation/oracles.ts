@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -70,9 +70,18 @@ const ORACLE_TASKS = ["minimal_drop_and_bun_check", ...CERTIFIED_SIDECAR_RUNNERS
 const PRISTINE_CERTIFICATION_TIMEOUT_MS = 600_000;
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
+function killProcessGroup(child: ChildProcess): void {
+  if (child.pid === undefined) return;
+  try {
+    process.kill(-child.pid, "SIGKILL");
+  } catch {
+    child.kill("SIGKILL");
+  }
+}
+
 export function run(command: string, args: string[], cwd: string, input = "", env: NodeJS.ProcessEnv = process.env, timeoutMs = 120_000): Promise<ProcResult> {
   return new Promise((resolve) => {
-    const child = spawn(command, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(command, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"], detached: true });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     let timedOut = false;
@@ -80,7 +89,7 @@ export function run(command: string, args: string[], cwd: string, input = "", en
     const timer = setTimeout(() => {
       if (child.exitCode !== null || child.signalCode !== null) return;
       timedOut = true;
-      child.kill("SIGKILL");
+      killProcessGroup(child);
     }, timeoutMs);
     child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
     child.stderr.on("data", (chunk: Buffer) => err.push(chunk));
@@ -88,8 +97,16 @@ export function run(command: string, args: string[], cwd: string, input = "", en
       spawnError = String(error);
       err.push(Buffer.from(spawnError));
     });
+    const forward = (signal: NodeJS.Signals): void => {
+      killProcessGroup(child);
+      process.kill(process.pid, signal);
+    };
+    process.once("SIGINT", forward);
+    process.once("SIGTERM", forward);
     child.on("close", (code, signal) => {
       clearTimeout(timer);
+      process.off("SIGINT", forward);
+      process.off("SIGTERM", forward);
       resolve({
         code,
         signal,

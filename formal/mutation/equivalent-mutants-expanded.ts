@@ -7,14 +7,6 @@ export const EQUIVALENT_MUTANTS_EXPANDED: Readonly<Record<string, EquivalenceEnt
   ["src/tax/core/form-8863.ts|AOTC_SECOND_TIER_CENTS|const AOTC_SECOND_TIER_CENTS = 200_000;|200_000->199999#1"]: mathEntry(
     "AOTC_SECOND_TIER_CENTS is only passed into applyRate(min(cap, excess), 0.25); roundHalfUp(199_999 * 0.25) === roundHalfUp(200_000 * 0.25) === 50_000 in both cents and wholeDollar modes",
   ),
-  ["src/tax/brackets.ts|bracketTaxRational|function bracketTaxRational(taxableCents: number, brackets: TaxBracket[], startingOffsetCents = 0): Rational {|0->1#1"]:
-    mathEntry(
-      "unreachable default: private helper whose only callers (computeBracketTax and computeScheduleBracketTax) always pass startingOffsetCents explicitly",
-    ),
-  ["src/tax/brackets.ts|bracketTaxWholeDollarPerSlice|function bracketTaxWholeDollarPerSlice(taxableCents: number, brackets: TaxBracket[], startingOffsetCents = 0): number {|0->1#1"]:
-    mathEntry(
-      "unreachable default: private helper whose only caller (computePreferentialBracketTax) always passes startingOffsetCents explicitly",
-    ),
   ["src/tax/brackets.ts|resolveRegularForm1116RateGroups|const taxableMinusLtcgCents = sumSafeCents([taxable, -zeroFifteenTwentyCents]);|-zeroFifteenTwentyCents->zeroFifteenTwentyCents#1"]:
     mathEntry(
       "when ceiling24Cents <= taxable - zeroFifteenTwentyCents, Math.min(ceiling24Cents, taxable +/- zeroFifteenTwentyCents) equals ceiling24Cents; when ceiling24Cents > taxable - zeroFifteenTwentyCents, ordinaryRateBaseCents >= taxable - zeroFifteenTwentyCents so absorbed >= ncg - zeroFifteenTwentyCents >= s1250 and both worldwide25Cents and worldwide28Cents clamp to 0",

@@ -7,7 +7,7 @@ import { failOnStderrEnv, runCommands, runTrackedCommand, type StepRun } from ".
 import { selectShardTests } from "./pr-check-lanes.js";
 import { capFailureOutput } from "./pr-check-output.js";
 import { fullSuiteCommand, type PrCheckCommand, type PrCheckPlan, type PrCheckStepKind, type PrCheckStepPlan } from "./pr-check-plan.js";
-import { type PrCheckProgress, parsePositiveInt } from "./pr-check-progress.js";
+import { mutationSummaryLines, type PrCheckProgress, parsePositiveInt } from "./pr-check-progress.js";
 
 export { capFailureOutput, MAX_FAILURE_OUTPUT_CHARS } from "./pr-check-output.js";
 
@@ -250,7 +250,14 @@ async function executeStep(state: ExecutionState, step: PrCheckStepPlan): Promis
       result = finish(step, "failed", 0, null, `${message}\n`);
     }
   }
-  state.progress.onStepFinish?.(step, { name: result.name, status: result.status, durationMs: result.durationMs, reason: result.reason });
+  const passedMutation = step.kind === "formal-mutation" && result.status === "passed";
+  state.progress.onStepFinish?.(step, {
+    name: result.name,
+    status: result.status,
+    durationMs: result.durationMs,
+    reason: result.reason,
+    ...(passedMutation && { summary: mutationSummaryLines(result.output) }),
+  });
   return result;
 }
 

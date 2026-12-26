@@ -217,6 +217,13 @@ fetch_continuous_use_irs_form() {
 source "${ROOT_DIR}/scripts/dev/fetch-state-urls.sh"
 source "${ROOT_DIR}/scripts/dev/fetch-browser-download.sh"
 
+drop_empty_form_dir() {
+  if [ -n "${OUT_DIR:-}" ]; then
+    rmdir "${OUT_DIR}/states" "${OUT_DIR}" 2>/dev/null || true
+  fi
+}
+trap drop_empty_form_dir EXIT
+
 fetch_year_forms() {
   TAX_YEAR="$1"
   OUT_DIR="${ROOT_DIR}/assets/forms/${TAX_YEAR}"

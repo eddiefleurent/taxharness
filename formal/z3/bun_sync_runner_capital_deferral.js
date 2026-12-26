@@ -139,11 +139,9 @@ function evalInvoluntaryConversion(c) {
   const offsets = form4684GainOffsetsFor(ev?.result, c.askShort ? "short" : "long");
   if (!ev) return { present: false, ...offsets };
   const { propertyType, isFederallyDeclaredDisaster, electDeferral, ...amounts } = ev.result;
-  if (propertyType !== input.propertyType || isFederallyDeclaredDisaster !== c.disaster || electDeferral !== input.electDeferral) {
-    throw new Error("involuntary conversion echoes the wrong election");
-  }
   return {
     present: true,
+    facts: [CONVERSION_PROPERTY_TYPES.indexOf(propertyType), isFederallyDeclaredDisaster, electDeferral],
     ...amounts,
     ineligibleContentsWarning: hasWarning(ev.warnings, "IRC_1033H_UNSCHEDULED_CONTENTS_INELIGIBLE"),
     deadlineWarningCents: warningCents(ev.warnings, "IRC_1033_REPLACEMENT_DEADLINE"),
@@ -172,11 +170,9 @@ function evalForm6252(c) {
   const ev = calculateForm6252(c.absent ? undefined : input, makeLineMath(c.mode));
   if (!ev) return { present: false };
   const { isYearOfSale, term, propertyType, grossProfitRatio, ...amounts } = ev.result;
-  if (isYearOfSale !== input.isYearOfSale || term !== input.term || propertyType !== input.propertyType) {
-    throw new Error("Form 6252 echoes the wrong sale facts");
-  }
   return {
     present: true,
+    facts: [isYearOfSale, term, propertyType],
     ...amounts,
     grossProfitRatioPpm: Math.round(grossProfitRatio * 1_000_000),
     lossWarningCents: warningCents(ev.warnings, "FORM_6252_INSTALLMENT_LOSS_INELIGIBLE"),
@@ -263,11 +259,9 @@ function evalForm8824(c) {
   const ev = calculateForm8824(c.absent ? undefined : input, makeLineMath(c.mode), context);
   if (!ev) return { present: false };
   const { propertyType, term, isRealProperty, ...amounts } = ev.result;
-  if (propertyType !== input.propertyType || term !== input.term || isRealProperty !== input.isRealProperty) {
-    throw new Error("Form 8824 echoes the wrong exchange facts");
-  }
   return {
     present: true,
+    facts: [propertyType, term, isRealProperty],
     ...amounts,
     lossWarningCents: warningCents(ev.warnings, "FORM_8824_LOSS_NOT_RECOGNIZED"),
     personalPropertyWarning: hasWarning(ev.warnings, "FORM_8824_NON_REAL_PROPERTY_INELIGIBLE"),

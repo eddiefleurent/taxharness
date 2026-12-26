@@ -86,7 +86,7 @@ function parseWorkerMessage(raw: unknown): WorkerMessage | null {
     (raw.killer === null || typeof raw.killer === "string") &&
     typeof raw.detail === "string"
   ) {
-    return { type: "result", id: raw.id, killer: raw.killer, detail: raw.detail };
+    return { type: "result", id: raw.id, killer: raw.killer, detail: raw.detail, importCrashed: raw.importCrashed === true };
   }
   if (raw.type === "infra_error" && typeof raw.id === "string" && typeof raw.message === "string") {
     return { type: "infra_error", id: raw.id, message: raw.message };
@@ -298,6 +298,7 @@ class PersistentWorker {
         }
         if (msg.type === "result" && msg.id === req.id) {
           cleanup();
+          if (msg.importCrashed === true) this.kill();
           resolve({ status: "ok", result: { killer: msg.killer, detail: msg.detail } });
           return;
         }

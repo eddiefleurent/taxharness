@@ -25,11 +25,8 @@ import { runReconcilers } from "./formal/z3/bun_sync_runner_reconcilers.js";
 import { runForm8582Activities } from "./formal/z3/bun_sync_form8582_activities.js";
 import { runForm461, runWorksheetB } from "./formal/z3/bun_sync_business_loss_credit_rows.js";
 import { evalFormCollectionExpansionRow } from "./formal/z3/bun_sync_form_collection_expansion.js"; import { evalFederalStateAllocationsRow } from "./formal/z3/bun_sync_federal_state_allocations.js";
-import { runScheduleAValidation } from "./formal/z3/bun_sync_runner_schedule_a_validation.js";
-import { runCoreSyncChecks } from "./formal/z3/bun_sync_runner_core_checks.js";
 import { runCoreFederalSync } from "./formal/z3/bun_sync_runner_core_federal.js"; import { runCreditsFormsSync } from "./formal/z3/bun_sync_runner_credits_forms.js"; import { runCreditCarryoverSync } from "./formal/z3/bun_sync_runner_credit_carryover.js"; import { runForm1116Sync } from "./formal/z3/bun_sync_runner_form_1116.js"; import { runCapitalDeferralSync } from "./formal/z3/bun_sync_runner_capital_deferral.js"; import { runBusinessDeductionsSync } from "./formal/z3/bun_sync_runner_business_deductions.js"; import { runCapitalAssetsSync } from "./formal/z3/bun_sync_runner_capital_assets.js"; import { runBusinessPropertySync } from "./formal/z3/bun_sync_runner_business_property.js"; import { runIndividualReturnSync } from "./formal/z3/bun_sync_runner_individual_return.js";
 export function runReplayInput(input) {
-runCoreSyncChecks(input);
 function taxInput(c, fields) {
   return TaxReturnInputSchema.parse({ taxYear: c.year, filingStatus: c.status, roundingMode: c.mode, ...fields });
 }
@@ -87,7 +84,6 @@ const carry = input.carry.map((c) => {
     total: row.capitalLossCarryforwardCents,
   };
 });
-if (input.worksheets.scheduleA.length > 0) runScheduleAValidation();
 const scheduleA = input.worksheets.scheduleA.map((c) =>
   calculateScheduleA(
     c.expenses,
@@ -420,60 +416,21 @@ const form8962 = input.extraForms.form8962.map((c) => {
   ).result;
   return rest;
 });
-if (input.extraForms.socialSecurity.length > 0) {
-  const qssDirect = calculateSocialSecurityBenefits(
-    {
-      taxYear: 2025,
-      filingStatus: "mfj",
-      qualifyingSurvivingSpouse: true,
-      ssa1099s: [{ id: "qss-direct", owner: "primary", box5NetBenefitsCents: 1_000_000, box6FederalTaxWithheldCents: 0 }],
-    },
-    2_500_000,
-    0,
-    makeLineMath("cents"),
-  );
-  if (qssDirect.taxableCents !== 250_000) {
-    throw new RangeError(`QSS Social Security fallback expected 250000, got ${qssDirect.taxableCents}`);
-  }
-  const negSs = calculateSocialSecurityBenefits(
-    {
-      taxYear: 2025,
-      filingStatus: "single",
-      ssa1099s: [{ id: "neg-ss", owner: "primary", box5NetBenefitsCents: -100, box6FederalTaxWithheldCents: 0 }],
-    },
-    0,
-    0,
-    makeLineMath("cents"),
-  );
-  if (!negSs.warnings.some((w) => w.code === "SSA_1099_NEGATIVE_NET_BENEFITS_REVIEW")) {
-    throw new RangeError("Expected SSA_1099_NEGATIVE_NET_BENEFITS_REVIEW warning for negative gross");
-  }
-  const zeroSs = calculateSocialSecurityBenefits(
-    {
-      taxYear: 2025,
-      filingStatus: "single",
-      ssa1099s: [{ id: "zero-ss", owner: "primary", box5NetBenefitsCents: 0, box6FederalTaxWithheldCents: 0 }],
-    },
-    0,
-    0,
-    makeLineMath("cents"),
-  );
-  if (zeroSs.warnings.some((w) => w.code === "SSA_1099_NEGATIVE_NET_BENEFITS_REVIEW")) {
-    throw new RangeError("Unexpected SSA_1099_NEGATIVE_NET_BENEFITS_REVIEW warning for zero gross");
-  }
-}
 const socialSecurity = input.extraForms.socialSecurity.map((c) => {
   const math = makeLineMath(c.mode);
+  const survivor = c.status === "qss";
   const ssRes = calculateSocialSecurityBenefits(
     {
-      filingStatus: c.status,
+      taxYear: c.year,
+      filingStatus: survivor ? "mfj" : c.status,
+      ...(survivor && { qualifyingSurvivingSpouse: true }),
       mfsLivedApartAllYear: c.mfsLivedApart ?? undefined,
-      ssa1099s: c.gross > 0 ? [{ id: "ss", owner: "primary", box5NetBenefitsCents: c.gross, box6FederalTaxWithheldCents: 0 }] : [],
+      ssa1099s: c.gross !== 0 ? [{ id: "ss", owner: "primary", box5NetBenefitsCents: c.gross, box6FederalTaxWithheldCents: 0 }] : [],
     },
     math.line(c.magiExSs),
     math.line(c.taxExemptInt),
     math,
-    taxParamsFor(c.year, c.status),
+    survivor ? undefined : taxParamsFor(c.year, c.status),
   );
   return {
     grossCents: ssRes.grossCents,
@@ -481,6 +438,7 @@ const socialSecurity = input.extraForms.socialSecurity.map((c) => {
     nontaxableCents: Math.max(0, ssRes.grossCents - ssRes.taxableCents),
     mfsLivedApart: ssRes.mfsLivedApart,
     mfsWarning: ssRes.warnings.some((w) => w.code === "MFS_SOCIAL_SECURITY_LIVED_APART_CHECK"),
+    negativeWarning: ssRes.warnings.some((w) => w.code === "SSA_1099_NEGATIVE_NET_BENEFITS_REVIEW"),
   };
 });
 const tapers = input.tapers.map((c) => {
@@ -516,19 +474,6 @@ const tapers = input.tapers.map((c) => {
     basis: c.basis,
   });
 });
-if (input.printedTariffs.length > 0) {
-  const zeroEffective = computePrintedTariffTaxCents({
-    taxableIncomeCents: 100,
-    brackets: [{ upToCents: Number.POSITIVE_INFINITY, rateMillionths: 50_000 }],
-    bandWidthCents: 5_000,
-    tableCeilingCents: 100_000,
-    zeroBelowCents: 500,
-    evaluateBracketTax: () => 999,
-  });
-  if (zeroEffective !== 0) {
-    throw new RangeError(`computePrintedTariffTaxCents zero-effective guard expected 0, got ${zeroEffective}`);
-  }
-}
 const printedTariffs = input.printedTariffs.map((c) => {
   const brackets = c.ratesMillionths.map((rateMillionths, index) => ({
     upToCents: index < c.edgesCents.length ? c.edgesCents[index] : Number.POSITIVE_INFINITY,
@@ -546,6 +491,7 @@ const printedTariffs = input.printedTariffs.map((c) => {
       taxableIncomeCents: c.taxableIncomeCents,
       brackets,
       aboveCeilingRounding: c.aboveCeilingRounding,
+      ...(c.flatTaxCents !== undefined ? { evaluateBracketTax: () => c.flatTaxCents } : {}),
       ...config,
     }),
   };

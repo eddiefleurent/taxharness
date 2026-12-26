@@ -151,6 +151,7 @@ def wash_sale_chains_expected(case: dict) -> dict:
         )
         return {
             "disallowed": [vals["d1"], vals["d2"], vals["d3"]],
+            "ledgerDisallowed": [vals["d1"], vals["d2"], vals["d3"]],
             "totalDisallowedCents": vals["total"],
         }
     if case["kind"] == "eligibility":
@@ -169,7 +170,7 @@ def wash_sale_chains_expected(case: dict) -> dict:
             BoolVal(is_mtm),
         )
         vals = concrete_values({"eligible": elig})
-        return {"eligible": vals["eligible"]}
+        return {"eligible": vals["eligible"], "ledgerEligible": vals["eligible"]}
     link = wash_link_model(
         IntVal(case["disallowedCents"]),
         IntVal(case["lossSoldDay"]),

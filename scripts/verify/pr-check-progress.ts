@@ -11,6 +11,13 @@ export interface ProgressOutcome {
   status: "passed" | "failed" | "skipped";
   durationMs: number;
   reason: string | null;
+  summary?: readonly string[];
+}
+
+const MUTATION_SUMMARY_LINE = /^(module |src\/\S+ +\d|kill rate: )/;
+
+export function mutationSummaryLines(output: string): string[] {
+  return output.split(/\r?\n/).filter((line) => MUTATION_SUMMARY_LINE.test(line));
 }
 
 export interface PrCheckProgress {
@@ -89,6 +96,7 @@ export function createStderrProgress(env: NodeJS.ProcessEnv = process.env): PrCh
       const label = outcome.status === "passed" ? "PASS" : outcome.status === "failed" ? "FAIL" : "SKIP";
       const reason = outcome.reason === null ? "" : ` (${outcome.reason})`;
       write(`[pr-check] ${label} ${step.name} ${outcome.durationMs} ms${reason}`);
+      for (const line of outcome.summary ?? []) write(line);
     },
     onHeartbeat: (step, command, elapsedMs, lastOutput) => {
       const seconds = (elapsedMs / 1000).toFixed(1);
