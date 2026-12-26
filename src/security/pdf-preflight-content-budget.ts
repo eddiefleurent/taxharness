@@ -190,8 +190,10 @@ export async function validatePdfContextContentBudget(
     return decoded.output;
   };
 
+  type AuxiliaryStream = [PdfLib.PDFRawStream, PdfLib.PDFDict | undefined];
+  const resourceStreams = new Map<PdfLib.PDFDict, AuxiliaryStream[]>();
   const auxiliaryStreams = (resources: PdfLib.PDFDict | undefined, page?: PdfLib.PDFDict) => {
-    const result: [PdfLib.PDFRawStream, PdfLib.PDFDict | undefined][] = [];
+    const result: AuxiliaryStream[] = [];
     const get = (value: unknown, key: string) => (value instanceof PDFDict ? lookupPlainKey(pdfLib, value, key, onTooComplex) : undefined);
     const each = (dict: unknown, visit: (value: unknown) => void) => {
       if (!(dict instanceof PDFDict)) return;
@@ -215,6 +217,14 @@ export async function validatePdfContextContentBudget(
         }
       }
     }
+    if (!resources) return result;
+    const cached = resourceStreams.get(resources);
+    if (cached) {
+      memoVisits += cached.length;
+      if (memoVisits > MAX_MEMO_VISITS) onTooComplex();
+      return result.concat(cached);
+    }
+    const appearanceCount = result.length;
     each(get(resources, "Pattern"), (pattern) => {
       if (!(pattern instanceof pdfLib.PDFRawStream)) return;
       const type = get(pattern.dict, "PatternType");
@@ -226,6 +236,7 @@ export async function validatePdfContextContentBudget(
       each(get(font, "CharProcs"), (glyph) => add(glyph, scope));
     });
     each(get(resources, "ExtGState"), (state) => add(get(get(state, "SMask"), "G")));
+    resourceStreams.set(resources, result.slice(appearanceCount));
     return result;
   };
 

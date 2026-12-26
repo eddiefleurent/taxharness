@@ -344,11 +344,13 @@ export async function validateXrefStreamOffsets(options: ValidateXrefOptions): P
 
   const seenAfterObj = new Set<number>();
   const seenDictStarts = new Set<number>();
-  validateObjectRevisions(bytes, excluded, sections, liveOffsets, maxEntries, options.onTooLarge);
+  const normalized = new Map<number, number>();
   for (const offset of new Set(liveOffsets.values())) {
     if (isOffsetInRanges(offset, excluded)) onTooComplex();
     if (offset < 0 || offset >= bytes.length) onTooComplex();
-    const afterObj = parseIndirectObjHeader(bytes, offset, scanBudget, onTooComplex);
+    const start = skipWsBounded(bytes, offset, scanBudget, onTooComplex);
+    normalized.set(offset, start);
+    const afterObj = parseIndirectObjHeader(bytes, start, scanBudget, onTooComplex);
     if (afterObj < 0) onTooComplex();
     if (seenAfterObj.has(afterObj)) continue;
     seenAfterObj.add(afterObj);
@@ -362,4 +364,6 @@ export async function validateXrefStreamOffsets(options: ValidateXrefOptions): P
     if (bodyStart === -2) continue;
     if (bodyStart < 0 || !seenStreamStarts.has(bodyStart)) onTooComplex();
   }
+  for (const [number, offset] of liveOffsets) liveOffsets.set(number, normalized.get(offset) ?? offset);
+  validateObjectRevisions(bytes, excluded, sections, liveOffsets, maxEntries, options.onTooLarge);
 }

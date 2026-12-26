@@ -322,6 +322,15 @@ export function validateObjectRevisions(
       i = skip.end;
       continue;
     }
+    if (bytes[i] === LT && bytes[i + 1] === LT) {
+      i += 2;
+      continue;
+    }
+    if (bytes[i] === LPAREN || bytes[i] === LT) {
+      i = bytes[i] === LPAREN ? skipLiteral(bytes, i, bytes.length) : skipHex(bytes, i, bytes.length);
+      if (i < 0) reject();
+      continue;
+    }
     if (bytes[i] === PERCENT) {
       i = skipComment(bytes, i, bytes.length);
       continue;

@@ -1,4 +1,4 @@
-import { PDFDocument, PDFRawStream, PDFRef } from "pdf-lib";
+import { PDFDocument, PDFName, PDFRawStream, PDFRef } from "pdf-lib";
 import { expect, it } from "vitest";
 import { preflightPdfBytes } from "../../src/security/pdf-preflight.js";
 import { HARDENED_PDFJS_OPTIONS, loadPdfJs } from "../../src/ui/upload/browser-pdf-loader.js";
@@ -58,6 +58,7 @@ it("accepts a superseding incremental xref and rejects a stale one", async () =>
   const revision = (offset: number) =>
     `${updated}xref\n4 1\n${row(offset)}trailer\n<< /Size 7 /Root 1 0 R /Prev ${prev} >>\nstartxref\n${updated.length}\n%%EOF\n`;
   await expect(check(revision(pdf.length))).resolves.toEqual({ compressed: false });
+  await expect(check(revision(pdf.length - 1))).resolves.toEqual({ compressed: false });
   await expect(check(revision(pdf.indexOf("4 0 obj")))).rejects.toMatchObject({ reason: "too_large" });
 });
 
@@ -82,4 +83,35 @@ it("shares the page budget between content and appearances with inherited resour
     fixture(xobjects, "/Contents 4 0 R /Annots [<< /AP << /N 4 0 R >> >>]", "/F Do ".repeat(calls), form).pdf;
   await expect(check(build(2048))).resolves.toEqual({ compressed: false });
   await expect(check(build(2049))).rejects.toMatchObject({ reason: "too_large" });
+});
+
+it("ignores header-like text in dictionary strings and comments", async () => {
+  const extra = String.raw`/Title (see 1 0 obj) /V (nested (see 2 0 obj) \) 3 0 obj) /Hex <4142> % 1 0 obj
+`;
+  await expect(check(fixture("", extra, "q Q", "").pdf)).resolves.toEqual({ compressed: false });
+});
+
+it("indexes ordinary fonts once across 500 pages sharing resources", async () => {
+  const doc = await PDFDocument.create();
+  const font = doc.context.register(doc.context.obj({ Type: "Font", Subtype: "Type1", BaseFont: "Helvetica" }));
+  const fonts = Object.fromEntries(Array.from({ length: 140 }, (_, i) => [`F${i}`, font]));
+  const resources = doc.context.register(doc.context.obj({ Font: fonts }));
+  for (let i = 0; i < 500; i++) doc.addPage().node.set(PDFName.of("Resources"), resources);
+  await expect(preflightPdfBytes(await doc.save({ useObjectStreams: false }), 2000000)).resolves.toEqual({ compressed: false });
+});
+
+it("charges shared pattern calls on every page against the document limit", async () => {
+  const doc = await PDFDocument.create();
+  const context = doc.context;
+  const child = context.register(context.stream("q Q", { Type: "XObject", Subtype: "Form", BBox: [0, 0, 10, 10] }));
+  const pattern = context.register(
+    context.stream("/F Do ".repeat(3500), { Type: "Pattern", PatternType: 1, Resources: { XObject: { F: child } } }),
+  );
+  const resources = context.register(context.obj({ Pattern: { P: pattern } }));
+  const addPage = () => doc.addPage().node.set(PDFName.of("Resources"), resources);
+  const preflight = async () => preflightPdfBytes(await doc.save({ useObjectStreams: false }), 2000000);
+  for (let i = 0; i < 4; i++) addPage();
+  await expect(preflight()).resolves.toEqual({ compressed: false });
+  addPage();
+  await expect(preflight()).rejects.toMatchObject({ reason: "too_large" });
 });
