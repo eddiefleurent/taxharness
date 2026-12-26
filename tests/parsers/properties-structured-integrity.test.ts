@@ -1,7 +1,8 @@
 import { expect, it } from "vitest";
 import { parseMoneyCents } from "../../src/parsers/amount.js";
 import { readCsv } from "../../src/parsers/csv-reader.js";
-import { readXlsx } from "../../src/parsers/xlsx.js";
+import { createWorkbookBudget } from "../../src/parsers/workbook-core.js";
+import { readXlsx, streamXlsx } from "../../src/parsers/xlsx.js";
 import { decodeXmlText } from "../../src/parsers/xlsx-xml.js";
 import { makeZip } from "../helpers/import-fixtures.js";
 
@@ -72,4 +73,27 @@ it("preserves quoted content at each padding boundary and rejects the next chara
     expect(() => readCsv(` ${pad}${quoted}`, options)).toThrow(/character limit/);
     expect(() => readCsv(`${quoted}${pad} `, options)).toThrow(/character limit/);
   }
+});
+
+it("streams row two before reading row three after a distant formatting-only row", async () => {
+  const bytes = workbook(
+    '<c><v>1</v></c></row><row r="1048576"><c r="A1048576" s="1"/></row><row r="2"><c><v>2</v></c></row><row r="3"><c><v>3</v></c>',
+  );
+  const workbookBudget = createWorkbookBudget();
+  const emissions: number[][] = [];
+  await streamXlsx(
+    bytes,
+    { workbookBudget },
+    {
+      onSheetStart: () => undefined,
+      onRow(index) {
+        emissions.push([index, workbookBudget.cells]);
+      },
+    },
+  );
+  expect(emissions).toEqual([
+    [0, 1],
+    [1, 2],
+    [2, 3],
+  ]);
 });

@@ -297,8 +297,8 @@ async function scanWorksheetXmlStream(
         inlineRich.reset();
       } else if (local === "row") {
         inRow = false;
-        if (!outOfOrder && rowIndex > lastEmittedRow) {
-          if (currentRow.length > 0) onRow(rowIndex, currentRow);
+        if (!outOfOrder && rowIndex > lastEmittedRow && currentRow.length > 0) {
+          onRow(rowIndex, currentRow);
           lastEmittedRow = rowIndex;
         }
         currentRow = [];
