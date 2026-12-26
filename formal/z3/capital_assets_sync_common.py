@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import re
 
-from z3 import And, BoolVal, IntVal
+from z3 import And, BoolVal, If, Int, Ints, IntVal, Not, Or
 
-from common import concrete_values
+from common import concrete_values, expect_counterexample, prove
 from sync_dates import ordinal_day_z3, valid_date_z3
 
 _ISO = re.compile(r"(\d{4})-(\d\d)-(\d\d)")
@@ -17,6 +17,43 @@ SHARE_SCALE = 1_000_000
 def scalar(expr):
     """Evaluate one closed Z3 term to a Python int or bool."""
     return concrete_values({"v": expr})["v"]
+
+
+def next_copy_z3(last, taken: list, *, skip_taken: bool = True):
+    """The first copy number after `last` that no given row already uses."""
+    number = last + len(taken) + 1
+    for step in reversed(range(1, len(taken) + 1)):
+        number = If(Or(*[last + step == used for used in taken]) if skip_taken else BoolVal(False), number, last + step)
+    return number
+
+
+def prove_copy_numbers() -> None:
+    last, other = Ints("copy_last copy_other")
+    taken = [Int(f"copy_taken_{index}") for index in range(3)]
+
+    def free(number):
+        return And(*[number != used for used in taken])
+
+    number = next_copy_z3(last, taken)
+    prove("a shared id takes the first later number that no given row uses", [
+        Not(And(number > last, free(number), Not(And(other > last, other < number, free(other)))))
+    ])
+    expect_counterexample("a shared id takes the next number without looking", [Not(free(next_copy_z3(last, taken, skip_taken=False)))])
+
+
+def own_ids(rows: list[dict]) -> list[dict]:
+    """Rows that share an id keep it once; each later copy gets a number no given row uses."""
+    given, numbers, out = {row["id"] for row in rows}, {}, []
+    for row in rows:
+        name = row["id"]
+        if name in numbers:
+            suffixes = [other.removeprefix(f"{name}#") for other in given if other.startswith(f"{name}#")]
+            numbers[name] = scalar(next_copy_z3(IntVal(numbers[name]), [IntVal(int(text)) for text in suffixes if text.isdigit()]))
+            out.append({**row, "id": f"{name}#{numbers[name]}"})
+        else:
+            numbers[name] = 1
+            out.append(row)
+    return out
 
 
 def date_parts(raw: str | None) -> tuple[int, int, int] | None:

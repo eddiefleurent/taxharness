@@ -6,7 +6,7 @@ import re
 
 from z3 import And, Bool, BoolVal, If, Implies, Int, Ints, IntVal, Not, Or
 
-from capital_assets_sync_common import day_of, micro_units, scalar
+from capital_assets_sync_common import day_of, micro_units, own_ids, prove_copy_numbers, scalar
 from common import _min2, expect_counterexample, prove
 
 EPOCH_DAY = 719_163
@@ -44,6 +44,7 @@ def chain_eligible_z3(row: dict, *, order_dates: bool = True):
 
 
 def prove_capital_lot_context_sync() -> None:
+    prove_copy_numbers()
     accounts = list(Ints("clc_a clc_b clc_c"))
     nonneg = [account >= 0 for account in accounts]
     declared = single_account_z3(accounts)
@@ -132,8 +133,18 @@ def _unsold_cases() -> list[dict]:
     ]
 
 
+def _shared_id_cases() -> list[dict]:
+    names = ["aa", "aaa", "aaaa", "aba", "abab", "aabb"]
+    listed = [*map(list, names), ["a", "a", "a#1"], ["a", "a", "a#2"], ["a#2", "a", "a", "a"], ["a", "a", "a", "a#3"], ["a", "a", "a#2", "a#3"], ["a#2", "a", "a#2", "a"], ["a#1", "a"]]
+    return [
+        *[{"lots": [_lot(name, quantity=index + 1) for index, name in enumerate(row)]} for row in listed],
+        *[{"lots": [], "acquisitions": [_buy(name, quantity=index + 1) for index, name in enumerate(row)]} for row in listed],
+        {"lots": [_lot("a"), _lot("a", accountId="2")], "acquisitions": [_buy("a", quantity=12), _buy("a", accountId="2", quantity=11)]},
+    ]
+
+
 def capital_lot_context_sync_cases() -> list[dict]:
-    return [*_account_cases(), *_identity_cases(), *_eligibility_cases(), *_unsold_cases()]
+    return [*_shared_id_cases(), *_account_cases(), *_identity_cases(), *_eligibility_cases(), *_unsold_cases()]
 
 
 def _security(row: dict) -> str:
@@ -185,7 +196,7 @@ def _chains(raw: dict, row: dict) -> bool:
 
 
 def capital_lot_context_sync_expected(case: dict) -> dict:
-    raw_lots, raw_buys = case["lots"], case.get("acquisitions", [])
+    raw_lots, raw_buys = own_ids(case["lots"]), own_ids(case.get("acquisitions", []))
     lots = [_parse(row, is_lot=True) for row in raw_lots]
     buys = [_parse(row, is_lot=False) for row in raw_buys]
     counted = [row for raw, row in zip(raw_lots, lots, strict=True) if raw["source"] != "crypto" and raw.get("isMarkToMarket") is not True]
@@ -200,11 +211,8 @@ def capital_lot_context_sync_expected(case: dict) -> dict:
     unsold = _unsold(lots, buys)
     by_id = {row["id"]: row for row in buys}
     usable = [row["id"] for row in unsold if row["units"] and by_id[row["id"]]["accountKey"] and by_id[row["id"]]["acquiredDay"] is not None and by_id[row["id"]]["identified"]]
-    first_index: dict[str, int] = {}
-    for index, row in enumerate(raw_lots):
-        first_index.setdefault(row["id"], index)
     return {
-        "lots": [{**row, "index": index} for index, row in enumerate(lots)], "acquisitions": buys, "lotIndexById": first_index,
+        "lots": [{**row, "index": index} for index, row in enumerate(lots)], "acquisitions": buys, "lotIndexById": {row["id"]: index for index, row in enumerate(raw_lots)},
         "singleAccount": not everyone or _same_account(everyone, "accountKey"), "singleLedgerAccount": not everyone or _same_account(everyone, "ledgerAccountKey"),
         "hasCryptoLots": any(raw["source"] == "crypto" for raw in raw_lots), "groups": groups, "groupsAreCached": True, "unsold": unsold,
         "eligible": list(dict.fromkeys([*[f"lot:{raw['id']}" for raw, row in zip(raw_lots, lots, strict=True) if _chains(raw, row)], *[f"acquisition:{name}" for name in usable]])),

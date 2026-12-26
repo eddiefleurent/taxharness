@@ -4,10 +4,10 @@ from datetime import date, timedelta
 
 from z3 import BoolVal, IntVal, Ints, Or
 
-from capital_assets_sync_common import scalar
+from capital_assets_sync_common import own_ids, scalar
 from common import expect_counterexample, prove
 from wash_sale_chains import wash_match_eligibility_model, pro_rata_z3
-from wash_sale_ledger_shared_ids import prove_shared_purchase_ids, shared_purchase_id_rows
+from wash_sale_ledger_shared_ids import prove_shared_purchase_ids, shared_id_chain_rows, shared_purchase_id_rows
 
 
 def proof():
@@ -92,6 +92,8 @@ def cases():
     add([a], [lot("c", "B", None, None)], chain=False)
     for lots, buys in shared_purchase_id_rows(lot):
         add(lots, buys, chain=False)
+    for lots, buys in shared_id_chain_rows(lot):
+        add(lots, buys, ledger=False)
     for account, start, broker in ((None, 2, "P"), ("A", 2, "Q"), ("A", 2, "P"), ("B", 1, ""), (None, 1, "P")):
         add([a], [lot("c", account, start, None, broker=broker)], chain=False)
     add([lot("a", None), b], chain=False)
@@ -236,6 +238,16 @@ def economic(r):
 
 
 def expected(c):
+    own = {**c, "lots": own_ids(c["lots"]), "buys": own_ids(c["buys"])}
+    found = matched(own)
+    if own["lots"] == c["lots"] and own["buys"] == c["buys"]:
+        return found
+    if c["ledger"]:
+        return {**found, "direct": matched(c)["direct"]}
+    return {**found, "raw": found["raw"] and own["lots"] == c["lots"], "reused": [kept and given == row for kept, given, row in zip(found["reused"], c["lots"], own["lots"], strict=True)]}
+
+
+def matched(c):
     if "roll" in c:
         row = c["roll"]["entries"][0]
         sale = c["lots"][0]

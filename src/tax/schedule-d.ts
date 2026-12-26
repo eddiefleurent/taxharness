@@ -235,7 +235,7 @@ export function scheduleDReturnInput(
   const provided = providedLotContext ?? buildCapitalLotContext(sourceInput.capitalLots, sourceInput.capitalAcquisitions);
   const { context: lotContext, ...chained } = withWashSaleChains(sourceInput, provided);
   if (includesSpouseWages) return { ...chained, rawChain: chained.chain, lotContext };
-  const spouseLots = new Set(sourceInput.capitalLots.filter((lot) => lot.owner === "spouse").map((lot) => lot.id));
+  const spouseLots = new Set(lotContext.rawLots.filter((lot) => lot.owner === "spouse").map((lot) => lot.id));
   return {
     input: excludeSpouseW2sAndMiscs(chained.input),
     chain: withoutLossLots(chained.chain, spouseLots),

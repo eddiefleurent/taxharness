@@ -30,3 +30,14 @@ def shared_purchase_id_rows(lot):
         for other in (lot("d", q=None), lot("a", "B", 1, 60, 3, 40)):
             rows.append(([a, other], same_id))
     return rows
+
+
+def shared_id_chain_rows(lot):
+    rows = []
+    for shared in (("a", "a"), ("a", "b"), ("b", "a")):
+        sales = [lot(shared[0], "A", -80, 0, 3, 101), lot(shared[1], "D", -80, 70, 2, 57)]
+        for names in (("c", "c"), ("c", "e")):
+            buys = [lot(names[0], "B", 1, None, 3), lot(names[1], "C", 71, None, 2)]
+            rows += [(sales, buys), (sales[:1], buys), (sales, buys[:1])]
+    rows.append(([lot("a"), lot("a", "B", 1, 80, 3, -500), lot("a", "C", 60, 90, 2, -300)], []))
+    return rows

@@ -1,3 +1,4 @@
+import { buildCapitalLotContext } from "./capital-lot-context.js";
 import { sumSafeCents } from "./core/money.js";
 import { taxParamsFor } from "./core/params.js";
 import { type CapitalAcquisition, type CapitalLot, type TaxReturnInput, type TaxReturnInputDraft, TaxYearSchema } from "./core/schemas.js";
@@ -15,7 +16,7 @@ import {
   fixedEquityLot,
   reconcileEquityComp,
 } from "./equity-comp-reconciler.js";
-import { applyWashSaleChains, type WashSaleChainLink, type WashSaleChainResult, withoutLossLots } from "./wash-sale-chains.js";
+import { applyWashSaleChainsWithContext, type WashSaleChainLink, type WashSaleChainResult, withoutLossLots } from "./wash-sale-chains.js";
 
 export interface LotDiffRow {
   rowId: string;
@@ -175,9 +176,10 @@ export function inspectWashSaleChains(
   capitalAcquisitions: readonly CapitalAcquisition[],
   excludesSpouse = false,
 ): WashSaleChainResult {
-  const chain = applyWashSaleChains(capitalLots, capitalAcquisitions);
+  const context = buildCapitalLotContext(capitalLots, capitalAcquisitions);
+  const chain = applyWashSaleChainsWithContext(context);
   if (!excludesSpouse) return chain;
-  return withoutLossLots(chain, new Set(capitalLots.filter((lot) => lot.owner === "spouse").map((lot) => lot.id)));
+  return withoutLossLots(chain, new Set(context.rawLots.filter((lot) => lot.owner === "spouse").map((lot) => lot.id)));
 }
 
 export function groupWashSaleLinksBySecurity(links: readonly WashSaleChainLink[]): Array<[string, WashSaleChainLink[]]> {

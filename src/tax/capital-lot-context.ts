@@ -134,10 +134,24 @@ function buildSecurityGroups(
   return result;
 }
 
+function withOwnIds<T extends { id: string }>(records: readonly T[]): readonly T[] {
+  const given = new Set(records.map((record) => record.id));
+  if (given.size === records.length) return records;
+  const copies = new Map<string, number>();
+  return records.map((record) => {
+    let copy = (copies.get(record.id) ?? 0) + 1;
+    while (copy > 1 && given.has(`${record.id}#${copy}`)) copy++;
+    copies.set(record.id, copy);
+    return copy === 1 ? record : { ...record, id: `${record.id}#${copy}` };
+  });
+}
+
 export function buildCapitalLotContext(
-  rawLots: readonly CapitalLot[],
-  rawAcquisitions: readonly CapitalAcquisition[] = [],
+  givenLots: readonly CapitalLot[],
+  givenAcquisitions: readonly CapitalAcquisition[] = [],
 ): CapitalLotContext {
+  const rawLots = withOwnIds(givenLots);
+  const rawAcquisitions = withOwnIds(givenAcquisitions);
   const lots: ParsedCapitalLot[] = new Array(rawLots.length);
   const acquisitions: ParsedCapitalAcquisition[] = new Array(rawAcquisitions.length);
   const lotIndexById = new Map<string, number>();
@@ -151,7 +165,7 @@ export function buildCapitalLotContext(
   for (let index = 0; index < rawLots.length; index++) {
     const lot = rawLots[index];
     if (lot === undefined) continue;
-    if (!lotIndexById.has(lot.id)) lotIndexById.set(lot.id, index);
+    lotIndexById.set(lot.id, index);
     const { accountKey, ledgerAccountKey } = parseAccountKeys(lot);
     const parsed: ParsedCapitalLot = {
       lot,

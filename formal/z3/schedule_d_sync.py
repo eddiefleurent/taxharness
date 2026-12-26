@@ -5,6 +5,7 @@ from __future__ import annotations
 from z3 import And, Bool, BoolVal, If, Ints, IntVal, Not, Sum
 
 import wash_matching_sync
+from capital_assets_sync_common import own_ids
 from common import _line_signed, concrete_values, expect_counterexample, prove
 from form_8949_adjustments import form_8949_adjustments_expected
 from pass_through_gains import pass_through_gains_expected, section_1231_netting
@@ -167,7 +168,7 @@ def summary_expected(case):
 def owners_expected(case):
     found = wash_matching_sync.expected({"ledger": False, **{key: case[key] for key in ("lots", "buys", "roll") if key in case}})
     separate = not case["joint"]
-    spouse = {lot["id"] for lot in case["lots"] if lot["owner"] == "spouse"}
+    spouse = {lot["id"] for lot in own_ids(case["lots"]) if lot["owner"] == "spouse"}
     links = found["summary"]["links"] if found["summary"] else []
     later = found["summary"]["deferred"] if found["summary"] else []
 

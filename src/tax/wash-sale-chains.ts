@@ -332,10 +332,10 @@ export function withWashSaleChains<T extends ChainInput>(
   context?: CapitalLotContext,
 ): { input: T; chain: WashSaleChainResult; context: CapitalLotContext } {
   const deferred = priorDeferredWash(input);
-  const rolled = deferred.length ? applyWashSaleRollover(input.capitalLots, deferred) : undefined;
+  const given = context ?? buildCapitalLotContext(input.capitalLots, input.capitalAcquisitions);
+  const rolled = deferred.length ? applyWashSaleRollover(given.rawLots, deferred) : undefined;
   const changed = Boolean(rolled?.applied.length);
-  const lots = changed && rolled ? rolled.lots : input.capitalLots;
-  const effective = context && !changed ? context : buildCapitalLotContext(lots, input.capitalAcquisitions);
+  const effective = changed && rolled ? buildCapitalLotContext(rolled.lots, given.rawAcquisitions) : given;
   const chain = applyWashSaleChainsWithContext(effective);
   if (rolled) {
     const { lots: _lots, ...summary } = rolled;
