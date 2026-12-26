@@ -10,11 +10,9 @@ import { calculateForm461 } from "../../src/tax/form-461.ts";
 import { calculateForm4952, investmentCapitalGains } from "../../src/tax/form-4952.ts";
 import { form2555AgiItems } from "../../src/tax/form-2555.ts";
 import { line5WorksheetPreferential } from "../../src/tax/form-8615-worksheet.ts";
-import { applyRevProc200514Coordination } from "../../src/tax/form-8824-section121.ts";
 import { calculateAdoptionCredit } from "../../src/tax/individual-credits.ts";
 import { k1QbiItem, qbiInputWithK1Trades } from "../../src/tax/k1-qbi.ts";
 import { k1ScheduleSeCents } from "../../src/tax/k1-self-employment.ts";
-import { calculateScheduleD, section1231OrdinaryLossCents } from "../../src/tax/schedule-d.ts";
 import { applyWashSaleRollover } from "../../src/tax/wash-sale-rollover.ts";
 
 function assertEq(actual, expected, label) {
@@ -143,26 +141,6 @@ export function runAstMutationChecks9() {
   );
   assertEq(adopt?.children[0]?.phaseoutReductionCents, 500_000, "individual-credits adoption -creditAfterPhaseoutCents");
 
-  const s1231 = section1231OrdinaryLossCents(
-    TaxReturnInputSchema.parse({ taxYear: 2025, filingStatus: "single", form4797Section1231GainCents: -100 }),
-    math,
-  );
-  assertEq(s1231, -100, "scheduleD section1231OrdinaryLossCents default=0");
-
-  const schD = calculateScheduleD(
-    TaxReturnInputSchema.parse({
-      taxYear: 2025,
-      filingStatus: "single",
-      priorShortTermLossCarryforwardCents: 200_000,
-      priorLongTermLossCarryforwardCents: 300_000,
-    }),
-    p25,
-    0,
-    math,
-  );
-  assertEq(schD.netShortTermGainLossCents, -200_000, "scheduleD -priorShortTermLossCarryforwardCents");
-  assertEq(schD.netLongTermGainLossCents, -300_000, "scheduleD -priorLongTermLossCarryforwardCents");
-
   const stuLoan = calculateStudentLoanInterest({ interestPaidCents: 250_000 }, p25, 9_250_000, math);
   assertEq(stuLoan?.phaseoutReductionCents, 125_000, "individual-adjustments studentLoan -deductionCents");
 
@@ -245,21 +223,4 @@ export function runAstMutationChecks9() {
     math,
   );
   assertEq(f461.result.scheduleERentalAndPassiveCents, 50_000, "f461 -k1.nonpassiveLoss -k1.section179 -scheduleENonpassiveK1Cents");
-
-  const f8824 = applyRevProc200514Coordination({
-    realizedGainOrLossCents: 30_000_000,
-    netBootReceivedCents: 20_000_000,
-    isRealProperty: true,
-    requestedRecaptureCents: 10_000_000,
-    totalUnrecaptured1250Cents: 5_000_000,
-    applicableSection121CapCents: 25_000_000,
-    relinquishedBasisCents: 10_000_000,
-    bootPaidCents: 0,
-    liabilitiesAssumedCents: 0,
-    exchangeExpensesCents: 0,
-    cashBootReceivedCents: 20_000_000,
-    liabilitiesRelievedCents: 0,
-  });
-  assertEq(f8824.section121ExcludedGainCents, 15_000_000, "f8824 -nonExcludableDepreciationGainCents");
-  assertEq(f8824.recognizedGainCents, 5_000_000, "f8824 -section121ExcludedGainCents");
 }

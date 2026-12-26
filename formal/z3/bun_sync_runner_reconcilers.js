@@ -13,7 +13,7 @@ import { fixedEquityLot, reconcileEquityComp } from "../../src/tax/equity-comp-r
 import { reconcileForm1099DA } from "../../src/tax/form-1099-da-reconcile.ts";
 import { applyScheduleEDepreciation } from "../../src/tax/form-8582-depreciation.ts";
 import { mergeForm8863 } from "../../src/tax/form-8863-merge.ts";
-import { allocateForm8949Lots } from "../../src/tax/form-8949-allocation.ts";
+import { allocateForm8949Lots, exactLotColumns, partitionForm8949, roundColumnTotals, sumColumns } from "../../src/tax/form-8949-allocation.ts";
 import { applyWashSaleChains } from "../../src/tax/wash-sale-chains.ts";
 import { analyzeCrossAccountWashSales } from "../../src/tax/wash-sale-ledger.ts";
 import { runRollover } from "./bun_sync_runner_rollover.js";
@@ -202,14 +202,22 @@ export function runReconcilers(extraForms) {
     return { shortfallCents: rec.w2ShortfallCents.rsu };
   });
 
+  const form8949Pages = (c) => {
+    const lots = [["short", true], ["long", false]].flatMap(([term, covered]) =>
+      Array.from({ length: c[term] }, (_, idx) => ({ id: `${term}-${idx}`, source: "1099-b", broker: "B", description: "D", term, covered, proceedsCents: 100 * (idx + 1), costBasisCents: 50 })));
+    const out = partitionForm8949(TaxReturnInputSchema.parse({ taxYear: 2025, filingStatus: "single", capitalLots: lots }), c.mode);
+    const page = ({ box, entries, totals }) => ({ box, lots: entries.map((entry) => Number(entry.lot.id.split("-")[1])), proceedsCents: totals.proceedsCents });
+    return { overflow: out.overflow, short: out.short.map(page), long: out.long.map(page) };
+  };
   const form8949Allocation = (extraForms.form8949Allocation ?? []).map((c) => {
+    if (!c.lots) return form8949Pages(c);
     const lots = c.lots.map((l, idx) => ({
       id: `l-${idx}`, source: "1099-b", broker: "Schwab", description: "ACME", symbol: "ACME",
       term: "short", covered: true, proceedsCents: l.proceedsCents, costBasisCents: l.costBasisCents,
       washSaleDisallowedCents: 0, adjustmentCents: l.adjustmentCents, adjustmentCode: "B",
     }));
     const rows = allocateForm8949Lots(lots, c.mode).map((entry) => entry.amount);
-    return { rows };
+    return { rows, totals: roundColumnTotals(sumColumns(lots.map(exactLotColumns)), c.mode) };
   });
 
   const pipelineCrossfoot = (extraForms.pipelineCrossfoot ?? []).map((c) => {

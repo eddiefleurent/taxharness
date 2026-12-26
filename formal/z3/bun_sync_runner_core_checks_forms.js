@@ -3,7 +3,6 @@ import { TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
 import { disabilityPensionEarnedIncomeCents, disabilityPensionReview } from "../../src/tax/disability-retirement.ts";
 import { basketVintages } from "../../src/tax/form-1116-vintages.ts";
 import { mergeForm8863 } from "../../src/tax/form-8863-merge.ts";
-import { allocateForm8949Lots, partitionForm8949 } from "../../src/tax/form-8949-allocation.ts";
 import { form8949Box } from "../../src/tax/form-8949-boxes.ts";
 import { nonJointSpouseWarnings } from "../../src/tax/non-joint-spouse-guards.ts";
 import { expectEq } from "./bun_sync_runner_core_checks_helpers.js";
@@ -286,7 +285,7 @@ export function runCoreFormChecks(input, { math, p2025s, p2025mfj, p2025mfs }) {
     );
   }
 
-  // form-8949-allocation.ts & form-8949-boxes.ts
+  // form-8949-boxes.ts
   if ((input.extraForms?.form8949Allocation?.length ?? 0) > 0) {
     const mkLot = (i, overrides = {}) => ({
       id: `l-${i}`,
@@ -319,22 +318,6 @@ export function runCoreFormChecks(input, { math, p2025s, p2025mfj, p2025mfs }) {
     for (const [ov, expectedBox] of boxCases) {
       expectEq(form8949Box(mkLot(0, ov)), expectedBox, `form8949Box ${expectedBox}`);
     }
-    expectEq(allocateForm8949Lots([mkLot(0)], "cents").length, 1, "alloc8949 single lot");
-    const p11 = partitionForm8949(
-      TaxReturnInputSchema.parse({ taxYear: 2025, filingStatus: "single", roundingMode: "cents", capitalLots: Array.from({ length: 11 }, (_, i) => mkLot(i)) }),
-      "cents",
-    );
-    expectEq(p11.overflow.length, 0, "partition8949 11 rows no overflow");
-    expectEq(p11.short.length, 1, "partition8949 11 rows 1 page");
-    expectEq(p11.short[0].entries.length, 11, "partition8949 11 rows all on page 1");
-    const p12 = partitionForm8949(
-      TaxReturnInputSchema.parse({ taxYear: 2025, filingStatus: "single", roundingMode: "cents", capitalLots: Array.from({ length: 12 }, (_, i) => mkLot(i)) }),
-      "cents",
-    );
-    expectEq(p12.overflow.length, 1, "partition8949 12 rows overflows");
-    expectEq(p12.short.length, 2, "partition8949 12 rows 2 pages");
-    expectEq(p12.short[0].entries.length, 11, "partition8949 page 1 has 11");
-    expectEq(p12.short[1].entries.length, 1, "partition8949 page 2 has 1");
   }
 
   // form-1116-vintages.ts

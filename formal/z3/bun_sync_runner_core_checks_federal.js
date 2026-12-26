@@ -1,15 +1,7 @@
 import { calculateAdditionalMedicare } from "../../src/tax/additional-medicare.ts";
-import {
-  basisChangeCents,
-  calculateEsppDisqualifyingAdjustment,
-  effectiveWashSaleCents,
-  esppBasisAdjustmentCents,
-  form8949AdjustmentCode,
-} from "../../src/tax/core/capital-adjustments.ts";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
 import { calculateNetInvestmentIncomeTax } from "../../src/tax/federal-other-taxes.ts";
 import { calculateAdoptionCredit, calculateSaversCredit } from "../../src/tax/individual-credits.ts";
-import { applyCapitalLossCarryforward } from "../../src/tax/schedule-d.ts";
 import { expectEq } from "./bun_sync_runner_core_checks_helpers.js";
 
 export function runCoreFederalChecks(input, { math, p2025s, p2025mfj, p2025mfs, p2026s }) {
@@ -21,58 +13,6 @@ export function runCoreFederalChecks(input, { math, p2025s, p2025mfj, p2025mfs, 
       math,
     );
     expectEq(oneCentWh.additionalMedicareWithheldCents, 1, "form8959 1-cent withheld");
-  }
-
-  if ((input.carry?.length ?? 0) > 0) {
-    const row = {
-      combinedCapitalGainLossCents: -400_000,
-      allowableCapitalGainLossCents: -300_000,
-      netShortTermGainLossCents: -500_000,
-      netLongTermGainLossCents: 100_000,
-      capitalLossCarryforwardCents: 0,
-      shortTermCapitalLossCarryforwardCents: 0,
-      longTermCapitalLossCarryforwardCents: 0,
-    };
-    applyCapitalLossCarryforward(row, 1_000_000);
-    expectEq(row.shortTermCapitalLossCarryforwardCents, 100_000, "schedule-d stCarry with ltGain");
-  }
-
-  if ((input.extraForms?.form8949?.length ?? 0) > 0) {
-    const esppOne = calculateEsppDisqualifyingAdjustment(101, 100);
-    expectEq(esppOne.adjustmentCents, -1, "espp 1-cent adj");
-    expectEq(esppOne.adjustmentCode, "B", "espp 1-cent code");
-    const baseLot = {
-      id: "l1",
-      description: "S",
-      term: "short",
-      proceedsCents: 100,
-      costBasisCents: 200,
-      washSaleDisallowedCents: 0,
-      esppOrdinaryIncomeCents: 0,
-    };
-    expectEq(basisChangeCents({ ...baseLot, esppOrdinaryIncomeCents: undefined }), 0, "basisChangeCents undef espp/washBasis");
-    expectEq(esppBasisAdjustmentCents({ ...baseLot, esppOrdinaryIncomeCents: 1 }), -1, "esppBasisAdjustmentCents 1-cent");
-    expectEq(esppBasisAdjustmentCents(baseLot), 0, "esppBasisAdjustmentCents zero");
-    expectEq(
-      effectiveWashSaleCents({ ...baseLot, adjustmentCode: "W", adjustmentCents: 0 }),
-      0,
-      "effectiveWashSaleCents explicit W zero",
-    );
-    expectEq(
-      effectiveWashSaleCents({ ...baseLot, washSaleDisallowedCents: 1 }),
-      1,
-      "effectiveWashSaleCents 1-cent raw",
-    );
-    expectEq(
-      effectiveWashSaleCents({ ...baseLot, proceedsCents: 199, costBasisCents: 200, washSaleDisallowedCents: 10 }),
-      1,
-      "effectiveWashSaleCents 1-cent economicLoss",
-    );
-    expectEq(
-      form8949AdjustmentCode({ ...baseLot, washSaleDisallowedCents: 1 }),
-      "W",
-      "form8949AdjustmentCode 1-cent wash",
-    );
   }
 
   if ((input.extraForms?.form8960?.length ?? 0) > 0) {

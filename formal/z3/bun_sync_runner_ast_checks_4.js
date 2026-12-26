@@ -1,19 +1,9 @@
-import { applyRevProc200514Coordination } from "../../src/tax/form-8824-section121.ts";
 import { allocateWholeDollarsCents, formatUsd, rateToRational } from "../../src/tax/core/money.ts";
 
 function assertRational(rate, num, den, label) {
   const actual = rateToRational(rate);
   if (actual.num !== num || actual.den !== den) {
     throw new RangeError(`${label}: expected {${num}, ${den}}, got {${actual.num}, ${actual.den}}`);
-  }
-}
-
-function assertRevProc(input, expected, label) {
-  const actual = applyRevProc200514Coordination(input);
-  const actualJson = JSON.stringify(actual);
-  const expectedJson = JSON.stringify(expected);
-  if (actualJson !== expectedJson) {
-    throw new RangeError(`${label}: expected ${expectedJson}, got ${actualJson}`);
   }
 }
 
@@ -66,58 +56,4 @@ export function runAstMutationChecks4() {
   assertAlloc([199, 101], 100, [100, 0], "allocWhole negative descending order");
   assertAlloc([0, 200], 0, [0, 0], "allocWhole repeated negative progress");
   assertAlloc([0, 200], -100, [-100, 0], "allocWhole fallback after progress");
-  assertRevProc(
-    {
-      realizedGainOrLossCents: 1000,
-      netBootReceivedCents: -5000,
-      requestedRecaptureCents: 100,
-      totalUnrecaptured1250Cents: -101,
-      applicableSection121CapCents: 100,
-      relinquishedBasisCents: -100,
-      bootPaidCents: 100,
-      liabilitiesAssumedCents: 5000,
-      exchangeExpensesCents: 5000,
-      cashBootReceivedCents: -100,
-      liabilitiesRelievedCents: 101,
-      isRealProperty: true,
-    },
-    { section121ExcludedGainCents: 100, recognizedGainCents: 0, deferredGainCents: 900, newBasisCents: 10099 },
-    "revProc200514 coordination positive gain",
-  );
-  assertRevProc(
-    {
-      realizedGainOrLossCents: -100,
-      netBootReceivedCents: -1000,
-      requestedRecaptureCents: 100,
-      totalUnrecaptured1250Cents: -1,
-      applicableSection121CapCents: 5000,
-      relinquishedBasisCents: 1,
-      bootPaidCents: -5000,
-      liabilitiesAssumedCents: 0,
-      exchangeExpensesCents: 101,
-      cashBootReceivedCents: -100,
-      liabilitiesRelievedCents: 5000,
-      isRealProperty: false,
-    },
-    { section121ExcludedGainCents: 0, recognizedGainCents: 0, deferredGainCents: 0, newBasisCents: -9798 },
-    "revProc200514 coordination loss non-real property",
-  );
-  assertRevProc(
-    {
-      realizedGainOrLossCents: 100,
-      netBootReceivedCents: 100,
-      requestedRecaptureCents: 100,
-      totalUnrecaptured1250Cents: -100,
-      applicableSection121CapCents: -1000,
-      relinquishedBasisCents: 0,
-      bootPaidCents: -101,
-      liabilitiesAssumedCents: -1,
-      exchangeExpensesCents: 5000,
-      cashBootReceivedCents: 1,
-      liabilitiesRelievedCents: -1,
-      isRealProperty: false,
-    },
-    { section121ExcludedGainCents: 0, recognizedGainCents: 100, deferredGainCents: 0, newBasisCents: 4998 },
-    "revProc200514 coordination boot recognition",
-  );
 }

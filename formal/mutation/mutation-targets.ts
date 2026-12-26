@@ -241,7 +241,7 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
     },
   },
   { rel: "src/tax/core/capital-adjustments.ts", slice: ["extraForms.form8949"] },
-  { rel: "src/tax/schedule-d.ts", slice: ["carry"] },
+  { rel: "src/tax/schedule-d.ts", slice: ["carry", "extraForms.scheduleDNetting"] },
   { rel: "src/tax/core/line-math.ts", slice: ["tapers", "worksheets.scheduleA"] },
   {
     rel: "src/tax/core/money.ts",

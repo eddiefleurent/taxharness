@@ -103,6 +103,8 @@ def loss_amendment_extra_cases() -> dict[str, list[dict]]:
             {"description": "Same", "proceedsCents": 100_000, "costBasisCents": 3_100_000, "term": "long"},
             {"description": "Same", "proceedsCents": 500_000, "costBasisCents": 3_500_000, "term": "long"},
         ]),
+        *(dict(year=2025, status="single", mode="cents", losses=[{"description": f"{name}-{term}", "proceedsCents": 0, "costBasisCents": 4_000_000, "term": term} for name, term in order])
+          for order in ((("Z", "long"), ("A", "short")), (("A", "short"), ("Z", "long")))),
     ])
 
     for mode in ROUNDING_MODES:

@@ -6,6 +6,7 @@ import { reconcileForm1099DA } from "../../src/tax/form-1099-da-reconcile.ts";
 import { calculateHomeSaleExclusion } from "../../src/tax/home-sale-exclusion.ts";
 import { applyOpportunityZones, opportunityZoneDeadlineWarnings } from "../../src/tax/opportunity-zones.ts";
 import { applyQsbsToLots } from "../../src/tax/qsbs.ts";
+import { run as scheduleDNetting } from "./schedule_d_sync.js";
 
 function usdCents(message) {
   return [...message.matchAll(/\$([\d,]+)\.(\d\d)/g)].map(([, d, c]) => Number(`${d.replaceAll(",", "")}${c}`));
@@ -209,6 +210,7 @@ const EVALUATORS = {
   form1099DaReconcile: evalReconcile,
   capitalLotContext: evalLotContext,
   walletBasis: replayWalletBasis,
+  scheduleDNetting,
 };
 
 export function runCapitalAssetsSync(extraForms) {

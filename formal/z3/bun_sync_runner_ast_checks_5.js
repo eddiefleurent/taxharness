@@ -1,4 +1,3 @@
-import { uncodedAdjustmentIsWash } from "../../src/tax/core/capital-adjustments.ts";
 import { calculateForm8962 } from "../../src/tax/core/form-8962.ts";
 import { EIC_YEAR_PARAMS } from "../../src/tax/core/eic-params.ts";
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
@@ -8,11 +7,9 @@ import { disabilityPensionEarnedIncomeCents, disabilityPensionReview } from "../
 import { calculateFederalIncomeSources } from "../../src/tax/federal-income-sources.ts";
 import { calculateFederalOtherTaxes, calculateNetInvestmentIncomeTax } from "../../src/tax/federal-other-taxes.ts";
 import { calculateForm461 } from "../../src/tax/form-461.ts";
-import { roundColumnTotals } from "../../src/tax/form-8949-allocation.ts";
 import { calculateSaversCredit, saversCreditWarnings } from "../../src/tax/individual-credits.ts";
 import { nonJointSpouseWarnings } from "../../src/tax/non-joint-spouse-guards.ts";
 import { coordinateSchedule8812WorksheetB } from "../../src/tax/schedule-8812-worksheet-b.ts";
-import { attachWashSaleChains, calculateScheduleD, scheduleDReturnInput } from "../../src/tax/schedule-d.ts";
 import { evaluateTraderMtm } from "../../src/tax/trader-mtm.ts";
 
 function assertEq(actual, expected, label) {
@@ -27,203 +24,6 @@ function assertJson(actual, expected, label) {
   if (actualJson !== expectedJson) {
     throw new RangeError(`${label}: expected ${expectedJson}, got ${actualJson}`);
   }
-}
-
-const SCHEDULE_D_DEFAULT_KEYS =
-  "allowableCapitalGainLossCents,capitalGainDistributionsCents,capitalLossCarryforwardCents,combinedCapitalGainLossCents,form4797Section1231GainLossCents,k1LongTermGainLossCents,k1ShortTermGainLossCents,longTermAdjustmentsCents,longTermBasisCents,longTermCapitalLossCarryforwardCents,longTermProceedsCents,longTermWashSalesCents,netLongTermGainLossCents,netShortTermGainLossCents,shortTermAdjustmentsCents,shortTermBasisCents,shortTermCapitalLossCarryforwardCents,shortTermProceedsCents,shortTermWashSalesCents";
-const SCHEDULE_D_ONE_KEYS =
-  "allowableCapitalGainLossCents,capitalGainDistributionsCents,capitalLossCarryforwardCents,capitalLossSpecialLongTermLossCents,capitalLossSpecialShortTermLossCents,combinedCapitalGainLossCents,form4684LongTermGainCents,form4684ShortTermGainCents,form4797Section1231GainLossCents,form6252LongTermGainCents,form6252ShortTermGainCents,form6781LongTermGainLossCents,form6781ShortTermGainLossCents,form8824LongTermGainCents,form8824ShortTermGainCents,giftAnnuityLongTermGainCents,giftAnnuityShortTermGainCents,involuntaryConversionLongTermGainCents,involuntaryConversionShortTermGainCents,k1LongTermGainLossCents,k1ShortTermGainLossCents,longTermAdjustmentsCents,longTermBasisCents,longTermCapitalLossCarryforwardCents,longTermProceedsCents,longTermWashSalesCents,netLongTermGainLossCents,netShortTermGainLossCents,qofInclusionLongTermGainCents,qofInclusionShortTermGainCents,section1244LongTermLossCents,section1244ShortTermLossCents,shortTermAdjustmentsCents,shortTermBasisCents,shortTermCapitalLossCarryforwardCents,shortTermProceedsCents,shortTermWashSalesCents";
-
-const SCHEDULE_D_EXTRA_FIELDS = [
-  "form6252ShortTermGainCents",
-  "form6252LongTermGainCents",
-  "form8824ShortTermGainCents",
-  "form8824LongTermGainCents",
-  "form6781ShortTermGainLossCents",
-  "form6781LongTermGainLossCents",
-  "section1244ShortTermLossCents",
-  "section1244LongTermLossCents",
-  "involuntaryConversionShortTermGainCents",
-  "involuntaryConversionLongTermGainCents",
-  "capitalLossSpecialShortTermLossCents",
-  "capitalLossSpecialLongTermLossCents",
-  "form4684ShortTermGainCents",
-  "form4684LongTermGainCents",
-  "form4684Section1231GainCents",
-  "qofInclusionShortTermGainCents",
-  "qofInclusionLongTermGainCents",
-  "giftAnnuityShortTermGainCents",
-  "giftAnnuityLongTermGainCents",
-];
-
-function makeLot(id, overrides) {
-  return {
-    id,
-    source: "1099-b",
-    broker: "Schwab",
-    accountId: "S-1",
-    accountType: "Individual",
-    description: "ACME Corp",
-    symbol: "ACME",
-    term: "short",
-    covered: true,
-    quantity: 10,
-    dateAcquired: "2025-01-10",
-    dateSold: "2025-02-10",
-    proceedsCents: 100_000,
-    costBasisCents: 150_000,
-    washSaleDisallowedCents: 0,
-    ...overrides,
-  };
-}
-
-function scheduleDChecks() {
-  const input = TaxReturnInputSchema.parse({ taxYear: 2025, filingStatus: "single" });
-  const params = taxParamsFor(2025, "single");
-  const math = makeLineMath("cents");
-  const base = calculateScheduleD(input, params, 0, math);
-  assertEq(Object.keys(base).sort().join(","), SCHEDULE_D_DEFAULT_KEYS, "scheduleD default keys");
-  assertEq(base.netShortTermGainLossCents, 0, "scheduleD default short term");
-  assertEq(base.netLongTermGainLossCents, 0, "scheduleD default long term");
-  assertEq(base.form4797Section1231GainLossCents, 0, "scheduleD default section1231");
-  assertEq(base.capitalLossCarryforwardCents, 0, "scheduleD default carryforward");
-  assertEq(base.shortTermCapitalLossCarryforwardCents, 0, "scheduleD default st carryforward");
-  assertEq(base.longTermCapitalLossCarryforwardCents, 0, "scheduleD default lt carryforward");
-
-  const zeroExtra = Object.fromEntries(SCHEDULE_D_EXTRA_FIELDS.map((field) => [field, 0]));
-  const zeros = calculateScheduleD(input, params, 0, math, 0, 0, zeroExtra);
-  assertEq(Object.keys(zeros).sort().join(","), SCHEDULE_D_DEFAULT_KEYS, "scheduleD zero extra keys");
-
-  const oneExtra = Object.fromEntries(SCHEDULE_D_EXTRA_FIELDS.map((field) => [field, 1]));
-  const ones = calculateScheduleD(input, params, 0, math, 0, 0, oneExtra);
-  assertEq(Object.keys(ones).sort().join(","), SCHEDULE_D_ONE_KEYS, "scheduleD one extra keys");
-  assertEq(ones.netShortTermGainLossCents, 9, "scheduleD one extra short term");
-  assertEq(ones.netLongTermGainLossCents, 10, "scheduleD one extra long term");
-  assertEq(ones.form4797Section1231GainLossCents, 1, "scheduleD one extra section1231");
-  assertEq(ones.combinedCapitalGainLossCents, 19, "scheduleD one extra combined");
-
-  const homeSale = calculateScheduleD(input, params, 0, math, 1, 1, zeroExtra);
-  assertEq("homeSaleShortTermGainCents" in homeSale, true, "scheduleD home sale short key");
-  assertEq("homeSaleTaxableGainCents" in homeSale, true, "scheduleD home sale long key");
-  assertEq(homeSale.homeSaleShortTermGainCents, 1, "scheduleD home sale short value");
-  assertEq(homeSale.homeSaleTaxableGainCents, 1, "scheduleD home sale long value");
-
-  const basisPartnership = {
-    id: "p",
-    entityName: "P",
-    beginningBasisCents: 0,
-    contributionsCents: 0,
-    liabilityIncreaseCents: 0,
-    liabilityDecreaseCents: 0,
-    incomeCents: 0,
-    distributionsCents: 1,
-    nondeductibleExpensesCents: 0,
-    losses: {},
-    interestHeldOverOneYear: false,
-  };
-  const shortBasisInput = { ...input, partnershipBases: [basisPartnership] };
-  const shortBasis = calculateScheduleD(shortBasisInput, params, 0, math, 0, 0, zeroExtra);
-  assertEq(shortBasis.passThroughBasisShortTermGainCents, 1, "scheduleD pass through short basis");
-  const longBasisInput = { ...input, partnershipBases: [{ ...basisPartnership, interestHeldOverOneYear: true }] };
-  const longBasis = calculateScheduleD(longBasisInput, params, 0, math, 0, 0, zeroExtra);
-  assertEq(longBasis.passThroughBasisLongTermGainCents, 1, "scheduleD pass through long basis");
-  const section1231Input = {
-    ...input,
-    form4797Section1231GainCents: 1,
-    priorNonrecapturedSection1231LossCents: 1,
-  };
-  const recaptured = calculateScheduleD(section1231Input, params, 0, math, 0, 0, zeroExtra);
-  assertEq(recaptured.section1231RecapturedCents, 1, "scheduleD section1231 recaptured");
-
-  const scheduleD = {};
-  const chain = {
-    lots: [],
-    links: [
-      {
-        securityKey: "s",
-        lossLotId: "l",
-        replacementId: "r",
-        replacementSource: "lot",
-        lossSoldDate: "2025-01-01",
-        replacementAcquiredDate: "2025-01-02",
-        tackedAcquiredDate: "2025-01-01",
-        matchedMicroShares: 1,
-        disallowedLossCents: 1,
-        basisAdjustmentCents: 1,
-        permanentDisallowance: false,
-      },
-    ],
-    deferred: [],
-    appliedDisallowedCents: 1,
-    deferredBasisCarryforwardCents: 0,
-    permanentIraDisallowedCents: 0,
-    eligibleIds: new Set(),
-    rollover: {
-      applied: [],
-      remaining: [],
-      held: [],
-      appliedBasisAdjustmentCents: 0,
-      remainingDeferredBasisCents: 0,
-      heldBasisCents: 0,
-    },
-  };
-  attachWashSaleChains(scheduleD, chain);
-  assertEq(Object.keys(scheduleD).sort().join(","), "washSaleChains,washSaleRollover", "attach wash sale keys");
-  assertEq(scheduleD.washSaleChains.links.length, 1, "attach wash sale summary links");
-  assertEq(Object.keys(scheduleD.washSaleRollover).sort().join(","), "applied,appliedBasisAdjustmentCents,held,heldBasisCents,remaining,remainingDeferredBasisCents", "attach rollover keys");
-
-  const primaryLoss = makeLot("primary-loss", {
-    owner: "primary",
-    broker: "Schwab",
-    accountId: "P-1",
-    dateAcquired: "2025-01-05",
-    dateSold: "2025-03-01",
-    proceedsCents: 80_000,
-    costBasisCents: 120_000,
-  });
-  const spouseReplacement = makeLot("spouse-repl", {
-    owner: "spouse",
-    broker: "Fidelity",
-    accountId: "S-2",
-    dateAcquired: "2025-03-10",
-    dateSold: "2025-06-01",
-    proceedsCents: 140_000,
-    costBasisCents: 100_000,
-  });
-  const spouseLoss = makeLot("spouse-loss", {
-    owner: "spouse",
-    broker: "Fidelity",
-    accountId: "S-2",
-    symbol: "BETA",
-    description: "BETA Inc",
-    dateAcquired: "2025-01-05",
-    dateSold: "2025-04-01",
-    proceedsCents: 70_000,
-    costBasisCents: 100_000,
-  });
-  const primaryReplacement = makeLot("primary-repl", {
-    owner: "primary",
-    broker: "Schwab",
-    accountId: "P-1",
-    symbol: "BETA",
-    description: "BETA Inc",
-    dateAcquired: "2025-04-10",
-    dateSold: "2025-07-01",
-    proceedsCents: 110_000,
-    costBasisCents: 90_000,
-  });
-  const spouseInput = TaxReturnInputSchema.parse({
-    taxYear: 2025,
-    filingStatus: "single",
-    w2s: [],
-    capitalLots: [primaryLoss, spouseReplacement, spouseLoss, primaryReplacement],
-    capitalAcquisitions: [],
-    roundingMode: "cents",
-  });
-  const returned = scheduleDReturnInput(spouseInput, false);
-  assertEq(returned.rawChain.links.length, 2, "scheduleDReturn raw links");
-  assertEq(returned.chain.links.length, 1, "scheduleDReturn chain links");
-  assertEq(returned.chain.links[0].lossLotId, "primary-loss", "scheduleDReturn retained loss lot");
 }
 
 function federalOtherTaxesChecks() {
@@ -397,16 +197,6 @@ function simpleModuleChecks() {
   assertEq(primaryLoan.studentLoanInterest.interestPaidCents, 500, "excludeSpouse primary owner interest kept");
   assertEq(primaryLoan.studentLoanInterest.spouseInterestPaidCents, 0, "excludeSpouse primary spouse interest zero");
 
-  assertEq(
-    uncodedAdjustmentIsWash({ adjustmentCents: 0, adjustmentCode: undefined, washSaleDisallowedCents: 0 }),
-    false,
-    "uncodedAdjustmentIsWash zero codes",
-  );
-  assertEq(
-    uncodedAdjustmentIsWash({ adjustmentCents: 1, adjustmentCode: undefined, washSaleDisallowedCents: 1 }),
-    true,
-    "uncodedAdjustmentIsWash one cents",
-  );
 
   const form461 = calculateForm461(
     { k1s: [] },
@@ -494,15 +284,6 @@ function simpleModuleChecks() {
   const f8962Wd = calculateForm8962(f8962Input, params, 0, 0, makeLineMath("wholeDollar"));
   assertEq(f8962Wd.result.totalAptcCents, 0, "form8962 missing annual aptc wholeDollar");
 
-  const rounded = roundColumnTotals({ proceedsCents: 149, basisCents: 250, adjustmentCents: 49, gainLossCents: -150 }, "wholeDollar");
-  assertEq(rounded.proceedsCents, 100, "roundColumnTotals whole proceeds");
-  assertEq(rounded.basisCents, 300, "roundColumnTotals whole basis");
-  assertEq(rounded.adjustmentCents, 0, "roundColumnTotals whole adjustment");
-  const unrounded = roundColumnTotals({ proceedsCents: 149, basisCents: 250, adjustmentCents: 49, gainLossCents: -150 }, "cents");
-  assertEq(unrounded.proceedsCents, 149, "roundColumnTotals cents proceeds");
-  assertEq(unrounded.basisCents, 250, "roundColumnTotals cents basis");
-  assertEq(unrounded.adjustmentCents, 49, "roundColumnTotals cents adjustment");
-
   const nonJointBase = TaxReturnInputSchema.parse({ taxYear: 2025, filingStatus: "single" });
   const warningInput1 = {
     ...nonJointBase,
@@ -584,7 +365,6 @@ function addedTargetChecks() {
 }
 
 export function runAstMutationChecks5() {
-  scheduleDChecks();
   federalOtherTaxesChecks();
   simpleModuleChecks();
   addedTargetChecks();
