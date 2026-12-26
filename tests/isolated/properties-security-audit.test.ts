@@ -28,12 +28,7 @@ describe("Structured import row cap", () => {
             mimeType: (kind === "csv" ? "text/csv" : "application/x-txf") as "text/csv",
             content: body(lines),
           });
-          const run = (docs: ReturnType<typeof doc>[]) =>
-            ingestDocuments(docs, "case-1", 2025, {
-              decisionsConfig: { apiKey: "k" },
-              extractorConfig: { apiKey: "k" },
-              maxStructuredRows: cap,
-            });
+          const run = (docs: ReturnType<typeof doc>[]) => ingestDocuments(docs, "case-1", 2025, { maxStructuredRows: cap });
           const ext = kind === "csv" ? "csv" : "txf";
           const docs = split
             ? [doc(Math.ceil((cap + over) / 2) + 1, `a.${ext}`), doc(Math.ceil((cap + over) / 2) + 1, `b.${ext}`)]

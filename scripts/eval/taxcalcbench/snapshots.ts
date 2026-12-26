@@ -2,12 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { resolveNativePdfModels } from "../../../src/ai/index.js";
-import { ingestDocuments } from "../../../src/pipeline/index.js";
-import { ingestDeps } from "../../../src/server/ingest/index.js";
 import { type TaxReturnInput, TaxReturnInputSchema } from "../../../src/tax/core/schemas.js";
-import { liveTransport } from "./live-transport.js";
-import { householdNamesFromPdf } from "./names.js";
 
 type Pdf = { filename: string; content: Uint8Array };
 const digest = (value: string | Uint8Array) => createHash("sha256").update(value).digest("hex");
@@ -98,37 +93,5 @@ export async function snapshot(
     return { data, fresh: true };
   } finally {
     unlinkSync(lock);
-  }
-}
-
-export async function captureSynthetic(household: string, files: Pdf[], base: TaxReturnInput, priorYearPdf?: Uint8Array) {
-  const allowed = JSON.parse(readFileSync(new URL("./pdf-digests.json", import.meta.url), "utf8"));
-  if (allowed[household] !== pdfDigest(files)) throw new Error("PDFs differ from pinned synthetic fixtures. Upload refused.");
-  const env = process.env;
-  if (!env.OPENROUTER_API_KEY) throw new Error("Missing OpenRouter configuration");
-  const priorPdf = priorYearPdf ?? files.find((file) => file.filename === "1040_2024.pdf")?.content;
-  const { primaryNames, spouseNames } = priorPdf ? await householdNamesFromPdf(priorPdf) : { primaryNames: [], spouseNames: [] };
-  const { taxYear, filingStatus, state } = base;
-  const transport = liveTransport();
-  const deps = ingestDeps(env, { taxYear, filingStatus, state, txfReferenceProfile: "v042", primaryNames, spouseNames }, transport);
-  try {
-    const result = await ingestDocuments(
-      files.map((file, uploadIndex) => ({ ...file, uploadIndex, mimeType: "application/pdf" })),
-      household,
-      taxYear,
-      deps,
-    );
-    transport.check();
-    return {
-      taxInput: result.taxInput,
-      models: resolveNativePdfModels(env),
-      costUsd: result.totalCostUsd,
-      pagesNeedingReview: result.pagesNeedingReview,
-      warnings: result.importWarnings.length,
-      ...(priorPdf ? { priorReturnDigest: digest(priorPdf) } : {}),
-    };
-  } catch {
-    transport.check();
-    throw new Error("Production ingestion failed. No snapshot written.");
   }
 }

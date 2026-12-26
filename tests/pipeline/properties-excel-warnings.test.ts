@@ -177,7 +177,7 @@ describe("Excel 1099 unsupported sheet and formula error warnings", () => {
       ],
       "excel-warnings",
       2025,
-      { decisionsConfig: { apiKey: "" }, extractorConfig: { apiKey: "" } },
+      {},
     );
 
     expect(result.importWarnings).toContainEqual({

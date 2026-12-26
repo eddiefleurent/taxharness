@@ -235,10 +235,10 @@ export function reconcileNativePdfDocuments(
       result.pagesNeedingReview = 1;
       result.audit.needsHumanReview = true;
     };
-    for (const { pageIndex, lot, detail, needsBasis, needsTerm } of kept) {
+    for (const { pageIndex, lot, needsBasis, needsTerm } of kept) {
       const result = byPage.get(pageIndex);
       if (!result) continue;
-      if (!detail && result.audit.detailGate === "deferred_verified") continue;
+
       const kind = lot.source === "crypto" ? "crypto" : "1099_b";
       const batch = (result.nativeRecords ?? []).find((batch) => batch.kind === kind);
       if (batch?.kind === "crypto" || batch?.kind === "1099_b") batch.records.push(lot);

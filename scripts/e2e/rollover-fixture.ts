@@ -22,7 +22,7 @@ export const PRIOR_YEAR_PACKET = {
       form: "Form 1040",
       line: "24",
       amountCents: 120_000,
-      evidence: { page: 2, printedLabel: "Total tax", legibility: "clear", sourceKind: "byok_pdf" },
+      evidence: { page: 2, printedLabel: "Total tax", legibility: "clear", sourceKind: "local_mcp" },
     },
   ],
   warnings: [],

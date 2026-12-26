@@ -28,10 +28,9 @@ import {
   handleHubWorkpaper,
   handleWorkpaperVerify,
 } from "./hub-routes.js";
-import type { IngestServerEnv } from "./ingest/index.js";
 import { respondToIngest } from "./ingest/index.js";
 
-export interface Env extends IngestServerEnv, HubEnv {
+export interface Env extends HubEnv {
   LOAD_OFFICIAL_IRS_TEMPLATE?: (key: OfficialIrsFormKey, taxYear?: number) => Promise<Uint8Array | undefined>;
   LOAD_OFFICIAL_STATE_TEMPLATE?: (
     key: OfficialStateTemplateKey | AmendmentStateTemplateKey,
@@ -73,7 +72,6 @@ export function createApp() {
   app.post("/api/export/txf", handleExportTxf);
   app.post("/api/export/pdf", handleExportPdf);
   app.post("/api/ingest", (c) => handleIngest(c, limits));
-  app.post("/api/filed-packet/extract", handleFiledPacket);
   app.get("/api/hub/workspaces", handleHubList);
   app.post("/api/hub/workspaces", handleHubCreate);
   app.get("/api/hub/workspaces/:id", handleHubRead);
@@ -109,11 +107,6 @@ async function loadFilingPacket(
   });
   if (!rendered.ok) return { ok: false, error: rendered.error };
   return { ok: true, pdf: rendered.pdf };
-}
-
-async function handleFiledPacket(c: AppContext): Promise<Response> {
-  const { handleFiledPacketExtract } = await import("./ingest/index.js");
-  return handleFiledPacketExtract(c.req.raw, c.env ?? {});
 }
 
 function handleHealth(c: AppContext): Response {
@@ -181,12 +174,9 @@ async function handleExportTxf(c: AppContext): Promise<Response> {
 }
 
 async function handleIngest(c: AppContext, limits: ReturnType<typeof ingestLimitsFor> = ingestLimitsFor()): Promise<Response> {
-  const env = c.env ?? {};
   const tooLarge = await capRequestBody(c, limits.maxBodyBytes);
   if (tooLarge) return tooLarge;
-  const { finishIngest, ingestDeps, ingestErrorResponse, parseIngestForm, renderPageImageFromTriageImages } = await import(
-    "./ingest/index.js"
-  );
+  const { finishIngest, ingestErrorResponse, parseIngestForm } = await import("./ingest/index.js");
   const form = await c.req.formData().catch(() => null);
   if (form === null) return c.json({ error: "invalid_form" }, 400);
   const parsed = await parseIngestForm(form, limits);
@@ -195,11 +185,9 @@ async function handleIngest(c: AppContext, limits: ReturnType<typeof ingestLimit
 
   return respondToIngest(c, async (onProgress, signal) => {
     const { ingestDocuments } = await import("../pipeline/index.js");
-    let deps: ReturnType<typeof ingestDeps>;
     let ingested: Awaited<ReturnType<typeof ingestDocuments>>;
     try {
-      deps = ingestDeps(env, options, {}, renderPageImageFromTriageImages(parsed.triageImages), limits);
-      ingested = await ingestDocuments(docs, caseId, options.taxYear, { ...deps, onProgress, signal });
+      ingested = await ingestDocuments(docs, caseId, options.taxYear, { ...options, ...limits, onProgress, signal });
     } catch (error) {
       const mapped = ingestErrorResponse(error);
       if (mapped) return mapped;

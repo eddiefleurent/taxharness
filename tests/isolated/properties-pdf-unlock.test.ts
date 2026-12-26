@@ -33,7 +33,7 @@ import {
   PdfPageCountError,
 } from "../../src/security/pdf-preflight.js";
 import { unlockLocalPdf } from "../../src/security/pdf-unlock.js";
-import { ingestDeps, parseIngestForm } from "../../src/server/ingest/ingest-form.js";
+import { parseIngestForm } from "../../src/server/ingest/ingest-form.js";
 import { requestIngest } from "../../src/ui/upload/ingest-request.js";
 import { prepareBrowserPdf } from "../../src/ui/upload/pdf-unlock.js";
 import { makeZip } from "../helpers/import-fixtures.js";
@@ -402,7 +402,7 @@ describe("on-device PDF unlock", () => {
     }
   });
 
-  it("sends only the verified PDF after consent, clears password fields and never uploads on cancel", async () => {
+  it("sends only the verified PDF locally, clears password fields and never uploads on cancel", async () => {
     const win = new Window();
     vi.stubGlobal("document", win.document);
     const password = crypto.randomUUID();
@@ -579,7 +579,7 @@ describe("on-device PDF unlock", () => {
       duplicatesDropped: 0,
       importWarnings,
     };
-    const staged = await stageDocuments(parsedZip.docs, ingestDeps({ OPENROUTER_API_KEY: "test-key" }, parsedZip.options), structured);
+    const staged = await stageDocuments(parsedZip.docs, parsedZip.options, structured);
     expect(importWarnings.some((w) => w.filename.includes("scan.png"))).toBe(true);
     expect(staged).toHaveLength(1);
     const entry = staged[0];

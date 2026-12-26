@@ -6,7 +6,7 @@ import { PDF_PAGES_SCHEMA } from "./pages.js";
 export const LOCAL_INGEST_TOOL: McpToolDefinition = {
   name: "taxharness_ingest_files",
   title: "Ingest local files",
-  description: "Ingest local files/pdfPages/dryRun. Network calls (OpenRouter) occur ONLY when useByokAi: true.",
+  description: "Local imports, dryRun and pdfPages (triage/read/render).",
   inputSchema: {
     type: "object",
     properties: {
@@ -36,7 +36,6 @@ export const LOCAL_INGEST_TOOL: McpToolDefinition = {
       outputPath: { type: "string" },
       includeInput: { type: "boolean" },
       dryRun: { type: "boolean", default: false },
-      useByokAi: { type: "boolean", default: false },
       intent: INTENT_SCHEMA_PROPERTY,
     },
     additionalProperties: false,
@@ -51,8 +50,6 @@ export const LOCAL_INGEST_TOOL: McpToolDefinition = {
       duplicatesDropped: { type: "integer" },
       warnings: { type: "array" },
       files: { type: "array" },
-      totalCostUsd: { type: "number" },
-      pagesNeedingReview: { type: "integer" },
       outputPath: { type: "string" },
       workspace: { type: "string" },
       revision: { type: "integer" },
@@ -60,5 +57,5 @@ export const LOCAL_INGEST_TOOL: McpToolDefinition = {
     },
     additionalProperties: true,
   },
-  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
 };

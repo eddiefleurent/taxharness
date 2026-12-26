@@ -4,7 +4,7 @@ import { verifyStatementTotals, verifyW2Identities } from "../../src/ai/native-p
 import { dispatchLocalSubmitExtraction } from "../../src/mcp/submit/extraction.js";
 import { crossfootBoxes, crossfootSales } from "../../src/pipeline/crossfoot.js";
 import { runPdf } from "../helpers/native-pdf-ingest.js";
-import { envelope, models, page } from "../helpers/native-pdf-run.js";
+import { envelope, page } from "../helpers/native-pdf-run.js";
 
 const summary = {
   term: "short" as const,
@@ -564,8 +564,7 @@ describe("shared cross-footing", () => {
       ...envelope,
       form1099Rs: [{ payerOrEmployerName: "Synthetic", box1GrossDistribution: "100", box2bTaxableNotDetermined: true }],
     };
-    const { calls, result } = await runPdf([{ a: good }, { a: bad }]);
-    expect(calls.filter((call) => call.model === models.escalation).map((call) => call.pageIndex)).toEqual([1]);
+    const { result } = await runPdf([{ a: good }, { a: bad }]);
     expect(
       result.importWarnings.some(
         (warning) => warning.message.includes("Page 2") && warning.message.includes("amount for ordinary dividends is missing"),
@@ -578,8 +577,7 @@ describe("shared cross-footing", () => {
       form1099Divs: [{ payerOrEmployerName: "Synthetic", box1aOrdinaryDividends: "10", box1bQualifiedDividends: "11" }],
     };
     const good = { ...envelope, form1099Ints: [{ payerOrEmployerName: "Synthetic", box1Interest: "20" }] };
-    const { calls, result } = await runPdf([{ a: good }, { a: bad }]);
-    expect(calls.filter((call) => call.model === models.escalation).map((call) => call.pageIndex)).toEqual([1]);
+    const { result } = await runPdf([{ a: good }, { a: bad }]);
     expect(result.importWarnings.some((w) => w.message.includes("Page 2") && w.message.includes("qualified dividends"))).toBe(true);
   });
 });

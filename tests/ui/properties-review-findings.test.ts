@@ -105,7 +105,7 @@ function makeIngestActionsForDoc(initial: ReturnDocumentState) {
     workspaceMainRef: { current: null },
     setFiles: noop,
     setNames: noop,
-    setPrivacyConsent: noop,
+
     setFileStatuses: noop,
     taxInputRef,
     calculateIntoDoc: (next: TaxReturnInputDraft) => dispatchDoc({ type: "apply_calculation", taxInput: next, result: null, exact: true }),
@@ -119,7 +119,7 @@ function makeIngestActionsForDoc(initial: ReturnDocumentState) {
     isSample: false,
     setTab: noop,
     names: { primary: "", spouse: "" },
-    privacyConsent: false,
+
     ingestMode: "append",
     setIngestMode: noop,
     files: [],

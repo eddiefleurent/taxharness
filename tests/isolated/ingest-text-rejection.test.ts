@@ -46,16 +46,10 @@ describe("unstructured text uploads are explicitly rejected, never silently drop
 
   it("ingestDocuments rejects non-prior-year text/markdown instead of returning an empty return", async () => {
     await expect(
-      ingestDocuments([{ filename: "w2.md", mimeType: "text/markdown", content: W2_TEXT }], "text-rejection", 2025, {
-        decisionsConfig: { apiKey: "" },
-        extractorConfig: { apiKey: "" },
-      }),
+      ingestDocuments([{ filename: "w2.md", mimeType: "text/markdown", content: W2_TEXT }], "text-rejection", 2025, {}),
     ).rejects.toThrowError(DocumentImportError);
     await expect(
-      ingestDocuments([{ filename: "w2.md", mimeType: "text/markdown", content: W2_TEXT }], "text-rejection", 2025, {
-        decisionsConfig: { apiKey: "" },
-        extractorConfig: { apiKey: "" },
-      }),
+      ingestDocuments([{ filename: "w2.md", mimeType: "text/markdown", content: W2_TEXT }], "text-rejection", 2025, {}),
     ).rejects.toThrow(/unsupported_text_document/);
   });
 
@@ -64,7 +58,7 @@ describe("unstructured text uploads are explicitly rejected, never silently drop
       [{ filename: "prior-2024-1040.md", mimeType: "text/markdown", content: PRIOR_1040_TEXT }],
       "prior-text",
       2025,
-      { decisionsConfig: { apiKey: "" }, extractorConfig: { apiKey: "" } },
+      {},
     );
     expect(result.priorReturnSummary).toMatchObject({
       priorTaxYear: 2024,
@@ -90,18 +84,12 @@ describe("unstructured text uploads are explicitly rejected, never silently drop
       { name: "README.txt", content: "export notes\n", method: 0 },
       { name: "notes.md", content: "# Notes\n", method: 0 },
     ]);
-    const result = await ingestDocuments([{ filename: "mixed.zip", mimeType: "application/zip", content: mixed }], "zip-skip", 2025, {
-      decisionsConfig: { apiKey: "" },
-      extractorConfig: { apiKey: "" },
-    });
+    const result = await ingestDocuments([{ filename: "mixed.zip", mimeType: "application/zip", content: mixed }], "zip-skip", 2025, {});
     expect(result.taxInput.capitalLots).toMatchObject([{ proceedsCents: 500, costBasisCents: 400 }]);
 
     const onlyNotes = makeZip([{ name: "notes.md", content: "# Notes\n", method: 0 }]);
     await expect(
-      ingestDocuments([{ filename: "only-notes.zip", mimeType: "application/zip", content: onlyNotes }], "zip-only-notes", 2025, {
-        decisionsConfig: { apiKey: "" },
-        extractorConfig: { apiKey: "" },
-      }),
+      ingestDocuments([{ filename: "only-notes.zip", mimeType: "application/zip", content: onlyNotes }], "zip-only-notes", 2025, {}),
     ).rejects.toThrow(/ZIP contains no supported documents/);
   });
 
@@ -116,7 +104,7 @@ describe("unstructured text uploads are explicitly rejected, never silently drop
       ],
       "csv-ok",
       2025,
-      { decisionsConfig: { apiKey: "" }, extractorConfig: { apiKey: "" } },
+      {},
     );
     expect(result.taxInput.capitalLots).toMatchObject([{ proceedsCents: 500, costBasisCents: 400 }]);
   });

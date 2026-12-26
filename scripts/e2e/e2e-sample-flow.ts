@@ -72,7 +72,7 @@ export function runWorkbenchFlow(session: BrowserSession, dir: string): void {
   console.log("==> 5. Opening the Document Processing Log");
   session.clickButton("3. Results & Checks");
   session.waitFn(
-    '(() => { const d = document.querySelector("[data-testid=document-processing-log]"); if (d && !d.open) d.querySelector("summary")?.click(); return !!d?.open && d.innerText.includes("No AI pages processed"); })()',
+    '(() => { const d = document.querySelector("[data-testid=document-processing-log]"); if (d && !d.open) d.querySelector("summary")?.click(); return !!d?.open && d.innerText.includes("No pages processed"); })()',
   );
   session.clickButton("4. File");
   session.waitText("Form 1040");

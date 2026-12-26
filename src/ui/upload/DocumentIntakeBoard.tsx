@@ -16,12 +16,6 @@ interface DocumentIntakeBoardProps {
   onOpenReview?: () => void;
 }
 
-function formatCostUsd(costUsd: number): string {
-  if (costUsd === 0) return "$0.00";
-  if (costUsd < 0.01) return `$${costUsd.toFixed(4)}`;
-  return `$${costUsd.toFixed(2)}`;
-}
-
 function formatRowMeta(row: FileIntakeTelemetry): string {
   const parts: string[] = [row.pageCount > 0 ? `${row.pageCount} page(s)` : "structured"];
   if (row.forms.length > 0) parts[0] = `${parts[0]} — ${row.forms.join(", ")}`;
@@ -30,8 +24,6 @@ function formatRowMeta(row: FileIntakeTelemetry): string {
     parts.push(`${row.duplicateSuppressedCount} ${row.duplicateSuppressedCount === 1 ? "duplicate" : "duplicates"} skipped`);
   }
   if (row.unreadPages.length > 0) parts.push(`Unread pages: ${row.unreadPages.join(", ")}`);
-  if (row.model) parts.push(row.model);
-  if (row.estimatedCostUsd !== undefined && row.estimatedCostUsd > 0) parts.push(formatCostUsd(row.estimatedCostUsd));
   return parts.join(" · ");
 }
 
@@ -131,18 +123,6 @@ export function DocumentIntakeBoard({
                       <div>
                         <dt>Unread pages</dt>
                         <dd>{row.unreadPages.join(", ")}</dd>
-                      </div>
-                    )}
-                    {row.model && (
-                      <div>
-                        <dt>AI model</dt>
-                        <dd>{row.model}</dd>
-                      </div>
-                    )}
-                    {row.estimatedCostUsd !== undefined && (
-                      <div>
-                        <dt>Estimated cost</dt>
-                        <dd>{formatCostUsd(row.estimatedCostUsd)}</dd>
                       </div>
                     )}
                     {row.forms.length > 0 && (

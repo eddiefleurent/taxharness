@@ -71,7 +71,6 @@ interface WorkspaceUploadControls {
   ingestProgress: IngestProgress | null;
   names: { primary: string; spouse: string };
   focusUpload: boolean;
-  privacyConsent: boolean;
   localBatch: ReturnType<typeof useLocalBatchState>;
   carryforwardStatus: CarryforwardUploadStatus | null;
   ingestMode: IngestMode;
@@ -81,7 +80,6 @@ interface WorkspaceUploadControls {
   failedFiles: File[];
   canRetryUpload: boolean;
   setIngestMode: Dispatch<SetStateAction<IngestMode>>;
-  setPrivacyConsent: Dispatch<SetStateAction<boolean>>;
   setNames: Dispatch<SetStateAction<{ primary: string; spouse: string }>>;
   handleAddFiles: (added: File[]) => void;
   filterQueuedFiles: (keep: (file: File, index: number) => boolean) => void;
@@ -126,7 +124,6 @@ export function WorkspaceView({ chrome, session, upload, draftGuards, hubControl
         focusUpload={upload.focusUpload}
         compact={false}
         active={active}
-        privacyConsent={upload.privacyConsent}
         localOnly={upload.localBatch.batchLocalOnly}
         carryforwardStatus={upload.carryforwardStatus}
         hasReturn={taxInput !== null}
@@ -135,7 +132,6 @@ export function WorkspaceView({ chrome, session, upload, draftGuards, hubControl
         importedDocs={upload.importedDocs}
         fileStatuses={upload.fileStatuses}
         onIngestModeChange={upload.setIngestMode}
-        onPrivacyConsentChange={upload.setPrivacyConsent}
         onNamesChange={(field: "primary" | "spouse", value: string) => upload.setNames((current) => ({ ...current, [field]: value }))}
         onAddFiles={upload.handleAddFiles}
         onRemoveFile={(index: number) => upload.filterQueuedFiles((_, position) => position !== index)}

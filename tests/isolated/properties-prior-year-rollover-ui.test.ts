@@ -5,6 +5,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
 import { type FiledPacketDraft, FiledPacketDraftSchema } from "../../src/tax/index.js";
+import { type DraftStorage, loadDraft, saveDraft } from "../../src/ui/draft/draft-store.js";
 import { PriorYearRolloverModal } from "../../src/ui/hub/PriorYearRolloverModal.js";
 import {
   classifiedPriorYearPdf,
@@ -71,7 +72,7 @@ const extracted = {
       form: "Form 1040",
       line: "24",
       amountCents: 1_200_000,
-      evidence: { page: 2, printedLabel: "Total tax", legibility: "clear", sourceKind: "byok_pdf" },
+      evidence: { page: 2, printedLabel: "Total tax", legibility: "clear", sourceKind: "local_mcp" },
     },
   ],
   warnings: [],
@@ -85,7 +86,7 @@ const extracted = {
 const blank: TaxReturnInputDraft = { taxYear: 2025, filingStatus: "single", state: "TX", roundingMode: "cents" };
 
 describe("prior-year rollover review drawer", () => {
-  it("sends nothing before consent and marks the ledger reviewed only after the user checks each balance", async () => {
+  it("keeps the draft local and marks the ledger reviewed only after the user checks each balance", async () => {
     const applied: Array<[TaxReturnInputDraft, FiledPacketDraft]> = [];
     const closed: string[] = [];
     const fetchSpy = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => Response.json({ draft: extracted }));
@@ -96,7 +97,6 @@ describe("prior-year rollover review drawer", () => {
         targetTaxYear: 2025,
         taxInput: blank,
         onApply: (next, draft) => applied.push([next, draft]),
-        onAddAsDocument: () => closed.push("document"),
         onClose: () => closed.push("close"),
       }),
     );
@@ -105,11 +105,13 @@ describe("prior-year rollover review drawer", () => {
     expect(dialog?.getAttribute("aria-modal")).toBe("true");
     const title = document.getElementById(dialog?.getAttribute("aria-labelledby") ?? "");
     expect(title?.textContent).toBe("Start 2025 from your filed 2024 return");
-    await click(button(document, "Extract with my OpenRouter key"));
+    const input = document.querySelector("textarea");
+    if (!input) throw new Error("Missing draft input");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")?.set?.call(input, JSON.stringify(extracted));
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
     expect(fetchSpy).not.toHaveBeenCalled();
-    await click(document.querySelector<HTMLElement>('[data-testid="filed-pdf-consent"]'));
-    await click(button(document, "Extract with my OpenRouter key"));
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(document.querySelector('[data-testid="prior-year-rollover-review"]')).toBeNull();
     await click(document.querySelector<HTMLElement>('[data-testid="filed-evidence"] input[type="checkbox"]'));
     await click(button(document, "Confirm extracted lines"));
@@ -232,4 +234,45 @@ describe("prior-year rollover review drawer", () => {
       classifiedPriorYearPdf([{ filename: "Smith_Fed.pdf", skipReason: "prior_year_1040" }], [{ name: "Smith_Fed.pdf" }], undefined, 2026),
     ).toBe(undefined);
   });
+});
+
+it("reopens saved rollover evidence from the retired PDF importer without allowing it on new packets", () => {
+  return fc.assert(
+    fc.property(fc.integer({ min: 1, max: 1000000 }), fc.boolean(), (amountCents, reviewed) => {
+      const entries = new Map<string, string>();
+      const storage: DraftStorage = {
+        getItem: (key) => entries.get(key) ?? null,
+        setItem: (key, value) => void entries.set(key, value),
+        removeItem: (key) => void entries.delete(key),
+      };
+      const options = { taxYear: 2025, filingStatus: "single", state: "TX", roundingMode: "cents" } as const;
+      const citation = { page: 2, printedLabel: "Short-term loss", legibility: "clear", sourceKind: "local_mcp" } as const;
+      saveDraft(
+        {
+          options,
+          confirmations: {},
+          importWarnings: [],
+          taxInput: {
+            ...blank,
+            carryoverLedger: {
+              version: 1,
+              sourceYear: 2024,
+              reviewed,
+              provenance: "user_attested",
+              entries: [{ kind: "shortTerm", amountCents, provenance: "user_attested", evidence: [citation] }],
+              expectedDocuments: [],
+              warnings: ["Review prior-year amounts."],
+            },
+          },
+        },
+        storage,
+      );
+      for (const [key, value] of entries) entries.set(key, value.replaceAll("local_mcp", "byok_pdf"));
+      const evidence = { ...citation, sourceKind: "byok_pdf" };
+      expect(loadDraft(storage)?.taxInput?.carryoverLedger).toMatchObject({ reviewed, entries: [{ amountCents, evidence: [evidence] }] });
+      const line = extracted.lines[0];
+      expect(FiledPacketDraftSchema.safeParse({ ...extracted, lines: [{ ...line, evidence }] }).success).toBe(false);
+    }),
+    { numRuns: 12 },
+  );
 });

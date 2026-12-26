@@ -6,7 +6,7 @@ import type { McpToolCallResult } from "../../src/mcp/core/protocol.js";
 import { mergeStructuredIngest } from "../../src/mcp/ingest/merge.js";
 import { dispatchLocalSubmitExtraction } from "../../src/mcp/submit/extraction.js";
 import { dispatchWorkspaceTool } from "../../src/mcp/workspace/tools.js";
-import { createStructuredIngestSink } from "../../src/pipeline/intake-telemetry.js";
+import { createStructuredIngestSink } from "../../src/pipeline/structured-intake.js";
 import { Form1099IntSchema, type TaxReturnInput, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturnWithState } from "../../src/tax/index.js";
 

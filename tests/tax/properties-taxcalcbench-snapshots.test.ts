@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { mergeExtractedInput } from "../../scripts/eval/taxcalcbench/mapper.js";
-import { captureSynthetic, digestPriorReturn, snapshot } from "../../scripts/eval/taxcalcbench/snapshots.js";
+import { digestPriorReturn, snapshot } from "../../scripts/eval/taxcalcbench/snapshots.js";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 
@@ -68,20 +68,4 @@ describe("synthetic TaxCalcBench extraction snapshots", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
-  it("rejects modified synthetic files before reaching the gateway", async () => {
-    await expect(captureSynthetic(id, files, base)).rejects.toThrow("Upload refused");
-  });
-});
-
-it.each([401, 402, 403, 429, 200])("blocks queued and subsequent calls on gateway failure %i", async (status) => {
-  const { liveTransport } = await import("../../scripts/eval/taxcalcbench/live-transport.js");
-  let calls = 0;
-  const transport = liveTransport((async () => {
-    calls++;
-    return Response.json({ error: { code: 402 } }, { status });
-  }) as typeof fetch);
-  const results = await Promise.allSettled([1, 2, 3].map(() => transport.fetchImpl("https://example.invalid")));
-  expect(results.map((row) => row.status)).toEqual(["rejected", "rejected", "rejected"]);
-  expect(transport.check).toThrow("Paid capture stopped");
-  expect(calls).toBe(1);
 });

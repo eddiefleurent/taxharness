@@ -44,69 +44,10 @@
   color: var(--brand);
 }
 
-.upload-privacy {
-  display: grid;
-  gap: 0.75rem;
-  padding: 0.875rem 1rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: rgb(255 255 255 / 0.02);
-  font-size: var(--fs-sm);
-  color: var(--muted-foreground);
-}
-
-.upload-privacy-copy {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.625rem;
-}
-
-.upload-privacy-copy svg {
-  flex-shrink: 0;
-  margin-top: 0.2rem;
-  color: var(--brand);
-}
-
-.upload-privacy-body {
-  display: grid;
-  gap: 0.375rem;
-  min-width: 0;
-}
-
-.upload-privacy-details > summary {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-  color: var(--foreground);
-  font-size: var(--fs-xs);
-  font-weight: 500;
-  cursor: pointer;
-  list-style: none;
-}
-
-.upload-privacy-details > summary::before {
-  font-size: var(--fs-xs);
-  color: var(--muted-foreground);
-}
-
-.upload-privacy-technical {
-  margin-top: 0.375rem;
-  font-size: var(--fs-xs);
-  line-height: 1.5;
-  color: var(--muted-foreground);
-}
-
 .upload-footer-actions {
   display: flex;
   justify-content: flex-end;
   gap: 0.5rem;
-}
-
-.upload-privacy-reassurance a,
-.upload-privacy a {
-  color: var(--foreground);
-  text-decoration: underline;
-  text-underline-offset: 2px;
 }
 
 .ingest-mode {
@@ -183,8 +124,7 @@
   }
 }
 
-.ingest-mode-option,
-.upload-consent {
+.ingest-mode-option {
   display: flex;
   align-items: flex-start;
   gap: 0.5rem;
@@ -192,15 +132,9 @@
   cursor: pointer;
 }
 
-.ingest-mode-option input,
-.upload-consent input {
+.ingest-mode-option input {
   margin-top: 0.2rem;
   accent-color: var(--brand);
-}
-
-.upload-consent-hint {
-  color: var(--warning);
-  font-size: var(--fs-xs);
 }
 
 .summary-extras {
@@ -239,7 +173,6 @@
   list-style: none;
 }
 
-.upload-privacy-details > summary::-webkit-details-marker,
 .roster-details > summary::-webkit-details-marker,
 .control-advanced > summary::-webkit-details-marker,
 .cross-check-details > summary::-webkit-details-marker,
@@ -250,7 +183,6 @@
   display: none;
 }
 
-.upload-privacy-details > summary::before,
 .roster-details > summary::before,
 .control-advanced > summary::before,
 .cross-check-details > summary::before,
@@ -260,7 +192,6 @@
   transition: transform 0.15s ease;
 }
 
-.upload-privacy-details[open] > summary::before,
 .roster-details[open] > summary::before,
 .control-advanced[open] > summary::before,
 .cross-check-details[open] > summary::before,

@@ -175,13 +175,13 @@ describe("UI carryforward JSON import and tech-investor summary cards", () => {
         names: { primary: "", spouse: "" },
         focusUpload: false,
         compact: false,
-        privacyConsent: false,
+
         carryforwardStatus: {
           kind: "success",
           message: "Imported 2024 carryforward JSON.",
           warnings: ["Prior-year AMT credit carryforward imported for review (Form 8801)."],
         },
-        onPrivacyConsentChange: () => undefined,
+
         onNamesChange: () => undefined,
         onAddFiles: () => undefined,
         onRemoveFile: () => undefined,
@@ -194,22 +194,21 @@ describe("UI carryforward JSON import and tech-investor summary cards", () => {
     expect(uploadHtml).toContain("carryforward-import-status");
     expect(uploadHtml).toContain("Imported 2024 carryforward JSON.");
 
-    const cloudUploadHtml = renderToStaticMarkup(
+    const pdfUploadHtml = renderToStaticMarkup(
       createElement(UploadPanel, {
         files: [new File(["%PDF-1.4"], "w2.pdf", { type: "application/pdf" })],
         loading: false,
         names: { primary: "", spouse: "" },
         focusUpload: false,
         compact: false,
-        privacyConsent: false,
-        onPrivacyConsentChange: () => undefined,
+
         onNamesChange: () => undefined,
         onAddFiles: () => undefined,
         onRemoveFile: () => undefined,
         onProcess: () => undefined,
       }),
     );
-    expect(cloudUploadHtml).toContain("upload-privacy-consent");
-    expect(cloudUploadHtml).toContain("Process 1 file");
+    expect(pdfUploadHtml).not.toContain("upload-privacy-consent");
+    expect(pdfUploadHtml).toContain("Process 1 file");
   });
 });

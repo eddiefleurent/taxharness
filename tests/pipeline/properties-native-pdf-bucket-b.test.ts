@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { NativePageExtractionSchema, normalizePageToCents, sanitizeSchemaIssues } from "../../src/ai/index.js";
-import { buildNativeExtractorRequestBody } from "../../src/ai/native-pdf/native-pdf.js";
+import { NativePageExtractionSchema, normalizePageToCents } from "../../src/ai/index.js";
 import { diffNativePages } from "../../src/ai/native-pdf/native-pdf-diff.js";
-import { retryCorrectionPrompt } from "../../src/ai/native-pdf/native-pdf-transport.js";
 import {
   dedupeExtractedRecords,
   form1099DivDedupKey,
@@ -308,24 +306,7 @@ describe("1099-INT ownerHint and refund-only 1099-G extraction properties", () =
     expect(deduped.form1099Gs).toHaveLength(2);
   });
 
-  it("maps W-2G Box 2 date won and Box 5 transaction and requests them in both prompts", async () => {
-    const { buildPatchJudgePrompt, NATIVE_PDF_EXTRACT_SYSTEM_PROMPT } = await import("../../src/ai/native-pdf/native-pdf-prompts.js");
-    expect(NATIVE_PDF_EXTRACT_SYSTEM_PROMPT).toContain("box2DateWon");
-    expect(NATIVE_PDF_EXTRACT_SYSTEM_PROMPT).toContain("box5Transaction");
-    expect(NATIVE_PDF_EXTRACT_SYSTEM_PROMPT).not.toContain("box7Transaction");
-    expect(NATIVE_PDF_EXTRACT_SYSTEM_PROMPT).toContain('"state"(6),"stateIdLast4"(7)');
-    expect(NATIVE_PDF_EXTRACT_SYSTEM_PROMPT).toContain('"state"(13),"stateIdLast4"(13),"stateIncome"(14),"stateTaxWithheld"(15)');
-    const patch = buildPatchJudgePrompt({
-      taxYear: 2025,
-      pageNumber: 1,
-      totalPages: 1,
-      candidateA: "{}",
-      candidateB: "{}",
-      flaggedKeys: ["formW2Gs"],
-      diffFields: [],
-    });
-    expect(patch).toContain("box2DateWon");
-    expect(patch).toContain("box5Transaction");
+  it("maps W-2G Box 2 date won and Box 5 transaction", async () => {
     const [w2g] = onlyBatch(
       recordsFor({
         formW2Gs: [{ payerOrEmployerName: "Casino", box1GrossWinnings: "1200.00", box2DateWon: "2025-01-15", box5Transaction: "lottery" }],
@@ -415,16 +396,12 @@ describe("1099-INT ownerHint and refund-only 1099-G extraction properties", () =
           needsHumanReview: false,
           outcome: "nothing_to_import",
         },
-        telemetry: [],
-        disagreements: [],
         importWarnings: [],
         unsupportedForms: [],
         records: null,
         nativePage: page,
         pageIdentity: "native-pdf",
         pagesNeedingReview: 0,
-        costUsd: 0,
-        extractedPage: null,
       };
       reconcileNativePdfDocuments(
         [{ filename: "x.pdf", documentIndex: 0, pageIndex: 0, page: "", isPdf: true }],
@@ -462,22 +439,5 @@ describe("1099-INT ownerHint and refund-only 1099-G extraction properties", () =
         else expect(record).not.toHaveProperty("stateWithheldCents");
       }
     }
-  });
-
-  it("requests json_object mode and builds a PII-safe retry correction prompt", () => {
-    expect(buildNativeExtractorRequestBody("data:application/pdf;base64,x", "prompt", "model").response_format).toEqual({
-      type: "json_object",
-    });
-    const err = Object.assign(new Error("bad 123-45-6789 SecretName"), {
-      issues: [
-        { path: ["w2s", 0, "box1Wages"], code: "invalid_type", expected: "string", message: "expected string received 123-45-6789" },
-      ],
-    });
-    const issues = sanitizeSchemaIssues(err);
-    const retryPrompt = retryCorrectionPrompt("prompt", { schemaIssues: issues } as never);
-    expect(retryPrompt).toContain("w2s.*.box1Wages");
-    expect(retryPrompt).not.toContain("123-45-6789");
-    expect(retryPrompt).not.toContain("SecretName");
-    expect(retryPrompt).not.toBe("prompt");
   });
 });

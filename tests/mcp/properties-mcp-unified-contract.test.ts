@@ -85,8 +85,8 @@ it("marks deleting, non-replayable and dispatching tools by the strongest effect
   expect(hints("taxharness_hub_manage")).toMatchObject({ readOnlyHint: false, destructiveHint: true });
   expect(hints("taxharness_submit_extraction")?.idempotentHint).toBe(false);
   expect(tools.some((tool) => tool.annotations.destructiveHint === true)).toBe(true);
-  expect(tools.some((tool) => tool.annotations.openWorldHint === true)).toBe(true);
-  expect(hints("taxharness_tool_call")).toMatchObject({ readOnlyHint: false, destructiveHint: true, openWorldHint: true });
+  expect(tools.every((tool) => tool.annotations.openWorldHint === false)).toBe(true);
+  expect(hints("taxharness_tool_call")).toMatchObject({ readOnlyHint: false, destructiveHint: true, openWorldHint: false });
   expect(hints("taxharness_code_execute")).toMatchObject({ readOnlyHint: true, destructiveHint: false, openWorldHint: false });
 });
 

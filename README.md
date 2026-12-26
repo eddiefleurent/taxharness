@@ -2,7 +2,7 @@
 
 **Local-first, integer-cent US federal and state tax engine** — built MCP-first for AI agents (Claude Code, Codex, Cursor, etc.), with an optional local browser UI if you don't use an MCP client.
 
-No hosted backend. No account. No subscription. Manual calculations, structured imports (CSV, XLS/XLSX, TXF, JSON), and local MCP run **100% offline with zero API keys**. Optional PDF/image extraction uses your own OpenRouter key (`OPENROUTER_API_KEY`) with `provider.zdr: true` (Zero Data Retention routing preference).
+No hosted backend. No account. No subscription. Manual calculations, structured imports (CSV, XLS/XLSX, TXF, JSON), and local MCP run **100% offline with zero API keys**. For PDFs or images, use manual entry or ask your MCP agent to transcribe the document.
 
 > **Disclaimer:** Not tax advice. Not an IRS-authorized e-file transmitter. TaxHarness is an independent open-source tax calculator and filing-packet generator, not a CPA, tax attorney, or IRS-authorized MeF e-file provider. Review all figures against official IRS and state instructions before filing.
 
@@ -16,7 +16,7 @@ No hosted backend. No account. No subscription. Manual calculations, structured 
 
 ## Test-Drive on Your Already-Filed 2025 Return
 
-Already filed your 2025 taxes with TurboTax, FreeTaxUSA, H&R Block, or a CPA? The safest way to try TaxHarness — and help catch real tax-law edge cases — is to run a local cross-check against your filed 2025 return and source W-2/1099 folder. TaxHarness itself does not file your return or upload documents by default; note that cloud-hosted AI assistants may transmit document contents you share with them to their model providers (use a local model or the local browser UI for fully offline processing).
+Already filed your 2025 taxes with TurboTax, FreeTaxUSA, H&R Block, or a CPA? The safest way to try TaxHarness — and help catch real tax-law edge cases — is to run a local cross-check against your filed 2025 return and source W-2/1099 folder. TaxHarness itself does not file your return or upload documents to model providers; note that cloud-hosted AI assistants may transmit document contents you share with them to their model providers (use a local model or the local browser UI for fully offline processing).
 
 Put your filed 2025 Form 1040 (plus any schedules/state return) and source W-2/1099/CSV files in a local folder outside this repo (for example `~/Downloads/2025-taxes`), then paste this into **Claude Code**, **Codex**, or **Cursor**:
 
@@ -106,9 +106,9 @@ TaxHarness computes your return locally and prepares verified outputs; you choos
 
 ## Privacy Summary
 
-- **Offline by default:** Manual entry, structured imports, local workspaces, and local MCP make zero network calls unless you opt in to PDF extraction below.
+- **Offline by default:** Manual entry, structured imports, local workspaces, and local MCP make zero network calls.
 - **Local storage:** Workspaces are stored under your OS per-user app-data directory (`0700` dirs / `0600` files, override with `TAXHARNESS_WORKSPACE_DIR`).
-- **Optional BYOK PDF extraction:** Only runs when explicitly enabled (`OPENROUTER_API_KEY` in the server environment, and `useByokAi: true` on MCP ingest or explicit consent in the UI). Unredacted pages are sent to OpenRouter with `provider.zdr: true`.
+- **PDFs and images** — Use local page triage and submit typed records through your MCP agent, or enter amounts manually.
 - **Cloud-LLM caveat:** Connecting a cloud-hosted AI agent to local MCP means anything the agent reads or receives in tool output may be sent to that agent's provider.
 
 Read [docs/PRIVACY.md](docs/PRIVACY.md) for the complete data-flow and threat model.
@@ -120,14 +120,14 @@ Read [docs/PRIVACY.md](docs/PRIVACY.md) for the complete data-flow and threat mo
 | `src/tax/` | Pure integer-cent federal and state tax engine, statutory parameters, interview |
 | `src/export/` | PDF packets, AcroForm filling, Transfer Sheet, TXF v042, workpaper bundles |
 | `src/parsers/` | Deterministic CSV, XLS/XLSX, TXF, and JSON importers (no regex PDF form parsers) |
-| `src/pipeline/` | Document ingest, deduplication, and optional BYOK OpenRouter extraction |
+| `src/pipeline/` | Document ingest, deduplication, and validation of agent-supplied records |
 | `src/mcp/core/`, `src/mcp/` | Portable MCP core and local stdio server, QuickJS sandbox, UI bridge |
 | `src/ui/`, `src/server/` | Local Review & Export Workbench (React) and loopback Hono server |
 | `formal/` | Z3 worksheet proofs, mutation fidelity gate, state/TXF/export verifiers |
 
 Further reading:
 - [docs/MCP.md](docs/MCP.md) — MCP transports, compact vs. full mode, QuickJS sandbox, staged batches, UI bridge protocol
-- [docs/PRIVACY.md](docs/PRIVACY.md) — Local storage, BYOK OpenRouter flow, cloud-LLM caveats
+- [docs/PRIVACY.md](docs/PRIVACY.md) — Local storage, agent data flow, cloud-LLM caveats
 - [docs/FAQ.md](docs/FAQ.md) — Filing options, paper filing tradeoffs, CPA handoff
 - [docs/SECOND-OPINION.md](docs/SECOND-OPINION.md) — Comparing filed returns and preparing Form 1040-X
 - [docs/VERIFICATION_GAPS.md](docs/VERIFICATION_GAPS.md) — Open gaps and provisional 2026 state parameters

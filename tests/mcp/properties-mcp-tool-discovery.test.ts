@@ -317,7 +317,7 @@ describe("compact tool discovery", () => {
 
       const allowedCalc = await runCode('return await taxharness.call("taxharness_calculate", { input: { taxYear: 2025 } });');
       const blockedTargets = [
-        ["taxharness_ingest_files", { paths: ["/tmp/a.pdf"], useByokAi: true }],
+        ["taxharness_ingest_files", { paths: ["/tmp/a.pdf"] }],
         ["taxharness_ui_bridge_start", {}],
         ["taxharness_hub_manage", { action: "delete", workspace: "w" }],
         ["taxharness_txf", { input: {}, outputPath: "/tmp/out.txf" }],

@@ -36,18 +36,6 @@ function extractErrorCode(body: unknown): string | undefined {
   }
 }
 
-function extractErrorMessage(body: unknown): string | undefined {
-  if (typeof body !== "object" || body === null || Array.isArray(body) || !Object.hasOwn(body, "message") || !("message" in body))
-    return undefined;
-  const message = body.message;
-  return typeof message === "string" && message.length > 0 && message.length <= 400 ? message : undefined;
-}
-
-export async function readErrorDetail(response: Response): Promise<{ code: string | undefined; message: string | undefined }> {
-  const body = await readJsonBody(response);
-  return { code: extractErrorCode(body), message: extractErrorMessage(body) };
-}
-
 export async function readErrorCode(response: Response): Promise<string | undefined> {
   return extractErrorCode(await readJsonBody(response));
 }

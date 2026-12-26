@@ -21,9 +21,9 @@ export function runUploadFlow(session: BrowserSession, fixtures: E2eFixtures): v
   session.clickButton("3. Results & Checks");
   session.waitFn('document.querySelector(".quick-check") !== null');
   session.waitFn(
-    '(() => { const d = document.querySelector("[data-testid=document-processing-log]"); if (d && !d.open) d.querySelector("summary")?.click(); return !!d?.open && d.innerText.includes("No AI pages processed"); })()',
+    '(() => { const d = document.querySelector("[data-testid=document-processing-log]"); if (d && !d.open) d.querySelector("summary")?.click(); return !!d?.open && d.innerText.includes("No pages processed"); })()',
   );
-  requireIncludes(session.bodyText(), "$0.0000", "zero model cost");
+  requireIncludes(session.bodyText(), "No page went to a model.", "local structured import");
   session.clickButton("4. File");
   session.waitText(TAXABLE_INTEREST);
   requireIncludes(session.bodyText(), TAXABLE_INTEREST, "imported taxable interest");

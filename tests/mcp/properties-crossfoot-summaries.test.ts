@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { dispatchLocalSubmitExtraction } from "../../src/mcp/submit/extraction.js";
 import { crossfootSales } from "../../src/pipeline/crossfoot.js";
 import { runPdf } from "../helpers/native-pdf-ingest.js";
-import { envelope, models } from "../helpers/native-pdf-run.js";
+import { envelope } from "../helpers/native-pdf-run.js";
 
 async function submit(documents: object[]) {
   const result = await dispatchLocalSubmitExtraction({ taxYear: 2025, documents });
@@ -94,24 +94,10 @@ describe("broker summary precision and evidence", () => {
     const totals = { ...envelope, form1099BSummaries: [{ ...printed, wholeDollar: true, rowCount: 1 }] };
     const detail = { ...envelope, capitalLots: [{ ...printed, source: "1099-b" }] };
     const rounded = await runPdf([{ a: totals }, { a: detail }]);
-    expect(rounded.calls.some((call) => call.model === models.extractorB && call.pageIndex === 1)).toBe(true);
     expect(rounded.result.audit[1]).toMatchObject({ outcome: "records_extracted", needsHumanReview: false });
     const exact = await runPdf([{ a: { ...totals, form1099BSummaries: [{ ...printed, rowCount: 1 }] } }, { a: detail }]);
     expect(exact.result.audit[1]?.needsHumanReview).toBe(true);
     expect(exact.result.importWarnings.some((warning) => warning.message.includes("Printed gain or loss"))).toBe(true);
-  });
-
-  it("includes a paid targeted reread in the page audit total", async () => {
-    const entry = { ...envelope, form1099Divs: [{ payerOrEmployerName: "Synthetic", box1bQualifiedDividends: "500" }] };
-    const { result, calls } = await runPdf([{ a: entry }]);
-    const audit = result.audit[0]!;
-    const telemetry = audit.telemetry ?? [];
-    expect(calls.some((call) => call.model === models.escalation && call.pageIndex === 0)).toBe(true);
-    expect(telemetry.filter((item) => item.stage === "escalation").map((item) => item.estimatedCostUsd)).toEqual([0.002]);
-    expect(audit.totalCostUsd).toBeCloseTo(
-      telemetry.reduce((total, item) => total + item.estimatedCostUsd, 0),
-      10,
-    );
   });
 
   it("does not silently corroborate boxless noncovered amounts against covered detail", async () => {
@@ -256,17 +242,12 @@ describe("broker summary precision and evidence", () => {
       capitalLots: [{ ...scope, source: "1099-b", proceeds: "100", basis: "80", gainLoss: "20" }],
       form1099BSummaries: [{ ...external, rowCount: 2 }],
     };
-    const { result, calls } = await runPdf(
-      [
-        { a: detail, triage: { profile: "brokerage_detail", choice: "tax_data", confidence: 1 } },
-        { a: { ...envelope, form1099BSummaries: [external] }, triage: { profile: "brokerage_summary", choice: "tax_data", confidence: 1 } },
-      ],
-      async (_bytes, index) => btoa(String(index)),
-    );
-    expect(result.audit[0]?.detailGate).toBe("deferred_verified");
+    const { result } = await runPdf([
+      { a: detail, triage: { profile: "brokerage_detail", choice: "tax_data", confidence: 1 } },
+      { a: { ...envelope, form1099BSummaries: [external] }, triage: { profile: "brokerage_summary", choice: "tax_data", confidence: 1 } },
+    ]);
     expect(result.audit[0]?.needsHumanReview).toBe(true);
     expect(result.importWarnings.some((warning) => warning.message.includes("Page 1") && warning.message.includes("row count"))).toBe(true);
-    expect(calls.some((call) => call.model === models.escalation && call.pageIndex === 0)).toBe(true);
     expect(result.taxInput.capitalLots.filter((row) => row.proceedsCents === 10000)).toHaveLength(1);
   });
 
@@ -470,11 +451,10 @@ describe("broker summary precision and evidence", () => {
       const local = await submit([{ pageNumber: 7, ...forms }]);
       expect(local.draft.capitalLots).toHaveLength(1);
       expect(local.needs_review).toEqual([expect.objectContaining({ pageNumber: 7, code: "empty_read" })]);
-      const { calls, result } = await runPdf([{ a: { ...envelope, ...forms } }]);
+      const { result } = await runPdf([{ a: { ...envelope, ...forms } }]);
       expect(result.taxInput.capitalLots.filter((lot) => lot.proceedsCents === 10000)).toHaveLength(1);
       expect(result.taxInput.capitalLots.some((lot) => lot.proceedsCents === 500000)).toBe(false);
       expect(result.audit[0]?.needsHumanReview).toBe(true);
-      expect(calls.some((call) => call.model === models.escalation && call.pageIndex === 0)).toBe(true);
     }
   });
 

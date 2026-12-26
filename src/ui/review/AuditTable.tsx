@@ -13,7 +13,6 @@ export function extractedPageCount(audit: readonly PageAuditRecord[]): number {
 
 export function AuditTable({
   audit,
-  totalCostUsd,
   pdfs,
 }: {
   audit: readonly PageAuditRecord[];
@@ -37,14 +36,14 @@ export function AuditTable({
           { key: "file", label: "File / Extraction section" },
           { key: "formType", label: "Form type" },
           { key: "escalation", label: "Route" },
-          { key: "model", label: "Processed by" },
-          { key: "cost", label: "Cost", className: "num" },
+          { key: "records", label: "Records", className: "num" },
+          { key: "review", label: "Review" },
         ]}
       >
         {audit.length === 0 ? (
           <tr>
             <td colSpan={5} className="table-empty">
-              No AI pages processed (sample or CSV-only run).
+              No pages processed (sample or CSV-only run).
             </td>
           </tr>
         ) : (
@@ -62,13 +61,14 @@ export function AuditTable({
                 {record.triage.formType} <span className="td-sub">{percent(record.triage.formTypeConfidence)}</span>
               </td>
               <td className="td-mono">{record.triage.route}</td>
-              <td className="td-mono">{record.skippedAsNoise ? "skipped (noise)" : record.modelUsed}</td>
-              <td className="num">${record.totalCostUsd.toFixed(5)}</td>
+              <td className="num">{record.recordsExtracted}</td>
+              <td>
+                {record.needsHumanReview || record.extractionFailure ? "Needs review" : record.skippedAsNoise ? "Skipped" : "Processed"}
+              </td>
             </tr>
           ))
         )}
       </DataTable>
-      <p className="table-foot">Model cost this run: ${(totalCostUsd ?? 0).toFixed(4)}</p>
     </div>
   );
 }

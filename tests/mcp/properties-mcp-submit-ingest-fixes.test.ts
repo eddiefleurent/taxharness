@@ -317,13 +317,11 @@ describe("Round 4 submit extraction fixes", () => {
     writeFileSync(pdfPath, await pdf.save());
     const flagArb = fc
       .record({
-        useByokAi: fc.option(fc.constant(false), { nil: undefined }),
         dryRun: fc.option(fc.constant(false), { nil: undefined }),
         includeInput: fc.option(fc.boolean(), { nil: undefined }),
         recursive: fc.option(fc.boolean(), { nil: undefined }),
       })
-      .map(({ useByokAi, dryRun, includeInput, recursive }) => ({
-        ...(useByokAi !== undefined ? { useByokAi } : {}),
+      .map(({ dryRun, includeInput, recursive }) => ({
         ...(dryRun !== undefined ? { dryRun } : {}),
         ...(includeInput !== undefined ? { includeInput } : {}),
         ...(recursive !== undefined ? { recursive } : {}),
@@ -347,6 +345,6 @@ describe("Round 4 submit extraction fixes", () => {
     expect(String(payloadOf(trueDryRun).error)).toContain("dryRun cannot be combined with pdfPages");
     const trueByok = await dispatchLocalIngestFiles({ paths: [pdfPath], pdfPages: { mode: "triage" }, useByokAi: true });
     expect(trueByok.isError).toBe(true);
-    expect(String(payloadOf(trueByok).error)).toContain("useByokAi cannot be combined with pdfPages");
+    expect(String(payloadOf(trueByok).error)).toContain("Unexpected tool argument");
   });
 });

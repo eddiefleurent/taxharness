@@ -13,9 +13,9 @@ import { unlockLocalPdf } from "../../security/pdf-unlock.js";
 import { IngestPageLimitError, type PdfSource } from "../types.js";
 import { flattenPdfAcroForm } from "./native-pdf-flatten.js";
 
-export const MAX_NATIVE_PDF_PAGE_BYTES = 8 * 1024 * 1024;
+const MAX_NATIVE_PDF_PAGE_BYTES = 8 * 1024 * 1024;
 
-export interface NativePdfPage {
+interface NativePdfPage {
   url: string;
   pageIdentity: string;
 }
@@ -53,7 +53,7 @@ async function runSerializedPdfCopy<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
-export async function nativePdfPageIdentity(bytes: Uint8Array): Promise<string> {
+async function nativePdfPageIdentity(bytes: Uint8Array): Promise<string> {
   const view =
     bytes.buffer instanceof ArrayBuffer ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength) : new Uint8Array(bytes);
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", view));

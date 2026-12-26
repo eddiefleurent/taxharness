@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { FiledPacketDraft } from "../../tax/index.js";
-import { FiledPdfExtraction } from "../amend/FiledPdfExtraction.js";
+import { FiledPacketInput } from "../amend/FiledPacketInput.js";
 import { Dialog } from "../components/Dialog.js";
 import { formatCents } from "../shared/format-cents.js";
 import { markLedgerReviewed, previewPriorYearRollover, type RolloverPreview } from "./prior-year-rollover.js";
@@ -12,7 +12,6 @@ interface PriorYearRolloverModalProps {
   targetTaxYear: number;
   taxInput: TaxReturnInputDraft | null;
   onApply: (nextInput: TaxReturnInputDraft, draft: FiledPacketDraft) => void;
-  onAddAsDocument: (file: File) => void;
   onClose: () => void;
 }
 
@@ -88,32 +87,16 @@ function RolloverReview({
   );
 }
 
-export function PriorYearRolloverModal({ file, targetTaxYear, taxInput, onApply, onAddAsDocument, onClose }: PriorYearRolloverModalProps) {
+export function PriorYearRolloverModal({ file, targetTaxYear, taxInput, onApply, onClose }: PriorYearRolloverModalProps) {
   const titleId = useId();
   const descriptionId = useId();
-  const [bytes, setBytes] = useState<Uint8Array | null>(null);
   const [draft, setDraft] = useState<FiledPacketDraft | null>(null);
   const [reviewed, setReviewed] = useState(false);
-  const [readError, setReadError] = useState("");
-
   useEffect(() => {
-    setBytes(null);
-    setDraft(null);
-    setReviewed(false);
-    setReadError("");
-    if (!file) return;
-    let live = true;
-    file
-      .arrayBuffer()
-      .then((buffer) => {
-        if (live) setBytes(new Uint8Array(buffer));
-      })
-      .catch(() => {
-        if (live) setReadError("This PDF could not be read. Try another copy of the filed return.");
-      });
-    return () => {
-      live = false;
-    };
+    if (!file) {
+      setDraft(null);
+      setReviewed(false);
+    }
   }, [file]);
 
   const preview = draft ? previewPriorYearRollover(draft, targetTaxYear, taxInput) : null;
@@ -125,12 +108,10 @@ export function PriorYearRolloverModal({ file, targetTaxYear, taxInput, onApply,
         Start {targetTaxYear} from your filed {targetTaxYear - 1} return
       </h2>
       <p id={descriptionId}>
-        TaxHarness reads the printed lines, you confirm them, and then you review each carryover before it goes on your return.
+        Paste a draft from your MCP agent. After you confirm the printed lines, you review each carryover before it goes on your return.
       </p>
-      {readError && <p role="alert">{readError}</p>}
-      {bytes && !draft && (
-        <FiledPdfExtraction
-          pdf={bytes}
+      {file && !draft && (
+        <FiledPacketInput
           onConfirmedDraft={(next) => {
             setReviewed(false);
             setDraft(next);
@@ -160,12 +141,7 @@ export function PriorYearRolloverModal({ file, targetTaxYear, taxInput, onApply,
               setReviewed(false);
             }}
           >
-            Re-read the PDF
-          </button>
-        )}
-        {file && (
-          <button type="button" className="btn btn-sm btn-ghost" onClick={() => onAddAsDocument(file)}>
-            Add it as a document instead
+            Paste a different draft
           </button>
         )}
         <button type="button" className="btn btn-sm btn-ghost" onClick={onClose}>

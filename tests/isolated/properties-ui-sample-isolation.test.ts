@@ -261,7 +261,6 @@ async function sampleIsolationTrial({ isSample, dirty, uploadSucceeds, mode }: T
     }
     vi.spyOn(pdfLayout, "extractBrowserPdfLayoutPages").mockResolvedValue(["Form W-2 2025"]);
     await drop(session.container, [new File(["%PDF-1.4"], "w2.pdf", { type: "application/pdf" })]);
-    await click(session.container, session.container.querySelector('[data-testid="upload-privacy-consent"]') as HTMLElement);
     await click(session.container, buttonByText(session.container, "Process 1 file"));
 
     if (uploadSucceeds) {

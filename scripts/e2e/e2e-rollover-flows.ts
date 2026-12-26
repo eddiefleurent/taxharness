@@ -6,7 +6,7 @@ import type { BrowserSession } from "./e2e-browser.js";
 import { jsStringLiteral, requireIncludes } from "./e2e-browser.js";
 import { openWorkbenchWithSample } from "./e2e-sample-flow.js";
 
-const evidence = (page: number, printedLabel: string) => ({ page, printedLabel, legibility: "clear", sourceKind: "byok_pdf" });
+const evidence = (page: number, printedLabel: string) => ({ page, printedLabel, legibility: "clear", sourceKind: "local_mcp" });
 
 const FLAT_2025_DRAFT = {
   taxYear: 2025,
@@ -30,21 +30,6 @@ export async function writeFlatFiledReturnPdf(dir: string): Promise<string> {
   return path;
 }
 
-function stubExtraction(session: BrowserSession, draft: unknown): void {
-  session.eval(`(() => {
-    const original = window.fetch.bind(window);
-    window.__taxharnessExtractCalls = 0;
-    window.fetch = (input, init) => {
-      if (String(input instanceof Request ? input.url : input).includes("/api/filed-packet/extract")) {
-        window.__taxharnessExtractCalls += 1;
-        return Promise.resolve(new Response(${jsStringLiteral(JSON.stringify({ draft }))}, { status: 200, headers: { "content-type": "application/json" } }));
-      }
-      return original(input, init);
-    };
-    return "stubbed";
-  })()`);
-}
-
 function openSummary(session: BrowserSession, text: string): void {
   session.waitFn(`[...document.querySelectorAll("summary")].some((s) => s.textContent.includes(${jsStringLiteral(text)}))`);
   session.eval(`(() => {
@@ -57,16 +42,13 @@ function openSummary(session: BrowserSession, text: string): void {
 export function runSecondOpinionFlatPdfFlow(session: BrowserSession, url: string, pdfPath: string): void {
   console.log("==> 10. Second Opinion from a flattened filed PDF through the Form 1040-X handoff");
   openWorkbenchWithSample(session, url);
-  stubExtraction(session, FLAT_2025_DRAFT);
   session.clickButton("3. Results & Checks");
   openSummary(session, "Preview Form 1040, schedules and state returns");
   openSummary(session, "Second Opinion");
   session.waitFn("!!document.querySelector('[data-testid=\"opinion-pdf-input\"]')");
   session.upload('[data-testid="opinion-pdf-input"]', [pdfPath]);
   session.waitText("looks flattened, printed or scanned");
-  if (session.eval("String(window.__taxharnessExtractCalls)") !== "0") throw new Error("FAIL: a flattened PDF was sent before consent");
-  session.click('[data-testid="opinion-panel"] [data-testid="filed-pdf-consent"]');
-  session.clickButton("Extract with my OpenRouter key");
+  session.fill('[data-testid="filed-draft-input"]', JSON.stringify(FLAT_2025_DRAFT));
   session.waitFn("document.querySelectorAll('[data-testid=\"filed-evidence-row\"]').length === 3");
   const table = session.eval("document.querySelector('[data-testid=\"filed-evidence\"]')?.innerText ?? ''");
   requireIncludes(table, "Adjusted gross income", "printed label evidence");
@@ -84,8 +66,7 @@ export function runSecondOpinionFlatPdfFlow(session: BrowserSession, url: string
   session.waitFn("!!document.querySelector('[data-testid=\"amend-baseline\"]')");
   const baseline = session.eval("document.querySelector('[data-testid=\"amend-baseline\"]')?.innerText ?? ''");
   requireIncludes(baseline, "Form 1040 line 11: filed $291,000.00", "1040-X baseline difference");
-  if (session.eval("String(window.__taxharnessExtractCalls)") !== "1") throw new Error("FAIL: expected exactly one extraction request");
-  console.log("    Flattened PDF: consent, evidence confirmation and the 1040-X handoff all worked.");
+  console.log("    Flattened PDF: local draft, evidence confirmation and the 1040-X handoff all worked.");
 }
 
 interface DialogState {

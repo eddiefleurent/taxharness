@@ -9,7 +9,7 @@ const interestTxf = txfFile([txfRecord(287, ["PBank", "$4000.00"], "S")]);
 const documents = [{ filename: "bank.txf", mimeType: "application/x-txf" as const, content: interestTxf }];
 
 const ingestWith = (options: { filingStatus?: (typeof FILING_STATUSES)[number]; state?: (typeof STATE_CODES)[number] }) =>
-  ingestDocuments(documents, "status", 2025, { decisionsConfig: { apiKey: "" }, extractorConfig: { apiKey: "" }, ...options });
+  ingestDocuments(documents, "status", 2025, { ...options });
 
 const postIngest = (fields: Record<string, string>) => {
   const form = new FormData();

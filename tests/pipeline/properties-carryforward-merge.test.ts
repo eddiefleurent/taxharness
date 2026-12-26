@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { mergeStructuredIngest } from "../../src/mcp/ingest/merge.js";
-import { createStructuredIngestSink } from "../../src/pipeline/intake-telemetry.js";
 import { extractCarryforwardDraft, mergeCarryforwardFields, mergeDraftBatch } from "../../src/pipeline/return-merge.js";
+import { createStructuredIngestSink } from "../../src/pipeline/structured-intake.js";
 import { type FilingStatus, type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { applyPriorReturnSummaryToInput, type PriorYearReturnSummary } from "../../src/tax/prior-return-summary.js";

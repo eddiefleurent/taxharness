@@ -12,10 +12,10 @@ import { includeRentalTrades } from "./rental-qbi.js";
 import { applyScheduleBOwners } from "./scheduleb-link.js";
 import { applyScheduleCLinkage } from "./schedulec-link.js";
 import { isJurisdiction } from "./scoring-fields.js";
-import { captureSynthetic, digestPriorReturn, snapshot } from "./snapshots.js";
+import { digestPriorReturn, snapshot } from "./snapshots.js";
 
 const USAGE =
-  "bun scripts/eval/taxcalcbench/run-tcb.ts --tcb <checkout> [--household <id> ...] [--state <us|ca|il|ny|va>] [--limit <n>] [--baseline FILE | --record-baseline FILE] [--snapshot NAME [--live-missing] | --no-pdf]";
+  "bun scripts/eval/taxcalcbench/run-tcb.ts --tcb <checkout> [--household <id> ...] [--state <us|ca|il|ny|va>] [--limit <n>] [--baseline FILE | --record-baseline FILE] [--snapshot NAME | --no-pdf]";
 const HOUSEHOLD = /^ty25-(us|ca|il|ny|va)-\d{3}$/;
 const KEYS = ["published", "corrected"] as const;
 
@@ -43,7 +43,6 @@ async function run(): Promise<void> {
       state: { type: "string" },
       limit: { type: "string" },
       snapshot: { type: "string" },
-      "live-missing": { type: "boolean" },
       "no-pdf": { type: "boolean" },
       baseline: { type: "string" },
       "record-baseline": { type: "string" },
@@ -57,7 +56,7 @@ async function run(): Promise<void> {
   if (!values.tcb) throw new Error(`Missing --tcb. Usage: ${USAGE}`);
   const record = values["record-baseline"];
   if (values.baseline !== undefined || record !== undefined) {
-    if (values["live-missing"] || values.baseline === "" || record === "" || (values.baseline !== undefined && record !== undefined))
+    if (values.baseline === "" || record === "" || (values.baseline !== undefined && record !== undefined))
       throw new Error("Choose one nonempty baseline path for offline evaluation only");
   }
   const previous = values.baseline ? Baseline.parse(JSON.parse(readFileSync(values.baseline, "utf8"))) : undefined;
@@ -70,15 +69,11 @@ async function run(): Promise<void> {
   if (values.limit !== undefined && (!/^\d+$/.test(values.limit) || !Number.isSafeInteger(limit) || limit < 1)) {
     throw new Error("--limit must be a positive integer");
   }
-  const live = values["live-missing"];
-  if (live && !values.snapshot) throw new Error("Live capture requires an explicit --snapshot NAME");
   if (values.snapshot !== undefined && (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(values.snapshot) || values["no-pdf"]))
     throw new Error("Invalid snapshot name or conflicting --no-pdf");
   const name = values.snapshot ?? "default";
   const dir = fileURLToPath(new URL(`../../../.tcb-snapshots/${name}/`, import.meta.url));
-  console.log(
-    values["no-pdf"] ? "Questionnaire/sidecar only" : `${live ? "Paid capture of missing households" : "Offline replay"} · ${name}`,
-  );
+  console.log(values["no-pdf"] ? "Questionnaire/sidecar only" : `Offline replay · ${name}`);
   const root = realpathSync(values.tcb);
   const testData = safePath(root, join(root, "tax_calc_bench", "ty25", "test_data"));
   const households = readdirSync(testData, { withFileTypes: true })
@@ -144,7 +139,7 @@ async function run(): Promise<void> {
           household,
           pdfs,
           base,
-          live ? () => captureSynthetic(household, pdfs, base, priorYearPdf) : undefined,
+          undefined,
           priorYearPdf ? digestPriorReturn(priorYearPdf) : undefined,
         );
         if (fresh) captureCost += data.costUsd;
@@ -176,7 +171,6 @@ async function run(): Promise<void> {
     } catch (error) {
       const message = error instanceof Error && stage !== "reading fixture" && stage !== "calculating return" ? ` (${error.message})` : "";
       console.error(`${household} failed while ${stage}${message}`);
-      if (live) break;
     }
   }
 

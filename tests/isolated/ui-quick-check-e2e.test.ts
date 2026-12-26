@@ -224,8 +224,6 @@ async function confirmSetup(dom: DomSession, filingStatus = "mfj", state = "NC")
 async function processCsv(dom: DomSession, name = "statement.txt") {
   await confirmSetup(dom);
   await drop(dom, [fileOf(name, "Form W-2 summary\n", "text/plain")]);
-  const consent = q<HTMLInputElement>(dom, '[data-testid="upload-privacy-consent"]');
-  if (!consent.checked) await click(consent);
   await click(buttonByText(dom, "Process 1 file"));
   for (let i = 0; i < 20 && queuedNames(dom).length > 0; i++) {
     await act(async () => {
@@ -343,7 +341,7 @@ describe("Quick Check e2e: prior-year Form 1040 text drop", () => {
     await click(tabButton(dom, "1. Documents"));
     expect(queuedNames(dom)).toEqual(["w2-acme.pdf"]);
     expect(q(dom, '[data-testid="carryforward-import-status"]').textContent).toContain("Imported 2024 Form 1040 summary");
-    expect(buttonByText(dom, "Process 1 file").disabled).toBe(true);
+    expect(buttonByText(dom, "Process 1 file").disabled).toBe(false);
     await click(tabButton(dom, "2. Review"));
     const reviewed = await reviewedInput(dom);
     expect(reviewed.priorShortTermLossCarryforwardCents).toBe(300_000);

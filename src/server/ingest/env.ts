@@ -1,8 +1,0 @@
-export interface IngestServerEnv {
-  OPENROUTER_API_KEY?: string;
-  TAXHARNESS_INGEST_CONCURRENCY?: string;
-  TAXHARNESS_TRIAGE_MODEL?: string;
-  TAXHARNESS_EXTRACTOR_A_MODEL?: string;
-  TAXHARNESS_EXTRACTOR_B_MODEL?: string;
-  TAXHARNESS_ESCALATION_MODEL?: string;
-}

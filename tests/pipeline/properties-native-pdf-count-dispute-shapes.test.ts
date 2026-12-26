@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseNativeTranscription } from "../../src/ai/native-pdf/native-pdf.js";
+import { parseNativeTranscription } from "../../src/ai/index.js";
 import { anonymizeDisputeKeys, diffNativePages } from "../../src/ai/native-pdf/native-pdf-diff.js";
 import { COUNT_DISPUTE_SHAPES, sanitizeDisputeKeys } from "../../src/ai/native-pdf/native-pdf-dispute-shape.js";
 import { runProperty } from "../helpers/property-harness.js";

@@ -31,27 +31,6 @@ function resolveLocal(fromFile: string, specifier: string): string | null {
 }
 const git = (...args: string[]) => spawnSync("git", args, { cwd: ROOT, encoding: "utf8" });
 
-function balancedFrom(source: string, open: number, close = "}"): number {
-  let depth = 0;
-  for (let i = open; i < source.length; i++) {
-    if (source[i] === source[open]) depth++;
-    if (source[i] === close && --depth === 0) return i;
-  }
-  throw new Error("unbalanced braces");
-}
-
-function enclosingObjectStart(source: string, index: number): number {
-  let depth = 0;
-  for (let i = index - 1; i >= 0; i--) {
-    if (source[i] === "}") depth++;
-    if (source[i] === "{") {
-      if (depth === 0) return i;
-      depth--;
-    }
-  }
-  throw new Error("no enclosing object");
-}
-
 const EXCLUDED_EXPORT = new Set(
   "federal/f1040es-fields federal/f1040s8-fields federal/f1040v-fields federal/f1040x-field-map federal/f4868-fields federal/irs-field-maps federal/txf-capital-amounts states/nj-1040-widget-split states/pynr-mn-ut-field-maps states/state-acroform-registry states/state-worksheet-pdf"
     .split(" ")
@@ -125,60 +104,14 @@ describe("structural invariant: src/ui stays a lean static bundle", () => {
   });
 });
 
-describe("structural invariant: ZDR on every OpenRouter request", () => {
+describe("structural invariant: local-only ingestion", () => {
   const networkCallers = (pattern: RegExp) => listSource("src").filter((file) => pattern.test(read(file)));
 
-  it("confines OpenRouter URLs to the two audited client modules and outbound fetches to the gateway module", () => {
-    expect(networkCallers(/openrouter\.ai/)).toEqual(["src/ai/decisions.ts", "src/ai/gateway.ts"]);
-    expect(networkCallers(/\bfetchFn\(|\bfetchImpl\(/)).toEqual(["src/ai/gateway.ts"]);
+  it("forbids model gateways and outbound fetches in the import pipeline", () => {
+    expect(networkCallers(/openrouter\.ai|OPENROUTER_API_KEY|useByokAi/i)).toEqual([]);
+    expect(networkCallers(/\bfetchFn\(|\bfetchImpl\(/)).toEqual([]);
     const rawFetch = networkCallers(/(?<![.\w])fetch\(/).filter((file) => /^src\/(?:ai|pipeline|parsers|tax)\//.test(file));
-    expect(rawFetch, "call the model through postDecisions or the gateway helpers so ZDR is applied").toEqual([]);
-  });
-
-  it("enforces redirect fencing and provider.zdr normalization at the shared transport boundary", () => {
-    const gateway = read("src/ai/gateway.ts");
-    const calls = [...gateway.matchAll(/\bfetchFn\(url,\s*\{/g)];
-    expect(calls.length).toBe(1);
-    const open = gateway.indexOf("{", calls[0]!.index!);
-    const options = gateway.slice(open, balancedFrom(gateway, open) + 1);
-    for (const p of [/\.\.\.\(redirect \? \{ redirect \} : \{\}\)/, /\bbody,/]) expect(options).toMatch(p);
-    expect(options.match(/\bredirect\b/g)).toHaveLength(2);
-    expect(options).not.toMatch(/\bbody:\s*options\.body\b/);
-    for (const p of [/const redirect = gatewayRedirect\(\)/, /function normalizeGatewayJsonBody[\s\S]*?withProviderZdr\(/])
-      expect(gateway).toMatch(p);
-    const normIdx = gateway.indexOf("const body = normalizeGatewayJsonBody(options.body)");
-    expect(normIdx > -1 && normIdx < gateway.indexOf("for (let attempt")).toBe(true);
-    for (const file of ["src/ai/decisions.ts", "src/ai/native-pdf/native-pdf-transport.ts"])
-      expect(read(file)).toMatch(/JSON\.stringify\(withProviderZdr\(body\)\)/);
-  });
-
-  it("registers exported/private request builders, guards wrapper spreads, and enforces provider.zdr: true", () => {
-    const aiFiles = listSource("src/ai");
-    const builderRe = /(?:export\s+)?(?:async\s+)?function\s+(build\w*RequestBody|requestBody)\b/g;
-    const builders = aiFiles.flatMap((file) => [...read(file).matchAll(builderRe)].map((m) => `${file}:${m[1]}`));
-    expect(builders).toEqual([
-      "src/ai/filed-return-extract.ts:requestBody",
-      "src/ai/native-pdf/native-pdf-triage.ts:buildNativeTriageRequestBody",
-      "src/ai/native-pdf/native-pdf.ts:buildNativeExtractorRequestBody",
-    ]);
-    let [wrapperSpreads, providerSites] = [0, 0];
-    for (const file of aiFiles) {
-      const src = read(file);
-      for (const m of src.matchAll(/\.\.\.build\w*RequestBody\s*\(/g)) {
-        wrapperSpreads++;
-        const close = balancedFrom(src, m.index! + m[0].length - 1, ")");
-        expect(src.slice(close + 1, balancedFrom(src, enclosingObjectStart(src, m.index!))), file).not.toMatch(/\bprovider\b|\.\.\./);
-      }
-      for (const m of src.matchAll(/(?<!\.)\bprovider\s*:\s*/g)) {
-        providerSites++;
-        const open = m.index! + m[0].length;
-        expect(src[open], `${file}: provider must be an object literal ending with zdr: true`).toBe("{");
-        const close = balancedFrom(src, open);
-        expect(src.slice(open, close + 1), `${file}: provider must end with zdr: true`).toMatch(/zdr:\s*true\s*\}$/);
-        expect(src.slice(close + 1, balancedFrom(src, enclosingObjectStart(src, m.index!))), file).not.toMatch(/\.\.\./);
-      }
-    }
-    expect([wrapperSpreads, providerSites]).toEqual([1, 3]);
+    expect(rawFetch).toEqual([]);
   });
 });
 
@@ -279,7 +212,6 @@ describe("structural invariant: API routes are registered for hardening and gene
       "POST /api/export/pdf",
       "POST /api/export/sheet",
       "POST /api/export/txf",
-      "POST /api/filed-packet/extract",
       "POST /api/hub/workpaper/verify",
       "POST /api/hub/workspaces",
       "POST /api/hub/workspaces/:id/roll-forward",

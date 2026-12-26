@@ -12,6 +12,7 @@ const TEXT_LIMIT = 12_000;
 const pageNumber = z.int().min(1).max(PAGE_LIMIT);
 const request = z.union([
   z.strictObject({ mode: z.literal("triage") }),
+  z.strictObject({ mode: z.literal("render"), documentId: z.string().max(100), pageNumber }),
   z.strictObject({
     mode: z.literal("read"),
     documentId: z.string().max(100),
@@ -23,10 +24,11 @@ const request = z.union([
 
 export const PDF_PAGES_SCHEMA = {
   type: "object",
-  description: "PDF triage/read",
+  description: "PDF triage/read/render",
   properties: {
-    mode: { type: "string", enum: ["triage", "read"] },
+    mode: { type: "string", enum: ["triage", "read", "render"] },
     documentId: { type: "string", maxLength: 100 },
+    pageNumber: { type: "integer", minimum: 1, maximum: PAGE_LIMIT },
     firstPage: { type: "integer", minimum: 1, maximum: PAGE_LIMIT },
     lastPage: { type: "integer", minimum: 1, maximum: PAGE_LIMIT },
     offset: { type: "integer", minimum: 0 },
@@ -107,9 +109,9 @@ export async function ingestPdfPages(
     !parsed.success ||
     !Array.isArray(args.paths) ||
     args.paths.length !== 1 ||
-    Object.keys(args).some((key) => !["paths", "pdfPages", "intent", "useByokAi", "dryRun", "includeInput", "recursive"].includes(key))
+    Object.keys(args).some((key) => !["paths", "pdfPages", "intent", "dryRun", "includeInput", "recursive"].includes(key))
   )
-    return { error: "Invalid pdfPages. Use paths with one PDF and only a triage or read request. Never send passwords." };
+    return { error: "Invalid pdfPages. Use paths with one PDF and only a triage, read or render request. Never send passwords." };
   const range = parsed.data;
   if (range.mode === "read" && (range.lastPage < range.firstPage || range.lastPage - range.firstPage >= RANGE_LIMIT))
     return { error: "Invalid range: request one to five consecutive pages." };
@@ -138,6 +140,20 @@ export async function ingestPdfPages(
         return { pageNumber, classification };
       });
       return { documentId, pageCount, pages };
+    }
+    if (range.mode === "render") {
+      if (documentId !== range.documentId || range.pageNumber > pageCount)
+        return { error: "PDF changed or page range invalid. Repeat triage." };
+      const { createHeadlessPdfPageRenderer } = await import("./pdf-render.js");
+      const renderer = createHeadlessPdfPageRenderer([{ filename: "page.pdf", mimeType: "application/pdf", content: bytes }]);
+      try {
+        const jpegBase64 = await renderer.renderPageImage(0, range.pageNumber - 1);
+        if (signal?.aborted) return { error: "Local ingest aborted." };
+        if (!jpegBase64) return { error: "Could not render this page locally. Review the original PDF manually." };
+        return { documentId, pageCount, pages: [{ pageNumber: range.pageNumber, jpegBase64 }] };
+      } finally {
+        await renderer.close();
+      }
     }
     if (documentId !== range.documentId || range.lastPage > pageCount)
       return { error: "PDF changed or page range invalid. Repeat triage." };

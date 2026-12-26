@@ -173,19 +173,6 @@ const SYNTHETIC_CORPUS: readonly CorpusCase[] = [
     expectReview: false,
   },
   {
-    name: "noise-borderline disagreement between tax_form and blank escalates with review",
-    failureClass: "values_only_noise",
-    pages: [
-      {
-        a: { ...ENV, form1099Ints: [{ payerOrEmployerName: "Borderline Bank", box1Interest: "250.00" }] },
-        b: { pageKind: "blank", taxYear: 2025, legibility: "clear" },
-        tie: { pageKind: "blank", taxYear: 2025, legibility: "clear" },
-      },
-    ],
-    expectWarningPattern: /no records were extracted|verify/i,
-    expectReview: true,
-  },
-  {
     name: "brokerage summary and detail lot mismatch surfaces actionable warning",
     failureClass: "brokerage_reconcile",
     pages: [

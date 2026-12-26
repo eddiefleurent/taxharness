@@ -112,20 +112,6 @@ describe("unified local upload limits and large PDF preflight", () => {
     const expanded = await expandLocalStructuredFiles([csv]);
     expect(expanded?.map((doc) => doc.filename)).toEqual(["large.csv"]);
   }, 30_000);
-
-  it("caps a filed-packet upload at the per-file limit, not the batch limit", async () => {
-    const headers = {
-      host: "127.0.0.1:4100",
-      "content-type": "application/pdf",
-      "x-taxharness-request": "1",
-      "x-taxharness-ai-consent": "openrouter-zdr-filed-return",
-    };
-    const response = await createApp().fetch(
-      new Request("http://127.0.0.1:4100/api/filed-packet/extract", { method: "POST", headers, body: new Uint8Array(64 * MIB + 1) }),
-      { OPENROUTER_API_KEY: "test-key" },
-    );
-    expect(response.status).toBe(413);
-  }, 30_000);
 });
 
 function zipped(name: string, content: Uint8Array): File {
@@ -161,7 +147,7 @@ describe("documents inside a ZIP get the same per-file cap as direct uploads", (
       const zip = zipped("scan.pdf", await paddedPdf(megabytes * MIB));
       expect(await expandServerZip(new Uint8Array(await zip.arrayBuffer()))).toEqual(["scan.pdf"]);
       expect((await expandZipFiles([zip])).expanded.map((file) => file.name)).toEqual(["scan.pdf"]);
-      expect(await (await postIngest(zip)).json()).toMatchObject({ error: "missing_openrouter_api_key" });
+      expect(await (await postIngest(zip)).json()).toMatchObject({ error: "invalid_document" });
     },
     60_000,
   );

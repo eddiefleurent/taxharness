@@ -306,7 +306,6 @@ export async function verifyUploadConservation(firstPayer: string, secondPayer: 
       ],
     })),
   }));
-  const unexpectedCall = async (): Promise<never> => { throw new Error("Unexpected model or PDF call"); };
   const permutations: IngestDocument[][] = [
     documents,
     [...documents].reverse(),
@@ -315,10 +314,7 @@ export async function verifyUploadConservation(firstPayer: string, secondPayer: 
   ];
   let baselineFederal: ReturnType<typeof calculateReturn>["federal"] | undefined;
   for (const uploads of permutations) {
-    const result = await ingestDocuments(uploads, "case-txf-export", 2025, {
-      decisionsConfig: { apiKey: "", fetchImpl: unexpectedCall },
-      extractorConfig: { apiKey: "", fetchImpl: unexpectedCall },
-    });
+    const result = await ingestDocuments(uploads, "case-txf-export", 2025);
     const recordsPerFile = 4;
     assert.equal(result.duplicatesDropped, (uploads.length - documents.length) * recordsPerFile);
     assert.deepEqual(result.taxInput.form1099Ints.map((form) => form.box1InterestCents), [amountCents, amountCents]);

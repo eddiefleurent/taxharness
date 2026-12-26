@@ -1,4 +1,3 @@
-import type { CallTelemetry } from "../ai/index.js";
 import { type CapitalLot, type TaxReturnInputDraft, TaxReturnInputSchema, type TaxYear, type UnreadPage } from "../tax/core/schemas.js";
 import { applyPriorReturnSummaryToInput } from "../tax/index.js";
 import { reconcileIngestRecords } from "./broker-pdf-lifecycle.js";
@@ -23,7 +22,6 @@ import {
   skippedSummaryWarnings,
   type UnsupportedFormEntry,
 } from "./ingest-warnings.js";
-import { buildFileIntakeTelemetry, createStructuredIngestSink } from "./intake-telemetry.js";
 import { assembleEducationHealth, type NativeEducationHealth } from "./native-pdf/native-education-health.js";
 import { assembleSpecialForms, type NativeSpecialForms } from "./native-pdf/native-special-forms.js";
 import {
@@ -35,23 +33,10 @@ import {
   registerSpecialFormsMeta,
 } from "./post-extract-assembly.js";
 import type { StatementLifecycle } from "./statement-lifecycle.js";
-import { prepareAndRunPages } from "./stream-stage.js";
-import type {
-  DisagreementLogEntry,
-  IngestDocument,
-  IngestPipelineDeps,
-  IngestPipelineResult,
-  PageAuditRecord,
-  PdfSource,
-} from "./types.js";
+import { buildFileIntakeTelemetry, createStructuredIngestSink } from "./structured-intake.js";
+import { prepareAndRunPages } from "./transcribed-pages.js";
+import type { IngestDocument, IngestPipelineDeps, IngestPipelineResult, PageAuditRecord, PdfSource } from "./types.js";
 
-export {
-  LOCAL_INGEST_CONCURRENCY,
-  lptOrderIndices,
-  MAX_INGEST_CONCURRENCY,
-  normalizeConcurrency,
-  resolveIngestConcurrency,
-} from "./concurrency.js";
 export {
   type DedupeResult,
   dedupeExtractedRecords,
@@ -73,7 +58,6 @@ export {
 export { hasOwnerRoster, ownerForRecipient, w2OwnershipUncertain } from "./owner.js";
 export { pageIdentity, pageIdentityText } from "./page-identity.js";
 export {
-  type DisagreementLogEntry,
   type FileIntakeSourceKind,
   type FileIntakeTelemetry,
   type IngestDocument,
@@ -81,7 +65,6 @@ export {
   type IngestPipelineDeps,
   type IngestPipelineResult,
   IngestRowLimitError,
-  MissingOpenRouterKeyError,
   type OwnerAttribution,
   type PageAuditRecord,
   type PageStageResult,
@@ -91,9 +74,9 @@ export {
 } from "./types.js";
 export async function ingestDocuments(
   documents: IngestDocument[],
-  caseId: string,
+  _caseId: string,
   taxYear: TaxYear,
-  deps: IngestPipelineDeps,
+  deps: IngestPipelineDeps = {},
 ): Promise<IngestPipelineResult> {
   const sinks = createNativeRecordSinks();
   const extractedLots: CapitalLot[] = [];
@@ -103,9 +86,6 @@ export async function ingestDocuments(
   const meta = createNativeAssemblyMeta();
   const { identities, accountIds, lifecycles } = meta;
   const structuredSources = new WeakMap<object, StructuredSource>();
-  let totalCostUsd = 0;
-  const runTelemetry: CallTelemetry[] = [];
-  const disagreementLog: DisagreementLogEntry[] = [];
   const importWarnings: IngestPipelineResult["importWarnings"] = [];
   const structured = createStructuredIngestSink({
     taxYear,
@@ -120,7 +100,6 @@ export async function ingestDocuments(
   const duplicatesByFilename = new Map<string, number>();
   const { work, results, pdfFilenames, priorReturnSummary, priorReturnWarnings, priorReturnAudit } = await prepareAndRunPages({
     documents,
-    caseId,
     taxYear,
     deps,
     structured,
@@ -148,12 +127,9 @@ export async function ingestDocuments(
     recordUnsupportedForms(unsupportedForms, result.unsupportedForms, item.pageIndex + 1);
     importWarnings.push(...result.importWarnings);
     audit.push(item.source ? { ...result.audit, source: item.source } : result.audit);
-    runTelemetry.push(...result.telemetry);
-    disagreementLog.push(...result.disagreements);
     pagesNeedingReview += result.pagesNeedingReview;
     if (result.extractionFailure)
       unreadPages.push({ document: item.documentIndex, page: item.pageIndex + 1, reason: result.extractionFailure });
-    totalCostUsd += result.costUsd;
     const pageLoc = { documentIndex: item.documentIndex, pageIndex: item.pageIndex, ...(item.source ? { source: item.source } : {}) };
     if (result.educationHealth) {
       registerEducationHealthMeta(meta, result.educationHealth, pageLoc);
@@ -220,7 +196,6 @@ export async function ingestDocuments(
         pushNativeRecords(records, sinks);
       }
     }
-    if (result.extractedPage) deps.onExtractedPage?.(result.extractedPage);
   }
   if (currentDocumentIndex !== -1) importWarnings.push(...flushUnsupportedFormWarnings(unsupportedForms, currentDocumentIndex));
 
@@ -375,7 +350,7 @@ export async function ingestDocuments(
     ...(reconciled.form1098s.length > 0 ? { form1098s: reconciled.form1098s } : {}),
     ...(structured.carryforwards.length > 0 ? { carryforward: structured.carryforwards[0] } : {}),
     ...(priorReturnSummary ? { priorReturnSummary } : {}),
-    totalCostUsd,
+    totalCostUsd: 0,
     duplicatesDropped:
       deduped.duplicatesDropped +
       assembled.educationHealthDuplicatesDropped +
@@ -386,8 +361,6 @@ export async function ingestDocuments(
       duplicateLotsDropped +
       duplicateIncomeDropped +
       verifiedLotsDropped,
-    telemetry: runTelemetry,
-    disagreements: disagreementLog,
     pagesNeedingReview,
     importWarnings,
     fileIntake: buildFileIntakeTelemetry({

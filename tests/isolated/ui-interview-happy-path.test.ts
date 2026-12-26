@@ -167,9 +167,9 @@ describe("photo capture and unreadable document routing", () => {
           names: { primary: "", spouse: "" },
           focusUpload: false,
           compact: false,
-          privacyConsent: true,
+
           fileStatuses: new Map([[failedFile, { kind: "failed" as const, message: unreadableMsg, code: "unreadable_pdf" }]]),
-          onPrivacyConsentChange: () => undefined,
+
           onNamesChange: () => undefined,
           onAddFiles: () => undefined,
           onRemoveFile: () => undefined,

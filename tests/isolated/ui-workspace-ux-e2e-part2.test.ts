@@ -69,7 +69,6 @@ describe("Workspace UX e2e: local-only uploads, prior-1040 ingest, imported docu
     await click(tabButton(dom, "1. Documents"));
     await click(q<HTMLInputElement>(dom, "#ingest-mode-fresh"));
     await drop(dom, [fileOf("statement.txt", "Form W-2 summary\n", "text/plain")]);
-    await click(q<HTMLInputElement>(dom, '[data-testid="upload-privacy-consent"]'));
     await click(buttonByText(dom, "Process 1 file"));
     await settleUntil(() => ingestCalls(calls) === 1);
     await click(tabButton(dom, "1. Documents"));
@@ -88,13 +87,11 @@ describe("Workspace UX e2e: local-only uploads, prior-1040 ingest, imported docu
     expect(tile(dom, "bank_interest").textContent).toContain("Had last year");
   });
 
-  it("keeps Process disabled for a PDF until consent is given", async () => {
+  it("keeps local processing available without a consent step", async () => {
     const calls = stubNetwork([ingestPayload(false)]);
     const dom = await mountWorkspace();
     await drop(dom, [fileOf("w2.pdf", "%PDF-1.4", "application/pdf")]);
     expect(has(dom, '[data-testid="local-only-parse-note"]')).toBe(false);
-    expect(buttonByText(dom, "Process 1 file").disabled).toBe(true);
-    await click(q(dom, '[data-testid="upload-privacy-consent"]'));
     expect(buttonByText(dom, "Process 1 file").disabled).toBe(false);
     await click(buttonByText(dom, "Process 1 file"));
     await settleUntil(() => ingestCalls(calls) === 1);
@@ -117,7 +114,6 @@ describe("Workspace UX e2e: sample isolation and automatic replacement", () => {
     expect(draftStored(dom)).toBeNull();
 
     await drop(dom, [fileOf("w2.pdf", "%PDF-1.4", "application/pdf")]);
-    await click(q<HTMLInputElement>(dom, '[data-testid="upload-privacy-consent"]'));
     expect(q(dom, '[data-testid="sample-replace-note"]').textContent).toContain("replace the sample return");
     await click(buttonByText(dom, "Process 1 file"));
     await settleUntil(() => ingestCalls(calls) === 1);
@@ -140,7 +136,6 @@ describe("Workspace UX e2e: sample isolation and automatic replacement", () => {
     const dom = await mountWorkspace();
     await click(buttonByText(dom, "Load Sample Return"));
     await drop(dom, [fileOf("w2.pdf", "%PDF-1.4", "application/pdf")]);
-    await click(q<HTMLInputElement>(dom, '[data-testid="upload-privacy-consent"]'));
     await click(buttonByText(dom, "Process 1 file"));
     await settleUntil(() => ingestCalls(calls) === 1);
     await settleUntil(() => dom.container.textContent?.includes("no payload queued") ?? false);

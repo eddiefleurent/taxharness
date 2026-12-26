@@ -412,8 +412,9 @@ describe.skipIf(!installed && process.env.TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES 
       });
     }
 
-    it("handles zero-delta, additional-refund, and balance-due settlements accurately on AL, AR, UT, ID, and NE", async () => {
-      for (const state of ["AL", "AR", "UT", "ID", "NE"] as const) {
+    it.each(["AL", "AR", "UT", "ID", "NE"] as const)(
+      "handles zero-delta, additional-refund, and balance-due settlements accurately on %s",
+      async (state) => {
         const { stateReport: probeReport } = await packetFor({ ...baseScenario, state, priorPaidDollars: 0, priorOverpaymentDollars: 0 });
         const probeSettlement = probeReport?.settlement;
         if (!probeSettlement) throw Error(`${state} missing probe settlement`);
@@ -444,8 +445,9 @@ describe.skipIf(!installed && process.env.TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES 
             expect(form.getRadioGroup(`ne_1040n.${A.nolCarrybackRadio}`).getSelected()).toBe("No");
           }
         }
-      }
-    }, 60_000);
+      },
+      60_000,
+    );
 
     it("renders NE Page 3 specific reason checkboxes and state-only overpayment radio on official PDF", async () => {
       const A = NE_1040N_AMENDED_FIELDS;

@@ -56,7 +56,7 @@ function activeCategories(registered: readonly McpToolDefinition[]): readonly To
   return TOOL_CATEGORIES.filter((category) => present.has(category));
 }
 
-const ANY_TOOL = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true };
+const ANY_TOOL = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false };
 const MAX_SEARCH_QUERY_LENGTH = 200;
 const MAX_TOOL_NAME_LENGTH = 100;
 const MAX_NAMES_ITEMS = 20;

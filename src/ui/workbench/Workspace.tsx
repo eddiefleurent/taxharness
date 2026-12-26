@@ -31,7 +31,7 @@ import { INITIAL_INGEST_PHASE, reduceIngestPhase } from "../shared/state-machine
 import type { WorkspaceProps } from "../shared/workspace-types.js";
 import { summarizeImportedDocs } from "../upload/imported-docs.js";
 import { partitionRecoveryFiles, type QueuedFileStatus } from "../upload/upload-recovery.js";
-import { type CarryforwardUploadStatus, type IngestMode, isDeterministicOnlyBatch } from "../upload/upload-types.js";
+import type { CarryforwardUploadStatus, IngestMode } from "../upload/upload-types.js";
 import { useLocalBatchState } from "../upload/use-local-batch.js";
 import { bridgeDraftPolicy, useLocalBridge } from "./use-local-bridge.js";
 import { useWorkspaceDialogs } from "./use-workspace-dialogs.js";
@@ -66,7 +66,6 @@ export function Workspace(props: WorkspaceProps) {
   const setup = useSetupProfile(restored, startWithSample);
   const [names, setNames] = useState({ primary: "", spouse: "" });
   const [files, setFiles] = useState<File[]>([]);
-  const [privacyConsent, setPrivacyConsent] = useState(false);
   const [ingestPhase, dispatchIngest] = useReducer(reduceIngestPhase, INITIAL_INGEST_PHASE);
   const ingestGuard = useRequestGuard();
   const carryforwardGuard = useRequestGuard();
@@ -280,9 +279,9 @@ export function Workspace(props: WorkspaceProps) {
   const workspaceActionDeps = {
     ...{ setPriorSummary, localBatch, calcGuard, ingestGuard, dispatchIngest, pdfExport, carryforwardGuard, returnFiles },
     ...{ setError, setErrorKind, setCarryforwardStatus, setIngestNotice, setConfirmSampleReplace, draftSave, prefs, setup, dispatchDoc },
-    ...{ workspaceMainRef, setFiles, setNames, setPrivacyConsent, setFileStatuses, taxInputRef, calculateIntoDoc },
+    ...{ workspaceMainRef, setFiles, setNames, setFileStatuses, taxInputRef, calculateIntoDoc },
     ...{ options, confirmedOptions, docRef, applyCalculation, resetDraftPersistence, ownerId, taxInput, isSample, setTab },
-    ...{ names, privacyConsent, ingestMode, setIngestMode, files, hubWorkspaceId },
+    ...{ names, ingestMode, setIngestMode, files, hubWorkspaceId },
     onReplaceReturn: () => {
       hubSync.detach();
       liveBridge?.unlink();
@@ -293,8 +292,7 @@ export function Workspace(props: WorkspaceProps) {
   const workspaceIngestActions = createWorkspaceIngestActions(workspaceActionDeps);
   workspaceActionsRef.current = { ...workspaceActions, ...workspaceIngestActions };
   const { clearReturn, loadSample, startBlankReturn, updateOptions } = workspaceActions;
-  const { handleAddFiles, handleAddMissingFiles, runIngest, filterQueuedFiles, applyPriorYearRollover, queuePriorYearPdf } =
-    workspaceIngestActions;
+  const { handleAddFiles, handleAddMissingFiles, runIngest, filterQueuedFiles, applyPriorYearRollover } = workspaceIngestActions;
   const jsonDraft = useJsonDraft(taxInput, reviewVersion, applyCalculation);
   const { handleOptionsChange, guardDialogs } = useWorkspaceGuards({
     ...{ visible, ownerId, taxYear, isSample, optedIn, hasPlanningWork, adoptYearOptIn },
@@ -321,12 +319,8 @@ export function Workspace(props: WorkspaceProps) {
   });
   useWorkspaceFocus({ visible, focusKey, focusUpload, focusPlan: props.focusPlan, workspaceMainRef });
   const { failedFiles, readyFiles } = useMemo(() => partitionRecoveryFiles(files, fileStatuses), [files, fileStatuses]);
-  const canProcessQueue = files.length > 0 && !loading && (privacyConsent || localBatch.batchLocalOnly);
-  const canRetryUpload =
-    error !== null &&
-    errorKind === "ingest" &&
-    !loading &&
-    (failedFiles.length > 0 ? privacyConsent || isDeterministicOnlyBatch(failedFiles) : canProcessQueue);
+  const canProcessQueue = files.length > 0 && !loading;
+  const canRetryUpload = error !== null && errorKind === "ingest" && !loading && (failedFiles.length > 0 || canProcessQueue);
   const returnDocument: ReturnDocumentValue = {
     ...{ taxInput, result, previousResult, previousInput, readiness, reviewVersion, openFindings, audit, importWarnings, pdfs },
     ...{ totalCostUsd, priorSummary, onServerReadiness, serverReadinessEpoch, jsonDraft },
@@ -364,8 +358,8 @@ export function Workspace(props: WorkspaceProps) {
             holdsWorkspaceReturn: liveBridge?.holdsWorkspaceReturn ?? false,
           }}
           upload={{
-            ...{ files, loading, ingestProgress, names, focusUpload, privacyConsent, localBatch, carryforwardStatus, ingestMode },
-            ...{ importedDocs, fileStatuses, readyFiles, failedFiles, canRetryUpload, setIngestMode, setPrivacyConsent, setNames },
+            ...{ files, loading, ingestProgress, names, focusUpload, localBatch, carryforwardStatus, ingestMode },
+            ...{ importedDocs, fileStatuses, readyFiles, failedFiles, canRetryUpload, setIngestMode, setNames },
             ...{ handleAddFiles, filterQueuedFiles, runIngest },
           }}
           hubSync={hubSync}
@@ -389,7 +383,6 @@ export function Workspace(props: WorkspaceProps) {
             : { taxYear: options.taxYear, filingStatus: options.filingStatus, state: options.state, roundingMode: options.roundingMode }
         }
         onApply={applyPriorYearRollover}
-        onAddAsDocument={queuePriorYearPdf}
         onClose={() => setPriorYearPdf(null)}
       />
     </FiledOwner.Provider>

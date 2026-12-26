@@ -86,7 +86,7 @@ function makeActions(
     workspaceMainRef: { current: null },
     setFiles: noop,
     setNames: noop,
-    setPrivacyConsent: noop,
+
     setFileStatuses: noop,
     taxInputRef: { current: null },
     calculateIntoDoc: noop,
@@ -100,7 +100,7 @@ function makeActions(
     isSample: false,
     setTab: noop,
     names: { primary: "", spouse: "" },
-    privacyConsent: false,
+
     ingestMode: "append",
     setIngestMode: noop,
     files: [],

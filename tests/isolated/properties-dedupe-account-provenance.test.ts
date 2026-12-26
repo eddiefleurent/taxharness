@@ -8,7 +8,7 @@ import {
   type RecordOwners,
   type RecordSummaryFlags,
 } from "../../src/pipeline/ingest.js";
-import * as streamStage from "../../src/pipeline/stream-stage.js";
+import * as streamStage from "../../src/pipeline/transcribed-pages.js";
 import type { PageStageResult } from "../../src/pipeline/types.js";
 import { type Form1099Div, Form1099DivSchema, type Form1099Int, Form1099IntSchema } from "../../src/tax/core/schemas.js";
 import { makeAccounts, makeDocIds, sumBoxes, summaryFlagsFor } from "../helpers/multi-account-summary.js";
@@ -430,18 +430,13 @@ describe("ingestDocuments statementMeta.uniqueAccount registration for Form 1099
         escalated: false,
         recordsExtracted: records.length,
         totalCostUsd: 0,
-        telemetry: [],
       },
-      telemetry: [],
-      disagreements: [],
       importWarnings: [],
       unsupportedForms: [],
       records: { kind: "1099_div", records },
       pageIdentity,
       statementMeta: { lifecycle, account: null, uniqueAccount, recipient: null, ownerHint: null, continuation: false },
       pagesNeedingReview: 0,
-      costUsd: 0,
-      extractedPage: null,
     };
   }
 
@@ -452,13 +447,9 @@ describe("ingestDocuments statementMeta.uniqueAccount registration for Form 1099
       pdfFilenames: new Map([[0, "statement.pdf"]]),
       priorReturnWarnings: [],
       priorReturnAudit: [],
+      priorReturnSummary: undefined,
     });
-    return ingestDocuments([], "div-unique-account", 2025, {
-      decisionsConfig: { apiKey: "" },
-      extractorConfig: { apiKey: "" },
-      filingStatus: "single",
-      state: "none",
-    });
+    return ingestDocuments([], "div-unique-account", 2025, { filingStatus: "single", state: "none" });
   }
 
   it("attaches statementMeta.uniqueAccount for single-record 1099-DIV batches so same accounts collapse and distinct accounts stay separate", async () => {

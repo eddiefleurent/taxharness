@@ -54,7 +54,7 @@ describe("ZIP skip warnings and nested ZIP archive expansion", () => {
       [{ filename: "tax-bundle.zip", mimeType: "application/zip", content: mixedZip }],
       "mixed-zip-repro",
       2025,
-      { decisionsConfig: { apiKey: "" }, extractorConfig: { apiKey: "" } },
+      {},
     );
 
     expect(result.taxInput.capitalLots).toHaveLength(2);
@@ -102,10 +102,12 @@ describe("ZIP skip warnings and nested ZIP archive expansion", () => {
       { name: "level1.zip", content: depth1, method: 8 },
     ]);
 
-    const result = await ingestDocuments([{ filename: "nested.zip", mimeType: "application/zip", content: outer }], "depth-limit", 2025, {
-      decisionsConfig: { apiKey: "" },
-      extractorConfig: { apiKey: "" },
-    });
+    const result = await ingestDocuments(
+      [{ filename: "nested.zip", mimeType: "application/zip", content: outer }],
+      "depth-limit",
+      2025,
+      {},
+    );
 
     expect(result.taxInput.capitalLots.map((lot) => lot.proceedsCents).sort((a, b) => a - b)).toEqual([90_000, 200_000]);
     expect(result.importWarnings).toHaveLength(1);
@@ -130,7 +132,7 @@ describe("ZIP skip warnings and nested ZIP archive expansion", () => {
       [{ filename: "mac-export.zip", mimeType: "application/zip", content: archive }],
       "macos-silent",
       2025,
-      { decisionsConfig: { apiKey: "" }, extractorConfig: { apiKey: "" } },
+      {},
     );
     expect(result.taxInput.capitalLots).toHaveLength(1);
     expect(result.importWarnings).toEqual([]);
@@ -145,8 +147,6 @@ describe("ZIP skip warnings and nested ZIP archive expansion", () => {
 
     await expect(
       ingestDocuments([{ filename: "budget-nested.zip", mimeType: "application/zip", content: outer }], "nested-budget", 2025, {
-        decisionsConfig: { apiKey: "" },
-        extractorConfig: { apiKey: "" },
         maxUnpackedZipFiles: 20,
       }),
     ).rejects.toBeInstanceOf(ZipSafetyError);

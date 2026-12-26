@@ -44,18 +44,13 @@ function runNativePipeline(pages: readonly PageSpec[], filingStatus: FilingStatu
         escalated: false,
         recordsExtracted: 0,
         totalCostUsd: 0,
-        telemetry: [],
       },
-      telemetry: [],
-      disagreements: [],
       importWarnings: [],
       unsupportedForms: [],
       records: null,
       nativePage: normalizePageToCents(parsed).page,
       pageIdentity: spec.pageIdentity ?? `native-pdf:${spec.documentIndex}:${spec.pageIndex}`,
       pagesNeedingReview: 0,
-      costUsd: 0,
-      extractedPage: null,
     });
   }
 

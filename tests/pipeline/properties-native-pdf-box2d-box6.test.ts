@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { NativePageExtractionSchema, normalizePageToCents } from "../../src/ai/index.js";
 import { diffNativePages, patchKeyOfDispute } from "../../src/ai/native-pdf/native-pdf-diff.js";
-import { buildPatchJudgePrompt, NATIVE_PDF_EXTRACT_SYSTEM_PROMPT } from "../../src/ai/native-pdf/native-pdf-prompts.js";
 import { parseTxf } from "../../src/parsers/txf.js";
 import { crossfootBoxes } from "../../src/pipeline/crossfoot.js";
 import { collectNativePageWarnings } from "../../src/pipeline/native-pdf/native-page-warnings.js";
@@ -67,10 +66,7 @@ describe("native PDF and tax engine support for 1099-DIV Box 2d and 1099-INT Box
     expect(negative.issues).toContainEqual({ path: "form1099Ints[0].box6ForeignTaxPaid", reason: "unexpected_negative" });
   });
 
-  it("triggers dual-pass disputes and includes Box 2d and Box 6 in prompts and PATCH_KEY_SCHEMAS", () => {
-    expect(NATIVE_PDF_EXTRACT_SYSTEM_PROMPT).toContain("box2dCollectiblesGain");
-    expect(NATIVE_PDF_EXTRACT_SYSTEM_PROMPT).toContain("box6ForeignTaxPaid");
-
+  it("triggers dual-pass disputes for Box 2d and Box 6", () => {
     const divA = normalizePageToCents(
       NativePageExtractionSchema.parse({
         pageKind: "tax_form",
@@ -91,17 +87,6 @@ describe("native PDF and tax engine support for 1099-DIV Box 2d and 1099-INT Box
     expect(divDiffs).toEqual(["form1099Divs (printed amounts)"]);
     expect(patchKeyOfDispute(divDiffs[0] ?? "")).toBe("form1099Divs");
 
-    const divPatchPrompt = buildPatchJudgePrompt({
-      taxYear: 2025,
-      pageNumber: 1,
-      totalPages: 1,
-      candidateA: JSON.stringify(divA),
-      candidateB: JSON.stringify(divB),
-      flaggedKeys: ["form1099Divs"],
-      diffFields: divDiffs,
-    });
-    expect(divPatchPrompt).toContain("box2dCollectiblesGain");
-
     const intA = normalizePageToCents(
       NativePageExtractionSchema.parse({
         pageKind: "tax_form",
@@ -121,17 +106,6 @@ describe("native PDF and tax engine support for 1099-DIV Box 2d and 1099-INT Box
     const intDiffs = diffNativePages(intA, intB);
     expect(intDiffs).toEqual(["form1099Ints (printed amounts)"]);
     expect(patchKeyOfDispute(intDiffs[0] ?? "")).toBe("form1099Ints");
-
-    const intPatchPrompt = buildPatchJudgePrompt({
-      taxYear: 2025,
-      pageNumber: 1,
-      totalPages: 1,
-      candidateA: JSON.stringify(intA),
-      candidateB: JSON.stringify(intB),
-      flaggedKeys: ["form1099Ints"],
-      diffFields: intDiffs,
-    });
-    expect(intPatchPrompt).toContain("box6ForeignTaxPaid");
   });
 
   it("matches structured TXF federal tax to the cent for $50,000 Box 2d collectibles gain and $250 Box 6 foreign tax", () => {

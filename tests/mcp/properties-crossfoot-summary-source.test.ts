@@ -1,12 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  buildPatchJudgePrompt,
-  NATIVE_PDF_EXTRACT_SYSTEM_PROMPT,
-  NATIVE_PDF_PATCH_SYSTEM_PROMPT,
-} from "../../src/ai/native-pdf/native-pdf-prompts.js";
 import { dispatchLocalSubmitExtraction } from "../../src/mcp/submit/extraction.js";
-import { runPdf } from "../helpers/native-pdf-ingest.js";
-import { envelope } from "../helpers/native-pdf-run.js";
 
 const totals = { payerOrEmployerName: "Synthetic Exchange", term: "short", covered: false, proceeds: "100", basis: "80" };
 
@@ -17,31 +10,6 @@ async function submit(documents: object[]) {
 }
 
 describe("broker summary source evidence", () => {
-  it("requests printed summary source in both extraction prompts and the compact dispute path", async () => {
-    const compact = buildPatchJudgePrompt({
-      taxYear: 2025,
-      pageNumber: 1,
-      totalPages: 1,
-      candidateA: "{}",
-      candidateB: "{}",
-      flaggedKeys: ["form1099BSummaries"],
-      diffFields: ["form1099BSummaries (printed fields)"],
-    });
-    expect(NATIVE_PDF_EXTRACT_SYSTEM_PROMPT).toMatch(/"form1099BSummaries": \[\{ "source":"1099-b"\|"crypto"/);
-    expect(compact).toMatch(/"form1099BSummaries":\[\{source:"1099-b"\|"crypto"/);
-    for (const prompt of [NATIVE_PDF_EXTRACT_SYSTEM_PROMPT, NATIVE_PDF_PATCH_SYSTEM_PROMPT]) {
-      expect(prompt).toContain('use "crypto" for 1099-DA and "1099-b" for 1099-B');
-      expect(prompt).toContain("Omit source when unprinted, ambiguous, or mixed");
-      expect(prompt).toContain("Preserve the printed Form 8949 box independently");
-    }
-    const boxless = await runPdf([{ a: { ...envelope, form1099BSummaries: [{ ...totals, source: "crypto" }] } }]);
-    expect(boxless.result.taxInput.capitalLots.find((lot) => lot.proceedsCents === 10000)?.source).toBe("crypto");
-    expect(boxless.result.audit[0]?.needsHumanReview).toBe(false);
-    const conflicting = await runPdf([{ a: { ...envelope, form1099BSummaries: [{ ...totals, source: "crypto", form8949Box: "B" }] } }]);
-    expect(conflicting.result.taxInput.capitalLots.find((lot) => lot.proceedsCents === 10000)?.source).toBe("1099-b");
-    expect(conflicting.result.audit[0]?.needsHumanReview).toBe(true);
-  });
-
   it("preserves known wrapper source for unboxed native summary lots", async () => {
     for (const [formType, source] of [
       ["1099-da", "crypto"],

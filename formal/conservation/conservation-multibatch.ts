@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { mergeStructuredIngest } from "../../src/mcp/ingest/merge.js";
 import { editWorkspace } from "../../src/mcp/workspace/merge.js";
-import { createStructuredIngestSink } from "../../src/pipeline/intake-telemetry.js";
+import { createStructuredIngestSink } from "../../src/pipeline/structured-intake.js";
 import { mergeDraftBatch } from "../../src/pipeline/return-merge.js";
 import { importStructuredDocument } from "../../src/pipeline/structured-import.js";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.js";

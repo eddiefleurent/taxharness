@@ -162,6 +162,8 @@ describe("DataTable semantics across tax tables", () => {
     const table = m.container.querySelector("table");
     expect(table?.querySelector("caption")?.textContent).toBe("Document processing log");
     expect(table?.querySelectorAll('thead th[scope="col"]').length).toBe(5);
+    expect(table?.textContent).toContain("Records");
+    expect(table?.textContent).not.toContain("mock-model");
     expect(table?.querySelector('tbody th[scope="row"]')?.textContent).toContain("w2.pdf");
   });
 

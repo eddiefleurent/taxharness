@@ -1,6 +1,6 @@
 # Privacy & Local Data Flows
 
-TaxHarness is designed to run on your own machine with no hosted backend, no telemetry, and no account.
+TaxHarness runs on your machine without a hosted backend, usage reporting or an account.
 
 ## 1. Default Offline Mode
 
@@ -10,21 +10,15 @@ Setup commands (`bun install`, `make fetch-forms`) download files but send no ta
 - Deterministic structured imports (CSV, XLS/XLSX, TXF, JSON, ZIP) are parsed locally (`src/parsers/`).
 - Local MCP (`bun run mcp`) and the local workbench (`bun run serve`) require no API keys and never phone home.
 
-## 2. Optional BYOK OpenRouter Extraction
+## 2. PDFs and images
 
-Unstructured PDF and image extraction is **opt-in**:
-
-- **Local workbench:** Nothing is sent until you configure `OPENROUTER_API_KEY` in the local server environment and explicitly consent in the UI.
-- **Local stdio MCP:** `taxharness_ingest_files` makes outbound requests to OpenRouter **only** when called with `useByokAi: true` and `OPENROUTER_API_KEY` is set in the server process environment.
-- **What is sent:** Unredacted PDF/image page content is sent directly from your local server to OpenRouter (`src/ai/gateway.ts`). Provider charges may apply.
-- **ZDR routing preference:** Every OpenRouter request sets `provider: { zdr: true }` (enforced by structural invariant tests in `tests/infra/structural-invariants.test.ts`). This is a **routing preference** instructing OpenRouter to route only to Zero Data Retention endpoints — it depends on OpenRouter and upstream provider compliance, not cryptographic isolation. Review OpenRouter's ZDR documentation before enabling BYOK extraction.
-- **Key placement:** Keep `OPENROUTER_API_KEY` in the server process environment or a gitignored `.env` file. It is never needed in browser configuration.
+TaxHarness has no external model client. Use a structured export, enter amounts manually, or use a trusted MCP client. PDF page triage and reading run locally. The calling client receives the requested content and can submit typed records for validation. A fully offline workflow requires an offline client.
 
 ## 3. Cloud-LLM Host Caveat (MCP)
 
 Running the TaxHarness MCP server locally does **not** make your AI client local. If you connect a cloud-hosted AI assistant to local stdio MCP:
 
-- Any tool arguments, workspace snapshots, `pdfPages` plaintext reads, or `filer` details (names, SSNs, addresses, bank routing/account numbers) passed through the conversation may be transmitted to and processed by your AI client's model provider under their privacy policy.
+- Any tool arguments, workspace snapshots, `pdfPages` text or rendered images, or `filer` details (names, SSNs, addresses, bank routing/account numbers) passed through the conversation may be transmitted to and processed by your AI client's model provider under their privacy policy.
 - If you do not want SSNs or raw tax documents sent to a cloud LLM provider, omit `filer` (hand-fill identity fields on the printed PDF) and avoid passing raw PDFs or PII through cloud chat sessions.
 
 ## 4. Local Disk & Browser Storage

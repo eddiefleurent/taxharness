@@ -7,7 +7,7 @@ import { mergeDraftBatch } from "../../src/pipeline/return-merge.js";
 import { xlsxDoc } from "../helpers/dedup-upload-fixtures.js";
 import { makeXlsx } from "../helpers/excel-fixtures.js";
 
-const offline = { decisionsConfig: { apiKey: "" }, extractorConfig: { apiKey: "" } };
+const offline = {};
 const copies = fc.integer({ min: 1, max: 6 });
 
 function csv(headers: string, account: string, count: number, label: string) {

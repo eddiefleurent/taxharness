@@ -99,7 +99,7 @@ export function PhotoPicker({
         <>
           <p>
             Check all four corners and small print. After starting a return, reopen Documents to find this preview. Adding this page queues
-            a PDF on this device. Processing sends it for AI reading.
+            a PDF on this device. Enter the amounts manually or ask your MCP agent to transcribe the original.
           </p>
           <Button
             variant="primary"

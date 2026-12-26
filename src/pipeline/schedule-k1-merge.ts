@@ -9,7 +9,7 @@ const normText = (value: unknown): string | undefined => {
   return trimmed.length > 0 ? trimmed : undefined;
 };
 
-export function scheduleK1DetailKey(k1: { id: string }): string {
+function scheduleK1DetailKey(k1: { id: string }): string {
   const parsed = ScheduleK1DetailSchema.safeParse(k1);
   const { id: _id, ...raw } = parsed.success ? parsed.data : k1;
   const record: Record<string, unknown> = { ...raw };
