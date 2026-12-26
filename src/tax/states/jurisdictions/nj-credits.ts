@@ -5,6 +5,7 @@ import { sumSafeCents } from "../../core/money.js";
 import type { FilingStatus, TaxReturnInput } from "../../core/schemas.js";
 import { stateLines } from "../brackets.js";
 import type { StateReturnLine } from "../types.js";
+import type { NjRetirementExclusion } from "./nj-retirement.js";
 
 const NJ_PROP_TAX_CAP: Record<FilingStatus, number> = { single: d(15_000), mfj: d(15_000), hoh: d(15_000), mfs: d(7_500) };
 const NJ_PROP_TAX_CREDIT: Record<FilingStatus, number> = { single: d(50), mfj: d(50), hoh: d(50), mfs: d(25) };
@@ -63,7 +64,7 @@ export function njPartYearOutcome(params: {
   taxOn: (base: number) => number;
   prorateByMonths: (amountCents: number) => number;
   sourcedGrossCents: number;
-  retirementExclusionCents: number;
+  retirementExclusion: NjRetirementExclusion;
   exemptionCents: number;
   realEstateCents: number;
   eligibleForPropTax: boolean;
@@ -84,7 +85,7 @@ export function njPartYearOutcome(params: {
     taxOn,
     prorateByMonths,
     sourcedGrossCents,
-    retirementExclusionCents,
+    retirementExclusion,
     exemptionCents,
     realEstateCents,
     eligibleForPropTax,
@@ -94,7 +95,7 @@ export function njPartYearOutcome(params: {
     months,
     math,
   } = params;
-  const sourcedExclusionCents = Math.min(sourcedGrossCents, retirementExclusionCents);
+  const sourcedExclusionCents = sumSafeCents([retirementExclusion.pensionCents, retirementExclusion.otherCents]);
   const sourcedNjGrossCents = Math.max(0, sumSafeCents([sourcedGrossCents, -sourcedExclusionCents]));
   const taxableBeforePropTaxCents = Math.max(0, sumSafeCents([sourcedNjGrossCents, -exemptionCents]));
   const propTax = njPropertyTaxOutcome({
@@ -129,6 +130,12 @@ export function njPartYearOutcome(params: {
       ...(sourcedExclusionCents > 0
         ? ([
             ["27", "New Jersey resident-period total income", sourcedGrossCents],
+            ...(retirementExclusion.pensionCents > 0
+              ? ([["28a", "Pension/retirement exclusion", retirementExclusion.pensionCents]] as const)
+              : []),
+            ...(retirementExclusion.otherCents > 0
+              ? ([["28b", "Other retirement income exclusion", retirementExclusion.otherCents]] as const)
+              : []),
             ["28c", "Total retirement exclusion amount", sourcedExclusionCents],
           ] as const)
         : []),

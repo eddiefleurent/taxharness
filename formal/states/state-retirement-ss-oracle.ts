@@ -328,6 +328,101 @@ function verifyRetirementExclusionOracles(): number {
   return checks;
 }
 
+const NJ_WORKSHEET_D_CASES = [
+  { status: "single", totalCents: 9_200_000, pensionCents: 300_000, claimedCents: 300_000, k1Cents: 230_800, unclaimedCents: 7_200_000 },
+  { status: "single", totalCents: 9_200_000, pensionCents: 300_000, claimedCents: 300_000, k1Cents: 300_100, unclaimedCents: 0 },
+  { status: "mfj", totalCents: 11_400_000, pensionCents: 620_000, claimedCents: 310_000, k1Cents: 300_000, unclaimedCents: 5_390_000 },
+  { status: "mfj", totalCents: 11_400_000, pensionCents: 620_000, claimedCents: 310_000, k1Cents: 380_600, unclaimedCents: 0 },
+] as const;
+
+const NJ_WORKSHEET_E_CASES = [
+  { entireYearCents: 14_000_000, pensionCents: 0, k1Cents: 0, line28a: 0, line28b: 1_312_500, line29: 5_687_500 },
+  { entireYearCents: 12_000_000, pensionCents: 2_000_000, k1Cents: 400_000, line28a: 375_000, line28b: 0, line29: 5_625_000 },
+  { entireYearCents: 6_000_000, pensionCents: 2_000_000, k1Cents: 400_000, line28a: 1_000_000, line28b: 0, line29: 2_000_000 },
+  { entireYearCents: 9_000_000, pensionCents: 2_000_000, k1Cents: 300_000, line28a: 1_000_000, line28b: 2_750_000, line29: 750_000 },
+] as const;
+
+function verifyNjWorksheetDAndEOracles(): number {
+  let checks = 0;
+
+  for (const taxYear of TAX_YEARS) {
+    for (const mode of MODES) {
+      for (const entityType of ["P", "S"] as const) {
+        for (const wc of NJ_WORKSHEET_D_CASES) {
+          const result = calculateReturn({
+            taxYear,
+            filingStatus: wc.status,
+            state: "NJ",
+            roundingMode: mode,
+            primaryAge: 69,
+            ...(wc.status === "mfj" ? { spouseAge: 66 } : {}),
+            k1s: [{ id: "k1", entityName: "Entity", entityType, owner: "primary", nonpassiveIncomeCents: wc.k1Cents }],
+            form1099Ints: [
+              { id: "i1", owner: "primary", payer: "Bank", box1InterestCents: wc.totalCents - wc.pensionCents - wc.k1Cents },
+            ],
+            form1099Rs: [
+              {
+                id: "r1",
+                owner: "primary",
+                payer: "Pension Trust",
+                box1GrossDistributionCents: wc.pensionCents,
+                box2aTaxableAmountCents: wc.pensionCents,
+                box7DistributionCode: "7",
+              },
+            ],
+          });
+          const cents = (line: string) => result.state.lines.find((row) => row.line === line)?.amountCents ?? 0;
+          assert.deepEqual(
+            [cents("28a"), cents("28b"), cents("29")],
+            [wc.claimedCents, wc.unclaimedCents, wc.totalCents - wc.claimedCents - wc.unclaimedCents],
+            `NJ-1040 Worksheet D ${taxYear}/${wc.status}/${entityType}/k1=${wc.k1Cents}/${mode}`,
+          );
+          checks++;
+        }
+      }
+    }
+  }
+
+  for (const taxYear of TAX_YEARS) {
+    for (const mode of MODES) {
+      for (const pc of NJ_WORKSHEET_E_CASES) {
+        const result = calculateReturn({
+          taxYear,
+          filingStatus: "single",
+          state: "NJ",
+          roundingMode: mode,
+          primaryAge: 66,
+          partYearStates: [{ state: "NJ", residency: "part_year", residentMonths: 6, apportionmentRatio: 0.5 }],
+          form1099Ints: [
+            { id: "i1", owner: "primary", payer: "Bank", box1InterestCents: pc.entireYearCents - pc.pensionCents - pc.k1Cents },
+          ],
+          k1s: [{ id: "k1", entityName: "Entity", entityType: "P", owner: "primary", nonpassiveIncomeCents: pc.k1Cents }],
+          form1099Rs: [
+            {
+              id: "r1",
+              owner: "primary",
+              payer: "Pension Trust",
+              box1GrossDistributionCents: pc.pensionCents,
+              box2aTaxableAmountCents: pc.pensionCents,
+              box7DistributionCode: "7",
+            },
+          ],
+        });
+        const { lines } = result.stateReturns?.[0] ?? result.state;
+        const cents = (line: string) => lines.find((row) => row.line === line)?.amountCents ?? 0;
+        assert.deepEqual(
+          [cents("28a"), cents("28b"), cents("29")],
+          [pc.line28a, pc.line28b, pc.line29],
+          `NJ-1040 Worksheet E ${taxYear}/total=${pc.entireYearCents}/k1=${pc.k1Cents}/${mode}`,
+        );
+        checks++;
+      }
+    }
+  }
+
+  return checks;
+}
+
 const FULL_SS_EXEMPT_STATES: readonly FilingStateCode[] = [
   "AL", "AR", "AZ", "CA", "DE", "GA", "HI", "IA", "ID", "IL", "IN", "KY", "LA",
   "MA", "MD", "ME", "MI", "MS", "NC", "ND", "NJ", "NY", "OH", "OK", "OR", "PA", "SC", "VA", "WI",
@@ -408,7 +503,12 @@ function verifySocialSecurityExemptionOracles(): number {
 }
 
 export function verifyRetirementAndSocialSecurityOracles(): number {
-  return verifyNhInterestDividendsOracle() + verifyRetirementExclusionOracles() + verifySocialSecurityExemptionOracles();
+  return (
+    verifyNhInterestDividendsOracle() +
+    verifyRetirementExclusionOracles() +
+    verifyNjWorksheetDAndEOracles() +
+    verifySocialSecurityExemptionOracles()
+  );
 }
 
 if ("main" in import.meta && import.meta.main === true) {

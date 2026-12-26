@@ -100,9 +100,9 @@ describe("NJ pension and other retirement exclusions (N.J.S.A. 54A:6-10, 54A:6-1
       form1099Rs: [form1099R("primary", 60_000, false)],
     } satisfies TaxReturnInputDraft;
     expect(lineCents({ ...at110k, form1099Ints: [{ id: "i", payer: "B", box1InterestCents: d(50_000) }] }, "28a")).toBe(d(22_500));
-    expect(lineCents({ ...at110k, form1099Ints: [{ id: "i", payer: "B", box1InterestCents: d(50_000) }] }, "28b")).toBe(d(5_625));
+    expect(lineCents({ ...at110k, form1099Ints: [{ id: "i", payer: "B", box1InterestCents: d(50_000) }] }, "28b")).toBe(d(18_750));
     expect(lineCents({ ...at110k, form1099Ints: [{ id: "i", payer: "B", box1InterestCents: d(80_000) }] }, "28a")).toBe(d(11_250));
-    expect(lineCents({ ...at110k, form1099Ints: [{ id: "i", payer: "B", box1InterestCents: d(80_000) }] }, "28b")).toBe(281_250);
+    expect(lineCents({ ...at110k, form1099Ints: [{ id: "i", payer: "B", box1InterestCents: d(80_000) }] }, "28b")).toBe(d(15_000));
   });
 
   it("allows no exclusion above $150,000 of gross income or below age 62", () => {
@@ -188,8 +188,8 @@ describe("NJ pension and other retirement exclusions (N.J.S.A. 54A:6-10, 54A:6-1
     expect([lineCents(at95k, "28a"), lineCents(at95k, "28b")]).toEqual([d(75_000), 0]);
     at95k.partYearStates = [{ state: "NJ", residency: "part_year", residentMonths: 6, apportionmentRatio: 0.5 }];
     expect((calculateReturn(at95k).stateReturns?.[0] ?? calculateReturn(at95k).state).taxableIncomeCents).toBe(d(9_000));
-    expect([lineCents(r(50_000), "28a"), lineCents(r(50_000), "28b")]).toEqual([d(22_500), d(5_625)]);
-    expect([lineCents(r(80_000), "28a"), lineCents(r(80_000), "28b")]).toEqual([d(11_250), 281_250]);
+    expect([lineCents(r(50_000), "28a"), lineCents(r(50_000), "28b")]).toEqual([d(22_500), d(18_750)]);
+    expect([lineCents(r(80_000), "28a"), lineCents(r(80_000), "28b")]).toEqual([d(11_250), d(15_000)]);
   });
 });
 
@@ -443,7 +443,7 @@ describe("NC child deduction derivation and itemized cap (G.S. 105-153.5)", () =
     expect(result.state.lines.find((row) => row.line === "10b")?.amountCents).toBe(0);
   });
 
-  it("caps NJ 54A:6-15 other-retirement exclusion at cap * pct ($50k at $110k MFJ) and gates GA $300 itemizer credit by residency", () => {
+  it("caps NJ 54A:6-15 other-retirement exclusion at pct of total income ($55k at $110k MFJ) and gates GA $300 itemizer credit by residency", () => {
     const nj110k = calculateReturn({
       taxYear: 2025,
       state: "NJ",
@@ -452,7 +452,7 @@ describe("NC child deduction derivation and itemized cap (G.S. 105-153.5)", () =
       spouseAge: 65,
       form1099Ints: [{ id: "i1", owner: "primary", payer: "Bank", box1InterestCents: d(110_000) }],
     });
-    expect(nj110k.state.lines.find((row) => row.line === "28b")?.amountCents).toBe(d(50_000));
+    expect(nj110k.state.lines.find((row) => row.line === "28b")?.amountCents).toBe(d(55_000));
 
     const gaBase = {
       taxYear: 2025 as const,
