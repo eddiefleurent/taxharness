@@ -37,7 +37,10 @@ const sampleInput = (taxYear: number, wagesCents: number, priorShortTermLossCent
 async function call(root: string | undefined, method: string, path: string, body?: unknown, headers: Record<string, string> = LOOPBACK) {
   const init: RequestInit = {
     method,
-    headers: { ...headers, ...(body !== undefined && !(body instanceof Uint8Array) && { "content-type": "application/json" }) },
+    headers: {
+      ...(body !== undefined && { "content-type": body instanceof Uint8Array ? "application/zip" : "application/json" }),
+      ...headers,
+    },
   };
   if (body instanceof Uint8Array) init.body = body.slice();
   else if (body !== undefined) init.body = JSON.stringify(body);

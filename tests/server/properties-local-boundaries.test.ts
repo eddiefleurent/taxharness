@@ -1,0 +1,57 @@
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it } from "vitest";
+import { app } from "../../src/server/app.js";
+import { readDistBuild } from "../../src/server/build.js";
+import { CliUsageError, parseLocalServerArgs } from "../../src/server/local-server.js";
+
+function post(path: string, extra: Record<string, string>) {
+  return app.request(`http://127.0.0.1:8787${path}`, {
+    method: "POST",
+    headers: { host: "127.0.0.1:8787", "x-taxharness-request": "1", "content-type": "application/json", ...extra },
+    body: "{}",
+  });
+}
+
+it.each(["/api/calculate", "/api/hub/workspaces", "/mcp", "/mcp/"])(
+  "rejects cross-site browser requests to %s without Origin",
+  async (path) => {
+    expect((await post(path, { "sec-fetch-site": "cross-site" })).status).toBe(403);
+  },
+);
+
+it.each(["http://127.0.0.1:8787/path", "http://user@127.0.0.1:8787", "http://127.0.0.1:9999"])(
+  "rejects invalid origin %s",
+  async (origin) => {
+    expect((await post("/api/calculate", { origin })).status).toBe(403);
+  },
+);
+
+it.each(["/api/calculate", "/api/export/pdf", "/api/hub/workspaces", "/api/ingest", "/api/hub/workpaper/verify"])(
+  "rejects plain text before parsing %s",
+  async (path) => {
+    expect((await post(path, { "content-type": "text/plain" })).status).toBe(415);
+  },
+);
+
+it.each(["127.1", "%6cocalhost", "[::1]:80"])("rejects nonliteral bind argument %s", (host) => {
+  expect(() => parseLocalServerArgs(["--host", host], {})).toThrow(CliUsageError);
+});
+
+it.each(["index.html", "assets/app.js"])("refuses build metadata from symlinked %s", (file) => {
+  const root = mkdtempSync(join(tmpdir(), "build-boundary-"));
+  try {
+    const dist = join(root, "dist");
+    mkdirSync(join(dist, "assets"), { recursive: true });
+    const outside = join(root, "outside");
+    writeFileSync(outside, "assets/app.js");
+    for (const name of ["index.html", "assets/app.js"]) {
+      if (file === name) symlinkSync(outside, join(dist, name));
+      else writeFileSync(join(dist, name), "assets/app.js");
+    }
+    expect(() => readDistBuild(dist)).toThrow();
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

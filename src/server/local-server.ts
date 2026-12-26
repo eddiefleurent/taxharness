@@ -3,7 +3,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runStdioServer } from "../mcp/server.js";
-import { applySecurityHeaders, decodePathname, isLoopbackUrl, localApiGuard, localHostGuard } from "../security/index.js";
+import { applySecurityHeaders, decodePathname, localApiGuard, localHostGuard } from "../security/index.js";
 import { defaultWorkspaceRoot } from "../workspace/store.js";
 import { createApp } from "./app.js";
 import { buildIdentity, readDistBuild, readServerSourceStamp } from "./build.js";
@@ -116,7 +116,7 @@ export function parseLocalServerArgs(
   const port = portRaw === undefined ? DEFAULT_PORT : parsePort(portRaw, portSource);
   const host = (hostFlag ?? DEFAULT_HOST).trim();
   if (host.length === 0) throw new CliUsageError("Invalid --host: expected a non-empty hostname or address.");
-  if (/[/?#@\\\s]/.test(host) || !isLoopbackUrl(`http://${host.includes(":") && !host.startsWith("[") ? `[${host}]` : host}`)) {
+  if (!["127.0.0.1", "localhost", "::1", "[::1]"].includes(host)) {
     throw new CliUsageError(`Invalid --host ${JSON.stringify(host)}: only loopback hosts (127.0.0.1, localhost, ::1) are allowed.`);
   }
   return { port, host: host.replace(/^\[|\]$/g, ""), help: false, version: false, packageRoot };
@@ -224,7 +224,7 @@ function startServer(config: LocalServerConfig): void {
   const hubRoot = defaultWorkspaceRoot();
   try {
     Bun.serve({
-      hostname: config.host,
+      hostname: config.host === "localhost" ? DEFAULT_HOST : config.host,
       port: config.port,
       async fetch(req: Request) {
         const blockedHost = localHostGuard(req, config.port);

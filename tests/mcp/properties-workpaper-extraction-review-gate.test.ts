@@ -39,7 +39,7 @@ async function callHttp(root: string, method: string, path: string, body?: unkno
   const isBinary = body instanceof Uint8Array;
   const init: RequestInit = {
     method,
-    headers: { ...LOOPBACK, ...(body !== undefined && !isBinary ? { "content-type": "application/json" } : {}) },
+    headers: { ...LOOPBACK, ...(body !== undefined ? { "content-type": isBinary ? "application/zip" : "application/json" } : {}) },
     ...(isBinary ? { body: body.slice() } : body !== undefined ? { body: JSON.stringify(body) } : {}),
   };
   const response = await app.request(path, init, { TAXHARNESS_HUB_ROOT: root });

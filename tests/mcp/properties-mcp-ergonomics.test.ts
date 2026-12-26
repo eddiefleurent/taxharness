@@ -80,13 +80,13 @@ describe("MCP ergonomics and schema improvements", () => {
 
     const badKind = parsePayload(await dispatchLocalSubmitExtraction({ documents: [{ kind: "w2", fields: { wages: 100 } }] }));
     expect(badKind.isError).toBe(true);
-    expect(String(badKind.payload.error)).toContain("fields");
+    expect(String(badKind.payload.error)).not.toContain("fields");
     expect(String(badKind.payload.error)).toContain("Allowed keys:");
     expect(String(badKind.payload.error)).toContain("w2s");
 
     const badAccount = parsePayload(await dispatchLocalSubmitExtraction({ documents: [{ accountNumber: "123456789" }] }));
     expect(badAccount.isError).toBe(true);
-    expect(String(badAccount.payload.error)).toContain("accountNumber");
+    expect(String(badAccount.payload.error)).not.toContain("accountNumber");
     expect(String(badAccount.payload.error)).toContain("capitalLots");
 
     await fc.assert(
@@ -95,7 +95,7 @@ describe("MCP ergonomics and schema improvements", () => {
         async (unknownKey) => {
           const res = parsePayload(await dispatchLocalSubmitExtraction({ documents: [{ pageKind: "tax_form", [unknownKey]: 1 }] }));
           expect(res.isError).toBe(true);
-          expect(String(res.payload.error)).toContain(unknownKey);
+          expect(String(res.payload.error).split("Allowed keys:")[0]).toBe("Unsupported document key(s) in documents[0]. ");
           expect(String(res.payload.error)).toContain("Allowed keys:");
         },
       ),
@@ -242,7 +242,7 @@ describe("MCP ergonomics and schema improvements", () => {
 
     const bad = parsePayload(await staged.dispatch({ action: "append", token, documents: [{ ...page, fields: {} }] }));
     expect(bad.isError).toBe(true);
-    expect(String(bad.payload.error)).toContain("fields");
+    expect(String(bad.payload.error)).not.toContain("fields");
 
     const good = parsePayload(await staged.dispatch({ action: "append", token, documents: [page] }));
     expect(good.payload).toMatchObject({ pagesComplete: 1 });
