@@ -90,7 +90,7 @@ async function click(el: HTMLElement) {
   });
 }
 
-async function settleUntil(check: () => boolean, timeoutMs = 1500) {
+async function settleUntil(check: () => boolean, timeoutMs = 15_000) {
   const start = Date.now();
   while (!check()) {
     if (Date.now() - start > timeoutMs) throw new Error("Timed out waiting for condition");

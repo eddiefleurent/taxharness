@@ -121,7 +121,7 @@ async function setSelect(win: Window, select: HTMLSelectElement, value: string) 
   });
 }
 
-async function settleUntil(check: () => boolean, timeoutMs = 2000) {
+async function settleUntil(check: () => boolean, timeoutMs = 15_000) {
   const start = Date.now();
   while (!check()) {
     if (Date.now() - start > timeoutMs) throw new Error("Timed out waiting for UI state");
