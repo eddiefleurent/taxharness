@@ -35,7 +35,13 @@ export function resolveBunExecutable(env: NodeJS.ProcessEnv = process.env): stri
 
 export function runBunFastLane(
   files: readonly string[],
-  options: { cwd?: string; env?: NodeJS.ProcessEnv; failOnStderr?: boolean; stdoutStream?: NodeJS.WritableStream } = {},
+  options: {
+    cwd?: string;
+    env?: NodeJS.ProcessEnv;
+    failOnStderr?: boolean;
+    stdoutStream?: NodeJS.WritableStream;
+    onFailure?: (stderr: string) => void;
+  } = {},
 ): Promise<{ exitCode: number; passed: string[] }> {
   if (files.length === 0) return Promise.resolve({ exitCode: 0, passed: [] });
   const sourceEnv = options.env ?? process.env;
@@ -57,8 +63,8 @@ export function runBunFastLane(
     child.on("close", (code) => {
       const report = code === 0 ? readBunReport(stderr, files) : null;
       const passed = report !== null && !(failOnStderr && report.noisy);
-      if (!passed || report.noisy) forwardStderr(stderr);
-      if (!passed && !stderr) console.error("Missing test report");
+      if (!passed) (options.onFailure ?? forwardStderr)(stderr || "Missing test report");
+      else if (report.noisy) forwardStderr(stderr);
       done(passed ? { exitCode: 0, passed: [...files] } : { exitCode: code || 1, passed: [] });
     });
   });
@@ -118,9 +124,10 @@ async function execute(
   env: NodeJS.ProcessEnv,
   workers: number,
   onPass?: (passedFiles: readonly string[]) => void,
+  onFastFailure?: (stderr: string) => void,
 ) {
   if (fast) {
-    const result = await runBunFastLane(files, { env, failOnStderr: isFailOnStderrEnabled(env) });
+    const result = await runBunFastLane(files, { env, failOnStderr: isFailOnStderrEnabled(env), onFailure: onFastFailure });
     if (result.exitCode === 0) onPass?.(result.passed);
     return result.exitCode === 0;
   }
@@ -187,6 +194,7 @@ async function main(args: string[]) {
   const env: NodeJS.ProcessEnv = { ...process.env, TAXHARNESS_FAIL_ON_STDERR: process.env.TAXHARNESS_FAIL_ON_STDERR ?? "1", NO_COLOR: "1" };
   const workers = resolveVitestWorkers(env, availableParallelism(), explicitWorkers);
   const classified = files.map((file) => ({ file, fast: eligible(file, readFileSync(file, "utf8")) }));
+  const fastFailures: string[] = [];
   const lanes = await Promise.all(
     ([true, false] as const).map(async (fast) => {
       const runner = fast ? "bun-test" : "vitest";
@@ -196,10 +204,18 @@ async function main(args: string[]) {
         : { bypassed: false, keys: new Map<string, string>(), cached: [], run: [] };
       const passed =
         !cachePlan.run.length ||
-        (await execute(cachePlan.run, fast, env, workers, (batch) => tryRecordTestPasses(cachePlan, batch, env, runner)));
+        (await execute(
+          cachePlan.run,
+          fast,
+          env,
+          workers,
+          (batch) => tryRecordTestPasses(cachePlan, batch, env, runner),
+          (stderr) => fastFailures.push(stderr),
+        ));
       return { paths: cachePlan.run, cached: cachePlan.cached, passed };
     }),
   );
+  for (const stderr of fastFailures) forwardStderr(`bun fast lane failed:\n${stderr}`);
   const passed = lanes.every((l) => l.passed);
   const cachedSet = new Set(lanes.flatMap((l) => l.cached));
   const cached = files.filter((file) => cachedSet.has(file));
