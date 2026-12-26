@@ -97,9 +97,11 @@ export function streamCsv(input: string, options: ReadCsvOptions, onRow: (row: s
       i++;
       fieldStart = i;
     } else if (closedQuote) {
+      if (i - fieldStart >= bounds.maxFieldChars) throw new ParserLimitError("CSV field exceeds the character limit");
       if (code !== 32 && code !== 9) throw new Error("Invalid CSV quoting");
       i++;
     } else if (code === 34) {
+      if (i - fieldStart > bounds.maxFieldChars) throw new ParserLimitError("CSV field exceeds the character limit");
       const prefix = field === "" ? input.slice(fieldStart, i) : field + input.slice(fieldStart, i);
       if (prefix.trim() !== "") throw new Error("Invalid CSV quoting");
       field = "";

@@ -4,7 +4,6 @@ import {
   createSharedStringCell,
   createWorkbookBudget,
   DateStyleTable,
-  MAX_COLS,
   MAX_ROWS,
   MAX_SHEETS,
   type Sheet,
@@ -12,7 +11,18 @@ import {
   type WorkbookBudget,
   WorkbookError,
 } from "./workbook-core.js";
-import { attr, cellRef, createXmlScanner, decodeXmlText, MAX_SHARED_STRINGS, RichTextCollector, resolvePath, scanXml } from "./xlsx-xml.js";
+import {
+  attr,
+  cellRef,
+  checkCellRange,
+  createXmlDecoder,
+  createXmlScanner,
+  decodeXmlText,
+  MAX_SHARED_STRINGS,
+  RichTextCollector,
+  resolvePath,
+  scanXml,
+} from "./xlsx-xml.js";
 import { openZipReader, type ZipArchiveReader, type ZipBudget, ZipSafetyError } from "./zip.js";
 
 export { decodeXmlText } from "./xlsx-xml.js";
@@ -176,9 +186,6 @@ async function scanWorksheetXmlStream(
   };
 
   const recordCell = (row: number, col: number, cell: Cell) => {
-    if (!Number.isInteger(row) || !Number.isInteger(col) || row < 0 || col < 0 || row >= MAX_ROWS || col >= MAX_COLS) {
-      throw new WorkbookError("Spreadsheet cell is outside the supported range");
-    }
     touchRow(row);
     if (++workbookBudget.cells > workbookBudget.maxCells) throw new WorkbookError("Spreadsheet exceeds the cell limit");
     if (cell.kind === "string") {
@@ -198,9 +205,10 @@ async function scanWorksheetXmlStream(
     const v = hasV ? vText : undefined;
     let cell: Cell | undefined;
     if (cellType === "s") {
+      if (v !== undefined && !/^\d+$/.test(v.trim())) throw new WorkbookError("Invalid shared string index");
       const sharedCell = v === undefined ? undefined : shared[Number(v)];
       if (v !== undefined && sharedCell === undefined) throw new WorkbookError("Invalid shared string index");
-      if (sharedCell !== undefined) cell = sharedCell;
+      cell = sharedCell;
     } else if (cellType === "inlineStr") {
       cell = { kind: "string", text: inlineRich.text };
     } else if (cellType === "str") {
@@ -214,7 +222,10 @@ async function scanWorksheetXmlStream(
     } else if (v !== undefined && v.trim() !== "") {
       const raw = v.trim();
       const value = Number(raw);
-      if (!Number.isFinite(value)) throw new WorkbookError("Invalid .xlsx number");
+      const numeric = /^[+-]?(\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?$/.exec(raw);
+      if (!numeric || !Number.isFinite(value) || (value === 0 && /[1-9]/.test(numeric[1] ?? ""))) {
+        throw new WorkbookError("Invalid .xlsx number");
+      }
       cell = { kind: "number", value, raw, date: isDate(cellStyle) };
     }
     if (cell) recordCell(cellPos[0], cellPos[1], cell);
@@ -234,7 +245,7 @@ async function scanWorksheetXmlStream(
         if (inCell) throw new WorkbookError("Malformed .xlsx XML: nested <c> element");
         const ref = attr(attrs, "r");
         const pos: [number, number] | undefined = ref ? cellRef(ref) : [rowIndex, colIndex + 1];
-        if (!pos) throw new WorkbookError("Invalid .xlsx cell reference");
+        checkCellRange(pos);
         colIndex = pos[1];
         cellPos = pos;
         cellType = attr(attrs, "t") ?? "n";
@@ -295,13 +306,13 @@ async function scanWorksheetXmlStream(
     },
   });
 
-  const decoder = new TextDecoder("utf-8");
+  const decode = createXmlDecoder();
   try {
     for await (const chunk of stream) {
-      const text = decoder.decode(chunk, { stream: true });
+      const text = decode(chunk, true);
       if (text.length > 0) scanner.write(text);
     }
-    const tail = decoder.decode();
+    const tail = decode();
     if (tail.length > 0) scanner.write(tail);
   } catch (error) {
     if (error instanceof ZipSafetyError) throw new WorkbookError(`Invalid .xlsx container: ${error.message}`);
@@ -331,11 +342,11 @@ export async function streamXlsx(
     if (error instanceof ZipSafetyError) throw new WorkbookError(`Invalid .xlsx container: ${error.message}`);
     throw error;
   }
-  const decoder = new TextDecoder("utf-8");
+  const decode = createXmlDecoder();
   const readText = async (name: string): Promise<string | undefined> => {
     try {
       const content = await reader.read(name);
-      return content ? decoder.decode(content) : undefined;
+      return content ? decode(content) : undefined;
     } catch (error) {
       if (error instanceof ZipSafetyError) throw new WorkbookError(`Invalid .xlsx container: ${error.message}`);
       throw error;
