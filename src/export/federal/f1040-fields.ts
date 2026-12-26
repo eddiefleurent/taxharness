@@ -148,6 +148,20 @@ export function form1040WithholdingAmounts(input: TaxReturnInput, federal: TaxCa
   };
 }
 
+export function form1040Line1h(federal: TaxCalculationResult["federal"]): { totalCents: number; label?: string } {
+  const excessDeferralsCents = federal.electiveDeferrals?.totalTaxableExcessAddBackCents ?? 0;
+  const excessAllowanceCents = federal.clergyTax?.taxableExcessHousingAllowanceCents ?? 0;
+  const totalCents = sumSafeCents([excessDeferralsCents, excessAllowanceCents]);
+  if (totalCents === 0) return { totalCents: 0 };
+  const label =
+    excessDeferralsCents > 0 && excessAllowanceCents > 0
+      ? "Excess 402(g), allowance"
+      : excessAllowanceCents > 0
+        ? "Excess allowance"
+        : "Excess 402(g) deferrals";
+  return { totalCents, label };
+}
+
 export function mapForm1040Fields(
   rawInput: TaxReturnInputDraft,
   result: TaxCalculationResult,
@@ -176,7 +190,7 @@ export function mapForm1040Fields(
   const taxableCareBenefitsCents = federal.form2441?.taxableEmployerBenefitsCents ?? 0;
   const form4137Line4Cents = federal.form4137?.unreportedTipsIncomeCents ?? 0;
   const form8919Line6Cents = federal.form8919?.totalWagesCents ?? 0;
-  const excessDeferralsLine1hCents = federal.electiveDeferrals?.totalTaxableExcessAddBackCents ?? 0;
+  const line1h = form1040Line1h(federal);
   const combatPayElectionCents =
     input.includeCombatPayInEarnedIncome === true
       ? sumSafeCents([
@@ -186,14 +200,14 @@ export function mapForm1040Fields(
       : 0;
   const text: Record<string, string> = {
     [FORM_1040_FIELDS.line1aWages]: fmt(
-      sumSafeCents([federal.wagesCents, -taxableCareBenefitsCents, -form4137Line4Cents, -form8919Line6Cents, -excessDeferralsLine1hCents]),
+      sumSafeCents([federal.wagesCents, -taxableCareBenefitsCents, -form4137Line4Cents, -form8919Line6Cents, -line1h.totalCents]),
     ),
     ...(form4137Line4Cents > 0 && { [FORM_1040_FIELDS.line1cTipIncome]: fmt(form4137Line4Cents) }),
     ...(taxableCareBenefitsCents > 0 && { [FORM_1040_FIELDS.line1eDependentCareBenefits]: fmt(taxableCareBenefitsCents) }),
     ...(form8919Line6Cents > 0 && { [FORM_1040_FIELDS.line1gForm8919Wages]: fmt(form8919Line6Cents) }),
-    ...(excessDeferralsLine1hCents > 0 && {
-      [FORM_1040_FIELDS.line1hOtherEarnedIncomeType]: "Excess 402(g) deferrals",
-      [FORM_1040_FIELDS.line1hOtherEarnedIncome]: fmt(excessDeferralsLine1hCents),
+    ...(line1h.totalCents > 0 && {
+      ...(line1h.label ? { [FORM_1040_FIELDS.line1hOtherEarnedIncomeType]: line1h.label } : {}),
+      [FORM_1040_FIELDS.line1hOtherEarnedIncome]: fmt(line1h.totalCents),
     }),
     ...(combatPayElectionCents > 0 && { [FORM_1040_FIELDS.line1iCombatPayElection]: fmt(combatPayElectionCents) }),
     [FORM_1040_FIELDS.line1zTotalWages]: fmt(federal.wagesCents),

@@ -16,7 +16,7 @@ import {
 } from "../../tax/index.js";
 import { acroFormYearPipeline } from "../acroform-year-registry.js";
 import { isScheduleDNotRequired } from "../federal/capital-form-amounts.js";
-import { form1040WithholdingAmounts, retirementLines, standardDeductionCheckboxStates } from "../federal/f1040-fields.js";
+import { form1040Line1h, form1040WithholdingAmounts, retirementLines, standardDeductionCheckboxStates } from "../federal/f1040-fields.js";
 import type { FormFieldValues } from "../field-format.js";
 import { checkEqual, type ExportReconciliationIssue, readFieldCents, roundCents } from "./runtime-reconcile-shared.js";
 
@@ -33,7 +33,7 @@ export function reconcileForm1040(
   const F = yearForm.fields;
   const breaks = individualBreakAmounts(f.individualBreaks);
   const careBenefits = exact(f.form2441?.taxableEmployerBenefitsCents ?? 0);
-  const excessDeferrals1h = exact(f.electiveDeferrals?.totalTaxableExcessAddBackCents ?? 0);
+  const line1hAmount = exact(form1040Line1h(f).totalCents);
   const balance = exact(f.totalPaymentsCents) - exact(f.totalTaxCents);
   const expectedLine38 =
     (f.form2210?.estimatedPenaltyCents ?? 0) > 0 && input.form2210?.letIrsCalculatePenalty !== true
@@ -96,7 +96,7 @@ export function reconcileForm1040(
         careBenefits -
         exact(f.form4137?.unreportedTipsIncomeCents ?? 0) -
         exact(f.form8919?.totalWagesCents ?? 0) -
-        excessDeferrals1h,
+        line1hAmount,
     ],
     [F.line1eDependentCareBenefits, careBenefits],
     [F.line1zTotalWages, exact(f.wagesCents)],
@@ -148,7 +148,7 @@ export function reconcileForm1040(
   const optionalPairs: Array<[string, bigint]> = [
     [F.line1cTipIncome, exact(f.form4137?.unreportedTipsIncomeCents ?? 0)],
     [F.line1gForm8919Wages, exact(f.form8919?.totalWagesCents ?? 0)],
-    [F.line1hOtherEarnedIncome, excessDeferrals1h],
+    [F.line1hOtherEarnedIncome, line1hAmount],
     [F.line1iCombatPayElection, exact(combatPayElectionCents)],
     [F.line38EstimatedTaxPenalty, expectedLine38],
   ];

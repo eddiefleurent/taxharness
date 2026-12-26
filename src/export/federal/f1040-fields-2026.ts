@@ -21,7 +21,7 @@ import {
 import { type FormFieldValues, formatIrsDollarString, lineRound } from "../field-format.js";
 import { parseExportInput } from "../parse-export-input.js";
 import { isScheduleDNotRequired } from "./capital-form-amounts.js";
-import { FORM_1040_FIELDS, retirementLines, standardDeductionCheckboxStates } from "./f1040-fields.js";
+import { FORM_1040_FIELDS, form1040Line1h, retirementLines, standardDeductionCheckboxStates } from "./f1040-fields.js";
 
 const {
   line13aQbiDeduction: _drop13a,
@@ -122,7 +122,7 @@ export function mapForm10402026Fields(
   const careBenefitsCents = federal.form2441?.taxableEmployerBenefitsCents ?? 0;
   const tipsLine4Cents = federal.form4137?.unreportedTipsIncomeCents ?? 0;
   const wages8919Cents = federal.form8919?.totalWagesCents ?? 0;
-  const excessDeferralsCents = federal.electiveDeferrals?.totalTaxableExcessAddBackCents ?? 0;
+  const line1h = form1040Line1h(federal);
   const combatPayCents =
     input.includeCombatPayInEarnedIncome === true
       ? sumSafeCents([
@@ -132,13 +132,13 @@ export function mapForm10402026Fields(
       : 0;
 
   const text: Record<string, string> = {
-    [F.line1aWages]: fmt(sumSafeCents([federal.wagesCents, -careBenefitsCents, -tipsLine4Cents, -wages8919Cents, -excessDeferralsCents])),
+    [F.line1aWages]: fmt(sumSafeCents([federal.wagesCents, -careBenefitsCents, -tipsLine4Cents, -wages8919Cents, -line1h.totalCents])),
     ...(tipsLine4Cents > 0 && { [F.line1cTipIncome]: fmt(tipsLine4Cents) }),
     ...(careBenefitsCents > 0 && { [F.line1eDependentCareBenefits]: fmt(careBenefitsCents) }),
     ...(wages8919Cents > 0 && { [F.line1gForm8919Wages]: fmt(wages8919Cents) }),
-    ...(excessDeferralsCents > 0 && {
-      [F.line1hOtherEarnedIncomeType]: "Excess 402(g) deferrals",
-      [F.line1hOtherEarnedIncome]: fmt(excessDeferralsCents),
+    ...(line1h.totalCents > 0 && {
+      ...(line1h.label ? { [F.line1hOtherEarnedIncomeType]: line1h.label } : {}),
+      [F.line1hOtherEarnedIncome]: fmt(line1h.totalCents),
     }),
     ...(combatPayCents > 0 && { [F.line1iCombatPayElection]: fmt(combatPayCents) }),
     [F.line1zTotalWages]: fmt(federal.wagesCents),
