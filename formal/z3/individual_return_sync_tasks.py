@@ -3,6 +3,12 @@
 from __future__ import annotations
 
 from break_tables_sync import break_tables, prove_break_tables
+import sale_intervals_sync
+import broker_statement_sync
+import box_review_sync
+import record_copies_sync
+import lot_copies_sync
+import return_ledger_sync
 import equity_review_sync
 import income_routing_sync
 import wash_index_sync
@@ -15,6 +21,12 @@ from retirement_distributions_sync import prove_retirement_distributions_sync, r
 from year_table_builders_sync import prove_year_table_builders_sync, year_table_builders_sync_cases, year_table_builders_sync_expected
 
 INDIVIDUAL_RETURN_SYNC_EVALUATORS = {
+    "saleIntervals": sale_intervals_sync.expected,
+    "brokerStatement": broker_statement_sync.expected,
+    "boxReview": box_review_sync.expected,
+    "recordCopies": record_copies_sync.expected,
+    "lotCopies": lot_copies_sync.expected,
+    "returnLedger": return_ledger_sync.expected,
     "washMatching": wash_matching_sync.expected,
     "washIndex": wash_index_sync.expected,
     "incomeRouting": income_routing_sync.expected,
@@ -29,6 +41,12 @@ INDIVIDUAL_RETURN_SYNC_EVALUATORS = {
 }
 
 INDIVIDUAL_RETURN_SYNC_SPECS = (
+    ("saleIntervals", "sale intervals"),
+    ("brokerStatement", "broker statement"),
+    ("boxReview", "box review"),
+    ("recordCopies", "record copies"),
+    ("lotCopies", "lot copies"),
+    ("returnLedger", "return ledger"),
     ("washMatching", "cross-account wash matching, reserves and deferred basis"),
     ("washIndex", "wash-sale holdings, microshares and replacement indexes"),
     ("incomeRouting", "federal source aggregation and gain routing"),
@@ -47,6 +65,12 @@ INDIVIDUAL_RETURN_SYNC_CHUNK_SIZES = {"itemizeOrStandard": 40, "estimatedTaxPena
 
 def individual_return_sync_cases() -> dict[str, list[dict]]:
     return {
+        "saleIntervals": sale_intervals_sync.cases(),
+        "brokerStatement": broker_statement_sync.cases(),
+        "boxReview": box_review_sync.cases(),
+        "recordCopies": record_copies_sync.cases(),
+        "lotCopies": lot_copies_sync.cases(),
+        "returnLedger": return_ledger_sync.cases(),
         "washMatching": wash_matching_sync.cases(),
         "washIndex": wash_index_sync.cases(),
         "incomeRouting": income_routing_sync.cases(),
@@ -62,6 +86,12 @@ def individual_return_sync_cases() -> dict[str, list[dict]]:
 
 
 def prove_individual_return_sync() -> None:
+    sale_intervals_sync.proof()
+    broker_statement_sync.proof()
+    box_review_sync.proof()
+    record_copies_sync.proof()
+    lot_copies_sync.proof()
+    return_ledger_sync.proof()
     prove_break_tables()
     equity_review_sync.proof()
     income_routing_sync.proof()

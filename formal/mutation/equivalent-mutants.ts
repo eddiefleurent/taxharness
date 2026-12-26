@@ -1,3 +1,4 @@
+import { EQUIVALENT_MUTANTS_INTAKE } from "./equivalent-mutants-intake.ts";
 import { EQUIVALENT_MUTANTS_SOURCES } from "./equivalent-mutants-sources.ts";
 import {
   EQUIVALENT_MUTANTS_AST,
@@ -544,6 +545,7 @@ export const EQUIVALENT_MUTANT_ENTRIES: Readonly<Record<string, EquivalenceEntry
   ...EQUIVALENT_MUTANTS_BUSINESS_PROPERTY,
   ...EQUIVALENT_MUTANTS_INDIVIDUAL_RETURN,
   ...EQUIVALENT_MUTANTS_SOURCES,
+  ...EQUIVALENT_MUTANTS_INTAKE,
 };
 
 export const EQUIVALENT_MUTANTS: Readonly<Record<string, string>> = Object.fromEntries(

@@ -102,7 +102,18 @@ export const WASH_MATCHING_TARGETS = [
   "src/tax/wash-sale-chains.ts",
 ] as const;
 
+const INTAKE_TARGETS = [
+  "src/ai/native-pdf/native-pdf-crossfoot.ts",
+  "src/ai/native-pdf/native-pdf-statement.ts",
+  "src/pipeline/crossfoot.ts",
+  "src/pipeline/dedupe-info-returns.ts",
+  "src/pipeline/dedupe-lots.ts",
+  "src/pipeline/dedupe.ts",
+] as const;
+
 export const INDIVIDUAL_RETURN_SYNC_TARGETS = [
+  ...INTAKE_TARGETS,
+  "src/tax/core-engine.ts",
   ...WASH_MATCHING_TARGETS,
   "src/tax/equity-comp-reconciler.ts",
   "src/tax/core/individual-breaks-params.ts",
@@ -147,6 +158,7 @@ export const LOSS_AMENDMENT_TARGETS = [
 ] as const;
 
 export const RECONCILER_TARGETS = [
+  ...INTAKE_TARGETS,
   ...WASH_MATCHING_TARGETS,
   "src/tax/equity-comp-reconciler.ts",
   "src/tax/disability-retirement.ts",
