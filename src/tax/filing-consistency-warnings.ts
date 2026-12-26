@@ -38,7 +38,7 @@ export function filingConsistencyWarnings(input: TaxReturnInput): EngineWarning[
       code: "HOH_NO_QUALIFYING_PERSON",
       message:
         "Head of household requires a qualifying person, and no dependent or qualifying person is recorded on this return. Add your dependent, switch filingStatus to single, or confirm a non-dependent qualifying child (such as under Form 8332).",
-      target: { section: "review-section-credits" },
+      target: { section: "review-section-dependents" },
     });
   }
   if (

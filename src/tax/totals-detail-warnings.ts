@@ -18,7 +18,7 @@ function parallelOverlapWarnings(input: TaxReturnInput, includedW2s: readonly W2
     warnings.push({
       code: "PARALLEL_INPUT_OVERLAP_REVIEW",
       message: `Both W-2 Box 10 dependent care benefits (${formatUsd(w2Box10Total)}) and employerDependentCareBenefitsCents (${formatUsd(input.employerDependentCareBenefitsCents)}) are entered and added together on Form 2441. Remove the duplicated amount from employerDependentCareBenefitsCents, or confirm they are separate benefits.`,
-      target: { section: "review-section-credits" },
+      target: { section: "review-section-obbb" },
     });
   }
   const f4137 = input.form4137;
@@ -82,7 +82,7 @@ function form8962ConsistencyWarnings(input: TaxReturnInput, includesSpouse: bool
       code: "FORM_8962_MFJ_FAMILY_SIZE_INVALID",
       message:
         "Form 8962 familySize is 1 on a Married Filing Jointly return where neither spouse is claimable as another taxpayer's dependent. Set form8962.familySize to at least 2 (or set spouseClaimable: true if another taxpayer can claim your spouse).",
-      target: { section: "review-section-credits" },
+      target: { section: "review-section-advanced-forms" },
     });
   }
   if (f8962.annual && f8962.months && f8962.months.length > 0) {
@@ -94,7 +94,7 @@ function form8962ConsistencyWarnings(input: TaxReturnInput, includesSpouse: bool
         code: "FORM_8962_ANNUAL_MONTHS_MISMATCH",
         message:
           "Form 8962 annual totals disagree with the sum of form8962.months (TaxHarness uses months when provided). Reconcile or remove the unused section, or confirm that months are authoritative.",
-        target: { section: "review-section-credits" },
+        target: { section: "review-section-advanced-forms" },
       });
     }
   }
@@ -159,7 +159,7 @@ function form1099QAnd2210Warnings(input: TaxReturnInput, includesSpouse: boolean
     warnings.push({
       code: "FORM_2210_ESTIMATED_PAYMENTS_MISMATCH",
       message: `Form 2210 estimated payments sum (${formatUsd(f2210Sum)}) disagrees with fedEstimatedPaymentsCents (${formatUsd(input.fedEstimatedPaymentsCents)}); TaxHarness uses the Form 2210 sum on Form 1040 Line 26. Reconcile the two amounts or confirm the Form 2210 payments.`,
-      target: { section: "review-section-payments" },
+      target: { section: "review-section-tech" },
     });
   }
   return warnings;

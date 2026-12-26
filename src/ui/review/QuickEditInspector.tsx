@@ -4,14 +4,23 @@ import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../tax/core/s
 import type { TaxCalculationResult } from "../../tax/results.js";
 import { Button, Card } from "../components/primitives.js";
 import { type JsonDraftController, useJsonDraft } from "../draft/use-json-draft.js";
-import { fieldAnchorId, JSON_BACKED_REVIEW_ANCHORS, recordAnchorId } from "../shared/review-anchor-registry.js";
+import {
+  COMBAT_PAY_ANCHOR,
+  fieldAnchorId,
+  JSON_BACKED_REVIEW_ANCHORS,
+  MEDICAID_WAIVER_ANCHOR,
+  recordAnchorId,
+} from "../shared/review-anchor-registry.js";
+import { UNREAD_PAGES_ANCHOR } from "../shared/review-targets.js";
 import { AdvancedFormsEditor } from "./AdvancedFormsEditor.js";
 import { BusinessRentalsEditor } from "./BusinessRentalsEditor.js";
 import { DeductionsEditor } from "./DeductionsEditor.js";
+import { setReturnField } from "./editor-patch.js";
 import { InfoReturnSlipsEditor } from "./InfoReturnSlipsEditor.js";
 import { MultiStateEditor } from "./MultiStateEditor.js";
 import { MoneyInput, TextInput } from "./ReviewInputs.js";
-import { SelectField } from "./ReviewSelect.js";
+import { ChoiceGroup, SelectField } from "./ReviewSelect.js";
+import { resolveUnreadPage } from "./review-edits.js";
 import { TaxBreaksEditor } from "./TaxBreaksEditor.js";
 import { TechInvestorEditor } from "./TechInvestorEditor.js";
 
@@ -119,6 +128,10 @@ function QuickW2Editor({ input, onChange }: { input: TaxReturnInputDraft; onChan
 
 function DependentsQuickAction({ input, onChange }: { input: TaxReturnInputDraft; onChange: (next: TaxReturnInputDraft) => void }) {
   const dependents = input.federalDependentCredits?.dependents;
+  const medicaidValue =
+    input.includeMedicaidWaiverInEarnedIncome === undefined ? undefined : input.includeMedicaidWaiverInEarnedIncome ? "yes" : "no";
+  const combatPayValue =
+    input.includeCombatPayInEarnedIncome === undefined ? undefined : input.includeCombatPayInEarnedIncome ? "yes" : "no";
   return (
     <section id="review-section-dependents" className="quick-edit-dependents" tabIndex={-1} data-testid="review-section-dependents">
       <h3>Federal dependents</h3>
@@ -137,6 +150,58 @@ function DependentsQuickAction({ input, onChange }: { input: TaxReturnInputDraft
         <p className="field-hint">
           {dependents.length === 0 ? "No federal dependents confirmed." : `${dependents.length} federal dependent(s) on this return.`}
         </p>
+      )}
+      <ChoiceGroup
+        id={MEDICAID_WAIVER_ANCHOR}
+        legend="Include nontaxable Medicaid waiver payments in earned income?"
+        value={medicaidValue}
+        testId="federal-election-medicaid-waiver"
+        options={[
+          { value: "yes", label: "Yes, include" },
+          { value: "no", label: "No, exclude" },
+        ]}
+        onChange={(choice) => onChange(setReturnField(input, "includeMedicaidWaiverInEarnedIncome", choice === "yes"))}
+      />
+      <ChoiceGroup
+        id={COMBAT_PAY_ANCHOR}
+        legend="Include nontaxable combat pay (W-2 Box 12 Code Q) in earned income?"
+        value={combatPayValue}
+        testId="federal-election-combat-pay"
+        options={[
+          { value: "yes", label: "Yes, include" },
+          { value: "no", label: "No, exclude" },
+        ]}
+        onChange={(choice) => onChange(setReturnField(input, "includeCombatPayInEarnedIncome", choice === "yes"))}
+      />
+    </section>
+  );
+}
+
+function UnreadPagesSection({ input, onChange }: { input: TaxReturnInputDraft; onChange: (next: TaxReturnInputDraft) => void }) {
+  const unreadPages = input.unreadPages ?? [];
+  return (
+    <section id={UNREAD_PAGES_ANCHOR} className="quick-edit-unread-pages" tabIndex={-1} data-testid="review-unread-pages">
+      <h3>Unread or unverified document pages</h3>
+      {unreadPages.length === 0 ? (
+        <p className="field-hint">No unread pages remain on this return.</p>
+      ) : (
+        <ul>
+          {unreadPages.map((page, index) => (
+            <li key={`${page.document}-${page.page}-${page.reason}`}>
+              <span>
+                Document {page.document}, page {page.page} ({page.reason})
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                data-testid={`resolve-unread-page-${index}`}
+                onClick={() => onChange(resolveUnreadPage(input, index))}
+              >
+                Mark page reviewed
+              </Button>
+            </li>
+          ))}
+        </ul>
       )}
     </section>
   );
@@ -296,6 +361,7 @@ export function QuickEditInspector({ input, result, onChange, jsonDraft }: Quick
         </p>
       </div>
       <QuickW2Editor input={input} onChange={onChange} />
+      <UnreadPagesSection input={input} onChange={onChange} />
       <DependentsQuickAction input={input} onChange={onChange} />
       <InfoReturnSlipsEditor input={input} result={result} onChange={onChange} />
       <MultiStateEditor input={input} result={result} onChange={onChange} />

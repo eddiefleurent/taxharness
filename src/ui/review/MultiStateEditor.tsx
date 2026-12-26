@@ -37,6 +37,7 @@ import {
 } from "./multi-state-edits.js";
 import { MoneyInput, TextInput } from "./ReviewInputs.js";
 import { CheckboxField, SelectField } from "./ReviewSelect.js";
+import { StateLocalFields } from "./StateLocalFields.js";
 import "./multi-state-editor.css";
 
 const stateOption = (code: ResidencyStateCode) => ({ value: code, label: `${code} · ${stateName(code)}` });
@@ -336,6 +337,7 @@ export function MultiStateEditor({ input, result, onChange }: EditorProps & { re
         </p>
       )}
       <AddStateRow input={input} onChange={onChange} />
+      <StateLocalFields input={input} onChange={onChange} />
       {hasWashington && <WashingtonCapitalGainsFields input={input} onChange={onChange} />}
       {issues.length > 0 && (
         <p className="field-error" role="alert" data-testid="multistate-issues">
