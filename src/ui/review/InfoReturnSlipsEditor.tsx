@@ -6,7 +6,7 @@ import { Button } from "../components/primitives.js";
 import { fieldAnchorId, recordAnchorId } from "../shared/review-anchor-registry.js";
 import { announceRows, EditorSection, type ImpactRow, ImpactTiles, keyedRows, ResultLine } from "./EditorKit.js";
 import { isJoint, removeAt, replaceAt } from "./editor-patch.js";
-import { MoneyInput, TextInput } from "./ReviewInputs.js";
+import { MoneyInput, StateCodeInput, TextInput } from "./ReviewInputs.js";
 import { CheckboxField, SelectField } from "./ReviewSelect.js";
 import {
   DIV_SLIPS,
@@ -90,6 +90,14 @@ function SlipCard<T, F extends string>({
               />
             );
           })}
+          {config.stateCode && (
+            <StateCodeInput
+              id={fieldAnchorId(config.group, index, "state")}
+              label="State (2-letter code)"
+              value={config.stateCode.of(item)}
+              onChange={(code) => config.stateCode && update(config.stateCode.set(item, code))}
+            />
+          )}
         </div>
         {config.flagLabel && config.flagOf && (
           <CheckboxField

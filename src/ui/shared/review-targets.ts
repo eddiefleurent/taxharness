@@ -20,6 +20,7 @@ import {
   COMBAT_PAY_ANCHOR,
   fieldAnchorId,
   HOUSEHOLD_EDUCATION_SECTION_ID,
+  JSON_ONLY_FIELD_ANCHOR,
   recordAnchorId,
   sectionFieldAnchorId,
   WARNING_CODE_TARGETS,
@@ -47,6 +48,20 @@ function fallbackWarningAnchor(code: string): string | undefined {
   }
   if (STATE_WARNING_PREFIX.test(code)) return "review-section-multistate";
   return undefined;
+}
+
+function sectionlessStateAnchor(input: TaxReturnInputDraft | null | undefined): string {
+  const slips = [
+    ["form1099Ints", input?.form1099Ints?.map((row) => ({ ...row, withheld: row.box17StateWithholdingCents }))],
+    ["form1099Divs", input?.form1099Divs?.map((row) => ({ ...row, withheld: row.box16StateWithholdingCents }))],
+  ] as const;
+  for (const [group, rows] of slips) {
+    const index = (rows ?? []).findIndex(
+      (row) => (row.withheld ?? 0) > 0 && !isW2Jurisdiction(row.state) && (input?.filingStatus === "mfj" || row.owner !== "spouse"),
+    );
+    if (index >= 0) return fieldAnchorId(group, index, "state");
+  }
+  return JSON_ONLY_FIELD_ANCHOR;
 }
 
 const SOURCE_GROUPS: readonly RecordKind[] = [
@@ -154,6 +169,7 @@ export function warningAnchor(code: string, input: TaxReturnInputDraft | null | 
     const index = w2s.findIndex((row) => (row.box17StateWithheldCents ?? 0) > 0 && !isW2Jurisdiction(row.state));
     return index >= 0 ? recordAnchorId("w2s", index) : "review-group-w2s";
   }
+  if (code === "FORM_1099_STATE_MISSING" && !target?.group) return sectionlessStateAnchor(input);
   const structured = resolveTargetAnchor(target);
   if (structured) return structured;
   if (code === "CAPITAL_LOT_INVALID_DATE" || code === "CAPITAL_LOT_DATE_ORDER") {
