@@ -34,6 +34,7 @@ export function mergePriorReturnSummaries(summaries: readonly PriorYearReturnSum
   const sameYear = sorted.filter(
     (s) => s === primary || s.priorTaxYear === undefined || (primary.priorTaxYear !== undefined && s.priorTaxYear === primary.priorTaxYear),
   );
+  const wash = sameYear.find((s) => s.deferredWashSaleLots?.length || s.deferredWashSaleBasisCents);
   const fill = <K extends "filingStatus" | "dependentCount" | "agiCents" | "totalTaxCents">(
     key: K,
   ): PriorYearReturnSummary[K] | undefined => primary[key] ?? sameYear.find((s) => s[key] !== undefined)?.[key];
@@ -43,6 +44,8 @@ export function mergePriorReturnSummaries(summaries: readonly PriorYearReturnSum
   return {
     summary: {
       ...primary,
+      ...(wash?.deferredWashSaleBasisCents !== undefined ? { deferredWashSaleBasisCents: wash.deferredWashSaleBasisCents } : {}),
+      ...(wash?.deferredWashSaleLots?.length ? { deferredWashSaleLots: wash.deferredWashSaleLots } : {}),
       ...(fill("filingStatus") ? { filingStatus: fill("filingStatus") } : {}),
       ...(fill("dependentCount") !== undefined ? { dependentCount: fill("dependentCount") } : {}),
       ...(fill("agiCents") !== undefined ? { agiCents: fill("agiCents") } : {}),
