@@ -19,6 +19,7 @@ interface MissingSpouseCase {
   name: string;
   label: string;
   expectedCount: number;
+  stillIncluded?: boolean;
   makeDraft: (amountCents: number) => Partial<TaxReturnInputDraft>;
 }
 
@@ -97,18 +98,21 @@ const MISSING_SPOUSE_CASES: readonly MissingSpouseCase[] = [
     name: "scheduleF",
     label: "Schedule F",
     expectedCount: 1,
+    stillIncluded: true,
     makeDraft: (amountCents) => ({ scheduleF: { owner: "spouse", raisedProductsSalesCents: amountCents } }),
   },
   {
     name: "clergyTax",
     label: "Clergy housing allowance",
     expectedCount: 1,
+    stillIncluded: true,
     makeDraft: (amountCents) => ({ clergyTax: { owner: "spouse", housingAllowanceCents: amountCents, housingExpensesCents: amountCents } }),
   },
   {
     name: "form2106",
     label: "Form 2106",
     expectedCount: 1,
+    stillIncluded: true,
     makeDraft: (amountCents) => ({
       form2106: { category: "reservist", owner: "spouse", reservistMilesFromHome: 150, travelExpensesCents: amountCents },
     }),
@@ -165,7 +169,15 @@ describe("non-joint spouse owner guard completeness across all spouse-tagged for
         const nonJointResult = calculateReturn(nonJointDraft);
         const spouseWarnings = nonJointResult.warnings.filter((w) => w.code === "SPOUSE_INCOME_ON_NON_JOINT_RETURN");
         expect(spouseWarnings).toHaveLength(1);
-        expect(spouseWarnings[0]?.message).toContain(`${formCase.label} (${formCase.expectedCount})`);
+        const msg = spouseWarnings[0]?.message ?? "";
+        expect(msg).toContain(`${formCase.label} (${formCase.expectedCount})`);
+        if (formCase.stillIncluded) {
+          expect(msg).toContain("Spouse-tagged records still included on this non-joint return:");
+          expect(msg).not.toContain("Excluded spouse income");
+        } else {
+          expect(msg).toContain("Excluded spouse income on this non-joint return:");
+          expect(msg).not.toContain("still included");
+        }
         expect(spouseWarnings[0]?.target).toEqual({ section: "review-section-tech" });
 
         const readiness = filingReadiness(nonJointDraft, nonJointResult);
@@ -222,19 +234,31 @@ describe("non-joint spouse owner guard completeness across all spouse-tagged for
     const res = calculateReturn(combined);
     const warnings = res.warnings.filter((w) => w.code === "SPOUSE_INCOME_ON_NON_JOINT_RETURN");
     expect(warnings).toHaveLength(1);
+    const msg = warnings[0]?.message ?? "";
+    const [excludedClause = "", rest = ""] = msg.split("Spouse-tagged records still included on this non-joint return:");
     for (const label of [
       "Form 1099-SA (1)",
       "Form 1099-Q (1)",
       "Form 1098-E (1)",
       "Form 4137 (1)",
       "Form 8919 (1)",
-      "Schedule F (1)",
-      "Clergy housing allowance (1)",
-      "Form 2106 (1)",
       "Form 2555 (1)",
       "foreign asset (1)",
     ]) {
-      expect(warnings[0]?.message).toContain(label);
+      expect(excludedClause).toContain(label);
     }
+    for (const label of ["Schedule F (1)", "Clergy housing allowance (1)", "Form 2106 (1)"]) {
+      expect(rest).toContain(label);
+      expect(excludedClause).not.toContain(label);
+    }
+  });
+
+  it("warns accurately that spouse Schedule F sales remain included in single farm profit", () => {
+    const draft = baseReturn({ filingStatus: "single", scheduleF: { owner: "spouse", raisedProductsSalesCents: d(1_000) } });
+    const res = calculateReturn(draft);
+    expect(res.federal.scheduleF?.line34NetFarmProfitCents).toBe(d(1_000));
+    const warning = res.warnings.find((w) => w.code === "SPOUSE_INCOME_ON_NON_JOINT_RETURN");
+    expect(warning?.message).toContain("Spouse-tagged records still included on this non-joint return: Schedule F (1).");
+    expect(warning?.message).not.toContain("Excluded spouse income");
   });
 });

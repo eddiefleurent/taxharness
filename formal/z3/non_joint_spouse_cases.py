@@ -75,6 +75,7 @@ def non_joint_spouse_extra_cases():
             _case(foreignAssets={"assets": [PRIMARY, SPOUSE, JOINT, SPOUSE]}),
             _case(foreignAssets={}),
             *[_case(**{group: row}) for group in SINGULAR_GROUPS for row in (PRIMARY, SPOUSE, {})],
+            _case(form1099Ints=[SPOUSE], scheduleF=SPOUSE, clergyTax=SPOUSE, form2106=SPOUSE),
             *[_case(**{group: rows}) for group in OWNED_GROUPS for rows in ([PRIMARY, SPOUSE], [SPOUSE, SPOUSE], [PRIMARY, PRIMARY, SPOUSE, PRIMARY])],
         ]
     }

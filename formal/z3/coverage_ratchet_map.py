@@ -260,6 +260,7 @@ NON_COMPUTATIONAL_ALLOWLIST: frozenset[str] = frozenset({
     "src/tax/interview/plan.ts",
     "src/tax/interview/schema.ts",
     "src/tax/provenance/line-provenance-1040-extra.ts",
+    "src/tax/provenance/line-provenance-1040-tips.ts",
     "src/tax/provenance/line-provenance-capital.ts",
     "src/tax/provenance/line-provenance-federal.ts",
     "src/tax/provenance/line-provenance-pass-through.ts",

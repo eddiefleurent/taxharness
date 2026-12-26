@@ -218,6 +218,10 @@ describe("Form 4137 and Form 8919 line 1z provenance and receipts breakout", () 
           expect(step1g?.amountCents).toBe(expected1g);
           expect(step1g?.citation).toContain("1g");
           expect(step1g?.citation).toContain("8919");
+          const f8919FactsSum = (line1z?.given ?? [])
+            .filter((fact) => fact.id.includes(":g:f8919."))
+            .reduce((sum, fact) => sum + (fact.amountCents ?? 0), 0);
+          expect(f8919FactsSum).toBe(expected1g);
         } else {
           expect(step1g).toBeUndefined();
         }
@@ -262,5 +266,37 @@ describe("Form 4137 and Form 8919 line 1z provenance and receipts breakout", () 
         expect(JSON.stringify(receipt1z)).not.toContain("Secret Bistro");
       },
     });
+  });
+
+  it("reconciles two $1.50 and two $1.40 Form 8919 entries to line 1g in wholeDollar mode", () => {
+    for (const [entryCents, expectedLine1g] of [
+      [150, 300],
+      [140, 300],
+      [120, 200],
+    ] as const) {
+      const input = TaxReturnInputSchema.parse({
+        taxYear: 2025,
+        filingStatus: "single",
+        roundingMode: "wholeDollar",
+        state: "none",
+        w2s: [{ id: "w1", owner: "primary", employer: "Synthetic Corp", box1WagesCents: d(40_000), box2FedWithheldCents: d(3_000) }],
+        form8919: {
+          employers: [
+            { employerName: "Alpha LLC", owner: "primary", reasonCode: "G", totalWagesCents: entryCents },
+            { employerName: "Beta LLC", owner: "primary", reasonCode: "H", totalWagesCents: entryCents },
+          ],
+        },
+      });
+      const result = calculateReturn(input);
+      expect(result.federal.form8919?.totalWagesCents).toBe(expectedLine1g);
+      const prov = buildReturnProvenance(input, result);
+      const line1z = prov.federal.find((l) => l.line === "1z");
+      const step1g = line1z?.steps.find((s) => s.ruleId === "1040.1g.form-8919");
+      expect(step1g?.amountCents).toBe(expectedLine1g);
+      const f8919Facts = (line1z?.given ?? []).filter((fact) => fact.id.includes(":g:f8919."));
+      expect(f8919Facts.reduce((sum, fact) => sum + (fact.amountCents ?? 0), 0)).toBe(expectedLine1g);
+      expect(JSON.stringify(line1z)).not.toContain("Alpha LLC");
+      expect(JSON.stringify(line1z)).not.toContain("Beta LLC");
+    }
   });
 });

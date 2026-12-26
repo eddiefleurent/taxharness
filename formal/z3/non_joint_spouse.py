@@ -101,18 +101,26 @@ def non_joint_spouse_expected(case: dict) -> dict | None:
     v = concrete_values(terms)
     found = []
     if case["excludedW2Count"] > 0:
-        found.append(("W-2", case["excludedW2Count"], {"group": "w2s", "index": v["w2"], "field": "owner"} if v["w2"] >= 0 else TECH))
+        found.append(("W-2", case["excludedW2Count"], {"group": "w2s", "index": v["w2"], "field": "owner"} if v["w2"] >= 0 else TECH, False))
     if v["scheduleC"] > 0:
-        found.append(("Schedule C", v["scheduleC"], TECH))
+        found.append(("Schedule C", v["scheduleC"], TECH, False))
     for key, label, section in CATEGORIES:
         if v[f"{key}Count"] > 0:
-            found.append((label, v[f"{key}Count"], section or {"group": key, "index": v[f"{key}Index"], "field": "owner"}))
+            found.append((label, v[f"{key}Count"], section or {"group": key, "index": v[f"{key}Index"], "field": "owner"}, key in SINGULAR_KEYS))
     if not found:
         return None
-    summary = ", ".join(f"{label} ({count})" for label, count, _ in found)
+    excluded = [item for item in found if not item[3]]
+    included = [item for item in found if item[3]]
+    clauses = []
+    if excluded:
+        clauses.append(f"Excluded spouse income on this non-joint return: {', '.join(f'{label} ({count})' for label, count, _, _ in excluded)}.")
+    if included:
+        clauses.append(
+            f"Spouse-tagged records still included on this non-joint return: {', '.join(f'{label} ({count})' for label, count, _, _ in included)}."
+        )
     return {
         "code": "SPOUSE_INCOME_ON_NON_JOINT_RETURN",
-        "message": f"Excluded spouse income on this non-joint return: {summary}. Check the owners or recipients in Review & Fix. "
+        "message": f"{' '.join(clauses)} Check the owners or recipients in Review & Fix. "
                    "Community property allocation requires separate review.",
         "target": found[0][2],
     }

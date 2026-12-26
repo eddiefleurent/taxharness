@@ -7,6 +7,7 @@ interface ExcludedCategory {
   label: string;
   count: number;
   target: WarningTarget;
+  stillIncluded?: true;
 }
 
 const TECH_TARGET: WarningTarget = { section: "review-section-tech" };
@@ -37,9 +38,9 @@ function countedSpouseCategory(count: number, label: string): ExcludedCategory |
   return { label, count, target: TECH_TARGET };
 }
 
-function singularSpouseCategory(owner: string | undefined, label: string): ExcludedCategory | undefined {
+function includedSpouseCategory(owner: string | undefined, label: string): ExcludedCategory | undefined {
   if (owner !== "spouse") return undefined;
-  return { label, count: 1, target: TECH_TARGET };
+  return { label, count: 1, target: TECH_TARGET, stillIncluded: true };
 }
 
 function form4137SpouseCount(form: TaxReturnInput["form4137"]): number {
@@ -137,9 +138,9 @@ export function nonJointSpouseWarnings(input: TaxReturnInput, excludedW2Count: n
     ),
     countedSpouseCategory(form4137SpouseCount(input.form4137), "Form 4137"),
     countedSpouseCategory(form8919SpouseCount(input.form8919), "Form 8919"),
-    singularSpouseCategory(input.scheduleF?.owner, "Schedule F"),
-    singularSpouseCategory(input.clergyTax?.owner, "Clergy housing allowance"),
-    singularSpouseCategory(input.form2106?.owner, "Form 2106"),
+    includedSpouseCategory(input.scheduleF?.owner, "Schedule F"),
+    includedSpouseCategory(input.clergyTax?.owner, "Clergy housing allowance"),
+    includedSpouseCategory(input.form2106?.owner, "Form 2106"),
     excludedCategory(
       input.foreignEarnedIncome ?? [],
       (p) => p.owner === "spouse",
@@ -159,11 +160,21 @@ export function nonJointSpouseWarnings(input: TaxReturnInput, excludedW2Count: n
   const first = categories[0];
   if (!first) return [];
 
-  const summary = categories.map((c) => `${c.label} (${c.count})`).join(", ");
+  const excluded = categories.filter((c) => !c.stillIncluded);
+  const included = categories.filter((c) => c.stillIncluded);
+  const clauses: string[] = [];
+  if (excluded.length > 0) {
+    clauses.push(`Excluded spouse income on this non-joint return: ${excluded.map((c) => `${c.label} (${c.count})`).join(", ")}.`);
+  }
+  if (included.length > 0) {
+    clauses.push(
+      `Spouse-tagged records still included on this non-joint return: ${included.map((c) => `${c.label} (${c.count})`).join(", ")}.`,
+    );
+  }
   return [
     {
       code: "SPOUSE_INCOME_ON_NON_JOINT_RETURN",
-      message: `Excluded spouse income on this non-joint return: ${summary}. Check the owners or recipients in Review & Fix. Community property allocation requires separate review.`,
+      message: `${clauses.join(" ")} Check the owners or recipients in Review & Fix. Community property allocation requires separate review.`,
       target: first.target,
     },
   ];
