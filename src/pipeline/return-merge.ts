@@ -20,7 +20,7 @@ import {
 } from "../tax/core/schemas.js";
 import { Form1099QSchema } from "../tax/core/schemas-forms.js";
 import { mergeForm8863, mergeForm8863WithStats, mergeForm8962 } from "../tax/index.js";
-import { assertCapitalLotLimit } from "./capital-lot-limit.js";
+import { assertCapitalLotLimit, assertPreReconcileCapitalLotLimit } from "./capital-lot-limit.js";
 import { mergeDraftCapitalLots } from "./capital-lot-merge.js";
 import {
   form1098EDedupKey,
@@ -253,6 +253,7 @@ export function mergeDraftBatch(base: DraftMergeBase, batch: DraftMergeBatch, op
   skippedSources.form1099Necs = applyKind("form1099Necs", base.taxInput.form1099Necs, batch.taxInput.form1099Necs);
   skippedSources.form1099Miscs = applyKind("form1099Miscs", base.taxInput.form1099Miscs, batch.taxInput.form1099Miscs);
   const lots = mergeDraftCapitalLots(base, batch, { uploadMap, filesAdded, offset, remap, resolveId: uniqueId });
+  if (lots.rows !== undefined) assertPreReconcileCapitalLotLimit(lots.rows);
   const reconciledLots =
     lots.rows !== undefined
       ? reconcileCrossBatchKind({

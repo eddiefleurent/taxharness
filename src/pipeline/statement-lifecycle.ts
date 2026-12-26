@@ -1,26 +1,23 @@
 import type { CapitalLot, Form1099Div, Form1099Int, W2 } from "../tax/core/schemas.js";
 import type { ScheduleK1Detail } from "../tax/core/schemas-k1.js";
 import type { Native1099C, Native1099Ltc } from "./special-forms-assembly.js";
+import { buildPartyStatementCounts, ScopeIndex } from "./statement-lifecycle-index.js";
 import {
   accountsCompatible,
-  canUnambiguouslySupersede,
   type EventDateKey,
   type EventScopedCandidate,
   explicitKindsCompatible,
   form3921DatesCompatible,
-  identifiesAnyOriginal,
   inferRecordKind,
   isCorrectedStatementPage,
   knownFormKindsMatch,
   normalizeLifecycleParty,
-  ownerHintsCompatible,
   pageStatementMeta,
   partyOwnerKey,
   recipientsConflict,
   resolveEventScopedSupersession,
   type ScopeKey,
   scopesCompatible,
-  scopesStronglyMatch,
 } from "./statement-scope.js";
 import type {
   ExtractedInfoRecordLists,
@@ -82,13 +79,14 @@ function reconcileKind<T extends object>(
   eventDatesOf?: (record: T) => EventDateKey,
 ): { kept: T[]; superseded: number } {
   if (!lifecycles || records.length === 0) return { kept: [...records], superseded: 0 };
-  const correctedScopes: ScopeKey[] = [];
-  const originalScopes: ScopeKey[] = [];
+  const originalIndex = new ScopeIndex();
+  const correctedIndex = new ScopeIndex();
+  const unmatchedCorrectedScopes: ScopeKey[] = [];
   const originalCandidates: EventScopedCandidate<T>[] = [];
-  const identified = new Set<ScopeKey>();
   const normalStatementsByParty = new Map<string, Map<string, string | null>>();
   const normalCandidates: EventScopedCandidate<T>[] = [];
   const correctedCandidates: EventScopedCandidate<T>[] = [];
+  const scopes: Array<ScopeKey | undefined> = new Array(records.length);
   const scopeOf = (record: T, meta: RecordLifecycleMeta): ScopeKey => {
     const owner = ownerOf?.(record);
     return {
@@ -100,23 +98,30 @@ function reconcileKind<T extends object>(
     };
   };
 
-  for (const record of records) {
+  for (let i = 0; i < records.length; i++) {
+    const record = records[i];
+    if (!record) continue;
     const meta = lifecycles.get(record);
     if (!meta) continue;
     const scope = scopeOf(record, meta);
+    scopes[i] = scope;
     if (meta.lifecycle === "corrected") {
-      correctedScopes.push(scope);
-      if (meta.matched) identified.add(scope);
-      if (eventDatesOf) correctedCandidates.push({ record, scope, dates: eventDatesOf(record), matched: Boolean(meta.matched) });
+      if (eventDatesOf) {
+        correctedCandidates.push({ record, scope, dates: eventDatesOf(record), matched: Boolean(meta.matched) });
+      } else {
+        correctedIndex.add(scope);
+        if (!meta.matched) unmatchedCorrectedScopes.push(scope);
+      }
     } else if (meta.lifecycle === "superseded_original") {
-      originalScopes.push(scope);
       if (eventDatesOf) originalCandidates.push({ record, scope, dates: eventDatesOf(record), matched: Boolean(meta.matched) });
+      else originalIndex.add(scope);
     } else if (meta.lifecycle === "normal" && scope.party) {
-      originalScopes.push(scope);
       if (eventDatesOf) {
         const cand = { record, scope, dates: eventDatesOf(record), matched: Boolean(meta.matched) };
         normalCandidates.push(cand);
         originalCandidates.push(cand);
+      } else {
+        originalIndex.add(scope);
       }
       const key = partyOwnerKey(scope);
       const statements = normalStatementsByParty.get(key) ?? new Map<string, string | null>();
@@ -127,18 +132,26 @@ function reconcileKind<T extends object>(
   }
 
   const eventResolution = eventDatesOf ? resolveEventScopedSupersession(normalCandidates, correctedCandidates) : undefined;
-  const unidentified = correctedScopes.filter((scope) => !identified.has(scope) && !identifiesAnyOriginal(scope, originalScopes));
+  const partyCounts = eventResolution ? undefined : buildPartyStatementCounts(normalStatementsByParty);
+  const unidentifiedIndex = new ScopeIndex();
+  if (!eventResolution) {
+    for (const scope of unmatchedCorrectedScopes) {
+      if (!originalIndex.hasStrongMatch(scope)) unidentifiedIndex.add(scope);
+    }
+  }
   const kept: T[] = [];
   let superseded = 0;
-  for (const record of records) {
+  for (let i = 0; i < records.length; i++) {
+    const record = records[i];
+    if (!record) continue;
     const meta = lifecycles.get(record);
-    if (meta?.lifecycle === "corrected") {
-      const scope = scopeOf(record, meta);
+    const scope = scopes[i];
+    if (meta?.lifecycle === "corrected" && scope) {
       const hasMatchingOriginal = eventDatesOf
         ? originalCandidates.some(
             (original) => scopesCompatible(original.scope, scope) && form3921DatesCompatible(original.dates, eventDatesOf(record)),
           )
-        : originalScopes.some((original) => scopesCompatible(original, scope));
+        : originalIndex.hasCompatible(scope);
       if (!hasMatchingOriginal) {
         addLifecycleWarning(
           warnings,
@@ -150,21 +163,14 @@ function reconcileKind<T extends object>(
         );
       }
     }
-    if (!meta || meta.lifecycle === "corrected") {
+    if (!meta || meta.lifecycle === "corrected" || !scope) {
       kept.push(record);
       continue;
     }
-    const scope = scopeOf(record, meta);
     const supersededByEvent = eventResolution?.superseded.has(record) ?? false;
-    const strong = !eventResolution && correctedScopes.some((corrected) => scopesStronglyMatch(scope, corrected));
-    const candidates = eventResolution ? [] : correctedScopes.filter((corrected) => scopesCompatible(scope, corrected));
-    const statements = normalStatementsByParty.get(partyOwnerKey(scope));
-    const countFor = (corrected: ScopeKey) =>
-      [...(statements?.values() ?? [])].filter((hint) => ownerHintsCompatible(hint, corrected.ownerHint)).length;
-    const unambiguousSingle =
-      !eventResolution &&
-      !strong &&
-      unidentified.some((corrected) => countFor(corrected) === 1 && canUnambiguouslySupersede(scope, corrected));
+    const strong = !eventResolution && correctedIndex.hasStrongMatch(scope);
+    const counts = partyCounts?.get(partyOwnerKey(scope));
+    const unambiguousSingle = !eventResolution && !strong && unidentifiedIndex.hasUnambiguousSuperseder(scope, counts);
 
     if (meta.lifecycle === "superseded_original" || supersededByEvent || strong || unambiguousSingle) {
       superseded++;
@@ -178,11 +184,11 @@ function reconcileKind<T extends object>(
     if (
       eventResolution
         ? eventResolution.accountScopedAmbiguous.has(record) || eventResolution.multiMatchAmbiguous.has(record)
-        : candidates.length > 0
+        : correctedIndex.hasCompatible(scope)
     ) {
       const accountScoped = eventResolution
         ? eventResolution.accountScopedAmbiguous.has(record)
-        : statements?.size === 1 && scope.account === null && candidates.some((corrected) => corrected.account !== null);
+        : counts?.total === 1 && scope.account === null && correctedIndex.hasCompatibleWithAccount(scope);
       const message = accountScoped
         ? `Original ${label} on ${pageLocation(meta)} has no account number and was not superseded by an account-scoped corrected statement. Both statements were kept for review before filing.`
         : `Multiple original ${label} statements match the same payer as a corrected statement on ${pageLocation(meta)} without a matching account or recipient. Both statements were kept for review before filing.`;

@@ -222,7 +222,7 @@ export function accountsCompatible(left: string | null, right: string | null): b
   return false;
 }
 
-export function ownerHintsCompatible(left: string | null | undefined, right: string | null | undefined): boolean {
+function ownerHintsCompatible(left: string | null | undefined, right: string | null | undefined): boolean {
   return !left || !right || left === right;
 }
 
@@ -248,10 +248,6 @@ export function scopesStronglyMatch(original: ScopeKey, corrected: ScopeKey): bo
     original.account === null &&
     corrected.account === null;
   return matchedAccount || matchedRecipient;
-}
-
-export function identifiesAnyOriginal(corrected: ScopeKey, originals: readonly ScopeKey[]): boolean {
-  return originals.some((original) => scopesStronglyMatch(original, corrected));
 }
 
 export function canUnambiguouslySupersede(original: ScopeKey, corrected: ScopeKey): boolean {
