@@ -15,6 +15,7 @@ function nyEsccBaseCents(input: TaxReturnInput): number {
   for (const dep of input.federalDependentCredits?.dependents ?? []) {
     if (dep.tin === "none" || dep.meetsCitizenshipRequirement === false) continue;
     const age = dep.age ?? (dep.eicDetails?.birthYear === undefined ? undefined : sumSafeCents([input.taxYear, -dep.eicDetails.birthYear]));
+    if (input.taxYear === 2022 && age !== undefined && age < 4) continue;
     const eligible = age !== undefined ? age >= 0 && age < 17 && dep.qualifyingChildUnder17 !== false : dep.qualifyingChildUnder17 === true;
     if (!eligible) continue;
     const perChildCents = age !== undefined && age < 4 && input.taxYear >= 2025 ? d(1_000) : input.taxYear >= 2026 ? d(500) : d(330);
