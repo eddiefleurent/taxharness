@@ -194,9 +194,10 @@ describe("Review anchor resolution properties", () => {
       missed.push(String(detail?.anchor ?? ""));
     });
 
-    const scenarios: readonly { code: string; input: TaxReturnInputDraft }[] = [
+    const scenarios: readonly { code: string; expectedSection: string; input: TaxReturnInputDraft }[] = [
       {
         code: "DEPENDENT_AGE_CONTRADICTS_UNDER_17",
+        expectedSection: "review-section-dependents",
         input: {
           taxYear: 2025,
           filingStatus: "single",
@@ -209,6 +210,7 @@ describe("Review anchor resolution properties", () => {
       },
       {
         code: "HOH_NO_QUALIFYING_PERSON",
+        expectedSection: "review-section-dependents",
         input: {
           taxYear: 2025,
           filingStatus: "hoh",
@@ -219,6 +221,7 @@ describe("Review anchor resolution properties", () => {
       },
       {
         code: "EXTRACTION_FAILED",
+        expectedSection: "review-unread-pages",
         input: {
           taxYear: 2025,
           filingStatus: "single",
@@ -229,6 +232,7 @@ describe("Review anchor resolution properties", () => {
       },
       {
         code: "PARALLEL_INPUT_OVERLAP_REVIEW",
+        expectedSection: "review-section-dependents",
         input: {
           taxYear: 2025,
           filingStatus: "single",
@@ -249,6 +253,7 @@ describe("Review anchor resolution properties", () => {
       },
       {
         code: "FORM_8962_MFJ_FAMILY_SIZE_INVALID",
+        expectedSection: "review-section-advanced-forms",
         input: {
           taxYear: 2025,
           filingStatus: "mfj",
@@ -259,6 +264,7 @@ describe("Review anchor resolution properties", () => {
       },
       {
         code: "FORM_8962_ANNUAL_MONTHS_MISMATCH",
+        expectedSection: "review-section-advanced-forms",
         input: {
           taxYear: 2025,
           filingStatus: "single",
@@ -273,6 +279,7 @@ describe("Review anchor resolution properties", () => {
       },
       {
         code: "FORM_2210_ESTIMATED_PAYMENTS_MISMATCH",
+        expectedSection: "review-section-tech",
         input: {
           taxYear: 2025,
           filingStatus: "single",
@@ -284,6 +291,7 @@ describe("Review anchor resolution properties", () => {
       },
       {
         code: "STATE_WITHHOLDING_ON_FEDERAL_ONLY_RETURN",
+        expectedSection: "review-section-multistate",
         input: {
           taxYear: 2025,
           filingStatus: "single",
@@ -308,16 +316,16 @@ describe("Review anchor resolution properties", () => {
     for (const scenario of scenarios) {
       const result = calculateReturn(scenario.input);
       const warning = result.warnings.find((entry) => entry.code === scenario.code);
-      expect(warning, `Expected warning ${scenario.code} to be emitted`).toBeDefined();
-      const targetSection = warning?.target?.section;
-      expect(targetSection, `Expected target.section on ${scenario.code}`).toBeDefined();
-      expect(findAnchorElement(targetSection!)).not.toBeNull();
-      const resolved = warningAnchor(scenario.code, scenario.input, warning?.target);
-      expect(resolved).toBeDefined();
-      expect(findAnchorElement(resolved!)).not.toBeNull();
+      expect(warning?.code).toBe(scenario.code);
+      const targetSection = warning?.target?.section ?? "";
+      expect(targetSection).toBe(scenario.expectedSection);
+      expect(findAnchorElement(targetSection)).not.toBeNull();
+      const resolved = warningAnchor(scenario.code, scenario.input, warning?.target) ?? "";
+      expect(resolved.length).toBeGreaterThan(0);
+      expect(findAnchorElement(resolved)).not.toBeNull();
       act(() => {
-        expect(jumpToAnchor(targetSection!)).toBe(true);
-        expect(jumpToAnchor(resolved!)).toBe(true);
+        expect(jumpToAnchor(targetSection)).toBe(true);
+        expect(jumpToAnchor(resolved)).toBe(true);
       });
     }
 

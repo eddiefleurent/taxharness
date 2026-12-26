@@ -1,5 +1,11 @@
-import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
-import { IN_COUNTIES, type InCounty, type MctmtZone, MD_COUNTIES, type MdCounty } from "../../tax/core/schemas-state-inputs.js";
+import {
+  IN_COUNTIES,
+  type InCounty,
+  type MctmtZone,
+  MD_COUNTIES,
+  type MdCounty,
+  type TaxReturnInputDraft,
+} from "../../tax/core/schemas.js";
 import {
   FORM_8958_ANCHOR,
   IA_SURTAX_ANCHOR,
