@@ -104,6 +104,7 @@ def reconciler_extra_cases() -> dict[str, list[dict]]:
                     {"proceedsCents": 10_040, "costBasisCents": 5_040, "adjustmentCents": 30},
                 ],
             },
+            *({"mode": mode, "short": short, "long": held} for mode in ("cents", "wholeDollar") for short, held in ((0, 0), (1, 0), (11, 12), (12, 11), (23, 1))),
         ],
         "pipelineCrossfoot": [
             {"kind": "dominance", "form": "w2", "box1": 100_000, "box2": 120_000, "voided": False},

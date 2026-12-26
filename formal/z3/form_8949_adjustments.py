@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from z3 import And, Bool, BoolVal, If, Implies, Ints, IntVal, Not, Or
 
-from common import _max0, _min2, concrete_values
+from common import ROUNDING_MODES, _max0, _min2, concrete_values
 
 
 def form_8949_espp_model(fmv, purchase_price, *, negate_adjustment: bool = True):
@@ -89,7 +89,42 @@ def form_8949_lot_model(
         "economicLossCents": econ_loss,
         "codeHasB": auto_has_b,
         "codeHasW": auto_has_w,
+        "uncodedIsWash": uncoded_adj_is_wash,
     }
+
+
+def form_8949_adjustments_cases() -> list[dict]:
+    specs = (
+        {"kind": "espp", "fmv": 500_000, "purchasePrice": 400_000},
+        {"kind": "espp", "fmv": 400_000, "purchasePrice": 400_000},
+        {"kind": "espp", "fmv": 350_000, "purchasePrice": 400_000},
+        {"kind": "lot", "proceedsCents": 900_000, "costBasisCents": 1_000_000, "washSaleDisallowedCents": 0, "esppOrdinaryIncomeCents": 0},
+        {"kind": "lot", "proceedsCents": 900_000, "costBasisCents": 1_000_000, "washSaleDisallowedCents": 50_000, "esppOrdinaryIncomeCents": 0},
+        {"kind": "lot", "proceedsCents": 900_000, "costBasisCents": 1_000_000, "washSaleDisallowedCents": 250_000, "esppOrdinaryIncomeCents": 0},
+        {"kind": "lot", "proceedsCents": 1_200_000, "costBasisCents": 1_000_000, "washSaleDisallowedCents": 100_000, "esppOrdinaryIncomeCents": 0},
+        {"kind": "lot", "proceedsCents": 900_000, "costBasisCents": 1_000_000, "washSaleDisallowedCents": 0, "esppOrdinaryIncomeCents": 150_000},
+        {"kind": "lot", "proceedsCents": 900_000, "costBasisCents": 1_000_000, "washSaleDisallowedCents": 200_000, "esppOrdinaryIncomeCents": 150_000},
+        {"kind": "lot", "proceedsCents": 900_000, "costBasisCents": 1_000_000, "washSaleDisallowedCents": 400_000, "esppOrdinaryIncomeCents": 150_000},
+        {"kind": "lot", "proceedsCents": 900_000, "costBasisCents": 1_000_000, "washSaleDisallowedCents": 50_000, "esppOrdinaryIncomeCents": 150_000, "adjustmentCents": 120_000, "adjustmentCode": "W"},
+        # Below-cap explicit W: 40_000 < economic loss 100_000 and != wash 80_000, so effectiveWashSaleCents must be 40_000.
+        {"kind": "lot", "proceedsCents": 100_000, "costBasisCents": 200_000, "washSaleDisallowedCents": 80_000, "esppOrdinaryIncomeCents": 0, "adjustmentCents": 40_000, "adjustmentCode": "W"},
+        {"kind": "lot", "proceedsCents": 900_000, "costBasisCents": 1_000_000, "washSaleDisallowedCents": 50_000, "esppOrdinaryIncomeCents": 150_000, "adjustmentCents": -80_000, "adjustmentCode": "B"},
+        {"kind": "lot", "proceedsCents": 900_000, "costBasisCents": 1_000_000, "washSaleDisallowedCents": 250_000, "esppOrdinaryIncomeCents": 0, "adjustmentCents": -80_000, "adjustmentCode": "B"},
+        *({"kind": "lot", "proceedsCents": 900_000, "costBasisCents": 1_000_000, "washSaleDisallowedCents": wash, "esppOrdinaryIncomeCents": 0, "adjustmentCents": adj} for wash, adj in ((50_000, 0), (0, 0), (1, 1), (1, 2))),
+        {"kind": "lot", "proceedsCents": 100_000, "costBasisCents": 200_000, "washSaleDisallowedCents": 50_000, "esppOrdinaryIncomeCents": 0, "adjustmentCents": 50_000},
+        # Explicit BW: signed net column differs from separately reported washSaleDisallowedCents, which effectiveWashSale preserves.
+        {"kind": "lot", "proceedsCents": 830_000, "costBasisCents": 0, "washSaleDisallowedCents": 100_000, "esppOrdinaryIncomeCents": 0, "adjustmentCents": -50_000, "adjustmentCode": "BW"},
+        *({"kind": "espp", "fmv": 100 + gap, "purchasePrice": 100} for gap in (-1, 0, 1, 2)),
+        *({"kind": "lot", "proceedsCents": 100, "costBasisCents": 200, **fields} for fields in (
+            {}, {"esppOrdinaryIncomeCents": 0}, {"esppOrdinaryIncomeCents": 1}, {"washBasisAdjustmentCents": 1}, {"basisReductionCents": 1}, {"basisReductionCents": 0},
+            {"washSaleDisallowedCents": 1}, {"washSaleDisallowedCents": 1, "basisReductionCents": 1}, {"adjustmentCents": 0, "adjustmentCode": "W"},
+            {"adjustmentCents": 1, "adjustmentCode": "W", "esppOrdinaryIncomeCents": 1}, {"adjustmentCents": -1, "adjustmentCode": "W", "washSaleDisallowedCents": 5},
+            {"adjustmentCents": 5, "adjustmentCode": "B", "washSaleDisallowedCents": 1}, {"adjustmentCents": 100, "adjustmentCode": "B", "washSaleDisallowedCents": 1},
+            {"adjustmentCents": 0, "adjustmentCode": "BW", "washSaleDisallowedCents": 1}, {"adjustmentCode": "B", "washSaleDisallowedCents": 1},
+        )),
+        *({"kind": "lot", "proceedsCents": 200 - loss, "costBasisCents": 200, "washSaleDisallowedCents": wash} for loss in (-1, 0, 1, 2) for wash in (1, 10)),
+    )
+    return [{"mode": mode, **spec} for mode in ROUNDING_MODES for spec in specs]
 
 
 def form_8949_adjustments_expected(case: dict) -> dict:
@@ -129,6 +164,7 @@ def form_8949_adjustments_expected(case: dict) -> dict:
         "form8949AdjustmentCents": vals["form8949AdjustmentCents"],
         "form8949AdjustmentCode": "".join(sorted(codes)),
         "form8949GainLossCents": vals["form8949GainLossCents"],
+        "uncodedAdjustmentIsWash": vals["uncodedIsWash"],
     }
 
 
@@ -211,6 +247,7 @@ def prove_form_8949_adjustments(prove, expect_counterexample) -> None:
                 Implies(And(has_exp, exp_is_w), general["esppBasisAdjustmentCents"] == -basis_change),
                 Implies(And(Or(Not(has_exp), exp_is_w), basis_change >= 0), general["esppBasisAdjustmentCents"] <= 0),
                 Implies(And(Or(Not(has_exp), exp_is_w), basis_change <= 0), general["esppBasisAdjustmentCents"] >= 0),
+                general["uncodedIsWash"] == uncoded_dup_wash,
                 Implies(uncoded_dup_wash, general["effectiveWashSaleCents"] == 0),
                 Implies(uncoded_dup_wash, general["form8949AdjustmentCents"] == exp_adj),
                 Implies(uncoded_dup_wash, Not(general["codeHasW"])),

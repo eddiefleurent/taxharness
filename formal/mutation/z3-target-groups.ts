@@ -85,6 +85,7 @@ export const CAPITAL_ASSETS_SYNC_TARGETS = [
   "src/tax/home-sale-exclusion.ts",
   "src/tax/opportunity-zones.ts",
   "src/tax/qsbs.ts",
+  "src/tax/schedule-d.ts",
 ] as const;
 
 export const BUSINESS_PROPERTY_SYNC_TARGETS = [

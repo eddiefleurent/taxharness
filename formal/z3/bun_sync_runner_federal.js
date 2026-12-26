@@ -10,6 +10,7 @@ import {
   form8949AdjustmentCents,
   form8949AdjustmentCode,
   form8949GainLossCents,
+  uncodedAdjustmentIsWash,
 } from "../../src/tax/core/capital-adjustments.ts";
 import { calculateAdoptionCredit, calculateSaversCredit } from "../../src/tax/individual-credits.ts";
 import { calculateForm8863 } from "../../src/tax/core/form-8863.ts";
@@ -105,7 +106,7 @@ export function runFederalGroup(extraForms) {
       id: "lot-1", description: "Synthetic", term: "short",
       proceedsCents: c.proceedsCents, costBasisCents: c.costBasisCents,
       washSaleDisallowedCents: c.washSaleDisallowedCents ?? 0,
-      esppOrdinaryIncomeCents: c.esppOrdinaryIncomeCents ?? 0,
+      ...(c.esppOrdinaryIncomeCents !== undefined ? { esppOrdinaryIncomeCents: c.esppOrdinaryIncomeCents } : {}),
       ...(c.washBasisAdjustmentCents !== undefined ? { washBasisAdjustmentCents: c.washBasisAdjustmentCents } : {}),
       ...(c.basisReductionCents !== undefined ? { basisReductionCents: c.basisReductionCents } : {}),
       ...(c.adjustmentCents !== undefined ? { adjustmentCents: c.adjustmentCents } : {}),
@@ -118,6 +119,7 @@ export function runFederalGroup(extraForms) {
       form8949AdjustmentCents: totalAdj,
       form8949AdjustmentCode: form8949AdjustmentCode(lot),
       form8949GainLossCents: form8949GainLossCents(lot.proceedsCents, lot.costBasisCents, totalAdj),
+      uncodedAdjustmentIsWash: uncodedAdjustmentIsWash(lot),
     };
   });
   const form8880 = extraForms.form8880.map((c) =>

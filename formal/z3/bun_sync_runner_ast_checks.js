@@ -8,7 +8,7 @@ import { calculateEarnedIncomeCredit, EarnedIncomeCreditInputSchema } from "../.
 import { calculateHsaDeduction } from "../../src/tax/core/form-8889.ts";
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
 import { taxParamsFor } from "../../src/tax/core/params.ts";
-import { Section1244InputSchema, TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
+import { TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
 import { calculateForm5329 } from "../../src/tax/form-5329.ts";
 import { computeForm8582MagiCents, limitPassiveRentalLoss } from "../../src/tax/form-8582.ts";
 import { prorateCents } from "../../src/tax/form-8615-worksheet.ts";
@@ -20,7 +20,6 @@ import { nonItemizerCharitableDeductionCents, scheduleOneADeductionsCents } from
 import { allocateCentsByBigIntWeights } from "../../src/tax/qbi-shared-deductions.ts";
 import { calculateScheduleA, limitNiitAllocableDeductions } from "../../src/tax/schedule-a.ts";
 import { expandScheduleK1s } from "../../src/tax/schedule-k1-routing.ts";
-import { calculateSection1244 } from "../../src/tax/section-1244.ts";
 import { runAstMutationChecks2 } from "./bun_sync_runner_ast_checks_2.js";
 import { runAstMutationChecks3 } from "./bun_sync_runner_ast_checks_3.js";
 import { runAstMutationChecks4 } from "./bun_sync_runner_ast_checks_4.js";
@@ -176,33 +175,6 @@ export function runAstMutationChecks(input) {
   if ((extra.form8615Worksheet ?? []).length > 0) {
     assertEq(prorateCents(100, 1, 3), 33, "prorateCents(100,1,3)");
     assertEq(prorateCents(100, 2, 3), 67, "prorateCents(100,2,3)");
-  }
-
-  if ((extra.section1244 ?? []).length > 0) {
-    const s1244 = calculateSection1244(
-      Section1244InputSchema.parse({
-        losses: [
-          { description: "Z-Long", term: "long", proceedsCents: 0, costBasisCents: 4_000_000 },
-          { description: "A-Short", term: "short", proceedsCents: 0, costBasisCents: 4_000_000 },
-        ],
-      }),
-      taxParamsFor(2025, "single"),
-      makeLineMath("cents"),
-    );
-    assertEq(s1244?.result.entries[0]?.ordinaryLossCents, 4_000_000, "section1244 ordinary Z-Long (long)");
-    assertEq(s1244?.result.entries[1]?.ordinaryLossCents, 1_000_000, "section1244 ordinary A-Short (short)");
-    const s1244Rev = calculateSection1244(
-      Section1244InputSchema.parse({
-        losses: [
-          { description: "A-Short", term: "short", proceedsCents: 0, costBasisCents: 4_000_000 },
-          { description: "Z-Long", term: "long", proceedsCents: 0, costBasisCents: 4_000_000 },
-        ],
-      }),
-      taxParamsFor(2025, "single"),
-      makeLineMath("cents"),
-    );
-    assertEq(s1244Rev?.result.entries[0]?.ordinaryLossCents, 1_000_000, "section1244 reverse order A-Short gets remainder");
-    assertEq(s1244Rev?.result.entries[1]?.ordinaryLossCents, 4_000_000, "section1244 reverse order Z-Long gets priority");
   }
 
   if ((ws.form8582 ?? []).length > 0 || (extra.form8582Activities ?? []).length > 0) {

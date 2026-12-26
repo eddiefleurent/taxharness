@@ -9,35 +9,13 @@ from form_8839 import ADOPTION_PARAMS
 from form_8863 import FORM_8863_PHASEOUT
 from form_8880 import SAVERS_LIMITS
 from form_8959 import FORM_8959_THRESHOLDS
+from form_8949_adjustments import form_8949_adjustments_cases
 
 
 def federal_credits_surtax_cases(tables: list[dict]) -> dict[str, list[dict]]:
-    cases: dict[str, list[dict]] = {
-        k: [] for k in ("form8959", "form8960", "form8949", "form8880", "form8863", "form8839", "eic", "creditWaterfall")
+    cases: dict[str, list[dict]] = {"form8949": form_8949_adjustments_cases()} | {
+        k: [] for k in ("form8959", "form8960", "form8880", "form8863", "form8839", "eic", "creditWaterfall")
     }
-    for mode in ROUNDING_MODES:
-        for spec in (
-            {"kind": "espp", "fmv": 500_000, "purchasePrice": 400_000},
-            {"kind": "espp", "fmv": 400_000, "purchasePrice": 400_000},
-            {"kind": "espp", "fmv": 350_000, "purchasePrice": 400_000},
-            {"kind": "lot", "proceedsCents": 900_000, "costBasisCents": 1_000_000, "washSaleDisallowedCents": 0, "esppOrdinaryIncomeCents": 0},
-            {"kind": "lot", "proceedsCents": 900_000, "costBasisCents": 1_000_000, "washSaleDisallowedCents": 50_000, "esppOrdinaryIncomeCents": 0},
-            {"kind": "lot", "proceedsCents": 900_000, "costBasisCents": 1_000_000, "washSaleDisallowedCents": 250_000, "esppOrdinaryIncomeCents": 0},
-            {"kind": "lot", "proceedsCents": 1_200_000, "costBasisCents": 1_000_000, "washSaleDisallowedCents": 100_000, "esppOrdinaryIncomeCents": 0},
-            {"kind": "lot", "proceedsCents": 900_000, "costBasisCents": 1_000_000, "washSaleDisallowedCents": 0, "esppOrdinaryIncomeCents": 150_000},
-            {"kind": "lot", "proceedsCents": 900_000, "costBasisCents": 1_000_000, "washSaleDisallowedCents": 200_000, "esppOrdinaryIncomeCents": 150_000},
-            {"kind": "lot", "proceedsCents": 900_000, "costBasisCents": 1_000_000, "washSaleDisallowedCents": 400_000, "esppOrdinaryIncomeCents": 150_000},
-            {"kind": "lot", "proceedsCents": 900_000, "costBasisCents": 1_000_000, "washSaleDisallowedCents": 50_000, "esppOrdinaryIncomeCents": 150_000, "adjustmentCents": 120_000, "adjustmentCode": "W"},
-            # Below-cap explicit W: 40_000 < economic loss 100_000 and != wash 80_000, so effectiveWashSaleCents must be 40_000.
-            {"kind": "lot", "proceedsCents": 100_000, "costBasisCents": 200_000, "washSaleDisallowedCents": 80_000, "esppOrdinaryIncomeCents": 0, "adjustmentCents": 40_000, "adjustmentCode": "W"},
-            {"kind": "lot", "proceedsCents": 900_000, "costBasisCents": 1_000_000, "washSaleDisallowedCents": 50_000, "esppOrdinaryIncomeCents": 150_000, "adjustmentCents": -80_000, "adjustmentCode": "B"},
-            {"kind": "lot", "proceedsCents": 900_000, "costBasisCents": 1_000_000, "washSaleDisallowedCents": 250_000, "esppOrdinaryIncomeCents": 0, "adjustmentCents": -80_000, "adjustmentCode": "B"},
-            {"kind": "lot", "proceedsCents": 900_000, "costBasisCents": 1_000_000, "washSaleDisallowedCents": 50_000, "esppOrdinaryIncomeCents": 0, "adjustmentCents": 0},
-            {"kind": "lot", "proceedsCents": 100_000, "costBasisCents": 200_000, "washSaleDisallowedCents": 50_000, "esppOrdinaryIncomeCents": 0, "adjustmentCents": 50_000},
-            # Explicit BW: signed net column differs from separately reported washSaleDisallowedCents, which effectiveWashSale preserves.
-            {"kind": "lot", "proceedsCents": 830_000, "costBasisCents": 0, "washSaleDisallowedCents": 100_000, "esppOrdinaryIncomeCents": 0, "adjustmentCents": -50_000, "adjustmentCode": "BW"},
-        ):
-            cases["form8949"].append({"mode": mode, **spec})
 
     for table in tables:
         year, status = table["year"], table["status"]

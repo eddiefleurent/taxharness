@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-from z3 import And, If, Ints, IntVal, Not
+from z3 import And, If, Implies, Int, Ints, IntVal, Not
 
-from common import concrete_values, z3_signed_dollars
+from common import _max0, _min2, concrete_values, z3_signed_dollars
+
+FORM_8949_ROWS = 11
 
 
 def allocate_whole_dollars_3_model(x0, x1, x2, *, largest_remainder: bool = True):
@@ -46,7 +48,30 @@ def form_8949_3lot_columns_model(
     }
 
 
+def page_sizes(count, pages: int, *, rows: int = FORM_8949_ROWS):
+    """A Form 8949 page prints eleven lots, and each box continues on its own copy."""
+    return [_min2(IntVal(rows), _max0(count - rows * page)) for page in range(pages)]
+
+
+def form_8949_pages_expected(case: dict) -> dict:
+    out: dict = {"overflow": []}
+    for part, term, box in (("I", "short", "A"), ("II", "long", "E")):
+        count = case[term]
+        needed = concrete_values({"v": (IntVal(count) + FORM_8949_ROWS - 1) / FORM_8949_ROWS})["v"]
+        sizes = list(concrete_values(dict(enumerate(page_sizes(IntVal(count), needed)))).values())
+        starts = [sum(sizes[:page]) for page in range(needed)]
+        out[term] = [
+            {"box": box, "lots": list(range(start, start + size)), "proceedsCents": sum(range(start + 1, start + size + 1)) * 100}
+            for start, size in zip(starts, sizes, strict=True)
+        ]
+        if needed > 1:
+            out["overflow"].append({"part": part, "box": box, "count": count})
+    return out
+
+
 def form_8949_allocation_expected(case: dict) -> dict:
+    if "lots" not in case:
+        return form_8949_pages_expected(case)
     lots = case["lots"]
     p0, p1, p2 = (IntVal(lots[i]["proceedsCents"]) for i in range(3))
     b0, b1, b2 = (IntVal(lots[i]["costBasisCents"]) for i in range(3))
@@ -61,7 +86,7 @@ def form_8949_allocation_expected(case: dict) -> dict:
             }
             for i in range(3)
         ]
-        return {"rows": rows}
+        return {"rows": rows, "totals": {key: sum(row[key] for row in rows) for key in rows[0]}}
     m = form_8949_3lot_columns_model(p0, p1, p2, b0, b1, b2, a0, a1, a2)
     flat = {}
     for i in range(3):
@@ -69,6 +94,7 @@ def form_8949_allocation_expected(case: dict) -> dict:
         flat[f"b{i}"] = m["basis"][i]
         flat[f"a{i}"] = m["adjustment"][i]
         flat[f"g{i}"] = m["gainLoss"][i]
+    flat.update({key: z3_signed_dollars(terms[0] + terms[1] + terms[2], 1) for key, terms in (("p", (p0, p1, p2)), ("b", (b0, b1, b2)), ("a", (a0, a1, a2)))})
     vals = concrete_values(flat)
     return {
         "rows": [
@@ -79,7 +105,8 @@ def form_8949_allocation_expected(case: dict) -> dict:
                 "gainLossCents": vals[f"g{i}"],
             }
             for i in range(3)
-        ]
+        ],
+        "totals": {"proceedsCents": vals["p"], "basisCents": vals["b"], "adjustmentCents": vals["a"], "gainLossCents": vals["p"] - vals["b"] + vals["a"]},
     }
 
 
@@ -150,3 +177,12 @@ def prove_form_8949_allocation(prove, expect_counterexample) -> None:
             Not(sign_mut["totalGainLoss"] == sign_mut["totalProceeds"] - sign_mut["totalBasis"] + sign_mut["totalAdjustment"]),
         ],
     )
+    count = Int("f8949PageCount")
+    sizes = page_sizes(count, 4)
+    paged = [count >= 0, count <= 4 * FORM_8949_ROWS]
+    prove("form-8949 continuation pages print every lot once in full pages", [*paged, Not(And(
+        sum(sizes) == count, *(size <= FORM_8949_ROWS for size in sizes),
+        *(Implies(later > 0, earlier == FORM_8949_ROWS) for earlier, later in zip(sizes, sizes[1:], strict=False)),
+    ))])
+    crowded = page_sizes(count, 4, rows=FORM_8949_ROWS + 1)
+    expect_counterexample("form-8949 twelve lots printed on one page", [*paged, crowded[0] > FORM_8949_ROWS])

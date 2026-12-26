@@ -218,6 +218,13 @@ def prove_deduction_election_calculators() -> None:
             f88_vars[0], f88_vars[1], BoolVal(is_r), *f88_vars[2:],
         )
         prove(f"deduction_election form-8824-section121 isReal={is_r}", [*f88dom, Not(law)])
+    fmv, basis, boot, assumed, expenses, cash, relieved = Ints("f88_fmv f88_basis f88_boot f88_assumed f88_expenses f88_cash f88_relieved")
+    paid, received = basis + boot + assumed + expenses, fmv + cash + relieved
+    swap, _ = _form_8824_section121_model(received - paid, f88_vars[1], BoolVal(True), *f88_vars[2:5], basis, boot, assumed, expenses, cash, relieved)
+    prove("deduction_election form-8824-section121 replacement basis is its value less the deferred gain (IRC 1031(d))", [
+        *f88dom, *(x >= 0 for x in (fmv, basis, boot, assumed, expenses, cash, relieved)), received >= paid,
+        Not(swap["newBasisCents"] == fmv - swap["deferredGainCents"]),
+    ])
     for mut in ("exclude_depreciation_under_121", "drop_boot_offset_by_121"):
         _, broken = _form_8824_section121_model(
             f88_vars[0], f88_vars[1], BoolVal(True), *f88_vars[2:], mut,
@@ -330,7 +337,16 @@ def replay_deduction_election_calculators() -> None:
         )
         cases.append(dict(kind="section83i", mode="cents", values=list(vals), expected=concrete_values(fields)))
 
-    for vals in ((40_000_000, 10_000_000, True, 0, 5_000_000, 25_000_000, 20_000_000, 0, 0, 0, 10_000_000, 0), (40_000_000, 30_000_000, True, 0, 5_000_000, 25_000_000, 20_000_000, 0, 0, 0, 30_000_000, 0)):
+    for vals in (
+        (40_000_000, 10_000_000, True, 0, 5_000_000, 25_000_000, 20_000_000, 0, 0, 0, 10_000_000, 0),
+        (40_000_000, 30_000_000, True, 0, 5_000_000, 25_000_000, 20_000_000, 0, 0, 0, 30_000_000, 0),
+        *((*head, is_real, *tail) for is_real in (True, False) for head, tail in (
+            ((-1_500_000, 0), (0, 0, 25_000_000, 30_000_000, 100_000, 0, 50_000, 0, 200_000)),
+            ((4_000_000, 1_000_000), (1_500_000, 2_500_000, 25_000_000, 10_000_000, 0, 700_000, 0, 1_000_000, 300_000)),
+            ((4_000_000, 1_000_000), (0, 500_000, 0, 10_000_000, 0, 0, 0, 1_000_000, 0)),
+            ((4_000_000, 9_000_000), (1_000_000, 0, 2_000_000, 10_000_000, 0, 0, 0, 9_000_000, 0)),
+        )),
+    ):
         fields, _ = _form_8824_section121_model(IntVal(vals[0]), IntVal(vals[1]), BoolVal(vals[2]), *[IntVal(v) for v in vals[3:]])
         cases.append(dict(kind="form8824Section121", mode="cents", values=list(vals), expected=concrete_values(fields)))
 
