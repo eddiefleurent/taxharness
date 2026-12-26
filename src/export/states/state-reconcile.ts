@@ -29,13 +29,14 @@ function reconstructDigitBoxCents(
   boxes: readonly string[],
   label: string,
 ): bigint {
-  const joined = boxes.map((box) => (text[box] ?? "").trim()).join("");
-  if (joined === "") return 0n;
-  if (!/^\d+$/.test(joined)) {
+  const digits = boxes.map((box) => (text[box] ?? "").trim());
+  const first = digits.findIndex((digit) => digit !== "");
+  if (first === -1) return 0n;
+  if (digits.slice(first).some((digit) => !/^\d$/.test(digit))) {
     issues.push({ scope: "state", code: "unparseable_amount", field: label });
     return 0n;
   }
-  return BigInt(joined);
+  return BigInt(digits.join(""));
 }
 
 function reconstructDollarCentPairCents(
