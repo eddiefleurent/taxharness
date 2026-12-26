@@ -183,6 +183,8 @@ export function correctSpouseOwnersToPrimary(input: TaxReturnInputDraft): TaxRet
   const form1099Ks = retagSpouseOwners(input.form1099Ks, (row) => (row.owner === "spouse" ? { ...row, owner: "primary" as const } : row));
   const formW2Gs = retagSpouseOwners(input.formW2Gs, (row) => (row.owner === "spouse" ? { ...row, owner: "primary" as const } : row));
   const capitalLots = retagSpouseOwners(input.capitalLots, (row) => (row.owner === "spouse" ? { ...row, owner: "primary" as const } : row));
+  const k1s = retagSpouseOwners(input.k1s, (row) => (row.owner === "spouse" ? { ...row, owner: "primary" as const } : row));
+  const scheduleK1s = retagSpouseOwners(input.scheduleK1s, (row) => (row.owner === "spouse" ? { ...row, owner: "primary" as const } : row));
   const scheduleCBusinesses = retagSpouseOwners(input.scheduleCBusinesses, (row) =>
     row.owner === "spouse" ? { ...row, owner: "primary" as const } : row,
   );
@@ -203,6 +205,8 @@ export function correctSpouseOwnersToPrimary(input: TaxReturnInputDraft): TaxRet
     form1099Ks !== input.form1099Ks ||
     formW2Gs !== input.formW2Gs ||
     capitalLots !== input.capitalLots ||
+    k1s !== input.k1s ||
+    scheduleK1s !== input.scheduleK1s ||
     scheduleCBusinesses !== input.scheduleCBusinesses ||
     scheduleCOwner !== input.scheduleCOwner ||
     hasSpouseScheduleCScalar;
@@ -219,6 +223,8 @@ export function correctSpouseOwnersToPrimary(input: TaxReturnInputDraft): TaxRet
     ...(form1099Ks !== input.form1099Ks ? { form1099Ks } : {}),
     ...(formW2Gs !== input.formW2Gs ? { formW2Gs } : {}),
     ...(capitalLots !== input.capitalLots ? { capitalLots } : {}),
+    ...(k1s !== input.k1s ? { k1s } : {}),
+    ...(scheduleK1s !== input.scheduleK1s ? { scheduleK1s } : {}),
     ...(scheduleCBusinesses !== input.scheduleCBusinesses ? { scheduleCBusinesses } : {}),
     ...(scheduleCOwner !== input.scheduleCOwner ? { scheduleCOwner } : {}),
     ...(hasSpouseScheduleCScalar ? { scheduleCNetProfitCents, spouseScheduleCNetProfitCents: 0 } : {}),
