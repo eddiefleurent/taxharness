@@ -1,4 +1,5 @@
 import type * as PdfLib from "pdf-lib";
+import { validatePdfContentBudget } from "./pdf-preflight-content-budget.js";
 import {
   createIndirectObjectResolver,
   type IndirectObjectResolver,
@@ -68,18 +69,14 @@ export class PdfPageCountError extends Error {
   }
 }
 
-function throwTooComplex(): never {
-  throw new PdfPageCountError("too_complex");
+function failPreflight(reason: "too_complex" | "too_large" | "unreadable"): never {
+  throw new PdfPageCountError(reason);
 }
-function throwTooLarge(): never {
-  throw new PdfPageCountError("too_large");
-}
-function throwUnreadable(): never {
-  throw new PdfPageCountError("unreadable");
-}
-function validateXRefDict(info: ParsedDictInfo): void {
+const throwTooComplex: () => never = () => failPreflight("too_complex");
+const throwTooLarge: () => never = () => failPreflight("too_large");
+const throwUnreadable: () => never = () => failPreflight("unreadable");
+const validateXRefDict = (info: ParsedDictInfo): void =>
   validateXRefDictInfo(info, INGEST_MAX_PDF_XREF_ENTRIES, INGEST_MAX_PDF_XREF_WIDTH, throwTooComplex, throwUnreadable);
-}
 
 function hasPdfHeader(bytes: Uint8Array): boolean {
   const limit = Math.min(bytes.length, PDF_HEADER_SEARCH_LIMIT) - PDF_HEADER_BYTES.length;
@@ -393,5 +390,6 @@ export async function preflightPdfBytes(bytes: Uint8Array, maxTotalBytes: number
   const structures = preflightStructureInternal(bytes, maxTotalBytes);
   await validateXref(bytes, structures);
   await inflateSpans(bytes, structures.spans, () => (hasEncryptDictionary(bytes) ? "encrypted" : "unreadable"));
+  await validatePdfContentBudget(bytes, failPreflight);
   return { compressed: structures.compressed };
 }
