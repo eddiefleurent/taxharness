@@ -147,9 +147,10 @@ export function ri1040nrTextFieldNames(): string[] {
     .flatMap((name) => (moneySet.has(name) ? [name, riCentsField(name)] : [name]));
 }
 
-export function riAllocatedAmounts(s: StateReturnResult, r: TaxCalculationResult, residency?: StateResidency) {
+export function riAllocatedAmounts(s: StateReturnResult, r: TaxCalculationResult, residency?: StateResidency, taxYear?: number) {
   const fedEic = r.federal.earnedIncomeCreditCents ?? 0;
-  const schEicRi37 = mulRateHalfUp(fedEic, 16, 100);
+  const eitcRate = taxYear !== undefined && taxYear <= 2023 ? 15 : 16;
+  const schEicRi37 = mulRateHalfUp(fedEic, eitcRate, 100);
   const schEicTotal39 = apportionedCentsByRatio(schEicRi37, apportionmentRatioOf(s, residency));
   const applied = sumSafeCents([schEicTotal39, -(s.refundableCreditsCents ?? 0)]);
   return { fedEic, schEicRi37, schEicTotal39, applied, allocatedTax: sumSafeCents([s.totalTaxCents, applied]) };
@@ -167,7 +168,7 @@ export function mapRi1040nrFields(
   const ratio = apportionmentRatioOf(s, residency);
   const fedAgi = r.federal.agiCents;
   const fullTaxable = stateLineCents(s, "Base") ?? s.taxableIncomeCents;
-  const { fedEic, schEicRi37, schEicTotal39, applied, allocatedTax } = riAllocatedAmounts(s, r, residency);
+  const { fedEic, schEicRi37, schEicTotal39, applied, allocatedTax } = riAllocatedAmounts(s, r, residency, input.taxYear);
   const fullTax = sumSafeCents([stateLineCents(s, "Full") ?? s.totalTaxCents, schEicRi37, -(stateLineCents(s, "FullExcess") ?? 0)]);
   const withholding = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]);
   const totalPayments = sumSafeCents([statePaymentsTotal(s), applied]);

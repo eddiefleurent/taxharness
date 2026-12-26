@@ -228,7 +228,7 @@ function calculateRi(input: TaxReturnInput, federal: StateFederalContext, math: 
     evaluateBracketTax: computeBracketTaxCents,
   });
   const cdccCents = Math.min(taxBeforeCreditsCents, math.applyRationalRate(federal.childAndDependentCareCreditCents ?? 0, 25n, 100n));
-  const eitcRate = input.taxYear === 2022 ? 15n : 16n;
+  const eitcRate = input.taxYear <= 2023 ? 15n : 16n;
   const eitcCents = math.applyRationalRate(federal.earnedIncomeCreditCents ?? 0, eitcRate, 100n);
   const {
     totalTaxCents: taxCents,

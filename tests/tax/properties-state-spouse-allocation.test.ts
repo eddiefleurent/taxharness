@@ -203,7 +203,7 @@ describe("property: GA QSS/SE retirement exclusion and MD spouse pension allocat
         ],
       }),
     );
-    expect(ga2023Single.state.taxableIncomeCents).toBe(4_790_000);
+    expect(ga2023Single.state.taxableIncomeCents).toBe(4_660_000);
 
     const mdEducator = calculateReturn(
       TaxReturnInputSchema.parse({

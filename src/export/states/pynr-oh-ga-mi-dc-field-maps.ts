@@ -1,3 +1,4 @@
+import { isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../tax/core/index.js";
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
@@ -119,7 +120,16 @@ function gaStandardAndExemptionCents(input: TaxReturnInputDraft): number {
   const perDep = year >= 2026 ? 500_000 : year >= 2024 ? 400_000 : 300_000;
   const depCents = perDep * (input.federalDependentCredits?.dependents?.length ?? 0);
   const filerExemption = year < 2024 ? (status === "mfj" ? 740_000 : status === "mfs" ? 370_000 : 270_000) : 0;
-  return sumSafeCents([standard, depCents, filerExemption]);
+  const joint = status === "mfj";
+  const additionalStandard =
+    year < 2024
+      ? 130_000 *
+        ((isPrimaryAtLeastAge(input, 65) ? 1 : 0) +
+          (input.primaryBlind === true ? 1 : 0) +
+          (joint && isSpouseAtLeastAge(input, 65) ? 1 : 0) +
+          (joint && input.spouseBlind === true ? 1 : 0))
+      : 0;
+  return sumSafeCents([standard, additionalStandard, depCents, filerExemption]);
 }
 
 function pct2(numCents: number, denCents: number): string {

@@ -261,7 +261,7 @@ const STATE_EITC_RULES: readonly EitcRule[] = [
   { state: "ME", lineId: "25a", pctForYear: () => 25n, taxYears: [2022, 2025, 2026] },
   { state: "NJ", lineId: "58", pctForYear: () => 40n, taxYears: [2022, 2025, 2026] },
   { state: "NM", lineId: "25", pctForYear: (y) => (y === 2022 ? 20n : 25n), taxYears: [2022, 2025, 2026] },
-  { state: "RI", lineId: "14b", pctForYear: (y) => (y <= 2023 ? 15n : 16n), taxYears: [2022, 2025, 2026] },
+  { state: "RI", lineId: "14b", pctForYear: (y) => (y <= 2023 ? 15n : 16n), taxYears: [2022, 2023, 2024, 2025, 2026] },
 ];
 
 const NET_BENEFIT_EITC_RULES: readonly Omit<EitcRule, "lineId">[] = [
