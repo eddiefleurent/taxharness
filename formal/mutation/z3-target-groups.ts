@@ -87,6 +87,15 @@ export const CAPITAL_ASSETS_SYNC_TARGETS = [
   "src/tax/qsbs.ts",
 ] as const;
 
+export const BUSINESS_PROPERTY_SYNC_TARGETS = [
+  "src/tax/farm-schedule.ts",
+  "src/tax/form-4562-vehicles-costseg.ts",
+  "src/tax/form-4684.ts",
+  "src/tax/form-8829.ts",
+  "src/tax/oil-gas-breaks.ts",
+  "src/tax/oil-gas-fixed-point.ts",
+] as const;
+
 export const FORM_5329_TARGETS = [
   "src/tax/form-5329-ira-excess.ts",
   "src/tax/form-5329-part1.ts",
@@ -158,6 +167,7 @@ export const FEDERAL_WORKSHEET_TARGETS = [
   "src/tax/form-4952.ts",
   "src/tax/form-6252.ts",
   "src/tax/form-8824.ts",
+  "src/tax/form-8829.ts",
   "src/tax/schedule-h.ts",
 ] as const;
 
