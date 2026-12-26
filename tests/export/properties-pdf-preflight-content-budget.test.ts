@@ -6,6 +6,7 @@ import { PDFDocument, PDFRawStream } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { ingestPdfPages } from "../../src/mcp/ingest/pages.js";
 import { ingestLimitsFor, PdfPageCountError, preflightPdfBytes } from "../../src/security/limits.js";
+import { HARDENED_PDFJS_OPTIONS, loadPdfJs } from "../../src/ui/upload/browser-pdf-loader.js";
 import { runAsyncProperty } from "../helpers/property-harness.js";
 
 const encoder = new TextEncoder();
@@ -35,7 +36,7 @@ function makeStreamObj(id: number, dictEntries: string, rawContent: Uint8Array, 
   return { id, body: concatBytes([head, payload, tail]) };
 }
 
-function assemblePdf(objects: readonly RawPdfObj[], rootId: number): Uint8Array<ArrayBuffer> {
+function assemblePdf(objects: readonly RawPdfObj[], rootId: number, trailerExtra = ""): Uint8Array<ArrayBuffer> {
   const sorted = [...objects].sort((a, b) => a.id - b.id);
   const maxId = sorted.reduce((m, obj) => Math.max(m, obj.id), 0);
   const parts: Uint8Array[] = [encoder.encode("%PDF-1.5\n")];
@@ -55,7 +56,7 @@ function assemblePdf(objects: readonly RawPdfObj[], rootId: number): Uint8Array<
     const off = offsets.get(id);
     xrefLines.push(off === undefined ? "0000000000 65535 f \n" : `${String(off).padStart(10, "0")} 00000 n \n`);
   }
-  xrefLines.push(`trailer\n<< /Size ${maxId + 1} /Root ${rootId} 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`);
+  xrefLines.push(`trailer\n<< /Size ${maxId + 1} /Root ${rootId} 0 R${trailerExtra} >>\nstartxref\n${xrefOffset}\n%%EOF\n`);
   parts.push(encoder.encode(xrefLines.join("")));
   return concatBytes(parts);
 }
@@ -216,6 +217,61 @@ function buildBenignReusePdf(options: { pages: number; checkboxesPerPage: number
     objects.push(makeStreamObj(contentId, "", encoder.encode(pageText), true));
   }
   return assemblePdf(objects, 1);
+}
+
+const FORM_MARKER = "FORMREACHED";
+
+interface InvocationCase {
+  contents: readonly string[];
+  xObjectKey?: string;
+  formSubtype?: string;
+  pageType?: string;
+  trailerExtra?: string;
+}
+
+function buildInvocationPdf(options: InvocationCase, cyclic: boolean): Uint8Array<ArrayBuffer> {
+  const key = options.xObjectKey ?? "/X0";
+  const contentIds = options.contents.map((_, i) => 6 + i);
+  const formBody = `BT /F1 10 Tf 10 10 Td (${FORM_MARKER}) Tj ET${cyclic ? " /Loop Do" : ""}`;
+  return assemblePdf(
+    [
+      { id: 1, body: "<< /Type /Catalog /Pages 2 0 R >>" },
+      { id: 2, body: "<< /Type /Pages /Kids [3 0 R] /Count 1 >>" },
+      {
+        id: 3,
+        body: `<< ${options.pageType ?? "/Type /Page"} /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> /XObject << ${key} 4 0 R >> >> /Contents [${contentIds.map((id) => `${id} 0 R`).join(" ")}] >>`,
+      },
+      makeStreamObj(
+        4,
+        `/Type /XObject /Subtype ${options.formSubtype ?? "/Form"} /BBox [0 0 200 100] /Resources << /Font << /F1 5 0 R >> /XObject << /Loop 4 0 R >> >>`,
+        encoder.encode(formBody),
+      ),
+      { id: 5, body: "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>" },
+      ...options.contents.map((content, i) => makeStreamObj(contentIds[i] ?? 6, "", new Uint8Array(Buffer.from(content, "latin1")))),
+    ],
+    1,
+    options.trailerExtra,
+  );
+}
+
+async function pdfJsReachesForm(options: InvocationCase): Promise<boolean> {
+  const pdfjs = await loadPdfJs();
+  const task = pdfjs.getDocument({ data: buildInvocationPdf(options, false), ...HARDENED_PDFJS_OPTIONS });
+  try {
+    const page = await (await task.promise).getPage(1);
+    const { items } = await page.getTextContent();
+    return items.some((item) => "str" in item && item.str.includes(FORM_MARKER));
+  } catch {
+    return false;
+  } finally {
+    await task.destroy();
+  }
+}
+
+async function expectBypassClosed(options: InvocationCase): Promise<void> {
+  const label = JSON.stringify(options);
+  expect(await pdfJsReachesForm(options), label).toBe(true);
+  await expect(preflightPdfBytes(buildInvocationPdf(options, true), 20_000_000), label).rejects.toBeInstanceOf(PdfPageCountError);
 }
 
 describe("PDF preflight content replay and Form XObject budget guard", { timeout: 60_000 }, () => {
@@ -409,6 +465,79 @@ describe("PDF preflight content replay and Form XObject budget guard", { timeout
       expect(firstPage.text).toContain("Page 1 Proceeds 1250.00");
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("property: rejects every form invocation pdf.js performs despite junk tokens, detached operands, or malformed strings", async () => {
+    await runAsyncProperty({
+      name: "junk before Do cannot hide a form",
+      runs: 24,
+      baseSeed: 0xc017_0005,
+      generate: (rng) => ({
+        lead: rng.pick(["", "q ", "/Other ", "(text) Tj "]),
+        invoke: rng.pick(["/X0 zz Do", "/X0 null Do", "/X0 zz null zz Do", "/X0 q Do", "/X0 DoQ", "<( > /X0 Do", "/X0 /F1 10 Tf Do"]),
+        split: rng.bool(),
+      }),
+      check: async ({ lead, invoke, split }) => {
+        const content = lead + invoke;
+        const cut = content.lastIndexOf(" ");
+        await expectBypassClosed({ contents: split ? [content.slice(0, cut), content.slice(cut)] : [content] });
+      },
+    });
+  });
+
+  it("property: inline image data cannot hide a following form invocation, while unambiguous inline images pass", async () => {
+    const image = "BI /W 1 /H 1 /BPC 8 /CS /G";
+    await runAsyncProperty({
+      name: "inline image data cannot hide a form",
+      runs: 16,
+      baseSeed: 0xc017_0006,
+      generate: (rng) => ({ data: rng.pick(["(", "<", "%", "<<", "[", "BI", "("]), gap: rng.pick([" ", "\n", "\r\n"]) }),
+      check: async ({ data, gap }) => {
+        await expectBypassClosed({ contents: [`${image} ID ${data}${gap}EI /X0 Do`] });
+        await expectBypassClosed({ contents: [`${image} /F /AHx ID 00>${gap}EI /X0 Do ${data}`] });
+        const benign = `q ${image} ID ${data}${gap}EI\nQ\n${image} ID x${gap}EI Q`;
+        await expect(preflightPdfBytes(buildInvocationPdf({ contents: [benign] }, true), 20_000_000)).resolves.toEqual({
+          compressed: false,
+        });
+      },
+    });
+    for (const content of [`${image} ID ( EI zz ( EI /X0 Do`, `${image} ID/ EIX0 Do`, "<< BI ID ( >> EI /X0 Do", `${image} ID (`]) {
+      await expect(preflightPdfBytes(buildInvocationPdf({ contents: [content] }, true), 20_000_000), content).rejects.toMatchObject({
+        reason: "too_complex",
+      });
+    }
+  });
+
+  it("matches hash-escaped and overlong XObject names and escaped form subtypes the way pdf.js does", async () => {
+    const long = `/${"N".repeat(90)}`;
+    for (const name of ["/X#2330", "/X#2a", "/X##30", "/X#4#30", long]) {
+      await expectBypassClosed({ contents: [`${name} Do`], xObjectKey: name });
+    }
+    await expectBypassClosed({ contents: ["/X0 Do"], formSubtype: "/F#6frm" });
+    const unrelated = buildInvocationPdf({ contents: ["/X1 Do"], xObjectKey: "/X#2330" }, true);
+    await expect(preflightPdfBytes(unrelated, 20_000_000)).resolves.toEqual({ compressed: false });
+  });
+
+  it("fails closed on dangling /Encrypt, reports real encryption, and rejects files whose page tree is unreachable", async () => {
+    await expectBypassClosed({ contents: ["/X0 Do"], trailerExtra: " /Encrypt 99 0 R" });
+    const encrypted = buildInvocationPdf({ contents: ["q Q"], trailerExtra: " /Encrypt 5 0 R" }, false);
+    await expect(preflightPdfBytes(encrypted, 20_000_000)).rejects.toMatchObject({ reason: "encrypted" });
+    const orphanedPages = [
+      { id: 1, body: "<< /Type /Catalog >>" },
+      { id: 2, body: "<< /Type /Pages /Kids [3 0 R] /Count 1 >>" },
+      { id: 3, body: "<< /Type /Page /Parent 2 0 R >>" },
+    ];
+    for (const rootId of [1, 3, 9]) {
+      await expect(preflightPdfBytes(assemblePdf(orphanedPages, rootId), 20_000_000)).rejects.toMatchObject({ reason: "unreadable" });
+    }
+  });
+
+  it("treats a page-tree node without /Kids as a leaf page", async () => {
+    for (const pageType of ["", "/Type /Pages", "/Type /Other"]) {
+      const benign = { contents: ["q /X0 Do Q"], pageType };
+      await expect(preflightPdfBytes(buildInvocationPdf(benign, false), 20_000_000), pageType).resolves.toEqual({ compressed: false });
+      await expectBypassClosed(benign);
     }
   });
 });

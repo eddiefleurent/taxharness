@@ -69,7 +69,7 @@ export class PdfPageCountError extends Error {
   }
 }
 
-function failPreflight(reason: "too_complex" | "too_large" | "unreadable"): never {
+function failPreflight(reason: Exclude<PdfPageCountErrorReason, "unsupported_xfa">): never {
   throw new PdfPageCountError(reason);
 }
 const throwTooComplex: () => never = () => failPreflight("too_complex");
