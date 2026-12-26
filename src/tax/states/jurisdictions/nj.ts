@@ -205,10 +205,15 @@ export const NJ_STATE_MODULE: StateModule<"NJ"> = {
     const worksheetMaxExclusionCents =
       grossIncomeCents <= d(100_000)
         ? prorateRetirementCap(retirementCapCents)
-        : math.applyRationalRate(retirementCapCents, retirementPct[0], retirementPct[1]);
+        : math.applyRationalRate(grossIncomeCents, retirementPct[0], retirementPct[1]);
     let otherRetirementExclusionCents = 0;
     const otherEligibleOwners = (["primary", "spouse"] as const).filter((owner) => njOtherRetirementEligible(input, owner));
-    const retirementEarningsCents = sumSafeCents([Math.max(0, wagesCents), businessCents]);
+    const retirementEarningsCents = sumSafeCents([
+      Math.max(0, wagesCents),
+      businessCents,
+      Math.max(0, structuredScheduleE.k1PartnershipCents),
+      Math.max(0, structuredScheduleE.k1SCorpCents),
+    ]);
     if (
       otherEligibleOwners.length > 0 &&
       grossIncomeCents <= d(150_000) &&
