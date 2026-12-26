@@ -211,12 +211,15 @@ async function main(args: string[]) {
           env,
           workers,
           (batch) => tryRecordTestPasses(cachePlan, batch, env, runner),
-          (stderr) => fastFailures.push(stderr),
+          (stderr) => {
+            forwardStderr(stderr);
+            fastFailures.push(stderr);
+          },
         ));
       return { paths: cachePlan.run, cached: cachePlan.cached, passed };
     }),
   );
-  for (const stderr of fastFailures) forwardStderr(`bun fast lane failed:\n${stderr}`);
+  for (const stderr of fastFailures) forwardStderr(`The bun fast lane failed. Its output again:\n${stderr}`);
   const passed = lanes.every((l) => l.passed);
   const cachedSet = new Set(lanes.flatMap((l) => l.cached));
   const cached = files.filter((file) => cachedSet.has(file));
