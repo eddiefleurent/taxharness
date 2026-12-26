@@ -7,6 +7,7 @@ import {
   yearCoincidence,
 } from "./equivalent-mutants-ast.ts";
 import { EQUIVALENT_MUTANTS_FEDERAL_FORMS } from "./equivalent-mutants-federal-forms.ts";
+import { EQUIVALENT_MUTANTS_BUSINESS_PROPERTY } from "./equivalent-mutants-business-property.ts";
 import { EQUIVALENT_MUTANTS_EXPANDED } from "./equivalent-mutants-expanded.ts";
 
 export type { EquivalenceCategory, EquivalenceEntry };
@@ -540,6 +541,7 @@ export const EQUIVALENT_MUTANT_ENTRIES: Readonly<Record<string, EquivalenceEntry
   ...EQUIVALENT_MUTANTS_AST,
   ...EQUIVALENT_MUTANTS_FEDERAL_FORMS,
   ...EQUIVALENT_MUTANTS_EXPANDED,
+  ...EQUIVALENT_MUTANTS_BUSINESS_PROPERTY,
 };
 
 export const EQUIVALENT_MUTANTS: Readonly<Record<string, string>> = Object.fromEntries(

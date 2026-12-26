@@ -320,4 +320,10 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
   { rel: "src/tax/form-1099-da-reconcile.ts", slice: ["extraForms.form1099DaReconcile"] },
   { rel: "src/tax/capital-lot-context.ts", slice: ["extraForms.capitalLotContext"] },
   { rel: "src/tax/crypto-1099da-lots.ts", slice: ["extraForms.walletBasis"] },
+  { rel: "src/tax/farm-schedule.ts", slice: ["extraForms.farmSchedule"] },
+  { rel: "src/tax/form-4562-vehicles-costseg.ts", slice: ["extraForms.vehicleCostSegregation"] },
+  { rel: "src/tax/form-4684.ts", slice: ["extraForms.casualtyLoss"] },
+  { rel: "src/tax/form-8829.ts", slice: ["extraForms.homeOffice"] },
+  { rel: "src/tax/oil-gas-breaks.ts", slice: ["extraForms.oilGasProperties"] },
+  { rel: "src/tax/oil-gas-fixed-point.ts", slice: ["extraForms.oilGasIncomeLimit"] },
 ];

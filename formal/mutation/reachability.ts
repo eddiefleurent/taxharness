@@ -360,6 +360,12 @@ export const REPLAY_SECTION_ROOTS: Readonly<Record<string, readonly string[]>> =
   "extraForms.form1099DaReconcile": ["src/tax/form-1099-da-reconcile.ts"],
   "extraForms.capitalLotContext": ["src/tax/capital-lot-context.ts"],
   "extraForms.walletBasis": ["src/tax/crypto-1099da-lots.ts"],
+  "extraForms.farmSchedule": ["src/tax/farm-schedule.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
+  "extraForms.vehicleCostSegregation": ["src/tax/form-4562-vehicles-costseg.ts", "src/tax/core/line-math.ts"],
+  "extraForms.casualtyLoss": ["src/tax/form-4684.ts", "src/tax/core/line-math.ts"],
+  "extraForms.homeOffice": ["src/tax/form-8829.ts", "src/tax/core/line-math.ts"],
+  "extraForms.oilGasProperties": ["src/tax/oil-gas-breaks.ts", "src/tax/core/line-math.ts"],
+  "extraForms.oilGasIncomeLimit": ["src/tax/oil-gas-fixed-point.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts", "src/tax/core/schemas.ts"],
 };
 
 export const SLOW_SECTIONS: ReadonlySet<string> = new Set([
