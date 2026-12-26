@@ -12,7 +12,8 @@ import { app } from "../../src/server/app.js";
 import { sumSafeCents } from "../../src/tax/core/money.js";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
-import { groupWashSaleLinksBySecurity, inspectWashSaleChains } from "../../src/tax/index.js";
+import { groupWashSaleLinksBySecurity } from "../../src/tax/index.js";
+import { inspectWashSaleChains } from "../../src/tax/investor-workflows.js";
 import { MCP_LOCAL_SERVER } from "../helpers/mcp-server.js";
 
 const roots: string[] = [];

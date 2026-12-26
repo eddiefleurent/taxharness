@@ -121,10 +121,9 @@ def holding(c):
         return result
     reported = r.get("washSaleDisallowedCents", 0) > 0 or r.get("adjustmentCode") == "W"
     regular = account and "quantity" in r and (buy or (sold is not None and sold >= 2 and not reported and "adjustmentCents" not in r and not r.get("isQsbs")))
-    h = dict(**common, key=f"{source}:x", id="x", source=source, ira=ira, acquiredDay=2, unused=2000000, pieces=[])
+    h = dict(**common, id="x", source=source, ira=ira, acquiredDay=2, unused=2000000, pieces=[])
     if regular:
-        if not buy:
-            h["lot"] = r
+        h.update(purchaseId="x") if buy else h.update(lot=r)
         h["pieces"] = [
             dict(
                 units=2000000,
@@ -141,7 +140,7 @@ def holding(c):
             )
         ]
     else:
-        h.update(blocker=True, unused=1, key="blocker:" + h["key"])
+        h.update(blocker=True, unused=1)
         if reported and account and sold is not None:
             h["reserves"] = 2000000
             result["reserved"] = not ira

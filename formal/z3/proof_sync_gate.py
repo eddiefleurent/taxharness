@@ -101,10 +101,12 @@ RUNNER_PROOF_MODULES: dict[str, tuple[str, ...]] = {
     ),
 }
 
+WASH_MATCHING_PROOFS = ("formal/z3/wash_sale_chains.py", "formal/z3/wash_matching_sync.py", "formal/z3/wash_index_sync.py", "formal/z3/wash_sale_ledger_shared_ids.py")
+
 SOURCE_PROOF_MODULES: dict[str, tuple[str, ...]] = {
     "src/tax/additional-medicare.ts": ("formal/z3/form_8959.py",),
     "src/tax/brackets.ts": ("formal/z3/qdcg.py", "formal/z3/schedule_d_worksheet.py", "formal/z3/form_1116_rate_groups.py"),
-    "src/tax/capital-lot-context.ts": ("formal/z3/form_8949_allocation.py", "formal/z3/form_8949_adjustments.py"),
+    "src/tax/capital-lot-context.ts": ("formal/z3/capital_assets_sync_common.py", "formal/z3/form_8949_allocation.py", "formal/z3/form_8949_adjustments.py"),
     "src/tax/core/capital-adjustments.ts": ("formal/z3/form_8949_adjustments.py",),
     "src/tax/core/eic-params.ts": ("formal/z3/eic.py",),
     "src/tax/core/form-2441.ts": ("formal/z3/extra_form_cases.py",),
@@ -132,8 +134,9 @@ SOURCE_PROOF_MODULES: dict[str, tuple[str, ...]] = {
     "src/tax/obbb-deductions.ts": ("formal/z3/obbb.py",),
     "src/tax/schedule-k1-routing.ts": ("formal/z3/schedule_k1.py", "formal/z3/k1_cases.py"),
     "src/tax/trader-mtm.ts": ("formal/z3/trader_election_sync.py",),
-    "src/tax/wash-sale-holdings.ts": ("formal/z3/wash_sale_chains.py",),
-    "src/tax/wash-sale-ledger.ts": ("formal/z3/wash_sale_chains.py",),
+    "src/tax/wash-sale-chains.ts": WASH_MATCHING_PROOFS,
+    "src/tax/wash-sale-holdings.ts": WASH_MATCHING_PROOFS,
+    "src/tax/wash-sale-ledger.ts": WASH_MATCHING_PROOFS,
     "src/tax/wash-sale-rollover.ts": ("formal/z3/wash_rollover_sync.py",),
 }
 

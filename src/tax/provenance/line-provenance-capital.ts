@@ -1,3 +1,4 @@
+import { buildCapitalLotContext } from "../capital-lot-context.js";
 import { taxParamsFor } from "../core/params.js";
 import type { CapitalLot } from "../core/schemas.js";
 import {
@@ -45,10 +46,7 @@ export function buildForm8949AndScheduleD(ctx: Ctx): LineProvenance[] {
   const { input, fed } = ctx;
   const d = fed.scheduleD;
   const out: LineProvenance[] = [];
-  const originById = new Map<string, number>();
-  input.capitalLots.forEach((lot, i) => {
-    if (!originById.has(lot.id)) originById.set(lot.id, i);
-  });
+  const { rawLots, lotIndexById: originById } = buildCapitalLotContext(input.capitalLots);
   const resolveIndex = (lotId: string, fallback: number): number => {
     const baseId = lotId.replace(/#wash-\d+$/, "");
     const idx = originById.get(baseId) ?? originById.get(lotId) ?? fallback;
@@ -70,7 +68,7 @@ export function buildForm8949AndScheduleD(ctx: Ctx): LineProvenance[] {
 
   if (input.capitalLots.length > 0 || passThroughLots.length > 0) {
     const includesSpouse = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true).includesSpouseWages;
-    const includedInput = includesSpouse ? input : { ...input, capitalLots: input.capitalLots.filter((lot) => lot.owner !== "spouse") };
+    const includedInput = { ...input, capitalLots: rawLots.filter((lot) => includesSpouse || lot.owner !== "spouse") };
     const allocated = allocateForm8949Lots([...form8949Lots(includedInput, fed.roundingMode), ...passThroughLots], fed.roundingMode);
     for (const [part, boxes, stepSink] of [
       ["I", FORM_8949_SHORT_BOXES, part1Steps],

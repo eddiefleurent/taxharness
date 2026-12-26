@@ -1,4 +1,5 @@
 import type { CapitalAcquisition, CapitalLot } from "./core/schemas.js";
+import { zip } from "./core/zip.js";
 import { dayNumber } from "./holding-period.js";
 import { isIraAccountType, SHARE_SCALE, shareUnits, washSaleSecurityKey } from "./wash-sale-ledger.js";
 
@@ -17,6 +18,7 @@ export interface ParsedCapitalLot {
 
 export interface ParsedCapitalAcquisition {
   readonly acquisition: CapitalAcquisition;
+  readonly submittedId: string;
   readonly acquiredDay: number | undefined;
   readonly units: number | undefined;
   readonly accountKey: string | undefined;
@@ -37,6 +39,7 @@ interface ParsedSecurityGroup {
 export interface CapitalLotContext {
   readonly rawLots: readonly CapitalLot[];
   readonly rawAcquisitions: readonly CapitalAcquisition[];
+  readonly submittedAcquisitions: readonly CapitalAcquisition[];
   readonly lots: readonly ParsedCapitalLot[];
   readonly acquisitions: readonly ParsedCapitalAcquisition[];
   readonly lotIndexById: ReadonlyMap<string, number>;
@@ -134,10 +137,24 @@ function buildSecurityGroups(
   return result;
 }
 
+function withOwnIds<T extends { id: string }>(records: readonly T[]): readonly T[] {
+  const given = new Set(records.map((record) => record.id));
+  if (given.size === records.length) return records;
+  const copies = new Map<string, number>();
+  return records.map((record) => {
+    let copy = (copies.get(record.id) ?? 0) + 1;
+    while (copy > 1 && given.has(`${record.id}#${copy}`)) copy++;
+    copies.set(record.id, copy);
+    return copy === 1 ? record : { ...record, id: `${record.id}#${copy}` };
+  });
+}
+
 export function buildCapitalLotContext(
-  rawLots: readonly CapitalLot[],
-  rawAcquisitions: readonly CapitalAcquisition[] = [],
+  givenLots: readonly CapitalLot[],
+  submittedAcquisitions: readonly CapitalAcquisition[] = [],
 ): CapitalLotContext {
+  const rawLots = withOwnIds(givenLots);
+  const rawAcquisitions = withOwnIds(submittedAcquisitions);
   const lots: ParsedCapitalLot[] = new Array(rawLots.length);
   const acquisitions: ParsedCapitalAcquisition[] = new Array(rawAcquisitions.length);
   const lotIndexById = new Map<string, number>();
@@ -148,10 +165,8 @@ export function buildCapitalLotContext(
   let firstLedgerAccount: string | undefined;
   let singleLedgerAccount = true;
 
-  for (let index = 0; index < rawLots.length; index++) {
-    const lot = rawLots[index];
-    if (lot === undefined) continue;
-    if (!lotIndexById.has(lot.id)) lotIndexById.set(lot.id, index);
+  for (const [index, lot] of rawLots.entries()) {
+    lotIndexById.set(lot.id, index);
     const { accountKey, ledgerAccountKey } = parseAccountKeys(lot);
     const parsed: ParsedCapitalLot = {
       lot,
@@ -188,12 +203,11 @@ export function buildCapitalLotContext(
     }
   }
 
-  for (let index = 0; index < rawAcquisitions.length; index++) {
-    const acquisition = rawAcquisitions[index];
-    if (acquisition === undefined) continue;
+  for (const [index, [acquisition, submitted]] of zip(rawAcquisitions, submittedAcquisitions).entries()) {
     const { accountKey, ledgerAccountKey } = parseAccountKeys(acquisition);
     const parsed: ParsedCapitalAcquisition = {
       acquisition,
+      submittedId: submitted.id,
       acquiredDay: dayNumber(acquisition.dateAcquired),
       units: shareUnits(acquisition.quantity),
       accountKey,
@@ -227,6 +241,7 @@ export function buildCapitalLotContext(
   return {
     rawLots,
     rawAcquisitions,
+    submittedAcquisitions,
     lots,
     acquisitions,
     lotIndexById,

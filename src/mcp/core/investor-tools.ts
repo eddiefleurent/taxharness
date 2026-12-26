@@ -6,7 +6,7 @@ import {
   equityCompWarnings,
   excludesSpouseForInput,
   groupWashSaleLinksBySecurity,
-  inspectWashSaleChains,
+  inspectWashSaleRows,
   previewWalletBasisForReturn,
   reconcileEquityCompForReturn,
   type WalletBasisPreviewData,
@@ -187,7 +187,7 @@ export function buildWalletBasisPayload(preview: WalletBasisPreviewData, labels:
 function buildWashSalesPayload(input: TaxReturnInput, labels: readonly string[]) {
   const sanitize = createDiagnosticSanitizer(labels);
   const spouseOut = excludesSpouseForInput(input);
-  const chain = inspectWashSaleChains(input.capitalLots, input.capitalAcquisitions, spouseOut);
+  const chain = inspectWashSaleRows(input.capitalLots, input.capitalAcquisitions, spouseOut);
   const chains = groupWashSaleLinksBySecurity(chain.links).map(([securityKey, links]) => ({
     securityKey: sanitize(securityKey),
     links: links.map((link) => ({ ...link, securityKey: sanitize(link.securityKey) })),

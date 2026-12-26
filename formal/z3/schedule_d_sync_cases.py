@@ -120,6 +120,8 @@ def owner_rows():
         ([loss, spouse_loss], [lot("c", "C", 2, None), lot("d", "D", 201, None, accountType="IRA")]),
         ([lot("a", **theirs), {**spouse_loss, **mine}], [lot("c", "C", 2, None), lot("d", "D", 201, None)]),
         ([lot("a", **theirs), spouse_loss], [lot("c", "C", 2, None), lot("d", "D", 201, None)]),
+        ([loss, {**spouse_loss, "id": "a"}], [lot("c", "C", 2, None), lot("d", "D", 201, None)]),
+        ([{**spouse_loss, "id": "a"}, loss], [lot("c", "C", 2, None), lot("c", "D", 201, None)]),
     ]
     rows = [
         {"kind": "owners", "lots": lots, "buys": buys, "joint": joint, "context": context}

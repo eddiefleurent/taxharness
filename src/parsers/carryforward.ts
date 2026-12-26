@@ -2,7 +2,7 @@ import { z } from "zod";
 import { CARRYFORWARD_JSON_LIMITS, parseBoundedJson, valueExceedsLimits } from "../security/json-guard.js";
 import { mulRateHalfUp, sumSafeCents } from "../tax/core/money.js";
 import { type FilingStatus, NonNegativeCentsSchema, type TaxReturnInputDraft } from "../tax/core/schemas.js";
-import { hydrateCarryovers, type PriorYearCarryoverExtract } from "../tax/index.js";
+import { carriedWashBasis, hydrateCarryovers, type PriorYearCarryoverExtract } from "../tax/index.js";
 import type { TaxCalculationResult } from "../tax/results.js";
 import {
   CARRYFORWARD_SCHEMA_VERSION,
@@ -125,7 +125,7 @@ export function buildCarryforwardFromReturn(
     checkedExtras.data.spouseForm8606BasisCarryforwardCents ?? Math.max(0, federal.spouseForm8606?.remainingBasisCarryforwardCents ?? 0);
   const washChains = federal.scheduleD.washSaleChains;
   const unsold = (federal.scheduleD.washSaleRollover?.remaining ?? []).map(({ originYear: _year, ...lot }) => lot);
-  const deferredWashLots = [...(washChains?.deferred ?? []), ...unsold].filter((entry) => entry.basisAdjustmentCents > 0);
+  const deferredWashLots = [...carriedWashBasis(washChains?.deferred ?? []), ...unsold].filter((entry) => entry.basisAdjustmentCents > 0);
   const deferredWashBasis = sumSafeCents(deferredWashLots.map((entry) => entry.basisAdjustmentCents));
 
   const carryforward: PriorYearCarryforward = {
@@ -219,7 +219,7 @@ export function parsePriorYearCarryforward(input: string | unknown): Carryforwar
   const charitableContributionCarryoverCents = data.charitableContributionCarryoverCents ?? 0;
   const chainWash = summary?.scheduleD.washSaleChains;
   const rolloverWash = summary?.scheduleD.washSaleRollover;
-  const chainLots = chainWash?.deferred ?? [];
+  const chainLots = carriedWashBasis(chainWash?.deferred ?? []);
   const rolloverLots = (rolloverWash?.remaining ?? []).map(({ originYear: _year, ...lot }) => lot);
   const snapshotWashSaleLots = [...chainLots, ...rolloverLots].filter((lot) => lot.basisAdjustmentCents > 0);
   const explicitWashLots = data.deferredWashSaleLots;

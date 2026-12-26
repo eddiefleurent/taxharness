@@ -4,10 +4,10 @@ from datetime import date, timedelta
 
 from z3 import BoolVal, IntVal, Ints, Or
 
-from capital_assets_sync_common import scalar
+from capital_assets_sync_common import economic_loss, scalar
 from common import expect_counterexample, prove
 from wash_sale_chains import wash_match_eligibility_model, pro_rata_z3
-from wash_sale_ledger_shared_ids import prove_shared_purchase_ids, shared_purchase_id_rows
+from wash_sale_ledger_shared_ids import prove_shared_purchase_ids, shared_id_rows, with_own_ids
 
 
 def proof():
@@ -90,8 +90,8 @@ def cases():
     ):
         add([{k: v for k, v in {**a, **edit}.items() if v is not None}, b], [buy], chain=False)
     add([a], [lot("c", "B", None, None)], chain=False)
-    for lots, buys in shared_purchase_id_rows(lot):
-        add(lots, buys, chain=False)
+    for lots, buys, only in shared_id_rows(lot):
+        add(lots, buys, **only)
     for account, start, broker in ((None, 2, "P"), ("A", 2, "Q"), ("A", 2, "P"), ("B", 1, ""), (None, 1, "P")):
         add([a], [lot("c", account, start, None, broker=broker)], chain=False)
     add([lot("a", None), b], chain=False)
@@ -229,13 +229,11 @@ def share(amount, part, whole):
     return scalar(pro_rata_z3(IntVal(amount), part, whole))
 
 
-def economic(r):
-    return (
-        r["costBasisCents"] + r.get("esppOrdinaryIncomeCents", 0) + r.get("washBasisAdjustmentCents", 0) - r.get("basisReductionCents", 0) - r["proceedsCents"]
-    )
-
-
 def expected(c):
+    return with_own_ids(c, matched)
+
+
+def matched(c):
     if "roll" in c:
         row = c["roll"]["entries"][0]
         sale = c["lots"][0]
@@ -258,6 +256,7 @@ def expected(c):
             automatic=lots,
             filtered=[],
             carry=[],
+            carried=[],
         )
     ledger = c["ledger"]
     lots = [r for r in c["lots"] if r["source"] != "crypto" and not r.get("isMarkToMarket")]
@@ -286,7 +285,7 @@ def expected(c):
     out = {r["id"]: dict(r) for r in c["lots"]}
     extras = []
     for sale in sales:
-        loss = economic(sale)
+        loss = economic_loss(sale)
         if loss <= 0 or blocked(sale) or (not ledger and sale.get("accountType") == "IRA"):
             continue
         if not ledger and any("dateAcquired" not in r and r["accountId"] != sale["accountId"] and r.get("dateSold", "Z") > sale["dateSold"] for r in all_rows):
@@ -397,4 +396,5 @@ def expected(c):
         automatic=final,
         filtered=[m["lossLotId"] for m in result if m["lossLotId"] != "a"],
         carry=[m["lossLotId"] for m in ordered if m["lossLotId"] != "a"],
+        carried=[m["acquisitionId"] for m in ordered],
     )

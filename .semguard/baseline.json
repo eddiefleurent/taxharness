@@ -158,7 +158,7 @@
         "Callee": "print",
         "S": "formal/z3/bun_sync.py#bun_check"
       },
-      "count": 8
+      "count": 7
     },
     {
       "rule": "python/no-print",

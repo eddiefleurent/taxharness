@@ -41,8 +41,9 @@ export interface WashSaleChainLink {
   permanentDisallowance: boolean;
 }
 
-export interface DeferredWashBasis {
+interface DeferredWashBasis {
   acquisitionId: string;
+  submittedAcquisitionId?: string;
   lossLotId: string;
   securityKey: string;
   microShares: number;
@@ -289,26 +290,34 @@ export function applyWashSaleChainsWithContext(context: CapitalLotContext): Wash
     if (piece === undefined) throw new Error("Wash-sale holding has no pieces");
     return pieceLot(lot, piece, 0, whole);
   });
-  const deferred = holdings
-    .filter((h) => h.source === "acquisition")
-    .flatMap((h) =>
-      orderedPieces(h)
-        .filter((piece) => piece.basisAddCents !== 0)
-        .map((piece) => ({
-          acquisitionId: h.id,
-          lossLotId: piece.washedBy ?? "",
-          securityKey: h.security,
-          microShares: piece.units,
-          basisAdjustmentCents: piece.basisAddCents,
-          tackedAcquiredDate: isoDay(piece.acquiredDay),
-          replacementAcquiredDate: isoDay(h.acquiredDay),
-        })),
-    );
+  const deferred = holdings.flatMap((h) => {
+    const { purchaseId } = h;
+    if (purchaseId === undefined) return [];
+    return orderedPieces(h)
+      .filter((piece) => piece.basisAddCents !== 0)
+      .map((piece) => ({
+        acquisitionId: h.id,
+        ...(purchaseId !== h.id && { submittedAcquisitionId: purchaseId }),
+        lossLotId: piece.washedBy ?? "",
+        securityKey: h.security,
+        microShares: piece.units,
+        basisAdjustmentCents: piece.basisAddCents,
+        tackedAcquiredDate: isoDay(piece.acquiredDay),
+        replacementAcquiredDate: isoDay(h.acquiredDay),
+      }));
+  });
   return makeWashSaleChainResult([...outLots, ...extras], links, deferred, lazyEligible);
 }
 
 export function applyWashSaleChains(lots: readonly CapitalLot[], acquisitions: readonly CapitalAcquisition[] = []): WashSaleChainResult {
   return applyWashSaleChainsWithContext(buildCapitalLotContext(lots, acquisitions));
+}
+
+export function carriedWashBasis<T extends Pick<DeferredWashBasis, "acquisitionId" | "submittedAcquisitionId">>(deferred: readonly T[]) {
+  return deferred.map(({ submittedAcquisitionId, ...entry }) => ({
+    ...entry,
+    acquisitionId: submittedAcquisitionId ?? entry.acquisitionId,
+  }));
 }
 
 export interface WashSaleChainSummary {
@@ -332,10 +341,10 @@ export function withWashSaleChains<T extends ChainInput>(
   context?: CapitalLotContext,
 ): { input: T; chain: WashSaleChainResult; context: CapitalLotContext } {
   const deferred = priorDeferredWash(input);
-  const rolled = deferred.length ? applyWashSaleRollover(input.capitalLots, deferred) : undefined;
+  const given = context ?? buildCapitalLotContext(input.capitalLots, input.capitalAcquisitions);
+  const rolled = deferred.length ? applyWashSaleRollover(given.rawLots, deferred) : undefined;
   const changed = Boolean(rolled?.applied.length);
-  const lots = changed && rolled ? rolled.lots : input.capitalLots;
-  const effective = context && !changed ? context : buildCapitalLotContext(lots, input.capitalAcquisitions);
+  const effective = changed && rolled ? buildCapitalLotContext(rolled.lots, given.submittedAcquisitions) : given;
   const chain = applyWashSaleChainsWithContext(effective);
   if (rolled) {
     const { lots: _lots, ...summary } = rolled;
