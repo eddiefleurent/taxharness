@@ -96,6 +96,15 @@ export const BUSINESS_PROPERTY_SYNC_TARGETS = [
   "src/tax/oil-gas-fixed-point.ts",
 ] as const;
 
+export const INDIVIDUAL_RETURN_SYNC_TARGETS = [
+  "src/tax/core/params-years-builders.ts",
+  "src/tax/deduction-selection.ts",
+  "src/tax/filed-values.ts",
+  "src/tax/form-2210.ts",
+  "src/tax/form-8606.ts",
+  "src/tax/form-8615.ts",
+] as const;
+
 export const FORM_5329_TARGETS = [
   "src/tax/form-5329-ira-excess.ts",
   "src/tax/form-5329-part1.ts",
@@ -167,6 +176,7 @@ export const FEDERAL_WORKSHEET_TARGETS = [
   "src/tax/form-4952.ts",
   "src/tax/form-6252.ts",
   "src/tax/form-8824.ts",
+  "src/tax/form-8615.ts",
   "src/tax/form-8829.ts",
   "src/tax/schedule-h.ts",
 ] as const;

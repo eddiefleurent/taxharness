@@ -326,4 +326,10 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
   { rel: "src/tax/form-8829.ts", slice: ["extraForms.homeOffice"] },
   { rel: "src/tax/oil-gas-breaks.ts", slice: ["extraForms.oilGasProperties"] },
   { rel: "src/tax/oil-gas-fixed-point.ts", slice: ["extraForms.oilGasIncomeLimit"] },
+  { rel: "src/tax/core/params-years-builders.ts", slice: ["extraForms.yearTableBuilders"] },
+  { rel: "src/tax/deduction-selection.ts", slice: ["extraForms.itemizeOrStandard"] },
+  { rel: "src/tax/filed-values.ts", slice: ["extraForms.filedReturnLines"] },
+  { rel: "src/tax/form-2210.ts", slice: ["extraForms.estimatedTaxPenalty"] },
+  { rel: "src/tax/form-8606.ts", slice: ["extraForms.retirementIncome"] },
+  { rel: "src/tax/form-8615.ts", slice: ["extraForms.kiddieTax"] },
 ];

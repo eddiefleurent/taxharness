@@ -366,6 +366,12 @@ export const REPLAY_SECTION_ROOTS: Readonly<Record<string, readonly string[]>> =
   "extraForms.homeOffice": ["src/tax/form-8829.ts", "src/tax/core/line-math.ts"],
   "extraForms.oilGasProperties": ["src/tax/oil-gas-breaks.ts", "src/tax/core/line-math.ts"],
   "extraForms.oilGasIncomeLimit": ["src/tax/oil-gas-fixed-point.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts", "src/tax/core/schemas.ts"],
+  "extraForms.yearTableBuilders": ["src/tax/core/params-years-builders.ts"],
+  "extraForms.itemizeOrStandard": ["src/tax/deduction-selection.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts", "src/tax/core/schemas.ts"],
+  "extraForms.filedReturnLines": ["src/tax/filed-values.ts"],
+  "extraForms.estimatedTaxPenalty": ["src/tax/form-2210.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
+  "extraForms.retirementIncome": ["src/tax/form-8606.ts", "src/tax/core/line-math.ts"],
+  "extraForms.kiddieTax": ["src/tax/form-8615.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
 };
 
 export const SLOW_SECTIONS: ReadonlySet<string> = new Set([

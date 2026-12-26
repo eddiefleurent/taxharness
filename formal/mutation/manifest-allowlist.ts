@@ -22,14 +22,8 @@ export const UNCOVERED_ANCHORED_ALLOWLIST: readonly AllowlistEntry[] = [
   { rel: "src/pipeline/dedupe.ts", domain: "pipeline-pdf", targetSlice: "pipeline.dedupe" },
   { rel: "src/tax/core-engine.ts", domain: "core-federal", targetSlice: "federal.coreEngine" },
   { rel: "src/tax/core/individual-breaks-params.ts", domain: "core-federal", targetSlice: "extraForms.obbb" },
-  { rel: "src/tax/core/params-years-builders.ts", domain: "core-federal", targetSlice: "brackets" },
-  { rel: "src/tax/deduction-selection.ts", domain: "core-federal", targetSlice: "worksheets.scheduleA" },
   { rel: "src/tax/equity-comp-reconciler.ts", domain: "capital-wash", targetSlice: "extraForms.form8949" },
   { rel: "src/tax/federal-income-sources.ts", domain: "core-federal", targetSlice: "federal.incomeSources" },
-  { rel: "src/tax/filed-values.ts", domain: "core-federal", targetSlice: "federal.filedValues" },
-  { rel: "src/tax/form-2210.ts", domain: "credits-forms", targetSlice: "extraForms.form2210" },
-  { rel: "src/tax/form-8606.ts", domain: "credits-forms", targetSlice: "extraForms.form8606" },
-  { rel: "src/tax/form-8615.ts", domain: "credits-forms", targetSlice: "extraForms.form8615Worksheet" },
   { rel: "src/tax/wash-sale-chains.ts", domain: "capital-wash", targetSlice: "extraForms.washSales" },
   { rel: "src/tax/wash-sale-holdings.ts", domain: "capital-wash", targetSlice: "extraForms.washSales" },
   { rel: "src/tax/wash-sale-ledger.ts", domain: "capital-wash", targetSlice: "extraForms.washSales" },
@@ -308,15 +302,21 @@ export const AST_CHECK_KILL_CEILINGS: Readonly<Record<string, number>> = {
   "src/tax/form-8829.ts": 0,
   "src/tax/oil-gas-breaks.ts": 0,
   "src/tax/oil-gas-fixed-point.ts": 0,
+  "src/tax/core/params-years-builders.ts": 0,
+  "src/tax/deduction-selection.ts": 0,
+  "src/tax/filed-values.ts": 0,
+  "src/tax/form-2210.ts": 0,
+  "src/tax/form-8606.ts": 0,
+  "src/tax/form-8615.ts": 0,
 };
 
 export const MUTATION_COVERAGE_FLOORS = {
-  targetCount: 117,
-  coveredAnchoredCount: 117,
-  killableLiveCount: 13087,
-  maxAllowlistedCount: 19,
+  targetCount: 123,
+  coveredAnchoredCount: 123,
+  killableLiveCount: 14228,
+  maxAllowlistedCount: 13,
   maxAstCheckKills: 1762,
-  minZ3CertifiedKills: 11325,
+  minZ3CertifiedKills: 12466,
 } as const;
 
 function formatNumber(n: number): string {
