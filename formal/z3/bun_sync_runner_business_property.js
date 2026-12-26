@@ -30,6 +30,7 @@ import {
   reconcilePassiveOilGasAmt,
   resolveFederalIncomeAndDeductions,
 } from "../../src/tax/oil-gas-fixed-point.ts";
+import { run as macrsSection179 } from "./macrs_section179_sync.js";
 
 function usdCents(message) {
   return [...message.matchAll(/(-?)\$([\d,]+)\.(\d\d)/g)].map(([, sign, d, c]) => Number(`${sign}${d.replaceAll(",", "")}${c}`));
@@ -281,6 +282,7 @@ const EVALUATORS = {
   oilGasProperties: (c) => underStepBudget(() => OIL_GAS_KINDS[c.kind](c)),
   farmSchedule: evalFarm,
   vehicleCostSegregation: (c) => VEHICLE_KINDS[c.kind](c),
+  macrsSection179,
   casualtyLoss: evalCasualty,
   homeOffice: evalHomeOffice,
 };

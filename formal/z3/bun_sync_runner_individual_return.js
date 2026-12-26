@@ -8,6 +8,7 @@ import { run as washMatching } from "./wash_matching_sync.js";
 import { run as washIndex } from "./wash_index_sync.js";
 import { run as incomeRouting } from "./income_routing_sync.js";
 import { run as iraContributions } from "./ira_contributions_sync.js";
+import { run as specialAdjustments } from "./special_adjustments_sync.js";
 import { run as workplaceDeferrals } from "./workplace_deferrals_sync.js";
 import { run as equityReview } from "./equity_review_sync.js";
 import { breakTables } from "./bun_sync_runner_sources.js";
@@ -277,6 +278,7 @@ const EVALUATORS = {
   kiddieTax: (c) => KIDDIE_TAX_KINDS[c.kind](c),
   iraContributions,
   workplaceDeferrals,
+  specialAdjustments,
 };
 
 export function runIndividualReturnSync(extraForms) {

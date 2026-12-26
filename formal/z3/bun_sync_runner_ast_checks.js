@@ -27,8 +27,6 @@ import { runAstMutationChecks4 } from "./bun_sync_runner_ast_checks_4.js";
 import { runAstMutationChecks5 } from "./bun_sync_runner_ast_checks_5.js";
 import { runAstMutationChecks6 } from "./bun_sync_runner_ast_checks_6.js";
 import { foreignTaxCreditChecks } from "./bun_sync_runner_ast_checks_7.js";
-import { specialAdjustmentsChecks } from "./bun_sync_runner_ast_checks_7b.js";
-import { form4562Checks } from "./bun_sync_runner_ast_checks_7d.js";
 import { runAstMutationChecks8 } from "./bun_sync_runner_ast_checks_8.js";
 import { runAstMutationChecks9 } from "./bun_sync_runner_ast_checks_9.js";
 import { runAstMutationChecks10 } from "./bun_sync_runner_ast_checks_10.js";
@@ -492,8 +490,6 @@ export function runAstMutationChecks(input) {
   runAstMutationChecks5(input);
   runAstMutationChecks6();
   foreignTaxCreditChecks();
-  specialAdjustmentsChecks();
-  form4562Checks();
   runAstMutationChecks8();
   runAstMutationChecks9();
   runAstMutationChecks10();

@@ -14,6 +14,7 @@ import income_routing_sync
 import wash_index_sync
 import wash_matching_sync
 import ira_contributions_sync
+import special_adjustments_sync
 import workplace_deferrals_sync
 from estimated_tax_penalty_sync import estimated_tax_penalty_sync_cases, estimated_tax_penalty_sync_expected, prove_estimated_tax_penalty_sync
 from filed_return_lines_sync import filed_return_lines_sync_cases, filed_return_lines_sync_expected, prove_filed_return_lines_sync
@@ -42,6 +43,7 @@ INDIVIDUAL_RETURN_SYNC_EVALUATORS = {
     "kiddieTax": kiddie_tax_sync_expected,
     "iraContributions": ira_contributions_sync.expected,
     "workplaceDeferrals": workplace_deferrals_sync.expected,
+    "specialAdjustments": special_adjustments_sync.expected,
 }
 
 INDIVIDUAL_RETURN_SYNC_SPECS = (
@@ -64,9 +66,10 @@ INDIVIDUAL_RETURN_SYNC_SPECS = (
     ("kiddieTax", "Form 8615 parent-rate tax rows"),
     ("iraContributions", "IRA limits, spousal compensation, phase-outs and excess contribution rows"),
     ("workplaceDeferrals", "IRC 402(g), SIMPLE, catch-up and excess deferral rows"),
+    ("specialAdjustments", "Form 2106, Form 3903, legal-fee, educator and section 501(c)(18)(D) rows"),
 )
 
-INDIVIDUAL_RETURN_SYNC_CHUNK_SIZES = {"itemizeOrStandard": 40, "estimatedTaxPenalty": 40, "retirementIncome": 60, "kiddieTax": 40, "iraContributions": 60, "workplaceDeferrals": 80}
+INDIVIDUAL_RETURN_SYNC_CHUNK_SIZES = {"itemizeOrStandard": 40, "estimatedTaxPenalty": 40, "retirementIncome": 60, "kiddieTax": 40, "iraContributions": 60, "workplaceDeferrals": 80, "specialAdjustments": 80}
 
 
 def individual_return_sync_cases() -> dict[str, list[dict]]:
@@ -90,6 +93,7 @@ def individual_return_sync_cases() -> dict[str, list[dict]]:
         "kiddieTax": kiddie_tax_sync_cases(),
         "iraContributions": ira_contributions_sync.cases(),
         "workplaceDeferrals": workplace_deferrals_sync.cases(),
+        "specialAdjustments": special_adjustments_sync.cases(),
     }
 
 
@@ -113,3 +117,4 @@ def prove_individual_return_sync() -> None:
     prove_kiddie_tax_sync()
     ira_contributions_sync.proof()
     workplace_deferrals_sync.proof()
+    special_adjustments_sync.proof()

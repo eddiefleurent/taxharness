@@ -102,6 +102,28 @@ describe("Form 2106: reservists, performing artists, and impairment-related work
     expect(overAgi.result.warnings.some((w) => w.code === "FORM_2106_INELIGIBLE")).toBe(true);
   });
 
+  it("qualifies a performing artist exactly when whole-dollar expenses exceed one tenth of gross income", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 100, max: 1_500 }), fc.integer({ min: -9, max: 9 }), (expenseDollars, dollarsPastTenfold) => {
+        const grossCents = (expenseDollars * 10 + dollarsPastTenfold) * 100;
+        const { result } = evalReturn({
+          roundingMode: "wholeDollar",
+          w2s: [{ id: "w1", owner: "primary", employer: "Theater", box1WagesCents: grossCents }],
+          form2106: {
+            category: "performing_artist",
+            otherBusinessExpensesCents: expenseDollars * 100,
+            performingArtistEmployerCount: 2,
+            performingArtistMinEmployerWagesCents: 200_00,
+            performingArtistGrossIncomeCents: grossCents,
+          },
+        });
+        const qualifies = dollarsPastTenfold < 0;
+        expect(result.federal.form2106?.eligible).toBe(qualifies);
+        expect(result.federal.form2106?.schedule1Line12Cents).toBe(qualifies ? expenseDollars * 100 : 0);
+      }),
+    );
+  });
+
   it("routes impairment-related work expenses to Schedule A line 16 with zero Schedule A divergence", () => {
     const { input, result } = evalReturn({
       w2s: [{ id: "w1", owner: "primary", employer: "Acme", box1WagesCents: 80_000_00 }],
