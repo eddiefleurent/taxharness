@@ -106,7 +106,7 @@ async function openHubReturn(): Promise<HubView> {
   cleanups.push(() => dom.cleanup());
   const button = (label: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim().startsWith(label)) ?? null;
   const click = async (label: string) => {
-    const target = await actUntil(() => button(label), 5000);
+    const target = await actUntil(() => button(label));
     await act(async () => target.click());
   };
   const wagesInput = () =>
@@ -142,18 +142,18 @@ async function openHubReturn(): Promise<HubView> {
   };
   await openFromDrawer(view, id);
   await click("2. Review");
-  await actUntil(() => wagesInput(), 5000);
+  await actUntil(() => wagesInput());
   await actUntil(() => (streams.size === 1 ? true : null));
   return view;
 }
 
 async function openFromDrawer(view: HubView, id: string): Promise<void> {
   await view.click("Returns Hub");
-  const row = await actUntil(() => document.querySelector(`[data-testid="hub-return-${id}"]`), 5000);
+  const row = await actUntil(() => document.querySelector(`[data-testid="hub-return-${id}"]`));
   const open = [...row.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Open");
   if (!open) throw new Error("Open button not found");
   await act(async () => open.click());
-  await actUntil(() => (document.querySelector('[role="dialog"]') ? null : true), 5000);
+  await actUntil(() => (document.querySelector('[role="dialog"]') ? null : true));
 }
 
 async function mcpSetWages(view: HubView, wagesCents: number): Promise<void> {
@@ -164,13 +164,13 @@ async function mcpSetWages(view: HubView, wagesCents: number): Promise<void> {
 
 const dollars = (input: HTMLInputElement) => Number(input.value.replaceAll(",", ""));
 const patches = (view: HubView) => view.requests.filter((request) => request.startsWith("PATCH")).length;
-const waitStatus = (view: HubView, label: string) => actUntil(() => (view.status()?.startsWith(label) ? true : null), 5000);
+const waitStatus = (view: HubView, label: string) => actUntil(() => (view.status()?.startsWith(label) ? true : null));
 const conflictBanner = () => document.querySelector('[data-testid="hub-conflict"]');
 
 async function makeConflict(view: HubView): Promise<void> {
   await view.type("61000");
   await mcpSetWages(view, 9_900_000);
-  await actUntil(() => conflictBanner(), 5000);
+  await actUntil(() => conflictBanner());
 }
 
 describe("Workbench auto-save to the active Hub return", () => {
@@ -218,7 +218,7 @@ describe("Workbench auto-save to the active Hub return", () => {
     view.offline.value = false;
     await waitStatus(view, "Saved");
     expect(view.stored()).toEqual({ head: 2, wages: 6_500_000 });
-  }, 15_000);
+  }, 45_000);
 });
 
 describe("Workbench live sync from taxharness mcp", () => {

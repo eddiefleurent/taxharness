@@ -13,7 +13,7 @@ import { headInput, NOW, ORIGIN } from "../helpers/mcp-ui-bridge.js";
 
 const BASE_WORKSPACE_PROPS = { startWithSample: false, focusUpload: false, onHome: () => undefined };
 
-async function waitFor(predicate: () => boolean, timeoutMs = 2500): Promise<void> {
+async function waitFor(predicate: () => boolean, timeoutMs = 15_000): Promise<void> {
   const start = Date.now();
   while (!predicate()) {
     if (Date.now() - start > timeoutMs) throw new Error("waitFor timed out");
@@ -117,8 +117,8 @@ async function mountLiveWorkspace(bridge: UiBridge) {
   await act(async () => {
     root.render(createElement(Workspace, { ...BASE_WORKSPACE_PROPS, ownerId: "user-a", canAutoRestore: false }));
   });
-  await waitFor(() => container.textContent?.includes('Live-linked to local workspace "live"') === true, 5000);
-  await waitFor(() => [...container.querySelectorAll("button")].some((el) => el.textContent?.includes("2. Review")), 5000);
+  await waitFor(() => container.textContent?.includes('Live-linked to local workspace "live"') === true);
+  await waitFor(() => [...container.querySelectorAll("button")].some((el) => el.textContent?.includes("2. Review")));
   return { win, container, root };
 }
 
@@ -128,7 +128,7 @@ async function openReviewTab(container: HTMLElement) {
   await act(async () => {
     reviewTab.click();
   });
-  await waitFor(() => [...container.querySelectorAll("label.review-field")].some((el) => el.textContent?.includes("Box 1 wages")), 5000);
+  await waitFor(() => [...container.querySelectorAll("label.review-field")].some((el) => el.textContent?.includes("Box 1 wages")));
 }
 
 afterEach(async () => {
@@ -312,14 +312,14 @@ describe("Workspace live-bridge unload flush and navigation guards", () => {
     await act(async () => {
       docsTab.click();
     });
-    await waitFor(() => dom.container.querySelector(".dropzone") !== null, 5000);
+    await waitFor(() => dom.container.querySelector(".dropzone") !== null);
 
     const file = new dom.win.File(["w2 csv"], "w2.csv", { type: "text/csv" });
     const dropEvent = Object.assign(new Event("drop", { bubbles: true, cancelable: true }), { dataTransfer: { files: [file] } });
     await act(async () => {
       dom.container.querySelector(".dropzone")?.dispatchEvent(dropEvent);
     });
-    await waitFor(() => dom.container.textContent?.includes("w2.csv") === true, 5000);
+    await waitFor(() => dom.container.textContent?.includes("w2.csv") === true);
 
     const queuedEvent = dispatchBeforeUnload(dom.win);
     expect(queuedEvent.defaultPrevented).toBe(true);

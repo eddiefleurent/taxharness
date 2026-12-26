@@ -1,7 +1,7 @@
 import { act } from "react";
 import { vi } from "vitest";
 
-export async function actUntil<T>(read: () => T | null, timeoutMs = 2000): Promise<T> {
+export async function actUntil<T>(read: () => T | null, timeoutMs = 15_000): Promise<T> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const found = read();

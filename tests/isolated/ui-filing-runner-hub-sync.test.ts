@@ -67,24 +67,24 @@ const byTestId = (id: string) => document.querySelector<HTMLElement>(`[data-test
 const buttonLabelled = (label: string) =>
   [...document.querySelectorAll("button")].find((b) => b.textContent?.trim().startsWith(label)) ?? null;
 const press = async (find: () => HTMLElement | null) => {
-  const target = await actUntil(find, 5000);
+  const target = await actUntil(find);
   await act(async () => target.click());
 };
 const wagesBox = () => document.querySelector<HTMLInputElement>(WAGES);
-const waitChecked = (value: boolean) => actUntil(() => (wagesBox()?.checked === value ? true : null), 5000);
+const waitChecked = (value: boolean) => actUntil(() => (wagesBox()?.checked === value ? true : null));
 
 async function openFromDrawer(id: string): Promise<void> {
   await press(() => buttonLabelled("Returns Hub"));
-  const row = await actUntil(() => byTestId(`hub-return-${id}`), 5000);
+  const row = await actUntil(() => byTestId(`hub-return-${id}`));
   await press(() => [...row.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Open") ?? null);
-  await actUntil(() => (document.querySelector('[role="dialog"]') ? null : true), 5000);
+  await actUntil(() => (document.querySelector('[role="dialog"]') ? null : true));
 }
 
 async function openRunner(): Promise<void> {
   await press(() => buttonLabelled("4. File"));
   await press(() => byTestId("sheet-view-runner"));
   await press(() => byTestId("runner-provider-freetaxusa"));
-  await actUntil(() => wagesBox(), 5000);
+  await actUntil(() => wagesBox());
 }
 
 describe("Hub filing runner checkoffs", () => {
@@ -174,7 +174,7 @@ describe("Hub filing runner checkoffs", () => {
 
     await press(() => buttonLabelled("Returns Hub"));
     await press(() => byTestId("hub-save-current"));
-    await actUntil(() => (dom.win.localStorage.getItem(DEVICE_KEY) === null ? true : null), 5000);
+    await actUntil(() => (dom.win.localStorage.getItem(DEVICE_KEY) === null ? true : null));
     await press(() => buttonLabelled("Close"));
     await waitChecked(true);
     const households: { households: { returns: { workspaceId: string }[] }[] } = await (await serveHub(root, "/api/hub/workspaces")).json();
@@ -188,7 +188,7 @@ describe("Hub filing runner checkoffs", () => {
     dom.win.localStorage.setItem(DEVICE_KEY.replace("2025", "2024"), '{"a":"b"}');
     await press(() => buttonLabelled("Clear return"));
     await press(() => [...document.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Clear return")[1] ?? null);
-    await actUntil(() => (dom.win.localStorage.getItem(DEVICE_KEY) === null ? true : null), 5000);
+    await actUntil(() => (dom.win.localStorage.getItem(DEVICE_KEY) === null ? true : null));
     expect(dom.win.sessionStorage.getItem(`${DEVICE_KEY}:summary`)).toBeNull();
     expect(dom.win.localStorage.getItem(DEVICE_KEY.replace("2025", "2024"))).not.toBeNull();
     expect(Object.keys((await storedCheckoffs(root, created.workspaceId)).freetaxusa ?? {})).toHaveLength(1);

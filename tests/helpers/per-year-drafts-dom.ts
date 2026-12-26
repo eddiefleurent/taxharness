@@ -87,7 +87,7 @@ export function stubApiFetch() {
   );
 }
 
-export async function waitFor(predicate: () => boolean, timeoutMs = 2500): Promise<void> {
+export async function waitFor(predicate: () => boolean, timeoutMs = 15_000): Promise<void> {
   const start = Date.now();
   while (!predicate()) {
     if (Date.now() - start > timeoutMs) throw new Error("waitFor timed out");

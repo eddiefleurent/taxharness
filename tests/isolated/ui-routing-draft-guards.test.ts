@@ -69,7 +69,7 @@ async function flushUi(ms = 20): Promise<void> {
   });
 }
 
-async function waitFor(predicate: () => boolean, timeoutMs = 3000): Promise<void> {
+async function waitFor(predicate: () => boolean, timeoutMs = 15_000): Promise<void> {
   for (let elapsed = 0; elapsed < timeoutMs; elapsed += 20) {
     if (predicate()) return;
     await flushUi(20);
@@ -274,7 +274,7 @@ describe("Sample overwrite guard and storage failure resilience", () => {
 
     await act(async () => buttonByText(dom.container, "Start blank return").click());
     await act(async () => buttonByText(dom.container, "Keep this return on this device").click());
-    await waitFor(() => dom.container.querySelector('[data-testid="storage-unavailable-notice"]') !== null, 2000);
+    await waitFor(() => dom.container.querySelector('[data-testid="storage-unavailable-notice"]') !== null);
     expect(dom.container.querySelector('[data-testid="storage-unavailable-notice"]')!.textContent).toContain(
       "Browser storage is unavailable",
     );

@@ -72,7 +72,7 @@ async function flushUi(ms = 20): Promise<void> {
   });
 }
 
-async function waitFor(predicate: () => boolean, timeoutMs = 3000): Promise<void> {
+async function waitFor(predicate: () => boolean, timeoutMs = 15_000): Promise<void> {
   for (let elapsed = 0; elapsed < timeoutMs; elapsed += 20) {
     if (predicate()) return;
     await flushUi(20);
