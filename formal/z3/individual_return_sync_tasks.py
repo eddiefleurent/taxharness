@@ -15,6 +15,13 @@ import wash_index_sync
 import wash_matching_sync
 import ira_contributions_sync
 import special_adjustments_sync
+import amended_return_sync
+import eic_year_tables_sync
+import individual_limits_sync
+import itemized_limits_sync
+import student_records_sync
+import surtax_lines_sync
+import trader_election_sync
 import workplace_deferrals_sync
 import money_sync
 import statutory_params_sync
@@ -50,6 +57,13 @@ INDIVIDUAL_RETURN_SYNC_EVALUATORS = {
     "centArithmetic": money_sync.expected,
     "statutoryParams": statutory_params_sync.expected,
     "taxBrackets": tax_brackets_sync.expected,
+    "eicYearTables": eic_year_tables_sync.expected,
+    "traderElection": trader_election_sync.expected,
+    "studentRecords": student_records_sync.expected,
+    "amendedReturn": amended_return_sync.expected,
+    "surtaxLines": surtax_lines_sync.expected,
+    "individualLimits": individual_limits_sync.expected,
+    "itemizedLimits": itemized_limits_sync.expected,
 }
 
 INDIVIDUAL_RETURN_SYNC_SPECS = (
@@ -76,9 +90,16 @@ INDIVIDUAL_RETURN_SYNC_SPECS = (
     ("centArithmetic", "rate, rounding, proportional share and whole-dollar line rows"),
     ("statutoryParams", "statutory limit, dependent amount and document owner rows"),
     ("taxBrackets", "rate schedule, Tax Table, capital gain worksheet and Form 1116 rate group rows"),
+    ("eicYearTables", "IRC 32(b) and 32(j) credit table rows for 2022-2026 and the filing status rules"),
+    ("traderElection", "IRC 475(f) ordinary gain, Schedule D exclusion and election warning rows"),
+    ("studentRecords", "Form 8863 student identity, conflict, id and 20-student limit rows"),
+    ("amendedReturn", "Form 1040-X line, settlement, refundable credit and explanation rows"),
+    ("surtaxLines", "IRC 1411 and Form 8959 surtax, uncollected FICA and Schedule 2 total rows"),
+    ("individualLimits", "IRC 86, 221, 529A, 25B and 23 limits with educator and MAGI add-back rows"),
+    ("itemizedLimits", "second home, noncash gift, mortgage insurance and surtax deduction limit rows"),
 )
 
-INDIVIDUAL_RETURN_SYNC_CHUNK_SIZES = {"itemizeOrStandard": 40, "estimatedTaxPenalty": 40, "retirementIncome": 60, "kiddieTax": 40, "iraContributions": 60, "workplaceDeferrals": 80, "specialAdjustments": 80, "centArithmetic": 200, "statutoryParams": 90, "taxBrackets": 200}
+INDIVIDUAL_RETURN_SYNC_CHUNK_SIZES = {"itemizeOrStandard": 40, "estimatedTaxPenalty": 40, "retirementIncome": 60, "kiddieTax": 40, "iraContributions": 60, "workplaceDeferrals": 80, "specialAdjustments": 80, "centArithmetic": 200, "statutoryParams": 90, "taxBrackets": 200, "studentRecords": 40, "surtaxLines": 100, "individualLimits": 100, "itemizedLimits": 80, "amendedReturn": 60, "traderElection": 60}
 
 
 def individual_return_sync_cases() -> dict[str, list[dict]]:
@@ -106,6 +127,13 @@ def individual_return_sync_cases() -> dict[str, list[dict]]:
         "centArithmetic": money_sync.cases(),
         "statutoryParams": statutory_params_sync.cases(),
         "taxBrackets": tax_brackets_sync.cases(),
+        "eicYearTables": eic_year_tables_sync.cases(),
+        "traderElection": trader_election_sync.cases(),
+        "studentRecords": student_records_sync.cases(),
+        "amendedReturn": amended_return_sync.cases(),
+        "surtaxLines": surtax_lines_sync.cases(),
+        "individualLimits": individual_limits_sync.cases(),
+        "itemizedLimits": itemized_limits_sync.cases(),
     }
 
 
@@ -133,3 +161,10 @@ def prove_individual_return_sync() -> None:
     money_sync.proof()
     statutory_params_sync.proof()
     tax_brackets_sync.proof()
+    eic_year_tables_sync.proof()
+    trader_election_sync.proof()
+    student_records_sync.proof()
+    amended_return_sync.proof()
+    surtax_lines_sync.proof()
+    individual_limits_sync.proof()
+    itemized_limits_sync.proof()

@@ -2,7 +2,6 @@ import { calculateForm2441, computeForm2441RatePercent } from "../../src/tax/cor
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
 import { disabilityPensionEarnedIncomeCents, disabilityPensionReview } from "../../src/tax/disability-retirement.ts";
 import { basketVintages } from "../../src/tax/form-1116-vintages.ts";
-import { mergeForm8863 } from "../../src/tax/form-8863-merge.ts";
 import { form8949Box } from "../../src/tax/form-8949-boxes.ts";
 import { nonJointSpouseWarnings } from "../../src/tax/non-joint-spouse-guards.ts";
 import { expectEq } from "./bun_sync_runner_core_checks_helpers.js";
@@ -212,27 +211,6 @@ export function runCoreFormChecks(input, { math, p2025s, p2025mfj, p2025mfs }) {
       math,
     );
     expectEq(f2441ZeroTax.result.creditCents, 0, "f2441 zero tax limit -> 0 credit");
-  }
-
-  // form-8863-merge.ts
-  if ((input.extraForms?.form8863Merge?.length ?? 0) > 0) {
-    const mkS = (id, exp) => ({ id, creditType: "aotc", qualifiedExpensesCents: exp });
-    const base20 = { students: Array.from({ length: 20 }, (_, i) => mkS(`s-${i}`, (i + 1) * 100)) };
-    let overflowMsg = "";
-    const same20 = mergeForm8863(base20, { students: [mkS("s-new", 99_999)] }, (m) => { overflowMsg = m; });
-    expectEq(same20, base20, "f8863Merge base.length===20 returns base");
-    expectEq(overflowMsg.length > 0, true, "f8863Merge overflow callback invoked at 21");
-    let noOverflow = false;
-    const base19 = { students: Array.from({ length: 19 }, (_, i) => mkS(`s-${i}`, (i + 1) * 100)) };
-    const exact20 = mergeForm8863(base19, { students: [mkS("s-19", 99_999)] }, () => { noOverflow = true; });
-    expectEq(noOverflow, false, "f8863Merge exact 20 no overflow");
-    expectEq(exact20.students.length, 20, "f8863Merge exact 20 length");
-    const dupId = mergeForm8863(
-      { students: [mkS("1098t-2", 100), mkS("s-0", 200)] },
-      { students: [mkS("s-0", 300), mkS("s-ok", 400)] },
-    );
-    expectEq(dupId.students[2].id, "1098t-3", "f8863Merge nextId increments by 1 on collision");
-    expectEq(dupId.students[3].id, "s-ok", "f8863Merge keeps non-colliding id");
   }
 
   // disability-retirement.ts

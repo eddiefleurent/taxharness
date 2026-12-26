@@ -1,5 +1,4 @@
 import { calculateForm2441 } from "../../src/tax/core/form-2441.ts";
-import { calculateStudentLoanInterest } from "../../src/tax/core/individual-adjustments.ts";
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
 import { taxParamsFor } from "../../src/tax/core/params.ts";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
@@ -9,7 +8,6 @@ import { calculateReturn } from "../../src/tax/engine.ts";
 import { calculateForm461 } from "../../src/tax/form-461.ts";
 import { calculateForm4952, investmentCapitalGains } from "../../src/tax/form-4952.ts";
 import { line5WorksheetPreferential } from "../../src/tax/form-8615-worksheet.ts";
-import { calculateAdoptionCredit } from "../../src/tax/individual-credits.ts";
 import { k1QbiItem, qbiInputWithK1Trades } from "../../src/tax/k1-qbi.ts";
 import { k1ScheduleSeCents } from "../../src/tax/k1-self-employment.ts";
 import { applyWashSaleRollover } from "../../src/tax/wash-sale-rollover.ts";
@@ -113,21 +111,6 @@ export function runAstMutationChecks9() {
     math,
   );
   assertEq(f8615Pref.netCapitalGainCents, 292_000, "f8615 -qualifiedDividendsInLine5");
-
-  const adopt = calculateAdoptionCredit(
-    {
-      carryforwards: [],
-      children: [{ id: "a1", qualifiedExpensesCents: 1_000_000, priorYearExpensesCents: 0, specialNeedsFinalized: false }],
-    },
-    p25,
-    27_919_000,
-    5_000_000,
-    math,
-  );
-  assertEq(adopt?.children[0]?.phaseoutReductionCents, 500_000, "individual-credits adoption -creditAfterPhaseoutCents");
-
-  const stuLoan = calculateStudentLoanInterest({ interestPaidCents: 250_000 }, p25, 9_250_000, math);
-  assertEq(stuLoan?.phaseoutReductionCents, 125_000, "individual-adjustments studentLoan -deductionCents");
 
   const f2441 = calculateForm2441(
     TaxReturnInputSchema.parse({

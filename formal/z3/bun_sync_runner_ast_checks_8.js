@@ -4,13 +4,11 @@ import { taxParamsFor } from "../../src/tax/core/params.ts";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
 import { scheduleCProfitForOwner } from "../../src/tax/core/self-employment.ts";
 import { calculateReturn } from "../../src/tax/engine.ts";
-import { calculateNetInvestmentIncomeTax } from "../../src/tax/federal-other-taxes.ts";
 import { calculateForm6251PartThree } from "../../src/tax/form-6251.ts";
 import { limitPassiveRentalLoss } from "../../src/tax/form-8582.ts";
 import { evaluateAmtWithExclusionItems } from "../../src/tax/form-8801.ts";
 import { calculateQbiDeduction } from "../../src/tax/form-8995a.ts";
 import { coordinateSchedule8812WorksheetB } from "../../src/tax/schedule-8812-worksheet-b.ts";
-import { calculateScheduleA } from "../../src/tax/schedule-a.ts";
 
 function assertEq(actual, expected, label) {
   if (actual !== expected) {
@@ -182,103 +180,9 @@ function amtHsaPassiveChecks() {
   assertEq(f8801Def.exclusionTentativeMinimumTaxCents, 11_055_001, "f8801 default oilGasIdcAmtPreferenceCents=0");
 }
 
-function scheduleAAndOtherTaxesChecks() {
+function householdCreditChecks() {
   const p25 = taxParamsFor(2025, "single");
-  const p26 = taxParamsFor(2026, "single");
   const math = makeLineMath("cents");
-
-  const schBase = {
-    medicalExpensesCents: 0,
-    stateAndLocalTaxesCents: 0,
-    mortgageInterestCents: 0,
-    mortgageAverageBalanceCents: 0,
-    mortgageDebtPreDec2017: false,
-    charitableCashCents: 0,
-    charitableNonCashCents: 0,
-    casualtyLossCents: 0,
-    otherItemizedCents: 0,
-  };
-
-  const schDef = calculateScheduleA(
-    {
-      ...schBase,
-      stateAndLocalTaxesCents: 500_000,
-      mortgageInterestCents: 1_000_000,
-      gamblingLossesCents: 100_000,
-    },
-    10_000_000,
-    p25,
-    math,
-  );
-  assertEq(schDef.itemizedDeductionsCents, 1_500_000, "scheduleA defaults investmentInterest=0 gamblingWinnings=0");
-
-  const schCharity = calculateScheduleA(
-    {
-      ...schBase,
-      lifeInsuranceGift: { charityIsOwnerAndBeneficiary: true, fairMarketValueCents: 6_000_000, costBasisCents: 6_000_000 },
-      charitableCashCents: 1_000_000,
-      charitableNonCashCents: 1_000_000,
-    },
-    10_000_000,
-    p26,
-    math,
-  );
-  assertEq(schCharity.charitableNonCashDeductibleCents, 4_000_000, "scheduleA -nonCash50Cents -nonCash50DeductibleCents");
-  assertEq(schCharity.charitableNonCashCarryoverOutCents, 3_000_000, "scheduleA carryover -nonCash50DeductibleCents");
-
-  const schPmi = calculateScheduleA(
-    {
-      ...schBase,
-      mortgageInterestCents: 1_000_000,
-      mortgageInsurancePremiumsCents: 100_000,
-    },
-    10_500_000,
-    p26,
-    math,
-  );
-  assertEq(schPmi.mortgageInsurancePremiumsDisallowedCents, 50_000, "scheduleA -mortgageInsurancePremiumsCents");
-
-  const niit = calculateNetInvestmentIncomeTax(
-    TaxReturnInputSchema.parse({
-      taxYear: 2025,
-      filingStatus: "single",
-      niitAdditionalModificationsCents: 100_000,
-      k1s: [
-        {
-          id: "k1",
-          entityType: "P",
-          entityName: "P",
-          nonpassiveIncomeCents: 500_000,
-          nonpassiveLossCents: 100_000,
-          section179Cents: 50_000,
-        },
-      ],
-    }),
-    p25,
-    math,
-    {
-      agiCents: 30_000_000,
-      taxableInterestCents: 1_000_000,
-      ordinaryDividendsCents: 0,
-      allowableCapitalGainLossCents: 0,
-      scheduleEOrdinaryIncomeCents: 0,
-    },
-  );
-  assertEq(niit.netInvestmentIncomeCents, 550_000, "niit -k1.nonpassiveLoss -k1.section179 -niitAdditionalModifications");
-
-  const fullFtc = calculateReturn(
-    TaxReturnInputSchema.parse({
-      taxYear: 2025,
-      filingStatus: "single",
-      w2s: [{ id: "w1", owner: "primary", employer: "E", box1WagesCents: 20_000_000, box2FedWithheldCents: 0 }],
-      isoBargainElementCents: 15_000_000,
-      form1099Divs: [
-        { id: "d1", payer: "B", box1aOrdinaryDividendsCents: 500_000, box1bQualifiedDividendsCents: 0, box7ForeignTaxPaidCents: 20_000 },
-      ],
-    }),
-  );
-  assertEq(fullFtc.federal.foreignTaxCreditCents, 20_000, "otherTaxes -regularForeignCreditCents");
-  assertEq(fullFtc.federal.amtCents, 3_168_300, "otherTaxes amtRegularTaxAfterForeignCreditCents");
 
   const ret5695 = calculateReturn(
     TaxReturnInputSchema.parse({
@@ -326,5 +230,5 @@ function scheduleAAndOtherTaxesChecks() {
 export function runAstMutationChecks8() {
   qbiAndSeChecks();
   amtHsaPassiveChecks();
-  scheduleAAndOtherTaxesChecks();
+  householdCreditChecks();
 }
