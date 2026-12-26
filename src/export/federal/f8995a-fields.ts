@@ -4,6 +4,7 @@ import type { TaxCalculationResult } from "../../tax/engine.js";
 import {
   extractQbiWagesAndUbia,
   individualBreakAmounts,
+  k1PtpIncomeCents,
   makeLineMath,
   type ReturnTaxParams,
   resolveTradeW2AndUbia,
@@ -299,7 +300,10 @@ export function mapForm8995AFields(input: TaxReturnInput, result: TaxCalculation
   out.amount(F.line27TotalQbiComponent, line16TotalCents);
 
   const includedDivs = params.includesSpouseWages ? input.form1099Divs : input.form1099Divs.filter((d) => d.owner !== "spouse");
-  const section199aDividends = line(sumSafeCents(includedDivs.map((d) => d.section199aDividendsCents)));
+  const includedK1s = params.includesSpouseWages ? (input.k1s ?? []) : (input.k1s ?? []).filter((k1) => k1.owner !== "spouse");
+  const section199aDividends = positive(
+    sumSafeCents([line(sumSafeCents(includedDivs.map((d) => d.section199aDividendsCents))), k1PtpIncomeCents(includedK1s)]),
+  );
   const line31ReitComponent = applyRationalRate(section199aDividends, 1n, 5n);
   const line32Combined = sumSafeCents([line16TotalCents, line31ReitComponent]);
 

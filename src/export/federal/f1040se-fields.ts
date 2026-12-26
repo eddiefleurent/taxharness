@@ -167,7 +167,7 @@ export function scheduleETriggered(input: TaxReturnInput, result: TaxCalculation
     result.federal.passiveLossDisallowedCents > 0 ||
     Boolean(result.federal.form8582?.activities.some((a) => a.sourceKind === "oil_gas_working_interest")) ||
     (input.scheduleEProperties?.length ?? 0) > 0 ||
-    (input.k1s?.length ?? 0) > 0
+    (returnParams(input).includesSpouseWages ? (input.k1s ?? []) : (input.k1s ?? []).filter((k1) => k1.owner !== "spouse")).length > 0
   );
 }
 
@@ -191,7 +191,7 @@ export function mapScheduleEFields(input: TaxReturnInput, result: TaxCalculation
   const form8582Activities = federal.form8582?.activities ?? [];
   const { passiveInput: appliedInput, additionalRentalCents: unroutedCents } = applyScheduleEDepreciation(input, federal.form4562, 0);
   const inputProps = appliedInput.scheduleEProperties ?? [];
-  const inputK1s = input.k1s ?? [];
+  const inputK1s = params.includesSpouseWages ? (input.k1s ?? []) : (input.k1s ?? []).filter((k1) => k1.owner !== "spouse");
   const oilGasWorkingActivities = form8582Activities.filter((a) => a.sourceKind === "oil_gas_working_interest");
   const hasStructured = inputProps.length > 0 || inputK1s.length > 0 || oilGasWorkingActivities.length > 0;
 
