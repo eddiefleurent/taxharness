@@ -14,15 +14,15 @@ import {
   taxableAfter,
 } from "../brackets.js";
 import { currentYearDispositionGainCents } from "../dispositions.js";
-import { isJointSpouseReturn } from "../joint-spouse.js";
 import { daysInTaxYear, residentMonthsAtLeast15Days } from "../move-dates.js";
-import { outOfStateMuniInterestCents, stateMuniInterestSummary } from "../muni-interest.js";
+import { stateMuniInterestSummary } from "../muni-interest.js";
 import { percentCreditCents } from "../northeast-helpers.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import { structuredScheduleEStateAmounts } from "../schedule-e-structured.js";
-import type { StateFederalContext, StateModule } from "../types.js";
+import type { StateModule } from "../types.js";
 import { NJ_PROP_TAX_PRINCIPAL_RESIDENCE_WARNING, njPartYearOutcome, njPropertyTaxOutcome } from "./nj-credits.js";
-import { njW2WagesCents, njWagesCents } from "./nj-wages.js";
+import { njRetirementExclusion } from "./nj-retirement.js";
+import { njWagesCents } from "./nj-wages.js";
 
 const NJ_SINGLE_BRACKETS = [20_000, 35_000, 40_000, 75_000, 500_000, 1_000_000];
 const NJ_SINGLE_RATES = [14_000, 17_500, 35_000, 55_250, 63_700, 89_700, 107_500];
@@ -65,24 +65,6 @@ function njCtcFullYearCents(input: TaxReturnInput, taxableIncomeCents: number): 
   const tier = NJ_CTC_TIER_TOPS_CENTS.findIndex((topCents) => taxableIncomeCents <= topCents);
   if (tier < 0) return 0;
   return count * d(NJ_CTC_PER_CHILD_DOLLARS[input.taxYear][tier] ?? 0);
-}
-
-function njRetirementEligible(input: TaxReturnInput, owner: "primary" | "spouse"): boolean {
-  if (owner === "primary") return (input.primaryAge ?? 0) >= 62 || input.primaryBlind === true;
-  return filerCount(input) === 2 && ((input.spouseAge ?? 0) >= 62 || input.spouseBlind === true);
-}
-
-function njOtherRetirementEligible(input: TaxReturnInput, owner: "primary" | "spouse"): boolean {
-  if (owner === "primary") return (input.primaryAge ?? 0) >= 62;
-  return filerCount(input) === 2 && (input.spouseAge ?? 0) >= 62;
-}
-
-function njPensionCentsForOwner(federal: StateFederalContext, owner: "primary" | "spouse"): number {
-  const pensionCents =
-    owner === "primary"
-      ? sumSafeCents([federal.primaryTaxableNonIraPensionCents ?? 0, federal.primaryTaxableIraDistributionCents ?? 0])
-      : sumSafeCents([federal.spouseTaxableNonIraPensionCents ?? 0, federal.spouseTaxableIraDistributionCents ?? 0]);
-  return Math.max(0, pensionCents);
 }
 
 function njMonthsAreEstimated(entry: StateResidency | undefined, taxYear: TaxYear): boolean {
@@ -177,79 +159,25 @@ export const NJ_STATE_MODULE: StateModule<"NJ"> = {
         : njEntry?.apportionmentRatio !== undefined
           ? math.applyRate(amountCents, njEntry.apportionmentRatio)
           : amountCents;
-    const jointSpouse = isJointSpouseReturn(input);
-    const retirementCapCents = d(jointSpouse ? 100_000 : input.filingStatus === "mfs" ? 50_000 : 75_000);
-    const retirementPct: readonly [bigint, bigint] =
-      grossIncomeCents > d(125_000)
-        ? jointSpouse
-          ? [1n, 4n]
-          : input.filingStatus === "mfs"
-            ? [1n, 8n]
-            : [3n, 16n]
-        : jointSpouse
-          ? [1n, 2n]
-          : input.filingStatus === "mfs"
-            ? [1n, 4n]
-            : [3n, 8n];
-    const eligibleOwners = (["primary", "spouse"] as const).filter((owner) => njRetirementEligible(input, owner));
-    const eligiblePensionCents = sumSafeCents(eligibleOwners.map((owner) => njPensionCentsForOwner(federal, owner)));
-    const prorateRetirementCap = (amountCents: number) =>
-      njResidency === "part_year" && grossIncomeCents <= d(100_000) ? njProrateByResidency(amountCents) : amountCents;
-    let pensionExclusionCents = 0;
-    if (eligibleOwners.length > 0 && grossIncomeCents <= d(150_000) && eligiblePensionCents > 0) {
-      pensionExclusionCents =
-        grossIncomeCents <= d(100_000)
-          ? Math.min(eligiblePensionCents, prorateRetirementCap(retirementCapCents))
-          : math.applyRationalRate(eligiblePensionCents, retirementPct[0], retirementPct[1]);
-    }
-    const worksheetMaxExclusionCents =
-      grossIncomeCents <= d(100_000)
-        ? prorateRetirementCap(retirementCapCents)
-        : math.applyRationalRate(grossIncomeCents, retirementPct[0], retirementPct[1]);
-    let otherRetirementExclusionCents = 0;
-    const otherEligibleOwners = (["primary", "spouse"] as const).filter((owner) => njOtherRetirementEligible(input, owner));
-    const retirementEarningsCents = sumSafeCents([
-      Math.max(0, wagesCents),
-      businessCents,
-      Math.max(0, structuredScheduleE.k1PartnershipCents),
-      Math.max(0, structuredScheduleE.k1SCorpCents),
-    ]);
-    if (
-      otherEligibleOwners.length > 0 &&
-      grossIncomeCents <= d(150_000) &&
-      retirementEarningsCents <= d(3_000) &&
-      worksheetMaxExclusionCents > pensionExclusionCents
-    ) {
-      const allFilersEligible = filerCount(input) === 1 ? otherEligibleOwners.includes("primary") : otherEligibleOwners.length === 2;
-      let excludableIncomeCents = 0;
-      if (allFilersEligible) {
-        excludableIncomeCents = Math.max(0, sumSafeCents([grossIncomeCents, -pensionExclusionCents]));
-      } else {
-        const attributedCents = sumSafeCents(
-          otherEligibleOwners.flatMap((owner) => [
-            sumSafeCents(input.w2s.filter((w2) => w2.owner === owner).map(njW2WagesCents)),
-            sumSafeCents(input.form1099Ints.filter((form) => form.owner === owner).map((form) => form.box1InterestCents)),
-            sumSafeCents(
-              input.form1099Divs
-                .filter((form) => form.owner === owner)
-                .map((form) => sumSafeCents([form.box1aOrdinaryDividendsCents, -form.usTreasuryDividendCents])),
-            ),
-            outOfStateMuniInterestCents(
-              {
-                ...input,
-                form1099Ints: input.form1099Ints.filter((form) => form.owner === owner),
-                form1099Divs: input.form1099Divs.filter((form) => form.owner === owner),
-              },
-              "NJ",
-              math,
-            ),
-            njPensionCentsForOwner(federal, owner),
-          ]),
-        );
-        excludableIncomeCents = Math.max(0, sumSafeCents([attributedCents, -pensionExclusionCents]));
-      }
-      otherRetirementExclusionCents = Math.min(sumSafeCents([worksheetMaxExclusionCents, -pensionExclusionCents]), excludableIncomeCents);
-    }
+    const retirementExclusionOn = (line27Cents: number, prorateCap: (capCents: number) => number) =>
+      njRetirementExclusion({
+        input,
+        federal,
+        math,
+        entireYearGrossCents: grossIncomeCents,
+        entireYearEarnedCents: sumSafeCents([
+          Math.max(0, wagesCents),
+          businessCents,
+          Math.max(0, structuredScheduleE.k1PartnershipCents),
+          Math.max(0, structuredScheduleE.k1SCorpCents),
+        ]),
+        line27Cents,
+        prorateCap,
+      });
+    const { pensionCents: pensionExclusionCents, otherCents: otherRetirementExclusionCents } = retirementExclusionOn(
+      grossIncomeCents,
+      njResidency === "part_year" ? njProrateByResidency : (capCents) => capCents,
+    );
     const retirementExclusionCents = sumSafeCents([pensionExclusionCents, otherRetirementExclusionCents]);
     const njGrossIncomeCents = Math.max(0, sumSafeCents([grossIncomeCents, -retirementExclusionCents]));
     const taxableBeforePropTaxCents = Math.max(0, sumSafeCents([njGrossIncomeCents, -exemptionCents]));
@@ -350,7 +278,7 @@ export const NJ_STATE_MODULE: StateModule<"NJ"> = {
               taxOn,
               prorateByMonths,
               sourcedGrossCents,
-              retirementExclusionCents,
+              retirementExclusion: retirementExclusionOn(sourcedGrossCents, prorateByMonths),
               exemptionCents: exemption,
               realEstateCents,
               eligibleForPropTax,

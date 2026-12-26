@@ -335,7 +335,14 @@ const NJ_WORKSHEET_D_CASES = [
   { status: "mfj", totalCents: 11_400_000, pensionCents: 620_000, claimedCents: 310_000, k1Cents: 380_600, unclaimedCents: 0 },
 ] as const;
 
-function verifyNjWorksheetDOracle(): number {
+const NJ_WORKSHEET_E_CASES = [
+  { entireYearCents: 14_000_000, pensionCents: 0, k1Cents: 0, line28a: 0, line28b: 1_312_500, line29: 5_687_500 },
+  { entireYearCents: 12_000_000, pensionCents: 2_000_000, k1Cents: 400_000, line28a: 375_000, line28b: 0, line29: 5_625_000 },
+  { entireYearCents: 6_000_000, pensionCents: 2_000_000, k1Cents: 400_000, line28a: 1_000_000, line28b: 0, line29: 2_000_000 },
+  { entireYearCents: 9_000_000, pensionCents: 2_000_000, k1Cents: 300_000, line28a: 1_000_000, line28b: 2_750_000, line29: 750_000 },
+] as const;
+
+function verifyNjWorksheetDAndEOracles(): number {
   let checks = 0;
 
   for (const taxYear of TAX_YEARS) {
@@ -372,6 +379,43 @@ function verifyNjWorksheetDOracle(): number {
           );
           checks++;
         }
+      }
+    }
+  }
+
+  for (const taxYear of TAX_YEARS) {
+    for (const mode of MODES) {
+      for (const pc of NJ_WORKSHEET_E_CASES) {
+        const result = calculateReturn({
+          taxYear,
+          filingStatus: "single",
+          state: "NJ",
+          roundingMode: mode,
+          primaryAge: 66,
+          partYearStates: [{ state: "NJ", residency: "part_year", residentMonths: 6, apportionmentRatio: 0.5 }],
+          form1099Ints: [
+            { id: "i1", owner: "primary", payer: "Bank", box1InterestCents: pc.entireYearCents - pc.pensionCents - pc.k1Cents },
+          ],
+          k1s: [{ id: "k1", entityName: "Entity", entityType: "P", owner: "primary", nonpassiveIncomeCents: pc.k1Cents }],
+          form1099Rs: [
+            {
+              id: "r1",
+              owner: "primary",
+              payer: "Pension Trust",
+              box1GrossDistributionCents: pc.pensionCents,
+              box2aTaxableAmountCents: pc.pensionCents,
+              box7DistributionCode: "7",
+            },
+          ],
+        });
+        const { lines } = result.stateReturns?.[0] ?? result.state;
+        const cents = (line: string) => lines.find((row) => row.line === line)?.amountCents ?? 0;
+        assert.deepEqual(
+          [cents("28a"), cents("28b"), cents("29")],
+          [pc.line28a, pc.line28b, pc.line29],
+          `NJ-1040 Worksheet E ${taxYear}/total=${pc.entireYearCents}/k1=${pc.k1Cents}/${mode}`,
+        );
+        checks++;
       }
     }
   }
@@ -462,7 +506,7 @@ export function verifyRetirementAndSocialSecurityOracles(): number {
   return (
     verifyNhInterestDividendsOracle() +
     verifyRetirementExclusionOracles() +
-    verifyNjWorksheetDOracle() +
+    verifyNjWorksheetDAndEOracles() +
     verifySocialSecurityExemptionOracles()
   );
 }

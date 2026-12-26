@@ -67,10 +67,22 @@ function draftFor({ taxYear, status, pensionDollars, interestDollars, earned = {
   };
 }
 
-function exclusions(household: Household): { pension: number; other: number; grossIncome: number } {
-  const { state } = calculateReturn(draftFor(household));
-  const cents = (line: string) => state.lines.find((row) => row.line === line)?.amountCents ?? 0;
+function exclusionLines(lines: readonly { line: string; amountCents: number }[]) {
+  const cents = (line: string) => lines.find((row) => row.line === line)?.amountCents ?? 0;
   return { pension: cents("28a"), other: cents("28b"), grossIncome: cents("29") };
+}
+
+function exclusions(household: Household) {
+  return exclusionLines(calculateReturn(draftFor(household)).state.lines);
+}
+
+function partYear(residentMonths: number) {
+  return { state: "NJ" as const, residency: "part_year" as const, residentMonths, apportionmentRatio: residentMonths / 12 };
+}
+
+function partYearExclusions(household: Household, residentMonths: number) {
+  const result = calculateReturn({ ...draftFor(household), partYearStates: [partYear(residentMonths)] });
+  return exclusionLines((result.stateReturns?.[0] ?? result.state).lines);
 }
 
 describe("NJ-1040 Worksheet D other retirement income exclusion (N.J.S.A. 54A:6-15(a)(1))", () => {
@@ -90,15 +102,88 @@ describe("NJ-1040 Worksheet D other retirement income exclusion (N.J.S.A. 54A:6-
     expect(exclusions({ ...retiree, earned: { [source]: 3_001 } })).toEqual({ pension: 2_000_000, other: 0, grossIncome: 3_300_100 });
   });
 
-  it("denies a part-year resident whose entire-year partnership income exceeds $3,000", () => {
-    const partYearGross = (partnership: number) => {
-      const result = calculateReturn({
-        ...draftFor({ taxYear: 2025, status: "single", pensionDollars: 0, interestDollars: 40_000, earned: { partnership } }),
-        partYearStates: [{ state: "NJ", residency: "part_year", residentMonths: 6, apportionmentRatio: 0.5 }],
-      });
-      return (result.stateReturns?.[0] ?? result.state).lines.find((row) => row.line === "29")?.amountCents;
+  it("applies the entire-year tier rate to resident-period line 27 income for a $140,000 single filer", () => {
+    const retiree: Household = { taxYear: 2025, status: "single", pensionDollars: 0, interestDollars: 140_000 };
+    expect(partYearExclusions(retiree, 6)).toEqual({ pension: 0, other: 1_312_500, grossIncome: 5_687_500 });
+  });
+
+  it("limits the part-year pension exclusion to resident-period pension when earned income blocks line 28b", () => {
+    const worker: Household = {
+      taxYear: 2025,
+      status: "single",
+      pensionDollars: 20_000,
+      interestDollars: 36_000,
+      earned: { partnership: 4_000 },
     };
-    expect([partYearGross(3_000), partYearGross(10_000)]).toEqual([0, 2_500_000]);
+    expect(partYearExclusions(worker, 6)).toEqual({ pension: 1_000_000, other: 0, grossIncome: 2_000_000 });
+    expect(partYearExclusions({ ...worker, interestDollars: 96_000 }, 6)).toEqual({ pension: 375_000, other: 0, grossIncome: 5_625_000 });
+  });
+
+  it("prorates the fixed maximum by resident months when only state-source income is supplied with move dates", () => {
+    const draft = draftFor({ taxYear: 2025, status: "single", pensionDollars: 0, interestDollars: 90_000 });
+    const lines = (calculateReturn({
+      ...draft,
+      partYearStates: [
+        { state: "NJ", residency: "part_year", startDate: "2025-10-01", endDate: "2025-12-31", stateSourceIncomeCents: 6_000_000 },
+      ],
+    }).stateReturns ?? [])[0]?.lines;
+    expect(lines?.find((row) => row.line === "28b")?.amountCents).toBe(1_875_000);
+  });
+
+  it("excludes only the resident-period income of the spouse who is 62 or older", () => {
+    const couple: Household = { taxYear: 2025, status: "mfj", pensionDollars: 12_000, interestDollars: 8_000 };
+    const draft: TaxReturnInputDraft = { ...draftFor(couple), spouseAge: 50 };
+    draft.form1099Ints?.push({ id: "i2", payer: "Synthetic Bank", owner: "spouse", box1InterestCents: 4_000_000 });
+    const result = calculateReturn({ ...draft, partYearStates: [partYear(6)] });
+    expect(exclusionLines((result.stateReturns?.[0] ?? result.state).lines)).toEqual({
+      pension: 600_000,
+      other: 400_000,
+      grossIncome: 2_000_000,
+    });
+  });
+
+  it("tests the $3,000 limit against entire-year partnership income for part-year residents", () => {
+    const base: Household = { taxYear: 2025, status: "single", pensionDollars: 0, interestDollars: 40_000 };
+    expect(partYearExclusions({ ...base, earned: { partnership: 3_000 } }, 6).grossIncome).toBe(0);
+    expect(partYearExclusions({ ...base, earned: { partnership: 4_000 } }, 6)).toEqual({ pension: 0, other: 0, grossIncome: 2_200_000 });
+  });
+
+  it("matches Worksheet E for part-year residents across years, statuses, months, and entire-year tiers", () => {
+    runProperty<Household & { months: number; earnedDollars: number }>({
+      name: "NJ Worksheet E part-year chart",
+      runs: 200,
+      baseSeed: 0x4e4a_2805,
+      generate: (rng) => {
+        const earnedDollars = rng.pick([0, 1_200, 2_400, 3_600, 12_000]);
+        return {
+          taxYear: rng.pick(YEARS),
+          status: rng.pick(STATUSES),
+          pensionDollars: rng.int(0, 5) * 12_000,
+          interestDollars: rng.int(1, 8) * 12_000,
+          earnedDollars,
+          earned: { [rng.pick(["partnership", "sCorp"] as const)]: earnedDollars },
+          months: rng.pick([3, 6, 9]),
+        };
+      },
+      check: ({ months, earnedDollars, ...household }) => {
+        const chart = WORKSHEET_D_CHART[household.status];
+        const entireYearDollars = household.pensionDollars + household.interestDollars + earnedDollars;
+        const residentCents = (dollars: number) => (dollars / 12) * months * 100;
+        const line20a = residentCents(household.pensionDollars);
+        const line27 = residentCents(entireYearDollars);
+        const tier = entireYearDollars <= 125_000 ? chart.middleTenThousandths : chart.upperTenThousandths;
+        const percentOf = (cents: number) => Math.round((cents * tier) / 10_000);
+        const fixed = entireYearDollars <= 100_000;
+        const maximum = fixed ? residentCents(chart.dollars) : percentOf(line27);
+        const line28a = entireYearDollars > 150_000 ? 0 : fixed ? Math.min(line20a, maximum) : percentOf(line20a);
+        const line28b = entireYearDollars > 150_000 || earnedDollars > 3_000 ? 0 : Math.min(maximum, line27) - line28a;
+        expect(partYearExclusions(household, months)).toEqual({
+          pension: line28a,
+          other: line28b,
+          grossIncome: line27 - line28a - line28b,
+        });
+      },
+    });
   });
 
   it("matches the Worksheet D chart across years, statuses, income tiers, and earned-income mixes", () => {
