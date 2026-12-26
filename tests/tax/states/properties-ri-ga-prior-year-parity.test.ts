@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { mapGa500FieldsPyNr } from "../../../src/export/states/pynr-oh-ga-mi-dc-field-maps.js";
+import { mapRi1040nrFields, RI_1040NR_FIELDS, riAllocatedAmounts } from "../../../src/export/states/pynr-ri-field-map.js";
 import { type FilingStatus, type RoundingMode, TAX_YEARS, type TaxReturnInputDraft, type TaxYear } from "../../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../../src/tax/engine.js";
 import { runProperty } from "../../helpers/property-harness.js";
@@ -247,6 +249,118 @@ describe("GA 2022-2023 Form 500 Line 11b additional $1,300 standard deduction fo
           (pyBaseRow.lines.find((l) => l.line === "Sch 3 10")?.amountCents ?? 0),
       ).toBe(dollars(2_600));
       expect(pyBaseRow.taxableIncomeCents - pyBlindRow.taxableIncomeCents).toBe(dollars(1_300));
+    }
+  });
+});
+
+function readRiMoneyCents(text: Record<string, string>, dollarsField: string): number {
+  const index = dollarsField.lastIndexOf("[0]");
+  const centsField = `${dollarsField.slice(0, index)}-00[0]`;
+  const dollarsText = Number(text[dollarsField] ?? "0");
+  const centsText = Number(text[centsField] ?? "0");
+  return dollarsText < 0 ? dollarsText * 100 - centsText : dollarsText * 100 + centsText;
+}
+
+describe("RI-1040NR and GA Form 500 Schedule 3 export alignment", () => {
+  it("uses 15% for 2022-2023 RI-1040NR EITC and 16% for 2024-2026 across allocation ratios", () => {
+    runProperty({
+      name: "RI-1040NR export EITC rate parity",
+      runs: 50,
+      baseSeed: 0x5249_4e52,
+      generate: (rng) => ({
+        taxYear: rng.pick(TAX_YEARS),
+        ratio: rng.pick([0.25, 0.5, 0.75, 1] as const),
+        wagesCents: rng.cents(14_000, 24_000),
+      }),
+      check: ({ taxYear, ratio, wagesCents }) => {
+        const residency = { state: "RI" as const, residency: "part_year" as const, apportionmentRatio: ratio };
+        const draft: TaxReturnInputDraft = { ...riEitcDraft(taxYear, "cents", wagesCents, 1, true), partYearStates: [residency] };
+        const result = calculateReturn(draft);
+        const stateRow = result.stateReturns?.[0] ?? result.state;
+        const mapped = mapRi1040nrFields(draft, stateRow, result, residency);
+        const fedEic = result.federal.earnedIncomeCreditCents ?? 0;
+        const expectedPct = taxYear <= 2023 ? 15n : 16n;
+        const expectedFullRi = roundPercentOfCents(fedEic, expectedPct, "cents");
+        const expectedAllocRi = Number((BigInt(expectedFullRi) * BigInt(Math.round(ratio * 10_000)) + 5_000n) / 10_000n);
+        expect(readRiMoneyCents(mapped.text, RI_1040NR_FIELDS.schEicRi37)).toBe(expectedFullRi);
+        expect(readRiMoneyCents(mapped.text, RI_1040NR_FIELDS.schEicTotal39)).toBe(expectedAllocRi);
+        expect(readRiMoneyCents(mapped.text, RI_1040NR_FIELDS.eitc17d)).toBe(expectedAllocRi);
+      },
+    });
+
+    const residency = { state: "RI" as const, residency: "nonresident" as const, apportionmentRatio: 0.5 };
+    const draft2023: TaxReturnInputDraft = { ...riEitcDraft(2023, "cents", dollars(18_000), 1, true), partYearStates: [residency] };
+    const base2023 = calculateReturn(draft2023);
+    const patched2023 = { ...base2023, federal: { ...base2023.federal, earnedIncomeCreditCents: dollars(4_000) } };
+    const amounts2023 = riAllocatedAmounts(base2023.stateReturns?.[0] ?? base2023.state, patched2023, residency, 2023);
+    expect(amounts2023.schEicRi37).toBe(dollars(600));
+    expect(amounts2023.schEicTotal39).toBe(dollars(300));
+
+    const draft2024: TaxReturnInputDraft = { ...riEitcDraft(2024, "cents", dollars(18_000), 1, true), partYearStates: [residency] };
+    const base2024 = calculateReturn(draft2024);
+    const patched2024 = { ...base2024, federal: { ...base2024.federal, earnedIncomeCreditCents: dollars(4_000) } };
+    const amounts2024 = riAllocatedAmounts(base2024.stateReturns?.[0] ?? base2024.state, patched2024, residency, 2024);
+    expect(amounts2024.schEicRi37).toBe(dollars(640));
+    expect(amounts2024.schEicTotal39).toBe(dollars(320));
+  });
+
+  it("omits false GA_SCH3_L10_RETIREMENT_TIPS_FOLDED warnings for 2022-2023 blind/65+ standard filers without retirement exclusion", () => {
+    const hasFoldedWarning = (warnings: readonly string[]): boolean =>
+      warnings.some((warning) => warning.includes("GA_SCH3_L10_RETIREMENT_TIPS_FOLDED"));
+
+    for (const taxYear of [2022, 2023] as const) {
+      const residency = { state: "GA" as const, residency: "part_year" as const, apportionmentRatio: 0.5 };
+      const blindSingle = gaDraft(taxYear, "single", dollars(60_000), { primaryAge: 45, primaryBlind: true, partYearStates: [residency] });
+      const blindSingleRes = calculateReturn(blindSingle);
+      const blindSingleMap = mapGa500FieldsPyNr(
+        blindSingle,
+        blindSingleRes.stateReturns?.[0] ?? blindSingleRes.state,
+        blindSingleRes,
+        residency,
+      );
+      expect(hasFoldedWarning(blindSingleMap.warnings)).toBe(false);
+
+      const blindMfj = gaDraft(taxYear, "mfj", dollars(100_000), {
+        primaryAge: 45,
+        spouseAge: 45,
+        primaryBlind: true,
+        spouseBlind: true,
+        partYearStates: [residency],
+      });
+      const blindMfjRes = calculateReturn(blindMfj);
+      const blindMfjMap = mapGa500FieldsPyNr(blindMfj, blindMfjRes.stateReturns?.[0] ?? blindMfjRes.state, blindMfjRes, residency);
+      expect(hasFoldedWarning(blindMfjMap.warnings)).toBe(false);
+
+      const seniorNoIncome = gaDraft(taxYear, "single", 0, { primaryAge: 67, partYearStates: [residency] });
+      const seniorNoIncomeRes = calculateReturn(seniorNoIncome);
+      const seniorNoIncomeMap = mapGa500FieldsPyNr(
+        seniorNoIncome,
+        seniorNoIncomeRes.stateReturns?.[0] ?? seniorNoIncomeRes.state,
+        seniorNoIncomeRes,
+        residency,
+      );
+      expect(hasFoldedWarning(seniorNoIncomeMap.warnings)).toBe(false);
+
+      const seniorWithWages = gaDraft(taxYear, "single", dollars(60_000), { primaryAge: 67, partYearStates: [residency] });
+      const seniorWithWagesRes = calculateReturn(seniorWithWages);
+      const seniorWithWagesMap = mapGa500FieldsPyNr(
+        seniorWithWages,
+        seniorWithWagesRes.stateReturns?.[0] ?? seniorWithWagesRes.state,
+        seniorWithWagesRes,
+        residency,
+      );
+      expect(hasFoldedWarning(seniorWithWagesMap.warnings)).toBe(true);
+
+      const blindMfs = gaDraft(taxYear, "mfs", dollars(60_000), {
+        primaryAge: 45,
+        spouseAge: 70,
+        primaryBlind: true,
+        spouseBlind: true,
+        partYearStates: [residency],
+      });
+      const blindMfsRes = calculateReturn(blindMfs);
+      const blindMfsMap = mapGa500FieldsPyNr(blindMfs, blindMfsRes.stateReturns?.[0] ?? blindMfsRes.state, blindMfsRes, residency);
+      expect(hasFoldedWarning(blindMfsMap.warnings)).toBe(false);
     }
   });
 });
