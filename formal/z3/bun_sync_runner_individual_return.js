@@ -7,6 +7,8 @@ import { run as returnLedger } from "./return_ledger_sync.js";
 import { run as washMatching } from "./wash_matching_sync.js";
 import { run as washIndex } from "./wash_index_sync.js";
 import { run as incomeRouting } from "./income_routing_sync.js";
+import { run as iraContributions } from "./ira_contributions_sync.js";
+import { run as workplaceDeferrals } from "./workplace_deferrals_sync.js";
 import { run as equityReview } from "./equity_review_sync.js";
 import { breakTables } from "./bun_sync_runner_sources.js";
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
@@ -273,6 +275,8 @@ const EVALUATORS = {
   estimatedTaxPenalty: (c) => underDateBudget(() => ESTIMATED_TAX_KINDS[c.kind](c)),
   retirementIncome: (c) => RETIREMENT_KINDS[c.kind](c),
   kiddieTax: (c) => KIDDIE_TAX_KINDS[c.kind](c),
+  iraContributions,
+  workplaceDeferrals,
 };
 
 export function runIndividualReturnSync(extraForms) {

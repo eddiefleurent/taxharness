@@ -9,7 +9,6 @@ const FSA = "src/tax/federal-state-allocations.ts";
 
 const UNDEF_GT_ZERO = "undefined > 0 evaluates false identically to 0 > 0";
 const SAME_LEN = "parallel array index is guaranteed in-bounds, so the ?? 0 fallback never executes";
-const LINE_UNDEF = "math.line(undefined) returns 0 identically to math.line(0)";
 const ZERO_MUL = "when the numerator factor is 0, rational multiplication and rounding still return 0";
 const ZERO_ALLOC = "deductionCents * grossForeignIncomeCents is 0 whenever either factor is 0, and effectiveGrossIncomeCents >= grossForeignIncomeCents";
 const ZERO_LIM = "regularTaxCents * cappedForeignIncomeCents is 0 whenever either factor is 0, and adjustedWorldwideTaxableIncomeCents >= cappedForeignIncomeCents";
@@ -97,22 +96,12 @@ export const EQUIVALENT_MUTANTS_FEDERAL_FORMS: Readonly<Record<string, Equivalen
     mathEntry("fallback iraInput literal is never read by resolveForm2555MagiContext (which reads input.iraDeduction directly)"),
   [`${IRA}|calculateIraDeduction|foreignHousingExclusionOrDeductionCents: 0,|0->1#1`]:
     mathEntry("fallback iraInput literal is never read by resolveForm2555MagiContext (which reads input.iraDeduction directly)"),
-  [`${IRA}|calculateIraDeduction|line(comp.spouseExcludedForeignEarnedIncomeCents ?? 0),|comp.spouseExcludedForeignEarnedIncomeCents ?? 0->comp.spouseExcludedForeignEarnedIncomeCents#1`]:
-    mathEntry(LINE_UNDEF),
   [`${IRA}|calculateIraDeduction|: 0;|0->1#1`]:
     mathEntry("spouseOwnComp is only read when allowsSpousalIra is true; when false, combinedCompensationCents and spouseCompCap ignore it"),
   [`${IRA}|calculateIraDeduction|: 0;|0->1#2`]:
     mathEntry("spouseTotalContrib is only read inside if (allowsSpousalIra)"),
   [`${IRA}|calculateIraDeduction|let spouseCompCap = 0;|0->1#1`]:
     mathEntry("spouseCompCap is overwritten inside if (allowsSpousalIra) and only read inside if (allowsSpousalIra && ...)"),
-  [`${IRA}|calculateIraDeduction|? Math.max(0, sumSafeCents([combinedCompensationCents, -Math.min(spouseTotalContrib, spouseStatutory, spouseOwnComp)]))|0->1#1`]:
-    mathEntry("when primaryOwnComp < spouseOwnComp, combinedCompensationCents - min(..., spouseOwnComp) >= primaryOwnComp >= 0 and > 0 unless both are 0 (impossible under strict <)"),
-  [`${IRA}|calculateIraDeduction|? Math.max(0, sumSafeCents([combinedCompensationCents, -Math.min(primaryTotalContrib, primaryStatutory, primaryOwnComp)]))|0->1#1`]:
-    mathEntry("when spouseOwnComp < primaryOwnComp, combinedCompensationCents - min(..., primaryOwnComp) >= spouseOwnComp >= 0 and > 0 unless both are 0 (impossible under strict <)"),
-  [`${IRA}|calculateIraDeduction|line(comp.primarySeRetirementDeductionCents ?? 0) > 0 |||comp.primarySeRetirementDeductionCents ?? 0->comp.primarySeRetirementDeductionCents#1`]:
-    mathEntry(LINE_UNDEF),
-  [`${IRA}|calculateIraDeduction|line(iraInput.primary?.seRetirementDeductionCents ?? 0) > 0,|iraInput.primary?.seRetirementDeductionCents ?? 0->iraInput.primary?.seRetirementDeductionCents#1`]:
-    mathEntry(LINE_UNDEF),
   [`${IRA}|calculateIraDeduction|math.applyRationalRate(spouse?.traditionalExcessContributionCents ?? 0, 3n, 50n),|0->1#1`]:
     mathEntry("applyRationalRate(1, 3n, 50n) rounds to 0 identically to applyRationalRate(0, 3n, 50n)"),
   [`${IRA}|calculateIraDeduction|math.applyRationalRate(spouse?.rothExcessContributionCents ?? 0, 3n, 50n),|0->1#1`]:
