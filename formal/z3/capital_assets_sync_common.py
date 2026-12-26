@@ -56,6 +56,11 @@ def own_ids(rows: list[dict]) -> list[dict]:
     return out
 
 
+def economic_loss(row: dict) -> int:
+    added = row.get("esppOrdinaryIncomeCents", 0) + row.get("washBasisAdjustmentCents", 0)
+    return row["costBasisCents"] + added - row.get("basisReductionCents", 0) - row["proceedsCents"]
+
+
 def date_parts(raw: str | None) -> tuple[int, int, int] | None:
     """Split a calendar-valid ISO date, or return None when the engine must treat it as undated."""
     match = _ISO.fullmatch(raw.strip()) if raw else None

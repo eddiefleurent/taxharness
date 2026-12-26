@@ -2,6 +2,7 @@
 
 from z3 import If, Ints, Not
 
+from capital_assets_sync_common import own_ids
 from common import expect_counterexample, prove
 
 
@@ -41,3 +42,19 @@ def shared_id_chain_rows(lot):
             rows += [(sales, buys), (sales[:1], buys), (sales, buys[:1])]
     rows.append(([lot("a"), lot("a", "B", 1, 80, 3, -500), lot("a", "C", 60, 90, 2, -300)], []))
     return rows
+
+
+def shared_id_rows(lot):
+    ledger = [(sales, buys, {"chain": False}) for sales, buys in shared_purchase_id_rows(lot)]
+    return ledger + [(sales, buys, {"ledger": False}) for sales, buys in shared_id_chain_rows(lot)]
+
+
+def with_own_ids(case, matched):
+    sales, buys = own_ids(case["lots"]), own_ids(case["buys"])
+    found = matched({**case, "lots": sales, "buys": buys})
+    if sales == case["lots"] and buys == case["buys"]:
+        return found
+    if case["ledger"]:
+        return {**found, "direct": matched(case)["direct"]}
+    reused = [kept and given == own for kept, given, own in zip(found["reused"], case["lots"], sales, strict=True)]
+    return {**found, "raw": found["raw"] and sales == case["lots"], "reused": reused}
