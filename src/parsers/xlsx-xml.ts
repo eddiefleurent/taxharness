@@ -13,7 +13,8 @@ export function decodeXmlText(text: string): string {
         const code = name[1] === "x" || name[1] === "X" ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10);
         return Number.isInteger(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
       }
-      return XML_ENTITIES[name.toLowerCase()] ?? whole;
+      const key = name.toLowerCase();
+      return Object.hasOwn(XML_ENTITIES, key) ? (XML_ENTITIES[key] ?? whole) : whole;
     })
     .replace(/_x([0-9A-F]{4})_/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
 }
@@ -358,6 +359,17 @@ export class RichTextCollector {
     if (local === "t") this.inT = false;
     else if (local === "rPh" && this.rPhDepth > 0) this.rPhDepth--;
   }
+}
+
+export function createXmlDecoder() {
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  return (bytes?: Uint8Array, stream = false): string => {
+    try {
+      return decoder.decode(bytes, { stream });
+    } catch {
+      throw new WorkbookError("Invalid UTF-8 in .xlsx XML");
+    }
+  };
 }
 
 export function cellRef(ref: string): [number, number] | undefined {
