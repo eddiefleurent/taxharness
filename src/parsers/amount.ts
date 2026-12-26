@@ -11,7 +11,9 @@ export function parseMoneyCents(raw: string, roundFractionalCents = false): numb
     throw new Error("Invalid dollar amount");
   }
   const [, leadingSign, currencySign, whole = "", fraction = ""] = match;
-  const trimmedFraction = fraction.replace(/0+$/, "");
+  let end = fraction.length;
+  while (end > 0 && fraction.charCodeAt(end - 1) === 48) end--;
+  const trimmedFraction = fraction.slice(0, end);
   if (trimmedFraction.length > 2 && !roundFractionalCents) throw new Error("Expected whole cents");
   const wholeDigits = whole.replace(/,/g, "");
   const fracCents = trimmedFraction.slice(0, 2).padEnd(2, "0");
