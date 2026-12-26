@@ -36,8 +36,12 @@ export function evaluateTraderMtm(lots: readonly CapitalLot[], traderMtm: Trader
   const explicitAdjustments = traderMtm?.adjustments ?? [];
   const hasElection = traderMtm?.hasSection475Election === true || mtmLots.length > 0;
 
-  if (!hasElection && explicitAdjustments.length === 0) {
-    return { nonMtmLots: [...lots], result: undefined, warnings: [] };
+  if (!hasElection) {
+    const unconfirmed: EngineWarning = {
+      code: "SECTION_475F_ELECTION_NOT_CONFIRMED",
+      message: `Left out ${explicitAdjustments.length} section 475(f) mark-to-market ${explicitAdjustments.length === 1 ? "entry" : "entries"} because no section 475(f) election is marked. Without the election, trades are capital gains and losses: mark the election if it was made on time, or enter the trades as capital lots.`,
+    };
+    return { nonMtmLots: [...lots], result: undefined, warnings: explicitAdjustments.length > 0 ? [unconfirmed] : [] };
   }
 
   const entries: TraderMtmEntryResult[] = [

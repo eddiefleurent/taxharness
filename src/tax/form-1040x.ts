@@ -133,8 +133,8 @@ function stateChanges(
     const rows = diffStateLines(old.lines, next.lines);
     const taxChangeCents = sumSafeCents([next.totalTaxCents, -old.totalTaxCents]);
     const netChangeCents = sumSafeCents([next.refundCents, -next.amountOwedCents, -old.refundCents, old.amountOwedCents]);
-    const priorPaidCents = statePayments?.[code]?.paidCents ?? 0;
-    const priorOverpaymentCents = statePayments?.[code]?.overpaymentCents ?? 0;
+    const priorPaidCents = roundForSettlement(statePayments?.[code]?.paidCents ?? 0, corrected.roundingMode);
+    const priorOverpaymentCents = roundForSettlement(statePayments?.[code]?.overpaymentCents ?? 0, corrected.roundingMode);
     const correctedPaymentsCents = sumSafeCents([next.totalTaxCents, next.refundCents, -next.amountOwedCents]);
     const netPaymentsCents = sumSafeCents([correctedPaymentsCents, priorPaidCents, -priorOverpaymentCents]);
     const net = sumSafeCents([netPaymentsCents, -next.totalTaxCents]);

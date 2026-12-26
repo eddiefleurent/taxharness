@@ -28,7 +28,24 @@ export interface Form5329FormBreakdown {
   penaltyCents: number;
   exceptionCode?: Form5329ExceptionCode;
   disasterDeferredIncomeCents: number;
-  disasterExcessTaxableCents?: number;
+}
+
+export interface DisasterShare {
+  form: Form1099R;
+  taxableCents: number;
+  outsideIncomeCents: number;
+  paidCents: number;
+  costCents: number;
+  early: boolean;
+  qualifiedCents: number;
+}
+
+export interface Form5329DisasterLine {
+  paidCents: number;
+  qualifiedCents: number;
+  qualifiedTaxableCents: number;
+  excessTaxableCents: number;
+  deferredCents: number;
 }
 
 export interface Form5329IncomeExclusions {
@@ -50,6 +67,7 @@ export interface Form5329PartOneOwnerResult {
   disasterDeferredIraIncomeCents: number;
   disasterDistributionCents: number;
   byFormId: Record<string, Form5329FormBreakdown>;
+  disasterLines: Form5329DisasterLine[];
 }
 
 export interface Form5329PartNineOwnerResult {

@@ -4,7 +4,13 @@ import type { LineMath } from "./core/line-math.js";
 import { formatUsd, sumSafeCents } from "./core/money.js";
 import type { Form5329YearParams } from "./core/params.js";
 import type { Form1099R, Form5329ExceptionCode } from "./core/schemas.js";
-import type { Form5329FormBreakdown, Form5329IncomeExclusions, Form5329PartOneOwnerResult } from "./form-5329-types.js";
+import type {
+  DisasterShare,
+  Form5329DisasterLine,
+  Form5329FormBreakdown,
+  Form5329IncomeExclusions,
+  Form5329PartOneOwnerResult,
+} from "./form-5329-types.js";
 import {
   type Form8606Result,
   isCoveredTraditionalDistribution,
@@ -30,6 +36,7 @@ export function evaluateOwnerPartOne(
   const excludedParts: number[] = [];
   const usedCodes = new Set<Form5329ExceptionCode>();
   const byFormId: Record<string, Form5329FormBreakdown> = {};
+  const disasterLines: Form5329DisasterLine[] = [];
   let hasUncodedException = false;
   let disasterDeferredIncomeCents = 0;
   let disasterDeferredIraIncomeCents = 0;
@@ -74,6 +81,11 @@ export function evaluateOwnerPartOne(
   const taxableForForm = (form: Form1099R): number =>
     Math.max(0, sumSafeCents([reportedTaxableForForm(form), -(exclusions?.excludedByForm.get(form) ?? 0)]));
   let iraIncomeLeftCents = exclusions?.iraIncomeAfterQcdCents;
+  const qualifiedDisasterIncome = ({ form, taxableCents, paidCents, costCents, qualifiedCents }: DisasterShare): number => {
+    if (!isIraDistribution(form)) return Math.max(0, sumSafeCents([qualifiedCents, -costCents]));
+    if (!form8606 || !isCoveredTraditionalDistribution(form)) return Math.min(taxableCents, qualifiedCents);
+    return paidCents > 0 ? applyRationalRate(taxableCents, BigInt(qualifiedCents), BigInt(paidCents)) : 0;
+  };
 
   const preallocatedExclusion = new Map<number, number>();
   const allocateDeterministic = (
@@ -137,14 +149,37 @@ export function evaluateOwnerPartOne(
     );
   }
 
-  let hasDisasterElectOut = false;
-  let hasDisasterSpread = false;
-  for (const form of ownerForms) {
+  const disasterShares = new Map<number, DisasterShare>();
+  for (const [index, form] of ownerForms.entries()) {
     if (form.isRothConversion || !form.qualifiedDisasterRecoveryDistribution) continue;
-    if (form.electOutOfThreeYearDisasterSpread) hasDisasterElectOut = true;
-    else hasDisasterSpread = true;
+    let taxableCents = taxableForForm(form);
+    if (isIraDistribution(form) && iraIncomeLeftCents !== undefined) {
+      taxableCents = Math.min(taxableCents, iraIncomeLeftCents);
+      iraIncomeLeftCents = sumSafeCents([iraIncomeLeftCents, -taxableCents]);
+    }
+    const outsideIncomeCents = sumSafeCents([reportedTaxableForForm(form), -taxableCents]);
+    const paidCents = sumSafeCents([line(nonRollover1099RGrossCents(form)), -outsideIncomeCents]);
+    const early = isEarlyDistribution(form, recipientAge);
+    const costCents = sumSafeCents([paidCents, -taxableCents]);
+    disasterShares.set(index, { form, taxableCents, outsideIncomeCents, paidCents, costCents, early, qualifiedCents: paidCents });
   }
-  if (hasDisasterElectOut && hasDisasterSpread) {
+  const leastCostFirst = [...disasterShares.values()].sort(
+    (a, b) =>
+      a.costCents - b.costCents ||
+      b.paidCents - a.paidCents ||
+      Number(b.early) - Number(a.early) ||
+      Number(b.form.box7DistributionCode.startsWith("S")) - Number(a.form.box7DistributionCode.startsWith("S")),
+  );
+  for (const share of leastCostFirst) {
+    const key = share.form.disasterId ?? "default";
+    const usedThisYear = disasterUsedByKey.get(key) ?? 0;
+    const used = sumSafeCents([line(share.form.priorDisasterExclusionUsedCents ?? 0), usedThisYear]);
+    share.qualifiedCents = Math.min(share.qualifiedCents, Math.max(0, sumSafeCents([yearParams.disasterPerEventCapCents, -used])));
+    disasterUsedByKey.set(key, sumSafeCents([usedThisYear, share.qualifiedCents]));
+  }
+
+  const hasDisasterElectOut = leastCostFirst.some(({ form }) => form.electOutOfThreeYearDisasterSpread);
+  if (hasDisasterElectOut && leastCostFirst.some(({ form }) => !form.electOutOfThreeYearDisasterSpread)) {
     warnings.push({
       code: "FORM_5329_DISASTER_MIXED_ELECT_OUT",
       message: `${ownerPrefix}: mixed 3-year disaster spread elections across Form 1099-R records were unified to elect out across all qualified disaster distributions on Form 8915-F.`,
@@ -159,22 +194,14 @@ export function evaluateOwnerPartOne(
     const isIra = isIraDistribution(form);
     const early = isEarlyDistribution(form, recipientAge);
 
-    if (form.qualifiedDisasterRecoveryDistribution) {
-      let formTaxable = taxableForForm(form);
-      if (isIra && iraIncomeLeftCents !== undefined) {
-        formTaxable = Math.min(formTaxable, iraIncomeLeftCents);
-        iraIncomeLeftCents = sumSafeCents([iraIncomeLeftCents, -formTaxable]);
-      }
-      const key = form.disasterId ?? "default";
-      const priorUsed = line(form.priorDisasterExclusionUsedCents ?? 0);
-      const alreadyUsed = disasterUsedByKey.get(key) ?? 0;
-      const remaining = Math.max(0, sumSafeCents([yearParams.disasterPerEventCapCents, -priorUsed, -alreadyUsed]));
-      const eligible = Math.min(formTaxable, remaining);
-      disasterUsedByKey.set(key, sumSafeCents([alreadyUsed, eligible]));
+    const share = disasterShares.get(formIndex);
+    if (share) {
+      const { taxableCents: formTaxable, outsideIncomeCents, paidCents, qualifiedCents } = share;
+      const eligible = qualifiedDisasterIncome(share);
       let formDeferred = 0;
-      if (eligible > 0) {
-        disasterDistributionCents = sumSafeCents([disasterDistributionCents, eligible]);
-        if (!hasDisasterElectOut) {
+      if (qualifiedCents > 0) {
+        disasterDistributionCents = sumSafeCents([disasterDistributionCents, qualifiedCents]);
+        if (eligible > 0 && !hasDisasterElectOut) {
           const currentYearTaxable = applyRationalRate(eligible, 1n, 3n);
           formDeferred = sumSafeCents([eligible, -currentYearTaxable]);
           disasterDeferredIncomeCents = sumSafeCents([disasterDeferredIncomeCents, formDeferred]);
@@ -186,7 +213,7 @@ export function evaluateOwnerPartOne(
         }
         warnings.push({
           code: "FORM_5329_DISASTER_FORM_8915F",
-          message: `${ownerPrefix} (${form.payer}): qualified disaster recovery distribution of ${formatUsd(eligible)} is reported on Form 8915-F, not Form 5329 line 2.`,
+          message: `${ownerPrefix} (${form.payer}): qualified disaster recovery distribution of ${formatUsd(qualifiedCents)} is reported on Form 8915-F, not Form 5329 line 2.`,
         });
       }
       const excessTaxable = Math.max(0, sumSafeCents([formTaxable, -eligible]));
@@ -196,21 +223,26 @@ export function evaluateOwnerPartOne(
         (isSimple ? simpleParts : tenParts).push(subjectToTax);
         byFormId[form.id] = {
           formId: form.id,
-          earlyTaxableCents: reportedTaxableForForm(form),
+          earlyTaxableCents: sumSafeCents([formTaxable, outsideIncomeCents]),
           excludedCents: eligible,
           subjectToTaxCents: subjectToTax,
           penaltyCents: formPenalty,
           disasterDeferredIncomeCents: formDeferred,
-          disasterExcessTaxableCents: excessTaxable,
         };
       }
+      disasterLines.push({
+        paidCents: sumSafeCents([paidCents, outsideIncomeCents]),
+        qualifiedCents,
+        qualifiedTaxableCents: eligible,
+        excessTaxableCents: excessTaxable,
+        deferredCents: formDeferred,
+      });
       continue;
     }
 
     if (!early) continue;
     const formTaxable = taxableForForm(form);
     let excluded = 0;
-    const formDeferred = 0;
     const code = form.earlyDistributionExceptionCode;
 
     if (code) {
@@ -331,7 +363,7 @@ export function evaluateOwnerPartOne(
       subjectToTaxCents: subjectToTax,
       penaltyCents: formPenalty,
       ...(code && excluded > 0 ? { exceptionCode: code } : {}),
-      disasterDeferredIncomeCents: formDeferred,
+      disasterDeferredIncomeCents: 0,
     };
   }
 
@@ -361,5 +393,6 @@ export function evaluateOwnerPartOne(
     disasterDeferredIraIncomeCents,
     disasterDistributionCents,
     byFormId,
+    disasterLines,
   };
 }

@@ -15,19 +15,22 @@ def public_safety_402l_model(
     mode: str,
     mutant: str | None = None,
 ) -> dict:
-    """IRC 402(l): up to $3,000 per eligible retired public safety officer per year."""
+    """IRC 402(l): up to $3,000 per eligible officer per year, from governmental plans and never an IRA."""
     rem_p = IntVal(IRC_402L_ANNUAL_CAP_CENTS)
     rem_s = IntVal(IRC_402L_ANNUAL_CAP_CENTS)
     prim_total = IntVal(0)
     spouse_total = IntVal(0)
     per_form = []
-    for is_spouse, retired, raw_prem, raw_base in forms:
+    ineligible = IntVal(0)
+    for is_spouse, retired, raw_prem, raw_base, is_ira in forms:
         owner_ok = BoolVal(True) if mutant == "ignore_spouse_gate" else Or(Not(is_spouse), includes_spouse_wages)
         prem = _line_nonneg(raw_prem, mode)
         base = _line_nonneg(raw_base, mode)
         rem = rem_p if mutant == "shared_cap" else If(is_spouse, rem_s, rem_p)
         raw_excl = _min2(rem, _min2(prem, base))
-        active = And(owner_ok, retired, prem > 0, raw_excl > 0)
+        plan = BoolVal(True) if mutant == "ira_eligible" else Not(is_ira)
+        active = And(owner_ok, retired, plan, prem > 0, raw_excl > 0)
+        ineligible = ineligible + If(And(owner_ok, retired, is_ira), prem, IntVal(0))
         excl = If(active, raw_excl, IntVal(0))
         per_form.append(excl)
         if mutant == "shared_cap":
@@ -43,6 +46,7 @@ def public_safety_402l_model(
         "spouseExcludedCents": spouse_total,
         "totalExcludedCents": total,
         "hasResult": total > 0,
+        "ineligibleIraPremiumsCents": ineligible,
         "perForm": per_form,
     }
 
@@ -85,10 +89,11 @@ def clergy_tax_model(
 def prove_occupation_rules_sync() -> None:
     p1, b1, p2, b2 = Ints("occ_p1 occ_b1 occ_p2 occ_b2")
     sp1, sp2, ret1, ret2, inc_sp = Bool("occ_sp1"), Bool("occ_sp2"), Bool("occ_ret1"), Bool("occ_ret2"), Bool("occ_inc_sp")
+    ira1, ira2 = Bool("occ_ira1"), Bool("occ_ira2")
     dom_402 = [p1 >= 0, b1 >= 0, p2 >= 0, b2 >= 0]
 
     for mode in ROUNDING_MODES:
-        forms = [(sp1, ret1, p1, b1), (sp2, ret2, p2, b2)]
+        forms = [(sp1, ret1, p1, b1, ira1), (sp2, ret2, p2, b2, ira2)]
 
         def law_402(mutant, m_mode=mode, m_forms=forms):
             r = public_safety_402l_model(m_forms, inc_sp, m_mode, mutant)
@@ -98,13 +103,14 @@ def prove_occupation_rules_sync() -> None:
             nonneg = And(r["primaryExcludedCents"] >= 0, r["spouseExcludedCents"] >= 0)
             sp_gate = Implies(Not(inc_sp), r["spouseExcludedCents"] == 0)
             independent = Implies(
-                And(Not(sp1), sp2, ret1, ret2, inc_sp, p1 >= IRC_402L_ANNUAL_CAP_CENTS, b1 >= IRC_402L_ANNUAL_CAP_CENTS, p2 >= IRC_402L_ANNUAL_CAP_CENTS, b2 >= IRC_402L_ANNUAL_CAP_CENTS),
+                And(Not(sp1), sp2, ret1, ret2, Not(ira1), Not(ira2), inc_sp, p1 >= IRC_402L_ANNUAL_CAP_CENTS, b1 >= IRC_402L_ANNUAL_CAP_CENTS, p2 >= IRC_402L_ANNUAL_CAP_CENTS, b2 >= IRC_402L_ANNUAL_CAP_CENTS),
                 r["totalExcludedCents"] == 2 * IRC_402L_ANNUAL_CAP_CENTS,
             )
-            return And(p_cap, s_cap, conserve, nonneg, sp_gate, independent)
+            plans_only = Implies(And(ira1, ira2), r["totalExcludedCents"] == 0)
+            return And(p_cap, s_cap, conserve, nonneg, sp_gate, independent, plans_only)
 
         prove(f"occupation_rules 402l {mode}", [*dom_402, Not(law_402(None))])
-        for mut in ("shared_cap", "ignore_spouse_gate"):
+        for mut in ("shared_cap", "ignore_spouse_gate", "ira_eligible"):
             expect_counterexample(f"occupation_rules 402l {mode} {mut}", [*dom_402, Not(law_402(mut))])
 
     allow, exp, fmv = Ints("clergy_allow clergy_exp clergy_fmv")
@@ -157,6 +163,13 @@ def occupation_rules_sync_cases() -> list[dict]:
             {"kind": "402l", "mode": mode, "includesSpouseWages": False, "forms": [
                 {"id": "s-only", "owner": "spouse", "retired": True, "premiums": 100_000, "base": 100_000},
             ]},
+            *[{"kind": "402l", "mode": mode, "includesSpouseWages": joint, "forms": [
+                {"id": "same", "owner": "primary", "retired": True, "premiums": 100_050, "base": 500_000, "ira": ira},
+                {"id": "same", "owner": "primary", "retired": True, "premiums": 1, "base": 500_000, "code": code},
+                {"id": "same", "owner": "spouse", "retired": True, "premiums": 90_050, "base": 500_000, "conversion": ira},
+                {"id": "none", "owner": "primary", "retired": True, "premiums": 0, "base": 500_000, "ira": True},
+                {"id": "none", "owner": "primary", "retired": False, "premiums": 70_000, "base": 500_000, "ira": True},
+            ]} for joint in (True, False) for ira in (True, False) for code in ("7", "S")],
             {"kind": "clergy", "mode": mode, "includesSpouseWages": True, "input": None},
             {"kind": "clergy", "mode": mode, "includesSpouseWages": True, "input": {"owner": "primary", "housingAllowanceCents": 0, "form4361Approved": False}},
             {"kind": "clergy", "mode": mode, "includesSpouseWages": True, "input": {"owner": "primary", "housingAllowanceCents": 0, "form4361Approved": True}},
@@ -168,20 +181,28 @@ def occupation_rules_sync_cases() -> list[dict]:
     return cases
 
 
+def is_ira_row(form: dict) -> bool:
+    return form.get("ira", False) or form.get("conversion", False) or form.get("code") == "S"
+
+
 def occupation_rules_sync_expected(case: dict) -> dict:
     mode = case["mode"]
     inc_sp = BoolVal(case["includesSpouseWages"])
     if case["kind"] == "402l":
         forms = [
-            (BoolVal(f["owner"] == "spouse"), BoolVal(f["retired"]), IntVal(f["premiums"] or 0), IntVal(f["base"]))
+            (BoolVal(f["owner"] == "spouse"), BoolVal(f["retired"]), IntVal(f["premiums"] or 0), IntVal(f["base"]), BoolVal(is_ira_row(f)))
             for f in case["forms"]
         ]
         m = public_safety_402l_model(forms, inc_sp, mode)
         vals = concrete_values({k: v for k, v in m.items() if k != "perForm"})
         per_form = [concrete_values({"v": expr})["v"] for expr in m["perForm"]]
-        excluded_by_id = {f["id"]: v for f, v in zip(case["forms"], per_form, strict=True) if v > 0}
+        excluded_by_id: dict[str, int] = {}
+        for form, excluded in zip(case["forms"], per_form, strict=True):
+            if excluded > 0:
+                excluded_by_id[form["id"]] = excluded_by_id.get(form["id"], 0) + excluded
+        ineligible = vals["ineligibleIraPremiumsCents"] or -1
         if not vals["hasResult"]:
-            return {"result": None, "warningCents": -1}
+            return {"result": None, "warningCents": -1, "ineligibleCents": ineligible}
         return {
             "result": {
                 "primaryExcludedCents": vals["primaryExcludedCents"],
@@ -190,6 +211,7 @@ def occupation_rules_sync_expected(case: dict) -> dict:
                 "excludedByFormId": excluded_by_id,
             },
             "warningCents": vals["totalExcludedCents"],
+            "ineligibleCents": ineligible,
         }
     inp = case["input"]
     if inp is None:

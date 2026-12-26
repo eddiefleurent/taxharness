@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-import re
-
 from z3 import And, If, Ints, IntVal, Not
 
 from common import ROUNDING_MODES, _line_nonneg, _max0, _min2, _round_nonneg, concrete_cents
+from form_1099r_facts import (
+    NON_PENALTY_CODES, NON_TRADITIONAL_CODES, any_ira, is_covered, is_early, net_gross, omitted_box2a_is_zero, parse_box7_codes,
+)
 
 FORM_5329_PARAMS: dict[int, dict[str, int | bool]] = {
     2022: {"homebuyer": 1_000_000, "birth": 500_000, "disaster": 2_200_000, "domestic": 0, "emergency": 0, "ltc": 0, "rmdAge": 72, "rmdStdNum": 1, "rmdStdDen": 2, "rmdRedNum": 1, "rmdRedDen": 2, "rmdRedAvail": False},
@@ -68,37 +69,20 @@ def _rate_val(x: int, num: int, den: int, mode: str) -> int:
     return concrete_cents({"v": _round_nonneg(IntVal(x) * num, den, mode)})["v"]
 
 
-_NON_PENALTY_CODES = frozenset({"2", "3", "4", "7", "8", "G", "H", "N", "P", "Q", "R"})
-_NON_TRADITIONAL_CODES = frozenset({"4", "8", "G", "H", "J", "N", "P", "Q", "R", "T"})
-_ROLLOVER_CODES, _EXCESS_RETURN_CODES = frozenset("GHNR"), frozenset("8P")
-_LABELED_BOX7_RE = re.compile(r"^([A-Z0-9](?:(?:\s*[,/-]\s*|\s+)?[A-Z0-9])?)\s*(?:\(|[-–—:]\s+)")
+def share_disaster_limit(forms: list[dict], paid: dict[int, int], taxable_of, limit: int, age: int | None, mode: str) -> dict[int, int]:
+    """One $22,000 limit per disaster, given first to the payments with the least after-tax money, so entry order never matters."""
+    def rank(idx: int) -> tuple[int, int, int]:
+        rate = (25 if forms[idx]["box7DistributionCode"].startswith("S") else 10) if is_early(forms[idx], age) else 0
+        return paid[idx] - taxable_of(forms[idx]), -paid[idx], -rate
 
-
-def _parse_box7_codes(raw: str) -> tuple[str, ...]:
-    trimmed = raw.strip().upper()
-    compact = re.sub(r"[\s,/-]+", "", trimmed)
-    if re.fullmatch(r"[A-Z0-9]{1,2}", compact):
-        return tuple(compact)
-    m = _LABELED_BOX7_RE.match(trimmed)
-    prefix = re.sub(r"[\s,/-]+", "", m.group(1)) if m else ""
-    return tuple(prefix) if re.fullmatch(r"[A-Z0-9]{1,2}", prefix) else ()
-
-
-def _omitted_box2a_is_zero(codes: tuple[str, ...], is_ira: bool) -> bool:
-    return bool(_ROLLOVER_CODES & set(codes)) or bool(_EXCESS_RETURN_CODES & set(codes)) and (is_ira or bool(set("BJQT") & set(codes)))
-
-
-def _is_early(form: dict, age: int | None) -> bool:
-    if form.get("isRothConversion"):
-        return False
-    if age is not None and age >= 61:
-        return False
-    codes = _parse_box7_codes(form["box7DistributionCode"])
-    if any(c in _NON_PENALTY_CODES for c in codes):
-        return False
-    if "1" in codes or "S" in codes:
-        return True
-    return bool(form.get("recipientUnderAge59Half"))
+    used: dict[str, int] = {}
+    shares = {}
+    for idx in sorted(paid, key=rank):
+        key = forms[idx].get("disasterId") or "default"
+        room = max(0, limit - _line_val(forms[idx].get("priorDisasterExclusionUsedCents", 0), mode) - used.get(key, 0))
+        shares[idx] = min(paid[idx], room)
+        used[key] = used.get(key, 0) + shares[idx]
+    return shares
 
 
 def evaluate_owner_part1_concrete(
@@ -107,31 +91,27 @@ def evaluate_owner_part1_concrete(
     yp = FORM_5329_PARAMS[year]
 
     def form_taxable(f: dict) -> int:
-        box7 = f["box7DistributionCode"]
-        codes = _parse_box7_codes(box7)
-        is_ira = bool(f.get("iraSepSimple")) or bool(f.get("isRothConversion")) or box7.startswith("S")
-        covered = is_ira and not f.get("isRothConversion") and not any(c in _NON_TRADITIONAL_CODES for c in codes)
-        net_gross = max(0, int(f["box1GrossDistributionCents"]) - int(f.get("rolloverCents", 0)))
-        if form8606 is not None and covered:
+        codes, is_ira, gross = parse_box7_codes(f["box7DistributionCode"]), any_ira(f), net_gross(f)
+        if form8606 is not None and is_covered(f):
             tot = int(form8606["traditionalIraDistributionsCents"])
             if tot <= 0:
                 return 0
-            clamped = min(net_gross, tot)
+            clamped = min(gross, tot)
             return _rate_val(int(form8606["taxableTraditionalIraDistributionsCents"]), clamped, tot, mode)
         raw = (
-            min(int(f["box2aTaxableAmountCents"]), net_gross)
+            min(int(f["box2aTaxableAmountCents"]), gross)
             if f.get("box2aTaxableAmountCents") is not None
-            else (0 if _omitted_box2a_is_zero(codes, is_ira) else net_gross)
+            else (0 if omitted_box2a_is_zero(codes, is_ira) else gross)
         )
         return _line_val(raw, mode)
 
     hb_prior = 0
     ba_children = 0
     for f in forms:
-        if f.get("isRothConversion") or f.get("qualifiedDisasterRecoveryDistribution") or not _is_early(f, age):
+        if f.get("isRothConversion") or f.get("qualifiedDisasterRecoveryDistribution") or not is_early(f, age):
             continue
         code = f.get("earlyDistributionExceptionCode")
-        if code == "09" and f.get("iraSepSimple"):
+        if code == "09" and any_ira(f):
             hb_prior = max(hb_prior, _line_val(f.get("priorHomebuyerExclusionUsedCents", 0), mode))
         if code == "19":
             ba_children = max(ba_children, f.get("birthOrAdoptionChildCount", 1))
@@ -141,11 +121,11 @@ def evaluate_owner_part1_concrete(
     def alloc_det(target: str, total_cap: int, per_cap, req_ira: bool) -> None:
         cands = []
         for idx, f in enumerate(forms):
-            if f.get("isRothConversion") or f.get("qualifiedDisasterRecoveryDistribution") or not _is_early(f, age):
+            if f.get("isRothConversion") or f.get("qualifiedDisasterRecoveryDistribution") or not is_early(f, age):
                 continue
             if f.get("earlyDistributionExceptionCode") != target:
                 continue
-            if req_ira and not f.get("iraSepSimple"):
+            if req_ira and not any_ira(f):
                 continue
             taxable = form_taxable(f)
             elig = min(taxable, per_cap(f, taxable))
@@ -176,7 +156,10 @@ def evaluate_owner_part1_concrete(
     disaster_def = 0
     disaster_def_ira = 0
     disaster_dist = 0
-    disaster_used: dict[str, int] = {}
+    disaster_lines: list[dict[str, int]] = []
+    disaster = [idx for idx, f in enumerate(forms) if f.get("qualifiedDisasterRecoveryDistribution") and not f.get("isRothConversion")]
+    disaster_paid = {idx: _line_val(net_gross(forms[idx]), mode) - forms[idx].get("outsideIncomeCents", 0) for idx in disaster}
+    within_limit = share_disaster_limit(forms, disaster_paid, form_taxable, int(yp["disaster"]), age, mode)
     emg_used = 0
     emg_count = 0
     ltc_used = 0
@@ -199,21 +182,22 @@ def evaluate_owner_part1_concrete(
         if f.get("isRothConversion"):
             continue
         is_simple = f["box7DistributionCode"].startswith("S")
-        is_ira = bool(f.get("iraSepSimple"))
-        early = _is_early(f, age)
+        is_ira = any_ira(f)
+        early = is_early(f, age)
         taxable = form_taxable(f)
 
         if f.get("qualifiedDisasterRecoveryDistribution"):
-            key = f.get("disasterId") or "default"
-            prior_d = _line_val(f.get("priorDisasterExclusionUsedCents", 0), mode)
-            already = disaster_used.get(key, 0)
-            rem = max(0, int(yp["disaster"]) - prior_d - already)
-            elig = min(taxable, rem)
-            disaster_used[key] = already + elig
+            paid, qualified = disaster_paid[idx], within_limit[idx]
+            if form8606 is not None and is_covered(f):
+                elig = _rate_val(taxable, qualified, paid, mode) if paid else 0
+            elif any_ira(f):
+                elig = min(taxable, qualified)
+            else:
+                elig = max(0, qualified - (paid - taxable))
             form_def = 0
-            if elig > 0:
-                disaster_dist += elig
-                if not has_disaster_elect_out:
+            if qualified > 0:
+                disaster_dist += qualified
+                if elig > 0 and not has_disaster_elect_out:
                     cur = _rate_val(elig, 1, 3, mode)
                     form_def = elig - cur
                     disaster_def += form_def
@@ -226,6 +210,10 @@ def evaluate_owner_part1_concrete(
             if elig > 0 or subj > 0:
                 (simple_parts if is_simple else ten_parts).append(subj)
                 by_form_id[f["id"]] = {"excludedCents": elig, "penaltyCents": fpen, "exceptionCode": None, "disasterDeferredIncomeCents": form_def}
+            disaster_lines.append({
+                "paidCents": paid + f.get("outsideIncomeCents", 0), "qualifiedCents": qualified, "qualifiedTaxableCents": elig,
+                "excessTaxableCents": taxable - elig, "deferredCents": form_def,
+            })
             continue
 
         if not early:
@@ -313,7 +301,7 @@ def evaluate_owner_part1_concrete(
         "line3SubjectToTaxCents": line3, "line4AdditionalTaxCents": line4, "tenPercentBaseCents": ten_base,
         "twentyFivePercentBaseCents": simple_base, "hasActivity": line1 > 0 or line4 > 0,
         "disasterDeferredIncomeCents": disaster_def, "disasterDeferredIraIncomeCents": disaster_def_ira,
-        "disasterDistributionCents": disaster_dist, "byFormId": by_form_id,
+        "disasterDistributionCents": disaster_dist, "byFormId": by_form_id, "disasterLines": disaster_lines,
         "warningCodes": warnings, "warningLabels": ["1099-R"] * len(warnings),
     }
 
@@ -384,10 +372,10 @@ def prove_form_5329_part1(prove, expect_counterexample) -> None:
         )
 
     for is_ira, code in [(i, c) for i in (True, False) for c in ("N", "R", "8", "P", "18", "81", "1P", "P1", "J8", "JP", "B8", "BP", "2 (EARLY)", "G (ROLLOVER)", "J8 (EXCESS)")]:
-        tokens = _parse_box7_codes(code)
-        exempt_multi = any(c in _NON_PENALTY_CODES for c in tokens)
-        non_trad = any(c in _NON_TRADITIONAL_CODES for c in tokens)
-        default_zero = _omitted_box2a_is_zero(tokens, is_ira)
+        tokens = parse_box7_codes(code)
+        exempt_multi = any(c in NON_PENALTY_CODES for c in tokens)
+        non_trad = any(c in NON_TRADITIONAL_CODES for c in tokens)
+        default_zero = omitted_box2a_is_zero(tokens, is_ira)
         b2 = IntVal(0) if default_zero else _min2(tx, g)
         for mode in ROUNDING_MODES:
             pen_ok = IntVal(0) if exempt_multi else _round_nonneg(_line_nonneg(b2, mode), 10, mode)

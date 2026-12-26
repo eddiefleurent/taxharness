@@ -156,6 +156,7 @@ export function runLossAmendment(extraForms) {
           },
         ]),
       ),
+      disasterLines: res.disasterLines,
       warningCodes: warnings.map((w) => w.code),
       warningLabels: warnings.map((w) => warningLabel(w.message)),
     };

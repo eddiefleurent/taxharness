@@ -126,7 +126,7 @@ def income_rows():
         for paid in (0, 100_049, 250_050, 300_000, 900_000):
             premiums = {**OFFICER, "publicSafetyHealthInsurancePremiumsCents": paid}
             rows += [
-                row([plan("officer", 250_050, **premiums, **extra), plan("their-officer", 400_050, **premiums, **extra, **SPOUSE)], joint=joint, mode=mode)
+                row([held("ira", 250_050, **premiums, **extra), plan("officer", 250_050, **premiums, **extra), plan("their-officer", 400_050, **premiums, **extra, **SPOUSE)], joint=joint, mode=mode)
                 for joint in (True, False) for extra in ({}, DISASTER, {"earlyDistributionExceptionCode": "02"})
             ]
             same = [plan("same", 400_000, **premiums), plan("same", 500_000), plan("same", 200_050, **premiums), plan("same", 350_000, **SPOUSE)]
@@ -137,10 +137,32 @@ def income_rows():
                 plan("work", 100_000, "7", **DISASTER), held("their-first", 700_000, "7", **DISASTER, **SPOUSE), held("their-cash", 100_000, "7", **SPOUSE),
             ]
             rows += [row(gifts, joint=joint, mode=mode, ages=(75, 75), qcd=given) for joint in (True, False)]
+        for paid, taxed in ((3_000_050, 2_000_050), (2_200_000, 1_000_000), (2_200_100, 1_000_000), (2_199_950, 1), (5_000_000, 2_800_000), (5_000_000, 2_799_900), (5_000_000, 5_000_000), (400_000, 0)):
+            payment = {"box1GrossDistributionCents": paid, "box2aTaxableAmountCents": taxed, "disasterId": "p", **DISASTER}
+            again = held("again", 700_000, disasterId="p", **DISASTER)
+            rows += [row([{**maker("paid", paid), **payment}, again], mode=mode, ages=(40, 40)) for maker in (plan, held)]
+            officer = {**OFFICER, "publicSafetyHealthInsurancePremiumsCents": 250_050}
+            rows += [row([{**plan("paid", paid), **payment, **officer}, again], mode=mode, ages=(40, 40))]
+            for basis_cents in (0, 1_000_050):
+                entry = {"nondeductibleBasisCents": basis_cents, "priorBasisCents": 0, "yearEndTraditionalIraValueCents": 0, "traditionalIraDistributionsCents": 0, "rothConversionCents": 0}
+                covered = [held("covered", paid, disasterId="p", **DISASTER), again, held("rolled", paid, disasterId="p", rolloverCents=paid, **DISASTER)]
+                rows += [row(covered, form8606=entry, mode=mode, ages=(40, 40)), row(covered[2:] + covered[1:2], form8606=entry, mode=mode, ages=(40, 40))]
+        for code, other in (("1", "S"), ("S", "1"), ("1", "7"), ("7", "1")):
+            pair = [plan("one", 2_000_000, code, **DISASTER), plan("two", 2_000_000, other, **DISASTER)]
+            mixed = [
+                plan("costly", 3_000_000, code, box2aTaxableAmountCents=1_000_000, **DISASTER), plan("small", 500_000, other, **DISASTER),
+                plan("large", 900_000, code, box2aTaxableAmountCents=899_900, **DISASTER), plan("other", 900_000, other, box2aTaxableAmountCents=800_000, disasterId="o", **DISASTER),
+            ]
+            rows += [row(forms, mode=mode, ages=ages) for forms in (pair, mixed, mixed[::-1], mixed[:2], mixed[1:3]) for ages in ((40, 40), (60, 60))]
+        spent = {"box2aTaxableAmountCents": 800_000, "disasterId": "s", **DISASTER}
+        rows += [
+            row([plan("spent", 3_000_000, **spent), *more], mode=mode, ages=(40, 40))
+            for more in ([], [held("more", 400_000, **DISASTER)], [plan("late", 400_000, disasterId="s", **DISASTER)], [held("prior", 500_000, disasterId="q", priorDisasterExclusionUsedCents=2_200_000, **DISASTER)])
+        ]
     small = held("small", 1, **DISASTER, electOutOfThreeYearDisasterSpread=True)
     basis = {"nondeductibleBasisCents": 200_000, "priorBasisCents": 0, "yearEndTraditionalIraValueCents": 1_000_000, "traditionalIraDistributionsCents": 0, "rothConversionCents": 0}
     return [
-        *rows, row([small]), row([{**small, **SPOUSE}], joint=True), row([{**small, **SPOUSE}]), row([held("two", 2, **DISASTER)]),
+        *rows, row([small]), row([small], form8606={**basis, "nondeductibleBasisCents": 0}), row([{**small, **SPOUSE}], joint=True), row([{**small, **SPOUSE}]), row([held("two", 2, **DISASTER)]),
         *(row([held("basis", 600_000, code, **extra)], form8606=basis, ages=(40, 40)) for code in ("1", "S") for extra in ({}, DISASTER)),
     ]
 

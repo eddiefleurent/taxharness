@@ -67,6 +67,7 @@ export const CERTIFIED_SIDECAR_RUNNERS: readonly CertifiedSidecarSpec[] = [
 ] as const;
 export const CERTIFIED_SIDECAR_IDS: ReadonlySet<string> = new Set(CERTIFIED_SIDECAR_RUNNERS.map((spec) => spec.id));
 const ORACLE_TASKS = ["minimal_drop_and_bun_check", ...CERTIFIED_SIDECAR_RUNNERS.map((spec) => spec.z3Task)].join(",");
+const PRISTINE_CERTIFICATION_TIMEOUT_MS = 600_000;
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 export function run(command: string, args: string[], cwd: string, input = "", env: NodeJS.ProcessEnv = process.env, timeoutMs = 120_000): Promise<ProcResult> {
@@ -225,7 +226,7 @@ export async function certify(python: string, dir: string, scratch: string): Pro
     const capturePath = sidecarPaths[spec.id];
     if (capturePath !== undefined) env[spec.captureEnvVar] = capturePath;
   }
-  const result = await run(python, [path.join(dir, "formal/z3/check-tax.py"), "--only", ORACLE_TASKS], dir, "", env);
+  const result = await run(python, [path.join(dir, "formal/z3/check-tax.py"), "--only", ORACLE_TASKS], dir, "", env, PRISTINE_CERTIFICATION_TIMEOUT_MS);
   const allSidecarsPresent = Object.values(sidecarPaths).every((filePath) => existsSync(filePath));
   if (result.code !== 0 || !result.stdout.includes("RESULT ok") || !existsSync(replayPath) || !allSidecarsPresent) {
     throw new Error(`pristine Z3 replay did not certify (exit ${result.code}):\n${result.stdout.slice(-2000)}${result.stderr.slice(-2000)}`);

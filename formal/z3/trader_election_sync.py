@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from z3 import And, If, Implies, IntVal, Ints, Not, Sum
+from z3 import And, Bool, BoolVal, If, Implies, IntVal, Ints, Not, Or, Sum
 
 from common import ROUNDING_MODES, _line_nonneg, concrete_values, expect_counterexample, prove
 
@@ -26,7 +26,28 @@ def ordinary_result(positions, mode, **mutation):
     return {"totalProceedsCents": received, "totalCostBasisCents": cost, "netOrdinaryGainLossCents": gain, "form4797Part2Line10Cents": gain}
 
 
+def elected(marked, stated):
+    """IRC 475(f)(3): marks are ordinary only with an election, stated or shown by marked lots."""
+    return Or(stated, marked > 0)
+
+
+def recognized(marked, stated, gain, *, assume_election=False):
+    return If(Or(assume_election, elected(marked, stated)), gain, IntVal(0))
+
+
+def prove_election():
+    marked, gain = Ints("te_marked te_gain")
+    stated = Bool("te_stated")
+    prove("year-end marks change ordinary income only with an election", [
+        marked >= 0, Not(Implies(recognized(marked, stated, gain) != 0, Or(stated, marked > 0))),
+    ])
+    expect_counterexample("a loss deducted with no election", [
+        marked == 0, Not(stated), recognized(marked, stated, gain, assume_election=True) < 0,
+    ])
+
+
 def proof():
+    prove_election()
     first, first_cost, second, second_cost = Ints("te_first te_first_cost te_second te_second_cost")
     amounts = [value >= 0 for value in (first, first_cost, second, second_cost)]
     both = [(first, first_cost), (second, second_cost)]
@@ -66,7 +87,7 @@ def cases():
     elections = [
         None, {"hasSection475Election": False, "adjustments": []}, {"hasSection475Election": True},
         {"hasSection475Election": True, "electionDate": "2025-03-15", "adjustments": marks},
-        {"hasSection475Election": False, "adjustments": marks[:1]}, {"hasSection475Election": True, "adjustments": partial},
+        {"hasSection475Election": False, "adjustments": marks[:1]}, {"hasSection475Election": False, "adjustments": marks}, {"hasSection475Election": True, "adjustments": partial},
     ]
     lots = [[], plain, marked, [*plain, *marked], marked[:1], [acquired, sold], plain[:1]]
     return [
@@ -86,8 +107,9 @@ def expected(case):
     marked = [held for held in case["lots"] if held.get("isMarkToMarket")]
     kept = [held for held in case["lots"] if held not in marked]
     positions = [*marked, *election.get("adjustments", [])]
-    if not positions and not election.get("hasSection475Election"):
-        return {"nonMtmLots": kept, "warnings": []}
+    if not concrete_values({"v": elected(IntVal(len(marked)), BoolVal(election.get("hasSection475Election", False)))})["v"]:
+        left_out = len(positions)
+        return {"nonMtmLots": kept, "warnings": [{"code": "SECTION_475F_ELECTION_NOT_CONFIRMED", "cents": [], "entries": f"{left_out} {'entry' if left_out == 1 else 'entries'}"}] if left_out else []}
     totals = concrete_values(ordinary_result([(IntVal(p["proceedsCents"]), IntVal(p["costBasisCents"])) for p in positions], mode))
     return {
         "nonMtmLots": kept,

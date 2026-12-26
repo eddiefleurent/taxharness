@@ -279,6 +279,7 @@ export const Z3_TARGET_MANIFEST: Readonly<Record<string, Z3TargetManifestEntry>>
   "formal/z3/form_2555.py": ["src/tax/form-2555.ts"],
   "formal/z3/form_4137_8919_sync.py": ["src/tax/form-4137-8919.ts"],
   "formal/z3/form_5329.py": FORM_5329_TARGETS,
+  "formal/z3/form_1099r_facts.py": FORM_5329_TARGETS,
   "formal/z3/form_5329_part1.py": FORM_5329_TARGETS,
   "formal/z3/retirement_excise_sync.js": targetSet(LINE_AND_PARAMS, FORM_5329_TARGETS),
   "formal/z3/retirement_excise_sync.py": FORM_5329_TARGETS,

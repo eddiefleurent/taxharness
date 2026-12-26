@@ -30,6 +30,7 @@ function emptyPartOne(): Form5329PartOneOwnerResult {
     disasterDeferredIraIncomeCents: 0,
     disasterDistributionCents: 0,
     byFormId: {},
+    disasterLines: [],
   };
 }
 
