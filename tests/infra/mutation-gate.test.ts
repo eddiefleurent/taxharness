@@ -144,7 +144,12 @@ describe("mutation gate target selection", () => {
 
     const washChains = selectTargetsForChangedFiles(["formal/z3/wash_sale_chains.py"], MUTATION_TARGETS, graph);
     expect(washChains.reason).toBe("diff-scoped targets");
-    expect(washChains.targets.map((t) => t.rel)).toEqual(["src/tax/capital-lot-context.ts"]);
+    expect(washChains.targets.map((t) => t.rel).sort()).toEqual([
+      "src/tax/capital-lot-context.ts",
+      "src/tax/wash-sale-chains.ts",
+      "src/tax/wash-sale-holdings.ts",
+      "src/tax/wash-sale-ledger.ts",
+    ]);
 
     const washRollover = selectTargetsForChangedFiles(["formal/z3/wash_sale_rollover.py"], MUTATION_TARGETS, graph);
     expect(washRollover.reason).toBe("diff-scoped targets");
