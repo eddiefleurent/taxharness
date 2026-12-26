@@ -3,7 +3,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runStdioServer } from "../mcp/server.js";
-import { applySecurityHeaders, decodePathname, isLoopbackUrl, localApiGuard, localHostGuard } from "../security/index.js";
+import { applySecurityHeaders, decodePathname, localApiGuard, localHostGuard } from "../security/index.js";
 import { defaultWorkspaceRoot } from "../workspace/store.js";
 import { createApp } from "./app.js";
 import { buildIdentity, readDistBuild, readServerSourceStamp } from "./build.js";
@@ -114,12 +114,16 @@ export function parseLocalServerArgs(
   const portSource = portFlag !== undefined ? "--port" : env.TAXHARNESS_PORT !== undefined ? "TAXHARNESS_PORT" : "PORT";
   const portRaw = portFlag ?? envPort;
   const port = portRaw === undefined ? DEFAULT_PORT : parsePort(portRaw, portSource);
-  const host = (hostFlag ?? DEFAULT_HOST).trim();
+  return { port, host: loopbackHost(hostFlag ?? DEFAULT_HOST), help: false, version: false, packageRoot };
+}
+
+function loopbackHost(raw: string): string {
+  const host = raw.trim().toLowerCase();
   if (host.length === 0) throw new CliUsageError("Invalid --host: expected a non-empty hostname or address.");
-  if (/[/?#@\\\s]/.test(host) || !isLoopbackUrl(`http://${host.includes(":") && !host.startsWith("[") ? `[${host}]` : host}`)) {
+  if (!["127.0.0.1", "localhost", "::1", "[::1]"].includes(host)) {
     throw new CliUsageError(`Invalid --host ${JSON.stringify(host)}: only loopback hosts (127.0.0.1, localhost, ::1) are allowed.`);
   }
-  return { port, host: host.replace(/^\[|\]$/g, ""), help: false, version: false, packageRoot };
+  return host.replace(/^\[|\]$/g, "");
 }
 
 export function formatCliVersion(packageRoot: string): string {
@@ -210,9 +214,16 @@ const MIME: Record<string, string> = {
   ".xml": "application/xml; charset=utf-8",
 };
 
-declare const Bun: { serve(options: { hostname: string; port: number; fetch(req: Request): Promise<Response> | Response }): unknown };
+interface Listener {
+  hostname: string;
+  port: number;
+  stop(closeActiveConnections?: boolean): Promise<void>;
+}
 
-function startServer(config: LocalServerConfig): void {
+declare const Bun: { serve(options: { hostname: string; port: number; fetch(req: Request): Promise<Response> | Response }): Listener };
+
+export function startServer(config: LocalServerConfig): Listener | undefined {
+  const host = loopbackHost(config.host);
   const repoRoot = config.packageRoot;
   const distDir = resolve(repoRoot, "dist");
   const serverSourceDir = resolve(repoRoot, "src");
@@ -222,12 +233,13 @@ function startServer(config: LocalServerConfig): void {
   }
   const app = createApp();
   const hubRoot = defaultWorkspaceRoot();
+  let listener: Listener;
   try {
-    Bun.serve({
-      hostname: config.host,
+    listener = Bun.serve({
+      hostname: host === "localhost" ? DEFAULT_HOST : host,
       port: config.port,
       async fetch(req: Request) {
-        const blockedHost = localHostGuard(req, config.port);
+        const blockedHost = localHostGuard(req, listener.port);
         if (blockedHost) return applySecurityHeaders(blockedHost, req);
         const url = new URL(req.url);
         const pathname = decodePathname(url.pathname);
@@ -255,7 +267,7 @@ function startServer(config: LocalServerConfig): void {
         }
         if (pathname === "/api" || pathname.startsWith("/api/") || pathname === "/mcp" || pathname.startsWith("/mcp/")) {
           if (pathname === "/api" || pathname.startsWith("/api/")) {
-            const blocked = localApiGuard(req, config.port);
+            const blocked = localApiGuard(req, listener.port);
             if (blocked) return applySecurityHeaders(blocked, req);
           }
           return app.fetch(req, {
@@ -297,8 +309,9 @@ function startServer(config: LocalServerConfig): void {
     throw error;
   }
   process.stdout.write(
-    `TaxHarness local server running at http://${config.host.includes(":") ? `[${config.host}]` : config.host}:${config.port}\n`,
+    `TaxHarness local server running at http://${config.host.includes(":") ? `[${config.host}]` : config.host}:${listener.port}\n`,
   );
+  return listener;
 }
 
 if (import.meta.main) {

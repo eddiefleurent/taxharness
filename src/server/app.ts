@@ -1,4 +1,5 @@
 import { type Context, Hono } from "hono";
+import { matchedRoutes } from "hono/route";
 import type { AmendmentStateTemplateKey, ExtractionReview, OfficialIrsFormKey, OfficialStateTemplateKey } from "../export/index.js";
 import { evaluateExportReadiness, extractionReviewReadiness } from "../export/index.js";
 import { mcpRoutes } from "../mcp/core/http.js";
@@ -54,9 +55,31 @@ export function createApp() {
   });
   app.use("*", securityHeaders);
   app.onError(genericErrorHandler);
+  app.use("*", async (c, next) => {
+    const site = c.req.header("sec-fetch-site");
+    if (site !== undefined && site !== "same-origin" && site !== "none") return c.json({ error: "forbidden" }, 403);
+    await next();
+    return;
+  });
   app.use("/api/*", async (c, next) => {
     const blocked = c.req.raw.headers.get("host") === null ? null : localApiGuard(c.req.raw);
     if (blocked) return blocked;
+    const host = c.req.header("host");
+    const origin = c.req.header("origin");
+    if (origin !== undefined && origin !== new URL(host ? `http://${host}` : c.req.url).origin) {
+      return c.json({ error: "local_origin_forbidden" }, 403);
+    }
+    if ((c.req.method === "POST" || c.req.method === "PATCH") && matchedRoutes(c).some((route) => route.method === c.req.method)) {
+      const expected =
+        c.req.path === "/api/ingest"
+          ? "multipart/form-data"
+          : c.req.path === "/api/hub/workpaper/verify"
+            ? "application/zip"
+            : "application/json";
+      if (c.req.header("content-type")?.split(";")[0]?.trim().toLowerCase() !== expected) {
+        return c.json({ error: "unsupported_media_type" }, 415);
+      }
+    }
     await next();
     return;
   });
