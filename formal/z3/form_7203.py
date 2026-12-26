@@ -86,7 +86,7 @@ def allocate_losses(totals, stock_available, debt_available, *, cumulative: bool
 def form_7203_model(
     begin, contrib, increase_total, dist, nonded, other_dec, totals, loans, *,
     elect: bool = False, cumulative: bool = True, cap_restoration: bool = True, distributions_first: bool = True,
-    repaid_first: bool = True, ctx: Contracts | None = None,
+    repaid_first: bool = True, prioritize_zero_gain: bool = False, ctx: Contracts | None = None,
 ):
     line5 = begin + contrib + increase_total
     gain = _max0(dist - line5)
@@ -94,13 +94,17 @@ def form_7203_model(
     loss_total = _sum(totals)
     net_increase = increase_total - dist - nonded - loss_total
     reductions = [If(direct, _max0(bal - basis), IntVal(0)) for direct, bal, _add, _rep, basis in loans]
+    priorities = [
+        (rep > 0) if prioritize_zero_gain else (nontaxable_repayment(rep, basis + add, bal + add, ctx) < rep)
+        for _direct, bal, add, rep, basis in loans
+    ]
     available = _max0(net_increase)
     if cap_restoration:
         if repaid_first:
-            repaid_reds = [If(rep > 0, r, IntVal(0)) for (_direct, _bal, _add, rep, _basis), r in zip(loans, reductions, strict=True)]
+            repaid_reds = [If(prio, r, IntVal(0)) for prio, r in zip(priorities, reductions, strict=True)]
             repaid_rest = pro_rata_shares(available, repaid_reds, cumulative=cumulative, ctx=ctx)
             rem_inc = available - _sum(repaid_rest)
-            unrepaid_reds = [If(rep > 0, IntVal(0), r) for (_direct, _bal, _add, rep, _basis), r in zip(loans, reductions, strict=True)]
+            unrepaid_reds = [If(prio, IntVal(0), r) for prio, r in zip(priorities, reductions, strict=True)]
             unrepaid_rest = pro_rata_shares(rem_inc, unrepaid_reds, cumulative=cumulative, ctx=ctx)
             restoration = [a + b for a, b in zip(repaid_rest, unrepaid_rest, strict=True)]
         else:
@@ -135,9 +139,9 @@ def form_7203_model(
     gain34 = [_max0(s["rep"] - s["nontax"]) for s in staged]
     return {
         "line5": line5, "gain": gain, "line7": line7, "line10": line10, "line11": line11, "line12": line12, "line15": line15,
-        "netIncrease": net_increase, "stockForLosses": stock_for_losses, "restoration": restoration, "line24": [s["before"] for s in staged],
-        "balance": [s["balance"] for s in staged], "nontax": [s["nontax"] for s in staged], "line29": line29, "line31": line31,
-        "gain34": gain34, "fromStock": from_stock, "fromDebt": from_debt, "carry": carry, "nondedCarry": nonded_carry,
+        "netIncrease": net_increase, "stockForLosses": stock_for_losses, "priority": priorities, "restoration": restoration,
+        "line24": [s["before"] for s in staged], "balance": [s["balance"] for s in staged], "nontax": [s["nontax"] for s in staged],
+        "line29": line29, "line31": line31, "gain34": gain34, "fromStock": from_stock, "fromDebt": from_debt, "carry": carry, "nondedCarry": nonded_carry,
     }
 
 
@@ -304,16 +308,16 @@ def prove_form_7203(prove, expect_counterexample) -> None:
     two = form_7203_model(begin, contrib, inc, dist, nonded, other, [l1, l2], two_loans, ctx=tctx)
     red1, red2 = bal - basis, bal2 - basis2
     prove(
-        "Treas. Reg. 1.1367-2(c)(2) restores repaid debt before unrepaid debt and eliminates repayment gain when net increase covers it",
+        "Treas. Reg. 1.1367-2(c)(2) restores gain-bearing repaid debt first and eliminates its repayment gain when net increase covers it",
         [
             two_dom,
             *tctx.constraints,
             Not(
                 And(
                     two["restoration"][0] + two["restoration"][1] == _min(_max0(two["netIncrease"]), red1 + red2),
-                    two["restoration"][0] == _min(_max0(two["netIncrease"]), red1),
-                    Implies(two["netIncrease"] <= red1, two["restoration"][1] == 0),
-                    Implies(two["netIncrease"] >= red1, two["gain34"][0] == 0),
+                    Implies(two["priority"][0], two["restoration"][0] == _min(_max0(two["netIncrease"]), red1)),
+                    Implies(And(two["priority"][0], two["netIncrease"] <= red1), two["restoration"][1] == 0),
+                    Implies(And(two["priority"][0], two["netIncrease"] >= red1), two["gain34"][0] == 0),
                 )
             ),
         ],
@@ -323,6 +327,12 @@ def prove_form_7203(prove, expect_counterexample) -> None:
     expect_counterexample(
         "Form 7203 mutant that ignores repaid-debt priority leaves taxable repayment gain despite sufficient net increase",
         [two_dom, *nctx.constraints, naive["netIncrease"] >= red1, naive["gain34"][0] > 0],
+    )
+    zctx = Contracts("f72z")
+    over = form_7203_model(begin, contrib, inc, dist, nonded, other, [l1, l2], two_loans, prioritize_zero_gain=True, ctx=zctx)
+    expect_counterexample(
+        "Form 7203 mutant that prioritizes a zero-gain repayment steers all restoration away from an equal unrepaid note",
+        [two_dom, *tctx.constraints, *zctx.constraints, Not(two["priority"][0]), red1 == red2, two["netIncrease"] == red1, red1 > 0, over["restoration"][1] == 0, two["restoration"][1] > 0],
     )
     pb, pc, up, down, pinc, pdist, pnd = Ints("pbBegin pbContrib pbUp pbDown pbInc pbDist pbNonded")
     pdom = And(*[And(x >= 0, x <= bound) for x in (pb, pc, up, down, pinc, pdist, pnd, l1, l2)])

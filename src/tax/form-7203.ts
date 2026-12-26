@@ -160,11 +160,16 @@ export function calculateForm7203(input: SCorpBasisInput): Form7203Result {
   const priorReduction = loansIn.map((l) =>
     l.direct ? Math.max(0, sumSafeCents([l.loan.beginningBalanceCents, -l.loan.beginningDebtBasisCents])) : 0,
   );
+  const priorityLoan = loansIn.map((l) => {
+    const balance = sumSafeCents([l.loan.beginningBalanceCents, l.loan.additionalLoansCents]);
+    const basisBefore = sumSafeCents([l.loan.beginningDebtBasisCents, l.loan.additionalLoansCents]);
+    return nontaxableRepayment(l.loan.repaymentCents, basisBefore, balance) < l.loan.repaymentCents;
+  });
   const availableIncrease = Math.max(0, netIncreaseCents);
-  const repaidReduction = zip(loansIn, priorReduction).map(([l, red]) => (l.loan.repaymentCents > 0 ? red : 0));
+  const repaidReduction = zip(priorityLoan, priorReduction).map(([priority, red]) => (priority ? red : 0));
   const repaidRestoration = proRataShares(availableIncrease, repaidReduction);
   const remainingIncrease = sumSafeCents([availableIncrease, -sumSafeCents(repaidRestoration)]);
-  const unrepaidReduction = zip(loansIn, priorReduction).map(([l, red]) => (l.loan.repaymentCents > 0 ? 0 : red));
+  const unrepaidReduction = zip(priorityLoan, priorReduction).map(([priority, red]) => (priority ? 0 : red));
   const unrepaidRestoration = proRataShares(remainingIncrease, unrepaidReduction);
   const restoration = zip(repaidRestoration, unrepaidRestoration).map(([a, b]) => sumSafeCents([a, b]));
   const line12 = sumSafeCents(restoration);
