@@ -1,6 +1,6 @@
 import { RECORD_KINDS, type RecordKind } from "../../pipeline/return-merge.js";
 import type { PageAuditRecord, PdfSource, RecordSources } from "../../pipeline/types.js";
-import type { WarningTarget } from "../../tax/core/engine-warning.js";
+import type { EngineWarning, WarningTarget } from "../../tax/core/engine-warning.js";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import { type FilingReadiness, warningReadinessPolicy } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
@@ -174,14 +174,14 @@ export function buildReviewQueue({
   }
 
   const engine = result ? engineNotices(result) : null;
-  const warningTargets = new Map<string, WarningTarget | undefined>();
+  const firstWarnings = new Map<string, EngineWarning>();
   for (const warning of result?.warnings ?? []) {
-    if (!warningTargets.has(warning.code)) warningTargets.set(warning.code, warning.target);
+    if (!firstWarnings.has(warning.code)) firstWarnings.set(warning.code, warning);
   }
   if (engine) {
     for (const notice of engine.blocking) {
       blockingCodes.add(notice.code);
-      const anchor = warningAnchor(notice.code, input, notice.target) ?? "review-section-manual";
+      const anchor = warningAnchor(notice.code, input, notice.target, notice.message) ?? "review-section-manual";
       const sources = resolveQueueSources(records, anchor, input, notice.target);
       items.push({
         id: notice.key,
@@ -200,7 +200,9 @@ export function buildReviewQueue({
     for (const reason of readiness.reasons) {
       if (blockingCodes.has(reason.code)) continue;
       blockingCodes.add(reason.code);
-      const anchor = warningAnchor(reason.code, input, warningTargets.get(reason.code)) ?? "review-section-manual";
+      const anchor =
+        warningAnchor(reason.code, input, firstWarnings.get(reason.code)?.target, firstWarnings.get(reason.code)?.message) ??
+        "review-section-manual";
       const sources = resolveQueueSources(records, anchor, input);
       items.push({
         id: `readiness-${reason.code}`,
@@ -221,7 +223,7 @@ export function buildReviewQueue({
   if (engine) {
     for (const notice of engine.advisory) {
       if (blockingCodes.has(notice.code) || confirmedCodes.has(notice.code)) continue;
-      const anchor = warningAnchor(notice.code, input, notice.target) ?? "review-section-manual";
+      const anchor = warningAnchor(notice.code, input, notice.target, notice.message) ?? "review-section-manual";
       const sources = resolveQueueSources(records, anchor, input, notice.target);
       items.push({
         id: notice.key,
@@ -285,7 +287,9 @@ export function buildReviewQueue({
   if (readiness) {
     for (const step of readiness.manualSteps) {
       if (blockingCodes.has(step.code)) continue;
-      const anchor = warningAnchor(step.code, input, warningTargets.get(step.code)) ?? "review-section-manual";
+      const anchor =
+        warningAnchor(step.code, input, firstWarnings.get(step.code)?.target, firstWarnings.get(step.code)?.message) ??
+        "review-section-manual";
       const sources = resolveQueueSources(records, anchor, input);
       items.push({
         id: `manual-${step.code}`,

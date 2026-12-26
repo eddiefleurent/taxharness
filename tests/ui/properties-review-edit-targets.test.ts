@@ -5,8 +5,10 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import { filingReadiness } from "../../src/tax/filing-readiness.js";
 import { flushPendingCommits } from "../../src/ui/draft/use-debounced-commit.js";
 import { parseReturnJson, QuickEditInspector } from "../../src/ui/review/QuickEditInspector.js";
+import { buildReviewQueue } from "../../src/ui/review/review-queue.js";
 import { jumpToAnchor, warningAnchor } from "../../src/ui/shared/review-targets.js";
 
 const GLOBAL_KEYS = ["window", "document", "HTMLElement", "HTMLDetailsElement", "CustomEvent", "IS_REACT_ACT_ENVIRONMENT"] as const;
@@ -55,10 +57,20 @@ function dispose() {
 
 afterEach(dispose);
 
-function jumpForWarning(input: TaxReturnInputDraft, code: string): HTMLElement {
-  const warning = calculateReturn(input).warnings.find((entry) => entry.code === code);
+function jumpForWarning(input: TaxReturnInputDraft, code: string, about = ""): HTMLElement {
+  const warning = calculateReturn(input).warnings.find((entry) => entry.code === code && entry.message.includes(about));
   expect(warning?.code).toBe(code);
-  const anchor = warningAnchor(code, input, warning?.target);
+  return jumpTo(warningAnchor(code, input, warning?.target, warning?.message));
+}
+
+function queuedAnchor(input: TaxReturnInputDraft, code: string): string | undefined {
+  const result = calculateReturn(input);
+  const readiness = filingReadiness(input, result);
+  const queue = buildReviewQueue({ input, result, readiness, openFindings: [], audit: [], importWarnings: [] });
+  return queue.items.find((item) => item.code === code)?.anchor;
+}
+
+function jumpTo(anchor: string | undefined): HTMLElement {
   expect(anchor).toMatch(/^review-/);
   act(() => {
     jumpToAnchor(anchor!);
@@ -168,6 +180,39 @@ describe("Fix field lands where the named field can be edited", () => {
     if (!parsed.ok) return;
     await mount(parsed.input);
     expect(jumpForWarning(parsed.input, "FORM_1099_STATE_MISSING").getAttribute("data-testid")).toBe("json-inspector-text");
+  });
+
+  it("property: each missing-state warning opens its own form, even when an interest slip is also missing one", async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.integer({ min: 1, max: 3 }), fc.integer({ min: 1, max: 900 }), async (position, dollars) => {
+        const interest = Array.from({ length: position }, (_, index) => ({
+          id: `i${index}`,
+          payer: "Bank",
+          box1InterestCents: 900_000,
+          ...(index === position - 1 ? { box17StateWithholdingCents: dollars * 100 } : {}),
+        }));
+        const parsed = parseReturnJson(
+          JSON.stringify({
+            ...BASE,
+            form1099Ints: interest,
+            form1099Rs: [{ id: "r", payer: "Plan", box1GrossDistributionCents: 900_000, stateWithheldCents: 20_000 }],
+          }),
+        );
+        expect(parsed).toMatchObject({ ok: true });
+        if (!parsed.ok) return;
+        const view = await mount(parsed.input);
+        const retirement = jumpForWarning(view.input, "FORM_1099_STATE_MISSING", "1099-R");
+        expect(retirement.getAttribute("data-testid")).toBe("json-inspector-text");
+        jumpTo(queuedAnchor(view.input, "FORM_1099_STATE_MISSING"));
+        expect(document.activeElement?.getAttribute("data-testid")).toBe("json-inspector-text");
+        const card = jumpForWarning(view.input, "FORM_1099_STATE_MISSING", "1099-INT");
+        expect(card.getAttribute("data-testid")).toBe(`slip-form1099Ints-${position - 1}`);
+        expect(document.activeElement).toBe(controlIn(card, "State (2-letter code)"));
+        const fixedRetirement = { ...view.input, form1099Rs: [{ ...view.input.form1099Rs![0]!, state: "NC" }] };
+        expect(queuedAnchor(fixedRetirement, "FORM_1099_STATE_MISSING")).toBe(`review-field-form1099Ints-${position - 1}-state`);
+      }),
+      { numRuns: 3 },
+    );
   });
 
   it("conflicting NY local withholding focuses the JSON inspector holding both amounts", async () => {
