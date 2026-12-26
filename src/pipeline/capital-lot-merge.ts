@@ -70,6 +70,12 @@ function remappedUploadIndex(
   return uploadMap && uploadMap.length > 0 ? (uploadMap[source.uploadIndex] ?? source.uploadIndex + existingFileCount) : undefined;
 }
 
+function pairsAccountNameWithNumber(left: string, right: string): boolean {
+  const isNumber = (value: string) => value.replace(/\D/g, "").length >= 4;
+  const isName = (value: string) => /\p{L}/u.test(value) && !isNumber(value);
+  return (isName(left) && isNumber(right)) || (isName(right) && isNumber(left));
+}
+
 function mergeCapitalLots(
   existing: readonly DraftCapitalLot[],
   incoming: readonly DraftCapitalLot[],
@@ -168,6 +174,7 @@ function mergeCapitalLots(
   let verifiedDropped = 0;
   let maskedKept = 0;
   let unverifiedKept = 0;
+  let renamedKept = 0;
   const keptIncoming: DraftCapitalLot[] = [];
   const skippedRecords: DraftCapitalLot[] = [];
   const skippedKeyOverrides = new WeakMap<object, string>();
@@ -225,21 +232,26 @@ function mergeCapitalLots(
         const incomingBrokerKey = canonicalBrokerKey(parsed.broker);
         const incomingVerified = hasVerifiedLotIdentity(parsed);
         const incomingCorrected = isCorrectedDraftRecord(parsed);
+        const sameSale = (item: AmbiguousCandidate) =>
+          !item.claimed &&
+          item.corrected === incomingCorrected &&
+          item.lot.source === parsed.source &&
+          item.saleKey === saleKey &&
+          (item.lot.owner === undefined || parsed.owner === undefined || item.lot.owner === parsed.owner) &&
+          (item.brokerKey === "" || incomingBrokerKey === "" || item.brokerKey === incomingBrokerKey);
         const candidate = ambiguousCandidates.find(
           (item) =>
-            !item.claimed &&
-            item.corrected === incomingCorrected &&
-            item.lot.source === parsed.source &&
-            item.saleKey === saleKey &&
-            (item.lot.owner === undefined || parsed.owner === undefined || item.lot.owner === parsed.owner) &&
-            (item.brokerKey === "" || incomingBrokerKey === "" || item.brokerKey === incomingBrokerKey) &&
-            !accountsConflict(item.account, incomingAccount) &&
-            (!incomingVerified || !hasVerifiedLotIdentity(item.lot)),
+            sameSale(item) && !accountsConflict(item.account, incomingAccount) && (!incomingVerified || !hasVerifiedLotIdentity(item.lot)),
         );
-        if (candidate) {
-          candidate.claimed = true;
+        const renamed = candidate
+          ? undefined
+          : ambiguousCandidates.find((item) => sameSale(item) && pairsAccountNameWithNumber(item.account, incomingAccount));
+        const overlap = candidate ?? renamed;
+        if (overlap) {
+          overlap.claimed = true;
           warningFilename ??= options.filenameOf?.(record, index) ?? options.filename;
-          if (isMaskedAccountId(parsed.accountId) || isMaskedAccountId(candidate.lot.accountId)) maskedKept += 1;
+          if (renamed) renamedKept += 1;
+          else if (isMaskedAccountId(parsed.accountId) || isMaskedAccountId(overlap.lot.accountId)) maskedKept += 1;
           else unverifiedKept += 1;
         }
       }
@@ -283,6 +295,12 @@ function mergeCapitalLots(
     warnings.push({
       filename,
       message: `${unverifiedKept} lot(s) in ${label} match an earlier lot but have no verified account identifier. TaxHarness kept them because the same account cannot be established. Compare the source files before filing.`,
+    });
+  }
+  if (renamedKept > 0) {
+    warnings.push({
+      filename,
+      message: `${renamedKept} lot(s) in ${label} may duplicate an earlier lot: one copy identifies the account by name and the other by number. TaxHarness kept both because the name ${ambiguousTail}`,
     });
   }
   if (verifiedDropped > 0) {

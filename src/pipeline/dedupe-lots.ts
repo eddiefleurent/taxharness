@@ -58,7 +58,7 @@ export function hasVerifiedAccountId(accountId: string | undefined): boolean {
   const normalized = normalizeAccountId(accountId);
   if (normalized === "" || PLACEHOLDER_ACCOUNT_IDS.has(normalized) || isTokenizedAccountId(normalized) || isMaskedAccountId(normalized))
     return false;
-  const stripped = normalized.replace(/[- \t_.]/g, "");
+  const stripped = normalized.replace(/[^\p{L}\p{N}]/gu, "");
   return stripped !== "" && !/^\d{1,4}$/.test(stripped);
 }
 

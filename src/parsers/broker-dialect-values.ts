@@ -194,6 +194,12 @@ const TOTAL_ROW =
 
 const SUMMARY_RECORD_TYPE = /^(?:total|totals|subtotal|grandtotal|summary)$/;
 export const OPTIONAL_PLACEHOLDER = /^(?:--?|—|–|n\/?a|none|unknown|not available)$/i;
+const UNASSIGNED_ACCOUNT_CELL = /^(?:redacted|missing|unassigned)$/i;
+export function parseAccountIdCell(raw: string): string | undefined {
+  const value = raw.trim();
+  const placeholder = !/[\p{L}\p{N}]/u.test(value) || OPTIONAL_PLACEHOLDER.test(value) || UNASSIGNED_ACCOUNT_CELL.test(value);
+  return placeholder ? undefined : value;
+}
 export function normalizeOptionalPlaceholder(raw: string, column: "box" | "coverage"): string {
   if (column === "coverage" && coveredStatus(raw) !== undefined) return raw;
   return OPTIONAL_PLACEHOLDER.test(raw.trim()) ? "" : raw;
