@@ -10,7 +10,7 @@ import subprocess
 from pathlib import Path
 
 from bun_sync_compare import compare_extra_forms, compare_rows
-from bun_sync_evaluators import build_sync_jobs, eval_sync_chunk
+from bun_sync_evaluators import build_sync_jobs, reuse_sync_chunk
 from bun_sync_payload import build_sync_payload
 from cases import assert_federal_replay_witnesses
 from common import CheckError, ROOT, env_int
@@ -33,11 +33,11 @@ def bun_check(tables: list[dict], witness: dict) -> None:
     if sync_workers == 1:
         proc = _run_engine()
         for job in jobs:
-            kind, chunk_index, values = eval_sync_chunk(job)
+            kind, chunk_index, values = reuse_sync_chunk(job)
             chunk_results.setdefault(kind, {})[chunk_index] = values
     else:
         with concurrent.futures.ProcessPoolExecutor(max_workers=sync_workers) as pool:
-            futures = [pool.submit(eval_sync_chunk, job) for job in jobs]
+            futures = [pool.submit(reuse_sync_chunk, job) for job in jobs]
             proc = _run_engine()
             for future in futures:
                 kind, chunk_index, values = future.result()

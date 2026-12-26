@@ -29,6 +29,8 @@ Z3_SOLVER_PIN = f"z3-solver=={Z3_SOLVER_VERSION}"
 if str(Z3_DIR) not in sys.path:
     sys.path.append(str(Z3_DIR))
 
+import proof_cache  # noqa: E402
+
 
 def z3_pin_ok() -> bool:
     try:
@@ -162,25 +164,25 @@ def _run_proof_task(task: tuple[str, object], floor_ms: int = 0, race_threads: i
         with contextlib.redirect_stdout(buf):
             if name == "federal_conservation":
                 from federal_conservation import prove_conservation
-                prove_conservation()
+                proof_cache.reuse(name, None, prove_conservation)
             elif name in _ZERO_ARG_TASKS:
                 mod_name, fn_name = _ZERO_ARG_TASKS[name]
-                _load_attr(mod_name, fn_name)()
+                proof_cache.reuse(name, None, _load_attr(mod_name, fn_name))
             elif name in _TABLE_ARG_TASKS:
                 mod_name, fn_name = _TABLE_ARG_TASKS[name]
-                _load_attr(mod_name, fn_name)(arg)
+                proof_cache.reuse(name, arg, lambda: _load_attr(mod_name, fn_name)(arg))
             elif name in _REPLAY_TASKS:
                 mod_name, prove_name, replay_name = _REPLAY_TASKS[name]
                 mod = importlib.import_module(mod_name)
-                getattr(mod, prove_name)()
+                proof_cache.reuse(f"{name}:{prove_name}", None, getattr(mod, prove_name))
                 getattr(mod, replay_name)()
             elif name in _PROVE_PAIR_TASKS:
                 mod_name, fn_name = _PROVE_PAIR_TASKS[name]
-                _load_attr(mod_name, fn_name)(prove, expect_counterexample)
+                proof_cache.reuse(name, None, lambda: _load_attr(mod_name, fn_name)(prove, expect_counterexample))
             elif name == "minimal_drop_and_bun_check":
                 from bun_sync import bun_check
                 from qdcg import minimal_whole_dollar_drop
-                witness_val = minimal_whole_dollar_drop(arg)
+                witness_val = proof_cache.reuse("minimal_whole_dollar_drop", arg, lambda: minimal_whole_dollar_drop(arg))
                 bun_check(arg, witness_val)
             else:
                 raise CheckError(1, f"unknown proof task {name}")

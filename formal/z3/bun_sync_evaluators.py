@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import proof_cache
 from cases import worksheet_expected
 from common import CheckError
 from credit_waterfall import credit_waterfall_expected
@@ -106,6 +107,13 @@ def eval_sync_chunk(job: tuple[str, int, list[dict], dict[tuple[int, str], dict]
     else:
         raise CheckError(5, f"unknown bun_sync module {kind}")
     return kind, chunk_index, out
+
+
+def reuse_sync_chunk(job: tuple[str, int, list[dict], dict[tuple[int, str], dict] | None]) -> tuple[str, int, list]:
+    kind, chunk_index, cases, table_map = job
+    tables = None if table_map is None else [[year, status, table] for (year, status), table in table_map.items()]
+    values = proof_cache.reuse(f"row chunk {kind}", [cases, tables], lambda: eval_sync_chunk(job)[2], announce=False)
+    return kind, chunk_index, values
 
 
 def build_sync_jobs(

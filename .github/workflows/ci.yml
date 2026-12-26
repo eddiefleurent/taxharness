@@ -209,6 +209,21 @@ jobs:
           restore-keys: |
             formal-cache-formal-and-eval-${{ runner.os }}-
 
+      # Finished Z3 proofs are reused only while every file they opened keeps its hash (formal/z3/proof_cache.py).
+      - name: Restore finished Z3 proofs
+        if: ${{ startsWith(matrix.lane, 'mutation:') }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/taxharness-formal
+          key: formal-cache-pr-checks-${{ runner.os }}-restore-only
+          restore-keys: |
+            formal-cache-pr-checks-${{ runner.os }}-
+            formal-cache-formal-verify-${{ runner.os }}-
+
+      - name: Reuse finished Z3 proofs
+        if: ${{ matrix.lane == 'checks' || startsWith(matrix.lane, 'mutation:') }}
+        run: echo "TAXHARNESS_PROOF_CACHE=read-write" >> "$GITHUB_ENV"
+
       - name: Cache unit test verdicts
         id: pr-test-cache
         if: ${{ startsWith(matrix.lane, 'tests:') }}
@@ -888,6 +903,7 @@ jobs:
         env:
           TAXHARNESS_BUN_SYNC_CAPTURE: ${{ runner.temp }}/taxharness-replay-oracle.json
           TAXHARNESS_GAPS_SWEEP_CAPTURE: ${{ runner.temp }}/taxharness-gap-oracle.json
+          TAXHARNESS_PROOF_CACHE: ${{ github.event_name == 'push' && 'write-only' || 'read-write' }}
         run: make verify-formal-z3
 
       - name: Verify mutation coverage manifest and docs
