@@ -30,7 +30,7 @@ from supplemental_income_worksheets import (
     state_tax_refund,
 )
 from worksheet_fixtures import DEDUCTION_CREDIT_SCOPES, SUPPLEMENTAL_INCOME_SCOPES, fixtures_for, mutants_for
-from worksheet_params import find_bun, params_for
+from worksheet_params import find_bun, load_worksheet_params, params_for
 
 
 def _domain_for(model, xs, mode):
@@ -110,7 +110,7 @@ def _prove_rows(scopes_map, label_prefix: str, tactics: dict | None) -> list[dic
 
 
 def _prove_and_replay(scopes_map, label_prefix: str, tactics: dict | None = None) -> None:
-    rows = proof_cache.reuse(f"{label_prefix} rows", None, lambda: _prove_rows(scopes_map, label_prefix, tactics))
+    rows = proof_cache.reuse(f"{label_prefix} rows", load_worksheet_params(), lambda: _prove_rows(scopes_map, label_prefix, tactics))
     script = Path(__file__).with_name("bun_sync_worksheets.js").read_text()
     proc = subprocess.run(
         [find_bun(), "--no-env-file", "-e", script],
