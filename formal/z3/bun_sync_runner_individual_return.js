@@ -10,6 +10,9 @@ import { run as incomeRouting } from "./income_routing_sync.js";
 import { run as iraContributions } from "./ira_contributions_sync.js";
 import { run as specialAdjustments } from "./special_adjustments_sync.js";
 import { run as workplaceDeferrals } from "./workplace_deferrals_sync.js";
+import { run as centArithmetic } from "./money_sync.js";
+import { run as statutoryParams } from "./statutory_params_sync.js";
+import { run as taxBrackets } from "./tax_brackets_sync.js";
 import { run as equityReview } from "./equity_review_sync.js";
 import { breakTables } from "./bun_sync_runner_sources.js";
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
@@ -279,6 +282,9 @@ const EVALUATORS = {
   iraContributions,
   workplaceDeferrals,
   specialAdjustments,
+  centArithmetic,
+  statutoryParams,
+  taxBrackets,
 };
 
 export function runIndividualReturnSync(extraForms) {

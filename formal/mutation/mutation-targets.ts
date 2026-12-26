@@ -61,7 +61,7 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
   { rel: "src/tax/form-8995a.ts", slice: ["qbi", "extraForms.qbiMulti"] },
   { rel: "src/tax/qbi-shared-deductions.ts", slice: ["extraForms.qbiMulti"] },
   { rel: "src/tax/core/social-security.ts", slice: ["extraForms.socialSecurity"] },
-  { rel: "src/tax/brackets.ts", slice: ["qdcg", "scheduleDWorksheet"] },
+  { rel: "src/tax/brackets.ts", slice: ["extraForms.taxBrackets", "qdcg", "scheduleDWorksheet"] },
   {
     rel: "src/tax/core/self-employment.ts",
     slice: ["worksheets.se"],
@@ -245,14 +245,14 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
   { rel: "src/tax/core/line-math.ts", slice: ["tapers", "worksheets.scheduleA"] },
   {
     rel: "src/tax/core/money.ts",
-    slice: ["tapers", "worksheets.scheduleA", "extraForms.qbiMulti"],
+    slice: ["extraForms.centArithmetic", "tapers", "worksheets.scheduleA", "extraForms.qbiMulti"],
     excludeConstants: {
       USD_FORMATTER: "Intl.NumberFormat display currency formatter (no tax math)",
     },
   },
   {
     rel: "src/tax/core/params.ts",
-    slice: ["worksheets.hsa", "worksheets.dependent", "worksheets.se", "extraForms.form1116Baskets", "extraForms.socialSecurity"],
+    slice: ["extraForms.statutoryParams", "worksheets.hsa", "worksheets.dependent", "worksheets.se", "extraForms.form1116Baskets", "extraForms.socialSecurity"],
   },
   { rel: "src/tax/core/individual-adjustments.ts", slice: ["extraForms.creditWaterfall"] },
   { rel: "src/tax/core/form-2441.ts", slice: ["extraForms.form2441"] },

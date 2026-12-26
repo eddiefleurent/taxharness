@@ -1,13 +1,7 @@
-import {
-  calculateScheduleDTaxWorksheet,
-  computeScheduleBracketTax,
-  federalTaxTableMidpointCents,
-  ordinaryIncomeTax,
-} from "../../src/tax/brackets.ts";
 import { EIC_FILING_STATUS_RULES, EIC_YEAR_PARAMS } from "../../src/tax/core/eic-params.ts";
 import { calculateForm8863 } from "../../src/tax/core/form-8863.ts";
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
-import { form8615ParamsFor, taxParamsFor } from "../../src/tax/core/params.ts";
+import { taxParamsFor } from "../../src/tax/core/params.ts";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
 import { calculateSocialSecurityBenefits } from "../../src/tax/core/social-security.ts";
 import { calculateForm7203 } from "../../src/tax/form-7203.ts";
@@ -19,69 +13,6 @@ function assertEq(actual, expected, label) {
   if (actual !== expected) {
     throw new RangeError(`${label}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
   }
-}
-
-function paramsChecks() {
-  const statusExpectations = [
-    ["mfj", false, true, false, 60_000, 50_000_000, 25_000_000, 50_000_000, true, 200_000, 500_000, 750_000, 1_000_000, false],
-    ["single", false, false, false, 30_000, 25_000_000, 25_000_000, 50_000_000, true, 200_000, 500_000, 500_000, 750_000, false],
-    ["hoh", false, false, false, 30_000, 25_000_000, 25_000_000, 50_000_000, true, 200_000, 500_000, 500_000, 750_000, false],
-    ["mfs", true, false, true, 30_000, 25_000_000, 25_000_000, 50_000_000, false, 200_000, 375_000, 375_000, 500_000, true],
-  ];
-  for (const [
-    status,
-    spouseItemizing,
-    spouseClaimable,
-    amtSep,
-    ftcCap,
-    hsMax,
-    hsSingle,
-    hsJoint,
-    hsQss,
-    f8396Cap,
-    srInit,
-    srBoth,
-    srAgi,
-    srApart,
-  ] of statusExpectations) {
-    const f = taxParamsFor(2025, status).federal;
-    assertEq(Boolean(f.spouseItemizingForcesItemized), spouseItemizing, `params ${status} spouseItemizingForcesItemized`);
-    assertEq(Boolean(f.spouseClaimableLimitsStandard), spouseClaimable, `params ${status} spouseClaimableLimitsStandard`);
-    assertEq(Boolean(f.amtSeparateReturnAdjustment), amtSep, `params ${status} amtSeparateReturnAdjustment`);
-    assertEq(f.directForeignTaxCreditCapCents, ftcCap, `params ${status} directForeignTaxCreditCapCents`);
-    assertEq(f.homeSaleExclusionMaxCents, hsMax, `params ${status} homeSaleExclusionMaxCents`);
-    assertEq(f.homeSaleExclusionSingleCapCents, hsSingle, `params ${status} homeSaleExclusionSingleCapCents`);
-    assertEq(f.homeSaleExclusionJointCapCents, hsJoint, `params ${status} homeSaleExclusionJointCapCents`);
-    assertEq(f.homeSaleExclusionSurvivingSpouseEligible, hsQss, `params ${status} homeSaleExclusionSurvivingSpouseEligible`);
-    assertEq(f.form8396HighRateCapCents, f8396Cap, `params ${status} form8396HighRateCapCents`);
-    assertEq(f.scheduleR.initialCents, srInit, `params ${status} scheduleR.initialCents`);
-    assertEq(f.scheduleR.bothInitialCents, srBoth, `params ${status} scheduleR.bothInitialCents`);
-    assertEq(f.scheduleR.agiLimitCents, srAgi, `params ${status} scheduleR.agiLimitCents`);
-    assertEq(f.scheduleR.requiresLivingApart, srApart, `params ${status} scheduleR.requiresLivingApart`);
-  }
-
-  const yearRows = [
-    [2022, false, 115_000, 230_000, 115_000, 40_000],
-    [2023, false, 125_000, 250_000, 125_000, 40_000],
-    [2024, false, 130_000, 260_000, 130_000, 45_000],
-    [2025, true, 135_000, 270_000, 135_000, 45_000],
-    [2026, true, 135_000, 270_000, 135_000, 45_000],
-  ];
-  for (const [year, ssnReq, f8615Base, f8615Second, depMin, depAddon] of yearRows) {
-    const p = taxParamsFor(year, "single");
-    assertEq(p.federal.dependentCredits.filerWorkSsnRequired, ssnReq, `params ${year} filerWorkSsnRequired`);
-    assertEq(p.federal.dependentStandardDeduction.minimumCents, depMin, `params ${year} depStd min`);
-    assertEq(p.federal.dependentStandardDeduction.earnedAddonCents, depAddon, `params ${year} depStd addon`);
-    const f8615 = form8615ParamsFor(year);
-    assertEq(f8615.baseAmountCents, f8615Base, `form8615 ${year} base`);
-    assertEq(f8615.secondThresholdCents, f8615Second, `form8615 ${year} second`);
-  }
-
-  const p25 = taxParamsFor(2025, "single");
-  assertEq(p25.federal.employeeOasdiRate, 0.062, "params employeeOasdiRate");
-  assertEq(p25.federal.employeeMedicareRate, 0.0145, "params employeeMedicareRate");
-  assertEq(p25.federal.additionalMedicareWithholdingThresholdCents, 20_000_000, "params addlMedWhThreshold");
-  assertEq(taxParamsFor(2025, "mfj", true).federal.additionalMedicareThresholdCents, 20_000_000, "params qss addlMedThreshold");
 }
 
 function eicParamsChecks() {
@@ -207,44 +138,16 @@ function form8863And8396AndScheduleRChecks() {
   assertEq(sr64, undefined, "scheduleR age 64 not elderly");
 }
 
-function bracketsAndQbiChecks() {
-  const p25 = taxParamsFor(2025, "single");
-  assertEq(federalTaxTableMidpointCents(9_999_999, "wholeDollar"), 9_997_500, "brackets tax table ceiling 100k");
-  assertEq(
-    ordinaryIncomeTax(1_192_500, p25.federal.ordinaryBrackets, "cents"),
-    119_250,
-    "brackets ordinaryIncomeTax default offset 0",
-  );
-  assertEq(
-    computeScheduleBracketTax(1_192_500, p25.federal.ordinaryBrackets, "wholeDollar"),
-    119_300,
-    "brackets computeScheduleBracketTax default offset 0",
-  );
-  const customParams = {
-    federal: {
-      ordinaryBrackets: [
-        { upToCents: 100, rate: 0.6 },
-        { upToCents: 200, rate: 0.6 },
-        { upToCents: 300, rate: 0.6 },
-        { upToCents: 10_000, rate: 0.6 },
-        { upToCents: Number.POSITIVE_INFINITY, rate: 0.6 },
-      ],
-      ltcgBrackets: [{ upToCents: Number.POSITIVE_INFINITY, rate: 0 }],
-    },
-  };
-  const sd = calculateScheduleDTaxWorksheet(1_000, 500, 0, customParams, "cents");
-  assertEq(sd.ordinaryTaxCents, 300, "brackets calculateScheduleDTaxWorksheet default rate28Gain 0");
-
+function qbiChecks() {
   const defaultUnit = allocateCentsByBigIntWeights(2, [1, 1]);
   assertEq(defaultUnit[0], 1, "qbi allocateCentsByBigIntWeights default unitCents=1");
   assertEq(defaultUnit[1], 1, "qbi allocateCentsByBigIntWeights default unitCents=1 [1]");
 }
 
 export function runAstMutationChecks10() {
-  paramsChecks();
   eicParamsChecks();
   socialSecurityChecks();
   form7203Checks();
   form8863And8396AndScheduleRChecks();
-  bracketsAndQbiChecks();
+  qbiChecks();
 }

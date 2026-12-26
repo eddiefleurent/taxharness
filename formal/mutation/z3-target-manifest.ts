@@ -82,7 +82,6 @@ export const Z3_TARGET_MANIFEST: Readonly<Record<string, Z3TargetManifestEntry>>
   "formal/z3/bun_sync_runner_ast_checks.js": "full-suite",
   "formal/z3/bun_sync_runner_ast_checks_10.js": targetSet(
     LINE_AND_PARAMS,
-    "src/tax/brackets.ts",
     "src/tax/core/eic-params.ts",
     "src/tax/core/form-8863.ts",
     "src/tax/core/social-security.ts",
@@ -99,7 +98,6 @@ export const Z3_TARGET_MANIFEST: Readonly<Record<string, Z3TargetManifestEntry>>
     "src/tax/form-1040x.ts",
     "src/tax/wash-sale-rollover.ts",
   ),
-  "formal/z3/bun_sync_runner_ast_checks_4.js": ["src/tax/core/money.ts"],
   "formal/z3/bun_sync_runner_ast_checks_5.js": targetSet(
     "src/tax/federal-income-sources.ts",
     LINE_AND_PARAMS,
@@ -114,7 +112,6 @@ export const Z3_TARGET_MANIFEST: Readonly<Record<string, Z3TargetManifestEntry>>
     "src/tax/trader-mtm.ts",
   ),
   "formal/z3/bun_sync_runner_ast_checks_6.js": [
-    "src/tax/brackets.ts",
     "src/tax/core/individual-adjustments.ts",
     "src/tax/core/line-math.ts",
     "src/tax/form-8863-merge.ts",
@@ -158,7 +155,6 @@ export const Z3_TARGET_MANIFEST: Readonly<Record<string, Z3TargetManifestEntry>>
   "formal/z3/bun_sync_runner_core_checks_credits.js": targetSet(
     LINE_AND_PARAMS,
     "src/tax/core/individual-adjustments.ts",
-    "src/tax/core/money.ts",
     "src/tax/dependent-credits-special.ts",
     "src/tax/form-4952.ts",
     "src/tax/form-8396.ts",
@@ -431,6 +427,15 @@ export const Z3_TARGET_MANIFEST: Readonly<Record<string, Z3TargetManifestEntry>>
   "formal/z3/special_adjustments_sync.py": ["src/tax/special-adjustments.ts"],
   "formal/z3/special_adjustments_sync.js": targetSet(LINE_AND_PARAMS, "src/tax/special-adjustments.ts"),
   "formal/z3/special_adjustments_sync_cases.py": ["src/tax/special-adjustments.ts"],
+  "formal/z3/money_sync.py": ["src/tax/core/money.ts"],
+  "formal/z3/money_sync.js": ["src/tax/core/money.ts"],
+  "formal/z3/money_sync_cases.py": ["src/tax/core/money.ts"],
+  "formal/z3/statutory_params_sync.py": ["src/tax/core/params.ts"],
+  "formal/z3/statutory_params_sync.js": ["src/tax/core/params.ts"],
+  "formal/z3/statutory_params_sync_cases.py": ["src/tax/core/params.ts"],
+  "formal/z3/tax_brackets_sync.py": ["src/tax/brackets.ts"],
+  "formal/z3/tax_brackets_sync.js": ["src/tax/brackets.ts"],
+  "formal/z3/tax_brackets_sync_cases.py": ["src/tax/brackets.ts"],
   "formal/z3/break_tables_sync.py": ["src/tax/core/elective-deferrals.ts", "src/tax/core/individual-breaks-params.ts", "src/tax/form-4562.ts", "src/tax/ira-deduction.ts", "src/tax/special-adjustments.ts"],
   "formal/z3/bun_sync_runner_sources.js": ["src/tax/core/individual-breaks-params.ts"],
   "formal/z3/equity_review_sync.js": ["src/tax/equity-comp-reconciler.ts"],

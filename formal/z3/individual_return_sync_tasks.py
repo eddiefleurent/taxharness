@@ -16,6 +16,9 @@ import wash_matching_sync
 import ira_contributions_sync
 import special_adjustments_sync
 import workplace_deferrals_sync
+import money_sync
+import statutory_params_sync
+import tax_brackets_sync
 from estimated_tax_penalty_sync import estimated_tax_penalty_sync_cases, estimated_tax_penalty_sync_expected, prove_estimated_tax_penalty_sync
 from filed_return_lines_sync import filed_return_lines_sync_cases, filed_return_lines_sync_expected, prove_filed_return_lines_sync
 from itemize_or_standard_sync import itemize_or_standard_sync_cases, itemize_or_standard_sync_expected, prove_itemize_or_standard_sync
@@ -44,6 +47,9 @@ INDIVIDUAL_RETURN_SYNC_EVALUATORS = {
     "iraContributions": ira_contributions_sync.expected,
     "workplaceDeferrals": workplace_deferrals_sync.expected,
     "specialAdjustments": special_adjustments_sync.expected,
+    "centArithmetic": money_sync.expected,
+    "statutoryParams": statutory_params_sync.expected,
+    "taxBrackets": tax_brackets_sync.expected,
 }
 
 INDIVIDUAL_RETURN_SYNC_SPECS = (
@@ -67,9 +73,12 @@ INDIVIDUAL_RETURN_SYNC_SPECS = (
     ("iraContributions", "IRA limits, spousal compensation, phase-outs and excess contribution rows"),
     ("workplaceDeferrals", "IRC 402(g), SIMPLE, catch-up and excess deferral rows"),
     ("specialAdjustments", "Form 2106, Form 3903, legal-fee, educator and section 501(c)(18)(D) rows"),
+    ("centArithmetic", "rate, rounding, proportional share and whole-dollar line rows"),
+    ("statutoryParams", "statutory limit, dependent amount and document owner rows"),
+    ("taxBrackets", "rate schedule, Tax Table, capital gain worksheet and Form 1116 rate group rows"),
 )
 
-INDIVIDUAL_RETURN_SYNC_CHUNK_SIZES = {"itemizeOrStandard": 40, "estimatedTaxPenalty": 40, "retirementIncome": 60, "kiddieTax": 40, "iraContributions": 60, "workplaceDeferrals": 80, "specialAdjustments": 80}
+INDIVIDUAL_RETURN_SYNC_CHUNK_SIZES = {"itemizeOrStandard": 40, "estimatedTaxPenalty": 40, "retirementIncome": 60, "kiddieTax": 40, "iraContributions": 60, "workplaceDeferrals": 80, "specialAdjustments": 80, "centArithmetic": 200, "statutoryParams": 90, "taxBrackets": 200}
 
 
 def individual_return_sync_cases() -> dict[str, list[dict]]:
@@ -94,6 +103,9 @@ def individual_return_sync_cases() -> dict[str, list[dict]]:
         "iraContributions": ira_contributions_sync.cases(),
         "workplaceDeferrals": workplace_deferrals_sync.cases(),
         "specialAdjustments": special_adjustments_sync.cases(),
+        "centArithmetic": money_sync.cases(),
+        "statutoryParams": statutory_params_sync.cases(),
+        "taxBrackets": tax_brackets_sync.cases(),
     }
 
 
@@ -118,3 +130,6 @@ def prove_individual_return_sync() -> None:
     ira_contributions_sync.proof()
     workplace_deferrals_sync.proof()
     special_adjustments_sync.proof()
+    money_sync.proof()
+    statutory_params_sync.proof()
+    tax_brackets_sync.proof()

@@ -449,6 +449,52 @@ describe("mutation oracle crash classification properties", () => {
     expect(moneyReloads).toContain("src/tax/core-engine.ts");
   });
 
+  it("reloads every module on a runtime import chain from the replay runner to a mutated file, wherever the links live", () => {
+    const folders = ["src/ai", "src/config", "src/export/shared", "src/pipeline", "src/tax/core", "src/ai/native-pdf"];
+    const links = [
+      (spec: string) => `import { value } from "${spec}";\nexport const own = value;\n`,
+      (spec: string) => `export { value } from "${spec}";\n`,
+      (spec: string) => `import type { Shape } from "${spec}";\nexport * from "${spec}";\n`,
+    ];
+    runProperty({
+      name: "worker reload closure covers the generated import chain",
+      runs: 25,
+      baseSeed: 0x7e10_ad5e,
+      generate: (rng) => ({
+        chain: Array.from({ length: rng.int(1, 5) }, () => ({
+          folder: rng.int(0, folders.length - 1),
+          link: rng.int(0, links.length - 1),
+        })),
+      }),
+      check: ({ chain }) => {
+        const root = mkdtempSync(path.join(tmpdir(), "taxharness-reload-"));
+        try {
+          const target = "src/tax/core/target.ts";
+          const modules = chain.map(({ folder }, index) => `${folders[folder]}/link${index}.ts`);
+          const runner = "formal/z3/runner.js";
+          const write = (rel: string, text: string) => {
+            mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+            writeFileSync(path.join(root, rel), text);
+          };
+          const specifier = (from: string, to: string) => {
+            const relative = path.relative(path.dirname(from), to).replace(/\.ts$/, ".js");
+            return relative.startsWith(".") ? relative : `./${relative}`;
+          };
+          write(target, "export const value = 1;\nexport interface Shape { value: number }\n");
+          write("src/ai/unrelated.ts", "export const other = 2;\n");
+          write(runner, `import "${specifier(runner, modules[0] ?? target)}";\nimport "../../src/ai/unrelated.ts";\n`);
+          modules.forEach((rel, index) => {
+            write(rel, links[chain[index]?.link ?? 0]?.(specifier(rel, modules[index + 1] ?? target)) ?? "");
+          });
+          expect(buildStaticReachability(root, []).reloadFilesFor(target)).toEqual([...modules, runner, target].sort());
+        } finally {
+          rmSync(root, { recursive: true, force: true });
+        }
+      },
+    });
+    expect(buildStaticReachability(process.cwd(), []).reloadFilesFor("src/tax/core/params.ts")).toContain("src/ai/index.ts");
+  });
+
   it("matches JSON array serialization parity for undefined, -0, and nested rows in wrapFailFastRows", () => {
     const rows = [{ noHsa: true }, { noHsa: false }, { noHsa: false }];
     const outputs: unknown[] = [undefined, { deduction: 0 }, { deduction: -0, note: undefined }];
