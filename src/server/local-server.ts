@@ -3,7 +3,6 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runStdioServer } from "../mcp/server.js";
-import { LOCAL_INGEST_CONCURRENCY } from "../pipeline/index.js";
 import { applySecurityHeaders, decodePathname, isLoopbackUrl, localApiGuard, localHostGuard } from "../security/index.js";
 import { defaultWorkspaceRoot } from "../workspace/store.js";
 import { createApp } from "./app.js";
@@ -266,12 +265,6 @@ function startServer(config: LocalServerConfig): void {
             LOAD_OFFICIAL_STATE_TEMPLATE: async (key, taxYear) => {
               return loadLocalTemplate(repoRoot, taxYear ?? 2025, key, true);
             },
-            OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY,
-            TAXHARNESS_INGEST_CONCURRENCY: process.env.TAXHARNESS_INGEST_CONCURRENCY ?? String(LOCAL_INGEST_CONCURRENCY),
-            TAXHARNESS_EXTRACTOR_A_MODEL: process.env.TAXHARNESS_EXTRACTOR_A_MODEL,
-            TAXHARNESS_EXTRACTOR_B_MODEL: process.env.TAXHARNESS_EXTRACTOR_B_MODEL,
-            TAXHARNESS_ESCALATION_MODEL: process.env.TAXHARNESS_ESCALATION_MODEL,
-            TAXHARNESS_TRIAGE_MODEL: process.env.TAXHARNESS_TRIAGE_MODEL,
             TAXHARNESS_HUB_ROOT: hubRoot,
           });
         }

@@ -4,7 +4,7 @@
   "private": true,
   "bin": { "taxharness": "src/server/local-server.ts", "taxharness-mcp": "src/mcp/server.ts" },
   "type": "module",
-  "description": "Local-first integer-cent tax engine for Federal 1040 and all 50 states + DC, with optional BYOK OpenRouter extraction and local MCP tools.",
+  "description": "Local-first integer-cent tax engine for Federal 1040 and all 50 states + DC, with agent-supplied transcriptions and local MCP tools.",
   "license": "AGPL-3.0-only",
   "homepage": "https://github.com/eddiefleurent/taxharness#readme",
   "bugs": { "url": "https://github.com/eddiefleurent/taxharness/issues" },

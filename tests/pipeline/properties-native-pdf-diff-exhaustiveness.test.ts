@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseNativeTranscription } from "../../src/ai/native-pdf/native-pdf.js";
+import { parseNativeTranscription } from "../../src/ai/index.js";
 import {
   anonymizeDisputeKeys,
   diffNativePages,

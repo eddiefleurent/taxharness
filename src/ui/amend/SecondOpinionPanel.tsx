@@ -15,7 +15,7 @@ import {
 import type { TaxCalculationResult } from "../../tax/results.js";
 import { useRequestGuard } from "../shared/async-guard.js";
 import { calculateReturnAsync } from "../shared/cold-load.js";
-import { FiledPdfExtraction } from "./FiledPdfExtraction.js";
+import { FiledPacketInput } from "./FiledPacketInput.js";
 import { amendmentDraftFromSecondOpinion, publishAmendmentDraft } from "./second-opinion-amend-bridge.js";
 
 const labels: Record<SecondOpinionStatus, string> = {
@@ -122,7 +122,7 @@ export function SecondOpinionPanel({
   const [raw, setRaw] = useState("");
   const [notice, setNotice] = useState("");
   const [confirmed, setConfirmed] = useState(false);
-  const [flatPdf, setFlatPdf] = useState<Uint8Array | null>(null);
+  const [flatPdf, setFlatPdf] = useState(false);
   const [compared, setCompared] = useState<FiledPacket | null>(null);
   const guard = useRequestGuard();
   function replace(text: string) {
@@ -177,7 +177,7 @@ export function SecondOpinionPanel({
     onReport(null);
     setRaw("");
     setConfirmed(false);
-    setFlatPdf(null);
+    setFlatPdf(false);
     setCompared(null);
     if (file.size > MAX_PDF_BYTES) {
       setNotice(pdfNotices.too_large);
@@ -196,7 +196,7 @@ export function SecondOpinionPanel({
       if (!guard.isCurrent(gen)) return;
       if (!extracted.ok) {
         setNotice(pdfNotices[extracted.error]);
-        if (extracted.error === "flat_or_non_acroform") setFlatPdf(bytes);
+        if (extracted.error === "flat_or_non_acroform") setFlatPdf(true);
         return;
       }
       const text = JSON.stringify(extracted.packet);
@@ -288,8 +288,7 @@ export function SecondOpinionPanel({
       </div>
       {notice && <p role="status">{notice}</p>}
       {flatPdf && (
-        <FiledPdfExtraction
-          pdf={flatPdf}
+        <FiledPacketInput
           onConfirmed={(packet) => {
             const text = JSON.stringify(packet);
             setRaw(text);

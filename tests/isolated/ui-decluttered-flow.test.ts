@@ -76,8 +76,7 @@ function uploadProps(names: UploadPanelProps["names"]): UploadPanelProps {
     names,
     focusUpload: false,
     compact: false,
-    privacyConsent: false,
-    onPrivacyConsentChange: noop,
+
     onNamesChange: noop,
     onAddFiles: noop,
     onRemoveFile: noop,

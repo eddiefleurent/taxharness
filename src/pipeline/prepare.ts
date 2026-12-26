@@ -13,9 +13,9 @@ import { unlockLocalPdf } from "../security/pdf-unlock.js";
 import { isPriorYear1040Text, type PriorYearReturnSummary, parsePriorYear1040Text } from "../tax/index.js";
 import { type NativePdfDocument, openNativePdf } from "./native-pdf/native-pdf-pages.js";
 import { expandDocuments, importStructuredDocument, type StructuredImportSink } from "./structured-import.js";
-import { type IngestDocument, IngestPageLimitError, type IngestPipelineDeps, MissingOpenRouterKeyError } from "./types.js";
+import { type IngestDocument, IngestPageLimitError, type IngestPipelineDeps } from "./types.js";
 
-export interface PreparedDocument {
+interface PreparedDocument {
   doc: IngestDocument;
   documentIndex: number;
   pages: string[];
@@ -45,28 +45,15 @@ export async function stageDocuments(
   let documentIndex = 0;
   let completed = 0;
 
-  function converted(index: number, startedAtMs: number, kind: "structured" | "pdf" | "text", pages: number) {
-    deps.trace?.({
-      name: "conversion",
-      documentKey: `doc:${index}`,
-      startedAtMs,
-      endedAtMs: Date.now(),
-      attributes: {
-        "openinference.span.kind": "TOOL",
-        "taxharness.document.index": index,
-        "taxharness.document.kind": kind,
-        "taxharness.document.pages": pages,
-      },
-    });
+  function converted() {
     deps.onProgress?.({ stage: "preparing", completed: ++completed });
   }
-
   for await (const doc of expandDocuments(documents, zipBudget, structured.importWarnings)) {
     deps.signal?.throwIfAborted();
     documentIndex++;
-    const startedAt = Date.now();
+
     if (await importStructuredDocument(doc, documentIndex, structured, rowBudget, zipBudget)) {
-      converted(documentIndex, startedAt, "structured", 0);
+      converted();
       continue;
     }
 
@@ -88,19 +75,11 @@ export async function stageDocuments(
     pending.push({ doc, documentIndex, bytes, estimatedPages });
   }
 
-  const hasAiKeys = Boolean(deps.decisionsConfig.apiKey && deps.extractorConfig.apiKey);
-  const requireAiKeys = () => {
-    if (!hasAiKeys) {
-      throw new MissingOpenRouterKeyError("OpenRouter API key required for PDF and text extraction");
-    }
-  };
-
   const staged: StagedDocument[] = [];
   for (const entry of pending) {
     deps.signal?.throwIfAborted();
     const { doc, documentIndex: docIndex, estimatedPages } = entry;
     if (doc.mimeType === "application/pdf") {
-      requireAiKeys();
       staged.push({
         kind: "pdf",
         doc,
@@ -109,14 +88,14 @@ export async function stageDocuments(
           const bytes = entry.bytes;
           entry.bytes = new Uint8Array(0);
           deps.signal?.throwIfAborted();
-          const startedAt = Date.now();
+
           const nativePdf = await openNativePdf(bytes, maxPages - rawPages + estimatedPages);
           try {
             rawPages += Math.max(0, nativePdf.pageCount - estimatedPages);
             splitPages += nativePdf.pageCount;
             if (splitPages > maxPages) throw new IngestPageLimitError(maxPages);
             const pages = Array.from({ length: nativePdf.pageCount }, () => "");
-            converted(docIndex, startedAt, "pdf", pages.length);
+            converted();
             return { doc, documentIndex: docIndex, pages, nativePdf, physicalPageNumbers: pages.map((_, index) => index + 1) };
           } catch (error) {
             nativePdf.close?.();
@@ -128,7 +107,6 @@ export async function stageDocuments(
     }
     entry.bytes = new Uint8Array(0);
     if (doc.mimeType === "text/markdown") {
-      const startedAt = Date.now();
       const text = typeof doc.content === "string" ? doc.content : new TextDecoder().decode(doc.content);
       if (isPriorYear1040Text(text)) {
         const parsedPrior = parsePriorYear1040Text(text);
@@ -138,13 +116,13 @@ export async function stageDocuments(
           parsedPrior.summary.priorTaxYear !== undefined &&
           parsedPrior.summary.priorTaxYear < structured.taxYear
         ) {
-          converted(docIndex, startedAt, "text", 0);
+          converted();
           staged.push({ kind: "prior", prepared: { doc, documentIndex: docIndex, pages: [], priorReturnSummary: parsedPrior.summary } });
           continue;
         }
       }
       throw new DocumentImportError(
-        "unsupported_text_document: plain-text and Markdown uploads are only accepted as a prior-year Form 1040; upload the tax document as a PDF instead",
+        "unsupported_text_document: plain-text and Markdown uploads are only accepted as a prior-year Form 1040; use a structured export or an MCP agent instead",
       );
     }
     throw new DocumentImportError(`unsupported_document_type: ${doc.mimeType} cannot be ingested`);

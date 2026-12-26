@@ -3,7 +3,6 @@ import { Window } from "happy-dom";
 import { act, createElement, type ReactElement } from "react";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { FILED_PACKET_CONSENT_HEADER, FILED_PACKET_CONSENT_VALUE } from "../../src/server/ingest/index.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import {
   AuditInputSchema,
@@ -14,7 +13,7 @@ import {
   secondOpinion,
 } from "../../src/tax/index.js";
 import { AmendPanel } from "../../src/ui/amend/AmendPanel.js";
-import { FILED_PDF_CONSENT_HEADER, FILED_PDF_CONSENT_VALUE, FiledPdfExtraction } from "../../src/ui/amend/FiledPdfExtraction.js";
+import { FiledPacketInput } from "../../src/ui/amend/FiledPacketInput.js";
 import {
   amendmentDraftFromSecondOpinion,
   packetFromConfirmedDraft,
@@ -74,7 +73,7 @@ async function type(input: HTMLInputElement, value: string) {
   });
 }
 
-const evidence = (page: number) => ({ page, printedLabel: "Taxable interest", legibility: "clear", sourceKind: "byok_pdf" });
+const evidence = (page: number) => ({ page, printedLabel: "Taxable interest", legibility: "clear", sourceKind: "local_mcp" });
 const draft = {
   taxYear: 2025,
   confirmed: false,
@@ -86,28 +85,18 @@ const draft = {
 };
 
 describe("filed-PDF evidence extraction in Second Opinion", () => {
-  it("uses the same consent header as the local route", () => {
-    expect([FILED_PDF_CONSENT_HEADER, FILED_PDF_CONSENT_VALUE]).toEqual([FILED_PACKET_CONSENT_HEADER, FILED_PACKET_CONSENT_VALUE]);
-  });
-
-  it("makes no network call before consent and only compares lines after explicit confirmation", async () => {
+  it("keeps draft review offline and only compares lines after explicit confirmation", async () => {
     const fetchSpy = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => Response.json({ draft }));
     const confirmed: FiledPacket[] = [];
-    const node = await mount(
-      createElement(FiledPdfExtraction, { pdf: new Uint8Array([37, 80, 68, 70]), onConfirmed: (p) => confirmed.push(p) }),
-    );
+    const node = await mount(createElement(FiledPacketInput, { onConfirmed: (p) => confirmed.push(p) }));
     vi.stubGlobal("fetch", fetchSpy);
-    const extract = button(node, "Extract with my OpenRouter key");
-    expect(extract.disabled).toBe(true);
-    await click(extract);
-    await click(button(node, "Copy prompt for a local MCP agent"));
+    const input = document.querySelector("textarea");
+    if (!input) throw new Error("Missing draft input");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")?.set?.call(input, JSON.stringify(draft));
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
     expect(fetchSpy).not.toHaveBeenCalled();
-    await click(node.querySelector<HTMLElement>('[data-testid="filed-pdf-consent"]'));
-    await click(button(node, "Extract with my OpenRouter key"));
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
-    const headers = new Headers(fetchSpy.mock.calls[0]?.[1]?.headers);
-    expect(headers.get(FILED_PDF_CONSENT_HEADER)).toBe(FILED_PDF_CONSENT_VALUE);
-    expect(headers.get("x-taxharness-request")).toBe("1");
     expect(node.querySelectorAll('[data-testid="filed-evidence-row"]')).toHaveLength(2);
     const confirm = button(node, "Confirm extracted lines");
     expect(confirm.disabled).toBe(true);

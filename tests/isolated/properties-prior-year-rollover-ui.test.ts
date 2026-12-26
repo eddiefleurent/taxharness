@@ -71,7 +71,7 @@ const extracted = {
       form: "Form 1040",
       line: "24",
       amountCents: 1_200_000,
-      evidence: { page: 2, printedLabel: "Total tax", legibility: "clear", sourceKind: "byok_pdf" },
+      evidence: { page: 2, printedLabel: "Total tax", legibility: "clear", sourceKind: "local_mcp" },
     },
   ],
   warnings: [],
@@ -85,7 +85,7 @@ const extracted = {
 const blank: TaxReturnInputDraft = { taxYear: 2025, filingStatus: "single", state: "TX", roundingMode: "cents" };
 
 describe("prior-year rollover review drawer", () => {
-  it("sends nothing before consent and marks the ledger reviewed only after the user checks each balance", async () => {
+  it("keeps the draft local and marks the ledger reviewed only after the user checks each balance", async () => {
     const applied: Array<[TaxReturnInputDraft, FiledPacketDraft]> = [];
     const closed: string[] = [];
     const fetchSpy = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => Response.json({ draft: extracted }));
@@ -96,7 +96,6 @@ describe("prior-year rollover review drawer", () => {
         targetTaxYear: 2025,
         taxInput: blank,
         onApply: (next, draft) => applied.push([next, draft]),
-        onAddAsDocument: () => closed.push("document"),
         onClose: () => closed.push("close"),
       }),
     );
@@ -105,11 +104,13 @@ describe("prior-year rollover review drawer", () => {
     expect(dialog?.getAttribute("aria-modal")).toBe("true");
     const title = document.getElementById(dialog?.getAttribute("aria-labelledby") ?? "");
     expect(title?.textContent).toBe("Start 2025 from your filed 2024 return");
-    await click(button(document, "Extract with my OpenRouter key"));
+    const input = document.querySelector("textarea");
+    if (!input) throw new Error("Missing draft input");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")?.set?.call(input, JSON.stringify(extracted));
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
     expect(fetchSpy).not.toHaveBeenCalled();
-    await click(document.querySelector<HTMLElement>('[data-testid="filed-pdf-consent"]'));
-    await click(button(document, "Extract with my OpenRouter key"));
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(document.querySelector('[data-testid="prior-year-rollover-review"]')).toBeNull();
     await click(document.querySelector<HTMLElement>('[data-testid="filed-evidence"] input[type="checkbox"]'));
     await click(button(document, "Confirm extracted lines"));

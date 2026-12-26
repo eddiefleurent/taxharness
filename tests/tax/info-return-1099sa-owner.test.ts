@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ExtractedForm1099SaSchema, toEngine1099Sa } from "../../src/ai/index.js";
-import { parseNativeTranscription } from "../../src/ai/native-pdf/native-pdf.js";
+import { ExtractedForm1099SaSchema, parseNativeTranscription, toEngine1099Sa } from "../../src/ai/index.js";
 import { diffNativePages } from "../../src/ai/native-pdf/native-pdf-diff.js";
 import { FORM_8889_FIELDS, mapForm8889Fields } from "../../src/export/federal/f8889-fields.js";
 import { dedupeInfoReturnRecords } from "../../src/pipeline/dedupe-info-returns.js";

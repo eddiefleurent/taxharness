@@ -237,7 +237,7 @@ export function readIngestDocuments(
       warnings.push({
         filename,
         code: "needs_ai_or_manual_review",
-        message: `Unstructured image ${filename} was not parsed by taxharness_ingest_files (structured files only: CSV/XLS/XLSX/TXF/JSON). Read/extract this image directly as the calling LLM agent and pass the structured fields to taxharness_validate / taxharness_calculate.`,
+        message: `Unstructured image ${filename} was not parsed by taxharness_ingest_files (structured files only: CSV/XLS/XLSX/TXF/JSON). Read/extract this image directly as the calling LLM agent and submit the structured fields with taxharness_submit_extraction, then run taxharness_validate and taxharness_calculate.`,
       });
     } else warnings.push({ filename, message: `Unsupported file type for ${filename}; skipped.` });
     for (const added of [...documents.slice(documentStart), ...warnings.slice(warningStart)]) origins.set(added, pathIndex);

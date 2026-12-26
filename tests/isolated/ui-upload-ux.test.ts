@@ -60,8 +60,7 @@ function uploadProps(over: Partial<UploadPanelProps>): UploadPanelProps {
     names: { primary: "", spouse: "" },
     focusUpload: false,
     compact: false,
-    privacyConsent: false,
-    onPrivacyConsentChange: noop,
+
     onNamesChange: noop,
     onAddFiles: noop,
     onRemoveFile: noop,
@@ -152,7 +151,7 @@ describe("summarizeImportedDocs", () => {
 
 describe("UploadPanel local-only UX and importedDocs drawer", () => {
   it("shows plain-language privacy reassurance and omits consent and Process CTA when no files are queued", async () => {
-    const m = await mount(createElement(UploadPanel, uploadProps({ files: [], privacyConsent: false })));
+    const m = await mount(createElement(UploadPanel, uploadProps({ files: [] })));
     const reassurance = m.container.querySelector('[data-testid="upload-privacy-reassurance"]');
     expect(reassurance?.textContent).toContain("processed locally");
     expect(reassurance?.textContent).not.toContain("AES-GCM");
@@ -163,9 +162,7 @@ describe("UploadPanel local-only UX and importedDocs drawer", () => {
   });
 
   it("enables local parsing without privacy consent, hides server-upload consent, and shows local-only note for deterministic batches", async () => {
-    const m = await mount(
-      createElement(UploadPanel, uploadProps({ files: [makeFile("trades.csv"), makeFile("robinhood.txf")], privacyConsent: false })),
-    );
+    const m = await mount(createElement(UploadPanel, uploadProps({ files: [makeFile("trades.csv"), makeFile("robinhood.txf")] })));
     const btn = processButton(m.container);
     expect(btn.disabled).toBe(false);
     expect(btn.textContent).toContain("Parse 2 files locally");
@@ -177,25 +174,15 @@ describe("UploadPanel local-only UX and importedDocs drawer", () => {
     expect(m.container.querySelector('[data-testid="upload-footer-actions"] .btn-primary')).toBe(btn);
   });
 
-  it("shows plain-language summary, collapsible technical details, consent, and bottom pluralized CTA for cloud batches", async () => {
-    const m = await mount(
-      createElement(UploadPanel, uploadProps({ files: [makeFile("trades.csv"), makeFile("w2.pdf")], privacyConsent: false })),
-    );
+  it("shows local alternatives for PDFs", async () => {
+    const m = await mount(createElement(UploadPanel, uploadProps({ files: [makeFile("trades.csv"), makeFile("w2.pdf")] })));
     const btn = processButton(m.container);
-    expect(btn.disabled).toBe(true);
+    expect(btn.disabled).toBe(false);
     expect(btn.textContent).toContain("Process 2 files");
     expect(m.container.querySelector(".dropzone-actions .btn-primary")).toBeNull();
     expect(m.container.querySelector('[data-testid="local-only-parse-note"]')).toBeNull();
-    expect(m.container.querySelector('[data-testid="upload-privacy-consent"]')).not.toBeNull();
-    const details = m.container.querySelector<HTMLDetailsElement>('[data-testid="upload-privacy-details"]');
-    expect(details?.open).toBe(false);
-    expect(details?.querySelector("summary")?.textContent).toBe("Technical & retention details");
-    const notice = m.container.querySelector('[data-testid="upload-privacy-notice"]')?.textContent ?? "";
-    expect(notice).toContain("OpenRouter");
-    expect(notice).toContain("unredacted");
-    const noticeEl = m.container.querySelector('[data-testid="upload-privacy-notice"]')!;
-    const footerEl = m.container.querySelector('[data-testid="upload-footer-actions"]')!;
-    expect(Boolean(noticeEl.compareDocumentPosition(footerEl) & 4)).toBe(true);
+    expect(m.container.textContent).toContain("MCP agent");
+    expect(m.container.querySelector("[data-testid=upload-privacy-consent]")).toBeNull();
   });
 
   it("renders collapsible importedDocs drawer with filenames, page counts, and detected forms", async () => {
@@ -324,7 +311,7 @@ describe("monolithic PDF upload", () => {
         UploadPanel,
         uploadProps({
           files: [scan],
-          privacyConsent: true,
+
           fileStatuses: new Map([[scan, { kind: "failed", message: "Unreadable.", code: "unreadable_pdf" }]]),
           onRetryFile: noop,
         }),
@@ -347,7 +334,7 @@ describe("monolithic PDF upload", () => {
       files: [scanPdf],
       options: { taxYear: 2025 as const, filingStatus: "mfj" as const, state: "NC" as const, roundingMode: "cents" as const },
       names: { primary: "", spouse: "" },
-      privacyConsent: true,
+
       signal: new AbortController().signal,
       onProgress: noop,
     };
@@ -357,7 +344,7 @@ describe("monolithic PDF upload", () => {
     for (const body of bodies) expect(body.get("allowRemotePdfConversion")).toBeNull();
   });
 
-  it("expands a PDF inside a ZIP for triage upload", async () => {
+  it("keeps the ZIP intact for local server validation", async () => {
     const bodies: FormData[] = [];
     vi.stubGlobal("fetch", async (_url: unknown, init?: { body?: unknown }) => {
       if (init?.body instanceof FormData) bodies.push(init.body);
@@ -368,7 +355,7 @@ describe("monolithic PDF upload", () => {
       files: [zipPdf],
       options: { taxYear: 2025 as const, filingStatus: "mfj" as const, state: "NC" as const, roundingMode: "cents" as const },
       names: { primary: "", spouse: "" },
-      privacyConsent: true,
+
       signal: new AbortController().signal,
       onProgress: noop,
     };
@@ -377,7 +364,7 @@ describe("monolithic PDF upload", () => {
     for (const body of bodies) {
       expect(body.get("allowRemotePdfConversion")).toBeNull();
       const uploaded = body.getAll("files").filter((f): f is File => typeof f !== "string");
-      expect(uploaded.map((f) => f.name)).toEqual(["scan.pdf"]);
+      expect(uploaded.map((f) => f.name)).toEqual(["bundle.zip"]);
     }
   });
 });

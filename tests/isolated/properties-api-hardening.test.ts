@@ -64,7 +64,7 @@ describe("API hardening: body, upload and page caps", () => {
       }),
       check: async ({ kind, seed }) => {
         const spy = spyFetch();
-        const env = { OPENROUTER_API_KEY: "key" };
+        const env = {};
         try {
           let response: Response;
           if (kind === "count") {
@@ -172,7 +172,7 @@ describe("API hardening: malformed upload bodies", () => {
         { headers: { "content-type": "multipart/form-data; boundary=x" }, body: "--x truncated 123-45-6789" },
       ];
       for (const init of requests) {
-        const response = await app.request("/api/ingest", { method: "POST", ...init }, { OPENROUTER_API_KEY: "key" });
+        const response = await app.request("/api/ingest", { method: "POST", ...init }, {});
         expect(response.status).toBe(400);
         expect(await response.json()).toEqual({ error: "invalid_form" });
       }
@@ -180,31 +180,6 @@ describe("API hardening: malformed upload bodies", () => {
       expect(fetches.calls()).toBe(0);
     } finally {
       errors.mockRestore();
-      fetches.restore();
-    }
-  });
-});
-
-describe("API hardening: filed-return PDF extraction", () => {
-  it("Property 62f: the filed-packet route caps the body and refuses non-loopback, unconsented or keyless calls before any AI call", async () => {
-    const fetches = spyFetch();
-    try {
-      const env = { OPENROUTER_API_KEY: "test-key" };
-      const pdf = await pdfBytes(2);
-      const send = (body: BodyInit, headers: Record<string, string>, target: Env = env) =>
-        Promise.resolve(
-          app.request("/api/filed-packet/extract", { method: "POST", headers: { "x-taxharness-request": "1", ...headers }, body }, target),
-        );
-      const loopback = { host: "127.0.0.1:4100" };
-      const consent = { ...loopback, "x-taxharness-ai-consent": "openrouter-zdr-filed-return" };
-      expect((await send(new Uint8Array(INGEST_MAX_FILE_BYTES + 1), consent)).status).toBe(413);
-      expect((await send(pdf, consent, {})).status).toBe(503);
-      expect((await send(pdf, {})).status).toBe(403);
-      expect((await send(pdf, loopback)).status).toBe(403);
-      expect((await send(pdf, { ...consent, host: "taxharness.test" })).status).toBe(403);
-      expect((await send(new Uint8Array([1, 2, 3]), consent)).status).toBe(415);
-      expect(fetches.calls()).toBe(0);
-    } finally {
       fetches.restore();
     }
   });

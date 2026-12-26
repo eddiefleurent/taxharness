@@ -9,7 +9,6 @@ import { WorkbookError } from "../../src/parsers/workbook.js";
 import { readXlsx, streamXlsx } from "../../src/parsers/xlsx.js";
 import { createZipBudget } from "../../src/parsers/zip.js";
 import { openNativePdf } from "../../src/pipeline/native-pdf/native-pdf-pages.js";
-import { prepareAndRunPages } from "../../src/pipeline/stream-stage.js";
 import { contentDigest } from "../../src/pipeline/structured-import.js";
 import { toBase64, toBase64Chunked } from "../../src/redaction/encoding.js";
 import { renderPageImageFromTriageImages } from "../../src/server/ingest/triage-images.js";
@@ -382,35 +381,6 @@ describe("bounded native PDF lifecycle and index-keyed triage images", () => {
     expect(firstPageUrl.startsWith("data:application/pdf;base64,")).toBe(true);
     handle.close?.();
     await expect(handle.pageUrl(0)).rejects.toThrow("pdf_page_count_unreadable");
-
-    const fetchImpl: typeof fetch = async () =>
-      Response.json({
-        choices: [
-          { finish_reason: "stop", message: { content: JSON.stringify({ pageKind: "noise", taxYear: 2025, legibility: "clear" }) } },
-        ],
-        usage: { cost: 0 },
-      });
-    const config = {
-      apiKey: "stub",
-
-      fetchImpl,
-    };
-    const ran = await prepareAndRunPages({
-      documents: [{ filename: "two.pdf", mimeType: "application/pdf", content: bytes, uploadIndex: 0 }],
-      caseId: "case-lifecycle",
-      taxYear: 2025,
-      deps: { concurrency: 2, decisionsConfig: config, extractorConfig: config },
-      structured: {
-        capitalLots: [],
-        structured1099Ints: [],
-        structured1099Divs: [],
-        txfRecordCounts: new Map(),
-        duplicatesDropped: 0,
-        importWarnings: [],
-      },
-    });
-    expect(ran.work.length).toBe(2);
-    for (const item of ran.work) expect(item.nativePdf).toBeUndefined();
   });
 
   it("looks up triage images by document index without retaining raw PDF bytes", async () => {

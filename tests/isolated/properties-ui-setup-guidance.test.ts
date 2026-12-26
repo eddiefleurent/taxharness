@@ -118,57 +118,50 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it.each(["local", "cross-tab", "owner", "resume"])(
-  "leaving a return (%s) discards the pending file queue and upload consent",
-  async (mode) => {
-    const calls = stubNetwork();
-    const { win, container, root } = await mountWorkspace(workspaceEl());
-    await selectValue(win, 'select[aria-label="Filing status"]', "single");
-    await selectValue(win, 'select[aria-label="State"]', "NC");
-    await click(buttonByText(container, "Start blank return"));
-    async function addPage() {
-      if (!container.querySelector('.dropzone input[type="file"][multiple]')) {
-        const docsTab = [...container.querySelectorAll("button")].find((b) => b.textContent?.trim() === "1. Documents");
-        if (docsTab) await click(docsTab);
-      }
-      const input = await waitForFileInput(container);
-      Object.defineProperty(input, "files", {
-        configurable: true,
-        value: [new File(["synthetic"], "page.pdf", { type: "application/pdf" })],
-      });
-      await act(async () => {
-        input.dispatchEvent(new win.Event("change", { bubbles: true }) as unknown as Event);
-      });
-      await settle();
+it.each(["local", "cross-tab", "owner", "resume"])("leaving a return (%s) discards the pending file queue", async (mode) => {
+  const calls = stubNetwork();
+  const { win, container, root } = await mountWorkspace(workspaceEl());
+  await selectValue(win, 'select[aria-label="Filing status"]', "single");
+  await selectValue(win, 'select[aria-label="State"]', "NC");
+  await click(buttonByText(container, "Start blank return"));
+  async function addPage() {
+    if (!container.querySelector('.dropzone input[type="file"][multiple]')) {
+      const docsTab = [...container.querySelectorAll("button")].find((b) => b.textContent?.trim() === "1. Documents");
+      if (docsTab) await click(docsTab);
     }
-    await addPage();
-    const consent = () => container.querySelector<HTMLInputElement>("#upload-privacy-consent")!;
-    await click(consent());
-    expect(consent().checked).toBe(true);
-    if (mode === "resume") {
-      const options = { taxYear: 2026, filingStatus: "mfj", state: "NC", roundingMode: "cents" } as const;
-      saveDraft({ taxInput: { ...options, w2s: [] }, options, confirmations: {}, importWarnings: [] }, win.localStorage, {
-        ownerId: DEVICE_OWNER,
-        isSample: false,
-      });
-      await act(async () => {
-        root.render(createElement(Workspace, { ...workspaceEl().props, resumeRequested: true, seedKey: 1 }));
-      });
-    } else if (mode === "cross-tab") {
-      await act(async () => {
-        win.dispatchEvent(new win.StorageEvent("storage", { key: draftKeyForOwner(DEVICE_OWNER) }));
-      });
-    } else if (mode === "owner") {
-      await act(async () => {
-        root.render(createElement(Workspace, { ...workspaceEl().props, ownerId: "next-user" }));
-      });
-    } else {
-      await click(buttonByText(container, "Clear return"));
-      await click(buttonByText(container.querySelector<HTMLElement>('[role="alertdialog"]')!, "Clear return"));
-    }
-    expect(container.textContent).not.toContain("page.pdf");
-    await addPage();
-    expect(consent().checked).toBe(false);
-    expect(calls.filter((url) => url.includes("/ingest"))).toEqual([]);
-  },
-);
+    const input = await waitForFileInput(container);
+    Object.defineProperty(input, "files", {
+      configurable: true,
+      value: [new File(["synthetic"], "page.pdf", { type: "application/pdf" })],
+    });
+    await act(async () => {
+      input.dispatchEvent(new win.Event("change", { bubbles: true }) as unknown as Event);
+    });
+    await settle();
+  }
+  await addPage();
+  if (mode === "resume") {
+    const options = { taxYear: 2026, filingStatus: "mfj", state: "NC", roundingMode: "cents" } as const;
+    saveDraft({ taxInput: { ...options, w2s: [] }, options, confirmations: {}, importWarnings: [] }, win.localStorage, {
+      ownerId: DEVICE_OWNER,
+      isSample: false,
+    });
+    await act(async () => {
+      root.render(createElement(Workspace, { ...workspaceEl().props, resumeRequested: true, seedKey: 1 }));
+    });
+  } else if (mode === "cross-tab") {
+    await act(async () => {
+      win.dispatchEvent(new win.StorageEvent("storage", { key: draftKeyForOwner(DEVICE_OWNER) }));
+    });
+  } else if (mode === "owner") {
+    await act(async () => {
+      root.render(createElement(Workspace, { ...workspaceEl().props, ownerId: "next-user" }));
+    });
+  } else {
+    await click(buttonByText(container, "Clear return"));
+    await click(buttonByText(container.querySelector<HTMLElement>('[role="alertdialog"]')!, "Clear return"));
+  }
+  expect(container.textContent).not.toContain("page.pdf");
+  await addPage();
+  expect(calls.filter((url) => url.includes("/ingest"))).toEqual([]);
+});

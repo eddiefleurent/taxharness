@@ -228,9 +228,6 @@ verify-formal-mutation:
 # e.g. make eval EVAL_ARGS="--input cases.jsonl --json reports/eval.json"
 eval:
 	$(BUN) scripts/eval/eval-synthetic-colab.ts --smoke $(EVAL_ARGS)
-	$(BUN) scripts/eval/eval-native-pdf.ts
-	$(BUN) scripts/eval/eval-pdf-vs-image.ts
-	$(BUN) scripts/eval/eval-dispute-calibration.ts
 
 eval-tcb:
 	$(Q)$(BUN) scripts/eval/taxcalcbench/run-tcb.ts --tcb "$(TCB)" $(TCB_ARGS)

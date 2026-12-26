@@ -45,8 +45,8 @@ Yes. Authorized IRS e-file Providers (CPAs and Enrolled Agents) can review your 
 
 No. TaxHarness has no hosted backend and no subscription.
 
-- **Offline by default:** Manual calculations, structured imports (CSV, XLS/XLSX, TXF, JSON), the local workbench, and local MCP make zero network calls and require no API key unless you opt in to PDF extraction.
-- **Optional BYOK PDF extraction:** Extracting unstructured PDFs/images via OpenRouter requires your own `OPENROUTER_API_KEY` and explicit opt-in (`useByokAi: true` in MCP or UI consent). Unredacted pages go to OpenRouter with `provider.zdr: true` (a Zero Data Retention routing preference), and provider charges may apply.
+- **Offline by default:** Manual calculations, structured imports (CSV, XLS/XLSX, TXF, JSON), the local workbench, and local MCP make zero network calls and require no API key.
+- **PDFs and images** — Use manual entry or an MCP agent to transcribe unstructured documents.
 - **Cloud-LLM MCP clients:** If you connect a cloud-hosted AI assistant to the local MCP server, data passed through the conversation may be sent to that assistant's provider.
 
 See [docs/PRIVACY.md](PRIVACY.md) for full details.

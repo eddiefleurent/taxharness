@@ -36,9 +36,8 @@ export const INGEST_ERROR_MESSAGES: Readonly<Record<string, string>> = {
   invalid_state: "The selected state is not supported for import. Choose another state above and retry.",
   names_too_long: "The custom redaction name list is too long. Shorten the names under Advanced options and retry.",
   no_files_uploaded: "No files were attached to the upload. Choose at least one tax document and try again.",
-  missing_openrouter_api_key: "Set OPENROUTER_API_KEY on your local server and restart, or import a structured file.",
   zip_unsafe: "This ZIP archive could not be unpacked safely. Extract the files on your device and upload them individually.",
-  invalid_document: "This document could not be parsed. Check that the file is not blank or corrupted, then retry.",
+  invalid_document: "Use a CSV, XLSX, TXF or JSON export, enter amounts manually, or ask an MCP agent to read PDFs and images.",
   unauthorized: "The local server refused the request. Reload the workspace and retry.",
   rate_limited: "Too many upload requests in a short time. Wait a minute and retry.",
 };

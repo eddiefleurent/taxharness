@@ -25,7 +25,7 @@ export const FiledLineEvidenceSchema = z.strictObject({
   page: z.int().min(1).max(500),
   printedLabel: safeText(160),
   legibility: z.enum(["clear", "degraded"]),
-  sourceKind: z.enum(["acroform", "byok_pdf", "local_mcp", "manual"]).optional(),
+  sourceKind: z.enum(["acroform", "local_mcp", "manual"]).optional(),
 });
 export type FiledLineEvidence = z.output<typeof FiledLineEvidenceSchema>;
 

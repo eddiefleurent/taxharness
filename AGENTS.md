@@ -1,12 +1,12 @@
 # TaxHarness
 
-Local-first integer-cent US tax engine (`src/tax/`) with deterministic structured imports (`src/parsers/`), optional BYOK OpenRouter PDF extraction (`src/ai/`, `src/pipeline/`), local stdio/HTTP MCP (`src/mcp/`), and a local Review & Export Workbench (`src/ui/`, `src/server/local-server.ts`).
+Local-first integer-cent US tax engine (`src/tax/`) with deterministic structured imports (`src/parsers/`), agent-supplied transcriptions (`src/ai/`, `src/pipeline/`), local stdio/HTTP MCP (`src/mcp/`), and a local Review & Export Workbench (`src/ui/`, `src/server/local-server.ts`).
 
 ## Architecture & Tax-Law Rules
 - **No LLM arithmetic:** Sum cents deterministically with `sumSafeCents`; copy tax-year parameters directly from IRS Revenue Procedures (never derive Single or MFS values from MFJ).
-- **No regex PDF form parsers:** Parse structured files (CSV, XLS/XLSX, TXF, JSON) deterministically; route unstructured PDFs/images to optional BYOK OpenRouter extraction (`provider.zdr: true`) or the calling MCP agent.
+- **No regex PDF form parsers:** Parse structured files (CSV, XLS/XLSX, TXF, JSON) deterministically; route unstructured PDFs/images to the calling MCP agent.
 - **Legibility-only escalation:** Ask `needs_escalation` about document legibility only, never tax-law interpretation.
-- **Privacy boundary:** Never log, store, or commit private taxpayer data or credentials. Manual calculations, structured imports, and local MCP make zero network calls unless `useByokAi: true` (or UI consent) is explicitly enabled with `OPENROUTER_API_KEY`.
+- **Privacy boundary:** Never log, store, or commit private taxpayer data or credentials. Manual calculations, structured imports, and local MCP make zero network calls. Never call an external model from TaxHarness.
 - **Readiness:** Put advisory/filing warnings in `warnings`, never `invariants` (`make golden` requires empty `invariants`).
 
 ## Code & Testing Rules

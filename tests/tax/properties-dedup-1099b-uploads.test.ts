@@ -9,7 +9,6 @@ import { type CapitalLot, CapitalLotSchema, TaxReturnInputSchema } from "../../s
 import { calculateReturn } from "../../src/tax/engine.js";
 import { csvDoc, dollars, xlsxDoc } from "../helpers/dedup-upload-fixtures.js";
 import { makeXlsx } from "../helpers/excel-fixtures.js";
-import { patchAwareContent } from "../helpers/native-patch-stub.js";
 import { envelope } from "../helpers/properties-native-pdf-ingest-helpers.js";
 import { runAsyncProperty } from "../helpers/property-harness.js";
 
@@ -114,19 +113,13 @@ async function ingestOrdered(pagePayload: object, structured: readonly IngestDoc
   const pdf = await PDFDocument.create();
   pdf.addPage([400, 600]);
   const bytes = await pdf.save();
-  const fetchImpl: typeof fetch = async (_url, options) => {
-    const body = JSON.parse(String(options?.body));
-    const content = patchAwareContent(body.messages[1].content[0].text, pagePayload);
-    return Response.json({ choices: [{ message: { content } }], usage: { cost: 0.002 } });
-  };
-  const config = { apiKey: "stub", fetchImpl };
   const pdfDocument: IngestDocument = { filename: "broker-1099b.pdf", mimeType: "application/pdf", content: bytes };
   const ordered = structuredFirst ? [...structured, pdfDocument] : [pdfDocument, ...structured];
   return ingestDocuments(
     ordered.map((doc, index) => ({ ...doc, uploadIndex: index })),
     "dedup-1099b",
     2025,
-    { decisionsConfig: config, extractorConfig: config, concurrency: 1 },
+    { transcriptions: new Map([[structuredFirst ? structured.length + 1 : 1, [pagePayload]]]) },
   );
 }
 

@@ -6,7 +6,7 @@ import { calculateReturnAsync } from "../../src/ui/shared/cold-load.js";
 import { runLocalDeterministicIngest } from "../../src/ui/upload/local-ingest.js";
 import { txfRecord } from "../helpers/import-fixtures.js";
 
-const OFFLINE_CONFIG = { decisionsConfig: { apiKey: "" }, extractorConfig: { apiKey: "" } };
+const OFFLINE_CONFIG = {};
 const LOCAL_OPTIONS = {
   taxYear: 2025 as const,
   filingStatus: "single" as const,

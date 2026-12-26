@@ -45,12 +45,6 @@ describe("zero-record tax pages are never silently dropped", () => {
     }
   });
 
-  it("does not pick the recordless candidate silently when extractors disagree", async () => {
-    const { result } = await runPdf(TAX_KINDS.map((kind) => ({ a: empty(kind), b: empty("blank"), tie: empty("blank") })));
-    expect(result.audit.slice(0, TAX_KINDS.length).every((entry) => entry.escalated)).toBe(true);
-    expect(result.audit.slice(0, TAX_KINDS.length).every((entry) => entry.needsHumanReview === true)).toBe(true);
-  });
-
   it("keeps genuine non-tax pages free of zero-record warnings", async () => {
     const { result } = await runPdf(NON_TAX_KINDS.map((kind) => ({ a: empty(kind) })));
     expect(result.importWarnings.filter((warning) => warning.message.includes("no records were extracted"))).toEqual([]);

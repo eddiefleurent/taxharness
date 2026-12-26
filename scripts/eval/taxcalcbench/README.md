@@ -1,16 +1,12 @@
 # TaxCalcBench TY2025 evaluation
 
-Use only [Column Tax’s pinned synthetic checkout](https://github.com/column-tax/tax-calc-bench/commit/c18e71ca1). Never use real returns. The harness reuses TaxHarness’s native PDF ingestion pipeline. It has no separate PDF parser.
+Use only [Column Tax’s pinned synthetic checkout](https://github.com/column-tax/tax-calc-bench/commit/c18e71ca1). Never use real returns. Replay existing snapshots or run the questionnaire with structured sidecars.
 
-## Capture once and replay offline
+## Replay offline
 
-Set `TCB` to the checkout root. Only commands with `--live-missing` can incur model charges. They require `OPENROUTER_API_KEY` in the environment and use the local production model settings (ZDR providers via OpenRouter). Start with one household and check actual provider usage before expanding. There is no aggregate spend cap.
+Set `TCB` to the checkout root. No API key is needed.
 
 ```sh
-# Paid pilot. Replace the snapshot name for a fresh generation.
-make eval-tcb TCB="$TCB" TCB_ARGS='--snapshot pilot1 --live-missing --limit 1'
-# Paid completion. Existing matching households are reused.
-make eval-tcb TCB="$TCB" TCB_ARGS='--snapshot pilot1 --live-missing'
 # Free replay. No credentials or network needed.
 make eval-tcb TCB="$TCB" TCB_ARGS='--snapshot pilot1'
 # Free questionnaire and optional structured sidecars only.
@@ -19,7 +15,7 @@ make eval-tcb TCB="$TCB" TCB_ARGS='--no-pdf'
 
 Repeat `--household` for a specific set. Use `--household ty25-ny-003`, `--state va` or `--limit 3` to narrow a run. Plain replay defaults to the snapshot named `default`. Missing, changed or invalid snapshots fail the run and suppress partial aggregate scores. A structured sidecar replaces all PDFs for its household.
 
-Snapshots under ignored `.tcb-snapshots/<name>/` contain the normalized synthetic tax input, creation time, model names, reported cost and review counts. They exclude raw PDFs, API keys, prompts and raw responses. The key binds the household, sorted PDF filenames and bytes, year, filing status and state. Live capture checks the [pinned household digests](pdf-digests.json) before sending anything. Each digest is SHA-256 of compact JSON pairs of filename and lowercase SHA-256 of file bytes, sorted by filename. Prior-year `1040_2024.pdf` is excluded from current-year extraction across all 50 households. The 214 remaining documents are eligible. A captured attachment does not guarantee a successful read.
+Snapshots under ignored `.tcb-snapshots/<name>/` contain the normalized synthetic tax input, creation time, model names, reported cost and review counts. They exclude raw PDFs, API keys, prompts and raw responses. The key binds the household, sorted PDF filenames and bytes, year, filing status and state. Replay verifies the stored digest against the selected synthetic household.
 
 Use a single named generation for routine engine regressions. Replay recomputes the questionnaire mapping, merge, calculations and scores against frozen extraction. It cannot detect changes in PDF handling, model behavior, prompts or conversion to normalized records. For those changes, run a small fresh generation first, then a new full generation before release or periodically. Compare identical households with the old generation. Keep the old snapshot for diagnosis. There is no scheduled spend. An interrupted run may leave a household lock file. Confirm the capturing process is gone before removing that lock and resuming.
 

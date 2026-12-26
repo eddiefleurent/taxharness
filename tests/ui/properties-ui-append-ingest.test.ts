@@ -539,12 +539,12 @@ describe("append/fresh mode and save-transfer controls", () => {
         names: { primary: "", spouse: "" },
         focusUpload: false,
         compact: hasReturn,
-        privacyConsent: true,
+
         hasReturn,
         isSample,
         ingestMode,
         onIngestModeChange: noop,
-        onPrivacyConsentChange: noop,
+
         onNamesChange: noop,
         onAddFiles: noop,
         onRemoveFile: noop,

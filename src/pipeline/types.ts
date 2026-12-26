@@ -1,17 +1,4 @@
-import type {
-  CallTelemetry,
-  DecisionsClientConfig,
-  EngineRecords,
-  ExtractedPagePayload,
-  ExtractorConfig,
-  Form1098Record,
-  Form3921Record,
-  Form3922Record,
-  NativePdfModels,
-  NativePdfRead,
-  NormalizedPage,
-  StageSpanListener,
-} from "../ai/index.js";
+import type { EngineRecords, Form1098Record, Form3921Record, Form3922Record, NormalizedPage } from "../ai/index.js";
 import type { IngestMimeType, PriorYearCarryforward, TxfReferenceProfile } from "../parsers/index.js";
 import type { Form8962Month } from "../tax/core/form-8962.js";
 import type {
@@ -118,7 +105,6 @@ export type IngestDocument = IngestDocumentCommon &
     | { mimeType: Exclude<PipelineMimeType, "application/x-txf" | "application/zip">; txfReferenceProfile?: never }
   );
 
-export class MissingOpenRouterKeyError extends Error {}
 export { IngestRowLimitError } from "../parsers/index.js";
 export class IngestPageLimitError extends Error {
   constructor(readonly maxPages: number) {
@@ -216,10 +202,6 @@ interface PageAuditCommon {
   legibilityReview?: boolean;
   extractionFailure?: ExtractionFailureReason;
   ownerAttribution?: OwnerAttribution;
-  telemetry?: CallTelemetry[];
-  disputeKeys?: string[];
-  pageProfile?: NativePdfRead["pageProfile"];
-  detailGate?: NativePdfRead["detailGate"];
 }
 
 export type PageAuditRecord = PageAuditCommon &
@@ -228,19 +210,12 @@ export type PageAuditRecord = PageAuditCommon &
     | { skippedAsNoise: false; modelUsed: string | null; escalated: boolean; recordsExtracted: number }
   );
 
-export interface DisagreementLogEntry extends DisagreementRecord {
-  filename: string;
-  pageIndex: number;
-}
-
 export interface IngestPipelineResult {
   taxInput: TaxReturnInput;
   audit: PageAuditRecord[];
   recordSources: RecordSources;
   totalCostUsd: number;
   duplicatesDropped: number;
-  telemetry: CallTelemetry[];
-  disagreements: DisagreementLogEntry[];
   pagesNeedingReview: number;
   importWarnings: Array<{ filename: string; message: string; sources?: PdfSource[] }>;
   fileIntake?: FileIntakeTelemetry[];
@@ -251,25 +226,8 @@ export interface IngestPipelineResult {
   priorReturnSummary?: PriorYearReturnSummary;
 }
 
-interface ExtractedPageEvent {
-  filename: string;
-  pageIndex: number;
-  payload: ExtractedPagePayload;
-}
-
-interface PendingPageSpan {
-  pageKey: string;
-  documentKey: string;
-  startedAtMs: number;
-  endedAtMs: number;
-  attributes: Record<string, string | number | boolean>;
-  status: "ok" | "error";
-}
-
 export interface PageStageResult {
   audit: PageAuditRecord;
-  telemetry: CallTelemetry[];
-  disagreements: DisagreementLogEntry[];
   importWarnings: Array<{ filename: string; message: string }>;
   unsupportedForms: string[];
   records: EngineRecords | null;
@@ -282,18 +240,11 @@ export interface PageStageResult {
   statementMeta?: PageStatementMeta;
   verifiedAccount?: string;
   pagesNeedingReview: number;
-  costUsd: number;
-  extractedPage: ExtractedPageEvent | null;
-  pageSpan?: PendingPageSpan;
   extractionFailure?: ExtractionFailureReason;
 }
 
 export interface IngestPipelineDeps {
-  maxReturnCostUsd?: number;
-  nativePdfModels?: Partial<NativePdfModels>;
-  renderPageImage?: (documentIndex: number, pageIndex: number) => Promise<string | null>;
-  decisionsConfig: DecisionsClientConfig;
-  extractorConfig: ExtractorConfig;
+  transcriptions?: ReadonlyMap<number, readonly unknown[]>;
   signal?: AbortSignal;
   onProgress?: (progress: IngestProgress) => void;
   maxPages?: number;
@@ -304,21 +255,7 @@ export interface IngestPipelineDeps {
   filingStatus?: FilingStatus;
   scheduleCOwner?: "primary" | "spouse";
   state?: StateCode;
-  concurrency?: number;
-  maxOpenPdfDocuments?: number;
-  beforeModelRepair?: () => Promise<void>;
-  beforeModelPage?: () => Promise<void>;
-  onModelPageTelemetry?: (telemetry: readonly CallTelemetry[]) => void | Promise<void>;
-  afterModelPage?: (telemetry: readonly CallTelemetry[]) => void | Promise<void>;
-  trace?: StageSpanListener;
-  onExtractedPage?: (page: { filename: string; pageIndex: number; payload: ExtractedPagePayload }) => void;
-  onNativePage?: (page: { filename: string; pageIndex: number; nativePage: NormalizedPage }) => void;
 }
-
-export interface DetailRepair {
-  resume: () => Promise<PageStageResult>;
-}
-
 type KeptPayload = "first" | "frontier";
 
 export interface Native1098T {

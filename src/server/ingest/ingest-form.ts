@@ -1,16 +1,6 @@
-import { InvalidOpenRouterModelError } from "../../ai/index.js";
 import { DocumentImportError, documentMimeType, type TxfReferenceProfile, ZipSafetyError } from "../../parsers/index.js";
 import { CapitalLotLimitError } from "../../pipeline/capital-lot-limit.js";
-import {
-  buildOpenRouterIngestDeps,
-  type IngestDocument,
-  IngestPageLimitError,
-  type IngestPipelineDeps,
-  type IngestPipelineResult,
-  IngestRowLimitError,
-  MissingOpenRouterKeyError,
-  type OpenRouterAiTransport,
-} from "../../pipeline/index.js";
+import { type IngestDocument, IngestPageLimitError, type IngestPipelineResult, IngestRowLimitError } from "../../pipeline/index.js";
 import { MAX_OWNER_NAMES, parseKnownNames } from "../../redaction/index.js";
 import {
   checkIngestFiles,
@@ -30,7 +20,6 @@ import { unlockLocalPdf } from "../../security/pdf-unlock.js";
 import type { FilingStatus, StateCode, TaxYear } from "../../tax/core/schemas.js";
 import { FilingStatusSchema, StateCodeSchema, TaxYearSchema } from "../../tax/core/schemas.js";
 import { calculateReturn } from "../../tax/engine.js";
-import type { IngestServerEnv as Env } from "./env.js";
 import { parseTriageImages } from "./triage-images.js";
 
 export {
@@ -136,19 +125,7 @@ export async function parseIngestForm(form: FormData, limits?: IngestLimits): Pr
   return { options, caseId, docs, triageImages };
 }
 
-export function ingestDeps(
-  env: Env,
-  options: IngestOptions,
-  transport: OpenRouterAiTransport = {},
-  renderPageImage?: IngestPipelineDeps["renderPageImage"],
-  limits?: IngestLimits,
-): IngestPipelineDeps {
-  return buildOpenRouterIngestDeps(env, options, transport, renderPageImage, limits);
-}
-
 export function ingestErrorResponse(error: unknown): Response | null {
-  if (error instanceof InvalidOpenRouterModelError) return Response.json({ error: "invalid_openrouter_model" }, { status: 422 });
-  if (error instanceof MissingOpenRouterKeyError) return Response.json({ error: "missing_openrouter_api_key" }, { status: 500 });
   if (error instanceof IngestPageLimitError) return tooManyPages();
   if (error instanceof PdfPageCountError) {
     if (error.reason === "encrypted") return encryptedPdf();

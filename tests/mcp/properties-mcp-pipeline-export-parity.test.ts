@@ -1,21 +1,18 @@
-import { mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as fc from "fast-check";
 import { Hono } from "hono";
-import { PDFDocument, StandardFonts } from "pdf-lib";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { NativePageExtractionSchema, RECORD_ARRAY_KEYS } from "../../src/ai/native-pdf/native-pdf-schema.js";
 import { ExportValidationError } from "../../src/export/pdf/pdf-field-apply.js";
 import { ExportReconciliationError } from "../../src/export/reconcile/runtime-reconcile-shared.js";
 import type { McpToolCallResult } from "../../src/mcp/core/protocol.js";
-import { combineParsedCounts, formCountsOf } from "../../src/mcp/ingest/byok.js";
-import { dispatchLocalIngestFiles, LOCAL_INGEST_TOOL } from "../../src/mcp/ingest/tool.js";
+import { formCountsOf } from "../../src/mcp/ingest/metadata.js";
 import { amendReturn } from "../../src/mcp/packet/amend.js";
 import { dispatchLocalSubmitExtraction } from "../../src/mcp/submit/extraction.js";
 import { NATIVE_ROW_SCHEMAS } from "../../src/mcp/submit/records.js";
-import type { IngestPipelineResult } from "../../src/pipeline/index.js";
 import { handleExportForm1040XPdf } from "../../src/server/export-1040x.js";
 import type { TemplateAssetEnv } from "../../src/server/ingest/templates.js";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
@@ -29,14 +26,6 @@ function makeTempDir(prefix: string): string {
   return dir;
 }
 
-async function createSamplePdf(filePath: string, text: string): Promise<void> {
-  const doc = await PDFDocument.create();
-  const font = await doc.embedFont(StandardFonts.Helvetica);
-  const page = doc.addPage();
-  page.drawText(text, { x: 40, y: 700, size: 12, font });
-  writeFileSync(filePath, await doc.save());
-}
-
 function payloadOf(result: McpToolCallResult): Record<string, unknown> {
   return JSON.parse(result.content[0]?.text ?? "{}");
 }
@@ -48,7 +37,7 @@ afterEach(() => {
 });
 
 describe("Form 1099-Q native and engine parity", () => {
-  it("registers form1099Qs in NativePageExtractionSchema, RECORD_ARRAY_KEYS, NATIVE_ROW_SCHEMAS, and BYOK counts", () => {
+  it("registers form1099Qs in NativePageExtractionSchema, RECORD_ARRAY_KEYS, NATIVE_ROW_SCHEMAS, and local counts", () => {
     expect(RECORD_ARRAY_KEYS).toContain("form1099Qs");
     expect(
       NATIVE_ROW_SCHEMAS.form1099Qs?.safeParse({
@@ -92,7 +81,6 @@ describe("Form 1099-Q native and engine parity", () => {
       ],
     });
     expect(formCountsOf(draft).form1099Qs).toBe(1);
-    expect(combineParsedCounts({ form1099Qs: 1 }, { form1099Qs: 2 }).form1099Qs).toBe(3);
   });
 
   it("imports native and engine Form 1099-Q payloads through taxharness_submit_extraction and deduplicates replays", async () => {
@@ -183,88 +171,6 @@ describe("Form 1099-Q native and engine parity", () => {
       ),
       { numRuns: 15 },
     );
-  });
-});
-
-describe("BYOK ownerHints parity and form1099Qs counts", () => {
-  it("advertises primaryNames and spouseNames, enforces limits, and forwards parsed ownerHints into BYOK ingest", async () => {
-    const props = record.parse(LOCAL_INGEST_TOOL.inputSchema.properties);
-    const expectedOwnerNameSchema = {
-      oneOf: [
-        { type: "string", maxLength: 8192 },
-        { type: "array", items: { type: "string" } },
-      ],
-    };
-    expect(props.primaryNames).toEqual(expectedOwnerNameSchema);
-    expect(props.spouseNames).toEqual(expectedOwnerNameSchema);
-
-    const dir = makeTempDir("taxharness-byok-owner-");
-    const pdfPath = join(dir, "q529.pdf");
-    await createSamplePdf(pdfPath, "Form 1099-Q Payments From Qualified Education Programs");
-    vi.stubEnv("OPENROUTER_API_KEY", "sk-or-test-key");
-
-    const oversizedChars = await dispatchLocalIngestFiles({ paths: [pdfPath], useByokAi: true, primaryNames: "A".repeat(8193) });
-    expect(oversizedChars.isError).toBe(true);
-    expect(oversizedChars.content[0]?.text).toContain("8192");
-
-    const tooManyNames = await dispatchLocalIngestFiles({
-      paths: [pdfPath],
-      useByokAi: true,
-      primaryNames: Array.from({ length: 40 }, (_, i) => `Primary ${i}`),
-      spouseNames: Array.from({ length: 25 }, (_, i) => `Spouse ${i}`),
-    });
-    expect(tooManyNames.isError).toBe(true);
-    expect(tooManyNames.content[0]?.text).toContain("64");
-
-    let capturedOwnerHints: { primaryNames: string[]; spouseNames: string[] } | undefined;
-    const fakeIngest = vi.fn(async (_documents, _sessionId, _taxYear, deps): Promise<IngestPipelineResult> => {
-      capturedOwnerHints = deps.ownerHints;
-      return {
-        taxInput: TaxReturnInputSchema.parse({
-          taxYear: 2025,
-          filingStatus: "mfj",
-          state: "CA",
-          roundingMode: "wholeDollar",
-          form1099Qs: [
-            {
-              id: "byok-q-1",
-              owner: "spouse",
-              box1GrossDistributionCents: 300_000,
-              box2EarningsCents: 50_000,
-              box3BasisCents: 250_000,
-              accountType: "529",
-            },
-          ],
-        }),
-        audit: [],
-        recordSources: { w2s: {}, form1099Ints: {}, form1099Divs: {}, capitalLots: {} },
-        telemetry: [],
-        disagreements: [],
-        totalCostUsd: 0.01,
-        pagesNeedingReview: 0,
-        duplicatesDropped: 0,
-        importWarnings: [],
-      };
-    });
-
-    const result = await dispatchLocalIngestFiles(
-      {
-        paths: [pdfPath],
-        useByokAi: true,
-        filingStatus: "mfj",
-        state: "CA",
-        primaryNames: "Jane Doe, J. Doe",
-        spouseNames: ["John Doe", "Johnny Doe"],
-      },
-      { ingestFn: fakeIngest },
-    );
-    expect(result.isError).toBeUndefined();
-    expect(capturedOwnerHints).toEqual({ primaryNames: ["Jane Doe", "J. Doe"], spouseNames: ["John Doe", "Johnny Doe"] });
-    const body = record.parse(result.structuredContent);
-    const counts = record.parse(body.counts);
-    const parsedCounts = record.parse(body.parsedCounts);
-    expect(counts.form1099Qs).toBe(1);
-    expect(parsedCounts.form1099Qs).toBe(1);
   });
 });
 

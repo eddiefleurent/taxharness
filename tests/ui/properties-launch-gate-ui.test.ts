@@ -6,13 +6,13 @@ import { UploadPanel } from "../../src/ui/upload/UploadPanel.js";
 import { runProperty } from "../helpers/property-harness.js";
 
 describe("Privacy consent disclosures and export freedom properties", () => {
-  it("Property LG-1: UploadPanel defers consent until cloud files are queued and gates Process on affirmative consent", () => {
-    runProperty<{ fileCount: number; loading: boolean; privacyConsent: boolean; compact: boolean }>({
+  it("Property LG-1: local imports never require cloud consent", () => {
+    runProperty<{ fileCount: number; loading: boolean; compact: boolean }>({
       name: "upload privacy consent gate",
       runs: 40,
       baseSeed: 0x1a00_0001,
-      generate: (rng) => ({ fileCount: rng.int(0, 4), loading: rng.bool(0.3), privacyConsent: rng.bool(0.5), compact: rng.bool(0.5) }),
-      check: ({ fileCount, loading, privacyConsent, compact }) => {
+      generate: (rng) => ({ fileCount: rng.int(0, 4), loading: rng.bool(0.3), compact: rng.bool(0.5) }),
+      check: ({ fileCount, loading, compact }) => {
         const files = Array.from({ length: fileCount }, (_, idx) => new File(["x"], `doc-${idx}.pdf`, { type: "application/pdf" }));
         const markup = renderToStaticMarkup(
           createElement(UploadPanel, {
@@ -21,8 +21,7 @@ describe("Privacy consent disclosures and export freedom properties", () => {
             names: { primary: "", spouse: "" },
             focusUpload: false,
             compact,
-            privacyConsent,
-            onPrivacyConsentChange: () => undefined,
+
             onNamesChange: () => undefined,
             onAddFiles: () => undefined,
             onRemoveFile: () => undefined,
@@ -41,29 +40,14 @@ describe("Privacy consent disclosures and export freedom properties", () => {
           return;
         }
 
-        expect(markup).toContain('data-testid="upload-privacy-notice"');
-        expect(markup).toContain('data-testid="upload-privacy-details"');
-        expect(markup).toContain("Technical &amp; retention details");
-        expect(markup).toContain("OpenRouter");
-        expect(markup).toContain("OPENROUTER_API_KEY");
-        expect(markup).toContain('data-testid="upload-privacy-consent"');
-
-        const consentIdx = markup.indexOf('data-testid="upload-privacy-consent"');
-        const footerIdx = markup.indexOf('data-testid="upload-footer-actions"');
-        expect(footerIdx).toBeGreaterThan(consentIdx);
-
-        const shouldDisable = loading || !privacyConsent;
+        expect(markup).toContain("MCP agent");
+        expect(markup).not.toContain("upload-privacy-consent");
+        const shouldDisable = loading;
         const processMatch = markup.match(/<button[^>]*class="btn btn-primary"[^>]*>/);
         expect(processMatch).not.toBeNull();
         expect(processMatch?.[0]?.includes("disabled")).toBe(shouldDisable);
         if (!loading) {
           expect(markup).toContain(`Process ${fileCount} ${fileCount === 1 ? "file" : "files"}`);
-        }
-
-        if (!privacyConsent) {
-          expect(markup).toContain("Confirm the privacy notice above to process your files.");
-        } else {
-          expect(markup).not.toContain("Confirm the privacy notice above to process your files.");
         }
       },
     });

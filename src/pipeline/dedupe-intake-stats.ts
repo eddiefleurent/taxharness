@@ -1,4 +1,4 @@
-export type FileIntakeSourceKind = "deterministic" | "ai_pdf" | "skipped" | "error";
+export type FileIntakeSourceKind = "deterministic" | "transcribed_pdf" | "skipped" | "error";
 
 export interface FileIntakeTelemetry {
   filename: string;
@@ -9,8 +9,6 @@ export interface FileIntakeTelemetry {
   duplicateSuppressedCount: number;
   unreadPages: number[];
   forms: string[];
-  estimatedCostUsd?: number;
-  model?: string;
   errorCode?: string;
   errorMessage?: string;
   retryable?: boolean;

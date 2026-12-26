@@ -1,6 +1,6 @@
 # Security & Privacy Policy
 
-TaxHarness is a local-first tax tool: manual calculations, structured imports (CSV, XLS/XLSX, TXF, JSON), golden fixtures, and local MCP run on your machine with zero network calls and no API key by default. Optional PDF/image extraction uses your own `OPENROUTER_API_KEY` and sends unredacted document content to OpenRouter with `provider.zdr: true` (a Zero Data Retention routing preference). The local workbench, loopback HTTP MCP, and optional UI bridge listen on `127.0.0.1` only.
+TaxHarness is a local-first tax tool: manual calculations, structured imports (CSV, XLS/XLSX, TXF, JSON), golden fixtures, and local MCP run on your machine with zero network calls and no API key. The local workbench, loopback HTTP MCP, and optional UI bridge listen on `127.0.0.1` only.
 
 ## Privacy & Git Hygiene
 
@@ -18,7 +18,7 @@ Use GitHub's **private vulnerability reporting** (repository **Security** tab â†
 
 - affected commit or version and platform,
 - a minimal reproduction using synthetic data only,
-- security impact (for example: PII or API-key exfiltration, non-loopback listener binding, an OpenRouter request path omitting `provider.zdr: true`, path-traversal outside workspace roots, QuickJS sandbox escape, or unintended persistence of unlocked PDF plaintext),
+- security impact (for example: PII or API-key exfiltration, non-loopback listener binding, an outbound model request, path-traversal outside workspace roots, QuickJS sandbox escape, or unintended persistence of unlocked PDF plaintext),
 - any suggested fix.
 
 Do not include real credentials, personal tax data, or live third-party responses. This is a volunteer open-source project and no bug bounty is offered; we aim to acknowledge reports within a few days and coordinate disclosure.
@@ -29,5 +29,5 @@ Tax math discrepancies are not treated as security vulnerabilities unless they l
 
 ## Scope
 
-- **In scope:** Local Hono server and loopback origin/CSP guards, workbench UI, local MCP (stdio, loopback HTTP, UI bridge, and `taxharness_code_execute` QuickJS guest isolation), PDF unlock/decrypt/preflight, workspace and `.staged-batches` file permissions (`0700`/`0600`) and path guards, export gates, BYOK OpenRouter transport (`zdr: true`), and the deterministic tax engine.
-- **Out of scope:** Third-party OpenRouter or upstream model-provider retention behavior, cloud-hosted MCP client privacy policies (anything you pass to a cloud AI assistant is governed by that assistant's provider), local browser extensions, and issues requiring a user to deliberately publish their own data.
+- **In scope:** Local Hono server and loopback origin/CSP guards, workbench UI, local MCP (stdio, loopback HTTP, UI bridge, and `taxharness_code_execute` QuickJS guest isolation), PDF unlock/decrypt/preflight, workspace and `.staged-batches` file permissions (`0700`/`0600`) and path guards, export gates, and the deterministic tax engine.
+- **Out of scope:** Third-party model-provider retention behavior, cloud-hosted MCP client privacy policies (anything you pass to a cloud AI assistant is governed by that assistant's provider), local browser extensions, and issues requiring a user to deliberately publish their own data.

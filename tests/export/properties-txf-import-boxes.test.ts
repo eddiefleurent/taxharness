@@ -71,7 +71,7 @@ describe("TXF v042 extended 1099-INT/DIV boxes and dropped taxable code warnings
       [{ filename: "full-return.txf", mimeType: "application/x-txf", content: txf }],
       "full-return",
       2025,
-      { decisionsConfig: { apiKey: "" }, extractorConfig: { apiKey: "" } },
+      {},
     );
     expect(ingested.importWarnings).toEqual(parsed.warnings.map((message) => ({ filename: "full-return.txf", message })));
   });

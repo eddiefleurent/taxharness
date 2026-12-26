@@ -475,7 +475,7 @@ describe("browser-local ingest renders advancing progress text", () => {
       files,
       options: PROGRESS_OPTIONS,
       names: { primary: "", spouse: "" },
-      privacyConsent: false,
+
       signal: new AbortController().signal,
       onProgress: (progress) => texts.push(ingestProgressText(progress, true)),
     });
@@ -498,7 +498,7 @@ describe("browser-local ingest renders advancing progress text", () => {
         files,
         options: PROGRESS_OPTIONS,
         names: { primary: "", spouse: "" },
-        privacyConsent: false,
+
         signal: new AbortController().signal,
         onProgress: (progress) => texts.push(ingestProgressText(progress, true)),
       }),

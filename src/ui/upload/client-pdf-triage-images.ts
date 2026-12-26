@@ -130,7 +130,7 @@ function isPdfFile(file: File): boolean {
   return /\.pdf$/i.test(file.name);
 }
 
-export function canvasToJpegBlob(canvas: HTMLCanvasElement): Promise<Blob | null> {
+function canvasToJpegBlob(canvas: HTMLCanvasElement): Promise<Blob | null> {
   return new Promise((resolve) => {
     try {
       if (typeof canvas.toBlob === "function") {

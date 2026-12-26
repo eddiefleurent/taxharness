@@ -44,9 +44,8 @@ Tracked in `src/tax/states/provisional-params.ts` (3 confirmed, 10 blocking pend
   - Table-rounding edge cases vs. state tax tables (for example RI/CA/AL/OR whole-dollar boundary quirks) and state-specific basis/carryover divergence.
   - Independent real-world filed-return cross-checks across additional states and non-MFJ filing statuses.
 
-## 5. Structured Imports, BYOK Extraction & Local Tooling
+## 5. Structured Imports, Agent Transcription & Local Tooling
 
 - **Structured CSV, TXF & Excel imports:** Synthetic TXF v042 (2025–2026, crypto 1099-DA, ESPP, wash sales) is verified by `formal/export/check-txf-export.ts`; real-world broker format variations (custom Excel templates, missing coverage columns, non-standard fee/timestamp columns) remain an ongoing parser expansion area.
-- **Optional BYOK PDF/image extraction:** Dual-model agreement does not guarantee error-free transcription of degraded scans, unformatted amounts, or complex multi-page consolidated 1099s and K-1s. Dispute calibration is tracked in `scripts/eval/eval-dispute-calibration.ts` (offline in `make eval`, opt-in live via `--mode live`).
+- **Agent transcription** — Check printed amounts, missing pages and duplicated totals against the source. Schema validation cannot establish transcription accuracy.
 - **Filed-return PDF import & Form 1040-X:** MCP page triage provides printed-title hints only; text-free scans still require visual review. Rolled-over `CarryoverLedger` balances remain unreviewed until explicitly confirmed. Form 1040-X handoff pre-fills the baseline and differing lines; full narrative review remains the user's responsibility.
-- **Large-PDF throughput:** Local server memory and concurrency tuning on 20–50+ page consolidated PDFs with live OpenRouter extraction remains an open benchmark area.

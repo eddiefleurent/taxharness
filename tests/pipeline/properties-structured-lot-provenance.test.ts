@@ -10,7 +10,7 @@ import { runLocalDeterministicIngest } from "../../src/ui/upload/local-ingest.js
 import { type FixtureSheet, makeXlsx } from "../helpers/excel-fixtures.js";
 import { makeZip, txfFile, txfRecord } from "../helpers/import-fixtures.js";
 
-const OFFLINE_CONFIG = { decisionsConfig: { apiKey: "" }, extractorConfig: { apiKey: "" } };
+const OFFLINE_CONFIG = {};
 const LOCAL_OPTIONS = { taxYear: 2025, filingStatus: "mfj", state: "NC", roundingMode: "cents" } as const;
 const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" as const;
 

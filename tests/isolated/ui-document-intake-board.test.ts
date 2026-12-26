@@ -70,8 +70,7 @@ function uploadProps(over: Partial<UploadPanelProps>): UploadPanelProps {
     names: { primary: "", spouse: "" },
     focusUpload: false,
     compact: false,
-    privacyConsent: true,
-    onPrivacyConsentChange: noop,
+
     onNamesChange: noop,
     onAddFiles: noop,
     onRemoveFile: noop,
@@ -99,15 +98,13 @@ describe("DocumentIntakeBoard", () => {
       },
       {
         filename: "w2-2025.pdf",
-        sourceKind: "ai_pdf",
+        sourceKind: "transcribed_pdf",
         pageCount: 2,
         extractedPages: 1,
         recordCount: 1,
         duplicateSuppressedCount: 0,
         unreadPages: [],
         forms: ["w2"],
-        model: "anthropic/claude-haiku-5.5",
-        estimatedCostUsd: 0.0024,
       },
       {
         filename: "trades-duplicate.csv",
@@ -121,15 +118,13 @@ describe("DocumentIntakeBoard", () => {
       },
       {
         filename: "broker-statement.pdf",
-        sourceKind: "ai_pdf",
+        sourceKind: "transcribed_pdf",
         pageCount: 5,
         extractedPages: 3,
         recordCount: 8,
         duplicateSuppressedCount: 1,
         unreadPages: [2, 5],
         forms: ["1099_div", "1099_b"],
-        model: "anthropic/claude-sonnet-5.5",
-        estimatedCostUsd: 0.015,
       },
       {
         filename: "rate-limited.pdf",
@@ -141,7 +136,7 @@ describe("DocumentIntakeBoard", () => {
         unreadPages: [1],
         forms: [],
         errorCode: "rate_limited",
-        errorMessage: "OpenRouter rate limit hit (HTTP 429). Wait briefly and retry this file.",
+        errorMessage: "Local request limit hit (HTTP 429). Wait briefly and retry this file.",
         retryable: true,
       },
       {
@@ -172,13 +167,13 @@ describe("DocumentIntakeBoard", () => {
     );
 
     const badges = [...m.container.querySelectorAll('[data-testid="intake-status-badge"]')].map((el) => el.textContent);
-    expect(badges).toEqual(["Parsed locally", "AI extracted", "Duplicate skipped", "Needs attention", "Failed", "Failed"]);
+    expect(badges).toEqual(["Parsed locally", "Transcribed", "Duplicate skipped", "Needs attention", "Failed", "Failed"]);
 
     const rowEls = [...m.container.querySelectorAll('[data-testid="intake-board-row"]')];
     expect(rowEls).toHaveLength(6);
     expect(rowEls[0]?.textContent).toContain("14 records");
-    expect(rowEls[1]?.textContent).toContain("anthropic/claude-haiku-5.5");
-    expect(rowEls[1]?.textContent).toContain("$0.0024");
+    expect(rowEls[1]?.textContent).not.toContain("anthropic/claude-haiku-5.5");
+    expect(rowEls[1]?.textContent).not.toContain("$0.0024");
     expect(rowEls[2]?.textContent).toContain("14 duplicates skipped");
     expect(rowEls[3]?.textContent).toContain("Unread pages: 2, 5");
     expect(rowEls[4]?.textContent).toContain("HTTP 429");
@@ -191,7 +186,7 @@ describe("DocumentIntakeBoard", () => {
     });
     expect(inspectBtn?.getAttribute("aria-expanded")).toBe("true");
     expect(inspected).toEqual(["w2-2025.pdf"]);
-    expect(rowEls[1]?.querySelector('[data-testid="intake-row-detail"]')?.textContent).toContain("anthropic/claude-haiku-5.5");
+    expect(rowEls[1]?.querySelector('[data-testid="intake-row-detail"]')?.textContent).not.toContain("anthropic/claude-haiku-5.5");
 
     const openReviewBtn = rowEls[1]?.querySelector<HTMLButtonElement>('[data-testid="intake-open-review-btn"]');
     await act(async () => {
@@ -268,20 +263,13 @@ describe("DocumentIntakeBoard", () => {
     ]);
 
     const pdfTelemetry = summaries[0] ? intakeTelemetryForDoc(summaries[0]) : undefined;
-    expect(pdfTelemetry).toMatchObject({
-      filename: "statement.pdf",
-      sourceKind: "ai_pdf",
-      recordCount: 2,
-      unreadPages: [2],
-      model: "anthropic/claude-sonnet-5.5",
-      estimatedCostUsd: 0.007,
-    });
+    expect(pdfTelemetry).toMatchObject({ filename: "statement.pdf", sourceKind: "transcribed_pdf", recordCount: 2, unreadPages: [2] });
     expect(pdfTelemetry ? intakeStatusBadge(pdfTelemetry) : undefined).toEqual({ label: "Needs attention", tone: "warning" });
     expect(isRetryableIngestError("encrypted_pdf")).toBe(false);
     expect(isRetryableIngestError("rate_limited", 429)).toBe(true);
 
     const rows = buildIntakeBoardRows({ importedDocs: summaries });
-    expect(rows.map((row) => row.sourceKind)).toEqual(["ai_pdf", "deterministic"]);
+    expect(rows.map((row) => row.sourceKind)).toEqual(["transcribed_pdf", "deterministic"]);
   });
 
   it("populates fileIntake telemetry for local deterministic CSV ingests including duplicate suppression", async () => {

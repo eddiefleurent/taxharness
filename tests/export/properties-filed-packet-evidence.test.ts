@@ -45,8 +45,8 @@ describe("filed line evidence", () => {
     fc.assert(
       fc.property(label, fc.integer({ min: 1, max: 500 }), fc.constantFrom("clear", "degraded"), (printedLabel, page, legibility) => {
         if (printedLabel.length > 160 || containsUnmaskedTin(printedLabel)) return;
-        const parsed = FiledLineEvidenceSchema.parse({ page, printedLabel, legibility, sourceKind: "byok_pdf" });
-        expect(parsed).toEqual({ page, printedLabel, legibility, sourceKind: "byok_pdf" });
+        const parsed = FiledLineEvidenceSchema.parse({ page, printedLabel, legibility, sourceKind: "local_mcp" });
+        expect(parsed).toEqual({ page, printedLabel, legibility, sourceKind: "local_mcp" });
       }),
     );
   });

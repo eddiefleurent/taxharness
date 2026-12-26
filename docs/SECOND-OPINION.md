@@ -25,10 +25,7 @@ Triage labels filed-return pages as `form_1040`, `schedule_d`, `form_8949`, `for
 
 ## Printed or Flattened PDFs in the Browser
 
-When a filed PDF has no filled AcroForm fields, Second Opinion offers two routes (nothing is sent until you tick the consent box):
-
-1. **Your OpenRouter key (`OPENROUTER_API_KEY`):** The local server sends the PDF to two models through OpenRouter with `provider: { zdr: true }` (a Zero Data Retention routing preference; see [PRIVACY.md](PRIVACY.md)). Each model transcribes printed amounts and labels only. Agreeing lines are kept; disputed lines are kept only when a third read matches one of them (marked `degraded`). Blank or unread lines are omitted, never defaulted to zero.
-2. **A local MCP agent:** Copy the prompt and run it in a client connected to local stdio MCP. (Note the cloud-LLM host caveat above if your client is cloud-backed.)
+For a flattened or scanned PDF, copy the prompt into a trusted MCP client. Paste its JSON draft into the workbench, check each amount against the PDF and confirm the lines. You can also enter the packet manually. A cloud-backed agent may transmit page contents to its provider.
 
 Review, correct, or remove extracted lines and confirm before comparing. **Prepare Form 1040-X** opens the amendment panel with the tax year, prior amounts paid/refunded (Form 1040 lines 37 and 34), reason category, and differing lines pre-filled for your review and confirmation.
 

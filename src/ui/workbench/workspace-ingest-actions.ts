@@ -12,14 +12,13 @@ import { newAppendFiles } from "../upload/append-files.js";
 import { partitionUploadFiles } from "../upload/carryforward-files.js";
 import { applyCarryforwardJsonBatch, applyPrior1040TextBatch, isPrior1040CandidateFile } from "../upload/prior-return-ui.js";
 import { applyIngestFailure, pruneFileStatuses } from "../upload/upload-recovery.js";
-import { type CarryforwardUploadStatus, isDeterministicOnlyBatch } from "../upload/upload-types.js";
+import type { CarryforwardUploadStatus } from "../upload/upload-types.js";
 import { executeIngestBatch } from "../upload/use-local-batch.js";
 import type { WorkspaceActionDeps } from "./workspace-actions.js";
 
 export function createWorkspaceIngestActions(deps: WorkspaceActionDeps) {
   const {
     setPriorSummary,
-    localBatch,
     calcGuard,
     ingestGuard,
     dispatchIngest,
@@ -42,7 +41,6 @@ export function createWorkspaceIngestActions(deps: WorkspaceActionDeps) {
     docRef,
     setTab,
     names,
-    privacyConsent,
     ingestMode,
     setIngestMode,
     files,
@@ -118,10 +116,6 @@ export function createWorkspaceIngestActions(deps: WorkspaceActionDeps) {
     const message = `Added reviewed carryovers from your filed ${draft.taxYear ?? "prior-year"} return.`;
     commitPriorInput(nextInput, { kind: "success", message }, priorSummaryFromFiledPacket(draft));
   }
-  function queuePriorYearPdf(file: File) {
-    deps.setPriorYearPdf?.(null);
-    appendQueuedFiles([file]);
-  }
   const handleAddMissingFiles = (added: File[]) => {
     setIngestMode("append");
     handleAddFiles(added);
@@ -135,8 +129,7 @@ export function createWorkspaceIngestActions(deps: WorkspaceActionDeps) {
   }
   async function runIngest(targetFiles?: readonly File[]) {
     const submittedFiles = targetFiles ? [...targetFiles] : [...files];
-    const targetLocalOnly = targetFiles ? isDeterministicOnlyBatch(submittedFiles) : localBatch.batchLocalOnly;
-    if (submittedFiles.length === 0 || (!privacyConsent && !targetLocalOnly) || ingestGuard.inFlight()) return;
+    if (submittedFiles.length === 0 || ingestGuard.inFlight()) return;
     const { gen, signal } = ingestGuard.start();
     const appendMode = ingestMode === "append";
     dispatchIngest({ type: "start", gen });
@@ -159,18 +152,12 @@ export function createWorkspaceIngestActions(deps: WorkspaceActionDeps) {
         files: uploads,
         options,
         names,
-        privacyConsent,
         signal,
         onProgress: (progress) => {
           if (ingestGuard.isCurrent(gen)) flushSync(() => dispatchIngest({ type: "progress", gen, progress }));
         },
       });
       if (!ingestGuard.isCurrent(gen)) return;
-      if (outcome.kind === "needs_consent") {
-        setErrorKind("ingest");
-        setError("Confirm the privacy notice above to upload PDFs or unstructured files.");
-        return;
-      }
       const { data } = outcome;
       const importedInput = { ...data.taxInput, roundingMode: options.roundingMode };
       const classifiedPrior = deps.setPriorYearPdf
@@ -237,6 +224,6 @@ export function createWorkspaceIngestActions(deps: WorkspaceActionDeps) {
     calcGuard.cancel();
     calculateIntoDoc(merged.taxInput, false);
   }
-  return { handleAddFiles, handleAddMissingFiles, filterQueuedFiles, runIngest, applyPriorYearRollover, queuePriorYearPdf };
+  return { handleAddFiles, handleAddMissingFiles, filterQueuedFiles, runIngest, applyPriorYearRollover };
 }
 export type WorkspaceIngestActions = ReturnType<typeof createWorkspaceIngestActions>;

@@ -1,7 +1,11 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { computeEsppDiscountCents, computeIsoBargainElementCents, ExtractedFormSsa1099Schema } from "../../src/ai/index.js";
-import { parseNativeTranscription } from "../../src/ai/native-pdf/native-pdf.js";
+import {
+  computeEsppDiscountCents,
+  computeIsoBargainElementCents,
+  ExtractedFormSsa1099Schema,
+  parseNativeTranscription,
+} from "../../src/ai/index.js";
 import { diffNativePages } from "../../src/ai/native-pdf/native-pdf-diff.js";
 import { contradictsZero, moneySignatureEntries, parseMoneyToCents, parseMoneyToMicros } from "../../src/ai/native-pdf/native-pdf-money.js";
 import { parseNativePatch } from "../../src/ai/native-pdf/native-pdf-patch.js";

@@ -64,7 +64,7 @@ Biome is pinned in `package.json` (`biome.json`) and enforces `--error-on-warnin
 All contributions must follow [AGENTS.md](AGENTS.md) and [SECURITY.md](SECURITY.md):
 
 1. **Zero LLM tax arithmetic:** Sum cents deterministically with `sumSafeCents` in `src/tax/`; never let an LLM compute tax figures.
-2. **No regex PDF form parsers:** Structured files (CSV, XLS/XLSX, TXF, JSON) use deterministic parsers in `src/parsers/`. Unstructured PDFs/images go through optional BYOK OpenRouter extraction (`provider.zdr: true`) or the calling MCP agent.
+2. **No regex PDF form parsers:** Structured files (CSV, XLS/XLSX, TXF, JSON) use deterministic parsers in `src/parsers/`. Unstructured PDFs/images go through the calling MCP agent.
 3. **Legibility-only escalation:** Ask `needs_escalation` about document legibility only, never tax-law interpretation.
 4. **Authoritative tax parameters:** Copy new tax-year parameters directly from IRS Revenue Procedures; never derive Single or MFS values from MFJ.
 5. **Warnings vs. invariants:** Put advisory or filing warnings in `warnings`, never `invariants` (`make golden` requires empty `invariants`).

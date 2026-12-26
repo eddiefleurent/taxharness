@@ -51,7 +51,7 @@ export const SECOND_OPINION_TOOL: McpToolDefinition = {
                     page: { type: "integer", minimum: 1, maximum: 500 },
                     printedLabel: { type: "string", maxLength: 160 },
                     legibility: { type: "string", enum: ["clear", "degraded"] },
-                    sourceKind: { type: "string", enum: ["acroform", "byok_pdf", "local_mcp", "manual"] },
+                    sourceKind: { type: "string", enum: ["acroform", "local_mcp", "manual"] },
                   },
                 },
               },

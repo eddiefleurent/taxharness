@@ -5,8 +5,8 @@ import { Alert, Button, Field } from "../components/primitives.js";
 import { DocumentIntakeBoard } from "./DocumentIntakeBoard.js";
 import { buildIntakeBoardRows, type ImportedDocSummary } from "./imported-docs.js";
 import { PhotoPicker } from "./PhotoPicker.js";
-import { UploadConsentFooter } from "./UploadConsentFooter.js";
 import { UploadFileQueue } from "./UploadFileQueue.js";
+import { UploadFooter } from "./UploadFooter.js";
 import type { QueuedFileStatus } from "./upload-recovery.js";
 import { type CarryforwardUploadStatus, type IngestMode, isDeterministicOnlyBatch } from "./upload-types.js";
 
@@ -50,7 +50,6 @@ export interface UploadPanelProps {
   names: Record<NameField, string>;
   focusUpload: boolean;
   compact: boolean;
-  privacyConsent: boolean;
   localOnly?: boolean;
   carryforwardStatus?: CarryforwardUploadStatus | null;
   hasReturn?: boolean;
@@ -62,7 +61,6 @@ export interface UploadPanelProps {
   onInspectDoc?: (row: FileIntakeTelemetry) => void;
   onRetryDoc?: (row: FileIntakeTelemetry) => void;
   onIngestModeChange?: (mode: IngestMode) => void;
-  onPrivacyConsentChange: (accepted: boolean) => void;
   onNamesChange: (field: NameField, value: string) => void;
   onAddFiles: (files: File[]) => void;
   onRemoveFile: (index: number) => void;
@@ -81,7 +79,6 @@ export function UploadPanel({
   names,
   focusUpload,
   compact,
-  privacyConsent,
   localOnly: localOnlyProp,
   carryforwardStatus,
   hasReturn = false,
@@ -93,7 +90,6 @@ export function UploadPanel({
   onInspectDoc,
   onRetryDoc,
   onIngestModeChange,
-  onPrivacyConsentChange,
   onNamesChange,
   onAddFiles,
   onRemoveFile,
@@ -109,7 +105,6 @@ export function UploadPanel({
   const hasNames = Object.values(names).some((value) => value.trim() !== "");
   const [rosterOpen, setRosterOpen] = useState(hasNames);
   const localOnly = localOnlyProp ?? isDeterministicOnlyBatch(files);
-  const needsConsent = files.length > 0 && !localOnly;
   const boardRows = buildIntakeBoardRows({ intakeRows, importedDocs, files, fileStatuses });
 
   useEffect(() => {
@@ -150,9 +145,8 @@ export function UploadPanel({
             {compact ? "Import your own documents" : "Drop your tax documents here"}
           </h2>
           <p>
-            This year&apos;s tax docs — plus last year&apos;s 1040 text or carryforward JSON if you have it. W-2s, 1099 PDFs, TXF, Excel,
-            crypto CSVs, a saved .taxharness.json snapshot, or a ZIP. Structured imports, carryforward JSON, and snapshots never call a
-            model.
+            Import CSV, XLSX, XLS, TXF, JSON or ZIP locally. You can also use last year&apos;s 1040 text or carryforward JSON. For PDFs and
+            images, enter amounts manually or ask an MCP agent to read the document.
           </p>
           {isSample && (
             <p className="upload-sample-note" data-testid="sample-replace-note" role="note">
@@ -190,10 +184,10 @@ export function UploadPanel({
       </div>
 
       <UploadFileQueue
+        canRetry
         files={files}
         loading={loading}
         localOnly={localOnly}
-        canRetry={!needsConsent || privacyConsent}
         fileStatuses={fileStatuses}
         onRemoveFile={onRemoveFile}
         onRetryFile={onRetryFile}
@@ -202,15 +196,7 @@ export function UploadPanel({
         onManualEntry={onManualEntry}
       />
 
-      <UploadConsentFooter
-        fileCount={files.length}
-        loading={loading}
-        localOnly={localOnly}
-        needsConsent={needsConsent}
-        privacyConsent={privacyConsent}
-        onPrivacyConsentChange={onPrivacyConsentChange}
-        onProcess={onProcess}
-      />
+      <UploadFooter fileCount={files.length} loading={loading} localOnly={localOnly} onProcess={onProcess} />
 
       {hasReturn && !isSample && onIngestModeChange && (
         <fieldset className="ingest-mode" data-testid="ingest-mode" disabled={loading}>
@@ -252,7 +238,6 @@ export function UploadPanel({
         rows={boardRows}
         files={files}
         loading={loading}
-        canRetry={!needsConsent || privacyConsent}
         hasReturn={hasReturn}
         onInspectDoc={onInspectDoc}
         onRetryFile={onRetryFile}
@@ -266,7 +251,7 @@ export function UploadPanel({
           <p className="roster-head">
             <ShieldIcon size={14} />
             Redaction roster
-            <span>PDF pages are sent to OpenRouter without redaction when AI extraction runs.</span>
+            <span>Use a structured export or enter W-2 amounts manually.</span>
           </p>
           <div className="name-fields">
             {NAME_FIELDS.map(({ field, id, label, hint, placeholder }) => (

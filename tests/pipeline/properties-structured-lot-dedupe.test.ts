@@ -8,7 +8,7 @@ import { runLocalDeterministicIngest } from "../../src/ui/upload/local-ingest.js
 import { type FixtureSheet, makeXls, makeXlsx } from "../helpers/excel-fixtures.js";
 import { makeZip } from "../helpers/import-fixtures.js";
 
-const OFFLINE_CONFIG = { decisionsConfig: { apiKey: "" }, extractorConfig: { apiKey: "" } };
+const OFFLINE_CONFIG = {};
 
 interface LotRow {
   symbol: string;

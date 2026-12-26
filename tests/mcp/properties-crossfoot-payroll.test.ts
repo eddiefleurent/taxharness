@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { dispatchLocalSubmitExtraction } from "../../src/mcp/submit/extraction.js";
 import { runPdf } from "../helpers/native-pdf-ingest.js";
-import { envelope, models } from "../helpers/native-pdf-run.js";
+import { envelope } from "../helpers/native-pdf-run.js";
 
 async function submit(documents: object[]) {
   const result = await dispatchLocalSubmitExtraction({ taxYear: 2025, documents });
@@ -46,8 +46,7 @@ describe("cross-footing payroll withholding", () => {
   it("rereads only a W-2 whose positive withholding lacks wage evidence", async () => {
     const good = { ...envelope, w2s: [{ payerOrEmployerName: "Synthetic", box7SocialSecurityTips: "1000", box4SsWithheld: "62" }] };
     const bad = { ...envelope, w2s: [{ payerOrEmployerName: "Synthetic", box6MedicareWithheld: "5" }] };
-    const { calls, result } = await runPdf([{ a: good }, { a: bad }]);
-    expect(calls.filter((call) => call.model === models.escalation).map((call) => call.pageIndex)).toEqual([1]);
+    const { result } = await runPdf([{ a: good }, { a: bad }]);
     expect(
       result.importWarnings.some((warning) => warning.message.includes("Page 2") && warning.message.includes("Medicare withholding")),
     ).toBe(true);

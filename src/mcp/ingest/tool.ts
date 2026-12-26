@@ -1,9 +1,7 @@
 import { basename, dirname } from "node:path";
 import { createZipBudget, type ZipBudget } from "../../parsers/index.js";
-import type { IngestPipelineDeps, ingestDocuments, OpenRouterAiTransport } from "../../pipeline/index.js";
 import { mergePriorReturnSummaries, priorReturnConflictWarnings } from "../../pipeline/prior-return.js";
 import { expandDocuments, importStructuredDocument, type StructuredImportSink } from "../../pipeline/structured-import.js";
-import type { IngestDocument } from "../../pipeline/types.js";
 import { maskAccountIds } from "../../redaction/index.js";
 import { ingestLimitsFor } from "../../security/limits.js";
 import { isRecord } from "../../tax/core/guards.js";
@@ -16,10 +14,10 @@ import { validateLocalFilePath, writeBytesExclusive } from "../io/local-fs.js";
 import { commitWorkspaceRevision, inputAfterEdit, loadWorkspaceBaseline } from "../workspace/binding.js";
 import { stripReviewedIngestWarning, withIngestWarnings } from "../workspace/ingest-warnings.js";
 import { withPriorSummary } from "../workspace/sidecar.js";
-import { combineParsedCounts, formCountsOf, parseByokOwnerNames, runByokPdfIngest, validateByokArgs } from "./byok.js";
 import { LOCAL_INGEST_TOOL } from "./definition.js";
 import { discoverIngestPaths, type IngestWarning, prepareLocalPdf, readIngestDocuments, readJsonRecord } from "./fs.js";
 import { buildBrokerDryRunPreview, mergeStructuredIngest } from "./merge.js";
+import { formCountsOf, parseOwnerNames } from "./metadata.js";
 import { ingestPdfPages } from "./pages.js";
 import { createWarningIndex } from "./warning-index.js";
 
@@ -42,14 +40,7 @@ function localResult(payload: Record<string, unknown>, isError = false): McpTool
 
 export async function dispatchLocalIngestFiles(
   rawArgs: unknown,
-  options: {
-    root?: string;
-    now?: () => string;
-    byokTransport?: OpenRouterAiTransport;
-    ingestFn?: typeof ingestDocuments;
-    renderPageImage?: IngestPipelineDeps["renderPageImage"];
-    signal?: AbortSignal;
-  } = {},
+  options: { root?: string; now?: () => string; signal?: AbortSignal } = {},
 ): Promise<McpToolCallResult> {
   if (options.signal?.aborted) return localResult({ error: "Local ingest aborted." }, true);
   const limits = ingestLimitsFor(true);
@@ -69,10 +60,7 @@ export async function dispatchLocalIngestFiles(
   if (rawProfile !== undefined && rawProfile !== "v042" && rawProfile !== "alternate-brokerage")
     return localResult({ error: 'Invalid txfReferenceProfile: expected "v042" or "alternate-brokerage".' }, true);
   const txfReferenceProfile = rawProfile ?? "v042";
-  const byokCheck = validateByokArgs(rawArgs, dryRun);
-  if (!byokCheck.ok) return localResult({ error: byokCheck.error }, true);
-  const useByokAi = byokCheck.useByokAi;
-  const ownerNames = parseByokOwnerNames(rawArgs);
+  const ownerNames = parseOwnerNames(rawArgs);
   if (!ownerNames.ok) return localResult({ error: ownerNames.error }, true);
   if (dryRun && rawArgs.outputPath !== undefined) {
     return localResult({ error: "dryRun cannot be combined with outputPath." }, true);
@@ -162,7 +150,6 @@ export async function dispatchLocalIngestFiles(
   const sanitizeBase = createDiagnosticSanitizer([...labelSet]);
   const warnings: IngestWarning[] = [...discovery.warnings, ...loaded.warnings];
   const priorSummaries: PriorYearReturnSummary[] = [];
-  const byokPdfDocs: IngestDocument[] = [];
   const rowBudget = { max: limits.maxStructuredRows, used: 0 };
   let documentIndex = 0;
 
@@ -184,15 +171,11 @@ export async function dispatchLocalIngestFiles(
           if (doc.mimeType === "application/pdf" && typeof doc.content !== "string") {
             const prepared = await prepareLocalPdf(doc.content, limits, options.signal);
             if (prepared.kind === "unlocked") {
-              if (useByokAi) {
-                byokPdfDocs.push({ ...doc, content: prepared.bytes, uploadIndex: byokPdfDocs.length });
-              } else {
-                warnings.push({
-                  filename: doc.filename,
-                  code: "needs_ai_or_manual_review",
-                  message: `Unlocked ${prepared.pages} PDF page(s) locally. No unlocked copy was saved. Review the document locally and pass structured fields to taxharness_validate / taxharness_calculate. Never send your password.`,
-                });
-              }
+              warnings.push({
+                filename: doc.filename,
+                code: "needs_ai_or_manual_review",
+                message: `Unlocked ${prepared.pages} PDF page(s) locally. No unlocked copy was saved. Review the document locally and pass structured fields to taxharness_validate / taxharness_calculate. Never send your password.`,
+              });
               continue;
             }
             if (prepared.kind !== "plain")
@@ -203,17 +186,13 @@ export async function dispatchLocalIngestFiles(
                 },
                 true,
               );
-            if (useByokAi) {
-              byokPdfDocs.push({ ...doc, uploadIndex: byokPdfDocs.length });
-              continue;
-            }
           }
           if (await importStructuredDocument(doc, documentIndex, sink, rowBudget, zipBudget)) continue;
           if (doc.mimeType === "application/pdf" || /\.(?:png|jpe?g|gif|webp|tiff?|heic|heif)$/i.test(doc.filename)) {
             warnings.push({
               filename: doc.filename,
               code: "needs_ai_or_manual_review",
-              message: `Unstructured document ${doc.filename} was not parsed by taxharness_ingest_files (structured files only: CSV/XLS/XLSX/TXF/JSON). Read/extract this PDF or image directly as the calling LLM agent and pass the structured fields to taxharness_validate / taxharness_calculate.`,
+              message: `Unstructured document ${doc.filename} was not parsed by taxharness_ingest_files (structured files only: CSV/XLS/XLSX/TXF/JSON). Read/extract this PDF or image directly as the calling LLM agent and submit the structured fields with taxharness_submit_extraction, then run taxharness_validate and taxharness_calculate.`,
             });
             continue;
           }
@@ -233,7 +212,7 @@ export async function dispatchLocalIngestFiles(
           warnings.push({
             filename: doc.filename,
             code: "needs_ai_or_manual_review",
-            message: `File ${doc.filename} is not a structured tax file (CSV/XLS/XLSX/TXF/JSON) or prior-year Form 1040 text; read/extract it directly as the calling LLM agent and pass the structured fields to taxharness_validate / taxharness_calculate.`,
+            message: `File ${doc.filename} is not a structured tax file (CSV/XLS/XLSX/TXF/JSON) or prior-year Form 1040 text; read/extract it directly as the calling LLM agent and submit the structured fields with taxharness_submit_extraction, then run taxharness_validate and taxharness_calculate.`,
           });
         } catch (err) {
           if (options.signal?.aborted) return localResult({ error: "Local ingest aborted." }, true);
@@ -263,39 +242,13 @@ export async function dispatchLocalIngestFiles(
       : (priorSummaries[0]?.filingStatus ?? "mfj");
   const baseState = StateCodeSchema.safeParse(base.state);
   const resolvedState = state?.success ? state.data : baseState.success ? baseState.data : "none";
-  const {
-    merged,
-    duplicatesDropped: structuredDuplicates,
-    structuredProvenance,
-  } = mergeStructuredIngest(base, sink, warnings, { taxYear, filingStatus: resolvedFilingStatus, state: resolvedState });
+  const { merged, duplicatesDropped: structuredDuplicates } = mergeStructuredIngest(base, sink, warnings, {
+    taxYear,
+    filingStatus: resolvedFilingStatus,
+    state: resolvedState,
+  });
   let draft = merged;
-  let duplicatesDropped = structuredDuplicates;
-  let byokOutcome:
-    | { totalCostUsd: number; pagesNeedingReview: number; extractedCounts: Record<string, number>; form1098sCount: number }
-    | undefined;
-  if (useByokAi) {
-    const byok = await runByokPdfIngest({
-      pdfDocs: byokPdfDocs,
-      baseDraft: draft,
-      taxYear,
-      filingStatus: resolvedFilingStatus,
-      state: resolvedState,
-      primaryNames: ownerNames.primaryNames,
-      spouseNames: ownerNames.spouseNames,
-      limits,
-      structuredProvenance,
-      ...(options.byokTransport ? { transport: options.byokTransport } : {}),
-      ...(options.ingestFn ? { ingestFn: options.ingestFn } : {}),
-      ...(options.renderPageImage ? { renderPageImage: options.renderPageImage } : {}),
-      ...(options.signal ? { signal: options.signal } : {}),
-    });
-    if (!byok.ok) return localResult({ error: sanitizeBase(byok.error) }, true);
-    draft = byok.merged;
-    duplicatesDropped += byok.duplicatesDropped;
-    warnings.push(...byok.warnings);
-    if (byok.priorReturnSummary) priorSummaries.push(byok.priorReturnSummary);
-    byokOutcome = byok;
-  }
+  const duplicatesDropped = structuredDuplicates;
   const matchingPriors = priorSummaries.filter((summary) => {
     if (summary.priorTaxYear === undefined || summary.priorTaxYear === taxYear - 1) return true;
     warnings.push({
@@ -374,11 +327,10 @@ export async function dispatchLocalIngestFiles(
     taxYear,
     filingStatus: input.filingStatus,
     counts: formCountsOf(input),
-    parsedCounts: combineParsedCounts(baseParsedCounts, byokOutcome?.extractedCounts, byokOutcome?.form1098sCount),
+    parsedCounts: baseParsedCounts,
     duplicatesDropped,
     warnings: sanitizedWarnings,
     files,
-    ...(byokOutcome ? { totalCostUsd: byokOutcome.totalCostUsd, pagesNeedingReview: byokOutcome.pagesNeedingReview } : {}),
     ...(outputPath !== undefined ? { outputPath } : {}),
     ...(workspaceCommit ?? {}),
     ...(mergedPrior ? { priorReturnSummary: mergedPrior.summary } : {}),

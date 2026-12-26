@@ -44,7 +44,6 @@ export interface WorkspaceActionDeps {
   workspaceMainRef: RefObject<HTMLElement | null>;
   setFiles: Dispatch<SetStateAction<File[]>>;
   setNames: Dispatch<SetStateAction<{ primary: string; spouse: string }>>;
-  setPrivacyConsent: Dispatch<SetStateAction<boolean>>;
   setFileStatuses: Dispatch<SetStateAction<ReadonlyMap<File, QueuedFileStatus>>>;
   taxInputRef: Editing["taxInputRef"];
   calculateIntoDoc: Editing["calculateIntoDoc"];
@@ -58,7 +57,6 @@ export interface WorkspaceActionDeps {
   isSample: boolean;
   setTab: Dispatch<SetStateAction<WorkspaceTab>>;
   names: { primary: string; spouse: string };
-  privacyConsent: boolean;
   ingestMode: IngestMode;
   setIngestMode: Dispatch<SetStateAction<IngestMode>>;
   files: File[];
@@ -87,7 +85,6 @@ export function createWorkspaceActions(deps: WorkspaceActionDeps) {
     workspaceMainRef,
     setFiles,
     setNames,
-    setPrivacyConsent,
     setFileStatuses,
     taxInputRef,
     calculateIntoDoc,
@@ -141,7 +138,6 @@ export function createWorkspaceActions(deps: WorkspaceActionDeps) {
   function discardUploads() {
     setFiles([]);
     setNames({ primary: "", spouse: "" });
-    setPrivacyConsent(false);
     setFileStatuses(new Map());
   }
   function adoptSavedDraft(loaded: LoadedDraft) {

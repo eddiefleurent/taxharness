@@ -2,13 +2,6 @@ import { createDeflate, deflateSync, constants as zlibConstants } from "node:zli
 import { PDF } from "@libpdf/core";
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
-import {
-  DEFAULT_MODEL_PRICING,
-  estimateCostUsd,
-  FALLBACK_CALL_COST_USD,
-  FALLBACK_MODEL_PRICE,
-  parseUsage,
-} from "../../src/ai/telemetry.js";
 import { openNativePdf } from "../../src/pipeline/native-pdf/native-pdf-pages.js";
 import { IngestPageLimitError } from "../../src/pipeline/types.js";
 import { PAGE_BREAK_PATTERN } from "../../src/security/document-format.js";
@@ -457,45 +450,6 @@ describe("PDF preflight XRef, stream, header, and page size bounds", () => {
     encClean.setProtection({ userPassword: "pw", ownerPassword: "ow" });
     const unlocked = await unlockLocalPdf(await encClean.save(), async () => "pw", 20_000_000);
     expect(unlocked.kind).toBe("unlocked");
-  });
-});
-
-describe("AI telemetry fail-safe spend reserve", () => {
-  it("Property H4: missing pricing or missing usage never records $0 for a model call", () => {
-    runProperty({
-      name: "telemetry fail-safe cost reserve",
-      runs: 80,
-      baseSeed: 0x5ec0_0007,
-      generate: (rng) => ({
-        unknownModel: `vendor/unpriced-${rng.int(1, 999)}`,
-        knownModel: rng.pick(Object.keys(DEFAULT_MODEL_PRICING)),
-        promptTokens: rng.int(0, 100_000),
-        completionTokens: rng.int(0, 20_000),
-      }),
-      check: ({ unknownModel, knownModel, promptTokens, completionTokens }) => {
-        const missingUsage = parseUsage({});
-        const unknownNoUsage = estimateCostUsd(unknownModel, missingUsage);
-        expect(unknownNoUsage).toEqual({ costUsd: FALLBACK_CALL_COST_USD, reported: false });
-        expect(unknownNoUsage.costUsd).toBeGreaterThan(0);
-
-        const knownNoUsage = estimateCostUsd(knownModel, missingUsage);
-        expect(knownNoUsage).toEqual({ costUsd: FALLBACK_CALL_COST_USD, reported: false });
-        expect(knownNoUsage.costUsd).toBeGreaterThan(0);
-
-        const unknownWithTokens = estimateCostUsd(
-          unknownModel,
-          parseUsage({ prompt_tokens: promptTokens, completion_tokens: completionTokens }),
-        );
-        const expectedTokenCost =
-          (promptTokens * FALLBACK_MODEL_PRICE.inputPerMTok + completionTokens * FALLBACK_MODEL_PRICE.outputPerMTok) / 1_000_000;
-        expect(unknownWithTokens.reported).toBe(false);
-        expect(unknownWithTokens.costUsd).toBe(Math.max(expectedTokenCost, FALLBACK_CALL_COST_USD));
-        expect(unknownWithTokens.costUsd).toBeGreaterThan(0);
-
-        const reported = estimateCostUsd(unknownModel, parseUsage({ cost: 0.0123 }));
-        expect(reported).toEqual({ costUsd: 0.0123, reported: true });
-      },
-    });
   });
 });
 

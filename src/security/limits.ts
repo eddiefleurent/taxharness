@@ -101,7 +101,7 @@ function payloadTooLarge(meta?: FileErrorMeta): Response {
   return Response.json({ error: "payload_too_large", ...fileMetaFields(meta) }, { status: 413 });
 }
 
-export async function readCappedRequest(request: Request, maxBytes: number): Promise<Uint8Array<ArrayBuffer> | null> {
+async function readCappedRequest(request: Request, maxBytes: number): Promise<Uint8Array<ArrayBuffer> | null> {
   if (Number(request.headers.get("content-length") ?? "0") > maxBytes) return null;
   const body = request.body;
   if (!body) return new Uint8Array();

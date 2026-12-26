@@ -1,29 +1,7 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { PDFDocument, StandardFonts } from "pdf-lib";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { dispatchLocalIngestFiles } from "../../src/mcp/ingest/tool.js";
+import { describe, expect, it } from "vitest";
 import { resolveStdioTools } from "../../src/mcp/server.js";
 import { createStdioToolDispatcher } from "../../src/mcp/stdio-dispatch.js";
-import { buildOpenRouterIngestDeps } from "../../src/pipeline/index.js";
-
-const tempDirs: string[] = [];
-
-function makeTempDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), "taxharness-abort-test-"));
-  tempDirs.push(dir);
-  return dir;
-}
-
-async function createSamplePdf(filePath: string, text: string): Promise<void> {
-  const doc = await PDFDocument.create();
-  const font = await doc.embedFont(StandardFonts.Helvetica);
-  const page = doc.addPage();
-  page.drawText(text, { x: 40, y: 700, size: 12, font });
-  writeFileSync(filePath, await doc.save());
-}
 
 function runBunScript(script: string): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return new Promise((done, fail) => {
@@ -42,11 +20,6 @@ function runBunScript(script: string): Promise<{ code: number | null; stdout: st
     child.on("close", (code) => done({ code, stdout, stderr }));
   });
 }
-
-afterEach(() => {
-  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-  vi.unstubAllEnvs();
-});
 
 describe("sandbox AbortSignal propagation properties", () => {
   it("aborts in-flight host calls across timeout, normal completion, and discovery dispatch without unhandled rejections", async () => {
@@ -145,63 +118,6 @@ describe("sandbox AbortSignal propagation properties", () => {
     expect(out.discoveryHadSignal).toBe(true);
     expect(out.discoverySignalAborted).toBe(true);
     expect(out.dispatchAborted).toBe(true);
-  }, 30_000);
-
-  it("threads AbortSignal through buildOpenRouterIngestDeps, dispatchLocalIngestFiles, and OpenRouter fetch", async () => {
-    const controller = new AbortController();
-    const deps = buildOpenRouterIngestDeps(
-      { OPENROUTER_API_KEY: "sk-or-test-abort" },
-      { filingStatus: "single", state: "CA", signal: controller.signal },
-    );
-    expect(deps.signal).toBe(controller.signal);
-    expect(deps.decisionsConfig.signal).toBe(controller.signal);
-    expect(deps.extractorConfig.signal).toBe(controller.signal);
-
-    const dir = makeTempDir();
-    const pdfPath = join(dir, "w2.pdf");
-    const outputPath = join(dir, "out.json");
-    await createSamplePdf(pdfPath, "Form W-2 Wage and Tax Statement 2025 Employer Wages 50000");
-    vi.stubEnv("OPENROUTER_API_KEY", "sk-or-test-abort");
-
-    const abortController = new AbortController();
-    let fetchSignalAborted = false;
-    let fetchStarted!: () => void;
-    const fetchStartedPromise = new Promise<void>((done) => {
-      fetchStarted = done;
-    });
-
-    const fetchImpl: typeof fetch = (_input, init) => {
-      fetchStarted();
-      return new Promise((_resolve, reject) => {
-        const reqSignal = init?.signal;
-        if (reqSignal?.aborted) {
-          fetchSignalAborted = true;
-          reject(new DOMException("Aborted", "AbortError"));
-          return;
-        }
-        reqSignal?.addEventListener(
-          "abort",
-          () => {
-            fetchSignalAborted = true;
-            reject(new DOMException("Aborted", "AbortError"));
-          },
-          { once: true },
-        );
-      });
-    };
-
-    const ingestPromise = dispatchLocalIngestFiles(
-      { paths: [pdfPath], useByokAi: true, outputPath },
-      { byokTransport: { fetchImpl }, signal: abortController.signal },
-    );
-
-    await fetchStartedPromise;
-    abortController.abort();
-    const result = await ingestPromise;
-
-    expect(result.isError).toBe(true);
-    expect(fetchSignalAborted).toBe(true);
-    expect(existsSync(outputPath)).toBe(false);
   }, 30_000);
 
   it("short-circuits stdio tool dispatch when invoked with an already-aborted signal", async () => {

@@ -5,14 +5,12 @@ import { buildIngestForm, type IngestNameRoster, requestIngest } from "./ingest-
 import { hasLocalIngestCandidateBatch, isZipFileName } from "./local-ingest-files.js";
 import { isDeterministicOnlyBatch } from "./upload-types.js";
 
-type IngestExecutionOutcome =
-  { kind: "ok"; unlockedFiles?: File[]; data: Awaited<ReturnType<typeof requestIngest>> } | { kind: "needs_consent" };
+type IngestExecutionOutcome = { kind: "ok"; unlockedFiles?: File[]; data: Awaited<ReturnType<typeof requestIngest>> };
 
 export async function executeIngestBatch(params: {
   files: readonly File[];
   options: ReturnOptions;
   names: IngestNameRoster;
-  privacyConsent: boolean;
   signal: AbortSignal;
   onProgress: (progress: IngestProgress) => void;
 }): Promise<IngestExecutionOutcome> {
@@ -21,11 +19,9 @@ export async function executeIngestBatch(params: {
     const localOutcome = await runLocalDeterministicIngest(params.files, params.options, params.signal, params.onProgress);
     if (localOutcome.kind === "local") return { kind: "ok", data: localOutcome.data };
   }
-  if (!params.privacyConsent) return { kind: "needs_consent" };
   const form = buildIngestForm(params.options, params.names, params.files);
   let unlockedFiles: File[] | undefined;
   const data = await requestIngest(form, params.onProgress, params.signal, {
-    triageImages: true,
     onUnlocked: (files) => {
       unlockedFiles = files;
     },

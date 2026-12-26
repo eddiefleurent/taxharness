@@ -271,7 +271,7 @@ describe("ingestion", () => {
       ],
       "structured",
       2025,
-      { decisionsConfig: { apiKey: "" }, extractorConfig: { apiKey: "" } },
+      {},
     );
     expect(parsed.taxInput.capitalLots.map((lot) => lot.source)).toEqual(["1099-b", "1099-b", "crypto"]);
     expect(new Set(parsed.taxInput.capitalLots.map(({ id }) => id)).size).toBe(3);
@@ -538,7 +538,7 @@ describe("Excel 1099 workbooks (.xls BIFF8 / .xlsx)", () => {
       ],
       "excel",
       2025,
-      { decisionsConfig: { apiKey: "" }, extractorConfig: { apiKey: "" } },
+      {},
     );
     expect(fetch).not.toHaveBeenCalled();
     expect(result.audit).toEqual([]);

@@ -16,14 +16,7 @@ import {
   taxOf,
   classify,
 } from "./conservation-oracle.js";
-import {
-  TAX_YEAR,
-  type EngineRecord,
-  type Family,
-  type Kind,
-  type Observation,
-  type RunView,
-} from "./conservation-types.js";
+import { TAX_YEAR, type EngineRecord, type Family, type Kind, type Observation, type RunView } from "./conservation-types.js";
 
 function leakCheck(order: Observation[], docs: { content: Uint8Array | string }[], payloads: readonly unknown[]): void {
   const decoder = new TextDecoder();
@@ -103,30 +96,6 @@ export function assertSupplementalConservation(
   }
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object";
-}
-
-function nativePdfFileData(raw: unknown): string {
-  if (!isRecord(raw)) throw new Error("expected JSON object body in native request");
-  const plugins = Array.isArray(raw.plugins) ? raw.plugins : [];
-  const firstPlugin = plugins[0];
-  const pdf = isRecord(firstPlugin) && isRecord(firstPlugin.pdf) ? firstPlugin.pdf : undefined;
-  if (!isRecord(firstPlugin) || firstPlugin.id !== "file-parser" || pdf?.engine !== "native") {
-    throw new Error(`expected native PDF file-parser plugin, got ${JSON.stringify(raw.plugins)}`);
-  }
-  const messages = Array.isArray(raw.messages) ? raw.messages : [];
-  const userMessage = messages[1];
-  const content = isRecord(userMessage) && Array.isArray(userMessage.content) ? userMessage.content : [];
-  const filePart = content[1];
-  const file = isRecord(filePart) && isRecord(filePart.file) ? filePart.file : undefined;
-  const fileData = file?.file_data;
-  if (typeof fileData !== "string" || !fileData.startsWith("data:application/pdf;base64,")) {
-    throw new Error("expected base64 PDF file_data in native request");
-  }
-  return fileData;
-}
-
 export async function ingestObservations(order: Observation[], pack: Family["pack"] = "documents"): Promise<IngestPipelineResult> {
   const { docs } = await documentsFor(order, pack);
   const catalog = new Map<number, Record<string, unknown>>();
@@ -134,35 +103,26 @@ export async function ingestObservations(order: Observation[], pack: Family["pac
     if (o.channel === "pdf") catalog.set(pageMarkerIndex(order, o), nativeTranscription(o));
   }
   leakCheck(order, docs, [...catalog.values()]);
-  let fetches = 0;
-  const fetchImpl: typeof fetch = async (input, init) => {
-    fetches += 1;
-    const url = String(input);
-    if (!url.includes("/api/v1/chat/completions")) throw new Error(`unexpected fetch ${url}`);
-    const fileData = nativePdfFileData(JSON.parse(String(init?.body ?? "{}")));
-    const single = await PDFDocument.load(fileData);
-    if (single.getPageCount() !== 1) throw new Error(`expected single-page PDF, saw ${single.getPageCount()} pages`);
-    const markerIndex = single.getPage(0).getWidth() - PAGE_WIDTH_BASE;
-    const envelope = catalog.get(markerIndex);
-    if (!envelope) throw new Error(`unknown observation marker ${markerIndex}`);
-    return Response.json({
-      choices: [{ finish_reason: "stop", message: { content: JSON.stringify(envelope) } }],
-      usage: { cost: 0 },
-    });
-  };
+  const transcriptions = new Map<number, unknown[]>();
+  for (const [index, doc] of docs.entries()) {
+    if (doc.mimeType !== "application/pdf") continue;
+    const pdf = await PDFDocument.load(doc.content);
+    transcriptions.set(
+      index + 1,
+      pdf.getPages().map((page) => {
+        const marker = page.getWidth() - PAGE_WIDTH_BASE;
+        const envelope = catalog.get(marker);
+        if (!envelope) throw new Error("Unknown observation marker");
+        return envelope;
+      }),
+    );
+  }
   const ingested = await ingestDocuments(docs, "case-conservation", TAX_YEAR, {
     state: "NC",
     ownerHints: { primaryNames: ["Conservation Primary"] },
-    decisionsConfig: { apiKey: "offline", fetchImpl },
-    extractorConfig: {
-      apiKey: "offline",
-      fetchImpl,
-      maxRetries: 0,
-      retryDelayMs: 0,
-    },
+    transcriptions,
   });
-  const pdfPages = order.filter((o) => o.channel === "pdf").length;
-  if (fetches !== pdfPages * 2) throw new Error(`made ${fetches} model calls for ${pdfPages} PDF pages`);
+  if (ingested.audit.length !== order.filter((o) => o.channel === "pdf").length) throw new Error("Missing audited PDF page");
   return ingested;
 }
 
@@ -220,7 +180,11 @@ export function recordCache(): (observation: Observation) => EngineRecord {
   };
 }
 
-export function prototypes(kind: Kind, observations: Observation[], recordFor: (o: Observation) => EngineRecord): Map<string, EngineRecord> {
+export function prototypes(
+  kind: Kind,
+  observations: Observation[],
+  recordFor: (o: Observation) => EngineRecord,
+): Map<string, EngineRecord> {
   const protos = new Map<string, EngineRecord>();
   for (const observation of observations) protos.set(project(kind, recordFor(observation)), recordFor(observation));
   return protos;

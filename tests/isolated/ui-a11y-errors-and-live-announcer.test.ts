@@ -384,8 +384,7 @@ describe("LiveAnnouncerProvider and workspace live status announcements", () => 
         names: { primary: "", spouse: "" },
         focusUpload: false,
         compact: false,
-        privacyConsent: false,
-        onPrivacyConsentChange: noop,
+
         onNamesChange: noop,
         onAddFiles: noop,
         onRemoveFile: noop,
@@ -401,15 +400,14 @@ describe("LiveAnnouncerProvider and workspace live status announcements", () => 
         names: { primary: "", spouse: "" },
         focusUpload: false,
         compact: false,
-        privacyConsent: false,
-        onPrivacyConsentChange: noop,
+
         onNamesChange: noop,
         onAddFiles: noop,
         onRemoveFile: noop,
         onProcess: noop,
       }),
     );
-    expect(uploadPdf.container.querySelector(".upload-consent-hint")?.getAttribute("role")).toBe("status");
+    expect(uploadPdf.container.textContent).toContain("MCP agent");
 
     const bar = await mount(
       createElement(ReturnBar, {

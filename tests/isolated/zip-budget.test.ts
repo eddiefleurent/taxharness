@@ -112,7 +112,7 @@ describe("shared cumulative ZIP budget and header-only inspection", () => {
         ],
         "budget-bytes",
         2025,
-        { decisionsConfig: { apiKey: "" }, extractorConfig: { apiKey: "" }, maxUnpackedZipBytes: 400 },
+        { maxUnpackedZipBytes: 400 },
       ),
     ).rejects.toBeInstanceOf(ZipSafetyError);
 
@@ -140,7 +140,7 @@ describe("shared cumulative ZIP budget and header-only inspection", () => {
         ],
         "pending-cap",
         2025,
-        { decisionsConfig: { apiKey: "" }, extractorConfig: { apiKey: "" }, maxUnpackedZipBytes: 400 },
+        { maxUnpackedZipBytes: 400 },
       ),
     ).rejects.toBeInstanceOf(ZipSafetyError);
   });
@@ -172,8 +172,6 @@ describe("shared cumulative ZIP budget and header-only inspection", () => {
 
     await expect(
       ingestDocuments([{ filename: "nested.zip", mimeType: "application/zip", content: outerZip }], "nested-xlsx", 2025, {
-        decisionsConfig: { apiKey: "" },
-        extractorConfig: { apiKey: "" },
         maxUnpackedZipBytes: combinedCap,
       }),
     ).rejects.toBeInstanceOf(DocumentImportError);
@@ -235,7 +233,7 @@ describe("shared cumulative ZIP budget and header-only inspection", () => {
         [{ filename: `single-${count}.zip`, mimeType: "application/zip", content: archive }],
         `single-zip-${count}`,
         2025,
-        { decisionsConfig: { apiKey: "" }, extractorConfig: { apiKey: "" } },
+        {},
       );
       expect(ingested.taxInput.capitalLots).toHaveLength(count);
 
@@ -251,10 +249,7 @@ describe("shared cumulative ZIP budget and header-only inspection", () => {
     await expect(unpackZipForIngest(zip501, "single-501.zip", () => false, budget)).rejects.toBeInstanceOf(ZipSafetyError);
 
     await expect(
-      ingestDocuments([{ filename: "single-501.zip", mimeType: "application/zip", content: zip501 }], "single-zip-501", 2025, {
-        decisionsConfig: { apiKey: "" },
-        extractorConfig: { apiKey: "" },
-      }),
+      ingestDocuments([{ filename: "single-501.zip", mimeType: "application/zip", content: zip501 }], "single-zip-501", 2025, {}),
     ).rejects.toBeInstanceOf(ZipSafetyError);
 
     await expect(expandLocalStructuredFiles([makeFile(zip501, "single-501.zip")])).rejects.toBeInstanceOf(ZipSafetyError);
@@ -262,8 +257,6 @@ describe("shared cumulative ZIP budget and header-only inspection", () => {
     const zip260 = makeZip(Array.from({ length: 260 }, (_, i) => ({ name: `entry260-${i}.csv`, content: SAMPLE_CSV, method: 0 })));
     await expect(
       ingestDocuments([{ filename: "single-260.zip", mimeType: "application/zip", content: zip260 }], "custom-budget-250", 2025, {
-        decisionsConfig: { apiKey: "" },
-        extractorConfig: { apiKey: "" },
         maxUnpackedZipFiles: 250,
       }),
     ).rejects.toBeInstanceOf(ZipSafetyError);

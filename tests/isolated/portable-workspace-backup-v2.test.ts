@@ -337,7 +337,7 @@ describe("Portable Workspace Backup v2", () => {
         workspaceMainRef: { current: null },
         setFiles: noop,
         setNames: noop,
-        setPrivacyConsent: noop,
+
         setFileStatuses: noop,
         taxInputRef: { current: null },
         calculateIntoDoc,
@@ -351,7 +351,7 @@ describe("Portable Workspace Backup v2", () => {
         isSample: false,
         setTab,
         names: { primary: "", spouse: "" },
-        privacyConsent: false,
+
         ingestMode: "append",
         setIngestMode: noop,
         files: [],

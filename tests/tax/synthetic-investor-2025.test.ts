@@ -1,13 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import { ParseSpeeds, PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
-import { resolveNativePdfModels } from "../../src/ai/native-pdf/native-pdf.js";
 import { fillOfficialIrsForms } from "../../src/export/acroform-filler.js";
 import { FORM_1040_FIELDS } from "../../src/export/federal/irs-field-maps.js";
 import { ingestDocuments } from "../../src/pipeline/ingest.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 
-const GATEWAY = "https://openrouter.ai";
 const ENVELOPE = { pageKind: "tax_form", taxYear: 2025, legibility: "clear" } as const;
 
 const TRANSCRIPTIONS = [
@@ -49,29 +47,12 @@ async function syntheticPdfBytes(): Promise<Uint8Array> {
 
 async function syntheticReturn() {
   const bytes = await syntheticPdfBytes();
-  const models = resolveNativePdfModels();
-  const fetchImpl: typeof fetch = async (url, options) => {
-    const body = JSON.parse(String(options?.body));
-    expect(String(url)).toBe(`${GATEWAY}/api/v1/chat/completions`);
-    expect(body.provider).toEqual({ zdr: true });
-    expect(body.plugins).toEqual([{ id: "file-parser", pdf: { engine: "native" } }]);
-    const fileData = String(body.messages[1].content[1].file.file_data);
-    const single = await PDFDocument.load(fileData);
-    expect(single.getPageCount()).toBe(1);
-    const index = single.getPage(0).getWidth() - 400;
-    const output = TRANSCRIPTIONS[index];
-    if (!output) throw new Error(`unknown synthetic page index ${index}`);
-    expect([models.extractorA, models.extractorB, models.escalation]).toContain(body.model);
-    return Response.json({ choices: [{ message: { content: JSON.stringify(output) } }], usage: { cost: 0 } });
-  };
-  const config = { apiKey: "stub", fetchImpl };
   const ingested = await ingestDocuments(
     [{ filename: "synthetic-investor.pdf", mimeType: "application/pdf", content: bytes, uploadIndex: 0 }],
     "synthetic-investor",
     2025,
     {
-      decisionsConfig: config,
-      extractorConfig: config,
+      transcriptions: new Map([[1, TRANSCRIPTIONS]]),
       filingStatus: "mfj",
       state: "NC",
       ownerHints: { primaryNames: ["Synthetic Employee"] },

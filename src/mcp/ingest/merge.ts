@@ -80,12 +80,12 @@ function validBaseRecords<T>(
   return out;
 }
 
-export interface StructuredRecordMeta {
+interface StructuredRecordMeta {
   filename?: string;
   format?: SourceFormat;
 }
 
-export interface StructuredRecordProvenance {
+interface StructuredRecordProvenance {
   form1099Ints: ReadonlyMap<number, StructuredRecordMeta>;
   form1099Divs: ReadonlyMap<number, StructuredRecordMeta>;
   capitalLots: ReadonlyMap<number, StructuredRecordMeta>;
