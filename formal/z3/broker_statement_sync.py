@@ -2,8 +2,7 @@
 
 from datetime import date
 
-
-from z3 import And, Ints, IntVal, Not, is_true, simplify
+from z3 import And, Bool, If, Ints, IntVal, Not, is_true, simplify
 
 from broker_statement_cases import cases as cases
 from common import expect_counterexample, prove
@@ -14,7 +13,20 @@ def balances(p, b, w, g):
     return p + w == b + g
 
 
+def continuation_account(deferred, candidates, account):
+    return If(And(deferred, candidates == 1), account, 0)
+
+
 def proof():
+    deferred = Bool("deferred")
+    n, account = Ints("distinct_accounts account")
+    inherited = continuation_account(deferred, n, account)
+    prove("only a unique continuation account resolves headerless sales", [
+        n >= 0, account > 0, (inherited != 0) != And(deferred, n > 0, n < 2),
+    ])
+    expect_counterexample("discarding non-deferred summaries loses the sole account", [
+        deferred, n == 1, account > 0, inherited != continuation_account(deferred, 0, account),
+    ])
     p, b, w, g, delta = Ints("proceeds basis wash gain delta")
     prove("broker gain uniquely balances proceeds plus disallowance", [balances(p, b, w, g), g != p - b + w])
     expect_counterexample("ignoring wash disallowance", [p >= 0, b >= 0, balances(p, b, w, g), w > 0, g != p - b])
@@ -169,7 +181,20 @@ def expected(c):
 def multiple(c):
     pages = c["pages"]
     result = dict(sales=[], verified=[], conflicts=[], confirmed=[], rounded=[], roundedRows=0, reasons={})
-    if c["kind"] == "separate":
+    if c["kind"] == "continuation":
+        summary = pages[0]["page"]["form1099BSummaries"][0]
+        details = pages[1]["page"]["capitalLots"]
+        accounts = {s["accountLast4"].upper() for p in pages if p["pageIndex"] not in c["deferred"]
+                    for s in p["page"].get("form1099BSummaries", []) if s["payerOrEmployerName"] == details[0]["payerOrEmployerName"]}
+        labels = ["", *sorted(accounts)]
+        index = simplify(continuation_account(1 in c["deferred"], len(accounts), 1)).as_long()
+        result["sales"] = [[1, "detail", labels[index], "short", True, None, "1099-b", None, None] for _ in details]
+        conserved = len(details) == summary["rowCount"] and all(sum(d[k] for d in details) == summary[k] for k in KEYS[:2])
+        if conserved:
+            result["confirmed"] = [0]
+            if labels[index] == summary["accountLast4"].upper():
+                result["verified"] = [1]
+    elif c["kind"] == "separate":
         result["sales"] = [[1, "detail", "", "short", True, None, "1099-b", None, None]]
         result["confirmed"] = [0]
         result["conflicts"] = [0, 1]

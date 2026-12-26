@@ -11,8 +11,6 @@ export const EQUIVALENT_MUTANTS_INTAKE: Readonly<Record<string, EquivalenceEntry
     mathEntry("The only header lookup independently defaults missing summaries to an empty array."),
   ["src/ai/native-pdf/native-pdf-statement.ts|verifyStatementTotals|account: value.accountLast4?.toUpperCase() ?? \"\",|value.accountLast4?.toUpperCase() ?? \"\"->value.accountLast4?.toUpperCase()#1"]:
     mathEntry("Payer planning uses a missing account only in truthiness guards and wildcard scope comparisons. Both empty string and undefined denote an absent account."),
-  ["src/ai/native-pdf/native-pdf-statement.ts|verifyStatementTotals|.filter((row) => !deferredPageIndices.has(row.pageIndex))|!deferredPageIndices.has(row.pageIndex)->deferredPageIndices.has(row.pageIndex)#1"]:
-    mathEntry("Deferred pages contribute no summaries to raw evidence, so filtering their summaries again cannot change the set."),
   ["src/ai/native-pdf/native-pdf-statement.ts|verifyStatementTotals|for (const header of headers.get(row.pageIndex) ?? []) {|headers.get(row.pageIndex) ?? []->headers.get(row.pageIndex)#1"]:
     mathEntry("Every detail originates from a page indexed in headers, whose value always defaults to an array."),
   ["src/ai/native-pdf/native-pdf-statement.ts|verifyStatementTotals|if (candidates.size === 1) row.account = [...candidates][0] ?? \"\";|[...candidates][0] ?? \"\"->[...candidates][0]#1"]:

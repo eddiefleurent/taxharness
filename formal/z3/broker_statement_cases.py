@@ -177,6 +177,14 @@ def cases():
 
 def multiple_cases():
     rows = []
+    for deferred in ([], [1]):
+        for account in ("1234", "abcd"):
+            summary = dict(BASE, accountLast4=account, payerOrEmployerName="Synthetic", rowCount=2)
+            details = [dict(DETAIL, payerOrEmployerName="Synthetic", proceedsCents=v, basisCents=v // 2) for v in (80, 120)]
+            rows.append(dict(kind="continuation", deferred=deferred, inherit=False, pages=[
+                dict(pageIndex=0, page=dict(form1099BSummaries=[summary])),
+                dict(pageIndex=1, page=dict(capitalLots=details)),
+            ]))
     for header in (
         dict(accountLast4="abcd"),
         dict(accountLast4="abcd", voided=True),
