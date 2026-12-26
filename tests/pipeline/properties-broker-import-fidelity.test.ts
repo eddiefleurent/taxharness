@@ -197,3 +197,18 @@ it("raises no name overlap warning between two numbered accounts", async () => {
     { numRuns: 10 },
   );
 });
+
+it("treats a suffixed display name as a name rather than an account number", async () => {
+  await fc.assert(
+    fc.asyncProperty(copies, fc.integer({ min: 1, max: 99 }), fc.boolean(), async (count, suffix, reverse) => {
+      const plain = await imported("Account", "", count, "Individual");
+      const suffixed = await imported("Account", "", count, `Joint ${suffix}`);
+      const numbered = await imported("Account,Account Number", "Z12-345678", count, "Individual");
+      const warnings = (saved: typeof plain, next: typeof plain) =>
+        restore(saved, next).importWarnings.filter((warning) => /may duplicate/.test(warning.message));
+      expect(reverse ? warnings(suffixed, plain) : warnings(plain, suffixed)).toEqual([]);
+      expect(reverse ? warnings(numbered, suffixed) : warnings(suffixed, numbered)).toHaveLength(1);
+    }),
+    { numRuns: 20 },
+  );
+});

@@ -71,8 +71,9 @@ function remappedUploadIndex(
 }
 
 function pairsAccountNameWithNumber(left: string, right: string): boolean {
-  const isName = (value: string) => /\p{L}/u.test(value) && !/\d/.test(value);
-  return (isName(left) && /\d/.test(right)) || (isName(right) && /\d/.test(left));
+  const isNumber = (value: string) => value.replace(/\D/g, "").length >= 4;
+  const isName = (value: string) => /\p{L}/u.test(value) && !isNumber(value);
+  return (isName(left) && isNumber(right)) || (isName(right) && isNumber(left));
 }
 
 function mergeCapitalLots(
