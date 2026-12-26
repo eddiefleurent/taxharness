@@ -300,3 +300,52 @@ export function createIndirectObjectResolver(bytes: Uint8Array, maxObjects: numb
     },
   };
 }
+
+export function validateObjectRevisions(
+  bytes: Uint8Array,
+  excluded: readonly { start: number; end: number }[],
+  sections: ReadonlySet<number>,
+  live: ReadonlyMap<number, number>,
+  maxObjects: number,
+  reject: () => never,
+): void {
+  const boundaries = [...sections].sort((a, b) => a - b);
+  const seen = new Map<number, number>();
+  const repeated = new Set<number>();
+  let range = 0;
+  let revision = 0;
+  let count = 0;
+  for (let i = 0; i < bytes.length; ) {
+    while (range < excluded.length && (excluded[range]?.end ?? 0) <= i) range++;
+    const skip = excluded[range];
+    if (skip && skip.start <= i) {
+      i = skip.end;
+      continue;
+    }
+    if (bytes[i] === PERCENT) {
+      i = skipComment(bytes, i, bytes.length);
+      continue;
+    }
+    if (!isDigit(bytes[i]) || (i > 0 && !isSpace(bytes[i - 1]) && !isDelimiter(bytes[i - 1]))) {
+      i++;
+      continue;
+    }
+    const header = parseHeader(bytes, i, bytes.length);
+    if (!header) {
+      i++;
+      continue;
+    }
+    if (++count > maxObjects) reject();
+    while ((boundaries[revision] ?? Infinity) < i) revision++;
+    const number = Number.parseInt(header.ref, 10);
+    const prior = seen.get(number);
+    if (prior !== undefined) {
+      if (prior === revision) reject();
+      repeated.add(number);
+    }
+    seen.set(number, revision);
+    if (live.get(number) === i) repeated.delete(number);
+    i = header.afterObj;
+  }
+  if (repeated.size) reject();
+}

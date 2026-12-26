@@ -1,0 +1,85 @@
+import { PDFDocument, PDFRawStream, PDFRef } from "pdf-lib";
+import { expect, it } from "vitest";
+import { preflightPdfBytes } from "../../src/security/pdf-preflight.js";
+import { HARDENED_PDFJS_OPTIONS, loadPdfJs } from "../../src/ui/upload/browser-pdf-loader.js";
+
+const encode = (text: string) => new TextEncoder().encode(text);
+const stream = (body: string, dict = "") => `<< ${dict} /Length ${body.length} >>\nstream\n${body}\nendstream`;
+const row = (offset: number) => `${String(offset).padStart(10, "0")} 00000 n \n`;
+const form = "/Type /XObject /Subtype /Form /BBox [0 0 10 10]";
+const xobjects = "/XObject << /F 5 0 R >>";
+function fixture(resources: string, extra: string, body: string, dict: string, duplicate = false) {
+  let pdf = "%PDF-1.7\n";
+  let rows = "";
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << ${resources} >> ${extra} >>`,
+    stream(body, dict),
+    stream("q Q", form),
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  for (const [i, value] of objects.entries()) {
+    rows += row(pdf.length);
+    pdf += `${i + 1} 0 obj\n${value}\nendobj\n`;
+  }
+  if (duplicate) pdf += `4 0 obj\n${stream("q Q")}\nendobj\n`;
+  const prev = pdf.length;
+  pdf += `xref\n0 7\n0000000000 65535 f \n${rows}trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n${prev}\n%%EOF\n`;
+  return { pdf, prev };
+}
+const check = (pdf: string) => preflightPdfBytes(encode(pdf), 2000000);
+
+it("rejects the last physical definition when pdf.js reads the earlier xref target", async () => {
+  const { pdf } = fixture(
+    `${xobjects} /Font << /H 6 0 R >>`,
+    "/Contents 4 0 R",
+    `BT /H 10 Tf (first) Tj ET\n${"/F Do ".repeat(4100)}`,
+    "",
+    true,
+  );
+  const doc = await PDFDocument.load(encode(pdf));
+  const last = doc.context.lookup(PDFRef.of(4));
+  expect(last instanceof PDFRawStream && new TextDecoder().decode(last.contents)).toBe("q Q");
+  const js = await loadPdfJs();
+  const task = js.getDocument({ data: encode(pdf), ...HARDENED_PDFJS_OPTIONS });
+  try {
+    const page = await (await task.promise).getPage(1);
+    expect((await page.getTextContent()).items.some((item) => "str" in item && item.str === "first")).toBe(true);
+  } finally {
+    await task.destroy();
+  }
+  await expect(check(pdf)).rejects.toMatchObject({ reason: "too_large" });
+}, 30000);
+
+it("accepts a superseding incremental xref and rejects a stale one", async () => {
+  const { pdf, prev } = fixture(xobjects, "/Contents 4 0 R", "/F Do ".repeat(4100), "");
+  const updated = `${pdf}4 0 obj\n${stream("q Q")}\nendobj\n`;
+  const revision = (offset: number) =>
+    `${updated}xref\n4 1\n${row(offset)}trailer\n<< /Size 7 /Root 1 0 R /Prev ${prev} >>\nstartxref\n${updated.length}\n%%EOF\n`;
+  await expect(check(revision(pdf.length))).resolves.toEqual({ compressed: false });
+  await expect(check(revision(pdf.indexOf("4 0 obj")))).rejects.toMatchObject({ reason: "too_large" });
+});
+
+it.each<[string, string, string]>([
+  ...["N", "R", "D"].map<[string, string, string]>((key) => [
+    "",
+    `/Annots [<< /Subtype /Widget /AP << /${key} ${key === "N" ? "<< /On 4 0 R >>" : "4 0 R"} >> >>]`,
+    form,
+  ]),
+  ["/Pattern << /P 4 0 R >>", "", "/Type /Pattern /PatternType 1"],
+  [`/Font << /T << /Subtype /Type3 /Resources << ${xobjects} >> /CharProcs << /a 4 0 R >> >> >>`, "", ""],
+  ["/ExtGState << /E << /SMask << /G 4 0 R >> >> >>", "", form],
+])("charges nested calls through %s %s", async (resources, extra, dict) => {
+  const build = (calls: number) =>
+    fixture(resources, extra, "/F Do ".repeat(calls), dict ? `${dict} /Resources << ${xobjects} >>` : "").pdf;
+  await expect(check(build(1))).resolves.toEqual({ compressed: false });
+  await expect(check(build(4097))).rejects.toMatchObject({ reason: "too_large" });
+});
+
+it("shares the page budget between content and appearances with inherited resources", async () => {
+  const build = (calls: number) =>
+    fixture(xobjects, "/Contents 4 0 R /Annots [<< /AP << /N 4 0 R >> >>]", "/F Do ".repeat(calls), form).pdf;
+  await expect(check(build(2048))).resolves.toEqual({ compressed: false });
+  await expect(check(build(2049))).rejects.toMatchObject({ reason: "too_large" });
+});

@@ -190,10 +190,51 @@ export async function validatePdfContextContentBudget(
     return decoded.output;
   };
 
+  const auxiliaryStreams = (resources: PdfLib.PDFDict | undefined, page?: PdfLib.PDFDict) => {
+    const result: [PdfLib.PDFRawStream, PdfLib.PDFDict | undefined][] = [];
+    const get = (value: unknown, key: string) => (value instanceof PDFDict ? lookupPlainKey(pdfLib, value, key, onTooComplex) : undefined);
+    const each = (dict: unknown, visit: (value: unknown) => void) => {
+      if (!(dict instanceof PDFDict)) return;
+      for (const key of dict.keys()) {
+        if (++memoVisits > MAX_MEMO_VISITS) onTooComplex();
+        visit(dict.lookup(key));
+      }
+    };
+    const add = (value: unknown, scope = resources) => {
+      if (value instanceof pdfLib.PDFRawStream) result.push([value, scope]);
+    };
+    const annots = get(page, "Annots");
+    if (annots instanceof PDFArray) {
+      for (let i = 0; i < annots.size(); i++) {
+        if (++memoVisits > MAX_MEMO_VISITS) onTooComplex();
+        const ap = get(annots.lookup(i), "AP");
+        for (const key of ["N", "R", "D"]) {
+          const appearance = get(ap, key);
+          if (appearance instanceof PDFDict) each(appearance, add);
+          else add(appearance);
+        }
+      }
+    }
+    each(get(resources, "Pattern"), (pattern) => {
+      if (!(pattern instanceof pdfLib.PDFRawStream)) return;
+      const type = get(pattern.dict, "PatternType");
+      if (type instanceof pdfLib.PDFNumber && type.asNumber() === 1) add(pattern);
+    });
+    each(get(resources, "Font"), (font) => {
+      if (!(font instanceof PDFDict) || get(font, "Subtype") !== PDFName.of("Type3")) return;
+      const scope = lookupResourcesDict(pdfLib, font, resources, onTooComplex);
+      each(get(font, "CharProcs"), (glyph) => add(glyph, scope));
+    });
+    each(get(resources, "ExtGState"), (state) => add(get(get(state, "SMask"), "G")));
+    return result;
+  };
+
   const evaluateContent = async (
     streams: readonly PdfLib.PDFRawStream[],
     resources: PdfLib.PDFDict | undefined,
     depth: number,
+    page?: PdfLib.PDFDict,
+    inherited?: PdfLib.PDFDict,
   ): Promise<FormCost> => {
     const parts: Uint8Array[] = [];
     let effectiveBytes = 0;
@@ -203,7 +244,20 @@ export async function validatePdfContextContentBudget(
       parts.push(decoded);
     }
     const cost: FormCost = { effectiveBytes, doCalls: 0, maxSubtreeDepth: 1 };
-    if (!resources) return cost;
+    if (page || resources !== inherited) {
+      for (const [stream, scope] of auxiliaryStreams(resources, page)) {
+        const child = await evaluateForm(stream, scope, depth + 1);
+        cost.effectiveBytes = addBounded(
+          cost.effectiveBytes,
+          child.effectiveBytes,
+          INGEST_MAX_PDF_PAGE_EFFECTIVE_CONTENT_BYTES,
+          onTooLarge,
+        );
+        cost.doCalls = addBounded(cost.doCalls, child.doCalls, INGEST_MAX_PDF_PAGE_XOBJECT_CALLS, onTooLarge);
+        cost.maxSubtreeDepth = Math.max(cost.maxSubtreeDepth, 1 + child.maxSubtreeDepth);
+      }
+    }
+    if (!resources || !streams.length) return cost;
     let forms = formIndexCache.get(resources);
     if (!forms) {
       forms = indexFormXObjects(pdfLib, resources, onTooComplex);
@@ -235,7 +289,7 @@ export async function validatePdfContextContentBudget(
     if (depth > INGEST_MAX_PDF_XOBJECT_DEPTH) onTooComplex();
     const effectiveResources = lookupResourcesDict(pdfLib, form.dict, callerResources, onTooComplex);
     const byRes = formCostCache.get(form);
-    const cached = byRes?.get(effectiveResources);
+    const cached = byRes?.get(callerResources);
     if (cached) {
       if (depth - 1 + cached.maxSubtreeDepth > INGEST_MAX_PDF_XOBJECT_DEPTH) onTooComplex();
       return cached;
@@ -245,13 +299,13 @@ export async function validatePdfContextContentBudget(
 
     activeForms.add(form);
     try {
-      const cost = await evaluateContent([form], effectiveResources, depth);
+      const cost = await evaluateContent([form], effectiveResources, depth, undefined, callerResources);
       let resMap = formCostCache.get(form);
       if (!resMap) {
         resMap = new Map();
         formCostCache.set(form, resMap);
       }
-      resMap.set(effectiveResources, cost);
+      resMap.set(callerResources, cost);
       return cost;
     } finally {
       activeForms.delete(form);
@@ -296,9 +350,8 @@ export async function validatePdfContextContentBudget(
     }
 
     const streams = collectPageContentStreams(pdfLib, node, onTooComplex, onTooLarge);
-    if (streams.length === 0) continue;
 
-    const page = await evaluateContent(streams, resources, 0);
+    const page = await evaluateContent(streams, resources, 0, node);
     totalEffectiveBytes = addBounded(totalEffectiveBytes, page.effectiveBytes, INGEST_MAX_PDF_TOTAL_EFFECTIVE_CONTENT_BYTES, onTooLarge);
     totalDoCalls = addBounded(totalDoCalls, page.doCalls, INGEST_MAX_PDF_TOTAL_XOBJECT_CALLS, onTooLarge);
   }
