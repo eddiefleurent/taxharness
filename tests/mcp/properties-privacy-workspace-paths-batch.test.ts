@@ -302,7 +302,7 @@ describe("Staged-batch startup cleanup and explicit purge helpers", () => {
 describe("LOCAL_INGEST_TOOL openWorldHint and description", () => {
   it("advertises local-only ingest", () => {
     expect(LOCAL_INGEST_TOOL.annotations.openWorldHint).toBe(false);
-    expect(LOCAL_INGEST_TOOL.description).toContain("locally");
+    expect(LOCAL_INGEST_TOOL.description).toContain("Local imports");
     expect(LOCAL_INGEST_TOOL.inputSchema.properties).not.toHaveProperty("useByokAi");
   });
 });

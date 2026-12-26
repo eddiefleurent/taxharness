@@ -6,7 +6,7 @@ import { PDF_PAGES_SCHEMA } from "./pages.js";
 export const LOCAL_INGEST_TOOL: McpToolDefinition = {
   name: "taxharness_ingest_files",
   title: "Ingest local files",
-  description: "Ingest structured files locally. Use pdfPages for local PDF triage, reading, or rendering and dryRun for a preview.",
+  description: "Local imports, dryRun and pdfPages (triage/read/render).",
   inputSchema: {
     type: "object",
     properties: {
