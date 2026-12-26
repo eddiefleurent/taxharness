@@ -1,0 +1,181 @@
+import { spawnSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { runProperty } from "../helpers/property-harness.js";
+
+const MAIN = `import sys
+from pathlib import Path
+sys.path.append(str(Path(__file__).resolve().parent))
+import proof_cache
+import toy
+
+ran = []
+def once(name, work):
+    def run():
+        ran.append(name)
+        return work()
+    return run
+
+for name in sys.argv[1].split(","):
+    try:
+        proof_cache.reuse(name, sys.argv[2], once(name, getattr(toy, name)))
+    except ValueError:
+        pass
+print("RAN " + ",".join(ran))
+`;
+const TOY = `import subprocess
+import proof_cache
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[2]
+
+def reads_rates():
+    print("proved", (ROOT / "data/rates.txt").read_text())
+    return {"rows": [1, "a", None, True]}
+
+def reads_nothing():
+    return None
+
+def fails():
+    raise ValueError("counterexample")
+
+def starts_a_process():
+    subprocess.run(["true"], check=True)
+
+def lists_a_folder():
+    return sorted(p.name for p in (ROOT / "data").iterdir())
+
+def wraps_reads_rates():
+    return proof_cache.reuse("reads_rates", "2025", reads_rates)
+
+def returns_a_tuple():
+    return (1, 2)
+`;
+const SAVED = ["reads_rates", "reads_nothing"];
+const NEVER_SAVED = ["fails", "starts_a_process", "lists_a_folder", "returns_a_tuple"];
+const workspaces: string[] = [];
+afterAll(() => {
+  for (const root of workspaces) rmSync(root, { recursive: true, force: true });
+});
+
+class Workspace {
+  readonly root = mkdtempSync(path.join(tmpdir(), "taxharness-proof-reuse-"));
+
+  constructor() {
+    workspaces.push(this.root);
+    mkdirSync(path.join(this.root, "formal/z3"), { recursive: true });
+    mkdirSync(path.join(this.root, "data"));
+    copyFileSync("formal/z3/proof_cache.py", path.join(this.root, "formal/z3/proof_cache.py"));
+    this.write("formal/z3/check-tax.py", MAIN);
+    this.write("formal/z3/toy.py", TOY);
+    this.write("data/rates.txt", "10");
+    this.write("data/unread.txt", "0");
+  }
+
+  write(rel: string, text: string): void {
+    writeFileSync(path.join(this.root, rel), text);
+  }
+
+  runEach(names: readonly string[], env: NodeJS.ProcessEnv = {}, argument = "2025"): { ran: string[]; output: string } {
+    const results = names.map((name) => this.run([name], env, argument));
+    return { ran: results.flatMap((result) => result.ran), output: results.map((result) => result.output).join("") };
+  }
+
+  run(names: readonly string[], env: NodeJS.ProcessEnv = {}, argument = "2025"): { ran: string[]; output: string; status: number | null } {
+    const result = spawnSync("python3", ["-B", "formal/z3/check-tax.py", names.join(","), argument], {
+      cwd: this.root,
+      encoding: "utf8",
+      env: { ...process.env, TAXHARNESS_FORMAL_CACHE_DIR: path.join(this.root, "saved"), TAXHARNESS_PROOF_CACHE: "read-write", ...env },
+    });
+    const ran = /RAN (.*)/.exec(result.stdout)?.[1] ?? "";
+    return { ran: ran.split(",").filter(Boolean), output: `${result.stdout}${result.stderr}`, status: result.status };
+  }
+
+  saved(): string[] {
+    try {
+      return readdirSync(path.join(this.root, "saved/proofs"));
+    } catch {
+      return [];
+    }
+  }
+}
+
+describe("reusing a finished proof", () => {
+  it("runs a proof again exactly when a file it read, its code, its arguments or its limits changed", () => {
+    const changes: Record<string, { edit?: (at: Workspace) => void; env?: NodeJS.ProcessEnv; argument?: string; again: string[] }> = {
+      nothing: { again: [] },
+      "a file no proof read": { edit: (at) => at.write("data/unread.txt", "1"), again: [] },
+      "the file one proof read": { edit: (at) => at.write("data/rates.txt", "12"), again: ["reads_rates"] },
+      "the proof code": { edit: (at) => at.write("formal/z3/toy.py", `${TOY}\nEXTRA = 1\n`), again: SAVED },
+      "the runner": { edit: (at) => at.write("formal/z3/check-tax.py", `${MAIN}\n`), again: SAVED },
+      "a new module that could shadow another": { edit: (at) => at.write("formal/z3/json2.py", ""), again: SAVED },
+      "the arguments": { argument: "2026", again: SAVED },
+      "a solver limit": { env: { TAXHARNESS_Z3_TIMEOUT_MS: "5" }, again: SAVED },
+    };
+    runProperty({
+      name: "reuse follows the inputs",
+      runs: 16,
+      baseSeed: 0x9e0f_ca5e,
+      generate: (rng) => ({
+        change: Object.keys(changes)[rng.int(0, Object.keys(changes).length - 1)] ?? "nothing",
+        reverse: rng.bool(0.5),
+      }),
+      check: ({ change, reverse }) => {
+        const { edit, env, argument, again } = changes[change] ?? { again: [] };
+        const at = new Workspace();
+        const names = reverse ? [...SAVED].reverse() : SAVED;
+        expect(at.runEach(names).ran).toEqual(names);
+        edit?.(at);
+        const second = at.runEach(names, env, argument);
+        expect(second.ran, change).toEqual(names.filter((name) => again.includes(name)));
+        if (change !== "the file one proof read") expect(second.output).toContain("proved 10");
+      },
+    });
+  }, 60_000);
+
+  it("reruns a proof built on a reused one when a file only the inner proof read changes", () => {
+    const at = new Workspace();
+    expect(at.run(["reads_rates"]).ran).toEqual(["reads_rates"]);
+    const outer = at.run(["wraps_reads_rates"]);
+    expect(outer.output).toContain("reused: reads_rates");
+    expect(outer.ran).toEqual(["wraps_reads_rates"]);
+    expect(at.run(["wraps_reads_rates"]).ran).toEqual([]);
+    at.write("data/rates.txt", "12");
+    const changed = at.run(["wraps_reads_rates"]);
+    expect(changed.ran).toEqual(["wraps_reads_rates"]);
+    expect(changed.output).toContain("proved 12");
+  });
+
+  it("never saves a failure or a proof whose inputs it cannot see", () => {
+    const at = new Workspace();
+    for (const name of NEVER_SAVED) {
+      expect(at.run([name]).ran).toEqual([name]);
+      expect(at.run([name]).ran, name).toEqual([name]);
+    }
+    expect(at.saved()).toEqual([]);
+  });
+
+  it("is off by default, only writes when told to only write, and refuses an unknown setting", () => {
+    const at = new Workspace();
+    expect(at.run(SAVED, { TAXHARNESS_PROOF_CACHE: "" }).ran).toEqual(SAVED);
+    expect(at.saved()).toEqual([]);
+    for (let round = 0; round < 2; round += 1) expect(at.run(SAVED, { TAXHARNESS_PROOF_CACHE: "write-only" }).ran).toEqual(SAVED);
+    expect(at.saved()).toHaveLength(SAVED.length);
+    expect(at.run(SAVED).ran).toEqual([]);
+    expect(at.run(SAVED, { TAXHARNESS_PROOF_CACHE: "yes" }).status).not.toBe(0);
+  });
+
+  it("is on only for the pull request jobs that prove, write-only on main, and never in the nightly run", () => {
+    const ci = readFileSync(".github/workflows/ci.yml", "utf8");
+    const uses = ci.split("\n").filter((line) => line.includes("TAXHARNESS_PROOF_CACHE"));
+    expect(uses.map((line) => line.trim())).toEqual([
+      'run: echo "TAXHARNESS_PROOF_CACHE=read-write" >> "$GITHUB_ENV"',
+      "TAXHARNESS_PROOF_CACHE: $" + "{{ github.event_name == 'push' && 'write-only' || 'read-write' }}",
+    ]);
+    expect(ci).toMatch(
+      /if: \$\{\{ matrix\.lane == 'checks' \|\| startsWith\(matrix\.lane, 'mutation:'\) \}\}\n\s+run: echo "TAXHARNESS_PROOF_CACHE/,
+    );
+    expect(readFileSync(".github/workflows/formal-nightly.yml", "utf8")).not.toContain("TAXHARNESS_PROOF_CACHE");
+  });
+});

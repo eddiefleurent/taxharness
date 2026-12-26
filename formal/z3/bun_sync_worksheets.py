@@ -8,6 +8,7 @@ from pathlib import Path
 
 from z3 import And, Int, IntVal, Not, Or
 
+import proof_cache
 from common import CheckError, ROOT, ROUNDING_MODES, _line_nonneg as line, concrete_values, expect_counterexample, prove
 from deduction_credit_worksheets import (
     form_5695_part1,
@@ -75,7 +76,7 @@ DEDUCTION_CREDIT_TACTICS = {
 }
 
 
-def _prove_and_replay(scopes_map, label_prefix: str, tactics: dict | None = None) -> None:
+def _prove_rows(scopes_map, label_prefix: str, tactics: dict | None) -> list[dict]:
     rows = []
     for mode in ROUNDING_MODES:
         for model, scopes in scopes_map.items():
@@ -101,10 +102,15 @@ def _prove_and_replay(scopes_map, label_prefix: str, tactics: dict | None = None
                             year=year,
                             status=status,
                             mode=mode,
-                            xs=row,
+                            xs=list(row),
                             expected=concrete_values(expected),
                         )
                     )
+    return rows
+
+
+def _prove_and_replay(scopes_map, label_prefix: str, tactics: dict | None = None) -> None:
+    rows = proof_cache.reuse(f"{label_prefix} rows", None, lambda: _prove_rows(scopes_map, label_prefix, tactics))
     script = Path(__file__).with_name("bun_sync_worksheets.js").read_text()
     proc = subprocess.run(
         [find_bun(), "--no-env-file", "-e", script],
