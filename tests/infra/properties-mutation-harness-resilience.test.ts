@@ -1,5 +1,5 @@
-import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -62,6 +62,94 @@ describe("mutation harness resilience", () => {
     const pid = Number(readFileSync(pidFile, "utf8"));
     await expect.poll(() => isAlive(pid), { timeout: 5_000 }).toBe(false);
   }, 20_000);
+
+  it("stops the running step's processes when the run itself is interrupted", async () => {
+    for (const signal of ["SIGINT", "SIGTERM"] as const) {
+      const directory = tempDir("th-run-signal-");
+      const pidFile = path.join(directory, "pid");
+      const step = `require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000);`;
+      const driver = path.join(directory, "driver.ts");
+      writeFileSync(
+        driver,
+        `import { run } from ${JSON.stringify(path.resolve("formal/mutation/oracles.ts"))};\nawait run(process.execPath, ["-e", ${JSON.stringify(step)}], ${JSON.stringify(directory)});\n`,
+      );
+      const child = spawn("bun", [driver], { stdio: "ignore" });
+      children.push(child);
+      const exited = new Promise<NodeJS.Signals | null>((resolve) => child.once("exit", (_, by) => resolve(by)));
+      await expect.poll(() => existsSync(pidFile) && readFileSync(pidFile, "utf8").length > 0, { timeout: 10_000 }).toBe(true);
+      const pid = Number(readFileSync(pidFile, "utf8"));
+      expect(isAlive(pid)).toBe(true);
+      child.kill(signal);
+      expect(await exited).toBe(signal);
+      await expect.poll(() => isAlive(pid), { timeout: 5_000 }).toBe(false);
+    }
+  }, 40_000);
+
+  it("judges the mutant after an import crash in a fresh worker", () => {
+    const directory = tempDir("th-worker-restart-");
+    mkdirSync(path.join(directory, "formal/z3"), { recursive: true });
+    writeFileSync(path.join(directory, "replay.json"), JSON.stringify({ payload: { rows: [1] }, certified: { rows: [1] } }));
+    writeFileSync(path.join(directory, "gap.json"), "[]");
+    writeFileSync(path.join(directory, "formal/z3/bun_sync_runner_ast_checks.js"), "export function runAstMutationChecks() {}\n");
+    const healthy = "export function runReplayInput() { return { rows: [globalThis.poisoned ? 2 : 1] }; }\n";
+    const crash = `globalThis.poisoned = true;\nthrow new TypeError("broken at import");\n${healthy}`;
+    const driver = path.join(directory, "driver.ts");
+    writeFileSync(
+      driver,
+      `import { writeFileSync } from "node:fs";
+import { PersistentWorker } from ${JSON.stringify(path.resolve("formal/mutation/worker-pool.ts"))};
+const runner = ${JSON.stringify(path.join(directory, "formal/z3/bun_sync_runner.js"))};
+const worker = new PersistentWorker(${JSON.stringify(directory)}, "replay.json", "gap.json");
+const killers = [];
+for (const [index, source] of ${JSON.stringify([healthy, crash, healthy])}.entries()) {
+  writeFileSync(runner, source);
+  const judged = await worker.evalMutant({ type: "eval", id: String(index), slice: ["rows"], runGap: false, sidecars: [], fastRemaining: [], slowRemaining: [], reloadPaths: [runner] });
+  killers.push(judged.status === "ok" ? judged.result.killer : judged);
+}
+worker.kill();
+console.log(JSON.stringify(killers));
+`,
+    );
+    const outcome = spawnSync("bun", [driver], { cwd: directory, encoding: "utf8" });
+    expect(outcome.status, outcome.stderr).toBe(0);
+    expect(JSON.parse(outcome.stdout)).toEqual([null, "z3-replay", null]);
+  }, 30_000);
+
+  it("leaves no empty form folder after a failed download and keeps one that holds forms", () => {
+    const root = tempDir("th-fetch-forms-");
+    cpSync("scripts/dev", path.join(root, "scripts/dev"), { recursive: true });
+    const bin = path.join(root, "bin");
+    mkdirSync(bin);
+    writeFileSync(path.join(bin, "curl"), "#!/bin/sh\nexit 22\n", { mode: 0o755 });
+    writeFileSync(path.join(bin, "bun"), '#!/bin/sh\ncase "$*" in *--irs-list*) echo "tax_year f1040.pdf";; esac\n', { mode: 0o755 });
+    runProperty({
+      name: "failed form download",
+      runs: 8,
+      baseSeed: 0xf0_2025,
+      generate: (rng) => ({
+        year: String(rng.int(2030, 2090)),
+        kept: rng.pick([[], ["f1099.pdf"], ["states/ca_540.pdf"]]),
+        states: rng.bool(),
+      }),
+      check: ({ year, kept, states }) => {
+        const folder = path.join(root, "assets/forms", year);
+        rmSync(folder, { recursive: true, force: true });
+        if (states) mkdirSync(path.join(folder, "states"), { recursive: true });
+        for (const name of kept) {
+          mkdirSync(path.dirname(path.join(folder, name)), { recursive: true });
+          writeFileSync(path.join(folder, name), "%PDF-");
+        }
+        const fetch = spawnSync("bash", [path.join(root, "scripts/dev/fetch-forms.sh"), "--year", year], {
+          encoding: "utf8",
+          env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+        });
+        expect(fetch.status).toBe(1);
+        expect(fetch.stderr).toContain("could not download");
+        expect(existsSync(folder)).toBe(kept.length > 0);
+        for (const name of kept) expect(existsSync(path.join(folder, name))).toBe(true);
+      },
+    });
+  }, 30_000);
 
   it("reports whether a mutant crashed while importing or only while replaying a row", async () => {
     const directory = tempDir("th-worker-");

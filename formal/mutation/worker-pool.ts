@@ -128,7 +128,7 @@ export function instrumentBlockFunctions(rel: string, source: string): { text: s
   return { text: out, instrumentedNames: insertions.map((ins) => ins.name) };
 }
 
-class PersistentWorker {
+export class PersistentWorker {
   private child: ChildProcess | null = null;
   private stderrBuf = "";
   private handledCount = 0;
