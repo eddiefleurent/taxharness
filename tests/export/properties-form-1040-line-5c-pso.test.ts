@@ -3,6 +3,7 @@ import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { describe, expect, it } from "vitest";
 import { mapForm1040Fields } from "../../src/export/federal/f1040-fields.js";
 import { mapForm10402026Fields } from "../../src/export/federal/f1040-fields-2026.js";
+import { generateValidatedFilingPacket, packetReadiness } from "../../src/export/filing-pack.js";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { officialFormsTest } from "../helpers/official-forms.js";
@@ -42,6 +43,24 @@ async function line5cBoxes(taxYear: number): Promise<string[]> {
   return row.map((box) => box.text);
 }
 
+function pensionReturn(taxYear: number, options: { premiumsCents: number; officer?: boolean; iraSepSimple?: boolean }) {
+  return TaxReturnInputSchema.parse({
+    taxYear,
+    filingStatus: "single",
+    state: "none",
+    form1099Rs: [
+      {
+        id: "pension",
+        payer: "City Fire Pension",
+        box1GrossDistributionCents: 40_000_00,
+        iraSepSimple: options.iraSepSimple ?? false,
+        retiredPublicSafetyOfficer: options.officer ?? true,
+        publicSafetyHealthInsurancePremiumsCents: options.premiumsCents,
+      },
+    ],
+  });
+}
+
 const PSO_BOX = {
   2025: { map: mapForm1040Fields, field: "topmostSubform[0].Page1[0].c1_39[0]", row: [38, 39, 40] },
   2026: { map: mapForm10402026Fields, field: "topmostSubform[0].Page1[0].c1_41[0]", row: [40, 41, 42] },
@@ -67,26 +86,27 @@ describe("Form 1040 line 5c, public safety officer box", () => {
         premiumsCents: rng.pick([0, 1_00, rng.cents(1, 6_000)]),
       }),
       check: ({ taxYear, officer, iraSepSimple, premiumsCents }) => {
-        const input = TaxReturnInputSchema.parse({
-          taxYear,
-          filingStatus: "single",
-          state: "none",
-          form1099Rs: [
-            {
-              id: "pension",
-              payer: "City Fire Pension",
-              box1GrossDistributionCents: 40_000_00,
-              iraSepSimple,
-              retiredPublicSafetyOfficer: officer,
-              publicSafetyHealthInsurancePremiumsCents: premiumsCents,
-            },
-          ],
-        });
+        const input = pensionReturn(taxYear, { premiumsCents, officer, iraSepSimple });
         const { map, field } = PSO_BOX[taxYear];
         const { checkboxes, warnings } = map(input, calculateReturn(input));
         expect(checkboxes[field]).toBe(officer && !iraSepSimple && premiumsCents > 0);
         expect(warnings.filter((warning) => /line 5c/.test(warning))).toEqual([]);
       },
     });
+  });
+
+  it("leaves a reminder for each year where no filled Form 1040 carries the mark", async () => {
+    for (const taxYear of [2022, 2023, 2024, 2025, 2026] as const) {
+      for (const premiumsCents of [0, 1, 2_400_00]) {
+        const input = pensionReturn(taxYear, { premiumsCents });
+        const { readiness } = await generateValidatedFilingPacket(calculateReturn(input), { input });
+        const reminders = readiness.manualSteps.filter(({ message }) => message.includes("PSO"));
+        expect(reminders.length, String(taxYear)).toBe(premiumsCents > 0 ? 1 : 0);
+        if (reminders[0]) expect(reminders[0].message).toContain(taxYear >= 2025 ? "line 5c" : "next to line 5b");
+      }
+      const input = pensionReturn(taxYear, { premiumsCents: 2_400_00 });
+      const filled = packetReadiness(input, calculateReturn(input), { attachedForms: [], manualSteps: [] });
+      expect(filled.manualSteps.filter(({ message }) => message.includes("PSO"))).toEqual([]);
+    }
   });
 });
