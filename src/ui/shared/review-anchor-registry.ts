@@ -217,6 +217,7 @@ export const WARNING_CODE_TARGETS: Readonly<Record<string, string>> = {
   SCHEDULE_D_RATE_GAIN_REVIEW: SCHEDULE_D_RATE_GAIN_ANCHOR,
   SCHEDULE_E_REQUIRED: SCHEDULE_E_ANCHOR,
   SCHEDULE_J_PRE_2022_BASE_RATE_APPROXIMATED: "review-section-business-rentals",
+  SECTION_475F_ELECTION_NOT_CONFIRMED: "review-group-capitalLots",
   SE_HEALTH_INSURANCE_PTC_CIRCULAR_REVIEW: "review-section-breaks-seHealthInsurance",
   SE_MULTIPLE_BUSINESSES_REVIEW: "review-section-breaks-seRetirement",
   SE_RETIREMENT_BUSINESS_NOT_FOUND: "review-section-breaks-seRetirement",
