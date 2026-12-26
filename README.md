@@ -2,7 +2,7 @@
 
 **Local-first, integer-cent US federal and state tax engine** — built MCP-first for AI agents (Claude Code, Codex, Cursor, etc.), with an optional local browser UI if you don't use an MCP client.
 
-No hosted backend. No account. No subscription. Manual calculations, structured imports (CSV, XLS/XLSX, TXF, JSON), and local MCP run **100% offline with zero API keys**. For PDFs or images, use manual entry or ask your MCP agent to transcribe the document.
+No hosted backend. No account. No subscription. TaxHarness has no external model client or API-key path. Manual calculations, structured imports (CSV, XLS/XLSX, TXF, JSON), and local MCP run **100% offline with zero API keys**. For PDFs or images, use local `taxharness_ingest_files` `pdfPages` triage/read and submit typed records with `taxharness_submit_extraction` through your MCP agent, or enter amounts manually.
 
 > **Disclaimer:** Not tax advice. Not an IRS-authorized e-file transmitter. TaxHarness is an independent open-source tax calculator and filing-packet generator, not a CPA, tax attorney, or IRS-authorized MeF e-file provider. Review all figures against official IRS and state instructions before filing.
 
@@ -10,13 +10,13 @@ No hosted backend. No account. No subscription. Manual calculations, structured 
 
 | Area | Scope | Notes |
 | :--- | :--- | :--- |
-| **Tax Calculations** | Federal Form 1040 (plus common schedules/forms) + all 50 states and DC, tax years **2022–2026** | Includes the 9 states that don't tax wages (`AK`, `FL`, `NV`, `NH`, `SD`, `TN`, `TX`, `WA`, `WY`). Nine 2026 parameters across `AR`, `ID`, `MD`, `NY`, and `OR` are provisional until those states publish final 2026 forms — see [docs/VERIFICATION_GAPS.md](docs/VERIFICATION_GAPS.md). |
+| **Tax Calculations** | Federal Form 1040 (plus common schedules/forms) + all 50 states and DC, tax years **2022–2026** | Includes the 9 states that don't tax wages (`AK`, `FL`, `NV`, `NH`, `SD`, `TN`, `TX`, `WA`, `WY`). Ten 2026 parameters across six states (`AR`, `CA`, `ID`, `MD`, `NY`, `OR`) remain provisional/blocking until those states publish final 2026 forms; three others are confirmed — see [docs/VERIFICATION_GAPS.md](docs/VERIFICATION_GAPS.md). |
 | **Official Filled PDF Packets** | Tax year **2025** (`63` federal templates + `77` official state templates across **38 jurisdictions** — 37 states + DC — plus `2` credit schedules and `13` state amendments) | Templates are downloaded locally on demand via `make fetch-forms` (not committed to git). Tax year **2026** exports transfer sheets and calculation worksheets until official 2026 IRS/state AcroForms are finalized and verified. |
-| **Verification** | Exact integer-cent arithmetic (`sumSafeCents`), golden return fixtures, independent-oracle property tests, Z3 formal proofs on selected federal/state worksheet kernels, and mutation testing | Z3 proofs and mutation gates cover targeted tax modules (not every form or filing scenario). See [formal/README.md](formal/README.md) and [docs/VERIFICATION_GAPS.md](docs/VERIFICATION_GAPS.md). |
+| **Verification** | Exact integer-cent arithmetic (`sumSafeCents`), golden return fixtures, independent-oracle property tests, Z3 formal proofs on selected federal/state worksheet kernels, and mutation testing | Current formal baseline: `136/136` anchored modules, `16,981/16,981` killable live mutants, and `86/136` modules at a zero `ast-check` ceiling. Z3 proofs and mutation gates cover targeted tax modules (not every form or filing scenario). See [formal/README.md](formal/README.md) and [docs/VERIFICATION_GAPS.md](docs/VERIFICATION_GAPS.md). |
 
 ## Test-Drive on Your Already-Filed 2025 Return
 
-Already filed your 2025 taxes with TurboTax, FreeTaxUSA, H&R Block, or a CPA? The safest way to try TaxHarness — and help catch real tax-law edge cases — is to run a local cross-check against your filed 2025 return and source W-2/1099 folder. TaxHarness itself does not file your return or upload documents to model providers; note that cloud-hosted AI assistants may transmit document contents you share with them to their model providers (use a local model or the local browser UI for fully offline processing).
+Already filed your 2025 taxes with TurboTax, FreeTaxUSA, H&R Block, or a CPA? The safest way to try TaxHarness — and help catch real tax-law edge cases — is to run a local cross-check against your filed 2025 return and source W-2/1099 folder. TaxHarness itself has no external model client, does not file your return, and does not upload documents to model providers; note that cloud-hosted AI assistants may transmit document contents you share with them to their model providers (use a self-hosted/offline MCP client or the local browser UI for fully offline processing).
 
 Put your filed 2025 Form 1040 (plus any schedules/state return) and source W-2/1099/CSV files in a local folder outside this repo (for example `~/Downloads/2025-taxes`), then paste this into **Claude Code**, **Codex**, or **Cursor**:
 
@@ -75,7 +75,7 @@ args = ["/absolute/path/to/taxharness/src/mcp/server.ts"]
 
 Then invoke [`skills/file-return/SKILL.md`](skills/file-return/SKILL.md) explicitly (it is manual-invoke-only via `disable-model-invocation: true`) for guided end-to-end preparation and reconciliation.
 
-> **Compact / Code-Mode by default:** `src/mcp/server.ts` starts in compact code-mode (`tools/list` is ~2 KB / 3 meta-tools instead of ~30 KB / 38 schemas): `taxharness_tool_search`, `taxharness_tool_call`, and `taxharness_code_execute` (a QuickJS WebAssembly sandbox for chaining multi-step calls and what-if comparisons in a single turn). Pass `--tool-mode=full` only if your client requires all 38 schemas up front. See [docs/MCP.md](docs/MCP.md) for full details.
+> **Compact / Code-Mode by default:** `src/mcp/server.ts` starts in compact code-mode (`tools/list` is ~2 KB / 3 meta-tools instead of ~32 KB / 38 schemas): `taxharness_tool_search`, `taxharness_tool_call`, and `taxharness_code_execute` (a QuickJS WebAssembly sandbox for chaining multi-step calls and what-if comparisons in a single turn). Pass `--tool-mode=full` only if your client requires all 38 schemas up front. See [docs/MCP.md](docs/MCP.md) for full details.
 
 Typical agent flow:
 1. `taxharness_workspace_open` → `taxharness_ingest_files` or `taxharness_workspace_patch`
@@ -108,8 +108,8 @@ TaxHarness computes your return locally and prepares verified outputs; you choos
 
 - **Offline by default:** Manual entry, structured imports, local workspaces, and local MCP make zero network calls.
 - **Local storage:** Workspaces are stored under your OS per-user app-data directory (`0700` dirs / `0600` files, override with `TAXHARNESS_WORKSPACE_DIR`).
-- **PDFs and images** — Use local page triage and submit typed records through your MCP agent, or enter amounts manually.
-- **Cloud-LLM caveat:** Connecting a cloud-hosted AI agent to local MCP means anything the agent reads or receives in tool output may be sent to that agent's provider.
+- **PDFs and images:** `taxharness_ingest_files` local `pdfPages` triage/read and `taxharness_submit_extraction` run locally with no external model client or API-key path; the calling MCP client receives requested page content. Use an offline/self-hosted client for a fully offline workflow.
+- **Cloud-LLM caveat:** Connecting a cloud-hosted AI agent to local MCP means anything the agent reads or receives in tool output (including `pdfPages` text or rendered pages) may be sent to that agent's provider.
 
 Read [docs/PRIVACY.md](docs/PRIVACY.md) for the complete data-flow and threat model.
 
@@ -121,6 +121,7 @@ Read [docs/PRIVACY.md](docs/PRIVACY.md) for the complete data-flow and threat mo
 | `src/export/` | PDF packets, AcroForm filling, Transfer Sheet, TXF v042, workpaper bundles |
 | `src/parsers/` | Deterministic CSV, XLS/XLSX, TXF, and JSON importers (no regex PDF form parsers) |
 | `src/pipeline/` | Document ingest, deduplication, and validation of agent-supplied records |
+| `src/ai/` | Agent-supplied transcription schemas and untrusted-record normalization (no model client) |
 | `src/mcp/core/`, `src/mcp/` | Portable MCP core and local stdio server, QuickJS sandbox, UI bridge |
 | `src/ui/`, `src/server/` | Local Review & Export Workbench (React) and loopback Hono server |
 | `formal/` | Z3 worksheet proofs, mutation fidelity gate, state/TXF/export verifiers |

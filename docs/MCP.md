@@ -9,7 +9,7 @@ See the live tool and resource matrix in [skills/README.md](../skills/README.md#
 
 ## Compact Mode vs. Full Mode (Stdio)
 
-Local stdio starts in **compact mode** by default so `tools/list` returns only three discovery tools (~2 KB instead of ~28 KB):
+Local stdio starts in **compact mode** by default so `tools/list` returns only three discovery tools (~2 KB instead of ~32 KB):
 
 - `taxharness_tool_search` — browse or search tools by area and inspect their JSON schemas.
 - `taxharness_tool_call` — invoke any tool by name with identical validation and path guards.

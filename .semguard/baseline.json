@@ -565,15 +565,6 @@
     {
       "rule": "typescript/nested-closures",
       "bindings": {
-        "F": "scripts/eval/taxcalcbench/live-transport.ts#liveTransport~f0~f0~f0",
-        "G": "scripts/eval/taxcalcbench/live-transport.ts#liveTransport~f0~f0",
-        "H": "scripts/eval/taxcalcbench/live-transport.ts#liveTransport~f0",
-        "I": "scripts/eval/taxcalcbench/live-transport.ts#liveTransport"
-      }
-    },
-    {
-      "rule": "typescript/nested-closures",
-      "bindings": {
         "F": "src/ai/native-pdf/native-pdf-crossfoot.ts#partitionsConserve~f0~f1~f0",
         "G": "src/ai/native-pdf/native-pdf-crossfoot.ts#partitionsConserve~f0~f1",
         "H": "src/ai/native-pdf/native-pdf-crossfoot.ts#partitionsConserve~f0",
@@ -623,15 +614,6 @@
         "G": "src/ai/native-pdf/native-pdf-statement.ts#verifyStatementTotals~f9~f1",
         "H": "src/ai/native-pdf/native-pdf-statement.ts#verifyStatementTotals~f9",
         "I": "src/ai/native-pdf/native-pdf-statement.ts#verifyStatementTotals"
-      }
-    },
-    {
-      "rule": "typescript/nested-closures",
-      "bindings": {
-        "F": "src/ai/native-pdf/native-pdf.ts#judgePatch~f1~f0~f0",
-        "G": "src/ai/native-pdf/native-pdf.ts#judgePatch~f1~f0",
-        "H": "src/ai/native-pdf/native-pdf.ts#judgePatch~f1",
-        "I": "src/ai/native-pdf/native-pdf.ts#judgePatch"
       }
     },
     {
@@ -1169,13 +1151,6 @@
         "Console": "formal/z3/bun_sync_state_ostc.js~e7",
         "Member": "formal/z3/bun_sync_state_ostc.js~e5",
         "Method": "log"
-      }
-    },
-    {
-      "rule": "typescript/no-hardcoded-urls",
-      "bindings": {
-        "E": "src/ai/gateway.ts#DEFAULT_CHAT_URL~e0",
-        "Text": "https://openrouter.ai/api/v1/chat/completions"
       }
     },
     {
@@ -1812,12 +1787,6 @@
       "rule": "typescript/sort-has-comparator",
       "bindings": {
         "Call": "scripts/eval/dispute-calibration-lib.ts#canonical~e22"
-      }
-    },
-    {
-      "rule": "typescript/sort-has-comparator",
-      "bindings": {
-        "Call": "scripts/eval/eval-pdf-vs-image.ts#renderPdfToJpegs~e36"
       }
     },
     {
