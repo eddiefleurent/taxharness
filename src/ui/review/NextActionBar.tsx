@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { FilingReadiness } from "../../tax/index.js";
 import { Button } from "../components/primitives.js";
-import { REVIEW_JUMP_MISSED_EVENT } from "../shared/review-targets.js";
+import { REVIEW_JUMP_MISSED_EVENT, REVIEW_JUMP_SUCCEEDED_EVENT } from "../shared/review-targets.js";
 import { deriveNextAction, type NextAction } from "./next-action.js";
 import type { ReviewQueueItem } from "./review-queue.js";
 
@@ -40,9 +40,20 @@ export function NextActionBar({
         "This item has no quick-edit field. Fix it in the JSON inspector on the Review tab or through your MCP client; it stays in the queue.",
       );
     }
+    function onSucceeded() {
+      setJumpNotice(null);
+    }
     window.addEventListener(REVIEW_JUMP_MISSED_EVENT, onMissed);
-    return () => window.removeEventListener(REVIEW_JUMP_MISSED_EVENT, onMissed);
+    window.addEventListener(REVIEW_JUMP_SUCCEEDED_EVENT, onSucceeded);
+    return () => {
+      window.removeEventListener(REVIEW_JUMP_MISSED_EVENT, onMissed);
+      window.removeEventListener(REVIEW_JUMP_SUCCEEDED_EVENT, onSucceeded);
+    };
   }, []);
+
+  useEffect(() => {
+    if (!isReviewTab) setJumpNotice(null);
+  }, [isReviewTab]);
 
   const action = deriveNextAction({ queueItems, readiness, queuedFileCount, clueCount });
   const guidedOpen = isReviewTab && railOpen;
@@ -103,9 +114,18 @@ export function NextActionBar({
         </Button>
       </div>
       {jumpNotice && (
-        <p className="review-queue-jump-status" role="alert" data-testid="review-queue-jump-status">
-          {jumpNotice}
-        </p>
+        <div className="review-queue-jump-status" role="alert" data-testid="review-queue-jump-status">
+          <span>{jumpNotice}</span>
+          <Button
+            variant="ghost"
+            size="sm"
+            data-testid="review-queue-jump-dismiss"
+            aria-label="Dismiss jump notice"
+            onClick={() => setJumpNotice(null)}
+          >
+            Dismiss
+          </Button>
+        </div>
       )}
     </section>
   );

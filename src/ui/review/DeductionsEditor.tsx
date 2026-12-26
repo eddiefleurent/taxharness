@@ -2,7 +2,12 @@ import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 import { Badge } from "../components/primitives.js";
 import { formatCents } from "../shared/format-cents.js";
-import { MFS_SPOUSE_ITEMIZING_ANCHOR, SCHEDULE_A_ANCHOR } from "../shared/review-anchor-registry.js";
+import {
+  MFS_SPOUSE_ITEMIZING_ANCHOR,
+  SCHEDULE_A_ANCHOR,
+  STATE_REFUND_WORKSHEET_ANCHOR,
+  STATE_REFUND_WORKSHEET_ID,
+} from "../shared/review-anchor-registry.js";
 import {
   type DeductionComparison,
   type DependentCareMoneyField,
@@ -268,6 +273,39 @@ function DependentCareFields({ input, onChange }: EditorProps) {
   );
 }
 
+function StateRefundWorksheetFields({ input, onChange }: EditorProps) {
+  const itemized =
+    input.priorYearStateRefundWorksheet?.itemizedDeductions ??
+    input.priorYearStateRefundWorksheet?.priorYearItemizedDeductions ??
+    input.priorYearItemizedDeductions;
+  const value = itemized === undefined ? undefined : itemized ? "yes" : "no";
+  return (
+    <fieldset id={STATE_REFUND_WORKSHEET_ID} className="deductions-group" tabIndex={-1} data-testid="deductions-state-refund-worksheet">
+      <legend>Prior-year state tax refund worksheet (Form 1099-G)</legend>
+      <ChoiceGroup
+        id={STATE_REFUND_WORKSHEET_ANCHOR}
+        legend="Did you itemize deductions on your prior-year federal return?"
+        value={value}
+        testId="deductions-prior-year-itemized"
+        options={[
+          { value: "yes", label: "Yes, I itemized last year" },
+          { value: "no", label: "No, I took the standard deduction" },
+        ]}
+        onChange={(choice) => {
+          const nextItemized = choice === "yes";
+          onChange({
+            ...input,
+            priorYearItemizedDeductions: nextItemized,
+            ...(input.priorYearStateRefundWorksheet
+              ? { priorYearStateRefundWorksheet: { ...input.priorYearStateRefundWorksheet, itemizedDeductions: nextItemized } }
+              : {}),
+          });
+        }}
+      />
+    </fieldset>
+  );
+}
+
 export function DeductionsEditor({ input, result, onChange }: EditorProps & { result?: TaxCalculationResult | null | undefined }) {
   const comparison = deductionComparison(input, result);
   const issues = validateDeductions(input);
@@ -283,6 +321,7 @@ export function DeductionsEditor({ input, result, onChange }: EditorProps & { re
       {comparison && <ComparisonCard comparison={comparison} />}
       <ScheduleAFields input={input} onChange={onChange} />
       <SpouseItemizingChoice input={input} onChange={onChange} />
+      <StateRefundWorksheetFields input={input} onChange={onChange} />
       <Schedule1AFields input={input} comparison={comparison} onChange={onChange} />
       <DependentCareFields input={input} onChange={onChange} />
       {issues.length > 0 && (

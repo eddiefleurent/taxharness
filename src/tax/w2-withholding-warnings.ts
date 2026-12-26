@@ -252,7 +252,7 @@ function federalOnlyStateWithholdingWarnings(input: TaxReturnInput, includedW2s:
     {
       code: "STATE_WITHHOLDING_ON_FEDERAL_ONLY_RETURN",
       message: `State withholding of ${formatUsd(totalStateWithheldCents)} is reported while state is set to "none". Set state (or partYearStates) if you want TaxHarness to calculate a state return and credit that withholding.`,
-      target: { section: "review-section-state" },
+      target: { section: "review-section-multistate" },
     },
   ];
 }

@@ -3,7 +3,13 @@ import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 import { Button } from "../components/primitives.js";
 import { formatCents } from "../shared/format-cents.js";
-import { ADVANCED_FORMS_SECTION_ID, FORM_1116_ANCHOR, FORM_8582_ANCHOR, FORM_8962_ANCHOR } from "../shared/review-anchor-registry.js";
+import {
+  ADVANCED_FORMS_SECTION_ID,
+  FOREIGN_QDCG_ANCHOR,
+  FORM_1116_ANCHOR,
+  FORM_8582_ANCHOR,
+  FORM_8962_ANCHOR,
+} from "../shared/review-anchor-registry.js";
 import {
   addPassiveActivity,
   advancedImpact,
@@ -41,10 +47,9 @@ type ForeignField =
   | "priorForeignGeneralTaxCreditCarryforwardCents";
 type PassiveCarryField = "priorYearSuspendedPassiveLossCents" | "priorYearNonActivePassiveLossCents";
 
-const FOREIGN_PASSIVE: MoneySpec<ForeignField> = [
+const FOREIGN_PASSIVE: MoneySpec<Exclude<ForeignField, "foreignQualifiedDividendsAndLtcgCents">> = [
   ["foreignPassiveIncomeCents", "Foreign passive income, before expenses (dividends, interest and rent)"],
   ["foreignPassiveExpensesCents", "Expenses tied to that income, without interest"],
-  ["foreignQualifiedDividendsAndLtcgCents", "Part of it that is qualified dividends or long-term gains"],
   ["priorForeignTaxCreditCarryforwardCents", "Passive foreign tax credit carried over"],
 ];
 const FOREIGN_GENERAL: MoneySpec<ForeignField> = [
@@ -72,6 +77,15 @@ function ForeignTaxFields({ input, result, onChange }: AdvancedEditorProps) {
         Foreign tax on your 1099-DIV and 1099-INT slips: {formatCents(slipForeignTaxCents(input))}.
       </p>
       <MoneyGrid prefix="advanced-ftc" fields={FOREIGN_PASSIVE} values={input} onSet={set} />
+      <div className="editor-grid">
+        <MoneyInput
+          id={FOREIGN_QDCG_ANCHOR}
+          label="Part of it that is qualified dividends or long-term gains"
+          optional
+          value={input.foreignQualifiedDividendsAndLtcgCents}
+          onChange={(cents) => set("foreignQualifiedDividendsAndLtcgCents", cents)}
+        />
+      </div>
       <MoneyGrid prefix="advanced-ftc" fields={FOREIGN_GENERAL} values={input} onSet={set} />
       <p className="field-hint" data-testid="advanced-ftc-gross-hint">
         Enter business income after the cost of goods sold but before other expenses. If you filled in Form 2555 here, include the income it

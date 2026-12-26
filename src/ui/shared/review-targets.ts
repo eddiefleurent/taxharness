@@ -177,6 +177,7 @@ export function warningAnchor(code: string, input: TaxReturnInputDraft | null | 
 }
 
 export const REVIEW_JUMP_MISSED_EVENT = "taxharness:review-jump-missed";
+export const REVIEW_JUMP_SUCCEEDED_EVENT = "taxharness:review-jump-succeeded";
 
 export function isHouseholdEducationAnchor(anchor: string): boolean {
   return anchor.startsWith(HOUSEHOLD_EDUCATION_SECTION_ID);
@@ -186,6 +187,12 @@ export function isAdvancedFormsAnchor(anchor: string): boolean {
   return anchor.startsWith(ADVANCED_FORMS_SECTION_ID);
 }
 
+function dispatchJumpSucceeded(anchor: string): void {
+  if (typeof window !== "undefined" && typeof window.CustomEvent !== "undefined") {
+    window.dispatchEvent(new window.CustomEvent(REVIEW_JUMP_SUCCEEDED_EVENT, { detail: { anchor } }));
+  }
+}
+
 function jumpToFirstInvalidField(): boolean {
   const invalid = document.querySelector<HTMLElement>(INVALID_REVIEW_FIELD_SELECTOR);
   if (!invalid) return false;
@@ -193,14 +200,24 @@ function jumpToFirstInvalidField(): boolean {
 }
 
 export function jumpToAnchor(anchor: string): boolean {
-  if (anchor === INVALID_FIELD_ANCHOR) return jumpToFirstInvalidField();
+  if (anchor === INVALID_FIELD_ANCHOR) {
+    const ok = jumpToFirstInvalidField();
+    if (ok) dispatchJumpSucceeded(anchor);
+    return ok;
+  }
   if (typeof window !== "undefined" && typeof window.CustomEvent !== "undefined") {
     window.dispatchEvent(new window.CustomEvent(JUMP_ANCHOR_EVENT, { detail: { anchor } }));
   }
-  if (openSectionAndFocus(anchor)) return true;
+  if (openSectionAndFocus(anchor)) {
+    dispatchJumpSucceeded(anchor);
+    return true;
+  }
   if (typeof window !== "undefined" && typeof window.CustomEvent !== "undefined") {
     window.setTimeout(() => {
-      if (findAnchorElement(anchor)) return;
+      if (findAnchorElement(anchor)) {
+        dispatchJumpSucceeded(anchor);
+        return;
+      }
       window.dispatchEvent(new window.CustomEvent(REVIEW_JUMP_MISSED_EVENT, { detail: { anchor } }));
     }, 300);
   }

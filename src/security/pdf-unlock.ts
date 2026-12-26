@@ -46,7 +46,7 @@ export async function unlockLocalPdf(
       if (!decrypted) return { kind: "unsupported" };
       const { bytes: output, pages } = decrypted;
       if (output.length > maxBytes || hasEncryptDictionary(output)) return { kind: "unsupported" };
-      await preflightPdfBytes(output, maxBytes);
+      await preflightPdfBytes(output, maxBytes, { skipContentBudget: true });
       const serializedPages = countPdfPageObjects(output);
       if (!Number.isSafeInteger(serializedPages) || serializedPages < pages || serializedPages > maxPages) return { kind: "unsupported" };
       return { kind: "unlocked", bytes: new Uint8Array(output), pages };
