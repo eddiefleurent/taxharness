@@ -95,6 +95,7 @@ function run(command: string, args: string[], env: NodeJS.ProcessEnv) {
   });
 }
 
+const REPEATED_FAILURE_CHARS = 4_000;
 export const VITEST_BATCH_SIZE = 400;
 export const DEFAULT_MAX_VITEST_WORKERS = 4;
 
@@ -219,7 +220,8 @@ async function main(args: string[]) {
       return { paths: cachePlan.run, cached: cachePlan.cached, passed };
     }),
   );
-  for (const stderr of fastFailures) forwardStderr(`The bun fast lane failed. Its output again:\n${stderr}`);
+  for (const stderr of fastFailures)
+    forwardStderr(`The bun fast lane failed. The end of its output again:\n${stderr.slice(-REPEATED_FAILURE_CHARS)}`);
   const passed = lanes.every((l) => l.passed);
   const cachedSet = new Set(lanes.flatMap((l) => l.cached));
   const cached = files.filter((file) => cachedSet.has(file));
