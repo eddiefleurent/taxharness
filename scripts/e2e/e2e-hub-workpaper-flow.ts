@@ -118,8 +118,13 @@ function captureExportedZip(session: BrowserSession, dir: string): string {
     };
     return "armed";
   })()`);
-  session.click('[data-testid="workpaper-export"]');
-  session.waitFn(`typeof window.__workpaperZip === "string"`);
+  session.eval(`document.querySelector('[data-testid="workpaper-export"]')?.focus(); "focused"`);
+  session.run(["press", "Enter"]);
+  try {
+    session.waitFn(`typeof window.__workpaperZip === "string"`);
+  } catch (error) {
+    throw new Error(`FAIL: no workpaper ZIP was downloaded. The modal shows: ${text(session, MODAL)}`, { cause: error });
+  }
   requireIncludes(text(session, MODAL), "Downloaded the redacted workpaper bundle", "export confirmation");
   const zipPath = join(dir, "workpaper-redacted.zip");
   writeFileSync(zipPath, Buffer.from(session.eval("window.__workpaperZip"), "base64"), { mode: 0o600 });

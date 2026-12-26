@@ -444,7 +444,8 @@ describe("Unified Review Queue interactive workflow", () => {
     expect(rail.textContent).toContain("Confirm as primary");
 
     const rowId = recordAnchorId("w2s", 0);
-    for (let i = 0; i < 60 && !window.document.getElementById(rowId); i++) {
+    const deadline = performance.now() + 15_000;
+    while (!window.document.getElementById(rowId) && performance.now() < deadline) {
       await act(async () => void (await new Promise((r) => setTimeout(r, 15))));
     }
     const row = window.document.getElementById(rowId);

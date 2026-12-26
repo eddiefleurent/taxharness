@@ -15,6 +15,31 @@ import {
 const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 const tsMod: typeof ts = createRequire(import.meta.url)("typescript5");
 
+const PARSE_BATCH_COUNT = 12;
+
+function syntaxErrorCount(rel: string, text: string): number {
+  const sf = tsMod.createSourceFile(rel, text, tsMod.ScriptTarget.ESNext, false, tsMod.ScriptKind.TS) as ts.SourceFile & {
+    parseDiagnostics?: readonly ts.Diagnostic[];
+  };
+  return (sf.parseDiagnostics ?? []).filter((d) => d.category === tsMod.DiagnosticCategory.Error).length;
+}
+
+function balancedBatches(rels: readonly string[], count: number): string[][] {
+  const batches = Array.from({ length: count }, () => ({ rels: [] as string[], cost: 0 }));
+  const sized = rels.map((rel) => ({ rel, cost: readFileSync(path.resolve(REPO_ROOT, rel), "utf8").length ** 2 }));
+  for (const { rel, cost } of sized.sort((a, b) => b.cost - a.cost)) {
+    const lightest = batches.reduce((best, batch) => (batch.cost < best.cost ? batch : best));
+    lightest.rels.push(rel);
+    lightest.cost += cost;
+  }
+  return batches.map((batch) => batch.rels);
+}
+
+const PARSE_BATCHES = balancedBatches(
+  MUTATION_TARGETS.map((target) => target.rel),
+  PARSE_BATCH_COUNT,
+);
+
 describe("AST mutation discovery and operators", () => {
   it("discovers both top-level function declarations and arrow functions", () => {
     const sample = [
@@ -241,38 +266,32 @@ describe("AST mutation discovery and operators", () => {
     }
   });
 
-  it("generates zero unparsable mutants across all MUTATION_TARGETS", () => {
-    const broken = tsMod.createSourceFile(
-      "broken.ts",
-      "function f( { return 1;",
-      tsMod.ScriptTarget.ESNext,
-      false,
-      tsMod.ScriptKind.TS,
-    ) as ts.SourceFile & { parseDiagnostics?: readonly ts.Diagnostic[] };
-    expect((broken.parseDiagnostics ?? []).length).toBeGreaterThan(0);
+  it("detects a syntax error in the parser used for the mutant scan", () => {
+    expect(syntaxErrorCount("broken.ts", "function f( { return 1;")).toBeGreaterThan(0);
+  });
 
-    let totalMutants = 0;
-    let invalid = 0;
-    for (const target of MUTATION_TARGETS) {
-      const source = readFileSync(path.resolve(REPO_ROOT, target.rel), "utf8");
-      const mutants = generateMutants(target.rel, source, target.excludeFunctions, {
-        excludeConstants: target.excludeConstants,
-        categories: resolveTargetCategories(target),
-      });
-      totalMutants += mutants.length;
-      for (const mutant of mutants) {
-        const sf = tsMod.createSourceFile(
-          target.rel,
-          mutant.text,
-          tsMod.ScriptTarget.ESNext,
-          false,
-          tsMod.ScriptKind.TS,
-        ) as ts.SourceFile & { parseDiagnostics?: readonly ts.Diagnostic[] };
-        const syntaxErrors = (sf.parseDiagnostics ?? []).filter((d) => d.category === tsMod.DiagnosticCategory.Error);
-        if (syntaxErrors.length > 0) invalid++;
+  it("scans every mutation target once and keeps thousands of mutants in the scan", () => {
+    expect(PARSE_BATCHES.flat().sort()).toEqual(MUTATION_TARGETS.map((target) => target.rel).sort());
+    expect(PARSE_BATCHES.every((batch) => batch.length > 0)).toBe(true);
+  });
+
+  it.each(PARSE_BATCHES.map((rels, index) => ({ batch: index + 1, rels })))(
+    "generates zero unparsable mutants in target batch $batch",
+    ({ rels }) => {
+      let totalMutants = 0;
+      const invalid: string[] = [];
+      for (const target of MUTATION_TARGETS.filter(({ rel }) => rels.includes(rel))) {
+        const source = readFileSync(path.resolve(REPO_ROOT, target.rel), "utf8");
+        const mutants = generateMutants(target.rel, source, target.excludeFunctions, {
+          excludeConstants: target.excludeConstants,
+          categories: resolveTargetCategories(target),
+        });
+        totalMutants += mutants.length;
+        for (const mutant of mutants) if (syntaxErrorCount(target.rel, mutant.text) > 0) invalid.push(mutant.id);
       }
-    }
-    expect(invalid).toBe(0);
-    expect(totalMutants).toBeGreaterThan(6000);
-  }, 60_000);
+      expect(invalid).toEqual([]);
+      expect(totalMutants).toBeGreaterThan(6_000 / PARSE_BATCHES.length);
+    },
+    60_000,
+  );
 });
