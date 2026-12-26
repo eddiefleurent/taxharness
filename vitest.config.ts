@@ -3,7 +3,7 @@ import { configDefaults, defineConfig, mergeConfig } from "vitest/config";
 import { BaseSequencer, type TestSpecification } from "vitest/node";
 import { longestFirst } from "./scripts/verify/test-weights.js";
 import viteConfig from "./vite.config.js";
-import { ISOLATED_TEST_GLOBS, SHARED_TEST_EXCLUDES, SHARED_TEST_GLOBS } from "./vitest-projects.js";
+import { ISOLATED_TEST_GLOBS, SHARED_TEST_EXCLUDES, SHARED_TEST_GLOBS, TEST_TIMEOUT_MS } from "./vitest-projects.js";
 
 const HARMLESS_TEST_LOGS = new Set([
   "Removing XFA form data as pdf-lib does not support reading or writing XFA",
@@ -39,7 +39,7 @@ export default mergeConfig(
     cacheDir: ".cache/vitest",
     test: {
       execArgv: ["--disable-warning=ExperimentalWarning"],
-      testTimeout: 30_000,
+      testTimeout: TEST_TIMEOUT_MS,
       sequence: { sequencer: LongestFirstSequencer },
       onConsoleLog: suppressHarmlessTestLog,
       projects: [

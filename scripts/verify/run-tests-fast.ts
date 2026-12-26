@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { relative, resolve } from "node:path";
+import { TEST_TIMEOUT_MS } from "../../vitest-projects.js";
 import { parsePositiveInt } from "./pr-check-progress.js";
 import { evaluateVitestStderr, formatUnexpectedStderrAnnotation, isFailOnStderrEnabled } from "./stderr-policy.js";
 import { planTestRun, recordTestPasses, type TestCacheOptions, type TestCachePlan } from "./test-cache.js";
@@ -48,7 +49,7 @@ export function runBunFastLane(
   const env = Object.fromEntries(Object.entries(sourceEnv).filter(([key]) => key !== "GITHUB_ACTIONS"));
   const failOnStderr = options.failOnStderr ?? true;
   const stdoutStream = options.stdoutStream ?? process.stderr;
-  const args = ["test", "--dots", ...files.map((file) => `./${file}`)];
+  const args = ["test", "--dots", `--timeout=${TEST_TIMEOUT_MS}`, ...files.map((file) => `./${file}`)];
   return new Promise((done) => {
     const child = spawn(resolveBunExecutable(sourceEnv), args, { cwd: options.cwd, env, stdio: ["ignore", "pipe", "pipe"] });
     let stderr = "";

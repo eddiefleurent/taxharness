@@ -1,4 +1,6 @@
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { z } from "zod";
@@ -6,6 +8,7 @@ import { balancedTestShard, estimateTestWeight } from "../../scripts/verify/pr-c
 import { planPrCheck } from "../../scripts/verify/pr-check-plan.js";
 import { defaultStatesTxfChecks, selectStatesTxfChecks } from "../../scripts/verify/run-formal-states-txf.js";
 import { testTimeLines } from "../../scripts/verify/run-tests-cached.js";
+import { runBunFastLane } from "../../scripts/verify/run-tests-fast.js";
 import { LONG_TEST_SECONDS, longestFirst, WEIGHT_PER_SECOND } from "../../scripts/verify/test-weights.js";
 import measured from "../../scripts/verify/test-weights.json" with { type: "json" };
 import { allTestFiles } from "../../vitest-projects.js";
@@ -69,6 +72,26 @@ describe("measured test weights", () => {
     const at = (name: string, ms: number) => ({ name: `/repo/${name}`, status: "passed", startTime: 1_000, endTime: 1_000 + ms });
     const report = { testResults: [at("tests/a.test.ts", 1_500), at("tests/b.test.ts", 400), at("tests/c.test.ts", 12_340)] };
     expect(testTimeLines(report, "/repo")).toEqual(["[test-time] 12.3s tests/c.test.ts", "[test-time] 1.5s tests/a.test.ts"]);
+  });
+});
+
+describe("the bun fast lane", () => {
+  it("gives a test as long as Vitest does and hands a failure to its caller", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "taxharness-bun-args-"));
+    try {
+      const bun = path.join(dir, "bun");
+      writeFileSync(bun, '#!/bin/sh\necho "$@" >&2\nexit 3\n', { mode: 0o755 });
+      const failures: string[] = [];
+      const result = await runBunFastLane(["tests/a.test.ts"], {
+        env: { ...process.env, BUN: bun },
+        onFailure: (text) => failures.push(text),
+      });
+      expect(result).toEqual({ exitCode: 3, passed: [] });
+      const limit = /--timeout=(\d+)/.exec(failures.join(""))?.[1];
+      expect(Number(limit)).toBe(30_000);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
