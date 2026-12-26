@@ -8,8 +8,8 @@ import { dayNumber } from "./holding-period.js";
 const QOF_WINDOW_DAYS = 180;
 const QOF_EIN_PATTERN = /^\d{2}-\d{7}$/;
 const QOF_PLACEHOLDER_EIN = "00-0000000";
-const QOF_SEVEN_YEAR_CUTOFF_DAY = expectDefined(dayNumber("2019-12-31"));
-const QOF_FIVE_YEAR_CUTOFF_DAY = expectDefined(dayNumber("2021-12-31"));
+const QOF_SEVEN_YEAR_CUTOFF_ISO = "2019-12-31";
+const QOF_FIVE_YEAR_CUTOFF_ISO = "2021-12-31";
 export const QOF_DESC_PATTERN = /\bqof\b|opportunity\s+fund/i;
 const FORM_8997_SPECIAL_GAIN_CODE_PATTERN = /^[A-H]$/;
 
@@ -148,8 +148,8 @@ function mapHolding(entry: OpportunityZoneHolding, math: LineMath, warnings: Eng
 function qofStepUpNetCents(cents: number, dateAcquired: string | undefined, math: LineMath): number {
   const acqDay = cents > 0 && dateAcquired ? dayNumber(dateAcquired) : undefined;
   if (acqDay === undefined) return cents;
-  if (acqDay <= QOF_SEVEN_YEAR_CUTOFF_DAY) return math.applyRationalRate(cents, 85n, 100n);
-  if (acqDay <= QOF_FIVE_YEAR_CUTOFF_DAY) return math.applyRationalRate(cents, 90n, 100n);
+  if (acqDay <= expectDefined(dayNumber(QOF_SEVEN_YEAR_CUTOFF_ISO))) return math.applyRationalRate(cents, 85n, 100n);
+  if (acqDay <= expectDefined(dayNumber(QOF_FIVE_YEAR_CUTOFF_ISO))) return math.applyRationalRate(cents, 90n, 100n);
   return cents;
 }
 
