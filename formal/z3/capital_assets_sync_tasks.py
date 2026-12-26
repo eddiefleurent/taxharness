@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import schedule_d_sync
+import wash_rollover_sync
 from capital_lot_context_sync import capital_lot_context_sync_cases, capital_lot_context_sync_expected, prove_capital_lot_context_sync
 from form_1099_da_reconcile_sync import (
     form_1099_da_reconcile_sync_cases, form_1099_da_reconcile_sync_expected, prove_form_1099_da_reconcile_sync,
@@ -20,6 +21,7 @@ CAPITAL_ASSETS_SYNC_EVALUATORS = {
     "capitalLotContext": capital_lot_context_sync_expected,
     "walletBasis": wallet_basis_sync_expected,
     "scheduleDNetting": schedule_d_sync.expected,
+    "washRollover": wash_rollover_sync.expected,
 }
 
 CAPITAL_ASSETS_SYNC_SPECS = (
@@ -30,6 +32,7 @@ CAPITAL_ASSETS_SYNC_SPECS = (
     ("capitalLotContext", "capital-lot parsing, account grouping, unsold buy, and wash-chain eligibility rows"),
     ("walletBasis", "Rev. Proc. 2024-28 wallet-by-wallet FIFO/HIFO/specific-ID basis rows"),
     ("scheduleDNetting", "Schedule D printed lines, IRC 1231, 1211(b) and 1212(b) netting, and per-owner wash sale rows"),
+    ("washRollover", "IRC 1091(d) deferred wash-sale basis ordering, share matching, sale split and leftover rows"),
 )
 
 CAPITAL_ASSETS_SYNC_CHUNK_SIZES = {"homeSaleExclusion": 80, "opportunityZones": 90, "qsbsExclusion": 80, "scheduleDNetting": 60}
@@ -44,6 +47,7 @@ def capital_assets_sync_cases() -> dict[str, list[dict]]:
         "capitalLotContext": capital_lot_context_sync_cases(),
         "walletBasis": wallet_basis_sync_cases(),
         "scheduleDNetting": schedule_d_sync.cases(),
+        "washRollover": wash_rollover_sync.cases(),
     }
 
 
@@ -55,3 +59,4 @@ def prove_capital_assets_sync() -> None:
     prove_capital_lot_context_sync()
     prove_wallet_basis_sync()
     schedule_d_sync.proof()
+    wash_rollover_sync.proof()

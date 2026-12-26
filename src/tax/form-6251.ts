@@ -4,7 +4,10 @@ import { allocateProportionallyExact, sumSafeCents } from "./core/money.js";
 import type { ReturnTaxParams, TaxBracket } from "./core/params.js";
 import type { RoundingMode, TaxReturnInput } from "./core/schemas.js";
 import { type AmtForm1116BasketInputs, type AmtForm1116BasketsInputs, calculateForm1116PassiveCredit } from "./credits.js";
+import type { Form6251AmtFtcBaskets, Form6251Inputs, Form6251Result } from "./form-6251-types.js";
 import { capIndependentProducerIdcPreferenceCents } from "./oil-gas-breaks.js";
+
+export type { Form6251Inputs, Form6251Result };
 
 export function privateActivityBondInterestCentsFor(
   input: Pick<TaxReturnInput, "privateActivityBondInterestCents" | "form1099Ints" | "form1099Divs"> &
@@ -39,88 +42,31 @@ export function otherAmtPreferencesCentsFor(
   return sumSafeCents([manual, line(oilGasAmtPreferenceCents)]);
 }
 
-export interface Form6251Inputs {
-  isoBargainElementCents: number;
-  privateActivityBondInterestCents?: number;
-  qsbsAmtPreferenceCents?: number;
-  otherAmtPreferencesCents?: number;
-  independentProducerExcessIdcCents?: number;
-  unrecapturedSection1250GainCents?: number;
-  rate28GainCents?: number;
-  scheduleDLine10Cents?: number;
-  priorYearAmtCreditCents: number;
-  taxableIncomeBeforeFloorCents: number;
-  taxableIncomeCents: number;
-  netCapitalGainCents: number;
-  deductionUsed: "standard" | "itemized";
-  deductionCents: number;
-  saltCappedCents: number;
-  otherTaxesCents?: number;
-  section68ReductionCents?: number;
-  amtLine3aExcludedDeductionsCents?: number;
-  taxAfterForeignCreditCents: number;
-  appliedForeignTaxCreditCents: number;
-  amtForm1116Baskets?: AmtForm1116BasketsInputs;
-  seniorDeductionCents?: number;
-  kiddieTaxApplies?: boolean;
-  childEarnedIncomeCents?: number;
-  form2555StackingCents?: number;
+type CapitalGainFields = "netCapitalGainCents" | "unrecapturedSection1250GainCents" | "rate28GainCents" | "scheduleDLine10Cents";
+type Form6251PartThreeInputs = Pick<Form6251Inputs, CapitalGainFields | "taxableIncomeCents"> & { amtTaxableExcessCents: number };
+type Form6251Line7Inputs = Form6251PartThreeInputs & Pick<Form6251Inputs, "form2555StackingCents">;
+
+function capitalGainRateGroups(inputs: Pick<Form6251Inputs, CapitalGainFields>, capitalGainExcessCents: number) {
+  const enteredGainCents = Math.max(0, inputs.netCapitalGainCents);
+  const rateGainCapCents = Math.min(enteredGainCents, Math.max(0, inputs.scheduleDLine10Cents ?? enteredGainCents));
+  const entered1250Cents = Math.min(rateGainCapCents, Math.max(0, inputs.unrecapturedSection1250GainCents ?? 0));
+  const entered28Cents = Math.min(sumSafeCents([rateGainCapCents, -entered1250Cents]), Math.max(0, inputs.rate28GainCents ?? 0));
+  const excessOver28Cents = Math.max(0, sumSafeCents([capitalGainExcessCents, -entered28Cents]));
+  const gainCents = Math.max(0, sumSafeCents([enteredGainCents, -capitalGainExcessCents]));
+  const gain1250Cents = Math.max(0, sumSafeCents([entered1250Cents, -excessOver28Cents]));
+  const gain28Cents = Math.max(0, sumSafeCents([entered28Cents, -capitalGainExcessCents]));
+  const adjustedGainCents = sumSafeCents([gainCents, -gain1250Cents, -gain28Cents]);
+  return { gainCents, gain1250Cents, adjustedGainCents, entered1250Cents, entered28Cents };
 }
 
-interface Form6251AmtFtcBaskets {
-  passiveAllowedCreditCents: number;
-  generalAllowedCreditCents: number;
-  foreignBranchAllowedCreditCents: number;
-  section951aAllowedCreditCents: number;
-  tentativeMinimumTaxCapCents: number;
-  tentativeMinimumTaxCapAppliedCents: number;
-}
-
-export interface Form6251Result {
-  netCapitalGainCents: number;
-  unrecapturedSection1250GainCents?: number;
-  rate28GainCents?: number;
-  isoBargainElementCents: number;
-  privateActivityBondInterestCents: number;
-  qsbsAmtPreferenceCents?: number;
-  otherAmtPreferencesCents?: number;
-  independentProducerIdcAmtPreferenceCents?: number;
-  deductionAddBackCents: number;
-  seniorDeductionAddBackCents: number;
-  amtiCents: number;
-  mfsHighIncomeAdjustmentCents: number;
-  baseExemptionCents: number;
-  exemptionReductionCents: number;
-  exemptionCents: number;
-  amtTaxableExcessCents: number;
-  tentativeMinimumTaxBeforeFtcCents: number;
-  amtForeignTaxCreditCents: number;
-  amtForm1116Baskets?: Form6251AmtFtcBaskets;
-  tentativeMinimumTaxCents: number;
-  amtCents: number;
-  priorYearAmtCreditAvailableCents: number;
-  priorYearAmtCreditUsedCents: number;
-  amtCreditCarryforwardOutCents: number;
-  form8801NetRegularTaxCents?: number;
-  form2555StackingCents?: number;
-}
-
-interface Form6251Line7Inputs {
-  amtTaxableExcessCents: number;
-  taxableIncomeCents: number;
-  netCapitalGainCents: number;
-  unrecapturedSection1250GainCents?: number;
-  rate28GainCents?: number;
-  scheduleDLine10Cents?: number;
-  form2555StackingCents?: number;
-}
 export function calculateForm6251PartThree(
-  inputs: Omit<Form6251Line7Inputs, "form2555StackingCents">,
+  inputs: Form6251PartThreeInputs,
   amtBrackets: TaxBracket[],
   ltcgBrackets: TaxBracket[],
   ordinaryBrackets: TaxBracket[],
   roundingMode: RoundingMode,
   math: LineMath,
+  gainExcess = { regularCents: 0, amtCents: 0 },
 ) {
   const [ltcg0, ltcg1] = ltcgBrackets;
   if (!ltcg0 || !ltcg1) throw new RangeError("Form 6251 Part III requires long-term capital gain brackets");
@@ -130,18 +76,16 @@ export function calculateForm6251PartThree(
     return v;
   };
   const line12 = put(Math.max(0, inputs.amtTaxableExcessCents));
-  const netCapitalGainCents = Math.max(0, inputs.netCapitalGainCents);
-  const rateGainCapCents = Math.min(netCapitalGainCents, Math.max(0, inputs.scheduleDLine10Cents ?? netCapitalGainCents));
-  const s1250 = Math.min(rateGainCapCents, Math.max(0, inputs.unrecapturedSection1250GainCents ?? 0));
-  const rate28GainCents = Math.min(sumSafeCents([rateGainCapCents, -s1250]), Math.max(0, inputs.rate28GainCents ?? 0));
-  const line13 = put(sumSafeCents([netCapitalGainCents, -s1250, -rate28GainCents]));
-  const line14 = put(s1250);
-  const line15 = put(Math.min(sumSafeCents([line13, line14]), netCapitalGainCents));
+  const regular = capitalGainRateGroups(inputs, gainExcess.regularCents);
+  const amt = capitalGainRateGroups(inputs, gainExcess.amtCents);
+  const line13 = put(amt.adjustedGainCents);
+  const line14 = put(amt.gain1250Cents);
+  const line15 = put(Math.min(sumSafeCents([line13, line14]), amt.gainCents));
   const line16 = put(Math.min(line12, line15));
   const line17 = put(sumSafeCents([line12, -line16]));
   const line18 = put(computeScheduleBracketTax(line17, amtBrackets, roundingMode));
   const line19 = put(ltcg0.upToCents);
-  const line20 = put(Math.max(0, sumSafeCents([inputs.taxableIncomeCents, -line13])));
+  const line20 = put(Math.max(0, sumSafeCents([inputs.taxableIncomeCents, -regular.adjustedGainCents])));
   const line21 = put(Math.max(0, sumSafeCents([line19, -line20])));
   const line22 = put(Math.min(line12, line13));
   const line23 = put(Math.min(line21, line22));
@@ -150,7 +94,7 @@ export function calculateForm6251PartThree(
   const line26 = put(line21);
   const ceiling24 = ordinaryBrackets[3];
   if (!ceiling24) throw new RangeError("Form 6251 line 27 requires the 24% bracket");
-  const ordinaryIncome = Math.max(0, sumSafeCents([inputs.taxableIncomeCents, -netCapitalGainCents]));
+  const ordinaryIncome = Math.max(0, sumSafeCents([inputs.taxableIncomeCents, -regular.gainCents]));
   const line27 = put(Math.max(ordinaryIncome, Math.min(line20, ceiling24.upToCents)));
   const line28 = put(sumSafeCents([line26, line27]));
   const line29 = put(Math.max(0, sumSafeCents([line25, -line28])));
@@ -165,9 +109,12 @@ export function calculateForm6251PartThree(
   const line38 = put(sumSafeCents([line18, line31, line34, line37]));
   const line39 = put(computeScheduleBracketTax(line12, amtBrackets, roundingMode));
   const line40 = put(Math.min(line38, line39));
-  const resultFields = { ...(line14 > 0 && { unrecapturedSection1250GainCents: line14 }), ...(rate28GainCents > 0 && { rate28GainCents }) };
+  const resultFields = {
+    ...(amt.entered1250Cents > 0 && { unrecapturedSection1250GainCents: amt.entered1250Cents }),
+    ...(amt.entered28Cents > 0 && { rate28GainCents: amt.entered28Cents }),
+  };
   const rates = { line13, line17, line30, line33, line36 };
-  return { unrecapturedSection1250GainCents: line14, rate28GainCents, resultFields, rates, line16, line38, line39, line40, lines };
+  return { resultFields, rates, line16, line38, line39, line40, lines };
 }
 export function calculateForm6251Line7Tax(
   inputs: Form6251Line7Inputs,
@@ -182,6 +129,8 @@ export function calculateForm6251Line7Tax(
   ];
   const amtTaxableExcessCents = Math.max(0, inputs.amtTaxableExcessCents);
   const stack = Math.max(0, inputs.form2555StackingCents ?? 0);
+  const gainOverCents = (cents: number) => (stack > 0 ? Math.max(0, sumSafeCents([inputs.netCapitalGainCents, -cents])) : 0);
+  const gainExcess = { regularCents: gainOverCents(inputs.taxableIncomeCents), amtCents: gainOverCents(amtTaxableExcessCents) };
   const runPartThree = (excessCents: number, tiCents: number) =>
     calculateForm6251PartThree(
       { ...inputs, amtTaxableExcessCents: excessCents, taxableIncomeCents: tiCents },
@@ -190,6 +139,7 @@ export function calculateForm6251Line7Tax(
       federal.ordinaryBrackets,
       roundingMode,
       math,
+      gainExcess,
     );
   if (amtTaxableExcessCents <= 0) {
     return { line7Cents: 0, excludedTaxCents: 0, usesPartThree: false, partThree: runPartThree(0, inputs.taxableIncomeCents) };

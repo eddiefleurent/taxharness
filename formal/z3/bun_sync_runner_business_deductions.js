@@ -1,3 +1,4 @@
+import { run as seIncomeByOwner } from "./self_employment_sync.js";
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
 import { taxParamsFor } from "../../src/tax/core/params.ts";
 import { ScheduleCBusinessSchema, ScheduleEPropertyInputSchema, TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
@@ -299,6 +300,7 @@ const EVALUATORS = {
   seBenefits: evalSeBenefits,
   scheduleCSafeHarbors: evalScheduleCSafeHarbors,
   scheduleCBreaks: evalScheduleCBreaks,
+  seIncomeByOwner,
 };
 
 export function runBusinessDeductionsSync(extraForms) {
