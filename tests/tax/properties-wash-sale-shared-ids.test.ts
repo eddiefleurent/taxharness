@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { buildCarryforwardFromReturn, parsePriorYearCarryforward } from "../../src/parsers/carryforward.js";
+import { rollForward } from "../../src/tax/carryover-ledger.js";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { inspectWashSaleChains } from "../../src/tax/investor-workflows.js";
@@ -76,7 +78,8 @@ function returnFor({ filingStatus, sales, buys }: Household, id: (kind: string, 
 }
 
 function withoutIds(value: unknown): unknown {
-  return JSON.parse(JSON.stringify(value).replace(/\b(sale|buy)-(shared|\d)(#\d+)?/g, "$1"));
+  const text = JSON.stringify(value).replace(/"submittedAcquisitionId":"[^"]*",/g, "");
+  return JSON.parse(text.replace(/\b(sale|buy)-(shared|\d)(#\d+)?/g, "$1"));
 }
 
 describe("sales and purchases that share an id", () => {
@@ -126,10 +129,20 @@ describe("sales and purchases that share an id", () => {
         { ...purchase, account: "C" },
       ],
     };
-    const { deferred } = calculateReturn(returnFor(home, (kind) => kind)).federal.scheduleD.washSaleChains ?? {};
-    expect(deferred?.map(({ acquisitionId, basisAdjustmentCents }) => [acquisitionId, basisAdjustmentCents])).toEqual([
+    const input = returnFor(home, (kind) => kind);
+    const result = calculateReturn(input);
+    const { links = [], deferred = [] } = result.federal.scheduleD.washSaleChains ?? {};
+    expect(new Set(deferred.map((entry) => entry.acquisitionId)).size).toBe(2);
+    expect(new Set(links.map((link) => link.replacementId))).toEqual(new Set(deferred.map((entry) => entry.acquisitionId)));
+    const carried = [
       ["buy", 24_000],
       ["buy", 24_000],
-    ]);
+    ];
+    const snapshot = JSON.stringify({ schemaVersion: buildCarryforwardFromReturn(result).schemaVersion, result });
+    for (const { deferredWashSaleLots } of [buildCarryforwardFromReturn(result), parsePriorYearCarryforward(snapshot).carryforward]) {
+      expect(deferredWashSaleLots?.map((lot) => [lot.acquisitionId, lot.basisAdjustmentCents])).toEqual(carried);
+    }
+    const ledger = rollForward(result, input).carryoverLedger;
+    expect(ledger.entries.filter((row) => row.kind === "wash").map((row) => [row.wash?.acquisitionId, row.amountCents])).toEqual(carried);
   });
 });

@@ -2,6 +2,7 @@ import { buildCapitalLotContext } from "./capital-lot-context.js";
 import { sumSafeCents } from "./core/money.js";
 import { taxParamsFor } from "./core/params.js";
 import { type CapitalAcquisition, type CapitalLot, type TaxReturnInput, type TaxReturnInputDraft, TaxYearSchema } from "./core/schemas.js";
+import { zip } from "./core/zip.js";
 import {
   assignWalletBasis,
   type WalletBasisAssignment,
@@ -182,8 +183,39 @@ export function inspectWashSaleChains(
   return withoutLossLots(chain, new Set(context.rawLots.filter((lot) => lot.owner === "spouse").map((lot) => lot.id)));
 }
 
-export function groupWashSaleLinksBySecurity(links: readonly WashSaleChainLink[]): Array<[string, WashSaleChainLink[]]> {
-  const groups = new Map<string, WashSaleChainLink[]>();
+function submittedRows(own: readonly { id: string }[], submitted: readonly { id: string }[]) {
+  const rows = new Map(Array.from(zip(own, submitted), ([{ id }, entered], index) => [id, { id: entered.id, index }]));
+  return (ownId: string): { id: string; index: number } => {
+    const row = rows.get(ownId);
+    if (row === undefined) throw new RangeError("Wash sale row is not in the submitted return");
+    return row;
+  };
+}
+
+export function inspectWashSaleRows(
+  capitalLots: readonly CapitalLot[],
+  capitalAcquisitions: readonly CapitalAcquisition[],
+  excludesSpouse: boolean,
+) {
+  const { rawLots, rawAcquisitions } = buildCapitalLotContext(capitalLots, capitalAcquisitions);
+  const sale = submittedRows(rawLots, capitalLots);
+  const purchase = submittedRows(rawAcquisitions, capitalAcquisitions);
+  const chain = inspectWashSaleChains(capitalLots, capitalAcquisitions, excludesSpouse);
+  const links = chain.links.map((link) => {
+    const loss = sale(link.lossLotId);
+    const replacement = link.replacementSource === "lot" ? sale(link.replacementId) : purchase(link.replacementId);
+    return { ...link, lossLotId: loss.id, lossLotIndex: loss.index, replacementId: replacement.id, replacementIndex: replacement.index };
+  });
+  const deferred = chain.deferred.map(({ submittedAcquisitionId: _submitted, ...entry }) => {
+    const loss = sale(entry.lossLotId);
+    const bought = purchase(entry.acquisitionId);
+    return { ...entry, acquisitionId: bought.id, acquisitionIndex: bought.index, lossLotId: loss.id, lossLotIndex: loss.index };
+  });
+  return { ...chain, links, deferred };
+}
+
+export function groupWashSaleLinksBySecurity<T extends WashSaleChainLink>(links: readonly T[]): Array<[string, T[]]> {
+  const groups = new Map<string, T[]>();
   for (const link of links) groups.set(link.securityKey, [...(groups.get(link.securityKey) ?? []), link]);
   return [...groups.entries()]
     .sort(([a], [b]) => a.localeCompare(b))

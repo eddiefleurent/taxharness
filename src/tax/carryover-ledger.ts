@@ -5,6 +5,7 @@ import { formatUsd, sumSafeCents } from "./core/money.js";
 import { type TaxReturnInput, type TaxReturnInputDraft, TaxYearSchema } from "./core/schemas.js";
 import { expectedFromPrior } from "./interview/inventory.js";
 import type { TaxCalculationResult } from "./results.js";
+import { carriedWashBasis } from "./wash-sale-chains.js";
 
 export { CarryoverLedgerSchema };
 
@@ -231,7 +232,7 @@ export function rollForward(
     warnings.add(
       "Deferred wash-sale basis matched a broker-adjusted sale and was not added again. Confirm the broker's basis includes it.",
     );
-  for (const { basisAdjustmentCents, ...wash } of f.scheduleD.washSaleChains?.deferred ?? []) {
+  for (const { basisAdjustmentCents, ...wash } of carriedWashBasis(f.scheduleD.washSaleChains?.deferred ?? [])) {
     entries.push({ kind: "wash", amountCents: basisAdjustmentCents, wash, provenance: "calculated", originYear: input.taxYear });
   }
   if (entries.some((r) => r.kind === "wash"))

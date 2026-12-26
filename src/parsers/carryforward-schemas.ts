@@ -31,6 +31,9 @@ const PriorTaxYearSchema = z.number().int().min(2000).max(2099);
 const OriginYearSchema = z.number().int().min(1980).max(2100);
 export const MAX_DEFERRED_WASH_SALE_LOTS = 500;
 
+const ChainWashSaleLotSchema = DeferredWashSaleLotSchema.extend({
+  submittedAcquisitionId: DeferredWashSaleLotSchema.shape.acquisitionId.optional(),
+});
 const RolloverWashSaleLotSchema = DeferredWashSaleLotSchema.extend({ originYear: OriginYearSchema.optional() });
 
 const FederalSummarySchema = z.object({
@@ -49,7 +52,7 @@ const FederalSummarySchema = z.object({
     washSaleChains: z
       .object({
         deferredBasisCarryforwardCents: NonNegativeCentsSchema,
-        deferred: z.array(DeferredWashSaleLotSchema).max(MAX_DEFERRED_WASH_SALE_LOTS).optional(),
+        deferred: z.array(ChainWashSaleLotSchema).max(MAX_DEFERRED_WASH_SALE_LOTS).optional(),
       })
       .optional(),
     washSaleRollover: z

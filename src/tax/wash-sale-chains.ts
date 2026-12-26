@@ -41,8 +41,9 @@ export interface WashSaleChainLink {
   permanentDisallowance: boolean;
 }
 
-export interface DeferredWashBasis {
+interface DeferredWashBasis {
   acquisitionId: string;
+  submittedAcquisitionId?: string;
   lossLotId: string;
   securityKey: string;
   microShares: number;
@@ -295,7 +296,8 @@ export function applyWashSaleChainsWithContext(context: CapitalLotContext): Wash
     return orderedPieces(h)
       .filter((piece) => piece.basisAddCents !== 0)
       .map((piece) => ({
-        acquisitionId: purchaseId,
+        acquisitionId: h.id,
+        ...(purchaseId !== h.id && { submittedAcquisitionId: purchaseId }),
         lossLotId: piece.washedBy ?? "",
         securityKey: h.security,
         microShares: piece.units,
@@ -309,6 +311,13 @@ export function applyWashSaleChainsWithContext(context: CapitalLotContext): Wash
 
 export function applyWashSaleChains(lots: readonly CapitalLot[], acquisitions: readonly CapitalAcquisition[] = []): WashSaleChainResult {
   return applyWashSaleChainsWithContext(buildCapitalLotContext(lots, acquisitions));
+}
+
+export function carriedWashBasis<T extends Pick<DeferredWashBasis, "acquisitionId" | "submittedAcquisitionId">>(deferred: readonly T[]) {
+  return deferred.map(({ submittedAcquisitionId, ...entry }) => ({
+    ...entry,
+    acquisitionId: submittedAcquisitionId ?? entry.acquisitionId,
+  }));
 }
 
 export interface WashSaleChainSummary {

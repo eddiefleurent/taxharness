@@ -1,5 +1,5 @@
 import { buildCapitalLotContext } from "../../src/tax/capital-lot-context.ts";
-import { chainedCapitalLots, washSaleChainSummary, withoutLossLots, withWashSaleChains } from "../../src/tax/wash-sale-chains.ts";
+import { carriedWashBasis, chainedCapitalLots, washSaleChainSummary, withoutLossLots, withWashSaleChains } from "../../src/tax/wash-sale-chains.ts";
 import { analyzeCrossAccountWashSales, matchParsedCrossAccountGroup } from "../../src/tax/wash-sale-ledger.ts";
 import { boundedIndexes } from "./wash_index_sync.js";
 
@@ -22,6 +22,7 @@ export function run(c) {
       eligible: [...eligibleIds],
       cached: eligibleIds === chain.eligibleIds,
       filtered: filtered.links.map((l) => l.lossLotId),
+      carried: carriedWashBasis(chain.deferred).map((l) => l.acquisitionId),
       carry: filtered.deferred.map((l) => l.lossLotId),
       kept: withoutLossLots(chain, new Set()) === chain,
       filteredRoll: filtered.rollover?.appliedBasisAdjustmentCents ?? null,

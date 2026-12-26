@@ -256,6 +256,7 @@ def matched(c):
             automatic=lots,
             filtered=[],
             carry=[],
+            carried=[],
         )
     ledger = c["ledger"]
     lots = [r for r in c["lots"] if r["source"] != "crypto" and not r.get("isMarkToMarket")]
@@ -395,4 +396,5 @@ def matched(c):
         automatic=final,
         filtered=[m["lossLotId"] for m in result if m["lossLotId"] != "a"],
         carry=[m["lossLotId"] for m in ordered if m["lossLotId"] != "a"],
+        carried=[m["acquisitionId"] for m in ordered],
     )

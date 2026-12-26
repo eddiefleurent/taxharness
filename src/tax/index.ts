@@ -264,7 +264,7 @@ export {
   excludesSpouseForInput,
   filterEquityReconciliation,
   groupWashSaleLinksBySecurity,
-  inspectWashSaleChains,
+  inspectWashSaleRows,
   type LotDiffRow,
   previewWalletBasisForReturn,
   reconcileEquityCompForReturn,
@@ -390,11 +390,10 @@ export { SUPPORTING_FORMS, type SupportingFormDefinition, unmappedRequiredSuppor
 export { evaluateTraderMtm, type TraderMtmEntryResult, type TraderMtmEvaluation, type TraderMtmResult } from "./trader-mtm.js";
 export {
   applyWashSaleChains,
+  carriedWashBasis,
   chainedCapitalLots,
-  type DeferredWashBasis,
   type WashSaleChainLink,
   type WashSaleChainResult,
-  type WashSaleChainSummary,
   withoutLossLots,
 } from "./wash-sale-chains.js";
 export { shareUnits } from "./wash-sale-ledger.js";
