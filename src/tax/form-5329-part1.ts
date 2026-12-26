@@ -72,7 +72,7 @@ export function evaluateOwnerPartOne(
     return line(taxableAmountFor1099R(form));
   };
   const taxableForForm = (form: Form1099R): number =>
-    Math.max(0, sumSafeCents([reportedTaxableForForm(form), -(exclusions?.byFormId?.[form.id] ?? 0)]));
+    Math.max(0, sumSafeCents([reportedTaxableForForm(form), -(exclusions?.excludedByForm.get(form) ?? 0)]));
   let iraIncomeLeftCents = exclusions?.iraIncomeAfterQcdCents;
 
   const preallocatedExclusion = new Map<number, number>();
@@ -195,7 +195,7 @@ export function evaluateOwnerPartOne(
         (isSimple ? simpleParts : tenParts).push(subjectToTax);
         byFormId[form.id] = {
           formId: form.id,
-          earlyTaxableCents: formTaxable,
+          earlyTaxableCents: reportedTaxableForForm(form),
           excludedCents: eligible,
           subjectToTaxCents: subjectToTax,
           penaltyCents: formPenalty,

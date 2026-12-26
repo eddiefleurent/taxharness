@@ -151,11 +151,21 @@ def conversion_expected(case):
     return concrete_values({"cents": total})
 
 
-def included_forms(forms, excluded, ira_income, mode):
+def officer_exclusions(forms, mode):
+    """IRC 402(l): each officer's premiums come out of income in the order received, up to $3,000 a year."""
+    left, excluded = IntVal(300_000), []
+    for form in forms:
+        premiums = cents_of(form, "publicSafetyHealthInsurancePremiumsCents", mode) if form.get("retiredPublicSafetyOfficer") else IntVal(0)
+        excluded.append(_min2(_min2(premiums, _line_nonneg(IntVal(_taxable(form)), mode)), left))
+        left = left - excluded[-1]
+    return excluded
+
+
+def included_forms(forms, ira_income, mode):
     """Restate each distribution at the income it adds, giving charitable distributions the non-disaster IRA money first."""
     restated, left = [], ira_income
-    for form in forms:
-        included = _line_nonneg(IntVal(_taxable(form)), mode) - excluded.get(form["id"], 0)
+    for form, excluded in zip(forms, officer_exclusions(forms, mode), strict=True):
+        included = _line_nonneg(IntVal(_taxable(form)), mode) - excluded
         if left is not None and _is_ira(form) and form.get("qualifiedDisasterRecoveryDistribution") and not form["isRothConversion"]:
             included = _min2(included, left)
             left = left - included
@@ -167,7 +177,6 @@ def distributions_expected(case):
     """The Form 8606 and Form 1099-R result, then each owner's Part I and Part IX, before any IRA excess tax."""
     year, mode, joint, options = case["year"], case["mode"], case["joint"], case.get("options", {})
     base = retirement_distributions_sync_expected({**case, "kind": "return", "options": {**options, "includesSpouseWages": joint}})
-    excluded = base.get("publicSafety402l", {}).get("excludedByFormId", {})
     missed, notes, owners = case.get("missed", {}), [], {}
     for owner, key in zip(OWNERS, ("form8606", "spouseForm8606"), strict=True):
         if owner == "spouse" and not joint:
@@ -176,7 +185,7 @@ def distributions_expected(case):
         entry = base.get(key)
         ira_income = IntVal(base[f"{owner}TaxableIraDistributionCents"]) if options.get(f"{owner}QcdExcludedCents") else None
         if entry is None or not any(map(_covered, held)):
-            held = included_forms(held, excluded, ira_income, mode)
+            held = included_forms(held, ira_income, mode)
         age = options.get(f"{owner}Age")
         part_one = evaluate_owner_part1_concrete(held, year, mode, age, entry)
         part_nine, reviews = _eval_part9_concrete(missed.get(f"{owner}Rmd"), year, mode, age)

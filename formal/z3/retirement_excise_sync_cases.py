@@ -129,6 +129,8 @@ def income_rows():
                 row([plan("officer", 250_050, **premiums, **extra), plan("their-officer", 400_050, **premiums, **extra, **SPOUSE)], joint=joint, mode=mode)
                 for joint in (True, False) for extra in ({}, DISASTER, {"earlyDistributionExceptionCode": "02"})
             ]
+            same = [plan("same", 400_000, **premiums), plan("same", 500_000), plan("same", 200_050, **premiums), plan("same", 350_000, **SPOUSE)]
+            rows += [row([{**form, **extra} for form in same], joint=joint, mode=mode) for joint in (True, False) for extra in ({}, {**DISASTER, "disasterId": "s"})]
         for given in ((300_000, 0), (0, 300_000), (1, 1), (800_000, 2_000_000), (3_000_000, 3_000_000)):
             gifts = [
                 held("first", 500_000, "7", **DISASTER), held("second", 2_500_000, "7", **DISASTER, disasterId="z"), held("cash", 200_000, "7"),

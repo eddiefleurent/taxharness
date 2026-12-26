@@ -1,4 +1,4 @@
-import type { Form5329ExceptionCode } from "./core/schemas.js";
+import type { Form1099R, Form5329ExceptionCode } from "./core/schemas.js";
 
 export interface Form5329ExceptionOption {
   code: Form5329ExceptionCode;
@@ -31,7 +31,7 @@ export interface Form5329FormBreakdown {
 }
 
 export interface Form5329IncomeExclusions {
-  byFormId?: Readonly<Record<string, number>> | undefined;
+  excludedByForm: ReadonlyMap<Form1099R, number | undefined>;
   iraIncomeAfterQcdCents?: number | undefined;
 }
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { FORM_8915F_FIELDS, mapForm8915FFields } from "../../src/export/federal/f8915f-fields.js";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { runProperty } from "../helpers/property-harness.js";
@@ -119,5 +120,53 @@ describe("Form 5329 and Form 8915-F measure only distributions included in incom
     expect(outcome.deferredCents).toBe(4_000_00);
     expect(outcome.retirementIncomeCents).toBe(2_000_00);
     expect(outcome.agiCents).toBe(WAGES_CENTS + 2_000_00);
+  });
+
+  it("takes officer premiums out of one distribution when two 1099-R rows share an ID", () => {
+    const row = {
+      id: "same",
+      box1GrossDistributionCents: 8_000_00,
+      box2aTaxableAmountCents: 8_000_00,
+      box7DistributionCode: "1",
+      iraSepSimple: false,
+    };
+    const outcome = evaluate({
+      filingStatus: "mfj",
+      primaryAge: 45,
+      spouseAge: 45,
+      form1099Rs: [
+        { ...row, payer: "Police Pension", retiredPublicSafetyOfficer: true, publicSafetyHealthInsurancePremiumsCents: 2_000_00 },
+        { ...row, payer: "Union Pension" },
+        { ...row, payer: "Spouse Pension", owner: "spouse" },
+      ],
+    });
+    expect(outcome.retirementIncomeCents).toBe(22_000_00);
+    expect(outcome.earlyTaxCents).toBe(2_200_00);
+  });
+
+  it("reports the full disaster distribution in Form 8915-F column (a) and spreads only the included part", () => {
+    const input = TaxReturnInputSchema.parse({
+      taxYear: 2025,
+      filingStatus: "single",
+      primaryAge: 62,
+      form1099Rs: [
+        {
+          id: "flood",
+          payer: "Fire Pension",
+          box1GrossDistributionCents: 5_000_00,
+          box2aTaxableAmountCents: 5_000_00,
+          box7DistributionCode: "7",
+          qualifiedDisasterRecoveryDistribution: true,
+          disasterId: "DR-1",
+          retiredPublicSafetyOfficer: true,
+          publicSafetyHealthInsurancePremiumsCents: 1_000_00,
+        },
+      ],
+    });
+    const mapped = mapForm8915FFields(input, calculateReturn(input));
+    expect(mapped.divergence).toBeUndefined();
+    expect(mapped.text[FORM_8915F_FIELDS.line2ColA]).toBe("5,000.00");
+    expect(mapped.text[FORM_8915F_FIELDS.line2ColB]).toBe("4,000.00");
+    expect(mapped.text[FORM_8915F_FIELDS.line11PlanCurrentYear]).toBe("1,333.33");
   });
 });
