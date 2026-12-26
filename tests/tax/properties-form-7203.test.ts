@@ -55,6 +55,64 @@ describe("Form 7203 worked examples (IRC 1366(d), 1367, 1368; Reg. 1.1367-1(f)-(
     expect(loan?.line31EndingDebtBasisCents).toBe(dollars(8_500));
   });
 
+  it("restores basis of repaid debts before unrepaid debts under Treas. Reg. 1.1367-2(c)(2) and Form 7203 line 23", () => {
+    const fullRepay = calculateForm7203(
+      scorp({
+        increases: { ordinaryBusinessIncomeCents: dollars(6_000) },
+        loans: [
+          {
+            id: "repaid-note",
+            beginningBalanceCents: dollars(10_000),
+            beginningDebtBasisCents: dollars(4_000),
+            repaymentCents: dollars(10_000),
+          },
+          { id: "unrepaid-note", beginningBalanceCents: dollars(10_000), beginningDebtBasisCents: dollars(4_000), repaymentCents: 0 },
+        ],
+      }),
+    );
+    expect(fullRepay.line12DebtRestorationCents).toBe(dollars(6_000));
+    expect(fullRepay.loans[0]).toMatchObject({
+      line23RestorationCents: dollars(6_000),
+      line24DebtBasisBeforeRepaymentCents: dollars(10_000),
+      line26NontaxableRepaymentCents: dollars(10_000),
+      line34RepaymentGainCents: 0,
+    });
+    expect(fullRepay.loans[1]).toMatchObject({
+      line23RestorationCents: 0,
+      line24DebtBasisBeforeRepaymentCents: dollars(4_000),
+      line31EndingDebtBasisCents: dollars(4_000),
+      line34RepaymentGainCents: 0,
+    });
+
+    const spillover = calculateForm7203(
+      scorp({
+        increases: { ordinaryBusinessIncomeCents: dollars(8_000) },
+        loans: [
+          {
+            id: "partial-repaid-note",
+            beginningBalanceCents: dollars(10_000),
+            beginningDebtBasisCents: dollars(4_000),
+            repaymentCents: dollars(4_000),
+          },
+          { id: "unrepaid-note", beginningBalanceCents: dollars(10_000), beginningDebtBasisCents: dollars(4_000), repaymentCents: 0 },
+        ],
+      }),
+    );
+    expect(spillover.line12DebtRestorationCents).toBe(dollars(8_000));
+    expect(spillover.loans[0]).toMatchObject({
+      line23RestorationCents: dollars(6_000),
+      line24DebtBasisBeforeRepaymentCents: dollars(10_000),
+      line26NontaxableRepaymentCents: dollars(4_000),
+      line34RepaymentGainCents: 0,
+      line31EndingDebtBasisCents: dollars(6_000),
+    });
+    expect(spillover.loans[1]).toMatchObject({
+      line23RestorationCents: dollars(2_000),
+      line24DebtBasisBeforeRepaymentCents: dollars(6_000),
+      line31EndingDebtBasisCents: dollars(6_000),
+    });
+  });
+
   it("includes prior-year nondeductible carryovers in net increase before restoring debt basis", () => {
     const r = calculateForm7203(
       scorp({
@@ -302,14 +360,29 @@ describe("Form 7203 properties against exact rational oracles", () => {
 
           const l1 = withCarry.loans[0];
           const l2 = withCarry.loans[1];
-          expect(l1?.line23RestorationCents ?? 0).toBeGreaterThanOrEqual(0);
-          expect(l2?.line23RestorationCents ?? 0).toBeGreaterThanOrEqual(0);
-          expect((l1?.line23RestorationCents ?? 0) + (l2?.line23RestorationCents ?? 0)).toBe(expectedRestored);
-          expect(l1?.line23RestorationCents ?? 0).toBeLessThanOrEqual(red1);
-          expect(l2?.line23RestorationCents ?? 0).toBeLessThanOrEqual(red2);
-          if (totalRed > 0) {
-            expect(Math.abs((l1?.line23RestorationCents ?? 0) * totalRed - expectedRestored * red1)).toBeLessThanOrEqual(totalRed);
-            expect(Math.abs((l2?.line23RestorationCents ?? 0) * totalRed - expectedRestored * red2)).toBeLessThanOrEqual(totalRed);
+          const r1 = l1?.line23RestorationCents ?? 0;
+          const r2 = l2?.line23RestorationCents ?? 0;
+          expect(r1).toBeGreaterThanOrEqual(0);
+          expect(r2).toBeGreaterThanOrEqual(0);
+          expect(r1 + r2).toBe(expectedRestored);
+          expect(r1).toBeLessThanOrEqual(red1);
+          expect(r2).toBeLessThanOrEqual(red2);
+          const repaidRed = (repay1 > 0 ? red1 : 0) + (repay2 > 0 ? red2 : 0);
+          const repaidBudget = Math.min(expectedRestored, repaidRed);
+          const unrepaidBudget = expectedRestored - repaidBudget;
+          const unrepaidRed = totalRed - repaidRed;
+          if (repay1 > 0 && repay2 === 0) {
+            expect(r1).toBe(repaidBudget);
+            expect(r2).toBe(unrepaidBudget);
+          } else if (repay2 > 0 && repay1 === 0) {
+            expect(r2).toBe(repaidBudget);
+            expect(r1).toBe(unrepaidBudget);
+          } else if (repay1 > 0 && repay2 > 0 && repaidRed > 0) {
+            expect(Math.abs(r1 * repaidRed - repaidBudget * red1)).toBeLessThanOrEqual(repaidRed);
+            expect(Math.abs(r2 * repaidRed - repaidBudget * red2)).toBeLessThanOrEqual(repaidRed);
+          } else if (unrepaidRed > 0) {
+            expect(Math.abs(r1 * unrepaidRed - unrepaidBudget * red1)).toBeLessThanOrEqual(unrepaidRed);
+            expect(Math.abs(r2 * unrepaidRed - unrepaidBudget * red2)).toBeLessThanOrEqual(unrepaidRed);
           }
 
           for (const [loan, face, basis, repay] of [
@@ -340,6 +413,66 @@ describe("Form 7203 properties against exact rational oracles", () => {
           expect(withCarry.allowedLossCents + withCarry.suspendedLossCents).toBe(totalLoss);
         },
       ),
+      { numRuns: 300 },
+    );
+  });
+
+  it("prioritizes repaid debts before unrepaid debts across arbitrary multi-loan portfolios (Treas. Reg. 1.1367-2(c)(2))", () => {
+    const loanSpecArb = fc.record({
+      face: fc.integer({ min: 1, max: 3_000_000 }),
+      basisFrac: fc.integer({ min: 0, max: 100 }),
+      add: fc.nat({ max: 1_000_000 }),
+      repayMode: fc.constantFrom("none", "partial", "full") as fc.Arbitrary<"none" | "partial" | "full">,
+      guarantee: fc.boolean(),
+    });
+    fc.assert(
+      fc.property(fc.nat({ max: 10_000_000 }), fc.array(loanSpecArb, { minLength: 2, maxLength: 5 }), (netInc, specs) => {
+        const loans = specs.map((s, idx) => {
+          const basis = Math.floor((s.face * s.basisFrac) / 100);
+          const balance = s.face + s.add;
+          const repay = s.repayMode === "none" ? 0 : s.repayMode === "full" ? balance : Math.max(1, Math.floor(balance / 3));
+          return {
+            id: `loan-${idx}`,
+            kind: s.guarantee ? ("guarantee" as const) : ("formal_note" as const),
+            beginningBalanceCents: s.face,
+            additionalLoansCents: s.add,
+            beginningDebtBasisCents: basis,
+            repaymentCents: repay,
+          };
+        });
+        const res = calculateForm7203(scorp({ increases: { ordinaryBusinessIncomeCents: netInc }, loans }));
+        const directLoans = loans.map((l, idx) => ({
+          input: l,
+          out: res.loans[idx],
+          direct: l.kind !== "guarantee",
+          priorRed: l.kind !== "guarantee" ? Math.max(0, l.beginningBalanceCents - l.beginningDebtBasisCents) : 0,
+          repaid: l.repaymentCents > 0,
+        }));
+        const totalRepaidRed = directLoans.reduce((s, d) => s + (d.repaid ? d.priorRed : 0), 0);
+        const totalUnrepaidRed = directLoans.reduce((s, d) => s + (!d.repaid ? d.priorRed : 0), 0);
+        const expectedRepaidTotal = Math.min(netInc, totalRepaidRed);
+        const expectedUnrepaidTotal = Math.min(netInc - expectedRepaidTotal, totalUnrepaidRed);
+        const actualRepaidTotal = directLoans.reduce((s, d) => s + (d.repaid ? (d.out?.line23RestorationCents ?? 0) : 0), 0);
+        const actualUnrepaidTotal = directLoans.reduce((s, d) => s + (!d.repaid ? (d.out?.line23RestorationCents ?? 0) : 0), 0);
+
+        expect(actualRepaidTotal).toBe(expectedRepaidTotal);
+        expect(actualUnrepaidTotal).toBe(expectedUnrepaidTotal);
+        expect(res.line12DebtRestorationCents).toBe(expectedRepaidTotal + expectedUnrepaidTotal);
+
+        for (const d of directLoans) {
+          const restored = d.out?.line23RestorationCents ?? 0;
+          expect(restored).toBeGreaterThanOrEqual(0);
+          expect(restored).toBeLessThanOrEqual(d.priorRed);
+          if (!d.direct) {
+            expect(restored).toBe(0);
+          } else if (d.repaid && netInc >= totalRepaidRed) {
+            expect(restored).toBe(d.priorRed);
+            expect(d.out?.line34RepaymentGainCents).toBe(0);
+          } else if (!d.repaid && netInc <= totalRepaidRed) {
+            expect(restored).toBe(0);
+          }
+        }
+      }),
       { numRuns: 300 },
     );
   });
