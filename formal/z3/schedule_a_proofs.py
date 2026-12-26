@@ -193,7 +193,7 @@ def prove_schedule_a(tables: list[dict]) -> None:
             post_l = nonnegative_line(post_bal, mode)
             pre_l = nonnegative_line(avg_bal, mode)
             prove(f"schedule-a {mode} {label} Pub 936 mixed pre/post-2017 mortgage waterfall bounds and interest conservation", [
-                *sa_domain, avg_bal >= 0, post_bal > 0, sa_mix["mortConstraints"], Not(And(
+                *sa_domain, avg_bal >= 0, post_l > 0, sa_mix["mortConstraints"], Not(And(
                     sa_mix["mortgageDebtLimitCents"] >= 0,
                     sa_mix["mortgageDebtLimitCents"] <= gf_lim,
                     Implies(Not(gf_flag), sa_mix["mortgageDebtLimitCents"] == post_lim),
