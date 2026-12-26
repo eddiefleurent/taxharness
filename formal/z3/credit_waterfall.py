@@ -277,10 +277,10 @@ def _savers_input(case: dict, spouse_claimable: bool) -> dict:
     if "saversContributionsCents" not in case:
         return {}
     savers = {"primary": {"contributionsCents": case["saversContributionsCents"], "distributionsCents": 0,
-                          "ineligible": bool(case.get("primaryClaimable"))}}
+                          "ineligible": bool(case.get("primaryClaimable")) or case.get("primaryAge", 18) < 18}}
     if "spouseSaversContributionsCents" in case:
         savers["spouse"] = {"contributionsCents": case["spouseSaversContributionsCents"], "distributionsCents": 0,
-                            "ineligible": spouse_claimable}
+                            "ineligible": spouse_claimable or case.get("spouseAge", 18) < 18}
     return savers
 
 

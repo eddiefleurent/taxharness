@@ -31,7 +31,7 @@ def qbi_z3(
     sstb = case["sstb"]
     mat_part = case.get("matPart", BoolVal(False))
     excess = taxable - case["threshold"]
-    current = case["scheduleC"] - case["halfSe"]
+    current = case["scheduleC"] - case["halfSe"] - case.get("seRetirement", IntVal(0)) - case.get("seHealth", IntVal(0))
     lined_prior = z3_line(case["prior"], mode)
     lined_prior_sstb = z3_line(case.get("priorSstb", IntVal(0)), mode)
     prior_sstb_input = zmin(zmax(IntVal(0), lined_prior_sstb), zmax(IntVal(0), lined_prior))
@@ -95,16 +95,23 @@ def qbi_z3(
     }
 
 
+def entered_or_extracted(entered, extracted):
+    """An amount the filer enters replaces the amount read from Schedule C and Form 4562."""
+    return If(entered > 0, entered, extracted)
+
+
 def qbi_expected(case: dict) -> dict[str, int]:
     z3_case = {
         "taxable": IntVal(case["taxable"]),
         "gain": IntVal(case["gain"]),
         "scheduleC": IntVal(case["scheduleC"]),
         "halfSe": IntVal(case["halfSe"]),
+        "seRetirement": IntVal(case.get("seRetirement", 0)),
+        "seHealth": IntVal(case.get("seHealth", 0)),
         "prior": IntVal(case["prior"]),
         "priorSstb": IntVal(case.get("priorSstb", 0)),
-        "wages": IntVal(case["wages"]),
-        "ubia": IntVal(case["ubia"]),
+        "wages": entered_or_extracted(IntVal(case["wages"]), IntVal(case.get("extractedWages", 0))),
+        "ubia": entered_or_extracted(IntVal(case["ubia"]), IntVal(case.get("extractedUbia", 0))),
         "reit": IntVal(case["reit"]),
         "threshold": IntVal(case["threshold"]),
         "phase": IntVal(case["phase"]),
@@ -300,6 +307,14 @@ def prove_qbi(tables: list[dict]) -> None:
         [domain, Not(case["sstb"]), case["priorSstb"] > 0, case["prior"] >= case["priorSstb"],
          unstranded["net"] < unstranded["scaled"] - (case["prior"] - case["priorSstb"])],
     )
+    retirement, health = Ints("qbiSeRetirement qbiSeHealth")
+    reduced = qbi_z3({**case, "seRetirement": retirement, "seHealth": health}, "cents")
+    se_domain = [domain, Not(case["sstb"]), retirement >= 0, health >= 0]
+    prove(
+        "qbi Reg. 1.199A-3(b)(1)(vi) self-employed retirement and health deductions lower net QBI in full",
+        [*se_domain, reduced["net"] != cents["net"] - retirement - health],
+    )
+    expect_counterexample("qbi leaving self-employed deductions in net QBI", [*se_domain, cents["net"] > reduced["net"]])
 
 from form_8995a_multi import _signed_round_div as _signed_round_div, aggregation_assignment_z3 as aggregation_assignment_z3, qbi_multi_trade_expected as qbi_multi_trade_expected, qbi_multi_trade_model as qbi_multi_trade_model, trade_component_z3 as trade_component_z3  # noqa: E402
 from form_8995a_proofs import prove_qbi_aggregation as prove_qbi_aggregation, prove_qbi_multi_trade as prove_qbi_multi_trade, prove_qbi_sstb_loss as prove_qbi_sstb_loss  # noqa: E402

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from z3 import IntVal
+from z3 import IntVal, Sum
 
 from business_loss_qbi_credit_calculators import (
     DEP_8812_LAW,
@@ -10,8 +10,9 @@ from business_loss_qbi_credit_calculators import (
     _WORKSHEET_B_CASES,
     _form_461_model,
     _worksheet_b_model,
+    k1_nonpassive_net,
 )
-from common import ROUNDING_MODES, _line_nonneg, _round_nonneg, concrete_values
+from common import ROUNDING_MODES, _line_nonneg, _line_signed, _round_nonneg, concrete_values
 from form_8839 import form_8839_expected
 
 def form_461_sync_cases() -> list[dict]:
@@ -31,12 +32,27 @@ def form_461_sync_cases() -> list[dict]:
         cases.append({"year": 2025, "status": "single", "mode": mode, "values": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "omitCapital": True})
         cases.append({"year": 2025, "status": "single", "mode": mode, "values": [0, 0, 0, 0, 1_000_000, 0, 0, 0, 0, 0]})
         cases.append({"year": 2025, "status": "single", "mode": mode, "values": [0, 0, 0, 0, 1_000_000, 0, 0, 0, 0, 0], "omitBusinessCapital": True})
+        partner = {"nonpassiveIncomeCents": 100_000, "nonpassiveLossCents": 200_050, "section179Cents": 50_049}
+        owner = {"nonpassiveIncomeCents": 90_000_000, "nonpassiveLossCents": 0, "section179Cents": 1_000_000}
+        for k1s in ([partner], [owner], [partner, owner], [{"nonpassiveLossCents": 45_000_000}]):
+            base = {"year": 2025, "status": "single", "mode": mode, "k1s": k1s}
+            cases.append({**base, "values": [0, 0, -300_000, -250_000, 0, 0, 0, 0, 0, 0]})
+            cases.append({**base, "values": [0, 0, -300_050, 0, 0, 0, 0, 0, 0, 0], "omitScheduleE": True})
+            cases.append({**base, "values": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "omitScheduleE": True, "omitScheduleEBusiness": True})
     cases.append({"year": 2025, "status": "single", "mode": "cents", "values": [-15_000_000, -15_000_000, -1_300_001, -1_300_001, 0, 0, 0, 0, 0, 0]})
     return cases
 
 
 def form_461_sync_expected(case: dict) -> dict:
-    fields, _ = _form_461_model([IntVal(v) for v in case["values"]], case["year"], case["status"], case["mode"])
+    mode = case["mode"]
+    values = [IntVal(v) for v in case["values"]]
+    k1_keys = ("nonpassiveIncomeCents", "nonpassiveLossCents", "section179Cents")
+    k1_net = Sum([IntVal(0), *(k1_nonpassive_net(*(IntVal(k1.get(key, 0)) for key in k1_keys), mode) for k1 in case.get("k1s", []))])
+    if case.get("omitScheduleEBusiness"):
+        values[2] = k1_net
+    if case.get("omitScheduleE"):
+        values[3] = _line_signed(values[2], mode)
+    fields, _ = _form_461_model(values, case["year"], case["status"], mode, k1_net=k1_net)
     result = concrete_values(fields)
     pre_nol, post_nol = case["values"][8], case["values"][9]
     ebl = result["excessBusinessLossCents"]
@@ -149,6 +165,7 @@ def _worksheet_b_sync_expected(case: dict) -> dict:
         actc = min(credit_after_po - ctc, tent_actc)
         return {
             "mortgageInterestCreditCents": 0,
+            "adoptionTaxLimitCents": tax_avail - ctc if case.get("adoptionEmpty") else None,
             "adoptionNonrefundableCreditCents": 0,
             "form5695PartICreditCents": 0,
             "childTaxCreditAndOdcCents": ctc,
@@ -160,6 +177,7 @@ def _worksheet_b_sync_expected(case: dict) -> dict:
     res = concrete_values(fields)
     return {
         "mortgageInterestCreditCents": res["mortgageInterestCreditCents"],
+        "adoptionTaxLimitCents": res["adoptionTaxLimitCents"] if adopt_cf > 0 or adopt_children_count > 0 or case.get("adoptionEmpty") else None,
         "adoptionNonrefundableCreditCents": res["adoptionNonrefundableCreditCents"],
         "form5695PartICreditCents": res["form5695PartICreditCents"],
         "childTaxCreditAndOdcCents": res["childTaxCreditAndOdcCents"],
@@ -183,6 +201,9 @@ def worksheet_b_sync_cases() -> list[dict]:
         }
         cases.extend([
             {**base, "adoptionEmpty": True},
+            {**base, "adoptionEmpty": True, "children": 1, "taxAvail": 500_000},
+            {**base, "adoptionEmpty": True, "children": 1, "others": 1, "taxAvail": 500_000, "form5695Zero": True},
+            {**base, "adoptionEmpty": True, "mPaid": 500_000, "mRate": 20},
             {**base, "adoptChildren": 1},
             {**base, "adoptChildren": 1, "adoptChildExpensesCents": 1_000_000},
             {**base, "year": 2025, "status": "mfj", "children": 2, "wages": 45_000_000, "solarCost": 100_000},

@@ -1,0 +1,86 @@
+"""Certified review of spouse income that a non-joint return excludes: which categories count, how many, and the first row to open."""
+
+from __future__ import annotations
+
+from z3 import And, BoolVal, Bools, If, Implies, Int, IntVal, Not, Or, Sum
+
+from common import concrete_values, zmax
+
+TECH = {"section": "review-section-tech"}
+CATEGORIES = (
+    ("form1099Ints", "Form 1099-INT", None), ("form1099Divs", "Form 1099-DIV", None), ("form1099Necs", "Form 1099-NEC", TECH),
+    ("form1099Miscs", "Form 1099-MISC", TECH), ("form1099Gs", "Form 1099-G", None), ("form1099Ks", "Form 1099-K", None),
+    ("formW2Gs", "Form W-2G", None), ("ssa1099s", "SSA-1099", {"section": "review-group-ssa1099s"}), ("capitalLots", "capital lot", None),
+    ("scheduleK1", "Schedule K-1", TECH),
+)
+
+
+def spouse_rows(flags, *, last=False):
+    """Count the spouse's rows and find the first one; the index is -1 when there is none."""
+    index = IntVal(-1)
+    for position, flag in enumerate(flags) if last else reversed(list(enumerate(flags))):
+        index = If(flag, IntVal(position), index)
+    return Sum([IntVal(0), *(If(flag, 1, 0) for flag in flags)]), index
+
+
+def spouse_schedule_c(owner_is_spouse, net_profit, spouse_profit, businesses):
+    count, _ = spouse_rows(businesses)
+    active = Or(And(owner_is_spouse, net_profit != 0), spouse_profit != 0, count > 0)
+    return If(active, zmax(IntVal(1), count), 0)
+
+
+def prove_non_joint_spouse(prove, expect_counterexample) -> None:
+    flags = Bools("njRow0 njRow1 njRow2 njRow3")
+    count, first = spouse_rows(flags)
+    prove("non-joint spouse review opens the first excluded row and counts every one", [Not(And(
+        count >= 0, count <= 4, (first == -1) == (count == 0),
+        *(Implies(first == index, And(flag, *(Not(earlier) for earlier in flags[:index]))) for index, flag in enumerate(flags)),
+    ))])
+    expect_counterexample("non-joint spouse review that opens the last excluded row", [count > 0, spouse_rows(flags, last=True)[1] > first])
+    owner, business = Bools("njOwner njBusiness")
+    net, spouse = Int("njNet"), Int("njSpouse")
+    schedule_c = spouse_schedule_c(owner, net, spouse, [business])
+    prove("non-joint Schedule C review names one business at least, and only for spouse activity", [Not(And(
+        Implies(spouse != 0, schedule_c == 1), Implies(And(owner, net != 0), schedule_c == 1), Implies(business, schedule_c == 1),
+        Implies(And(Not(owner), spouse == 0, Not(business)), schedule_c == 0),
+    ))])
+
+
+def _owned(rows, default="primary", key="owner"):
+    return [BoolVal(row.get(key, default) == "spouse") for row in rows or []]
+
+
+def non_joint_spouse_expected(case: dict) -> dict | None:
+    given = case["input"]
+    if given.get("filingStatus") == "mfj" and not given.get("qualifyingSurvivingSpouse"):
+        return None
+    owner = given.get("scheduleCOwner", "primary")
+    rows = {key: _owned(given.get(key)) for key, _, _ in CATEGORIES}
+    rows["form1099Miscs"] = [flag for row in given.get("form1099Miscs", []) for flag in _owned([row], default=owner if row.get("subjectToSeTax") else "primary")]
+    rows["ssa1099s"] = _owned(given.get("ssa1099s"), key="recipient")
+    rows["scheduleK1"] = [*_owned(given.get("k1s")), *_owned(given.get("scheduleK1s"))]
+    schedule_c = spouse_schedule_c(
+        BoolVal(owner == "spouse"), IntVal(given.get("scheduleCNetProfitCents", 0)), IntVal(given.get("spouseScheduleCNetProfitCents", 0)),
+        _owned(given.get("scheduleCBusinesses")),
+    )
+    terms = {"w2": spouse_rows(_owned(given.get("w2s")))[1], "scheduleC": schedule_c}
+    for key, flags in rows.items():
+        terms[f"{key}Count"], terms[f"{key}Index"] = spouse_rows(flags)
+    v = concrete_values(terms)
+    found = []
+    if case["excludedW2Count"] > 0:
+        found.append(("W-2", case["excludedW2Count"], {"group": "w2s", "index": v["w2"], "field": "owner"} if v["w2"] >= 0 else TECH))
+    if v["scheduleC"] > 0:
+        found.append(("Schedule C", v["scheduleC"], TECH))
+    for key, label, section in CATEGORIES:
+        if v[f"{key}Count"] > 0:
+            found.append((label, v[f"{key}Count"], section or {"group": key, "index": v[f"{key}Index"], "field": "owner"}))
+    if not found:
+        return None
+    summary = ", ".join(f"{label} ({count})" for label, count, _ in found)
+    return {
+        "code": "SPOUSE_INCOME_ON_NON_JOINT_RETURN",
+        "message": f"Excluded spouse income on this non-joint return: {summary}. Check the owners or recipients in Review & Fix. "
+                   "Community property allocation requires separate review.",
+        "target": found[0][2],
+    }

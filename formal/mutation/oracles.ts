@@ -119,8 +119,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export const ASSERTION_ONLY_PAYLOAD_LEAVES: ReadonlySet<string> = new Set(["nonJointSpouse"]);
-
 function isCertifiedRows(value: unknown): value is Record<string, unknown[]> {
   return isRecord(value) && Object.values(value).every(Array.isArray);
 }
@@ -130,7 +128,6 @@ export function assertCertifiedPayloadAlignment(
   certified: Record<string, unknown[]>,
 ): void {
   const checkLeaf = (sectionKey: string, leaf: string, rows: unknown[]): void => {
-    if (ASSERTION_ONLY_PAYLOAD_LEAVES.has(leaf)) return;
     if (!Object.hasOwn(certified, leaf)) {
       throw new Error(`missing certified rows for payload section ${sectionKey}`);
     }

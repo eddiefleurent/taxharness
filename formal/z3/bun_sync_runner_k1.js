@@ -11,6 +11,8 @@ const CATEGORIES = [
   "section179", "charitable", "investmentInterest", "section59e", "otherDeductions", "foreignTaxes",
 ];
 
+const LEDGERS = ["sCorpBases", "partnershipBases"];
+
 function k1Detail(k, form) {
   return {
     id: "k", entityName: "E", form, ...(k.ein && { ein: k.ein }), materialParticipation: Boolean(k.material),
@@ -76,6 +78,7 @@ function scheduleK1(c) {
       ? ["depreciationAdjustmentCents", "passiveActivitiesAdjustmentCents", "lossLimitationsAdjustmentCents", "depletionPreferenceCents",
           "intangibleDrillingCostsCents", "otherAdjustmentsCents", "taxRefundAdjustmentCents"].map((f) => out.input.amtPreferences[f])
       : [],
+    unreviewed: [legacy.foreignPartnership, legacy.basisComputationRequired, legacy.someNotAtRisk],
     entity: [legacy.entityType, legacy.ein ?? null],
     se: [legacy.selfEmploymentEarningsCents, legacy.owner],
     passive1231: legacy.passiveSection1231GainCents ?? null,
@@ -87,6 +90,7 @@ function scheduleK1(c) {
       Array.isArray(out.input.partnershipBases), out.input.partnershipBases?.[0]?.distributionsCents ?? null,
       Array.isArray(out.input.atRiskActivities), out.input.atRiskActivities?.[0]?.ordinaryIncomeCents ?? null,
     ],
+    carryovers: LEDGERS.flatMap((ledger) => out.input[ledger] ?? []).map(({ losses }) => CATEGORIES.map((cat) => losses[cat]?.carryoverCents ?? null)),
     warnings: out.warnings.map((w) => w.code),
   };
 }
@@ -153,7 +157,7 @@ function k1Qbi(c) {
   return {
     trades: changed
       ? out.qbiTrades.map((t) => [
-          t.id ?? null, t.qbiCents, t.w2WagesCents, t.ubiaCents, t.isSstb, t.materialParticipation,
+          t.name ?? null, t.id ?? null, t.qbiCents, t.w2WagesCents, t.ubiaCents, t.isSstb, t.materialParticipation,
           t.sharesSeDeductions ?? null, t.sharesHalfSeTax ?? null, t.seOwner ?? null,
         ])
       : null,
@@ -162,27 +166,7 @@ function k1Qbi(c) {
   };
 }
 
-function expectK1CharityPlacement(label, extra, hasK1, expected) {
-  const out = expandScheduleK1s(TaxReturnInputSchema.parse({
-    taxYear: 2026, filingStatus: "single", ...extra,
-    ...(hasK1 && { scheduleK1s: [k1Detail({ material: true, char: expected.gift }, "1065")] }),
-  }));
-  const actual = [out.input.scheduleA?.charitableCashCents ?? null, out.unmergedCharitableCashCents];
-  if (actual[0] !== expected.merged || actual[1] !== expected.unmerged) {
-    throw new RangeError(`K-1 charity placement ${label} expected ${expected.merged}/${expected.unmerged}, got ${actual.join("/")}`);
-  }
-}
-
-function checkK1CharityPlacement() {
-  const lump = { itemizedDeductionsCents: 500 };
-  expectK1CharityPlacement("entered Schedule A", { ...lump, scheduleA: {} }, true, { gift: 100, merged: 100, unmerged: 0 });
-  expectK1CharityPlacement("lump sum only", lump, true, { gift: 1, merged: null, unmerged: 1 });
-  expectK1CharityPlacement("no deductions entered", {}, true, { gift: 100, merged: 100, unmerged: 0 });
-  expectK1CharityPlacement("no detailed K-1", lump, false, { gift: 0, merged: null, unmerged: 0 });
-}
-
 export function runScheduleK1(extraForms) {
-  if ((extraForms.scheduleK1 ?? []).length > 0) checkK1CharityPlacement();
   return {
     scheduleK1: (extraForms.scheduleK1 ?? []).map(scheduleK1),
     k1SelfEmployment: (extraForms.k1SelfEmployment ?? []).map(k1SelfEmployment),

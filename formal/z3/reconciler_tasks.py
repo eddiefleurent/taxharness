@@ -25,6 +25,7 @@ RECONCILER_PROOFS = {
     "form_2555": ("form_2555", "prove_form_2555"),
     "foreign_assets": ("foreign_assets", "prove_foreign_assets"),
     "form_8801": ("form_8801", "prove_form_8801"),
+    "non_joint_spouse": ("non_joint_spouse", "prove_non_joint_spouse"),
 }
 
 _EVALUATORS_CACHE: dict[str, object] | None = None
@@ -47,6 +48,7 @@ def _load_reconciler_evaluators() -> dict[str, object]:
     from form_8949_allocation import form_8949_allocation_expected
     from k1_qbi import k1_qbi_expected
     from k1_self_employment import k1_self_employment_expected
+    from non_joint_spouse import non_joint_spouse_expected
     from pass_through_gains import pass_through_gains_expected
     from pipeline_crossfoot import pipeline_crossfoot_expected
     from pipeline_dedupe import pipeline_dedupe_expected
@@ -80,6 +82,7 @@ def _load_reconciler_evaluators() -> dict[str, object]:
         "form2555": form_2555_expected,
         "foreignAssets": foreign_assets_expected,
         "form8801": form_8801_expected,
+        "nonJointSpouse": non_joint_spouse_expected,
     }
     return _EVALUATORS_CACHE
 
@@ -112,4 +115,5 @@ RECONCILER_SYNC_SPECS = (
     ("form2555", "Form 2555 exclusion, housing, 911(d)(6) and foreign earned income tax worksheet rows"),
     ("foreignAssets", "Form 8938 and FBAR threshold and Schedule B Part III rows"),
     ("form8801", "Form 8801 credit generated, allowed, carryforward & exclusion-item input rows"),
+    ("nonJointSpouse", "excluded spouse income categories, counts & first-row targets on non-joint returns"),
 )

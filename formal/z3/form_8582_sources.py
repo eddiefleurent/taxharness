@@ -30,7 +30,7 @@ def _property_activity(prop: dict, index: int, mode: str) -> tuple[dict, dict]:
         "priorSuspendedLossCents": prop.get("priorSuspendedLossCents", 0),
         "activeRentalParticipation": prop.get("activeRentalParticipation", True),
         "disposedInFull": prop.get("disposedInFull", False),
-        **{k: prop[k] for k in ("materialParticipation", "selfRentalRecharacterization", "averageGuestStayDays") if k in prop},
+        **{k: prop[k] for k in ("materialParticipation", "selfRentalRecharacterization", "averageGuestStayDays", "section162RentalBusiness") if k in prop},
     }
     return activity, meta
 

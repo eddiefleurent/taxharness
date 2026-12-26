@@ -21,6 +21,7 @@ import { runPassThroughGains, runSection904j } from "./bun_sync_runner_gains.js"
 import { runInternational } from "./bun_sync_runner_intl.js";
 import { runScheduleK1 } from "./bun_sync_runner_k1.js";
 import { runPassThrough } from "./bun_sync_runner_passthrough.js";
+import { evalNonJointSpouse } from "./non_joint_spouse_sync.js";
 
 function isoDay(day) {
   return new Date(day * 86_400_000).toISOString().slice(0, 10);
@@ -258,8 +259,8 @@ export function runReconcilers(extraForms) {
 
   const disabilityRetirement = (extraForms.disabilityRetirement ?? []).map((c) => {
     if (c.kind === "earned") {
-      const form1099Rs = c.rows.map((r, i) =>
-        Form1099RSchema.parse({
+      const form1099Rs = c.rows.map((r, i) => ({
+        ...Form1099RSchema.parse({
           id: `dr-${i}`,
           payer: "Plan",
           owner: r.owner,
@@ -269,7 +270,8 @@ export function runReconcilers(extraForms) {
           iraSepSimple: r.isIra,
           disabilityBeforeMinimumRetirementAge: r.disability,
         }),
-      );
+        owner: r.owner,
+      }));
       const earnedCents = disabilityPensionEarnedIncomeCents(
         { form1099Rs },
         { includesSpouseWages: c.includesSpouseWages },
@@ -289,8 +291,9 @@ export function runReconcilers(extraForms) {
       ...(c.flagUndefined ? {} : { disabilityBeforeMinimumRetirementAge: false }),
     });
     const review = disabilityPensionReview({
-      taxYear: 2025,
-      filingStatus: c.includesSpouseWages ? "mfj" : "single",
+      ...(!c.yearUnknown && { taxYear: 2025 }),
+      ...(!c.statusUnknown && { filingStatus: c.includesSpouseWages || c.survivingSpouse ? "mfj" : "single" }),
+      qualifyingSurvivingSpouse: c.survivingSpouse,
       form1099Rs: [row],
     });
     return { flagged: review !== undefined };
@@ -429,6 +432,7 @@ export function runReconcilers(extraForms) {
     form8582Depreciation,
     form8863Merge,
     pipelineDedupe,
+    nonJointSpouse: (extraForms.nonJointSpouse ?? []).map(evalNonJointSpouse),
     ...runRollover(extraForms),
     ...runPassThrough(extraForms),
     ...runScheduleK1(extraForms),

@@ -143,10 +143,13 @@ def form_8582_activities_expected(case: dict) -> dict:
         tax_year=case["year"],
         disposed_all=BoolVal(bool(case.get("disposedAll", False))),
     )
+    investment = sum(
+        row["netScheduleECents"] for row, (a, _meta) in zip(res["activities"], lowered["activities"], strict=True) if a.get("section162RentalBusiness") is False
+    )
     return {
         **concrete_values({
             "scheduleEOrdinaryIncomeCents": res["scheduleEOrdinaryIncomeCents"],
-            "scheduleEBusinessNetCents": res["scheduleEOrdinaryIncomeCents"] - lowered["portfolioRoyalties"],
+            "scheduleEBusinessNetCents": res["scheduleEOrdinaryIncomeCents"] - lowered["portfolioRoyalties"] - investment,
             "passiveLossAllowedCents": res["passiveLossAllowedCents"],
             "passiveLossDisallowedCents": res["passiveLossDisallowedCents"],
         }),

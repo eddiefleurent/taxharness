@@ -11,6 +11,7 @@ from mutation_boundary_cases import add_mutation_boundary_rows
 from printed_tariff import printed_tariff_cases
 from qbi_boundary_cases import qbi_boundary_cases, qbi_multi_boundary_cases
 from reconciler_cases import form8949_basis_reduction_cases, reconciler_extra_cases
+from residual_boundary_cases import add_residual_boundary_rows
 from schedule_d_worksheet import schedule_d_worksheet_cases
 from tapers import taper_cases
 from loss_amendment_cases import loss_amendment_extra_cases
@@ -102,6 +103,7 @@ def build_sync_payload(tables: list[dict], witness: dict) -> dict:
     extra_forms["form2210"].extend(z3_w["form2210"])
     extra_forms["form8839"].extend(z3_w["form8839"])
     add_mutation_boundary_rows(tables, qdcg_cases, worksheets, extra_forms, z3_w["eic"])
+    add_residual_boundary_rows(tables, worksheets, extra_forms)
     extra_forms["creditWaterfall"].extend(z3_w["creditWaterfall"])
     extra_forms["form8960"].extend(form_8960_derived_cases(tables))
     sch_d_ws_cases = schedule_d_worksheet_cases(tables)

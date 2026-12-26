@@ -6,6 +6,9 @@ import { applyForm8815Exclusion, calculateForm8815, form8815InputWithKnownAge } 
 import { evaluateForm8958, evaluateForm8958FromEngine } from "../../src/tax/form-8958.ts";
 import { applyScheduleJTax, evaluateIrc1341, resolveDeductionsWithIrc1341, specialCasesFederalFields } from "../../src/tax/irc-1341.ts";
 import { calculateScheduleH } from "../../src/tax/schedule-h.ts";
+import { evalFilerFacts } from "./filer_facts_sync.js";
+import { evalLineItemFlow } from "./line_item_flows_sync.js";
+import { evalPremiumCreditMonths } from "./premium_credit_months_sync.js";
 
 const FORM_8958_CATEGORY_ORDER = [
   "wages", "interest", "dividends", "stateTaxRefund", "selfEmployment",
@@ -529,6 +532,9 @@ export function runCreditsFormsSync(extraForms) {
     form8815: (extraForms.form8815 ?? []).map(evalForm8815),
     form8958: (extraForms.form8958 ?? []).map(evalForm8958),
     irc1341: (extraForms.irc1341 ?? []).map(evalIrc1341),
+    filerFacts: (extraForms.filerFacts ?? []).map(evalFilerFacts),
+    premiumCreditMonths: (extraForms.premiumCreditMonths ?? []).map(evalPremiumCreditMonths),
+    lineItemFlows: (extraForms.lineItemFlows ?? []).map(evalLineItemFlow),
     scheduleH: (extraForms.scheduleH ?? []).map(evalScheduleH),
   };
 }

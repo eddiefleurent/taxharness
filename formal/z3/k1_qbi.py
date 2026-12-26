@@ -50,22 +50,22 @@ def k1_qbi_expected(case: dict) -> dict:
     ]
     k1_trades = [
         {
-            "id": k.get("id"), "qbiCents": k["qbi"]["qbiCents"] + _passive(i, case["activities"]) - v[f"s{i}"],
+            "name": f"K-1 {position}", "id": k.get("id"), "qbiCents": k["qbi"]["qbiCents"] + _passive(i, case["activities"]) - v[f"s{i}"],
             "w2": k.get("w2", 0), "ubia": k.get("ubia", 0), "sstb": k["qbi"]["sstb"], "material": k["qbi"]["material"],
             "sharing": [True, False, k.get("owner", "primary")] if k.get("se", 0) > 0 else [None, None, None],
         }
-        for i, k in linked
+        for position, (i, k) in enumerate(linked, start=1)
     ]
     src, inp = case["sources"], case["input"]
     base = []
     if k1_trades and case.get("userTrades"):
         base = [
-            {"id": t, "qbiCents": 0, "w2": 0, "ubia": 0, "sstb": False, "material": False, "sharing": [None, None, None]}
+            {"name": None, "id": t, "qbiCents": 0, "w2": 0, "ubia": 0, "sstb": False, "material": False, "sharing": [None, None, None]}
             for t in case["userTrades"]
         ]
     elif k1_trades and (src["active"] or src["c"] + src["f"] != 0):
         base = [{
-            "id": "schedule-c-and-f", "qbiCents": src["c"] + src["f"],
+            "name": "Schedule C and F", "id": "schedule-c-and-f", "qbiCents": src["c"] + src["f"],
             "w2": inp["w2"] if inp["w2"] > 0 else src["w2"], "ubia": inp["ubia"] if inp["ubia"] > 0 else src["ubia"],
             "sstb": inp["sstb"], "material": inp["material"], "sharing": [True, None, None],
         }]
@@ -78,7 +78,7 @@ def k1_qbi_expected(case: dict) -> dict:
     if linked_any and case["ebl"] > 0:
         warnings.append("PASS_THROUGH_K1_QBI_EXCESS_BUSINESS_LOSS")
     return {
-        "trades": None if trades is None else [[t["id"], t["qbiCents"], t["w2"], t["ubia"], t["sstb"], t["material"], *t["sharing"]] for t in trades],
+        "trades": None if trades is None else [[t["name"], t["id"], t["qbiCents"], t["w2"], t["ubia"], t["sstb"], t["material"], *t["sharing"]] for t in trades],
         "ptp": ptp,
         "warnings": warnings,
     }

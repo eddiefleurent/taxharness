@@ -420,16 +420,12 @@ describe("mutation oracle crash classification properties", () => {
       expect(loadReplayCapture(rowCountMismatch)).toBeNull();
       expect(() => assertCertifiedPayloadAlignment({ qdcg: [{}, {}] }, { qdcg: [{}] })).toThrow(/certified row count mismatch/);
 
-      const assertionOnly = path.join(root, "assertion-only.json");
+      const uncertifiedLeaf = path.join(root, "uncertified-leaf.json");
       writeFileSync(
-        assertionOnly,
+        uncertifiedLeaf,
         JSON.stringify({ payload: { qdcg: [{}], extraForms: { nonJointSpouse: [{}] } }, certified: { qdcg: [{}] } }),
       );
-      expect(loadReplayCapture(assertionOnly)).toEqual({
-        payload: { qdcg: [{}], extraForms: { nonJointSpouse: [{}] } },
-        certified: { qdcg: [{}] },
-        gapCases: [],
-      });
+      expect(loadReplayCapture(uncertifiedLeaf)).toBeNull();
 
       const relOracleDir = path.relative(process.cwd(), root);
       const resolved = resolveOracleCapturePaths(relOracleDir);
