@@ -22,6 +22,7 @@ import { dayOfYear, parseIsoDate } from "../move-dates.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import type { StateModule } from "../types.js";
+import { maHalfSeTaxAddbackCents, maRetirementContributionAddbackCents } from "./ma-disallowed-deductions.js";
 
 const PART_B_RATE = 50_000;
 const SURTAX_RATE = 40_000;
@@ -153,12 +154,18 @@ export const MA_STATE_MODULE: StateModule<"MA"> = {
         ? Math.min(MA_CAPLOSS_INT_DIV_LIMIT[status], -federal.combinedCapitalGainLossCents, nonTreasuryIntDivCents)
         : 0;
     const ssSubtractionCents = federal.socialSecurityTaxableCents ?? 0;
-    const primaryHalfSeAddbackCents = federal.primaryDeductibleHalfSeTaxCents ?? federal.deductibleHalfSeTaxCents ?? 0;
-    const spouseHalfSeAddbackCents = isJointSpouseReturn(input) ? (federal.spouseDeductibleHalfSeTaxCents ?? 0) : 0;
-    const halfSeTaxAddbackCents = Math.max(0, sumSafeCents([primaryHalfSeAddbackCents, spouseHalfSeAddbackCents]));
+    const halfSeTaxAddbackCents = maHalfSeTaxAddbackCents(input, federal);
+    const retirementAddbackCents = maRetirementContributionAddbackCents(federal);
     const ptetAddbackCents = ptetAddbackForStateCents(input, "MA", math);
     const maAgiCents = taxableAfter(
-      sumSafeCents([federal.agiCents, fedCapLossDeductionCents, halfSeTaxAddbackCents, ptetAddbackCents, muni.outOfStateMuniInterestCents]),
+      sumSafeCents([
+        federal.agiCents,
+        fedCapLossDeductionCents,
+        halfSeTaxAddbackCents,
+        retirementAddbackCents,
+        ptetAddbackCents,
+        muni.outOfStateMuniInterestCents,
+      ]),
       sumSafeCents([subtraction, ssSubtractionCents, maCapLossOffsetCents]),
     );
     const scheduleAComponents = resolveStateScheduleAComponents(input, federal.agiCents, math, federal);
@@ -255,6 +262,9 @@ export const MA_STATE_MODULE: StateModule<"MA"> = {
       ...(residentWarnings.length > 0 && { warnings: residentWarnings }),
       lines: stateLines([
         ...(ptetAddbackCents > 0 ? [["PTET-ADD", "Massachusetts PTET federal deduction add-back", ptetAddbackCents] as const] : []),
+        ...(retirementAddbackCents > 0
+          ? [["RET-ADD", "Massachusetts disallowed IRA and self-employed retirement deductions", retirementAddbackCents] as const]
+          : []),
         ...(muni.outOfStateMuniInterestCents > 0
           ? [["MUNI-ADD", "Massachusetts taxable out-of-state municipal bond interest", muni.outOfStateMuniInterestCents] as const]
           : []),
