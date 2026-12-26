@@ -14,7 +14,7 @@ function workbook(cell: string, corrupt?: string) {
   ] as const;
   return makeZip(
     parts.map(([name, xml]) => {
-      const content = new TextEncoder().encode(xml.replace(">", "> "));
+      const content = new TextEncoder().encode(name === corrupt ? xml.replaceAll(">", "> ") : xml);
       if (name === corrupt) content[xml.indexOf(">") + 1] = 255;
       return { name, content };
     }),
@@ -33,8 +33,16 @@ it.each(["0x10", "0b11", "0o77", "1e-999"])("rejects nondecimal or underflowing 
   await expect(readXlsx(workbook(`<c><v>${value}</v></c>`))).rejects.toThrow(/number/i);
 });
 
-it("checks sparse coordinates even for blank cells", async () => {
-  await expect(readXlsx(workbook('<c r="XFD1048576"/>'))).rejects.toThrow(/range/);
+it.each(["WE1", "A1048576", "XFD1048576"])("ignores formatted blanks at %s but rejects populated cells", async (ref) => {
+  const cell = `<c r="${ref}" s="1"`;
+  const result = await readXlsx(workbook(`<c r="A1"><v>42</v></c>${cell}/>`));
+  expect(result.sheets[0]?.rows).toEqual([[expect.objectContaining({ value: 42 })]]);
+  await expect(readXlsx(workbook(`${cell}><v>0</v></c>`))).rejects.toThrow(/range/);
+});
+
+it("ignores a trailing formatted row beyond the populated row limit", async () => {
+  const result = await readXlsx(workbook('<c><v>42</v></c></row><row r="1048576"><c r="A1048576" s="1"/>'));
+  expect(result.sheets[0]?.rows).toHaveLength(1);
 });
 
 it("keeps unknown XML entities literal", () => {

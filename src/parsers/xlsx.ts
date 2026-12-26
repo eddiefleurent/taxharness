@@ -4,6 +4,7 @@ import {
   createSharedStringCell,
   createWorkbookBudget,
   DateStyleTable,
+  MAX_COLS,
   MAX_ROWS,
   MAX_SHEETS,
   type Sheet,
@@ -14,7 +15,6 @@ import {
 import {
   attr,
   cellRef,
-  checkCellRange,
   createXmlDecoder,
   createXmlScanner,
   decodeXmlText,
@@ -142,6 +142,7 @@ async function scanWorksheetXmlStream(
   onRow: (rowIndex: number, row: Array<Cell | undefined>) => void,
 ): Promise<void> {
   const inlineRich = new RichTextCollector(workbookBudget.maxCellChars);
+  let rowCount = 0;
   let chargedRows = 0;
   let lastEmittedRow = -1;
   let currentRow: Array<Cell | undefined> = [];
@@ -159,10 +160,8 @@ async function scanWorksheetXmlStream(
   let vChunks = 0;
   let vText = "";
 
-  const touchRow = (row: number) => {
-    if (!Number.isInteger(row) || row < 0 || row >= MAX_ROWS) {
-      throw new WorkbookError("Spreadsheet cell is outside the supported range");
-    }
+  const touchRow = (row: number, col = 0) => {
+    if (row >= MAX_ROWS || col >= MAX_COLS) throw new WorkbookError("Spreadsheet cell is outside the supported range");
     if (rowBudget && row + 1 > chargedRows) {
       spendRows(rowBudget, row + 1 - chargedRows);
       chargedRows = row + 1;
@@ -186,7 +185,7 @@ async function scanWorksheetXmlStream(
   };
 
   const recordCell = (row: number, col: number, cell: Cell) => {
-    touchRow(row);
+    touchRow(row, col);
     if (++workbookBudget.cells > workbookBudget.maxCells) throw new WorkbookError("Spreadsheet exceeds the cell limit");
     if (cell.kind === "string") {
       if (cell.text.length > workbookBudget.maxCellChars) throw new WorkbookError("Spreadsheet cell exceeds the character limit");
@@ -237,7 +236,8 @@ async function scanWorksheetXmlStream(
         if (inRow) throw new WorkbookError("Malformed .xlsx XML: nested <row> element");
         const r = attr(attrs, "r");
         rowIndex = r ? Number(r) - 1 : rowIndex + 1;
-        touchRow(rowIndex);
+        if (!Number.isInteger(rowIndex) || rowIndex < 0 || rowIndex >= 1_048_576) throw new WorkbookError("Invalid .xlsx row");
+        touchRow(Math.max(rowCount++, rowIndex < MAX_ROWS ? rowIndex : 0));
         colIndex = -1;
         currentRow = [];
         if (!selfClosing) inRow = true;
@@ -245,7 +245,7 @@ async function scanWorksheetXmlStream(
         if (inCell) throw new WorkbookError("Malformed .xlsx XML: nested <c> element");
         const ref = attr(attrs, "r");
         const pos: [number, number] | undefined = ref ? cellRef(ref) : [rowIndex, colIndex + 1];
-        checkCellRange(pos);
+        if (!pos || pos[0] < 0) throw new WorkbookError("Invalid .xlsx cell reference");
         colIndex = pos[1];
         cellPos = pos;
         cellType = attr(attrs, "t") ?? "n";

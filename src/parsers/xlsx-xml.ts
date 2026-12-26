@@ -1,4 +1,4 @@
-import { MAX_CELL_CHARS, MAX_COLS, MAX_ROWS, WorkbookError } from "./workbook-core.js";
+import { MAX_CELL_CHARS, WorkbookError } from "./workbook-core.js";
 
 const XML_ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
 
@@ -370,11 +370,6 @@ export function createXmlDecoder() {
       throw new WorkbookError("Invalid UTF-8 in .xlsx XML");
     }
   };
-}
-
-export function checkCellRange(pos: [number, number] | undefined): asserts pos is [number, number] {
-  if (!pos) throw new WorkbookError("Invalid .xlsx cell reference");
-  if (pos[0] < 0 || pos[0] >= MAX_ROWS || pos[1] >= MAX_COLS) throw new WorkbookError("Spreadsheet cell is outside the supported range");
 }
 
 export function cellRef(ref: string): [number, number] | undefined {
