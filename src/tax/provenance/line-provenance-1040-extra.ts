@@ -5,6 +5,8 @@ import { form1040BalanceLines } from "../form-1040-balance.js";
 import type { TaxCalculationResult } from "../results.js";
 import {
   absentDocs,
+  addExcessDeferrals1z,
+  addTaxableDependentCare1z,
   type Ctx,
   finish,
   includedDivEntries,
@@ -18,7 +20,7 @@ import {
 import type { LineTrace } from "./line-provenance-trace.js";
 import type { LineProvenance } from "./line-provenance-types.js";
 
-export function addExcessClergyAllowance1z(
+function addExcessClergyAllowance1z(
   t: LineTrace,
   input: Ctx["input"],
   clergy: NonNullable<TaxCalculationResult["federal"]["clergyTax"]>,
@@ -66,6 +68,102 @@ export function addExcessClergyAllowance1z(
     facts,
     amountCents,
   );
+}
+
+function addForm4137Tips1z(
+  t: LineTrace,
+  form4137: NonNullable<TaxCalculationResult["federal"]["form4137"]>,
+  amountCents: number,
+): string | undefined {
+  if (amountCents === 0) return undefined;
+  const facts: string[] = [];
+  for (const o of form4137.owners) {
+    if (o.unreportedTipsIncomeCents === 0) continue;
+    const ownerLabel = o.owner === "spouse" ? "Spouse Form 4137" : "Form 4137";
+    facts.push(
+      t.fact(
+        `f4137.${o.owner}.cash`,
+        `${ownerLabel} cash tips`,
+        "input.form4137",
+        o.line1CashTipsReceivedCents,
+        "line 1 cash tips received",
+      ),
+    );
+    if (o.line2TipsReportedToEmployerCents > 0) {
+      facts.push(
+        t.fact(
+          `f4137.${o.owner}.reported`,
+          `${ownerLabel} reported tips`,
+          "input.form4137",
+          -o.line2TipsReportedToEmployerCents,
+          "line 2 tips reported to employer",
+        ),
+      );
+    }
+    const allocated = sumSafeCents([o.line4TotalTipsCents, -o.line3UnreportedTipsCents]);
+    if (allocated > 0) {
+      facts.push(
+        t.fact(`f4137.${o.owner}.allocated`, `${ownerLabel} allocated tips`, "input.form4137", allocated, "allocated tips added to line 4"),
+      );
+    }
+  }
+  return t.step(
+    "form-4137-tips",
+    "1040.1c.form-4137",
+    "Form 1040 line 1c; Form 4137 line 4; IRC §3101",
+    "Unreported tip income carried from Form 4137 line 4",
+    facts,
+    amountCents,
+  );
+}
+
+function addForm8919Wages1z(
+  t: LineTrace,
+  form8919: NonNullable<TaxCalculationResult["federal"]["form8919"]>,
+  amountCents: number,
+): string | undefined {
+  if (amountCents === 0) return undefined;
+  const facts: string[] = [];
+  form8919.entries.forEach((entry, index) => {
+    if (entry.totalWagesCents === 0) return;
+    const ownerPrefix = entry.owner === "spouse" ? "spouse, " : "";
+    facts.push(
+      t.fact(
+        `f8919.${index + 1}`,
+        `Form 8919 entry #${index + 1}`,
+        "input.form8919",
+        entry.totalWagesCents,
+        `${ownerPrefix}reason code ${entry.reasonCode} wages`,
+      ),
+    );
+  });
+  return t.step(
+    "form-8919-wages",
+    "1040.1g.form-8919",
+    "Form 1040 line 1g; Form 8919 line 6; IRC §3101",
+    "Uncollected social security and Medicare wages carried from Form 8919 line 6",
+    facts,
+    amountCents,
+  );
+}
+
+export function line1zExtraSteps(t: LineTrace, input: Ctx["input"], fed: Ctx["fed"]): Array<{ id: string; amountCents: number }> {
+  const careCents = fed.form2441?.taxableEmployerBenefitsCents ?? 0;
+  const tips4137Cents = fed.form4137?.unreportedTipsIncomeCents ?? 0;
+  const wages8919Cents = fed.form8919?.totalWagesCents ?? 0;
+  const excessDeferralsCents = fed.electiveDeferrals?.totalTaxableExcessAddBackCents ?? 0;
+  const clergyExcessCents = fed.clergyTax?.taxableExcessHousingAllowanceCents ?? 0;
+  const candidates: Array<[string | undefined, number]> = [
+    [fed.form4137 ? addForm4137Tips1z(t, fed.form4137, tips4137Cents) : undefined, tips4137Cents],
+    [fed.form2441 ? addTaxableDependentCare1z(t, input, fed.form2441, careCents) : undefined, careCents],
+    [fed.form8919 ? addForm8919Wages1z(t, fed.form8919, wages8919Cents) : undefined, wages8919Cents],
+    [fed.electiveDeferrals ? addExcessDeferrals1z(t, input, fed.electiveDeferrals, excessDeferralsCents) : undefined, excessDeferralsCents],
+    [
+      fed.clergyTax ? addExcessClergyAllowance1z(t, input, fed.clergyTax, clergyExcessCents, fed.roundingMode) : undefined,
+      clergyExcessCents,
+    ],
+  ];
+  return candidates.flatMap(([id, amountCents]) => (id !== undefined ? [{ id, amountCents }] : []));
 }
 
 export function additionalIncomeCents(fed: Ctx["fed"]): number {

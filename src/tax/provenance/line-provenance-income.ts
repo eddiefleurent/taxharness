@@ -3,11 +3,9 @@ import { form1040LineLabels, sumSafeCents } from "../core/index.js";
 import type { CapitalLot } from "../core/schemas.js";
 import { form1040DeductionLines } from "../obbb-deductions.js";
 import { chainedCapitalLots } from "../wash-sale-chains.js";
-import { addExcessClergyAllowance1z } from "./line-provenance-1040-extra.js";
+import { line1zExtraSteps } from "./line-provenance-1040-extra.js";
 import {
   absentDocs,
-  addExcessDeferrals1z,
-  addTaxableDependentCare1z,
   type Ctx,
   divDocFacts,
   finish,
@@ -27,10 +25,8 @@ export function line1z(ctx: Ctx): LineProvenance {
   const { input, fed } = ctx;
   const t = trace("1z", "Wages, salaries, tips (total of lines 1a-1h)");
   const w2 = w2DocFacts(t, "box 1 wages", includedW2Entries(input), (w) => w.box1WagesCents);
-  const careCents = fed.form2441?.taxableEmployerBenefitsCents ?? 0;
-  const excessDeferralsCents = fed.electiveDeferrals?.totalTaxableExcessAddBackCents ?? 0;
-  const clergyExcessCents = fed.clergyTax?.taxableExcessHousingAllowanceCents ?? 0;
-  const baseWagesCents = sumSafeCents([fed.wagesCents, -careCents, -excessDeferralsCents, -clergyExcessCents]);
+  const extras = line1zExtraSteps(t, input, fed);
+  const baseWagesCents = sumSafeCents([fed.wagesCents, ...extras.map((entry) => -entry.amountCents)]);
   const none = [
     ...absentDocs(t, "w2s", "Form W-2", w2),
     t.assume("no-w2g", "No Schedule 1 gambling winnings -> $0 in wages", "Gambling is on Schedule 1 line 8b, not line 1z", 0),
@@ -44,20 +40,13 @@ export function line1z(ctx: Ctx): LineProvenance {
     [...w2, ...none],
     baseWagesCents,
   );
-  const careStep = fed.form2441 ? addTaxableDependentCare1z(t, input, fed.form2441, careCents) : undefined;
-  const excessStep = fed.electiveDeferrals ? addExcessDeferrals1z(t, input, fed.electiveDeferrals, excessDeferralsCents) : undefined;
-  const clergyStep = fed.clergyTax ? addExcessClergyAllowance1z(t, input, fed.clergyTax, clergyExcessCents, fed.roundingMode) : undefined;
-  if (careStep !== undefined || excessStep !== undefined || clergyStep !== undefined) {
-    const terms: Array<{ id: string; amountCents: number }> = [{ id: wages, amountCents: baseWagesCents }];
-    if (careStep !== undefined) terms.push({ id: careStep, amountCents: careCents });
-    if (excessStep !== undefined) terms.push({ id: excessStep, amountCents: excessDeferralsCents });
-    if (clergyStep !== undefined) terms.push({ id: clergyStep, amountCents: clergyExcessCents });
+  if (extras.length > 0) {
     t.total(
       "total",
       "1040.1z.total",
       "Form 1040 line 1z (total of lines 1a-1h)",
-      "Line 1z totals line 1a wages and any line 1e taxable benefits or line 1h other earned income",
-      terms,
+      "Line 1z totals line 1a wages, line 1c unreported tips, line 1e taxable benefits, line 1g Form 8919 wages, and line 1h other earned income",
+      [{ id: wages, amountCents: baseWagesCents }, ...extras],
     );
   }
   return finish(ctx, t);

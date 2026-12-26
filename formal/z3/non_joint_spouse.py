@@ -11,7 +11,10 @@ CATEGORIES = (
     ("form1099Ints", "Form 1099-INT", None), ("form1099Divs", "Form 1099-DIV", None), ("form1099Necs", "Form 1099-NEC", TECH),
     ("form1099Miscs", "Form 1099-MISC", TECH), ("form1099Gs", "Form 1099-G", None), ("form1099Ks", "Form 1099-K", None),
     ("formW2Gs", "Form W-2G", None), ("ssa1099s", "SSA-1099", {"section": "review-group-ssa1099s"}), ("capitalLots", "capital lot", None),
-    ("scheduleK1", "Schedule K-1", TECH),
+    ("scheduleK1", "Schedule K-1", TECH), ("form1099SAs", "Form 1099-SA", TECH), ("form1099Qs", "Form 1099-Q", TECH),
+    ("form1098Es", "Form 1098-E", TECH), ("form4137", "Form 4137", TECH), ("form8919", "Form 8919", TECH),
+    ("scheduleF", "Schedule F", TECH), ("clergyTax", "Clergy housing allowance", TECH), ("form2106", "Form 2106", TECH),
+    ("foreignEarnedIncome", "Form 2555", TECH), ("foreignAssets", "foreign asset", TECH),
 )
 
 
@@ -46,8 +49,32 @@ def prove_non_joint_spouse(prove, expect_counterexample) -> None:
     ))])
 
 
+SINGULAR_KEYS = ("scheduleF", "clergyTax", "form2106")
+
+
 def _owned(rows, default="primary", key="owner"):
     return [BoolVal(row.get(key, default) == "spouse") for row in rows or []]
+
+
+def _form4137_flags(form):
+    if not form:
+        return []
+    flags = _owned(form.get("employers"))
+    tips = sum(form.get(k, 0) for k in ("cashTipsReceivedCents", "tipsReportedToEmployerCents", "tipsUnder20MonthlyCents", "allocatedTipsCents"))
+    if form.get("owner") == "spouse" and tips > 0:
+        flags.append(BoolVal(True))
+    return flags
+
+
+def _form8919_flags(form):
+    if not form:
+        return []
+    employers = form.get("employers")
+    rows = employers if employers else form.get("entries")
+    flags = _owned(rows)
+    if form.get("owner") == "spouse" and form.get("totalWagesCents") is not None and form.get("reasonCode") is not None:
+        flags.append(BoolVal(True))
+    return flags
 
 
 def non_joint_spouse_expected(case: dict) -> dict | None:
@@ -55,10 +82,15 @@ def non_joint_spouse_expected(case: dict) -> dict | None:
     if given.get("filingStatus") == "mfj" and not given.get("qualifyingSurvivingSpouse"):
         return None
     owner = given.get("scheduleCOwner", "primary")
-    rows = {key: _owned(given.get(key)) for key, _, _ in CATEGORIES}
+    rows = {key: _owned(given.get(key)) if isinstance(given.get(key), list) else [] for key, _, _ in CATEGORIES}
     rows["form1099Miscs"] = [flag for row in given.get("form1099Miscs", []) for flag in _owned([row], default=owner if row.get("subjectToSeTax") else "primary")]
     rows["ssa1099s"] = _owned(given.get("ssa1099s"), key="recipient")
     rows["scheduleK1"] = [*_owned(given.get("k1s")), *_owned(given.get("scheduleK1s"))]
+    rows["form4137"] = _form4137_flags(given.get("form4137"))
+    rows["form8919"] = _form8919_flags(given.get("form8919"))
+    for key in SINGULAR_KEYS:
+        rows[key] = [BoolVal((given.get(key) or {}).get("owner") == "spouse")]
+    rows["foreignAssets"] = _owned((given.get("foreignAssets") or {}).get("assets"))
     schedule_c = spouse_schedule_c(
         BoolVal(owner == "spouse"), IntVal(given.get("scheduleCNetProfitCents", 0)), IntVal(given.get("spouseScheduleCNetProfitCents", 0)),
         _owned(given.get("scheduleCBusinesses")),

@@ -2,7 +2,7 @@ import { nonJointSpouseWarnings } from "../../src/tax/non-joint-spouse-guards.ts
 
 const GROUPS = [
   "w2s", "scheduleCBusinesses", "form1099Ints", "form1099Divs", "form1099Necs", "form1099Miscs", "form1099Gs", "form1099Ks",
-  "formW2Gs", "ssa1099s", "capitalLots", "k1s", "scheduleK1s",
+  "formW2Gs", "ssa1099s", "capitalLots", "k1s", "scheduleK1s", "form1099SAs", "form1099Qs", "form1098Es",
 ];
 
 export function evalNonJointSpouse(c) {

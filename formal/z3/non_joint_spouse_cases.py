@@ -2,10 +2,22 @@
 
 from __future__ import annotations
 
-SPOUSE, PRIMARY = {"owner": "spouse"}, {"owner": "primary"}
+SPOUSE, PRIMARY, JOINT = {"owner": "spouse"}, {"owner": "primary"}, {"owner": "joint"}
 OWNED_GROUPS = (
-    "form1099Ints", "form1099Divs", "form1099Necs", "form1099Miscs", "form1099Gs", "form1099Ks", "formW2Gs", "capitalLots", "k1s", "scheduleK1s",
+    "form1099Ints", "form1099Divs", "form1099Necs", "form1099Miscs", "form1099Gs", "form1099Ks", "formW2Gs", "capitalLots",
+    "k1s", "scheduleK1s", "form1099SAs", "form1099Qs", "form1098Es", "foreignEarnedIncome",
 )
+SINGULAR_GROUPS = ("scheduleF", "clergyTax", "form2106")
+
+
+def _tips(owner="primary", cash=0, reported=0, under20=0, allocated=0):
+    return {
+        "owner": owner,
+        "cashTipsReceivedCents": cash,
+        "tipsReportedToEmployerCents": reported,
+        "tipsUnder20MonthlyCents": under20,
+        "allocatedTipsCents": allocated,
+    }
 
 
 def _case(excluded_w2_count=0, *, undefined=(), **given):
@@ -17,7 +29,7 @@ def non_joint_spouse_extra_cases():
     return {
         "nonJointSpouse": [
             _case(),
-            _case(undefined=["scheduleCBusinesses", "k1s", "scheduleK1s"]),
+            _case(undefined=["scheduleCBusinesses", "k1s", "scheduleK1s", "foreignEarnedIncome", "foreignAssets"]),
             _case(filingStatus="mfj", w2s=[SPOUSE], **interest),
             _case(filingStatus="mfj", qualifyingSurvivingSpouse=True, **interest),
             _case(filingStatus="mfs", **interest),
@@ -42,6 +54,27 @@ def non_joint_spouse_extra_cases():
             _case(ssa1099s=[{"recipient": "primary"}], **{group: [PRIMARY] for group in OWNED_GROUPS}),
             _case(ssa1099s=[{"recipient": "spouse"}], **{group: [SPOUSE] for group in OWNED_GROUPS}),
             _case(k1s=[SPOUSE], scheduleK1s=[SPOUSE]),
+            _case(form4137=_tips("spouse")),
+            _case(form4137=_tips("spouse", cash=1)),
+            _case(form4137=_tips("spouse", reported=1)),
+            _case(form4137=_tips("spouse", under20=1)),
+            _case(form4137=_tips("spouse", allocated=1)),
+            _case(form4137=_tips("primary", cash=1)),
+            _case(form4137={**_tips("spouse", cash=1), "employers": [PRIMARY, SPOUSE]}),
+            _case(form4137={**_tips("primary"), "employers": [SPOUSE, SPOUSE]}),
+            _case(form4137={**_tips("primary")}),
+            _case(form8919={"owner": "spouse", "totalWagesCents": 100, "reasonCode": "G"}),
+            _case(form8919={"owner": "spouse", "totalWagesCents": 100}),
+            _case(form8919={"owner": "spouse", "reasonCode": "G"}),
+            _case(form8919={"owner": "primary", "totalWagesCents": 100, "reasonCode": "G"}),
+            _case(form8919={"employers": [], "entries": [PRIMARY, SPOUSE]}),
+            _case(form8919={"employers": [PRIMARY], "entries": [SPOUSE]}),
+            _case(form8919={"owner": "spouse", "totalWagesCents": 0, "reasonCode": "A", "employers": [SPOUSE]}),
+            _case(form8919={}),
+            _case(foreignAssets={"assets": [PRIMARY, JOINT]}),
+            _case(foreignAssets={"assets": [PRIMARY, SPOUSE, JOINT, SPOUSE]}),
+            _case(foreignAssets={}),
+            *[_case(**{group: row}) for group in SINGULAR_GROUPS for row in (PRIMARY, SPOUSE, {})],
             *[_case(**{group: rows}) for group in OWNED_GROUPS for rows in ([PRIMARY, SPOUSE], [SPOUSE, SPOUSE], [PRIMARY, PRIMARY, SPOUSE, PRIMARY])],
         ]
     }
