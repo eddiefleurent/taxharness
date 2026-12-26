@@ -10,12 +10,10 @@ import { calculateQbiDeduction } from "../../src/tax/form-8995a.ts";
 import { qbiInputWithK1Trades } from "../../src/tax/k1-qbi.ts";
 import { nonItemizerCharitableDeductionCents, scheduleOneADeductionsCents } from "../../src/tax/obbb-deductions.ts";
 import { allocateCentsByBigIntWeights } from "../../src/tax/qbi-shared-deductions.ts";
-import { calculateScheduleA, limitNiitAllocableDeductions } from "../../src/tax/schedule-a.ts";
 import { expandScheduleK1s } from "../../src/tax/schedule-k1-routing.ts";
 import { runAstMutationChecks2 } from "./bun_sync_runner_ast_checks_2.js";
 import { runAstMutationChecks3 } from "./bun_sync_runner_ast_checks_3.js";
 import { runAstMutationChecks5 } from "./bun_sync_runner_ast_checks_5.js";
-import { runAstMutationChecks6 } from "./bun_sync_runner_ast_checks_6.js";
 import { runAstMutationChecks8 } from "./bun_sync_runner_ast_checks_8.js";
 import { runAstMutationChecks9 } from "./bun_sync_runner_ast_checks_9.js";
 import { runAstMutationChecks10 } from "./bun_sync_runner_ast_checks_10.js";
@@ -297,95 +295,9 @@ export function runAstMutationChecks(input) {
     assertEq(qbiIn.qbiTrades?.[0]?.name, "K-1 1", "k1QbiTrades fallback name");
   }
 
-  if ((ws.scheduleA ?? []).length > 0) {
-    const p25 = taxParamsFor(2025, "single");
-    const p26 = taxParamsFor(2026, "single");
-    const math = makeLineMath("cents");
-    const schBase = {
-      medicalExpensesCents: 0,
-      stateAndLocalTaxesCents: 0,
-      mortgageInterestCents: 0,
-      mortgageAverageBalanceCents: 0,
-      mortgageDebtPreDec2017: false,
-      charitableCashCents: 0,
-      charitableNonCashCents: 0,
-      casualtyLossCents: 0,
-      otherItemizedCents: 0,
-    };
-    const boatCase = (boatOrRv) =>
-      calculateScheduleA(
-        {
-          ...schBase,
-          secondHomeBoatOrRv: { interestCents: 500_000, averageBalanceCents: 10_000_000, ...boatOrRv },
-        },
-        10_000_000,
-        p25,
-        math,
-      ).mortgageInterestCents;
-    assertEq(
-      boatCase({ hasSleepingSpace: true, hasCookingFacilities: true, hasToiletFacilities: true, rentedDuringYear: false, rentalDays: 0, personalUseDays: 0 }),
-      500_000,
-      "boatOrRv not rented",
-    );
-    assertEq(
-      boatCase({ hasSleepingSpace: false, hasCookingFacilities: true, hasToiletFacilities: true, rentedDuringYear: false, rentalDays: 0, personalUseDays: 0 }),
-      0,
-      "boatOrRv missing sleeping",
-    );
-    assertEq(
-      boatCase({ hasSleepingSpace: true, hasCookingFacilities: true, hasToiletFacilities: true, rentedDuringYear: false, rentalDays: 1, personalUseDays: 0 }),
-      0,
-      "boatOrRv 1 rental day",
-    );
-    assertEq(
-      boatCase({ hasSleepingSpace: true, hasCookingFacilities: true, hasToiletFacilities: true, rentedDuringYear: true, rentalDays: 10, personalUseDays: 14 }),
-      0,
-      "boatOrRv 14 personal days boundary",
-    );
-    assertEq(
-      boatCase({ hasSleepingSpace: true, hasCookingFacilities: true, hasToiletFacilities: true, rentedDuringYear: false, rentalDays: 150, personalUseDays: 15 }),
-      0,
-      "boatOrRv 10% rental days exact tie",
-    );
-    assertEq(
-      boatCase({ hasSleepingSpace: true, hasCookingFacilities: true, hasToiletFacilities: true, rentedDuringYear: false, rentalDays: 149, personalUseDays: 15 }),
-      500_000,
-      "boatOrRv >14 and >10% qualifies",
-    );
-    const niit25 = limitNiitAllocableDeductions(100_000, 200_000, 150_000, p25, math);
-    assertEq(niit25.investmentInterestCents, 100_000, "limitNiitAllocableDeductions 2025 inv");
-    assertEq(niit25.niitAllocableStateTaxCents, 200_000, "limitNiitAllocableDeductions 2025 state");
-    const niit26Cap = limitNiitAllocableDeductions(100_000, 200_000, 150_000, p26, math);
-    assertEq(niit26Cap.investmentInterestCents, 50_000, "limitNiitAllocableDeductions 2026 inv");
-    assertEq(niit26Cap.niitAllocableStateTaxCents, 100_000, "limitNiitAllocableDeductions 2026 state");
-    const niit26One = limitNiitAllocableDeductions(1, 0, 0, p26, math);
-    assertEq(niit26One.investmentInterestCents, 0, "limitNiitAllocableDeductions 2026 allocable=1 allowed=0");
-    const niit26Zero = limitNiitAllocableDeductions(0, -100, 0, p26, math);
-    assertEq(niit26Zero.investmentInterestCents, 0, "limitNiitAllocableDeductions 2026 zero inv");
-    assertEq(niit26Zero.niitAllocableStateTaxCents, 0, "limitNiitAllocableDeductions 2026 zero state");
-    const niit26Under = limitNiitAllocableDeductions(100_000, 100_000, 300_000, p26, math);
-    assertEq(niit26Under.investmentInterestCents, 100_000, "limitNiitAllocableDeductions 2026 uncapped");
-    const niit26NegItem = limitNiitAllocableDeductions(100_000, 100_000, -50_000, p26, math);
-    assertEq(niit26NegItem.investmentInterestCents, 0, "limitNiitAllocableDeductions 2026 neg itemized");
-    const schSales = calculateScheduleA(
-      { ...schBase, stateAndLocalTaxesCents: 100_000, stateAndLocalGeneralSalesTaxCents: 200_000, niitAllocableStateTaxCents: 50_000 },
-      5_000_000,
-      p25,
-      math,
-    );
-    assertEq(schSales.niitAllocableStateTaxCents, 0, "scheduleA sales election niitAllocableStateTaxCents");
-    const schProp = calculateScheduleA(
-      { ...schBase, stateAndLocalTaxesCents: 100_000, realEstateTaxesCents: undefined, personalPropertyTaxesCents: undefined },
-      5_000_000,
-      p25,
-      math,
-    );
-    assertEq(schProp.saltCappedCents, 100_000, "scheduleA undefined realEstate/personalProperty");
-  }
   runAstMutationChecks2(input);
   runAstMutationChecks3(input);
   runAstMutationChecks5(input);
-  runAstMutationChecks6();
   runAstMutationChecks8();
   runAstMutationChecks9();
   runAstMutationChecks10();

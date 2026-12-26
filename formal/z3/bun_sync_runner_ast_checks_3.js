@@ -2,7 +2,6 @@ import { calculateReturnWithState } from "../../src/tax/core-engine.ts";
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
 import { taxParamsFor } from "../../src/tax/core/params.ts";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
-import { calculateAmendment } from "../../src/tax/form-1040x.ts";
 import { applyWashSaleRollover, priorDeferredWash } from "../../src/tax/wash-sale-rollover.ts";
 
 function assertEq(actual, expected, label) {
@@ -33,90 +32,6 @@ export function runAstMutationChecks3(input) {
     assertEq(prim17.federal.individualBreaks?.saversCredit?.spouseContributionBaseCents, 200_000, "savers age 17 primary leaves spouse");
     assertEq(sp17.federal.individualBreaks?.saversCredit?.spouseContributionBaseCents, 0, "savers age 17 spouse ineligible");
     assertEq(undefAges.federal.individualBreaks?.saversCredit?.primaryContributionBaseCents, 200_000, "savers undefined age eligible");
-  }
-
-  if ((extra.form1040x ?? []).length > 0) {
-    const baseInput = TaxReturnInputSchema.parse({ taxYear: 2025, filingStatus: "single" });
-    const baseCalc = calculateReturnWithState(baseInput);
-    const mkCalcRes = (overrides = {}) => ({
-      ...baseCalc,
-      federal: {
-        ...baseCalc.federal,
-        ...overrides,
-      },
-    });
-    const filedBase = {
-      lines: { "1": 0, "2": 0, "3": 0, "4a": 0, "4b": 0, "5": 0, "6": 0, "7": 0, "8": 0, "10": 0, "11": 0, "12": 0, "13": 0, "14": 0, "15": 0 },
-      states: [],
-      classes: [],
-      hasWarnings: false,
-      adoption: 0,
-      additionalChildTaxCreditCents: 0,
-      educationRefundableCreditCents: 0,
-      netPremiumTaxCreditCents: 0,
-    };
-    const raw = {
-      original: baseInput,
-      previouslyAdjusted: false,
-      paidCents: 0,
-      overpaymentCents: 0,
-      reason: "credits",
-      confirmed: true,
-    };
-    const rNone = calculateAmendment(baseInput, raw, () => mkCalcRes(), { ...filedBase, lines: { ...filedBase.lines, "1": 123_456 } });
-    assertEq(rNone.draft, true, "1040x draft=true");
-    assertEq(rNone.rows.find((r) => r.line === "1")?.originalCents, 123_456, "1040x uses filed when !previouslyAdjusted");
-    assertEq(rNone.refundableCredits.schedule8812, false, "1040x refCred none 8812");
-    assertEq(rNone.refundableCredits.form2439, false, "1040x refCred none 2439");
-    assertEq(rNone.refundableCredits.form4136, false, "1040x refCred none 4136");
-    assertEq(rNone.refundableCredits.form8863, false, "1040x refCred none 8863");
-    assertEq(rNone.refundableCredits.form8885, false, "1040x refCred none 8885");
-    assertEq(rNone.refundableCredits.form8962, false, "1040x refCred none 8962");
-    assertEq(rNone.refundableCredits.other, undefined, "1040x refCred none other");
-
-    const rBefore = calculateAmendment(baseInput, raw, () => mkCalcRes(), {
-      ...filedBase,
-      adoption: 1,
-      additionalChildTaxCreditCents: 1,
-      educationRefundableCreditCents: 1,
-      netPremiumTaxCreditCents: 1,
-    });
-    assertEq(rBefore.refundableCredits.schedule8812, true, "1040x refCred before 8812");
-    assertEq(rBefore.refundableCredits.form8863, true, "1040x refCred before 8863");
-    assertEq(rBefore.refundableCredits.form8962, true, "1040x refCred before 8962");
-    assertEq(rBefore.refundableCredits.other, "Form 8839", "1040x refCred before adoption");
-
-    const rAfter = calculateAmendment(
-      baseInput,
-      raw,
-      () =>
-        mkCalcRes({
-          additionalChildTaxCreditCents: 1,
-          educationRefundableCreditCents: 1,
-          netPremiumTaxCreditCents: 1,
-          individualBreaks: { adoptionCredit: { refundableCreditCents: 1 } },
-        }),
-      filedBase,
-    );
-    assertEq(rAfter.refundableCredits.schedule8812, true, "1040x refCred after 8812");
-    assertEq(rAfter.refundableCredits.form8863, true, "1040x refCred after 8863");
-    assertEq(rAfter.refundableCredits.form8962, true, "1040x refCred after 8962");
-    assertEq(rAfter.refundableCredits.other, "Form 8839", "1040x refCred after adoption");
-
-    const claimBefore = calculateAmendment(baseInput, raw, () => mkCalcRes(), { ...filedBase, irc1341CreditCents: 1 });
-    assertEq(claimBefore.refundableCredits.other, "IRC 1341", "1040x refCred before claim of right");
-    const claimAfter = calculateAmendment(baseInput, raw, () => mkCalcRes({ irc1341: { schedule3Line13zCreditCents: 1 } }), filedBase);
-    assertEq(claimAfter.refundableCredits.other, "IRC 1341", "1040x refCred after claim of right");
-
-    const settle = (roundingMode) => {
-      const original = TaxReturnInputSchema.parse({ taxYear: 2025, filingStatus: "single", roundingMode });
-      const amounts = { incomeTaxCents: 20_049, totalTaxCents: 20_049, totalWithheldCents: 10_050, estimatedPaymentsCents: 3_050, earnedIncomeCreditCents: 2_049, totalPaymentsCents: 16_199 };
-      return calculateAmendment(original, { ...raw, original, paidCents: 7_050, overpaymentCents: 1_049 }, () => mkCalcRes(amounts), filedBase).settlement;
-    };
-    const cents = settle("cents");
-    assertEq(["16", "17", "18", "19", "20", "21"].map((line) => cents[line]).join(","), "7050,23249,1049,22200,0,2151", "1040x cents settlement");
-    const dollars = settle("wholeDollar");
-    assertEq(["16", "17", "18", "19", "20", "21"].map((line) => dollars[line]).join(","), "7100,23400,1000,22400,0,2400", "1040x whole-dollar settlement");
   }
 
   if ((extra.washSaleRollover ?? []).length > 0) {

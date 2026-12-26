@@ -1,4 +1,3 @@
-import { calculateEducatorExpenses, calculateStudentLoanInterest } from "../../src/tax/core/individual-adjustments.ts";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
 import { schedule8812Exclusions, schedule8812UncollectedFicaAndRrtaCents } from "../../src/tax/dependent-credits-special.ts";
 import { calculateForm4952, investmentCapitalGains } from "../../src/tax/form-4952.ts";
@@ -39,37 +38,8 @@ export function runCoreCreditChecks(input, { math, p2025s, p2025mfj, p2025mfs })
     expectEq(schedule8812UncollectedFicaAndRrtaCents([], math).rrtaTier1TaxCents, 0, "sch8812Uncollected empty");
   }
 
-  // core/individual-adjustments.ts, form-8396.ts, schedule-r.ts
+  // form-8396.ts, schedule-r.ts
   if ((input.extraForms?.creditWaterfall?.length ?? 0) > 0) {
-    // individual-adjustments.ts
-    const edSingle = calculateEducatorExpenses(
-      { primaryEligibleEducator: true, primaryExpensesCents: 100_000, spouseEligibleEducator: true, spouseExpensesCents: 100_000 },
-      p2025s,
-      math,
-    );
-    expectEq(edSingle.primaryDeductionCents, 30_000, "educator single capped");
-    expectEq(edSingle.spouseDeductionCents, 0, "educator single ignores spouse");
-    const edInelig = calculateEducatorExpenses(
-      { primaryEligibleEducator: false, primaryExpensesCents: 10_000, spouseEligibleEducator: true, spouseExpensesCents: 10_000 },
-      p2025mfj,
-      math,
-    );
-    expectEq(edInelig.primaryDeductionCents, 0, "educator primary ineligible");
-    expectEq(edInelig.spouseDeductionCents, 10_000, "educator mfj spouse");
-    const sliMfs = calculateStudentLoanInterest({ interestPaidCents: 100_000, disqualified: false }, p2025mfs, 5_000_000, math);
-    expectEq(sliMfs.disallowedReason, "married_filing_separately", "sli mfs");
-    expectEq(sliMfs.phaseoutStartCents, 0, "sli mfs start=0");
-    expectEq(sliMfs.phaseoutEndCents, 0, "sli mfs end=0");
-    expectEq(sliMfs.phaseoutReductionCents, 0, "sli mfs red=0");
-    expectEq(sliMfs.deductionCents, 0, "sli mfs ded=0");
-    const sliDisq = calculateStudentLoanInterest({ interestPaidCents: 100_000, disqualified: true }, p2025s, 5_000_000, math);
-    expectEq(sliDisq.disallowedReason, "disqualified", "sli disqualified");
-    expectEq(sliDisq.phaseoutReductionCents, 0, "sli disq red=0");
-    expectEq(sliDisq.deductionCents, 0, "sli disq ded=0");
-    const sliFull = calculateStudentLoanInterest({ interestPaidCents: 500_000, disqualified: false }, p2025s, 20_000_000, math);
-    expectEq(sliFull.deductionCents, 0, "sli phased out to 0");
-    expectEq(sliFull.phaseoutReductionCents, 250_000, "sli capped at 2500");
-
     // form-8396.ts
     const f8396Zero = calculateForm8396CurrentYear({ mortgageInterestPaidCents: 0, certificateCreditRatePercent: 20, carryforwardFromThreeYearsAgoCents: 0, carryforwardFromTwoYearsAgoCents: 0, carryforwardFromOneYearAgoCents: 0 }, p2025s, math);
     expectEq(f8396Zero.rawCurrentYearCreditCents, 0, "f8396 zero interest");

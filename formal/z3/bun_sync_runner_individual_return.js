@@ -9,6 +9,13 @@ import { run as washIndex } from "./wash_index_sync.js";
 import { run as incomeRouting } from "./income_routing_sync.js";
 import { run as iraContributions } from "./ira_contributions_sync.js";
 import { run as specialAdjustments } from "./special_adjustments_sync.js";
+import { run as eicYearTables } from "./eic_year_tables_sync.js";
+import { run as traderElection } from "./trader_election_sync.js";
+import { run as studentRecords } from "./student_records_sync.js";
+import { run as amendedReturn } from "./amended_return_sync.js";
+import { run as surtaxLines } from "./surtax_lines_sync.js";
+import { run as individualLimits } from "./individual_limits_sync.js";
+import { run as itemizedLimits } from "./itemized_limits_sync.js";
 import { run as workplaceDeferrals } from "./workplace_deferrals_sync.js";
 import { run as centArithmetic } from "./money_sync.js";
 import { run as statutoryParams } from "./statutory_params_sync.js";
@@ -285,6 +292,13 @@ const EVALUATORS = {
   centArithmetic,
   statutoryParams,
   taxBrackets,
+  eicYearTables,
+  traderElection,
+  studentRecords,
+  amendedReturn,
+  surtaxLines,
+  individualLimits,
+  itemizedLimits,
 };
 
 export function runIndividualReturnSync(extraForms) {

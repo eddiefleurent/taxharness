@@ -203,10 +203,6 @@ export const EQUIVALENT_MUTANTS_AST: Readonly<Record<string, EquivalenceEntry>> 
     yearCoincidence("every shipped federal ordinary bracket table has 7 brackets, so brackets.at(-2) is always defined"),
   [`${SCHA}|limitNiitAllocableDeductions|if (allocableCents <= 0 || allowedCents >= allocableCents) {|<=-><#1`]:
     mathEntry("allocableCents >= 0 and allowedCents = Math.min(allocableCents, ...); when allocableCents == 0, allowedCents >= allocableCents is already true"),
-  [`${SCHA}|limitNiitAllocableDeductions|if (allocableCents <= 0 || allowedCents >= allocableCents) {|>=->>#1`]:
-    mathEntry("when allowedCents == allocableCents > 0, allocateProportionallyExact(allocableCents, [investment, stateTax]) returns [investment, stateTax] identically"),
-  [`${SCHA}|limitNiitAllocableDeductions|if (allocableCents <= 0 || allowedCents >= allocableCents) {|||->&&#1`]:
-    mathEntry("allowedCents <= allocableCents always; when allocableCents > 0 and allowedCents == allocableCents, falling through to allocateProportionallyExact returns [investment, stateTax] identically"),
   [`${SCHA}|limitNiitAllocableDeductions|const [allowedInvestment = 0, allowedStateTax = 0] = allocateProportionallyExact(allowedCents, [investment, stateTax], roundRational);|0->1#1`]:
     mathEntry("allocateProportionallyExact always returns a 2-element array of defined integers, so destructuring defaults are unreachable"),
   [`${SCHA}|limitNiitAllocableDeductions|const [allowedInvestment = 0, allowedStateTax = 0] = allocateProportionallyExact(allowedCents, [investment, stateTax], roundRational);|0->1#2`]:

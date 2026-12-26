@@ -1,162 +1,16 @@
 import { calculateForm8962 } from "../../src/tax/core/form-8962.ts";
-import { EIC_YEAR_PARAMS } from "../../src/tax/core/eic-params.ts";
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
 import { taxParamsFor } from "../../src/tax/core/params.ts";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
 import { disabilityPensionEarnedIncomeCents, disabilityPensionReview } from "../../src/tax/disability-retirement.ts";
-import { calculateFederalIncomeSources } from "../../src/tax/federal-income-sources.ts";
-import { calculateFederalOtherTaxes, calculateNetInvestmentIncomeTax } from "../../src/tax/federal-other-taxes.ts";
 import { calculateForm461 } from "../../src/tax/form-461.ts";
-import { calculateSaversCredit, saversCreditWarnings } from "../../src/tax/individual-credits.ts";
 import { nonJointSpouseWarnings } from "../../src/tax/non-joint-spouse-guards.ts";
 import { coordinateSchedule8812WorksheetB } from "../../src/tax/schedule-8812-worksheet-b.ts";
-import { evaluateTraderMtm } from "../../src/tax/trader-mtm.ts";
 
 function assertEq(actual, expected, label) {
   if (actual !== expected) {
     throw new RangeError(`${label}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
   }
-}
-
-function assertJson(actual, expected, label) {
-  const actualJson = JSON.stringify(actual);
-  const expectedJson = JSON.stringify(expected);
-  if (actualJson !== expectedJson) {
-    throw new RangeError(`${label}: expected ${expectedJson}, got ${actualJson}`);
-  }
-}
-
-function federalOtherTaxesChecks() {
-  const input = TaxReturnInputSchema.parse({ taxYear: 2025, filingStatus: "single" });
-  const params = taxParamsFor(2025, "single");
-  const math = makeLineMath("cents");
-  const sources = calculateFederalIncomeSources(input, params, math);
-  const values = {
-    agiCents: 0,
-    scheduleEOrdinaryIncomeCents: 0,
-    totalIncomeCents: 0,
-    form1116Gross: { grossIncomeCents: 0, businessDeductionsCents: 0, netOnlySources: [] },
-    deductionCents: 0,
-    taxableIncomeBeforeFloorCents: 0,
-    obbbDeductions: undefined,
-    capitalGainRates: {
-      netCapitalGainCents: 0,
-      unrecapturedSection1250GainCents: 0,
-      rate28GainCents: 0,
-      scheduleDLine10Cents: 0,
-    },
-    incomeTaxCents: 0,
-  };
-  const base = calculateFederalOtherTaxes(input, params, math, sources, values);
-  assertEq(
-    Object.keys(base.otherTaxesSection).sort().join(","),
-    "additionalMedicareSeTaxCents,additionalMedicareTaxCents,additionalMedicareWageAndRrtaTaxCents,additionalMedicareWithheldCents,foreignTaxCreditCarryforwardOutCents,foreignTaxCreditCents,niitCents,niitMagiCents,otherTaxesCents,uncollectedFicaTaxCents",
-    "federalOtherTaxes base other section keys",
-  );
-  assertEq(base.netInvestmentIncomeCents, 0, "federalOtherTaxes base niit base");
-  assertEq(base.amtRegularTaxAfterForeignCreditCents, 0, "federalOtherTaxes preScheduleJ fallback");
-
-  const niitValues = {
-    taxableInterestCents: 0,
-    ordinaryDividendsCents: 0,
-    allowableCapitalGainLossCents: 0,
-    scheduleEOrdinaryIncomeCents: 0,
-    agiCents: 0,
-  };
-  const k1Input = {
-    ...input,
-    k1s: [
-      {
-        tradingFinancialInstrumentsOrCommodities: false,
-        nonpassiveIncomeCents: 100_000,
-        nonpassiveLossCents: 0,
-        section179Cents: 0,
-        nonpassiveSection1231GainCents: 0,
-      },
-    ],
-  };
-  const k1Niit = calculateNetInvestmentIncomeTax(k1Input, params, math, niitValues);
-  assertEq(k1Niit.nonPassiveK1AdjustmentCents, -100_000, "netInvestment k1 nonpassive adjustment");
-  const mtmNiit = calculateNetInvestmentIncomeTax(input, params, math, {
-    ...niitValues,
-    traderMtm: { netOrdinaryGainLossCents: 5000 },
-  });
-  assertEq(mtmNiit.otherInvestmentIncomeCents, 5000, "netInvestment trader mtm fallback");
-  const mtmSources = { ...sources, traderMtm: { netOrdinaryGainLossCents: 5000 } };
-  const mtmOther = calculateFederalOtherTaxes(input, params, math, mtmSources, values);
-  assertEq(mtmOther.netInvestmentIncomeCents, 5000, "federalOtherTaxes trader mtm fallback");
-
-  const threshold = params.federal.additionalMedicareThresholdCents;
-  const nearThresholdSources = { ...sources, seNetEarningsCents: threshold + 55 };
-  const nearThreshold = calculateFederalOtherTaxes(input, params, math, nearThresholdSources, values);
-  assertEq(nearThreshold.additionalMedicareTaxCents, 0, "federalOtherTaxes missing forms stays out of extra branch");
-
-  const tipsInput = {
-    ...input,
-    form4137: {
-      owner: "primary",
-      employerName: "Tips Co",
-      cashTipsReceivedCents: 1,
-      tipsReportedToEmployerCents: 0,
-      tipsUnder20MonthlyCents: 0,
-      allocatedTipsCents: 0,
-    },
-  };
-  const tipsBranch = calculateFederalOtherTaxes(tipsInput, params, math, nearThresholdSources, values);
-  assertEq(tipsBranch.additionalMedicareTaxCents, 1, "federalOtherTaxes extra tips branch");
-  const overThresholdW2 = {
-    id: "w2",
-    owner: "primary",
-    employer: "Wage Co",
-    box1WagesCents: threshold + 1000,
-    box2FedWithheldCents: 0,
-    box3SsWagesCents: 0,
-    box7SocialSecurityTipsCents: 0,
-    socialSecurityTaxWithheldCents: 0,
-    box5MedicareWagesCents: threshold + 1000,
-    box6MedicareWithheldCents: 0,
-    state: "NC",
-    box16StateWagesCents: 0,
-    box17StateWithheldCents: 0,
-  };
-  const wageBranchInput = { ...tipsInput, w2s: [overThresholdW2] };
-  const wageBranch = calculateFederalOtherTaxes(wageBranchInput, params, math, { ...sources, seNetEarningsCents: 5 }, values);
-  assertEq(wageBranch.additionalMedicareWageTaxCents, 9, "federalOtherTaxes extra tips wage tax");
-  assertEq(wageBranch.additionalMedicareSeTaxCents, 0, "federalOtherTaxes extra tips se tax");
-  assertEq(wageBranch.otherTaxesSection.additionalMedicareWageAndRrtaTaxCents, 9, "federalOtherTaxes disclosed wage tax");
-  const rrtaW2 = { ...overThresholdW2, rrtaCompensationCents: threshold + 2000 };
-  const rrtaBranch = calculateFederalOtherTaxes({ ...input, w2s: [rrtaW2] }, params, math, { ...sources, seNetEarningsCents: 0 }, values);
-  assertEq(rrtaBranch.otherTaxesSection.additionalMedicareWageAndRrtaTaxCents, 27, "federalOtherTaxes disclosed wage and rrta tax");
-  const wageBranchRounded = calculateFederalOtherTaxes(wageBranchInput, params, math, { ...sources, seNetEarningsCents: 56 }, values);
-  assertEq(wageBranchRounded.additionalMedicareSeTaxCents, 1, "federalOtherTaxes extra tips se rounding");
-  const belowThresholdW2 = { ...overThresholdW2, box1WagesCents: 1000, box5MedicareWagesCents: 1000 };
-  const seBranchInput = { ...tipsInput, w2s: [belowThresholdW2] };
-  const seBranch = calculateFederalOtherTaxes(seBranchInput, params, math, { ...nearThresholdSources, seNetEarningsCents: threshold + 5000 }, values);
-  assertEq(seBranch.additionalMedicareSeTaxCents > 0, true, "federalOtherTaxes extra tips se branch positive");
-
-  const spouseW2 = {
-    id: "sw2",
-    owner: "spouse",
-    employer: "Spouse Co",
-    box1WagesCents: 1000,
-    box2FedWithheldCents: 0,
-    box3SsWagesCents: 0,
-    box7SocialSecurityTipsCents: 0,
-    socialSecurityTaxWithheldCents: 0,
-    box5MedicareWagesCents: 0,
-    box6MedicareWithheldCents: 0,
-    box12: [{ code: "A", amountCents: 500 }],
-    state: "NC",
-    box16StateWagesCents: 0,
-    box17StateWithheldCents: 0,
-  };
-  const spouseW2Input = { ...input, w2s: [spouseW2] };
-  const spouseW2Out = calculateFederalOtherTaxes(spouseW2Input, params, math, sources, values);
-  assertEq(spouseW2Out.otherTaxesSection.uncollectedFicaTaxCents, 0, "federalOtherTaxes excludes spouse w2 fica");
-
-  const generalInput = { ...input, foreignGeneralIncomeCents: 0, foreignGeneralTaxPaidCents: 0 };
-  const generalOut = calculateFederalOtherTaxes(generalInput, params, math, sources, values);
-  assertEq(generalOut.form1116General.worldwideTaxableIncomeCents, 0, "federalOtherTaxes senior deduction zero");
 }
 
 function simpleModuleChecks() {
@@ -207,33 +61,6 @@ function simpleModuleChecks() {
   assertEq(disabilityPensionReview({ form1099Rs: [disabilityReviewRow] }).code, "DISABILITY_PENSION_REVIEW", "disability review implicit mfj");
   assertEq(disabilityPensionReview({ taxYear: 2025, form1099Rs: [disabilityReviewRow] }).code, "DISABILITY_PENSION_REVIEW", "disability review implicit mfj with year");
   assertEq(disabilityPensionReview({ taxYear: 2025, filingStatus: "single", form1099Rs: [disabilityReviewRow] }), undefined, "disability review single excludes spouse");
-
-  const saversInput = {
-    primary: {
-      contributionsCents: 1000,
-      distributionsCents: 0,
-      ineligible: false,
-      ableDesignatedBeneficiary: true,
-      ableContributionsCents: 1000,
-      ableToWorkEarnedIncomeCents: 0,
-      ableEmployerPlanParticipant: false,
-    },
-  };
-  const savers = calculateSaversCredit(saversInput, params, 20_000, 10_000, math);
-  assertEq(savers.primaryAbleCapCents > 0, true, "savers able default jurisdiction cap");
-  assertEq(saversCreditWarnings(undefined).length, 0, "savers warnings undefined");
-  const baseSavers = {
-    agiCents: 0,
-    ratePercent: 0,
-    primaryContributionBaseCents: 0,
-    spouseContributionBaseCents: 0,
-    contributionBaseCents: 0,
-    tentativeCreditCents: 0,
-    taxLimitCents: 0,
-    creditCents: 0,
-  };
-  assertEq(saversCreditWarnings(baseSavers).length, 0, "savers warnings zero excess");
-  assertEq(saversCreditWarnings({ ...baseSavers, primaryAbleExcessCents: 1 }).length, 1, "savers warnings one excess");
 
   const f8962Input = {
     familySize: 1,
@@ -287,49 +114,6 @@ function simpleModuleChecks() {
   assertEq("creditLimitWorksheetBCents" in wsResult.coordinatedDependentCreditInputs, false, "schedule8812 absent form5695 keeps inputs");
 }
 
-function addedTargetChecks() {
-  assertJson(EIC_YEAR_PARAMS[2025].earnedIncomeAmountCents, [849_000, 1_273_000, 1_788_000, 1_788_000], "eic params earned");
-  assertJson(EIC_YEAR_PARAMS[2025].maxCreditCents, [64_900, 432_800, 715_200, 804_600], "eic params max credit");
-  const math = makeLineMath("cents");
-  const plainLot = { id: "p", description: "Plain", isMarkToMarket: false, proceedsCents: 100, costBasisCents: 50 };
-  const mtmLot = (over = {}) => ({
-    id: "m",
-    description: "MTM",
-    dateAcquired: "2025-01-01",
-    dateSold: "2025-01-02",
-    isMarkToMarket: true,
-    proceedsCents: 500,
-    costBasisCents: 200,
-    ...over,
-  });
-  const plain = evaluateTraderMtm([plainLot], undefined, math);
-  assertEq(plain.result, undefined, "traderMtm plain result undefined");
-  assertEq(plain.nonMtmLots.length, 1, "traderMtm plain non mtm length");
-  const elected = evaluateTraderMtm([mtmLot()], undefined, math);
-  assertEq(elected.result.hasSection475Election, true, "traderMtm one mtm election flag");
-  assertEq(elected.result.entries.length, 1, "traderMtm one mtm entries");
-  assertEq(elected.result.netOrdinaryGainLossCents, 300, "traderMtm one mtm gain");
-  const explicitElection = evaluateTraderMtm([plainLot], { hasSection475Election: true }, math);
-  assertEq(explicitElection.result.hasSection475Election, true, "traderMtm explicit election");
-  assertEq(explicitElection.result.entries.length, 0, "traderMtm explicit election no entries");
-  assertEq(explicitElection.nonMtmLots.length, 1, "traderMtm explicit election non mtm lots");
-  const noDates = evaluateTraderMtm([mtmLot({ dateAcquired: undefined, dateSold: undefined })], undefined, math);
-  assertEq("dateAcquired" in noDates.result.entries[0], false, "traderMtm missing acquired date key");
-  assertEq("dateSold" in noDates.result.entries[0], false, "traderMtm missing sold date key");
-  const adjustments = evaluateTraderMtm([plainLot], {
-    hasSection475Election: true,
-    electionDate: undefined,
-    adjustments: [{ description: "Adj", proceedsCents: 300, costBasisCents: 100 }],
-  }, math);
-  assertEq("electionDate" in adjustments.result, false, "traderMtm missing election date key");
-  assertEq("id" in adjustments.result.entries[0], false, "traderMtm missing adjustment id key");
-  assertEq("dateAcquired" in adjustments.result.entries[0], false, "traderMtm missing adjustment acquired key");
-  assertEq("dateSold" in adjustments.result.entries[0], false, "traderMtm missing adjustment sold key");
-  assertEq(adjustments.result.entries[0].ordinaryGainLossCents, 200, "traderMtm adjustment gain");
-}
-
 export function runAstMutationChecks5() {
-  federalOtherTaxesChecks();
   simpleModuleChecks();
-  addedTargetChecks();
 }

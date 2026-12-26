@@ -60,7 +60,7 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
   },
   { rel: "src/tax/form-8995a.ts", slice: ["qbi", "extraForms.qbiMulti"] },
   { rel: "src/tax/qbi-shared-deductions.ts", slice: ["extraForms.qbiMulti"] },
-  { rel: "src/tax/core/social-security.ts", slice: ["extraForms.socialSecurity"] },
+  { rel: "src/tax/core/social-security.ts", slice: ["extraForms.individualLimits", "extraForms.socialSecurity"] },
   { rel: "src/tax/brackets.ts", slice: ["extraForms.taxBrackets", "qdcg", "scheduleDWorksheet"] },
   {
     rel: "src/tax/core/self-employment.ts",
@@ -139,7 +139,7 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
   },
   {
     rel: "src/tax/form-1040x.ts",
-    slice: ["extraForms.form1040x"],
+    slice: ["extraForms.amendedReturn", "extraForms.form1040x"],
     excludeFunctions: {
       indexStateLines: "state-line diffing metadata helper outside federal Form 1040-X Z3 scope",
       diffStateLines: "state-line diffing metadata helper outside federal Form 1040-X Z3 scope",
@@ -223,15 +223,15 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
   },
   {
     rel: "src/tax/schedule-a.ts",
-    slice: ["worksheets.scheduleA"],
+    slice: ["extraForms.itemizedLimits", "worksheets.scheduleA"],
     excludeFunctions: {
       hasEnteredScheduleAEntries: "UI/form entry presence predicate (no tax math)",
       scheduleAWarnings: NON_COMPUTATIONAL_WARNINGS,
     },
   },
   { rel: "src/tax/additional-medicare.ts", slice: ["extraForms.form8959"] },
-  { rel: "src/tax/federal-other-taxes.ts", slice: ["extraForms.form8960"] },
-  { rel: "src/tax/individual-credits.ts", slice: ["extraForms.form8880", "extraForms.form8839"] },
+  { rel: "src/tax/federal-other-taxes.ts", slice: ["extraForms.surtaxLines", "extraForms.form8960"] },
+  { rel: "src/tax/individual-credits.ts", slice: ["extraForms.individualLimits", "extraForms.form8880", "extraForms.form8839"] },
   {
     rel: "src/tax/core/form-8962.ts",
     slice: ["extraForms.form8962"],
@@ -254,13 +254,13 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
     rel: "src/tax/core/params.ts",
     slice: ["extraForms.statutoryParams", "worksheets.hsa", "worksheets.dependent", "worksheets.se", "extraForms.form1116Baskets", "extraForms.socialSecurity"],
   },
-  { rel: "src/tax/core/individual-adjustments.ts", slice: ["extraForms.creditWaterfall"] },
+  { rel: "src/tax/core/individual-adjustments.ts", slice: ["extraForms.individualLimits", "extraForms.creditWaterfall"] },
   { rel: "src/tax/core/form-2441.ts", slice: ["extraForms.form2441"] },
   { rel: "src/tax/dependent-credits-special.ts", slice: ["worksheets.dependent"] },
   { rel: "src/tax/form-4952.ts", slice: ["extraForms.form8960"] },
   { rel: "src/tax/form-8396.ts", slice: ["extraForms.creditWaterfall"] },
   { rel: "src/tax/schedule-r.ts", slice: ["extraForms.creditWaterfall"] },
-  { rel: "src/tax/form-8863-merge.ts", slice: ["extraForms.form8863Merge"] },
+  { rel: "src/tax/form-8863-merge.ts", slice: ["extraForms.studentRecords", "extraForms.form8863Merge"] },
   { rel: "src/tax/disability-retirement.ts", slice: ["extraForms.disabilityRetirement"] },
   { rel: "src/tax/form-8949-allocation.ts", slice: ["extraForms.form8949Allocation"] },
   { rel: "src/tax/form-8949-boxes.ts", slice: ["extraForms.form8949Allocation"] },
@@ -268,8 +268,8 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
   { rel: "src/tax/form-1116-vintages.ts", slice: ["extraForms.form1116Baskets"] },
   { rel: "src/tax/form-461.ts", slice: ["extraForms.form461"] },
   { rel: "src/tax/form-8824-section121.ts", slice: [] },
-  { rel: "src/tax/trader-mtm.ts", slice: [] },
-  { rel: "src/tax/core/eic-params.ts", slice: ["extraForms.eic"] },
+  { rel: "src/tax/trader-mtm.ts", slice: ["extraForms.traderElection"] },
+  { rel: "src/tax/core/eic-params.ts", slice: ["extraForms.eicYearTables", "extraForms.eic"] },
   { rel: "src/tax/schedule-8812-worksheet-b.ts", slice: ["extraForms.schedule8812WorksheetB"] },
   {
     rel: "src/tax/se-benefits-businesses.ts",

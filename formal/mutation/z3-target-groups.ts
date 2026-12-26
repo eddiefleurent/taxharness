@@ -134,6 +134,15 @@ export const INDIVIDUAL_RETURN_SYNC_TARGETS = [
   "src/tax/brackets.ts",
   "src/tax/core/money.ts",
   "src/tax/core/params.ts",
+  "src/tax/core/eic-params.ts",
+  "src/tax/core/individual-adjustments.ts",
+  "src/tax/core/social-security.ts",
+  "src/tax/federal-other-taxes.ts",
+  "src/tax/form-1040x.ts",
+  "src/tax/form-8863-merge.ts",
+  "src/tax/individual-credits.ts",
+  "src/tax/schedule-a.ts",
+  "src/tax/trader-mtm.ts",
 ] as const;
 
 export const FORM_5329_TARGETS = [

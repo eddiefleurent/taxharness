@@ -1,9 +1,7 @@
-import { EIC_FILING_STATUS_RULES, EIC_YEAR_PARAMS } from "../../src/tax/core/eic-params.ts";
 import { calculateForm8863 } from "../../src/tax/core/form-8863.ts";
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
 import { taxParamsFor } from "../../src/tax/core/params.ts";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
-import { calculateSocialSecurityBenefits } from "../../src/tax/core/social-security.ts";
 import { calculateForm7203 } from "../../src/tax/form-7203.ts";
 import { calculateForm8396CurrentYear, finalizeForm8396Credit } from "../../src/tax/form-8396.ts";
 import { allocateCentsByBigIntWeights } from "../../src/tax/qbi-shared-deductions.ts";
@@ -13,53 +11,6 @@ function assertEq(actual, expected, label) {
   if (actual !== expected) {
     throw new RangeError(`${label}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
   }
-}
-
-function eicParamsChecks() {
-  assertEq(EIC_FILING_STATUS_RULES.single.jointThresholds, false, "eic single jointThresholds");
-  assertEq(EIC_FILING_STATUS_RULES.hoh.jointThresholds, false, "eic hoh jointThresholds");
-  assertEq(EIC_FILING_STATUS_RULES.mfj.jointThresholds, true, "eic mfj jointThresholds");
-  assertEq(EIC_FILING_STATUS_RULES.mfs.jointThresholds, false, "eic mfs jointThresholds");
-
-  const earnedByYear = [
-    [2023, [784_000, 1_175_000, 1_651_000, 1_651_000]],
-    [2024, [826_000, 1_239_000, 1_740_000, 1_740_000]],
-    [2026, [868_000, 1_302_000, 1_829_000, 1_829_000]],
-  ];
-  for (const [year, expected] of earnedByYear) {
-    const got = EIC_YEAR_PARAMS[year].earnedIncomeAmountCents;
-    for (let i = 0; i < 4; i++) {
-      assertEq(got[i], expected[i], `eic ${year} earnedIncomeAmountCents[${i}]`);
-    }
-  }
-}
-
-function socialSecurityChecks() {
-  const math = makeLineMath("cents");
-  const ssa = (filingStatus, magi, box5, mfsLivedApartAllYear) =>
-    calculateSocialSecurityBenefits(
-      {
-        taxYear: 2025,
-        filingStatus,
-        qualifyingSurvivingSpouse: false,
-        mfsLivedApartAllYear,
-        ssa1099s: [{ id: "s1", recipient: "primary", box5NetBenefitsCents: box5, box6FederalTaxWithheldCents: 0 }],
-      },
-      magi,
-      0,
-      math,
-    );
-
-  assertEq(ssa("single", 2_400_004, 2_000_000).taxableCents, 450_003, "ssa single adjustedBase boundary");
-  assertEq(ssa("hoh", 1_500_001, 2_000_000).taxableCents, 1, "ssa hoh base boundary");
-  assertEq(ssa("hoh", 2_400_004, 2_000_000).taxableCents, 450_003, "ssa hoh adjustedBase boundary");
-  assertEq(ssa("hoh", 1_000_000, 2_000_000, true).warnings.length, 0, "ssa hoh isMfs false");
-  assertEq(ssa("hoh", 1_000_000, 2_000_000, undefined).warnings.length, 0, "ssa hoh no mfs warning");
-  assertEq(ssa("mfj", 3_400_004, 2_000_000).taxableCents, 600_003, "ssa mfj adjustedBase boundary");
-  assertEq(ssa("mfj", 1_000_000, 2_000_000, undefined).warnings.length, 0, "ssa mfj no mfs warning");
-  assertEq(ssa("mfs", 0, 8, false).taxableCents, 3, "ssa mfs base/adjustedBase 0 boundary");
-  assertEq(ssa("mfs", 1_500_001, 2_000_000, true).taxableCents, 1, "ssa mfs livedApart base boundary");
-  assertEq(ssa("mfs", 2_400_004, 2_000_000, true).taxableCents, 450_003, "ssa mfs livedApart adjustedBase boundary");
 }
 
 function form7203Checks() {
@@ -145,8 +96,6 @@ function qbiChecks() {
 }
 
 export function runAstMutationChecks10() {
-  eicParamsChecks();
-  socialSecurityChecks();
   form7203Checks();
   form8863And8396AndScheduleRChecks();
   qbiChecks();
