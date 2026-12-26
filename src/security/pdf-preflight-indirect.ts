@@ -312,6 +312,7 @@ export function validateObjectRevisions(
   const boundaries = [...sections].sort((a, b) => a - b);
   const seen = new Map<number, number>();
   const repeated = new Set<number>();
+  let insideObject = false;
   let range = 0;
   let revision = 0;
   let count = 0;
@@ -326,7 +327,16 @@ export function validateObjectRevisions(
       i += 2;
       continue;
     }
-    if (bytes[i] === LPAREN || bytes[i] === LT) {
+    if (
+      insideObject &&
+      (isSpace(bytes[i - 1]) || (isDelimiter(bytes[i - 1]) && bytes[i - 1] !== SLASH)) &&
+      matchesWord(bytes, i, bytes.length, ENDOBJ_WORD)
+    ) {
+      insideObject = false;
+      i += ENDOBJ_WORD.length;
+      continue;
+    }
+    if (insideObject && (bytes[i] === LPAREN || bytes[i] === LT)) {
       i = bytes[i] === LPAREN ? skipLiteral(bytes, i, bytes.length) : skipHex(bytes, i, bytes.length);
       if (i < 0) reject();
       continue;
@@ -354,6 +364,7 @@ export function validateObjectRevisions(
     }
     seen.set(number, revision);
     if (live.get(number) === i) repeated.delete(number);
+    insideObject = true;
     i = header.afterObj;
   }
   if (repeated.size) reject();

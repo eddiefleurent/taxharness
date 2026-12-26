@@ -9,7 +9,7 @@ const stream = (body: string, dict = "") => `<< ${dict} /Length ${body.length} >
 const row = (offset: number) => `${String(offset).padStart(10, "0")} 00000 n \n`;
 const form = "/Type /XObject /Subtype /Form /BBox [0 0 10 10]";
 const xobjects = "/XObject << /F 5 0 R >>";
-function fixture(resources: string, extra: string, body: string, dict: string, duplicate = false) {
+function fixture(resources: string, extra: string, body: string, dict: string, duplicate = false, stray = false) {
   let pdf = "%PDF-1.7\n";
   let rows = "";
   const objects = [
@@ -24,34 +24,39 @@ function fixture(resources: string, extra: string, body: string, dict: string, d
     rows += row(pdf.length);
     pdf += `${i + 1} 0 obj\n${value}\nendobj\n`;
   }
-  if (duplicate) pdf += `4 0 obj\n${stream("q Q")}\nendobj\n`;
+  if (duplicate) pdf += `${stray ? "(stray\n" : ""}4 0 obj\n${stream("q Q")}\nendobj\n${stray ? ")\n" : ""}`;
   const prev = pdf.length;
   pdf += `xref\n0 7\n0000000000 65535 f \n${rows}trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n${prev}\n%%EOF\n`;
   return { pdf, prev };
 }
 const check = (pdf: string) => preflightPdfBytes(encode(pdf), 2000000);
 
-it("rejects the last physical definition when pdf.js reads the earlier xref target", async () => {
-  const { pdf } = fixture(
-    `${xobjects} /Font << /H 6 0 R >>`,
-    "/Contents 4 0 R",
-    `BT /H 10 Tf (first) Tj ET\n${"/F Do ".repeat(4100)}`,
-    "",
-    true,
-  );
-  const doc = await PDFDocument.load(encode(pdf));
-  const last = doc.context.lookup(PDFRef.of(4));
-  expect(last instanceof PDFRawStream && new TextDecoder().decode(last.contents)).toBe("q Q");
-  const js = await loadPdfJs();
-  const task = js.getDocument({ data: encode(pdf), ...HARDENED_PDFJS_OPTIONS });
-  try {
-    const page = await (await task.promise).getPage(1);
-    expect((await page.getTextContent()).items.some((item) => "str" in item && item.str === "first")).toBe(true);
-  } finally {
-    await task.destroy();
-  }
-  await expect(check(pdf)).rejects.toMatchObject({ reason: "too_large" });
-}, 30000);
+it.each([false, true])(
+  "rejects the last physical definition when pdf.js reads the earlier xref target (stray text %s)",
+  async (stray) => {
+    const { pdf } = fixture(
+      `${xobjects} /Font << /H 6 0 R >>`,
+      "/Contents 4 0 R",
+      `BT /H 10 Tf (first) Tj ET\n${"/F Do ".repeat(4100)}`,
+      "",
+      true,
+      stray,
+    );
+    const doc = await PDFDocument.load(encode(pdf));
+    const last = doc.context.lookup(PDFRef.of(4));
+    expect(last instanceof PDFRawStream && new TextDecoder().decode(last.contents)).toBe("q Q");
+    const js = await loadPdfJs();
+    const task = js.getDocument({ data: encode(pdf), ...HARDENED_PDFJS_OPTIONS });
+    try {
+      const page = await (await task.promise).getPage(1);
+      expect((await page.getTextContent()).items.some((item) => "str" in item && item.str === "first")).toBe(true);
+    } finally {
+      await task.destroy();
+    }
+    await expect(check(pdf)).rejects.toMatchObject({ reason: "too_large" });
+  },
+  30000,
+);
 
 it("accepts a superseding incremental xref and rejects a stale one", async () => {
   const { pdf, prev } = fixture(xobjects, "/Contents 4 0 R", "/F Do ".repeat(4100), "");
