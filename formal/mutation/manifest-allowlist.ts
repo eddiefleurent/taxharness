@@ -313,10 +313,10 @@ export const AST_CHECK_KILL_CEILINGS: Readonly<Record<string, number>> = {
 export const MUTATION_COVERAGE_FLOORS = {
   targetCount: 123,
   coveredAnchoredCount: 123,
-  killableLiveCount: 14228,
+  killableLiveCount: 14229,
   maxAllowlistedCount: 13,
   maxAstCheckKills: 1762,
-  minZ3CertifiedKills: 12466,
+  minZ3CertifiedKills: 12467,
 } as const;
 
 function formatNumber(n: number): string {

@@ -200,8 +200,6 @@ export const EQUIVALENT_MUTANT_ENTRIES: Readonly<Record<string, EquivalenceEntry
     mathEntry("when both s1250 and rate28 are 0, s1250Cents = rate28Cents = 0 and the worksheet reduces identically to calculateQdcgTax"),
   [`${B}|calculateScheduleDTaxWorksheet|if (unrecapturedSection1250GainCents <= 0 && rate28GainCents <= 0) {|<=-><#2`]:
     mathEntry("when both s1250 and rate28 are 0, s1250Cents = rate28Cents = 0 and the worksheet reduces identically to calculateQdcgTax"),
-  [`${B}|calculateScheduleDTaxWorksheet|const totalNetCapGainCents = Math.min(taxableIncomeCents, netCapitalGainCents);|Math.min(->Math.max(#1`]:
-    mathEntry("when taxable <= 0 all slices are <= 0 giving {0,0,0}; when ncg <= 0 and taxable > 0 ordinaryRateBase >= taxable so worksheetTax >= regularTax and the regular-tax clamp returns the identical triple"),
   [`${B}|calculateScheduleDTaxWorksheet|if (totalNetCapGainCents <= 0) {|<=-><#1`]:
     mathEntry("net capital gain 0 forces s1250, rate28, and ltcg slices to 0 and ordinaryRateBase to taxableIncomeCents, so the fallthrough returns the identical regular-tax triple"),
   [`${B}|calculateScheduleDTaxWorksheet|const ceiling24Cents = params.federal.ordinaryBrackets[3]?.upToCents ?? 0;|0->1#1`]:
