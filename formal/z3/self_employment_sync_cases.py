@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from common import OASDI_BASES, ROUNDING_MODES
+
 PLAIN = {"scheduleCOwner": "primary", "scheduleCNetProfitCents": 0, "scheduleCExpensesCents": 0, "spouseScheduleCNetProfitCents": 0}
 
 
@@ -91,6 +93,30 @@ WAGE_SETS = (
 )
 
 
+def blank_box3_cases():
+    """One job leaves Box 3 blank while the owner's other job covers more or less of the Social Security wage base."""
+    def job(owner, box1, box3, **extra):
+        return {**wages(owner, box3), "box1WagesCents": box1, **extra}
+
+    for year, cap in OASDI_BASES.items():
+        for mode in ROUNDING_MODES:
+            for covered in (cap - 100, cap - 51, cap - 1, cap, cap + 1, cap + 100):
+                yield {
+                    "kind": "blankBox3", "year": year, "status": "single", "mode": mode, "primaryProfit": 2_000_000, "spouseProfit": 0,
+                    "w2s": [job("primary", 33_301, 0), job("primary", covered, covered)],
+                }
+    cap = OASDI_BASES[2025]
+    jobs = [
+        job("primary", 1, 0), job("spouse", 40_000, 0), job("primary", 0, 0), job("spouse", 50_000, 0, rrtaCompensationCents=1),
+        job("primary", 60_000, 1), job("spouse", 70_000, cap - 300_000),
+    ]
+    for status in ("mfj", "mfs"):
+        for primary, spouse in ((1_000_000, 900_000), (43_313, 1_000_000), (0, 0), (-5_000, 43_314)):
+            yield {
+                "kind": "blankBox3", "year": 2025, "status": status, "mode": "cents", "primaryProfit": primary, "spouseProfit": spouse, "w2s": jobs,
+            }
+
+
 def self_employment_sync_cases() -> list[dict]:
     fulls = [full("primary"), full("spouse")]
     rows = [
@@ -104,4 +130,5 @@ def self_employment_sync_cases() -> list[dict]:
     profits = [*fulls, sparse("primary"), sparse("spouse"), {**sparse("spouse"), "scheduleCExpensesCents": 50_000}]
     rows += [{"kind": "profit", "joint": joint, "input": entered} for entered in profits for joint in (True, False)]
     rows += [{"kind": "wages", "w2s": w2s} for w2s in WAGE_SETS]
+    rows += blank_box3_cases()
     return rows

@@ -195,8 +195,6 @@ export const EQUIVALENT_MUTANT_ENTRIES: Readonly<Record<string, EquivalenceEntry
     mathEntry("net capital gain 0 forces s1250, rate28, and ltcg slices to 0 and ordinaryRateBase to taxableIncomeCents, so the fallthrough returns the identical regular-tax triple"),
   [`${B}|calculateScheduleDTaxWorksheet|const ceiling24Cents = params.federal.ordinaryBrackets[3]?.upToCents ?? 0;|0->1#1`]:
     yearCoincidence("every shipped federal ordinary bracket table has 7 brackets, so ordinaryBrackets[3] is always defined"),
-  [`${SE}|calculateOwnerSelfEmploymentTax|const remainingOasdiCapCents = Math.max(0, params.federal.oasdiWageBaseCents - ownerSsWagesCents);|0->1#1`]:
-    mathEntry("a 1-cent OASDI base taxes 0.124 cents, which rounds to 0 in cents and whole-dollar modes"),
   [`${SE}|calculateOwnerSelfEmploymentTax|const rawSeNetEarningsCents = profitCents > 0 ? applyRationalRate(profitCents, 9235n, 10000n) : 0;|>->>=#1`]:
     mathEntry("profitCents == 0 yields applyRationalRate(0, 9235, 10000) == 0"),
   [`${SE}|calculateOwnerSelfEmploymentTax|const rawSeNetEarningsCents = profitCents > 0 ? applyRationalRate(profitCents, 9235n, 10000n) : 0;|0->1#1`]:

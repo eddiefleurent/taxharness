@@ -1,6 +1,6 @@
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
 import { taxParamsFor } from "../../src/tax/core/params.ts";
-import { scheduleCProfitForOwner, summarizeNecAndMisc, w2SsWagesTipsAndRrtaCents } from "../../src/tax/core/self-employment.ts";
+import { scheduleCProfitForOwner, summarizeNecAndMisc, w2Box3MissingSeWarnings, w2SsWagesTipsAndRrtaCents } from "../../src/tax/core/self-employment.ts";
 
 const BUSINESS_AMOUNTS = [
   "grossReceiptsCents", "returnsAndAllowancesCents", "costOfGoodsSoldCents", "otherIncomeCents", "advertisingCents", "carAndTruckCents",
@@ -18,7 +18,16 @@ function toInput(given) {
   return { ...rest, scheduleCBusinesses: scheduleCBusinesses.map((row) => ({ ...NO_AMOUNTS, otherExpenses: [], ...row })) };
 }
 
+function blankBox3(c) {
+  const params = taxParamsFor(c.year, c.status);
+  return w2Box3MissingSeWarnings({ w2s: c.w2s }, params, c.primaryProfit, c.spouseProfit, makeLineMath(c.mode)).map((warning) => {
+    const [, dollars] = /Schedule SE taxes \$([\d,.]+) of/.exec(warning.message) ?? [];
+    return { index: warning.target.index, taxedCents: Number(dollars?.replaceAll(/[,.]/g, "")) };
+  });
+}
+
 export function run(c) {
+  if (c.kind === "blankBox3") return blankBox3(c);
   if (c.kind === "wages") return { primary: w2SsWagesTipsAndRrtaCents(c.w2s, "primary"), spouse: w2SsWagesTipsAndRrtaCents(c.w2s, "spouse") };
   const input = toInput(c.input);
   if (c.kind === "summary") return summarizeNecAndMisc(input, taxParamsFor(2025, c.status), makeLineMath(c.mode));
