@@ -14,7 +14,7 @@ function checkDependentUnder17(input: TaxReturnInput): EngineWarning[] {
     warnings.push({
       code: "DEPENDENT_AGE_CONTRADICTS_UNDER_17",
       message: `Dependent ${index + 1} has age ${conflictingAge} at year-end, which contradicts qualifyingChildUnder17: true. Set qualifyingChildUnder17 to false or correct the dependent's age or birthYear.`,
-      target: { section: "review-section-credits" },
+      target: { section: "review-section-dependents" },
     });
   });
   return warnings;

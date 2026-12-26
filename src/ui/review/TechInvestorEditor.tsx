@@ -2,9 +2,11 @@ import { useState } from "react";
 import { sumSafeCents } from "../../tax/core/money.js";
 import { formatCents } from "../shared/format-cents.js";
 import {
+  CARRYOVER_LEDGER_REVIEWED_ANCHOR,
   FORM_2210_PENALTY_RESOLUTION_ANCHOR,
   FORM_2210_UNDERPAYMENT_ANCHOR,
   PRIVATE_ACTIVITY_BOND_CONFIRM_ANCHOR,
+  SCHEDULE_D_RATE_GAIN_ANCHOR,
 } from "../shared/review-anchor-registry.js";
 import type { AdvancedEditorProps } from "./AdvancedFormsEditor.js";
 import {
@@ -178,12 +180,42 @@ function IraBasisFields({ input, result, onChange }: AdvancedEditorProps) {
   );
 }
 
+function ScheduleDAndCarryoverFields({ input, onChange }: AdvancedEditorProps) {
+  const ledger = input.carryoverLedger;
+  return (
+    <fieldset className="editor-group" data-testid="tech-schedule-d-carryover">
+      <legend>Schedule D rate gains and opening carryovers</legend>
+      <div id={SCHEDULE_D_RATE_GAIN_ANCHOR} tabIndex={-1}>
+        <CheckboxField
+          label="Confirm $0 of 28% collectibles gain and $0 of 25% unrecaptured section 1250 gain on Schedule D"
+          checked={input.scheduleDRateGainConfirmed === true}
+          testId="tech-schedule-d-rate-gain-confirmed"
+          onChange={(checked) => onChange(setReturnField(input, "scheduleDRateGainConfirmed", checked ? true : undefined))}
+        />
+      </div>
+      <div id={CARRYOVER_LEDGER_REVIEWED_ANCHOR} tabIndex={-1}>
+        {ledger ? (
+          <CheckboxField
+            label="I reviewed the opening carryover ledger against prior returns"
+            checked={ledger.reviewed === true}
+            testId="tech-carryover-ledger-reviewed"
+            onChange={(checked) => onChange({ ...input, carryoverLedger: { ...ledger, reviewed: checked } })}
+          />
+        ) : (
+          <p className="field-hint">No opening carryover ledger is attached to this return.</p>
+        )}
+      </div>
+    </fieldset>
+  );
+}
+
 export function TechInvestorEditor(props: AdvancedEditorProps) {
   const { input, result } = props;
   const [initiallyOpen] = useState(() => ({
     estimated: input.form2210 !== undefined || (input.fedEstimatedPaymentsCents ?? 0) > 0,
     amt: (input.isoBargainElementCents ?? 0) > 0 || privateActivityBondCents(input) > 0 || (input.priorYearAmtCreditCents ?? 0) > 0,
     basis: input.form8606 !== undefined || input.spouseForm8606 !== undefined,
+    carryovers: input.carryoverLedger !== undefined || input.scheduleDRateGainConfirmed !== undefined,
   }));
   const impact = techImpact(result);
   return (
@@ -209,6 +241,14 @@ export function TechInvestorEditor(props: AdvancedEditorProps) {
       </EditorSection>
       <EditorSection id="tech-group-basis" title="IRA basis" open={initiallyOpen.basis} testId="tech-group-basis">
         <IraBasisFields {...props} />
+      </EditorSection>
+      <EditorSection
+        id="tech-group-carryovers"
+        title="Schedule D rate gains and carryovers"
+        open={initiallyOpen.carryovers}
+        testId="tech-group-carryovers"
+      >
+        <ScheduleDAndCarryoverFields {...props} />
       </EditorSection>
       <p className="field-hint">
         1099-R distributions, Form 5329 exceptions and disaster distributions are edited in the JSON inspector below.

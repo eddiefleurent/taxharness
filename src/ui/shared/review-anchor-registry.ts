@@ -23,16 +23,16 @@ export const WA_CAPITAL_GAINS_CONFIRMED_ANCHOR = sectionAnchor(STATE_LOCAL_SECTI
 export const WA_MFS_STANDARD_DEDUCTION_ANCHOR = sectionAnchor(STATE_LOCAL_SECTION_ID, "waMfsStandardDeductionCents");
 export const NH_EXEMPT_MUNICIPAL_INTEREST_ANCHOR = sectionAnchor(STATE_LOCAL_SECTION_ID, "nhExemptMunicipalInterestCents");
 export const IA_SURTAX_ANCHOR = sectionAnchor(STATE_LOCAL_SECTION_ID, "iaSchoolDistrictSurtaxRate");
-const OR_METRO_SHS_RESIDENT_ANCHOR = sectionAnchor(STATE_LOCAL_SECTION_ID, "metroShsResident");
+export const OR_METRO_SHS_RESIDENT_ANCHOR = sectionAnchor(STATE_LOCAL_SECTION_ID, "metroShsResident");
 export const FOREIGN_QDCG_ANCHOR = sectionAnchor(STATE_LOCAL_SECTION_ID, "foreignQualifiedDividendsAndLtcgCents");
 export const SCHEDULE_D_RATE_GAIN_ANCHOR = sectionAnchor(STATE_LOCAL_SECTION_ID, "scheduleDRateGainConfirmed");
 const CARRYOVER_LEDGER_ANCHOR = "review-section-carryover-ledger";
 export const CARRYOVER_LEDGER_REVIEWED_ANCHOR = sectionAnchor(CARRYOVER_LEDGER_ANCHOR, "reviewed");
 const FEDERAL_ELECTIONS_SECTION_ID = "review-section-federal-elections";
-const MEDICAID_WAIVER_ANCHOR = sectionAnchor(FEDERAL_ELECTIONS_SECTION_ID, "includeMedicaidWaiverInEarnedIncome");
+export const MEDICAID_WAIVER_ANCHOR = sectionAnchor(FEDERAL_ELECTIONS_SECTION_ID, "includeMedicaidWaiverInEarnedIncome");
 export const COMBAT_PAY_ANCHOR = sectionAnchor(FEDERAL_ELECTIONS_SECTION_ID, "includeCombatPayInEarnedIncome");
 export const STATE_REFUND_WORKSHEET_ID = "review-section-state-refund-worksheet";
-const STATE_REFUND_WORKSHEET_ANCHOR = sectionAnchor(STATE_REFUND_WORKSHEET_ID, "itemizedDeductions");
+export const STATE_REFUND_WORKSHEET_ANCHOR = sectionAnchor(STATE_REFUND_WORKSHEET_ID, "itemizedDeductions");
 export const ROUNDING_MODE_ANCHOR = "return-rounding-mode";
 export const FILING_STATUS_ANCHOR = "return-filing-status";
 export const FORM_8958_ANCHOR = "review-section-form8958";
@@ -66,7 +66,7 @@ export const SCHEDULE_A_ANCHOR = sectionAnchor("review-section-obbb", "scheduleA
 export const MFS_SPOUSE_ITEMIZING_ANCHOR = sectionAnchor("review-section-obbb", "spouseItemizes");
 export const HSA_FORM_8889_ANCHOR = sectionAnchor("review-section-breaks", "hsa");
 export const FORM_4684_ANCHOR = sectionAnchor("review-section-breaks", "form4684");
-const INVOLUNTARY_CONVERSION_ANCHOR = sectionAnchor("review-section-breaks", "involuntaryConversion");
+export const INVOLUNTARY_CONVERSION_ANCHOR = sectionAnchor("review-section-breaks", "involuntaryConversion");
 export const FORM_5695_ANCHOR = sectionAnchor("review-section-breaks", "form5695");
 export const SCHEDULE_R_ANCHOR = sectionAnchor("review-section-dependents", "scheduleR");
 const TECH_INVESTOR_SECTION_ID = "review-section-tech";
@@ -88,7 +88,15 @@ export const WARNING_CODE_TARGETS: Readonly<Record<string, string>> = {
   CENTS_ESTIMATE: ROUNDING_MODE_ANCHOR,
   CHARITABLE_FORM_8283_APPRAISAL_REVIEW: SCHEDULE_A_ANCHOR,
   CHARITABLE_FORM_8283_SECTION_A_REVIEW: SCHEDULE_A_ANCHOR,
+  CHARITABLE_GIFT_ANNUITY_FORM_1099R_REVIEW: "review-section-tech",
+  EXTRACTION_NEEDS_REVIEW: "review-unread-pages",
+  HOH_NO_QUALIFYING_PERSON: "review-section-dependents",
+  INGEST_WARNING: "review-group-w2s",
+  OIL_GAS_ROYALTY_SCHEDULE_E: SCHEDULE_E_ANCHOR,
+  PARALLEL_INPUT_OVERLAP_REVIEW: "review-section-dependents",
   RESIDENCE_REMAINDER_APPRAISAL_REQUIRED: SCHEDULE_A_ANCHOR,
+  STATUTORY_EXCLUSION_REPORTED_AS_TAXABLE: "review-section-breaks",
+  WITHHOLDING_EXCEEDS_GROSS_PAYMENT: "review-group-w2s",
   COMMUNITY_PROPERTY_FORM_8958_ATTACH: FORM_8958_ANCHOR,
   COMMUNITY_PROPERTY_FORM_8958_REQUIRED: FORM_8958_ANCHOR,
   COMMUNITY_PROPERTY_FORM_8958_UNBALANCED: FORM_8958_ANCHOR,
@@ -244,16 +252,20 @@ export const WARNING_PREFIX_TARGETS: readonly (readonly [string, string])[] = [
   ["FORM_1116_", FORM_1116_ANCHOR],
   ["FORM_2210_", FORM_2210_SCHEDULE_AI_ANCHOR],
   ["FORM_2441_", "review-section-obbb"],
+  ["FORM_2555_", ADVANCED_FORMS_SECTION_ID],
   ["FORM_4137_", FORM_4137_ANCHOR],
   ["FORM_4562_", "review-section-breaks-form4562"],
   ["FORM_4684_", FORM_4684_ANCHOR],
   ["FORM_5695_", FORM_5695_ANCHOR],
+  ["FORM_6198_", "review-section-business-rentals"],
   ["FORM_6251_", "review-section-tech"],
   ["FORM_6252_", "review-section-breaks-form6252"],
+  ["FORM_7203_", "review-section-business-rentals"],
   ["FORM_8396_", "review-section-breaks-form8396"],
   ["FORM_8582_", FORM_8582_ANCHOR],
   ["FORM_8606_", "review-section-tech"],
   ["FORM_8615_", FORM_8615_ANCHOR],
+  ["FORM_8801_", "review-section-tech"],
   ["FORM_8824_", "review-section-breaks-form8824"],
   ["FORM_8839_", "review-section-breaks-adoptionCredit"],
   ["FORM_8863_", "review-section-dependents"],
@@ -262,10 +274,12 @@ export const WARNING_PREFIX_TARGETS: readonly (readonly [string, string])[] = [
   ["FORM_8962_", FORM_8962_ADVANCED_ANCHOR],
   ["FORM_8995_", QBI_ANCHOR],
   ["FORM_W2G_", "review-group-formW2Gs"],
+  ["FOREIGN_", ADVANCED_FORMS_SECTION_ID],
   ["FTC_FORM_1116_", FORM_1116_ANCHOR],
   ["FTC_", FORM_1116_ANCHOR],
   ["HSA_", HSA_FORM_8889_ANCHOR],
   ["MORTGAGE_", "review-section-breaks-form8396"],
+  ["PASS_THROUGH_", "review-section-business-rentals"],
   ["PASSIVE_", FORM_8582_ANCHOR],
   ["QBI_", QBI_ANCHOR],
   ["QOF_", "review-group-capitalLots"],
