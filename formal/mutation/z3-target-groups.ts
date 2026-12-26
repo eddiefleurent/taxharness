@@ -96,7 +96,17 @@ export const BUSINESS_PROPERTY_SYNC_TARGETS = [
   "src/tax/oil-gas-fixed-point.ts",
 ] as const;
 
+export const WASH_MATCHING_TARGETS = [
+  "src/tax/wash-sale-ledger.ts",
+  "src/tax/wash-sale-holdings.ts",
+  "src/tax/wash-sale-chains.ts",
+] as const;
+
 export const INDIVIDUAL_RETURN_SYNC_TARGETS = [
+  ...WASH_MATCHING_TARGETS,
+  "src/tax/equity-comp-reconciler.ts",
+  "src/tax/core/individual-breaks-params.ts",
+  "src/tax/federal-income-sources.ts",
   "src/tax/core/params-years-builders.ts",
   "src/tax/deduction-selection.ts",
   "src/tax/filed-values.ts",
@@ -137,6 +147,8 @@ export const LOSS_AMENDMENT_TARGETS = [
 ] as const;
 
 export const RECONCILER_TARGETS = [
+  ...WASH_MATCHING_TARGETS,
+  "src/tax/equity-comp-reconciler.ts",
   "src/tax/disability-retirement.ts",
   "src/tax/foreign-assets.ts",
   "src/tax/form-2555.ts",

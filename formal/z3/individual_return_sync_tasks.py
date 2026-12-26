@@ -1,7 +1,12 @@
-"""Dispatcher for year-table, deduction-choice, filed-line, estimated-tax, retirement, and kiddie-tax Z3 proofs."""
+"""Individual return, income routing, equity compensation and wash-sale replay tasks."""
 
 from __future__ import annotations
 
+from break_tables_sync import break_tables, prove_break_tables
+import equity_review_sync
+import income_routing_sync
+import wash_index_sync
+import wash_matching_sync
 from estimated_tax_penalty_sync import estimated_tax_penalty_sync_cases, estimated_tax_penalty_sync_expected, prove_estimated_tax_penalty_sync
 from filed_return_lines_sync import filed_return_lines_sync_cases, filed_return_lines_sync_expected, prove_filed_return_lines_sync
 from itemize_or_standard_sync import itemize_or_standard_sync_cases, itemize_or_standard_sync_expected, prove_itemize_or_standard_sync
@@ -10,6 +15,11 @@ from retirement_distributions_sync import prove_retirement_distributions_sync, r
 from year_table_builders_sync import prove_year_table_builders_sync, year_table_builders_sync_cases, year_table_builders_sync_expected
 
 INDIVIDUAL_RETURN_SYNC_EVALUATORS = {
+    "washMatching": wash_matching_sync.expected,
+    "washIndex": wash_index_sync.expected,
+    "incomeRouting": income_routing_sync.expected,
+    "equityReview": equity_review_sync.expected,
+    "breakTables": break_tables,
     "yearTableBuilders": year_table_builders_sync_expected,
     "itemizeOrStandard": itemize_or_standard_sync_expected,
     "filedReturnLines": filed_return_lines_sync_expected,
@@ -19,6 +29,11 @@ INDIVIDUAL_RETURN_SYNC_EVALUATORS = {
 }
 
 INDIVIDUAL_RETURN_SYNC_SPECS = (
+    ("washMatching", "cross-account wash matching, reserves and deferred basis"),
+    ("washIndex", "wash-sale holdings, microshares and replacement indexes"),
+    ("incomeRouting", "federal source aggregation and gain routing"),
+    ("equityReview", "equity basis, W-2 evidence and review warnings"),
+    ("breakTables", "individual deduction and credit limits"),
     ("yearTableBuilders", "published federal year-table builder rows"),
     ("itemizeOrStandard", "itemized-versus-standard selection, IRC 68, and state Schedule A context rows"),
     ("filedReturnLines", "Form 1040-X filed line reconciliation rows"),
@@ -32,6 +47,11 @@ INDIVIDUAL_RETURN_SYNC_CHUNK_SIZES = {"itemizeOrStandard": 40, "estimatedTaxPena
 
 def individual_return_sync_cases() -> dict[str, list[dict]]:
     return {
+        "washMatching": wash_matching_sync.cases(),
+        "washIndex": wash_index_sync.cases(),
+        "incomeRouting": income_routing_sync.cases(),
+        "equityReview": equity_review_sync.cases(),
+        "breakTables": [{"year": y} for y in range(2022, 2027)],
         "yearTableBuilders": year_table_builders_sync_cases(),
         "itemizeOrStandard": itemize_or_standard_sync_cases(),
         "filedReturnLines": filed_return_lines_sync_cases(),
@@ -42,6 +62,11 @@ def individual_return_sync_cases() -> dict[str, list[dict]]:
 
 
 def prove_individual_return_sync() -> None:
+    prove_break_tables()
+    equity_review_sync.proof()
+    income_routing_sync.proof()
+    wash_index_sync.proof()
+    wash_matching_sync.proof()
     prove_year_table_builders_sync()
     prove_itemize_or_standard_sync()
     prove_filed_return_lines_sync()

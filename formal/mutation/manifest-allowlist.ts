@@ -21,12 +21,6 @@ export const UNCOVERED_ANCHORED_ALLOWLIST: readonly AllowlistEntry[] = [
   { rel: "src/pipeline/dedupe-lots.ts", domain: "pipeline-pdf", targetSlice: "pipeline.dedupeLots" },
   { rel: "src/pipeline/dedupe.ts", domain: "pipeline-pdf", targetSlice: "pipeline.dedupe" },
   { rel: "src/tax/core-engine.ts", domain: "core-federal", targetSlice: "federal.coreEngine" },
-  { rel: "src/tax/core/individual-breaks-params.ts", domain: "core-federal", targetSlice: "extraForms.obbb" },
-  { rel: "src/tax/equity-comp-reconciler.ts", domain: "capital-wash", targetSlice: "extraForms.form8949" },
-  { rel: "src/tax/federal-income-sources.ts", domain: "core-federal", targetSlice: "federal.incomeSources" },
-  { rel: "src/tax/wash-sale-chains.ts", domain: "capital-wash", targetSlice: "extraForms.washSales" },
-  { rel: "src/tax/wash-sale-holdings.ts", domain: "capital-wash", targetSlice: "extraForms.washSales" },
-  { rel: "src/tax/wash-sale-ledger.ts", domain: "capital-wash", targetSlice: "extraForms.washSales" },
 ];
 
 export const ALLOWLIST_CEILING_RELS: ReadonlySet<string> = new Set([
@@ -307,16 +301,22 @@ export const AST_CHECK_KILL_CEILINGS: Readonly<Record<string, number>> = {
   "src/tax/filed-values.ts": 0,
   "src/tax/form-2210.ts": 0,
   "src/tax/form-8606.ts": 0,
+  "src/tax/core/individual-breaks-params.ts": 0,
+  "src/tax/federal-income-sources.ts": 0,
+  "src/tax/equity-comp-reconciler.ts": 0,
+  "src/tax/wash-sale-chains.ts": 0,
+  "src/tax/wash-sale-holdings.ts": 0,
+  "src/tax/wash-sale-ledger.ts": 0,
   "src/tax/form-8615.ts": 0,
 };
 
 export const MUTATION_COVERAGE_FLOORS = {
-  targetCount: 123,
-  coveredAnchoredCount: 123,
-  killableLiveCount: 14229,
-  maxAllowlistedCount: 13,
+  targetCount: 129,
+  coveredAnchoredCount: 129,
+  killableLiveCount: 16076,
+  maxAllowlistedCount: 7,
   maxAstCheckKills: 1762,
-  minZ3CertifiedKills: 12467,
+  minZ3CertifiedKills: 14314,
 } as const;
 
 function formatNumber(n: number): string {

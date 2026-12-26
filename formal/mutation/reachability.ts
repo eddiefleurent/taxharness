@@ -280,7 +280,7 @@ export const REPLAY_SECTION_ROOTS: Readonly<Record<string, readonly string[]>> =
     "src/tax/core/params.ts",
     "src/tax/core/line-math.ts",
   ],
-  "extraForms.washSaleChains": ["src/tax/wash-sale-chains.ts", "src/tax/wash-sale-ledger.ts"],
+  "extraForms.washSaleChains": ["src/tax/wash-sale-holdings.ts", "src/tax/wash-sale-chains.ts", "src/tax/wash-sale-ledger.ts"],
   "extraForms.crypto1099daLots": ["src/tax/crypto-1099da-lots.ts", "src/tax/form-1099-da-reconcile.ts"],
   "extraForms.equityCompReconciler": ["src/tax/equity-comp-reconciler.ts"],
   "extraForms.form8949Allocation": ["src/tax/form-8949-allocation.ts", "src/tax/form-8949-boxes.ts", "src/tax/core/schemas.ts"],
@@ -371,6 +371,11 @@ export const REPLAY_SECTION_ROOTS: Readonly<Record<string, readonly string[]>> =
   "extraForms.filedReturnLines": ["src/tax/filed-values.ts"],
   "extraForms.estimatedTaxPenalty": ["src/tax/form-2210.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
   "extraForms.retirementIncome": ["src/tax/form-8606.ts", "src/tax/core/line-math.ts"],
+  "extraForms.breakTables": ["src/tax/core/individual-breaks-params.ts"],
+  "extraForms.incomeRouting": ["src/tax/federal-income-sources.ts"],
+  "extraForms.equityReview": ["src/tax/equity-comp-reconciler.ts"],
+  "extraForms.washIndex": ["src/tax/wash-sale-holdings.ts", "src/tax/wash-sale-ledger.ts"],
+  "extraForms.washMatching": ["src/tax/wash-sale-chains.ts", "src/tax/wash-sale-holdings.ts", "src/tax/wash-sale-ledger.ts"],
   "extraForms.kiddieTax": ["src/tax/form-8615.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
 };
 

@@ -1,3 +1,8 @@
+import { run as washMatching } from "./wash_matching_sync.js";
+import { run as washIndex } from "./wash_index_sync.js";
+import { run as incomeRouting } from "./income_routing_sync.js";
+import { run as equityReview } from "./equity_review_sync.js";
+import { breakTables } from "./bun_sync_runner_sources.js";
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
 import { FORM_2210_QUARTERLY_RATE_BPS, taxParamsFor } from "../../src/tax/core/params.ts";
 import {
@@ -245,6 +250,11 @@ function evalDeductions(c) {
 }
 
 const EVALUATORS = {
+  washIndex,
+  washMatching,
+  incomeRouting,
+  equityReview,
+  breakTables,
   yearTableBuilders: (c) => YEAR_TABLE_KINDS[c.kind](c),
   itemizeOrStandard: evalDeductions,
   filedReturnLines: (c) => FILED_KINDS[c.kind](c),

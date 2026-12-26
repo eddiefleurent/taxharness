@@ -1,3 +1,4 @@
+import { boundedIndexes } from "./wash_index_sync.js";
 import { printedInterval, signedIntervalSumContainsZero } from "../../src/ai/native-pdf/native-pdf-crossfoot.ts";
 import { crossfootBoxes } from "../../src/pipeline/crossfoot.ts";
 import { dedupeExtractedRecords, form1099RDedupKey } from "../../src/pipeline/dedupe.ts";
@@ -26,7 +27,7 @@ function isoDay(day) {
 }
 
 export function runReconcilers(extraForms) {
-  const washSaleChains = (extraForms.washSaleChains ?? []).map((c) => {
+  const washSaleChains = (extraForms.washSaleChains ?? []).map((c) => boundedIndexes(() => {
     if (c.kind === "pro_rata_3lot") {
       const lossLot = {
         id: "loss-1", source: "1099-b", broker: "Schwab", accountId: "A-1", description: "ACME", symbol: "ACME",
@@ -94,7 +95,7 @@ export function runReconcilers(extraForms) {
       permanentDisallowedCents: chain.permanentIraDisallowedCents,
       tackedDay,
     };
-  });
+  }));
 
   const crypto1099daLots = (extraForms.crypto1099daLots ?? []).map((c) => {
     if (c.kind === "missing_basis") {
