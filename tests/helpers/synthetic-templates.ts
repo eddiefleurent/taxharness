@@ -139,15 +139,7 @@ const stateTextFields: Record<OfficialStateTemplateKey, string[]> = {
       name !== LA_IT540_FIELDS.age65SpouseCheckbox,
   ),
   ky_740: Object.values(KY_740_FIELDS),
-  or_40: Object.values(OR_40_FIELDS).filter(
-    (name) =>
-      name !== OR_40_FIELDS.age65PrimaryCheckbox &&
-      name !== OR_40_FIELDS.blindPrimaryCheckbox &&
-      name !== OR_40_FIELDS.age65SpouseCheckbox &&
-      name !== OR_40_FIELDS.blindSpouseCheckbox &&
-      name !== OR_40_FIELDS.regularSelfCheckbox &&
-      name !== OR_40_FIELDS.regularSpouseCheckbox,
-  ),
+  or_40: Object.values(OR_40_FIELDS).filter((name) => !checkboxFieldNames(OR_40_FIELDS).includes(name)),
   ar_ar1000f: Object.values(AR_AR1000F_FIELDS),
   id_40: Object.values(ID_40_FIELDS).filter(
     (name) =>

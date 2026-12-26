@@ -2,7 +2,7 @@ import { isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../tax/core/index.js
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import { orFederalTaxSubtractionCents, type StateReturnResult } from "../../tax/states/client.js";
+import { orFederalTaxSubtractionCents, orRegularExemptions, type StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
 import { apportionedCentsByRatio, apportionmentRatioOf, stateLineCents, wholeDollarDigits } from "./state-field-map-kit.js";
 import { orFilingStatusRadios } from "./state-radio-maps.js";
@@ -79,7 +79,9 @@ export const OR_40P_FIELDS = {
   age65SpouseCheckbox: "or-40-p6-15",
   blindSpouseCheckbox: "or-40-p6-16",
   regularSelfCheckbox: "or-40-p2-7",
+  claimableSelfCheckbox: "or-40-p2-9",
   regularSpouseCheckbox: "or-40-p2-11",
+  claimableSpouseCheckbox: "or-40-p2-13",
 } as const;
 
 export const OR_40N_FIELDS = {
@@ -154,13 +156,22 @@ export const OR_40N_FIELDS = {
   age65SpouseCheckbox: "or-40-n-p6-13",
   blindSpouseCheckbox: "or-40-n-p6-14",
   regularSelfCheckbox: "or-40-n-p2-2",
+  claimableSelfCheckbox: "or-40-n-p2-4",
   regularSpouseCheckbox: "or-40-n-p2-6",
+  claimableSpouseCheckbox: "or-40-n-p2-8",
 } as const;
 
+function orExemptionFields(F: typeof OR_40P_FIELDS | typeof OR_40N_FIELDS, c: ReturnType<typeof orRegularExemptions>) {
+  return {
+    [F.exemptionSelf]: c.self ? "1" : "0",
+    [F.exemptionSpouse]: c.spouse ? "1" : "0",
+    [F.exemptionDependents]: String(c.deps),
+    [F.exemptionDisability]: "0",
+    [F.exemptionTotal]: String(c.total),
+  };
+}
 const w = wholeDollarDigits;
 const lineOf = (s: StateReturnResult, n: string): number => stateLineCents(s, n) ?? 0;
-const isJoint = (input: TaxReturnInputDraft): boolean => input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse !== true;
-const depCount = (input: TaxReturnInputDraft): number => input.federalDependentCredits?.dependents?.length ?? 0;
 const isoToUs = (iso?: string): string | undefined => (iso ? iso.split("-").reverse().join("/") : undefined);
 function percentParts(ratio: number): [string, string] {
   const tenth = Math.round(Math.min(1, Math.max(0, ratio)) * 1000);
@@ -172,8 +183,6 @@ function federalTaxSubtraction(input: TaxReturnInputDraft, r: TaxCalculationResu
   return Math.min(engineFederalTax, cap);
 }
 function orCommon(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult) {
-  const joint = isJoint(input);
-  const deps = depCount(input);
   const kicker = lineOf(s, s.formName === "Form OR-40-P" ? "56" : "57");
   const eitc = lineOf(s, "EITC");
   const kids = lineOf(s, "KIDS");
@@ -191,7 +200,7 @@ function orCommon(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalcul
   ]);
   const fedTaxSub = federalTaxSubtraction(input, r);
   const ss = r.federal.socialSecurityTaxableCents ?? 0;
-  return { joint, deps, kicker, eitc, kids, refundableOther, totalPayments, fedTaxSub, ss };
+  return { ...orRegularExemptions(input), kicker, eitc, kids, refundableOther, totalPayments, fedTaxSub, ss };
 }
 
 export function mapOr40PFields(
@@ -213,15 +222,10 @@ export function mapOr40PFields(
   const exemptionProrated = lineOf(s, "51");
   const standardPlug = Math.max(0, sumSafeCents([income34F, -taxableWorldwide, -c.fedTaxSub]));
   const [pctWhole, pctDigit] = percentParts(ratio);
-  const text: Record<string, string> = {};
+  const text: Record<string, string> = orExemptionFields(F, c);
   const put = (field: string, cents: number): void => {
     text[field] = w(cents);
   };
-  text[F.exemptionSelf] = "1";
-  text[F.exemptionSpouse] = c.joint ? "1" : "0";
-  text[F.exemptionDependents] = String(c.deps);
-  text[F.exemptionDisability] = "0";
-  text[F.exemptionTotal] = String((c.joint ? 2 : 1) + c.deps);
   const from = isoToUs(residency?.startDate);
   const to = isoToUs(residency?.endDate);
   if (from) text[F.residentFrom] = from;
@@ -283,8 +287,10 @@ export function mapOr40PFields(
       [F.blindPrimaryCheckbox]: input.primaryBlind === true,
       [F.age65SpouseCheckbox]: c.joint && isSpouseAtLeastAge(input, 65),
       [F.blindSpouseCheckbox]: c.joint && input.spouseBlind === true,
-      [F.regularSelfCheckbox]: true,
-      [F.regularSpouseCheckbox]: c.joint,
+      [F.regularSelfCheckbox]: c.self,
+      [F.regularSpouseCheckbox]: c.spouse,
+      [F.claimableSelfCheckbox]: !c.self,
+      [F.claimableSpouseCheckbox]: c.joint && !c.spouse,
     },
     radios: orFilingStatusRadios("or-40_p2_1", input),
     warnings: [
@@ -316,15 +322,10 @@ export function mapOr40NFields(
     ]),
   );
   const [pctWhole, pctDigit] = percentParts(ratio);
-  const text: Record<string, string> = {};
+  const text: Record<string, string> = orExemptionFields(F, c);
   const put = (field: string, cents: number): void => {
     text[field] = w(cents);
   };
-  text[F.exemptionSelf] = "1";
-  text[F.exemptionSpouse] = c.joint ? "1" : "0";
-  text[F.exemptionDependents] = String(c.deps);
-  text[F.exemptionDisability] = "0";
-  text[F.exemptionTotal] = String((c.joint ? 2 : 1) + c.deps);
   put(F.wagesFederal, agi);
   put(F.wagesOregon, orAgi);
   put(F.totalIncomeFederal, agi);
@@ -384,8 +385,10 @@ export function mapOr40NFields(
       [F.blindPrimaryCheckbox]: input.primaryBlind === true,
       [F.age65SpouseCheckbox]: c.joint && isSpouseAtLeastAge(input, 65),
       [F.blindSpouseCheckbox]: c.joint && input.spouseBlind === true,
-      [F.regularSelfCheckbox]: true,
-      [F.regularSpouseCheckbox]: c.joint,
+      [F.regularSelfCheckbox]: c.self,
+      [F.regularSpouseCheckbox]: c.spouse,
+      [F.claimableSelfCheckbox]: !c.self,
+      [F.claimableSpouseCheckbox]: c.joint && !c.spouse,
     },
     radios: orFilingStatusRadios("or-40_n_p1_35", input),
     warnings: [

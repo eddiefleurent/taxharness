@@ -6,7 +6,6 @@ import type { FederalDependent, FilingStatus, TaxReturnInput, TaxYear } from "..
 import {
   bracketTable,
   buildCalculatedStateResult,
-  exemptionCount,
   federalSaltCapCents,
   federalTreasuryIncomeCents,
   isJointSpouseReturn,
@@ -22,6 +21,7 @@ import {
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { provisional2026WarningsIf } from "../provisional-params.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
+import { orRegularExemptions } from "./or-exemptions.js";
 import { OR_FEDERAL_TAX_SUBTRACTION_CAP_CENTS, orFederalTaxSubtractionCents } from "./or-federal-subtraction.js";
 import { calculateOrLocalTax, orLocalLineTuples, orLocalSeparateWarnings, orLocalThresholdsCents } from "./or-local.js";
 import { orWfhdcCreditCents, orWfhdcWarnings } from "./or-wfhdc.js";
@@ -207,7 +207,7 @@ function computeOrModule(input: TaxReturnInput, federal: StateFederalContext, ma
   const kidsQualifyingIncomeCents = sumSafeCents([orIncomeAfterSubtractionsCents, obbbSubtractionCents]);
   const brackets = params.brackets[input.filingStatus];
   const taxCents = line(orTaxCents(taxableIncomeCents, brackets));
-  const exemptions = exemptionCount(input);
+  const exemptions = orRegularExemptions(input).total;
   const exemptionCreditLimitCents = OR_EXEMPTION_LIMIT_CENTS[input.filingStatus];
   const exemptionCreditCents = federal.agiCents > exemptionCreditLimitCents ? 0 : exemptions * params.exemptionCreditCents;
   const taxAfterExemptionCents = Math.max(0, sumSafeCents([taxCents, -exemptionCreditCents]));
