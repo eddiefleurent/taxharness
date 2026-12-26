@@ -11,6 +11,7 @@ import {
   federalTreasuryIncomeCents,
   filerCount,
   isJointSpouseReturn,
+  isQss,
   itemizableScheduleA,
   type ProgressiveBracket,
   resolveStateDeduction,
@@ -118,7 +119,8 @@ export const MS_STATE_MODULE: StateModule<"MS"> = {
         -retirementSubtractionCents,
       ]),
     );
-    const standardDeductionCents = STANDARD_DEDUCTION_CENTS[input.filingStatus];
+    const msStatus = isQss(input) ? "hoh" : input.filingStatus;
+    const standardDeductionCents = STANDARD_DEDUCTION_CENTS[msStatus];
     const scheduleAComponents = resolveStateScheduleAComponents(input, federal.agiCents, math, federal);
     const itemizedDeductionCents = itemizableScheduleA(input, federal)
       ? stateItemizedDeductionCents(input, federal.agiCents, {
@@ -136,7 +138,7 @@ export const MS_STATE_MODULE: StateModule<"MS"> = {
         deductionCents;
     const blindCount = (input.primaryBlind === true ? 1 : 0) + (isJointSpouseReturn(input) && input.spouseBlind === true ? 1 : 0);
     const exemptionCents = sumSafeCents([
-      PERSONAL_EXEMPTION_CENTS[input.filingStatus],
+      PERSONAL_EXEMPTION_CENTS[msStatus],
       d(1_500) * (dependentCount(input) + seniorCount(input) + blindCount),
     ]);
     const taxableIncomeCents = Math.max(0, sumSafeCents([msAgiCents, -deductionCents, -exemptionCents]));

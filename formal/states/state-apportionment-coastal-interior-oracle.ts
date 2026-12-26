@@ -378,10 +378,10 @@ function oracleCoastalInterior(params: {
     const sourcedInc = explicitRatio === undefined && sourceCents !== undefined
       ? Math.max(0, bigLine(sourceCents, mode))
       : bigRational(worldAfterTsy, rNum, rDen, mode);
-    const msDedEx = MS_STD_DED[filingStatus] + MS_EXEMPTION[filingStatus];
+    const msStatus: FilingStatus = filingStatus === "mfj" && !isJointSpouse ? "hoh" : filingStatus;
+    const msDedEx = MS_STD_DED[msStatus] + MS_EXEMPTION[msStatus];
     const taxable = bigLine(Math.max(0, sourcedInc - bigRational(msDedEx, rNum, rDen, mode)), mode);
-    const sched = MS_SCHEDULES[taxYear];
-    const totalTax = bigPerBracket(taxable, sched.edges, sched.rates, mode);
+    const totalTax = bigPerBracket(taxable, MS_SCHEDULES[taxYear].edges, MS_SCHEDULES[taxYear].rates, mode);
     return { taxable, totalTax };
   }
 

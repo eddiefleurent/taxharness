@@ -220,6 +220,7 @@ export const MS_80205_CHECKBOXES: readonly string[] = [
 ];
 
 const MS_EXEMPTION_CENTS: Record<FilingStatus, number> = { single: 600_000, mfj: 1_200_000, hoh: 800_000, mfs: 600_000 };
+const MS_FILING_STATUS_RADIO: Record<FilingStatus, string> = { mfj: "1", mfs: "3", hoh: "4", single: "5" };
 
 export function mapMs80205Fields(
   input: TaxReturnInputDraft,
@@ -241,7 +242,8 @@ export function mapMs80205Fields(
   const blindSpouse = joint && input.spouseBlind === true;
   const boxesChecked = (seniorPrimary ? 1 : 0) + (seniorSpouse ? 1 : 0) + (blindPrimary ? 1 : 0) + (blindSpouse ? 1 : 0);
   const dependentBonus = 150_000 * (deps + boxesChecked);
-  const filingExemption = MS_EXEMPTION_CENTS[input.filingStatus ?? "single"];
+  const msStatus = isQss(input) ? "hoh" : (input.filingStatus ?? "single");
+  const filingExemption = MS_EXEMPTION_CENTS[msStatus];
   const totalExemptions = sumSafeCents([dependentBonus, filingExemption]);
   const proratedExemptions = Math.min(proratedCombined, apportionedCentsByRatio(totalExemptions, ratio));
   const proratedDeductions = Math.max(0, sumSafeCents([proratedCombined, -proratedExemptions]));
@@ -309,21 +311,12 @@ export function mapMs80205Fields(
     if (start) text[F.partYearBeginDate] = start;
     if (end) text[F.partYearEndDate] = end;
   }
-  const filingValue = isQss(input)
-    ? "2"
-    : input.filingStatus === "mfj"
-      ? "1"
-      : input.filingStatus === "mfs"
-        ? "3"
-        : input.filingStatus === "hoh"
-          ? "4"
-          : "5";
   return {
     text,
     checkboxes: {
       [F.nonresidentCheckbox]: !isPartYear,
       [F.partYearCheckbox]: isPartYear,
-      [F.filingStatusCheckbox]: filingValue,
+      [F.filingStatusCheckbox]: MS_FILING_STATUS_RADIO[msStatus],
       [F.taxpayerOver65Checkbox]: seniorPrimary,
       [F.taxpayerBlindCheckbox]: blindPrimary,
       [F.spouseOver65Checkbox]: seniorSpouse,
