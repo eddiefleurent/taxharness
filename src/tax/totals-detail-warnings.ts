@@ -18,7 +18,7 @@ function parallelOverlapWarnings(input: TaxReturnInput, includedW2s: readonly W2
     warnings.push({
       code: "PARALLEL_INPUT_OVERLAP_REVIEW",
       message: `Both W-2 Box 10 dependent care benefits (${formatUsd(w2Box10Total)}) and employerDependentCareBenefitsCents (${formatUsd(input.employerDependentCareBenefitsCents)}) are entered and added together on Form 2441. Remove the duplicated amount from employerDependentCareBenefitsCents, or confirm they are separate benefits.`,
-      target: { section: "review-section-dependents" },
+      target: { section: "review-section-obbb" },
     });
   }
   const f4137 = input.form4137;

@@ -194,7 +194,7 @@ describe("Review anchor resolution properties", () => {
       missed.push(String(detail?.anchor ?? ""));
     });
 
-    const scenarios: readonly { code: string; expectedSection: string; input: TaxReturnInputDraft }[] = [
+    const scenarios: readonly { code: string; expectedSection: string; expectedContainedId?: string; input: TaxReturnInputDraft }[] = [
       {
         code: "DEPENDENT_AGE_CONTRADICTS_UNDER_17",
         expectedSection: "review-section-dependents",
@@ -232,7 +232,8 @@ describe("Review anchor resolution properties", () => {
       },
       {
         code: "PARALLEL_INPUT_OVERLAP_REVIEW",
-        expectedSection: "review-section-dependents",
+        expectedSection: "review-section-obbb",
+        expectedContainedId: "deductions-employerDependentCareBenefitsCents",
         input: {
           taxYear: 2025,
           filingStatus: "single",
@@ -320,6 +321,9 @@ describe("Review anchor resolution properties", () => {
       const targetSection = warning?.target?.section ?? "";
       expect(targetSection).toBe(scenario.expectedSection);
       expect(findAnchorElement(targetSection)).not.toBeNull();
+      if (scenario.expectedContainedId) {
+        expect(findAnchorElement(targetSection)?.querySelector(`#${scenario.expectedContainedId}`)).not.toBeNull();
+      }
       const resolved = warningAnchor(scenario.code, scenario.input, warning?.target) ?? "";
       expect(resolved.length).toBeGreaterThan(0);
       expect(findAnchorElement(resolved)).not.toBeNull();

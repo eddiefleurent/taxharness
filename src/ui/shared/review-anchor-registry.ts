@@ -93,7 +93,7 @@ export const WARNING_CODE_TARGETS: Readonly<Record<string, string>> = {
   HOH_NO_QUALIFYING_PERSON: "review-section-dependents",
   INGEST_WARNING: "review-group-w2s",
   OIL_GAS_ROYALTY_SCHEDULE_E: SCHEDULE_E_ANCHOR,
-  PARALLEL_INPUT_OVERLAP_REVIEW: "review-section-dependents",
+  PARALLEL_INPUT_OVERLAP_REVIEW: "review-section-obbb",
   RESIDENCE_REMAINDER_APPRAISAL_REQUIRED: SCHEDULE_A_ANCHOR,
   STATUTORY_EXCLUSION_REPORTED_AS_TAXABLE: "review-section-breaks",
   WITHHOLDING_EXCEEDS_GROSS_PAYMENT: "review-group-w2s",
