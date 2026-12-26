@@ -39,6 +39,7 @@ export const FORM_1040_2026_FIELDS = {
   filingStatusHoh: "topmostSubform[0].Page1[0].HOH-QSS_ReadOrder[0].c1_8[0]",
   filingStatusQss: "topmostSubform[0].Page1[0].HOH-QSS_ReadOrder[0].c1_8[1]",
   moreThanFourDependents: "topmostSubform[0].Page1[0].Dependents_ReadOrder[0].c1_13[0]",
+  line5cPublicSafetyOfficer: "topmostSubform[0].Page1[0].c1_41[0]",
   line6dMfsLivedApart: "topmostSubform[0].Page1[0].c1_44[0]",
   line7bScheduleDNotRequired: "topmostSubform[0].Page1[0].c1_45[0]",
   line12fNonItemizerCharitable: "topmostSubform[0].Page2[0].f2_03[0]",
@@ -215,6 +216,7 @@ export function mapForm10402026Fields(
     [F.filingStatusMfs]: result.filingStatus === "mfs",
     [F.filingStatusHoh]: result.filingStatus === "hoh",
     [F.filingStatusQss]: qss,
+    [F.line5cPublicSafetyOfficer]: (federal.publicSafety402l?.totalExcludedCents ?? 0) > 0,
     [F.line6dMfsLivedApart]:
       result.filingStatus === "mfs" && input.mfsLivedApartAllYear === true && (federal.socialSecurityGrossCents ?? 0) > 0,
     [F.digitalAssetsYes]: hasCrypto,

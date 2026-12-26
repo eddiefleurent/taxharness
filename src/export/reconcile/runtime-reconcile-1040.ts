@@ -185,6 +185,7 @@ export function reconcileForm1040(
   }
   const hasCrypto = input.capitalLots.some((lot) => lot.source === "crypto" && (includesSpouse || lot.owner !== "spouse"));
   const checkboxExpectations: Array<[string, boolean]> = [
+    [F.line5cPublicSafetyOfficer, (f.publicSafety402l?.totalExcludedCents ?? 0) > 0],
     [F.line6dMfsLivedApart, result.filingStatus === "mfs" && input.mfsLivedApartAllYear === true && socialSecurityGrossCents > 0],
     [F.digitalAssetsYes, hasCrypto],
     [F.digitalAssetsNo, !hasCrypto],

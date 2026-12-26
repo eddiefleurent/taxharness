@@ -27,13 +27,6 @@ export function individualBreakSteps(federal: TaxCalculationResult["federal"], a
         "Report the gross IRA distribution on Form 1040, line 4a, the reduced taxable amount on line 4b, and check box 2 on line 4c (QCD) for 2025+ returns.",
     });
   }
-  if ((federal.publicSafety402l?.totalExcludedCents ?? 0) > 0) {
-    steps.push({
-      code: "FORM_1040_LINE_5C_PSO",
-      message:
-        "Form 1040: check the PSO box on line 5c to show that retired public safety officer insurance premiums were already taken off line 5b.",
-    });
-  }
   if (amounts.studentLoanInterestDeductionCents > 0) {
     steps.push({
       code: "SCHEDULE_1_LINE_21",

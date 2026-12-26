@@ -1,7 +1,12 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { describe, expect, it } from "vitest";
+import { mapForm1040Fields } from "../../src/export/federal/f1040-fields.js";
+import { mapForm10402026Fields } from "../../src/export/federal/f1040-fields-2026.js";
+import { TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
+import { calculateReturn } from "../../src/tax/engine.js";
 import { testWithOfficialForms as test } from "../helpers/official-forms.js";
+import { runProperty } from "../helpers/property-harness.js";
 
 interface Mark {
   text: string;
@@ -37,12 +42,50 @@ async function line5cBoxes(taxYear: number): Promise<string[]> {
   return row.map((box) => box.text);
 }
 
+const PSO_BOX = {
+  2025: { map: mapForm1040Fields, field: "topmostSubform[0].Page1[0].c1_39[0]", row: [38, 39, 40] },
+  2026: { map: mapForm10402026Fields, field: "topmostSubform[0].Page1[0].c1_41[0]", row: [40, 41, 42] },
+} as const;
+
 describe("Form 1040 line 5c, public safety officer box", () => {
-  test("is the second of the three boxes printed on line 5c of the official 2025 form", async () => {
-    expect(await line5cBoxes(2025)).toEqual([38, 39, 40].map((box) => `topmostSubform[0].Page1[0].c1_${box}[0]`));
+  test.each([2025, 2026] as const)("is the second of the three boxes printed on line 5c of the official %i form", async (taxYear) => {
+    const boxes = await line5cBoxes(taxYear);
+    expect(boxes).toEqual(PSO_BOX[taxYear].row.map((box) => `topmostSubform[0].Page1[0].c1_${box}[0]`));
+    expect(boxes[1]).toBe(PSO_BOX[taxYear].field);
   });
 
-  it.skipIf(!existsSync("assets/forms/2026/f1040.pdf"))("is the second of the three boxes on the 2026 form too", async () => {
-    expect(await line5cBoxes(2026)).toEqual([40, 41, 42].map((box) => `topmostSubform[0].Page1[0].c1_${box}[0]`));
+  it("is checked exactly when officer insurance premiums came off a pension, and then needs no manual step", () => {
+    runProperty({
+      name: "PSO box follows the officer premium exclusion",
+      runs: 60,
+      baseSeed: 0x0402_0005,
+      generate: (rng) => ({
+        taxYear: rng.pick([2025, 2026] as const),
+        officer: rng.pick([true, false]),
+        iraSepSimple: rng.pick([true, false, false]),
+        premiumsCents: rng.pick([0, 1_00, rng.cents(1, 6_000)]),
+      }),
+      check: ({ taxYear, officer, iraSepSimple, premiumsCents }) => {
+        const input = TaxReturnInputSchema.parse({
+          taxYear,
+          filingStatus: "single",
+          state: "none",
+          form1099Rs: [
+            {
+              id: "pension",
+              payer: "City Fire Pension",
+              box1GrossDistributionCents: 40_000_00,
+              iraSepSimple,
+              retiredPublicSafetyOfficer: officer,
+              publicSafetyHealthInsurancePremiumsCents: premiumsCents,
+            },
+          ],
+        });
+        const { map, field } = PSO_BOX[taxYear];
+        const { checkboxes, warnings } = map(input, calculateReturn(input));
+        expect(checkboxes[field]).toBe(officer && !iraSepSimple && premiumsCents > 0);
+        expect(warnings.filter((warning) => /line 5c/.test(warning))).toEqual([]);
+      },
+    });
   });
 });
