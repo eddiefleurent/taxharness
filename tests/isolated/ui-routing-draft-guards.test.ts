@@ -62,8 +62,10 @@ function stubApiFetch() {
 
 async function flushUi(ms = 20): Promise<void> {
   await act(async () => {
-    if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(ms);
-    else await new Promise((resolve) => setTimeout(resolve, ms));
+    if (vi.isFakeTimers()) {
+      await vi.dynamicImportSettled();
+      await vi.advanceTimersByTimeAsync(ms);
+    } else await new Promise((resolve) => setTimeout(resolve, ms));
   });
 }
 
