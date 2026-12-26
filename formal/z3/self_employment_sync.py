@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from z3 import And, Bool, BoolVal, Bools, If, Implies, Int, Ints, IntVal, Not, Or, Sum
 
-from common import ROUNDING_MODES, _line_signed, concrete_values, expect_counterexample, prove
-from se import form_1099_misc_model
+from common import OASDI_BASES, ROUNDING_MODES, _line_signed, concrete_values, expect_counterexample, prove, zmax, zmin
+from se import form_1099_misc_model, se_model
 from self_employment_sync_cases import self_employment_sync_cases as cases
 
 __all__ = ["cases", "expected", "proof"]
@@ -95,6 +95,44 @@ def wages_row(w2s):
     return concrete_values({"primary": covered_wages(rows, PRIMARY), "spouse": covered_wages(rows, SPOUSE)})
 
 
+def blank_box3_cents(row, joint, taxed):
+    """Self-employment earnings that a blank Form W-2 Box 3 leaves open to Social Security tax, or 0 when no question arises."""
+    box1, box3, rrta, code = row
+    asks = And(Or(joint, code != SPOUSE), box1 > 0, box3 == 0, rrta == 0)
+    return If(asks, If(code == SPOUSE, taxed[SPOUSE], taxed[PRIMARY]), 0)
+
+
+def prove_blank_box3():
+    profit, covered, cap, box1, code = Ints("bb_profit bb_covered bb_cap bb_box1 bb_code")
+    joint = Bool("bb_joint")
+    row = (box1, IntVal(0), IntVal(0), code)
+    domain = [covered >= 0, cap >= 0, box1 > 0, Or(code == PRIMARY, code == SPOUSE)]
+    for mode in ROUNDING_MODES:
+        se = se_model(profit, covered, cap, mode)
+        asked = blank_box3_cents(row, joint, {PRIMARY: se["oasdiBase"], SPOUSE: IntVal(0)})
+        prove(f"a blank Box 3 is questioned only while covered wages leave earnings to tax {mode}", [
+            *domain, Not(Implies(asked > 0, And(code == PRIMARY, se["ownerWages"] < cap, asked <= se["seNetEarningsCents"]))),
+        ])
+        floored = zmin(se["seNetEarningsCents"], zmax(1, cap - se["ownerWages"]))
+        expect_counterexample(f"a one-cent floor under the remaining wage base {mode}", [
+            *domain, code == PRIMARY, covered == cap, asked == 0,
+            blank_box3_cents(row, joint, {PRIMARY: floored, SPOUSE: IntVal(0)}) == 1,
+        ])
+
+
+def blank_box3_row(case):
+    w2s, cap = case["w2s"], OASDI_BASES[case["year"]]
+    wages = wages_row(w2s)
+    taxed = {
+        owner: se_model(IntVal(case[f"{name}Profit"]), IntVal(wages[name]), IntVal(cap), case["mode"])["oasdiBase"]
+        for owner, name in ((PRIMARY, "primary"), (SPOUSE, "spouse"))
+    }
+    keys = ("box1WagesCents", "box3SsWagesCents", "rrtaCompensationCents")
+    rows = [(*[IntVal(w2.get(key, 0)) for key in keys], IntVal(OWNERS[w2["owner"]])) for w2 in w2s]
+    asked = concrete_values({str(index): blank_box3_cents(row, BoolVal(case["status"] == "mfj"), taxed) for index, row in enumerate(rows)})
+    return [{"index": int(index), "taxedCents": cents} for index, cents in asked.items() if cents > 0]
+
+
 def symbolic_facts():
     base, spouse_base, expenses, scalar_owner = Ints("se_base se_spouse_base se_expenses se_scalar_owner")
     nec, nec_held, k, trade = Ints("se_nec se_nec_held se_k se_trade")
@@ -116,6 +154,7 @@ def symbolic_facts():
 
 def proof():
     prove_covered_wages()
+    prove_blank_box3()
     facts, domain, everything = symbolic_facts()
     joint = Bool("se_joint")
     (nec, nec_owner, nec_held), = facts["necs"]
@@ -180,6 +219,8 @@ def concrete_facts(given, mode):
 def expected(case):
     if case["kind"] == "wages":
         return wages_row(case["w2s"])
+    if case["kind"] == "blankBox3":
+        return blank_box3_row(case)
     if case["kind"] == "profit":
         result = income_summary(concrete_facts(case["input"], "cents"), BoolVal(case["joint"]), "cents")
         return concrete_values({"primary": result[PRIMARY]["profit"], "spouse": result[SPOUSE]["profit"]})
