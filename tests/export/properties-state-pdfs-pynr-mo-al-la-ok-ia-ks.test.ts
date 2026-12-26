@@ -127,19 +127,21 @@ describe("MO, AL, LA, OK, IA, and KS PY/NR official AcroForm onboarding", () => 
   });
 
   for (const [stateIdx, entry] of pyNrCases.entries()) {
-    it.skipIf(!HAVE_PDFS)(
-      `fills and reconciles real 2025 ${entry.state} PY/NR PDFs across randomized filing statuses and incomes`,
-      async () => {
-        const rng = new SeededRng(20250901 + stateIdx * 101);
-        const statuses: readonly FilingStatus[] = ["single", "mfj", "mfs", "hoh"];
-        for (const residency of ["part_year", "nonresident"] as const) {
-          for (let trial = 0; trial < 3; trial++) {
-            const status = statuses[(trial + (residency === "nonresident" ? 1 : 0)) % statuses.length] ?? "single";
-            const wagesCents = Math.round((45_000 + rng.next() * 180_000) * 100);
-            const ratio = 0.25 + rng.next() * 0.6;
-            const withholdingCents = Math.round(wagesCents * ratio * (0.01 + rng.next() * 0.06));
-            const estimatedCents = trial === 0 ? 120_000 : 0;
-            const input = makePyNrInput(entry.state, residency, status, wagesCents, ratio, withholdingCents, estimatedCents);
+    const rng = new SeededRng(20250901 + stateIdx * 101);
+    const statuses: readonly FilingStatus[] = ["single", "mfj", "mfs", "hoh"];
+    for (const residency of ["part_year", "nonresident"] as const) {
+      const inputs = [0, 1, 2].map((trial) => {
+        const status = statuses[(trial + (residency === "nonresident" ? 1 : 0)) % statuses.length] ?? "single";
+        const wagesCents = Math.round((45_000 + rng.next() * 180_000) * 100);
+        const ratio = 0.25 + rng.next() * 0.6;
+        const withholdingCents = Math.round(wagesCents * ratio * (0.01 + rng.next() * 0.06));
+        const estimatedCents = trial === 0 ? 120_000 : 0;
+        return makePyNrInput(entry.state, residency, status, wagesCents, ratio, withholdingCents, estimatedCents);
+      });
+      it.skipIf(!HAVE_PDFS)(
+        `fills and reconciles real 2025 ${entry.state} ${residency} PDFs across randomized filing statuses and incomes`,
+        async () => {
+          for (const input of inputs) {
             const result = calculateReturn(input);
             const plans = planStatePdfExports(input, result);
             expect(plans).toHaveLength(1);
@@ -155,10 +157,10 @@ describe("MO, AL, LA, OK, IA, and KS PY/NR official AcroForm onboarding", () => 
               expect(reloaded.getPageCount()).toBeGreaterThan(0);
             }
           }
-        }
-      },
-      60_000,
-    );
+        },
+        60_000,
+      );
+    }
   }
 
   it("zeroes resident-only CDCC, EITC, and refundable EITC on KS PY/NR K-40 maps across part-year and nonresident returns", () => {

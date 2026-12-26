@@ -19,8 +19,8 @@ export interface Piece {
 }
 
 export interface Holding {
-  key: string;
   id: string;
+  purchaseId?: string;
   source: "lot" | "acquisition";
   security: string;
   account: string;
@@ -83,13 +83,12 @@ function buildLotHolding(
     longHeld: lot.term === "long",
     used: false,
   };
-  return [
-    { key: `lot:${lot.id}`, id: lot.id, source: "lot", security, account, ira, acquiredDay, soldDay, lot, unused: units, pieces: [piece] },
-  ];
+  return [{ id: lot.id, source: "lot", security, account, ira, acquiredDay, soldDay, lot, unused: units, pieces: [piece] }];
 }
 
 function buildAcquisitionHolding(
   acquisition: CapitalAcquisition,
+  submittedId: string,
   units: number,
   account: string,
   acquiredDay: number,
@@ -111,8 +110,8 @@ function buildAcquisitionHolding(
   };
   return [
     {
-      key: `acquisition:${acquisition.id}`,
       id: acquisition.id,
+      purchaseId: submittedId,
       source: "acquisition",
       security,
       account,
@@ -162,7 +161,6 @@ export function parsedLotOrBlocker(parsed: ParsedCapitalLot): Holding[] {
   const reserves = reported && soldDay !== undefined && account !== undefined ? units : undefined;
   return [
     {
-      key: `blocker:lot:${lot.id}`,
       id: lot.id,
       source: "lot",
       security: securityKey,
@@ -180,14 +178,13 @@ export function parsedLotOrBlocker(parsed: ParsedCapitalLot): Holding[] {
 }
 
 export function parsedAcquisitionOrBlocker(parsed: ParsedCapitalAcquisition): Holding[] {
-  const { acquisition, units, accountKey: account, acquiredDay, securityKey, isIra, identified: hasId } = parsed;
+  const { acquisition, submittedId, units, accountKey: account, acquiredDay, securityKey, isIra, identified: hasId } = parsed;
   if (units && account && acquiredDay !== undefined && hasId) {
-    return buildAcquisitionHolding(acquisition, units, account, acquiredDay, securityKey, isIra);
+    return buildAcquisitionHolding(acquisition, submittedId, units, account, acquiredDay, securityKey, isIra);
   }
   if (acquiredDay === undefined || !hasId) return [];
   return [
     {
-      key: `blocker:acquisition:${acquisition.id}`,
       id: acquisition.id,
       source: "acquisition",
       security: securityKey,

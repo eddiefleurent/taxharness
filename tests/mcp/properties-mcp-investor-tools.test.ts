@@ -473,6 +473,24 @@ describe("taxharness_fill_wallet_basis", () => {
 });
 
 describe("taxharness_inspect_wash_sales", () => {
+  it("reports the entered ids and the row of each sale and purchase when rows share an id", () => {
+    const links = z.array(
+      z.object({ lossLotId: z.string(), lossLotIndex: z.number(), replacementId: z.string(), replacementIndex: z.number() }),
+    );
+    const lots = WASH_LOTS.map((lot) => ({ ...lot, id: "sale" }));
+    const purchases = (WASH_FIXTURE.capitalAcquisitions ?? []).map((purchase) => ({ ...purchase, id: "buy" }));
+    const rowsOf = (input: TaxReturnInputDraft) =>
+      ok(dispatchInvestorTool("taxharness_inspect_wash_sales", { input }), WashOut).chains.flatMap((chain) => links.parse(chain.links));
+    const own = rowsOf(WASH_FIXTURE);
+    expect(own.map((link) => WASH_LOTS[link.lossLotIndex]?.id)).toEqual(own.map((link) => link.lossLotId));
+    const shared = rowsOf({ ...WASH_FIXTURE, capitalLots: lots, capitalAcquisitions: purchases });
+    expect(new Set(shared.map((link) => link.lossLotId))).toEqual(new Set(["sale"]));
+    expect(new Set(shared.map((link) => link.replacementId))).toEqual(new Set(["buy"]));
+    expect(shared.map((link) => [link.lossLotIndex, link.replacementIndex]).sort()).toEqual(
+      own.map((link) => [link.lossLotIndex, link.replacementIndex]).sort(),
+    );
+  });
+
   it("matches engine washSaleChains, per-security grouping, IRA disallowances, and spouse exclusion", async () => {
     const parsed = TaxReturnInputSchema.parse(WASH_FIXTURE);
     const engineWash = calculateReturn(parsed).federal.scheduleD.washSaleChains;

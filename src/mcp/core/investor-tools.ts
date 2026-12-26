@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { maskAccountId } from "../../redaction/index.js";
+import { buildCapitalLotContext } from "../../tax/capital-lot-context.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import {
   type EquityCompReturnReconciliation,
@@ -188,11 +189,35 @@ function buildWashSalesPayload(input: TaxReturnInput, labels: readonly string[])
   const sanitize = createDiagnosticSanitizer(labels);
   const spouseOut = excludesSpouseForInput(input);
   const chain = inspectWashSaleChains(input.capitalLots, input.capitalAcquisitions, spouseOut);
+  const context = buildCapitalLotContext(input.capitalLots, input.capitalAcquisitions);
+  const lotRow = (lotId: string) => {
+    const index = context.lotIndexById.get(lotId);
+    return { id: index === undefined ? lotId : (input.capitalLots[index]?.id ?? lotId), index };
+  };
+  const purchaseRow = (purchaseId: string) => {
+    const index = context.rawAcquisitions.findIndex((purchase) => purchase.id === purchaseId);
+    return { id: input.capitalAcquisitions[index]?.id ?? purchaseId, index };
+  };
   const chains = groupWashSaleLinksBySecurity(chain.links).map(([securityKey, links]) => ({
     securityKey: sanitize(securityKey),
-    links: links.map((link) => ({ ...link, securityKey: sanitize(link.securityKey) })),
+    links: links.map((link) => {
+      const loss = lotRow(link.lossLotId);
+      const replacement = link.replacementSource === "lot" ? lotRow(link.replacementId) : purchaseRow(link.replacementId);
+      return {
+        ...link,
+        securityKey: sanitize(link.securityKey),
+        lossLotId: loss.id,
+        lossLotIndex: loss.index,
+        replacementId: replacement.id,
+        replacementIndex: replacement.index,
+      };
+    }),
   }));
-  const deferred = chain.deferred.map((entry) => ({ ...entry, securityKey: sanitize(entry.securityKey) }));
+  const deferred = chain.deferred.map((entry) => ({
+    ...entry,
+    lossLotId: lotRow(entry.lossLotId).id,
+    securityKey: sanitize(entry.securityKey),
+  }));
   return {
     excludesSpouse: spouseOut,
     appliedDisallowedCents: chain.appliedDisallowedCents,

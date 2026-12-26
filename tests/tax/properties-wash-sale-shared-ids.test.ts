@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { inspectWashSaleChains } from "../../src/tax/investor-workflows.js";
+import { buildReturnProvenance } from "../../src/tax/provenance/line-provenance.js";
 import { runProperty, type SeededRng } from "../helpers/property-harness.js";
 
 function isoDay(offsetDays: number): string {
@@ -92,6 +93,7 @@ describe("sales and purchases that share an id", () => {
         const actual = calculateReturn(shared);
         expect(withoutIds(actual.federal)).toEqual(withoutIds(expected.federal));
         expect(withoutIds(actual.warnings)).toEqual(withoutIds(expected.warnings));
+        expect(withoutIds(buildReturnProvenance(shared, actual))).toEqual(withoutIds(buildReturnProvenance(own, expected)));
         const separate = home.filingStatus === "mfs";
         const inspect = (input: typeof own) => inspectWashSaleChains(input.capitalLots, input.capitalAcquisitions, separate);
         expect(withoutIds(inspect(shared).links)).toEqual(withoutIds(inspect(own).links));
@@ -111,5 +113,23 @@ describe("sales and purchases that share an id", () => {
     };
     const { scheduleD } = calculateReturn(returnFor(home, (kind) => kind)).federal;
     expect(scheduleD.washSaleChains?.deferredBasisCarryforwardCents).toBe(60_000);
+  });
+
+  it("carry deferred basis to next year under the purchase id that was entered", () => {
+    const sale = { account: "A", symbol: "ACME", quantity: 10, bought: -100, held: 100, proceedsCents: 40_000, costBasisCents: 100_000 };
+    const purchase = { ...sale, bought: 5, quantity: 4, owner: "primary" as const };
+    const home: Household = {
+      filingStatus: "mfj",
+      sales: [{ ...sale, owner: "primary" }],
+      buys: [
+        { ...purchase, account: "B" },
+        { ...purchase, account: "C" },
+      ],
+    };
+    const { deferred } = calculateReturn(returnFor(home, (kind) => kind)).federal.scheduleD.washSaleChains ?? {};
+    expect(deferred?.map(({ acquisitionId, basisAdjustmentCents }) => [acquisitionId, basisAdjustmentCents])).toEqual([
+      ["buy", 24_000],
+      ["buy", 24_000],
+    ]);
   });
 });

@@ -338,10 +338,6 @@ export const EQUIVALENT_MUTANTS_EXPANDED: Readonly<Record<string, EquivalenceEnt
     mathEntry("safeHarbors.rentOtherPropertyDeltaCents is always 0 (Augusta rule is never deductible on Schedule C), so math.line(business.rentOtherPropertyCents) equals math.line(rentOtherPropertyCents) inside computeScheduleCBusinessAmounts in both branches"),
   ["src/tax/schedule-c-breaks.ts|resolveScheduleCBusinessForYear|...extraOtherExpenses.filter((item) => item.amountCents > 0),|>->>=#1"]:
     mathEntry("every element appended to extraOtherExpenses is already guarded by amountCents > 0, so extraOtherExpenses never contains a zero-cent item"),
-  ["src/tax/capital-lot-context.ts|buildCapitalLotContext|for (let index = 0; index < rawLots.length; index++) {|<-><=#1"]:
-    mathEntry("the extra iteration reads one index past the end, gets undefined, and hits the undefined continue guard without touching any state"),
-  ["src/tax/capital-lot-context.ts|buildCapitalLotContext|for (let index = 0; index < rawAcquisitions.length; index++) {|<-><=#1"]:
-    mathEntry("the extra iteration reads one index past the end, gets undefined, and hits the undefined continue guard without touching any state"),
   ["src/tax/crypto-1099da-lots.ts|take|if (inventory.costCents === undefined) return 0;|0->1#1"]:
     mathEntry("the return value for an unpriced lot is only bound to costCents in chunksFor, which discards it and emits costCents: 0 whenever inventory.costCents is undefined; consumeIdentified ignores it"),
   ["src/tax/crypto-1099da-lots.ts|unitCostCompare|if (a.costCents !== b.costCents) return a.costCents === undefined ? 1 : -1;|1->2#2"]:

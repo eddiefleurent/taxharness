@@ -54,6 +54,9 @@ def with_own_ids(case, matched):
     found = matched({**case, "lots": sales, "buys": buys})
     if sales == case["lots"] and buys == case["buys"]:
         return found
+    entered = dict(zip([buy["id"] for buy in buys], [buy["id"] for buy in case["buys"]], strict=True))
+    for later in (found.get("summary") or {}).get("deferred", []):
+        later["acquisitionId"] = entered[later["acquisitionId"]]
     if case["ledger"]:
         return {**found, "direct": matched(case)["direct"]}
     reused = [kept and given == own for kept, given, own in zip(found["reused"], case["lots"], sales, strict=True)]

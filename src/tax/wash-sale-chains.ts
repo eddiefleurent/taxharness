@@ -289,21 +289,21 @@ export function applyWashSaleChainsWithContext(context: CapitalLotContext): Wash
     if (piece === undefined) throw new Error("Wash-sale holding has no pieces");
     return pieceLot(lot, piece, 0, whole);
   });
-  const deferred = holdings
-    .filter((h) => h.source === "acquisition")
-    .flatMap((h) =>
-      orderedPieces(h)
-        .filter((piece) => piece.basisAddCents !== 0)
-        .map((piece) => ({
-          acquisitionId: h.id,
-          lossLotId: piece.washedBy ?? "",
-          securityKey: h.security,
-          microShares: piece.units,
-          basisAdjustmentCents: piece.basisAddCents,
-          tackedAcquiredDate: isoDay(piece.acquiredDay),
-          replacementAcquiredDate: isoDay(h.acquiredDay),
-        })),
-    );
+  const deferred = holdings.flatMap((h) => {
+    const { purchaseId } = h;
+    if (purchaseId === undefined) return [];
+    return orderedPieces(h)
+      .filter((piece) => piece.basisAddCents !== 0)
+      .map((piece) => ({
+        acquisitionId: purchaseId,
+        lossLotId: piece.washedBy ?? "",
+        securityKey: h.security,
+        microShares: piece.units,
+        basisAdjustmentCents: piece.basisAddCents,
+        tackedAcquiredDate: isoDay(piece.acquiredDay),
+        replacementAcquiredDate: isoDay(h.acquiredDay),
+      }));
+  });
   return makeWashSaleChainResult([...outLots, ...extras], links, deferred, lazyEligible);
 }
 
@@ -335,7 +335,7 @@ export function withWashSaleChains<T extends ChainInput>(
   const given = context ?? buildCapitalLotContext(input.capitalLots, input.capitalAcquisitions);
   const rolled = deferred.length ? applyWashSaleRollover(given.rawLots, deferred) : undefined;
   const changed = Boolean(rolled?.applied.length);
-  const effective = changed && rolled ? buildCapitalLotContext(rolled.lots, given.rawAcquisitions) : given;
+  const effective = changed && rolled ? buildCapitalLotContext(rolled.lots, given.submittedAcquisitions) : given;
   const chain = applyWashSaleChainsWithContext(effective);
   if (rolled) {
     const { lots: _lots, ...summary } = rolled;

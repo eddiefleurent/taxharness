@@ -1,3 +1,4 @@
+import { buildCapitalLotContext } from "../capital-lot-context.js";
 import { form1040LineLabels, sumSafeCents } from "../core/index.js";
 import type { CapitalLot } from "../core/schemas.js";
 import { form1040DeductionLines } from "../obbb-deductions.js";
@@ -107,10 +108,7 @@ export function line7(ctx: Ctx): LineProvenance {
   const line7Label = form1040LineLabels(fed.taxYear).capitalGain;
   const t = trace(line7Label, "Capital gain or (loss)");
   const chained = ctx.chainedLots ?? chainedCapitalLots(input);
-  const origin = new Map<string, number>();
-  input.capitalLots.forEach((l, i) => {
-    if (!origin.has(l.id)) origin.set(l.id, i);
-  });
+  const origin = buildCapitalLotContext(input.capitalLots).lotIndexById;
   const at = (l: CapitalLot, j: number): number => (j < input.capitalLots.length ? j : (origin.get(l.id.replace(/#wash-\d+$/, "")) ?? j));
   const label = (l: CapitalLot, j: number) => `Capital lot #${at(l, j) + 1}${j < input.capitalLots.length ? "" : " (wash-sale split)"}`;
   const lots = chained.map((l, j) =>
