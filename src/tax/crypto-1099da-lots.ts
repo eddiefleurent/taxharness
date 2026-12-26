@@ -48,7 +48,6 @@ export interface WalletBasisResult {
   assignments: WalletBasisAssignment[];
   shortfalls: WalletShortfall[];
   remaining: WalletInventoryRemaining[];
-  disposalIds: Set<string>;
 }
 
 interface InventoryLot {
@@ -148,12 +147,10 @@ function fifoCompare(a: InventoryLot, b: InventoryLot): number {
 
 function inventoryFor(acquisitions: readonly CapitalAcquisition[]): Map<string, InventoryLot[]> {
   const groups = new Map<string, InventoryLot[]>();
-  const seen = new Set<string>();
   for (const acquisition of acquisitions) {
     const units = shareUnits(acquisition.quantity);
     const acquiredDay = dayNumber(acquisition.dateAcquired);
-    if (units === undefined || acquiredDay === undefined || seen.has(acquisition.id)) continue;
-    seen.add(acquisition.id);
+    if (units === undefined || acquiredDay === undefined) continue;
     const wallet = walletKey(acquisition.broker, acquisition.accountId);
     const assetKey = (acquisition.symbol?.trim() || acquisition.cusip?.trim() || acquisition.description.trim()).toUpperCase();
     const entry: InventoryLot = {
@@ -175,13 +172,11 @@ function inventoryFor(acquisitions: readonly CapitalAcquisition[]): Map<string, 
 }
 
 function disposalsFor(lots: readonly CapitalLot[]): Disposal[] {
-  const seen = new Set<string>();
   const disposals: Disposal[] = [];
   lots.forEach((lot, index) => {
     const units = shareUnits(lot.quantity);
     const soldDay = dayNumber(lot.dateSold);
-    if (!isMissingBasisDisposal(lot) || units === undefined || soldDay === undefined || seen.has(lot.id)) return;
-    seen.add(lot.id);
+    if (!isMissingBasisDisposal(lot) || units === undefined || soldDay === undefined) return;
     disposals.push({ lot, index, wallet: walletKey(lot.broker, lot.accountId), assetKey: form1099DAAssetKey(lot), soldDay, units });
   });
   return disposals.sort((a, b) => a.soldDay - b.soldDay || a.lot.id.localeCompare(b.lot.id));
@@ -214,10 +209,7 @@ function candidatesFor(disposal: Disposal, pool: readonly InventoryLot[], option
   const own = (key: string) => (Object.hasOwn(ids, key) ? ids[key] : undefined);
   const specific = own(disposal.lot.id) ?? own(disposal.lot.id.replace(/(#lot-\d+)+$/, ""));
   if (specific) {
-    return specific.flatMap((id) => {
-      const entry = open.find((candidate) => candidate.acquisition.id === id);
-      return entry ? [entry] : [];
-    });
+    return specific.flatMap((id) => open.filter((candidate) => candidate.acquisition.id === id));
   }
   return [...open].sort(options.method === "hifo" ? unitCostCompare : fifoCompare);
 }
@@ -280,13 +272,11 @@ export function assignWalletBasis(
   const appended: CapitalLot[] = [];
   const assignments: WalletBasisAssignment[] = [];
   const shortfalls: WalletShortfall[] = [];
-  const disposalIds = new Set<string>();
   const usedIds = new Set(lots.map((lot) => lot.id));
   for (const disposal of disposalsFor(lots)) {
     const pool = groups.get(`${disposal.wallet}\0\0${disposal.assetKey}`) ?? [];
     const chunks = chunksFor(disposal, pool, options);
     const unmatched = chunks.every((chunk) => chunk.inventory === undefined);
-    if (!unmatched) disposalIds.add(disposal.lot.id);
     let cumulativeUnits = 0;
     let cumulativeProceeds = 0;
     const splitAmounts = amountSplitter(disposal.lot, disposal.units);
@@ -344,5 +334,5 @@ export function assignWalletBasis(
       microUnits: entry.units - entry.takenUnits,
       ...(entry.costCents !== undefined ? { costBasisCents: sumSafeCents([entry.costCents, -entry.takenCents]) } : {}),
     }));
-  return { lots: [...output, ...appended], assignments, shortfalls, remaining, disposalIds };
+  return { lots: [...output, ...appended], assignments, shortfalls, remaining };
 }

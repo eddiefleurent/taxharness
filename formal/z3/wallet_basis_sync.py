@@ -105,12 +105,12 @@ def _costliest(holdings: list[_Holding]) -> list[_Holding]:
 
 
 def _holdings(acquisitions: list[dict]) -> list[_Holding]:
-    held: dict[str, _Holding] = {}
+    held: list[_Holding] = []
     for row in acquisitions:
         units, day = micro_units(row.get("quantity")), day_of(row["dateAcquired"])
         if units is not None and day is not None:
-            held.setdefault(row["id"], _Holding(row, units, day))
-    return list(held.values())
+            held.append(_Holding(row, units, day))
+    return held
 
 
 def _consume_known(lots: list[dict], holdings: list[_Holding]) -> None:
@@ -175,19 +175,17 @@ def wallet_basis_sync_expected(case: dict) -> dict:
     holdings = _holdings(case.get("acquisitions", []))
     _consume_known(lots, holdings)
     output, appended = [_view(lot) for lot in lots], []
-    assignments, shortfalls, disposal_ids = [], [], []
+    assignments, shortfalls = [], []
     names = {lot["id"] for lot in lots}
-    eligible: dict[str, tuple] = {}
+    eligible: list[tuple] = []
     for index, lot in enumerate(lots):
         whole, sold = micro_units(lot.get("quantity")), day_of(lot.get("dateSold"))
         if _missing_basis(lot) and whole is not None and sold is not None:
-            eligible.setdefault(lot["id"], (sold, lot["id"], index, whole))
-    for sold, name, index, whole in sorted(eligible.values()):
+            eligible.append((sold, lot["id"], index, whole))
+    for sold, name, index, whole in sorted(eligible):
         lot = {"washSaleDisallowedCents": 0, **lots[index]}
         pieces = _pieces(whole, _choose(lot, sold, holdings, options))
         matched = any(piece["priced"] for piece in pieces)
-        if matched:
-            disposal_ids.append(name)
         running, suffix = 0, 1
         for position, piece in enumerate(pieces):
             running += piece["units"]
@@ -219,5 +217,5 @@ def wallet_basis_sync_expected(case: dict) -> dict:
     ]
     return {
         "missingBasis": [_missing_basis(lot) for lot in lots], "lots": [*output, *appended], "assignments": assignments,
-        "shortfalls": shortfalls, "remaining": remaining, "disposalIds": disposal_ids, "sortAlgorithmIndependent": True,
+        "shortfalls": shortfalls, "remaining": remaining, "sortAlgorithmIndependent": True,
     }

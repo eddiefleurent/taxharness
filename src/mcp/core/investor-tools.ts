@@ -149,13 +149,12 @@ export function buildWalletBasisPayload(preview: WalletBasisPreviewData, labels:
     walletSanitizers.set(key, combined);
     return combined;
   };
-  const lotById = new Map(preview.lots.map((lot) => [lot.id, lot]));
   return {
     applied,
     method: preview.method,
     excludesSpouse: preview.excludesSpouse,
     rows: preview.rows.map((row) => {
-      const lot = lotById.get(row.rowId);
+      const lot = preview.lots[row.lotIndex];
       const sanitize = lot !== undefined ? sanitizerFor(lot.broker, lot.accountId) : sanitizeLabels;
       const wallet =
         lot !== undefined
