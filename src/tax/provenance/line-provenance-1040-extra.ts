@@ -1,3 +1,4 @@
+import { makeLineMath } from "../core/line-math.js";
 import { sumSafeCents } from "../core/money.js";
 import { scheduleThreeCreditsCents } from "../family-filing-readiness.js";
 import { form1040BalanceLines } from "../form-1040-balance.js";
@@ -22,8 +23,10 @@ export function addExcessClergyAllowance1z(
   input: Ctx["input"],
   clergy: NonNullable<TaxCalculationResult["federal"]["clergyTax"]>,
   amountCents: number,
+  roundingMode: TaxCalculationResult["federal"]["roundingMode"],
 ): string | undefined {
   if (amountCents === 0) return undefined;
+  const { line } = makeLineMath(roundingMode);
   const facts = [
     t.fact(
       "clergy.allowance",
@@ -38,7 +41,7 @@ export function addExcessClergyAllowance1z(
             "clergy.expenses",
             "Actual housing expenses",
             "input.clergyTax.housingExpensesCents",
-            input.clergyTax.housingExpensesCents,
+            line(input.clergyTax.housingExpensesCents),
             "actual housing expenses",
           ),
         ]
@@ -49,7 +52,7 @@ export function addExcessClergyAllowance1z(
             "clergy.frv",
             "Fair rental value",
             "input.clergyTax.fairRentalValueCents",
-            input.clergyTax.fairRentalValueCents,
+            line(input.clergyTax.fairRentalValueCents),
             "fair rental value",
           ),
         ]

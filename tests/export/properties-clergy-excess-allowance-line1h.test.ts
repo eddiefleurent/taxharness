@@ -150,8 +150,18 @@ describe("Form 1040 line 1a / 1h / 1z clergy excess housing allowance export", (
         expect(line1zProv?.steps.find((s) => s.ruleId === "1040.1z.wages")?.amountCents).toBe(expectedLine1a);
         const clergyStep = line1zProv?.steps.find((s) => s.ruleId === "1040.1h.excess-allowance");
         const deferralStep = line1zProv?.steps.find((s) => s.ruleId === "1040.1h.excess-402g");
-        if (expectedClergyExcess > 0) expect(clergyStep?.amountCents).toBe(expectedClergyExcess);
-        else expect(clergyStep).toBeUndefined();
+        if (expectedClergyExcess > 0) {
+          expect(clergyStep?.amountCents).toBe(expectedClergyExcess);
+          const allowanceFact = line1zProv?.given.find((f) => f.id.endsWith("clergy.allowance"))?.amountCents;
+          const expensesFact = line1zProv?.given.find((f) => f.id.endsWith("clergy.expenses"))?.amountCents;
+          const frvFact = line1zProv?.given.find((f) => f.id.endsWith("clergy.frv"))?.amountCents;
+          expect(allowanceFact).toBe(rHousing);
+          expect(expensesFact).toBe(rExpenses);
+          expect(frvFact).toBe(rFrv);
+          expect(Math.max(0, (allowanceFact ?? 0) - Math.min(allowanceFact ?? 0, expensesFact ?? 0, frvFact ?? 0))).toBe(
+            expectedClergyExcess,
+          );
+        } else expect(clergyStep).toBeUndefined();
         if (expectedDeferralExcess > 0) expect(deferralStep?.amountCents).toBe(expectedDeferralExcess);
         else expect(deferralStep).toBeUndefined();
         if (expectedLine1h > 0) {
@@ -226,5 +236,28 @@ describe("Form 1040 line 1a / 1h / 1z clergy excess housing allowance export", (
     expect(line1zProv?.steps.find((s) => s.ruleId === "1040.1z.wages")?.amountCents).toBe(d(50_000));
     expect(line1zProv?.steps.find((s) => s.ruleId === "1040.1h.excess-allowance")?.amountCents).toBe(d(6_000));
     expect(line1zProv?.steps.find((s) => s.ruleId === "1040.1z.total")?.amountCents).toBe(d(56_000));
+  });
+
+  it("rounds displayed clergy housing allowance provenance facts consistently in whole-dollar mode", () => {
+    const input = TaxReturnInputSchema.parse({
+      taxYear: 2025,
+      filingStatus: "single",
+      roundingMode: "wholeDollar",
+      state: "none",
+      w2s: [{ id: "w1", owner: "primary", employer: "Parish", box1WagesCents: d(50_000), box2FedWithheldCents: d(4_000) }],
+      clergyTax: { owner: "primary", housingAllowanceCents: 24_000_50, housingExpensesCents: 18_000_50, fairRentalValueCents: 22_000_30 },
+    });
+    const result = calculateReturn(input);
+    expect(result.federal.clergyTax?.taxableExcessHousingAllowanceCents).toBe(d(6_000));
+    const prov = buildReturnProvenance(input, result);
+    const line1zProv = prov.federal.find((line) => line.line === "1z");
+    const allowanceFact = line1zProv?.given.find((f) => f.id.endsWith("clergy.allowance"))?.amountCents;
+    const expensesFact = line1zProv?.given.find((f) => f.id.endsWith("clergy.expenses"))?.amountCents;
+    const frvFact = line1zProv?.given.find((f) => f.id.endsWith("clergy.frv"))?.amountCents;
+    expect(allowanceFact).toBe(d(24_001));
+    expect(expensesFact).toBe(d(18_001));
+    expect(frvFact).toBe(d(22_000));
+    expect((allowanceFact ?? 0) - Math.min(allowanceFact ?? 0, expensesFact ?? 0, frvFact ?? 0)).toBe(d(6_000));
+    expect(line1zProv?.steps.find((s) => s.ruleId === "1040.1h.excess-allowance")?.amountCents).toBe(d(6_000));
   });
 });

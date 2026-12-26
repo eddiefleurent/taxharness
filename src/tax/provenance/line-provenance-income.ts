@@ -45,7 +45,7 @@ export function line1z(ctx: Ctx): LineProvenance {
   );
   const careStep = fed.form2441 ? addTaxableDependentCare1z(t, input, fed.form2441, careCents) : undefined;
   const excessStep = fed.electiveDeferrals ? addExcessDeferrals1z(t, input, fed.electiveDeferrals, excessDeferralsCents) : undefined;
-  const clergyStep = fed.clergyTax ? addExcessClergyAllowance1z(t, input, fed.clergyTax, clergyExcessCents) : undefined;
+  const clergyStep = fed.clergyTax ? addExcessClergyAllowance1z(t, input, fed.clergyTax, clergyExcessCents, fed.roundingMode) : undefined;
   if (careStep !== undefined || excessStep !== undefined || clergyStep !== undefined) {
     const terms: Array<{ id: string; amountCents: number }> = [{ id: wages, amountCents: baseWagesCents }];
     if (careStep !== undefined) terms.push({ id: careStep, amountCents: careCents });
