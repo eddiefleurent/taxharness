@@ -4,6 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { z } from "zod";
+import { mergeTestTimes } from "../../scripts/dev/update-test-weights.js";
 import { balancedTestShard, estimateTestWeight } from "../../scripts/verify/pr-check-lanes.js";
 import { planPrCheck } from "../../scripts/verify/pr-check-plan.js";
 import { defaultStatesTxfChecks, selectStatesTxfChecks } from "../../scripts/verify/run-formal-states-txf.js";
@@ -123,5 +124,33 @@ describe("choosing state and TXF checks", () => {
       },
     });
     for (const specs of [[""], ["state-tax,"]]) expect(() => selectStatesTxfChecks({ ...options, specs })).toThrow(/unknown formal check/);
+  });
+});
+
+describe("refreshing the weights from CI logs", () => {
+  it("takes the longest time seen for each file, keeps the rest and drops deleted files", () => {
+    runProperty({
+      name: "merged weights",
+      runs: 60,
+      baseSeed: 0x3e16_4751,
+      generate: (rng) => {
+        const files = Array.from({ length: rng.int(1, 12) }, (_, index) => `tests/f${index}.test.ts`);
+        const known = Object.fromEntries(files.filter(() => rng.bool(0.5)).map((file) => [file, rng.int(1, 90)]));
+        const lines = Array.from({ length: rng.int(0, 20) }, () => ({ file: rng.pick(files), seconds: rng.int(10, 900) / 10 }));
+        return { files, known, lines, present: files.filter(() => rng.bool(0.8)) };
+      },
+      check: ({ known, lines, present }) => {
+        const log = lines.map(({ file, seconds }) => `2026-01-01T00:00:00Z [test-time] ${seconds.toFixed(1)}s ${file}`).join("\n");
+        const merged = mergeTestTimes(log, known, present);
+        const expected: Record<string, number> = {};
+        for (const file of present) {
+          const seen = lines.filter((line) => line.file === file).map((line) => line.seconds);
+          const value = seen.length > 0 ? Math.max(...seen) : known[file];
+          if (value !== undefined) expected[file] = value;
+        }
+        expect(merged.seconds).toEqual(expected);
+        expect(merged.read).toBe(new Set(lines.map((line) => line.file)).size);
+      },
+    });
   });
 });
