@@ -5,6 +5,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
 import { type FiledPacketDraft, FiledPacketDraftSchema } from "../../src/tax/index.js";
+import { type DraftStorage, loadDraft, saveDraft } from "../../src/ui/draft/draft-store.js";
 import { PriorYearRolloverModal } from "../../src/ui/hub/PriorYearRolloverModal.js";
 import {
   classifiedPriorYearPdf,
@@ -233,4 +234,45 @@ describe("prior-year rollover review drawer", () => {
       classifiedPriorYearPdf([{ filename: "Smith_Fed.pdf", skipReason: "prior_year_1040" }], [{ name: "Smith_Fed.pdf" }], undefined, 2026),
     ).toBe(undefined);
   });
+});
+
+it("reopens saved rollover evidence from the retired PDF importer without allowing it on new packets", () => {
+  return fc.assert(
+    fc.property(fc.integer({ min: 1, max: 1000000 }), fc.boolean(), (amountCents, reviewed) => {
+      const entries = new Map<string, string>();
+      const storage: DraftStorage = {
+        getItem: (key) => entries.get(key) ?? null,
+        setItem: (key, value) => void entries.set(key, value),
+        removeItem: (key) => void entries.delete(key),
+      };
+      const options = { taxYear: 2025, filingStatus: "single", state: "TX", roundingMode: "cents" } as const;
+      const citation = { page: 2, printedLabel: "Short-term loss", legibility: "clear", sourceKind: "local_mcp" } as const;
+      saveDraft(
+        {
+          options,
+          confirmations: {},
+          importWarnings: [],
+          taxInput: {
+            ...blank,
+            carryoverLedger: {
+              version: 1,
+              sourceYear: 2024,
+              reviewed,
+              provenance: "user_attested",
+              entries: [{ kind: "shortTerm", amountCents, provenance: "user_attested", evidence: [citation] }],
+              expectedDocuments: [],
+              warnings: ["Review prior-year amounts."],
+            },
+          },
+        },
+        storage,
+      );
+      for (const [key, value] of entries) entries.set(key, value.replaceAll("local_mcp", "byok_pdf"));
+      const evidence = { ...citation, sourceKind: "byok_pdf" };
+      expect(loadDraft(storage)?.taxInput?.carryoverLedger).toMatchObject({ reviewed, entries: [{ amountCents, evidence: [evidence] }] });
+      const line = extracted.lines[0];
+      expect(FiledPacketDraftSchema.safeParse({ ...extracted, lines: [{ ...line, evidence }] }).success).toBe(false);
+    }),
+    { numRuns: 12 },
+  );
 });
