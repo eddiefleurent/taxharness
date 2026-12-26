@@ -243,31 +243,40 @@ function buildCollidingXObjectKeysPdf(widgetCount: number, existingKeys: number)
 }
 
 describe("openNativePdf safe AcroForm flattening", () => {
-  it("opens every unencrypted 2025 IRS and state PDF template cleanly without unreadable errors", async () => {
-    const files = walkPdfs(join(process.cwd(), "assets/forms/2025"));
-    expect(files.length).toBeGreaterThanOrEqual(105);
-
+  describe("opens every unencrypted 2025 IRS and state PDF template cleanly without unreadable errors", () => {
+    const batchCount = 6;
     let openedCount = 0;
     let encryptedCount = 0;
 
-    for (const file of files) {
-      const bytes = readFileSync(file);
-      try {
-        const doc = await openNativePdf(bytes, 100);
-        expect(doc.pageCount, file).toBeGreaterThanOrEqual(1);
-        const firstPageUrl = await doc.pageUrl(0);
-        expect(firstPageUrl.startsWith("data:application/pdf;base64,"), file).toBe(true);
-        openedCount += 1;
-      } catch (error) {
-        expect(error, file).toBeInstanceOf(PdfPageCountError);
-        expect(error, file).toMatchObject({ reason: "encrypted" });
-        encryptedCount += 1;
-      }
-    }
+    it.each(Array.from({ length: batchCount }, (_, batch) => batch))(
+      "batch %i",
+      async (batch) => {
+        const files = walkPdfs(join(process.cwd(), "assets/forms/2025")).filter((_, index) => index % batchCount === batch);
+        for (const file of files) {
+          const bytes = readFileSync(file);
+          try {
+            const doc = await openNativePdf(bytes, 100);
+            expect(doc.pageCount, file).toBeGreaterThanOrEqual(1);
+            const firstPageUrl = await doc.pageUrl(0);
+            expect(firstPageUrl.startsWith("data:application/pdf;base64,"), file).toBe(true);
+            openedCount += 1;
+          } catch (error) {
+            expect(error, file).toBeInstanceOf(PdfPageCountError);
+            expect(error, file).toMatchObject({ reason: "encrypted" });
+            encryptedCount += 1;
+          }
+        }
+      },
+      60_000,
+    );
 
-    expect(openedCount).toBeGreaterThanOrEqual(105);
-    expect(openedCount + encryptedCount).toBe(files.length);
-  }, 60_000);
+    it("covers every template across the batches", () => {
+      const files = walkPdfs(join(process.cwd(), "assets/forms/2025"));
+      expect(files.length).toBeGreaterThanOrEqual(105);
+      expect(openedCount).toBeGreaterThanOrEqual(105);
+      expect(openedCount + encryptedCount).toBe(files.length);
+    });
+  });
 
   it("preserves filled text and checkbox values on real IRS and state templates with and without pre-rendered appearances", async () => {
     const templates = [
