@@ -156,6 +156,14 @@ describe("reusing a finished proof", () => {
     expect(at.saved()).toEqual([]);
   });
 
+  it("still passes when the results can't be saved", () => {
+    const at = new Workspace();
+    at.write("saved", "a file, not a folder");
+    const result = at.run(SAVED);
+    expect(result.status, result.output).toBe(0);
+    expect(result.ran).toEqual(SAVED);
+  });
+
   it("is off by default, only writes when told to only write, and refuses an unknown setting", () => {
     const at = new Workspace();
     expect(at.run(SAVED, { TAXHARNESS_PROOF_CACHE: "" }).ran).toEqual(SAVED);

@@ -163,5 +163,6 @@ def reuse(name: str, args: object, run: Callable[[], object], announce: bool = T
     finally:
         print(output.getvalue(), end="")
     if _escapes == before and not UNTRACKED_MODULES & set(sys.modules):
-        _save(name, args, value, output.getvalue())
+        with contextlib.suppress(OSError):
+            _save(name, args, value, output.getvalue())
     return value
