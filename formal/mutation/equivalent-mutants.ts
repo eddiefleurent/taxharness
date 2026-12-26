@@ -30,7 +30,6 @@ const F6781 = "src/tax/form-6781.ts";
 const S1244 = "src/tax/section-1244.ts";
 const P1 = "src/tax/form-5329-part1.ts";
 const P9 = "src/tax/form-5329-part9.ts";
-const F5329 = "src/tax/form-5329.ts";
 const F8615W = "src/tax/form-8615-worksheet.ts";
 const OBBB = "src/tax/obbb-deductions.ts";
 const SCHA = "src/tax/schedule-a.ts";
@@ -296,10 +295,6 @@ export const EQUIVALENT_MUTANT_ENTRIES: Readonly<Record<string, EquivalenceEntry
   [`${S1244}|calculateSection1244|const ordinaryLossCents = ordinaryByIndex.get(item.index) ?? 0;|0->1#1`]: mathEntry(SAME_LEN_FALLBACK),
   [`${S1244}|calculateSection1244|form4797OrdinaryLossCents: ordinaryLossAllowedCents === 0 ? 0 : -ordinaryLossAllowedCents,|0->1#2`]:
     mathEntry("unreachable: totalQualifiedLossCents > 0 and statutoryOrdinaryCapCents > 0 guarantee ordinaryLossAllowedCents > 0"),
-  [`${F5329}|calculateForm5329|totalPartThreeTaxCents: 0,|0->1#1`]:
-    mathEntry("placeholder overwritten by applyForm5329IraExcessParts, which recomputes totalPartThreeTaxCents from the Part III line 17 amounts before any consumer reads it"),
-  [`${F5329}|calculateForm5329|totalPartFourTaxCents: 0,|0->1#1`]:
-    mathEntry("placeholder overwritten by applyForm5329IraExcessParts, which recomputes totalPartFourTaxCents from the Part IV line 25 amounts before any consumer reads it"),
   [`${P9}|evaluateOwnerPartNine|const hasActivity = rawShortfall > 0 || line55AdditionalTaxCents > 0;|0->1#2`]:
     mathEntry("line55AdditionalTaxCents > 0 implies taxableShortfall > 0 implies rawShortfall > 0, so the first disjunct is already true"),
   [`${P1}|evaluateOwnerPartOne|for (let index = 0; index < ownerForms.length; index += 1) {|<-><=#1`]:

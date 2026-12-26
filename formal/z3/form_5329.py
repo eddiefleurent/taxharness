@@ -127,8 +127,6 @@ def form_5329_expected(case: dict) -> dict:
     total_p1 = p1["line4AdditionalTaxCents"] + s1_tax
     total_p9 = p9["line55AdditionalTaxCents"] + s9_tax
     return {
-        "traditionalExcise": 18_000,
-        "rothExcise": 30_000,
         "primaryPartNine": p9,
         "primaryHasActivity": p1["hasActivity"] or p9["hasActivity"],
         "spouseHasActivity": spouse_has_act,

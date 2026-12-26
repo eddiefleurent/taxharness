@@ -3,7 +3,6 @@ import { calculateHsaDeduction } from "../../src/tax/core/form-8889.ts";
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
 import { taxParamsFor } from "../../src/tax/core/params.ts";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
-import { calculateForm5329 } from "../../src/tax/form-5329.ts";
 import { computeForm8582MagiCents, limitPassiveRentalLoss } from "../../src/tax/form-8582.ts";
 import { prorateCents } from "../../src/tax/form-8615-worksheet.ts";
 import { evaluateAmtWithExclusionItems, isoDispositionWarnings } from "../../src/tax/form-8801.ts";

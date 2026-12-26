@@ -9,7 +9,6 @@ import { Form6781InputSchema, Form982InputSchema, NolCarryforwardInputSchema, Se
 import { calculateReturn } from "../../src/tax/engine.ts";
 import { calculateAmendment } from "../../src/tax/form-1040x.ts";
 import { calculateForm5695PartII } from "../../src/tax/form-5695.ts";
-import { evaluateOwnerPartThree, evaluateOwnerPartFour } from "../../src/tax/form-5329-ira-excess.ts";
 import { evaluateOwnerPartOne } from "../../src/tax/form-5329-part1.ts";
 import { calculateForm5329 } from "../../src/tax/form-5329.ts";
 import { calculateForm6781 } from "../../src/tax/form-6781.ts";
@@ -24,6 +23,7 @@ import {
   seRetirementEarnings,
 } from "../../src/tax/se-benefits-businesses.ts";
 import { calculateSection1244 } from "../../src/tax/section-1244.ts";
+import { run as retirementExciseRow } from "./retirement_excise_sync.js";
 
 function norm1099r(f) {
   return {
@@ -179,8 +179,6 @@ export function runLossAmendment(extraForms) {
     });
     const p9 = out.result.primary.partNine;
     return {
-      traditionalExcise: evaluateOwnerPartThree(undefined, { currentYearExcessOverrideCents: 500000, yearEndTraditionalIraValueCents: 300000 }, makeLineMath(c.mode)).line17AdditionalTaxCents,
-      rothExcise: evaluateOwnerPartFour(undefined, { currentYearExcessOverrideCents: 500000, yearEndRothIraValueCents: 600000 }, makeLineMath(c.mode)).line25AdditionalTaxCents,
       primaryPartNine: {
         rawShortfallCents: p9.rawShortfallCents,
         reasonableCauseWaiverCents: p9.reasonableCauseWaiverCents,
@@ -465,5 +463,5 @@ export function runLossAmendment(extraForms) {
     return out ? { exteriorDoorsCreditCents: out.result.exteriorDoorsCreditCents, warningCodes: out.warnings.map((w) => w.code) } : null;
   });
 
-  return { form982, form6781, section1244, nolCarryforward, form8615Worksheet, form5329Part1, form5329, form1040x, seBenefitsBusinesses, magiAddBacks, ...(extraForms.form5695 ? { form5695 } : {}) };
+  return { form982, form6781, section1244, nolCarryforward, form8615Worksheet, form5329Part1, form5329, form1040x, seBenefitsBusinesses, magiAddBacks, retirementExcise: (extraForms.retirementExcise ?? []).map(retirementExciseRow), ...(extraForms.form5695 ? { form5695 } : {}) };
 }

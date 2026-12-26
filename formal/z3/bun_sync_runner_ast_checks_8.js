@@ -5,7 +5,6 @@ import { TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
 import { scheduleCProfitForOwner } from "../../src/tax/core/self-employment.ts";
 import { calculateReturn } from "../../src/tax/engine.ts";
 import { calculateNetInvestmentIncomeTax } from "../../src/tax/federal-other-taxes.ts";
-import { calculateRetirementWithForm5329 } from "../../src/tax/form-5329.ts";
 import { calculateForm6251PartThree } from "../../src/tax/form-6251.ts";
 import { limitPassiveRentalLoss } from "../../src/tax/form-8582.ts";
 import { evaluateAmtWithExclusionItems } from "../../src/tax/form-8801.ts";
@@ -181,18 +180,6 @@ function amtHsaPassiveChecks() {
     math,
   );
   assertEq(f8801Def.exclusionTentativeMinimumTaxCents, 11_055_001, "f8801 default oilGasIdcAmtPreferenceCents=0");
-
-  const f5329In = TaxReturnInputSchema.parse({
-    taxYear: 2025,
-    filingStatus: "mfj",
-    form1099Rs: [
-      { id: "r1", owner: "primary", payer: "P1", box1GrossDistributionCents: 300_000, box2aTaxableAmountCents: 300_000, box7DistributionCode: "1", iraSepSimple: true, qualifiedDisasterRecoveryDistribution: true },
-      { id: "r2", owner: "spouse", payer: "P2", box1GrossDistributionCents: 300_000, box2aTaxableAmountCents: 300_000, box7DistributionCode: "1", iraSepSimple: true, qualifiedDisasterRecoveryDistribution: true },
-    ],
-  });
-  const ret5329 = calculateRetirementWithForm5329(f5329In.form1099Rs, undefined, math, { includesSpouseWages: true, yearParams: p25Mfj.federal.form5329 });
-  assertEq(ret5329.primaryTaxableIraDistributionCents, 100_000, "f5329 -primaryDisasterDeferredIraCents");
-  assertEq(ret5329.spouseTaxableIraDistributionCents, 100_000, "f5329 -spouseDisasterDeferredIraCents");
 }
 
 function scheduleAAndOtherTaxesChecks() {

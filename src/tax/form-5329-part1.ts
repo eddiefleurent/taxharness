@@ -4,7 +4,7 @@ import type { LineMath } from "./core/line-math.js";
 import { formatUsd, sumSafeCents } from "./core/money.js";
 import type { Form5329YearParams } from "./core/params.js";
 import type { Form1099R, Form5329ExceptionCode } from "./core/schemas.js";
-import type { Form5329FormBreakdown, Form5329PartOneOwnerResult } from "./form-5329-types.js";
+import type { Form5329FormBreakdown, Form5329IncomeExclusions, Form5329PartOneOwnerResult } from "./form-5329-types.js";
 import {
   type Form8606Result,
   isCoveredTraditionalDistribution,
@@ -21,6 +21,7 @@ export function evaluateOwnerPartOne(
   math: LineMath,
   recipientAge: number | undefined,
   warnings: EngineWarning[],
+  exclusions?: Form5329IncomeExclusions,
 ): Form5329PartOneOwnerResult {
   const { line, applyRationalRate } = math;
   const ownerPrefix = owner === "spouse" ? "Spouse 1099-R" : "1099-R";
@@ -61,7 +62,7 @@ export function evaluateOwnerPartOne(
   let ltcUsedThisYear = 0;
   const disasterUsedByKey = new Map<string, number>();
 
-  const taxableForForm = (form: Form1099R): number => {
+  const reportedTaxableForForm = (form: Form1099R): number => {
     if (form8606 && isCoveredTraditionalDistribution(form)) {
       if (form8606.traditionalIraDistributionsCents <= 0) return 0;
       const gross = BigInt(form8606.traditionalIraDistributionsCents);
@@ -70,6 +71,9 @@ export function evaluateOwnerPartOne(
     }
     return line(taxableAmountFor1099R(form));
   };
+  const taxableForForm = (form: Form1099R): number =>
+    Math.max(0, sumSafeCents([reportedTaxableForForm(form), -(exclusions?.excludedByForm.get(form) ?? 0)]));
+  let iraIncomeLeftCents = exclusions?.iraIncomeAfterQcdCents;
 
   const preallocatedExclusion = new Map<number, number>();
   const allocateDeterministic = (
@@ -156,7 +160,11 @@ export function evaluateOwnerPartOne(
     const early = isEarlyDistribution(form, recipientAge);
 
     if (form.qualifiedDisasterRecoveryDistribution) {
-      const formTaxable = taxableForForm(form);
+      let formTaxable = taxableForForm(form);
+      if (isIra && iraIncomeLeftCents !== undefined) {
+        formTaxable = Math.min(formTaxable, iraIncomeLeftCents);
+        iraIncomeLeftCents = sumSafeCents([iraIncomeLeftCents, -formTaxable]);
+      }
       const key = form.disasterId ?? "default";
       const priorUsed = line(form.priorDisasterExclusionUsedCents ?? 0);
       const alreadyUsed = disasterUsedByKey.get(key) ?? 0;
@@ -181,17 +189,19 @@ export function evaluateOwnerPartOne(
           message: `${ownerPrefix} (${form.payer}): qualified disaster recovery distribution of ${formatUsd(eligible)} is reported on Form 8915-F, not Form 5329 line 2.`,
         });
       }
-      const subjectToTax = early ? Math.max(0, sumSafeCents([formTaxable, -eligible])) : 0;
+      const excessTaxable = Math.max(0, sumSafeCents([formTaxable, -eligible]));
+      const subjectToTax = early ? excessTaxable : 0;
       const formPenalty = isSimple ? applyRationalRate(subjectToTax, 1n, 4n) : applyRationalRate(subjectToTax, 1n, 10n);
       if (eligible > 0 || subjectToTax > 0) {
         (isSimple ? simpleParts : tenParts).push(subjectToTax);
         byFormId[form.id] = {
           formId: form.id,
-          earlyTaxableCents: formTaxable,
+          earlyTaxableCents: reportedTaxableForForm(form),
           excludedCents: eligible,
           subjectToTaxCents: subjectToTax,
           penaltyCents: formPenalty,
           disasterDeferredIncomeCents: formDeferred,
+          disasterExcessTaxableCents: excessTaxable,
         };
       }
       continue;

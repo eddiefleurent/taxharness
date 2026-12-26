@@ -384,6 +384,7 @@ def loss_amendment_extra_cases() -> dict[str, list[dict]]:
     ])
 
     from magi_addbacks import magi_addbacks_sync_cases
+    from retirement_excise_sync_cases import retirement_excise_sync_cases
     return {
         "form982": form982,
         "form6781": form6781,
@@ -395,4 +396,5 @@ def loss_amendment_extra_cases() -> dict[str, list[dict]]:
         "form1040x": f1040x,
         "seBenefitsBusinesses": se_benefits_businesses_sync_cases(),
         "magiAddBacks": magi_addbacks_sync_cases(),
+        "retirementExcise": retirement_excise_sync_cases(),
     }
