@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from z3 import And, Bool, BoolVal, If, Implies, Ints, IntVal, Not, Or
+from z3 import And, Bool, BoolVal, If, Implies, Ints, IntVal, Not, Or, substitute
 
 from common import ROUNDING_MODES, _line_nonneg, _max0, _min2, concrete_values
 from tapers import taper_ratio_model
@@ -274,12 +274,21 @@ def prove_form_8839(prove, expect_counterexample) -> None:
                     s1 >= 0, p1 >= 0, q1 >= 0, magi2 >= magi1,
                     Not(And(
                         c1["creditAfterPhaseoutCents"] >= 0,
+                        c2["creditAfterPhaseoutCents"] >= 0,
                         c1["creditAfterPhaseoutCents"] <= max_yr,
                         Implies(magi1 >= phase_end, c1["creditAfterPhaseoutCents"] == 0),
                         c2["creditAfterPhaseoutCents"] <= c1["creditAfterPhaseoutCents"],
                     )),
                 ],
             )
+            replacements = []
+            child_bounds = []
+            for index, child in enumerate(children):
+                earlier, later = Ints(f"f8839After{index} f8839Later{index}")
+                for magi, credit in ((magi1, earlier), (magi2, later)):
+                    model = _child_adoption_model(*child, magi, year, mode)
+                    replacements.append((model["creditAfterPhaseoutCents"], credit))
+                child_bounds.extend([0 <= later, later <= earlier, earlier <= max_yr])
             # single/mfj/hoh share identical adoption rules; mfs gates current-year credit and joint-origin carryforwards unless mfs_lived_apart is set.
             m_single = None
             for status, mfs_apart in (("single", False), ("mfs", False), ("mfs", True)):
@@ -303,8 +312,8 @@ def prove_form_8839(prove, expect_counterexample) -> None:
                 prove(
                     f"form-8839 {year} {status} apart={mfs_apart} {mode} per-child refundable caps, MAGI antitonicity, FIFO, MFS gates, and conservation",
                     [
-                        *dom, magi2 >= magi1,
-                        Not(And(
+                        *dom, magi2 >= magi1, *child_bounds,
+                        substitute(Not(And(
                             m1["refundableCreditCents"] >= 0,
                             m1["refundableCreditCents"] <= 2 * ref_cap,
                             *[cm["refundableCreditCents"] <= ref_cap for cm in m1["childModels"]],
@@ -313,7 +322,7 @@ def prove_form_8839(prove, expect_counterexample) -> None:
                             m2["currentNonrefundableCents"] <= m1["currentNonrefundableCents"],
                             *_baseline_assertions(m1, status, year, mode, mfs_lived_apart=mfs_apart),
                             *parity_checks,
-                        )),
+                        )), *replacements),
                     ],
                 )
 
