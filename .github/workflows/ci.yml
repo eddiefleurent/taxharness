@@ -34,9 +34,12 @@ jobs:
         lane:
           - checks
           - formal
-          - tests:1/3
-          - tests:2/3
-          - tests:3/3
+          - cliffs
+          - tests:1/5
+          - tests:2/5
+          - tests:3/5
+          - tests:4/5
+          - tests:5/5
           - mutation:1/6
           - mutation:2/6
           - mutation:3/6
@@ -58,7 +61,7 @@ jobs:
 
       - name: Cache IRS form templates
         id: irs-forms-cache
-        if: ${{ !startsWith(matrix.lane, 'mutation:') }}
+        if: ${{ matrix.lane != 'cliffs' && !startsWith(matrix.lane, 'mutation:') }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: assets/forms
@@ -66,7 +69,7 @@ jobs:
           restore-keys: irs-forms-${{ runner.os }}-
 
       - name: Fetch IRS form templates
-        if: ${{ !startsWith(matrix.lane, 'mutation:') && steps.irs-forms-cache.outputs.cache-hit != 'true' }}
+        if: ${{ matrix.lane != 'cliffs' && !startsWith(matrix.lane, 'mutation:') && steps.irs-forms-cache.outputs.cache-hit != 'true' }}
         env:
           GH_TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.token || '' }}
           REPAIR_CACHED_FORMS: "1"
@@ -187,18 +190,18 @@ jobs:
 
       - name: Cache formal verification verdicts
         id: pr-formal-cache
-        if: ${{ matrix.lane == 'checks' || matrix.lane == 'formal' }}
+        if: ${{ matrix.lane == 'checks' || matrix.lane == 'formal' || matrix.lane == 'cliffs' }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/taxharness-formal
-          key: formal-cache-pr-${{ matrix.lane }}-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'tsconfig.json', 'package.json', 'config/forms-*.manifest.json', 'scripts/dev/forms-*.sha256', 'formal/**', 'src/tax/**', 'src/export/**', 'src/pipeline/**', 'src/ai/**', 'src/mcp/**', 'scripts/verify/formal-cache*.ts', 'scripts/verify/run-formal-*.ts', 'scripts/verify/run-export-gates.ts') }}
+          key: formal-cache-pr-${{ matrix.lane }}-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'tsconfig.json', 'package.json', 'config/**', 'scripts/dev/forms-*.sha256', 'formal/**', 'src/tax/**', 'src/export/**', 'src/pipeline/**', 'src/ai/**', 'src/mcp/**', 'src/parsers/**', 'src/security/**', 'scripts/verify/formal-cache*.ts', 'scripts/verify/run-formal-*.ts', 'scripts/verify/run-export-gates.ts') }}
           restore-keys: |
             formal-cache-pr-${{ matrix.lane }}-${{ runner.os }}-
             formal-cache-${{ matrix.lane == 'checks' && 'formal-verify' || 'export-gates' }}-${{ runner.os }}-
             formal-cache-formal-and-eval-${{ runner.os }}-
 
       - name: Restore main formal-and-eval verdicts
-        if: ${{ matrix.lane == 'formal' && steps.pr-formal-cache.outputs.cache-hit != 'true' }}
+        if: ${{ (matrix.lane == 'formal' || matrix.lane == 'cliffs') && steps.pr-formal-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/taxharness-formal
@@ -855,7 +858,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/taxharness-formal
-          key: formal-cache-${{ github.job }}-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'tsconfig.json', 'package.json', 'formal/**', 'src/tax/**', 'src/pipeline/**', 'src/ai/**', 'src/ui/draft/return-merge.ts', 'src/mcp/ingest/merge.ts', 'src/mcp/workspace/merge.ts', 'src/workspace/three-way-merge.ts', 'src/security/pdf-preflight.ts', 'src/parsers/txf.ts', 'scripts/verify/formal-cache*.ts', 'scripts/verify/run-formal-z3.ts') }}
+          key: formal-cache-${{ github.job }}-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'tsconfig.json', 'package.json', 'formal/**', 'src/tax/**', 'src/pipeline/**', 'src/ai/**', 'src/ui/draft/return-merge.ts', 'src/mcp/ingest/merge.ts', 'src/mcp/workspace/merge.ts', 'src/workspace/three-way-merge.ts', 'src/security/**', 'src/parsers/**', 'config/**', 'scripts/verify/formal-cache*.ts', 'scripts/verify/run-formal-z3.ts') }}
 
       - name: Detect Python version and patch level
         id: python-version

@@ -17,12 +17,22 @@ export { resolveVitestExitCode } from "./stderr-policy.js";
 interface VitestFileResult {
   name: string;
   status: string;
+  startTime?: number;
+  endTime?: number;
 }
 
 export function passedFiles(report: { testResults?: VitestFileResult[] }, cwd = process.cwd()): string[] {
   return (report.testResults ?? [])
     .filter((result) => result.status === "passed")
     .map((result) => path.relative(cwd, result.name).split(path.sep).join("/"));
+}
+
+export function testTimeLines(report: { testResults?: VitestFileResult[] }, cwd = process.cwd(), minimumSeconds = 1): string[] {
+  return (report.testResults ?? [])
+    .map(({ name, startTime, endTime }) => ({ name, seconds: ((endTime ?? 0) - (startTime ?? 0)) / 1000 }))
+    .filter(({ seconds }) => seconds >= minimumSeconds)
+    .sort((a, b) => b.seconds - a.seconds)
+    .map(({ name, seconds }) => `[test-time] ${seconds.toFixed(1)}s ${path.relative(cwd, name).split(path.sep).join("/")}`);
 }
 
 function runVitest(
@@ -60,7 +70,11 @@ function runVitest(
 function readReport(jsonPath: string): { testResults?: VitestFileResult[] } {
   return existsSync(jsonPath)
     ? z
-        .object({ testResults: z.array(z.object({ name: z.string(), status: z.string() })).optional() })
+        .object({
+          testResults: z
+            .array(z.object({ name: z.string(), status: z.string(), startTime: z.number().optional(), endTime: z.number().optional() }))
+            .optional(),
+        })
         .parse(JSON.parse(readFileSync(jsonPath, "utf8")))
     : {};
 }
@@ -160,7 +174,9 @@ async function runProjects(
     cwd,
     env,
   );
-  return { exitCode, passed: unexpectedStderr ? [] : passedFiles(readReport(jsonPath), cwd) };
+  const report = readReport(jsonPath);
+  for (const line of testTimeLines(report, cwd)) console.log(line);
+  return { exitCode, passed: unexpectedStderr ? [] : passedFiles(report, cwd) };
 }
 
 export function parseRunnerArgs(argv: readonly string[]): { groups: TestGroup[]; shard?: TestShard; extraArgs: string[] } {

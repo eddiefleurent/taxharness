@@ -81,9 +81,9 @@ function sortedIds(items: readonly { id: number }[]): number[] {
 describe("CI lanes cover the whole pr-check plan", () => {
   it("lists every shard of every lane exactly once in the pull_request matrix", () => {
     const all = workflowLanes();
-    expect([...new Set(all.map((lane) => lane.name))].sort()).toEqual(["checks", "formal", "mutation", "tests"]);
+    expect([...new Set(all.map((lane) => lane.name))].sort()).toEqual(["checks", "cliffs", "formal", "mutation", "tests"]);
     expect(all.filter((lane) => lane.name === "mutation").length).toBeGreaterThanOrEqual(6);
-    for (const name of ["checks", "formal", "mutation", "tests"]) {
+    for (const name of ["checks", "cliffs", "formal", "mutation", "tests"]) {
       const lanes = all.filter((lane) => lane.name === name);
       const count = lanes.length;
       expect(lanes.map((lane) => `${lane.shard.index}/${lane.shard.count}`).sort(), `${name} shards`).toEqual(
@@ -129,7 +129,7 @@ describe("CI lanes cover the whole pr-check plan", () => {
   });
 
   it("exits 2 on an unknown, unsharded, or out-of-range lane instead of running a partial check", async () => {
-    const invalidLanes = ["bogus", "tests", "tests:0/2", "tests:3/2", "mutation:1", "checks:1/2", "tests:1/2:3", ""];
+    const invalidLanes = ["bogus", "tests", "tests:0/2", "tests:3/2", "mutation:1", "checks:1/2", "cliffs:1/2", "tests:1/2:3", ""];
     const results = await Promise.all(
       invalidLanes.map(
         (lane) =>

@@ -37,7 +37,7 @@ import {
   buildStateScheduleProbeBundle, loadStateScheduleProbe, verifySchedule, type Schedule, type StateScheduleProbe,
 } from "./state-schedule-oracle.js";
 import { arkansas2026AdjustmentBandTaxes, candidateAmounts, cliffAt, scPublishedTaxCents, statutoryCliffs, type StateCase } from "./state-thresholds.js";
-import { assertCliffCatalogShape, assertTaxCliffReport, resolveFormalWorkerCount, runWorkerPool, sweepTaxCliffsSharded } from "./cliff-catalog.js";
+import { resolveFormalWorkerCount, runWorkerPool } from "./worker-pool.js";
 
 const maxWages = 2_510_000_000;
 const modes = ["cents", "wholeDollar"] as const;
@@ -1628,9 +1628,5 @@ if ("main" in import.meta && import.meta.main === true) {
   console.log(`Checked ${report.stateProbes} state boundary probes and ${report.apportionmentChecks} apportionment/OSTC checks`);
   for (const authority of [...report.authorities].sort()) console.log(`PASS statutory cliff ${authority}`);
   console.log(`KNOWN ${report.federalTaxTableDecreases} ${federalTaxDeductionAuthority}`);
-  const cliffs = await sweepTaxCliffsSharded("state", { stateCenters: candidateAmounts });
-  assertTaxCliffReport(cliffs);
-  assertCliffCatalogShape("state", cliffs);
-  console.log(`Checked ${cliffs.observed} state cliffs across ${cliffs.comparisons} income comparisons`);
   console.log("RESULT ok");
 }
