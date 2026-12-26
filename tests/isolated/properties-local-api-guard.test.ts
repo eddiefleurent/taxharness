@@ -100,7 +100,12 @@ describe("local server guard over every registered API route", () => {
   it("lets a same-origin marked request through on each loopback spelling", async () => {
     for (const name of ["127.0.0.1", "localhost", "[::1]"]) {
       const host = `${name}:${port}`;
-      const response = await send("POST", "/api/calculate", { host, origin: `http://${host}`, "x-taxharness-request": "1" });
+      const response = await send("POST", "/api/calculate", {
+        host,
+        origin: `http://${host}`,
+        "x-taxharness-request": "1",
+        "content-type": "application/json",
+      });
       expect(response.status, name).toBe(400);
     }
   });

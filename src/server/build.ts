@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { isFileInside } from "./paths.js";
 
 export interface DistBuild {
   assets: string[];
@@ -33,6 +34,7 @@ export function readDistBuild(distDir: string): DistBuild {
   const indexPath = join(distDir, "index.html");
   let html: string;
   try {
+    if (!isFileInside(distDir, indexPath)) throw new Error();
     html = readFileSync(indexPath, "utf8");
   } catch {
     throw new Error(`dist/index.html is missing at ${indexPath}; run \`make build\` in this worktree.`);
@@ -45,7 +47,7 @@ export function readDistBuild(distDir: string): DistBuild {
   if (sorted.length === 0) {
     throw new Error(`dist/index.html at ${indexPath} references no assets/... files; run \`make build\` to produce a real build.`);
   }
-  const missing = sorted.filter((asset) => !existsSync(join(distDir, asset)));
+  const missing = sorted.filter((asset) => !isFileInside(distDir, join(distDir, asset)));
   if (missing.length > 0) {
     throw new Error(`dist/ is missing assets referenced by index.html: ${missing.join(", ")}; run \`make build\`.`);
   }

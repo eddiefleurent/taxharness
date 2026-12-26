@@ -13,9 +13,8 @@ export function unknownDocumentKeysError(doc: Record<string, unknown>, docIndex:
     doc.formType.trim().length > 0 &&
     !["record", "records", "kind"].some((k) => k in doc) &&
     !ALL_ARRAY_KEYS.some((k) => k in doc);
-  const unknown = flat ? [] : Object.keys(doc).filter((k) => !ALLOWED_DOCUMENT_KEY_SET.has(k));
-  if (unknown.length === 0) return undefined;
-  return `Unsupported document key(s) in documents[${docIndex}]: ${unknown.join(", ")}. Allowed keys: ${ALLOWED_DOCUMENT_KEYS.join(", ")}.`;
+  if (flat || Object.keys(doc).every((key) => ALLOWED_DOCUMENT_KEY_SET.has(key))) return undefined;
+  return `Unsupported document key(s) in documents[${docIndex}]. Allowed keys: ${ALLOWED_DOCUMENT_KEYS.join(", ")}.`;
 }
 
 export function createSubmittedPageRegistry() {

@@ -15,7 +15,7 @@ function staysInside(root: string, target: string): boolean {
   return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !rel.startsWith("../") && !isAbsolute(rel);
 }
 
-function isFileInside(distDir: string, candidate: string): boolean {
+export function isFileInside(distDir: string, candidate: string): boolean {
   const root = resolve(distDir);
   const target = resolve(candidate);
   if (!staysInside(root, target)) return false;

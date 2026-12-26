@@ -161,7 +161,7 @@ describe("API hardening: body, upload and page caps", () => {
 });
 
 describe("API hardening: malformed upload bodies", () => {
-  it("Property 62g: an ingest body that is not a readable form answers 400 without an unhandled error or AI call", async () => {
+  it("Property 62g: unreadable forms and unsupported media types fail without an unhandled error or AI call", async () => {
     const fetches = spyFetch();
     const errors = vi.spyOn(console, "error");
     try {
@@ -173,8 +173,9 @@ describe("API hardening: malformed upload bodies", () => {
       ];
       for (const init of requests) {
         const response = await app.request("/api/ingest", { method: "POST", ...init }, {});
-        expect(response.status).toBe(400);
-        expect(await response.json()).toEqual({ error: "invalid_form" });
+        const multipart = new Headers(init.headers).get("content-type")?.startsWith("multipart/form-data");
+        expect(response.status).toBe(multipart ? 400 : 415);
+        expect(await response.json()).toEqual({ error: multipart ? "invalid_form" : "unsupported_media_type" });
       }
       expect(errors).not.toHaveBeenCalled();
       expect(fetches.calls()).toBe(0);
