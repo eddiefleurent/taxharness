@@ -355,7 +355,7 @@ export const STATE_CHECKBOX_CHECKS: Readonly<Record<string, readonly StateCheckb
     statusCheckbox("Filing Status", { single: "Single", mfj: "Married#20Joint", mfs: "Married#20Separate", hoh: "HoH", qss: "Widower" }),
     { field: "Residency Status", expected: (_i, _s, _r, res) => (res?.residency === "part_year" ? "partyear" : "noresident") },
   ],
-  ms_80105: [statusCheckbox("Filing St", { mfj: "1", qss: "2", mfs: "3", hoh: "4", single: "5" })],
+  ms_80105: [statusCheckbox("Filing St", { mfj: "1", qss: "4", mfs: "3", hoh: "4", single: "5" })],
   in_it40: [{ field: "Married Filing Separately", expected: (input) => input.filingStatus === "mfs" }],
   va_760: [{ field: "Federal Head of household", expected: (input) => input.filingStatus === "hoh" }],
   va_760py: [{ field: "Federal head of household  YES", expected: (input) => input.filingStatus === "hoh" }],

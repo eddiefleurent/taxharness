@@ -175,7 +175,7 @@ export function ok511Checkboxes(input: TaxReturnInputDraft): Record<string, bool
 }
 
 export function ms80105Checkboxes(input: TaxReturnInputDraft): Record<string, boolean | string> {
-  return { "Filing St": mapStatus(input, { mfj: "1", qss: "2", mfs: "3", hoh: "4", single: "5" }) };
+  return { "Filing St": mapStatus(input, { mfj: "1", qss: "4", mfs: "3", hoh: "4", single: "5" }) };
 }
 
 export function inIt40Checkboxes(input: TaxReturnInputDraft): Record<string, boolean | string> {
