@@ -1,5 +1,6 @@
 import { ACQUIRED_ALIASES, BASIS_ALIASES, FEE_ALIASES, PROCEEDS_ALIASES, SOLD_ALIASES } from "./broker-dialect-aliases.js";
 import {
+  ACCOUNT_ID_HEADERS,
   CRYPTO_HEADERS,
   DA_FORM_HEADERS,
   DA_SPECIFIC_HEADERS,
@@ -62,7 +63,7 @@ export function columnsFor(row: string[]): CapitalColumns {
     symbol: col("symbol", "ticker", "1acodefordigitalasset", "1acode", "digitalassetcode", "asset", "cryptocurrency", ...currencyAsset),
     assetName: col("1bnameofdigitalasset", "1bname", "digitalassetname", "assetname", "securityname", "investmentname"),
     cusip: col("cusip", "cusipnumber"),
-    accountId: col("account", "accountid", "accountnumber", "accountno", "accountname", "clientaccountid"),
+    accountId: col(...ACCOUNT_ID_HEADERS, "account", "accountname"),
     accountType: col("accounttype", "registrationtype"),
     quantity: col(
       "quantity",

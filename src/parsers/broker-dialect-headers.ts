@@ -1,5 +1,7 @@
 export const normalizeHeader = (value: string): string => value.toLowerCase().replace(/[^a-z0-9]/g, "");
 
+export const ACCOUNT_ID_HEADERS = ["accountnumber", "accountno", "clientaccountid", "accountid"] as const;
+
 export const NET_PROCEEDS_1D_HEADERS = ["1dnetproceeds", "netproceeds1d", "netproceedsbox1d"] as const;
 
 export const NET_PROCEEDS_1F_HEADERS = ["1fnetproceeds", "netproceeds1f", "netproceedsbox1f"] as const;
