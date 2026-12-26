@@ -223,16 +223,12 @@ function evalForm8815(c) {
           c.s911,
           c.adoptOverride,
         );
-  if (c.territory === undefined) {
-    const direct = calculateForm8815(effInput, params, c.magi, c.taxInt, math, c.s911, c.adoptOverride);
-    if ((direct?.result.magiCents ?? 0) !== (applied.form8815?.magiCents ?? 0)) {
-      throw new RangeError("calculateForm8815 default territoryAddBackCents mismatch");
-    }
-  }
+  const direct = calculateForm8815(effInput, params, c.magi, c.taxInt, math, c.s911, c.adoptOverride, ...(c.territory === undefined ? [] : [c.territory]));
   const r = applied.form8815;
   return {
     present: Boolean(r),
     knownAgeOwner24: Boolean(effInput?.ownerAge24BeforeIssue),
+    directMagiCents: direct?.result.magiCents ?? 0,
     totalProceedsCents: r?.totalProceedsCents ?? 0,
     interestRedeemedCents: r?.interestRedeemedCents ?? 0,
     qualifiedHigherEducationExpensesCents: r?.qualifiedHigherEducationExpensesCents ?? 0,

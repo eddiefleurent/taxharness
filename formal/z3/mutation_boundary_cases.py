@@ -11,6 +11,7 @@ from __future__ import annotations
 from common import OASDI_BASES, ROUNDING_MODES
 from eic import EIC_CREDIT_RATE_BPS, EIC_PARAMS
 from mutation_hsa_amt_passive_cases import add_hsa_amt_passive_boundary_rows
+from schedule_a_boundary_cases import schedule_a_boundary_rows, social_security_boundary_rows
 
 _EIC_YEARS = (2022, 2024, 2025)
 _SS_BASE = {"year": 2025, "taxExemptInt": 0}
@@ -187,7 +188,8 @@ def _f8863_rows() -> list[dict]:
 def add_mutation_boundary_rows(tables: list[dict], qdcg_cases: list[dict], worksheets: dict, extra_forms: dict, z3_eic: list[dict]) -> None:
     qdcg_cases.extend(_qdcg_rows(tables))
     worksheets["se"].extend(_se_rows(tables))
-    extra_forms["socialSecurity"].extend(_ss_rows())
+    worksheets["scheduleA"].extend(schedule_a_boundary_rows(tables))
+    extra_forms["socialSecurity"].extend([*_ss_rows(), *social_security_boundary_rows()])
     extra_forms["eic"].extend([*z3_eic, *_eic_rows()])
     extra_forms["form8863"].extend(_f8863_rows())
     add_hsa_amt_passive_boundary_rows(tables, worksheets, extra_forms)

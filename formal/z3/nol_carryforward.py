@@ -6,6 +6,8 @@ from z3 import And, If, Implies, Ints, IntVal, Not
 
 from common import ROUNDING_MODES, _line_nonneg, _max0, _min2, _round_nonneg, concrete_cents
 
+STANDARD_DEDUCTION_2025_SINGLE = 1_575_000
+
 
 def nol_carryforward_model(
     pre2018_in,
@@ -58,6 +60,10 @@ def nol_carryforward_expected(case: dict) -> dict | None:
     if vals["totalCarryforwardInCents"] <= 0:
         return None
     vals["hasCarryforwardWarning"] = vals["carryforwardOutCents"] > 0
+    income = case["taxableIncomeBeforeNolCents"]
+    whole = case["year"] == 2025 and case["status"] == "single" and income >= 0
+    wages = income + STANDARD_DEDUCTION_2025_SINGLE
+    vals["wholeReturn"] = [vals["taxableIncomeBeforeNolCents"], wages + vals["schedule1Line8aCents"]] if whole else None
     return vals
 
 

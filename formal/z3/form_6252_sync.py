@@ -178,4 +178,5 @@ def form_6252_sync_expected(case: dict) -> dict:
         override=BoolVal("ratioPpm" in case or "percentPpm" in case),
     )
     fields, _, _ = form_6252_full_model(x, case["mode"])
-    return {"present": True, **concrete_values(fields), "relatedPartyWarning": case.get("relatedParty", False)}
+    facts = [case.get("saleYear", True), "short" if case.get("short", False) else "long", "capital"]
+    return {"present": True, "facts": facts, **concrete_values(fields), "relatedPartyWarning": case.get("relatedParty", False)}

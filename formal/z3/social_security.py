@@ -17,7 +17,7 @@ def social_security_model(
     enforce_85_cap: bool = True,
     enforce_mfs_zero_base: bool = True,
 ):
-    gross_line = _line_nonneg(gross, mode)
+    gross_line = _line_signed(gross, mode)
     tx_int_line = _line_nonneg(tax_exempt_int, mode)
     magi_line = _line_signed(magi_ex_ss, mode)
 
@@ -55,7 +55,7 @@ def social_security_model(
     tier2_taxable = _min2(max_taxable, raw_tier2_total) if enforce_85_cap else raw_tier2_total
 
     taxable = If(
-        gross_line == 0,
+        gross_line <= 0,
         IntVal(0),
         If(
             zero_case,
@@ -90,13 +90,14 @@ def social_security_expected(case: dict) -> dict:
         case["mode"],
     )
     is_mfs = case["status"] == "mfs"
-    reported = And(model["grossCents"] != 0, BoolVal(is_mfs))
+    reported = And(model["grossCents"] > 0, BoolVal(is_mfs))
     vals = concrete_values({
         **model,
         "mfsLivedApart": And(reported, BoolVal(case["mfsLivedApart"] is True)),
         "mfsWarning": And(reported, BoolVal(case["mfsLivedApart"] is None)),
+        "negativeWarning": model["grossCents"] < 0,
     })
-    return {key: vals[key] for key in ("grossCents", "taxableCents", "nontaxableCents", "mfsLivedApart", "mfsWarning")}
+    return {key: vals[key] for key in ("grossCents", "taxableCents", "nontaxableCents", "mfsLivedApart", "mfsWarning", "negativeWarning")}
 
 
 def prove_social_security(prove, expect_counterexample) -> None:

@@ -196,7 +196,7 @@ describe("mutation gate target selection", () => {
       "formal/z3/anchor_mutants.py",
       "formal/z3/bun_sync.py",
       "formal/z3/bun_sync_composed.js",
-      "formal/z3/bun_sync_runner_core_checks_helpers.js",
+      "formal/z3/bun_sync_payload.py",
       "formal/z3/common.py",
       "formal/z3/brand_new_unmapped_proof.py",
     ]) {

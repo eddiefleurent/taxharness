@@ -1,8 +1,8 @@
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
 import { taxParamsFor } from "../../src/tax/core/params.ts";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
-import { foreignAssetReporting, internationalOutcome } from "../../src/tax/foreign-assets.ts";
-import { form2555AgiItems, form2555PersonResult, foreignEarnedIncomeTax } from "../../src/tax/form-2555.ts";
+import { foreignAssetReporting } from "../../src/tax/foreign-assets.ts";
+import { form2555PersonResult, foreignEarnedIncomeTax } from "../../src/tax/form-2555.ts";
 
 function form2555(c) {
   const person = form2555PersonResult(
@@ -56,31 +56,5 @@ function foreignAssets(c) {
 }
 
 export function runInternational(extraForms) {
-  if ((extraForms.foreignAssets?.length ?? 0) > 0) {
-    const math = makeLineMath("cents");
-    const params = taxParamsFor(2025, "single", false);
-    const conflictIn = TaxReturnInputSchema.parse({
-      taxYear: 2025, filingStatus: "single", state: "none",
-      federalDependentCredits: { dependents: [], puertoRicoExcludedIncomeCents: 300_000 },
-      scheduleA: { possessionIncomeExclusionCents: 500_000 },
-    });
-    const conflictOut = internationalOutcome(conflictIn, params, math, []);
-    if (!conflictOut.warnings.some((w) => w.code === "TERRITORY_EXCLUSION_MAGI_CONFLICT")) {
-      throw new RangeError("internationalOutcome missed TERRITORY_EXCLUSION_MAGI_CONFLICT");
-    }
-    const cleanIn = TaxReturnInputSchema.parse({
-      taxYear: 2025, filingStatus: "single", state: "none",
-      federalDependentCredits: { dependents: [], puertoRicoExcludedIncomeCents: 300_000, form4563ExclusionCents: 200_000 },
-      scheduleA: { possessionIncomeExclusionCents: 500_000 },
-    });
-    const cleanOut = internationalOutcome(cleanIn, params, math, []);
-    if (cleanOut.warnings.some((w) => w.code === "TERRITORY_EXCLUSION_MAGI_CONFLICT")) {
-      throw new RangeError("internationalOutcome false TERRITORY_EXCLUSION_MAGI_CONFLICT");
-    }
-    const agiItems = form2555AgiItems(cleanIn, params, math);
-    if (agiItems.totalTerritoryAddBackCents !== 500_000 || agiItems.foreignAndTerritoryAddBackCents !== 500_000) {
-      throw new RangeError("form2555AgiItems territory add-back mismatch");
-    }
-  }
   return { form2555: (extraForms.form2555 ?? []).map(form2555), foreignAssets: (extraForms.foreignAssets ?? []).map(foreignAssets) };
 }

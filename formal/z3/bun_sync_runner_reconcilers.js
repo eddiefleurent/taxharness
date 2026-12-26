@@ -48,10 +48,7 @@ export function runReconcilers(extraForms) {
       const ledger = analyzeCrossAccountWashSales([lossLot, ...reps]);
       const disallowed = [0, 1, 2].map((idx) => chain.links.find((l) => l.replacementId === `rep-${idx + 1}`)?.disallowedLossCents ?? 0);
       const ledgerDis = [0, 1, 2].map((idx) => ledger.matches.find((m) => m.replacementLotId === `rep-${idx + 1}`)?.disallowedLossCents ?? 0);
-      if (JSON.stringify(disallowed) !== JSON.stringify(ledgerDis)) {
-        throw new Error(`wash-sale chain vs ledger mismatch: ${JSON.stringify(disallowed)} vs ${JSON.stringify(ledgerDis)}`);
-      }
-      return { disallowed, totalDisallowedCents: chain.appliedDisallowedCents };
+      return { disallowed, ledgerDisallowed: ledgerDis, totalDisallowedCents: chain.appliedDisallowedCents };
     }
     if (c.kind === "eligibility") {
       const src = c.isCrypto ? "crypto" : "1099-b";
@@ -72,10 +69,7 @@ export function runReconcilers(extraForms) {
       };
       const chain = applyWashSaleChains([lossLot, repLot]);
       const ledger = analyzeCrossAccountWashSales([lossLot, repLot]);
-      if ((chain.links.length > 0) !== (ledger.matches.length > 0)) {
-        throw new Error(`wash-sale eligibility chain vs ledger mismatch for ${JSON.stringify(c)}`);
-      }
-      return { eligible: chain.links.length > 0 };
+      return { eligible: chain.links.length > 0, ledgerEligible: ledger.matches.length > 0 };
     }
     const lossLot = {
       id: "loss-1", source: "1099-b", broker: "Schwab", accountId: "A-1", description: "ACME", symbol: "ACME",
@@ -106,10 +100,7 @@ export function runReconcilers(extraForms) {
         proceedsCents: c.proceedsCents, costBasisCents: c.costBasisCents, washSaleDisallowedCents: 0,
         ...(c.hasBasisAcquisitionId ? { basisAcquisitionId: "acq-1" } : {}),
       };
-      const a = isMissingBasisDisposal(lot);
-      const b = reconcileForm1099DA([lot]).missingBasisLots.length > 0;
-      if (a !== b) throw new Error(`1099-DA missing basis drift: ${a} vs ${b}`);
-      return { isMissingBasis: a };
+      return { isMissingBasis: isMissingBasisDisposal(lot), listedAsMissingBasis: reconcileForm1099DA([lot]).missingBasisLots.length > 0 };
     }
     if (c.kind === "wallet_order") {
       const lot = {

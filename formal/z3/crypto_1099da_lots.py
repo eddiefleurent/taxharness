@@ -97,7 +97,8 @@ def crypto_1099da_lots_expected(case: dict) -> dict:
             BoolVal(case["covered"]),
             BoolVal(case["hasBasisAcquisitionId"]),
         )
-        return {"isMissingBasis": concrete_values({"v": pred})["v"]}
+        missing = concrete_values({"v": pred})["v"]
+        return {"isMissingBasis": missing, "listedAsMissingBasis": missing}
     if case["kind"] == "wallet_order":
         m = wallet_two_lot_model(
             IntVal(case["dispWallet"]),

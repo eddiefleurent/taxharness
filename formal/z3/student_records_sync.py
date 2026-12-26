@@ -113,7 +113,7 @@ def renamed(student, used, counter):
     return {**student, "id": name}
 
 
-def expected(case):
+def merge_expected(case):
     base, incoming = case.get("base"), case.get("incoming")
     if incoming is None:
         return {**({"form8863": base} if base else {}), "added": 0, "skipped": 0, "unchanged": base is not None, "notices": []}
@@ -145,3 +145,9 @@ def expected(case):
         "unchanged": not starting and room["added"] == 0,
         "notices": [*notices, *([["overflow"]] if room["overflow"] else [])],
     }
+
+
+def expected(case):
+    """The merged students are the same whether or not the caller listens for notices."""
+    merged = merge_expected(case)
+    return {**merged, **({"withoutNotices": merged["form8863"]} if "form8863" in merged else {})}

@@ -50,6 +50,18 @@ function warningLabel(message) {
   return message;
 }
 
+function nolOnWholeReturn(c) {
+  const { federal } = calculateReturn({
+    taxYear: c.year,
+    filingStatus: c.status,
+    roundingMode: c.mode,
+    state: "none",
+    w2s: [{ id: "w1", owner: "primary", employer: "Acme", box1WagesCents: c.taxableIncomeBeforeNolCents + 1_575_000, box2FedWithheldCents: 0 }],
+    nolCarryforward: { pre2018CarryforwardCents: c.pre2018CarryforwardCents, post2017CarryforwardCents: c.post2017CarryforwardCents },
+  });
+  return [federal.nolCarryforward?.taxableIncomeBeforeNolCents ?? null, federal.agiCents];
+}
+
 export function runLossAmendment(extraForms) {
   const form982 = (extraForms.form982 ?? []).map((c) => {
     const out = calculateForm982(Form982InputSchema.parse(c), taxParamsFor(c.year, c.status), makeLineMath(c.mode));
@@ -96,23 +108,12 @@ export function runLossAmendment(extraForms) {
       taxParamsFor(c.year, c.status),
       makeLineMath(c.mode),
     );
-    if (c.year === 2025 && c.status === "single" && c.taxableIncomeBeforeNolCents >= 0) {
-      const wages = c.taxableIncomeBeforeNolCents + 1_575_000;
-      const result = calculateReturn({
-        taxYear: c.year,
-        filingStatus: c.status,
-        roundingMode: c.mode,
-        state: "none",
-        w2s: [{ id: "w1", owner: "primary", employer: "Acme", box1WagesCents: wages, box2FedWithheldCents: 0 }],
-        nolCarryforward: { pre2018CarryforwardCents: c.pre2018CarryforwardCents, post2017CarryforwardCents: c.post2017CarryforwardCents },
-      });
-      if (result.federal.nolCarryforward?.taxableIncomeBeforeNolCents !== out?.result.taxableIncomeBeforeNolCents ||
-          result.federal.agiCents !== wages + (out?.result.schedule1Line8aCents ?? 0)) {
-        throw new RangeError("2025 single pre-NOL taxable income or AGI disagrees with the NOL worksheet");
-      }
-    }
     if (!out) return null;
-    return { ...out.result, hasCarryforwardWarning: out.warnings.some((w) => w.code === "NOL_CARRYFORWARD_OUT") };
+    return {
+      ...out.result,
+      hasCarryforwardWarning: out.warnings.some((w) => w.code === "NOL_CARRYFORWARD_OUT"),
+      wholeReturn: c.year === 2025 && c.status === "single" && c.taxableIncomeBeforeNolCents >= 0 ? nolOnWholeReturn(c) : null,
+    };
   });
 
   const form8615Worksheet = (extraForms.form8615Worksheet ?? []).map((c) => {

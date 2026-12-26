@@ -39,7 +39,7 @@ def _ordered() -> dict[str, list[str]]:
             "taxableCents < TAX_TABLE_CEILING_CENTS ? taxTableMidpointCents(taxableCents) : taxableCents;",
             "const totalPreferentialIncomeCents = Math.min(taxableIncomeCents, netCapitalGainCents);",
             "const ordinaryTaxableIncomeCents = Math.max(0, taxableIncomeCents - totalPreferentialIncomeCents);",
-            "bracketTaxWholeDollarPerSlice(",
+            "const preferentialPartTaxCents = computePreferentialBracketTax(",
             "if (regularTaxCents < qdcgTaxCents) {",
             "export function calculateScheduleDTaxWorksheet(",
             "if (unrecapturedSection1250GainCents <= 0 && rate28GainCents <= 0) {",

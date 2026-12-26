@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from z3 import BoolVal, If, IntVal, is_true, simplify
 
-from common import CheckError, OASDI_BASES, SCHEDULE_A_EXPENSES, concrete_cents, nonnegative_line, rate_nonnegative, zmax
+from common import CheckError, OASDI_BASES, SCHEDULE_A_EXPENSES, concrete_cents, nonnegative_line, rate_nonnegative, zmax, zmin
 from dependent_credits import dependent_credits_model
 from form_8582 import form_8582_model
 from form_8889 import hsa_case_expected
@@ -16,6 +16,7 @@ def worksheet_expected(module: str, case: dict) -> dict:
     year, mode = case["year"], case["mode"]
     if module == "scheduleA":
         expenses = [IntVal(case["expenses"][field]) for field in SCHEDULE_A_EXPENSES]
+        expenses[0] = zmax(expenses[0], IntVal(case["expenses"].get("stateAndLocalGeneralSalesTaxCents", 0)))
         mfs = case["status"] == "mfs"
         has_explicit_pre2017 = "mortgagePreDec2017AverageBalanceCents" in case["expenses"]
         grandfathered = has_explicit_pre2017 or bool(case["expenses"].get("mortgagePreDec2017Grandfathered", False))
@@ -67,6 +68,8 @@ def worksheet_expected(module: str, case: dict) -> dict:
             if ce else IntVal(0)
         )
         ce_100 = bool(ce and ce.get("qualifiedFarmerOrRancher", False))
+        life = case["expenses"].get("lifeInsuranceGift", {})
+        life_cents = zmin(*(nonnegative_line(IntVal(life.get(key, 0)), mode) for key in ("fairMarketValueCents", "costBasisCents")))
         spec_charity_z3 = {
             "volunteerMileageCents": vol_cents,
             "giftAnnuityCashCents": IntVal(0),
@@ -77,11 +80,11 @@ def worksheet_expected(module: str, case: dict) -> dict:
             "residenceRemainder50Cents": IntVal(0),
             "museumArt30Cents": IntVal(0),
             "museumArt50Cents": IntVal(0),
-            "lifeInsurance50Cents": IntVal(0),
+            "lifeInsurance50Cents": life_cents,
             "conservationPoolCents": ce_pool,
             "additionalCash60Cents": vol_cents,
             "additionalNonCash30Cents": IntVal(0),
-            "additionalNonCash50Cents": IntVal(0),
+            "additionalNonCash50Cents": life_cents,
         }
         sa = schedule_a_model(
             IntVal(case["agi"]), expenses, salt_params(case), year, mode, IntVal(case["ordinary"][-1]),
@@ -102,6 +105,7 @@ def worksheet_expected(module: str, case: dict) -> dict:
             is_mfs=mfs,
             additional_medical=home_imp_allowed,
             additional_cash60=vol_cents,
+            additional_noncash50=life_cents,
             conservation_pool=ce_pool,
             conservation_is_100=ce_100,
             second_home_qualified=boat_qual,

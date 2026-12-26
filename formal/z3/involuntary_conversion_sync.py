@@ -161,4 +161,4 @@ def involuntary_conversion_sync_expected(case: dict) -> dict:
     present, fields, _ = involuntary_conversion_full_model(x, case["mode"])
     if case.get("absent") or not concrete_values({"present": present})["present"]:
         return {"present": False, "sectionACents": 0, "sectionBShortTermCents": 0, "sectionBLongTermCents": 0}
-    return {"present": True, **concrete_values(fields)}
+    return {"present": True, "facts": [case.get("kind", 0), case.get("disaster", False), case.get("elect", True)], **concrete_values(fields)}

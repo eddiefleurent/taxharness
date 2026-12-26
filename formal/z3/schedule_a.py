@@ -180,11 +180,7 @@ def schedule_a_model(
     base_limit = If(eff_gf, grandfathered_limit, post2017_limit)
     # Preserve mortgage_debt_limit override when no second home and no post2017 split
     no_second_home_bal = And(sh_pre_bal == 0, sh_post_bal == 0)
-    has_post_bal = (
-        (mortgage_post2017_avg_balance > 0)
-        if not isinstance(mortgage_post2017_avg_balance, int)
-        else BoolVal(mortgage_post2017_avg_balance > 0)
-    )
+    has_post_bal = post_bal_l > 0
     eff_mort_limit = If(
         no_second_home_bal,
         If(has_post_bal, If(gf_cond, zmin(avg_bal_l, grandfathered_limit) + zmin(post_bal_l, zmax(0, post2017_limit - zmin(avg_bal_l, grandfathered_limit)) if apply_mixed_waterfall else post2017_limit), post2017_limit), mortgage_debt_limit),

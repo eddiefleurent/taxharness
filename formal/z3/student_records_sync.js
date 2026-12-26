@@ -33,8 +33,7 @@ function merge(c) {
     (message, student) => notices.push([NOTICES.find(([, text]) => message.startsWith(text))?.[0] ?? message, student.id]),
   );
   const quiet = mergeForm8863(c.base, c.incoming);
-  if (JSON.stringify(quiet) !== JSON.stringify(merged.form8863)) throw new RangeError("optional callbacks changed the merged students");
-  return { ...merged, unchanged: c.base !== undefined && quiet === c.base, notices: [...notices, ...overflow] };
+  return { ...merged, withoutNotices: quiet, unchanged: c.base !== undefined && quiet === c.base, notices: [...notices, ...overflow] };
 }
 
 export function run(c) {

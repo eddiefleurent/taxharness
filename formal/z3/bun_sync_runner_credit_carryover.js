@@ -4,8 +4,11 @@ import { Form5695InputSchema } from "../../src/tax/core/schemas-individual-break
 import { transferDeferredCredits } from "../../src/tax/carryover-credits.ts";
 import { calculateForm5695PartI, calculateForm5695PartII, combineForm5695 } from "../../src/tax/form-5695.ts";
 import { calculateScheduleH } from "../../src/tax/schedule-h.ts";
+import { run as dependentCareFacts } from "./dependent_care_sync.js";
 import { run as foreignCreditInputs } from "./foreign_credit_inputs_sync.js";
 import { run as foreignIncomeReturn } from "./foreign_income_return_sync.js";
+import { run as foreignTaxVintages } from "./foreign_tax_vintages_sync.js";
+import { run as statementBoxes } from "./statement_boxes_sync.js";
 
 function evalHouseholdEstimateParams(c) {
   if (c.kind === "rate") return { annualRateBps: FORM_2210_QUARTERLY_RATE_BPS[c.year][c.quarter] };
@@ -169,6 +172,9 @@ const EVALUATORS = {
   carryoverCredits: evalCarryoverCredits,
   foreignCreditInputs,
   foreignIncomeReturn,
+  foreignTaxVintages,
+  dependentCareFacts,
+  statementBoxes,
 };
 
 export function runCreditCarryoverSync(extraForms) {

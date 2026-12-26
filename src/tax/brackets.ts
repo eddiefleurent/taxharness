@@ -24,7 +24,7 @@ function forEachBracketSlice(
   }
 }
 
-function bracketTaxRational(taxableCents: number, brackets: TaxBracket[], startingOffsetCents = 0): Rational {
+function bracketTaxRational(taxableCents: number, brackets: TaxBracket[], startingOffsetCents: number): Rational {
   let totalNum = 0n;
   let totalDen = 1n;
 
@@ -41,7 +41,7 @@ function bracketTaxRational(taxableCents: number, brackets: TaxBracket[], starti
   return { num: totalNum, den: totalDen };
 }
 
-function bracketTaxWholeDollarPerSlice(taxableCents: number, brackets: TaxBracket[], startingOffsetCents = 0): number {
+function bracketTaxWholeDollarPerSlice(taxableCents: number, brackets: TaxBracket[], startingOffsetCents: number): number {
   let taxCents = 0;
   forEachBracketSlice(taxableCents, brackets, startingOffsetCents, (slice, num, den) => {
     taxCents += roundRationalToWholeDollarsCents(BigInt(slice) * num, den);
@@ -106,10 +106,12 @@ export function calculateQdcgTax(
   }
 
   const ordinaryPartTaxCents = ordinaryIncomeTax(ordinaryTaxableIncomeCents, params.federal.ordinaryBrackets, roundingMode);
-  const preferentialPartTaxCents =
-    roundingMode === "wholeDollar"
-      ? bracketTaxWholeDollarPerSlice(totalPreferentialIncomeCents, params.federal.ltcgBrackets, ordinaryTaxableIncomeCents)
-      : computeBracketTax(totalPreferentialIncomeCents, params.federal.ltcgBrackets, ordinaryTaxableIncomeCents);
+  const preferentialPartTaxCents = computePreferentialBracketTax(
+    totalPreferentialIncomeCents,
+    params.federal.ltcgBrackets,
+    ordinaryTaxableIncomeCents,
+    roundingMode,
+  );
   const qdcgTaxCents = ordinaryPartTaxCents + preferentialPartTaxCents;
 
   if (regularTaxCents < qdcgTaxCents) {

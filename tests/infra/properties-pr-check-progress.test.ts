@@ -4,8 +4,9 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import type { PrCheckPlan, PrCheckStepPlan } from "../../scripts/verify/pr-check-plan.js";
+import { mutationSummaryLines } from "../../scripts/verify/pr-check-progress.js";
 import { type ExecutePlanOptions, executePlan } from "../../scripts/verify/pr-check-run.js";
-import { runAsyncProperty } from "../helpers/property-harness.js";
+import { runAsyncProperty, runProperty } from "../helpers/property-harness.js";
 
 const dirs: string[] = [];
 
@@ -140,5 +141,24 @@ describe("pr-check progress and bounded concurrency", () => {
       jobs: Record<string, { "timeout-minutes"?: number }>;
     };
     expect(workflow.jobs["pr-check"]?.["timeout-minutes"]).toBeGreaterThanOrEqual(45);
+  });
+
+  it("keeps only the module table and kill rate from a passing mutation run", () => {
+    runProperty({
+      name: "mutation summary lines",
+      runs: 60,
+      baseSeed: 0x5a11_ab1e,
+      generate: (rng) => ({ kills: Array.from({ length: rng.int(1, 6) }, () => rng.int(0, 400)), crlf: rng.bool() }),
+      check: ({ kills, crlf }) => {
+        const total = kills.reduce((sum, count) => sum + count, 0);
+        const table = [
+          "module                 live  z3-replay",
+          ...kills.map((count, index) => `src/tax/module-${index}.ts  ${count}  ${count}`),
+          `kill rate: ${total}/${total} live mutants`,
+        ];
+        const output = ["mutants: 80 generated", ...table, "src/tax/module-0.ts is untouched", "time: 9s", "RESULT ok"];
+        expect(mutationSummaryLines(output.join(crlf ? "\r\n" : "\n"))).toEqual(table);
+      },
+    });
   });
 });
