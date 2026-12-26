@@ -114,7 +114,7 @@ export function parseLocalServerArgs(
   const portSource = portFlag !== undefined ? "--port" : env.TAXHARNESS_PORT !== undefined ? "TAXHARNESS_PORT" : "PORT";
   const portRaw = portFlag ?? envPort;
   const port = portRaw === undefined ? DEFAULT_PORT : parsePort(portRaw, portSource);
-  const host = (hostFlag ?? DEFAULT_HOST).trim();
+  const host = (hostFlag ?? DEFAULT_HOST).trim().toLowerCase();
   if (host.length === 0) throw new CliUsageError("Invalid --host: expected a non-empty hostname or address.");
   if (!["127.0.0.1", "localhost", "::1", "[::1]"].includes(host)) {
     throw new CliUsageError(`Invalid --host ${JSON.stringify(host)}: only loopback hosts (127.0.0.1, localhost, ::1) are allowed.`);

@@ -1,4 +1,5 @@
 import { type Context, Hono } from "hono";
+import { matchedRoutes } from "hono/route";
 import type { AmendmentStateTemplateKey, ExtractionReview, OfficialIrsFormKey, OfficialStateTemplateKey } from "../export/index.js";
 import { evaluateExportReadiness, extractionReviewReadiness } from "../export/index.js";
 import { mcpRoutes } from "../mcp/core/http.js";
@@ -68,7 +69,7 @@ export function createApp() {
     if (origin !== undefined && origin !== new URL(host ? `http://${host}` : c.req.url).origin) {
       return c.json({ error: "local_origin_forbidden" }, 403);
     }
-    if (c.req.method === "POST" || c.req.method === "PATCH") {
+    if ((c.req.method === "POST" || c.req.method === "PATCH") && matchedRoutes(c).some((route) => route.method === c.req.method)) {
       const expected =
         c.req.path === "/api/ingest"
           ? "multipart/form-data"

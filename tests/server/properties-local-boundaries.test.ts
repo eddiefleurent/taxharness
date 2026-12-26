@@ -55,3 +55,20 @@ it.each(["index.html", "assets/app.js"])("refuses build metadata from symlinked 
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+it.each(["LOCALHOST", "LocalHost"])("normalizes %s before binding", (host) => {
+  expect(parseLocalServerArgs(["--host", host], {}).host).toBe("localhost");
+});
+
+it.each([
+  ["/api/filed-packet/extract", 404],
+  ["/api/calculate", 415],
+  ["/api/hub/workspaces", 415],
+] as const)("checks multipart media types only for registered handlers at %s", async (path, status) => {
+  const response = await app.request(path, {
+    method: "POST",
+    headers: { host: "127.0.0.1:8787", "x-taxharness-request": "1" },
+    body: new FormData(),
+  });
+  expect(response.status).toBe(status);
+});
