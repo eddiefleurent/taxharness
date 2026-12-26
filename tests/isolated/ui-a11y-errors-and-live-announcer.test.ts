@@ -254,13 +254,12 @@ describe("LiveAnnouncerProvider and workspace live status announcements", () => 
   it("mounts LiveAnnouncerProvider once in App", async () => {
     const m = await mount(createElement("div"));
     vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
-    // Loaded modules keep every Suspense wake-up inside act(); a chunk that is still loading can finish after it.
-    const lazyLoaders: AppLazyLoaders = {
+    const alreadyLoaded: AppLazyLoaders = {
       workspaceBoundary: async () => ({ default: WorkspaceBoundary }),
       workspace: async () => ({ default: Workspace }),
     };
     await act(async () => {
-      m.root.render(createElement(App, { lazyLoaders }));
+      m.root.render(createElement(App, { lazyLoaders: alreadyLoaded }));
     });
     expect(m.container.querySelector("main")?.getAttribute("aria-busy")).toBeNull();
     expect(m.container.querySelectorAll('[data-testid="live-announcer"]')).toHaveLength(1);
