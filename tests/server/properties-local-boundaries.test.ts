@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -71,4 +72,34 @@ it.each([
     body: new FormData(),
   });
   expect(response.status).toBe(status);
+});
+
+it.each(["localhost", "LOCALHOST"])("serves IPv4 loopback for --host %s", (host) => {
+  const root = mkdtempSync(join(tmpdir(), "loopback-"));
+  try {
+    mkdirSync(join(root, "dist", "assets"), { recursive: true });
+    mkdirSync(join(root, "src"));
+    writeFileSync(join(root, "src", "app.ts"), "");
+    writeFileSync(join(root, "dist", "index.html"), "assets/app.js");
+    writeFileSync(join(root, "dist", "assets", "app.js"), "");
+    const probe = `
+      import { parseLocalServerArgs, startServer } from "./src/server/local-server.ts";
+      const config = parseLocalServerArgs(["--host", process.env.PROBE_HOST]);
+      const listener = startServer({ ...config, port: 0 });
+      try {
+        const response = await fetch("http://127.0.0.1:" + listener.port + "/health");
+        console.log(JSON.stringify([listener.hostname, response.status, (await response.json()).service]));
+      } finally {
+        await listener.stop(true);
+      }
+    `;
+    const output = execFileSync("bun", ["-e", probe], {
+      encoding: "utf8",
+      env: { ...process.env, PROBE_HOST: host, TAXHARNESS_PACKAGE_ROOT: root },
+      timeout: 10000,
+    });
+    expect(output.trim().split("\n").at(-1)).toBe(JSON.stringify(["127.0.0.1", 200, "taxharness"]));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
