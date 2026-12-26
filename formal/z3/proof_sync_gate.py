@@ -87,6 +87,7 @@ RUNNER_PROOF_MODULES: dict[str, tuple[str, ...]] = {
         "formal/z3/form_1040x.py",
         "formal/z3/form_5329.py",
         "formal/z3/form_5329_part1.py",
+        "formal/z3/retirement_excise_sync.py",
         "formal/z3/form_6781.py",
         "formal/z3/form_8615_worksheet.py",
         "formal/z3/form_982.py",

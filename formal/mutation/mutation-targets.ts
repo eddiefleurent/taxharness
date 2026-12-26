@@ -116,20 +116,20 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
   { rel: "src/tax/form-982.ts", slice: ["extraForms.form982"] },
   {
     rel: "src/tax/form-5329.ts",
-    slice: ["extraForms.form5329"],
+    slice: ["extraForms.retirementExcise", "extraForms.form5329"],
     excludeFunctions: {
       emptyPartOne: EMPTY_RECORD,
     },
   },
   {
     rel: "src/tax/form-5329-ira-excess.ts",
-    slice: ["extraForms.form5329"],
+    slice: ["extraForms.retirementExcise", "extraForms.form5329"],
     excludeFunctions: {
       emptyPartThree: EMPTY_RECORD,
       emptyPartFour: EMPTY_RECORD,
     },
   },
-  { rel: "src/tax/form-5329-part1.ts", slice: ["extraForms.form5329Part1", "extraForms.form5329"] },
+  { rel: "src/tax/form-5329-part1.ts", slice: ["extraForms.form5329Part1", "extraForms.form5329", "extraForms.retirementExcise"] },
   {
     rel: "src/tax/form-5329-part9.ts",
     slice: ["extraForms.form5329"],

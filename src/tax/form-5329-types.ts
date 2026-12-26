@@ -30,6 +30,11 @@ export interface Form5329FormBreakdown {
   disasterDeferredIncomeCents: number;
 }
 
+export interface Form5329IncomeExclusions {
+  byFormId?: Readonly<Record<string, number>> | undefined;
+  iraIncomeAfterQcdCents?: number | undefined;
+}
+
 export interface Form5329PartOneOwnerResult {
   line1EarlyDistributionsCents: number;
   line2ExcludedAmountCents: number;

@@ -199,8 +199,6 @@ export const SCHEDULE_A_TARGETS = [
 export const AST_CHECKS_2_TARGETS = [
   ...LINE_AND_PARAMS,
   "src/tax/core/self-employment.ts",
-  "src/tax/form-5329-ira-excess.ts",
-  "src/tax/form-5329.ts",
   "src/tax/form-6251.ts",
 ] as const;
 

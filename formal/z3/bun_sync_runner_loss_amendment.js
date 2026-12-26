@@ -24,6 +24,7 @@ import {
   seRetirementEarnings,
 } from "../../src/tax/se-benefits-businesses.ts";
 import { calculateSection1244 } from "../../src/tax/section-1244.ts";
+import { run as retirementExciseRow } from "./retirement_excise_sync.js";
 
 function norm1099r(f) {
   return {
@@ -465,5 +466,5 @@ export function runLossAmendment(extraForms) {
     return out ? { exteriorDoorsCreditCents: out.result.exteriorDoorsCreditCents, warningCodes: out.warnings.map((w) => w.code) } : null;
   });
 
-  return { form982, form6781, section1244, nolCarryforward, form8615Worksheet, form5329Part1, form5329, form1040x, seBenefitsBusinesses, magiAddBacks, ...(extraForms.form5695 ? { form5695 } : {}) };
+  return { form982, form6781, section1244, nolCarryforward, form8615Worksheet, form5329Part1, form5329, form1040x, seBenefitsBusinesses, magiAddBacks, retirementExcise: (extraForms.retirementExcise ?? []).map(retirementExciseRow), ...(extraForms.form5695 ? { form5695 } : {}) };
 }

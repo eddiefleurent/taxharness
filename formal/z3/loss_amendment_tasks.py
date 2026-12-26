@@ -13,6 +13,8 @@ from nol_carryforward import nol_carryforward_expected, prove_nol_carryforward
 from se_benefits_businesses import prove_se_benefits_businesses, se_benefits_businesses_expected
 from section_1244 import prove_section_1244, section_1244_expected
 
+import retirement_excise_sync
+
 LOSS_AMENDMENT_EVALUATORS = {
     "form982": form_982_expected,
     "form6781": form_6781_expected,
@@ -24,6 +26,7 @@ LOSS_AMENDMENT_EVALUATORS = {
     "form1040x": form_1040x_expected,
     "seBenefitsBusinesses": se_benefits_businesses_expected,
     "magiAddBacks": magi_addbacks_expected,
+    "retirementExcise": retirement_excise_sync.expected,
 }
 
 LOSS_AMENDMENT_SYNC_SPECS = (
@@ -37,6 +40,7 @@ LOSS_AMENDMENT_SYNC_SPECS = (
     ("form1040x", "Form 1040-X Line 5 and settlement rows"),
     ("seBenefitsBusinesses", "SE retirement per-business earnings and half-SE-tax allocation rows across both modes"),
     ("magiAddBacks", "Student-loan MAGI add-back and IRA MAGI Form 8815 overlap rows across both modes"),
+    ("retirementExcise", "Form 5329 income measure, IRA excess tax and settlement rows across both modes"),
 )
 
 
@@ -51,3 +55,4 @@ def prove_loss_amendment_federal(prove, expect_counterexample) -> None:
     prove_form_1040x(prove, expect_counterexample)
     prove_se_benefits_businesses(prove, expect_counterexample)
     prove_magi_addbacks(prove, expect_counterexample)
+    retirement_excise_sync.proof()

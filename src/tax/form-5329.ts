@@ -6,7 +6,7 @@ import type { Form1099R, Form5329Input, Form8606Input } from "./core/schemas.js"
 import { emptyPartFour, emptyPartThree, evaluateOwnerPartFour, evaluateOwnerPartThree } from "./form-5329-ira-excess.js";
 import { evaluateOwnerPartOne } from "./form-5329-part1.js";
 import { emptyPartNine, evaluateOwnerPartNine } from "./form-5329-part9.js";
-import type { Form5329OwnerResult, Form5329PartOneOwnerResult, Form5329Result } from "./form-5329-types.js";
+import type { Form5329IncomeExclusions, Form5329OwnerResult, Form5329PartOneOwnerResult, Form5329Result } from "./form-5329-types.js";
 import { calculateRetirementDistributions, type Form8606Result, type RetirementDistributionsResult } from "./form-8606.js";
 import { formatIraExcessWarningMessage, type IraDeductionResult } from "./ira-deduction.js";
 
@@ -47,6 +47,8 @@ export function calculateForm5329(options: {
   includesSpouseWages: boolean;
   primaryAge?: number;
   spouseAge?: number;
+  primaryExclusions?: Form5329IncomeExclusions;
+  spouseExclusions?: Form5329IncomeExclusions;
 }): Form5329CalculationOutput {
   const warnings: EngineWarning[] = [];
   const primaryPartOne = evaluateOwnerPartOne(
@@ -57,6 +59,7 @@ export function calculateForm5329(options: {
     options.math,
     options.primaryAge,
     warnings,
+    options.primaryExclusions,
   );
   const primaryPartNine = evaluateOwnerPartNine(
     "primary",
@@ -88,6 +91,7 @@ export function calculateForm5329(options: {
       options.math,
       options.spouseAge,
       warnings,
+      options.spouseExclusions,
     );
     spouseDisasterDistributionCents = spousePartOne.disasterDistributionCents;
     const spousePartNine = evaluateOwnerPartNine(
@@ -165,6 +169,10 @@ export function calculateRetirementWithForm5329(
   const ret = calculateRetirementDistributions(form1099Rs, form8606Input, math, options);
   const primaryForms = form1099Rs.filter((form) => form.owner !== "spouse");
   const spouseForms = options.includesSpouseWages ? form1099Rs.filter((form) => form.owner === "spouse") : [];
+  const incomeExclusions = (qcdExcludedCents: number | undefined, taxableIraCents: number): Form5329IncomeExclusions => ({
+    byFormId: ret.publicSafety402l?.excludedByFormId,
+    iraIncomeAfterQcdCents: qcdExcludedCents ? taxableIraCents : undefined,
+  });
   const f5329Out = calculateForm5329({
     primaryForms,
     spouseForms,
@@ -176,6 +184,8 @@ export function calculateRetirementWithForm5329(
     includesSpouseWages: options.includesSpouseWages,
     primaryAge: options.primaryAge,
     spouseAge: options.spouseAge,
+    primaryExclusions: incomeExclusions(options.primaryQcdExcludedCents, ret.primaryTaxableIraDistributionCents),
+    spouseExclusions: incomeExclusions(options.spouseQcdExcludedCents, ret.spouseTaxableIraDistributionCents),
   });
   const f5329 = f5329Out.result;
   const earlyDistribution10PctBaseCents = sumSafeCents([
