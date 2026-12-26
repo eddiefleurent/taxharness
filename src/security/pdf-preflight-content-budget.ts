@@ -211,25 +211,19 @@ function mulBounded(a: number, b: number, limit: number, onTooLarge: () => never
   return prod;
 }
 
-export async function validatePdfContentBudget(bytes: Uint8Array, onError: (reason: ContentBudgetErrorReason) => never): Promise<void> {
+export async function validatePdfContextContentBudget(
+  pdfLib: PdfLibModule,
+  context: PdfLib.PDFContext,
+  onError: (reason: ContentBudgetErrorReason) => never,
+): Promise<void> {
   const onTooComplex: () => never = () => onError("too_complex");
   const onTooLarge: () => never = () => onError("too_large");
   const onUnreadable: () => never = () => onError("unreadable");
-  const pdfLib = await import("pdf-lib");
-  const { PDFDict, PDFDocument, PDFName, PDFPageLeaf, PDFPageTree, ParseSpeeds } = pdfLib;
-  let doc: PdfLib.PDFDocument;
-  try {
-    doc = await PDFDocument.load(bytes, {
-      ignoreEncryption: true,
-      updateMetadata: false,
-      capNumbers: true,
-      parseSpeed: ParseSpeeds.Fastest,
-    });
-  } catch {
-    return;
-  }
-  if (doc.isEncrypted || doc.context.trailerInfo.Encrypt !== undefined) return;
-  const pagesRoot = doc.catalog instanceof PDFDict ? doc.catalog.lookup(PDFName.of("Pages")) : undefined;
+  const { PDFArray, PDFDict, PDFName } = pdfLib;
+  if (context.trailerInfo.Encrypt !== undefined) return;
+  const catalog = context.lookup(context.trailerInfo.Root);
+  if (!(catalog instanceof PDFDict)) return;
+  const pagesRoot = catalog.lookup(PDFName.of("Pages"));
   if (pagesRoot === undefined) return;
 
   const scannedCache = new Map<PdfLib.PDFRawStream, ScannedStream>();
@@ -302,12 +296,12 @@ export async function validatePdfContentBudget(bytes: Uint8Array, onError: (reas
   };
 
   const parentKey = PDFName.of("Parent");
-  const stack: Array<{
-    node: unknown;
-    parent: PdfLib.PDFPageTree | undefined;
-    depth: number;
-    inheritedResources: PdfLib.PDFDict | undefined;
-  }> = [{ node: pagesRoot, parent: undefined, depth: 1, inheritedResources: undefined }];
+  const typeKey = PDFName.of("Type");
+  const pageName = PDFName.of("Page");
+  const pagesName = PDFName.of("Pages");
+  const kidsKey = PDFName.of("Kids");
+  const stack: Array<{ node: unknown; parent: PdfLib.PDFDict | undefined; depth: number; inheritedResources: PdfLib.PDFDict | undefined }> =
+    [{ node: pagesRoot, parent: undefined, depth: 1, inheritedResources: undefined }];
   const seenNodes = new WeakSet<object>();
   let visitedNodes = 0;
   let totalEffectiveBytes = 0;
@@ -329,17 +323,18 @@ export async function validatePdfContentBudget(bytes: Uint8Array, onError: (reas
     if (visitedNodes > MAX_PAGE_TREE_NODES) onTooComplex();
 
     const resources = lookupResourcesDict(pdfLib, node, inheritedResources, onTooComplex);
-    if (node instanceof PDFPageTree) {
-      const kids = node.Kids();
+    const type = node.lookup(typeKey);
+    if (type === pagesName) {
+      const kids = node.lookup(kidsKey);
+      if (!(kids instanceof PDFArray)) onTooComplex();
       if (kids.size() > MAX_PAGE_TREE_NODES - visitedNodes) onTooComplex();
-      const kidEntries = kids.asArray();
-      for (let i = kidEntries.length - 1; i >= 0; i--) {
-        const kid = kidEntries[i];
-        if (kid !== undefined) stack.push({ node: doc.context.lookup(kid), parent: node, depth: depth + 1, inheritedResources: resources });
+      for (let i = kids.size() - 1; i >= 0; i--) {
+        const kid = kids.get(i);
+        if (kid !== undefined) stack.push({ node: context.lookup(kid), parent: node, depth: depth + 1, inheritedResources: resources });
       }
       continue;
     }
-    if (!(node instanceof PDFPageLeaf)) onUnreadable();
+    if (type !== pageName) onUnreadable();
 
     const streams = collectPageContentStreams(pdfLib, node, onTooComplex, onTooLarge);
     if (streams.length === 0) continue;
@@ -373,4 +368,21 @@ export async function validatePdfContentBudget(bytes: Uint8Array, onError: (reas
     totalEffectiveBytes = addBounded(totalEffectiveBytes, pageEffectiveBytes, INGEST_MAX_PDF_TOTAL_EFFECTIVE_CONTENT_BYTES, onTooLarge);
     totalDoCalls = addBounded(totalDoCalls, pageDoCalls, INGEST_MAX_PDF_TOTAL_XOBJECT_CALLS, onTooLarge);
   }
+}
+
+export async function validatePdfContentBudget(bytes: Uint8Array, onError: (reason: ContentBudgetErrorReason) => never): Promise<void> {
+  const pdfLib = await import("pdf-lib");
+  let doc: PdfLib.PDFDocument;
+  try {
+    doc = await pdfLib.PDFDocument.load(bytes, {
+      ignoreEncryption: true,
+      updateMetadata: false,
+      capNumbers: true,
+      parseSpeed: pdfLib.ParseSpeeds.Fastest,
+    });
+  } catch {
+    return;
+  }
+  if (doc.isEncrypted) return;
+  await validatePdfContextContentBudget(pdfLib, doc.context, onError);
 }
