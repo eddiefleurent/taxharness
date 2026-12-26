@@ -15,9 +15,9 @@ make eval-tcb TCB="$TCB" TCB_ARGS='--no-pdf'
 
 Repeat `--household` for a specific set. Use `--household ty25-ny-003`, `--state va` or `--limit 3` to narrow a run. Plain replay defaults to the snapshot named `default`. Missing, changed or invalid snapshots fail the run and suppress partial aggregate scores. A structured sidecar replaces all PDFs for its household.
 
-Snapshots under ignored `.tcb-snapshots/<name>/` contain the normalized synthetic tax input, creation time, model names, reported cost and review counts. They exclude raw PDFs, API keys, prompts and raw responses. The key binds the household, sorted PDF filenames and bytes, year, filing status and state. Replay verifies the stored digest against the selected synthetic household.
+Snapshots under ignored `.tcb-snapshots/<name>/` contain the frozen normalized synthetic tax input plus historical metadata from the removed live capture (creation time, model names, reported cost and review counts). They exclude raw PDFs, API keys, prompts and raw responses. The key binds the household, sorted PDF filenames and bytes, year, filing status and state. Replay verifies the stored digest against the selected synthetic household.
 
-Use a single named generation for routine engine regressions. Replay recomputes the questionnaire mapping, merge, calculations and scores against frozen extraction. It cannot detect changes in PDF handling, model behavior, prompts or conversion to normalized records. For those changes, run a small fresh generation first, then a new full generation before release or periodically. Compare identical households with the old generation. Keep the old snapshot for diagnosis. There is no scheduled spend. An interrupted run may leave a household lock file. Confirm the capturing process is gone before removing that lock and resuming.
+Replay is offline and frozen-snapshot only; live capture has been removed, so the named snapshot must already exist under `.tcb-snapshots/<name>/`. Replay recomputes the questionnaire mapping, merge, calculations and scores against frozen extraction. It cannot detect changes in PDF handling, model behavior, prompts or conversion to normalized records. There is no model spend or scheduled run. An interrupted replay may leave a household lock file. Confirm no replay process is using it before removing that lock and resuming.
 
 ## Scope
 
@@ -47,7 +47,7 @@ The mapper defaults to `followStatedNo: false`. A stated `No` does not discard a
 
 ## Scoring
 
-For offline regression runs, use `--record-baseline FILE` to create a new file of scored and exact corrected line labels per household. It stores no amounts and refuses overwrites. Replay with `--baseline FILE` to fail on lost matches, changed fields or a different set of households, even when total accuracy improves. Both flags reject live capture.
+For offline regression runs, use `--record-baseline FILE` to create a new file of scored and exact corrected line labels per household. It stores no amounts and refuses overwrites. Replay with `--baseline FILE` to fail on lost matches, changed fields or a different set of households, even when total accuracy improves. Both flags apply to offline replay only.
 
 Each household is scored on the upstream fields for its own jurisdiction. The XML reader supports absolute element paths and terminal attributes and rejects DTDs. Blank or absent expected cells are zero for scoring, following upstream. Each ledger correction requires a matching published amount before applying the corrected value; a missing XML cell matches only a zero-published ledger row because absent XML cells are treated as `0` for those rows. Any other mismatch fails the household and sets a nonzero exit status.
 

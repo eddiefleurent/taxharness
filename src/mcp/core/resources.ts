@@ -214,7 +214,7 @@ const WORKSPACE_GUIDE_BASE = [
 ];
 
 const WORKSPACE_GUIDE_UI_BRIDGE_STEP =
-  "8. If asked for live review, run the local UI on the same machine; call `taxharness_ui_bridge_start` with `{workspace,uiOrigin}` (default `http://127.0.0.1:8787`). Give `uiUrl` privately to that user because it contains a temporary credential. The README’s Local UI bridge protocol documents the routes. Call `taxharness_ui_bridge_stop` when done.";
+  "8. If asked for live review, run the local UI on the same machine; call `taxharness_ui_bridge_start` with `{workspace,uiOrigin}` (default `http://127.0.0.1:8787`). Give `uiUrl` privately to that user because it contains a temporary credential. `docs/MCP.md` (Local UI Bridge Protocol) documents the routes. Call `taxharness_ui_bridge_stop` when done.";
 
 const WORKSPACE_GUIDE = [...WORKSPACE_GUIDE_BASE, WORKSPACE_GUIDE_UI_BRIDGE_STEP, ""].join("\n");
 const HEADLESS_WORKSPACE_GUIDE = [...WORKSPACE_GUIDE_BASE, ""].join("\n");

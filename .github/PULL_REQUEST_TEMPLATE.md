@@ -17,5 +17,6 @@ Tests run:
 - [ ] No tax arithmetic in an LLM; cents summed deterministically via `sumSafeCents`
 - [ ] Filing/advisory items stay in `warnings`, never `invariants`
 - [ ] Zero new comments under `src/`, `scripts/`, and `tests/` (`make lint-comments`), no `as any` / double casts, and all files within the line-count ceilings (`make lint-filesize`)
+- [ ] No external model/network calls introduced
 - [ ] No personal tax data, real credentials, `.env` files, private fixtures, or raw PDFs committed
 - [ ] Docs and `.env.example` updated if env vars, commands, or behavior changed

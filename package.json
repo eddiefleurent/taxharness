@@ -47,7 +47,7 @@
     "lint:schema-reachability": "bun scripts/lint/lint-schema-reachability.ts",
     "check:coverage-tracker": "bun scripts/verify/check-coverage-tracker.ts",
     "golden": "vitest run --reporter=dot tests/tax/vita-practice-2024-cash-md.test.ts tests/tax/vita-practice-2025.test.ts tests/tax/vita-practice-2025-q5.test.ts tests/tax/synthetic-investor-2025.test.ts tests/tax/golden.test.ts",
-    "eval": "bun scripts/eval/eval-synthetic-colab.ts --smoke && bun scripts/eval/eval-native-pdf.ts",
+    "eval": "bun scripts/eval/eval-synthetic-colab.ts --smoke",
     "mcp": "bun src/mcp/server.ts",
     "mcp:full": "bun src/mcp/server.ts --tool-mode=full",
     "test:mcp:live": "bun scripts/dev/test-mcp-live.ts"

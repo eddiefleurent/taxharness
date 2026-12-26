@@ -4,8 +4,8 @@ Open priorities and scope boundaries. Detailed technical caveats live in [VERIFI
 
 ## Up Next
 - [ ] **2026 official IRS & state AcroForm export (blocked on upstream):** Flip `SUPPORTED_ACROFORM_YEARS` in `src/export/acroform-years.ts` to include 2026 once final 2026 IRS and state AcroForm PDFs publish and pass fill-and-readback verification.
-- [ ] **2026 state parity tail:** Replace the 9 remaining provisional 2026 state parameters (`AR`, `ID`, `MD`, `NY`, `OR`) as final state tables publish, and expand local/PTE edge cases tracked in [VERIFICATION_GAPS.md](VERIFICATION_GAPS.md).
-- [ ] **External-oracle expansion:** Extend PolicyEngine-US sweeps to multi-state part-year/nonresident returns; run live NBER TAXSIM-35 2025–2026 sweeps once NBER beta supports `>= 2025`.
+- [ ] **2026 state parity tail:** Replace the 10 remaining provisional 2026 state parameters across six states (`AR`, `CA`, `ID`, `MD`, `NY`, `OR`) as final state tables publish, and expand local/PTE edge cases tracked in [VERIFICATION_GAPS.md](VERIFICATION_GAPS.md).
+- [ ] **External-oracle expansion:** Expand PolicyEngine-US `scripts/oracles/oracle-multi-state.ts` 2025 multi-state profiles to wider local-tax, credit, and income coverage; run live NBER TAXSIM-35 2025–2026 sweeps once NBER beta supports `>= 2025`.
 - [ ] **Mobile browser polish:** End-to-end usability and accessibility testing on physical iOS Safari and Android Chrome.
 - [ ] **Scenario & tax-cliff planner (low priority):** Deterministic cliff-aware scenario modeling (MFJ vs. MFS, ISO AMT crossover, Roth conversion headroom, W-4 / Form 1040-ES planning) in UI and MCP.
 

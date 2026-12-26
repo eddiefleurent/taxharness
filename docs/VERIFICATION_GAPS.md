@@ -33,7 +33,7 @@ Tracked in `src/tax/states/provisional-params.ts` (3 confirmed, 10 blocking pend
   - **Schedule 8812:** Lines `2a`–`2d` territory exclusions and Part II-B RRTA/uncollected FICA are computed deterministically; unmodeled `specialSituations` without structured inputs remain manual-review.
 - **Cross-account / IRA wash sales:** Applied deterministically when both sides include share counts, dates, a symbol or CUSIP, and distinct known accounts, with open-position deferred basis persisted in `deferredWashSaleBasisCents`/`deferredWashSaleLots`. Crypto, description-only, unquantified, unknown-account, and broker-adjusted lots stay advisory.
 - **External oracle coverage:**
-  - **PolicyEngine-US (2022–2024):** Differential sweeps pass with zero discrepancies on covered federal profiles.
+  - **PolicyEngine-US (state-rich 2024–2025, pass-through 2024–2026, multi-state 2025):** Differential sweeps pass with zero discrepancies on covered profiles.
   - **NBER TAXSIM-35:** Live sweeps cover 2022–2024; 2025–2026 live execution remains blocked upstream (TAXSIM-35 beta rejects `>= 2025`), and multi-trade SSTB / W-2 / UBIA QBI limits have no TAXSIM-35 input columns. Reference threshold checks (`scripts/taxsim/oracle-taxsim.ts --reference`) pass for 2025–2026.
 
 ## 4. State Engine & Parity Gaps
