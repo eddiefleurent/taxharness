@@ -95,9 +95,10 @@ function QuickW2Editor({ input, onChange }: { input: TaxReturnInputDraft; onChan
           />
           <MoneyInput
             id={fieldAnchorId("w2s", index, "box3SsWagesCents")}
+            optional
             label="Box 3 Social Security wages"
             value={w2.box3SsWagesCents}
-            onChange={(cents) => onChange(replaceW2(input, index, { box3SsWagesCents: cents ?? 0 }))}
+            onChange={(cents) => onChange(replaceW2(input, index, { box3SsWagesCents: cents }))}
           />
           <Button size="sm" variant="ghost" onClick={() => onChange({ ...input, w2s: w2s.filter((_, position) => position !== index) })}>
             Remove W-2 {index + 1}

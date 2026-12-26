@@ -1,5 +1,6 @@
+import { Window } from "happy-dom";
 import { act, createElement } from "react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
 import { filingReadiness } from "../../src/tax/filing-readiness.js";
 import type { TaxCalculationResult } from "../../src/tax/results.js";
@@ -7,16 +8,22 @@ import { QuickEditInspector } from "../../src/ui/review/QuickEditInspector.js";
 import { buildReviewQueue } from "../../src/ui/review/review-queue.js";
 import { jumpToAnchor } from "../../src/ui/shared/review-targets.js";
 import { jsonPost } from "../helpers/hardening-harness.js";
-import { cleanupDoms, createDom } from "../helpers/per-year-drafts-dom.js";
+import { setInputValue } from "../helpers/properties-ui-lifecycle-helpers.js";
 import { runAsyncProperty } from "../helpers/property-harness.js";
 
+const initialWindow = new Window();
+vi.stubGlobal("window", initialWindow);
+vi.stubGlobal("document", initialWindow.document);
+const { cleanupDoms, createDom } = await import("../helpers/per-year-drafts-dom.js");
+vi.unstubAllGlobals();
+initialWindow.close();
 afterEach(cleanupDoms);
 
 it.each([
   ["W2_FED_WITHHOLDING_EXCEEDS_WAGES", "Box 2 federal income tax withheld", false],
   ["W2_BOX3_MISSING_WITH_SE_TAX", "Box 3 Social Security wages", true],
 ] as const)("focuses the flagged W-2 amount from the local API for %s", async (code, label, confirmable) => {
-  const { root } = createDom();
+  const { root, win } = createDom();
   await runAsyncProperty({
     name: code,
     baseSeed: 812,
@@ -34,7 +41,7 @@ it.each([
           owner: "primary" as const,
           box1WagesCents: 100_000,
           box2FedWithheldCents: i === index && !confirmable ? 200_000 : 0,
-          box3SsWagesCents: i === index && confirmable ? 0 : 100_000,
+          box3SsWagesCents: i === index && confirmable ? undefined : 100_000,
         })),
       };
       const response = await jsonPost("/api/calculate", JSON.stringify(input), {});
@@ -50,6 +57,12 @@ it.each([
       expect(field?.tagName).toBe("INPUT");
       expect(field?.closest(".quick-edit-row")?.getAttribute("data-testid")).toBe(`quick-edit-w2-${index}`);
       expect(document.getElementById(field!.getAttribute("aria-labelledby")!)?.textContent).toContain(label);
+      if (confirmable) {
+        const amount = field as HTMLInputElement;
+        await act(async () => setInputValue(win, amount, "1"));
+        await act(async () => setInputValue(win, amount, ""));
+        expect(amount.getAttribute("aria-invalid")).toBe("false");
+      }
     },
   });
 });
