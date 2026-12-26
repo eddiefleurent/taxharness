@@ -11,16 +11,10 @@ export const EQUIVALENT_MUTANTS_EXPANDED: Readonly<Record<string, EquivalenceEnt
     mathEntry(
       "when ceiling24Cents <= taxable - zeroFifteenTwentyCents, Math.min(ceiling24Cents, taxable +/- zeroFifteenTwentyCents) equals ceiling24Cents; when ceiling24Cents > taxable - zeroFifteenTwentyCents, ordinaryRateBaseCents >= taxable - zeroFifteenTwentyCents so absorbed >= ncg - zeroFifteenTwentyCents >= s1250 and both worldwide25Cents and worldwide28Cents clamp to 0",
     ),
-  ["src/tax/core/self-employment.ts|calculateOwnerSelfEmploymentTax|priorSsWagesCents = 0,|0->1#1"]: mathEntry(
-    "unreachable default: private helper whose only two call sites in calculateSelfEmploymentTax unconditionally pass priorSsWagesByOwner?.primary ?? 0 and priorSsWagesByOwner?.spouse ?? 0",
-  ),
   ["src/tax/form-5329-part1.ts|evaluateOwnerPartOne|const remaining = Math.max(0, sumSafeCents([annualCap, -emergencyUsedThisYear]));|-emergencyUsedThisYear->emergencyUsedThisYear#1"]:
     mathEntry(
       "emergencyDistributionCount += 1 executes before if (emergencyDistributionCount > 1), so the else branch runs at most once when emergencyUsedThisYear is guaranteed to be 0 (-0 === 0)",
     ),
-  ["src/tax/ira-deduction.ts|ownerCompensationCents|excludedForeignEarnedIncomeCents = 0,|0->1#1"]: mathEntry(
-    "unreachable default: private helper whose only two call sites in calculateIraDeduction unconditionally pass line(comp.primaryExcludedForeignEarnedIncomeCents ?? 0) and line(comp.spouseExcludedForeignEarnedIncomeCents ?? 0)",
-  ),
   ["src/tax/schedule-8812-worksheet-b.ts|coordinateSchedule8812WorksheetB|const taxAfterMortgageInterestCents = sumSafeCents([taxAfterDependentCreditsCents, -mortgageInterestCreditCents]);|-mortgageInterestCreditCents->mortgageInterestCreditCents#1"]:
     mathEntry(
       "inside if (!hasSchedule8812WorksheetBCredits), hasForm8396 is false so finalizeForm8396Credit returns undefined and mortgageInterestCreditCents is always 0 (-0 === 0)",
@@ -35,20 +29,6 @@ export const EQUIVALENT_MUTANTS_EXPANDED: Readonly<Record<string, EquivalenceEnt
     mathEntry("unreachable for 2026: private helper whose only caller effectiveSaltCapCents handles taxYear >= 2026 and returns before calling defaultSaltCapCents"),
   ["src/tax/state-tax-refund.ts|taxableStateTaxRefundCentsForTotal|if (totalBox2Cents <= 0) return 0;|<=-><#1"]:
     mathEntry("when totalBox2Cents === 0, afterSaltCapCents = Math.max(0, 0 - saltExcess) = 0 and Math.min(0, excess, 0) === 0"),
-  ["src/tax/state-tax-refund.ts|taxableStateTaxRefundCentsForTotal|const saltExcessCents = Math.max(0, sumSafeCents([worksheet.saltPaidCents ?? 0, -(saltCapCents ?? 0)]));|worksheet.saltPaidCents ?? 0->worksheet.saltPaidCents#1"]:
-    mathEntry("hasConfirmedPriorYearStateRefundWorksheet with itemizedDeductions !== false guarantees that both saltPaidCents and saltCapCents are defined, so neither fallback is used"),
-  ["src/tax/state-tax-refund.ts|taxableStateTaxRefundCentsForTotal|const saltExcessCents = Math.max(0, sumSafeCents([worksheet.saltPaidCents ?? 0, -(saltCapCents ?? 0)]));|0->1#2"]:
-    mathEntry("hasConfirmedPriorYearStateRefundWorksheet with itemizedDeductions !== false guarantees that both saltPaidCents and saltCapCents are defined, so neither fallback is used"),
-  ["src/tax/state-tax-refund.ts|taxableStateTaxRefundCentsForTotal|const saltExcessCents = Math.max(0, sumSafeCents([worksheet.saltPaidCents ?? 0, -(saltCapCents ?? 0)]));|saltCapCents ?? 0->saltCapCents#1"]:
-    mathEntry("hasConfirmedPriorYearStateRefundWorksheet with itemizedDeductions !== false guarantees that both saltPaidCents and saltCapCents are defined, so neither fallback is used"),
-  ["src/tax/state-tax-refund.ts|taxableStateTaxRefundCentsForTotal|const saltExcessCents = Math.max(0, sumSafeCents([worksheet.saltPaidCents ?? 0, -(saltCapCents ?? 0)]));|0->1#3"]:
-    mathEntry("hasConfirmedPriorYearStateRefundWorksheet with itemizedDeductions !== false guarantees that both saltPaidCents and saltCapCents are defined, so neither fallback is used"),
-  ["src/tax/state-tax-refund.ts|taxableStateTaxRefundCentsForTotal|const excess = worksheet.itemizedExcessOverStandardCents ?? afterSaltCapCents;|worksheet.itemizedExcessOverStandardCents ?? afterSaltCapCents->worksheet.itemizedExcessOverStandardCents#1"]:
-    mathEntry("unreachable fallback: hasConfirmedPriorYearStateRefundWorksheet with itemizedDeductions !== false guarantees itemizedExcessOverStandardCents is defined"),
-  ['src/tax/health-exclusions.ts|calculateScheduleAMedicalAdditions|const depKey = item.insuredId !== undefined ? `id:${item.insuredId}` : `age:${age ?? "unknown"}`;|age ?? "unknown"->age#1']:
-    mathEntry('internal Map key "age:undefined" vs "age:unknown" cannot collide with any numeric "age:<n>" or "id:<str>" key and is never exposed in outputs'),
-  ['src/tax/health-exclusions.ts|calculateScheduleAMedicalAdditions|item.owner === "primary" ? usedPrimaryCents : item.owner === "spouse" ? usedSpouseCents : (usedDependentByInsured.get(depKey) ?? 0);|usedDependentByInsured.get(depKey) ?? 0->usedDependentByInsured.get(depKey)#1']:
-    mathEntry("capLtcPremiumsCents declares default parameter priorUsedCapCents = 0, so passing undefined from a Map miss binds priorUsedCapCents to 0"),
   ["src/tax/core/charitable-gifts.ts|computeGiftAnnuityBargainSaleGain|const saleBasis = transferFmv > 0 ? roundRational(BigInt(basis) * BigInt(cappedAnnuityPv), BigInt(transferFmv)) : 0;|0->1#2"]:
     mathEntry("when transferFmv <= 0, cappedAnnuityPv <= 0 so Math.max(0, cappedAnnuityPv - saleBasis) === 0 for both saleBasis = 0 and saleBasis = 1"),
   ["src/tax/core/charitable-gifts.ts|resolveGiftAnnuityScheduleDGain|if (raw.totalGainCents <= 0) return raw;|<=-><#1"]:
@@ -120,10 +100,6 @@ export const EQUIVALENT_MUTANTS_EXPANDED: Readonly<Record<string, EquivalenceEnt
     mathEntry("taxableIncomeCents is only passed to calculateScheduleDTaxWorksheet, where 10% of 1 cent rounds to 0 identically to 0 cents in both cents and wholeDollar modes"),
   ["src/tax/irc-1341.ts|resolveDeductionsWithIrc1341|repaidCents > IRC_1341_THRESHOLD_CENTS ? runDeductions({ ...baseLine16Extras, irc1341DeductionCents: repaidCents }) : baseDed;|>->>=#1"]:
     mathEntry("when repaidCents === IRC_1341_THRESHOLD_CENTS (300_000), evaluateIrc1341 returns early with method 'none' without using dedPath, so ded remains baseDed"),
-  ["src/tax/schedule-h.ts|calculateScheduleH|const thresholdCents = SCHEDULE_H_SS_MEDICARE_THRESHOLD_CENTS[params.taxYear] ?? SCHEDULE_H_SS_MEDICARE_THRESHOLD_CENTS[2026] ?? 0;|SCHEDULE_H_SS_MEDICARE_THRESHOLD_CENTS[params.taxYear] ?? SCHEDULE_H_SS_MEDICARE_THRESHOLD_CENTS[2026] ?? 0->SCHEDULE_H_SS_MEDICARE_THRESHOLD_CENTS[params.taxYear] ?? SCHEDULE_H_SS_MEDICARE_THRESHOLD_CENTS[2026]#1"]:
-    mathEntry("SCHEDULE_H_SS_MEDICARE_THRESHOLD_CENTS[2026] is statically defined as 300_000, so the trailing ?? 0 fallback is unreachable"),
-  ["src/tax/schedule-h.ts|calculateScheduleH|const thresholdCents = SCHEDULE_H_SS_MEDICARE_THRESHOLD_CENTS[params.taxYear] ?? SCHEDULE_H_SS_MEDICARE_THRESHOLD_CENTS[2026] ?? 0;|0->1#1"]:
-    mathEntry("SCHEDULE_H_SS_MEDICARE_THRESHOLD_CENTS[2026] is statically defined as 300_000, so the trailing ?? 0 fallback is unreachable"),
   ["src/tax/schedule-h.ts|calculateScheduleH|const subjectEmployeeList = subjectEmployees ?? [];|subjectEmployees ?? []->subjectEmployees#1"]:
     mathEntry("subjectEmployeeList is only read inside ternary true branches guarded by employees, where subjectEmployees is always a defined array"),
   ["src/tax/schedule-h.ts|calculateScheduleH|: 0;|0->1#1"]:
@@ -178,40 +154,18 @@ export const EQUIVALENT_MUTANTS_EXPANDED: Readonly<Record<string, EquivalenceEnt
     mathEntry("hasRollover only gates an early return; without a positive replacement cost every lot takes the replacementCostCents <= 0 branch, so the results.length === 0 return yields the same lots, undefined summary, and empty warnings"),
   ["src/tax/section-1045.ts|applySection1045ToLots|const hasRollover = lots.some((lot) => (lot.section1045RolloverCostCents ?? 0) > 0);|>->>=#1"]:
     mathEntry("hasRollover only gates an early return; without a positive replacement cost every lot takes the replacementCostCents <= 0 branch, so the results.length === 0 return yields the same lots, undefined summary, and empty warnings"),
-  ["src/tax/form-1116-baskets.ts|combineBaskets|const weights = [passive?.allowedCreditCents ?? 0, general?.allowedCreditCents ?? 0];|general?.allowedCreditCents ?? 0->general?.allowedCreditCents#1"]:
-    mathEntry("private helper whose only caller runs after hasGeneral is established and always passes a computed general result, so the nullish fallback is unreachable"),
-  ["src/tax/form-1116-baskets.ts|combineBaskets|const weights = [passive?.allowedCreditCents ?? 0, general?.allowedCreditCents ?? 0];|0->1#2"]:
-    mathEntry("private helper whose only caller runs after hasGeneral is established and always passes a computed general result, so the nullish fallback is unreachable"),
   ["src/tax/form-1116-baskets.ts|combineBaskets|if (regularTaxCapAppliedCents > 0) {|>->>=#1"]:
     mathEntry("at 0 the added branch allocates 0 across the categories; allocateProportionallyExact returns 0 for every weight when the total is not positive, so each credit and carryover is rebuilt unchanged"),
-  ["src/tax/form-1116-baskets.ts|combineBaskets|const [passiveReduction = 0, generalReduction = 0] = allocateProportionallyExact(|0->1#1"]:
-    mathEntry("unreachable destructuring default: allocateProportionallyExact returns exactly one defined number per weight, and the weights array has as many entries as the pattern"),
-  ["src/tax/form-1116-baskets.ts|combineBaskets|const [passiveReduction = 0, generalReduction = 0] = allocateProportionallyExact(|0->1#2"]:
-    mathEntry("unreachable destructuring default: allocateProportionallyExact returns exactly one defined number per weight, and the weights array has as many entries as the pattern"),
-  ["src/tax/form-1116-baskets.ts|combineBaskets|generalAllowedCreditCents: generalResult?.allowedCreditCents ?? 0,|generalResult?.allowedCreditCents ?? 0->generalResult?.allowedCreditCents#1"]:
-    mathEntry("private helper whose only caller runs after hasGeneral is established and always passes a computed general result, so the nullish fallback is unreachable"),
-  ["src/tax/form-1116-baskets.ts|combineBaskets|generalAllowedCreditCents: generalResult?.allowedCreditCents ?? 0,|0->1#1"]:
-    mathEntry("private helper whose only caller runs after hasGeneral is established and always passes a computed general result, so the nullish fallback is unreachable"),
   ["src/tax/form-1116-baskets.ts|resolveForeignTaxCredit|hasPassiveHistory || rawForeignPassive !== undefined || ctx.foreignTaxPaidCents > 0 || (ctx.priorCarryforwardCents ?? 0) > 0|ctx.priorCarryforwardCents ?? 0->ctx.priorCarryforwardCents#1"]:
     mathEntry("in JavaScript, undefined > 0 evaluates to false identically to 0 > 0, so removing ?? 0 before > 0 is equivalent"),
   ["src/tax/form-1116-baskets.ts|resolveForeignTaxCredit|...(generalLedger && { vintagePriorCents: generalPriorCents }),|&&->||#1"]:
     mathEntry("the prior carryover is already a nonnegative rounded line amount and line rounding is idempotent, so calculateForm1116PassiveCredit derives the same prior from vintagePriorCents and from priorCarryforwardCents; the other ledger properties are never read"),
-  ["src/tax/form-1116-extended.ts|computeCategoryBasket|allowCarryover = true,|true->false#1"]:
-    mathEntry("unreachable default: private helper whose three call sites all pass allowCarryover explicitly"),
   ["src/tax/form-1116-extended.ts|computeCategoryBasket|...(hasVintageLedger && allowCarryover && { vintagePriorCents: priorCents }),|&&->||#1"]:
     mathEntry("the prior carryover is already a nonnegative rounded line amount and line rounding is idempotent, so calculateForm1116PassiveCredit derives the same prior from vintagePriorCents and from priorCarryforwardCents; section 951A passes false for both flags and is unchanged"),
   ["src/tax/form-1116-extended.ts|computeCategoryBasket|...(hasVintageLedger && allowCarryover && { vintagePriorCents: priorCents }),|&&->||#2"]:
     mathEntry("the prior carryover is already a nonnegative rounded line amount and line rounding is idempotent, so calculateForm1116PassiveCredit derives the same prior from vintagePriorCents and from priorCarryforwardCents; section 951A gains only a prior of 0, which it already has"),
   ["src/tax/form-1116-extended.ts|combineAllBaskets|if (regularTaxCapAppliedCents > 0) {|>->>=#1"]:
     mathEntry("at 0 the added branch allocates 0 across the categories; allocateProportionallyExact returns 0 for every weight when the total is not positive, so each credit and carryover is rebuilt unchanged; section 951A carryforward is already 0"),
-  ["src/tax/form-1116-extended.ts|combineAllBaskets|const [pRed = 0, gRed = 0, bRed = 0, sRed = 0] = allocateProportionallyExact(regularTaxCapAppliedCents, weights, math.roundRational);|0->1#1"]:
-    mathEntry("unreachable destructuring default: allocateProportionallyExact returns exactly one defined number per weight, and the weights array has as many entries as the pattern"),
-  ["src/tax/form-1116-extended.ts|combineAllBaskets|const [pRed = 0, gRed = 0, bRed = 0, sRed = 0] = allocateProportionallyExact(regularTaxCapAppliedCents, weights, math.roundRational);|0->1#2"]:
-    mathEntry("unreachable destructuring default: allocateProportionallyExact returns exactly one defined number per weight, and the weights array has as many entries as the pattern"),
-  ["src/tax/form-1116-extended.ts|combineAllBaskets|const [pRed = 0, gRed = 0, bRed = 0, sRed = 0] = allocateProportionallyExact(regularTaxCapAppliedCents, weights, math.roundRational);|0->1#3"]:
-    mathEntry("unreachable destructuring default: allocateProportionallyExact returns exactly one defined number per weight, and the weights array has as many entries as the pattern"),
-  ["src/tax/form-1116-extended.ts|combineAllBaskets|const [pRed = 0, gRed = 0, bRed = 0, sRed = 0] = allocateProportionallyExact(regularTaxCapAppliedCents, weights, math.roundRational);|0->1#4"]:
-    mathEntry("unreachable destructuring default: allocateProportionallyExact returns exactly one defined number per weight, and the weights array has as many entries as the pattern"),
   ["src/tax/form-1116-extended.ts|resolveExtendedForm1116Baskets|hasPassiveHistory || rawForeignPassive !== undefined || ctx.foreignTaxPaidCents > 0 || (ctx.priorCarryforwardCents ?? 0) > 0|ctx.priorCarryforwardCents ?? 0->ctx.priorCarryforwardCents#1"]:
     mathEntry("in JavaScript, undefined > 0 evaluates to false identically to 0 > 0, so removing ?? 0 before > 0 is equivalent"),
   ["src/tax/form-1116-extended.ts|resolveExtendedForm1116Baskets|!!generalLedger,|!!generalLedger->!generalLedger#1"]:
@@ -236,16 +190,10 @@ export const EQUIVALENT_MUTANTS_EXPANDED: Readonly<Record<string, EquivalenceEnt
     mathEntry("at ratePercent === 0 the added call rounds 0 / 100 to 0, identical to the false branch"),
   ["src/tax/form-5695.ts|applyPercent|return cents > 0 && ratePercent > 0 ? math.applyRationalRate(cents, BigInt(ratePercent), 100n) : 0;|0->1#2"]:
     yearCoincidence("differs only at a 1 percent rate, and no shipped Form 5695 Part I or Part II percentage is 1 (guarded for every tax year)"),
-  ["src/tax/form-5695.ts|computeExteriorDoors|const mostExpensiveDoorCostCents = doorList[0] ?? 0;|doorList[0] ?? 0->doorList[0]#1"]:
-    mathEntry("doorList is never empty here: it holds a positive itemized cost, the aggregate cost, or an even split across at least two doors, so the fallback is unreachable"),
-  ["src/tax/form-5695.ts|computeExteriorDoors|const mostExpensiveDoorCostCents = doorList[0] ?? 0;|0->1#2"]:
-    mathEntry("doorList is never empty here: it holds a positive itemized cost, the aggregate cost, or an even split across at least two doors, so the fallback is unreachable"),
   ["src/tax/form-5695.ts|calculateForm5695PartII|params.taxYear >= 2026 ? \"FORM_5695_PART_II_REPEALED_2026\" : \"FORM_5695_PART_II_INACTIVE_YEAR\",|2026->2025#1"]:
     yearCoincidence("evaluated only when Part II is neither pre-IRA nor active, and no shipped tax year before 2026 has an inactive Part II (guarded for every tax year)"),
   ["src/tax/form-5695.ts|calculateForm5695PartII|params.taxYear >= 2026|2026->2025#1"]:
     yearCoincidence("evaluated only when Part II is neither pre-IRA nor active, and no shipped tax year before 2026 has an inactive Part II (guarded for every tax year)"),
-  ["src/tax/form-5695.ts|calculateForm5695PartI|const priorYearCarryforwardCents = p.partICarryforwardAllowed ? line(input.priorYearCarryforwardCents) : 0;|0->1#1"]:
-    yearCoincidence("unreachable fallback: IRC 25D(c) carryforwards are allowed in every shipped tax year, including after the 2025 expenditure sunset (guarded for every tax year)"),
   ["src/tax/section-83i.ts|section83iElectionTimely|if (electionDay === undefined || acquiredDay === undefined) return false;|||->&&#1"]: mathEntry(
     "when exactly one day is undefined, delta is NaN and both window comparisons are false, returning the same false as the guard",
   ),
@@ -394,10 +342,6 @@ export const EQUIVALENT_MUTANTS_EXPANDED: Readonly<Record<string, EquivalenceEnt
     mathEntry("bucket indices come from csv.entries(), so csv[a] and csv[b] are always defined and the fallback is dead"),
   ["src/tax/form-1099-da-reconcile.ts|reconcileBucket|if (unmatchedRepIndices.length === 0 || remainingCsvCount === 0) break;|||->&&#1"]:
     mathEntry("early exit only: with no unmatched reported rows the inner loop has no iterations, and with no csv rows left the inner loop breaks at once, so no later pass can claim anything"),
-  ["src/tax/form-1099-da-reconcile.ts|reconcileBucket|accepted.push({ repIdx, csvIdx, proceedsDiffCents: sumSafeCents([repProceedsCents, -(csv[csvIdx]?.lot.proceedsCents ?? 0)]) });|0->1#1"]:
-    mathEntry("csvIdx was returned from a bucket built from csv.entries(), so csv[csvIdx] is always defined and the fallback is dead"),
-  ["src/tax/form-1099-da-reconcile.ts|reconcileBucket|accepted.push({ repIdx, csvIdx, proceedsDiffCents: sumSafeCents([repProceedsCents, -(csv[csvIdx]?.lot.proceedsCents ?? 0)]) });|csv[csvIdx]?.lot.proceedsCents ?? 0->csv[csvIdx]?.lot.proceedsCents#1"]:
-    mathEntry("csvIdx was returned from a bucket built from csv.entries(), so csv[csvIdx] is always defined and the fallback is dead"),
   ["src/tax/form-1099-da-reconcile.ts|reconcileBucket|if (rep === undefined || csvEntry === undefined) continue;|||->&&#1"]:
     mathEntry("dead guard: accepted indices always address existing reported and csv rows"),
   ["src/tax/form-1099-da-reconcile.ts|reconcileBucket|dateSold: rep.lot.dateSold ?? \"\",|rep.lot.dateSold ?? \"\"->rep.lot.dateSold#1"]:
@@ -478,14 +422,6 @@ export const EQUIVALENT_MUTANTS_EXPANDED: Readonly<Record<string, EquivalenceEnt
     mathEntry("a zero balance steps up to applyRationalRate(0, ...) === 0, and a missing dateAcquired makes dayNumber return undefined, so the returned cents are unchanged"),
   ["src/tax/opportunity-zones.ts|qofStepUpNetCents|const acqDay = cents > 0 && dateAcquired ? dayNumber(dateAcquired) : undefined;|&&->||#1"]:
     mathEntry("a zero balance steps up to applyRationalRate(0, ...) === 0, and a missing dateAcquired makes dayNumber return undefined, so the returned cents are unchanged"),
-  ["src/tax/opportunity-zones.ts|qofStepUpNetCents|if (acqDay <= (dayNumber(QOF_SEVEN_YEAR_CUTOFF_ISO) ?? 0)) return math.applyRationalRate(cents, 85n, 100n);|0->1#1"]:
-    mathEntry("dead fallback: the cutoff is a valid ISO date constant, so dayNumber always returns a number"),
-  ["src/tax/opportunity-zones.ts|qofStepUpNetCents|if (acqDay <= (dayNumber(QOF_SEVEN_YEAR_CUTOFF_ISO) ?? 0)) return math.applyRationalRate(cents, 85n, 100n);|dayNumber(QOF_SEVEN_YEAR_CUTOFF_ISO) ?? 0->dayNumber(QOF_SEVEN_YEAR_CUTOFF_ISO)#1"]:
-    mathEntry("dead fallback: the cutoff is a valid ISO date constant, so dayNumber always returns a number"),
-  ["src/tax/opportunity-zones.ts|qofStepUpNetCents|if (acqDay <= (dayNumber(QOF_FIVE_YEAR_CUTOFF_ISO) ?? 0)) return math.applyRationalRate(cents, 90n, 100n);|dayNumber(QOF_FIVE_YEAR_CUTOFF_ISO) ?? 0->dayNumber(QOF_FIVE_YEAR_CUTOFF_ISO)#1"]:
-    mathEntry("dead fallback: the cutoff is a valid ISO date constant, so dayNumber always returns a number"),
-  ["src/tax/opportunity-zones.ts|qofStepUpNetCents|if (acqDay <= (dayNumber(QOF_FIVE_YEAR_CUTOFF_ISO) ?? 0)) return math.applyRationalRate(cents, 90n, 100n);|0->1#1"]:
-    mathEntry("dead fallback: the cutoff is a valid ISO date constant, so dayNumber always returns a number"),
   ["src/tax/opportunity-zones.ts|matchedForm8949QofGainCents|if ((lot.qofDeferredGainCents ?? 0) > 0 || form8949AdjustmentCode(lot).includes(\"Z\")) continue;|lot.qofDeferredGainCents ?? 0->lot.qofDeferredGainCents#1"]:
     mathEntry("in JavaScript, undefined > 0 evaluates to false identically to 0 > 0"),
   ["src/tax/opportunity-zones.ts|matchedForm8949QofGainCents|(lotEin.length > 0 && qofEins.has(lotEin)) || [...qofEins].some((ein) => ein.length > 0 && lot.description.includes(ein));|>->>=#1"]:

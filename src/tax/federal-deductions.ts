@@ -24,7 +24,7 @@ export function calculateFederalDeductions(
     seRetirement?: SeRetirementResult;
     seHealthInsurance?: SeHealthInsuranceResult;
     form8582?: { activities: readonly PassiveActivityView[] } | undefined;
-    form461?: { excessBusinessLossCents: number } | undefined;
+    form461: { excessBusinessLossCents: number };
   },
   line16Extras?: ScheduleALine16Extras,
   unmergedK1CharitableCashCents = 0,
@@ -173,7 +173,7 @@ export function calculateFederalDeductions(
     warnings: [
       ...deductionWarnings,
       ...(qbi.warnings ?? []),
-      ...k1QbiWarnings(input.k1s ?? [], sources.section199aDividendsCents, adj.form461?.excessBusinessLossCents ?? 0),
+      ...k1QbiWarnings(input.k1s ?? [], sources.section199aDividendsCents, adj.form461.excessBusinessLossCents),
     ],
   };
 }

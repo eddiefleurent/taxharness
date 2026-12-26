@@ -82,7 +82,7 @@ export function calculateSaversCredit(
   };
   const primaryAble = evaluateAble(input.primary);
   const spouseAble = params.includesSpouseWages ? evaluateAble(input.spouse) : { eligibleCents: 0, capCents: 0, excessCents: 0 };
-  const contributionBase = (person: SaversContributor | undefined, ableEligibleCents = 0): number => {
+  const contributionBase = (person: SaversContributor | undefined, ableEligibleCents: number): number => {
     if (!person || person.ineligible) return 0;
     if (ableEligibleCents === 0) {
       const netCents = Math.max(0, math.line(person.contributionsCents) - math.line(person.distributionsCents));

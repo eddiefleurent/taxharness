@@ -324,12 +324,7 @@ export function calculateReturnWithState(
       ...(sources.form6252 && { form6252: sources.form6252 }),
       ...businessInvestorFederalFields({ ...sources, ...(oilGasBreaks && { oilGasBreaks }) }, adj),
       ...passThrough,
-      ...withScheduleK1Waterfall(
-        k1Expansion,
-        adj.form8582?.activities ?? [],
-        adj.form461?.excessBusinessLossCents ?? 0,
-        effectiveInput.k1s,
-      ),
+      ...withScheduleK1Waterfall(k1Expansion, adj.form8582?.activities ?? [], adj.form461.excessBusinessLossCents, effectiveInput.k1s),
       ...specialCasesFederalFields(sources, adj, irc1341, scheduleJ),
       ...(adj.form8582 && { form8582: adj.form8582 }),
       ...(adj.form8606 && { form8606: adj.form8606 }),

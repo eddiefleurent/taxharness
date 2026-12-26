@@ -26,28 +26,24 @@ import { section904jDirectWarnings, section904jForm1116Warnings } from "./sectio
 
 interface CombinedBaskets {
   passive?: Form1116PassiveResult;
-  general?: Form1116PassiveResult;
+  general: Form1116PassiveResult;
   baskets: Form1116BasketSummary;
 }
 
 function combineBaskets(
   passive: Form1116PassiveResult | undefined,
-  general: Form1116PassiveResult | undefined,
+  general: Form1116PassiveResult,
   regularTaxCents: number,
   math: LineMath,
 ): CombinedBaskets {
   const regularTaxCapCents = Math.max(0, regularTaxCents);
-  const weights = [passive?.allowedCreditCents ?? 0, general?.allowedCreditCents ?? 0];
+  const weights = [passive?.allowedCreditCents ?? 0, general.allowedCreditCents] as const;
   const rawTotal = sumSafeCents(weights);
   const regularTaxCapAppliedCents = Math.max(0, sumSafeCents([rawTotal, -regularTaxCapCents]));
   let passiveResult = passive;
   let generalResult = general;
   if (regularTaxCapAppliedCents > 0) {
-    const [passiveReduction = 0, generalReduction = 0] = allocateProportionallyExact(
-      regularTaxCapAppliedCents,
-      weights,
-      math.roundRational,
-    );
+    const [passiveReduction, generalReduction] = allocateProportionallyExact(regularTaxCapAppliedCents, weights, math.roundRational);
     if (passiveResult) {
       passiveResult = {
         ...passiveResult,
@@ -55,20 +51,18 @@ function combineBaskets(
         carryforwardOutCents: sumSafeCents([passiveResult.carryforwardOutCents, passiveReduction]),
       };
     }
-    if (generalResult) {
-      generalResult = {
-        ...generalResult,
-        allowedCreditCents: sumSafeCents([generalResult.allowedCreditCents, -generalReduction]),
-        carryforwardOutCents: sumSafeCents([generalResult.carryforwardOutCents, generalReduction]),
-      };
-    }
+    generalResult = {
+      ...generalResult,
+      allowedCreditCents: sumSafeCents([generalResult.allowedCreditCents, -generalReduction]),
+      carryforwardOutCents: sumSafeCents([generalResult.carryforwardOutCents, generalReduction]),
+    };
   }
   return {
     ...(passiveResult && { passive: passiveResult }),
-    ...(generalResult && { general: generalResult }),
+    general: generalResult,
     baskets: {
       passiveAllowedCreditCents: passiveResult?.allowedCreditCents ?? 0,
-      generalAllowedCreditCents: generalResult?.allowedCreditCents ?? 0,
+      generalAllowedCreditCents: generalResult.allowedCreditCents,
       regularTaxCapCents,
       regularTaxCapAppliedCents,
     },

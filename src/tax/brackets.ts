@@ -1,4 +1,11 @@
-import { type Rational, rateToRational, roundRationalHalfUpToCents, roundRationalToWholeDollarsCents, sumSafeCents } from "./core/money.js";
+import {
+  expectDefined,
+  type Rational,
+  rateToRational,
+  roundRationalHalfUpToCents,
+  roundRationalToWholeDollarsCents,
+  sumSafeCents,
+} from "./core/money.js";
 import type { ReturnTaxParams, TaxBracket } from "./core/params.js";
 import type { RoundingMode } from "./core/schemas.js";
 
@@ -148,7 +155,7 @@ export function calculateScheduleDTaxWorksheet(
   const adjustedNetCapGainCents = netCapitalGainCents - s1250Cents - rate28Cents;
   const zeroFifteenTwentyCents = Math.min(taxableIncomeCents, adjustedNetCapGainCents);
   const ordinaryTaxableIncomeCents = Math.max(0, taxableIncomeCents - netCapitalGainCents);
-  const ceiling24Cents = params.federal.ordinaryBrackets[3]?.upToCents ?? 0;
+  const ceiling24Cents = expectDefined(params.federal.ordinaryBrackets[3]).upToCents;
   const taxableMinusLtcgCents = taxableIncomeCents - zeroFifteenTwentyCents;
   const ordinaryRateBaseCents = Math.max(ordinaryTaxableIncomeCents, Math.min(ceiling24Cents, taxableMinusLtcgCents));
   const ordinaryPartTaxCents = ordinaryIncomeTax(ordinaryRateBaseCents, params.federal.ordinaryBrackets, roundingMode);

@@ -1,4 +1,6 @@
-export const SCHEDULE_H_SS_MEDICARE_THRESHOLD_CENTS: Record<number, number> = {
+import type { TaxYear } from "./tax-year.js";
+
+export const SCHEDULE_H_SS_MEDICARE_THRESHOLD_CENTS: Record<TaxYear, number> = {
   2022: 240_000,
   2023: 260_000,
   2024: 270_000,

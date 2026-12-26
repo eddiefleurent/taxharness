@@ -71,18 +71,8 @@ export const EQUIVALENT_MUTANTS_BUSINESS_PROPERTY: Readonly<Record<string, Equiv
     mathEntry("at a tie the net gain or net loss computed in the branch is exactly 0, the same as skipping it"),
   ["src/tax/form-4684.ts|finalizeForm4684Deductions|const line17AgiFloorCents = math.applyRationalRate(Math.max(0, agiCents), 1n, 10n);|0->1#1"]:
     mathEntry("applyRationalRate(x, 1n, 10n) rounds to 0 for x = 0 and x = 1 in both cents and wholeDollar modes"),
-  ["src/tax/form-4562-vehicles-costseg.ts|expandCostSegregationAssets|const [allocFive = 0, allocSeven = 0, allocFifteen = 0] = allocateProportionallyExact(|0->1#1"]:
-    mathEntry("dead destructuring default: allocateProportionallyExact returns one share per weight, so all three shares are always defined"),
-  ["src/tax/form-4562-vehicles-costseg.ts|expandCostSegregationAssets|const [allocFive = 0, allocSeven = 0, allocFifteen = 0] = allocateProportionallyExact(|0->1#2"]:
-    mathEntry("dead destructuring default: allocateProportionallyExact returns one share per weight, so all three shares are always defined"),
-  ["src/tax/form-4562-vehicles-costseg.ts|expandCostSegregationAssets|const [allocFive = 0, allocSeven = 0, allocFifteen = 0] = allocateProportionallyExact(|0->1#3"]:
-    mathEntry("dead destructuring default: allocateProportionallyExact returns one share per weight, so all three shares are always defined"),
   ["src/tax/form-4562-vehicles-costseg.ts|expandCostSegregationAssets|parentPriorDep > 0 ? allocateProportionallyExact(parentPriorDep, componentCosts, math.roundRational) : parts.map(() => 0);|>->>=#1"]:
     mathEntry("allocateProportionallyExact returns all zeros for a zero total, the same as parts.map(() => 0)"),
-  ["src/tax/form-4562-vehicles-costseg.ts|expandCostSegregationAssets|const shortLifeWeights = parts.map((p, idx) => (p.tag !== \"building\" ? (componentDepreciable[idx] ?? 0) : 0));|componentDepreciable[idx] ?? 0->componentDepreciable[idx]#1"]:
-    mathEntry("dead fallback: the allocation array has exactly one entry per part, so the indexed value is always defined"),
-  ["src/tax/form-4562-vehicles-costseg.ts|expandCostSegregationAssets|const shortLifeWeights = parts.map((p, idx) => (p.tag !== \"building\" ? (componentDepreciable[idx] ?? 0) : 0));|0->1#1"]:
-    mathEntry("dead fallback: the allocation array has exactly one entry per part, so the indexed value is always defined"),
   ["src/tax/form-4562-vehicles-costseg.ts|expandCostSegregationAssets|allocatable179 > 0 && totalShortLifeDepreciable > 0|&&->||#1"]:
     mathEntry("allocateProportionallyExact returns all zeros when the total or the weight sum is zero, the same as parts.map(() => 0)"),
   ["src/tax/form-4562-vehicles-costseg.ts|expandCostSegregationAssets|allocatable179 > 0 && totalShortLifeDepreciable > 0|>->>=#1"]:
@@ -95,26 +85,6 @@ export const EQUIVALENT_MUTANTS_BUSINESS_PROPERTY: Readonly<Record<string, Equiv
     mathEntry("allocateProportionallyExact returns all zeros when the total or the weight sum is zero, the same as parts.map(() => 0)"),
   ["src/tax/form-4562-vehicles-costseg.ts|expandCostSegregationAssets|parentSection179Carry > 0 && totalShortLifeDepreciable > 0|>->>=#2"]:
     mathEntry("allocateProportionallyExact returns all zeros when the total or the weight sum is zero, the same as parts.map(() => 0)"),
-  ["src/tax/form-4562-vehicles-costseg.ts|expandCostSegregationAssets|section179ElectedCents: component179[idx] ?? 0,|component179[idx] ?? 0->component179[idx]#1"]:
-    mathEntry("dead fallback: the allocation array has exactly one entry per part, so the indexed value is always defined"),
-  ["src/tax/form-4562-vehicles-costseg.ts|expandCostSegregationAssets|section179ElectedCents: component179[idx] ?? 0,|0->1#1"]:
-    mathEntry("dead fallback: the allocation array has exactly one entry per part, so the indexed value is always defined"),
-  ["src/tax/form-4562-vehicles-costseg.ts|expandCostSegregationAssets|priorDepreciationCents: componentPriorDep[idx] ?? 0,|0->1#1"]:
-    mathEntry("dead fallback: the allocation array has exactly one entry per part, so the indexed value is always defined"),
-  ["src/tax/form-4562-vehicles-costseg.ts|expandCostSegregationAssets|priorDepreciationCents: componentPriorDep[idx] ?? 0,|componentPriorDep[idx] ?? 0->componentPriorDep[idx]#1"]:
-    mathEntry("dead fallback: the allocation array has exactly one entry per part, so the indexed value is always defined"),
-  ["src/tax/form-4562-vehicles-costseg.ts|expandCostSegregationAssets|priorExpensingCents: componentPriorExpensing ? (componentPriorExpensing[idx] ?? 0) : asset.priorExpensingCents,|0->1#1"]:
-    mathEntry("dead fallback: the allocation array has exactly one entry per part, so the indexed value is always defined"),
-  ["src/tax/form-4562-vehicles-costseg.ts|expandCostSegregationAssets|priorExpensingCents: componentPriorExpensing ? (componentPriorExpensing[idx] ?? 0) : asset.priorExpensingCents,|componentPriorExpensing[idx] ?? 0->componentPriorExpensing[idx]#1"]:
-    mathEntry("dead fallback: the allocation array has exactly one entry per part, so the indexed value is always defined"),
-  ["src/tax/form-4562-vehicles-costseg.ts|expandCostSegregationAssets|priorYearSection179CarryforwardCents: component179Carry[idx] ?? 0,|0->1#1"]:
-    mathEntry("dead fallback: the allocation array has exactly one entry per part, so the indexed value is always defined"),
-  ["src/tax/form-4562-vehicles-costseg.ts|expandCostSegregationAssets|priorYearSection179CarryforwardCents: component179Carry[idx] ?? 0,|component179Carry[idx] ?? 0->component179Carry[idx]#1"]:
-    mathEntry("dead fallback: the allocation array has exactly one entry per part, so the indexed value is always defined"),
-  ["src/tax/form-4562-vehicles-costseg.ts|expandCostSegregationAssets|exactDepreciableBasisCents: componentDepreciable[idx] ?? 0,|componentDepreciable[idx] ?? 0->componentDepreciable[idx]#1"]:
-    mathEntry("dead fallback: the allocation array has exactly one entry per part, so the indexed value is always defined"),
-  ["src/tax/form-4562-vehicles-costseg.ts|expandCostSegregationAssets|exactDepreciableBasisCents: componentDepreciable[idx] ?? 0,|0->1#1"]:
-    mathEntry("dead fallback: the allocation array has exactly one entry per part, so the indexed value is always defined"),
   ["src/tax/form-4562-vehicles-costseg.ts|irc280fTableYear|if (placedYear < TAX_YEARS[0]) return TAX_YEARS[0];|<-><=#1"]:
     mathEntry("a 2022 placed-in-service year maps to 2022 through either return"),
   ["src/tax/form-4562-vehicles-costseg.ts|irc280fTableYear|if (placedYear < TAX_YEARS[0]) return TAX_YEARS[0];|0->1#1"]:
@@ -161,30 +131,10 @@ export const EQUIVALENT_MUTANTS_BUSINESS_PROPERTY: Readonly<Record<string, Equiv
     mathEntry("allocateProportionallyExact returns the weights themselves when the total equals their sum, and the allowed total never exceeds the available total"),
   ["src/tax/oil-gas-breaks.ts|calculateOilGasBreaks|for (let idx = 0; idx < preliminary.length; idx += 1) {|<-><=#1"]:
     mathEntry("the extra iteration reads preliminary[length], which is undefined and is skipped by the item guard"),
-  ["src/tax/oil-gas-breaks.ts|calculateOilGasBreaks|if (item && activePct[idx] && item.costDepletionCents > 0 && (pctShares[idx] ?? 0) <= item.costDepletionCents) {|pctShares[idx] ?? 0->pctShares[idx]#1"]:
-    mathEntry("dead fallback: pctShares has exactly one entry per property, so the indexed value is always defined"),
-  ["src/tax/oil-gas-breaks.ts|calculateOilGasBreaks|if (item && activePct[idx] && item.costDepletionCents > 0 && (pctShares[idx] ?? 0) <= item.costDepletionCents) {|0->1#2"]:
-    mathEntry("dead fallback: pctShares has exactly one entry per property, so the indexed value is always defined"),
-  ["src/tax/oil-gas-breaks.ts|calculateOilGasBreaks|const allowedPercentageDepletionCents = pctShares[idx] ?? 0;|pctShares[idx] ?? 0->pctShares[idx]#1"]:
-    mathEntry("dead fallback: pctShares has exactly one entry per property, so the indexed value is always defined"),
-  ["src/tax/oil-gas-breaks.ts|calculateOilGasBreaks|const allowedPercentageDepletionCents = pctShares[idx] ?? 0;|0->1#1"]:
-    mathEntry("dead fallback: pctShares has exactly one entry per property, so the indexed value is always defined"),
-  ["src/tax/oil-gas-breaks.ts|calculateOilGasBreaks|idcAmtPreferenceCents: item.prop.isIndependentProducer ? 0 : (idcPreferenceShares[idx] ?? 0),|0->1#2"]:
-    mathEntry("dead fallback: idcPreferenceShares has exactly one entry per property, so the indexed value is always defined"),
-  ["src/tax/oil-gas-breaks.ts|calculateOilGasBreaks|idcAmtPreferenceCents: item.prop.isIndependentProducer ? 0 : (idcPreferenceShares[idx] ?? 0),|idcPreferenceShares[idx] ?? 0->idcPreferenceShares[idx]#1"]:
-    mathEntry("dead fallback: idcPreferenceShares has exactly one entry per property, so the indexed value is always defined"),
-  ["src/tax/oil-gas-breaks.ts|calculateOilGasBreaks|independentProducerExcessIdcCents: item.prop.isIndependentProducer ? (idcPreferenceShares[idx] ?? 0) : 0,|0->1#1"]:
-    mathEntry("dead fallback: idcPreferenceShares has exactly one entry per property, so the indexed value is always defined"),
-  ["src/tax/oil-gas-breaks.ts|calculateOilGasBreaks|independentProducerExcessIdcCents: item.prop.isIndependentProducer ? (idcPreferenceShares[idx] ?? 0) : 0,|idcPreferenceShares[idx] ?? 0->idcPreferenceShares[idx]#1"]:
-    mathEntry("dead fallback: idcPreferenceShares has exactly one entry per property, so the indexed value is always defined"),
   ["src/tax/oil-gas-fixed-point.ts|resolveFederalIncomeAndDeductions|const unmergedK1CharitableCashCents = k1Expansion?.unmergedCharitableCashCents ?? 0;|k1Expansion?.unmergedCharitableCashCents ?? 0->k1Expansion?.unmergedCharitableCashCents#1"]:
     mathEntry("every callee declares unmergedK1CharitableCashCents = 0 as its default, so passing undefined is the same as passing 0"),
   ["src/tax/oil-gas-fixed-point.ts|resolveFederalIncomeAndDeductions|let curBaseCents = -1;|1->2#1"]:
     mathEntry("the sentinel is only compared with nextBaseCents, which is clamped to at least 0, so -1 and -2 both never match"),
-  ["src/tax/oil-gas-fixed-point.ts|reallocateIdcPreferencesForSuspendedLosses|const shareCents = shares[index] ?? 0;|shares[index] ?? 0->shares[index]#1"]:
-    mathEntry("dead fallback: allocateIdcPreferenceCents returns one share per property, so the indexed value is always defined"),
-  ["src/tax/oil-gas-fixed-point.ts|reallocateIdcPreferencesForSuspendedLosses|const shareCents = shares[index] ?? 0;|0->1#1"]:
-    mathEntry("dead fallback: allocateIdcPreferenceCents returns one share per property, so the indexed value is always defined"),
   ["src/tax/oil-gas-fixed-point.ts|reconcilePassiveOilGasAmt|const properties = [...passiveDisallowed.values()].some((cents) => cents > 0)|>->>=#1"]:
     mathEntry("with no suspended loss the reallocation prorates nothing and reproduces the original shares, so the properties are unchanged"),
 };

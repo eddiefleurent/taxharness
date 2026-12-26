@@ -1,6 +1,6 @@
 import type { EngineWarning } from "./core/engine-warning.js";
 import type { LineMath } from "./core/line-math.js";
-import { formatUsd, sumSafeCents } from "./core/money.js";
+import { expectDefined, formatUsd, sumSafeCents } from "./core/money.js";
 import { businessInvestorParamsFor, nonJointFilingStatus, type ReturnTaxParams } from "./core/params.js";
 import type { Section1244Input } from "./core/schemas.js";
 
@@ -67,7 +67,7 @@ export function calculateSection1244(
   }
 
   const entries: Section1244EntryResult[] = prepared.map((item) => {
-    const ordinaryLossCents = ordinaryByIndex.get(item.index) ?? 0;
+    const ordinaryLossCents = expectDefined(ordinaryByIndex.get(item.index));
     const excessCapitalLossCents = sumSafeCents([item.totalLossCents, -ordinaryLossCents]);
     return {
       description: item.description,

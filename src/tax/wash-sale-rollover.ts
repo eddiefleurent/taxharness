@@ -1,6 +1,6 @@
 import { withholdingOnFirstPiece } from "./core/capital-lot-withholding.js";
 import type { EngineWarning } from "./core/engine-warning.js";
-import { formatUsd, sumSafeCents } from "./core/money.js";
+import { expectDefined, formatUsd, sumSafeCents } from "./core/money.js";
 import type { CapitalLot, TaxReturnInput } from "./core/schemas.js";
 import { dayNumber, inferHoldingPeriod } from "./holding-period.js";
 import { shareOfCents } from "./wash-sale-holdings.js";
@@ -130,12 +130,12 @@ function pieceLots(lot: CapitalLot, units: number, takes: readonly Take[], suffi
       ...withholdingOnFirstPiece(lot, i),
       id: i === 0 ? lot.id : suffix(i + 1),
       quantity: whole ? lot.quantity : part / SHARE_SCALE,
-      proceedsCents: proceeds[i] ?? 0,
-      costBasisCents: basis[i] ?? 0,
+      proceedsCents: expectDefined(proceeds[i]),
+      costBasisCents: expectDefined(basis[i]),
       term,
-      ...(tacked !== undefined && { dateAcquired: tacked, washBasisAdjustmentCents: t?.cents ?? 0 }),
-      ...(espp && { esppOrdinaryIncomeCents: espp[i] ?? 0 }),
-      ...(reduction && { basisReductionCents: reduction[i] ?? 0 }),
+      ...(t && { dateAcquired: t.open.entry.tackedAcquiredDate, washBasisAdjustmentCents: t.cents }),
+      ...(espp && { esppOrdinaryIncomeCents: expectDefined(espp[i]) }),
+      ...(reduction && { basisReductionCents: expectDefined(reduction[i]) }),
     };
   });
 }

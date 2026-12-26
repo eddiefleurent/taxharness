@@ -171,13 +171,13 @@ export function calculateFederalIncomeSources(
       : undefined,
   );
   const combined121HandledBy8824 = Boolean(input.form8824?.combinedSection121Exclusion && homeSaleEval && form8824Eval);
-  const combined121HandledBy1033 = Boolean(
+  const homeConversion =
     homeSaleEval &&
-      involuntaryConversionEval &&
-      involuntaryConversionEval.result.propertyType === "principal_residence" &&
-      input.involuntaryConversion?.irc121ExclusionCents === undefined,
-  );
-  const suppressHomeSaleOnScheduleD = combined121HandledBy8824 || combined121HandledBy1033;
+    involuntaryConversionEval?.result.propertyType === "principal_residence" &&
+    input.involuntaryConversion?.irc121ExclusionCents === undefined
+      ? involuntaryConversionEval.result
+      : undefined;
+  const suppressHomeSaleOnScheduleD = combined121HandledBy8824 || homeConversion !== undefined;
   const form8396CurrentYear = calculateForm8396CurrentYear(input.form8396, params, math);
   const traderMtmEval = evaluateTraderMtm(input.capitalLots, input.traderMtm, math);
   const qsbsEval = applyQsbsToLots(traderMtmEval.nonMtmLots, params.filingStatus, params.taxYear, math);
@@ -386,8 +386,8 @@ export function calculateFederalIncomeSources(
     homeSale: homeSaleEval?.result,
     homeSaleRecognizedLongTermCents: combined121HandledBy8824
       ? 0
-      : combined121HandledBy1033
-        ? (involuntaryConversionEval?.result.recognizedLongTermGainCents ?? 0)
+      : homeConversion
+        ? homeConversion.recognizedLongTermGainCents
         : (homeSaleEval?.result.taxableLongTermGainCents ?? 0),
     involuntaryConversion: involuntaryConversionEval?.result,
     form4684: form4684Eval?.result,

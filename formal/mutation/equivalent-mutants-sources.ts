@@ -57,18 +57,10 @@ export const EQUIVALENT_MUTANTS_SOURCES: Readonly<Record<string, EquivalenceEntr
     mathEntry("If either gain is nonpositive their minimum is nonpositive, and the final positive-only assignment omits the component either way."),
   ["src/tax/federal-income-sources.ts|calculateFederalIncomeSources|section1231OrdinaryLossCents(input, math, form4684Eval?.result.sectionBLine39LongTermNetGainCents ?? 0),|form4684Eval?.result.sectionBLine39LongTermNetGainCents ?? 0->form4684Eval?.result.sectionBLine39LongTermNetGainCents#1"]:
     mathEntry("section1231OrdinaryLossCents defaults its third argument to zero when the casualty form is absent."),
-  ["src/tax/federal-income-sources.ts|calculateFederalIncomeSources|? (involuntaryConversionEval?.result.recognizedLongTermGainCents ?? 0)|involuntaryConversionEval?.result.recognizedLongTermGainCents ?? 0->involuntaryConversionEval?.result.recognizedLongTermGainCents#1"]:
-    mathEntry("The combined 1033 flag requires an evaluated conversion whose recognized long-term gain is always populated."),
-  ["src/tax/federal-income-sources.ts|calculateFederalIncomeSources|? (involuntaryConversionEval?.result.recognizedLongTermGainCents ?? 0)|0->1#1"]:
-    mathEntry("The combined 1033 flag requires an evaluated conversion whose recognized long-term gain is always populated."),
   ["src/tax/equity-comp-reconciler.ts|dateKey|return date ? date.year * 10_000 + date.month * 100 + date.day : undefined;|100->99#1"]:
     mathEntry("Month weights 99 through 101 all exceed the maximum day difference and keep the entire month-day span below 10000. Anniversary ordering is unchanged."),
   ["src/tax/equity-comp-reconciler.ts|dateKey|return date ? date.year * 10_000 + date.month * 100 + date.day : undefined;|100->101#1"]:
     mathEntry("Month weights 99 through 101 all exceed the maximum day difference and keep the entire month-day span below 10000. Anniversary ordering is unchanged."),
-  ["src/tax/equity-comp-reconciler.ts|factTotals|actualCostCents: scaled(fact.actualCostCents, lotUnits, factUnits) ?? 0,|scaled(fact.actualCostCents, lotUnits, factUnits) ?? 0->scaled(fact.actualCostCents, lotUnits, factUnits)#1"]:
-    mathEntry("Actual cost is required and scaling a defined integer always produces a defined value."),
-  ["src/tax/equity-comp-reconciler.ts|factTotals|actualCostCents: scaled(fact.actualCostCents, lotUnits, factUnits) ?? 0,|0->1#1"]:
-    mathEntry("Actual cost is required and scaling a defined integer always produces a defined value."),
   ["src/tax/equity-comp-reconciler.ts|reconcileFact|if ((lot.washBasisAdjustmentCents ?? 0) > 0) return { ...base, status: \"skipped\", reason: \"wash_sale_reported\" };|lot.washBasisAdjustmentCents ?? 0->lot.washBasisAdjustmentCents#1"]:
     mathEntry("Both undefined and zero fail the positive wash-basis comparison."),
   ["src/tax/equity-comp-reconciler.ts|reconcileEquityComp|const owned = owners.map((owner, index) => sumSafeCents([income(plan, owner), -planEvidence(byOwner[index] ?? [], plan)]));|byOwner[index] ?? []->byOwner[index]#1"]:
@@ -97,25 +89,9 @@ export const EQUIVALENT_MUTANTS_SOURCES: Readonly<Record<string, EquivalenceEntr
     mathEntry("Extra iterations above the last holding only attempt out-of-bounds typed-array writes, which have no effect."),
   ["src/tax/wash-sale-holdings.ts|buildSecurityGroup|for (let i = len - 1; i >= 0; i--) {|1->0#1"]:
     mathEntry("Extra iterations above the last holding only attempt out-of-bounds typed-array writes, which have no effect."),
-  ["src/tax/wash-sale-holdings.ts|buildSecurityGroup|nextDiffAcct[i] = sameAccount ? (nextDiffAcct[i + 1] ?? i + 1) : i + 1;|nextDiffAcct[i + 1] ?? i + 1->nextDiffAcct[i + 1]#1"]:
-    mathEntry("The index is in range of a dense Int32Array. Every slot is numeric, so the nullish fallback is unreachable."),
-  ["src/tax/wash-sale-holdings.ts|buildSecurityGroup|nextDiffAcct[i] = sameAccount ? (nextDiffAcct[i + 1] ?? i + 1) : i + 1;|+->-#2"]:
-    mathEntry("The index is in range of a dense Int32Array. Every slot is numeric, so the nullish fallback is unreachable."),
-  ["src/tax/wash-sale-holdings.ts|buildSecurityGroup|nextDiffAcct[i] = sameAccount ? (nextDiffAcct[i + 1] ?? i + 1) : i + 1;|1->0#2"]:
-    mathEntry("The index is in range of a dense Int32Array. Every slot is numeric, so the nullish fallback is unreachable."),
-  ["src/tax/wash-sale-holdings.ts|buildSecurityGroup|nextDiffAcct[i] = sameAccount ? (nextDiffAcct[i + 1] ?? i + 1) : i + 1;|1->2#2"]:
-    mathEntry("The index is in range of a dense Int32Array. Every slot is numeric, so the nullish fallback is unreachable."),
   ["src/tax/wash-sale-holdings.ts|buildSecurityGroup|for (let i = 0; i <= len; i++) nextLive[i] = i;|0->1#1"]:
     mathEntry("Int32Array initializes slot zero to zero, so assigning its identity value is redundant."),
   ["src/tax/wash-sale-holdings.ts|findLive|const next = nextLive[ptr] ?? cur;|nextLive[ptr] ?? cur->nextLive[ptr]#1"]:
-    mathEntry("The index is in range of a dense Int32Array. Every slot is numeric, so the nullish fallback is unreachable."),
-  ["src/tax/wash-sale-holdings.ts|findNextDiffAcct|let cur = findLive(nextLive, len, nextDiffAcct[start] ?? start + 1);|nextDiffAcct[start] ?? start + 1->nextDiffAcct[start]#1"]:
-    mathEntry("The index is in range of a dense Int32Array. Every slot is numeric, so the nullish fallback is unreachable."),
-  ["src/tax/wash-sale-holdings.ts|findNextDiffAcct|let cur = findLive(nextLive, len, nextDiffAcct[start] ?? start + 1);|+->-#1"]:
-    mathEntry("The index is in range of a dense Int32Array. Every slot is numeric, so the nullish fallback is unreachable."),
-  ["src/tax/wash-sale-holdings.ts|findNextDiffAcct|let cur = findLive(nextLive, len, nextDiffAcct[start] ?? start + 1);|1->0#1"]:
-    mathEntry("The index is in range of a dense Int32Array. Every slot is numeric, so the nullish fallback is unreachable."),
-  ["src/tax/wash-sale-holdings.ts|findNextDiffAcct|let cur = findLive(nextLive, len, nextDiffAcct[start] ?? start + 1);|1->2#1"]:
     mathEntry("The index is in range of a dense Int32Array. Every slot is numeric, so the nullish fallback is unreachable."),
   ["src/tax/wash-sale-holdings.ts|findNextDiffAcct|if (cur >= len || holdings[cur]?.account !== acct) {|>=->>#1"]:
     mathEntry("At the sentinel the account is undefined. At a different account the subsequent same-account loop runs zero times and caches the same cursor."),
@@ -123,32 +99,6 @@ export const EQUIVALENT_MUTANTS_SOURCES: Readonly<Record<string, EquivalenceEntr
     mathEntry("At the sentinel the account is undefined. At a different account the subsequent same-account loop runs zero times and caches the same cursor."),
   ["src/tax/wash-sale-holdings.ts|findNextDiffAcct|while (cur < len && holdings[cur]?.account === acct) {|<-><=#1"]:
     mathEntry("At the sentinel the optional account is undefined and cannot equal the starting holding account."),
-  ["src/tax/wash-sale-holdings.ts|findNextDiffAcct|cur = findLive(nextLive, len, nextDiffAcct[cur] ?? cur + 1);|nextDiffAcct[cur] ?? cur + 1->nextDiffAcct[cur]#1"]:
-    mathEntry("The index is in range of a dense Int32Array. Every slot is numeric, so the nullish fallback is unreachable."),
-  ["src/tax/wash-sale-holdings.ts|findNextDiffAcct|cur = findLive(nextLive, len, nextDiffAcct[cur] ?? cur + 1);|+->-#1"]:
-    mathEntry("The index is in range of a dense Int32Array. Every slot is numeric, so the nullish fallback is unreachable."),
-  ["src/tax/wash-sale-holdings.ts|findNextDiffAcct|cur = findLive(nextLive, len, nextDiffAcct[cur] ?? cur + 1);|1->0#1"]:
-    mathEntry("The index is in range of a dense Int32Array. Every slot is numeric, so the nullish fallback is unreachable."),
-  ["src/tax/wash-sale-holdings.ts|findNextDiffAcct|cur = findLive(nextLive, len, nextDiffAcct[cur] ?? cur + 1);|1->2#1"]:
-    mathEntry("The index is in range of a dense Int32Array. Every slot is numeric, so the nullish fallback is unreachable."),
-  ["src/tax/wash-sale-chains.ts|compareSales|return (a.soldDay ?? 0) - (b.soldDay ?? 0) || compareHoldings(a, b);|a.soldDay ?? 0->a.soldDay#1"]:
-    mathEntry("The sales filter and lot builder require a defined sale day from a dated lot before sorting, matching or emitting its pieces."),
-  ["src/tax/wash-sale-chains.ts|compareSales|return (a.soldDay ?? 0) - (b.soldDay ?? 0) || compareHoldings(a, b);|0->1#1"]:
-    mathEntry("The sales filter and lot builder require a defined sale day from a dated lot before sorting, matching or emitting its pieces."),
-  ["src/tax/wash-sale-chains.ts|compareSales|return (a.soldDay ?? 0) - (b.soldDay ?? 0) || compareHoldings(a, b);|b.soldDay ?? 0->b.soldDay#1"]:
-    mathEntry("The sales filter and lot builder require a defined sale day from a dated lot before sorting, matching or emitting its pieces."),
-  ["src/tax/wash-sale-chains.ts|compareSales|return (a.soldDay ?? 0) - (b.soldDay ?? 0) || compareHoldings(a, b);|0->1#2"]:
-    mathEntry("The sales filter and lot builder require a defined sale day from a dated lot before sorting, matching or emitting its pieces."),
-  ["src/tax/wash-sale-chains.ts|reserve|let left = loss.reserves ?? 0;|loss.reserves ?? 0->loss.reserves#1"]:
-    mathEntry("Only blockers with truthy reserves enter the sales loop. Reserved units come from a positive parsed quantity."),
-  ["src/tax/wash-sale-chains.ts|reserve|let left = loss.reserves ?? 0;|0->1#1"]:
-    mathEntry("Only blockers with truthy reserves enter the sales loop. Reserved units come from a positive parsed quantity."),
-  ["src/tax/wash-sale-chains.ts|reserve|if (left <= 0) return;|<=-><#1"]:
-    mathEntry("Only blockers with truthy reserves enter the sales loop. Reserved units come from a positive parsed quantity."),
-  ["src/tax/wash-sale-chains.ts|reserve|const soldDay = loss.soldDay ?? 0;|loss.soldDay ?? 0->loss.soldDay#1"]:
-    mathEntry("The sales filter and lot builder require a defined sale day from a dated lot before sorting, matching or emitting its pieces."),
-  ["src/tax/wash-sale-chains.ts|reserve|const soldDay = loss.soldDay ?? 0;|0->1#1"]:
-    mathEntry("The sales filter and lot builder require a defined sale day from a dated lot before sorting, matching or emitting its pieces."),
   ["src/tax/wash-sale-chains.ts|reserve|for (let i = findLive(nextLive, len, windowStart(holdings, soldDay - WASH_SALE_WINDOW_DAYS)); i < len; ) {|<-><=#1"]:
     mathEntry("At the end sentinel the holding is undefined and the first guard exits without allocating anything."),
   ["src/tax/wash-sale-chains.ts|reserve|if (rep.unused <= 0 || (rep.soldDay !== undefined && rep.soldDay <= soldDay)) {|<=-><#1"]:
@@ -233,28 +183,6 @@ export const EQUIVALENT_MUTANTS_SOURCES: Readonly<Record<string, EquivalenceEntr
     mathEntry("Account keys only compress adjacent skips after sameAccount succeeds. Equal broker and account pairs can be skipped together or individually, and missing account IDs never pass sameAccount."),
   ["src/tax/wash-sale-ledger.ts|matchEntries|const acctKeys = replacements.map((rep) => (rep.broker && rep.accountId ? `${rep.broker}\\0${rep.accountId}` : \"\"));|`${rep.broker}\\0${rep.accountId}` : \"\"->\"\" : `${rep.broker}\\0${rep.accountId}`#1"]:
     mathEntry("Account keys only compress adjacent skips after sameAccount succeeds. Equal broker and account pairs can be skipped together or individually, and missing account IDs never pass sameAccount."),
-  ["src/tax/wash-sale-ledger.ts|matchEntries|for (let i = replacements.length - 1; i >= 0; i--) {|-->+#1"]:
-    mathEntry("Extra iterations beyond the end only write outside the typed array, leaving every in-range index unchanged."),
-  ["src/tax/wash-sale-ledger.ts|matchEntries|for (let i = replacements.length - 1; i >= 0; i--) {|1->0#1"]:
-    mathEntry("Extra iterations beyond the end only write outside the typed array, leaving every in-range index unchanged."),
-  ["src/tax/wash-sale-ledger.ts|matchEntries|acctKeys[i] !== \"\" && i + 1 < replacements.length && acctKeys[i + 1] === acctKeys[i] ? (nextDiffAcct[i + 1] ?? i + 1) : i + 1;|!==->===#1"]:
-    mathEntry("The same-account branch requires a following replacement. Its typed-array slot is defined, making the fallback unreachable."),
-  ["src/tax/wash-sale-ledger.ts|matchEntries|acctKeys[i] !== \"\" && i + 1 < replacements.length && acctKeys[i + 1] === acctKeys[i] ? (nextDiffAcct[i + 1] ?? i + 1) : i + 1;|+->-#1"]:
-    mathEntry("The same-account branch requires a following replacement. Its typed-array slot is defined, making the fallback unreachable."),
-  ["src/tax/wash-sale-ledger.ts|matchEntries|acctKeys[i] !== \"\" && i + 1 < replacements.length && acctKeys[i + 1] === acctKeys[i] ? (nextDiffAcct[i + 1] ?? i + 1) : i + 1;|1->0#1"]:
-    mathEntry("The same-account branch requires a following replacement. Its typed-array slot is defined, making the fallback unreachable."),
-  ["src/tax/wash-sale-ledger.ts|matchEntries|acctKeys[i] !== \"\" && i + 1 < replacements.length && acctKeys[i + 1] === acctKeys[i] ? (nextDiffAcct[i + 1] ?? i + 1) : i + 1;|1->2#1"]:
-    mathEntry("The same-account branch requires a following replacement. Its typed-array slot is defined, making the fallback unreachable."),
-  ["src/tax/wash-sale-ledger.ts|matchEntries|acctKeys[i] !== \"\" && i + 1 < replacements.length && acctKeys[i + 1] === acctKeys[i] ? (nextDiffAcct[i + 1] ?? i + 1) : i + 1;|<-><=#1"]:
-    mathEntry("The same-account branch requires a following replacement. Its typed-array slot is defined, making the fallback unreachable."),
-  ["src/tax/wash-sale-ledger.ts|matchEntries|acctKeys[i] !== \"\" && i + 1 < replacements.length && acctKeys[i + 1] === acctKeys[i] ? (nextDiffAcct[i + 1] ?? i + 1) : i + 1;|nextDiffAcct[i + 1] ?? i + 1->nextDiffAcct[i + 1]#1"]:
-    mathEntry("The same-account branch requires a following replacement. Its typed-array slot is defined, making the fallback unreachable."),
-  ["src/tax/wash-sale-ledger.ts|matchEntries|acctKeys[i] !== \"\" && i + 1 < replacements.length && acctKeys[i + 1] === acctKeys[i] ? (nextDiffAcct[i + 1] ?? i + 1) : i + 1;|+->-#4"]:
-    mathEntry("The same-account branch requires a following replacement. Its typed-array slot is defined, making the fallback unreachable."),
-  ["src/tax/wash-sale-ledger.ts|matchEntries|acctKeys[i] !== \"\" && i + 1 < replacements.length && acctKeys[i + 1] === acctKeys[i] ? (nextDiffAcct[i + 1] ?? i + 1) : i + 1;|1->0#4"]:
-    mathEntry("The same-account branch requires a following replacement. Its typed-array slot is defined, making the fallback unreachable."),
-  ["src/tax/wash-sale-ledger.ts|matchEntries|acctKeys[i] !== \"\" && i + 1 < replacements.length && acctKeys[i + 1] === acctKeys[i] ? (nextDiffAcct[i + 1] ?? i + 1) : i + 1;|1->2#4"]:
-    mathEntry("The same-account branch requires a following replacement. Its typed-array slot is defined, making the fallback unreachable."),
   ["src/tax/wash-sale-ledger.ts|matchEntries|const nextLive = new Int32Array(replacements.length + 1);|1->0#1"]:
     mathEntry("Only indices below the replacement count are followed. The end sentinel either stops at the length guard or already points to itself."),
   ["src/tax/wash-sale-ledger.ts|matchEntries|const nextLive = new Int32Array(replacements.length + 1);|1->2#1"]:
@@ -271,14 +199,6 @@ export const EQUIVALENT_MUTANTS_SOURCES: Readonly<Record<string, EquivalenceEntr
     mathEntry("The cursor references a replacement in range. Its dense account or typed index array has a defined value, making the fallback unreachable."),
   ["src/tax/wash-sale-ledger.ts|matchEntries|const acct = acctKeys[start] ?? \"\";|acctKeys[start] ?? \"\"->acctKeys[start]#1"]:
     mathEntry("The cursor references a replacement in range. Its dense account or typed index array has a defined value, making the fallback unreachable."),
-  ["src/tax/wash-sale-ledger.ts|matchEntries|let cur = findLive(nextDiffAcct[start] ?? start + 1);|nextDiffAcct[start] ?? start + 1->nextDiffAcct[start]#1"]:
-    mathEntry("The cursor references a replacement in range. Its dense account or typed index array has a defined value, making the fallback unreachable."),
-  ["src/tax/wash-sale-ledger.ts|matchEntries|let cur = findLive(nextDiffAcct[start] ?? start + 1);|+->-#1"]:
-    mathEntry("The cursor references a replacement in range. Its dense account or typed index array has a defined value, making the fallback unreachable."),
-  ["src/tax/wash-sale-ledger.ts|matchEntries|let cur = findLive(nextDiffAcct[start] ?? start + 1);|1->0#1"]:
-    mathEntry("The cursor references a replacement in range. Its dense account or typed index array has a defined value, making the fallback unreachable."),
-  ["src/tax/wash-sale-ledger.ts|matchEntries|let cur = findLive(nextDiffAcct[start] ?? start + 1);|1->2#1"]:
-    mathEntry("The cursor references a replacement in range. Its dense account or typed index array has a defined value, making the fallback unreachable."),
   ["src/tax/wash-sale-ledger.ts|matchEntries|if (cur >= len || acctKeys[cur] !== acct) {|if (cur >= len || acctKeys[cur] !== acct)->if (!(cur >= len || acctKeys[cur] !== acct))#1"]:
     mathEntry("The shortcut skips only a run of the same account. Returning its first live index early repeats the same-account check in the outer loop. A different account or the sentinel terminates the scan."),
   ["src/tax/wash-sale-ledger.ts|matchEntries|if (cur >= len || acctKeys[cur] !== acct) {|>=->>#1"]:
@@ -291,23 +211,11 @@ export const EQUIVALENT_MUTANTS_SOURCES: Readonly<Record<string, EquivalenceEntr
     mathEntry("The shortcut skips only a run of the same account. Returning its first live index early repeats the same-account check in the outer loop. A different account or the sentinel terminates the scan."),
   ["src/tax/wash-sale-ledger.ts|matchEntries|while (cur < len && acctKeys[cur] === acct) {|===->!==#1"]:
     mathEntry("The shortcut skips only a run of the same account. Returning its first live index early repeats the same-account check in the outer loop. A different account or the sentinel terminates the scan."),
-  ["src/tax/wash-sale-ledger.ts|matchEntries|cur = findLive(nextDiffAcct[cur] ?? cur + 1);|nextDiffAcct[cur] ?? cur + 1->nextDiffAcct[cur]#1"]:
-    mathEntry("The cursor references a replacement in range. Its dense account or typed index array has a defined value, making the fallback unreachable."),
-  ["src/tax/wash-sale-ledger.ts|matchEntries|cur = findLive(nextDiffAcct[cur] ?? cur + 1);|+->-#1"]:
-    mathEntry("The cursor references a replacement in range. Its dense account or typed index array has a defined value, making the fallback unreachable."),
-  ["src/tax/wash-sale-ledger.ts|matchEntries|cur = findLive(nextDiffAcct[cur] ?? cur + 1);|1->0#1"]:
-    mathEntry("The cursor references a replacement in range. Its dense account or typed index array has a defined value, making the fallback unreachable."),
-  ["src/tax/wash-sale-ledger.ts|matchEntries|cur = findLive(nextDiffAcct[cur] ?? cur + 1);|1->2#1"]:
-    mathEntry("The cursor references a replacement in range. Its dense account or typed index array has a defined value, making the fallback unreachable."),
   ["src/tax/wash-sale-ledger.ts|matchEntries|while (windowStart < replacements.length) {|<-><=#1"]:
     mathEntry("At the length sentinel the replacement is undefined and the next guard breaks before any match or capacity update."),
   ["src/tax/wash-sale-ledger.ts|matchEntries|if (windowStart >= replacements.length) break;|>=->>#1"]:
     mathEntry("At the length sentinel the replacement is undefined and the next guard breaks before any match or capacity update."),
-  ["src/tax/wash-sale-ledger.ts|matchEntries|if (rep.acquiredDay < minDay || (capacity[windowStart] ?? 0) <= 0) {|capacity[windowStart] ?? 0->capacity[windowStart]#1"]:
-    mathEntry("Capacity has one entry for each replacement, and updates replace it without removing it."),
-  ["src/tax/wash-sale-ledger.ts|matchEntries|if (rep.acquiredDay < minDay || (capacity[windowStart] ?? 0) <= 0) {|0->1#1"]:
-    mathEntry("Capacity has one entry for each replacement, and updates replace it without removing it."),
-  ["src/tax/wash-sale-ledger.ts|matchEntries|if (rep.acquiredDay < minDay || (capacity[windowStart] ?? 0) <= 0) {|<=-><#1"]:
+  ["src/tax/wash-sale-ledger.ts|matchEntries|if (rep.acquiredDay < minDay || expectDefined(capacity[windowStart]) <= 0) {|<=-><#1"]:
     mathEntry("Exhausting a replacement immediately advances its nextLive pointer. A later lookup cannot return that zero-capacity entry."),
   ["src/tax/wash-sale-ledger.ts|matchEntries|nextLive[windowStart] = windowStart + 1;|+->-#1"]:
     mathEntry("windowStart advances monotonically past this expired entry. No subsequent traversal starts before it or follows a backward edge to it."),
@@ -321,10 +229,6 @@ export const EQUIVALENT_MUTANTS_SOURCES: Readonly<Record<string, EquivalenceEntr
     mathEntry("Without a measured loss quantity exact is false, so matching consumes all available capacity, allocates all remaining cents and sets leftover units to zero."),
   ["src/tax/wash-sale-ledger.ts|matchEntries|for (let i = findLive(windowStart); i < replacements.length; ) {|<-><=#1"]:
     mathEntry("At the length sentinel the replacement is undefined and the next guard breaks before any match or capacity update."),
-  ["src/tax/wash-sale-ledger.ts|matchEntries|const available = capacity[i] ?? 0;|capacity[i] ?? 0->capacity[i]#1"]:
-    mathEntry("Capacity has one entry for each replacement, and updates replace it without removing it."),
-  ["src/tax/wash-sale-ledger.ts|matchEntries|const available = capacity[i] ?? 0;|0->1#1"]:
-    mathEntry("Capacity has one entry for each replacement, and updates replace it without removing it."),
   ["src/tax/wash-sale-ledger.ts|matchEntries|if (available <= 0 || (rep.soldDay !== undefined && rep.soldDay <= loss.soldDay)) {|<=-><#1"]:
     mathEntry("Exhausting a replacement immediately advances its nextLive pointer. A later lookup cannot return that zero-capacity entry."),
   ["src/tax/wash-sale-ledger.ts|matchEntries|nextLive[i] = i + 1;|1->0#1"]:

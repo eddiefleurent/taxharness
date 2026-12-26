@@ -17,10 +17,6 @@ export const EQUIVALENT_MUTANTS_INTAKE: Readonly<Record<string, EquivalenceEntry
     mathEntry("A singleton set of uppercased account strings has a defined first member."),
   ["src/ai/native-pdf/native-pdf-statement.ts|verifyStatementTotals|if (allowAccountInheritance && !row.account && summary.account) row.account = summary.account;|&&->||#2"]:
     mathEntry("Evidence requires equal accounts or an unassigned detail eligible for inheritance. Reassigning an equal account or copying an empty account onto an empty account is inert."),
-  ["src/ai/native-pdf/native-pdf-statement.ts|verifyStatementTotals|if (counts.some((count) => count === undefined) || sumSafeCents(counts.map((count) => count ?? 0)) !== summary.summary.rowCount)|count ?? 0->count#1"]:
-    mathEntry("The preceding some check short-circuits on any undefined count, so the sum only sees defined counts."),
-  ["src/ai/native-pdf/native-pdf-statement.ts|verifyStatementTotals|if (counts.some((count) => count === undefined) || sumSafeCents(counts.map((count) => count ?? 0)) !== summary.summary.rowCount)|0->1#1"]:
-    mathEntry("The preceding some check short-circuits on any undefined count, so the sum only sees defined counts."),
   ["src/ai/native-pdf/native-pdf-statement.ts|verifyStatementTotals|{ value: gain, sign: -1 },|1->0#1"]:
     mathEntry("The sign is negative one. Changing its magnitude gives zero or negative two, both selecting the same subtraction branch as every sign other than positive one."),
   ["src/ai/native-pdf/native-pdf-statement.ts|verifyStatementTotals|{ value: gain, sign: -1 },|1->2#1"]:
@@ -59,26 +55,6 @@ export const EQUIVALENT_MUTANTS_INTAKE: Readonly<Record<string, EquivalenceEntry
     mathEntry("The sign is negative one. Changing its magnitude gives zero or negative two, both selecting the same subtraction branch as every sign other than positive one."),
   ["src/ai/native-pdf/native-pdf-statement.ts|verifyStatementTotals|(summary.summary.rowCount ?? 0) > 0 |||summary.summary.rowCount ?? 0->summary.summary.rowCount#1"]:
     mathEntry("An absent row count fails the positive comparison both as undefined and as zero."),
-  ["src/pipeline/crossfoot.ts|crossfootBoxes|(row.box2bUnrecap1250GainCents ?? 0) > 0 &&|row.box2bUnrecap1250GainCents ?? 0->row.box2bUnrecap1250GainCents#1"]:
-    mathEntry("Missing or zero section 1250 gain cannot increase the sum beyond the already checked collectibles upper bound. Missing compares false to positive thresholds."),
-  ["src/pipeline/crossfoot.ts|crossfootBoxes|(row.box2bUnrecap1250GainCents ?? 0) > 0 &&|0->1#1"]:
-    mathEntry("Missing or zero section 1250 gain cannot increase the sum beyond the already checked collectibles upper bound. Missing compares false to positive thresholds."),
-  ["src/pipeline/crossfoot.ts|crossfootBoxes|(row.box2bUnrecap1250GainCents ?? 0) > 0 &&|>->>=#1"]:
-    mathEntry("Missing or zero section 1250 gain cannot increase the sum beyond the already checked collectibles upper bound. Missing compares false to positive thresholds."),
-  ["src/pipeline/crossfoot.ts|crossfootBoxes|(row.box2dCollectiblesGainCents ?? 0) > 0 &&|row.box2dCollectiblesGainCents ?? 0->row.box2dCollectiblesGainCents#1"]:
-    mathEntry("Missing collectibles compare false to the positive threshold both as undefined and as zero."),
-  ["src/pipeline/crossfoot.ts|crossfootBoxes|(row.box2dCollectiblesGainCents ?? 0) <= row.box2aCapitalGainDistributionsCents|row.box2dCollectiblesGainCents ?? 0->row.box2dCollectiblesGainCents#1"]:
-    mathEntry("The preceding positive collectibles test excludes absent amounts before this comparison."),
-  ["src/pipeline/crossfoot.ts|crossfootBoxes|(row.box2dCollectiblesGainCents ?? 0) <= row.box2aCapitalGainDistributionsCents|0->1#1"]:
-    mathEntry("The preceding positive collectibles test excludes absent amounts before this comparison."),
-  ["src/pipeline/crossfoot.ts|crossfootBoxes|sumSafeCents([row.box2bUnrecap1250GainCents ?? 0, row.box2dCollectiblesGainCents ?? 0]),|row.box2bUnrecap1250GainCents ?? 0->row.box2bUnrecap1250GainCents#1"]:
-    mathEntry("Both positive component guards have already succeeded, so neither component uses its fallback."),
-  ["src/pipeline/crossfoot.ts|crossfootBoxes|sumSafeCents([row.box2bUnrecap1250GainCents ?? 0, row.box2dCollectiblesGainCents ?? 0]),|0->1#1"]:
-    mathEntry("Both positive component guards have already succeeded, so neither component uses its fallback."),
-  ["src/pipeline/crossfoot.ts|crossfootBoxes|sumSafeCents([row.box2bUnrecap1250GainCents ?? 0, row.box2dCollectiblesGainCents ?? 0]),|row.box2dCollectiblesGainCents ?? 0->row.box2dCollectiblesGainCents#1"]:
-    mathEntry("Both positive component guards have already succeeded, so neither component uses its fallback."),
-  ["src/pipeline/crossfoot.ts|crossfootBoxes|sumSafeCents([row.box2bUnrecap1250GainCents ?? 0, row.box2dCollectiblesGainCents ?? 0]),|0->1#2"]:
-    mathEntry("Both positive component guards have already succeeded, so neither component uses its fallback."),
   ["src/pipeline/dedupe-info-returns.ts|form1099QDedupKey|f.beneficiaryIraContributionsCents ?? null,|f.beneficiaryIraContributionsCents ?? null->f.beneficiaryIraContributionsCents#1"]:
     mathEntry("JSON array serialization emits null for an undefined element as well as for explicit null. The key never observes the element before serialization."),
   ["src/pipeline/dedupe-info-returns.ts|form1099SaDedupKey|f.box4FmvOnDateOfDeathCents ?? null,|f.box4FmvOnDateOfDeathCents ?? null->f.box4FmvOnDateOfDeathCents#1"]:
@@ -177,8 +153,4 @@ export const EQUIVALENT_MUTANTS_INTAKE: Readonly<Record<string, EquivalenceEntry
     mathEntry("A Form 8615 evaluation always supplies earned income. Without that evaluation the child exemption cap is disabled, so no fallback is consumed."),
   ["src/tax/core-engine.ts|calculateReturnWithState|form2555StackingCents: calculateForm2555(input, params, math)?.stackingCents ?? 0,|calculateForm2555(input, params, math)?.stackingCents ?? 0->calculateForm2555(input, params, math)?.stackingCents#1"]:
     mathEntry("Tentative Form 6251 defaults an omitted foreign-income stack to zero before rounding."),
-  ["src/tax/core-engine.ts|calculateReturnWithState|adj.form461?.excessBusinessLossCents ?? 0,|adj.form461?.excessBusinessLossCents ?? 0->adj.form461?.excessBusinessLossCents#1"]:
-    mathEntry("Adjusted income always includes the mandatory Form 461 result with a numeric excess business loss, even when filing the worksheet is unnecessary."),
-  ["src/tax/core-engine.ts|calculateReturnWithState|adj.form461?.excessBusinessLossCents ?? 0,|0->1#1"]:
-    mathEntry("Adjusted income always includes the mandatory Form 461 result with a numeric excess business loss, even when filing the worksheet is unnecessary."),
 };

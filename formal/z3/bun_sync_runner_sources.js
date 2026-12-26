@@ -43,7 +43,6 @@ export function breakTables({ year }) {
     ],
     energy: [
       e.partIPropertyActive,
-      e.partICarryforwardAllowed,
       e.partIRatePercent,
       e.batteryStorageEligible,
       e.batteryStorageMinKwh,
