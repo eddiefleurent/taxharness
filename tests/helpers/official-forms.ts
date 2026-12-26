@@ -21,4 +21,8 @@ export function skipsWithoutOfficialForms(
   return missing.length > 0 && env.TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES !== "1";
 }
 
-export const testWithOfficialForms: ReturnType<typeof it.skipIf> = it.skipIf(skipsWithoutOfficialForms(missingOfficialForms(2025)));
+export function officialFormsTest(...taxYears: readonly number[]): ReturnType<typeof it.skipIf> {
+  return it.skipIf(skipsWithoutOfficialForms(taxYears.flatMap((taxYear) => missingOfficialForms(taxYear))));
+}
+
+export const testWithOfficialForms = officialFormsTest(2025);

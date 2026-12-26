@@ -5,7 +5,7 @@ import { mapForm1040Fields } from "../../src/export/federal/f1040-fields.js";
 import { mapForm10402026Fields } from "../../src/export/federal/f1040-fields-2026.js";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
-import { testWithOfficialForms as test } from "../helpers/official-forms.js";
+import { officialFormsTest } from "../helpers/official-forms.js";
 import { runProperty } from "../helpers/property-harness.js";
 
 interface Mark {
@@ -48,11 +48,12 @@ const PSO_BOX = {
 } as const;
 
 describe("Form 1040 line 5c, public safety officer box", () => {
-  test.each([2025, 2026] as const)("is the second of the three boxes printed on line 5c of the official %i form", async (taxYear) => {
-    const boxes = await line5cBoxes(taxYear);
-    expect(boxes).toEqual(PSO_BOX[taxYear].row.map((box) => `topmostSubform[0].Page1[0].c1_${box}[0]`));
-    expect(boxes[1]).toBe(PSO_BOX[taxYear].field);
-  });
+  for (const taxYear of [2025, 2026] as const)
+    officialFormsTest(taxYear)(`is the second of the three boxes printed on line 5c of the official ${taxYear} form`, async () => {
+      const boxes = await line5cBoxes(taxYear);
+      expect(boxes).toEqual(PSO_BOX[taxYear].row.map((box) => `topmostSubform[0].Page1[0].c1_${box}[0]`));
+      expect(boxes[1]).toBe(PSO_BOX[taxYear].field);
+    });
 
   it("is checked exactly when officer insurance premiums came off a pension, and then needs no manual step", () => {
     runProperty({
