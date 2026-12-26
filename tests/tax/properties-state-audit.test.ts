@@ -210,20 +210,19 @@ describe("state audit regressions", () => {
     });
   });
 
-  it("keeps historical estimate seams monotone when switching to the next published formula", () => {
-    const seams = [
-      ...arkansasFormula.map(([year, threshold]) => ["AR", year, threshold] as const),
-      ["AR", 2026, 94_700],
-      ["SC", 2022, 100_000],
-      ["SC", 2023, 100_000],
-      ["SC", 2024, 100_000],
-      ["SC", 2025, 100_000],
-      ...[1_121, 2_242, 3_363, 4_484, 5_605, 6_726, 7_847, 8_968].map((value) => ["MO", 2022, value] as const),
-      ...[1_207, 1_273, 1_313, 1_348].flatMap((step, index) =>
-        Array.from({ length: 7 }, (_, band) => ["MO", TAX_YEARS[index + 1]!, step * (band + 1)] as const),
-      ),
-    ] as const;
-    for (const [state, taxYear, threshold] of seams) {
+  it.each([
+    ...arkansasFormula.slice(0, -1).map(([taxYear, threshold]) => ({ state: "AR" as const, taxYear, thresholds: [threshold] })),
+    { state: "AR" as const, taxYear: 2026 as const, thresholds: [100_000, 94_700] },
+    ...([2022, 2023, 2024, 2025] as const).map((taxYear) => ({ state: "SC" as const, taxYear, thresholds: [100_000] })),
+    { state: "MO" as const, taxYear: 2022 as const, thresholds: [1_121, 2_242, 3_363, 4_484, 5_605, 6_726, 7_847, 8_968] },
+    ...[1_207, 1_273, 1_313, 1_348].map((step, index) => ({
+      state: "MO" as const,
+      taxYear: TAX_YEARS[index + 1]!,
+      thresholds: Array.from({ length: 7 }, (_, band) => step * (band + 1)),
+    })),
+  ])("keeps historical estimate seams monotone when switching to the next published formula: $state $taxYear", (group) => {
+    const { state, taxYear, thresholds } = group;
+    for (const threshold of thresholds) {
       runProperty({
         name: `${state} ${taxYear} tax-chart seam ${threshold}`,
         runs: 15,
@@ -240,8 +239,9 @@ describe("state audit regressions", () => {
               : calculateReturn(wages(state, taxYear, filingStatus, 0)).federal.deductionCents;
           const boundary = deduction + threshold * 100;
           const taxAt = (amount: number) => calculateReturn(wages(state, taxYear, filingStatus, amount)).state.totalTaxCents;
-          expect(taxAt(boundary)).toBeGreaterThanOrEqual(taxAt(boundary - below));
-          expect(taxAt(boundary + above)).toBeGreaterThanOrEqual(taxAt(boundary));
+          const boundaryTax = taxAt(boundary);
+          expect(boundaryTax).toBeGreaterThanOrEqual(taxAt(boundary - below));
+          expect(taxAt(boundary + above)).toBeGreaterThanOrEqual(boundaryTax);
         },
       });
     }

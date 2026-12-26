@@ -170,7 +170,7 @@ export function calculateForm2106(
     const employerCountOk = (input.performingArtistEmployerCount ?? 0) >= 2;
     const minWagesOk = line(input.performingArtistMinEmployerWagesCents) >= PERFORMING_ARTIST_MIN_WAGES_CENTS;
     const grossIncomeCents = line(input.performingArtistGrossIncomeCents);
-    const exceedsTenPctOk = grossIncomeCents > 0 && line10TotalCents > applyRationalRate(grossIncomeCents, 1n, 10n);
+    const exceedsTenPctOk = grossIncomeCents > 0 && BigInt(line10TotalCents) * 10n > BigInt(grossIncomeCents);
     const agiOk = agiBeforeForm2106Cents <= PERFORMING_ARTIST_AGI_CAP_CENTS;
     const mfsOk = !(MFS_REQUIRES_LIVED_APART[params.filingStatus] && !input.livedApartAllYear);
     eligible = employerCountOk && minWagesOk && exceedsTenPctOk && agiOk && mfsOk;

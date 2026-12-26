@@ -279,7 +279,7 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
     },
   },
   { rel: "src/tax/foreign-tax-credit.ts", slice: ["extraForms.form1116", "extraForms.form1116Baskets"] },
-  { rel: "src/tax/form-4562.ts", slice: [] },
+  { rel: "src/tax/form-4562.ts", slice: ["extraForms.macrsSection179"] },
   {
     rel: "src/tax/ira-deduction.ts",
     slice: ["extraForms.iraContributions", "extraForms.magiAddBacks"],
@@ -288,7 +288,7 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
     },
   },
   { rel: "src/tax/core/elective-deferrals.ts", slice: ["extraForms.workplaceDeferrals"] },
-  { rel: "src/tax/special-adjustments.ts", slice: ["extraForms.creditWaterfall"] },
+  { rel: "src/tax/special-adjustments.ts", slice: ["extraForms.specialAdjustments", "extraForms.creditWaterfall"] },
   { rel: "src/tax/form-collection-expansion.ts", slice: ["extraForms.formCollectionExpansion"] },
   { rel: "src/tax/federal-state-allocations.ts", slice: ["extraForms.federalStateAllocations"] },
   { rel: "src/tax/core/charitable-gifts.ts", slice: ["extraForms.charitableGifts"] },

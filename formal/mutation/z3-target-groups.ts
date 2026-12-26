@@ -90,6 +90,7 @@ export const CAPITAL_ASSETS_SYNC_TARGETS = [
 export const BUSINESS_PROPERTY_SYNC_TARGETS = [
   "src/tax/farm-schedule.ts",
   "src/tax/form-4562-vehicles-costseg.ts",
+  "src/tax/form-4562.ts",
   "src/tax/form-4684.ts",
   "src/tax/form-8829.ts",
   "src/tax/oil-gas-breaks.ts",
@@ -126,6 +127,7 @@ export const INDIVIDUAL_RETURN_SYNC_TARGETS = [
   "src/tax/form-2210.ts",
   "src/tax/form-8606.ts",
   "src/tax/form-8615.ts",
+  "src/tax/special-adjustments.ts",
 ] as const;
 
 export const FORM_5329_TARGETS = [

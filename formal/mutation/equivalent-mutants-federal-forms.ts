@@ -126,8 +126,6 @@ export const EQUIVALENT_MUTANTS_FEDERAL_FORMS: Readonly<Record<string, Equivalen
   [`${F4562}|methodFactorRational|return method === "200DB" ? { num: 2n, den: 1n } : method === "150DB" ? { num: 3n, den: 2n } : { num: 1n, den: 1n };|1n->2n#3`]:
     mathEntry(SL_NO_FACTOR),
   [`${F4562}|macrsCurrentYearCents|if (macrsBasisCents <= 0 || placedYear > taxYear) return 0;|<=-><#1`]: mathEntry(MACRS_ZERO),
-  [`${F4562}|macrsCurrentYearCents|if (macrsBasisCents <= 0 || placedYear > taxYear) return 0;|0->1#1`]:
-    mathEntry("for 1-cent basis, year-1 MACRS rounds to 0 under all shipped recovery periods >= 3 years"),
   [`${F4562}|macrsCurrentYearCents|if (macrsBasisCents <= 0 || placedYear > taxYear) return 0;|0->1#2`]:
     mathEntry("calculateForm4562 guards macrsCurrentYearCents with p.futurePlaced and clamps uncappedMacrsCents by unrecoveredForMacrsCents=0"),
   [`${F4562}|macrsCurrentYearCents|if (macrsBasisCents <= 0 || placedYear > taxYear) return 0;|||->&&#1`]: mathEntry(MACRS_ZERO),
@@ -137,8 +135,6 @@ export const EQUIVALENT_MUTANTS_FEDERAL_FORMS: Readonly<Record<string, Equivalen
   [`${F4562}|macrsCurrentYearCents|if (bookCents <= 0 || convertedUnits >= recoveryUnits) return 0;|>=->>#1`]:
     mathEntry("at convertedUnits === recoveryUnits, bookCents is already 0 from the final SL year"),
   [`${F4562}|macrsCurrentYearCents|if (bookCents <= 0 || convertedUnits >= recoveryUnits) return 0;|||->&&#1`]: mathEntry(MACRS_ZERO),
-  [`${F4562}|macrsCurrentYearCents|if (bookCents <= 0 || convertedUnits >= recoveryUnits) return 0;|0->1#1`]:
-    mathEntry("for bookCents === 1, remaining MACRS rounds to 0 or 1 identically to final-year cap"),
   [`${F4562}|macrsCurrentYearCents|const fractionUnits = year === placedYear ? firstUnits : remainingUnits < 24n ? remainingUnits : 24n;|<-><=#1`]:
     mathEntry("when remainingUnits === 24n, both branches return 24n"),
   [`${F4562}|macrsCurrentYearCents|const fractionUnits = year === placedYear ? firstUnits : remainingUnits < 24n ? remainingUnits : 24n;|24n->25n#1`]:
@@ -147,8 +143,6 @@ export const EQUIVALENT_MUTANTS_FEDERAL_FORMS: Readonly<Record<string, Equivalen
     mathEntry("remainingUnits < 23n differs only at remainingUnits === 24n, where both branches return 24n"),
   [`${F4562}|macrsCurrentYearCents|if (!straightLine && slNum * dbDen > dbNum * remainingUnits) straightLine = true;|>->>=#1`]:
     mathEntry("when slNum/remainingUnits === dbNum/dbDen, switching to SL produces the exact same depreciation amount"),
-  [`${F4562}|macrsCurrentYearCents|currentCents = Math.min(bookCents, Math.max(0, rawCents));|0->1#1`]:
-    mathEntry("rawCents is non-negative and only 0 when bookCents is tiny; clamped identically across shipped schedules"),
   [`${F4562}|calculateForm4562|section179AllocationSharePercent === 100|100->99#1`]:
     mathEntry("applyRationalRate(x, 100n, 100n) === x identically to the shortcut branch"),
   [`${F4562}|calculateForm4562|section179AllocationSharePercent === 100|100->101#1`]:
@@ -172,10 +166,6 @@ export const EQUIVALENT_MUTANTS_FEDERAL_FORMS: Readonly<Record<string, Equivalen
     mathEntry("bonusFortyPercentElectionWarnings only partitions claims by owner label equality, which is invariant under swapping primary/spouse on MFJ"),
   [`${F4562}|calculateForm4562|bonusClaims.push({ ...bonusResolution, owner: p.owner === "spouse" && params.includesSpouseWages ? "spouse" : "primary" });|"spouse" : "primary"->"primary" : "spouse"#1`]:
     mathEntry("bonusFortyPercentElectionWarnings only partitions claims by owner label equality, which is invariant under swapping primary/spouse"),
-  [`${F4562}|calculateForm4562|const macrsBasisCents = Math.max(0, sumSafeCents([p.depreciableBasisCents, -priorExpCents, -rawTentative179Cents, -rawBonusCents]));|0->1#1`]:
-    mathEntry("when macrsBasisCents clamps to 0, unrecoveredForMacrsCents is also 0 so uncappedMacrsCents is clamped to 0"),
-  [`${F4562}|calculateForm4562|const unrecoveredForMacrsCents = Math.max(0, sumSafeCents([unrecoveredBeforeBonusCents, -rawBonusCents]));|0->1#1`]:
-    mathEntry("rawBonusCents <= unrecoveredBeforeBonusCents and when equal (100% bonus), macrsBasisCents is 0 so rawMacrsCents is 0"),
   [`${F4562}|calculateForm4562|const k1Tentative179 = k1Requested.length > 0 ? allocateProportionally(k1Section179TentativeCents, k1Requested, roundRational) : [];|>->>=#1`]:
     mathEntry("allocateProportionally(0, [], roundRational) returns [] identically to the ternary fallback"),
   [`${F4562}|calculateForm4562|const priorCarryforwardAllowedCents = section179Allocated[0] ?? 0;|section179Allocated[0] ?? 0->section179Allocated[0]#1`]:
