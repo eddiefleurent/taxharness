@@ -41,6 +41,8 @@ export function reconcileTxfExport(rawInput: TaxReturnInputDraft, result: TaxCal
   let shortGain = 0n;
   let longProceeds = 0n;
   let longGain = 0n;
+  const capitalRows = new Map<string, number>();
+  const rowKey = (code: number, basis: bigint, proceeds: bigint, adjustment: bigint) => [code, basis, proceeds, adjustment].join(":");
   const capByCode = new Map<number, { proceeds: bigint; basis: bigint; adjustment: bigint; gain: bigint; count: number }>();
   const codeTotals = new Map<number, bigint>();
 
@@ -64,6 +66,8 @@ export function reconcileTxfExport(rawInput: TaxReturnInputDraft, result: TaxCal
       }
       const [basis = 0n, proceeds = 0n, adjustment = 0n] = amounts;
       const gain = proceeds - basis + adjustment;
+      const key = rowKey(code, basis, proceeds, adjustment);
+      capitalRows.set(key, (capitalRows.get(key) ?? 0) + 1);
       const prev = capByCode.get(code) ?? { proceeds: 0n, basis: 0n, adjustment: 0n, gain: 0n, count: 0 };
       capByCode.set(code, {
         proceeds: prev.proceeds + proceeds,
@@ -279,6 +283,10 @@ export function reconcileTxfExport(rawInput: TaxReturnInputDraft, result: TaxCal
     const basis = BigInt(txfCostBasisCents(lot)) + BigInt(basisAdjustments.get(index) ?? 0);
     const adjustment = BigInt(txfWashCents(lot));
     const gain = proceeds - basis + adjustment;
+    const key = rowKey(code, basis, proceeds, adjustment);
+    const count = capitalRows.get(key) ?? 0;
+    if (count === 0) issues.push({ scope: "txf", code: "capital_lot_mismatch", field: `N${code}` });
+    else capitalRows.set(key, count - 1);
     const prev: CodeExpectation = expByCode.get(code) ?? {
       proceeds: 0n,
       basis: 0n,
