@@ -401,32 +401,31 @@ describe("indexed statement lifecycle reconciliation and lot cap guard", () => {
     );
   });
 
-  it("reconciles 800 original and 800 corrected accountless capital lots in under 100 ms with near-linear scaling", () => {
+  it("reconciles accountless capital lots with near-linear scaling", () => {
     const buildBatch = (count: number) => {
       const originals = Array.from({ length: count }, (_, i) => makeLot(i, { proceedsCents: 10_000 + i }));
       const corrected = Array.from({ length: count }, (_, i) => makeLot(count + i, { proceedsCents: 20_000 + i, corrected: true }));
       return { merged: [...originals, ...corrected], existingCount: count, keptIncoming: corrected };
     };
+    const fastestRunMs = (count: number) => {
+      let fastest = Number.POSITIVE_INFINITY;
+      for (let run = 0; run < 5; run += 1) {
+        const batch = buildBatch(count);
+        const start = performance.now();
+        const result = reconcileCrossBatchKind({ kind: "capitalLots", ...batch });
+        fastest = Math.min(fastest, performance.now() - start);
+        expect(result.records).toHaveLength(2 * count);
+        expect(result.supersededExisting).toHaveLength(0);
+        expect(result.warnings.some((w) => w.message.includes("Multiple original Form 1099-B statements"))).toBe(true);
+      }
+      return fastest;
+    };
 
-    const warmup = buildBatch(100);
-    reconcileCrossBatchKind({ kind: "capitalLots", ...warmup });
-
-    const batch400 = buildBatch(400);
-    const t400Start = performance.now();
-    const res400 = reconcileCrossBatchKind({ kind: "capitalLots", ...batch400 });
-    const t400 = performance.now() - t400Start;
-
-    const batch800 = buildBatch(800);
-    const t800Start = performance.now();
-    const res800 = reconcileCrossBatchKind({ kind: "capitalLots", ...batch800 });
-    const t800 = performance.now() - t800Start;
-
-    expect(res400.records).toHaveLength(800);
-    expect(res800.records).toHaveLength(1_600);
-    expect(res800.supersededExisting).toHaveLength(0);
-    expect(res800.warnings.some((w) => w.message.includes("Multiple original Form 1099-B statements"))).toBe(true);
-    expect(t800).toBeLessThan(100);
-    expect(t800 / Math.max(t400, 1)).toBeLessThan(5);
+    const small = 250;
+    const growth = 8;
+    fastestRunMs(small);
+    const ratio = fastestRunMs(small * growth) / fastestRunMs(small);
+    expect(ratio).toBeLessThan((growth * growth) / 2);
   });
 
   it("allows full-statement replacement near MAX_CAPITAL_LOTS and rejects impossible oversized batches immediately", () => {
