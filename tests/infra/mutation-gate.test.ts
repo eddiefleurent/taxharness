@@ -41,6 +41,7 @@ function sampleMutant(overrides: Partial<Mutant> = {}): Mutant {
     after: ">=",
     lineText: "if (x > 0) {",
     occurrence: 1,
+    at: 0,
     text: "",
     ...overrides,
   };

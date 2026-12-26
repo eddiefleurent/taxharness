@@ -150,7 +150,7 @@ function emptied(value: unknown): unknown {
   return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, emptied(v)]));
 }
 
-function resolveCandidate(workerDir: string, importer: string, specifier: string): string | null {
+export function resolveCandidate(workerDir: string, importer: string, specifier: string): string | null {
   const cleanImporter = importer.split("?")[0] ?? importer;
   const bases = [path.resolve(path.dirname(cleanImporter), specifier)];
   if (

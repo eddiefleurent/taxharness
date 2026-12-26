@@ -33,13 +33,12 @@ function passiveOilGasDisallowedCents(
 }
 
 function percentageDepletionAddBackCents(
+  oilGas: OilGasBreaksResult,
   sources: ReturnType<typeof calculateFederalIncomeSources>,
   form8582: Form8582Result | undefined,
   input: TaxReturnInput,
   math: LineMath,
 ): number {
-  const oilGas = sources.oilGasBreaks;
-  if (!oilGas) return 0;
   const activeRoyalties = new Set(standaloneOilGasRoyaltiesFor(oilGas.properties, input, math.line));
   const passiveDisallowed = passiveOilGasDisallowedCents(sources, form8582);
   return sumSafeCents(
@@ -90,14 +89,16 @@ export function resolveFederalIncomeAndDeductions(
   };
 
   let pass = evaluatePass();
-  if (!pass.sources.oilGasBreaks || input.oilGasBreaks?.taxableIncomeBeforeDepletionOverrideCents !== undefined) {
+  if (input.oilGasBreaks?.taxableIncomeBeforeDepletionOverrideCents !== undefined) {
     return pass;
   }
 
   let curBaseCents = -1;
   const seenBases = new Set<number>();
   for (let step = 0; step < MAX_FIXED_POINT_ITERATIONS; step++) {
-    const pctDepletionCents = percentageDepletionAddBackCents(pass.sources, pass.adj.form8582, input, math);
+    const { oilGasBreaks } = pass.sources;
+    if (!oilGasBreaks) break;
+    const pctDepletionCents = percentageDepletionAddBackCents(oilGasBreaks, pass.sources, pass.adj.form8582, input, math);
     const nextBaseCents = Math.max(0, sumSafeCents([pass.taxableIncomeBeforeFloorCents, pctDepletionCents]));
     if (nextBaseCents === curBaseCents || seenBases.has(nextBaseCents)) break;
     seenBases.add(nextBaseCents);

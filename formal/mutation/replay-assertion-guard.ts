@@ -2,28 +2,13 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import type ts from "typescript5";
+import { REPLAY_FAILURE_BUDGET } from "./mutation-limits.ts";
 import { CERTIFIED_SIDECAR_RUNNERS, REPLAY_RUNNER } from "./oracles.ts";
 import { extractRuntimeRelativeImports, resolveModuleSpecifier } from "./reachability.ts";
 
-const loadedTs: typeof ts = createRequire(import.meta.url)("typescript5");
+export { REPLAY_FAILURE_BUDGET };
 
-export const REPLAY_FAILURE_BUDGET: Readonly<Record<string, { readonly failures: number; readonly reason: string }>> = {
-  "formal/z3/bun_sync_business_loss_credit_rows.js": { failures: 1, reason: "rejects a row that names an unknown Form 5695 field" },
-  "formal/z3/bun_sync_deduction_elections.js": { failures: 2, reason: "compares a certified row and rejects an unknown row kind" },
-  "formal/z3/bun_sync_federal_gaps_sweep.js": { failures: 2, reason: "compares a certified row and rejects an unknown row kind" },
-  "formal/z3/bun_sync_federal_state_allocations.js": { failures: 2, reason: "compares a certified row when run on its own and rejects an unknown row kind" },
-  "formal/z3/bun_sync_federal_worksheets.js": { failures: 1, reason: "compares a certified row" },
-  "formal/z3/bun_sync_form_collection_expansion.js": { failures: 1, reason: "compares a certified row when run on its own" },
-  "formal/z3/bun_sync_runner_business_property.js": { failures: 1, reason: "stops a row that does not converge" },
-  "formal/z3/bun_sync_runner_credits_forms.js": { failures: 1, reason: "passes on an engine error that the row does not expect" },
-  "formal/z3/bun_sync_runner_individual_return.js": {
-    failures: 2,
-    reason: "stops a row that does not converge and passes on an engine error that the row does not expect",
-  },
-  "formal/z3/money_sync.js": { failures: 1, reason: "stops a row that does not converge" },
-  "formal/z3/student_records_sync.js": { failures: 1, reason: "stops a row that does not converge" },
-  "formal/z3/wash_index_sync.js": { failures: 1, reason: "stops a row that does not converge" },
-};
+const loadedTs: typeof ts = createRequire(import.meta.url)("typescript5");
 
 const ASSERTION_MODULE_RE = /^(?:node:)?assert(?:\/strict)?$|^(?:bun:test|vitest)$/;
 const PROCESS_EXITS = new Set(["process.exit", "process.abort", "process.reallyExit"]);

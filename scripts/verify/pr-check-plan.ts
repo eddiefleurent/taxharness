@@ -1,45 +1,10 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { isBiomeConfiguredPath, loadBiomeScope } from "./pr-check-biome.js";
-import type { TestShard } from "./shard-spec.js";
+import { planFormalMutation, planMutationRules } from "./pr-check-mutation-plan.js";
+import { activeStep, type PrCheckCommand, type PrCheckStepKind, type PrCheckStepPlan, skippedStep } from "./pr-check-steps.js";
 
-export type PrCheckStepKind =
-  | "typecheck"
-  | "biome"
-  | "gitleaks"
-  | "ruff"
-  | "semguard"
-  | "mcp-live"
-  | "formal-z3"
-  | "formal-return-merge"
-  | "formal-source-conservation"
-  | "export-gates"
-  | "formal-states-txf"
-  | "formal-mutation"
-  | "formal-conservation"
-  | "check-active-docs"
-  | "check-coverage-tracker"
-  | "e2e"
-  | "lint"
-  | "vite-build"
-  | "bundle-budget"
-  | "affected-tests"
-  | "tests";
-
-export interface PrCheckCommand {
-  command: string;
-  args: string[];
-}
-
-export interface PrCheckStepPlan {
-  name: string;
-  kind: PrCheckStepKind;
-  commands: PrCheckCommand[];
-  after: string[];
-  skipped: boolean;
-  skipReason: string | null;
-  shard?: TestShard;
-}
+export type { PrCheckCommand, PrCheckStepKind, PrCheckStepPlan } from "./pr-check-steps.js";
 
 export interface PrCheckPlanInput {
   base: string;
@@ -104,14 +69,12 @@ const EXPORT_GATES_TRIGGERS: readonly RegExp[] = [
   /^formal\/(?:export|federal|states)\//,
 ];
 const FORMAL_STATES_TXF_TRIGGERS: readonly RegExp[] = [/^src\/tax\//, /^src\/export\//, /^formal\/(?:states|federal|export)\//];
-const FORMAL_MUTATION_TRIGGERS: readonly RegExp[] = FORMAL_Z3_TRIGGERS;
 const ACTIVE_DOCS_TRIGGERS: readonly RegExp[] = [/\.md$/, /^src\/mcp\//, /^scripts\/verify\/check-active-docs\.ts$/];
 const COVERAGE_TRACKER_TRIGGERS: readonly RegExp[] = [
   /^data\/reference\/everytaxbreak-coverage\.json$/,
   /^scripts\/verify\/check-coverage-tracker\.ts$/,
 ];
 const E2E_TRIGGERS: readonly RegExp[] = [/^src\/ui\//, /^src\/server\//, /^vite\.config\.ts$/, /^index\.html$/, /^scripts\/e2e\//];
-const FORMAL_PYTHON = "formal/.venv/bin/python";
 const LINT_STEPS: readonly { name: string; script: string }[] = [
   { name: "lint-comments", script: "scripts/lint/lint-comments.ts" },
   { name: "lint-filesize", script: "scripts/lint/lint-filesize.ts" },
@@ -211,14 +174,6 @@ export function fullSuiteCommand(allTests: readonly string[]): PrCheckCommand {
   return { command: "bun", args: ["scripts/verify/run-tests-fast.ts", ...files] };
 }
 
-function activeStep(name: string, kind: PrCheckStepKind, commands: PrCheckCommand[], after: string[] = []): PrCheckStepPlan {
-  return { name, kind, commands, after, skipped: false, skipReason: null };
-}
-
-function skippedStep(name: string, kind: PrCheckStepKind, reason: string, after: string[] = []): PrCheckStepPlan {
-  return { name, kind, commands: [], after, skipped: true, skipReason: reason };
-}
-
 function planBiome(changed: readonly string[], root: string, diffFailed: boolean): PrCheckStepPlan {
   const full = diffFailed || changed.some((file) => BIOME_FULL_TRIGGERS.has(file));
   if (full) {
@@ -291,27 +246,6 @@ function planPathGates(changed: readonly string[], diffFailed: boolean): PrCheck
   });
 }
 
-function planFormalMutation(base: string, changed: readonly string[], diffFailed: boolean): PrCheckStepPlan[] {
-  const triggered = diffFailed || changed.some((file) => FORMAL_MUTATION_TRIGGERS.some((pattern) => pattern.test(file)));
-  if (!triggered) {
-    const reason = "no formal or tax changes";
-    return [skippedStep("formal-mutation", "formal-mutation", reason), skippedStep("formal-conservation", "formal-conservation", reason)];
-  }
-  const fidelityArgs =
-    !diffFailed && base.trim().length > 0
-      ? ["formal/mutation/check-mutation-fidelity.ts", "--python", FORMAL_PYTHON, "--changed-from", base]
-      : ["formal/mutation/check-mutation-fidelity.ts", "--python", FORMAL_PYTHON];
-  return [
-    activeStep("formal-mutation", "formal-mutation", [
-      { command: "bun", args: ["formal/mutation/coverage-manifest.ts", "--python", FORMAL_PYTHON] },
-      { command: "bun", args: fidelityArgs },
-    ]),
-    activeStep("formal-conservation", "formal-conservation", [
-      { command: "bun", args: ["formal/mutation/federal-conservation.ts", FORMAL_PYTHON] },
-    ]),
-  ];
-}
-
 function planTests(base: string, diffFailed: boolean, allTests: readonly string[]): PrCheckStepPlan[] {
   if (diffFailed) {
     return [
@@ -339,7 +273,8 @@ export function planPrCheck(input: PrCheckPlanInput): PrCheckPlan {
     planRuff(changed, root, diffFailed),
     activeStep("semguard", "semguard", [{ command: "semguard", args: ["check", "--no-server"] }]),
     ...planPathGates(changed, diffFailed),
-    ...planFormalMutation(base, changed, diffFailed),
+    ...planFormalMutation(base, changed, diffFailed, FORMAL_Z3_TRIGGERS),
+    planMutationRules(base),
     ...LINT_STEPS.map((lint) => activeStep(lint.name, "lint", [{ command: "bun", args: [lint.script] }])),
     ...planUiSteps(changed, diffFailed),
     planE2e(changed, diffFailed),

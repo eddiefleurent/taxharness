@@ -101,6 +101,8 @@ def gain_rows() -> list[dict]:
         ({**groups, "stackingBaseCents": 60_000_000, "topRatePercent": 28}, high), ({**groups, "stackingBaseCents": 60_000_000, "topRatePercent": 37}, high),
         ({**groups, "stackingBaseCents": 90_000_000}, high), ({**groups, "topRatePercent": 29}, high), ({**groups, "topRatePercent": 27}, high),
         ({"worldwideNetCapitalGainCents": 1_000_000, "worldwide25Cents": 7_000_000, "worldwide28Cents": 5_000_000, "topRatePercent": 37}, {}),
+        ({"worldwideNetCapitalGainCents": 200_050, "worldwide25Cents": 2_000_000, "worldwide28Cents": 1_000_000, "stackingBaseCents": 60_000_000, "topRatePercent": 28}, high),
+        ({"worldwideNetCapitalGainCents": 1_000_000, "worldwide25Cents": 7_000_000, "worldwide28Cents": 5_000_000, "topRatePercent": 28}, {}),
         ({"worldwideNetCapitalGainCents": 5_000_000, "worldwide25Cents": 4_000_000, "worldwide28Cents": 3_000_000}, {}),
         ({"worldwideNetCapitalGainCents": 0}, {}), ({"worldwideNetCapitalGainCents": 1}, {}), ({"worldwideNetCapitalGainCents": -100, "worldwide25Cents": -50, "worldwide28Cents": -50}, {}),
         ({"stackingBaseCents": 0}, {}), ({"stackingBaseCents": -10}, {}), ({"foreignQdcgCents": 0}, {}), ({"foreignQdcgCents": -5}, {}), ({"foreignQdcgCents": 2_000_000}, {}), ({"foreignQdcgCents": 1_999_999}, {}),

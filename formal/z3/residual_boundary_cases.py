@@ -9,9 +9,9 @@ from common import ROUNDING_MODES
 from passthrough_cases import _loan, _s
 
 
-def _eic(year: int, children: int, income: int) -> dict:
+def _eic(year: int, children: int, income: int, status: str = "single") -> dict:
     return {
-        "year": year, "status": "single", "mode": "wholeDollar", "qualifyingChildrenCount": children,
+        "year": year, "status": status, "mode": "wholeDollar", "qualifyingChildrenCount": children,
         "earnedIncomeCents": income, "agiCents": income, "investmentIncomeCents": 0, "combatPayCents": 0,
         "electNontaxableCombatPay": False, "allRequiredSsnsValidForEmployment": True,
         "meetsAgeAndResidencyRules": True, "mfsSeparatedSpouseException": False,
@@ -20,7 +20,18 @@ def _eic(year: int, children: int, income: int) -> dict:
 
 def _eic_rows() -> list[dict]:
     band_edges = [(2022, 1, 2_260_000), (2023, 0, 995_000), (2023, 0, 990_000), (2024, 0, 995_000)]
-    return [_eic(year, children, income) for year, children, income in band_edges]
+    midpoints = [_eic(2023, 1, 3_464_050, "mfj")]
+    return [_eic(year, children, income) for year, children, income in band_edges] + midpoints
+
+
+def _minimum_tax_rows() -> list[dict]:
+    return [{
+        "year": 2022, "status": "hoh", "mode": "wholeDollar", "iso": 6_000_000, "pab": 0, "priorMtc": 0,
+        "tiBeforeFloor": 14_000_000, "ti": 14_000_000, "ncg": 100, "deductionUsed": "standard", "deduction": 1_575_000,
+        "saltCapped": 0, "ftc": 0, "taxAfterFtc": 2_000_000, "ctcOdc": 0,
+        "amtForm1116Passive": {"foreignTaxPaidCents": 600_000, "foreignPassiveIncomeCents": 3_000_000, "worldwideGrossIncomeCents": 15_575_000,
+                               "qdcg": {"foreignQdcgCents": 3_000_000, "worldwideNetCapitalGainCents": 3_000_000}},
+    }]
 
 
 def _hsa_rows() -> list[dict]:
@@ -127,6 +138,7 @@ def add_residual_boundary_rows(tables: list[dict], worksheets: dict, extra_forms
     worksheets["form8582"].extend(_passive_rental_rows())
     extra_forms["form8582Activities"].extend(_activity_rows())
     extra_forms["eic"].extend(_eic_rows())
+    extra_forms["form6251"].extend(_minimum_tax_rows())
     extra_forms["form7203"].extend(_stock_basis_rows())
     extra_forms["form8615Worksheet"].extend(_child_worksheet_rows())
     extra_forms["form8962"].extend(_premium_credit_rows())

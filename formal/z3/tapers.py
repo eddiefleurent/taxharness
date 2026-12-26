@@ -14,16 +14,14 @@ TAPER_DEFAULTS = {"floorCents": 0, "rounding": "halfUp", "stepMode": "ceil", "ba
 
 def z3_taper_round(num, den, rounding: str):
     if rounding == "halfUp":
-        expr = (2 * num + den) / (2 * den)
-    elif rounding == "floor":
-        expr = num / den
-    elif rounding == "ceil":
-        expr = (num + den - 1) / den
-    elif rounding == "wholeDollar":
-        expr = ((num + 50 * den) / (100 * den)) * 100
-    else:
-        raise CheckError(1, f"unknown taper rounding {rounding}")
-    return If(num <= 0, IntVal(0), expr)
+        return (2 * num + den) / (2 * den)
+    if rounding == "floor":
+        return num / den
+    if rounding == "ceil":
+        return (num + den - 1) / den
+    if rounding == "wholeDollar":
+        return ((num + 50 * den) / (100 * den)) * 100
+    raise CheckError(1, f"unknown taper rounding {rounding}")
 
 
 def taper_linear_model(

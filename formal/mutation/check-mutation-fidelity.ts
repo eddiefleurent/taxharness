@@ -4,8 +4,12 @@ import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertSupportedBun } from "./bun-version.ts";
+import { checkClaims, type ClaimReport, DEFAULT_CLAIM_SEED, reportClaims, scaleBudget } from "./claim-check.ts";
+import { readClaimFinds, writeClaimFinds } from "./claim-finds.ts";
 import { assertLiveEquivalences, EQUIVALENT_MUTANTS } from "./equivalent-mutants.ts";
 import { AST_CHECK_KILL_CEILINGS, checkGlobalKillRatchets } from "./manifest-allowlist.ts";
+import { mergeBase, runMainsJudge, withTree } from "./main-judge.ts";
+import { CLAIM_BUDGET } from "./mutation-limits.ts";
 import {
   ALL_SCANNER_CATEGORIES,
   assertUniqueEquivalenceKeys,
@@ -166,12 +170,40 @@ function writeSummaryIfRequested(summaryOut: string | undefined, summary: Mutati
   writeFileSync(summaryOut, `${JSON.stringify(summary, null, 2)}\n`, "utf8");
 }
 
+async function claimsAddedSince(baseRef: string | undefined): Promise<ReadonlySet<string>> {
+  if (baseRef === undefined) return new Set();
+  const main = await withTree(ROOT, mergeBase(ROOT, baseRef), null, async (dir) => {
+    const module: { EQUIVALENT_MUTANTS: Record<string, string> } = await import(path.join(dir, "formal/mutation/equivalent-mutants.ts"));
+    return module.EQUIVALENT_MUTANTS;
+  });
+  return new Set(Object.keys(EQUIVALENT_MUTANTS).filter((key) => !Object.hasOwn(main, key)));
+}
+
+async function testClaims(claimed: readonly Mutant[], replayPath: string, workers: number): Promise<ClaimReport> {
+  const seed = Number(argValue("--claim-seed") ?? DEFAULT_CLAIM_SEED);
+  if (!Number.isSafeInteger(seed)) throw new Error("--claim-seed requires a whole number");
+  const budget = scaleBudget(CLAIM_BUDGET, Number(argValue("--claim-scale") ?? 1));
+  const started = performance.now();
+  const saved = readClaimFinds(argValue("--claim-finds-in"));
+  const added = await claimsAddedSince(argValue("--changed-from"));
+  const report = reportClaims(await checkClaims(claimed, { root: ROOT, replayPath, workers, budget, seed, saved, added }), seed);
+  for (const error of report.errors) console.log(error);
+  console.log(`${report.summary} (${((performance.now() - started) / 1000).toFixed(1)}s)`);
+  const findsOut = argValue("--claim-finds-out");
+  if (findsOut !== undefined) writeClaimFinds(path.resolve(findsOut), report.finds);
+  return report;
+}
+
 async function main(): Promise<number> {
   const started = performance.now();
   const python = argValue("--python") ?? (existsSync(path.join(ROOT, "formal/.venv/bin/python")) ? "formal/.venv/bin/python" : "python3");
   const pythonPath = python.includes("/") && !path.isAbsolute(python) ? path.join(ROOT, python) : python;
   const onlyFilters = argValues("--only");
   const changedFrom = argValue("--changed-from");
+  if (changedFrom !== undefined) {
+    const delegated = await runMainsJudge(ROOT, "formal/mutation/check-mutation-fidelity.ts", changedFrom, process.argv.slice(2));
+    if (delegated !== null) return delegated;
+  }
   const oracleDir = argValue("--oracle-dir") ?? process.env.TAXHARNESS_ORACLE_CAPTURE_DIR;
   const verbose = process.argv.includes("--verbose");
   const cliCategories = parseCategorySelection();
@@ -318,15 +350,21 @@ async function main(): Promise<number> {
         staleEquivalents: stale.length,
       }),
     );
+    const claims = await testClaims(
+      live.filter((m) => equivalentIds.has(m.id)),
+      replayPath,
+      dirs.length,
+    );
     for (const err of globalFloorErrors) console.log(`GLOBAL RATCHET VIOLATION: ${err}`);
     for (const [rel, text] of originals) {
       if (readFileSync(path.join(ROOT, rel), "utf8") !== text) throw new Error(`${rel} changed during the run`);
     }
     console.log(`time: ${((performance.now() - started) / 1000).toFixed(1)}s with ${dirs.length} isolated worker copies; src/ untouched`);
-    if (runReport.survivors > 0 || stale.length > 0 || runReport.ceilingViolations.length > 0 || globalFloorErrors.length > 0) {
+    if (runReport.survivors > 0 || stale.length > 0 || runReport.ceilingViolations.length > 0 || globalFloorErrors.length > 0 || claims.errors.length > 0) {
       console.log(
         `FAIL mutant: ${runReport.survivors} live mutant(s) survived, ${stale.length} stale equivalence entries, ` +
-          `${runReport.ceilingViolations.length} probe ceiling violation(s), ${globalFloorErrors.length} global ratchet violation(s)`,
+          `${runReport.ceilingViolations.length} probe ceiling violation(s), ${globalFloorErrors.length} global ratchet violation(s), ` +
+          `${claims.errors.length} harmless claim problem(s)`,
       );
       return 2;
     }

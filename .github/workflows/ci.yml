@@ -308,6 +308,16 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: PYTHONDONTWRITEBYTECODE=1 python3 -S formal/z3/proof_sync_gate.py --base "origin/$PR_BASE_REF"
 
+      # The nightly sweep tries new inputs on every harmless claim. What it disproves is saved here,
+      # so the next PR fails until the claim is gone.
+      - name: Restore nightly claim finds
+        if: matrix.lane == 'checks'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: formal/.claim-finds
+          key: claim-finds-${{ github.run_id }}
+          restore-keys: claim-finds-
+
       - name: Prepare mutation shard summary path
         if: startsWith(matrix.lane, 'mutation:')
         env:

@@ -35,6 +35,7 @@ export interface Mutant {
   id: string;
   rel: string;
   fn: string;
+  at: number;
   line: number;
   operator: string;
   before: string;
@@ -131,6 +132,7 @@ export function generateMutants(
         id: `${rel}:${line}:${edit.operator}:${edit.before}->${edit.after}`,
         rel,
         fn: scopeName,
+        at: edit.at,
         line,
         operator: edit.operator,
         before: edit.before,

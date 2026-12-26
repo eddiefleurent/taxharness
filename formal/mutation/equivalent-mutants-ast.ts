@@ -94,8 +94,6 @@ export const EQUIVALENT_MUTANTS_AST: Readonly<Record<string, EquivalenceEntry>> 
   [`${S}|compareTieKeys|return a < b ? -1 : a > b ? 1 : 0;|1->2#2`]: sortQuirk(SORT_SIGN),
   [`${S}|allocateCentsByBigIntWeights|.map((weight, index) => ({ index, weight, remainder: (quotas[index] ?? 0n) % totalWeight, key: tieKeys[index] ?? "" }))|quotas[index] ?? 0n->quotas[index]#1`]:
     mathEntry(SAME_LEN_NULLISH),
-  [`${S}|allocateCentsByBigIntWeights|.map((weight, index) => ({ index, weight, remainder: (quotas[index] ?? 0n) % totalWeight, key: tieKeys[index] ?? "" }))|tieKeys[index] ?? ""->tieKeys[index]#1`]:
-    mathEntry(SAME_LEN_NULLISH),
   [`${S}|allocateCentsByBigIntWeights|for (const { index } of order.slice(0, leftover)) units[index] = (units[index] ?? 0n) + 1n;|units[index] ?? 0n->units[index]#1`]:
     mathEntry(SAME_LEN_NULLISH),
 
@@ -195,8 +193,6 @@ export const EQUIVALENT_MUTANTS_AST: Readonly<Record<string, EquivalenceEntry>> 
     mathEntry("when dollars === 4, the next line computes (5 + Math.floor((4 - 5) / 10) * 10 + 5) * 100 = (5 - 10 + 5) * 100 = 0 identically"),
 
   // section-1244.ts
-  [`${S1244}|calculateSection1244|(a.description < b.description ? -1 : a.description > b.description ? 1 : 0) |||1->0#2`]:
-    sortQuirk("chained with || a.index - b.index inside ES2019+ stable sort where a.index > b.index on merge comparisons, so falling through to a.index - b.index > 0 has the same sign as 1"),
 
   // schedule-a.ts
   [`${SCHA}|limitItemizedDeductions|const topBracketStartCents = brackets.at(-2)?.upToCents ?? 0;|brackets.at(-2)?.upToCents ?? 0->brackets.at(-2)?.upToCents#1`]:
@@ -265,8 +261,6 @@ export const EQUIVALENT_MUTANTS_AST: Readonly<Record<string, EquivalenceEntry>> 
     mathEntry("when stack === 1, excludedTaxCents === 0 and partThree.line40 >= 0, so Math.max(0, partThree.line40 - 0) === partThree.line40 identically"),
   ["src/tax/form-6251.ts|evaluateAmtForm1116Baskets|priorCarryforwardCents: allowCarryover ? (basket.priorCarryforwardCents ?? 0) : 0,|basket.priorCarryforwardCents ?? 0->basket.priorCarryforwardCents#1"]:
     mathEntry("calculateForm1116PassiveCredit defaults priorCarryforwardCents with ?? 0 internally, so passing undefined is identical to passing 0"),
-  ["src/tax/form-6251.ts|evaluateAmtForm1116Baskets|const amtPartThreeApplies = ctx.partThree.line38 < ctx.partThree.line39;|<-><=#1"]:
-    mathEntry("every Part III preferential rate (0%/15%/20%/25%) is strictly below the 26% AMT floor, so line38 === line39 only occurs when preferential gain is 0 (qdcg adjustment is a no-op) or TMT is 0 (credit is 0)"),
   ["src/tax/form-6251.ts|evaluateAmtForm1116Baskets|worldwideGrossIncomeCents: Math.max(0, sumSafeCents([basket.worldwideGrossIncomeCents, ctx.amtGrossAddBackCents])),|0->1#1"]:
     mathEntry("calculateForm1116PassiveCredit computes effectiveGrossIncomeCents = Math.max(grossForeignIncomeCents, worldwideGrossIncomeCents) and skips deduction apportionment when grossForeignIncomeCents === 0, so clamping to 1 instead of 0 is identical"),
   ["src/tax/form-6251.ts|evaluateAmtForm1116Baskets|tentativeMinimumTaxCapAppliedCents > 0|>->>=#1"]:
@@ -392,8 +386,6 @@ export const EQUIVALENT_MUTANTS_AST: Readonly<Record<string, EquivalenceEntry>> 
     mathEntry("clamping to 1 instead of 0 only changes a nonpositive base to one cent, which rounds to zero cents at the 0.9 percent additional Medicare rate"),
   ["src/tax/federal-other-taxes.ts|calculateFederalOtherTaxes|additionalMedicareSeTaxCents = math.applyRate(Math.max(0, sumSafeCents([sources.seNetEarningsCents, -remainingThresholdCents])), rate);|0->1#1"]:
     mathEntry("clamping to 1 instead of 0 only changes a nonpositive base to one cent, which rounds to zero cents at the 0.9 percent additional Medicare rate"),
-  ["src/tax/federal-other-taxes.ts|calculateFederalOtherTaxes|...(generalIncome && { generalIncome }),|&&->||#1"]:
-    mathEntry("generalCategoryIncome uses ctx.generalIncome ?? fallback, so an absent property and a present undefined property both fall back identically"),
   ["src/tax/form-8949-allocation.ts|allocateForm8949Lots|const proceedsCents = proceeds[idx] ?? 0;|proceeds[idx] ?? 0->proceeds[idx]#1"]:
     mathEntry("allocateWholeDollarsCents returns a dense array with the same length as the ordered lot rows, so every allocated index is defined"),
   ["src/tax/form-8949-allocation.ts|allocateForm8949Lots|const basisCents = basis[idx] ?? 0;|basis[idx] ?? 0->basis[idx]#1"]:

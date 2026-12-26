@@ -169,7 +169,6 @@ function skipped(
 
 function washReplacement(lot: CapitalLot, lots: readonly CapitalLot[]): boolean {
   const acquired = dayNumber(lot.dateAcquired);
-  if ((lot.washBasisAdjustmentCents ?? 0) > 0) return true;
   if (acquired === undefined) return false;
   const security = washSaleSecurityKey(lot);
   return lots.some((other) => {

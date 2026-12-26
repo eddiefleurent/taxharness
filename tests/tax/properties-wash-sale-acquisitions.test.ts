@@ -67,6 +67,27 @@ describe("Cross-account wash-sale advisory from explicit acquisition events", ()
     });
   });
 
+  it("gives purchases that share an id the same matches as purchases with their own ids", () => {
+    runProperty({
+      name: "shared purchase ids",
+      runs: 200,
+      baseSeed: 0x5a1e_1004,
+      generate: (rng: SeededRng) =>
+        Array.from({ length: rng.int(2, 4) }, (_, index) => ({
+          day: -20 + index * 10,
+          accountId: `B-${index}`,
+          quantity: rng.int(0, 3) === 0 ? undefined : rng.int(1, 12),
+        })),
+      check: (purchases) => {
+        const buy = (id: (index: number) => string): CapitalAcquisition[] =>
+          purchases.map(({ day, ...fields }, index) => acquisition({ ...fields, id: id(index), dateAcquired: isoDay(day) }));
+        const matchesFor = (acquisitions: CapitalAcquisition[]) =>
+          analyzeCrossAccountWashSales([lossLot()], acquisitions).matches.map(({ replacementLotId: _id, ...match }) => match);
+        expect(matchesFor(buy(() => "same"))).toEqual(matchesFor(buy((index) => `buy-${index}`)));
+      },
+    });
+  });
+
   it("applies an exact acquisition replacement as Code W with deferred basis and keeps unquantified ones advisory", () => {
     const w2s = [{ id: "w", owner: "primary" as const, employer: "E", box1WagesCents: 20_000_000, box2FedWithheldCents: 0 }];
     const lots = [lossLot()];
