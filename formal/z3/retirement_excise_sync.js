@@ -6,7 +6,7 @@ import { applyForm5329IraExcessParts, calculateRetirementWithForm5329 } from "..
 const PART_ONE_LINES = [
   "line1EarlyDistributionsCents", "line2ExcludedAmountCents", "line2ExceptionCode", "line3SubjectToTaxCents", "line4AdditionalTaxCents",
   "tenPercentBaseCents", "twentyFivePercentBaseCents", "hasActivity", "disasterDeferredIncomeCents", "disasterDeferredIraIncomeCents",
-  "disasterDistributionCents",
+  "disasterDistributionCents", "disasterLines",
 ];
 const PART_NINE_LINES = [
   "rawShortfallCents", "reasonableCauseWaiverCents", "taxableShortfallCents", "appliedRatePercent", "line52aCents", "line52bCents",

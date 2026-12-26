@@ -126,7 +126,11 @@ function mapOwner8915F(owner: "primary" | "spouse", input: TaxReturnInput, resul
     const formOwner = form.owner === "spouse" ? "spouse" : "primary";
     return formOwner === owner && !form.isRothConversion && form.qualifiedDisasterRecoveryDistribution === true;
   });
-  const activeForms = ownerForms.filter((form) => (partOne.byFormId[form.id]?.excludedCents ?? 0) > 0);
+  const active = ownerForms.flatMap((form, index) => {
+    const line = partOne.disasterLines[index];
+    return line && line.paidCents > 0 ? [{ form, line }] : [];
+  });
+  const activeForms = active.map(({ form }) => form);
   if (activeForms.length === 0) return undefined;
 
   const out = supportingFieldWriter(federal.roundingMode);
@@ -204,16 +208,10 @@ function mapOwner8915F(owner: "primary" | "spouse", input: TaxReturnInput, resul
   let iraDeferredCents = 0;
   let iraForm8606EligibleCents = 0;
   let iraNon8606EligibleCents = 0;
-  let line7Cents = 0;
+  const line7Cents = sumSafeCents(partOne.disasterLines.map((line) => line.excessTaxableCents));
 
-  for (const form of activeForms) {
-    const breakdown = partOne.byFormId[form.id];
-    if (!breakdown) continue;
-    const eligible = breakdown.excludedCents;
-    const paid = breakdown.disasterPaidCents ?? 0;
-    const qualified = breakdown.disasterQualifiedCents ?? 0;
-    const deferred = breakdown.disasterDeferredIncomeCents;
-    line7Cents = sumSafeCents([line7Cents, breakdown.disasterExcessTaxableCents ?? 0]);
+  for (const { form, line } of active) {
+    const { paidCents: paid, qualifiedCents: qualified, qualifiedTaxableCents: eligible, deferredCents: deferred } = line;
     if (!isIraDistribution(form)) {
       nonIraColACents = sumSafeCents([nonIraColACents, paid]);
       nonIraColBCents = sumSafeCents([nonIraColBCents, qualified]);
@@ -253,8 +251,8 @@ function mapOwner8915F(owner: "primary" | "spouse", input: TaxReturnInput, resul
   const iraTotalQualifiedCents = sumSafeCents([tradIraColBCents, rothIraColBCents]);
   const iraTaxableCents = sumSafeCents([iraForm8606EligibleCents, iraNon8606EligibleCents, rothIraTaxableCents]);
   const totalDeferredCents = sumSafeCents([nonIraDeferredCents, iraDeferredCents]);
-  const ownerElectOut = totalDeferredCents === 0;
-  const electOutMismatch = nonIraColBCents > 0 && iraTotalQualifiedCents > 0 && (nonIraDeferredCents === 0) !== (iraDeferredCents === 0);
+  const ownerElectOut = ownerForms.some((form) => form.electOutOfThreeYearDisasterSpread);
+  const electOutMismatch = nonIraTaxableCents > 0 && iraTaxableCents > 0 && (nonIraDeferredCents === 0) !== (iraDeferredCents === 0);
 
   if (nonIraColBCents > 0) {
     const nonIraCurrentYearCents = sumSafeCents([nonIraTaxableCents, -nonIraDeferredCents]);

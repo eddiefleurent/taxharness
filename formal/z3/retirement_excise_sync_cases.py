@@ -147,6 +147,18 @@ def income_rows():
                 entry = {"nondeductibleBasisCents": basis_cents, "priorBasisCents": 0, "yearEndTraditionalIraValueCents": 0, "traditionalIraDistributionsCents": 0, "rothConversionCents": 0}
                 covered = [held("covered", paid, disasterId="p", **DISASTER), again, held("rolled", paid, disasterId="p", rolloverCents=paid, **DISASTER)]
                 rows += [row(covered, form8606=entry, mode=mode, ages=(40, 40)), row(covered[2:] + covered[1:2], form8606=entry, mode=mode, ages=(40, 40))]
+        for code, other in (("1", "S"), ("S", "1"), ("1", "7"), ("7", "1")):
+            pair = [plan("one", 2_000_000, code, **DISASTER), plan("two", 2_000_000, other, **DISASTER)]
+            mixed = [
+                plan("costly", 3_000_000, code, box2aTaxableAmountCents=1_000_000, **DISASTER), plan("small", 500_000, other, **DISASTER),
+                plan("large", 900_000, code, box2aTaxableAmountCents=899_900, **DISASTER), plan("other", 900_000, other, box2aTaxableAmountCents=800_000, disasterId="o", **DISASTER),
+            ]
+            rows += [row(forms, mode=mode, ages=ages) for forms in (pair, mixed, mixed[::-1], mixed[:2], mixed[1:3]) for ages in ((40, 40), (60, 60))]
+        spent = {"box2aTaxableAmountCents": 800_000, "disasterId": "s", **DISASTER}
+        rows += [
+            row([plan("spent", 3_000_000, **spent), *more], mode=mode, ages=(40, 40))
+            for more in ([], [held("more", 400_000, **DISASTER)], [plan("late", 400_000, disasterId="s", **DISASTER)], [held("prior", 500_000, disasterId="q", priorDisasterExclusionUsedCents=2_200_000, **DISASTER)])
+        ]
     small = held("small", 1, **DISASTER, electOutOfThreeYearDisasterSpread=True)
     basis = {"nondeductibleBasisCents": 200_000, "priorBasisCents": 0, "yearEndTraditionalIraValueCents": 1_000_000, "traditionalIraDistributionsCents": 0, "rothConversionCents": 0}
     return [

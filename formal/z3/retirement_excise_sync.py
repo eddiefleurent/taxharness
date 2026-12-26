@@ -17,7 +17,7 @@ NOT_JOINT_WARNING = "SPOUSE_FORM_5329_ON_NON_JOINT_RETURN"
 PART_ONE_LINES = (
     "line1EarlyDistributionsCents", "line2ExcludedAmountCents", "line2ExceptionCode", "line3SubjectToTaxCents", "line4AdditionalTaxCents",
     "tenPercentBaseCents", "twentyFivePercentBaseCents", "hasActivity", "disasterDeferredIncomeCents", "disasterDeferredIraIncomeCents",
-    "disasterDistributionCents",
+    "disasterDistributionCents", "disasterLines",
 )
 TRADITIONAL_LINES = {
     "prior": "line9PriorYearExcessCents", "reductions": ("line10UnusedLimitCents", "line11TaxableDistributionsCents", "line12PriorExcessDistributionsCents"),
