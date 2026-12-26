@@ -15,13 +15,13 @@ export function runForm461(row) {
   const params = paramsFor(row.year, row.status);
   const math = makeLineMath(row.mode);
   const evaluation = calculateForm461(
-    { k1s: row.k1s ?? [] },
+    { k1s: (row.k1s ?? []).map((k1) => ({ nonpassiveIncomeCents: 0, nonpassiveLossCents: 0, section179Cents: 0, ...k1 })) },
     params,
     {
       scheduleCNetProfitCents: schedC,
       scheduleFNetProfitCents: schedF,
       ...(row.omitScheduleEBusiness ? {} : { scheduleEBusinessNetCents: schedEBus }),
-      scheduleECents: schedETot,
+      ...(row.omitScheduleE ? {} : { scheduleECents: schedETot }),
       ...(row.omitCapital ? {} : { capitalCents: cap }),
       ...(row.omitBusinessCapital ? {} : { businessCapitalGainCents: busCap }),
       section475fTraderMtmOrdinaryCents: mtm,
@@ -182,6 +182,7 @@ export function runWorksheetB(row) {
   const { adoptionNonrefundableCreditCents } = individualBreakAmounts({ adoptionCredit });
   return {
     mortgageInterestCreditCents: form8396Eval?.result.creditCents ?? 0,
+    adoptionTaxLimitCents: adoptionCredit?.taxLimitCents ?? null,
     adoptionNonrefundableCreditCents,
     form5695PartICreditCents: form5695PartIEval?.result.creditCents ?? 0,
     childTaxCreditAndOdcCents: dependentCredits.childTaxCreditAndOdcCents,

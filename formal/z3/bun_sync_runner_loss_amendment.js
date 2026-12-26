@@ -115,11 +115,6 @@ export function runLossAmendment(extraForms) {
     return { ...out.result, hasCarryforwardWarning: out.warnings.some((w) => w.code === "NOL_CARRYFORWARD_OUT") };
   });
 
-  if ((extraForms.form8615Worksheet ?? []).length > 0) {
-    if (prorateCents(-100, 50, 100) !== 0) {
-      throw new RangeError("prorateCents negative amountCents expected 0");
-    }
-  }
   const form8615Worksheet = (extraForms.form8615Worksheet ?? []).map((c) => {
     const math = makeLineMath(c.mode);
     if (c.kind === "clamp") return { value: clampCents(c.value, c.lo, c.hi) };

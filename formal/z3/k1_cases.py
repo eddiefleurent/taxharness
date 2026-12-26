@@ -37,6 +37,7 @@ def schedule_k1_cases() -> list[dict]:
         _c("1041", {"ordinary": -100_000, "interest": 40_000, "lt": 200_000}, basis={"begin": 0}, at_risk={"begin": 0}),
         _c("1041", {"rental": 100_000, "amt": 7_000}),
         _c("1120S", {"ordinary": -1_000_000, "material": True}, basis={"begin": 2_000_000}, at_risk={"begin": 200_000, "inc": 100_000, "dec": 50_000}),
+        _c("1065", {"ordinary": 200_000, "qbi": 200_000, "material": True}, basis={"begin": 500_000}, at_risk={"begin": 300_000, "priorNonded": 150_000}),
         _c("1120S", {"ordinary": -1_000_000, "lt": 100_000, "material": True}, basis={"begin": 2_000_000}, at_risk={"begin": 0, "priorNonded": 150_000}),
         _c("1120S", {"ordinary": 600_000, "material": True}, basis={"begin": 0}, at_risk={"begin": 0, "priorNonded": 150_000}),
         _c("1120S", {"ordinary": -100_000}, basis={"begin": 500_000}, at_risk={"begin": 100_000, "dec": 300_000, "priorAllowed": 150_000}),

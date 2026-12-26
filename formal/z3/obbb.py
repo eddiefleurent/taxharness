@@ -75,6 +75,7 @@ def obbb_model(
     use_ceil: bool = True,
     enforce_mfs_excl: bool = True,
     enforce_charity_gate: bool = True,
+    enforce_agi_limit: bool = True,
     territory_addback=IntVal(0),
     puerto_rico=IntVal(0),
     form_4563=IntVal(0),
@@ -121,7 +122,9 @@ def obbb_model(
         senior_ded = IntVal(0)
     auto_ded = _obbb_step_phaseout_z3(auto_l, magi, a_ok, a_max, a_at, a_step, a_drop, use_ceil=use_ceil)
     if enforce_charity_gate:
-        charity_ded = If(And(is_standard, BoolVal(c_cap > 0)), _min2(charity_l, c_cap), 0)
+        agi_limit = _round_nonneg(_max0(agi) * 3, 5, mode)
+        limited = _min2(charity_l, agi_limit) if enforce_agi_limit else charity_l
+        charity_ded = If(And(is_standard, BoolVal(c_cap > 0)), _min2(limited, c_cap), 0)
     else:
         charity_ded = _min2(charity_l, 200_000 if status == "mfj" else 100_000)
     total = tips_ded + ot_ded + senior_ded + auto_ded + charity_ded
@@ -222,12 +225,14 @@ def prove_obbb_deductions(prove, expect_counterexample) -> None:
                     ("nonItemizerCharitableDeductionCents", c_cap),
                 )
                 for key, cap_limit in component_caps:
+                    charitable = key == "nonItemizerCharitableDeductionCents"
                     prove(
                         f"obbb {mode} {year} {status} {key} bounds and AGI monotonicity",
                         [domain, Not(And(
                             live[key] >= 0,
                             live[key] <= cap_limit,
-                            step[key] <= live[key],
+                            step[key] >= live[key] if charitable else step[key] <= live[key],
+                            Implies(agi <= 0, live[key] == 0) if charitable else BoolVal(True),
                         ))],
                     )
                 live_sum = sum(live[key] for key, _ in component_caps)
@@ -259,6 +264,11 @@ def prove_obbb_deductions(prove, expect_counterexample) -> None:
     expect_counterexample(
         "obbb allowing non-itemizer charitable deduction in 2025 or for itemizers",
         [domain, Not(bad_charity["nonItemizerCharitableDeductionCents"] == 0)],
+    )
+    no_agi_limit = obbb_model(tips, ot, p65, s65, auto_loan, charity, agi, is_std, 2026, "single", "cents", enforce_agi_limit=False)
+    expect_counterexample(
+        "obbb charitable deduction above 60 percent of AGI",
+        [domain, agi >= 0, 5 * no_agi_limit["nonItemizerCharitableDeductionCents"] > 3 * agi + 5],
     )
     terr = Ints("terrObbb")[0]
     with_terr = obbb_model(tips, ot, p65, s65, auto_loan, charity, agi, is_std, 2026, "single", "cents", territory_addback=terr)

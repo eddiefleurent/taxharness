@@ -40,6 +40,11 @@ def disability_earned_income_2_model(
     return {"e0": e0, "e1": e1, "total": e0 + e1}
 
 
+def review_includes_spouse(year_known, status_known, joint):
+    """A draft return without a year or a filing status keeps the spouse's pension in the review."""
+    return Or(Not(year_known), Not(status_known), joint)
+
+
 def disability_review_model(
     includes_spouse_wages,
     is_spouse,
@@ -73,19 +78,20 @@ def disability_retirement_expected(case: dict) -> dict:
         m = disability_earned_income_2_model(
             BoolVal(rows[0]["disability"]),
             BoolVal(rows[0]["isIra"]),
-            BoolVal(rows[0]["owner"] == "spouse"),
+            BoolVal(rows[0].get("owner") == "spouse"),
             IntVal(rows[0]["taxableCents"]),
             BoolVal(rows[1]["disability"]),
             BoolVal(rows[1]["isIra"]),
-            BoolVal(rows[1]["owner"] == "spouse"),
+            BoolVal(rows[1].get("owner") == "spouse"),
             IntVal(rows[1]["taxableCents"]),
             BoolVal(case["includesSpouseWages"]),
             case.get("filterOwner"),
             case["mode"],
         )
         return {"earnedCents": concrete_values(m)["total"]}
+    known = (BoolVal(not case.get(key)) for key in ("yearUnknown", "statusUnknown"))
     flagged = disability_review_model(
-        BoolVal(case["includesSpouseWages"]),
+        review_includes_spouse(*known, BoolVal(case["includesSpouseWages"])),
         BoolVal(case["owner"] == "spouse"),
         BoolVal(case["iraSepSimple"]),
         BoolVal(case["isRothConversion"]),
@@ -154,6 +160,16 @@ def prove_disability_retirement(prove, expect_counterexample) -> None:
             ),
         ],
     )
+
+    year_known, status_known, joint = Bool("drYearKnown"), Bool("drStatusKnown"), Bool("drJoint")
+    includes = review_includes_spouse(year_known, status_known, joint)
+    draft = disability_review_model(includes, is_sp, is_ira_s, is_roth, starts_s, undef_flag, starts_3, gross)
+    whole = disability_review_model(BoolVal(True), is_sp, is_ira_s, is_roth, starts_s, undef_flag, starts_3, gross)
+    prove("disability retirement review keeps a spouse row while the return draft is incomplete",
+          [domain, Not(And(Implies(Not(And(year_known, status_known)), draft == whole), Implies(joint, draft == whole)))])
+    by_status = disability_review_model(joint, is_sp, is_ira_s, is_roth, starts_s, undef_flag, starts_3, gross)
+    expect_counterexample("disability retirement review that drops a spouse row from an incomplete draft",
+                          [domain, Not(status_known), draft, Not(by_status)])
 
     mut_flag = disability_earned_income_2_model(
         d0, ira0, sp0, tax0, d1, ira1, sp1, tax1, inc_sp, None, "cents", gate_disability=False

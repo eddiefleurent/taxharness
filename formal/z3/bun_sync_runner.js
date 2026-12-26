@@ -3,11 +3,10 @@ import { linearPhaseoutCents, steppedPhaseoutCents, ratioPhaseoutCents } from ".
 import { taxTableBandMidpointCents, computePrintedTariffTaxCents } from "./src/tax/core/printed-tariff.ts";
 import { miscOwner, taxParamsFor } from "./src/tax/core/params.ts";
 import { calculateQbiDeduction } from "./src/tax/form-8995a.ts";
-import { allocateCentsByBigIntWeights } from "./src/tax/qbi-shared-deductions.ts";
 import { makeLineMath } from "./src/tax/core/line-math.ts";
 import { applyCapitalLossCarryforward } from "./src/tax/schedule-d.ts";
 import { calculateScheduleA } from "./src/tax/schedule-a.ts";
-import { form8582ExclusionAddBackCents, limitPassiveRentalLoss } from "./src/tax/form-8582.ts";
+import { limitPassiveRentalLoss } from "./src/tax/form-8582.ts";
 import { calculateHsaDeduction } from "./src/tax/core/form-8889.ts";
 import { calculateDependentCredits } from "./src/tax/dependent-credits.ts";
 import { calculateSelfEmploymentTax, form1099MiscOtherIncomeCents, form1099MiscSeCents } from "./src/tax/core/self-employment.ts";
@@ -41,27 +40,6 @@ const qdcg = input.qdcg.map((c) => calculateQdcgTax(c.ti, c.ncg, taxParamsFor(c.
 const scheduleDWorksheet = (input.scheduleDWorksheet ?? []).map((c) =>
   calculateScheduleDTaxWorksheet(c.ti, c.ncg, c.s1250, taxParamsFor(c.year, c.status), c.mode, c.rate28, c.line10Cap),
 );
-if (input.qbi.length > 0) {
-  const math = makeLineMath("cents");
-  const params = taxParamsFor(2025, "single");
-  const baseQbi = { taxableIncomeBeforeQbiCents: 40_000_000, netCapitalGainCents: 0, scheduleCNetProfitCents: 20_000_000, deductibleHalfSeTaxCents: 0, section199aDividendsCents: 0 };
-  const fromExtractedWages = calculateQbiDeduction({ priorQbiLossCarryforwardCents: 0, priorQbiSstbLossCarryforwardCents: 0, qbiIsSstb: false, qbiMaterialParticipation: false, qbiW2WagesCents: 0, qbiUbiaCents: 0 }, params, { ...baseQbi, extractedW2WagesCents: 1_000_000 }, math);
-  if (fromExtractedWages.qbiDeductionCents !== 500_000) {
-    throw new RangeError(`QBI extractedW2WagesCents fallback expected 500000, got ${fromExtractedWages.qbiDeductionCents}`);
-  }
-  const fromExtractedUbia = calculateQbiDeduction({ priorQbiLossCarryforwardCents: 0, priorQbiSstbLossCarryforwardCents: 0, qbiIsSstb: false, qbiMaterialParticipation: false, qbiW2WagesCents: 0, qbiUbiaCents: 0 }, params, { ...baseQbi, extractedUbiaCents: 4_000_000 }, math);
-  if (fromExtractedUbia.qbiDeductionCents !== 100_000) {
-    throw new RangeError(`QBI extractedUbiaCents fallback expected 100000, got ${fromExtractedUbia.qbiDeductionCents}`);
-  }
-  const explicitOneWage = calculateQbiDeduction({ priorQbiLossCarryforwardCents: 0, priorQbiSstbLossCarryforwardCents: 0, qbiIsSstb: false, qbiMaterialParticipation: false, qbiW2WagesCents: 1, qbiUbiaCents: 0 }, params, { ...baseQbi, extractedW2WagesCents: 1_000_000 }, math);
-  if (explicitOneWage.qbiDeductionCents !== 1) {
-    throw new RangeError(`QBI explicit 1-cent W2 wages expected 1, got ${explicitOneWage.qbiDeductionCents}`);
-  }
-  const explicitOneUbia = calculateQbiDeduction({ priorQbiLossCarryforwardCents: 0, priorQbiSstbLossCarryforwardCents: 0, qbiIsSstb: false, qbiMaterialParticipation: false, qbiW2WagesCents: 0, qbiUbiaCents: 1 }, params, { ...baseQbi, extractedUbiaCents: 4_000_000 }, math);
-  if (explicitOneUbia.qbiDeductionCents !== 0) {
-    throw new RangeError(`QBI explicit 1-cent UBIA expected 0, got ${explicitOneUbia.qbiDeductionCents}`);
-  }
-}
 const qbi = input.qbi.map((c) => {
   const math = makeLineMath(c.mode);
   return calculateQbiDeduction(
@@ -80,6 +58,10 @@ const qbi = input.qbi.map((c) => {
       netCapitalGainCents: c.gain,
       scheduleCNetProfitCents: c.scheduleC,
       deductibleHalfSeTaxCents: c.halfSe,
+      seRetirementDeductionCents: c.seRetirement,
+      seHealthInsuranceDeductionCents: c.seHealth,
+      extractedW2WagesCents: c.extractedWages,
+      extractedUbiaCents: c.extractedUbia,
       section199aDividendsCents: c.reit,
     },
     math,
@@ -118,28 +100,6 @@ const scheduleA = input.worksheets.scheduleA.map((c) =>
     c.gamblingWinningsCents ?? 0,
   ),
 );
-if (input.worksheets.form8582.length > 0) {
-  const math = makeLineMath("cents");
-  const addBackChecks = [
-    [{ scheduleA: { foreignEarnedIncomeExclusionCents: 100 } }, 0],
-    [{ scheduleA: { foreignHousingExclusionCents: 100 } }, 0],
-    [{ scheduleA: { foreignHousingDeductionCents: 100 } }, 0],
-    [{ scheduleA: { possessionIncomeExclusionCents: 100 } }, 0],
-    [{ form8582MagiAdjustments: { foreignEarnedIncomeExclusionCents: 100 } }, 0],
-    [{ form8582MagiAdjustments: { foreignHousingExclusionCents: 100 } }, 0],
-    [{ form8582MagiAdjustments: { foreignHousingDeductionCents: 100 } }, 0],
-    [{ form8582MagiAdjustments: { possessionIncomeExclusionCents: 100 } }, 0],
-    [{ iraDeduction: { excludedSavingsBondInterestCents: 400, excludedEmployerAdoptionBenefitsCents: 700 }, form8582MagiAdjustments: { excludedSavingsBondInterestCents: 150, excludedEmployerAdoptionBenefitsCents: 200 } }, 1100],
-    [{ form8815: { excludedEmployerAdoptionBenefitsCents: 900 }, iraDeduction: { excludedSavingsBondInterestCents: 250 }, form8582MagiAdjustments: { otherMagiAddBackCents: 50 } }, 1200],
-    [{ form8815: { totalProceedsCents: 500, interestRedeemedCents: 200, qualifiedHigherEducationExpensesCents: 500, excludedEmployerAdoptionBenefitsCents: 300 }, iraDeduction: { excludedSavingsBondInterestCents: 200 }, form8582MagiAdjustments: { excludedSavingsBondInterestCents: 150, otherMagiAddBackCents: 50 } }, 350],
-  ];
-  for (const [inp, expected] of addBackChecks) {
-    const got = form8582ExclusionAddBackCents(inp, math);
-    if (got !== expected) {
-      throw new RangeError(`form8582ExclusionAddBackCents expected ${expected}, got ${got}`);
-    }
-  }
-}
 const form8582 = input.worksheets.form8582.map((c) => {
   const filing = taxInput(c, {
     scheduleEOrdinaryIncomeCents: c.rentalRaw,
@@ -159,7 +119,7 @@ const form8582 = input.worksheets.form8582.map((c) => {
     makeLineMath(c.mode),
     c.additionalRental,
     c.royalties,
-    c.halfSe ?? 0,
+    c.halfSe,
   );
   return rest;
 });
@@ -442,86 +402,6 @@ const form2441 = input.extraForms.form2441.map((c) => {
     makeLineMath(c.mode),
   ).result ?? null;
 });
-if (input.extraForms.obbb.length > 0) {
-  const math = makeLineMath("cents");
-  const p25s = taxParamsFor(2025, "single");
-  const p25mfs = taxParamsFor(2025, "mfs");
-  const p25mfj = taxParamsFor(2025, "mfj");
-  const p26s = taxParamsFor(2026, "single");
-  const noObbbAge65 = calculateObbbDeductions(taxInput({ year: 2025, status: "single", mode: "cents" }, { primaryAge: 65 }), p25s, 5_000_000, "standard", math);
-  if (!noObbbAge65.result || noObbbAge65.result.seniorDeductionCents !== 600_000 || noObbbAge65.result.tipsDeductionCents !== 0 || noObbbAge65.result.overtimeDeductionCents !== 0 || noObbbAge65.result.autoLoanInterestDeductionCents !== 0) {
-    throw new RangeError(`OBBB age 65 without obbb object failed: ${JSON.stringify(noObbbAge65.result)}`);
-  }
-  const noObbbAge64 = calculateObbbDeductions(taxInput({ year: 2025, status: "single", mode: "cents" }, { primaryAge: 64 }), p25s, 5_000_000, "standard", math);
-  if (noObbbAge64.result !== undefined) {
-    throw new RangeError("OBBB age 64 without obbb object expected undefined");
-  }
-  const noObbbChar26 = calculateObbbDeductions(taxInput({ year: 2026, status: "single", mode: "cents" }, { scheduleA: { charitableCashCents: 10_000 } }), p26s, 5_000_000, "standard", math);
-  if (noObbbChar26.result?.nonItemizerCharitableDeductionCents !== 10_000) {
-    throw new RangeError(`OBBB 2026 scheduleA charity expected 10000, got ${noObbbChar26.result?.nonItemizerCharitableDeductionCents}`);
-  }
-  const noObbbChar25 = calculateObbbDeductions(taxInput({ year: 2025, status: "single", mode: "cents" }, { scheduleA: { charitableCashCents: 10_000 } }), p25s, 5_000_000, "standard", math);
-  if (noObbbChar25.result !== undefined) {
-    throw new RangeError("OBBB 2025 scheduleA charity without obbb expected undefined");
-  }
-  const k1Char26 = calculateObbbDeductions(taxInput({ year: 2026, status: "single", mode: "cents" }, {}), p26s, 5_000_000, "standard", math, 1);
-  if (k1Char26.result?.nonItemizerCharitableDeductionCents !== 1) {
-    throw new RangeError(`OBBB 2026 unmerged K-1 charity expected 1, got ${k1Char26.result?.nonItemizerCharitableDeductionCents}`);
-  }
-  if (calculateObbbDeductions(taxInput({ year: 2026, status: "single", mode: "cents" }, {}), p26s, 5_000_000, "standard", math).result !== undefined) {
-    throw new RangeError("OBBB 2026 without charity or obbb expected undefined");
-  }
-  const oneTip = calculateObbbDeductions(taxInput({ year: 2025, status: "single", mode: "cents" }, { obbbDeductions: { qualifiedTipsCents: 1 } }), p25s, 5_000_000, "standard", math);
-  if (oneTip.result?.tipsDeductionCents !== 1) {
-    throw new RangeError(`OBBB 1-cent tip expected 1, got ${oneTip.result?.tipsDeductionCents}`);
-  }
-  const autoCeil = calculateObbbDeductions(taxInput({ year: 2025, status: "single", mode: "cents" }, { obbbDeductions: { qualifiedAutoLoanInterestCents: 1_000_000 } }), p25s, 10_000_001, "standard", math);
-  if (autoCeil.result?.autoLoanInterestDeductionCents !== 980_000) {
-    throw new RangeError(`OBBB auto ceil at start+1 expected 980000, got ${autoCeil.result?.autoLoanInterestDeductionCents}`);
-  }
-  const mfjOneSenior = calculateObbbDeductions(taxInput({ year: 2025, status: "mfj", mode: "cents" }, { primaryAge: 65, spouseAge: 40 }), p25mfj, 5_000_000, "standard", math);
-  if (mfjOneSenior.result?.seniorDeductionCents !== 600_000) {
-    throw new RangeError(`OBBB MFJ 1 senior expected 600000, got ${mfjOneSenior.result?.seniorDeductionCents}`);
-  }
-  const charAgiZero = calculateObbbDeductions(taxInput({ year: 2026, status: "single", mode: "cents" }, { obbbDeductions: { nonItemizerCharitableCashCents: 10_000 } }), p26s, 0, "standard", math);
-  if (charAgiZero.result?.nonItemizerCharitableDeductionCents !== 0) {
-    throw new RangeError(`OBBB 2026 charity agi=0 expected 0, got ${charAgiZero.result?.nonItemizerCharitableDeductionCents}`);
-  }
-  const charAgi1000 = calculateObbbDeductions(taxInput({ year: 2026, status: "single", mode: "cents" }, { obbbDeductions: { nonItemizerCharitableCashCents: 10_000 } }), p26s, 1_000, "standard", math);
-  if (charAgi1000.result?.nonItemizerCharitableDeductionCents !== 600) {
-    throw new RangeError(`OBBB 2026 charity agi=1000 expected 600, got ${charAgi1000.result?.nonItemizerCharitableDeductionCents}`);
-  }
-  const charZero26 = calculateObbbDeductions(taxInput({ year: 2026, status: "single", mode: "cents" }, { obbbDeductions: { nonItemizerCharitableCashCents: 0 } }), p26s, 5_000_000, "standard", math);
-  if (charZero26.result?.nonItemizerCharitableDeductionCents !== 0) {
-    throw new RangeError(`OBBB 2026 charity=0 expected 0, got ${charZero26.result?.nonItemizerCharitableDeductionCents}`);
-  }
-  const hasMfsWarn = (res) => res.warnings.some((w) => w.code === "OBBB_MFS_INELIGIBLE");
-  if (!hasMfsWarn(calculateObbbDeductions(taxInput({ year: 2025, status: "mfs", mode: "cents" }, { obbbDeductions: { qualifiedTipsCents: 1 } }), p25mfs, 5_000_000, "standard", math))) {
-    throw new RangeError("OBBB MFS tips=1 expected warning");
-  }
-  if (!hasMfsWarn(calculateObbbDeductions(taxInput({ year: 2025, status: "mfs", mode: "cents" }, { obbbDeductions: { qualifiedOvertimeCents: 1 } }), p25mfs, 5_000_000, "standard", math))) {
-    throw new RangeError("OBBB MFS overtime=1 expected warning");
-  }
-  if (!hasMfsWarn(calculateObbbDeductions(taxInput({ year: 2025, status: "mfs", mode: "cents" }, { primaryAge: 65, obbbDeductions: {} }), p25mfs, 5_000_000, "standard", math))) {
-    throw new RangeError("OBBB MFS age=65 expected warning");
-  }
-  if (hasMfsWarn(calculateObbbDeductions(taxInput({ year: 2025, status: "mfs", mode: "cents" }, { primaryAge: 64, obbbDeductions: {} }), p25mfs, 5_000_000, "standard", math))) {
-    throw new RangeError("OBBB MFS age=64 with zero tips/ot unexpected warning");
-  }
-  if (hasMfsWarn(calculateObbbDeductions(taxInput({ year: 2025, status: "single", mode: "cents" }, { primaryAge: 65, obbbDeductions: { qualifiedTipsCents: 100, qualifiedOvertimeCents: 100 } }), p25s, 5_000_000, "standard", math))) {
-    throw new RangeError("OBBB single unexpected MFS warning");
-  }
-  const splitOnly = calculateObbbDeductions(
-    taxInput({ year: 2025, status: "mfj", mode: "cents" }, { obbbDeductions: { primaryQualifiedOvertimeCents: 400_000, spouseQualifiedOvertimeCents: 300_000 } }),
-    p25mfj,
-    5_000_000,
-    "standard",
-    math,
-  );
-  if (splitOnly.result?.overtimeDeductionCents !== 700_000) {
-    throw new RangeError(`OBBB mfj split overtime expected 700000, got ${splitOnly.result?.overtimeDeductionCents}`);
-  }
-}
 const obbb = input.extraForms.obbb.map((c) => {
   const filing = taxInput(c, {
     obbbDeductions: {
@@ -536,20 +416,6 @@ const obbb = input.extraForms.obbb.map((c) => {
   });
   return calculateObbbDeductions(filing, taxParamsFor(c.year, c.status), c.agi, c.deductionUsed, makeLineMath(c.mode)).result;
 });
-if (input.extraForms.qbiMulti.length > 0) {
-  const zeroWeight = allocateCentsByBigIntWeights(1, [0]);
-  if (zeroWeight.length !== 1 || zeroWeight[0] !== 0) {
-    throw new RangeError(`allocateCentsByBigIntWeights(1, [0]) expected [0], got ${JSON.stringify(zeroWeight)}`);
-  }
-  const unitFallback = allocateCentsByBigIntWeights(1, [1], 100);
-  if (unitFallback.length !== 1 || unitFallback[0] !== 1) {
-    throw new RangeError(`allocateCentsByBigIntWeights(1, [1], 100) expected [1], got ${JSON.stringify(unitFallback)}`);
-  }
-  const tieIndexOrder = allocateCentsByBigIntWeights(1, [1, 1], 1, ["same", "same"]);
-  if (tieIndexOrder[0] !== 1 || tieIndexOrder[1] !== 0) {
-    throw new RangeError(`allocateCentsByBigIntWeights tie-index expected [1,0], got ${JSON.stringify(tieIndexOrder)}`);
-  }
-}
 const qbiMulti = input.extraForms.qbiMulti.map((c) => {
   const filing = taxInput(c, {
     priorQbiLossCarryforwardCents: c.prior,

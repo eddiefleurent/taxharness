@@ -38,7 +38,27 @@ export const CORE_FEDERAL_SYNC_TARGETS = [
   "src/tax/statutory-exclusions.ts",
 ] as const;
 
+export const LINE_ITEM_FLOW_TARGETS = [
+  "src/tax/dependent-credits-special.ts",
+  "src/tax/form-4952.ts",
+  "src/tax/form-8396.ts",
+  "src/tax/k1-self-employment.ts",
+  "src/tax/obbb-deductions.ts",
+  "src/tax/pre-nol-deductions.ts",
+  "src/tax/qbi-shared-deductions.ts",
+] as const;
+
+export const FILER_FACTS_TARGETS = [
+  "src/tax/form-4952.ts",
+  "src/tax/form-8582.ts",
+  "src/tax/obbb-deductions.ts",
+  "src/tax/schedule-k1-routing.ts",
+  "src/tax/schedule-r.ts",
+] as const;
+
 export const CREDITS_FORMS_SYNC_TARGETS = [
+  "src/tax/core/form-8962.ts",
+  ...new Set([...LINE_ITEM_FLOW_TARGETS, ...FILER_FACTS_TARGETS]),
   "src/tax/form-1099q.ts",
   "src/tax/form-4137-8919.ts",
   "src/tax/form-8815.ts",
@@ -191,6 +211,7 @@ export const RECONCILER_TARGETS = [
   "src/tax/form-8949-allocation.ts",
   "src/tax/form-8949-boxes.ts",
   ...K1_TARGETS,
+  "src/tax/non-joint-spouse-guards.ts",
   "src/tax/pass-through-gains.ts",
   "src/tax/prior-packet-rollover.ts",
   "src/tax/section-904j.ts",

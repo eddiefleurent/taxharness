@@ -40,6 +40,14 @@ def qbi_boundary_cases(tables: list[dict]) -> list[dict]:
                 {"taxable": 1_000_000, "scheduleC": 100_000, "prior": 100, "priorSstb": 0},
                 {"taxable": 1_000_000, "scheduleC": 100_000, "prior": 0, "priorSstb": 100},
                 {"taxable": 1_000_000_000_000, "scheduleC": 1_000_000_000_000},
+                {"taxable": thr + ph + 100, "scheduleC": 20_000_000, "extractedWages": 1_000_000},
+                {"taxable": thr + ph + 100, "scheduleC": 20_000_000, "extractedUbia": 4_000_000},
+                {"taxable": thr + ph + 100, "scheduleC": 20_000_000, "wages": 100, "extractedWages": 1_000_000},
+                {"taxable": thr + ph + 100, "scheduleC": 20_000_000, "wages": 1, "extractedWages": 1_000_000},
+                {"taxable": thr + ph + 100, "scheduleC": 20_000_000, "ubia": 1, "extractedUbia": 4_000_000},
+                {"taxable": 5_000_000, "scheduleC": 2_000_000, "seRetirement": 200_000},
+                {"taxable": 5_000_000, "scheduleC": 2_000_000, "halfSe": 50_000, "seHealth": 100_000},
+                {"taxable": 5_000_000, "scheduleC": 100_000, "seRetirement": 80_050, "seHealth": 70_050},
             ):
                 rows.append({**base, **spec})
     return rows
@@ -47,6 +55,10 @@ def qbi_boundary_cases(tables: list[dict]) -> list[dict]:
 
 def _trade(qbi: int, **fields) -> dict:
     return {"qbiCents": qbi, "w2WagesCents": 0, "ubiaCents": 0, "isSstb": False, "materialParticipation": True, **fields}
+
+
+def _group(*ids: str) -> list[dict]:
+    return [_trade(1_000 * (index + 1), id=trade_id) for index, trade_id in enumerate(ids)]
 
 
 def qbi_multi_boundary_cases(tables: list[dict]) -> list[dict]:
@@ -77,6 +89,12 @@ def qbi_multi_boundary_cases(tables: list[dict]) -> list[dict]:
                 {"taxable": 1_000_000, "prior": 2, "trades": [_trade(1_000) for _ in range(3)]},
                 {"taxable": thr + 1, "trades": [_trade(15_000_000, isSstb=True), _trade(1_000_000)]},
                 {"taxable": 1_000_000_000_000, "trades": [_trade(1_000_000_000_000)]},
+                {"taxable": 1_000_000, "trades": [_trade(100_000), _trade(-400_000)]},
+                {"taxable": 1_000_000, "trades": _group("a", "b", "c", "d"), "aggregations": [{"tradeIds": ["a", "b"]}, {"tradeIds": ["c", "d"]}]},
+                {"taxable": 1_000_000, "trades": _group("a", "b"), "aggregations": [{"name": "Shops", "tradeIds": ["a", "b"]}]},
+                {"taxable": 1_000_000, "trades": _group("a", "b"), "aggregations": [{"id": "g", "name": "Shops", "tradeIds": ["a", "b"]}]},
+                {"taxable": 1_000_000, "trades": _group("a", "b"), "aggregations": [{"id": "g", "tradeIds": ["a", "b", "gone"]}]},
+                {"taxable": 1_000_000, "trades": _group("a", "b"), "aggregations": [{"id": "g", "tradeIds": ["a", "a"]}]},
             ):
                 rows.append({**base, **spec})
     return rows

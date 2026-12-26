@@ -36,7 +36,12 @@ def _min_many(items):
     return acc
 
 
-def _form_461_model(values, year: int, status: str, mode: str, mutant: str | None = None):
+def k1_nonpassive_net(income, loss, section179, mode: str, *, ignore_section179: bool = False):
+    income, loss, section179 = (_line_nonneg(value, mode) for value in (income, loss, section179))
+    return income - loss - (0 if ignore_section179 else section179)
+
+
+def _form_461_model(values, year: int, status: str, mode: str, mutant: str | None = None, k1_net=IntVal(0)):
     sched_c, sched_f, sched_e_bus, sched_e_tot, cap, bus_cap, mtm, f4797, pre_nol, post_nol = values
     threshold = IntVal(FORM_461_THRESHOLDS[year][status])
     includes_spouse = status == "mfj"
@@ -104,8 +109,8 @@ def _form_461_model(values, year: int, status: str, mode: str, mutant: str | Non
         "thresholdCents": threshold,
         "scheduleCNetProfitCents": c_line,
         "scheduleFNetProfitCents": f_line,
-        "scheduleENonpassiveK1Cents": IntVal(0),
-        "scheduleERentalAndPassiveCents": e_bus,
+        "scheduleENonpassiveK1Cents": k1_net,
+        "scheduleERentalAndPassiveCents": e_bus - k1_net,
         "scheduleEBusinessNetCents": e_bus,
         "section475fTraderMtmOrdinaryCents": mtm_line,
         "traderMtmOrdinaryCents": mtm_line,
@@ -178,7 +183,7 @@ def _worksheet_b_model(values, mutant: str | None = None):
     limit_8396 = _max0(tax_avail - reserved)
     if mutant == "swap_8396_8839_order":
         c_8839 = _min2(f8839_avail, limit_8396)
-        limit_after_8839 = _max0(limit_8396 - c_8839)
+        limit_8839, limit_after_8839 = limit_8396, _max0(limit_8396 - c_8839)
         c_8396 = _min2(f8396_avail, limit_after_8839)
         limit_5695 = _max0(limit_after_8839 - c_8396)
     else:
@@ -197,6 +202,7 @@ def _worksheet_b_model(values, mutant: str | None = None):
     fields = {
         "reservedNonrefundableTaxCents": reserved,
         "mortgageInterestCreditCents": c_8396,
+        "adoptionTaxLimitCents": limit_8839,
         "adoptionNonrefundableCreditCents": c_8839,
         "form5695PartICreditCents": c_5695,
         "line13TaxLimitCents": line13,
@@ -273,6 +279,11 @@ def _prove_form_461() -> None:
     ):
         _, broken = _form_461_model(xs, year, status, "cents", mutant=mutant)
         expect_counterexample(f"Form461 mutant {mutant}", [*domain, Not(broken)])
+    k1 = income, loss, section179 = Ints("f461_k1_income f461_k1_loss f461_k1_179")
+    net = k1_nonpassive_net(*k1, "cents")
+    positive = [value > 0 for value in k1]
+    prove("Form461 nonpassive K-1 section 179 lowers Schedule E income in full", [*positive, net + loss + section179 != income])
+    expect_counterexample("Form461 K-1 net without section 179", [*positive, k1_nonpassive_net(*k1, "cents", ignore_section179=True) > net])
 
 
 def _prove_qbi_hamilton() -> None:

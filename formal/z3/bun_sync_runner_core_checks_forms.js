@@ -1,9 +1,7 @@
 import { calculateForm2441, computeForm2441RatePercent } from "../../src/tax/core/form-2441.ts";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
-import { disabilityPensionEarnedIncomeCents, disabilityPensionReview } from "../../src/tax/disability-retirement.ts";
 import { basketVintages } from "../../src/tax/form-1116-vintages.ts";
 import { form8949Box } from "../../src/tax/form-8949-boxes.ts";
-import { nonJointSpouseWarnings } from "../../src/tax/non-joint-spouse-guards.ts";
 import { expectEq } from "./bun_sync_runner_core_checks_helpers.js";
 
 export function runCoreFormChecks(input, { math, p2025s, p2025mfj, p2025mfs }) {
@@ -213,56 +211,6 @@ export function runCoreFormChecks(input, { math, p2025s, p2025mfj, p2025mfs }) {
     expectEq(f2441ZeroTax.result.creditCents, 0, "f2441 zero tax limit -> 0 credit");
   }
 
-  // disability-retirement.ts
-  if ((input.extraForms?.disabilityRetirement?.length ?? 0) > 0) {
-    expectEq(
-      disabilityPensionReview({
-        taxYear: 2025,
-        filingStatus: "single",
-        form1099Rs: [{ id: "r1", payer: "P", owner: "spouse", box1GrossDistributionCents: 100, box7DistributionCode: "3" }],
-      }),
-      undefined,
-      "disabilityReview single ignores spouse",
-    );
-    expectEq(
-      disabilityPensionReview({
-        taxYear: 2025,
-        filingStatus: "mfj",
-        qualifyingSurvivingSpouse: true,
-        form1099Rs: [{ id: "r1", payer: "P", owner: "spouse", box1GrossDistributionCents: 100, box7DistributionCode: "3" }],
-      }),
-      undefined,
-      "disabilityReview QSS ignores spouse",
-    );
-    expectEq(
-      disabilityPensionReview({
-        taxYear: 2025,
-        filingStatus: "single",
-        form1099Rs: [{ id: "r1", payer: "P", owner: "primary", box1GrossDistributionCents: 0, box7DistributionCode: "3" }],
-      }),
-      undefined,
-      "disabilityReview 0 gross no warning",
-    );
-    expectEq(
-      disabilityPensionReview({
-        taxYear: 2025,
-        filingStatus: "single",
-        form1099Rs: [{ id: "r1", payer: "P", owner: "primary", box1GrossDistributionCents: 1, box7DistributionCode: "3" }],
-      })?.code,
-      "DISABILITY_PENSION_REVIEW",
-      "disabilityReview 1-cent gross warns",
-    );
-    expectEq(
-      disabilityPensionEarnedIncomeCents(
-        { form1099Rs: [{ id: "r1", payer: "P", owner: "primary", box1GrossDistributionCents: 100, box2aTaxableAmountCents: 100, box7DistributionCode: "3", disabilityBeforeMinimumRetirementAge: true }] },
-        p2025s,
-        math,
-      ),
-      100,
-      "disabilityEarnedIncome primary",
-    );
-  }
-
   // form-8949-boxes.ts
   if ((input.extraForms?.form8949Allocation?.length ?? 0) > 0) {
     const mkLot = (i, overrides = {}) => ({
@@ -347,44 +295,5 @@ export function runCoreFormChecks(input, { math, p2025s, p2025mfj, p2025mfs }) {
     expectEq(res2.vintages.currentExcessCents, 50, "vintages excess=50");
     expectEq(res2.vintages.remainingVintages.length, 2, "vintages keeps prior + appends current");
     expectEq(w2.length, 0, "vintages no expired warning");
-  }
-
-  if ((input.extraForms?.nonJointSpouse?.length ?? 0) > 0) {
-    for (const c of input.extraForms.nonJointSpouse) {
-      const entry = {
-        taxYear: 2025,
-        filingStatus: "single",
-        qualifyingSurvivingSpouse: false,
-        w2s: [],
-        scheduleCOwner: "primary",
-        scheduleCNetProfitCents: 0,
-        spouseScheduleCNetProfitCents: 0,
-        scheduleCBusinesses: [],
-        form1099Ints: [],
-        form1099Divs: [],
-        form1099Necs: [],
-        form1099Miscs: [],
-        form1099Gs: [],
-        form1099Ks: [],
-        formW2Gs: [],
-        ssa1099s: [],
-        capitalLots: [],
-        k1s: [],
-        scheduleK1s: [],
-        ...c.input,
-      };
-      const warnings = nonJointSpouseWarnings(entry, c.excludedW2Count);
-      if (c.expected === null) {
-        expectEq(warnings.length, 0, `nonJointSpouse ${c.name} clean`);
-        continue;
-      }
-      expectEq(warnings.length, 1, `nonJointSpouse ${c.name} warning count`);
-      const warning = warnings[0];
-      expectEq(warning.code, "SPOUSE_INCOME_ON_NON_JOINT_RETURN", `nonJointSpouse ${c.name} code`);
-      expectEq(JSON.stringify(warning.target), JSON.stringify(c.expected.target), `nonJointSpouse ${c.name} target`);
-      const summary = c.expected.categories.map(([label, count]) => `${label} (${count})`).join(", ");
-      const message = `Excluded spouse income on this non-joint return: ${summary}. Check the owners or recipients in Review & Fix. Community property allocation requires separate review.`;
-      expectEq(warning.message, message, `nonJointSpouse ${c.name} message`);
-    }
   }
 }

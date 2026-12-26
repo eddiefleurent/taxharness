@@ -1,7 +1,6 @@
 import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import {
-  ASSERTION_ONLY_PAYLOAD_LEAVES,
   CERTIFIED_SIDECAR_RUNNERS,
   INFRA_ERROR_RE,
   loadReplayCapture,
@@ -179,10 +178,7 @@ export function wrapFailFastRows(
   expectedJson: readonly string[] | undefined,
   checkedKeys: Set<string>,
 ): unknown[] {
-  if (expectedJson === undefined) {
-    if (ASSERTION_ONLY_PAYLOAD_LEAVES.has(leafKey)) return rows;
-    throw new HarnessConfigError(`z3-replay missing certified rows for ${leafKey}`);
-  }
+  if (expectedJson === undefined) throw new HarnessConfigError(`z3-replay missing certified rows for ${leafKey}`);
   if (expectedJson.length !== rows.length) {
     throw new HarnessConfigError(`z3-replay certified row count mismatch for ${leafKey}`);
   }
@@ -246,10 +242,7 @@ function verifyUncheckedLeaves(
   if (!isRecord(actual)) throw new HarnessConfigError("z3-replay invalid output shape");
   for (const leaf of leaves) {
     const expected = expectedJsonByLeaf.get(leaf);
-    if (expected === undefined) {
-      if (ASSERTION_ONLY_PAYLOAD_LEAVES.has(leaf)) continue;
-      throw new HarnessConfigError(`z3-replay missing certified rows for ${leaf}`);
-    }
+    if (expected === undefined) throw new HarnessConfigError(`z3-replay missing certified rows for ${leaf}`);
     if (checkedKeys.has(leaf)) continue;
     const got = actual[leaf];
     if (!Array.isArray(got) || got.length !== expected.length) return `mismatch ${leaf}[0]`;

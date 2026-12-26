@@ -59,7 +59,7 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
     },
   },
   { rel: "src/tax/form-8995a.ts", slice: ["qbi", "extraForms.qbiMulti"] },
-  { rel: "src/tax/qbi-shared-deductions.ts", slice: ["extraForms.qbiMulti"] },
+  { rel: "src/tax/qbi-shared-deductions.ts", slice: ["extraForms.lineItemFlows", "extraForms.qbiMulti"] },
   { rel: "src/tax/core/social-security.ts", slice: ["extraForms.individualLimits", "extraForms.socialSecurity"] },
   { rel: "src/tax/brackets.ts", slice: ["extraForms.taxBrackets", "qdcg", "scheduleDWorksheet"] },
   {
@@ -101,7 +101,7 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
       exposeForm6251: "UI/result visibility projection helper (no tax math)",
     },
   },
-  { rel: "src/tax/form-8582.ts", slice: ["worksheets.form8582", "extraForms.form8582Activities"] },
+  { rel: "src/tax/form-8582.ts", slice: ["extraForms.filerFacts", "worksheets.form8582", "extraForms.form8582Activities"] },
   {
     rel: "src/tax/federal-household-credits.ts",
     slice: ["extraForms.creditWaterfall"],
@@ -183,7 +183,7 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
       applyForm4562ToK1s: "Form 4562 depreciation integration outside scheduleK1 Z3 scope",
     },
   },
-  { rel: "src/tax/k1-self-employment.ts", slice: ["extraForms.scheduleK1", "extraForms.k1SelfEmployment"] },
+  { rel: "src/tax/k1-self-employment.ts", slice: ["extraForms.lineItemFlows", "extraForms.scheduleK1", "extraForms.k1SelfEmployment"] },
   { rel: "src/tax/k1-qbi.ts", slice: ["extraForms.scheduleK1", "extraForms.k1Qbi"] },
   { rel: "src/tax/pass-through-gains.ts", slice: ["extraForms.passThroughGains"] },
   {
@@ -204,19 +204,19 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
   { rel: "src/tax/section-904j.ts", slice: ["extraForms.section904j"] },
   {
     rel: "src/tax/schedule-k1-routing.ts",
-    slice: ["extraForms.scheduleK1"],
+    slice: ["extraForms.filerFacts", "extraForms.scheduleK1"],
     excludeFunctions: {
       unmergedCharityWarnings: NON_COMPUTATIONAL_WARNINGS,
       scheduleK1Waterfall: "UI/display waterfall summary builder (no tax math)",
       withScheduleK1Waterfall: "UI/display waterfall summary wrapper (no tax math)",
     },
   },
-  { rel: "src/tax/pre-nol-deductions.ts", slice: ["extraForms.nolCarryforward"] },
+  { rel: "src/tax/pre-nol-deductions.ts", slice: ["extraForms.lineItemFlows", "extraForms.nolCarryforward"] },
   { rel: "src/tax/nol-carryforward.ts", slice: ["extraForms.nolCarryforward"] },
   { rel: "src/tax/form-8615-worksheet.ts", slice: ["extraForms.form8615Worksheet"] },
   {
     rel: "src/tax/obbb-deductions.ts",
-    slice: ["extraForms.obbb"],
+    slice: ["extraForms.filerFacts", "extraForms.lineItemFlows", "extraForms.obbb"],
     excludeFunctions: {
       form1040DeductionLines: "static Form 1040 line label formatter",
     },
@@ -234,7 +234,7 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
   { rel: "src/tax/individual-credits.ts", slice: ["extraForms.individualLimits", "extraForms.form8880", "extraForms.form8839"] },
   {
     rel: "src/tax/core/form-8962.ts",
-    slice: ["extraForms.form8962"],
+    slice: ["extraForms.premiumCreditMonths", "extraForms.form8962"],
     excludeConstants: {
       Form8962MonthSchema: ZOD_SCHEMA,
       Form8962InputSchema: ZOD_SCHEMA,
@@ -256,10 +256,10 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
   },
   { rel: "src/tax/core/individual-adjustments.ts", slice: ["extraForms.individualLimits", "extraForms.creditWaterfall"] },
   { rel: "src/tax/core/form-2441.ts", slice: ["extraForms.form2441"] },
-  { rel: "src/tax/dependent-credits-special.ts", slice: ["worksheets.dependent"] },
-  { rel: "src/tax/form-4952.ts", slice: ["extraForms.form8960"] },
-  { rel: "src/tax/form-8396.ts", slice: ["extraForms.creditWaterfall"] },
-  { rel: "src/tax/schedule-r.ts", slice: ["extraForms.creditWaterfall"] },
+  { rel: "src/tax/dependent-credits-special.ts", slice: ["extraForms.lineItemFlows", "worksheets.dependent"] },
+  { rel: "src/tax/form-4952.ts", slice: ["extraForms.filerFacts", "extraForms.lineItemFlows", "extraForms.form8960"] },
+  { rel: "src/tax/form-8396.ts", slice: ["extraForms.lineItemFlows", "extraForms.creditWaterfall"] },
+  { rel: "src/tax/schedule-r.ts", slice: ["extraForms.filerFacts", "extraForms.creditWaterfall"] },
   { rel: "src/tax/form-8863-merge.ts", slice: ["extraForms.studentRecords", "extraForms.form8863Merge"] },
   { rel: "src/tax/disability-retirement.ts", slice: ["extraForms.disabilityRetirement"] },
   { rel: "src/tax/form-8949-allocation.ts", slice: ["extraForms.form8949Allocation"] },

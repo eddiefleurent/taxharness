@@ -195,11 +195,13 @@ def schedule_k1_expected(case: dict) -> dict:
         "qbi": _qbi(k, v),
         "amt": [0, 0, 0, 0, 0, _v(k, "amt"), 0] if _v(k, "amt") != 0 else [],
         "warnings": _warnings(case, t, v),
+        "unreviewed": [False, False, False],
         "entity": ["S" if case["form"] == "1120S" else "P", k.get("ein")],
         "se": [v["se"], k.get("owner", "primary")],
         "tracked": [t["tracked"], bool(case.get("atRisk")) and case["form"] != "1041"],
         "offset": 0,
         "merged": _merged(case, t, v),
+        "carryovers": _carryovers(case),
     }
 
 
@@ -208,6 +210,15 @@ def _qbi(k: dict, v: dict) -> list | None:
     if not trade and _v(k, "ptp") == 0:
         return None
     return [trade, v["qbi"], _v(k, "ptp"), bool(k.get("sstb")), bool(k.get("material"))]
+
+
+def _carryovers(case: dict) -> list:
+    basis = case.get("basis")
+    if not basis:
+        return []
+    missing = None if case["form"] == "1041" or case.get("unlinked") else 0
+    carried = {ORD: basis.get("carryOrd") or missing, CAP: basis.get("carryCap") or missing}
+    return [[carried.get(category, missing) for category in range(CATEGORIES)]]
 
 
 def _merged(case: dict, t: dict, v: dict) -> list:
