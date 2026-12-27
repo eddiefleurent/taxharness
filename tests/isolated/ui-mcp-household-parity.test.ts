@@ -381,7 +381,15 @@ describe("UI vs MCP household parity replay", () => {
         },
       ],
     };
-    const answers: Answers = { states: "no", household: "no", jobs: "0", banks: "0", rollover: "yes", other: "no" };
+    const answers: Answers = {
+      states: "no",
+      household: "no",
+      jobs: "0",
+      banks: "0",
+      rollover: "yes",
+      governmentPension: "no",
+      other: "no",
+    };
 
     const dom = await mountResumedDraft(input, answers);
 
@@ -441,7 +449,9 @@ describe("UI vs MCP household parity replay", () => {
     const mcpInterview = callMcpTool<InterviewPlan>("taxharness_interview", { input, answers });
     const mcpCalc = callMcpTool<McpCalcPayload>("taxharness_calculate", { input });
 
-    expect(mcpInterview.payload.review).toContain("Check part-year and nonresident support for each state before choosing a filer.");
+    expect(mcpInterview.payload.review).toContain(
+      "Add a partYearStates entry for each state: full_year, part_year with move dates, or nonresident, and the income each state taxes.",
+    );
     expect(mcpCalc.payload.states.map((s) => s.code)).toEqual(["NY", "NC"]);
 
     expectUiMatchesMcpAmounts(dom, mcpCalc.payload);

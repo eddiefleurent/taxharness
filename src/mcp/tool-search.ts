@@ -24,10 +24,10 @@ export const TOOL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = 
   taxharness_reconcile_external: ["turbotax", "freetaxusa", "hrblock", "cpa", "provider"],
   taxharness_inspect_wash_sales: ["1099-b", "8949", "wash sale", "wash-sale", "capital loss"],
   taxharness_filing_packet: ["8949", "schedule d", "schedule b", "pdf", "paper", "mail", "freetaxusa"],
-  taxharness_calculate: ["1040", "federal", "state", "refund", "owe"],
+  taxharness_calculate: ["1040", "federal", "state", "refund", "owe", "nonresident", "part-year"],
   taxharness_cross_check: ["transcript", "verify", "compare"],
   taxharness_second_opinion: ["audit", "review", "filed"],
-  taxharness_check_gaps: ["missing", "opportunities", "deductions", "credits"],
+  taxharness_check_gaps: ["missing", "opportunities", "deductions", "credits", "military", "retirement", "pension", "rental"],
   taxharness_explain_line: ["schedule", "worksheet", "citation", "trace"],
 };
 

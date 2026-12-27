@@ -51,6 +51,8 @@ export const FEDERAL_BREAKS_WARNING_READINESS_POLICY = {
   },
   FORM_1098_MORTGAGE_LIMIT_REVIEW: { disposition: "advisory" },
   FORM_1098_SCHEDULE_A_MISMATCH: { disposition: "advisory" },
+  RENTAL_DEPRECIATION_NOT_ENTERED: { disposition: "advisory" },
+  SCHEDULE_A_STATE_WITHHOLDING_NOT_ENTERED: { disposition: "advisory" },
   ISO_EXERCISES_BARGAIN_ELEMENT_MISMATCH: {
     disposition: "confirmable",
     manualStep:

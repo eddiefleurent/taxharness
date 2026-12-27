@@ -314,29 +314,24 @@ describe("readFormFieldValues multi-option checkbox and radio readback", () => {
     expect(filled740Np.readback.checkboxes["740NPResidencyStatus"]).toBe("4");
   });
 
-  it("fills, reads back, and reconciles all 18 state checkbox templates across statuses, deductions, and residencies", async (ctx) => {
-    const missing = Object.keys(EXPECTED_NEW_CHECKBOX_FIELDS).filter((k) => !existsSync(resolve(FORMS_DIR, "states", `${k}.pdf`)));
-    if (missing.length > 0) {
-      ctx.skip(`Missing templates on disk: ${missing.join(", ")}`);
-      return;
-    }
-    const statuses: readonly { filingStatus: "single" | "mfj" | "mfs" | "hoh"; qss?: boolean }[] = [
-      { filingStatus: "single" },
-      { filingStatus: "mfj" },
-      { filingStatus: "mfs" },
-      { filingStatus: "hoh" },
-      { filingStatus: "mfj", qss: true },
-    ];
-    const pdfCache = new Map<string, Buffer>();
-    for (const key of Object.keys(EXPECTED_NEW_CHECKBOX_FIELDS)) {
-      pdfCache.set(key, readFileSync(resolve(FORMS_DIR, "states", `${key}.pdf`)));
-    }
-    for (const item of ALL_18_NEW_CHECKBOX_CASES) {
-      const pdfBytes = pdfCache.get(item.templateKey);
-      expect(pdfBytes === undefined).toBe(false);
-      if (!pdfBytes) continue;
-      for (const status of statuses) {
-        const draft = makeDraft(item.state, status.filingStatus, { qss: status.qss, residency: item.residency, itemized: item.itemized });
+  for (const [index, item] of ALL_18_NEW_CHECKBOX_CASES.entries()) {
+    it(`fills, reads back, and reconciles ${item.templateKey} across statuses, deductions, and residencies (case ${index + 1})`, async (ctx) => {
+      const templatePath = resolve(FORMS_DIR, "states", `${item.templateKey}.pdf`);
+      if (!existsSync(templatePath)) {
+        ctx.skip(`Missing template on disk: ${item.templateKey}`);
+        return;
+      }
+      const pdfBytes = readFileSync(templatePath);
+      for (const status of [
+        { filingStatus: "single" },
+        { filingStatus: "mfj" },
+        { filingStatus: "mfs" },
+        { filingStatus: "hoh" },
+        { filingStatus: "mfj", qss: true },
+      ] as const) {
+        const qss = "qss" in status;
+        const label = `${status.filingStatus}${qss ? "_qss" : ""}`;
+        const draft = makeDraft(item.state, status.filingStatus, { qss, residency: item.residency, itemized: item.itemized });
         const input = TaxReturnInputSchema.parse(draft);
         const result = calculateReturn(input);
         const stateReturn = result.stateReturns?.find((s) => s.code === item.state) ?? result.state;
@@ -351,17 +346,14 @@ describe("readFormFieldValues multi-option checkbox and radio readback", () => {
           expect(mapped.warnings.some((w) => w.includes("MS_FILING_STATUS_NOT_SET"))).toBe(false);
         }
         const filled = await fillTemplateDocument(pdfBytes, spec.label, mapped, false, true);
-        expect(filled.diagnostics, `${item.templateKey} ${status.filingStatus}${status.qss ? "_qss" : ""}`).toEqual([]);
+        expect(filled.diagnostics, `${item.templateKey} ${label}`).toEqual([]);
         for (const fieldName of EXPECTED_NEW_CHECKBOX_FIELDS[item.templateKey] ?? []) {
-          expect(
-            filled.readback.checkboxes[fieldName],
-            `${item.templateKey}:${fieldName} (${status.filingStatus}${status.qss ? "_qss" : ""})`,
-          ).toBe(mapped.checkboxes[fieldName]);
+          expect(filled.readback.checkboxes[fieldName], `${item.templateKey}:${fieldName} (${label})`).toBe(mapped.checkboxes[fieldName]);
         }
         expect(() => reconcileStateReadback(spec, filled.readback, draft, stateReturn, result, item.residency)).not.toThrow();
       }
-    }
-  }, 60_000);
+    }, 60_000);
+  }
 });
 
 describe("reconcileStateReadback radio and checkbox verification", () => {

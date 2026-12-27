@@ -30,6 +30,7 @@ import { calculateIraDeduction, type IraCompensationContext } from "./ira-deduct
 import { limitPassiveLossWithSection1231 } from "./pass-through-gains.js";
 import { evaluateNolForAdjustedIncome } from "./pre-nol-deductions.js";
 import { calculateQcd } from "./qcd.js";
+import { missingDepreciationWarnings } from "./rental-depreciation-warnings.js";
 import { evaluateRentalSafeHarbors } from "./rental-safe-harbors.js";
 import { calculateSeHealthInsuranceDeduction, calculateSeRetirementDeduction, seBusinessWarnings } from "./se-benefits.js";
 import { evaluateSpecialAdjustmentsForIncome } from "./special-adjustments.js";
@@ -108,7 +109,8 @@ export function calculateFederalAdjustedIncome(
     mergedStudentLoanInput && studentLoanClaimable ? { ...mergedStudentLoanInput, disqualified: true } : mergedStudentLoanInput;
   const schedEDep = applyScheduleEDepreciation(input, sources.form4562, necMisc.miscRentsCents);
   const { passiveInput, additionalRentalCents } = schedEDep;
-  warnings.push(...schedEDep.warnings, ...evaluateRentalSafeHarbors(passiveInput.scheduleEProperties, math));
+  warnings.push(...schedEDep.warnings, ...missingDepreciationWarnings(passiveInput));
+  warnings.push(...evaluateRentalSafeHarbors(passiveInput.scheduleEProperties, math));
   const evaluateCycle = (
     primaryIraForQcd: number,
     spouseIraForQcd: number,
