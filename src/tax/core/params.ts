@@ -249,6 +249,14 @@ export const miscOwner = (
   input: Pick<TaxReturnInput, "scheduleCOwner">,
 ): "primary" | "spouse" => f.owner ?? (miscHasScheduleCIncome(f) ? input.scheduleCOwner : "primary");
 
+const draftW2Positions = Symbol("draftW2Positions");
+
+type IndexedW2Input = { [draftW2Positions]?: readonly number[]; w2s: TaxReturnInput["w2s"] };
+
+export function originalW2Index(input: IndexedW2Input, index: number): number {
+  return input[draftW2Positions]?.[index] ?? index;
+}
+
 export function excludeSpouseW2sAndMiscs<
   T extends Pick<
     TaxReturnInput,
@@ -269,6 +277,7 @@ export function excludeSpouseW2sAndMiscs<
 >(input: T): T {
   return {
     ...input,
+    [draftW2Positions]: input.w2s.flatMap((w, index) => (w.owner === "spouse" ? [] : [originalW2Index(input, index)])),
     w2s: input.w2s.filter((w) => w.owner !== "spouse"),
     form1099Miscs: input.form1099Miscs.filter((f) => miscOwner(f, input) !== "spouse"),
     form1099Ints: input.form1099Ints.filter((f) => f.owner !== "spouse"),

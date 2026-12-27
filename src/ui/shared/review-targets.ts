@@ -20,7 +20,6 @@ import {
   COMBAT_PAY_ANCHOR,
   fieldAnchorId,
   HOUSEHOLD_EDUCATION_SECTION_ID,
-  JSON_ONLY_FIELD_ANCHOR,
   recordAnchorId,
   sectionFieldAnchorId,
   WARNING_CODE_TARGETS,
@@ -48,12 +47,6 @@ function fallbackWarningAnchor(code: string): string | undefined {
   }
   if (STATE_WARNING_PREFIX.test(code)) return "review-section-multistate";
   return undefined;
-}
-
-function sectionlessStateAnchor(message: string | undefined): string {
-  const match = /^Form 1099-(INT|DIV) record (\d+) /.exec(message ?? "");
-  if (!match) return JSON_ONLY_FIELD_ANCHOR;
-  return fieldAnchorId(match[1] === "INT" ? "form1099Ints" : "form1099Divs", Number(match[2]) - 1, "state");
 }
 
 const SOURCE_GROUPS: readonly RecordKind[] = [
@@ -142,12 +135,7 @@ export function unreadPageSource(page: { document: number; page: number }): PdfS
   return { uploadIndex: Math.max(0, page.document - 1), physicalPage: page.page };
 }
 
-export function warningAnchor(
-  code: string,
-  input: TaxReturnInputDraft | null | undefined,
-  target?: WarningTarget,
-  message?: string,
-): string | undefined {
+export function warningAnchor(code: string, input: TaxReturnInputDraft | null | undefined, target?: WarningTarget): string | undefined {
   if (code === "DEPENDENT_CREDIT_SPECIAL_SITUATIONS") {
     const hasCombatPayElection =
       input != null &&
@@ -163,10 +151,9 @@ export function warningAnchor(
     return index >= 0 ? recordAnchorId("w2s", index) : "review-group-w2s";
   }
   if (code === "W2_STATE_MISSING" || code === "W2_STATE_WITHHOLDING_WITHOUT_STATE") {
-    const index = w2s.findIndex((row) => (row.box17StateWithheldCents ?? 0) > 0 && !isW2Jurisdiction(row.state));
+    const index = target?.index ?? w2s.findIndex((row) => (row.box17StateWithheldCents ?? 0) > 0 && !isW2Jurisdiction(row.state));
     return index >= 0 ? recordAnchorId("w2s", index) : "review-group-w2s";
   }
-  if (code === "FORM_1099_STATE_MISSING" && !target?.group) return sectionlessStateAnchor(message);
   const structured = resolveTargetAnchor(target);
   if (structured) return structured;
   if (code === "CAPITAL_LOT_INVALID_DATE" || code === "CAPITAL_LOT_DATE_ORDER") {

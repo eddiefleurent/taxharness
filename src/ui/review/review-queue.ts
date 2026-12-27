@@ -181,7 +181,7 @@ export function buildReviewQueue({
   if (engine) {
     for (const notice of engine.blocking) {
       blockingCodes.add(notice.code);
-      const anchor = warningAnchor(notice.code, input, notice.target, notice.message) ?? "review-section-manual";
+      const anchor = warningAnchor(notice.code, input, notice.target) ?? "review-section-manual";
       const sources = resolveQueueSources(records, anchor, input, notice.target);
       items.push({
         id: notice.key,
@@ -200,9 +200,7 @@ export function buildReviewQueue({
     for (const reason of readiness.reasons) {
       if (blockingCodes.has(reason.code)) continue;
       blockingCodes.add(reason.code);
-      const anchor =
-        warningAnchor(reason.code, input, firstWarnings.get(reason.code)?.target, firstWarnings.get(reason.code)?.message) ??
-        "review-section-manual";
+      const anchor = warningAnchor(reason.code, input, firstWarnings.get(reason.code)?.target) ?? "review-section-manual";
       const sources = resolveQueueSources(records, anchor, input);
       items.push({
         id: `readiness-${reason.code}`,
@@ -223,7 +221,7 @@ export function buildReviewQueue({
   if (engine) {
     for (const notice of engine.advisory) {
       if (blockingCodes.has(notice.code) || confirmedCodes.has(notice.code)) continue;
-      const anchor = warningAnchor(notice.code, input, notice.target, notice.message) ?? "review-section-manual";
+      const anchor = warningAnchor(notice.code, input, notice.target) ?? "review-section-manual";
       const sources = resolveQueueSources(records, anchor, input, notice.target);
       items.push({
         id: notice.key,
@@ -287,9 +285,7 @@ export function buildReviewQueue({
   if (readiness) {
     for (const step of readiness.manualSteps) {
       if (blockingCodes.has(step.code)) continue;
-      const anchor =
-        warningAnchor(step.code, input, firstWarnings.get(step.code)?.target, firstWarnings.get(step.code)?.message) ??
-        "review-section-manual";
+      const anchor = warningAnchor(step.code, input, firstWarnings.get(step.code)?.target) ?? "review-section-manual";
       const sources = resolveQueueSources(records, anchor, input);
       items.push({
         id: `manual-${step.code}`,

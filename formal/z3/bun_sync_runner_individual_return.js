@@ -38,7 +38,6 @@ import { run as recordCopies } from "./record_copies_sync.js";
 import { run as returnLedger } from "./return_ledger_sync.js";
 import { run as saleIntervals } from "./sale_intervals_sync.js";
 import { run as specialAdjustments } from "./special_adjustments_sync.js";
-import { run as statutoryParams } from "./statutory_params_sync.js";
 import { run as studentRecords } from "./student_records_sync.js";
 import { run as surtaxLines } from "./surtax_lines_sync.js";
 import { run as taxBrackets } from "./tax_brackets_sync.js";
@@ -290,7 +289,6 @@ const EVALUATORS = {
   workplaceDeferrals,
   specialAdjustments,
   centArithmetic,
-  statutoryParams,
   taxBrackets,
   eicYearTables,
   traderElection,

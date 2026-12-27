@@ -66,4 +66,8 @@ def owner_rows():
 
 
 def statutory_params_sync_cases() -> list[dict]:
-    return [*params_rows(), *owner_rows()]
+    warnings = [
+        dict(kind="w2Warning", year=2025, status="mfs", mode="cents", owners=[*prefix, "primary", "spouse"], offender=len(prefix))
+        for prefix in ([], ["spouse"], ["primary"], ["spouse", "primary", "spouse"])
+    ]
+    return [*params_rows(), *owner_rows(), *warnings]

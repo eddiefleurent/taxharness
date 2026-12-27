@@ -132,7 +132,7 @@ function form1099StateWithholdingWarnings(input: TaxReturnInput): EngineWarning[
   const check = (
     label: string,
     rows: readonly { state?: string; stateWithheldCents?: number; owner?: string }[],
-    group?: WarningTargetGroup,
+    group: WarningTargetGroup,
   ) => {
     rows.forEach((row, index) => {
       if (!included(row.owner)) return;
@@ -140,7 +140,7 @@ function form1099StateWithholdingWarnings(input: TaxReturnInput): EngineWarning[
         warnings.push({
           code: "FORM_1099_STATE_MISSING",
           message: `${label} record ${index + 1} has state withholding (${formatUsd(row.stateWithheldCents ?? 0)}) without a 2-letter state code. Enter the state in Review & Fix so the withholding is credited.`,
-          target: group ? { group, index, field: "state" } : { section: "review-section-tech" },
+          target: { group, index, field: "state" },
         });
       }
     });
@@ -154,19 +154,22 @@ function form1099StateWithholdingWarnings(input: TaxReturnInput): EngineWarning[
       });
     }
   });
-  check("Form 1099-R", input.form1099Rs);
-  check("Form 1099-NEC", input.form1099Necs);
+  check("Form 1099-R", input.form1099Rs, "form1099Rs");
+  check("Form 1099-NEC", input.form1099Necs, "form1099Necs");
   check(
     "Form 1099-MISC",
     input.form1099Miscs.map((row) => ({ ...row, owner: miscOwner(row, input) })),
+    "form1099Miscs",
   );
   check(
     "Form 1099-INT",
     input.form1099Ints.map((row) => ({ state: row.state, stateWithheldCents: row.box17StateWithholdingCents, owner: row.owner })),
+    "form1099Ints",
   );
   check(
     "Form 1099-DIV",
     input.form1099Divs.map((row) => ({ state: row.state, stateWithheldCents: row.box16StateWithholdingCents, owner: row.owner })),
+    "form1099Divs",
   );
   check(
     "Form 1099-G",

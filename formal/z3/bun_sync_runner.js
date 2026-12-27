@@ -6,12 +6,13 @@ import { runCoreFederalSync } from "./formal/z3/bun_sync_runner_core_federal.js"
 import { runFederalGroup } from "./formal/z3/bun_sync_runner_federal.js";import { runForm1116Sync } from "./formal/z3/bun_sync_runner_form_1116.js"; import { runIndividualReturnSync } from "./formal/z3/bun_sync_runner_individual_return.js";
 import { runLossAmendment } from "./formal/z3/bun_sync_runner_loss_amendment.js";
 import { runReconcilers } from "./formal/z3/bun_sync_runner_reconcilers.js";
+import { run as statutoryParamsRow } from "./formal/z3/statutory_params_sync.js";
 import { calculateQdcgTax, calculateScheduleDTaxWorksheet } from "./src/tax/brackets.ts";
 import { calculateForm2441 } from "./src/tax/core/form-2441.ts";
 import { calculateHsaDeduction } from "./src/tax/core/form-8889.ts";
 import { calculateForm8962, Form8962InputSchema } from "./src/tax/core/form-8962.ts";
 import { makeLineMath } from "./src/tax/core/line-math.ts";
-import { miscOwner, taxParamsFor } from "./src/tax/core/params.ts";
+import { excludeSpouseW2sAndMiscs, miscOwner, taxParamsFor } from "./src/tax/core/params.ts";
 import { computePrintedTariffTaxCents, taxTableBandMidpointCents } from "./src/tax/core/printed-tariff.ts";
 import { TaxReturnInputSchema } from "./src/tax/core/schemas.ts";
 import { calculateSelfEmploymentTax, form1099MiscOtherIncomeCents, form1099MiscSeCents } from "./src/tax/core/self-employment.ts";
@@ -26,6 +27,7 @@ import { calculateQbiDeduction } from "./src/tax/form-8995a.ts";
 import { calculateObbbDeductions } from "./src/tax/obbb-deductions.ts";
 import { calculateScheduleA } from "./src/tax/schedule-a.ts";
 import { applyCapitalLossCarryforward } from "./src/tax/schedule-d.ts";
+import { crossStateW2Warnings } from "./src/tax/states/warnings.ts";
 export function runReplayInput(input) {
 function taxInput(c, fields) {
   return TaxReturnInputSchema.parse({ taxYear: c.year, filingStatus: c.status, roundingMode: c.mode, ...fields });
@@ -33,6 +35,18 @@ function taxInput(c, fields) {
 function w2(id, owner, box3SsWagesCents, box12 = []) {
   return { id, employer: "Synthetic", owner, box1WagesCents: 0, box2FedWithheldCents: 0, box3SsWagesCents, box12 };
 }
+const statutoryParams = (input.extraForms.statutoryParams ?? []).map((c) => {
+  if (c.kind !== "w2Warning") return statutoryParamsRow(c);
+  const rows = c.owners.map((owner, i) => ({ ...w2(String(i), owner, 0), box17StateWithheldCents: i === c.offender ? 100 : 0 }));
+  const draft = taxInput(c, { state: "NC", w2s: rows });
+  const filtered = excludeSpouseW2sAndMiscs(excludeSpouseW2sAndMiscs(draft));
+  const warning = crossStateW2Warnings(filtered).find((item) => item.code === "W2_STATE_WITHHOLDING_WITHOUT_STATE");
+  return {
+    index: warning?.target?.index,
+    source: draft.w2s.indexOf(filtered.w2s.find((row) => row.box17StateWithheldCents > 0)),
+    count: filtered.w2s.length,
+  };
+});
 const qdcg = input.qdcg.map((c) => calculateQdcgTax(c.ti, c.ncg, taxParamsFor(c.year, c.status), c.mode));
 const scheduleDWorksheet = (input.scheduleDWorksheet ?? []).map((c) =>
   calculateScheduleDTaxWorksheet(c.ti, c.ncg, c.s1250, taxParamsFor(c.year, c.status), c.mode, c.rate28, c.line10Cap),
@@ -498,6 +512,6 @@ const printedTariffs = input.printedTariffs.map((c) => {
 });
 const { form8959, form8960, form8949, form8880, form8863, form8839, eic, creditWaterfall } = runFederalGroup(input.extraForms, taxInput);
 const formCollectionExpansion = (input.extraForms.formCollectionExpansion ?? []).map(evalFormCollectionExpansionRow); const federalStateAllocations = (input.extraForms.federalStateAllocations ?? []).map(evalFederalStateAllocationsRow);
-return { qdcg, scheduleDWorksheet, qbi, carry, scheduleA, form8582, hsa, dependent, se, form6251, form8606, retirement, form2210, form2441, obbb, qbiMulti, form461, schedule8812WorksheetB, formCollectionExpansion, federalStateAllocations, form8582Activities, form8962, socialSecurity, tapers, printedTariffs, form8959, form8960, form8949, form8880, form8863, form8839, eic, creditWaterfall, ...runLossAmendment(input.extraForms), ...runReconcilers(input.extraForms), ...runCoreFederalSync(input.extraForms), ...runCreditsFormsSync(input.extraForms), ...runCapitalDeferralSync(input.extraForms), ...runForm1116Sync(input.extraForms), ...runCreditCarryoverSync(input.extraForms), ...runBusinessDeductionsSync(input.extraForms), ...runCapitalAssetsSync(input.extraForms), ...runBusinessPropertySync(input.extraForms), ...runIndividualReturnSync(input.extraForms) };
+return { statutoryParams, qdcg, scheduleDWorksheet, qbi, carry, scheduleA, form8582, hsa, dependent, se, form6251, form8606, retirement, form2210, form2441, obbb, qbiMulti, form461, schedule8812WorksheetB, formCollectionExpansion, federalStateAllocations, form8582Activities, form8962, socialSecurity, tapers, printedTariffs, form8959, form8960, form8949, form8880, form8863, form8839, eic, creditWaterfall, ...runLossAmendment(input.extraForms), ...runReconcilers(input.extraForms), ...runCoreFederalSync(input.extraForms), ...runCreditsFormsSync(input.extraForms), ...runCapitalDeferralSync(input.extraForms), ...runForm1116Sync(input.extraForms), ...runCreditCarryoverSync(input.extraForms), ...runBusinessDeductionsSync(input.extraForms), ...runCapitalAssetsSync(input.extraForms), ...runBusinessPropertySync(input.extraForms), ...runIndividualReturnSync(input.extraForms) };
 }
 if (import.meta.main) console.log(JSON.stringify(runReplayInput(JSON.parse(await Bun.stdin.text()))));

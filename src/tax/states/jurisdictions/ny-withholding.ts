@@ -2,6 +2,7 @@ import type { EngineWarning } from "../../core/engine-warning.js";
 import { resolveW2NyLocalWithholding } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
 import { formatUsd, sumSafeCents } from "../../core/money.js";
+import { originalW2Index } from "../../core/params.js";
 import type { TaxReturnInput } from "../../core/schemas.js";
 import { isJointSpouseReturn } from "../brackets.js";
 
@@ -17,8 +18,9 @@ export function nyLocalWithholdingSummary(input: TaxReturnInput, math: LineMath)
   const yonkersAmounts: number[] = [];
   const joint = isJointSpouseReturn(input);
 
-  for (const [index, w] of input.w2s.entries()) {
+  for (const [position, w] of input.w2s.entries()) {
     if (!joint && w.owner === "spouse") continue;
+    const index = originalW2Index(input, position);
     const resolved = resolveW2NyLocalWithholding(w);
     nycAmounts.push(resolved.nycCents);
     yonkersAmounts.push(resolved.yonkersCents);
