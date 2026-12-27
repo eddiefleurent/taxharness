@@ -8,7 +8,6 @@ export function missingDepreciationWarnings(input: TaxReturnInput): EngineWarnin
     const missing =
       property.rentsReceivedCents > 0 &&
       property.depreciationCents === 0 &&
-      property.expensesCents === 0 &&
       !isScheduleERoyaltyProperty(property) &&
       !isScheduleEUnderMastersExclusion(property) &&
       !NO_DEPRECIATION_PROPERTY_TYPES.has(property.propertyType);

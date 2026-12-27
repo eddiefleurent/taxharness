@@ -274,7 +274,6 @@ function scheduleAStateTaxWarnings(input: TaxReturnInput, includedW2s: readonly 
     {
       code: "SCHEDULE_A_STATE_WITHHOLDING_NOT_ENTERED",
       message: `Your W-2s show ${formatUsd(withheldCents)} of state and local income tax withheld, but Schedule A line 5a is $0. Enter state and local income tax paid during the year, including estimated payments, in scheduleA.stateAndLocalTaxesCents, or enter sales tax instead.`,
-      target: { section: "review-group-scheduleA" },
     },
   ];
 }

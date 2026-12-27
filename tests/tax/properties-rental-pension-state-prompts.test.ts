@@ -7,6 +7,7 @@ import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { filingReadiness } from "../../src/tax/filing-readiness.js";
 import { planInterview } from "../../src/tax/interview/plan.js";
+import { SCHEDULE_A_ANCHOR, SCHEDULE_E_ANCHOR, warningAnchor } from "../../src/ui/shared/review-targets.js";
 import { cents, kids, pension, wage } from "../helpers/carolinas-helpers.js";
 
 const base: TaxReturnInputDraft = { taxYear: 2025, filingStatus: "single", state: "NC", w2s: [wage("primary", "NC", 80_000, 3_000)] };
@@ -18,7 +19,9 @@ const rental = (extra: object = {}): TaxReturnInputDraft => ({
 
 describe("rental property prompts", () => {
   it("points out a rental with rent and no depreciation, and stops once depreciation is there or cannot apply", () => {
-    expect(federalCodes(rental())).toContain("RENTAL_DEPRECIATION_NOT_ENTERED");
+    for (const missing of [rental(), rental({ expensesCents: cents(2_400) }), rental({ otherExpensesCents: cents(2_400) })]) {
+      expect(federalCodes(missing)).toContain("RENTAL_DEPRECIATION_NOT_ENTERED");
+    }
     for (const settled of [
       rental({ depreciationCents: cents(5_527) }),
       rental({ propertyType: "5" }),
@@ -55,6 +58,17 @@ describe("rental property prompts", () => {
     expect(planInterview(base, answers).next).toBe("rental");
     expect(planInterview(base, { ...answers, other: "no" }).questions.map(({ id }) => id)).not.toContain("rental");
     expect(planInterview(rental(), { ...answers, rental: "yes" }).review.join(" ")).toContain("scheduleEProperties");
+  });
+});
+
+describe("review links", () => {
+  it.each([
+    ["RENTAL_DEPRECIATION_NOT_ENTERED", rental(), SCHEDULE_E_ANCHOR],
+    ["SCHEDULE_A_STATE_WITHHOLDING_NOT_ENTERED", { ...base, scheduleA: { mortgageInterestCents: cents(19_000) } }, SCHEDULE_A_ANCHOR],
+  ] as const)("opens the editor that fixes %s", (code, draft, anchor) => {
+    const warning = calculateReturn(draft).warnings.find((entry) => entry.code === code);
+    expect(warning?.code).toBe(code);
+    expect(warningAnchor(code, draft, warning?.target)).toBe(anchor);
   });
 });
 
