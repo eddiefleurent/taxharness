@@ -79,7 +79,15 @@ function killProcessGroup(child: ChildProcess): void {
   }
 }
 
-export function run(command: string, args: string[], cwd: string, input = "", env: NodeJS.ProcessEnv = process.env, timeoutMs = 120_000): Promise<ProcResult> {
+const MAX_STEP_MS = 120_000;
+const MIN_HANG_MS = 20_000;
+const HANG_FACTOR = 20;
+
+export function hangLimitMs(pristineMs: number): number {
+  return Math.min(MAX_STEP_MS, Math.max(MIN_HANG_MS, Math.ceil(pristineMs * HANG_FACTOR)));
+}
+
+export function run(command: string, args: string[], cwd: string, input = "", env: NodeJS.ProcessEnv = process.env, timeoutMs = MAX_STEP_MS): Promise<ProcResult> {
   return new Promise((resolve) => {
     const forward = (signal: NodeJS.Signals): void => {
       killProcessGroup(child);
@@ -407,9 +415,25 @@ function assertPristineControlPasses(oracle: Oracle, control: ProcResult): void 
   if (controlVerdict !== null) throw new Error(`${prefix} (control ${controlVerdict})`);
 }
 
-export async function judge(dir: string, oracles: Oracle[], controlDir: string): Promise<JudgeResult> {
+const measuredLimits = new WeakMap<Oracle, Promise<number>>();
+
+async function measureLimit(oracle: Oracle, controlDir: string, limitFor: (pristineMs: number) => number): Promise<number> {
+  const started = performance.now();
+  const control = await run(process.execPath, oracle.args, controlDir, oracle.input, process.env);
+  return control.code === 0 && !control.timedOut ? limitFor(performance.now() - started) : MAX_STEP_MS;
+}
+
+function stepLimit(oracle: Oracle, controlDir: string, limitFor: (pristineMs: number) => number): Promise<number> {
+  if (oracle.timeoutMs !== undefined) return Promise.resolve(oracle.timeoutMs);
+  const known = measuredLimits.get(oracle) ?? measureLimit(oracle, controlDir, limitFor);
+  measuredLimits.set(oracle, known);
+  return known;
+}
+
+export async function judge(dir: string, oracles: Oracle[], controlDir: string, limitFor = hangLimitMs): Promise<JudgeResult> {
   for (const oracle of oracles) {
-    const result = await run(process.execPath, oracle.args, dir, oracle.input, process.env, oracle.timeoutMs);
+    const limitMs = await stepLimit(oracle, controlDir, limitFor);
+    const result = await run(process.execPath, oracle.args, dir, oracle.input, process.env, limitMs);
     if (completedProbe(oracle, result)) {
       const verdict = oracle.verdict(result);
       if (verdict !== null) return { killer: oracle.name, detail: verdict };
@@ -418,7 +442,7 @@ export async function judge(dir: string, oracles: Oracle[], controlDir: string):
     if (result.timedOut) {
       const control = await run(process.execPath, oracle.args, controlDir, oracle.input, process.env, oracle.timeoutMs);
       assertPristineControlPasses(oracle, control);
-      const repeat = await run(process.execPath, oracle.args, dir, oracle.input, process.env, oracle.timeoutMs);
+      const repeat = await run(process.execPath, oracle.args, dir, oracle.input, process.env, limitMs);
       if (repeat.timedOut) {
         if (completedProbe(oracle, repeat)) {
           const repeatedVerdict = oracle.verdict(repeat);
