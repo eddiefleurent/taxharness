@@ -85,6 +85,7 @@ def _return_rows(mode: str) -> list[dict]:
         {"input": None}, {}, {"sources": {"scheduleCNetProfitCents": 150_050, "scheduleFNetProfitCents": 70_050}}, {"sources": {"scheduleCNetProfitCents": -150_050, "scheduleFNetProfitCents": -70_050}},
         {"sources": {"scheduleCNetProfitCents": -150_050, "scheduleFNetProfitCents": 70_050}}, {"sources": {"scheduleCNetProfitCents": 150_050, "scheduleFNetProfitCents": -70_050}},
         *[{"sources": {"scheduleCNetProfitCents": cents, "scheduleFNetProfitCents": cents}} for cents in (-1, 1)], {"adj": {"totalIncomeCents": 3_000_050, "nolCarryforward": {"schedule1Line8aCents": -500_050}}},
+        *[{"sources": {"scheduleCNetProfitCents": -400_050, "scheduleFNetProfitCents": -99_950}, "adj": {"totalIncomeCents": 2_000_050, "form461": {"schedule1Line8pCents": cents}}} for cents in (0, 187_000, 500_000, 600_000)],
         {"wages": -100_000}, {"wages": -100_000, "input": {**CHILD, "earnedIncomeCents": 55_050}}, {"wages": 1}, {"wages": 0, "sources": {"scheduleCNetProfitCents": 0}}, {"ded": gains}, {"ded": {**gains, "deductionCents": 800_050}},
         {"ded": {**gains, "netCapitalGainCents": -100}}, {"ded": {**gains, "scheduleDLine10Cents": 300_050}}, {"ded": itemized}, {"ded": itemized, "input": direct}, {"ded": gains, "input": direct},
         {"ded": {**itemized, "deductionCents": 800_050}, "input": direct}, {"ded": {**itemized, "deductionCents": 800_050, "scheduleA": {"itemizedDeductionsCents": 950_050}}, "input": direct},

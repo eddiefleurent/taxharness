@@ -14,9 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - OS per-user app-data default workspace storage (`0700`/`0600` permissions) and a startup purge of expired `.staged-batches` files.
 
 ### Fixed
-- Form 8962 Part V uses half of the couple's actual household income and covers the month of the wedding (Reg. 1.36B-4(b)(2)(ii)(B)). `taxpayerPreMarriageMagiCents` and `spousePreMarriageMagiCents` are gone; saved drafts that still carry them load and ignore them.
+- Form 8962 Part V uses half of the couple's actual household income and covers the month of the wedding (Reg. 1.36B-4(b)(2)(ii)(B)). `taxpayerPreMarriageMagiCents` and `spousePreMarriageMagiCents` are now optional and ignored, so saved drafts still load.
 - Form 2441 deems student or disabled earned income only on a joint return (IRC 21(d)(2)).
-- Form 8615 line 1 adds back Schedule C and Schedule F losses and the net operating loss deduction.
+- Form 8615 line 1 adds back Schedule C and Schedule F losses (net of any amount Form 461 restored) and the net operating loss deduction.
 
 ### Removed
 - Removed OpenRouter PDF/image extraction and its external model client path (#324): `OPENROUTER_API_KEY`, `useByokAi`, model environment overrides, and UI extraction consent. Legacy `byok_pdf` rollover citations are retained on load for backwards compatibility.

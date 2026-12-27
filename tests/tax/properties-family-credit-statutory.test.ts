@@ -146,9 +146,17 @@ describe("Form 8615 line 1 Alternate Worksheet (net losses)", () => {
     });
   });
 
+  it("does not add back the part of a loss that Form 461 already restored", () => {
+    const { federal } = calculateReturn(child({ form1099Ints: interest(d(400_000)), scheduleCNetProfitCents: -d(500_000) }));
+    expect(federal.form461?.schedule1Line8pCents).toBe(d(187_000));
+    expect(federal.totalIncomeCents).toBe(d(87_000));
+    expect(federal.form8615?.line1UnearnedIncomeCents).toBe(d(400_000));
+  });
+
   it("keeps line 1 at the child's investment income whatever wages, business results, or loss carryforwards surround it", () => {
     let sawLoss = 0;
     let sawCarryforward = 0;
+    let sawExcessLoss = 0;
     runProperty({
       name: "form-8615-line-1-ignores-business-losses",
       runs: 240,
@@ -158,7 +166,7 @@ describe("Form 8615 line 1 Alternate Worksheet (net losses)", () => {
         roundingMode: rng.pick(ROUNDING_MODES),
         interestDollars: rng.int(3_000, 60_000),
         wageDollars: rng.pick([0, rng.int(1, 9_000)]),
-        businessDollars: rng.pick([0, rng.int(-20_000, -1), rng.int(1, 20_000)]),
+        businessDollars: rng.pick([0, rng.int(-20_000, -1), rng.int(1, 20_000), rng.int(-900_000, -250_000)]),
         post2017Dollars: rng.pick([0, rng.int(1, 40_000)]),
         pre2018Dollars: rng.pick([0, rng.int(1, 9_000)]),
       }),
@@ -176,10 +184,12 @@ describe("Form 8615 line 1 Alternate Worksheet (net losses)", () => {
         expect(result.federal.form8615?.line1UnearnedIncomeCents).toBe(d(interestDollars));
         expect(result.invariants).toEqual([]);
         if (businessDollars < 0) sawLoss++;
+        if ((result.federal.form461?.schedule1Line8pCents ?? 0) > 0) sawExcessLoss++;
         if (result.federal.totalIncomeCents < d(interestDollars + wageDollars + businessDollars)) sawCarryforward++;
       },
     });
     expect(sawLoss).toBeGreaterThan(0);
     expect(sawCarryforward).toBeGreaterThan(0);
+    expect(sawExcessLoss).toBeGreaterThan(0);
   });
 });

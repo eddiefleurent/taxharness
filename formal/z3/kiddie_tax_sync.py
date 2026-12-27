@@ -23,7 +23,18 @@ def part_one_z3(unearned, floor, taxable, mutant: str | None = None) -> tuple:
     return line_3, line_5, _max0(taxable - line_5)
 
 
+def loss_add_back_z3(losses, restored, *, ignore_restored: bool = False):
+    """Line 1 worksheet: only the business loss that still reduces total income after Form 461 is added back."""
+    return losses if ignore_restored else _max0(losses - restored)
+
+
 def prove_kiddie_tax_sync() -> None:
+    investment, losses, threshold = Ints("kt_investment kt_losses kt_threshold")
+    held = [bounded(0, 1_000_000_000, investment, losses, threshold)]
+    restored = _max0(losses - threshold)
+    total_income = investment - losses + restored
+    prove("Form 8615 line 1 equals investment income whether or not Form 461 limits the loss", [*held, total_income + loss_add_back_z3(losses, restored) != investment])
+    expect_counterexample("Form 8615 line 1 counting the Form 461 add-back twice", [*held, total_income + loss_add_back_z3(losses, restored, ignore_restored=True) > investment])
     unearned, floor, taxable, parental, own, regular = Ints("kt_unearned kt_floor kt_taxable kt_parental kt_own kt_regular")
     dom = [bounded(0, 1_000_000_000, unearned, floor, taxable, parental, own, regular)]
 
@@ -126,7 +137,8 @@ def _from_return(case: dict) -> dict | None:
     entered = ded.get("scheduleA", {}).get("itemizedDeductionsCents", ded.get("deductionCents", direct))
     earned = case["wages"] + max(0, sources["scheduleCNetProfitCents"]) + max(0, sources.get("scheduleFNetProfitCents", 0))
     business_losses = [max(0, -sources["scheduleCNetProfitCents"]), max(0, -sources.get("scheduleFNetProfitCents", 0))]
-    before_losses = adj["totalIncomeCents"] + sum(business_losses) - adj.get("nolCarryforward", {}).get("schedule1Line8aCents", 0)
+    restored = adj.get("form461", {}).get("schedule1Line8pCents", 0)
+    before_losses = adj["totalIncomeCents"] + scalar(loss_add_back_z3(IntVal(sum(business_losses)), IntVal(restored))) - adj.get("nolCarryforward", {}).get("schedule1Line8aCents", 0)
     args = {
         "input": entry, "totalIncomeCents": before_losses, "earnedIncomeCents": earned, "taxableIncomeCents": case["taxable"], "childQualifiedDividendsAndLtcgCents": combined,
         "childQualifiedDividendsCents": dividends, "childNetCapitalGainCents": combined - dividends, **({"childAgiCents": adj["agiCents"]} if "agiCents" in adj else {}),

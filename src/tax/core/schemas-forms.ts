@@ -37,6 +37,7 @@ export const Form8606InputSchema = z.object({
 });
 export type Form8606Input = z.infer<typeof Form8606InputSchema>;
 
+const retiredMagiCents = NonNegativeCentsSchema.optional().describe("Retired and ignored by Form 8962 Part V; kept so saved drafts load.");
 const fourInstallments = z.tuple([NonNegativeCentsSchema, NonNegativeCentsSchema, NonNegativeCentsSchema, NonNegativeCentsSchema]);
 
 export const SharedPolicyAllocationSchema = z.object({
@@ -48,6 +49,8 @@ export const AlternativeMarriageYearSchema = z.object({
   marriageMonth: z.number().int().min(1).max(12),
   taxpayerPreMarriageFamilySize: z.number().int().min(1).max(20),
   spousePreMarriageFamilySize: z.number().int().min(1).max(20),
+  taxpayerPreMarriageMagiCents: retiredMagiCents,
+  spousePreMarriageMagiCents: retiredMagiCents,
 });
 
 const ScheduleHHouseholdEmployeeSchema = z.object({

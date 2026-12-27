@@ -71,6 +71,7 @@ export function evaluateForm8615(
     agiCents?: number;
     earlyWithdrawalPenaltyCents?: number;
     nolCarryforward?: { schedule1Line8aCents: number };
+    form461?: { schedule1Line8pCents: number };
   },
   ded: {
     useItemized: boolean;
@@ -100,10 +101,13 @@ export function evaluateForm8615(
     Math.max(0, sources.scheduleFNetProfitCents ?? 0),
   ]);
   const earnedIncomeCents = input.form8615.earnedIncomeCents ?? Math.max(0, computedEarnedIncomeCents);
-  const incomeBeforeLossesCents = sumSafeCents([
-    adj.totalIncomeCents,
+  const businessLossesCents = sumSafeCents([
     Math.max(0, -sources.scheduleCNetProfitCents),
     Math.max(0, -(sources.scheduleFNetProfitCents ?? 0)),
+  ]);
+  const incomeBeforeLossesCents = sumSafeCents([
+    adj.totalIncomeCents,
+    Math.max(0, sumSafeCents([businessLossesCents, -(adj.form461?.schedule1Line8pCents ?? 0)])),
     -(adj.nolCarryforward?.schedule1Line8aCents ?? 0),
   ]);
   const eval8615 = calculateForm8615({
