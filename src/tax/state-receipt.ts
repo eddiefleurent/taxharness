@@ -1,4 +1,3 @@
-import { sumSafeCents } from "./core/money.js";
 import type { TaxReturnInputDraft } from "./core/schemas.js";
 import type { ApportionedStateReturn, StateReturnResult } from "./core/state-types.js";
 import { stateTaxStatutes } from "./state-citations.js";
@@ -54,10 +53,7 @@ export function stateReceipt(state: StateReturnResult | ApportionedStateReturn, 
   if (apportioned) {
     const preOstcTaxCents =
       state.code === "NE" && apportioned.ostcEligibleTaxCents !== undefined
-        ? Math.max(
-            apportioned.apportionedTaxBeforeCreditsCents,
-            sumSafeCents([apportioned.ostcEligibleTaxCents, -(apportioned.preCreditAbsorbedRefundableCreditsCents ?? 0)]),
-          )
+        ? apportioned.ostcEligibleTaxCents - (apportioned.preCreditAbsorbedRefundableCreditsCents ?? 0)
         : apportioned.apportionedTaxBeforeCreditsCents;
     steps.push(
       amount("Apportioned state tax before other-state credit", preOstcTaxCents, statutes?.statute),
