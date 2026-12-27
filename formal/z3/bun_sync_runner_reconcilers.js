@@ -215,7 +215,18 @@ export function runReconcilers(extraForms) {
   const pipelineCrossfoot = (extraForms.pipelineCrossfoot ?? []).map((c) => {
     if (c.kind === "dominance") {
       let page = {};
-      if (c.form === "w2") page = { w2s: [{ voided: c.voided, box1WagesCents: c.box1, box2FedWithheldCents: c.box2 }] };
+      if (c.form === "w2")
+        page = {
+          w2s: [
+            {
+              voided: c.voided,
+              box1WagesCents: c.box1,
+              box2FedWithheldCents: c.box2,
+              ...(c.states ? { states: c.states.map((s) => ({ box16StateWagesCents: s.box16, box17StateWithheldCents: s.box17 })) } : {}),
+              ...(c.locals ? { locals: c.locals.map((l) => ({ box18LocalWagesCents: l.box18, box19LocalWithheldCents: l.box19 })) } : {}),
+            },
+          ],
+        };
       else if (c.form === "1099r") page = { form1099Rs: [{ voided: c.voided, box1GrossDistributionCents: c.box1, box2aTaxableAmountCents: c.box2a, box4FedWithheldCents: c.box4 }] };
       else if (c.form === "1099div") page = { form1099Divs: [{ voided: c.voided, box1aOrdinaryDividendsCents: c.box1a, box1bQualifiedDividendsCents: c.box1b, box2aCapitalGainDistributionsCents: c.box2a, box3NondividendDistributionsCents: c.box3, box12ExemptInterestDividendsCents: c.box12, box4FedWithheldCents: c.box4 }] };
       else page = { form1099Ints: [{ voided: c.voided, box1InterestCents: c.box1, box3UsTreasuryInterestCents: c.box3, box8TaxExemptInterestCents: c.box8, box4FedWithheldCents: c.box4 }] };
