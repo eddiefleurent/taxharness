@@ -187,6 +187,15 @@ function disposalsFor(lots: readonly CapitalLot[]): Disposal[] {
   return disposals.sort((a, b) => a.soldDay - b.soldDay || a.lot.id.localeCompare(b.lot.id));
 }
 
+function purchasesBehind(lot: CapitalLot, acquiredDay: number, pool: readonly InventoryLot[]): InventoryLot[] {
+  const sameDay = pool.filter((entry) => entry.acquiredDay === acquiredDay);
+  const named = lot.basisAcquisitionId;
+  if (!named) return sameDay;
+  const exact = (entry: InventoryLot): boolean => entry.acquisition.id === named;
+  const shared = sameDay.filter((entry) => entry.submittedId === named || entry.submittedId === named.replace(/#\d+$/, ""));
+  return [sameDay.filter(exact), shared, pool.filter(exact)].find((found) => found.length > 0) ?? [];
+}
+
 function consumeIdentified(lots: readonly CapitalLot[], groups: Map<string, InventoryLot[]>): void {
   const identified = lots
     .map((lot) => ({ lot, units: shareUnits(lot.quantity), acquiredDay: dayNumber(lot.dateAcquired) }))
@@ -197,9 +206,8 @@ function consumeIdentified(lots: readonly CapitalLot[], groups: Map<string, Inve
     if (units === undefined || acquiredDay === undefined) continue;
     const pool = groups.get(`${walletKey(lot.broker, lot.accountId)}\0\0${form1099DAAssetKey(lot)}`) ?? [];
     let needed = units;
-    for (const inventory of [...pool].sort(fifoCompare)) {
+    for (const inventory of purchasesBehind(lot, acquiredDay, pool).sort(fifoCompare)) {
       if (needed === 0) break;
-      if (lot.basisAcquisitionId ? inventory.acquisition.id !== lot.basisAcquisitionId : inventory.acquiredDay !== acquiredDay) continue;
       const taken = Math.min(needed, inventory.units - inventory.takenUnits);
       if (taken <= 0) continue;
       take(inventory, taken);

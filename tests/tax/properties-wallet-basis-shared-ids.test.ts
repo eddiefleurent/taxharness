@@ -115,6 +115,26 @@ describe("crypto sales and purchases that share an id", () => {
     });
   });
 
+  it("stay used after an earlier purchase with the same id is removed", () => {
+    runProperty({
+      name: "wallet basis after a purchase is removed",
+      runs: 200,
+      baseSeed: 0x5a1e_2005,
+      generate: (rng) => ({ ...wallets(rng), removed: rng.int(0, 1) }),
+      check: ({ removed, ...given }) => {
+        const buys = given.buys.map((buy, index) => ({ ...buy, month: index + 1 }));
+        const { capitalLots, capitalAcquisitions } = returnFor({ ...given, buys }, (kind) => kind);
+        const first = previewWalletBasisForReturn(capitalLots.slice(1), capitalAcquisitions, { method: given.method });
+        const kept = capitalAcquisitions.filter((_, index) => index !== removed);
+        const second = previewWalletBasisForReturn([...first.lots, ...capitalLots.slice(0, 1)], kept, { method: given.method });
+        for (const { dateAcquired, costBasisCents = 0 } of kept) {
+          const used = second.lots.filter((lot) => lot.dateAcquired === dateAcquired).map((lot) => lot.costBasisCents);
+          expect(sum(used)).toBeLessThanOrEqual(costBasisCents);
+        }
+      },
+    });
+  });
+
   it("show which sale each row of the preview belongs to", () => {
     const sale = { coins: 1, month: 5, cents: 9_000 };
     const given: Wallets = {

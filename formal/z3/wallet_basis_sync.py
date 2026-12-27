@@ -15,6 +15,7 @@ from wallet_basis_sync_cases import wallet_basis_sync_cases as wallet_basis_sync
 
 SPLIT_FIELDS = ("adjustmentCents", "washSaleDisallowedCents", "esppOrdinaryIncomeCents", "washBasisAdjustmentCents", "basisReductionCents")
 WITHHOLDING = ("box4FedWithheldCents", "state", "box16StateWithholdingCents")
+COPY_SUFFIX = re.compile(r"#\d+$")
 PIECE_SUFFIX = re.compile(r"(#lot-\d+)+$")
 
 
@@ -113,15 +114,26 @@ def _holdings(acquisitions: list[dict]) -> list[_Holding]:
     return held
 
 
+def _source_rank(name: str | None, day: int, holding: _Holding) -> int | None:
+    """How well a purchase fits the one a filled sale names: its id on its day, a shared id on that day, then its id alone."""
+    if name is None:
+        return 0 if holding.day == day else None
+    exact, related = holding.row["id"] == name, holding.entered in (name, COPY_SUFFIX.sub("", name))
+    if holding.day == day and (exact or related):
+        return 0 if exact else 1
+    return 2 if exact else None
+
+
 def _consume_known(lots: list[dict], holdings: list[_Holding]) -> None:
     known = [lot for lot in lots if lot.get("source", "crypto") == "crypto" and not _missing_basis(lot)]
     for lot in sorted(known, key=lambda row: ("basisAcquisitionId" not in row, row.get("dateSold") or "", row["id"])):
         need, day = micro_units(lot.get("quantity")), day_of(lot.get("dateAcquired"))
         if need is None or day is None:
             continue
-        for holding in sorted(holdings, key=_oldest):
-            named = lot["basisAcquisitionId"] == holding.row["id"] if "basisAcquisitionId" in lot else holding.day == day
-            if holding.key == (_wallet(lot), _asset(lot)) and named:
+        pool = [holding for holding in sorted(holdings, key=_oldest) if holding.key == (_wallet(lot), _asset(lot))]
+        ranks = [_source_rank(lot.get("basisAcquisitionId"), day, holding) for holding in pool]
+        for holding, rank in zip(pool, ranks, strict=True):
+            if rank is not None and rank == min(other for other in ranks if other is not None):
                 drawn = scalar(_min2(IntVal(need), IntVal(holding.open)))
                 holding.draw(drawn)
                 need -= drawn

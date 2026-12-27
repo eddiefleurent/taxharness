@@ -82,6 +82,9 @@ def _queue_cases() -> list[dict]:
         *[{"lots": [_sale(quantity=2), _sale(quantity=units, proceedsCents=700)], "acquisitions": shared, "options": options}
           for units in (1, 2, 3) for options in ({}, {"method": "hifo"}, {"specificIds": {"d1": ["a"]}}, {"specificIds": {"d1": ["a#2"]}})],
         *[{"lots": [_sale("k", **{**known, "quantity": 2}, basisAcquisitionId=name), _sale(quantity=2)], "acquisitions": shared, "options": {"method": "hifo"}} for name in ("a", "a#2", "a#3")],
+        *[{"lots": [_sale("k", **{**known, "quantity": 1, "dateAcquired": day}, basisAcquisitionId=name), _sale(quantity=2)], "acquisitions": pool, "options": {"method": "hifo"}}
+          for pool in (shared[1:], [*shared, _buy("a", "2024-02-01", 1, 700)], [_buy("a#2", "2024-02-01", 1, 60), *shared[1:]], [_buy("b", "2024-02-01", 1, 60), *shared[1:]])
+          for name in ("a", "a#2", "a#3", "a#2#3") for day in ("2024-01-01", "2024-02-01", "2024-03-01")],
     ]
 
 

@@ -140,10 +140,10 @@ export const AST_CHECK_KILL_CEILINGS: Readonly<Record<string, number>> = {
 export const MUTATION_COVERAGE_FLOORS = {
   targetCount: 136,
   coveredAnchoredCount: 136,
-  killableLiveCount: 17046,
+  killableLiveCount: 17052,
   maxAllowlistedCount: 0,
   maxAstCheckKills: 0,
-  minZ3CertifiedKills: 17046,
+  minZ3CertifiedKills: 17052,
 } as const;
 
 export const CLAIM_BUDGET = {
