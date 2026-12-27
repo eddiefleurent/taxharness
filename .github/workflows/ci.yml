@@ -455,16 +455,7 @@ jobs:
         run: make install-gitleaks
 
       - name: Secret scan
-        env:
-          PUSH_BEFORE_SHA: ${{ github.event.before }}
-        run: |
-          set -euo pipefail
-          if [ -n "${PUSH_BEFORE_SHA}" ] && [ "${PUSH_BEFORE_SHA}" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${PUSH_BEFORE_SHA}^{commit}" 2>/dev/null; then
-            log_opts="${PUSH_BEFORE_SHA}..HEAD"
-          else
-            log_opts="HEAD"
-          fi
-          make secret-scan REQUIRE_GITLEAKS=1 GITLEAKS_LOG_OPTS="${log_opts}"
+        run: make secret-scan REQUIRE_GITLEAKS=1 GITLEAKS_LOG_OPTS=HEAD
 
       - name: Detect Python version for Ruff cache
         id: ruff-python-version
@@ -789,6 +780,7 @@ jobs:
         e2e-browser,
         mcp-contracts,
         formal-verify,
+        last-passed,
         formal-mutation,
         formal-mutation-summary,
       ]
@@ -808,6 +800,7 @@ jobs:
           E2E_BROWSER: ${{ needs.e2e-browser.result }}
           MCP_CONTRACTS: ${{ needs.mcp-contracts.result }}
           FORMAL_VERIFY: ${{ needs.formal-verify.result }}
+          LAST_PASSED: ${{ needs.last-passed.result }}
           FORMAL_MUTATION: ${{ needs.formal-mutation.result }}
           FORMAL_MUTATION_SUMMARY: ${{ needs.formal-mutation-summary.result }}
         run: |
@@ -830,6 +823,7 @@ jobs:
             "e2e-browser:${E2E_BROWSER}" \
             "mcp-contracts:${MCP_CONTRACTS}" \
             "formal-verify:${FORMAL_VERIFY}" \
+            "last-passed:${LAST_PASSED}" \
             "formal-mutation:${FORMAL_MUTATION}" \
             "formal-mutation-summary:${FORMAL_MUTATION_SUMMARY}"; do
             job="${pair%%:*}"
@@ -919,10 +913,39 @@ jobs:
           TAXHARNESS_BUN_SYNC_CAPTURE: ${{ runner.temp }}/taxharness-replay-oracle.json
         run: bun formal/mutation/federal-conservation.ts formal/.venv/bin/python
 
+  # A newer push can replace a waiting run, so the previous push may never have been checked.
+  # The mutation gate therefore covers everything since the last main commit whose run passed.
+  # One lookup serves every shard, so all shards split the same set of mutants. No answer means a full sweep.
+  last-passed:
+    name: Find the last main commit that passed
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      sha: ${{ steps.lookup.outputs.sha }}
+    steps:
+      - name: Look up the last main run that passed
+        id: lookup
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha=""
+          if [ "$EVENT_NAME" = "push" ]; then
+            sha="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=50" \
+              --jq "[.workflow_runs[] | select(.run_number < ${GITHUB_RUN_NUMBER})][0].head_sha // empty")" || sha=""
+          fi
+          echo "last passed main commit: ${sha:-none, running the full sweep}"
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+
   # A full mutant sweep exceeds one runner's job timeout, so every shard replays a
   # disjoint slice. Add shards here as mutation coverage grows.
   formal-mutation:
     name: Mutation fidelity (shard ${{ matrix.shard }})
+    needs: [last-passed]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     strategy:
@@ -970,19 +993,22 @@ jobs:
           python3 -m venv formal/.venv
           formal/.venv/bin/pip install "z3-solver==${Z3_SOLVER_VERSION}"
 
+      # Main judges with its own current version: main changes only through pull requests, and there the
+      # version on main already judged any edit to the judge. An older judge could reject a newer, valid pair.
       - name: Verify diff-scoped mutation fidelity
         env:
           PYTHONDONTWRITEBYTECODE: "1"
+          TAXHARNESS_MAIN_JUDGE: ${{ github.workspace }}
           EVENT_NAME: ${{ github.event_name }}
-          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          LAST_PASSED_SHA: ${{ needs.last-passed.outputs.sha }}
           MUTATION_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
           SHARD_INDEX: ${{ matrix.shard }}
           SHARD_TOTAL: ${{ strategy.job-total }}
           SUMMARY_OUT: ${{ runner.temp }}/mutation-summary-${{ matrix.shard }}.json
         run: |
           set -euo pipefail
-          base_ref="${PUSH_BEFORE_SHA:-}"
-          if [ "${EVENT_NAME:-}" != "push" ] || [ -z "$base_ref" ] || [ "$base_ref" = "0000000000000000000000000000000000000000" ] || ! git rev-parse --verify "$base_ref" >/dev/null 2>&1; then
+          base_ref="${LAST_PASSED_SHA:-}"
+          if [ "${EVENT_NAME:-}" != "push" ] || [ -z "$base_ref" ] || ! git rev-parse --verify "$base_ref" >/dev/null 2>&1; then
             echo "event=${EVENT_NAME:-unknown} base_ref=${base_ref:-none}; running full mutation fidelity checks"
             bun formal/mutation/check-mutation-fidelity.ts --python formal/.venv/bin/python --shard "$MUTATION_SHARD" --summary-out "$SUMMARY_OUT"
             exit 0

@@ -120,6 +120,7 @@ const PUSH_ONLY_JOBS = [
   "e2e-browser",
   "mcp-contracts",
   "formal-verify",
+  "last-passed",
   "formal-mutation",
 ] as const;
 
@@ -333,6 +334,62 @@ afterAll(() => {
   for (const dir of tempDirs) {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+describe("main runs check everything since the last main commit that passed", () => {
+  interface MainRun {
+    run_number: number;
+    head_sha: string;
+  }
+
+  function lookUp(event: string, runNumber: number, passed: readonly MainRun[] | "api error"): string {
+    const dir = tempDir("last-passed-");
+    const output = join(dir, "output");
+    writeFileSync(join(dir, "runs.json"), JSON.stringify({ workflow_runs: passed === "api error" ? [] : passed }));
+    const answer = passed === "api error" ? 'echo \'{"message":"down"}\'; exit 1' : `jq -r "$4" "${join(dir, "runs.json")}"`;
+    writeFileSync(join(dir, "gh"), `#!/usr/bin/env bash\necho "$2" > "${join(dir, "url")}"\n${answer}\n`, { mode: 0o755 });
+    const run = spawnSync("bash", ["-c", stepRun("last-passed", "Look up the last main run that passed")], {
+      cwd: dir,
+      encoding: "utf8",
+      env: {
+        PATH: `${dir}:${process.env.PATH ?? ""}`,
+        EVENT_NAME: event,
+        GITHUB_REPOSITORY: "owner/repo",
+        GITHUB_RUN_NUMBER: String(runNumber),
+        GITHUB_OUTPUT: output,
+      },
+    });
+    expect(run.status, run.stderr).toBe(0);
+    if (event === "push") {
+      const query = new URL(readFileSync(join(dir, "url"), "utf8").trim(), "https://api.example").searchParams;
+      expect([query.get("branch"), query.get("event"), query.get("status")]).toEqual(["main", "push", "success"]);
+    }
+    return readFileSync(output, "utf8").trim();
+  }
+
+  it("starts from the newest earlier run that passed, so replaced and failed runs stay covered", () => {
+    const passed = [
+      { run_number: 12, head_sha: "ccc" },
+      { run_number: 9, head_sha: "bbb" },
+      { run_number: 4, head_sha: "aaa" },
+    ];
+    expect(lookUp("push", 15, passed)).toBe("sha=ccc");
+    expect(lookUp("push", 11, passed)).toBe("sha=bbb");
+    expect(lookUp("push", 9, passed)).toBe("sha=aaa");
+  });
+
+  it("asks for the full sweep when there is no earlier pass, no answer, or no push", () => {
+    const passed = [{ run_number: 4, head_sha: "aaa" }];
+    expect(lookUp("push", 3, passed)).toBe("sha=");
+    expect(lookUp("push", 3, [])).toBe("sha=");
+    expect(lookUp("push", 9, "api error")).toBe("sha=");
+    for (const event of ["merge_group", "workflow_dispatch"]) expect(lookUp(event, 9, passed)).toBe("sha=");
+  });
+
+  it("never limits a main check to the previous push, which may have been replaced before it was checked", () => {
+    expect(readFileSync(CI_WORKFLOW, "utf8")).not.toContain("github.event.before");
+    expect(stepRun("static-checks", "Secret scan")).toContain("GITLEAKS_LOG_OPTS=HEAD");
+  });
 });
 
 describe("pr-check conditional agent-browser Chrome setup", () => {

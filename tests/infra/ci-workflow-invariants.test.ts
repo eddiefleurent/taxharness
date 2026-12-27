@@ -305,6 +305,7 @@ describe("CI workflow structure: build split, single Bun-cache saver, and Vitest
       "e2e-browser",
       "mcp-contracts",
       "formal-verify",
+      "last-passed",
       "formal-mutation",
       "formal-mutation-summary",
     ]);
@@ -444,7 +445,11 @@ describe("CI workflow invariants: concurrency, dead plumbing removed, and formal
     expect(checkout?.with?.["fetch-depth"]).toBe(0);
     const mutationStep = mutationSteps.find((step) => step.run?.includes(FIDELITY));
     expect(mutationStep?.env?.EVENT_NAME).toBe("$" + "{{ github.event_name }}");
-    expect(mutationStep?.env?.PUSH_BEFORE_SHA).toBe("$" + "{{ github.event.before }}");
+    expect(needsList(ci["formal-mutation"]!)).toEqual(["last-passed"]);
+    expect(mutationStep?.env?.LAST_PASSED_SHA).toBe("$" + "{{ needs.last-passed.outputs.sha }}");
+    expect(mutationStep?.env?.TAXHARNESS_MAIN_JUDGE).toBe("$" + "{{ github.workspace }}");
+    expect(ci["formal-mutation"]?.if).toBe("github.event_name != 'pull_request'");
+    expect(readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8").split("TAXHARNESS_MAIN_JUDGE")).toHaveLength(2);
     const mutationRuns = jobRuns(ci, "formal-mutation");
     expect(mutationRuns).toContain("--changed-from");
     expect(mutationRuns).toContain(`"${"$"}{EVENT_NAME:-}" != "push"`);
