@@ -248,7 +248,7 @@ def itemize_or_standard_sync_expected(case: dict) -> dict:
     source = {**base, **schedule} if schedule else loss_only
     state = _state_context(adjusted or {}, source, case) if source else None
     before_floor = form_4684["line16RemainingPersonalLossCents"] if form_4684 else 0
-    if state and (losses > 0 or before_floor > 0):
+    if state:
         state.update(qualifiedDisasterLossCents=disaster, casualtyLossBeforeFloorCents=before_floor, casualtyAndTheftLossCents=losses)
     return {
         "form4684": form_4684, "effectiveQualifiedDisasterLossCents": disaster, "casualtyAndDisasterLossCents": disaster + casualty, "scheduleA": schedule,

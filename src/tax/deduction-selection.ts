@@ -21,13 +21,13 @@ import {
 } from "./schedule-a.js";
 
 function buildStateScheduleAContext(
-  scheduleAInput: TaxReturnInput["scheduleA"],
+  scheduleAInput: NonNullable<TaxReturnInput["scheduleA"]>,
   scheduleA: ScheduleAResult | undefined,
   gamblingWinningsCents: number,
   math: LineMath,
   ltcContext?: ScheduleALtcContext,
 ): StateFederalScheduleAContext | undefined {
-  if (!scheduleAInput || !scheduleA) return undefined;
+  if (!scheduleA) return undefined;
   const { line } = math;
   const seHealthLtcUsedTotalCents = sumSafeCents([
     Math.max(0, line(ltcContext?.seHealthLtcUsedPrimaryCents ?? 0)),
@@ -310,10 +310,8 @@ export function selectDeductions(
     useItemized && itemizedQbi
       ? itemizedQbi
       : qbiAt(sumSafeCents([agiCents, -(useItemized ? itemizedBeforeSection68Cents : deductionCents), -obbbDeductionsCents]));
-  const casualtyLossBeforeFloorCents = form4684?.line16RemainingPersonalLossCents ?? 0;
-  const stateScheduleAInput = adjustedScheduleAInput ?? (totalForm4684ItemizedCents > 0 ? ScheduleAInputSchema.parse({}) : undefined);
   const stateScheduleAComponents = buildStateScheduleAContext(
-    stateScheduleAInput,
+    adjustedScheduleAInput ?? ScheduleAInputSchema.parse({}),
     scheduleA ?? lossOnlyScheduleA,
     gamblingWinningsCents,
     math,
@@ -321,11 +319,9 @@ export function selectDeductions(
   );
   const stateScheduleA = stateScheduleAComponents && {
     ...stateScheduleAComponents,
-    ...((totalForm4684ItemizedCents > 0 || casualtyLossBeforeFloorCents > 0) && {
-      qualifiedDisasterLossCents: disaster,
-      casualtyLossBeforeFloorCents,
-      casualtyAndTheftLossCents: totalForm4684ItemizedCents,
-    }),
+    qualifiedDisasterLossCents: disaster,
+    casualtyLossBeforeFloorCents: form4684?.line16RemainingPersonalLossCents ?? 0,
+    casualtyAndTheftLossCents: totalForm4684ItemizedCents,
   };
   return {
     form4684,
