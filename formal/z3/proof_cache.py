@@ -66,24 +66,25 @@ def _loaded_repo_modules() -> set[str]:
     return {rel for file in files if file and (rel := _repo_path(file)) is not None}
 
 
+def _z3_version() -> str:
+    try:
+        return version("z3-solver")
+    except PackageNotFoundError:
+        return "none"
+
+
 MODE = os.environ.get("TAXHARNESS_PROOF_CACHE", "")
 if MODE and MODE not in MODES:
     raise SystemExit(f"TAXHARNESS_PROOF_CACHE={MODE!r} is not one of {', '.join(MODES)}")
 _LOADED_BEFORE = _loaded_repo_modules()
 _STARTED_FIRST = _LOADED_BEFORE <= {"formal/z3/check-tax.py", "formal/z3/proof_cache.py"}
+_Z3_VERSION = _z3_version() if MODE else "none"
 if MODE:
     sys.addaudithook(_audit)
 
 
 def enabled() -> bool:
     return bool(MODE) and _STARTED_FIRST
-
-
-def _z3_version() -> str:
-    try:
-        return version("z3-solver")
-    except PackageNotFoundError:
-        return "none"
 
 
 def _digest(rel: str) -> str | None:
@@ -101,7 +102,7 @@ def _entry_path(name: str, args: object) -> Path:
         "name": name,
         "args": args,
         "python": sys.version,
-        "z3": _z3_version(),
+        "z3": _Z3_VERSION,
         "env": {key: os.environ.get(key) for key in SOLVER_ENV},
         "modules": sorted(path.name for path in HERE.iterdir() if path.suffix != ".pyc" and path.name != "__pycache__"),
     }
@@ -145,24 +146,40 @@ def _save(name: str, args: object, value: object, output: str) -> None:
     os.replace(temporary, target)
 
 
-def reuse(name: str, args: object, run: Callable[[], object], announce: bool = True) -> object:
-    entry = lookup(name, args)
-    if entry is not None:
-        _opened.update(entry["files"])
-        print(entry["output"], end="")
-        if announce:
-            print(f"reused: {name}, no input changed")
-        return entry["value"]
-    if not enabled():
-        return run()
-    before = _escapes
+def replay(name: str, entry: dict, announce: bool = True) -> None:
+    _opened.update(entry["files"])
+    print(entry["output"], end="")
+    if announce:
+        print(f"reused: {name}, no input changed")
+
+
+@contextlib.contextmanager
+def capture():
+    record = {"before": _escapes, "output": "", "ok": False}
     output = io.StringIO()
     try:
         with contextlib.redirect_stdout(output):
-            value = run()
+            yield record
+        record["ok"] = True
     finally:
-        print(output.getvalue(), end="")
-    if _escapes == before and not UNTRACKED_MODULES & set(sys.modules):
+        record["output"] = output.getvalue()
+        print(record["output"], end="")
+
+
+def finish(name: str, args: object, value: object, record: dict) -> None:
+    if record["ok"] and _escapes == record["before"] and not UNTRACKED_MODULES & set(sys.modules):
         with contextlib.suppress(OSError):
-            _save(name, args, value, output.getvalue())
+            _save(name, args, value, record["output"])
+
+
+def reuse(name: str, args: object, run: Callable[[], object], announce: bool = True) -> object:
+    entry = lookup(name, args)
+    if entry is not None:
+        replay(name, entry, announce=announce)
+        return entry["value"]
+    if not enabled():
+        return run()
+    with capture() as captured:
+        value = run()
+    finish(name, args, value, captured)
     return value

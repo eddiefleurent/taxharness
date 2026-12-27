@@ -112,7 +112,16 @@ def eval_sync_chunk(job: tuple[str, int, list[dict], dict[tuple[int, str], dict]
 def reuse_sync_chunk(job: tuple[str, int, list[dict], dict[tuple[int, str], dict] | None]) -> tuple[str, int, list]:
     kind, chunk_index, cases, table_map = job
     tables = None if table_map is None else [[year, status, table] for (year, status), table in table_map.items()]
-    values = proof_cache.reuse(f"row chunk {kind}", [cases, tables], lambda: eval_sync_chunk(job)[2], announce=False)
+    name, args = f"row chunk {kind}", [cases, tables]
+    entry = proof_cache.lookup(name, args)
+    if entry is not None:
+        proof_cache.replay(name, entry, announce=False)
+        return kind, chunk_index, entry["value"]
+    if not proof_cache.enabled():
+        return kind, chunk_index, eval_sync_chunk(job)[2]
+    with proof_cache.capture() as captured:
+        values = eval_sync_chunk(job)[2]
+    proof_cache.finish(name, args, values, captured)
     return kind, chunk_index, values
 
 

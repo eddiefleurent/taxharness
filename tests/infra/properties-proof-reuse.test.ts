@@ -174,6 +174,16 @@ describe("reusing a finished proof", () => {
     expect(at.run(SAVED, { TAXHARNESS_PROOF_CACHE: "yes" }).status).not.toBe(0);
   });
 
+  it("still saves and reuses proofs when sys.path has a relative non-filesystem finder hook", () => {
+    const at = new Workspace();
+    at.write("formal/z3/check-tax.py", `import sys\nsys.path.append("__editable__.fake-0.0.1.finder.__path_hook__")\n${MAIN}`);
+    expect(at.runEach(SAVED).ran).toEqual(SAVED);
+    expect(at.saved()).toHaveLength(SAVED.length);
+    const second = at.runEach(SAVED);
+    expect(second.ran).toEqual([]);
+    expect(second.output).toContain("proved 10");
+  });
+
   it("is on only for the pull request jobs that prove, write-only on main, and never in the nightly run", () => {
     const ci = readFileSync(".github/workflows/ci.yml", "utf8");
     const uses = ci.split("\n").filter((line) => line.includes("TAXHARNESS_PROOF_CACHE"));
