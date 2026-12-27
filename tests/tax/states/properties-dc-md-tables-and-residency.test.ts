@@ -166,6 +166,49 @@ describe("Maryland earned income credit ignores the federal minimum age and SSN 
     });
   });
 
+  it("pays a 22-year-old whose return says the federal age test fails", () => {
+    const failsFederalAge = { qualifyingChildrenCount: 0, meetsAgeAndResidencyRules: false, allRequiredSsnsValidForEmployment: true };
+    const at = (primaryAge: number) =>
+      calculateReturn(single("MD", 2025, 9_000, { earnedIncomeCredit: failsFederalAge, primaryAge })).state;
+    expect(at(22).refundableCreditsCents).toBe(usd(580));
+    expect(at(30).refundableCreditsCents ?? 0).toBe(0);
+    expect(at(70).refundableCreditsCents ?? 0).toBe(0);
+  });
+
+  it("counts elected combat pay and Medicaid waiver pay as the federal credit does (property)", () => {
+    runProperty({
+      name: "MD EIC elected earned income",
+      runs: 40,
+      baseSeed: 0x704_0112,
+      generate: (rng) => ({
+        year: rng.pick(TAX_YEARS),
+        wages: rng.int(1_000, 6_000),
+        extra: rng.int(500, 6_000),
+        code: rng.pick(["Q", "II"] as const),
+        elected: rng.bool(),
+        age: rng.int(18, 24),
+      }),
+      check: ({ year, wages, extra, code, elected, age }) => {
+        const draft = (primaryAge: number): Draft => {
+          const base = single("MD", year, wages, { ...eic(0), primaryAge });
+          return {
+            ...base,
+            includeCombatPayInEarnedIncome: elected,
+            includeMedicaidWaiverInEarnedIncome: elected,
+            w2s: base.w2s!.map((w2) => ({ ...w2, box12: [{ code, amountCents: usd(extra) }] })),
+          };
+        };
+        expect(settled(draft(age))).toBe(settled(draft(30)));
+        if (elected) expect(settled(draft(age))).toBeLessThanOrEqual(settled(single("MD", year, wages, { ...eic(0), primaryAge: age })));
+      },
+    });
+  });
+
+  it("gives no credit to a filer who excludes foreign earned income on Form 2555", () => {
+    const excluded = single("MD", 2025, 9_000, { ...eic(0), primaryAge: 22, form2555: { foreignEarnedIncomeExclusionCents: usd(1_000) } });
+    expect(calculateReturn(excluded).state.refundableCreditsCents ?? 0).toBe(0);
+  });
+
   it("keeps the maximum age, dependent, and investment income limits", () => {
     const without = settled(single("MD", 2025, 9_000));
     expect(settled(single("MD", 2025, 9_000, { ...eic(0), primaryAge: 65 }))).toBe(settled(single("MD", 2025, 9_000, { primaryAge: 65 })));

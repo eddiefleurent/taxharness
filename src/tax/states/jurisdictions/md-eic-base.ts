@@ -10,10 +10,13 @@ export function mdEicBaseCents(input: TaxReturnInput, federal: StateFederalConte
   if (federalCents > 0 || eic === undefined) return federalCents;
   const joint = isJointSpouseReturn(input);
   const ages = [input.primaryAge, ...(joint ? [input.spouseAge] : [])];
-  if (eic.qualifyingChildrenCount === 0 && !ages.some((age) => age === undefined || age < 65)) return 0;
+  const childless = eic.qualifyingChildrenCount === 0;
+  if (childless && !ages.some((age) => age === undefined || age < 65)) return 0;
+  const onlyFailsMinimumAge = childless && ages.every((age) => age !== undefined && (age < 25 || age >= 65));
   return calculateEarnedIncomeCredit(
     {
       ...eic,
+      meetsAgeAndResidencyRules: eic.meetsAgeAndResidencyRules || onlyFailsMinimumAge,
       allRequiredSsnsValidForEmployment: true,
       electNontaxableCombatPay: false,
       canBeClaimedAsDependent: eic.canBeClaimedAsDependent || input.primaryClaimable === true || (joint && input.spouseClaimable === true),
@@ -21,7 +24,7 @@ export function mdEicBaseCents(input: TaxReturnInput, federal: StateFederalConte
     taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true),
     {
       agiCents: federal.agiCents,
-      earnedIncomeCents: federal.eicEarnedIncomeCents ?? 0,
+      earnedIncomeCents: federal.eicEffectiveEarnedIncomeCents ?? 0,
       investmentIncomeCents: federal.investmentIncomeCents ?? 0,
       combatPayCents: 0,
     },

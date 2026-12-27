@@ -124,6 +124,7 @@ export interface StateFederalContext {
   casualtyAndDisasterLossCents?: number;
   eicEarnedIncomeCents?: number;
   eicQualifiedEarnedIncomeCents?: number;
+  eicEffectiveEarnedIncomeCents?: number;
   investmentIncomeCents?: number;
   tipDeductionCents?: number;
   overtimeDeductionCents?: number;
