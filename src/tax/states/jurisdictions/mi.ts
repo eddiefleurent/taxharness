@@ -162,6 +162,10 @@ export const MI_STATE_MODULE: StateModule<"MI"> = {
       taxBeforeCreditsCents,
       eitcCents,
     );
+    const eitcLines = (creditCents: number) =>
+      creditCents > 0
+        ? [["28b", `Michigan earned income tax credit (${input.taxYear === 2022 ? "6" : "30"}% of federal EITC)`, creditCents] as const]
+        : [];
     const warnings: EngineWarning[] = [
       MI_LOCAL_INCOME_TAX_WARNING,
       ...muni.muniInterestWarnings,
@@ -196,7 +200,8 @@ export const MI_STATE_MODULE: StateModule<"MI"> = {
         ...(refundSubtractionCents > 0 ? [["16", "Michigan income tax refund subtraction", refundSubtractionCents] as const] : []),
         ["2", "Personal exemption and U.S. obligation subtraction", subtraction],
         ["3", "Michigan taxable income", taxableIncomeCents],
-        ["4", `Michigan income tax (${(rate / 10_000).toFixed(2)}%)`, totalTaxCents],
+        ["4", `Michigan income tax (${(rate / 10_000).toFixed(2)}%)`, taxBeforeCreditsCents],
+        ...eitcLines(eitcCents),
       ]),
     });
     return {
@@ -236,15 +241,7 @@ export const MI_STATE_MODULE: StateModule<"MI"> = {
                 ? [["NR 17", "Prorated senior/retirement pension subtraction", proratedSeniorPensionCents] as const]
                 : []),
               ["NR 18", "Michigan taxable income", miTaxableCents],
-              ...(apportionedEitcCents > 0
-                ? [
-                    [
-                      "28b",
-                      `Michigan earned income tax credit (${input.taxYear === 2022 ? "6" : "30"}% of federal EITC)`,
-                      apportionedEitcCents,
-                    ] as const,
-                  ]
-                : []),
+              ...eitcLines(apportionedEitcCents),
               ["20", `Michigan income tax (${(rate / 10_000).toFixed(2)}%)`, miTaxCents],
             ]),
           };

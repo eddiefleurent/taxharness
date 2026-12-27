@@ -60,6 +60,9 @@ export const StateResidencySchema = z
     coSourceModifiedAmtiCents: CentsSchema.optional(),
     mdSourceNetCapitalGainCents: NonNegativeCentsSchema.optional(),
     stateSourceLongTermCapitalGainCents: NonNegativeCentsSchema.optional(),
+    ohioApportionedBusinessIncomeCents: CentsSchema.optional().describe(
+      "Ohio part-year and nonresident returns only: the business income included in Ohio-source income, in signed integer cents (Schedule IT NRC, Section II, line 22, column C, before the business income deduction).",
+    ),
     doubleTaxedIncomeCents: NonNegativeCentsSchema.optional(),
     actualOtherStateTaxPaidCents: NonNegativeCentsSchema.optional(),
     otherStateCredits: z.array(OtherStateCreditInputSchema).max(60).optional(),
@@ -176,6 +179,12 @@ export const STATE_ADJUSTMENT_INPUT_FIELDS = {
   inRentPaidCents: NonNegativeCentsSchema.optional().describe(
     "Indiana principal residence rent paid in integer cents for Form IT-40 Schedule 2 Line 1 renter's deduction (up to $3,000; $1,500 if MFS; Ind. Code § 6-3-2-6).",
   ),
+  wiMarriedHeadOfHousehold: z
+    .boolean()
+    .optional()
+    .describe(
+      "Wisconsin head of household filers only: true when still married (Form 1 box Head of household, married), which limits the school property tax credit to $150 instead of $300.",
+    ),
   iaSchoolDistrictCode: z
     .string()
     .trim()

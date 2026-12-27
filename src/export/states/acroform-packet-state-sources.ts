@@ -98,7 +98,7 @@ export const STATE_FORM_SOURCES: readonly FormSource[] = [
     [
       ["1", "federalAgi"],
       ["5", "taxableIncome"],
-      ["6", "taxBeforeCredits"],
+      ["8c", "taxBeforeCredits"],
     ],
     { residency: fullYearUnless(RESIDENCY_MARKERS.oh_it1040) },
   ),

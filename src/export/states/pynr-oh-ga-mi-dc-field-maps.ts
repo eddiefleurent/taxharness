@@ -4,11 +4,10 @@ import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
-import { GA_500_FIELDS, mapGa500Fields, mapOhIt1040Fields, OH_IT1040_FIELDS, ohBusinessSplitCents } from "./il-pa-oh-ga-mi-field-maps.js";
+import { GA_500_FIELDS, mapGa500Fields, ohBusinessSplitCents } from "./il-pa-oh-ga-mi-field-maps.js";
 import {
   apportionedCentsByRatio,
   apportionmentRatioOf,
-  otherStateCreditCentsOf,
   stateLineCents,
   treasuryObligationCentsOf,
   wholeDollarDigits,
@@ -48,6 +47,10 @@ export const OH_ITNRC_FIELDS = {
   nonOhioPortion: "18b",
   ratio: "19",
   nonresidentCredit: "20",
+  businessTotalA: "67",
+  businessTotalC: "69",
+  businessDeduction: "81",
+  businessTaxable: "84",
 } as const;
 
 export const GA_500_SCH3_FIELDS = {
@@ -93,11 +96,6 @@ function ratio4Trunc(numCents: number, denCents: number): string {
   const scaled = Number((BigInt(Math.max(0, numCents)) * 10_000n) / BigInt(denCents));
   const clamped = Math.min(10_000, scaled);
   return `${Math.floor(clamped / 10_000)}.${String(clamped % 10_000).padStart(4, "0")}`;
-}
-
-function ohBusinessAmounts(input: TaxReturnInputDraft, r: TaxCalculationResult, magiCents: number, fullTaxableCents: number) {
-  const split = ohBusinessSplitCents(input, r, fullTaxableCents);
-  return { ...split, ohioAgiCents: Math.max(0, sumSafeCents([magiCents, -split.businessDeductionCents])) };
 }
 
 function gaStandardAndExemptionCents(input: TaxReturnInputDraft): number {
@@ -146,50 +144,6 @@ function isoParts(iso?: string): { month: string; day: string; mmDdYyyy: string 
   return { month, day, mmDdYyyy: `${month}${day}${year}` };
 }
 
-export function mapOhIt1040FieldsPyNr(
-  input: TaxReturnInputDraft,
-  s: StateReturnResult,
-  r: TaxCalculationResult,
-  residency?: StateResidency,
-): FormFieldValues {
-  const base = mapOhIt1040Fields(input, s, r, residency);
-  const text = { ...base.text };
-  const F = OH_IT1040_FIELDS;
-  const fullTaxable = lineOf(s, "IT 1040 5");
-  const totalOhioAgi = lineOf(s, "NRC 15");
-  const biz = ohBusinessAmounts(input, r, totalOhioAgi, fullTaxable);
-  const exemptionCents = Math.max(0, sumSafeCents([biz.ohioAgiCents, -fullTaxable]));
-  const taxBeforeNrc = lineOf(s, "IT 1040 8c");
-  const nrcCredit = Math.max(0, sumSafeCents([taxBeforeNrc, -s.totalTaxCents]));
-  const creditsDollars = Math.max(0, Number(w(taxBeforeNrc)) - Number(w(s.totalTaxCents)));
-  const ostcCents = otherStateCreditCentsOf(s);
-  const nonresidentDollars = Math.max(0, creditsDollars - Number(w(ostcCents)));
-  text[F.deductions] = w(Math.max(0, sumSafeCents([r.federal.agiCents, -biz.ohioAgiCents])));
-  text[F.ohioAgi] = w(biz.ohioAgiCents);
-  text[F.exemption] = w(exemptionCents);
-  text[F.taxableIncome] = w(fullTaxable);
-  text[F.businessIncome] = w(biz.taxableBusinessCents);
-  text[F.nonbusinessIncome] = w(biz.nonbusinessCents);
-  const businessTaxCents = Math.min(biz.businessTaxCents, Math.max(0, taxBeforeNrc));
-  text[F.nonbusinessTax] = w(Math.max(0, sumSafeCents([taxBeforeNrc, -businessTaxCents])));
-  text[F.businessTax] = w(businessTaxCents);
-  text[F.taxBeforeCredits] = w(taxBeforeNrc);
-  text[F.taxAfterCredits] = w(s.totalTaxCents);
-  text[F.totalTax] = w(s.totalTaxCents);
-  text[F.creditsLine9] = String(creditsDollars);
-  if (ostcCents > 0) {
-    text[F.schedCNonresidentCredit] = String(nonresidentDollars);
-    text[F.schedCTotalNonrefCredits] = String(creditsDollars);
-  }
-  const warnings = [...base.warnings];
-  if (nrcCredit > 0) {
-    warnings.push(
-      `OH_IT1040_NRC_CREDIT_ON_L9: The Ohio nonresident credit of $${nonresidentDollars} from IT NRC Line 20 is entered on IT 1040 Line 9 of this PDF export so Lines 8c, 10, and 13 reconcile to the engine tax; verify the Schedule of Credits before filing.`,
-    );
-  }
-  return { text, checkboxes: base.checkboxes, warnings };
-}
-
 export function mapOhItNrcFields(
   input: TaxReturnInputDraft,
   s: StateReturnResult,
@@ -197,14 +151,15 @@ export function mapOhItNrcFields(
   residency?: StateResidency,
 ): FormFieldValues {
   const F = OH_ITNRC_FIELDS;
-  const total = lineOf(s, "NRC 15");
-  const sourceRaw = lineOf(s, "NRC 14");
-  const biz = ohBusinessAmounts(input, r, total, lineOf(s, "IT 1040 5"));
-  const line16Dollars = Number(w(biz.ohioAgiCents));
-  const sourceDollars =
-    total > 0 && line16Dollars > 0 ? Math.min(line16Dollars, Math.round((line16Dollars * Math.max(0, sourceRaw)) / total)) : 0;
-  const nonOhioDollars = Math.max(0, line16Dollars - sourceDollars);
-  const credit = lineOf(s, "NRC 20");
+  const { business } = ohBusinessSplitCents(input, r, lineOf(s, "IT 1040 5"));
+  const apportionedBusinessCents = lineOf(s, "NRC BUS");
+  const taxableBusinessCents =
+    apportionedBusinessCents <= 0
+      ? apportionedBusinessCents
+      : Math.max(0, sumSafeCents([apportionedBusinessCents, -business.deductionCents]));
+  const totalCents = lineOf(s, "NRC 15");
+  const sourceCents = lineOf(s, "NRC 14");
+  const nonOhioCents = lineOf(s, "NRC 16");
   const prim = isoParts(residency?.residency === "part_year" ? residency.startDate : undefined);
   const primEnd = isoParts(residency?.residency === "part_year" ? residency.endDate : undefined);
   const text: Record<string, string> = {};
@@ -212,10 +167,19 @@ export function mapOhItNrcFields(
     text[field] = w(cents);
   };
   put(F.wagesA, r.federal.agiCents);
-  put(F.wagesB, sourceDollars * 100);
-  for (const field of [F.line2A, F.line3A, F.line4A, F.line2B, F.line3B, F.line4B, F.line5B, F.line6B, F.line7B, F.line8B]) put(field, 0);
-  put(F.line9B, sourceDollars * 100);
+  put(F.wagesB, sumSafeCents([sourceCents, -taxableBusinessCents]));
+  put(F.line5B, taxableBusinessCents);
+  put(F.line9B, sourceCents);
   for (const field of [
+    F.line2A,
+    F.line3A,
+    F.line4A,
+    F.line2B,
+    F.line3B,
+    F.line4B,
+    F.line6B,
+    F.line7B,
+    F.line8B,
     F.line10A,
     F.line11A,
     F.line12A,
@@ -230,36 +194,29 @@ export function mapOhItNrcFields(
   ]) {
     put(field, 0);
   }
-  put(F.totalOhioAgi, biz.ohioAgiCents);
-  put(F.ohioSourceAgi, sourceDollars * 100);
-  put(F.nonOhioPortion, nonOhioDollars * 100);
-  const ratioFull = ratio4Trunc(nonOhioDollars * 100, line16Dollars * 100);
-  const ratioText = ratioFull === "1.0000" ? "1" : ratioFull.startsWith("0.") ? ratioFull.slice(1) : ratioFull;
-  text[F.ratio] = ratioText;
-  put(F.nonresidentCredit, credit);
+  put(F.totalOhioAgi, totalCents);
+  put(F.ohioSourceAgi, sourceCents);
+  put(F.nonOhioPortion, nonOhioCents);
+  const ratioFull = ratio4Trunc(nonOhioCents, totalCents);
+  text[F.ratio] = ratioFull === "1.0000" ? "1" : ratioFull.startsWith("0.") ? ratioFull.slice(1) : ratioFull;
+  put(F.nonresidentCredit, lineOf(s, "NRC 20"));
   text[F.primStart] = prim.mmDdYyyy;
   text[F.primEnd] = primEnd.mmDdYyyy;
   const jointPy = input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse !== true && residency?.residency === "part_year";
   text[F.spouseStart] = jointPy ? prim.mmDdYyyy : "";
   text[F.spouseEnd] = jointPy ? primEnd.mmDdYyyy : "";
   const warnings: string[] = [
-    "OH_ITNRC_COLUMNS_AGGREGATED: Ohio income and adjustment detail on IT NRC Lines 1 through 15 of this PDF export is aggregated on Line 1 (wages) in each column so Line 17 equals the engine Ohio-source AGI (scaled to Line 16b when a business income deduction applies) and Lines 16 through 20 reconcile to the engine amounts; verify the Column A/Column B sourcing detail before filing.",
+    "OH_ITNRC_COLUMNS_AGGREGATED: Ohio nonbusiness income and adjustment detail on IT NRC Lines 1 through 15 of this PDF export is aggregated on Line 1 (wages) in each column so Lines 9 and 17 equal the engine Ohio income; verify the Column A/Column B sourcing detail before filing.",
   ];
-  if (biz.businessDeductionCents > 0) {
+  if (business.totalCents !== 0 || apportionedBusinessCents !== 0) {
+    put(F.businessTotalA, business.totalCents);
+    put(F.businessTotalC, apportionedBusinessCents);
+    if (apportionedBusinessCents > 0) {
+      put(F.businessDeduction, business.deductionCents);
+      put(F.businessTaxable, taxableBusinessCents);
+    }
     warnings.push(
-      `OH_ITNRC_BIZ_DEDUCTION_SCALED: Line 16b on this PDF export ($${w(biz.ohioAgiCents)}) is Ohio AGI from IT 1040 Line 3 after the business income deduction, and Ohio-source AGI on Line 17b is scaled proportionately from the engine source amount so Line 17b plus Line 18b equals Line 16b and the Line 19 ratio matches the engine nonresident ratio; verify IT NRC Lines 16-20 before filing.`,
-    );
-  }
-  if (sourceRaw > total) {
-    warnings.push(
-      `OH_ITNRC_SOURCE_EXCEEDS_TOTAL: Ohio-source AGI ($${w(sourceRaw)}) exceeds total Ohio AGI before the business income deduction ($${w(total)}) because an out-of-state loss offsets Ohio-source income, so Line 17b on this PDF export is capped at Line 16b ($${w(biz.ohioAgiCents)}); verify IT NRC Lines 16-18 sourcing before filing.`,
-    );
-  }
-  const taxSubject = lineOf(s, "NRC 17");
-  const printedCredit = Math.round(Number(ratioText) * taxSubject);
-  if (taxSubject > 0 && Math.abs(printedCredit - credit) > 100) {
-    warnings.push(
-      `OH_ITNRC_RATIO_RECONCILED: Ohio nonresident credit on Line 20 of this PDF export ($${w(credit)}) is the engine credit, which differs from Line 19 multiplied by the tax subject to the credit because the engine applies the exact income ratio; verify IT NRC Lines 19-20 before filing.`,
+      "OH_ITNRC_BUSINESS_DETAIL: IT NRC Section II Lines 22 through 24 of this PDF export hold totals only; list each business on Section II and complete Section III for each one with Ohio apportionment before filing.",
     );
   }
   return { text, checkboxes: {}, warnings };

@@ -7,6 +7,7 @@ import type { StateFederalScheduleAContext } from "../../core/state-types.js";
 import { filerCount, isQss, primaryOnlyFederalMortgageInterestCents, resolveStateScheduleAComponents } from "../brackets.js";
 import { cappedCharitableDeductionCents, pre2018MortgageInterestDetail } from "../itemized-deductions.js";
 import type { StateFederalContext } from "../types.js";
+import { wiDisasterLossCents } from "./wi-conformity.js";
 
 const OVERALL_LIMIT_START_2026: Record<FilingStatus, number> = { single: d(340_600), hoh: d(374_650), mfj: d(408_750), mfs: d(204_375) };
 
@@ -52,10 +53,9 @@ function wiItemizedCreditWithMortgageCents(
   wiStandardDeductionCents: number,
   includeBoatOrRv: boolean,
 ): number {
-  const disasterCents = math.line(federal.casualtyAndDisasterLossCents ?? input.qualifiedDisasterLossCents ?? 0);
-  const sch = input.scheduleA;
-  if (!sch && disasterCents <= 0) return 0;
   const agiCents = Math.max(0, math.line(federal.agiCents));
+  const disasterCents = wiDisasterLossCents(input, federal, agiCents, math);
+  if (!input.scheduleA && disasterCents <= 0) return 0;
   const components = resolveStateScheduleAComponents(input, agiCents, math, federal);
   const medicalCents = components
     ? Math.max(0, sumSafeCents([components.grossMedicalCents, -math.applyRationalRate(agiCents, 3n, 40n)]))

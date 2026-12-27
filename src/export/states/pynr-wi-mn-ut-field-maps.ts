@@ -1,6 +1,7 @@
 import { mulRateHalfUp, sumSafeCents } from "../../tax/core/money.js";
 import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
+import { individualBreakAmounts } from "../../tax/index.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
 import { mnM1NrCheckboxes, utTc40BCheckboxes, wi1NprCheckboxes } from "./state-checkbox-maps.js";
@@ -249,7 +250,9 @@ export function mapMnM1NrFields(
   const mnAgi = mnM1NrLine28Cents(s, worldwideLine, ratio);
   const bonds = lineOf(s, "M1M-1");
   const residentBonds = residency?.residency === "part_year" ? Math.min(mnAgi, apportionedCentsByRatio(bonds, ratio)) : 0;
-  const totalA = sumSafeCents([fedAgi, bonds, lineOf(s, "PTET-ADD")]);
+  const nonresidentLoanInterest =
+    residency?.residency === "nonresident" ? individualBreakAmounts(r.federal.individualBreaks).studentLoanInterestDeductionCents : 0;
+  const totalA = sumSafeCents([fedAgi, bonds, lineOf(s, "PTET-ADD"), nonresidentLoanInterest]);
   const adjA = Math.max(0, sumSafeCents([totalA, -worldwideLine]));
   const adjB = Math.max(0, sumSafeCents([sourceLine, -mnAgi]));
   const totalB = sumSafeCents([mnAgi, adjB]);

@@ -107,7 +107,7 @@ const stateTextFields: Record<OfficialStateTemplateKey, string[]> = {
   ma_form1_nrpy: Object.values(MA_FORM1_NRPY_FIELDS),
   il_1040: Object.values(IL_1040_FIELDS),
   il_schedule_nr: Object.values(IL_SCHEDULE_NR_FIELDS),
-  pa_40: Object.values(PA_40_FIELDS),
+  pa_40: Object.values(PA_40_FIELDS).filter((name) => name !== PA_40_FIELDS.forgivenessStatusCheckbox),
   oh_it1040: Object.values(OH_IT1040_FIELDS),
   ga_500: Object.values(GA_500_FIELDS),
   mi_1040: Object.values(MI_1040_FIELDS).filter(
