@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import * as fc from "fast-check";
@@ -323,10 +323,13 @@ describe("mutation rules on a real change", () => {
   }, 120_000);
 
   it("rejects a change that only blinds the rule, because main's guard test fails against it", () => {
+    const sharedCache = path.join(ROOT, "node_modules/.vitest-cache/_metadata.json");
+    rmSync(sharedCache, { force: true });
     repo.change({ [RULES]: blindRules });
     const { status, output } = repo.run(RULES_CLI);
     expect(output).toContain("The edited judge fails main's own guard tests");
     expect(status).toBe(1);
+    expect(existsSync(sharedCache), "a test run inside a copy must not touch the installed packages it shares").toBe(false);
   }, 120_000);
 
   it("still reads the nightly finds when main's version judges the change", () => {
