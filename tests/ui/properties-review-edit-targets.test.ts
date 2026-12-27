@@ -122,6 +122,30 @@ const JSON_ONLY: readonly { code: string; input: TaxReturnInputDraft }[] = [
 ];
 
 describe("Fix field lands where the named field can be edited", () => {
+  it("property: the state advisory opens the filer W-2 after excluded spouse rows", async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.constantFrom("NC", "NY", "TX"), fc.integer({ min: 1, max: 4000 }), async (state, dollars) => {
+        const view = await mount({
+          ...BASE,
+          filingStatus: "mfs",
+          state,
+          w2s: [
+            { ...W2, id: "spouse", owner: "spouse", box17StateWithheldCents: 0 },
+            { ...W2, box17StateWithheldCents: dollars * 100 },
+          ],
+        });
+        const code = "W2_STATE_WITHHOLDING_WITHOUT_STATE";
+        const anchor = queuedAnchor(view.input, code);
+        expect(anchor).toBe("review-record-w2s-1");
+        type(controlIn(jumpTo(anchor), "Box 15 state")!, state);
+        expect(view.input.w2s?.[1]?.state).toBe(state);
+        expect(view.input.w2s?.[0]?.state).toBeUndefined();
+        expect(codes(view.input)).not.toContain(code);
+      }),
+      { numRuns: 6 },
+    );
+  });
+
   it("property: typing the Box 15 state on the jumped-to W-2 card clears the missing-state warning", async () => {
     await fc.assert(
       fc.asyncProperty(fc.constantFrom("NC", "VA", "ca"), fc.integer({ min: 1, max: 4_000 }), async (state, dollars) => {

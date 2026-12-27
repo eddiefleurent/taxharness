@@ -82,6 +82,38 @@ describe("state withholding without a state code", () => {
     });
   });
 
+  it("preserves the draft position of NY local conflicts across spouse filtering", () => {
+    runProperty({
+      name: "NY local withholding draft index",
+      runs: 10,
+      baseSeed: 0x5717_0003,
+      generate: (rng) => rng.int(1, 4),
+      check: (count) => {
+        const row = { employer: "Acme", state: "NY", box1WagesCents: 5000000, box2FedWithheldCents: 0 };
+        const result = calculateReturn({
+          ...BASE,
+          state: "NY",
+          filingStatus: "mfs",
+          nyLocalResidency: { nycFullYearResident: true },
+          w2s: [
+            ...Array.from({ length: count }, (_, i) => ({ ...row, id: String(i), owner: "spouse" as const })),
+            {
+              ...row,
+              id: "filer",
+              owner: "primary",
+              box19LocalWithheldCents: 100000,
+              box20LocalityName: "NYC",
+              box19NycWithheldCents: 200000,
+            },
+          ],
+        });
+        const warning = result.warnings.find((item) => item.code === "NY_W2_LOCAL_WITHHOLDING_CONFLICT");
+        expect(warning?.target?.index).toBe(count);
+        expect(warning?.message).toContain(`W-2 #${count + 1} `);
+      },
+    });
+  });
+
   it("points the W-2 advisory at the first W-2 whose withholding cannot be credited", () => {
     runProperty({
       name: "w2 withholding advisory target",

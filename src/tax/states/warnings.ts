@@ -1,6 +1,7 @@
 import type { EngineWarning } from "../core/engine-warning.js";
 import { isDomiciledInState, isW2Jurisdiction } from "../core/index.js";
 import { formatUsd, sumSafeCents } from "../core/money.js";
+import { originalW2Index } from "../core/params.js";
 import type { TaxReturnInput } from "../core/schemas.js";
 import {
   COMMUNITY_PROPERTY_STATE_META,
@@ -16,13 +17,14 @@ import type { FilingStateCode, StateFederalContext } from "./types.js";
 function uncreditedW2StateWithholdingWarnings(input: TaxReturnInput): EngineWarning[] {
   const isUncredited = (w: TaxReturnInput["w2s"][number]) => !isW2Jurisdiction(w.state) && w.box17StateWithheldCents > 0;
   const uncredited = input.w2s.filter(isUncredited);
-  if (uncredited.length === 0) return [];
+  const first = uncredited[0];
+  if (!first) return [];
   const cents = sumSafeCents(uncredited.map((w) => w.box17StateWithheldCents));
   return [
     {
       code: "W2_STATE_WITHHOLDING_WITHOUT_STATE",
       message: `${uncredited.length} W-2 with Box 17 state withholding has a missing or invalid Box 15 state (${formatUsd(cents)} not credited). Enter the state code to credit it.`,
-      target: { group: "w2s", index: input.w2s.findIndex(isUncredited), field: "state" },
+      target: { group: "w2s", index: originalW2Index(first, input.w2s.indexOf(first)), field: "state" },
     },
   ];
 }
