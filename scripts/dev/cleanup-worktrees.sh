@@ -27,7 +27,7 @@ CUR_ROOT="$(cd "$CUR_TOP" && pwd -P)"
 contains_line() {
   local needle="$1"
   local haystack="$2"
-  [ -n "$haystack" ] && printf '%s\n' "$haystack" | grep -Fxq -- "$needle"
+  [ -n "$haystack" ] && grep -Fxq -- "$needle" <<<"$haystack"
 }
 
 append_line() {

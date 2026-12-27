@@ -285,6 +285,52 @@ describe("cleanup-worktrees.sh", () => {
     expect(second.stdout).toContain("removed 0 worktree(s), deleted 0 branch(es)");
   });
 
+  it("removes and deletes a closed-PR branch matched at index 0 of 600 closed PRs with regex/glob metacharacters", () => {
+    const fx = setupRepoFixture();
+    const branch = "fix/a.b+c";
+    const wt = join(fx.root, "wt-special");
+    git(fx.mainRepo, "checkout", "-b", branch, "main");
+    writeFileSync(join(fx.mainRepo, "special.txt"), "special\n");
+    git(fx.mainRepo, "add", "special.txt");
+    git(fx.mainRepo, "commit", "-m", "special branch");
+    const sha = git(fx.mainRepo, "rev-parse", "HEAD");
+    git(fx.mainRepo, "checkout", "main");
+    git(fx.mainRepo, "worktree", "add", wt, branch);
+
+    const closedPrs = [
+      { headRefName: branch, headRefOid: sha, isCrossRepository: false },
+      ...Array.from({ length: 600 }, (_, i) => ({
+        headRefName: `closed/filler-${"x".repeat(160)}-${i}`,
+        headRefOid: "0000000000000000000000000000000000000000",
+        isCrossRepository: false,
+      })),
+    ];
+    writeFileSync(
+      join(fx.fakeBin, "gh"),
+      [
+        "#!/usr/bin/env bash",
+        'case "$*" in',
+        "  *\"--state open\"*) printf '%s\\n' '[]' ;;",
+        `  *"--state closed"*) printf '%s\\n' '${JSON.stringify(closedPrs)}' ;;`,
+        "  *) exit 1 ;;",
+        "esac",
+        "",
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+
+    const res = spawnSync("bash", [CLEANUP_SCRIPT, "--skip-cwd"], {
+      cwd: fx.worktrees.cwd,
+      encoding: "utf8",
+      env: { ...process.env, PATH: `${fx.fakeBin}:${process.env.PATH ?? ""}` },
+    });
+    expect(res.status, res.stderr).toBe(0);
+    expect(res.stdout).toContain(`removed worktree ${wt} (${branch}: pr-closed)`);
+    expect(res.stdout).toContain(`deleted branch ${branch} (pr-closed)`);
+    expect(existsSync(wt)).toBe(false);
+    expect(fx.localBranches()).not.toContain(branch);
+  });
+
   it("cleans merged/cherry-equivalent [gone] branches offline while protecting unmerged [gone] commits", () => {
     const fx = setupRepoFixture();
     const noGhBin = makeTempDir("taxharness-nogh-");
