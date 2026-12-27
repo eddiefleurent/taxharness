@@ -159,7 +159,8 @@ export function previewWalletBasisForReturn(
       if (updated !== undefined) reassembled[origIndex] = updated;
     });
     const appended = activeResult.lots.slice(activeLots.length);
-    mergedResult = { ...activeResult, lots: [...reassembled, ...appended] };
+    const shortfalls = activeResult.shortfalls.map((row) => ({ ...row, lotIndex: expectDefined(activeIndices[row.lotIndex]) }));
+    mergedResult = { ...activeResult, shortfalls, lots: [...reassembled, ...appended] };
   }
   const rows = buildWalletBasisDiffRows(capitalLots, mergedResult);
   return {

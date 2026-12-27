@@ -7,7 +7,7 @@ from functools import cmp_to_key
 
 from z3 import And, BoolVal, If, Implies, Ints, IntVal, Not, Or
 
-from capital_assets_sync_common import SHARE_SCALE, date_parts, day_of, first_text, micro_units, scalar
+from capital_assets_sync_common import SHARE_SCALE, date_parts, day_of, first_text, micro_units, own_ids, scalar
 from common import _abs, _max0, _min2, expect_counterexample, prove
 from crypto_1099da_lots import dust_absorption_model, missing_basis_predicate_z3, pro_rata_crypto_z3
 from sync_dates import date_before_z3
@@ -74,8 +74,8 @@ def _missing_basis(lot: dict) -> bool:
 class _Holding:
     """One purchased lot; every draw re-prices the cumulative share so cents are conserved."""
 
-    def __init__(self, row: dict, units: int, day: int) -> None:
-        self.row, self.units, self.day = row, units, day
+    def __init__(self, row: dict, units: int, day: int, entered: str) -> None:
+        self.row, self.units, self.day, self.entered = row, units, day, entered
         self.key, self.cost, self.used, self.spent = (_wallet(row), _asset(row)), row.get("costBasisCents"), 0, 0
 
     @property
@@ -106,10 +106,10 @@ def _costliest(holdings: list[_Holding]) -> list[_Holding]:
 
 def _holdings(acquisitions: list[dict]) -> list[_Holding]:
     held: list[_Holding] = []
-    for row in acquisitions:
+    for row, given in zip(own_ids(acquisitions), acquisitions, strict=True):
         units, day = micro_units(row.get("quantity")), day_of(row["dateAcquired"])
         if units is not None and day is not None:
-            held.append(_Holding(row, units, day))
+            held.append(_Holding(row, units, day, given["id"]))
     return held
 
 
@@ -132,7 +132,7 @@ def _choose(lot: dict, sold: int, holdings: list[_Holding], options: dict) -> li
     chosen = options.get("specificIds", {})
     picks = chosen.get(lot["id"], chosen.get(PIECE_SUFFIX.sub("", lot["id"])))
     if picks is not None:
-        return [holding for name in picks for holding in usable if holding.row["id"] == name]
+        return [holding for name in picks for holding in usable if name in (holding.row["id"], holding.entered)]
     return _costliest(usable) if options.get("method") == "hifo" else sorted(usable, key=_oldest)
 
 
@@ -205,7 +205,7 @@ def wallet_basis_sync_expected(case: dict) -> dict:
                 row |= {"costBasisCents": piece["cost"], "dateAcquired": bought, "term": _term(lot, holding), "basisAcquisitionId": holding.row["id"]}
                 assignments.append({**where, "acquisitionId": holding.row["id"], "costBasisCents": piece["cost"], "acquiredDate": bought})
             else:
-                shortfalls.append({**where, **({"missingBasisAcquisitionId": holding.row["id"]} if holding else {})})
+                shortfalls.append({**where, "lotIndex": index, **({"missingBasisAcquisitionId": holding.row["id"]} if holding else {})})
             if matched and position == 0:
                 output[index] = _view(row)
             elif matched:

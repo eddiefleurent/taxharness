@@ -172,6 +172,7 @@ export function buildWalletBasisPayload(preview: WalletBasisPreviewData, labels:
       const sanitize = sanitizerFor(broker, account || undefined);
       return {
         disposalId: entry.disposalId,
+        lotIndex: entry.lotIndex,
         rowId: entry.rowId,
         wallet: formatSanitizedWallet(broker, account || undefined, sanitize),
         assetKey: sanitize(entry.assetKey),

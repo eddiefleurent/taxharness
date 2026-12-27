@@ -1,6 +1,8 @@
+import { withOwnIds } from "./capital-lot-context.js";
 import { withholdingOnFirstPiece } from "./core/capital-lot-withholding.js";
 import { sumSafeCents } from "./core/money.js";
 import type { CapitalAcquisition, CapitalLot } from "./core/schemas.js";
+import { zip } from "./core/zip.js";
 import { form1099DAAssetKey } from "./form-1099-da-reconcile.js";
 import { isBrokerReportedLot } from "./form-8949-boxes.js";
 import { dayNumber, inferHoldingPeriod } from "./holding-period.js";
@@ -27,6 +29,7 @@ export interface WalletBasisAssignment {
 
 export interface WalletShortfall {
   disposalId: string;
+  lotIndex: number;
   rowId: string;
   wallet: string;
   assetKey: string;
@@ -52,6 +55,7 @@ export interface WalletBasisResult {
 
 interface InventoryLot {
   acquisition: CapitalAcquisition;
+  submittedId: string;
   wallet: string;
   assetKey: string;
   acquiredDay: number;
@@ -147,7 +151,7 @@ function fifoCompare(a: InventoryLot, b: InventoryLot): number {
 
 function inventoryFor(acquisitions: readonly CapitalAcquisition[]): Map<string, InventoryLot[]> {
   const groups = new Map<string, InventoryLot[]>();
-  for (const acquisition of acquisitions) {
+  for (const [acquisition, { id: submittedId }] of zip(withOwnIds(acquisitions), acquisitions)) {
     const units = shareUnits(acquisition.quantity);
     const acquiredDay = dayNumber(acquisition.dateAcquired);
     if (units === undefined || acquiredDay === undefined) continue;
@@ -155,6 +159,7 @@ function inventoryFor(acquisitions: readonly CapitalAcquisition[]): Map<string, 
     const assetKey = (acquisition.symbol?.trim() || acquisition.cusip?.trim() || acquisition.description.trim()).toUpperCase();
     const entry: InventoryLot = {
       acquisition,
+      submittedId,
       wallet,
       assetKey,
       acquiredDay,
@@ -209,7 +214,7 @@ function candidatesFor(disposal: Disposal, pool: readonly InventoryLot[], option
   const own = (key: string) => (Object.hasOwn(ids, key) ? ids[key] : undefined);
   const specific = own(disposal.lot.id) ?? own(disposal.lot.id.replace(/(#lot-\d+)+$/, ""));
   if (specific) {
-    return specific.flatMap((id) => open.filter((candidate) => candidate.acquisition.id === id));
+    return specific.flatMap((id) => open.filter((candidate) => candidate.acquisition.id === id || candidate.submittedId === id));
   }
   return [...open].sort(options.method === "hifo" ? unitCostCompare : fifoCompare);
 }
@@ -315,6 +320,7 @@ export function assignWalletBasis(
       } else {
         shortfalls.push({
           disposalId: disposal.lot.id,
+          lotIndex: disposal.index,
           rowId,
           wallet: disposal.wallet,
           assetKey: disposal.assetKey,

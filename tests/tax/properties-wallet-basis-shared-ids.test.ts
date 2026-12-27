@@ -89,7 +89,28 @@ describe("crypto sales and purchases that share an id", () => {
         expect(sum(shared.shortfalls.map((row) => row.microUnits))).toBe(sum(own.shortfalls.map((row) => row.microUnits)));
         expect(sum(shared.lots.map((lot) => lot.proceedsCents))).toBe(sum(given.sales.map((sale) => sale.cents)));
         expect(amounts(shared)).toEqual(amounts(own));
-        expect(new Set(shared.assignments.map((row) => row.acquisitionId))).toEqual(new Set(own.assignments.length > 0 ? ["buy"] : []));
+        const missing = (preview: typeof own) => preview.shortfalls.map((row) => `${row.lotIndex}|${row.microUnits}`).sort();
+        expect(missing(shared)).toEqual(missing(own));
+      },
+    });
+  });
+
+  it("never use the coins of one purchase twice when the fill runs again after a new sale", () => {
+    runProperty({
+      name: "wallet basis filled twice with shared ids",
+      runs: 200,
+      baseSeed: 0x5a1e_2004,
+      generate: wallets,
+      check: (given) => {
+        const fillTwice = (id: (kind: string, index: number) => string) => {
+          const { capitalLots, capitalAcquisitions } = returnFor(given, id);
+          const first = previewWalletBasisForReturn(capitalLots.slice(1), capitalAcquisitions, { method: given.method });
+          return previewWalletBasisForReturn([...first.lots, ...capitalLots.slice(0, 1)], capitalAcquisitions, { method: given.method });
+        };
+        const shared = fillTwice((kind) => kind);
+        const own = fillTwice((kind, index) => `${kind}${index}`);
+        expect(sum(shared.lots.map((lot) => lot.costBasisCents))).toBe(sum(own.lots.map((lot) => lot.costBasisCents)));
+        expect(sum(shared.lots.map((lot) => lot.costBasisCents))).toBeLessThanOrEqual(sum(given.buys.map((buy) => buy.cents)));
       },
     });
   });

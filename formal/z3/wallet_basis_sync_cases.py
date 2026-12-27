@@ -72,14 +72,16 @@ def _queue_cases() -> list[dict]:
         *[[_sale(**change)] for change in ({"covered": True}, {"reportedOn1099B": False}, {"reportedOn1099B": True}, {"proceedsCents": 0}, {"proceedsCents": 1}, {"costBasisCents": 1}, {"source": "1099-b"},
                                           {"dateSold": None}, {"quantity": None}, {"basisAcquisitionId": "a"}, {"basisAcquisitionId": "a", "dateAcquired": "2024-01-01"})],
     ]
+    shared = [_buy("a", quantity=1, cost=100), _buy("a", "2024-02-01", 2, 500), _buy("a", "2024-03-01", 1, 90)]
     twins = [_buy("b", "2024-02-01", 2, 101), _buy("a", "2024-02-01", 2, 301), _buy("c", "2024-03-01", 2, 501)]
     return [
         *[{"lots": lots, "acquisitions": pool} for lots in rows], *[{"lots": [_sale("k", **{**known, "quantity": units}), _sale("d1", quantity=6)], "acquisitions": twins} for units in (1, 2, 2.000001, 3, 4, 5)],
         {"lots": [_sale("k", **{**known, "quantity": 2}, basisAcquisitionId="a"), _sale("j", **{**known, "quantity": 3}), _sale("d1", quantity=6)], "acquisitions": twins},
         {"lots": [_sale("d1", quantity=2), _sale("d2", quantity=1), _sale("d3", quantity=1)], "acquisitions": [_buy("a", quantity=4, cost=403)], "options": {"method": "hifo"}},
         {"lots": [_sale("d1", quantity=1), _sale("d2", quantity=2)], "acquisitions": [_buy("a", quantity=2, cost=None), _buy("b", "2024-02-01", 1, 10)]},
-        *[{"lots": [_sale(quantity=2), _sale(quantity=units, proceedsCents=700)], "acquisitions": [_buy("a", quantity=1, cost=100), _buy("a", "2024-02-01", 2, 500), _buy("a", "2024-03-01", 1, 90)], "options": options}
-          for units in (1, 2, 3) for options in ({}, {"method": "hifo"}, {"specificIds": {"d1": ["a"]}})],
+        *[{"lots": [_sale(quantity=2), _sale(quantity=units, proceedsCents=700)], "acquisitions": shared, "options": options}
+          for units in (1, 2, 3) for options in ({}, {"method": "hifo"}, {"specificIds": {"d1": ["a"]}}, {"specificIds": {"d1": ["a#2"]}})],
+        *[{"lots": [_sale("k", **{**known, "quantity": 2}, basisAcquisitionId=name), _sale(quantity=2)], "acquisitions": shared, "options": {"method": "hifo"}} for name in ("a", "a#2", "a#3")],
     ]
 
 
