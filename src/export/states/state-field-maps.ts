@@ -34,10 +34,8 @@ export {
   mapNyIt203Fields,
   NY_IT201_FIELDS,
   NY_IT201_LOCAL_FIELDS,
-  NY_IT201_STATE_LINE_FIELDS,
   NY_IT203_FIELDS,
   NY_IT203_LOCAL_FIELDS,
-  NY_IT203_STATE_LINE_FIELDS,
 } from "./ny-field-maps.js";
 
 function setNjDigitBoxes(text: Record<string, string>, boxes: readonly string[], cents: number, mode: RoundingMode): void {
@@ -351,8 +349,7 @@ export function mapVa760Fields(input: TaxReturnInputDraft, s: StateReturnResult,
       [F.refund, wholeDollarDigits(s.refundCents)],
     ],
   );
-  mapped.checkboxes = va760Checkboxes(input);
-  return mapped;
+  return { ...mapped, checkboxes: va760Checkboxes(input) };
 }
 
 export function mapMaForm1Fields(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult): FormFieldValues {

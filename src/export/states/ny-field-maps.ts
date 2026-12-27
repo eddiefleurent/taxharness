@@ -4,12 +4,7 @@ import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
 import { applyNyIt201LocalFields, applyNyIt203LocalFields, NY_IT201_LOCAL_FIELDS, NY_IT203_LOCAL_FIELDS } from "./ny-local-field-maps.js";
-import {
-  applyNyIt201StateLines,
-  applyNyIt203StateLines,
-  NY_IT201_STATE_LINE_FIELDS,
-  NY_IT203_STATE_LINE_FIELDS,
-} from "./ny-state-line-fields.js";
+import { applyNyIt201StateLines, applyNyIt203StateLines } from "./ny-state-line-fields.js";
 import { nyIt201Checkboxes, nyIt203Checkboxes, nyUsesItemized } from "./state-checkbox-maps.js";
 import {
   apportionmentRatioOf,
@@ -23,7 +18,7 @@ import {
   wholeDollarDigits,
 } from "./state-field-map-kit.js";
 
-export { NY_IT201_LOCAL_FIELDS, NY_IT201_STATE_LINE_FIELDS, NY_IT203_LOCAL_FIELDS, NY_IT203_STATE_LINE_FIELDS };
+export { NY_IT201_LOCAL_FIELDS, NY_IT203_LOCAL_FIELDS };
 
 export const NY_IT201_FIELDS = {
   federalAgi: "Line19",
