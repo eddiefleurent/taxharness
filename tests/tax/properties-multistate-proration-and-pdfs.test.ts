@@ -485,6 +485,31 @@ describe("tiered state PDF export and AcroForm registry", () => {
     expect(form.getTextField(`ca_540nr.${CA_540NR_FIELDS.estimatedPayments}`).getText()).toBe("3200");
   });
 
+  it("exports Schedule PN when there are federal adjustments, North Carolina additions and Social Security", async () => {
+    const input = makeBaseInput({
+      state: "NC",
+      w2s: [{ id: "w1", owner: "primary", employer: "Acme Corp", box1WagesCents: 6_000_000, box2FedWithheldCents: 900_000, state: "NC" }],
+      studentLoanInterest: { interestPaidCents: 200_000 },
+      ssa1099s: [{ box5NetBenefitsCents: 1_000_000, recipient: "primary" }],
+      ncScheduleSAdditionsCents: 300_000,
+      partYearStates: [{ state: "NC", residency: "part_year", startDate: "2025-01-01", endDate: "2025-06-30", apportionmentRatio: 0.5 }],
+    });
+    const result = calculateReturn(input);
+    expect(result.federal.agiCents).toBeLessThan(result.federal.totalIncomeCents);
+    const pnCheckboxes: string[] = [NC_SCHEDULE_PN_FIELDS.partYearBox, NC_SCHEDULE_PN_FIELDS.nonresidentBox];
+    const pnTextFields = Object.values(NC_SCHEDULE_PN_FIELDS).filter((f) => !pnCheckboxes.includes(f));
+    const stateTemplates = {
+      nc_d400: await makeTemplate("NC-D400", Object.values(NC_D400_FIELDS)),
+      nc_d400_pn: await makeTemplate("NC-PN", pnTextFields, pnCheckboxes),
+    };
+    const filled = await fillOfficialIrsForms(input, result, { ...(await makeFederalTemplates()), stateTemplates });
+    const form = (await PDFDocument.load(filled.pdf, { parseSpeed: ParseSpeeds.Fastest })).getForm();
+    const allIncomeCents = result.federal.totalIncomeCents + 300_000 - (result.federal.socialSecurityTaxableCents ?? 0);
+    expect(form.getTextField(`nc_d400_pn.${NC_SCHEDULE_PN_FIELDS.line23AllIncome}`).getText()).toBe(
+      String(Math.round(allIncomeCents / 100)),
+    );
+  });
+
   it("falls back to structured state worksheet with visible notice when an official state template is unavailable", async () => {
     const input = makeBaseInput({ state: "CA", stateEstimatedPaymentsCents: { CA: 150_000 } });
     const result = calculateReturn(input);

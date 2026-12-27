@@ -57,9 +57,7 @@ export function scScheduleNrApportionment(
       const partYear = entry.residency === "part_year";
       const sourceCents = entry.apportionmentRatio === undefined ? entry.stateSourceIncomeCents : undefined;
       const grossCents =
-        sourceCents === undefined
-          ? prorate(sumSafeCents([totalIncomeCents, partYear ? -excludedIncomeCents : 0]))
-          : Math.max(0, math.line(sourceCents));
+        sourceCents === undefined ? prorate(sumSafeCents([totalIncomeCents, -excludedIncomeCents])) : Math.max(0, math.line(sourceCents));
       const scAgiCents = Math.max(0, sumSafeCents([grossCents, -prorate(adjustmentsCents)]));
       const agiRatio =
         scAgiCents === 0

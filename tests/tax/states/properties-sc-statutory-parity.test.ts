@@ -25,6 +25,12 @@ const FEDERAL_STANDARD = {
   2024: { single: 14_600, mfs: 14_600, mfj: 29_200, hoh: 21_900 },
   2025: { single: 15_750, mfs: 15_750, mfj: 31_500, hoh: 23_625 },
 } as const;
+const FEDERAL_SALT_LIMIT = {
+  2022: { single: 10_000, mfs: 5_000, mfj: 10_000, hoh: 10_000 },
+  2023: { single: 10_000, mfs: 5_000, mfj: 10_000, hoh: 10_000 },
+  2024: { single: 10_000, mfs: 5_000, mfj: 10_000, hoh: 10_000 },
+  2025: { single: 40_000, mfs: 20_000, mfj: 40_000, hoh: 40_000 },
+} as const;
 const NOT_ADOPTED_2025 = { single: 750, mfs: 750, mfj: 1_500, hoh: 1_125 } as const;
 
 const scStandard = (year: (typeof TAXABLE_INCOME_YEARS)[number], status: FilingStatus) =>
@@ -44,7 +50,7 @@ describe("SC1040 line a: state tax addback", () => {
         mortgage: rng.int(5_000, 30_000),
       }),
       check: ({ year, status, stateTax, propertyTax, mortgage }) => {
-        const limit = (year === 2025 ? 40_000 : 10_000) / (status === "mfs" ? 2 : 1);
+        const limit = FEDERAL_SALT_LIMIT[year][status];
         const allowedTaxes = Math.min(limit, stateTax + propertyTax);
         const itemized = mortgage + allowedTaxes;
         const standard = FEDERAL_STANDARD[year][status];
@@ -241,6 +247,33 @@ describe("Schedule NR", () => {
         const exemptions = perDependent * (older + younger + (kind === "part_year" ? younger : 0));
         const deduction = Math.floor((scStandard(year, "hoh") * percent) / 100 + 0.5);
         expect(stateRow(result, "SC").taxableIncomeCents / 100).toBe(Math.max(0, scAgi - exemptions - deduction));
+      },
+    });
+  });
+
+  it("leaves Social Security and Treasury interest out of Column B when only a percentage is entered", () => {
+    runProperty({
+      name: "SC Schedule NR exempt income with an entered ratio",
+      runs: 60,
+      baseSeed: 0x53_4352,
+      generate: (rng) => ({
+        kind: rng.pick(["part_year", "nonresident"] as const),
+        wages: rng.int(40_000, 90_000),
+        treasury: rng.int(0, 5_000),
+        percent: rng.int(5, 95),
+      }),
+      check: ({ kind, wages, treasury, percent }) => {
+        const row = stateRow(
+          returnFor("SC", 2024, "single", {
+            w2s: [wage("primary", "SC", wages)],
+            form1099Ints: interest(0, treasury),
+            ssa1099s: [{ box5NetBenefitsCents: cents(20_000), recipient: "primary" }],
+            partYearStates: [{ state: "SC", residency: kind, apportionmentRatio: percent / 100 }],
+          }),
+          "SC",
+        );
+        const line = (id: string) => (row.lines.find((entry) => entry.line === id)?.amountCents ?? 0) / 100;
+        expect(line("NR 31")).toBe(Math.floor((wages * percent + 50) / 100));
       },
     });
   });

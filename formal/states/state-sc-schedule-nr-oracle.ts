@@ -37,7 +37,7 @@ export function scScheduleNrOracle(params: {
   const partYear = residency === "part_year";
   const columnB = sourceCents !== undefined
     ? Math.max(0, bigLine(sourceCents, mode))
-    : bigRational(partYear ? agiCents - treasuryCents : agiCents, ratio.num, ratio.den, mode);
+    : bigRational(agiCents - treasuryCents, ratio.num, ratio.den, mode);
   const percent = columnB <= 0 ? 0n : bigRoundRatio(BigInt(columnB), BigInt(agiCents), 100n, false);
   const federalGainCents = Math.max(0, resident.federal.scheduleD.netLongTermGainLossCents);
   const scGainCents = partYear ? bigRational(federalGainCents, ratio.num, ratio.den, mode) : 0;
