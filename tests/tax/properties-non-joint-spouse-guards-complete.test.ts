@@ -161,11 +161,12 @@ describe("non-joint spouse owner guard completeness across all spouse-tagged for
       }),
       check: ({ formCase, mode, amountCents }) => {
         const patch = formCase.makeDraft(amountCents);
-        const nonJointDraft = baseReturn({
+        const baselineDraft = baseReturn({
           filingStatus: mode.filingStatus,
           ...(mode.qualifyingSurvivingSpouse ? { qualifyingSurvivingSpouse: true } : {}),
-          ...patch,
         });
+        const nonJointDraft = baseReturn({ ...baselineDraft, ...patch });
+        const baselineResult = calculateReturn(baselineDraft);
         const nonJointResult = calculateReturn(nonJointDraft);
         const spouseWarnings = nonJointResult.warnings.filter((w) => w.code === "SPOUSE_INCOME_ON_NON_JOINT_RETURN");
         expect(spouseWarnings).toHaveLength(1);
@@ -177,6 +178,16 @@ describe("non-joint spouse owner guard completeness across all spouse-tagged for
         } else {
           expect(msg).toContain("Excluded spouse income on this non-joint return:");
           expect(msg).not.toContain("still included");
+          expect(nonJointResult.federal.form1099Q).toBeUndefined();
+          expect(nonJointResult.federal.hsa?.spouse).toBeUndefined();
+          expect(nonJointResult.federal.form2555).toBeUndefined();
+          expect(nonJointResult.federal.form4137?.owners.every((o) => o.owner === "primary") ?? true).toBe(true);
+          expect(nonJointResult.federal.form8919?.owners.every((o) => o.owner === "primary") ?? true).toBe(true);
+          expect(nonJointResult.federal.foreignAssets?.fbar.spouseRequired ?? false).toBe(false);
+          if (formCase.name === "form1099Qs") {
+            expect(nonJointResult.federal.agiCents).toBe(baselineResult.federal.agiCents);
+            expect(nonJointResult.federal.totalTaxCents).toBe(baselineResult.federal.totalTaxCents);
+          }
         }
         expect(spouseWarnings[0]?.target).toEqual({ section: "review-section-tech" });
 
