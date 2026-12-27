@@ -121,24 +121,28 @@ describe("PolicyEngine state-rich mapper H1-H7 invariants", () => {
     );
   });
 
-  it("overrides state_and_local_sales_or_income_tax to 0 when scheduleA SALT is 0 (H6)", () => {
+  it("preserves Schedule A line 5a before the SALT cap and keeps sales tax out of income tax (H6)", () => {
     fc.assert(
-      fc.property(fc.integer({ min: 0, max: 5_000_000 }), (saltCents) => {
-        const draft: TaxReturnInputDraft = {
-          taxYear: 2025,
-          state: "CA",
-          filingStatus: "single",
-          w2s: [{ id: "w1", owner: "primary", employer: "Synthetic", box1WagesCents: 14_000_000, box2FedWithheldCents: 0 }],
-          scheduleA: { stateAndLocalTaxesCents: saltCents, mortgageInterestCents: 2_000_000 },
-        };
-        const mapped = mapToPolicyEngineRich(draft, 1);
-        expect("input" in mapped).toBe(true);
-        if ("input" in mapped) {
-          if (saltCents === 0) {
-            expect(mapped.input.situation.tax_units.filer.state_and_local_sales_or_income_tax?.[2025]).toBe(0);
-          } else {
-            expect(mapped.input.situation.tax_units.filer.state_and_local_sales_or_income_tax).toBeUndefined();
-          }
+      fc.property(fc.constantFrom(2024, 2025), fc.integer({ min: 1, max: 5_000_000 }), (taxYear, paid) => {
+        for (const [income, sales] of [
+          [paid, 0],
+          [0, paid],
+          [paid, paid - 1],
+          [paid - 1, paid],
+        ] as const) {
+          const mapped = mapToPolicyEngineRich(
+            {
+              taxYear,
+              state: "CA",
+              filingStatus: "single",
+              scheduleA: { stateAndLocalTaxesCents: income, stateAndLocalGeneralSalesTaxCents: sales, realEstateTaxesCents: 400_000 },
+            },
+            1,
+          );
+          if (!("input" in mapped)) throw new Error(mapped.scopeGap);
+          const filer = mapped.input.situation.tax_units.filer;
+          expect(filer.state_and_local_sales_or_income_tax?.[taxYear]).toBe(paid / 100);
+          expect(filer.state_withheld_income_tax?.[taxYear]).toBe(income / 100);
         }
       }),
     );
