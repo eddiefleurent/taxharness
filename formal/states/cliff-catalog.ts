@@ -1335,6 +1335,7 @@ export function createFastPathStateCalculator(
     scenario.jurisdiction === "AL"
     || scenario.jurisdiction === "OR"
     || scenario.jurisdiction === "MO"
+    || scenario.jurisdiction === "NE"
     || (scenario.jurisdiction === "IA" && scenario.taxYear === 2022);
   const baseW2 = base.w2s[0];
   if (baseW2 === undefined) throw new Error("Missing base W-2 in cliff fast-path");
@@ -1385,6 +1386,7 @@ export function createFastPathStateCalculator(
       );
       federal.totalFederalTaxCents = incomeTaxCents + niit + medicare;
       federal.federalIncomeTaxCents = federal.totalFederalTaxCents;
+      federal.federalIncomeTaxBeforeCreditsCents = incomeTaxCents;
       federal.federalIncomeTaxAfterCreditsCents = incomeTaxCents;
       federal.federalNetInvestmentIncomeTaxCents = niit;
       federal.additionalMedicareTaxCents = medicare;

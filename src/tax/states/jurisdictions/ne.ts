@@ -21,7 +21,7 @@ import { stateMuniInterestSummary } from "../muni-interest.js";
 import { everyStateRefundSubtraction } from "../own-state-refund.js";
 import { withRatioOfTaxApportionment } from "../part-year-methods.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
-import type { StateFederalContext, StateModule } from "../types.js";
+import type { PostOstcAdjustmentParams, PostOstcAdjustmentResult, StateFederalContext, StateModule } from "../types.js";
 
 const FORM_NAME = "Nebraska Form 1040N";
 
@@ -72,6 +72,36 @@ const NE_SS_AGI_THRESHOLD_CENTS: Record<2022 | 2023, Record<FilingStatus, number
   2023: { single: d(49_310), hoh: d(49_310), mfs: d(49_310), mfj: d(66_510) },
 };
 
+const NE_FEDERAL_TAX_CAP_NET_ADJ_LIMIT_CENTS = d(5_000);
+
+function neFederalTaxBeforeCreditsCents(federal: StateFederalContext): number | undefined {
+  if (federal.federalIncomeTaxBeforeCreditsCents === undefined) return undefined;
+  return sumSafeCents([
+    Math.max(0, federal.federalIncomeTaxBeforeCreditsCents),
+    Math.max(0, federal.form6251?.amtCents ?? 0),
+    Math.max(0, federal.schedule2Line8TaxCents ?? federal.earlyDistributionPenaltyCents ?? 0),
+  ]);
+}
+
+function neFederalTaxCapAfterOtherStateCredit(params: PostOstcAdjustmentParams): PostOstcAdjustmentResult {
+  const { residency, state, statutory, otherStateTaxCreditCents } = params;
+  const partYear = residency === "part_year";
+  const source = partYear ? statutory : state;
+  const capReductionCents = source?.lines.find((row) => row.line === "8f")?.amountCents ?? 0;
+  const displacedCapCents = Math.min(capReductionCents, otherStateTaxCreditCents);
+  if (!source || displacedCapCents <= 0) return { deltaCents: 0 };
+  const nextCapReductionCents = sumSafeCents([capReductionCents, -displacedCapCents]);
+  const taxLine = partYear ? "Tax" : "9";
+  const lines = source.lines
+    .filter((row) => row.line !== "8f" || nextCapReductionCents > 0)
+    .map((row) => {
+      if (row.line === "8f") return { ...row, amountCents: nextCapReductionCents };
+      if (row.line === taxLine) return { ...row, amountCents: sumSafeCents([row.amountCents, displacedCapCents]) };
+      return row;
+    });
+  return { ...(partYear ? { statutoryLines: lines } : { lines }), deltaCents: -displacedCapCents };
+}
+
 function neModifiedAgiComponents(input: TaxReturnInput, federal: StateFederalContext, math: LineMath) {
   const treasuryCents = federalTreasuryIncomeCents(federal, math);
   const { filingStatus, taxYear } = input;
@@ -84,120 +114,166 @@ function neModifiedAgiComponents(input: TaxReturnInput, federal: StateFederalCon
   const ptetAddbackCents = ptetAddbackForStateCents(input, "NE", math);
   const muni = stateMuniInterestSummary(input, "NE", math);
   const refund = everyStateRefundSubtraction(federal, math);
-  const neAgiCents = Math.max(
-    0,
-    sumSafeCents([federal.agiCents, ptetAddbackCents, muni.outOfStateMuniInterestCents, -treasuryCents, -ssExemptionCents, -refund.cents]),
-  );
-  return { treasuryCents, ssExemptionCents, refund, ptetAddbackCents, muni, neAgiCents };
+  const netAdjustmentsCents = sumSafeCents([
+    ptetAddbackCents,
+    muni.outOfStateMuniInterestCents,
+    -treasuryCents,
+    -ssExemptionCents,
+    -refund.cents,
+  ]);
+  const neAgiCents = Math.max(0, sumSafeCents([federal.agiCents, netAdjustmentsCents]));
+  return { treasuryCents, ssExemptionCents, refund, ptetAddbackCents, muni, netAdjustmentsCents, neAgiCents };
 }
 
-const NE_RESIDENT_MODULE: StateModule<"NE"> = {
-  code: "NE",
-  calculate: (input, federal, math) => {
-    const { filingStatus, taxYear } = input;
-    const status = filingStatus === "mfs" ? "single" : filingStatus;
-    const { treasuryCents, ssExemptionCents, refund, ptetAddbackCents, muni } = neModifiedAgiComponents(input, federal, math);
-    const seniorAddlStatus = filingStatus === "mfs" ? "mfj" : status;
-    const blindAddlCount = (input.primaryBlind === true ? 1 : 0) + (isJointSpouseReturn(input) && input.spouseBlind === true ? 1 : 0);
-    const standardDeductionCents = sumSafeCents([
-      d(STANDARD_DEDUCTION_DOLLARS[taxYear][status]),
-      d(SENIOR_ADDL_DED_DOLLARS[taxYear][seniorAddlStatus]) * (seniorCount(input) + blindAddlCount),
-    ]);
-    const neStateIncomeTaxAddbackCents =
-      federal.usedItemizedDeduction === true && input.scheduleA
-        ? (() => {
-            const incomeTaxCents = math.line(Math.max(0, input.scheduleA.stateAndLocalTaxesCents));
-            const salesTaxCents = math.line(Math.max(0, input.scheduleA.stateAndLocalGeneralSalesTaxCents ?? 0));
-            if (salesTaxCents > incomeTaxCents) return 0;
-            return incomeTaxCents;
-          })()
-        : 0;
-    const neItemizedCents =
-      federal.usedItemizedDeduction === true && itemizableScheduleA(input, federal)
-        ? Math.max(0, sumSafeCents([federal.deductionCents, -neStateIncomeTaxAddbackCents]))
-        : 0;
-    const { deductionCents, usedItemized } = resolveStateDeduction(input, standardDeductionCents, neItemizedCents);
-    const taxableIncomeCents = Math.max(
-      0,
-      sumSafeCents([
-        federal.agiCents,
-        ptetAddbackCents,
-        muni.outOfStateMuniInterestCents,
-        -treasuryCents,
-        -ssExemptionCents,
-        -refund.cents,
-        -deductionCents,
-      ]),
-    );
-    const bracketTaxCents =
-      taxYear === 2026
-        ? computeScheduledTaxCents(taxableIncomeCents, SCHEDULES_2026[status])
-        : computeBracketTaxCents(
-            taxableIncomeCents,
-            bracketTable(BRACKET_EDGES[taxYear][status], [24_600, 35_100, ...UPPER_RATES[taxYear]]),
-            "perBracket",
-          );
-    const exemptions = exemptionCount(input);
-    const requestedCreditCents = d(PERSONAL_EXEMPTION_CREDIT_DOLLARS[taxYear]) * exemptions;
-    const creditCents = Math.min(bracketTaxCents, requestedCreditCents);
-    const taxAfterExemptionCents = bracketTaxCents - creditCents;
-    const neEntry = input.partYearStates?.find((entry) => entry.state === "NE");
-    const neNonresident = neEntry?.residency === "nonresident";
-    const refundableCdccBaseCents = federal.childAndDependentCareTentativeCreditCents ?? federal.childAndDependentCareCreditCents ?? 0;
-    const nonrefundableCdccBaseCents = federal.childAndDependentCareCreditCents ?? 0;
-    const cdccCents = neNonresident
-      ? 0
-      : federal.agiCents <= d(29_000)
-        ? math.applyRationalRate(
-            refundableCdccBaseCents,
-            BigInt(federal.agiCents <= d(22_000) ? 100 : Math.max(30, 100 - 10 * Math.ceil((federal.agiCents - d(22_000)) / d(1_000)))),
-            100n,
-          )
-        : Math.min(taxAfterExemptionCents, math.applyRationalRate(nonrefundableCdccBaseCents, 25n, 100n));
-    const eitcCents = neNonresident ? 0 : math.applyRationalRate(federal.earnedIncomeCreditCents ?? 0, 10n, 100n);
-    const {
-      totalTaxCents: taxCents,
-      refundableCreditsCents,
-      ostcEligibleTaxCents,
-      absorbedRefundableCreditsCents,
-    } = splitRefundableCredits(taxAfterExemptionCents, sumSafeCents([cdccCents, eitcCents]));
-    return buildCalculatedStateResult(input, math, {
-      code: "NE",
-      formName: FORM_NAME,
-      taxableIncomeCents,
-      totalTaxCents: taxCents,
-      ostcEligibleTaxCents,
-      refundableCreditsCents,
-      absorbedRefundableCreditsCents,
-      appliedCreditsCents: sumSafeCents([creditCents, cdccCents, eitcCents]),
-      ...(muni.muniInterestWarnings.length > 0 ? { warnings: muni.muniInterestWarnings } : {}),
-      lines: [
-        { line: "1", label: "Federal AGI", amountCents: federal.agiCents },
-        ...(ptetAddbackCents > 0 ? [{ line: "PTET-ADD", label: "Nebraska PTET add-back", amountCents: ptetAddbackCents }] : []),
-        ...(muni.outOfStateMuniInterestCents > 0
-          ? [
-              {
-                line: "MUNI-ADD",
-                label: "Nebraska taxable out-of-state municipal bond interest",
-                amountCents: muni.outOfStateMuniInterestCents,
-              },
-            ]
-          : []),
-        { line: "2", label: "US Treasury interest/dividends subtraction", amountCents: treasuryCents },
-        ...stateLines(refund.rows),
-        { line: "3", label: usedItemized ? "Nebraska itemized deductions" : "Nebraska standard deduction", amountCents: deductionCents },
-        { line: "6", label: "Nebraska taxable income", amountCents: taxableIncomeCents },
-        { line: "7", label: "Nebraska income tax before credit", amountCents: bracketTaxCents },
-        { line: "8", label: "Nebraska personal exemption credit", amountCents: creditCents },
-        { line: "9", label: "Nebraska income tax", amountCents: taxCents },
-      ],
-      stateNamedPaymentLines: { withholding: "15", refund: "21", owed: "20" },
-    });
-  },
-};
+function calculateNeResident(input: TaxReturnInput, federal: StateFederalContext, math: LineMath, applyFederalTaxCap: boolean) {
+  const { filingStatus, taxYear } = input;
+  const status = filingStatus === "mfs" ? "single" : filingStatus;
+  const { treasuryCents, refund, ptetAddbackCents, muni, netAdjustmentsCents } = neModifiedAgiComponents(input, federal, math);
+  const seniorAddlStatus = filingStatus === "mfs" ? "mfj" : status;
+  const blindAddlCount = (input.primaryBlind === true ? 1 : 0) + (isJointSpouseReturn(input) && input.spouseBlind === true ? 1 : 0);
+  const standardDeductionCents = sumSafeCents([
+    d(STANDARD_DEDUCTION_DOLLARS[taxYear][status]),
+    d(SENIOR_ADDL_DED_DOLLARS[taxYear][seniorAddlStatus]) * (seniorCount(input) + blindAddlCount),
+  ]);
+  const neStateIncomeTaxAddbackCents =
+    federal.usedItemizedDeduction === true && input.scheduleA
+      ? (() => {
+          const incomeTaxCents = math.line(Math.max(0, input.scheduleA.stateAndLocalTaxesCents));
+          const salesTaxCents = math.line(Math.max(0, input.scheduleA.stateAndLocalGeneralSalesTaxCents ?? 0));
+          if (salesTaxCents > incomeTaxCents) return 0;
+          return incomeTaxCents;
+        })()
+      : 0;
+  const neItemizedCents =
+    federal.usedItemizedDeduction === true && itemizableScheduleA(input, federal)
+      ? Math.max(0, sumSafeCents([federal.deductionCents, -neStateIncomeTaxAddbackCents]))
+      : 0;
+  const { deductionCents, usedItemized } = resolveStateDeduction(input, standardDeductionCents, neItemizedCents);
+  const taxableIncomeCents = Math.max(0, sumSafeCents([federal.agiCents, netAdjustmentsCents, -deductionCents]));
+  const bracketTaxCents =
+    taxYear === 2026
+      ? computeScheduledTaxCents(taxableIncomeCents, SCHEDULES_2026[status])
+      : computeBracketTaxCents(
+          taxableIncomeCents,
+          bracketTable(BRACKET_EDGES[taxYear][status], [24_600, 35_100, ...UPPER_RATES[taxYear]]),
+          "perBracket",
+        );
+  const exemptions = exemptionCount(input);
+  const requestedCreditCents = d(PERSONAL_EXEMPTION_CREDIT_DOLLARS[taxYear]) * exemptions;
+  const creditCents = Math.min(bracketTaxCents, requestedCreditCents);
+  const taxAfterExemptionCents = sumSafeCents([bracketTaxCents, -creditCents]);
+  const neEntry = input.partYearStates?.find((entry) => entry.state === "NE");
+  const neNonresident = neEntry?.residency === "nonresident";
+  const refundableCdccBaseCents = federal.childAndDependentCareTentativeCreditCents ?? federal.childAndDependentCareCreditCents ?? 0;
+  const nonrefundableCdccBaseCents = federal.childAndDependentCareCreditCents ?? 0;
+  const nonrefundableCdccCents =
+    !neNonresident && federal.agiCents > d(29_000)
+      ? Math.min(taxAfterExemptionCents, math.applyRationalRate(nonrefundableCdccBaseCents, 25n, 100n))
+      : 0;
+  const refundableCdccCents =
+    !neNonresident && federal.agiCents <= d(29_000)
+      ? math.applyRationalRate(
+          refundableCdccBaseCents,
+          BigInt(federal.agiCents <= d(22_000) ? 100 : Math.max(30, 100 - 10 * Math.ceil((federal.agiCents - d(22_000)) / d(1_000)))),
+          100n,
+        )
+      : 0;
+  const taxAfterNonrefundableCents = Math.max(0, sumSafeCents([taxAfterExemptionCents, -nonrefundableCdccCents]));
+  const federalTaxCapCents =
+    netAdjustmentsCents < NE_FEDERAL_TAX_CAP_NET_ADJ_LIMIT_CENTS ? neFederalTaxBeforeCreditsCents(federal) : undefined;
+  const cappedTaxAfterNonrefundableCents =
+    applyFederalTaxCap && federalTaxCapCents !== undefined
+      ? Math.min(taxAfterNonrefundableCents, federalTaxCapCents)
+      : taxAfterNonrefundableCents;
+  const federalTaxCapReductionCents = sumSafeCents([taxAfterNonrefundableCents, -cappedTaxAfterNonrefundableCents]);
+  const eitcCents = neNonresident ? 0 : math.applyRationalRate(federal.earnedIncomeCreditCents ?? 0, 10n, 100n);
+  const {
+    totalTaxCents: taxCents,
+    refundableCreditsCents,
+    ostcEligibleTaxCents: cappedOstcTaxCents,
+    absorbedRefundableCreditsCents,
+  } = splitRefundableCredits(cappedTaxAfterNonrefundableCents, sumSafeCents([refundableCdccCents, eitcCents]));
+  return buildCalculatedStateResult(input, math, {
+    code: "NE",
+    formName: FORM_NAME,
+    taxableIncomeCents,
+    totalTaxCents: taxCents,
+    ostcEligibleTaxCents: taxAfterNonrefundableCents,
+    ...(federalTaxCapReductionCents > 0 ? { ptetCreditEligibleTaxCents: cappedOstcTaxCents } : {}),
+    refundableCreditsCents,
+    absorbedRefundableCreditsCents,
+    appliedCreditsCents: sumSafeCents([creditCents, nonrefundableCdccCents, refundableCdccCents, eitcCents]),
+    ...(muni.muniInterestWarnings.length > 0 ? { warnings: muni.muniInterestWarnings } : {}),
+    lines: [
+      { line: "1", label: "Federal AGI", amountCents: federal.agiCents },
+      ...(ptetAddbackCents > 0 ? [{ line: "PTET-ADD", label: "Nebraska PTET add-back", amountCents: ptetAddbackCents }] : []),
+      ...(muni.outOfStateMuniInterestCents > 0
+        ? [
+            {
+              line: "MUNI-ADD",
+              label: "Nebraska taxable out-of-state municipal bond interest",
+              amountCents: muni.outOfStateMuniInterestCents,
+            },
+          ]
+        : []),
+      { line: "2", label: "US Treasury interest/dividends subtraction", amountCents: treasuryCents },
+      ...stateLines(refund.rows),
+      { line: "3", label: usedItemized ? "Nebraska itemized deductions" : "Nebraska standard deduction", amountCents: deductionCents },
+      { line: "6", label: "Nebraska taxable income", amountCents: taxableIncomeCents },
+      { line: "7", label: "Nebraska income tax before credit", amountCents: bracketTaxCents },
+      { line: "8", label: "Nebraska personal exemption credit", amountCents: creditCents },
+      ...(federalTaxCapReductionCents > 0
+        ? [{ line: "8f", label: "Federal tax liability cap (Form 1040N Line 35)", amountCents: federalTaxCapReductionCents }]
+        : []),
+      { line: "9", label: "Nebraska income tax", amountCents: taxCents },
+    ],
+    stateNamedPaymentLines: { withholding: "15", refund: "21", owed: "20" },
+  });
+}
 
-export const NE_STATE_MODULE = withRatioOfTaxApportionment(
-  NE_RESIDENT_MODULE,
+const NE_UNCAPPED_APPORTIONMENT_MODULE = withRatioOfTaxApportionment(
+  { code: "NE", calculate: (input, federal, math) => calculateNeResident(input, federal, math, false) },
   "Form 1040N (Schedule III)",
   (input, federal, math) => neModifiedAgiComponents(input, federal, math).neAgiCents,
 );
+
+export const NE_STATE_MODULE: StateModule<"NE"> = {
+  code: "NE",
+  adjustAfterOtherStateCredit: neFederalTaxCapAfterOtherStateCredit,
+  calculate: (input, federal, math) => {
+    const resident = calculateNeResident(input, federal, math, true);
+    const uncapped = NE_UNCAPPED_APPORTIONMENT_MODULE.calculate(input, federal, math);
+    const baseApportionment = uncapped.apportionment;
+    if (!baseApportionment) return resident;
+    const { netAdjustmentsCents } = neModifiedAgiComponents(input, federal, math);
+    const federalTaxCapCents =
+      netAdjustmentsCents < NE_FEDERAL_TAX_CAP_NET_ADJ_LIMIT_CENTS ? neFederalTaxBeforeCreditsCents(federal) : undefined;
+    return {
+      ...resident,
+      apportionment: {
+        ...baseApportionment,
+        calculate: (entry, ratio, reciprocity) => {
+          const base = baseApportionment.calculate(entry, ratio, reciprocity);
+          if (federalTaxCapCents === undefined) return base;
+          const preRefundableCents = base.ostcEligibleTaxCents ?? base.totalTaxCents;
+          if (preRefundableCents <= federalTaxCapCents) return base;
+          const capReductionCents = sumSafeCents([preRefundableCents, -federalTaxCapCents]);
+          const proratedRefundableCents = sumSafeCents([base.absorbedRefundableCreditsCents ?? 0, base.refundableCreditsCents ?? 0]);
+          const split = splitRefundableCredits(federalTaxCapCents, proratedRefundableCents);
+          return {
+            ...base,
+            totalTaxCents: split.totalTaxCents,
+            ostcEligibleTaxCents: preRefundableCents,
+            refundableCreditsCents: split.refundableCreditsCents,
+            absorbedRefundableCreditsCents: split.absorbedRefundableCreditsCents,
+            ...(base.ptetCreditEligibleTaxCents !== undefined ? { ptetCreditEligibleTaxCents: split.ostcEligibleTaxCents } : {}),
+            lines: [
+              ...base.lines.map((row) => (row.line === "Tax" ? { ...row, amountCents: split.totalTaxCents } : row)),
+              { line: "8f", label: "Federal tax liability cap (Form 1040N Line 35)", amountCents: capReductionCents },
+            ],
+          };
+        },
+      },
+    };
+  },
+};

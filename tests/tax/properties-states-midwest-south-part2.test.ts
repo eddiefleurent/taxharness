@@ -35,7 +35,7 @@ describe("State deductions, exemptions, and indexed limits", () => {
           expect(credit).toBeGreaterThanOrEqual(0);
           expect(credit).toBeLessThanOrEqual(bracketTax);
           expect(credit).toBeLessThanOrEqual(d(credits[year]) * (status === "mfj" ? 2 : 1));
-          expect(result.state.totalTaxCents).toBe(bracketTax - credit);
+          expect(result.state.totalTaxCents).toBe(Math.min(bracketTax - credit, result.federal.incomeTaxCents));
         },
       });
     }

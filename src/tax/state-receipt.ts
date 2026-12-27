@@ -48,10 +48,15 @@ export function stateReceipt(state: StateReturnResult | ApportionedStateReturn, 
     inputs.push(fact(`state.${state.code}.source_federal_agi`, "Entered state-source federal AGI", entry.stateSourceFederalAgiCents));
   }
 
+  const neCapCents = state.code === "NE" ? (state.lines.find((line) => line.line === "8f")?.amountCents ?? 0) : 0;
   const steps = [amount("State taxable income", state.taxableIncomeCents, statutes?.statute)];
   if (apportioned) {
+    const preOstcTaxCents =
+      state.code === "NE" && apportioned.ostcEligibleTaxCents !== undefined
+        ? apportioned.ostcEligibleTaxCents - (apportioned.preCreditAbsorbedRefundableCreditsCents ?? 0)
+        : apportioned.apportionedTaxBeforeCreditsCents;
     steps.push(
-      amount("Apportioned state tax before other-state credit", apportioned.apportionedTaxBeforeCreditsCents, statutes?.statute),
+      amount("Apportioned state tax before other-state credit", preOstcTaxCents, statutes?.statute),
       amount(
         "Subtract credit for tax paid to other states",
         0 - apportioned.otherStateTaxCreditCents,
@@ -66,6 +71,9 @@ export function stateReceipt(state: StateReturnResult | ApportionedStateReturn, 
           : "Subtract local surtax reduction from other-state credit";
       steps.push(amount(adjustmentLabel, 0 - localSurtaxOstcAdjustmentCents, statutes?.ostcStatute ?? statutes?.statute));
     }
+  }
+  if (neCapCents > 0) {
+    steps.push(amount("Subtract federal tax liability cap (Form 1040N Line 35)", 0 - neCapCents, "Neb. Rev. Stat. § 77-2715(1)"));
   }
   steps.push(amount(label, state.totalTaxCents, statutes?.statute));
 

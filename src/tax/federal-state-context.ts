@@ -37,6 +37,7 @@ export function assembleFederalStateContext(values: {
   taxableIncomeCents: number;
   taxableIncomeBeforeFloorCents: number;
   totalTaxCents: number;
+  federalIncomeTaxBeforeCreditsCents?: number;
   federalIncomeTaxAfterCreditsCents: number;
   netInvestmentIncomeCents: number;
   niitCents: number;
@@ -213,7 +214,19 @@ export function assembleFederalStateContext(values: {
     taxableIncomeBeforeFloorCents,
     totalFederalTaxCents: totalTaxCents,
     federalIncomeTaxCents: Math.max(0, sumSafeCents([totalTaxCents, -sources.seTaxCents])),
+    ...(values.federalIncomeTaxBeforeCreditsCents !== undefined && {
+      federalIncomeTaxBeforeCreditsCents: values.federalIncomeTaxBeforeCreditsCents,
+    }),
     federalIncomeTaxAfterCreditsCents,
+    schedule2Line8TaxCents: sumSafeCents([
+      earlyDistributionPenaltyCents,
+      values.adj.form5329?.totalPartThreeTaxCents ?? 0,
+      values.adj.form5329?.totalPartFourTaxCents ?? 0,
+      values.adj.form5329?.totalPartNineTaxCents ?? 0,
+      hsa?.primary.excessContributionExciseCents ?? 0,
+      hsa?.spouse?.excessContributionExciseCents ?? 0,
+      values.adj.form1099Q?.totalAdditionalTaxCents ?? 0,
+    ]),
     federalNetInvestmentIncomeCents: values.netInvestmentIncomeCents,
     federalNetInvestmentIncomeTaxCents: niitCents,
     deductionCents,
