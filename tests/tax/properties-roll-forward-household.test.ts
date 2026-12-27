@@ -108,6 +108,17 @@ describe("rental property in a rolled-forward return", () => {
     expect(rolledDays(0, 366)).toEqual([0, 365]);
     expect(rolledDays(undefined, 366)).toEqual([undefined, 365]);
     expect(rolledDays(300, 65)).toEqual([300, 65]);
+    expect(rolledDays(366, 366)).toEqual([365, 365]);
+    const days = fc.integer({ min: 0, max: 366 });
+    fc.assert(
+      fc.property(days, days, (rental, personal) => {
+        const [nextRental = -1, nextPersonal = -1] = rolledDays(rental, personal);
+        expect(Math.min(nextRental, nextPersonal)).toBeGreaterThanOrEqual(0);
+        expect(Math.max(nextRental, nextPersonal)).toBeLessThanOrEqual(365);
+        if (rental + personal <= 366) expect(nextRental + nextPersonal).toBe(Math.min(365, rental + personal));
+      }),
+      { numRuns: 60 },
+    );
   });
 
   it("reminds a North Carolina filer of the 20% deduction for five years after the bonus year", () => {

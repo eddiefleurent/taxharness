@@ -51,9 +51,8 @@ function transferStates(input: TaxReturnInput, seed: TaxReturnInputDraft, warnin
   );
 }
 
-function daysBeyondYear(days: number, year: number): number {
-  const daysInYear = new Date(Date.UTC(year, 1, 29)).getUTCMonth() === 1 ? 366 : 365;
-  return days > daysInYear ? days - daysInYear : 0;
+function isLeapYear(year: number): boolean {
+  return new Date(Date.UTC(year, 1, 29)).getUTCMonth() === 1;
 }
 
 export function rentalUseNextYear(
@@ -64,11 +63,12 @@ export function rentalUseNextYear(
   const { fairRentalDays, personalUseDays, qjv } = property;
   if (fairRentalDays !== undefined || personalUseDays !== undefined)
     warnings.add("Rental and personal use days were copied from last year. Replace them with this year's days before filing.");
-  const excess = daysBeyondYear((fairRentalDays ?? 0) + (personalUseDays ?? 0), nextYear);
-  const fromRental = fairRentalDays !== undefined && fairRentalDays >= excess;
+  const fullLeapYear = (fairRentalDays ?? 0) + (personalUseDays ?? 0) === 366 && !isLeapYear(nextYear);
+  const fits = (days: number, dropsLeapDay: boolean) => ((days === 366 && !isLeapYear(nextYear)) || dropsLeapDay ? days - 1 : days);
+  const rentalDropsLeapDay = fullLeapYear && (fairRentalDays ?? 0) > 0;
   return {
-    ...(fairRentalDays !== undefined && { fairRentalDays: fromRental ? fairRentalDays - excess : fairRentalDays }),
-    ...(personalUseDays !== undefined && { personalUseDays: fromRental ? personalUseDays : personalUseDays - excess }),
+    ...(fairRentalDays !== undefined && { fairRentalDays: fits(fairRentalDays, rentalDropsLeapDay) }),
+    ...(personalUseDays !== undefined && { personalUseDays: fits(personalUseDays, false) }),
     ...(qjv && { qjv }),
   };
 }
