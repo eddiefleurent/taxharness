@@ -108,7 +108,8 @@ function calculateDc(input: TaxReturnInput, federal: StateFederalContext, math: 
   };
   const beforeCreditCents = taxBeforeCredits(agiCents, ONE);
   const cdccBaseCents = federal.childAndDependentCareTentativeCreditCents ?? federal.childAndDependentCareCreditCents ?? 0;
-  const cdccCents = Math.min(beforeCreditCents, math.applyRationalRate(cdccBaseCents, 32n, 100n));
+  const uncappedCdccCents = math.applyRationalRate(cdccBaseCents, 32n, 100n);
+  const cdccCents = Math.min(beforeCreditCents, uncappedCdccCents);
   const afterCdccCents = Math.max(0, sumSafeCents([beforeCreditCents, -cdccCents]));
   const eitc = dcEarnedIncomeCredit(input, federal, math);
   const {
@@ -165,9 +166,10 @@ function calculateDc(input: TaxReturnInput, federal: StateFederalContext, math: 
       totalIncomeCents: agiCents,
       deductionCents,
       deductionShare: (entry, ratio) => dcResidentDayShare(input, entry, ratio),
-      refundableShare: (entry, ratio) => dcResidentDayShare(input, entry, ratio),
+      creditShare: (entry, ratio) => dcResidentDayShare(input, entry, ratio),
+      creditBasis: "the share of days in DC, while Form D-2441 uses the care expenses paid while a DC resident",
       taxBeforeCredits: (_taxable, _prorate, incomeCents, share) => taxBeforeCredits(incomeCents, share),
-      credits: { nonrefundableCents: cdccCents, refundableCents: eitc.cents },
+      credits: { nonrefundableCents: uncappedCdccCents, refundableCents: eitc.cents },
       lines: { income: "Line 8", deduction: "Deductions", taxable: "Taxable", tax: "Tax" },
     },
     math,

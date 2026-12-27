@@ -480,8 +480,9 @@ export function stateScenarios(row: StateCase, centers: readonly number[] = []):
       }
     }
     const thousandStepsStart = taxYear === 2024 && !joint ? d(103_001) : Infinity;
-    const mdCdccStep = (edge: number) => (edge >= thousandStepsStart ? d(1_000) : joint ? d(3_000) : d(2_000));
-    for (let edge = mdCdccStart + 100; edge <= mdCdccCap; edge += mdCdccStep(edge)) {
+    const nextCdccEdge = (edge: number) =>
+      edge >= thousandStepsStart ? edge + d(1_000) : Math.min(thousandStepsStart, edge + (joint ? d(3_000) : d(2_000)));
+    for (let edge = mdCdccStart + 100; edge <= mdCdccCap; edge = nextCdccEdge(edge)) {
       const drop = netTax(mdCdccAt(edge), "MD") - netTax(mdCdccAt(edge - 1), "MD") - 1;
       if (drop > 0) {
         const stepMax = d(12) + (mdCdccAt(edge).state.taxableIncomeCents < d(100_000) ? 300 : 0);

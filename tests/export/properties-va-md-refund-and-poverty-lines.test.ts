@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { MD_505_FIELDS, mapMd505Fields } from "../../src/export/states/az-md-pynr-field-maps.js";
 import { MD_502_FIELDS, mapMd502Fields } from "../../src/export/states/co-az-md-in-field-maps.js";
+import { planStatePdfExports } from "../../src/export/states/state-acroform-registry.js";
 import { mapVa760Fields, VA_760_FIELDS } from "../../src/export/states/state-field-maps.js";
+import { reconcileStateReadback } from "../../src/export/states/state-reconcile.js";
 import { mapVa760PyFields, mapVa763Fields, VA_760PY_FIELDS, VA_763_FIELDS } from "../../src/export/states/va-pynr-field-maps.js";
 import type { StateResidency, TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
@@ -55,6 +57,32 @@ describe("Virginia and Maryland PDF lines for state tax refunds and the poverty 
     const py = returnWith({ ...refund, partYearStates: [partYear] }, 8_000_000, "VA");
     const pyResult = stateRow(py);
     expect(dollars(mapVa760PyFields(py, pyResult.row, pyResult.result).text, VA_760PY_FIELDS.stateRefund)).toBe(2_000);
+  });
+
+  it.each([
+    ["nonresident", VA_763_FIELDS.tax],
+    ["part_year", VA_760PY_FIELDS.totalTax],
+  ] as const)("reconciles a %s Virginia return whose line 23 credit follows the line 18 tax", (residency, taxField) => {
+    const input = returnWith(
+      {
+        filingStatus: "hoh",
+        earnedIncomeCredit: { qualifyingChildrenCount: 1, meetsAgeAndResidencyRules: true, allRequiredSsnsValidForEmployment: true },
+        partYearStates: [
+          { state: "VA", residency, stateSourceIncomeCents: 2_400_000, ...(residency === "part_year" ? { residentDays: 300 } : {}) },
+        ],
+      },
+      2_800_000,
+      "VA",
+    );
+    const result = calculateReturn(input);
+    const [plan] = planStatePdfExports(input, result);
+    const [spec] = plan?.specs ?? [];
+    if (plan === undefined || spec === undefined) throw new Error("Missing Virginia PDF plan");
+    const mapped = spec.mapFields(input, plan.stateReturn, result, plan.residency);
+    const creditCents = plan.stateReturn.lines.find((row) => row.line === "23")?.amountCents ?? 0;
+    expect(creditCents).toBeGreaterThan(0);
+    expect(dollars(mapped.text, taxField) * 100 - creditCents).toBe(plan.stateReturn.totalTaxCents);
+    expect(() => reconcileStateReadback(spec, mapped, input, plan.stateReturn, result, plan.residency)).not.toThrow();
   });
 
   it("foots Form 502 lines 8 through 15 and lines 22 through 27 for every year", () => {

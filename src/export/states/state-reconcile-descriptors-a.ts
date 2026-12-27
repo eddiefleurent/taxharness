@@ -30,6 +30,7 @@ import {
   OH_IT1040_OSTC_FIELDS,
   std,
   UT_TC40_OSTC_FIELDS,
+  vaTaxAndCreditChecks,
 } from "./state-reconcile-ostc.js";
 import { STATE_CHECKBOX_CHECKS, STATE_RADIO_CHECKS } from "./state-reconcile-selections.js";
 import { AR_AR1000F_FIELDS } from "./ut-ar-field-maps.js";
@@ -190,10 +191,9 @@ export const STATE_RECONCILE_DESCRIPTORS_A = {
   va_760py: std({
     agi: VA_760PY_FIELDS.federalAgi,
     taxable: VA_760PY_FIELDS.taxableIncome,
-    tax: VA_760PY_FIELDS.totalTax,
+    extra: vaTaxAndCreditChecks(VA_760PY_FIELDS.totalTax, VA_760PY_FIELDS.totalPayments),
     withholding: VA_760PY_FIELDS.withholding,
     estimated: VA_760PY_FIELDS.estimatedPayments,
-    totalPayments: VA_760PY_FIELDS.totalPayments,
     refund: VA_760PY_FIELDS.refund,
     owed: VA_760PY_FIELDS.amountOwed,
     checkboxes: STATE_CHECKBOX_CHECKS.va_760py,
@@ -201,10 +201,9 @@ export const STATE_RECONCILE_DESCRIPTORS_A = {
   va_763: std({
     agi: VA_763_FIELDS.federalAgi,
     taxable: VA_763_FIELDS.taxableIncome,
-    tax: VA_763_FIELDS.tax,
+    extra: vaTaxAndCreditChecks(VA_763_FIELDS.tax, VA_763_FIELDS.totalPayments),
     withholding: VA_763_FIELDS.withholding,
     estimated: VA_763_FIELDS.estimatedPayments,
-    totalPayments: VA_763_FIELDS.totalPayments,
     refund: VA_763_FIELDS.refund,
     owed: VA_763_FIELDS.amountOwed,
     checkboxes: STATE_CHECKBOX_CHECKS.va_763,

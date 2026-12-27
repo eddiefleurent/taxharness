@@ -291,6 +291,38 @@ describe("DC part-year credits follow days of domicile", () => {
   });
 });
 
+describe("DC part-year child and dependent care credit", () => {
+  it("prorates 32% of the federal credit by days before the tax limit, not by income (property)", () => {
+    runProperty({
+      name: "DC part-year care credit",
+      runs: 40,
+      baseSeed: 0xdc_2441,
+      generate: (rng) => ({ days: rng.int(1, 364), wages: rng.int(30_000, 90_000), expenses: rng.int(500, 3_000) }),
+      check: ({ days, wages, expenses }) => {
+        const care = (dollars: number): Partial<Draft> => ({
+          filingStatus: "hoh",
+          federalDependentCredits: {
+            primaryTin: "work_ssn",
+            specialSituations: false,
+            dependents: [{ age: 4, qualifyingChildUnder17: true, meetsCitizenshipRequirement: true, tin: "work_ssn" }],
+          },
+          ...(dollars > 0 ? { dependentCareExpensesCents: usd(dollars), dependentCareQualifyingPersons: 1 } : {}),
+          partYearStates: [{ state: "DC", residency: "part_year", residentDays: days, stateSourceIncomeCents: usd(wages) }],
+        });
+        const withCare = calculateReturn(draft(2025, wages, care(expenses)));
+        const row = withCare.stateReturns![0]!;
+        const before = calculateReturn(draft(2025, wages, care(0))).stateReturns![0]!.totalTaxCents / 100;
+        const steps = wages <= 15_000 ? 0 : Math.min(15, Math.ceil((wages - 15_000) / 2_000));
+        const federal = halfUp(BigInt(expenses) * BigInt(35 - steps), 100n);
+        const factor = halfUp(BigInt(days) * 10_000n, 365n);
+        const credit = halfUp(BigInt(halfUp(BigInt(federal) * 32n, 100n)) * BigInt(factor), 10_000n);
+        expect(row.totalTaxCents).toBe(usd(Math.max(0, before - credit)));
+        expect(row.warnings.map((warning) => warning.message).join(" ")).toContain("D-2441");
+      },
+    });
+  });
+});
+
 describe("DC child tax credit repeal", () => {
   it.each([2022, 2023, 2024, 2025, 2026] as const)("grants no per-child credit in %i", (year) => {
     const result = calculateReturn(

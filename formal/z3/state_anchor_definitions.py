@@ -169,7 +169,7 @@ STATE_PART_YEAR_METHODS_ANCHORS: dict[str, list[str]] = {
     "src/tax/states/part-year-methods.ts": [
         "const nonrefundableCents = Math.min(taxBeforeCreditsCents, prorate(credits.nonrefundableCents));",
         "const afterNonrefundableCents = math.line(Math.max(0, taxBeforeCreditsCents - nonrefundableCents));",
-        "const refundableCents = math.line(prorateRefundable(credits.refundableCents));",
+        "const refundableCents = math.line(prorate(credits.refundableCents));",
         "totalTaxCents: Math.max(0, afterNonrefundableCents - refundableCents),",
         "refundableCreditsCents: Math.max(0, refundableCents - afterNonrefundableCents),",
         "absorbedRefundableCreditsCents: Math.min(afterNonrefundableCents, refundableCents),",
@@ -186,9 +186,10 @@ STATE_PART_YEAR_METHODS_ANCHORS: dict[str, list[str]] = {
         "math.applyRationalRate(plan.deductionCents, share.num, share.den),",
         "const incomeCents = sourcedIncomeCents(entry, plan.totalIncomeCents, prorate, math);",
         "const taxableCents = taxableAfter(incomeCents, deductionCents);",
-        "const refundableShare = plan.refundableShare?.(entry, ratio) ?? ratio;",
-        "const settled = settleCredits(plan.code, taxCents, resolvedCredits, prorate, math, (cents) =>\n"
-        "        math.applyRationalRate(cents, refundableShare.num, refundableShare.den),\n      );",
+        "const creditShare = plan.creditShare?.(entry, ratio) ?? ratio;",
+        "const prorateCredit: Prorate = (cents) => "
+        "math.applyRationalRate(cents, creditShare.num, creditShare.den);",
+        "const settled = settleCredits(plan.code, taxCents, resolvedCredits, prorateCredit, math, plan.creditBasis);",
     ],
 }
 STATE_MOVE_DATES_ANCHORS: dict[str, list[str]] = {
