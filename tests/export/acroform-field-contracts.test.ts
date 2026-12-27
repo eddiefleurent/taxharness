@@ -233,7 +233,6 @@ const cases = {
     w2s: [{ ...wages("Example Job", 27_000_00, 1_000_00), box10DependentCareBenefitsCents: 3_000_00 }],
     dependentCareMfsException: true,
     dependentCareQualifyingPersons: 2,
-    dependentCarePrimaryStudentOrDisabledMonths: 1,
     dependentCareExpensesCents: 5_000_00,
     capitalLots: [{ ...lots[0]!, proceedsCents: 100_00, costBasisCents: 1_000_00 }],
     federalDependentCredits: { ...childCredits, dependents: [child, child, child, child, { ...child, qualifyingChildUnder17: false }] },
@@ -260,6 +259,7 @@ const cases = {
     w2s: [wages("Example Job A", 70_000_00), { ...wages("Example Job B", 25_000_00), owner: "spouse" }],
     employerDependentCareBenefitsCents: 5_000_00,
     dependentCareExpensesCents: 6_500_00,
+    dependentCareSpouseStudentOrDisabledMonths: 1,
     dependentCareQualifyingPersons: 2,
   },
   "passive rentals and other activities in the phaseout range": {

@@ -121,7 +121,7 @@ function oracleMonthlyContrib(
   incomeCents: number,
   familySize: number,
   mode: RoundingMode,
-): { monthlyContrib: number; fplPct: number; eligibleBase: boolean } {
+): { monthlyContrib: number; fplPct: number; hasFigure: boolean } {
   const guide = ORACLE_FPL_TABLE[year][region];
   const fpl = guide.base + (familySize - 1) * guide.step;
   const pos = Math.max(0, incomeCents);
@@ -129,7 +129,7 @@ function oracleMonthlyContrib(
   const bps = oracleApplicableBps(year, fplPct);
   const annual = bps !== null && pos > 0 ? oracleRational(pos, BigInt(bps), 10_000n, mode) : 0;
   const monthlyContrib = oracleRational(annual, 1n, 12n, mode);
-  return { monthlyContrib, fplPct, eligibleBase: bps !== null && fplPct >= 100 };
+  return { monthlyContrib, fplPct, hasFigure: bps !== null };
 }
 
 interface OracleMonth {
@@ -146,9 +146,7 @@ interface OraclePartVInput {
   jointAgiCents: number;
   months: OracleMonth[];
   marriageMonth: number;
-  taxpayerPreMagiCents: number;
   taxpayerPreFamilySize: number;
-  spousePreMagiCents: number;
   spousePreFamilySize: number;
 }
 
@@ -159,20 +157,9 @@ function oracleForm8962PartV(spec: OraclePartVInput) {
   const cliffIneligible = spec.year === 2026 && joint.fplPct === 401;
   const standardEligible = !cliffIneligible && (joint.fplPct >= 100 || totalAptc > 0);
 
-  const taxPre = oracleMonthlyContrib(
-    spec.year,
-    spec.region,
-    oracleRoundLine(spec.taxpayerPreMagiCents, spec.mode),
-    spec.taxpayerPreFamilySize,
-    spec.mode,
-  );
-  const spousePre = oracleMonthlyContrib(
-    spec.year,
-    spec.region,
-    oracleRoundLine(spec.spousePreMagiCents, spec.mode),
-    spec.spousePreFamilySize,
-    spec.mode,
-  );
+  const halfIncome = oracleRational(jointIncome, 1n, 2n, spec.mode);
+  const taxPre = oracleMonthlyContrib(spec.year, spec.region, halfIncome, spec.taxpayerPreFamilySize, spec.mode);
+  const spousePre = oracleMonthlyContrib(spec.year, spec.region, halfIncome, spec.spousePreFamilySize, spec.mode);
 
   const monthPtc = (enr: number, slcsp: number, contrib: number, eligible: boolean): number => {
     if (!eligible || slcsp <= 0) return 0;
@@ -188,14 +175,14 @@ function oracleForm8962PartV(spec: OraclePartVInput) {
     const slcsp = oracleRoundLine(m.slcspCents, spec.mode);
     const stdPtc = monthPtc(enr, slcsp, joint.monthlyContrib, standardEligible);
     standardTotalPtc += stdPtc;
-    if (i + 1 < spec.marriageMonth) {
+    if (i < spec.marriageMonth) {
       const taxEnr = oracleRational(enr, 1n, 2n, spec.mode);
       const taxSlcsp = oracleRational(slcsp, 1n, 2n, spec.mode);
       const spouseEnr = enr - taxEnr;
       const spouseSlcsp = slcsp - taxSlcsp;
       altTotalPtc +=
-        monthPtc(taxEnr, taxSlcsp, taxPre.monthlyContrib, taxPre.eligibleBase) +
-        monthPtc(spouseEnr, spouseSlcsp, spousePre.monthlyContrib, spousePre.eligibleBase);
+        monthPtc(taxEnr, taxSlcsp, taxPre.monthlyContrib, taxPre.hasFigure) +
+        monthPtc(spouseEnr, spouseSlcsp, spousePre.monthlyContrib, spousePre.hasFigure);
     } else {
       altTotalPtc += stdPtc;
     }
@@ -229,11 +216,9 @@ describe("Form 8962 Part V excess APTC gating and zero Net PTC cap properties", 
         const region = rng.pick(ORACLE_REGIONS);
         const mode = rng.pick(ROUNDING_MODES);
         const regime = rng.int(0, 3);
-        const marriageMonth = rng.int(2, 12);
+        const marriageMonth = rng.int(1, 12);
         const familySize = rng.int(2, 4);
         const jointAgiCents = regime === 2 ? rng.cents(30_000, 55_000) : rng.cents(55_000, 120_000);
-        const taxpayerPreMagiCents = regime === 3 ? rng.cents(70_000, 140_000) : rng.cents(16_000, 30_000);
-        const spousePreMagiCents = regime === 3 ? rng.cents(70_000, 140_000) : rng.cents(16_000, 30_000);
         const monthlyEnr = rng.cents(700, 1_400);
         const monthlySlcsp = rng.cents(650, 1_300);
         const monthlyAptc =
@@ -257,10 +242,8 @@ describe("Form 8962 Part V excess APTC gating and zero Net PTC cap properties", 
           jointAgiCents,
           months,
           marriageMonth,
-          taxpayerPreMagiCents,
-          taxpayerPreFamilySize: 1,
-          spousePreMagiCents,
-          spousePreFamilySize: 1,
+          taxpayerPreFamilySize: rng.int(1, 3),
+          spousePreFamilySize: rng.int(1, 3),
         };
       },
       check: (spec) => {
@@ -271,9 +254,7 @@ describe("Form 8962 Part V excess APTC gating and zero Net PTC cap properties", 
           months: spec.months,
           alternativeMarriageYear: {
             marriageMonth: spec.marriageMonth,
-            taxpayerPreMarriageMagiCents: spec.taxpayerPreMagiCents,
             taxpayerPreMarriageFamilySize: spec.taxpayerPreFamilySize,
-            spousePreMarriageMagiCents: spec.spousePreMagiCents,
             spousePreMarriageFamilySize: spec.spousePreFamilySize,
           },
         });
@@ -320,22 +301,17 @@ describe("Form 8962 Part V excess APTC gating and zero Net PTC cap properties", 
 
   it("never emits refundable Net PTC from Part V on filing-ready MFJ returns across 2022-2026", () => {
     for (const taxYear of TAX_YEARS) {
+      const aptcCents = taxYear === 2026 ? 34_000 : 42_000;
       const input: TaxReturnInputDraft = {
         taxYear,
         filingStatus: "mfj",
         state: "none",
         roundingMode: "wholeDollar",
-        w2s: [{ id: "w1", owner: "primary", employer: "E", box1WagesCents: 9_000_000, box2FedWithheldCents: 1_000_000 }],
+        w2s: [{ id: "w1", owner: "primary", employer: "E", box1WagesCents: 8_300_000, box2FedWithheldCents: 1_000_000 }],
         form8962: {
           familySize: 2,
-          months: Array.from({ length: 12 }, () => ({ enrollmentPremiumsCents: 100_000, slcspCents: 100_000, aptcCents: 40_000 })),
-          alternativeMarriageYear: {
-            marriageMonth: 7,
-            taxpayerPreMarriageMagiCents: 2_000_000,
-            taxpayerPreMarriageFamilySize: 1,
-            spousePreMarriageMagiCents: 2_000_000,
-            spousePreMarriageFamilySize: 1,
-          },
+          months: Array.from({ length: 12 }, () => ({ enrollmentPremiumsCents: 100_000, slcspCents: 100_000, aptcCents })),
+          alternativeMarriageYear: { marriageMonth: 7, taxpayerPreMarriageFamilySize: 1, spousePreMarriageFamilySize: 1 },
         },
       };
 
@@ -343,7 +319,7 @@ describe("Form 8962 Part V excess APTC gating and zero Net PTC cap properties", 
       expect(result.invariants).toEqual([]);
       expect(scopeFences(input, result).reasons.map((r) => r.code)).not.toContain("FORM_8962_PART_IV_V_UNSUPPORTED");
       expect(result.federal.form8962?.alternativeMarriageYearUsed).toBe(true);
-      expect(result.federal.form8962?.totalPtcCents).toBe(480_000);
+      expect(result.federal.form8962?.totalPtcCents).toBe(12 * aptcCents);
       expect(result.federal.form8962?.netPremiumTaxCreditCents).toBe(0);
       expect(result.federal.netPremiumTaxCreditCents).toBe(0);
       expect(result.federal.form8962?.excessAptcCents).toBe(0);

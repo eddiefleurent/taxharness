@@ -84,7 +84,7 @@ def prove_form_2441(prove, expect_counterexample) -> None:
                     live["taxableEmployerBenefitsCents"] >= 0,
                     live["effectiveDeemedMonths"] >= 0,
                     live["effectiveDeemedMonths"] <= 12,
-                    Implies(Not(BoolVal(includes_spouse)), live["primaryEarnedIncomeCents"] >= p_months * deemed),
+                    Implies(Not(BoolVal(includes_spouse)), And(live["effectiveDeemedMonths"] == 0, live["primaryEarnedIncomeCents"] == _max0(_line_nonneg(p_wages, mode) + p_se - p_half_se - p_feie))),
                     Implies(BoolVal(includes_spouse), And(
                         Implies(p_months + s_months <= 12, And(
                             live["primaryEarnedIncomeCents"] >= p_months * deemed,
@@ -138,6 +138,18 @@ def prove_form_2441(prove, expect_counterexample) -> None:
             ))],
         )
 
+    deemed_alone = form_2441_model(
+        expenses, exp_ben, box10, qp, mfs_ex,
+        p_wages, p_se, p_half_se, p_months,
+        s_wages, s_se, s_half_se, s_months,
+        agi, tax_after_ftc, False, 500_000, 35, False,
+        FORM_2441_STAGES_LEGACY, "cents", rate_override=IntVal(20),
+        deem_unmarried=True,
+    )
+    expect_counterexample(
+        "form-2441 deeming student income to a filer without a joint return",
+        [domain, p_wages == 0, p_se == 0, deemed_alone["creditCents"] > 0],
+    )
     no_ben_offset = form_2441_model(
         expenses, exp_ben, box10, qp, mfs_ex,
         p_wages, p_se, p_half_se, p_months,

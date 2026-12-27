@@ -7,7 +7,7 @@ from functools import cmp_to_key
 
 from z3 import And, BoolVal, If, Implies, Ints, IntVal, Not, Or
 
-from capital_assets_sync_common import SHARE_SCALE, date_parts, day_of, first_text, micro_units, scalar
+from capital_assets_sync_common import SHARE_SCALE, date_parts, day_of, first_text, micro_units, own_ids, scalar
 from common import _abs, _max0, _min2, expect_counterexample, prove
 from crypto_1099da_lots import dust_absorption_model, missing_basis_predicate_z3, pro_rata_crypto_z3
 from sync_dates import date_before_z3
@@ -15,6 +15,7 @@ from wallet_basis_sync_cases import wallet_basis_sync_cases as wallet_basis_sync
 
 SPLIT_FIELDS = ("adjustmentCents", "washSaleDisallowedCents", "esppOrdinaryIncomeCents", "washBasisAdjustmentCents", "basisReductionCents")
 WITHHOLDING = ("box4FedWithheldCents", "state", "box16StateWithholdingCents")
+COPY_SUFFIX = re.compile(r"#\d+$")
 PIECE_SUFFIX = re.compile(r"(#lot-\d+)+$")
 
 
@@ -74,8 +75,8 @@ def _missing_basis(lot: dict) -> bool:
 class _Holding:
     """One purchased lot; every draw re-prices the cumulative share so cents are conserved."""
 
-    def __init__(self, row: dict, units: int, day: int) -> None:
-        self.row, self.units, self.day = row, units, day
+    def __init__(self, row: dict, units: int, day: int, entered: str) -> None:
+        self.row, self.units, self.day, self.entered = row, units, day, entered
         self.key, self.cost, self.used, self.spent = (_wallet(row), _asset(row)), row.get("costBasisCents"), 0, 0
 
     @property
@@ -105,12 +106,22 @@ def _costliest(holdings: list[_Holding]) -> list[_Holding]:
 
 
 def _holdings(acquisitions: list[dict]) -> list[_Holding]:
-    held: dict[str, _Holding] = {}
-    for row in acquisitions:
+    held: list[_Holding] = []
+    for row, given in zip(own_ids(acquisitions), acquisitions, strict=True):
         units, day = micro_units(row.get("quantity")), day_of(row["dateAcquired"])
         if units is not None and day is not None:
-            held.setdefault(row["id"], _Holding(row, units, day))
-    return list(held.values())
+            held.append(_Holding(row, units, day, given["id"]))
+    return held
+
+
+def _source_rank(name: str | None, day: int, holding: _Holding) -> int | None:
+    """How well a purchase fits the one a filled sale names: its id on its day, a shared id on that day, then its id alone."""
+    if name is None:
+        return 0 if holding.day == day else None
+    exact, related = holding.row["id"] == name, holding.entered in (name, COPY_SUFFIX.sub("", name))
+    if holding.day == day and (exact or related):
+        return 0 if exact else 1
+    return 2 if exact else None
 
 
 def _consume_known(lots: list[dict], holdings: list[_Holding]) -> None:
@@ -119,9 +130,10 @@ def _consume_known(lots: list[dict], holdings: list[_Holding]) -> None:
         need, day = micro_units(lot.get("quantity")), day_of(lot.get("dateAcquired"))
         if need is None or day is None:
             continue
-        for holding in sorted(holdings, key=_oldest):
-            named = lot["basisAcquisitionId"] == holding.row["id"] if "basisAcquisitionId" in lot else holding.day == day
-            if holding.key == (_wallet(lot), _asset(lot)) and named:
+        pool = [holding for holding in sorted(holdings, key=_oldest) if holding.key == (_wallet(lot), _asset(lot))]
+        ranks = [_source_rank(lot.get("basisAcquisitionId"), day, holding) for holding in pool]
+        for holding, rank in zip(pool, ranks, strict=True):
+            if rank is not None and rank == min(other for other in ranks if other is not None):
                 drawn = scalar(_min2(IntVal(need), IntVal(holding.open)))
                 holding.draw(drawn)
                 need -= drawn
@@ -132,7 +144,7 @@ def _choose(lot: dict, sold: int, holdings: list[_Holding], options: dict) -> li
     chosen = options.get("specificIds", {})
     picks = chosen.get(lot["id"], chosen.get(PIECE_SUFFIX.sub("", lot["id"])))
     if picks is not None:
-        return [holding for name in picks for holding in usable if holding.row["id"] == name]
+        return [holding for name in picks for holding in usable if name in (holding.row["id"], holding.entered)]
     return _costliest(usable) if options.get("method") == "hifo" else sorted(usable, key=_oldest)
 
 
@@ -175,19 +187,17 @@ def wallet_basis_sync_expected(case: dict) -> dict:
     holdings = _holdings(case.get("acquisitions", []))
     _consume_known(lots, holdings)
     output, appended = [_view(lot) for lot in lots], []
-    assignments, shortfalls, disposal_ids = [], [], []
+    assignments, shortfalls = [], []
     names = {lot["id"] for lot in lots}
-    eligible: dict[str, tuple] = {}
+    eligible: list[tuple] = []
     for index, lot in enumerate(lots):
         whole, sold = micro_units(lot.get("quantity")), day_of(lot.get("dateSold"))
         if _missing_basis(lot) and whole is not None and sold is not None:
-            eligible.setdefault(lot["id"], (sold, lot["id"], index, whole))
-    for sold, name, index, whole in sorted(eligible.values()):
+            eligible.append((sold, lot["id"], index, whole))
+    for sold, name, index, whole in sorted(eligible):
         lot = {"washSaleDisallowedCents": 0, **lots[index]}
         pieces = _pieces(whole, _choose(lot, sold, holdings, options))
         matched = any(piece["priced"] for piece in pieces)
-        if matched:
-            disposal_ids.append(name)
         running, suffix = 0, 1
         for position, piece in enumerate(pieces):
             running += piece["units"]
@@ -207,7 +217,7 @@ def wallet_basis_sync_expected(case: dict) -> dict:
                 row |= {"costBasisCents": piece["cost"], "dateAcquired": bought, "term": _term(lot, holding), "basisAcquisitionId": holding.row["id"]}
                 assignments.append({**where, "acquisitionId": holding.row["id"], "costBasisCents": piece["cost"], "acquiredDate": bought})
             else:
-                shortfalls.append({**where, **({"missingBasisAcquisitionId": holding.row["id"]} if holding else {})})
+                shortfalls.append({**where, "lotIndex": index, **({"missingBasisAcquisitionId": holding.row["id"]} if holding else {})})
             if matched and position == 0:
                 output[index] = _view(row)
             elif matched:
@@ -219,5 +229,5 @@ def wallet_basis_sync_expected(case: dict) -> dict:
     ]
     return {
         "missingBasis": [_missing_basis(lot) for lot in lots], "lots": [*output, *appended], "assignments": assignments,
-        "shortfalls": shortfalls, "remaining": remaining, "disposalIds": disposal_ids, "sortAlgorithmIndependent": True,
+        "shortfalls": shortfalls, "remaining": remaining, "sortAlgorithmIndependent": True,
     }

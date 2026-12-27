@@ -62,13 +62,7 @@ describe("Form 8962 Part IV shared policy allocation", () => {
 
 describe("Form 8962 Part V alternative calculation for year of marriage", () => {
   it("gates Part V on standard excess APTC and caps effective PTC at total APTC", () => {
-    const altYear = {
-      marriageMonth: 7,
-      taxpayerPreMarriageMagiCents: d(20_000),
-      taxpayerPreMarriageFamilySize: 1,
-      spousePreMarriageMagiCents: d(20_000),
-      spousePreMarriageFamilySize: 1,
-    };
+    const altYear = { marriageMonth: 7, taxpayerPreMarriageFamilySize: 1, spousePreMarriageFamilySize: 1 };
     const noAptcInput: TaxReturnInputDraft = {
       ...base(2024, "mfj", d(60_000)),
       form8962: {
@@ -79,7 +73,7 @@ describe("Form 8962 Part V alternative calculation for year of marriage", () => 
     };
     const noAptcResult = calculateReturn(noAptcInput);
     expect(noAptcResult.invariants).toEqual([]);
-    expect(noAptcResult.federal.form8962?.alternativeMarriageYearPtcCents).toBe(d(4_170));
+    expect(noAptcResult.federal.form8962?.alternativeMarriageYearPtcCents).toBe(d(3_705));
     expect(noAptcResult.federal.form8962?.alternativeMarriageYearUsed).toBe(false);
     expect(noAptcResult.federal.form8962?.totalPtcCents).toBe(d(2_340));
     expect(noAptcResult.federal.netPremiumTaxCreditCents).toBe(d(2_340));
@@ -94,7 +88,7 @@ describe("Form 8962 Part V alternative calculation for year of marriage", () => 
     };
     const excessAptcResult = calculateReturn(excessAptcInput);
     expect(excessAptcResult.invariants).toEqual([]);
-    expect(excessAptcResult.federal.form8962?.alternativeMarriageYearPtcCents).toBe(d(4_170));
+    expect(excessAptcResult.federal.form8962?.alternativeMarriageYearPtcCents).toBe(d(3_705));
     expect(excessAptcResult.federal.form8962?.alternativeMarriageYearUsed).toBe(true);
     expect(excessAptcResult.federal.form8962?.totalPtcCents).toBe(d(3_600));
     expect(excessAptcResult.federal.netPremiumTaxCreditCents).toBe(0);
@@ -373,13 +367,7 @@ describe("Form 1099-Q MFS filtering, multi-form SECURE 2.0 cap and Schedule 1/2 
 });
 
 describe("Form 8962 Part V gating, 2026 cliff and allocated PDF rows", () => {
-  const altYear = {
-    marriageMonth: 7,
-    taxpayerPreMarriageMagiCents: d(20_000),
-    taxpayerPreMarriageFamilySize: 1,
-    spousePreMarriageMagiCents: d(20_000),
-    spousePreMarriageFamilySize: 1,
-  };
+  const altYear = { marriageMonth: 7, taxpayerPreMarriageFamilySize: 1, spousePreMarriageFamilySize: 1 };
   const months12 = Array.from({ length: 12 }, () => ({ enrollmentPremiumsCents: d(600), slcspCents: d(500), aptcCents: 0 }));
 
   it("never runs Part V for MFS or qualifying surviving spouse", () => {
@@ -403,11 +391,15 @@ describe("Form 8962 Part V gating, 2026 cliff and allocated PDF rows", () => {
       form8962: { familySize: 2, months: months12, alternativeMarriageYear: altYear },
     });
     const cliff = calculateReturn({
-      ...base(2026, "mfj", d(60_000)),
-      form8962: { familySize: 2, months: months12, alternativeMarriageYear: { ...altYear, spousePreMarriageMagiCents: d(100_000) } },
+      ...base(2026, "mfj", d(130_000)),
+      form8962: {
+        familySize: 4,
+        months: months12.map((month) => ({ ...month, enrollmentPremiumsCents: d(2_000), slcspCents: d(2_000) })),
+        alternativeMarriageYear: { ...altYear, taxpayerPreMarriageFamilySize: 3 },
+      },
     });
-    expect(low.federal.form8962?.alternativeMarriageYearPtcCents).toBe(d(2_748));
-    expect(cliff.federal.form8962?.alternativeMarriageYearPtcCents).toBe(d(1_458));
+    expect(low.federal.form8962?.alternativeMarriageYearPtcCents).toBe(7 * 2 * (25_000 - 15_425) + 5 * (50_000 - 47_200));
+    expect(cliff.federal.form8962?.alternativeMarriageYearPtcCents).toBe(7 * (100_000 - 44_308));
   });
 
   it("requires months (not annual-only) for Part IV/V readiness and rejects duplicate allocation months", () => {
