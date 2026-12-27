@@ -1,6 +1,7 @@
-import { d, includedSsa1099s, isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../core/index.js";
+import { d, includedSsa1099s } from "../../core/index.js";
 import { sumSafeCents } from "../../core/money.js";
 import type { FilingStatus, TaxReturnInput, TaxYear } from "../../core/schemas.js";
+import { clampUnit } from "../apportionment-ratio.js";
 import {
   buildCalculatedStateResult,
   computeFlatTaxCents,
@@ -14,13 +15,14 @@ import { stateMuniInterestSummary } from "../muni-interest.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import type { StateFederalContext, StateModule } from "../types.js";
 import { computeCoAdditions } from "./co-additions.js";
-import { coMuniAmtOverlap, evaluateCoAmt } from "./co-amt.js";
+import { coMuniAmtOverlap, coRefundAlreadyOutsideAmtiCents, evaluateCoAmt } from "./co-amt.js";
 import {
   coChildCounts,
   coChildCredits2025Cents,
   coFamilyAffordabilityCreditCents,
   coRegularChildCredit2022To2024Cents,
 } from "./co-child-credits.js";
+import { coCharitableSubtractionCents, coRetirementSubtractions } from "./co-subtractions.js";
 
 const CO_RATE: Record<TaxYear, number> = { 2022: 44_000, 2023: 44_000, 2024: 42_500, 2025: 44_000, 2026: 44_000 };
 
@@ -42,13 +44,6 @@ function coRegularChildCredit2026Cents(agiCents: number, filingStatus: FilingSta
           [79_000, 200],
         ];
   return d((bands.find(([maxDollars]) => agiDollars <= maxDollars)?.[1] ?? 0) * under6Count);
-}
-
-function coSpouseSsExclusionCents(taxableCents: number, is65Plus: boolean, is55Plus: boolean, unlimited55To64: boolean): number {
-  if (taxableCents <= 0) return 0;
-  if (is65Plus) return taxableCents;
-  if (is55Plus) return unlimited55To64 ? taxableCents : Math.min(taxableCents, d(20_000));
-  return 0;
 }
 
 const CO_TABOR_BANDS: Partial<Record<TaxYear, readonly (readonly [maxModifiedAgiDollars: number, perPersonDollars: number])[]>> = {
@@ -112,51 +107,6 @@ function coTaborRefundCents(
   return eligibleCount * perPersonCents;
 }
 
-function coSocialSecuritySubtractionCents(
-  input: TaxReturnInput,
-  ssTaxableCents: number,
-  federalAgiCents: number,
-  applyRationalRate: (baseCents: number, num: bigint, den: bigint) => number,
-): readonly [number, number] {
-  if (ssTaxableCents <= 0) return [0, 0] as const;
-  const isJoint = isJointSpouseReturn(input);
-  const agiLimitCents = isJoint ? d(95_000) : d(75_000);
-  const unlimited55To64 = input.taxYear >= 2025 && federalAgiCents <= agiLimitCents;
-  const ssa1099s = includedSsa1099s(input.ssa1099s, isJoint);
-  const primaryGross = Math.max(
-    0,
-    sumSafeCents(ssa1099s.filter((s) => (s.recipient ?? "primary") === "primary").map((s) => s.box5NetBenefitsCents)),
-  );
-  const spouseGross = Math.max(0, sumSafeCents(ssa1099s.filter((s) => s.recipient === "spouse").map((s) => s.box5NetBenefitsCents)));
-  const totalGross = isJoint ? sumSafeCents([primaryGross, spouseGross]) : primaryGross;
-  const primaryTaxable = totalGross > 0 ? applyRationalRate(ssTaxableCents, BigInt(primaryGross), BigInt(totalGross)) : ssTaxableCents;
-  const spouseTaxable = totalGross > 0 ? sumSafeCents([ssTaxableCents, -primaryTaxable]) : 0;
-  const primaryExempt = coSpouseSsExclusionCents(
-    primaryTaxable,
-    isPrimaryAtLeastAge(input, 65),
-    isPrimaryAtLeastAge(input, 55),
-    unlimited55To64,
-  );
-  const spouseExempt = isJoint
-    ? coSpouseSsExclusionCents(spouseTaxable, isSpouseAtLeastAge(input, 65), isSpouseAtLeastAge(input, 55), unlimited55To64)
-    : 0;
-  const cappedPrimary = Math.min(primaryTaxable, primaryExempt);
-  const cappedSpouse = Math.min(spouseTaxable, spouseExempt);
-  return [cappedPrimary, cappedSpouse] as const;
-}
-
-function coPensionSubtractionForOwner(
-  qualifyingIncomeCents: number,
-  ssSubtractionCents: number,
-  is65Plus: boolean,
-  is55Plus: boolean,
-): number {
-  if (qualifyingIncomeCents <= 0) return 0;
-  const capCents = is65Plus ? d(24_000) : is55Plus ? d(20_000) : 0;
-  if (capCents <= 0) return 0;
-  return Math.min(qualifyingIncomeCents, Math.max(0, sumSafeCents([capCents, -ssSubtractionCents])));
-}
-
 function coCdccCreditCents(
   input: TaxReturnInput,
   federal: StateFederalContext,
@@ -192,40 +142,10 @@ export const CO_STATE_MODULE: StateModule<"CO"> = {
   code: "CO",
   calculate: (input, federal, math) => {
     const subtraction = math.line(federalObligationCents(input, federal.usTreasuryDividendCents, math));
-    const [primarySsSubtractionCents, spouseSsSubtractionCents] = coSocialSecuritySubtractionCents(
-      input,
-      federal.socialSecurityTaxableCents ?? 0,
-      federal.agiCents,
-      math.applyRationalRate,
-    );
-    const ssSubtractionCents = math.line(sumSafeCents([primarySsSubtractionCents, spouseSsSubtractionCents]));
-    const primaryPensionIncomeCents = sumSafeCents([
-      federal.primaryTaxableNonIraPensionCents ?? 0,
-      federal.primaryTaxableIraDistributionCents ?? 0,
-    ]);
-    const spousePensionIncomeCents = sumSafeCents([
-      federal.spouseTaxableNonIraPensionCents ?? 0,
-      federal.spouseTaxableIraDistributionCents ?? 0,
-    ]);
-    const pensionSubtractionCents = math.line(
-      sumSafeCents([
-        coPensionSubtractionForOwner(
-          primaryPensionIncomeCents,
-          primarySsSubtractionCents,
-          isPrimaryAtLeastAge(input, 65),
-          isPrimaryAtLeastAge(input, 55),
-        ),
-        isJointSpouseReturn(input)
-          ? coPensionSubtractionForOwner(
-              spousePensionIncomeCents,
-              spouseSsSubtractionCents,
-              isSpouseAtLeastAge(input, 65),
-              isSpouseAtLeastAge(input, 55),
-            )
-          : 0,
-      ]),
-    );
-    const totalSubtractionCents = sumSafeCents([subtraction, ssSubtractionCents, pensionSubtractionCents]);
+    const { ssSubtractionCents, pensionSubtractionCents } = coRetirementSubtractions(input, federal, math);
+    const refundSubtractionCents = math.line(federal.taxableStateTaxRefundCents ?? 0);
+    const charitableSubtractionCents = coCharitableSubtractionCents(input, federal, math);
+    const totalSubtractionCents = sumSafeCents([subtraction, refundSubtractionCents, ssSubtractionCents, pensionSubtractionCents]);
     const muni = stateMuniInterestSummary(input, "CO", math);
     const ptetAddbackCents = ptetAddbackForStateCents(input, "CO", math);
     const modifiedFederalAgiCents = taxableAfter(
@@ -256,7 +176,7 @@ export const CO_STATE_MODULE: StateModule<"CO"> = {
         ptetAddbackCents,
         muni.outOfStateMuniInterestCents,
       ]),
-      totalSubtractionCents,
+      sumSafeCents([totalSubtractionCents, charitableSubtractionCents]),
     );
     const rate = CO_RATE[input.taxYear];
     const grossTaxCents = computeFlatTaxCents(taxableIncomeCents, rate, input.roundingMode);
@@ -268,7 +188,13 @@ export const CO_STATE_MODULE: StateModule<"CO"> = {
       muni.outOfStateMuniInterestCents,
       -Math.min(muniAmtOverlapCents, muni.outOfStateMuniInterestCents),
     ]);
-    const coAmt = evaluateCoAmt(federal, coAmtAdditionsCents, totalSubtractionCents, grossTaxCents, math);
+    const coAmt = evaluateCoAmt(
+      federal,
+      coAmtAdditionsCents,
+      sumSafeCents([totalSubtractionCents, -coRefundAlreadyOutsideAmtiCents(input, refundSubtractionCents, math)]),
+      grossTaxCents,
+      math,
+    );
     const totalGrossTaxCents = sumSafeCents([grossTaxCents, coAmt.amtCents]);
     const coEitcCents = math.applyRationalRate(federal.earnedIncomeCreditCents ?? 0, CO_EITC_PERCENT[input.taxYear], 100n);
     const ctcFilingStatus = isQss(input) ? "single" : input.filingStatus;
@@ -307,6 +233,18 @@ export const CO_STATE_MODULE: StateModule<"CO"> = {
           ? [["MUNI-ADD", "Colorado taxable out-of-state municipal bond interest", muni.outOfStateMuniInterestCents] as const]
           : []),
         ["2", "U.S. obligation interest subtraction", subtraction],
+        ...(refundSubtractionCents > 0
+          ? [["DR 0104AD 1", "Colorado state income tax refund subtraction", refundSubtractionCents] as const]
+          : []),
+        ...(charitableSubtractionCents > 0
+          ? [
+              [
+                input.taxYear === 2022 ? "DR 0104AD 11" : "DR 0104AD 12",
+                "Colorado charitable contribution subtraction",
+                charitableSubtractionCents,
+              ] as const,
+            ]
+          : []),
         ...(ssSubtractionCents > 0 ? [["2a", "Colorado Social Security subtraction", ssSubtractionCents] as const] : []),
         ...(pensionSubtractionCents > 0
           ? [["DR 0104AD 4/6", "Colorado pension and annuity subtraction", pensionSubtractionCents] as const]
@@ -332,22 +270,24 @@ export const CO_STATE_MODULE: StateModule<"CO"> = {
       ...resident,
       apportionment: {
         worldwideIncomeCents: () => modifiedFederalAgiCents,
-        ratioScale: 10_000n,
+        ratioScale: 1_000_000n,
+        allowsAboveOne: true,
         calculate(entry, ratio) {
           const prorate = (amount: number) => math.applyRationalRate(amount, ratio.num, ratio.den);
           const coAgi =
             entry.apportionmentRatio === undefined && entry.stateSourceIncomeCents !== undefined
-              ? Math.min(modifiedFederalAgiCents, Math.max(0, math.line(entry.stateSourceIncomeCents)))
+              ? Math.max(0, math.line(entry.stateSourceIncomeCents))
               : prorate(modifiedFederalAgiCents);
           const apportionedTaxableCents = prorate(taxableIncomeCents);
           const normalTax = prorate(grossTaxCents);
           const { amount: amt, warnings } = coAmt.apportioned(entry.coSourceModifiedAmtiCents, normalTax, coAgi);
           const apportionedTotalTaxCents = sumSafeCents([normalTax, amt]);
+          const creditShare = clampUnit(ratio);
           const isNonresident = entry.residency === "nonresident";
-          const apportionedEitcCents = isNonresident ? 0 : math.line(math.applyRationalRate(coEitcCents, ratio.num, ratio.den));
+          const apportionedEitcCents = isNonresident ? 0 : math.line(math.applyRationalRate(coEitcCents, creditShare.num, creditShare.den));
           const apportionedChildCents = isNonresident
             ? 0
-            : math.line(math.applyRationalRate(sumSafeCents([coCtcCents, coFatcCents, coCdccCents]), ratio.num, ratio.den));
+            : math.line(math.applyRationalRate(sumSafeCents([coCtcCents, coFatcCents, coCdccCents]), creditShare.num, creditShare.den));
           const apportionedRefundableCents = sumSafeCents([apportionedEitcCents, apportionedChildCents]);
           return {
             formName: "Form DR 0104PN",
@@ -362,7 +302,7 @@ export const CO_STATE_MODULE: StateModule<"CO"> = {
               ["PN 32", "Modified federal adjusted gross income", modifiedFederalAgiCents],
               ["PN 33", "Modified Colorado adjusted gross income", coAgi],
               ["PN 35", "Colorado tax on total taxable income", grossTaxCents],
-              ["PN 36", `Apportioned Colorado tax (${((Number(ratio.num) * 100) / Number(ratio.den)).toFixed(2)}%)`, normalTax],
+              ["PN 36", `Apportioned Colorado tax (${((Number(ratio.num) * 100) / Number(ratio.den)).toFixed(4)}%)`, normalTax],
               ...(amt > 0 ? [["DR 0104AMT", "Apportioned Colorado alternative minimum tax", amt] as const] : []),
               ...(apportionedEitcCents > 0 ? [["DR 0104CR 6", "Colorado earned income tax credit", apportionedEitcCents] as const] : []),
               ...(apportionedChildCents > 0 ? [["DR 0104CN 13", "Colorado child tax credits", apportionedChildCents] as const] : []),

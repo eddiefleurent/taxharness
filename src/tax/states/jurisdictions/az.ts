@@ -8,21 +8,18 @@ import {
   computeProgressiveTaxCents,
   dependentCount,
   exemptionCount,
-  federalBasicStandardDeductionCents,
   federalObligationCents,
   isQss,
   qualifyingChildUnder17Count,
-  resolveStateDeduction,
-  resolveStateScheduleAComponents,
   seniorCount,
   splitRefundableCredits,
-  stateItemizedDeductionCents,
   stateLines,
   taxableAfter,
 } from "../brackets.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import type { StateModule } from "../types.js";
+import { azDeductionOutcome } from "./az-deductions.js";
 
 const AZ_FLAT = 25_000;
 
@@ -73,33 +70,11 @@ export const AZ_STATE_MODULE: StateModule<"AZ"> = {
       sumSafeCents([federal.agiCents, ptetAddbackCents, muni.outOfStateMuniInterestCents]),
       sumSafeCents([treasuryCents, ssSubtractionCents]),
     );
-    const basicStdDedCents = federalBasicStandardDeductionCents({ taxYear: input.taxYear, filingStatus: status });
-    const azItemizedCents = stateItemizedDeductionCents(input, federal.agiCents, {
-      federal,
-      math,
-      medicalFloorPercent: 0,
-      mortgageUseBeforeMcc: true,
-      includeCasualtyAndTheftLosses: true,
-    });
-    const components = resolveStateScheduleAComponents(input, federal.agiCents, math, federal);
-    const charitableCashCents = Math.max(
-      Math.max(0, components?.charitableCashCents ?? 0),
-      Math.max(0, input.obbbDeductions?.nonItemizerCharitableCashCents ?? 0),
-    );
-    const charitableContributionsCents = sumSafeCents([charitableCashCents, Math.max(0, components?.charitableNonCashCents ?? 0)]);
-    const potentialCharitableAddOnCents =
-      charitableContributionsCents <= 0
-        ? 0
-        : input.taxYear === 2025
-          ? math.applyRationalRate(charitableContributionsCents, 34n, 100n)
-          : input.taxYear >= 2026
-            ? Math.min(charitableContributionsCents, d(status === "mfj" ? 2_000 : 1_000))
-            : 0;
-    const { deductionCents: stdDedCents, usedItemized: usingItemizedCents } = resolveStateDeduction(
-      input,
-      sumSafeCents([basicStdDedCents, potentialCharitableAddOnCents]),
-      azItemizedCents,
-    );
+    const {
+      deductionCents: stdDedCents,
+      usedItemized: usingItemizedCents,
+      longTermCareSubtractionCents,
+    } = azDeductionOutcome(input, { agiCents: federal.agiCents, federal }, math);
     const obbbSubtractionCents =
       input.taxYear >= 2025
         ? sumSafeCents([
@@ -118,12 +93,14 @@ export const AZ_STATE_MODULE: StateModule<"AZ"> = {
         blindExemptionCents,
         stdDedCents,
         obbbSubtractionCents,
+        longTermCareSubtractionCents,
       ]),
     );
     const taxableIncomeCents = taxableAfter(
       sumSafeCents([federal.agiCents, ptetAddbackCents, muni.outOfStateMuniInterestCents]),
       subtraction,
     );
+    const incomeSubtractionsCents = sumSafeCents([ltcgSubtractionCents, obbbSubtractionCents, longTermCareSubtractionCents]);
     const taxOn = (taxableCents: number) =>
       input.taxYear === 2022
         ? computeProgressiveTaxCents(taxableCents, [AZ_2022_BRACKET_EDGE_DOLLARS[status]], [25_500, 29_800], input.roundingMode)
@@ -169,6 +146,9 @@ export const AZ_STATE_MODULE: StateModule<"AZ"> = {
               : "Standard deduction, age 65+ exemption, LTCG & U.S. obligation subtraction",
             subtraction,
           ],
+          ...(longTermCareSubtractionCents > 0
+            ? [["LTC", "Long-term care insurance premium subtraction (included in line 2)", longTermCareSubtractionCents] as const]
+            : []),
           ["3", "Arizona taxable income", taxableIncomeCents],
           ...(depCreditCents > 0 ? [["49", "Arizona dependent tax credit", depCreditCents] as const] : []),
           ...(exciseTaxCreditCents > 0 ? [["56", "Increased excise tax credit", exciseTaxCreditCents] as const] : []),
@@ -179,6 +159,7 @@ export const AZ_STATE_MODULE: StateModule<"AZ"> = {
     });
     return {
       ...resident,
+      ostcIncomeBaseCents: taxableAfter(azGrossCents, incomeSubtractionsCents),
       apportionment: {
         worldwideIncomeCents: () => sumSafeCents([federal.agiCents, ptetAddbackCents]),
         ratioScale: 1_000n,
@@ -191,12 +172,12 @@ export const AZ_STATE_MODULE: StateModule<"AZ"> = {
               : prorate(azGrossCents);
           const azStdDedCents = partYear ? stdDedCents : prorate(stdDedCents);
           const azExemptionCents = prorate(sumSafeCents([seniorExemptionCents, blindExemptionCents]));
-          const azLtcgSubtractionCents = prorate(ltcgSubtractionCents);
-          const azObbbSubtractionCents = prorate(obbbSubtractionCents);
-          const azTaxableCents = taxableAfter(
-            azSourceCents,
-            sumSafeCents([azStdDedCents, azExemptionCents, azLtcgSubtractionCents, azObbbSubtractionCents]),
-          );
+          const azIncomeSubtractionsCents = sumSafeCents([
+            prorate(ltcgSubtractionCents),
+            prorate(obbbSubtractionCents),
+            prorate(longTermCareSubtractionCents),
+          ]);
+          const azTaxableCents = taxableAfter(azSourceCents, sumSafeCents([azStdDedCents, azExemptionCents, azIncomeSubtractionsCents]));
           const azGrossTaxCents = taxOn(azTaxableCents);
           const azDepCreditCents = prorate(depCreditCents);
           const azTaxCents = taxableAfter(azGrossTaxCents, azDepCreditCents);
@@ -207,6 +188,7 @@ export const AZ_STATE_MODULE: StateModule<"AZ"> = {
             formName: partYear ? "Form 140PY" : "Form 140NR",
             taxableIncomeCents: azTaxableCents,
             totalTaxCents: azTaxCents,
+            ostcIncomeBaseCents: taxableAfter(azSourceCents, azIncomeSubtractionsCents),
             paymentLines: partYear
               ? { withholding: "63", estimated: "64a", refund: "88", owed: "89" }
               : { withholding: "62", estimated: "63a", refund: "86", owed: "87" },

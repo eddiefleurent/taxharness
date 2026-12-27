@@ -75,3 +75,7 @@ export function evaluateCoAmt(
     },
   };
 }
+
+export function coRefundAlreadyOutsideAmtiCents(input: TaxReturnInput, refundCents: number, math: LineMath): number {
+  return Math.min(refundCents, Math.max(0, math.line(input.amtPreferences?.taxRefundAdjustmentCents ?? 0)));
+}

@@ -21,6 +21,7 @@ import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import { structuredScheduleEStateAmounts } from "../schedule-e-structured.js";
 import type { StateModule } from "../types.js";
 import { NJ_PROP_TAX_PRINCIPAL_RESIDENCE_WARNING, njPartYearOutcome, njPropertyTaxOutcome } from "./nj-credits.js";
+import { njMedicalDeductionCents, njMedicalExpenses, njNetProfitsFromBusinessCents, njTaxableOtherIncomeCents } from "./nj-income.js";
 import { njRetirementExclusion } from "./nj-retirement.js";
 import { njWagesCents } from "./nj-wages.js";
 
@@ -109,7 +110,7 @@ export const NJ_STATE_MODULE: StateModule<"NJ"> = {
       taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true),
       math,
     );
-    const businessCents = Math.max(0, imported.scheduleCNetProfitCents);
+    const businessCents = njNetProfitsFromBusinessCents(federal, imported.scheduleCNetProfitCents);
     const structuredScheduleE = structuredScheduleEStateAmounts(input, math);
     const supplementalCents = line(
       sumSafeCents([
@@ -120,7 +121,7 @@ export const NJ_STATE_MODULE: StateModule<"NJ"> = {
       ]),
     );
     const pensionCents = line(federal.taxableIraAndPensionCents ?? 0);
-    const otherCents = line(Math.max(0, federal.otherIncomeCents ?? 0));
+    const otherCents = njTaxableOtherIncomeCents(input, federal, math);
     const ptetAddbackCents = ptetAddbackForStateCents(input, "NJ", math);
     const grossIncomeCents = sumSafeCents([
       wagesCents,
@@ -137,7 +138,7 @@ export const NJ_STATE_MODULE: StateModule<"NJ"> = {
     const exemptionCents = d(filerCount(input) * 1_000 + dependentCount(input) * 1_500 + seniorCount(input) * 1_000 + blindCount * 1_000);
     const filingThresholdCents = d(useJointSchedule ? 20_000 : 10_000);
     const taxOn = (base: number) =>
-      grossIncomeCents <= filingThresholdCents
+      njGrossIncomeCents <= filingThresholdCents
         ? 0
         : computePrintedTariffTaxCents({
             taxableIncomeCents: base,
@@ -180,9 +181,11 @@ export const NJ_STATE_MODULE: StateModule<"NJ"> = {
     );
     const retirementExclusionCents = sumSafeCents([pensionExclusionCents, otherRetirementExclusionCents]);
     const njGrossIncomeCents = Math.max(0, sumSafeCents([grossIncomeCents, -retirementExclusionCents]));
-    const taxableBeforePropTaxCents = Math.max(0, sumSafeCents([njGrossIncomeCents, -exemptionCents]));
+    const medicalExpenses = njMedicalExpenses(input, federal, math);
+    const medicalDeductionCents = njMedicalDeductionCents(medicalExpenses, njGrossIncomeCents, math);
+    const taxableBeforePropTaxCents = Math.max(0, sumSafeCents([njGrossIncomeCents, -exemptionCents, -medicalDeductionCents]));
     const realEstateCents = Math.max(0, input.scheduleA?.realEstateTaxesCents ?? 0);
-    const eligibleForPropTax = grossIncomeCents > filingThresholdCents || seniorCount(input) > 0 || blindCount > 0;
+    const eligibleForPropTax = njGrossIncomeCents > filingThresholdCents || seniorCount(input) > 0 || blindCount > 0;
     const { propTaxDeductionCents, propTaxCreditCents, taxableIncomeCents, taxBeforeCreditsCents } = njPropertyTaxOutcome({
       realEstateCents: njResidency === "full_year" ? realEstateCents : 0,
       eligible: eligibleForPropTax,
@@ -228,6 +231,7 @@ export const NJ_STATE_MODULE: StateModule<"NJ"> = {
         { line: "15", label: "Wages, salaries, tips, and other employee compensation", amountCents: wagesCents },
         { line: "16a", label: "New Jersey taxable interest", amountCents: interestCents },
         ...(dividendsCents > 0 ? [{ line: "17", label: "New Jersey taxable dividends", amountCents: dividendsCents }] : []),
+        ...(businessCents > 0 ? [{ line: "18", label: "Net profits from business", amountCents: businessCents }] : []),
         { line: "19", label: "Net gains from disposition of property", amountCents: gainsCents },
         { line: "20a", label: "Taxable pensions, annuities, and IRA withdrawals", amountCents: pensionCents },
         { line: "25", label: "Other income", amountCents: otherCents },
@@ -242,6 +246,7 @@ export const NJ_STATE_MODULE: StateModule<"NJ"> = {
         ...(retirementExclusionCents > 0 ? [{ line: "28c", label: "Total exclusion amount", amountCents: retirementExclusionCents }] : []),
         { line: "29", label: "New Jersey gross income", amountCents: njGrossIncomeCents },
         { line: "30", label: "Personal exemptions", amountCents: exemptionCents },
+        ...(medicalDeductionCents > 0 ? [{ line: "31", label: "Medical expenses", amountCents: medicalDeductionCents }] : []),
         ...(propTaxDeductionCents > 0 ? [{ line: "41", label: "Property tax deduction", amountCents: propTaxDeductionCents }] : []),
         { line: "42", label: "New Jersey taxable income", amountCents: taxableIncomeCents },
         { line: "43", label: "New Jersey income tax", amountCents: taxBeforeCreditsCents },
@@ -261,9 +266,11 @@ export const NJ_STATE_MODULE: StateModule<"NJ"> = {
     };
     return {
       ...resident,
+      ostcIncomeBaseCents: njGrossIncomeCents,
       apportionment: {
-        worldwideIncomeCents: () => grossIncomeCents,
+        worldwideIncomeCents: (entry) => (entry.residency === "nonresident" ? njGrossIncomeCents : grossIncomeCents),
         ratioScale: 10_000n,
+        allowsAboveOne: true,
         calculate(entry, ratio) {
           const prorate = (amount: number) => math.applyRationalRate(amount, ratio.num, ratio.den);
           const sourcedGrossCents =
@@ -271,7 +278,7 @@ export const NJ_STATE_MODULE: StateModule<"NJ"> = {
           if (entry.residency === "part_year") {
             const months = njEffectiveResidentMonths(entry, input.taxYear);
             const prorateByMonths = (amountCents: number) =>
-              months !== undefined ? math.applyRationalRate(amountCents, BigInt(months), 12n) : prorate(amountCents);
+              months !== undefined ? math.applyRationalRate(amountCents, BigInt(months), 12n) : Math.min(amountCents, prorate(amountCents));
             const exemption = prorateByMonths(exemptionCents);
             const partYear = njPartYearOutcome({
               input,
@@ -280,6 +287,7 @@ export const NJ_STATE_MODULE: StateModule<"NJ"> = {
               sourcedGrossCents,
               retirementExclusion: retirementExclusionOn(sourcedGrossCents, prorateByMonths),
               exemptionCents: exemption,
+              medicalExpenses,
               realEstateCents,
               eligibleForPropTax,
               fullYearCdccCents: cdccCents,
@@ -293,6 +301,7 @@ export const NJ_STATE_MODULE: StateModule<"NJ"> = {
               taxableIncomeCents: partYear.taxableIncomeCents,
               totalTaxCents: partYear.totalTaxCents,
               ostcEligibleTaxCents: partYear.totalTaxCents,
+              ostcIncomeBaseCents: partYear.njGrossIncomeCents,
               ...(partYear.refundableCreditsCents > 0 ? { refundableCreditsCents: partYear.refundableCreditsCents } : {}),
               paymentLines: { withholding: "55", estimated: "57", refund: "80", owed: "79" },
               lines: partYear.lines,
@@ -313,8 +322,9 @@ export const NJ_STATE_MODULE: StateModule<"NJ"> = {
             ...(apportionedAbsorbedCents > 0 ? { absorbedRefundableCreditsCents: apportionedAbsorbedCents } : {}),
             paymentLines: { withholding: "50", estimated: "51", refund: "64", owed: "58" },
             lines: stateLines([
-              ["29 A", "Gross income from all sources", grossIncomeCents],
+              ["29 A", "Gross income from all sources", njGrossIncomeCents],
               ["29 B", "Gross income from New Jersey sources", sourcedGrossCents],
+              ...(medicalDeductionCents > 0 ? ([["31", "Medical expenses", medicalDeductionCents]] as const) : []),
               ["39", "New Jersey taxable income from all sources", taxableIncomeCents],
               ["40", "Tax on worldwide income", taxBeforeCreditsCents],
               ["42", `New Jersey income tax (income fraction ${(Number(ratio.num) / 10_000).toFixed(4)})`, apportionedTaxCents],

@@ -79,7 +79,11 @@ export function describeSchedule1(f: Federal1040Result): Schedule1Descriptor {
     },
     { line: "Sch 1 L3", label: "Business income or (loss) (Schedule C)", amountCents: f.scheduleCNetProfitCents },
     { line: "Sch 1 L4", label: "Other gains or (losses) (Form 4797)", amountCents: f.form4797OrdinaryLossCents },
-    { line: "Sch 1 L5", label: "Partnership / S-Corp income or (loss) (Schedule E)", amountCents: f.scheduleEOrdinaryIncomeCents },
+    {
+      line: "Sch 1 L5",
+      label: "Rental, royalty, partnership, S corporation, or trust income or (loss) (Schedule E)",
+      amountCents: f.scheduleEOrdinaryIncomeCents,
+    },
     { line: "Sch 1 L6", label: "Farm income or (loss) (Schedule F)", amountCents: f.scheduleF?.line34NetFarmProfitCents ?? 0 },
     { line: "Sch 1 L7", label: "Unemployment compensation", amountCents: unemployment },
     { line: "Sch 1 L8a", label: "Net operating loss (NOL) carryforward", amountCents: nolLine8aCents },

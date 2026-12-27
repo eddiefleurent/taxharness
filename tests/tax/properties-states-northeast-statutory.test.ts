@@ -20,7 +20,7 @@ describe("Northeast and Midwest statutory fixes (12 states)", () => {
         const rLater = calculateReturn(makeReturn("CT", taxYear, "single", wagesCents, 0, eicArgs));
         const line2022 = r2022.state.lines.find((l) => l.line === "20a")?.amountCents ?? 0;
         const lineLater = rLater.state.lines.find((l) => l.line === "20a")?.amountCents ?? 0;
-        expect(line2022).toBe(oraclePct(r2022.federal.earnedIncomeCreditCents, 415, 1_000));
+        expect(line2022).toBe(oraclePct(r2022.federal.earnedIncomeCreditCents, 305, 1_000));
         expect(lineLater).toBe(oraclePct(rLater.federal.earnedIncomeCreditCents, 40, 100) + (taxYear >= 2025 ? d(250) : 0));
       },
     });

@@ -1,9 +1,9 @@
-import { isPrimaryAtLeastAge, isSpouseAtLeastAge, makeLineMath } from "../../tax/core/index.js";
+import { isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../tax/core/index.js";
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import { federalBasicStandardDeductionCents, type StateReturnResult, stateItemizedDeductionCents } from "../../tax/states/client.js";
-import { parseExportInput } from "../parse-export-input.js";
+import type { StateReturnResult } from "../../tax/states/client.js";
+import { azDeductionDetails } from "./az-pynr-field-maps.js";
 import { md502Checkboxes, mdUsesItemized } from "./state-checkbox-maps.js";
 import {
   isoDateToMmDdYyyy,
@@ -16,6 +16,7 @@ import {
   ptetCreditTotalCentsOf,
   stateAdditionsCentsOf,
   stateLineCents,
+  treasuryObligationCentsOf,
   wholeDollarDigits,
 } from "./state-field-map-kit.js";
 import { az140Radios, coDr0104Radios } from "./state-radio-maps.js";
@@ -145,7 +146,14 @@ export function mapCoDr0104Fields(input: TaxReturnInputDraft, s: StateReturnResu
   const F = CO_DR0104_FIELDS;
   const line = (n: string): number => stateLineCents(s, n) ?? 0;
   const federalTaxable = stateLineCents(s, "1") ?? r.federal.taxableIncomeCents;
-  const subtractions = sumSafeCents([line("2"), line("2a"), line("DR 0104AD 4/6")]);
+  const subtractions = sumSafeCents([
+    line("2"),
+    line("DR 0104AD 1"),
+    line("2a"),
+    line("DR 0104AD 4/6"),
+    line("DR 0104AD 11"),
+    line("DR 0104AD 12"),
+  ]);
   const additions =
     s.taxableIncomeCents === 0 ? ptetAddbackCentsOf(s) : Math.max(0, sumSafeCents([s.taxableIncomeCents, -federalTaxable, subtractions]));
   const tabor = line("32b");
@@ -191,37 +199,6 @@ export function mapCoDr0104Fields(input: TaxReturnInputDraft, s: StateReturnResu
   };
 }
 
-export function azDeductionDetails(input: TaxReturnInputDraft, r: TaxCalculationResult) {
-  const azStatus = input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse === true ? "hoh" : input.filingStatus;
-  const basicStd = federalBasicStandardDeductionCents({ taxYear: input.taxYear, filingStatus: azStatus });
-  const parsed = parseExportInput(input);
-  const azItemized = stateItemizedDeductionCents(parsed, r.federal.agiCents, {
-    scheduleA: r.federal.stateScheduleA,
-    math: makeLineMath(parsed.roundingMode),
-    medicalFloorPercent: 0,
-    mortgageUseBeforeMcc: true,
-    includeCasualtyAndTheftLosses: true,
-  });
-  const charitableContributions = sumSafeCents([
-    Math.max(
-      Math.max(0, input.scheduleA?.charitableCashCents ?? 0),
-      Math.max(0, input.obbbDeductions?.nonItemizerCharitableCashCents ?? 0),
-    ),
-    Math.max(0, input.scheduleA?.charitableNonCashCents ?? 0),
-  ]);
-  const taxYear = input.taxYear ?? 2025;
-  const charitablePotential =
-    charitableContributions <= 0
-      ? 0
-      : taxYear === 2025
-        ? makeLineMath(input.roundingMode ?? r.federal.roundingMode).applyRationalRate(charitableContributions, 34n, 100n)
-        : taxYear >= 2026
-          ? Math.min(charitableContributions, azStatus === "mfj" ? 200_000 : 100_000)
-          : 0;
-  const usingItemized = azItemized > sumSafeCents([basicStd, charitablePotential]);
-  return { basicStd, azItemized, charitablePotential, usingItemized };
-}
-
 export function mapAz140Fields(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult) {
   const F = AZ_140_FIELDS;
   const line = (n: string): number => stateLineCents(s, n) ?? 0;
@@ -244,7 +221,10 @@ export function mapAz140Fields(input: TaxReturnInputDraft, s: StateReturnResult,
   const beforeExemptions =
     s.taxableIncomeCents === 0 ? Math.min(available, sumSafeCents([rawAzAgi, exemptions])) : sumSafeCents([rawAzAgi, exemptions]);
   const azAgi = Math.max(0, sumSafeCents([beforeExemptions, -exemptions]));
-  const usObligations = Math.max(0, sumSafeCents([subtotalAdditions, -beforeExemptions, -ltcg, -ssCents]));
+  const remainingSubtractions = Math.max(0, sumSafeCents([subtotalAdditions, -beforeExemptions, -ltcg, -ssCents]));
+  const beyondObligations = Math.max(0, sumSafeCents([remainingSubtractions, -treasuryObligationCentsOf(input)]));
+  const otherSubtractions = beyondObligations >= 100 ? beyondObligations : 0;
+  const usObligations = sumSafeCents([remainingSubtractions, -otherSubtractions]);
   const grossTax = Math.round(s.taxableIncomeCents * 0.025);
   const depCredit = line("49");
   const form301Credits = sumSafeCents([otherStateCreditCentsOf(s), ptetCreditAppliedCentsOf(s)]);
@@ -259,7 +239,7 @@ export function mapAz140Fields(input: TaxReturnInputDraft, s: StateReturnResult,
     [F.ltcgSubtraction, ltcg],
     [F.usObligations, usObligations],
     [F.socialSecurity, ssCents],
-    [F.afterSubtractions, beforeExemptions],
+    [F.afterSubtractions, sumSafeCents([beforeExemptions, otherSubtractions])],
     [F.beforeExemptions, beforeExemptions],
     [F.seniorExemption, senior],
     [F.blindExemption, blind],
@@ -289,6 +269,11 @@ export function mapAz140Fields(input: TaxReturnInputDraft, s: StateReturnResult,
   if (charitablePotential > 0 && usingItemized) {
     warnings.push(
       "AZ_CHARITABLE_ITEMIZED_BUNDLED: Arizona charitable standard-deduction add-on is $0 on Line 44 because itemized deductions are claimed instead; verify Line 43 before filing.",
+    );
+  }
+  if (otherSubtractions > 0) {
+    warnings.push(
+      `AZ_OTHER_SUBTRACTIONS_LINE_36: Arizona other subtractions of $${wholeDollarDigits(otherSubtractions)} (such as long-term care insurance premiums) reduce Line 37 of this PDF export, but Line 36 and the Other Subtractions schedule are not filled; enter this amount in both places before filing.`,
     );
   }
   const azPtetCf = ptetCreditCarryforwardCentsOf(s);

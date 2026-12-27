@@ -137,8 +137,8 @@ export function scopeFences(
     reasons.push({
       code: "MULTI_STATE_APPORTIONMENT_UNSUPPORTED",
       message: hasExplicitApportionment
-        ? `Complete the state residency and apportionment details for ${missing.join(", ")}.`
-        : `W-2s report ${states.length} different states (${states.join(", ")}). Enter state residency and apportionment details before filing.`,
+        ? `Complete partYearStates for ${missing.join(", ")}: residency, and stateSourceIncomeCents or apportionmentRatio.`
+        : `W-2s report ${states.length} different states (${states.join(", ")}). Add one partYearStates entry per state before filing: residency full_year for your home state, and nonresident or part_year with stateSourceIncomeCents for the others.`,
     });
   }
   const form2210 = federal.form2210;

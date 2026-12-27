@@ -30,6 +30,7 @@ import { calculateIraDeduction, type IraCompensationContext } from "./ira-deduct
 import { limitPassiveLossWithSection1231 } from "./pass-through-gains.js";
 import { evaluateNolForAdjustedIncome } from "./pre-nol-deductions.js";
 import { calculateQcd } from "./qcd.js";
+import { missingDepreciationWarnings } from "./rental-depreciation-warnings.js";
 import { evaluateRentalSafeHarbors } from "./rental-safe-harbors.js";
 import { calculateSeHealthInsuranceDeduction, calculateSeRetirementDeduction, seBusinessWarnings } from "./se-benefits.js";
 import { evaluateSpecialAdjustmentsForIncome } from "./special-adjustments.js";
@@ -106,9 +107,9 @@ export function calculateFederalAdjustedIncome(
       : undefined;
   const studentLoanInput =
     mergedStudentLoanInput && studentLoanClaimable ? { ...mergedStudentLoanInput, disqualified: true } : mergedStudentLoanInput;
-  const schedEDep = applyScheduleEDepreciation(input, sources.form4562, necMisc.miscRentsCents);
-  const { passiveInput, additionalRentalCents } = schedEDep;
-  warnings.push(...schedEDep.warnings, ...evaluateRentalSafeHarbors(passiveInput.scheduleEProperties, math));
+  const { passiveInput, additionalRentalCents, ...schedE } = applyScheduleEDepreciation(input, sources.form4562, necMisc.miscRentsCents);
+  warnings.push(...schedE.warnings, ...missingDepreciationWarnings(passiveInput));
+  warnings.push(...evaluateRentalSafeHarbors(passiveInput.scheduleEProperties, math));
   const evaluateCycle = (
     primaryIraForQcd: number,
     spouseIraForQcd: number,
@@ -295,6 +296,7 @@ export function calculateFederalAdjustedIncome(
       f8815,
       studentLoanInterest,
       adjustmentsCents,
+      magiExSocialSecurityCents,
       magiBeforeStudentLoanCents: magiForStudentLoanCents,
     };
   };
@@ -358,6 +360,7 @@ export function calculateFederalAdjustedIncome(
     form1099Q: form1099Q.result,
     hsa,
     taxableStateTaxRefundCents: taxableStateTaxRefundCentsValue,
+    taxableCanceledDebtCents: form982Eval.taxableCanceledDebtCents,
     otherIncomeCents: sumSafeCents([otherIncomeCents, nolEval.schedule1Line8aCents, form461Eval.result.schedule1Line8pCents]),
     form982: form982Eval.form982,
     form461: form461Eval.result,

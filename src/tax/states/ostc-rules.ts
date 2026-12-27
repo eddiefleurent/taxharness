@@ -9,6 +9,7 @@ export interface OstcRule {
   denominator: OstcDenominatorBasis;
   capMethod: OstcCapMethod;
   ratioScale?: bigint;
+  ratioRounding?: "truncate";
   minimumShare?: Rational;
   flatRate?: Rational;
   flatRatesByYear?: Readonly<Record<TaxYear, Rational>>;
@@ -37,9 +38,9 @@ const STATE_AGI_6DP: OstcRule = { denominator: "state_agi", capMethod: "proporti
 export const OSTC_RULES: Partial<Record<FilingStateCode, OstcRule>> = {
   AL: STATE_AGI_4DP,
   AR: STATE_AGI_4DP,
-  AZ: STATE_AGI_3DP,
+  AZ: STATE_AGI_4DP,
   CA: STATE_AGI_4DP,
-  CO: STATE_AGI_4DP,
+  CO: STATE_AGI_6DP,
   CT: STATE_AGI_4DP,
   DC: STATE_AGI_4DP,
   DE: STATE_AGI_4DP,
@@ -63,10 +64,10 @@ export const OSTC_RULES: Partial<Record<FilingStateCode, OstcRule>> = {
   NC: STATE_AGI_4DP,
   ND: STATE_AGI_4DP,
   NE: STATE_AGI_4DP,
-  NJ: STATE_AGI_4DP,
+  NJ: STATE_AGI_6DP,
   NM: STATE_AGI_4DP,
   NY: STATE_AGI_4DP,
-  OH: STATE_AGI_4DP,
+  OH: { ...STATE_AGI_4DP, ratioRounding: "truncate" },
   OK: STATE_AGI_4DP,
   OR: STATE_AGI_3DP,
   PA: { denominator: "taxable_income", capMethod: "flat", flatRate: PA_FLAT_RATE },

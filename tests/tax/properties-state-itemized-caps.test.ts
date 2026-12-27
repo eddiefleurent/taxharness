@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { azDeductionDetails } from "../../src/export/states/co-az-md-in-field-maps.js";
+import { azDeductionDetails } from "../../src/export/states/az-pynr-field-maps.js";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { stateItemizedDeductionCents } from "../../src/tax/states/brackets.js";
