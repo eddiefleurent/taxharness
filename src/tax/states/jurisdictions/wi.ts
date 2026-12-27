@@ -1,18 +1,15 @@
 import type { EngineWarning } from "../../core/engine-warning.js";
-import { d, isPrimaryAtLeastAge, isSpouseAtLeastAge, linearPhaseoutCents } from "../../core/index.js";
+import { d, isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
 import { sumSafeCents } from "../../core/money.js";
 import type { FilingStatus, TaxReturnInput, TaxYear } from "../../core/schemas.js";
 import {
-  bracketTable,
   buildCalculatedStateResult,
   communityPropertyMfsStateLines,
-  computeBracketTaxCents,
   exemptionCount,
   federalTreasuryIncomeCents,
   filerCount,
   isQss,
-  MILLIONTHS,
   positiveNetLongTermGainCents,
   qualifyingChildUnder17Count,
   seniorCount,
@@ -30,31 +27,10 @@ import {
   wiRetirementSubtractionOptions,
 } from "./wi-itemized.js";
 import { wiForm1Npr } from "./wi-retirement.js";
+import { wiFormTaxCents, wiStandardDeductionTableCents } from "./wi-tables.js";
 
 const FORM_NAME = "Wisconsin Form 1";
 
-const BRACKET_EDGES = {
-  2022: { single: [12_760, 25_520, 280_950], mfj: [17_010, 34_030, 374_600], mfs: [8_510, 17_010, 187_300] },
-  2023: { single: [13_810, 27_630, 304_170], mfj: [18_420, 36_840, 405_550], mfs: [9_210, 18_420, 202_780] },
-  2024: { single: [14_320, 28_640, 315_310], mfj: [19_090, 38_190, 420_420], mfs: [9_550, 19_090, 210_210] },
-  2025: { single: [14_680, 50_480, 323_290], mfj: [19_580, 67_300, 431_060], mfs: [9_790, 33_650, 215_530] },
-  2026: { single: [15_110, 51_950, 332_720], mfj: [20_150, 69_260, 443_630], mfs: [10_080, 34_630, 221_820] },
-} satisfies Record<TaxYear, Record<Exclude<FilingStatus, "hoh">, readonly number[]>>;
-
-const RATES_2022 = [35_400, 46_500, 53_000, 76_500];
-const RATES_AFTER_2022 = [35_000, 44_000, 53_000, 76_500];
-
-type DeductionSchedule = readonly [maximumDollars: number, phaseoutStartDollars: number];
-
-const DEDUCTIONS: Record<TaxYear, Record<FilingStatus, DeductionSchedule>> = {
-  2022: { single: [11_790, 16_990], mfj: [21_820, 24_520], hoh: [15_230, 16_990], mfs: [10_370, 11_640] },
-  2023: { single: [12_760, 18_400], mfj: [23_620, 26_550], hoh: [16_480, 18_400], mfs: [11_220, 12_600] },
-  2024: { single: [13_230, 19_070], mfj: [24_490, 27_520], hoh: [17_090, 19_070], mfs: [11_630, 13_060] },
-  2025: { single: [13_560, 19_550], mfj: [25_110, 28_210], hoh: [17_520, 19_550], mfs: [11_930, 13_390] },
-  2026: { single: [13_960, 20_120], mfj: [25_840, 29_040], hoh: [18_030, 20_120], mfs: [12_280, 13_780] },
-};
-
-const PHASEOUT_RATES = { single: 120_000, mfj: 197_780, hoh: 225_150, mfs: 197_780 };
 const PERSONAL_EXEMPTION_CENTS = d(700);
 const SENIOR_EXEMPTION_CENTS = d(250);
 const CAPITAL_LOSS_LIMIT_2022_CENTS = d(500);
@@ -66,19 +42,6 @@ const DEPENDENT_FILER_DEDUCTION: Record<TaxYear, readonly [earnedAddonDollars: n
   2026: [450, 1_350],
 };
 const WI_PROP_TAX_CAP: Record<FilingStatus, number> = { single: d(2_500), mfj: d(2_500), hoh: d(2_500), mfs: d(1_250) };
-
-function phasedDeductionCents(agiCents: number, filingStatus: FilingStatus, taxYear: TaxYear): number {
-  const [maximumDollars, phaseoutStartDollars] = DEDUCTIONS[taxYear][filingStatus];
-  return linearPhaseoutCents({
-    maxCents: d(maximumDollars),
-    floorCents: 0,
-    incomeCents: agiCents,
-    startCents: d(phaseoutStartDollars),
-    rateNum: BigInt(PHASEOUT_RATES[filingStatus]),
-    rateDen: BigInt(MILLIONTHS),
-    rounding: "halfUp",
-  });
-}
 
 function claimableFilers(input: TaxReturnInput): { primary: boolean; spouse: boolean } {
   return { primary: input.primaryClaimable === true, spouse: filerCount(input) === 2 && input.spouseClaimable === true };
@@ -160,13 +123,10 @@ function wiTaxBase(
   line31IncomeCents = wiIncomeCents,
 ) {
   const wiStatus = isQss(input) ? "hoh" : input.filingStatus;
-  const deductionCents = phasedDeductionCents(line31IncomeCents, wiStatus, input.taxYear);
-  const hohDeductionCents = Math.max(deductionCents, phasedDeductionCents(line31IncomeCents, "single", input.taxYear));
-  const standardDeductionCents = math.line(Math.min(wiStatus === "hoh" ? hohDeductionCents : deductionCents, deductionLimitCents));
+  const deductionCents = wiStandardDeductionTableCents(line31IncomeCents, wiStatus, input.taxYear);
+  const standardDeductionCents = math.line(Math.min(deductionCents, deductionLimitCents));
   const taxableIncomeCents = taxableAfter(wiIncomeCents, sumSafeCents([standardDeductionCents, exemptionCents]));
-  const edges = BRACKET_EDGES[input.taxYear][wiStatus === "hoh" ? "single" : wiStatus];
-  const brackets = bracketTable(edges, input.taxYear === 2022 ? RATES_2022 : RATES_AFTER_2022);
-  return { standardDeductionCents, taxableIncomeCents, grossTaxCents: computeBracketTaxCents(taxableIncomeCents, brackets, "perBracket") };
+  return { standardDeductionCents, taxableIncomeCents, grossTaxCents: wiFormTaxCents(taxableIncomeCents, wiStatus, input.taxYear) };
 }
 
 export const WI_STATE_MODULE: StateModule<"WI"> = {
@@ -330,6 +290,7 @@ export const WI_STATE_MODULE: StateModule<"WI"> = {
         { line: "5", label: "Wisconsin sliding-scale standard deduction", amountCents: standardDeductionCents },
         { line: "6", label: "Wisconsin personal and senior exemptions", amountCents: exemptionCents },
         { line: "7", label: "Wisconsin taxable income", amountCents: taxableIncomeCents },
+        { line: "TAX", label: "Wisconsin tax from the Tax Table or worksheet (Form 1 line 12)", amountCents: chosen.grossTaxCents },
         ...(schoolPropTaxCreditCents > 0
           ? [{ line: "12", label: "School property tax credit", amountCents: schoolPropTaxCreditCents }]
           : []),

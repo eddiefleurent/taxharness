@@ -412,9 +412,9 @@ describe("Wisconsin 2025-2026 statutory audit", () => {
       roundingMode: "cents",
       w2s: [w2("primary", d(60_000), "WI")],
     });
-    expect(lineAt(r.state.lines, "5")).toBe(d(8_706));
-    expect(r.state.taxableIncomeCents).toBe(d(50_594));
-    expect(r.state.totalTaxCents).toBe(209_504);
+    expect(lineAt(r.state.lines, "5")).toBe(d(8_676));
+    expect(r.state.taxableIncomeCents).toBe(d(50_624));
+    expect(r.state.totalTaxCents).toBe(d(2_098));
   });
 
   it("2026 single $60,000 wages: standard deduction $13,960 phased out 12% over $20,120, second bracket ends $51,950", () => {
@@ -425,9 +425,9 @@ describe("Wisconsin 2025-2026 statutory audit", () => {
       roundingMode: "cents",
       w2s: [w2("primary", d(60_000), "WI")],
     });
-    expect(lineAt(r.state.lines, "5")).toBe(917_440);
-    expect(r.state.taxableIncomeCents).toBe(5_012_560);
-    expect(r.state.totalTaxCents).toBe(206_954);
+    expect(lineAt(r.state.lines, "5")).toBe(d(9_144));
+    expect(r.state.taxableIncomeCents).toBe(d(50_156));
+    expect(r.state.totalTaxCents).toBe(d(2_071));
   });
 
   it("2025 both spouses 67+: joint retirement subtraction pools to $48,000 on one spouse pension income", () => {
@@ -442,10 +442,10 @@ describe("Wisconsin 2025-2026 statutory audit", () => {
       form1099Rs: [pension("primary", d(60_000))],
     });
     expect(lineAt(r.state.lines, "4d")).toBe(d(48_000));
-    expect(lineAt(r.state.lines, "5")).toBe(2_436_041);
+    expect(lineAt(r.state.lines, "5")).toBe(d(24_311));
     expect(lineAt(r.state.lines, "6")).toBe(d(1_900));
-    expect(r.state.taxableIncomeCents).toBe(573_959);
-    expect(r.state.totalTaxCents).toBe(20_089);
+    expect(r.state.taxableIncomeCents).toBe(d(5_789));
+    expect(r.state.totalTaxCents).toBe(d(201));
   });
 
   it("2025 one spouse 67+: retirement subtraction limited to that spouse $24,000", () => {
@@ -460,7 +460,7 @@ describe("Wisconsin 2025-2026 statutory audit", () => {
       form1099Rs: [pension("primary", d(60_000))],
     });
     expect(lineAt(r.state.lines, "4d")).toBe(d(24_000));
-    expect(r.state.taxableIncomeCents).toBeGreaterThan(573_959);
+    expect(r.state.taxableIncomeCents).toBeGreaterThan(d(5_789));
   });
 
   it("2025 qualifying surviving spouse files as head of household: $17,520 deduction phased out 22.515% over $19,550 and single brackets", () => {
@@ -472,9 +472,9 @@ describe("Wisconsin 2025-2026 statutory audit", () => {
       roundingMode: "cents",
       w2s: [w2("primary", d(50_000), "WI")],
     });
-    expect(lineAt(qss.state.lines, "5")).toBe(1_066_418);
-    expect(qss.state.taxableIncomeCents).toBe(3_863_582);
-    expect(qss.state.totalTaxCents).toBe(156_786);
+    expect(lineAt(qss.state.lines, "5")).toBe(d(10_608));
+    expect(qss.state.taxableIncomeCents).toBe(d(38_692));
+    expect(qss.state.totalTaxCents).toBe(d(1_568));
     const hoh = calculateReturn({
       taxYear: 2025,
       state: "WI",

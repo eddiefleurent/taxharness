@@ -2,7 +2,7 @@ import { isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../tax/core/index.js
 import { allocateWholeDollarsCents, mulRateHalfUp, sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInputDraft, TaxYear } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import { bracketTable, computeBracketTaxCents, type StateReturnResult } from "../../tax/states/client.js";
+import type { StateReturnResult } from "../../tax/states/client.js";
 import {
   isMnDependentFiler,
   MN_DEPENDENT_EXEMPTION_CENTS,
@@ -172,16 +172,6 @@ export function mnDependentExemptionCents(input: TaxReturnInputDraft, agiCents: 
   return mulRateHalfUp(base, BigInt(100 - steps * 2), 100n);
 }
 
-const WI_EDGES_BY_YEAR = {
-  2022: { single: [12_760, 25_520, 280_950], mfj: [17_010, 34_030, 374_600], mfs: [8_510, 17_010, 187_300] },
-  2023: { single: [13_810, 27_630, 304_170], mfj: [18_420, 36_840, 405_550], mfs: [9_210, 18_420, 202_780] },
-  2024: { single: [14_320, 28_640, 315_310], mfj: [19_090, 38_190, 420_420], mfs: [9_550, 19_090, 210_210] },
-  2025: { single: [14_680, 50_480, 323_290], mfj: [19_580, 67_300, 431_060], mfs: [9_790, 33_650, 215_530] },
-  2026: { single: [15_110, 51_950, 332_720], mfj: [20_150, 69_260, 443_630], mfs: [10_080, 34_630, 221_820] },
-} as const;
-const WI_RATES = [35_000, 44_000, 53_000, 76_500] as const;
-const WI_RATES_2022 = [35_400, 46_500, 53_000, 76_500] as const;
-
 export function mapWiForm1Fields(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult): FormFieldValues {
   const F = WI_FORM1_FIELDS;
   const line = (n: string): number => stateLineCents(s, n) ?? 0;
@@ -197,12 +187,7 @@ export function mapWiForm1Fields(input: TaxReturnInputDraft, s: StateReturnResul
   const seniorAmount = seniorTotal * 25_000;
   const exemptions = sumSafeCents([exemptionAmount, seniorAmount]);
   const afterStandard = Math.max(0, sumSafeCents([wiIncome, -standardDeduction]));
-  const wiStatus = input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse === true ? "hoh" : input.filingStatus;
-  const wiYear = toTaxYear(input.taxYear);
-  const wiEdges = WI_EDGES_BY_YEAR[wiYear] ?? WI_EDGES_BY_YEAR[2025];
-  const edges = wiStatus === "mfj" ? wiEdges.mfj : wiStatus === "mfs" ? wiEdges.mfs : wiEdges.single;
-  const wiRates = wiYear === 2022 ? WI_RATES_2022 : WI_RATES;
-  const grossTax = computeBracketTaxCents(s.taxableIncomeCents, bracketTable([...edges], [...wiRates]), "perBracket");
+  const grossTax = line("TAX");
   const itemizedCredit = line("13");
   const schoolCredit = line("12");
   const [withholding, estimatedPayments, eitcFull] = wiForm1RawPaymentCents(input, s, r);

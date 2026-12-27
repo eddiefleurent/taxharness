@@ -341,7 +341,7 @@ describe("WI Form 1 2022-2023 rates and QSS/HoH bracket export parity", () => {
       const mapped = mapWiForm1Fields(input, s, result);
       const wiText = mapped.text as Record<string, string>;
       expect(wiText[WI_FORM1_FIELDS.tax], `${taxYear}`).toBe(
-        String(Math.round(bracketTaxDollars(Number(whole(s.taxableIncomeCents)), edges, rates))),
+        String(Math.round(bracketTaxDollars(Math.floor(Number(whole(s.taxableIncomeCents)) / 100) * 100 + 50, edges, rates))),
       );
       expect(wiText[WI_FORM1_FIELDS.taxableIncome], `${taxYear}`).toBe(whole(s.taxableIncomeCents));
     }
