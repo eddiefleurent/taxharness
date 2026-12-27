@@ -110,6 +110,19 @@ describe("California Form 540NR PDF lines", () => {
     expect([text[F.calEitc], text[F.yctc], text[F.totalPayments]]).toEqual(["509", "1189", "1698"]);
   });
 
+  it("counts the filer's own California wages on line 12, wherever the W-2 lists California", () => {
+    const facts = { taxYear: 2025 as const, state: "CA" as const, roundingMode: "wholeDollar" as const, primaryAge: 40 };
+    const residency = { state: "CA" as const, residency: "nonresident" as const, stateSourceIncomeCents: d(40_000) };
+    const spouse = { ...wage("s", "CA", 25_000), owner: "spouse" as const };
+    const printed = (filingStatus: "mfs" | "mfj") =>
+      printedForm({ ...facts, filingStatus, w2s: [wage("ca", "CA", 40_000), spouse] }, residency).amount(F.caWages);
+    expect(printed("mfs")).toBe(40_000);
+    expect(printed("mfj")).toBe(65_000);
+    const secondary = { ...wage("tx", "TX", 90_000), additionalStates: [{ state: "CA", incomeCents: d(40_000), withheldCents: d(5_000) }] };
+    const { amount } = printedForm({ ...facts, filingStatus: "single", w2s: [secondary] }, residency);
+    expect([amount(F.caWages), amount(F.withholding)]).toEqual([40_000, 5_000]);
+  });
+
   testWithOfficialForms("maps each amount to a text box in the form's own top-to-bottom line order", async () => {
     const doc = await PDFDocument.load(readFileSync(resolve(process.cwd(), "assets/forms/2025/states/ca_540nr.pdf")));
     const form = doc.getForm();

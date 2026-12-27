@@ -293,3 +293,34 @@ describe("CA 540NR line 50 child and dependent care credit", () => {
     expect(jointCredit("TX")).toBe(0);
   });
 });
+
+describe("CA earned income on Form 540NR credits", () => {
+  const credits = (w2s: TaxReturnInputDraft["w2s"], filingStatus: "hoh" | "mfs" = "hoh") => {
+    const result = calculateReturn({
+      taxYear: 2025,
+      filingStatus,
+      state: "CA",
+      roundingMode: "wholeDollar",
+      primaryAge: 40,
+      w2s,
+      earnedIncomeCredit: { qualifyingChildrenCount: 1, mfsSeparatedSpouseException: filingStatus === "mfs" },
+      federalDependentCredits: childUnderSix,
+      partYearStates: [{ state: "CA", residency: "part_year", residentDays: 300, stateSourceIncomeCents: d(9_000) }],
+    });
+    const lines = result.stateReturns?.find((row) => row.code === "CA")?.lines ?? [];
+    return ["85", "86"].map((id) => (lines.find((row) => row.line === id)?.amountCents ?? 0) / 100);
+  };
+
+  it("counts California wages that a W-2 lists as its second state", () => {
+    const expected = credits([wage(9_000)]);
+    expect(expected[0]).toBeGreaterThan(0);
+    const secondary = { ...wage(9_000, "TX"), additionalStates: [{ state: "CA", incomeCents: d(9_000), withheldCents: d(100) }] };
+    expect(credits([secondary])).toEqual(expected);
+    expect(credits([{ ...secondary, additionalStates: [{ state: "CA", withheldCents: d(100) }] }])).toEqual(expected);
+    expect(credits([wage(9_000, "TX")])[0]).toBe(0);
+  });
+
+  it("leaves the other spouse's wages out of a separate return", () => {
+    expect(credits([wage(9_000), wage(20_000, "CA", "s", "spouse")], "mfs")).toEqual(credits([wage(9_000)], "mfs"));
+  });
+});

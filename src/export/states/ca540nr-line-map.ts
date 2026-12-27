@@ -1,6 +1,8 @@
 import { sumSafeCents } from "../../tax/core/money.js";
+import { taxParamsFor } from "../../tax/core/params.js";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
+import { caStatedWagesCents } from "../../tax/states/client.js";
 import { splitRatio4, stateLineCents, wholeDollarDigits } from "./state-field-map-kit.js";
 
 const CA_540NR_LINE_FIELDS = {
@@ -67,7 +69,8 @@ export function ca540NrLinePairs(input: TaxReturnInputDraft, s: StateReturnResul
   if (worldwideTaxCents === undefined || allSourceAgiCents === undefined) return [];
   const line = (id: string): number => stateLineCents(s, id) ?? 0;
   const w = wholeDollarDigits;
-  const caWagesCents = sumSafeCents((input.w2s ?? []).filter((w2) => w2.state === "CA").map((w2) => w2.box16StateWagesCents ?? 0));
+  const { includesSpouseWages } = taxParamsFor(input.taxYear, input.filingStatus ?? "mfj", input.qualifyingSurvivingSpouse === true);
+  const caWagesCents = caStatedWagesCents((input.w2s ?? []).filter((w2) => includesSpouseWages || w2.owner !== "spouse"));
   const beforeCreditsCents = Math.max(0, sumSafeCents([line("37"), -line("39")]));
   const worldwideTaxableCents = line("19");
   const [rateWhole, rateFrac] = splitRatio4(worldwideTaxableCents > 0 ? worldwideTaxCents / worldwideTaxableCents : 0);
