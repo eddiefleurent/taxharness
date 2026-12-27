@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { allTestFiles } from "../../vitest-projects.js";
-import measured from "../verify/test-weights.json" with { type: "json" };
+import measured from "./test-weights.json" with { type: "json" };
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const WEIGHTS_PATH = path.join(ROOT, "scripts/verify/test-weights.json");

@@ -4,7 +4,6 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { z } from "zod";
-import { mergeTestTimes } from "../../scripts/dev/update-test-weights.js";
 import { balancedTestShard, estimateTestWeight } from "../../scripts/verify/pr-check-lanes.js";
 import { planPrCheck } from "../../scripts/verify/pr-check-plan.js";
 import { defaultStatesTxfChecks, selectStatesTxfChecks } from "../../scripts/verify/run-formal-states-txf.js";
@@ -12,6 +11,7 @@ import { testTimeLines } from "../../scripts/verify/run-tests-cached.js";
 import { runBunFastLane } from "../../scripts/verify/run-tests-fast.js";
 import { LONG_TEST_SECONDS, longestFirst, WEIGHT_PER_SECOND } from "../../scripts/verify/test-weights.js";
 import measured from "../../scripts/verify/test-weights.json" with { type: "json" };
+import { mergeTestTimes } from "../../scripts/verify/update-test-weights.js";
 import { allTestFiles } from "../../vitest-projects.js";
 import { runProperty } from "../helpers/property-harness.js";
 
