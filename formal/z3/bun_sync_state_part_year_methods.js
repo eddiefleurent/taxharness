@@ -11,10 +11,10 @@ for (const { vector, expected } of rows) {
   if (vector.kind === "ratio") {
     const resident = {
       state: {
-        code: "CA",
-        name: "California",
+        code: vector.code,
+        name: vector.code,
         status: "calculated",
-        formName: "Form 540",
+        formName: "Resident form",
         taxableIncomeCents: vector.resTaxable,
         totalTaxCents: vector.resTotalTax,
         withholdingCents: 0,
@@ -22,7 +22,7 @@ for (const { vector, expected } of rows) {
         ...(vector.resRefExcess > 0 ? { refundableCreditsCents: vector.resRefExcess } : {}),
         refundCents: 0,
         amountOwedCents: vector.resTotalTax,
-        lines: [],
+        lines: vector.newbornLine > 0 ? [{ line: "4n", label: "Newborn exemption", amountCents: vector.newbornLine }] : [],
         warnings: [],
       },
       nc: null,
@@ -31,9 +31,9 @@ for (const { vector, expected } of rows) {
       ...(vector.resAbsorbedRef > 0 ? { absorbedRefundableCreditsCents: vector.resAbsorbedRef } : {}),
     };
     const onSourceFn = vector.hasOnSource ? () => resident : undefined;
-    const app = ratioOfTaxApportionment("CA", "Form 540NR", resident, vector.worldwide, math, [], onSourceFn);
+    const app = ratioOfTaxApportionment(vector.code, "Part-year form", resident, vector.worldwide, math, [], onSourceFn);
     const out = app.calculate(
-      { state: "CA", residency: "part_year", stateSourceIncomeCents: vector.source },
+      { state: vector.code, residency: "part_year", stateSourceIncomeCents: vector.source },
       ratio,
     );
     const actual = {
@@ -43,6 +43,7 @@ for (const { vector, expected } of rows) {
       absorbedRefundableCreditsCents: out.absorbedRefundableCreditsCents ?? 0,
       refundableCreditsCents: out.refundableCreditsCents ?? 0,
       outOfStateLossWarning: out.warnings.some((w) => w.code === "STATE_PART_YEAR_OUT_OF_STATE_LOSS_REVIEW") ? 1 : 0,
+      newbornLineCents: out.lines.find((row) => row.line === "4n")?.amountCents ?? 0,
     };
     for (const [key, value] of Object.entries(expected)) {
       if (actual[key] !== value) {

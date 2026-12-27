@@ -67,6 +67,13 @@ function inChildExemption(dependent: FederalDependent, taxYear: TaxYear): boolea
   return age >= 0 && (age < 19 || (age < 24 && dependent.eicDetails?.studentUnder24 === true));
 }
 
+function inChildExemptionCents(dependent: FederalDependent, taxYear: TaxYear): number {
+  if (!inChildExemption(dependent, taxYear)) return 0;
+  const bornInTaxYear = taxYear >= 2023 && inDependentAge(dependent, taxYear) === 0;
+  const adopted = dependent.adoptedInTaxYear === true || /^adopted/i.test(dependent.eicDetails?.relationship?.trim() ?? "");
+  return sumSafeCents([bornInTaxYear ? d(3_000) : d(1_500), adopted ? d(3_000) : 0]);
+}
+
 function inHasUnresolvedStudent(dependent: FederalDependent, taxYear: TaxYear): boolean {
   if (dependent.eicDetails?.studentUnder24 !== undefined) return false;
   if (!inChildRelationshipEligible(dependent)) return false;
@@ -104,9 +111,7 @@ export const IN_STATE_MODULE: StateModule<"IN"> = {
     const renterDeductionCents = math.line(Math.min(IN_RENTER_DEDUCTION_CAP[input.filingStatus], Math.max(0, input.inRentPaidCents ?? 0)));
     const seniors = seniorCount(input);
     const deps = input.federalDependentCredits?.dependents ?? [];
-    const childExemptionCents = sumSafeCents(
-      deps.filter((dep) => inChildExemption(dep, input.taxYear)).map((dep) => (dep.adoptedInTaxYear === true ? d(3_000) : d(1_500))),
-    );
+    const childExemptionCents = sumSafeCents(deps.map((dep) => inChildExemptionCents(dep, input.taxYear)));
     const lowIncomeSeniorCents = federal.agiCents < IN_SENIOR_LOW_INCOME_LIMIT[input.filingStatus] ? d(500) * seniors : 0;
     const blindCount = (input.primaryBlind === true ? 1 : 0) + (isJointSpouseReturn(input) && input.spouseBlind === true ? 1 : 0);
     const allowance = sumSafeCents([
