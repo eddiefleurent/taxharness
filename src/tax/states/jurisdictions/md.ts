@@ -1,7 +1,7 @@
 import type { EngineWarning } from "../../core/engine-warning.js";
 import { d, form1099MiscOtherIncomeCents, miscOwner } from "../../core/index.js";
 import { sumSafeCents } from "../../core/money.js";
-import type { FilingStatus, TaxYear } from "../../core/schemas.js";
+import type { FilingStatus, TaxReturnInput, TaxYear } from "../../core/schemas.js";
 import { clampUnit, roundStateRatio } from "../apportionment-ratio.js";
 import {
   applyMillionths,
@@ -25,12 +25,15 @@ import { stateMuniInterestSummary } from "../muni-interest.js";
 import { provisional2026WarningsIf } from "../provisional-params.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import type { StateModule } from "../types.js";
+import { mdCareCredit } from "./md-care-credit.js";
 import {
   computeMdLocalCredits,
   formatMdForm502OtherStateCreditLines,
+  isMdDependentTaxpayer,
   mdChildTaxCreditFacts,
   mdDependentCareSubtractionCents,
   mdLocalCreditLines,
+  mdPovertyLevel,
   mdTableMidpointCents,
 } from "./md-local-credits.js";
 import { MD_LOCAL_INCOME_TAX_WARNING, mdLocalTaxCents } from "./md-local-rates.js";
@@ -49,23 +52,13 @@ const MD_DEDUCTIONS: Record<TaxYear, readonly [number, number, number, number]> 
   2026: [3_400, 3_400, 6_850, 6_850],
 };
 const MD_LARGE_SCHEDULE: Record<FilingStatus, boolean> = { single: false, mfs: false, hoh: true, mfj: true };
-const MD_SENIOR_CREDIT_LIMIT: Record<FilingStatus, number> = { single: d(100_000), mfs: d(100_000), hoh: d(100_000), mfj: d(150_000) };
+const MD_SENIOR_CREDIT_LIMIT: Record<FilingStatus, number> = { single: d(100_000), mfs: d(100_000), hoh: d(150_000), mfj: d(150_000) };
 const MD_ITEMIZED_PHASE_START: Record<FilingStatus, number> = { single: d(200_000), hoh: d(200_000), mfj: d(200_000), mfs: d(100_000) };
-const MD_CDCC_PHASE_START: Record<FilingStatus, number> = { single: d(30_000), mfs: d(30_000), hoh: d(30_000), mfj: d(50_000) };
-const MD_CDCC_AGI_CAP: Record<TaxYear, Record<"single" | "mfj", number>> = {
-  2022: { single: d(92_000), mfj: d(143_000) },
-  2023: { single: d(100_400), mfj: d(156_100) },
-  2024: { single: d(105_000), mfj: d(163_200) },
-  2025: { single: d(112_100), mfj: d(174_300) },
-  2026: { single: d(112_100), mfj: d(174_300) },
-};
-const MD_CDCC_REFUND_CAP: Record<TaxYear, Record<"single" | "mfj", number>> = {
-  2022: { single: d(50_000), mfj: d(75_000) },
-  2023: { single: d(54_600), mfj: d(81_900) },
-  2024: { single: d(59_400), mfj: d(89_100) },
-  2025: { single: d(60_900), mfj: d(91_400) },
-  2026: { single: d(62_400), mfj: d(93_650) },
-};
+function mdSeniorCreditCents(input: TaxReturnInput, seniors: number, federalAgiCents: number): number {
+  if (seniors <= 0 || federalAgiCents > MD_SENIOR_CREDIT_LIMIT[input.filingStatus]) return 0;
+  const onlyOneSpouse = isJointSpouseReturn(input) && seniors === 1;
+  return d(MD_LARGE_SCHEDULE[input.filingStatus] && !onlyOneSpouse ? 1_750 : 1_000);
+}
 function exemptionPerFilerCents(agiCents: number, largeSchedule: boolean): number {
   const fullExemptionLimit = largeSchedule ? 150_000 : 100_000;
   if (agiCents <= d(fullExemptionLimit)) return d(3_200);
@@ -78,19 +71,16 @@ export const MD_STATE_MODULE: StateModule<"MD"> = {
   formatOtherStateCreditPresentation: formatMdForm502OtherStateCreditLines,
   calculate(input, federal, math) {
     const warnIf = (cond: boolean, warning: EngineWarning) => (cond ? [warning] : []);
-    const exemptions = exemptionCount(input);
+    const exemptions = exemptionCount(input) - Number(isMdDependentTaxpayer(input));
     const seniors = seniorCount(input);
     const recentRates = input.taxYear >= 2025;
     const largeSchedule = MD_LARGE_SCHEDULE[input.filingStatus];
     const treasuryCents = federalObligationCents(input, federal.usTreasuryDividendCents, math);
     const ptetAddbackCents = ptetAddbackForStateCents(input, "MD", math);
     const muni = stateMuniInterestSummary(input, "MD", math);
-    const agiBeforeExemptionAdjustmentCents = sumSafeCents([
-      federal.agiCents,
-      ptetAddbackCents,
-      muni.outOfStateMuniInterestCents,
-      -treasuryCents,
-    ]);
+    const additionsCents = sumSafeCents([ptetAddbackCents, muni.outOfStateMuniInterestCents]);
+    const stateRefundCents = federal.taxableStateTaxRefundCents ?? 0;
+    const agiBeforeExemptionAdjustmentCents = sumSafeCents([federal.agiCents, additionsCents, -stateRefundCents, -treasuryCents]);
     const blindFilers = Number(input.primaryBlind === true) + Number(filerCount(input) === 2 && input.spouseBlind === true);
     const seniorDependentCount = (input.federalDependentCredits?.dependents ?? []).filter((dep) => {
       const age = dep.age ?? (dep.eicDetails?.birthYear === undefined ? undefined : input.taxYear - dep.eicDetails.birthYear);
@@ -156,11 +146,12 @@ export const MD_STATE_MODULE: StateModule<"MD"> = {
     const agiCents = Math.max(0, sumSafeCents([mdAgiBeforeTwoIncomeCents, -twoIncomeCents]));
     const [sMin, sMax, jMin, jMax] = MD_DEDUCTIONS[input.taxYear];
     const [minimum, maximum] = largeSchedule ? [jMin, jMax] : [sMin, sMax];
-    const standardDeductionCents =
-      minimum === maximum ? d(minimum) : Math.max(d(minimum), Math.min(d(maximum), applyMillionths(agiCents, 150_000, math)));
-    const usingItemized =
-      isMfsMandatoryItemized(input) || (federal.usedItemizedDeduction === true && Boolean(itemizableScheduleA(input, federal)));
-    const rawItemizedCents = usingItemized
+    const standardDeductionFor = (incomeCents: number) =>
+      minimum === maximum ? d(minimum) : Math.max(d(minimum), Math.min(d(maximum), applyMillionths(incomeCents, 150_000, math)));
+    const standardDeductionCents = standardDeductionFor(agiCents);
+    const mustItemize = isMfsMandatoryItemized(input);
+    const mayItemize = mustItemize || (federal.usedItemizedDeduction === true && Boolean(itemizableScheduleA(input, federal)));
+    const rawItemizedCents = mayItemize
       ? stateItemizedDeductionCents(input, federal.agiCents, {
           federal,
           math,
@@ -170,7 +161,9 @@ export const MD_STATE_MODULE: StateModule<"MD"> = {
     const itemPhase = MD_ITEMIZED_PHASE_START[input.filingStatus];
     const itemReduction =
       recentRates && federal.agiCents > itemPhase ? math.applyRationalRate(sumSafeCents([federal.agiCents, -itemPhase]), 75n, 1_000n) : 0;
-    const deductionCents = usingItemized ? Math.max(0, sumSafeCents([rawItemizedCents, -itemReduction])) : standardDeductionCents;
+    const itemizedCents = Math.max(0, sumSafeCents([rawItemizedCents, -itemReduction]));
+    const usingItemized = mustItemize || (mayItemize && itemizedCents >= standardDeductionCents);
+    const deductionCents = usingItemized ? itemizedCents : standardDeductionCents;
     const taxableIncomeCents = Math.max(0, sumSafeCents([agiCents, -deductionCents, -exemptionCents]));
     const brackets = largeSchedule ? MD_JOINT_BRACKETS : MD_SINGLE_BRACKETS;
     const stateBracketTable = bracketTable(recentRates ? brackets : brackets.slice(0, 7), recentRates ? MD_RATES : MD_RATES.slice(0, 8));
@@ -179,18 +172,13 @@ export const MD_STATE_MODULE: StateModule<"MD"> = {
     const bracketTaxCents = mdBracketTax(taxableIncomeCents);
     const surtaxCents = mdResidentSurtaxCents(input, federal, math);
     const taxBeforeCreditsCents = sumSafeCents([bracketTaxCents, surtaxCents]);
-    const seniorCreditCapCents =
-      seniors > 0 && federal.agiCents <= MD_SENIOR_CREDIT_LIMIT[input.filingStatus] ? (seniors >= 2 ? d(1_750) : d(1_000)) : 0;
-    const cdccGroup = isJointSpouseReturn(input) ? "mfj" : "single";
-    const cdccCapCents = MD_CDCC_AGI_CAP[input.taxYear][cdccGroup];
-    const cdccFedCents = federal.childAndDependentCareCreditCents ?? 0;
-    const cdccPhaseStartCents = MD_CDCC_PHASE_START[cdccGroup];
-    const step = BigInt(d(cdccGroup === "mfj" ? 3_000 : 2_000));
-    const cdccExcessCents = sumSafeCents([federal.agiCents, -cdccPhaseStartCents, -100]);
-    const cdccSteps = federal.agiCents >= sumSafeCents([cdccPhaseStartCents, 100]) ? Number(BigInt(cdccExcessCents) / step) + 1 : 0;
-    const cdccRateTenThousandths = federal.agiCents <= cdccCapCents ? Math.max(0, 3_200 - cdccSteps * 32) : 0;
-    const cdccRawCents = math.applyRationalRate(cdccFedCents, BigInt(cdccRateTenThousandths), 10_000n);
-    const cdccRefundable = federal.agiCents <= MD_CDCC_REFUND_CAP[input.taxYear][cdccGroup];
+    const seniorCreditCents = mdSeniorCreditCents(input, seniors, federal.agiCents);
+    const { cents: cdccCents, refundable: cdccRefundable, nearMaximumAgi: cdccNearCap } = mdCareCredit(input, federal, math);
+    const poverty = mdPovertyLevel(input, federal, additionsCents);
+    const povertyCreditCents = math.applyRationalRate(poverty.earnedIncomeCents, 5n, 100n);
+    const residentPovertyCents = poverty.residentQualifies ? povertyCreditCents : 0;
+    const afterStateCredits = (taxCents: number, eicCents: number, statePovertyCents: number) =>
+      Math.max(0, sumSafeCents([taxCents, -eicCents, -statePovertyCents, -seniorCreditCents, cdccRefundable ? 0 : -cdccCents]));
     const fedEicCents = federal.earnedIncomeCreditCents ?? 0;
     const unmarriedChildless = (input.earnedIncomeCredit?.qualifyingChildrenCount ?? 0) === 0 && filerCount(input) !== 2;
     const mdEic = (taxBeforeEicCents: number, proratedFedEicCents: number) => {
@@ -207,15 +195,9 @@ export const MD_STATE_MODULE: StateModule<"MD"> = {
       };
     };
     const residentEic = mdEic(taxBeforeCreditsCents, fedEicCents);
-    const afterEicCents = Math.max(0, sumSafeCents([taxBeforeCreditsCents, -residentEic.nonrefAppliedCents]));
-    const afterSeniorCents = Math.max(0, sumSafeCents([afterEicCents, -Math.min(afterEicCents, seniorCreditCapCents)]));
-    const taxAfterEicCents = Math.max(
-      0,
-      sumSafeCents([afterSeniorCents, -(cdccRefundable ? 0 : Math.min(afterSeniorCents, cdccRawCents))]),
-    );
-    const { cents: mdCtcCents, disabilityClaim: mdCtcDisabilityClaim } = mdChildTaxCreditFacts(input, federal.agiCents);
+    const taxAfterEicCents = afterStateCredits(taxBeforeCreditsCents, residentEic.nonrefAppliedCents, residentPovertyCents);
+    const { cents: mdCtcCents, disabilityClaim: mdCtcDisabilityClaim } = mdChildTaxCreditFacts(input, federal);
     const mdLocalWhCents = w2LocalWithholdingForState(input, "MD", math);
-    const totalEarnedIncomeCents = Math.max(0, sumSafeCents([primaryEarned, spouseEarned]));
     const posLine = (line: string, label: string, amountCents: number) => (amountCents > 0 ? [{ line, label, amountCents }] : []);
     const additionLines = mdAdditionLines(muni.outOfStateMuniInterestCents, ptetAddbackCents);
     const localCreditsFor = (
@@ -227,8 +209,7 @@ export const MD_STATE_MODULE: StateModule<"MD"> = {
       localTaxInfo
         ? computeMdLocalCredits({
             input,
-            federalAgiCents: federal.agiCents,
-            earnedIncomeCents: totalEarnedIncomeCents,
+            poverty,
             federalEicCents,
             taxableIncomeCents: taxableCents,
             grossLocalTaxCents: localTaxInfo.localTaxCents,
@@ -242,7 +223,7 @@ export const MD_STATE_MODULE: StateModule<"MD"> = {
     const netLocalTaxCents = localCredits?.netLocalTaxCents;
     const { totalTaxCents, refundableCreditsCents, absorbedRefundableCreditsCents } = splitRefundableCredits(
       sumSafeCents([taxAfterEicCents, netLocalTaxCents ?? 0]),
-      sumSafeCents([residentEic.refundableCents, cdccRefundable ? cdccRawCents : 0, mdCtcCents]),
+      sumSafeCents([residentEic.refundableCents, cdccRefundable ? cdccCents : 0, mdCtcCents]),
     );
     const resident = buildCalculatedStateResult(input, math, {
       code: "MD",
@@ -271,15 +252,12 @@ export const MD_STATE_MODULE: StateModule<"MD"> = {
           code: "MD_CTC_DISABILITY_ASSESSMENT_REVIEW",
           message: "Attach the disability assessment/certification to Form 502CR for this disability-based Maryland CTC claim.",
         }),
-        ...provisional2026WarningsIf(
-          input.taxYear,
-          cdccFedCents > 0 && federal.agiCents >= sumSafeCents([cdccCapCents, -d(10_000)]),
-          "MD_CDCC_AGI_CAP_2026_ESTIMATE",
-        ),
+        ...provisional2026WarningsIf(input.taxYear, cdccNearCap, "MD_CDCC_AGI_CAP_2026_ESTIMATE"),
       ],
       lines: [
         { line: "1", label: "Federal adjusted gross income", amountCents: federal.agiCents },
         ...additionLines,
+        ...posLine("8", "Taxable refunds of state or local income taxes", stateRefundCents),
         { line: "502SU ab", label: "U.S. Treasury interest subtraction", amountCents: treasuryCents },
         { line: "502SU hh", label: "Treasury interest exemption adjustment", amountCents: exemptionAdjustmentCents },
         { line: "10a", label: "Pension exclusion (Worksheet 13A)", amountCents: pensionExclusionCents },
@@ -291,6 +269,7 @@ export const MD_STATE_MODULE: StateModule<"MD"> = {
         { line: "21", label: "Maryland state bracket tax", amountCents: bracketTaxCents },
         ...(recentRates ? [{ line: "21b", label: "Additional tax on net capital gains", amountCents: surtaxCents }] : []),
         ...posLine("22", "Maryland earned income credit (nonrefundable)", residentEic.line22Cents),
+        ...posLine("23", "Maryland poverty level credit", residentPovertyCents),
         { line: "27", label: "Maryland total state tax", amountCents: localTax ? taxAfterEicCents : totalTaxCents },
         ...(localTax && localCredits ? mdLocalCreditLines(localTax, localCredits) : []),
         ...posLine("44", "Maryland earned income credit (refundable)", residentEic.refundableCents),
@@ -310,23 +289,14 @@ export const MD_STATE_MODULE: StateModule<"MD"> = {
             entry.apportionmentRatio === undefined && entry.stateSourceIncomeCents !== undefined
               ? Math.min(agiCents, Math.max(0, math.line(entry.stateSourceIncomeCents)))
               : prorate(agiCents);
-          const mdDeductionCents = prorate(deductionCents);
-          const mdExemptionCents = prorate(exemptionCents);
-          const mdTaxableCents = Math.min(taxableIncomeCents, taxableAfter(mdAgiCents, sumSafeCents([mdDeductionCents, mdExemptionCents])));
-          const nrFactor =
-            taxableIncomeCents > 0
-              ? roundStateRatio(clampUnit({ num: BigInt(mdTaxableCents), den: BigInt(taxableIncomeCents) }), 1_000_000n)
-              : { num: 0n, den: 1_000_000n };
-          const apportionedBracketCents = math.applyRationalRate(bracketTaxCents, nrFactor.num, nrFactor.den);
+          const agiShare = (cents: number) => roundStateRatio(clampUnit({ num: BigInt(cents), den: BigInt(federal.agiCents) }), 1_000_000n);
+          const incomeFactor =
+            (entry.apportionmentRatio !== undefined && entry.stateSourceIncomeCents === undefined) || federal.agiCents <= 0
+              ? ratio
+              : agiShare(mdAgiCents);
+          const applyMdFactor = (amount: number) => math.applyRationalRate(amount, incomeFactor.num, incomeFactor.den);
           const { surtaxCents: sourcedSurtaxCents, warnings: apportionmentWarnings } = mdSourcedSurtax(input, federal, entry, ratio, math);
           if (entry.residency === "part_year") {
-            const worksheet26AFactor =
-              entry.apportionmentRatio !== undefined && entry.stateSourceIncomeCents === undefined
-                ? ratio
-                : federal.agiCents > 0
-                  ? roundStateRatio(clampUnit({ num: BigInt(mdAgiCents), den: BigInt(federal.agiCents) }), 1_000_000n)
-                  : ratio;
-            const applyMdFactor = (amount: number) => math.applyRationalRate(amount, worksheet26AFactor.num, worksheet26AFactor.den);
             const mdDeduction26ACents = applyMdFactor(deductionCents);
             const mdExemption26ACents = applyMdFactor(exemptionCents);
             const mdTaxable26ACents = Math.min(
@@ -337,17 +307,17 @@ export const MD_STATE_MODULE: StateModule<"MD"> = {
             const grossBeforeCreditsCents = sumSafeCents([directBracketCents, sourcedSurtaxCents]);
             const proratedFedEicCents = applyMdFactor(fedEicCents);
             const partYearEic = mdEic(grossBeforeCreditsCents, proratedFedEicCents);
-            const afterPyEicCents = Math.max(0, sumSafeCents([grossBeforeCreditsCents, -partYearEic.nonrefAppliedCents]));
-            const afterPySeniorCents = Math.max(0, sumSafeCents([afterPyEicCents, -Math.min(afterPyEicCents, seniorCreditCapCents)]));
-            const grossPartYearStateCents = Math.max(
-              0,
-              sumSafeCents([afterPySeniorCents, -(cdccRefundable ? 0 : Math.min(afterPySeniorCents, cdccRawCents))]),
+            const partYearPovertyCents = applyMdFactor(residentPovertyCents);
+            const grossPartYearStateCents = afterStateCredits(
+              grossBeforeCreditsCents,
+              partYearEic.nonrefAppliedCents,
+              partYearPovertyCents,
             );
             const partYearLocal = mdLocalTaxCents(input, mdTaxable26ACents, largeSchedule, math);
-            const partYearLocalCredits = localCreditsFor(partYearLocal, mdTaxable26ACents, proratedFedEicCents, worksheet26AFactor);
+            const partYearLocalCredits = localCreditsFor(partYearLocal, mdTaxable26ACents, proratedFedEicCents, incomeFactor);
             const partYearNetLocalCents = partYearLocalCredits?.netLocalTaxCents;
             const grossPartYearCents = sumSafeCents([grossPartYearStateCents, partYearNetLocalCents ?? 0]);
-            const refundablePartYearCents = sumSafeCents([partYearEic.refundableCents, cdccRefundable ? cdccRawCents : 0, mdCtcCents]);
+            const refundablePartYearCents = sumSafeCents([partYearEic.refundableCents, cdccRefundable ? cdccCents : 0, mdCtcCents]);
             const dedLabel = `Prorated Maryland ${usingItemized ? "itemized" : "standard"} deduction`;
             return {
               formName: "Form 502",
@@ -368,6 +338,7 @@ export const MD_STATE_MODULE: StateModule<"MD"> = {
                 { line: "21", label: "Maryland state bracket tax", amountCents: directBracketCents },
                 ...(recentRates ? [{ line: "21b", label: "Additional tax on net capital gains", amountCents: sourcedSurtaxCents }] : []),
                 ...posLine("22", "Maryland earned income credit (prorated)", partYearEic.line22Cents),
+                ...posLine("23", "Maryland poverty level credit (prorated)", partYearPovertyCents),
                 { line: "27", label: "Maryland total state tax", amountCents: grossPartYearStateCents },
                 ...(partYearLocal && partYearLocalCredits ? mdLocalCreditLines(partYearLocal, partYearLocalCredits) : []),
                 ...posLine("44", "Maryland earned income credit (refundable, prorated)", partYearEic.refundableCents),
@@ -377,16 +348,17 @@ export const MD_STATE_MODULE: StateModule<"MD"> = {
             };
           }
           return buildMdForm505Apportionment({
+            federalAgiCents: federal.agiCents,
             agiCents,
             mdAgiCents,
-            mdDeductionCents,
-            mdExemptionCents,
-            mdTaxableCents,
-            bracketTaxCents,
-            apportionedBracketCents,
+            incomeFactor,
+            deductionCents,
+            sourceDeductionCents: usingItemized ? deductionCents : standardDeductionFor(mdAgiCents),
+            exemptionCents,
+            povertyCreditCents: poverty.nonresidentQualifies ? povertyCreditCents : 0,
+            bracketTaxOn: mdBracketTax,
             sourcedSurtaxCents,
             localWithholdingCents: mdLocalWhCents,
-            nrFactor,
             usingItemized,
             recentRates,
             apportionmentWarnings,

@@ -168,7 +168,7 @@ describe("RI modification AGI limits are inclusive", () => {
   });
 });
 
-describe("DC blindness addition, EITC rates, and 2026 child tax credit", () => {
+describe("DC blindness addition, EITC rates, and child tax credit repeal", () => {
   it("blind adds $2,000 unmarried and age plus blind adds $4,000 in 2025", () => {
     const base = calculateReturn(makeReturn("DC", 2025, "single", d(50_000))).state;
     const blind = calculateReturn(makeReturn("DC", 2025, "single", d(50_000), 0, { primaryBlind: true })).state;
@@ -200,32 +200,17 @@ describe("DC blindness addition, EITC rates, and 2026 child tax credit", () => {
       makeReturn("DC", year, status, d(wages), 0, { federalDependentCredits: { primaryTin: "work_ssn", dependents: [makeChild(age)] } }),
     ).state;
 
-  it("no DC child tax credit in 2025 and $1,000 refundable in 2026 under the threshold", () => {
-    const y2025 = dcCtc(2025, 50_000, 10);
-    const y2026 = dcCtc(2026, 50_000, 10);
-    expect(lineOf(y2025.lines, "28")).toBe(0);
-    expect(y2025.totalTaxCents).toBe(d(1_900));
-    expect(lineOf(y2026.lines, "28")).toBe(d(1_000));
-    expect(y2026.totalTaxCents).toBe(d(900));
-  });
-
-  it("2026 credit falls by $50 per $1,000 over the filing-status threshold", () => {
-    const single = dcCtc(2026, 56_000, 10);
-    expect(lineOf(single.lines, "28")).toBe(d(950));
-    expect(single.totalTaxCents).toBe(d(1_315));
-    const mfs = dcCtc(2026, 40_000, 10, "mfs");
-    expect(lineOf(mfs.lines, "28")).toBe(d(750));
-    expect(mfs.totalTaxCents).toBe(d(550));
-  });
-
-  it("2026 credit requires a dependent under 18", () => {
-    const adult = dcCtc(2026, 50_000, 18);
-    expect(lineOf(adult.lines, "28")).toBe(0);
-    expect(adult.totalTaxCents).toBe(d(1_900));
+  it("grants no DC child tax credit in 2025 or 2026 (repealed by D.C. Law 26-55 section 7062)", () => {
+    for (const year of [2025, 2026] as const) {
+      const state = dcCtc(year, 50_000, 10);
+      expect(lineOf(state.lines, "28")).toBe(0);
+      expect(state.totalTaxCents).toBe(d(1_900));
+      expect(dcCtc(year, 40_000, 10, "mfs").totalTaxCents).toBe(d(1_300));
+    }
   });
 });
 
-describe("P1 regressions: DC 2026 senior addition, QSS threshold, and under-17 fallback", () => {
+describe("P1 regressions: DC 2026 senior addition and Schedule 1-A subtraction", () => {
   it("DC 2026 age-65 additional standard deduction is $1,650 married / $2,050 unmarried (Rev. Proc. 2025-32)", () => {
     const single = calculateReturn(makeReturn("DC", 2026, "single", d(50_000), 0, { primaryAge: 70 })).state;
     expect(lineOf(single.lines, "2")).toBe(d(15_000) + d(2_050));
@@ -233,35 +218,6 @@ describe("P1 regressions: DC 2026 senior addition, QSS threshold, and under-17 f
     expect(lineOf(joint.lines, "2")).toBe(d(30_000) + d(1_650));
     const mfs = calculateReturn(makeReturn("DC", 2026, "mfs", d(50_000), 0, { primaryAge: 70 })).state;
     expect(lineOf(mfs.lines, "2")).toBe(d(15_000) + d(1_650));
-  });
-
-  it("DC 2026 CTC qualifying surviving spouse uses the $55,000 unmarried threshold, not $70,000 MFJ", () => {
-    const qss = calculateReturn(
-      makeReturn("DC", 2026, "mfj", d(56_000), 0, {
-        qualifyingSurvivingSpouse: true,
-        federalDependentCredits: { primaryTin: "work_ssn", dependents: [makeChild(10)] },
-      }),
-    ).state;
-    expect(lineOf(qss.lines, "28")).toBe(d(950));
-    const joint = calculateReturn(
-      makeReturn("DC", 2026, "mfj", d(56_000), 0, { federalDependentCredits: { primaryTin: "work_ssn", dependents: [makeChild(10)] } }),
-    ).state;
-    expect(lineOf(joint.lines, "28")).toBe(d(1_000));
-  });
-
-  it("DC 2026 CTC falls back to qualifyingChildUnder17 when dependent age is not supplied", () => {
-    const fallback = calculateReturn(
-      makeReturn("DC", 2026, "single", d(50_000), 0, {
-        federalDependentCredits: { primaryTin: "work_ssn", dependents: [makeChild(undefined, true)] },
-      }),
-    ).state;
-    expect(lineOf(fallback.lines, "28")).toBe(d(1_000));
-    const fallbackFalse = calculateReturn(
-      makeReturn("DC", 2026, "single", d(50_000), 0, {
-        federalDependentCredits: { primaryTin: "work_ssn", dependents: [makeChild(undefined, false)] },
-      }),
-    ).state;
-    expect(lineOf(fallbackFalse.lines, "28")).toBe(0);
   });
 
   it("DC 2026 subtracts federal Schedule 1-A deductions while the basic standard deduction stays $15,000 decoupled", () => {

@@ -59,6 +59,12 @@ for (const { vector, expected } of rows) {
         unproratedDeductionCents: vector.unproratedDeduction,
         taxBeforeCredits: (taxableCents) => math.applyRationalRate(taxableCents, BigInt(vector.rateMillionths), 1_000_000n),
         credits: { nonrefundableCents: vector.nonrefOrig, refundableCents: vector.refOrig },
+        ...(vector.creditDen === undefined
+          ? {}
+          : {
+              creditShare: () => ({ num: BigInt(vector.creditNum), den: BigInt(vector.creditDen) }),
+              creditBasis: "the share of the year as a resident",
+            }),
         lines: { income: "L1", deduction: "L2", taxable: "L3", tax: "L4" },
       },
       math,
@@ -81,6 +87,10 @@ for (const { vector, expected } of rows) {
       absorbedRefundableCreditsCents: out.absorbedRefundableCreditsCents ?? 0,
       hasCreditWarning: out.warnings.some((w) => w.code === "STATE_PART_YEAR_CREDIT_PRORATION") ? 1 : 0,
     };
+    const basis = vector.creditDen === undefined ? "the income ratio" : "the share of the year as a resident";
+    if (actual.hasCreditWarning === 1 && !out.warnings.some(({ message }) => message.includes(`prorated by ${basis};`))) {
+      throw new Error(`Part-year credit warning does not name ${basis}: ${JSON.stringify(vector)}`);
+    }
     for (const [key, value] of Object.entries(expected)) {
       if (actual[key] !== value) {
         throw new Error(`Part-year prorated ${JSON.stringify(vector)}: ${key} got ${actual[key]}, expected ${value}`);

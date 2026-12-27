@@ -38,6 +38,14 @@ const MD_DED_BOUNDS: Record<TaxYear, readonly [readonly [number, number], readon
   2026: [[340_000, 340_000], [685_000, 685_000]],
 };
 
+const MD_POVERTY_GUIDELINE: Record<TaxYear, readonly [number, number]> = {
+  2022: [1_359_000, 472_000],
+  2023: [1_458_000, 514_000],
+  2024: [1_506_000, 538_000],
+  2025: [1_565_000, 550_000],
+  2026: [1_596_000, 568_000],
+};
+
 const IL_EXEMPTION: Record<TaxYear, number> = { 2022: 242_500, 2023: 242_500, 2024: 277_500, 2025: 285_000, 2026: 292_500 };
 
 const GA_FLAT_RATE: Partial<Record<TaxYear, bigint>> = { 2024: 53_900n, 2025: 51_900n, 2026: 49_900n };
@@ -173,7 +181,9 @@ function oracleStatutoryBaseline(params: {
     const mdWorldAgi = agiBeforeAdj - exAdj;
     const r = sourceCents !== undefined ? bigRoundRatio(BigInt(sourceCents), BigInt(mdWorldAgi), scale) : bigRoundRatio(ratioNum, ratioDen, scale);
     const [minD, maxD] = MD_DED_BOUNDS[taxYear][large ? 1 : 0];
-    const ded = minD === maxD ? minD : Math.max(minD, Math.min(maxD, bigRational(mdWorldAgi, 150_000n, 1_000_000n, mode)));
+    const standardDeduction = (income: number) =>
+      minD === maxD ? minD : Math.max(minD, Math.min(maxD, bigRational(income, 150_000n, 1_000_000n, mode)));
+    const ded = standardDeduction(mdWorldAgi);
     const fullTaxable = Math.max(0, mdWorldAgi - ded - ex);
     const recent = taxYear >= 2025;
     const edges = large ? MD_JOINT_EDGES : MD_SINGLE_EDGES;
@@ -197,19 +207,30 @@ function oracleStatutoryBaseline(params: {
       );
     };
     const mdAgi = sourceCents !== undefined ? Math.min(mdWorldAgi, Math.max(0, bigLine(sourceCents, mode))) : bigRational(mdWorldAgi, r, scale, mode);
-    const factor = residency === "part_year" && sourceCents !== undefined
+    const factor = sourceCents !== undefined
       ? (federalAgi > 0 ? (mdAgi >= federalAgi ? scale : bigRoundRatio(BigInt(mdAgi), BigInt(federalAgi), scale)) : 0n)
       : r;
-    const mdDed = bigRational(ded, factor, scale, mode);
+    const guideline = MD_POVERTY_GUIDELINE[taxYear][0] + MD_POVERTY_GUIDELINE[taxYear][1] * (filers - 1);
+    const lineWages = bigLine(wagesCents, mode);
+    const poverty = (qualifies: boolean) =>
+      qualifies ? bigRational(bigRational(lineWages, 5n, 100n, mode), factor, scale, mode) : 0;
     const mdEx = bigRational(ex, factor, scale, mode);
-    const mdTaxable = Math.min(fullTaxable, Math.max(0, mdAgi - mdDed - mdEx));
-    const bracketTax = residency === "part_year"
-      ? mdBracketTax(mdTaxable)
-      : bigRational(mdBracketTax(fullTaxable), fullTaxable > 0 ? bigRoundRatio(BigInt(mdTaxable), BigInt(fullTaxable), scale) : 0n, scale, mode);
     const netCap = Math.max(0, ltcgCents + Math.min(0, stcgCents));
     const surtax = recent && federalAgi > 35_000_000 ? bigRational(bigRational(netCap, r, scale, mode), 20_000n, 1_000_000n, mode) : 0;
-    const specialNrTax = residency === "nonresident" ? bigRational(mdTaxable, 22_500n, 1_000_000n, mode) : 0;
-    return { scale, ratioNum: r, taxable: mdTaxable, totalTax: bracketTax + specialNrTax + surtax };
+    if (residency === "part_year") {
+      const taxable = Math.min(fullTaxable, Math.max(0, mdAgi - bigRational(ded, factor, scale, mode) - mdEx));
+      const credit = poverty(Math.max(lineWages, federalAgi) < guideline);
+      return { scale, ratioNum: r, taxable, totalTax: Math.max(0, mdBracketTax(taxable) + surtax - credit) };
+    }
+    const agiFactor = federalAgi > 0 ? bigRoundRatio(BigInt(mdWorldAgi), BigInt(federalAgi), scale) : 0n;
+    const line1 = Math.max(0, mdWorldAgi - bigRational(ded, agiFactor, scale, mode) - bigRational(ex, agiFactor, scale, mode));
+    const line9 = standardDeduction(mdAgi);
+    const taxable = Math.max(0, mdAgi - bigRational(line9, factor, scale, mode) - mdEx);
+    const nonresidentFactor = line1 > 0 ? bigRoundRatio(BigInt(taxable), BigInt(line1), scale) : 0n;
+    const bracketTax = bigRational(mdBracketTax(line1), nonresidentFactor, scale, mode);
+    const specialTax = bigRational(taxable, 22_500n, 1_000_000n, mode);
+    const credit = poverty(Math.max(lineWages, federalAgi) <= guideline);
+    return { scale, ratioNum: r, taxable, totalTax: Math.max(0, bracketTax + specialTax + surtax - credit) };
   }
 
   if (state === "IL") {

@@ -37,7 +37,7 @@ const MD_FLAT_RATES_2025: Record<Exclude<MdCounty, "Anne Arundel" | "Frederick">
 };
 
 const MD_FLAT_OVERRIDES: Partial<Record<TaxYear, Partial<Record<MdCounty, number>>>> = {
-  2022: { Allegany: 30_500, Calvert: 30_000, Cecil: 30_000, Dorchester: 32_000, "St. Mary's": 30_000 },
+  2022: { Allegany: 30_500, Calvert: 30_000, Cecil: 30_000, Dorchester: 32_000, "St. Mary's": 31_000, Washington: 30_000 },
   2023: { Calvert: 30_000, Cecil: 28_000, Dorchester: 32_000, "St. Mary's": 30_000 },
   2024: { Calvert: 30_000, Cecil: 27_500, Dorchester: 32_000, "St. Mary's": 30_000 },
   2026: { Allegany: 32_000, Kent: 33_000 },
@@ -45,14 +45,17 @@ const MD_FLAT_OVERRIDES: Partial<Record<TaxYear, Partial<Record<MdCounty, number
 
 const ANNE_ARUNDEL_SINGLE_BRACKETS = [50_000, 400_000];
 const ANNE_ARUNDEL_JOINT_BRACKETS = [75_000, 480_000];
-const ANNE_ARUNDEL_2023_RATES = [27_000, 28_100, 32_000];
+const ANNE_ARUNDEL_2023_BRACKETS = [50_000];
+const ANNE_ARUNDEL_2023_RATES = [27_000, 28_100];
+const ANNE_ARUNDEL_2024_RATES = [27_000, 28_100, 32_000];
+const ANNE_ARUNDEL_CREDIT_RATE = 27_000;
 const ANNE_ARUNDEL_2025_RATES = [27_000, 29_400, 32_000];
 
 const FREDERICK_SINGLE_BRACKETS = [25_000, 50_000, 150_000];
 const FREDERICK_JOINT_BRACKETS = [25_000, 100_000, 250_000];
 const FREDERICK_RATES = [22_500, 27_500, 29_600, 32_000];
 
-export function mdLocalFlatRateMillionths(county: MdCounty, taxYear: TaxYear): number | undefined {
+function mdLocalFlatRateMillionths(county: MdCounty, taxYear: TaxYear): number | undefined {
   if (county === "Anne Arundel") return taxYear === 2022 ? 28_100 : undefined;
   if (county === "Frederick") return taxYear === 2022 ? 29_600 : undefined;
   return MD_FLAT_OVERRIDES[taxYear]?.[county] ?? MD_FLAT_RATES_2025[county];
@@ -68,17 +71,32 @@ export function mdFrederickRateMillionths(taxableIncomeCents: number, largeSched
   return FREDERICK_RATES[thresholds.length] ?? 32_000;
 }
 
+function mdOverrideRateMillionths(input: TaxReturnInput): number | undefined {
+  if (input.mdLocalTaxRateOverride === undefined || input.mdLocalTaxRateOverride <= 0) return undefined;
+  const overrideRate = rateToRational(input.mdLocalTaxRateOverride);
+  return roundRationalHalfUpToCents(overrideRate.num * 1_000_000n, overrideRate.den);
+}
+
+export function mdLocalCreditRateMillionths(input: TaxReturnInput, taxableIncomeCents: number, largeSchedule: boolean): number {
+  const overrideMillionths = mdOverrideRateMillionths(input);
+  if (overrideMillionths !== undefined) return overrideMillionths;
+  if (!input.mdCounty) return 0;
+  const flatRate = mdLocalFlatRateMillionths(input.mdCounty, input.taxYear);
+  if (flatRate !== undefined) return flatRate;
+  if (input.mdCounty === "Anne Arundel") return ANNE_ARUNDEL_CREDIT_RATE;
+  return mdFrederickRateMillionths(taxableIncomeCents, largeSchedule, input.taxYear);
+}
+
 export function mdLocalTaxCents(
   input: TaxReturnInput,
   taxableIncomeCents: number,
   largeSchedule: boolean,
   math: LineMath,
 ): { localTaxCents: number; label: string } | undefined {
-  if (input.mdLocalTaxRateOverride !== undefined && input.mdLocalTaxRateOverride > 0) {
-    const overrideRate = rateToRational(input.mdLocalTaxRateOverride);
-    const rateMillionths = roundRationalHalfUpToCents(overrideRate.num * 1_000_000n, overrideRate.den);
-    const localTaxCents = taxableIncomeCents > 0 ? applyMillionths(taxableIncomeCents, rateMillionths, math) : 0;
-    const pct = (rateMillionths / 10_000).toFixed(2);
+  const overrideMillionths = mdOverrideRateMillionths(input);
+  if (overrideMillionths !== undefined) {
+    const localTaxCents = taxableIncomeCents > 0 ? applyMillionths(taxableIncomeCents, overrideMillionths, math) : 0;
+    const pct = (overrideMillionths / 10_000).toFixed(2);
     const name = input.mdCounty ? `${input.mdCounty} override` : "override";
     return { localTaxCents, label: `Maryland local income tax (${name}, ${pct}%)` };
   }
@@ -90,8 +108,11 @@ export function mdLocalTaxCents(
     return { localTaxCents, label: `Maryland local income tax (${county}, ${(flatRate / 10_000).toFixed(2)}%)` };
   }
   if (county === "Anne Arundel") {
-    const brackets = largeSchedule ? ANNE_ARUNDEL_JOINT_BRACKETS : ANNE_ARUNDEL_SINGLE_BRACKETS;
-    const rates = input.taxYear >= 2025 ? ANNE_ARUNDEL_2025_RATES : ANNE_ARUNDEL_2023_RATES;
+    const statusBrackets = largeSchedule ? ANNE_ARUNDEL_JOINT_BRACKETS : ANNE_ARUNDEL_SINGLE_BRACKETS;
+    const [brackets, rates] =
+      input.taxYear === 2023
+        ? [ANNE_ARUNDEL_2023_BRACKETS, ANNE_ARUNDEL_2023_RATES]
+        : [statusBrackets, input.taxYear === 2024 ? ANNE_ARUNDEL_2024_RATES : ANNE_ARUNDEL_2025_RATES];
     const localTaxCents = taxableIncomeCents > 0 ? computeProgressiveTaxCents(taxableIncomeCents, brackets, rates, input.roundingMode) : 0;
     return { localTaxCents, label: "Maryland local income tax (Anne Arundel, graduated)" };
   }

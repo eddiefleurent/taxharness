@@ -285,10 +285,10 @@ function oracleCoastalInterior(params: {
     const sourcedInc = explicitRatio === undefined && sourceCents !== undefined
       ? Math.max(0, bigLine(sourceCents, mode))
       : bigRational(worldAfterTsy, rNum, rDen, mode);
-    const allDays = taxYear % 4 === 0 ? 366n : 365n;
-    const dNum = residentDays !== undefined ? BigInt(Math.min(Number(allDays), residentDays)) : rNum;
-    const dDen = residentDays !== undefined ? allDays : rDen;
-    const proratedDed = bigRational(DC_STD_DED[taxYear][filingStatus], dNum, dDen, mode);
+    const allDays = taxYear % 4 === 0 ? 366 : 365;
+    const [dNum, dDen] = residentDays === undefined ? [rNum, rDen] : [BigInt(Math.min(allDays, residentDays)), BigInt(allDays)];
+    const dayShare = bigRoundRatio(dNum, dDen, 10_000n);
+    const proratedDed = bigRational(DC_STD_DED[taxYear][filingStatus], dayShare, 10_000n, mode);
     const taxable = bigLine(Math.max(0, sourcedInc - proratedDed), mode);
     const totalTax = bigLine(bigBrackets(taxable, DC_TOPS, DC_RATES, mode), mode);
     return { taxable, totalTax };
@@ -318,11 +318,10 @@ function oracleCoastalInterior(params: {
       return bigLine(vaPublishedTaxCents(taxYear, filingStatus, taxable), mode);
     };
     const vaZeroStatus: FilingStatus = isJointSpouse ? filingStatus : filingStatus === "mfj" ? "single" : filingStatus;
-    const residentVagi = resident.state.lines.find((l) => l.line === "9")?.amountCents;
-    const belowZeroTax = residentVagi !== undefined && residentVagi < vaZeroTaxThresholdCents(vaZeroStatus);
+    const zeroTaxThreshold = vaZeroTaxThresholdCents(vaZeroStatus);
     if (residency === "nonresident") {
       const taxable = bigRational(resTaxable, rNum, rDen, mode);
-      return { taxable, totalTax: vaTaxFor(taxable, belowZeroTax) };
+      return { taxable, totalTax: vaTaxFor(taxable, worldAfterTsy < zeroTaxThreshold) };
     }
     const allDays = taxYear % 4 === 0 ? 366 : 365;
     const resRatioNum = residentDays !== undefined
@@ -331,11 +330,9 @@ function oracleCoastalInterior(params: {
     const sourcedAgi = sourceCents !== undefined ? bigLine(sourceCents, mode) : bigRational(worldAfterTsy, rNum, rDen, mode);
     const stdDed = VA_STD_DED_SINGLE[taxYear] * filers;
     const ex = 93_000 * filers;
-    const taxable = Math.max(
-      0,
-      sourcedAgi - bigRational(stdDed, rNum, rDen, mode) - bigRational(ex, resRatioNum, 1_000n, mode),
-    );
-    return { taxable, totalTax: vaTaxFor(taxable, belowZeroTax) };
+    const proratedEx = sourcedAgi >= worldAfterTsy ? ex : bigRational(ex, resRatioNum, 1_000n, mode);
+    const taxable = Math.max(0, sourcedAgi - bigRational(stdDed, rNum, rDen, mode) - proratedEx);
+    return { taxable, totalTax: vaTaxFor(taxable, Math.max(0, sourcedAgi) < zeroTaxThreshold) };
   }
 
   if (state === "CA") {

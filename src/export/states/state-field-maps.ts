@@ -103,6 +103,7 @@ export const VA_760_FIELDS = {
   federalAgi: "1. Federal Adjusted Gross Income",
   additions: "2. Additions",
   line3Subtotal: "3. Add Lines 1 and 2",
+  stateRefund: "6. State Income tax refund or overpayment",
   vaAgi: "9. Virginia Adjusted Gross Income",
   taxableIncome: "15. Virginia Taxable income",
   netTax: "18. Net Amount of Tax",
@@ -304,6 +305,7 @@ export function mapVa760Fields(input: TaxReturnInputDraft, s: StateReturnResult,
   const additions = Math.max(stateLineCents(s, "2") ?? 0, stateAdditionsCentsOf(s));
   const ptetTotal = ptetCreditTotalCentsOf(s);
   const netTax = stateLineCents(s, "18") ?? sumSafeCents([s.totalTaxCents, ptetCreditAppliedCentsOf(s)]);
+  const stateRefund = stateLineCents(s, "6") ?? 0;
   const priorYear = stateLineCents(s, "21") ?? 0;
   const extension = stateLineCents(s, "22") ?? 0;
   const credit23 = stateLineCents(s, "23") ?? Math.max(0, sumSafeCents([s.refundableCreditsCents ?? 0, -ptetCreditRefundableCentsOf(s)]));
@@ -332,6 +334,7 @@ export function mapVa760Fields(input: TaxReturnInputDraft, s: StateReturnResult,
             [F.line3Subtotal, wholeDollarDigits(sumSafeCents([r.federal.agiCents, additions]))],
           ] as const)
         : []),
+      ...(stateRefund > 0 ? [[F.stateRefund, wholeDollarDigits(stateRefund)] as const] : []),
       [F.vaAgi, wholeDollarDigits(stateLineCents(s, "9") ?? stateLineCents(s, "10") ?? r.federal.agiCents)],
       [F.taxableIncome, wholeDollarDigits(stateLineCents(s, "15") ?? s.taxableIncomeCents)],
       [F.netTax, wholeDollarDigits(netTax)],

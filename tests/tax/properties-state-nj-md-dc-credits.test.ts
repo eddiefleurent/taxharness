@@ -408,7 +408,9 @@ describe("MD part-year residents file Form 502 with prorated EIC (2026-12-10 aud
     expect(fullYear.federal.form2441?.tentativeCreditCents).toBe(162_000);
     const mdStateTax = lineAmount(fullYear.state.lines, "21");
     expect(mdStateTax).toBe(10_500);
-    expect(fullYear.state.totalTaxCents).toBe(mdStateTax);
+    expect(lineAmount(fullYear.state.lines, "23")).toBe(150_000);
+    expect(fullYear.state.totalTaxCents).toBe(0);
+    expect(fullYear.state.refundableCreditsCents ?? 0).toBe(0);
 
     const partYear = calculateReturn({
       ...mfjZeroFedTax,
@@ -416,7 +418,8 @@ describe("MD part-year residents file Form 502 with prorated EIC (2026-12-10 aud
     }).stateReturns![0]!;
     expect(partYear.formName).toBe("Form 502");
     expect(partYear.refundableCreditsCents ?? 0).toBe(0);
-    expect(partYear.totalTaxCents).toBe(mdStateTax);
+    expect(lineAmount(partYear.lines, "23")).toBe(75_000);
+    expect(partYear.totalTaxCents).toBe(0);
 
     const maxRefundHoh = calculateReturn({
       ...wageDraft("MD", 2025, "hoh", 1_500_000),
@@ -529,7 +532,7 @@ describe("DC EITC-with-children rates by year (2026-12-10 audit P1-10)", () => {
     const in2026 = calculateReturn(wageDraft("DC", 2026, "hoh", 1_200_000, 6, true));
     expect(in2026.federal.earnedIncomeCreditCents).toBe(408_900);
     expect(lineAmount(in2026.state.lines, "27")).toBe(347_600);
-    expect(in2026.state.refundCents).toBe(447_600);
+    expect(in2026.state.refundCents).toBe(347_600);
   });
 
   it("DC 2025 EITC is never below the 2026 amount for the same filer (property)", () => {
@@ -557,28 +560,24 @@ describe("DC EITC-with-children rates by year (2026-12-10 audit P1-10)", () => {
       partYearStates: [{ state: "DC", residency: "part_year", stateSourceIncomeCents: sourceCents, residentDays }],
     });
 
-  it("excludes part-year DC residents from DC EITC and refundable credits in 2025 and 2026 while preserving full-year EITC", () => {
+  it("prorates the DC EITC by days of domicile for part-year residents (D-40 booklet Part-Year Instructions)", () => {
     for (const taxYear of [2025, 2026] as const) {
       const child = wageDraft("DC", taxYear, "hoh", 1_200_000, 6, true);
       const explicitFull = calculateReturn({ ...child, partYearStates: [{ state: "DC", residency: "full_year" }] });
-      const py = dcPy(child, 600_000);
-      expect(py.federal.earnedIncomeCreditCents).toBeGreaterThan(0);
+      const pyRow = dcPy(child, 600_000).stateReturns![0]!;
       expect(lineAmount(explicitFull.state.lines, "27")).toBe(lineAmount(calculateReturn(child).state.lines, "27"));
-      const pyRow = py.stateReturns![0]!;
       expect(pyRow.formName).toBe("Form D-40 (Part-Year)");
-      expect([pyRow.refundableCreditsCents ?? 0, pyRow.refundCents, lineAmount(py.state.lines, "27")]).toEqual([0, 0, 0]);
+      expect(pyRow.refundCents).toBe(taxYear === 2025 ? 203_900 : 173_300);
       const childless = dcChildless(taxYear, 1_000_000);
       const childlessFull = calculateReturn(childless);
-      const childlessPy = dcPy(childless, 500_000).stateReturns![0]!;
       expect(lineAmount(childlessFull.state.lines, "27")).toBe(childlessFull.federal.earnedIncomeCreditCents);
-      expect([childlessPy.refundableCreditsCents ?? 0, childlessPy.refundCents]).toEqual([0, 0]);
     }
   });
 
-  it("grants $0 DC EITC and $0 refundable credits to part-year DC filers across 2022-2026 (property)", () => {
+  it("never pays a part-year DC filer more than the full-year credit across 2022-2026 (property)", () => {
     const years: readonly TaxYear[] = [2022, 2023, 2024, 2025, 2026];
     runProperty({
-      name: "DC part-year EITC exclusion 2022-2026",
+      name: "DC part-year EITC proration 2022-2026",
       runs: 25,
       baseSeed: 0x4443_0027,
       generate: (rng) => ({
@@ -589,8 +588,10 @@ describe("DC EITC-with-children rates by year (2026-12-10 audit P1-10)", () => {
       }),
       check: ({ taxYear, withChild, wagesCents, days }) => {
         const base = withChild ? wageDraft("DC", taxYear, "hoh", wagesCents, 6, true) : dcChildless(taxYear, wagesCents);
-        const py = dcPy(base, Math.floor(wagesCents / 2), days);
-        expect([py.stateReturns![0]!.refundableCreditsCents ?? 0, lineAmount(py.state.lines, "27")]).toEqual([0, 0]);
+        const fullCredit = lineAmount(calculateReturn(base).state.lines, "27");
+        const credit = dcPy(base, 0, days).stateReturns![0]!.refundCents;
+        expect(credit).toBeGreaterThan(0);
+        expect(Math.abs(credit - (fullCredit * days) / (taxYear % 4 === 0 ? 366 : 365))).toBeLessThanOrEqual(100);
       },
     });
   });

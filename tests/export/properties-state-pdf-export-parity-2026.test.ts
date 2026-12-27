@@ -77,32 +77,30 @@ function bracketTaxDollars(
   return taxDollars;
 }
 
-describe("DC D-40 2026 refundable CTC export parity", () => {
-  it("bundles the 2026 CTC on Line 29 and reconciles payments, refund and balance due", () => {
-    const extra: Partial<Draft> = { federalDependentCredits: { primaryTin: "work_ssn", dependents: [childDep(8)] } };
-    const input2026 = makeInput("DC", 2026, 4_000_000, extra);
-    const result2026 = calculateReturn(input2026);
-    const s2026 = stateOf(result2026);
-    const ctcLine = s2026.lines.find((row) => row.line === "28")?.amountCents ?? 0;
-    expect(ctcLine).toBe(100_000);
-    const mapped = mapDcD40Fields(input2026, s2026, result2026);
+describe("DC D-40 subtraction and credit export parity", () => {
+  it.each([2025, 2026] as const)("prints refunds on line 9, unemployment on line 13 and no child credit on line 29 in %i", (year) => {
+    const input = makeInput("DC", year, 4_000_000, {
+      federalDependentCredits: { primaryTin: "work_ssn", dependents: [childDep(8)] },
+      form1099Gs: [
+        { id: "g", owner: "primary", box1UnemploymentCents: 600_000, box2StateLocalRefundCents: 150_000, box4FederalWithholdingCents: 0 },
+      ],
+      priorYearStateRefundWorksheet: {
+        itemizedDeductions: true,
+        itemizedExcessOverStandardCents: 900_000,
+        saltPaidCents: 800_000,
+        saltCapCents: 1_000_000,
+      },
+    });
+    const result = calculateReturn(input);
+    const state = stateOf(result);
+    const mapped = mapDcD40Fields(input, state, result);
     const F = DC_D40_FIELDS;
-    expect(mapped.text[F.refundableCreditsLine29]).toBe("1000");
-    expect(num(mapped.text, F.totalRefundableCredits)).toBe(num(mapped.text, F.eitcLine27d) + num(mapped.text, F.eitcLine27e) + 1000);
+    expect([F.stateRefund, F.unemployment, F.otherSubtractions, F.subtractionsTotal, F.dcAgi].map((f) => num(mapped.text, f))).toEqual([
+      1_500, 6_000, 0, 7_500, 40_000,
+    ]);
+    expect(mapped.text[F.refundableCreditsLine29]).toBe("0");
     expect(num(mapped.text, F.totalPayments) - num(mapped.text, F.totalTax)).toBe(
-      Number(whole(s2026.refundCents)) - Number(whole(s2026.amountOwedCents)),
-    );
-    expect(mapped.warnings.some((warning) => warning.startsWith("DC_CTC_LINE29_BUNDLED:"))).toBe(true);
-
-    const input2025 = makeInput("DC", 2025, 4_000_000, extra);
-    const result2025 = calculateReturn(input2025);
-    const s2025 = stateOf(result2025);
-    expect(s2025.lines.find((row) => row.line === "28")).toBeUndefined();
-    const mapped2025 = mapDcD40Fields(input2025, s2025, result2025);
-    expect(mapped2025.text[F.refundableCreditsLine29]).toBe("0");
-    expect(mapped2025.warnings.some((warning) => warning.startsWith("DC_CTC_LINE29_BUNDLED:"))).toBe(false);
-    expect(num(mapped2025.text, F.totalPayments) - num(mapped2025.text, F.totalTax)).toBe(
-      Number(whole(s2025.refundCents)) - Number(whole(s2025.amountOwedCents)),
+      Number(whole(state.refundCents)) - Number(whole(state.amountOwedCents)),
     );
   });
 });
