@@ -1,12 +1,13 @@
 import type { EngineWarning } from "./core/engine-warning.js";
 import { isScheduleERoyaltyProperty, isScheduleEUnderMastersExclusion, type TaxReturnInput } from "./core/schemas.js";
+import { parsePlacedDate } from "./form-4562-vehicles-costseg.js";
 
 const NO_DEPRECIATION_PROPERTY_TYPES: ReadonlySet<string> = new Set(["5", "6"]);
 
 export function missingDepreciationWarnings(input: TaxReturnInput): EngineWarning[] {
   const inServiceIndexes = new Set(
     (input.form4562?.assets ?? [])
-      .filter((asset) => asset.activity === "scheduleE" && Number(asset.placedInServiceDate?.slice(0, 4)) <= input.taxYear)
+      .filter((asset) => asset.activity === "scheduleE" && parsePlacedDate(asset, input.taxYear).year <= input.taxYear)
       .map((asset) => asset.activityIndex),
   );
   return (input.scheduleEProperties ?? []).flatMap((property, index): EngineWarning[] => {

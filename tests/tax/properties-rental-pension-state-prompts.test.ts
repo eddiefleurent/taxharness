@@ -33,6 +33,12 @@ describe("rental property prompts", () => {
   it("points out a rental with rent and no depreciation, and stops once depreciation is there or cannot apply", () => {
     const unlinked = buildingFrom("1990-06-12");
     for (const asset of unlinked.assets) Reflect.deleteProperty(asset, "activityIndex");
+    const yearOnly = {
+      assets: buildingFrom("1990-06-12").assets.map(({ placedInServiceDate, ...asset }) => ({
+        ...asset,
+        placedInServiceYear: Number(placedInServiceDate.slice(0, 4)),
+      })),
+    };
     for (const missing of [
       rental(),
       rental({ expensesCents: cents(2_400) }),
@@ -52,6 +58,7 @@ describe("rental property prompts", () => {
       rental({ rentsReceivedCents: 0, royaltiesReceivedCents: cents(900), isRoyalty: true }),
       { ...rental(), form4562: buildingFrom("2021-06-12") },
       { ...rental({ expensesCents: cents(2_400) }), form4562: buildingFrom("1990-06-12") },
+      { ...rental(), form4562: yearOnly },
       base,
     ]) {
       expect(federalCodes(settled)).not.toContain("RENTAL_DEPRECIATION_NOT_ENTERED");
