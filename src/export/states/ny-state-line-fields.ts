@@ -1,6 +1,6 @@
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
-import { stateLineCents, wholeDollarDigits } from "./state-field-map-kit.js";
+import { otherStateCreditCentsOf, stateLineCents, wholeDollarDigits } from "./state-field-map-kit.js";
 
 export const NY_IT201_STATE_LINE_FIELDS = {
   taxableStateRefund: "Line25",
@@ -48,22 +48,22 @@ interface SubtractionFields {
   readonly totalSubtractions: string;
 }
 
-const SUBTRACTION_LINES: Record<"IT-201" | "IT-203", readonly [string, string, string, string, string]> = {
-  "IT-201": ["25", "27", "28", "29", "32"],
-  "IT-203": ["24", "26", "27", "28", "30"],
+const SUBTRACTION_LINES: Record<"IT-201" | "IT-203", readonly [string, string, string, string, string, string]> = {
+  "IT-201": ["25", "27", "28", "29", "31", "32"],
+  "IT-203": ["24", "26", "27", "28", "29", "30"],
 };
 
 function applySubtractions(s: StateReturnResult, text: Record<string, string>, form: "IT-201" | "IT-203", fields: SubtractionFields): void {
-  const [refundLine, socialSecurityLine, bondLine, pensionLine, totalLine] = SUBTRACTION_LINES[form];
-  const named = [
+  const [refundLine, socialSecurityLine, bondLine, pensionLine, otherLine, totalLine] = SUBTRACTION_LINES[form];
+  const rows = [
     [fields.taxableStateRefund, stateLineCents(s, refundLine) ?? 0],
     [fields.socialSecurity, stateLineCents(s, socialSecurityLine) ?? 0],
     [fields.usBondInterest, stateLineCents(s, bondLine) ?? 0],
     [fields.pensionExclusion, stateLineCents(s, pensionLine) ?? 0],
+    [fields.otherSubtractions, stateLineCents(s, otherLine) ?? 0],
+    [fields.totalSubtractions, stateLineCents(s, totalLine) ?? 0],
   ] as const;
-  const totalCents = stateLineCents(s, totalLine) ?? 0;
-  const otherCents = sumSafeCents([totalCents, ...named.map(([, cents]) => -cents)]);
-  for (const [field, cents] of [...named, [fields.otherSubtractions, otherCents], [fields.totalSubtractions, totalCents]] as const) {
+  for (const [field, cents] of rows) {
     if (cents > 0) text[field] = wholeDollarDigits(cents);
   }
 }
@@ -91,7 +91,6 @@ export function applyNyIt203StateLines(s: StateReturnResult, text: Record<string
   const F = NY_IT203_STATE_LINE_FIELDS;
   applySubtractions(s, text, "IT-203", F);
   applyDeductions(s, text, { agi: "31", deduction: "33", exemptions: "35" }, F);
-  const allocatedCents = stateLineCents(s, "46");
   const printed = [
     [F.federalColumnNyAgi, stateLineCents(s, "31")],
     [F.taxBeforeCredits, stateLineCents(s, "38")],
@@ -103,10 +102,10 @@ export function applyNyIt203StateLines(s: StateReturnResult, text: Record<string
     [F.baseTax, stateLineCents(s, "44")],
     [F.percentageNyAmount, stateLineCents(s, "31 NY")],
     [F.percentageFederalAmount, stateLineCents(s, "31")],
-    [F.allocatedTax, allocatedCents],
+    [F.allocatedTax, stateLineCents(s, "46")],
     [F.taxAfterNonrefundableCredits, taxAfterCreditsCents],
   ] as const;
   for (const [field, cents] of printed) if (cents !== undefined) text[field] = wholeDollarDigits(cents);
-  const creditCents = sumSafeCents([allocatedCents ?? taxAfterCreditsCents, -taxAfterCreditsCents]);
+  const creditCents = otherStateCreditCentsOf(s);
   if (creditCents > 0) text[F.nonrefundableCredits] = wholeDollarDigits(creditCents);
 }

@@ -137,14 +137,8 @@ export const NY_STATE_MODULE: StateModule<"NY"> = {
       muni.outOfStateMuniInterestCents,
     ]);
     const subtotal = sumSafeCents([federal.agiCents, additions]);
-    const subtractions = sumSafeCents([
-      stateRefundCents,
-      treasuryCents,
-      ssSubtractionCents,
-      pensionExclusionCents,
-      math.line(mods?.helpInterestCents ?? 0),
-      math.line(input.nyAlimonyPaidSubtractionCents),
-    ]);
+    const otherSubtractionsCents = sumSafeCents([math.line(mods?.helpInterestCents ?? 0), math.line(input.nyAlimonyPaidSubtractionCents)]);
+    const subtractions = sumSafeCents([stateRefundCents, treasuryCents, ssSubtractionCents, pensionExclusionCents, otherSubtractionsCents]);
     const agiCents = Math.max(0, sumSafeCents([subtotal, -subtractions]));
     const { nycCents: nyc, yonkersCents: yonkers, warnings: localWithholdingWarnings } = nyLocalWithholdingSummary(input, math);
     const standardCents =
@@ -172,6 +166,7 @@ export const NY_STATE_MODULE: StateModule<"NY"> = {
       socialSecurityCents: math.line(ssSubtractionCents),
       treasuryCents,
       pensionExclusionCents,
+      otherSubtractionsCents,
       subtractionsCents: math.line(subtractions),
       deductionCents,
       usedItemized,

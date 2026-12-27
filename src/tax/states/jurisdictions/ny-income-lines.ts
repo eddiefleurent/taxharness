@@ -7,6 +7,7 @@ interface NyIncomeAmounts {
   socialSecurityCents: number;
   treasuryCents: number;
   pensionExclusionCents: number;
+  otherSubtractionsCents: number;
   subtractionsCents: number;
   deductionCents: number;
   usedItemized: boolean;
@@ -24,7 +25,10 @@ export function nyIt201IncomeLines(amounts: NyIncomeAmounts, agiCents: number): 
       ["27", "Taxable Social Security benefits", amounts.socialSecurityCents],
     ]),
     ["28", "U.S. Treasury interest subtraction", amounts.treasuryCents],
-    ...positive([["29", "Pension and annuity income exclusion", amounts.pensionExclusionCents]]),
+    ...positive([
+      ["29", "Pension and annuity income exclusion", amounts.pensionExclusionCents],
+      ["31", "Other New York subtractions (Form IT-225)", amounts.otherSubtractionsCents],
+    ]),
     ["33", "New York adjusted gross income", agiCents],
     ["34", deductionLabel(amounts.usedItemized), amounts.deductionCents],
     ...positive([["36", "Dependent exemptions", amounts.exemptionCents]]),
@@ -39,12 +43,13 @@ export function nyIt203IncomeLines(amounts: NyIncomeAmounts): { subtractions: Na
       ["26", "Taxable Social Security benefits", amounts.socialSecurityCents],
       ["27", "U.S. government bond interest", amounts.treasuryCents],
       ["28", "Pension and annuity income exclusion", amounts.pensionExclusionCents],
+      ["29", "Other New York subtractions (Form IT-225)", amounts.otherSubtractionsCents],
       ["30", "New York subtractions", amounts.subtractionsCents],
     ]),
-    deductions: positive([
+    deductions: [
       ["33", deductionLabel(amounts.usedItemized), amounts.deductionCents],
-      ["35", "Dependent exemptions", amounts.exemptionCents],
-    ]),
+      ...positive([["35", "Dependent exemptions", amounts.exemptionCents]]),
+    ],
     credits: positive([["39", "New York State household credit", amounts.householdCreditCents]]),
   };
 }

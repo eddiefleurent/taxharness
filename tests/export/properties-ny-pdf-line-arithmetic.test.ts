@@ -52,6 +52,8 @@ function draft(rng: SeededRng, extra: Partial<TaxReturnInputDraft>): TaxReturnIn
         tin: "work_ssn" as const,
       })),
     },
+    nyModifications: { helpInterestCents: rng.int(0, 400) * 100 },
+    nyAlimonyPaidSubtractionCents: rng.int(0, 1_000) * 100,
     dependentCareExpensesCents: dependents > 0 ? rng.int(0, 3_000) * 100 : 0,
     dependentCareQualifyingPersons: Math.min(dependents, 2),
     ...extra,
@@ -81,6 +83,26 @@ const PART_YEAR: Partial<TaxReturnInputDraft> = {
   nyLocalResidency: { nycPartYearResident: true, nycMonthsResident: 6 },
   partYearStates: [{ state: "NY", residency: "part_year", apportionmentRatio: 0.5 }],
 };
+
+function withNewJerseyWages(input: TaxReturnInputDraft, dollars: number): TaxReturnInputDraft {
+  const cents = dollars * 100;
+  const w2 = {
+    id: "nj",
+    owner: "primary" as const,
+    employer: "Synthetic Two",
+    box1WagesCents: cents,
+    box2FedWithheldCents: 0,
+    state: "NJ" as const,
+  };
+  return {
+    ...input,
+    w2s: [...(input.w2s ?? []), w2],
+    partYearStates: [
+      { state: "NY", residency: "part_year", apportionmentRatio: 0.8 },
+      { state: "NJ", residency: "nonresident", stateSourceIncomeCents: cents },
+    ],
+  };
+}
 
 describe("printed Form IT-201 lines add up", () => {
   it("follows the arithmetic printed on the form", () => {
@@ -145,7 +167,7 @@ describe("printed Form IT-203 lines add up", () => {
       name: "NY_IT203_PRINTED_ARITHMETIC",
       runs: 60,
       baseSeed: 0x2032_0025,
-      generate: (rng) => draft(rng, PART_YEAR),
+      generate: (rng) => (rng.bool() ? draft(rng, PART_YEAR) : withNewJerseyWages(draft(rng, PART_YEAR), rng.int(5_000, 60_000))),
       check: (input) => {
         const at = numbersOf(it203(input).text);
         const line = (key: string) => at(`${key} dollars`);
@@ -164,6 +186,41 @@ describe("printed Form IT-203 lines add up", () => {
         expect(sum(["60", "60a", "60b", "61", "62", "63", "64", "65"].map(line))).toBe(line("66"));
       },
     });
+  });
+});
+
+describe("Form IT-203 credits and deductions", () => {
+  const separate = (extra: Partial<TaxReturnInputDraft>): TaxReturnInputDraft => ({
+    taxYear: 2025,
+    filingStatus: "mfs",
+    state: "NY",
+    roundingMode: "wholeDollar",
+    w2s: [{ id: "w", owner: "primary", employer: "Synthetic Employer", box1WagesCents: 6_000_000, box2FedWithheldCents: 0 }],
+    ...PART_YEAR,
+    ...extra,
+  });
+
+  it("prints the credit for tax paid to another state on line 47", () => {
+    const base = separate({ filingStatus: "single" });
+    const credited = it203(withNewJerseyWages(base, 40_000)).text;
+    expect(Number(credited["47 dollars"])).toBeGreaterThan(0);
+    expect(it203(base).text["47 dollars"]).toBeUndefined();
+  });
+
+  it("still prints lines 33 to 35 when a separate filer has no deduction", () => {
+    const text = it203(
+      separate({
+        spouseItemizes: true,
+        federalDependentCredits: {
+          primaryTin: "work_ssn",
+          dependents: [{ age: 8, qualifyingChildUnder17: true, meetsCitizenshipRequirement: true, tin: "work_ssn" }],
+        },
+      }),
+    ).text;
+    expect(text["33 dollars"]).toBe("0");
+    expect(text["34 dollars"]).toBe("60000");
+    expect(text["35 dollars"]).toBe("1000");
+    expect(text["36 dollars"]).toBe("59000");
   });
 });
 
