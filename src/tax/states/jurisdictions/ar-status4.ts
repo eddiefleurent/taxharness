@@ -1,0 +1,108 @@
+import { miscOwner } from "../../core/index.js";
+import { sumSafeCents } from "../../core/money.js";
+import type { TaxReturnInput } from "../../core/schemas.js";
+import { scheduleCProfitForOwner } from "../../core/self-employment.js";
+import { filerCount, taxableAfter } from "../brackets.js";
+import { taxBeforeCreditCents } from "./ar-regular-tax.js";
+import { arAdditionalCreditPerPersonCents } from "./ar-tables.js";
+
+function arSpouseEarnedCents(input: TaxReturnInput, owner: "primary" | "spouse"): number {
+  const w2 = input.w2s.filter((w) => w.owner === owner).map((w) => w.box1WagesCents);
+  const se = Math.max(0, scheduleCProfitForOwner(input, owner, filerCount(input) === 2));
+  const misc = input.form1099Miscs
+    .filter((f) => miscOwner(f, input) === owner)
+    .map((f) =>
+      sumSafeCents([
+        ...(f.subjectToSeTax ? [] : [f.box1RentsCents, f.box2RoyaltiesCents, f.box3OtherIncomeCents]),
+        f.box6SubjectToSeTax === false ? f.box6MedicalHealthCarePaymentsCents : 0,
+      ]),
+    );
+  const interest = input.form1099Ints.filter((f) => f.owner === owner).map((f) => Math.max(0, f.box1InterestCents));
+  const dividends = input.form1099Divs.filter((f) => f.owner === owner).map((f) => Math.max(0, f.box1aOrdinaryDividendsCents));
+  return sumSafeCents([...w2, se, ...misc, ...interest, ...dividends]);
+}
+
+function arProrationPercent(primaryAgiCents: number, totalAgiCents: number): number {
+  if (totalAgiCents <= 0) return 50;
+  const clamped = Math.min(totalAgiCents, Math.max(0, primaryAgiCents));
+  return Math.floor((clamped * 200 + totalAgiCents) / (2 * totalAgiCents));
+}
+
+type ApplyRate = (cents: number, num: bigint, den: bigint) => number;
+
+interface Status4Split {
+  taxCents: number;
+  additionalCreditCents: number;
+  primaryTaxableCents: number;
+  spouseTaxableCents: number;
+  taxWithoutCents: (primaryCents: number, spouseCents: number) => number;
+  primaryAgiCents: number;
+}
+
+export function status4SplitTaxCents(
+  input: TaxReturnInput,
+  netAgiCents: number,
+  stdDedPerFilerCents: number,
+  itemizedDeductionCents: number | undefined,
+  applyRate: ApplyRate,
+  primaryRetirementAfterExemptionCents: number,
+  spouseRetirementAfterExemptionCents: number,
+): Status4Split | null {
+  if (filerCount(input) !== 2) return null;
+  const primaryAttributed = sumSafeCents([arSpouseEarnedCents(input, "primary"), primaryRetirementAfterExemptionCents]);
+  const spouseAttributed = sumSafeCents([arSpouseEarnedCents(input, "spouse"), spouseRetirementAfterExemptionCents]);
+  if (primaryAttributed <= 0 || spouseAttributed <= 0) return null;
+  const totalAttributed = sumSafeCents([primaryAttributed, spouseAttributed]);
+  const unearned = sumSafeCents([netAgiCents, -totalAttributed]);
+  const primaryAgi =
+    unearned >= 0
+      ? sumSafeCents([primaryAttributed, Math.floor(unearned / 2)])
+      : applyRate(netAgiCents, BigInt(primaryAttributed), BigInt(totalAttributed));
+  const spouseAgi = sumSafeCents([netAgiCents, -primaryAgi]);
+  const taxableIncomes = (primary: number, spouse: number): readonly [number, number] => {
+    if (itemizedDeductionCents === undefined) {
+      return [taxableAfter(primary, stdDedPerFilerCents), taxableAfter(spouse, stdDedPerFilerCents)];
+    }
+    const percent = BigInt(arProrationPercent(primary, sumSafeCents([primary, spouse])));
+    const primaryDeductionCents = applyRate(itemizedDeductionCents, percent, 100n);
+    return [
+      taxableAfter(primary, primaryDeductionCents),
+      taxableAfter(spouse, sumSafeCents([itemizedDeductionCents, -primaryDeductionCents])),
+    ];
+  };
+  const taxOn = (taxable: readonly number[]) => sumSafeCents(taxable.map((cents) => taxBeforeCreditCents(cents, input.taxYear)));
+  const [primaryTaxable, spouseTaxable] = taxableIncomes(primaryAgi, spouseAgi);
+  return {
+    taxCents: taxOn([primaryTaxable, spouseTaxable]),
+    taxWithoutCents: (primaryCents, spouseCents) =>
+      taxOn(taxableIncomes(taxableAfter(primaryAgi, primaryCents), taxableAfter(spouseAgi, spouseCents))),
+    primaryAgiCents: primaryAgi,
+    additionalCreditCents: sumSafeCents([
+      arAdditionalCreditPerPersonCents(input.taxYear, primaryTaxable),
+      arAdditionalCreditPerPersonCents(input.taxYear, spouseTaxable),
+    ]),
+    primaryTaxableCents: primaryTaxable,
+    spouseTaxableCents: spouseTaxable,
+  };
+}
+
+export function arPrimaryShareOfOtherIncomeCents(
+  input: TaxReturnInput,
+  otherState: string,
+  incomeCents: number,
+  primaryAgiCents: number,
+  netAgiCents: number,
+  applyRate: ApplyRate,
+): number {
+  const isThere = (state: string) => state.trim().toUpperCase() === otherState;
+  const w2WagesThere = (w: TaxReturnInput["w2s"][number]) =>
+    sumSafeCents([
+      isThere(w.state) ? w.box16StateWagesCents || w.box1WagesCents : 0,
+      ...(w.additionalStates ?? []).filter((row) => isThere(row.state)).map((row) => row.incomeCents ?? 0),
+    ]);
+  const wagesThere = (owner: "primary" | "spouse") => sumSafeCents(input.w2s.filter((w) => w.owner === owner).map(w2WagesThere));
+  const primaryWages = wagesThere("primary");
+  const allWages = sumSafeCents([primaryWages, wagesThere("spouse")]);
+  const [part, whole] = allWages > 0 ? [primaryWages, allWages] : [Math.min(primaryAgiCents, netAgiCents), netAgiCents];
+  return whole > 0 ? applyRate(incomeCents, BigInt(Math.max(0, part)), BigInt(whole)) : 0;
+}

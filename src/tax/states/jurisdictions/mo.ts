@@ -329,7 +329,7 @@ const MO_RESIDENT_MODULE: StateModule<"MO"> = {
       ...(privatePensionCents > 0 ? [MO_PRIVATE_PENSION_SOURCE_WARNING] : []),
       ...muni.muniInterestWarnings,
     ];
-    return buildCalculatedStateResult(input, math, {
+    const resident = buildCalculatedStateResult(input, math, {
       code: "MO",
       formName: FORM_NAME,
       taxableIncomeCents,
@@ -366,6 +366,7 @@ const MO_RESIDENT_MODULE: StateModule<"MO"> = {
       stateNamedPaymentLines: { withholding: "15", refund: "21", owed: "20" },
       warnings,
     });
+    return { ...resident, ostcIncomeBaseCents: math.line(moAgiBeforeSsCents) };
   },
 };
 

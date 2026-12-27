@@ -277,6 +277,16 @@ export const MD_STATE_MODULE: StateModule<"MD"> = {
       ...resident,
       ostcEligibleTaxCents: math.line(sumSafeCents([taxAfterEicCents, netLocalTaxCents ?? 0])),
       ostcIncomeBaseCents: math.line(agiCents),
+      otherStateIncomeTaxCents: (incomeCents) => {
+        const revisedCents = taxableAfter(taxableIncomeCents, incomeCents);
+        const revisedLocalTax = mdLocalTaxCents(input, revisedCents, largeSchedule, math);
+        return sumSafeCents([
+          math.line(bracketTaxCents),
+          -math.line(mdBracketTax(revisedCents)),
+          math.line(localTax?.localTaxCents ?? 0),
+          -math.line(revisedLocalTax?.localTaxCents ?? 0),
+        ]);
+      },
       apportionment: {
         worldwideIncomeCents: worldwideAgiCents,
         ratioScale: 1_000_000n,

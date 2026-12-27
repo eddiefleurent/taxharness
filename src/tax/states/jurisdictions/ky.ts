@@ -275,6 +275,11 @@ export const KY_STATE_MODULE: StateModule<"KY"> = {
         ...(appliedCdccCents > 0 ? [["24", "Kentucky child and dependent care credit (20%)", appliedCdccCents] as const] : []),
       ]),
     });
-    return { ...resident, apportionment: kyForm740Np(kyAgiCents, deductionCents, rate, credits, input, math, useItemizedCents) };
+    return {
+      ...resident,
+      otherStateIncomeTaxCents: (incomeCents) =>
+        sumSafeCents([grossTaxCents, -computeFlatTaxCents(taxableAfter(taxableIncomeCents, incomeCents), rate, input.roundingMode)]),
+      apportionment: kyForm740Np(kyAgiCents, deductionCents, rate, credits, input, math, useItemizedCents),
+    };
   },
 };

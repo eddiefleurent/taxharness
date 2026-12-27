@@ -51,6 +51,8 @@ const REVERSE_CREDIT_PAIRS: readonly Pair[] = [
   ["IN", "OR"],
 ];
 
+const SAVINGS_METHOD_TOP_RATES: Partial<Record<FilingStateCode, number>> = { KY: 0.05, MD: 0.0575 + 0.032 };
+
 interface Scenario {
   resident: FilingStateCode;
   work: FilingStateCode;
@@ -268,7 +270,9 @@ describe("state wage reciprocity on wage-only and mixed income", () => {
         const { res, nr, summary } = rows(result, s);
         const agi = result.federal.agiCents;
         const residentTax = res.apportionedTaxBeforeCreditsCents;
-        const nonWageShareCap = Math.ceil((residentTax * s.otherCents) / agi + residentTax / 1_000) + 2;
+        const topRate = SAVINGS_METHOD_TOP_RATES[s.resident];
+        const averageRateCap = (residentTax * s.otherCents) / agi + residentTax / 1_000;
+        const nonWageShareCap = Math.ceil(topRate === undefined ? averageRateCap : topRate * s.otherCents) + 2;
         expect(res.otherStateTaxCreditCents).toBeLessThanOrEqual(nr.apportionedTaxBeforeCreditsCents);
         expect(res.otherStateTaxCreditCents).toBeLessThanOrEqual(nonWageShareCap);
         expect(nr.otherStateTaxCreditCents).toBe(0);
@@ -403,7 +407,11 @@ describe("state wage reciprocity on wage-only and mixed income", () => {
         expect(nr.apportionedTaxBeforeCreditsCents).toBeLessThanOrEqual(fullRatioControl.nr.apportionedTaxBeforeCreditsCents);
         expect(nr.totalTaxCents).toBeLessThanOrEqual(nonWageControl.nr.totalTaxCents + taxSlack);
         expect(res.otherStateTaxCreditCents).toBeLessThanOrEqual(nr.apportionedTaxBeforeCreditsCents);
-        expect(res.otherStateTaxCreditCents).toBeLessThanOrEqual(nonWageControl.res.otherStateTaxCreditCents + taxSlack);
+        const nonWageCredit = Math.max(
+          nonWageControl.res.otherStateTaxCreditCents,
+          (SAVINGS_METHOD_TOP_RATES[s.resident] ?? 0) * s.otherCents,
+        );
+        expect(res.otherStateTaxCreditCents).toBeLessThanOrEqual(nonWageCredit + taxSlack);
         expect(nr.otherStateTaxCreditCents).toBe(0);
         expect(nr.refundCents - nr.amountOwedCents).toBe(s.withheldCents + (nr.refundableCreditsCents ?? 0) - nr.totalTaxCents);
         expect(summary.totalTaxCents).toBe(summary.totalTaxBeforeCreditsCents - summary.totalOtherStateTaxCreditCents);

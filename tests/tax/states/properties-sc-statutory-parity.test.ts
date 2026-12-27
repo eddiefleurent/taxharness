@@ -340,6 +340,7 @@ describe("invented households worked by hand from the 2025 forms", () => {
     expect(home.lines.find(({ line }) => line === "a")?.amountCents).toBe(cents(1_500));
     expect(home.taxableIncomeCents).toBe(cents(67_880));
     expect(home.apportionedTaxBeforeCreditsCents).toBe(cents(3_429 - 287));
+    expect([home.otherStateTaxCreditCents / 100, home.totalTaxCents / 100]).toEqual([2_163, 979]);
     const away = stateRow(result, "NC");
     expect([away.taxableIncomeCents / 100, away.totalTaxCents / 100]).toEqual([50_883, 2_163]);
   });

@@ -85,7 +85,7 @@ describe("Maryland Form 502CR Part A state and local OSTC split", () => {
         wages: 200_000,
         otherState: "NY",
         share: 1,
-        expectedExtraCreditDollars: 1_694,
+        expectedExtraCreditDollars: 11_520 - (9_826 - 170),
       },
       {
         label: "Single $200k 50% CA",
@@ -93,9 +93,16 @@ describe("Maryland Form 502CR Part A state and local OSTC split", () => {
         wages: 200_000,
         otherState: "CA",
         share: 0.5,
-        expectedExtraCreditDollars: 2_267,
+        expectedExtraCreditDollars: 7_180 - (9_826 - 4_675),
       },
-      { label: "MFJ $400k 100% NY", filingStatus: "mfj", wages: 400_000, otherState: "NY", share: 1, expectedExtraCreditDollars: 5_863 },
+      {
+        label: "MFJ $400k 100% NY",
+        filingStatus: "mfj",
+        wages: 400_000,
+        otherState: "NY",
+        share: 1,
+        expectedExtraCreditDollars: 26_300 - (20_437 - 393),
+      },
     ];
 
     for (const tc of cases) {

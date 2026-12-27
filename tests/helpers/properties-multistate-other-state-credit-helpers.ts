@@ -1,4 +1,4 @@
-import type { RoundingMode } from "../../src/tax/core/schemas.js";
+import type { FilingStatus, RoundingMode, TaxYear } from "../../src/tax/core/schemas.js";
 import type { FilingStateCode } from "../../src/tax/states/types.js";
 
 export function oracleProportionalTax(taxCents: number, numCents: number, denCents: number, mode: RoundingMode, scale?: bigint): number {
@@ -57,3 +57,31 @@ export const REVERSE_CREDIT_TEST_PAIRS: readonly (readonly [FilingStateCode, Fil
   ["IN", "OR"],
   ["OR", "IN"],
 ];
+
+const GEORGIA_FLAT_RATES: Partial<Record<TaxYear, number>> = { 2024: 0.0539, 2025: 0.0519, 2026: 0.0499 };
+const GEORGIA_FULL_BRACKET_FLOOR_DOLLARS: Record<FilingStatus, readonly number[]> = {
+  single: [0, 750, 2_250, 3_750, 5_250, 7_000],
+  mfj: [0, 1_000, 3_000, 5_000, 7_000, 10_000],
+  hoh: [0, 1_000, 3_000, 5_000, 7_000, 10_000],
+  mfs: [0, 500, 1_500, 2_500, 3_500, 5_000],
+};
+const GEORGIA_RATE_STEPS = [0.01, 0.01, 0.01, 0.01, 0.01, 0.0075];
+
+export function oracleGeorgiaWorksheetTax(
+  incomeCents: number,
+  agi: number,
+  taxableCents: number,
+  filing: { taxYear: TaxYear; filingStatus: FilingStatus; roundingMode: RoundingMode },
+): number {
+  const { taxYear, filingStatus, roundingMode: mode } = filing;
+  if (agi <= 0) return 0;
+  const taxed = Math.min(roundLineCents(incomeCents, mode), agi);
+  const afterDeductions = Math.max(0, taxed - roundLineCents(Math.round(((agi - taxableCents) * taxed) / agi), mode));
+  const flatRate = GEORGIA_FLAT_RATES[taxYear];
+  const floors = GEORGIA_FULL_BRACKET_FLOOR_DOLLARS[filingStatus];
+  const tax =
+    flatRate === undefined
+      ? GEORGIA_RATE_STEPS.reduce((sum, step, index) => sum + step * Math.max(0, afterDeductions - (floors[index] ?? 0) * 100), 0)
+      : afterDeductions * flatRate;
+  return roundLineCents(Math.round(tax), mode);
+}

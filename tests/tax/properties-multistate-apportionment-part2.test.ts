@@ -19,6 +19,8 @@ function eligibleTax(row: ApportionedStateReturn): number {
   return row.ostcEligibleTaxCents;
 }
 
+const STATES_WITH_OWN_CREDIT_FORM: ReadonlySet<string> = new Set(["AR", "GA", "KY", "MD", "MO", "SC"]);
+
 describe("multi-state and part-year apportionment", () => {
   it("reconciles NC Schedule PN part-year deductions, ratios, payments, and transfer lines across years and statuses", () => {
     runProperty({
@@ -140,10 +142,11 @@ describe("multi-state and part-year apportionment", () => {
       runs: 120,
       baseSeed: 0x51_1005,
       generate: (rng) => {
-        const [residentState, workState] = rng.shuffle(CALCULATED_STATES);
+        const states = rng.shuffle(CALCULATED_STATES);
+        const residentState = states.find((state) => !STATES_WITH_OWN_CREDIT_FORM.has(state))!;
         return {
-          residentState: residentState!,
-          workState: workState!,
+          residentState,
+          workState: states.find((state) => state !== residentState)!,
           taxYear: rng.pick(TAX_YEARS),
           filingStatus: rng.pick(FILING_STATUSES),
           roundingMode: rng.pick(roundingModes),
