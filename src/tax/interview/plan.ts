@@ -1,3 +1,4 @@
+import { isIraDistribution } from "../core/form-1099r-helpers.js";
 import { taxParamsFor } from "../core/params.js";
 import { type TaxReturnInputDraft, TaxYearSchema } from "../core/schemas.js";
 import { disabilityPensionReview } from "../disability-retirement.js";
@@ -11,7 +12,9 @@ const questionIds = [
   "banks",
   "closed",
   "rollover",
+  "governmentPension",
   "other",
+  "rental",
   "breaksRetirementEdu",
   "breaksSelfEmployed",
   "breaksHomeSale",
@@ -19,6 +22,7 @@ const questionIds = [
 ] as const;
 export type QuestionId = (typeof questionIds)[number];
 export type Answers = Partial<Record<QuestionId, string>>;
+const ORDINARY_PENSION = { iraSepSimple: false, isRothConversion: false, box7DistributionCode: "7" };
 const counts = ["0", "1", "2", "3", "4", "5", "more", "unsure"];
 const choices = ["yes", "no", "unsure"];
 export function optionsFor(id: QuestionId) {
@@ -62,7 +66,9 @@ export function planInterview(
     return answer && options.includes(answer) ? answer : undefined;
   }
   if (ask("states", "Did you live or work in more than one state?", "Include moves and work across state lines.") === "yes") {
-    review.push("Check part-year and nonresident support for each state before choosing a filer.");
+    review.push(
+      "Add a partYearStates entry for each state: full_year, part_year with move dates, or nonresident, and the income each state taxes.",
+    );
   }
   if (
     ask(
@@ -126,6 +132,18 @@ export function planInterview(
     )
       review.push("Review rollover treatment before relying on the taxable amount.");
   }
+  if (
+    input.form1099Rs?.some((form) => !isIraDistribution({ ...ORDINARY_PENSION, ...form }) && form.governmentRetirementType === undefined)
+  ) {
+    if (
+      ask(
+        "governmentPension",
+        "Is any pension from military service or a government job?",
+        "Some states do not tax military retired pay or certain government pensions.",
+      ) === "yes"
+    )
+      review.push("Set governmentRetirementType on each pension Form 1099-R so the state return can deduct it.");
+  }
   if (expected.includes("w2") && wages.length === 0) review.push("Enter Form W-2 from each employer.");
   if (
     expected.includes("brokerage") &&
@@ -166,9 +184,22 @@ export function planInterview(
       ? "Last year suggests business or investment income. Check for changes."
       : expected.includes("side_gig") || expected.includes("brokerage")
         ? "Your checklist suggests business or investment income. Check for changes."
-        : "Include investments, freelance work, benefits and new accounts.",
+        : "Include rental property, investments, freelance work, benefits and new accounts.",
   );
   if (otherAnswer === "yes") review.push("Check that all other income is included and supported by the filer.");
+  if (otherAnswer === "yes" || answers.rental !== undefined || (input.scheduleEProperties?.length ?? 0) > 0) {
+    if (
+      ask(
+        "rental",
+        "Did you rent out a property you own?",
+        "Have rent, expenses, the purchase date, and the building's share of the price ready.",
+      ) === "yes"
+    ) {
+      review.push(
+        "Enter each rental in scheduleEProperties, its building and appliances in form4562.assets, any prior suspended loss, and which state it is in.",
+      );
+    }
+  }
   const hasRetEdu =
     input.educatorExpenses !== undefined ||
     input.iraDeduction !== undefined ||

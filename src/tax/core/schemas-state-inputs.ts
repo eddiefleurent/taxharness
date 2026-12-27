@@ -60,8 +60,12 @@ export const StateResidencySchema = z
     coSourceModifiedAmtiCents: CentsSchema.optional(),
     mdSourceNetCapitalGainCents: NonNegativeCentsSchema.optional(),
     stateSourceLongTermCapitalGainCents: NonNegativeCentsSchema.optional(),
-    doubleTaxedIncomeCents: NonNegativeCentsSchema.optional(),
-    actualOtherStateTaxPaidCents: NonNegativeCentsSchema.optional(),
+    doubleTaxedIncomeCents: NonNegativeCentsSchema.optional().describe(
+      "Income taxed by both the home state and this state, as the home state's credit form asks for it, in integer cents. When omitted, the credit share is estimated from each state's share of total income.",
+    ),
+    actualOtherStateTaxPaidCents: NonNegativeCentsSchema.optional().describe(
+      "Income tax liability shown on the other state's return, not the amount withheld, in integer cents.",
+    ),
     otherStateCredits: z.array(OtherStateCreditInputSchema).max(60).optional(),
     residentDays: z.number().int().min(0).max(366).optional(),
     residentMonths: monthCount.optional(),

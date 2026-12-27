@@ -257,6 +257,28 @@ function federalOnlyStateWithholdingWarnings(input: TaxReturnInput, includedW2s:
   ];
 }
 
+function scheduleAStateTaxWarnings(input: TaxReturnInput, includedW2s: readonly W2[]): EngineWarning[] {
+  const { scheduleA } = input;
+  if (!scheduleA || scheduleA.stateAndLocalTaxesCents > 0 || (scheduleA.stateAndLocalGeneralSalesTaxCents ?? 0) > 0) return [];
+  const withheldCents = sumSafeCents(
+    includedW2s.map((w) =>
+      sumSafeCents([
+        w.box17StateWithheldCents,
+        w.box19LocalWithheldCents ?? 0,
+        ...(w.additionalStates ?? []).map((row) => row.withheldCents),
+      ]),
+    ),
+  );
+  if (withheldCents <= 0) return [];
+  return [
+    {
+      code: "SCHEDULE_A_STATE_WITHHOLDING_NOT_ENTERED",
+      message: `Your W-2s show ${formatUsd(withheldCents)} of state and local income tax withheld, but Schedule A line 5a is $0. Enter state and local income tax paid during the year, including estimated payments, in scheduleA.stateAndLocalTaxesCents, or enter sales tax instead.`,
+      target: { section: "review-group-scheduleA" },
+    },
+  ];
+}
+
 export function w2AndWithholdingWarnings(input: TaxReturnInput, includedW2s: readonly W2[], includesSpouse: boolean): EngineWarning[] {
   return [
     ...w2BoxConsistencyWarnings(input, includedW2s),
@@ -264,5 +286,6 @@ export function w2AndWithholdingWarnings(input: TaxReturnInput, includedW2s: rea
     ...form8606Line1Warnings(input, includesSpouse),
     ...w2DeferralRetirementBoxWarnings(input, includedW2s, includesSpouse),
     ...federalOnlyStateWithholdingWarnings(input, includedW2s, includesSpouse),
+    ...scheduleAStateTaxWarnings(input, includedW2s),
   ];
 }

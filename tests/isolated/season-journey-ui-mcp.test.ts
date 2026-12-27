@@ -484,6 +484,7 @@ describe("Filing-season end-to-end journeys across Workbench UI and local MCP", 
       carryoverLedger: { ...baseCarryover, reviewed: false },
     };
     const answers: Answers = { states: "no", household: "no", jobs: "0", banks: "0", rollover: "yes", other: "no" };
+    answers.governmentPension = "no";
 
     const interview = callMcp("taxharness_interview", { input: unclarifiedInput, answers }, InterviewSchema);
     const planBlocked = callMcp("taxharness_filing_plan", { input: unclarifiedInput }, PlanSchema);
@@ -570,7 +571,7 @@ describe("Filing-season end-to-end journeys across Workbench UI and local MCP", 
 
     const interview = callMcp("taxharness_interview", { input, answers }, InterviewSchema);
     const plan = callMcp("taxharness_filing_plan", { input }, PlanSchema);
-    expect(interview.review).toContain("Check part-year and nonresident support for each state before choosing a filer.");
+    expect(interview.review.join(" ")).toContain("Add a partYearStates entry for each state");
     expect(plan.options.find((o) => o.id === "cashapp")?.eligible).toBe(false);
     expect(plan.options.find((o) => o.id === "freetaxusa")).toMatchObject({ eligible: true, recommended: true });
     expect(plan.expectedTotals.states.map((s) => s.code)).toEqual(["NY", "NC"]);

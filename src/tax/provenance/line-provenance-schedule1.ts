@@ -91,7 +91,7 @@ export function buildSchedule1(ctx: Ctx): LineProvenance[] {
   emitPartLine(
     ctx,
     "5",
-    "Partnership / S-Corp income or (loss) (Schedule E)",
+    "Rental, royalty, partnership, S corporation, or trust income or (loss) (Schedule E)",
     fed.scheduleEOrdinaryIncomeCents,
     schedESource,
     "Schedule 1 line 5; Schedule E line 41; IRC §61",
