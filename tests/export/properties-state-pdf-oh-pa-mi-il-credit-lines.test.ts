@@ -5,7 +5,7 @@ import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/co
 import { calculateReturn } from "../../src/tax/engine.js";
 import { runProperty } from "../helpers/property-harness.js";
 
-type State = "IL" | "PA" | "OH" | "MI";
+type State = "IL" | "PA" | "OH" | "MI" | "CA";
 
 const wage = (state: State, dollars: number, owner: "primary" | "spouse" = "primary") => ({
   id: `w-${owner}`,
@@ -23,8 +23,9 @@ function exportState(state: State, extra: Partial<TaxReturnInputDraft>) {
   const plan = planStatePdfExports(draft, result).find((entry) => entry.code === state);
   const spec = plan?.specs[0];
   if (!plan || !spec) throw new Error(`Missing PDF spec for ${state}`);
-  const mapped = spec.mapFields(draft, result.state, result, plan.residency);
-  reconcileStateReadback(spec, mapped, draft, result.state, result, plan.residency);
+  const stateReturn = result.stateReturns?.find((row) => row.code === state) ?? result.state;
+  const mapped = spec.mapFields(draft, stateReturn, result, plan.residency);
+  reconcileStateReadback(spec, mapped, draft, stateReturn, result, plan.residency);
   return { result, text: mapped.text, checkboxes: mapped.checkboxes, warnings: mapped.warnings };
 }
 
@@ -71,6 +72,34 @@ describe("Ohio IT 1040 lines 6 through 10", () => {
         expect(warnings.some((warning) => warning.startsWith("OH_SCHEDULE_IT_BUS_REQUIRED:"))).toBe(scheduleE + farm > 0);
       },
     });
+  });
+
+  it("keeps the joint filing credit beside a resident credit when payments are present or absent", () => {
+    for (const withheld of [0, 90_000]) {
+      const { text, warnings } = exportState("OH", {
+        filingStatus: "mfj",
+        w2s: [
+          { ...wage("OH", 40_000), box17StateWithheldCents: withheld },
+          { ...wage("CA", 50_000, "spouse"), box16StateWagesCents: 5_000_000 },
+        ],
+        partYearStates: [
+          { state: "OH", residency: "full_year" },
+          {
+            state: "CA",
+            residency: "nonresident",
+            stateSourceIncomeCents: 5_000_000,
+            doubleTaxedIncomeCents: 5_000_000,
+            actualOtherStateTaxPaidCents: 60_000,
+          },
+        ],
+      });
+      expect(text[OH_IT1040_FIELDS.taxBeforeCredits]).toBe("1996");
+      expect(text[OH_IT1040_FIELDS.schedCResidentCredit]).toBe("600");
+      expect(text[OH_IT1040_FIELDS.creditsLine9]).toBe("700");
+      expect(text[OH_IT1040_FIELDS.schedCTotalNonrefCredits]).toBe("700");
+      expect(text[OH_IT1040_FIELDS.taxAfterCredits]).toBe("1296");
+      expect(warnings.some((warning) => warning.startsWith("OH_NONREFUNDABLE_CREDITS_DETAIL:"))).toBe(true);
+    }
   });
 });
 
