@@ -21,6 +21,7 @@ interface MnScheduleM1NrInputs {
   workingFamilyCreditCents: number;
   dependentCareCreditCents: number;
   additionLines: readonly (readonly [string, string, number])[];
+  formM1: { deductionCents: number; stateRefundCents: number; subtractionsCents: number };
 }
 
 const w2State = (w2: TaxReturnInput["w2s"][number]): string => w2.state.trim().toUpperCase();
@@ -79,9 +80,20 @@ export function mnScheduleM1Nr(input: TaxReturnInput, mn: MnScheduleM1NrInputs, 
       const refundableCreditsCents = Math.max(0, sumSafeCents([refundableTotalCents, -taxAfterMarriageCents]));
       const lines: StateReturnLine[] = stateLines([
         ...mn.additionLines,
+        ["M1 4", "Full-year Minnesota deduction (Form M1 line 4)", mn.formM1.deductionCents],
+        ...(mn.formM1.stateRefundCents > 0
+          ? [["M1 6", "State income tax refund (Form M1 line 6)", mn.formM1.stateRefundCents] as const]
+          : []),
+        ...(mn.formM1.subtractionsCents > 0
+          ? [["M1 7", "Full-year Minnesota subtractions (Form M1 line 7)", mn.formM1.subtractionsCents] as const]
+          : []),
+        ["M1 9", "Full-year Minnesota taxable income (Form M1 line 9)", mn.taxableIncomeCents],
+        ["M1 10", "Full-year Minnesota tax (Form M1 line 10)", mn.incomeTaxCents],
+        ...(mn.amtCents > 0 ? [["M1 11", "Full-year Minnesota alternative minimum tax (Form M1 line 11)", mn.amtCents] as const] : []),
         ["M1MA", "Minnesota marriage credit", marriageCreditCents],
         ["M1NR 26", "Federal modified adjusted gross income (Column A)", worldwideCents],
         ["M1NR 27", "Minnesota-source income (Column B)", mnSourceCents],
+        ...(belowMinimum ? [["M1NR 28", "Minnesota income below the filing minimum (enter 0)", 0] as const] : []),
         [
           "M1NR 32",
           `Apportioned Minnesota regular income tax (ratio ${(Number(ratio.num) / Number(ratio.den)).toFixed(5)})`,

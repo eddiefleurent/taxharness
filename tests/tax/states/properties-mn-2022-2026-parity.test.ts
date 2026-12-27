@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { mapMnM1FieldsPyNr } from "../../../src/export/states/pynr-mn-ut-field-maps.js";
+import { MN_M1NR_FIELDS, mapMnM1NrFields } from "../../../src/export/states/pynr-wi-mn-ut-field-maps.js";
 import { MN_M1_FIELDS, mapMnM1Fields } from "../../../src/export/states/wi-mn-field-maps.js";
 import type { TaxReturnInputDraft, TaxYear } from "../../../src/tax/core/schemas.js";
 import { calculateReturn, type TaxCalculationResult } from "../../../src/tax/engine.js";
@@ -223,6 +225,33 @@ describe("Minnesota Form M1 parity with the 2022-2026 schedules", () => {
       expect(Number(text[MN_M1_FIELDS.afterAdditions]) - Number(text[MN_M1_FIELDS.totalSubtractions])).toBe(
         result.state.taxableIncomeCents / 100,
       );
+    }
+  });
+
+  it("prints full-year Form M1 lines 4 through 10 for part-year filers and nonresidents", () => {
+    for (const residency of ["part_year", "nonresident"] as const) {
+      for (const source of [40_000, 5_000]) {
+        const entry = { state: "MN" as const, residency, stateSourceIncomeCents: d(source) };
+        const input: TaxReturnInputDraft = {
+          ...draft(2025, { w2s: [wages(80_000)], obbbDeductions: { nonItemizerCharitableCashCents: d(2_500) } }),
+          form1099Gs: [{ id: "g", payerName: "State", box2StateLocalRefundCents: d(1_200), box3RefundYear: 2024 }],
+          priorYearItemizedDeductions: true,
+          priorYearSaltPaidCents: d(9_000),
+          priorYearItemizedExcessOverStandardCents: d(9_000),
+          partYearStates: [entry],
+        };
+        const result = calculateReturn(input);
+        const row = result.stateReturns!.find((item) => item.code === "MN")!;
+        const m1 = mapMnM1FieldsPyNr(input, row, result, entry).text;
+        const m1nr = mapMnM1NrFields(input, row, result, entry).text;
+        expect(m1[MN_M1_FIELDS.deduction]).toBe("14950");
+        expect(m1[MN_M1_FIELDS.stateRefund]).toBe("1200");
+        expect(m1[MN_M1_FIELDS.subtractions]).toBe("1000");
+        expect(m1[MN_M1_FIELDS.taxableIncome]).toBe(String(81_200 - 14_950 - 1_200 - 1_000));
+        expect(m1nr[MN_M1NR_FIELDS.worldwideAgi]).toBe("81200");
+        expect(m1nr[MN_M1NR_FIELDS.mnAgi]).toBe(source === 5_000 ? "0" : "40000");
+        expect(Number(m1nr[MN_M1NR_FIELDS.formM1Line12])).toBe(Number(m1[MN_M1_FIELDS.tax]));
+      }
     }
   });
 

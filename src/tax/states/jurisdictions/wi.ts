@@ -226,8 +226,7 @@ export const WI_STATE_MODULE: StateModule<"WI"> = {
         itemizedCreditCents,
         nonrefundableCents,
         eitcCents,
-        ostcEligibleTaxCents: creditsAllowed ? taxBeforeRefundableCents : 0,
-        taxBeforeRefundableCents,
+        ostcEligibleTaxCents: taxBeforeRefundableCents,
         taxCents: Math.max(0, sumSafeCents([taxBeforeRefundableCents, -eitcCents])),
         refundableCreditsCents: Math.max(0, sumSafeCents([eitcCents, -taxBeforeRefundableCents])),
       };
@@ -292,7 +291,7 @@ export const WI_STATE_MODULE: StateModule<"WI"> = {
       totalTaxCents: taxCents,
       ostcEligibleTaxCents: chosen.ostcEligibleTaxCents,
       refundableCreditsCents,
-      absorbedRefundableCreditsCents: Math.min(chosen.taxBeforeRefundableCents, chosenEitcCents),
+      absorbedRefundableCreditsCents: Math.min(chosen.ostcEligibleTaxCents, chosenEitcCents),
       ...(warnings.length > 0 && { warnings }),
       lines: [
         { line: "1", label: "Federal AGI", amountCents: federal.agiCents },
@@ -369,6 +368,6 @@ export const WI_STATE_MODULE: StateModule<"WI"> = {
       },
       math,
     );
-    return { ...resident, stateIncomeCents: math.line(agiCents), apportionment };
+    return { ...resident, stateIncomeCents: math.line(agiCents), ...(creditsRestricted && { barsOtherStateCredit: true }), apportionment };
   },
 };

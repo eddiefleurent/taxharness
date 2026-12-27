@@ -208,7 +208,12 @@ export function calculateApportionedStateReturns(
     drafts[draftIdx] = buildApportionmentDraftRow(recip, nextRatio, scoped, nextBase, nextBase.state, mod, federal, math);
   };
   let ptetOstcWarnings = new Map<FilingStateCode, EngineWarning[]>();
-  let creditsByState = computeOtherStateTaxCredits(ostcDraftRows(drafts, input, math), input, federal, math, ptetOstcWarnings);
+  const computeCredits = () => {
+    const credits = computeOtherStateTaxCredits(ostcDraftRows(drafts, input, math), input, federal, math, ptetOstcWarnings);
+    for (const row of drafts) if (row.barsOtherStateCredit) credits.delete(row.entry.state);
+    return credits;
+  };
+  let creditsByState = computeCredits();
   const confirmedOstcByState = collectConfirmedOstcPtetStates(drafts, creditsByState, input, math);
   if (confirmedOstcByState.size > 0) {
     const pass1Drafts = [...drafts];
@@ -219,7 +224,7 @@ export function calculateApportionedStateReturns(
       if (confirmedSources) recalculateDraftWithOstc(draftIdx, confirmedSources);
     }
     ptetOstcWarnings = new Map<FilingStateCode, EngineWarning[]>();
-    creditsByState = computeOtherStateTaxCredits(ostcDraftRows(drafts, input, math), input, federal, math, ptetOstcWarnings);
+    creditsByState = computeCredits();
     const postPass2Confirmed = collectConfirmedOstcPtetStates(drafts, creditsByState, input, math);
     for (let draftIdx = 0; draftIdx < drafts.length; draftIdx++) {
       const stateCode = drafts[draftIdx]?.entry.state;

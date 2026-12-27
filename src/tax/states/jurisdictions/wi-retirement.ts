@@ -95,7 +95,7 @@ export function wiForm1Npr(wi: WiForm1NprInputs, math: LineMath): StateApportion
         formName: "Wisconsin Form 1NPR",
         taxableIncomeCents: prorate(base.taxableIncomeCents),
         totalTaxCents,
-        ...(creditsBarred && { ostcEligibleTaxCents: 0 }),
+        ...(creditsBarred && { barsOtherStateCredit: true }),
         refundableCreditsCents: 0,
         paymentLines: GENERIC_PAYMENT_LINES,
         warnings: [

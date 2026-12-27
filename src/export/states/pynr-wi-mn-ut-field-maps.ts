@@ -237,6 +237,10 @@ export function mapWi1NprFields(
   };
 }
 
+export function mnM1NrLine28Cents(s: StateReturnResult, worldwideCents: number, ratio: number): number {
+  return stateLineCents(s, "M1NR 28") ?? Math.min(worldwideCents, apportionedCentsByRatio(worldwideCents, ratio) || 0);
+}
+
 export function mapMnM1NrFields(
   _input: TaxReturnInputDraft,
   s: StateReturnResult,
@@ -248,7 +252,7 @@ export function mapMnM1NrFields(
   const worldwideLine = stateLineCents(s, "M1NR 26") ?? Math.max(0, r.federal.agiCents);
   const sourceLine = lineOf(s, "M1NR 27");
   const fedAgi = r.federal.agiCents;
-  const mnAgi = Math.min(worldwideLine, apportionedCentsByRatio(worldwideLine, ratio) || 0);
+  const mnAgi = mnM1NrLine28Cents(s, worldwideLine, ratio);
   const bonds = lineOf(s, "M1M-1");
   const residentBonds = residency?.residency === "part_year" ? Math.min(mnAgi, apportionedCentsByRatio(bonds, ratio)) : 0;
   const totalA = sumSafeCents([fedAgi, bonds, lineOf(s, "PTET-ADD")]);
@@ -258,7 +262,7 @@ export function mapMnM1NrFields(
   const apportionedRegularTax = lineOf(s, "M1NR 32");
   const apportionedAmt = lineOf(s, "M1MT");
   const apportionedTax = sumSafeCents([apportionedRegularTax, apportionedAmt]);
-  const formM1Line12 = sumSafeCents([grossUpCents(apportionedRegularTax, ratio), grossUpCents(apportionedAmt, ratio)]);
+  const formM1Line12 = sumSafeCents([lineOf(s, "M1 10"), lineOf(s, "M1 11")]);
   const five =
     worldwideLine > 0 ? Number((BigInt(Math.max(0, mnAgi)) * 200_000n + BigInt(worldwideLine)) / (2n * BigInt(worldwideLine))) : 0;
   const ratioText = five >= 100_000 ? "1" : five <= 0 ? "0" : `0.${String(five).padStart(5, "0")}`;

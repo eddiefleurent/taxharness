@@ -214,6 +214,44 @@ describe("Wisconsin Form 1 and Form 1NPR parity with the 2022-2026 forms", () =>
     expect(wisconsin.warnings.some((warning) => warning.code === "WI_RETIREMENT_EXCLUSION_OTHER_STATE_CREDIT")).toBe(true);
   });
 
+  it("still counts Wisconsin tax as paid when another part-year state gives the credit", () => {
+    const input = draft(2025, {
+      primaryAge: 70,
+      w2s: [wages(30_000)],
+      form1099Rs: [pension(60_000)],
+      partYearStates: [
+        {
+          state: "IL",
+          residency: "part_year",
+          stateSourceIncomeCents: d(60_000),
+          otherStateCredits: [{ otherState: "WI", doubleTaxedIncomeCents: d(20_000) }],
+        },
+        {
+          state: "WI",
+          residency: "part_year",
+          stateSourceIncomeCents: d(50_000),
+          otherStateCredits: [{ otherState: "IL", doubleTaxedIncomeCents: d(20_000) }],
+        },
+      ],
+    });
+    const rows = calculateReturn(input).stateReturns!;
+    const wisconsin = rows.find((row) => row.code === "WI")!;
+    const illinois = rows.find((row) => row.code === "IL")!;
+    expect(line(wisconsin, "RetSub")).toBeGreaterThan(0);
+    expect(wisconsin.totalTaxCents).toBeGreaterThan(0);
+    expect(wisconsin.otherStateTaxCreditCents ?? 0).toBe(0);
+    expect(illinois.otherStateTaxCreditCents ?? 0).toBeGreaterThan(0);
+  });
+
+  it("keeps the federal capital loss in the Form 1NPR federal column, as the 2022 line 7 instructions say", () => {
+    const input = draft(2022, { w2s: [wages(80_000)], k1ShortTermCapitalGainCents: d(-9_000) });
+    expect(calculateReturn(input).federal.agiCents).toBe(d(77_000));
+    expect(line(calculateReturn(input).state, "WD-ADD")).toBe(d(2_500));
+    const { text } = form1npr(input, "part_year", 39_500);
+    expect(text[WI_1NPR_FIELDS.fedIncome]).toBe("77000");
+    expect(text[WI_1NPR_FIELDS.largerIncome]).toBe("77000");
+  });
+
   it("keeps the married couple credit for nonresidents, who cannot take the age-67 subtraction", () => {
     const input = draft(2025, {
       filingStatus: "mfj",

@@ -219,6 +219,7 @@ export interface StatutoryStateApportionment {
   totalTaxCents: number;
   ostcEligibleTaxCents?: number;
   ostcIncomeBaseCents?: number;
+  barsOtherStateCredit?: boolean;
   ptetCreditEligibleTaxCents?: number;
   absorbedRefundableCreditsCents?: number;
   localTaxCents?: number;
@@ -238,6 +239,7 @@ export interface StateModuleOutput {
   stateIncomeCents?: number;
   ostcEligibleTaxCents?: number;
   ostcIncomeBaseCents?: number;
+  barsOtherStateCredit?: boolean;
   ptetCreditEligibleTaxCents?: number;
   absorbedRefundableCreditsCents?: number;
   appliedCreditsCents?: number;

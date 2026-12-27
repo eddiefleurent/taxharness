@@ -3,14 +3,8 @@ import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import { computeFlatTaxCents, type StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
-import { grossUpCents } from "./pynr-wi-mn-ut-field-maps.js";
-import {
-  apportionedCentsByRatio,
-  apportionmentRatioOf,
-  otherStateCreditCentsOf,
-  stateLineCents,
-  wholeDollarDigits,
-} from "./state-field-map-kit.js";
+import { mnM1NrLine28Cents } from "./pynr-wi-mn-ut-field-maps.js";
+import { apportionmentRatioOf, otherStateCreditCentsOf, stateLineCents, wholeDollarDigits } from "./state-field-map-kit.js";
 import { mapUtTc40Fields, UT_TC40_FIELDS } from "./ut-ia-ks-field-maps.js";
 import { MN_M1_FIELDS, mapMnM1Fields, mnDependentExemptionCents } from "./wi-mn-field-maps.js";
 
@@ -31,15 +25,16 @@ export function mapMnM1FieldsPyNr(
   const additions = sumSafeCents([lineOf(s, "M1M-1"), lineOf(s, "PTET-ADD")]);
   const afterAdditions = sumSafeCents([fedAgi, additions]);
   const worldwide = stateLineCents(s, "M1NR 26") ?? Math.max(0, afterAdditions);
-  const subtractions = Math.max(0, sumSafeCents([afterAdditions, -worldwide]));
+  const subtractions = lineOf(s, "M1 7");
+  const stateRefund = lineOf(s, "M1 6");
   const depExemption = mnDependentExemptionCents(input, fedAgi);
-  const fullTaxable = grossUpCents(s.taxableIncomeCents, ratio);
-  const deduction = Math.max(0, sumSafeCents([worldwide, -depExemption, -fullTaxable]));
+  const fullTaxable = lineOf(s, "M1 9");
+  const deduction = lineOf(s, "M1 4");
   const apportionedRegularTax = lineOf(s, "M1NR 32");
   const apportionedAmt = lineOf(s, "M1MT");
   const apportionedTax = sumSafeCents([apportionedRegularTax, apportionedAmt]);
-  const fullTax = grossUpCents(apportionedRegularTax, ratio);
-  const fullAmt = grossUpCents(apportionedAmt, ratio);
+  const fullTax = lineOf(s, "M1 10");
+  const fullAmt = lineOf(s, "M1 11");
   const afterAmt = sumSafeCents([fullTax, fullAmt]);
   const surtax = lineOf(s, "M1NI 12");
   const marriage = lineOf(s, "M1MA");
@@ -48,7 +43,7 @@ export function mapMnM1FieldsPyNr(
   const taxAfterNonrefundable = Math.max(0, sumSafeCents([taxBeforeCredits, -marriage, -ostcCents]));
   const excessRefundable = s.refundableCreditsCents ?? 0;
   const refundableFull = Math.max(0, sumSafeCents([taxAfterNonrefundable, -s.totalTaxCents])) + excessRefundable;
-  const mnAgi = Math.min(worldwide, apportionedCentsByRatio(worldwide, ratio) || 0);
+  const mnAgi = mnM1NrLine28Cents(s, worldwide, ratio);
   const put = (field: string, cents: number): void => {
     text[field] = w(cents);
   };
@@ -56,9 +51,9 @@ export function mapMnM1FieldsPyNr(
   put(F.afterAdditions, afterAdditions);
   put(F.deduction, deduction);
   put(F.exemptions, depExemption);
-  put(F.stateRefund, 0);
+  put(F.stateRefund, stateRefund);
   put(F.subtractions, subtractions);
-  put(F.totalSubtractions, sumSafeCents([deduction, depExemption, subtractions]));
+  put(F.totalSubtractions, sumSafeCents([deduction, depExemption, stateRefund, subtractions]));
   put(F.taxableIncome, fullTaxable);
   put(F.tax, fullTax);
   put(F.amt, fullAmt);

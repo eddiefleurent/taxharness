@@ -273,6 +273,11 @@ export const MN_STATE_MODULE: StateModule<"MN"> = {
         workingFamilyCreditCents: cwfcCents,
         dependentCareCreditCents: mnCdccCents,
         additionLines,
+        formM1: {
+          deductionCents: standardDeductionCents,
+          stateRefundCents,
+          subtractionsCents: sumSafeCents([treasuryCents, ssSubtractionCents, charitableSubtractionCents]),
+        },
       },
       math,
     );
