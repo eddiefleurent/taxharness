@@ -115,8 +115,8 @@ describe("California exemption credits under Schedule P", () => {
 
   it("starts the Form 540NR limit from line 42, after prorated exemption credits", () => {
     for (const [iso, childCareCredit] of [
-      [0, 102],
-      [45_000, 102],
+      [0, 204],
+      [45_000, 147],
       [55_000, 0],
       [75_000, 0],
     ] as const) {

@@ -517,8 +517,8 @@ export function statutoryCliffs({ state, taxYear, filingStatus }: StateCase, gai
         const lostCredit = Math.min(6, creditDollars - index * 6) * (joint ? 200 : 100);
         add("CA", [threshold], lostCredit, "agi", 1, 2);
       });
-      if (taxYear === 2025 && filingStatus !== "mfs") {
-        add("CA", [32_900], (previous) => ((previous.refundableCreditsCents ?? 0) > 0 ? 0 : 100), "agi", 1, 2);
+      if (taxYear !== 2026 && filingStatus !== "mfs") {
+        add("CA", [{ 2022: 30_000, 2023: 30_950, 2024: 31_950, 2025: 32_900 }[taxYear]], (previous) => ((previous.refundableCreditsCents ?? 0) > 0 ? 0 : 100), "agi", 1, 2);
       }
       break;
     }

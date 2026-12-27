@@ -261,7 +261,7 @@ describe("state age and Social Security rules", () => {
     expect(hiExplicitOverride.state.lines.find((l) => l.line === "CDCC")?.amountCents).toBe(330_000);
   });
 
-  it("computes California Young Child Tax Credit with age < 6, zero-earned eligibility, and $25k phaseout", () => {
+  it("computes California Young Child Tax Credit with age < 6, zero-earned eligibility, and the printed phaseout", () => {
     const caFull = calculateReturn({
       state: "CA",
       taxYear: 2025,
@@ -289,7 +289,7 @@ describe("state age and Social Security rules", () => {
       w2s: [{ id: "w", owner: "primary", employer: "E", box1WagesCents: 2_847_500, box2FedWithheldCents: 0 }],
       federalDependentCredits: { dependents: [{ age: 3 }] },
     });
-    expect(caMidPhase.state.lines.find((l) => l.line === "76")?.amountCents).toBe(57_700);
+    expect(caMidPhase.state.lines.find((l) => l.line === "76")?.amountCents).toBe(75_300);
 
     const caZeroEarnedPension = calculateReturn({
       state: "CA",
