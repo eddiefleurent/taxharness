@@ -49,7 +49,8 @@ interface WiForm1NprInputs {
   federalIncomeCents: number;
   hasSubtractions: boolean;
   retirementOption: WiRetirementOption;
-  creditsCents: number;
+  schoolPropertyTaxCreditCents: number;
+  itemizedCreditOn: (standardDeductionCents: number) => number;
   marriedCoupleCreditOn: (prorate: (cents: number) => number) => number;
   cdccCents: number;
   eitcCents: number;
@@ -81,17 +82,26 @@ export function wiForm1Npr(wi: WiForm1NprInputs, math: LineMath): StateApportion
             : apportionedRatio;
       const prorate = (cents: number) => math.applyRationalRate(cents, ratio.num, ratio.den);
       const apportionedTaxCents = math.line(prorate(base.grossTaxCents));
-      const marriedCoupleCreditCents = wi.marriedCoupleCreditOn(prorate);
-      const creditsCents = Math.min(apportionedTaxCents, math.line(sumSafeCents([marriedCoupleCreditCents, prorate(wi.creditsCents)])));
+      const creditsBarred = entry.residency === "part_year" && wi.retirementOption.creditsRestricted;
+      const marriedCoupleCreditCents = creditsBarred ? 0 : wi.marriedCoupleCreditOn(prorate);
+      const itemizedCreditCents = creditsBarred ? 0 : prorate(wi.itemizedCreditOn(base.standardDeductionCents));
+      const schoolPropertyTaxCreditCents = creditsBarred ? 0 : prorate(wi.schoolPropertyTaxCreditCents);
+      const creditsCents = Math.min(
+        apportionedTaxCents,
+        math.line(sumSafeCents([marriedCoupleCreditCents, itemizedCreditCents, schoolPropertyTaxCreditCents])),
+      );
       const totalTaxCents = sumSafeCents([apportionedTaxCents, -creditsCents]);
       return {
         formName: "Wisconsin Form 1NPR",
         taxableIncomeCents: prorate(base.taxableIncomeCents),
         totalTaxCents,
+        ...(creditsBarred && { ostcEligibleTaxCents: 0 }),
         refundableCreditsCents: 0,
         paymentLines: GENERIC_PAYMENT_LINES,
         warnings: [
-          ...(wi.creditsCents > 0 || marriedCoupleCreditCents > 0 ? [partYearCreditWarning("WI")] : []),
+          ...(itemizedCreditCents > 0 || schoolPropertyTaxCreditCents > 0 || marriedCoupleCreditCents > 0
+            ? [partYearCreditWarning("WI")]
+            : []),
           ...(wi.cdccCents > 0 ? [WI_CDCC_FULL_YEAR_ONLY] : []),
           ...(wi.eitcCents > 0 ? [WI_EITC_FULL_YEAR_ONLY] : []),
           ...(wi.hasSubtractions || retirementCents > 0 ? [WI_1NPR_SUBTRACTION_SOURCING_REVIEW] : []),
@@ -124,6 +134,10 @@ export function wiForm1Npr(wi: WiForm1NprInputs, math: LineMath): StateApportion
             "Wisconsin nonrefundable credits incl. married couple credit on WI-sourced spouse earnings (no child and dependent care credit)",
             creditsCents,
           ],
+          ...(schoolPropertyTaxCreditCents > 0
+            ? [["43c", "School property tax credit, prorated (part-year residents)", schoolPropertyTaxCreditCents] as const]
+            : []),
+          ...(marriedCoupleCreditCents > 0 ? [["48", "Married couple credit (Schedule 2)", marriedCoupleCreditCents] as const] : []),
           ["Tax", "Wisconsin net tax", totalTaxCents],
         ]),
       };

@@ -837,17 +837,30 @@ function configureMnTaxTable(scenario: Scenario): void {
   const linearMaxTaxable = Math.min(9_990_000, Math.floor((phaseStart - stdDed) / 10_000) * 10_000);
   const statute = "Minnesota Form M1 Instructions Tax Table (< $100,000) (https://www.revenue.state.mn.us/minnesota-income-tax-rates-and-brackets)";
   const rule = "Minnesota $100-band Tax Table step";
+  const workingFamilyTable = taxYear === 2022 && filingStatus !== "mfs";
+  const maxTableDrop = workingFamilyTable ? 1_000 : 800;
   scenario.recurring = [{
     first: stdDed + 10_000,
     last: stdDed + linearMaxTaxable,
     stride: 10_000,
     rule,
     statute,
-    maxDropCents: 800,
-    recoveryWindowCents: 3 * 800 + 100,
-  }];
+    maxDropCents: maxTableDrop,
+    recoveryWindowCents: 3 * maxTableDrop + 100,
+  }, ...(workingFamilyTable ? [{
+    first: filingStatus === "mfj" ? d(15_500) : d(9_300),
+    last: stdDed,
+    stride: 10_000,
+    rule: "Minnesota 2022 working family credit $100-row table phaseout",
+    statute: "Minn. Stat. § 290.0671 (2022) (https://www.revisor.mn.gov/statutes/2022/cite/290.0671)",
+    maxDropCents: 200,
+    recoveryWindowCents: 700,
+  }] : [])];
   const at = cachedCalculator(scenario);
   const extra: Boundary[] = [];
+  if (!scenario.boundaries.some((edge) => edge.income === stdDed + 1)) {
+    extra.push(boundary(scenario, rule, statute, stdDed + 1, 300, "state taxable income", 1));
+  }
   if (linearMaxTaxable < 9_990_000) {
     let low = phaseStart;
     for (let target = linearMaxTaxable + 10_000; target <= 9_990_000; target += 10_000) {

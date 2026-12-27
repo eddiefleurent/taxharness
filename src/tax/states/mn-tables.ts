@@ -1,6 +1,6 @@
 import { d } from "../core/index.js";
 import { mulRateHalfUp, roundToWholeDollarsCents, sumSafeCents } from "../core/money.js";
-import type { FilingStatus, TaxReturnInput, TaxYear } from "../core/schemas.js";
+import type { FilingStatus, TaxReturnInput, TaxReturnInputDraft, TaxYear } from "../core/schemas.js";
 import { scheduleCProfitForOwner } from "../core/self-employment.js";
 import { bracketTable, computeBracketTaxCents, filerCount } from "./brackets.js";
 import type { StateFederalContext } from "./types.js";
@@ -50,7 +50,7 @@ export const MN_BRACKET_EDGES: Record<TaxYear, Record<FilingStatus, readonly num
 export const MN_RATES = [53_500, 68_000, 78_500, 98_500];
 
 export const MN_STANDARD_DEDUCTION_CENTS: Record<TaxYear, Record<FilingStatus, number>> = {
-  2022: { single: d(12_950), mfj: d(25_900), hoh: d(19_400), mfs: d(12_950) },
+  2022: { single: d(12_900), mfj: d(25_800), hoh: d(19_400), mfs: d(12_900) },
   2023: { single: d(13_825), mfj: d(27_650), hoh: d(20_800), mfs: d(13_825) },
   2024: { single: d(14_575), mfj: d(29_150), hoh: d(21_900), mfs: d(14_575) },
   2025: { single: d(14_950), mfj: d(29_900), hoh: d(22_500), mfs: d(14_950) },
@@ -64,6 +64,28 @@ export const MN_AGE65_ADDITIONAL_DEDUCTION_CENTS: Record<TaxYear, { single: numb
   2025: { single: d(2_000), married: d(1_550) },
   2026: { single: d(2_000), married: d(1_600) },
 };
+
+const MN_DEPENDENT_FILER_DEDUCTION_CENTS: Record<TaxYear, { minimumCents: number; earnedAddonCents: number }> = {
+  2022: { minimumCents: d(1_150), earnedAddonCents: d(350) },
+  2023: { minimumCents: d(1_200), earnedAddonCents: d(350) },
+  2024: { minimumCents: d(1_300), earnedAddonCents: d(400) },
+  2025: { minimumCents: d(1_250), earnedAddonCents: d(350) },
+  2026: { minimumCents: d(1_300), earnedAddonCents: d(350) },
+};
+
+export function isMnDependentFiler(
+  input: Pick<TaxReturnInputDraft, "filingStatus" | "qualifyingSurvivingSpouse" | "primaryClaimable" | "spouseClaimable">,
+): boolean {
+  const joint = input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse !== true;
+  return input.primaryClaimable === true || (joint && input.spouseClaimable === true);
+}
+
+export function mnBaseStandardDeductionCents(input: TaxReturnInput, earnedIncomeCents: number, additionalCents: number): number {
+  const fullCents = sumSafeCents([MN_STANDARD_DEDUCTION_CENTS[input.taxYear][input.filingStatus], additionalCents]);
+  if (!isMnDependentFiler(input)) return fullCents;
+  const { minimumCents, earnedAddonCents } = MN_DEPENDENT_FILER_DEDUCTION_CENTS[input.taxYear];
+  return Math.min(fullCents, Math.max(minimumCents, sumSafeCents([Math.max(0, earnedIncomeCents), earnedAddonCents])));
+}
 
 export const MN_STANDARD_DEDUCTION_LIMIT: Record<TaxYear, StandardDeductionLimit> = {
   2022: { startCents: d(206_050), mfsStartCents: d(103_025) },
@@ -170,18 +192,17 @@ const MN_M1MA_PARAMS: Record<
 };
 
 export const MN_CWFC_PARAMS: Record<
-  TaxYear,
+  Exclude<TaxYear, 2022>,
   { maxEarned: number; mfjThresh: number; otherThresh: number; older: readonly [number, number, number] }
 > = {
-  2022: { maxEarned: 8_750, mfjThresh: 35_000, otherThresh: 29_500, older: [925, 2_100, 2_500] },
   2023: { maxEarned: 8_750, mfjThresh: 35_000, otherThresh: 29_500, older: [925, 2_100, 2_500] },
-  2024: { maxEarned: 9_220, mfjThresh: 36_880, otherThresh: 31_090, older: [975, 2_210, 2_630] },
+  2024: { maxEarned: 9_220, mfjThresh: 36_880, otherThresh: 31_090, older: [970, 2_210, 2_630] },
   2025: { maxEarned: 9_480, mfjThresh: 37_910, otherThresh: 31_950, older: [1_000, 2_270, 2_710] },
   2026: { maxEarned: 9_690, mfjThresh: 38_770, otherThresh: 32_680, older: [1_020, 2_330, 2_770] },
 };
 
 export const MN_CDCC_PHASEOUT_START_DOLLARS: Record<TaxYear, number> = {
-  2022: 52_200,
+  2022: 55_300,
   2023: 59_210,
   2024: 62_410,
   2025: 64_150,

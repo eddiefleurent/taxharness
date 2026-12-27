@@ -3,6 +3,7 @@ import { d } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
 import { sumSafeCents } from "../../core/money.js";
 import type { FilingStatus, TaxReturnInput, TaxYear } from "../../core/schemas.js";
+import { stateMuniAmtOverlapCents } from "../muni-interest.js";
 import type { StateFederalContext } from "../types.js";
 
 interface MnAmtBand {
@@ -84,7 +85,8 @@ export function evaluateMnAmt(
   math: LineMath,
 ) {
   const isoBargainElementCents = federal.form6251?.isoBargainElementCents ?? math.line(input.isoBargainElementCents);
-  const privateActivityBondInterestCents = federal.form6251?.privateActivityBondInterestCents ?? 0;
+  const federalPabCents = federal.form6251?.privateActivityBondInterestCents ?? 0;
+  const privateActivityBondInterestCents = sumSafeCents([federalPabCents, -stateMuniAmtOverlapCents(input, "MN", federalPabCents, math)]);
   const otherAmtPreferencesCents = federal.form6251?.otherAmtPreferencesCents ?? 0;
   const result = calculateMnAmt(
     {

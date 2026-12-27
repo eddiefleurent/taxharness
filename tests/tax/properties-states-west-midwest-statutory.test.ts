@@ -303,7 +303,7 @@ describe("Western and Midwestern statutory adjustments", () => {
     });
     expect(
       mn2026Base.state.totalTaxCents - mn2026Care.state.totalTaxCents + (mn2026Care.state.refundCents - mn2026Base.state.refundCents),
-    ).toBe(d(600));
+    ).toBe(d(810));
     const mn2025PhasedOut = calculateReturn({
       ...wages("MN", 2025, d(76_150)),
       dependentCareExpensesCents: d(3_000),

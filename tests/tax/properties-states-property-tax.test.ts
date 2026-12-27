@@ -248,8 +248,8 @@ describe("Property tax, age, and Social Security rules", () => {
         partYearStates: [{ state: "WI", residency: "part_year", residentMonths: 6, apportionmentRatio: 0.5 }],
       }),
     );
-    expect(lineCents(partYear.state.lines, "12")).toBe(0);
-    expect(partYear.state.warnings.some((w) => w.code === "WI_PART_YEAR_PROP_TAX_NOT_MODELED")).toBe(true);
+    expect(lineCents(partYear.state.lines, "43c")).toBe(15_000);
+    expect(partYear.state.warnings.some((w) => w.code === "WI_PROP_TAX_PRINCIPAL_RESIDENCE_CHECK")).toBe(true);
   });
 
   it("flows ScheduleA.realEstateTaxesCents through NC Schedule S $20k/$10k cap", () => {

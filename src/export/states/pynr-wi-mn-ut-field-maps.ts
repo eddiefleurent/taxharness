@@ -1,4 +1,3 @@
-import { isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../tax/core/index.js";
 import { mulRateHalfUp, rateToRational, roundRationalHalfUpToCents, sumSafeCents } from "../../tax/core/money.js";
 import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
@@ -12,6 +11,7 @@ import {
   stateLineCents,
   wholeDollarDigits,
 } from "./state-field-map-kit.js";
+import { wiExemptionCounts } from "./wi-mn-field-maps.js";
 
 export const WI_1NPR_FIELDS = {
   wagesA: "1a",
@@ -118,7 +118,6 @@ export const UT_TC40B_FIELDS = {
 
 const w = wholeDollarDigits;
 const lineOf = (s: StateReturnResult, n: string): number => stateLineCents(s, n) ?? 0;
-const isJoint = (input: TaxReturnInputDraft): boolean => input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse !== true;
 
 function grossUpCents(cents: number, ratio: number): number {
   if (!(ratio > 0)) return 0;
@@ -146,10 +145,12 @@ export function mapWi1NprFields(
   const standard = lineOf(s, "Std");
   const credits = lineOf(s, "Credits");
   const apportioned = lineOf(s, "Apportioned");
-  const joint = isJoint(input);
-  const depCount = input.federalDependentCredits?.dependents?.length ?? 0;
-  const exemptionCount = (joint ? 2 : 1) + depCount;
-  const seniorCount = (isPrimaryAtLeastAge(input, 65) ? 1 : 0) + (joint && isSpouseAtLeastAge(input, 65) ? 1 : 0);
+  const marriedCoupleCredit = Math.min(credits, lineOf(s, "48"));
+  const schoolCredit = Math.min(sumSafeCents([credits, -marriedCoupleCredit]), lineOf(s, "43c"));
+  const itemizedCredit = sumSafeCents([credits, -marriedCoupleCredit, -schoolCredit]);
+  const creditsBeforeLine45 = sumSafeCents([itemizedCredit, schoolCredit]);
+  const { exemptionCount, primarySenior, spouseSenior } = wiExemptionCounts(input);
+  const seniorCount = Number(primarySenior) + Number(spouseSenior);
   const exemptionAmount = exemptionCount * 70_000;
   const seniorAmount = seniorCount * 25_000;
   const withholding = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]);
@@ -185,20 +186,21 @@ export function mapWi1NprFields(
   put(F.taxableIncome, lineOf(s, "Base") || s.taxableIncomeCents);
   put(F.tax, lineOf(s, "Gross"));
   put(F.proratedTax, apportioned);
-  put(F.itemizedCredit, credits);
+  put(F.itemizedCredit, itemizedCredit);
   put(F.cdccCredit, 0);
   put(F.blindCredit, 0);
-  put(F.schoolCredit, 0);
+  put(F.schoolCredit, schoolCredit);
   const ostcCents = otherStateCreditCentsOf(s);
   const taxAfterCreditsBeforeOstc = sumSafeCents([s.totalTaxCents, ostcCents]);
-  put(F.totalCredits, credits);
-  put(F.afterCredits, taxAfterCreditsBeforeOstc);
-  put(F.taxLine46, taxAfterCreditsBeforeOstc);
+  const taxAfterLine44 = sumSafeCents([taxAfterCreditsBeforeOstc, marriedCoupleCredit]);
+  put(F.totalCredits, creditsBeforeLine45);
+  put(F.afterCredits, taxAfterLine44);
+  put(F.taxLine46, taxAfterLine44);
   put(F.eitcLine47, 0);
-  put(F.marriedCoupleCredit, 0);
+  put(F.marriedCoupleCredit, marriedCoupleCredit);
   put(F.scheduleCrNonrefundable, 0);
   put(F.otherStateCredit, ostcCents);
-  put(F.addLines51, ostcCents);
+  put(F.addLines51, sumSafeCents([marriedCoupleCredit, ostcCents]));
   put(F.netTax, s.totalTaxCents);
   put(F.useTax, 0);
   put(F.donations, 0);
@@ -225,21 +227,12 @@ export function mapWi1NprFields(
   put(F.underpaymentInterest, 0);
   put(F.amountOwed, s.amountOwedCents);
   put(F.interest, 0);
-  const warnings: string[] = [
+  const warnings = [
     "WI_1NPR_COLUMNS_AGGREGATED: Wisconsin income detail on Lines 1 through 28 of this PDF export is aggregated on Line 15 (other income) in each column so Lines 16, 30, and 31 equal the engine amounts; verify the income sourcing detail before filing.",
   ];
-  if (credits > 0) {
-    warnings.push(
-      `WI_1NPR_CREDITS_BUNDLED: Wisconsin credits of $${w(credits)} (itemized deduction, school property tax, and married couple credits, prorated) are entered on Line 40 of this PDF export so Line 52 equals the engine tax; verify Schedules 1 and 2 before filing.`,
-    );
-  }
   return {
     text,
-    checkboxes: {
-      ...wi1NprCheckboxes(input, residency),
-      [F.seniorYouCheckbox]: isPrimaryAtLeastAge(input, 65),
-      [F.seniorSpouseCheckbox]: joint && isSpouseAtLeastAge(input, 65),
-    },
+    checkboxes: { ...wi1NprCheckboxes(input, residency), [F.seniorYouCheckbox]: primarySenior, [F.seniorSpouseCheckbox]: spouseSenior },
     warnings,
   };
 }

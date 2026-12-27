@@ -1,9 +1,14 @@
-import { form1099MiscSeCents, isPrimaryAtLeastAge, isSpouseAtLeastAge, miscOwner } from "../../tax/core/index.js";
+import { isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../tax/core/index.js";
 import { allocateWholeDollarsCents, mulRateHalfUp, sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInputDraft, TaxYear } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import { bracketTable, computeBracketTaxCents, type StateReturnResult } from "../../tax/states/client.js";
-import { MN_DEPENDENT_EXEMPTION_CENTS, MN_DEPENDENT_EXEMPTION_PHASEOUT_CENTS, MN_MFS_LIMIT } from "../../tax/states/mn-tables.js";
+import {
+  isMnDependentFiler,
+  MN_DEPENDENT_EXEMPTION_CENTS,
+  MN_DEPENDENT_EXEMPTION_PHASEOUT_CENTS,
+  MN_MFS_LIMIT,
+} from "../../tax/states/mn-tables.js";
 import type { FormFieldValues } from "../field-format.js";
 import { wiForm1Checkboxes } from "./state-checkbox-maps.js";
 import {
@@ -110,47 +115,19 @@ function pairsToText(pairs: ReadonlyArray<readonly [string, number]>): Record<st
   return text;
 }
 
-function earnedForOwner(input: TaxReturnInputDraft, owner: "primary" | "spouse"): number {
-  const w2 = (input.w2s ?? []).filter((w) => w.owner === owner).map((w) => w.box1WagesCents);
-  const se = input.scheduleCOwner === owner ? (input.scheduleCNetProfitCents ?? 0) : 0;
-  const nec = (input.form1099Necs ?? []).filter((f) => (f.owner ?? "primary") === owner).map((f) => f.box1NonemployeeCompensationCents);
-  const misc = (input.form1099Miscs ?? [])
-    .filter((f) => miscOwner(f, { scheduleCOwner: input.scheduleCOwner ?? "primary" }) === owner)
-    .map(form1099MiscSeCents);
-  return Math.max(0, sumSafeCents([...w2, se, ...nec, ...misc]));
-}
-
 function toTaxYear(y: number | undefined): TaxYear {
   return y === 2022 || y === 2023 || y === 2024 || y === 2026 ? y : 2025;
 }
 
-function wiCdccCents(input: TaxReturnInputDraft, r: TaxCalculationResult): number {
-  const fedCdcc = r.federal.childAndDependentCareCreditCents ?? 0;
-  if (fedCdcc <= 0) return 0;
-  const taxYear = toTaxYear(input.taxYear);
-  if (taxYear < 2024) return mulRateHalfUp(fedCdcc, 50, 100);
-  const persons =
-    input.dependentCareQualifyingPersons ??
-    input.federalDependentCredits?.dependents?.filter((dep) => dep.qualifyingChildUnder17 === true).length ??
-    0;
-  const expenses = input.dependentCareExpensesCents ?? 0;
-  if (persons <= 0 || expenses <= 0) return fedCdcc;
-  const fedCap = persons >= 2 ? 600_000 : 300_000;
-  if (expenses <= fedCap) return fedCdcc;
-  const wiCap = persons >= 2 ? 2_000_000 : 1_000_000;
-  const netCap = Math.max(0, sumSafeCents([wiCap, -(input.employerDependentCareBenefitsCents ?? 0)]));
+export function wiExemptionCounts(input: TaxReturnInputDraft): { exemptionCount: number; primarySenior: boolean; spouseSenior: boolean } {
   const joint = input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse !== true;
-  const earnedCap = joint ? Math.min(earnedForOwner(input, "primary"), earnedForOwner(input, "spouse")) : earnedForOwner(input, "primary");
-  const allowable = Math.min(expenses, netCap, earnedCap);
-  const agiExcess = Math.max(0, sumSafeCents([r.federal.agiCents, -1_500_000]));
-  const reductionPct = Math.min(15, Math.floor((agiExcess + 199_999) / 200_000));
-  return mulRateHalfUp(allowable, BigInt(35 - reductionPct), 100n);
-}
-
-function wiMarriedCoupleCents(input: TaxReturnInputDraft): number {
-  if (!(input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse !== true)) return 0;
-  const lower = Math.min(earnedForOwner(input, "primary"), earnedForOwner(input, "spouse"));
-  return lower > 0 ? mulRateHalfUp(Math.min(lower, 1_600_000), 3, 100) : 0;
+  const primaryCounts = input.primaryClaimable !== true;
+  const spouseCounts = joint && input.spouseClaimable !== true;
+  return {
+    exemptionCount: Number(primaryCounts) + Number(spouseCounts) + (input.federalDependentCredits?.dependents?.length ?? 0),
+    primarySenior: primaryCounts && isPrimaryAtLeastAge(input, 65),
+    spouseSenior: spouseCounts && isSpouseAtLeastAge(input, 65),
+  };
 }
 
 export function wiForm1RawPaymentCents(
@@ -180,7 +157,9 @@ export function wiForm1AllocatedPaymentCents(
 }
 
 export function mnDependentExemptionCents(input: TaxReturnInputDraft, agiCents: number): number {
-  const deps = input.federalDependentCredits?.dependents?.length ?? 0;
+  const deps = isMnDependentFiler({ ...input, filingStatus: input.filingStatus ?? "single" })
+    ? 0
+    : (input.federalDependentCredits?.dependents?.length ?? 0);
   if (deps <= 0) return 0;
   const taxYear = toTaxYear(input.taxYear);
   const base = (MN_DEPENDENT_EXEMPTION_CENTS[taxYear] ?? MN_DEPENDENT_EXEMPTION_CENTS[2025]) * deps;
@@ -206,16 +185,14 @@ const WI_RATES_2022 = [35_400, 46_500, 53_000, 76_500] as const;
 export function mapWiForm1Fields(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult): FormFieldValues {
   const F = WI_FORM1_FIELDS;
   const line = (n: string): number => stateLineCents(s, n) ?? 0;
-  const joint = input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse !== true;
   const fedAgi = r.federal.agiCents;
   const additions = stateAdditionsCentsOf(s);
   const afterAdditions = sumSafeCents([fedAgi, additions]);
-  const subtractions = sumSafeCents([line("4"), line("4b"), line("4c"), line("4d"), ptetExclusionCentsOf(s)]);
+  const subtractions = sumSafeCents([line("4"), line("4b"), line("4c"), line("4d"), line("4e"), ptetExclusionCentsOf(s)]);
   const wiIncome = Math.max(0, sumSafeCents([afterAdditions, -subtractions]));
   const standardDeduction = line("5");
-  const depCount = input.federalDependentCredits?.dependents?.length ?? 0;
-  const exemptionCountTotal = (joint ? 2 : 1) + depCount;
-  const seniorTotal = (isPrimaryAtLeastAge(input, 65) ? 1 : 0) + (joint && isSpouseAtLeastAge(input, 65) ? 1 : 0);
+  const { exemptionCount: exemptionCountTotal, primarySenior, spouseSenior } = wiExemptionCounts(input);
+  const seniorTotal = Number(primarySenior) + Number(spouseSenior);
   const exemptionAmount = exemptionCountTotal * 70_000;
   const seniorAmount = seniorTotal * 25_000;
   const exemptions = sumSafeCents([exemptionAmount, seniorAmount]);
@@ -228,15 +205,14 @@ export function mapWiForm1Fields(input: TaxReturnInputDraft, s: StateReturnResul
   const grossTax = computeBracketTaxCents(s.taxableIncomeCents, bracketTable([...edges], [...wiRates]), "perBracket");
   const itemizedCredit = line("13");
   const schoolCredit = line("12");
-  const restricted = (s.lines.find((row) => row.line === "4d")?.label ?? "").includes("credits restricted");
   const [withholding, estimatedPayments, eitcFull] = wiForm1RawPaymentCents(input, s, r);
   const eitcExcess = s.refundableCreditsCents ?? 0;
   const taxBeforeEitc = sumSafeCents([s.totalTaxCents, eitcFull, -eitcExcess]);
   const ostcCents = otherStateCreditCentsOf(s);
   const knownCredits = sumSafeCents([itemizedCredit, schoolCredit, ostcCents]);
   const totalCredits = Math.max(knownCredits, sumSafeCents([grossTax, -taxBeforeEitc]));
-  const cdccFull = restricted ? 0 : wiCdccCents(input, r);
-  const marriedFull = restricted ? 0 : wiMarriedCoupleCents(input);
+  const cdccFull = line("14");
+  const marriedFull = line("18");
   const afterKnown = Math.max(0, sumSafeCents([totalCredits, -knownCredits]));
   const cdccCredit = Math.min(cdccFull, afterKnown);
   const marriedCredit = Math.min(marriedFull, Math.max(0, sumSafeCents([afterKnown, -cdccCredit])));
@@ -304,7 +280,7 @@ export function mapWiForm1Fields(input: TaxReturnInputDraft, s: StateReturnResul
       [F.exemptionCount]: String(exemptionCountTotal),
       [F.seniorCount]: String(seniorTotal),
     },
-    checkboxes: { ...wiForm1Checkboxes(input), you: isPrimaryAtLeastAge(input, 65), spouse: joint && isSpouseAtLeastAge(input, 65) },
+    checkboxes: { ...wiForm1Checkboxes(input), you: primarySenior, spouse: spouseSenior },
     warnings: [],
   };
 }
@@ -318,7 +294,8 @@ export function mapMnM1Fields(input: TaxReturnInputDraft, s: StateReturnResult, 
   const deduction = line("4");
   const subtractions = sumSafeCents([line("3"), line("3a"), line("3b")]);
   const depExemption = mnDependentExemptionCents(input, fedAgi);
-  const totalSubtractions = sumSafeCents([deduction, depExemption, subtractions]);
+  const stateRefund = line("3c");
+  const totalSubtractions = sumSafeCents([deduction, depExemption, stateRefund, subtractions]);
   const tax = line("7");
   const amt = line("M1MT");
   const afterAmt = sumSafeCents([tax, amt]);
@@ -339,7 +316,7 @@ export function mapMnM1Fields(input: TaxReturnInputDraft, s: StateReturnResult, 
       [F.afterAdditions, afterAdditions],
       [F.deduction, deduction],
       [F.exemptions, depExemption],
-      [F.stateRefund, 0],
+      [F.stateRefund, stateRefund],
       [F.subtractions, subtractions],
       [F.totalSubtractions, totalSubtractions],
       [F.taxableIncome, s.taxableIncomeCents],

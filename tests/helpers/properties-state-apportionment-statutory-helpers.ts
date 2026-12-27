@@ -98,7 +98,7 @@ export const MN_EDGES: Record<TaxYear, Record<FilingStatus, readonly number[]>> 
 export const MN_RATES = [53_500, 68_000, 78_500, 98_500] as const;
 
 export const MN_DED: Record<TaxYear, Record<FilingStatus, number>> = {
-  2022: { single: 1_295_000, mfj: 2_590_000, hoh: 1_940_000, mfs: 1_295_000 },
+  2022: { single: 1_290_000, mfj: 2_580_000, hoh: 1_940_000, mfs: 1_290_000 },
   2023: { single: 1_382_500, mfj: 2_765_000, hoh: 2_080_000, mfs: 1_382_500 },
   2024: { single: 1_457_500, mfj: 2_915_000, hoh: 2_190_000, mfs: 1_457_500 },
   2025: { single: 1_495_000, mfj: 2_990_000, hoh: 2_245_000, mfs: 1_495_000 },
