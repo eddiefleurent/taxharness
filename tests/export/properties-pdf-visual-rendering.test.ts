@@ -1,7 +1,18 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { inflateSync } from "node:zlib";
-import { ParseSpeeds, PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, PDFStream, StandardFonts } from "pdf-lib";
+import {
+  ParseSpeeds,
+  PDFArray,
+  PDFDict,
+  PDFDocument,
+  PDFName,
+  PDFNumber,
+  PDFRawStream,
+  PDFStream,
+  StandardFonts,
+  TextAlignment,
+} from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { fillSingleTemplate } from "../../src/export/pdf/pdf-merge.js";
 import { prepareTemplateDocument } from "../../src/export/pdf/pdf-template-session.js";
@@ -373,4 +384,26 @@ describe("PDF visual rendering invariants (inverted rects, BBox transforms, visi
     expect(neTm).not.toBeNull();
     expect(Number(neTm![2])).toBeGreaterThanOrEqual(0);
   });
+});
+
+it("places short amounts in the rightmost cells of a right-aligned comb without padding the stored value", async () => {
+  const doc = await PDFDocument.create();
+  const field = doc.getForm().createTextField("Amount");
+  field.setMaxLength(9);
+  field.enableCombing();
+  field.setAlignment(TextAlignment.Right);
+  field.addToPage(doc.addPage(), { x: 20, y: 30, width: 180, height: 20 });
+  const template = await doc.save();
+  for (const amount of ["7", "4268", "123456789"]) {
+    const values = { text: { Amount: amount }, checkboxes: {}, warnings: [] };
+    const filled = await fillSingleTemplate(template, "Comb", values, false, false, undefined, 2026);
+    const loaded = await PDFDocument.load(filled.savedBytes);
+    const output = loaded.getForm().getTextField("Amount");
+    expect(output.getText()).toBe(amount);
+    const appearance = output.acroField.getWidgets()[0]!.getAppearances()!.normal as PDFStream;
+    const stream = decodeStreamBytes(appearance);
+    const digits = [...stream.matchAll(/1 0 0 1 ([\d.]+) [\d.]+ Tm\s+<3[0-9]> Tj/g)];
+    expect(digits).toHaveLength(amount.length);
+    expect(Number(digits.at(-1)?.[1])).toBeGreaterThan(160);
+  }
 });

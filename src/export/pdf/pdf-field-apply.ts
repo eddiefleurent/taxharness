@@ -1,4 +1,5 @@
 import {
+  defaultTextFieldAppearanceProvider,
   PDFArray,
   PDFCheckBox,
   PDFDict,
@@ -8,6 +9,7 @@ import {
   PDFName,
   PDFRadioGroup,
   PDFTextField,
+  TextAlignment,
 } from "pdf-lib";
 import type { FormFieldValues, RadioFieldValue } from "../field-format.js";
 import { checkboxExportValues, type PdfFillDiagnostic, type PdfFillDiagnosticCode, selectRadioGroupValue } from "./pdf-readback.js";
@@ -227,4 +229,15 @@ export function applyFieldValuesWithIndex(
   }
 
   return { appliedCount, warnings, diagnostics, expectedText, writtenCheckboxes, writtenRadios };
+}
+
+export function updateRightAlignedComb(field: PDFField, font: PDFFont): boolean {
+  if (!(field instanceof PDFTextField) || !field.isCombed() || field.getAlignment() !== TextAlignment.Right) return false;
+  const text = field.getText();
+  const cells = field.getMaxLength();
+  if (!text || !cells || text.length >= cells || !isNumericAmountText(text)) return false;
+  const display = PDFTextField.of(field.acroField, field.ref, field.doc);
+  display.getText = () => text.padStart(cells);
+  field.updateAppearances(font, (_, widget, appearanceFont) => defaultTextFieldAppearanceProvider(display, widget, appearanceFont));
+  return true;
 }
