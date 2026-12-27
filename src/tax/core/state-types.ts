@@ -129,7 +129,8 @@ export interface StateFederalContext {
   casualtyAndDisasterLossCents?: number;
   form4684?: {
     sectionAEvents: readonly { federallyDeclaredDisaster: boolean; electPriorYear165i: boolean; line10TotalLossCents: number }[];
-    sectionBEvents: readonly unknown[];
+    sectionBEvents: readonly { profitMotivated: boolean; line21InsuranceCents: number; line26SmallerOrBasisCents: number }[];
+    sectionBScheduleALine16LossCents: number;
     line13TotalPersonalGainsCents: number;
   };
   eicEarnedIncomeCents?: number;

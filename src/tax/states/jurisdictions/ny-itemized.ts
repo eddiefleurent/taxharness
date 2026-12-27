@@ -4,6 +4,7 @@ import { mulRateHalfUp, sumSafeCents } from "../../core/money.js";
 import type { FilingStatus, TaxReturnInput, TaxYear } from "../../core/schemas.js";
 import type { StateFederalScheduleAContext } from "../../core/state-types.js";
 import { pre2018MortgageInterestDetail, resolveStateScheduleAComponents, stateItemizedDeductionCents } from "../brackets.js";
+import { pre2018CasualtyLosses, withScheduleAForLosses } from "../casualty-loss.js";
 import type { StateFederalContext } from "../types.js";
 
 const NY_ITEMIZED_PHASE_START: Record<FilingStatus, number> = { single: d(100_000), mfs: d(100_000), hoh: d(150_000), mfj: d(200_000) };
@@ -60,19 +61,27 @@ function longTermCareCents(federal: StateFederalContext, components: StateFedera
   return math.applyRationalRate(components.medicalDeductibleCents, BigInt(share), 10_000n);
 }
 
-export function nyItemizedDeductionDetail(input: TaxReturnInput, federal: StateFederalContext, agiCents: number, math: LineMath) {
+export function nyItemizedDeductionDetail(entered: TaxReturnInput, federal: StateFederalContext, agiCents: number, math: LineMath) {
+  const lossCents = pre2018CasualtyLosses(entered, federal, federal.agiCents, math).totalCents;
+  const input = withScheduleAForLosses(entered, lossCents);
   const components = resolveStateScheduleAComponents(input, federal.agiCents, math, federal);
   if (!components) return { itemizedCents: 0, uncappedItemizedCents: 0, hasUnverifiedPre1987Debt: false };
   const shared = { federal, math, medicalFloorPercent: 10, gamblingMode: "uncapped90" } as const;
-  const allowedOutsideStateTaxCents = stateItemizedDeductionCents(input, federal.agiCents, { ...shared, mortgageMode: "pre2018" });
-  const exemptFromLimitCents = stateItemizedDeductionCents(input, federal.agiCents, {
-    ...shared,
-    mortgageCapCents: 0,
-    includeRealEstateTaxes: false,
-    includeOtherTaxes: false,
-    includeCharitable: false,
-    includeOtherItemized: false,
-  });
+  const allowedOutsideStateTaxCents = sumSafeCents([
+    stateItemizedDeductionCents(input, federal.agiCents, { ...shared, mortgageMode: "pre2018" }),
+    lossCents,
+  ]);
+  const exemptFromLimitCents = sumSafeCents([
+    stateItemizedDeductionCents(input, federal.agiCents, {
+      ...shared,
+      mortgageCapCents: 0,
+      includeRealEstateTaxes: false,
+      includeOtherTaxes: false,
+      includeCharitable: false,
+      includeOtherItemized: false,
+    }),
+    lossCents,
+  ]);
   const charityCents = Math.max(0, federal.charitableDeductionCents ?? components.charitableDeductibleCents);
   const mortgageDetail = pre2018MortgageInterestDetail(input, components, math, true);
   const parts: NyDeductionParts = {

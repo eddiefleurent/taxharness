@@ -4,6 +4,7 @@ import type { LineMath } from "../../core/line-math.js";
 import { sumSafeCents } from "../../core/money.js";
 import type { TaxReturnInput } from "../../core/schemas.js";
 import type { StateFederalScheduleAContext } from "../../core/state-types.js";
+import { pre2018CasualtyLosses, withScheduleAForLosses } from "../casualty-loss.js";
 import { itemizableScheduleA, pre2018MortgageInterestDetail, resolveStateScheduleAComponents } from "../itemized-deductions.js";
 import { isMfsMandatoryItemized, resolveStateDeduction } from "../mfs-deduction.js";
 import type { StateFederalContext } from "../types.js";
@@ -15,12 +16,12 @@ function caItemizedTotalCents(
   threshold: number,
   medical: number,
   investmentInterest: number,
-  gambling: number,
+  gamblingAndCasualty: number,
   rate: LineMath["applyRationalRate"],
 ): { total: number; reduction: number } {
   const subject = sumSafeCents([subjectBaseCents, mortgageCents]);
   const reduction = Math.min(rate(subject, 4n, 5n), rate(Math.max(0, sumSafeCents([agi, -threshold])), 6n, 100n));
-  return { total: sumSafeCents([subject, -reduction, medical, investmentInterest, gambling]), reduction };
+  return { total: sumSafeCents([subject, -reduction, medical, investmentInterest, gamblingAndCasualty]), reduction };
 }
 
 function caCharitableCents(input: TaxReturnInput, components: StateFederalScheduleAContext, agi: number, math: LineMath): number {
@@ -40,12 +41,14 @@ function caCharitableCents(input: TaxReturnInput, components: StateFederalSchedu
 }
 
 export function californiaDeduction(
-  input: TaxReturnInput,
+  entered: TaxReturnInput,
   federal: StateFederalContext,
   math: LineMath,
   standard: number,
   threshold: number,
 ) {
+  const losses = pre2018CasualtyLosses(entered, federal, federal.agiCents, math);
+  const input = withScheduleAForLosses(entered, losses.totalCents);
   const a = itemizableScheduleA(input, federal);
   const forced = isMfsMandatoryItemized(input);
   const warnings: EngineWarning[] = [];
@@ -73,13 +76,23 @@ export function californiaDeduction(
     charity,
     otherTaxesCents,
     components?.otherItemizedCents ?? 0,
+    losses.incomeProducingCents,
   ]);
-  const gambling = components?.gamblingLossesUncappedBy90PctCents ?? 0;
+  const exemptLosses = sumSafeCents([components?.gamblingLossesUncappedBy90PctCents ?? 0, losses.personalCents]);
   const invInterest = federal.investmentInterestCents ?? 0;
-  const { total, reduction } = caItemizedTotalCents(subjectBase, mortgage, agi, threshold, medical, invInterest, gambling, rate);
+  const { total, reduction } = caItemizedTotalCents(subjectBase, mortgage, agi, threshold, medical, invInterest, exemptLosses, rate);
   const { deductionCents, usedItemized: itemized } = resolveStateDeduction(input, standard, total);
   if (mortgageDetail?.hasUnverifiedPre1987Debt) {
-    const uncapped = caItemizedTotalCents(subjectBase, mortgageDetail.uncappedCents, agi, threshold, medical, invInterest, gambling, rate);
+    const uncapped = caItemizedTotalCents(
+      subjectBase,
+      mortgageDetail.uncappedCents,
+      agi,
+      threshold,
+      medical,
+      invInterest,
+      exemptLosses,
+      rate,
+    );
     const uncappedResolved = resolveStateDeduction(input, standard, uncapped.total);
     if (uncappedResolved.deductionCents !== deductionCents) {
       warnings.push({

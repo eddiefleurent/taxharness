@@ -141,6 +141,7 @@ ANCHORED_FILE_VERIFICATION: dict[str, tuple[str, str]] = {
     "src/tax/prior-packet-rollover.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_rollover.js"),
     "src/tax/states/apportionment-ratio.ts": ("state_apportionment_ratio", "bun_sync_state_apportionment_ratio.js"),
     "src/tax/states/brackets.ts": ("state_brackets", "bun_sync_state_brackets.js"),
+    "src/tax/states/casualty-loss.ts": ("state_casualty_loss", "bun_sync_state_casualty_loss.js"),
     "src/tax/states/community-property.ts": ("state_community_property", "bun_sync_state_community_property.js"),
     "src/tax/states/dependent-care-benefits.ts": ("state_dependent_care_benefits", "bun_sync_state_dependent_care_benefits.js"),
     "src/tax/states/itemized-deductions.ts": ("state_brackets", "bun_sync_state_brackets.js"),

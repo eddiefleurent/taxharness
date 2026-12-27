@@ -16,10 +16,12 @@ import {
   pre2018MortgageInterestDetail,
   resolveStateDeduction,
   resolveStateScheduleAComponents,
+  type StateItemizedOptions,
   scaledBrackets,
   splitRefundableCredits,
   stateItemizedDeductionCents,
 } from "../brackets.js";
+import { pre2018CasualtyLosses } from "../casualty-loss.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { proratedDeductionApportionment } from "../part-year-methods.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
@@ -166,30 +168,31 @@ function calculateHi(input: TaxReturnInput, federal: StateFederalContext, math: 
       -pensionSubtractionCents,
     ]),
   );
-  const includeSaltCents = hiAgiCents < HI_SALT_AGI_GATE_CENTS[input.filingStatus];
+  const incomeOrSalesTaxCents =
+    federal.agiCents < HI_SALT_AGI_GATE_CENTS[input.filingStatus]
+      ? Math.max(
+          math.line(input.scheduleA?.stateAndLocalTaxesCents ?? 0),
+          math.line(input.scheduleA?.stateAndLocalGeneralSalesTaxCents ?? 0),
+        )
+      : 0;
+  const casualtyLossCents = pre2018CasualtyLosses(input, federal, hiAgiCents, math).totalCents;
   const components = resolveStateScheduleAComponents(input, federal.agiCents, math, federal);
   const hiMortgageDetail = components ? pre2018MortgageInterestDetail(input, components, math, true) : undefined;
-  const rawItemizedCents = itemizableScheduleA(input, federal)
-    ? stateItemizedDeductionCents(input, hiAgiCents, {
-        federal,
-        math,
-        includeStateAndLocalTaxes: includeSaltCents,
-        mortgageMode: "pre2018",
-        gamblingMode: "uncapped90",
-      })
-    : 0;
-  const exemptFromPeaseCents = itemizableScheduleA(input, federal)
-    ? stateItemizedDeductionCents(input, hiAgiCents, {
-        federal,
-        math,
-        includeRealEstateTaxes: false,
-        includeOtherTaxes: false,
-        mortgageCapCents: 0,
-        includeCharitable: false,
-        includeOtherItemized: false,
-        gamblingMode: "uncapped90",
-      })
-    : 0;
+  const hiItemizedCents = (options: StateItemizedOptions): number =>
+    itemizableScheduleA(input, federal)
+      ? stateItemizedDeductionCents(input, hiAgiCents, { federal, math, gamblingMode: "uncapped90", ...options })
+      : 0;
+  const rawItemizedCents = sumSafeCents([hiItemizedCents({ mortgageMode: "pre2018" }), incomeOrSalesTaxCents, casualtyLossCents]);
+  const exemptFromPeaseCents = sumSafeCents([
+    hiItemizedCents({
+      includeRealEstateTaxes: false,
+      includeOtherTaxes: false,
+      mortgageCapCents: 0,
+      includeCharitable: false,
+      includeOtherItemized: false,
+    }),
+    casualtyLossCents,
+  ]);
   const hiApplyPease = (rawTotal: number): number => {
     const subjectCents = Math.max(0, sumSafeCents([rawTotal, -exemptFromPeaseCents]));
     const excessCents = Math.max(0, sumSafeCents([hiAgiCents, -HI_ITEMIZED_PHASEOUT_THRESHOLD_CENTS[input.filingStatus]]));

@@ -263,3 +263,15 @@ STATE_OWN_REFUND_ANCHORS: dict[str, list[str]] = {
         "return totalCents > 0 ? math.applyRationalRate(taxableCents, BigInt(ownCents), BigInt(totalCents)) : 0;",
     ],
 }
+STATE_CASUALTY_LOSS_ANCHORS: dict[str, list[str]] = {
+    "src/tax/states/casualty-loss.ts": [
+        "const EVENT_FLOOR_CENTS = d(100);",
+        "const FEDERAL_QUALIFIED_LOSS_FLOOR_CENTS = d(500);",
+        "sumSafeCents([netLossCents, FEDERAL_QUALIFIED_LOSS_FLOOR_CENTS, -EVENT_FLOOR_CENTS])",
+        ".filter((event) => !event.electPriorYear165i && event.federallyDeclaredDisaster === federallyDeclared)",
+        "const thefts = form4684.sectionBEvents.filter((event) => !event.profitMotivated);",
+        "const agiFloorCents = math.applyRationalRate(Math.max(0, agiCents), 1n, 10n);",
+        "sumSafeCents([declaredCents, undeclaredCents, theftCents, -gainsCents, -agiFloorCents])",
+        "const incomeProducingCents = federal.form4684?.sectionBScheduleALine16LossCents ?? 0;",
+    ],
+}

@@ -19,6 +19,7 @@ import {
   stateItemizedDeductionCents,
   taxableAfter,
 } from "../brackets.js";
+import { pre2018CasualtyLosses } from "../casualty-loss.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { withRatioOfTaxApportionment } from "../part-year-methods.js";
 import { provisional2026WarningsIf } from "../provisional-params.js";
@@ -196,9 +197,18 @@ const AR_RESIDENT_MODULE: StateModule<"AR"> = {
     const standardDeductionCents = stdDedPerFilerCents * filerCount(input);
     const components = resolveStateScheduleAComponents(input, federal.agiCents, math, federal);
     const arMortgageDetail = components ? pre2018MortgageInterestDetail(input, components, math, true) : undefined;
-    const itemizedDeductionCents = itemizableScheduleA(input, federal)
-      ? stateItemizedDeductionCents(input, netAgiCents, { federal, math, mortgageMode: "pre2018", gamblingMode: "uncapped90" })
-      : 0;
+    const itemizedDeductionCents = sumSafeCents([
+      itemizableScheduleA(input, federal)
+        ? stateItemizedDeductionCents(input, netAgiCents, {
+            federal,
+            math,
+            medicalFloorPercent: 10,
+            mortgageMode: "pre2018",
+            gamblingMode: "uncapped90",
+          })
+        : 0,
+      pre2018CasualtyLosses(input, federal, netAgiCents, math).totalCents,
+    ]);
     const { deductionCents, usedItemized: itemizing } = resolveStateDeduction(input, standardDeductionCents, itemizedDeductionCents);
     const arMortgageOriginationChanges =
       Boolean(arMortgageDetail?.hasUnverifiedPre1987Debt) &&

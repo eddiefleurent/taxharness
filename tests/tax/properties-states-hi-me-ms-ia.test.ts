@@ -134,7 +134,7 @@ describe("Hawaii pension subtraction and itemized deductions", () => {
     expect(lineAmount(atGate, "SD")).toBe(3_700_000);
   });
 
-  it("allows Hawaii SALT when subtractions bring Hawaii AGI below the gate despite federal AGI above it", () => {
+  it("denies the income tax deduction at federal AGI of $100,000 even when Hawaii AGI is lower (HRS 235-2.4(k))", () => {
     const withSalt = { ...scheduleA, stateAndLocalTaxesCents: 500_000 };
     const base: TaxReturnInputDraft = {
       state: "HI",
@@ -156,11 +156,11 @@ describe("Hawaii pension subtraction and itemized deductions", () => {
     for (const result of [pension, socialSecurity, treasury]) {
       expect(result.federal.agiCents).toBeGreaterThanOrEqual(10_000_000);
       expect(lineAmount(result, "20")).toBe(9_000_000);
-      expect(lineAmount(result, "SD")).toBe(4_200_000);
+      expect(lineAmount(result, "SD")).toBe(3_700_000);
     }
   });
 
-  it("disallows Hawaii SALT when additions push Hawaii AGI to or above the gate despite federal AGI below it", () => {
+  it("allows the income tax deduction below federal AGI of $100,000 even when Hawaii AGI is higher (HRS 235-2.4(k))", () => {
     const withSalt = { ...scheduleA, stateAndLocalTaxesCents: 500_000 };
     const base: TaxReturnInputDraft = {
       state: "HI",
@@ -189,7 +189,7 @@ describe("Hawaii pension subtraction and itemized deductions", () => {
     for (const result of [outOfStateMuni, ptetAddback]) {
       expect(result.federal.agiCents).toBe(9_000_000);
       expect(lineAmount(result, "20")).toBe(10_500_000);
-      expect(lineAmount(result, "SD")).toBe(3_700_000);
+      expect(lineAmount(result, "SD")).toBe(4_200_000);
     }
   });
 
