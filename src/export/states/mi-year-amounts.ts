@@ -38,26 +38,32 @@ const MI_PERSONAL_EXEMPTION_CENTS: Record<number, number> = { 2022: 500_000, 202
 
 const MI_SPECIAL_EXEMPTION_CENTS: Record<number, number> = { 2022: 290_000, 2023: 310_000, 2024: 330_000, 2025: 340_000, 2026: 350_000 };
 
+const MI_DEPENDENT_FILER_EXEMPTION_CENTS = 150_000;
+
 export function miExemptionAmounts(input: TaxReturnInputDraft): {
   count: number;
   exemptionCents: number;
   blindSpecialCount: number;
   specialCents: number;
+  dependentFilerCents: number;
   allowanceCents: number;
   rateBps: number;
 } {
   const joint = input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse !== true;
-  const count = (joint ? 2 : 1) + (input.federalDependentCredits?.dependents?.length ?? 0);
+  const claimableFilers = (input.primaryClaimable === true ? 1 : 0) + (joint && input.spouseClaimable === true ? 1 : 0);
+  const count = (joint ? 2 : 1) - claimableFilers + (input.federalDependentCredits?.dependents?.length ?? 0);
   const taxYear = input.taxYear ?? 2025;
   const exemptionCents = count * (MI_PERSONAL_EXEMPTION_CENTS[taxYear] ?? MI_PERSONAL_EXEMPTION_CENTS[2025] ?? 580_000);
   const blindSpecialCount = (input.primaryBlind === true ? 1 : 0) + (joint && input.spouseBlind === true ? 1 : 0);
   const specialCents = blindSpecialCount * (MI_SPECIAL_EXEMPTION_CENTS[taxYear] ?? 0);
+  const dependentFilerCents = claimableFilers * MI_DEPENDENT_FILER_EXEMPTION_CENTS;
   return {
     count,
     exemptionCents,
     blindSpecialCount,
     specialCents,
-    allowanceCents: sumSafeCents([exemptionCents, specialCents]),
+    dependentFilerCents,
+    allowanceCents: sumSafeCents([exemptionCents, specialCents, dependentFilerCents]),
     rateBps: taxYear === 2023 ? 40_500 : 42_500,
   };
 }

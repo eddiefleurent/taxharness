@@ -1049,11 +1049,10 @@ export function verifyPlainsMountainStateSpecificRules(): number {
       ...miEitcBase,
       partYearStates: [{ state: "MI", residency: "nonresident", apportionmentRatio: 0.5 }],
     }));
-    const miPyRow = requireFirstStateReturn(calculateReturn({
-      ...miEitcBase,
-      partYearStates: [{ state: "MI", residency: "part_year", apportionmentRatio: 0.5 }],
-    }));
-    assert.equal(miNrRow.refundableCreditsCents ?? 0, 0, `MI nonresident EITC blocked ${mode}`);
+    const miPartYear = { state: "MI", residency: "part_year", apportionmentRatio: 0.5 } as const;
+    const miPyRow = requireFirstStateReturn(calculateReturn({ ...miEitcBase, partYearStates: [miPartYear] }));
+    const creditCents = (row: typeof miNrRow, line: string) => row.lines.find((l) => l.line === line)?.amountCents;
+    assert.equal(creditCents(miNrRow, "28b"), creditCents(miPyRow, "28b"), `MI taxable nonresident gets the full EITC ${mode}`);
     assert.ok((miPyRow.refundableCreditsCents ?? 0) > 0, `MI part-year EITC allowed ${mode}`);
     checks += 2;
 
@@ -1097,7 +1096,8 @@ export function verifyPlainsMountainStateSpecificRules(): number {
       ...paCreditsBase,
       partYearStates: [{ state: "PA", residency: "part_year", apportionmentRatio: 0.5 }],
     }));
-    assert.equal(paNrRow.refundableCreditsCents ?? 0, 0, `PA nonresident CDCC/WPTC excluded ${mode}`);
+    assert.equal(creditCents(paNrRow, "DC"), undefined, `PA nonresident CDCC excluded ${mode}`);
+    assert.equal(creditCents(paNrRow, "WPTC"), creditCents(paPyRow, "WPTC"), `PA taxable nonresident gets the WPTC ${mode}`);
     assert.ok((paPyRow.refundableCreditsCents ?? 0) > 0, `PA part-year CDCC/WPTC applied ${mode}`);
     checks += 2;
   }

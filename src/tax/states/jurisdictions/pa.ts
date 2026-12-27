@@ -1,27 +1,27 @@
 import type { EngineWarning } from "../../core/engine-warning.js";
-import { d, summarizeNecAndMisc, type TaxReturnInput, taxParamsFor } from "../../core/index.js";
+import { computeForm2441RatePercent } from "../../core/form-2441.js";
+import { d, type TaxReturnInput, taxParamsFor } from "../../core/index.js";
+import type { LineMath } from "../../core/line-math.js";
 import { sumSafeCents } from "../../core/money.js";
-import { normalizeBox12Code, type W2 } from "../../core/schemas.js";
 import {
   buildCalculatedStateResult,
   computeFlatTaxCents,
   dependentCount,
   federalObligationCents,
+  isJointSpouseReturn,
   isQss,
   splitRefundableCredits,
   stateLines,
   taxableAfter,
 } from "../brackets.js";
-import { currentYearDispositionGainCents } from "../dispositions.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
-import { structuredScheduleEStateAmounts } from "../schedule-e-structured.js";
-import type { StateModule } from "../types.js";
+import type { PostOstcAdjustmentParams, PostOstcAdjustmentResult, StateFederalContext, StateModule } from "../types.js";
+import { paIncomeClasses } from "./pa-income.js";
 
 const PA_RATE = 30_700;
 
 const PA_RECIPROCAL_STATES = new Set(["IN", "MD", "NJ", "OH", "VA", "WV"]);
-const PA_TAXABLE_BOX12_CODES = new Set(["D", "E", "F", "G", "S"]);
 
 const PA_LOCAL_WARNING: EngineWarning = {
   code: "PA_LOCAL_EIT_NOT_INCLUDED",
@@ -34,14 +34,39 @@ const PA_SP_MFS_WARNING: EngineWarning = {
     "Pennsylvania Schedule SP for married filing separately requires combined marital eligibility income, including your spouse's income and nontaxable income. Verify eligibility before claiming tax forgiveness.",
 };
 
-function paW2CompensationCents(w2: W2): number {
-  if (w2.state.trim().toUpperCase() === "PA" && w2.box16StateWagesCents > 0) {
-    return w2.box16StateWagesCents;
-  }
-  const taxableDeferralsCents = sumSafeCents(
-    (w2.box12 ?? []).filter((entry) => PA_TAXABLE_BOX12_CODES.has(normalizeBox12Code(entry.code))).map((entry) => entry.amountCents),
-  );
-  return sumSafeCents([w2.box1WagesCents, taxableDeferralsCents]);
+const PA_SP_DEPENDENT_WARNING: EngineWarning = {
+  code: "PA_SP_DEPENDENT_CLAIMANT_REVIEW",
+  message:
+    "Pennsylvania Schedule SP lets a filer who is a dependent on another federal return claim tax forgiveness only when that taxpayer also qualifies, so none was applied. Claim it on Schedule SP if the person who claims you qualifies.",
+};
+
+const PA_FROZEN_CARE_CREDIT_YEAR = 2022;
+
+function paCareCreditCents(input: TaxReturnInput, federal: StateFederalContext, math: LineMath): number {
+  const tentativeCents = federal.childAndDependentCareTentativeCreditCents ?? federal.childAndDependentCareCreditCents ?? 0;
+  if (tentativeCents <= 0) return 0;
+  const frozen = taxParamsFor(PA_FROZEN_CARE_CREDIT_YEAR, input.filingStatus, input.qualifyingSurvivingSpouse === true);
+  const frozenRatePercent = computeForm2441RatePercent(federal.agiCents, frozen.federal.form2441[input.filingStatus]);
+  const baseCents =
+    federal.form2441EligibleExpensesCents === undefined
+      ? tentativeCents
+      : math.applyRationalRate(federal.form2441EligibleExpensesCents, BigInt(frozenRatePercent), 100n);
+  return math.applyRationalRate(baseCents, input.taxYear >= 2023 ? 100n : 30n, 100n);
+}
+
+function forgivenessAfterResidentCredit(params: PostOstcAdjustmentParams): PostOstcAdjustmentResult {
+  const { residency, state, statutory, otherStateTaxCreditCents, ostcEligibleTaxCents, math } = params;
+  const source = residency === "part_year" ? statutory : state;
+  const forgivenessLine = source?.lines.find((row) => row.line === "SP");
+  const pct = Number(/\((\d+)%\)/.exec(forgivenessLine?.label ?? "")?.[1] ?? 0);
+  if (!source || !forgivenessLine || pct <= 0 || pct >= 100) return { deltaCents: 0 };
+  const netLiabilityCents = Math.max(0, sumSafeCents([ostcEligibleTaxCents, -otherStateTaxCreditCents]));
+  const forgivenessCents = math.applyRationalRate(netLiabilityCents, BigInt(pct), 100n);
+  const lines = source.lines.map((row) => (row === forgivenessLine ? { ...row, amountCents: forgivenessCents } : row));
+  return {
+    ...(residency === "part_year" ? { statutoryLines: lines } : { lines }),
+    deltaCents: sumSafeCents([forgivenessCents, -forgivenessLine.amountCents]),
+  };
 }
 
 function paScheduleSpPct(input: TaxReturnInput, worldwideCents: number): number {
@@ -62,32 +87,11 @@ const PA_RECIPROCITY_WARNING: EngineWarning = {
 
 export const PA_STATE_MODULE: StateModule<"PA"> = {
   code: "PA",
+  adjustAfterOtherStateCredit: forgivenessAfterResidentCredit,
   calculate: (input, federal, math) => {
-    const compensationCents = input.w2s.length > 0 ? math.line(sumSafeCents(input.w2s.map(paW2CompensationCents))) : federal.wagesCents;
     const muni = stateMuniInterestSummary(input, "PA", math);
-    const taxableInterestCents = math.line(
-      sumSafeCents([...input.form1099Ints.map((form) => form.box1InterestCents), muni.taxableIntCents]),
-    );
-    const dividendCents = taxableAfter(
-      sumSafeCents([federal.ordinaryDividendsCents, muni.taxableDivCents]),
-      math.line(federal.usTreasuryDividendCents),
-    );
-    const imported = summarizeNecAndMisc(
-      input,
-      taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true),
-      math,
-    );
-    const businessCents = Math.max(0, imported.scheduleCNetProfitCents);
-    const gainCents = currentYearDispositionGainCents(input, math);
-    const structuredScheduleE = structuredScheduleEStateAmounts(input, math);
-    const scheduleECents = math.line(
-      sumSafeCents([
-        Math.max(0, sumSafeCents([input.scheduleEOrdinaryIncomeCents, imported.miscScheduleECents])),
-        Math.max(0, sumSafeCents([structuredScheduleE.k1PartnershipCents, structuredScheduleE.k1SCorpCents])),
-        Math.max(0, structuredScheduleE.rentalNetCents),
-      ]),
-    );
-    const otherCents = Math.max(0, imported.otherIncomeCents);
+    const { compensationCents, taxableInterestCents, dividendCents, businessCents, gainCents, scheduleECents, otherCents } =
+      paIncomeClasses(input, federal, muni, math);
     const ptetAddbackCents = ptetAddbackForStateCents(input, "PA", math);
     const grossIncomeCents = sumSafeCents([
       compensationCents,
@@ -99,7 +103,11 @@ export const PA_STATE_MODULE: StateModule<"PA"> = {
       otherCents,
       ptetAddbackCents,
     ]);
-    const taxableIncomeCents = taxableAfter(grossIncomeCents, federal.hsaDeductionCents ?? 0);
+    const hsaDeductionCents = federal.hsaDeductionCents ?? 0;
+    const studentLoanInterestCents = input.taxYear >= 2025 ? (federal.studentLoanInterestDeductionCents ?? 0) : 0;
+    const taxableIncomeCents = taxableAfter(grossIncomeCents, sumSafeCents([hsaDeductionCents, studentLoanInterestCents]));
+    const nonresidentTaxableIncomeCents = taxableAfter(grossIncomeCents, hsaDeductionCents);
+    const otherDeductionsCents = sumSafeCents([grossIncomeCents, -taxableIncomeCents]);
     const taxBeforeCreditsCents = computeFlatTaxCents(taxableIncomeCents, PA_RATE, input.roundingMode);
     const treasuryCents = federalObligationCents(input, federal.usTreasuryDividendCents, math);
     const spEligibilityCents = sumSafeCents([
@@ -109,11 +117,11 @@ export const PA_STATE_MODULE: StateModule<"PA"> = {
       federal.homeSaleExcludedGainCents ?? 0,
       input.form8815?.nontaxableEducationalBenefitsCents ?? 0,
     ]);
-    const spPct = paScheduleSpPct(input, spEligibilityCents);
+    const scheduleSpPct = paScheduleSpPct(input, spEligibilityCents);
+    const dependentClaimant = input.primaryClaimable === true || (isJointSpouseReturn(input) && input.spouseClaimable === true);
+    const spPct = dependentClaimant ? 0 : scheduleSpPct;
     const taxForgivenessCents = spPct > 0 ? math.applyRationalRate(taxBeforeCreditsCents, BigInt(spPct), 100n) : 0;
-    const cdccBaseCents = federal.childAndDependentCareTentativeCreditCents ?? federal.childAndDependentCareCreditCents ?? 0;
-    const cdccRate = input.taxYear >= 2024 ? 100n : 30n;
-    const cdccCents = math.applyRationalRate(cdccBaseCents, cdccRate, 100n);
+    const cdccCents = paCareCreditCents(input, federal, math);
     const wptcCents = input.taxYear >= 2025 ? math.applyRationalRate(federal.earnedIncomeCreditCents ?? 0, 10n, 100n) : 0;
     const { totalTaxCents, refundableCreditsCents, ostcEligibleTaxCents, absorbedRefundableCreditsCents } = splitRefundableCredits(
       Math.max(0, sumSafeCents([taxBeforeCreditsCents, -taxForgivenessCents])),
@@ -128,13 +136,14 @@ export const PA_STATE_MODULE: StateModule<"PA"> = {
       ...(hasReciprocalPartner ? [PA_RECIPROCITY_WARNING] : []),
       ...muni.muniInterestWarnings,
       ...(input.filingStatus === "mfs" && taxForgivenessCents > 0 ? [PA_SP_MFS_WARNING] : []),
+      ...(dependentClaimant && scheduleSpPct > 0 && taxBeforeCreditsCents > 0 ? [PA_SP_DEPENDENT_WARNING] : []),
     ];
     const resident = buildCalculatedStateResult(input, math, {
       code: "PA",
       formName: "PA-40",
       taxableIncomeCents,
       totalTaxCents,
-      ostcEligibleTaxCents,
+      ostcEligibleTaxCents: spPct > 0 && spPct < 100 ? taxBeforeCreditsCents : ostcEligibleTaxCents,
       refundableCreditsCents,
       absorbedRefundableCreditsCents,
       warnings,
@@ -145,31 +154,34 @@ export const PA_STATE_MODULE: StateModule<"PA"> = {
         ["4", "Net business profit", businessCents],
         ["5", "Net gains", gainCents],
         ["6", "Net rents, royalties, and pass-through income", scheduleECents],
-        ["8", "Other taxable income (Form 1099-MISC boxes 3 and 8)", otherCents],
+        ["8", "Other taxable income (gambling winnings less wager costs, Form 1099-MISC boxes 3 and 8)", otherCents],
         ...(ptetAddbackCents > 0
           ? [["PTET-OOS-ADD", "Pennsylvania out-of-state PTET federal deduction add-back", ptetAddbackCents] as const]
           : []),
+        ["9", "Total Pennsylvania taxable income", grossIncomeCents],
+        ...(otherDeductionsCents > 0 ? [["10", "Other deductions (Schedule O)", otherDeductionsCents] as const] : []),
         ["11", "Pennsylvania taxable income", taxableIncomeCents],
+        ...(taxForgivenessCents > 0 ? [["SP", `Schedule SP tax forgiveness (${spPct}%)`, taxForgivenessCents] as const] : []),
         ["12", "Pennsylvania income tax (3.07%)", totalTaxCents],
       ]),
     });
     return {
       ...resident,
       apportionment: {
-        worldwideIncomeCents: () => taxableIncomeCents,
+        worldwideIncomeCents: (entry) => (entry.residency === "nonresident" ? nonresidentTaxableIncomeCents : taxableIncomeCents),
         ratioScale: 10_000n,
         calculate(entry, ratio) {
           const prorate = (amount: number) => math.applyRationalRate(amount, ratio.num, ratio.den);
+          const worldwideTaxableCents = entry.residency === "nonresident" ? nonresidentTaxableIncomeCents : taxableIncomeCents;
           const paTaxableCents =
             entry.apportionmentRatio === undefined && entry.stateSourceIncomeCents !== undefined
               ? Math.max(0, math.line(entry.stateSourceIncomeCents))
-              : prorate(taxableIncomeCents);
+              : prorate(worldwideTaxableCents);
           const paTaxBeforeForgivenessCents = computeFlatTaxCents(paTaxableCents, PA_RATE, input.roundingMode);
-          const spPct = paScheduleSpPct(input, spEligibilityCents);
           const taxForgivenessCents = spPct > 0 ? math.applyRationalRate(paTaxBeforeForgivenessCents, BigInt(spPct), 100n) : 0;
           const paTaxAfterForgivenessCents = Math.max(0, sumSafeCents([paTaxBeforeForgivenessCents, -taxForgivenessCents]));
           const pyCdccCents = entry.residency === "part_year" ? cdccCents : 0;
-          const pyWptcCents = entry.residency === "part_year" ? wptcCents : 0;
+          const pyWptcCents = entry.residency === "part_year" || paTaxableCents > 0 ? wptcCents : 0;
           const {
             totalTaxCents: paTaxCents,
             refundableCreditsCents: paRefundableCreditsCents,
@@ -180,12 +192,13 @@ export const PA_STATE_MODULE: StateModule<"PA"> = {
             formName: "PA-40 (Schedule NRH)",
             taxableIncomeCents: paTaxableCents,
             totalTaxCents: paTaxCents,
-            ostcEligibleTaxCents: paOstcEligibleTaxCents,
+            ostcEligibleTaxCents:
+              entry.residency === "part_year" && spPct > 0 && spPct < 100 ? paTaxBeforeForgivenessCents : paOstcEligibleTaxCents,
             ...(paRefundableCreditsCents > 0 ? { refundableCreditsCents: paRefundableCreditsCents } : {}),
             ...(paAbsorbedRefundableCents > 0 ? { absorbedRefundableCreditsCents: paAbsorbedRefundableCents } : {}),
             paymentLines: { withholding: "13", estimated: "15", refund: "30", owed: "27" },
             lines: stateLines([
-              ["11", "Total Pennsylvania taxable income (all sources)", taxableIncomeCents],
+              ["11", "Total Pennsylvania taxable income (all sources)", worldwideTaxableCents],
               ["NRH", `Pennsylvania-source taxable income (ratio ${(Number(ratio.num) / Number(ratio.den)).toFixed(4)})`, paTaxableCents],
               ["12", "Pennsylvania income tax (3.07%)", paTaxCents],
               ...(taxForgivenessCents > 0 ? [["SP", `Schedule SP tax forgiveness (${spPct}%)`, taxForgivenessCents] as const] : []),

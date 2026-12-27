@@ -95,8 +95,8 @@ function ratio4Trunc(numCents: number, denCents: number): string {
   return `${Math.floor(clamped / 10_000)}.${String(clamped % 10_000).padStart(4, "0")}`;
 }
 
-function ohBusinessAmounts(input: TaxReturnInputDraft, magiCents: number, fullTaxableCents: number) {
-  const split = ohBusinessSplitCents(input, fullTaxableCents);
+function ohBusinessAmounts(input: TaxReturnInputDraft, r: TaxCalculationResult, magiCents: number, fullTaxableCents: number) {
+  const split = ohBusinessSplitCents(input, r, fullTaxableCents);
   return { ...split, ohioAgiCents: Math.max(0, sumSafeCents([magiCents, -split.businessDeductionCents])) };
 }
 
@@ -157,7 +157,7 @@ export function mapOhIt1040FieldsPyNr(
   const F = OH_IT1040_FIELDS;
   const fullTaxable = lineOf(s, "IT 1040 5");
   const totalOhioAgi = lineOf(s, "NRC 15");
-  const biz = ohBusinessAmounts(input, totalOhioAgi, fullTaxable);
+  const biz = ohBusinessAmounts(input, r, totalOhioAgi, fullTaxable);
   const exemptionCents = Math.max(0, sumSafeCents([biz.ohioAgiCents, -fullTaxable]));
   const taxBeforeNrc = lineOf(s, "IT 1040 8c");
   const nrcCredit = Math.max(0, sumSafeCents([taxBeforeNrc, -s.totalTaxCents]));
@@ -199,7 +199,7 @@ export function mapOhItNrcFields(
   const F = OH_ITNRC_FIELDS;
   const total = lineOf(s, "NRC 15");
   const sourceRaw = lineOf(s, "NRC 14");
-  const biz = ohBusinessAmounts(input, total, lineOf(s, "IT 1040 5"));
+  const biz = ohBusinessAmounts(input, r, total, lineOf(s, "IT 1040 5"));
   const line16Dollars = Number(w(biz.ohioAgiCents));
   const sourceDollars =
     total > 0 && line16Dollars > 0 ? Math.min(line16Dollars, Math.round((line16Dollars * Math.max(0, sourceRaw)) / total)) : 0;

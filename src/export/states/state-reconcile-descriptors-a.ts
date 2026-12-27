@@ -28,6 +28,7 @@ import {
   MN_M1_RECONCILE_FIELDS,
   NJ_1040_PART_YEAR_TEXT_CHECKS,
   OH_IT1040_OSTC_FIELDS,
+  PA_40_OSTC_FIELDS,
   std,
   UT_TC40_OSTC_FIELDS,
 } from "./state-reconcile-ostc.js";
@@ -247,16 +248,12 @@ export const STATE_RECONCILE_DESCRIPTORS_A = {
     ],
   },
   pa_40: std({
-    taxable: PA_40_FIELDS.totalTaxable,
+    taxable: PA_40_FIELDS.adjustedTaxable,
     withholding: PA_40_FIELDS.withholding,
     estimated: PA_40_FIELDS.estimatedPayments,
     refund: PA_40_FIELDS.refund,
     owed: PA_40_FIELDS.totalDue,
-    extra: [
-      { field: PA_40_FIELDS.taxLiability, expectedCents: (_i, s) => sumSafeCents([s.totalTaxCents, otherStateCreditCentsOf(s)]) },
-      { field: PA_40_FIELDS.totalPayments, expectedCents: (_i, s) => sumSafeCents([statePaymentsTotal(s), otherStateCreditCentsOf(s)]) },
-      { field: PA_40_FIELDS.residentCredit, expectedCents: (_i, s) => otherStateCreditCentsOf(s) },
-    ],
+    extra: PA_40_OSTC_FIELDS,
     checkboxes: STATE_CHECKBOX_CHECKS.pa_40,
   }),
   oh_it1040: std({
