@@ -69,13 +69,12 @@ export function calculateFederalAdjustedIncome(
     form2555.schedule1Line8dCents,
   ]);
   const earlyWithdrawalPenaltyCents = line(sumSafeCents(input.form1099Ints.map((f) => f.box2EarlyWithdrawalPenaltyCents ?? 0)));
-  const otherAdjustmentsCents = line(input.adjustmentsToIncomeCents);
   const educatorExpenses = calculateEducatorExpenses(input.educatorExpenses, params, math);
   const seRetirement = calculateSeRetirementDeduction(input, params, sources.seEarnings, math);
   const seHealthInsurance = seHealth ?? calculateSeHealthInsuranceDeduction(input, params, sources.seEarnings, seRetirement, math);
   warnings.push(...seBusinessWarnings(input, sources));
   const adjustmentsBeforeStudentLoanCents = sumSafeCents([
-    otherAdjustmentsCents,
+    line(input.adjustmentsToIncomeCents),
     earlyWithdrawalPenaltyCents,
     deductibleHalfSeTaxCents,
     hsa?.deductionCents ?? 0,
@@ -386,7 +385,7 @@ export function calculateFederalAdjustedIncome(
     magiBeforeStudentLoanCents,
     studentLoanInterest,
     earlyWithdrawalPenaltyCents,
-    otherAdjustmentsCents,
+    otherAdjustmentsCents: line(input.adjustmentsToIncomeCents),
     form2106: special.form2106,
     form3903: special.form3903,
     legalFeeAdjustments: special.legalFeeAdjustments,
