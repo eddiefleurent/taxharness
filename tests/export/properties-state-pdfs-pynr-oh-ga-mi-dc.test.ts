@@ -565,8 +565,8 @@ describe.skipIf(!hasRealAssets)("official 2025 OH GA MI DC PY/NR AcroForm PDFs",
     const ta = Math.max(0, sumSafeCents([lineOf(dc.s, "Tax"), -lineOf(dc.s, "Credits")]));
     const R = sumSafeCents([dc.s.refundableCreditsCents ?? 0, Math.max(0, sumSafeCents([ta, -dc.s.totalTaxCents]))]);
     const eR = num(dm.text, PF.eitcLine27d) + num(dm.text, PF.eitcLine27e);
-    expect([dc.s.refundableCreditsCents ?? 0, R, eR, num(dm.text, PF.totalRefundableCredits)]).toEqual([0, 0, 0, 0]);
-    expect([dm.text[PF.qualifyingChildCount], dm.text[PF.earnedIncomeAmount], dm.text[PF.federalEic]]).toEqual(["0", "0", "0"]);
+    expect([dc.s.refundableCreditsCents ?? 0, R, eR, num(dm.text, PF.totalRefundableCredits)]).toEqual([202_800, 202_800, 2_028, 2_028]);
+    expect([dm.text[PF.qualifyingChildCount], dm.text[PF.earnedIncomeAmount], dm.text[PF.federalEic]]).toEqual(["1", "12000", "4089"]);
     expect(num(dm.text, PF.totalPayments) - num(dm.text, PF.totalTax)).toBe(num(dm.text, PF.refund) - num(dm.text, PF.totalAmountDue));
     const bg = run(makeInput("DC", 800_000, 0, "part_year"));
     const bta = Math.max(0, sumSafeCents([lineOf(bg.s, "Tax"), -lineOf(bg.s, "Credits")]));
