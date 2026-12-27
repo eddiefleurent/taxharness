@@ -2,7 +2,6 @@ import { d } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
 import { mulRateHalfUp, sumSafeCents } from "../../core/money.js";
 import type { FilingStatus, TaxReturnInput, TaxYear } from "../../core/schemas.js";
-import { scheduleCProfitForOwner } from "../../core/self-employment.js";
 import { ZERO } from "../apportionment-ratio.js";
 import {
   buildCalculatedStateResult,
@@ -16,9 +15,11 @@ import {
   type TaxScheduleBand,
   taxSchedule,
 } from "../brackets.js";
+import { resolveStateScheduleAComponents } from "../itemized-deductions.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import type { StateFederalContext, StateModule } from "../types.js";
+import { ohBusinessIncomeCents, ohOwnerBusinessIncomeCents } from "./oh-business-income.js";
 
 const FORM_NAME = "Ohio IT 1040";
 
@@ -29,6 +30,8 @@ const BRACKETS: Record<TaxYear, readonly TaxScheduleBand[]> = {
   2025: taxSchedule([26_050, 100_000], [0, 27_500, 31_250], [0, 34_200, 239_432]),
   2026: taxSchedule([26_050], [0, 27_500], [0, 33_200]),
 };
+
+const JOINT_FILING_CREDIT_MAGI_LIMIT: Partial<Record<TaxYear, number>> = { 2025: d(750_000), 2026: d(500_000) };
 
 const BUSINESS_INCOME_CAP: Record<FilingStatus, number> = { single: d(250_000), mfj: d(250_000), hoh: d(250_000), mfs: d(125_000) };
 
@@ -65,13 +68,7 @@ function ohQualifyingIncomeCents(
     owner === "primary"
       ? sumSafeCents([federal.primaryTaxableNonIraPensionCents ?? 0, federal.primaryTaxableIraDistributionCents ?? 0])
       : sumSafeCents([federal.spouseTaxableNonIraPensionCents ?? 0, federal.spouseTaxableIraDistributionCents ?? 0]);
-  const ownerBusinessCents = Math.max(
-    0,
-    sumSafeCents([
-      scheduleCProfitForOwner(input, owner, filerCount(input) === 2),
-      owner === "primary" ? math.line(input.ohioScheduleEBusinessCents ?? 0) : 0,
-    ]),
-  );
+  const ownerBusinessCents = Math.max(0, ohOwnerBusinessIncomeCents(input, federal.farmProfit, owner, math));
   const clampedOwnerBusinessCents = Math.min(ownerBusinessCents, totalBusinessIncomeCents);
   const excessShareCents =
     totalBusinessIncomeCents > 0 && excessBusinessIncomeCents > 0
@@ -88,6 +85,14 @@ function personalExemptionCents(magiCents: number, count: number, year: TaxYear)
   return perExemptionCents * count;
 }
 
+function ohMedicalDeductionCents(input: TaxReturnInput, federal: StateFederalContext, math: LineMath): number {
+  const components = resolveStateScheduleAComponents(input, federal.agiCents, math, federal);
+  if (!components) return 0;
+  const floorCents = math.applyRationalRate(Math.max(0, federal.agiCents), 3n, 40n);
+  const careCents = sumSafeCents([components.grossMedicalCents, -components.ltcAllowedCents, -floorCents]);
+  return sumSafeCents([components.ltcQualifiedEnteredCents, Math.max(0, careCents)]);
+}
+
 export const OH_STATE_MODULE: StateModule<"OH"> = {
   code: "OH",
   calculate: (input, federal, math) => {
@@ -95,19 +100,21 @@ export const OH_STATE_MODULE: StateModule<"OH"> = {
     const ssSubtractionCents = federal.socialSecurityTaxableCents ?? 0;
     const ptetAddbackCents = ptetAddbackForStateCents(input, "OH", math);
     const muni = stateMuniInterestSummary(input, "OH", math);
+    const refundDeductionCents = math.line(federal.taxableStateTaxRefundCents ?? 0);
+    const medicalDeductionCents = ohMedicalDeductionCents(input, federal, math);
     const magiCents = Math.max(
       0,
-      sumSafeCents([federal.agiCents, ptetAddbackCents, muni.outOfStateMuniInterestCents, -treasuryCents, -ssSubtractionCents]),
-    );
-    const scheduleEBusinessCents = math.line(input.ohioScheduleEBusinessCents ?? 0);
-    const businessIncomeCents = Math.max(
-      0,
       sumSafeCents([
-        scheduleCProfitForOwner(input, "primary", filerCount(input) === 2),
-        scheduleCProfitForOwner(input, "spouse", filerCount(input) === 2),
-        scheduleEBusinessCents,
+        federal.agiCents,
+        ptetAddbackCents,
+        muni.outOfStateMuniInterestCents,
+        -treasuryCents,
+        -ssSubtractionCents,
+        -refundDeductionCents,
+        -medicalDeductionCents,
       ]),
     );
+    const businessIncomeCents = ohBusinessIncomeCents(input, federal.farmProfit, math);
     const businessDeductionCents = Math.min(businessIncomeCents, BUSINESS_INCOME_CAP[input.filingStatus]);
     const excessBusinessIncomeCents = sumSafeCents([businessIncomeCents, -businessDeductionCents]);
     const ohioAgiCents = Math.max(0, sumSafeCents([magiCents, -businessDeductionCents]));
@@ -128,10 +135,10 @@ export const OH_STATE_MODULE: StateModule<"OH"> = {
     const ohCdccCents = magiCents < d(20_000) ? fedCdcc : magiCents < d(40_000) ? math.applyRationalRate(fedCdcc, 25n, 100n) : 0;
     const precedingCreditsCents = sumSafeCents([retirementCreditCents, seniorCreditCents, ohCdccCents, exemptionCreditCents]);
     const taxBeforeJointFilingCreditCents = Math.max(0, sumSafeCents([grossTaxCents, -precedingCreditsCents]));
-    const jfcMagiLimitCents = d(input.taxYear >= 2026 ? 500_000 : 750_000);
+    const jfcMagiLimitCents = JOINT_FILING_CREDIT_MAGI_LIMIT[input.taxYear];
     const bothEarn500 =
       filerCount(input) === 2 &&
-      magiCents < jfcMagiLimitCents &&
+      (jfcMagiLimitCents === undefined || magiCents < jfcMagiLimitCents) &&
       ohQualifyingIncomeCents(input, federal, "primary", excessBusinessIncomeCents, businessIncomeCents, math) >= d(500) &&
       ohQualifyingIncomeCents(input, federal, "spouse", excessBusinessIncomeCents, businessIncomeCents, math) >= d(500);
     const jfcPct =
@@ -167,12 +174,20 @@ export const OH_STATE_MODULE: StateModule<"OH"> = {
             ]
           : []),
         { line: "2", label: "US Treasury interest/dividends deduction", amountCents: treasuryCents },
+        ...(refundDeductionCents > 0
+          ? [{ line: "2c", label: "State and local income tax refund deduction", amountCents: refundDeductionCents }]
+          : []),
+        ...(medicalDeductionCents > 0
+          ? [{ line: "2d", label: "Unreimbursed medical and long-term care insurance deduction", amountCents: medicalDeductionCents }]
+          : []),
         ...(businessDeductionCents > 0
           ? [{ line: "2b", label: "Ohio business income deduction (IT BUS)", amountCents: businessDeductionCents }]
           : []),
         { line: "3", label: "Ohio adjusted gross income", amountCents: ohioAgiCents },
         { line: "4", label: "Ohio personal exemption", amountCents: exemptionCents },
         { line: "5", label: "Ohio taxable income", amountCents: taxableIncomeCents },
+        { line: "8c", label: "Ohio income tax before credits", amountCents: grossTaxCents },
+        ...(creditsCents > 0 ? [{ line: "9", label: "Ohio nonrefundable credits", amountCents: creditsCents }] : []),
         { line: "6", label: "Ohio income tax", amountCents: taxCents },
       ],
       stateNamedPaymentLines: { withholding: "12", refund: "15", owed: "14" },
@@ -186,6 +201,15 @@ export const OH_STATE_MODULE: StateModule<"OH"> = {
               },
             ]
           : []),
+        ...((input.scheduleA?.medicalExpensesCents ?? 0) > 0
+          ? [
+              {
+                code: "OH_HEALTH_PREMIUMS_REVIEW" as const,
+                message:
+                  "Ohio deducted qualified long-term care premiums in full and other medical expenses above 7.5% of federal AGI. Health insurance premiums paid after tax for months without employer or Medicare eligibility are deductible in full, so check the Ohio medical expense worksheet if any are included.",
+              },
+            ]
+          : []),
         {
           code: "OH_LOCAL_INCOME_TAX",
           message:
@@ -196,6 +220,7 @@ export const OH_STATE_MODULE: StateModule<"OH"> = {
     });
     return {
       ...resident,
+      ostcIncomeBaseCents: ohioAgiCents,
       apportionment: {
         worldwideIncomeCents: () => magiCents,
         ratioScale: 10_000n,

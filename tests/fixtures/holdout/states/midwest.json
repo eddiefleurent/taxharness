@@ -200,6 +200,31 @@
     "expected": { "mn.taxableIncomeCents": 6250000, "mn.totalTaxCents": 367200, "mn.refundCents": 32800 }
   },
   {
+    "id": "mn-m1-2025-mfj",
+    "sourceCitation": "Minnesota Form M1 Instructions (2025), line 4 married filing jointly standard deduction of $29,900 and line 10 Tax Table row $27,400-$27,500 (tax of $1,469); https://www.revenue.state.mn.us/individual-income-tax-forms-and-instructions",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-27",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "mfj",
+      "state": "MN",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Twin Cities Co",
+          "box1WagesCents": 5735000,
+          "box2FedWithheldCents": 0,
+          "state": "MN",
+          "box16StateWagesCents": 5735000,
+          "box17StateWithheldCents": 150000
+        }
+      ]
+    },
+    "expected": { "mn.taxableIncomeCents": 2745000, "mn.totalTaxCents": 146900, "mn.refundCents": 3100 }
+  },
+  {
     "id": "mo-1040-2025",
     "sourceCitation": "Missouri DOR Form MO-1040 Instructions (2025), Line 13 Federal Tax Deduction and Tax Rate Schedule, pages 10-16; https://dor.mo.gov/forms/",
     "taxYear": 2025,
@@ -328,7 +353,7 @@
   },
   {
     "id": "wi-form1-2024",
-    "sourceCitation": "Wisconsin Form 1 Instructions (2024), Standard Deduction Table, Exemptions, and Tax Computation Worksheet, pages 30–35; https://www.revenue.wi.gov/TaxForms2024/2024-Form1-inst.pdf",
+    "sourceCitation": "Wisconsin Form 1 Instructions (2024), Standard Deduction Table, Exemptions, and Tax Table, pages 30–35; https://www.revenue.wi.gov/TaxForms2024/2024-Form1-inst.pdf",
     "taxYear": 2024,
     "frozenAt": "2026-12-08",
     "input": {
@@ -349,11 +374,11 @@
         }
       ]
     },
-    "expected": { "wi.taxableIncomeCents": 3418200, "wi.totalTaxCents": 142500, "wi.refundCents": 7500 }
+    "expected": { "wi.taxableIncomeCents": 3421200, "wi.totalTaxCents": 142900, "wi.refundCents": 7100 }
   },
   {
     "id": "wi-form1-2025-mfs",
-    "sourceCitation": "Wisconsin DOR Form 1 Instructions (2025), Married Filing Separately Sliding-Scale Standard Deduction and Tax Computation Worksheet, pages 30-36; https://www.revenue.wi.gov/Pages/Form/2025-Individual.aspx",
+    "sourceCitation": "Wisconsin DOR Form 1 Instructions (2025), Married Filing Separately Sliding-Scale Standard Deduction and Tax Table, pages 30-36; https://www.revenue.wi.gov/Pages/Form/2025-Individual.aspx",
     "taxYear": 2025,
     "frozenAt": "2026-12-18",
     "input": {
@@ -374,7 +399,32 @@
         }
       ]
     },
-    "expected": { "wi.taxableIncomeCents": 4461100, "wi.totalTaxCents": 197300, "wi.refundCents": 22700 }
+    "expected": { "wi.taxableIncomeCents": 4466000, "wi.totalTaxCents": 197500, "wi.refundCents": 22500 }
+  },
+  {
+    "id": "wi-form1-2025-mfj",
+    "sourceCitation": "Wisconsin Form 1 Instructions (2025), Tax Table example for Mr. and Mrs. Smith (joint, taxable income of $28,653, tax of $1,084) and Standard Deduction Table; https://www.revenue.wi.gov/TaxForms2025/2025-Form1-inst.pdf",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-27",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "mfj",
+      "state": "WI",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Lakefront Co",
+          "box1WagesCents": 5070500,
+          "box2FedWithheldCents": 0,
+          "state": "WI",
+          "box16StateWagesCents": 5070500,
+          "box17StateWithheldCents": 120000
+        }
+      ]
+    },
+    "expected": { "wi.taxableIncomeCents": 2865300, "wi.totalTaxCents": 108400, "wi.refundCents": 11600 }
   },
   {
     "id": "ia-1040-2023-mfj-retirement",

@@ -56,4 +56,22 @@ const terrSalt = calculateReturn({
 if (terrSalt.federal.scheduleA?.saltMagiCents !== 55_000_000 || terrSalt.federal.scheduleA?.saltLimitCents !== 2_500_000) {
   throw new Error(`Composed territory SALT parity failed: ${JSON.stringify(terrSalt.federal.scheduleA)}`);
 }
+const dcChildless = (earnedIncomeCredit) =>
+  calculateReturn({
+    taxYear: 2025,
+    filingStatus: "single",
+    state: "DC",
+    primaryAge: 30,
+    roundingMode: "wholeDollar",
+    w2s: [{ id: "w", employer: "Synthetic", owner: "primary", box1WagesCents: 2_000_000, box2FedWithheldCents: 0 }],
+    ...(earnedIncomeCredit && { earnedIncomeCredit }),
+  });
+const dcCreditCents = (result) => (result.state.refundableCreditsCents ?? 0) - result.state.totalTaxCents;
+const dcGainCents =
+  dcCreditCents(
+    dcChildless({ qualifyingChildrenCount: 0, meetsAgeAndResidencyRules: true, allRequiredSsnsValidForEmployment: true }),
+  ) - dcCreditCents(dcChildless());
+if (dcGainCents !== 64_900) {
+  throw new Error(`Composed federal earned income handoff to the DC childless credit failed: ${dcGainCents}`);
+}
 console.log(rows.length);

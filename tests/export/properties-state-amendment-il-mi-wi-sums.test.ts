@@ -303,7 +303,7 @@ describe("WI Form 1 Amended line-sum verification", () => {
     const stateReport = report.states.find((item) => item.code === "WI");
     const settlement = stateReport?.settlement;
     if (!stateReport || !settlement) throw new Error("missing WI state settlement");
-    expect(settlement.additionalRefundCents).toBe(70_050);
+    expect(settlement.additionalRefundCents).toBe(70_300);
     const entries = planStateAmendmentEntries({
       code: "WI",
       input: corrected,
@@ -324,11 +324,11 @@ describe("WI Form 1 Amended line-sum verification", () => {
     if (!wiForm1) throw new Error("missing WI Form 1 amended entry");
     const F = WI_FORM1_FIELDS;
     const text = wiForm1.values.text;
-    expect(parseDollars(text, F.totalTax)).toBe(801);
+    expect(parseDollars(text, F.totalTax)).toBe(798);
     expect(parseDollars(text, F.withholding)).toBe(1_001);
     expect(parseDollars(text, F.estimatedPayments)).toBe(500);
     expect(parseDollars(text, F.totalPayments)).toBe(1_501);
-    expect(parseDollars(text, F.refund)).toBe(700);
+    expect(parseDollars(text, F.refund)).toBe(703);
     expect(verifyReconciliation(wiForm1, wiForm1.values)).toBeUndefined();
   });
 
@@ -344,7 +344,7 @@ describe("WI Form 1 Amended line-sum verification", () => {
         previouslyAdjusted: false,
         paidCents: 0,
         overpaymentCents: 0,
-        statePayments: { WI: { paidCents: 100_150, overpaymentCents: 0 } },
+        statePayments: { WI: { paidCents: 100_110, overpaymentCents: 0 } },
         reason: "income",
         confirmed: true,
       },
@@ -403,7 +403,7 @@ describe("WI Form 1 Amended line-sum verification", () => {
     const stateReport = report.states.find((item) => item.code === "WI");
     const settlement = stateReport?.settlement;
     if (!stateReport || !settlement) throw new Error("missing WI state settlement");
-    expect(settlement.additionalOwedCents).toBe(9_551);
+    expect(settlement.additionalOwedCents).toBe(9_502);
     const entries = planStateAmendmentEntries({
       code: "WI",
       input: corrected,

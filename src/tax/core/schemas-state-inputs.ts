@@ -13,6 +13,12 @@ const NyLocalResidencyInputSchema = z.object({
   nycPartYearResident: z.boolean().optional(),
   nycMonthsResident: z.number().int().min(1).max(12).optional(),
   nycPartYearTaxableIncomeCents: NonNegativeCentsSchema.optional(),
+  nycPartYearFederalAgiCents: CentsSchema.optional().describe(
+    "Federal AGI for the New York City resident period: Form IT-360.1 line 18, column B.",
+  ),
+  nycPartYearNyAgiCents: CentsSchema.optional().describe(
+    "New York AGI for the New York City resident period: Form IT-360.1 line 20, column B.",
+  ),
   yonkersPartYearResident: z.boolean().optional(),
   yonkersIncomePercentageBps: z.number().int().min(0).max(10_000).optional(),
   yonkersMonthsResident: z.number().int().min(1).max(12).optional(),
@@ -95,10 +101,29 @@ const NyRealPropertyTaxCreditInputSchema = z.object({
   residenceExemptFromRealPropertyTax: falseBool,
 });
 
+const CaRentersCreditInputSchema = z.object({
+  fullMonthsRented: monthCount.describe(
+    "Full months you paid rent on your California principal residence while a California resident (0-12).",
+  ),
+  rentalExemptFromPropertyTax: falseBool,
+  homeownersExemption: z
+    .enum(["none", "taxpayer", "spouse", "both"])
+    .default("none")
+    .describe("Who received a California homeowner's property tax exemption at any time in the year."),
+  spousesLivedApartAllYear: falseBool,
+  livedWithPersonClaimingYou: falseBool,
+  claimsBothSpousesShare: falseBool.describe(
+    "Married filing separately only: true when the other spouse claims none of the credit, so this return takes the full $120 (R&TC 17053.5(a)(2)).",
+  ),
+});
+
 export const STATE_ADJUSTMENT_INPUT_FIELDS = {
   caScheduleCaAdditionsCents: zeroCents,
   caScheduleCaSubtractionsCents: zeroCents,
   caUseTaxCents: zeroCents,
+  caRentersCredit: CaRentersCreditInputSchema.optional().describe(
+    "California nonrefundable renter's credit qualification answers (Form 540 line 46, Form 540NR line 61; R&TC 17053.5).",
+  ),
   nyLocalResidency: NyLocalResidencyInputSchema.optional().describe(
     "New York City / Yonkers residency and MCTMT zone (zone1 | zone2 | none).",
   ),

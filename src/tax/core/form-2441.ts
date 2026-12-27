@@ -151,7 +151,7 @@ export function evaluateForm2441Benefits(
       )
     : 0;
   const deemedMonthlyCents = qualifyingPersons >= 2 ? cfg.deemedTwo : qualifyingPersons === 1 ? cfg.deemedOne : 0;
-  const primaryMonths = input.dependentCarePrimaryStudentOrDisabledMonths;
+  const primaryMonths = params.includesSpouseWages ? input.dependentCarePrimaryStudentOrDisabledMonths : 0;
   const spouseMonths = params.includesSpouseWages ? input.dependentCareSpouseStudentOrDisabledMonths : 0;
   let primaryEarnedIncomeCents = Math.max(primaryActual, primaryMonths * deemedMonthlyCents);
   let spouseEarnedIncomeCents = Math.max(spouseActual, spouseMonths * deemedMonthlyCents);

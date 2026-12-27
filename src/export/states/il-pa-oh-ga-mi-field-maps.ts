@@ -182,8 +182,16 @@ export function mapIl1040Fields(input: Draft, s: StateRes, r: Calc, residency?: 
     ],
   );
   mapped.checkboxes = il1040Checkboxes(input, residency);
+  const refundSubtractionCents = line(s, "6");
+  if (refundSubtractionCents > 0) {
+    mapped.warnings.push(
+      `IL_REFUND_SUBTRACTION_LINE6: The Illinois income tax refund subtraction of $${w(refundSubtractionCents)} is included in Line 7 of this PDF export; move it to Line 6 before filing.`,
+    );
+  }
   return mapped;
 }
+
+export const paTotalTaxableCentsOf = (s: StateRes): number => stateLineCents(s, "9") ?? s.taxableIncomeCents;
 
 export function mapPa40Fields(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult): FormFieldValues {
   const F = PA_40_FIELDS;
@@ -193,7 +201,7 @@ export function mapPa40Fields(input: TaxReturnInputDraft, s: StateReturnResult, 
     s,
     r,
     {
-      taxable: [F.totalTaxable, F.adjustedTaxable],
+      taxable: F.adjustedTaxable,
       withholding: F.withholding,
       estimated: F.estimatedPayments,
       refund: [F.overpayment, F.refund],
@@ -207,6 +215,7 @@ export function mapPa40Fields(input: TaxReturnInputDraft, s: StateReturnResult, 
       [F.business, w(line(s, "4"))],
       [F.gains, w(line(s, "5"))],
       [F.rents, w(line(s, "6"))],
+      [F.totalTaxable, w(paTotalTaxableCentsOf(s))],
       [F.taxLiability, w(sumSafeCents([s.totalTaxCents, ostcCents]))],
       [F.totalEstimated, w(s.estimatedPaymentsCents)],
       ...(ostcCents > 0 ? ([[F.residentCredit, w(ostcCents)]] as const) : []),
@@ -225,6 +234,12 @@ export function mapPa40Fields(input: TaxReturnInputDraft, s: StateReturnResult, 
   if (line(s, "8") > 0) {
     mapped.warnings.push(
       "PA_OTHER_INCOME_MANUAL_LINE: Pennsylvania other taxable income is included in the Line 9 total on this PDF export but is not entered on a separate PA-40 income line (Lines 7-8 cover estate/trust and gambling income); enter it on the correct line before filing.",
+    );
+  }
+  const otherDeductionsCents = line(s, "10");
+  if (otherDeductionsCents > 0) {
+    mapped.warnings.push(
+      `PA_OTHER_DEDUCTIONS_MANUAL_LINE: Pennsylvania deductions of $${w(otherDeductionsCents)} are subtracted between Lines 9 and 11 of this PDF export; enter them on Line 10 and complete Schedule O before filing.`,
     );
   }
   mapped.checkboxes = pa40Checkboxes(input);
@@ -290,14 +305,20 @@ export function mapGa500Fields(input: TaxReturnInputDraft, s: StateReturnResult,
 
 export function mapMi1040Fields(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult): FormFieldValues {
   const F = MI_1040_FIELDS;
-  const { count, exemptionCents, blindSpecialCount, specialCents, allowanceCents, rateBps } = miExemptionAmounts(input);
+  const { count, exemptionCents, blindSpecialCount, specialCents, dependentFilerCents, allowanceCents, rateBps } =
+    miExemptionAmounts(input);
   const seAddbackCents = line(s, "1a");
   const ptetTotalCents = ptetCreditTotalCentsOf(s);
   const additionsCents = sumSafeCents([seAddbackCents, stateAdditionsCentsOf(s)]);
   const totalIncomeCents = sumSafeCents([r.federal.agiCents, additionsCents]);
   const rawIncomeSubjectCents = sumSafeCents([s.taxableIncomeCents, allowanceCents]);
+  const residentSubtractionCents = stateLineCents(s, "2");
   const incomeSubjectCents =
-    s.taxableIncomeCents === 0 ? Math.min(Math.max(0, totalIncomeCents), rawIncomeSubjectCents) : rawIncomeSubjectCents;
+    s.taxableIncomeCents > 0
+      ? rawIncomeSubjectCents
+      : residentSubtractionCents === undefined
+        ? Math.min(Math.max(0, totalIncomeCents), rawIncomeSubjectCents)
+        : Math.max(0, sumSafeCents([totalIncomeCents, allowanceCents, -residentSubtractionCents]));
   const grossTaxCents = computeFlatTaxCents(s.taxableIncomeCents, rateBps, r.federal.roundingMode);
   const totalRefundableCents = sumSafeCents([grossTaxCents, -s.totalTaxCents, s.refundableCreditsCents ?? 0]);
   const eitcCents = Math.max(0, sumSafeCents([totalRefundableCents, -ptetTotalCents]));
@@ -337,8 +358,13 @@ export function mapMi1040Fields(input: TaxReturnInputDraft, s: StateReturnResult
     [F.jointCheckbox]: input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse !== true,
     [F.separateCheckbox]: input.filingStatus === "mfs",
     [F.residentCheckbox]: true,
-    [F.dependentCheckbox]: input.primaryClaimable === true,
+    [F.dependentCheckbox]: dependentFilerCents > 0,
   };
+  if (dependentFilerCents > 0) {
+    mapped.warnings.push(
+      `MI_DEPENDENT_FILER_EXEMPTION: The $${w(dependentFilerCents)} Michigan exemption for a filer who can be claimed as a dependent is included in Line 15 of this PDF export; enter it on Line 9e before filing.`,
+    );
+  }
   mapped.text[F.specialExemptionCount] = String(blindSpecialCount);
   return mapped;
 }

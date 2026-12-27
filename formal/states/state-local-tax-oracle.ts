@@ -43,7 +43,7 @@ const MD_FLAT_ORACLE_2025: Record<Exclude<MdCounty, "Anne Arundel" | "Frederick"
 };
 
 const MD_FLAT_ORACLE_OVERRIDES: Partial<Record<TaxYear, Partial<Record<MdCounty, number>>>> = {
-  2022: { Allegany: 30_500, Calvert: 30_000, Cecil: 30_000, Dorchester: 32_000, "St. Mary's": 30_000 },
+  2022: { Allegany: 30_500, Calvert: 30_000, Cecil: 30_000, Dorchester: 32_000, "St. Mary's": 31_000, Washington: 30_000 },
   2023: { Calvert: 30_000, Cecil: 28_000, Dorchester: 32_000, "St. Mary's": 30_000 },
   2024: { Calvert: 30_000, Cecil: 27_500, Dorchester: 32_000, "St. Mary's": 30_000 },
   2026: { Allegany: 32_000, Kent: 33_000 },
@@ -236,6 +236,7 @@ function mdOracleLocalTax(
   const large = filingStatus === "mfj" || filingStatus === "hoh";
   if (county === "Anne Arundel") {
     if (taxYear === 2022) return bigRational(taxableCents, 28_100n, 1_000_000n, mode);
+    if (taxYear === 2023) return bigBrackets(taxableCents, [5_000_000], [27_000, 28_100], mode);
     const edges = large ? [7_500_000, 48_000_000] : [5_000_000, 40_000_000];
     const rates = taxYear >= 2025 ? [27_000, 29_400, 32_000] : [27_000, 28_100, 32_000];
     return bigBrackets(taxableCents, edges, rates, mode);
@@ -434,8 +435,7 @@ function nycOracleTaxBeforeCredits(taxableCents: number, status: FilingStatus, m
   const prevEdge = idx === 0 ? 0 : (edges[idx - 1] ?? 0);
   const base = bases[idx] ?? 0;
   const rate = NYC_ORACLE_RATES[idx] ?? 0;
-  const scheduled = base + bigRational(taxableCents - prevEdge, BigInt(rate), 1_000_000n, "cents");
-  return bigLine(scheduled, mode);
+  return base + bigRational(taxableCents - prevEdge, BigInt(rate), 1_000_000n, mode);
 }
 
 function nycOracleHouseholdCredit(status: FilingStatus, fedAgiCents: number, exemptions: number, primaryClaimable = false): number {

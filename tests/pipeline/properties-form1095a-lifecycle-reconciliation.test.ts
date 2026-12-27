@@ -308,13 +308,7 @@ describe("Form 1095-A cross-batch lifecycle reconciliation and Form 8962 re-deri
         sharedPolicyAllocation: true,
         sharedPolicyAllocations: [{ month: 1, taxpayerAllocationBps: 5_000 }],
         alternativeMarriageCalculation: true,
-        alternativeMarriageYear: {
-          marriageMonth: 6,
-          taxpayerPreMarriageMagiCents: 2_000_000,
-          taxpayerPreMarriageFamilySize: 1,
-          spousePreMarriageMagiCents: 2_500_000,
-          spousePreMarriageFamilySize: 1,
-        },
+        alternativeMarriageYear: { marriageMonth: 6, taxpayerPreMarriageFamilySize: 1, spousePreMarriageFamilySize: 1 },
       },
     };
     const merged = mergeDraftBatch(

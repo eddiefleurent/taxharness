@@ -69,7 +69,10 @@ function computeCaScheduleSAmounts(
   const caTaxLiabilityCents = isPartYearOrNr
     ? (stateLineCents(s, "40") ?? sumSafeCents([s.totalTaxCents, ostcCents]))
     : line31 !== undefined
-      ? Math.max(0, sumSafeCents([line31, -(stateLineCents(s, "32") ?? 0), -(stateLineCents(s, "40") ?? 0)]))
+      ? Math.max(
+          0,
+          sumSafeCents([line31, -(stateLineCents(s, "32") ?? 0), -(stateLineCents(s, "40") ?? 0), -(stateLineCents(s, "46") ?? 0)]),
+        )
       : sumSafeCents([s.totalTaxCents, ostcCents]);
   const caAgiCents = isPartYearOrNr
     ? (stateLineCents(s, "32") ?? residency.stateSourceIncomeCents ?? result.federal.agiCents)

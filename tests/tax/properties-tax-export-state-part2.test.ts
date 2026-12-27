@@ -345,9 +345,9 @@ describe("state return properties", () => {
     expect(mnLine4(2025, "mfs", 12_947_500)).toBe(1_465_000);
     expect(mnLine4(2025, "mfs", 16_515_000)).toBe(1_357_975);
     expect(mnLine4(2025, "mfs", 17_515_000)).toBe(1_257_975);
-    expect(mnLine4(2022, "single", 20_605_000)).toBe(1_295_000);
-    expect(mnLine4(2022, "single", 30_605_000)).toBe(995_000);
-    expect(mnLine4(2022, "single", 100_000_000)).toBe(259_000);
+    expect(mnLine4(2022, "single", 20_605_000)).toBe(1_290_000);
+    expect(mnLine4(2022, "single", 30_605_000)).toBe(990_000);
+    expect(mnLine4(2022, "single", 100_000_000)).toBe(258_000);
   });
 
   it("adds back Colorado 2026 overtime against unfloored federal taxable income", () => {

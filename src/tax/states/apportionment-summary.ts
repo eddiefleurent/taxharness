@@ -30,6 +30,7 @@ export interface ApportionmentDraftRow {
   stateIncomeCents: number;
   ostcIncomeBaseCents: number;
   ostcEligibleTaxCents: number;
+  barsOtherStateCredit: boolean;
   ptetCreditEligibleTaxCents?: number;
   absorbedRefundableCreditsCents: number;
   apportionedTaxBeforeCreditsCents: number;
@@ -128,6 +129,7 @@ export function buildApportionmentDraftRow(
     stateIncomeCents: base?.stateIncomeCents ?? taxableIncomeCents,
     ostcIncomeBaseCents,
     ostcEligibleTaxCents,
+    barsOtherStateCredit: (isFull ? base?.barsOtherStateCredit : statutory?.barsOtherStateCredit) === true,
     ...(ptetCreditEligibleTaxCents !== undefined ? { ptetCreditEligibleTaxCents } : {}),
     absorbedRefundableCreditsCents,
     apportionedTaxBeforeCreditsCents,

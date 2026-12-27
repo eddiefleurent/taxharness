@@ -23,6 +23,7 @@ import {
 } from "./state-oracle-math.js";
 import { scPublishedTaxCents, vaPublishedTaxCents, vaZeroTaxThresholdCents } from "./state-thresholds.js";
 import { requireFirstStateReturn } from "./state-oracle-rows.js";
+import { wiPublishedDeductionCents, wiPublishedTaxCents } from "./wi-printed-tables-oracle.js";
 
 export type CoastalInteriorState = "AL" | "CA" | "DC" | "HI" | "ID" | "KY" | "MS" | "NJ" | "NY" | "SC" | "VA" | "WI";
 
@@ -77,48 +78,18 @@ const HI_FOOD_EXCISE_TIERS: readonly (readonly [number, number])[] = [
   [4_000_000, 11_000], [5_000_000, 9_000], [6_000_000, 7_000],
 ];
 
-const WI_EDGES: Record<TaxYear, Record<Exclude<FilingStatus, "hoh">, readonly number[]>> = {
-  2022: { single: [1_276_000, 2_552_000, 28_095_000], mfj: [1_701_000, 3_403_000, 37_460_000], mfs: [851_000, 1_701_000, 18_730_000] },
-  2023: { single: [1_381_000, 2_763_000, 30_417_000], mfj: [1_842_000, 3_684_000, 40_555_000], mfs: [921_000, 1_842_000, 20_278_000] },
-  2024: { single: [1_432_000, 2_864_000, 31_531_000], mfj: [1_909_000, 3_819_000, 42_042_000], mfs: [955_000, 1_909_000, 21_021_000] },
-  2025: { single: [1_468_000, 5_048_000, 32_329_000], mfj: [1_958_000, 6_730_000, 43_106_000], mfs: [979_000, 3_365_000, 21_553_000] },
-  2026: { single: [1_511_000, 5_195_000, 33_272_000], mfj: [2_015_000, 6_926_000, 44_363_000], mfs: [1_008_000, 3_463_000, 22_182_000] },
-};
-const WI_RATES_2022 = [35_400, 46_500, 53_000, 76_500];
-const WI_RATES_AFTER_2022 = [35_000, 44_000, 53_000, 76_500];
-const WI_DED: Record<TaxYear, Record<FilingStatus, readonly [number, number]>> = {
-  2022: { single: [1_179_000, 1_699_000], mfj: [2_182_000, 2_452_000], hoh: [1_523_000, 1_699_000], mfs: [1_037_000, 1_164_000] },
-  2023: { single: [1_276_000, 1_840_000], mfj: [2_362_000, 2_655_000], hoh: [1_648_000, 1_840_000], mfs: [1_122_000, 1_260_000] },
-  2024: { single: [1_323_000, 1_907_000], mfj: [2_449_000, 2_752_000], hoh: [1_709_000, 1_907_000], mfs: [1_163_000, 1_306_000] },
-  2025: { single: [1_356_000, 1_955_000], mfj: [2_511_000, 2_821_000], hoh: [1_752_000, 1_955_000], mfs: [1_193_000, 1_339_000] },
-  2026: { single: [1_396_000, 2_012_000], mfj: [2_584_000, 2_904_000], hoh: [1_803_000, 2_012_000], mfs: [1_228_000, 1_378_000] },
-};
-const WI_PHASEOUT_RATES: Record<FilingStatus, bigint> = { single: 120_000n, mfj: 197_780n, hoh: 225_150n, mfs: 197_780n };
-
-function bigWiPhasedDed(agiCents: number, status: FilingStatus, year: TaxYear): number {
-  const [maxCents, startCents] = WI_DED[year][status];
-  if (agiCents <= startCents) return maxCents;
-  const red = bigRational(agiCents - startCents, WI_PHASEOUT_RATES[status], 1_000_000n, "cents");
-  return Math.max(0, maxCents - red);
-}
-
 function bigWiNprBase(
   line33IncomeCents: number,
   line31IncomeCents: number,
   year: TaxYear,
   status: FilingStatus,
-  mode: RoundingMode,
   isJointSpouse = status === "mfj",
 ): { taxable: number; grossTax: number } {
   const filers = isJointSpouse ? 2 : 1;
   const wiStatus: FilingStatus = status === "mfj" && !isJointSpouse ? "hoh" : status;
-  const rawDed = bigWiPhasedDed(line31IncomeCents, wiStatus, year);
-  const stdDed = bigLine(wiStatus === "hoh" ? Math.max(rawDed, bigWiPhasedDed(line31IncomeCents, "single", year)) : rawDed, mode);
-  const ex = 70_000 * filers;
-  const taxable = Math.max(0, line33IncomeCents - stdDed - ex);
-  const edges = WI_EDGES[year][wiStatus === "hoh" ? "single" : wiStatus];
-  const rates = year === 2022 ? WI_RATES_2022 : WI_RATES_AFTER_2022;
-  const grossTax = bigPerBracket(taxable, edges, rates, mode);
+  const stdDed = wiPublishedDeductionCents(year, wiStatus, line31IncomeCents);
+  const taxable = Math.max(0, line33IncomeCents - stdDed - 70_000 * filers);
+  const grossTax = wiPublishedTaxCents(year, wiStatus, taxable);
   return { taxable, grossTax };
 }
 
@@ -227,12 +198,12 @@ function oracleCoastalInterior(params: {
     const wiIncomeCents = explicitRatio === undefined ? sourceCents : undefined;
     const wiExceedsFed = wiIncomeCents !== undefined && wiIncomeCents > 0 && wiIncomeCents > fedAgi;
     const line33 = wiExceedsFed ? wiIncomeCents : fedAgi;
-    const base = bigWiNprBase(line33, fedAgi, taxYear, filingStatus, mode, isJointSpouse);
+    const base = bigWiNprBase(line33, fedAgi, taxYear, filingStatus, isJointSpouse);
     const effNum = wiExceedsFed ? 1n : rNum;
     const effDen = wiExceedsFed ? 1n : rDen;
     return {
       taxable: bigRational(base.taxable, effNum, effDen, mode),
-      totalTax: bigLine(bigRational(base.grossTax, effNum, effDen, mode), mode),
+      totalTax: bigLine(bigRational(bigLine(base.grossTax, mode), effNum, effDen, mode), mode),
     };
   }
 
@@ -285,10 +256,10 @@ function oracleCoastalInterior(params: {
     const sourcedInc = explicitRatio === undefined && sourceCents !== undefined
       ? Math.max(0, bigLine(sourceCents, mode))
       : bigRational(worldAfterTsy, rNum, rDen, mode);
-    const allDays = taxYear % 4 === 0 ? 366n : 365n;
-    const dNum = residentDays !== undefined ? BigInt(Math.min(Number(allDays), residentDays)) : rNum;
-    const dDen = residentDays !== undefined ? allDays : rDen;
-    const proratedDed = bigRational(DC_STD_DED[taxYear][filingStatus], dNum, dDen, mode);
+    const allDays = taxYear % 4 === 0 ? 366 : 365;
+    const [dNum, dDen] = residentDays === undefined ? [rNum, rDen] : [BigInt(Math.min(allDays, residentDays)), BigInt(allDays)];
+    const dayShare = bigRoundRatio(dNum, dDen, 10_000n);
+    const proratedDed = bigRational(DC_STD_DED[taxYear][filingStatus], dayShare, 10_000n, mode);
     const taxable = bigLine(Math.max(0, sourcedInc - proratedDed), mode);
     const totalTax = bigLine(bigBrackets(taxable, DC_TOPS, DC_RATES, mode), mode);
     return { taxable, totalTax };
@@ -318,11 +289,10 @@ function oracleCoastalInterior(params: {
       return bigLine(vaPublishedTaxCents(taxYear, filingStatus, taxable), mode);
     };
     const vaZeroStatus: FilingStatus = isJointSpouse ? filingStatus : filingStatus === "mfj" ? "single" : filingStatus;
-    const residentVagi = resident.state.lines.find((l) => l.line === "9")?.amountCents;
-    const belowZeroTax = residentVagi !== undefined && residentVagi < vaZeroTaxThresholdCents(vaZeroStatus);
+    const zeroTaxThreshold = vaZeroTaxThresholdCents(vaZeroStatus);
     if (residency === "nonresident") {
       const taxable = bigRational(resTaxable, rNum, rDen, mode);
-      return { taxable, totalTax: vaTaxFor(taxable, belowZeroTax) };
+      return { taxable, totalTax: vaTaxFor(taxable, worldAfterTsy < zeroTaxThreshold) };
     }
     const allDays = taxYear % 4 === 0 ? 366 : 365;
     const resRatioNum = residentDays !== undefined
@@ -331,11 +301,9 @@ function oracleCoastalInterior(params: {
     const sourcedAgi = sourceCents !== undefined ? bigLine(sourceCents, mode) : bigRational(worldAfterTsy, rNum, rDen, mode);
     const stdDed = VA_STD_DED_SINGLE[taxYear] * filers;
     const ex = 93_000 * filers;
-    const taxable = Math.max(
-      0,
-      sourcedAgi - bigRational(stdDed, rNum, rDen, mode) - bigRational(ex, resRatioNum, 1_000n, mode),
-    );
-    return { taxable, totalTax: vaTaxFor(taxable, belowZeroTax) };
+    const proratedEx = sourcedAgi >= worldAfterTsy ? ex : bigRational(ex, resRatioNum, 1_000n, mode);
+    const taxable = Math.max(0, sourcedAgi - bigRational(stdDed, rNum, rDen, mode) - proratedEx);
+    return { taxable, totalTax: vaTaxFor(taxable, Math.max(0, sourcedAgi) < zeroTaxThreshold) };
   }
 
   if (state === "CA") {

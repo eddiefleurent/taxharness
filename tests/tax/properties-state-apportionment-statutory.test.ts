@@ -208,7 +208,7 @@ describe("Great Lakes and Southwest statutory part-year and nonresident apportio
                   ? bigBrackets(fullTaxable, MN_EDGES[taxYear][filingStatus], MN_RATES, "wholeDollar")
                   : bigPerBracket(fullTaxable, MN_EDGES[taxYear][filingStatus], MN_RATES, mode);
           const mnSource = bigApply(worldAfterTsy, r, scale, mode);
-          const belowNrMin = residency === "nonresident" && mnSource < MN_DED[taxYear].single;
+          const belowNrMin = mnSource < MN_DED[taxYear].single;
           const mnTaxable = belowNrMin ? 0 : bigApply(fullTaxable, r, scale, mode);
           const mnRegTax = belowNrMin ? 0 : bigApply(fullRegTax, r, scale, mode);
           const totalNii = Math.max(0, lineInt);

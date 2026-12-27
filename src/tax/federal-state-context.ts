@@ -1,4 +1,5 @@
 import { form8949AdjustmentCents } from "./core/capital-adjustments.js";
+import type { EarnedIncomeCreditResult } from "./core/eic.js";
 import type { limitForm2441Credit } from "./core/form-2441.js";
 import type { Form8958Result } from "./core/index.js";
 import { makeLineMath } from "./core/line-math.js";
@@ -52,7 +53,7 @@ export function assembleFederalStateContext(values: {
   socialSecurityGrossCents: number;
   socialSecurityTaxableCents: number;
   otherIncomeCents: number;
-  earnedIncomeCreditCents: number;
+  earnedIncomeCredit: EarnedIncomeCreditResult | undefined;
   childAndDependentCareCreditCents: number;
   childAndDependentCareTentativeCreditCents?: number;
   underSixCreditBaseCents: number;
@@ -99,7 +100,7 @@ export function assembleFederalStateContext(values: {
     socialSecurityGrossCents,
     socialSecurityTaxableCents,
     otherIncomeCents,
-    earnedIncomeCreditCents,
+    earnedIncomeCredit,
     childAndDependentCareCreditCents,
     childAndDependentCareTentativeCreditCents,
     dependentCredits: { childTaxCreditAndOdcCents, additionalChildTaxCreditCents, schedule8812 },
@@ -249,6 +250,7 @@ export function assembleFederalStateContext(values: {
     spouseCapitalGainLossCents,
     unemploymentCompensationCents: sources.unemploymentCompensationCents,
     taxableStateTaxRefundCents: values.adj.taxableStateTaxRefundCents,
+    farmProfit: sources.scheduleF,
     gamblingWinningsCents: sources.gamblingWinningsTotalCents,
     hsaDeductionCents: hsa?.deductionCents ?? 0,
     primaryHsaDeductionCents: hsa?.primary.deductionCents ?? 0,
@@ -264,6 +266,9 @@ export function assembleFederalStateContext(values: {
       sources.scheduleFNetProfitCents,
       -sources.deductibleHalfSeTaxCents,
     ]),
+    ...(earnedIncomeCredit?.disqualifiedReason === undefined && {
+      eicQualifiedEarnedIncomeCents: earnedIncomeCredit?.effectiveEarnedIncomeCents ?? 0,
+    }),
     investmentIncomeCents: sumSafeCents([
       sources.taxableInterestCents,
       sources.taxExemptInterestCents,
@@ -323,7 +328,7 @@ export function assembleFederalStateContext(values: {
     foreignHousingDeductionCents: section911.schedule1Line24jCents,
     ...(sources.homeSale && { homeSaleExcludedGainCents: sources.homeSale.excludedGainCents }),
     scheduleEOrdinaryIncomeCents,
-    earnedIncomeCreditCents,
+    earnedIncomeCreditCents: earnedIncomeCredit?.creditCents ?? 0,
     childAndDependentCareCreditCents,
     childAndDependentCareTentativeCreditCents: childAndDependentCareTentativeCreditCents ?? form2441?.tentativeCreditCents ?? 0,
     underSixCreditBaseCents: values.underSixCreditBaseCents,

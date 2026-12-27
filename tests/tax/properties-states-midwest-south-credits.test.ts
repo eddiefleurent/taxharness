@@ -488,13 +488,12 @@ describe("Midwest and South state credits, exemptions, and deductions", () => {
         expect(mnNonresident.stateReturns).toHaveLength(1);
         const mnNrRow = mnNonresident.stateReturns?.[0];
         if (!mnNrRow) throw new Error("Missing mnNrRow");
-        expect(mnNrRow.refundableCreditsCents ?? 0).toBe(0);
-        expect(mnNrRow.refundableCreditsCents).toBeUndefined();
-        const mnExpectedBalance = mnNrRow.withholdingCents + mnNrRow.estimatedPaymentsCents - mnNrRow.totalTaxCents;
+        const m1cdRate = 35 - Math.max(0, Math.ceil((wages - d(15_000)) / d(2_000)));
+        expect(mnNrRow.refundableCreditsCents).toBe(d(30) * m1cdRate);
+        const mnExpectedBalance = mnNrRow.withholdingCents + mnNrRow.estimatedPaymentsCents + d(30) * m1cdRate - mnNrRow.totalTaxCents;
         expect(mnNrRow.refundCents - mnNrRow.amountOwedCents).toBe(mnExpectedBalance);
-        expect(mnNonresident.state.refundableCreditsCents).toBeUndefined();
         expect(summarizeMultiStateReturns(mnNonresident.stateReturns!).totalPaymentsCents).toBe(
-          mnNrRow.withholdingCents + mnNrRow.estimatedPaymentsCents,
+          mnNrRow.withholdingCents + mnNrRow.estimatedPaymentsCents + d(30) * m1cdRate,
         );
       },
     });

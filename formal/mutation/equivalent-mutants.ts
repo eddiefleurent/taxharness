@@ -49,7 +49,6 @@ const SCHR = "src/tax/schedule-r.ts";
 const ADDM_ZERO_RATE = "applyRate(1, 0.009) and applyRate(0, 0.009) are both 0 in cents and whole-dollar modes";
 const ABLE_CAP_UNUSED = "capCents is never read when eligibleCents and excessCents are both 0";
 const BIGINT_ZERO_NEG = "for bigint num == 0n, -0n === 0n and safeCentsFromBigInt(0n, true) === 0 === safeCentsFromBigInt(0n, false)";
-const F8962_CONTRIB = "const annual = bps !== null && positive > 0 ? math.applyRationalRate(positive, BigInt(bps), 10_000n) : 0;";
 const F8962_ALT_M = "if (alt && taxpayerAlt && spouseAlt) {";
 const F4952_LTCG = "investmentNetLongTermCents > 0 && investmentCombinedCents > 0 ? Math.min(investmentNetLongTermCents, investmentCombinedCents) : 0;";
 const F8396_RAW = "mortgageInterestPaidCents > 0 && certificateCreditRatePercent > 0 ? applyRationalRate(mortgageInterestPaidCents, num, den * 100n) : 0;";
@@ -302,13 +301,10 @@ export const EQUIVALENT_MUTANT_ENTRIES: Readonly<Record<string, EquivalenceEntry
     mathEntry("when entered == 0, Math.min(0, cap) == 0 and excess == 0 either way"),
   [`${INDC}|calculateSaversCredit|if (entered <= 0) return { eligibleCents: 0, capCents: 0, excessCents: 0 };|0->1#3`]: mathEntry(ABLE_CAP_UNUSED),
   [`${INDC}|calculateSaversCredit|const spouseAble = params.includesSpouseWages ? evaluateAble(input.spouse) : { eligibleCents: 0, capCents: 0, excessCents: 0 };|0->1#2`]: mathEntry(ABLE_CAP_UNUSED),
-  [`${F8962}|contributionForIncome|const positive = Math.max(0, incomeCents);|0->1#1`]:
-    mathEntry("for positive == 1, fplPercent == 0 (< 100, ineligible) and applyRationalRate(1, bps, 10000) == 0"),
-  [`${F8962}|contributionForIncome|const fplPercent = BigInt(positive) > BigInt(fplCents) * 4n ? 401 : Number((BigInt(positive) * 100n) / BigInt(fplCents));|401->402#1`]:
-    mathEntry("applicableFigureBpsFor treats every fplPercent >= 400 identically (null or 850 bps)"),
-  [`${F8962}|contributionForIncome|${F8962_CONTRIB}|>->>=#1`]: mathEntry("when positive == 0, applyRationalRate(0, bps, 10000) == 0 either way"),
-  [`${F8962}|contributionForIncome|${F8962_CONTRIB}|0->1#1`]: mathEntry("when positive == 1, bps <= 996 so applyRationalRate(1, bps, 10000) == 0"),
-  [`${F8962}|contributionForIncome|${F8962_CONTRIB}|0->1#2`]: mathEntry("roundRational(1n, 12n) == 0 in both cents and whole-dollar modes"),
+  [`${F8962}|alternativeContribution|const fplPercent = BigInt(incomeCents) > BigInt(fplCents) * 4n ? 401 : Number((BigInt(incomeCents) * 100n) / BigInt(fplCents));|401->402#1`]:
+    mathEntry("applicableFigureBpsFor treats every fplPercent > 400 identically (null or 850 bps)"),
+  [`${F8962}|alternativeContribution|if (bps === null) return { monthlyContributionCents: 0, eligible: false };|0->1#1`]:
+    mathEntry("periodPtcCents returns 0 for an ineligible spouse before it reads the contribution"),
   [`${F8962}|periodPtcCents|if (!eligible || slcspCents <= 0) {|<=-><#1`]: mathEntry("when slcspCents == 0, Math.max(0, 0 - nonneg) == 0 either way"),
   [`${F8962}|calculateForm8962|const positiveIncomeCents = Math.max(0, householdIncomeCents);|0->1#1`]:
     mathEntry("for positiveIncomeCents == 1, fplPercent == 0 and applyRationalRate(1, bps, 10000) == 0"),

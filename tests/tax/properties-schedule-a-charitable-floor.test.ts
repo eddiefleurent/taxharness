@@ -362,6 +362,6 @@ describe("IRC 170(b)(1)(I) & 170(d)(1)(C) charitable floor before AGI ceilings",
     expect(wi100k70k.invariants).toStrictEqual([]);
     expect(creditLine(wi100k70k)).toBe(creditLine(wi100k605kCap));
     expect(creditLine(wi100k70k)).toBeGreaterThan(0);
-    expect(creditLine(wi100k50k10k)).toBeGreaterThan(creditLine(wi100k50k0));
+    expect(creditLine(wi100k50k10k)).toBe(creditLine(wi100k50k0));
   });
 });

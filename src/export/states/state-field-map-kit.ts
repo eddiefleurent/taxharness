@@ -75,7 +75,8 @@ export const apportionedCentsByRatio = (cents: number, ratio: number): number =>
 export const ptetAddbackCentsOf = (s: StateReturnResult): number =>
   s.ptetAddbackCents ?? sumSafeCents([stateLineCents(s, "PTET-ADD") ?? 0, stateLineCents(s, "PTET-OOS-ADD") ?? 0]);
 export const muniAddbackCentsOf = (s: StateReturnResult): number => stateLineCents(s, "MUNI-ADD") ?? 0;
-export const stateAdditionsCentsOf = (s: StateReturnResult): number => sumSafeCents([ptetAddbackCentsOf(s), muniAddbackCentsOf(s)]);
+export const stateAdditionsCentsOf = (s: StateReturnResult): number =>
+  sumSafeCents([ptetAddbackCentsOf(s), muniAddbackCentsOf(s), stateLineCents(s, "WD-ADD") ?? 0]);
 export const ptetExclusionCentsOf = (s: StateReturnResult): number => s.ptetExclusionCents ?? stateLineCents(s, "PTET-EXCL") ?? 0;
 export const ptetCreditAppliedCentsOf = (s: StateReturnResult): number => s.ptetCreditAppliedCents ?? 0;
 export const ptetCreditRefundableCentsOf = (s: StateReturnResult): number => s.ptetCreditRefundableCents ?? 0;
@@ -235,13 +236,15 @@ export function md502TaxSummary(s: StateReturnResult) {
   const localAfter = hasSplitLines
     ? (stateLineCents(s, "33") ?? s.localTaxCents ?? Math.max(0, sumSafeCents([grossLocal, -totalLocalCredits])))
     : Math.max(0, sumSafeCents([localBeforeOstc, -localOstc]));
-  const totalCredits26 = Math.max(0, sumSafeCents([bracket, surtax, -stateAfter]));
-  const otherCredits24 = Math.max(0, sumSafeCents([totalCredits26, -eitcNonref]));
+  const statePoverty = line("23");
+  const totalCredits26 = Math.max(0, sumSafeCents([bracket, surtax, -stateAfter]), sumSafeCents([eitcNonref, statePoverty]));
+  const otherCredits24 = Math.max(0, sumSafeCents([totalCredits26, -eitcNonref, -statePoverty]));
   const totalTax34 = sumSafeCents([stateAfter, localAfter]);
   return {
     bracket,
     surtax,
     eitcNonref,
+    statePoverty,
     grossLocal,
     localEitc,
     localPoverty,

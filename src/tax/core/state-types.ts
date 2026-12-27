@@ -63,6 +63,11 @@ export interface StateFederalScheduleAContext {
   otherItemizedCents: number;
 }
 
+export interface FarmProfit {
+  owner: "primary" | "spouse";
+  line34NetFarmProfitCents: number;
+}
+
 export interface StateFederalContext {
   primaryAge?: number;
   spouseAge?: number;
@@ -105,6 +110,7 @@ export interface StateFederalContext {
   spouseCapitalGainLossCents?: number;
   unemploymentCompensationCents?: number;
   taxableStateTaxRefundCents?: number;
+  farmProfit?: FarmProfit;
   gamblingWinningsCents?: number;
   hsaDeductionCents?: number;
   primaryHsaDeductionCents?: number;
@@ -117,6 +123,7 @@ export interface StateFederalContext {
   charitableDeductionCents?: number;
   casualtyAndDisasterLossCents?: number;
   eicEarnedIncomeCents?: number;
+  eicQualifiedEarnedIncomeCents?: number;
   investmentIncomeCents?: number;
   tipDeductionCents?: number;
   overtimeDeductionCents?: number;
@@ -225,6 +232,7 @@ export interface StatutoryStateApportionment {
   totalTaxCents: number;
   ostcEligibleTaxCents?: number;
   ostcIncomeBaseCents?: number;
+  barsOtherStateCredit?: boolean;
   ptetCreditEligibleTaxCents?: number;
   absorbedRefundableCreditsCents?: number;
   localTaxCents?: number;
@@ -244,6 +252,7 @@ export interface StateModuleOutput {
   stateIncomeCents?: number;
   ostcEligibleTaxCents?: number;
   ostcIncomeBaseCents?: number;
+  barsOtherStateCredit?: boolean;
   ptetCreditEligibleTaxCents?: number;
   absorbedRefundableCreditsCents?: number;
   appliedCreditsCents?: number;

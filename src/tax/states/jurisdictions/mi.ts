@@ -15,12 +15,22 @@ import {
   taxableAfter,
 } from "../brackets.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
+import { ownStateRefundCents } from "../own-state-refund.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import type { StateFederalContext, StateModule } from "../types.js";
 
 const MI_RATE: Record<TaxYear, number> = { 2022: 42_500, 2023: 40_500, 2024: 42_500, 2025: 42_500, 2026: 42_500 };
 
 const MI_EXEMPTION: Record<TaxYear, number> = { 2022: d(5_000), 2023: d(5_400), 2024: d(5_600), 2025: d(5_800), 2026: d(5_900) };
+
+const MI_DEPENDENT_FILER_EXEMPTION_CENTS = d(1_500);
+
+const MI_SENIOR_INVESTMENT_CAP_SINGLE: Partial<Record<TaxYear, number>> = {
+  2022: d(12_697),
+  2023: d(13_712),
+  2024: d(14_274),
+  2025: d(14_688),
+};
 
 const MI_PENSION_CAP_SINGLE: Record<TaxYear, number> = {
   2022: d(56_961),
@@ -58,7 +68,8 @@ function miSeniorAndPensionDeductionCents(
   input: TaxReturnInput,
   federal: StateFederalContext,
   ssSubtractionCents: number,
-  allowanceCents: number,
+  treasuryCents: number,
+  personalExemptionCents: number,
   math: LineMath,
 ): { deductionCents: number; hasExactAge: boolean } {
   const effectiveAge = miEffectiveAge(input);
@@ -70,7 +81,19 @@ function miSeniorAndPensionDeductionCents(
   const pensionCents = math.line(federal.taxableIraAndPensionCents ?? 0);
   const pensionCapCents = MI_PENSION_CAP_SINGLE[input.taxYear] * (isJoint ? 2 : 1);
   if (birthYear <= 1945) {
-    return { deductionCents: Math.min(pensionCents, pensionCapCents), hasExactAge: true };
+    const pensionDeductionCents = Math.min(pensionCents, pensionCapCents);
+    const investmentIncomeCents = Math.max(
+      0,
+      sumSafeCents([
+        federal.taxableInterestCents,
+        federal.ordinaryDividendsCents,
+        Math.max(0, federal.allowableCapitalGainLossCents ?? 0),
+        -treasuryCents,
+      ]),
+    );
+    const investmentCapCents = (MI_SENIOR_INVESTMENT_CAP_SINGLE[input.taxYear] ?? 0) * (isJoint ? 2 : 1);
+    const investmentDeductionCents = Math.min(investmentIncomeCents, taxableAfter(investmentCapCents, pensionDeductionCents));
+    return { deductionCents: sumSafeCents([pensionDeductionCents, investmentDeductionCents]), hasExactAge: true };
   }
   const pa4Pct = miPa4BirthYearEligible(input.taxYear, birthYear) ? MI_PA4_PHASE_PCT[input.taxYear] : 0;
   const pa4CapCents = pa4Pct > 0 ? math.applyRationalRate(pensionCapCents, BigInt(pa4Pct), 100n) : 0;
@@ -80,7 +103,7 @@ function miSeniorAndPensionDeductionCents(
     return { deductionCents: Math.max(baseStdCents, pa4PensionCents), hasExactAge: true };
   }
   const ssOffsetCents = input.taxYear >= 2026 ? 0 : ssSubtractionCents;
-  const tier3StdCents = effectiveAge >= 67 ? Math.max(0, sumSafeCents([baseStdCents, -allowanceCents, -ssOffsetCents])) : 0;
+  const tier3StdCents = effectiveAge >= 67 ? Math.max(0, sumSafeCents([baseStdCents, -personalExemptionCents, -ssOffsetCents])) : 0;
   return { deductionCents: Math.max(tier3StdCents, pa4PensionCents), hasExactAge: true };
 }
 
@@ -94,6 +117,7 @@ export const MI_STATE_MODULE: StateModule<"MI"> = {
     const seTaxAddbackCents = math.line(federal.deductibleHalfSeTaxCents ?? 0);
     const ptetAddbackCents = ptetAddbackForStateCents(input, "MI", math);
     const muni = stateMuniInterestSummary(input, "MI", math);
+    const refundSubtractionCents = ownStateRefundCents(input, federal, "MI", math);
     const totalBaseCents = Math.max(
       0,
       sumSafeCents([
@@ -104,21 +128,28 @@ export const MI_STATE_MODULE: StateModule<"MI"> = {
         -treasuryCents,
         -ssSubtractionCents,
         -obbbTipsOvertimeCents,
+        -refundSubtractionCents,
       ]),
     );
+    const claimableFilers = Number(!!input.primaryClaimable) + Number(isJointSpouseReturn(input) && !!input.spouseClaimable);
+    const personalExemptionCents = MI_EXEMPTION[input.taxYear] * (exemptionCount(input) - claimableFilers);
     const blindSpecialCount = Number(!!input.primaryBlind) + Number(isJointSpouseReturn(input) && !!input.spouseBlind);
     const allowance = sumSafeCents([
-      MI_EXEMPTION[input.taxYear] * exemptionCount(input),
+      personalExemptionCents,
+      MI_DEPENDENT_FILER_EXEMPTION_CENTS * claimableFilers,
       MI_SPECIAL_EXEMPTION[input.taxYear] * blindSpecialCount,
     ]);
     const { deductionCents: seniorPensionCents, hasExactAge } = miSeniorAndPensionDeductionCents(
       input,
       federal,
       ssSubtractionCents,
-      allowance,
+      treasuryCents,
+      personalExemptionCents,
       math,
     );
-    const subtraction = math.line(sumSafeCents([treasuryCents, ssSubtractionCents, obbbTipsOvertimeCents, seniorPensionCents, allowance]));
+    const subtraction = math.line(
+      sumSafeCents([treasuryCents, ssSubtractionCents, obbbTipsOvertimeCents, refundSubtractionCents, seniorPensionCents, allowance]),
+    );
     const taxableIncomeCents = taxableAfter(
       sumSafeCents([federal.agiCents, seTaxAddbackCents, ptetAddbackCents, muni.outOfStateMuniInterestCents]),
       subtraction,
@@ -162,6 +193,7 @@ export const MI_STATE_MODULE: StateModule<"MI"> = {
         ...(muni.outOfStateMuniInterestCents > 0
           ? [["MUNI-ADD", "Michigan taxable out-of-state municipal bond interest", muni.outOfStateMuniInterestCents] as const]
           : []),
+        ...(refundSubtractionCents > 0 ? [["16", "Michigan income tax refund subtraction", refundSubtractionCents] as const] : []),
         ["2", "Personal exemption and U.S. obligation subtraction", subtraction],
         ["3", "Michigan taxable income", taxableIncomeCents],
         ["4", `Michigan income tax (${(rate / 10_000).toFixed(2)}%)`, totalTaxCents],
@@ -182,7 +214,7 @@ export const MI_STATE_MODULE: StateModule<"MI"> = {
           const proratedSeniorPensionCents = prorate(seniorPensionCents);
           const miTaxableCents = taxableAfter(miSourceCents, sumSafeCents([proratedAllowanceCents, proratedSeniorPensionCents]));
           const miTaxCents = computeFlatTaxCents(miTaxableCents, rate, input.roundingMode);
-          const eligibleForMiEitc = entry.residency === "part_year";
+          const eligibleForMiEitc = entry.residency === "part_year" || miTaxableCents > 0;
           const apportionedEitcCents = eligibleForMiEitc ? eitcCents : 0;
           return {
             formName: "MI-1040 (Schedule NR)",

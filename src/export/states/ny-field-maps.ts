@@ -3,13 +3,8 @@ import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
-import {
-  applyNyIt201LocalFields,
-  applyNyIt203LocalFields,
-  NY_IT201_LOCAL_FIELDS,
-  NY_IT203_LOCAL_FIELDS,
-  nyHandEntryWarnings,
-} from "./ny-local-field-maps.js";
+import { applyNyIt201LocalFields, applyNyIt203LocalFields, NY_IT201_LOCAL_FIELDS, NY_IT203_LOCAL_FIELDS } from "./ny-local-field-maps.js";
+import { applyNyIt201StateLines, applyNyIt203StateLines } from "./ny-state-line-fields.js";
 import { nyIt201Checkboxes, nyIt203Checkboxes, nyUsesItemized } from "./state-checkbox-maps.js";
 import {
   apportionmentRatioOf,
@@ -96,16 +91,13 @@ export function mapNyIt201Fields(input: TaxReturnInputDraft, s: StateReturnResul
   const householdCents = stateLineCents(s, "40") ?? 0;
   const totalNonrefCents = sumSafeCents([householdCents, otherStateCredit]);
   const line44Cents = Math.max(0, sumSafeCents([line39Cents, -totalNonrefCents]));
-  const ostcLines: Array<readonly [string, string]> =
-    otherStateCredit > 0
-      ? [
-          [F.taxBeforeCredits, wholeDollarDigits(line39Cents)],
-          ...(householdCents > 0 ? ([[F.householdCredit, wholeDollarDigits(householdCents)]] as const) : []),
-          [F.residentCredit, wholeDollarDigits(otherStateCredit)],
-          [F.totalNonrefundableCredits, wholeDollarDigits(totalNonrefCents)],
-          [F.taxAfterNonrefundableCredits, wholeDollarDigits(line44Cents)],
-        ]
-      : [];
+  const stateCreditLines: Array<readonly [string, string]> = [
+    [F.taxBeforeCredits, wholeDollarDigits(line39Cents)],
+    ...(householdCents > 0 ? ([[F.householdCredit, wholeDollarDigits(householdCents)]] as const) : []),
+    ...(otherStateCredit > 0 ? ([[F.residentCredit, wholeDollarDigits(otherStateCredit)]] as const) : []),
+    ...(totalNonrefCents > 0 ? ([[F.totalNonrefundableCredits, wholeDollarDigits(totalNonrefCents)]] as const) : []),
+    [F.taxAfterNonrefundableCredits, wholeDollarDigits(line44Cents)],
+  ];
   const muniAddbackCents = Math.max(stateLineCents(s, "20") ?? 0, muniAddbackCentsOf(s));
   const line24Cents = stateLineCents(s, "24");
   const ptetAddbackCents = ptetAddbackCentsOf(s);
@@ -132,7 +124,7 @@ export function mapNyIt201Fields(input: TaxReturnInputDraft, s: StateReturnResul
       ...(otherAdditionsCents > 0 ? ([[F.otherAdditions, wholeDollarDigits(otherAdditionsCents)]] as const) : []),
       [F.totalBeforeSubtractions, wholeDollarDigits(totalBeforeSubtractionsCents)],
       [F.nyAgi, nyAgi],
-      ...ostcLines,
+      ...stateCreditLines,
       [F.totalNysTax, wholeDollarDigits(Math.max(0, sumSafeCents([stateLineCents(s, "46") ?? s.totalTaxCents, -otherStateCredit])))],
       [F.totalPayments, wholeDollarDigits(stateLineCents(s, "76") ?? statePaymentsTotal(s))],
       ...refundableLines,
@@ -147,7 +139,7 @@ export function mapNyIt201Fields(input: TaxReturnInputDraft, s: StateReturnResul
     mapped.text[F.yonkersWithholding] = wholeDollarDigits(yonkersWithholding);
   }
   applyNyIt201LocalFields(s, mapped.text);
-  mapped.warnings.push(...nyHandEntryWarnings(s, "IT-201"));
+  applyNyIt201StateLines(s, mapped.text);
   mapped.checkboxes = nyIt201Checkboxes(input, r.federal.deductionUsed === "itemized", nyUsesItemized(input, s, r));
   const localWithholdingUnsupported = [...s.warnings, ...r.warnings].some((warning) => warning.code === "NY_LOCAL_WITHHOLDING_UNSUPPORTED");
   if (localWithholdingUnsupported) {
@@ -202,7 +194,7 @@ export function mapNyIt203Fields(
     ],
   );
   applyNyIt203LocalFields(s, mapped.text);
-  mapped.warnings.push(...nyHandEntryWarnings(s, "IT-203"));
+  applyNyIt203StateLines(s, mapped.text, Math.max(0, stateOnlyTaxCents));
   mapped.checkboxes = nyIt203Checkboxes(input, nyUsesItemized(input, s, r));
   return mapped;
 }

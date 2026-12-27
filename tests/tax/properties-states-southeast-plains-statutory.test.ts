@@ -583,8 +583,8 @@ describe("Southeast & Plains statutory fixes (GA, KS, KY, NC, OK, VA)", () => {
     expect(cdccCredit(2025, "mfj", d(174_300))).toBeGreaterThan(0);
     expect(cdccCredit(2025, "mfj", d(174_300) + 1)).toBe(0);
     const caps = {
-      single: [d(92_000), d(100_400), d(105_000), d(112_100), d(112_100)],
-      mfj: [d(143_000), d(156_100), d(163_200), d(174_300), d(174_300)],
+      single: [d(92_000), d(103_650), d(109_300), d(112_100), d(112_100)],
+      mfj: [d(143_000), d(161_100), d(169_900), d(174_300), d(174_300)],
     } as const;
     for (const status of ["single", "mfj"] as const) {
       caps[status].forEach((cap, idx) => {

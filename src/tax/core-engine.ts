@@ -258,7 +258,7 @@ export function calculateReturnWithState(
     socialSecurityGrossCents: adj.socialSecurityGrossCents,
     socialSecurityTaxableCents: adj.socialSecurityTaxableCents,
     otherIncomeCents: adj.otherIncomeCents,
-    earnedIncomeCreditCents,
+    earnedIncomeCredit: hc.earnedIncomeCredit,
     childAndDependentCareCreditCents,
     underSixCreditBaseCents: hc.underSixCreditBaseCents,
     dependentCredits,

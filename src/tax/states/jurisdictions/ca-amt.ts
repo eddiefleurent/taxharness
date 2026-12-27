@@ -68,17 +68,20 @@ export function calculateCaAmt(input: CaAmtInput, math: LineMath, taxYear: TaxYe
   return { amtiCents, exemptionCents, tentativeMinimumTaxCents, amtCents, separateFilerAdjustmentCents };
 }
 
-export function applyCaExemptionAndSectionACredits(
+export function applyCaNonrefundableCredits(
   taxBeforeExemptionCreditsCents: number,
   exemptionCreditCents: number,
   tentativeMinimumTaxCents: number,
   caCdccCents: number,
+  rentersCreditCents = 0,
 ) {
   const taxAfterExemptionCreditsCents = Math.max(0, sumSafeCents([taxBeforeExemptionCreditsCents, -exemptionCreditCents]));
   const excessTaxCents = Math.max(0, sumSafeCents([taxAfterExemptionCreditsCents, -tentativeMinimumTaxCents]));
   const allowedCaCdccCents = Math.min(caCdccCents, excessTaxCents);
-  const regularTaxAfterCreditsCents = sumSafeCents([taxAfterExemptionCreditsCents, -allowedCaCdccCents]);
-  return { allowedCaCdccCents, regularTaxAfterCreditsCents };
+  const taxAfterSectionACents = sumSafeCents([taxAfterExemptionCreditsCents, -allowedCaCdccCents]);
+  const allowedRentersCreditCents = Math.min(rentersCreditCents, taxAfterSectionACents);
+  const regularTaxAfterCreditsCents = sumSafeCents([taxAfterSectionACents, -allowedRentersCreditCents]);
+  return { allowedCaCdccCents, allowedRentersCreditCents, regularTaxAfterCreditsCents };
 }
 
 export function caPriorYearAmtCreditWarnings(input: TaxReturnInput): EngineWarning[] {

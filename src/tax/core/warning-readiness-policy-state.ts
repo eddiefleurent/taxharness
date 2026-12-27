@@ -66,6 +66,7 @@ export const STATE_WARNING_READINESS_POLICY = {
       "Confirm loan origination dates and acquisition vs. home-equity balances under California Schedule CA (540) Part II line 8 instructions before filing.",
   },
   CA_PRIOR_YEAR_AMT_CREDIT_NOT_MODELED: ADVISORY,
+  CA_RENTERS_CREDIT_2026_AMOUNT_REVIEW: ADVISORY,
   CT_EITC_FULL_YEAR_ONLY: ADVISORY,
   CT_PART_YEAR_PROP_TAX_NOT_MODELED: ADVISORY,
   CT_PRIOR_YEAR_AMT_CREDIT_NOT_MODELED: ADVISORY,
@@ -218,6 +219,7 @@ export const STATE_WARNING_READINESS_POLICY = {
       "Set at most one of nyLocalResidency.nycFullYearResident or yonkersFullYearResident to true, or use part-year residency if you moved between cities.",
   },
   NY_HOUSEHOLD_CREDIT_DEPENDENT_CHECK: ADVISORY,
+  NY_IT214_PRE_2025_MANUAL: ADVISORY,
   NY_IT214_2026_ESTIMATE: {
     disposition: "blocking",
     manualStep: "Verify the official 2026 New York Form IT-214 real property tax credit tables and thresholds before filing.",
@@ -251,13 +253,10 @@ export const STATE_WARNING_READINESS_POLICY = {
       "Enter nyLocalResidency.nycUnder4CareExpensesCents with the child care expenses attributable to children under age 4 before filing.",
   },
   NY_PENSION_EXCLUSION_AGE_CHECK: ADVISORY,
-  NY_STAR_CREDIT_2026_ESTIMATE: {
-    disposition: "blocking",
-    manualStep:
-      "Confirm with NYS that a STAR credit amount belongs on 2026 Form IT-201-ATT other refundable credits (line 71); tax.ny.gov says STAR credits received are not reported on the return.",
-  },
+  NY_STAR_CREDIT_NOT_ON_RETURN: ADVISORY,
   NY_TUITION_BILLS_REQUIRED: ADVISORY,
   NY_W2_LOCAL_WITHHOLDING_CONFLICT: ADVISORY,
+  OH_HEALTH_PREMIUMS_REVIEW: ADVISORY,
   OH_LOCAL_INCOME_TAX: ADVISORY,
   OH_SCHEDULE_E_REVIEW: ADVISORY,
   OK_FORM_538S_HOUSEHOLD_INCOME_REVIEW: ADVISORY,
@@ -290,6 +289,7 @@ export const STATE_WARNING_READINESS_POLICY = {
   PA_LOCAL_EIT_NOT_INCLUDED: ADVISORY,
   PA_MUNI_BOND_STATE_REVIEW: ADVISORY,
   PA_RECIPROCITY_REVIEW: ADVISORY,
+  PA_SP_DEPENDENT_CLAIMANT_REVIEW: ADVISORY,
   PA_SP_MFS_SPOUSE_INCOME_REVIEW: ADVISORY,
   RI_PENSION_FRA_REVIEW: ADVISORY,
   RI_SOCIAL_SECURITY_FRA_REVIEW: ADVISORY,
@@ -365,8 +365,8 @@ export const STATE_WARNING_READINESS_POLICY = {
   WI_1NPR_SUBTRACTION_SOURCING_REVIEW: ADVISORY,
   WI_CDCC_FULL_YEAR_ONLY: ADVISORY,
   WI_EITC_FULL_YEAR_ONLY: ADVISORY,
-  WI_PART_YEAR_PROP_TAX_NOT_MODELED: ADVISORY,
   WI_PROP_TAX_PRINCIPAL_RESIDENCE_CHECK: ADVISORY,
+  WI_RETIREMENT_EXCLUSION_OTHER_STATE_CREDIT: ADVISORY,
   WI_SECOND_HOME_BOAT_RV_REVIEW: {
     disposition: "blocking",
     reason:

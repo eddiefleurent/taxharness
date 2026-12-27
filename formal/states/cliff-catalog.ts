@@ -18,6 +18,7 @@ import {
   type StateCase,
 } from "./state-thresholds.js";
 import { nyPublishedTaxCents } from "./ny-published-tax.js";
+import { WI_TABLE_AUTHORITY, wiDeductionRowStartsCents, wiPublishedTaxCents } from "./wi-printed-tables-oracle.js";
 import { resolveFormalWorkerCount, runWorkerPool } from "./worker-pool.js";
 export { resolveFormalWorkerCount, runWorkerPool };
 
@@ -55,6 +56,7 @@ interface Scenario {
   minimum?: number;
   maximum?: number;
   recurring?: readonly RecurringSteps[];
+  taxFreeThrough?: number;
   calculate?: Calculate;
 }
 
@@ -366,19 +368,25 @@ export function stateScenarios(row: StateCase, centers: readonly number[] = []):
   if (jurisdiction === "CA") configureCaTaxTable(wageScenario);
   if (jurisdiction === "NY") configureNyTaxTable(wageScenario);
   if (jurisdiction === "NJ") configureNjTaxTable(wageScenario);
-  if (jurisdiction === "MD") configureMdTaxTable(wageScenario);
+  if (jurisdiction === "MD") {
+    configureMdPovertyCredit(wageScenario, joint ? 2 : 1);
+    configureMdTaxTable(wageScenario);
+  }
   if (jurisdiction === "RI") configureRiTaxTable(wageScenario);
   if (jurisdiction === "CT") configureCtTaxTable(wageScenario);
   if (jurisdiction === "AR" && wageScenario.taxYear === 2025) configureArTaxTable(wageScenario);
+  if (jurisdiction === "WI") configureWiTaxTable(wageScenario);
   if (jurisdiction === "MD") {
     add("capital-gain", {}, d(2_000));
     const mdGainScenario = scenarios[scenarios.length - 1];
     if (mdGainScenario === undefined) throw new Error("Missing MD capital-gain scenario");
+    configureMdPovertyCredit(mdGainScenario, joint ? 2 : 1);
     configureMdTaxTable(mdGainScenario);
 
 
-    const seniorLimit = joint ? d(150_000) : d(100_000);
-    const seniorCredit = joint ? d(1_750) : d(1_000);
+    const largeSeniorSchedule = joint || filingStatus === "hoh";
+    const seniorLimit = largeSeniorSchedule ? d(150_000) : d(100_000);
+    const seniorCredit = largeSeniorSchedule ? d(1_750) : d(1_000);
     const mdSeniorLaw = "Md. Code, Tax–General § 10-754 (https://mgaleg.maryland.gov/mgawebsite/Laws/StatuteText?article=gtg&section=10-754)";
     const mdSeniorMin = seniorLimit - d(15_000);
     const mdSeniorMax = seniorLimit + d(20_000);
@@ -425,8 +433,8 @@ export function stateScenarios(row: StateCase, centers: readonly number[] = []):
     const mdCdccStart = joint ? d(50_000) : d(30_000);
     const mdCdccCap = {
       2022: { single: d(92_000), mfj: d(143_000) },
-      2023: { single: d(100_400), mfj: d(156_100) },
-      2024: { single: d(105_000), mfj: d(163_200) },
+      2023: { single: d(103_650), mfj: d(161_100) },
+      2024: { single: d(109_300), mfj: d(169_900) },
       2025: { single: d(112_100), mfj: d(174_300) },
       2026: { single: d(112_100), mfj: d(174_300) },
     }[taxYear][joint ? "mfj" : "single"];
@@ -473,8 +481,10 @@ export function stateScenarios(row: StateCase, centers: readonly number[] = []):
         }
       }
     }
-    const mdCdccStep = joint ? d(3_000) : d(2_000);
-    for (let edge = mdCdccStart + 100; edge <= mdCdccCap; edge += mdCdccStep) {
+    const thousandStepsStart = taxYear === 2024 && !joint ? d(103_001) : Infinity;
+    const nextCdccEdge = (edge: number) =>
+      edge >= thousandStepsStart ? edge + d(1_000) : Math.min(thousandStepsStart, edge + (joint ? d(3_000) : d(2_000)));
+    for (let edge = mdCdccStart + 100; edge <= mdCdccCap; edge = nextCdccEdge(edge)) {
       const drop = netTax(mdCdccAt(edge), "MD") - netTax(mdCdccAt(edge - 1), "MD") - 1;
       if (drop > 0) {
         const stepMax = d(12) + (mdCdccAt(edge).state.taxableIncomeCents < d(100_000) ? 300 : 0);
@@ -837,17 +847,30 @@ function configureMnTaxTable(scenario: Scenario): void {
   const linearMaxTaxable = Math.min(9_990_000, Math.floor((phaseStart - stdDed) / 10_000) * 10_000);
   const statute = "Minnesota Form M1 Instructions Tax Table (< $100,000) (https://www.revenue.state.mn.us/minnesota-income-tax-rates-and-brackets)";
   const rule = "Minnesota $100-band Tax Table step";
+  const workingFamilyTable = taxYear === 2022 && filingStatus !== "mfs";
+  const maxTableDrop = workingFamilyTable ? 1_000 : 800;
   scenario.recurring = [{
     first: stdDed + 10_000,
     last: stdDed + linearMaxTaxable,
     stride: 10_000,
     rule,
     statute,
-    maxDropCents: 800,
-    recoveryWindowCents: 3 * 800 + 100,
-  }];
+    maxDropCents: maxTableDrop,
+    recoveryWindowCents: 3 * maxTableDrop + 100,
+  }, ...(workingFamilyTable ? [{
+    first: filingStatus === "mfj" ? d(15_500) : d(9_300),
+    last: stdDed,
+    stride: 10_000,
+    rule: "Minnesota 2022 working family credit $100-row table phaseout",
+    statute: "Minn. Stat. § 290.0671 (2022) (https://www.revisor.mn.gov/statutes/2022/cite/290.0671)",
+    maxDropCents: 200,
+    recoveryWindowCents: 700,
+  }] : [])];
   const at = cachedCalculator(scenario);
   const extra: Boundary[] = [];
+  if (!scenario.boundaries.some((edge) => edge.income === stdDed + 1)) {
+    extra.push(boundary(scenario, rule, statute, stdDed + 1, 300, "state taxable income", 1));
+  }
   if (linearMaxTaxable < 9_990_000) {
     let low = phaseStart;
     for (let target = linearMaxTaxable + 10_000; target <= 9_990_000; target += 10_000) {
@@ -961,15 +984,41 @@ function configureArTaxTable(scenario: Scenario): void {
   });
 }
 
+const MD_POVERTY_GUIDELINES: Record<TaxYear, readonly [number, number]> = {
+  2022: [13_590, 4_720],
+  2023: [14_580, 5_140],
+  2024: [15_060, 5_380],
+  2025: [15_650, 5_500],
+  2026: [15_960, 5_680],
+};
+
+function configureMdPovertyCredit(scenario: Scenario, persons: number): void {
+  const [first, additional] = MD_POVERTY_GUIDELINES[scenario.taxYear];
+  const guideline = d(first + additional * (persons - 1));
+  if (guideline <= (scenario.minimum ?? 0)) return;
+  scenario.centers = [...(scenario.centers ?? []), guideline];
+  scenario.boundaries = [...scenario.boundaries, boundary(
+    scenario,
+    "Maryland poverty level credit eligibility",
+    "Md. Code, Tax–General § 10-709 (https://mgaleg.maryland.gov/mgawebsite/Laws/StatuteText?article=gtg&section=10-709)",
+    guideline,
+    Math.ceil(guideline / 20),
+  )];
+  scenario.taxFreeThrough = guideline;
+}
+
 function configureMdTaxTable(scenario: Scenario): void {
   const { taxYear, filingStatus } = scenario;
   const statute = "Maryland Tax Table (Form 502 Resident Booklet) (https://www.marylandcomptroller.gov/content/dam/mdcomp/tax/instructions/2024/Resident-Booklet.pdf)";
   const tax = (taxableCents: number) => mdPublishedTaxCents(taxYear, filingStatus, taxableCents);
+  const taxFreeTaxable = scenario.taxFreeThrough === undefined
+    ? 0
+    : cachedCalculator(scenario)(scenario.taxFreeThrough).state.taxableIncomeCents;
   configureRecurringTaxTable(scenario, {
     statute,
     rule: "Maryland tax table band",
     ceilingRule: "Maryland tax table ceiling transition",
-    firstTargetCents: d(150),
+    firstTargetCents: Math.max(d(150), (Math.floor(taxFreeTaxable / d(50)) + 1) * d(50)),
     lastTargetCents: d(99_950),
     strideCents: d(50),
     maxDropCents: 300,
@@ -1153,6 +1202,25 @@ function configureNyTaxTable(scenario: Scenario): void {
     explicitTargetCents: lowTargets,
     tax: (taxableCents) => nyPublishedTaxCents(taxYear, filingStatus, taxableCents),
   });
+}
+
+function configureWiTaxTable(scenario: Scenario): void {
+  const { taxYear, filingStatus } = scenario;
+  const at = cachedCalculator(scenario);
+  const taxableAt = (income: number) => at(income).state.taxableIncomeCents;
+  const incomes = new Set(wiDeductionRowStartsCents(taxYear, filingStatus));
+  let low = scenario.minimum ?? 0;
+  for (const target of [d(20), d(40), ...range(1_000).map((row) => d(100 * (row + 1)))]) {
+    low = crossing(target, taxableAt, low);
+    incomes.add(low);
+  }
+  const bands = [...incomes].flatMap((income) => {
+    const target = taxableAt(income);
+    const increase = wiPublishedTaxCents(taxYear, filingStatus, target) - wiPublishedTaxCents(taxYear, filingStatus, taxableAt(income - 1));
+    if (increase <= 1) return [];
+    return [{ ...boundary(scenario, "Wisconsin tax table band", WI_TABLE_AUTHORITY, income, increase - 1, "state taxable income", target), band: true }];
+  });
+  scenario.boundaries = [...scenario.boundaries, ...bands].sort((a, b) => a.income - b.income);
 }
 
 function configureRiTaxTable(scenario: Scenario): void {

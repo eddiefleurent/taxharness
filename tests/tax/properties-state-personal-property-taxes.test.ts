@@ -43,13 +43,13 @@ describe("State itemized personal property taxes (Schedule A Line 5c)", () => {
     });
   });
 
-  it("caps combined real estate and personal property taxes at federal SALT cap in DC, DE, MD, and MS", () => {
+  it("caps combined real estate and personal property taxes at federal SALT cap in DE, MD, and MS", () => {
     runProperty({
       name: "SALT-capped states cap combined real estate + personal property taxes",
       runs: 40,
       baseSeed: 511,
       generate: (r) => ({
-        state: r.pick(["DC", "DE", "MD", "MS"] as const),
+        state: r.pick(["DE", "MD", "MS"] as const),
         realEstateCents: r.int(500_000, 1_200_000),
         personalPropertyCents: r.int(100_000, 400_000),
       }),

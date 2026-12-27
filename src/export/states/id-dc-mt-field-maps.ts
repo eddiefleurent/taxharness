@@ -232,6 +232,19 @@ export function mapId40Fields(input: TaxReturnInputDraft, s: StateReturnResult, 
   };
 }
 
+export function dcSubtractionParts(r: TaxCalculationResult, totalCents: number) {
+  let rest = Math.max(0, totalCents);
+  const take = (cents: number | undefined): number => {
+    const taken = Math.min(rest, Math.max(0, cents ?? 0));
+    rest = sumSafeCents([rest, -taken]);
+    return taken;
+  };
+  const refund = take(r.federal.taxableStateTaxRefundCents);
+  const socialSecurity = take(r.federal.socialSecurityTaxableCents);
+  const unemployment = take(r.federal.unemploymentCompensationCents);
+  return { refund, socialSecurity, unemployment, rest };
+}
+
 export function mapDcD40Fields(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult): FormFieldValues {
   const F = DC_D40_FIELDS;
   const fedAgi = r.federal.agiCents;
@@ -239,12 +252,15 @@ export function mapDcD40Fields(input: TaxReturnInputDraft, s: StateReturnResult,
   const deduction = lineOf(s, "2");
   const cdcc = lineOf(s, "22");
   const eitc = lineOf(s, "27");
-  const ctc = lineOf(s, "28");
-  const ssCents = r.federal.socialSecurityTaxableCents ?? 0;
   const subtractions15 = Math.max(0, sumSafeCents([fedAgi, -dcAgi]));
-  const otherSubtractions = Math.max(0, sumSafeCents([subtractions15, -ssCents]));
+  const {
+    refund: refund9,
+    socialSecurity: ss10,
+    unemployment: unemployment13,
+    rest: otherSubtractions,
+  } = dcSubtractionParts(r, subtractions15);
   const ostc = otherStateCreditCentsOf(s);
-  const appliedRefundable = Math.max(0, sumSafeCents([eitc, ctc, -(s.refundableCreditsCents ?? 0)]));
+  const appliedRefundable = Math.max(0, sumSafeCents([eitc, -(s.refundableCreditsCents ?? 0)]));
   const grossTax20 = sumSafeCents([s.totalTaxCents, appliedRefundable, cdcc, ostc]);
   const nonCdccNonrefCredits = ostc;
   const totalNonrefCredits23 = sumSafeCents([cdcc, nonCdccNonrefCredits]);
@@ -252,10 +268,9 @@ export function mapDcD40Fields(input: TaxReturnInputDraft, s: StateReturnResult,
   const qualifyingChildren = input.earnedIncomeCredit?.qualifyingChildrenCount ?? 0;
   const eitc27d = qualifyingChildren > 0 ? eitc : 0;
   const eitc27e = qualifyingChildren === 0 ? eitc : 0;
-  const refundableLine29 = ctc;
-  const totalRefundable30 = sumSafeCents([eitc27d, eitc27e, refundableLine29]);
+  const totalRefundable30 = sumSafeCents([eitc27d, eitc27e]);
   const withholding = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]);
-  const totalPayments = sumSafeCents([withholding, s.estimatedPaymentsCents, eitc, ctc]);
+  const totalPayments = sumSafeCents([withholding, s.estimatedPaymentsCents, eitc]);
   const taxDue = Math.max(0, sumSafeCents([taxAfterCredits24, -totalPayments]));
   const overpayment = Math.max(0, sumSafeCents([totalPayments, -taxAfterCredits24]));
   const text: Record<string, string> = pairs([
@@ -264,11 +279,11 @@ export function mapDcD40Fields(input: TaxReturnInputDraft, s: StateReturnResult,
     [F.additionsOther, 0],
     [F.additionsTotal, fedAgi],
     [F.nonresidentIncome, 0],
-    [F.stateRefund, 0],
-    [F.socialSecurity, ssCents],
+    [F.stateRefund, refund9],
+    [F.socialSecurity, ss10],
     [F.franchiseIncome, 0],
     [F.survivorBenefits, 0],
-    [F.unemployment, 0],
+    [F.unemployment, unemployment13],
     [F.otherSubtractions, otherSubtractions],
     [F.subtractionsTotal, subtractions15],
     [F.dcAgi, dcAgi],
@@ -286,7 +301,7 @@ export function mapDcD40Fields(input: TaxReturnInputDraft, s: StateReturnResult,
     [F.eitcLine27d, eitc27d],
     [F.eitcLine27e, eitc27e],
     [F.propertyTaxCredit, 0],
-    [F.refundableCreditsLine29, refundableLine29],
+    [F.refundableCreditsLine29, 0],
     [F.totalRefundableCredits, totalRefundable30],
     [F.withholding, withholding],
     [F.estimatedPayments, s.estimatedPaymentsCents],
@@ -306,11 +321,6 @@ export function mapDcD40Fields(input: TaxReturnInputDraft, s: StateReturnResult,
   if (ostc > 0) {
     warnings.push(
       `DC_SCHEDULE_U_REQUIRED: DC credit for taxes paid to another state of $${w(ostc)} is entered on Form D-40 Line 22 (nonrefundable credits from Schedule U, Part 1a) of this PDF export; complete and attach Schedule U before filing.`,
-    );
-  }
-  if (ctc > 0) {
-    warnings.push(
-      `DC_CTC_LINE29_BUNDLED: The 2026 DC refundable child tax credit of $${w(ctc)} is entered on Line 29 (refundable credits from Schedule U, Part 1b) of the 2025 D-40 PDF export, which has no dedicated CTC line (its printed Line 28 is the property tax credit); Line 30 total refundable credits, Line 36 total payments, and the refund/balance due reconcile to the engine amounts — attach Schedule U showing the CTC before filing.`,
     );
   }
   return { text, checkboxes: {}, radios: dcD40Radios(input, usingItemized), warnings };
