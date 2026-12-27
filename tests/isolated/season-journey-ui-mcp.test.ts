@@ -79,7 +79,15 @@ async function mountWorkspace(over: Partial<WorkspaceProps> = {}, existing?: Win
   return session;
 }
 
+async function closeSessions(): Promise<void> {
+  for (const session of sessions.splice(0)) {
+    await act(async () => session.root.unmount());
+    await session.win.happyDOM.close();
+  }
+}
+
 async function mountResumedDraft(taxInput: TaxReturnInputDraft, answers: Answers, inventory: Inventory = []): Promise<DomSession> {
+  await closeSessions();
   const win = new Window({ url: "http://localhost:5173/" });
   saveDraft(
     {
@@ -236,10 +244,7 @@ function expectUiSummaryMatchesPlan(dom: DomSession, plan: PlanPayload) {
 }
 
 afterEach(async () => {
-  for (const session of sessions.splice(0)) {
-    await act(async () => session.root.unmount());
-    await session.win.happyDOM.close();
-  }
+  await closeSessions();
   vi.unstubAllGlobals();
 });
 
@@ -318,24 +323,23 @@ describe("Filing-season end-to-end journeys across Workbench UI and local MCP", 
 
   it("Journey 2: joint household with missing spouse W-2 blocks premature completion across reload, then reconciles after adding W-2", async () => {
     const employer = "Same Employer Hospital Synthetic";
+    const primaryW2 = {
+      id: "w2-j2-primary",
+      owner: "primary" as const,
+      employer,
+      box1WagesCents: 8_200_000,
+      box2FedWithheldCents: 950_000,
+      box16StateWagesCents: 8_200_000,
+      box17StateWithheldCents: 310_000,
+      state: "NC" as const,
+    };
     const incompleteInput: TaxReturnInputDraft = {
       taxYear: 2025,
       filingStatus: "mfj",
       state: "NC",
       roundingMode: "wholeDollar",
       federalDependentCredits: { dependents: [] },
-      w2s: [
-        {
-          id: "w2-j2-primary",
-          owner: "primary",
-          employer,
-          box1WagesCents: 8_200_000,
-          box2FedWithheldCents: 950_000,
-          box16StateWagesCents: 8_200_000,
-          box17StateWithheldCents: 310_000,
-          state: "",
-        },
-      ],
+      w2s: [{ ...primaryW2, state: "" }],
     };
     const answers: Answers = { states: "no", household: "no", jobs: "1", spouseJobs: "1", banks: "0", other: "no" };
     const inventory: Inventory = [
@@ -357,16 +361,7 @@ describe("Filing-season end-to-end journeys across Workbench UI and local MCP", 
     const completeInput: TaxReturnInputDraft = {
       ...incompleteInput,
       w2s: [
-        {
-          id: "w2-j2-primary",
-          owner: "primary",
-          employer,
-          box1WagesCents: 8_200_000,
-          box2FedWithheldCents: 950_000,
-          box16StateWagesCents: 8_200_000,
-          box17StateWithheldCents: 310_000,
-          state: "NC",
-        },
+        primaryW2,
         {
           id: "w2-j2-spouse",
           owner: "spouse",
