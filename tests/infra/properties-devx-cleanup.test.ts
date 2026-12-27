@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -296,6 +296,7 @@ describe("cleanup-worktrees.sh", () => {
     const sha = git(fx.mainRepo, "rev-parse", "HEAD");
     git(fx.mainRepo, "checkout", "main");
     git(fx.mainRepo, "worktree", "add", wt, branch);
+    const wtReal = realpathSync(wt);
 
     const closedPrs = [
       { headRefName: branch, headRefOid: sha, isCrossRepository: false },
@@ -325,7 +326,7 @@ describe("cleanup-worktrees.sh", () => {
       env: { ...process.env, PATH: `${fx.fakeBin}:${process.env.PATH ?? ""}` },
     });
     expect(res.status, res.stderr).toBe(0);
-    expect(res.stdout).toContain(`removed worktree ${wt} (${branch}: pr-closed)`);
+    expect(res.stdout).toContain(`removed worktree ${wtReal} (${branch}: pr-closed)`);
     expect(res.stdout).toContain(`deleted branch ${branch} (pr-closed)`);
     expect(existsSync(wt)).toBe(false);
     expect(fx.localBranches()).not.toContain(branch);
