@@ -159,6 +159,7 @@ function orItemizedDeductionCents(input: TaxReturnInput, federal: StateFederalCo
     Math.max(0, federal.charitableDeductionCents ?? components.charitableDeductibleCents),
     Math.max(0, components.gamblingLossesCents),
     Math.max(0, components.otherItemizedCents),
+    Math.max(0, components.casualtyAndTheftLossCents ?? 0),
   ]);
 }
 

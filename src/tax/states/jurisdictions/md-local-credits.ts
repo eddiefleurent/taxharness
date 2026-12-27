@@ -183,9 +183,12 @@ export function mdDependentCareSubtractionCents(
   return Math.min(baseCents, d(persons >= 2 ? 6_000 : 3_000));
 }
 
-export function mdTableMidpointCents(taxableIncomeCents: number): number {
+export const MD_RESIDENT_TABLE_CEILING_CENTS = d(100_000);
+export const MD_NONRESIDENT_TABLE_CEILING_CENTS = d(50_000);
+
+export function mdTableMidpointCents(taxableIncomeCents: number, ceilingCents: number): number {
   if (taxableIncomeCents <= 0) return 0;
-  if (taxableIncomeCents >= d(100_000)) return taxableIncomeCents;
+  if (taxableIncomeCents >= ceilingCents) return taxableIncomeCents;
   if (taxableIncomeCents < d(50)) return 0;
   if (taxableIncomeCents < d(75)) return 6_250;
   if (taxableIncomeCents < d(100)) return 8_750;

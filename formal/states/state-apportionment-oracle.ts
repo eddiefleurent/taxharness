@@ -187,10 +187,11 @@ function oracleStatutoryBaseline(params: {
     const fullTaxable = Math.max(0, mdWorldAgi - ded - ex);
     const recent = taxYear >= 2025;
     const edges = large ? MD_JOINT_EDGES : MD_SINGLE_EDGES;
+    const tableEnd = residency === "part_year" ? 10_000_000 : 5_000_000;
     const mdBracketTax = (taxable: number) => {
       const mdTaxInput = taxable <= 0
         ? 0
-        : taxable >= 10_000_000
+        : taxable >= tableEnd
           ? taxable
           : taxable < 5_000
             ? 0
@@ -203,7 +204,7 @@ function oracleStatutoryBaseline(params: {
         mdTaxInput,
         recent ? edges : edges.slice(0, 7),
         recent ? MD_RATES : MD_RATES.slice(0, 8),
-        taxable < 10_000_000 ? "wholeDollar" : mode,
+        taxable < tableEnd ? "wholeDollar" : mode,
       );
     };
     const mdAgi = sourceCents !== undefined ? Math.min(mdWorldAgi, Math.max(0, bigLine(sourceCents, mode))) : bigRational(mdWorldAgi, r, scale, mode);

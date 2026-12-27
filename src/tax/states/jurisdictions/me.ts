@@ -224,7 +224,9 @@ function calculateMe(
         includeOtherItemized: false,
       })
     : 0;
-  const rawAllItemized = itemizableScheduleA(input, federal) ? stateItemizedDeductionCents(input, agiCents, { federal, math }) : 0;
+  const rawAllItemized = itemizableScheduleA(input, federal)
+    ? stateItemizedDeductionCents(input, agiCents, { federal, math, includeCasualtyAndTheftLosses: federal.usedItemizedDeduction === true })
+    : 0;
   const nonMedicalCents = Math.max(0, sumSafeCents([rawAllItemized, -medicalCents]));
   const meItemizedCents = sumSafeCents([medicalCents, Math.min(nonMedicalCents, ME_ITEMIZED_CAP[input.taxYear])]);
   const { deductionCents: baseDeductionCents } = resolveStateDeduction(input, standardCents, meItemizedCents);

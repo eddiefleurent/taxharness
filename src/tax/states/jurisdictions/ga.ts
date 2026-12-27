@@ -70,6 +70,7 @@ function gaItemizedDeductionCents(input: TaxReturnInput, federal: StateFederalCo
     math,
     includeRealEstateTaxes: false,
     includeStateAndLocalTaxes: false,
+    includeCasualtyAndTheftLosses: true,
   });
   const rawSaltCents = sumSafeCents([
     Math.max(0, sch.realEstateTaxesCents ?? 0),

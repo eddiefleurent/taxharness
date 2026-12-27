@@ -310,7 +310,18 @@ export function selectDeductions(
     useItemized && itemizedQbi
       ? itemizedQbi
       : qbiAt(sumSafeCents([agiCents, -(useItemized ? itemizedBeforeSection68Cents : deductionCents), -obbbDeductionsCents]));
-  const stateScheduleA = buildStateScheduleAContext(adjustedScheduleAInput, scheduleA, gamblingWinningsCents, math, ltcContext);
+  const casualtyLossBeforeFloorCents = form4684?.line16RemainingPersonalLossCents ?? 0;
+  const stateScheduleAInput =
+    adjustedScheduleAInput ?? (totalForm4684ItemizedCents > 0 && enteredItemizedCents === 0 ? ScheduleAInputSchema.parse({}) : undefined);
+  const stateScheduleAComponents = buildStateScheduleAContext(stateScheduleAInput, scheduleA, gamblingWinningsCents, math, ltcContext);
+  const stateScheduleA = stateScheduleAComponents && {
+    ...stateScheduleAComponents,
+    ...((totalForm4684ItemizedCents > 0 || casualtyLossBeforeFloorCents > 0) && {
+      qualifiedDisasterLossCents: disaster,
+      casualtyLossBeforeFloorCents,
+      casualtyAndTheftLossCents: totalForm4684ItemizedCents,
+    }),
+  };
   return {
     form4684,
     effectiveQualifiedDisasterLossCents: disaster,

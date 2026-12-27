@@ -200,6 +200,7 @@ export function azDeductionDetails(input: TaxReturnInputDraft, r: TaxCalculation
     math: makeLineMath(parsed.roundingMode),
     medicalFloorPercent: 0,
     mortgageUseBeforeMcc: true,
+    includeCasualtyAndTheftLosses: true,
   });
   const charitableContributions = sumSafeCents([
     Math.max(

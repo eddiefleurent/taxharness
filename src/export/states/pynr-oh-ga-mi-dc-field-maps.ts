@@ -345,7 +345,7 @@ export function mapGa500FieldsPyNr(
     (input.taxYear ?? 2025) >= 2026
       ? sumSafeCents([input.obbbDeductions?.qualifiedTipsCents ?? 0, input.obbbDeductions?.qualifiedOvertimeCents ?? 0])
       : 0;
-  const itemizedGa = r.federal.deductionUsed === "itemized" && Boolean(input.scheduleA);
+  const itemizedGa = r.federal.deductionUsed === "itemized" && Boolean(input.scheduleA ?? r.federal.stateScheduleA);
   const jointGa = input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse !== true;
   const retirementPresentCents =
     (r.federal.taxableIraAndPensionCents ?? 0) > 0 &&

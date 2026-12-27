@@ -128,6 +128,7 @@ export const MS_STATE_MODULE: StateModule<"MS"> = {
           math,
           realEstateTaxCapCents: federalSaltCapCents(input, federal.agiCents, math),
           includeGamblingLosses: false,
+          includeCasualtyAndTheftLosses: true,
         })
       : 0;
     const { deductionCents, usedItemized } = resolveStateDeduction(input, standardDeductionCents, itemizedDeductionCents);

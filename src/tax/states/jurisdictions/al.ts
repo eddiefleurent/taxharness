@@ -186,7 +186,15 @@ export const AL_STATE_MODULE: StateModule<"AL"> = {
     const standardDeductionCents = phasedDeductionCents(agiCents, alStatus);
     const scheduleAComponents = resolveStateScheduleAComponents(input, federal.agiCents, math, federal);
     const alLtcLine26Cents = scheduleAComponents?.ltcQualifiedEnteredCents ?? 0;
+    const casualtyLossCents = sumSafeCents([
+      scheduleAComponents?.qualifiedDisasterLossCents ?? 0,
+      Math.max(
+        0,
+        sumSafeCents([scheduleAComponents?.casualtyLossBeforeFloorCents ?? 0, -math.applyRationalRate(Math.max(0, agiCents), 1n, 10n)]),
+      ),
+    ]);
     const itemizedDeductionCents = sumSafeCents([
+      casualtyLossCents,
       stateFicaDeductionCents(input, math),
       Math.max(0, federal.additionalMedicareTaxCents ?? 0),
       alLtcLine26Cents,

@@ -147,6 +147,7 @@ function okItemizedDeductionCents(input: TaxReturnInput, okAgiCents: number, fed
       Math.max(0, components.otherTaxesCents),
       Math.max(0, components.gamblingLossesCents),
       Math.max(0, components.otherItemizedCents),
+      Math.max(0, components.casualtyAndTheftLossCents ?? 0),
     ]),
   );
   return sumSafeCents([medicalAndCharityCents, cappedNonCharitableNonMedicalCents]);

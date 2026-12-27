@@ -155,6 +155,7 @@ function mapAzPyNrFields(
     math: makeLineMath(parsed.roundingMode),
     medicalFloorPercent: 0,
     mortgageUseBeforeMcc: true,
+    includeCasualtyAndTheftLosses: true,
   });
   const usingItemized = azItemized > sumSafeCents([basicStd, charitablePotential]);
   const charitableForm = usingItemized

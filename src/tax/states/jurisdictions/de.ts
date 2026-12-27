@@ -245,6 +245,7 @@ function calculateDe(input: TaxReturnInput, federal: StateFederalContext, math: 
           federal,
           math,
           realEstateTaxCapCents: federalSaltCapCents(input, federal.agiCents, math),
+          includeCasualtyAndTheftLosses: true,
         }),
         deVolunteerMileageAddOnCents,
       ])

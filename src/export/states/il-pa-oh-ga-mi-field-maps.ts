@@ -259,7 +259,7 @@ export function mapGa500Fields(input: TaxReturnInputDraft, s: StateReturnResult,
         : input.filingStatus === "hoh" || input.qualifyingSurvivingSpouse === true
           ? "D"
           : "A";
-  const itemized = r.federal.deductionUsed === "itemized" && Boolean(input.scheduleA);
+  const itemized = r.federal.deductionUsed === "itemized" && Boolean(input.scheduleA ?? r.federal.stateScheduleA);
   const treasuryCents = treasuryObligationCentsOf(input);
   const ssCents = r.federal.socialSecurityTaxableCents ?? 0;
   const ptetExclCents = ptetExclusionCentsOf(s);

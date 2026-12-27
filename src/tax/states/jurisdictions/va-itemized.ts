@@ -34,7 +34,7 @@ export function virginiaItemizedDeductionCents(input: TaxReturnInput, federal: S
   const charityCents = line(
     federal.charitableDeductionCents ?? sumSafeCents([components.charitableCashCents, components.charitableNonCashCents]),
   );
-  const casualtyCents = line(federal.casualtyAndDisasterLossCents ?? input.qualifiedDisasterLossCents ?? 0);
+  const casualtyCents = components.casualtyAndTheftLossCents ?? 0;
   const gamblingCents = components.gamblingLossesCents;
   const otherCents = components.otherItemizedCents;
   const totalLine17Cents = sumSafeCents([

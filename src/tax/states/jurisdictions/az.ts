@@ -79,6 +79,7 @@ export const AZ_STATE_MODULE: StateModule<"AZ"> = {
       math,
       medicalFloorPercent: 0,
       mortgageUseBeforeMcc: true,
+      includeCasualtyAndTheftLosses: true,
     });
     const components = resolveStateScheduleAComponents(input, federal.agiCents, math, federal);
     const charitableCashCents = Math.max(
