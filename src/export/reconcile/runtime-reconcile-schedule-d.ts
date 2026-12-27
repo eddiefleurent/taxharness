@@ -3,6 +3,7 @@ import type { TaxCalculationResult } from "../../tax/engine.js";
 import { scheduleDRateGainReviewNeeded } from "../../tax/index.js";
 import { printedScheduleD } from "../federal/capital-form-amounts.js";
 import { SCHEDULE_D_FIELDS } from "../federal/f1040sd-fields.js";
+import { form4952Triggered } from "../federal/f4952-fields.js";
 import type { FormFieldValues } from "../field-format.js";
 import { checkEqual, type ExportReconciliationIssue, readFieldCents, roundCents } from "./runtime-reconcile-shared.js";
 
@@ -59,11 +60,20 @@ export function reconcileScheduleDFields(
   checkAmount(F.line18Rate28Gain, bothGains && rate28 > 0 ? rate28 : 0);
   checkAmount(F.line19Unrecaptured1250Gain, bothGains && gain1250 > 0 ? gain1250 : 0);
   const rateGainReview = scheduleDRateGainReviewNeeded(federal, input);
+  const hasForm4952 = form4952Triggered(input, result);
+  const homeSale = federal.individualBreaks?.homeSale;
+  const hasActualRateGain =
+    rate28 > 0 ||
+    gain1250 > 0 ||
+    Boolean(homeSale && !homeSale.isShortTerm && homeSale.taxableSection1250GainCents > 0) ||
+    (federal.form6252?.recognizedUnrecaptured1250GainCents ?? 0) > 0 ||
+    (federal.form8824?.recognizedUnrecaptured1250GainCents ?? 0) > 0;
   const hasQualDiv = federal.qualifiedDividendsCents > 0;
   const checkboxExpectations: Array<[string, boolean]> = [
     [F.line17BothGainsYes, bothGains],
     [F.line17BothGainsNo, !bothGains],
-    [F.line20ZeroCollectiblesYes, bothGains && !rateGainReview],
+    [F.line20ZeroCollectiblesYes, bothGains && !rateGainReview && !hasForm4952],
+    [F.line20ZeroCollectiblesNo, bothGains && (hasForm4952 || hasActualRateGain)],
     [F.line22QualDivYes, !bothGains && hasQualDiv],
     [F.line22QualDivNo, !bothGains && !hasQualDiv],
   ];

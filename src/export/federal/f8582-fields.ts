@@ -136,7 +136,7 @@ function summarizeForm8582(input: TaxReturnInput, result: TaxCalculationResult):
   const applied = applyScheduleEDepreciation(input, federal.form4562, miscRentsCents);
   const passiveInput = applied.passiveInput;
   const props = passiveInput.scheduleEProperties ?? [];
-  const k1s = input.k1s ?? [];
+  const k1s = params.includesSpouseWages ? (input.k1s ?? []) : (input.k1s ?? []).filter((k1) => k1.owner !== "spouse");
   const oilGasWorking = (federal.oilGasBreaks?.properties ?? []).filter(
     (p) => p.source === "standalone" && p.isWorkingInterest && !p.nonpassiveWorkingInterest,
   );

@@ -276,6 +276,7 @@ export {
   replacementPeriodYearsFor,
 } from "./involuntary-conversion.js";
 export { evaluateIrc1341, IRC_1341_THRESHOLD_CENTS, type Irc1341Result } from "./irc-1341.js";
+export { k1PtpIncomeCents } from "./k1-qbi.js";
 export { k1SeEarnings } from "./k1-self-employment.js";
 export { calculateNolCarryforward, type NolCarryforwardResult } from "./nol-carryforward.js";
 export { form1040DeductionLines, nonItemizerCharitableDeductionCents, scheduleOneADeductionsCents } from "./obbb-deductions.js";
