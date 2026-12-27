@@ -1,10 +1,10 @@
-import { isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../tax/core/index.js";
+import { isPrimaryAtLeastAge, isSpouseAtLeastAge, makeLineMath } from "../../tax/core/index.js";
 import { mulRateHalfUp, sumSafeCents } from "../../tax/core/money.js";
 import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import type { StateReturnResult } from "../../tax/states/client.js";
+import { azDeductionOutcome, type StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues, RadioFieldValue } from "../field-format.js";
-import { azDeductionDetails } from "./co-az-md-in-field-maps.js";
+import { parseExportInput } from "../parse-export-input.js";
 import { apportionedCentsByRatio, apportionmentRatioOf, stateLineCents, wholeDollarDigits } from "./state-field-map-kit.js";
 import { az140NrRadios, az140PyRadios } from "./state-radio-maps.js";
 
@@ -83,6 +83,28 @@ export const AZ_140NR_FIELDS = {
   refund86: "86",
   amountOwed87: "87",
 } as const;
+
+export function azDeductionDetails(input: TaxReturnInputDraft, r: TaxCalculationResult) {
+  const parsed = parseExportInput(input);
+  const outcome = azDeductionOutcome(
+    parsed,
+    {
+      agiCents: r.federal.agiCents,
+      scheduleA: r.federal.stateScheduleA,
+      casualtyAndDisasterLossCents: sumSafeCents([
+        r.federal.form4684?.scheduleALine15CasualtyLossCents ?? 0,
+        r.federal.form4684?.netQualifiedDisasterLossCents || (parsed.qualifiedDisasterLossCents ?? 0),
+      ]),
+    },
+    makeLineMath(parsed.roundingMode),
+  );
+  return {
+    basicStd: outcome.basicStandardCents,
+    azItemized: outcome.itemizedCents,
+    charitablePotential: outcome.charitableIncreaseCents,
+    usingItemized: outcome.usedItemized,
+  };
+}
 
 interface AzPyNrSpec {
   afterCapitalGain: string;

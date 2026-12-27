@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CO_DR0104_FIELDS, mapCoDr0104Fields } from "../../../src/export/states/co-az-md-in-field-maps.js";
+import { CO_DR0104PN_FIELDS, mapCoDr0104PnFields } from "../../../src/export/states/pynr-pa-co-or-field-maps.js";
+import { expectDefined } from "../../../src/tax/core/index.js";
 import type { TaxReturnInputDraft, TaxYear } from "../../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../../src/tax/engine.js";
 import { runProperty } from "../../helpers/property-harness.js";
@@ -110,17 +112,19 @@ describe("DR 0104PN line 34 and DR 0104CR line 31: percentages carry four decima
         source: rng.int(1_000, 1_000_000),
       }),
       check: ({ taxYear, wages, refunded, source }) => {
-        const row = calculateReturn(
-          draft(taxYear, wages, {
-            ...refund(refunded),
-            partYearStates: [{ state: "CO", residency: "nonresident", stateSourceIncomeCents: cents(source) }],
-          }),
-        ).stateReturns?.[0];
+        const input = draft(taxYear, wages, {
+          ...refund(refunded),
+          partYearStates: [{ state: "CO", residency: "nonresident", stateSourceIncomeCents: cents(source) }],
+        });
+        const result = calculateReturn(input);
+        const row = expectDefined(result.stateReturns?.[0]);
         expect(line(row, "PN 32")).toBe(wages);
         expect(line(row, "PN 33")).toBe(source);
         const millionths = (BigInt(source) * 2_000_000n + BigInt(wages)) / BigInt(2 * wages);
         const tax = BigInt(line(row, "PN 35"));
         expect(line(row, "PN 36")).toBe(Number((tax * millionths * 2n + 1_000_000n) / 2_000_000n));
+        const printed = mapCoDr0104PnFields(input, row, result, input.partYearStates?.[0]).text[CO_DR0104PN_FIELDS.ratio];
+        expect(printed).toBe((Number(millionths) / 10_000).toFixed(4));
       },
     });
   });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { azDeductionDetails } from "../../../src/export/states/co-az-md-in-field-maps.js";
+import { azDeductionDetails } from "../../../src/export/states/az-pynr-field-maps.js";
+import { AZ_140_FIELDS, mapAz140Fields } from "../../../src/export/states/co-az-md-in-field-maps.js";
 import type { FilingStatus, TaxReturnInputDraft, TaxYear } from "../../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../../src/tax/engine.js";
 import { runProperty } from "../../helpers/property-harness.js";
@@ -123,6 +124,33 @@ describe("A.R.S. 43-1022(23): long-term care premiums are subtracted when the fi
   it("subtracts a $3,000 premium from Arizona income", () => {
     expect(taxable(draft(2025, "single", 70_000, premiums(3_000)))).toBe(70_000 - 15_750 - 3_000);
     expect(taxable(draft(2022, "mfj", 70_000, premiums(3_000)))).toBe(70_000 - 25_900 - 3_000);
+  });
+
+  it("keeps the premium out of the U.S. obligations line of the Form 140 PDF and names line 36", () => {
+    runProperty({
+      name: "AZ_FORM_140_LINES_29_AND_36",
+      runs: 40,
+      baseSeed: 0x140_0036,
+      generate: (rng) => ({
+        taxYear: rng.pick([2022, 2023, 2024, 2025] as const),
+        premium: rng.int(1, 4_000),
+        treasury: rng.int(0, 5_000),
+      }),
+      check: ({ taxYear, premium, treasury }) => {
+        const input = draft(taxYear, "single", 70_000, {
+          ...premiums(premium),
+          form1099Ints: [
+            { id: "i", payer: "Synthetic Bank", owner: "primary", box1InterestCents: 0, box3UsTreasuryInterestCents: cents(treasury) },
+          ],
+        });
+        const result = calculateReturn(input);
+        const mapped = mapAz140Fields(input, result.state, result);
+        expect(Number(mapped.text[AZ_140_FIELDS.usObligations])).toBe(treasury);
+        expect(Number(mapped.text[AZ_140_FIELDS.afterSubtractions])).toBe(70_000);
+        expect(Number(mapped.text[AZ_140_FIELDS.beforeExemptions])).toBe(70_000 - premium);
+        expect(mapped.warnings.filter((warning) => warning.includes(`other subtractions of $${premium} `))).toHaveLength(1);
+      },
+    });
   });
 
   it("gives the premium once: as a subtraction, or inside itemized medical costs", () => {
