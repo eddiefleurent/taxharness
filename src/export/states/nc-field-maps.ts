@@ -8,7 +8,6 @@ import {
   formatRatio4,
   isoDateToMmDdYy,
   mapStandard,
-  ptetExclusionCentsOf,
   stateLineCents,
   wholeDollarDigits,
 } from "./state-field-map-kit.js";
@@ -57,7 +56,7 @@ export function mapNcD400Fields(
   const extra: Array<readonly [string, string]> =
     residency && residency.residency !== "full_year" ? [[F.partYearRatio, formatRatio4(apportionmentRatioOf(s, residency), true)]] : [];
   const line7Cents = stateLineCents(s, "7") ?? 0;
-  const line9Cents = stateLineCents(s, "9") ?? ptetExclusionCentsOf(s);
+  const line9Cents = stateLineCents(s, "9") ?? 0;
   if (line7Cents > 0 || line9Cents > 0) {
     if (line7Cents > 0) extra.push([F.additions, wholeDollarDigits(line7Cents)]);
     extra.push([F.line8Subtotal, wholeDollarDigits(sumSafeCents([r.federal.agiCents, line7Cents]))]);
@@ -97,7 +96,7 @@ export function mapNcSchedulePnFields(
   const ssTaxableCents = r.federal.socialSecurityTaxableCents ?? 0;
   const allIncomeCents = Math.max(
     0,
-    sumSafeCents([r.federal.agiCents, stateLineCents(s, "7") ?? 0, -(stateLineCents(s, "9") ?? 0), -ssTaxableCents]),
+    sumSafeCents([r.federal.totalIncomeCents, stateLineCents(s, "7") ?? 0, -(stateLineCents(s, "9") ?? 0)]),
   );
   const ncIncomeCents = residency?.stateSourceIncomeCents ?? Math.round(allIncomeCents * ratio);
   const text: Record<string, string> = {

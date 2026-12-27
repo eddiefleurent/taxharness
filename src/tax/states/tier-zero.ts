@@ -12,6 +12,7 @@ export function emptyNcD400(): NcD400Result {
     federalAgiCents: 0,
     ncAdditionsCents: 0,
     usTreasuryDeductionCents: 0,
+    ncAgiDeductionsCents: 0,
     ncChildDeductionPerChildCents: 0,
     ncChildDeductionCents: 0,
     ncStandardDeductionCents: 0,

@@ -4,7 +4,9 @@ import { d, FILING_STATUS_LABELS, mapTaxYears } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
 import { sumSafeCents } from "../../core/money.js";
 import type { FilingStatus, TaxReturnInput, TaxYear } from "../../core/schemas.js";
+import type { StateReturnLine } from "../../core/state-types.js";
 import {
+  federalSaltCapCents,
   form1099StateWithholdingCents,
   isMfsMandatoryItemized,
   resolveStateDeduction,
@@ -13,11 +15,12 @@ import {
 } from "../brackets.js";
 import { stateEstimatedPaymentsForState } from "../estimated-payments.js";
 import { muniInterestWarnings, stateMuniInterestSummary } from "../muni-interest.js";
-import { ptetExclusionForStateCents } from "../ptet-settlement.js";
 import { stateName } from "../registry.js";
 import { w2StateAmounts } from "../state-withholding.js";
 import type { StateFederalContext, StateModule, StateReturnResult } from "../types.js";
 import { crossStateW2Warnings } from "../warnings.js";
+import { governmentRetirementWarnings } from "./nc-sc-retirement.js";
+import { ncBonusDepreciationWarnings, ncScheduleSDeductionLines, ncScheduleSDeductionsCents } from "./nc-schedule-s.js";
 
 export interface NcChildDeductionBracket {
   upToAgiCents: number | null;
@@ -114,8 +117,7 @@ export function calculateNcD400(input: TaxReturnInput, n: StateFederalContext, m
   const muni = stateMuniInterestSummary(input, "NC", math);
   const ncAdditionsCents = line(sumSafeCents([input.ncScheduleSAdditionsCents, muni.outOfStateMuniInterestCents]));
   const usTreasuryDeductionCents = line(sumSafeCents([n.usTreasuryInterestCents, n.usTreasuryDividendCents]));
-  const ssDeductionCents = line(n.socialSecurityTaxableCents ?? 0);
-  const ptetExclusionCents = ptetExclusionForStateCents(input, "NC", math);
+  const ncAgiDeductionsCents = ncScheduleSDeductionsCents(input, n, math);
   const ncItemizedCents = input.scheduleA
     ? line(
         stateItemizedDeductionCents(input, n.agiCents, {
@@ -125,7 +127,8 @@ export function calculateNcD400(input: TaxReturnInput, n: StateFederalContext, m
           mortgageAndPropertyCapCents: NC_MORTGAGE_PROPERTY_CAP_CENTS[input.filingStatus],
           includeInvestmentInterest: false,
           includeOtherTaxes: false,
-          includeGamblingLosses: false,
+          realEstateTaxCapCents: federalSaltCapCents(input, n.agiCents, math),
+          includeGamblingLosses: input.taxYear >= 2025,
           includeOtherItemized: false,
         }),
       )
@@ -139,25 +142,8 @@ export function calculateNcD400(input: TaxReturnInput, n: StateFederalContext, m
   const childDeductionPerChildCents =
     childDeductionCount > 0 ? ncChildDeductionPerChildCents(input.taxYear, input.filingStatus, n.agiCents) : 0;
   const ncChildDeductionCents = line(childDeductionPerChildCents * childDeductionCount);
-  const ncTotalDeductionsCents = sumSafeCents([
-    usTreasuryDeductionCents,
-    ssDeductionCents,
-    ptetExclusionCents,
-    ncChildDeductionCents,
-    ncDeductionCents,
-  ]);
-  const ncTaxableIncomeCents = Math.max(
-    0,
-    sumSafeCents([
-      n.agiCents,
-      ncAdditionsCents,
-      -usTreasuryDeductionCents,
-      -ssDeductionCents,
-      -ptetExclusionCents,
-      -ncChildDeductionCents,
-      -ncDeductionCents,
-    ]),
-  );
+  const ncTotalDeductionsCents = sumSafeCents([ncAgiDeductionsCents, ncChildDeductionCents, ncDeductionCents]);
+  const ncTaxableIncomeCents = Math.max(0, sumSafeCents([n.agiCents, ncAdditionsCents, -ncTotalDeductionsCents]));
   const ncTaxCents = applyRate(ncTaxableIncomeCents, params.flatRate);
   const ncUseTaxCents = line(input.ncUseTaxCents);
   const withheldCents = ncWithheldCents(input, math);
@@ -176,6 +162,7 @@ export function calculateNcD400(input: TaxReturnInput, n: StateFederalContext, m
     federalAgiCents: n.agiCents,
     ncAdditionsCents,
     usTreasuryDeductionCents,
+    ncAgiDeductionsCents,
     ncChildDeductionPerChildCents: childDeductionPerChildCents,
     ncChildDeductionCents,
     ncStandardDeductionCents,
@@ -195,26 +182,50 @@ export function calculateNcD400(input: TaxReturnInput, n: StateFederalContext, m
 
 export const NC_FORM_NAME = "NC D-400";
 
-export function ncStateResult(input: TaxReturnInput, nc: NcD400Result, ssDeductionCents = 0, ptetExclusionCents = 0): StateReturnResult {
-  const statusLabel = FILING_STATUS_LABELS[input.filingStatus];
+function ncDeductionPart(input: TaxReturnInput, nc: NcD400Result): { deductionCents: number; label: string } {
+  const deductionCents = sumSafeCents([nc.ncTotalDeductionsCents, -nc.ncAgiDeductionsCents, -nc.ncChildDeductionCents]);
+  const usedItemized = isMfsMandatoryItemized(input) || deductionCents > nc.ncStandardDeductionCents;
+  return {
+    deductionCents,
+    label: usedItemized ? "NC itemized deductions" : `NC standard deduction (${FILING_STATUS_LABELS[input.filingStatus]})`,
+  };
+}
+
+function ncIncomeLines(input: TaxReturnInput, nc: NcD400Result, scheduleSLines: readonly StateReturnLine[]): StateReturnLine[] {
+  const { deductionCents, label } = ncDeductionPart(input, nc);
+  return [
+    { line: "6", label: "Federal AGI", amountCents: nc.federalAgiCents },
+    ...(nc.ncAdditionsCents > 0
+      ? [
+          { line: "7", label: "Additions to federal AGI (Schedule S Part A)", amountCents: nc.ncAdditionsCents },
+          { line: "8", label: "Add lines 6 and 7", amountCents: sumSafeCents([nc.federalAgiCents, nc.ncAdditionsCents]) },
+        ]
+      : []),
+    ...scheduleSLines.filter((row) => row.line !== "S18" || scheduleSLines.length > 1),
+    { line: "9", label: "Deductions from federal AGI (Schedule S Part B)", amountCents: nc.ncAgiDeductionsCents },
+    { line: "10b", label: "NC child deduction", amountCents: nc.ncChildDeductionCents },
+    { line: "11", label, amountCents: deductionCents },
+    { line: "12a", label: "Add lines 9, 10b, and 11", amountCents: nc.ncTotalDeductionsCents },
+  ];
+}
+
+function ncStateResult(
+  input: TaxReturnInput,
+  nc: NcD400Result,
+  scheduleSLines: readonly StateReturnLine[],
+  reviewWarnings: readonly EngineWarning[],
+): StateReturnResult {
   const preElectionBalanceCents = sumSafeCents([nc.ncTotalPaymentsCents, -nc.ncTaxCents, -nc.ncUseTaxCents]);
   const refund = preElectionBalanceCents >= 0;
   const totalAllocationsCents = sumSafeCents([nc.ncApplyToEstimatedTaxCents, nc.ncVoluntaryContributionsCents]);
   const hasOverpaymentAllocations = refund && totalAllocationsCents > 0;
   const paymentsAdjustmentCents = sumSafeCents([-nc.ncUseTaxCents, -nc.ncApplyToEstimatedTaxCents, -nc.ncVoluntaryContributionsCents]);
-  const ncDeductionCents = sumSafeCents([
-    nc.ncTotalDeductionsCents,
-    -nc.usTreasuryDeductionCents,
-    -ssDeductionCents,
-    -ptetExclusionCents,
-    -nc.ncChildDeductionCents,
-  ]);
-  const usedItemized = isMfsMandatoryItemized(input) || ncDeductionCents > nc.ncStandardDeductionCents;
   const ncMortgageCents = resolveStateScheduleAComponents(input, nc.federalAgiCents)?.mortgageInterestCents ?? 0;
   const mfsMortgageAndPropertyCents = sumSafeCents([Math.max(0, ncMortgageCents), Math.max(0, input.scheduleA?.realEstateTaxesCents ?? 0)]);
   const warnings: EngineWarning[] = [
     ...crossStateW2Warnings(input),
     ...muniInterestWarnings(input, "NC"),
+    ...reviewWarnings,
     ...(input.filingStatus === "mfs" && mfsMortgageAndPropertyCents > NC_MORTGAGE_PROPERTY_CAP_CENTS.mfs
       ? [
           {
@@ -238,27 +249,7 @@ export function ncStateResult(input: TaxReturnInput, nc: NcD400Result, ssDeducti
     refundCents: refund ? nc.refundOrOwedCents : 0,
     amountOwedCents: refund ? 0 : -preElectionBalanceCents,
     lines: [
-      { line: "6", label: "Federal AGI", amountCents: nc.federalAgiCents },
-      ...(nc.ncAdditionsCents > 0
-        ? [
-            { line: "7", label: "Additions to federal AGI (Schedule S Part A)", amountCents: nc.ncAdditionsCents },
-            { line: "8", label: "Add lines 6 and 7", amountCents: sumSafeCents([nc.federalAgiCents, nc.ncAdditionsCents]) },
-          ]
-        : []),
-      { line: "9", label: "US Treasury interest/dividends deduction", amountCents: nc.usTreasuryDeductionCents },
-      ...(ssDeductionCents > 0
-        ? [{ line: "9s", label: "NC Social Security deduction (Sch S Line 19)", amountCents: ssDeductionCents }]
-        : []),
-      ...(ptetExclusionCents > 0
-        ? [{ line: "PTET-EXCL", label: "North Carolina PTET pass-through income exclusion (Sch S)", amountCents: ptetExclusionCents }]
-        : []),
-      { line: "10b", label: "NC child deduction", amountCents: nc.ncChildDeductionCents },
-      {
-        line: "11",
-        label: usedItemized ? "NC itemized deductions" : `NC standard deduction (${statusLabel})`,
-        amountCents: ncDeductionCents,
-      },
-      { line: "12a", label: "Add lines 9, 10b, and 11", amountCents: nc.ncTotalDeductionsCents },
+      ...ncIncomeLines(input, nc, scheduleSLines),
       { line: "14", label: "NC taxable income", amountCents: nc.ncTaxableIncomeCents },
       { line: "15", label: `NC income tax (${(nc.ncTaxRate * 100).toFixed(2)}%)`, amountCents: nc.ncTaxCents },
       ...(nc.ncUseTaxCents > 0 ? [{ line: "18", label: "NC consumer use tax", amountCents: nc.ncUseTaxCents }] : []),
@@ -287,25 +278,13 @@ export const NC_STATE_MODULE: StateModule<"NC"> = {
   code: "NC",
   calculate: (input, federal, math) => {
     const nc = calculateNcD400(input, federal, math);
-    const ssDeductionCents = math.line(federal.socialSecurityTaxableCents ?? 0);
-    const ptetExclusionCents = ptetExclusionForStateCents(input, "NC", math);
-    const state = ncStateResult(input, nc, ssDeductionCents, ptetExclusionCents);
-    const worldwideIncomeCents = sumSafeCents([
-      federal.agiCents,
-      nc.ncAdditionsCents,
-      -nc.usTreasuryDeductionCents,
-      -ssDeductionCents,
-      -ptetExclusionCents,
+    const scheduleSLines = ncScheduleSDeductionLines(input, federal, math);
+    const state = ncStateResult(input, nc, scheduleSLines, [
+      ...ncBonusDepreciationWarnings(federal, nc.ncAdditionsCents, math),
+      ...governmentRetirementWarnings(input),
     ]);
-    const statusLabel = FILING_STATUS_LABELS[input.filingStatus];
-    const ncDeductionCents = sumSafeCents([
-      nc.ncTotalDeductionsCents,
-      -nc.usTreasuryDeductionCents,
-      -ssDeductionCents,
-      -ptetExclusionCents,
-      -nc.ncChildDeductionCents,
-    ]);
-    const usedItemized = isMfsMandatoryItemized(input) || ncDeductionCents > nc.ncStandardDeductionCents;
+    const totalIncomeCents = federal.totalIncomeCents ?? federal.agiCents;
+    const worldwideIncomeCents = sumSafeCents([totalIncomeCents, nc.ncAdditionsCents, -nc.ncAgiDeductionsCents]);
     return {
       state,
       nc,
@@ -325,21 +304,7 @@ export const NC_STATE_MODULE: StateModule<"NC"> = {
             totalTaxCents,
             paymentLines: { withholding: "20", estimated: "20", refund: "28", owed: "27" },
             lines: [
-              { line: "6", label: "Federal AGI", amountCents: nc.federalAgiCents },
-              ...(nc.ncAdditionsCents > 0
-                ? [{ line: "7", label: "Additions to federal AGI (Schedule S Part A)", amountCents: nc.ncAdditionsCents }]
-                : []),
-              { line: "9", label: "US Treasury interest/dividends deduction", amountCents: nc.usTreasuryDeductionCents },
-              ...(ssDeductionCents > 0
-                ? [{ line: "9s", label: "NC Social Security deduction (Sch S Line 19)", amountCents: ssDeductionCents }]
-                : []),
-              { line: "10b", label: "NC child deduction", amountCents: nc.ncChildDeductionCents },
-              {
-                line: "11",
-                label: usedItemized ? "NC itemized deductions" : `NC standard deduction (${statusLabel})`,
-                amountCents: ncDeductionCents,
-              },
-              { line: "12a", label: "Add lines 9, 10b, and 11", amountCents: nc.ncTotalDeductionsCents },
+              ...ncIncomeLines(input, nc, scheduleSLines),
               { line: "12b", label: "Full-year NC taxable income before Schedule PN", amountCents: nc.ncTaxableIncomeCents },
               { line: "14", label: `Prorated NC taxable income (Schedule PN ${ratioLabel})`, amountCents: taxableIncomeCents },
               {

@@ -160,10 +160,12 @@ describe("state audit regressions", () => {
             expect(result.taxableIncomeCents).toBe(taxable);
             return;
           }
-          const [base, ...deductions] = preTaxable.map(({ amountCents }) => amountCents);
+          const scAdditions = state === "SC" ? preTaxable.filter(({ line }) => ["a", "e", "r"].includes(line)) : [];
+          const [first, ...deductions] = preTaxable.filter((row) => !scAdditions.includes(row)).map(({ amountCents }) => amountCents);
+          const base = scAdditions.reduce((sum, { amountCents }) => sum + amountCents, first!);
           const taxable = Math.max(
             0,
-            deductions.reduce((remaining, amount) => remaining - amount, base!),
+            deductions.reduce((remaining, amount) => remaining - amount, base),
           );
           expect(result.lines[taxableIndex]!.amountCents).toBe(taxable);
           expect(result.taxableIncomeCents).toBe(taxable);
