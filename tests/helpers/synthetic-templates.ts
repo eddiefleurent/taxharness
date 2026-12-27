@@ -23,6 +23,7 @@ import { MS_80105_FIELDS } from "../../src/export/states/ms-field-map.js";
 import { ND_ND1_FIELDS, RI_RI1040_FIELDS } from "../../src/export/states/nd-ri-field-maps.js";
 import { IN_IT40PNR_FIELDS, KY_740NP_FIELDS, NE_1040N_FIELDS } from "../../src/export/states/ne-ky-in-field-maps.js";
 import { NY_IT112R_FIELDS } from "../../src/export/states/ny-it112r-field-map.js";
+import { NY_IT201_STATE_LINE_FIELDS, NY_IT203_STATE_LINE_FIELDS } from "../../src/export/states/ny-state-line-fields.js";
 import { OK_511_FIELDS } from "../../src/export/states/ok-sc-wv-field-maps.js";
 import { DC_D40B_FIELDS, MI_SCHNR_FIELDS } from "../../src/export/states/pynr-mi-dc-field-maps.js";
 import { OH_ITNRC_FIELDS } from "../../src/export/states/pynr-oh-ga-mi-dc-field-maps.js";
@@ -94,9 +95,9 @@ const stateTextFields: Record<OfficialStateTemplateKey, string[]> = {
   ca_540: Object.values(CA_540_FIELDS),
   ca_540_s: Object.values(CA_540_S_FIELDS),
   ca_540nr: Object.values(CA_540NR_FIELDS),
-  ny_it201: Object.values(NY_IT201_FIELDS),
+  ny_it201: Object.values({ ...NY_IT201_FIELDS, ...NY_IT201_STATE_LINE_FIELDS }),
   ny_it112r: Object.values(NY_IT112R_FIELDS),
-  ny_it203: Object.values(NY_IT203_FIELDS),
+  ny_it203: Object.values({ ...NY_IT203_FIELDS, ...NY_IT203_STATE_LINE_FIELDS }),
   nj_1040: [...new Set(Object.values(NJ_1040_DIGIT_BOXES).flat())],
   nj_1040nr: Object.values(NJ_1040NR_FIELDS),
   va_760: Object.values(VA_760_FIELDS),
