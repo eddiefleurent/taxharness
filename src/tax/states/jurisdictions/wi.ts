@@ -2,7 +2,7 @@ import type { EngineWarning } from "../../core/engine-warning.js";
 import { d, isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
 import { sumSafeCents } from "../../core/money.js";
-import type { FilingStatus, TaxReturnInput, TaxYear } from "../../core/schemas.js";
+import type { TaxReturnInput, TaxYear } from "../../core/schemas.js";
 import {
   buildCalculatedStateResult,
   communityPropertyMfsStateLines,
@@ -19,6 +19,7 @@ import { excludedDependentCareBenefitsCents } from "../dependent-care-benefits.j
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { ptetExclusionForStateCents } from "../ptet-settlement.js";
 import type { StateFederalContext, StateModule } from "../types.js";
+import { wiDependentCareAdditionCents, wiDependentCareExclusionLimitCents } from "./wi-conformity.js";
 import { wiSourcedEarnedCents, wiSpouseEarnedCents } from "./wi-earned-income.js";
 import {
   type WiRetirementOption,
@@ -41,7 +42,8 @@ const DEPENDENT_FILER_DEDUCTION: Record<TaxYear, readonly [earnedAddonDollars: n
   2025: [450, 1_350],
   2026: [450, 1_350],
 };
-const WI_PROP_TAX_CAP: Record<FilingStatus, number> = { single: d(2_500), mfj: d(2_500), hoh: d(2_500), mfs: d(1_250) };
+const WI_PROP_TAX_CAP_CENTS = d(2_500);
+const WI_SEPARATE_SPOUSE_PROP_TAX_CAP_CENTS = d(1_250);
 
 function claimableFilers(input: TaxReturnInput): { primary: boolean; spouse: boolean } {
   return { primary: input.primaryClaimable === true, spouse: filerCount(input) === 2 && input.spouseClaimable === true };
@@ -102,7 +104,10 @@ function wiCdccCreditCents(input: TaxReturnInput, federal: StateFederalContext, 
   const earnedCap =
     federal.form2441EarnedIncomeLimitCents ??
     (filerCount(input) === 2 ? Math.min(primaryEarned, wiSpouseEarnedCents(input, "spouse", federal)) : primaryEarned);
-  const excludedCents = excludedDependentCareBenefitsCents(input, federal, input.dependentCareExpensesCents, earnedCap, math);
+  const excludedCents = Math.min(
+    excludedDependentCareBenefitsCents(input, federal, input.dependentCareExpensesCents, earnedCap, math),
+    wiDependentCareExclusionLimitCents(input),
+  );
   const netExpensesCents = Math.max(0, sumSafeCents([input.dependentCareExpensesCents, -excludedCents]));
   if (netExpensesCents <= 0) return 0;
   const wiCap = persons >= 2 ? d(20_000) : d(10_000);
@@ -131,13 +136,16 @@ function wiTaxBase(
 
 export const WI_STATE_MODULE: StateModule<"WI"> = {
   code: "WI",
-  calculate: (input, federal, math) => {
+  calculate: (input, federalReturn, math) => {
+    const scheduleICents = wiDependentCareAdditionCents(input, federalReturn, math);
+    const federal = { ...federalReturn, agiCents: sumSafeCents([federalReturn.agiCents, scheduleICents]) };
     const treasuryCents = federalTreasuryIncomeCents(federal, math);
     const ltcgExclusionCents = math.applyRationalRate(positiveNetLongTermGainCents(federal), 30n, 100n);
     const ssSubtractionCents = math.line(federal.socialSecurityTaxableCents ?? 0);
     const ptetExclusionCents = ptetExclusionForStateCents(input, "WI", math);
     const muni = stateMuniInterestSummary(input, "WI", math);
-    const { filingStatus } = input;
+    const separateSpouse = input.filingStatus === "mfs" || (input.filingStatus === "hoh" && input.wiMarriedHeadOfHousehold === true);
+    const propertyTaxCapCents = separateSpouse ? WI_SEPARATE_SPOUSE_PROP_TAX_CAP_CENTS : WI_PROP_TAX_CAP_CENTS;
     const exemptionCents = wiExemptionCents(input);
     const deductionLimitCents = dependentFilerDeductionLimitCents(input, federal);
     const stateRefundCents = math.line(federal.taxableStateTaxRefundCents ?? 0);
@@ -156,7 +164,7 @@ export const WI_STATE_MODULE: StateModule<"WI"> = {
     const realEstateCents = Math.max(0, input.scheduleA?.realEstateTaxesCents ?? 0);
     const schoolPropBaseCents =
       wiResidency !== "nonresident" && realEstateCents > 0
-        ? math.applyRationalRate(Math.min(realEstateCents, WI_PROP_TAX_CAP[filingStatus]), 12n, 100n)
+        ? math.applyRationalRate(Math.min(realEstateCents, propertyTaxCapCents), 12n, 100n)
         : 0;
     const eitcChildren = input.earnedIncomeCredit?.qualifyingChildrenCount ?? qualifyingChildUnder17Count(input);
     const wiEitcPct = eitcChildren >= 3 ? 34n : eitcChildren === 2 ? 11n : eitcChildren === 1 ? 4n : 0n;
@@ -240,7 +248,11 @@ export const WI_STATE_MODULE: StateModule<"WI"> = {
     if (schoolPropTaxCreditCents > 0) {
       warnings.push({
         code: "WI_PROP_TAX_PRINCIPAL_RESIDENCE_CHECK",
-        message: "WI school property tax credit used Schedule A real-estate taxes; only eligible WI principal residence taxes qualify.",
+        message: `WI school property tax credit used Schedule A real-estate taxes; only eligible WI principal residence taxes qualify.${
+          input.filingStatus === "hoh" && input.wiMarriedHeadOfHousehold === undefined
+            ? " A married filer using head of household is limited to $150: set wiMarriedHeadOfHousehold."
+            : ""
+        }`,
       });
     }
     const resident = buildCalculatedStateResult(input, math, {
@@ -254,7 +266,10 @@ export const WI_STATE_MODULE: StateModule<"WI"> = {
       absorbedRefundableCreditsCents: Math.min(chosen.ostcEligibleTaxCents, chosenEitcCents),
       ...(warnings.length > 0 && { warnings }),
       lines: [
-        { line: "1", label: "Federal AGI", amountCents: federal.agiCents },
+        { line: "1", label: "Federal AGI", amountCents: federalReturn.agiCents },
+        ...(scheduleICents > 0
+          ? [{ line: "SCH-I", label: "Dependent care benefits above the Wisconsin limit (Schedule I)", amountCents: scheduleICents }]
+          : []),
         ...(muni.outOfStateMuniInterestCents > 0
           ? [
               {

@@ -165,6 +165,12 @@ export const STATE_ADJUSTMENT_INPUT_FIELDS = {
   inRentPaidCents: NonNegativeCentsSchema.optional().describe(
     "Indiana principal residence rent paid in integer cents for Form IT-40 Schedule 2 Line 1 renter's deduction (up to $3,000; $1,500 if MFS; Ind. Code § 6-3-2-6).",
   ),
+  wiMarriedHeadOfHousehold: z
+    .boolean()
+    .optional()
+    .describe(
+      "Wisconsin head of household filers only: true when still married (Form 1 box Head of household, married), which limits the school property tax credit to $150 instead of $300.",
+    ),
   iaSchoolDistrictCode: z
     .string()
     .trim()

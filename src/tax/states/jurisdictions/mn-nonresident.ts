@@ -11,6 +11,7 @@ const RATIO_SCALE = 100_000n;
 
 interface MnScheduleM1NrInputs {
   columnAIncomeCents: number;
+  studentLoanInterestCents: number;
   taxableIncomeCents: number;
   incomeTaxCents: number;
   amtCents: number;
@@ -38,21 +39,29 @@ function dependentCareRatio(input: TaxReturnInput, prorate: (cents: number) => n
   return roundStateRatio(clampUnit({ num: BigInt(minnesotaCents), den: BigInt(totalCents) }), RATIO_SCALE);
 }
 
-function attributableNiiCents(input: TaxReturnInput, mn: MnScheduleM1NrInputs, mnSourceCents: number, math: LineMath): number {
+function attributableNiiCents(
+  input: TaxReturnInput,
+  columnAIncomeCents: number,
+  totalNiiCents: number,
+  mnSourceCents: number,
+  math: LineMath,
+): number {
   const outOfStateWagesCents = math.line(
     sumSafeCents(input.w2s.filter((w2) => !["", "MN"].includes(w2State(w2))).map((w2) => w2.box1WagesCents)),
   );
-  const totalNonNiiCents = Math.max(0, sumSafeCents([mn.columnAIncomeCents, -mn.totalNiiCents]));
+  const totalNonNiiCents = Math.max(0, sumSafeCents([columnAIncomeCents, -totalNiiCents]));
   const mnNonNiiCents = Math.max(0, sumSafeCents([totalNonNiiCents, -outOfStateWagesCents]));
-  return Math.min(mn.totalNiiCents, Math.max(0, sumSafeCents([mnSourceCents, -mnNonNiiCents])));
+  return Math.min(totalNiiCents, Math.max(0, sumSafeCents([mnSourceCents, -mnNonNiiCents])));
 }
 
 export function mnScheduleM1Nr(input: TaxReturnInput, mn: MnScheduleM1NrInputs, math: LineMath): StateApportionment {
-  const worldwideCents = Math.max(0, mn.columnAIncomeCents);
+  const columnAIncomeCents = (entry: StateResidency) =>
+    sumSafeCents([mn.columnAIncomeCents, entry.residency === "nonresident" ? mn.studentLoanInterestCents : 0]);
   return {
-    worldwideIncomeCents: () => mn.columnAIncomeCents,
+    worldwideIncomeCents: columnAIncomeCents,
     ratioScale: RATIO_SCALE,
     calculate(entry: StateResidency, ratio) {
+      const worldwideCents = Math.max(0, columnAIncomeCents(entry));
       const prorate = (amount: number) => math.applyRationalRate(amount, ratio.num, ratio.den);
       const mnSourceCents =
         entry.apportionmentRatio === undefined && entry.stateSourceIncomeCents !== undefined
@@ -62,7 +71,7 @@ export function mnScheduleM1Nr(input: TaxReturnInput, mn: MnScheduleM1NrInputs, 
       const prorateTax = (amount: number) => (belowMinimum ? 0 : prorate(amount));
       const regularTaxCents = prorateTax(mn.incomeTaxCents);
       const amtCents = prorateTax(mn.amtCents);
-      const mnNiiCents = belowMinimum ? 0 : attributableNiiCents(input, mn, mnSourceCents, math);
+      const mnNiiCents = belowMinimum ? 0 : attributableNiiCents(input, worldwideCents, mn.totalNiiCents, mnSourceCents, math);
       const niiRatio =
         mn.totalNiiCents > 0 && mnNiiCents > 0
           ? roundStateRatio(clampUnit({ num: BigInt(mnNiiCents), den: BigInt(mn.totalNiiCents) }), RATIO_SCALE)

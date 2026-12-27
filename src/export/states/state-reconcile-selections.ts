@@ -223,6 +223,15 @@ const NY_STATUS_CHECKBOX_TABLE: Record<ResolvedFilingStatus, string> = {
   qss: "Qualifying#20widow#28er#29#20with#20dependent#20child",
 };
 
+const WI_FORM1_STATUS: Record<ResolvedFilingStatus, string> = {
+  single: "Single",
+  mfj: "Joint",
+  mfs: "Married#20Separate",
+  hoh: "Head#20Household#20NOT#20Married",
+  qss: "Head#20Household#20NOT#20Married",
+};
+const WI_1NPR_STATUS: Record<ResolvedFilingStatus, string> = { single: "single", mfj: "mfj", mfs: "mfs", hoh: "hoh", qss: "hoh" };
+
 export const STATE_CHECKBOX_CHECKS: Readonly<Record<string, readonly StateCheckboxReconcileCheck[]>> = {
   ky_740: [statusCheckbox("740FilingStatus", { single: "Single", hoh: "Single", mfj: "Joint", qss: "Joint", mfs: "Separate" })],
   ky_740np: [
@@ -293,16 +302,20 @@ export const STATE_CHECKBOX_CHECKS: Readonly<Record<string, readonly StateCheckb
     { field: MD_505_ITEMIZED_CHECKBOX, expected: (_i, s) => mdUsesItemized(s, "505NR 10a") },
   ],
   wi_form1: [
-    statusCheckbox("status", {
-      single: "Single",
-      mfj: "Joint",
-      mfs: "Married#20Separate",
-      hoh: "Head#20Household#20NOT#20Married",
-      qss: "Head#20Household#20NOT#20Married",
-    }),
+    {
+      field: "status",
+      expected: (input) =>
+        input.filingStatus === "hoh" && input.wiMarriedHeadOfHousehold === true
+          ? "Head#20Household#20Married"
+          : WI_FORM1_STATUS[resolvedStatus(input)],
+    },
   ],
   wi_form1npr: [
-    statusCheckbox("status", { single: "single", mfj: "mfj", mfs: "mfs", hoh: "hoh", qss: "hoh" }),
+    {
+      field: "status",
+      expected: (input) =>
+        input.filingStatus === "hoh" && input.wiMarriedHeadOfHousehold === true ? "Yes" : WI_1NPR_STATUS[resolvedStatus(input)],
+    },
     {
       field: "resident1",
       expected: (_i, _s, _r, res) => (res?.residency === "part_year" ? "part" : res?.residency === "full_year" ? "full" : "non"),
