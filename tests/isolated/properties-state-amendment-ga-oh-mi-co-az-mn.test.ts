@@ -231,7 +231,7 @@ describe.skipIf(!installed && process.env.TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES 
     expect(pages[2]).toMatch(/Sequence No. 7/);
     expect(pages[3]).toMatch(/Sequence No. 8/);
     const form = (await PDFDocument.load(statePacket.pdf)).getForm();
-    for (const field of ["L9", "SchedC_L38", "SchedC_L39"]) expect(readInt(form, `oh_it1040.${field}`)).toBe(100);
+    for (const field of ["L9", "SchedC_L39", "SchedC_L40"]) expect(readInt(form, `oh_it1040.${field}`)).toBe(100);
   }, 60_000);
 
   for (const [state, key, box] of cases) {

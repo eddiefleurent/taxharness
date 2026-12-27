@@ -28,7 +28,6 @@ import {
 import {
   GA_500_SCH3_FIELDS,
   mapGa500FieldsPyNr,
-  mapOhIt1040FieldsPyNr,
   mapOhItNrcFields,
   OH_ITNRC_FIELDS,
 } from "../../src/export/states/pynr-oh-ga-mi-dc-field-maps.js";
@@ -256,7 +255,7 @@ describe("IL PA OH GA MI mapper identities over real engine results", () => {
     );
     const pyResult = calculateReturn(pyInput);
     const pyState = pyResult.stateReturns?.[0] ?? pyResult.state;
-    const main = mapOhIt1040FieldsPyNr(pyInput, pyState, pyResult);
+    const main = mapOhIt1040Fields(pyInput, pyState, pyResult);
     const nrc = mapOhItNrcFields(pyInput, pyState, pyResult, pyInput.partYearStates?.[0]);
     expect(num(main.text, OH_IT1040_FIELDS.nonbusinessTax) + num(main.text, OH_IT1040_FIELDS.businessTax)).toBe(
       num(main.text, OH_IT1040_FIELDS.taxBeforeCredits),
@@ -265,7 +264,7 @@ describe("IL PA OH GA MI mapper identities over real engine results", () => {
     expect(num(nrc.text, OH_ITNRC_FIELDS.ohioSourceAgi) + num(nrc.text, OH_ITNRC_FIELDS.nonOhioPortion)).toBe(
       num(nrc.text, OH_ITNRC_FIELDS.totalOhioAgi),
     );
-    expect(nrc.warnings.some((warning) => warning.includes("OH_ITNRC_BIZ_DEDUCTION_SCALED"))).toBe(true);
+    expect(nrc.warnings.some((warning) => warning.includes("OH_ITNRC_BUSINESS_DETAIL"))).toBe(true);
   });
 
   it("foots MI and DC source-over-total cases, keeps MI allowance uncapped on low income, and wires GA deduction type", () => {

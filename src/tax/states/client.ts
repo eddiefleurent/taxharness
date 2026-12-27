@@ -31,7 +31,7 @@ export {
 export { caStatedWagesCents } from "./jurisdictions/ca-nr-credits.js";
 export { CA_YEARS } from "./jurisdictions/ca-parameters.js";
 export { njW2WagesCents } from "./jurisdictions/nj-wages.js";
-export { ohBusinessIncomeCents } from "./jurisdictions/oh-business-income.js";
+export { type OhBusinessIncome, ohBusinessIncome } from "./jurisdictions/oh-business-income.js";
 export { orRegularExemptions } from "./jurisdictions/or-exemptions.js";
 export { orFederalTaxSubtractionCents } from "./jurisdictions/or-federal-subtraction.js";
 export { getLoadedStateModule, hasStateModuleLoader, loadStateModule } from "./loader.js";

@@ -121,6 +121,19 @@ export const PA_STATE_MODULE: StateModule<"PA"> = {
     const dependentClaimant = input.primaryClaimable === true || (isJointSpouseReturn(input) && input.spouseClaimable === true);
     const spPct = dependentClaimant ? 0 : scheduleSpPct;
     const taxForgivenessCents = spPct > 0 ? math.applyRationalRate(taxBeforeCreditsCents, BigInt(spPct), 100n) : 0;
+    const forgivenessLines = (forgivenessCents: number) =>
+      forgivenessCents > 0
+        ? [
+            ["SP-INC", "Schedule SP eligibility income", spEligibilityCents] as const,
+            ["SP", `Schedule SP tax forgiveness (${spPct}%)`, forgivenessCents] as const,
+          ]
+        : [];
+    const refundableLines = (careCents: number, workingCents: number) => [
+      ...(careCents > 0 ? [["DC", "Pennsylvania child and dependent care enhancement tax credit", careCents] as const] : []),
+      ...(workingCents > 0
+        ? [["WPTC", "Pennsylvania Working Pennsylvanians Tax Credit (10% of federal EITC)", workingCents] as const]
+        : []),
+    ];
     const cdccCents = paCareCreditCents(input, federal, math);
     const wptcCents = input.taxYear >= 2025 ? math.applyRationalRate(federal.earnedIncomeCreditCents ?? 0, 10n, 100n) : 0;
     const { totalTaxCents, refundableCreditsCents, ostcEligibleTaxCents, absorbedRefundableCreditsCents } = splitRefundableCredits(
@@ -159,10 +172,13 @@ export const PA_STATE_MODULE: StateModule<"PA"> = {
           ? [["PTET-OOS-ADD", "Pennsylvania out-of-state PTET federal deduction add-back", ptetAddbackCents] as const]
           : []),
         ["9", "Total Pennsylvania taxable income", grossIncomeCents],
+        ...(hsaDeductionCents > 0 ? [["10H", "Health savings account contributions", hsaDeductionCents] as const] : []),
+        ...(studentLoanInterestCents > 0 ? [["10S", "Student loan interest", studentLoanInterestCents] as const] : []),
         ...(otherDeductionsCents > 0 ? [["10", "Other deductions (Schedule O)", otherDeductionsCents] as const] : []),
         ["11", "Pennsylvania taxable income", taxableIncomeCents],
-        ...(taxForgivenessCents > 0 ? [["SP", `Schedule SP tax forgiveness (${spPct}%)`, taxForgivenessCents] as const] : []),
-        ["12", "Pennsylvania income tax (3.07%)", totalTaxCents],
+        ["12", "Pennsylvania tax liability (3.07%)", taxBeforeCreditsCents],
+        ...forgivenessLines(taxForgivenessCents),
+        ...refundableLines(cdccCents, wptcCents),
       ]),
     });
     return {
@@ -200,12 +216,9 @@ export const PA_STATE_MODULE: StateModule<"PA"> = {
             lines: stateLines([
               ["11", "Total Pennsylvania taxable income (all sources)", worldwideTaxableCents],
               ["NRH", `Pennsylvania-source taxable income (ratio ${(Number(ratio.num) / Number(ratio.den)).toFixed(4)})`, paTaxableCents],
-              ["12", "Pennsylvania income tax (3.07%)", paTaxCents],
-              ...(taxForgivenessCents > 0 ? [["SP", `Schedule SP tax forgiveness (${spPct}%)`, taxForgivenessCents] as const] : []),
-              ...(pyCdccCents > 0 ? [["DC", "Pennsylvania child and dependent care enhancement tax credit", pyCdccCents] as const] : []),
-              ...(pyWptcCents > 0
-                ? [["WPTC", "Pennsylvania Working Pennsylvanians Tax Credit (10% of federal EITC)", pyWptcCents] as const]
-                : []),
+              ["12", "Pennsylvania tax liability (3.07%)", paTaxBeforeForgivenessCents],
+              ...forgivenessLines(taxForgivenessCents),
+              ...refundableLines(pyCdccCents, pyWptcCents),
             ]),
           };
         },

@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { mapPa40XFields, PA_40X_ROWS } from "../../src/export/amendments/state-amendment-pa-nc-maps.js";
 import { IL_1040_FIELDS, MI_1040_FIELDS, OH_IT1040_FIELDS, PA_40_FIELDS } from "../../src/export/states/il-pa-oh-ga-mi-field-maps.js";
 import { planStatePdfExports, reconcileStateReadback } from "../../src/export/states/state-acroform-registry.js";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import { calculateAmendment } from "../../src/tax/index.js";
 import { runProperty } from "../helpers/property-harness.js";
 
 type State = "IL" | "PA" | "OH" | "MI" | "CA";
@@ -26,7 +28,7 @@ function exportState(state: State, extra: Partial<TaxReturnInputDraft>) {
   const stateReturn = result.stateReturns?.find((row) => row.code === state) ?? result.state;
   const mapped = spec.mapFields(draft, stateReturn, result, plan.residency);
   reconcileStateReadback(spec, mapped, draft, stateReturn, result, plan.residency);
-  return { result, text: mapped.text, checkboxes: mapped.checkboxes, warnings: mapped.warnings };
+  return { draft, result, text: mapped.text, checkboxes: mapped.checkboxes, warnings: mapped.warnings };
 }
 
 const dollars = (text: Record<string, string>, field: string): number => Number(text[field] ?? "0");
@@ -68,7 +70,13 @@ describe("Ohio IT 1040 lines 6 through 10", () => {
         expect(dollars(text, OH_IT1040_FIELDS.taxBeforeCredits) - dollars(text, OH_IT1040_FIELDS.creditsLine9)).toBe(
           dollars(text, OH_IT1040_FIELDS.taxAfterCredits),
         );
-        expect(warnings.some((warning) => warning.startsWith("OH_NONREFUNDABLE_CREDITS_DETAIL:"))).toBe(true);
+        const joint = Math.min(650, Math.round(dollars(text, "SchedC_L11") * (dollars(text, "SchedC_L12_JFC") / 100)));
+        expect(Math.abs(dollars(text, "SchedC_L12") - joint)).toBeLessThanOrEqual(1);
+        expect(dollars(text, "SchedC_L1") - dollars(text, "SchedC_L10") - dollars(text, "SchedC_L36")).toBe(dollars(text, "SchedC_L37"));
+        expect(dollars(text, "SchedITBUS_L4") + dollars(text, "SchedITBUS_L6")).toBe(scheduleE + farm);
+        expect(dollars(text, "SchedITBUS_L13")).toBe(Math.min(250_000, scheduleE + farm));
+        expect(dollars(text, "SchedITBUS_L15")).toBe(dollars(text, OH_IT1040_FIELDS.businessIncome));
+        expect(dollars(text, "SchedA_L13")).toBe(dollars(text, "SchedITBUS_L13"));
         expect(warnings.some((warning) => warning.startsWith("OH_SCHEDULE_IT_BUS_REQUIRED:"))).toBe(scheduleE + farm > 0);
       },
     });
@@ -76,7 +84,7 @@ describe("Ohio IT 1040 lines 6 through 10", () => {
 
   it("keeps the joint filing credit beside a resident credit when payments are present or absent", () => {
     for (const withheld of [0, 90_000]) {
-      const { text, warnings } = exportState("OH", {
+      const { text } = exportState("OH", {
         filingStatus: "mfj",
         w2s: [
           { ...wage("OH", 40_000), box17StateWithheldCents: withheld },
@@ -98,7 +106,8 @@ describe("Ohio IT 1040 lines 6 through 10", () => {
       expect(text[OH_IT1040_FIELDS.creditsLine9]).toBe("700");
       expect(text[OH_IT1040_FIELDS.schedCTotalNonrefCredits]).toBe("700");
       expect(text[OH_IT1040_FIELDS.taxAfterCredits]).toBe("1296");
-      expect(warnings.some((warning) => warning.startsWith("OH_NONREFUNDABLE_CREDITS_DETAIL:"))).toBe(true);
+      expect([text.SchedC_L12_JFC, text.SchedC_L12, text.SchedC_L36]).toEqual(["5", "100", "100"]);
+      expect([text.SchedC_L38, text.SchedC_L39, text.SchedC_L40]).toEqual([undefined, "600", "700"]);
     }
   });
 });
@@ -142,22 +151,23 @@ describe("Pennsylvania, Michigan, and Illinois exemption and deduction lines", (
     expect(text[PA_40_FIELDS.totalTaxable]).toBe("60000");
     expect(text[PA_40_FIELDS.adjustedTaxable]).toBe("57500");
     expect(text[PA_40_FIELDS.taxLiability]).toBe("1765");
-    expect(warnings.some((warning) => warning.startsWith("PA_OTHER_DEDUCTIONS_MANUAL_LINE:"))).toBe(true);
+    expect([text.Code, text["10.  Other Deductions"]]).toEqual(["S", "2500"]);
+    expect(warnings.some((warning) => warning.startsWith("PA_SCHEDULE_O_REQUIRED:"))).toBe(true);
   });
 
   it("MI-1040 shows no personal exemption and a $1,500 allowance for a claimable filer", () => {
-    const { text, checkboxes, warnings } = exportState("MI", { primaryClaimable: true, w2s: [wage("MI", 20_000)] });
+    const { text, checkboxes } = exportState("MI", { primaryClaimable: true, w2s: [wage("MI", 20_000)] });
     expect(text[MI_1040_FIELDS.exemptionCount]).toBe("0");
     expect(text[MI_1040_FIELDS.exemptionAmount]).toBe("0");
     expect(text[MI_1040_FIELDS.exemptionAllowance]).toBe("1500");
     expect(text[MI_1040_FIELDS.incomeSubjectToTax]).toBe("20000");
     expect(text[MI_1040_FIELDS.taxableIncome]).toBe("18500");
     expect(checkboxes[MI_1040_FIELDS.dependentCheckbox]).toBe(true);
-    expect(warnings.some((warning) => warning.startsWith("MI_DEPENDENT_FILER_EXEMPTION:"))).toBe(true);
+    expect([text["Line 9e"], text["Line 9f"]]).toEqual(["1500", "1500"]);
   });
 
-  it("IL-1040 keeps the refund subtraction in total subtractions and says which line it belongs on", () => {
-    const { text, warnings } = exportState("IL", {
+  it("IL-1040 enters the refund subtraction on Line 6 and leaves Line 7 for other subtractions", () => {
+    const { text } = exportState("IL", {
       w2s: [wage("IL", 80_000)],
       form1099Gs: [{ id: "g", state: "IL", box2StateLocalRefundCents: 200_000 }],
       priorYearStateRefundWorksheet: {
@@ -170,6 +180,91 @@ describe("Pennsylvania, Michigan, and Illinois exemption and deduction lines", (
     expect(text[IL_1040_FIELDS.federalAgi]).toBe("82000");
     expect(text[IL_1040_FIELDS.totalSubtractions]).toBe("2000");
     expect(text[IL_1040_FIELDS.baseIncome]).toBe("80000");
-    expect(warnings.some((warning) => warning.startsWith("IL_REFUND_SUBTRACTION_LINE6:"))).toBe(true);
+    expect([text["step3-5"], text["step3-6"], text["step3-7"]]).toEqual(["0", "2000", "0"]);
+  });
+});
+
+describe("PA-40 lines 12 and 19 through 24", () => {
+  it("shows $614 of tax and $614 of forgiveness for a $20,000 worker with two children", () => {
+    const { text, checkboxes, warnings } = exportState("PA", {
+      filingStatus: "hoh",
+      w2s: [{ ...wage("PA", 20_000), box17StateWithheldCents: 61_400 }],
+      federalDependentCredits: {
+        primaryTin: "work_ssn",
+        specialSituations: false,
+        dependents: [6, 8].map((age) => ({
+          age,
+          qualifyingChildUnder17: true,
+          meetsCitizenshipRequirement: true,
+          tin: "work_ssn" as const,
+        })),
+      },
+    });
+    expect(text[PA_40_FIELDS.taxLiability]).toBe("614");
+    expect(text["21. Tax Forgiveness Credit"]).toBe("614");
+    expect([text.Dependents, text["20. Total Eligibility Income"], checkboxes["Tax Forgiveness"]]).toEqual(["2", "20000", "1"]);
+    expect(text[PA_40_FIELDS.totalPayments]).toBe("1228");
+    expect(text[PA_40_FIELDS.refund]).toBe("614");
+    expect(warnings.some((warning) => warning.startsWith("PA_SCHEDULE_SP_REQUIRED:"))).toBe(true);
+  });
+
+  it("property: line 24 less line 12 equals the refund or tax due for any mix of credits", () => {
+    runProperty({
+      name: "PA_40_CREDIT_LINES",
+      runs: 40,
+      baseSeed: 0x5041_0801,
+      generate: (rng) => ({ wages: rng.int(3_000, 60_000), withheld: rng.int(0, 2_000), eitc: rng.bool(0.6), partYear: rng.bool(0.3) }),
+      check: ({ wages, withheld, eitc, partYear }) => {
+        const { text } = exportState("PA", {
+          w2s: [{ ...wage("PA", wages), box17StateWithheldCents: withheld * 100 }],
+          ...(eitc
+            ? {
+                earnedIncomeCredit: {
+                  qualifyingChildrenCount: 1,
+                  allRequiredSsnsValidForEmployment: true,
+                  meetsAgeAndResidencyRules: true,
+                },
+              }
+            : {}),
+          ...(partYear ? { partYearStates: [{ state: "PA" as const, residency: "part_year" as const, apportionmentRatio: 0.5 }] } : {}),
+        });
+        const F = PA_40_FIELDS;
+        const gross = Math.round((dollars(text, F.adjustedTaxable) * 307) / 10_000);
+        expect(dollars(text, F.taxLiability)).toBe(gross);
+        const lines18To23 = ["18.Total Estimated Payments and Credits", "21. Tax Forgiveness Credit", F.residentCredit, F.otherCredits];
+        const credits = lines18To23.reduce((sum, field) => sum + dollars(text, field), dollars(text, F.withholding));
+        expect(dollars(text, F.totalPayments)).toBe(credits);
+        expect(dollars(text, F.refund)).toBe(Math.max(0, credits - gross));
+        expect(dollars(text, F.totalDue)).toBe(Math.max(0, gross - credits));
+      },
+    });
+  });
+});
+
+describe("Schedule PA-40 X columns", () => {
+  it("matches the amended PA-40 for deductions, tax before credits, and forgiveness", () => {
+    const original = exportState("PA", { w2s: [wage("PA", 8_000)] });
+    const amended = exportState("PA", { w2s: [wage("PA", 9_000)], studentLoanInterest: { interestPaidCents: 100_000 } });
+    const report = calculateAmendment(
+      amended.draft,
+      {
+        original: original.draft,
+        previouslyAdjusted: false,
+        paidCents: 0,
+        overpaymentCents: 0,
+        statePayments: { PA: { paidCents: 0, overpaymentCents: 0 } },
+        reason: "income",
+        confirmed: true,
+      },
+      calculateReturn,
+    );
+    const stateReport = report.states.find((entry) => entry.code === "PA");
+    if (!stateReport) throw new Error("Missing Pennsylvania amendment report");
+    const { text } = mapPa40XFields(original.result.state, amended.result.state, stateReport, report);
+    const column = (row: keyof typeof PA_40X_ROWS, index: 0 | 2) => text[PA_40X_ROWS[row][index]];
+    expect([column("totalTaxable", 2), column("otherDeductions", 2), column("adjustedTaxable", 2)]).toEqual(["9000", "1000", "8000"]);
+    expect([column("taxLiability", 0), column("taxLiability", 2)]).toEqual(["246", "246"]);
+    expect(column("taxForgiveness", 2)).toBe(amended.text[PA_40_FIELDS.forgivenessCredit] ?? "0");
+    expect(column("totalPaymentsCredits", 2)).toBe(amended.text[PA_40_FIELDS.totalPayments]);
   });
 });

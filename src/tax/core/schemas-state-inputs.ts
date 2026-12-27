@@ -60,6 +60,9 @@ export const StateResidencySchema = z
     coSourceModifiedAmtiCents: CentsSchema.optional(),
     mdSourceNetCapitalGainCents: NonNegativeCentsSchema.optional(),
     stateSourceLongTermCapitalGainCents: NonNegativeCentsSchema.optional(),
+    ohioApportionedBusinessIncomeCents: CentsSchema.optional().describe(
+      "Ohio part-year and nonresident returns only: the business income included in Ohio-source income, in signed integer cents (Schedule IT NRC, Section II, line 22, column C, before the business income deduction).",
+    ),
     doubleTaxedIncomeCents: NonNegativeCentsSchema.optional(),
     actualOtherStateTaxPaidCents: NonNegativeCentsSchema.optional(),
     otherStateCredits: z.array(OtherStateCreditInputSchema).max(60).optional(),
