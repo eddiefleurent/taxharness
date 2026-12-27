@@ -210,6 +210,8 @@ describe("harmless claim check", () => {
     const carried = returns.flatMap(({ data }) => (data?.carryoverLedger ? [data] : []));
     expect(carried.length).toBeGreaterThan(3);
     for (const { taxYear, carryoverLedger } of carried) expect(carryoverLedger?.sourceYear).toBe((taxYear ?? 0) - 1);
+    const aimed = carried.flatMap((input) => Array.from({ length: 60 }, (_, seed) => inputs.aim(createRng(seed), input, 24)));
+    for (const input of aimed) expect(TaxReturnInputSchema.safeParse(input).success).toBe(true);
   });
 
   it("fails a claim on a branch that no input entered and counts an unused fallback apart", () => {
@@ -242,7 +244,11 @@ describe("harmless claim check", () => {
     fc.assert(
       fc.property(fc.uniqueArray(claim, { selector: ([key]) => key }), (claims) => {
         const verdicts = claims.map(([key, status]) => ({ key, status, ran: 5, compared: 0, changed: 0 }));
-        const failed = reportWithFallbacks(verdicts, 1).errors.map((error) => error.split("\n")[0]?.split(": ")[1]);
+        const { errors, summary } = reportWithFallbacks(verdicts, 1);
+        const unused = claims.filter(([, status]) => status === "unused-fallback").length;
+        expect(summary.includes("fail on a fallback")).toBe(unused > 0);
+        if (unused > 0) expect(summary).toContain(`${unused} fail on a fallback`);
+        const failed = errors.map((error) => error.split("\n")[0]?.split(": ")[1]);
         const untested = claims.filter(([, status]) => status === "unused-fallback" || status === "never-run");
         expect(failed.sort()).toEqual(untested.map(([key]) => key).sort());
       }),

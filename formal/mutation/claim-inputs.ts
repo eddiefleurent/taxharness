@@ -314,10 +314,14 @@ const REPAIRS = 12;
 const GENTLE_REPAIRS = 7;
 
 export class ReturnInputs {
+  private readonly fixedNumbers: ReadonlySet<string>;
+
   constructor(
     readonly schema: z.ZodType,
     private readonly thresholds: readonly number[],
-  ) {}
+  ) {
+    this.fixedNumbers = fixedNumberFields(schema);
+  }
 
   private number(schema: z.ZodType, rng: Rng): number {
     const limits = limitsOf(schema);
@@ -465,13 +469,13 @@ export class ReturnInputs {
   aim(rng: Rng, input: unknown, gap: number): unknown {
     const copy: unknown = structuredClone(input);
     const moves = leavesOf(copy).flatMap(({ holder, key }) => {
-      const nexts = key === "taxYear" ? [] : movesOf(holder[key], gap);
+      const nexts = this.fixedNumbers.has(String(key)) ? [] : movesOf(holder[key], gap);
       return nexts.length === 0 ? [] : [{ holder, key, nexts }];
     });
     if (moves.length === 0) return copy;
     const { holder, key, nexts } = rng.pick(moves);
     holder[key] = rng.pick(nexts);
-    return copy;
+    return this.repair(copy, rng);
   }
 
   vary(rng: Rng, input: unknown): unknown {

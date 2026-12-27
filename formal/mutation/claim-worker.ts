@@ -357,7 +357,7 @@ class ClaimRunner {
       compared += 1;
       if (!this.probe.changed.has(id)) {
         const { gap } = this.probe;
-        if (gap !== undefined && !close.some((item) => item.gap === gap)) close.push({ section, index, input, gap });
+        if (gap !== undefined && !close.some((item) => item.gap === gap && item.section === section)) close.push({ section, index, input, gap });
         close.sort((a, b) => distanceOf(a.gap) - distanceOf(b.gap)).splice(CLOSE_INPUTS);
         return false;
       }

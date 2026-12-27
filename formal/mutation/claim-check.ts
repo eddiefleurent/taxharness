@@ -319,7 +319,8 @@ export function reportWithFallbacks(verdicts: readonly ClaimVerdict[], seed: num
       `UNTESTED HARMLESS CLAIM: ${key}\n  no input needed the fallback, so nothing tested it. ` +
       "Fix: make the type say that the value exists, or read it with expectDefined and remove the claim.",
   );
-  return { ...report, errors: [...report.errors, ...errors] };
+  const summary = errors.length > 0 ? `${report.summary}, ${errors.length} fail on a fallback that no input needed` : report.summary;
+  return { ...report, summary, errors: [...report.errors, ...errors] };
 }
 
 function argValue(name: string): string | undefined {
