@@ -138,10 +138,13 @@ export async function dispatchLocalSubmitExtraction(
     const documentNumber = docNumbers.get(docId) ?? docNumbers.size + 1;
     docNumbers.set(docId, documentNumber);
     if (!reservePage(state, rawDoc, explicitPage)) continue;
-    if (rawDoc.legibility !== undefined && rawDoc.legibility !== "clear") {
+    if (
+      (rawDoc.legibility !== undefined && rawDoc.legibility !== "clear") ||
+      (Array.isArray(rawDoc.uncertainFields) && rawDoc.uncertainFields.length > 0)
+    ) {
       addFinding({
         code: "legibility",
-        message: "Source page legibility was not clear; extracted values need manual verification.",
+        message: "Verify the extracted values against the source page because the page or individual fields were marked unclear.",
         pathDigest: state.pathDigest,
       });
     }

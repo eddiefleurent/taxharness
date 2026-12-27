@@ -270,6 +270,8 @@ export function reconcileNativePdfDocuments(
           pageIndex,
           "This page has degraded scan legibility (cropped, faint, or skewed). Verify all extracted boxes and totals before filing.",
         );
+      else if (page.uncertainFields?.length)
+        warn(pageIndex, "The transcription marked individual fields as uncertain. Verify them against the source page.");
       const priorReturnSummary =
         filingTaxYear !== undefined ? nativePriorReturnSummary(page, filingTaxYear, fallbackPriorTaxYear) : undefined;
       if (priorReturnSummary) result.priorReturnSummary = priorReturnSummary;

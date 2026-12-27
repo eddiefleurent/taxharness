@@ -7,6 +7,7 @@ const DOCUMENT_ITEM_PROPERTIES: Record<string, unknown> = {
   pageNumber: { type: "integer" },
   pageKind: { type: "string", enum: [...PAGE_KINDS, "noise"] },
   legibility: { type: "string", enum: ["clear", "degraded", "illegible", "unclear"] },
+  uncertainFields: { type: "array", items: { type: "string" }, maxItems: 40 },
   sourcePath: { type: "string" },
   documentId: { type: "string" },
   taxYear: { type: "integer" },
