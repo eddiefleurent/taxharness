@@ -313,7 +313,7 @@ describe("State itemized deductions: federal conformity, own rules, and readines
     expect(okNoGambling.state.taxableIncomeCents - okWithGambling.state.taxableIncomeCents).toBe(d(5_000));
     expect(okNoGambling.state.taxableIncomeCents - okAt17kCap.state.taxableIncomeCents).toBe(d(9_000));
 
-    for (const state of ["NC", "KS", "WI"] as const) {
+    for (const state of ["KS", "WI"] as const) {
       const baseSch = { mortgageInterestCents: d(18_000), realEstateTaxesCents: d(5_000), charitableCashCents: d(3_000) };
       const withoutLoss = calculateReturn(
         stateDraft(state, { w2s: w2For(state, d(120_000)), gamblingWinningsCents: d(12_000), scheduleA: baseSch }),

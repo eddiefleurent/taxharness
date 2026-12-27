@@ -89,6 +89,7 @@ interface NyLocalResult {
   nycHouseholdCreditCents: number;
   netNycTaxCents: number;
   it203Lines: (readonly [string, string, number])[];
+  it203SeparateCreditsCents: number;
   yonkersTaxCents: number;
   mctmtTaxCents: number;
   totalLocalTaxCents: number;
@@ -301,8 +302,13 @@ export function calculateNyLocalTax(params: NyLocalInputs): NyLocalResult {
     netNycTaxCents,
     it203Lines: [
       ["52", "New York City nonrefundable child and dependent care credit (Form IT-216)", nycNonrefundableCareCreditCents] as const,
+      ["60", "Part-year New York City school tax credit (fixed amount)", schoolCredits.fixedCents] as const,
+      ["60a", "New York City school tax credit (rate reduction amount)", schoolCredits.rateReductionCents] as const,
       ["60b", "New York City income tax elimination credit (Form IT-270)", nycEliminationCreditCents] as const,
     ].filter(([, , cents]) => nycPartYear && cents > 0),
+    it203SeparateCreditsCents: nycPartYear
+      ? sumSafeCents([schoolCredits.fixedCents, schoolCredits.rateReductionCents, nycEliminationCreditCents])
+      : 0,
     yonkersTaxCents,
     mctmtTaxCents: mctmt.taxCents,
     totalLocalTaxCents,

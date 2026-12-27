@@ -128,7 +128,7 @@ describe.skipIf(!hasRealAssets)("official state PDFs report gross tax and credit
     expect(v[`nc_d400.${NC_D400_FIELDS.partYearRatio}`]).toBe("0.5000");
   });
 
-  it("NC ratio basis also subtracts U.S. Treasury interest and federal adjustments (engine and PDF agree)", async () => {
+  it("NC ratio basis subtracts U.S. Treasury interest and Social Security but no federal adjustments (engine and PDF agree)", async () => {
     const v = await fillAndRead(
       ncSingle({
         form1099Ints: [{ id: "i", payer: "Treasury", box1InterestCents: 0, box3UsTreasuryInterestCents: 1_000_000 }],
@@ -141,10 +141,10 @@ describe.skipIf(!hasRealAssets)("official state PDFs report gross tax and credit
     );
     const PN = NC_SCHEDULE_PN_FIELDS;
     expect(v[`nc_d400_pn.${PN.line22NcIncome}`]).toBe("50000");
-    expect(v[`nc_d400_pn.${PN.line23AllIncome}`]).toBe("95000");
-    expect(v[`nc_d400_pn.${PN.line24Percentage}`]).toBe("0.5263");
+    expect(v[`nc_d400_pn.${PN.line23AllIncome}`]).toBe("100000");
+    expect(v[`nc_d400_pn.${PN.line24Percentage}`]).toBe("0.5000");
     expect(v[`nc_d400_pn.${PN.line19cColumnA}`]).toBe("17000");
-    expect(v[`nc_d400.${NC_D400_FIELDS.partYearRatio}`]).toBe("0.5263");
+    expect(v[`nc_d400.${NC_D400_FIELDS.partYearRatio}`]).toBe("0.5000");
   });
 
   it("MA Form 1 line 28 is gross tax, line 29 is the Limited Income Credit, lines 32/37 are post-credit tax", async () => {

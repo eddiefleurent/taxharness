@@ -318,7 +318,7 @@ describe("NC_STATE_MODULE Form D-400 Schedule PN apportionment", () => {
     expect(out.apportionment !== undefined).toBe(true);
     expect(out.apportionment?.ratioScale).toBe(10_000n);
     const ncLine = (line: string) => full.state.lines.find((row) => row.line === line)?.amountCents ?? 0;
-    const expectedWorldwide = full.federal.agiCents + ncLine("7") - ncLine("9") - (full.federal.socialSecurityTaxableCents ?? 0);
+    const expectedWorldwide = full.federal.agiCents + ncLine("7") - ncLine("9");
     expect(out.apportionment?.worldwideIncomeCents({ state: "NC", residency: "part_year", stateSourceIncomeCents: d(50_000) })).toBe(
       expectedWorldwide,
     );
@@ -340,7 +340,7 @@ describe("NC_STATE_MODULE Form D-400 Schedule PN apportionment", () => {
     const expectedRatio4 =
       Number((2n * BigInt(d(50_000)) * 10_000n + BigInt(expectedWorldwide)) / (2n * BigInt(expectedWorldwide))) / 10_000;
     expect(partYear.apportionmentRatio).toBe(expectedRatio4);
-    expect(partYear.lines.find((line) => line.line === "9s")?.amountCents).toBe(full.federal.socialSecurityTaxableCents);
+    expect(partYear.lines.find((line) => line.line === "S19")?.amountCents).toBe(full.federal.socialSecurityTaxableCents);
   });
 
   it("allows Schedule PN above 100% when out-of-state losses reduce worldwide income", () => {
@@ -380,7 +380,7 @@ describe("NC_STATE_MODULE Form D-400 Schedule PN apportionment", () => {
     expect(mapNcD400Fields(draft, result.state, result, entry).text[NC_D400_FIELDS.partYearRatio]).toBe("1.2500");
   });
 
-  it("renders real NC itemized deductions on line 11 and line 9s for Social Security on Schedule PN", () => {
+  it("renders real NC itemized deductions on line 11 and Schedule S line 19 for Social Security on Schedule PN", () => {
     const base: TaxReturnInputDraft = {
       taxYear: 2025,
       filingStatus: "single",
@@ -404,8 +404,8 @@ describe("NC_STATE_MODULE Form D-400 Schedule PN apportionment", () => {
     expect(line11?.label).toBe("NC itemized deductions");
     expect(line11?.amountCents).toBe(d(23_000));
 
-    const line9s = partYear.lines.find((line) => line.line === "9s");
-    expect(line9s?.label).toBe("NC Social Security deduction (Sch S Line 19)");
-    expect(line9s?.amountCents).toBe(full.federal.socialSecurityTaxableCents);
+    const scheduleS19 = partYear.lines.find((line) => line.line === "S19");
+    expect(scheduleS19?.label).toBe("Taxable Social Security (Sch S line 19)");
+    expect(scheduleS19?.amountCents).toBe(full.federal.socialSecurityTaxableCents);
   });
 });

@@ -54,7 +54,7 @@ export const StateResidencySchema = z
       .optional()
       .describe("Fraction of income sourced to this state (0..1; >1 allowed only for NY/NC). Omit or set 1 for full_year."),
     stateSourceIncomeCents: CentsSchema.optional().describe(
-      "State-sourced income in integer cents for part-year or nonresident apportionment.",
+      "State-sourced income in integer cents for part-year or nonresident apportionment. For North and South Carolina enter gross income before federal adjustments, leaving out Social Security, state tax refunds and US Treasury interest.",
     ),
     stateSourceFederalAgiCents: CentsSchema.optional(),
     coSourceModifiedAmtiCents: CentsSchema.optional(),
@@ -134,10 +134,21 @@ export const STATE_ADJUSTMENT_INPUT_FIELDS = {
   nyStarCreditCents: zeroCents,
   ilEducationExpensesCents: zeroCents,
   ilScheduleMOtherAdditionsCents: zeroCents,
-  ncScheduleSAdditionsCents: zeroCents,
+  ncScheduleSAdditionsCents: zeroCents.describe(
+    "Form D-400 Schedule S Part A additions not already on the return, such as 85% of federal bonus depreciation (line 3), in integer cents. Out-of-state municipal interest is added automatically.",
+  ),
+  ncScheduleSDeductionsCents: zeroCents.describe(
+    "Form D-400 Schedule S Part B deductions not already on the return, such as 20% a year of bonus depreciation added back in the five prior years (line 23), in integer cents. State tax refunds, US obligation interest, Social Security, and Bailey or uniformed services retirement marked on the 1099-R are deducted automatically.",
+  ),
   ncUseTaxCents: zeroCents,
   ncApplyToEstimatedTaxCents: zeroCents,
   ncVoluntaryContributionsCents: zeroCents,
+  scOtherAdditionsCents: zeroCents.describe(
+    "SC1040 additions not already on the return, in integer cents: a resident's loss from out-of-state rental, real property or business (line b), or the bonus depreciation difference (line e). The state tax addback, the QBI deduction and 2025 federal deductions South Carolina has not adopted are added automatically. On Schedule NR enter only the South Carolina part.",
+  ),
+  scOtherSubtractionsCents: zeroCents.describe(
+    "SC1040 subtractions not already on the return, in integer cents: a resident's net income from out-of-state rental, real property or business (line h), South Carolina 529 contributions, or extra depreciation in years after a bonus depreciation addition. On Schedule NR enter only the South Carolina part.",
+  ),
   maRentPaidCents: NonNegativeCentsSchema.optional().describe(
     "Total qualified rent paid during the tax year for a principal residence in Massachusetts, in integer cents (Form 1 Line 14a / Form 1-NR/PY Line 18a; 50% deduction capped at $4,000 / $2,000 MFS for 2023+ and $3,000 / $1,500 MFS for 2022 under M.G.L. c. 62, § 3(B)(a)(9)).",
   ),

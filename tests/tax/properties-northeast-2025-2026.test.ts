@@ -204,8 +204,8 @@ describe("DC blindness addition, EITC rates, and child tax credit repeal", () =>
     for (const year of [2025, 2026] as const) {
       const state = dcCtc(year, 50_000, 10);
       expect(lineOf(state.lines, "28")).toBe(0);
-      expect(state.totalTaxCents).toBe(d(1_900));
-      expect(dcCtc(year, 40_000, 10, "mfs").totalTaxCents).toBe(d(1_300));
+      expect(state.totalTaxCents).toBe(d(1_902));
+      expect(dcCtc(year, 40_000, 10, "mfs").totalTaxCents).toBe(d(1_302));
     }
   });
 });

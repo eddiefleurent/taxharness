@@ -1,3 +1,5 @@
+import { CAROLINA_WARNING_READINESS_POLICY } from "./warning-readiness-policy-carolinas.js";
+
 export type WarningReadinessDisposition = "advisory" | "blocking" | "confirmable";
 
 export interface WarningReadinessPolicy {
@@ -12,6 +14,7 @@ export interface WarningReadinessPolicy {
 const ADVISORY: WarningReadinessPolicy = { disposition: "advisory" };
 
 export const STATE_WARNING_READINESS_POLICY = {
+  ...CAROLINA_WARNING_READINESS_POLICY,
   AL_LOCAL_INCOME_TAX: ADVISORY,
   AL_OTHER_TAXES_REVIEW: {
     disposition: "blocking",
@@ -193,7 +196,6 @@ export const STATE_WARNING_READINESS_POLICY = {
   MS_SPOUSE_INCOME_ALLOCATION_REVIEW: ADVISORY,
   MS_UNDER60_RETIREMENT_REVIEW: ADVISORY,
   MT_PART_YEAR_LTCG_RATIO_REVIEW: ADVISORY,
-  NC_MFS_MORTGAGE_PROPERTY_CAP_REVIEW: ADVISORY,
   NH_INTEREST_DIVIDENDS_TAX: {
     disposition: "blocking",
     reason: "New Hampshire interest and dividends tax likely applies and is not calculated.",
@@ -294,7 +296,6 @@ export const STATE_WARNING_READINESS_POLICY = {
   RI_PENSION_FRA_REVIEW: ADVISORY,
   RI_SOCIAL_SECURITY_FRA_REVIEW: ADVISORY,
   RI_SOCIAL_SECURITY_RECIPIENT_REVIEW: ADVISORY,
-  SC_PART_YEAR_SUBTRACTION_SOURCING_REVIEW: ADVISORY,
   STATE_APPORTIONMENT_ESTIMATE: ADVISORY,
   STATE_APPORTIONMENT_INCOMPLETE: ADVISORY,
   STATE_APPORTIONMENT_RATIO_TOTAL: {

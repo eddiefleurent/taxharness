@@ -28,6 +28,7 @@ export {
   stateScopeWarnings,
   unusedStateEstimatedPaymentWarnings,
 } from "./estimated-payments.js";
+export { caStatedWagesCents } from "./jurisdictions/ca-nr-credits.js";
 export { CA_YEARS } from "./jurisdictions/ca-parameters.js";
 export { njW2WagesCents } from "./jurisdictions/nj-wages.js";
 export { ohBusinessIncomeCents } from "./jurisdictions/oh-business-income.js";

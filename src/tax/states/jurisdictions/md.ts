@@ -1,7 +1,7 @@
 import type { EngineWarning } from "../../core/engine-warning.js";
 import { d, form1099MiscOtherIncomeCents, miscOwner } from "../../core/index.js";
 import { sumSafeCents } from "../../core/money.js";
-import type { FilingStatus, TaxReturnInput, TaxYear } from "../../core/schemas.js";
+import type { FilingStatus, StateResidency, TaxReturnInput, TaxYear } from "../../core/schemas.js";
 import { clampUnit, roundStateRatio } from "../apportionment-ratio.js";
 import {
   applyMillionths,
@@ -26,6 +26,7 @@ import { provisional2026WarningsIf } from "../provisional-params.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import type { StateModule } from "../types.js";
 import { mdCareCredit } from "./md-care-credit.js";
+import { mdEicBaseCents } from "./md-eic-base.js";
 import {
   computeMdLocalCredits,
   formatMdForm502OtherStateCreditLines,
@@ -93,31 +94,15 @@ export const MD_STATE_MODULE: StateModule<"MD"> = {
     const exemptionCents = mdExemptionCentsFor(federal.agiCents);
     const agiWithoutTreasuryCents = sumSafeCents([federal.agiCents, -treasuryCents]);
     const exemptionAdjustmentCents = sumSafeCents([mdExemptionCentsFor(agiWithoutTreasuryCents), -exemptionCents]);
-    const wages = ["primary", "spouse"].map((owner) =>
-      sumSafeCents(input.w2s.filter((w2) => w2.owner === owner).map((w2) => math.line(w2.box1WagesCents))),
-    );
-    const seByOwner = (["primary", "spouse"] as const).map((owner) => {
-      const pick = (primary?: number, spouse?: number) => (owner === "primary" ? primary : spouse) ?? 0;
-      return sumSafeCents([
-        pick(federal.primarySeProfitCents, federal.spouseSeProfitCents),
-        -pick(federal.primaryDeductibleHalfSeTaxCents, federal.spouseDeductibleHalfSeTaxCents),
-        -pick(federal.primarySeRetirementDeductionCents, federal.spouseSeRetirementDeductionCents),
-        -pick(federal.primarySeHealthInsuranceDeductionCents, federal.spouseSeHealthInsuranceDeductionCents),
-      ]);
-    });
     const ssSubtractionCents = federal.socialSecurityTaxableCents ?? 0;
     const pensionExclusionCents = mdPensionExclusionCents(input, federal);
     const depCareSubCents = mdDependentCareSubtractionCents(input, federal);
-    const mdAgiBeforeTwoIncomeCents = Math.max(
-      0,
-      sumSafeCents([
-        agiBeforeExemptionAdjustmentCents,
-        -ssSubtractionCents,
-        -pensionExclusionCents,
-        -depCareSubCents,
-        -exemptionAdjustmentCents,
-      ]),
-    );
+    const agiBeforePensionExclusionCents = sumSafeCents([
+      agiBeforeExemptionAdjustmentCents,
+      -ssSubtractionCents,
+      -depCareSubCents,
+      -exemptionAdjustmentCents,
+    ]);
     const spouseMiscCents = sumSafeCents([
       federal.spouseNetMiscRentsCents ?? 0,
       ...input.form1099Miscs
@@ -125,25 +110,29 @@ export const MD_STATE_MODULE: StateModule<"MD"> = {
         .flatMap((f) => [f.subjectToSeTax ? 0 : f.box2RoyaltiesCents, form1099MiscOtherIncomeCents(f)]),
     ]);
     const spousePensionCents = sumSafeCents([federal.spouseTaxableIraDistributionCents ?? 0, federal.spouseTaxableNonIraPensionCents ?? 0]);
-    const earnedFor = (owner: "primary" | "spouse", idx: 0 | 1): number =>
-      sumSafeCents([
-        wages[idx] ?? 0,
-        seByOwner[idx] ?? 0,
-        idx === 1 ? spouseMiscCents : 0,
-        idx === 1 ? spousePensionCents : 0,
-        idx === 1 ? (federal.spouseNonTreasuryInvestmentCents ?? 0) : 0,
-        -(owner === "primary" ? (federal.primaryIraDeductionCents ?? 0) : (federal.spouseIraDeductionCents ?? 0)),
-        -(owner === "primary" ? (federal.primaryEducatorDeductionCents ?? 0) : (federal.spouseEducatorDeductionCents ?? 0)),
-        +(owner === "primary" ? (federal.primaryHsaTaxableIncomeCents ?? 0) : (federal.spouseHsaTaxableIncomeCents ?? 0)),
-        -(owner === "primary" ? (federal.primaryHsaDeductionCents ?? 0) : (federal.spouseHsaDeductionCents ?? 0)),
-      ]);
-    const primaryEarned = earnedFor("primary", 0);
-    const spouseEarned = earnedFor("spouse", 1);
-    const unattributedUnearned = sumSafeCents([mdAgiBeforeTwoIncomeCents, -primaryEarned, -spouseEarned]);
-    const primaryMdIncome = Math.max(0, sumSafeCents([primaryEarned, unattributedUnearned]));
-    const spouseMdIncome = Math.max(0, spouseEarned);
-    const twoIncomeCents = filerCount(input) === 2 ? Math.min(d(1_200), primaryMdIncome, spouseMdIncome) : 0;
-    const agiCents = Math.max(0, sumSafeCents([mdAgiBeforeTwoIncomeCents, -twoIncomeCents]));
+    const wagesOf = (owner: "primary" | "spouse") =>
+      sumSafeCents(input.w2s.filter((w2) => w2.owner === owner).map((w2) => math.line(w2.box1WagesCents)));
+    const spouseEarned = sumSafeCents([
+      wagesOf("spouse"),
+      federal.spouseSeProfitCents ?? 0,
+      -(federal.spouseDeductibleHalfSeTaxCents ?? 0),
+      -(federal.spouseSeRetirementDeductionCents ?? 0),
+      -(federal.spouseSeHealthInsuranceDeductionCents ?? 0),
+      spouseMiscCents,
+      spousePensionCents,
+      federal.spouseNonTreasuryInvestmentCents ?? 0,
+      -(federal.spouseIraDeductionCents ?? 0),
+      -(federal.spouseEducatorDeductionCents ?? 0),
+      federal.spouseHsaTaxableIncomeCents ?? 0,
+      -(federal.spouseHsaDeductionCents ?? 0),
+    ]);
+    const mdAgiAfter = (exclusionCents: number) => {
+      const beforeTwoIncomeCents = Math.max(0, sumSafeCents([agiBeforePensionExclusionCents, -exclusionCents]));
+      const primaryMdIncome = Math.max(0, sumSafeCents([beforeTwoIncomeCents, -spouseEarned]));
+      const twoIncomeCents = filerCount(input) === 2 ? Math.min(d(1_200), primaryMdIncome, Math.max(0, spouseEarned)) : 0;
+      return { twoIncomeCents, agiCents: Math.max(0, sumSafeCents([beforeTwoIncomeCents, -twoIncomeCents])) };
+    };
+    const { twoIncomeCents, agiCents } = mdAgiAfter(pensionExclusionCents);
     const [sMin, sMax, jMin, jMax] = MD_DEDUCTIONS[input.taxYear];
     const [minimum, maximum] = largeSchedule ? [jMin, jMax] : [sMin, sMax];
     const standardDeductionFor = (incomeCents: number) =>
@@ -179,7 +168,7 @@ export const MD_STATE_MODULE: StateModule<"MD"> = {
     const residentPovertyCents = poverty.residentQualifies ? povertyCreditCents : 0;
     const afterStateCredits = (taxCents: number, eicCents: number, statePovertyCents: number) =>
       Math.max(0, sumSafeCents([taxCents, -eicCents, -statePovertyCents, -seniorCreditCents, cdccRefundable ? 0 : -cdccCents]));
-    const fedEicCents = federal.earnedIncomeCreditCents ?? 0;
+    const fedEicCents = mdEicBaseCents(input, federal, math);
     const unmarriedChildless = (input.earnedIncomeCredit?.qualifyingChildrenCount ?? 0) === 0 && filerCount(input) !== 2;
     const mdEic = (taxBeforeEicCents: number, proratedFedEicCents: number) => {
       const childlessRawCents = input.taxYear === 2022 ? Math.min(d(530), proratedFedEicCents) : proratedFedEicCents;
@@ -239,7 +228,7 @@ export const MD_STATE_MODULE: StateModule<"MD"> = {
       amountOwedLine: "47",
       warnings: [
         ...muni.muniInterestWarnings,
-        ...warnIf(filerCount(input) === 2 && federal.agiCents !== sumSafeCents(wages), {
+        ...warnIf(filerCount(input) === 2 && federal.agiCents !== sumSafeCents([wagesOf("primary"), wagesOf("spouse")]), {
           code: "MD_SPOUSE_INCOME_ALLOCATION_REVIEW",
           message: "Review the two-income subtraction using spouse MD income; this estimate uses W-2 wages.",
         }),
@@ -276,19 +265,21 @@ export const MD_STATE_MODULE: StateModule<"MD"> = {
         ...posLine("45", "Maryland child tax credit (refundable, Form 502CR)", mdCtcCents),
       ],
     });
+    const worldwideAgiCents = (entry: StateResidency) => (entry.residency === "nonresident" ? mdAgiAfter(0).agiCents : agiCents);
     return {
       ...resident,
       ostcEligibleTaxCents: math.line(sumSafeCents([taxAfterEicCents, netLocalTaxCents ?? 0])),
       ostcIncomeBaseCents: math.line(agiCents),
       apportionment: {
-        worldwideIncomeCents: () => agiCents,
+        worldwideIncomeCents: worldwideAgiCents,
         ratioScale: 1_000_000n,
         calculate(entry, ratio) {
+          const entryAgiCents = worldwideAgiCents(entry);
           const prorate = (amount: number) => math.applyRationalRate(amount, ratio.num, ratio.den);
           const mdAgiCents =
             entry.apportionmentRatio === undefined && entry.stateSourceIncomeCents !== undefined
-              ? Math.min(agiCents, Math.max(0, math.line(entry.stateSourceIncomeCents)))
-              : prorate(agiCents);
+              ? Math.min(entryAgiCents, Math.max(0, math.line(entry.stateSourceIncomeCents)))
+              : prorate(entryAgiCents);
           const agiShare = (cents: number) => roundStateRatio(clampUnit({ num: BigInt(cents), den: BigInt(federal.agiCents) }), 1_000_000n);
           const incomeFactor =
             (entry.apportionmentRatio !== undefined && entry.stateSourceIncomeCents === undefined) || federal.agiCents <= 0
@@ -349,10 +340,10 @@ export const MD_STATE_MODULE: StateModule<"MD"> = {
           }
           return buildMdForm505Apportionment({
             federalAgiCents: federal.agiCents,
-            agiCents,
+            agiCents: entryAgiCents,
             mdAgiCents,
             incomeFactor,
-            deductionCents,
+            deductionCents: usingItemized ? deductionCents : standardDeductionFor(entryAgiCents),
             sourceDeductionCents: usingItemized ? deductionCents : standardDeductionFor(mdAgiCents),
             exemptionCents,
             povertyCreditCents: poverty.nonresidentQualifies ? povertyCreditCents : 0,

@@ -1,4 +1,6 @@
 import { sumSafeCents } from "../../tax/core/money.js";
+import type { TaxCalculationResult } from "../../tax/engine.js";
+import type { StateReturnResult } from "../../tax/states/client.js";
 import { AZ_140_FIELDS, CO_DR0104_FIELDS, IN_IT40_FIELDS, MD_502_FIELDS } from "./co-az-md-in-field-maps.js";
 import { GA_500_FIELDS, IL_1040_FIELDS, MI_1040_FIELDS, OH_IT1040_FIELDS, PA_40_FIELDS } from "./il-pa-oh-ga-mi-field-maps.js";
 import { KS_K40_FIELDS } from "./ks-k40-fields.js";
@@ -54,6 +56,9 @@ const prePtetPair = (taxField: string, payField: string): StateFieldReconcileChe
   { field: payField, expectedCents: (_i, s) => sumSafeCents([statePaymentsTotal(s), ptetCreditAppliedCentsOf(s)]) },
 ];
 
+const ncAllIncomeCents = (s: StateReturnResult, r: TaxCalculationResult): number =>
+  Math.max(0, sumSafeCents([r.federal.totalIncomeCents, stateLineCents(s, "7") ?? 0, -(stateLineCents(s, "9") ?? 0)]));
+
 export const STATE_RECONCILE_DESCRIPTORS_A = {
   nc_d400: std({
     agi: NC_D400_FIELDS.federalAgi,
@@ -67,20 +72,11 @@ export const STATE_RECONCILE_DESCRIPTORS_A = {
   }),
   nc_d400_pn: {
     fields: [
-      {
-        field: NC_SCHEDULE_PN_FIELDS.line23AllIncome,
-        expectedCents: (_i, s, r) =>
-          Math.max(0, sumSafeCents([r.federal.agiCents, -(stateLineCents(s, "9") ?? 0), -(r.federal.socialSecurityTaxableCents ?? 0)])),
-      },
+      { field: NC_SCHEDULE_PN_FIELDS.line23AllIncome, expectedCents: (_i, s, r) => ncAllIncomeCents(s, r) },
       {
         field: NC_SCHEDULE_PN_FIELDS.line22NcIncome,
-        expectedCents: (_i, s, r, residency) => {
-          const allIncome = Math.max(
-            0,
-            sumSafeCents([r.federal.agiCents, -(stateLineCents(s, "9") ?? 0), -(r.federal.socialSecurityTaxableCents ?? 0)]),
-          );
-          return residency?.stateSourceIncomeCents ?? Math.round(allIncome * apportionmentRatioOf(s, residency));
-        },
+        expectedCents: (_i, s, r, residency) =>
+          residency?.stateSourceIncomeCents ?? Math.round(ncAllIncomeCents(s, r) * apportionmentRatioOf(s, residency)),
       },
     ],
   },

@@ -13,7 +13,7 @@ function ncLineFacts(t: LineTrace, input: TaxReturnInput, row: StateReturnLine, 
   if (row.line === "6") {
     return [t.fact("filing-state", "Federal AGI carried to NC D-400", "input.state", row.amountCents, "NC D-400 line 6")];
   }
-  if (row.line === "9") {
+  if (row.line === "9" || row.line === "S18") {
     const facts = [
       ...includedIntEntries(input).flatMap(({ int: f, index: i }) =>
         f.box3UsTreasuryInterestCents > 0
@@ -150,8 +150,11 @@ export function buildPrintedStateLines(input: TaxReturnInput, s: StateRet, summa
 
     const isInRenterLine = code === "IN" && (lineKey === "Sch 2 1" || lineKey === "Sch C 1");
     const isNjWagesLine = code === "NJ" && lineKey === "15" && /\bwages\b/i.test(row.label);
-    if (code === "NC" && lineKey === "12a") {
-      const dedRefs = ["9", "9s", "10b", "11"].map((k) => printedFinals.get(k)).filter((id): id is string => id !== undefined);
+    const ncScheduleSRefs = [...printedFinals].filter(([key]) => /^S\d|^S-OTHER$|^PTET-EXCL$/.test(key)).map(([, id]) => id);
+    if (code === "NC" && lineKey === "9" && ncScheduleSRefs.length > 0) {
+      from = ncScheduleSRefs;
+    } else if (code === "NC" && lineKey === "12a") {
+      const dedRefs = ["9", "10b", "11"].map((k) => printedFinals.get(k)).filter((id): id is string => id !== undefined);
       from = dedRefs.length > 0 ? dedRefs : [t.fact("nc-ded", "NC deductions", "input.state", row.amountCents)];
     } else if (code === "NC") {
       from = ncLineFacts(t, input, row, summaryFinals);

@@ -12,6 +12,7 @@ export interface NcD400Result {
   federalAgiCents: number;
   ncAdditionsCents: number;
   usTreasuryDeductionCents: number;
+  ncAgiDeductionsCents: number;
   ncChildDeductionPerChildCents: number;
   ncChildDeductionCents: number;
   ncStandardDeductionCents: number;
@@ -129,6 +130,7 @@ export interface StateFederalContext {
   };
   eicEarnedIncomeCents?: number;
   eicQualifiedEarnedIncomeCents?: number;
+  eicEffectiveEarnedIncomeCents?: number;
   investmentIncomeCents?: number;
   tipDeductionCents?: number;
   overtimeDeductionCents?: number;
@@ -170,6 +172,7 @@ export interface StateFederalContext {
   foreignHousingDeductionCents?: number;
   homeSaleExcludedGainCents?: number;
   scheduleEOrdinaryIncomeCents?: number;
+  bonusDepreciationCents?: number;
   earnedIncomeCreditCents: number;
   childAndDependentCareCreditCents: number;
   childAndDependentCareTentativeCreditCents?: number;

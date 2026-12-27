@@ -268,6 +268,7 @@ export function assembleFederalStateContext(values: {
       sources.scheduleFNetProfitCents,
       -sources.deductibleHalfSeTaxCents,
     ]),
+    eicEffectiveEarnedIncomeCents: earnedIncomeCredit?.effectiveEarnedIncomeCents ?? 0,
     ...(earnedIncomeCredit?.disqualifiedReason === undefined && {
       eicQualifiedEarnedIncomeCents: earnedIncomeCredit?.effectiveEarnedIncomeCents ?? 0,
     }),
@@ -330,6 +331,7 @@ export function assembleFederalStateContext(values: {
     foreignHousingDeductionCents: section911.schedule1Line24jCents,
     ...(sources.homeSale && { homeSaleExcludedGainCents: sources.homeSale.excludedGainCents }),
     scheduleEOrdinaryIncomeCents,
+    bonusDepreciationCents: sources.form4562?.bonusDepreciationCents ?? 0,
     earnedIncomeCreditCents: earnedIncomeCredit?.creditCents ?? 0,
     childAndDependentCareCreditCents,
     childAndDependentCareTentativeCreditCents: childAndDependentCareTentativeCreditCents ?? form2441?.tentativeCreditCents ?? 0,

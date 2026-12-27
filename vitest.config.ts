@@ -39,6 +39,7 @@ export default mergeConfig(
     cacheDir: ".cache/vitest",
     test: {
       execArgv: ["--disable-warning=ExperimentalWarning"],
+      fsModuleCachePath: ".cache/vitest-modules",
       testTimeout: TEST_TIMEOUT_MS,
       sequence: { sequencer: LongestFirstSequencer },
       onConsoleLog: suppressHarmlessTestLog,

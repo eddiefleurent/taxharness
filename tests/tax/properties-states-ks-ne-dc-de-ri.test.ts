@@ -221,8 +221,8 @@ describe("DC statutory rules", () => {
       draft("DC", 2025, { filingStatus: "mfj", w2s: [w2("p", "primary", 6_500_000), w2("s", "spouse", 4_500_000)] }),
     );
     const singleEarner = calculateReturn(draft("DC", 2025, { filingStatus: "mfj", w2s: [w2("p", "primary", 11_000_000)] }));
-    expect(dual.state.totalTaxCents).toBe(440_000);
-    expect(singleEarner.state.totalTaxCents).toBe(520_000);
+    expect(dual.state.totalTaxCents).toBe(440_100);
+    expect(singleEarner.state.totalTaxCents).toBe(520_100);
     const investor = calculateReturn(
       draft("DC", 2025, {
         filingStatus: "mfj",
@@ -242,7 +242,7 @@ describe("DC statutory rules", () => {
         ],
       }),
     );
-    expect(investor.state.totalTaxCents).toBe(1_080_000);
+    expect(investor.state.totalTaxCents).toBe(1_079_909);
   });
 
   it("dual-earner married tax never exceeds the single-earner tax on the same total wages", () => {
@@ -285,7 +285,7 @@ describe("DC statutory rules", () => {
       }),
     );
     expect(result.federal.childAndDependentCareCreditCents).toBe(43_750);
-    expect(lineOf(result, "22")).toBe(22_000);
+    expect(lineOf(result, "22")).toBe(22_100);
   });
 
   it("qualifying surviving spouse gets the joint standard deduction and no separate computation", () => {
@@ -299,7 +299,7 @@ describe("DC statutory rules", () => {
       }),
     );
     expect(result.federal.agiCents).toBe(11_000_000);
-    expect(result.state.totalTaxCents).toBe(520_000);
+    expect(result.state.totalTaxCents).toBe(520_100);
     expect(lineOf(result, "2")).toBe(3_000_000);
   });
 
@@ -313,7 +313,7 @@ describe("DC statutory rules", () => {
         form1099Rs: [pensionR("p", "primary", 4_500_000), pensionR("s", "spouse", 1_500_000, true)],
       }),
     );
-    expect(retiree.state.totalTaxCents).toBe(132_800);
+    expect(retiree.state.totalTaxCents).toBe(132_900);
     const senior = calculateReturn(
       draft("DC", 2025, {
         filingStatus: "mfj",

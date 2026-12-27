@@ -17,6 +17,8 @@ import {
   riPublishedTaxCents, scPublishedTaxCents, statutoryCliffs, vaTaxTableBandTargetsCents,
   type StateCase,
 } from "./state-thresholds.js";
+import { eicLimits, MD_POVERTY_GUIDELINES, poverty, ptcCaps, saversLimits } from "./cliff-income-limits.js";
+import { dcPublishedTaxCents } from "./dc-published-tax.js";
 import { nyPublishedTaxCents } from "./ny-published-tax.js";
 import { WI_TABLE_AUTHORITY, wiDeductionRowStartsCents, wiPublishedTaxCents } from "./wi-printed-tables-oracle.js";
 import { resolveFormalWorkerCount, runWorkerPool } from "./worker-pool.js";
@@ -133,26 +135,6 @@ function boundary(
     },
   };
 }
-
-const saversLimits = {
-  2022: [[20_500, 22_000, 34_000], [41_000, 44_000, 68_000], [30_750, 33_000, 51_000]],
-  2023: [[21_750, 23_750, 36_500], [43_500, 47_500, 73_000], [32_625, 35_625, 54_750]],
-  2024: [[23_000, 25_000, 38_250], [46_000, 50_000, 76_500], [34_500, 37_500, 57_375]],
-  2025: [[23_750, 25_500, 39_500], [47_500, 51_000, 79_000], [35_625, 38_250, 59_250]],
-  2026: [[24_250, 26_250, 40_250], [48_500, 52_500, 80_500], [36_375, 39_375, 60_375]],
-} as const;
-const eicLimits = {
-  2022: [10_300, 6_935], 2023: [11_000, 7_430], 2024: [11_600, 7_830],
-  2025: [11_950, 8_046], 2026: [12_200, 8_231],
-} as const;
-const poverty = {
-  2022: [12_880, 4_540], 2023: [13_590, 4_720], 2024: [14_580, 5_140],
-  2025: [15_060, 5_380], 2026: [15_650, 5_500],
-} as const;
-const ptcCaps = {
-  2022: [325, 825, 1_400], 2023: [350, 900, 1_500],
-  2024: [375, 950, 1_575], 2025: [375, 975, 1_625],
-} as const;
 
 function federalScenarios(taxYear: TaxYear, filingStatus: FilingStatus): Scenario[] {
   const base = { jurisdiction: "federal" as const, taxYear, filingStatus };
@@ -368,6 +350,7 @@ export function stateScenarios(row: StateCase, centers: readonly number[] = []):
   if (jurisdiction === "CA") configureCaTaxTable(wageScenario);
   if (jurisdiction === "NY") configureNyTaxTable(wageScenario);
   if (jurisdiction === "NJ") configureNjTaxTable(wageScenario);
+  if (jurisdiction === "DC") configureDcTaxTable(wageScenario);
   if (jurisdiction === "MD") {
     configureMdPovertyCredit(wageScenario, joint ? 2 : 1);
     configureMdTaxTable(wageScenario);
@@ -984,13 +967,20 @@ function configureArTaxTable(scenario: Scenario): void {
   });
 }
 
-const MD_POVERTY_GUIDELINES: Record<TaxYear, readonly [number, number]> = {
-  2022: [13_590, 4_720],
-  2023: [14_580, 5_140],
-  2024: [15_060, 5_380],
-  2025: [15_650, 5_500],
-  2026: [15_960, 5_680],
-};
+function configureDcTaxTable(scenario: Scenario): void {
+  const { taxYear, filingStatus } = scenario;
+  configureRecurringTaxTable(scenario, {
+    statute: "District of Columbia Form D-40 tax tables (https://otr.cfo.dc.gov/page/individual-income-tax-forms)",
+    rule: "District of Columbia tax table band",
+    ceilingRule: "District of Columbia tax table ceiling transition",
+    firstTargetCents: d(50),
+    lastTargetCents: d(100_000),
+    strideCents: d(50),
+    maxDropCents: 500,
+    ceilingTargetCents: d(100_000) + 1,
+    tax: (taxableCents) => dcPublishedTaxCents(taxYear, filingStatus, taxableCents),
+  });
+}
 
 function configureMdPovertyCredit(scenario: Scenario, persons: number): void {
   const [first, additional] = MD_POVERTY_GUIDELINES[scenario.taxYear];

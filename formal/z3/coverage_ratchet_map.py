@@ -335,6 +335,7 @@ NON_COMPUTATIONAL_ALLOWLIST: frozenset[str] = frozenset({
     "src/tax/core/w2-box12-evidence.ts",
     "src/tax/core/zip.ts",
     "src/tax/core/warning-readiness-policy-state.ts",
+    "src/tax/core/warning-readiness-policy-carolinas.ts",
     "src/tax/core/warning-readiness-policy-consistency.ts",
     "src/tax/core/warning-readiness-policy-federal-breaks.ts",
     "src/tax/core/warning-readiness-policy-federal.ts",

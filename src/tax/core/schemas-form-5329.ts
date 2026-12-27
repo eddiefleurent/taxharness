@@ -32,6 +32,12 @@ export const Form1099RSchema = z.object({
     "True when this 1099-R reports a Roth IRA conversion (Form 8606 Line 8 instead of Line 7). For a single partly converted 1099-R, split it into separate distribution and conversion records so the converted portion is not counted in both Line 7 and Line 8.",
   ),
   earlyDistributionException: falseBool,
+  governmentRetirementType: z
+    .enum(["uniformed_services", "bailey", "other"])
+    .optional()
+    .describe(
+      'For state returns: "uniformed_services" for military or other uniformed services retired pay and survivor benefits (North Carolina requires 20 years of service or medical retirement); "bailey" for a North Carolina, local or federal government plan where the retiree had five years of service by August 12, 1989; "other" when neither applies. North and South Carolina deduct these amounts.',
+    ),
   earlyDistributionExceptionCode: Form5329ExceptionCodeSchema.optional(),
   isPublicSafetyEmployee: z.boolean().optional(),
   publicSafetyYearsOfService: z.number().int().min(0).max(80).optional(),
