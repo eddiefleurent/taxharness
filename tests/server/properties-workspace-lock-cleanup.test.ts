@@ -8,11 +8,15 @@ import { children, cleanupLockTestResources, HOST, LOCK_MODULE_PATH, lockLine, s
 afterEach(cleanupLockTestResources);
 
 const FD_LIMIT = 256;
+const venvPython = join(process.cwd(), "formal", ".venv", "bin", "python");
+const python = process.env.TAXHARNESS_PYTHON || (existsSync(venvPython) ? venvPython : "python3");
 
 const LIMIT_SCRIPT = `
 import os, resource, sys
 limit = int(sys.argv[1])
-resource.setrlimit(resource.RLIMIT_NOFILE, (limit, limit))
+soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+target = limit if hard == resource.RLIM_INFINITY else min(limit, hard)
+resource.setrlimit(resource.RLIMIT_NOFILE, (target, hard))
 os.execvp("bun", ["bun", *sys.argv[2:]])
 `;
 
@@ -43,7 +47,7 @@ const EXHAUSTION_SCRIPT = `
 `;
 
 function runUnderFdLimit(args: readonly string[]): Promise<unknown> {
-  const child = spawn("python3", ["-c", LIMIT_SCRIPT, String(FD_LIMIT), "-e", EXHAUSTION_SCRIPT, ...args], {
+  const child = spawn(python, ["-c", LIMIT_SCRIPT, String(FD_LIMIT), "-e", EXHAUSTION_SCRIPT, ...args], {
     stdio: ["ignore", "pipe", "pipe"],
   });
   children.push(child);
