@@ -18,6 +18,7 @@ import {
   seniorCount,
   stateLines,
 } from "../brackets.js";
+import { mtElderlyHomeownerRenterWarnings } from "../credit-advisory-warnings.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { everyStateRefundSubtraction } from "../own-state-refund.js";
 import { GENERIC_PAYMENT_LINES, outOfStateLossWarning, partYearCreditWarning, ratioOfTaxApportionment } from "../part-year-methods.js";
@@ -228,13 +229,14 @@ function computeMtForm2(input: TaxReturnInput, federal: StateFederalContext, mat
   }
   const mtEitcCents = math.applyRationalRate(federal.earnedIncomeCreditCents ?? 0, MT_EITC_PERCENT[input.taxYear], 100n);
   const netTaxCents = Math.max(0, sumSafeCents([taxCents, -mtEitcCents]));
+  const mtWarnings = [...muni.muniInterestWarnings, ...mtElderlyHomeownerRenterWarnings(input, federal)];
   const built = buildCalculatedStateResult(input, math, {
     code: "MT",
     formName: MT_FORM_NAME,
     taxableIncomeCents,
     totalTaxCents: taxCents,
     refundableCreditsCents: mtEitcCents,
-    ...(muni.muniInterestWarnings.length > 0 ? { warnings: muni.muniInterestWarnings } : {}),
+    ...(mtWarnings.length > 0 ? { warnings: mtWarnings } : {}),
     lines: [
       {
         line: "1",

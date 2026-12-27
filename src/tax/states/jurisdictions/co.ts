@@ -10,6 +10,7 @@ import {
   stateLines,
   taxableAfter,
 } from "../brackets.js";
+import { coSeniorHousingCreditWarnings } from "../credit-advisory-warnings.js";
 import { isQss } from "../joint-spouse.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
@@ -220,13 +221,14 @@ export const CO_STATE_MODULE: StateModule<"CO"> = {
     );
     const coCdccCents = coCdccCreditCents(input, federal, math.applyRationalRate);
     const refundableCreditsCents = sumSafeCents([coEitcCents, coCtcCents, coFatcCents, taborRefundCents, coCdccCents]);
+    const coWarnings = [...muni.muniInterestWarnings, ...coSeniorHousingCreditWarnings(input, federal)];
     const resident = buildCalculatedStateResult(input, math, {
       code: "CO",
       formName: "DR 0104",
       taxableIncomeCents,
       totalTaxCents: totalGrossTaxCents,
       refundableCreditsCents,
-      ...(muni.muniInterestWarnings.length > 0 ? { warnings: muni.muniInterestWarnings } : {}),
+      ...(coWarnings.length > 0 ? { warnings: coWarnings } : {}),
       lines: stateLines([
         ["1", "Federal taxable income", federal.taxableIncomeCents],
         ...(muni.outOfStateMuniInterestCents > 0

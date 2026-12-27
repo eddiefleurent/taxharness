@@ -13,6 +13,7 @@ import {
   taxableAfter,
   w2LocalWithholdingForState,
 } from "../brackets.js";
+import { inElderlyCreditWarnings } from "../credit-advisory-warnings.js";
 import { everyStateRefundSubtraction } from "../own-state-refund.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import type { StateModule } from "../types.js";
@@ -154,6 +155,7 @@ export const IN_STATE_MODULE: StateModule<"IN"> = {
     const warnings: EngineWarning[] = input.inCounty ? [] : [IN_COUNTY_WARNING];
     if (hasUnresolvedStudent) warnings.push(IN_DEPENDENT_CHILD_WARNING);
     if (propertyTaxDeductionCents > 0) warnings.push(IN_PROP_TAX_WARNING);
+    warnings.push(...inElderlyCreditWarnings(input, federal));
     const inLocalWhCents = w2LocalWithholdingForState(input, "IN", math);
     const resident = buildCalculatedStateResult(input, math, {
       code: "IN",

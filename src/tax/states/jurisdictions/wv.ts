@@ -13,6 +13,7 @@ import {
   type ProgressiveBracket,
   stateLines,
 } from "../brackets.js";
+import { wvPropertyTaxReliefWarnings } from "../credit-advisory-warnings.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { jointSpouseAgiPortionsCents } from "../northeast-helpers.js";
 import { everyStateRefundSubtraction } from "../own-state-refund.js";
@@ -202,6 +203,7 @@ function calculateWvIt140Output(input: TaxReturnInput, federal: StateFederalCont
   const ftcPotentialCents = math.applyRationalRate(taxBeforeCreditsCents, BigInt(ftcPct), 100n);
   const ftcCents = Math.min(ftcPotentialCents, Math.max(0, sumSafeCents([taxBeforeCreditsCents, -cdccCents])));
   const taxCents = Math.max(0, sumSafeCents([taxBeforeCreditsCents, -cdccPotentialCents, -ftcPotentialCents]));
+  const wvWarnings = [...muni.muniInterestWarnings, ...wvPropertyTaxReliefWarnings(input, federal, WV_FPG_DOLLARS[input.taxYear])];
   return buildCalculatedStateResult(input, math, {
     code: "WV",
     formName: WV_FORM_NAME,
@@ -209,7 +211,7 @@ function calculateWvIt140Output(input: TaxReturnInput, federal: StateFederalCont
     totalTaxCents: taxCents,
     appliedCreditsCents: ftcCents,
     postApportionmentCreditCents: cdccCents,
-    ...(muni.muniInterestWarnings.length > 0 ? { warnings: muni.muniInterestWarnings } : {}),
+    ...(wvWarnings.length > 0 ? { warnings: wvWarnings } : {}),
     lines: [
       { line: "1", label: "Federal AGI", amountCents: federal.agiCents },
       ...(muni.outOfStateMuniInterestCents > 0

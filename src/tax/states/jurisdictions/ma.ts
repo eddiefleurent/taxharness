@@ -18,6 +18,7 @@ import {
   stateLines,
   taxableAfter,
 } from "../brackets.js";
+import { maSeniorCircuitBreakerWarnings } from "../credit-advisory-warnings.js";
 import { dayOfYear, parseIsoDate } from "../move-dates.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { everyStateRefundSubtraction } from "../own-state-refund.js";
@@ -225,7 +226,7 @@ export const MA_STATE_MODULE: StateModule<"MA"> = {
       const surtaxBaseCents = surtaxThreshold === undefined ? 0 : taxableAfter(taxableAfter(taxableCents, charityCents), surtaxThreshold);
       const surtaxCents = surtaxThreshold === undefined ? 0 : computeFlatTaxCents(surtaxBaseCents, SURTAX_RATE, input.roundingMode);
       const taxBeforeCreditCents = sumSafeCents([partBTaxCents, partATaxCents, surtaxCents]);
-      const { limitedIncomeCreditCents, totalTaxCents: taxAfterLicCents } = applyMaLimitedIncomeCredit(
+      const { limitedIncomeCreditCents, totalTaxCents } = applyMaLimitedIncomeCredit(
         status,
         maAgiCents,
         taxBeforeCreditCents,
@@ -235,7 +236,6 @@ export const MA_STATE_MODULE: StateModule<"MA"> = {
       const scaledCftcCents = cftcScale ? math.applyRationalRate(cftcCents, cftcScale.num, cftcScale.den) : cftcCents;
       const scaledEitcCents = eitcScale ? math.applyRationalRate(maEitcCents, eitcScale.num, eitcScale.den) : maEitcCents;
       const refundableCreditsCents = sumSafeCents([scaledCftcCents, scaledEitcCents]);
-      const totalTaxCents = taxAfterLicCents;
       return {
         partBTaxCents,
         partATaxCents,
@@ -253,7 +253,7 @@ export const MA_STATE_MODULE: StateModule<"MA"> = {
       Math.max(0, federal.combinedCapitalGainLossCents),
     ]);
     const full = computeTaxComponents(afterExemption, shortTermGainCents, charitableDeductionCents, investmentCents);
-    const residentWarnings = [...cftcWarnings, ...muni.muniInterestWarnings];
+    const residentWarnings = [...cftcWarnings, ...muni.muniInterestWarnings, ...maSeniorCircuitBreakerWarnings(input, federal, maAgiCents)];
     const residentBase = buildCalculatedStateResult(input, math, {
       code: "MA",
       formName: "Form 1",

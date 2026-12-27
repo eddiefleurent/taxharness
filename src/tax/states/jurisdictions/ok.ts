@@ -137,16 +137,16 @@ function okItemizedDeductionCents(input: TaxReturnInput, okAgiCents: number, fed
     includeGamblingLosses: false,
     includeOtherItemized: false,
   });
-  const realEstateCents = Math.min(
+  const propertyTaxesCents = Math.min(
     federalSaltCapCents(input, federal.agiCents, math),
-    Math.max(0, math.line(sch.realEstateTaxesCents ?? 0)),
+    sumSafeCents([Math.max(0, math.line(sch.realEstateTaxesCents ?? 0)), Math.max(0, math.line(sch.personalPropertyTaxesCents ?? 0))]),
   );
   const cappedNonCharitableNonMedicalCents = Math.min(
     d(17_000),
     sumSafeCents([
       Math.max(0, components.mortgageInterestCents),
       Math.max(0, federal.investmentInterestCents ?? components.investmentInterestCents),
-      realEstateCents,
+      propertyTaxesCents,
       Math.max(0, components.otherTaxesCents),
       Math.max(0, components.gamblingLossesCents),
       Math.max(0, components.otherItemizedCents),
