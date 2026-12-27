@@ -555,3 +555,22 @@ describe("staged batch expectedRevision, finalizing lease, and concurrent start 
     expect(files).toHaveLength(MAX_ACTIVE_BATCHES);
   });
 });
+
+it("retains uncertainty from either fragment of a split broker page", async () => {
+  for (const flagged of [-1, 0, 1]) {
+    const { dispatch } = createStagedSubmit({ root: tempDir() });
+    const documentId = makeDocumentId(1, "uncertain");
+    const { token } = parseResult(await dispatch({ action: "start", documentId, taxYear: 2025 })).payload;
+    for (const fragmentIndex of [0, 1]) {
+      const doc = {
+        ...makeLotPage(documentId, 1, `Lot ${fragmentIndex}`, "100", "80"),
+        fragmentIndex,
+        complete: fragmentIndex === 1,
+        uncertainFields: fragmentIndex === flagged ? ["proceeds"] : [],
+      };
+      expect(parseResult(await dispatch({ action: "append", token, documents: [doc] })).isError).toBe(false);
+    }
+    const done = parseResult(await dispatch({ action: "finalize", token }));
+    expect(done.payload.reviewCount).toBe(flagged === -1 ? 0 : 1);
+  }
+});
