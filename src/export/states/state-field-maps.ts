@@ -4,6 +4,7 @@ import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
 import { ca540LinePairs } from "./ca540-line-map.js";
+import { CA_540NR_FIELDS, ca540NrExemptionRatio, ca540NrLinePairs } from "./ca540nr-line-map.js";
 import { NJ_1040_DIGIT_BOXES } from "./nj-1040-digit-boxes.js";
 import { va760Checkboxes } from "./state-checkbox-maps.js";
 import {
@@ -27,6 +28,7 @@ import {
 } from "./state-field-map-kit.js";
 import { ca540NrRadios, ca540Radios, maForm1Radios, nj1040Radios } from "./state-radio-maps.js";
 
+export { CA_540NR_FIELDS } from "./ca540nr-line-map.js";
 export { mapNcD400Fields, mapNcSchedulePnFields, NC_D400_FIELDS, NC_SCHEDULE_PN_FIELDS } from "./nc-field-maps.js";
 export { NJ_1040_DIGIT_BOXES } from "./nj-1040-digit-boxes.js";
 export {
@@ -69,32 +71,6 @@ export const CA_540_FIELDS = {
   taxDue: "540_form_4005",
   amountOwed: "540_form_5002",
   refund: "540_form_5007",
-} as const;
-
-export const CA_540NR_FIELDS = {
-  federalAgi: "540NR_form_2005",
-  totalTaxableIncome: "540NR_form_2011",
-  caTaxableIncome: "540NR_form_2018",
-  ratioWhole: "540NR_form_2022",
-  ratioFrac: "540NR_form_2023",
-  cdccCredit: "540NR_form_2030",
-  line58CreditName: "540NR_form_3001",
-  line58CreditCode: "540NR_form_3002",
-  line58CreditAmount: "540NR_form_3003",
-  line59CreditName: "540NR_form_3004",
-  line59CreditCode: "540NR_form_3005",
-  line59CreditAmount: "540NR_form_3006",
-  rentersCredit: "540NR_form_3008",
-  totalCredits: "540NR_form_3009",
-  taxAfterCredits: "540NR_form_3010",
-  totalTax: "540NR_form_3014",
-  withholding: "540NR_form_3015",
-  estimatedPayments: "540NR_form_3016",
-  totalPayments: "540NR_form_3022",
-  overpayment: "540NR_form_3027",
-  taxDue: "540NR_form_4003",
-  amountOwed: "540NR_form_5001",
-  refund: "540NR_form_5007",
 } as const;
 
 export const VA_760_FIELDS = {
@@ -175,7 +151,7 @@ export function mapCa540NrFields(
   residency?: StateResidency,
 ): FormFieldValues {
   const F = CA_540NR_FIELDS;
-  const [ratioWhole, ratioFrac] = splitRatio4(apportionmentRatioOf(s, residency));
+  const [ratioWhole, ratioFrac] = splitRatio4(ca540NrExemptionRatio(s) ?? apportionmentRatioOf(s, residency));
   const useTaxAdjustment = ca540NrUseTaxAdjustment(s, F);
   const ostcCents = otherStateCreditCentsOf(s);
   const ptetCreditCents = ptetCreditAppliedCentsOf(s);
@@ -231,6 +207,7 @@ export function mapCa540NrFields(
       [F.totalTaxableIncome, wholeDollarDigits(stateLineCents(s, "19") ?? s.taxableIncomeCents)],
       [F.ratioWhole, ratioWhole],
       [F.ratioFrac, ratioFrac],
+      ...ca540NrLinePairs(input, s),
       ...creditPairs,
       ...useTaxAdjustment.pairs,
     ],

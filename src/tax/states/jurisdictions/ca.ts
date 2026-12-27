@@ -349,6 +349,11 @@ export const CA_STATE_MODULE: StateModule<"CA"> = {
             excludeResidentWarningCodes: ["CA_CALEITC_YCTC_2026_ESTIMATE", "CA_RENTERS_CREDIT_2026_AMOUNT_REVIEW"],
             paymentLines: { withholding: "81", estimated: "82", refund: "125", owed: "121" },
             lines: stateLines([
+              ["11", "California exemption amount", allowedCreditCents],
+              ["14", "California subtractions from federal AGI", caSubtractionsCents],
+              ["16", "California additions to federal AGI", caAdditionsCents],
+              ["17", "Adjusted gross income from all sources", agiCents],
+              ["18", itemized ? "California itemized deductions" : "California standard deduction", deductionCents],
               ["19", "Total California taxable income", taxableIncomeCents],
               ["31", "Tax on worldwide income", bracketTaxCents],
               ["32", "California adjusted gross income", sourcedAgiCents],
