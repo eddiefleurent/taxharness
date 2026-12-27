@@ -802,8 +802,8 @@ jobs:
           read -r conclusion hours url <<< "$last"
           if [ "${conclusion:-none}" != "success" ]; then
             echo "::warning title=Nightly formal run::The last nightly run ended as ${conclusion:-missing}, so its claim search may not have finished. ${url:-}"
-          elif [ "$hours" -gt 48 ]; then
-            echo "::warning title=Nightly formal run::No nightly run has started for ${hours} hours. ${url}"
+          elif [ "$hours" -ge 48 ]; then
+            echo "::warning title=Nightly formal run::The newest finished nightly run started ${hours} hours ago. ${url}"
           else
             echo "last nightly run: ${conclusion}, ${hours} hours ago"
           fi

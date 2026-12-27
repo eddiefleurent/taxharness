@@ -421,9 +421,9 @@ describe("a failed or missing nightly run shows as a warning and never fails a c
   );
 
   it("warns when nights are being missed and stays quiet after a recent success", () => {
-    expect(warn("success 72 https://runs.example/2\n")).toContain("::warning");
+    expect(warn("success 48 https://runs.example/2\n")).toContain("newest finished nightly run started 48 hours ago");
     expect(warn("")).toContain("::warning");
-    expect(warn("success 20 https://runs.example/3\n")).not.toContain("::warning");
+    expect(warn("success 47 https://runs.example/3\n")).not.toContain("::warning");
   });
 
   it("does not warn or fail when GitHub gives no answer", () => {
