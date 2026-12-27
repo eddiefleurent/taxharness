@@ -366,12 +366,12 @@ function oracleCoastalInterior(params: {
         ? baseTops.map((x) => Math.round((x * 3) / 2))
         : baseTops;
     const grossTax = bigLine(bigBrackets(taxable, edges, HI_RATES, "cents"), mode);
-    const foodCeiling = filingStatus === "single" ? 4_000_000 : 6_000_000;
+    const foodCeiling = (filingStatus === "single" ? 4_000_000 : 6_000_000) - (taxYear === 2022 ? 1_000_000 : 0);
     const allDays = taxYear % 4 === 0 ? 366 : 365;
     const foodEligible = residency === "part_year" && residentDays !== undefined && residentDays * 4 > allDays * 3;
     let foodCredit = 0;
     if (foodEligible && fedAgi < foodCeiling) {
-      const tier = HI_FOOD_EXCISE_TIERS.find(([below]) => fedAgi < below);
+      const tier = HI_FOOD_EXCISE_TIERS.find(([below]) => fedAgi < below - (taxYear === 2022 ? 1_000_000 : 0));
       if (tier) foodCredit = (taxYear >= 2023 ? tier[1] : tier[1] / 2) * filers;
     }
     return { taxable, totalTax: Math.max(0, grossTax - foodCredit) };

@@ -553,11 +553,22 @@ export function statutoryCliffs({ state, taxYear, filingStatus }: StateCase, gai
     case "HI": {
       const filers = joint ? 2 : 1;
       const hiStep = (dropDollars: number) => (previous: StateReturnResult) => {
-        const dropCents = (taxYear >= 2023 ? dropDollars : dropDollars / 2) * 100 * filers;
+        const dropCents = dropDollars * 100 * filers;
         return previous.totalTaxCents > 0
           ? dropCents
           : Math.max(0, dropCents - (previous.refundableCreditsCents ?? 0));
       };
+      if (taxYear === 2022) {
+        add("HI", [5_000], hiStep(10), "agi", 0);
+        add("HI", [10_000, 15_000, 20_000], hiStep(15), "agi", 0);
+        if (filingStatus === "single") {
+          add("HI", [30_000], hiStep(55), "agi", 0);
+        } else {
+          add("HI", [30_000, 40_000], hiStep(10), "agi", 0);
+          add("HI", [50_000], hiStep(35), "agi", 0);
+        }
+        break;
+      }
       add("HI", [15_000], hiStep(20), "agi", 0);
       add("HI", [20_000, 25_000, 30_000], hiStep(30), "agi", 0);
       if (filingStatus === "single") {
