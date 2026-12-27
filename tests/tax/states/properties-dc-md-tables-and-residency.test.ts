@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { mapVa760PyFields, VA_760PY_FIELDS } from "../../../src/export/states/va-pynr-field-maps.js";
 import type { StateResidency, TaxReturnInputDraft, TaxYear } from "../../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../../src/tax/engine.js";
+import { DC_D40_PRINTED_COLUMNS, DC_D40_TAX_TABLE_SOURCE } from "../../fixtures/dc-d40-tax-table-2025.js";
 import { runProperty, TAX_YEARS } from "../../helpers/property-harness.js";
 
 type Draft = TaxReturnInputDraft;
@@ -42,14 +43,10 @@ const PRINTED_DC_ROWS = [
   [100_001, 6_900],
 ] as const;
 
-function dcTableDollars(taxable: number): number {
-  if (taxable < 50) return 0;
-  const band = Math.floor(taxable / 50) * 50;
-  const eighths = band < 60_000 ? 8 * band + 200 : 8 * band + 100;
-  const slice = (from: number, to: number) => BigInt(Math.max(0, Math.min(eighths, 8 * to) - 8 * from));
-  const scaled = slice(0, 10_000) * 40n + slice(10_000, 40_000) * 60n + slice(40_000, 60_000) * 65n + slice(60_000, 250_000) * 85n;
-  return Number((2n * scaled + 8_000n) / 16_000n);
-}
+const PRINTED_DC_TABLE = new Map(
+  DC_D40_PRINTED_COLUMNS.flatMap(([first, column]) => column.split(" ").map((tax, row) => [first + 50 * row, Number(tax)] as const)),
+);
+const PRINTED_DC_INCOMES = [...PRINTED_DC_TABLE.keys()];
 
 describe("DC D-40 tax tables for taxable income of $100,000 or less", () => {
   it.each(TAX_YEARS)("matches rows printed in the D-40 booklet for %i", (year) => {
@@ -58,16 +55,26 @@ describe("DC D-40 tax tables for taxable income of $100,000 or less", () => {
     }
   });
 
-  it("charges one amount across each $50 row (property)", () => {
+  it("charges the printed tax anywhere in a $50 row (property)", () => {
+    expect(PRINTED_DC_TABLE.size).toBe(601);
+    for (const [row, tax] of PRINTED_DC_TABLE) {
+      expect(calculateReturn(single("DC", 2025, DC_STANDARD[2025] + row)).state.totalTaxCents, DC_D40_TAX_TABLE_SOURCE).toBe(usd(tax));
+    }
     runProperty({
-      name: "DC tax table rows",
-      runs: 80,
+      name: "DC printed tax table",
+      runs: 200,
       baseSeed: 0xdc_0050,
-      generate: (rng) => ({ year: rng.pick(TAX_YEARS), taxable: rng.int(0, 99_999), mode: rng.pick(["cents", "wholeDollar"] as const) }),
-      check: ({ year, taxable, mode }) => {
-        const result = calculateReturn(single("DC", year, DC_STANDARD[year] + taxable, { roundingMode: mode }));
-        expect(result.state.taxableIncomeCents).toBe(usd(taxable));
-        expect(result.state.totalTaxCents).toBe(usd(dcTableDollars(taxable)));
+      generate: (rng) => {
+        const row = rng.pick(PRINTED_DC_INCOMES);
+        const cents = row === 100_000 ? 0 : rng.int(0, 4_999);
+        return { year: rng.pick(TAX_YEARS), row, cents };
+      },
+      check: ({ year, row, cents }) => {
+        const wagesCents = usd(DC_STANDARD[year] + row) + cents;
+        const draft = single("DC", year, 0, { roundingMode: "cents" });
+        const result = calculateReturn({ ...draft, w2s: [{ ...draft.w2s![0]!, box1WagesCents: wagesCents }] });
+        expect(result.state.taxableIncomeCents).toBe(usd(row) + cents);
+        expect(result.state.totalTaxCents).toBe(usd(PRINTED_DC_TABLE.get(row)!));
       },
     });
   });
@@ -83,11 +90,9 @@ describe("DC D-40 tax tables for taxable income of $100,000 or less", () => {
         ],
       }),
     );
-    let best = Number.POSITIVE_INFINITY;
-    for (let deduction = 0; deduction <= 30_000; deduction += 1) {
-      best = Math.min(best, dcTableDollars(65_000 - deduction) + dcTableDollars(45_000 - (30_000 - deduction)));
-    }
-    expect(couple.state.totalTaxCents).toBe(usd(best));
+    const [below, above] = [PRINTED_DC_TABLE.get(39_950)!, PRINTED_DC_TABLE.get(40_000)!];
+    expect(below + above).toBeLessThan(2 * above);
+    expect(couple.state.totalTaxCents).toBe(usd(below + above));
   });
 });
 
@@ -166,13 +171,18 @@ describe("Maryland earned income credit ignores the federal minimum age and SSN 
     });
   });
 
-  it("pays a 22-year-old whose return says the federal age test fails", () => {
+  it("pays a full-year 22-year-old whose return says the federal age and residency test fails", () => {
     const failsFederalAge = { qualifyingChildrenCount: 0, meetsAgeAndResidencyRules: false, allRequiredSsnsValidForEmployment: true };
     const at = (primaryAge: number) =>
       calculateReturn(single("MD", 2025, 9_000, { earnedIncomeCredit: failsFederalAge, primaryAge })).state;
     expect(at(22).refundableCreditsCents).toBe(usd(580));
     expect(at(30).refundableCreditsCents ?? 0).toBe(0);
     expect(at(70).refundableCreditsCents ?? 0).toBe(0);
+    const movedIn: StateResidency = { state: "MD", residency: "part_year", stateSourceIncomeCents: usd(9_000), residentDays: 60 };
+    const mover = { earnedIncomeCredit: failsFederalAge, primaryAge: 22, partYearStates: [movedIn] };
+    expect(calculateReturn(single("MD", 2025, 9_000, mover)).stateReturns![0]!.refundableCreditsCents ?? 0).toBe(0);
+    const passes = { ...mover, earnedIncomeCredit: { ...failsFederalAge, meetsAgeAndResidencyRules: true } };
+    expect(calculateReturn(single("MD", 2025, 9_000, passes)).stateReturns![0]!.refundableCreditsCents).toBeGreaterThan(0);
   });
 
   it("counts elected combat pay and Medicaid waiver pay as the federal credit does (property)", () => {
