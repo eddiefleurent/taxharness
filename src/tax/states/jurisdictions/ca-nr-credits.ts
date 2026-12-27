@@ -34,6 +34,16 @@ export function caQualifyingChildrenUnder6Count(input: TaxReturnInput): number {
   );
 }
 
+type StateWageW2 = Partial<Pick<W2, "state" | "box16StateWagesCents" | "additionalStates">>;
+
+const caExtraRows = (w2: StateWageW2) => (w2.additionalStates ?? []).filter((row) => row.state === "CA");
+
+export function caStatedWagesCents(w2s: readonly StateWageW2[]): number {
+  return sumSafeCents(
+    w2s.flatMap((w2) => [w2.state === "CA" ? (w2.box16StateWagesCents ?? 0) : 0, ...caExtraRows(w2).map((row) => row.incomeCents ?? 0)]),
+  );
+}
+
 export function caSourcedEarnedIncomeCents(
   w2s: readonly W2[],
   federalWagesCents: number,
@@ -41,12 +51,13 @@ export function caSourcedEarnedIncomeCents(
   prorate: (amountCents: number) => number,
 ): number {
   const caW2s = w2s.filter((w2) => w2.state === "CA");
-  const caBox16Cents = sumSafeCents(caW2s.map((w2) => w2.box16StateWagesCents));
+  const caBox16Cents = caStatedWagesCents(w2s);
   const caBox1Cents = sumSafeCents(caW2s.map((w2) => w2.box1WagesCents));
   const hasOtherStateW2 = w2s.some((w2) => w2.state !== "" && w2.state !== "CA");
   if (caBox16Cents > 0 || hasOtherStateW2) {
-    const unassignedCents =
-      caW2s.length > 0 ? 0 : prorate(sumSafeCents(w2s.filter((w2) => w2.state === "").map((w2) => w2.box1WagesCents)));
+    const unassignedW2s =
+      caW2s.length > 0 ? [] : w2s.filter((w2) => w2.state === "" || caExtraRows(w2).some((row) => row.incomeCents === undefined));
+    const unassignedCents = prorate(sumSafeCents(unassignedW2s.map((w2) => w2.box1WagesCents)));
     const caWageCents = caBox16Cents > 0 ? caBox16Cents : sumSafeCents([caBox1Cents, unassignedCents]);
     const nonWageRawCents = sumSafeCents([rawEarnedIncomeCents, -federalWagesCents]);
     return sumSafeCents([caWageCents, prorate(nonWageRawCents)]);

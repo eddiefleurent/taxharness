@@ -19,7 +19,7 @@ import { NY_IT201_FIELDS } from "./ny-field-maps.js";
 import { OK_511_FIELDS } from "./ok-sc-wv-field-maps.js";
 import { OR_40_FIELDS } from "./or-field-map.js";
 import { RI_RI1040_FIELDS } from "./ri-field-map.js";
-import { CA_540_FIELDS, MA_FORM1_FIELDS, VA_760_FIELDS } from "./state-field-maps.js";
+import { CA_540_FIELDS, CA_540NR_FIELDS, MA_FORM1_FIELDS, VA_760_FIELDS } from "./state-field-maps.js";
 import type { StateArithmeticReconcileCheck, StateFieldRef, StateReconciliationDescriptor } from "./state-pdf-plan.js";
 import { isFullYearState, STATE_ADDITIONS_CHECKS, STATE_FED_AGI_FIELDS } from "./state-reconcile-additions.js";
 import { AR_AR1000F_FIELDS } from "./ut-ar-field-maps.js";
@@ -79,6 +79,15 @@ const STATE_BALANCE_CHECKS: Partial<Record<BaseOfficialStateTemplateKey, readonl
       equals: CA_540_FIELDS.refund,
       toleranceCents: 200,
       when: isFullYearState,
+    },
+  ],
+  ca_540nr: [
+    {
+      label: "ca_nr_total_payments",
+      add: [CA_540NR_FIELDS.withholding, CA_540NR_FIELDS.estimatedPayments, CA_540NR_FIELDS.calEitc, CA_540NR_FIELDS.yctc],
+      equals: CA_540NR_FIELDS.totalPayments,
+      toleranceCents: 200,
+      when: (_input, s) => s.lines.some(({ line }) => line === "31"),
     },
   ],
   co_dr0104: [
