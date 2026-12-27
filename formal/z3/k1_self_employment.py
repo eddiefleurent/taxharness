@@ -55,11 +55,12 @@ def k1_self_employment_expected(case: dict) -> dict:
         for o in owners
     }
     others = {"primary": IntVal(case["pOther"]), "spouse": IntVal(case["sOther"])}
+    extras = {"primary": IntVal(case.get("pExtraSe", 0)), "spouse": IntVal(0)}
     box3 = {"primary": IntVal(case["pBox3"]), "spouse": IntVal(case["sBox3"])}
     cap = IntVal(OASDI_BASES[case["year"]])
     terms = {}
     for o in owners:
-        se = se_model(others[o] + earned[o], box3[o], cap, mode)
+        se = se_model(others[o] + earned[o] + extras[o], box3[o], cap, mode)
         terms[f"{o}Earned"] = earned[o]
         terms[f"{o}PosEarned"] = pos_earned[o]
         terms[f"{o}Tax"] = se["seTaxCents"]

@@ -231,7 +231,7 @@ def recover(row, sec179, case, joint, claims, warnings):
     claim = vehicle({"kind": "bonus", "asset": asset, "taxYear": year}) if row["bonusNow"] else {"bonusRatePercent": 0}
     percent = claim["bonusRatePercent"]
     split = concrete_values(recovery_bases(
-        *(IntVal(value) for value in (row["basis"], row["prior"], asset.get("priorExpensingCents") or 0, sec179)), percent, mode,
+        *(IntVal(value) for value in (row["basis"], row["prior"], line(asset.get("priorExpensingCents") or 0, mode), sec179)), percent, mode,
     ))
     if split["bonus"] > 0:
         claims.append({**claim, "owner": "spouse" if row["owner"] == "spouse" and joint else "primary"})

@@ -36,6 +36,8 @@ def _lot_cases() -> list[dict]:
         _lot(adjustmentCents=-5_300_050, adjustmentCode="BZ"), _lot(adjustmentCode="BZ"), _lot(adjustmentCents=-300_000, adjustmentCode="B"),
         _lot(**coded, adjustmentCents=-300_000, adjustmentCode="B"), _lot(**coded), _plain(), _plain(adjustmentCode="BZ"),
         _lot(adjustmentCents=-300_000, adjustmentCode="Z", qofInvestmentDate="2025-12-30"),
+        _lot(proceedsCents=1_000_101, costBasisCents=1_000_000, qofDeferredGainCents=500_000),
+        _lot(proceedsCents=1_000_049, costBasisCents=1_000_000, qofDeferredGainCents=500_000),
     ]
     return [{"lots": [row], "oz": None} for row in rows]
 

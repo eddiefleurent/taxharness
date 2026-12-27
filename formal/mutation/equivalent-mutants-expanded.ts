@@ -302,10 +302,6 @@ export const EQUIVALENT_MUTANTS_EXPANDED: Readonly<Record<string, EquivalenceEnt
     mathEntry("Array.prototype.sort and the || chain use only the sign and truthiness of a comparator result, so -2 and 2 order rows identically to -1 and 1"),
   ["src/tax/crypto-1099da-lots.ts|unitCostCompare|if (left !== right) return left > right ? -1 : 1;|1->2#2"]:
     mathEntry("Array.prototype.sort and the || chain use only the sign and truthiness of a comparator result, so -2 and 2 order rows identically to -1 and 1"),
-  ["src/tax/crypto-1099da-lots.ts|consumeIdentified|.sort((a, b) => (a.lot.dateSold ?? \"\").localeCompare(b.lot.dateSold ?? \"\") || a.lot.id.localeCompare(b.lot.id));|||->&&#1"]:
-    mathEntry("consumption is order-independent: identified lots drawing on the same acquisitions take min(sum of units, capacity) in fifo order and takenCents is proRata of cumulative units, so reordering them leaves takenUnits and takenCents unchanged"),
-  ["src/tax/crypto-1099da-lots.ts|consumeIdentified|.sort((a, b) => (a.lot.dateSold ?? \"\").localeCompare(b.lot.dateSold ?? \"\") || a.lot.id.localeCompare(b.lot.id));|b.lot.dateSold ?? \"\"->b.lot.dateSold#1"]:
-    mathEntry("consumption is order-independent: identified lots drawing on the same acquisitions take min(sum of units, capacity) in fifo order and takenCents is proRata of cumulative units, so reordering them leaves takenUnits and takenCents unchanged"),
   ["src/tax/crypto-1099da-lots.ts|consumeIdentified|if (taken <= 0) continue;|<=-><#1"]:
     mathEntry("when taken === 0, take(inventory, 0) recomputes the same cumulative proRata share and needed -= 0 changes nothing"),
   ["src/tax/crypto-1099da-lots.ts|candidatesFor|const open = pool.filter((entry) => entry.acquiredDay <= disposal.soldDay && entry.takenUnits < entry.units);|<-><=#1"]:
@@ -422,10 +418,6 @@ export const EQUIVALENT_MUTANTS_EXPANDED: Readonly<Record<string, EquivalenceEnt
     mathEntry("both operands are non-negative, so whenever the mutated guard newly passes, take = min(balance, remainder) === 0 and nothing changes"),
   ["src/tax/opportunity-zones.ts|subtractInclusionEventsFromHoldings|if (remLt > 0 && row.longTermDeferredGainCents > 0) {|>->>=#2"]:
     mathEntry("both operands are non-negative, so whenever the mutated guard newly passes, take = min(balance, remainder) === 0 and nothing changes"),
-  ["src/tax/opportunity-zones.ts|qofStepUpNetCents|const acqDay = cents > 0 && dateAcquired ? dayNumber(dateAcquired) : undefined;|>->>=#1"]:
-    mathEntry("a zero balance steps up to applyRationalRate(0, ...) === 0, and a missing dateAcquired makes dayNumber return undefined, so the returned cents are unchanged"),
-  ["src/tax/opportunity-zones.ts|qofStepUpNetCents|const acqDay = cents > 0 && dateAcquired ? dayNumber(dateAcquired) : undefined;|&&->||#1"]:
-    mathEntry("a zero balance steps up to applyRationalRate(0, ...) === 0, and a missing dateAcquired makes dayNumber return undefined, so the returned cents are unchanged"),
   ["src/tax/opportunity-zones.ts|matchedForm8949QofGainCents|if ((lot.qofDeferredGainCents ?? 0) > 0 || form8949AdjustmentCode(lot).includes(\"Z\")) continue;|lot.qofDeferredGainCents ?? 0->lot.qofDeferredGainCents#1"]:
     mathEntry("in JavaScript, undefined > 0 evaluates to false identically to 0 > 0"),
   ["src/tax/opportunity-zones.ts|matchedForm8949QofGainCents|(lotEin.length > 0 && qofEins.has(lotEin)) || [...qofEins].some((ein) => ein.length > 0 && lot.description.includes(ein));|>->>=#1"]:

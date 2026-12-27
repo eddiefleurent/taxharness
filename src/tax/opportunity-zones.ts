@@ -146,7 +146,7 @@ function mapHolding(entry: OpportunityZoneHolding, math: LineMath, warnings: Eng
 }
 
 function qofStepUpNetCents(cents: number, dateAcquired: string | undefined, math: LineMath): number {
-  const acqDay = cents > 0 && dateAcquired ? dayNumber(dateAcquired) : undefined;
+  const acqDay = dateAcquired ? dayNumber(dateAcquired) : undefined;
   if (acqDay === undefined) return cents;
   if (acqDay <= expectDefined(dayNumber(QOF_SEVEN_YEAR_CUTOFF_ISO))) return math.applyRationalRate(cents, 85n, 100n);
   if (acqDay <= expectDefined(dayNumber(QOF_FIVE_YEAR_CUTOFF_ISO))) return math.applyRationalRate(cents, 90n, 100n);
@@ -287,7 +287,7 @@ export function applyOpportunityZones(
     }
 
     const existingAdjCents = form8949AdjustmentCents(lot);
-    const realizedGainCents = form8949GainLossCents(lot.proceedsCents, lot.costBasisCents, existingAdjCents);
+    const realizedGainCents = math.line(form8949GainLossCents(lot.proceedsCents, lot.costBasisCents, existingAdjCents));
     const qofEin = validQofEin(lot.qofEin);
     const investmentDate = validQofInvestmentDate(lot.qofInvestmentDate);
 

@@ -120,13 +120,16 @@ SOURCE_PROOF_MODULES: dict[str, tuple[str, ...]] = {
     "src/tax/core/schemas-info-returns.ts": ("formal/z3/form_8959.py", "formal/z3/cases.py"),
     "src/tax/core/self-employment.ts": ("formal/z3/se.py", "formal/z3/self_employment_sync.py"),
     "src/tax/crypto-1099da-lots.ts": ("formal/z3/crypto_1099da_lots.py", "formal/z3/wallet_basis_sync.py"),
+    "src/tax/deduction-selection.ts": ("formal/z3/itemize_or_standard_sync.py", "formal/z3/itemize_or_standard_sync_cases.py"),
     "src/tax/dependent-credits-special.ts": ("formal/z3/dependent_credits.py",),
     "src/tax/federal-household-credits.ts": ("formal/z3/credit_waterfall.py", "formal/z3/credit_waterfall_proofs.py", "formal/z3/credit_waterfall_cases.py"),
+    "src/tax/federal-income-sources.ts": ("formal/z3/income_routing_sync.py",),
     "src/tax/federal-other-taxes.ts": ("formal/z3/form_8960.py",),
     "src/tax/foreign-tax-credit.ts": ("formal/z3/form_1116.py", "formal/z3/form_1116_rate_groups.py", "formal/z3/extra_form_cases.py"),
     "src/tax/form-1116-baskets.ts": ("formal/z3/extra_form_cases_baskets.py",),
     "src/tax/form-1116-extended.ts": ("formal/z3/form_1116_baskets.py", "formal/z3/extra_form_cases_baskets.py"),
     "src/tax/form-1116-warnings.ts": ("formal/z3/form_1116_baskets.py", "formal/z3/extra_form_cases_baskets.py"),
+    "src/tax/form-4562.ts": ("formal/z3/macrs_section179_sync.py", "formal/z3/macrs_section179_sync_cases.py"),
     "src/tax/form-6251.ts": ("formal/z3/form_6251.py", "formal/z3/amt_worksheets_sync.py"),
     "src/tax/form-8615.ts": ("formal/z3/kiddie_tax_sync.py",),
     "src/tax/form-8801.ts": ("formal/z3/form_8801.py", "formal/z3/amt_worksheets_sync.py"),
@@ -136,6 +139,7 @@ SOURCE_PROOF_MODULES: dict[str, tuple[str, ...]] = {
     "src/tax/non-joint-spouse-guards.ts": ("formal/z3/non_joint_spouse.py",),
     "src/tax/obbb-deductions.ts": ("formal/z3/obbb.py",),
     "src/tax/schedule-k1-routing.ts": ("formal/z3/schedule_k1.py", "formal/z3/k1_cases.py"),
+    "src/tax/schedule-r.ts": ("formal/z3/filer_facts_sync.py", "formal/z3/credit_waterfall.py"),
     "src/tax/trader-mtm.ts": ("formal/z3/trader_election_sync.py",),
     "src/tax/wash-sale-chains.ts": WASH_MATCHING_PROOFS,
     "src/tax/wash-sale-holdings.ts": WASH_MATCHING_PROOFS,
@@ -302,7 +306,14 @@ def _self_test() -> None:
     r_ftc_proof = check_proof_sync(["src/tax/foreign-tax-credit.ts", "formal/z3/form_1116.py"])
     assert r_ftc_proof.ok and not r_ftc_proof.missing
 
-    for src, proof in (("src/tax/core/form-8962.ts", "premium_credit_months_sync"), ("src/tax/form-8615.ts", "kiddie_tax_sync")):
+    for src, proof in (
+        ("src/tax/core/form-8962.ts", "premium_credit_months_sync"),
+        ("src/tax/deduction-selection.ts", "itemize_or_standard_sync_cases"),
+        ("src/tax/federal-income-sources.ts", "income_routing_sync"),
+        ("src/tax/form-4562.ts", "macrs_section179_sync"),
+        ("src/tax/form-8615.ts", "kiddie_tax_sync"),
+        ("src/tax/schedule-r.ts", "filer_facts_sync"),
+    ):
         assert check_proof_sync([src, f"formal/z3/{proof}.py"]).ok and not check_proof_sync([src]).ok
 
     r_state_miss = check_proof_sync(["src/tax/states/muni-interest.ts"])

@@ -137,7 +137,7 @@ def schedule_r_expected(case):
         for owner in owners
     ]
     social_security = case.get("nontaxableSs", 0)
-    benefits = IntVal(social_security + case.get("nontaxablePension", 0))
+    benefits = IntVal(social_security) + _line_nonneg(IntVal(case.get("nontaxablePension", 0)), case["mode"])
     v = concrete_values(elderly_credit(members, rules, benefits, IntVal(case["agi"]), IntVal(case["limit"]), case["mode"]))
     return {**v, "nontaxableSocialSecurityCents": social_security, "agiLimitCents": rules[2]} if v["qualifyingFilers"] > 0 else None
 

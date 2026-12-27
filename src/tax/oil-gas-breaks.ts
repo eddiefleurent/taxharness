@@ -238,7 +238,7 @@ export function calculateOilGasBreaks(
     const weights = preliminary.map((p, idx) => (activePct[idx] ? p.availablePercentageDepletionCents : 0));
     pctShares =
       totalAllowedPercentageDepletionCents < totalAvailablePercentageDepletionCents && totalAvailablePercentageDepletionCents > 0
-        ? allocateProportionallyExact(totalAllowedPercentageDepletionCents, weights, (num, den) => Number((num * 2n + den) / (den * 2n)))
+        ? allocateProportionallyExact(totalAllowedPercentageDepletionCents, weights, math.roundRational)
         : weights;
     let droppedAny = false;
     for (let idx = 0; idx < preliminary.length; idx += 1) {

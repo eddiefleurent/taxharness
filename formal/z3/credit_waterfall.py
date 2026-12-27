@@ -196,7 +196,8 @@ def _schedule_r_tentative_cents(case: dict, agi: int, status: str, mode: str) ->
     initial_amt = min(statutory, cap)
     agi_excess = max(0, agi - agi_limit_c)
     agi_red = concrete_cents({"v": _round_nonneg(IntVal(agi_excess), 2, mode)})["v"]
-    reduction = form.get("nontaxablePensionAndDisabilityCents", 0) + agi_red
+    pension = concrete_cents({"v": _line_nonneg(IntVal(form.get("nontaxablePensionAndDisabilityCents", 0)), mode)})["v"]
+    reduction = pension + agi_red
     credit_base = max(0, initial_amt - reduction)
     return concrete_cents({"v": _round_nonneg(IntVal(credit_base) * 15, 100, mode)})["v"]
 

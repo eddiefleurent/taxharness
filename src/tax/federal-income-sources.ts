@@ -215,7 +215,7 @@ export function calculateFederalIncomeSources(
   );
   if (chain) attachWashSaleChains(scheduleD, chain);
   const totalRate28SourceCents = sumSafeCents([
-    qsbsEval.summary?.total28RateGainCents ?? 0,
+    line(qsbsEval.summary?.total28RateGainCents ?? 0),
     form6252Eval?.result.recognizedRate28GainCents ?? 0,
     collectibles28DistributionsCents,
   ]);

@@ -109,7 +109,7 @@ function k1SelfEmployment(c) {
   const earnings = k1SeEarnings(legacy, params.includesSpouseWages, math.line);
   const [primary, spouse] = profitsWithK1Se(earnings, c.pOther, c.sOther);
   const input = { w2s: [w2("p", "primary", c.pBox3), w2("s", "spouse", c.sBox3)] };
-  const se = calculateSelfEmploymentTax(input, params, primary, spouse, math);
+  const se = calculateSelfEmploymentTax(input, params, primary + (c.pExtraSe ?? 0), spouse, math);
   const out = k1SeSources(se, earnings, {
     primarySeProfitCents: c.pOther, spouseSeProfitCents: c.sOther, primaryFarmProfitCents: 0, spouseFarmProfitCents: 0,
   });

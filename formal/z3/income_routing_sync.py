@@ -115,6 +115,35 @@ def cases():
     rows.append({"input": {"form8824": {"combinedSection121Exclusion": True, "likeKindFmvReceivedCents": 5000, "relinquishedBasisCents": 5000}}})
     rows.append(
         {
+            "input": {
+                "primaryAge": 75,
+                "spouseAge": 75,
+                "qcd": {"primary": {"distributionCents": 10000}},
+                "form1099Rs": [
+                    {
+                        "id": "rp",
+                        "payer": "P",
+                        "owner": "primary",
+                        "box1GrossDistributionCents": 50000,
+                        "box2aTaxableAmountCents": 50000,
+                        "box7DistributionCode": "7",
+                        "iraSepSimple": True,
+                    },
+                    {
+                        "id": "rs",
+                        "payer": "P",
+                        "owner": "spouse",
+                        "box1GrossDistributionCents": 50000,
+                        "box2aTaxableAmountCents": 50000,
+                        "box7DistributionCode": "7",
+                        "iraSepSimple": True,
+                    },
+                ],
+            }
+        }
+    )
+    rows.append(
+        {
             "single": True,
             "input": {
                 "primaryAge": 75,
@@ -240,7 +269,7 @@ def expected(c):
         profits=profits,
         activity=bool(p or s or working),
         net=sum(rated(x, 9235, 10000, "cents") for x in se if x > 0),
-        ira=sum(r["box2aTaxableAmountCents"] - i["qcd"][r["owner"]]["distributionCents"] for r in i.get("form1099Rs", [])),
+        ira=sum(r["box2aTaxableAmountCents"] - i["qcd"].get(r["owner"], {}).get("distributionCents", 0) for r in i.get("form1099Rs", [])),
         cap=cap,
         gain=net,
         long=long,

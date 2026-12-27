@@ -46,7 +46,7 @@ export function calculateScheduleR(
   const agiExcessCents = Math.max(0, sumSafeCents([ctx.agiCents, -rules.agiLimitCents]));
   const reductionCents = sumSafeCents([
     ctx.nontaxableSocialSecurityCents,
-    form.nontaxablePensionAndDisabilityCents,
+    math.line(form.nontaxablePensionAndDisabilityCents),
     math.applyRationalRate(agiExcessCents, 1n, 2n),
   ]);
   const creditBaseCents = Math.max(0, sumSafeCents([initialAmountCents, -reductionCents]));
