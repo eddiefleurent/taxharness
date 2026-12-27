@@ -216,6 +216,7 @@ function wholeDollarSweep(
     return result;
   };
   const roundingAllowance = multipleTaxComponents.has(row.state) ? 200 : 100;
+  const fedTableStep = (t: number) => t > 0 && t <= 10_000_000 && (t === 10_000_000 || taxTableMidpointCents(t - 100) !== taxTableMidpointCents(t));
   let decreases = 0;
   for (const income of incomeProbes) {
     if (income - 100 < minimum || income > maxWages) continue;
@@ -224,22 +225,20 @@ function wholeDollarSweep(
     const change = current.totalTaxCents - previous.totalTaxCents;
     const trace = `${row.state}/${row.taxYear}/${row.filingStatus}/${income}`;
     if (change < -dcTableCeilingDropCents(row.state, current.taxableIncomeCents)) {
-      const federalTaxable = income - federalDeduction;
-      const federalTableStep = federalTaxable > 0 && federalTaxable <= 10_000_000 &&
-        (federalTaxable === 10_000_000 || taxTableMidpointCents(federalTaxable - 100) !== taxTableMidpointCents(federalTaxable));
       const deducted = (state: typeof current) => state.lines.find(({ label }) => label === deductionLabel)?.amountCents ?? 0;
       const increase = deducted(current) - deducted(previous);
-      if (usesFederalTax && mix === wagesOnly && federalTableStep && increase > 100 &&
+      if (usesFederalTax && mix === wagesOnly && fedTableStep(income - federalDeduction) && increase > 100 &&
         current.taxableIncomeCents < previous.taxableIncomeCents &&
         (change >= -100 || (row.state === "OR" && change >= -1_000))) decreases++;
       else issues.push(`whole-dollar non-monotonic tax ${trace} (${change} cents)`);
     } else if (change > 100) {
       const centChange = centTaxAt(income) - centTaxAt(income - 100);
-      const allowance = (row.state === "MO" && row.taxYear === 2022 && current.taxableIncomeCents >= 11_200 && previous.taxableIncomeCents < 11_200)
-        || row.state === "NM"
-        ? 200
-        : row.state === "OR" ? 1_000 : roundingAllowance;
-      if (change > centChange + allowance) issues.push(`whole-dollar cliff ${trace} (${change} cents vs ${centChange} in cents mode)`);
+      const neCap = (s: typeof current) => (s.lines.find(({ line }) => line === "8f")?.amountCents ?? 0) > 0;
+      const neCapStep = row.state === "NE" && mix === wagesOnly && fedTableStep(income - federalDeduction) && (neCap(current) || neCap(previous))
+        ? calculate(income, "wholeDollar", mix).federal.incomeTaxCents - calculate(income - 100, "wholeDollar", mix).federal.incomeTaxCents : 0;
+      const mo22 = row.state === "MO" && row.taxYear === 2022 && current.taxableIncomeCents >= 11_200 && previous.taxableIncomeCents < 11_200;
+      const allowance = mo22 || row.state === "NM" ? 200 : row.state === "OR" ? 1_000 : roundingAllowance;
+      if (change > Math.max(centChange + allowance, neCapStep)) issues.push(`whole-dollar cliff ${trace} (${change} cents vs ${centChange} in cents mode)`);
     }
   }
   return decreases;

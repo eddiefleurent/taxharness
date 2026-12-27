@@ -64,6 +64,7 @@ export function calculateReturnWithState(
   warnings.push(...qcdDeductionGuard.warnings, ...ded.warnings, ...dedEval.warnings, ...taxEval.warnings);
   const form8615Eval = evaluateForm8615(input, params, math, effSources, adj, ded, wagesCents, taxableIncomeCents, incomeTaxCents);
   if (form8615Eval) warnings.push(...form8615Eval.warnings);
+  const finalIncomeTaxCents = form8615Eval?.result.line18FinalTaxCents ?? incomeTaxCents;
   const other = calculateFederalOtherTaxes(effectiveInput, params, math, effSources, {
     agiCents,
     scheduleEOrdinaryIncomeCents,
@@ -78,7 +79,7 @@ export function calculateReturnWithState(
     taxableIncomeBeforeFloorCents: clampedTaxableIncomeBeforeFloorCents,
     obbbDeductions,
     capitalGainRates: t,
-    incomeTaxCents: form8615Eval?.result.line18FinalTaxCents ?? incomeTaxCents,
+    incomeTaxCents: finalIncomeTaxCents,
     preScheduleJIncomeTaxCents: form8615Eval?.result.line18FinalTaxCents ?? baseTax.incomeTaxCents,
   });
   const { foreignCredit, regularTaxAfterForeignCreditCents, amtRegularTaxAfterForeignCreditCents, niitCents, otherTaxesSection } = other;
@@ -244,6 +245,7 @@ export function calculateReturnWithState(
     taxableIncomeCents,
     taxableIncomeBeforeFloorCents,
     totalTaxCents,
+    federalIncomeTaxBeforeCreditsCents: finalIncomeTaxCents,
     federalIncomeTaxAfterCreditsCents,
     netInvestmentIncomeCents: other.netInvestmentIncomeCents,
     niitCents,
@@ -365,7 +367,7 @@ export function calculateReturnWithState(
       ordinaryTaxCents: form8615Eval?.ordinaryTaxCents ?? ordinaryTaxCents,
       preferentialTaxCents,
       taxEvaluatedPreferentialWorksheet: Math.min(netCapitalGainCents, taxableIncomeCents) > 0,
-      incomeTaxCents: form8615Eval?.result.line18FinalTaxCents ?? incomeTaxCents,
+      incomeTaxCents: finalIncomeTaxCents,
       amtCents,
       priorYearAmtCreditUsedCents,
       amtCreditCarryforwardOutCents,

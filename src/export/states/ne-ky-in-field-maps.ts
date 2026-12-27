@@ -147,11 +147,12 @@ export function mapNe1040nFields(
   const personalCredit = Math.min(bracketTax, lineOf(s, "8"));
   const taxAfterPersonal = Math.max(0, sumSafeCents([bracketTax, -personalCredit]));
   const ostcCents = otherStateCreditCentsOf(s);
+  const federalCapReduction = lineOf(s, "8f");
   const additions = stateAdditionsCentsOf(s);
   const ptetApplied = ptetCreditAppliedCentsOf(s);
   const ptetTotal = ptetCreditTotalCentsOf(s);
   const prePtetTax = sumSafeCents([s.totalTaxCents, ptetApplied]);
-  const poolApplied = Math.max(0, sumSafeCents([taxAfterPersonal, -prePtetTax, -ostcCents]));
+  const poolApplied = Math.max(0, sumSafeCents([taxAfterPersonal, -prePtetTax, -ostcCents, -federalCapReduction]));
   const excessRefundable = Math.max(0, sumSafeCents([s.refundableCreditsCents ?? 0, -ptetCreditRefundableCentsOf(s)]));
   const excessDollars = Number(w(excessRefundable));
   const eitcFullCents = mulRateHalfUp(r.federal.earnedIncomeCreditCents ?? 0, 10, 100);
@@ -222,6 +223,11 @@ export function mapNe1040nFields(
   if (poolApplied > 0 || excessRefundable > 0) {
     warnings.push(
       `NE_CREDITS_BUNDLED: Nebraska credits of $${w(poolApplied)} applied against tax beyond the personal exemption and other-state credits are entered on Line 23, and excess refundable credits of $${w(excessRefundable)} are split between refundable CDCC on Line 42 and EITC on Line 44 of this PDF export so Line 35 and total payments equal the engine amounts; verify the child and dependent care and earned income credits before filing.`,
+    );
+  }
+  if (federalCapReduction > 0) {
+    warnings.push(
+      `NE_FEDERAL_TAX_CAP_WORKSHEET: Line 35 is reduced by $${w(federalCapReduction)} under the Form 1040N Federal Tax Liability Worksheet (Neb. Rev. Stat. § 77-2715(1)); check the federal tax box on Line 35 and attach your federal Form 1040.`,
     );
   }
   if (isItemized) {

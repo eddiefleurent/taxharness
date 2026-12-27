@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { mapNe1040nFields, NE_1040N_FIELDS } from "../../../src/export/states/ne-ky-in-field-maps.js";
 import { d } from "../../../src/tax/core/params-years.js";
 import { FILING_STATUSES, type RoundingMode, type TaxReturnInputDraft, type TaxYear } from "../../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../../src/tax/engine.js";
@@ -218,6 +219,127 @@ describe("NE Form 1040N Line 35 Federal Tax Liability Worksheet (Neb. Rev. Stat.
     const pyBindRow = partYearBind.stateReturns![0]!;
     expect(partYearBind.federal.incomeTaxCents).toBe(d(15));
     expect(pyBindRow.totalTaxCents).toBe(d(15));
+  });
+
+  it("follows the statutory IRS Tax Table step at NE/2022/hoh/$20,000 in wholeDollar mode", () => {
+    const hoh = (wagesCents: number, roundingMode: RoundingMode) =>
+      calculateReturn(neDraft(2022, { filingStatus: "hoh", roundingMode, w2s: [w2("p", "primary", wagesCents)] }));
+    const wdPrev = hoh(1_999_900, "wholeDollar");
+    const wdCurr = hoh(2_000_000, "wholeDollar");
+    expect(wdPrev.federal.incomeTaxCents).toBe(d(59));
+    expect(wdCurr.federal.incomeTaxCents).toBe(d(61));
+    expect(wdPrev.state.totalTaxCents).toBe(d(59));
+    expect(wdCurr.state.totalTaxCents).toBe(d(61));
+    const centPrev = hoh(1_999_900, "cents");
+    const centCurr = hoh(2_000_000, "cents");
+    expect(centCurr.state.totalTaxCents - centPrev.state.totalTaxCents).toBe(10);
+  });
+
+  it("exports Line 35 cap without misreporting it as nonrefundable child care credit on Form 1040N", () => {
+    const draft = neDraft(2025, {
+      filingStatus: "single",
+      w2s: [w2("p", "primary", d(38_000))],
+      scheduleA: { stateAndLocalTaxesCents: d(21_000), mortgageInterestCents: d(20_000), realEstateTaxesCents: d(4_000) },
+      federalDependentCredits: { primaryTin: "work_ssn", specialSituations: false, dependents: [child8()] },
+      earnedIncomeCredit: { qualifyingChildrenCount: 1, allRequiredSsnsValidForEmployment: true, meetsAgeAndResidencyRules: true },
+    });
+    const result = calculateReturn(draft);
+    const mapped = mapNe1040nFields(draft, result.state, result);
+    expect(mapped.text[NE_1040N_FIELDS.cdccNonrefundable]).toBe("0");
+    expect(mapped.text[NE_1040N_FIELDS.totalNonrefundableCredits]).toBe("342");
+    expect(mapped.text[NE_1040N_FIELDS.taxAfterCredits]).toBe("0");
+    expect(mapped.warnings.some((warning) => warning.startsWith("NE_FEDERAL_TAX_CAP_WORKSHEET:"))).toBe(true);
+  });
+
+  it("includes Schedule 2 Line 8 Form 5329 Part IV Roth IRA excess tax in Worksheet Line 3", () => {
+    const result = calculateReturn(
+      neDraft(2025, {
+        w2s: [w2("p", "primary", d(15_700))],
+        form5329: { primaryRothIraExcess: { currentYearExcessOverrideCents: d(500), yearEndRothIraValueCents: d(5_000) } },
+      }),
+    );
+    expect(result.federal.incomeTaxCents).toBe(0);
+    expect(result.federal.form5329?.totalPartFourTaxCents).toBe(d(30));
+    expect(stateLine(result, "7") - stateLine(result, "8")).toBeGreaterThan(d(30));
+    expect(result.state.totalTaxCents).toBe(d(30));
+  });
+
+  it("uses actual Form 1040 Line 16 tax for unrecaptured section 1250 gain even when federal CTC wipes out tax after credits", () => {
+    const result = calculateReturn(
+      neDraft(2025, {
+        filingStatus: "single",
+        w2s: [w2("p", "primary", d(10_000))],
+        form1099Divs: [
+          {
+            id: "d1",
+            payer: "REIT",
+            box1aOrdinaryDividendsCents: 0,
+            box1bQualifiedDividendsCents: 0,
+            box2aCapitalGainDistCents: d(20_000),
+            box2bUnrecap1250GainCents: d(20_000),
+          },
+        ],
+        scheduleA: { stateAndLocalTaxesCents: d(15_000), mortgageInterestCents: d(12_000), realEstateTaxesCents: d(2_000) },
+        federalDependentCredits: { primaryTin: "work_ssn", specialSituations: false, dependents: [child8()] },
+      }),
+    );
+    expect(result.federal.incomeTaxCents).toBe(d(100));
+    expect(result.federal.totalTaxCents).toBe(0);
+    const uncappedNe = stateLine(result, "7") - stateLine(result, "8");
+    expect(uncappedNe).toBeGreaterThan(d(100));
+    expect(result.state.totalTaxCents).toBe(d(100));
+    expect(stateLine(result, "8f")).toBe(uncappedNe - d(100));
+  });
+
+  it("applies other-state tax credit before the Line 35 federal tax liability cap on part-year and resident returns", () => {
+    const partYearWithOstc = calculateReturn(
+      neDraft(2025, {
+        filingStatus: "single",
+        w2s: [
+          { id: "ne", owner: "primary", employer: "NE Co", state: "NE", box1WagesCents: d(15_000), box2FedWithheldCents: 0 },
+          { id: "pa", owner: "primary", employer: "PA Co", state: "PA", box1WagesCents: d(1_000), box2FedWithheldCents: 0 },
+        ],
+        partYearStates: [
+          {
+            state: "NE",
+            residency: "part_year",
+            stateSourceIncomeCents: d(16_000),
+            apportionmentRatio: 0.9,
+            doubleTaxedIncomeCents: d(1_000),
+          },
+          { state: "PA", residency: "nonresident", stateSourceIncomeCents: d(1_000) },
+        ],
+      }),
+    );
+    const nePyRow = partYearWithOstc.stateReturns!.find((row) => row.code === "NE")!;
+    expect(partYearWithOstc.federal.incomeTaxCents).toBe(d(25));
+    expect(nePyRow.otherStateTaxCreditCents).toBeGreaterThan(0);
+    expect(nePyRow.totalTaxCents).toBe(
+      Math.min(nePyRow.ostcEligibleTaxCents! - nePyRow.otherStateTaxCreditCents, partYearWithOstc.federal.incomeTaxCents),
+    );
+    expect(nePyRow.totalTaxCents).toBe(d(25));
+    expect(nePyRow.refundableCreditsCents ?? 0).toBe(0);
+
+    const residentWithOstc = calculateReturn(
+      neDraft(2025, {
+        filingStatus: "single",
+        w2s: [
+          { id: "ne", owner: "primary", employer: "NE Co", state: "NE", box1WagesCents: d(15_000), box2FedWithheldCents: 0 },
+          { id: "pa", owner: "primary", employer: "PA Co", state: "PA", box1WagesCents: d(1_000), box2FedWithheldCents: 0 },
+        ],
+        partYearStates: [
+          { state: "NE", residency: "full_year", stateSourceIncomeCents: d(15_000) },
+          { state: "PA", residency: "nonresident", stateSourceIncomeCents: d(1_000) },
+        ],
+      }),
+    );
+    const neResRow = residentWithOstc.stateReturns!.find((row) => row.code === "NE")!;
+    expect(residentWithOstc.federal.incomeTaxCents).toBe(d(25));
+    expect(neResRow.otherStateTaxCreditCents).toBeGreaterThan(0);
+    expect(neResRow.totalTaxCents).toBe(
+      Math.min(neResRow.ostcEligibleTaxCents! - neResRow.otherStateTaxCreditCents, residentWithOstc.federal.incomeTaxCents),
+    );
+    expect(neResRow.totalTaxCents).toBe(d(25));
   });
 
   it("property: Nebraska resident tax after nonrefundable credits never exceeds federal tax before credits when net adjustments are under $5,000", () => {

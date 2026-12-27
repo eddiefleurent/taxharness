@@ -123,4 +123,29 @@ if (
 ) {
   throw new Error(`Composed casualty loss handoff to state itemized deductions failed: ${JSON.stringify(casualty.federal.stateScheduleA)}`);
 }
+const neKiddieCap = calculateReturn({
+  taxYear: 2025,
+  filingStatus: "single",
+  state: "NE",
+  primaryAge: 16,
+  primaryClaimable: true,
+  roundingMode: "cents",
+  form1099Ints: [{ id: "i", payer: "Bank", box1InterestCents: 1_500_000 }],
+  form8615: { parentFilingStatus: "single", parentTaxableIncomeCents: 30_000_000 },
+});
+if (neKiddieCap.federal.incomeTaxCents <= 0 || neKiddieCap.state.totalTaxCents > neKiddieCap.federal.incomeTaxCents) {
+  throw new Error(`Composed Form 8615 Line 16 handoff to NE failed: ${neKiddieCap.federal.incomeTaxCents} vs ${neKiddieCap.state.totalTaxCents}`);
+}
+const neRothExcessCap = calculateReturn({
+  taxYear: 2025,
+  filingStatus: "single",
+  state: "NE",
+  primaryAge: 42,
+  roundingMode: "cents",
+  w2s: [{ id: "w", employer: "Synthetic", owner: "primary", box1WagesCents: 1_570_000, box2FedWithheldCents: 0 }],
+  form5329: { primaryRothIraExcess: { currentYearExcessOverrideCents: 50_000, yearEndRothIraValueCents: 500_000 } },
+});
+if (neRothExcessCap.federal.incomeTaxCents !== 0 || neRothExcessCap.state.totalTaxCents !== 3_000) {
+  throw new Error(`Composed Form 5329 Part IV handoff to NE failed: ${neRothExcessCap.state.totalTaxCents}`);
+}
 console.log(rows.length);

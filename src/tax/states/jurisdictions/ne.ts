@@ -1,7 +1,7 @@
-import { d, type TaxBracket, taxParamsFor } from "../../core/index.js";
+import { d } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
-import { rateToRational, roundRationalHalfUpToCents, roundRationalToWholeDollarsCents, sumSafeCents } from "../../core/money.js";
-import type { FilingStatus, RoundingMode, TaxReturnInput, TaxYear } from "../../core/schemas.js";
+import { sumSafeCents } from "../../core/money.js";
+import type { FilingStatus, TaxReturnInput, TaxYear } from "../../core/schemas.js";
 import {
   bracketTable,
   buildCalculatedStateResult,
@@ -11,7 +11,6 @@ import {
   federalTreasuryIncomeCents,
   isJointSpouseReturn,
   itemizableScheduleA,
-  positiveNetLongTermGainCents,
   resolveStateDeduction,
   seniorCount,
   splitRefundableCredits,
@@ -22,7 +21,7 @@ import { stateMuniInterestSummary } from "../muni-interest.js";
 import { everyStateRefundSubtraction } from "../own-state-refund.js";
 import { withRatioOfTaxApportionment } from "../part-year-methods.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
-import type { StateFederalContext, StateModule } from "../types.js";
+import type { PostOstcAdjustmentParams, PostOstcAdjustmentResult, StateFederalContext, StateModule } from "../types.js";
 
 const FORM_NAME = "Nebraska Form 1040N";
 
@@ -75,111 +74,32 @@ const NE_SS_AGI_THRESHOLD_CENTS: Record<2022 | 2023, Record<FilingStatus, number
 
 const NE_FEDERAL_TAX_CAP_NET_ADJ_LIMIT_CENTS = d(5_000);
 
-function neFederalBracketTax(
-  taxableCents: number,
-  brackets: readonly TaxBracket[],
-  startingOffsetCents: number,
-  roundingMode: RoundingMode,
-  perSliceWholeDollar: boolean,
-): number {
-  if (taxableCents <= 0) return 0;
-  let remaining = taxableCents;
-  let cursor = startingOffsetCents;
-  let totalNum = 0n;
-  let totalDen = 1n;
-  let perSliceCents = 0;
-  for (const bracket of brackets) {
-    if (remaining <= 0) break;
-    if (cursor >= bracket.upToCents) continue;
-    const room = bracket.upToCents === Number.POSITIVE_INFINITY ? remaining : bracket.upToCents - cursor;
-    const slice = Math.min(remaining, room);
-    const { num, den } = rateToRational(bracket.rate);
-    if (perSliceWholeDollar) {
-      perSliceCents = sumSafeCents([perSliceCents, roundRationalToWholeDollarsCents(BigInt(slice) * num, den)]);
-    } else if (den === totalDen) {
-      totalNum += BigInt(slice) * num;
-    } else {
-      totalNum = totalNum * den + BigInt(slice) * num * totalDen;
-      totalDen *= den;
-    }
-    cursor += slice;
-    remaining -= slice;
-  }
-  if (perSliceWholeDollar) return perSliceCents;
-  return roundingMode === "wholeDollar"
-    ? roundRationalToWholeDollarsCents(totalNum, totalDen)
-    : roundRationalHalfUpToCents(totalNum, totalDen);
+function neFederalTaxBeforeCreditsCents(federal: StateFederalContext): number | undefined {
+  if (federal.federalIncomeTaxBeforeCreditsCents === undefined) return undefined;
+  return sumSafeCents([
+    Math.max(0, federal.federalIncomeTaxBeforeCreditsCents),
+    Math.max(0, federal.form6251?.amtCents ?? 0),
+    Math.max(0, federal.schedule2Line8TaxCents ?? federal.earlyDistributionPenaltyCents ?? 0),
+  ]);
 }
 
-function neFederalOrdinaryTaxCents(taxableCents: number, brackets: readonly TaxBracket[], roundingMode: RoundingMode): number {
-  if (taxableCents <= 0) return 0;
-  let baseCents = taxableCents;
-  if (roundingMode === "wholeDollar" && taxableCents < d(100_000)) {
-    const dollars = Math.floor(taxableCents / 100);
-    if (dollars < 5) return 0;
-    if (dollars < 25) {
-      baseCents = (5 + Math.floor((dollars - 5) / 10) * 10 + 5) * 100;
-    } else {
-      const width = dollars < 3_000 ? 25 : 50;
-      baseCents = (Math.floor(dollars / width) * width + width / 2) * 100;
-    }
-  }
-  return neFederalBracketTax(baseCents, brackets, 0, roundingMode, false);
-}
-
-function neFederalLine16BaseCents(
-  taxableCents: number,
-  netCapGainCents: number,
-  ordinaryBrackets: readonly TaxBracket[],
-  ltcgBrackets: readonly TaxBracket[],
-  roundingMode: RoundingMode,
-): number {
-  if (taxableCents <= 0) return 0;
-  const regularCents = neFederalOrdinaryTaxCents(taxableCents, ordinaryBrackets, roundingMode);
-  const prefCents = Math.min(taxableCents, netCapGainCents);
-  if (prefCents <= 0) return regularCents;
-  const ordCents = sumSafeCents([taxableCents, -prefCents]);
-  const ordTaxCents = neFederalOrdinaryTaxCents(ordCents, ordinaryBrackets, roundingMode);
-  const prefTaxCents = neFederalBracketTax(prefCents, ltcgBrackets, ordCents, roundingMode, roundingMode === "wholeDollar");
-  return Math.min(regularCents, sumSafeCents([ordTaxCents, prefTaxCents]));
-}
-
-function neFederalTaxBeforeCreditsCents(input: TaxReturnInput, federal: StateFederalContext, math: LineMath): number {
-  const taxableCents = Math.max(0, federal.taxableIncomeCents);
-  const { ordinaryBrackets, ltcgBrackets } = taxParamsFor(
-    input.taxYear,
-    input.filingStatus,
-    input.qualifyingSurvivingSpouse === true,
-  ).federal;
-  const joint = isJointSpouseReturn(input);
-  const qualDivCents = sumSafeCents(
-    input.form1099Divs.filter((form) => joint || form.owner !== "spouse").map((form) => math.line(form.box1bQualifiedDividendsCents)),
-  );
-  const netCapGainCents = sumSafeCents([qualDivCents, positiveNetLongTermGainCents(federal)]);
-  const feieStackCents = Math.max(0, sumSafeCents([federal.section911ExclusionCents ?? 0, federal.foreignHousingDeductionCents ?? 0]));
-  const line16Cents =
-    taxableCents <= 0
-      ? 0
-      : feieStackCents > 0
-        ? Math.max(
-            0,
-            sumSafeCents([
-              neFederalLine16BaseCents(
-                sumSafeCents([taxableCents, feieStackCents]),
-                netCapGainCents,
-                ordinaryBrackets,
-                ltcgBrackets,
-                input.roundingMode,
-              ),
-              -neFederalLine16BaseCents(feieStackCents, 0, ordinaryBrackets, ltcgBrackets, input.roundingMode),
-            ]),
-          )
-        : neFederalLine16BaseCents(taxableCents, netCapGainCents, ordinaryBrackets, ltcgBrackets, input.roundingMode);
-  const amtCents = Math.max(0, federal.form6251?.amtCents ?? 0);
-  const line16AndAmtFloorCents = (input.form1095As?.length ?? 0) === 0 ? Math.max(0, federal.federalIncomeTaxAfterCreditsCents) : 0;
-  const line3abCents = Math.max(sumSafeCents([line16Cents, amtCents]), line16AndAmtFloorCents);
-  const line3cCents = Math.max(0, federal.earlyDistributionPenaltyCents ?? 0);
-  return sumSafeCents([line3abCents, line3cCents]);
+function neFederalTaxCapAfterOtherStateCredit(params: PostOstcAdjustmentParams): PostOstcAdjustmentResult {
+  const { residency, state, statutory, otherStateTaxCreditCents } = params;
+  const partYear = residency === "part_year";
+  const source = partYear ? statutory : state;
+  const capReductionCents = source?.lines.find((row) => row.line === "8f")?.amountCents ?? 0;
+  const displacedCapCents = Math.min(capReductionCents, otherStateTaxCreditCents);
+  if (!source || displacedCapCents <= 0) return { deltaCents: 0 };
+  const nextCapReductionCents = sumSafeCents([capReductionCents, -displacedCapCents]);
+  const taxLine = partYear ? "Tax" : "9";
+  const lines = source.lines
+    .filter((row) => row.line !== "8f" || nextCapReductionCents > 0)
+    .map((row) => {
+      if (row.line === "8f") return { ...row, amountCents: nextCapReductionCents };
+      if (row.line === taxLine) return { ...row, amountCents: sumSafeCents([row.amountCents, displacedCapCents]) };
+      return row;
+    });
+  return { ...(partYear ? { statutoryLines: lines } : { lines }), deltaCents: -displacedCapCents };
 }
 
 function neModifiedAgiComponents(input: TaxReturnInput, federal: StateFederalContext, math: LineMath) {
@@ -260,7 +180,7 @@ function calculateNeResident(input: TaxReturnInput, federal: StateFederalContext
       : 0;
   const taxAfterNonrefundableCents = Math.max(0, sumSafeCents([taxAfterExemptionCents, -nonrefundableCdccCents]));
   const federalTaxCapCents =
-    netAdjustmentsCents < NE_FEDERAL_TAX_CAP_NET_ADJ_LIMIT_CENTS ? neFederalTaxBeforeCreditsCents(input, federal, math) : undefined;
+    netAdjustmentsCents < NE_FEDERAL_TAX_CAP_NET_ADJ_LIMIT_CENTS ? neFederalTaxBeforeCreditsCents(federal) : undefined;
   const cappedTaxAfterNonrefundableCents =
     applyFederalTaxCap && federalTaxCapCents !== undefined
       ? Math.min(taxAfterNonrefundableCents, federalTaxCapCents)
@@ -270,7 +190,7 @@ function calculateNeResident(input: TaxReturnInput, federal: StateFederalContext
   const {
     totalTaxCents: taxCents,
     refundableCreditsCents,
-    ostcEligibleTaxCents,
+    ostcEligibleTaxCents: cappedOstcTaxCents,
     absorbedRefundableCreditsCents,
   } = splitRefundableCredits(cappedTaxAfterNonrefundableCents, sumSafeCents([refundableCdccCents, eitcCents]));
   return buildCalculatedStateResult(input, math, {
@@ -278,7 +198,8 @@ function calculateNeResident(input: TaxReturnInput, federal: StateFederalContext
     formName: FORM_NAME,
     taxableIncomeCents,
     totalTaxCents: taxCents,
-    ostcEligibleTaxCents,
+    ostcEligibleTaxCents: taxAfterNonrefundableCents,
+    ...(federalTaxCapReductionCents > 0 ? { ptetCreditEligibleTaxCents: cappedOstcTaxCents } : {}),
     refundableCreditsCents,
     absorbedRefundableCreditsCents,
     appliedCreditsCents: sumSafeCents([creditCents, nonrefundableCdccCents, refundableCdccCents, eitcCents]),
@@ -318,6 +239,7 @@ const NE_UNCAPPED_APPORTIONMENT_MODULE = withRatioOfTaxApportionment(
 
 export const NE_STATE_MODULE: StateModule<"NE"> = {
   code: "NE",
+  adjustAfterOtherStateCredit: neFederalTaxCapAfterOtherStateCredit,
   calculate: (input, federal, math) => {
     const resident = calculateNeResident(input, federal, math, true);
     const uncapped = NE_UNCAPPED_APPORTIONMENT_MODULE.calculate(input, federal, math);
@@ -325,7 +247,7 @@ export const NE_STATE_MODULE: StateModule<"NE"> = {
     if (!baseApportionment) return resident;
     const { netAdjustmentsCents } = neModifiedAgiComponents(input, federal, math);
     const federalTaxCapCents =
-      netAdjustmentsCents < NE_FEDERAL_TAX_CAP_NET_ADJ_LIMIT_CENTS ? neFederalTaxBeforeCreditsCents(input, federal, math) : undefined;
+      netAdjustmentsCents < NE_FEDERAL_TAX_CAP_NET_ADJ_LIMIT_CENTS ? neFederalTaxBeforeCreditsCents(federal) : undefined;
     return {
       ...resident,
       apportionment: {
@@ -335,16 +257,20 @@ export const NE_STATE_MODULE: StateModule<"NE"> = {
           if (federalTaxCapCents === undefined) return base;
           const preRefundableCents = base.ostcEligibleTaxCents ?? base.totalTaxCents;
           if (preRefundableCents <= federalTaxCapCents) return base;
+          const capReductionCents = sumSafeCents([preRefundableCents, -federalTaxCapCents]);
           const proratedRefundableCents = sumSafeCents([base.absorbedRefundableCreditsCents ?? 0, base.refundableCreditsCents ?? 0]);
           const split = splitRefundableCredits(federalTaxCapCents, proratedRefundableCents);
           return {
             ...base,
             totalTaxCents: split.totalTaxCents,
-            ostcEligibleTaxCents: split.ostcEligibleTaxCents,
+            ostcEligibleTaxCents: preRefundableCents,
             refundableCreditsCents: split.refundableCreditsCents,
             absorbedRefundableCreditsCents: split.absorbedRefundableCreditsCents,
             ...(base.ptetCreditEligibleTaxCents !== undefined ? { ptetCreditEligibleTaxCents: split.ostcEligibleTaxCents } : {}),
-            lines: base.lines.map((row) => (row.line === "Tax" ? { ...row, amountCents: split.totalTaxCents } : row)),
+            lines: [
+              ...base.lines.map((row) => (row.line === "Tax" ? { ...row, amountCents: split.totalTaxCents } : row)),
+              { line: "8f", label: "Federal tax liability cap (Form 1040N Line 35)", amountCents: capReductionCents },
+            ],
           };
         },
       },
