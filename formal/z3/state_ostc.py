@@ -56,6 +56,14 @@ def prove_state_ostc():
     prove("Ohio IT RC truncated share drops the remainder and never exceeds the exact share",
           [num >= 0, den > 0, scale > 0, num * scale == den * q + rem, rem >= 0, rem < den,
            Not(And(den * q <= num * scale, den * (q + 1) > num * scale, Implies(num <= den, And(q >= 0, q <= scale))))])
+    agg_cap, cap1, cap2, rem_claim = Ints("ostc_agg_cap ostc_cap1 ostc_cap2 ostc_rem_claim")
+    agg_total = _max0(_min2(_min2(agg_cap, cap1 + cap2), rem_claim))
+    c1 = _min2(cap1, agg_total)
+    c2 = agg_total - c1
+    prove("two-state aggregate OSTC conservation and per-state cap bounds",
+          [agg_cap >= 0, cap1 >= 0, cap2 >= 0, rem_claim >= 0,
+           Not(And(c1 >= 0, c1 <= cap1, c2 >= 0, c2 <= cap2, c1 + c2 == agg_total,
+                   agg_total <= agg_cap, agg_total <= cap1 + cap2, agg_total <= rem_claim))])
     expect_counterexample("OSTC omits resident worksheet cap",
                           [*domain, res == 200, nr == 150, resident_cap == 50, other_cap == 150, paid == nr,
                            Not(law(_allocation(*inputs, mutant="resident")))])
@@ -175,4 +183,6 @@ def replay_state_ostc():
         raise CheckError(3, "OSTC incomplete share comparisons")
     if _bun(dict(op="check_wa_invariance", modes=list(ROUNDING_MODES))) != len(ROUNDING_MODES):
         raise CheckError(3, "OSTC WA nonresident invariance check failed")
-    print(f"  State OSTC replay: {len(vectors)} full-return cases + {len(ROUNDING_MODES)} WA overlap-invariance cases")
+    if _bun(dict(op="check_va_ar_forms", modes=list(ROUNDING_MODES))) != len(ROUNDING_MODES):
+        raise CheckError(3, "OSTC VA Schedule OSC and AR aggregate AR1000TC replay failed")
+    print(f"  State OSTC replay: {len(vectors)} full-return cases + {len(ROUNDING_MODES)} WA/VA/AR form cases")

@@ -151,6 +151,70 @@ if (request.op === "facts") {
     }
   }
   console.log(request.modes.length);
+} else if (request.op === "check_va_ar_forms") {
+  for (const mode of request.modes) {
+    const math = makeLineMath(mode);
+    const vaRes = calculateReturn({
+      taxYear: 2024,
+      filingStatus: "single",
+      state: "VA",
+      roundingMode: mode,
+      w2s: [{ id: "w", employer: "Synthetic", owner: "primary", state: "VA", box1WagesCents: 11_000_000, box2FedWithheldCents: 0 }],
+      form1099Ints: [{ id: "i", payer: "Bank", owner: "primary", box1InterestCents: 1_000_000 }],
+      partYearStates: [
+        { state: "VA", residency: "full_year" },
+        { state: "NY", residency: "nonresident", stateSourceIncomeCents: 2_400_000 },
+        { state: "GA", residency: "nonresident", stateSourceIncomeCents: 1_200_000 },
+      ],
+    });
+    const vaRow = vaRes.stateReturns?.find((row) => row.code === "VA");
+    const vaNy = vaRes.stateReturns?.find((row) => row.code === "NY");
+    const vaGa = vaRes.stateReturns?.find((row) => row.code === "GA");
+    if (!vaRow || !vaNy || !vaGa) throw new Error(`Missing VA/NY/GA rows in ${mode}`);
+    const vaExpectedNyCap = math.applyRationalRate(vaRow.apportionedTaxBeforeCreditsCents, 203n, 1_000n);
+    const vaExpectedGaCap = math.applyRationalRate(vaRow.apportionedTaxBeforeCreditsCents, 98n, 1_000n);
+    const vaExpected = Math.min(vaExpectedNyCap, vaNy.apportionedTaxBeforeCreditsCents) + Math.min(vaExpectedGaCap, vaGa.apportionedTaxBeforeCreditsCents);
+    if (vaRow.otherStateTaxCreditCents !== vaExpected) {
+      throw new Error(`VA Schedule OSC mismatch in ${mode}: got ${vaRow.otherStateTaxCreditCents}, expected ${vaExpected}`);
+    }
+
+    const arFull = calculateReturn({
+      taxYear: 2024,
+      filingStatus: "single",
+      state: "AR",
+      roundingMode: mode,
+      w2s: [{ id: "w", employer: "Synthetic", owner: "primary", state: "AR", box1WagesCents: 11_000_000, box2FedWithheldCents: 0 }],
+      form1099Ints: [{ id: "i", payer: "Bank", owner: "primary", box1InterestCents: 1_000_000 }],
+      partYearStates: [
+        { state: "AR", residency: "full_year" },
+        { state: "NY", residency: "nonresident", stateSourceIncomeCents: 2_400_000 },
+        { state: "GA", residency: "nonresident", stateSourceIncomeCents: 1_200_000 },
+      ],
+    });
+    const arWithout = calculateReturn({
+      taxYear: 2024,
+      filingStatus: "single",
+      state: "AR",
+      roundingMode: mode,
+      w2s: [{ id: "w", employer: "Synthetic", owner: "primary", state: "AR", box1WagesCents: 7_400_000, box2FedWithheldCents: 0 }],
+      form1099Ints: [{ id: "i", payer: "Bank", owner: "primary", box1InterestCents: 1_000_000 }],
+    });
+    const arRow = arFull.stateReturns?.find((row) => row.code === "AR");
+    const arNy = arFull.stateReturns?.find((row) => row.code === "NY");
+    const arGa = arFull.stateReturns?.find((row) => row.code === "GA");
+    if (!arRow || !arNy || !arGa) throw new Error(`Missing AR/NY/GA rows in ${mode}`);
+    const step1 = arRow.lines.find((line) => line.line === "6")?.amountCents ?? 0;
+    const step2 = arWithout.state.lines.find((line) => line.line === "6")?.amountCents ?? 0;
+    const arExpected = Math.min(
+      arRow.apportionedTaxBeforeCreditsCents,
+      step1 - step2,
+      arNy.apportionedTaxBeforeCreditsCents + arGa.apportionedTaxBeforeCreditsCents,
+    );
+    if (arRow.otherStateTaxCreditCents !== arExpected) {
+      throw new Error(`AR aggregate AR1000TC mismatch in ${mode}: got ${arRow.otherStateTaxCreditCents}, expected ${arExpected}`);
+    }
+  }
+  console.log(request.modes.length);
 } else {
   throw new Error("Unknown OSTC replay operation");
 }

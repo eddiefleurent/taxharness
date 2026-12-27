@@ -8,7 +8,7 @@ import { arAdditionalCreditPerPersonCents } from "./ar-tables.js";
 
 function arSpouseEarnedCents(input: TaxReturnInput, owner: "primary" | "spouse"): number {
   const w2 = input.w2s.filter((w) => w.owner === owner).map((w) => w.box1WagesCents);
-  const se = Math.max(0, scheduleCProfitForOwner(input, owner, filerCount(input) === 2));
+  const se = scheduleCProfitForOwner(input, owner, filerCount(input) === 2);
   const misc = input.form1099Miscs
     .filter((f) => miscOwner(f, input) === owner)
     .map((f) =>
@@ -51,13 +51,18 @@ export function status4SplitTaxCents(
   if (filerCount(input) !== 2) return null;
   const primaryAttributed = sumSafeCents([arSpouseEarnedCents(input, "primary"), primaryRetirementAfterExemptionCents]);
   const spouseAttributed = sumSafeCents([arSpouseEarnedCents(input, "spouse"), spouseRetirementAfterExemptionCents]);
-  if (primaryAttributed <= 0 || spouseAttributed <= 0) return null;
+  if (netAgiCents < 0 || primaryAttributed < 0 || spouseAttributed < 0) return null;
   const totalAttributed = sumSafeCents([primaryAttributed, spouseAttributed]);
+  if (totalAttributed <= 0) return null;
   const unearned = sumSafeCents([netAgiCents, -totalAttributed]);
   const primaryAgi =
-    unearned >= 0
-      ? sumSafeCents([primaryAttributed, Math.floor(unearned / 2)])
-      : applyRate(netAgiCents, BigInt(primaryAttributed), BigInt(totalAttributed));
+    primaryAttributed === 0
+      ? 0
+      : spouseAttributed === 0
+        ? netAgiCents
+        : unearned >= 0
+          ? sumSafeCents([primaryAttributed, Math.floor(unearned / 2)])
+          : applyRate(netAgiCents, BigInt(primaryAttributed), BigInt(totalAttributed));
   const spouseAgi = sumSafeCents([netAgiCents, -primaryAgi]);
   const taxableIncomes = (primary: number, spouse: number): readonly [number, number] => {
     if (itemizedDeductionCents === undefined) {

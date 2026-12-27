@@ -273,22 +273,30 @@ const AR_RESIDENT_MODULE: StateModule<"AR"> = {
         ...provisional2026WarningsIf(input.taxYear, nearAdditionalCreditPhaseout, "AR_ADDITIONAL_CREDIT_2026_ESTIMATE"),
       ],
     });
+    const otherStatesIncomeTaxCents = (entries: readonly { otherState: string; incomeCents: number }[]) => {
+      const totalIncomeCents = sumSafeCents(entries.map((entry) => entry.incomeCents));
+      const jointCents = taxBeforeCreditCents(taxableAfter(taxableIncomeCents, totalIncomeCents), input.taxYear);
+      if (!useSplit) return sumSafeCents([math.line(bracketTaxCents), -math.line(jointCents)]);
+      const rawPrimaryCents = sumSafeCents(
+        entries.map((entry) =>
+          arPrimaryShareOfOtherIncomeCents(
+            input,
+            entry.otherState,
+            entry.incomeCents,
+            split.primaryAgiCents,
+            netAgiCents,
+            math.applyRationalRate,
+          ),
+        ),
+      );
+      const primaryCents = Math.min(totalIncomeCents, Math.max(0, rawPrimaryCents));
+      const splitCents = split.taxWithoutCents(primaryCents, sumSafeCents([totalIncomeCents, -primaryCents]));
+      return sumSafeCents([math.line(bracketTaxCents), -math.line(Math.min(jointCents, splitCents))]);
+    };
     return {
       ...resident,
-      otherStateIncomeTaxCents: (incomeCents, otherState) => {
-        const jointCents = taxBeforeCreditCents(taxableAfter(taxableIncomeCents, incomeCents), input.taxYear);
-        if (!useSplit) return sumSafeCents([math.line(bracketTaxCents), -math.line(jointCents)]);
-        const primaryCents = arPrimaryShareOfOtherIncomeCents(
-          input,
-          otherState,
-          incomeCents,
-          split.primaryAgiCents,
-          netAgiCents,
-          math.applyRationalRate,
-        );
-        const splitCents = split.taxWithoutCents(primaryCents, sumSafeCents([incomeCents, -primaryCents]));
-        return sumSafeCents([math.line(bracketTaxCents), -math.line(Math.min(jointCents, splitCents))]);
-      },
+      otherStateIncomeTaxCents: (incomeCents, otherState) => otherStatesIncomeTaxCents([{ otherState, incomeCents }]),
+      otherStatesIncomeTaxCents,
     };
   },
 };

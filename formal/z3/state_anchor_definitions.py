@@ -24,6 +24,8 @@ STATE_OSTC_ANCHORS: dict[str, list[str]] = {
     "src/tax/states/ostc-income-share.ts": [
         "const toScale = options?.truncates === true ? truncateStateRatio : roundStateRatio;",
         "return Math.min(row.apportionedTaxBeforeCreditsCents, math.line(Math.max(0, row.otherStateIncomeTaxCents(incomeCents, otherState))));",
+        'claiming.hasFormIncomeBase === true || claiming.otherStateIncomeTaxCents !== undefined || rule?.denominator === "taxable_income";',
+        "const totalCredit = Math.max(0, Math.min(aggregateCap, totalOtherCaps, claimCap));",
     ],
     "src/tax/states/other-state-tax-credit.ts": [
         "apportionedTaxBeforeCreditsCents: otherDraft.taxPaidCents ?? otherDraft.apportionedTaxBeforeCreditsCents,",
@@ -35,6 +37,7 @@ STATE_OSTC_ANCHORS: dict[str, list[str]] = {
         "remClaim.set(claimingRow.entry.state, sumSafeCents([claimCap, -creditCents]));",
         "const incomeResidents = residents.filter((row) => !EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(row.entry.state));",
         "const incomeNonresidents = nonresidents.filter((row) => !EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(row.entry.state));",
+        "applyAggregateOstcGroup({ res, candidates: aggregateCandidates, remClaim: remRes, remOther: remNr, creditsByState, input, math });",
     ],
 }
 STATE_PTET_ANCHORS: dict[str, list[str]] = {
