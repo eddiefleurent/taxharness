@@ -287,7 +287,7 @@ describe("Virginia Form 760 statutory properties", () => {
     expect(seniorEitcNr.totalTaxCents).toBe(0);
     expect(lineCents(seniorEitcNr.lines, "15")).toBe(0);
     const seniorGeneralNr = calculateReturn(
-      vaDraft("single", d(25_500), {
+      vaDraft("single", d(28_000), {
         primaryAge: 70,
         primaryBlind: true,
         federalDependentCredits: {
@@ -296,11 +296,11 @@ describe("Virginia Form 760 statutory properties", () => {
             { age: 19, qualifyingChildUnder17: false },
           ],
         },
-        partYearStates: [{ state: "VA", residency: "nonresident", stateSourceIncomeCents: d(12_750) }],
+        partYearStates: [{ state: "VA", residency: "nonresident", stateSourceIncomeCents: d(14_000) }],
       }),
     ).stateReturns![0]!;
-    expect(lineCents(seniorGeneralNr.lines, "15")).toBe(d(360));
-    expect(seniorGeneralNr.taxableIncomeCents).toBeLessThanOrEqual(d(180));
+    expect(lineCents(seniorGeneralNr.lines, "15")).toBe(d(2_860));
+    expect(seniorGeneralNr.taxableIncomeCents).toBe(d(1_430));
     const mfsSenior = calculateReturn(vaDraft("mfs", d(70_000), { primaryAge: 70 }));
     expect(mfsSenior.state.warnings.some((warning) => warning.code === "VA_MFS_AGE_DEDUCTION_COMBINED_AFAGI")).toBe(true);
     expect(mfsSenior.invariants).toEqual([]);
@@ -424,7 +424,7 @@ describe("Virginia Form 760 statutory properties", () => {
     );
   });
 
-  it("tests Form 760PY zero-tax threshold against full-year VAGI, not part-year VAGI", () => {
+  it("tests the Form 760PY zero-tax threshold against residency-period VAGI (line 10), not full-year VAGI", () => {
     const partYearHighFullYear = calculateReturn(
       vaDraft("single", d(50_000), {
         partYearStates: [{ state: "VA", residency: "part_year", residentDays: 73, stateSourceIncomeCents: d(10_000) }],
@@ -432,7 +432,7 @@ describe("Virginia Form 760 statutory properties", () => {
     ).stateReturns![0]!;
     expect(partYearHighFullYear.formName).toBe("Form 760PY");
     expect(partYearHighFullYear.taxableIncomeCents).toBeGreaterThan(0);
-    expect(partYearHighFullYear.totalTaxCents).toBeGreaterThan(0);
+    expect(partYearHighFullYear.totalTaxCents).toBe(0);
 
     const partYearBelowFullYear = calculateReturn(
       vaDraft("single", d(11_000), {
@@ -442,7 +442,7 @@ describe("Virginia Form 760 statutory properties", () => {
     expect(partYearBelowFullYear.totalTaxCents).toBe(0);
   });
 
-  it("applies Spouse Tax Adjustment and refundable Virginia EITC on Form 760PY", () => {
+  it("applies Spouse Tax Adjustment and the nonrefundable Virginia EITC on Form 760PY", () => {
     const jointPy = calculateReturn(
       TaxReturnInputSchema.parse({
         taxYear: 2025,
@@ -458,26 +458,27 @@ describe("Virginia Form 760 statutory properties", () => {
     expect(lineCents(jointPy.lines, "17")).toBe(d(259));
 
     const eitcPy = calculateReturn(
-      vaDraft("single", d(15_000), {
+      vaDraft("single", d(30_000), {
         primaryAge: 30,
         earnedIncomeCredit: { qualifyingChildrenCount: 1, allRequiredSsnsValidForEmployment: true, meetsAgeAndResidencyRules: true },
         federalDependentCredits: {
           primaryTin: "work_ssn",
           dependents: [{ age: 10, qualifyingChildUnder17: true, meetsCitizenshipRequirement: true, tin: "work_ssn" }],
         },
-        partYearStates: [{ state: "VA", residency: "part_year", residentDays: 183, stateSourceIncomeCents: d(7_500) }],
+        partYearStates: [{ state: "VA", residency: "part_year", residentDays: 183, stateSourceIncomeCents: d(15_000) }],
       }),
     );
     const pyRow = eitcPy.stateReturns![0]!;
     const fullYearVaEitc = Math.round((eitcPy.federal.earnedIncomeCreditCents * 20) / 100);
-    const expectedProratedVaEitc = Math.round((fullYearVaEitc * 500) / 1000);
-    expect(lineCents(pyRow.lines, "23")).toBe(expectedProratedVaEitc);
-    expect(pyRow.refundableCreditsCents ?? 0).toBeGreaterThan(0);
-    expect(pyRow.refundCents).toBe(pyRow.refundableCreditsCents ?? 0);
+    const taxCents = lineCents(pyRow.lines, "18");
+    expect(taxCents).toBeGreaterThan(0);
+    expect(lineCents(pyRow.lines, "23")).toBe(Math.min(taxCents, fullYearVaEitc));
+    expect(pyRow.refundableCreditsCents ?? 0).toBe(0);
+    expect(pyRow.refundCents).toBe(0);
     expect(eitcPy.invariants).toEqual([]);
   });
 
-  it("prorates 2025 refundable EITC (0%/20%/100%, cents/wholeDollar), pre-2025 15% EITC, LITC under FPL, and age-vs-credit election on Form 760PY", () => {
+  it("caps the unprorated 20% EITC and $300 LITC at Form 760PY tax in every year, and keeps the age-vs-credit election", () => {
     const eitcDep = {
       primaryAge: 30,
       earnedIncomeCredit: { qualifyingChildrenCount: 1, allRequiredSsnsValidForEmployment: true, meetsAgeAndResidencyRules: true },
@@ -505,36 +506,25 @@ describe("Virginia Form 760 statutory properties", () => {
       return { res, row };
     };
 
-    const at20Cents = pyRun("single", d(15_000), 73, d(3_000), { ...eitcDep, roundingMode: "cents" });
-    const full20Cents = Math.round((at20Cents.res.federal.earnedIncomeCreditCents * 20) / 100);
-    const exp20Cents = Math.round((full20Cents * 200) / 1000);
-    expect(lineCents(at20Cents.row.lines, "23")).toBe(exp20Cents);
-    expect(at20Cents.row.totalTaxCents).toBe(0);
-    expect(at20Cents.row.refundableCreditsCents).toBeGreaterThan(0);
-    expect(at20Cents.row.refundableCreditsCents).toBeLessThanOrEqual(exp20Cents);
+    for (const roundingMode of ["cents", "wholeDollar"] as const) {
+      for (const taxYear of [2022, 2024, 2025] as const) {
+        const { res, row } = pyRun("single", d(36_000), 183, d(18_000), { ...eitcDep, roundingMode, taxYear });
+        const unit = roundingMode === "cents" ? 1 : 100;
+        const full = Math.round((res.federal.earnedIncomeCreditCents * 20) / 100 / unit) * unit;
+        expect(full).toBeGreaterThan(d(100));
+        expect(lineCents(row.lines, "23")).toBe(Math.min(full, lineCents(row.lines, "18")));
+        expect(row.totalTaxCents).toBe(lineCents(row.lines, "18") - lineCents(row.lines, "23"));
+        expect(row.refundableCreditsCents ?? 0).toBe(0);
+      }
+    }
 
-    const at20Whole = pyRun("single", d(15_000), 73, d(3_000), { ...eitcDep, roundingMode: "wholeDollar" });
-    const full20Whole = Math.round((at20Whole.res.federal.earnedIncomeCreditCents * 20) / 100 / 100) * 100;
-    const exp20Whole = Math.round((full20Whole * 200) / 1000 / 100) * 100;
-    expect(lineCents(at20Whole.row.lines, "23")).toBe(exp20Whole);
-    expect(lineCents(at20Whole.row.lines, "23") % 100).toBe(0);
+    const noTax = pyRun("single", d(15_000), 73, d(3_000), eitcDep);
+    expect(noTax.row.lines.find((line) => line.line === "23")).toBeUndefined();
+    expect(noTax.row.refundCents).toBe(0);
 
-    const at0 = pyRun("single", d(15_000), 0, 0, eitcDep);
-    expect(at0.row.lines.find((line) => line.line === "23")).toBeUndefined();
-    expect(at0.row.refundableCreditsCents ?? 0).toBe(0);
-
-    const at100 = pyRun("single", d(15_000), 365, d(15_000), eitcDep);
-    expect(lineCents(at100.row.lines, "23")).toBe(full20Cents);
-
-    const at2024 = pyRun("single", d(15_000), 146, d(6_000), { ...eitcDep, taxYear: 2024 });
-    const exp2024 = Math.round((Math.round((at2024.res.federal.earnedIncomeCreditCents * 15) / 100) * 400) / 1000);
-    expect(lineCents(at2024.row.lines, "23")).toBe(exp2024);
-    expect(at2024.row.totalTaxCents).toBe(0);
-    expect(at2024.row.refundableCreditsCents ?? 0).toBeGreaterThan(0);
-
-    const litc = pyRun("mfs", d(15_000), 183, d(7_500), { primaryAge: 22, spouseItemizes: true });
-    expect(lineCents(litc.row.lines, "23")).toBe(d(150));
-    expect(litc.row.totalTaxCents).toBeGreaterThan(0);
+    const litc = pyRun("mfs", d(15_000), 183, d(14_000), { primaryAge: 22, spouseItemizes: true });
+    expect(lineCents(litc.row.lines, "23")).toBe(Math.min(d(300), lineCents(litc.row.lines, "18")));
+    expect(lineCents(litc.row.lines, "23")).toBeGreaterThan(d(150));
     expect(litc.row.refundableCreditsCents ?? 0).toBe(0);
 
     const overFpl = pyRun("single", d(40_000), 110, d(12_000), { primaryAge: 30 });

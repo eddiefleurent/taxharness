@@ -3,7 +3,7 @@ import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
-import { DC_D40_FIELDS, mapDcD40Fields } from "./id-dc-mt-field-maps.js";
+import { DC_D40_FIELDS, dcSubtractionParts, mapDcD40Fields } from "./id-dc-mt-field-maps.js";
 import { mapMi1040Fields } from "./il-pa-oh-ga-mi-field-maps.js";
 import { MI_1040_FIELDS } from "./mi-year-amounts.js";
 import { apportionedCentsByRatio, apportionmentRatioOf, stateLineCents, wholeDollarDigits } from "./state-field-map-kit.js";
@@ -227,7 +227,6 @@ export function mapDcD40FieldsPyNr(
   const deduction = lineOf(s, "Deductions");
   const taxBeforeCredits = lineOf(s, "Tax");
   const credits = lineOf(s, "Credits");
-  const ssCents = r.federal.socialSecurityTaxableCents ?? 0;
   const sourceExcess = Math.max(0, sumSafeCents([sourceAgi, -fedAgi]));
   const additionsTotal = sumSafeCents([fedAgi, sourceExcess]);
   const subtractionsTotal = Math.max(0, sumSafeCents([additionsTotal, -sourceAgi]));
@@ -239,12 +238,14 @@ export function mapDcD40FieldsPyNr(
   const totalPayments = sumSafeCents([withholding, s.estimatedPaymentsCents, refundableR]);
   const ratio = apportionmentRatioOf(s, residency);
   const prorateInput = (cents: number): number => apportionedCentsByRatio(Math.max(0, cents), ratio);
-  const ssPrinted = Math.min(ssCents, subtractionsTotal);
+  const subtractionParts = dcSubtractionParts(r, subtractionsTotal);
   text[F.federalAgi] = w(fedAgi);
   text[F.additionsOther] = w(sourceExcess);
   text[F.additionsTotal] = w(additionsTotal);
-  text[F.socialSecurity] = w(ssPrinted);
-  text[F.nonresidentIncome] = w(Math.max(0, sumSafeCents([subtractionsTotal, -ssPrinted])));
+  text[F.stateRefund] = w(subtractionParts.refund);
+  text[F.socialSecurity] = w(subtractionParts.socialSecurity);
+  text[F.unemployment] = w(subtractionParts.unemployment);
+  text[F.nonresidentIncome] = w(subtractionParts.rest);
   text[F.otherSubtractions] = w(0);
   text[F.subtractionsTotal] = w(subtractionsTotal);
   text[F.dcAgi] = w(sourceAgi);
@@ -257,9 +258,6 @@ export function mapDcD40FieldsPyNr(
   text[F.taxAfterCredits] = w(taxAfterCredits);
   text[F.totalTax] = w(taxAfterCredits);
   text[F.childCareInput] = w(prorateInput(r.federal.childAndDependentCareCreditCents ?? 0));
-  text[F.qualifyingChildCount] = "0";
-  text[F.earnedIncomeAmount] = w(0);
-  text[F.federalEic] = w(0);
   text[F.eitcLine27d] = w(qualifyingChildren > 0 ? refundableR : 0);
   text[F.eitcLine27e] = w(qualifyingChildren === 0 ? refundableR : 0);
   text[F.refundableCreditsLine29] = w(0);
@@ -275,8 +273,8 @@ export function mapDcD40FieldsPyNr(
   text[DC_D40_PART_YEAR_FIELDS.partYearFrom] = residency?.residency === "part_year" ? from.mmDdYyyy : "";
   text[DC_D40_PART_YEAR_FIELDS.partYearTo] = residency?.residency === "part_year" ? to.mmDdYyyy : "";
   const warnings = [
-    ...base.warnings.filter((warning) => !warning.startsWith("DC_CTC_LINE29_BUNDLED") && !warning.startsWith("DC_SCHEDULE_U_REQUIRED")),
-    "DC_D40_PART_YEAR_PRORATION: Part-year DC amounts on this D-40 PDF export are the engine apportioned amounts: Line 8 is the nonresident-period income subtraction (DC AGI is Line 16), the deduction and nonrefundable child-care credit are prorated, the child-care input line is prorated by the apportionment ratio, and DC EITC lines are zeroed because part-year residents are ineligible for DC EITC; verify the part-year proration worksheet before filing.",
+    ...base.warnings.filter((warning) => !warning.startsWith("DC_SCHEDULE_U_REQUIRED")),
+    "DC_D40_PART_YEAR_PRORATION: Part-year DC amounts on this D-40 PDF export are the engine apportioned amounts: Line 8 is the nonresident-period income subtraction (DC AGI is Line 16), the deduction and nonrefundable child-care credit are prorated, the child-care input line is prorated by the apportionment ratio, and the DC EITC on Line 27d or 27e is the full-year credit prorated by days of DC residency; verify the part-year proration worksheet before filing.",
   ];
   if (sourceAgi > fedAgi) {
     warnings.push(

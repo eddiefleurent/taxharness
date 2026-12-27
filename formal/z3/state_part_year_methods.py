@@ -111,6 +111,8 @@ def _prorated_deduction_concrete(
     ref_orig,
     num,
     den,
+    credit_num,
+    credit_den,
     mode: str,
     mutant: str | None = None,
 ):
@@ -123,8 +125,9 @@ def _prorated_deduction_concrete(
     taxable = zmax(IntVal(0), income - prorated_ded)
     taxable_line = _line_nonneg(taxable, mode)
     tax_before = _line_nonneg(_round_nonneg(taxable * rate_millionths, 1_000_000, mode), mode)
-    pr_nonref = _prorate_concrete(nonref_orig, num, den, mode)
-    pr_ref = _prorate_concrete(ref_orig, num, den, mode)
+    share_num, share_den = (num, den) if mutant == "income_ratio_credits" else (credit_num, credit_den)
+    pr_nonref = _prorate_concrete(nonref_orig, share_num, share_den, mode)
+    pr_ref = _prorate_concrete(ref_orig, share_num, share_den, mode)
     settled = _settle_credits(tax_before, pr_nonref, pr_ref, nonref_orig, ref_orig, mode, mutant=mutant)
     return dict(
         incomeCents=income,
@@ -254,6 +257,8 @@ def _expected_row(vec: dict, mutant: str | None = None) -> dict[str, int]:
             IntVal(vec["refOrig"]),
             IntVal(vec["num"]),
             IntVal(vec["den"]),
+            IntVal(vec.get("creditNum", vec["num"])),
+            IntVal(vec.get("creditDen", vec["den"])),
             vec["mode"],
             mutant=mutant,
         )
@@ -288,6 +293,7 @@ def replay_state_part_year_methods() -> None:
         dict(kind="prorated", label="prorated_credit_absorb", totalIncome=10_000_000, sourceIncome=4_500_000, hasExplicitSource=True, deduction=1_500_000, unproratedDeduction=50_000, rateMillionths=50_000, nonrefOrig=100_000, refOrig=120_000, num=45, den=100),
         dict(kind="prorated", label="prorated_refundable_excess", totalIncome=4_000_000, sourceIncome=0, hasExplicitSource=False, deduction=1_200_000, unproratedDeduction=0, rateMillionths=40_000, nonrefOrig=400_000, refOrig=250_000, num=1, den=2),
         dict(kind="prorated", label="prorated_no_credits", totalIncome=6_000_000, sourceIncome=2_000_000, hasExplicitSource=True, deduction=800_000, unproratedDeduction=0, rateMillionths=55_000, nonrefOrig=0, refOrig=0, num=1, den=3),
+        dict(kind="prorated", label="prorated_day_share_credits", totalIncome=8_000_000, sourceIncome=6_000_000, hasExplicitSource=True, deduction=1_500_000, unproratedDeduction=0, rateMillionths=60_000, nonrefOrig=90_000, refOrig=649_000, num=3, den=4, creditNum=5_014, creditDen=10_000),
     )
     vectors = [
         dict(mode=mode, **sc)
@@ -296,7 +302,7 @@ def replay_state_part_year_methods() -> None:
     ]
     rows = [dict(vector=v, expected=_expected_row(v)) for v in vectors]
 
-    for mutant in ("uncapped_nonrefundable", "drop_absorbed_refundable", "skip_post_credit_subtraction"):
+    for mutant in ("uncapped_nonrefundable", "drop_absorbed_refundable", "skip_post_credit_subtraction", "income_ratio_credits"):
         if not any(_expected_row(v, mutant) != row["expected"] for v, row in zip(vectors, rows, strict=True)):
             raise CheckError(3, f"State part-year methods replay does not distinguish {mutant} mutant")
 

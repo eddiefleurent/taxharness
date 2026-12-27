@@ -12,10 +12,10 @@ export const GENERIC_PAYMENT_LINES = { withholding: "Withholding", estimated: "E
 
 const ratioLabel = (ratio: Rational) => (Number(ratio.num) / Number(ratio.den)).toFixed(4);
 
-export function partYearCreditWarning(code: FilingStateCode): EngineWarning {
+export function partYearCreditWarning(code: FilingStateCode, basis = "the income ratio"): EngineWarning {
   return {
     code: "STATE_PART_YEAR_CREDIT_PRORATION",
-    message: `${code} part-year/nonresident credits are prorated by the income ratio; verify each credit's own residency rules on the nonresident form.`,
+    message: `${code} part-year/nonresident credits are prorated by ${basis}; verify each credit's own residency rules on the nonresident form.`,
   };
 }
 
@@ -30,6 +30,7 @@ function settleCredits(
   credits: { nonrefundableCents: number; refundableCents: number },
   prorate: Prorate,
   math: LineMath,
+  basis?: string,
 ) {
   const nonrefundableCents = Math.min(taxBeforeCreditsCents, prorate(credits.nonrefundableCents));
   const afterNonrefundableCents = math.line(Math.max(0, taxBeforeCreditsCents - nonrefundableCents));
@@ -40,7 +41,7 @@ function settleCredits(
     totalTaxCents: Math.max(0, afterNonrefundableCents - refundableCents),
     refundableCreditsCents: Math.max(0, refundableCents - afterNonrefundableCents),
     absorbedRefundableCreditsCents: Math.min(afterNonrefundableCents, refundableCents),
-    warnings: credits.nonrefundableCents > 0 || credits.refundableCents > 0 ? [partYearCreditWarning(code)] : [],
+    warnings: credits.nonrefundableCents > 0 || credits.refundableCents > 0 ? [partYearCreditWarning(code, basis)] : [],
   };
 }
 
@@ -163,6 +164,8 @@ interface ProratedDeductionPlan {
   warnings?: EngineWarning[];
   ratioScale?: bigint;
   deductionShare?: (entry: StateResidency, ratio: Rational) => Rational;
+  creditShare?: (entry: StateResidency, ratio: Rational) => Rational;
+  creditBasis?: string;
   taxBeforeCredits: (taxableCents: number, prorate: Prorate, incomeCents: number, deductionShare: Rational) => number;
   credits:
     | ProratedDeductionCredits
@@ -187,7 +190,9 @@ export function proratedDeductionApportionment(plan: ProratedDeductionPlan, math
       const taxableIncomeCents = math.line(taxableCents);
       const taxCents = math.line(plan.taxBeforeCredits(taxableCents, prorate, incomeCents, share));
       const resolvedCredits = typeof plan.credits === "function" ? plan.credits(taxCents, prorate, entry) : plan.credits;
-      const settled = settleCredits(plan.code, taxCents, resolvedCredits, prorate, math);
+      const creditShare = plan.creditShare?.(entry, ratio) ?? ratio;
+      const prorateCredit: Prorate = (cents) => math.applyRationalRate(cents, creditShare.num, creditShare.den);
+      const settled = settleCredits(plan.code, taxCents, resolvedCredits, prorateCredit, math, plan.creditBasis);
       return {
         formName: plan.formName,
         taxableIncomeCents,

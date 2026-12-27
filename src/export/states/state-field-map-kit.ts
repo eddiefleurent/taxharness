@@ -236,13 +236,15 @@ export function md502TaxSummary(s: StateReturnResult) {
   const localAfter = hasSplitLines
     ? (stateLineCents(s, "33") ?? s.localTaxCents ?? Math.max(0, sumSafeCents([grossLocal, -totalLocalCredits])))
     : Math.max(0, sumSafeCents([localBeforeOstc, -localOstc]));
-  const totalCredits26 = Math.max(0, sumSafeCents([bracket, surtax, -stateAfter]));
-  const otherCredits24 = Math.max(0, sumSafeCents([totalCredits26, -eitcNonref]));
+  const statePoverty = line("23");
+  const totalCredits26 = Math.max(0, sumSafeCents([bracket, surtax, -stateAfter]), sumSafeCents([eitcNonref, statePoverty]));
+  const otherCredits24 = Math.max(0, sumSafeCents([totalCredits26, -eitcNonref, -statePoverty]));
   const totalTax34 = sumSafeCents([stateAfter, localAfter]);
   return {
     bracket,
     surtax,
     eitcNonref,
+    statePoverty,
     grossLocal,
     localEitc,
     localPoverty,
