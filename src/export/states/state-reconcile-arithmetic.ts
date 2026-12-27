@@ -62,7 +62,12 @@ const STATE_BALANCE_CHECKS: Partial<Record<BaseOfficialStateTemplateKey, readonl
   ca_540: [
     {
       label: "ca_total_credits",
-      add: [CA_540_LINE_FIELDS.cdccCredit, CA_540_LINE_FIELDS.line43CreditAmount, CA_540_LINE_FIELDS.line44CreditAmount],
+      add: [
+        CA_540_LINE_FIELDS.cdccCredit,
+        CA_540_LINE_FIELDS.line43CreditAmount,
+        CA_540_LINE_FIELDS.line44CreditAmount,
+        CA_540_LINE_FIELDS.rentersCredit,
+      ],
       equals: CA_540_LINE_FIELDS.totalCredits,
       toleranceCents: 200,
       when: isFullYearState,

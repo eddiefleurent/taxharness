@@ -14,7 +14,7 @@ import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import { stateFederalObligationSummary } from "../treasury-dividends.js";
 import type { StateModule } from "../types.js";
 import { caFederalDifferences } from "./ca-adjustments.js";
-import { applyCaExemptionAndSectionACredits, calculateCaAmt, caPriorYearAmtCreditWarnings } from "./ca-amt.js";
+import { applyCaNonrefundableCredits, calculateCaAmt, caPriorYearAmtCreditWarnings } from "./ca-amt.js";
 import { californiaDeduction, caTableMidpointCents } from "./ca-deductions.js";
 import { caChildCareCreditCents, caNonresidentCareEarnedIncomeCents } from "./ca-dependent-care.js";
 import { caExemptionBreakdown } from "./ca-exemptions.js";
@@ -33,6 +33,7 @@ import {
 } from "./ca-nr-credits.js";
 import { CA_PHASEOUT_STEP_DOLLARS, CA_SCHEDULE, CA_YEARS } from "./ca-parameters.js";
 import { applyCaUseTaxSettlement } from "./ca-payments.js";
+import { caRentersCreditCents, caRentersCreditWarnings } from "./ca-renters-credit.js";
 
 const CA_RATES = [10_000, 20_000, 40_000, 60_000, 80_000, 93_000, 103_000, 113_000, 123_000];
 const CA_TABLE_CEILING_CENTS = d(100_000);
@@ -140,7 +141,13 @@ export const CA_STATE_MODULE: StateModule<"CA"> = {
     const dependentCreditCents = d(Math.max(0, year.dependentCredit - reduction) * dependents);
     const allowedCreditCents = sumSafeCents([personalCreditCents, dependentCreditCents]);
     const caCdccCents = caChildCareCreditCents(input, federal, math);
-    const caCredits = applyCaExemptionAndSectionACredits(bracketTaxCents, allowedCreditCents, tentativeMinimumTaxCents, caCdccCents);
+    const caCredits = applyCaNonrefundableCredits(
+      bracketTaxCents,
+      allowedCreditCents,
+      tentativeMinimumTaxCents,
+      caCdccCents,
+      caRentersCreditCents(input, agiCents, math),
+    );
     const surtaxCents = applyMillionths(Math.max(0, taxableIncomeCents - d(1_000_000)), 10_000, math);
     const taxAfterNonrefundableCents = sumSafeCents([
       caCredits.regularTaxAfterCreditsCents,
@@ -210,6 +217,7 @@ export const CA_STATE_MODULE: StateModule<"CA"> = {
         ...treasury.warnings,
         ...caDeductionWarnings,
         ...caCalEitcYctc2026Warnings(input.taxYear, calEitcCents, yctcCents),
+        ...caRentersCreditWarnings(input.taxYear, caCredits.allowedRentersCreditCents),
       ],
       lines: [
         ...exemptions.lines,
@@ -232,6 +240,9 @@ export const CA_STATE_MODULE: StateModule<"CA"> = {
           ...(caCredits.allowedCaCdccCents > 0
             ? [["40", "California child and dependent care credit", caCredits.allowedCaCdccCents] as const]
             : []),
+          ...(caCredits.allowedRentersCreditCents > 0
+            ? [["46", "Nonrefundable renter's credit", caCredits.allowedRentersCreditCents] as const]
+            : []),
           ...(amtCents > 0 ? [["61", "California alternative minimum tax", amtCents] as const] : []),
           ["62", "Behavioral Health Services Tax", surtaxCents],
           ...(earlyWithdrawalTaxCents > 0
@@ -246,12 +257,11 @@ export const CA_STATE_MODULE: StateModule<"CA"> = {
       ],
     });
     const settledResidentState = applyCaUseTaxSettlement(resident.state, useTaxCents);
-    const residentOstcTaxCents = sumSafeCents([caCredits.regularTaxAfterCreditsCents, amtCents]);
     return {
       ...resident,
       state: settledResidentState,
-      ostcEligibleTaxCents: math.line(residentOstcTaxCents),
-      ptetCreditEligibleTaxCents: math.line(residentOstcTaxCents),
+      ostcEligibleTaxCents: math.line(caCredits.regularTaxAfterCreditsCents),
+      ptetCreditEligibleTaxCents: math.line(caCredits.regularTaxAfterCreditsCents),
       ostcIncomeBaseCents: math.line(agiCents),
       apportionment: {
         worldwideIncomeCents: () => agiCents,
@@ -308,33 +318,35 @@ export const CA_STATE_MODULE: StateModule<"CA"> = {
           const apportionedYctcCents = apportionCredit(nrYctcCents);
           const apportionedRefundableCents = sumSafeCents([apportionedCalEitcCents, apportionedYctcCents]);
           const nrTmtCents = math.applyRationalRate(tentativeMinimumTaxCents, exemptionRatio.num, exemptionRatio.den);
-          const nrCredits = applyCaExemptionAndSectionACredits(apportionedBracketCents, exemptionCreditCents, nrTmtCents, nrCaCdccCents);
+          const nrCredits = applyCaNonrefundableCredits(
+            apportionedBracketCents,
+            exemptionCreditCents,
+            nrTmtCents,
+            nrCaCdccCents,
+            caRentersCreditCents(input, agiCents, math, entry),
+          );
           const regularTaxCents = nrCredits.regularTaxAfterCreditsCents;
           const sourcedSurtaxCents = applyMillionths(Math.max(0, caTaxableCents - d(1_000_000)), 10_000, math);
           const nrAmtCents = math.applyRationalRate(amtCents, exemptionRatio.num, exemptionRatio.den);
           const nrEarlyCents =
             entry.residency === "nonresident" ? 0 : math.applyRationalRate(earlyWithdrawalTaxCents, exemptionRatio.num, exemptionRatio.den);
-          const nrEligibleTaxCents = sumSafeCents([regularTaxCents, nrAmtCents]);
           const totalTaxBeforeRefundableCents = sumSafeCents([regularTaxCents, sourcedSurtaxCents, nrAmtCents, nrEarlyCents]);
-          const nrWarnings = ca540NrWarnings(
-            input.taxYear,
-            entry.residency,
-            earlyWithdrawalTaxCents,
-            apportionedCalEitcCents,
-            apportionedYctcCents,
-          );
+          const nrWarnings = [
+            ...ca540NrWarnings(input.taxYear, entry.residency, earlyWithdrawalTaxCents, apportionedCalEitcCents, apportionedYctcCents),
+            ...caRentersCreditWarnings(input.taxYear, nrCredits.allowedRentersCreditCents),
+          ];
           const nrRate = (Number(effectiveRate.num) / 10_000).toFixed(4);
           return {
             formName: "Form 540NR",
             taxableIncomeCents: caTaxableCents,
             totalTaxCents: totalTaxBeforeRefundableCents,
-            ostcEligibleTaxCents: nrEligibleTaxCents,
-            ptetCreditEligibleTaxCents: nrEligibleTaxCents,
+            ostcEligibleTaxCents: regularTaxCents,
+            ptetCreditEligibleTaxCents: regularTaxCents,
             ostcIncomeBaseCents: sourcedAgiCents,
             ...(apportionedRefundableCents > 0 && { refundableCreditsCents: apportionedRefundableCents }),
             ...(useTaxCents > 0 && { paymentsAdjustmentCents: -useTaxCents }),
             ...(nrWarnings.length > 0 && { warnings: nrWarnings }),
-            excludeResidentWarningCodes: ["CA_CALEITC_YCTC_2026_ESTIMATE"],
+            excludeResidentWarningCodes: ["CA_CALEITC_YCTC_2026_ESTIMATE", "CA_RENTERS_CREDIT_2026_AMOUNT_REVIEW"],
             paymentLines: { withholding: "81", estimated: "82", refund: "125", owed: "121" },
             lines: stateLines([
               ["19", "Total California taxable income", taxableIncomeCents],
@@ -346,6 +358,9 @@ export const CA_STATE_MODULE: StateModule<"CA"> = {
               ["39", "Prorated exemption credit", exemptionCreditCents],
               ...(nrCredits.allowedCaCdccCents > 0
                 ? [["41", "California child and dependent care credit", nrCredits.allowedCaCdccCents] as const]
+                : []),
+              ...(nrCredits.allowedRentersCreditCents > 0
+                ? [["61", "Nonrefundable renter's credit", nrCredits.allowedRentersCreditCents] as const]
                 : []),
               ["40", "California regular tax", regularTaxCents],
               ["72", "Behavioral Health Services Tax", sourcedSurtaxCents],

@@ -33,6 +33,7 @@ export const CA_540_LINE_FIELDS = {
   line44CreditName: "540_form_2041",
   line44CreditCode: "540_form_2042",
   line44CreditAmount: "540_form_2043",
+  rentersCredit: "540_form_3004",
   totalCredits: "540_form_3005",
   taxAfterCredits: "540_form_3006",
   amt: "540_form_3007",
@@ -68,7 +69,8 @@ export function ca540LinePairs(
   const cdccCents = line("40");
   const ostcCents = "otherStateTaxCreditCents" in s && typeof s.otherStateTaxCreditCents === "number" ? s.otherStateTaxCreditCents : 0;
   const ptetCreditCents = ptetCreditAppliedCentsOf(s);
-  const totalCreditsCents = sumSafeCents([cdccCents, ostcCents, ptetCreditCents]);
+  const rentersCreditCents = line("46");
+  const totalCreditsCents = sumSafeCents([cdccCents, ostcCents, ptetCreditCents, rentersCreditCents]);
   const amtCents = line("61");
   const bhstSurtaxCents = line("62");
   const otherTaxesCents = line("63");
@@ -111,6 +113,7 @@ export function ca540LinePairs(
         : ([F.line43CreditName, F.line43CreditCode, F.line43CreditAmount] as const);
     pairs.push([nameField, "Pass-Through Entity"], [codeField, "242"], [amtField, w(ptetCreditCents)]);
   }
+  if (rentersCreditCents > 0) pairs.push([F.rentersCredit, w(rentersCreditCents)]);
   if (totalCreditsCents > 0) pairs.push([F.totalCredits, w(totalCreditsCents)]);
   if (amtCents > 0) pairs.push([F.amt, w(amtCents)]);
   if (bhstSurtaxCents > 0) pairs.push([F.bhstSurtax, w(bhstSurtaxCents)]);
