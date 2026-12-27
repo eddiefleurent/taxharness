@@ -109,6 +109,10 @@ def reconciler_extra_cases() -> dict[str, list[dict]]:
         "pipelineCrossfoot": [
             {"kind": "dominance", "form": "w2", "box1": 100_000, "box2": 120_000, "voided": False},
             {"kind": "dominance", "form": "w2", "box1": 100_000, "box2": 120_000, "voided": True},
+            {"kind": "dominance", "form": "w2", "box1": 100_000, "states": [{"box16": 40_000, "box17": 50_000}, {"box16": 40_000, "box17": 40_000}], "locals": [{"box18": 30_000, "box19": 35_000}, {"box18": 30_000, "box19": 30_000}], "voided": False},
+            {"kind": "dominance", "form": "w2", "box1": 100_000, "states": [{"box17": 100_000}, {"box17": 100_001}], "locals": [{"box19": 100_000}, {"box19": 100_001}], "voided": False},
+            {"kind": "dominance", "form": "w2", "states": [{"box17": 0}, {"box17": 1}], "locals": [{"box19": 0}, {"box19": 1}], "voided": False},
+            {"kind": "dominance", "form": "w2", "box1": 100_000, "states": [{"box16": 40_000, "box17": 50_000}], "locals": [{"box18": 30_000, "box19": 35_000}], "voided": True},
             {"kind": "dominance", "form": "1099r", "box1": 100_000, "box2a": 110_000, "box4": 120_000, "voided": False},
             {"kind": "dominance", "form": "1099div", "box1a": 100_000, "box1b": 120_000, "box2a": 50_000, "box4": 160_000, "voided": False},
             {"kind": "dominance", "form": "1099int", "box1": 50_000, "box3": 30_000, "box8": 20_000, "box4": 100_000, "voided": False},
