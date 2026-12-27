@@ -21,9 +21,10 @@ import {
   recordFormalCellPass,
   type FormalCellExecutionRecord,
 } from "./state-oracle-math.js";
-import { scPublishedTaxCents, vaPublishedTaxCents, vaZeroTaxThresholdCents } from "./state-thresholds.js";
+import { vaPublishedTaxCents, vaZeroTaxThresholdCents } from "./state-thresholds.js";
 import { requireFirstStateReturn } from "./state-oracle-rows.js";
 import { wiPublishedDeductionCents, wiPublishedTaxCents } from "./wi-printed-tables-oracle.js";
+import { scScheduleNrOracle } from "./state-sc-schedule-nr-oracle.js";
 
 export type CoastalInteriorState = "AL" | "CA" | "DC" | "HI" | "ID" | "KY" | "MS" | "NJ" | "NY" | "SC" | "VA" | "WI";
 
@@ -133,7 +134,7 @@ function resolveOracleRatio(params: {
       ? 10_000n
       : state === "VA"
         ? 1_000n
-        : state === "HI" || state === "SC"
+        : state === "HI"
           ? 100n
           : undefined;
   const allowAboveOne = state === "NY";
@@ -377,12 +378,10 @@ function oracleCoastalInterior(params: {
     return { taxable, totalTax: Math.max(0, grossTax - foodCredit) };
   }
 
-  const sourcedInc = explicitRatio === undefined && sourceCents !== undefined
-    ? Math.max(0, bigLine(sourceCents, mode))
-    : bigRational(fedAgi, rNum, rDen, mode);
-  const scTotalDed = fedAgi - resTaxable;
-  const taxable = bigLine(Math.max(0, sourcedInc - bigRational(scTotalDed, rNum, rDen, mode)), mode);
-  return { taxable, totalTax: bigLine(scPublishedTaxCents(taxYear, taxable), mode) };
+  return scScheduleNrOracle({
+    taxYear, filingStatus, mode, residency, resident, treasuryCents: lineTsy, ratio: { num: rNum, den: rDen },
+    ...(explicitRatio === undefined && sourceCents !== undefined ? { sourceCents } : {}),
+  });
 }
 
 function verifyStateSpecificInputs(): number {

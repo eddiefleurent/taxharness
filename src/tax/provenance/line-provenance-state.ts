@@ -21,7 +21,7 @@ const cite = (form: string, l: StateReturnLine | undefined, fallback: string): s
 function traceNcTaxableIncome(t: LineTrace, s: StateReturnResult): boolean {
   const agi = s.lines.find((line) => line.line === "6" && line.label === "Federal AGI");
   const total = s.lines.find((line) => line.line === "12a");
-  const deductions = s.lines.filter((line) => ["9", "9s", "10b", "11"].includes(line.line));
+  const deductions = s.lines.filter((line) => ["9", "10b", "11"].includes(line.line));
   if (!agi || !total || !deductions.some((line) => line.line === "11")) return false;
   if (sumSafeCents(deductions.map((line) => line.amountCents)) !== total.amountCents) return false;
   if (Math.max(0, sumSafeCents([agi.amountCents, -total.amountCents])) !== s.taxableIncomeCents) return false;

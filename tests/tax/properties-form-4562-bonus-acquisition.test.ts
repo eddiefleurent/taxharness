@@ -20,18 +20,19 @@ const ORACLE_PRE_2025_RATE: Record<2022 | 2023 | 2024, number> = { 2022: 100, 20
 function cleanBase(taxYear: TaxYear, overrides: Partial<TaxReturnInputDraft> = {}): TaxReturnInputDraft {
   return cleanReturn({
     taxYear,
+    state: "TX",
     scheduleCNetProfitCents: d(250_000),
     w2s: [
       {
         id: "w1",
         owner: "primary",
         employer: "Acme Corp",
-        state: "NC",
+        state: "TX",
         box1WagesCents: d(400_000),
         box2FedWithheldCents: d(250_000),
         box3SsWagesCents: d(147_000),
         box16StateWagesCents: d(400_000),
-        box17StateWithheldCents: d(25_000),
+        box17StateWithheldCents: 0,
       },
     ],
     ...overrides,
