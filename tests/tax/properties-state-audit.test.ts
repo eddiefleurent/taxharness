@@ -193,7 +193,7 @@ describe("state audit regressions", () => {
   it("rounds the New York IT-201 worksheet 7 phase-in to four decimal places", () => {
     const tax = (incomeDollars: number) =>
       calculateReturn({ ...wages("NY", 2025, "single", incomeDollars * 100), roundingMode: "wholeDollar" }).state.totalTaxCents;
-    expect(tax(107_693)).toBe(541_400);
+    expect(tax(107_693)).toBe(541_500);
     runProperty({
       name: "IT-201 worksheet 7 whole-dollar phase-in",
       runs: 100,
@@ -201,7 +201,7 @@ describe("state audit regressions", () => {
       generate: (rng) => rng.int(107_651, 157_650),
       check: (income) => {
         const flatTaxCents = (income - 8_000) * 6;
-        const bracketTax = Math.floor((flatTaxCents - 56_825 + 50) / 100);
+        const bracketTax = Math.floor((flatTaxCents - 56_800 + 50) / 100);
         const flatTax = Math.floor((flatTaxCents + 50) / 100);
         const phase = Math.floor((income - 107_650 + 2.5) / 5);
         const supplement = Math.floor(((flatTax - bracketTax) * phase + 5_000) / 10_000);

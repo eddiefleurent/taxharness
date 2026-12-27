@@ -70,12 +70,35 @@ function applyNyMctmtFields(s: StateReturnResult, text: Record<string, string>, 
   return 0;
 }
 
+const IT201_HAND_ENTRY_LINES = [
+  ["25", "taxable refunds of state and local income taxes"],
+  ["53", "the New York City nonrefundable child and dependent care credit"],
+  ["70a", "the New York City income tax elimination credit"],
+] as const;
+const IT203_HAND_ENTRY_LINES = [
+  ["24", "taxable refunds of state and local income taxes"],
+  ["52", "the New York City nonrefundable child and dependent care credit"],
+  ["60b", "the New York City income tax elimination credit"],
+] as const;
+
+export function nyHandEntryWarnings(s: StateReturnResult, form: "IT-201" | "IT-203"): string[] {
+  const rows = form === "IT-201" ? IT201_HAND_ENTRY_LINES : IT203_HAND_ENTRY_LINES;
+  return rows.flatMap(([line, name]) => {
+    const cents = stateLineCents(s, line) ?? 0;
+    return cents > 0
+      ? [
+          `NY_LINE_${line.toUpperCase()}_HAND_ENTRY: Write ${wholeDollarDigits(cents)} on Form ${form} line ${line} (${name}). It is included in the printed totals, but the line itself is not filled in.`,
+        ]
+      : [];
+  });
+}
+
 export function applyNyIt201LocalFields(s: StateReturnResult, text: Record<string, string>): void {
   const L = NY_IT201_LOCAL_FIELDS;
   const nycLine47 = s.lines.find((row) => row.line === "47");
   if (nycLine47) {
     if (nycLine47.label.includes("part-year")) {
-      putIfDefined(text, L.nycPartYearTax, stateLineCents(s, "54"));
+      putIfDefined(text, L.nycPartYearTax, stateLineCents(s, "52"));
       putIfDefined(text, L.nycTaxBeforeCredits, stateLineCents(s, "52"));
       putIfDefined(text, L.nycNetTax, stateLineCents(s, "54"));
     } else {
@@ -105,9 +128,10 @@ export function applyNyIt201LocalFields(s: StateReturnResult, text: Record<strin
 
 export function applyNyIt203LocalFields(s: StateReturnResult, text: Record<string, string>): void {
   const L = NY_IT203_LOCAL_FIELDS;
-  const nycPartYear = stateLineCents(s, "360.1-nyc");
-  if (nycPartYear !== undefined && nycPartYear > 0) {
-    text[L.nycPartYearTax] = wholeDollarDigits(nycPartYear);
+  const nycPartYear = stateLineCents(s, "360.1-nyc") ?? 0;
+  const nycBeforeCareCredit = sumSafeCents([nycPartYear, stateLineCents(s, "52") ?? 0]);
+  if (nycBeforeCareCredit > 0) {
+    text[L.nycPartYearTax] = wholeDollarDigits(nycBeforeCareCredit);
     text[L.nycPartYearNetTax] = wholeDollarDigits(nycPartYear);
   }
   const mctmtTaxCents = applyNyMctmtFields(s, text, L);

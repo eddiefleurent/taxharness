@@ -114,19 +114,17 @@ const ca2026ScheduleTax = (s: "single" | "mfj" | "hoh", t: bigint): bigint =>
 const ca540TableSingle = { 2024: d(4_726), 2025: d(4_604) };
 const ca540TableHoh = { 2024: d(763), 2025: d(750) };
 
-const NY_STD: Record<"single" | "mfj" | "hoh", bigint> = { single: d(8_000), mfj: d(16_050), hoh: d(11_200) };
-const NY_UP: Record<"single" | "mfj" | "hoh", readonly number[]> = {
-  single: [8_500, 11_700, 13_900, 80_650, 215_400, 1_077_550, 5_000_000, 25_000_000],
-  mfj: [17_150, 23_600, 27_900, 161_550, 323_200, 2_155_350, 5_000_000, 25_000_000],
-  hoh: [12_800, 17_650, 20_900, 107_650, 269_300, 1_616_450, 5_000_000, 25_000_000],
+const NY_SINGLE_STD = d(8_000);
+const NY_SINGLE_BASES = { 2024: [d(600), d(4_271), 55_000n, 60_000n], 2026: [d(586), d(4_191), 54_000n, 59_000n] } as const;
+const nySingleTax = (y: 2024 | 2025 | 2026, t: bigint) => {
+  if (t <= d(13_900) || t > d(215_400)) throw new Error("Taxable income is outside the two printed rows");
+  const [lowBase, highBase, lowRate, highRate] = NY_SINGLE_BASES[y === 2026 ? 2026 : 2024];
+  if (t <= d(80_650)) return lowBase + mulHalfUp(t - d(13_900), lowRate, 1_000_000n);
+  return highBase + mulHalfUp(t - d(80_650), highRate, 1_000_000n);
 };
-const NY_R24 = [40_000n, 45_000n, 52_500n, 55_000n, 60_000n, 68_500n, 96_500n, 103_000n] as const;
-const NY_R26 = [39_000n, 44_000n, 51_500n, 54_000n, 59_000n, 68_500n, 96_500n, 103_000n] as const;
-const nyTax = (y: 2024 | 2025 | 2026, s: "single" | "mfj" | "hoh", t: bigint) =>
-  progressiveTax(t, pairs(NY_UP[s], y === 2026 ? NY_R26 : NY_R24), 109_000n);
 
 function nyRecapTax(y: 2024 | 2025 | 2026, agi: bigint, taxable: bigint): bigint {
-  const base = nyTax(y, "single", taxable);
+  const base = nySingleTax(y, taxable);
   if (agi <= d(107_650) || agi > d(157_650)) return base;
   const benefit = mulHalfUp(taxable, y === 2026 ? 59_000n : 60_000n, 1_000_000n) - base;
   return base + mulHalfUp(benefit, mulHalfUp(agi - d(107_650), 10_000n, d(50_000)), 10_000n);
@@ -210,7 +208,7 @@ describe("non-NC cents-mode returns (independent 2026 CA FTB oracle)", () => {
           c.state === "CA"
             ? agi - CA_STD[year].single
             : c.state === "NY"
-              ? agi - NY_STD.single
+              ? agi - NY_SINGLE_STD
               : c.state === "NJ"
                 ? agi - d(2_000) - d(12_000)
                 : agi - d(2_000) - d(4_400);
@@ -218,7 +216,7 @@ describe("non-NC cents-mode returns (independent 2026 CA FTB oracle)", () => {
           c.state === "CA"
             ? (year === 2026 ? ca2026ScheduleTax("single", stTaxable) : ca540TableSingle[year]) - CA_EX[year].p
             : c.state === "NY"
-              ? nyTax(year, "single", stTaxable)
+              ? nySingleTax(year, stTaxable)
               : c.state === "NJ"
                 ? progressiveTax(stTaxable, NJ_JOINT, 107_500n)
                 : mulHalfUp(stTaxable, 50_000n, 1_000_000n);
@@ -401,7 +399,7 @@ describe("multistate part-year moves with apportionment and OSTC", () => {
     expect(res.invariants).toEqual([]);
     const nyRow = res.stateReturns?.find((r) => r.code === "NY");
     const caRow = res.stateReturns?.find((r) => r.code === "CA");
-    const nyExp = mulHalfUp(nyRecapTax(2025, total, total - NY_STD.single), 1n, 2n);
+    const nyExp = mulHalfUp(nyRecapTax(2025, total, total - NY_SINGLE_STD), 1n, 2n);
     const caWT = total - CA_STD[2025].single;
     const caExp =
       mulHalfUp(

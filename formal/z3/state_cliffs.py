@@ -20,8 +20,11 @@ def ny(raw, mode, broken):
     agi = line(raw, mode)
     taxable = agi - 800_000
     r = [39_000, 44_000, 51_500, 54_000, 59_000, 68_500]
-    bands = slices(taxable, [850_000, 1_170_000, 1_390_000, 8_065_000, 21_540_000])
-    bracket = rate(sum(x * y for x, y in zip(bands, r)), 1_000_000, mode)
+    edges = [0, 850_000, 1_170_000, 1_390_000, 8_065_000, 21_540_000]
+    bases = [0, 33_200, 47_300, 58_600, 419_100, 1_214_100]
+    bracket = bases[0] + rate(taxable * r[0], 1_000_000, mode)
+    for lower, base, millionths in zip(edges[1:], bases[1:], r[1:]):
+        bracket = If(taxable > lower, base + rate(pos(taxable - lower) * millionths, 1_000_000, mode), bracket)
     flat = rate(taxable * 59_000, 1_000_000, mode)
     first = agi - 10_765_000
     second = agi - 21_540_000
