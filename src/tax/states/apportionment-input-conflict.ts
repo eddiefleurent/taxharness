@@ -12,7 +12,10 @@ export function apportionmentInputConflict(
   federal: StateFederalContext,
   base: StateModuleOutput | undefined,
 ): EngineWarning[] {
-  if (entry.residency === "full_year" || entry.apportionmentRatio === undefined || entry.stateSourceIncomeCents === undefined) return [];
+  if (entry.residency === "full_year" || entry.apportionmentRatio === undefined) return [];
+  const usesFederalAgi = entry.state === "VA" && entry.residency === "part_year" && entry.stateSourceFederalAgiCents !== undefined;
+  if (!usesFederalAgi && entry.stateSourceIncomeCents === undefined) return [];
+  const field = usesFederalAgi ? "stateSourceFederalAgiCents" : "stateSourceIncomeCents";
   const fromIncome = resolveRatio({ ...entry, apportionmentRatio: undefined }, federal, base);
   if (!fromIncome) return [];
   const gap = subR(fromIncome, ratio);
@@ -20,7 +23,7 @@ export function apportionmentInputConflict(
   return [
     {
       code: "STATE_APPORTIONMENT_INPUTS_DISAGREE",
-      message: `${entry.state}: the apportionmentRatio entered works out to ${percent(ratio)}, but the stateSourceIncomeCents entered is ${percent(fromIncome)} of total income. Tax is prorated with the ratio. Remove the one that is wrong.`,
+      message: `${entry.state}: the apportionmentRatio entered works out to ${percent(ratio)}, but the ${field} entered is ${percent(fromIncome)} of total income. Tax is prorated with the ratio. Remove the one that is wrong.`,
     },
   ];
 }

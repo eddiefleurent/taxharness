@@ -89,14 +89,25 @@ describe("states in a rolled-forward return", () => {
 
 describe("rental property in a rolled-forward return", () => {
   it("keeps the days and the joint venture choice, and asks for this year's days", () => {
-    const property = { id: "p1", rentsReceivedCents: cents(18_000), fairRentalDays: 366, personalUseDays: 9, qjv: true };
+    const property = { id: "p1", rentsReceivedCents: cents(18_000), fairRentalDays: 357, personalUseDays: 9, qjv: true };
     const { next, notes } = roll(couple(2024, { scheduleEProperties: [property, { id: "p2", rentsReceivedCents: cents(5_000) }] }));
     expect(next.scheduleEProperties?.map(({ fairRentalDays, personalUseDays, qjv }) => [fairRentalDays, personalUseDays, qjv])).toEqual([
-      [365, 9, true],
+      [356, 9, true],
       [undefined, undefined, false],
     ]);
     expect(next.scheduleEProperties?.map(({ rentsReceivedCents }) => rentsReceivedCents)).toEqual([0, 0]);
     expect(notes).toContain("personal use days were copied");
+  });
+
+  it("trims copied days so a leap year's total still fits the next year", () => {
+    const rolledDays = (fairRentalDays?: number, personalUseDays?: number) => {
+      const { next } = roll(couple(2024, { scheduleEProperties: [{ id: "p1", fairRentalDays, personalUseDays }] }));
+      return [next.scheduleEProperties?.[0]?.fairRentalDays, next.scheduleEProperties?.[0]?.personalUseDays];
+    };
+    expect(rolledDays(300, 66)).toEqual([299, 66]);
+    expect(rolledDays(0, 366)).toEqual([0, 365]);
+    expect(rolledDays(undefined, 366)).toEqual([undefined, 365]);
+    expect(rolledDays(300, 65)).toEqual([300, 65]);
   });
 
   it("reminds a North Carolina filer of the 20% deduction for five years after the bonus year", () => {
@@ -120,6 +131,7 @@ describe("rental property in a rolled-forward return", () => {
       calculateReturn(draft).state.warnings.find(({ code }) => code === "NC_BONUS_DEPRECIATION_DEDUCTION_REMINDER")?.message;
     const next: TaxReturnInputDraft = { ...seed, w2s: couple(2025).w2s };
     expect(reminder(next)).toContain("$245");
+    expect(reminder({ ...next, ncScheduleSDeductionsCents: cents(50) })).toContain("$245");
     expect(reminder({ ...next, ncScheduleSDeductionsCents: cents(245) })).toBeUndefined();
     const placed = (placedInServiceDate: string) =>
       couple(2026, {
@@ -169,5 +181,26 @@ describe("state entries in the workspace", () => {
     expect(conflict(0.35)).toMatch(/^SC: .*35\.0%.*20\.0%/);
     expect(conflict(0.2)).toBeUndefined();
     expect(conflict(0.205)).toBeUndefined();
+  });
+
+  it("names Virginia's federal AGI field when that is the amount that disagrees", () => {
+    const message = (stateSourceFederalAgiCents: number) =>
+      calculateReturn(
+        couple(2025, {
+          state: "VA",
+          partYearStates: [
+            {
+              state: "VA",
+              residency: "part_year",
+              apportionmentRatio: 0.4,
+              stateSourceIncomeCents: cents(56_000),
+              stateSourceFederalAgiCents,
+            },
+            { state: "TX", residency: "part_year", apportionmentRatio: 0.6 },
+          ],
+        }),
+      ).warnings.find(({ code }) => code === "STATE_APPORTIONMENT_INPUTS_DISAGREE")?.message;
+    expect(message(cents(70_000))).toContain("stateSourceFederalAgiCents entered is 50.0%");
+    expect(message(cents(56_000))).toBeUndefined();
   });
 });

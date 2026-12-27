@@ -303,7 +303,7 @@ export const STATE_WARNING_READINESS_POLICY = {
   STATE_APPORTIONMENT_INPUTS_DISAGREE: {
     disposition: "confirmable",
     reason: "A state's apportionment ratio and its source income point to different shares of total income.",
-    manualStep: "Remove apportionmentRatio or stateSourceIncomeCents, whichever is wrong.",
+    manualStep: "Remove apportionmentRatio or the source income amount named in the warning, whichever is wrong.",
     confirmLabel: "Confirm the entered ratio is the right one",
   },
   STATE_APPORTIONMENT_RATIO_TOTAL: {

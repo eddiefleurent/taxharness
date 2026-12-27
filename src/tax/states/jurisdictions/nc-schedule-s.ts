@@ -37,7 +37,6 @@ export function ncBonusDepreciationWarnings(federal: StateFederalContext, additi
 }
 
 export function ncBonusDepreciationDeductionReminder(input: TaxReturnInput, math: LineMath): EngineWarning[] {
-  if (input.ncScheduleSDeductionsCents > 0) return [];
   const priorExpensingCents = sumSafeCents(
     (input.form4562?.assets ?? [])
       .filter((asset) => {
@@ -49,7 +48,7 @@ export function ncBonusDepreciationDeductionReminder(input: TaxReturnInput, math
       .map((asset) => math.line(asset.priorExpensingCents ?? 0)),
   );
   const yearlyCents = math.applyRationalRate(priorExpensingCents, 17n, 100n);
-  if (yearlyCents <= 0) return [];
+  if (yearlyCents <= 0 || input.ncScheduleSDeductionsCents >= yearlyCents) return [];
   return [
     {
       code: "NC_BONUS_DEPRECIATION_DEDUCTION_REMINDER",
