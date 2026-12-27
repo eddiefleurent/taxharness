@@ -64,6 +64,11 @@ const ZOD_JSON_SCHEMA_PROCESSORS_STUB = [
   ...ZOD_JSON_SCHEMA_PROCESSOR_NAMES.map((name) => `export const ${name} = u;`),
 ].join("\n");
 
+const PDF_LIB_PNG_DECODER_STUB = [
+  'const u = () => { throw new Error("PNG embedding is unavailable in browser builds."); };',
+  "export default { decode: u, toRGBA8: u };",
+].join("\n");
+
 const PDF_LIB_SCOPED_IMPORTER_PATTERN = /[\\/]node_modules[\\/]@pdf-lib[\\/]/;
 
 function sharePdfLibPakoPlugin(): Plugin {
@@ -75,6 +80,17 @@ function sharePdfLibPakoPlugin(): Plugin {
     resolveId(source, importer, options) {
       if (source !== "pako" || !importer || !PDF_LIB_SCOPED_IMPORTER_PATTERN.test(importer)) return null;
       return this.resolve(source, pdfLibManifest, { ...options, skipSelf: true });
+    },
+  };
+}
+
+function stripPdfLibPngDecoderPlugin(): Plugin {
+  return {
+    name: "strip-pdf-lib-png-decoder",
+    apply: "build",
+    load(id) {
+      const cleanId = id.split("?", 1)[0]?.replaceAll("\\", "/") ?? "";
+      return cleanId.endsWith("/@pdf-lib/upng/UPNG.js") ? PDF_LIB_PNG_DECODER_STUB : null;
     },
   };
 }
@@ -124,7 +140,7 @@ export default defineConfig({
   define: { __TAXHARNESS_BUILD__: JSON.stringify(process.env.GITHUB_SHA || new Date().toISOString()) },
 
   envDir: process.env.TAXHARNESS_DISABLE_DOTENV === "1" ? false : undefined,
-  plugins: [react(), sharePdfLibPakoPlugin(), stripBrowserZodJsonSchemaPlugin()],
+  plugins: [react(), sharePdfLibPakoPlugin(), stripPdfLibPngDecoderPlugin(), stripBrowserZodJsonSchemaPlugin()],
   build: {
     outDir: "dist",
     emptyOutDir: true,
