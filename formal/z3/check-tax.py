@@ -184,7 +184,16 @@ def _run_proof_task(task: tuple[str, object], floor_ms: int = 0, race_threads: i
             elif name == "minimal_drop_and_bun_check":
                 from bun_sync import bun_check
                 from qdcg import minimal_whole_dollar_drop
-                witness_val = proof_cache.reuse("minimal_whole_dollar_drop", arg, lambda: minimal_whole_dollar_drop(arg))
+                entry = proof_cache.lookup("minimal_whole_dollar_drop", arg)
+                if entry is not None:
+                    proof_cache.replay("minimal_whole_dollar_drop", entry)
+                    witness_val = entry["value"]
+                elif not proof_cache.enabled():
+                    witness_val = minimal_whole_dollar_drop(arg)
+                else:
+                    with proof_cache.capture() as captured:
+                        witness_val = minimal_whole_dollar_drop(arg)
+                    proof_cache.finish("minimal_whole_dollar_drop", arg, witness_val, captured)
                 bun_check(arg, witness_val)
             else:
                 raise CheckError(1, f"unknown proof task {name}")
