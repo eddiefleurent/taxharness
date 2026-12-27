@@ -1,7 +1,7 @@
 import { standaloneOilGasRoyaltiesFor } from "./business-investor-breaks.js";
 import type { EngineWarning } from "./core/engine-warning.js";
 import type { LineMath } from "./core/line-math.js";
-import { sumSafeCents } from "./core/money.js";
+import { expectDefined, sumSafeCents } from "./core/money.js";
 import type { ReturnTaxParams } from "./core/params.js";
 import type { TaxReturnInput } from "./core/schemas.js";
 import type { calculateFederalAdjustedIncome } from "./federal-adjusted-income.js";
@@ -160,7 +160,7 @@ function reallocateIdcPreferencesForSuspendedLosses(
   );
   return properties.map((prop, index) => {
     if (passiveDisallowed.has(prop)) return prop;
-    const shareCents = shares[index] ?? 0;
+    const shareCents = expectDefined(shares[index]);
     return prop.independentProducerExcessIdcCents > 0
       ? { ...prop, independentProducerExcessIdcCents: shareCents }
       : prop.idcAmtPreferenceCents > 0

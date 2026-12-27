@@ -18,7 +18,7 @@ import { DeductionsEditor } from "./DeductionsEditor.js";
 import { setReturnField } from "./editor-patch.js";
 import { InfoReturnSlipsEditor } from "./InfoReturnSlipsEditor.js";
 import { MultiStateEditor } from "./MultiStateEditor.js";
-import { MoneyInput, TextInput } from "./ReviewInputs.js";
+import { MoneyInput, StateCodeInput, TextInput } from "./ReviewInputs.js";
 import { ChoiceGroup, SelectField } from "./ReviewSelect.js";
 import { resolveUnreadPage } from "./review-edits.js";
 import { TaxBreaksEditor } from "./TaxBreaksEditor.js";
@@ -108,6 +108,13 @@ function QuickW2Editor({ input, onChange }: { input: TaxReturnInputDraft; onChan
             label="Box 3 Social Security wages"
             value={w2.box3SsWagesCents}
             onChange={(cents) => onChange(replaceW2(input, index, { box3SsWagesCents: cents }))}
+          />
+          <StateCodeInput label="Box 15 state" value={w2.state} onChange={(state) => onChange(replaceW2(input, index, { state }))} />
+          <MoneyInput
+            id={fieldAnchorId("w2s", index, "box17StateWithheldCents")}
+            label="Box 17 state tax withheld"
+            value={w2.box17StateWithheldCents}
+            onChange={(cents) => onChange(replaceW2(input, index, { box17StateWithheldCents: cents ?? 0 }))}
           />
           <Button size="sm" variant="ghost" onClick={() => onChange({ ...input, w2s: w2s.filter((_, position) => position !== index) })}>
             Remove W-2 {index + 1}

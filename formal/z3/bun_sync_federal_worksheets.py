@@ -8,6 +8,7 @@ from pathlib import Path
 
 from z3 import And, Int, IntVal, Not, Or
 
+import proof_cache
 from common import CheckError, ROOT, ROUNDING_MODES, concrete_values, expect_counterexample, prove
 from federal_worksheet_models import actual_office, child, depreciation, exchange, home_office, household, installment, investment, line5_worksheet_pref, sibling_share
 
@@ -122,13 +123,13 @@ def _make_cases(mode, table):
         for row in fixtures:
             values = [IntVal(v) for v in row]
             expected, _ = model(values, mode, False, table)
-            rows.append(dict(name=model.__name__, mode=mode, xs=row, expected=concrete_values(expected)))
+            rows.append(dict(name=model.__name__, mode=mode, xs=list(row), expected=concrete_values(expected)))
     return rows
 
 
 def prove_federal_worksheets(tables):
     table = next(t for t in tables if t["year"] == 2025 and t["status"] == "single")
-    rows = [row for mode in ROUNDING_MODES for row in _make_cases(mode, table)]
+    rows = proof_cache.reuse("federal worksheet rows", table, lambda: [row for mode in ROUNDING_MODES for row in _make_cases(mode, table)])
     bun = shutil.which("bun") or str(Path.home() / ".bun" / "bin" / "bun")
     runner = Path(__file__).with_name("bun_sync_federal_worksheets.js")
     proc = subprocess.run(

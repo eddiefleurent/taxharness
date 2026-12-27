@@ -1,7 +1,7 @@
 import { form8949AdjustmentCents, form8949AdjustmentCode, form8949GainLossCents } from "./core/capital-adjustments.js";
 import type { EngineWarning } from "./core/engine-warning.js";
 import type { LineMath } from "./core/line-math.js";
-import { formatUsd, sumSafeCents } from "./core/money.js";
+import { expectDefined, formatUsd, sumSafeCents } from "./core/money.js";
 import type { CapitalLot, OpportunityZoneHolding, OpportunityZoneInput } from "./core/schemas.js";
 import { dayNumber } from "./holding-period.js";
 
@@ -148,8 +148,8 @@ function mapHolding(entry: OpportunityZoneHolding, math: LineMath, warnings: Eng
 function qofStepUpNetCents(cents: number, dateAcquired: string | undefined, math: LineMath): number {
   const acqDay = cents > 0 && dateAcquired ? dayNumber(dateAcquired) : undefined;
   if (acqDay === undefined) return cents;
-  if (acqDay <= (dayNumber(QOF_SEVEN_YEAR_CUTOFF_ISO) ?? 0)) return math.applyRationalRate(cents, 85n, 100n);
-  if (acqDay <= (dayNumber(QOF_FIVE_YEAR_CUTOFF_ISO) ?? 0)) return math.applyRationalRate(cents, 90n, 100n);
+  if (acqDay <= expectDefined(dayNumber(QOF_SEVEN_YEAR_CUTOFF_ISO))) return math.applyRationalRate(cents, 85n, 100n);
+  if (acqDay <= expectDefined(dayNumber(QOF_FIVE_YEAR_CUTOFF_ISO))) return math.applyRationalRate(cents, 90n, 100n);
   return cents;
 }
 

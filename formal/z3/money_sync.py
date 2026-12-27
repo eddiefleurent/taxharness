@@ -181,10 +181,19 @@ def whole(value) -> dict:
     return {"value": scalar(value), "negativeZero": False}
 
 
+def lookup(amounts, index):
+    """The amount at a position, or no amount when the position is past the end."""
+    if scalar(index >= len(amounts)):
+        return "missing"
+    return scalar(total([If(index == position, amount, 0) for position, amount in enumerate(amounts)]))
+
+
 def expected(case):
     kind, mode = case["kind"], case.get("mode", "cents")
     if kind == "sum":
         return scalar(total([IntVal(amount) for amount in case["amounts"]]))
+    if kind == "lookup":
+        return lookup(case["amounts"], IntVal(case["index"]))
     if kind == "rate":
         return exact_rate(case["rate"])
     if kind == "round":

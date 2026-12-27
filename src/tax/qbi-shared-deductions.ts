@@ -1,5 +1,5 @@
 import type { LineMath } from "./core/line-math.js";
-import { sumSafeCents } from "./core/money.js";
+import { expectDefined, sumSafeCents } from "./core/money.js";
 import type { QbiTradeInput } from "./core/schemas.js";
 import { zip } from "./core/zip.js";
 import type { QbiInputs } from "./qbi-inputs.js";
@@ -40,12 +40,12 @@ export function allocateCentsByBigIntWeights(
   const units = quotas.map((quota) => quota / totalWeight);
   const leftover = Number(totalUnits - units.reduce((acc, share) => acc + share, 0n));
   const order = weights
-    .map((weight, index) => ({ index, weight, remainder: (quotas[index] ?? 0n) % totalWeight, key: tieKeys[index] ?? "" }))
+    .map((weight, index) => ({ index, weight, remainder: expectDefined(quotas[index]) % totalWeight, key: tieKeys[index] ?? "" }))
     .filter(({ weight }) => weight > 0)
     .sort(
       (a, b) => (a.remainder === b.remainder ? 0 : a.remainder > b.remainder ? -1 : 1) || compareTieKeys(a.key, b.key) || a.index - b.index,
     );
-  for (const { index } of order.slice(0, leftover)) units[index] = (units[index] ?? 0n) + 1n;
+  for (const { index } of order.slice(0, leftover)) units[index] = expectDefined(units[index]) + 1n;
   return units.map((share) => Number(share * unit));
 }
 

@@ -110,5 +110,5 @@ def break_tables(c):
         "expense": [[*dollars(expense), pct] for pct in (100, 100, 100, 50)],
         "bonus": bonus,
         "vehicle": dollars(vehicle),
-        "energy": [active, True, 30, active and not old, 3, active, 10 if old else 30, *dollars(energy)],
+        "energy": [active, 30, active and not old, 3, active, 10 if old else 30, *dollars(energy)],
     }

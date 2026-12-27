@@ -86,6 +86,7 @@ function roundHalfUp(numerator: bigint, denominator: bigint): number {
   return Number((numerator * 2n + denominator) / (denominator * 2n));
 }
 
+export function proRataShares<const W extends readonly number[]>(total: number, weights: W): { -readonly [K in keyof W]: number };
 export function proRataShares(total: number, weights: readonly number[]): number[] {
   const whole = sumSafeCents(weights);
   if (whole === 0) return weights.map(() => 0);

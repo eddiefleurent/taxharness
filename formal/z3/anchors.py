@@ -329,7 +329,7 @@ def _literal_whitespace() -> None:
 _MULTI_ITEM_DELETIONS = (
     (
         "src/tax/form-1116-baskets.ts",
-        "const weights = [passive?.allowedCreditCents ?? 0, general?.allowedCreditCents ?? 0];",
+        "const weights = [passive?.allowedCreditCents ?? 0, general.allowedCreditCents] as const;",
     ),
     (
         "src/tax/form-8995a.ts",

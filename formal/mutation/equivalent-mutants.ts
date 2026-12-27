@@ -34,7 +34,6 @@ const P9 = "src/tax/form-5329-part9.ts";
 const F8615W = "src/tax/form-8615-worksheet.ts";
 const OBBB = "src/tax/obbb-deductions.ts";
 const SCHA = "src/tax/schedule-a.ts";
-const K1SE = "src/tax/k1-self-employment.ts";
 const F2555 = "src/tax/form-2555.ts";
 const ADDM = "src/tax/additional-medicare.ts";
 const NIIT = "src/tax/federal-other-taxes.ts";
@@ -47,7 +46,6 @@ const F2441 = "src/tax/core/form-2441.ts";
 const F4952 = "src/tax/form-4952.ts";
 const F8396 = "src/tax/form-8396.ts";
 const SCHR = "src/tax/schedule-r.ts";
-const F8949A = "src/tax/form-8949-allocation.ts";
 const ADDM_ZERO_RATE = "applyRate(1, 0.009) and applyRate(0, 0.009) are both 0 in cents and whole-dollar modes";
 const ABLE_CAP_UNUSED = "capCents is never read when eligibleCents and excessCents are both 0";
 const BIGINT_ZERO_NEG = "for bigint num == 0n, -0n === 0n and safeCentsFromBigInt(0n, true) === 0 === safeCentsFromBigInt(0n, false)";
@@ -58,13 +56,10 @@ const F8396_RAW = "mortgageInterestPaidCents > 0 && certificateCreditRatePercent
 const F2441_RATE_GUARD = "if (agiCents > s.at && rate > s.floor) {";
 const F2555_TEST =
   'const meetsTest = p.qualifyingTest === "bona_fide_residence" || (p.physicalPresenceFullDays ?? 0) >= PHYSICAL_PRESENCE_DAYS;';
-const K1_HALF_SHARE =
-  "const [, k1Share = 0] = proRataShares(deductibleHalfSeTaxCents, [Math.max(0, otherSeBaseCents), Math.max(0, k1SeBaseCents)]);";
 
 const LINEAR_GUARD = "if (incomeCents <= startCents || span === 0n || rateNum === 0n) {";
 const STEPPED_GUARD = "if (incomeCents <= startCents || span === 0n || dropPerStepCents === 0) {";
 const IN_PHASE = "const inPhaseIn = excessCents > 0 && excessCents < phaseoutRangeCents;";
-const NET_QBI = "netNonPositive || weight <= 0 ? 0 : sumSafeCents([weight, -(poolAllocated[index] ?? 0)]),";
 const INCOME_LIMIT = "const qbiIncomeLimitCents = applyRationalRate(Math.max(0, taxableIncomeBeforeQbiCents - q.netCapitalGainCents), 1n, 5n);";
 const SINGLE_TENTATIVE = "const tentativeBusinessQbiComponentCents = netBusinessQbiCents > 0 ? applyRationalRate(netBusinessQbiCents, 1n, 5n) : 0;";
 const SINGLE_PHASE = "const qbiInPhaseIn = qbiExcessOverThresholdCents > 0 && qbiExcessOverThresholdCents < qbiPhaseoutRangeCents;";
@@ -87,13 +82,7 @@ const HSA_SPOUSE_NON_JOINT =
 const PASSIVE_ZERO_WEIGHT =
   "passiveNet == 0 gives weight -0 or 0, which sumSafeCents and allocateProportionally normalize, so every share and JSON output is unchanged";
 const NEG_ZERO = "netBusinessQbiCents == 0 only swaps 0 for -0, which sumSafeCents and JSON both normalize to 0";
-const SAME_LEN_FALLBACK =
-  "unreachable: parallel array has the same length as the mapped array with defined numeric elements, so the ?? fallback for noUncheckedIndexedAccess never executes";
-const REMAINING_LOSS = "p.passiveNet < 0 ? sumSafeCents([-p.passiveNet, -(specialAlloc[idx] ?? 0)]) : 0,";
 
-const PRE_NOL = "src/tax/pre-nol-deductions.ts|evaluateNolForAdjustedIncome";
-const EMPTY_NOL = "if (!nolInput || (math.line(nolInput.pre2018CarryforwardCents) <= 0 && math.line(nolInput.post2017CarryforwardCents) <= 0)) {";
-const ZERO_NOL_REASON = "With both rounded balances zero, calculateNolCarryforward returns undefined and the fallback still emits zero income and no warnings.";
 
 export const EQUIVALENT_MUTANT_ENTRIES: Readonly<Record<string, EquivalenceEntry>> = {
   [`${T}|linearPhaseoutCents|${LINEAR_GUARD}|<=-><#1`]: mathEntry("income == start gives excess 0, reduction 0 and maxCents, same as the early return"),
@@ -111,46 +100,12 @@ export const EQUIVALENT_MUTANT_ENTRIES: Readonly<Record<string, EquivalenceEntry
   [`${Q}|tradeComponentCents|${IN_PHASE}|>->>=#1`]: mathEntry(PHASE_EDGE),
   [`${Q}|tradeComponentCents|${IN_PHASE}|<-><=#1`]: mathEntry(PHASE_EDGE),
   [`${Q}|tradeComponentCents|inPhaseIn && tentative > greaterLimit|>->>=#1`]: mathEntry(PHASE_TIE),
-  [`${Q}|calculateMultiTradeQbi|const sharedSeDeductionCents = sharedSeShares[index] ?? 0;|0->1#1`]: mathEntry(SAME_LEN_FALLBACK),
-  [`${Q}|calculateMultiTradeQbi|isSstb: members.length === 1 && (scaled[members[0] ?? 0]?.trade.isSstb ?? false),|0->1#2`]: mathEntry(SAME_LEN_FALLBACK),
-  [`${Q}|calculateMultiTradeQbi|combinedQbiCents: sumSafeCents(members.map((index) => scaled[index]?.scaledQbiCents ?? 0)),|0->1#1`]:
-    mathEntry(SAME_LEN_FALLBACK),
-  [`${Q}|calculateMultiTradeQbi|combinedWagesCents: sumSafeCents(members.map((index) => scaled[index]?.scaledWagesCents ?? 0)),|0->1#1`]:
-    mathEntry(SAME_LEN_FALLBACK),
-  [`${Q}|calculateMultiTradeQbi|combinedUbiaCents: sumSafeCents(members.map((index) => scaled[index]?.scaledUbiaCents ?? 0)),|0->1#1`]:
-    mathEntry(SAME_LEN_FALLBACK),
-  [`${Q}|calculateMultiTradeQbi|memberNegCents: sumSafeCents(members.map((index) => Math.max(0, -(scaled[index]?.scaledQbiCents ?? 0)))),|0->1#2`]:
-    mathEntry(SAME_LEN_FALLBACK),
-  [`${Q}|calculateMultiTradeQbi|const adjustedWeights = units.map((_unit, index) => sumSafeCents([positiveWeights[index] ?? 0, -(sstbApplied[index] ?? 0)]));|0->1#1`]:
-    mathEntry(SAME_LEN_FALLBACK),
-  [`${Q}|calculateMultiTradeQbi|const adjustedWeights = units.map((_unit, index) => sumSafeCents([positiveWeights[index] ?? 0, -(sstbApplied[index] ?? 0)]));|0->1#2`]:
-    mathEntry(SAME_LEN_FALLBACK),
   [`${Q}|calculateMultiTradeQbi|const netNonPositive = lossPoolCents > 0 && adjustedPositiveCents <= lossPoolCents;|>->>=#1`]:
     mathEntry("when lossPoolCents == 0 and adjustedPositiveCents <= 0, every positive weight is 0 so poolAllocated is all zeros and netQbi is 0 either way"),
   [`${Q}|calculateMultiTradeQbi|const netNonPositive = lossPoolCents > 0 && adjustedPositiveCents <= lossPoolCents;|<=-><#1`]:
     mathEntry("when adjustedPositiveCents == lossPoolCents > 0, poolAllocated allocates each unit its exact adjusted weight, so netQbi is 0 either way"),
-  [`${Q}|calculateMultiTradeQbi|${NET_QBI}|||->&&#1`]: mathEntry("netNonPositive allocates each unit its whole weight (net 0); zero weights receive zero pool share"),
-  [`${Q}|calculateMultiTradeQbi|${NET_QBI}|<=-><#1`]: mathEntry("weight 0 receives zero pool share, so 0 - 0 = 0"),
-  [`${Q}|calculateMultiTradeQbi|${NET_QBI}|0->1#3`]: mathEntry(SAME_LEN_FALLBACK),
-  [`${Q}|calculateMultiTradeQbi|const unitAllocatedLosses = units.map((_unit, index) => sumSafeCents([sstbApplied[index] ?? 0, poolAllocated[index] ?? 0]));|0->1#1`]:
-    mathEntry(SAME_LEN_FALLBACK),
-  [`${Q}|calculateMultiTradeQbi|const unitAllocatedLosses = units.map((_unit, index) => sumSafeCents([sstbApplied[index] ?? 0, poolAllocated[index] ?? 0]));|0->1#2`]:
-    mathEntry(SAME_LEN_FALLBACK),
   [`${Q}|calculateMultiTradeQbi|const allocatedLosses = scaled.map(() => 0);|0->1#1`]:
     mathEntry("every trade belongs to exactly one unit and both branches of units.forEach overwrite allocatedLosses[index]"),
-  [`${Q}|calculateMultiTradeQbi|const groupNetQbiCents = unitNetQbi[unitIndex] ?? 0;|0->1#1`]: mathEntry(SAME_LEN_FALLBACK),
-  [`${Q}|calculateMultiTradeQbi|allocatedLosses[index] = Math.max(0, scaled[index]?.scaledQbiCents ?? 0);|0->1#2`]: mathEntry(SAME_LEN_FALLBACK),
-  [`${Q}|calculateMultiTradeQbi|const memberPosWeights = unit.members.map((index) => Math.max(0, scaled[index]?.scaledQbiCents ?? 0));|0->1#2`]:
-    mathEntry(SAME_LEN_FALLBACK),
-  [`${Q}|calculateMultiTradeQbi|const groupTotalLossCents = sumSafeCents([unit.memberNegCents, unitAllocatedLosses[unitIndex] ?? 0]);|0->1#1`]:
-    mathEntry(SAME_LEN_FALLBACK),
-  [`${Q}|calculateMultiTradeQbi|const memberLoss = lossShares[position] ?? 0;|0->1#1`]: mathEntry(SAME_LEN_FALLBACK),
-  [`${Q}|calculateMultiTradeQbi|netQbi[index] = sumSafeCents([memberPosWeights[position] ?? 0, -memberLoss]);|0->1#1`]: mathEntry(SAME_LEN_FALLBACK),
-  [`${Q}|calculateMultiTradeQbi|unit.members.map((index) => netQbi[index] ?? 0),|0->1#1`]: mathEntry(SAME_LEN_FALLBACK),
-  [`${Q}|calculateMultiTradeQbi|components[index] = shares[position] ?? 0;|0->1#1`]: mathEntry(SAME_LEN_FALLBACK),
-  [`${Q}|calculateMultiTradeQbi|allocatedLossCents: allocatedLosses[idx] ?? 0,|0->1#1`]: mathEntry(SAME_LEN_FALLBACK),
-  [`${Q}|calculateMultiTradeQbi|netQbiCents: netQbi[idx] ?? 0,|0->1#1`]: mathEntry(SAME_LEN_FALLBACK),
-  [`${Q}|calculateMultiTradeQbi|componentCents: components[idx] ?? 0,|0->1#1`]: mathEntry(SAME_LEN_FALLBACK),
   [`${Q}|calculateMultiTradeQbi|if (componentCents <= 0) return;|<=-><#1`]: mathEntry("allocating a zero component gives every member 0"),
   [`${Q}|calculateMultiTradeQbi|${INCOME_LIMIT}|0->1#1`]: mathEntry(ONE_FIFTH),
   [`${Q}|calculateQbiDeduction|!input.qbiIsSstb || qbiExcessOverThresholdCents <= 0|<=-><#1`]: mathEntry(ZERO_PCT_FALLTHROUGH),
@@ -166,8 +121,6 @@ export const EQUIVALENT_MUTANT_ENTRIES: Readonly<Record<string, EquivalenceEntry
   [`${Q}|calculateQbiDeduction|${INCOME_LIMIT}|0->1#1`]: mathEntry(ONE_FIFTH),
   [`${Q}|calculateQbiDeduction|const rawUbiaCents = input.qbiUbiaCents > 0 ? line(input.qbiUbiaCents) : line(q.extractedUbiaCents ?? 0);|0->1#2`]:
     mathEntry("rawUbiaCents is only multiplied by 2.5% (1/40), and applyRationalRate(1, 1, 40) rounds to 0 in both cents and whole-dollar modes"),
-  [`${S}|allocateCentsByBigIntWeights|.map((weight, index) => ({ index, weight, remainder: (quotas[index] ?? 0n) % totalWeight, key: tieKeys[index] ?? "" }))|0n->1n#1`]:
-    mathEntry(SAME_LEN_FALLBACK),
   [`${S}|allocateCentsByBigIntWeights|.filter(({ weight }) => weight > 0)|>->>=#1`]:
     mathEntry("zero weights have remainder 0; at least `leftover` positive remainders exist and sort first"),
   [`${S}|allocateCentsByBigIntWeights|${SORT}|>->>=#1`]: mathEntry("equal remainders are handled by the preceding === branch"),
@@ -175,8 +128,6 @@ export const EQUIVALENT_MUTANT_ENTRIES: Readonly<Record<string, EquivalenceEntry
   [`${S}|allocateCentsByBigIntWeights|${SORT}|1->2#2`]: sortQuirk("Array.prototype.sort only reads the comparator sign"),
   [`${S}|allocateCentsByBigIntWeights|${SORT}|-->+#1`]:
     sortQuirk("order is initialized in ascending index order and ES2019 Array.prototype.sort is stable, so a positive tie-breaker preserves ascending index order identically"),
-  [`${S}|allocateCentsByBigIntWeights|for (const { index } of order.slice(0, leftover)) units[index] = (units[index] ?? 0n) + 1n;|0n->1n#1`]:
-    mathEntry(SAME_LEN_FALLBACK),
   [`${S}|allocatePool|const weights = positive.some((weight) => weight > 0) ? positive : eligible.map((isEligible) => (isEligible ? 1 : 0));|1->2#1`]:
     mathEntry("an equal split with weight 2 per eligible trade is the same Hamilton allocation as weight 1"),
   [`${SS}|calculateSocialSecurityBenefits|if (provisionalIncomeCents <= baseCents) {|<=-><#1`]:
@@ -193,8 +144,6 @@ export const EQUIVALENT_MUTANT_ENTRIES: Readonly<Record<string, EquivalenceEntry
     mathEntry("when both s1250 and rate28 are 0, s1250Cents = rate28Cents = 0 and the worksheet reduces identically to calculateQdcgTax"),
   [`${B}|calculateScheduleDTaxWorksheet|if (totalNetCapGainCents <= 0) {|<=-><#1`]:
     mathEntry("net capital gain 0 forces s1250, rate28, and ltcg slices to 0 and ordinaryRateBase to taxableIncomeCents, so the fallthrough returns the identical regular-tax triple"),
-  [`${B}|calculateScheduleDTaxWorksheet|const ceiling24Cents = params.federal.ordinaryBrackets[3]?.upToCents ?? 0;|0->1#1`]:
-    yearCoincidence("every shipped federal ordinary bracket table has 7 brackets, so ordinaryBrackets[3] is always defined"),
   [`${SE}|calculateOwnerSelfEmploymentTax|const rawSeNetEarningsCents = profitCents > 0 ? applyRationalRate(profitCents, 9235n, 10000n) : 0;|>->>=#1`]:
     mathEntry("profitCents == 0 yields applyRationalRate(0, 9235, 10000) == 0"),
   [`${SE}|calculateOwnerSelfEmploymentTax|const rawSeNetEarningsCents = profitCents > 0 ? applyRationalRate(profitCents, 9235n, 10000n) : 0;|0->1#1`]:
@@ -214,11 +163,6 @@ export const EQUIVALENT_MUTANT_ENTRIES: Readonly<Record<string, EquivalenceEntry
   [`${E}|calculateTableEic|: BigInt(eiLower + 2_500) * creditBps;|2_500->2501#1`]:
     yearCoincidence("the shifted midpoint never crosses a whole-dollar rounding boundary: exhaustive scan of every shipped parameter row and $50 band"),
   [`${E}|calculateTableEic|const netScaled = fromEarned < fromAgi ? fromEarned : fromAgi;|<-><=#1`]: mathEntry("on a tie both operands are the same value"),
-  [`${E}|calculateTableEic|creditCents: netScaled <= 0n ? 0 : math.roundRational(netScaled, 10_000n),|<=-><#1`]: mathEntry("roundRational(0, 10000) is 0"),
-  [`${E}|calculateTableEic|creditCents: netScaled <= 0n ? 0 : math.roundRational(netScaled, 10_000n),|0n->1n#1`]:
-    mathEntry("roundRational(1, 10000) is 0 in whole-dollar mode"),
-  [`${E}|calculateTableEic|creditCents: netScaled <= 0n ? 0 : math.roundRational(netScaled, 10_000n),|0->1#1`]:
-    yearCoincidence("unreachable: net <= 0 never occurs below the completed phaseout (exhaustive scan of every shipped parameter row, both joint and other, every $50 band)"),
   [`${E}|calculateEarnedIncomeCredit|phaseoutBaseCents > phaseoutStartCents|>->>=#1`]: mathEntry("base == start gives applyRate(0) = 0, the same as the else branch"),
   [`${F}|tentativeAotcForStudent|const secondTier = Math.min(AOTC_SECOND_TIER_CENTS, Math.max(0, expenses - AOTC_FIRST_TIER_CENTS));|0->1#1`]:
     mathEntry("1 cent of second-tier AOTC expenses is multiplied by 25% (1/4), which rounds to 0 in both cents and whole-dollar modes"),
@@ -256,10 +200,6 @@ export const EQUIVALENT_MUTANT_ENTRIES: Readonly<Record<string, EquivalenceEntry
     mathEntry(PASSIVE_ZERO_WEIGHT),
   [`${R}|limitPassiveActivities|const activeLossWeights = prepared.map((p) => (p.passiveActiveRental && p.passiveNet < 0 ? -p.passiveNet : 0));|0->1#1`]:
     mathEntry(PASSIVE_ZERO_WEIGHT),
-  [`${R}|limitPassiveActivities|${REMAINING_LOSS}|<-><=#1`]: mathEntry(PASSIVE_ZERO_WEIGHT),
-  [`${R}|limitPassiveActivities|${REMAINING_LOSS}|0->1#1`]: mathEntry(PASSIVE_ZERO_WEIGHT),
-  [`${R}|limitPassiveActivities|${REMAINING_LOSS}|0->1#2`]: mathEntry(SAME_LEN_FALLBACK),
-  [`${R}|limitPassiveActivities|const disallowedCarryforwardOutCents = disallowedByIndex[idx] ?? 0;|0->1#1`]: mathEntry(SAME_LEN_FALLBACK),
   [`${F6781}|calculateForm6781|lossCents: directNetCents < 0 ? -directNetCents : 0,|<-><=#1`]:
     mathEntry("directNetCents == 0 only swaps 0 for -0, which sumSafeCents and JSON normalize to 0"),
   [`${F6781}|calculateForm6781|lossCents: directNetCents < 0 ? -directNetCents : 0,|0->1#1`]:
@@ -278,7 +218,6 @@ export const EQUIVALENT_MUTANT_ENTRIES: Readonly<Record<string, EquivalenceEntry
     sortQuirk("Array.prototype.sort only reads the comparator sign"),
   [`${S1244}|calculateSection1244|a.proceedsCents - b.proceedsCents,|-->+#1`]:
     mathEntry("when totalLossCents and costBasisCents are already tied, proceedsCents is equal unless both have 0 loss (where both receive 0 ordinary loss)"),
-  [`${S1244}|calculateSection1244|const ordinaryLossCents = ordinaryByIndex.get(item.index) ?? 0;|0->1#1`]: mathEntry(SAME_LEN_FALLBACK),
   [`${P9}|evaluateOwnerPartNine|const hasActivity = rawShortfall > 0 || line55AdditionalTaxCents > 0;|0->1#2`]:
     mathEntry("line55AdditionalTaxCents > 0 implies taxableShortfall > 0 implies rawShortfall > 0, so the first disjunct is already true"),
   [`${P1}|evaluateOwnerPartOne|for (let index = 0; index < ownerForms.length; index += 1) {|<-><=#1`]:
@@ -291,12 +230,6 @@ export const EQUIVALENT_MUTANT_ENTRIES: Readonly<Record<string, EquivalenceEntry
     mathEntry("at formIndex === ownerForms.length, ownerForms[formIndex] is undefined and the immediate if (!form) continue guard skips it"),
   [`${P1}|evaluateOwnerPartOne|const ok = recipientAge === undefined || recipientAge >= 50 || (form.publicSafetyYearsOfService ?? 0) >= 25;|0->1#1`]:
     mathEntry("both 0 >= 25 and 1 >= 25 evaluate to false"),
-  [`${P1}|evaluateOwnerPartOne|excluded = preallocatedExclusion.get(formIndex) ?? 0;|0->1#1`]:
-    mathEntry("unreachable: every eligible code 09 form was populated into preallocatedExclusion by allocateDeterministic"),
-  [`${P1}|evaluateOwnerPartOne|excluded = preallocatedExclusion.get(formIndex) ?? 0;|0->1#2`]:
-    mathEntry("unreachable: every eligible code 19 form was populated into preallocatedExclusion by allocateDeterministic"),
-  [`${P1}|evaluateOwnerPartOne|excluded = preallocatedExclusion.get(formIndex) ?? 0;|0->1#3`]:
-    mathEntry("unreachable: every eligible code 22 form was populated into preallocatedExclusion by allocateDeterministic"),
   [`${P1}|evaluateOwnerPartOne|if (yearParams.domesticAbuseCapCents > 0) {|>->>=#1`]:
     mathEntry("when domesticAbuseCapCents == 0, allocateDeterministic with cap 0 allocates 0 to every eligible form"),
   [`${P1}|evaluateOwnerPartOne|if (yearParams.domesticAbuseCapCents > 0) {|0->1#1`]:
@@ -335,8 +268,6 @@ export const EQUIVALENT_MUTANT_ENTRIES: Readonly<Record<string, EquivalenceEntry
     mathEntry("when cfg.charityCap == 0, Math.min(..., 0, ...) returns 0 either way"),
   [`${OBBB}|calculateObbbDeductions|if (deductionUsed === "standard" && cfg.charityCap > 0) {|0->1#1`]:
     yearCoincidence("every shipped OBBB charityCap is either 0 or >= $1,000, never 1 cent"),
-  [`${SCHA}|limitItemizedDeductions|const topBracketStartCents = brackets.at(-2)?.upToCents ?? 0;|0->1#1`]:
-    yearCoincidence("every shipped federal ordinary bracket table has 7 brackets, so brackets.at(-2) is always defined"),
   [`${SCHA}|limitItemizedDeductions|const topBracketIncomeCents = Math.max(0, sumSafeCents([incomeBeforeItemizingCents, -topBracketStartCents]));|0->1#1`]:
     mathEntry("applyRationalRate(1, 2, 37) rounds to 0 in both cents and whole-dollar modes"),
   [`${SCHA}|calculateScheduleA|mortgageAverageBalanceCents > mortgageDebtLimitCents && rawMortgageInterestCents > 0|>->>=#1`]:
@@ -345,11 +276,9 @@ export const EQUIVALENT_MUTANT_ENTRIES: Readonly<Record<string, EquivalenceEntry
     mathEntry("when rawMortgageInterestCents == 0, Math.min(0, applyRationalRate(0, ...)) equals 0 either way"),
   [`${SCHA}|calculateScheduleA|if (mortgageInsurancePremiumsEnteredCents > 0 && biParams.pmiEligible) {|>->>=#1`]:
     mathEntry("when mortgageInsurancePremiumsEnteredCents == 0, every PMI branch computes 0 either way"),
-  [`${K1SE}|k1HalfSeShareCents|${K1_HALF_SHARE}|0->1#1`]:
-    mathEntry("proRataShares returns one share per weight, so the second element always exists and the default is never used"),
-  [`${K1SE}|k1HalfSeShareCents|${K1_HALF_SHARE}|0->1#2`]:
+  ["src/tax/k1-self-employment.ts|k1HalfSeShareCents|const [, k1Share] = proRataShares(deductibleHalfSeTaxCents, [Math.max(0, otherSeBaseCents), Math.max(0, k1SeBaseCents)]);|0->1#1"]:
     mathEntry("a 1-cent weight for a nonpositive other base moves round(half / (k1 + 1)) cents, which is 0 because the deductible half of SE tax is below half of the K-1 SE earnings"),
-  [`${K1SE}|k1HalfSeShareCents|${K1_HALF_SHARE}|0->1#3`]:
+  ["src/tax/k1-self-employment.ts|k1HalfSeShareCents|const [, k1Share] = proRataShares(deductibleHalfSeTaxCents, [Math.max(0, otherSeBaseCents), Math.max(0, k1SeBaseCents)]);|0->1#2"]:
     mathEntry("a 1-cent weight for a nonpositive K-1 base takes round(half / (other + 1)) cents, which is 0 because the deductible half of SE tax is below half of the other SE base"),
   [`${F2555}|form2555PersonResult|${F2555_TEST}|0->1#1`]:
     mathEntry("the schema requires physicalPresenceFullDays for the physical presence test, so the default is never read on that branch"),
@@ -357,10 +286,6 @@ export const EQUIVALENT_MUTANT_ENTRIES: Readonly<Record<string, EquivalenceEntry
     mathEntry("when taxable == 0, the capital gain excess removes every gain, so line4 == ordinaryIncomeTax(stack) == line5, max(0, line4 - line5) is 0 and all returned tax fields are 0 either way"),
   [`${SCHA}|calculateScheduleA|if (agiCents <= pmiBounds.startCents) {|<=-><#1`]:
     mathEntry("when agiCents == pmiBounds.startCents, excessCents is 0, steps is 0, and allowedNum == stepReductionDenominator so applyRationalRate returns the full entered amount"),
-  [`${PRE_NOL}|${EMPTY_NOL}|<=-><#1`]: mathEntry(ZERO_NOL_REASON),
-  [`${PRE_NOL}|${EMPTY_NOL}|<=-><#2`]: mathEntry(ZERO_NOL_REASON),
-  [`${PRE_NOL}|schedule1Line8aCents: nolEval?.result.schedule1Line8aCents ?? 0,|0->1#1`]:
-    mathEntry("The early return excludes absent and zero balances. Nonnegative inputs with a positive rounded total always produce a numeric Schedule 1 line 8a."),
   [`${ADDM}|calculateAdditionalMedicare|medicareTaxWithheldCents > 0 ? Math.max(0, medicareTaxWithheldCents - applyRationalRate(medicareWagesCents, 145n, 10000n)) : 0;|>->>=#1`]:
     mathEntry("when medicareTaxWithheldCents == 0, Math.max(0, 0 - nonneg) == 0 either way"),
   [`${ADDM}|calculateAdditionalMedicare|const wageTaxCents = applyRate(Math.max(0, sumSafeCents([medicareWagesCents, -thresholdCents])), rate);|0->1#1`]: mathEntry(ADDM_ZERO_RATE),
@@ -377,8 +302,6 @@ export const EQUIVALENT_MUTANT_ENTRIES: Readonly<Record<string, EquivalenceEntry
     mathEntry("when entered == 0, Math.min(0, cap) == 0 and excess == 0 either way"),
   [`${INDC}|calculateSaversCredit|if (entered <= 0) return { eligibleCents: 0, capCents: 0, excessCents: 0 };|0->1#3`]: mathEntry(ABLE_CAP_UNUSED),
   [`${INDC}|calculateSaversCredit|const spouseAble = params.includesSpouseWages ? evaluateAble(input.spouse) : { eligibleCents: 0, capCents: 0, excessCents: 0 };|0->1#2`]: mathEntry(ABLE_CAP_UNUSED),
-  [`${INDC}|calculateSaversCredit|const contributionBase = (person: SaversContributor | undefined, ableEligibleCents = 0): number => {|0->1#1`]:
-    mathEntry("every call site explicitly passes ableEligibleCents so the default parameter is never used"),
   [`${F8962}|contributionForIncome|const positive = Math.max(0, incomeCents);|0->1#1`]:
     mathEntry("for positive == 1, fplPercent == 0 (< 100, ineligible) and applyRationalRate(1, bps, 10000) == 0"),
   [`${F8962}|contributionForIncome|const fplPercent = BigInt(positive) > BigInt(fplCents) * 4n ? 401 : Number((BigInt(positive) * 100n) / BigInt(fplCents));|401->402#1`]:
@@ -395,9 +318,6 @@ export const EQUIVALENT_MUTANT_ENTRIES: Readonly<Record<string, EquivalenceEntry
     mathEntry("when positiveIncomeCents == 1, bps <= 996 so applyRationalRate(1, bps, 10000) == 0"),
   [`${F8962}|calculateForm8962|${F8962_ALT_M}|&&->||#1`]: mathEntry("taxpayerAlt and spouseAlt are both defined iff alt is defined"),
   [`${F8962}|calculateForm8962|${F8962_ALT_M}|&&->||#2`]: mathEntry("taxpayerAlt and spouseAlt are both defined iff alt is defined"),
-  [`${F8962}|calculateForm8962|const slcsp = slcsps[i] ?? 0;|0->1#1`]: mathEntry(SAME_LEN_FALLBACK),
-  [`${F8962}|calculateForm8962|const aptc = aptcs[i] ?? 0;|0->1#1`]: mathEntry(SAME_LEN_FALLBACK),
-  [`${F8962}|calculateForm8962|const effectivePtc = (alternativeMarriageYearUsed ? altPtcs[i] : ptcs[i]) ?? 0;|0->1#1`]: mathEntry(SAME_LEN_FALLBACK),
   [`${F8962}|calculateForm8962|if (totalPtcCents >= totalAptcCents) {|>=->>#1`]:
     mathEntry("when totalPtcCents == totalAptcCents, netPtc == 0 and excessAptc == 0 in both branches"),
   [`${CAPA}|calculateEsppDisqualifyingAdjustment|adjustmentCents: ordinaryIncomeCents > 0 ? -ordinaryIncomeCents : 0,|>->>=#1`]:
@@ -420,30 +340,14 @@ export const EQUIVALENT_MUTANT_ENTRIES: Readonly<Record<string, EquivalenceEntry
   [`${MNY}|roundRationalToWholeDollarsCents|return safeCentsFromBigInt(((absNum + 50n * den) / (100n * den)) * 100n, num < 0n);|0n->1n#1`]: mathEntry(BIGINT_ZERO_NEG),
   [`${MNY}|allocateProportionally|if (totalToAllocateCents <= 0 || totalWeight <= 0) {|<=-><#1`]:
     mathEntry("when totalToAllocateCents == 0 and totalWeight > 0, every proportional share is 0 either way"),
-  [`${MNY}|allocateProportionallyExact|for (let index = weights.length - 1; index >= 0; index--) {|-->+#1`]:
-    mathEntry("out-of-bounds indices n+1 and n yield undefined (weight 0), so the loop still hits index n-1 first"),
-  [`${MNY}|allocateProportionallyExact|if ((weights[index] ?? 0) > 0) {|0->1#1`]: mathEntry(SAME_LEN_FALLBACK),
-  [`${MNY}|allocateProportionallyExact|shares[index] = sumSafeCents([shares[index] ?? 0, remainder]);|0->1#1`]: mathEntry(SAME_LEN_FALLBACK),
   [`${MNY}|allocateWholeDollarsCents|if (steps > 0) {|>->>=#1`]:
     mathEntry("steps === 0 returns floors before this branch, so steps > 0 and steps >= 0 govern the same inputs"),
   [`${MNY}|allocateWholeDollarsCents|remainders.sort((a, b) => b.rem - a.rem || a.index - b.index);|-->+#2`]:
     sortQuirk("remainders are created in ascending index order and Bun sort preserves input order when the tie comparator is positive, matching the ascending index tie-break"),
-  [`${MNY}|allocateWholeDollarsCents|allocated[target.index] = sumSafeCents([allocated[target.index] ?? 0, 100]);|allocated[target.index] ?? 0->allocated[target.index]#1`]:
-    mathEntry("allocated is a dense copy of floors and target.index comes from an index pushed for every amount, so the fallback is unreachable"),
-  [`${MNY}|allocateWholeDollarsCents|allocated[target.index] = sumSafeCents([allocated[target.index] ?? 0, 100]);|0->1#1`]:
-    mathEntry("allocated[target.index] is always defined, so the 0 to 1 fallback change is unreachable"),
   [`${MNY}|allocateWholeDollarsCents|remainders.sort((a, b) => a.rem - b.rem || a.index - b.index);|-->+#2`]:
     sortQuirk("remainders are created in ascending index order and Bun sort preserves input order when the tie comparator is positive, matching the ascending index tie-break"),
-  [`${MNY}|allocateWholeDollarsCents|const current = allocated[entry.index] ?? 0;|allocated[entry.index] ?? 0->allocated[entry.index]#1`]:
-    mathEntry("allocated is a dense copy of floors and entry.index comes from an index pushed for every amount, so the fallback is unreachable"),
-  [`${MNY}|allocateWholeDollarsCents|const current = allocated[entry.index] ?? 0;|0->1#1`]:
-    mathEntry("allocated[entry.index] is always defined, so the 0 to 1 fallback change is unreachable"),
   [`${MNY}|allocateWholeDollarsCents|if (allNonNegative && current < 100) continue;|100->99#1`]:
     mathEntry("with allNonNegative, allocated entries start as multiples of 100 and only shift by 100, so current < 99 and current < 100 hold only at zero"),
-  [`${MNY}|allocateWholeDollarsCents|allocated[entry.index] = sumSafeCents([allocated[entry.index] ?? 0, -100]);|allocated[entry.index] ?? 0->allocated[entry.index]#1`]:
-    mathEntry("allocated is a dense copy of floors and entry.index comes from an index pushed for every amount, so the fallback is unreachable"),
-  [`${MNY}|allocateWholeDollarsCents|allocated[entry.index] = sumSafeCents([allocated[entry.index] ?? 0, -100]);|0->1#1`]:
-    mathEntry("allocated[entry.index] is always defined, so the 0 to 1 fallback change is unreachable"),
   [`${MNY}|rateToRational|const intPart = match[1] ?? "";|match[1] ?? ""->match[1]#1`]:
     mathEntry("group 1 is a mandatory capture in the matched rate pattern, so match[1] is always a string when matched"),
   [`${MNY}|rateToRational|const rawNum = BigInt(digits) * (negative ? -1n : 1n);|*->/#1`]:
@@ -452,18 +356,10 @@ export const EQUIVALENT_MUTANT_ENTRIES: Readonly<Record<string, EquivalenceEntry
     mathEntry("at shift == 0 the else branch returns den 10n ** 0n == 1n, identical to the nonnegative branch"),
   [`${MNY}|rateToRational|if (shift >= 0) {|0->1#1`]:
     mathEntry("at shift == 0 both branches return rawNum and denominator 1n; positive and negative shifts follow the same branches"),
-  [`${MNY}|allocateProportionallyExact|for (let index = weights.length - 1; index >= 0; index--) {|1->0#1`]:
-    mathEntry("the extra first iteration reads weights[length] as undefined, the ?? 0 fallback skips it, and the loop then matches the original"),
-  [`${MNY}|allocateProportionallyExact|if ((weights[index] ?? 0) > 0) {|weights[index] ?? 0->weights[index]#1`]:
-    mathEntry("allocateProportionally validates every weight as a safe integer, so each in-range weights[index] is defined"),
-  [`${MNY}|allocateProportionallyExact|shares[index] = sumSafeCents([shares[index] ?? 0, remainder]);|shares[index] ?? 0->shares[index]#1`]:
-    mathEntry("shares is a dense weights.map result with the same length, so each in-range shares[index] is defined"),
   [`${F2441}|computeForm2441RatePercent|${F2441_RATE_GUARD}|>->>=#1`]: mathEntry("when agiCents == s.at, steps == 0n so rate -= 0"),
   [`${F2441}|computeForm2441RatePercent|${F2441_RATE_GUARD}|>->>=#2`]: mathEntry("when rate == s.floor, maxDrop == 0n so rate -= 0"),
   [`${F2441}|computeForm2441RatePercent|rate -= Number(steps > maxDrop ? maxDrop : steps);|>->>=#1`]:
     mathEntry("when steps == maxDrop both ternary branches equal maxDrop"),
-  [`${F2441}|evaluateForm2441Benefits|const qualifyingPersons = input.dependentCareQualifyingPersons ?? fallback?.count ?? 0;|0->1#1`]:
-    mathEntry("fallback is always computed when dependentCareQualifyingPersons is undefined, so ?? 0 is unreachable"),
   [`${F4952}|calculateForm4952|${F4952_LTCG}|>->>=#1`]: mathEntry("when investmentNetLongTermCents == 0 and combined >= 0, Math.min == 0"),
   [`${F4952}|calculateForm4952|${F4952_LTCG}|>->>=#2`]: mathEntry("when investmentCombinedCents == 0 and lt >= 0, Math.min == 0"),
   [`${F8396}|calculateForm8396CurrentYear|${F8396_RAW}|>->>=#1`]: mathEntry("when mortgageInterestPaidCents == 0, applyRationalRate(0, ...) == 0"),
@@ -473,19 +369,12 @@ export const EQUIVALENT_MUTANT_ENTRIES: Readonly<Record<string, EquivalenceEntry
     mathEntry("ELDERLY_AGE is 65, so (undefined ?? 0) >= 65 and (undefined ?? 1) >= 65 are both false"),
   [`${SCHR}|calculateScheduleR|qualifying.map((m) => ((m.age ?? 0) >= ELDERLY_AGE ? initialCents : disabilityPensionEarnedIncomeCents(input, params, math, m.owner))),|0->1#1`]:
     mathEntry("ELDERLY_AGE is 65, so (undefined ?? 0) >= 65 and (undefined ?? 1) >= 65 are both false"),
-  [`${F8949A}|allocateForm8949Lots|const proceedsCents = proceeds[idx] ?? 0;|0->1#1`]: mathEntry(SAME_LEN_FALLBACK),
-  [`${F8949A}|allocateForm8949Lots|const basisCents = basis[idx] ?? 0;|0->1#1`]: mathEntry(SAME_LEN_FALLBACK),
-  [`${F8949A}|allocateForm8949Lots|const adjustmentCents = adjustments[idx] ?? 0;|0->1#1`]: mathEntry(SAME_LEN_FALLBACK),
   ["src/tax/form-461.ts|calculateForm461|? Math.floor(params.federal.excessBusinessLossThresholdCents / 2)|Math.floor(->Math.ceil(#1"]:
     yearCoincidence("every shipped excessBusinessLossThresholdCents is divisible by 4 cents, so both threshold halvings are exact integers"),
   ["src/tax/form-461.ts|calculateForm461|const oneLineLossCutoffCents = Math.floor(singleThresholdCents / 2);|Math.floor(->Math.ceil(#1"]:
     yearCoincidence("every shipped excessBusinessLossThresholdCents is divisible by 4 cents, so both threshold halvings are exact integers"),
   ["src/tax/schedule-8812-worksheet-b.ts|hasSchedule8812WorksheetBCredits|const hasForm8396 = input.form8396 !== undefined && form8396CurrentYear !== undefined;|&&->||#1"]:
     mathEntry("form8396CurrentYear is produced from input.form8396 by calculateForm8396CurrentYear and is defined exactly when input.form8396 is defined"),
-  ["src/tax/form-collection-expansion.ts|foldForm1098s|const enteredMortgageInterestCents = base.mortgageInterestCents ?? 0;|base.mortgageInterestCents ?? 0->base.mortgageInterestCents#1"]:
-    mathEntry("ScheduleAInputSchema defaults mortgageInterestCents to 0 (zeroCents), so base.mortgageInterestCents is always a non-negative integer and never nullish"),
-  ["src/tax/form-collection-expansion.ts|foldForm1098s|const enteredMortgageInterestCents = base.mortgageInterestCents ?? 0;|0->1#1"]:
-    mathEntry("ScheduleAInputSchema defaults mortgageInterestCents to 0 (zeroCents), so the ?? fallback is unreachable for any parsed ScheduleAInput"),
   ["src/tax/form-collection-expansion.ts|hasAdbBenefitAmounts|(adb.grossLtcPaymentsCents ?? 0) > 0 |||adb.grossLtcPaymentsCents ?? 0->adb.grossLtcPaymentsCents#1"]:
     mathEntry("in JS undefined > 0 is false, matching (undefined ?? 0) > 0 for every optional non-negative integer"),
   ["src/tax/form-collection-expansion.ts|hasAdbBenefitAmounts|(adb.qualifiedLtcPaymentsCents ?? 0) > 0 |||adb.qualifiedLtcPaymentsCents ?? 0->adb.qualifiedLtcPaymentsCents#1"]:

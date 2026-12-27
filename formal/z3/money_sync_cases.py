@@ -45,5 +45,9 @@ def proportional_rows():
     return rows
 
 
+def lookup_rows():
+    return [row("lookup", amounts=amounts, index=index) for amounts in ([], [0], [7, 0, -5]) for index in range(4)]
+
+
 def money_sync_cases() -> list[dict]:
-    return [*rounding_rows(), *[row("dollarLines", amounts=amounts, total=total) for amounts, total in LINES], *proportional_rows()]
+    return [*rounding_rows(), *lookup_rows(), *[row("dollarLines", amounts=amounts, total=total) for amounts, total in LINES], *proportional_rows()]

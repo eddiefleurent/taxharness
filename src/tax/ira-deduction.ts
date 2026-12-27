@@ -80,7 +80,7 @@ function ownerCompensationCents(
   deductibleHalfSeTaxCents: number,
   contextSeRetirementDeductionCents: number,
   line: LineMath["line"],
-  excludedForeignEarnedIncomeCents = 0,
+  excludedForeignEarnedIncomeCents: number,
 ): number {
   if (entry?.taxableCompensationOverrideCents !== undefined) {
     return line(entry.taxableCompensationOverrideCents);

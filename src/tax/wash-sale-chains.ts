@@ -63,16 +63,21 @@ export interface WashSaleChainResult {
   rollover?: WashSaleRolloverSummary;
 }
 
-function compareSales(a: Holding, b: Holding): number {
-  return (a.soldDay ?? 0) - (b.soldDay ?? 0) || compareHoldings(a, b);
+type Sale = Holding & { soldDay: number };
+
+function isSale(holding: Holding): holding is Sale {
+  return holding.soldDay !== undefined;
 }
 
-function reserve(loss: Holding, group: SecurityGroup): void {
-  let left = loss.reserves ?? 0;
-  if (left <= 0) return;
+function compareSales(a: Sale, b: Sale): number {
+  return a.soldDay - b.soldDay || compareHoldings(a, b);
+}
+
+function reserve(loss: Sale, units: number, group: SecurityGroup): void {
+  let left = units;
   const index = group.reserveByAccount?.get(loss.account);
   if (!index) return;
-  const soldDay = loss.soldDay ?? 0;
+  const { soldDay } = loss;
   const maxDay = soldDay + WASH_SALE_WINDOW_DAYS;
   const { holdings, nextLive } = index;
   const len = holdings.length;
@@ -120,10 +125,10 @@ function proRata(cents: number, part: number, whole: number): number {
   return Number((BigInt(cents) * BigInt(part) + BigInt(whole) / 2n) / BigInt(whole));
 }
 
-function washPiece(loss: Holding, piece: Piece, group: SecurityGroup, links: WashSaleChainLink[]): void {
+function washPiece(loss: Sale, piece: Piece, group: SecurityGroup, links: WashSaleChainLink[]): void {
   const lossCents = -pieceGainCents(piece);
-  if (lossCents <= 0 || loss.soldDay === undefined) return;
-  const soldDay = loss.soldDay;
+  if (lossCents <= 0) return;
+  const { soldDay } = loss;
   const maxDay = soldDay + WASH_SALE_WINDOW_DAYS;
   const { holdings, nextDiffAcct, nextLive } = group;
   const len = holdings.length;
@@ -263,11 +268,14 @@ export function applyWashSaleChainsWithContext(context: CapitalLotContext): Wash
   const groups = new Map<string, SecurityGroup>();
   for (const [security, list] of rawGroups) groups.set(security, buildSecurityGroup(list));
   const links: WashSaleChainLink[] = [];
-  const sales = holdings.filter((h) => h.soldDay !== undefined && !h.ira && (!h.blocker || h.reserves)).sort(compareSales);
+  const sales = holdings
+    .filter(isSale)
+    .filter((h) => !h.ira)
+    .sort(compareSales);
   for (const sale of sales) {
-    if (!sale.blocker) continue;
+    if (!sale.reserves) continue;
     const group = groups.get(sale.security);
-    if (group) reserve(sale, group);
+    if (group) reserve(sale, sale.reserves, group);
   }
   for (const sale of sales) {
     if (sale.blocker) continue;

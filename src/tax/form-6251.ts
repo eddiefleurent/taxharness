@@ -304,21 +304,34 @@ function evaluateAmtForm1116Baskets(
       math,
     ).allowedCreditCents;
   };
-  const weights = [baskets.passive, baskets.general, baskets.foreignBranch, baskets.section951a].map((b, i) => evalBasket(b, i < 3));
+  const weights = [
+    evalBasket(baskets.passive, true),
+    evalBasket(baskets.general, true),
+    evalBasket(baskets.foreignBranch, true),
+    evalBasket(baskets.section951a, false),
+  ] as const;
   const tentativeMinimumTaxCapCents = Math.max(0, ctx.tentativeMinimumTaxBeforeFtcCents);
   const tentativeMinimumTaxCapAppliedCents = Math.max(0, sumSafeCents([sumSafeCents(weights), -tentativeMinimumTaxCapCents]));
   const reductions =
     tentativeMinimumTaxCapAppliedCents > 0
       ? allocateProportionallyExact(tentativeMinimumTaxCapAppliedCents, weights, math.roundRational)
-      : [0, 0, 0, 0];
-  const allowed = weights.map((w, i) => sumSafeCents([w, -(reductions[i] ?? 0)]));
+      : ([0, 0, 0, 0] as const);
+  const passiveAllowedCreditCents = sumSafeCents([weights[0], -reductions[0]]);
+  const generalAllowedCreditCents = sumSafeCents([weights[1], -reductions[1]]);
+  const foreignBranchAllowedCreditCents = sumSafeCents([weights[2], -reductions[2]]);
+  const section951aAllowedCreditCents = sumSafeCents([weights[3], -reductions[3]]);
   return {
-    amtForeignTaxCreditCents: sumSafeCents(allowed),
+    amtForeignTaxCreditCents: sumSafeCents([
+      passiveAllowedCreditCents,
+      generalAllowedCreditCents,
+      foreignBranchAllowedCreditCents,
+      section951aAllowedCreditCents,
+    ]),
     summary: {
-      passiveAllowedCreditCents: allowed[0] ?? 0,
-      generalAllowedCreditCents: allowed[1] ?? 0,
-      foreignBranchAllowedCreditCents: allowed[2] ?? 0,
-      section951aAllowedCreditCents: allowed[3] ?? 0,
+      passiveAllowedCreditCents,
+      generalAllowedCreditCents,
+      foreignBranchAllowedCreditCents,
+      section951aAllowedCreditCents,
       tentativeMinimumTaxCapCents,
       tentativeMinimumTaxCapAppliedCents,
     },

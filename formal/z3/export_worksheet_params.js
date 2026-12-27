@@ -36,7 +36,6 @@ for (const year of YEARS) {
       },
       form5695: {
         partIPropertyActive: breaks.form5695.partIPropertyActive,
-        partICarryforwardAllowed: breaks.form5695.partICarryforwardAllowed,
         partIRatePercent: breaks.form5695.partIRatePercent,
         batteryStorageEligible: breaks.form5695.batteryStorageEligible,
         fuelCellCapPerHalfKwCents: breaks.form5695.fuelCellCapPerHalfKwCents,

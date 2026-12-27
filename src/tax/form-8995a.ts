@@ -1,7 +1,8 @@
 import type { LineMath } from "./core/line-math.js";
-import { type Rational, sumSafeCents } from "./core/money.js";
+import { expectDefined, type Rational, sumSafeCents } from "./core/money.js";
 import type { ReturnTaxParams } from "./core/params.js";
 import type { QbiAggregationInput, QbiTradeInput, TaxReturnInput } from "./core/schemas.js";
+import { zip } from "./core/zip.js";
 import type { EngineWarning } from "./guards.js";
 import { type QbiInputs, resolveTradeW2AndUbia } from "./qbi-inputs.js";
 import { allocateCentsByBigIntWeights, allocateSharedSeDeductions, tradeTieKey } from "./qbi-shared-deductions.js";
@@ -83,7 +84,7 @@ function aggregationAssignment(
       });
       return;
     }
-    if (members.some((index) => trades[index]?.isSstb ?? false)) {
+    if (members.some((index) => expectDefined(trades[index]).isSstb)) {
       warnings.push({
         code: "QBI_AGGREGATION_SSTB_REJECTED",
         message: `QBI aggregation ${label} includes an SSTB trade. SSTB trades cannot be aggregated with other trades under Treas. Reg. section 1.199A-4; it was ignored.`,
@@ -133,7 +134,7 @@ function calculateMultiTradeQbi(
   const sharedSeShares = allocateSharedSeDeductions(trades, q, math);
   const scaled = trades.map((trade, index) => {
     const pct = sstbApplicablePercent(trade.isSstb, excessCents, phaseoutRangeCents);
-    const sharedSeDeductionCents = sharedSeShares[index] ?? 0;
+    const sharedSeDeductionCents = expectDefined(sharedSeShares[index]);
     const { w2WagesCents, ubiaCents } = resolveTradeW2AndUbia(trade, input, params, math);
     return {
       trade,
@@ -155,15 +156,18 @@ function calculateMultiTradeQbi(
   const units = [...groups.values()].map((members) => {
     const memberTieKeys = members.map((index) => tieKeys[index] ?? "");
     const unitTieKey = members.length === 1 ? (memberTieKeys[0] ?? "") : [...memberTieKeys].sort().join("\u0001");
+    const memberTrades = members.map((index) => expectDefined(scaled[index]));
+    const memberQbiCents = memberTrades.map(({ scaledQbiCents }) => scaledQbiCents);
     return {
       members,
       memberTieKeys,
       unitTieKey,
-      isSstb: members.length === 1 && (scaled[members[0] ?? 0]?.trade.isSstb ?? false),
-      combinedQbiCents: sumSafeCents(members.map((index) => scaled[index]?.scaledQbiCents ?? 0)),
-      combinedWagesCents: sumSafeCents(members.map((index) => scaled[index]?.scaledWagesCents ?? 0)),
-      combinedUbiaCents: sumSafeCents(members.map((index) => scaled[index]?.scaledUbiaCents ?? 0)),
-      memberNegCents: sumSafeCents(members.map((index) => Math.max(0, -(scaled[index]?.scaledQbiCents ?? 0)))),
+      isSstb: memberTrades.length === 1 && memberTrades.some(({ trade }) => trade.isSstb),
+      combinedQbiCents: sumSafeCents(memberQbiCents),
+      combinedWagesCents: sumSafeCents(memberTrades.map(({ scaledWagesCents }) => scaledWagesCents)),
+      combinedUbiaCents: sumSafeCents(memberTrades.map(({ scaledUbiaCents }) => scaledUbiaCents)),
+      memberPosWeights: memberQbiCents.map((cents) => Math.max(0, cents)),
+      memberNegCents: sumSafeCents(memberQbiCents.map((cents) => Math.max(0, -cents))),
     };
   });
 
@@ -179,7 +183,7 @@ function calculateMultiTradeQbi(
   const sstbAppliedTotal = Math.min(priorSstb, positiveSstbCents);
   const strandedSstbCents = sumSafeCents([priorSstb, -sstbAppliedTotal]);
   const sstbApplied = allocateCentsByBigIntWeights(sstbAppliedTotal, sstbWeights, unitCents, unitTieKeys);
-  const adjustedWeights = units.map((_unit, index) => sumSafeCents([positiveWeights[index] ?? 0, -(sstbApplied[index] ?? 0)]));
+  const adjustedWeights = zip(positiveWeights, sstbApplied).map(([weight, applied]) => sumSafeCents([weight, -applied]));
   const lossPoolCents = sumSafeCents([currentNegativeQbiCents, priorNonSstbCents]);
   const adjustedPositiveCents = sumSafeCents(adjustedWeights);
   const netNonPositive = lossPoolCents > 0 && adjustedPositiveCents <= lossPoolCents;
@@ -191,30 +195,23 @@ function calculateMultiTradeQbi(
     strandedSstbCents,
   ]);
 
-  const unitNetQbi = adjustedWeights.map((weight, index) =>
-    netNonPositive || weight <= 0 ? 0 : sumSafeCents([weight, -(poolAllocated[index] ?? 0)]),
-  );
-  const unitAllocatedLosses = units.map((_unit, index) => sumSafeCents([sstbApplied[index] ?? 0, poolAllocated[index] ?? 0]));
+  const unitNetQbi = zip(adjustedWeights, poolAllocated).map(([weight, allocated]) => sumSafeCents([weight, -allocated]));
+  const unitAllocatedLosses = zip(sstbApplied, poolAllocated).map(([applied, allocated]) => sumSafeCents([applied, allocated]));
 
   const allocatedLosses = scaled.map(() => 0);
   const netQbi = scaled.map(() => 0);
   const components = scaled.map(() => 0);
   units.forEach((unit, unitIndex) => {
-    const groupNetQbiCents = unitNetQbi[unitIndex] ?? 0;
+    const groupNetQbiCents = expectDefined(unitNetQbi[unitIndex]);
     if (groupNetQbiCents <= 0) {
-      for (const index of unit.members) {
-        allocatedLosses[index] = Math.max(0, scaled[index]?.scaledQbiCents ?? 0);
-      }
+      for (const [index, weight] of zip(unit.members, unit.memberPosWeights)) allocatedLosses[index] = weight;
       return;
     }
-    const memberPosWeights = unit.members.map((index) => Math.max(0, scaled[index]?.scaledQbiCents ?? 0));
-    const groupTotalLossCents = sumSafeCents([unit.memberNegCents, unitAllocatedLosses[unitIndex] ?? 0]);
-    const lossShares = allocateCentsByBigIntWeights(groupTotalLossCents, memberPosWeights, unitCents, unit.memberTieKeys);
-    unit.members.forEach((index, position) => {
-      const memberLoss = lossShares[position] ?? 0;
-      allocatedLosses[index] = memberLoss;
-      netQbi[index] = sumSafeCents([memberPosWeights[position] ?? 0, -memberLoss]);
-    });
+    const groupTotalLossCents = sumSafeCents([unit.memberNegCents, expectDefined(unitAllocatedLosses[unitIndex])]);
+    const lossShares = allocateCentsByBigIntWeights(groupTotalLossCents, unit.memberPosWeights, unitCents, unit.memberTieKeys);
+    const memberNetQbi = zip(unit.memberPosWeights, lossShares).map(([weight, loss]) => sumSafeCents([weight, -loss]));
+    for (const [index, loss] of zip(unit.members, lossShares)) allocatedLosses[index] = loss;
+    for (const [index, net] of zip(unit.members, memberNetQbi)) netQbi[index] = net;
     const componentCents = tradeComponentCents(
       groupNetQbiCents,
       unit.combinedWagesCents,
@@ -224,15 +221,8 @@ function calculateMultiTradeQbi(
       math,
     );
     if (componentCents <= 0) return;
-    const shares = allocateCentsByBigIntWeights(
-      componentCents,
-      unit.members.map((index) => netQbi[index] ?? 0),
-      unitCents,
-      unit.memberTieKeys,
-    );
-    unit.members.forEach((index, position) => {
-      components[index] = shares[position] ?? 0;
-    });
+    const shares = allocateCentsByBigIntWeights(componentCents, memberNetQbi, unitCents, unit.memberTieKeys);
+    for (const [index, share] of zip(unit.members, shares)) components[index] = share;
   });
 
   const tradeResults: QbiTradeResult[] = scaled.map((s, idx) => {
@@ -244,9 +234,9 @@ function calculateMultiTradeQbi(
       ...(aggregationId !== undefined && { aggregationId }),
       scaledQbiCents: s.scaledQbiCents,
       ...(s.sharedSeDeductionCents > 0 && { sharedSeDeductionCents: s.sharedSeDeductionCents }),
-      allocatedLossCents: allocatedLosses[idx] ?? 0,
-      netQbiCents: netQbi[idx] ?? 0,
-      componentCents: components[idx] ?? 0,
+      allocatedLossCents: expectDefined(allocatedLosses[idx]),
+      netQbiCents: expectDefined(netQbi[idx]),
+      componentCents: expectDefined(components[idx]),
       materialParticipation: s.trade.materialParticipation,
     };
   });

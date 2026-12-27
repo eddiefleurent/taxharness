@@ -122,7 +122,7 @@ export function profitsWithK1Se(earnings: K1SeEarnings, primaryCents: number, sp
 }
 
 function k1HalfSeShareCents(deductibleHalfSeTaxCents: number, otherSeBaseCents: number, k1SeBaseCents: number): number {
-  const [, k1Share = 0] = proRataShares(deductibleHalfSeTaxCents, [Math.max(0, otherSeBaseCents), Math.max(0, k1SeBaseCents)]);
+  const [, k1Share] = proRataShares(deductibleHalfSeTaxCents, [Math.max(0, otherSeBaseCents), Math.max(0, k1SeBaseCents)]);
   return k1Share;
 }
 

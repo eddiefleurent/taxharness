@@ -1,6 +1,6 @@
 import { type Form5695YearParams, individualBreaksParamsFor } from "./core/individual-breaks-params.js";
 import type { LineMath } from "./core/line-math.js";
-import { formatUsd, sumSafeCents } from "./core/money.js";
+import { expectDefined, formatUsd, sumSafeCents } from "./core/money.js";
 import type { ReturnTaxParams } from "./core/params.js";
 import type { Form5695Input } from "./core/schemas-individual-breaks.js";
 import type { Form5695PartIIResult, Form5695PartIResult, Form5695Result } from "./form-5695-types.js";
@@ -64,7 +64,7 @@ function computeExteriorDoors(input: Form5695Input, p: Form5695YearParams, math:
       }
     }
   }
-  const mostExpensiveDoorCostCents = doorList[0] ?? 0;
+  const mostExpensiveDoorCostCents = expectDefined(doorList[0]);
   const nextTwoDoorsCostCents = sumSafeCents(doorList.slice(1, 3));
   const otherDoorsCostCents = sumSafeCents(doorList.slice(3));
   const mostExpensiveDoorCreditCents = Math.min(rate(mostExpensiveDoorCostCents), p.exteriorDoorPerDoorCapCents);
@@ -297,7 +297,7 @@ export function calculateForm5695PartI(
     batteryStorageCostCents,
   ]);
   const cleanEnergyCreditCents = rate(qualifiedCleanEnergyCostCents);
-  const priorYearCarryforwardCents = p.partICarryforwardAllowed ? line(input.priorYearCarryforwardCents) : 0;
+  const priorYearCarryforwardCents = line(input.priorYearCarryforwardCents);
   const totalAvailableCents = sumSafeCents([cleanEnergyCreditCents, fuelCellCreditCents, priorYearCarryforwardCents]);
   const creditCents = Math.min(totalAvailableCents, limitCents);
   const carryforwardToNextYearCents = sumSafeCents([totalAvailableCents, -creditCents]);

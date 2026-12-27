@@ -466,6 +466,7 @@ export const Z3_TARGET_MANIFEST: Readonly<Record<string, Z3TargetManifestEntry>>
   "formal/z3/reconciler_cases.py": RECONCILER_TARGETS,
   "formal/z3/reconciler_tasks.py": RECONCILER_TARGETS,
   "formal/z3/rental_safe_harbors_sync.py": ["src/tax/rental-safe-harbors.ts"],
+  "formal/z3/proof_cache.py": "full-suite",
   "formal/z3/retry_policy.py": "full-suite",
   "formal/z3/rollover_cases.py": ["src/tax/prior-packet-rollover.ts", "src/tax/wash-sale-rollover.ts"],
   "formal/z3/schedule_a.py": targetSet(SCHEDULE_A_TARGETS, "src/tax/deduction-selection.ts", "src/tax/federal-other-taxes.ts", "src/tax/form-4952.ts"),

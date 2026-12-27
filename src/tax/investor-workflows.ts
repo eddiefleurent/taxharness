@@ -1,5 +1,5 @@
 import { buildCapitalLotContext } from "./capital-lot-context.js";
-import { sumSafeCents } from "./core/money.js";
+import { expectDefined, sumSafeCents } from "./core/money.js";
 import { taxParamsFor } from "./core/params.js";
 import { type CapitalAcquisition, type CapitalLot, type TaxReturnInput, type TaxReturnInputDraft, TaxYearSchema } from "./core/schemas.js";
 import { zip } from "./core/zip.js";
@@ -187,11 +187,7 @@ export function inspectWashSaleChains(
 
 function submittedRows(own: readonly { id: string }[], submitted: readonly { id: string }[]) {
   const rows = new Map(Array.from(zip(own, submitted), ([{ id }, entered], index) => [id, { id: entered.id, index }]));
-  return (ownId: string): { id: string; index: number } => {
-    const row = rows.get(ownId);
-    if (row === undefined) throw new RangeError("Wash sale row is not in the submitted return");
-    return row;
-  };
+  return (ownId: string) => expectDefined(rows.get(ownId));
 }
 
 export function inspectWashSaleRows(
