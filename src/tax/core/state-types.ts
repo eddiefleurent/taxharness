@@ -159,7 +159,6 @@ export interface StateFederalContext {
   section1045DeferredGainCents?: number;
   opportunityFundDeferredGainCents?: number;
   opportunityFundInclusionGainCents?: number;
-  taxableStateTaxRefundCents?: number;
   netOperatingLossDeductionCents?: number;
   section911ExclusionCents?: number;
   foreignHousingDeductionCents?: number;

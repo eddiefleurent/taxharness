@@ -319,7 +319,6 @@ export function assembleFederalStateContext(values: {
       sources.opportunityZones?.scheduleDInclusionShortTermGainCents ?? 0,
       sources.opportunityZones?.scheduleDInclusionLongTermGainCents ?? 0,
     ]),
-    taxableStateTaxRefundCents: values.adj.taxableStateTaxRefundCents,
     netOperatingLossDeductionCents: values.adj.nolCarryforward?.allowedDeductionCents ?? 0,
     section911ExclusionCents: -section911.schedule1Line8dCents,
     foreignHousingDeductionCents: section911.schedule1Line24jCents,
