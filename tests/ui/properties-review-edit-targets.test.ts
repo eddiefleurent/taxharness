@@ -60,7 +60,7 @@ afterEach(dispose);
 function jumpForWarning(input: TaxReturnInputDraft, code: string, about = ""): HTMLElement {
   const warning = calculateReturn(input).warnings.find((entry) => entry.code === code && entry.message.includes(about));
   expect(warning?.code).toBe(code);
-  return jumpTo(warningAnchor(code, input, warning?.target, warning?.message));
+  return jumpTo(warningAnchor(code, input, warning?.target));
 }
 
 function queuedAnchor(input: TaxReturnInputDraft, code: string): string | undefined {
@@ -174,8 +174,23 @@ describe("Fix field lands where the named field can be edited", () => {
     { key: "form1099Rs", row: { payer: "Plan", box1GrossDistributionCents: 900_000 } },
     { key: "form1099Necs", row: { payer: "Client", box1NonemployeeCompensationCents: 900_000 } },
     { key: "form1099Miscs", row: { payer: "Clinic", box3OtherIncomeCents: 900_000 } },
+    {
+      key: "capitalLots",
+      row: {
+        description: "ACME",
+        dateAcquired: "2025-01-06",
+        dateSold: "2025-03-10",
+        proceedsCents: 900_000,
+        costBasisCents: 800_000,
+        source: "1099-b",
+        broker: "Broker",
+        term: "short",
+        box16StateWithholdingCents: 20_000,
+      },
+    },
   ])("$key: a missing 1099 state focuses the JSON inspector", async ({ key, row }) => {
-    const parsed = parseReturnJson(JSON.stringify({ ...BASE, [key]: [{ id: "r", ...row, stateWithheldCents: 20_000 }] }));
+    const withheld = key === "capitalLots" ? {} : { stateWithheldCents: 20_000 };
+    const parsed = parseReturnJson(JSON.stringify({ ...BASE, [key]: [{ id: "r", ...row, ...withheld }] }));
     expect(parsed).toMatchObject({ ok: true });
     if (!parsed.ok) return;
     await mount(parsed.input);

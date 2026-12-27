@@ -14,13 +14,15 @@ import { ALL_FILING_STATES, NO_INCOME_TAX_STATES } from "./registry.js";
 import type { FilingStateCode, StateFederalContext } from "./types.js";
 
 function uncreditedW2StateWithholdingWarnings(input: TaxReturnInput): EngineWarning[] {
-  const uncredited = input.w2s.filter((w) => !isW2Jurisdiction(w.state) && w.box17StateWithheldCents > 0);
+  const isUncredited = (w: TaxReturnInput["w2s"][number]) => !isW2Jurisdiction(w.state) && w.box17StateWithheldCents > 0;
+  const uncredited = input.w2s.filter(isUncredited);
   if (uncredited.length === 0) return [];
   const cents = sumSafeCents(uncredited.map((w) => w.box17StateWithheldCents));
   return [
     {
       code: "W2_STATE_WITHHOLDING_WITHOUT_STATE",
       message: `${uncredited.length} W-2 with Box 17 state withholding has a missing or invalid Box 15 state (${formatUsd(cents)} not credited). Enter the state code to credit it.`,
+      target: { group: "w2s", index: input.w2s.findIndex(isUncredited), field: "state" },
     },
   ];
 }

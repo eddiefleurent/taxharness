@@ -3,7 +3,18 @@ import type { EngineWarningCode } from "./warning-readiness-policy.js";
 export type { EngineWarningCode };
 
 export type WarningTargetGroup =
-  "w2s" | "form1099Ints" | "form1099Divs" | "capitalLots" | "form1099Gs" | "form1099Ks" | "formW2Gs" | "form1098Es" | "form1099SAs";
+  | "w2s"
+  | "form1099Ints"
+  | "form1099Divs"
+  | "form1099Rs"
+  | "form1099Necs"
+  | "form1099Miscs"
+  | "capitalLots"
+  | "form1099Gs"
+  | "form1099Ks"
+  | "formW2Gs"
+  | "form1098Es"
+  | "form1099SAs";
 
 export interface WarningTarget {
   section?: string;
