@@ -36,7 +36,6 @@ export function otherAmtPreferencesCentsFor(
         line(prefs.depletionPreferenceCents),
         line(prefs.intangibleDrillingCostsCents),
         line(prefs.otherAdjustmentsCents),
-        -line(prefs.taxRefundAdjustmentCents),
       ])
     : 0;
   return sumSafeCents([manual, line(oilGasAmtPreferenceCents)]);
@@ -160,6 +159,7 @@ export function calculateTentativeForm6251(
   const privateActivityBondInterestCents = line(inputs.privateActivityBondInterestCents ?? 0);
   const qsbsAmtPreferenceCents = line(inputs.qsbsAmtPreferenceCents ?? 0);
   const baseOtherAmtPreferencesCents = line(inputs.otherAmtPreferencesCents ?? 0);
+  const taxRefundCents = line(inputs.taxRefundCents ?? 0);
   const priorYearAmtCreditAvailableCents = line(inputs.priorYearAmtCreditCents);
   const deductionAddBackCents =
     inputs.deductionUsed === "standard"
@@ -174,6 +174,7 @@ export function calculateTentativeForm6251(
     privateActivityBondInterestCents,
     qsbsAmtPreferenceCents,
     baseOtherAmtPreferencesCents,
+    -taxRefundCents,
   ]);
   const independentProducerIdcAmtPreferenceCents = capIndependentProducerIdcPreferenceCents(
     amtiBaseCents,
@@ -241,6 +242,7 @@ export function calculateTentativeForm6251(
     privateActivityBondInterestCents,
     ...(qsbsAmtPreferenceCents > 0 && { qsbsAmtPreferenceCents }),
     ...(otherAmtPreferencesCents !== 0 && { otherAmtPreferencesCents }),
+    ...(taxRefundCents > 0 && { taxRefundCents }),
     ...(independentProducerIdcAmtPreferenceCents ? { independentProducerIdcAmtPreferenceCents } : {}),
     deductionAddBackCents,
     seniorDeductionAddBackCents,

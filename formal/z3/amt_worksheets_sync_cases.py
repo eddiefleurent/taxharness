@@ -100,6 +100,8 @@ TENTATIVE = (
         form2555StackingCents=13_000_000, taxAfterForeignCreditCents=1_563_750, appliedForeignTaxCreditCents=0,
     ),
     return_facts(isoBargainElementCents=0, taxableIncomeBeforeFloorCents=1_000_000, taxableIncomeCents=1_000_000),
+    return_facts(taxRefundCents=400_051), return_facts(**ITEMIZED, taxRefundCents=400_051, otherAmtPreferencesCents=100_000),
+    return_facts(isoBargainElementCents=0, taxableIncomeBeforeFloorCents=1_000_000, taxableIncomeCents=1_000_000, taxRefundCents=400_000),
     return_facts(otherAmtPreferencesCents=-400_051, seniorDeductionCents=600_000, privateActivityBondInterestCents=33_049),
 )
 
@@ -115,6 +117,8 @@ def exclusion_rows():
         deferred = return_facts(otherAmtPreferencesCents=900_000)
         yield row("exclusionItems", deferred, mode=mode, prefs=PREFERENCES)
         yield row("exclusionItems", deferred, mode=mode, prefs=PREFERENCES, oilGas=123_050)
+        yield row("exclusionItems", {**deferred, "taxRefundCents": 90_051}, mode=mode, prefs=PREFERENCES)
+        yield row("exclusionItems", return_facts(taxRefundCents=90_051), mode=mode)
 
 
 def attached_rows():

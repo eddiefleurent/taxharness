@@ -10,7 +10,7 @@ import { ratioOfTaxApportionment } from "../part-year-methods.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import { stateFederalTreasuryIncomeSummary } from "../treasury-dividends.js";
 import type { StateFederalContext, StateModule } from "../types.js";
-import { calculateCtAmt, ctMuniAmtOverlap, ctPriorYearAmtCreditWarnings, ctRefundAlreadyOutsideAmtiCents } from "./ct-amt.js";
+import { calculateCtAmt, ctMuniAmtOverlap, ctPriorYearAmtCreditWarnings } from "./ct-amt.js";
 import { type CtSubtractions, ctPensionSubtractionCents, ctSocialSecuritySubtractionCents } from "./ct-subtractions.js";
 
 function dollarPercentBands(flat: readonly number[]): readonly (readonly [number, number])[] {
@@ -191,7 +191,7 @@ function calculateCtForAgi(
   const ctSubtractionsCents = sumSafeCents([
     treasuryCents,
     refundSubtractionCents,
-    -ctRefundAlreadyOutsideAmtiCents(input, refundSubtractionCents, math),
+    -Math.min(refundSubtractionCents, federal.form6251?.taxRefundCents ?? 0),
     ssSubtractionCents,
     pensionSubtractionCents,
   ]);

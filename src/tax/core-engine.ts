@@ -91,6 +91,7 @@ export function calculateReturnWithState(
       privateActivityBondInterestCents: math.line(privateActivityBondInterestCentsFor(input)),
       qsbsAmtPreferenceCents: math.line(sources.qsbs?.totalAmtPreferenceCents ?? 0),
       otherAmtPreferencesCents: otherAmtPreferencesCentsFor(input, math, reconciledOilGas?.totalAmtPreferenceCents ?? 0),
+      taxRefundCents: adj.taxableStateTaxRefundCents,
       independentProducerExcessIdcCents: reconciledOilGas?.independentProducerExcessIdcCents ?? 0,
       unrecapturedSection1250GainCents: ded.unrecapturedSection1250GainCents,
       rate28GainCents: ded.rate28GainCents,

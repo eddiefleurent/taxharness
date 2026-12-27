@@ -25,6 +25,7 @@ export const FORM_6251_FIELDS = {
   line1a: p1(3),
   line1b: p1(4),
   line2aTaxesOrStandardDeduction: p1(5),
+  line2bTaxRefund: p1(6),
   line2dDepletion: p1(8),
   line2gPrivateActivityBondInterest: p1(11),
   line2iIncentiveStockOptions: p1(13),
@@ -95,6 +96,7 @@ export function mapForm6251Fields(input: TaxReturnInput, result: TaxCalculationR
   const line4 = sumSafeCents([
     line1b,
     engine.deductionAddBackCents,
+    -(engine.taxRefundCents ?? 0),
     depletionPref,
     engine.privateActivityBondInterestCents,
     engine.isoBargainElementCents,
@@ -117,6 +119,7 @@ export function mapForm6251Fields(input: TaxReturnInput, result: TaxCalculationR
     out.amount(F.line2aTaxesOrStandardDeduction, engine.deductionAddBackCents);
     out.nonZero(F.line3OtherAdjustments, line3Extra);
   }
+  out.nonZero(F.line2bTaxRefund, engine.taxRefundCents ?? 0);
   out.nonZero(F.line2dDepletion, depletionPref);
   out.nonZero(F.line2gPrivateActivityBondInterest, engine.privateActivityBondInterestCents);
   out.nonZero(F.line2iIncentiveStockOptions, engine.isoBargainElementCents);
