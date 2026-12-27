@@ -13,6 +13,7 @@ import {
   taxableAfter,
   w2LocalWithholdingForState,
 } from "../brackets.js";
+import { everyStateRefundSubtraction } from "../own-state-refund.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import type { StateModule } from "../types.js";
 import { inCountyRateMillionths, inCountyTaxCents } from "./in-county-rates.js";
@@ -101,9 +102,10 @@ export const IN_STATE_MODULE: StateModule<"IN"> = {
     const obbbTipsOvertimeCents =
       input.taxYear === 2026 ? math.line(sumSafeCents([federal.tipDeductionCents ?? 0, federal.overtimeDeductionCents ?? 0])) : 0;
     const ptetAddbackCents = ptetAddbackForStateCents(input, "IN", math);
+    const refund = everyStateRefundSubtraction(federal, math);
     const totalBaseCents = taxableAfter(
       sumSafeCents([federal.agiCents, ptetAddbackCents]),
-      sumSafeCents([treasuryCents, ssSubtractionCents, obbbTipsOvertimeCents]),
+      sumSafeCents([treasuryCents, refund.cents, ssSubtractionCents, obbbTipsOvertimeCents]),
     );
     const propertyTaxDeductionCents = math.line(
       Math.min(IN_PROP_TAX_CAP[input.filingStatus], Math.max(0, input.scheduleA?.realEstateTaxesCents ?? 0)),
@@ -121,7 +123,15 @@ export const IN_STATE_MODULE: StateModule<"IN"> = {
       lowIncomeSeniorCents,
     ]);
     const subtraction = math.line(
-      sumSafeCents([treasuryCents, ssSubtractionCents, obbbTipsOvertimeCents, propertyTaxDeductionCents, renterDeductionCents, allowance]),
+      sumSafeCents([
+        treasuryCents,
+        refund.cents,
+        ssSubtractionCents,
+        obbbTipsOvertimeCents,
+        propertyTaxDeductionCents,
+        renterDeductionCents,
+        allowance,
+      ]),
     );
     const taxableIncomeCents = taxableAfter(sumSafeCents([federal.agiCents, ptetAddbackCents]), subtraction);
     const rate = IN_RATE[input.taxYear];
@@ -159,6 +169,7 @@ export const IN_STATE_MODULE: StateModule<"IN"> = {
         ["1", "Federal AGI", federal.agiCents],
         ...(ptetAddbackCents > 0 ? [["PTET-ADD", "Indiana PTET federal deduction add-back", ptetAddbackCents] as const] : []),
         ...(renterDeductionCents > 0 ? ([["Sch 2 1", "Renter's deduction", renterDeductionCents]] as const) : []),
+        ...refund.rows,
         ["2", "Personal exemption and U.S. obligation subtraction", subtraction],
         ["3", "Indiana taxable income", taxableIncomeCents],
         ["4", rateLabel, localTaxCents !== undefined ? grossTaxCents : totalTaxCents],

@@ -19,6 +19,7 @@ import {
   taxableAfter,
 } from "../brackets.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
+import { ownStateRefundCents, stateRefundSubtraction } from "../own-state-refund.js";
 import { provisional2026WarningsIf } from "../provisional-params.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import { orRegularExemptions } from "./or-exemptions.js";
@@ -181,8 +182,9 @@ function computeOrModule(input: TaxReturnInput, federal: StateFederalContext, ma
   const ptetAddbackCents = ptetAddbackForStateCents(input, "OR", math);
   const qsbsAddbackCents = input.taxYear >= 2026 ? line(federal.qsbsExcludedGainCents ?? 0) : 0;
   const muni = stateMuniInterestSummary(input, "OR", math);
+  const refund = stateRefundSubtraction(ownStateRefundCents(input, federal, "OR", math));
   const orAdditionsCents = sumSafeCents([ptetAddbackCents, qsbsAddbackCents, muni.outOfStateMuniInterestCents]);
-  const orSubtractionsCents = sumSafeCents([treasuryCents, ssSubtractionCents, obbbSubtractionCents]);
+  const orSubtractionsCents = sumSafeCents([treasuryCents, refund.cents, ssSubtractionCents, obbbSubtractionCents]);
   const orTotalIncomeCents = taxableAfter(sumSafeCents([federal.agiCents, orAdditionsCents]), orSubtractionsCents);
   const maximumFederalTaxSubtractionCents = orFederalTaxSubtractionCents(federal.agiCents, input.taxYear, input.filingStatus);
   const federalTaxSubtractionCents = Math.min(line(federal.federalIncomeTaxCents), maximumFederalTaxSubtractionCents);
@@ -271,6 +273,7 @@ function computeOrModule(input: TaxReturnInput, federal: StateFederalContext, ma
       ...(orLine8AdditionsCents > 0 ? [{ line: "8", label: orLine8Label, amountCents: orLine8AdditionsCents }] : []),
       ...(ptetAddbackCents > 0 ? [{ line: "PTET-ADD", label: "Oregon PTET add-back", amountCents: ptetAddbackCents }] : []),
       { line: "10", label: "Federal tax liability subtraction", amountCents: federalTaxSubtractionCents },
+      ...stateLines(refund.rows),
       { line: "13 (315)", label: "U.S. Treasury interest subtraction", amountCents: treasuryCents },
       ...(obbbSubtractionCents > 0
         ? [

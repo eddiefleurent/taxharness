@@ -16,8 +16,10 @@ import {
   resolveStateScheduleAComponents,
   stateFicaDeductionCents,
   stateItemizedDeductionCents,
+  stateLines,
 } from "../brackets.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
+import { everyStateRefundSubtraction } from "../own-state-refund.js";
 import { proratedDeductionApportionment } from "../part-year-methods.js";
 import type { StateModule } from "../types.js";
 
@@ -169,6 +171,7 @@ export const AL_STATE_MODULE: StateModule<"AL"> = {
       primaryIraExclusionCents,
       spouseIraExclusionCents,
     ]);
+    const refund = everyStateRefundSubtraction(federal, math);
     const agiCents = Math.max(
       0,
       sumSafeCents([
@@ -176,6 +179,7 @@ export const AL_STATE_MODULE: StateModule<"AL"> = {
         muni.outOfStateMuniInterestCents,
         nonConformityAddBacksCents,
         -treasuryCents,
+        -refund.cents,
         -ssSubtractionCents,
         -retirementExclusionCents,
         -overtimeExemptionCents,
@@ -258,6 +262,7 @@ export const AL_STATE_MODULE: StateModule<"AL"> = {
             ]
           : []),
         { line: "2", label: "US Treasury interest/dividends subtraction", amountCents: treasuryCents },
+        ...stateLines(refund.rows),
         ...(retirementExclusionCents > 0
           ? [
               {

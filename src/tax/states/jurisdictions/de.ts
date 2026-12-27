@@ -15,9 +15,11 @@ import {
   seniorCount,
   splitRefundableCredits,
   stateItemizedDeductionCents,
+  stateLines,
 } from "../brackets.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { exemptionCount, jointSpouseAgiPortionsCents, stateAgiCents, treasuryInterestCents } from "../northeast-helpers.js";
+import { ownStateRefundCents, stateRefundSubtraction } from "../own-state-refund.js";
 import { proratedDeductionApportionment } from "../part-year-methods.js";
 import type { StateFederalContext, StateModule } from "../types.js";
 
@@ -211,9 +213,15 @@ function computeDePensionExclusion(
 
 function calculateDe(input: TaxReturnInput, federal: StateFederalContext, math: LineMath) {
   const muni = stateMuniInterestSummary(input, "DE", math);
+  const refund = stateRefundSubtraction(ownStateRefundCents(input, federal, "DE", math));
   const baseAgiCents = Math.max(
     0,
-    sumSafeCents([stateAgiCents(federal, math), muni.outOfStateMuniInterestCents, -(federal.socialSecurityTaxableCents ?? 0)]),
+    sumSafeCents([
+      stateAgiCents(federal, math),
+      muni.outOfStateMuniInterestCents,
+      -(federal.socialSecurityTaxableCents ?? 0),
+      -refund.cents,
+    ]),
   );
   const pSenior = isPrimaryAtLeastAge(input, 65) ? 1 : 0;
   const sSenior = filerCount(input) === 2 && isSpouseAtLeastAge(input, 65) ? 1 : 0;
@@ -333,6 +341,7 @@ function calculateDe(input: TaxReturnInput, federal: StateFederalContext, math: 
           ]
         : []),
       { line: "1t", label: "U.S. Treasury interest subtraction", amountCents: treasuryInterestCents(federal, math) },
+      ...stateLines(refund.rows),
       { line: "20", label: itemizing ? "Delaware itemized deduction" : "Delaware standard deduction", amountCents: deductionCents },
       { line: "21", label: "Delaware taxable income", amountCents: taxableCents },
       { line: "27", label: "Personal credit", amountCents: appliedPersonalCreditCents },

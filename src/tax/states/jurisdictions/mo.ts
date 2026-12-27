@@ -14,10 +14,12 @@ import {
   isJointSpouseReturn,
   isQss,
   stateFicaDeductionCents,
+  stateLines,
   type TaxScheduleBand,
   taxSchedule,
 } from "../brackets.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
+import { everyStateRefundSubtraction } from "../own-state-refund.js";
 import { withRatioOfTaxApportionment } from "../part-year-methods.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import type { StateFederalContext, StateModule } from "../types.js";
@@ -241,16 +243,25 @@ function moModifiedAgiComponents(input: TaxReturnInput, federal: StateFederalCon
   const treasuryCents = federalTreasuryIncomeCents(federal, math);
   const ptetAddbackCents = ptetAddbackForStateCents(input, "MO", math);
   const muni = stateMuniInterestSummary(input, "MO", math);
+  const refund = everyStateRefundSubtraction(federal, math);
   const capGainDeductionCents = input.taxYear >= 2025 ? Math.max(0, federal.combinedCapitalGainLossCents) : 0;
   const moAgiBeforeSsCents = Math.max(
     0,
-    sumSafeCents([federal.agiCents, ptetAddbackCents, muni.outOfStateMuniInterestCents, -treasuryCents, -capGainDeductionCents]),
+    sumSafeCents([
+      federal.agiCents,
+      ptetAddbackCents,
+      muni.outOfStateMuniInterestCents,
+      -treasuryCents,
+      -refund.cents,
+      -capGainDeductionCents,
+    ]),
   );
   const { ssExemptionCents, warning: ssWarning } = moSocialSecurityExemption(input, federal, moAgiBeforeSsCents, math);
   const privatePensionCents = moPrivatePensionExemptionCents(input, federal, moAgiBeforeSsCents, math);
   const moAgiCents = Math.max(0, sumSafeCents([moAgiBeforeSsCents, -ssExemptionCents, -privatePensionCents]));
   return {
     treasuryCents,
+    refund,
     ptetAddbackCents,
     muni,
     capGainDeductionCents,
@@ -265,8 +276,17 @@ function moModifiedAgiComponents(input: TaxReturnInput, federal: StateFederalCon
 const MO_RESIDENT_MODULE: StateModule<"MO"> = {
   code: "MO",
   calculate: (input, federal, math) => {
-    const { treasuryCents, ptetAddbackCents, muni, capGainDeductionCents, moAgiBeforeSsCents, ssWarning, privatePensionCents, moAgiCents } =
-      moModifiedAgiComponents(input, federal, math);
+    const {
+      treasuryCents,
+      refund,
+      ptetAddbackCents,
+      muni,
+      capGainDeductionCents,
+      moAgiBeforeSsCents,
+      ssWarning,
+      privatePensionCents,
+      moAgiCents,
+    } = moModifiedAgiComponents(input, federal, math);
     const hohQssAdditionalExemptionCents = input.filingStatus === "hoh" || isQss(input) ? HOH_QSS_ADDITIONAL_EXEMPTION_CENTS : 0;
     const standardAmtCents = sumSafeCents([federalStandardDeductionCents(input, federal), hohQssAdditionalExemptionCents]);
     const moItemizedCents = sumSafeCents([moItemizedDeductionCents(input, federal, math), hohQssAdditionalExemptionCents]);
@@ -348,6 +368,7 @@ const MO_RESIDENT_MODULE: StateModule<"MO"> = {
             ]
           : []),
         { line: "2", label: "US Treasury interest/dividends subtraction", amountCents: treasuryCents },
+        ...stateLines(refund.rows),
         { line: "2b", label: "Missouri net capital gain deduction (HB 594)", amountCents: capGainDeductionCents },
         {
           line: "3",
@@ -373,5 +394,5 @@ const MO_RESIDENT_MODULE: StateModule<"MO"> = {
 export const MO_STATE_MODULE = withRatioOfTaxApportionment(
   MO_RESIDENT_MODULE,
   "Form MO-1040 (Form MO-NRI)",
-  (input, federal, math) => moModifiedAgiComponents(input, federal, math).moAgiCents,
+  (input, federal, math) => moModifiedAgiComponents(input, federal, math).moAgiBeforeSsCents,
 );

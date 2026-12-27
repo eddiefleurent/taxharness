@@ -179,13 +179,13 @@ export function mapGa500Fields(input: TaxReturnInputDraft, s: StateReturnResult,
           ? "D"
           : "A";
   const itemized = gaItemizes(parseExportInput(input), r.federal.deductionUsed === "itemized", r.federal.stateScheduleA);
-  const treasuryCents = treasuryObligationCentsOf(input);
+  const otherSubtractionsCents = sumSafeCents([treasuryObligationCentsOf(input), line(s, "REFUND-SUB")]);
   const ssCents = r.federal.socialSecurityTaxableCents ?? 0;
   const ptetExclCents = ptetExclusionCentsOf(s);
   const standardCents = filingLetter === "B" ? 2_400_000 : 1_200_000;
   const adjustmentsCents =
     itemized || s.taxableIncomeCents === 0
-      ? -sumSafeCents([treasuryCents, ssCents, ptetExclCents])
+      ? -sumSafeCents([otherSubtractionsCents, ssCents, ptetExclCents])
       : sumSafeCents([s.taxableIncomeCents, standardCents, exemptionCents, -agiCents]);
   const gaAgiCents = sumSafeCents([agiCents, adjustmentsCents]);
   const deductionCents = itemized ? Math.max(0, sumSafeCents([gaAgiCents, -s.taxableIncomeCents, -exemptionCents])) : standardCents;

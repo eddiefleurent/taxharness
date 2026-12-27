@@ -131,7 +131,7 @@ export function mapId40Fields(input: TaxReturnInputDraft, s: StateReturnResult, 
   const taxable = s.taxableIncomeCents;
   const qbi = r.federal.qbiDeductionCents;
   const ssCents = r.federal.socialSecurityTaxableCents ?? 0;
-  const treasuryCents = treasuryObligationCentsOf(input);
+  const otherSubtractionsCents = sumSafeCents([treasuryObligationCentsOf(input), lineOf(s, "REFUND-SUB")]);
   const taxBefore = lineOf(s, "4");
   const ctcApplied = lineOf(s, "4a");
   const grocery = lineOf(s, "4b");
@@ -147,10 +147,10 @@ export function mapId40Fields(input: TaxReturnInputDraft, s: StateReturnResult, 
   let standardDeduction: number;
   let subtractions10: number;
   if (taxable > 0) {
-    standardDeduction = Math.max(0, sumSafeCents([totalIncome, -taxable, -qbi, -ssCents, -treasuryCents]));
+    standardDeduction = Math.max(0, sumSafeCents([totalIncome, -taxable, -qbi, -ssCents, -otherSubtractionsCents]));
     subtractions10 = Math.max(0, sumSafeCents([totalIncome, -taxable, -qbi, -standardDeduction]));
   } else {
-    subtractions10 = sumSafeCents([ssCents, treasuryCents]);
+    subtractions10 = sumSafeCents([ssCents, otherSubtractionsCents]);
     standardDeduction = Math.max(0, sumSafeCents([totalIncome, -subtractions10, -qbi]));
   }
   const adjusted11 = Math.max(0, sumSafeCents([totalIncome, -subtractions10]));

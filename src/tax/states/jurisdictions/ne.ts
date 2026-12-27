@@ -14,9 +14,11 @@ import {
   resolveStateDeduction,
   seniorCount,
   splitRefundableCredits,
+  stateLines,
   taxSchedule,
 } from "../brackets.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
+import { everyStateRefundSubtraction } from "../own-state-refund.js";
 import { withRatioOfTaxApportionment } from "../part-year-methods.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import type { StateFederalContext, StateModule } from "../types.js";
@@ -81,11 +83,12 @@ function neModifiedAgiComponents(input: TaxReturnInput, federal: StateFederalCon
       : math.applyRationalRate(taxableSsCents, taxYear === 2022 ? 40n : 60n, 100n);
   const ptetAddbackCents = ptetAddbackForStateCents(input, "NE", math);
   const muni = stateMuniInterestSummary(input, "NE", math);
+  const refund = everyStateRefundSubtraction(federal, math);
   const neAgiCents = Math.max(
     0,
-    sumSafeCents([federal.agiCents, ptetAddbackCents, muni.outOfStateMuniInterestCents, -treasuryCents, -ssExemptionCents]),
+    sumSafeCents([federal.agiCents, ptetAddbackCents, muni.outOfStateMuniInterestCents, -treasuryCents, -ssExemptionCents, -refund.cents]),
   );
-  return { treasuryCents, ssExemptionCents, ptetAddbackCents, muni, neAgiCents };
+  return { treasuryCents, ssExemptionCents, refund, ptetAddbackCents, muni, neAgiCents };
 }
 
 const NE_RESIDENT_MODULE: StateModule<"NE"> = {
@@ -93,7 +96,7 @@ const NE_RESIDENT_MODULE: StateModule<"NE"> = {
   calculate: (input, federal, math) => {
     const { filingStatus, taxYear } = input;
     const status = filingStatus === "mfs" ? "single" : filingStatus;
-    const { treasuryCents, ssExemptionCents, ptetAddbackCents, muni } = neModifiedAgiComponents(input, federal, math);
+    const { treasuryCents, ssExemptionCents, refund, ptetAddbackCents, muni } = neModifiedAgiComponents(input, federal, math);
     const seniorAddlStatus = filingStatus === "mfs" ? "mfj" : status;
     const blindAddlCount = (input.primaryBlind === true ? 1 : 0) + (isJointSpouseReturn(input) && input.spouseBlind === true ? 1 : 0);
     const standardDeductionCents = sumSafeCents([
@@ -122,6 +125,7 @@ const NE_RESIDENT_MODULE: StateModule<"NE"> = {
         muni.outOfStateMuniInterestCents,
         -treasuryCents,
         -ssExemptionCents,
+        -refund.cents,
         -deductionCents,
       ]),
     );
@@ -180,6 +184,7 @@ const NE_RESIDENT_MODULE: StateModule<"NE"> = {
             ]
           : []),
         { line: "2", label: "US Treasury interest/dividends subtraction", amountCents: treasuryCents },
+        ...stateLines(refund.rows),
         { line: "3", label: usedItemized ? "Nebraska itemized deductions" : "Nebraska standard deduction", amountCents: deductionCents },
         { line: "6", label: "Nebraska taxable income", amountCents: taxableIncomeCents },
         { line: "7", label: "Nebraska income tax before credit", amountCents: bracketTaxCents },

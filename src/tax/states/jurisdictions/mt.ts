@@ -19,6 +19,7 @@ import {
   stateLines,
 } from "../brackets.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
+import { everyStateRefundSubtraction } from "../own-state-refund.js";
 import { GENERIC_PAYMENT_LINES, outOfStateLossWarning, partYearCreditWarning, ratioOfTaxApportionment } from "../part-year-methods.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import type { StateFederalContext, StateModule, StateModuleOutput, StateReturnLine, StateReturnResult } from "../types.js";
@@ -145,10 +146,18 @@ function computeMtForm2(input: TaxReturnInput, federal: StateFederalContext, mat
   const saltAddBackAfterFloorCents = input.taxYear >= 2025 ? saltAddBackCents : 0;
   const ptetAddbackCents = ptetAddbackForStateCents(input, "MT", math);
   const muni = stateMuniInterestSummary(input, "MT", math);
+  const refund = everyStateRefundSubtraction(params.federalTaxableIncomeBase ? {} : federal, math);
   const baseCents = sumSafeCents([
     Math.max(
       0,
-      sumSafeCents([startingBaseCents, saltAddBackBeforeFloorCents, ptetAddbackCents, muni.outOfStateMuniInterestCents, -treasuryCents]),
+      sumSafeCents([
+        startingBaseCents,
+        saltAddBackBeforeFloorCents,
+        ptetAddbackCents,
+        muni.outOfStateMuniInterestCents,
+        -treasuryCents,
+        -refund.cents,
+      ]),
     ),
     saltAddBackAfterFloorCents,
   ]);
@@ -233,6 +242,7 @@ function computeMtForm2(input: TaxReturnInput, federal: StateFederalContext, mat
         amountCents: startingBaseCents,
       },
       { line: "2", label: "U.S. Treasury interest subtraction", amountCents: treasuryCents },
+      ...stateLines(refund.rows),
       ...(ptetAddbackCents > 0 ? [{ line: "PTET-ADD", label: "Montana PTET add-back", amountCents: ptetAddbackCents }] : []),
       ...(muni.outOfStateMuniInterestCents > 0
         ? [

@@ -20,6 +20,7 @@ import {
 } from "../brackets.js";
 import { excludedDependentCareBenefitsCents } from "../dependent-care-benefits.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
+import { everyStateRefundSubtraction } from "../own-state-refund.js";
 import { provisional2026WarningsIf } from "../provisional-params.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import type { PostOstcAdjustmentParams, PostOstcAdjustmentResult, StateModule } from "../types.js";
@@ -140,22 +141,21 @@ export const ID_STATE_MODULE: StateModule<"ID"> = {
         : 0;
     const mandatoryItemized = input.filingStatus === "mfs" && input.spouseItemizes === true;
     const idDeductionCents = mandatoryItemized ? idItemizedCents : Math.max(federalStandardCents, idItemizedCents);
+    const refund = everyStateRefundSubtraction(federal, math);
+    const incomeSubtractionsCents = sumSafeCents([
+      refund.cents,
+      federalObligationCents(input, federal.usTreasuryDividendCents, math),
+      federal.socialSecurityTaxableCents ?? 0,
+      careDeductionCents,
+    ]);
     const subtraction = math.line(
-      sumSafeCents([
-        federalObligationCents(input, federal.usTreasuryDividendCents, math),
-        federal.socialSecurityTaxableCents ?? 0,
-        idDeductionCents,
-        federal.qbiDeductionCents,
-        careDeductionCents,
-        obbbSubtractionCents,
-      ]),
+      sumSafeCents([incomeSubtractionsCents, idDeductionCents, federal.qbiDeductionCents, obbbSubtractionCents]),
     );
     const ptetAddbackCents = ptetAddbackForStateCents(input, "ID", math);
     const muni = stateMuniInterestSummary(input, "ID", math);
-    const taxableIncomeCents = taxableAfter(
-      sumSafeCents([federal.agiCents, ptetAddbackCents, muni.outOfStateMuniInterestCents]),
-      subtraction,
-    );
+    const idIncomeCents = sumSafeCents([federal.agiCents, ptetAddbackCents, muni.outOfStateMuniInterestCents]);
+    const taxableIncomeCents = taxableAfter(idIncomeCents, subtraction);
+    const adjustedIncomeCents = taxableAfter(idIncomeCents, math.line(incomeSubtractionsCents));
     const schedule = ID_SCHEDULES[input.taxYear];
     const jointBracket = input.filingStatus === "mfj" || input.filingStatus === "hoh";
     const taxBeforeCreditsCents = computeProgressiveTaxCents(
@@ -178,6 +178,12 @@ export const ID_STATE_MODULE: StateModule<"ID"> = {
       taxBeforeGroceryCents,
       groceryCreditCents,
     );
+    const additionRows = [
+      ...(ptetAddbackCents > 0 ? [["PTET-ADD", "Idaho PTET federal deduction add-back", ptetAddbackCents] as const] : []),
+      ...(muni.outOfStateMuniInterestCents > 0
+        ? [["MUNI-ADD", "Idaho taxable out-of-state municipal bond interest", muni.outOfStateMuniInterestCents] as const]
+        : []),
+    ];
     const resident = buildCalculatedStateResult(input, math, {
       code: "ID",
       formName: "Form 40",
@@ -194,10 +200,8 @@ export const ID_STATE_MODULE: StateModule<"ID"> = {
       lines: [
         ...stateLines([
           ["1", "Federal AGI", federal.agiCents],
-          ...(ptetAddbackCents > 0 ? [["PTET-ADD", "Idaho PTET federal deduction add-back", ptetAddbackCents] as const] : []),
-          ...(muni.outOfStateMuniInterestCents > 0
-            ? [["MUNI-ADD", "Idaho taxable out-of-state municipal bond interest", muni.outOfStateMuniInterestCents] as const]
-            : []),
+          ...additionRows,
+          ...refund.rows,
           ["2", "Idaho deduction, QBI and U.S. obligation subtraction", subtraction],
           ["3", "Idaho taxable income", taxableIncomeCents],
           ["4", "Idaho income tax before credits", taxBeforeCreditsCents],
@@ -212,7 +216,7 @@ export const ID_STATE_MODULE: StateModule<"ID"> = {
     return {
       ...resident,
       apportionment: {
-        worldwideIncomeCents: () => sumSafeCents([federal.agiCents, ptetAddbackCents]),
+        worldwideIncomeCents: () => adjustedIncomeCents,
         ratioScale: 10_000n,
         calculate(entry, ratio) {
           const prorate = (amount: number) => math.applyRationalRate(amount, ratio.num, ratio.den);
@@ -255,6 +259,8 @@ export const ID_STATE_MODULE: StateModule<"ID"> = {
             ...(ctcWarnings.length > 0 && { warnings: ctcWarnings }),
             lines: stateLines([
               ["1", "Federal AGI", federal.agiCents],
+              ...additionRows,
+              ["31A", "Idaho total adjusted income from all sources", adjustedIncomeCents],
               ["2", "Idaho taxable income (apportioned)", apportionedTaxableCents],
               ["3", "Idaho income tax before credits", apportionedTaxBeforeCreditsCents],
               ["4a", "Idaho child tax credit", Math.min(apportionedTaxBeforeCreditsCents, apportionedCtcCents)],

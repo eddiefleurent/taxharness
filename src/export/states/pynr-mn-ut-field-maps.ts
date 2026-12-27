@@ -111,6 +111,7 @@ export function mapUtTc40FieldsPyNr(
   const put = (field: string, cents: number): void => {
     text[field] = w(cents);
   };
+  put(F.stateRefund, r.federal.taxableStateTaxRefundCents ?? 0);
   put(F.taxableIncome, baseTaxable);
   put(F.tax, grossTax);
   put(F.phaseoutIncome, phaseoutIncome);

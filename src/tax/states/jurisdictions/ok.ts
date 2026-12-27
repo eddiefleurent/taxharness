@@ -20,9 +20,11 @@ import {
   seniorCount,
   splitRefundableCredits,
   stateItemizedDeductionCents,
+  stateLines,
   taxableAfter,
 } from "../brackets.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
+import { everyStateRefundSubtraction } from "../own-state-refund.js";
 import { withRatioOfTaxApportionment } from "../part-year-methods.js";
 import { ptetExclusionForStateCents } from "../ptet-settlement.js";
 import type { StateFederalContext, StateModule } from "../types.js";
@@ -168,17 +170,18 @@ function okModifiedAgiComponents(input: TaxReturnInput, federal: StateFederalCon
   const pensionSubtractionCents = sumSafeCents([Math.min(d(10_000), primaryRetirementCents), Math.min(d(10_000), spouseRetirementCents)]);
   const ptetExclusionCents = ptetExclusionForStateCents(input, "OK", math);
   const muni = stateMuniInterestSummary(input, "OK", math);
+  const refund = everyStateRefundSubtraction(federal, math);
   const okAgiCents = taxableAfter(
     sumSafeCents([federal.agiCents, muni.outOfStateMuniInterestCents]),
-    sumSafeCents([treasuryCents, ssSubtractionCents, pensionSubtractionCents, ptetExclusionCents]),
+    sumSafeCents([treasuryCents, refund.cents, ssSubtractionCents, pensionSubtractionCents, ptetExclusionCents]),
   );
-  return { treasuryCents, ssSubtractionCents, jointSpouse, pensionSubtractionCents, ptetExclusionCents, muni, okAgiCents };
+  return { treasuryCents, refund, ssSubtractionCents, jointSpouse, pensionSubtractionCents, ptetExclusionCents, muni, okAgiCents };
 }
 
 const OK_RESIDENT_MODULE: StateModule<"OK"> = {
   code: "OK",
   calculate: (input, federal, math) => {
-    const { treasuryCents, ssSubtractionCents, jointSpouse, pensionSubtractionCents, ptetExclusionCents, muni, okAgiCents } =
+    const { treasuryCents, refund, ssSubtractionCents, jointSpouse, pensionSubtractionCents, ptetExclusionCents, muni, okAgiCents } =
       okModifiedAgiComponents(input, federal, math);
     const standardDeductionCents = STANDARD_DEDUCTION_CENTS[input.filingStatus];
     const usedItemized =
@@ -198,6 +201,7 @@ const OK_RESIDENT_MODULE: StateModule<"OK"> = {
         federal.agiCents,
         muni.outOfStateMuniInterestCents,
         -treasuryCents,
+        -refund.cents,
         -ssSubtractionCents,
         -pensionSubtractionCents,
         -ptetExclusionCents,
@@ -272,6 +276,7 @@ const OK_RESIDENT_MODULE: StateModule<"OK"> = {
           ? [{ line: "PTET-EXCL", label: "Oklahoma PTET pass-through income exclusion", amountCents: ptetExclusionCents }]
           : []),
         { line: "2", label: "US Treasury interest/dividends subtraction", amountCents: treasuryCents },
+        ...stateLines(refund.rows),
         ...(ssSubtractionCents > 0 ? [{ line: "2b", label: "Social Security benefits subtraction", amountCents: ssSubtractionCents }] : []),
         ...(pensionSubtractionCents > 0
           ? [{ line: "2c", label: "Oklahoma retirement benefits exclusion (Schedule 511-A)", amountCents: pensionSubtractionCents }]

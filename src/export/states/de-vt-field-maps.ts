@@ -134,6 +134,7 @@ export function mapDePitResFields(input: TaxReturnInputDraft, s: StateReturnResu
   const deAgi = lineOf(s, "1");
   const treasury = lineOf(s, "1t");
   const ssCents = r.federal.socialSecurityTaxableCents ?? 0;
+  const refund = lineOf(s, "REFUND-SUB");
   const deduction = lineOf(s, "20");
   const itemizing = (s.lines.find((row) => row.line === "20")?.label ?? "").includes("itemized");
   const appliedPersonalCredit = lineOf(s, "27");
@@ -147,7 +148,7 @@ export function mapDePitResFields(input: TaxReturnInputDraft, s: StateReturnResu
   const grossTax = sumSafeCents([s.totalTaxCents, appliedPersonalCredit, cdccApplied, eitcApplied, ostc]);
   const totalNonrefundable = sumSafeCents([appliedPersonalCredit, ostc, cdccApplied]);
   const balance33 = sumSafeCents([grossTax, -totalNonrefundable]);
-  const pensionPlug = Math.max(0, sumSafeCents([fedAgi, -treasury, -ssCents, -deAgi]));
+  const pensionPlug = Math.max(0, sumSafeCents([fedAgi, -treasury, -ssCents, -refund, -deAgi]));
   const seniors65 = (isPrimaryAtLeastAge(input, 65) ? 1 : 0) + (joint && isSpouseAtLeastAge(input, 65) ? 1 : 0);
   const standardBase = joint ? 650_000 : 325_000;
   const additionalStandard = itemizing ? 0 : sumSafeCents([deduction, -standardBase]);
@@ -185,10 +186,10 @@ export function mapDePitResFields(input: TaxReturnInputDraft, s: StateReturnResu
     [F.totalAdditions, fedAgi],
     [F.treasuryInterest, treasury],
     [F.pensionExclusions, pensionPlug],
-    [F.otherSubtractions, 0],
+    [F.otherSubtractions, refund],
     [F.socialSecurityExclusion, ssCents],
     [F.section529, 0],
-    [F.totalSubtractions, sumSafeCents([treasury, pensionPlug, ssCents])],
+    [F.totalSubtractions, sumSafeCents([treasury, pensionPlug, refund, ssCents])],
     [F.afterSubtractions, deAgi],
     [F.age60Exclusion, 0],
     [F.delawareAgi, deAgi],

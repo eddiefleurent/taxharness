@@ -9,9 +9,11 @@ import {
   resolveStateScheduleAComponents,
   seniorCount,
   splitRefundableCredits,
+  stateLines,
 } from "../brackets.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { dependentCount, exemptionCount, filerCount, stateAgiCents, steppedCents, treasuryInterestCents } from "../northeast-helpers.js";
+import { everyStateRefundSubtraction } from "../own-state-refund.js";
 import { ratioOfTaxApportionment } from "../part-year-methods.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import type { StateFederalContext, StateModule } from "../types.js";
@@ -54,8 +56,12 @@ function calculateVt(input: TaxReturnInput, federal: StateFederalContext, math: 
   const remainingCents = Math.min(d(10_000), Math.max(0, sumSafeCents([upperCents, -federal.agiCents])));
   const ssCents = math.applyRationalRate(federal.socialSecurityTaxableCents ?? 0, BigInt(remainingCents), BigInt(d(10_000)));
   const muni = stateMuniInterestSummary(input, "VT", math);
+  const refund = everyStateRefundSubtraction(federal, math);
   const ptetAddbackCents = ptetAddbackForStateCents(input, "VT", math);
-  const agiCents = Math.max(0, sumSafeCents([stateAgiCents(federal, math), ptetAddbackCents, muni.outOfStateMuniInterestCents, -ssCents]));
+  const agiCents = Math.max(
+    0,
+    sumSafeCents([stateAgiCents(federal, math), ptetAddbackCents, muni.outOfStateMuniInterestCents, -ssCents, -refund.cents]),
+  );
   const blindCount = Number(input.primaryBlind === true) + Number(filerCount(input) === 2 && input.spouseBlind === true);
   const deductionCents = sumSafeCents([
     VT_STANDARD[input.taxYear][input.filingStatus],
@@ -160,6 +166,7 @@ function calculateVt(input: TaxReturnInput, federal: StateFederalContext, math: 
         ? [{ line: "PTET-OOS-ADD", label: "Vermont out-of-state PTET federal deduction add-back", amountCents: ptetAddbackCents }]
         : []),
       { line: "1t", label: "U.S. Treasury interest subtraction", amountCents: treasuryInterestCents(federal, math) },
+      ...stateLines(refund.rows),
       { line: "4", label: "Vermont standard deduction", amountCents: deductionCents },
       { line: "5", label: "Vermont personal exemption", amountCents: exemptionCents },
       { line: "6", label: "Vermont capital gain exclusion", amountCents: ltcgExclusionCents },

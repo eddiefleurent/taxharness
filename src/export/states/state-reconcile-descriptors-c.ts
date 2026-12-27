@@ -16,6 +16,7 @@ import {
   laIt540bSourceAndDeduction,
   moPyNrIntermediateLines,
   ok511NrDeductionLines,
+  pynrAllSourcesIncomeCents,
 } from "./pynr-midwest-south-lines.js";
 import { mtPyNrLines, nePyNrLines } from "./pynr-mountain-east-lines.js";
 import { MT_FORM2_SCH2_FIELDS, NE_1040N_SCH3_FIELDS } from "./pynr-mt-ne-field-maps.js";
@@ -191,7 +192,7 @@ export const MT_FORM2_PYNR_CHECKBOXES: readonly StateCheckboxReconcileCheck[] = 
 export const STATE_RECONCILE_DESCRIPTORS_C = {
   mo_nri: {
     fields: [
-      { field: MO_NRI_FIELDS.totalAgiY, expectedCents: (_i, _s, r) => r.federal.agiCents },
+      { field: MO_NRI_FIELDS.totalAgiY, expectedCents: (_i, s, r) => pynrAllSourcesIncomeCents(s, r) },
       {
         field: MO_NRI_FIELDS.moIncomeY,
         expectedCents: (_i, s, r, res) =>
@@ -282,7 +283,7 @@ export const STATE_RECONCILE_DESCRIPTORS_C = {
   ks_s_partb: {
     fields: [
       { field: KS_S_PARTB_FIELDS.b1FedTotal, expectedCents: (_i, _s, r) => r.federal.agiCents },
-      { field: KS_S_PARTB_FIELDS.b22KsAgi, expectedCents: (_i, _s, r) => r.federal.agiCents },
+      { field: KS_S_PARTB_FIELDS.b22KsAgi, expectedCents: (_i, s, r) => pynrAllSourcesIncomeCents(s, r) },
     ],
   },
   id_43: std({

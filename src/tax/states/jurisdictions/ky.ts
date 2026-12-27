@@ -17,6 +17,7 @@ import {
   taxableAfter,
 } from "../brackets.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
+import { everyStateRefundSubtraction } from "../own-state-refund.js";
 import { GENERIC_PAYMENT_LINES, partYearCreditWarning, type StateApportionment, sourcedIncomeCents } from "../part-year-methods.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import type { StateFederalContext, StateModule, StatutoryStateApportionment } from "../types.js";
@@ -110,6 +111,7 @@ function kyTaxAfterCredits(grossTaxCents: number, credits: KyCredits, math: Line
 }
 
 function kyForm740Np(
+  federalAgiCents: number,
   kyAgiCents: number,
   deductionCents: number,
   rate: number,
@@ -119,7 +121,7 @@ function kyForm740Np(
   prorateDeduction = false,
 ): StateApportionment {
   return {
-    worldwideIncomeCents: () => kyAgiCents,
+    worldwideIncomeCents: () => federalAgiCents,
     calculate(entry, ratio): StatutoryStateApportionment {
       const prorate = (cents: number) => math.applyRationalRate(cents, ratio.num, ratio.den);
       const sourcedCents = sourcedIncomeCents(entry, kyAgiCents, prorate, math);
@@ -179,9 +181,10 @@ export const KY_STATE_MODULE: StateModule<"KY"> = {
     const singleDeductionCents = KY_DEDUCTION[input.taxYear];
     const ptetAddbackCents = ptetAddbackForStateCents(input, "KY", math);
     const muni = stateMuniInterestSummary(input, "KY", math);
+    const refund = everyStateRefundSubtraction(federal, math);
     const kyAgiCents = taxableAfter(
       sumSafeCents([federal.agiCents, ptetAddbackCents, muni.outOfStateMuniInterestCents]),
-      math.line(sumSafeCents([treasuryCents, ssSubtractionCents, pensionExclusionCents])),
+      math.line(sumSafeCents([treasuryCents, refund.cents, ssSubtractionCents, pensionExclusionCents])),
     );
     let standardDeductionCents = singleDeductionCents;
     if (filerCount(input) === 2) {
@@ -197,7 +200,7 @@ export const KY_STATE_MODULE: StateModule<"KY"> = {
     }
     const itemizedDeductionCents = kyItemizedDeductionCents(input, federal, math);
     const { deductionCents, usedItemized: useItemizedCents } = resolveStateDeduction(input, standardDeductionCents, itemizedDeductionCents);
-    const subtraction = math.line(sumSafeCents([treasuryCents, ssSubtractionCents, pensionExclusionCents, deductionCents]));
+    const subtraction = math.line(sumSafeCents([treasuryCents, refund.cents, ssSubtractionCents, pensionExclusionCents, deductionCents]));
     const taxableIncomeCents = taxableAfter(
       sumSafeCents([federal.agiCents, ptetAddbackCents, muni.outOfStateMuniInterestCents]),
       subtraction,
@@ -270,6 +273,7 @@ export const KY_STATE_MODULE: StateModule<"KY"> = {
             : "Standard deduction, pension exclusion, Social Security and U.S. obligation subtraction",
           subtraction,
         ],
+        ...refund.rows,
         ["3", "Kentucky taxable income", taxableIncomeCents],
         ["4", `Kentucky income tax (${(rate / 10_000).toFixed(2)}%)`, totalTaxCents],
         ...(appliedCdccCents > 0 ? [["24", "Kentucky child and dependent care credit (20%)", appliedCdccCents] as const] : []),
@@ -279,7 +283,8 @@ export const KY_STATE_MODULE: StateModule<"KY"> = {
       ...resident,
       otherStateIncomeTaxCents: (incomeCents) =>
         sumSafeCents([grossTaxCents, -computeFlatTaxCents(taxableAfter(taxableIncomeCents, incomeCents), rate, input.roundingMode)]),
-      apportionment: kyForm740Np(kyAgiCents, deductionCents, rate, credits, input, math, useItemizedCents),
+      ostcIncomeBaseCents: math.line(kyAgiCents),
+      apportionment: kyForm740Np(federal.agiCents, kyAgiCents, deductionCents, rate, credits, input, math, useItemizedCents),
     };
   },
 };
