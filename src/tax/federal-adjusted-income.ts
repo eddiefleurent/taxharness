@@ -107,9 +107,8 @@ export function calculateFederalAdjustedIncome(
       : undefined;
   const studentLoanInput =
     mergedStudentLoanInput && studentLoanClaimable ? { ...mergedStudentLoanInput, disqualified: true } : mergedStudentLoanInput;
-  const schedEDep = applyScheduleEDepreciation(input, sources.form4562, necMisc.miscRentsCents);
-  const { passiveInput, additionalRentalCents } = schedEDep;
-  warnings.push(...schedEDep.warnings, ...missingDepreciationWarnings(passiveInput));
+  const { passiveInput, additionalRentalCents, ...schedE } = applyScheduleEDepreciation(input, sources.form4562, necMisc.miscRentsCents);
+  warnings.push(...schedE.warnings, ...missingDepreciationWarnings(passiveInput));
   warnings.push(...evaluateRentalSafeHarbors(passiveInput.scheduleEProperties, math));
   const evaluateCycle = (
     primaryIraForQcd: number,
