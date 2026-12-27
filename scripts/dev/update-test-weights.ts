@@ -1,8 +1,11 @@
 import { readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { allTestFiles } from "../../vitest-projects.js";
 import measured from "../verify/test-weights.json" with { type: "json" };
 
-const WEIGHTS_PATH = new URL("../verify/test-weights.json", import.meta.url);
+const ROOT = fileURLToPath(new URL("../..", import.meta.url));
+const WEIGHTS_PATH = path.join(ROOT, "scripts/verify/test-weights.json");
 
 export function mergeTestTimes(
   log: string,
@@ -19,7 +22,7 @@ export function mergeTestTimes(
 }
 
 if (import.meta.main) {
-  const { seconds, read } = mergeTestTimes(readFileSync(0, "utf8"), measured.seconds, allTestFiles());
+  const { seconds, read } = mergeTestTimes(readFileSync(0, "utf8"), measured.seconds, allTestFiles(ROOT));
   if (read === 0) throw new Error("no [test-time] lines on standard input; pass the logs of main's unit test jobs");
   writeFileSync(WEIGHTS_PATH, `${JSON.stringify({ seconds }, null, 2)}\n`);
   console.log(`Updated ${read} test times`);
