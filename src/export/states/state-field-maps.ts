@@ -84,6 +84,7 @@ export const CA_540NR_FIELDS = {
   line59CreditName: "540NR_form_3004",
   line59CreditCode: "540NR_form_3005",
   line59CreditAmount: "540NR_form_3006",
+  rentersCredit: "540NR_form_3008",
   totalCredits: "540NR_form_3009",
   taxAfterCredits: "540NR_form_3010",
   totalTax: "540NR_form_3014",
@@ -178,7 +179,8 @@ export function mapCa540NrFields(
   const ostcCents = otherStateCreditCentsOf(s);
   const ptetCreditCents = ptetCreditAppliedCentsOf(s);
   const cdccCents = stateLineCents(s, "41") ?? 0;
-  const totalCreditsCents = sumSafeCents([cdccCents, ostcCents, ptetCreditCents]);
+  const rentersCreditCents = stateLineCents(s, "61") ?? 0;
+  const totalCreditsCents = sumSafeCents([cdccCents, ostcCents, ptetCreditCents, rentersCreditCents]);
   const amtCents = stateLineCents(s, "NR AMT") ?? 0;
   const bhstCents = stateLineCents(s, "72") ?? 0;
   const earlyCents = stateLineCents(s, "NR EARLY") ?? 0;
@@ -189,6 +191,7 @@ export function mapCa540NrFields(
       : ([F.line58CreditName, F.line58CreditCode, F.line58CreditAmount] as const);
   const creditPairs: Array<readonly [string, string]> = [
     ...(cdccCents > 0 ? ([[F.cdccCredit, wholeDollarDigits(cdccCents)]] as const) : []),
+    ...(rentersCreditCents > 0 ? ([[F.rentersCredit, wholeDollarDigits(rentersCreditCents)]] as const) : []),
     ...(ostcCents > 0
       ? ([
           [F.line58CreditName, "Other State Tax"],

@@ -66,6 +66,7 @@ export const STATE_WARNING_READINESS_POLICY = {
       "Confirm loan origination dates and acquisition vs. home-equity balances under California Schedule CA (540) Part II line 8 instructions before filing.",
   },
   CA_PRIOR_YEAR_AMT_CREDIT_NOT_MODELED: ADVISORY,
+  CA_RENTERS_CREDIT_2026_AMOUNT_REVIEW: ADVISORY,
   CT_EITC_FULL_YEAR_ONLY: ADVISORY,
   CT_PART_YEAR_PROP_TAX_NOT_MODELED: ADVISORY,
   CT_PRIOR_YEAR_AMT_CREDIT_NOT_MODELED: ADVISORY,
