@@ -181,6 +181,10 @@ STATE_PART_YEAR_METHODS_ANCHORS: dict[str, list[str]] = {
         "const absorbedRefundableCreditsCents =\n"
         "        resolvedResident.absorbedRefundableCreditsCents !== undefined ? prorate(resolvedResident.absorbedRefundableCreditsCents) : 0;",
         "const refundableCreditsCents = prorate(state.refundableCreditsCents ?? 0);",
+        "...(code === \"KS\"\n"
+        "            ? state.lines.filter((row) => row.line === \"4n\")"
+        ".map((row) => [row.line, row.label, row.amountCents] as const)\n"
+        "            : []),",
         "const deductionCents = sumSafeCents([",
         "plan.unproratedDeductionCents ?? 0,",
         "math.applyRationalRate(plan.deductionCents, share.num, share.den),",

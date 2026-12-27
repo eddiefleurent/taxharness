@@ -2,7 +2,8 @@
 
 Anchored on `src/tax/states/part-year-methods.ts`:
 - `settleCredits`: refundable-credit conservation, tax-reduction conservation, mutual exclusivity, caps, warning gating
-- `ratioOfTaxApportionment`: full-year identity, zero-ratio identity, post-credit dominance, out-of-state loss override
+- `ratioOfTaxApportionment`: full-year identity, zero-ratio identity, post-credit dominance, out-of-state loss override,
+  Kansas newborn exemption line (4n) carried unprorated and only for Kansas
 - `proratedDeductionApportionment`: taxable non-negativity and end-to-end credit settlement invariants
 """
 
@@ -75,6 +76,8 @@ def _ratio_of_tax_concrete(
     source,
     worldwide,
     has_on_source,
+    is_kansas,
+    newborn_line,
     mode: str,
     mutant: str | None = None,
 ):
@@ -90,6 +93,10 @@ def _ratio_of_tax_concrete(
     absorbed = _prorate_concrete(res_absorbed_ref, eff_num, eff_den, mode)
     refundable = _prorate_concrete(res_ref_excess, eff_num, eff_den, mode)
     taxable = _prorate_concrete(res_taxable, eff_num, eff_den, mode)
+    carried = _prorate_concrete(newborn_line, eff_num, eff_den, mode) if mutant == "prorate_newborn_line" else newborn_line
+    if mutant == "drop_newborn_line":
+        carried = IntVal(0)
+    newborn = carried if mutant == "newborn_line_any_state" else If(is_kansas == 1, carried, IntVal(0))
     return dict(
         taxableIncomeCents=taxable,
         totalTaxCents=total_tax,
@@ -97,6 +104,7 @@ def _ratio_of_tax_concrete(
         absorbedRefundableCreditsCents=absorbed,
         refundableCreditsCents=refundable,
         outOfStateLossWarning=If(out_of_state_loss, IntVal(1), IntVal(0)),
+        newbornLineCents=newborn,
     )
 
 
@@ -242,6 +250,8 @@ def _expected_row(vec: dict, mutant: str | None = None) -> dict[str, int]:
             IntVal(vec["source"]),
             IntVal(vec["worldwide"]),
             IntVal(1 if vec["hasOnSource"] else 0),
+            IntVal(1 if vec["code"] == "KS" else 0),
+            IntVal(vec["newbornLine"]),
             vec["mode"],
             mutant=mutant,
         )
@@ -289,6 +299,14 @@ def replay_state_part_year_methods() -> None:
         dict(kind="ratio", label="ratio_out_of_state_loss", resTaxable=12_000_000, resTotalTax=600_000, resOstcBase=600_000, resPostCredit=0, resAbsorbedRef=0, resRefExcess=0, num=1, den=2, source=12_000_000, worldwide=8_000_000, hasOnSource=True),
         dict(kind="ratio", label="ratio_zero", resTaxable=5_000_000, resTotalTax=250_000, resOstcBase=250_000, resPostCredit=15_000, resAbsorbedRef=0, resRefExcess=10_000, num=0, den=1, source=0, worldwide=5_000_000, hasOnSource=False),
     )
+    kansas = dict(kind="ratio", code="KS", resTaxable=3_259_500, resTotalTax=173_100, resOstcBase=173_100, resPostCredit=0, resAbsorbedRef=0, resRefExcess=0, worldwide=5_000_000)
+    newborn_scenarios = (
+        dict(kansas, label="ks_newborn_half", newbornLine=232_000, num=1, den=2, source=2_500_000, hasOnSource=False),
+        dict(kansas, label="ks_newborn_zero_ratio", newbornLine=464_000, num=0, den=1, source=0, hasOnSource=False),
+        dict(kansas, label="ks_newborn_on_source", newbornLine=232_000, num=1, den=2, source=6_000_000, hasOnSource=True),
+        dict(kansas, label="ks_no_newborn", newbornLine=0, num=1, den=2, source=2_500_000, hasOnSource=False),
+        dict(kansas, label="other_state_4n_not_carried", code="CA", newbornLine=232_000, num=1, den=2, source=2_500_000, hasOnSource=False),
+    )
     prorated_scenarios = (
         dict(kind="prorated", label="prorated_credit_absorb", totalIncome=10_000_000, sourceIncome=4_500_000, hasExplicitSource=True, deduction=1_500_000, unproratedDeduction=50_000, rateMillionths=50_000, nonrefOrig=100_000, refOrig=120_000, num=45, den=100),
         dict(kind="prorated", label="prorated_refundable_excess", totalIncome=4_000_000, sourceIncome=0, hasExplicitSource=False, deduction=1_200_000, unproratedDeduction=0, rateMillionths=40_000, nonrefOrig=400_000, refOrig=250_000, num=1, den=2),
@@ -298,11 +316,19 @@ def replay_state_part_year_methods() -> None:
     vectors = [
         dict(mode=mode, **sc)
         for mode in ROUNDING_MODES
-        for sc in (*ratio_scenarios, *prorated_scenarios)
+        for sc in (*(dict(sc, code="CA", newbornLine=0) for sc in ratio_scenarios), *newborn_scenarios, *prorated_scenarios)
     ]
     rows = [dict(vector=v, expected=_expected_row(v)) for v in vectors]
 
-    for mutant in ("uncapped_nonrefundable", "drop_absorbed_refundable", "skip_post_credit_subtraction", "income_ratio_credits"):
+    for mutant in (
+        "uncapped_nonrefundable",
+        "drop_absorbed_refundable",
+        "skip_post_credit_subtraction",
+        "income_ratio_credits",
+        "prorate_newborn_line",
+        "drop_newborn_line",
+        "newborn_line_any_state",
+    ):
         if not any(_expected_row(v, mutant) != row["expected"] for v, row in zip(vectors, rows, strict=True)):
             raise CheckError(3, f"State part-year methods replay does not distinguish {mutant} mutant")
 
