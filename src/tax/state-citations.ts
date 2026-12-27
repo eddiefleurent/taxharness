@@ -36,7 +36,7 @@ export const STATE_TAX_STATUTES: Record<FilingStateCode, StateTaxStatute> = {
   MT: { statute: "Mont. Code Ann. § 15-30-2103", ostcStatute: "Mont. Code Ann. § 15-30-2302" },
   NC: { statute: "N.C.G.S. § 105-153.7", ostcStatute: "N.C.G.S. § 105-153.9" },
   ND: { statute: "N.D.C.C. § 57-38-30.3", ostcStatute: "N.D.C.C. § 57-38-30.3(4)" },
-  NE: { statute: "Neb. Rev. Stat. § 77-2715.03", ostcStatute: "Neb. Rev. Stat. § 77-2730" },
+  NE: { statute: "Neb. Rev. Stat. § 77-2715(1), § 77-2715.03", ostcStatute: "Neb. Rev. Stat. § 77-2730" },
   NH: { statute: "N.H. RSA ch. 77 (repealed after 2024; no broad personal income tax)" },
   NJ: { statute: "N.J.S.A. § 54A:2-1", ostcStatute: "N.J.S.A. § 54A:4-1" },
   NM: { statute: "N.M. Stat. Ann. § 7-2-7", ostcStatute: "N.M. Stat. Ann. § 7-2-13" },

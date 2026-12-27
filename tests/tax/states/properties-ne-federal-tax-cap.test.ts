@@ -3,6 +3,7 @@ import { mapNe1040nFields, NE_1040N_FIELDS } from "../../../src/export/states/ne
 import { d } from "../../../src/tax/core/params-years.js";
 import { FILING_STATUSES, type RoundingMode, type TaxReturnInputDraft, type TaxYear } from "../../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../../src/tax/engine.js";
+import { buildCalculationReceipts } from "../../../src/tax/receipts.js";
 import { runProperty, TAX_YEARS } from "../../helpers/property-harness.js";
 
 const w2 = (id: string, owner: "primary" | "spouse", cents: number) => ({
@@ -340,6 +341,57 @@ describe("NE Form 1040N Line 35 Federal Tax Liability Worksheet (Neb. Rev. Stat.
       Math.min(neResRow.ostcEligibleTaxCents! - neResRow.otherStateTaxCreditCents, residentWithOstc.federal.incomeTaxCents),
     );
     expect(neResRow.totalTaxCents).toBe(d(25));
+  });
+
+  it("records the Form 1040N Line 35 cap step and Neb. Rev. Stat. 77-2715(1) citation in stateReceipt when capped", () => {
+    const cappedDraft = neDraft(2025, { w2s: [w2("p", "primary", d(16_000))] });
+    const cappedResult = calculateReturn(cappedDraft);
+    const cappedReceipt = buildCalculationReceipts(cappedDraft, cappedResult).receipts.find((receipt) => receipt.id === "state.NE")!;
+    expect(cappedReceipt.statute).toBe("Neb. Rev. Stat. § 77-2715(1), § 77-2715.03");
+    const capStep = cappedReceipt.steps.find((step) => step.label === "Subtract federal tax liability cap (Form 1040N Line 35)");
+    expect(capStep).toEqual({
+      label: "Subtract federal tax liability cap (Form 1040N Line 35)",
+      amountCents: -stateLine(cappedResult, "8f"),
+      statute: "Neb. Rev. Stat. § 77-2715(1)",
+    });
+
+    const uncappedDraft = neDraft(2025, { w2s: [w2("p", "primary", d(100_000))] });
+    const uncappedReceipt = buildCalculationReceipts(uncappedDraft, calculateReturn(uncappedDraft)).receipts.find(
+      (receipt) => receipt.id === "state.NE",
+    )!;
+    expect(uncappedReceipt.steps.some((step) => step.label.includes("federal tax liability cap"))).toBe(false);
+
+    const ostcDraft = neDraft(2025, {
+      filingStatus: "single",
+      w2s: [
+        { id: "ne", owner: "primary", employer: "NE Co", state: "NE", box1WagesCents: d(15_000), box2FedWithheldCents: 0 },
+        { id: "pa", owner: "primary", employer: "PA Co", state: "PA", box1WagesCents: d(1_000), box2FedWithheldCents: 0 },
+      ],
+      partYearStates: [
+        {
+          state: "NE",
+          residency: "part_year",
+          stateSourceIncomeCents: d(16_000),
+          apportionmentRatio: 0.9,
+          doubleTaxedIncomeCents: d(1_000),
+        },
+        { state: "PA", residency: "nonresident", stateSourceIncomeCents: d(1_000) },
+      ],
+    });
+    const ostcResult = calculateReturn(ostcDraft);
+    const neOstcRow = ostcResult.stateReturns!.find((row) => row.code === "NE")!;
+    const ostcReceipt = buildCalculationReceipts(ostcDraft, ostcResult).receipts.find((receipt) => receipt.id === "state.NE")!;
+    const ostcCapCents = neOstcRow.lines.find((line) => line.line === "8f")?.amountCents ?? 0;
+    expect(ostcCapCents).toBeGreaterThan(0);
+    const preOstcStep = ostcReceipt.steps.find((step) => step.label === "Apportioned state tax before other-state credit")!;
+    const ostcStep = ostcReceipt.steps.find((step) => step.label === "Subtract credit for tax paid to other states")!;
+    const ostcCapStep = ostcReceipt.steps.find((step) => step.label === "Subtract federal tax liability cap (Form 1040N Line 35)")!;
+    expect(ostcCapStep).toEqual({
+      label: "Subtract federal tax liability cap (Form 1040N Line 35)",
+      amountCents: -ostcCapCents,
+      statute: "Neb. Rev. Stat. § 77-2715(1)",
+    });
+    expect(preOstcStep.amountCents + ostcStep.amountCents + ostcCapStep.amountCents).toBe(neOstcRow.totalTaxCents);
   });
 
   it("property: Nebraska resident tax after nonrefundable credits never exceeds federal tax before credits when net adjustments are under $5,000", () => {

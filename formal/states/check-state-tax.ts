@@ -113,17 +113,18 @@ function stateCalculator(row: StateCase) {
       federalNetInvestmentIncomeTaxCents: 0, qbiDeductionCents: 0, ordinaryDividendsCents: 0,
       usTreasuryDividendCents: 0, netShortTermGainLossCents: 0,
     };
-    if (row.state === "AL" || row.state === "OR" || row.state === "MO" || (row.state === "IA" && row.taxYear === 2022)) {
+    if (row.state === "AL" || row.state === "OR" || row.state === "MO" || row.state === "NE" || (row.state === "IA" && row.taxYear === 2022)) {
       const { incomeTaxCents } = calculateQdcgTax(federal.taxableIncomeCents, gains, params, mode);
       const niit = math.applyRate(Math.min(taxableInterestCents, Math.max(0, agiCents - params.federal.niitThresholdCents)), params.federal.niitRate);
       const medicare = math.applyRate(Math.max(0, wagesCents - params.federal.additionalMedicareThresholdCents), params.federal.additionalMedicareRate);
       federal.totalFederalTaxCents = incomeTaxCents + niit + medicare;
       federal.federalIncomeTaxCents = federal.totalFederalTaxCents;
+      federal.federalIncomeTaxBeforeCreditsCents = incomeTaxCents;
       federal.federalIncomeTaxAfterCreditsCents = incomeTaxCents;
       federal.federalNetInvestmentIncomeTaxCents = niit;
       federal.additionalMedicareTaxCents = medicare;
     }
-    return { ...calculateStateReturn(input, federal, math), agiCents };
+    return { ...calculateStateReturn(input, federal, math), agiCents, federalIncomeTaxBeforeCreditsCents: federal.federalIncomeTaxBeforeCreditsCents ?? 0 };
   };
 }
 
@@ -205,7 +206,7 @@ function wholeDollarSweep(
     const units = Math.round(center / 100);
     return [(units - 1) * 100, units * 100, (units + 1) * 100];
   }));
-  if (usesFederalTax) for (const edge of federalTaxTableEdges) incomeProbes.add(federalDeduction + edge);
+  if (usesFederalTax || row.state === "NE") for (const edge of federalTaxTableEdges) incomeProbes.add(federalDeduction + edge);
   const results = new Map<number, ReturnType<typeof calculateStateReturn>["state"]>();
   const stateAt = (income: number) => {
     let result = results.get(income);
@@ -235,7 +236,7 @@ function wholeDollarSweep(
       const centChange = centTaxAt(income) - centTaxAt(income - 100);
       const neCap = (s: typeof current) => (s.lines.find(({ line }) => line === "8f")?.amountCents ?? 0) > 0;
       const neCapStep = row.state === "NE" && mix === wagesOnly && fedTableStep(income - federalDeduction) && (neCap(current) || neCap(previous))
-        ? calculate(income, "wholeDollar", mix).federal.incomeTaxCents - calculate(income - 100, "wholeDollar", mix).federal.incomeTaxCents : 0;
+        ? calculate(income, "wholeDollar", mix).federalIncomeTaxBeforeCreditsCents - calculate(income - 100, "wholeDollar", mix).federalIncomeTaxBeforeCreditsCents : 0;
       const mo22 = row.state === "MO" && row.taxYear === 2022 && current.taxableIncomeCents >= 11_200 && previous.taxableIncomeCents < 11_200;
       const allowance = mo22 || row.state === "NM" ? 200 : row.state === "OR" ? 1_000 : roundingAllowance;
       if (change > Math.max(centChange + allowance, neCapStep)) issues.push(`whole-dollar cliff ${trace} (${change} cents vs ${centChange} in cents mode)`);
