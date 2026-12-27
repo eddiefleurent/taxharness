@@ -23,6 +23,16 @@ const HI_FOOD_EXCISE_TIERS: readonly { belowCents: number; creditDollars: number
   { belowCents: d(60_000), creditDollars: 70 },
 ];
 
+const HI_FOOD_EXCISE_2022 = [
+  { belowCents: d(5_000), creditDollars: 110 },
+  { belowCents: d(10_000), creditDollars: 100 },
+  { belowCents: d(15_000), creditDollars: 85 },
+  { belowCents: d(20_000), creditDollars: 70 },
+  { belowCents: d(30_000), creditDollars: 55 },
+  { belowCents: d(40_000), creditDollars: 45 },
+  { belowCents: d(50_000), creditDollars: 35 },
+] as const;
+
 const HI_CDCC_TIERS: readonly { maxAgiCents: number; rateMillionths: number }[] = [
   { maxAgiCents: d(25_000), rateMillionths: 250_000 },
   { maxAgiCents: d(30_000), rateMillionths: 240_000 },
@@ -96,12 +106,12 @@ export function hiFoodExcisePresence(input: TaxReturnInput): { eligible: boolean
 }
 
 export function hiFoodExciseCreditCents(input: TaxReturnInput, agiCents: number): number {
-  const ceiling = HI_FOOD_EXCISE_CEILING_CENTS[input.filingStatus];
+  const legacy = input.taxYear === 2022;
+  const ceiling = legacy ? d(input.filingStatus === "single" ? 30_000 : 50_000) : HI_FOOD_EXCISE_CEILING_CENTS[input.filingStatus];
   if (agiCents >= ceiling) return 0;
-  const tier = HI_FOOD_EXCISE_TIERS.find((row) => agiCents < row.belowCents);
+  const tier = (legacy ? HI_FOOD_EXCISE_2022 : HI_FOOD_EXCISE_TIERS).find((row) => agiCents < row.belowCents);
   if (!tier) return 0;
-  const perPersonCents = input.taxYear >= 2023 ? d(tier.creditDollars) : d(tier.creditDollars / 2);
-  return exemptionCount(input) * perPersonCents;
+  return exemptionCount(input) * d(tier.creditDollars);
 }
 
 export function hiCdccQualifyingPersons(input: TaxReturnInput): { count: number; hasDepAges: boolean } {

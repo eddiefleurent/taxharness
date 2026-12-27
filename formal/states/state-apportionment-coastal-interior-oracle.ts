@@ -73,6 +73,10 @@ const HI_STD_DED: Record<TaxYear, Record<FilingStatus, number>> = {
   2025: { single: 440_000, mfj: 880_000, hoh: 642_400, mfs: 440_000 },
   2026: { single: 800_000, mfj: 1_600_000, hoh: 1_200_000, mfs: 800_000 },
 };
+const HI_FOOD_EXCISE_2022: readonly (readonly [number, number])[] = [
+  [500_000, 11_000], [1_000_000, 10_000], [1_500_000, 8_500], [2_000_000, 7_000],
+  [3_000_000, 5_500], [4_000_000, 4_500], [5_000_000, 3_500],
+];
 const HI_FOOD_EXCISE_TIERS: readonly (readonly [number, number])[] = [
   [1_500_000, 22_000], [2_000_000, 20_000], [2_500_000, 17_000], [3_000_000, 14_000],
   [4_000_000, 11_000], [5_000_000, 9_000], [6_000_000, 7_000],
@@ -366,13 +370,16 @@ function oracleCoastalInterior(params: {
         ? baseTops.map((x) => Math.round((x * 3) / 2))
         : baseTops;
     const grossTax = bigLine(bigBrackets(taxable, edges, HI_RATES, "cents"), mode);
-    const foodCeiling = filingStatus === "single" ? 4_000_000 : 6_000_000;
+    const foodCeiling = taxYear === 2022
+      ? (filingStatus === "single" ? 3_000_000 : 5_000_000)
+      : (filingStatus === "single" ? 4_000_000 : 6_000_000);
     const allDays = taxYear % 4 === 0 ? 366 : 365;
     const foodEligible = residency === "part_year" && residentDays !== undefined && residentDays * 4 > allDays * 3;
     let foodCredit = 0;
     if (foodEligible && fedAgi < foodCeiling) {
-      const tier = HI_FOOD_EXCISE_TIERS.find(([below]) => fedAgi < below);
-      if (tier) foodCredit = (taxYear >= 2023 ? tier[1] : tier[1] / 2) * filers;
+      const tiers = taxYear === 2022 ? HI_FOOD_EXCISE_2022 : HI_FOOD_EXCISE_TIERS;
+      const tier = tiers.find(([below]) => fedAgi < below);
+      if (tier) foodCredit = tier[1] * filers;
     }
     return { taxable, totalTax: Math.max(0, grossTax - foodCredit) };
   }
