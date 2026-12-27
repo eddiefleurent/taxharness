@@ -12,7 +12,7 @@ export function mdEicBaseCents(input: TaxReturnInput, federal: StateFederalConte
   const ages = [input.primaryAge, ...(joint ? [input.spouseAge] : [])];
   const childless = eic.qualifyingChildrenCount === 0;
   if (childless && !ages.some((age) => age === undefined || age < 65)) return 0;
-  const livedInMdAllYear = !input.partYearStates?.some(({ state }) => state === "MD");
+  const livedInMdAllYear = !input.partYearStates?.some(({ state, residency }) => state === "MD" && residency !== "full_year");
   const onlyFailsMinimumAge = childless && livedInMdAllYear && ages.every((age) => age !== undefined && (age < 25 || age >= 65));
   return calculateEarnedIncomeCredit(
     {

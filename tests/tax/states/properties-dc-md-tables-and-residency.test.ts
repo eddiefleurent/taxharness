@@ -178,6 +178,14 @@ describe("Maryland earned income credit ignores the federal minimum age and SSN 
     expect(at(22).refundableCreditsCents).toBe(usd(580));
     expect(at(30).refundableCreditsCents ?? 0).toBe(0);
     expect(at(70).refundableCreditsCents ?? 0).toBe(0);
+    const bothStates: StateResidency[] = [
+      { state: "MD", residency: "full_year", stateSourceIncomeCents: usd(9_000) },
+      { state: "VA", residency: "nonresident", stateSourceIncomeCents: usd(1_000) },
+    ];
+    const commuter = calculateReturn(
+      single("MD", 2025, 9_000, { earnedIncomeCredit: failsFederalAge, primaryAge: 22, partYearStates: bothStates }),
+    );
+    expect(commuter.stateReturns!.find(({ code }) => code === "MD")!.refundableCreditsCents).toBe(usd(580));
     const movedIn: StateResidency = { state: "MD", residency: "part_year", stateSourceIncomeCents: usd(9_000), residentDays: 60 };
     const mover = { earnedIncomeCredit: failsFederalAge, primaryAge: 22, partYearStates: [movedIn] };
     expect(calculateReturn(single("MD", 2025, 9_000, mover)).stateReturns![0]!.refundableCreditsCents ?? 0).toBe(0);
