@@ -1,5 +1,11 @@
 import { isIsoCalendarDate } from "../../tax/core/guards.js";
-import { type OtherStateCreditInput, type StateResidency, type TaxReturnInputDraft, US_STATE_CODES } from "../../tax/core/schemas.js";
+import {
+  type OtherStateCreditInput,
+  RATIO_ABOVE_ONE_STATES,
+  type StateResidency,
+  type TaxReturnInputDraft,
+  US_STATE_CODES,
+} from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 
 export type ResidencyKind = StateResidency["residency"];
@@ -27,8 +33,6 @@ export interface MultiStateSummaryRow {
   otherStateCreditCents: number;
   netTaxCents: number;
 }
-
-const RATIO_ABOVE_ONE_STATES: ReadonlySet<string> = new Set(["NY", "NC"]);
 
 export function residencyEntries(input: TaxReturnInputDraft): readonly StateResidency[] {
   return input.partYearStates ?? [];

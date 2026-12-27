@@ -2,7 +2,7 @@ import type { EngineWarning } from "../core/engine-warning.js";
 import type { LineMath } from "../core/line-math.js";
 import { type Rational, sumSafeCents } from "../core/money.js";
 import type { StateResidency, TaxReturnInput } from "../core/schemas.js";
-import { addR, cmpR, divR, maxR, minR, mulR, ONE, roundStateRatio, subR, ZERO } from "./apportionment-ratio.js";
+import { addR, cmpR, divR, maxR, minR, mulR, ONE, roundStateRatio, subR, truncateStateRatio, ZERO } from "./apportionment-ratio.js";
 import { borderStateWorksheetApplies, hasInvestmentOrPassiveIncome, isWageOnlyIncome } from "./ostc-eligibility.js";
 import { EXCISE_ONLY_OSTC_EXCLUDED_SOURCES, flatRateForYear, OSTC_RULES, type OstcRule } from "./ostc-rules.js";
 import { hasWageReciprocity, isReverseCreditPair } from "./other-state-credit-warnings.js";
@@ -87,6 +87,7 @@ function ostcDenominatorCents(row: OstcDraftRow, rule: OstcRule | undefined, fed
 interface IncomeShareOptions {
   scale?: bigint;
   minimum?: Rational;
+  truncates?: boolean;
 }
 
 function taxOnDoubleTaxedIncomeCents(
@@ -100,7 +101,8 @@ function taxOnDoubleTaxedIncomeCents(
   if (taxCents <= 0 || doubleTaxedIncomeCents <= 0 || totalIncomeCents <= 0) return 0;
   const raw: Rational =
     doubleTaxedIncomeCents >= totalIncomeCents ? ONE : { num: BigInt(doubleTaxedIncomeCents), den: BigInt(totalIncomeCents) };
-  const rounded = options?.scale === undefined ? raw : roundStateRatio(raw, options.scale);
+  const toScale = options?.truncates === true ? truncateStateRatio : roundStateRatio;
+  const rounded = options?.scale === undefined ? raw : toScale(raw, options.scale);
   const share = options?.minimum === undefined ? rounded : maxR(options.minimum, rounded);
   return Math.min(taxCents, math.applyRationalRate(taxCents, share.num, share.den));
 }
@@ -189,7 +191,7 @@ function evaluateOstcPair(
     const claimingTotalIncome = ostcDenominatorCents(claimingRow, rule, federal, math);
     const claimingOptions: IncomeShareOptions | undefined =
       rule?.ratioScale !== undefined || rule?.minimumShare !== undefined
-        ? { scale: rule.ratioScale, minimum: rule.minimumShare }
+        ? { scale: rule.ratioScale, minimum: rule.minimumShare, truncates: rule.ratioRounding === "truncate" }
         : undefined;
     claimingTaxOnOverlap = taxOnDoubleTaxedIncomeCents(claimingRow, doubleTaxed, claimingTotalIncome, math, claimingOptions);
     overlapRatio = claimingTotalIncome > 0 ? Math.min(1, doubleTaxed / claimingTotalIncome) : 0;

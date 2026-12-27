@@ -136,7 +136,7 @@ function resolveOracleRatio(params: {
         : state === "HI"
           ? 100n
           : undefined;
-  const allowAboveOne = state === "NY";
+  const allowAboveOne = state === "NY" || state === "NJ";
   if (explicitRatio !== undefined) {
     if (scale !== undefined) return { num: bigDecimalRatio(explicitRatio, scale, allowAboveOne), den: scale };
     const str = String(explicitRatio);

@@ -1,4 +1,4 @@
-"""One ordinary resident claimant and one nonresident source: NC/SC, PA/NY, WI/NY, CA/WA.
+"""One ordinary resident claimant and one nonresident source: NC/SC, PA/NY, WI/NY, OH/NY, CA/WA.
 
 The proof starts at the worksheet-cap seam, not at the gross-income or
 state-tax computation. Real return facts and independent cap arithmetic
@@ -11,7 +11,7 @@ import json
 import subprocess
 from pathlib import Path
 
-from z3 import And, If, Ints, IntVal, Not, Or
+from z3 import And, If, Implies, Ints, IntVal, Not, Or
 
 from state_anchor_definitions import STATE_OSTC_ANCHORS
 from anchors import AnchorDrift, check_snippets
@@ -52,6 +52,10 @@ def prove_state_ostc():
           [*nonnegative, Not(law(_allocation(res, paid, resident_cap, other_cap, paid), paid))])
     prove("two-state OSTC excise-only source exclusion",
           [*nonnegative, Not(excise_law(_allocation(*inputs, excise_excluded=IntVal(1))))])
+    num, den, scale, q, rem = Ints("ostc_num ostc_den ostc_scale ostc_q ostc_rem")
+    prove("Ohio IT RC truncated share drops the remainder and never exceeds the exact share",
+          [num >= 0, den > 0, scale > 0, num * scale == den * q + rem, rem >= 0, rem < den,
+           Not(And(den * q <= num * scale, den * (q + 1) > num * scale, Implies(num <= den, And(q >= 0, q <= scale))))])
     expect_counterexample("OSTC omits resident worksheet cap",
                           [*domain, res == 200, nr == 150, resident_cap == 50, other_cap == 150, paid == nr,
                            Not(law(_allocation(*inputs, mutant="resident")))])
@@ -65,13 +69,14 @@ def prove_state_ostc():
                            Not(excise_law(_allocation(*inputs, excise_excluded=IntVal(1), mutant="excise")))])
 
 
-def _share(amount, double, income, mode, scaled=False):
+def _share(amount, double, income, mode, scaled=False, truncated=False):
     if amount <= 0 or double <= 0 or income <= 0:
         return IntVal(0)
     if double >= income:
         return IntVal(amount)
     if scaled:
-        numerator, denominator = _round_nonneg(IntVal(double) * 10000, income, "cents"), 10000
+        numerator = IntVal(double) * 10000 / IntVal(income) if truncated else _round_nonneg(IntVal(double) * 10000, income, "cents")
+        denominator = 10000
     else:
         numerator, denominator = IntVal(double), income
     return _min2(IntVal(amount), _round_nonneg(IntVal(amount) * numerator, denominator, mode))
@@ -86,7 +91,8 @@ def _expected(row, mutant=None):
     if state == "PA":
         resident_cap = _round_nonneg(IntVal(min(double, taxable)) * 307, 10000, mode)
     else:
-        resident_cap = _share(res, double, income, mode, scaled=True)
+        # Ohio IT RC line 4: "Carry to four digits without rounding."
+        resident_cap = _share(res, double, income, mode, scaled=True, truncated=state == "OH" and mutant != "ohio_rounds")
     other_cap = (_share(paid, double, source, mode, scaled=True) if state == "WI" else IntVal(paid))
     if not row["explicit"]:
         other_cap = _share(nr, double, source, mode, scaled=(state == "WI"))
@@ -117,6 +123,10 @@ def replay_state_ostc():
         for d, e, f in ((0, True, 2), (450_050, True, 2), (1_250_049, True, 1),
                         (3_000_000, False, 1), (5_500_100, False, 1), (5_500_100, True, 8))
     ] + [
+        dict(resident="OH", nonresident="NY", mode=mode, double=d, explicit=e, fraction=1)
+        for mode in ROUNDING_MODES
+        for d, e in ((0, True), (1_250_900, False), (3_000_999, False), (5_500_100, True))
+    ] + [
         dict(resident="CA", nonresident="WA", mode=mode, double=d, explicit=e, fraction=1)
         for mode in ROUNDING_MODES
         for d, e in ((40_000_000, True), (40_000_000, False))
@@ -125,7 +135,7 @@ def replay_state_ostc():
     if len(facts) != len(vectors):
         raise CheckError(3, "OSTC incomplete facts")
     rows = [dict(vector=vector, expected=_expected(fact)) for vector, fact in zip(vectors, facts, strict=True)]
-    for mutant in ("resident", "other", "excise"):
+    for mutant in ("resident", "other", "excise", "ohio_rounds"):
         if not any(_expected(fact, mutant)["credit"] != row["expected"]["credit"]
                    for fact, row in zip(facts, rows, strict=True)):
             raise CheckError(3, f"OSTC replay does not distinguish {mutant} cap mutant")

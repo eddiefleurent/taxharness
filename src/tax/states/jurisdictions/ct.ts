@@ -3,14 +3,15 @@ import { d, steppedPhaseoutCents, taxTableBandMidpointCents } from "../../core/i
 import type { LineMath } from "../../core/line-math.js";
 import { sumSafeCents } from "../../core/money.js";
 import type { FilingStatus, TaxReturnInput, TaxYear } from "../../core/schemas.js";
-import { buildCalculatedStateResult, computeProgressiveTaxCents, isJointSpouseReturn, splitRefundableCredits } from "../brackets.js";
+import { buildCalculatedStateResult, computeProgressiveTaxCents, splitRefundableCredits } from "../brackets.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { decliningExemptionCents, percentCreditCents, steppedCents } from "../northeast-helpers.js";
 import { ratioOfTaxApportionment } from "../part-year-methods.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import { stateFederalTreasuryIncomeSummary } from "../treasury-dividends.js";
 import type { StateFederalContext, StateModule } from "../types.js";
-import { calculateCtAmt, ctMuniAmtOverlap, ctPriorYearAmtCreditWarnings } from "./ct-amt.js";
+import { calculateCtAmt, ctMuniAmtOverlap, ctPriorYearAmtCreditWarnings, ctRefundAlreadyOutsideAmtiCents } from "./ct-amt.js";
+import { type CtSubtractions, ctPensionSubtractionCents, ctSocialSecuritySubtractionCents } from "./ct-subtractions.js";
 
 function dollarPercentBands(flat: readonly number[]): readonly (readonly [number, number])[] {
   const bands: Array<readonly [number, number]> = [];
@@ -113,8 +114,6 @@ function recaptureCents(year: TaxYear, status: FilingStatus, agiCents: number): 
 
 const CT_TAX_TABLE_BANDS = { bandWidthCents: d(50), tableCeilingCents: d(102_000) };
 
-const CT_SS_EXEMPT_LIMIT: Record<FilingStatus, number> = { single: d(75_000), mfs: d(75_000), mfj: d(100_000), hoh: d(100_000) };
-
 const CT_PROP_TAX_MAX_CREDIT = d(300);
 
 type PropTaxPhase = readonly [startDollars: number, stepDollars: number];
@@ -126,78 +125,20 @@ const CT_PROP_TAX_PHASE: Record<FilingStatus, PropTaxPhase> = {
   mfs: [35_250, 5_000],
 };
 
-const CT_IRA_PHASEIN_PERCENT: Record<TaxYear, bigint> = { 2022: 0n, 2023: 25n, 2024: 50n, 2025: 75n, 2026: 100n };
-
-function ctPensionPhaseoutPermille(federalAgiCents: number, joint: boolean): number {
-  const bands: readonly (readonly [number, number])[] = joint
-    ? [
-        [100_000, 850],
-        [105_000, 700],
-        [110_000, 550],
-        [115_000, 400],
-        [120_000, 250],
-        [125_000, 100],
-        [130_000, 50],
-        [140_000, 25],
-        [150_000, 0],
-      ]
-    : [
-        [75_000, 850],
-        [77_500, 700],
-        [80_000, 550],
-        [82_500, 400],
-        [85_000, 250],
-        [87_500, 100],
-        [90_000, 50],
-        [95_000, 25],
-        [100_000, 0],
-      ];
-  for (let index = bands.length - 1; index >= 0; index--) {
-    const band = bands[index];
-    if (band !== undefined && federalAgiCents >= d(band[0])) return band[1];
-  }
-  return 1000;
-}
-
-function ctPensionSubtractionCents(input: TaxReturnInput, federal: StateFederalContext, math: LineMath): number {
-  const hasSpouse = isJointSpouseReturn(input);
-  const nonIraPensionCents = sumSafeCents([
-    math.line(federal.primaryTaxableNonIraPensionCents ?? 0),
-    hasSpouse ? math.line(federal.spouseTaxableNonIraPensionCents ?? 0) : 0,
+function ctPropertyTaxesPaidCents(input: TaxReturnInput): number {
+  return sumSafeCents([
+    Math.max(0, input.scheduleA?.realEstateTaxesCents ?? 0),
+    Math.max(0, input.scheduleA?.personalPropertyTaxesCents ?? 0),
   ]);
-  const iraCents = sumSafeCents([
-    math.line(federal.primaryTaxableIraDistributionCents ?? 0),
-    hasSpouse ? math.line(federal.spouseTaxableIraDistributionCents ?? 0) : 0,
-  ]);
-  if (nonIraPensionCents <= 0 && iraCents <= 0) return 0;
-  const iraBaseCents = math.applyRationalRate(Math.max(0, iraCents), CT_IRA_PHASEIN_PERCENT[input.taxYear], 100n);
-  const baseCents = sumSafeCents([Math.max(0, nonIraPensionCents), iraBaseCents]);
-  if (baseCents <= 0) return 0;
-  const joint = input.filingStatus === "mfj";
-  if (input.taxYear < 2024) {
-    const limitCents = joint ? d(100_000) : d(75_000);
-    return federal.agiCents < limitCents ? baseCents : 0;
-  }
-  const permille = ctPensionPhaseoutPermille(federal.agiCents, joint);
-  if (permille <= 0) return 0;
-  return math.applyRationalRate(baseCents, BigInt(permille), 1000n);
-}
-
-function ctSocialSecuritySubtractionCents(status: FilingStatus, federal: StateFederalContext, math: LineMath): number {
-  const taxableSs = math.line(federal.socialSecurityTaxableCents ?? 0);
-  if (taxableSs <= 0) return 0;
-  if (federal.agiCents < CT_SS_EXEMPT_LIMIT[status]) return taxableSs;
-  const maxTaxableSs = math.applyRationalRate(math.line(federal.socialSecurityGrossCents ?? 0), 25n, 100n);
-  return Math.max(0, sumSafeCents([taxableSs, -maxTaxableSs]));
 }
 
 function ctPropertyTaxCreditCents(input: TaxReturnInput, ctAgiCents: number, maxTaxCents: number, math: LineMath): number {
   if (maxTaxCents <= 0) return 0;
   const residency = input.partYearStates?.find((entry) => entry.state === "CT")?.residency ?? "full_year";
   if (residency !== "full_year") return 0;
-  const realEstateCents = Math.max(0, input.scheduleA?.realEstateTaxesCents ?? 0);
-  if (realEstateCents <= 0) return 0;
-  const baseCreditCents = Math.min(CT_PROP_TAX_MAX_CREDIT, realEstateCents);
+  const propertyTaxesCents = ctPropertyTaxesPaidCents(input);
+  if (propertyTaxesCents <= 0) return 0;
+  const baseCreditCents = Math.min(CT_PROP_TAX_MAX_CREDIT, propertyTaxesCents);
   const [startDollars, stepDollars] = CT_PROP_TAX_PHASE[input.filingStatus];
   const startCents = d(startDollars);
   if (ctAgiCents <= startCents) return Math.min(maxTaxCents, baseCreditCents);
@@ -220,13 +161,12 @@ function calculateCtForAgi(
   federal: StateFederalContext,
   math: LineMath,
   agiCents: number,
-  treasuryCents: number,
-  ssSubtractionCents: number,
-  pensionSubtractionCents: number,
+  subtractions: CtSubtractions,
   ptetAddbackCents = 0,
   muniAddbackCents = 0,
   muniWarnings: readonly EngineWarning[] = [],
 ) {
+  const { treasuryCents, refundSubtractionCents, ssSubtractionCents, pensionSubtractionCents } = subtractions;
   const status = input.filingStatus;
   const [maxExemption, exemptionStart] = CT_EXEMPTION[status];
   const exemptionCents = decliningExemptionCents(agiCents, maxExemption * 100, exemptionStart * 100, 100_000);
@@ -248,7 +188,13 @@ function calculateCtForAgi(
   const taxAfterPropCreditCents = sumSafeCents([taxAfterPersonalCreditCents, -propTaxCreditCents]);
   const overlap = ctMuniAmtOverlap(input, federal.form6251?.privateActivityBondInterestCents ?? 0, math);
   const ctAdditionsCents = sumSafeCents([ptetAddbackCents, muniAddbackCents, -Math.min(overlap, muniAddbackCents)]);
-  const ctSubtractionsCents = sumSafeCents([treasuryCents, ssSubtractionCents, pensionSubtractionCents]);
+  const ctSubtractionsCents = sumSafeCents([
+    treasuryCents,
+    refundSubtractionCents,
+    -ctRefundAlreadyOutsideAmtiCents(input, refundSubtractionCents, math),
+    ssSubtractionCents,
+    pensionSubtractionCents,
+  ]);
   const ctAmtCents = calculateCtAmt(
     {
       adjustedTmt: federal.form6251?.adjustedTmt ?? (() => 0),
@@ -264,12 +210,12 @@ function calculateCtForAgi(
   const taxBeforeRefundableCents = sumSafeCents([taxAfterPropCreditCents, ctAmtCents]);
   const ctResidency = input.partYearStates?.find((entry) => entry.state === "CT")?.residency ?? "full_year";
   const federalEicCents = federal.earnedIncomeCreditCents ?? 0;
-  const ctEitcBaseCents = math.applyRationalRate(federalEicCents, input.taxYear === 2022 ? 415n : 400n, 1_000n);
+  const ctEitcBaseCents = math.applyRationalRate(federalEicCents, input.taxYear === 2022 ? 305n : 400n, 1_000n);
   const ctEitcBonusCents =
     input.taxYear >= 2025 && federalEicCents > 0 && (input.earnedIncomeCredit?.qualifyingChildrenCount ?? 0) > 0 ? d(250) : 0;
   const ctEitcCents = ctResidency === "full_year" ? sumSafeCents([ctEitcBaseCents, ctEitcBonusCents]) : 0;
   const split = splitRefundableCredits(taxBeforeRefundableCents, ctEitcCents);
-  const realEstateCents = Math.max(0, input.scheduleA?.realEstateTaxesCents ?? 0);
+  const propertyTaxesCents = ctPropertyTaxesPaidCents(input);
   const warnings: EngineWarning[] = [...ctPriorYearAmtCreditWarnings(input), ...muniWarnings];
   if (ctResidency !== "full_year" && federalEicCents > 0) {
     warnings.push({
@@ -278,7 +224,7 @@ function calculateCtForAgi(
         "Connecticut earned income tax credit is available only to full-year Connecticut residents; $0 applied on this part-year/nonresident return (Schedule CT-EITC).",
     });
   }
-  if (ctResidency === "part_year" && realEstateCents > 0) {
+  if (ctResidency === "part_year" && propertyTaxesCents > 0) {
     warnings.push({
       code: "CT_PART_YEAR_PROP_TAX_NOT_MODELED",
       message: "Part-year Connecticut property tax credit proration is not modeled; conservative $0 applied.",
@@ -288,7 +234,7 @@ function calculateCtForAgi(
     warnings.push({
       code: "CT_PROP_TAX_PRINCIPAL_RESIDENCE_CHECK",
       message:
-        "Connecticut property tax credit used the federal Schedule A real-estate tax total; only taxes paid on an eligible Connecticut primary residence or motor vehicle qualify.",
+        "Connecticut property tax credit used the federal Schedule A real estate and personal property tax totals; only taxes paid on an eligible Connecticut primary residence or motor vehicle qualify.",
     });
   }
   return buildCalculatedStateResult(input, math, {
@@ -296,6 +242,8 @@ function calculateCtForAgi(
     formName: CT_FORM_NAME,
     taxableIncomeCents: taxableCents,
     ...split,
+    ostcEligibleTaxCents: Math.min(split.ostcEligibleTaxCents, taxAfterPropCreditCents),
+    ptetCreditEligibleTaxCents: split.ostcEligibleTaxCents,
     withholdingLine: "withholding",
     refundLine: "refund",
     amountOwedLine: "owed",
@@ -309,6 +257,9 @@ function calculateCtForAgi(
         ? [{ line: "MUNI-ADD", label: "Connecticut taxable out-of-state municipal bond interest", amountCents: muniAddbackCents }]
         : []),
       { line: "1t", label: "U.S. Treasury interest subtraction", amountCents: treasuryCents },
+      ...(refundSubtractionCents > 0
+        ? [{ line: "42", label: "Refunds of state and local income taxes", amountCents: refundSubtractionCents }]
+        : []),
       ...(ssSubtractionCents > 0 ? [{ line: "1s", label: "Social Security benefits subtraction", amountCents: ssSubtractionCents }] : []),
       ...(pensionSubtractionCents > 0
         ? [{ line: "48b", label: "Pension, annuity and IRA subtraction", amountCents: pensionSubtractionCents }]
@@ -320,7 +271,7 @@ function calculateCtForAgi(
       { line: "8", label: "Personal tax credit", amountCents: creditCents },
       ...(propTaxCreditCents > 0 ? [{ line: "11", label: "Property tax credit", amountCents: propTaxCreditCents }] : []),
       ...(ctAmtCents > 0 ? [{ line: "CT-6251", label: "Connecticut alternative minimum tax", amountCents: ctAmtCents }] : []),
-      { line: "20a", label: `Connecticut earned income tax credit (${input.taxYear === 2022 ? "41.5" : "40"}%)`, amountCents: ctEitcCents },
+      { line: "20a", label: `Connecticut earned income tax credit (${input.taxYear === 2022 ? "30.5" : "40"}%)`, amountCents: ctEitcCents },
       { line: "10", label: "Connecticut income tax", amountCents: split.totalTaxCents },
     ],
   });
@@ -331,8 +282,12 @@ export const CT_STATE_MODULE: StateModule<"CT"> = {
   calculate(input, federal, math) {
     const treasury = stateFederalTreasuryIncomeSummary(input, federal, "CT", math);
     const treasuryCents = treasury.treasuryCents;
-    const ssSubtractionCents = ctSocialSecuritySubtractionCents(input.filingStatus, federal, math);
-    const pensionSubtractionCents = ctPensionSubtractionCents(input, federal, math);
+    const subtractions: CtSubtractions = {
+      treasuryCents,
+      refundSubtractionCents: math.line(federal.taxableStateTaxRefundCents ?? 0),
+      ssSubtractionCents: ctSocialSecuritySubtractionCents(input, federal, math),
+      pensionSubtractionCents: ctPensionSubtractionCents(input, federal, math),
+    };
     const ptetAddbackCents = ptetAddbackForStateCents(input, "CT", math);
     const muni = stateMuniInterestSummary(input, "CT", math);
     const ctAgiCents = Math.max(
@@ -341,40 +296,24 @@ export const CT_STATE_MODULE: StateModule<"CT"> = {
         Math.max(0, sumSafeCents([federal.agiCents, -treasuryCents])),
         ptetAddbackCents,
         muni.outOfStateMuniInterestCents,
-        -ssSubtractionCents,
-        -pensionSubtractionCents,
+        -subtractions.refundSubtractionCents,
+        -subtractions.ssSubtractionCents,
+        -subtractions.pensionSubtractionCents,
       ]),
     );
-    const resident = calculateCtForAgi(
-      input,
-      federal,
-      math,
-      ctAgiCents,
-      treasuryCents,
-      ssSubtractionCents,
-      pensionSubtractionCents,
-      ptetAddbackCents,
-      muni.outOfStateMuniInterestCents,
-      [...muni.muniInterestWarnings, ...treasury.warnings],
-    );
+    const resident = calculateCtForAgi(input, federal, math, ctAgiCents, subtractions, ptetAddbackCents, muni.outOfStateMuniInterestCents, [
+      ...muni.muniInterestWarnings,
+      ...treasury.warnings,
+    ]);
     const residentAmtCents = resident.state.lines.find((line) => line.line === "CT-6251")?.amountCents ?? 0;
     const baseApportionment = ratioOfTaxApportionment("CT", "Form CT-1040NR/PY", resident, ctAgiCents, math, undefined, (sourceCents) =>
-      calculateCtForAgi(
-        input,
-        federal,
-        math,
-        sourceCents,
-        treasuryCents,
-        ssSubtractionCents,
-        pensionSubtractionCents,
-        ptetAddbackCents,
-        muni.outOfStateMuniInterestCents,
-      ),
+      calculateCtForAgi(input, federal, math, sourceCents, subtractions, ptetAddbackCents, muni.outOfStateMuniInterestCents),
     );
     return {
       ...resident,
       apportionment: {
         ...baseApportionment,
+        ratioScale: 10_000n,
         calculate(entry, ratio) {
           const result = baseApportionment.calculate(entry, ratio);
           if (residentAmtCents <= 0) return result;

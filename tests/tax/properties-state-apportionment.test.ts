@@ -155,9 +155,13 @@ describe("statutory multi-state part-year and nonresident apportionment", () => 
           expect(fullRow.totalTaxCents).toBe(expectedFullTaxCents);
 
           const clampedHigh = runWith({ state, residency, stateSourceIncomeCents: wagesCents + excessCents });
-          expect(clampedHigh.apportionmentRatio).toBeLessThanOrEqual(1);
+          if (state === "CO") {
+            expect(clampedHigh.apportionmentRatio).toBeGreaterThan(1);
+          } else {
+            expect(clampedHigh.apportionmentRatio).toBeLessThanOrEqual(1);
+          }
           expect(clampedHigh.apportionmentRatio).toBeGreaterThanOrEqual(0);
-          if (state === "OR" && residency === "nonresident") {
+          if (state === "CO" || (state === "OR" && residency === "nonresident")) {
             expect(clampedHigh.totalTaxCents).toBeGreaterThanOrEqual(resident.state.totalTaxCents);
           } else {
             expect(clampedHigh.totalTaxCents).toBeLessThanOrEqual(highestTaxCents);
