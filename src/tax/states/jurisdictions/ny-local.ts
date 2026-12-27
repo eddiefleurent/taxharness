@@ -174,8 +174,9 @@ export function calculateNyLocalTax(params: NyLocalInputs): NyLocalResult {
   const nycEitcRaw = nycActive ? nycEitcCents(federal.earnedIncomeCreditCents ?? 0, nyAgiCents, math) : 0;
   const nycPeriodShare = (periodCents: number | undefined, fullYearCents: number): bigint => {
     if (periodCents === undefined) return BigInt(mulRateHalfUp(nycMonths, 10_000, 12));
-    const cappedCents = Math.min(Math.max(0, math.line(periodCents)), Math.max(0, fullYearCents));
-    return cappedCents > 0 ? BigInt(mulRateHalfUp(cappedCents, 10_000, fullYearCents)) : 0n;
+    const periodLineCents = math.line(periodCents);
+    if (periodLineCents <= 0) return 0n;
+    return periodLineCents >= fullYearCents ? 10_000n : BigInt(mulRateHalfUp(periodLineCents, 10_000, fullYearCents));
   };
   const nycEitc = nycPartYear
     ? math.applyRationalRate(nycEitcRaw, nycPeriodShare(input.nyLocalResidency?.nycPartYearNyAgiCents, nyAgiCents), 10_000n)

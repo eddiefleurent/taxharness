@@ -114,6 +114,17 @@ describe("part-year New York City resident credits use resident-period income", 
     });
   });
 
+  it("gives the whole earned income credit when a loss outside the city leaves no full-year income", () => {
+    const loss: Extra = { priorShortTermLossCarryforwardCents: 300_000 };
+    const full = ny(2025, 2_900, { ...family({ nycFullYearResident: true }), ...loss });
+    const partWith = (cityIncomeCents: number) =>
+      ny(2025, 2_900, { ...family({ nycPartYearResident: true, nycMonthsResident: 6, nycPartYearNyAgiCents: cityIncomeCents }), ...loss });
+    expect(full.federal.agiCents).toBe(-10_000);
+    expect(line(full, "70")).toBeGreaterThan(0);
+    expect(line(partWith(100_000), "70")).toBe(line(full, "70"));
+    expect(line(partWith(-100_000), "70")).toBe(0);
+  });
+
   it("prorates the leftover child care credit by federal income earned in the city (Form IT-216, line 26)", () => {
     const wages = 27_401;
     const byMonths = ny(2025, wages, family({ nycPartYearResident: true, nycMonthsResident: 6 }, 3_000));
