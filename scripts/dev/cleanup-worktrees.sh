@@ -40,17 +40,34 @@ append_line() {
   fi
 }
 
-parse_pr_heads() {
+parse_open_pr_heads() {
   python3 -c '
 import json, sys
 raw = sys.stdin.read().strip()
 if not raw:
     sys.exit(0)
-data = json.loads(raw)
-for item in data:
+for item in json.loads(raw):
+    if item.get("isCrossRepository") is True:
+        continue
     name = item.get("headRefName")
     if isinstance(name, str) and name:
         print(name)
+'
+}
+
+parse_closed_pr_tips() {
+  python3 -c '
+import json, sys
+raw = sys.stdin.read().strip()
+if not raw:
+    sys.exit(0)
+for item in json.loads(raw):
+    if item.get("isCrossRepository") is True:
+        continue
+    name = item.get("headRefName")
+    oid = item.get("headRefOid")
+    if isinstance(name, str) and name and isinstance(oid, str) and oid:
+        print(f"{name}\t{oid}")
 '
 }
 
@@ -59,15 +76,15 @@ if ! git fetch origin --prune >/dev/null 2>&1; then
 fi
 
 OPEN_PRS=""
-CLOSED_PRS=""
+CLOSED_PR_TIPS=""
 if command -v gh >/dev/null 2>&1; then
-  if raw_open="$(gh pr list --state open --limit 500 --json headRefName 2>/dev/null)"; then
-    OPEN_PRS="$(printf '%s' "$raw_open" | parse_pr_heads 2>/dev/null || true)"
+  if raw_open="$(gh pr list --state open --limit 500 --json headRefName,isCrossRepository 2>/dev/null)"; then
+    OPEN_PRS="$(printf '%s' "$raw_open" | parse_open_pr_heads 2>/dev/null || true)"
   else
     printf 'cleanup-worktrees: warning: could not query open PRs via gh; falling back to local git state\n' >&2
   fi
-  if raw_closed="$(gh pr list --state closed --limit 500 --json headRefName 2>/dev/null)"; then
-    CLOSED_PRS="$(printf '%s' "$raw_closed" | parse_pr_heads 2>/dev/null || true)"
+  if raw_closed="$(gh pr list --state closed --limit 500 --json headRefName,headRefOid,isCrossRepository 2>/dev/null)"; then
+    CLOSED_PR_TIPS="$(printf '%s' "$raw_closed" | parse_closed_pr_tips 2>/dev/null || true)"
   fi
 else
   printf 'cleanup-worktrees: warning: gh unavailable; skipping PR-state queries\n' >&2
@@ -87,21 +104,49 @@ GONE_BRANCHES="$(
     done
 )"
 
+is_merged_into_main() {
+  local branch="$1"
+  [ "$HAS_ORIGIN_MAIN" = "1" ] || return 1
+  if git merge-base --is-ancestor "refs/heads/$branch" refs/remotes/origin/main >/dev/null 2>&1; then
+    return 0
+  fi
+  local merge_count
+  merge_count="$(git rev-list --merges --count "refs/remotes/origin/main..refs/heads/$branch" 2>/dev/null || printf '1')"
+  [ "$merge_count" = "0" ] || return 1
+  local cherry_out
+  cherry_out="$(git cherry refs/remotes/origin/main "refs/heads/$branch" 2>/dev/null)" || return 1
+  if [ -z "$cherry_out" ] || ! printf '%s\n' "$cherry_out" | grep -q '^+'; then
+    return 0
+  fi
+  return 1
+}
+
+matches_closed_pr_tip() {
+  local branch="$1"
+  local tip
+  tip="$(git rev-parse --verify --quiet "refs/heads/$branch" 2>/dev/null || true)"
+  [ -n "$tip" ] && contains_line "${branch}	${tip}" "$CLOSED_PR_TIPS"
+}
+
 cleanup_reason() {
   local branch="$1"
   if [ "$branch" = "main" ] || contains_line "$branch" "$OPEN_PRS"; then
     return 1
   fi
-  if contains_line "$branch" "$GONE_BRANCHES"; then
-    printf 'gone'
+  if is_merged_into_main "$branch"; then
+    if contains_line "$branch" "$GONE_BRANCHES"; then
+      printf 'gone-merged'
+    else
+      printf 'merged'
+    fi
     return 0
   fi
-  if [ "$HAS_ORIGIN_MAIN" = "1" ] && git merge-base --is-ancestor "refs/heads/$branch" refs/remotes/origin/main >/dev/null 2>&1; then
-    printf 'merged'
-    return 0
-  fi
-  if contains_line "$branch" "$CLOSED_PRS"; then
-    printf 'pr-closed'
+  if matches_closed_pr_tip "$branch"; then
+    if contains_line "$branch" "$GONE_BRANCHES"; then
+      printf 'gone-pr-closed'
+    else
+      printf 'pr-closed'
+    fi
     return 0
   fi
   return 1
@@ -174,6 +219,10 @@ process_worktree() {
 
   local reason
   if ! reason="$(cleanup_reason "$wt_branch")"; then
+    if contains_line "$wt_branch" "$GONE_BRANCHES"; then
+      printf 'skip worktree %s (%s): unmerged commits not in origin/main or matching closed PR\n' "$wt_real" "$wt_branch"
+      SKIPPED_ITEMS=$((SKIPPED_ITEMS + 1))
+    fi
     return 0
   fi
 
@@ -257,6 +306,10 @@ while IFS= read -r branch || [ -n "$branch" ]; do
     continue
   fi
   if ! reason="$(cleanup_reason "$branch")"; then
+    if contains_line "$branch" "$GONE_BRANCHES"; then
+      printf 'skip branch %s: unmerged commits not in origin/main or matching closed PR\n' "$branch"
+      SKIPPED_ITEMS=$((SKIPPED_ITEMS + 1))
+    fi
     continue
   fi
   if [ "$DRY_RUN" = "1" ]; then

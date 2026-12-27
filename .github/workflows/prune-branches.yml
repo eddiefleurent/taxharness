@@ -64,8 +64,10 @@ jobs:
           def parse_iso(value: str) -> datetime.datetime:
               return datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
 
-          existing_branches = {
-              b["name"] for b in gh_api_paginated(f"/repos/{repo}/branches?per_page=100") if isinstance(b.get("name"), str)
+          branch_tips = {
+              b["name"]: (b.get("commit") or {}).get("sha")
+              for b in gh_api_paginated(f"/repos/{repo}/branches?per_page=100")
+              if isinstance(b.get("name"), str) and isinstance((b.get("commit") or {}).get("sha"), str)
           }
           open_prs = gh_api_paginated(f"/repos/{repo}/pulls?state=open&per_page=100")
           closed_prs = gh_api_paginated(f"/repos/{repo}/pulls?state=closed&per_page=100")
@@ -94,18 +96,26 @@ jobs:
                       "updated_at": updated_at,
                       "merged_at": pr.get("merged_at"),
                       "number": pr.get("number"),
+                      "head_sha": head.get("sha"),
                   }
 
           deleted = 0
-          skipped = 0
+          skipped_recent = 0
+          skipped_sha_mismatch = 0
+          failures = []
           for branch in sorted(latest_closed_by_branch):
               info = latest_closed_by_branch[branch]
-              if branch in protected or branch not in existing_branches:
+              if branch in protected or branch not in branch_tips:
                   continue
               if info["merged_at"] is not None:
                   continue
               if info["updated_at"] >= cutoff:
-                  skipped += 1
+                  skipped_recent += 1
+                  continue
+              head_sha = info["head_sha"]
+              if not isinstance(head_sha, str) or not head_sha or branch_tips[branch] != head_sha:
+                  print(f"skip {branch}: tip {branch_tips[branch]} != PR #{info['number']} head {head_sha}")
+                  skipped_sha_mismatch += 1
                   continue
               if dry_run:
                   print(f"[dry-run] would delete {branch} (PR #{info['number']}, updated {info['updated_at'].isoformat()})")
@@ -118,10 +128,18 @@ jobs:
                   text=True,
               )
               if proc.returncode != 0:
-                  print(f"error deleting {branch}: {proc.stderr.strip()}", file=sys.stderr)
-                  sys.exit(proc.returncode)
+                  message = proc.stderr.strip() or f"exit {proc.returncode}"
+                  print(f"error deleting {branch}: {message}", file=sys.stderr)
+                  failures.append((branch, message))
+                  continue
               print(f"deleted {branch} (PR #{info['number']}, updated {info['updated_at'].isoformat()})")
               deleted += 1
 
-          print(f"prune-branches complete: {'would delete' if dry_run else 'deleted'}={deleted} skipped_recent={skipped}")
+          print(
+              f"prune-branches complete: {'would delete' if dry_run else 'deleted'}={deleted} "
+              f"skipped_recent={skipped_recent} skipped_sha_mismatch={skipped_sha_mismatch} failed={len(failures)}"
+          )
+          if failures:
+              print(f"failed branches: {', '.join(name for name, _ in failures)}", file=sys.stderr)
+              sys.exit(1)
           PY

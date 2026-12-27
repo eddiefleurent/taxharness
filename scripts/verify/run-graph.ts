@@ -106,15 +106,18 @@ function launch(step: Step, origin: number, children: Map<ChildProcess, string>)
   });
 }
 
-function stopAll(children: Map<ChildProcess, string>): void {
-  for (const child of children.keys()) {
-    if (child.pid === undefined) continue;
+function stopAll(children: Map<ChildProcess, string>): Set<string> {
+  const signalled = new Set<string>();
+  for (const [child, name] of children) {
+    if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) continue;
+    signalled.add(name);
     try {
       process.kill(-child.pid, "SIGTERM");
     } catch {
       child.kill("SIGTERM");
     }
   }
+  return signalled;
 }
 
 function createLimiter(maxConcurrency: number | undefined): { acquire: () => Promise<void>; release: () => void } {
@@ -173,11 +176,12 @@ export async function runGraph(steps: readonly Step[], options: RunGraphOptions 
           if (!failed) {
             failed = true;
             result.rootFailure = true;
-            for (const name of children.values()) {
+            for (const name of stopAll(children)) {
               if (name !== step.name) abortedSteps.add(name);
             }
-            stopAll(children);
-          } else if (abortedSteps.has(step.name) || result.signal === "SIGTERM") {
+          } else if (result.signal !== undefined && result.signal !== null) {
+            result.aborted = true;
+          } else if (abortedSteps.has(step.name)) {
             result.aborted = true;
           }
         }
@@ -205,12 +209,17 @@ export function reportGraph(label: string, results: readonly StepResult[], total
   for (const r of [...results].sort(byEnd)) {
     const isCancel = isCancelledResult(r);
     if (isCancel) cancelled.push(r);
-    const status = r.skipped ? "SKIP" : r.code === 0 ? "PASS" : r.rootFailure || r === firstFailure ? "FAIL" : isCancel ? "CANCEL" : "STOP";
+    const status = r.skipped ? "SKIP" : r.code === 0 ? "PASS" : isCancel ? "CANCEL" : "FAIL";
     const window = `${(r.startMs / 1000).toFixed(1)}s -> ${((r.startMs + r.ms) / 1000).toFixed(1)}s`;
     console.log(`  ${status}  ${r.name.padEnd(26)} ${(r.ms / 1000).toFixed(1).padStart(6)}s  (${window})`);
     if (process.env.VERBOSE === "1" && r.output) console.log(`\n--- ${r.name} output ---\n${r.output}`);
   }
-  const reportedFailures = rootFailures.length > 0 ? rootFailures : firstFailure ? [firstFailure] : [];
+  const reportedFailures =
+    rootFailures.length > 0
+      ? [...rootFailures, ...nonAbortedFailures.filter((r) => !r.rootFailure)]
+      : firstFailure
+        ? [firstFailure, ...nonAbortedFailures.filter((r) => r !== firstFailure)]
+        : [];
   for (const failure of reportedFailures) {
     console.error(`\n--- ${failure.name} output ---\n${failure.output}`);
   }
