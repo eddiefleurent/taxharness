@@ -1,7 +1,14 @@
 import type { EngineWarning } from "./core/engine-warning.js";
 import { individualBreaksParamsFor } from "./core/individual-breaks-params.js";
 import type { LineMath } from "./core/line-math.js";
-import { allocateProportionallyExact, formatUsd, rateToRational, roundRationalHalfUpToCents, sumSafeCents } from "./core/money.js";
+import {
+  allocateProportionallyExact,
+  expectDefined,
+  formatUsd,
+  rateToRational,
+  roundRationalHalfUpToCents,
+  sumSafeCents,
+} from "./core/money.js";
 import type { ReturnTaxParams } from "./core/params.js";
 import { type Form4562VehicleCategory, TAX_YEARS, type TaxYear } from "./core/schemas.js";
 import type { Form4562AssetInput, Form4562Method, Form4562RecoveryPeriod } from "./core/schemas-individual-breaks.js";
@@ -67,7 +74,7 @@ export function expandCostSegregationAssets(assets: readonly Form4562AssetInput[
     let seven = rawSeven;
     let fifteen = rawFifteen;
     if (rawSegTotal > parentCost) {
-      const [allocFive = 0, allocSeven = 0, allocFifteen = 0] = allocateProportionallyExact(
+      const [allocFive, allocSeven, allocFifteen] = allocateProportionallyExact(
         parentCost,
         [rawFive, rawSeven, rawFifteen],
         math.roundRational,
@@ -135,7 +142,7 @@ export function expandCostSegregationAssets(assets: readonly Form4562AssetInput[
       parentPriorExpensing > 0 ? allocateProportionallyExact(parentPriorExpensing, componentCosts, math.roundRational) : undefined;
     const parentSection179 = math.line(asset.section179ElectedCents);
     const parentSection179Carry = math.line(asset.priorYearSection179CarryforwardCents);
-    const shortLifeWeights = parts.map((p, idx) => (p.tag !== "building" ? (componentDepreciable[idx] ?? 0) : 0));
+    const shortLifeWeights = parts.map((p, idx) => (p.tag !== "building" ? expectDefined(componentDepreciable[idx]) : 0));
     const totalShortLifeDepreciable = sumSafeCents(shortLifeWeights);
     const allocatable179 = Math.min(parentSection179, totalShortLifeDepreciable);
     const component179 =
@@ -157,13 +164,13 @@ export function expandCostSegregationAssets(assets: readonly Form4562AssetInput[
           convention: part.tag === "building" ? asset.convention : undefined,
           method: part.tag === "building" ? asset.method : undefined,
           bonusEligible: part.bonusEligible,
-          section179ElectedCents: component179[idx] ?? 0,
-          priorDepreciationCents: componentPriorDep[idx] ?? 0,
-          priorExpensingCents: componentPriorExpensing ? (componentPriorExpensing[idx] ?? 0) : asset.priorExpensingCents,
-          priorYearSection179CarryforwardCents: component179Carry[idx] ?? 0,
+          section179ElectedCents: expectDefined(component179[idx]),
+          priorDepreciationCents: expectDefined(componentPriorDep[idx]),
+          priorExpensingCents: componentPriorExpensing ? expectDefined(componentPriorExpensing[idx]) : asset.priorExpensingCents,
+          priorYearSection179CarryforwardCents: expectDefined(component179Carry[idx]),
           costSegregation: undefined,
         },
-        exactDepreciableBasisCents: componentDepreciable[idx] ?? 0,
+        exactDepreciableBasisCents: expectDefined(componentDepreciable[idx]),
         costSegComponent: part.tag,
       });
     });

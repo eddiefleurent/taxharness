@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { relative, resolve } from "node:path";
+import { TEST_TIMEOUT_MS } from "../../vitest-projects.js";
 import { parsePositiveInt } from "./pr-check-progress.js";
 import { evaluateVitestStderr, formatUnexpectedStderrAnnotation, isFailOnStderrEnabled } from "./stderr-policy.js";
 import { planTestRun, recordTestPasses, type TestCacheOptions, type TestCachePlan } from "./test-cache.js";
@@ -35,14 +36,20 @@ export function resolveBunExecutable(env: NodeJS.ProcessEnv = process.env): stri
 
 export function runBunFastLane(
   files: readonly string[],
-  options: { cwd?: string; env?: NodeJS.ProcessEnv; failOnStderr?: boolean; stdoutStream?: NodeJS.WritableStream } = {},
+  options: {
+    cwd?: string;
+    env?: NodeJS.ProcessEnv;
+    failOnStderr?: boolean;
+    stdoutStream?: NodeJS.WritableStream;
+    onFailure?: (stderr: string) => void;
+  } = {},
 ): Promise<{ exitCode: number; passed: string[] }> {
   if (files.length === 0) return Promise.resolve({ exitCode: 0, passed: [] });
   const sourceEnv = options.env ?? process.env;
   const env = Object.fromEntries(Object.entries(sourceEnv).filter(([key]) => key !== "GITHUB_ACTIONS"));
   const failOnStderr = options.failOnStderr ?? true;
   const stdoutStream = options.stdoutStream ?? process.stderr;
-  const args = ["test", "--dots", ...files.map((file) => `./${file}`)];
+  const args = ["test", "--dots", `--timeout=${TEST_TIMEOUT_MS}`, ...files.map((file) => `./${file}`)];
   return new Promise((done) => {
     const child = spawn(resolveBunExecutable(sourceEnv), args, { cwd: options.cwd, env, stdio: ["ignore", "pipe", "pipe"] });
     let stderr = "";
@@ -57,8 +64,8 @@ export function runBunFastLane(
     child.on("close", (code) => {
       const report = code === 0 ? readBunReport(stderr, files) : null;
       const passed = report !== null && !(failOnStderr && report.noisy);
-      if (!passed || report.noisy) forwardStderr(stderr);
-      if (!passed && !stderr) console.error("Missing test report");
+      if (!passed) (options.onFailure ?? forwardStderr)(stderr || "Missing test report");
+      else if (report.noisy) forwardStderr(stderr);
       done(passed ? { exitCode: 0, passed: [...files] } : { exitCode: code || 1, passed: [] });
     });
   });
@@ -88,6 +95,7 @@ function run(command: string, args: string[], env: NodeJS.ProcessEnv) {
   });
 }
 
+const REPEATED_FAILURE_CHARS = 4_000;
 export const VITEST_BATCH_SIZE = 400;
 export const DEFAULT_MAX_VITEST_WORKERS = 4;
 
@@ -118,9 +126,10 @@ async function execute(
   env: NodeJS.ProcessEnv,
   workers: number,
   onPass?: (passedFiles: readonly string[]) => void,
+  onFastFailure?: (stderr: string) => void,
 ) {
   if (fast) {
-    const result = await runBunFastLane(files, { env, failOnStderr: isFailOnStderrEnabled(env) });
+    const result = await runBunFastLane(files, { env, failOnStderr: isFailOnStderrEnabled(env), onFailure: onFastFailure });
     if (result.exitCode === 0) onPass?.(result.passed);
     return result.exitCode === 0;
   }
@@ -187,6 +196,7 @@ async function main(args: string[]) {
   const env: NodeJS.ProcessEnv = { ...process.env, TAXHARNESS_FAIL_ON_STDERR: process.env.TAXHARNESS_FAIL_ON_STDERR ?? "1", NO_COLOR: "1" };
   const workers = resolveVitestWorkers(env, availableParallelism(), explicitWorkers);
   const classified = files.map((file) => ({ file, fast: eligible(file, readFileSync(file, "utf8")) }));
+  const fastFailures: string[] = [];
   const lanes = await Promise.all(
     ([true, false] as const).map(async (fast) => {
       const runner = fast ? "bun-test" : "vitest";
@@ -196,10 +206,22 @@ async function main(args: string[]) {
         : { bypassed: false, keys: new Map<string, string>(), cached: [], run: [] };
       const passed =
         !cachePlan.run.length ||
-        (await execute(cachePlan.run, fast, env, workers, (batch) => tryRecordTestPasses(cachePlan, batch, env, runner)));
+        (await execute(
+          cachePlan.run,
+          fast,
+          env,
+          workers,
+          (batch) => tryRecordTestPasses(cachePlan, batch, env, runner),
+          (stderr) => {
+            forwardStderr(stderr);
+            fastFailures.push(stderr);
+          },
+        ));
       return { paths: cachePlan.run, cached: cachePlan.cached, passed };
     }),
   );
+  for (const stderr of fastFailures)
+    forwardStderr(`The bun fast lane failed. The end of its output again:\n${stderr.slice(-REPEATED_FAILURE_CHARS)}`);
   const passed = lanes.every((l) => l.passed);
   const cachedSet = new Set(lanes.flatMap((l) => l.cached));
   const cached = files.filter((file) => cachedSet.has(file));

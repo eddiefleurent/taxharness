@@ -1,6 +1,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 
+export const TEST_TIMEOUT_MS = 30_000;
 export const ISOLATED_TEST_GLOBS = ["tests/isolated/**/*.test.{ts,tsx}"];
 export const SHARED_TEST_GLOBS = ["tests/**/*.test.{ts,tsx}"];
 export const SHARED_TEST_EXCLUDES = ["tests/isolated/**"];

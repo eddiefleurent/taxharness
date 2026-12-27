@@ -1,9 +1,17 @@
 import type { EngineWarning } from "./core/engine-warning.js";
 import { individualBreaksParamsFor } from "./core/individual-breaks-params.js";
 import type { LineMath } from "./core/line-math.js";
-import { allocateProportionally, formatUsd, rateToRational, roundRationalHalfUpToCents, sumSafeCents } from "./core/money.js";
+import {
+  allocateProportionally,
+  expectDefined,
+  formatUsd,
+  rateToRational,
+  roundRationalHalfUpToCents,
+  sumSafeCents,
+} from "./core/money.js";
 import type { ReturnTaxParams } from "./core/params.js";
 import type { Form4562Convention, Form4562Input, Form4562Method, Form4562RecoveryPeriod } from "./core/schemas-individual-breaks.js";
+import { zip } from "./core/zip.js";
 import type { Form4562AssetResult, Form4562Result } from "./form-4562-types.js";
 import {
   applyIrc280fPassengerAutoCap,
@@ -42,9 +50,8 @@ function defaultMethodFor(recovery: Form4562RecoveryPeriod): Form4562Method {
 }
 
 function firstYearUnits(convention: Form4562Convention, month: number): bigint {
-  const m = Math.max(1, Math.min(12, month));
-  if (convention === "MM") return BigInt(25 - 2 * m);
-  if (convention === "MQ") return ([21n, 15n, 9n, 3n] as const)[Math.min(4, Math.floor((m - 1) / 3) + 1) - 1] ?? 12n;
+  if (convention === "MM") return BigInt(25 - 2 * month);
+  if (convention === "MQ") return BigInt(27 - 6 * Math.ceil(month / 3));
   return 12n;
 }
 
@@ -190,7 +197,7 @@ export function calculateForm4562(
 
   const bonusClaims: BonusClaim[] = [];
   const assetBonusAndMacrs = prepared.map((p, idx) => {
-    const rawTentative179Cents = assetTentative179[idx] ?? 0;
+    const rawTentative179Cents = expectDefined(assetTentative179[idx]);
     const unrecoveredBeforeBonusCents = Math.max(
       0,
       sumSafeCents([p.depreciableBasisCents, -p.priorDepreciationCents, -rawTentative179Cents]),
@@ -287,7 +294,7 @@ export function calculateForm4562(
 
   const section179Weights = [section179PriorCarryforwardInCents, ...assetTentative179, ...k1Tentative179];
   const section179Allocated = allocateProportionally(section179AllowedCents, section179Weights, roundRational);
-  const priorCarryforwardAllowedCents = section179Allocated[0] ?? 0;
+  const priorCarryforwardAllowedCents = expectDefined(section179Allocated[0]);
   const k1Section179AllowedByIndexCents = section179Allocated.slice(prepared.length + 1);
   const k1Section179AllowedCents = sumSafeCents(k1Section179AllowedByIndexCents);
 
@@ -299,11 +306,9 @@ export function calculateForm4562(
   let scheduleEDepreciationCents = 0;
   const scheduleEDepreciationByActivityCents: Record<number, number> = {};
 
-  const assets: Form4562AssetResult[] = prepared.map((p, idx) => {
-    const amounts = assetBonusAndMacrs[idx];
-    if (!amounts) throw new RangeError("Missing calculated depreciation for a prepared asset.");
+  const assets: Form4562AssetResult[] = zip(prepared, assetBonusAndMacrs).map(([p, amounts], idx) => {
     const { section179TentativeAssetCents, bonusRatePercent, bonusCents, macrsBasisCents, macrsCents, capAppliedCents } = amounts;
-    const section179AllowedAssetCents = section179Allocated[idx + 1] ?? 0;
+    const section179AllowedAssetCents = expectDefined(section179Allocated[idx + 1]);
     const totalAssetDepreciationCents = sumSafeCents([section179AllowedAssetCents, bonusCents, macrsCents]);
     const remainingBasisCents = Math.max(
       0,

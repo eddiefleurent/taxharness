@@ -52,15 +52,16 @@ export function crossfootBoxes(page: Partial<NormalizedPage>) {
       "1099-DIV collectibles (28%) gain",
       "capital gain distributions",
     );
+    const collectiblesCents = row.box2dCollectiblesGainCents;
     if (
-      (row.box2bUnrecap1250GainCents ?? 0) > 0 &&
-      (row.box2dCollectiblesGainCents ?? 0) > 0 &&
+      collectiblesCents !== undefined &&
+      collectiblesCents > 0 &&
       row.box2aCapitalGainDistributionsCents !== undefined &&
-      (row.box2dCollectiblesGainCents ?? 0) <= row.box2aCapitalGainDistributionsCents
+      collectiblesCents <= row.box2aCapitalGainDistributionsCents
     ) {
       check(
         path,
-        sumSafeCents([row.box2bUnrecap1250GainCents ?? 0, row.box2dCollectiblesGainCents ?? 0]),
+        sumSafeCents([row.box2bUnrecap1250GainCents ?? 0, collectiblesCents]),
         row.box2aCapitalGainDistributionsCents,
         "1099-DIV unrecaptured section 1250 and collectibles gains",
         "capital gain distributions",

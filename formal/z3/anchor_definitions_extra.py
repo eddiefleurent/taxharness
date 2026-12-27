@@ -65,7 +65,7 @@ def _ordered_multi_item() -> dict[str, list[str]]:
             "const deductionCents = Math.min(tentativeDeductionCents, grossIncomeLimitCents);",
         ],
         "src/tax/core/schedule-h-form-2210-params.ts": [
-            "export const SCHEDULE_H_SS_MEDICARE_THRESHOLD_CENTS: Record<number, number> = {\n"
+            "export const SCHEDULE_H_SS_MEDICARE_THRESHOLD_CENTS: Record<TaxYear, number> = {\n"
             "  2022: 240_000,\n"
             "  2023: 260_000,\n"
             "  2024: 270_000,\n"
@@ -93,9 +93,9 @@ def _ordered_multi_item() -> dict[str, list[str]]:
         "src/tax/form-1116-baskets.ts": [
             "function combineBaskets(",
             "const regularTaxCapCents = Math.max(0, regularTaxCents);",
-            "const weights = [passive?.allowedCreditCents ?? 0, general?.allowedCreditCents ?? 0];",
+            "const weights = [passive?.allowedCreditCents ?? 0, general.allowedCreditCents] as const;",
             "const regularTaxCapAppliedCents = Math.max(0, sumSafeCents([rawTotal, -regularTaxCapCents]));",
-            "const [passiveReduction = 0, generalReduction = 0] = allocateProportionallyExact(regularTaxCapAppliedCents, weights, math.roundRational);",
+            "const [passiveReduction, generalReduction] = allocateProportionallyExact(regularTaxCapAppliedCents, weights, math.roundRational);",
             "allowedCreditCents: sumSafeCents([passiveResult.allowedCreditCents, -passiveReduction]),",
             "carryforwardOutCents: sumSafeCents([passiveResult.carryforwardOutCents, passiveReduction]),",
             "allowedCreditCents: sumSafeCents([generalResult.allowedCreditCents, -generalReduction]),",
@@ -128,7 +128,7 @@ def _ordered_multi_item() -> dict[str, list[str]]:
             "function aggregationAssignment(",
             "if (missing.length > 0 || members.length < 2) {",
             'code: "QBI_AGGREGATION_IGNORED",',
-            "if (members.some((index) => trades[index]?.isSstb ?? false)) {",
+            "if (members.some((index) => expectDefined(trades[index]).isSstb)) {",
             'code: "QBI_AGGREGATION_SSTB_REJECTED",',
             "if (members.some((index) => assigned.has(index))) {",
             'code: "QBI_AGGREGATION_DUPLICATE_TRADE",',
@@ -144,7 +144,7 @@ def _ordered_multi_item() -> dict[str, list[str]]:
             "const sstbApplied = allocateCentsByBigIntWeights(sstbAppliedTotal, sstbWeights, unitCents, unitTieKeys);",
             "const netNonPositive = lossPoolCents > 0 && adjustedPositiveCents <= lossPoolCents;",
             ": allocateCentsByBigIntWeights(lossPoolCents, adjustedWeights, unitCents, unitTieKeys);",
-            "const groupNetQbiCents = unitNetQbi[unitIndex] ?? 0;",
+            "const groupNetQbiCents = expectDefined(unitNetQbi[unitIndex]);",
             "const shares = allocateCentsByBigIntWeights(",
             "qbiSstbLossCarryforwardOutCents: strandedSstbCents,",
             "const priorSstbInput = Math.min(Math.max(0, priorSstbLossCarryforwardCents), Math.max(0, priorQbiLossCarryforwardCents));",
@@ -226,7 +226,7 @@ def _ordered_multi_item() -> dict[str, list[str]]:
             "return allowCarryover ? result : { ...result, carryforwardOutCents: 0 };",
             "function combineAllBaskets(",
             "const regularTaxCapAppliedCents = Math.max(0, sumSafeCents([rawTotal, -regularTaxCapCents]));",
-            "const [pRed = 0, gRed = 0, bRed = 0, sRed = 0] = allocateProportionallyExact(regularTaxCapAppliedCents, weights, math.roundRational);",
+            "const [pRed, gRed, bRed, sRed] = allocateProportionallyExact(regularTaxCapAppliedCents, weights, math.roundRational);",
             "s951aRes = reduce(s951aRes, sRed, false);",
             "export function resolveExtendedForm1116Baskets(",
             "const section951a = hasSection951a",

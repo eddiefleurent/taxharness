@@ -9,7 +9,7 @@ import {
   repaymentCapCentsFor,
 } from "./form-8962-params.js";
 import type { LineMath } from "./line-math.js";
-import { sumSafeCents } from "./money.js";
+import { expectDefined, sumSafeCents } from "./money.js";
 import type { ReturnTaxParams } from "./return-tax-params.js";
 import { AlternativeMarriageYearSchema, NonNegativeCentsSchema, SharedPolicyAllocationSchema } from "./schemas-forms.js";
 
@@ -222,9 +222,9 @@ export function calculateForm8962(
       }
     }
     monthResults = enrollments.map((enrollment, i) => {
-      const slcsp = slcsps[i] ?? 0;
-      const aptc = aptcs[i] ?? 0;
-      const effectivePtc = (alternativeMarriageYearUsed ? altPtcs[i] : ptcs[i]) ?? 0;
+      const slcsp = expectDefined(slcsps[i]);
+      const aptc = expectDefined(aptcs[i]);
+      const effectivePtc = expectDefined((alternativeMarriageYearUsed ? altPtcs : ptcs)[i]);
       const standardAssistance = Math.max(0, sumSafeCents([slcsp, -monthlyContributionCents]));
       const assistance = alternativeMarriageYearUsed && effectivePtc < enrollment ? effectivePtc : standardAssistance;
       const contribution =

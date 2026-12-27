@@ -1,7 +1,7 @@
 import type { EngineWarning } from "./core/engine-warning.js";
 import { nonRollover1099RGrossCents } from "./core/form-1099r-helpers.js";
 import type { LineMath } from "./core/line-math.js";
-import { formatUsd, sumSafeCents } from "./core/money.js";
+import { expectDefined, formatUsd, sumSafeCents } from "./core/money.js";
 import type { Form5329YearParams } from "./core/params.js";
 import type { Form1099R, Form5329ExceptionCode } from "./core/schemas.js";
 import type {
@@ -287,10 +287,10 @@ export function evaluateOwnerPartOne(
             message: `${ownerPrefix} (${form.payer}): first-time homebuyer exception (code 09) applies only to IRAs.`,
           });
         } else {
-          excluded = preallocatedExclusion.get(formIndex) ?? 0;
+          excluded = expectDefined(preallocatedExclusion.get(formIndex));
         }
       } else if (code === "19") {
-        excluded = preallocatedExclusion.get(formIndex) ?? 0;
+        excluded = expectDefined(preallocatedExclusion.get(formIndex));
       } else if (code === "22") {
         if (yearParams.domesticAbuseCapCents <= 0) {
           warnings.push({
@@ -298,7 +298,7 @@ export function evaluateOwnerPartOne(
             message: `${ownerPrefix} (${form.payer}): domestic abuse victim exception (code 22) applies to distributions made in 2024 or later.`,
           });
         } else {
-          excluded = preallocatedExclusion.get(formIndex) ?? 0;
+          excluded = expectDefined(preallocatedExclusion.get(formIndex));
         }
       } else if (code === "23") {
         if (yearParams.emergencyPersonalExpenseCapCents <= 0) {

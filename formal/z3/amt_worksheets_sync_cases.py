@@ -78,7 +78,7 @@ def return_facts(**changes):
 
 
 SEPARATE = {
-    "passive": basket(10_000, 5_000_000), "general": basket(20_000, 5_000_000, 0), "foreignBranch": basket(30_000, 5_000_000, 5_000),
+    "passive": basket(10_000, 5_000_000), "general": basket(20_000, 5_000_000, 2_500), "foreignBranch": basket(30_000, 5_000_000, 5_000),
     "section951a": basket(40_000, 5_000_000, 5_000),
 }
 ITEMIZED = {"deductionUsed": "itemized", "deductionCents": 3_000_000, "saltCappedCents": 1_000_000, "otherTaxesCents": 50_000, "section68ReductionCents": 20_000}

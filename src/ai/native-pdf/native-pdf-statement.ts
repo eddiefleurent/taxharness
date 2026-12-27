@@ -246,13 +246,12 @@ export function verifyStatementTotals(
         check.issues.push("reported source conflicts with Form 8949 box");
       }
       if (rollup && summary.summary.rowCount !== undefined) {
-        const counts = rollup.children.map((child) => {
+        const counts = rollup.children.flatMap((child) => {
           if (child.summary.rowCount !== undefined) return child.summary.rowCount;
           const rows = overlapping.filter((row) => matchesScope(child, row));
-          return comparableAmounts(child, rows) ? rows.length : undefined;
+          return comparableAmounts(child, rows) ? rows.length : [];
         });
-        if (counts.some((count) => count === undefined) || sumSafeCents(counts.map((count) => count ?? 0)) !== summary.summary.rowCount)
-          check.issues.push("row count");
+        if (counts.length !== rollup.children.length || sumSafeCents(counts) !== summary.summary.rowCount) check.issues.push("row count");
       }
       if (rollup) {
         if (!rollup.issues.length) corroborated.add(summary.pageIndex);

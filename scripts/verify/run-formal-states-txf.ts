@@ -18,7 +18,18 @@ export function defaultStatesTxfChecks(options: Pick<RunnerOptions, "formalDir" 
       args: [path.join(options.formalDir, "federal", "check-federal-forms-invariants.ts")],
     },
     { name: "txf-export", command: options.bunPath, args: [path.join(options.formalDir, "export", "check-txf-export.ts")] },
+    { name: "state-cliffs", command: options.bunPath, args: [path.join(options.formalDir, "states", "check-state-cliffs.ts")] },
   ];
+}
+
+export function selectStatesTxfChecks(options: Pick<RunnerOptions, "formalDir" | "bunPath" | "specs">): FormalCheckSpec[] {
+  const checks = defaultStatesTxfChecks(options);
+  const wanted = (options.specs ?? []).flatMap((entry) => entry.split(",")).map((name) => name.trim());
+  if (wanted.length === 0) return checks;
+  const known = new Set(checks.map((check) => check.name));
+  const unknown = wanted.filter((name) => !known.has(name));
+  if (unknown.length > 0) throw new Error(`unknown formal check: ${unknown.map((name) => name || "<missing>").join(", ")}`);
+  return checks.filter((check) => wanted.includes(check.name));
 }
 
 async function runCachedCheck(spec: FormalCheckSpec, formalDir: string): Promise<FormalCheckResult> {
@@ -50,7 +61,7 @@ async function runCachedCheck(spec: FormalCheckSpec, formalDir: string): Promise
 
 async function main(argv: readonly string[]): Promise<number> {
   const options = parseRunnerArgs(argv);
-  const specs = defaultStatesTxfChecks(options);
+  const specs = selectStatesTxfChecks(options);
   const wallStart = performance.now();
   const results = await Promise.all(specs.map((spec) => runCachedCheck(spec, options.formalDir)));
   const wallMs = performance.now() - wallStart;

@@ -27,8 +27,8 @@ function computeCategoryBasket(
   hasVintageLedger: boolean,
   ctx: ForeignTaxCreditContext,
   math: LineMath,
-  allowCarryover = true,
-  qdcg?: Form1116QdcgInputs,
+  allowCarryover: boolean,
+  qdcg: Form1116QdcgInputs | undefined,
 ): Form1116PassiveResult {
   const result = calculateForm1116PassiveCredit(
     {
@@ -68,7 +68,7 @@ function combineAllBaskets(
     general?.allowedCreditCents ?? 0,
     foreignBranch?.allowedCreditCents ?? 0,
     section951a?.allowedCreditCents ?? 0,
-  ];
+  ] as const;
   const rawTotal = sumSafeCents(weights);
   const regularTaxCapAppliedCents = Math.max(0, sumSafeCents([rawTotal, -regularTaxCapCents]));
   let passiveRes = passive;
@@ -76,7 +76,7 @@ function combineAllBaskets(
   let branchRes = foreignBranch;
   let s951aRes = section951a;
   if (regularTaxCapAppliedCents > 0) {
-    const [pRed = 0, gRed = 0, bRed = 0, sRed = 0] = allocateProportionallyExact(regularTaxCapAppliedCents, weights, math.roundRational);
+    const [pRed, gRed, bRed, sRed] = allocateProportionallyExact(regularTaxCapAppliedCents, weights, math.roundRational);
     const reduce = (res: Form1116PassiveResult | undefined, red: number, allowCarry: boolean) =>
       res
         ? {

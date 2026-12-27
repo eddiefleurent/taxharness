@@ -88,11 +88,12 @@ describe("parallel formal-z3 runner properties", () => {
 
   it("builds states-txf check specs without TLA jar dependency and formats custom report labels", () => {
     const specs = defaultStatesTxfChecks({ formalDir: "formal", bunPath: "/usr/local/bin/bun" });
-    expect(specs.map((s) => s.name)).toEqual(["state-tax", "federal-forms", "txf-export"]);
+    expect(specs.map((s) => s.name)).toEqual(["state-tax", "federal-forms", "txf-export", "state-cliffs"]);
     expect(specs.map((s) => path.basename(s.args[0]!))).toEqual([
       "check-state-tax.ts",
       "check-federal-forms-invariants.ts",
       "check-txf-export.ts",
+      "check-state-cliffs.ts",
     ]);
 
     const report = formatReport(

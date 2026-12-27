@@ -29,7 +29,7 @@ def _ordered_calculators() -> dict[str, list[str]]:
             'if (asset.gvwrLbs <= 14_000) return "heavy_suv";',
             'return "heavy_non_suv";',
             "if (rawSegTotal > parentCost) {",
-            "const [allocFive = 0, allocSeven = 0, allocFifteen = 0] = allocateProportionallyExact(parentCost, [rawFive, rawSeven, rawFifteen], math.roundRational);",
+            "const [allocFive, allocSeven, allocFifteen] = allocateProportionallyExact(parentCost, [rawFive, rawSeven, rawFifteen], math.roundRational);",
             "const allocatedSegTotal = sumSafeCents([five, seven, fifteen]);",
             "const remainingBuilding = Math.max(0, sumSafeCents([parentCost, -allocatedSegTotal]));",
             "if (asset.businessUsePercent <= 50) {",

@@ -4,6 +4,7 @@ import { scheduleDRateGainReviewNeeded } from "../../tax/index.js";
 import { type FormFieldValues, formatAdjustment, formatIrsDollarString } from "../field-format.js";
 import { parseExportInput } from "../parse-export-input.js";
 import { printedScheduleD, type ScheduleDPrintLine } from "./capital-form-amounts.js";
+import { form4952Triggered } from "./f4952-fields.js";
 
 export const SCHEDULE_D_FIELDS = {
   line1bProceeds: "topmostSubform[0].Page1[0].Table_PartI[0].Row1b[0].f1_7[0]",
@@ -45,6 +46,7 @@ export const SCHEDULE_D_FIELDS = {
   line18Rate28Gain: "topmostSubform[0].Page2[0].f2_2[0]",
   line19Unrecaptured1250Gain: "topmostSubform[0].Page2[0].f2_3[0]",
   line20ZeroCollectiblesYes: "topmostSubform[0].Page2[0].c2_2[0]",
+  line20ZeroCollectiblesNo: "topmostSubform[0].Page2[0].c2_2[1]",
   line21AllowableLoss: "topmostSubform[0].Page2[0].f2_4[0]",
   line22QualDivYes: "topmostSubform[0].Page2[0].c2_3[0]",
   line22QualDivNo: "topmostSubform[0].Page2[0].c2_3[1]",
@@ -143,7 +145,18 @@ export function mapScheduleDFields(rawInput: TaxReturnInputDraft, result: TaxCal
     if (rate28 > 0) text[SCHEDULE_D_FIELDS.line18Rate28Gain] = fmt(rate28);
     if (gain1250 > 0) text[SCHEDULE_D_FIELDS.line19Unrecaptured1250Gain] = fmt(gain1250);
     const rateGainReview = scheduleDRateGainReviewNeeded(federal, input);
-    checkboxes[SCHEDULE_D_FIELDS.line20ZeroCollectiblesYes] = !rateGainReview;
+    const hasForm4952 = form4952Triggered(input, result);
+    const homeSale = federal.individualBreaks?.homeSale;
+    const hasActualRateGain =
+      rate28 > 0 ||
+      gain1250 > 0 ||
+      Boolean(homeSale && !homeSale.isShortTerm && homeSale.taxableSection1250GainCents > 0) ||
+      (federal.form6252?.recognizedUnrecaptured1250GainCents ?? 0) > 0 ||
+      (federal.form8824?.recognizedUnrecaptured1250GainCents ?? 0) > 0;
+    checkboxes[SCHEDULE_D_FIELDS.line20ZeroCollectiblesYes] = !rateGainReview && !hasForm4952;
+    if (hasForm4952 || hasActualRateGain) {
+      checkboxes[SCHEDULE_D_FIELDS.line20ZeroCollectiblesNo] = true;
+    }
     if (rateGainReview) {
       warnings.push(
         "Schedule D line 20 was left blank: confirm 28% rate gain (line 18) and unrecaptured section 1250 gain (line 19) against all source forms, including Form 1099-DIV.",

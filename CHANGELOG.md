@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - OS per-user app-data default workspace storage (`0700`/`0600` permissions) and a startup purge of expired `.staged-batches` files.
 
 ### Fixed
-- Form 8962 Part V uses half of the couple's actual household income and covers the month of the wedding (Reg. 1.36B-4(b)(2)(ii)(B)). `taxpayerPreMarriageMagiCents` and `spousePreMarriageMagiCents` are now optional and ignored, so saved drafts still load.
+- Form 8962 Part V uses half of the couple's actual household income and covers the month of the wedding (Reg. 1.36B-4(b)(2)(ii)(B)). `taxpayerPreMarriageMagiCents` and `spousePreMarriageMagiCents` are now optional and ignored, so saved drafts still load, with a notice that the amounts are not used.
 - Form 2441 deems student or disabled earned income only on a joint return (IRC 21(d)(2)).
 - Form 8615 line 1 adds back Schedule C and Schedule F losses (net of any amount Form 461 restored) and the net operating loss deduction.
 

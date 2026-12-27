@@ -103,12 +103,14 @@ describe("pr-check path triggers", () => {
     expect(step(z3Plan, "formal-mutation").skipped).toBe(false);
     expect(step(z3Plan, "export-gates").skipped).toBe(true);
     expect(step(z3Plan, "formal-states-txf").skipped).toBe(true);
+    expect(step(z3Plan, "formal-state-cliffs").skipped).toBe(true);
     expect(step(z3Plan, "formal-return-merge").skipped).toBe(true);
 
     const cliffFile = "formal/states/cliff-catalog.ts";
     const cliffPlan = planPrCheck({ base: "origin/main", changed: [cliffFile], root: workspace([cliffFile]) });
     expect(step(cliffPlan, "export-gates").skipped).toBe(false);
     expect(step(cliffPlan, "formal-states-txf").skipped).toBe(false);
+    expect(step(cliffPlan, "formal-state-cliffs").skipped).toBe(false);
   });
 
   it("skips biome when only biome-ignored JS/TS/JSON files under formal/ or config/ change", () => {
@@ -191,11 +193,13 @@ describe("pr-check path triggers", () => {
     expect(step(plan, "formal-mutation").skipped).toBe(false);
     expect(step(plan, "export-gates").skipped).toBe(true);
     expect(step(plan, "formal-states-txf").skipped).toBe(true);
+    expect(step(plan, "formal-state-cliffs").skipped).toBe(true);
 
     for (const file of ["formal/export/check-txf-export.ts", "formal/federal/check-readiness-matrix.ts"]) {
       const scoped = planPrCheck({ base: "origin/main", changed: [file], root: workspace([file]) });
       expect(step(scoped, "export-gates").skipped).toBe(false);
       expect(step(scoped, "formal-states-txf").skipped).toBe(false);
+      expect(step(scoped, "formal-state-cliffs").skipped).toBe(false);
     }
     const statesOnly = planPrCheck({
       base: "origin/main",
@@ -203,6 +207,7 @@ describe("pr-check path triggers", () => {
       root: workspace(["formal/states/check-state-tax.ts"]),
     });
     expect(step(statesOnly, "formal-states-txf").skipped).toBe(false);
+    expect(step(statesOnly, "formal-state-cliffs").skipped).toBe(false);
     expect(step(statesOnly, "export-gates").skipped).toBe(false);
   });
 

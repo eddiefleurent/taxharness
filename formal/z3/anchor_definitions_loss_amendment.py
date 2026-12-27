@@ -49,7 +49,7 @@ def _ordered_loss_amendment() -> dict[str, list[str]]:
             "const { ded } = resolveDeductionsWithIrc1341(input, params, math, agiBeforeNolCents, context.specialLine16Extras, (line16Extras) => "
             "calculateFederalDeductions(qcdInput, params, math, effSources, agiBeforeNolCents, context.adj, line16Extras, context.unmergedK1CharitableCashCents, true),);",
             "const taxableBeforeNolCents = Math.max(0, sumSafeCents([agiBeforeNolCents, -ded.deductionCents, -ded.obbbDeductionsCents]));",
-            "const nolEval = calculateNolCarryforward(nolInput, taxableBeforeNolCents, params, math);",
+            "const nolEval = expectDefined(calculateNolCarryforward(nolInput, taxableBeforeNolCents, params, math));",
         ],
         "src/tax/nol-carryforward.ts": [
             "const pre2018CarryforwardInCents = math.line(input.pre2018CarryforwardCents);",

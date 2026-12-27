@@ -14,8 +14,6 @@ const Q = "src/tax/form-8995a.ts";
 const S = "src/tax/qbi-shared-deductions.ts";
 const B = "src/tax/brackets.ts";
 const E = "src/tax/core/eic.ts";
-const R = "src/tax/form-8582.ts";
-const S1244 = "src/tax/section-1244.ts";
 const P1 = "src/tax/form-5329-part1.ts";
 const P9 = "src/tax/form-5329-part9.ts";
 const SCHA = "src/tax/schedule-a.ts";
@@ -30,72 +28,20 @@ const UNDEF_GTE_25 =
   "in JavaScript, undefined >= 25 evaluates to false identically to 0 >= 25, so removing ?? 0 before >= 25 is equivalent";
 const SORT_SIGN = "Array.prototype.sort only reads the comparator sign";
 
-const NET_QBI = "netNonPositive || weight <= 0 ? 0 : sumSafeCents([weight, -(poolAllocated[index] ?? 0)]),";
-const REMAINING_LOSS = "p.passiveNet < 0 ? sumSafeCents([-p.passiveNet, -(specialAlloc[idx] ?? 0)]) : 0,";
 
 export const EQUIVALENT_MUTANTS_AST: Readonly<Record<string, EquivalenceEntry>> = {
   [`${SIR}|medicareWagesForW2|return w.box5MedicareWagesCents ?? ((w.rrtaCompensationCents ?? 0) > 0 ? 0 : w.box1WagesCents);|w.rrtaCompensationCents ?? 0->w.rrtaCompensationCents#1`]:
     mathEntry(UNDEF_GT_ZERO),
 
   // form-8995a.ts: parallel array noUncheckedIndexedAccess fallbacks (same lines as existing 0->1 SAME_LEN_FALLBACK entries)
-  [`${Q}|calculateMultiTradeQbi|const sharedSeDeductionCents = sharedSeShares[index] ?? 0;|sharedSeShares[index] ?? 0->sharedSeShares[index]#1`]:
-    mathEntry(SAME_LEN_NULLISH),
   [`${Q}|calculateMultiTradeQbi|const memberTieKeys = members.map((index) => tieKeys[index] ?? "");|tieKeys[index] ?? ""->tieKeys[index]#1`]:
     mathEntry(SAME_LEN_NULLISH),
   [`${Q}|calculateMultiTradeQbi|const unitTieKey = members.length === 1 ? (memberTieKeys[0] ?? "") : [...memberTieKeys].sort().join("\\u0001");|memberTieKeys[0] ?? ""->memberTieKeys[0]#1`]:
-    mathEntry(SAME_LEN_NULLISH),
-  [`${Q}|calculateMultiTradeQbi|isSstb: members.length === 1 && (scaled[members[0] ?? 0]?.trade.isSstb ?? false),|scaled[members[0] ?? 0]?.trade.isSstb ?? false->scaled[members[0] ?? 0]?.trade.isSstb#1`]:
-    mathEntry(SAME_LEN_NULLISH),
-  [`${Q}|calculateMultiTradeQbi|isSstb: members.length === 1 && (scaled[members[0] ?? 0]?.trade.isSstb ?? false),|members[0] ?? 0->members[0]#1`]:
-    mathEntry(SAME_LEN_NULLISH),
-  [`${Q}|calculateMultiTradeQbi|isSstb: members.length === 1 && (scaled[members[0] ?? 0]?.trade.isSstb ?? false),|false->true#1`]:
-    mathEntry(SAME_LEN_NULLISH),
-  [`${Q}|calculateMultiTradeQbi|combinedQbiCents: sumSafeCents(members.map((index) => scaled[index]?.scaledQbiCents ?? 0)),|scaled[index]?.scaledQbiCents ?? 0->scaled[index]?.scaledQbiCents#1`]:
-    mathEntry(SAME_LEN_NULLISH),
-  [`${Q}|calculateMultiTradeQbi|combinedWagesCents: sumSafeCents(members.map((index) => scaled[index]?.scaledWagesCents ?? 0)),|scaled[index]?.scaledWagesCents ?? 0->scaled[index]?.scaledWagesCents#1`]:
-    mathEntry(SAME_LEN_NULLISH),
-  [`${Q}|calculateMultiTradeQbi|combinedUbiaCents: sumSafeCents(members.map((index) => scaled[index]?.scaledUbiaCents ?? 0)),|scaled[index]?.scaledUbiaCents ?? 0->scaled[index]?.scaledUbiaCents#1`]:
-    mathEntry(SAME_LEN_NULLISH),
-  [`${Q}|calculateMultiTradeQbi|memberNegCents: sumSafeCents(members.map((index) => Math.max(0, -(scaled[index]?.scaledQbiCents ?? 0)))),|scaled[index]?.scaledQbiCents ?? 0->scaled[index]?.scaledQbiCents#1`]:
-    mathEntry(SAME_LEN_NULLISH),
-  [`${Q}|calculateMultiTradeQbi|const adjustedWeights = units.map((_unit, index) => sumSafeCents([positiveWeights[index] ?? 0, -(sstbApplied[index] ?? 0)]));|positiveWeights[index] ?? 0->positiveWeights[index]#1`]:
-    mathEntry(SAME_LEN_NULLISH),
-  [`${Q}|calculateMultiTradeQbi|const adjustedWeights = units.map((_unit, index) => sumSafeCents([positiveWeights[index] ?? 0, -(sstbApplied[index] ?? 0)]));|sstbApplied[index] ?? 0->sstbApplied[index]#1`]:
-    mathEntry(SAME_LEN_NULLISH),
-  [`${Q}|calculateMultiTradeQbi|${NET_QBI}|poolAllocated[index] ?? 0->poolAllocated[index]#1`]: mathEntry(SAME_LEN_NULLISH),
-  [`${Q}|calculateMultiTradeQbi|const unitAllocatedLosses = units.map((_unit, index) => sumSafeCents([sstbApplied[index] ?? 0, poolAllocated[index] ?? 0]));|sstbApplied[index] ?? 0->sstbApplied[index]#1`]:
-    mathEntry(SAME_LEN_NULLISH),
-  [`${Q}|calculateMultiTradeQbi|const unitAllocatedLosses = units.map((_unit, index) => sumSafeCents([sstbApplied[index] ?? 0, poolAllocated[index] ?? 0]));|poolAllocated[index] ?? 0->poolAllocated[index]#1`]:
-    mathEntry(SAME_LEN_NULLISH),
-  [`${Q}|calculateMultiTradeQbi|const groupNetQbiCents = unitNetQbi[unitIndex] ?? 0;|unitNetQbi[unitIndex] ?? 0->unitNetQbi[unitIndex]#1`]:
-    mathEntry(SAME_LEN_NULLISH),
-  [`${Q}|calculateMultiTradeQbi|allocatedLosses[index] = Math.max(0, scaled[index]?.scaledQbiCents ?? 0);|scaled[index]?.scaledQbiCents ?? 0->scaled[index]?.scaledQbiCents#1`]:
-    mathEntry(SAME_LEN_NULLISH),
-  [`${Q}|calculateMultiTradeQbi|const memberPosWeights = unit.members.map((index) => Math.max(0, scaled[index]?.scaledQbiCents ?? 0));|scaled[index]?.scaledQbiCents ?? 0->scaled[index]?.scaledQbiCents#1`]:
-    mathEntry(SAME_LEN_NULLISH),
-  [`${Q}|calculateMultiTradeQbi|const groupTotalLossCents = sumSafeCents([unit.memberNegCents, unitAllocatedLosses[unitIndex] ?? 0]);|unitAllocatedLosses[unitIndex] ?? 0->unitAllocatedLosses[unitIndex]#1`]:
-    mathEntry(SAME_LEN_NULLISH),
-  [`${Q}|calculateMultiTradeQbi|const memberLoss = lossShares[position] ?? 0;|lossShares[position] ?? 0->lossShares[position]#1`]:
-    mathEntry(SAME_LEN_NULLISH),
-  [`${Q}|calculateMultiTradeQbi|netQbi[index] = sumSafeCents([memberPosWeights[position] ?? 0, -memberLoss]);|memberPosWeights[position] ?? 0->memberPosWeights[position]#1`]:
-    mathEntry(SAME_LEN_NULLISH),
-  [`${Q}|calculateMultiTradeQbi|unit.members.map((index) => netQbi[index] ?? 0),|netQbi[index] ?? 0->netQbi[index]#1`]:
-    mathEntry(SAME_LEN_NULLISH),
-  [`${Q}|calculateMultiTradeQbi|components[index] = shares[position] ?? 0;|shares[position] ?? 0->shares[position]#1`]:
-    mathEntry(SAME_LEN_NULLISH),
-  [`${Q}|calculateMultiTradeQbi|allocatedLossCents: allocatedLosses[idx] ?? 0,|allocatedLosses[idx] ?? 0->allocatedLosses[idx]#1`]:
-    mathEntry(SAME_LEN_NULLISH),
-  [`${Q}|calculateMultiTradeQbi|netQbiCents: netQbi[idx] ?? 0,|netQbi[idx] ?? 0->netQbi[idx]#1`]: mathEntry(SAME_LEN_NULLISH),
-  [`${Q}|calculateMultiTradeQbi|componentCents: components[idx] ?? 0,|components[idx] ?? 0->components[idx]#1`]:
     mathEntry(SAME_LEN_NULLISH),
 
   // qbi-shared-deductions.ts
   [`${S}|compareTieKeys|return a < b ? -1 : a > b ? 1 : 0;|1->2#1`]: sortQuirk(SORT_SIGN),
   [`${S}|compareTieKeys|return a < b ? -1 : a > b ? 1 : 0;|1->2#2`]: sortQuirk(SORT_SIGN),
-  [`${S}|allocateCentsByBigIntWeights|.map((weight, index) => ({ index, weight, remainder: (quotas[index] ?? 0n) % totalWeight, key: tieKeys[index] ?? "" }))|quotas[index] ?? 0n->quotas[index]#1`]:
-    mathEntry(SAME_LEN_NULLISH),
-  [`${S}|allocateCentsByBigIntWeights|for (const { index } of order.slice(0, leftover)) units[index] = (units[index] ?? 0n) + 1n;|units[index] ?? 0n->units[index]#1`]:
-    mathEntry(SAME_LEN_NULLISH),
 
   // brackets.ts
   [`${B}|forEachBracketSlice|if (taxableCents <= 0) return;|<=-><#1`]:
@@ -104,8 +50,6 @@ export const EQUIVALENT_MUTANTS_AST: Readonly<Record<string, EquivalenceEntry>> 
     mathEntry("when remaining == 0, slice = Math.min(0, ...) = 0, cursor and remaining are unchanged, and onSlice(0, ...) adds 0 tax"),
   [`${B}|forEachBracketSlice|if (cursor >= bracket.upToCents) continue;|>=->>#1`]:
     mathEntry("when cursor == bracket.upToCents, slice = Math.min(remaining, 0) = 0, so onSlice(0, ...) adds 0 tax"),
-  [`${B}|calculateScheduleDTaxWorksheet|const ceiling24Cents = params.federal.ordinaryBrackets[3]?.upToCents ?? 0;|params.federal.ordinaryBrackets[3]?.upToCents ?? 0->params.federal.ordinaryBrackets[3]?.upToCents#1`]:
-    yearCoincidence("every shipped federal ordinary bracket table has 7 brackets, so ordinaryBrackets[3] is always defined"),
   [`${B}|resolveRegularForm1116RateGroups|if (ncg <= 0) {|<=-><#1`]:
     mathEntry("ncg is already clamped to Math.max(0, netCapitalGainCents), so the only newly entered value ncg == 0 yields the same all-zero rate group result"),
 
@@ -114,29 +58,14 @@ export const EQUIVALENT_MUTANTS_AST: Readonly<Record<string, EquivalenceEntry>> 
     yearCoincidence("exhaustive scan of every shipped EIC year/tier parameter row (2022-2026, four tiers, every $50 band) finds 0 bands where 4899 disagrees with 4900"),
 
   // form-8582.ts
-  [`${R}|limitPassiveActivities|${REMAINING_LOSS}|specialAlloc[idx] ?? 0->specialAlloc[idx]#1`]: mathEntry(SAME_LEN_NULLISH),
-  [`${R}|limitPassiveActivities|const disallowedCarryforwardOutCents = disallowedByIndex[idx] ?? 0;|disallowedByIndex[idx] ?? 0->disallowedByIndex[idx]#1`]:
-    mathEntry(SAME_LEN_NULLISH),
 
   // form-982.ts
 
   // section-1244.ts
-  [`${S1244}|calculateSection1244|const ordinaryLossCents = ordinaryByIndex.get(item.index) ?? 0;|ordinaryByIndex.get(item.index) ?? 0->ordinaryByIndex.get(item.index)#1`]:
-    mathEntry(SAME_LEN_NULLISH),
 
   // form-5329-part1.ts & part9.ts
   [`${P1}|evaluateOwnerPartOne|const ok = recipientAge === undefined || recipientAge >= 50 || (form.publicSafetyYearsOfService ?? 0) >= 25;|form.publicSafetyYearsOfService ?? 0->form.publicSafetyYearsOfService#1`]:
     mathEntry(UNDEF_GTE_25),
-  [`${P1}|evaluateOwnerPartOne|excluded = preallocatedExclusion.get(formIndex) ?? 0;|preallocatedExclusion.get(formIndex) ?? 0->preallocatedExclusion.get(formIndex)#1`]:
-    mathEntry("unreachable: every eligible code 09/19/22 form was populated into preallocatedExclusion by allocateDeterministic"),
-  [`${P1}|evaluateOwnerPartOne|excluded = preallocatedExclusion.get(formIndex) ?? 0;|preallocatedExclusion.get(formIndex) ?? 0->preallocatedExclusion.get(formIndex)#2`]:
-    mathEntry("unreachable: every eligible code 09/19/22 form was populated into preallocatedExclusion by allocateDeterministic"),
-  [`${P1}|evaluateOwnerPartOne|excluded = preallocatedExclusion.get(formIndex) ?? 0;|0->1#2`]:
-    mathEntry("unreachable: every eligible code 09/19/22 form was populated into preallocatedExclusion by allocateDeterministic"),
-  [`${P1}|evaluateOwnerPartOne|excluded = preallocatedExclusion.get(formIndex) ?? 0;|preallocatedExclusion.get(formIndex) ?? 0->preallocatedExclusion.get(formIndex)#3`]:
-    mathEntry("unreachable: every eligible code 09/19/22 form was populated into preallocatedExclusion by allocateDeterministic"),
-  [`${P1}|evaluateOwnerPartOne|excluded = preallocatedExclusion.get(formIndex) ?? 0;|0->1#3`]:
-    mathEntry("unreachable: every eligible code 09/19/22 form was populated into preallocatedExclusion by allocateDeterministic"),
   [`${P9}|evaluateOwnerPartNine|const rateNum = useReduced ? yearParams.rmdReducedRateNum : yearParams.rmdStandardRateNum;|yearParams.rmdReducedRateNum : yearParams.rmdStandardRateNum->yearParams.rmdStandardRateNum : yearParams.rmdReducedRateNum#1`]:
     yearCoincidence("every shipped tax year (2022-2026) has rmdReducedRateNum === rmdStandardRateNum === 1n (1/2, 1/4, or 1/10)"),
 
@@ -147,16 +76,8 @@ export const EQUIVALENT_MUTANTS_AST: Readonly<Record<string, EquivalenceEntry>> 
   // pre-nol-deductions.ts
   [`${PRE_NOL}|true,|true->false#1`]:
     mathEntry("excludeQbi only suppresses QBI computation inside calculateFederalDeductions; evaluateNolForAdjustedIncome reads only ded.deductionCents and ded.obbbDeductionsCents"),
-  [`${PRE_NOL}|schedule1Line8aCents: nolEval?.result.schedule1Line8aCents ?? 0,|nolEval?.result.schedule1Line8aCents ?? 0->nolEval?.result.schedule1Line8aCents#1`]:
-    mathEntry("early return excludes absent and zero balances, so nolEval is always defined"),
-  [`${PRE_NOL}|warnings: nolEval?.warnings ?? [],|nolEval?.warnings ?? []->nolEval?.warnings#1`]:
-    mathEntry("early return excludes absent and zero balances, so nolEval is always defined"),
 
   // form-8995a.ts: aggregationAssignment & calculateMultiTradeQbi proven equivalences
-  [`${Q}|aggregationAssignment|if (members.some((index) => trades[index]?.isSstb ?? false)) {|false->true#1`]:
-    mathEntry("members contains only indices from indexById (0..trades.length-1), so trades[index].isSstb is always a defined boolean and ?? false is unreachable"),
-  [`${Q}|aggregationAssignment|if (members.some((index) => trades[index]?.isSstb ?? false)) {|trades[index]?.isSstb ?? false->trades[index]?.isSstb#1`]:
-    mathEntry(SAME_LEN_NULLISH),
   [`${Q}|aggregationAssignment|labelCounts.set(label, priorUses + 1);|1->2#1`]:
     mathEntry("priorUses is only tested via priorUses > 0, so incrementing by 2 instead of 1 triggers QBI_AGGREGATION_DUPLICATE_ID on the exact same reuse"),
   [`${Q}|aggregationAssignment|const key = \`aggregation-\${aggregationIndex + 1}\`;|+->-#1`]:
@@ -195,14 +116,8 @@ export const EQUIVALENT_MUTANTS_AST: Readonly<Record<string, EquivalenceEntry>> 
   // section-1244.ts
 
   // schedule-a.ts
-  [`${SCHA}|limitItemizedDeductions|const topBracketStartCents = brackets.at(-2)?.upToCents ?? 0;|brackets.at(-2)?.upToCents ?? 0->brackets.at(-2)?.upToCents#1`]:
-    yearCoincidence("every shipped federal ordinary bracket table has 7 brackets, so brackets.at(-2) is always defined"),
   [`${SCHA}|limitNiitAllocableDeductions|if (allocableCents <= 0 || allowedCents >= allocableCents) {|<=-><#1`]:
     mathEntry("allocableCents >= 0 and allowedCents = Math.min(allocableCents, ...); when allocableCents == 0, allowedCents >= allocableCents is already true"),
-  [`${SCHA}|limitNiitAllocableDeductions|const [allowedInvestment = 0, allowedStateTax = 0] = allocateProportionallyExact(allowedCents, [investment, stateTax], roundRational);|0->1#1`]:
-    mathEntry("allocateProportionallyExact always returns a 2-element array of defined integers, so destructuring defaults are unreachable"),
-  [`${SCHA}|limitNiitAllocableDeductions|const [allowedInvestment = 0, allowedStateTax = 0] = allocateProportionallyExact(allowedCents, [investment, stateTax], roundRational);|0->1#2`]:
-    mathEntry("allocateProportionallyExact always returns a 2-element array of defined integers, so destructuring defaults are unreachable"),
 
   // self-employment.ts
   ["src/tax/core/self-employment.ts|summarizeNecAndMisc|: 0;|0->1#2"]:
@@ -245,10 +160,6 @@ export const EQUIVALENT_MUTANTS_AST: Readonly<Record<string, EquivalenceEntry>> 
     mathEntry("adjustedOwnerSeProfitCents feeds calculateOwnerSelfEmploymentTax where 1 cent is below the $400 (40000 cents) SE tax threshold and yields 0 SE tax identically to 0"),
   ["src/tax/core/self-employment.ts|adjustedOwnerSeProfitCents|return 0;|0->1#1"]:
     mathEntry("adjustedOwnerSeProfitCents feeds calculateOwnerSelfEmploymentTax where 1 cent is below the $400 (40000 cents) SE tax threshold and yields 0 SE tax identically to 0"),
-  ["src/tax/core/self-employment.ts|calculateSelfEmploymentTax|priorSsWagesByOwner?.primary ?? 0,|priorSsWagesByOwner?.primary ?? 0->priorSsWagesByOwner?.primary#1"]:
-    mathEntry("calculateOwnerSelfEmploymentTax defaults priorSsWagesCents = 0, so passing undefined is identical to passing 0"),
-  ["src/tax/core/self-employment.ts|calculateSelfEmploymentTax|priorSsWagesByOwner?.spouse ?? 0,|priorSsWagesByOwner?.spouse ?? 0->priorSsWagesByOwner?.spouse#1"]:
-    mathEntry("calculateOwnerSelfEmploymentTax defaults priorSsWagesCents = 0, so passing undefined is identical to passing 0"),
 
   // form-6251.ts
   ["src/tax/form-6251.ts|calculateForm6251Line7Tax|const excludedTaxCents = stack > 0 ? computeScheduleBracketTax(stack, amtBrackets, roundingMode) : 0;|>->>=#1"]:
@@ -265,26 +176,6 @@ export const EQUIVALENT_MUTANTS_AST: Readonly<Record<string, EquivalenceEntry>> 
     mathEntry("calculateForm1116PassiveCredit computes effectiveGrossIncomeCents = Math.max(grossForeignIncomeCents, worldwideGrossIncomeCents) and skips deduction apportionment when grossForeignIncomeCents === 0, so clamping to 1 instead of 0 is identical"),
   ["src/tax/form-6251.ts|evaluateAmtForm1116Baskets|tentativeMinimumTaxCapAppliedCents > 0|>->>=#1"]:
     mathEntry("when tentativeMinimumTaxCapAppliedCents === 0, allocateProportionallyExact(0, weights) returns [0, 0, 0, 0] identically to the false branch"),
-  ["src/tax/form-6251.ts|evaluateAmtForm1116Baskets|const allowed = weights.map((w, i) => sumSafeCents([w, -(reductions[i] ?? 0)]));|reductions[i] ?? 0->reductions[i]#1"]:
-    mathEntry(SAME_LEN_NULLISH),
-  ["src/tax/form-6251.ts|evaluateAmtForm1116Baskets|const allowed = weights.map((w, i) => sumSafeCents([w, -(reductions[i] ?? 0)]));|0->1#1"]:
-    mathEntry(SAME_LEN_NULLISH),
-  ["src/tax/form-6251.ts|evaluateAmtForm1116Baskets|passiveAllowedCreditCents: allowed[0] ?? 0,|allowed[0] ?? 0->allowed[0]#1"]:
-    mathEntry(SAME_LEN_NULLISH),
-  ["src/tax/form-6251.ts|evaluateAmtForm1116Baskets|passiveAllowedCreditCents: allowed[0] ?? 0,|0->1#2"]:
-    mathEntry(SAME_LEN_NULLISH),
-  ["src/tax/form-6251.ts|evaluateAmtForm1116Baskets|generalAllowedCreditCents: allowed[1] ?? 0,|allowed[1] ?? 0->allowed[1]#1"]:
-    mathEntry(SAME_LEN_NULLISH),
-  ["src/tax/form-6251.ts|evaluateAmtForm1116Baskets|generalAllowedCreditCents: allowed[1] ?? 0,|0->1#1"]:
-    mathEntry(SAME_LEN_NULLISH),
-  ["src/tax/form-6251.ts|evaluateAmtForm1116Baskets|foreignBranchAllowedCreditCents: allowed[2] ?? 0,|allowed[2] ?? 0->allowed[2]#1"]:
-    mathEntry(SAME_LEN_NULLISH),
-  ["src/tax/form-6251.ts|evaluateAmtForm1116Baskets|foreignBranchAllowedCreditCents: allowed[2] ?? 0,|0->1#1"]:
-    mathEntry(SAME_LEN_NULLISH),
-  ["src/tax/form-6251.ts|evaluateAmtForm1116Baskets|section951aAllowedCreditCents: allowed[3] ?? 0,|allowed[3] ?? 0->allowed[3]#1"]:
-    mathEntry(SAME_LEN_NULLISH),
-  ["src/tax/form-6251.ts|evaluateAmtForm1116Baskets|section951aAllowedCreditCents: allowed[3] ?? 0,|0->1#1"]:
-    mathEntry(SAME_LEN_NULLISH),
 
   // form-5329.ts & form-5329-ira-excess.ts & form-5329-part1.ts
   ["src/tax/form-5329.ts|calculateRetirementWithForm5329|f5329.totalDisasterDeferredIncomeCents > 0 |||0->1#1"]:
@@ -347,35 +238,12 @@ export const EQUIVALENT_MUTANTS_AST: Readonly<Record<string, EquivalenceEntry>> 
     mathEntry("in JavaScript, /[BW]/.test(undefined) tests \"undefined\" which contains neither uppercase B nor W, returning false identically to \"\""),
   ["src/tax/wash-sale-rollover.ts|pieceLots|const sold = lot.dateSold ?? \"\";|lot.dateSold ?? \"\"->lot.dateSold#1"]:
     mathEntry("applyWashSaleRollover filters lot.dateSold !== undefined before calling pieceLots, so lot.dateSold is always defined"),
-  ["src/tax/wash-sale-rollover.ts|pieceLots|proceedsCents: proceeds[i] ?? 0,|proceeds[i] ?? 0->proceeds[i]#1"]: mathEntry(SAME_LEN_NULLISH),
-  ["src/tax/wash-sale-rollover.ts|pieceLots|proceedsCents: proceeds[i] ?? 0,|0->1#1"]: mathEntry(SAME_LEN_NULLISH),
-  ["src/tax/wash-sale-rollover.ts|pieceLots|costBasisCents: basis[i] ?? 0,|basis[i] ?? 0->basis[i]#1"]: mathEntry(SAME_LEN_NULLISH),
-  ["src/tax/wash-sale-rollover.ts|pieceLots|costBasisCents: basis[i] ?? 0,|0->1#1"]: mathEntry(SAME_LEN_NULLISH),
-  ["src/tax/wash-sale-rollover.ts|pieceLots|...(tacked !== undefined && { dateAcquired: tacked, washBasisAdjustmentCents: t?.cents ?? 0 }),|t?.cents ?? 0->t?.cents#1"]:
-    mathEntry("tacked is derived from t?.open.entry.tackedAcquiredDate, so tacked !== undefined guarantees t is defined with a defined numeric cents field"),
-  ["src/tax/wash-sale-rollover.ts|pieceLots|...(tacked !== undefined && { dateAcquired: tacked, washBasisAdjustmentCents: t?.cents ?? 0 }),|0->1#1"]:
-    mathEntry("tacked !== undefined guarantees t is defined with a defined numeric cents field, so ?? 0 is unreachable"),
-  ["src/tax/wash-sale-rollover.ts|pieceLots|...(espp && { esppOrdinaryIncomeCents: espp[i] ?? 0 }),|espp[i] ?? 0->espp[i]#1"]:
-    mathEntry(SAME_LEN_NULLISH),
-  ["src/tax/wash-sale-rollover.ts|pieceLots|...(espp && { esppOrdinaryIncomeCents: espp[i] ?? 0 }),|0->1#1"]: mathEntry(SAME_LEN_NULLISH),
-  ["src/tax/wash-sale-rollover.ts|pieceLots|...(reduction && { basisReductionCents: reduction[i] ?? 0 }),|reduction[i] ?? 0->reduction[i]#1"]:
-    mathEntry(SAME_LEN_NULLISH),
-  ["src/tax/wash-sale-rollover.ts|pieceLots|...(reduction && { basisReductionCents: reduction[i] ?? 0 }),|0->1#1"]:
-    mathEntry(SAME_LEN_NULLISH),
   ["src/tax/wash-sale-rollover.ts|byText|return a < b ? -1 : a > b ? 1 : 0;|1->2#1"]: sortQuirk(SORT_SIGN),
   ["src/tax/wash-sale-rollover.ts|byText|return a < b ? -1 : a > b ? 1 : 0;|1->2#2"]: sortQuirk(SORT_SIGN),
   ["src/tax/wash-sale-rollover.ts|compareLots|return (dayNumber(a.lot.dateSold) ?? 0) - (dayNumber(b.lot.dateSold) ?? 0) || a.index - b.index;|-->+#2"]:
     sortQuirk("ECMAScript Array.prototype.sort is stable and passes tied elements with a.index > b.index >= 0, so a.index - b.index > 0 and a.index + b.index > 0 are identical"),
   ["src/tax/wash-sale-rollover.ts|applyWashSaleRollover|a.order - b.order,|-->+#1"]:
     sortQuirk("ECMAScript Array.prototype.sort is stable and passes tied elements with a.order > b.order >= 0, so a.order - b.order > 0 and a.order + b.order > 0 are identical"),
-  ["src/tax/core/form-2441.ts|evaluateForm2441Benefits|const qualifyingPersons = input.dependentCareQualifyingPersons ?? fallback?.count ?? 0;|input.dependentCareQualifyingPersons ?? fallback?.count ?? 0->input.dependentCareQualifyingPersons ?? fallback?.count#1"]:
-    mathEntry("when the explicit count is undefined the fallback count is always computed as a number, so the final zero fallback is unreachable under valid schema inputs"),
-  ["src/tax/core/form-8962.ts|calculateForm8962|const slcsp = slcsps[i] ?? 0;|slcsps[i] ?? 0->slcsps[i]#1"]:
-    mathEntry("the per-month arrays are dense and pushed once for every month, so every index in the monthResults map is defined"),
-  ["src/tax/core/form-8962.ts|calculateForm8962|const aptc = aptcs[i] ?? 0;|aptcs[i] ?? 0->aptcs[i]#1"]:
-    mathEntry("the per-month arrays are dense and pushed once for every month, so every index in the monthResults map is defined"),
-  ["src/tax/core/form-8962.ts|calculateForm8962|const effectivePtc = (alternativeMarriageYearUsed ? altPtcs[i] : ptcs[i]) ?? 0;|(alternativeMarriageYearUsed ? altPtcs[i] : ptcs[i]) ?? 0->(alternativeMarriageYearUsed ? altPtcs[i] : ptcs[i])#1"]:
-    mathEntry("the per-month arrays are dense and pushed once for every month, so every index in the monthResults map is defined"),
   ["src/tax/federal-other-taxes.ts|calculateNetInvestmentIncomeTax|? input.scheduleEProperties?.[activity.sourceIndex ?? -1]|activity.sourceIndex ?? -1->activity.sourceIndex#1"]:
     mathEntry("scheduleEProperties is a dense array, so both index -1 and index undefined miss the array and yield the same undefined source"),
   ["src/tax/federal-other-taxes.ts|calculateFederalOtherTaxes|traderMtmNetOrdinaryGainLossCents: sources.traderMtm?.netOrdinaryGainLossCents ?? 0,|sources.traderMtm?.netOrdinaryGainLossCents ?? 0->sources.traderMtm?.netOrdinaryGainLossCents#1"]:
@@ -386,12 +254,6 @@ export const EQUIVALENT_MUTANTS_AST: Readonly<Record<string, EquivalenceEntry>> 
     mathEntry("clamping to 1 instead of 0 only changes a nonpositive base to one cent, which rounds to zero cents at the 0.9 percent additional Medicare rate"),
   ["src/tax/federal-other-taxes.ts|calculateFederalOtherTaxes|additionalMedicareSeTaxCents = math.applyRate(Math.max(0, sumSafeCents([sources.seNetEarningsCents, -remainingThresholdCents])), rate);|0->1#1"]:
     mathEntry("clamping to 1 instead of 0 only changes a nonpositive base to one cent, which rounds to zero cents at the 0.9 percent additional Medicare rate"),
-  ["src/tax/form-8949-allocation.ts|allocateForm8949Lots|const proceedsCents = proceeds[idx] ?? 0;|proceeds[idx] ?? 0->proceeds[idx]#1"]:
-    mathEntry("allocateWholeDollarsCents returns a dense array with the same length as the ordered lot rows, so every allocated index is defined"),
-  ["src/tax/form-8949-allocation.ts|allocateForm8949Lots|const basisCents = basis[idx] ?? 0;|basis[idx] ?? 0->basis[idx]#1"]:
-    mathEntry("allocateWholeDollarsCents returns a dense array with the same length as the ordered lot rows, so every allocated index is defined"),
-  ["src/tax/form-8949-allocation.ts|allocateForm8949Lots|const adjustmentCents = adjustments[idx] ?? 0;|adjustments[idx] ?? 0->adjustments[idx]#1"]:
-    mathEntry("allocateWholeDollarsCents returns a dense array with the same length as the ordered lot rows, so every allocated index is defined"),
   ["src/tax/individual-credits.ts|calculateSaversCredit|const povertyCap = ablePovertyLineCapCents(params.taxYear, person.ableJurisdiction ?? \"contiguous\");|person.ableJurisdiction ?? \"contiguous\"->person.ableJurisdiction#1"]:
     mathEntry("ablePovertyLineCapCents defaults an undefined jurisdiction to contiguous, so passing undefined is identical to passing contiguous explicitly"),
   ["src/tax/non-joint-spouse-guards.ts|excludedCategory|let firstIndex = -1;|1->2#1"]:

@@ -62,26 +62,29 @@ export function isMissingPriorYearSaltCapFor2026(input: PriorYearStateRefundInpu
   return worksheet.saltPaidCents > saltCapFloorCents(input.filingStatus);
 }
 
-export function hasConfirmedPriorYearStateRefundWorksheet(input: PriorYearStateRefundInput): boolean {
+function itemizedStateRefundWorksheet(
+  input: PriorYearStateRefundInput,
+): { saltPaidCents: number; saltCapCents: number; itemizedExcessOverStandardCents: number } | undefined {
   const worksheet = resolvePriorYearStateRefundWorksheet(input);
-  if (worksheet.itemizedDeductions === false) return true;
-  if (worksheet.itemizedDeductions !== true) return false;
-  if (worksheet.itemizedExcessOverStandardCents === undefined) return false;
-  if (worksheet.saltPaidCents === undefined) return false;
-  if (effectiveSaltCapCents(input, worksheet) === undefined) return false;
-  return true;
+  if (worksheet.itemizedDeductions !== true) return undefined;
+  const { saltPaidCents, itemizedExcessOverStandardCents } = worksheet;
+  const saltCapCents = effectiveSaltCapCents(input, worksheet);
+  if (saltPaidCents === undefined || saltCapCents === undefined || itemizedExcessOverStandardCents === undefined) return undefined;
+  return { saltPaidCents, saltCapCents, itemizedExcessOverStandardCents };
+}
+
+export function hasConfirmedPriorYearStateRefundWorksheet(input: PriorYearStateRefundInput): boolean {
+  if (resolvePriorYearStateRefundWorksheet(input).itemizedDeductions === false) return true;
+  return itemizedStateRefundWorksheet(input) !== undefined;
 }
 
 export function taxableStateTaxRefundCentsForTotal(input: PriorYearStateRefundInput, totalBox2Cents: number): number {
   if (totalBox2Cents <= 0) return 0;
-  if (!hasConfirmedPriorYearStateRefundWorksheet(input)) return 0;
-  const worksheet = resolvePriorYearStateRefundWorksheet(input);
-  if (worksheet.itemizedDeductions === false) return 0;
-  const saltCapCents = effectiveSaltCapCents(input, worksheet);
-  const saltExcessCents = Math.max(0, sumSafeCents([worksheet.saltPaidCents ?? 0, -(saltCapCents ?? 0)]));
+  const worksheet = itemizedStateRefundWorksheet(input);
+  if (!worksheet) return 0;
+  const saltExcessCents = Math.max(0, sumSafeCents([worksheet.saltPaidCents, -worksheet.saltCapCents]));
   const afterSaltCapCents = Math.max(0, sumSafeCents([totalBox2Cents, -saltExcessCents]));
-  const excess = worksheet.itemizedExcessOverStandardCents ?? afterSaltCapCents;
-  return Math.min(afterSaltCapCents, excess, totalBox2Cents);
+  return Math.min(afterSaltCapCents, worksheet.itemizedExcessOverStandardCents, totalBox2Cents);
 }
 
 export function taxableStateTaxRefundCents(input: PriorYearStateRefundInput & Pick<TaxReturnInput, "form1099Gs">): number {
