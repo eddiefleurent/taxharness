@@ -13,7 +13,6 @@ export type Provisional2026WarningCode = Extract<
   | "ID_ZERO_TAX_THRESHOLD_2026_ESTIMATE"
   | "MD_CDCC_AGI_CAP_2026_ESTIMATE"
   | "NY_IT214_2026_ESTIMATE"
-  | "NY_STAR_CREDIT_2026_ESTIMATE"
   | "OR_KIDS_CREDIT_2026_ESTIMATE"
   | "OR_MULTNOMAH_PFA_2026_RATE_REVIEW"
   | "OR_TAX_TABLES_2026_ESTIMATE"
@@ -108,15 +107,6 @@ export const PROVISIONAL_2026_PARAMS: Record<Provisional2026WarningCode, Provisi
     sourceCitation: "NY Tax Law § 606(e); https://www.tax.ny.gov/pit/credits/real_property_tax_credit.htm",
     publicationTitle: "NYS Department of Taxation and Finance: Real property tax credit",
     verifiedDate: "2026-12-18",
-  },
-  NY_STAR_CREDIT_2026_ESTIMATE: {
-    code: "NY_STAR_CREDIT_2026_ESTIMATE",
-    state: "NY",
-    taxYear: 2026,
-    parameter: "nyStarCreditCents",
-    status: "provisional",
-    message:
-      "The New York STAR credit amount entered is not a supported 2026 Form IT-201 entry: tax.ny.gov says a STAR credit received needs no income tax return reporting (only itemizers reduce real estate taxes paid), Form IT-119 is not on its current forms list, and 2026 IT-201 instructions are unpublished. Confirm with NYS before claiming it on IT-201-ATT other refundable credits.",
   },
   OR_KIDS_CREDIT_2026_ESTIMATE: {
     code: "OR_KIDS_CREDIT_2026_ESTIMATE",

@@ -434,8 +434,7 @@ function nycOracleTaxBeforeCredits(taxableCents: number, status: FilingStatus, m
   const prevEdge = idx === 0 ? 0 : (edges[idx - 1] ?? 0);
   const base = bases[idx] ?? 0;
   const rate = NYC_ORACLE_RATES[idx] ?? 0;
-  const scheduled = base + bigRational(taxableCents - prevEdge, BigInt(rate), 1_000_000n, "cents");
-  return bigLine(scheduled, mode);
+  return base + bigRational(taxableCents - prevEdge, BigInt(rate), 1_000_000n, mode);
 }
 
 function nycOracleHouseholdCredit(status: FilingStatus, fedAgiCents: number, exemptions: number, primaryClaimable = false): number {

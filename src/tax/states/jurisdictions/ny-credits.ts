@@ -99,11 +99,25 @@ export function nyRealPropertyTaxCreditCents(input: TaxReturnInput, federalAgiCe
   return d(bandValue(householdHas65OrOlder(input) ? IT214_TABLE_A : IT214_TABLE_B, agiCents) ?? 0);
 }
 
-export function ny2026CreditWarnings(input: TaxReturnInput, realPropertyTaxCreditCents: number, starCreditCents: number): EngineWarning[] {
-  return [
-    ...provisional2026WarningsIf(input.taxYear, realPropertyTaxCreditCents > 0, "NY_IT214_2026_ESTIMATE"),
-    ...provisional2026WarningsIf(input.taxYear, starCreditCents > 0, "NY_STAR_CREDIT_2026_ESTIMATE"),
-  ];
+export function nyStarCreditCents(input: TaxReturnInput, math: LineMath): number {
+  return input.taxYear < 2026 ? math.line(input.nyStarCreditCents) : 0;
+}
+
+export function nyCreditYearWarnings(input: TaxReturnInput, realPropertyTaxCreditCents: number): EngineWarning[] {
+  const warnings = provisional2026WarningsIf(input.taxYear, realPropertyTaxCreditCents > 0, "NY_IT214_2026_ESTIMATE");
+  if (input.taxYear >= 2026 && input.nyStarCreditCents > 0) {
+    warnings.push({
+      code: "NY_STAR_CREDIT_NOT_ON_RETURN",
+      message: `The New York STAR credit amount entered is left out of this ${input.taxYear} return because New York discontinued Form IT-119.`,
+    });
+  }
+  if (input.taxYear < 2025 && input.nyRealPropertyTaxCredit !== undefined) {
+    warnings.push({
+      code: "NY_IT214_PRE_2025_MANUAL",
+      message: `The New York real property tax credit is not calculated for ${input.taxYear}. Its Form IT-214 uses the gross income of the whole household, which is not entered here. Complete that form and claim the credit by hand.`,
+    });
+  }
+  return warnings;
 }
 
 export function nyTuitionBillsWarnings(input: TaxReturnInput): EngineWarning[] {

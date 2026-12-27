@@ -13,6 +13,12 @@ const NyLocalResidencyInputSchema = z.object({
   nycPartYearResident: z.boolean().optional(),
   nycMonthsResident: z.number().int().min(1).max(12).optional(),
   nycPartYearTaxableIncomeCents: NonNegativeCentsSchema.optional(),
+  nycPartYearFederalAgiCents: CentsSchema.optional().describe(
+    "Federal AGI for the New York City resident period: Form IT-360.1 line 18, column B.",
+  ),
+  nycPartYearNyAgiCents: CentsSchema.optional().describe(
+    "New York AGI for the New York City resident period: Form IT-360.1 line 20, column B.",
+  ),
   yonkersPartYearResident: z.boolean().optional(),
   yonkersIncomePercentageBps: z.number().int().min(0).max(10_000).optional(),
   yonkersMonthsResident: z.number().int().min(1).max(12).optional(),

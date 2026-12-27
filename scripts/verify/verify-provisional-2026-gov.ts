@@ -80,11 +80,6 @@ export const PROVISIONAL_2026_GOV_SOURCES: Record<Provisional2026WarningCode, Pr
     agency: "NYS Department of Taxation and Finance",
     url: "https://www.tax.ny.gov/pit/credits/real_property_tax_credit.htm",
   },
-  NY_STAR_CREDIT_2026_ESTIMATE: {
-    formName: "Form IT-201 / Form IT-119 (2026) STAR Credit",
-    agency: "NYS Department of Taxation and Finance",
-    url: "https://www.tax.ny.gov/pit/forms/income_cur_forms.htm",
-  },
   OR_KIDS_CREDIT_2026_ESTIMATE: {
     formName: "Form OR-40 (2026) Oregon Kids Credit",
     agency: "Oregon Department of Revenue",

@@ -219,6 +219,7 @@ export const STATE_WARNING_READINESS_POLICY = {
       "Set at most one of nyLocalResidency.nycFullYearResident or yonkersFullYearResident to true, or use part-year residency if you moved between cities.",
   },
   NY_HOUSEHOLD_CREDIT_DEPENDENT_CHECK: ADVISORY,
+  NY_IT214_PRE_2025_MANUAL: ADVISORY,
   NY_IT214_2026_ESTIMATE: {
     disposition: "blocking",
     manualStep: "Verify the official 2026 New York Form IT-214 real property tax credit tables and thresholds before filing.",
@@ -252,11 +253,7 @@ export const STATE_WARNING_READINESS_POLICY = {
       "Enter nyLocalResidency.nycUnder4CareExpensesCents with the child care expenses attributable to children under age 4 before filing.",
   },
   NY_PENSION_EXCLUSION_AGE_CHECK: ADVISORY,
-  NY_STAR_CREDIT_2026_ESTIMATE: {
-    disposition: "blocking",
-    manualStep:
-      "Confirm with NYS that a STAR credit amount belongs on 2026 Form IT-201-ATT other refundable credits (line 71); tax.ny.gov says STAR credits received are not reported on the return.",
-  },
+  NY_STAR_CREDIT_NOT_ON_RETURN: ADVISORY,
   NY_TUITION_BILLS_REQUIRED: ADVISORY,
   NY_W2_LOCAL_WITHHOLDING_CONFLICT: ADVISORY,
   OH_LOCAL_INCOME_TAX: ADVISORY,
