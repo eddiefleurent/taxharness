@@ -22,7 +22,7 @@ import { excludedDependentCareBenefitsCents } from "../dependent-care-benefits.j
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { ptetExclusionForStateCents } from "../ptet-settlement.js";
 import type { StateFederalContext, StateModule } from "../types.js";
-import { ownerEarnedCents, stateSourcedEarnedCents } from "./sourced-earned-income.js";
+import { wiSourcedEarnedCents, wiSpouseEarnedCents } from "./wi-earned-income.js";
 import {
   type WiRetirementOption,
   wiBoatOrRvChangesItemizedCredit,
@@ -100,7 +100,8 @@ function dependentFilerDeductionLimitCents(input: TaxReturnInput, federal: State
   if (!claimable.primary && !claimable.spouse) return Number.POSITIVE_INFINITY;
   const [earnedAddon, minimum] = DEPENDENT_FILER_DEDUCTION[input.taxYear];
   const earnedCents =
-    federal.eicEarnedIncomeCents ?? sumSafeCents([ownerEarnedCents(input, "primary", federal), ownerEarnedCents(input, "spouse", federal)]);
+    federal.eicEarnedIncomeCents ??
+    sumSafeCents([wiSpouseEarnedCents(input, "primary", federal), wiSpouseEarnedCents(input, "spouse", federal)]);
   return Math.max(d(minimum), sumSafeCents([Math.max(0, earnedCents), d(earnedAddon)]));
 }
 
@@ -134,10 +135,10 @@ function wiCdccCreditCents(input: TaxReturnInput, federal: StateFederalContext, 
   if (persons <= 0 || input.dependentCareExpensesCents <= 0) {
     return fedCdcc;
   }
-  const primaryEarned = ownerEarnedCents(input, "primary", federal);
+  const primaryEarned = wiSpouseEarnedCents(input, "primary", federal);
   const earnedCap =
     federal.form2441EarnedIncomeLimitCents ??
-    (filerCount(input) === 2 ? Math.min(primaryEarned, ownerEarnedCents(input, "spouse", federal)) : primaryEarned);
+    (filerCount(input) === 2 ? Math.min(primaryEarned, wiSpouseEarnedCents(input, "spouse", federal)) : primaryEarned);
   const excludedCents = excludedDependentCareBenefitsCents(input, federal, input.dependentCareExpensesCents, earnedCap, math);
   const netExpensesCents = Math.max(0, sumSafeCents([input.dependentCareExpensesCents, -excludedCents]));
   if (netExpensesCents <= 0) return 0;
@@ -186,7 +187,7 @@ export const WI_STATE_MODULE: StateModule<"WI"> = {
     const coupleCreditCents = marriedCoupleCreditCents(
       input,
       federal,
-      (owner) => ownerEarnedCents(input, owner, federal),
+      (owner) => wiSpouseEarnedCents(input, owner, federal),
       (cents) => cents,
       math,
     );
@@ -354,7 +355,7 @@ export const WI_STATE_MODULE: StateModule<"WI"> = {
         schoolPropertyTaxCreditCents: schoolPropBaseCents,
         itemizedCreditOn: (nprStandardDeductionCents) => wiItemizedDeductionCreditCents(input, federal, math, nprStandardDeductionCents),
         marriedCoupleCreditOn: (prorate) =>
-          marriedCoupleCreditCents(input, federal, (owner) => stateSourcedEarnedCents(input, "WI", owner, prorate, federal), prorate, math),
+          marriedCoupleCreditCents(input, federal, (owner) => wiSourcedEarnedCents(input, owner, prorate, federal), prorate, math),
         cdccCents: creditsRestricted ? 0 : wiCdccCents,
         eitcCents: chosenEitcCents,
         taxBaseOn: (wiIncomeCents) => {

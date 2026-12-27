@@ -3,15 +3,13 @@ import { sumSafeCents } from "../../core/money.js";
 import type { StateResidency, TaxReturnInput } from "../../core/schemas.js";
 import { clampUnit, roundStateRatio, ZERO } from "../apportionment-ratio.js";
 import { stateLines } from "../brackets.js";
-import { MN_STANDARD_DEDUCTION_CENTS } from "../mn-tables.js";
+import { MN_STANDARD_DEDUCTION_CENTS, mnSpouseEarnedCents } from "../mn-tables.js";
 import type { StateApportionment } from "../part-year-methods.js";
-import type { StateFederalContext, StateReturnLine } from "../types.js";
-import { ownerEarnedCents, stateSourcedEarnedCents } from "./sourced-earned-income.js";
+import type { StateReturnLine } from "../types.js";
 
 const RATIO_SCALE = 100_000n;
 
 interface MnScheduleM1NrInputs {
-  federal: StateFederalContext;
   columnAIncomeCents: number;
   taxableIncomeCents: number;
   incomeTaxCents: number;
@@ -25,19 +23,23 @@ interface MnScheduleM1NrInputs {
   additionLines: readonly (readonly [string, string, number])[];
 }
 
-function dependentCareRatio(input: TaxReturnInput, federal: StateFederalContext, prorate: (cents: number) => number) {
-  const totalCents = sumSafeCents([ownerEarnedCents(input, "primary", federal), ownerEarnedCents(input, "spouse", federal)]);
+const w2State = (w2: TaxReturnInput["w2s"][number]): string => w2.state.trim().toUpperCase();
+
+function dependentCareRatio(input: TaxReturnInput, prorate: (cents: number) => number) {
+  const totalCents = sumSafeCents([mnSpouseEarnedCents(input, "primary"), mnSpouseEarnedCents(input, "spouse")]);
   if (totalCents <= 0) return ZERO;
-  const minnesotaCents = sumSafeCents([
-    stateSourcedEarnedCents(input, "MN", "primary", prorate, federal),
-    stateSourcedEarnedCents(input, "MN", "spouse", prorate, federal),
-  ]);
+  const placedW2s = input.w2s.filter((w2) => w2State(w2) !== "");
+  const minnesotaWagesCents = sumSafeCents(
+    placedW2s.filter((w2) => w2State(w2) === "MN").map((w2) => (w2.box16StateWagesCents > 0 ? w2.box16StateWagesCents : w2.box1WagesCents)),
+  );
+  const unplacedCents = sumSafeCents([totalCents, ...placedW2s.map((w2) => -w2.box1WagesCents)]);
+  const minnesotaCents = sumSafeCents([minnesotaWagesCents, prorate(Math.max(0, unplacedCents))]);
   return roundStateRatio(clampUnit({ num: BigInt(minnesotaCents), den: BigInt(totalCents) }), RATIO_SCALE);
 }
 
 function attributableNiiCents(input: TaxReturnInput, mn: MnScheduleM1NrInputs, mnSourceCents: number, math: LineMath): number {
   const outOfStateWagesCents = math.line(
-    sumSafeCents(input.w2s.filter((w) => w.state.trim() !== "" && w.state.trim().toUpperCase() !== "MN").map((w) => w.box1WagesCents)),
+    sumSafeCents(input.w2s.filter((w2) => !["", "MN"].includes(w2State(w2))).map((w2) => w2.box1WagesCents)),
   );
   const totalNonNiiCents = Math.max(0, sumSafeCents([mn.columnAIncomeCents, -mn.totalNiiCents]));
   const mnNonNiiCents = Math.max(0, sumSafeCents([totalNonNiiCents, -outOfStateWagesCents]));
@@ -68,7 +70,7 @@ export function mnScheduleM1Nr(input: TaxReturnInput, mn: MnScheduleM1NrInputs, 
         mn.excessNiiCents > 0 && niiRatio.num > 0n ? math.applyRationalRate(mn.surtaxCents, niiRatio.num, niiRatio.den) : 0;
       const marriageCreditCents = prorateTax(mn.marriageCreditCents);
       const taxAfterMarriageCents = Math.max(0, sumSafeCents([regularTaxCents, amtCents, surtaxCents, -marriageCreditCents]));
-      const careRatio = mn.dependentCareCreditCents > 0 ? dependentCareRatio(input, mn.federal, prorate) : ZERO;
+      const careRatio = mn.dependentCareCreditCents > 0 ? dependentCareRatio(input, prorate) : ZERO;
       const refundableTotalCents = sumSafeCents([
         entry.residency === "part_year" ? prorate(mn.workingFamilyCreditCents) : 0,
         math.applyRationalRate(mn.dependentCareCreditCents, careRatio.num, careRatio.den),

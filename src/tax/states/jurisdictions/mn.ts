@@ -253,7 +253,6 @@ export const MN_STATE_MODULE: StateModule<"MN"> = {
     const apportionment = mnScheduleM1Nr(
       input,
       {
-        federal,
         columnAIncomeCents: Math.max(
           0,
           sumSafeCents([
