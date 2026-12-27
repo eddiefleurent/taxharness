@@ -157,8 +157,7 @@ describe("harmless claim check", () => {
 
   it("fails a claim on a branch that no input entered and counts an unused fallback apart", () => {
     const base = { ran: 5, compared: 0, changed: 0 };
-    const yearChecked =
-      "src/tax/form-5695.ts|calculateForm5695PartI|const priorYearCarryforwardCents = p.partICarryforwardAllowed ? line(input.priorYearCarryforwardCents) : 0;|0->1#1";
+    const yearChecked = "src/tax/form-5695.ts|calculateForm5695PartII|params.taxYear >= 2026|2026->2025#1";
     const { errors, summary } = reportClaims(
       [
         { ...base, key: "branch", status: "never-run" },

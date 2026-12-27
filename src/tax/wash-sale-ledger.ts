@@ -1,5 +1,5 @@
 import { form8949AdjustmentCents, form8949GainLossCents } from "./core/capital-adjustments.js";
-import { rateToRational, roundRationalHalfUpToCents, sumSafeCents } from "./core/money.js";
+import { expectDefined, rateToRational, roundRationalHalfUpToCents, sumSafeCents } from "./core/money.js";
 import type { CapitalAcquisition, CapitalLot } from "./core/schemas.js";
 import { dayNumber } from "./holding-period.js";
 
@@ -175,8 +175,7 @@ function matchEntries(key: string, losses: LossEntry[], replacements: Replacemen
   const acctKeys = replacements.map((rep) => (rep.broker && rep.accountId ? `${rep.broker}\0${rep.accountId}` : ""));
   const nextDiffAcct = new Int32Array(replacements.length);
   for (let i = replacements.length - 1; i >= 0; i--) {
-    nextDiffAcct[i] =
-      acctKeys[i] !== "" && i + 1 < replacements.length && acctKeys[i + 1] === acctKeys[i] ? (nextDiffAcct[i + 1] ?? i + 1) : i + 1;
+    nextDiffAcct[i] = acctKeys[i + 1] === acctKeys[i] ? expectDefined(nextDiffAcct[i + 1]) : i + 1;
   }
   const nextLive = new Int32Array(replacements.length + 1);
   for (let i = 0; i <= replacements.length; i++) nextLive[i] = i;
@@ -195,7 +194,7 @@ function matchEntries(key: string, losses: LossEntry[], replacements: Replacemen
     const len = replacements.length;
     const acct = acctKeys[start] ?? "";
     if (acct === "") return findLive(start + 1);
-    let cur = findLive(nextDiffAcct[start] ?? start + 1);
+    let cur = findLive(expectDefined(nextDiffAcct[start]));
     if (cur >= len || acctKeys[cur] !== acct) {
       nextDiffAcct[start] = cur;
       return cur;
@@ -203,7 +202,7 @@ function matchEntries(key: string, losses: LossEntry[], replacements: Replacemen
     const visited = [start];
     while (cur < len && acctKeys[cur] === acct) {
       visited.push(cur);
-      cur = findLive(nextDiffAcct[cur] ?? cur + 1);
+      cur = findLive(expectDefined(nextDiffAcct[cur]));
     }
     for (const idx of visited) nextDiffAcct[idx] = cur;
     return cur;
@@ -218,7 +217,7 @@ function matchEntries(key: string, losses: LossEntry[], replacements: Replacemen
       if (windowStart >= replacements.length) break;
       const rep = replacements[windowStart];
       if (rep === undefined) break;
-      if (rep.acquiredDay < minDay || (capacity[windowStart] ?? 0) <= 0) {
+      if (rep.acquiredDay < minDay || expectDefined(capacity[windowStart]) <= 0) {
         nextLive[windowStart] = windowStart + 1;
         windowStart += 1;
       } else {
@@ -233,7 +232,7 @@ function matchEntries(key: string, losses: LossEntry[], replacements: Replacemen
       const rep = replacements[i];
       if (rep === undefined) break;
       if (rep.acquiredDay > maxDay) break;
-      const available = capacity[i] ?? 0;
+      const available = expectDefined(capacity[i]);
       if (available <= 0 || (rep.soldDay !== undefined && rep.soldDay <= loss.soldDay)) {
         nextLive[i] = i + 1;
         i = findLive(i + 1);

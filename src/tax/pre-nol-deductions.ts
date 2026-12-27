@@ -1,6 +1,6 @@
 import type { EngineWarning } from "./core/engine-warning.js";
 import type { LineMath } from "./core/line-math.js";
-import { sumSafeCents } from "./core/money.js";
+import { expectDefined, sumSafeCents } from "./core/money.js";
 import type { ReturnTaxParams } from "./core/params.js";
 import type { TaxReturnInput } from "./core/schemas.js";
 import { calculateFederalDeductions } from "./federal-deductions.js";
@@ -19,7 +19,7 @@ interface PreNolDeductionContext {
     seRetirement?: SeRetirementResult;
     seHealthInsurance?: SeHealthInsuranceResult;
     form8582?: { activities: readonly PassiveActivityView[] } | undefined;
-    form461?: { excessBusinessLossCents: number } | undefined;
+    form461: { excessBusinessLossCents: number };
   };
   qcd?: QcdResult;
   specialLine16Extras: ScheduleALine16Extras;
@@ -57,10 +57,6 @@ export function evaluateNolForAdjustedIncome(
     ),
   );
   const taxableBeforeNolCents = Math.max(0, sumSafeCents([agiBeforeNolCents, -ded.deductionCents, -ded.obbbDeductionsCents]));
-  const nolEval = calculateNolCarryforward(nolInput, taxableBeforeNolCents, params, math);
-  return {
-    ...(nolEval && { nolCarryforward: nolEval.result }),
-    schedule1Line8aCents: nolEval?.result.schedule1Line8aCents ?? 0,
-    warnings: nolEval?.warnings ?? [],
-  };
+  const nolEval = expectDefined(calculateNolCarryforward(nolInput, taxableBeforeNolCents, params, math));
+  return { nolCarryforward: nolEval.result, schedule1Line8aCents: nolEval.result.schedule1Line8aCents, warnings: nolEval.warnings };
 }

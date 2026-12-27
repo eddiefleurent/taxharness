@@ -1,5 +1,5 @@
 import type { ParsedCapitalAcquisition, ParsedCapitalLot } from "./capital-lot-context.js";
-import { sumSafeCents } from "./core/money.js";
+import { expectDefined, sumSafeCents } from "./core/money.js";
 import type { CapitalAcquisition, CapitalLot } from "./core/schemas.js";
 import { isIraAccountType, washSaleSecurityKey } from "./wash-sale-ledger.js";
 
@@ -325,7 +325,7 @@ export function buildSecurityGroup(holdings: Holding[]): SecurityGroup {
     const current = holdings[i];
     const next = holdings[i + 1];
     const sameAccount = current !== undefined && next !== undefined && next.account === current.account;
-    nextDiffAcct[i] = sameAccount ? (nextDiffAcct[i + 1] ?? i + 1) : i + 1;
+    nextDiffAcct[i] = sameAccount ? expectDefined(nextDiffAcct[i + 1]) : i + 1;
   }
   const nextLive = new Int32Array(len + 1);
   for (let i = 0; i <= len; i++) nextLive[i] = i;
@@ -351,7 +351,7 @@ export function findLive(nextLive: Int32Array, len: number, start: number): numb
 export function findNextDiffAcct(holdings: readonly Holding[], nextDiffAcct: Int32Array, nextLive: Int32Array, start: number): number {
   const len = holdings.length;
   const acct = holdings[start]?.account;
-  let cur = findLive(nextLive, len, nextDiffAcct[start] ?? start + 1);
+  let cur = findLive(nextLive, len, expectDefined(nextDiffAcct[start]));
   if (cur >= len || holdings[cur]?.account !== acct) {
     nextDiffAcct[start] = cur;
     return cur;
@@ -359,7 +359,7 @@ export function findNextDiffAcct(holdings: readonly Holding[], nextDiffAcct: Int
   const visited = [start];
   while (cur < len && holdings[cur]?.account === acct) {
     visited.push(cur);
-    cur = findLive(nextLive, len, nextDiffAcct[cur] ?? cur + 1);
+    cur = findLive(nextLive, len, expectDefined(nextDiffAcct[cur]));
   }
   for (const idx of visited) nextDiffAcct[idx] = cur;
   return cur;

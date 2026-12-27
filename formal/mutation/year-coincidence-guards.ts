@@ -54,26 +54,6 @@ function describeParams(p: ReturnTaxParams): string {
   return `${p.taxYear}/${p.isQualifyingSurvivingSpouse ? "qss" : p.filingStatus}`;
 }
 
-function checkOrdinaryBracketsDefined(paramsList: readonly ReturnTaxParams[]): string | null {
-  for (const p of paramsList) {
-    if (p.federal.ordinaryBrackets.length < 7 || p.federal.ordinaryBrackets[3]?.upToCents === undefined) {
-      return `${describeParams(p)} ordinaryBrackets[3] is undefined (length ${p.federal.ordinaryBrackets.length})`;
-    }
-  }
-  return null;
-}
-
-function checkLtcgBracketsAtLeastTwoFinite(paramsList: readonly ReturnTaxParams[]): string | null {
-  for (const p of paramsList) {
-    const b0 = p.federal.ltcgBrackets[0]?.upToCents;
-    const b1 = p.federal.ltcgBrackets[1]?.upToCents;
-    if (p.federal.ltcgBrackets.length < 2 || b0 === undefined || !Number.isFinite(b0) || b1 === undefined || !Number.isFinite(b1)) {
-      return `${describeParams(p)} ltcgBrackets does not define two finite lower brackets`;
-    }
-  }
-  return null;
-}
-
 function bracketsEqual(
   left: readonly { upToCents: number; rate: number }[],
   right: readonly { upToCents: number; rate: number }[],
@@ -97,15 +77,6 @@ function checkQssMatchesMfjBrackets(paramsList: readonly ReturnTaxParams[]): str
     }
     if (!bracketsEqual(mfj.federal.ltcgBrackets, qss.federal.ltcgBrackets)) {
       return `${year} QSS ltcgBrackets differ from MFJ`;
-    }
-  }
-  return null;
-}
-
-function checkTopBracketStartDefined(paramsList: readonly ReturnTaxParams[]): string | null {
-  for (const p of paramsList) {
-    if (p.federal.ordinaryBrackets.length < 2 || p.federal.ordinaryBrackets.at(-2)?.upToCents === undefined) {
-      return `${describeParams(p)} ordinaryBrackets.at(-2) is undefined (length ${p.federal.ordinaryBrackets.length})`;
     }
   }
   return null;
@@ -243,19 +214,17 @@ function checkIraLimitBelowForm1099qLifetimeCap(breaksByYear: Readonly<Record<Ta
 
 function scanEicTableCoincidences(
   eicParams: typeof EIC_YEAR_PARAMS,
-  kind: "phasein-midpoint" | "earned-gt" | "band-4901" | "band-4899" | "band-gt" | "net-positive",
+  kind: "phasein-midpoint" | "earned-gt" | "band-4901" | "band-4899" | "band-gt",
 ): string | null {
   const math = makeLineMath("wholeDollar");
   for (const year of TAX_YEARS) {
     const yp = eicParams[year];
     for (let tier = 0; tier < 4; tier += 1) {
       const creditBps = BigInt(yp.creditRateBps[tier] ?? 0);
-      const phaseoutBps = BigInt(yp.phaseoutRateBps[tier] ?? 0);
       const earnedIncomeAmount = yp.earnedIncomeAmountCents[tier] ?? 0;
       const maxCredit = yp.maxCreditCents[tier] ?? 0;
       const maxScaled = year >= 2024 ? BigInt(maxCredit) * 10_000n : BigInt(earnedIncomeAmount) * creditBps;
       for (const joint of [false, true]) {
-        const phaseoutStart = (joint ? yp.phaseoutStartJointCents[tier] : yp.phaseoutStartOtherCents[tier]) ?? 0;
         const completed = (joint ? yp.completedPhaseoutJointCents[tier] : yp.completedPhaseoutOtherCents[tier]) ?? 0;
         const label = `${year}/tier${tier}/${joint ? "joint" : "other"}`;
         for (let lower = 0; lower < completed; lower += 5_000) {
@@ -277,13 +246,6 @@ function scanEicTableCoincidences(
               const a = math.roundRational(BigInt(lower + 2_500) * creditBps, 10_000n);
               const b = math.roundRational(BigInt(lower + 2_501) * creditBps, 10_000n);
               if (a !== b) return `${label} band ${lower}: phase-in midpoint 2500 vs 2501 differs (${a} vs ${b})`;
-            }
-          } else if (kind === "net-positive") {
-            const phaseIn = origCond ? maxScaled : BigInt(lower + 2_500) * creditBps;
-            const phaseOut =
-              phaseoutStart > lower ? 0n : BigInt(Math.min(lower + 2_500, (lower + completed) / 2) - phaseoutStart) * phaseoutBps;
-            if (phaseIn - phaseOut <= 0n || maxScaled - phaseOut <= 0n) {
-              return `${label} band ${lower}: netScaled <= 0n below completedPhaseoutCents`;
             }
           }
         }
@@ -316,19 +278,7 @@ function form5695InactiveBefore2026(form5695: ShippedIndividualBreaksParams["for
   return reachesRepealText && year < 2026 ? "Part II is inactive before 2026" : null;
 }
 
-function form5695CarryforwardDenied(form5695: ShippedIndividualBreaksParams["form5695"]): string | null {
-  return form5695.partICarryforwardAllowed ? null : "denies the Part I carryforward";
-}
-
 export const YEAR_COINCIDENCE_GUARDS: Readonly<Record<string, CoincidenceGuard>> = {
-  "src/tax/brackets.ts|calculateScheduleDTaxWorksheet|const ceiling24Cents = params.federal.ordinaryBrackets[3]?.upToCents ?? 0;|0->1#1":
-    (p) => checkOrdinaryBracketsDefined(p),
-  "src/tax/brackets.ts|calculateScheduleDTaxWorksheet|const ceiling24Cents = params.federal.ordinaryBrackets[3]?.upToCents ?? 0;|params.federal.ordinaryBrackets[3]?.upToCents ?? 0->params.federal.ordinaryBrackets[3]?.upToCents#1":
-    (p) => checkOrdinaryBracketsDefined(p),
-  "src/tax/schedule-a.ts|limitItemizedDeductions|const topBracketStartCents = brackets.at(-2)?.upToCents ?? 0;|0->1#1": (p) =>
-    checkTopBracketStartDefined(p),
-  "src/tax/schedule-a.ts|limitItemizedDeductions|const topBracketStartCents = brackets.at(-2)?.upToCents ?? 0;|brackets.at(-2)?.upToCents ?? 0->brackets.at(-2)?.upToCents#1":
-    (p) => checkTopBracketStartDefined(p),
   "src/tax/core/eic.ts|calculateTableEic|roundedEarned >= earnedIncomeAmountCents || BigInt(eiLower + 4_900) * creditBps >= maxScaled|>=->>#1":
     (_p, eic) => scanEicTableCoincidences(eic, "earned-gt"),
   "src/tax/core/eic.ts|calculateTableEic|roundedEarned >= earnedIncomeAmountCents || BigInt(eiLower + 4_900) * creditBps >= maxScaled|4_900->4901#1":
@@ -337,8 +287,6 @@ export const YEAR_COINCIDENCE_GUARDS: Readonly<Record<string, CoincidenceGuard>>
     (_p, eic) => scanEicTableCoincidences(eic, "band-gt"),
   "src/tax/core/eic.ts|calculateTableEic|: BigInt(eiLower + 2_500) * creditBps;|2_500->2501#1": (_p, eic) =>
     scanEicTableCoincidences(eic, "phasein-midpoint"),
-  "src/tax/core/eic.ts|calculateTableEic|creditCents: netScaled <= 0n ? 0 : math.roundRational(netScaled, 10_000n),|0->1#1": (_p, eic) =>
-    scanEicTableCoincidences(eic, "net-positive"),
   "src/tax/core/eic.ts|calculateTableEic|roundedEarned >= earnedIncomeAmountCents || BigInt(eiLower + 4_900) * creditBps >= maxScaled|4_900->4899#1":
     (_p, eic) => scanEicTableCoincidences(eic, "band-4899"),
   "src/tax/form-5329-part1.ts|evaluateOwnerPartOne|if (yearParams.domesticAbuseCapCents > 0) {|0->1#1":
@@ -363,22 +311,10 @@ export const YEAR_COINCIDENCE_GUARDS: Readonly<Record<string, CoincidenceGuard>>
     checkForm461ThresholdDivisibleByFour(p),
   "src/tax/form-461.ts|calculateForm461|const oneLineLossCutoffCents = Math.floor(singleThresholdCents / 2);|Math.floor(->Math.ceil(#1": (p) =>
     checkForm461ThresholdDivisibleByFour(p),
-  "src/tax/foreign-tax-credit.ts|applyForm1116QdcgAdjustment|const zeroTopCents = qdcg.ltcgBrackets[0]?.upToCents ?? 0;|qdcg.ltcgBrackets[0]?.upToCents ?? 0->qdcg.ltcgBrackets[0]?.upToCents#1":
-    (p) => checkLtcgBracketsAtLeastTwoFinite(p),
-  "src/tax/foreign-tax-credit.ts|applyForm1116QdcgAdjustment|const zeroTopCents = qdcg.ltcgBrackets[0]?.upToCents ?? 0;|0->1#2": (p) =>
-    checkLtcgBracketsAtLeastTwoFinite(p),
-  "src/tax/foreign-tax-credit.ts|applyForm1116QdcgAdjustment|const fifteenTopCents = qdcg.ltcgBrackets[1]?.upToCents ?? 0;|qdcg.ltcgBrackets[1]?.upToCents ?? 0->qdcg.ltcgBrackets[1]?.upToCents#1":
-    (p) => checkLtcgBracketsAtLeastTwoFinite(p),
-  "src/tax/foreign-tax-credit.ts|applyForm1116QdcgAdjustment|const fifteenTopCents = qdcg.ltcgBrackets[1]?.upToCents ?? 0;|0->1#1": (p) =>
-    checkLtcgBracketsAtLeastTwoFinite(p),
   "src/tax/foreign-tax-credit.ts|buildBasketQdcgInputs|const resolvedParams = params ?? taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true);|true->false#1":
     (p) => checkQssMatchesMfjBrackets(p),
   "src/tax/foreign-tax-credit.ts|buildBasketQdcgInputs|const resolvedParams = params ?? taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true);|===->!==#1":
     (p) => checkQssMatchesMfjBrackets(p),
-  "src/tax/foreign-tax-credit.ts|buildBasketQdcgInputs|ordinaryTop24CeilingCents ?? 0,|ordinaryTop24CeilingCents ?? 0->ordinaryTop24CeilingCents#1":
-    (p) => checkOrdinaryBracketsDefined(p),
-  "src/tax/foreign-tax-credit.ts|buildBasketQdcgInputs|ordinaryTop24CeilingCents ?? 0,|0->1#1": (p) =>
-    checkOrdinaryBracketsDefined(p),
   "src/tax/core/elective-deferrals.ts|evaluateOwnerElectiveDeferrals|limits.mandatoryRothCatchUpFicaThresholdCents > 0 &&|0->1#1": (
     _p,
     _eic,
@@ -403,8 +339,6 @@ export const YEAR_COINCIDENCE_GUARDS: Readonly<Record<string, CoincidenceGuard>>
     (_p, _eic, breaks) => checkForm5695Years(breaks, form5695InactiveBefore2026),
   "src/tax/form-5695.ts|calculateForm5695PartII|params.taxYear >= 2026|2026->2025#1":
     (_p, _eic, breaks) => checkForm5695Years(breaks, form5695InactiveBefore2026),
-  "src/tax/form-5695.ts|calculateForm5695PartI|const priorYearCarryforwardCents = p.partICarryforwardAllowed ? line(input.priorYearCarryforwardCents) : 0;|0->1#1":
-    (_p, _eic, breaks) => checkForm5695Years(breaks, form5695CarryforwardDenied),
 };
 
 export function checkYearTableCoincidences(

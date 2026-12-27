@@ -3,6 +3,11 @@ export interface Rational {
   den: bigint;
 }
 
+export function expectDefined<T>(value: T | undefined): T {
+  if (value === undefined) throw new RangeError("Expected a value that is missing");
+  return value;
+}
+
 export function sumSafeCents(values: readonly number[]): number {
   let total = 0;
   for (const v of values) {
@@ -70,6 +75,13 @@ export function roundToWholeDollarsCents(cents: number): number {
   return roundRationalToWholeDollarsCents(BigInt(cents), 1n);
 }
 
+type SharePerWeight<W extends readonly number[]> = { -readonly [K in keyof W]: number };
+
+export function allocateProportionally<const W extends readonly number[]>(
+  totalToAllocateCents: number,
+  weights: W,
+  roundRational: (num: bigint, den: bigint) => number,
+): SharePerWeight<W>;
 export function allocateProportionally(
   totalToAllocateCents: number,
   weights: readonly number[],
@@ -98,6 +110,11 @@ export function formatUsd(cents: number): string {
   return `${sign}$${USD_FORMATTER.format(abs)}`;
 }
 
+export function allocateProportionallyExact<const W extends readonly number[]>(
+  totalToAllocateCents: number,
+  weights: W,
+  roundRational: (num: bigint, den: bigint) => number,
+): SharePerWeight<W>;
 export function allocateProportionallyExact(
   totalToAllocateCents: number,
   weights: readonly number[],
@@ -107,8 +124,8 @@ export function allocateProportionallyExact(
   const remainder = sumSafeCents([totalToAllocateCents, -sumSafeCents(shares)]);
   if (remainder === 0) return shares;
   for (let index = weights.length - 1; index >= 0; index--) {
-    if ((weights[index] ?? 0) > 0) {
-      shares[index] = sumSafeCents([shares[index] ?? 0, remainder]);
+    if (expectDefined(weights[index]) > 0) {
+      shares[index] = sumSafeCents([expectDefined(shares[index]), remainder]);
       break;
     }
   }
@@ -148,7 +165,7 @@ export function allocateWholeDollarsCents(amountsCents: readonly number[], targe
     for (let i = 0; i < steps; i++) {
       const target = candidates[i % candidates.length];
       if (target === undefined) break;
-      allocated[target.index] = sumSafeCents([allocated[target.index] ?? 0, 100]);
+      allocated[target.index] = sumSafeCents([expectDefined(allocated[target.index]), 100]);
     }
     return allocated;
   }
@@ -159,7 +176,7 @@ export function allocateWholeDollarsCents(amountsCents: readonly number[], targe
     let progressed = false;
     for (const entry of remainders) {
       if (steps === 0) break;
-      const current = allocated[entry.index] ?? 0;
+      const current = expectDefined(allocated[entry.index]);
       if (allNonNegative && current < 100) continue;
       allocated[entry.index] = sumSafeCents([current, -100]);
       steps += 1;
@@ -168,7 +185,7 @@ export function allocateWholeDollarsCents(amountsCents: readonly number[], targe
     if (!progressed) {
       for (const entry of remainders) {
         if (steps === 0) break;
-        allocated[entry.index] = sumSafeCents([allocated[entry.index] ?? 0, -100]);
+        allocated[entry.index] = sumSafeCents([expectDefined(allocated[entry.index]), -100]);
         steps += 1;
       }
     }

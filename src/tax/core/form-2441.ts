@@ -104,12 +104,13 @@ export function evaluateForm2441Benefits(
 
   const warnings: EngineWarning[] = [];
   const cfg = params.federal.form2441[params.filingStatus];
-  const fallback =
-    input.dependentCareQualifyingPersons === undefined ? countFallbackQualifyingPersons(input, params.includesSpouseWages) : undefined;
-  const qualifyingPersons = input.dependentCareQualifyingPersons ?? fallback?.count ?? 0;
+  const { count: qualifyingPersons, hasUnconfirmedAge } =
+    input.dependentCareQualifyingPersons === undefined
+      ? countFallbackQualifyingPersons(input, params.includesSpouseWages)
+      : { count: input.dependentCareQualifyingPersons, hasUnconfirmedAge: false };
   const mfsIneligible = cfg.mfsNeedsEx && !input.dependentCareMfsException;
 
-  if (fallback?.hasUnconfirmedAge) {
+  if (hasUnconfirmedAge) {
     warnings.push({
       code: "FORM_2441_QUALIFYING_PERSON_AGE_UNCONFIRMED",
       message:

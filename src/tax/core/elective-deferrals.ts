@@ -176,7 +176,8 @@ function evaluateOwnerElectiveDeferrals(
     if (w2HasDeferral) contributing.push(entry);
   }
 
-  if (contributing.length === 0) return { warnings: [] };
+  const [firstContributing] = contributing;
+  if (!firstContributing) return { warnings: [] };
 
   const simplePlanTotalsCents = [...simpleByEmployer.values()].map((parts) => sumSafeCents(parts));
   const maxSimplePlanDeferralsCents = Math.max(0, ...simplePlanTotalsCents);
@@ -187,10 +188,9 @@ function evaluateOwnerElectiveDeferrals(
   const employerSet = new Set(contributing.map(({ w2 }) => normalizeEmployer(w2.employer)));
   const employerCount = employerSet.size;
   const isMultiEmployer = employerCount > 1;
-  const hasUnconfirmedOwnership = contributing.some(({ w2 }) => w2.ownerUncertain === true);
+  const unconfirmed = contributing.find(({ w2 }) => w2.ownerUncertain === true);
   const limits = electiveDeferralLimitsForOwner(taxYear, ownerAge);
-  const firstIndex = contributing[0]?.index ?? 0;
-  const firstTarget = { group: "w2s" as const, index: firstIndex };
+  const firstTarget = { group: "w2s" as const, index: firstContributing.index };
   const deadline = `April 15, ${taxYear + 1}`;
   const note403b = has403b
     ? " If eligible for the special 15-year 403(b) catch-up election under IRC §402(g)(7), confirm the adjusted limit with your plan administrator."
@@ -253,20 +253,19 @@ function evaluateOwnerElectiveDeferrals(
     }
   }
 
-  if (hasUnconfirmedOwnership && rawExcessCents > 0) {
+  if (unconfirmed && rawExcessCents > 0) {
     ownerUncertainSuppressed = true;
     suppressedAddBackCents = sumSafeCents([suppressedAddBackCents, line(rawPretaxExcessCents)]);
     excessCents = 0;
     pretaxExcessCents = 0;
     rothExcessCents = 0;
     section501c18dExcessCents = 0;
-    const uncertainIndex = contributing.find(({ w2 }) => w2.ownerUncertain === true)?.index ?? firstIndex;
     warnings.push({
       code: rawSimpleBinding ? "EXCESS_SIMPLE_IRA_OWNER_UNCONFIRMED" : "EXCESS_402G_OWNER_UNCONFIRMED",
       message: rawSimpleBinding
         ? `${owner} W-2 ownership is unconfirmed. Potential excess IRC §408(p)(2)(E) SIMPLE IRA deferral add-back (${formatUsd(rawPretaxExcessCents)}) is not added to Form 1040 line 1h. Confirm each W-2 owner in Review & Fix.`
         : `${owner} W-2 ownership is unconfirmed. Potential excess IRC §402(g) deferral add-back (${formatUsd(rawPretaxExcessCents)}) is not added to Form 1040 line 1h. Confirm each W-2 owner in Review & Fix.`,
-      target: { group: "w2s" as const, index: uncertainIndex },
+      target: { group: "w2s" as const, index: unconfirmed.index },
     });
   } else if (rawExcessCents > 0) {
     taxableExcessAddBackCents = line(rawPretaxExcessCents);

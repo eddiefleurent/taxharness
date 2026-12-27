@@ -2,6 +2,7 @@ import {
   allocateProportionally,
   allocateProportionallyExact,
   allocateWholeDollarsCents,
+  expectDefined,
   formatUsd,
   mulRateHalfUp,
   rateToRational,
@@ -45,7 +46,16 @@ function rational(text) {
 
 const signed = (value) => ({ value, negativeZero: Object.is(value, -0) });
 
+function lookup({ amounts, index }) {
+  try {
+    return expectDefined(amounts[index]);
+  } catch (error) {
+    return error instanceof RangeError ? "missing" : String(error);
+  }
+}
+
 const KINDS = {
+  lookup,
   sum: (c) => sumSafeCents(c.amounts),
   rate: (c) => rational(c.rate),
   round: (c) => signed(ROUND[c.mode](BigInt(c.num), BigInt(c.den))),

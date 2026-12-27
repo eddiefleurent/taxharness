@@ -1,6 +1,6 @@
 import { form8949AdjustmentCents, form8949GainLossCents } from "./core/capital-adjustments.js";
 import { makeLineMath } from "./core/line-math.js";
-import { allocateWholeDollarsCents, roundToWholeDollarsCents, sumSafeCents } from "./core/money.js";
+import { allocateWholeDollarsCents, expectDefined, roundToWholeDollarsCents, sumSafeCents } from "./core/money.js";
 import type { CapitalLot, RoundingMode, TaxReturnInput } from "./core/schemas.js";
 import { form8949Box, LONG_TERM_LINE_BOXES, type ReportingBox, SHORT_TERM_LINE_BOXES } from "./form-8949-boxes.js";
 import { applyOpportunityZones } from "./opportunity-zones.js";
@@ -79,9 +79,9 @@ export function allocateForm8949Lots(
               target.adjustmentCents,
             );
             return exact.map((_, idx) => {
-              const proceedsCents = proceeds[idx] ?? 0;
-              const basisCents = basis[idx] ?? 0;
-              const adjustmentCents = adjustments[idx] ?? 0;
+              const proceedsCents = expectDefined(proceeds[idx]);
+              const basisCents = expectDefined(basis[idx]);
+              const adjustmentCents = expectDefined(adjustments[idx]);
               return {
                 proceedsCents,
                 basisCents,

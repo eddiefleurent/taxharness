@@ -196,7 +196,7 @@ function calculateOwnerSelfEmploymentTax(
   profitCents: number,
   params: ReturnTaxParams,
   { line, applyRationalRate }: LineMath,
-  priorSsWagesCents = 0,
+  priorSsWagesCents: number,
 ): { seNetEarningsCents: number; seOasdiBaseCents: number; seTaxCents: number; deductibleHalfSeTaxCents: number } {
   const ownerSsWagesCents = line(sumSafeCents([w2SsWagesTipsAndRrtaCents(w2s, owner), priorSsWagesCents]));
   const rawSeNetEarningsCents = profitCents > 0 ? applyRationalRate(profitCents, 9235n, 10000n) : 0;

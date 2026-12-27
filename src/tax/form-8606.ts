@@ -119,9 +119,9 @@ function evaluateOwnerDistributions(
   form1099Rs: readonly Form1099R[],
   form8606Input: Form8606Input | undefined,
   math: LineMath,
-  qcdExcludedCents = 0,
-  recipientAge?: number,
-  ownerLabel = "Primary",
+  qcdExcludedCents: number,
+  recipientAge: number | undefined,
+  ownerLabel: "Primary" | "Spouse",
 ) {
   const { line, applyRationalRate } = math;
   const warnings: EngineWarning[] = [];

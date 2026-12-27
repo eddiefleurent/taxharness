@@ -306,7 +306,7 @@ def _snippets():
         "src/tax/qbi-shared-deductions.ts": [
             "const units = quotas.map((quota) => quota / totalWeight);",
             "|| compareTieKeys(a.key, b.key) || a.index - b.index,",
-            "for (const { index } of order.slice(0, leftover)) units[index] = (units[index] ?? 0n) + 1n;",
+            "for (const { index } of order.slice(0, leftover)) units[index] = expectDefined(units[index]) + 1n;",
             "const match = merged.find(({ eligible }) => eligible.every((flag, index) => flag === pool.eligible[index]));",
             "const remaining = zip(baseQbi, shares).map(([qbi, share]) => sumSafeCents([qbi, -share]));",
         ],

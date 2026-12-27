@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from z3 import And, IntVal, Ints, Not
+from z3 import And, Int, IntVal, Ints, Not
 
-from common import _round_nonneg, concrete_values, expect_counterexample, prove
+from common import _min2, _round_nonneg, concrete_values, expect_counterexample, prove
 from eic import EIC_CREDIT_RATE_BPS, EIC_PHASEOUT_RATE_BPS
 
 __all__ = ["cases", "expected", "proof"]
@@ -37,7 +37,28 @@ def completed_phaseout(earned, threshold, rate, withdrawal, printed_credit, *, s
     return whole_dollars(start * withdrawal + credit, withdrawal)
 
 
+def prove_credit_before_end(year, index, status, starts):
+    """The table never prints a negative credit for income below the completed phaseout."""
+    _limit, earned, *_ = PUBLISHED[year]
+    amount, start = earned[index] * 100, starts[index] * 100
+    rate, withdrawal = EIC_CREDIT_RATE_BPS[index], EIC_PHASEOUT_RATE_BPS[index]
+    printed = year >= PRINTED_CREDIT_YEAR
+    end = concrete_values({"end": completed_phaseout(IntVal(amount), start, rate, withdrawal, printed)})["end"]
+    credit = largest_credit(IntVal(amount), rate) * SCALE if printed else IntVal(amount * rate)
+    dollars = Int("eyt_dollars")
+    band = (dollars / 50) * 5_000
+    middle = _min2(band + 2_500, (band + end) / 2)
+    domain = [dollars >= 0, band >= start]
+    left = credit - (middle - start) * withdrawal
+    prove(f"{year} {status} table credit with tier {index} children stays positive before income {end}", [*domain, dollars * 100 < end, left <= 0])
+    expect_counterexample(f"{year} {status} table credit with tier {index} children past income {end}", [*domain, left <= 0])
+
+
 def proof():
+    for year, (_limit, _earned, other, joint) in PUBLISHED.items():
+        for index in range(len(EIC_CREDIT_RATE_BPS)):
+            prove_credit_before_end(year, index, "single", other)
+            prove_credit_before_end(year, index, "joint", joint)
     earned, threshold, more = Ints("eyt_earned eyt_threshold eyt_more")
     domain = [earned > 0, earned % 1_000 == 0, threshold > 0, threshold % 1_000 == 0, more > 0, more % 1_000 == 0]
     for rate, withdrawal in zip(EIC_CREDIT_RATE_BPS, EIC_PHASEOUT_RATE_BPS, strict=True):

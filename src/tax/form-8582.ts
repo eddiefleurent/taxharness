@@ -1,6 +1,6 @@
 import { preForm8815SavingsBondAddBackCents, reconciledAdoptionExclusionCents } from "./core/individual-adjustments.js";
 import type { LineMath } from "./core/line-math.js";
-import { allocateProportionally, sumSafeCents } from "./core/money.js";
+import { allocateProportionally, expectDefined, sumSafeCents } from "./core/money.js";
 import type { ReturnTaxParams } from "./core/params.js";
 import {
   computeScheduleEPropertyNetCents,
@@ -188,13 +188,11 @@ function limitPassiveActivities(
     const totalDisallowedCents = sumSafeCents([netPassiveLossCents, -specialAllowanceCents]);
     const activeLossWeights = prepared.map((p) => (p.passiveActiveRental && p.passiveNet < 0 ? -p.passiveNet : 0));
     const specialAlloc = allocateProportionally(specialAllowanceCents, activeLossWeights, roundRational);
-    const remainingLossWeights = prepared.map((p, idx) =>
-      p.passiveNet < 0 ? sumSafeCents([-p.passiveNet, -(specialAlloc[idx] ?? 0)]) : 0,
-    );
+    const remainingLossWeights = prepared.map((p, idx) => sumSafeCents([Math.max(0, -p.passiveNet), -expectDefined(specialAlloc[idx])]));
     disallowedByIndex = allocateProportionally(totalDisallowedCents, remainingLossWeights, roundRational);
   }
   const results: PassiveActivityResult[] = prepared.map((p, idx) => {
-    const disallowedCarryforwardOutCents = disallowedByIndex[idx] ?? 0;
+    const disallowedCarryforwardOutCents = expectDefined(disallowedByIndex[idx]);
     const allowedLossCents = sumSafeCents([p.totalLoss, -disallowedCarryforwardOutCents]);
     const netScheduleECents = sumSafeCents([p.cur, -p.prior, disallowedCarryforwardOutCents]);
     return {

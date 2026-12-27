@@ -1,7 +1,7 @@
 import { calculateSpecializedCharitableGifts, specializedCharitableWarnings } from "./core/charitable-gifts.js";
 import { saltLimitForMagiCents, saltMagiCents } from "./core/index.js";
 import type { LineMath } from "./core/line-math.js";
-import { allocateProportionallyExact, sumSafeCents } from "./core/money.js";
+import { allocateProportionallyExact, expectDefined, sumSafeCents } from "./core/money.js";
 import type { ReturnTaxParams } from "./core/params.js";
 import { businessInvestorParamsFor } from "./core/params.js";
 import type { ScheduleAInput } from "./core/schemas.js";
@@ -25,7 +25,7 @@ export function limitItemizedDeductions(
 ): number {
   if (params.taxYear < 2026) return 0;
   const brackets = params.federal.ordinaryBrackets;
-  const topBracketStartCents = brackets.at(-2)?.upToCents ?? 0;
+  const topBracketStartCents = expectDefined(brackets.at(-2)).upToCents;
   const topBracketIncomeCents = Math.max(0, sumSafeCents([incomeBeforeItemizingCents, -topBracketStartCents]));
   return applyRationalRate(Math.min(itemizedCents, topBracketIncomeCents), 2n, 37n);
 }
@@ -50,7 +50,7 @@ export function limitNiitAllocableDeductions(
   if (allocableCents <= 0 || allowedCents >= allocableCents) {
     return { investmentInterestCents: investment, niitAllocableStateTaxCents: stateTax };
   }
-  const [allowedInvestment = 0, allowedStateTax = 0] = allocateProportionallyExact(allowedCents, [investment, stateTax], roundRational);
+  const [allowedInvestment, allowedStateTax] = allocateProportionallyExact(allowedCents, [investment, stateTax], roundRational);
   return { investmentInterestCents: allowedInvestment, niitAllocableStateTaxCents: allowedStateTax };
 }
 
