@@ -38,6 +38,7 @@ const MULTIPART_KEYS = new Set([
   "taxYear",
   "pageKind",
   "legibility",
+  "uncertainFields",
   ...ALL_ARRAY_KEYS,
 ]);
 const TTL = 30 * 60 * 1000;
@@ -220,7 +221,7 @@ export function createStagedSubmit(submitOptions: StagedSubmitOptions = {}) {
               return error("Multipart pages require named record arrays and page metadata, not singleton or kind selectors.");
             if (
               (complete === false || previous.length > 0) &&
-              ALL_ARRAY_KEYS.some((key) => Object.hasOwn(doc, key) && !Array.isArray(doc[key]))
+              [...ALL_ARRAY_KEYS, "uncertainFields"].some((key) => Object.hasOwn(doc, key) && !Array.isArray(doc[key]))
             )
               return error("Multipart record fields must be arrays.");
             if (previous.length >= 30) return error("Too many fragments for one page.");
