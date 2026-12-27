@@ -14,9 +14,11 @@ function ownedOrHalfJointCents(
   applyRate: ApplyRate,
 ): number {
   if (amountCents <= 0) return 0;
-  if (owner === "primary" || owner === "spouse") return owner === target ? amountCents : 0;
-  const primaryHalf = applyRate(amountCents, 1n, 2n);
-  return target === "primary" ? primaryHalf : sumSafeCents([amountCents, -primaryHalf]);
+  if (owner === "joint") {
+    const primaryHalf = applyRate(amountCents, 1n, 2n);
+    return target === "primary" ? primaryHalf : sumSafeCents([amountCents, -primaryHalf]);
+  }
+  return owner === target ? amountCents : 0;
 }
 
 function arSpouseEarnedCents(input: TaxReturnInput, owner: "primary" | "spouse", applyRate: ApplyRate): number {
@@ -32,7 +34,12 @@ function arSpouseEarnedCents(input: TaxReturnInput, owner: "primary" | "spouse",
     );
   const interest = input.form1099Ints.map((f) => ownedOrHalfJointCents(f.owner, owner, Math.max(0, f.box1InterestCents), applyRate));
   const dividends = input.form1099Divs.map((f) =>
-    ownedOrHalfJointCents(f.owner, owner, Math.max(0, f.box1aOrdinaryDividendsCents), applyRate),
+    ownedOrHalfJointCents(
+      f.owner,
+      owner,
+      Math.max(0, sumSafeCents([f.box1aOrdinaryDividendsCents, -(f.usTreasuryDividendCents ?? 0)])),
+      applyRate,
+    ),
   );
   return sumSafeCents([...w2, se, ...misc, ...interest, ...dividends]);
 }
