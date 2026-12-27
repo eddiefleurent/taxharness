@@ -16,6 +16,7 @@ description = "Gitignored local build/report/cache artifacts, env files, and pri
 paths = [
   '''^reports/''',
   '''^dist/''',
+  '''^\.cache/''',
   '''^\.tcb-snapshots/''',
   '''(^|/)\.env(\..*)?$''',
   '''(^|/)data/private/''',
