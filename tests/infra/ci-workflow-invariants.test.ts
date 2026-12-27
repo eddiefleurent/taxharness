@@ -165,6 +165,7 @@ type WorkflowStep = {
   run?: string;
 };
 type WorkflowJob = {
+  if?: string;
   needs?: string[] | string;
   env?: Record<string, string>;
   "timeout-minutes"?: number;
