@@ -171,6 +171,7 @@ export * from "./schemas-special-cases.js";
 export {
   type OtherStateCreditInput,
   OtherStateCreditInputSchema,
+  RATIO_ABOVE_ONE_STATES,
   type StateResidency,
   StateResidencySchema,
 } from "./schemas-state-inputs.js";

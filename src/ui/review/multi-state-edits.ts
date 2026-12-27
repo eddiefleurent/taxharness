@@ -1,6 +1,11 @@
 import { isIsoCalendarDate } from "../../tax/core/guards.js";
-import { type OtherStateCreditInput, type StateResidency, type TaxReturnInputDraft, US_STATE_CODES } from "../../tax/core/schemas.js";
-import { RATIO_ABOVE_ONE_STATES } from "../../tax/core/schemas-state-inputs.js";
+import {
+  type OtherStateCreditInput,
+  RATIO_ABOVE_ONE_STATES,
+  type StateResidency,
+  type TaxReturnInputDraft,
+  US_STATE_CODES,
+} from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 
 export type ResidencyKind = StateResidency["residency"];
