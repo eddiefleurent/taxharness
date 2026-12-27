@@ -24,6 +24,7 @@ const PHASEOUT_RATE = 13_000;
 const UT_RETIREMENT_CREDIT_PER_PERSON_CENTS = d(450);
 const UT_RETIREMENT_PHASEOUT_RATE = 25_000;
 const UT_RETIREMENT_BIRTH_YEAR_CUTOFF = 1952;
+const UT_PRE_2025_STATE_TAX_CAP_CENTS = d(10_000);
 
 const UT_RATE: Record<TaxYear, number> = { 2022: 48_500, 2023: 46_500, 2024: 45_500, 2025: 45_000, 2026: 44_500 };
 
@@ -118,19 +119,19 @@ const UT_RESIDENT_MODULE: StateModule<"UT"> = {
     let stateIncomeTaxInItemizedCents = 0;
     if (federal.usedItemizedDeduction && input.scheduleA) {
       const sch = input.scheduleA;
-      const incomeTaxCents = math.line(sch.stateAndLocalTaxesCents);
-      const salesTaxCents = math.line(sch.stateAndLocalGeneralSalesTaxCents ?? 0);
+      const incomeTaxCents = math.line(Math.max(0, sch.stateAndLocalTaxesCents));
+      const salesTaxCents = math.line(Math.max(0, sch.stateAndLocalGeneralSalesTaxCents ?? 0));
       if (incomeTaxCents >= salesTaxCents && incomeTaxCents > 0) {
-        const saltPaidCents = sumSafeCents([
-          incomeTaxCents,
-          math.line(sch.realEstateTaxesCents ?? 0),
-          math.line(sch.personalPropertyTaxesCents ?? 0),
-        ]);
-        const saltCapCents = federalSaltCapCents(input, federal.agiCents, math);
-        stateIncomeTaxInItemizedCents =
-          saltPaidCents > saltCapCents && saltPaidCents > 0
-            ? math.applyRationalRate(saltCapCents, BigInt(incomeTaxCents), BigInt(saltPaidCents))
-            : incomeTaxCents;
+        if (input.taxYear <= 2024) {
+          stateIncomeTaxInItemizedCents = Math.min(incomeTaxCents, UT_PRE_2025_STATE_TAX_CAP_CENTS);
+        } else {
+          const propCents = sumSafeCents([
+            math.line(Math.max(0, sch.realEstateTaxesCents ?? 0)),
+            math.line(Math.max(0, sch.personalPropertyTaxesCents ?? 0)),
+          ]);
+          const saltClaimedCents = Math.min(sumSafeCents([incomeTaxCents, propCents]), federalSaltCapCents(input, federal.agiCents, math));
+          stateIncomeTaxInItemizedCents = Math.min(incomeTaxCents, taxableAfter(saltClaimedCents, propCents));
+        }
       }
     }
     const federalDeductionForCreditCents = Math.max(0, sumSafeCents([federalDeductionCents, -stateIncomeTaxInItemizedCents]));

@@ -3,9 +3,8 @@ import { makeLineMath } from "../../tax/core/line-math.js";
 import { mulRateHalfUp, sumSafeCents } from "../../tax/core/money.js";
 import type { FilingStatus, TaxReturnInputDraft, TaxYear } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import { computeFlatTaxCents, federalSaltCapCents, type StateReturnResult } from "../../tax/states/client.js";
+import { computeFlatTaxCents, type StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
-import { parseExportInput } from "../parse-export-input.js";
 import { KS_K40_FIELDS } from "./ks-k40-fields.js";
 import { ia1040Checkboxes } from "./state-checkbox-maps.js";
 import {
@@ -18,7 +17,7 @@ import {
   stateLineCents,
   wholeDollarDigits,
 } from "./state-field-map-kit.js";
-import { UT_TC40_FIELDS } from "./ut-tc40-fields.js";
+import { UT_TC40_FIELDS, utExportStateTaxInItemizedCents } from "./ut-tc40-fields.js";
 
 export { KS_K40_FIELDS, UT_TC40_FIELDS };
 
@@ -104,24 +103,7 @@ export function mapUtTc40Fields(input: TaxReturnInputDraft, s: StateReturnResult
   const threshold = UT_PHASEOUT_CENTS[taxYear]?.[utStatus] ?? UT_PHASEOUT_CENTS[2025][utStatus] ?? 0;
   const phaseoutIncome = Math.max(0, sumSafeCents([taxable, -threshold]));
   const phaseout = computeFlatTaxCents(phaseoutIncome, 13_000, mode);
-  let stateTaxInItemized = 0;
-  if (r.federal.deductionUsed === "itemized" && input.scheduleA) {
-    const sch = input.scheduleA;
-    const incomeTaxCents = math.line(sch.stateAndLocalTaxesCents ?? 0);
-    const salesTaxCents = math.line(sch.stateAndLocalGeneralSalesTaxCents ?? 0);
-    if (incomeTaxCents >= salesTaxCents && incomeTaxCents > 0) {
-      const saltPaidCents = sumSafeCents([
-        incomeTaxCents,
-        math.line(sch.realEstateTaxesCents ?? 0),
-        math.line(sch.personalPropertyTaxesCents ?? 0),
-      ]);
-      const saltCapCents = federalSaltCapCents(parseExportInput(input), fedAgi, math);
-      stateTaxInItemized =
-        saltPaidCents > saltCapCents && saltPaidCents > 0
-          ? math.applyRationalRate(saltCapCents, BigInt(incomeTaxCents), BigInt(saltPaidCents))
-          : incomeTaxCents;
-    }
-  }
+  const stateTaxInItemized = utExportStateTaxInItemizedCents(input, r, taxYear, math);
   const creditBase = Math.max(0, sumSafeCents([afterExemptions, -stateTaxInItemized]));
   const initialCredit = computeFlatTaxCents(creditBase, 60_000, mode);
   const taxpayerCredit = Math.max(0, sumSafeCents([initialCredit, -phaseout]));
