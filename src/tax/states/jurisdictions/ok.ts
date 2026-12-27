@@ -9,6 +9,7 @@ import {
   computeBracketTaxCents,
   dependentCount,
   exemptionCount,
+  federalSaltCapCents,
   federalTreasuryIncomeCents,
   isJointSpouseReturn,
   isMfsMandatoryItemized,
@@ -133,7 +134,10 @@ function okItemizedDeductionCents(input: TaxReturnInput, okAgiCents: number, fed
     includeGamblingLosses: false,
     includeOtherItemized: false,
   });
-  const realEstateCents = Math.max(0, math.line(sch.realEstateTaxesCents ?? 0));
+  const realEstateCents = Math.min(
+    federalSaltCapCents(input, federal.agiCents, math),
+    Math.max(0, math.line(sch.realEstateTaxesCents ?? 0)),
+  );
   const cappedNonCharitableNonMedicalCents = Math.min(
     d(17_000),
     sumSafeCents([

@@ -325,6 +325,7 @@ export function mapKsK40Fields(input: TaxReturnInputDraft, s: StateReturnResult,
   const deduction = line("3");
   const exemption = line("4");
   const depCount = input.federalDependentCredits?.dependents?.length ?? 0;
+  const newbornCents = line("4n");
   const cdccFull = mulRateHalfUp(r.federal.childAndDependentCareCreditCents ?? 0, 50, 100);
   const eitcFull = mulRateHalfUp(r.federal.earnedIncomeCreditCents ?? 0, 17, 100);
   const eitcExcess = Math.max(0, sumSafeCents([s.refundableCreditsCents ?? 0, -ptetCreditRefundableCentsOf(s)]));
@@ -373,6 +374,7 @@ export function mapKsK40Fields(input: TaxReturnInputDraft, s: StateReturnResult,
       ...(ksStatus === "hoh" ? { [F.hohAmount]: wholeDollarDigits(232_000) } : {}),
       [F.dependentCount]: String(depCount),
       [F.dependentAmount]: wholeDollarDigits(depCount * 232_000),
+      ...(newbornCents > 0 ? { [F.newbornCount]: String(newbornCents / 232_000), [F.newbornAmount]: wholeDollarDigits(newbornCents) } : {}),
       [F.exemptionsTotal]: wholeDollarDigits(exemption),
     },
     checkboxes: {
