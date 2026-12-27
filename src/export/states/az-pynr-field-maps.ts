@@ -1,10 +1,10 @@
-import { isPrimaryAtLeastAge, isSpouseAtLeastAge, makeLineMath } from "../../tax/core/index.js";
+import { isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../tax/core/index.js";
 import { mulRateHalfUp, sumSafeCents } from "../../tax/core/money.js";
 import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import { federalBasicStandardDeductionCents, type StateReturnResult, stateItemizedDeductionCents } from "../../tax/states/client.js";
+import type { StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues, RadioFieldValue } from "../field-format.js";
-import { parseExportInput } from "../parse-export-input.js";
+import { azDeductionDetails } from "./co-az-md-in-field-maps.js";
 import { apportionedCentsByRatio, apportionmentRatioOf, stateLineCents, wholeDollarDigits } from "./state-field-map-kit.js";
 import { az140NrRadios, az140PyRadios } from "./state-radio-maps.js";
 
@@ -132,31 +132,7 @@ function mapAzPyNrFields(
   const blindProrated = apportionedCentsByRatio(blindFull, ratio);
   const exemptionsFull = sumSafeCents([seniorFull, blindFull]);
   const exemptionsProrated = sumSafeCents([seniorProrated, blindProrated]);
-  const charitableContributions = sumSafeCents([
-    Math.max(
-      Math.max(0, input.scheduleA?.charitableCashCents ?? 0),
-      Math.max(0, input.obbbDeductions?.nonItemizerCharitableCashCents ?? 0),
-    ),
-    Math.max(0, input.scheduleA?.charitableNonCashCents ?? 0),
-  ]);
-  const azTaxYear = input.taxYear ?? 2025;
-  const charitablePotential =
-    charitableContributions <= 0
-      ? 0
-      : azTaxYear === 2025
-        ? makeLineMath(input.roundingMode ?? r.federal.roundingMode).applyRationalRate(charitableContributions, 34n, 100n)
-        : azTaxYear >= 2026
-          ? Math.min(charitableContributions, input.filingStatus === "mfj" ? 200_000 : 100_000)
-          : 0;
-  const basicStd = federalBasicStandardDeductionCents(input);
-  const parsed = parseExportInput(input);
-  const azItemized = stateItemizedDeductionCents(parsed, r.federal.agiCents, {
-    scheduleA: r.federal.stateScheduleA,
-    math: makeLineMath(parsed.roundingMode),
-    medicalFloorPercent: 0,
-    mortgageUseBeforeMcc: true,
-  });
-  const usingItemized = azItemized > sumSafeCents([basicStd, charitablePotential]);
+  const { charitablePotential, usingItemized } = azDeductionDetails(input, r);
   const charitableForm = usingItemized
     ? 0
     : spec.charitableProrated

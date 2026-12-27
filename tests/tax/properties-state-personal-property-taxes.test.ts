@@ -14,12 +14,12 @@ function baseDraft(state: StateCode, overrides: Partial<TaxReturnInputDraft> = {
 }
 
 describe("State itemized personal property taxes (Schedule A Line 5c)", () => {
-  it("reduces taxable income and tax for NY, AZ, AL, and AR without federal SALT cap", () => {
+  it("reduces taxable income and tax for NY, AL, and AR without federal SALT cap", () => {
     runProperty({
       name: "uncapped conforming states deduct personalPropertyTaxesCents",
       runs: 30,
       baseSeed: 510,
-      generate: (r) => ({ state: r.pick(["NY", "AZ", "AL", "AR"] as const), personalPropertyCents: r.int(100_000, 450_000) }),
+      generate: (r) => ({ state: r.pick(["NY", "AL", "AR"] as const), personalPropertyCents: r.int(100_000, 450_000) }),
       check: (g) => {
         const scheduleABase = {
           stateAndLocalTaxesCents: d(40_000),

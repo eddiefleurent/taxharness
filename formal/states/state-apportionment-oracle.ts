@@ -260,7 +260,7 @@ function oracleStatutoryBaseline(params: {
   }
 
   if (state === "CO") {
-    const scale = 10_000n;
+    const scale = 1_000_000n;
     const modAgi = Math.max(0, federalAgi - lineTreasury);
     const r = sourceCents !== undefined ? bigRoundRatio(BigInt(sourceCents), BigInt(modAgi), scale) : bigRoundRatio(ratioNum, ratioDen, scale);
     const coTaxable = bigRational(residentTaxable, r, scale, mode);

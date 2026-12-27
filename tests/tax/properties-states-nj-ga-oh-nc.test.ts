@@ -88,7 +88,9 @@ describe("NJ pension and other retirement exclusions (N.J.S.A. 54A:6-10, 54A:6-1
     });
     expect(result.state.lines.find((row) => row.line === "28a")?.amountCents).toBe(d(45_000));
     expect(result.state.lines.find((row) => row.line === "28b")?.amountCents).toBe(d(2_000));
-    expect(result.state.totalTaxCents).toBe(d(168));
+    expect(result.state.lines.find((row) => row.line === "29")?.amountCents).toBe(d(15_000));
+    expect(result.state.lines.find((row) => row.line === "42")?.amountCents).toBe(d(12_000));
+    expect(result.state.totalTaxCents).toBe(0);
   });
 
   it("applies the 37.5 and 18.75 percent tiers between $100,000 and $150,000 of gross income", () => {

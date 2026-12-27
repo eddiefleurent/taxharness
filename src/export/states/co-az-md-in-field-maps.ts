@@ -2,7 +2,7 @@ import { isPrimaryAtLeastAge, isSpouseAtLeastAge, makeLineMath } from "../../tax
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import { federalBasicStandardDeductionCents, type StateReturnResult, stateItemizedDeductionCents } from "../../tax/states/client.js";
+import { azDeductionOutcome, type StateReturnResult } from "../../tax/states/client.js";
 import { parseExportInput } from "../parse-export-input.js";
 import { md502Checkboxes, mdUsesItemized } from "./state-checkbox-maps.js";
 import {
@@ -145,7 +145,14 @@ export function mapCoDr0104Fields(input: TaxReturnInputDraft, s: StateReturnResu
   const F = CO_DR0104_FIELDS;
   const line = (n: string): number => stateLineCents(s, n) ?? 0;
   const federalTaxable = stateLineCents(s, "1") ?? r.federal.taxableIncomeCents;
-  const subtractions = sumSafeCents([line("2"), line("2a"), line("DR 0104AD 4/6")]);
+  const subtractions = sumSafeCents([
+    line("2"),
+    line("DR 0104AD 1"),
+    line("2a"),
+    line("DR 0104AD 4/6"),
+    line("DR 0104AD 11"),
+    line("DR 0104AD 12"),
+  ]);
   const additions =
     s.taxableIncomeCents === 0 ? ptetAddbackCentsOf(s) : Math.max(0, sumSafeCents([s.taxableIncomeCents, -federalTaxable, subtractions]));
   const tabor = line("32b");
@@ -192,33 +199,25 @@ export function mapCoDr0104Fields(input: TaxReturnInputDraft, s: StateReturnResu
 }
 
 export function azDeductionDetails(input: TaxReturnInputDraft, r: TaxCalculationResult) {
-  const azStatus = input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse === true ? "hoh" : input.filingStatus;
-  const basicStd = federalBasicStandardDeductionCents({ taxYear: input.taxYear, filingStatus: azStatus });
   const parsed = parseExportInput(input);
-  const azItemized = stateItemizedDeductionCents(parsed, r.federal.agiCents, {
-    scheduleA: r.federal.stateScheduleA,
-    math: makeLineMath(parsed.roundingMode),
-    medicalFloorPercent: 0,
-    mortgageUseBeforeMcc: true,
-  });
-  const charitableContributions = sumSafeCents([
-    Math.max(
-      Math.max(0, input.scheduleA?.charitableCashCents ?? 0),
-      Math.max(0, input.obbbDeductions?.nonItemizerCharitableCashCents ?? 0),
-    ),
-    Math.max(0, input.scheduleA?.charitableNonCashCents ?? 0),
-  ]);
-  const taxYear = input.taxYear ?? 2025;
-  const charitablePotential =
-    charitableContributions <= 0
-      ? 0
-      : taxYear === 2025
-        ? makeLineMath(input.roundingMode ?? r.federal.roundingMode).applyRationalRate(charitableContributions, 34n, 100n)
-        : taxYear >= 2026
-          ? Math.min(charitableContributions, azStatus === "mfj" ? 200_000 : 100_000)
-          : 0;
-  const usingItemized = azItemized > sumSafeCents([basicStd, charitablePotential]);
-  return { basicStd, azItemized, charitablePotential, usingItemized };
+  const outcome = azDeductionOutcome(
+    parsed,
+    {
+      agiCents: r.federal.agiCents,
+      scheduleA: r.federal.stateScheduleA,
+      casualtyAndDisasterLossCents: sumSafeCents([
+        r.federal.form4684?.scheduleALine15CasualtyLossCents ?? 0,
+        r.federal.form4684?.netQualifiedDisasterLossCents || (parsed.qualifiedDisasterLossCents ?? 0),
+      ]),
+    },
+    makeLineMath(parsed.roundingMode),
+  );
+  return {
+    basicStd: outcome.basicStandardCents,
+    azItemized: outcome.itemizedCents,
+    charitablePotential: outcome.charitableIncreaseCents,
+    usingItemized: outcome.usedItemized,
+  };
 }
 
 export function mapAz140Fields(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult) {

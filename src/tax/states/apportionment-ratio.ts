@@ -44,6 +44,10 @@ export function roundStateRatio(ratio: Rational, scale: bigint): Rational {
   return { num: (2n * ratio.num * scale + ratio.den) / (2n * ratio.den), den: scale };
 }
 
+export function truncateStateRatio(ratio: Rational, scale: bigint): Rational {
+  return { num: (ratio.num * scale) / ratio.den, den: scale };
+}
+
 export function resolveRatio(
   entry: StateResidency,
   federal: StateFederalContext,

@@ -764,7 +764,7 @@ function verifyApportionmentEdgeCasesAndOstcReciprocityForStates(states: readonl
         });
         const row = res.stateReturns?.find((r) => r.code === state);
         assert.ok(row, `Missing edge row for ${state}/${residency} (worldwide=${worldwide}, source=${source})`);
-        const allowsAboveOne = state === "NY" || state === "NC";
+        const allowsAboveOne = state === "NY" || state === "NC" || state === "NJ" || state === "CO";
         const expectedRatio = worldwide === 0
           ? (source > 0 && state !== "NY" ? 1 : 0)
           : allowsAboveOne

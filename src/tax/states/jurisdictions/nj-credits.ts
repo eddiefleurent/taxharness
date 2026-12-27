@@ -5,6 +5,7 @@ import { sumSafeCents } from "../../core/money.js";
 import type { FilingStatus, TaxReturnInput } from "../../core/schemas.js";
 import { stateLines } from "../brackets.js";
 import type { StateReturnLine } from "../types.js";
+import { type NjMedicalExpenses, njMedicalDeductionCents } from "./nj-income.js";
 import type { NjRetirementExclusion } from "./nj-retirement.js";
 
 const NJ_PROP_TAX_CAP: Record<FilingStatus, number> = { single: d(15_000), mfj: d(15_000), hoh: d(15_000), mfs: d(7_500) };
@@ -66,6 +67,7 @@ export function njPartYearOutcome(params: {
   sourcedGrossCents: number;
   retirementExclusion: NjRetirementExclusion;
   exemptionCents: number;
+  medicalExpenses: NjMedicalExpenses;
   realEstateCents: number;
   eligibleForPropTax: boolean;
   fullYearCdccCents: number;
@@ -74,6 +76,7 @@ export function njPartYearOutcome(params: {
   months: number | undefined;
   math: LineMath;
 }): {
+  njGrossIncomeCents: number;
   taxableIncomeCents: number;
   totalTaxCents: number;
   refundableCreditsCents: number;
@@ -87,6 +90,7 @@ export function njPartYearOutcome(params: {
     sourcedGrossCents,
     retirementExclusion,
     exemptionCents,
+    medicalExpenses,
     realEstateCents,
     eligibleForPropTax,
     fullYearCdccCents,
@@ -97,7 +101,15 @@ export function njPartYearOutcome(params: {
   } = params;
   const sourcedExclusionCents = sumSafeCents([retirementExclusion.pensionCents, retirementExclusion.otherCents]);
   const sourcedNjGrossCents = Math.max(0, sumSafeCents([sourcedGrossCents, -sourcedExclusionCents]));
-  const taxableBeforePropTaxCents = Math.max(0, sumSafeCents([sourcedNjGrossCents, -exemptionCents]));
+  const medicalDeductionCents = njMedicalDeductionCents(
+    {
+      unreimbursedCents: prorateByMonths(medicalExpenses.unreimbursedCents),
+      selfEmployedHealthInsuranceCents: prorateByMonths(medicalExpenses.selfEmployedHealthInsuranceCents),
+    },
+    sourcedNjGrossCents,
+    math,
+  );
+  const taxableBeforePropTaxCents = Math.max(0, sumSafeCents([sourcedNjGrossCents, -exemptionCents, -medicalDeductionCents]));
   const propTax = njPropertyTaxOutcome({
     realEstateCents,
     eligible: eligibleForPropTax,
@@ -118,10 +130,18 @@ export function njPartYearOutcome(params: {
       message: "Enter New Jersey residency months to calculate the part-year personal exemption.",
     });
   }
+  if (medicalDeductionCents > 0) {
+    warnings.push({
+      code: "NJ_PART_YEAR_MEDICAL_ESTIMATED",
+      message:
+        "New Jersey part-year medical expenses were estimated by resident months; Worksheet F allows only expenses paid while you were a New Jersey resident.",
+    });
+  }
   if (propTax.propTaxDeductionCents > 0 || propTax.propTaxCreditCents > 0) {
     warnings.push(NJ_PROP_TAX_PRINCIPAL_RESIDENCE_WARNING);
   }
   return {
+    njGrossIncomeCents: sourcedNjGrossCents,
     taxableIncomeCents: propTax.taxableIncomeCents,
     totalTaxCents: propTax.taxBeforeCreditsCents,
     refundableCreditsCents,
@@ -141,6 +161,7 @@ export function njPartYearOutcome(params: {
         : []),
       ["29", "New Jersey resident-period gross income", sourcedNjGrossCents],
       ["30", "Prorated personal exemption", exemptionCents],
+      ...(medicalDeductionCents > 0 ? ([["31", "Medical expenses (prorated)", medicalDeductionCents]] as const) : []),
       ...(propTax.propTaxDeductionCents > 0 ? ([["41", "Property tax deduction (prorated)", propTax.propTaxDeductionCents]] as const) : []),
       ["42", "New Jersey taxable income", propTax.taxableIncomeCents],
       ["43", "New Jersey income tax", propTax.taxBeforeCreditsCents],

@@ -295,6 +295,7 @@ export function calculateFederalAdjustedIncome(
       f8815,
       studentLoanInterest,
       adjustmentsCents,
+      magiExSocialSecurityCents,
       magiBeforeStudentLoanCents: magiForStudentLoanCents,
     };
   };
@@ -358,6 +359,7 @@ export function calculateFederalAdjustedIncome(
     form1099Q: form1099Q.result,
     hsa,
     taxableStateTaxRefundCents: taxableStateTaxRefundCentsValue,
+    taxableCanceledDebtCents: form982Eval.taxableCanceledDebtCents,
     otherIncomeCents: sumSafeCents([otherIncomeCents, nolEval.schedule1Line8aCents, form461Eval.result.schedule1Line8pCents]),
     form982: form982Eval.form982,
     form461: form461Eval.result,

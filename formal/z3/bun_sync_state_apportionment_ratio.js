@@ -10,6 +10,7 @@ import {
   roundRatioToFourDecimals,
   roundStateRatio,
   subR,
+  truncateStateRatio,
 } from "../../src/tax/states/apportionment-ratio.ts";
 
 const { rows } = await Bun.stdin.json();
@@ -33,6 +34,11 @@ const tie = roundRatioToFourDecimals({ num: 1n, den: 20_000n });
 if (tie.num !== 1n || tie.den !== 10_000n) throw new Error(`roundRatioToFourDecimals tie mismatch: ${tie.num}/${tie.den}`);
 const custom = roundStateRatio({ num: 3n, den: 8n }, 100n);
 if (custom.num !== 38n || custom.den !== 100n) throw new Error(`roundStateRatio mismatch: ${custom.num}/${custom.den}`);
+
+const cut = truncateStateRatio({ num: 6n, den: 7n }, 10_000n);
+if (cut.num !== 8_571n || cut.den !== 10_000n) throw new Error(`truncateStateRatio mismatch: ${cut.num}/${cut.den}`);
+const whole = truncateStateRatio({ num: 7n, den: 7n }, 100n);
+if (whole.num !== 100n || whole.den !== 100n) throw new Error(`truncateStateRatio unit mismatch: ${whole.num}/${whole.den}`);
 
 let checked = 0;
 for (const { vector, expected } of rows) {

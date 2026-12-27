@@ -223,7 +223,7 @@ function verifyConnecticutSourceExceedsWorldwide(
               ...base,
               partYearStates: [{ state: "CT", residency, stateSourceIncomeCents: partialSource }],
             }));
-            const expectedPartialTax = bigRational(expectedWorld.totalTax, BigInt(partialSource), BigInt(ctWorldAgi), mode);
+            const expectedPartialTax = bigRational(expectedWorld.totalTax, bigRoundRatio(BigInt(partialSource), BigInt(ctWorldAgi), 10_000n), 10_000n, mode);
             assert.equal(partialRow.totalTaxCents, expectedPartialTax, `CT partial tax ${taxYear}/${oracleStatus}/${residency}/${mode}`);
             assert.ok(!partialRow.warnings.some((w) => w.code === "STATE_PART_YEAR_OUT_OF_STATE_LOSS_REVIEW"));
             checks += 2;
