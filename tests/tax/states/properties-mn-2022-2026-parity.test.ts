@@ -261,14 +261,23 @@ describe("Minnesota Form M1 parity with the 2022-2026 schedules", () => {
       { state: "ND" as const, residency: "full_year" as const },
       { state: "MN" as const, residency: "nonresident" as const, stateSourceIncomeCents: d(60_000) },
     ];
-    const input: TaxReturnInputDraft = { ...draft(2025, { w2s: [wages(60_000)] }), state: "ND", partYearStates: entries };
+    const input: TaxReturnInputDraft = {
+      ...draft(2025, { w2s: [wages(60_000)] }),
+      state: "ND",
+      partYearStates: entries,
+      form1099Gs: [{ id: "g", payerName: "State", box2StateLocalRefundCents: d(1_200), box3RefundYear: 2024 }],
+      priorYearItemizedDeductions: true,
+      priorYearSaltPaidCents: d(9_000),
+      priorYearItemizedExcessOverStandardCents: d(9_000),
+    };
     const result = calculateReturn(input);
     const row = result.stateReturns!.find((item) => item.code === "MN")!;
     expect(row.totalTaxCents).toBe(0);
     const m1 = mapMnM1FieldsPyNr(input, row, result, entries[1]).text;
-    expect(m1[MN_M1_FIELDS.afterAdditions]).toBe("60000");
+    expect(m1[MN_M1_FIELDS.afterAdditions]).toBe("61200");
     expect(m1[MN_M1_FIELDS.subtractions]).toBe("60000");
-    expect(m1[MN_M1_FIELDS.totalSubtractions]).toBe("60000");
+    expect(m1[MN_M1_FIELDS.totalSubtractions]).toBe("61200");
+    expect(m1[MN_M1_FIELDS.stateRefund]).toBe("1200");
     expect(m1[MN_M1_FIELDS.taxableIncome]).toBe("0");
   });
 
