@@ -45,7 +45,11 @@ def _choice_rows() -> list[dict]:
     earned = ({}, {"w2Wages": 500_050}, {"w2Wages": 300_050, "scheduleC": 200_050}, {"w2Wages": 300_050, "scheduleF": 170_050}, {"w2Wages": 300_050, "halfSeTax": 40_050}, {"scheduleC": 400_050, "scheduleF": 100_050, "halfSeTax": 60_050})
     rows += [_row(claimed, **facts) for facts in earned]
     wages = {"w2s": [{"id": "w1", "employer": "Synthetic", "owner": "primary", "box1WagesCents": 700_050, "box2FedWithheldCents": 0}]}
-    rows += [_row({**claimed, **wages}, **facts) for facts in ({}, {"w2Wages": 210_050}, {"w2Wages": 0})] + [_row({"spouseClaimable": True}, status="mfj", w2Wages=500_050)]
+    rows += [_row({**claimed, **wages}, **facts) for facts in ({}, {"w2Wages": 210_050}, {"w2Wages": 0})] + [
+        _row({"spouseClaimable": True}, status="mfj", w2Wages=500_050),
+        _row({"spouseClaimable": True, "spouseScheduleCNetProfitCents": 500_050}, status="mfj", scheduleC=500_000),
+        _row({"primaryClaimable": True, "scheduleCOwner": "spouse"}, status="single", scheduleC=500_000),
+    ]
     rows += [_row({"primaryAge": 70, "spouseAge": 66, "primaryBlind": True, **extra}, 9_000_050, status, year) for status in ("single", "mfj", "mfs") for year in (2024, 2025, 2026) for extra in ({}, {"itemizedDeductionsCents": 5_000_000})]
     rows += [_row({"obbbDeductions": TIPS, **extra}, year=year, partnershipCharity=k1) for year in (2024, 2025, 2026) for extra in ({}, {"itemizedDeductionsCents": 5_000_000}) for k1 in (0, 60_050)]
     return rows

@@ -186,7 +186,7 @@ def _oil_gas_model(gross1, opex1, idc1, cost1, amort1, gross2, opex2, cost2, tax
         avail_pool = prop_lim1 + prop_lim2
         allowed_pool = _min2(avail_pool, cap65)
         # Proportional share when capped (simplified for 2 properties)
-        share1 = If(And(allowed_pool < avail_pool, avail_pool > 0), (2 * allowed_pool * prop_lim1 + avail_pool) / (2 * avail_pool), prop_lim1)
+        share1 = If(And(allowed_pool < avail_pool, avail_pool > 0), _min2(prop_lim1, _round_nonneg(allowed_pool * prop_lim1, avail_pool, mode)), prop_lim1)
         share2 = allowed_pool - share1
         carry = _max0(avail_pool - allowed_pool)
     else:
@@ -197,7 +197,7 @@ def _oil_gas_model(gross1, opex1, idc1, cost1, amort1, gross2, opex2, cost2, tax
         a2 = If(p2_active, prop_lim2, IntVal(0))
         avail_s1 = a1 + a2
         allowed_s1 = _min2(avail_s1, cap65)
-        s1_1 = If(And(allowed_s1 < avail_s1, avail_s1 > 0), (2 * allowed_s1 * a1 + avail_s1) / (2 * avail_s1), a1)
+        s1_1 = If(And(allowed_s1 < avail_s1, avail_s1 > 0), _min2(a1, _round_nonneg(allowed_s1 * a1, avail_s1, mode)), a1)
         s1_2 = allowed_s1 - s1_1
         # Step 2: if either active property drops <= cost depletion under cap, exclude it and re-allocate to the other
         p1_still = And(p1_active, Or(c1 == 0, s1_1 > c1))
@@ -206,7 +206,7 @@ def _oil_gas_model(gross1, opex1, idc1, cost1, amort1, gross2, opex2, cost2, tax
         b2 = If(p2_still, prop_lim2, IntVal(0))
         avail_s2 = b1 + b2
         allowed_s2 = _min2(avail_s2, cap65)
-        share1 = If(And(allowed_s2 < avail_s2, avail_s2 > 0), (2 * allowed_s2 * b1 + avail_s2) / (2 * avail_s2), b1)
+        share1 = If(And(allowed_s2 < avail_s2, avail_s2 > 0), _min2(b1, _round_nonneg(allowed_s2 * b1, avail_s2, mode)), b1)
         share2 = allowed_s2 - share1
         allowed_pool = allowed_s2
         carry = _max0(avail_s2 - allowed_s2)

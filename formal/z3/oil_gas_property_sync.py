@@ -66,12 +66,12 @@ def prove_oil_gas_property_sync() -> None:
         prove(f"IDC preference is the excess over 65% of net oil and gas income {mode}", [*pref_dom, Not(100 * taxed == _max0(100 * excess - 65 * _max0(net_income)))] if mode == "cents" else [*pref_dom, Not(And(taxed >= 0, taxed <= excess))])
 
 
-def _depletion_shares(rows: list[dict], cap: int) -> tuple[list[int], list[bool], int, int]:
+def _depletion_shares(rows: list[dict], cap: int, mode: str) -> tuple[list[int], list[bool], int, int]:
     """IRC 613A(d)(1): cap percentage depletion at 65% of taxable income, reverting to cost depletion when cost is no smaller."""
     active = [row["available"] > row["cost"] for row in rows]
     while True:
         weights = [row["available"] if on else 0 for row, on in zip(rows, active, strict=True)]
-        shares = allocate(min(sum(weights), cap), weights, "cents")
+        shares = allocate(min(sum(weights), cap), weights, mode)
         kept = [on and not (row["cost"] > 0 and share <= row["cost"]) for row, on, share in zip(rows, active, shares, strict=True)]
         if kept == active:
             return shares, active, sum(weights), min(sum(weights), cap)
@@ -116,7 +116,7 @@ def oil_gas_breaks_expected(case: dict) -> dict | None:
     override = (case["input"] or {}).get("taxableIncomeBeforeDepletionOverrideCents")
     base = max(0, case["taxableBase"]) if override is None else line(override, mode)
     cap = scalar(_round_nonneg(IntVal(base) * 65, 100, mode))
-    shares, active, wanted, allowed = _depletion_shares(rows, cap)
+    shares, active, wanted, allowed = _depletion_shares(rows, cap, mode)
     for (prop, _), row, share in zip(entries, rows, shares, strict=True):
         row["depletion"] = scalar(zmax(IntVal(row["cost"]), IntVal(share)))
         row["excessDepletion"] = 0 if prop["isIndependentProducer"] else max(0, row["depletion"] - row["basis"])

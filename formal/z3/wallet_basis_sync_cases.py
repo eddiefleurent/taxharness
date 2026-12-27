@@ -85,6 +85,8 @@ def _queue_cases() -> list[dict]:
         *[{"lots": [_sale("k", **{**known, "quantity": 1, "dateAcquired": day}, basisAcquisitionId=name), _sale(quantity=2)], "acquisitions": pool, "options": {"method": "hifo"}}
           for pool in (shared[1:], [*shared, _buy("a", "2024-02-01", 1, 700)], [_buy("a#2", "2024-02-01", 1, 60), *shared[1:]], [_buy("b", "2024-02-01", 1, 60), *shared[1:]])
           for name in ("a", "a#2", "a#3", "a#2#3") for day in ("2024-01-01", "2024-02-01", "2024-03-01")],
+        {"lots": [_sale("kz", **{**known, "quantity": 1, "dateAcquired": "2024-01-01", "dateSold": "2025-02-01"}, basisAcquisitionId="dup#1"), _sale("ka", **{**known, "quantity": 1, "dateAcquired": "2024-01-01", "dateSold": "2025-10-01"}, basisAcquisitionId="dup"), _sale("d1", quantity=1)], "acquisitions": [_buy("dup", "2024-01-01", 1, 100), _buy("dup", "2024-01-01", 1, 500)]},
+        {"lots": [_sale("kz", **{**known, "quantity": 1, "dateAcquired": "2024-01-01", "dateSold": None}, basisAcquisitionId="dup#1"), _sale("ka", **{**known, "quantity": 1, "dateAcquired": "2024-01-01", "dateSold": "2025-10-01"}, basisAcquisitionId="dup"), _sale("d1", quantity=1)], "acquisitions": [_buy("dup", "2024-01-01", 1, 100), _buy("dup", "2024-01-01", 1, 500)]},
     ]
 
 

@@ -241,7 +241,11 @@ export function selectDeductions(
     federalStandardDeductionFor(
       {
         ...input,
-        ...(scheduleCNetProfitCents !== undefined && { scheduleCNetProfitCents }),
+        ...(scheduleCNetProfitCents !== undefined && {
+          scheduleCNetProfitCents,
+          spouseScheduleCNetProfitCents: 0,
+          scheduleCOwner: "primary" as const,
+        }),
         ...(scheduleFNetProfitCents !== undefined && { scheduleFNetProfitCents }),
         ...(deductibleHalfSeTaxCents !== undefined && { deductibleHalfSeTaxCents }),
         ...(w2WagesCents !== undefined && { w2WagesCents }),
