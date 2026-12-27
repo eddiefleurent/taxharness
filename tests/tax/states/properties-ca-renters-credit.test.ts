@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
+import { CA_540_S_FIELDS, mapCaScheduleSFields } from "../../../src/export/states/ca-schedule-s-field-map.js";
 import { mapCa540Fields, mapCa540NrFields } from "../../../src/export/states/state-field-maps.js";
 import { d } from "../../../src/tax/core/params-years.js";
 import { type TaxReturnInputDraft, TaxReturnInputSchema, type TaxYear } from "../../../src/tax/core/schemas.js";
@@ -138,7 +139,57 @@ describe("CA nonrefundable renter's credit, Form 540NR line 61", () => {
   });
 });
 
+describe("CA part-year renter's credit and move dates", () => {
+  const credit = (entry: { startDate?: string; endDate?: string; residentDays?: number }, fullMonthsRented = 12) => {
+    const result = calculateReturn({
+      ...draft(2025, "single", 45_000, { fullMonthsRented }),
+      partYearStates: [{ state: "CA", residency: "part_year", apportionmentRatio: 0.75, ...entry }],
+    });
+    const row = result.stateReturns?.find((state) => state.code === "CA");
+    if (!row) throw new Error("Missing California return");
+    return (row.lines.find((entryLine) => entryLine.line === "61")?.amountCents ?? 0) / 100;
+  };
+
+  it("counts only full calendar months of California residence", () => {
+    expect(credit({ startDate: "2025-09-01", endDate: "2025-12-31" }, 6)).toBe(0);
+    expect(credit({ startDate: "2025-07-01", endDate: "2025-12-31" })).toBe(30);
+    expect(credit({ startDate: "2025-07-02", endDate: "2025-12-31" })).toBe(0);
+    expect(credit({ startDate: "2025-01-01", endDate: "2025-08-31" })).toBe(40);
+    expect(credit({ residentDays: 122 }, 6)).toBe(0);
+    expect(credit({ residentDays: 273 })).toBe(45);
+  });
+});
+
 describe("CA other state tax credit limit, Schedule S line 2", () => {
+  it("prints Form 540 line 48, after the renter's credit, as the tax the credit is limited to", () => {
+    const input = draft(
+      2025,
+      "single",
+      50_000,
+      { fullMonthsRented: 12 },
+      {
+        partYearStates: [
+          { state: "CA", residency: "full_year" },
+          {
+            state: "NY",
+            residency: "nonresident",
+            stateSourceIncomeCents: d(50_000),
+            doubleTaxedIncomeCents: d(50_000),
+            actualOtherStateTaxPaidCents: d(5_000),
+          },
+        ],
+      },
+    );
+    const result = calculateReturn(input);
+    const row = result.stateReturns?.find((entry) => entry.code === "CA");
+    if (!row) throw new Error("Missing California return");
+    const line = (id: string) => (row.lines.find((entry) => entry.line === id)?.amountCents ?? 0) / 100;
+    const printed = mapCaScheduleSFields(input, row, result, { state: "CA", residency: "full_year" }).text;
+    expect(line("46")).toBe(60);
+    expect(printed[CA_540_S_FIELDS.caTaxLiability]).toBe(String(line("31") - line("32") - 60));
+    expect(printed[CA_540_S_FIELDS.credit]).toBe(printed[CA_540_S_FIELDS.caTaxLiability]);
+  });
+
   it("never offsets California alternative minimum tax", () => {
     const taxed = (iso: number) => {
       const result = calculateReturn(
