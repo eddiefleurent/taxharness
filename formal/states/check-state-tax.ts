@@ -1,3 +1,4 @@
+import { dcTableCeilingDropCents } from "./dc-published-tax.js";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -221,7 +222,7 @@ function wholeDollarSweep(
     const previous = stateAt(income - 100);
     const change = current.totalTaxCents - previous.totalTaxCents;
     const trace = `${row.state}/${row.taxYear}/${row.filingStatus}/${income}`;
-    if (change < 0) {
+    if (change < -dcTableCeilingDropCents(row.state, current.taxableIncomeCents)) {
       const federalTaxable = income - federalDeduction;
       const federalTableStep = federalTaxable > 0 && federalTaxable <= 10_000_000 &&
         (federalTaxable === 10_000_000 || taxTableMidpointCents(federalTaxable - 100) !== taxTableMidpointCents(federalTaxable));
@@ -297,7 +298,8 @@ function sweep(row: StateCase, schedules: readonly Schedule[], mix: IncomeMix, i
     const current = stateAt(income);
     const next = stateAt(income + 1);
     const diff = next.totalTaxCents - current.totalTaxCents;
-    if (current.totalTaxCents < previousTax || diff < 0) issues.push(`non-monotonic tax ${trace} at ${income} (${diff} cents, prior sample ${previousTax}, current ${current.totalTaxCents})`);
+    if (current.totalTaxCents + dcTableCeilingDropCents(row.state, current.taxableIncomeCents) < previousTax ||
+      diff < -dcTableCeilingDropCents(row.state, next.taxableIncomeCents)) issues.push(`non-monotonic tax ${trace} at ${income} (${diff} cents, prior sample ${previousTax}, current ${current.totalTaxCents})`);
     if (row.state === "SC") {
       assert.equal(current.totalTaxCents, scPublishedTaxCents(row.taxYear, current.taxableIncomeCents), `SC resident tax ${trace}/${income}`);
     }
@@ -345,7 +347,7 @@ function sweep(row: StateCase, schedules: readonly Schedule[], mix: IncomeMix, i
         const ordinary = calculate(income, "cents", { interest, treasury: 0, gain: 0 });
         const exempt = calculate(income, "cents", { interest, treasury: interest, gain: 0 });
         assert.equal(exempt.agiCents, ordinary.agiCents, trace);
-        if (exempt.state.totalTaxCents > ordinary.state.totalTaxCents) {
+        if (exempt.state.totalTaxCents > ordinary.state.totalTaxCents + dcTableCeilingDropCents(row.state, ordinary.state.taxableIncomeCents)) {
           issues.push(`Treasury reclassification increased tax ${trace} at ${income}, interest ${interest}`);
         }
       }

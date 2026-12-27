@@ -5,7 +5,6 @@ import type { FilingStatus, StateResidency, TaxReturnInput, TaxYear } from "../.
 import { ONE, roundRatioToFourDecimals } from "../apportionment-ratio.js";
 import {
   buildCalculatedStateResult,
-  computeProgressiveTaxCents,
   federalStandardDeductionCents,
   filerCount,
   isMfsMandatoryItemized,
@@ -20,9 +19,7 @@ import { provisional2026WarningsIf } from "../provisional-params.js";
 import type { StateFederalContext, StateModule, StatutoryStateApportionment } from "../types.js";
 import { dcEarnedIncomeCredit } from "./dc-eitc.js";
 import { dcItemizedDeductionCents } from "./dc-itemized.js";
-
-const DC_RATES = [40_000, 60_000, 65_000, 85_000, 92_500, 97_500, 107_500];
-const DC_TOPS = [10_000, 40_000, 60_000, 250_000, 500_000, 1_000_000];
+import { DC_BRACKET_TOPS, DC_TABLE_BAND_CENTS, dcTaxCents } from "./dc-tax-table.js";
 
 const DC_BASIC_STANDARD: Record<FilingStatus, number> = { single: d(15_000), mfs: d(15_000), hoh: d(22_500), mfj: d(30_000) };
 
@@ -75,7 +72,7 @@ function calculateDc(input: TaxReturnInput, federal: StateFederalContext, math: 
     ? dcItemizedDeductionCents(input, agiCents, federal, math)
     : dcStandardDeductionCents(input, federal);
   const taxableCents = Math.max(0, sumSafeCents([agiCents, -deductionCents]));
-  const taxOn = (amount: number) => computeProgressiveTaxCents(amount, DC_TOPS, DC_RATES, input.roundingMode);
+  const taxOn = (amount: number) => dcTaxCents(amount, input.roundingMode);
   const portions = jointSpouseAgiPortionsCents(input, federal, agiCents, federal.spouseSocialSecurityTaxableCents ?? 0);
   const taxBeforeCredits = (incomeCents: number, share: Rational) => {
     const scale = (cents: number) => math.applyRationalRate(cents, share.num, share.den);
@@ -91,10 +88,17 @@ function calculateDc(input: TaxReturnInput, federal: StateFederalContext, math: 
       clampDeduction(pAgi),
       clampDeduction(sumSafeCents([totalDeductionCents, -sAgi])),
     ]);
-    for (const topDollars of DC_TOPS) {
+    for (const topDollars of DC_BRACKET_TOPS) {
       const edgeCents = d(topDollars);
       candidates.add(clampDeduction(sumSafeCents([pAgi, -edgeCents])));
       candidates.add(clampDeduction(sumSafeCents([totalDeductionCents, -sAgi, edgeCents])));
+    }
+    const usefulDeduction = (cents: number) => clampDeduction(Math.min(pAgi, Math.max(sumSafeCents([totalDeductionCents, -sAgi]), cents)));
+    for (const primaryDeductionCents of [...candidates]) {
+      const primaryBandCents = taxableAfter(pAgi, primaryDeductionCents) % DC_TABLE_BAND_CENTS;
+      const spouseBandCents = taxableAfter(sAgi, sumSafeCents([totalDeductionCents, -primaryDeductionCents])) % DC_TABLE_BAND_CENTS;
+      candidates.add(usefulDeduction(sumSafeCents([primaryDeductionCents, primaryBandCents, d(1)])));
+      candidates.add(usefulDeduction(sumSafeCents([primaryDeductionCents, -spouseBandCents, -d(1)])));
     }
     let splitCents = Number.POSITIVE_INFINITY;
     for (const primaryDeductionCents of candidates) {

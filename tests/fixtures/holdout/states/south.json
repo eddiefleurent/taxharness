@@ -51,7 +51,7 @@
   },
   {
     "id": "dc-d40-2025",
-    "sourceCitation": "District of Columbia OTR Form D-40 Individual Income Tax Booklet (2025), Line 17 Standard Deduction and Tax Computation Worksheet, pages 16-24; https://otr.cfo.dc.gov/page/individual-income-tax-forms",
+    "sourceCitation": "District of Columbia OTR Form D-40 Individual Income Tax Booklet (2025), Line 17 Standard Deduction and tax tables ($55,000 row: $3,177), pages 16-24 and 93-102; https://otr.cfo.dc.gov/page/individual-income-tax-forms",
     "taxYear": 2025,
     "frozenAt": "2026-12-18",
     "input": {
@@ -72,11 +72,11 @@
         }
       ]
     },
-    "expected": { "dc.taxableIncomeCents": 5500000, "dc.totalTaxCents": 317500, "dc.refundCents": 62500 }
+    "expected": { "dc.taxableIncomeCents": 5500000, "dc.totalTaxCents": 317700, "dc.refundCents": 62300 }
   },
   {
     "id": "dc-d40-2025-hoh",
-    "sourceCitation": "District of Columbia OTR Form D-40 Individual Income Tax Booklet (2025), Head of Household Standard Deduction ($22,500) and Tax Computation Worksheet, pages 16-24; https://otr.cfo.dc.gov/page/individual-income-tax-forms",
+    "sourceCitation": "District of Columbia OTR Form D-40 Individual Income Tax Booklet (2025), Head of Household Standard Deduction ($22,500) and tax tables ($62,500 row: $3,714), pages 16-24 and 93-102; https://otr.cfo.dc.gov/page/individual-income-tax-forms",
     "taxYear": 2025,
     "frozenAt": "2026-12-18",
     "input": {
@@ -97,7 +97,7 @@
         }
       ]
     },
-    "expected": { "dc.taxableIncomeCents": 6250000, "dc.totalTaxCents": 371300, "dc.refundCents": 78700 }
+    "expected": { "dc.taxableIncomeCents": 6250000, "dc.totalTaxCents": 371400, "dc.refundCents": 78600 }
   },
   {
     "id": "de-pitres-2025",

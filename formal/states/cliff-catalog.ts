@@ -1,3 +1,4 @@
+import { dcPublishedTaxCents } from "./dc-published-tax.js";
 import assert from "node:assert/strict";
 import { calculateQdcgTax } from "../../src/tax/brackets.js";
 import { calculateReturn } from "../../src/tax/engine.js";
@@ -367,6 +368,7 @@ export function stateScenarios(row: StateCase, centers: readonly number[] = []):
   if (jurisdiction === "CA") configureCaTaxTable(wageScenario);
   if (jurisdiction === "NY") configureNyTaxTable(wageScenario);
   if (jurisdiction === "NJ") configureNjTaxTable(wageScenario);
+  if (jurisdiction === "DC") configureDcTaxTable(wageScenario);
   if (jurisdiction === "MD") {
     configureMdPovertyCredit(wageScenario, joint ? 2 : 1);
     configureMdTaxTable(wageScenario);
@@ -979,6 +981,21 @@ function configureArTaxTable(scenario: Scenario): void {
     ceilingRule: "Arkansas regular tax table ceiling transition",
     ceilingTargetCents: d(100_000) + 100,
     observedOnly: true,
+  });
+}
+
+function configureDcTaxTable(scenario: Scenario): void {
+  const { taxYear, filingStatus } = scenario;
+  configureRecurringTaxTable(scenario, {
+    statute: "District of Columbia Form D-40 tax tables (https://otr.cfo.dc.gov/page/individual-income-tax-forms)",
+    rule: "District of Columbia tax table band",
+    ceilingRule: "District of Columbia tax table ceiling transition",
+    firstTargetCents: d(50),
+    lastTargetCents: d(100_000),
+    strideCents: d(50),
+    maxDropCents: 500,
+    ceilingTargetCents: d(100_000) + 1,
+    tax: (taxableCents) => dcPublishedTaxCents(taxYear, filingStatus, taxableCents),
   });
 }
 

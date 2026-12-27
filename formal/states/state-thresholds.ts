@@ -3,6 +3,7 @@ import { taxParamsFor } from "../../src/tax/core/params.js";
 import { MT_PARAMS } from "../../src/tax/states/jurisdictions/mt.js";
 import type { FilingStatus, TaxYear } from "../../src/tax/core/schemas.js";
 import type { FilingStateCode, StateReturnResult } from "../../src/tax/states/types.js";
+import { dcBandStartCents, dcPublishedTaxCents } from "./dc-published-tax.js";
 import { nyBandStartCents, nyPublishedTaxCents } from "./ny-published-tax.js";
 export interface StateCase {
   state: FilingStateCode;
@@ -30,6 +31,7 @@ const sources = {
   AR26: "Arkansas 2026 AR1000ES special adjustment table: https://www.dfa.arkansas.gov/wp-content/uploads/2026_Final_AR1000ES_2.pdf#page=3",
   CA: "California Form 540 exemption credit worksheet: https://www.ftb.ca.gov/forms/2025/2025-540-booklet.html",
   CT: "Conn. Gen. Stat. §§ 12-700, 12-702, 12-703: https://cga.ct.gov/current/PUB/chap_229.htm",
+  DCTable: "District of Columbia Form D-40 tax tables for income of $100,000 or less: https://otr.cfo.dc.gov/page/individual-income-tax-forms",
   GA: "O.C.G.A. § 48-7-20 (Georgia Low-Income Credit): https://dor.georgia.gov/it-511-individual-income-tax-instruction-booklet",
   HI: "Hawaii Rev. Stat. § 235-55.85 (Refundable Food/Excise Tax Credit): https://tax.hawaii.gov/forms/",
   IL: "35 ILCS 5/204(g): https://my.ilga.gov/legislation/ilcs/fulltext?DocName=003500050K204",
@@ -404,6 +406,7 @@ const PUBLISHED_TABLE_STATES: Partial<Record<Exclude<FilingStateCode, "none">, P
   NY: { bandStart: nyBandStartCents, published: nyPublishedTaxCents, authority: sources.NYTable },
   NJ: { bandStart: njBandStartCents, published: njPublishedTaxCents, authority: sources.NJTable },
   MD: { bandStart: mdBandStartCents, published: mdPublishedTaxCents, authority: sources.MDTable },
+  DC: { bandStart: dcBandStartCents, published: dcPublishedTaxCents, authority: sources.DCTable },
   RI: { bandStart: riBandStartCents, published: riPublishedTaxCents, authority: sources.RITable },
   VA: {
     bandStart: (taxableCents: number) => vaPublishedTaxCents(2025, "single", taxableCents),

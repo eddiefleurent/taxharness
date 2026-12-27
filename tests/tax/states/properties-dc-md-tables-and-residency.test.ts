@@ -1,0 +1,200 @@
+import { describe, expect, it } from "vitest";
+import { mapVa760PyFields, VA_760PY_FIELDS } from "../../../src/export/states/va-pynr-field-maps.js";
+import type { StateResidency, TaxReturnInputDraft, TaxYear } from "../../../src/tax/core/schemas.js";
+import { calculateReturn } from "../../../src/tax/engine.js";
+import { runProperty, TAX_YEARS } from "../../helpers/property-harness.js";
+
+type Draft = TaxReturnInputDraft;
+type Row = { line: string; amountCents: number };
+
+const usd = (dollars: number) => dollars * 100;
+const lineAmount = (lines: readonly Row[], line: string) => lines.find((row) => row.line === line)?.amountCents ?? 0;
+const DC_STANDARD: Record<TaxYear, number> = { 2022: 12_950, 2023: 13_850, 2024: 14_600, 2025: 15_000, 2026: 15_000 };
+
+const single = (state: "DC" | "MD" | "VA", taxYear: TaxYear, wages: number, extra: Partial<Draft> = {}): Draft => ({
+  taxYear,
+  filingStatus: "single",
+  state,
+  roundingMode: "wholeDollar",
+  primaryAge: 40,
+  w2s: [{ id: "w", owner: "primary", employer: "Co", state, box1WagesCents: usd(wages), box2FedWithheldCents: 0 }],
+  ...extra,
+});
+
+const PRINTED_DC_ROWS = [
+  [49, 0],
+  [50, 3],
+  [2_500, 101],
+  [9_950, 399],
+  [10_000, 402],
+  [20_049, 1_002],
+  [40_000, 2_202],
+  [44_950, 2_523],
+  [57_500, 3_339],
+  [59_999, 3_498],
+  [60_000, 3_501],
+  [60_050, 3_505],
+  [62_500, 3_714],
+  [69_950, 4_347],
+  [75_000, 4_776],
+  [89_999, 6_047],
+  [100_000, 6_901],
+  [100_001, 6_900],
+] as const;
+
+function dcTableDollars(taxable: number): number {
+  if (taxable < 50) return 0;
+  const band = Math.floor(taxable / 50) * 50;
+  const eighths = band < 60_000 ? 8 * band + 200 : 8 * band + 100;
+  const slice = (from: number, to: number) => BigInt(Math.max(0, Math.min(eighths, 8 * to) - 8 * from));
+  const scaled = slice(0, 10_000) * 40n + slice(10_000, 40_000) * 60n + slice(40_000, 60_000) * 65n + slice(60_000, 250_000) * 85n;
+  return Number((2n * scaled + 8_000n) / 16_000n);
+}
+
+describe("DC D-40 tax tables for taxable income of $100,000 or less", () => {
+  it.each(TAX_YEARS)("matches rows printed in the D-40 booklet for %i", (year) => {
+    for (const [taxable, tax] of PRINTED_DC_ROWS) {
+      expect(calculateReturn(single("DC", year, DC_STANDARD[year] + taxable)).state.totalTaxCents).toBe(usd(tax));
+    }
+  });
+
+  it("charges one amount across each $50 row (property)", () => {
+    runProperty({
+      name: "DC tax table rows",
+      runs: 80,
+      baseSeed: 0xdc_0050,
+      generate: (rng) => ({ year: rng.pick(TAX_YEARS), taxable: rng.int(0, 99_999), mode: rng.pick(["cents", "wholeDollar"] as const) }),
+      check: ({ year, taxable, mode }) => {
+        const result = calculateReturn(single("DC", year, DC_STANDARD[year] + taxable, { roundingMode: mode }));
+        expect(result.state.taxableIncomeCents).toBe(usd(taxable));
+        expect(result.state.totalTaxCents).toBe(usd(dcTableDollars(taxable)));
+      },
+    });
+  });
+
+  it("splits a married couple's $30,000 deduction so neither share starts a new $50 row", () => {
+    const couple = calculateReturn(
+      single("DC", 2025, 65_000, {
+        filingStatus: "mfj",
+        spouseAge: 40,
+        w2s: [
+          { id: "p", owner: "primary", employer: "A", state: "DC", box1WagesCents: usd(65_000), box2FedWithheldCents: 0 },
+          { id: "s", owner: "spouse", employer: "B", state: "DC", box1WagesCents: usd(45_000), box2FedWithheldCents: 0 },
+        ],
+      }),
+    );
+    let best = Number.POSITIVE_INFINITY;
+    for (let deduction = 0; deduction <= 30_000; deduction += 1) {
+      best = Math.min(best, dcTableDollars(65_000 - deduction) + dcTableDollars(45_000 - (30_000 - deduction)));
+    }
+    expect(couple.state.totalTaxCents).toBe(usd(best));
+  });
+});
+
+const pension = (dollars: number): Partial<Draft> => ({
+  primaryAge: 70,
+  form1099Rs: [
+    {
+      id: "r",
+      owner: "primary",
+      payer: "Plan",
+      box1GrossDistributionCents: usd(dollars),
+      box2aTaxableAmountCents: usd(dollars),
+      box4FedWithheldCents: 0,
+      box7DistributionCode: "7",
+      iraSepSimple: false,
+    },
+  ],
+});
+
+describe("Maryland pension exclusion is for residents", () => {
+  it("leaves a $30,000 pension in a nonresident's Form 505 income and excludes it for a resident (property)", () => {
+    runProperty({
+      name: "MD 505 pension exclusion",
+      runs: 30,
+      baseSeed: 0x505_1009,
+      generate: (rng) => ({ year: rng.pick(TAX_YEARS), wages: rng.int(40_000, 90_000), pensionDollars: rng.int(5_000, 34_000) }),
+      check: ({ year, wages, pensionDollars }) => {
+        const resident = calculateReturn(single("MD", year, wages, pension(pensionDollars)));
+        expect(lineAmount(resident.state.lines, "10a")).toBe(usd(pensionDollars));
+        expect(lineAmount(resident.state.lines, "16")).toBe(usd(wages));
+        const entry: StateResidency = { state: "MD", residency: "nonresident", stateSourceIncomeCents: usd(wages) };
+        const nonresident = calculateReturn(single("MD", year, wages, { ...pension(pensionDollars), partYearStates: [entry] }));
+        const row = nonresident.stateReturns![0]!;
+        expect(lineAmount(row.lines, "505NR 3")).toBe(usd(wages + pensionDollars));
+        expect(lineAmount(row.lines, "505NR 8")).toBe(usd(wages));
+        const plain = calculateReturn(single("MD", year, wages, { primaryAge: 70, partYearStates: [entry] })).stateReturns![0]!;
+        expect(row.totalTaxCents).toBeGreaterThan(plain.totalTaxCents);
+      },
+    });
+  });
+});
+
+describe("Maryland earned income credit ignores the federal minimum age and SSN rules", () => {
+  const eic = (qualifyingChildrenCount: number, ssn = true): Partial<Draft> => ({
+    earnedIncomeCredit: { qualifyingChildrenCount, meetsAgeAndResidencyRules: true, allRequiredSsnsValidForEmployment: ssn },
+  });
+  const settled = (draft: Draft) => {
+    const { state } = calculateReturn(draft);
+    return state.totalTaxCents - (state.refundableCreditsCents ?? 0);
+  };
+
+  it("refunds $580 to a 22-year-old with $9,000 of 2025 wages and no federal credit", () => {
+    const result = calculateReturn(single("MD", 2025, 9_000, { ...eic(0), primaryAge: 22 }));
+    expect(result.federal.earnedIncomeCreditCents).toBe(0);
+    expect(result.state.refundableCreditsCents).toBe(usd(580));
+  });
+
+  it("gives workers aged 18 to 24 and filers without a work SSN the credit of a 30-year-old (property)", () => {
+    runProperty({
+      name: "MD EIC age and SSN rules",
+      runs: 50,
+      baseSeed: 0x704_0003,
+      generate: (rng) => ({
+        year: rng.pick(TAX_YEARS),
+        wages: rng.int(2_000, 24_000),
+        age: rng.int(18, 24),
+        children: rng.int(0, 3),
+        county: rng.pick([undefined, "Howard" as const]),
+      }),
+      check: ({ year, wages, age, children, county }) => {
+        const local = county === undefined ? {} : { mdCounty: county };
+        const reference = settled(single("MD", year, wages, { ...eic(children), ...local, primaryAge: 30 }));
+        expect(settled(single("MD", year, wages, { ...eic(children), ...local, primaryAge: age }))).toBe(reference);
+        expect(settled(single("MD", year, wages, { ...eic(children, false), ...local, primaryAge: 30 }))).toBe(reference);
+      },
+    });
+  });
+
+  it("keeps the maximum age, dependent, and investment income limits", () => {
+    const without = settled(single("MD", 2025, 9_000));
+    expect(settled(single("MD", 2025, 9_000, { ...eic(0), primaryAge: 65 }))).toBe(settled(single("MD", 2025, 9_000, { primaryAge: 65 })));
+    expect(settled(single("MD", 2025, 9_000, { ...eic(0), primaryAge: 22, primaryClaimable: true }))).toBe(
+      settled(single("MD", 2025, 9_000, { primaryAge: 22, primaryClaimable: true })),
+    );
+    expect(
+      settled(
+        single("MD", 2025, 9_000, {
+          earnedIncomeCredit: { qualifyingChildrenCount: 0, meetsAgeAndResidencyRules: false, allRequiredSsnsValidForEmployment: true },
+        }),
+      ),
+    ).toBe(without);
+  });
+});
+
+describe("Virginia Form 760PY line 14", () => {
+  it("prints the Schedule ADJ deductions the engine subtracts", () => {
+    const entry: StateResidency = { state: "VA", residency: "part_year", stateSourceIncomeCents: usd(40_000), residentDays: 183 };
+    const input = single("VA", 2025, 80_000, { vaScheduleAdj: { deductionsCents: usd(2_000) }, partYearStates: [entry] });
+    const result = calculateReturn(input);
+    const row = result.stateReturns![0]!;
+    const { text, warnings } = mapVa760PyFields(input, row, result);
+    expect(lineAmount(row.lines, "14")).toBe(usd(1_000));
+    expect(text[VA_760PY_FIELDS.scheduleDeductions]).toBe("1000");
+    const at = (field: string) => Number(text[field] ?? "0");
+    expect(at(VA_760PY_FIELDS.vagi) - at(VA_760PY_FIELDS.standardDeduction) - at(VA_760PY_FIELDS.proratedExemptions) - 1_000).toBe(
+      at(VA_760PY_FIELDS.taxableIncome),
+    );
+    expect(warnings.join(" ")).not.toContain("SCHEDULE_ADJ");
+  });
+});
