@@ -361,13 +361,65 @@ describe("CI workflow structure: build split, single Bun-cache saver, and Vitest
   });
 });
 
+function workflowConcurrency(file: string): { group: string; "cancel-in-progress": string } {
+  const parsed: { concurrency: { group: string; "cancel-in-progress": string | boolean } } = parse(
+    readFileSync(join(ROOT, WORKFLOWS_DIR, file), "utf8"),
+  );
+  return { group: parsed.concurrency.group, "cancel-in-progress": String(parsed.concurrency["cancel-in-progress"]) };
+}
+
+function evaluateExpression(template: string, context: Readonly<Record<string, string>>): string {
+  const operand = (term: string): string => (term.startsWith("'") ? term.slice(1, -1) : (context[term] ?? ""));
+  const comparison = (term: string): string => {
+    const [left = "", right] = term.split("==").map((side) => side.trim());
+    if (right === undefined) return operand(left);
+    return operand(left) === operand(right) ? "true" : "false";
+  };
+  const truthy = (value: string): boolean => value !== "" && value !== "false";
+  const all = (terms: string[]): string => terms.map(comparison).reduce((left, right) => (truthy(left) ? right : left));
+  return template.replaceAll(/\$\{\{(.+?)\}\}/g, (_, expression: string) =>
+    expression
+      .split("||")
+      .map((part) => all(part.split("&&").map((term) => term.trim())))
+      .reduce((left, right) => (truthy(left) ? left : right)),
+  );
+}
+
 describe("CI workflow invariants: concurrency, dead plumbing removed, and formal wiring", () => {
-  it("cancels superseded runs only on pull_request and never cancels main push runs", () => {
-    const parsed: unknown = parse(readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"));
-    expect(parsed).toHaveProperty("concurrency", {
-      group: "ci-$" + "{{ github.event.pull_request.number || github.sha }}",
-      "cancel-in-progress": "$" + "{{ github.event_name == 'pull_request' }}",
-    });
+  it("cancels superseded runs only on pull_request and lets a started main run finish", () => {
+    const { "cancel-in-progress": cancel } = workflowConcurrency("ci.yml");
+    expect(evaluateExpression(cancel, { "github.event_name": "pull_request" })).toBe("true");
+    for (const event of ["push", "merge_group", "workflow_dispatch"]) {
+      expect(evaluateExpression(cancel, { "github.event_name": event })).toBe("false");
+    }
+  });
+
+  it("queues main pushes behind each other and keeps every other run out of that queue", () => {
+    const { group } = workflowConcurrency("ci.yml");
+    const groupOf = (event: string, sha: string, attempt = "1", pr = "") =>
+      evaluateExpression(group, {
+        "github.event_name": event,
+        "github.sha": sha,
+        "github.run_attempt": attempt,
+        "github.event.pull_request.number": pr,
+      });
+    const main = groupOf("push", "aaa");
+    expect(groupOf("push", "bbb")).toBe(main);
+    const others = [
+      groupOf("push", "aaa", "2"),
+      groupOf("push", "bbb", "2"),
+      groupOf("pull_request", "ccc", "1", "7"),
+      groupOf("pull_request", "ccc", "1", "8"),
+      groupOf("merge_group", "ddd"),
+      groupOf("workflow_dispatch", "eee"),
+      workflowConcurrency("formal-nightly.yml").group,
+    ];
+    expect(new Set([main, ...others]).size).toBe(others.length + 1);
+    expect(groupOf("pull_request", "fff", "3", "7")).toBe(groupOf("pull_request", "ccc", "1", "7"));
+  });
+
+  it("never lets a newer nightly run cancel one that is going", () => {
+    expect(workflowConcurrency("formal-nightly.yml")["cancel-in-progress"]).toBe("false");
   });
 
   it("removes the dead select-job action, dead PR_BASE_SHA branches, and stale job names", () => {

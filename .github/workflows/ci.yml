@@ -15,10 +15,12 @@ on:
 permissions:
   contents: read
 
-# Newer pushes to the same PR cancel the superseded run; pushes to main,
-# merge_group, and workflow_dispatch each run in their own commit group without cancelling.
+# Newer pushes to the same PR cancel the superseded run. Pushes to main share one group:
+# a run that has started always finishes, and a newer push replaces only a run that is
+# still waiting, so the newest commit always gets a full run. A re-run, merge_group and
+# workflow_dispatch each keep their own commit group and never replace a waiting push.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.sha }}
+  group: ci-${{ github.event.pull_request.number || github.event_name == 'push' && github.run_attempt == '1' && 'main' || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
