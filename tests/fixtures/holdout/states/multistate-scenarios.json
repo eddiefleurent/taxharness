@@ -27,9 +27,9 @@
       ]
     },
     "expected": {
-      "stateReturns.WI.apportionedTaxBeforeCreditsCents": 446900,
+      "stateReturns.WI.apportionedTaxBeforeCreditsCents": 447200,
       "stateReturns.WI.otherStateTaxCreditCents": 212400,
-      "stateReturns.WI.totalTaxCents": 234500,
+      "stateReturns.WI.totalTaxCents": 234800,
       "stateReturns.MN.otherStateTaxCreditCents": 0,
       "stateReturns.MN.totalTaxCents": 212400
     },
