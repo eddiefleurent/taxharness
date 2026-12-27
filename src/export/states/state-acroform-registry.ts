@@ -47,7 +47,7 @@ import {
 import { mapDcD40bFields, mapDcD40FieldsPyNr, mapMi1040FieldsPyNr, mapMiSchNrFields } from "./pynr-mi-dc-field-maps.js";
 import { mapMnM1FieldsPyNr, mapUtTc40FieldsPyNr } from "./pynr-mn-ut-field-maps.js";
 import { mapMtForm2FieldsPyNr, mapNe1040nFieldsPyNr, mapNe1040nSch3Fields } from "./pynr-mt-ne-field-maps.js";
-import { mapGa500FieldsPyNr, mapOhIt1040FieldsPyNr, mapOhItNrcFields } from "./pynr-oh-ga-mi-dc-field-maps.js";
+import { mapGa500FieldsPyNr, mapOhItNrcFields } from "./pynr-oh-ga-mi-dc-field-maps.js";
 import { mapOr40NFields, mapOr40PFields } from "./pynr-or-field-maps.js";
 import { mapCoDr0104FieldsPyNr, mapCoDr0104PnFields, mapPa40FieldsPyNr, mapPaNrHFields } from "./pynr-pa-co-or-field-maps.js";
 import { mapRi1040nrFields } from "./pynr-ri-field-map.js";
@@ -270,7 +270,7 @@ export const STATE_ACROFORM_REGISTRY: Record<PriorityOfficialStateCode, StateAda
   ),
   OH: byRes(
     [spec("oh_it1040", "OH IT 1040", mapOhIt1040Fields)],
-    [spec("oh_it1040", "OH IT 1040", mapOhIt1040FieldsPyNr), spec("oh_itnrc", "OH Schedule IT NRC", mapOhItNrcFields)],
+    [spec("oh_it1040", "OH IT 1040", mapOhIt1040Fields), spec("oh_itnrc", "OH Schedule IT NRC", mapOhItNrcFields)],
   ),
   GA: byRes([spec("ga_500", "GA Form 500", mapGa500Fields)], [spec("ga_500", "GA Form 500 (Schedule 3)", mapGa500FieldsPyNr)]),
   MI: byRes(

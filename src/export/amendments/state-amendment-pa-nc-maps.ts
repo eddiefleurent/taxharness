@@ -4,9 +4,9 @@ import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { AmendmentReport, StateAmendmentReport } from "../../tax/index.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
-import { mapPa40Fields } from "../states/il-pa-oh-ga-mi-field-maps.js";
 import { mapNcD400Fields, NC_D400_FIELDS } from "../states/nc-field-maps.js";
-import { otherStateCreditCentsOf, stateLineCents, statePaymentsTotal, wholeDollarDigits } from "../states/state-field-map-kit.js";
+import { mapPa40Fields, pa40CreditAmounts, paTotalTaxableCentsOf } from "../states/pa-40-field-map.js";
+import { stateLineCents, statePaymentsTotal, wholeDollarDigits } from "../states/state-field-map-kit.js";
 
 const paRow = (line: string, label: string): readonly [string, string, string] => [
   `Line ${line}. A. ${label}`,
@@ -90,8 +90,10 @@ type PaRowKey = keyof typeof PA_40X_ROWS;
 
 function paColumn(s: StateReturnResult): Record<PaRowKey, number> {
   const line = (n: string): number => wholeCents(stateLineCents(s, n) ?? 0);
-  const ostc = wholeCents(otherStateCreditCentsOf(s));
-  const refundable = wholeCents(s.refundableCreditsCents ?? 0);
+  const credits = pa40CreditAmounts(s);
+  const taxForgiveness = wholeCents(credits.forgivenessCents);
+  const residentCredit = wholeCents(credits.residentCreditCents);
+  const otherCredits = wholeCents(credits.otherCreditsCents);
   const withholding = wholeCents(sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]));
   const estimated = wholeCents(s.estimatedPaymentsCents);
   const taxable = wholeCents(s.taxableIncomeCents);
@@ -107,20 +109,20 @@ function paColumn(s: StateReturnResult): Record<PaRowKey, number> {
     rents: line("6"),
     estateTrust: 0,
     gambling: 0,
-    totalTaxable: taxable,
-    otherDeductions: 0,
+    totalTaxable: wholeCents(paTotalTaxableCentsOf(s)),
+    otherDeductions: line("10"),
     adjustedTaxable: taxable,
-    taxLiability: wholeCents(sumSafeCents([s.totalTaxCents, otherStateCreditCentsOf(s)])),
+    taxLiability: wholeCents(credits.grossTaxCents),
     withholding,
     priorYearCredit: 0,
     estimatedPayments: estimated,
     extensionPayment: 0,
     nonresidentWithholding: 0,
     totalWithholdingsPayments: line18,
-    taxForgiveness: 0,
-    residentCredit: ostc,
-    otherCredits: refundable,
-    totalPaymentsCredits: sumSafeCents([line18, ostc, refundable]),
+    taxForgiveness,
+    residentCredit,
+    otherCredits,
+    totalPaymentsCredits: sumSafeCents([line18, taxForgiveness, residentCredit, otherCredits]),
     useTax: 0,
     penalties: 0,
   };

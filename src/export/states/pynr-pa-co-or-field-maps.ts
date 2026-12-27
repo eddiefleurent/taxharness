@@ -2,17 +2,15 @@ import { sumSafeCents } from "../../tax/core/money.js";
 import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
-import { computeFlatTaxCents } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
 import { CO_DR0104_FIELDS } from "./co-az-md-in-field-maps.js";
-import { PA_40_FIELDS } from "./il-pa-oh-ga-mi-field-maps.js";
+import { applyPa40Credits, PA_40_FIELDS } from "./pa-40-field-map.js";
 import { pa40Checkboxes } from "./state-checkbox-maps.js";
 import {
   apportionedCentsByRatio,
   apportionmentRatioOf,
   formatRatio4,
   mapStandard,
-  otherStateCreditCentsOf,
   stateLineCents,
   statePaymentsTotal,
   wholeDollarDigits,
@@ -118,8 +116,6 @@ export function mapPa40FieldsPyNr(
   residency?: StateResidency,
 ): FormFieldValues {
   const F = PA_40_FIELDS;
-  const excess = s.refundableCreditsCents ?? 0;
-  const ostc = otherStateCreditCentsOf(s);
   const mapped = mapStandard(
     s,
     r,
@@ -139,24 +135,14 @@ export function mapPa40FieldsPyNr(
       [F.gains, "0"],
       [F.rents, "0"],
       [F.totalEstimated, w(s.estimatedPaymentsCents)],
-      [F.taxLiability, w(sumSafeCents([s.totalTaxCents, ostc]))],
-      ...(ostc > 0 ? ([[F.residentCredit, w(ostc)]] as const) : []),
-      ...(excess > 0 ? [[F.otherCredits, w(excess)] as const] : []),
-      [F.totalPayments, w(sumSafeCents([statePaymentsTotal(s), ostc]))],
       [F.useTax, "0"],
     ],
   );
-  const grossTax = computeFlatTaxCents(s.taxableIncomeCents, 30_700, r.federal.roundingMode);
-  const bundled = sumSafeCents([grossTax, -s.totalTaxCents, -ostc, -excess]);
-  if (bundled > 0) {
-    mapped.warnings.push(
-      `PA_CREDITS_BUNDLED: Pennsylvania tax forgiveness and refundable credits of $${w(bundled)} are included in the PA-40 Line 12 tax amount on this PDF export; verify Lines 21-23 from Schedule SP/OC before filing.`,
-    );
-  }
+  mapped.checkboxes = pa40Checkboxes(input, residency);
+  applyPa40Credits(mapped, input, s);
   mapped.warnings.push(
     "PA_PY_NR_INCOME_AGGREGATED: Pennsylvania income detail on PA-40 Lines 1 through 8 of this PDF export is aggregated on Line 1a/1c compensation so Lines 9 and 11 equal the engine Pennsylvania-source taxable income; verify the income sourcing detail before filing.",
   );
-  mapped.checkboxes = pa40Checkboxes(input, residency);
   return mapped;
 }
 

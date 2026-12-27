@@ -6,6 +6,8 @@ export const MI_1040_FIELDS = {
   exemptionAmount: "Line 9a",
   specialExemptionCount: "Line 9b Numbers",
   specialExemption: "Line 9b",
+  dependentFilerExemption: "Line 9e",
+  exemptionTotal: "Line 9f",
   federalAgi: "Line 10",
   additions: "Line 11",
   totalIncome: "Line 12",

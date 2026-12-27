@@ -4,7 +4,7 @@ import type { TaxCalculationResult } from "../../tax/engine.js";
 import { computeFlatTaxCents, type StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
 import { MI_1040_FIELDS, miExemptionAmounts } from "./mi-year-amounts.js";
-import { il1040Checkboxes, pa40Checkboxes } from "./state-checkbox-maps.js";
+import { il1040Checkboxes } from "./state-checkbox-maps.js";
 import {
   mapStandard,
   otherStateCreditCentsOf,
@@ -13,7 +13,6 @@ import {
   ptetExclusionCentsOf,
   stateAdditionsCentsOf,
   stateLineCents,
-  statePaymentsTotal,
   treasuryObligationCentsOf,
   wholeDollarDigits,
 } from "./state-field-map-kit.js";
@@ -23,6 +22,7 @@ export const IL_1040_FIELDS = {
   additions: "Other additions",
   totalIncome: "Total income",
   retirementSubtraction: "step3-5",
+  refundSubtraction: "step3-6",
   otherSubtractions: "step3-7",
   totalSubtractions: "Total of your subtractions",
   baseIncome: "Illinois base income",
@@ -44,30 +44,6 @@ export const IL_1040_FIELDS = {
   overpayment: "Overpayment amount",
   refund: "Refunded to you",
   amountOwed: "Amount you owe",
-} as const;
-
-export const PA_40_FIELDS = {
-  grossCompensation: "1a. Gross Compensation",
-  netCompensation: "1c. Net Compensation",
-  interest: "2. Interest Income",
-  dividends: "3. Dividend  and Capital Gains Distributions Income",
-  business: "4. Net Income or Loss from the Operation of a Business, etc",
-  gains: "5. Net Gain or Loss from Sale, etc. of Property",
-  rents: "6. Net Income or Loss from Rents, etc",
-  totalTaxable: "9. Total PA Taxable Income",
-  adjustedTaxable: "11. Adjusted PA Taxable Income",
-  taxLiability: "12. PA Tax Liability. Multiply Line 11 by 3.07%",
-  withholding: "13. Total PA Tax Withheld",
-  estimatedPayments: "15. Estimated Installment Payments",
-  totalEstimated: "18.Total Estimated Payments and Credits",
-  residentCredit: "22. Resident Credit",
-  otherCredits: "23.Total Other Credits",
-  totalPayments: "24. Total Payments and Credits",
-  useTax: "25. USE TAX",
-  taxDue: "26. TAX DUE",
-  totalDue: "28. TOTAL PAYMENT",
-  overpayment: "29. OVERPAYMENT",
-  refund: "30. Refund",
 } as const;
 
 export const GA_500_FIELDS = {
@@ -97,6 +73,7 @@ export const GA_500_FIELDS = {
 
 export { MI_1040_FIELDS } from "./mi-year-amounts.js";
 export { mapOhIt1040Fields, OH_IT1040_FIELDS, ohBusinessSplitCents } from "./oh-field-map.js";
+export { mapPa40Fields, PA_40_FIELDS } from "./pa-40-field-map.js";
 
 type Draft = TaxReturnInputDraft;
 type StateRes = StateReturnResult;
@@ -121,6 +98,7 @@ export function mapIl1040Fields(input: Draft, s: StateRes, r: Calc, residency?: 
   const totalIncomeCents = line4Cents ?? sumSafeCents([r.federal.agiCents, additionsCents]);
   const retirementCents =
     stateLineCents(s, "5") ?? sumSafeCents([r.federal.socialSecurityTaxableCents ?? 0, r.federal.taxableIraAndPensionCents ?? 0]);
+  const refundSubtractionCents = line(s, "6");
   const nrBase =
     stateLineCents(s, isNr ? "NR 47" : "9") ??
     (isNr ? stateLineCents(s, "NR 46") : undefined) ??
@@ -164,7 +142,8 @@ export function mapIl1040Fields(input: Draft, s: StateRes, r: Calc, residency?: 
       [F.additions, w(additionsCents)],
       [F.totalIncome, w(totalIncomeCents)],
       [F.retirementSubtraction, w(retirementCents)],
-      [F.otherSubtractions, w(Math.max(0, sumSafeCents([totalSubtractions, -retirementCents])))],
+      ...(refundSubtractionCents > 0 ? ([[F.refundSubtraction, w(refundSubtractionCents)]] as const) : []),
+      [F.otherSubtractions, w(Math.max(0, sumSafeCents([totalSubtractions, -retirementCents, -refundSubtractionCents])))],
       [F.totalSubtractions, w(totalSubtractions)],
       [F.baseIncome, w(nrBase)],
       [F.exemptionAllowance, w(stateLineCents(s, isNr ? "NR 49" : "10") ?? line(s, "10"))],
@@ -182,67 +161,6 @@ export function mapIl1040Fields(input: Draft, s: StateRes, r: Calc, residency?: 
     ],
   );
   mapped.checkboxes = il1040Checkboxes(input, residency);
-  const refundSubtractionCents = line(s, "6");
-  if (refundSubtractionCents > 0) {
-    mapped.warnings.push(
-      `IL_REFUND_SUBTRACTION_LINE6: The Illinois income tax refund subtraction of $${w(refundSubtractionCents)} is included in Line 7 of this PDF export; move it to Line 6 before filing.`,
-    );
-  }
-  return mapped;
-}
-
-export const paTotalTaxableCentsOf = (s: StateRes): number => stateLineCents(s, "9") ?? s.taxableIncomeCents;
-
-export function mapPa40Fields(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult): FormFieldValues {
-  const F = PA_40_FIELDS;
-  const excessRefundableCents = s.refundableCreditsCents ?? 0;
-  const ostcCents = otherStateCreditCentsOf(s);
-  const mapped = mapStandard(
-    s,
-    r,
-    {
-      taxable: F.adjustedTaxable,
-      withholding: F.withholding,
-      estimated: F.estimatedPayments,
-      refund: [F.overpayment, F.refund],
-      owed: [F.taxDue, F.totalDue],
-    },
-    [
-      [F.grossCompensation, w(line(s, "1"))],
-      [F.netCompensation, w(line(s, "1"))],
-      [F.interest, w(line(s, "2"))],
-      [F.dividends, w(line(s, "3"))],
-      [F.business, w(line(s, "4"))],
-      [F.gains, w(line(s, "5"))],
-      [F.rents, w(line(s, "6"))],
-      [F.totalTaxable, w(paTotalTaxableCentsOf(s))],
-      [F.taxLiability, w(sumSafeCents([s.totalTaxCents, ostcCents]))],
-      [F.totalEstimated, w(s.estimatedPaymentsCents)],
-      ...(ostcCents > 0 ? ([[F.residentCredit, w(ostcCents)]] as const) : []),
-      ...(excessRefundableCents > 0 ? ([[F.otherCredits, w(excessRefundableCents)]] as const) : []),
-      [F.totalPayments, w(sumSafeCents([statePaymentsTotal(s), ostcCents]))],
-      [F.useTax, w(0)],
-    ],
-  );
-  const grossTaxCents = computeFlatTaxCents(s.taxableIncomeCents, 30_700, r.federal.roundingMode);
-  const bundledCents = sumSafeCents([grossTaxCents, -s.totalTaxCents, -ostcCents, -excessRefundableCents]);
-  if (bundledCents > 0) {
-    mapped.warnings.push(
-      `PA_CREDITS_BUNDLED: Pennsylvania tax forgiveness and refundable credits of $${w(bundledCents)} are included in the PA-40 Line 12 tax amount on this PDF export (the engine total tax is net of Schedule SP forgiveness and dependent-care/working-family credits, which have no separate filled lines on the Line 12/21/23 layout); verify Lines 21-23 from Schedule SP/OC before filing.`,
-    );
-  }
-  if (line(s, "8") > 0) {
-    mapped.warnings.push(
-      "PA_OTHER_INCOME_MANUAL_LINE: Pennsylvania other taxable income is included in the Line 9 total on this PDF export but is not entered on a separate PA-40 income line (Lines 7-8 cover estate/trust and gambling income); enter it on the correct line before filing.",
-    );
-  }
-  const otherDeductionsCents = line(s, "10");
-  if (otherDeductionsCents > 0) {
-    mapped.warnings.push(
-      `PA_OTHER_DEDUCTIONS_MANUAL_LINE: Pennsylvania deductions of $${w(otherDeductionsCents)} are subtracted between Lines 9 and 11 of this PDF export; enter them on Line 10 and complete Schedule O before filing.`,
-    );
-  }
-  mapped.checkboxes = pa40Checkboxes(input);
   return mapped;
 }
 
@@ -339,6 +257,8 @@ export function mapMi1040Fields(input: TaxReturnInputDraft, s: StateReturnResult
       [F.exemptionCount, String(count)],
       [F.exemptionAmount, w(exemptionCents)],
       [F.specialExemption, w(specialCents)],
+      ...(dependentFilerCents > 0 ? ([[F.dependentFilerExemption, w(dependentFilerCents)]] as const) : []),
+      [F.exemptionTotal, w(allowanceCents)],
       [F.additions, w(additionsCents)],
       [F.totalIncome, w(totalIncomeCents)],
       [F.subtractions, w(Math.max(0, sumSafeCents([totalIncomeCents, -incomeSubjectCents])))],
@@ -360,11 +280,6 @@ export function mapMi1040Fields(input: TaxReturnInputDraft, s: StateReturnResult
     [F.residentCheckbox]: true,
     [F.dependentCheckbox]: dependentFilerCents > 0,
   };
-  if (dependentFilerCents > 0) {
-    mapped.warnings.push(
-      `MI_DEPENDENT_FILER_EXEMPTION: The $${w(dependentFilerCents)} Michigan exemption for a filer who can be claimed as a dependent is included in Line 15 of this PDF export; enter it on Line 9e before filing.`,
-    );
-  }
   mapped.text[F.specialExemptionCount] = String(blindSpecialCount);
   return mapped;
 }
