@@ -88,7 +88,7 @@ export function mapOhIt1040Fields(
   const otherCreditsCents = line(s, "9");
   const taxBeforeCreditsCents = sumSafeCents([prePtetTaxCents, ostcCents, otherCreditsCents]);
   const nonrefundableCents = sumSafeCents([ostcCents, otherCreditsCents]);
-  const ohioAgiCents = sumSafeCents([s.taxableIncomeCents, exemptionCents]);
+  const ohioAgiCents = stateLineCents(s, "3") ?? sumSafeCents([s.taxableIncomeCents, exemptionCents]);
   const totalPaymentsCents = sumSafeCents([s.withholdingCents, s.estimatedPaymentsCents, s.refundableCreditsCents ?? 0, ptetAppliedCents]);
   const biz = ohBusinessSplitCents(input, r, s.taxableIncomeCents);
   const businessTaxCents = Math.min(biz.businessTaxCents, Math.max(0, taxBeforeCreditsCents));

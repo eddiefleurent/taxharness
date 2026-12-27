@@ -312,8 +312,13 @@ export function mapMi1040Fields(input: TaxReturnInputDraft, s: StateReturnResult
   const additionsCents = sumSafeCents([seAddbackCents, stateAdditionsCentsOf(s)]);
   const totalIncomeCents = sumSafeCents([r.federal.agiCents, additionsCents]);
   const rawIncomeSubjectCents = sumSafeCents([s.taxableIncomeCents, allowanceCents]);
+  const residentSubtractionCents = stateLineCents(s, "2");
   const incomeSubjectCents =
-    s.taxableIncomeCents === 0 ? Math.min(Math.max(0, totalIncomeCents), rawIncomeSubjectCents) : rawIncomeSubjectCents;
+    s.taxableIncomeCents > 0
+      ? rawIncomeSubjectCents
+      : residentSubtractionCents === undefined
+        ? Math.min(Math.max(0, totalIncomeCents), rawIncomeSubjectCents)
+        : Math.max(0, sumSafeCents([totalIncomeCents, allowanceCents, -residentSubtractionCents]));
   const grossTaxCents = computeFlatTaxCents(s.taxableIncomeCents, rateBps, r.federal.roundingMode);
   const totalRefundableCents = sumSafeCents([grossTaxCents, -s.totalTaxCents, s.refundableCreditsCents ?? 0]);
   const eitcCents = Math.max(0, sumSafeCents([totalRefundableCents, -ptetTotalCents]));
