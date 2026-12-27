@@ -115,6 +115,9 @@ export function ratioOfTaxApportionment(
                 ] as const,
               ]
             : []),
+          ...(code === "KS"
+            ? state.lines.filter((row) => row.line === "4n").map((row) => [row.line, row.label, row.amountCents] as const)
+            : []),
           ["Full", `${code} tax as if a full-year resident`, state.totalTaxCents],
           [
             "Ratio",

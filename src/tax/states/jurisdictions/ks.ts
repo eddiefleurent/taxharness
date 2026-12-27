@@ -177,7 +177,13 @@ const KS_RESIDENT_MODULE: StateModule<"KS"> = {
         { line: "2s", label: "Social Security subtraction", amountCents: ssCents },
         { line: "3", label: usedItemized ? "Kansas itemized deductions" : "Kansas standard deduction", amountCents: deductionCents },
         ...(newbornCents > 0
-          ? [{ line: "4n", label: "Kansas exemption for children born in the tax year (included in line 4)", amountCents: newbornCents }]
+          ? [
+              {
+                line: "4n",
+                label: "Kansas exemption for children born in the tax year (included in the personal exemption)",
+                amountCents: newbornCents,
+              },
+            ]
           : []),
         { line: "4", label: "Kansas personal exemption", amountCents: exemptionCents },
         { line: "5", label: "Kansas taxable income", amountCents: taxableIncomeCents },

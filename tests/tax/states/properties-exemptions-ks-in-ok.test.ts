@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { mapKsK40FieldsPyNr } from "../../../src/export/states/pynr-ia-ks-mo-field-maps.js";
 import { mapKsK40Fields } from "../../../src/export/states/ut-ia-ks-field-maps.js";
 import type { TaxReturnInputDraft, TaxYear } from "../../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../../src/tax/engine.js";
@@ -64,6 +65,82 @@ describe("Kansas additional exemption for a child born in the tax year (2025 K-4
         const filer = { single: 9_160, mfs: 9_160, mfj: 18_320, hoh: 11_480 }[status];
         const newborns = taxYear >= 2025 ? ages.filter((age) => age === 0).length : 0;
         expect(lineOf(ksDraft(taxYear, status, ages), "4")).toBe((filer + 2_320 * (ages.length + newborns)) * 100);
+      },
+    });
+  });
+});
+
+describe("Kansas K-40 newborn exemption for part-year and nonresident filers", () => {
+  const RESIDENCIES = ["part_year", "nonresident"] as const;
+  const BOXES = {
+    newbornCount: "Enter the number of children you may claim as a dependent who were born in this tax year",
+    newbornAmount: "multiply number of dependents by $2,320 and enter total here_1",
+    exemptionsTotal: "Total Kansas Exemption Amount. Add all amounts and enter result here",
+    line4: "4 standard deduction or itemized deductions",
+    line5: "5 exemption allowance, x number of exemptions claimed",
+    line6: "6 total dudecutions, add lines 4 and 5",
+    line7: "7 taxable income, subtract line6 from line 3; if less than zero enter 0",
+  } as const;
+  const printedK40 = (
+    residency: (typeof RESIDENCIES)[number],
+    taxYear: TaxYear,
+    wageDollars: number,
+    ages: readonly number[],
+    ratio = 0.5,
+  ) => {
+    const residencyEntry = { state: "KS" as const, residency, apportionmentRatio: ratio };
+    const draft: TaxReturnInputDraft = {
+      taxYear,
+      state: "KS",
+      filingStatus: "single",
+      roundingMode: "cents",
+      w2s: wages(wageDollars),
+      federalDependentCredits: family(ages),
+      partYearStates: [residencyEntry],
+    };
+    const result = calculateReturn(draft);
+    const state = result.stateReturns?.find((row) => row.code === "KS") ?? result.state;
+    const { text } = mapKsK40FieldsPyNr(draft, state, result, residencyEntry);
+    return Object.fromEntries(Object.entries(BOXES).map(([key, field]) => [key, text[field]]));
+  };
+
+  it.each(RESIDENCIES)(
+    "prints the full deduction and exemption for a 2025 single %s filer earning 50,000 dollars with one newborn",
+    (residency) => {
+      expect(printedK40(residency, 2025, 50_000, [0])).toEqual({
+        newbornCount: "1",
+        newbornAmount: "2320",
+        exemptionsTotal: "13800",
+        line4: "3605",
+        line5: "13800",
+        line6: "17405",
+        line7: "32595",
+      });
+    },
+  );
+
+  it("prints the same deductions for any wages, children and Kansas share, including no taxable income", () => {
+    runProperty({
+      name: "ks-pynr-newborn-k40",
+      runs: 100,
+      baseSeed: 20261232,
+      generate: (rng) => ({
+        residency: rng.pick(RESIDENCIES),
+        taxYear: rng.pick([2024, 2025] as const),
+        wageDollars: rng.int(5_000, 120_000),
+        ages: Array.from({ length: rng.int(0, 4) }, () => rng.int(0, 2)),
+        ratio: rng.int(1, 9) / 10,
+      }),
+      check: ({ residency, taxYear, wageDollars, ages, ratio }) => {
+        const newborns = taxYear >= 2025 ? ages.filter((age) => age === 0).length : 0;
+        const exemption = 9_160 + 2_320 * (ages.length + newborns);
+        const printed = printedK40(residency, taxYear, wageDollars, ages, ratio);
+        expect(printed.newbornCount).toBe(newborns > 0 ? String(newborns) : undefined);
+        expect(printed.newbornAmount).toBe(newborns > 0 ? String(2_320 * newborns) : undefined);
+        expect(printed.line4).toBe("3605");
+        expect(printed.line5).toBe(String(exemption));
+        expect(printed.exemptionsTotal).toBe(String(exemption));
+        expect(printed.line7).toBe(String(Math.max(0, wageDollars - 3_605 - exemption)));
       },
     });
   });
