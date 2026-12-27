@@ -12,6 +12,18 @@ import { cents, kids, pension, wage } from "../helpers/carolinas-helpers.js";
 
 const base: TaxReturnInputDraft = { taxYear: 2025, filingStatus: "single", state: "NC", w2s: [wage("primary", "NC", 80_000, 3_000)] };
 const federalCodes = (draft: TaxReturnInputDraft) => calculateReturn(draft).warnings.map(({ code }) => code);
+const buildingFrom = (placedInServiceDate: string, activityIndex = 0) => ({
+  assets: [
+    {
+      description: "Building",
+      activity: "scheduleE" as const,
+      activityIndex,
+      costBasisCents: cents(152_000),
+      placedInServiceDate,
+      recoveryPeriodYears: 27.5 as const,
+    },
+  ],
+});
 const rental = (extra: object = {}): TaxReturnInputDraft => ({
   ...base,
   scheduleEProperties: [{ id: "p1", rentsReceivedCents: cents(18_000), repairsCents: cents(700), ...extra }],
@@ -22,25 +34,16 @@ describe("rental property prompts", () => {
     for (const missing of [rental(), rental({ expensesCents: cents(2_400) }), rental({ otherExpensesCents: cents(2_400) })]) {
       expect(federalCodes(missing)).toContain("RENTAL_DEPRECIATION_NOT_ENTERED");
     }
+    const secondOnly = { ...rental(), form4562: buildingFrom("2021-06-12", 1) };
+    secondOnly.scheduleEProperties = [...(rental().scheduleEProperties ?? []), { id: "p2", rentsReceivedCents: cents(9_000) }];
+    expect(calculateReturn(secondOnly).warnings.filter(({ code }) => code === "RENTAL_DEPRECIATION_NOT_ENTERED")).toHaveLength(1);
+    expect(calculateReturn({ ...rental(), form4562: buildingFrom("1990-06-12") }).federal.form4562?.scheduleEDepreciationCents).toBe(0);
     for (const settled of [
       rental({ depreciationCents: cents(5_527) }),
       rental({ propertyType: "5" }),
       rental({ rentsReceivedCents: 0, royaltiesReceivedCents: cents(900), isRoyalty: true }),
-      {
-        ...rental(),
-        form4562: {
-          assets: [
-            {
-              description: "Building",
-              activity: "scheduleE" as const,
-              activityIndex: 0,
-              costBasisCents: cents(152_000),
-              placedInServiceDate: "2021-06-12",
-              recoveryPeriodYears: 27.5 as const,
-            },
-          ],
-        },
-      },
+      { ...rental(), form4562: buildingFrom("2021-06-12") },
+      { ...rental({ expensesCents: cents(2_400) }), form4562: buildingFrom("1990-06-12") },
       base,
     ]) {
       expect(federalCodes(settled)).not.toContain("RENTAL_DEPRECIATION_NOT_ENTERED");
