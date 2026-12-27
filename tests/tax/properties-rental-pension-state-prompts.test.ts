@@ -31,7 +31,15 @@ const rental = (extra: object = {}): TaxReturnInputDraft => ({
 
 describe("rental property prompts", () => {
   it("points out a rental with rent and no depreciation, and stops once depreciation is there or cannot apply", () => {
-    for (const missing of [rental(), rental({ expensesCents: cents(2_400) }), rental({ otherExpensesCents: cents(2_400) })]) {
+    const unlinked = buildingFrom("1990-06-12");
+    for (const asset of unlinked.assets) Reflect.deleteProperty(asset, "activityIndex");
+    for (const missing of [
+      rental(),
+      rental({ expensesCents: cents(2_400) }),
+      rental({ otherExpensesCents: cents(2_400) }),
+      { ...rental(), form4562: buildingFrom("2026-03-12") },
+      { ...rental(), form4562: unlinked },
+    ]) {
       expect(federalCodes(missing)).toContain("RENTAL_DEPRECIATION_NOT_ENTERED");
     }
     const secondOnly = { ...rental(), form4562: buildingFrom("2021-06-12", 1) };
