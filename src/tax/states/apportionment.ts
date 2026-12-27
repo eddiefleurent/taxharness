@@ -2,6 +2,7 @@ import type { EngineWarning } from "../core/engine-warning.js";
 import type { LineMath } from "../core/line-math.js";
 import { sumSafeCents } from "../core/money.js";
 import type { StateResidency, TaxReturnInput } from "../core/schemas.js";
+import { apportionmentInputConflict } from "./apportionment-input-conflict.js";
 import { resolveRatio } from "./apportionment-ratio.js";
 import {
   type ApportionmentDraftRow,
@@ -187,6 +188,7 @@ export function calculateApportionedStateReturns(
         message: `No ${entry.state} income tax return is calculated, so state estimated payments were not applied to a refund or balance due.`,
       });
     }
+    draftWarnings.push(...apportionmentInputConflict(entry, ratio, federal, base));
     drafts.push(buildApportionmentDraftRow(recip, ratio, scoped, base, state, modules[index], federal, math));
     draftEntryIndices.push(index);
   }

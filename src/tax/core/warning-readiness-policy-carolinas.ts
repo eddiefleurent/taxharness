@@ -5,6 +5,7 @@ export const CAROLINA_WARNING_READINESS_POLICY = {
     manualStep: "Enter 85% of the bonus depreciation on Form D-400 Schedule S line 3 in ncScheduleSAdditionsCents.",
     confirmLabel: "Confirm my North Carolina additions are right",
   },
+  NC_BONUS_DEPRECIATION_DEDUCTION_REMINDER: { disposition: "advisory" },
   NC_MFS_MORTGAGE_PROPERTY_CAP_REVIEW: { disposition: "advisory" },
   SC_BONUS_DEPRECIATION_ADDBACK_REVIEW: {
     disposition: "confirmable",

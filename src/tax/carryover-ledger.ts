@@ -1,4 +1,5 @@
 import { transferDeferredCredits } from "./carryover-credits.js";
+import { rentalUseNextYear, transferHousehold } from "./carryover-household.js";
 import { transferPassThroughBasis } from "./carryover-pass-through.js";
 import { type CarryKind, type CarryoverLedger, CarryoverLedgerSchema, type CarryRow } from "./core/index.js";
 import { formatUsd, sumSafeCents } from "./core/money.js";
@@ -74,6 +75,7 @@ function transferActivities(
       address: a.address,
       propertyType: a.propertyType,
       isRoyalty: a.isRoyalty,
+      ...rentalUseNextYear(a, input.taxYear + 1, warnings),
       activeRentalParticipation: a.activeRentalParticipation,
       priorSuspendedLossCents: amounts.get(`schedule_e_property:${i}`) ?? 0,
     }));
@@ -195,6 +197,7 @@ export function rollForward(
   }
   if (f.form8606) seed.form8606 = { priorBasisCents: add("ira", f.form8606.remainingBasisCarryforwardCents) };
   if (f.spouseForm8606) seed.spouseForm8606 = { priorBasisCents: add("spouseIra", f.spouseForm8606.remainingBasisCarryforwardCents) };
+  transferHousehold(input, seed, warnings);
   transferActivities(input, f, seed, entries, warnings);
   const ftc = transferForeign(input, f, entries, warnings);
   if (ftc.length) seed.foreignTaxCreditVintages = ftc;

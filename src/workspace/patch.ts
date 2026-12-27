@@ -4,7 +4,6 @@ import { isRecord } from "../tax/core/guards.js";
 import { Form1095ASchema, TaxReturnInputSchema } from "../tax/core/schemas.js";
 import {
   COLLECTION_NAMES,
-  collectionFieldIssue,
   collectSchemaArrayPaths,
   dottedSetFieldIssue,
   initializeParentDefaults,
@@ -13,6 +12,7 @@ import {
   PRIMITIVE_COLLECTIONS,
   parseOperationIssue,
   resolveFieldSchema,
+  setCollectionIssue,
   WORKSPACE_COLLECTIONS,
   type WorkspaceCollection,
 } from "./collections.js";
@@ -201,9 +201,8 @@ function applySetCollection(
   where: string,
 ): AppliedChange | { path: string; message: string } {
   const path = WORKSPACE_COLLECTIONS[col];
-  if (readCollection(input, path).length > 0 || !Array.isArray(value)) {
-    return collectionFieldIssue(col, `${where}.field`);
-  }
+  const existingCount = readCollection(input, path).length;
+  if (existingCount > 0 || !Array.isArray(value)) return setCollectionIssue(col, `${where}.field`, existingCount);
   const items: unknown[] = [];
   for (const [idx, item] of value.entries()) {
     if (!isRecord(item)) {

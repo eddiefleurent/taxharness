@@ -20,7 +20,12 @@ import { w2StateAmounts } from "../state-withholding.js";
 import type { StateFederalContext, StateModule, StateReturnResult } from "../types.js";
 import { crossStateW2Warnings } from "../warnings.js";
 import { governmentRetirementWarnings } from "./nc-sc-retirement.js";
-import { ncBonusDepreciationWarnings, ncScheduleSDeductionLines, ncScheduleSDeductionsCents } from "./nc-schedule-s.js";
+import {
+  ncBonusDepreciationDeductionReminder,
+  ncBonusDepreciationWarnings,
+  ncScheduleSDeductionLines,
+  ncScheduleSDeductionsCents,
+} from "./nc-schedule-s.js";
 
 export interface NcChildDeductionBracket {
   upToAgiCents: number | null;
@@ -281,6 +286,7 @@ export const NC_STATE_MODULE: StateModule<"NC"> = {
     const scheduleSLines = ncScheduleSDeductionLines(input, federal, math);
     const state = ncStateResult(input, nc, scheduleSLines, [
       ...ncBonusDepreciationWarnings(federal, nc.ncAdditionsCents, math),
+      ...ncBonusDepreciationDeductionReminder(input, math),
       ...governmentRetirementWarnings(input),
     ]);
     const totalIncomeCents = federal.totalIncomeCents ?? federal.agiCents;
