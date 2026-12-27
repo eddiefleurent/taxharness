@@ -19,6 +19,7 @@ import {
   nyTuitionCreditCents,
 } from "./ny-credits.js";
 import { nyEsccCents } from "./ny-escc.js";
+import { nyIt201IncomeLines, nyIt203IncomeLines } from "./ny-income-lines.js";
 import { nyItemizedDeductionDetail } from "./ny-itemized.js";
 import {
   adjustNyYonkersForOtherStateCredit,
@@ -166,6 +167,17 @@ export const NY_STATE_MODULE: StateModule<"NY"> = {
     const householdCreditCents = input.primaryClaimable ? 0 : nyHouseholdCreditCents(input, federal.agiCents);
     const appliedHousehold = Math.min(taxBeforeCreditsCents, householdCreditCents);
     const taxAfterHouseholdCents = sumSafeCents([taxBeforeCreditsCents, -appliedHousehold]);
+    const incomeAmounts = {
+      stateRefundCents,
+      socialSecurityCents: math.line(ssSubtractionCents),
+      treasuryCents,
+      pensionExclusionCents,
+      subtractionsCents: math.line(subtractions),
+      deductionCents,
+      usedItemized,
+      exemptionCents,
+      householdCreditCents: appliedHousehold,
+    };
     const esccCents = nyEsccCents(input, federal, math);
     const tentativeEic = math.applyRationalRate(federal.earnedIncomeCreditCents ?? 0, 30n, 100n);
     const eitcCents = Math.max(0, sumSafeCents([tentativeEic, -appliedHousehold]));
@@ -250,15 +262,7 @@ export const NY_STATE_MODULE: StateModule<"NY"> = {
         { line: "32", label: "New York subtractions", amountCents: subtractions },
         { line: "73", label: "New York City tax withheld", amountCents: nyc },
         { line: "74", label: "Yonkers tax withheld", amountCents: yonkers },
-        ...(stateRefundCents > 0
-          ? [{ line: "25", label: "Taxable refunds of state and local income taxes", amountCents: stateRefundCents }]
-          : []),
-        { line: "28", label: "U.S. Treasury interest subtraction", amountCents: treasuryCents },
-        ...(pensionExclusionCents > 0
-          ? [{ line: "29", label: "Pension and annuity income exclusion", amountCents: pensionExclusionCents }]
-          : []),
-        { line: "33", label: "New York adjusted gross income", amountCents: agiCents },
-        { line: "34", label: usedItemized ? "New York itemized deduction" : "New York standard deduction", amountCents: deductionCents },
+        ...nyIt201IncomeLines(incomeAmounts, agiCents),
         { line: "38", label: "New York taxable income", amountCents: taxableIncomeCents },
         { line: "39", label: "New York State tax before credits", amountCents: taxBeforeCreditsCents },
         ...(householdCreditCents > 0 ? [{ line: "40", label: "New York State household credit", amountCents: householdCreditCents }] : []),
@@ -307,6 +311,7 @@ export const NY_STATE_MODULE: StateModule<"NY"> = {
           const prorate = (amount: number) => math.applyRationalRate(amount, ratio.num, ratio.den);
           const sourcedAgiCents = entry.stateSourceIncomeCents !== undefined ? math.line(entry.stateSourceIncomeCents) : prorate(agiCents);
           const isNonresident = entry.residency === "nonresident";
+          const it203Income = nyIt203IncomeLines(incomeAmounts);
           const localPartYearActive = local.nycPartYear || local.yonkersPartYear;
           const it203Credits = nyIt203RefundableCredits({
             isNonresident,
@@ -316,6 +321,7 @@ export const NY_STATE_MODULE: StateModule<"NY"> = {
             eitcCents,
             starCreditCents,
             localRefundableCreditsCents: localPartYearActive ? local.localRefundableCreditsCents : 0,
+            separatelyListedCreditsCents: localPartYearActive ? local.it203SeparateCreditsCents : 0,
           });
           const apportionedTaxCents = prorate(it203Credits.baseTaxCents);
           const partYearYonkersBaseCents = Math.max(
@@ -358,11 +364,13 @@ export const NY_STATE_MODULE: StateModule<"NY"> = {
             paymentLines: { withholding: "62", estimated: "65", refund: "68", owed: "70" },
             lines: [
               ...stateLines([
-                ...(stateRefundCents > 0 ? ([["24", "Taxable refunds of state and local income taxes", stateRefundCents]] as const) : []),
+                ...it203Income.subtractions,
                 ["31", "Worldwide income after adjustments", agiCents],
                 ["31 NY", "New York income after adjustments", sourcedAgiCents],
+                ...it203Income.deductions,
                 ["37", "New York taxable income", taxableIncomeCents],
                 ["38", "New York State tax before credits", taxBeforeCreditsCents],
+                ...it203Income.credits,
                 ...it203Credits.lines,
                 ["46", `Allocated New York tax (income fraction ${(Number(ratio.num) / 10_000).toFixed(4)})`, apportionedTaxCents],
                 ...(it3601TotalCents > 0

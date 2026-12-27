@@ -34,8 +34,10 @@ export {
   mapNyIt203Fields,
   NY_IT201_FIELDS,
   NY_IT201_LOCAL_FIELDS,
+  NY_IT201_STATE_LINE_FIELDS,
   NY_IT203_FIELDS,
   NY_IT203_LOCAL_FIELDS,
+  NY_IT203_STATE_LINE_FIELDS,
 } from "./ny-field-maps.js";
 
 function setNjDigitBoxes(text: Record<string, string>, boxes: readonly string[], cents: number, mode: RoundingMode): void {

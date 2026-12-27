@@ -36,7 +36,9 @@ import {
   NC_SCHEDULE_PN_FIELDS,
   NJ_1040_DIGIT_BOXES,
   NY_IT201_FIELDS,
+  NY_IT201_STATE_LINE_FIELDS,
   NY_IT203_FIELDS,
+  NY_IT203_STATE_LINE_FIELDS,
   VA_760_FIELDS,
 } from "../../src/export/states/state-field-maps.js";
 import {
@@ -94,9 +96,9 @@ const stateTextFields: Record<OfficialStateTemplateKey, string[]> = {
   ca_540: Object.values(CA_540_FIELDS),
   ca_540_s: Object.values(CA_540_S_FIELDS),
   ca_540nr: Object.values(CA_540NR_FIELDS),
-  ny_it201: Object.values(NY_IT201_FIELDS),
+  ny_it201: Object.values({ ...NY_IT201_FIELDS, ...NY_IT201_STATE_LINE_FIELDS }),
   ny_it112r: Object.values(NY_IT112R_FIELDS),
-  ny_it203: Object.values(NY_IT203_FIELDS),
+  ny_it203: Object.values({ ...NY_IT203_FIELDS, ...NY_IT203_STATE_LINE_FIELDS }),
   nj_1040: [...new Set(Object.values(NJ_1040_DIGIT_BOXES).flat())],
   nj_1040nr: Object.values(NJ_1040NR_FIELDS),
   va_760: Object.values(VA_760_FIELDS),
