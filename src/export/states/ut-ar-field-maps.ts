@@ -1,11 +1,12 @@
 import { taxableAmountFor1099R } from "../../tax/core/form-1099r-helpers.js";
-import { isPrimaryAtLeastAge, isSpouseAtLeastAge, taxParamsFor } from "../../tax/core/index.js";
+import { isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../tax/core/index.js";
 import { makeLineMath } from "../../tax/core/line-math.js";
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import { computeFlatTaxCents, type StateReturnResult } from "../../tax/states/client.js";
+import { computeFlatTaxCents, type StateReturnResult, utStateIncomeTaxInItemizedCents } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
+import { parseExportInput } from "../parse-export-input.js";
 import {
   mapStandard,
   otherStateCreditCentsOf,
@@ -99,26 +100,8 @@ export function mapUtTc40Fields(input: TaxReturnInputDraft, s: StateReturnResult
   const depExemption = depCount(input) * (UT_DEP_EXEMPTION[year] ?? 211_100);
   const federalDeduction = r.federal.deductionCents;
   const math = makeLineMath(r.federal.roundingMode);
-  let stateTaxInItemized = 0;
   const itemizedUsed = r.federal.deductionUsed === "itemized" && !!input.scheduleA;
-  if (itemizedUsed && input.scheduleA) {
-    const sch = input.scheduleA;
-    const incomeTaxCents = math.line(sch.stateAndLocalTaxesCents ?? 0);
-    const salesTaxCents = math.line(sch.stateAndLocalGeneralSalesTaxCents ?? 0);
-    if (incomeTaxCents >= salesTaxCents && incomeTaxCents > 0) {
-      const saltPaidCents = sumSafeCents([
-        incomeTaxCents,
-        math.line(sch.realEstateTaxesCents ?? 0),
-        math.line(sch.personalPropertyTaxesCents ?? 0),
-      ]);
-      const saltParams = taxParamsFor(year, input.filingStatus ?? "single").federal.salt[input.filingStatus ?? "single"];
-      const saltCapCents = r.federal.scheduleA?.saltLimitCents ?? saltParams.capCents;
-      stateTaxInItemized =
-        saltPaidCents > saltCapCents && saltPaidCents > 0
-          ? math.applyRationalRate(saltCapCents, BigInt(incomeTaxCents), BigInt(saltPaidCents))
-          : incomeTaxCents;
-    }
-  }
+  const stateTaxInItemized = utStateIncomeTaxInItemizedCents(parseExportInput(input), itemizedUsed, r.federal.agiCents, math);
   const creditBase = Math.max(0, sumSafeCents([depExemption, federalDeduction, -stateTaxInItemized]));
   const initialCredit = computeFlatTaxCents(creditBase, 60_000, r.federal.roundingMode);
   const taxAfterCredit = Math.max(0, sumSafeCents([grossTax, -taxpayerCredit]));

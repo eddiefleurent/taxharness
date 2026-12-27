@@ -51,7 +51,7 @@ export const STATE_TAX_STATUTES: Record<FilingStateCode, StateTaxStatute> = {
   SD: { statute: "S.D. Codified Laws § 10-1 (no personal income tax)" },
   TN: { statute: "Tenn. Const. art. II, § 28 (no broad personal income tax)" },
   TX: { statute: "Tex. Const. art. VIII, § 24-a (no personal income tax)" },
-  UT: { statute: "Utah Code Ann. § 59-10-104", ostcStatute: "Utah Code Ann. § 59-10-1003" },
+  UT: { statute: "Utah Code Ann. § 59-10-104, § 59-10-1018", ostcStatute: "Utah Code Ann. § 59-10-1003" },
   VA: { statute: "Va. Code § 58.1-320", ostcStatute: "Va. Code § 58.1-332" },
   VT: { statute: "32 V.S.A. § 5822", ostcStatute: "32 V.S.A. § 5825" },
   WA: { statute: "Wash. Rev. Code § 82.87 (no broad personal income tax)" },
