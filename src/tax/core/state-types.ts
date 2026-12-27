@@ -164,6 +164,7 @@ export interface StateFederalContext {
   underSixCreditBaseCents?: number;
   childTaxCreditAndOdcCents: number;
   additionalChildTaxCreditCents: number;
+  schedule8812?: { taxLimitCents: number; earnedIncomeCents?: number; payrollTaxOverCreditsCents?: number };
   educationNonrefundableCreditCents?: number;
   educationRefundableCreditCents?: number;
   adoptionRefundableCreditCents?: number;

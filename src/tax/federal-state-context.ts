@@ -7,6 +7,7 @@ import { miscOwner, taxParamsFor } from "./core/params.js";
 import type { TaxReturnInput } from "./core/schemas.js";
 import type { StateFederalContext, StateFederalScheduleAContext } from "./core/state-types.js";
 import type { selectDeductions } from "./deduction-selection.js";
+import type { DependentCreditsResult } from "./dependent-credits.js";
 import { disabilityPensionEarnedIncomeCents } from "./disability-retirement.js";
 import type { calculateFederalAdjustedIncome } from "./federal-adjusted-income.js";
 import type { calculateFederalIncomeSources } from "./federal-income-sources.js";
@@ -54,8 +55,7 @@ export function assembleFederalStateContext(values: {
   childAndDependentCareCreditCents: number;
   childAndDependentCareTentativeCreditCents?: number;
   underSixCreditBaseCents: number;
-  childTaxCreditAndOdcCents: number;
-  additionalChildTaxCreditCents: number;
+  dependentCredits: DependentCreditsResult;
   educationNonrefundableCreditCents: number;
   educationRefundableCreditCents: number;
   adoptionRefundableCreditCents: number;
@@ -101,8 +101,7 @@ export function assembleFederalStateContext(values: {
     earnedIncomeCreditCents,
     childAndDependentCareCreditCents,
     childAndDependentCareTentativeCreditCents,
-    childTaxCreditAndOdcCents,
-    additionalChildTaxCreditCents,
+    dependentCredits: { childTaxCreditAndOdcCents, additionalChildTaxCreditCents, schedule8812 },
     educationNonrefundableCreditCents,
     educationRefundableCreditCents,
     adoptionRefundableCreditCents,
@@ -320,6 +319,13 @@ export function assembleFederalStateContext(values: {
     underSixCreditBaseCents: values.underSixCreditBaseCents,
     childTaxCreditAndOdcCents,
     additionalChildTaxCreditCents,
+    ...(schedule8812?.lines[13] !== undefined && {
+      schedule8812: {
+        taxLimitCents: schedule8812.lines[13],
+        earnedIncomeCents: schedule8812.lines["18a"],
+        payrollTaxOverCreditsCents: schedule8812.lines[25],
+      },
+    }),
     educationNonrefundableCreditCents,
     educationRefundableCreditCents,
     adoptionRefundableCreditCents,

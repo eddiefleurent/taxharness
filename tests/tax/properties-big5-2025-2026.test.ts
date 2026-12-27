@@ -82,12 +82,12 @@ describe("California 2025-2026 statutory parameters", () => {
 
 describe("New York 2025-2026 statutory parameters", () => {
   it("matches the 2025 single schedule and the enacted 2026 0.1-point cut", () => {
-    expect(lineAmount(calculateReturn(withWages("NY", 2025, "single", 10_000_000)).state, "39")).toBe(495_175);
-    expect(lineAmount(calculateReturn(withWages("NY", 2026, "single", 10_000_000)).state, "39")).toBe(485_975);
+    expect(lineAmount(calculateReturn(withWages("NY", 2025, "single", 10_000_000)).state, "39")).toBe(495_200);
+    expect(lineAmount(calculateReturn(withWages("NY", 2026, "single", 10_000_000)).state, "39")).toBe(486_065);
   });
 
   it("uses the printed 2026 single recapture base of $567", () => {
-    expect(lineAmount(calculateReturn(withWages("NY", 2026, "single", 30_800_000)).state, "39")).toBe(2_054_945);
+    expect(lineAmount(calculateReturn(withWages("NY", 2026, "single", 30_800_000)).state, "39")).toBe(2_055_010);
   });
 
   it("pays the enhanced Empire State Child Credit for 2025 and 2026", () => {

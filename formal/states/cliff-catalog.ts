@@ -13,10 +13,11 @@ import type { FilingStateCode } from "../../src/tax/states/types.js";
 import type { TaxCalculationResult } from "../../src/tax/results.js";
 import { MN_STANDARD_DEDUCTION_CENTS, MN_STANDARD_DEDUCTION_LIMIT } from "../../src/tax/states/mn-tables.js";
 import {
-  ar2025PublishedTaxCents, caPublishedTaxCents, ctPublishedInitialTaxCents, mdPublishedTaxCents, njPublishedTaxCents, nyPublishedTaxCents, orPublishedTaxCents,
+  ar2025PublishedTaxCents, caPublishedTaxCents, ctPublishedInitialTaxCents, mdPublishedTaxCents, njPublishedTaxCents, orPublishedTaxCents,
   riPublishedTaxCents, scPublishedTaxCents, statutoryCliffs, vaTaxTableBandTargetsCents,
   type StateCase,
 } from "./state-thresholds.js";
+import { nyPublishedTaxCents } from "./ny-published-tax.js";
 import { resolveFormalWorkerCount, runWorkerPool } from "./worker-pool.js";
 export { resolveFormalWorkerCount, runWorkerPool };
 

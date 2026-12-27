@@ -3,8 +3,11 @@ import { sumSafeCents } from "../core/money.js";
 import { scheduleThreeCreditsCents } from "../family-filing-readiness.js";
 import { form1040BalanceLines } from "../form-1040-balance.js";
 import type { TaxCalculationResult } from "../results.js";
+import { addForm4137Tips1z, addForm8919Wages1z } from "./line-provenance-1040-tips.js";
 import {
   absentDocs,
+  addExcessDeferrals1z,
+  addTaxableDependentCare1z,
   type Ctx,
   finish,
   includedDivEntries,
@@ -18,7 +21,7 @@ import {
 import type { LineTrace } from "./line-provenance-trace.js";
 import type { LineProvenance } from "./line-provenance-types.js";
 
-export function addExcessClergyAllowance1z(
+function addExcessClergyAllowance1z(
   t: LineTrace,
   input: Ctx["input"],
   clergy: NonNullable<TaxCalculationResult["federal"]["clergyTax"]>,
@@ -66,6 +69,25 @@ export function addExcessClergyAllowance1z(
     facts,
     amountCents,
   );
+}
+
+export function line1zExtraSteps(t: LineTrace, input: Ctx["input"], fed: Ctx["fed"]): Array<{ id: string; amountCents: number }> {
+  const careCents = fed.form2441?.taxableEmployerBenefitsCents ?? 0;
+  const tips4137Cents = fed.form4137?.unreportedTipsIncomeCents ?? 0;
+  const wages8919Cents = fed.form8919?.totalWagesCents ?? 0;
+  const excessDeferralsCents = fed.electiveDeferrals?.totalTaxableExcessAddBackCents ?? 0;
+  const clergyExcessCents = fed.clergyTax?.taxableExcessHousingAllowanceCents ?? 0;
+  const candidates: Array<[string | undefined, number]> = [
+    [fed.form4137 ? addForm4137Tips1z(t, fed.form4137, tips4137Cents) : undefined, tips4137Cents],
+    [fed.form2441 ? addTaxableDependentCare1z(t, input, fed.form2441, careCents) : undefined, careCents],
+    [fed.form8919 ? addForm8919Wages1z(t, input, wages8919Cents) : undefined, wages8919Cents],
+    [fed.electiveDeferrals ? addExcessDeferrals1z(t, input, fed.electiveDeferrals, excessDeferralsCents) : undefined, excessDeferralsCents],
+    [
+      fed.clergyTax ? addExcessClergyAllowance1z(t, input, fed.clergyTax, clergyExcessCents, fed.roundingMode) : undefined,
+      clergyExcessCents,
+    ],
+  ];
+  return candidates.flatMap(([id, amountCents]) => (id !== undefined ? [{ id, amountCents }] : []));
 }
 
 export function additionalIncomeCents(fed: Ctx["fed"]): number {
