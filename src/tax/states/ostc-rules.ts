@@ -12,6 +12,7 @@ export interface OstcRule {
   ratioScaleByYear?: Partial<Record<TaxYear, bigint>>;
   exactShareBelow?: Rational;
   comparesTaxableIncome?: boolean;
+  aggregatesOutsideStates?: boolean;
   ratioRounding?: "truncate";
   minimumShare?: Rational;
   flatRate?: Rational;
@@ -41,7 +42,7 @@ const STATE_AGI_6DP: OstcRule = { denominator: "state_agi", capMethod: "proporti
 
 export const OSTC_RULES: Partial<Record<FilingStateCode, OstcRule>> = {
   AL: STATE_AGI_4DP,
-  AR: STATE_AGI_4DP,
+  AR: { ...STATE_AGI_4DP, aggregatesOutsideStates: true },
   AZ: STATE_AGI_4DP,
   CA: STATE_AGI_4DP,
   CO: STATE_AGI_6DP,
@@ -89,6 +90,7 @@ export const OSTC_RULES: Partial<Record<FilingStateCode, OstcRule>> = {
     capMethod: "proportional",
     ratioScale: 1_000n,
     minimumShare: VA_MINIMUM_SHARE,
+    comparesTaxableIncome: true,
     excludedSources: new Set(["DC"]),
     borderStates: VA_BORDER_STATES,
   },

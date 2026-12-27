@@ -6,8 +6,9 @@ type StateRow = NonNullable<ReturnType<typeof calculateReturn>["stateReturns"]>[
 
 // 2025 single filers with wages only. Each entry is the state's own credit form, not a share of its tax:
 // MD Form 502CR Part A (tax with and without the other state's taxable net income), KY 740 Worksheet A
-// (4% with and without the other income), AR1000TC line 2 (three-step difference) and the GA IT-511
-// other-state worksheet (5.19% of the other income less its share of deductions).
+// (4% with and without the other income), AR1000TC line 2 (three-step difference), GA IT-511
+// other-state worksheet (5.19% of the other income less its share of deductions), and VA Schedule OSC
+// (lines 3/4/8/9: other state's qualifying taxable income divided by Virginia taxable income to 0.1%).
 const CREDIT_FORMS: Record<string, ((home: StateRow, away: StateRow, agi: number, source: number) => number) | undefined> = {
   MD: (home, away, _agi, source) => {
     const taxedThere = away.taxableIncomeCents <= source
@@ -15,6 +16,16 @@ const CREDIT_FORMS: Record<string, ((home: StateRow, away: StateRow, agi: number
       : Math.min(source, bigRational(away.taxableIncomeCents, BigInt(Math.round(away.apportionmentRatio * 10_000)), 10_000n, "cents"));
     const without = Math.max(0, home.taxableIncomeCents - taxedThere);
     return mdPublishedTaxCents(2025, "single", home.taxableIncomeCents) - mdPublishedTaxCents(2025, "single", without);
+  },
+  VA: (home, away, _agi, source) => {
+    const homeTax = home.ostcEligibleTaxCents ?? home.apportionedTaxBeforeCreditsCents;
+    if (home.taxableIncomeCents <= 0 || source <= 0) return 0;
+    const taxedThere = away.taxableIncomeCents <= source
+      ? away.taxableIncomeCents
+      : Math.min(source, bigRational(away.taxableIncomeCents, BigInt(Math.round(away.apportionmentRatio * 10_000)), 10_000n, "cents"));
+    if (taxedThere >= home.taxableIncomeCents) return homeTax;
+    const perMille = Math.max(1, bigRational(taxedThere, 1_000n, BigInt(home.taxableIncomeCents), "cents"));
+    return Math.min(homeTax, bigRational(homeTax, BigInt(perMille), 1_000n, "cents"));
   },
   KY: (home, _away, _agi, source) => {
     const without = Math.max(0, home.taxableIncomeCents - source);

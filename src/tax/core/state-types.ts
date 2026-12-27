@@ -268,6 +268,7 @@ export interface StateModuleOutput {
   ostcEligibleTaxCents?: number;
   ostcIncomeBaseCents?: number;
   otherStateIncomeTaxCents?: (incomeCents: number, otherState: string) => number;
+  otherStatesIncomeTaxCents?: (entries: readonly { otherState: string; incomeCents: number }[]) => number;
   ostcBaseOmitsBusinessIncome?: boolean;
   barsOtherStateCredit?: boolean;
   ptetCreditEligibleTaxCents?: number;

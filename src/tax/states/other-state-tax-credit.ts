@@ -5,18 +5,22 @@ import type { TaxReturnInput } from "../core/schemas.js";
 import { addR, cmpR, divR, maxR, minR, mulR, ONE, subR, ZERO } from "./apportionment-ratio.js";
 import { borderStateWorksheetApplies, hasInvestmentOrPassiveIncome, isWageOnlyIncome } from "./ostc-eligibility.js";
 import {
+  type AggregateOstcCandidate,
+  applyAggregateOstcGroup,
+  buildAggregateOstcCandidate,
   claimingTaxOnIncomeCents,
   formIncomeCents,
+  hasOtherStateTaxLiability,
   type OstcDraftRow,
   ostcDenominatorCents,
   prorateCentsByIncome,
+  resolveOstcPtetAdjustment,
   stateAdjustedIncomeCents,
   taxOnDoubleTaxedIncomeCents,
   taxOnOverlapCents,
 } from "./ostc-income-share.js";
 import { EXCISE_ONLY_OSTC_EXCLUDED_SOURCES, flatRateForYear, OSTC_RULES } from "./ostc-rules.js";
 import { hasWageReciprocity, isReverseCreditPair } from "./other-state-credit-warnings.js";
-import { ptetOwnerCreditReceivedCents, resolveOutOfStatePtetForOstc } from "./ptet-settlement.js";
 import type { FilingStateCode, OtherStateTaxCreditItem, StateFederalContext } from "./types.js";
 
 export { hasInvestmentOrPassiveIncome, isWageOnlyIncome };
@@ -92,26 +96,15 @@ function evaluateOstcPair(
   if (claimingRow.state.status !== "calculated" || claimingRow.ratio.num <= 0n || claimingRow.apportionedTaxBeforeCreditsCents <= 0) {
     return;
   }
-  const eligiblePtetCents = resolveOutOfStatePtetForOstc(
+  const { eligiblePtetCents, ptetNetAdjustmentCents } = resolveOstcPtetAdjustment(
     claimingRow.entry.state,
-    otherRow.entry.state,
+    otherRow,
     input,
     explicit.entityLevelPtetPaidCents,
     math,
     ptetWarningsByState,
-  ).eligiblePtetPaidCents;
-  const otherOwnerCreditCents =
-    otherRow.state.status === "calculated"
-      ? ptetOwnerCreditReceivedCents(input, otherRow.entry.state, otherRow.apportionedTaxBeforeCreditsCents, math)
-      : 0;
-  const ptetNetAdjustmentCents = sumSafeCents([eligiblePtetCents, -otherOwnerCreditCents]);
-  if (
-    explicit.actualOtherStateTaxPaidCents === undefined &&
-    eligiblePtetCents <= 0 &&
-    (otherRow.state.status !== "calculated" || otherRow.ratio.num <= 0n || otherRow.apportionedTaxBeforeCreditsCents <= 0)
-  ) {
-    return;
-  }
+  );
+  if (!hasOtherStateTaxLiability(otherRow, explicit.actualOtherStateTaxPaidCents, eligiblePtetCents)) return;
   const baseExplicitTaxPaid =
     explicit.actualOtherStateTaxPaidCents !== undefined ? math.line(explicit.actualOtherStateTaxPaidCents) : undefined;
   const explicitTaxPaid = baseExplicitTaxPaid !== undefined ? sumSafeCents([baseExplicitTaxPaid, eligiblePtetCents]) : undefined;
@@ -246,6 +239,16 @@ export function computeOtherStateTaxCredits(
     for (const res of residents) {
       const resExcluded = EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(res.entry.state);
       const resShare = !resExcluded && totalRes.num > 0n ? divR(res.ratio, totalRes) : ZERO;
+      const resRule = OSTC_RULES[res.entry.state];
+      const aggregateCandidates: AggregateOstcCandidate[] | undefined =
+        !resExcluded &&
+        resRule?.aggregatesOutsideStates === true &&
+        res.entry.residency === "full_year" &&
+        res.otherStatesIncomeTaxCents !== undefined &&
+        nonresidents.length >= 2 &&
+        nonresidents.every((nr) => !isReverseCreditPair(res.entry.state, nr.entry.state))
+          ? []
+          : undefined;
       for (const nr of nonresidents) {
         const nrExcluded = EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(nr.entry.state);
         const reverseCredit = isReverseCreditPair(res.entry.state, nr.entry.state);
@@ -260,6 +263,22 @@ export function computeOtherStateTaxCredits(
           !resExcluded && !nrExcluded && totalOverlap.num > 0n && resShare.num > 0n && totalNr.num > 0n
             ? mulR(totalOverlap, mulR(resShare, divR(nr.ratio, totalNr)))
             : ZERO;
+        if (aggregateCandidates !== undefined && resRule) {
+          const candidate = buildAggregateOstcCandidate({
+            res,
+            nr,
+            rule: resRule,
+            explicit,
+            overlap,
+            remOther: remNr,
+            input,
+            federal,
+            math,
+            ptetWarningsByState,
+          });
+          if (candidate) aggregateCandidates.push(candidate);
+          continue;
+        }
         evaluateOstcPair(
           ctx,
           reverseCredit ? nr : res,
@@ -270,6 +289,9 @@ export function computeOtherStateTaxCredits(
           reverseCredit,
           overlap,
         );
+      }
+      if (aggregateCandidates !== undefined && aggregateCandidates.length > 0) {
+        applyAggregateOstcGroup({ res, candidates: aggregateCandidates, remClaim: remRes, remOther: remNr, creditsByState, input, math });
       }
     }
   }

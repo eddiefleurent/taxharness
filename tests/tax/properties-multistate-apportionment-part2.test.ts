@@ -19,7 +19,7 @@ function eligibleTax(row: ApportionedStateReturn): number {
   return row.ostcEligibleTaxCents;
 }
 
-const STATES_WITH_OWN_CREDIT_FORM: ReadonlySet<string> = new Set(["AR", "GA", "KY", "MD", "MO", "SC"]);
+const STATES_WITH_OWN_CREDIT_FORM: ReadonlySet<string> = new Set(["AR", "GA", "KY", "MD", "MO", "SC", "VA"]);
 
 describe("multi-state and part-year apportionment", () => {
   it("reconciles NC Schedule PN part-year deductions, ratios, payments, and transfer lines across years and statuses", () => {
