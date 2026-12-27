@@ -36,6 +36,7 @@ import { verifyPtetAndCommunityPropertyOracles } from "./state-ptet-and-communit
 import {
   buildStateScheduleProbeBundle, loadStateScheduleProbe, verifySchedule, type Schedule, type StateScheduleProbe,
 } from "./state-schedule-oracle.js";
+import { wiPublishedDeductionCents, wiPublishedTaxCents } from "./wi-printed-tables-oracle.js";
 import { arkansas2026AdjustmentBandTaxes, candidateAmounts, cliffAt, scPublishedTaxCents, statutoryCliffs, type StateCase } from "./state-thresholds.js";
 import { resolveFormalWorkerCount, runWorkerPool } from "./worker-pool.js";
 
@@ -300,6 +301,12 @@ function sweep(row: StateCase, schedules: readonly Schedule[], mix: IncomeMix, i
     if (current.totalTaxCents < previousTax || diff < 0) issues.push(`non-monotonic tax ${trace} at ${income} (${diff} cents, prior sample ${previousTax}, current ${current.totalTaxCents})`);
     if (row.state === "SC") {
       assert.equal(current.totalTaxCents, scPublishedTaxCents(row.taxYear, current.taxableIncomeCents), `SC resident tax ${trace}/${income}`);
+    }
+    if (row.state === "WI") {
+      const amount = (line: string) => current.lines.find((entry) => entry.line === line)?.amountCents ?? 0;
+      const wisconsinIncome = Math.max(0, amount("1") - amount("4") - amount("4b"));
+      assert.equal(amount("5"), wiPublishedDeductionCents(row.taxYear, row.filingStatus, wisconsinIncome), `WI deduction table ${trace}/${income}`);
+      assert.equal(amount("TAX"), wiPublishedTaxCents(row.taxYear, row.filingStatus, current.taxableIncomeCents), `WI tax table ${trace}/${income}`);
     }
     const cliff = cliffAt(cliffs, income + 1, current, next, row.taxYear, row.filingStatus);
     if (cliff) {

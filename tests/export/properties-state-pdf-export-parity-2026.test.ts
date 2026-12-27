@@ -327,21 +327,17 @@ describe("WI Form 1 2026 bracket export parity", () => {
 });
 
 describe("WI Form 1 2022-2023 rates and QSS/HoH bracket export parity", () => {
-  it("computes gross tax from the 2022 and 2023 edges and rates for single", () => {
+  it("prints the 2022 and 2023 Tax Table amounts for single", () => {
     const cases = [
-      { taxYear: 2022 as const, edges: [12_760, 25_520, 280_950], rates: [0.0354, 0.0465, 0.053, 0.0765] },
-      { taxYear: 2023 as const, edges: [13_810, 27_630, 304_170], rates: [0.035, 0.044, 0.053, 0.0765] },
+      { taxYear: 2022 as const, wagesCents: 8_000_000, taxable: "75101", tax: "3675" },
+      { taxYear: 2023 as const, wagesCents: 5_000_000, taxable: "40362", tax: "1766" },
     ];
-    for (const { taxYear, edges, rates } of cases) {
-      const input = makeInput("WI", taxYear, 6_000_000, { filingStatus: "single" });
+    for (const { taxYear, wagesCents, taxable, tax } of cases) {
+      const input = makeInput("WI", taxYear, wagesCents, { filingStatus: "single" });
       const result = calculateReturn(input);
-      const s = stateOf(result);
-      const mapped = mapWiForm1Fields(input, s, result);
-      const wiText = mapped.text as Record<string, string>;
-      expect(wiText[WI_FORM1_FIELDS.tax], `${taxYear}`).toBe(
-        String(Math.round(bracketTaxDollars(Number(whole(s.taxableIncomeCents)), edges, rates))),
-      );
-      expect(wiText[WI_FORM1_FIELDS.taxableIncome], `${taxYear}`).toBe(whole(s.taxableIncomeCents));
+      const wiText = mapWiForm1Fields(input, stateOf(result), result).text as Record<string, string>;
+      expect(wiText[WI_FORM1_FIELDS.taxableIncome], `${taxYear}`).toBe(taxable);
+      expect(wiText[WI_FORM1_FIELDS.tax], `${taxYear}`).toBe(tax);
     }
   });
 
