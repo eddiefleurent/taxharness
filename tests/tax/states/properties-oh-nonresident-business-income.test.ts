@@ -139,4 +139,17 @@ describe("Ohio schedules on the IT 1040 PDF", () => {
     expect([text.SchedC_L1, text.SchedC_L37, text.L10]).toEqual(["429", "159", "159"]);
     expect(text.SchedC_L40).toBe(text.L9);
   });
+
+  it("adds the credits in full on Line 40 and stops at zero on Lines 11, 37, and 10 when they exceed the tax", () => {
+    const run = ohio({
+      primaryAge: 67,
+      form1099Rs: [{ id: "r", payer: "Synthetic Pension", box1GrossDistributionCents: 2_000_000, box2aTaxableAmountCents: 2_000_000 }],
+    });
+    const [main] = exported(run);
+    const text = main?.text ?? {};
+    expect([text.SchedC_L2, text.SchedC_L4, text.SchedC_L9]).toEqual(["200", "50", "20"]);
+    expect([text.SchedC_L10, text.SchedC_L40, text.L9]).toEqual(["270", "270", "270"]);
+    expect([text.L8C, text.SchedC_L11, text.SchedC_L37, text.L10]).toEqual(["0", "0", "0", "0"]);
+    expect(run.taxDollars).toBe(0);
+  });
 });
