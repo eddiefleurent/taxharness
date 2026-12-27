@@ -127,7 +127,7 @@ export function referenceForm2441Benefits(
   const persons = draft.dependentCareQualifyingPersons ?? fallbackPersons();
   const mfsIneligible = cfg.mfsNeedsException && !draft.dependentCareMfsException;
   const deemedMonthly = persons >= 2 ? cfg.deemedTwoCents : persons === 1 ? cfg.deemedOneCents : 0;
-  const pMonths = draft.dependentCarePrimaryStudentOrDisabledMonths ?? 0;
+  const pMonths = status === "mfj" ? (draft.dependentCarePrimaryStudentOrDisabledMonths ?? 0) : 0;
   const sMonths = status === "mfj" ? (draft.dependentCareSpouseStudentOrDisabledMonths ?? 0) : 0;
   let pEarned = Math.max(earnings.primaryEarnedCents, pMonths * deemedMonthly);
   let sEarned = Math.max(earnings.spouseEarnedCents, sMonths * deemedMonthly);

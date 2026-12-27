@@ -133,7 +133,9 @@ describe("Rev. Proc. 2024-28 per-wallet 1099-DA basis matcher", () => {
         const full = assignWalletBasis(p.lots, p.acquisitions, { method: p.method, specificIds: p.specificIds });
         const alone = assignWalletBasis(only(p.lots), only(p.acquisitions), { method: p.method, specificIds: p.specificIds });
         expect(full.assignments.filter((a) => a.wallet === key)).toEqual(alone.assignments);
-        expect(full.shortfalls.filter((s) => s.wallet === key)).toEqual(alone.shortfalls);
+        const missing = (result: typeof full, lots: typeof p.lots) =>
+          result.shortfalls.filter((s) => s.wallet === key).map(({ lotIndex, ...row }) => ({ ...row, lot: lots[lotIndex] }));
+        expect(missing(full, p.lots)).toEqual(missing(alone, only(p.lots)));
       },
     });
   });
@@ -214,6 +216,7 @@ describe("Rev. Proc. 2024-28 per-wallet 1099-DA basis matcher", () => {
     expect(fifo.shortfalls).toEqual([
       {
         disposalId: "d1",
+        lotIndex: 0,
         rowId: "d1#lot-3",
         wallet: walletKey("Coinbase", "main"),
         assetKey: "BTC",

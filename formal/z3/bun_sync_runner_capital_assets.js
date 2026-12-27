@@ -200,7 +200,6 @@ function projectWalletBasis(c) {
     ...out,
     missingBasis: lots.map(isMissingBasisDisposal),
     lots: out.lots.map((lot) => project(lot, WALLET_LOT_KEYS)),
-    disposalIds: [...out.disposalIds],
   };
 }
 

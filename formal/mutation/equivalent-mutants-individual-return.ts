@@ -71,6 +71,8 @@ export const EQUIVALENT_MUTANTS_INDIVIDUAL_RETURN: Readonly<Record<string, Equiv
     mathEntry("the amount is read only on the itemized path, so the else value is never read"),
   ["src/tax/form-8615.ts|evaluateForm8615|: (ded.deductionCents ?? params.federal.standardDeductionCents);|ded.deductionCents ?? params.federal.standardDeductionCents->ded.deductionCents#1"]:
     mathEntry("calculateForm8615 falls back to the same childParams standard deduction when the value is undefined"),
+  ["src/tax/form-8615.ts|evaluateForm8615|Math.max(0, -(sources.scheduleFNetProfitCents ?? 0)),|0->1#2"]:
+    mathEntry("Math.max(0, -1) and Math.max(0, -0) are both 0, so a missing Schedule F still adds back no loss"),
   ["src/tax/form-8615.ts|evaluateForm8615|earlyWithdrawalPenaltyCents: adj.earlyWithdrawalPenaltyCents ?? 0,|adj.earlyWithdrawalPenaltyCents ?? 0->adj.earlyWithdrawalPenaltyCents#1"]:
     mathEntry("calculateForm8615 applies the same ?? 0 fallback"),
   ["src/tax/form-8615.ts|evaluateForm8615|rate28GainCents: ded.rate28GainCents ?? 0,|ded.rate28GainCents ?? 0->ded.rate28GainCents#1"]:

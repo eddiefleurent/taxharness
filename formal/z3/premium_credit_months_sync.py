@@ -17,12 +17,17 @@ def fpl_percent(income, family_size, year: int, region: str):
     return If(_max0(income) > 4 * line, IntVal(401), _max0(income) * 100 / line)
 
 
-def alternative_contribution(income, family_size, year: int, region: str, mode: str):
-    """One spouse's own monthly contribution before the marriage, and whether that spouse qualifies alone."""
-    percent = fpl_percent(income, family_size, year, region)
-    bps = _form_8962_applicable_bps_z3(year, percent)
-    annual = If(bps >= 0, _round_nonneg(_max0(income) * bps, FULL_SHARE_BPS, mode), IntVal(0))
-    return _round_nonneg(annual, 12, mode), And(bps >= 0, percent >= 100)
+def alternative_contribution(household_income, family_size, year: int, region: str, mode: str):
+    """One spouse's monthly contribution for the pre-marriage months: half of the couple's actual household income, that spouse's own family size."""
+    income = _round_nonneg(_max0(household_income), 2, mode)
+    bps = _form_8962_applicable_bps_z3(year, fpl_percent(income, family_size, year, region))
+    annual = If(bps >= 0, _round_nonneg(income * bps, FULL_SHARE_BPS, mode), IntVal(0))
+    return _round_nonneg(annual, 12, mode), bps >= 0
+
+
+def pre_marriage(number, marriage_month, *, full_months_only: bool = False):
+    """Reg. 1.36B-4(b)(2)(ii)(B): every full or partial unmarried month, so the month of the wedding counts."""
+    return number < marriage_month if full_months_only else number <= marriage_month
 
 
 def month_shares(month, share_bps, mode: str):
@@ -77,6 +82,12 @@ def prove_premium_credit_months():
         ))] if mode == "cents" else [*premiums, enrollment % 100 == 0, slcsp % 100 == 0, split_month_credit(*pair) > enrollment])
     doubled = split_month_credit(enrollment, slcsp, (one, BoolVal(True)), (two, BoolVal(True)), "cents", double_count=True)
     expect_counterexample("Form 8962 Part V rounding both halves up", [*premiums, doubled > enrollment])
+    number, wedding = Ints("pcNumber pcWedding")
+    calendar = [number >= 1, number <= 12, wedding >= 1, wedding <= 12]
+    prove("Form 8962 Part V covers the wedding month and always at least one month", [*calendar, Not(And(
+        Implies(number == wedding, pre_marriage(number, wedding)), Implies(number == 1, pre_marriage(number, wedding)), Implies(number > wedding, Not(pre_marriage(number, wedding))),
+    ))])
+    expect_counterexample("Form 8962 Part V dropping the partial month of the wedding", [*calendar, number == wedding, Not(pre_marriage(number, wedding, full_months_only=True))])
     share = Ints("pcShare")[0]
     allocated = month_shares((enrollment, slcsp, aptc), share, "cents")
     prove("Form 8962 Part IV share never exceeds the policy", [*premiums, *held, share >= 0, share <= FULL_SHARE_BPS, Or(allocated[0] > enrollment, allocated[2] > aptc)])
@@ -90,17 +101,17 @@ def _policy_months(case, mode):
     return months, any(number in shares for number in range(1, len(months) + 1))
 
 
-def _year_of_marriage(case, months, standard, joint):
+def _year_of_marriage(case, months, standard, joint, household_income):
     marriage = case.get("marriage")
     if not marriage or not joint:
         return None
     mode = case["mode"]
     spouses = [
-        alternative_contribution(_line_signed(IntVal(income), mode), IntVal(size), case["year"], case["region"], mode)
-        for income, size in (marriage["taxpayer"], marriage["spouse"])
+        alternative_contribution(household_income, IntVal(size), case["year"], case["region"], mode)
+        for size in (marriage["taxpayer"], marriage["spouse"])
     ]
     return [
-        split_month_credit(enrollment, slcsp, *spouses, mode) if number < marriage["month"] else standard[number - 1]
+        split_month_credit(enrollment, slcsp, *spouses, mode) if pre_marriage(number, marriage["month"]) else standard[number - 1]
         for number, (enrollment, slcsp, _) in enumerate(months, 1)
     ]
 
@@ -124,7 +135,7 @@ def premium_credit_expected(case: dict) -> dict:
     if given:
         months, shared = _policy_months(case, mode)
         credits = [_form_8962_period_ptc_z3(month[0], month[1], contribution, eligible) for month in months]
-        alternative = _year_of_marriage(case, months, credits, status == "mfj")
+        alternative = _year_of_marriage(case, months, credits, status == "mfj", base["householdIncomeCents"])
         total, aptc = Sum(credits), Sum([month[2] for month in months])
         used = BoolVal(False)
         if alternative is not None:

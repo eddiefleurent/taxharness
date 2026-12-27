@@ -8,8 +8,7 @@ function month([enrollmentPremiumsCents, slcspCents, aptcCents]) {
 
 function marriageYear({ month: marriageMonth, taxpayer, spouse }) {
   return {
-    marriageMonth, taxpayerPreMarriageMagiCents: taxpayer[0], taxpayerPreMarriageFamilySize: taxpayer[1],
-    spousePreMarriageMagiCents: spouse[0], spousePreMarriageFamilySize: spouse[1],
+    marriageMonth, taxpayerPreMarriageFamilySize: taxpayer, spousePreMarriageFamilySize: spouse,
   };
 }
 
