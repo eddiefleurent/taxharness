@@ -51,7 +51,3 @@ export function ctPriorYearAmtCreditWarnings(input: TaxReturnInput): EngineWarni
 export function ctMuniAmtOverlap(input: TaxReturnInput, federalPabCents: number, math: LineMath): number {
   return stateMuniAmtOverlapCents(input, "CT", federalPabCents, math);
 }
-
-export function ctRefundAlreadyOutsideAmtiCents(input: TaxReturnInput, refundCents: number, math: LineMath): number {
-  return Math.min(refundCents, Math.max(0, math.line(input.amtPreferences?.taxRefundAdjustmentCents ?? 0)));
-}

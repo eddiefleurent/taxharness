@@ -367,6 +367,7 @@ export function assembleFederalStateContext(values: {
         isoBargainElementCents: values.form6251.isoBargainElementCents,
         privateActivityBondInterestCents: values.form6251.privateActivityBondInterestCents,
         otherAmtPreferencesCents: values.form6251.otherAmtPreferencesCents ?? 0,
+        taxRefundCents: values.form6251.taxRefundCents ?? 0,
       },
     }),
     ...(values.form8958 && { form8958: values.form8958 }),

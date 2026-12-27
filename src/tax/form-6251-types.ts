@@ -5,6 +5,7 @@ export interface Form6251Inputs {
   privateActivityBondInterestCents?: number;
   qsbsAmtPreferenceCents?: number;
   otherAmtPreferencesCents?: number;
+  taxRefundCents?: number;
   independentProducerExcessIdcCents?: number;
   unrecapturedSection1250GainCents?: number;
   rate28GainCents?: number;
@@ -45,6 +46,7 @@ export interface Form6251Result {
   privateActivityBondInterestCents: number;
   qsbsAmtPreferenceCents?: number;
   otherAmtPreferencesCents?: number;
+  taxRefundCents?: number;
   independentProducerIdcAmtPreferenceCents?: number;
   deductionAddBackCents: number;
   seniorDeductionAddBackCents: number;

@@ -39,6 +39,7 @@ interface StateFederalForm6251Context {
   isoBargainElementCents: number;
   privateActivityBondInterestCents: number;
   otherAmtPreferencesCents: number;
+  taxRefundCents: number;
 }
 
 export interface StateFederalScheduleAContext {

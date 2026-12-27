@@ -15,7 +15,7 @@ import { stateMuniInterestSummary } from "../muni-interest.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import type { StateFederalContext, StateModule } from "../types.js";
 import { computeCoAdditions } from "./co-additions.js";
-import { coMuniAmtOverlap, coRefundAlreadyOutsideAmtiCents, evaluateCoAmt } from "./co-amt.js";
+import { coMuniAmtOverlap, evaluateCoAmt } from "./co-amt.js";
 import {
   coChildCounts,
   coChildCredits2025Cents,
@@ -191,7 +191,7 @@ export const CO_STATE_MODULE: StateModule<"CO"> = {
     const coAmt = evaluateCoAmt(
       federal,
       coAmtAdditionsCents,
-      sumSafeCents([totalSubtractionCents, -coRefundAlreadyOutsideAmtiCents(input, refundSubtractionCents, math)]),
+      sumSafeCents([totalSubtractionCents, -Math.min(refundSubtractionCents, federal.form6251?.taxRefundCents ?? 0)]),
       grossTaxCents,
       math,
     );

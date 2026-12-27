@@ -45,13 +45,15 @@ export function exclusionItemInputs(amtInputs: Form6251Inputs, deferralCents: nu
 }
 
 export function evaluateAmtWithExclusionItems(
-  amtInputs: Form6251Inputs,
+  returnFacts: Form6251Inputs,
   input: Pick<TaxReturnInput, "amtPreferences">,
   params: ReturnTaxParams,
   roundingMode: RoundingMode,
   math: LineMath,
   oilGasIdcAmtPreferenceCents = 0,
 ): { tentativeAmt: Form6251Result | undefined; exclusionTentativeMinimumTaxCents: number } {
+  const enteredRefundCents = input.amtPreferences?.taxRefundAdjustmentCents ?? 0;
+  const amtInputs = { ...returnFacts, taxRefundCents: Math.max(enteredRefundCents, returnFacts.taxRefundCents ?? 0) };
   const tentativeAmt = calculateTentativeForm6251(amtInputs, params, roundingMode, math);
   const exclusion =
     tentativeAmt &&

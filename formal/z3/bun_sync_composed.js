@@ -56,6 +56,29 @@ const terrSalt = calculateReturn({
 if (terrSalt.federal.scheduleA?.saltMagiCents !== 55_000_000 || terrSalt.federal.scheduleA?.saltLimitCents !== 2_500_000) {
   throw new Error(`Composed territory SALT parity failed: ${JSON.stringify(terrSalt.federal.scheduleA)}`);
 }
+const amtRefund = calculateReturn({
+  taxYear: 2025,
+  filingStatus: "mfj",
+  state: "none",
+  roundingMode: "cents",
+  isoBargainElementCents: 15_000_000,
+  w2s: [{ id: "w", employer: "Synthetic", owner: "primary", box1WagesCents: 25_000_000, box2FedWithheldCents: 0 }],
+  form1099Gs: [{ id: "g", box2StateLocalRefundCents: 400_000 }],
+  priorYearStateRefundWorksheet: {
+    itemizedDeductions: true,
+    saltPaidCents: 900_000,
+    itemizedExcessOverStandardCents: 900_000,
+    saltCapCents: 1_000_000,
+  },
+  scheduleA: { stateAndLocalTaxesCents: 500_000, mortgageInterestCents: 4_000_000 },
+});
+if (
+  amtRefund.federal.agiCents !== 25_400_000 ||
+  amtRefund.federal.form6251?.amtiCents !== 36_000_000 ||
+  amtRefund.federal.form6251?.tentativeMinimumTaxCents !== 5_798_000
+) {
+  throw new Error(`Composed Form 6251 line 2b refund handoff failed: ${JSON.stringify(amtRefund.federal.form6251)}`);
+}
 const dcChildless = (earnedIncomeCredit) =>
   calculateReturn({
     taxYear: 2025,

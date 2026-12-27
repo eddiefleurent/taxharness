@@ -201,9 +201,8 @@ def bond_interest_row(given):
 
 def preference_total(case, *, deferral_only=False):
     keys = DEFERRAL_KEYS if deferral_only else (*DEFERRAL_KEYS, "depletionPreferenceCents")
-    refund, = rounded(case.get("prefs"), ("taxRefundAdjustmentCents",), case["mode"])
     oil_gas = _line_signed(IntVal(case.get("oilGas", 0)), case["mode"])
-    return Sum(rounded(case.get("prefs"), keys, case["mode"])) + oil_gas - (0 if deferral_only else refund)
+    return Sum(rounded(case.get("prefs"), keys, case["mode"])) + oil_gas
 
 
 def law(case):
@@ -273,11 +272,12 @@ def tentative(given, case, *, other=None):
     mode, itemized = case["mode"], given["deductionUsed"] == "itemized"
     exemption, phaseout, rate28_start, percent = AMT_PARAMS[(case["year"], case["status"])]
     other = _line_signed(IntVal(given.get("otherAmtPreferencesCents", 0)), mode) if other is None else other
+    refund = _line_nonneg(IntVal(given.get("taxRefundCents", 0)), mode)
     taxes = given["saltCappedCents"] + given.get("otherTaxesCents", 0) - given.get("section68ReductionCents", 0)
     add_back = IntVal(taxes if itemized else given["deductionCents"])
     kiddie = _line_nonneg(IntVal(max(0, given.get("childEarnedIncomeCents", 0))), mode) + KIDDIE_AMT_ADDON[case["year"]] if given.get("kiddieTaxApplies") else None
     facts = form_6251_model(
-        IntVal(given["isoBargainElementCents"]), IntVal(given["priorYearAmtCreditCents"]), IntVal(given["taxableIncomeBeforeFloorCents"]) + other,
+        IntVal(given["isoBargainElementCents"]), IntVal(given["priorYearAmtCreditCents"]), IntVal(given["taxableIncomeBeforeFloorCents"]) + other - refund,
         IntVal(0), IntVal(0), add_back, IntVal(exemption), IntVal(phaseout), IntVal(rate28_start), percent, law(case)[:2], IntVal(0), IntVal(0), IntVal(0), mode,
         senior=IntVal(given.get("seniorDeductionCents", 0)), pab=IntVal(given.get("privateActivityBondInterestCents", 0)),
         married_separate=case["status"] == "mfs", kiddie_cap=kiddie,
@@ -295,7 +295,7 @@ def tentative(given, case, *, other=None):
     seventh = line_7(facts["amtTaxableExcessCents"], IntVal(given["taxableIncomeCents"]), entered_gain(given), stack, law(case), mode)
     tax = IntVal(concrete_values({"v": seventh["tax"]})["v"])
     named = given.get("amtForm1116Baskets") or {}
-    out = {**facts, "otherAmtPreferencesCents": other, "tentativeMinimumTaxBeforeFtcCents": tax}
+    out = {**facts, "otherAmtPreferencesCents": other, "taxRefundCents": refund, "tentativeMinimumTaxBeforeFtcCents": tax}
     if any(named.get(name) for name in BASKETS):
         left = _max0(IntVal(given["deductionCents"]) - add_back - given.get("amtLine3aExcludedDeductionsCents", 0)) if itemized else IntVal(0)
         allowed, over = credit_baskets(basket_credits(given, facts, tax, left, mode), tax, mode)
@@ -315,7 +315,7 @@ def tentative_expected(case):
         return None
     baskets, stack = result.pop("baskets", None), result.pop("stack")
     v = concrete_values({**result, "stack": stack})
-    optional = {"form2555StackingCents": v.pop("stack"), "otherAmtPreferencesCents": v.pop("otherAmtPreferencesCents")}
+    optional = {"form2555StackingCents": v.pop("stack"), "otherAmtPreferencesCents": v.pop("otherAmtPreferencesCents"), "taxRefundCents": v.pop("taxRefundCents")}
     return {
         **v, **{key: cents for key, cents in optional.items() if cents != 0}, **shown_gain(case["input"]),
         "netCapitalGainCents": case["input"]["netCapitalGainCents"], "priorYearAmtCreditUsedCents": 0,
@@ -325,7 +325,8 @@ def tentative_expected(case):
 
 
 def exclusion_expected(case):
-    given = case["input"]
+    entered = (case.get("prefs") or {}).get("taxRefundAdjustmentCents", 0)
+    given = {**case["input"], "taxRefundCents": max(entered, case["input"].get("taxRefundCents", 0))}
     full = tentative(given, case)
     if full is None:
         return {"tentative": None, "exclusion": 0}
