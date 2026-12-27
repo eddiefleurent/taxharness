@@ -47,7 +47,7 @@ export const OSTC_RULES: Partial<Record<FilingStateCode, OstcRule>> = {
   HI: STATE_AGI_4DP,
   IA: STATE_AGI_4DP,
   ID: STATE_AGI_4DP,
-  IL: STATE_AGI_4DP,
+  IL: STATE_AGI_3DP,
   IN: { denominator: "taxable_income", capMethod: "flat", flatRatesByYear: IN_FLAT_RATES },
   KS: STATE_AGI_4DP,
   KY: STATE_AGI_4DP,

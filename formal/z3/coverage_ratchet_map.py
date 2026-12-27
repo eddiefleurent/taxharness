@@ -148,6 +148,7 @@ ANCHORED_FILE_VERIFICATION: dict[str, tuple[str, str]] = {
     "src/tax/states/muni-interest.ts": ("state_muni_interest", "bun_sync_state_muni_interest.js"),
     "src/tax/states/ostc-drafts.ts": ("state_ostc", "bun_sync_state_ostc.js"),
     "src/tax/states/other-state-tax-credit.ts": ("state_ostc", "bun_sync_state_ostc.js"),
+    "src/tax/states/own-state-refund.ts": ("state_own_refund", "bun_sync_state_own_refund.js"),
     "src/tax/states/part-year-methods.ts": ("state_part_year_methods", "bun_sync_state_part_year_methods.js"),
     "src/tax/states/ptet-out-of-state.ts": ("state_ptet", "bun_sync_state_ptet.js"),
     "src/tax/states/ptet-settlement.ts": ("state_ptet", "bun_sync_state_ptet.js"),

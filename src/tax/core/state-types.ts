@@ -63,6 +63,11 @@ export interface StateFederalScheduleAContext {
   otherItemizedCents: number;
 }
 
+export interface FarmProfit {
+  owner: "primary" | "spouse";
+  line34NetFarmProfitCents: number;
+}
+
 export interface StateFederalContext {
   primaryAge?: number;
   spouseAge?: number;
@@ -104,6 +109,8 @@ export interface StateFederalContext {
   primaryCapitalGainLossCents?: number;
   spouseCapitalGainLossCents?: number;
   unemploymentCompensationCents?: number;
+  taxableStateTaxRefundCents?: number;
+  farmProfit?: FarmProfit;
   gamblingWinningsCents?: number;
   hsaDeductionCents?: number;
   primaryHsaDeductionCents?: number;

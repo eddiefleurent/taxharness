@@ -241,3 +241,14 @@ STATE_ITEMIZED_DEDUCTIONS_ANCHORS: dict[str, list[str]] = {
         "sumSafeCents([medicalCents, mortgageAndPropertyCents, investmentInterestCents, otherTaxesCents, saltCents, charityCents, gamblingCents, otherCents])",
     ],
 }
+STATE_OWN_REFUND_ANCHORS: dict[str, list[str]] = {
+    "src/tax/states/own-state-refund.ts": [
+        "const taxableCents = math.line(federal.taxableStateTaxRefundCents ?? 0);",
+        "if (taxableCents <= 0) return 0;",
+        "const singleState = (input.partYearStates?.length ?? 0) <= 1;",
+        "return payerState ? payerState === code : singleState;",
+        "const totalCents = sumSafeCents(input.form1099Gs.map(refundOf));",
+        "const ownCents = sumSafeCents(input.form1099Gs.filter((form) => isOwn(form.state)).map(refundOf));",
+        "return totalCents > 0 ? math.applyRationalRate(taxableCents, BigInt(ownCents), BigInt(totalCents)) : 0;",
+    ],
+}

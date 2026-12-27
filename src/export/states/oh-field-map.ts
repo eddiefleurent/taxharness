@@ -1,8 +1,8 @@
+import { makeLineMath } from "../../tax/core/line-math.js";
 import { mulRateHalfUp, sumSafeCents } from "../../tax/core/money.js";
 import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas.js";
-import { scheduleCProfitForOwner } from "../../tax/core/self-employment.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import type { StateReturnResult } from "../../tax/states/client.js";
+import { ohBusinessIncomeCents, type StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
 import { parseExportInput } from "../parse-export-input.js";
 import { ohIt1040Checkboxes } from "./state-checkbox-maps.js";
@@ -55,11 +55,9 @@ export const OH_IT1040_FIELDS = {
 const line = (s: StateReturnResult, n: string): number => stateLineCents(s, n) ?? 0;
 const w = wholeDollarDigits;
 
-export function ohBusinessSplitCents(input: TaxReturnInputDraft, fullTaxableCents: number) {
-  const joint = input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse !== true;
+export function ohBusinessSplitCents(input: TaxReturnInputDraft, r: TaxCalculationResult, fullTaxableCents: number) {
   const parsed = parseExportInput(input);
-  const profit = (owner: "primary" | "spouse") => scheduleCProfitForOwner(parsed, owner, joint);
-  const totalBusinessIncomeCents = Math.max(0, sumSafeCents([profit("primary"), profit("spouse")]));
+  const totalBusinessIncomeCents = ohBusinessIncomeCents(parsed, r.federal.scheduleF, makeLineMath(parsed.roundingMode));
   const capCents = input.filingStatus === "mfs" ? 12_500_000 : 25_000_000;
   const businessDeductionCents = Math.min(totalBusinessIncomeCents, capCents);
   const taxableBusinessCents = Math.min(Math.max(0, fullTaxableCents), Math.max(0, totalBusinessIncomeCents - businessDeductionCents));
@@ -87,10 +85,12 @@ export function mapOhIt1040Fields(
   const ptetAppliedCents = ptetCreditAppliedCentsOf(s);
   const ptetTotalCents = ptetCreditTotalCentsOf(s);
   const prePtetTaxCents = sumSafeCents([s.totalTaxCents, ptetAppliedCents]);
-  const taxBeforeCreditsCents = sumSafeCents([prePtetTaxCents, ostcCents]);
+  const otherCreditsCents = line(s, "9");
+  const taxBeforeCreditsCents = sumSafeCents([prePtetTaxCents, ostcCents, otherCreditsCents]);
+  const nonrefundableCents = sumSafeCents([ostcCents, otherCreditsCents]);
   const ohioAgiCents = sumSafeCents([s.taxableIncomeCents, exemptionCents]);
   const totalPaymentsCents = sumSafeCents([s.withholdingCents, s.estimatedPaymentsCents, s.refundableCreditsCents ?? 0, ptetAppliedCents]);
-  const biz = ohBusinessSplitCents(input, s.taxableIncomeCents);
+  const biz = ohBusinessSplitCents(input, r, s.taxableIncomeCents);
   const businessTaxCents = Math.min(biz.businessTaxCents, Math.max(0, taxBeforeCreditsCents));
   const mapped = mapStandard(
     s,
@@ -122,15 +122,11 @@ export function mapOhIt1040Fields(
       [F.nonbusinessTax, w(Math.max(0, sumSafeCents([taxBeforeCreditsCents, -businessTaxCents])))],
       [F.businessTax, w(businessTaxCents)],
       [F.taxBeforeCredits, w(taxBeforeCreditsCents)],
-      [F.creditsLine9, w(ostcCents)],
+      [F.creditsLine9, w(nonrefundableCents)],
       [F.taxAfterCredits, w(prePtetTaxCents)],
       [F.totalTax, w(prePtetTaxCents)],
-      ...(ostcCents > 0
-        ? ([
-            [F.schedCResidentCredit, w(ostcCents)],
-            [F.schedCTotalNonrefCredits, w(ostcCents)],
-          ] as const)
-        : []),
+      ...(ostcCents > 0 ? ([[F.schedCResidentCredit, w(ostcCents)]] as const) : []),
+      ...(nonrefundableCents > 0 ? ([[F.schedCTotalNonrefCredits, w(nonrefundableCents)]] as const) : []),
       ...(ptetTotalCents > 0
         ? ([
             [F.refundableCredits, w(ptetTotalCents)],
@@ -146,6 +142,11 @@ export function mapOhIt1040Fields(
   if (biz.totalBusinessIncomeCents > 0) {
     mapped.warnings.push(
       "OH_SCHEDULE_IT_BUS_REQUIRED: Ohio business income is reported on IT 1040 Lines 6 and 8b of this PDF export, but Schedule IT BUS (business income detail and apportionment, including each business's federal income and Ohio apportioned income) must still be completed and attached before filing.",
+    );
+  }
+  if (otherCreditsCents > 0) {
+    mapped.warnings.push(
+      `OH_NONREFUNDABLE_CREDITS_DETAIL: Ohio nonrefundable credits of $${w(otherCreditsCents)} are included in IT 1040 Line 9 and Ohio Schedule of Credits Line 39 of this PDF export; enter each credit on its own Schedule of Credits line before filing.`,
     );
   }
   if (ostcCents > 0) {

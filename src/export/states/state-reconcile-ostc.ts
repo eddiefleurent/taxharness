@@ -5,6 +5,7 @@ import type { StateReturnResult } from "../../tax/states/client.js";
 import { AL_FORM40_FIELDS, HI_N11_FIELDS } from "./al-hi-field-maps.js";
 import { MD_502_FIELDS, md502SubtractionLines } from "./co-az-md-in-field-maps.js";
 import { DC_D40_FIELDS, ID_40_FIELDS } from "./id-dc-mt-field-maps.js";
+import { PA_40_FIELDS, paTotalTaxableCentsOf } from "./il-pa-oh-ga-mi-field-maps.js";
 import { KS_K40_FIELDS } from "./ks-k40-fields.js";
 import { NJ_1040_DIGIT_BOXES } from "./nj-1040-digit-boxes.js";
 import { OH_IT1040_FIELDS } from "./oh-field-map.js";
@@ -168,13 +169,23 @@ export const KS_K40_OSTC_FIELDS: readonly StateFieldReconcileCheck[] = [
   { field: KS_K40_FIELDS.otherStateCredit, expectedCents: (_i, s) => otherStateCreditCentsOf(s) },
 ];
 
+export const PA_40_OSTC_FIELDS: readonly StateFieldReconcileCheck[] = [
+  { field: PA_40_FIELDS.totalTaxable, expectedCents: (_i, s) => paTotalTaxableCentsOf(s) },
+  { field: PA_40_FIELDS.taxLiability, expectedCents: (_i, s) => sumSafeCents([s.totalTaxCents, otherStateCreditCentsOf(s)]) },
+  { field: PA_40_FIELDS.totalPayments, expectedCents: (_i, s) => sumSafeCents([statePaymentsTotal(s), otherStateCreditCentsOf(s)]) },
+  { field: PA_40_FIELDS.residentCredit, expectedCents: (_i, s) => otherStateCreditCentsOf(s) },
+];
+
+const ohNonrefundableCreditsCents = (s: StateReturnResult): number =>
+  sumSafeCents([otherStateCreditCentsOf(s), stateLineCents(s, "9") ?? 0]);
+
 export const OH_IT1040_OSTC_FIELDS: readonly StateFieldReconcileCheck[] = [
   {
     field: OH_IT1040_FIELDS.taxBeforeCredits,
     expectedCents: (_i, s, _r, res) =>
-      isPyOrNr(res) ? undefined : sumSafeCents([s.totalTaxCents, ptetCreditAppliedCentsOf(s), otherStateCreditCentsOf(s)]),
+      isPyOrNr(res) ? undefined : sumSafeCents([s.totalTaxCents, ptetCreditAppliedCentsOf(s), ohNonrefundableCreditsCents(s)]),
   },
-  { field: OH_IT1040_FIELDS.creditsLine9, expectedCents: (_i, s, _r, res) => (isPyOrNr(res) ? undefined : otherStateCreditCentsOf(s)) },
+  { field: OH_IT1040_FIELDS.creditsLine9, expectedCents: (_i, s, _r, res) => (isPyOrNr(res) ? undefined : ohNonrefundableCreditsCents(s)) },
   { field: OH_IT1040_FIELDS.taxAfterCredits, expectedCents: (_i, s) => sumSafeCents([s.totalTaxCents, ptetCreditAppliedCentsOf(s)]) },
   {
     field: OH_IT1040_FIELDS.schedCResidentCredit,
@@ -182,7 +193,7 @@ export const OH_IT1040_OSTC_FIELDS: readonly StateFieldReconcileCheck[] = [
   },
   {
     field: OH_IT1040_FIELDS.schedCTotalNonrefCredits,
-    expectedCents: (_i, s, _r, res) => (isPyOrNr(res) ? undefined : otherStateCreditCentsOf(s)),
+    expectedCents: (_i, s, _r, res) => (isPyOrNr(res) ? undefined : ohNonrefundableCreditsCents(s)),
   },
 ];
 

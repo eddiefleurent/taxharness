@@ -87,7 +87,7 @@ describe("IL/MI/CT refundable EITC residency rules (2025 audit P1-4/P1-5/P1-6)",
     });
   });
 
-  it("P1-5 MI part-year resident keeps the full unapportioned EITC (MI-1040 line 28b) while nonresident gets 0 (MCL 206.272)", () => {
+  it("P1-5 MI part-year residents and nonresidents with taxable Michigan income get the full unapportioned EITC (MI-1040 line 28b)", () => {
     const partYear = calculateReturn({
       ...eicReturn("MI"),
       partYearStates: [{ state: "MI", residency: "part_year", apportionmentRatio: 0.5 }],
@@ -108,11 +108,11 @@ describe("IL/MI/CT refundable EITC residency rules (2025 audit P1-4/P1-5/P1-6)",
     expect(nonresident.invariants).toEqual([]);
     const nrRow = nonresident.stateReturns?.[0];
     if (!nrRow) throw new Error("Missing MI nonresident state return");
-    expect(nrRow.lines.find((l) => l.line === "28b")).toBeUndefined();
+    expect(nrRow.lines.find((l) => l.line === "28b")?.amountCents).toBe(122_700);
     expect(nrRow.totalTaxCents).toBe(900);
-    expect(nrRow.refundableCreditsCents ?? 0).toBe(0);
-    expect(nrRow.refundCents).toBe(0);
-    expect(nrRow.amountOwedCents).toBe(900);
+    expect(nrRow.refundableCreditsCents).toBe(122_700);
+    expect(nrRow.refundCents).toBe(121_800);
+    expect(nrRow.amountOwedCents).toBe(0);
   });
 
   it("P1-5 guard: MI nonresident with zero MI-source income receives no MI EITC refund", () => {
@@ -172,9 +172,9 @@ describe("IL/MI/CT refundable EITC residency rules (2025 audit P1-4/P1-5/P1-6)",
     });
   });
 
-  it("property: MI line 28b EITC is unapportioned for part-year residents and zero for nonresidents (MCL 206.272)", () => {
+  it("property: MI line 28b EITC is unapportioned for part-year residents and for nonresidents with taxable Michigan income", () => {
     runProperty({
-      name: "MI_EITC_UNAPPORTIONED_ON_PY_ZERO_ON_NR",
+      name: "MI_EITC_UNAPPORTIONED_ON_PY_AND_TAXABLE_NR",
       runs: 24,
       baseSeed: 0x4d49_5005,
       generate: (rng) => ({ residency: rng.pick(["part_year", "nonresident"] as const), ratio: rng.pick([0.25, 0.5, 0.75] as const) }),
@@ -183,13 +183,13 @@ describe("IL/MI/CT refundable EITC residency rules (2025 audit P1-4/P1-5/P1-6)",
           calculateReturn({ ...eicReturn("MI"), partYearStates: [{ state: "MI", residency, apportionmentRatio: r }] }).stateReturns![0]!;
         const row = at(ratio);
         const line28b = row.lines.find((l) => l.line === "28b")?.amountCents ?? 0;
-        if (residency === "part_year") {
+        if (residency === "part_year" || row.taxableIncomeCents > 0) {
           expect(line28b).toBe(122_700);
           expect(row.refundCents).toBeGreaterThan(0);
           if (ratio === 0.5) {
             expect(at(0.25).refundCents).toBeGreaterThan(row.refundCents);
             expect(at(0.75).refundCents).toBeLessThan(row.refundCents);
-            expect(at(0.25).lines.find((l) => l.line === "28b")?.amountCents).toBe(line28b);
+            if (residency === "part_year") expect(at(0.25).lines.find((l) => l.line === "28b")?.amountCents).toBe(line28b);
             expect(at(0.75).lines.find((l) => l.line === "28b")?.amountCents).toBe(line28b);
           }
         } else {

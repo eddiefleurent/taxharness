@@ -332,16 +332,18 @@ describe("10 ratio-of-tax states use state-modified AGI denominators", () => {
 });
 
 describe("residency credit gates for MI, NJ, and PA", () => {
-  it("MI: gates EITC to 0 for nonresidents while preserving part-year EITC (MCL 206.272)", () => {
+  it("MI: allows the full EITC to part-year residents and to nonresidents with taxable Michigan income only", () => {
     const base = eitcCdccReturn("MI", 2025, d(24_000));
     const py = rowOf({ ...base, partYearStates: [{ state: "MI", residency: "part_year", apportionmentRatio: 0.5 }] }, "MI").row;
     const nr = rowOf({ ...base, partYearStates: [{ state: "MI", residency: "nonresident", apportionmentRatio: 0.5 }] }, "MI").row;
 
     expect(py.lines.find((l) => l.line === "28b")?.amountCents).toBeGreaterThan(0);
     expect(py.refundableCreditsCents ?? 0).toBeGreaterThan(0);
-    expect(nr.lines.find((l) => l.line === "28b")).toBeUndefined();
-    expect(nr.refundableCreditsCents ?? 0).toBe(0);
-    expect(nr.refundCents).toBe(0);
+    expect(nr.taxableIncomeCents).toBeGreaterThan(0);
+    expect(nr.lines.find((l) => l.line === "28b")?.amountCents).toBe(py.lines.find((l) => l.line === "28b")?.amountCents);
+    const noSource = rowOf({ ...base, partYearStates: [{ state: "MI", residency: "nonresident", stateSourceIncomeCents: 0 }] }, "MI").row;
+    expect(noSource.lines.find((l) => l.line === "28b")).toBeUndefined();
+    expect(noSource.refundableCreditsCents ?? 0).toBe(0);
   });
 
   it("NJ: gates CDCC to 0 on Form NJ-1040NR while preserving part-year CDCC (N.J.S.A. 54A:4-18)", () => {
@@ -368,7 +370,7 @@ describe("residency credit gates for MI, NJ, and PA", () => {
     expect(nr.refundableCreditsCents ?? 0).toBe(0);
   });
 
-  it("PA: applies CDCC and 2025+ WPTC for part-year residents on PA-40 (Schedule NRH) and excludes nonresidents", () => {
+  it("PA: applies CDCC to part-year residents only and 2025+ WPTC to every filer with Pennsylvania taxable income", () => {
     const base2025 = eitcCdccReturn("PA", 2025, d(24_000));
     const fullYear2025 = calculateReturn(base2025);
     const fedEicCents = fullYear2025.federal.earnedIncomeCreditCents ?? 0;
@@ -386,9 +388,7 @@ describe("residency credit gates for MI, NJ, and PA", () => {
 
     expect(nr2025.formName).toBe("PA-40 (Schedule NRH)");
     expect(nr2025.lines.find((l) => l.line === "DC")).toBeUndefined();
-    expect(nr2025.lines.find((l) => l.line === "WPTC")).toBeUndefined();
-    expect(nr2025.refundableCreditsCents ?? 0).toBe(0);
-    expect(nr2025.totalTaxCents).toBeGreaterThan(0);
+    expect(nr2025.lines.find((l) => l.line === "WPTC")?.amountCents).toBe(roundHalfUpCents(fedEicCents * 0.1));
 
     const base2024 = eitcCdccReturn("PA", 2024, d(24_000));
     const py2024 = rowOf({ ...base2024, partYearStates: [{ state: "PA", residency: "part_year", apportionmentRatio: 0.5 }] }, "PA").row;

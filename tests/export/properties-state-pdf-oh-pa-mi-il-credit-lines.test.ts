@@ -1,0 +1,113 @@
+import { describe, expect, it } from "vitest";
+import { IL_1040_FIELDS, MI_1040_FIELDS, OH_IT1040_FIELDS, PA_40_FIELDS } from "../../src/export/states/il-pa-oh-ga-mi-field-maps.js";
+import { planStatePdfExports, reconcileStateReadback } from "../../src/export/states/state-acroform-registry.js";
+import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
+import { calculateReturn } from "../../src/tax/engine.js";
+import { runProperty } from "../helpers/property-harness.js";
+
+type State = "IL" | "PA" | "OH" | "MI";
+
+const wage = (state: State, dollars: number, owner: "primary" | "spouse" = "primary") => ({
+  id: `w-${owner}`,
+  owner,
+  employer: "Synthetic Employer",
+  state,
+  box1WagesCents: dollars * 100,
+  box2FedWithheldCents: 0,
+});
+
+function exportState(state: State, extra: Partial<TaxReturnInputDraft>) {
+  const draft = TaxReturnInputSchema.parse({ taxYear: 2025, filingStatus: "single", roundingMode: "wholeDollar", state, ...extra });
+  const result = calculateReturn(draft);
+  expect(result.invariants).toEqual([]);
+  const plan = planStatePdfExports(draft, result).find((entry) => entry.code === state);
+  const spec = plan?.specs[0];
+  if (!plan || !spec) throw new Error(`Missing PDF spec for ${state}`);
+  const mapped = spec.mapFields(draft, result.state, result, plan.residency);
+  reconcileStateReadback(spec, mapped, draft, result.state, result, plan.residency);
+  return { result, text: mapped.text, checkboxes: mapped.checkboxes, warnings: mapped.warnings };
+}
+
+const dollars = (text: Record<string, string>, field: string): number => Number(text[field] ?? "0");
+const ohioNonbusinessTax2025 = (taxable: number): number =>
+  taxable <= 26_050 ? 0 : taxable <= 100_000 ? 342 + (taxable - 26_050) * 0.0275 : 2_394.32 + (taxable - 100_000) * 0.03125;
+
+describe("Ohio IT 1040 lines 6 through 10", () => {
+  it("property: Lines 8a, 8b, and 9 show tax before credits, business tax, and nonrefundable credits separately", () => {
+    runProperty({
+      name: "OH_IT1040_GROSS_TAX_AND_CREDITS",
+      runs: 40,
+      baseSeed: 0x4f48_0701,
+      generate: (rng) => ({
+        primary: rng.int(30_000, 120_000),
+        spouse: rng.int(1_000, 90_000),
+        scheduleE: rng.pick([0, 60_000, 320_000]),
+        farm: rng.pick([0, 40_000]),
+      }),
+      check: ({ primary, spouse, scheduleE, farm }) => {
+        const { text, warnings } = exportState("OH", {
+          filingStatus: "mfj",
+          w2s: [wage("OH", primary), wage("OH", spouse, "spouse")],
+          ...(scheduleE > 0
+            ? {
+                k1s: [{ id: "k", entityType: "S" as const, entityName: "Synthetic S", nonpassiveIncomeCents: scheduleE * 100 }],
+                ohioScheduleEBusinessCents: scheduleE * 100,
+              }
+            : {}),
+          ...(farm > 0 ? { scheduleF: { raisedProductsSalesCents: farm * 100 } } : {}),
+        });
+        const excess = Math.max(0, scheduleE + farm - 250_000);
+        const taxable = dollars(text, OH_IT1040_FIELDS.taxableIncome);
+        expect(dollars(text, OH_IT1040_FIELDS.businessIncome)).toBe(Math.min(excess, taxable));
+        expect(dollars(text, OH_IT1040_FIELDS.businessTax)).toBe(Math.round(Math.min(excess, taxable) * 0.03));
+        const nonbusiness = dollars(text, OH_IT1040_FIELDS.nonbusinessIncome);
+        expect(Math.abs(dollars(text, OH_IT1040_FIELDS.nonbusinessTax) - ohioNonbusinessTax2025(nonbusiness))).toBeLessThanOrEqual(1);
+        expect(dollars(text, OH_IT1040_FIELDS.creditsLine9)).toBeGreaterThan(0);
+        expect(dollars(text, OH_IT1040_FIELDS.schedCTotalNonrefCredits)).toBe(dollars(text, OH_IT1040_FIELDS.creditsLine9));
+        expect(dollars(text, OH_IT1040_FIELDS.taxBeforeCredits) - dollars(text, OH_IT1040_FIELDS.creditsLine9)).toBe(
+          dollars(text, OH_IT1040_FIELDS.taxAfterCredits),
+        );
+        expect(warnings.some((warning) => warning.startsWith("OH_NONREFUNDABLE_CREDITS_DETAIL:"))).toBe(true);
+        expect(warnings.some((warning) => warning.startsWith("OH_SCHEDULE_IT_BUS_REQUIRED:"))).toBe(scheduleE + farm > 0);
+      },
+    });
+  });
+});
+
+describe("Pennsylvania, Michigan, and Illinois exemption and deduction lines", () => {
+  it("PA-40 Line 9 stays before deductions and Line 11 is after them", () => {
+    const { text, warnings } = exportState("PA", { w2s: [wage("PA", 60_000)], studentLoanInterest: { interestPaidCents: 250_000 } });
+    expect(text[PA_40_FIELDS.totalTaxable]).toBe("60000");
+    expect(text[PA_40_FIELDS.adjustedTaxable]).toBe("57500");
+    expect(text[PA_40_FIELDS.taxLiability]).toBe("1765");
+    expect(warnings.some((warning) => warning.startsWith("PA_OTHER_DEDUCTIONS_MANUAL_LINE:"))).toBe(true);
+  });
+
+  it("MI-1040 shows no personal exemption and a $1,500 allowance for a claimable filer", () => {
+    const { text, checkboxes, warnings } = exportState("MI", { primaryClaimable: true, w2s: [wage("MI", 20_000)] });
+    expect(text[MI_1040_FIELDS.exemptionCount]).toBe("0");
+    expect(text[MI_1040_FIELDS.exemptionAmount]).toBe("0");
+    expect(text[MI_1040_FIELDS.exemptionAllowance]).toBe("1500");
+    expect(text[MI_1040_FIELDS.incomeSubjectToTax]).toBe("20000");
+    expect(text[MI_1040_FIELDS.taxableIncome]).toBe("18500");
+    expect(checkboxes[MI_1040_FIELDS.dependentCheckbox]).toBe(true);
+    expect(warnings.some((warning) => warning.startsWith("MI_DEPENDENT_FILER_EXEMPTION:"))).toBe(true);
+  });
+
+  it("IL-1040 keeps the refund subtraction in total subtractions and says which line it belongs on", () => {
+    const { text, warnings } = exportState("IL", {
+      w2s: [wage("IL", 80_000)],
+      form1099Gs: [{ id: "g", state: "IL", box2StateLocalRefundCents: 200_000 }],
+      priorYearStateRefundWorksheet: {
+        itemizedDeductions: true,
+        saltPaidCents: 800_000,
+        saltCapCents: 1_000_000,
+        itemizedExcessOverStandardCents: 500_000,
+      },
+    });
+    expect(text[IL_1040_FIELDS.federalAgi]).toBe("82000");
+    expect(text[IL_1040_FIELDS.totalSubtractions]).toBe("2000");
+    expect(text[IL_1040_FIELDS.baseIncome]).toBe("80000");
+    expect(warnings.some((warning) => warning.startsWith("IL_REFUND_SUBTRACTION_LINE6:"))).toBe(true);
+  });
+});

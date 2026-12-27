@@ -247,6 +247,8 @@ export function assembleFederalStateContext(values: {
     primaryCapitalGainLossCents,
     spouseCapitalGainLossCents,
     unemploymentCompensationCents: sources.unemploymentCompensationCents,
+    taxableStateTaxRefundCents: values.adj.taxableStateTaxRefundCents,
+    farmProfit: sources.scheduleF,
     gamblingWinningsCents: sources.gamblingWinningsTotalCents,
     hsaDeductionCents: hsa?.deductionCents ?? 0,
     primaryHsaDeductionCents: hsa?.primary.deductionCents ?? 0,
