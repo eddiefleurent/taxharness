@@ -24,12 +24,14 @@ import {
   type TargetFlattenedCache,
 } from "./pdf-page-copy.js";
 import { type PdfFillDiagnostic, readFormFieldValues, verifyReadbackMatchesWritten } from "./pdf-readback.js";
+import { prepareVisualWidgets } from "./pdf-visual-flatten.js";
 
 interface WidgetSnapshot {
   dict: PDFDict;
   da: PDFObject | undefined;
   ap: PDFObject | undefined;
   as: PDFObject | undefined;
+  f: PDFObject | undefined;
 }
 
 interface FieldSnapshot {
@@ -97,6 +99,7 @@ export class PreparedPdfTemplate {
         da: widget.dict.get(PDFName.of("DA")),
         ap: widget.dict.get(PDFName.of("AP")),
         as: widget.dict.get(PDFName.of("AS")),
+        f: widget.dict.get(PDFName.of("F")),
       }));
     this.originalStates.set(field, {
       v: field.acroField.dict.get(PDFName.of("V")),
@@ -117,6 +120,7 @@ export class PreparedPdfTemplate {
           restoreDictEntry(w.dict, PDFName.of("DA"), w.da);
           restoreDictEntry(w.dict, PDFName.of("AP"), w.ap);
           restoreDictEntry(w.dict, PDFName.of("AS"), w.as);
+          restoreDictEntry(w.dict, PDFName.of("F"), w.f);
         }
       }
       this.form.markFieldAsClean(field.ref);
@@ -262,8 +266,9 @@ export async function prepareTemplateDocument(
   if (prepareDocument) prepareDocument(doc);
   doc.catalog.getAcroForm()?.dict.delete(PDFName.of("XFA"));
   const form = doc.getForm();
+  stripTemplateCalculations(doc, form.getFields());
+  prepareVisualWidgets(doc, form.getFields());
   const fields = form.getFields();
-  stripTemplateCalculations(doc, fields);
   const helvetica = doc.embedStandardFont(StandardFonts.Helvetica);
   await doc.flush();
 

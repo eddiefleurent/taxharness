@@ -283,7 +283,11 @@ def _ordered_reconcilers() -> dict[str, list[str]]:
         "src/pipeline/crossfoot.ts": [
             "export function crossfootBoxes(page: Partial<NormalizedPage>) {",
             "if (amount === undefined || (gross === undefined ? amount <= 0 : amount <= gross)) return;",
-            'if (!row.voided) check(`w2s[${index}]`, row.box2FedWithheldCents, row.box1WagesCents, "W-2 federal withholding", "wages");',
+            'check(path, row.box2FedWithheldCents, row.box1WagesCents, "W-2 federal withholding", "wages");',
+            "st.box16StateWagesCents ?? row.box1WagesCents,",
+            'st.box16StateWagesCents !== undefined ? "state wages" : "wages",',
+            "loc.box18LocalWagesCents ?? row.box1WagesCents,",
+            'loc.box18LocalWagesCents !== undefined ? "local wages" : "wages",',
             'check(path, row.box2aTaxableAmountCents, row.box1GrossDistributionCents, "1099-R taxable amount", "the gross distribution");',
             'check(path, row.box4FedWithheldCents, row.box1GrossDistributionCents, "1099-R federal withholding", "the gross distribution");',
             'check(path, row.box1bQualifiedDividendsCents, row.box1aOrdinaryDividendsCents, "1099-DIV qualified dividends", "ordinary dividends");',

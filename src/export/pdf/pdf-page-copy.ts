@@ -1,7 +1,7 @@
 import {
+  concatTransformationMatrix,
   drawObject,
   PDFArray,
-  PDFCheckBox,
   PDFContentStream,
   PDFDict,
   type PDFDocument,
@@ -12,16 +12,14 @@ import {
   type PDFObjectCopier,
   PDFPage,
   PDFPageLeaf,
-  PDFRadioGroup,
   PDFRef,
   PDFStream,
   PDFString,
-  PDFTextField,
   type PDFWidgetAnnotation,
   popGraphicsState,
   pushGraphicsState,
-  translate,
 } from "pdf-lib";
+import { computeAppearanceTransform, resolveFlattenAppearanceRef } from "./pdf-visual-flatten.js";
 
 interface CachedBasePage {
   attributes: Array<[PDFName, PDFObject]>;
@@ -87,15 +85,7 @@ export function prefixRootAcroFields(doc: PDFDocument, prefix: string): Array<[P
 }
 
 function resolveWidgetAppearanceRef(field: PDFField, widget: PDFWidgetAnnotation): PDFRef | undefined {
-  const normal = widget.getNormalAppearance();
-  if (normal instanceof PDFDict && (field instanceof PDFCheckBox || field instanceof PDFRadioGroup)) {
-    const state = widget.getAppearanceState() ?? field.acroField.getValue();
-    if (!state || state === PDFName.of("Off")) return undefined;
-    const ref = normal.get(state);
-    return ref instanceof PDFRef ? ref : undefined;
-  }
-  if (field instanceof PDFTextField && !field.acroField.getValue()) return undefined;
-  return normal instanceof PDFRef ? normal : undefined;
+  return resolveFlattenAppearanceRef(field, widget);
 }
 
 function getCachedBasePage(source: PDFDocument, target: PDFDocument, cache: TargetFlattenedCache, pageIndex: number): CachedBasePage {
@@ -201,8 +191,10 @@ export function appendFlattenedPagesWithSharedResources(
         keyName = PDFName.of(`FlatWidget_${widgetCounter++}`);
       }
       pageXObjects.set(keyName, copiedRef);
-      const rect = widget.getRectangle();
-      overlayOps.push(pushGraphicsState(), translate(rect.x, rect.y), drawObject(keyName), popGraphicsState());
+      const resolved = source.context.lookup(appearanceRef);
+      const stream = resolved instanceof PDFStream ? resolved : undefined;
+      const [a, b, c, d, e, f] = computeAppearanceTransform(widget.getRectangle(), stream);
+      overlayOps.push(pushGraphicsState(), concatTransformationMatrix(a, b, c, d, e, f), drawObject(keyName), popGraphicsState());
     }
 
     if (pageXObjects.entries().length > 0) {

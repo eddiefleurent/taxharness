@@ -33,8 +33,29 @@ export function crossfootBoxes(page: Partial<NormalizedPage>) {
   };
   const gross = (...amounts: (number | undefined)[]) =>
     amounts.some((value) => value !== undefined) ? sumSafeCents(amounts.map((value) => value ?? 0)) : undefined;
-  for (const [index, row] of (page.w2s ?? []).entries())
-    if (!row.voided) check(`w2s[${index}]`, row.box2FedWithheldCents, row.box1WagesCents, "W-2 federal withholding", "wages");
+  for (const [index, row] of (page.w2s ?? []).entries()) {
+    if (row.voided) continue;
+    const path = `w2s[${index}]`;
+    check(path, row.box2FedWithheldCents, row.box1WagesCents, "W-2 federal withholding", "wages");
+    for (const st of row.states ?? []) {
+      check(
+        path,
+        st.box17StateWithheldCents,
+        st.box16StateWagesCents ?? row.box1WagesCents,
+        "W-2 state withholding",
+        st.box16StateWagesCents !== undefined ? "state wages" : "wages",
+      );
+    }
+    for (const loc of row.locals ?? []) {
+      check(
+        path,
+        loc.box19LocalWithheldCents,
+        loc.box18LocalWagesCents ?? row.box1WagesCents,
+        "W-2 local withholding",
+        loc.box18LocalWagesCents !== undefined ? "local wages" : "wages",
+      );
+    }
+  }
   for (const [index, row] of (page.form1099Rs ?? []).entries()) {
     if (row.voided) continue;
     const path = `form1099Rs[${index}]`;

@@ -88,7 +88,7 @@ export function ksPyNrDeductionLines(
   const ksStatus = isQss(input) ? "hoh" : (input.filingStatus ?? "single");
   const depCount = input.federalDependentCredits?.dependents?.length ?? 0;
   const baseExemption = ksStatus === "mfj" ? 1_832_000 : ksStatus === "hoh" ? 1_148_000 : 916_000;
-  const statutoryExemption = sumSafeCents([baseExemption, depCount * 232_000]);
+  const statutoryExemption = sumSafeCents([baseExemption, depCount * 232_000, stateLineCents(s, "4n") ?? 0]);
   const baseStd = ksStatus === "mfj" ? 824_000 : ksStatus === "hoh" ? 618_000 : ksStatus === "mfs" ? 412_000 : 360_500;
   const joint = isJoint(input);
   const seniors = (isPrimaryAtLeastAge(input, 65) ? 1 : 0) + (joint && isSpouseAtLeastAge(input, 65) ? 1 : 0);

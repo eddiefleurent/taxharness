@@ -61,11 +61,23 @@ const LATE_PERSONAL_EXEMPTION_CENTS: Record<FilingStatus, number> = {
   mfs: d(9_160),
 };
 
+function newbornExemptionCents(input: TaxReturnInput): number {
+  if (input.taxYear < 2025) return 0;
+  const newborns = (input.federalDependentCredits?.dependents ?? []).filter(
+    ({ age, eicDetails }) => (age ?? (eicDetails?.birthYear === undefined ? undefined : input.taxYear - eicDetails.birthYear)) === 0,
+  );
+  return LATE_DEPENDENT_EXEMPTION_CENTS * newborns.length;
+}
+
 function personalExemptionCents(input: TaxReturnInput, ksStatus: FilingStatus): number {
   if (input.taxYear <= 2023) {
     return EARLY_PERSONAL_EXEMPTION_CENTS * (exemptionCount(input) + Number(ksStatus === "hoh"));
   }
-  return sumSafeCents([LATE_PERSONAL_EXEMPTION_CENTS[ksStatus], LATE_DEPENDENT_EXEMPTION_CENTS * dependentCount(input)]);
+  return sumSafeCents([
+    LATE_PERSONAL_EXEMPTION_CENTS[ksStatus],
+    LATE_DEPENDENT_EXEMPTION_CENTS * dependentCount(input),
+    newbornExemptionCents(input),
+  ]);
 }
 
 function ksFoodSalesTaxCreditCents(input: TaxReturnInput, federalAgiCents: number, isFullYear: boolean): number {
@@ -114,6 +126,7 @@ const KS_RESIDENT_MODULE: StateModule<"KS"> = {
       : 0;
     const { deductionCents, usedItemized } = resolveStateDeduction(input, standardDeductionCents, itemizedDeductionCents);
     const exemptionCents = personalExemptionCents(input, ksStatus);
+    const newbornCents = newbornExemptionCents(input);
     const taxableIncomeCents = taxableAfter(
       sumSafeCents([federal.agiCents, ptetAddbackCents, muni.outOfStateMuniInterestCents]),
       sumSafeCents([treasuryCents, ssCents, deductionCents, exemptionCents]),
@@ -163,6 +176,15 @@ const KS_RESIDENT_MODULE: StateModule<"KS"> = {
         { line: "2", label: "US Treasury interest/dividends subtraction", amountCents: treasuryCents },
         { line: "2s", label: "Social Security subtraction", amountCents: ssCents },
         { line: "3", label: usedItemized ? "Kansas itemized deductions" : "Kansas standard deduction", amountCents: deductionCents },
+        ...(newbornCents > 0
+          ? [
+              {
+                line: "4n",
+                label: "Kansas exemption for children born in the tax year (included in the personal exemption)",
+                amountCents: newbornCents,
+              },
+            ]
+          : []),
         { line: "4", label: "Kansas personal exemption", amountCents: exemptionCents },
         { line: "5", label: "Kansas taxable income", amountCents: taxableIncomeCents },
         { line: "6", label: "Kansas income tax", amountCents: taxCents },

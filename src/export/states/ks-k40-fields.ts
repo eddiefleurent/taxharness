@@ -11,6 +11,8 @@ export const KS_K40_FIELDS = {
   dependentCount:
     "Dependents, enter the number of individuals you may claim as a dependent in the first box, multiply by $2,320 and enter total in the currency box to the right",
   dependentAmount: "multiply number of dependents by $2,320 and enter total here",
+  newbornCount: "Enter the number of children you may claim as a dependent who were born in this tax year",
+  newbornAmount: "multiply number of dependents by $2,320 and enter total here_1",
   exemptionsTotal: "Total Kansas Exemption Amount. Add all amounts and enter result here",
   fedAgi: "1 federal adjusted gross income, as reported on your federal income tax return",
   modifications: "2 modifications, from Sch S line a27, enclose sch s",
