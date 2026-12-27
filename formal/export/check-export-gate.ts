@@ -851,7 +851,6 @@ async function verifyProvisional2026ParamsHttpGate(): Promise<number> {
         householdMember65OrOlder: false,
       },
     }),
-    NY_STAR_CREDIT_2026_ESTIMATE: make2026Body("NY", 5_000_000, { nyStarCreditCents: 45_600 }),
     OR_KIDS_CREDIT_2026_ESTIMATE: make2026Body("OR", 2_500_000, {
       federalDependentCredits: { primaryTin: "work_ssn", specialSituations: false, dependents: [childAge2] },
       dependentCareExpensesCents: 600_000,

@@ -95,7 +95,6 @@ const BLOCKING_PARAMS_BY_STATE = {
   CA: ["CA_CALEITC_YCTC_2026_ESTIMATE"],
   ID: ["ID_ZERO_TAX_THRESHOLD_2026_ESTIMATE"],
   MD: ["MD_CDCC_AGI_CAP_2026_ESTIMATE"],
-  NY: ["NY_STAR_CREDIT_2026_ESTIMATE"],
 } as const;
 
 describe("per-return 2026 readiness", () => {

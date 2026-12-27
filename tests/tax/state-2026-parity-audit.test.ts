@@ -82,7 +82,7 @@ describe("2026 credit continuity for OR WFHDC, NY IT-214, and NY STAR", () => {
     expect(warningCodes(r2025)).not.toContain("OR_WFHDC_2026_ESTIMATE");
   });
 
-  it("computes non-zero 2026 NY IT-214 (confirmed) and STAR credits matching 2025 and emits only unconfirmed warnings", () => {
+  it("computes the confirmed 2026 NY IT-214 credit and leaves the discontinued 2026 STAR credit out with a warning", () => {
     const it214Input: Partial<TaxReturnInputDraft> = {
       nyRealPropertyTaxCredit: {
         tenure: "renter",
@@ -104,9 +104,9 @@ describe("2026 credit continuity for OR WFHDC, NY IT-214, and NY STAR", () => {
     const star2025 = calculateReturn(baseDraft("NY", 2025, "single", d(50_000), { nyStarCreditCents: 45_600 }));
     const star2026 = calculateReturn(baseDraft("NY", 2026, "single", d(50_000), { nyStarCreditCents: 45_600 }));
     expect(lineAmount(star2025, "71")).toBe(45_600);
-    expect(lineAmount(star2026, "71")).toBe(45_600);
-    expect(warningCodes(star2026)).toContain("NY_STAR_CREDIT_2026_ESTIMATE");
-    expect(warningCodes(star2025)).not.toContain("NY_STAR_CREDIT_2026_ESTIMATE");
+    expect(lineAmount(star2026, "71")).toBe(0);
+    expect(warningCodes(star2026)).toContain("NY_STAR_CREDIT_NOT_ON_RETURN");
+    expect(warningCodes(star2025)).not.toContain("NY_STAR_CREDIT_NOT_ON_RETURN");
   });
 });
 
@@ -288,10 +288,6 @@ describe("2026 provisional parameter warnings across ID, OR, AR, MD, and DC", ()
     expectProvisionalBlocked(baseDraft("AR", 2026, "single", d(15_000), readyExtra), "AR_LOW_INCOME_TABLE_2026_ESTIMATE");
     expectProvisionalBlocked(baseDraft("AR", 2026, "single", d(27_000 + 2_470), readyExtra), "AR_ADDITIONAL_CREDIT_2026_ESTIMATE");
     expectProvisionalBlocked(baseDraft("CA", 2026, "single", d(15_000), readyExtra), "CA_CALEITC_YCTC_2026_ESTIMATE");
-    expectProvisionalBlocked(
-      baseDraft("NY", 2026, "single", d(50_000), { ...readyExtra, nyStarCreditCents: 45_600 }),
-      "NY_STAR_CREDIT_2026_ESTIMATE",
-    );
     expectProvisionalBlocked(
       baseDraft("MD", 2026, "single", d(115_000), {
         ...readyExtra,

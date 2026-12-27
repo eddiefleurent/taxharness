@@ -3,7 +3,7 @@ import { d } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
 import { mulRateHalfUp, sumSafeCents } from "../../core/money.js";
 import type { FilingStatus, TaxReturnInput } from "../../core/schemas.js";
-import { computeProgressiveTaxCents, computeScheduledTaxCents, taxSchedule } from "../brackets.js";
+import { computeProgressiveTaxCents, taxSchedule } from "../brackets.js";
 import type { PostOstcAdjustmentParams, PostOstcAdjustmentResult, StateFederalContext, StateReturnLine } from "../types.js";
 import { nycSchoolPartYearFixedCents } from "./ny-local-tables.js";
 import {
@@ -59,7 +59,11 @@ function nycTaxBeforeCreditsCents(taxableIncomeCents: number, schedule: NySchedu
     return computeProgressiveTaxCents(midpointCents, NYC_BRACKETS[schedule], NYC_RATES, "wholeDollar");
   }
   const bands = taxSchedule(NYC_BRACKETS[schedule], NYC_RATES, NYC_SCHEDULE_BASES_CENTS[schedule]);
-  return math.line(computeScheduledTaxCents(taxableIncomeCents, bands));
+  const bandIndex = bands.findIndex((band) => taxableIncomeCents <= band.upToCents);
+  const band = bands[bandIndex];
+  if (band === undefined) throw new RangeError("Missing New York City tax band");
+  const overCents = sumSafeCents([taxableIncomeCents, -(bands[bandIndex - 1]?.upToCents ?? 0)]);
+  return sumSafeCents([band.baseTaxCents, math.applyRationalRate(overCents, BigInt(band.rateMillionths), 1_000_000n)]);
 }
 
 interface NyLocalInputs {
@@ -168,12 +172,23 @@ export function calculateNyLocalTax(params: NyLocalInputs): NyLocalResult {
       }
     : schoolRaw;
   const nycEitcRaw = nycActive ? nycEitcCents(federal.earnedIncomeCreditCents ?? 0, nyAgiCents, math) : 0;
-  const nycEitc = nycPartYear ? prorateMonths(nycEitcRaw, nycMonths) : nycEitcRaw;
+  const nycPeriodShare = (periodCents: number | undefined, fullYearCents: number): bigint => {
+    if (periodCents === undefined) return BigInt(mulRateHalfUp(nycMonths, 10_000, 12));
+    const cappedCents = Math.min(Math.max(0, math.line(periodCents)), Math.max(0, fullYearCents));
+    return cappedCents > 0 ? BigInt(mulRateHalfUp(cappedCents, 10_000, fullYearCents)) : 0n;
+  };
+  const nycEitc = nycPartYear
+    ? math.applyRationalRate(nycEitcRaw, nycPeriodShare(input.nyLocalResidency?.nycPartYearNyAgiCents, nyAgiCents), 10_000n)
+    : nycEitcRaw;
   const nycCdccResult = nycActive ? nycCdccCents(input, federal.agiCents, nysCdccCents, math) : { cents: 0 };
   const nycNonrefundableCareCreditCents = nycPartYear ? Math.min(nycCdccResult.cents, nycTaxAfterHousehold) : 0;
   const nycCareCreditLeftCents = sumSafeCents([nycCdccResult.cents, -nycNonrefundableCareCreditCents]);
   const nycCdcc = nycPartYear
-    ? math.applyRationalRate(nycCareCreditLeftCents, BigInt(mulRateHalfUp(nycMonths, 10_000, 12)), 10_000n)
+    ? math.applyRationalRate(
+        nycCareCreditLeftCents,
+        nycPeriodShare(input.nyLocalResidency?.nycPartYearFederalAgiCents, federal.agiCents),
+        10_000n,
+      )
     : nycCareCreditLeftCents;
   const netNycTaxCents = sumSafeCents([nycTaxAfterHousehold, -nycNonrefundableCareCreditCents]);
   const nycEliminationCreditCents =

@@ -10,10 +10,11 @@ import { stateFederalObligationSummary } from "../treasury-dividends.js";
 import type { StateModule } from "../types.js";
 import { nyCdccCents } from "./ny-cdcc.js";
 import {
-  ny2026CreditWarnings,
+  nyCreditYearWarnings,
   nyHouseholdCreditCents,
   nyIt203RefundableCredits,
   nyRealPropertyTaxCreditCents,
+  nyStarCreditCents,
   nyTuitionBillsWarnings,
   nyTuitionCreditCents,
 } from "./ny-credits.js";
@@ -171,7 +172,7 @@ export const NY_STATE_MODULE: StateModule<"NY"> = {
     const cdccCents = nyCdccCents(input, federal, agiCents, math);
     const tuitionCreditCents = nyTuitionCreditCents(input, math);
     const realPropertyTaxCreditCents = nyRealPropertyTaxCreditCents(input, federal.agiCents, math);
-    const starCreditCents = input.taxYear >= 2025 ? math.line(input.nyStarCreditCents) : 0;
+    const starCreditCents = nyStarCreditCents(input, math);
     const local = calculateNyLocalTax({
       input,
       federal,
@@ -230,7 +231,7 @@ export const NY_STATE_MODULE: StateModule<"NY"> = {
               },
             ]
           : []),
-        ...ny2026CreditWarnings(input, realPropertyTaxCreditCents, starCreditCents),
+        ...nyCreditYearWarnings(input, realPropertyTaxCreditCents),
       ],
       lines: [
         ...(muni.outOfStateMuniInterestCents > 0
