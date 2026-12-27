@@ -87,6 +87,7 @@ def form_2441_model(
     subtract_feie: bool = True,
     unmarried_excl_limit: int | None = None,
     apply_mfs_excl_exception: bool = True,
+    deem_unmarried: bool = False,
 ):
     q_exp = _line_nonneg(expenses, mode)
     net_box10 = _max0(box10_benefits - box10_in_box1) if deduct_box10_in_box1 else box10_benefits
@@ -121,9 +122,9 @@ def form_2441_model(
         )
         earned_limit = _min2(p_earned, s_earned) if min_spouse_earned else If(p_earned > s_earned, p_earned, s_earned)
     else:
-        p_earned = p_earned_raw
+        p_earned = p_earned_raw if deem_unmarried else p_actual
         s_earned = IntVal(0)
-        eff_deemed_months = p_months
+        eff_deemed_months = p_months if deem_unmarried else IntVal(0)
         earned_limit = p_earned
     dollar_limit = If(
         qualifying_persons >= 2,

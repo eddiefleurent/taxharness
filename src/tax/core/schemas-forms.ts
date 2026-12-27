@@ -46,9 +46,7 @@ export const SharedPolicyAllocationSchema = z.object({
 
 export const AlternativeMarriageYearSchema = z.object({
   marriageMonth: z.number().int().min(1).max(12),
-  taxpayerPreMarriageMagiCents: NonNegativeCentsSchema,
   taxpayerPreMarriageFamilySize: z.number().int().min(1).max(20),
-  spousePreMarriageMagiCents: NonNegativeCentsSchema,
   spousePreMarriageFamilySize: z.number().int().min(1).max(20),
 });
 

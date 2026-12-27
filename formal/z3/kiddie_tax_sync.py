@@ -125,8 +125,10 @@ def _from_return(case: dict) -> dict | None:
     direct = entry.get("itemizedDeductionsDirectlyConnectedCents", 0) if itemized else 0
     entered = ded.get("scheduleA", {}).get("itemizedDeductionsCents", ded.get("deductionCents", direct))
     earned = case["wages"] + max(0, sources["scheduleCNetProfitCents"]) + max(0, sources.get("scheduleFNetProfitCents", 0))
+    business_losses = [max(0, -sources["scheduleCNetProfitCents"]), max(0, -sources.get("scheduleFNetProfitCents", 0))]
+    before_losses = adj["totalIncomeCents"] + sum(business_losses) - adj.get("nolCarryforward", {}).get("schedule1Line8aCents", 0)
     args = {
-        "input": entry, "totalIncomeCents": adj["totalIncomeCents"], "earnedIncomeCents": earned, "taxableIncomeCents": case["taxable"], "childQualifiedDividendsAndLtcgCents": combined,
+        "input": entry, "totalIncomeCents": before_losses, "earnedIncomeCents": earned, "taxableIncomeCents": case["taxable"], "childQualifiedDividendsAndLtcgCents": combined,
         "childQualifiedDividendsCents": dividends, "childNetCapitalGainCents": combined - dividends, **({"childAgiCents": adj["agiCents"]} if "agiCents" in adj else {}),
         "childWorksheet3DeductionCents": max(0, entered - direct) if itemized else ded.get("deductionCents", STANDARD_DEDUCTION[(case["taxYear"], case["status"])]),
         "earlyWithdrawalPenaltyCents": adj.get("earlyWithdrawalPenaltyCents", 0), "childRegularTaxCents": case["incomeTax"], "useItemized": itemized,

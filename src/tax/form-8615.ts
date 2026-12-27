@@ -66,7 +66,12 @@ export function evaluateForm8615(
   params: ReturnTaxParams,
   math: LineMath,
   sources: { scheduleCNetProfitCents: number; scheduleFNetProfitCents?: number; qualifiedDividendsCents?: number },
-  adj: { totalIncomeCents: number; agiCents?: number; earlyWithdrawalPenaltyCents?: number },
+  adj: {
+    totalIncomeCents: number;
+    agiCents?: number;
+    earlyWithdrawalPenaltyCents?: number;
+    nolCarryforward?: { schedule1Line8aCents: number };
+  },
   ded: {
     useItemized: boolean;
     netCapitalGainCents: number;
@@ -95,13 +100,19 @@ export function evaluateForm8615(
     Math.max(0, sources.scheduleFNetProfitCents ?? 0),
   ]);
   const earnedIncomeCents = input.form8615.earnedIncomeCents ?? Math.max(0, computedEarnedIncomeCents);
+  const incomeBeforeLossesCents = sumSafeCents([
+    adj.totalIncomeCents,
+    Math.max(0, -sources.scheduleCNetProfitCents),
+    Math.max(0, -(sources.scheduleFNetProfitCents ?? 0)),
+    -(adj.nolCarryforward?.schedule1Line8aCents ?? 0),
+  ]);
   const eval8615 = calculateForm8615({
     input: input.form8615,
     taxYear: input.taxYear,
     childFilingStatus: input.filingStatus,
     childParams: params,
     math,
-    totalIncomeCents: adj.totalIncomeCents,
+    totalIncomeCents: incomeBeforeLossesCents,
     earnedIncomeCents: computedEarnedIncomeCents,
     taxableIncomeCents,
     childQualifiedDividendsAndLtcgCents: combinedPrefCents,
