@@ -194,6 +194,7 @@ NON_COMPUTATIONAL_ALLOWLIST: frozenset[str] = frozenset({
     # Barrel / orchestrator / engine plumbing
     "src/tax/attached-irs-forms.ts",
     "src/tax/business-investor-breaks.ts",
+    "src/tax/carryover-household.ts",
     "src/tax/carryover-hydration.ts",
     "src/tax/carryover-ledger.ts",
     "src/tax/carryover-pass-through.ts",
@@ -378,6 +379,7 @@ STATE_NON_COMPUTATIONAL_ALLOWLIST: frozenset[str] = frozenset({
 # Apportionment & reciprocity: apportionment.ts, apportionment-summary.ts, reciprocity.ts, northeast-helpers.ts.
 # Withholding, schedules & dispositions: state-withholding.ts, estimated-payments.ts, schedule-e-structured.ts, mfs-deduction.ts, dispositions.ts.
 STATE_UNANCHORED_SHARED_BACKLOG: frozenset[str] = frozenset({
+    "src/tax/states/apportionment-input-conflict.ts",
     "src/tax/states/apportionment-summary.ts",
     "src/tax/states/apportionment.ts",
     "src/tax/states/dispositions.ts",

@@ -228,7 +228,7 @@ export function knownCollection(raw: unknown): WorkspaceCollection | undefined {
   return COLLECTION_NAMES.find((name) => name === trimmed);
 }
 
-export function collectionFieldIssue(col: WorkspaceCollection, path: string): { path: string; message: string } {
+function collectionFieldIssue(col: WorkspaceCollection, path: string): { path: string; message: string } {
   if (PRIMITIVE_COLLECTIONS.has(col)) {
     return {
       path,
@@ -238,6 +238,17 @@ export function collectionFieldIssue(col: WorkspaceCollection, path: string): { 
   return {
     path,
     message: `"${col}" is a collection, not a settable field. Use op "add" with collection: "${col}" and record, op "update" with collection, id (or index), and changes, or op "remove" with collection and id (or index).`,
+  };
+}
+
+export function setCollectionIssue(col: WorkspaceCollection, path: string, existingCount: number): { path: string; message: string } {
+  const reason =
+    existingCount > 0
+      ? `"${col}" is a collection that already has ${existingCount} record(s), and op "set" only fills an empty one.`
+      : `op "set" on the collection "${col}" needs an array of records.`;
+  return {
+    path,
+    message: `${reason} Use op "add" with collection: "${col}" and record, op "update" with collection, id (or index), and changes, or op "remove" with collection and id (or index).`,
   };
 }
 

@@ -300,6 +300,12 @@ export const STATE_WARNING_READINESS_POLICY = {
   RI_SOCIAL_SECURITY_RECIPIENT_REVIEW: ADVISORY,
   STATE_APPORTIONMENT_ESTIMATE: ADVISORY,
   STATE_APPORTIONMENT_INCOMPLETE: ADVISORY,
+  STATE_APPORTIONMENT_INPUTS_DISAGREE: {
+    disposition: "confirmable",
+    reason: "A state's apportionment ratio and its source income point to different shares of total income.",
+    manualStep: "Remove apportionmentRatio or stateSourceIncomeCents, whichever is wrong.",
+    confirmLabel: "Confirm the entered ratio is the right one",
+  },
   STATE_APPORTIONMENT_RATIO_TOTAL: {
     disposition: "blocking",
     reason:

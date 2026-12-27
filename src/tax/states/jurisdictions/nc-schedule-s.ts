@@ -35,3 +35,25 @@ export function ncBonusDepreciationWarnings(federal: StateFederalContext, additi
     },
   ];
 }
+
+export function ncBonusDepreciationDeductionReminder(input: TaxReturnInput, math: LineMath): EngineWarning[] {
+  if (input.ncScheduleSDeductionsCents > 0) return [];
+  const priorExpensingCents = sumSafeCents(
+    (input.form4562?.assets ?? [])
+      .filter((asset) => {
+        const year = asset.placedInServiceDate
+          ? Number(asset.placedInServiceDate.slice(0, 4))
+          : (asset.placedInServiceYear ?? input.taxYear);
+        return year < input.taxYear && year >= input.taxYear - 5;
+      })
+      .map((asset) => math.line(asset.priorExpensingCents ?? 0)),
+  );
+  const yearlyCents = math.applyRationalRate(priorExpensingCents, 17n, 100n);
+  if (yearlyCents <= 0) return [];
+  return [
+    {
+      code: "NC_BONUS_DEPRECIATION_DEDUCTION_REMINDER",
+      message: `If North Carolina made you add back bonus depreciation on assets from the last five years, deduct 20% of that add-back this year in ncScheduleSDeductionsCents. That is up to ${formatUsd(yearlyCents)} here, if all of the earlier write-off was bonus depreciation taken on a North Carolina return.`,
+    },
+  ];
+}
