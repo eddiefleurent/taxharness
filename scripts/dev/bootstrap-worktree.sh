@@ -12,6 +12,10 @@ fi
 
 git config core.hooksPath .githooks
 
+if [ "$(git config --get fetch.prune 2>/dev/null || true)" != "true" ]; then
+  git config fetch.prune true
+fi
+
 if [ ! -e "$CUR_ROOT/node_modules" ] && [ -d "$MAIN_ROOT/node_modules" ] && cmp -s "$CUR_ROOT/bun.lock" "$MAIN_ROOT/bun.lock"; then
   ln -s "$MAIN_ROOT/node_modules" "$CUR_ROOT/node_modules"
 elif [ ! -e "$CUR_ROOT/node_modules" ]; then
