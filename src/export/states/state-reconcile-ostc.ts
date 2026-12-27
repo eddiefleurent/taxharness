@@ -8,9 +8,7 @@ import { DC_D40_FIELDS, ID_40_FIELDS } from "./id-dc-mt-field-maps.js";
 import { KS_K40_FIELDS } from "./ks-k40-fields.js";
 import { NJ_1040_DIGIT_BOXES } from "./nj-1040-digit-boxes.js";
 import { OH_IT1040_FIELDS } from "./oh-field-map.js";
-import { grossUpCents } from "./pynr-wi-mn-ut-field-maps.js";
 import {
-  apportionmentRatioOf,
   isoDateToMmDdDigits,
   isoDateToMmDdYyyy,
   otherStateCreditCentsOf,
@@ -292,12 +290,6 @@ function mnM1TotalTaxCents(s: StateReturnResult, res?: StateResidency): number {
 
 export const MN_M1_RECONCILE_FIELDS: readonly StateFieldReconcileCheck[] = [
   { field: MN_M1_FIELDS.additions, expectedCents: (_i, s) => sumSafeCents([stateLineCents(s, "M1M-1") ?? 0, ptetAddbackCentsOf(s)]) },
-  {
-    field: MN_M1_FIELDS.amt,
-    expectedCents: (_i, s, _r, res) => {
-      const amt = stateLineCents(s, "M1MT") ?? 0;
-      return isPyOrNr(res) ? grossUpCents(amt, apportionmentRatioOf(s, res)) : amt;
-    },
-  },
+  { field: MN_M1_FIELDS.amt, expectedCents: (_i, s, _r, res) => stateLineCents(s, isPyOrNr(res) ? "M1 11" : "M1MT") ?? 0 },
   { field: MN_M1_FIELDS.totalTax, expectedCents: (_i, s, _r, res) => mnM1TotalTaxCents(s, res) },
 ];

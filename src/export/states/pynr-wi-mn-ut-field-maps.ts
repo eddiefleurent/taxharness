@@ -1,4 +1,4 @@
-import { mulRateHalfUp, rateToRational, roundRationalHalfUpToCents, sumSafeCents } from "../../tax/core/money.js";
+import { mulRateHalfUp, sumSafeCents } from "../../tax/core/money.js";
 import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
@@ -118,12 +118,6 @@ export const UT_TC40B_FIELDS = {
 
 const w = wholeDollarDigits;
 const lineOf = (s: StateReturnResult, n: string): number => stateLineCents(s, n) ?? 0;
-
-function grossUpCents(cents: number, ratio: number): number {
-  if (!(ratio > 0)) return 0;
-  const rat = rateToRational(Math.min(1, Math.max(0, ratio)));
-  return rat.num <= 0n ? 0 : roundRationalHalfUpToCents(BigInt(Math.max(0, cents)) * rat.den, rat.num);
-}
 
 function ratio4FromWhole(numeratorWhole: number, denominatorWhole: number): string {
   if (denominatorWhole <= 0) return numeratorWhole > 0 ? "1.0000" : "0.0000";
@@ -349,5 +343,3 @@ export function mapUtTc40BFields(
   }
   return { text, checkboxes: utTc40BCheckboxes(residency), warnings };
 }
-
-export { grossUpCents };
