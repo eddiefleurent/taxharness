@@ -176,6 +176,16 @@ describe("Form IT-216 New York City child and dependent care credit", () => {
     expect(dollars(result, "64")).toBe(963);
   });
 
+  it("leaves no elimination credit on IT-203 once the care credit has paid the city tax", () => {
+    const partYear = {
+      ...care(3_000, undefined, { nycPartYearResident: true, nycMonthsResident: 6 }),
+      partYearStates: [{ state: "NY" as const, residency: "part_year" as const, apportionmentRatio: 0.5 }],
+    };
+    const rows = ny(2025, "hoh", 27_401, [2], partYear).stateReturns?.find((entry) => entry.code === "NY")?.lines ?? [];
+    expect(rows.find((row) => row.line === "52")?.amountCents).toBe(23_500);
+    expect(rows.find((row) => row.line === "60b")).toBeUndefined();
+  });
+
   it("matches the limitation table and the under-four share", () => {
     runProperty({
       name: "NY_IT216_CITY_TABLE",

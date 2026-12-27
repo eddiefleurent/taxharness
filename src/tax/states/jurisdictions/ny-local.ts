@@ -178,16 +178,7 @@ export function calculateNyLocalTax(params: NyLocalInputs): NyLocalResult {
   const netNycTaxCents = sumSafeCents([nycTaxAfterHousehold, -nycNonrefundableCareCreditCents]);
   const nycEliminationCreditCents =
     nycActive && !params.claimsPtetCredit
-      ? nycTaxEliminationCreditCents(
-          input,
-          federal,
-          {
-            netNycTaxCents: nyEntry?.residency === "part_year" ? nycTaxAfterHousehold : netNycTaxCents,
-            refundableCareCreditCents: nycCdcc,
-            eitcCents: nycEitc,
-          },
-          math,
-        )
+      ? nycTaxEliminationCreditCents(input, federal, { netNycTaxCents, refundableCareCreditCents: nycCdcc, eitcCents: nycEitc }, math)
       : 0;
   const localRefundableCreditsCents = sumSafeCents([
     schoolCredits.fixedCents,
