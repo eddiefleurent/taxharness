@@ -229,10 +229,10 @@ export function buildPolicyEngineInput(draft: TaxReturnInputDraft, taxsimid: num
     if ((draft.dependentCareExpensesCents ?? 0) > 0) {
       filer.tax_unit_childcare_expenses = dollars(draft.dependentCareExpensesCents ?? 0);
     }
-    if ((draft.scheduleA?.stateAndLocalTaxesCents ?? 0) === 0) {
-      filer.state_and_local_sales_or_income_tax = dollars(0);
-      filer.state_withheld_income_tax = dollars(0);
-    }
+    const incomeTax = draft.scheduleA?.stateAndLocalTaxesCents ?? 0;
+    const salesTax = draft.scheduleA?.stateAndLocalGeneralSalesTaxCents ?? 0;
+    filer.state_and_local_sales_or_income_tax = dollars(Math.max(incomeTax, salesTax));
+    filer.state_withheld_income_tax = dollars(incomeTax);
   }
 
   return {
