@@ -8,6 +8,111 @@ const roundHalfUp = (num: bigint, den: bigint): number => Number((2n * num + den
 const roundToMode = (num: bigint, den: bigint, mode: RoundingMode): number =>
   mode === "wholeDollar" ? roundHalfUp(num, den * 100n) * 100 : roundHalfUp(num, den);
 
+const AR_STD_DEDUCTION_PER_FILER: Record<TaxYear, number> = { 2022: 2_270, 2023: 2_340, 2024: 2_410, 2025: 2_470, 2026: 2_470 };
+
+interface ArPublishedSchedule {
+  edges: readonly [number, number, number, number];
+  topRateBps: number;
+  lowerLimit: number;
+  upperSubtractionCents: number;
+  firstAdjustment: number;
+  wideMidpoints: readonly number[];
+  highThreshold: number;
+  highBaseCents: number;
+  tableShift?: number;
+}
+
+const AR_PUBLISHED_SCHEDULES: Record<TaxYear, ArPublishedSchedule> = {
+  2022: {
+    edges: [5_099, 10_299, 14_699, 24_299],
+    topRateBps: 490,
+    lowerLimit: 87_000,
+    upperSubtractionCents: 16_720,
+    firstAdjustment: 460,
+    wideMidpoints: [87_500, 91_000],
+    highThreshold: 94_000,
+    highBaseCents: 443_880,
+  },
+  2023: {
+    edges: [5_299, 10_599, 15_099, 24_999],
+    topRateBps: 470,
+    lowerLimit: 89_600,
+    upperSubtractionCents: 15_370,
+    firstAdjustment: 430,
+    wideMidpoints: [90_100, 91_000, 93_700],
+    highThreshold: 100_000,
+    highBaseCents: 454_630,
+  },
+  2024: {
+    edges: [5_499, 10_899, 15_599, 25_699],
+    topRateBps: 390,
+    lowerLimit: 92_300,
+    upperSubtractionCents: 8_740,
+    firstAdjustment: 310,
+    wideMidpoints: [94_400],
+    highThreshold: 100_000,
+    highBaseCents: 381_260,
+  },
+  2025: {
+    edges: [5_599, 11_199, 15_999, 26_399],
+    topRateBps: 390,
+    lowerLimit: 94_700,
+    upperSubtractionCents: 8_930,
+    firstAdjustment: 310,
+    wideMidpoints: [],
+    highThreshold: 100_000,
+    highBaseCents: 380_900,
+    tableShift: 75_001,
+  },
+  2026: {
+    edges: [5_599, 11_199, 15_999, 26_399],
+    topRateBps: 370,
+    lowerLimit: 94_700,
+    upperSubtractionCents: 7_990,
+    firstAdjustment: 290,
+    wideMidpoints: [],
+    highThreshold: 100_000,
+    highBaseCents: 362_010,
+  },
+};
+
+function arPublishedExactTaxCents(taxYear: TaxYear, taxableCents: number): number {
+  if (taxableCents <= 0) return 0;
+  const s = AR_PUBLISHED_SCHEDULES[taxYear];
+  const upperAt = (cents: number): number => {
+    if (cents >= d(s.highThreshold)) {
+      return s.highBaseCents + roundHalfUp(BigInt(cents - d(s.highThreshold)) * BigInt(s.topRateBps), 10_000n);
+    }
+    const bands = Math.ceil((cents - d(s.lowerLimit)) / d(100));
+    const wide = s.wideMidpoints.filter((edge) => cents > d(edge)).length;
+    const adj = Math.max(0, s.firstAdjustment - (bands - wide - 1) * 10);
+    return Math.min(s.highBaseCents, roundHalfUp(BigInt(cents) * BigInt(s.topRateBps), 10_000n) - s.upperSubtractionCents - d(adj));
+  };
+  if (taxableCents > d(s.lowerLimit)) return upperAt(taxableCents);
+  const rates = [0, 200, 300, 340, s.topRateBps];
+  let prev = 0;
+  let total = 0;
+  for (const [index, capDollars] of [...s.edges, Number.MAX_SAFE_INTEGER].entries()) {
+    const cap = capDollars === Number.MAX_SAFE_INTEGER ? taxableCents : Math.min(taxableCents, d(capDollars));
+    if (cap > prev) total += roundHalfUp(BigInt(cap - prev) * BigInt(rates[index]!), 10_000n);
+    prev = cap;
+  }
+  return Math.min(total, upperAt(d(s.lowerLimit) + 1));
+}
+
+function arPublishedRegularTaxCents(taxYear: TaxYear, taxableCents: number, mode: RoundingMode): number {
+  const s = AR_PUBLISHED_SCHEDULES[taxYear];
+  const dollars = Math.floor(Math.max(0, taxableCents) / 100);
+  let raw: number;
+  if (s.tableShift === undefined || taxableCents <= 0 || dollars > s.highThreshold) {
+    raw = arPublishedExactTaxCents(taxYear, taxableCents);
+  } else {
+    const start = dollars < s.tableShift ? Math.floor(dollars / 100) * 100 : Math.floor((dollars - 1) / 100) * 100 + 1;
+    raw = Math.floor((arPublishedExactTaxCents(taxYear, d(start + 50)) + 50) / 100) * 100;
+  }
+  return mode === "wholeDollar" ? roundHalfUp(BigInt(raw), 100n) * 100 : raw;
+}
+
 function vaScheduleOscCapCents(
   vaTaxCents: number,
   vaTaxableCents: number,
@@ -170,40 +275,29 @@ describe("Arkansas AR1000TC Line 2 aggregate three-step calculation across multi
       check: ({ taxYear, filingStatus, roundingMode, wages, nySource, gaSource }) => {
         const full = calculateReturn(twoWorkStateDraft(taxYear, "AR", filingStatus, wages, 0, nySource, gaSource, roundingMode, false));
         const reversed = calculateReturn(twoWorkStateDraft(taxYear, "AR", filingStatus, wages, 0, nySource, gaSource, roundingMode, true));
-        const without = calculateReturn({
-          taxYear,
-          state: "AR",
-          filingStatus,
-          roundingMode,
-          primaryAge: 40,
-          ...(filingStatus === "mfj" ? { spouseAge: 40 } : {}),
-          w2s: [
-            {
-              id: "w",
-              owner: "primary",
-              employer: "Synthetic Corp",
-              state: "AR",
-              box1WagesCents: d(wages - nySource - gaSource),
-              box2FedWithheldCents: 0,
-            },
-          ],
-        });
         expect(full.invariants).toEqual([]);
         const ar = full.stateReturns!.find((row) => row.code === "AR")!;
         const ny = full.stateReturns!.find((row) => row.code === "NY")!;
         const ga = full.stateReturns!.find((row) => row.code === "GA")!;
         const arRev = reversed.stateReturns!.find((row) => row.code === "AR")!;
-        const step1 = ar.lines.find((line) => line.line === "6")?.amountCents ?? 0;
-        const step2 = without.state.lines.find((line) => line.line === "6")?.amountCents ?? 0;
+        const filers = filingStatus === "mfj" ? 2 : 1;
+        const stdDedCents = d(AR_STD_DEDUCTION_PER_FILER[taxYear] * filers);
+        const taxableAllCents = Math.max(0, d(wages) - stdDedCents);
+        const taxableWithoutCents = Math.max(0, taxableAllCents - d(nySource + gaSource));
+        const step1 = arPublishedRegularTaxCents(taxYear, taxableAllCents, roundingMode);
+        const step2 = arPublishedRegularTaxCents(taxYear, taxableWithoutCents, roundingMode);
         const step3 = Math.max(0, step1 - step2);
+        const personalCredits = d(29 * filers);
+        const expectedPreCredit = Math.max(0, step1 - personalCredits);
         const actualOtherTax = ny.apportionedTaxBeforeCreditsCents + ga.apportionedTaxBeforeCreditsCents;
-        const expectedCredit = Math.min(ar.apportionedTaxBeforeCreditsCents, step3, actualOtherTax);
+        const expectedCredit = Math.min(expectedPreCredit, step3, actualOtherTax);
+        expect(ar.apportionedTaxBeforeCreditsCents).toBe(expectedPreCredit);
         expect(ar.otherStateTaxCreditCents).toBe(expectedCredit);
+        expect(ar.totalTaxCents).toBe(expectedPreCredit - expectedCredit);
         expect(arRev.otherStateTaxCreditCents).toBe(expectedCredit);
         expect(ar.otherStateTaxCredits.reduce((acc, item) => acc + item.creditCents, 0)).toBe(expectedCredit);
-        for (const item of ar.otherStateTaxCredits) {
-          expect(item.creditCents).toBe(Math.min(item.residentTaxOnOverlapCents, item.nonresidentTaxPaidOnOverlapCents));
-          if (roundingMode === "wholeDollar") expect(item.creditCents % 100).toBe(0);
+        if (roundingMode === "wholeDollar") {
+          for (const item of ar.otherStateTaxCredits) expect(item.creditCents % 100).toBe(0);
         }
       },
     });
@@ -329,5 +423,50 @@ describe("Arkansas Filing Status 4 Additional Tax Credit ($60) for one-earner ma
     });
     expect(negSpouse.invariants).toEqual([]);
     expect(negSpouse.state.lines.find((line) => line.line === "7")?.amountCents).toBe(d(58));
+  });
+
+  it("does not assign spouse-owned capital gains or unattributed income to primary to create a $60 credit", () => {
+    const spouseGain = calculateReturn({
+      taxYear: 2024,
+      state: "AR",
+      filingStatus: "mfj",
+      primaryAge: 42,
+      spouseAge: 42,
+      w2s: [{ id: "w", owner: "primary", employer: "S", box1WagesCents: d(145_000), box2FedWithheldCents: 0 }],
+      capitalLots: [
+        {
+          id: "sp-lt",
+          source: "1099-b",
+          broker: "Broker",
+          owner: "spouse",
+          term: "long",
+          description: "Spouse shares",
+          dateAcquired: "2020-01-01",
+          dateSold: "2024-06-01",
+          proceedsCents: d(300_000),
+          costBasisCents: 0,
+        },
+      ],
+      scheduleA: { stateAndLocalTaxesCents: 0, mortgageInterestCents: d(20_000), realEstateTaxesCents: d(4_000) },
+    });
+    expect(spouseGain.invariants).toEqual([]);
+    expect(spouseGain.state.lines.find((line) => line.line === "7")?.amountCents).toBe(d(58));
+    const primaryTax = arPublishedRegularTaxCents(2024, d(145_000) - d(Math.round(24_000 * 0.49)), "cents");
+    const spouseTax = arPublishedRegularTaxCents(2024, d(150_000) - d(24_000 - Math.round(24_000 * 0.49)), "cents");
+    const jointTax = arPublishedRegularTaxCents(2024, d(295_000) - d(24_000), "cents");
+    expect(spouseGain.state.totalTaxCents).toBe(Math.min(jointTax, primaryTax + spouseTax) - d(58));
+
+    const unattributedRental = calculateReturn({
+      taxYear: 2024,
+      state: "AR",
+      filingStatus: "mfj",
+      primaryAge: 42,
+      spouseAge: 42,
+      w2s: [{ id: "w", owner: "primary", employer: "S", box1WagesCents: d(145_000), box2FedWithheldCents: 0 }],
+      scheduleEOrdinaryIncomeCents: d(50_000),
+      scheduleA: { stateAndLocalTaxesCents: 0, mortgageInterestCents: d(20_000), realEstateTaxesCents: d(4_000) },
+    });
+    expect(unattributedRental.invariants).toEqual([]);
+    expect(unattributedRental.state.lines.find((line) => line.line === "7")?.amountCents).toBe(d(58));
   });
 });

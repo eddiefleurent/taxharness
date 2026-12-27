@@ -166,6 +166,9 @@ const AR_RESIDENT_MODULE: StateModule<"AR"> = {
       math.applyRationalRate,
       ar.primaryRetirementAfterExemptionCents,
       ar.spouseRetirementAfterExemptionCents,
+      federal.primaryCapitalGainLossCents ?? 0,
+      federal.spouseCapitalGainLossCents ?? 0,
+      ar.ltcgExemptionCents,
     );
     const useSplit =
       split !== null &&

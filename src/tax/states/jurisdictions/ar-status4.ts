@@ -47,14 +47,36 @@ export function status4SplitTaxCents(
   applyRate: ApplyRate,
   primaryRetirementAfterExemptionCents: number,
   spouseRetirementAfterExemptionCents: number,
+  primaryCapitalGainLossCents = 0,
+  spouseCapitalGainLossCents = 0,
+  ltcgExemptionCents = 0,
 ): Status4Split | null {
   if (filerCount(input) !== 2) return null;
-  const primaryAttributed = sumSafeCents([arSpouseEarnedCents(input, "primary"), primaryRetirementAfterExemptionCents]);
-  const spouseAttributed = sumSafeCents([arSpouseEarnedCents(input, "spouse"), spouseRetirementAfterExemptionCents]);
+  const posPrimaryCap = Math.max(0, primaryCapitalGainLossCents);
+  const posSpouseCap = Math.max(0, spouseCapitalGainLossCents);
+  const posCapSum = sumSafeCents([posPrimaryCap, posSpouseCap]);
+  const primaryCapExcl =
+    ltcgExemptionCents > 0 && posCapSum > 0
+      ? Math.min(posPrimaryCap, applyRate(ltcgExemptionCents, BigInt(posPrimaryCap), BigInt(posCapSum)))
+      : 0;
+  const spouseCapExcl = Math.min(posSpouseCap, Math.max(0, sumSafeCents([ltcgExemptionCents, -primaryCapExcl])));
+  const primaryAttributed = sumSafeCents([
+    arSpouseEarnedCents(input, "primary"),
+    primaryRetirementAfterExemptionCents,
+    primaryCapitalGainLossCents,
+    -primaryCapExcl,
+  ]);
+  const spouseAttributed = sumSafeCents([
+    arSpouseEarnedCents(input, "spouse"),
+    spouseRetirementAfterExemptionCents,
+    spouseCapitalGainLossCents,
+    -spouseCapExcl,
+  ]);
   if (netAgiCents < 0 || primaryAttributed < 0 || spouseAttributed < 0) return null;
   const totalAttributed = sumSafeCents([primaryAttributed, spouseAttributed]);
   if (totalAttributed <= 0) return null;
   const unearned = sumSafeCents([netAgiCents, -totalAttributed]);
+  if ((primaryAttributed === 0 || spouseAttributed === 0) && unearned > 0) return null;
   const primaryAgi =
     primaryAttributed === 0
       ? 0

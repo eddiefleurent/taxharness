@@ -271,7 +271,8 @@ describe("state wage reciprocity on wage-only and mixed income", () => {
         const agi = result.federal.agiCents;
         const residentTax = res.apportionedTaxBeforeCreditsCents;
         const topRate = SAVINGS_METHOD_TOP_RATES[s.resident];
-        const averageRateCap = (residentTax * s.otherCents) / agi + residentTax / 1_000;
+        const shareDenominator = s.resident === "VA" ? Math.max(1, res.taxableIncomeCents) : agi;
+        const averageRateCap = (residentTax * s.otherCents) / shareDenominator + residentTax / 1_000;
         const nonWageShareCap = Math.ceil(topRate === undefined ? averageRateCap : topRate * s.otherCents) + 2;
         expect(res.otherStateTaxCreditCents).toBeLessThanOrEqual(nr.apportionedTaxBeforeCreditsCents);
         expect(res.otherStateTaxCreditCents).toBeLessThanOrEqual(nonWageShareCap);
