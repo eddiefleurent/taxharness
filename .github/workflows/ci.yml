@@ -787,7 +787,27 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      actions: read
     steps:
+      # The nightly run searches for claims that no longer hold. When it crashes, the earlier finds still fail
+      # pull requests, but nothing new is searched. This only warns: a bad night must not block a pull request.
+      - name: Warn when the last nightly run failed or is missing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          last="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/formal-nightly.yml/runs?branch=main&status=completed&per_page=1" \
+            --jq '.workflow_runs[] | "\(.conclusion) \((now - (.created_at | fromdateiso8601)) / 3600 | floor) \(.html_url)"')" || { echo "could not read the nightly runs"; exit 0; }
+          read -r conclusion hours url <<< "$last"
+          if [ "${conclusion:-none}" != "success" ]; then
+            echo "::warning title=Nightly formal run::The last nightly run ended as ${conclusion:-missing}, so its claim search may not have finished. ${url:-}"
+          elif [ "$hours" -ge 48 ]; then
+            echo "::warning title=Nightly formal run::The newest finished nightly run started ${hours} hours ago. ${url}"
+          else
+            echo "last nightly run: ${conclusion}, ${hours} hours ago"
+          fi
+
       - name: Verify all required checks succeeded
         env:
           EVENT_NAME: ${{ github.event_name }}

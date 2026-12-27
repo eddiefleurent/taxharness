@@ -5,6 +5,7 @@ import type { FilingStatus, TaxYear } from "../../src/tax/core/schemas.js";
 import type { FilingStateCode, StateReturnResult } from "../../src/tax/states/types.js";
 import { dcBandStartCents, dcPublishedTaxCents } from "./dc-published-tax.js";
 import { nyBandStartCents, nyPublishedTaxCents } from "./ny-published-tax.js";
+import { WI_TABLE_AUTHORITY, wiDeductionRowStartsCents, wiPublishedTaxCents } from "./wi-printed-tables-oracle.js";
 export interface StateCase {
   state: FilingStateCode;
   taxYear: TaxYear;
@@ -787,15 +788,7 @@ export function statutoryCliffs({ state, taxYear, filingStatus }: StateCase, gai
 }
 
 const literals = new Map<FilingStateCode, number[]>();
-const statesWithSeparateThresholds: ReadonlySet<FilingStateCode> = new Set(["CA", "MA", "MD", "ME", "NM", "NY", "UT", "WI"]);
-
-const wiDeduction = {
-  2022: [[11_790, 16_990], [21_820, 24_520], [15_230, 16_990], [10_370, 11_640]],
-  2023: [[12_760, 18_400], [23_620, 26_550], [16_480, 18_400], [11_220, 12_600]],
-  2024: [[13_230, 19_070], [24_490, 27_520], [17_090, 19_070], [11_630, 13_020]],
-  2025: [[13_560, 19_550], [25_110, 28_210], [17_520, 19_550], [11_940, 13_360]],
-  2026: [[13_960, 20_120], [25_840, 29_040], [18_030, 20_120], [12_280, 13_780]],
-} as const;
+const statesWithSeparateThresholds: ReadonlySet<FilingStateCode> = new Set(["CA", "MA", "MD", "ME", "NM", "NY", "UT"]);
 
 export function candidateAmounts({ state, taxYear, filingStatus }: StateCase): number[] {
   if (statesWithSeparateThresholds.has(state) && !literals.has(state)) {
@@ -827,20 +820,8 @@ export function candidateAmounts({ state, taxYear, filingStatus }: StateCase): n
     if (deduction) candidates.push(deduction.minimumCents * 5, deduction.maximumCents * 5);
   }
   if (state === "WI") {
-    const options = filingStatus === "hoh" ? [0, statusIndex] : [statusIndex];
-    const rates = [120_000, 197_780, 225_150, 197_780] as const;
-    for (const index of options) {
-      const entry = wiDeduction[taxYear][index];
-      const rate = rates[index];
-      if (entry === undefined || rate === undefined) throw new Error(`Missing WI deduction for index ${index}`);
-      const [deduction, start] = entry;
-      candidates.push(start * 100, start * 100 + Math.ceil(deduction * 100_000_000 / rate));
-    }
-    if (filingStatus === "hoh") {
-      const [single, start] = wiDeduction[taxYear][0];
-      const [household] = wiDeduction[taxYear][2];
-      candidates.push(start * 100 + Math.ceil((household - single) * 100_000_000 / (rates[2] - rates[0])));
-    }
+    const rowStarts = wiDeductionRowStartsCents(taxYear, filingStatus);
+    candidates.push(...rowStarts.filter((_, index) => index < 2 || index % 12 === 0), ...rowStarts.slice(-2));
   }
   if (state === "UT") {
     const phaseStart = ({
@@ -874,6 +855,17 @@ export function cliffAt(
       tolerance: 0,
       authority: sources.SCTable,
     };
+  }
+  if (current.code === "WI") {
+    const expectedIncrease =
+      wiPublishedTaxCents(taxYear, filingStatus, next.taxableIncomeCents) - wiPublishedTaxCents(taxYear, filingStatus, current.taxableIncomeCents);
+    const deduction = ({ lines }: StateReturnResult) => lines.find(({ line }) => line === "5")?.amountCents ?? 0;
+    const nextRow = deduction(next) !== deduction(current)
+      || Math.floor(next.taxableIncomeCents / 10_000) !== Math.floor(current.taxableIncomeCents / 10_000)
+      || next.taxableIncomeCents < 10_000;
+    if (nextRow && expectedIncrease > 1) {
+      return { basis: "taxable", threshold: next.taxableIncomeCents, expectedIncrease, tolerance: 0, authority: WI_TABLE_AUTHORITY };
+    }
   }
   if (current.code === "VA") {
     const threshold = vaZeroTaxThresholdCents(filingStatus);

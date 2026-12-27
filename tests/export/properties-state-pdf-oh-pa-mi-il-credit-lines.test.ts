@@ -103,6 +103,39 @@ describe("Ohio IT 1040 lines 6 through 10", () => {
   });
 });
 
+describe("income lines when deductions fall below the exemption", () => {
+  it("Ohio IT 1040 Line 3 is $1,750 after $8,250 of medical deductions on $10,000 of wages", () => {
+    const { text } = exportState("OH", { w2s: [wage("OH", 10_000)], scheduleA: { medicalExpensesCents: 900_000 } });
+    expect(text[OH_IT1040_FIELDS.deductions]).toBe("8250");
+    expect(text[OH_IT1040_FIELDS.ohioAgi]).toBe("1750");
+    expect(text[OH_IT1040_FIELDS.exemption]).toBe("2400");
+    expect(text[OH_IT1040_FIELDS.taxableIncome]).toBe("0");
+  });
+
+  it("property: Ohio Line 3 and Michigan Line 14 are income less deductions, never the exemption added back", () => {
+    runProperty({
+      name: "OH_MI_INCOME_BELOW_EXEMPTION",
+      runs: 40,
+      baseSeed: 0x4f48_0702,
+      generate: (rng) => ({ wages: rng.int(500, 30_000), medical: rng.int(0, 20_000), treasury: rng.int(0, 9_000) }),
+      check: ({ wages, medical, treasury }) => {
+        const income = {
+          form1099Ints: [{ id: "i", payer: "Synthetic Treasury", box1InterestCents: 0, box3UsTreasuryInterestCents: treasury * 100 }],
+          scheduleA: { medicalExpensesCents: medical * 100 },
+        };
+        const agi = wages + treasury;
+        const ohio = exportState("OH", { w2s: [wage("OH", wages)], ...income }).text;
+        const care = Math.max(0, medical - Math.round(agi * 0.075));
+        expect(dollars(ohio, OH_IT1040_FIELDS.ohioAgi)).toBe(Math.max(0, wages - care));
+        expect(dollars(ohio, OH_IT1040_FIELDS.deductions)).toBe(agi - Math.max(0, wages - care));
+        const michigan = exportState("MI", { w2s: [wage("MI", wages)], ...income }).text;
+        expect(dollars(michigan, MI_1040_FIELDS.incomeSubjectToTax)).toBe(wages);
+        expect(dollars(michigan, MI_1040_FIELDS.subtractions)).toBe(treasury);
+      },
+    });
+  });
+});
+
 describe("Pennsylvania, Michigan, and Illinois exemption and deduction lines", () => {
   it("PA-40 Line 9 stays before deductions and Line 11 is after them", () => {
     const { text, warnings } = exportState("PA", { w2s: [wage("PA", 60_000)], studentLoanInterest: { interestPaidCents: 250_000 } });

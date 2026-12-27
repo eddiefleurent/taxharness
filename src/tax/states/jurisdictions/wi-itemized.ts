@@ -1,9 +1,49 @@
 import { d, isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
-import { sumSafeCents } from "../../core/money.js";
-import type { TaxReturnInput } from "../../core/schemas.js";
-import { filerCount, primaryOnlyFederalMortgageInterestCents, resolveStateScheduleAComponents } from "../brackets.js";
+import { roundRationalHalfUpToCents, sumSafeCents } from "../../core/money.js";
+import { taxParamsFor } from "../../core/params.js";
+import type { FilingStatus, TaxReturnInput } from "../../core/schemas.js";
+import type { StateFederalScheduleAContext } from "../../core/state-types.js";
+import { filerCount, isQss, primaryOnlyFederalMortgageInterestCents, resolveStateScheduleAComponents } from "../brackets.js";
+import { cappedCharitableDeductionCents, pre2018MortgageInterestDetail } from "../itemized-deductions.js";
 import type { StateFederalContext } from "../types.js";
+
+const OVERALL_LIMIT_START_2026: Record<FilingStatus, number> = { single: d(340_600), hoh: d(374_650), mfj: d(408_750), mfs: d(204_375) };
+
+function interestAndGiftsUnder2022CodeCents(
+  input: TaxReturnInput,
+  federal: StateFederalContext,
+  components: StateFederalScheduleAContext,
+  agiCents: number,
+  math: LineMath,
+  includeBoatOrRv: boolean,
+): { mortgageCents: number; charityCents: number } {
+  const { line, applyRationalRate } = math;
+  const params = taxParamsFor(input.taxYear, input.filingStatus, isQss(input));
+  const gifts = cappedCharitableDeductionCents(input.scheduleA, agiCents, 0, params, math);
+  const cashAt60PercentCents = Math.min(gifts.charitableCashCents, applyRationalRate(agiCents, 3n, 5n));
+  const cashAbove50PercentCents = Math.max(0, sumSafeCents([cashAt60PercentCents, -applyRationalRate(agiCents, 1n, 2n)]));
+  const allGiftsCents = sumSafeCents([gifts.charitableDeductibleCents, -cashAbove50PercentCents]);
+  const homeOnly = { ...components, secondHomeBoatOrRvQualifiedInterestCents: 0, secondHomeBoatOrRvAverageBalanceCents: 0 };
+  const interestOf = (parts: StateFederalScheduleAContext) =>
+    Math.max(0, pre2018MortgageInterestDetail(input, parts, math, true).allowedCents);
+  const mortgageCents = interestOf(includeBoatOrRv ? components : homeOnly);
+  const sch = input.scheduleA;
+  const subjectCents = sumSafeCents([
+    Math.max(line(sch?.stateAndLocalTaxesCents ?? 0), line(sch?.stateAndLocalGeneralSalesTaxCents ?? 0)),
+    line(sch?.realEstateTaxesCents ?? 0),
+    line(sch?.personalPropertyTaxesCents ?? 0),
+    components.otherTaxesCents,
+    interestOf(components),
+    allGiftsCents,
+  ]);
+  const excessCents = sumSafeCents([agiCents, -OVERALL_LIMIT_START_2026[input.filingStatus]]);
+  if (excessCents <= 0 || subjectCents <= 0 || (federal.form6251?.amtCents ?? 0) > 0) return { mortgageCents, charityCents: allGiftsCents };
+  const reductionCents = Math.min(applyRationalRate(subjectCents, 4n, 5n), applyRationalRate(excessCents, 3n, 100n));
+  const keptTenThousandths = roundRationalHalfUpToCents(BigInt(subjectCents - reductionCents) * 10_000n, BigInt(subjectCents));
+  const kept = (cents: number) => applyRationalRate(cents, BigInt(keptTenThousandths), 10_000n);
+  return { mortgageCents: kept(mortgageCents), charityCents: kept(allGiftsCents) };
+}
 
 function wiItemizedCreditWithMortgageCents(
   input: TaxReturnInput,
@@ -20,12 +60,16 @@ function wiItemizedCreditWithMortgageCents(
   const medicalCents = components
     ? Math.max(0, sumSafeCents([components.grossMedicalCents, -math.applyRationalRate(agiCents, 3n, 40n)]))
     : 0;
-  const mortgageCents = components
-    ? includeBoatOrRv
-      ? components.mortgageInterestCents
-      : primaryOnlyFederalMortgageInterestCents(input, components, math)
-    : 0;
-  const charityCents = components ? Math.max(0, federal.charitableDeductionCents ?? components.charitableDeductibleCents) : 0;
+  const { mortgageCents, charityCents } = components
+    ? input.taxYear >= 2026
+      ? interestAndGiftsUnder2022CodeCents(input, federal, components, agiCents, math, includeBoatOrRv)
+      : {
+          mortgageCents: includeBoatOrRv
+            ? components.mortgageInterestCents
+            : primaryOnlyFederalMortgageInterestCents(input, components, math),
+          charityCents: Math.max(0, federal.charitableDeductionCents ?? components.charitableDeductibleCents),
+        }
+    : { mortgageCents: 0, charityCents: 0 };
   const eligibleCents = sumSafeCents([medicalCents, mortgageCents, charityCents, disasterCents]);
   const excessCents = Math.max(0, sumSafeCents([eligibleCents, -wiStandardDeductionCents]));
   return excessCents > 0 ? math.applyRationalRate(excessCents, 5n, 100n) : 0;

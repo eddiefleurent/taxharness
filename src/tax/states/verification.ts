@@ -41,7 +41,7 @@ export const STATE_VERIFICATION: Partial<Record<FilingStateCode, StateVerificati
   MD: booklet("single", "mfj", "hoh"),
   ME: booklet("single", "hoh"),
   MI: booklet("single", "hoh"),
-  MN: booklet("single", "hoh"),
+  MN: booklet("single", "mfj", "hoh"),
   MO: booklet("single", "mfj"),
   MS: booklet("single", "mfj"),
   MT: booklet("single", "mfj"),
@@ -62,7 +62,7 @@ export const STATE_VERIFICATION: Partial<Record<FilingStateCode, StateVerificati
   VA: booklet("single", "qss"),
   VT: booklet("single", "mfs"),
   WA: booklet("single", "mfj"),
-  WI: booklet("single", "mfs"),
+  WI: booklet("single", "mfj", "mfs"),
   WV: booklet("single", "mfj"),
 };
 
